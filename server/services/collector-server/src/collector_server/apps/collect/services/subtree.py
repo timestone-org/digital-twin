@@ -1,4 +1,4 @@
-"""按页遍历子树，以时间和节点预算限制现场负载及应答大小。"""
+"""提供受时间与节点数量预算约束的子树分页遍历能力。"""
 
 import asyncio
 from collections import deque
@@ -14,30 +14,31 @@ from lib.logging import get_logger
 _logger = get_logger("collect.subtree")
 
 
-# 浏览一层：入参是父节点的寻址串，None 表示从根开始
 class Browse(Protocol):
+    """定义单层子节点分页浏览回调协议。"""
+
     async def __call__(
         self,
         parent: str | None,
         *,
         limit: int = DEFAULT_BROWSE_LIMIT,
         continuation_token: str | None = None,
-    ) -> BrowsePage: ...
+    ) -> BrowsePage:
+        """分页浏览指定父节点下的直接子节点。
+
+        Args: parent, limit, continuation_token。
+        """
+        ...
 
 
 Release = Callable[[str], Awaitable[None]]
 
-# 墙钟到点前留出的余量：走完还得把应答编码回 Redis，掐着点收工等于白跑
-DEADLINE_RESERVE_MS = 500
+DEADLINE_RESERVE_MS = 500  # 截止时间预留毫秒数
 
 
 @dataclass(frozen=True)
 class SubtreeEntry:
-    """子树里的一项，外加它挂在谁下面。
-
-    ⚠ `parent` 不能省：调用方要靠它把这一坨平铺的结果重新拼回树，没有它界面
-    只能摆出一张没有层级的清单。
-    """
+    """表示子树遍历结果中的单个节点及其父节点引用。"""
 
     parent: str | None
     item: BrowseItem
@@ -45,7 +46,7 @@ class SubtreeEntry:
 
 @dataclass(frozen=True)
 class SubtreeResult:
-    """一次子树遍历的结果。"""
+    """表示一次子树遍历的结果集合与截断状态。"""
 
     entries: tuple[SubtreeEntry, ...]
     is_truncated: bool
@@ -53,7 +54,7 @@ class SubtreeResult:
 
 @dataclass
 class _Walk:
-    """一次遍历的账本：待展开的队列、去重表与墙钟的余量。"""
+    """记录单次子树遍历的进度、结果与时间预算。"""
 
     deadline_ms: int
     clock: Clock
@@ -66,18 +67,13 @@ class _Walk:
     is_truncated: bool = False
 
     def remaining_s(self) -> float:
-        """取下一次现场往返可用的时间。"""
+        """计算剩余可用遍历时间（秒）。"""
         return (self.deadline_ms - self.clock() - DEADLINE_RESERVE_MS) / 1000
 
     def absorb(
         self, parent: str | None, children: Sequence[BrowseItem]
     ) -> None:
-        """收下一层的结果；还能往下走的排队等着。
-
-        ⚠ 按寻址串去重：地址空间允许同一个节点挂在多处，不去重就会绕着环一直
-        走下去，而每一圈都是真打设备。这也是遍历会终止的全部理由。
-        Args: parent, children。
-        """
+        """收录当前层子节点并登记后续待展开节点。Args: parent, children。"""
         self.expansions += 1
         for child in children:
             if child.address in self.seen:
@@ -99,12 +95,9 @@ async def walk_subtree(
     clock: Clock = utc_now_ms,
     release: Release | None = None,
 ) -> SubtreeResult:
-    """从 `root` 逐层往下走，把整棵子树平铺回来。
+    """从指定根节点逐层遍历并平铺返回子树结果。
 
-    ⚠ 第一层拉不动就抛：那是「这个数据源浏览不了」，与「里面有一枝拉不动」
-    是两回事，合并成一个空结果会让人去查设备上根本不存在的问题。深处某一枝
-    失败只按截断记，其余照走。
-    Args: browse, root, deadline_ms（发起方给的绝对墙钟）, clock。
+    Args: browse, root, deadline_ms, clock, release。
     """
     walk = _Walk(deadline_ms=deadline_ms, clock=clock)
     walk.pending.append((root, None))
@@ -140,6 +133,7 @@ async def walk_subtree(
 async def _advance(
     walk: _Walk, browse: Browse, release: Release | None
 ) -> None:
+    """拉取并处理单个待展开节点的分页结果。Args: walk, browse, release。"""
     parent, token = walk.pending.popleft()
     try:
         page = await browse(

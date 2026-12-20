@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 「起个名字」的通用弹窗：建/改车间、建/改房间共用一个。
- * 文案与提交由调用方按任务形态给，见同目录的 `spaceTask.ts`。
- */
+/** @fileoverview 车间与房间新建或重命名共用的名称输入弹窗。 */
 import { ref, watch } from 'vue'
 import { DtButton, DtInput, DtModal, DtNotice } from '@dt/ui'
 
@@ -27,11 +24,10 @@ watch(
   (open) => {
     if (open) name.value = props.initial
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载时，只监听变化的 watch 一次
-  // 都不会跑，输入框会是空的。
   { immediate: true },
 )
 
+/** 校验非空名称并提交表单。 */
 function onSubmit(): void {
   if (props.isBusy) return
   const trimmed = name.value.trim()
@@ -46,7 +42,6 @@ function onSubmit(): void {
     :description="props.description"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <!-- 回车交给表单的隐式提交：再接一个 @enter，同一个请求就发两遍 -->
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
       <DtInput v-model="name" label="名称" required />
       <DtNotice v-if="props.error" intent="danger">{{ props.error }}</DtNotice>

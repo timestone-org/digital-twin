@@ -3,6 +3,11 @@ import type { ModelingGraph } from '@dt/contracts'
 import type { PipelineTemplate } from './templateGraph'
 import { bdmSourceConfig, chain, edge, node } from './templateGraph'
 
+/**
+ * 构造监督学习工作流图模板。
+ * @param model 模型算子编码
+ * @param evaluator 评估算子编码
+ */
 function supervised(model: string, evaluator: string): ModelingGraph {
   const graph = chain(
     [
@@ -23,6 +28,7 @@ function supervised(model: string, evaluator: string): ModelingGraph {
     }),
   }
 }
+/** 构造聚类探索分析工作流图模板。 */
 function clustering(): ModelingGraph {
   return {
     format_version: '1.0',
@@ -37,6 +43,7 @@ function clustering(): ModelingGraph {
     ],
   }
 }
+/** 构造正常工况异常检测工作流图模板。 */
 function anomaly(): ModelingGraph {
   return {
     format_version: '1.0',
@@ -54,6 +61,7 @@ function anomaly(): ModelingGraph {
     ],
   }
 }
+// 模型族开箱工作流模板列表
 export const MODEL_FAMILY_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'regression_model',

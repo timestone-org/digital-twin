@@ -82,6 +82,10 @@ async def published(
 async def test_scalar_transforms_publish_and_replay_in_single_and_batch(
     code: str, config: dict[str, object]
 ) -> None:
+    """验证标量变换可发布并在单行和批量推理中复现结果。
+
+    Args: code, config。
+    """
     verdict = await published(code, config)
     assert verdict.is_servable, verdict.reason
     assert [item["key"] for item in verdict.signature["inputs"]] == [
@@ -107,6 +111,10 @@ async def test_scalar_transforms_publish_and_replay_in_single_and_batch(
 async def test_context_dependent_transforms_are_explicitly_unservable(
     code: str, config: dict[str, object]
 ) -> None:
+    """验证依赖上下文窗口的变换显式标记为不可在线服务。
+
+    Args: code, config。
+    """
     verdict = await published(code, config)
     assert not verdict.is_servable
     assert "历史窗口" in verdict.reason
@@ -115,6 +123,7 @@ async def test_context_dependent_transforms_are_explicitly_unservable(
 async def test_text_pipeline_publishes_and_refuses_numeric_input_serving() -> (
     None
 ):
+    """验证文本管线可发布并拒绝在线推理传入数值。"""
     original = linear_frame(120)
     source = replace(
         original,
@@ -136,6 +145,7 @@ async def test_text_pipeline_publishes_and_refuses_numeric_input_serving() -> (
 
 
 async def test_string_one_hot_pipeline_treats_numeric_input_as_unseen() -> None:
+    """验证文本独热管线将在线数值输入视为未见类别。"""
     original = linear_frame(120)
     source = replace(
         original,
@@ -176,6 +186,10 @@ async def test_string_one_hot_pipeline_treats_numeric_input_as_unseen() -> None:
 def test_numeric_defaults_exclude_split_target_before_role_assignment(
     code: str,
 ) -> None:
+    """验证数值算子默认选列排除拆分计划中的目标列。
+
+    Args: code。
+    """
     source = linear_frame(8)
     operator, _ = registry.build(code, {})
     operator.bind_runtime(

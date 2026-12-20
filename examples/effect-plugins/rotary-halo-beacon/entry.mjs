@@ -1,7 +1,6 @@
-/**
- * 旋转全息遥测光环与状态光柱（受控 ESM 插件示例）。
- * 仅使用平台注入的 `ctx.THREE` 与 `ctx.track()`，不访问任何网络或浏览器全局状态。
- */
+/** @fileoverview 旋转全息遥测光环与状态光柱特效插件示例。 */
+
+/** 创建旋转全息遥测光环与状态光柱特效插件实例。 */
 export default function createEffectPlugin() {
   let holder = null
   let outerRing = null
@@ -12,6 +11,11 @@ export default function createEffectPlugin() {
   let beamMat = null
   let activeCfg = {}
 
+  /**
+   * 将输入值解析为三维坐标，缺失或无效时回退至默认值。
+   * @param raw 原始坐标输入
+   * @param fallback 默认三维坐标
+   */
   function readVec3(raw, fallback) {
     if (Array.isArray(raw) && raw.length >= 3) {
       return [Number(raw[0]) || 0, Number(raw[1]) || 0, Number(raw[2]) || 0]
@@ -19,6 +23,10 @@ export default function createEffectPlugin() {
     return fallback
   }
 
+  /**
+   * 清理并释放当前已创建的特效场景对象与材质。
+   * @param ctx 特效运行时上下文
+   */
   function clearMeshes(ctx) {
     if (holder !== null) {
       holder.removeFromParent()
@@ -44,6 +52,11 @@ export default function createEffectPlugin() {
     if (ctx && ctx.root) ctx.root.clear()
   }
 
+  /**
+   * 根据配置构建或重建特效场景对象。
+   * @param ctx 特效运行时上下文
+   * @param cfg 特效配置项
+   */
   function buildScene(ctx, cfg) {
     clearMeshes(ctx)
     activeCfg = cfg || {}
@@ -116,12 +129,26 @@ export default function createEffectPlugin() {
   }
 
   return {
+    /**
+     * 挂载特效并初始化显示内容。
+     * @param ctx 特效运行时上下文
+     */
     mount(ctx) {
       buildScene(ctx, ctx.config)
     },
+    /**
+     * 应用更新后的特效配置。
+     * @param ctx 特效运行时上下文
+     * @param nextConfig 更新后的特效配置项
+     */
     applyConfig(ctx, nextConfig) {
       buildScene(ctx, nextConfig)
     },
+    /**
+     * 根据当前帧时间与测点状态更新特效动效和外观。
+     * @param ctx 特效运行时上下文
+     * @param frame 当前渲染帧数据
+     */
     update(ctx, frame) {
       if (holder === null || ringMat === null) return
       const speedVar =
@@ -164,6 +191,10 @@ export default function createEffectPlugin() {
           : 0.22
       }
     },
+    /**
+     * 卸载特效并释放占用资源。
+     * @param ctx 特效运行时上下文
+     */
     dispose(ctx) {
       clearMeshes(ctx)
     },

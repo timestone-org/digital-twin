@@ -35,6 +35,10 @@ from platform_server.apps.report.services.table import build_table
 
 
 def chart_body(api_sources=(), **attrs):
+    """构造仅含单个图表节点的测试模板。
+
+    Args: api_sources, attrs。
+    """
     return TemplateBody(
         name="图表",
         api_sources=list(api_sources),
@@ -46,6 +50,7 @@ def chart_body(api_sources=(), **attrs):
 
 
 def workshop_rows():
+    """构造多车间示例能耗数据。"""
     stamp = datetime(2026, 9, 1, tzinfo=UTC)
     rows = [("一车间", "10", "1"), ("二车间", "20", "2"), ("一车间", "30", "3")]
     return SourceData(
@@ -67,6 +72,7 @@ def workshop_rows():
 
 
 def energy_source():
+    """构造能耗测试 API 数据来源定义。"""
     return ReportApiSource(
         code="energy",
         name="能耗",
@@ -83,18 +89,26 @@ def energy_source():
 
 
 async def run_chart(monkeypatch, body, data, timezone="UTC"):
+    """使用指定数据执行图表预览并返回结果。
+
+    Args: monkeypatch, body, data, timezone。
+    """
     monkeypatch.setattr(PreviewContext, "read", AsyncMock(return_value=data))
     async with AsyncSession() as session:
         return await preview(session, PreviewContext(body, "2026-09", timezone))
 
 
-SERIES = [
+SERIES = [  # 测试图表的示例系列配置
     {"table": "api:energy", "key": "power", "name": "用电"},
     {"table": "api:energy", "key": "water", "name": "用水"},
 ]
 
 
 async def test_category_axis_groups_rows_in_first_seen_order(monkeypatch):
+    """验证分类轴按首次出现顺序分组并聚合数值。
+
+    Args: monkeypatch。
+    """
     body = chart_body(
         [energy_source()],
         kind="bar",
@@ -116,6 +130,10 @@ async def test_category_axis_groups_rows_in_first_seen_order(monkeypatch):
 
 
 async def test_field_axis_turns_each_series_into_one_category(monkeypatch):
+    """验证字段轴将各系列转换为单独分类项。
+
+    Args: monkeypatch。
+    """
     body = chart_body(
         [energy_source()],
         kind="pie",
@@ -132,6 +150,10 @@ async def test_field_axis_turns_each_series_into_one_category(monkeypatch):
 
 
 async def test_category_limit_marks_truncation(monkeypatch):
+    """验证分类数量受限时会截断并标记截断状态。
+
+    Args: monkeypatch。
+    """
     body = chart_body(
         [energy_source()],
         x_axis="category",
@@ -145,6 +167,10 @@ async def test_category_limit_marks_truncation(monkeypatch):
 
 
 async def test_time_labels_follow_bucket_in_business_timezone(monkeypatch):
+    """验证时间轴标签按业务时区和分桶粒度生成。
+
+    Args: monkeypatch。
+    """
     start = datetime(2026, 8, 31, 16, tzinfo=UTC)
     data = SourceData(
         rows=tuple(
@@ -165,6 +191,10 @@ async def test_time_labels_follow_bucket_in_business_timezone(monkeypatch):
 
 
 async def test_time_axis_aligns_series_on_union_of_moments(monkeypatch):
+    """验证多系列时间轴按时刻并集对齐并保留缺失位。
+
+    Args: monkeypatch。
+    """
     stamp = datetime(2026, 9, 1, tzinfo=UTC)
     first = SourceData(
         rows=(EffectiveRow(ts=stamp, source="t", values={"v": "1"}),),
@@ -209,6 +239,10 @@ async def test_time_axis_aligns_series_on_union_of_moments(monkeypatch):
     ],
 )
 def test_axis_combinations_are_validated_before_saving(attrs, message):
+    """验证不合法的图表横轴与系列组合在保存前被拦截。
+
+    Args: attrs, message。
+    """
     body = chart_body([energy_source()], series=SERIES[:1], **attrs)
     result = validate_template(body)
     assert not result.is_valid
@@ -216,6 +250,7 @@ def test_axis_combinations_are_validated_before_saving(attrs, message):
 
 
 def test_category_axis_rejects_series_from_mixed_sources():
+    """验证分类轴拒绝混用不同数据来源的系列。"""
     body = chart_body(
         [energy_source()],
         x_axis="category",
@@ -226,6 +261,7 @@ def test_category_axis_rejects_series_from_mixed_sources():
 
 
 def pie_node():
+    """构造含空值切片的测试饼图节点。"""
     return NodeValue(
         kind="pie",
         title="构成",
@@ -236,6 +272,7 @@ def pie_node():
 
 
 def test_native_pie_has_one_colored_slice_per_category_and_legend():
+    """验证原生饼图为各分类生成着色切片、百分比与图例。"""
     xml = chart_xml(pie_node()).decode()
     assert xml.count("<c:dPt>") == 3
     assert '<c:showPercent val="1"/>' in xml
@@ -244,6 +281,7 @@ def test_native_pie_has_one_colored_slice_per_category_and_legend():
 
 
 def test_single_series_line_has_no_legend_and_uses_server_labels():
+    """验证单系列折线图省略图例并使用服务端分类标签。"""
     node = NodeValue(
         kind="line",
         categories=["2026-01", "2026-02"],
@@ -257,6 +295,7 @@ def test_single_series_line_has_no_legend_and_uses_server_labels():
 
 @pytest.mark.usefixtures("report_cjk_font")
 def test_chart_without_categories_is_rejected():
+    """验证缺少分类数据的图表在导出时被拒绝。"""
     with pytest.raises(ValueError, match="有效数据"):
         chart_xml(NodeValue(kind="bar"))
     with pytest.raises(ValueError, match="有效数据"):
@@ -266,6 +305,10 @@ def test_chart_without_categories_is_rejected():
 def test_raster_pie_is_png_with_preferred_chinese_font(
     report_font_catalog: font_manager.FontManager, report_cjk_font: Path
 ) -> None:
+    """验证光栅饼图输出 PNG 并按优先级选择中文字体。
+
+    Args: report_font_catalog, report_cjk_font。
+    """
     glyphs = font_manager.get_font(report_cjk_font).get_charmap()
     assert all(ord(char) in glyphs for char in "用电用水用气")
     with patch.object(
@@ -287,6 +330,10 @@ def test_raster_pie_is_png_with_preferred_chinese_font(
 def test_raster_without_chinese_font_disallows_default_fallback(
     report_font_catalog: font_manager.FontManager,
 ) -> None:
+    """验证缺失中文字体时禁止回退到默认字体。
+
+    Args: report_font_catalog。
+    """
     assert report_font_catalog.get_font_names() == ["DejaVu Sans"]
     with pytest.raises(
         ValueError, match="fallback to the default font was disabled"
@@ -295,6 +342,7 @@ def test_raster_without_chinese_font_disallows_default_fallback(
 
 
 def test_word_embeds_native_pie_with_caption():
+    """验证导出 Word 文档嵌入原生饼图并带题注段落。"""
     body = chart_body(kind="pie", x_axis="field")
     result = build_docx(
         body,
@@ -316,6 +364,7 @@ def test_word_embeds_native_pie_with_caption():
 
 
 def test_native_line_is_straight_and_axis_has_no_trailing_dot():
+    """验证原生折线图使用折线连接且坐标轴格式无多余小数点。"""
     xml = chart_xml(
         NodeValue(
             kind="line",
@@ -328,6 +377,7 @@ def test_native_line_is_straight_and_axis_has_no_trailing_dot():
 
 
 def test_pie_percent_labels_sit_outside_slices():
+    """验证饼图百分比标签位于扇区外侧。"""
     assert '<c:dLblPos val="outEnd"/>' in chart_xml(pie_node()).decode()
 
 
@@ -336,6 +386,10 @@ def test_pie_percent_labels_sit_outside_slices():
     [("day", "2026-09-01"), ("hour", "2026-09-01 08:00"), ("month", "2026-09")],
 )
 def test_table_auto_time_label_follows_bucket(bucket, label):
+    """验证表格自动时间列标签随分桶粒度与业务时区变化。
+
+    Args: bucket, label。
+    """
     data = SourceData(
         rows=(
             EffectiveRow(

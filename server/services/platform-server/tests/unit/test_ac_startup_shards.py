@@ -1,8 +1,4 @@
-"""分片切法与取数区间的用例 —— 守的是「跨月的那次开机不会消失」。
-
-⚠ 写按起始时刻归属、读必须向两侧越界。读也卡死在月界内的话，跨月的那次开机
-会在前一片里被判成没达标、在后一片里根本看不到起始，而两片都报成功。
-"""
+"""验证空调开机抽取分片切分与读写区间契约。"""
 
 from datetime import UTC, datetime
 
@@ -16,13 +12,13 @@ from platform_server.apps.hvac.services.ac_startup_shards import (
     shard_range,
 )
 
-RULES = ExtractionRules()
-WINDOW_START = datetime(2026, 1, 1, tzinfo=UTC)
-WINDOW_END = datetime(2026, 4, 1, tzinfo=UTC)
+RULES = ExtractionRules()  # 默认抽取规则
+WINDOW_START = datetime(2026, 1, 1, tzinfo=UTC)  # 测试窗口起始时刻
+WINDOW_END = datetime(2026, 4, 1, tzinfo=UTC)  # 测试窗口结束时刻
 
 
 def test_the_plan_covers_every_month_the_window_touches() -> None:
-    """区间碰到的每个月都要切出一片，一片不多一片不少。"""
+    """验证分片计划覆盖窗口触及的全部月份。"""
     assert plan_months(
         datetime(2026, 1, 20, tzinfo=UTC), datetime(2026, 3, 5, tzinfo=UTC)
     ) == ["2026-01", "2026-02", "2026-03"]
@@ -31,7 +27,7 @@ def test_the_plan_covers_every_month_the_window_touches() -> None:
 def test_a_window_ending_exactly_on_a_month_boundary_adds_no_empty_shard() -> (
     None
 ):
-    """右端是开区间：正好落在月初不该多切一片空月。"""
+    """验证窗口结束在月初时不生成多余空分片。"""
     assert plan_months(WINDOW_START, datetime(2026, 2, 1, tzinfo=UTC)) == [
         "2026-01"
     ]
@@ -48,31 +44,31 @@ def test_a_window_ending_exactly_on_a_month_boundary_adds_no_empty_shard() -> (
 def test_an_empty_or_inverted_window_plans_nothing(
     start: datetime, end: datetime
 ) -> None:
-    """空的或倒置的区间抽不出任何东西，也就没有分片。"""
+    """验证空区间或倒置区间不产生分片。Args: start, end。"""
     assert plan_months(start, end) == []
 
 
 def test_the_plan_crosses_a_year_boundary() -> None:
-    """跨年时月份键要进位到下一年。"""
+    """验证分片计划支持跨年月份进位。"""
     assert plan_months(
         datetime(2025, 12, 10, tzinfo=UTC), datetime(2026, 1, 10, tzinfo=UTC)
     ) == ["2025-12", "2026-01"]
 
 
 def test_a_month_key_opens_at_its_first_utc_instant() -> None:
-    """月份键 → 月初 UTC 时刻。"""
+    """验证月份键解析为月初 UTC 时刻。"""
     assert month_start("2026-07") == datetime(2026, 7, 1, tzinfo=UTC)
 
 
 def test_december_rolls_into_the_next_january() -> None:
-    """12 月的下一个月是明年 1 月。"""
+    """验证十二月的下月初进位到次年一月。"""
     assert next_month_start(datetime(2026, 12, 1, tzinfo=UTC)) == datetime(
         2027, 1, 1, tzinfo=UTC
     )
 
 
 def test_a_shard_owns_exactly_its_own_month() -> None:
-    """归属区间左闭右开，正好落在月初的那一刻归后一片。"""
+    """验证分片归属区间为左闭右开的当月范围。"""
     window = shard_range(
         "2026-02",
         window_start=WINDOW_START,
@@ -88,7 +84,7 @@ def test_a_shard_owns_exactly_its_own_month() -> None:
 
 
 def test_the_read_window_overruns_both_ends() -> None:
-    """⚠ 向前 12 小时够数全停时长、向后 100 分钟够判达标上限。"""
+    """验证读取窗口在分片两端按规则向外扩展。"""
     window = shard_range(
         "2026-02",
         window_start=WINDOW_START,
@@ -100,7 +96,7 @@ def test_the_read_window_overruns_both_ends() -> None:
 
 
 def test_the_read_overrun_follows_the_rules_not_a_constant() -> None:
-    """越界宽度由当前参数决定：改了门槛，取数区间要跟着变。"""
+    """验证读取窗口扩展幅度随抽取规则动态变化。"""
     window = shard_range(
         "2026-02",
         window_start=WINDOW_START,
@@ -116,8 +112,7 @@ def test_the_read_overrun_follows_the_rules_not_a_constant() -> None:
 
 
 def test_the_read_lookback_takes_the_larger_of_the_two() -> None:
-    """⚠ 回看取 `max(cold_off, idle_lookback)`：把回看上限调到冷启动门槛之下，
-    取数也不能少于判冷启动所需的那一段。"""
+    """验证读取回看宽度至少覆盖冷启动门槛。"""
     window = shard_range(
         "2026-02",
         window_start=WINDOW_START,
@@ -128,7 +123,7 @@ def test_the_read_lookback_takes_the_larger_of_the_two() -> None:
 
 
 def test_the_shard_is_clamped_to_the_batch_window() -> None:
-    """批次区间从月中开始时，首片的归属区间不该往前多吃半个月。"""
+    """验证分片归属区间被裁剪在批次窗口范围内。"""
     window = shard_range(
         "2026-01",
         window_start=datetime(2026, 1, 20, 8, 0, tzinfo=UTC),
@@ -140,7 +135,7 @@ def test_the_shard_is_clamped_to_the_batch_window() -> None:
 
 
 def test_adjacent_shards_tile_the_window_without_gap_or_overlap() -> None:
-    """相邻两片的归属区间首尾相接：不重叠才不会写两份，不留缝才不会漏。"""
+    """验证相邻分片的归属区间首尾相接且无重叠空隙。"""
     ranges = [
         shard_range(
             month,

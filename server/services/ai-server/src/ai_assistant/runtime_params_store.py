@@ -1,4 +1,4 @@
-"""助手运行参数覆盖记录（仅操作 `assistant` schema，ADR-0003/ADR-0066）。"""
+"""助手运行参数覆盖记录模型与读写接口。"""
 
 from datetime import datetime
 from typing import Any
@@ -13,8 +13,8 @@ from lib.db import make_declarative_base
 
 Base = make_declarative_base(DB_SCHEMA)
 
-_LOCK_NAMESPACE = 38192
-_LOCK_KEY = 1
+_LOCK_NAMESPACE = 38192  # 事务锁命名空间
+_LOCK_KEY = 1  # 助手运行参数事务锁键
 
 
 class AssistantRuntimeParamChange(Base):
@@ -37,7 +37,7 @@ class AssistantRuntimeParamChange(Base):
 async def read_overrides(
     session: AsyncSession, *, should_lock: bool = False
 ) -> dict[str, Any]:
-    """读取助手最新一份稀疏覆盖快照；写入前先拿模块级事务锁。
+    """读取助手最新一份稀疏覆盖快照。
 
     Args: session, should_lock。
     """
@@ -58,7 +58,7 @@ async def read_overrides(
 async def append_overrides(
     session: AsyncSession, overrides: dict[str, Any], actor_id: str
 ) -> None:
-    """追加一条助手参数变更快照，重置写入空字典。
+    """追加一条助手参数变更快照。
 
     Args: session, overrides, actor_id。
     """

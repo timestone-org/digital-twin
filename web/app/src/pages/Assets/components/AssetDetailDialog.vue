@@ -21,18 +21,17 @@ import AssetPreviewStage from './AssetPreviewStage.vue'
 import AssetVariantList from './AssetVariantList.vue'
 import AssetReplaceUpload from './AssetReplaceUpload.vue'
 
-/** 显示名的长度上限。⚠ 与服务端 `AssetName` 的 128 同值，两边分叉就是「存不进去却不说为什么」。 */
-const MAX_NAME_LEN = 128
+const MAX_NAME_LEN = 128 // 显示名最大长度
 
 const props = defineProps<{
   modelValue: boolean
-  /** 正在看的素材；关着时为 null。 */
+  /** 当前查看的素材；关闭时为 null。 */
   asset: Asset | null
-  /** 持 `asset:manage` 才给改名与删除。 */
+  /** 是否允许改名与删除。 */
   canManage: boolean
-  /** 类型的中文标签，取服务端目录。 */
+  /** 素材类型的中文标签。 */
   kindLabel: string
-  /** 重压请求在途。 */
+  /** 是否正在执行重新压缩。 */
   isRecompressing: boolean
   operationError?: string
 }>()
@@ -62,16 +61,17 @@ const nameError = computed(() => {
     ? `不许超过 ${MAX_NAME_LEN} 个字`
     : ''
 })
-/** 改过、且改得合法，才有得存。 */
+/** 名称已修改且校验通过时允许保存。 */
 const canSave = computed(() => isDirty.value && nameError.value === '')
 
 const confirm = useConfirm()
 
+/** 关闭素材详情窗口。 */
 function close(): void {
   emit('update:modelValue', false)
 }
 
-/** 页脚「关闭」：遮罩与 Esc 由 DtModal 的 dirty 拦，这颗按钮得自己问。 */
+/** 从页脚关闭窗口，存在未保存名称时先确认放弃。 */
 async function closeFromFooter(): Promise<void> {
   if (isDirty.value) {
     const discard = await confirm.ask({
@@ -85,15 +85,12 @@ async function closeFromFooter(): Promise<void> {
   close()
 }
 
+/** 提交修改后的素材名称。 */
 function submit(): void {
   if (!canSave.value) return
   emit('rename', trimmed.value)
 }
 
-// 每次换素材或重新打开都把草稿拉回真值：留着上一个的名字，用户一按保存就会
-// 把这个素材改成上一个的名字，而两边都不会报错
-// ⚠ 多源写法逐项比较：压缩档轮询会换上同 id 的新对象，getter 返回新数组
-// 会误触发、抹掉没存的新名字
 watch(
   [() => props.modelValue, () => props.asset?.id],
   () => {

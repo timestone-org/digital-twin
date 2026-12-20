@@ -111,6 +111,7 @@ const fields = computed(() =>
   }),
 )
 
+/** 加载有权查看的空调房间列表。 */
 function loadRooms(): void {
   roomError.value = false
   void roomRequest.run(listCatalogRooms, {
@@ -120,6 +121,10 @@ function loadRooms(): void {
   })
 }
 
+/**
+ * 加载指定房间下的空调机组列表。
+ * @param id 房间标识
+ */
 function loadUnits(id: string): void {
   unitRequest.cancel()
   units.value = []
@@ -132,6 +137,11 @@ function loadUnits(id: string): void {
   })
 }
 
+/**
+ * 加载指定房间下可用的开机事件批次列表。
+ * @param id 房间标识
+ * @param hasField 是否包含批次配置项
+ */
 function loadBatches(id: string, hasField: boolean): void {
   batchRequest.cancel()
   batches.value = []
@@ -169,18 +179,28 @@ onBeforeUnmount(() => {
   batchRequest.cancel()
 })
 
+/**
+ * 更新运行机组集合并清理互斥的单机选择。
+ * @param value 选中的机组序列号集合
+ */
 function changeRunningSet(value: unknown): void {
   const group = Array.isArray(value) && value.length > 0 ? value : null
   if (group && props.config['serial']) emit('change', 'serial', null)
   emit('change', 'running_set', group)
 }
 
+/** 清空依赖房间的单机、机组集合与批次选择。 */
 function resetRunningScope(): void {
   if (props.config['serial']) emit('change', 'serial', null)
   if (hasRunningSet.value) emit('change', 'running_set', null)
   if (batchId.value) emit('change', 'precomputed_batch_id', null)
 }
 
+/**
+ * 在切换为不兼容的目标时重置输入模式。
+ * @param key 变更字段键名
+ * @param value 新的字段取值
+ */
 function resetIncompatibleMode(key: string, value: unknown): void {
   if (
     key === 'target' &&
@@ -190,6 +210,11 @@ function resetIncompatibleMode(key: string, value: unknown): void {
     emit('change', 'input_mode', 'snapshot')
 }
 
+/**
+ * 处理表单项变更并联动重置受影响的关联配置。
+ * @param key 变更字段键名
+ * @param value 新的字段取值
+ */
 function change(key: string, value: unknown): void {
   resetIncompatibleMode(key, value)
   if (key === 'running_set') {

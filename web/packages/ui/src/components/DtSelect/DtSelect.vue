@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtSelect —— 自定义 listbox 下拉，带可选的搜索框。
- *
- * 不用原生 `<select>`：它的选项列表由系统绘制，皮肤跟不上本项目的深色工业风，
- * 也塞不进搜索框。代价是键盘与读屏要自己实现完整，见下面的 onKeydown 与 aria-*。
- */
+/** @fileoverview 自定义下拉选择组件，支持可选搜索与键盘导航。 */
 import { computed, ref, useId, watch } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
 import type { DtSelectOption, DtSize } from '@dt/contracts'
@@ -25,27 +20,19 @@ import {
   nextEnabled,
 } from './options'
 
-/**
- * 下拉「怎么显示」的一组取值：未选时的占位、搜索、空态与展开方向。
- *
- * ⚠ 这里刻意不写 `| undefined`：开着 exactOptionalPropertyTypes 时「省略」
- * 与「显式传 undefined」是两回事，只允许前者，下面那句
- * `{ ...DISPLAY_DEFAULTS, ...props.display }` 才不会被 undefined 盖掉默认值。
- * `searchable` 用三态而不是可选 boolean：Vue 对 Boolean 型 prop 有自动强制
- * 转换，没传时拿到的是 `false` 而不是 `undefined`。
- */
+/** 下拉展示与交互配置项。 */
 export interface DtSelectDisplay {
   closeOnSelect?: boolean
   placeholder?: string
-  /** 要不要搜索框。`'auto'`（缺省）按选项数量决定，≥8 才给。 */
+  /** 搜索框启用模式。 */
   searchable?: boolean | 'auto' | 'remote'
-  /** 当前值不在远端结果这一页时，触发器仍显示该值的标签。 */
+  /** 当前值未出现在当前选项列表中时显示的标签。 */
   selectedLabel?: string | undefined
   searchPlaceholder?: string
   emptyText?: string
-  /** 首选展开方向；空间不足时运行时翻到对侧。 */
+  /** 首选展开方向。 */
   placement?: 'bottom' | 'top'
-  /** 浮层宽度：`'trigger'` 跟随触发器、`'auto'` 按内容自适应、`number` 固定像素。 */
+  /** 浮层宽度模式。 */
   menuWidth?: DtSelectMenuWidth
 }
 
@@ -56,7 +43,7 @@ const props = withDefaults(
     label?: string | undefined
     hint?: string | undefined
     error?: string | undefined
-    /** 没有可见 label 时（紧凑工具条）用它给触发器补可读名称。 */
+    /** 无可见标签时供读屏使用的名称。 */
     ariaLabel?: string | undefined
     size?: DtSize | undefined
     disabled?: boolean | undefined
@@ -71,6 +58,7 @@ const props = withDefaults(
   },
 )
 
+// 默认显示配置。
 const DISPLAY_DEFAULTS = {
   closeOnSelect: true,
   placeholder: '请选择',
@@ -149,7 +137,6 @@ const displayLabel = computed(
     ((props.modelValue && display.value.selectedLabel) ||
       display.value.placeholder),
 )
-// 有搜索框时焦点在输入框上，活动项由输入框的 aria-activedescendant 表达
 const activeDescendant = computed(() =>
   open.value && !showSearch.value && activeIndex.value >= 0
     ? `${menuId}-o${activeIndex.value}`
@@ -158,10 +145,15 @@ const activeDescendant = computed(() =>
 
 const close = panel.close
 
+/** 打开下拉菜单。 */
 function openMenu(): void {
   if (props.disabled !== true) panel.open()
 }
 
+/**
+ * 选中指定选项。
+ * @param option 目标选项
+ */
 function pick(option: DtSelectOption): void {
   if (option.disabled === true) return
   emit('update:modelValue', option.value)
@@ -171,10 +163,13 @@ function pick(option: DtSelectOption): void {
     return
   }
   close()
-  // 点 li 之后焦点会落到 body，Tab 顺序就断了；还给触发器
   trigger.value?.focus()
 }
 
+/**
+ * 按步长移动当前高亮选项。
+ * @param delta 移动步长
+ */
 function move(delta: number): void {
   if (!open.value) {
     openMenu()
@@ -183,21 +178,31 @@ function move(delta: number): void {
   activeIndex.value = nextEnabled(visible.value, activeIndex.value, delta)
 }
 
+/**
+ * 将高亮跳转到首个或末个可用选项。
+ * @param to 跳转目标位置
+ */
 function jumpTo(to: 'first' | 'last'): void {
   activeIndex.value =
     to === 'first' ? firstEnabled(visible.value) : lastEnabled(visible.value)
 }
 
+/** 选中当前高亮的选项。 */
 function pickActive(): void {
   const option = visible.value[activeIndex.value]
   if (option !== undefined) pick(option)
 }
 
+/** 切换下拉菜单的展开状态。 */
 function toggle(): void {
   if (open.value) close()
   else openMenu()
 }
 
+/**
+ * 执行解析后的键盘动作。
+ * @param action 下拉动作
+ */
 function apply(action: SelectAction): void {
   switch (action.kind) {
     case 'open':
@@ -224,13 +229,20 @@ function apply(action: SelectAction): void {
   }
 }
 
-/** 下拉这一层消费掉的 Esc 不往外冒，否则外层弹窗跟着一起关。 */
+/**
+ * 判断动作是否应阻止按键事件继续冒泡。
+ * @param action 下拉动作
+ */
 function stopsAtSelect(action: SelectAction): boolean {
   return (
     action.kind === 'clear-query' || (action.kind === 'close' && action.stop)
   )
 }
 
+/**
+ * 处理触发器与搜索框的键盘交互。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (props.disabled === true || isImeKeydown(event)) return
   const action = resolveKey(event.key, {
@@ -244,7 +256,6 @@ function onKeydown(event: KeyboardEvent): void {
   apply(action)
 }
 
-// 过滤后列表变短时收回越界的高亮，否则 aria-activedescendant 指向不存在的节点
 watch(visible, (options) => {
   if (!open.value) return
   if (activeIndex.value > options.length - 1 || activeIndex.value < 0) {
@@ -252,7 +263,6 @@ watch(visible, (options) => {
   }
 })
 
-// 展开着被禁用（提交中锁表单）时关掉，免得还能点选项触发写入
 watch(
   () => props.disabled,
   (disabled) => {

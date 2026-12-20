@@ -11,6 +11,7 @@ from integration.test_modeling_templates import INSTANCES, make_instance
 async def test_instance_cursor_contract_preserves_legacy_page(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证实例游标分页契约且不影响旧分页响应。Args: app_client。"""
     instance = await make_instance(app_client)
     legacy = data_of(await app_client.get(INSTANCES))
     assert legacy["items"][0]["id"] == instance["id"]
@@ -28,6 +29,7 @@ async def test_instance_cursor_contract_preserves_legacy_page(
 async def test_archived_instance_is_recoverable_and_cannot_train(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证已归档实例不可训练但可筛选并恢复。Args: app_client。"""
     instance = await make_instance(app_client)
     url = f"{INSTANCES}/{instance['id']}"
     response = await app_client.post(f"{url}:archive", json={})
@@ -46,6 +48,7 @@ async def test_archived_instance_is_recoverable_and_cannot_train(
 async def test_history_query_rejects_conflicting_instance_identity(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证运行历史查询拒绝冲突的实例标识。Args: app_client。"""
     instance = await make_instance(app_client)
     response = await app_client.get(
         "/api/v1/platform/modeling-runs",
@@ -60,6 +63,7 @@ async def test_history_query_rejects_conflicting_instance_identity(
 async def test_instance_cursor_ignores_new_inserts_and_rejects_filter_reuse(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证实例游标不受新插入影响且禁止跨筛选复用。Args: app_client。"""
     first = await make_instance(app_client)
     second = data_of(
         await app_client.post(
@@ -119,6 +123,7 @@ async def test_instance_cursor_ignores_new_inserts_and_rejects_filter_reuse(
 async def test_management_query_rejects_invalid_bounds(
     app_client: httpx.AsyncClient, query: dict
 ) -> None:
+    """验证管理列表查询拒绝非法分页与游标参数。Args: app_client, query。"""
     response = await app_client.get(INSTANCES, params=query)
     assert response.status_code == 400
 
@@ -126,6 +131,7 @@ async def test_management_query_rejects_invalid_bounds(
 async def test_archive_blocks_configuration_and_generic_training_bypass(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证归档后禁止改配置与通用入口触发训练。Args: app_client。"""
     instance = await make_instance(app_client)
     url = f"{INSTANCES}/{instance['id']}"
     configuration = data_of(await app_client.get(f"{url}/configuration"))[
@@ -148,6 +154,7 @@ async def test_archive_blocks_configuration_and_generic_training_bypass(
 async def test_archive_rejects_view_only_and_inflight_run(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证归档拒绝只读权限与存在在途运行的情况。Args: app_client, sign。"""
     instance = await make_instance(app_client)
     url = f"{INSTANCES}/{instance['id']}"
     denied = await app_client.post(

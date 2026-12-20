@@ -1,10 +1,11 @@
-/** @fileoverview glTF 本地资源解析、GLB 容器布局与拒绝条件。 */
+/** @fileoverview glTF 本地资源打包、GLB 输出校验与异常拒绝契约测试。 */
 import { loadTwinModel } from '@dt/three-core'
 import { describe, expect, it, vi } from 'vitest'
 
 import { packageGltf } from '@/pages/Assets/scripts/gltfPackaging'
 
-const LIMIT = 8 * 1024 * 1024
+const LIMIT = 8 * 1024 * 1024 // 测试用打包大小上限字节数
+// 单像素 PNG 测试贴图字节
 const PNG = Uint8Array.from(
   atob(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aassAAAAASUVORK5CYII=',
@@ -12,6 +13,10 @@ const PNG = Uint8Array.from(
   (char) => char.charCodeAt(0),
 )
 
+/**
+ * 构造测试用 glTF JSON 文件。
+ * @param fields 合并到根文档的字段集合
+ */
 function json(fields: Record<string, unknown> = {}): File {
   return new File(
     [JSON.stringify({ asset: { version: '2.0' }, ...fields })],
@@ -23,15 +28,28 @@ function json(fields: Record<string, unknown> = {}): File {
   )
 }
 
+/**
+ * 为测试文件附加相对目录路径。
+ * @param file 目标文件对象
+ * @param relativePath 文件夹内相对路径
+ */
 function inFolder(file: File, relativePath: string): File {
   Object.defineProperty(file, 'webkitRelativePath', { value: relativePath })
   return file
 }
 
+/**
+ * 构造测试用二进制缓冲文件。
+ * @param bytes 文件字节序列
+ */
 function buffer(...bytes: number[]): File {
   return new File([Uint8Array.from(bytes)], 'mesh.bin')
 }
 
+/**
+ * 解析并校验 GLB 文件的文档与二进制内容。
+ * @param file 待读取的 GLB 文件
+ */
 async function readGlb(file: File) {
   const bytes = await file.arrayBuffer()
   const header = new DataView(bytes)
@@ -52,7 +70,9 @@ async function readGlb(file: File) {
   return { document, binary: new Uint8Array(bytes.slice(binaryHeader + 8)) }
 }
 
+/** 验证 glTF 本地打包与异常拒绝行为。 */
 describe('glTF 本地打包', () => {
+  /** 验证无外置资源时原样返回原始 glTF 文件。 */
   it('没有外置资源时原样保留可直接上传的 glTF', async () => {
     const source = json({
       buffers: [
@@ -67,6 +87,7 @@ describe('glTF 本地打包', () => {
     })
   })
 
+  /** 验证多缓冲与贴图合并后保持索引一致并正确写入 GLB。 */
   it('合并多个缓冲和贴图，保留访问器、节点与动画索引并对齐写入 GLB', async () => {
     const accessors = [
       { bufferView: 1, componentType: 5121, count: 1, type: 'SCALAR' },
@@ -118,6 +139,7 @@ describe('glTF 本地打包', () => {
     expect(packed.binary).toHaveLength(8 + PNG.length)
   })
 
+  /** 验证二进制数据对齐且保持原始缓冲长度声明。 */
   it('对齐 BIN 块尾部且保持 JSON 声明的原始缓冲长度', async () => {
     const source = json({ buffers: [{ byteLength: 3, uri: 'mesh.bin' }] })
     const { file } = await packageGltf(source, [buffer(1, 2, 3)], LIMIT)
@@ -127,6 +149,7 @@ describe('glTF 本地打包', () => {
     expect([...packed.binary]).toEqual([1, 2, 3, 0])
   })
 
+  /** 验证打包生成的 GLB 可被三维模型加载器正常解析。 */
   it('生成的 GLB 可以通过大屏现有的三维模型加载器解析', async () => {
     const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
     const sidecar = new File([positions.buffer], 'mesh.bin')
@@ -161,6 +184,7 @@ describe('glTF 本地打包', () => {
     }
   })
 
+  /** 验证取消信号触发后不再读取配套资源。 */
   it('取消后不再读取配套资源', async () => {
     const controller = new AbortController()
     const model = json({ images: [{ uri: 'wall.png' }] })
@@ -174,6 +198,7 @@ describe('glTF 本地打包', () => {
     expect(readImage).not.toHaveBeenCalled()
   })
 
+  /** 验证按相对路径匹配文件夹资源并解码文件名。 */
   it('按模型相对路径匹配选中文件夹内的资源并解码文件名', async () => {
     const source = inFolder(
       json({ images: [{ uri: '../贴图/wall%20color.png' }] }),
@@ -195,6 +220,7 @@ describe('glTF 本地打包', () => {
     expect(packed.binary.slice(0, PNG.length)).toEqual(PNG)
   })
 
+  /** 验证本地缓冲与内嵌贴图一并打包写入 GLB。 */
   it('将本地缓冲与内嵌贴图一并写入 GLB', async () => {
     const encoded = btoa(String.fromCharCode(...PNG))
     const source = json({
@@ -211,6 +237,7 @@ describe('glTF 本地打包', () => {
     expect(binary.slice(4, 4 + PNG.length)).toEqual(PNG)
   })
 
+  /** 验证压缩扩展视图与原始回退数据偏移均被保留。 */
   it('保留可选 Meshopt 压缩视图与原始回退数据各自的偏移', async () => {
     const extension = 'EXT_meshopt_compression'
     const source = json({
@@ -256,6 +283,7 @@ describe('glTF 本地打包', () => {
     })
   })
 
+  /** 验证各类非法或缺失外置资源会被拒绝并报告原因。 */
   it.each([
     ['文件未选择', 'mesh.bin', [], '缺少资源：mesh.bin'],
     ['同一路径重复', 'mesh.bin', [buffer(1), buffer(2)], '资源路径重复'],
@@ -268,6 +296,7 @@ describe('glTF 本地打包', () => {
     await expect(packageGltf(model, selected, LIMIT)).rejects.toThrow(message)
   })
 
+  /** 验证越过缓冲边界的视图会被拒绝。 */
   it('拒绝越过缓冲边界的视图', async () => {
     const source = json({
       buffers: [{ byteLength: 3, uri: 'mesh.bin' }],
@@ -279,6 +308,7 @@ describe('glTF 本地打包', () => {
     )
   })
 
+  /** 验证缺少必需解码器支持的模型会被拒绝。 */
   it('拒绝当前运行时缺少的必需解码器', async () => {
     const source = json({
       extensionsRequired: ['KHR_texture_basisu'],
@@ -290,6 +320,7 @@ describe('glTF 本地打包', () => {
     )
   })
 
+  /** 验证内容格式与声明不一致的贴图会被拒绝。 */
   it('拒绝实际内容与声明不一致的贴图', async () => {
     const source = json({
       images: [{ uri: 'wall.png', mimeType: 'image/jpeg' }],
@@ -300,6 +331,7 @@ describe('glTF 本地打包', () => {
     ).rejects.toThrow('贴图内容与模型声明的格式不一致')
   })
 
+  /** 验证大小上限校验覆盖完整的 GLB 文件体积。 */
   it('检查 GLB 完整大小，包括头部与对齐字节', async () => {
     const source = json({ buffers: [{ byteLength: 3, uri: 'mesh.bin' }] })
     await expect(packageGltf(source, [buffer(1, 2, 3)], 48)).rejects.toThrow(
@@ -307,6 +339,7 @@ describe('glTF 本地打包', () => {
     )
   })
 
+  /** 验证无效 JSON 与不支持的模型版本会被报错拒绝。 */
   it('报告无效 JSON 和不支持的 glTF 版本', async () => {
     await expect(
       packageGltf(new File(['bad json'], '模型.gltf'), [], LIMIT),

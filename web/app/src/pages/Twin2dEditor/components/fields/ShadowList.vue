@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 多层阴影的编辑面：每层一行（内外、偏移、模糊、扩散、颜色），可增删与调序。
- *
- * ⚠ 每层的 `id` 不许补也不许重：它是 `v-for` 的 key，也是归一化去重的依据——拿下标当
- *   key，改一层顺序就会让整列重建、输入焦点当场丢掉。
- * ⚠ 新层给的是一组**看得见**的初值而不是归一化缺省：缺省是全 0，加一层等于什么都没
- *   发生，用户只会以为按钮坏了。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
- */
+/** @fileoverview 多层阴影编辑表单，支持阴影层的增删、排序以及偏移、模糊、扩散与颜色设置。 */
 import { DtButton, DtCheckbox, DtNumberInput } from '@dt/ui'
 import type { Twin2dShadow } from '@dt/twin2d'
 
@@ -17,7 +9,7 @@ import ColorField from './ColorField.vue'
 
 const props = defineProps<{
   modelValue: readonly Twin2dShadow[]
-  /** 空态那一行的说明；不给就只显示一个新增键。 */
+  /** 空列表时的提示说明。 */
   hint?: string
 }>()
 
@@ -26,13 +18,11 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 阴影层 id 的前缀。 */
-const ROW_PREFIX = 'shadow'
+const ROW_PREFIX = 'shadow' // 新建阴影层 ID 前缀
 
-/** 与 `colorOr` 的兜底同一档：空串会让浏览器按 initial 取黑，看着像主题没生效。 */
-const INHERITED_COLOR = 'currentColor'
+const INHERITED_COLOR = 'currentColor' // 默认继承当前前景色
 
-/** 一层新阴影：一道朝下的软阴影，落地就看得见。 */
+// 新建阴影层默认配置
 const NEW_SHADOW: Omit<Twin2dShadow, 'id'> = Object.freeze({
   inset: false,
   x: 0,
@@ -42,18 +32,28 @@ const NEW_SHADOW: Omit<Twin2dShadow, 'id'> = Object.freeze({
   color: INHERITED_COLOR,
 })
 
-const BLUR_RANGE = { min: 0, step: 1 }
+const BLUR_RANGE = { min: 0, step: 1 } // 模糊半径最小值与步长
 
+/**
+ * 输出更新后的阴影列表。
+ * @param next 新阴影列表
+ */
 function write(next: readonly Twin2dShadow[]): void {
   emit('update:modelValue', next)
 }
 
+/**
+ * 更新指定阴影层的字段。
+ * @param id 阴影层 ID
+ * @param patch 待更新的字段
+ */
 function patchRow(id: string, patch: Partial<Twin2dShadow>): void {
   write(
     props.modelValue.map((row) => (row.id === id ? { ...row, ...patch } : row)),
   )
 }
 
+/** 新增一层默认阴影。 */
 function addRow(): void {
   const taken = new Set(props.modelValue.map((row) => row.id))
   write([
@@ -62,11 +62,19 @@ function addRow(): void {
   ])
 }
 
+/**
+ * 删除指定阴影层。
+ * @param id 阴影层 ID
+ */
 function removeRow(id: string): void {
   write(props.modelValue.filter((row) => row.id !== id))
 }
 
-/** 往表头挪（画得更靠下）或往表尾挪（盖在别层上头）。 */
+/**
+ * 调整指定阴影层的顺序。
+ * @param id 阴影层 ID
+ * @param up 是否向前移动
+ */
 function moveRow(id: string, up: boolean): void {
   write(orderList(props.modelValue, [id], up ? 'backward' : 'forward'))
 }

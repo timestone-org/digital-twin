@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 统一 3D 特效试演与编排舞台：支持单插件试演与多槽位模型方案实时预览、空间定位辅助与封面截取。
- */
+/** @fileoverview 统一 3D 特效试演与编排舞台，支持单插件试演、多槽位方案预览、空间定位与封面截取。 */
 import type { EffectPluginPreviewSpec } from '@dt/contracts'
 import {
   ModelEffectHost,
@@ -51,6 +49,7 @@ import {
 } from '../scripts/workspaceStageHelpers'
 import EffectSpatialControls from './EffectSpatialControls.vue'
 
+/** 预览舞台挂载的模型根节点类型。 */
 type StageRoot = TwinModelAsset['root']
 
 const props = withDefaults(
@@ -168,6 +167,7 @@ const statusBadge = computed(() =>
   props.mode === 'single' ? diagnosticStatusBadge(diagnostic.value) : null,
 )
 
+/** 释放当前舞台的模型、特效与辅助对象。 */
 function releaseStage(): void {
   disposeStageHelpers(helpers)
   singleHost.clear()
@@ -179,7 +179,7 @@ function releaseStage(): void {
   disposeSceneGraph(cur)
   stageModel.value = null
 }
-
+/** 重置预览舞台相机到默认观察视角。 */
 function resetCamera(): void {
   const scene = core.value
   const root = stageModel.value
@@ -193,7 +193,7 @@ function resetCamera(): void {
     )
   }
 }
-
+/** 按当前方案定义同步模型特效预览。 */
 function syncModelEffect(): void {
   if (props.mode !== 'model') return
   const root = stageModel.value
@@ -213,7 +213,7 @@ function syncModelEffect(): void {
     overrides,
   )
 }
-
+/** 在预览舞台上挂载并初始化当前单插件特效。 */
 async function mountSinglePluginOnStage(): Promise<void> {
   if (disposed || core.value === null || props.mode !== 'single') return
   const root = stageModel.value
@@ -242,7 +242,7 @@ async function mountSinglePluginOnStage(): Promise<void> {
   if (disposed || core.value === null) singleHost.dispose()
   else if (stageModel.value !== root) singleHost.clear()
 }
-
+/** 判断指定舞台加载任务是否仍有效。 @param scene 场景实例 @param controller 请求控制器 */
 function isStageLoadActive(
   scene: SceneCore,
   controller: AbortController,
@@ -254,7 +254,7 @@ function isStageLoadActive(
     core.value === scene
   )
 }
-
+/** 加载预览舞台模型并初始化对应特效与辅助显示。 */
 async function loadStageModel(): Promise<void> {
   const scene = core.value
   if (disposed || scene === null) return
@@ -304,23 +304,23 @@ async function loadStageModel(): Promise<void> {
     }
   }
 }
-
+/** 仅更新当前舞台与宿主的坐标变换。 @param ct 目标坐标变换 */
 function setCoordTransformInPlace(ct: StageCoordTransform): void {
   activeCoordTransform.value = ct
   if (props.mode === 'single') singleHost.setCoordTransform(ct)
   else modelHost.setCoordTransform(ct)
 }
-
+/** 应用坐标变换并通知父级。 @param next 目标坐标变换 */
 function emitCoordTransform(next: StageCoordTransform): void {
   setCoordTransformInPlace(next)
   emit('coordTransform', next)
 }
-
+/** 按当前模型自动计算并应用适配坐标变换。 */
 function applyAutoFit(): void {
   if (stageModel.value !== null)
     emitCoordTransform(computeAutoCoordTransform(stageModel.value))
 }
-
+/** 按指定锚点预设调整坐标变换。 @param preset 锚点预设 */
 function applyAnchorPreset(preset: EffectAnchorPreset): void {
   if (stageModel.value !== null)
     emitCoordTransform(
@@ -331,11 +331,11 @@ function applyAnchorPreset(preset: EffectAnchorPreset): void {
       ),
     )
 }
-
+/** 响应手动修改坐标变换。 @param next 目标坐标变换 */
 function onManualCoordChange(next: StageCoordTransform): void {
   emitCoordTransform(next)
 }
-
+/** 切换坐标轴或包围盒辅助显示。 @param which 辅助对象类型 */
 function toggleHelper(which: 'axes' | 'bbox'): void {
   if (which === 'axes') showAxes.value = !showAxes.value
   else showBbox.value = !showBbox.value
@@ -347,7 +347,7 @@ function toggleHelper(which: 'axes' | 'bbox'): void {
     showBbox.value,
   )
 }
-
+/** 将变量、主题与透视覆盖应用到模型特效预览。 */
 function applyModelOverrides(): void {
   modelHost.setValues(
     undefined,
@@ -358,17 +358,17 @@ function applyModelOverrides(): void {
     ).overrides,
   )
 }
-
+/** 切换预览主题并刷新模型效果。 @param key 主题标识 */
 function pickTheme(key: string): void {
   previewTheme.value = key
   applyModelOverrides()
 }
-
+/** 切换模型外壳透视预览状态。 */
 function toggleXray(): void {
   previewXray.value = !previewXray.value
   applyModelOverrides()
 }
-
+/** 截取当前舞台画面并上传为特效封面。 @param isAuto 是否为自动触发 */
 async function captureCover(isAuto = false): Promise<void> {
   const scene = core.value
   const pluginId = props.coverPluginId?.trim() ?? ''

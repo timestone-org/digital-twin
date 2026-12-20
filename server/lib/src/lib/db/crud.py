@@ -1,4 +1,4 @@
-"""通用 CRUD 基类。只做数据访问，**不提交**——事务边界归 service 层。"""
+"""提供不自动提交事务的通用数据访问基类。"""
 
 import uuid
 from collections.abc import Sequence
@@ -12,15 +12,19 @@ from lib.errors.base import FieldError, ValidationFailed
 
 
 class CrudBase[ModelT: DeclarativeBase]:
-    """一个 ORM 模型的基础数据访问。"""
+    """提供单个模型的通用增删改查数据访问能力。"""
 
     def __init__(self, model: type[ModelT]) -> None:
+        """初始化数据访问对象。
+
+        Args: model（目标模型类型）。
+        """
         self.model = model
 
     async def get(
         self, session: AsyncSession, entity_id: uuid.UUID
     ) -> ModelT | None:
-        """按主键取一行。
+        """按主键查询单条记录。
 
         Args: session, entity_id。
         """
@@ -34,7 +38,7 @@ class CrudBase[ModelT: DeclarativeBase]:
         offset: int,
         limit: int,
     ) -> tuple[list[ModelT], int]:
-        """取一页与总数。调用方负责构造过滤与排序。
+        """按查询语句分页获取记录与总数。
 
         Args: session, statement, offset, limit。
         """
@@ -45,7 +49,7 @@ class CrudBase[ModelT: DeclarativeBase]:
     async def count(
         self, session: AsyncSession, *, statement: Select[tuple[ModelT]]
     ) -> int:
-        """按同一份过滤条件计数。
+        """按查询语句统计匹配记录总数。
 
         Args: session, statement。
         """
@@ -56,7 +60,7 @@ class CrudBase[ModelT: DeclarativeBase]:
         return int(result.scalar_one())
 
     def add(self, session: AsyncSession, entity: ModelT) -> ModelT:
-        """把新实体挂进会话。取 id 用 flush，**不要 commit**。
+        """将新实体加入当前会话。
 
         Args: session, entity。
         """
@@ -64,7 +68,7 @@ class CrudBase[ModelT: DeclarativeBase]:
         return entity
 
     async def delete(self, session: AsyncSession, entity: ModelT) -> None:
-        """删除一行。
+        """从当前会话中删除指定实体。
 
         Args: session, entity。
         """
@@ -72,7 +76,7 @@ class CrudBase[ModelT: DeclarativeBase]:
 
     @staticmethod
     def apply_changes(entity: ModelT, changes: dict[str, Any]) -> ModelT:
-        """按字段名逐项赋值。调用方负责白名单，本函数不做校验。
+        """按给定键值映射更新实体属性。
 
         Args: entity, changes。
         """
@@ -88,9 +92,9 @@ class CrudBase[ModelT: DeclarativeBase]:
         allowed: dict[str, Any],
         default: Sequence[Any],
     ) -> Select[tuple[ModelT]]:
-        """按白名单排序。白名单之外的字段直接 400，不静默忽略。
+        """按允许字段白名单为查询附加排序条件。
 
-        Args: statement, sort（`-created_at,name`）, allowed, default。
+        Args: statement, sort（排序字段串）, allowed, default。
         """
         if not sort:
             return statement.order_by(*default)

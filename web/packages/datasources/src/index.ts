@@ -1,3 +1,4 @@
+/** @fileoverview 数据源包的公共导出入口。 */
 export type { DataSourceErrorCode } from './errors'
 export {
   DATA_SOURCE_ERROR_CODES,

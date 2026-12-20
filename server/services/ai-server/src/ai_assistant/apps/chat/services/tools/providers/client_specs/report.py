@@ -7,7 +7,7 @@ from llmcore.tools.shapes import (
     string_schema,
 )
 
-REPORT_SPECS: tuple[ToolSpec, ...] = (
+REPORT_SPECS: tuple[ToolSpec, ...] = (  # 报告模板编辑工具规格
     ToolSpec(
         name="report.read_content",
         description="按正文提纲中的path读取完整文本窗口，沿next_offset续读。can_replace_text表明是否支持保留格式的文本替换。",

@@ -3,6 +3,10 @@ import type { FormulaContext } from './formulaArgs'
 import { textAt } from './formulaArgs'
 import { tableExplanation } from './formulaTabularArgs'
 
+/**
+ * 生成去重算子的口径说明。
+ * @param context 公式上下文。
+ */
 function deduplicate(context: FormulaContext) {
   const keep = textAt(context.config, 'keep')
   const rule: Record<string, string> = {
@@ -28,6 +32,10 @@ function deduplicate(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成排序算子的口径说明。
+ * @param context 公式上下文。
+ */
 function sortRows(context: FormulaContext) {
   const nulls = textAt(context.config, 'nulls')
   return tableExplanation(context, {
@@ -53,6 +61,10 @@ function sortRows(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成抽样算子的口径说明。
+ * @param context 公式上下文。
+ */
 function sampleRows(context: FormulaContext) {
   const mode = textAt(context.config, 'size_mode')
   const method = textAt(context.config, 'method')
@@ -84,6 +96,10 @@ function sampleRows(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成分组汇总算子的口径说明。
+ * @param context 公式上下文。
+ */
 function groupAggregate(context: FormulaContext) {
   const agg = textAt(context.config, 'agg')
   const expressions: Record<string, string> = {
@@ -114,6 +130,10 @@ function groupAggregate(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成业务键关联算子的口径说明。
+ * @param context 公式上下文。
+ */
 function keyJoin(context: FormulaContext) {
   const how = textAt(context.config, 'how')
   return tableExplanation(context, {
@@ -139,6 +159,10 @@ function keyJoin(context: FormulaContext) {
     ],
   })
 }
+/**
+ * 生成纵向合并算子的口径说明。
+ * @param context 公式上下文。
+ */
 function concatRows(context: FormulaContext) {
   const mode = textAt(context.config, 'columns_mode')
   return tableExplanation(context, {
@@ -158,6 +182,7 @@ function concatRows(context: FormulaContext) {
     ],
   })
 }
+// 表格操作算子公式注册表。
 export const TABLE_FORMULAS = {
   deduplicate: [deduplicate],
   sort_rows: [sortRows],

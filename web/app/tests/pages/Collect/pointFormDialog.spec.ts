@@ -1,9 +1,4 @@
-/**
- * @fileoverview 契约：点位表单填了一半，误点遮罩不许把它清空。
- *
- * ⚠ 与数据源表单同一条口径。分开各钉一遍是因为「忘了把 `modelValue` 传给
- * `useFormDirty`」这种漏接不会有任何类型错误，只会让保护安静地失效。
- */
+/** @fileoverview 点位表单弹窗的误关保护、多协议地址校验、字段提交与在途禁用契约测试。 */
 import { describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
@@ -12,6 +7,12 @@ import { DtNumberInput, DtSelect, DtSwitch } from '@dt/ui'
 import PointFormDialog from '@/pages/Collect/components/PointFormDialog.vue'
 import type { CollectPoint, CollectProtocol } from '@dt/contracts'
 
+/**
+ * 挂载点位表单弹窗组件。
+ * @param protocol 数据源协议类型
+ * @param busy 是否处于提交中状态
+ * @param point 待编辑点位或为空表示新建
+ */
 async function render(
   protocol: CollectProtocol = 'opcua',
   busy = false,
@@ -31,6 +32,11 @@ async function render(
   return wrapper
 }
 
+/**
+ * 填写弹窗内第一个文本输入框。
+ * @param wrapper 已挂载的弹窗包装器
+ * @param value 目标输入文本
+ */
 async function fillFirstText(wrapper: VueWrapper, value: string) {
   const input = wrapper.findAll('input').find((one) => {
     const type = one.attributes('type')
@@ -40,6 +46,11 @@ async function fillFirstText(wrapper: VueWrapper, value: string) {
   await input.setValue(value)
 }
 
+/**
+ * 批量设置表单中的数值输入框值。
+ * @param wrapper 已挂载的弹窗包装器
+ * @param values 按顺序写入的数值列表
+ */
 function setNumberInputs(wrapper: VueWrapper, values: readonly number[]): void {
   const inputs = wrapper.findAllComponents(DtNumberInput)
   values.forEach((value, index) => {
@@ -49,7 +60,9 @@ function setNumberInputs(wrapper: VueWrapper, values: readonly number[]): void {
   })
 }
 
+/** 未保存更改时的遮罩误关保护。 */
 describe('误关保护', () => {
+  /** 验证未修改表单时点击遮罩可正常关闭。 */
   it('还没动过时点外面照常关得掉', async () => {
     const wrapper = await render()
 
@@ -58,6 +71,7 @@ describe('误关保护', () => {
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
   })
 
+  /** 验证修改表单后点击遮罩保持开启并提示未提交更改。 */
   it('⚠ 填过之后点外面不关，也不清空已经填的内容', async () => {
     const wrapper = await render()
 
@@ -69,6 +83,7 @@ describe('误关保护', () => {
   })
 })
 
+/** 验证 Modbus 点位按解码类型保存并拦截越界地址。 */
 it('Modbus 按解码类型保存，拒绝跨越地址末端的点位', async () => {
   const wrapper = await render('modbus_tcp')
   await wrapper.get('input[placeholder="如：outlet_temp"]').setValue('speed')
@@ -98,6 +113,7 @@ it('Modbus 按解码类型保存，拒绝跨越地址末端的点位', async () 
   wrapper.unmount()
 })
 
+/** 验证 HTTP 点位支持 JSON Pointer 配置并保留默认归档参数。 */
 it('HTTP 显示 JSON Pointer 配置，并保留相同的点位归档参数', async () => {
   const wrapper = await render('http')
   await wrapper.find('input[placeholder="如：outlet_temp"]').setValue('temp')
@@ -120,6 +136,7 @@ it('HTTP 显示 JSON Pointer 配置，并保留相同的点位归档参数', asy
   wrapper.unmount()
 })
 
+/** 验证提交前拦截无效 HTTP JSON Pointer 路径。 */
 it('HTTP 无效路径在提交前说明，避免保存后静默没有实时值', async () => {
   const wrapper = await render('http')
   await wrapper.find('input[placeholder="如：outlet_temp"]').setValue('temp')
@@ -136,6 +153,7 @@ it('HTTP 无效路径在提交前说明，避免保存后静默没有实时值',
   wrapper.unmount()
 })
 
+/** 验证点位描述与其他元数据一并去除首尾空白后保存。 */
 it('saves a point description with the other metadata', async () => {
   const wrapper = await render()
   await wrapper.find('input[placeholder="如：outlet_temp"]').setValue('temp')
@@ -158,6 +176,7 @@ it('saves a point description with the other metadata', async () => {
   wrapper.unmount()
 })
 
+/** 验证手动创建保留含井号的点位编码与 OPC UA 寻址串。 */
 it('手动添加保留包含 # 的点位编码与 OPC UA 寻址串', async () => {
   const wrapper = await render()
   const code = 'RS_HYGS_DLZX_1#PRESSUREPUMP_FREQ'
@@ -194,6 +213,7 @@ it('手动添加保留包含 # 的点位编码与 OPC UA 寻址串', async () =>
   wrapper.unmount()
 })
 
+/** 验证手动创建拒绝不合规的点位编码。 */
 it.each(['', 'pump:freq', 'pump freq', 'a'.repeat(65)])(
   '手动添加拒绝不合规编码 %s',
   async (code) => {
@@ -209,7 +229,9 @@ it.each(['', 'pump:freq', 'pump freq', 'a'.repeat(65)])(
   },
 )
 
+/** 保存请求在途时的交互锁定行为。 */
 describe('提交在途', () => {
+  /** 验证提交期间展示加载状态并阻止关闭与重复提交。 */
   it('保存在途时按钮转圈、点外面与取消都关不掉', async () => {
     const wrapper = await render('opcua', true)
     const buttons = wrapper.findAll('button')
@@ -224,6 +246,7 @@ describe('提交在途', () => {
   })
 })
 
+/** 验证清空采样周期时阻断提交并提示填写。 */
 it('清空采样周期提交时拦下，不靠后端默认值悄悄补上', async () => {
   const wrapper = await render()
   await wrapper.find('input[placeholder="如：outlet_temp"]').setValue('temp')
@@ -243,6 +266,7 @@ it('清空采样周期提交时拦下，不靠后端默认值悄悄补上', asyn
   wrapper.unmount()
 })
 
+/** 验证关闭归档时隐藏死区配置且提交仍保留原死区值。 */
 it('死区只管归档：关掉归档时不显示，提交照旧带上原值', async () => {
   const wrapper = await render()
   expect(wrapper.text()).toContain('归档死区')
@@ -289,6 +313,7 @@ const lowHeartbeatPoint: CollectPoint = {
   updated_at: '',
 }
 
+/** 验证重新输入已有短归档心跳值时按原值提交。 */
 it('重新输入已有的短归档心跳时按原值保存', async () => {
   const wrapper = await render('opcua', false, lowHeartbeatPoint)
   try {
@@ -307,6 +332,7 @@ it('重新输入已有的短归档心跳时按原值保存', async () => {
   }
 })
 
+/** 验证非整数归档心跳会被校验拦截。 */
 it('归档心跳不是整数时不提交更新', async () => {
   const wrapper = await render('opcua', false, lowHeartbeatPoint)
   try {

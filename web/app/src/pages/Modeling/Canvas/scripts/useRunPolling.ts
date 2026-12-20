@@ -17,9 +17,14 @@ import {
 } from './runPollState'
 import { loadPreview } from './runPreviews'
 
+/** 消息提示实例类型。 */
 type Toast = ReturnType<typeof useToast>
 
-/** 接口出错时统一弹一次，拿不到就给 null。 */
+/**
+ * 执行异步请求并在失败时弹出错误提示，返回结果或空。
+ * @param task 待执行的异步请求任务
+ * @param toast 消息提示实例
+ */
 async function attempt<T>(
   task: () => Promise<T>,
   toast: Toast,
@@ -32,7 +37,11 @@ async function attempt<T>(
   }
 }
 
-/** 请求取消。回执只是「已受理」，故轮询继续，等它真停。 */
+/**
+ * 提交当前运行的取消请求并保持轮询直至进入终态。
+ * @param state 运行轮询状态
+ * @param toast 消息提示实例
+ */
 async function cancel(state: PollState, toast: Toast): Promise<void> {
   const current = state.run.value
   if (current === null) return
@@ -47,6 +56,13 @@ async function cancel(state: PollState, toast: Toast): Promise<void> {
   }
 }
 
+/**
+ * 创建用于发起新一轮建模运行的函数。
+ * @param state 运行轮询状态
+ * @param isStarting 发起中状态引用
+ * @param toast 消息提示实例
+ * @param watchRun 开始观察指定运行的回调
+ */
 function createStarter(
   state: PollState,
   isStarting: Ref<boolean>,
@@ -80,6 +96,7 @@ function createStarter(
   }
 }
 
+/** 管理建模运行的启动、轮询、取消与节点结果预览加载。 */
 export function useRunPolling() {
   const state = createPollState()
   const previews = ref(new Map<string, ModelingNodeRun>())
@@ -87,7 +104,10 @@ export function useRunPolling() {
   const isStarting = ref(false)
   const toast = useToast()
 
-  /** 看某一次运行（发起后、或从历史里选中）。 */
+  /**
+   * 切换当前观察的运行记录并在未结束时启动轮询。
+   * @param next 目标建模运行记录
+   */
   function watchRun(next: ModelingRun): void {
     if (state.isDisposed) return
     stop()
@@ -95,6 +115,7 @@ export function useRunPolling() {
     if (!isSettled(next)) schedule(next.id, state)
   }
 
+  /** 停止轮询并清空当前缓存的节点结果预览及启动状态。 */
   function stop(): void {
     stopPolling(state)
     previews.value = new Map()
@@ -110,9 +131,7 @@ export function useRunPolling() {
   return {
     run: state.run,
     previews,
-    /** 节点 id → 结果摘要没拉回来的原因。 */
     previewErrors,
-    /** 运行状态读不到、界面停在最后一次读数时的原因；null = 读数是新的。 */
     staleReason: state.staleReason,
     isStarting,
     watchRun,
@@ -125,7 +144,6 @@ export function useRunPolling() {
         { previews, errors: previewErrors },
         toast,
       ),
-    /** 现在就重读一次正看着的运行（例如手动发布之后），没跑完的照常接着轮询。 */
     refresh: async () => {
       const current = state.run.value
       if (current === null || state.isDisposed) return

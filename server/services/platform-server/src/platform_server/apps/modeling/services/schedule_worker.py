@@ -1,4 +1,4 @@
-"""worker 中的定时训练认领与待执行消息补偿。"""
+"""提供后台定时训练调度认领与待执行消息补偿能力。"""
 
 import asyncio
 from dataclasses import dataclass
@@ -33,12 +33,14 @@ from platform_server.apps.modeling.services.template_service import record_audit
 from platform_server.settings import Settings
 
 _logger = get_logger("platform.modeling.scheduler")
-_TICK_S = 60
-_BATCH_SIZE = 100
+_TICK_S = 60  # 调度轮询周期（秒）
+_BATCH_SIZE = 100  # 单轮最大处理条数
 
 
 @dataclass(frozen=True)
 class ScheduleWorkerOptions:
+    """封装定时训练调度器的运行依赖配置。"""
+
     sessions: Sessions
     stream: StreamLike
     target: StreamGroup
@@ -48,15 +50,16 @@ class ScheduleWorkerOptions:
 def following_occurrence(
     due: datetime, now: datetime, interval_minutes: int
 ) -> datetime:
-    """越过错过的周期，保留原始节拍。Args: due, now, interval_minutes。"""
+    """计算晚于当前时刻的下一次触发时间。Args: due, now, interval_minutes。"""
     interval = timedelta(minutes=interval_minutes)
     return due + interval * (max(0, (now - due) // interval) + 1)
 
 
 class ModelingScheduler:
-    """以数据库行锁防重复触发，补偿只恢复尚未认领的训练。"""
+    """调度到期定时训练并补偿未投递的待执行任务。"""
 
     def __init__(self, options: ScheduleWorkerOptions) -> None:
+        """初始化定时训练调度器。Args: options。"""
         self._options = options
         self._stop = asyncio.Event()
         self._idle = asyncio.Event()
@@ -70,6 +73,10 @@ class ModelingScheduler:
         settings: Settings,
         store: ObjectStore | None = None,
     ) -> "ModelingScheduler":
+        """根据平台配置创建调度器实例。
+
+        Args: sessions, stream, settings, store。
+        """
         return cls(
             ScheduleWorkerOptions(
                 sessions,
@@ -84,9 +91,11 @@ class ModelingScheduler:
         )
 
     def stop(self) -> None:
+        """通知调度器停止后续轮询。"""
         self._stop.set()
 
     async def drain(self, timeout_s: float) -> None:
+        """等待当前调度轮次在时限内结束。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -97,6 +106,7 @@ class ModelingScheduler:
             )
 
     async def run(self) -> None:
+        """启动定时调度主循环直至收到停止信号。"""
         while not self._stop.is_set():
             self._idle.clear()
             try:
@@ -115,6 +125,7 @@ class ModelingScheduler:
                 continue
 
     async def tick(self, now: datetime | None = None) -> None:
+        """执行一轮到期训练触发、投递补偿与产物清理。Args: now。"""
         if now is None:
             async with self._options.sessions.session() as session:
                 now = await schedules.clock(session)
@@ -130,6 +141,7 @@ class ModelingScheduler:
             )
 
     async def _schedule_one(self, now: datetime) -> bool:
+        """认领并处理一条到期定时训练规则。Args: now。"""
         async with self._options.sessions.session() as session:
             row = await schedules.due(session, now)
             if (
@@ -153,6 +165,7 @@ class ModelingScheduler:
     async def _submit(
         self, session: AsyncSession, row: ModelingSchedule, now: datetime
     ) -> None:
+        """为到期规则发起一次训练运行并记录结果。Args: session, row, now。"""
         token = bind_log_context(trace_id=new_trace_id(), span_id=new_span_id())
         actor = Actor(row.actor_id, row.actor_name)
         try:
@@ -178,6 +191,7 @@ class ModelingScheduler:
             reset_log_context(token)
 
     async def _recover_one(self, now: datetime) -> bool:
+        """补偿投递一条待派发的运行任务消息。Args: now。"""
         async with self._options.sessions.session() as session:
             run = await run_crud.pending_dispatch(session, now)
             if run is None:
@@ -213,6 +227,7 @@ class ModelingScheduler:
 def _record_submission(
     session: AsyncSession, row: ModelingSchedule, run: RunOut, now: datetime
 ) -> None:
+    """更新定时规则最近触发信息并写入审计。Args: session, row, run, now。"""
     row.last_run_id = run.id
     row.last_run_at = now
     record_audit(

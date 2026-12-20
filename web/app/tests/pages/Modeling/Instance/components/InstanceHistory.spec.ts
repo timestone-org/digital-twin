@@ -12,8 +12,12 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
-const STAMP = '2026-10-27T00:00:00.000Z'
+const STAMP = '2026-10-27T00:00:00.000Z' // 测试固定时间戳
 
+/**
+ * 构造训练运行记录测试数据。
+ * @param over 需要覆盖的运行记录字段
+ */
 function run(over: Partial<ModelingRunSummary> = {}): ModelingRunSummary {
   return {
     id: 'r1',
@@ -50,6 +54,10 @@ beforeEach(() => {
   auth.accessToken = 'token'
 })
 
+/**
+ * 挂载训练历史组件并返回全部「发布版本」按钮。
+ * @param runs 待展示的训练运行记录列表
+ */
 function publishButtons(runs: ModelingRunSummary[]) {
   const wrapper = mount(InstanceHistory, {
     props: {
@@ -63,16 +71,19 @@ function publishButtons(runs: ModelingRunSummary[]) {
   return wrapper.findAll('button').filter((b) => b.text() === '发布版本')
 }
 
+/** 校验已关联发布版本的运行记录不再显示发布按钮。 */
 it('运行记录上带着已发布版本时不再给发布', () => {
   expect(publishButtons([run({ published_version_id: 'v-old' })])).toHaveLength(
     0,
   )
 })
 
+/** 校验未发布的成功运行记录仍显示发布按钮。 */
 it('还没发布的成功运行照常给发布', () => {
   expect(publishButtons([run({ published_version_id: null })])).toHaveLength(1)
 })
 
+/** 校验训练记录与模型版本表格采用定宽卡片布局与贴右操作列。 */
 it('训练记录与模型版本均采用定宽圆角卡片表与贴右操作列', () => {
   const wrapper = mount(InstanceHistory, {
     props: {

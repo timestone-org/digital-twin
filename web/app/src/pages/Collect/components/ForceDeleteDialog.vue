@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 带「引用守卫」的删除确认（数据源 / 点位通用）。
- *
- * 一级：普通删除 → confirm(false)。后端因被引用返回 409 时，父组件回填
- * `conflict` 文案 → 升级为二级：展示警告 + 「强制删除」按钮 → confirm(true)。
- * ⚠ 强删的后果（引用失效）必须写在 `conflict` 文案里——按钮本身不解释。
- */
+/** @fileoverview 通用删除确认弹窗，存在引用冲突时升级为强制删除确认。 */
 import type { FieldError } from '@dt/contracts'
 import { computed } from 'vue'
 import { DtButton, DtIcon, DtModal } from '@dt/ui'
@@ -13,14 +7,12 @@ import { DtButton, DtIcon, DtModal } from '@dt/ui'
 const props = withDefaults(
   defineProps<{
     modelValue: boolean
-    // ⚠ 显式 `| undefined`：exactOptionalPropertyTypes 下 withDefaults 才会
-    // 把默认值并进模板里的类型（同 DtInput / DtCheckbox 的处理）
     title?: string | undefined
     /** 待删除对象名（高亮显示）。 */
     name?: string | undefined
     /** 普通确认文案（不含名称部分）。 */
     message?: string | undefined
-    /** 409 引用冲突文案；非空 → 进入强制删除二级确认。 */
+    /** 409 引用冲突文案，非空时进入强制删除确认。 */
     conflict?: string | null | undefined
     details?: readonly FieldError[]
     loading?: boolean | undefined

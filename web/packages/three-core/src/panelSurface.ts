@@ -1,16 +1,12 @@
-/** @fileoverview 原生 CSS3D 信息牌与只用于深度合成的透明代理面。 */
+/** @fileoverview 信息牌表面对象，关联原生 DOM 卡片与深度合成代理面。 */
 import * as THREE from 'three'
 import { CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js'
 import { measurePanelBounds, type PanelBounds } from './panelBounds'
 import { expandPolygon, projectPanel } from './panelProjection'
 
-/**
- * 背板裁剪比挖洞多铺出去的像素。
- * ⚠ 两者共用一条边时各自抗锯齿，边上像素两层都半透明、透出底下的背景色，
- * 亮处就是一圈细灰框。背板多铺一点，洞边下面就是实的。
- */
-const CLIP_OVERDRAW_PX = 2
+const CLIP_OVERDRAW_PX = 2 // 裁剪多边形相对代理面的外扩像素
 
+/** 承载信息牌 DOM 元素、裁剪多边形与深度代理面的对象。 */
 export class PanelSurface extends CSS3DObject {
   readonly proxy = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
@@ -42,6 +38,10 @@ export class PanelSurface extends CSS3DObject {
   private readonly viewer = new THREE.Vector3()
   private readonly inverseWorld = new THREE.Matrix4()
 
+  /**
+   * 创建信息牌表面对象并监听其内容尺寸变化。
+   * @param element 信息牌根 DOM 元素
+   */
   constructor(element: HTMLElement) {
     super(element)
     this.proxy.matrixAutoUpdate = false
@@ -52,11 +52,13 @@ export class PanelSurface extends CSS3DObject {
     for (const child of element.children) this.observer.observe(child)
   }
 
+  /** 标记信息牌尺寸边界需要重新测量。 */
   invalidateBounds(): void {
     this.dirty = true
   }
 
-  /** 保持牌面不动，仅补偿背面阅读的水平镜像。
+  /**
+   * 根据相机方位切换信息牌的正面或背面阅读状态。
    * @param camera 当前相机
    */
   updateReadingSide(camera: THREE.Camera): void {
@@ -76,6 +78,12 @@ export class PanelSurface extends CSS3DObject {
     this.invalidateBounds()
   }
 
+  /**
+   * 同步信息牌的代理面矩阵与屏幕裁剪多边形，并返回是否位于视锥内。
+   * @param viewProjection 视图投影矩阵
+   * @param width 视口宽度
+   * @param height 视口高度
+   */
   sync(viewProjection: THREE.Matrix4, width: number, height: number): boolean {
     if (this.disposed || !this.element.isConnected) return false
     if (this.dirty) {
@@ -101,6 +109,7 @@ export class PanelSurface extends CSS3DObject {
     return points !== ''
   }
 
+  /** 停止尺寸监听并释放代理面与 DOM 元素。 */
   dispose(): void {
     if (this.disposed) return
     this.disposed = true

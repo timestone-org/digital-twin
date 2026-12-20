@@ -1,14 +1,4 @@
-"""契约：我们从 `langchain_openai.chatgpt_oauth` 借了哪几样。
-
-⚠ 借的只是几个**协议常量**——端点地址、client_id、scope；抄一份到自己代码里的话，
-上游改地址时我们静默失效，现象是「登录页转圈转到超时」。
-
-⚠ 借的**不包括它那套设备码实现**：那一份对不上现在的端点（详见 `oauth_client`
-文件头列的四处差异），线形以我们自己那组实测用例为准。
-
-⚠ 所以这条用例的作用是：升级 langchain 之后，**红的是测试**而不是生产。
-它红了不代表功能坏了，而是要人去看一眼那几个名字改成了什么。
-"""
+"""验证所依赖的 langchain_openai ChatGPT OAuth 上游常量契约。"""
 
 import langchain_openai.chatgpt_oauth as upstream
 
@@ -18,6 +8,7 @@ from ai_server.apps.llm_providers.services.tokens import (
 
 
 def test_the_names_we_borrow_are_still_there() -> None:
+    """验证上游模块仍导出所需的常量与辅助函数名称。"""
     borrowed = (
         "CHATGPT_CLIENT_ID",
         "CHATGPT_TOKEN_URL",
@@ -32,6 +23,7 @@ def test_the_names_we_borrow_are_still_there() -> None:
 
 
 def test_the_endpoints_are_still_https_urls() -> None:
+    """验证上游 OAuth 端点地址仍为 HTTPS URL。"""
     for name in (
         "CHATGPT_TOKEN_URL",
         "CHATGPT_DEVICE_CODE_URL",
@@ -43,9 +35,10 @@ def test_the_endpoints_are_still_https_urls() -> None:
 
 
 def test_the_scope_still_asks_for_offline_access() -> None:
-    # 少了它就没有 refresh_token，而那意味着令牌到期之后只能让人重新登录一次
+    """验证默认授权 scope 仍包含 offline_access。"""
     assert "offline_access" in upstream.DEFAULT_SCOPE
 
 
 def test_the_claims_namespace_matches_the_one_we_read() -> None:
+    """验证上游 JWT claims 命名空间与本地常量一致。"""
     assert upstream.CHATGPT_AUTH_CLAIMS_NAMESPACE == CLAIMS_NAMESPACE

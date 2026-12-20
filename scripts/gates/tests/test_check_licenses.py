@@ -12,6 +12,10 @@ import _report
 def test_nodetools_lockfile_blocks_gpl_and_requires_review_for_lgpl(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证 nodetools 锁文件阻断 GPL 依赖并要求评审 LGPL 依赖。
+
+    Args: tmp_path, monkeypatch。
+    """
     lock = tmp_path / "package-lock.json"
     lock.write_text(
         json.dumps(
@@ -46,6 +50,7 @@ def test_nodetools_lockfile_blocks_gpl_and_requires_review_for_lgpl(
     reviewed.write_text("{}", encoding="utf-8")
 
     def _empty_python() -> dict[str, str]:
+        """返回空的 Python 许可证映射。"""
         return {}
 
     monkeypatch.setattr(_report, "ROOT", tmp_path)

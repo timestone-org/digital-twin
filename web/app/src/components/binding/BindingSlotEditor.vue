@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一个绑定槽的一行：选来源、填取值、解绑。
- * ⚠ 换来源要把上一种来源的取值一起清掉：留着的话服务端看到的是「opcua 绑定却
- * 带着 compute_json」，那是一条它无从判断该信哪个的记录。
- */
+/** @fileoverview 单个绑定槽编辑行，支持选择数据来源、配置来源参数与解除绑定。 */
 import type {
   BindingPayload,
   BindingSourceKind,
@@ -18,7 +14,7 @@ import BindingSourceEditor from './BindingSourceEditor.vue'
 const props = defineProps<{
   row: BindingSlotRow
   binding: BindingPayload | null
-  /** 同节点内其它槽的 fieldKey，派生绑定从中挑输入。 */
+  /** 同节点内其它槽的 fieldKey，供派生绑定选择输入。 */
   siblingKeys: readonly string[]
 }>()
 
@@ -29,7 +25,7 @@ const emit = defineEmits<{
   pick: [fieldKey: string]
 }>()
 
-/** 五种来源的中文名。⚠ 逐档铺满：漏一档这份 Record 编译不过。 */
+// 数据来源显示名称映射
 const SOURCE_LABELS: Record<BindingSourceKind, string> = {
   opcua: '实时点位',
   static: '常量',
@@ -38,10 +34,15 @@ const SOURCE_LABELS: Record<BindingSourceKind, string> = {
   dataset: '数据台账',
 }
 
+// 数据来源下拉选项
 const SOURCE_OPTIONS: readonly DtSelectOption[] = BINDING_SOURCE_KINDS.map(
   (kind) => ({ value: kind, label: SOURCE_LABELS[kind] }),
 )
 
+/**
+ * 切换绑定数据来源并清空上一来源的配置值。
+ * @param raw 目标数据来源标识
+ */
 function changeKind(raw: string): void {
   const current = props.binding
   const kind = BINDING_SOURCE_KINDS.find((item) => item === raw)
@@ -69,8 +70,6 @@ function changeKind(raw: string): void {
     <div class="flex flex-col gap-2">
       <div class="flex min-w-0 flex-wrap items-center gap-2">
         <template v-if="binding">
-          <!-- 宽度钉死：跟着「常量」/「历史序列」的字数伸缩的话，
-               换一次来源整行控件就横着跳一次 -->
           <DtSelect
             class="w-28 min-w-0 max-w-full"
             :model-value="binding.sourceKind"

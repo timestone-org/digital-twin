@@ -1,17 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 助手向用户提问的那张卡片：一句问题 + 一排可点的选项。
- *
- * ⚠ 选项是主路、打字是逃生口。单选时点一下就答完——八成的情况到此为止；
- * 多选与自由输入才多一步「确定」（AI_ASSISTANT_ASK_DESIGN §2）。
- *
- * ⚠ 「我自己说」回的是 `is_cancelled: true`，那是一条**正常回执**：回合据它
- * 继续往下走，输入框随即解禁。做成「打字即取消」的话，用户的新消息会与正在
- * 跑的回合抢同一条时间线，谁后到谁覆盖。
- *
- * ⚠ 答完就地收起，只留一行「已选择 …」。回放出来的历史里没有这张卡片——
- * 那一轮早结束了，点了没有人在等这个答案（`features/ai/replayLog.ts`）。
- */
+/** @fileoverview 助手提问卡片，支持单选、多选、自由输入、自定义回复及已作答回执展示。 */
 import { computed, ref } from 'vue'
 import type { AssistantAskAnswer } from '@dt/contracts'
 import { DtButton, DtIcon, DtInput, DtTag } from '@dt/ui'
@@ -25,11 +13,9 @@ const emit = defineEmits<{ answer: [answer: AssistantAskAnswer] }>()
 const request = computed(() => props.ask.request)
 const isAnswered = computed(() => props.ask.answer !== null)
 
-/** 多选时已经点亮的那几项。单选不用它——点一下就答完了。 */
 const picked = ref<string[]>([])
 const draft = ref('')
 
-/** 多选与自由输入要一颗「确定」；单选点一下即是答案。 */
 const needsConfirm = computed(
   () => request.value.allow_multiple || request.value.allow_free_text,
 )
@@ -38,10 +24,18 @@ const canConfirm = computed(
   () => picked.value.length > 0 || draft.value.trim() !== '',
 )
 
+/**
+ * 判断选项值是否处于已选状态。
+ * @param value 选项值
+ */
 function isPicked(value: string): boolean {
   return picked.value.includes(value)
 }
 
+/**
+ * 处理选项点击：单选直接提交答案，多选切换选中状态。
+ * @param value 选项值
+ */
 function onOption(value: string): void {
   if (!request.value.allow_multiple) {
     emit('answer', { picked: [value], free_text: null, is_cancelled: false })
@@ -52,6 +46,7 @@ function onOption(value: string): void {
     : [...picked.value, value]
 }
 
+/** 提交当前多选与自由输入内容作为回答。 */
 function confirm(): void {
   if (!canConfirm.value) return
   const text = draft.value.trim()
@@ -62,17 +57,20 @@ function confirm(): void {
   })
 }
 
-/** 「我自己说」：正常回执，不是失败。 */
+/** 以自定义回复方式结束当前卡片选择。 */
 function cancel(): void {
   emit('answer', { picked: [], free_text: null, is_cancelled: true })
 }
 
+/**
+ * 获取选项值对应的展示文案。
+ * @param value 选项值
+ */
 function labelOf(value: string): string {
   const one = request.value.options.find((option) => option.value === value)
   return one?.label ?? value
 }
 
-/** 收起之后留下的那一行。 */
 const answeredText = computed(() => {
   const answer = props.ask.answer
   if (answer === null) return ''
@@ -177,8 +175,6 @@ const freeTextLabel = computed(
 </template>
 
 <style scoped lang="scss">
-/* 助手在等人，所以这张卡带顶部微光与强调描边：一眼看出「轮到我了」。
-   答完就褪成一条平静回执。 */
 .ai-ask {
   display: flex;
   flex-direction: column;
@@ -284,7 +280,6 @@ const freeTextLabel = computed(
     transform 0.16s ease;
 }
 
-/* 单选通过 CSS 计数器绘出编号键帽，不污染按钮文本内容 */
 .ai-ask__options--single .ai-ask__option::before {
   counter-increment: ask-option;
   content: counter(ask-option);
@@ -354,7 +349,6 @@ const freeTextLabel = computed(
   transform: translateX(2px);
 }
 
-/* 多选点亮的那几项：底色换掉而不是只描边——只描边的话，与 hover 分不开 */
 .ai-ask__option--on {
   border-color: var(--accent-primary);
   background: rgba(var(--accent-primary-rgb), 0.14);

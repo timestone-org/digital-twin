@@ -31,7 +31,7 @@ vi.mock('vue-router', async () => {
     RouterLink: { template: '<a><slot /></a>' },
   }
 })
-const STAMP = '2026-01-01T00:00:00Z'
+const STAMP = '2026-01-01T00:00:00Z' // 默认时间戳夹具
 const run: ModelingRunSummary = {
   id: 'r1',
   pipeline_id: 'p1',
@@ -73,11 +73,17 @@ const deployment: ModelDeployment = {
 }
 const wrappers: VueWrapper[] = []
 const ask = vi.fn().mockResolvedValue(true)
+/** 挂载训练记录列表页面。 */
 function open() {
   const wrapper = mount(RunsPage, { global: { stubs: { Teleport: true } } })
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 按无障碍标签或文本查找页面按钮。
+ * @param wrapper 组件挂载包装器
+ * @param text 目标按钮标签或文本
+ */
 function button(wrapper: VueWrapper, text: string) {
   const result = wrapper
     .findAll('button')
@@ -87,6 +93,11 @@ function button(wrapper: VueWrapper, text: string) {
   if (!result) throw new Error(`缺少按钮：${text}`)
   return result
 }
+/**
+ * 打开训练记录操作菜单并点击指定动作。
+ * @param wrapper 组件挂载包装器
+ * @param text 菜单动作文本
+ */
 async function menuAction(wrapper: VueWrapper, text: string): Promise<void> {
   await button(wrapper, '训练记录更多操作').trigger('click')
   await flushPromises()
@@ -159,6 +170,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证成功训练记录直接发布并提示调用编码。 */
 it('成功训练直接发布固定入口，无需再次填写模型名称与服务编码', async () => {
   const wrapper = open()
   await flushPromises()
@@ -171,6 +183,7 @@ it('成功训练直接发布固定入口，无需再次填写模型名称与服�
   )
   expect(modeling.listModelingRunHistory).toHaveBeenCalledTimes(2)
 })
+/** 验证取消发布确认后不发送发布请求。 */
 it('取消发布确认时不发请求', async () => {
   ask.mockResolvedValue(false)
   const wrapper = open()
@@ -179,6 +192,7 @@ it('取消发布确认时不发请求', async () => {
   await flushPromises()
   expect(workflow.deployModelingRun).not.toHaveBeenCalled()
 })
+/** 验证签名变更冲突经用户确认后重新提交发布。 */
 it('输入输出签名变化须明确确认后发布', async () => {
   vi.mocked(workflow.deployModelingRun).mockRejectedValueOnce(
     new BizError(41435, '签名变化', 409, 'trace'),
@@ -192,6 +206,7 @@ it('输入输出签名变化须明确确认后发布', async () => {
   )
   expect(workflow.deployModelingRun).toHaveBeenLastCalledWith('r1', true)
 })
+/** 验证删除确认展示清理范围并反馈引用冲突错误。 */
 it('删除记录时展示清理范围，引用冲突作为错误反馈', async () => {
   vi.mocked(workflow.deleteModelingRun).mockRejectedValue(
     new BizError(41438, '当前模型仍在部署', 409, 'trace'),
@@ -214,6 +229,7 @@ it('删除记录时展示清理范围，引用冲突作为错误反馈', async (
     '当前模型仍在部署',
   )
 })
+/** 验证删除未被引用的训练记录后刷新列表。 */
 it('删除未引用训练后刷新列表', async () => {
   const wrapper = open()
   await flushPromises()
@@ -221,6 +237,7 @@ it('删除未引用训练后刷新列表', async () => {
   await flushPromises()
   expect(modeling.listModelingRunHistory).toHaveBeenCalledTimes(2)
 })
+/** 验证在途状态记录不提供发布或删除操作。 */
 it.each(['pending', 'running', 'cancelling'] as const)(
   '在途%s不能发布或删除',
   async (status) => {
@@ -238,6 +255,7 @@ it.each(['pending', 'running', 'cancelling'] as const)(
     ).toBe(false)
   },
 )
+/** 验证只读账号隐藏操作菜单并保留查看结果入口。 */
 it('只读账号没有发布和删除菜单，结果查看仍保留', async () => {
   vi.mocked(useAuthStore().can).mockImplementation((codes) =>
     codes.includes(PERMISSION_CODES.modelingView),
@@ -254,6 +272,7 @@ it('只读账号没有发布和删除菜单，结果查看仍保留', async () =
   )
   expect(wrapper.find('button[aria-label="查看训练结果"]').exists()).toBe(true)
 })
+/** 验证按工作流筛选会重置至首屏并传递取消信号。 */
 it('筛选工作流重置到第一页并传递取消信号', async () => {
   const wrapper = open()
   await flushPromises()
@@ -267,6 +286,7 @@ it('筛选工作流重置到第一页并传递取消信号', async () => {
     expect.any(AbortSignal),
   )
 })
+/** 验证发布失败后提示错误并保留当前列表数据。 */
 it('发布失败提示原因且保留原列表', async () => {
   vi.mocked(workflow.deployModelingRun).mockRejectedValue(new Error('offline'))
   const wrapper = open()
@@ -276,6 +296,7 @@ it('发布失败提示原因且保留原列表', async () => {
   expect(ui.useToast().toasts.value.at(-1)?.message).toContain('请求失败')
   expect(wrapper.text()).toContain('能耗工作流')
 })
+/** 验证页面卸载后到达的发布响应不触发提示或刷新。 */
 it('离开页面后迟到发布结果不触发提示或刷新', async () => {
   let finish: ((result: ModelDeployment) => void) | undefined
   vi.mocked(workflow.deployModelingRun).mockImplementation(
@@ -296,6 +317,7 @@ it('离开页面后迟到发布结果不触发提示或刷新', async () => {
   expect(modeling.listModelingRunHistory).toHaveBeenCalledTimes(1)
 })
 
+/** 验证刷新图标按钮的无障碍标签、忙碌态与禁用状态。 */
 it('刷新图标保留名称、点击刷新和加载禁用语义', async () => {
   const wrapper = open()
   await flushPromises()
@@ -316,6 +338,7 @@ it('刷新图标保留名称、点击刷新和加载禁用语义', async () => {
   expect(refresh.attributes('disabled')).toBeUndefined()
 })
 
+/** 验证点击查看结果按钮将对应训练标识传入历史结果弹窗。 */
 it('列表的查看结果入口将所选训练ID传到历史结果面', async () => {
   const second = { ...run, id: 'r2', created_at: '2026-11-03T01:00:00Z' }
   vi.mocked(modeling.listModelingRunHistory).mockResolvedValue({
@@ -356,6 +379,7 @@ it('列表的查看结果入口将所选训练ID传到历史结果面', async ()
   ).toMatchObject({ id: 'r1' })
 })
 
+/** 预置历史结果弹窗所需的训练详情与算子目录响应。 */
 function stubHistory() {
   vi.spyOn(modeling, 'getModelingRun').mockImplementation((id) =>
     Promise.resolve({
@@ -368,6 +392,7 @@ function stubHistory() {
   vi.spyOn(modeling, 'listModelingOperators').mockResolvedValue([])
 }
 
+/** 验证路由工作流变化时关闭弹窗、重置页码并在清空查询时恢复全部记录。 */
 it('路由切换工作流关闭历史结果并回到第一页，清除查询恢复全部工作流', async () => {
   useRoute().query = { pipeline_id: 'p1' }
   vi.mocked(modeling.listModelingRunHistory).mockResolvedValue({
@@ -415,6 +440,7 @@ it('路由切换工作流关闭历史结果并回到第一页，清除查询恢�
   )
 })
 
+/** 验证翻页与每页条数变更提交正确参数并在变更条数时回到首屏。 */
 it('翻页和切换每页数量发出对应查询，数量改变回第一页', async () => {
   vi.mocked(modeling.listModelingRunHistory).mockResolvedValue({
     items: [run],
@@ -446,6 +472,7 @@ it('翻页和切换每页数量发出对应查询，数量改变回第一页', a
   expect(wrapper.find('.dt-data-view__grid').exists()).toBe(true)
 })
 
+/** 验证列表读取失败后点击重试可恢复展示。 */
 it('记录读取失败可从重试按钮恢复列表', async () => {
   vi.mocked(modeling.listModelingRunHistory).mockRejectedValueOnce(
     new Error('offline'),
@@ -460,6 +487,7 @@ it('记录读取失败可从重试按钮恢复列表', async () => {
   expect(wrapper.text()).not.toContain('请求失败，请重试')
 })
 
+/** 验证工具栏筛选控件保留无障碍名称且不占用标签行。 */
 it('工具条不占标签行，筛选仍有可访问名称', async () => {
   const wrapper = open()
   await flushPromises()
@@ -469,6 +497,7 @@ it('工具条不占标签行，筛选仍有可访问名称', async () => {
   expect(toolbar.find('[aria-label="训练状态"]').exists()).toBe(true)
 })
 
+/** 验证筛选特定工作流时高亮按钮并提供一键清除入口。 */
 it('筛选特定工作流后支持一键清除筛选，且仅在指定工作流时提供返回入口', async () => {
   useRoute().query = { pipeline_id: 'p1' }
   const wrapper = open()

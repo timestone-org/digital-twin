@@ -1,14 +1,11 @@
-/**
- * @fileoverview 诊断的词汇表：两档严重度、全部 code 与一条诊断的形状。
- * 单独成文件是因为两族判据都要用它——引用完整性那族在 `issues.ts`，丢弃那族在
- * `issuesDropped.ts`，而两者之间不许成环。
- */
+/** @fileoverview 2D 孪生图诊断的严重度分级、问题代码枚举与诊断条目类型定义。 */
 
-/** 两档严重度：`error` = 有东西画不出来，`warn` = 画得出来但不是配的那样。 */
+// 诊断严重度取值域
 export const TWIN_2D_ISSUE_LEVELS = ['error', 'warn'] as const
+/** 诊断严重度级别。 */
 export type Twin2dIssueLevel = (typeof TWIN_2D_ISSUE_LEVELS)[number]
 
-/** 每种问题一个 code：先引用完整性那一族，再丢弃那一族。 */
+// 全部诊断问题代码集合
 export const TWIN_2D_ISSUE_CODES = [
   'dangling-style',
   'dangling-port',
@@ -29,9 +26,10 @@ export const TWIN_2D_ISSUE_CODES = [
   'dropped-port',
   'dropped-variant',
 ] as const
+/** 诊断问题代码联合类型。 */
 export type Twin2dIssueCode = (typeof TWIN_2D_ISSUE_CODES)[number]
 
-/** 一条诊断。`at` 是人能照着找过去的字段路径，如 `nodes[3].styleId`。 */
+/** 单条诊断记录，描述问题级别、代码、提示信息与字段路径。 */
 export interface Twin2dIssue {
   level: Twin2dIssueLevel
   code: Twin2dIssueCode

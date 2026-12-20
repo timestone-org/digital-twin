@@ -1,6 +1,4 @@
-/**
- * @fileoverview 模型方案编排工作台模式状态：加载既有方案、无闪烁结构定义隔离与保存。
- */
+/** @fileoverview 模型方案编排工作台模式状态：加载方案、预览定义同步与保存。 */
 import { assetUrl, type ModelEffect } from '@dt/contracts'
 import type { StageCoordTransform } from '@dt/three-core'
 import { useToast } from '@dt/ui'
@@ -22,6 +20,7 @@ import { createModelWorkspaceExtras } from './modelEffectExtras'
 import { useModelSlotManager } from './useModelSlotManager'
 import { persistModelEffectScheme } from './workspaceActions'
 
+/** 模型方案模式与预览舞台之间的交互接口。 */
 export interface ModelStageBridge {
   applySlotConfig: (
     slotKey: string,
@@ -41,6 +40,7 @@ export interface ModelStageBridge {
   }) => void
 }
 
+/** 模型方案工作台模式的回调与上下文读取接口。 */
 export interface ModelWorkspaceCallbacks {
   getAsset: () => Asset | null
   getEffect: () => ModelEffect | null
@@ -49,6 +49,7 @@ export interface ModelWorkspaceCallbacks {
   onClose: () => void
 }
 
+/** 模型方案工作台模式的内部响应式状态集合。 */
 interface ModelWorkspaceState {
   loading: Ref<boolean>
   saving: Ref<boolean>
@@ -63,6 +64,7 @@ interface ModelWorkspaceState {
   slotManager: ReturnType<typeof useModelSlotManager>
 }
 
+/** 创建模型方案初始化加载逻辑。 @param callbacks 外部回调依赖 @param state 工作台内部状态 @param racedFetch 请求控制器 @param deps 快照与预览同步辅助函数 */
 function createModelWorkspaceInit(
   callbacks: ModelWorkspaceCallbacks,
   state: ModelWorkspaceState,
@@ -141,6 +143,7 @@ function createModelWorkspaceInit(
   }
 }
 
+/** 创建模型方案校验与持久化保存逻辑。 @param callbacks 外部回调依赖 @param state 工作台内部状态 @param currentSnapshot 生成当前编辑快照的函数 */
 function createModelWorkspaceSaver(
   callbacks: ModelWorkspaceCallbacks,
   state: ModelWorkspaceState,
@@ -187,6 +190,7 @@ function createModelWorkspaceSaver(
   }
 }
 
+/** 创建模型方案工作台的初始响应式状态。 @param slotManager 槽位管理器实例 */
 function createInitialModelState(
   slotManager: ReturnType<typeof useModelSlotManager>,
 ): ModelWorkspaceState & {
@@ -208,7 +212,7 @@ function createInitialModelState(
   }
 }
 
-/** 管理模型多槽位特效编排模式的初始化、就地更新与保存。 */
+/** 管理模型多槽位特效编排模式的初始化、就地更新与保存。 @param callbacks 外部回调与舞台访问接口 */
 export function useModelEffectWorkspace(callbacks: ModelWorkspaceCallbacks) {
   const racedFetch = useRacedFetch()
 
@@ -224,6 +228,7 @@ export function useModelEffectWorkspace(callbacks: ModelWorkspaceCallbacks) {
   })
   const state = createInitialModelState(slotManager)
 
+  /** 根据当前槽位与扩展配置重建用于预览的结构定义。 */
   function rebuildStructuralDefinition(): void {
     if (state.isLegacyV1.value) {
       state.structuralDefinition.value = state.legacyDefinition.value
@@ -233,7 +238,6 @@ export function useModelEffectWorkspace(callbacks: ModelWorkspaceCallbacks) {
       state.structuralDefinition.value = null
       return
     }
-    // ⚠ 仅在槽位结构变化时重算，schemeName / schemeDesc 不参与预览依赖以免重命名闪烁
     state.structuralDefinition.value = buildV2Definition({
       name: 'workspace_preview',
       description: '',
@@ -252,6 +256,7 @@ export function useModelEffectWorkspace(callbacks: ModelWorkspaceCallbacks) {
     onXrayChange: rebuildStructuralDefinition,
   })
 
+  /** 将槽位聚合变量的默认值补齐到当前模拟变量中。 */
   function syncSimVars(): void {
     const defaults = buildDefaultPluginVars(
       state.slotManager.aggregatedVariables.value,
@@ -259,6 +264,7 @@ export function useModelEffectWorkspace(callbacks: ModelWorkspaceCallbacks) {
     state.simVars.value = { ...defaults, ...state.simVars.value }
   }
 
+  /** 生成用于脏检查对比的当前方案编辑快照。 */
   function currentSnapshot(): string {
     return JSON.stringify({
       name: state.schemeName.value,

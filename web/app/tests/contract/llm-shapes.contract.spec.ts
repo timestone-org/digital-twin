@@ -1,18 +1,4 @@
-/**
- * @fileoverview 把 `@dt/contracts` 的模型供应商类型钉在 platform-server 的
- * openapi.json 上，并把用途码与模型种类对着三个服务的源码逐字比（ADR-0039）。
- *
- * 做法与 `assistant-shapes.contract.spec.ts` 同源：手写的类型比真接口宽松时，
- * 页面对着不存在的字段取值会拿到 undefined 并崩在渲染里，而 typecheck、
- * lint、单测全绿。
- *
- * ⚠ 用途码是**三方契约**：平台登记它、助手与知识库各自复述自己那几条去目录里
- * 查，三处漂开的表现是「界面上分配了、那一侧却还在用环境变量那一档」，
- * 而三边代码单看都对。服务之间不许互相 import，只有这里能把三份放在一起比。
- *
- * ⚠ 接入形态同理（ADR-0040）：平台登记它、助手按它挑适配器、前端按它渲染表单。
- * 漂开的表现是「界面上配好了一路 Codex、助手却当它不存在」。
- */
+/** @fileoverview 校验模型供应商前端契约类型与后端 OpenAPI 字段一致，并核对用途码、模型种类、接入形态与重排方言枚举跨服务对齐。 */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -37,13 +23,16 @@ import {
   LLM_RERANK_DIALECTS,
 } from '@dt/contracts'
 
+/** OpenAPI 模式对象的最小结构定义。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 后端源码根目录路径
 const SERVER = join(process.cwd(), '..', 'server')
+// 平台服务 OpenAPI 规范文件路径
 const SPEC_PATH = join(SERVER, 'services', 'platform-server', 'openapi.json')
+// 平台模型供应商枚举定义文件路径
 const PLATFORM_ENUMS = join(
   SERVER,
   'services',
@@ -54,6 +43,7 @@ const PLATFORM_ENUMS = join(
   'llm_providers',
   'enums.py',
 )
+// 助手模型端口定义文件路径
 const ASSISTANT_PORTS = join(
   SERVER,
   'services',
@@ -63,6 +53,7 @@ const ASSISTANT_PORTS = join(
   'llm',
   'ports.py',
 )
+// 知识库模型用途定义文件路径
 const KNOWLEDGE_PURPOSES = join(
   SERVER,
   'services',
@@ -71,6 +62,7 @@ const KNOWLEDGE_PURPOSES = join(
   'knowledge_server',
   'llm_purposes.py',
 )
+// 点位嵌入服务定义文件路径
 const POINT_EMBEDDING_SERVICES = join(
   SERVER,
   'services',
@@ -81,6 +73,7 @@ const POINT_EMBEDDING_SERVICES = join(
   'point_embeddings',
   'services.py',
 )
+// 共享模型目录定义文件路径
 const LLMCORE_CATALOG = join(
   SERVER,
   'domain',
@@ -89,6 +82,7 @@ const LLMCORE_CATALOG = join(
   'llmcore',
   'catalog.py',
 )
+// 平台数据库迁移脚本目录路径
 const PLATFORM_MIGRATIONS = join(
   SERVER,
   'services',
@@ -96,20 +90,22 @@ const PLATFORM_MIGRATIONS = join(
   'migrations',
   'versions',
 )
+// 初始模型供应商建表迁移文件路径
 const MIGRATION = join(
   PLATFORM_MIGRATIONS,
   '2026_09_02_1200-c4d8e2a71f35_add_llm_providers.py',
 )
+// 接入形态扩展迁移文件路径
 const ASR_MIGRATION = join(
   PLATFORM_MIGRATIONS,
   '2026_11_30_1000-funasr_catalog_20261130.py',
 )
+// 最新用途码放宽迁移文件路径
 const LATEST_PURPOSE_MIGRATION = join(
   PLATFORM_MIGRATIONS,
   '2026_12_18_1100-point_embed_purpose_20261218.py',
 )
-// ⚠ 扫整个目录而不是列文件名：列名单的话，加一路方言时新文件不在名单里，
-// 这条闸对它一声不吭
+// 共享重排方言实现目录路径
 const LLMCORE_RERANK_DIR = join(
   SERVER,
   'domain',
@@ -125,8 +121,10 @@ const schemas = (
   }
 ).components.schemas
 
+/** 提取对象类型的全部键名并映射为必选标记。 */
 type Keys<T> = Record<keyof T, true>
 
+// 模型供应商 OpenAPI 模式名称与前端契约字段集合的对照表
 const SHAPES: Record<string, Record<string, true>> = {
   LlmProviderOut: {
     id: true,
@@ -236,7 +234,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<PointEmbeddingStatus>,
 }
 
+/** 校验模型供应商契约类型与 OpenAPI 定义一致。 */
 describe('@dt/contracts 的模型供应商类型与 openapi.json 的字段一致', () => {
+  /** 验证指定模式的字段集合与前端契约声明一致。 */
   it.each(Object.keys(SHAPES))('%s', (schemaName) => {
     const schema = schemas[schemaName]
     expect(schema, `openapi.json 里没有 ${schemaName}`).toBeDefined()
@@ -245,14 +245,14 @@ describe('@dt/contracts 的模型供应商类型与 openapi.json 的字段一致
     expect(actual).toEqual(declared)
   })
 
+  /** 验证供应商出参不包含明文密钥字段。 */
   it('出参里永远没有密钥明文', () => {
     const provider = schemas['LlmProviderOut']
     expect(Object.keys(provider?.properties ?? {})).not.toContain('api_key')
   })
 
+  /** 验证登录态相关出参不包含令牌字段。 */
   it('登录态那几个出参里永远没有令牌', () => {
-    // ⚠ 出去过一次就永远躺在别人的 devtools 里：短时令牌只走 /internal/，
-    // 而那一族刻意不进 openapi
     for (const name of ['LlmCredentialOut', 'LlmDeviceLoginPollOut']) {
       const keys = Object.keys(schemas[name]?.properties ?? {})
       expect(keys).not.toContain('access_token')
@@ -261,26 +261,34 @@ describe('@dt/contracts 的模型供应商类型与 openapi.json 的字段一致
   })
 })
 
-/** 一份 Python 源码里 `PurposeSpec(code="…")` 或 `"a.b"` 字面量。 */
+/**
+ * 提取源码中的点分用途码字面量。
+ *
+ * @param source 待解析的源码文本。
+ */
 function quotedDotted(source: string): string[] {
   return [...source.matchAll(/"([a-z]+\.[a-z]+)"/g)].map(
     (match) => match[1] ?? '',
   )
 }
 
+/** 校验模型用途码在多方定义间一致。 */
 describe('用途码三方逐字一致', () => {
   const platform = [
     ...new Set(quotedDotted(readFileSync(PLATFORM_ENUMS, 'utf8'))),
   ].sort()
 
+  /** 验证平台用途码清单非空。 */
   it('确实读到了平台那份清单（读不到就等于这条闸没跑）', () => {
     expect(platform.length).toBeGreaterThan(0)
   })
 
+  /** 验证前端用途码列表与平台清单一致。 */
   it('前端与平台一致', () => {
     expect([...LLM_PURPOSES].sort()).toEqual(platform)
   })
 
+  /** 验证助手用途码与平台对应子集一致。 */
   it('助手复述的那几条都在平台清单里，且它自己那一族一条不少', () => {
     const assistant = [
       ...new Set(quotedDotted(readFileSync(ASSISTANT_PORTS, 'utf8'))),
@@ -291,6 +299,7 @@ describe('用途码三方逐字一致', () => {
     )
   })
 
+  /** 验证知识库用途码与平台对应子集一致。 */
   it('知识库复述的那几条都在平台清单里，且它自己那一族一条不少', () => {
     const knowledge = [
       ...new Set(quotedDotted(readFileSync(KNOWLEDGE_PURPOSES, 'utf8'))),
@@ -301,6 +310,7 @@ describe('用途码三方逐字一致', () => {
     )
   })
 
+  /** 验证点位嵌入用途码与平台对应子集一致。 */
   it('点位智能搜索嵌入复述的那几条都在平台清单里，且平台那一族一条不少', () => {
     const pointEmbedding = [
       ...new Set(quotedDotted(readFileSync(POINT_EMBEDDING_SERVICES, 'utf8'))),
@@ -311,9 +321,8 @@ describe('用途码三方逐字一致', () => {
     ).toEqual(platform.filter((code) => code.startsWith('platform.')))
   })
 
+  /** 验证最新迁移约束中的用途码集合与平台清单一致。 */
   it('迁移里写死的 CHECK 集合与平台清单一致', () => {
-    // ⚠ 迁移是冻结件、活常量是活的：加一档用途时两边都要动，这里就是那道红灯
-    // ⚠ 取的是**最后一次放宽**那一份：迁移逐次叠加，库上认的是最新那个集合
     const source = readFileSync(LATEST_PURPOSE_MIGRATION, 'utf8')
     const block = /PURPOSES = \(([\s\S]*?)\n\)/.exec(source)?.[1] ?? ''
     const listed = [...block.matchAll(/'([a-z]+\.[a-z]+)'/g)]
@@ -322,6 +331,7 @@ describe('用途码三方逐字一致', () => {
     expect(listed).toEqual(platform)
   })
 
+  /** 验证初始建表迁移的用途码集合是当前平台清单的子集。 */
   it('建表那一份的 CHECK 是这一份的子集（迁移只放宽不收窄）', () => {
     const source = readFileSync(MIGRATION, 'utf8')
     const block = /PURPOSES = \(([\s\S]*?)\n\)/.exec(source)?.[1] ?? ''
@@ -333,7 +343,14 @@ describe('用途码三方逐字一致', () => {
   })
 })
 
+/** 校验模型种类枚举在多方定义间一致。 */
 describe('模型种类两侧逐字一致', () => {
+  /**
+   * 读取指定文件中命名常量内的模型种类列表。
+   *
+   * @param path 源码文件路径。
+   * @param name 常量名称。
+   */
   function kindsOf(path: string, name: string): string[] {
     const source = readFileSync(path, 'utf8')
     const block = new RegExp(`${name}[^=]*= \\(([^)]*)\\)`).exec(source)?.[1]
@@ -343,12 +360,14 @@ describe('模型种类两侧逐字一致', () => {
       .sort()
   }
 
+  /** 验证平台模型种类与前端枚举一致。 */
   it('平台的 MODEL_KINDS', () => {
     expect(kindsOf(PLATFORM_ENUMS, 'MODEL_KINDS')).toEqual(
       [...LLM_MODEL_KINDS].sort(),
     )
   })
 
+  /** 验证共享模型目录中的模型种类与前端枚举一致。 */
   it('llmcore 的 MODEL_SPEC_KINDS', () => {
     expect(kindsOf(LLMCORE_CATALOG, 'MODEL_SPEC_KINDS')).toEqual(
       [...LLM_MODEL_KINDS].sort(),
@@ -356,38 +375,43 @@ describe('模型种类两侧逐字一致', () => {
   })
 })
 
-/** 一份 Python 源码里 `PROVIDER_KIND_X = "…"` 的取值。 */
+/**
+ * 提取源码中的接入形态常量字面量。
+ *
+ * @param source 待解析的源码文本。
+ */
 function kindLiterals(source: string): string[] {
   return [...source.matchAll(/PROVIDER_KIND_[A-Z_]+ = "([a-z_]+)"/g)].map(
     (match) => match[1] ?? '',
   )
 }
 
+/** 校验供应商接入形态在多方定义间一致。 */
 describe('接入形态三方逐字一致', () => {
   const platform = [
     ...new Set(kindLiterals(readFileSync(PLATFORM_ENUMS, 'utf8'))),
   ].sort()
 
+  /** 验证平台接入形态清单非空。 */
   it('确实读到了平台那份清单（读不到就等于这条闸没跑）', () => {
     expect(platform.length).toBeGreaterThan(0)
   })
 
+  /** 验证前端接入形态枚举与平台清单一致。 */
   it('前端与平台一致', () => {
     expect([...LLM_PROVIDER_KINDS].sort()).toEqual(platform)
   })
 
+  /** 验证共享库接入形态集合与平台清单一致。 */
   it('llmcore 与平台一致', () => {
-    // ⚠ 两个消费方按它挑适配器（ADR-0041）：llmcore 少一种的话，那一路在
-    // 两侧都如实缺席，而「缺席」在界面上看起来与「还没配」一模一样
     const shared = [
       ...new Set(kindLiterals(readFileSync(LLMCORE_CATALOG, 'utf8'))),
     ].sort()
     expect(shared).toEqual(platform)
   })
 
+  /** 验证助手支持的接入形态覆盖平台全部登记项。 */
   it('助手认得出平台登记的每一种', () => {
-    // ⚠ 端点与推理档位那几样从 llmcore 再导出，订阅那一形态在助手自己那份
-    // ports 里也复述一份
     const assistant = [
       ...new Set([
         ...kindLiterals(readFileSync(ASSISTANT_PORTS, 'utf8')),
@@ -397,8 +421,8 @@ describe('接入形态三方逐字一致', () => {
     expect(assistant).toEqual(platform)
   })
 
+  /** 验证迁移约束中的接入形态集合与平台清单一致。 */
   it('迁移里写死的 CHECK 集合与平台清单一致', () => {
-    // ⚠ 迁移是冻结件、活常量是活的：加一种形态时两边都要动，这里就是那道红灯
     const source = readFileSync(ASR_MIGRATION, 'utf8')
     const block = /KINDS = "(.*?)"/.exec(source)?.[1] ?? ''
     const listed = [...block.matchAll(/'([a-z_]+)'/g)]
@@ -408,28 +432,34 @@ describe('接入形态三方逐字一致', () => {
   })
 })
 
-/** 一份 Python 源码里 `X_DIALECT_Y = "…"` / `DIALECT_Y = "…"` 的取值。 */
+/**
+ * 提取源码中的重排方言常量字面量。
+ *
+ * @param source 待解析的源码文本。
+ */
 function dialectLiterals(source: string): string[] {
   return [...source.matchAll(/DIALECT_[A-Z_]+ = "([a-z_]+)"/g)].map(
     (match) => match[1] ?? '',
   )
 }
 
+/** 校验重排方言在多方定义间一致。 */
 describe('重排线形三方逐字一致', () => {
-  // ⚠ 平台配得出而调用侧没装的方言，表现是「界面上选得中、调用时说不认识」，
-  // 而两边代码单看都对
   const platform = [
     ...new Set(dialectLiterals(readFileSync(PLATFORM_ENUMS, 'utf8'))),
   ].sort()
 
+  /** 验证平台重排方言清单非空。 */
   it('确实读到了平台那份清单（读不到就等于这条闸没跑）', () => {
     expect(platform.length).toBeGreaterThan(0)
   })
 
+  /** 验证前端重排方言枚举与平台清单一致。 */
   it('前端与平台一致', () => {
     expect([...LLM_RERANK_DIALECTS].sort()).toEqual(platform)
   })
 
+  /** 验证共享库包含平台登记的全部重排方言。 */
   it('llmcore 装了平台登记的每一套', () => {
     const installed = [
       ...new Set(

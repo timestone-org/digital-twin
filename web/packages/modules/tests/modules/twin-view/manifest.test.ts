@@ -1,7 +1,6 @@
 /**
- * @fileoverview 守孪生清单的声明：3D 画布不套卡片框、绑定槽直接摊开公共常量、
- * 标题那几档的取值范围与组件的白名单是同一份，以及配置面按标题/运行态/模型分组。
- * ⚠ 分组名等于模块名时属性面板等于没分组——一个折叠段装下全部字段。
+ * @fileoverview 验证 3D 孪生模块清单的声明、配置分组、取值范围、异步组件加载、
+ * 绑定行信息、子编辑器摘要及不支持的外部外观键列表。
  */
 import {
   TWIN_CONFIG_KEY,
@@ -12,43 +11,62 @@ import { describe, expect, it } from 'vitest'
 
 import manifest from '../../../src/modules/twin-view/manifest'
 
-const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] // 标题四角定位选项
 
+/**
+ * 按键名查找清单配置字段。
+ * @param key 配置字段键名
+ */
 function field(key: string) {
   return manifest.configSchema.find((item) => item.key === key)
 }
 
+/**
+ * 读取指定配置字段的全部枚举选项值。
+ * @param key 配置字段键名
+ */
 function optionValues(key: string): unknown[] {
   return (field(key)?.options ?? []).map((option) => option.value)
 }
 
+/**
+ * 读取指定配置字段的所属分组名。
+ * @param key 配置字段键名
+ */
 function groupOf(key: string): string | undefined {
   return field(key)?.group
 }
 
+/** 验证 3D 孪生清单的基础声明。 */
 describe('孪生清单的声明', () => {
+  /** 验证异步加载提示文案。 */
   it('异步组件未就绪时的场景提示由清单提供', () => {
     expect(manifest.loadingTitle).toBe('正在准备场景…')
   })
 
+  /** 验证模块类型、分类与无边框模式。 */
   it('3D 画布自己就是整块内容，不套卡片框', () => {
     expect(manifest.type).toBe('twin-view')
     expect(manifest.category).toBe('孪生')
     expect(manifest.chrome).toBe('bare')
   })
 
+  /** 验证绑定槽列表与公共常量一致。 */
   it('绑定槽直接摊开公共常量，不在清单里抄一份键名', () => {
     expect(manifest.bindings).toEqual([...TWIN_VIEW_BINDINGS])
   })
 
+  /** 验证模块自行管理局部绑定状态显示。 */
   it('多点位场景自行交代局部状态，不因一条绑定失败遮住整张场景', () => {
     expect(manifest.ownsStatusDisplay).toBe(true)
   })
 
+  /** 验证清单未提供默认预览。 */
   it('刻意不给预览：编造一份只会在画布上留一块空白', () => {
     expect(manifest.preview).toBeUndefined()
   })
 
+  /** 验证内容键覆盖场景文档与运行态工具开关。 */
   it('套用外观不会覆盖场景文档与运行态工具', () => {
     expect(manifest.contentKeys).toEqual([
       'title',
@@ -64,7 +82,9 @@ describe('孪生清单的声明', () => {
   })
 })
 
+/** 验证配置字段分组及默认值设置。 */
 describe('孪生清单的分组', () => {
+  /** 验证配置分组划分为模型、标题与运行态。 */
   it('配置面按标题、运行态、模型三组分开，没有一组叫模块名', () => {
     const groups = [...new Set(manifest.configSchema.map((item) => item.group))]
 
@@ -72,11 +92,12 @@ describe('孪生清单的分组', () => {
     expect(groups).not.toContain(manifest.displayName)
   })
 
-  // ⚠ 给了 default 会 materialize 进每一次渲染，等于把存量大屏统统打开工具条
+  /** 验证工具条开关未设置默认值。 */
   it('工具条开关刻意不给 default，缺省即不显示', () => {
     expect(field('showSceneTools')?.default).toBeUndefined()
   })
 
+  /** 验证底部操作栏居中选项的显示条件与默认值。 */
   it('场景工具居中只有底部操作栏开启才可配置，且缺省关闭', () => {
     expect(field('centerSceneControls')).toMatchObject({
       type: 'boolean',
@@ -86,6 +107,7 @@ describe('孪生清单的分组', () => {
     expect(field('centerSceneControls')?.default).toBeUndefined()
   })
 
+  /** 验证关键字段均归入预期分组。 */
   it('每个字段都落在自己那一组里', () => {
     expect(groupOf('title')).toBe('标题')
     expect(groupOf('titlePosition')).toBe('标题')
@@ -97,12 +119,15 @@ describe('孪生清单的分组', () => {
   })
 })
 
+/** 验证配置字段枚举与数值取值范围。 */
 describe('孪生清单的取值范围', () => {
+  /** 验证标题位置选项与默认值。 */
   it('标题位置是四个角，缺省与写死那版逐字相同', () => {
     expect(optionValues('titlePosition')).toEqual(CORNERS)
     expect(field('titlePosition')?.default).toBe('top-left')
   })
 
+  /** 验证标题字号默认值与范围。 */
   it('标题字号的范围就是组件的夹取区间', () => {
     expect(field('titleFontSize')).toMatchObject({
       default: 16,
@@ -111,21 +136,21 @@ describe('孪生清单的取值范围', () => {
     })
   })
 
-  // ⚠ default 会 materialize 进每一次渲染：标题缺省即「不叠标题」，
-  //   给上 default 等于改存量大屏的渲染
+  /** 验证标题字段未设置默认值。 */
   it('标题刻意不给缺省', () => {
     expect(field('title')?.default).toBeUndefined()
   })
 
+  /** 验证导航模式选项集合与默认值。 */
   it('预览操作模式只允许轨道与游戏两档，存量配置回落轨道操作', () => {
     expect(optionValues('navigationMode')).toEqual(TWIN_NAVIGATION_MODES)
     expect(field('navigationMode')?.default).toBe('orbit')
   })
 })
 
+/** 验证异步组件加载声明。 */
 describe('孪生清单的渲染组件', () => {
-  // ⚠ 直接 await 而不是 vi.waitFor：孪生的组件图最重，1s 的轮询窗口在整包并行
-  //   跑时会偶发超时，那是机器忙不是契约破了
+  /** 验证组件通过异步工厂加载。 */
   it('渲染组件是异步装载的，清单本身不把 three 拽进首屏包体', async () => {
     const loaded = await manifest.component()
 
@@ -133,7 +158,9 @@ describe('孪生清单的渲染组件', () => {
   })
 })
 
+/** 验证绑定面板行标题生成规则。 */
 describe('绑点面板的行名', () => {
+  /** 验证行标题包含实体名称与标识。 */
   it('按配置里的实体名给出每一行的名字，而不是让人数行号', () => {
     const labels = manifest.bindingRowLabels?.({
       twin: {
@@ -146,20 +173,18 @@ describe('绑点面板的行名', () => {
 
     expect(labels?.['anchorValues[0].value']?.title).toContain('一号机组')
     expect(labels?.['anchorValues[1].value']?.title).toContain('二号机组')
-    // id 与实体自己的 id 一致，绑的时候靠它核对对应关系
     expect(labels?.['anchorValues[0].value']?.id).toBe('a1')
   })
 
+  /** 验证空配置返回空行标题映射。 */
   it('配置为空时给一张空表，绑点面板自己退回「第 N 行」', () => {
     expect(manifest.bindingRowLabels?.({})).toEqual({})
   })
 })
 
-/**
- * ⚠ 孪生的行**不是**用户随手加的：行号就是实体的文档序。不声明行数的话，
- * 绑点面板会摆出「新增一行」，而加出来的那一行永远喂不到任何东西。
- */
+/** 验证绑定面板行数与子编辑器摘要计算。 */
 describe('绑点面板的行数', () => {
+  /** 验证实体与信息牌字段对应的绑定行数。 */
   it('按实体数给，信息牌按摊平后的字段数', () => {
     const counts = manifest.bindingRowCounts?.({
       twin: {
@@ -172,6 +197,7 @@ describe('绑点面板的行数', () => {
     expect(counts?.panelValues).toBe(2)
   })
 
+  /** 验证子编辑器摘要正确反映模型、特效与变量绑定进度。 */
   it('子编辑器摘要汇报三维模型、特效方案与变量绑定进度', () => {
     expect(manifest.subEditorSummary?.({}, [])).toEqual([
       { label: '三维模型', value: '尚未选择', intent: 'neutral' },
@@ -227,6 +253,7 @@ describe('绑点面板的行数', () => {
     ])
   })
 
+  /** 验证空配置时九个绑定槽的行数均为零。 */
   it('配置为空时九个槽全是 0，而不是漏掉键', () => {
     expect(manifest.bindingRowCounts?.({})).toEqual({
       animationValues: 0,
@@ -242,9 +269,9 @@ describe('绑点面板的行数', () => {
   })
 })
 
+/** 验证孪生壳声明不支持的外观配置键集合。 */
 describe('孪生壳不消费的 chrome 键', () => {
-  // ⚠ 3D 画布没有标题条与正文排版的消费点：整套标题键 + 字体字色都要声明掉，
-  //   漏一个 = 面板上多一个「配了没反应」的控件
+  /** 验证全部标题相关键与正文字体字色键均列为不支持。 */
   it('逐键声明：整套标题键与正文字体字色', () => {
     expect(manifest.unsupportedChromeKeys).toEqual([
       'showTitle',

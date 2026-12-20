@@ -6,10 +6,11 @@ from knowledge_server.apps.chat.services.search_receipt import (
     compact_search_receipts,
 )
 
-SOURCE = "00000000-0000-4000-8000-000000000001"
+SOURCE = "00000000-0000-4000-8000-000000000001"  # 示例采集源标识
 
 
 def receipt(count: int = 6, note: str | None = None) -> str:
+    """构造模拟点位搜索回执 JSON。Args: count, note。"""
     return json.dumps(
         {
             "items": [
@@ -32,6 +33,7 @@ def receipt(count: int = 6, note: str | None = None) -> str:
 
 
 def test_other_tools_and_errors_are_unchanged() -> None:
+    """验证非点位搜索回执与错误文本保持原样。"""
     texts = [
         '{"kind":"collect.live.v1","node_key":"source:point"}',
         "失败：没有权限",
@@ -41,6 +43,7 @@ def test_other_tools_and_errors_are_unchanged() -> None:
 
 
 def test_sources_are_deduplicated_and_disabled_state_is_preserved() -> None:
+    """验证采集源去重并保留禁用状态与协议信息。"""
     result = json.loads(compact_search_receipts([receipt()])[0])
     assert len(result["sources"]) == 1
     assert result["sources"][0]["is_enabled"] is False
@@ -49,6 +52,7 @@ def test_sources_are_deduplicated_and_disabled_state_is_preserved() -> None:
 
 
 def test_mixed_source_protocols_remain_distinguishable() -> None:
+    """验证不同协议的采集源在压缩后仍可区分。"""
     parsed = json.loads(receipt(1))
     second = dict(parsed["items"][0])
     second["source_id"] = "00000000-0000-4000-8000-000000000002"
@@ -64,6 +68,7 @@ def test_mixed_source_protocols_remain_distinguishable() -> None:
 
 
 def test_multiple_searches_share_the_total_budget() -> None:
+    """验证多条搜索回执共享总预算并显式标注省略数量。"""
     results = compact_search_receipts([receipt(), receipt()])
     assert sum(map(len, results)) <= 700
     for raw in results:
@@ -73,6 +78,7 @@ def test_multiple_searches_share_the_total_budget() -> None:
 
 
 def test_embedding_degradation_is_not_hidden() -> None:
+    """验证语义检索降级说明与待索引数量不会被吞没。"""
     result = json.loads(
         compact_search_receipts([receipt(0, "语义检索不可用")])[0]
     )
@@ -83,12 +89,14 @@ def test_embedding_degradation_is_not_hidden() -> None:
 
 
 def test_large_parallel_batches_receive_explicit_guidance() -> None:
+    """验证大批量并行搜索结果附带收敛查询提示。"""
     results = compact_search_receipts([receipt()] * 10)
     assert all("一次只查询" in result for result in results)
     assert sum(map(len, results)) <= 700
 
 
 def test_oversized_notes_are_not_silently_returned_as_empty_matches() -> None:
+    """验证过长说明不会被静默压缩为空匹配结果。"""
     result = compact_search_receipts([receipt(0, "说明" * 1000)])[0]
     assert "回执过大" in result
 
@@ -96,6 +104,7 @@ def test_oversized_notes_are_not_silently_returned_as_empty_matches() -> None:
 def test_wide_budget_preserves_units_descriptions_and_parallel_candidates() -> (
     None
 ):
+    """验证充足预算下保留单位、截断描述与并行候选条目。"""
     payload = json.loads(receipt(3, "有 20930 个点位正在等待语义索引"))
     for index, item in enumerate(payload["items"]):
         item["unit"] = "℃"
@@ -112,6 +121,7 @@ def test_wide_budget_preserves_units_descriptions_and_parallel_candidates() -> (
 
 
 def test_wide_budget_drops_descriptions_before_omitting_candidates() -> None:
+    """验证预算受限时先舍弃描述以尽量保留候选条目。"""
     payload = json.loads(receipt(5))
     for item in payload["items"]:
         item["description"] = "描述" * 30
@@ -123,6 +133,7 @@ def test_wide_budget_drops_descriptions_before_omitting_candidates() -> None:
 
 
 def test_omission_note_separates_from_existing_note_cleanly() -> None:
+    """验证省略提示与原有说明之间使用合适标点分隔。"""
     raw_plain = receipt(6, "仍有待索引点位")
     raw_punct = receipt(6, "仍有待索引点位。")
     plain_note = json.loads(compact_search_receipts([raw_plain, raw_plain])[0])[

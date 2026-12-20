@@ -1,4 +1,4 @@
-"""正式择模只使用该房间、已达标且有同拍预测的历史。"""
+"""验证历史择模仅使用同房间、已达标且对齐预测的历史样本契约。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -23,13 +23,17 @@ from platform_server.apps.hvac.models import (
 from platform_server.apps.hvac.models.workflow_binding import AcWorkflowBinding
 from platform_server.apps.hvac.startups import OUTCOME_USABLE
 
-NOW = datetime(2026, 12, 9, 2, tzinfo=UTC)
+NOW = datetime(2026, 12, 9, 2, tzinfo=UTC)  # 测试固定基准时间
 pytestmark = pytest.mark.requires_postgres
 
 
 async def make_policy(
     context: AppContext,
 ) -> tuple[AcSelectionPolicy, uuid.UUID, uuid.UUID]:
+    """创建包含候选模型及对应版本的择模策略夹具。
+
+    Args: context。
+    """
     session = context.session
     seeded = await seed_room(session)
     await seed_training_episodes(session, seeded)
@@ -77,6 +81,10 @@ async def make_policy(
 async def test_evidence_uses_only_prior_observable_pairs(
     app_context: AppContext,
 ) -> None:
+    """验证择模证据仅汇总有效时间点之前的对齐预测对。
+
+    Args: app_context。
+    """
     db_session = app_context.session
     policy, room, batch = await make_policy(app_context)
     assert await ac_selection.candidates_match(db_session, policy)
@@ -123,6 +131,7 @@ async def test_evidence_uses_only_prior_observable_pairs(
 
 
 def test_minimum_count_error_ties_and_humidity_threshold() -> None:
+    """验证择模样本数下限、误差平局处理与湿度判定阈值。"""
     policy = AcSelectionPolicy(min_temp=23, max_temp=27, humidity_limit=53)
     assert ac_selection.qualifies(policy, 23, 51)
     assert not ac_selection.qualifies(policy, 25, 51.01)
@@ -137,6 +146,10 @@ def test_minimum_count_error_ties_and_humidity_threshold() -> None:
 async def _models(
     session: AsyncSession, room_id: uuid.UUID, serial: str
 ) -> list[AcModel]:
+    """在指定房间内创建正式、均衡与近期三个测试模型记录。
+
+    Args: session, room_id, serial。
+    """
     models = [
         AcModel(
             room_id=room_id,
@@ -180,5 +193,9 @@ async def _unbound_trial_status(
 async def test_unused_selection_policy_does_not_supply_a_prediction(
     app_context: AppContext,
 ) -> None:
+    """验证未绑定的择模策略不会直接提供预测结果。
+
+    Args: app_context。
+    """
     policy, _, _ = await make_policy(app_context)
     assert await _unbound_trial_status(app_context, policy) == 409

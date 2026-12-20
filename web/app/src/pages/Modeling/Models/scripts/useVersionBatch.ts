@@ -1,4 +1,4 @@
-/** @fileoverview 当前页模型版本的批量下线与引用保护删除。 */
+/** @fileoverview 当前页模型版本的批量下线与删除。 */
 import type { ModelingVersionSummary } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import type { DtDataViewSelection } from '@dt/ui'
@@ -9,6 +9,13 @@ import { useAuthStore } from '@/stores/auth'
 import { batchDeletion } from '../../scripts/modelingDeletion'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 
+/**
+ * 管理当前页模型版本的批量下线与删除操作。
+ * @param rows 当前页模型版本列表获取函数
+ * @param scope 当前选择作用域标识函数
+ * @param onDone 批量操作完成后的回调
+ * @param isDisabled 判断批量操作是否禁用的函数
+ */
 export function useVersionBatch(
   rows: () => readonly ModelingVersionSummary[],
   scope: () => string,
@@ -33,6 +40,7 @@ export function useVersionBatch(
         }
       : undefined,
   )
+  /** 批量删除已选中的模型版本。 */
   async function remove(): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const report = await batch.run(
@@ -40,6 +48,7 @@ export function useVersionBatch(
     )
     if (report !== null) await onDone()
   }
+  /** 批量下线已选中的模型版本。 */
   async function retire(): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const report = await batch.run({

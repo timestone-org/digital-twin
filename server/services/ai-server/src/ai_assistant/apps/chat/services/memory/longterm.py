@@ -1,13 +1,4 @@
-"""长期记忆的仓储：写一条、查最像的几条（ADR-0030）。
-
-⚠ **`scope` 与 `owner_id` 的过滤写在这一层**，不写在调用点。这是本模块唯一的
-安全条款：助手代表用户行事，绝不能让 A 用户记的东西被 B 检索到。写在调用点的话，
-下一个调用点漏掉它不会报错，只会多召回几条别人的。
-
-⚠ 嵌入算不出来时**仍然写入**：存文本、标「没有向量」。丢掉比记不全更坏。补救走
-**下一次检索惰性补算**，而不是另建一条关键词召回——两条召回路径意味着两套口径，
-迟早给出不同结果，那时「为什么这条查得到那条查不到」没人答得上来。
-"""
+"""提供基于 PostgreSQL 的长期记忆存储与相似度检索能力。"""
 
 import hashlib
 import time
@@ -37,15 +28,12 @@ _logger = get_logger("assistant.memory")
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
-# 一次检索最多惰性补算几条。⚠ 有上限：一次「查一下」不该顺手变成几百次嵌入调用，
-# 那会让第一次检索慢到看着像挂了。补不完的下次接着补
-MAX_BACKFILL = 20
-# 一次最多取回多少条来算余弦。⚠ 有上限：应用层检索的代价随条目数线性涨，
-# 而这一档是 ADR-0030 里那条「什么时候该换 pgvector」的触发点
-MAX_SCANNED = 2000
+MAX_BACKFILL = 20  # 单次检索最大向量补算条数
+MAX_SCANNED = 2000  # 单次检索最大候选扫描条数
 
 
 def _model_label(model: str) -> str:
+    """生成可落库的嵌入模型标识。Args: model。"""
     if len(model) <= EMBEDDING_MODEL_MAX_LENGTH:
         return model
     return "sha256:" + hashlib.sha256(model.encode()).hexdigest()
@@ -54,6 +42,7 @@ def _model_label(model: str) -> str:
 def _assign(
     row: KnowledgeChunk, batch: EmbeddingBatch, vector: list[float]
 ) -> None:
+    """将嵌入向量及其元信息写入记忆记录。Args: row, batch, vector。"""
     encoded = vectors.encode(vector)
     row.embedding = encoded
     row.embedding_space_id = batch.identity
@@ -63,6 +52,7 @@ def _assign(
 
 
 def _holds(row: KnowledgeChunk, batch: EmbeddingBatch) -> bool:
+    """判断记录中的向量与指定嵌入批次是否一致且完整。Args: row, batch。"""
     return (
         row.embedding is not None
         and row.embedding_space_id == batch.identity
@@ -74,29 +64,21 @@ def _holds(row: KnowledgeChunk, batch: EmbeddingBatch) -> bool:
 
 @dataclass(frozen=True)
 class PgLongTermStore:
-    """落在 `assistant.knowledge_chunks` 上的那一路。
-
-    ⚠ `embedder` 可以是 `None`——本部署没接嵌入档时仍然记得住，只是检索用不了。
-    真正可缺席的是嵌入而不是仓储：库总是在的。
-    """
+    """基于 PostgreSQL 存储与检索长期记忆的实现。"""
 
     sessions: SessionFactory
     embedder: EmbeddingAdapter | None = None
 
     @property
     def can_rank(self) -> bool:
-        """检索排得了序吗。没接嵌入档时排不了，由调用方如实告诉用户。
-
-        ⚠ 问的是**此刻**：嵌入那一路的端点来自运行期可改的目录，装配了
-        不等于此刻解得出端点。
-        """
+        """判断当前是否具备向量排序检索能力。"""
         return (
             isinstance(self.embedder, SnapshotEmbeddingAdapter)
             and self.embedder.is_ready
         )
 
     async def remember(self, item: Knowledge) -> Remembered:
-        """记一条，回它的 id。
+        """保存一条长期记忆并返回保存结果。
 
         Args: item。
         """
@@ -121,13 +103,16 @@ class PgLongTermStore:
     async def search(
         self, query: str, scope: Scope, owner_id: str, limit: int
     ) -> list[Hit]:
-        """按相似度读取已验证的候选。Args: query, scope, owner_id, limit。"""
+        """按相似度检索当前归属范围的长期记忆。
+
+        Args: query, scope, owner_id, limit。
+        """
         return (await self.search_report(query, scope, owner_id, limit)).hits
 
     async def search_report(
         self, query: str, scope: Scope, owner_id: str, limit: int
     ) -> SearchReport:
-        """在所属记忆中检索并报告完整性。
+        """检索长期记忆并返回命中结果与完整性说明。
 
         Args: query, scope, owner_id, limit。
         """
@@ -163,6 +148,7 @@ class PgLongTermStore:
     async def _rows_of(
         self, scope: Scope, owner_id: str
     ) -> list[KnowledgeChunk]:
+        """查询指定归属范围下的候选记忆记录。Args: scope, owner_id。"""
         async with self.sessions() as session:
             found = await session.execute(
                 select(KnowledgeChunk)
@@ -178,6 +164,7 @@ class PgLongTermStore:
     async def _backfill(
         self, rows: Sequence[KnowledgeChunk], space: EmbeddingBatch
     ) -> None:
+        """补齐缺失或已失效的记忆向量信息。Args: rows, space。"""
         if not rows:
             return
         batch = await self._embed_many(
@@ -201,12 +188,14 @@ class PgLongTermStore:
                 _assign(row, batch, vector)
 
     def _is_current(self, batch: EmbeddingBatch) -> bool:
+        """判断给定嵌入批次是否仍属于当前向量空间。Args: batch。"""
         return (
             isinstance(self.embedder, SnapshotEmbeddingAdapter)
             and self.embedder.identity == batch.identity
         )
 
     async def _embed_many(self, texts: Sequence[str]) -> EmbeddingBatch | None:
+        """批量计算文本对应的嵌入向量。Args: texts。"""
         if not isinstance(self.embedder, SnapshotEmbeddingAdapter):
             return None
         try:
@@ -226,10 +215,7 @@ def _ranked(
     asked: Sequence[float],
     limit: int,
 ) -> list[Hit]:
-    """按余弦排序取前几条。
-
-    ⚠ 没有向量、或向量与查询不在同一空间的条目排不上——它们等下一次补算；
-    不大于 0 的分数也不算命中，否则凑不满 limit 时会拿无关条目充数。
+    """按向量相似度排序并返回前若干条命中结果。
 
     Args: rows, asked, limit。
     """

@@ -1,28 +1,21 @@
-/**
- * @fileoverview 列表的两种「空」：筛出来是空的，和这里本来就什么都没有。
- *
- * ⚠ 合成一种会造出一条**让人做错事**的引导：点位表在搜不到时说「去浏览树里
- * 勾选导入」，工程师真的会再导一遍，于是同一批点位被导入两次；空调台账说
- * 「先去空间配置建车间」，而车间明明建好了，只是筛选条件没匹配上。
- * ⚠ 筛出来是空的那一种**不给任何创建入口**：那时候用户要的是改条件，不是
- * 再建一个（大屏网格那条空态早就是这么写的，见 DashboardGridEmpty）。
- */
+/** @fileoverview 按筛选状态生成列表空态文案的工具函数。 */
 import type { DtDataViewEmpty } from '@dt/contracts'
 
+/** 生成列表空态文案所需的输入参数。 */
 export interface ListEmptyInput {
-  /** 此刻有没有任何筛选条件生效（关键词、下拉、时间窗都算）。 */
+  /** 当前是否有任意筛选条件生效。 */
   isFiltered: boolean
-  /** 列表里装的是什么，用于组文案：「点位」「空调」。 */
+  /** 列表展示对象的中文名称。 */
   subject: string
-  /** 关键词；只按下拉筛选时是空串，那时文案不提「名字含」。 */
+  /** 当前生效的搜索关键词。 */
   keyword?: string | undefined
-  /** 一条都没配过时的引导，由各页自己写——只有它们知道下一步该去哪。 */
+  /** 未筛选且无数据时展示的默认空态文案。 */
   blank: DtDataViewEmpty
 }
 
 /**
- * 按「有没有筛选」挑一种空态。
- * @param input 筛选状态、列表主体与「本来就没有」时的引导
+ * 根据筛选状态返回对应的列表空态描述。
+ * @param input 筛选状态、列表主题及默认空态配置
  */
 export function listEmptyState(input: ListEmptyInput): DtDataViewEmpty {
   if (!input.isFiltered) return input.blank

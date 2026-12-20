@@ -25,13 +25,12 @@ from llmcore.funasr import funasr_connection
 
 _logger = get_logger("platform.llm_providers.probe")
 
-MODELS_PATH = "/models"
-# 端点自报的清单最多带回多少条；界面拿它做一键登记，几百条也没人挑得过来
-MAX_LISTED_MODELS = 200
-HTTP_BAD_REQUEST = 400
-HTTP_UNAUTHORIZED = 401
-HTTP_FORBIDDEN = 403
-HTTP_NOT_FOUND = 404
+MODELS_PATH = "/models"  # 兼容端点模型列表路径
+MAX_LISTED_MODELS = 200  # 探测返回的模型列表数量上限
+HTTP_BAD_REQUEST = 400  # HTTP 400 状态码
+HTTP_UNAUTHORIZED = 401  # HTTP 401 状态码
+HTTP_FORBIDDEN = 403  # HTTP 403 状态码
+HTTP_NOT_FOUND = 404  # HTTP 404 状态码
 
 
 @dataclass(frozen=True)
@@ -44,7 +43,7 @@ class ProbeResult:
 
 
 async def _resolve_allowed(url: str) -> str | None:
-    """真实网络探测前解析 DNS 并阻断云元数据/链路本地/非单播 IP。Args: url。"""
+    """校验端点解析地址是否允许出站访问。Args: url。"""
     parsed = urlsplit(url)
     hostname = parsed.hostname or ""
     default_ports = {"http": 80, "https": 443, "ws": 80, "wss": 443}
@@ -76,9 +75,9 @@ async def probe_endpoint(
     kind: str = PROVIDER_KIND_OPENAI_COMPAT,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> ProbeResult:
-    """检查端点连接。
+    """按供应商形态探测端点连通性。
 
-    Args: base_url, api_key, timeout_s, transport（只给用例换传输层用）。
+    Args: base_url, api_key, timeout_s, kind, transport。
     """
     url_error = validate_provider_url(kind, base_url)
     if url_error is not None:
@@ -114,7 +113,7 @@ async def probe_endpoint(
 
 
 def _probe_url(base_url: str, path: str) -> str | httpx.URL:
-    """为解析网关保留模型选择参数。Args: base_url, path。"""
+    """拼接探测请求地址。Args: base_url, path。"""
     if path != "/health":
         return f"{base_url.rstrip('/')}{path}"
     endpoint = httpx.URL(base_url)
@@ -124,7 +123,7 @@ def _probe_url(base_url: str, path: str) -> str | httpx.URL:
 async def _probe_funasr(
     url: str, api_key: str, *, timeout_s: float
 ) -> ProbeResult:
-    """执行一次 WebSocket 握手。Args: url, api_key, timeout_s。"""
+    """探测语音识别端点连通性。Args: url, api_key, timeout_s。"""
     try:
         async with (
             asyncio.timeout(timeout_s),
@@ -140,12 +139,8 @@ async def _probe_funasr(
 
 
 def _read(response: httpx.Response, path: str) -> ProbeResult:
-    """把上游的应答收成一句话。
-
-    Args: response。
-    """
+    """将端点响应转换为探测结果。Args: response, path。"""
     status = response.status_code
-    # ⚠ httpx 默认不跟重定向：多半是登录页或少了版本段，别报成「口径不对」
     if response.is_redirect:
         return ProbeResult(
             is_ok=False,
@@ -167,7 +162,7 @@ def _read(response: httpx.Response, path: str) -> ProbeResult:
 
 
 def _health_result(response: httpx.Response) -> ProbeResult:
-    """读取 MinerU 就绪状态。Args: response。"""
+    """解析健康检查响应为探测结果。Args: response。"""
     try:
         body: object = response.json()
     except ValueError:
@@ -182,7 +177,7 @@ def _health_result(response: httpx.Response) -> ProbeResult:
 
 
 def _models_result(response: httpx.Response) -> ProbeResult:
-    """读取兼容端点的模型清单。Args: response。"""
+    """解析模型列表响应为探测结果。Args: response。"""
     names = _model_names(response)
     if names is None:
         return ProbeResult(
@@ -196,10 +191,7 @@ def _models_result(response: httpx.Response) -> ProbeResult:
 
 
 def _model_names(response: httpx.Response) -> list[str] | None:
-    """从 `/models` 的应答里取模型代号；不成形给 `None`。
-
-    Args: response。
-    """
+    """从响应中提取模型代号列表。Args: response。"""
     try:
         body: object = response.json()
     except ValueError:

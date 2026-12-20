@@ -1,4 +1,4 @@
-"""把容量更新与回合增量放进同一条有序事件流。"""
+"""将容量状态更新与回合事件合并为统一异步事件流。"""
 
 from __future__ import annotations
 
@@ -30,7 +30,10 @@ def context_model(
     report: Callable[[ContextPayload], None],
     pinned_text: str | None,
 ) -> ContextModel:
-    """装配本次推进的容量守卫；Args: deps, choice, report, pinned_text。"""
+    """构造本次推进使用的上下文容量模型。
+
+    Args: deps, choice, report, pinned_text。
+    """
     return ContextModel(
         model=RetryingModel(deps.model),
         summarizer=deps.summarizer(choice.profile),
@@ -49,7 +52,10 @@ async def stream_context(
     messages: list[BaseMessage],
     queue: asyncio.Queue[ContextEvent | Exception | None],
 ) -> AsyncGenerator[ContextEvent, None]:
-    """消费停止时取消并等待模型任务；Args: deps, messages, queue。"""
+    """合并产出回合事件与上下文容量状态事件。
+
+    Args: deps, messages, queue。
+    """
     worker = asyncio.create_task(_pump(deps, messages, queue))
     try:
         while True:
@@ -70,7 +76,10 @@ async def _pump(
     messages: list[BaseMessage],
     queue: asyncio.Queue[ContextEvent | Exception | None],
 ) -> None:
-    """将回合事件、失败和结束标记加入队列；Args: deps, messages, queue。"""
+    """向事件队列推送回合事件、异常及结束信号。
+
+    Args: deps, messages, queue。
+    """
     try:
         async with closing_iterator(stream_turn(deps, messages)) as items:
             async for item in items:

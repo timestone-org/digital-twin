@@ -1,9 +1,4 @@
-/**
- * @fileoverview 右键菜单的开合与派发：算条目、记落点、把点中的那一项接到动作上。
- *
- * ⚠ 派发写在这里而不是页面里：菜单项与动作是一一对应的，摆在两个文件里迟早会
- * 有一项只剩菜单没有动作——那一项点下去毫无反应，而 typecheck 与 lint 都不管。
- */
+/** @fileoverview 管理画布右键菜单的开合状态、条目计算与动作派发。 */
 import type { ModelingGraph } from '@dt/contracts'
 import type { Ref } from 'vue'
 import { ref } from 'vue'
@@ -15,44 +10,56 @@ import { ALIGN_KINDS } from './nodeLayout'
 import type { useCanvasActions } from './useCanvasActions'
 import type { useCanvasSelection } from './useCanvasSelection'
 
-/** 右键落在了什么上。 */
+/** 右键菜单触发目标。 */
 export interface MenuTarget {
   nodeId: string | null
   edgeId: string | null
 }
 
-/** 菜单开着时的全部状态。 */
+/** 右键菜单打开状态。 */
 export interface MenuState {
   at: { x: number; y: number }
   on: MenuTarget
   groups: MenuGroup[]
 }
 
+/** 右键菜单所需依赖。 */
 export interface MenuDeps {
   actions: ReturnType<typeof useCanvasActions>
   selection: ReturnType<typeof useCanvasSelection>
   graph: Ref<ModelingGraph>
   isReadonly: () => boolean
-  /** 这个节点有没有结果可看。 */
+  /** 判断指定节点是否存在可查看结果。 */
   hasResult: (nodeId: string) => boolean
-  /** 打开改名弹窗。 */
+  /** 打开节点重命名弹窗。 */
   onRename: (nodeId: string) => void
   onOpenConfig: (nodeId: string) => void
   onOpenResult: (nodeId: string) => void
 }
 
-/** Mac 上显示 ⌘，别处显示 Ctrl。 */
+/**
+ * 返回当前平台对应的快捷键修饰键文案。
+ * @param platform 平台标识字符串
+ */
 export function modLabel(platform: string): string {
   return /mac|iphone|ipad|ipod/i.test(platform) ? '⌘' : 'Ctrl'
 }
 
-/** `align:left` 这种动作里的那一半。认不出来给 null。 */
+/**
+ * 从菜单动作名中解析对齐方式。
+ * @param action 菜单动作标识
+ */
 function alignKindOf(action: MenuAction): AlignKind | null {
   const name = action.startsWith('align:') ? action.slice('align:'.length) : ''
   return ALIGN_KINDS.find((kind) => kind === name) ?? null
 }
 
-/** 在这个落点上，菜单该摆哪些条目。 */
+/**
+ * 构建指定位置与目标对应的菜单状态。
+ * @param deps 菜单依赖
+ * @param at 菜单弹出坐标
+ * @param on 右键目标
+ */
 function stateAt(
   deps: MenuDeps,
   at: { x: number; y: number },
@@ -78,13 +85,22 @@ function stateAt(
   }
 }
 
-/** 落在线上就删那条线，否则删整份选中。 */
+/**
+ * 删除菜单目标连线或当前选中项。
+ * @param deps 菜单依赖
+ * @param on 右键目标
+ */
 function removeOn(deps: MenuDeps, on: MenuTarget): void {
   if (on.edgeId !== null) return deps.actions.removeEdge(on.edgeId)
   deps.actions.removeSelected()
 }
 
-/** 只对着某个节点才有意义的那几项。 */
+/**
+ * 执行针对单个节点的菜单动作。
+ * @param deps 菜单依赖
+ * @param action 菜单动作标识
+ * @param nodeId 目标节点标识
+ */
 function runOnNode(deps: MenuDeps, action: MenuAction, nodeId: string): void {
   if (action === 'config') deps.onOpenConfig(nodeId)
   if (action === 'result') deps.onOpenResult(nodeId)
@@ -92,7 +108,11 @@ function runOnNode(deps: MenuDeps, action: MenuAction, nodeId: string): void {
   if (action === 'disconnect') deps.actions.disconnect(nodeId)
 }
 
-/** 对齐与分布那一组。不属于这一组时返回 false，交给下一段。 */
+/**
+ * 执行对齐或分布动作，并返回是否已处理。
+ * @param deps 菜单依赖
+ * @param action 菜单动作标识
+ */
 function runArrange(deps: MenuDeps, action: MenuAction): boolean {
   const kind = alignKindOf(action)
   if (kind !== null) {
@@ -105,7 +125,11 @@ function runArrange(deps: MenuDeps, action: MenuAction): boolean {
   return true
 }
 
-/** 剪贴板与整体性的那几项。 */
+/**
+ * 执行剪贴板、选择与画布视口相关动作。
+ * @param deps 菜单依赖
+ * @param action 菜单动作标识
+ */
 function runCanvas(deps: MenuDeps, action: MenuAction): void {
   if (action === 'copy') deps.actions.copy()
   if (action === 'duplicate') deps.actions.duplicate()
@@ -115,7 +139,12 @@ function runCanvas(deps: MenuDeps, action: MenuAction): void {
   if (action === 'fit') deps.actions.fit()
 }
 
-/** 派发一项菜单动作。 */
+/**
+ * 将选中的菜单动作派发到对应处理函数。
+ * @param deps 菜单依赖
+ * @param action 菜单动作标识
+ * @param on 右键目标
+ */
 function dispatch(deps: MenuDeps, action: MenuAction, on: MenuTarget): void {
   if (runArrange(deps, action)) return
   if (on.nodeId !== null) runOnNode(deps, action, on.nodeId)
@@ -123,12 +152,15 @@ function dispatch(deps: MenuDeps, action: MenuAction, on: MenuTarget): void {
   if (action === 'remove') removeOn(deps, on)
 }
 
+/**
+ * 管理画布右键菜单状态与交互操作。
+ * @param deps 菜单依赖
+ */
 export function useCanvasMenu(deps: MenuDeps) {
   const menu = ref<MenuState | null>(null)
 
   return {
     menu,
-    /** 右键一张不在选中里的卡片时改选它，菜单里的动作才对着它。 */
     open: (at: { x: number; y: number }, on: MenuTarget) => {
       if (on.nodeId !== null && !deps.selection.isNodeSelected(on.nodeId))
         deps.selection.select({ kind: 'node', id: on.nodeId })
@@ -137,7 +169,6 @@ export function useCanvasMenu(deps: MenuDeps) {
     close: () => {
       menu.value = null
     },
-    /** 点中一项。**先收起再执行**，免得动作弹出的对话框被菜单压着。 */
     run: (action: MenuAction) => {
       const on = menu.value?.on ?? { nodeId: null, edgeId: null }
       menu.value = null

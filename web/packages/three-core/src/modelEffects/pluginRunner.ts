@@ -1,6 +1,4 @@
-/**
- * @fileoverview 单个插件实例的异步装载/热更新运行器与素材库单插件实时试演宿主。
- */
+/** @fileoverview 单个插件实例的生命周期运行器与素材库单插件实时试演宿主。 */
 import type { EffectPluginStageGeometry } from '@dt/contracts'
 import * as THREE from 'three'
 
@@ -25,6 +23,11 @@ import {
 import { loadShaderPlugin } from './shaderPluginRuntime'
 import type { ModelThemeController } from './themeController'
 
+/**
+ * 在模型子树中按名称查找首个匹配节点。
+ * @param modelRoot 模型根节点
+ * @param name 目标节点名称
+ */
 function findNodeByName(
   modelRoot: THREE.Object3D,
   name: string,
@@ -38,6 +41,11 @@ function findNodeByName(
   return hit
 }
 
+/**
+ * 在模型子树中按名称收集所有匹配的标准材质。
+ * @param modelRoot 模型根节点
+ * @param name 目标材质名称
+ */
 function findMaterialsByName(
   modelRoot: THREE.Object3D,
   name: string,
@@ -62,6 +70,14 @@ function findMaterialsByName(
   return out
 }
 
+/**
+ * 构造传递给插件实例的受控运行上下文。
+ * @param spec 插件实例规范
+ * @param root 插件挂载根节点
+ * @param modelRoot 模型根节点
+ * @param tracker 资源回收跟踪器
+ * @param opts 上下文运行时访问器与网络选项
+ */
 function buildContext(
   spec: EffectPluginInstanceSpec,
   root: THREE.Group,
@@ -80,9 +96,11 @@ function buildContext(
     THREE: SAFE_THREE_API,
     root,
     modelRoot,
+    /** 获取插件当前生效配置。 */
     get config() {
       return opts.getConfig()
     },
+    /** 获取目标模型当前世界缩放系数。 */
     get worldScale() {
       return opts.getWorldScale()
     },
@@ -95,6 +113,13 @@ function buildContext(
   }
 }
 
+/**
+ * 根据插件运行类型加载并构造对应的插件运行时实例。
+ * @param spec 插件实例规范
+ * @param ctx 插件运行上下文
+ * @param onTrip 插件异常保护触发回调
+ * @param sharedThemeCtrl 共享主题控制器
+ */
 async function resolveRuntimeInstance(
   spec: EffectPluginInstanceSpec,
   ctx: EffectPluginContext,
@@ -118,6 +143,7 @@ async function resolveRuntimeInstance(
   )
 }
 
+/** 单个插件实例运行器的初始化选项。 */
 export interface PluginRunnerOptions {
   readonly spec: EffectPluginInstanceSpec
   readonly modelRoot: THREE.Object3D
@@ -128,7 +154,7 @@ export interface PluginRunnerOptions {
   readonly themeCtrl?: ModelThemeController
 }
 
-/** 托管单个插件实例的完整生命周期：异步拉取、挂载、热改配置、逐帧步进与卸载回收。 */
+/** 托管单个插件实例的加载、挂载、配置更新、帧推进与资源回收生命周期。 */
 export class PluginInstanceRunner {
   readonly group = new THREE.Group()
   readonly spec: EffectPluginInstanceSpec
@@ -142,6 +168,10 @@ export class PluginInstanceRunner {
   private tripped = false
   private disposed = false
 
+  /**
+   * 初始化插件实例运行器。
+   * @param opts 运行器初始化选项
+   */
   constructor(private readonly opts: PluginRunnerOptions) {
     this.spec = opts.spec
     this.config = opts.spec.config
@@ -149,6 +179,7 @@ export class PluginInstanceRunner {
     this.group.visible = opts.spec.defaultEnabled
   }
 
+  /** 获取当前插件实例的诊断快照。 */
   diagnostic(): EffectPluginDiagnostic {
     const base: EffectPluginDiagnostic = {
       key: this.spec.key,
@@ -160,12 +191,18 @@ export class PluginInstanceRunner {
       : base
   }
 
+  /**
+   * 更新插件运行状态并通知外部监听者。
+   * @param status 最新运行状态
+   * @param error 可选错误信息
+   */
   private setStatus(status: EffectPluginRunStatus, error?: string): void {
     this.status = status
     this.errorMessage = error
     this.opts.onStatusChange?.(this.diagnostic())
   }
 
+  /** 为当前插件实例创建运行上下文。 */
   private createContext(): EffectPluginContext {
     return buildContext(
       this.spec,
@@ -184,18 +221,23 @@ export class PluginInstanceRunner {
     )
   }
 
+  /**
+   * 清理已取消挂载过程中创建的插件实例与托管资源。
+   * @param inst 已创建的插件实例
+   * @param ctx 插件运行上下文
+   */
   private cleanupAbortedMount(
     inst: EffectPluginRuntimeInstance,
     ctx: EffectPluginContext,
   ): void {
     try {
       inst.dispose?.(ctx)
-    } catch {
-      // 卸载阶段兜底
-    }
+      // eslint-disable-next-line no-empty
+    } catch {}
     this.tracker.dispose(this.group)
   }
 
+  /** 异步加载并挂载当前插件实例。 */
   async mount(): Promise<void> {
     if (this.disposed) return
     this.tripped = false
@@ -235,6 +277,10 @@ export class PluginInstanceRunner {
     }
   }
 
+  /**
+   * 应用新的插件配置，不支持热更新时自动重建挂载。
+   * @param nextConfig 最新配置对象
+   */
   async applyConfig(
     nextConfig: Readonly<Record<string, unknown>>,
   ): Promise<void> {
@@ -258,6 +304,7 @@ export class PluginInstanceRunner {
     await this.remountWithCurrentConfig()
   }
 
+  /** 释放当前实例并按最新配置重新挂载。 */
   private async remountWithCurrentConfig(): Promise<void> {
     if (this.ctx === null) return
     this.instance?.dispose?.(this.ctx)
@@ -266,6 +313,10 @@ export class PluginInstanceRunner {
     await this.mount()
   }
 
+  /**
+   * 切换插件实例的可见性状态。
+   * @param visible 是否可见
+   */
   setVisible(visible: boolean): void {
     this.group.visible = visible
     this.instance?.setVisible?.(visible)
@@ -274,6 +325,10 @@ export class PluginInstanceRunner {
     }
   }
 
+  /**
+   * 在插件处于激活可见状态时推进一帧更新。
+   * @param frame 帧状态快照
+   */
   update(frame: EffectFrameState): void {
     if (
       this.disposed ||
@@ -287,6 +342,7 @@ export class PluginInstanceRunner {
     this.instance.update(this.ctx, frame)
   }
 
+  /** 销毁插件实例并回收其占用的全部资源。 */
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -294,9 +350,8 @@ export class PluginInstanceRunner {
     if (this.ctx !== null) {
       try {
         this.instance?.dispose?.(this.ctx)
-      } catch {
-        // 卸载阶段兜底
-      }
+        // eslint-disable-next-line no-empty
+      } catch {}
     }
     this.instance = null
     this.ctx = null
@@ -305,21 +360,28 @@ export class PluginInstanceRunner {
   }
 }
 
-/** 根据真实模型包围盒推算合适的局部坐标变换（让标准米级插件自动居中并匹配 cm/mm 模型尺度）。 */
+/** 特效容器相对于模型的局部坐标变换参数。 */
 export interface StageCoordTransform {
   readonly position: readonly [number, number, number]
   readonly rotation: readonly [number, number, number]
   readonly scale: number
 }
 
+// 支持的特效锚点预设列表
 export const EFFECT_ANCHOR_PRESETS = [
   'bottom',
   'center',
   'top',
   'front',
 ] as const
+/** 特效锚点预设名称。 */
 export type EffectAnchorPreset = (typeof EFFECT_ANCHOR_PRESETS)[number]
 
+/**
+ * 将局部坐标变换参数应用到指定对象容器。
+ * @param group 目标容器对象
+ * @param ct 坐标变换参数
+ */
 function applyStageCoordTransformToGroup(
   group: THREE.Object3D,
   ct: StageCoordTransform,
@@ -334,7 +396,10 @@ function applyStageCoordTransformToGroup(
   group.scale.setScalar(scale)
 }
 
-/** 从已加载 3D 模型推算特效自动拟合坐标变换；米级小模型返回恒等变换。 */
+/**
+ * 根据模型包围盒推算特效自动拟合坐标变换。
+ * @param modelRoot 模型根节点
+ */
 export function computeAutoCoordTransform(
   modelRoot: THREE.Object3D,
 ): StageCoordTransform {
@@ -349,6 +414,10 @@ export function computeAutoCoordTransform(
   box.getCenter(center)
   const maxDim = Math.max(size.x, size.y, size.z)
   const refHeight = Math.max(size.y, maxDim * 0.25, 0.1)
+  /**
+   * 将数值四舍五入至两位小数。
+   * @param n 待舍入数值
+   */
   const round2 = (n: number): number => Math.round(n * 100) / 100
   const scale = maxDim > 8 || maxDim < 0.5 ? round2(refHeight / 2.4) : 1
   return {
@@ -358,6 +427,12 @@ export function computeAutoCoordTransform(
   }
 }
 
+/**
+ * 校验包围盒及其尺寸和中心坐标是否均为有限数值。
+ * @param box 包围盒对象
+ * @param size 包围盒尺寸向量
+ * @param center 包围盒中心向量
+ */
 function isFiniteBoxMetrics(
   box: THREE.Box3,
   size: THREE.Vector3,
@@ -377,10 +452,10 @@ function isFiniteBoxMetrics(
 }
 
 /**
- * 按模型包围盒锚点预设（底部/居中/顶部/前方）计算局部坐标变换。
- * @param modelRoot 已挂载的 3D 模型根节点
+ * 按模型包围盒锚点预设计算局部坐标变换。
+ * @param modelRoot 已挂载的模型根节点
  * @param preset 锚点预设
- * @param currentScale 可选当前缩放值；有效（> 0）时保留，否则采用自动拟合缩放
+ * @param currentScale 可选当前缩放系数
  */
 export function computeAnchorCoordTransform(
   modelRoot: THREE.Object3D,
@@ -399,6 +474,10 @@ export function computeAnchorCoordTransform(
   if (!isFiniteBoxMetrics(box, size, center)) {
     return { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 }
   }
+  /**
+   * 将数值四舍五入至两位小数。
+   * @param n 待舍入数值
+   */
   const round2 = (n: number): number => Math.round(n * 100) / 100
   const scale =
     currentScale !== undefined &&
@@ -423,7 +502,11 @@ export function computeAnchorCoordTransform(
   }
 }
 
-/** 构造素材库“特效插件试演台”在未挂载真实 3D 模型时的默认几何体舞台（半透明工业视镜外壳，保证内部着色器与粒子清晰可见）。 */
+/**
+ * 构造素材库试演台使用的默认几何体预览模型。
+ * @param geometry 舞台几何类型
+ * @param size 舞台尺寸三维元组
+ */
 export function buildPreviewStageModel(
   geometry: EffectPluginStageGeometry,
   size: readonly [number, number, number] = [2.4, 2.0, 2.0],
@@ -491,7 +574,7 @@ export function buildPreviewStageModel(
   return root
 }
 
-/** 素材库实时试演单一特效插件的轻量控制器：支持实时改参数与变量滑块。 */
+/** 素材库实时试演单个特效插件的轻量控制器。 */
 export class SinglePluginPreviewHost {
   private runner: PluginInstanceRunner | null = null
   private modelRoot: THREE.Object3D | null = null
@@ -500,10 +583,18 @@ export class SinglePluginPreviewHost {
   private readonly tmpScale = new THREE.Vector3(1, 1, 1)
   private elapsedS = 0
 
+  /**
+   * 初始化单插件试演控制器。
+   * @param onDiagnostic 插件诊断状态回调
+   */
   constructor(
     private readonly onDiagnostic?: (diag: EffectPluginDiagnostic) => void,
   ) {}
 
+  /**
+   * 更新试演变量目标值。
+   * @param values 变量键值表
+   */
   setVariables(values: Readonly<Record<string, number>>): void {
     const first = this.targets.size === 0
     for (const [key, val] of Object.entries(values)) {
@@ -513,6 +604,14 @@ export class SinglePluginPreviewHost {
     }
   }
 
+  /**
+   * 在目标模型上挂载指定插件实例并开始试演。
+   * @param modelRoot 模型根节点
+   * @param spec 插件实例规范
+   * @param initialVars 初始变量键值表
+   * @param fetchHeaders 可选附加请求头
+   * @param coordTransform 可选初始坐标变换
+   */
   async mount(
     modelRoot: THREE.Object3D,
     spec: EffectPluginInstanceSpec,
@@ -544,18 +643,29 @@ export class SinglePluginPreviewHost {
     await runner.mount()
   }
 
-  /** 就地更新已挂载插件的局部坐标变换，不重建插件实例。 */
+  /**
+   * 原地更新已挂载插件的局部坐标变换。
+   * @param ct 坐标变换参数
+   */
   setCoordTransform(ct: StageCoordTransform): void {
     if (this.runner === null) return
     applyStageCoordTransformToGroup(this.runner.group, ct)
   }
 
+  /**
+   * 热更新试演插件的配置参数。
+   * @param nextConfig 最新配置对象
+   */
   async updateConfig(
     nextConfig: Readonly<Record<string, unknown>>,
   ): Promise<void> {
     await this.runner?.applyConfig(nextConfig)
   }
 
+  /**
+   * 按帧间隔平滑变量并推进试演插件更新。
+   * @param deltaS 帧间隔秒数
+   */
   update(deltaS: number): void {
     if (deltaS <= 0 || this.runner === null) return
     const dt = Math.min(0.1, deltaS)
@@ -575,6 +685,7 @@ export class SinglePluginPreviewHost {
     this.runner.update(frame)
   }
 
+  /** 测量目标模型当前世界空间平均缩放系数。 */
   private measureWorldScale(): number {
     if (this.modelRoot === null) return 1
     this.modelRoot.getWorldScale(this.tmpScale)
@@ -587,12 +698,14 @@ export class SinglePluginPreviewHost {
     )
   }
 
+  /** 销毁当前试演插件并清理模型引用。 */
   clear(): void {
     this.runner?.dispose()
     this.runner = null
     this.modelRoot = null
   }
 
+  /** 释放试演控制器资源。 */
   dispose(): void {
     this.clear()
   }

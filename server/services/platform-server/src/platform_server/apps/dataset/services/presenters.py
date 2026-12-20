@@ -1,4 +1,4 @@
-"""ORM 模型 → 对外模型。转换只在这一处发生，HTTP 层拿不到 ORM 对象。"""
+"""提供台账 ORM 模型到对外输出模型的统一转换。"""
 
 from collections.abc import Sequence
 from typing import Any, cast
@@ -35,7 +35,7 @@ _logger = get_logger("platform.dataset.presenter")
 
 
 def to_column_out(column: DatasetColumn) -> ColumnOut:
-    """一列的对外形态。
+    """将台账列记录转换为对外输出模型。
 
     Args: column。
     """
@@ -63,7 +63,7 @@ def to_column_out(column: DatasetColumn) -> ColumnOut:
 def to_table_summary_out(
     table: DatasetTable, *, column_count: int
 ) -> TableSummaryOut:
-    """列表页的台账条目。
+    """将台账记录转换为列表页摘要输出模型。
 
     Args: table, column_count。
     """
@@ -86,7 +86,7 @@ def to_table_summary_out(
 def to_table_out(
     table: DatasetTable, *, columns: Sequence[DatasetColumn]
 ) -> TableOut:
-    """台账详情，连列定义一起给。列数由列定义自己数出来。
+    """将台账记录及其列列表转换为详情输出模型。
 
     Args: table, columns。
     """
@@ -108,10 +108,8 @@ def to_table_out(
 
 
 def to_deps_out(blob: dict[str, Any] | None) -> FormulaDepsOut | None:
-    """落库的依赖 blob → 对外形态；读不动就当没有。
+    """将列公式依赖数据转换为对外输出模型。
 
-    ⚠ 读不动只可能是有人绕过接口直接改了库。给 null 而不是 500：那一列的公式
-    原文还在，界面照常显示得出来，只是少一份依赖清单。
     Args: blob。
     """
     if not isinstance(blob, dict):
@@ -126,10 +124,8 @@ def to_deps_out(blob: dict[str, Any] | None) -> FormulaDepsOut | None:
 
 
 def to_record_out(record: DatasetRecord) -> RecordOut:
-    """一行的对外形态。
+    """将台账行记录转换为对外输出模型。
 
-    ⚠ `values` 给的是 **effective**（人工修正优先），与公式求值同一口径；
-    「谁改的、改成什么」另由 `overrides` 原样带出，界面据此给格子打修正角标。
     Args: record。
     """
     return RecordOut(
@@ -149,11 +145,8 @@ def to_record_out(record: DatasetRecord) -> RecordOut:
 
 
 def _override_traces(blob: dict[str, Any] | None) -> dict[str, OverrideOut]:
-    """修正痕迹的对外形态。
+    """解析记录中的人工修正痕迹映射。
 
-    ⚠ 缺 `v` 或缺 `at` 的条目**不往外发**：那种半截条目只可能是有人直接改了
-    库，而让它把整页列表打成 500 是拿一格脏数据毁掉整张台账（取值本身另有
-    兜底，见 `effective.apply_overrides`）。
     Args: blob。
     """
     if not isinstance(blob, dict):
@@ -167,7 +160,7 @@ def _override_traces(blob: dict[str, Any] | None) -> dict[str, OverrideOut]:
 
 
 def _one_trace(entry: Any) -> OverrideOut | None:
-    """一条修正痕迹；形状不对就当没有。
+    """解析单条人工修正痕迹。
 
     Args: entry。
     """
@@ -190,7 +183,7 @@ def _one_trace(entry: Any) -> OverrideOut | None:
 
 
 def _sample_counts(blob: dict[str, Any] | None) -> dict[str, int]:
-    """样本数只留真能当整数读的项。
+    """提取有效样本数映射。
 
     Args: blob。
     """
@@ -204,7 +197,7 @@ def _sample_counts(blob: dict[str, Any] | None) -> dict[str, int]:
 
 
 def _reasons(blob: dict[str, Any] | None) -> dict[str, str]:
-    """求值失败的原因只留字符串项。
+    """提取有效的公式求值失败原因映射。
 
     Args: blob。
     """
@@ -214,7 +207,7 @@ def _reasons(blob: dict[str, Any] | None) -> dict[str, str]:
 
 
 def _text(value: Any) -> str | None:
-    """把一个可能是任意类型的值收成字符串或空。
+    """提取字符串值，非字符串则返回空。
 
     Args: value。
     """

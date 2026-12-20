@@ -1,12 +1,4 @@
-"""Redis Stream 的最小读写面：发布、消费组、认领滞留消息、确认。
-
-⚠ 队列是 at-least-once，重复投递是常态而非异常：去重不在这一层做，消费者
-必须自己幂等（docs/agents/runtime-resilience.md §5）。
-
-⚠ 本层只搬字段，**不认识业务信封**：`traceparent` 必须由调用方放进 `fields`，
-队列不会自动传播它——漏了的话链路在异步处齐断，而每一段单看都是完整的
-（docs/agents/observability.md §4.2）。
-"""
+"""提供消息流的发布、消费组管理、滞留认领与确认抽象及默认客户端实现。"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,16 +12,12 @@ from lib.logging import get_logger
 
 _logger = get_logger("stream")
 
-# 消费组已存在时 XGROUP CREATE 抛的错，按已就绪处理
-_GROUP_EXISTS = "BUSYGROUP"
-# XAUTOCLAIM 从头扫起
-_CLAIM_START = "0-0"
-# 只取还没派给任何消费者的新消息
-_NEW_MESSAGES = ">"
-# 回包里 `(id, 字段)` 这一对的长度
-_PAIR = 2
+_GROUP_EXISTS = "BUSYGROUP"  # 消费组已存在的冲突标识
+_CLAIM_START = "0-0"  # 滞留消息扫描起始位置
+_NEW_MESSAGES = ">"  # 仅拉取未分配新消息的标识
+_PAIR = 2  # 条目键值二元组长度
 
-# 只给当前 owner 续 pending idle；所有权已转走时返回 0，绝不抢回来
+# 续期当前消费者持有消息的脚本
 _TOUCH_SCRIPT = """
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[3], ARGV[3], 1)
 if #pending == 0 or pending[1][2] ~= ARGV[2] then
@@ -41,7 +29,7 @@ local touched = redis.call(
 return #touched
 """
 
-# 清理失败时仍返回已成功的确认，条目留在流里。
+# 单消费组场景下清理已确认条目的辅助片段
 _DELETE_IF_SINGLE_GROUP = """
 local function delete_if_single_group(stream, entry_id)
   local ok, groups = pcall(redis.call, 'XINFO', 'GROUPS', stream)
@@ -51,7 +39,7 @@ local function delete_if_single_group(stream, entry_id)
 end
 """
 
-# XACK 不看 owner；同一 Lua 原子段先核对，避免旧消费者确认新 owner 的活。
+# 核对归属后执行消息确认的脚本
 _ACK_IF_OWNED_SCRIPT = _DELETE_IF_SINGLE_GROUP + """
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[3], ARGV[3], 1)
 if #pending == 0 or pending[1][2] ~= ARGV[2] then
@@ -64,6 +52,7 @@ end
 return acked
 """
 
+# 确认消息并按需清理条目的脚本
 _ACK_AND_DELETE_SCRIPT = _DELETE_IF_SINGLE_GROUP + """
 local acked = redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
 if acked == 1 then
@@ -75,7 +64,7 @@ return acked
 
 @dataclass(frozen=True)
 class StreamGroup:
-    """一个消费者在某条流上的身份。"""
+    """描述消费者在指定消息流上的消费组与成员身份。"""
 
     stream: str
     group: str
@@ -84,44 +73,54 @@ class StreamGroup:
 
 @dataclass(frozen=True)
 class StreamEntry:
-    """流里的一条消息。字段是扁平的字符串键值，便于用 redis-cli 直接看。"""
+    """表示消息流中的单条消息及其字段映射。"""
 
     entry_id: str
     fields: Mapping[str, str]
 
 
 class StreamLike(Protocol):
-    """流的最小读写面。真实现是 `RedisStream`，测试用进程内假件。"""
+    """定义消息流的异步发布、读取、认领与确认接口契约。"""
 
-    async def publish(self, stream: str, fields: Mapping[str, str]) -> str: ...
+    async def publish(self, stream: str, fields: Mapping[str, str]) -> str:
+        """向指定消息流发布消息并返回条目标识。Args: stream, fields。"""
+        ...
 
-    async def ensure_group(self, target: StreamGroup) -> None: ...
+    async def ensure_group(self, target: StreamGroup) -> None:
+        """确保目标消费组已存在。Args: target。"""
+        ...
 
     async def read_group(
         self, target: StreamGroup, *, count: int, block_ms: int
-    ) -> list[StreamEntry]: ...
+    ) -> list[StreamEntry]:
+        """按消费组读取一批新消息。Args: target, count, block_ms。"""
+        ...
 
     async def claim_stale(
         self, target: StreamGroup, *, min_idle_ms: int, count: int
-    ) -> list[StreamEntry]: ...
+    ) -> list[StreamEntry]:
+        """认领超过空闲阈值的未确认消息。Args: target, min_idle_ms, count。"""
+        ...
 
-    async def touch(self, target: StreamGroup, entry_id: str) -> bool: ...
+    async def touch(self, target: StreamGroup, entry_id: str) -> bool:
+        """刷新当前消费者所持有消息的活跃时间。Args: target, entry_id。"""
+        ...
 
-    async def ack_if_owned(
-        self, target: StreamGroup, entry_id: str
-    ) -> bool: ...
+    async def ack_if_owned(self, target: StreamGroup, entry_id: str) -> bool:
+        """仅在仍持有消息归属时确认消息。Args: target, entry_id。"""
+        ...
 
-    async def ack(self, target: StreamGroup, entry_id: str) -> None: ...
+    async def ack(self, target: StreamGroup, entry_id: str) -> None:
+        """确认指定消息已处理完成。Args: target, entry_id。"""
+        ...
 
-    async def close(self) -> None: ...
+    async def close(self) -> None:
+        """关闭消息流客户端并释放连接资源。"""
+        ...
 
 
 class RedisStream:
-    """Redis Stream 客户端。驱动异常一律收敛成 `DependencyUnavailable`。
-
-    `should_delete_on_ack` 供独占消费组的作业流使用。只有确认成功且流上
-    仅有一个消费组时才清理条目；清理需要允许 XINFO GROUPS 和 XDEL。
-    """
+    """提供异步消息流客户端的发布、消费、认领与确认实现，并统一收敛依赖异常。"""
 
     def __init__(
         self,
@@ -130,21 +129,23 @@ class RedisStream:
         timeout_s: float = 1.0,
         should_delete_on_ack: bool = False,
     ) -> None:
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
+        """初始化消息流客户端连接与确认清理策略。
+
+        Args: url, timeout_s, should_delete_on_ack。
+        """
         self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
+            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]  # 未标注
                 url,
                 decode_responses=True,
                 socket_timeout=timeout_s,
                 socket_connect_timeout=timeout_s,
             )
         )
-        # 每个消费身份各自续扫 XAUTOCLAIM；扫到 0-0 才从头开始。
         self._claim_cursors: dict[StreamGroup, str] = {}
         self._is_deleting_on_ack = should_delete_on_ack
 
     async def ping(self) -> bool:
-        """连通性自检。不抛，供启动自检复用。"""
+        """检测消息流服务的连通性。"""
         try:
             await self._client.ping()  # pyright: ignore[reportUnknownMemberType]
         except RedisError as error:
@@ -153,10 +154,8 @@ class RedisStream:
         return True
 
     async def publish(self, stream: str, fields: Mapping[str, str]) -> str:
-        """投一条消息，返回它的条目 id。
+        """向指定消息流发布带 traceparent 等字段的消息并返回条目标识。
 
-        ⚠ 本层只搬字段，不认识业务信封：traceparent 必须由调用方放进 `fields`，
-        队列不会自动传播它（docs/agents/observability.md §4.2）。
         Args: stream, fields。
         """
         payload = cast(Any, dict(fields))
@@ -164,10 +163,8 @@ class RedisStream:
         return str(entry_id)
 
     async def ensure_group(self, target: StreamGroup) -> None:
-        """建消费组；已存在即当作就绪。
+        """确保目标消费组已创建并可用。
 
-        ⚠ `mkstream=True` 不能省：流还没有任何消息时建组会直接报错，而这正是
-        全新部署的常态——省掉它，第一个 worker 起不来。
         Args: target。
         """
         try:
@@ -187,7 +184,7 @@ class RedisStream:
     async def read_group(
         self, target: StreamGroup, *, count: int, block_ms: int
     ) -> list[StreamEntry]:
-        """取一批还没派出去的新消息；没有就阻塞到超时后给空表。
+        """按消费组读取未分配的新消息列表。
 
         Args: target, count, block_ms。
         """
@@ -205,10 +202,8 @@ class RedisStream:
     async def claim_stale(
         self, target: StreamGroup, *, min_idle_ms: int, count: int
     ) -> list[StreamEntry]:
-        """认领超时未确认的消息。
+        """认领超过空闲阈值的滞留未确认消息。
 
-        ⚠ 没有这一步，消费者崩在 ack 之前的那条消息会永远躺在待确认表里：
-        at-least-once 就成了 at-most-once，而分片会静默地少跑一个。
         Args: target, min_idle_ms, count。
         """
         start_id = self._claim_cursors.get(target, _CLAIM_START)
@@ -227,7 +222,7 @@ class RedisStream:
         return entries
 
     async def ack(self, target: StreamGroup, entry_id: str) -> None:
-        """确认一条消息已处理完。
+        """确认指定消息已处理完成。
 
         Args: target, entry_id。
         """
@@ -247,7 +242,7 @@ class RedisStream:
         )
 
     async def touch(self, target: StreamGroup, entry_id: str) -> bool:
-        """仅当前 owner 可刷新 pending idle；所有权已丢失时给 False。
+        """刷新当前消费者所持有消息的活跃时间并返回是否成功。
 
         Args: target, entry_id。
         """
@@ -264,7 +259,7 @@ class RedisStream:
         return bool(touched)
 
     async def ack_if_owned(self, target: StreamGroup, entry_id: str) -> bool:
-        """仅当前 owner 可确认；所有权已转移时给 False。
+        """仅在仍持有消息归属时确认消息并返回是否成功。
 
         Args: target, entry_id。
         """
@@ -283,11 +278,15 @@ class RedisStream:
         return bool(acked)
 
     async def close(self) -> None:
-        """关闭连接池。"""
+        """关闭底层连接资源。"""
         await self._client.aclose()
 
     @staticmethod
     async def _run(awaitable: Any) -> Any:
+        """执行异步操作并将底层驱动异常转换为依赖不可用异常。
+
+        Args: awaitable。
+        """
         try:
             return await awaitable
         except RedisError as error:
@@ -297,9 +296,8 @@ class RedisStream:
 
 
 def _as_list(value: Any) -> list[Any]:
-    """redis-py 的回包标成 Unknown，在这一处一次性收敛成明确形状。
+    """将未知类型的返回值安全转换为列表。
 
-    ⚠ 不让 Unknown 流进业务层：它会让类型检查在它经过的每一处静默失效。
     Args: value。
     """
     if isinstance(value, (list, tuple)):
@@ -308,9 +306,8 @@ def _as_list(value: Any) -> list[Any]:
 
 
 def _from_read(raw: Any) -> list[StreamEntry]:
-    """XREADGROUP 的回包摊平成条目表。
+    """将批量读取响应整理为消息条目列表。
 
-    ⚠ 它按流分组回，一条流也要先剥一层，否则拿到的是 `(流名, 消息表)` 元组。
     Args: raw。
     """
     found: list[StreamEntry] = []
@@ -322,7 +319,7 @@ def _from_read(raw: Any) -> list[StreamEntry]:
 
 
 def _claim_page(raw: Any) -> tuple[str, list[StreamEntry]]:
-    """XAUTOCLAIM 的回包保留下次扫描游标与消息表。
+    """将滞留认领响应解析为下轮游标与消息条目列表。
 
     Args: raw。
     """
@@ -333,7 +330,7 @@ def _claim_page(raw: Any) -> tuple[str, list[StreamEntry]]:
 
 
 def _entries(messages: Any) -> list[StreamEntry]:
-    """`[(id, {字段}), …]` 转成条目表；形状不符的条目直接跳过。
+    """将原始消息列表转换为条目对象列表并跳过无效项。
 
     Args: messages。
     """
@@ -352,7 +349,7 @@ def _entries(messages: Any) -> list[StreamEntry]:
 
 
 def _as_text(fields: Mapping[Any, Any]) -> dict[str, str]:
-    """键值一律收成字符串。
+    """将字段映射的键与值统一转换为字符串。
 
     Args: fields。
     """

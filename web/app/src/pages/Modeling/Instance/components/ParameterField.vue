@@ -14,7 +14,10 @@ const emit = defineEmits<{
 }>()
 const draft = ref('')
 const error = ref('')
-/** 草稿已经写的就是这份值（用户刚敲出来的）；解析不了给 false。 */
+/**
+ * 判断当前 JSON 草稿文本是否与指定值等价。
+ * @param value 待比对的参数值
+ */
 function draftHolds(value: unknown): boolean {
   try {
     return JSON.stringify(JSON.parse(draft.value)) === JSON.stringify(value)
@@ -22,7 +25,6 @@ function draftHolds(value: unknown): boolean {
     return false
   }
 }
-// ⚠ 只在值从外面换了时才重排：每敲一个合法字符值都会绕一圈回来，照着重排光标会跳到末尾
 watch(
   () => JSON.stringify(props.value),
   () => {
@@ -39,6 +41,10 @@ const text = computed(() =>
 const number = computed(() =>
   typeof props.value === 'number' ? props.value : undefined,
 )
+/**
+ * 更新 JSON 草稿文本并校验语法后上报变更或错误。
+ * @param value 用户输入的 JSON 文本
+ */
 function updateJson(value: string): void {
   draft.value = value
   try {

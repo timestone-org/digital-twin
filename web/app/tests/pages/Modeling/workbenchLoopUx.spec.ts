@@ -35,8 +35,13 @@ vi.mock('vue-router', async () => {
   }
 })
 
-const STAMP = '2026-10-01T00:00:00Z'
+const STAMP = '2026-10-01T00:00:00Z' // 测试用固定 UTC 时间戳
 
+/**
+ * 构造指定 ID 与状态的训练记录摘要夹具。
+ * @param id 训练记录 ID
+ * @param status 训练记录状态
+ */
 function makeSummary(
   id: string,
   status: ModelingRunSummary['status'] = 'succeeded',
@@ -63,6 +68,7 @@ function makeSummary(
   }
 }
 
+// 测试账号拥有的建模权限码列表
 const ALLOWED_PERMS: readonly string[] = [
   PERMISSION_CODES.modelingView,
   PERMISSION_CODES.modelingRun,
@@ -81,7 +87,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证训练记录支持单条取消与活跃状态自动轮询。 */
 describe('训练记录单条取消与活跃轮询', () => {
+  /** 验证运行中记录可发起取消并按周期自动刷新列表。 */
   it('运行中记录支持单条取消，并定时自动刷新活跃运行状态', async () => {
     vi.useFakeTimers()
     vi.spyOn(hierarchy, 'capabilities').mockRejectedValue(new Error('off'))
@@ -130,7 +138,9 @@ describe('训练记录单条取消与活跃轮询', () => {
   })
 })
 
+/** 验证训练历史独立对比两次成功运行的能力。 */
 describe('训练历史独立对比两次运行', () => {
+  /** 验证不依赖助手弹窗即可比较两次运行的评估指标变化。 */
   it('不依赖 AI 助手弹窗即可选择两次成功运行并对比评估指标变化', async () => {
     const graph = {
       format_version: '1.0',
@@ -175,11 +185,20 @@ describe('训练历史独立对比两次运行', () => {
       ],
     }
     const sampleKey = 'a'.repeat(64)
+    /**
+     * 构造指定 ID 的训练详情测试数据。
+     * @param id 训练记录 ID
+     */
     const runDetail = (id: string): ModelingRun => ({
       ...makeSummary(id),
       graph,
       nodes: [],
     })
+    /**
+     * 构造指定 ID 与 RMSE 指标的运行证据测试数据。
+     * @param id 训练记录 ID
+     * @param rmse 均方根误差指标值
+     */
     const evidenceOf = (id: string, rmse: number): WorkflowRunEvidence => ({
       run_id: id,
       pipeline_id: 'p1',
@@ -226,7 +245,9 @@ describe('训练历史独立对比两次运行', () => {
   })
 })
 
+/** 验证部署试算结构化表单与接入代码一键复制。 */
 describe('部署试算结构化填表与接入代码一键复制', () => {
+  /** 验证结构化表单输入会同步更新请求 JSON 载荷。 */
   it('试算页提供按签名生成的结构化输入表单并同步更新 JSON 载荷', async () => {
     const signature: OpenModelSignature = {
       task: 'regression',
@@ -278,6 +299,7 @@ describe('部署试算结构化填表与接入代码一键复制', () => {
     wrapper.unmount()
   })
 
+  /** 验证调用说明支持复制调用地址、cURL 与 Python 示例代码。 */
   it('部署调用说明提供接口地址与 cURL / Python 调用代码的一键复制', async () => {
     const copySpy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
     const wrapper = mount(DeploymentAccessDrawer, {

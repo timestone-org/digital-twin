@@ -1,11 +1,5 @@
 /**
- * @fileoverview data-table 的配置 → 形态：一次读完外观那一半 config，收成一份
- * `TableLook`（修饰类、`--dtb-*` 变量、解析后的数值与表头那一格的文案）。
- * 纯函数，模板只摆件不判档位。
- * ⚠ 数值一律夹回清单声明的范围：`min` / `max` 只约束属性面板，脏配置里的 `-8` 会让
- * 整条 CSS 声明被浏览器丢掉，而 `0` 字号会让整张表彻底看不见。
- * ⚠ 列宽模板**不在这里**：它由数据侧的 `columnsTemplateOf` 算，表头与数据行共用，
- * 摆两处来源就会错列。
+ * @fileoverview 数据表格外观解析函数，负责将配置转换为样式类名、样式变量、尺寸数值与表头信息。
  */
 import type { CSSProperties } from 'vue'
 
@@ -27,21 +21,18 @@ import {
   type TableGridLine,
 } from './options'
 
-/** 表头第一格的缺省文案。 */
-export const NAME_HEADER_DEFAULT = '名称'
+export const NAME_HEADER_DEFAULT = '名称' // 行名列默认表头文案
 
-/** 缺省字号。 */
-const HEAD_SIZE_DEFAULT = 12
-const NAME_SIZE_DEFAULT = 13
-const VALUE_SIZE_DEFAULT = 14
+const HEAD_SIZE_DEFAULT = 12 // 表头默认字号
+const NAME_SIZE_DEFAULT = 13 // 行名默认字号
+const VALUE_SIZE_DEFAULT = 14 // 读数默认字号
 
-/** 整块四周的内边距（px），不给配，只按密度走。 */
-const BLOCK_PAD_X = 4
-const BLOCK_PAD_Y = 2
+const BLOCK_PAD_X = 4 // 表格水平内边距（px）
+const BLOCK_PAD_Y = 2 // 表格垂直内边距（px）
 
-/** 列间距（px）。 */
-const COLUMN_GAP = 8
+const COLUMN_GAP = 8 // 表格列间距（px）
 
+/** 数据表格支持的自定义样式变量名联合。 */
 type DtbVarName =
   | '--dtb-cols-tpl'
   | '--dtb-pad-x'
@@ -56,15 +47,10 @@ type DtbVarName =
   | '--dtb-value-size'
   | '--dtb-value-color'
 
-/**
- * 本模块自己的一组 CSS 变量；样式表只认变量，不认配置键。
- * ⚠ 全局那道 `css-var-names.contract.spec.ts` 只查**不带回落值**的 `var(--x)`，
- * 而这套变量个个带回落（带回落是对的，见样式表文件头）——于是名字拼错时它一声不吭。
- * 拦得住的只有 `look.test.ts` 里那条与 scss 双向吻合的断言。
- */
+/** 数据表格的样式属性与自定义变量集合。 */
 export type TableVars = CSSProperties & Partial<Record<DtbVarName, string>>
 
-/** 变量名清单，给「联合 ⟷ scss 引用集合双向吻合」那条契约测试用。 */
+// 数据表格自定义样式变量名清单
 export const DTB_VAR_NAMES: readonly DtbVarName[] = [
   '--dtb-cols-tpl',
   '--dtb-pad-x',
@@ -80,7 +66,7 @@ export const DTB_VAR_NAMES: readonly DtbVarName[] = [
   '--dtb-value-color',
 ]
 
-/** 解析并夹取之后的数值；断言尺寸时读这一份而不是解析 px 串。 */
+/** 解析后的表格字号与单元格间距数值。 */
 export interface TableNums {
   headSize: number
   nameSize: number
@@ -88,16 +74,14 @@ export interface TableNums {
   cellPadY: number
 }
 
-/** 表头那一行的形态。 */
+/** 表格表头显示形态。 */
 export interface TableHeader {
   show: boolean
-  /** ⚠ 只有表头画出来时才谈得上钉住：`showHeader` 关着时这一项恒为 false。 */
   sticky: boolean
-  /** 表头第一格的文案，也就是行名那一列的列头。 */
   name: string
 }
 
-/** 一块表从配置里读出来的全部形态。 */
+/** 表格完整外观解析结果。 */
 export interface TableLook {
   classes: string[]
   vars: TableVars
@@ -107,14 +91,20 @@ export interface TableLook {
   gridLines: TableGridLine
 }
 
+/**
+ * 将数值限制在闭区间内。
+ * @param value 待限制的数值
+ * @param low 下界
+ * @param high 上界
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
 /**
- * 字号：夹回可配区间。
- * @param raw 配置里读出来的原值
- * @param fallback 取不到有限数时的回退
+ * 读取并限制字号配置到合法区间。
+ * @param raw 原始字号配置值
+ * @param fallback 默认字号
  */
 function fontSize(raw: unknown, fallback: number): number {
   return clamp(
@@ -125,10 +115,8 @@ function fontSize(raw: unknown, fallback: number): number {
 }
 
 /**
- * 表头形态。
- * ⚠ `sticky` 与 `showHeader` 相与：表头不画时钉住谁都没有意义，而单看
- * `headerSticky` 会让样式类挂在一个并不存在的表头上。
- * @param config 该节点落库的配置
+ * 读取表格表头显示与固定配置。
+ * @param config 表格配置对象
  */
 function readHeader(config: Record<string, unknown>): TableHeader {
   const show = readBoolean(config.showHeader, true)
@@ -140,8 +128,8 @@ function readHeader(config: Record<string, unknown>): TableHeader {
 }
 
 /**
- * 一块表的形态。
- * @param config 该节点落库的配置
+ * 解析表格外观配置并返回样式类名与变量。
+ * @param config 表格配置对象
  */
 export function readTableLook(config: Record<string, unknown>): TableLook {
   const density = readEnum(config.density, TABLE_DENSITY_VALUES, 'normal')
@@ -177,8 +165,6 @@ export function readTableLook(config: Record<string, unknown>): TableLook {
       '--dtb-name-size': `${String(nums.nameSize)}px`,
       '--dtb-name-color': TABLE_TONE_COLORS[tone],
       '--dtb-value-size': `${String(nums.valueSize)}px`,
-      // ⚠ 留空时整条键都不写：写成空串会让 `var(--dtb-value-color)` 取到空值，
-      //   而 CSS 的回落只在变量**没定义**时才生效，定义成空串等于把颜色抹掉
       ...(valueColor === '' ? {} : { '--dtb-value-color': valueColor }),
     },
     nums,

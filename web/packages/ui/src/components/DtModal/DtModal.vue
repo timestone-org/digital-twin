@@ -1,23 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtModal —— 对话框。Teleport 到 body，自带焦点陷阱与 Esc 关闭。
- *
- * ⚠ 三条无障碍硬要求：打开时焦点进入弹窗、Tab 不许跑出去、关闭后焦点归还
- * 触发元素。少任何一条，键盘用户都会在弹窗打开后「焦点消失」。
- *
- * ⚠ 叠在另一个弹窗之上时必须调高 `layer`：同一层的弹窗 z-index 相同，谁在上
- * 只由 body 里的先后决定，而全局宿主（App.vue 里的确认框）挂得比页面里的弹窗
- * 早——同层的话一定是后开的那个把先挂的盖住，表现是「点了没反应」。
- *
- * ⚠ `dirty` 是给**填了一半的表单**用的：那时误关一次就是十几个字段全没了，
- * 而这两条路径都不是「我要关掉它」的意思——点弹窗外面纯属误触，一律不关；
- * Esc 可能只是习惯性动作，所以第一次只提示、再按一次才真的丢。
- * 「关闭」按钮与页面自己的取消键不在此列：那是瞄准了才点得中的目标。
- *
- * ⚠ 淡入淡出分别挂在遮罩与面板上，不挂根节点：根上的 opacity 会让遮罩的
- * backdrop-filter 在动画期间失效，结束那一帧模糊才突然出现。
- *
- * ⚠ 页面被 KeepAlive 收起时不播离场（`:css`）：那一瞬弹窗会盖在下一个页面上。
+ * @fileoverview 模态对话框组件，支持焦点陷阱、层级叠放、Esc 关闭与未保存更改防护。
  */
 import {
   type CSSProperties,
@@ -44,9 +27,9 @@ const props = withDefaults(
     panelStyle?: CSSProperties | undefined
     width?: string
     closeOnBackdrop?: boolean
-    /** 里面有还没提交的内容。 */
+    /** 是否存在未提交内容。 */
     dirty?: boolean
-    /** 叠放层级。`confirm` 给二次确认——它必须盖在把它问出来的那个弹窗之上。 */
+    /** 弹窗叠放层级。 */
     layer?: 'modal' | 'confirm'
   }>(),
   {
@@ -69,7 +52,6 @@ watchEffect((onCleanup) => {
   applyScopedTheme(host, overlayTheme())
   onCleanup(() => applyScopedTheme(host, null))
 })
-/** 已经拦下过一次误关，提示条正挂着；再按一次 Esc 就放行。 */
 const isGuardShown = ref(false)
 const isActive = ref(true)
 onActivated(() => {
@@ -80,15 +62,17 @@ onDeactivated(() => {
 })
 let previouslyFocused: HTMLElement | null = null
 
+// 弹窗内可聚焦元素选择器
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),' +
   'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
+/** 关闭对话框。 */
 function close(): void {
   emit('update:modelValue', false)
 }
 
-/** 点弹窗外面：脏着就只提示，永远不关——这条路径没有一次是故意的。 */
+/** 处理遮罩层点击事件。 */
 function onBackdrop(): void {
   if (!props.closeOnBackdrop) return
   if (props.dirty) {
@@ -98,7 +82,7 @@ function onBackdrop(): void {
   close()
 }
 
-/** Esc：脏着且还没提示过就先提示一次，再按才关。 */
+/** 处理 Esc 按键关闭或触发未提交提示。 */
 function onEscape(): void {
   if (props.dirty && !isGuardShown.value) {
     isGuardShown.value = true
@@ -107,6 +91,10 @@ function onEscape(): void {
   close()
 }
 
+/**
+ * 判断候选元素是否可见且允许聚焦。
+ * @param el 待检查元素
+ */
 function isFocusableVisible(el: HTMLElement): boolean {
   if (el.closest('[hidden], [inert]') !== null) return false
   let current: HTMLElement | null = el
@@ -119,16 +107,14 @@ function isFocusableVisible(el: HTMLElement): boolean {
   return true
 }
 
+/** 获取弹窗面板内所有可见的可聚焦元素。 */
 function focusables(): HTMLElement[] {
   return Array.from(
     panel.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
   ).filter(isFocusableVisible)
 }
 
-/**
- * 叠着的弹窗里此刻在最上面的那个：确认层压过普通层，同层后挂的在上；
- * 正在离场的不算。
- */
+/** 返回当前处于最顶层的已打开对话框节点。 */
 function topmostModal(): Element | undefined {
   const open = Array.from(document.querySelectorAll('.dt-modal')).filter(
     (node) =>
@@ -143,8 +129,8 @@ function topmostModal(): Element | undefined {
 }
 
 /**
- * 焦点掉到 body 上时（手里那颗按钮在保存中变成 disabled）键盘事件不再经过
- * 弹窗根节点：由最上面那层接住 Esc，并把 Tab 拉回弹窗里。
+ * 处理焦点落到文档主体时的游离键盘事件。
+ * @param event 键盘事件对象
  */
 function onStrayKeydown(event: KeyboardEvent): void {
   const active = document.activeElement
@@ -160,7 +146,10 @@ function onStrayKeydown(event: KeyboardEvent): void {
   ;((event.shiftKey ? items.at(-1) : items[0]) ?? panel.value)?.focus()
 }
 
-/** 焦点陷阱：Tab 到末尾回到首项，Shift+Tab 到首项回到末项。 */
+/**
+ * 处理弹窗内的 Esc 关闭与 Tab 焦点循环。
+ * @param event 键盘事件对象
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (isImeKeydown(event)) return
   if (event.key === 'Escape') {
@@ -173,7 +162,6 @@ function onKeydown(event: KeyboardEvent): void {
   const first = items[0]
   const last = items[items.length - 1]
   if (!first || !last) {
-    // ⚠ 弹窗内无可见可聚焦元素时仍须拦住 Tab，避免焦点逃逸到背景页
     event.preventDefault()
     panel.value?.focus()
     return
@@ -191,7 +179,6 @@ function onKeydown(event: KeyboardEvent): void {
 watch(
   () => props.modelValue && isActive.value,
   async (open) => {
-    // 重开一次就重新拦一次：上一次的「再按一次就丢」不该跨着一次打开继续有效
     isGuardShown.value = false
     if (open) {
       document.addEventListener('keydown', onStrayKeydown)
@@ -204,11 +191,9 @@ watch(
     previouslyFocused?.focus()
     previouslyFocused = null
   },
-  // ⚠ 父级 v-if 控制挂载时一上来就是打开态，不立即跑一次焦点就进不了弹窗
   { immediate: true },
 )
 
-// 组件在弹窗开着时被卸载（路由切走）也要把焦点还回去
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onStrayKeydown)
   previouslyFocused?.focus()
@@ -255,7 +240,6 @@ onBeforeUnmount(() => {
             </header>
           </slot>
 
-          <!-- 提示挂在正文外面：正文能滚，滚下去之后这条就看不见了 -->
           <p v-if="isGuardShown && dirty" class="dt-modal__guard" role="alert">
             存在未提交的更改。点击窗口外部将保留当前内容，再按一次 Esc
             将放弃更改并关闭窗口。
@@ -337,7 +321,6 @@ onBeforeUnmount(() => {
     }
   }
 
-  // 长名称最多两行，全名在悬浮提示里：再多就把正文整段往下顶
   &__title {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -403,7 +386,6 @@ onBeforeUnmount(() => {
   }
 }
 
-// 根节点上没有属性在变，这两条时长是写给 Vue 读的：它只看根节点来决定等多久
 .dt-modal-enter-active {
   transition-duration: var(--motion-enter);
 
@@ -420,7 +402,6 @@ onBeforeUnmount(() => {
 
 .dt-modal-leave-active {
   transition-duration: var(--motion-exit);
-  // 离场期间不再接指针：点击要落到下面的页面上，而不是一个正在消失的遮罩
   pointer-events: none;
 
   .dt-modal__backdrop {

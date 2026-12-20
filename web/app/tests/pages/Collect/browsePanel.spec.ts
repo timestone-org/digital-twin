@@ -1,10 +1,5 @@
 /**
- * @fileoverview 地址空间树的挂载行为：展开、逐个勾选、按子树批量勾选、建点。
- *
- * ⚠ 这一层缺过一次：只测了 `browseTree.ts` 的纯逻辑，没有任何用例真的**挂过**
- * 这棵树——纯逻辑测试看不见渲染期抛出的异常。
- * ⚠ 勾选框一律按名字定位，不按下标：上层节点也有框之后，`find('input')` 拿到
- * 的是谁全看渲染顺序，用例会因为点错了框而**蒙对**。
+ * @fileoverview 采集地址空间树组件的浏览、勾选、分页、导入与层级渲染契约测试。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import {
@@ -54,6 +49,7 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+/** 构造测试用采集数据源对象。 */
 function source(): CollectSource {
   return {
     id: 's1',
@@ -83,7 +79,10 @@ function source(): CollectSource {
   }
 }
 
-/** 一个变量节点。 */
+/**
+ * 构造测试用变量节点。
+ * @param name 节点名称
+ */
 function leaf(name: string): CollectBrowseItem {
   return {
     address: `ns=2;s=${name}`,
@@ -94,7 +93,10 @@ function leaf(name: string): CollectBrowseItem {
   }
 }
 
-/** 一个还能往下走的对象节点。 */
+/**
+ * 构造测试用目录分支节点。
+ * @param name 节点名称
+ */
 function branch(name: string): CollectBrowseItem {
   return {
     address: `ns=2;s=${name}`,
@@ -105,6 +107,11 @@ function branch(name: string): CollectBrowseItem {
   }
 }
 
+/**
+ * 构造测试用已建点位对象。
+ * @param address 点位寻址串
+ * @param code 点位编码
+ */
 function point(address: string, code: string): CollectPoint {
   return {
     id: code,
@@ -125,6 +132,7 @@ function point(address: string, code: string): CollectPoint {
   }
 }
 
+/** 写入具有采集权限的测试登录态。 */
 function signIn(): void {
   const codes = ['collect:view', 'collect:operate', 'collect:manage']
   const auth = useAuthStore()
@@ -139,9 +147,9 @@ function signIn(): void {
 }
 
 /**
- * 按「父寻址串 → 子层」装一棵可懒加载的树。
- * ⚠ 用真实的按 parent 分派而不是每次回同一批：只回同一批的话，「补拉了没有」
- * 这条断言永远成立，等于没测。
+ * 按父节点映射配置懒加载与子树浏览桩。
+ * @param tree 父寻址串到子节点列表的映射
+ * @param maxNodes 单次子树浏览最大节点数
  */
 function browseTree(
   tree: Record<string, CollectBrowseItem[]>,
@@ -161,6 +169,12 @@ function browseTree(
   )
 }
 
+/**
+ * 配置模拟数据源与点位列表并挂载浏览面板。
+ * @param tree 父寻址串到子节点列表的映射
+ * @param existing 已创建点位列表
+ * @param maxNodes 单次子树浏览最大节点数
+ */
 async function render(
   tree: Record<string, CollectBrowseItem[]>,
   existing: CollectPoint[] = [],
@@ -178,7 +192,11 @@ async function render(
   return wrapper
 }
 
-/** 按节点名字取它的勾选框：变量看 label 文本，上层看 aria-label。 */
+/**
+ * 按节点名称定位其勾选框输入元素。
+ * @param wrapper 浏览面板包装器
+ * @param name 节点名称
+ */
 function box(wrapper: VueWrapper, name: string): DOMWrapper<Element> {
   const found = wrapper.findAll('label.dt-checkbox').find((one) => {
     const aria = one.find('input').attributes('aria-label')
@@ -188,6 +206,11 @@ function box(wrapper: VueWrapper, name: string): DOMWrapper<Element> {
   return found.find('input')
 }
 
+/**
+ * 判断指定节点是否渲染了勾选框。
+ * @param wrapper 浏览面板包装器
+ * @param name 节点名称
+ */
 function hasBox(wrapper: VueWrapper, name: string): boolean {
   try {
     box(wrapper, name)
@@ -197,11 +220,20 @@ function hasBox(wrapper: VueWrapper, name: string): boolean {
   }
 }
 
+/**
+ * 获取指定节点勾选框的原生输入元素。
+ * @param wrapper 浏览面板包装器
+ * @param name 节点名称
+ */
 function element(wrapper: VueWrapper, name: string): HTMLInputElement {
   return box(wrapper, name).element as HTMLInputElement
 }
 
-/** 树上的展开箭头。⚠ 按 aria-label 找，别撞上工具条的「重新浏览」。 */
+/**
+ * 定位指定序号的展开或收起按钮。
+ * @param wrapper 浏览面板包装器
+ * @param index 按钮序号
+ */
 function chevron(wrapper: VueWrapper, index = 0): DOMWrapper<Element> {
   const found = wrapper.findAll(
     'button[aria-label="展开"], button[aria-label="收起"]',
@@ -210,6 +242,10 @@ function chevron(wrapper: VueWrapper, index = 0): DOMWrapper<Element> {
   return found
 }
 
+/**
+ * 触发目标元素点击并等待异步更新。
+ * @param target 目标元素包装器
+ */
 async function click(
   target: Pick<DOMWrapper<Element>, 'trigger'>,
 ): Promise<void> {
@@ -217,11 +253,19 @@ async function click(
   await flushPromises()
 }
 
+/**
+ * 勾选目标复选框并等待异步更新。
+ * @param target 目标复选框包装器
+ */
 async function check(target: DOMWrapper<Element>): Promise<void> {
   await target.setValue(true)
   await flushPromises()
 }
 
+/**
+ * 取消勾选目标复选框并等待异步更新。
+ * @param target 目标复选框包装器
+ */
 async function uncheck(target: DOMWrapper<Element>): Promise<void> {
   await target.setValue(false)
   await flushPromises()
@@ -242,12 +286,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证地址空间基础浏览与节点展开行为。 */
 describe('浏览', () => {
+  /** 验证初始加载后展示根层级节点。 */
   it('列出根一层的节点', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp')] })
     expect(wrapper.text()).toContain('ns=2;s=Temp')
   })
 
+  /** 验证展开目录节点仅请求其直接子层。 */
   it('展开一个对象节点只问它这一层', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -265,6 +312,7 @@ describe('浏览', () => {
     )
   })
 
+  /** 验证折叠后再次展开复用已加载结果。 */
   it('⚠ 收起再展开不再打一趟设备——地址空间浏览是实打实的设备负载', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -282,7 +330,9 @@ describe('浏览', () => {
   })
 })
 
+/** 验证单个变量节点的勾选、取消与已建禁用状态。 */
 describe('逐个勾选', () => {
+  /** 验证切源后迟到的旧已建点位响应不覆盖当前源状态。 */
   it('切源后旧的已有点位响应不能清掉当前源的已建标记', async () => {
     browseTree({ [ROOT]: [leaf('Temp')] }, 500)
     let resolveOld:
@@ -315,6 +365,7 @@ describe('逐个勾选', () => {
     expect(element(wrapper, 'Temp').disabled).toBe(true)
   })
 
+  /** 验证勾选单个变量不影响兄弟变量。 */
   it('勾一个变量只勾它自己', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp'), leaf('Flow')] })
 
@@ -324,6 +375,7 @@ describe('逐个勾选', () => {
     expect(element(wrapper, 'Flow').checked).toBe(false)
   })
 
+  /** 验证取消勾选后清除选中状态与计数。 */
   it('再勾一次取消选中', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp')] })
 
@@ -333,6 +385,7 @@ describe('逐个勾选', () => {
     expect(wrapper.text()).not.toContain('已选')
   })
 
+  /** 验证已创建点位对应的变量保持禁用状态。 */
   it('已经建过点位的变量勾不动', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp')] }, [
       point('ns=2;s=Temp', 'temp'),
@@ -343,6 +396,7 @@ describe('逐个勾选', () => {
   })
 })
 
+/** 挂载用于分页浏览测试的浏览面板。 */
 async function renderPaged(): Promise<VueWrapper> {
   vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
     items: [],
@@ -355,7 +409,9 @@ async function renderPaged(): Promise<VueWrapper> {
   return wrapper
 }
 
+/** 验证根层与子层的续页浏览及失败恢复。 */
 describe('分页浏览', () => {
+  /** 验证当前页为空但存在续页时可继续加载。 */
   it('当前页没有可展示节点但有续页时仍能继续浏览', async () => {
     vi.spyOn(collectApi, 'browseSource')
       .mockResolvedValueOnce({
@@ -373,6 +429,7 @@ describe('分页浏览', () => {
     expect(wrapper.text()).toContain('ns=2;s=Temp')
   })
 
+  /** 验证根层续读保留既有节点与勾选态。 */
   it('根层续读保留已有节点与选择', async () => {
     const browse = vi
       .spyOn(collectApi, 'browseSource')
@@ -402,6 +459,7 @@ describe('分页浏览', () => {
     )
   })
 
+  /** 验证子层尚有续页时保持半选且续读保留已选项。 */
   it('子层续读保留已选节点，尚有续页时不能显示全选', async () => {
     vi.spyOn(collectApi, 'browseSource')
       .mockResolvedValueOnce({
@@ -431,6 +489,7 @@ describe('分页浏览', () => {
     expect(wrapper.text()).toContain('ns=2;s=Flow')
   })
 
+  /** 验证根层续读失败后保留已有节点并允许再次续读。 */
   it('根层续读失败仍显示当前节点与继续浏览入口，可再次继续', async () => {
     vi.spyOn(collectApi, 'browseSource')
       .mockResolvedValueOnce({
@@ -453,12 +512,15 @@ describe('分页浏览', () => {
   })
 })
 
+/** 验证目录节点的子树批量勾选与反馈提示。 */
 describe('按子树批量勾选', () => {
+  /** 验证目录节点也提供勾选框。 */
   it('上层节点也有勾选框', async () => {
     const wrapper = await render({ [ROOT]: [branch('Line1')] })
     expect(hasBox(wrapper, 'Line1')).toBe(true)
   })
 
+  /** 验证勾选目录选中其已加载的全部变量。 */
   it('勾上层把它下面已加载的变量全勾上', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -473,9 +535,8 @@ describe('按子树批量勾选', () => {
     expect(element(wrapper, 'Flow').checked).toBe(true)
   })
 
+  /** 验证勾选未展开目录时通过单次子树请求收集全部后代变量。 */
   it('⚠ 没展开过也能勾——整棵子树由采集侧一次收齐', async () => {
-    // ⚠ 这里守的是「一次请求」：逐层补拉的老做法在这棵三层的树上要打三趟，
-    // 真实通道上就是几百趟串行请求，而现场只看到界面卡住
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
       'ns=2;s=Line1': [branch('Zone'), leaf('Temp')],
@@ -495,6 +556,7 @@ describe('按子树批量勾选', () => {
     expect(browse.mock.calls.length).toBe(afterRoot)
   })
 
+  /** 验证批量勾选后保留树层级结构并按层展开。 */
   it('⚠ 收齐之后层级还在，不是一张平铺的清单', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -503,7 +565,6 @@ describe('按子树批量勾选', () => {
     })
 
     await check(box(wrapper, 'Line1'))
-    // 勾完只展开一层：深处的节点在数据里，但要点开才看得见
     expect(wrapper.text()).toContain('ns=2;s=Zone')
     expect(wrapper.text()).not.toContain('ns=2;s=Deep')
 
@@ -513,6 +574,7 @@ describe('按子树批量勾选', () => {
     expect(element(wrapper, 'Deep').checked).toBe(true)
   })
 
+  /** 验证子层已全部加载时勾选目录不重复请求子树。 */
   it('⚠ 已经全在手上时不再打设备——逐层展开过的那些再问一遍是白跑', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -525,6 +587,7 @@ describe('按子树批量勾选', () => {
     expect(vi.mocked(collectApi.browseSubtree)).not.toHaveBeenCalled()
   })
 
+  /** 验证取消全选目录直接清空选中且不发起请求。 */
   it('已经全勾上时再点是取消，且不再打设备', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -540,6 +603,7 @@ describe('按子树批量勾选', () => {
     expect(browse.mock.calls.length).toBe(afterPick)
   })
 
+  /** 验证仅选中部分子变量时目录呈半选状态。 */
   it('⚠ 只勾了一部分时上层是半选，不是全选', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -553,6 +617,7 @@ describe('按子树批量勾选', () => {
     expect(element(wrapper, 'Line1').checked).toBe(false)
   })
 
+  /** 验证存在未加载子层时目录仅呈半选状态。 */
   it('⚠ 下面还有没拉过的层时也只算半选——全选等于替用户担保他没看过的那些', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -566,6 +631,7 @@ describe('按子树批量勾选', () => {
     expect(element(wrapper, 'Line1').indeterminate).toBe(true)
   })
 
+  /** 验证批量勾选自动跳过已创建点位。 */
   it('批量勾选跳过已经建过点位的变量', async () => {
     const wrapper = await render(
       {
@@ -581,8 +647,8 @@ describe('按子树批量勾选', () => {
     expect(element(wrapper, 'Flow').checked).toBe(true)
   })
 
+  /** 验证子树浏览被截断时提示用户未完全选中。 */
   it('⚠ 采集侧没走完时要说出来，不静默只勾一半', async () => {
-    // 唯一的刹车是这次请求的时间：模拟它到点，界面必须转达
     const deep: Record<string, CollectBrowseItem[]> = { [ROOT]: [branch('n0')] }
     for (let index = 0; index < 10; index += 1) {
       deep[`ns=2;s=n${index}`] = [branch(`n${index + 1}`), leaf(`v${index}`)]
@@ -595,8 +661,8 @@ describe('按子树批量勾选', () => {
     expect(toastWarning.mock.calls[0]?.[0]).toContain('已达到数量或时间上限')
   })
 
+  /** 验证勾选空目录时弹出无可选点位提示。 */
   it('⚠ 勾了一个空节点要说出来，不许一声不吭', async () => {
-    // 驱动把「不是变量」一律当成「有子节点」，空文件夹因此也长着一个勾选框
     const wrapper = await render({
       [ROOT]: [branch('Empty')],
       'ns=2;s=Empty': [],
@@ -609,6 +675,7 @@ describe('按子树批量勾选', () => {
     expect(wrapper.text()).not.toContain('已选')
   })
 
+  /** 验证目录下点位已全部创建时给出提示。 */
   it('⚠ 下面的点位全建过了也要说出来', async () => {
     const wrapper = await render(
       {
@@ -624,6 +691,7 @@ describe('按子树批量勾选', () => {
     expect(toastInfo.mock.calls[0]?.[0]).toContain('均已创建')
   })
 
+  /** 验证确认空目录无子节点后移除其勾选框。 */
   it('⚠ 空节点收齐之后连勾选框都不该留着', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Empty')],
@@ -636,14 +704,17 @@ describe('按子树批量勾选', () => {
   })
 })
 
-/** 弹窗 teleport 在 body 上，wrapper.findAll 看不见它。 */
+/**
+ * 按文本正则查找弹窗中的按钮。
+ * @param pattern 按钮文本匹配正则
+ */
 function dialogButton(pattern: RegExp): HTMLButtonElement | undefined {
   return [...document.body.querySelectorAll('button')].find((one) =>
     pattern.test(one.textContent?.trim() ?? ''),
   )
 }
 
-/** 弹窗里的编码输入框，按渲染顺序。 */
+/** 获取弹窗中全部点位编码输入框。 */
 function codeInputs(): HTMLInputElement[] {
   return [
     ...document.body.querySelectorAll<HTMLInputElement>(
@@ -652,15 +723,13 @@ function codeInputs(): HTMLInputElement[] {
   ]
 }
 
-// ⚠ 先把拼音字典加载好：组件里那次 `import()` 是动态的，冷加载要几拍才回来，
-// 而「等几拍」正是 flaky 的来源。预热之后它从模块缓存里同步命中
 beforeAll(async () => {
   await import('pinyin-pro')
 })
 
 /**
- * 点「导入选中」并等弹窗真的开出来。
- * ⚠ 要多等一拍：拼音字典是动态加载的，`click` 里那次 flush 还没到。
+ * 点击导入选中按钮并等待导入弹窗渲染就绪。
+ * @param wrapper 浏览面板包装器
  */
 async function openImport(wrapper: VueWrapper): Promise<void> {
   const open = wrapper
@@ -675,7 +744,9 @@ async function openImport(wrapper: VueWrapper): Promise<void> {
   throw new Error('弹窗没有开出来')
 }
 
+/** 验证选中节点导入弹窗、批次处理与切源隔离。 */
 describe('导入选中', () => {
+  /** 验证已建点位清单加载失败时提示并禁用导入入口。 */
   it('已建点位清单没取到时如实说出来，并且先不让导入', async () => {
     browseTree({ [ROOT]: [leaf('Temp')] }, 500)
     vi.spyOn(collectApi, 'listPoints').mockRejectedValue(new Error('超时'))
@@ -690,6 +761,7 @@ describe('导入选中', () => {
     expect(open?.attributes('disabled')).toBeDefined()
   })
 
+  /** 验证切换数据源会关闭旧源导入草稿。 */
   it('切换数据源会关闭旧源的导入草稿，防止提交到新源', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp')] })
     await check(box(wrapper, 'Temp'))
@@ -700,6 +772,7 @@ describe('导入选中', () => {
     expect(wrapper.text()).not.toContain('已选')
   })
 
+  /** 验证取消导入会关闭弹窗并保留树选中状态。 */
   it('取消导入关闭草稿弹窗且保留树上的选择', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp')] })
     await check(box(wrapper, 'Temp'))
@@ -710,6 +783,7 @@ describe('导入选中', () => {
     expect(wrapper.text()).toContain('已选 1')
   })
 
+  /** 验证确认导入时携带默认采样归档配置与原始寻址串。 */
   it('先开导入弹窗统一设采样与归档默认，确认后寻址串原样带过去', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp'), leaf('Flow')] })
     const create = vi.spyOn(collectApi, 'createPoints').mockResolvedValue({
@@ -730,11 +804,11 @@ describe('导入选中', () => {
       'ns=2;s=Temp',
       'ns=2;s=Flow',
     ])
-    // 弹窗里的统一默认（采样间隔 / 记录历史）套到了每一项上
     expect(items.every((one) => one.sampling_interval_ms === 1000)).toBe(true)
     expect(items.every((one) => one.archive_enabled === true)).toBe(true)
   })
 
+  /** 验证导入点位保留节点原有数据类型。 */
   it('现场读到的类型跟着点位建下去，不再一律 float', async () => {
     const wrapper = await render({
       [ROOT]: [{ ...leaf('Note'), data_type: 'string' }],
@@ -752,6 +826,7 @@ describe('导入选中', () => {
     expect(create.mock.calls[0]?.[0]?.items[0]?.data_type).toBe('string')
   })
 
+  /** 验证中文名节点可正常进入导入弹窗并生成拼音编码。 */
   it('⚠ 中文名的节点照样进弹窗，编码按拼音推出来', async () => {
     const wrapper = await render({ [ROOT]: [leaf('出口温度')] })
     const create = vi.spyOn(collectApi, 'createPoints').mockResolvedValue({
@@ -767,10 +842,10 @@ describe('导入选中', () => {
     await flushPromises()
 
     expect(create.mock.calls[0]?.[0]?.items[0]?.code).toBe('chu_kou_wen_du')
-    // ⚠ 不许提示「已跳过」：中文名的节点被跳过时，这一勾一个点位也建不出来
     expect(toastWarning).not.toHaveBeenCalled()
   })
 
+  /** 验证部分导入批次失败时保留失败项弹窗与对应勾选。 */
   it('⚠ 部分批次没进去时弹窗留着失败的那些，勾选也只剩它们', async () => {
     const leaves = Array.from({ length: 205 }, (_, index) => leaf(`P${index}`))
     const wrapper = await render({
@@ -798,6 +873,7 @@ describe('导入选中', () => {
     )
   })
 
+  /** 验证存在非法编码时禁止提交导入。 */
   it('⚠ 编码改成不合法的就不许提交：后端一批原子，一条不合规是整批被拒', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp')] })
     const create = vi.spyOn(collectApi, 'createPoints').mockResolvedValue({
@@ -821,6 +897,7 @@ describe('导入选中', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
+  /** 验证导入在途切源后旧回执不干扰新源状态。 */
   it('批量导入在途时切换数据源，旧源回执不清空新源选择也不弹窗或提示', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp'), leaf('Flow')] })
     let resolveCreate:
@@ -856,11 +933,9 @@ describe('导入选中', () => {
   })
 })
 
-/**
- * ⚠ 这一组守的是「树的规模」：现场一个通道就有几万个点位，而采集侧刻意不设条数
- * 上限（`subtree.py`），所以这棵树在几万个节点上必须还能用。
- */
+/** 验证大规模节点文件夹下的虚拟挂载与状态表引用稳定性。 */
 describe('几万点位的文件夹', () => {
+  /** 验证展开两千节点文件夹时仅挂载可见窗口节点。 */
   it('展开 2000 点位文件夹只挂载可见窗口的节点', async () => {
     const wrapper = await render({
       [ROOT]: [branch('Large')],
@@ -876,6 +951,7 @@ describe('几万点位的文件夹', () => {
     expect(wrapper.text()).not.toContain('ns=2;s=Point1999')
   })
 
+  /** 验证单次勾选保持状态表引用稳定并正确更新选中态。 */
   it('⚠ 勾一下不许换掉那张勾选态表：换一张就是让树上每个节点都重渲染一遍', async () => {
     const wrapper = await render({ [ROOT]: [leaf('Temp'), leaf('Flow')] })
     const first = wrapper.findComponent(BrowseTreeNode)
@@ -884,19 +960,17 @@ describe('几万点位的文件夹', () => {
     await check(box(wrapper, 'Temp'))
 
     expect(first.props('states')).toBe(before)
-    // 身份没换，但内容确实更新了——不然「不换」只是因为它压根没算
     expect(element(wrapper, 'Temp').checked).toBe(true)
   })
 })
 
-/**
- * ⚠ 这一组守的是「看得出层级」：缩进被挤掉一格，同一层的兄弟就各缩各的，
- * 一棵树看着是平的。
- * ⚠ 断言的是**渲染出来的格子数**而不是 `padding-left`：CSS 计算值在 happy-dom
- * 里量不到，格子数才是这一层能验的东西。
- */
+/** 验证树节点的层级缩进与占位对齐。 */
 describe('层级', () => {
-  /** 一个节点那一行。行里只有它自己，子层在兄弟 `<ul>` 里。 */
+  /**
+   * 定位指定节点名称对应的树行元素。
+   * @param wrapper 浏览面板包装器
+   * @param name 节点名称
+   */
   function row(wrapper: VueWrapper, name: string): DOMWrapper<Element> {
     const found = wrapper
       .findAll('.tree-row')
@@ -905,6 +979,7 @@ describe('层级', () => {
     return found
   }
 
+  /** 渲染并展开三层深度的测试树。 */
   async function deepTree(): Promise<VueWrapper> {
     const wrapper = await render({
       [ROOT]: [branch('Line1')],
@@ -916,9 +991,14 @@ describe('层级', () => {
     return wrapper
   }
 
+  /** 验证各层级缩进引导格数量与节点深度一致。 */
   it('缩进格子数等于深度', async () => {
     const wrapper = await deepTree()
 
+    /**
+     * 读取指定节点的缩进引导格数量。
+     * @param name 节点名称
+     */
     const depthOf = (name: string): number =>
       row(wrapper, name).findAll('.tree-guide').length
 
@@ -928,10 +1008,10 @@ describe('层级', () => {
     expect(depthOf('Deep')).toBe(2)
   })
 
+  /** 验证无箭头的叶子节点保留折叠占位格以对齐同级兄弟。 */
   it('⚠ 没有箭头的叶子也占一格折叠钮位：少一格，同一层的兄弟就对不齐', async () => {
     const wrapper = await deepTree()
 
-    // Sub 有箭头、Temp 没有，两者是同一层的兄弟
     expect(row(wrapper, 'Sub').findAll('.tree-caret')).toHaveLength(1)
     expect(row(wrapper, 'Temp').findAll('.tree-caret')).toHaveLength(1)
   })

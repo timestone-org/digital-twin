@@ -11,19 +11,30 @@ import {
   text,
 } from './observationModel'
 
+/** 单行键值映射视图。 */
 type Row = ReadonlyMap<string, unknown>
+/**
+ * 将结果帧行数据转换为按列名索引的映射列表。
+ * @param frame 结果帧。
+ * @param keys 必需列名列表。
+ */
 function namedRows(frame: Frame, keys: string[]): Row[] | null {
   if (!frame.head || !positions(frame, keys)) return null
   return frame.head.map(
     (row) => new Map(frame.columns.map((c, i) => [c.key, row[i]])),
   )
 }
+/** 字段配对相关系数记录。 */
 interface Coefficient {
   left: string
   right: string
   value: number | null
   n: number
 }
+/**
+ * 从单行记录中解析相关系数项。
+ * @param row 单行键值映射。
+ */
 function coefficient(row: Row): Coefficient | null {
   const left = text(row.get('left_column')),
     right = text(row.get('right_column'))
@@ -37,9 +48,18 @@ function coefficient(row: Row): Coefficient | null {
     return null
   return { left, right, value, n }
 }
+/**
+ * 生成无序字段对的规范化键名。
+ * @param a 首个字段名。
+ * @param b 第二个字段名。
+ */
 function address(a: string, b: string): string {
   return JSON.stringify([a, b].sort())
 }
+/**
+ * 将相关系数记录转为热力图单元格。
+ * @param item 相关系数记录。
+ */
 function heatCell(item: Coefficient | undefined): HeatCell {
   if (!item) return { value: null, text: '未收录', title: '摘要未收录这对字段' }
   const reading = item.value === null ? '无定义' : niceNumber(item.value)
@@ -49,6 +69,10 @@ function heatCell(item: Coefficient | undefined): HeatCell {
     title: reading + ' · ' + item.n + ' 对有效样本',
   }
 }
+/**
+ * 构建相关分析热力图与明细表数据。
+ * @param frame 结果帧。
+ */
 export function correlations(frame: Frame): FigureData {
   const rows = namedRows(frame, [
     'left_column',
@@ -84,7 +108,11 @@ export function correlations(frame: Frame): FigureData {
     ]),
   }
 }
-const FIVE = ['min', 'p25', 'median', 'p75', 'max']
+const FIVE = ['min', 'p25', 'median', 'p75', 'max'] // 五数概括字段键列表。
+/**
+ * 将单行描述统计解析为箱线项与明细行。
+ * @param row 单行键值映射。
+ */
 function boxRow(row: Row): { box: Box | null; values: Cell[] } {
   const label = text(row.get('column')),
     unit = text(row.get('unit')),
@@ -104,6 +132,10 @@ function boxRow(row: Row): { box: Box | null; values: Cell[] } {
     values: [label, unit || '未记录', n, missing, ...readings, why],
   }
 }
+/**
+ * 构建描述统计箱线图与明细表数据。
+ * @param frame 结果帧。
+ */
 export function quantiles(frame: Frame): FigureData {
   const rows = namedRows(frame, ['column', 'count', 'missing', ...FIVE])
   if (!rows) return clipped()

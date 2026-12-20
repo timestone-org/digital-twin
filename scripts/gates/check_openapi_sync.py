@@ -1,21 +1,5 @@
 #!/usr/bin/env python3
-"""openapi.json 与代码一致：api-contract.md §7。
-
-`openapi.json` 是前后端之间唯一的类型真源，重新生成必须逐字节一致。CI 在
-「4·契约与迁移可逆性」里逐个服务判这一条，而那一段排在四段之后——本地没有
-同一道闸，于是「改了 docstring 忘了重导」只能等合进 main 才发现。本轮踩过
-两次（#179→#184、#185→#189），两次都让 main 红着。
-
-⚠ 命令与工作目录**从 `ci.yml` 里现读**，不在这里另抄一份：抄一份就会漂，
-而漂了之后本地绿、CI 红，正是这道闸要消灭的情形。
-
-⚠ 按行扫而不是 `yaml.safe_load`：闸门脚本只用标准库，而 pyyaml 在这个 venv
-里只是别人的传递依赖——哪天那个依赖换了实现，这道闸会以 ImportError 消失。
-扫不出步骤时抛 GateError，所以格式真变了会当场红，不会悄悄放行。
-
-⚠ 不给导出脚本喂环境变量：那几份 `export_openapi.py` 自己造占位配置，不连
-任何依赖。CI 那几步的 `env:` 是给同一个作业里别的步骤用的。
-"""
+"""校验各服务提交的 openapi.json 与当前代码契约一致。"""
 
 from __future__ import annotations
 
@@ -29,23 +13,22 @@ from ci_scope import selected_service
 
 from _report import ROOT, GateError, Violation, main, read
 
-WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
-# CI 里那几步的名字都带这一句；按它认，而不是按服务名另列一张表
-MARK = "openapi.json 与代码一致"
-RULE = "openapi.json 必须与代码一致"
-# 导出脚本判出不一致时打的那一句。⚠ 靠它把「不一致」与「压根没跑起来」分开：
-# 只看退出码的话，uv 装不上也会被报成「接口漂了」，而那会让人去查错的地方
-DRIFTED = "openapi.json 与代码不一致"
+WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"  # CI 主工作流文件
+MARK = "openapi.json 与代码一致"  # CI 步骤名称识别标识
+RULE = "openapi.json 必须与代码一致"  # 违规规则文案
+DRIFTED = "openapi.json 与代码不一致"  # 契约漂移输出特征文案
 
+# 匹配的 CI 步骤标题行模式
 _NAME = re.compile(rf"^\s*- name:.*{re.escape(MARK)}\s*$")
-_STEP = re.compile(r"^\s*- (?:name|uses):")
+_STEP = re.compile(r"^\s*- (?:name|uses):")  # 下一步骤起始行模式
+# 步骤工作目录与执行命令字段模式
 _FIELD = re.compile(r"^\s*(working-directory|run):\s*(.+?)\s*$")
 
 
 def _step_at(lines: list[str], start: int) -> tuple[Path, list[str]]:
-    """从某一步的 `- name:` 往下读，取它的工作目录与命令。
+    """提取单个 OpenAPI 校验步骤的工作目录与执行命令。
 
-    Args: lines, start（那一行的下标）。
+    Args: lines, start。
     """
     where = ""
     command = ""
@@ -65,11 +48,7 @@ def _step_at(lines: list[str], start: int) -> tuple[Path, list[str]]:
 
 
 def configured_steps() -> list[tuple[Path, list[str]]]:
-    """`ci.yml` 里判 openapi 的那几步。
-
-    ⚠ 一步都没挑出来要抛而不是回空：闸门拿到空集合会无条件通过，而「步骤改了
-    名之后这道闸悄悄什么都不判了」比它从来没存在过更糟。
-    """
+    """获取 CI 工作流中配置的全部 OpenAPI 一致性校验步骤。"""
     lines = read(WORKFLOW).splitlines()
     made = [
         _step_at(lines, at)
@@ -82,7 +61,7 @@ def configured_steps() -> list[tuple[Path, list[str]]]:
 
 
 def _checked() -> list[Violation]:
-    """逐个服务重新导出一遍，与仓里那份比。"""
+    """逐项核对所选服务的 openapi.json 是否与代码一致。"""
     made: list[Violation] = []
     for where, command in configured_steps():
         if not selected_service(where.name):

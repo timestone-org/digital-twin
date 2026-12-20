@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 连线检查器：样式与走线、两端（节点 / 端口 / 沿边参数）、拐点表、
- * 标签与它在线上的落点，以及方向反转。
- *
- * ⚠ 自己不碰文档：只算出**新的整份配置**往上 emit——`change` 一步一帧，`merge` 同键
- *   并成一帧，`endMerge` 断段。文本框与滑块一律走 `merge`：每敲一个字母塞一帧进撤销
- *   栈，撤销键就等于废了。断段只有一处收口，即根节点上的 `focusout`。
- * ⚠ 端点解析优先级 `t` > `portId` > 朝向对方中心（§4.6）：钉了周长参数之后端口那
- *   一档就不生效了，面板上必须写出来——不写的表现是「改了端口没反应」且零报错。
- * ⚠ 拐点非空时压过走线档（`edgePath`）：加上第一个拐点之后四档走线全都不再生效。
- */
+/** @fileoverview 连线检查器，用于配置连线样式、走线、端点、拐点、标签及方向反转。 */
 import type { DtSelectOption } from '@dt/contracts'
 import {
   TWIN_2D_EDGE_PRESETS,
@@ -56,26 +46,26 @@ const {
 } = useKeyedObjectRows(() => props.edge.waypoints)
 
 const emit = defineEmits<{
-  /** 一步一帧的写入。 */
+  /** 提交一次性配置变更。 */
   change: [Twin2dConfig]
-  /** 同键并成一帧的写入（逐键输入、拖滑块）。 */
+  /** 提交可合并的连续配置变更。 */
   merge: [Twin2dConfig, string]
-  /** 这一段连续输入结束了。 */
+  /** 结束当前连续输入合并段。 */
   endMerge: []
-  /** 一键进入连线样式可视化工作台。 */
+  /** 进入指定连线样式的编辑界面。 */
   editEdgeStyle: [styleId: string]
 }>()
 
-/** 两端在文档里的字段名。 */
+/** 连线端点键名。 */
 type EndKey = 'from' | 'to'
 
-/** 拐点的一根坐标。 */
+/** 拐点坐标轴键名。 */
 type Axis = 'x' | 'y'
 
-/** 一端要覆盖的字段。 */
+/** 连线端点局部更新补丁。 */
 type EndPatch = Partial<Twin2dEndpoint>
 
-/** 一端摊平之后交给模板的那份。 */
+/** 端点编辑表单项视图数据。 */
 interface EndView {
   key: EndKey
   title: string
@@ -83,6 +73,7 @@ interface EndView {
   ports: readonly DtSelectOption[]
 }
 
+// 走线方式显示文案
 const ROUTE_LABELS: Readonly<Record<Twin2dEdgeRoute, string>> = {
   auto: '跟随样式',
   orthogonal: '正交折线',
@@ -91,31 +82,29 @@ const ROUTE_LABELS: Readonly<Record<Twin2dEdgeRoute, string>> = {
   straight: '直连',
 }
 
-/** 端口那一档的「不钉」：由几何层朝对方中心自动选边。 */
+// 未指定端口时的自动选项
 const AUTO_PORT: DtSelectOption = { value: '', label: '自动（朝向对方中心）' }
 
+// 起点与终点表单定义
 const END_DEFS = [
   { key: 'from', title: '起点' },
   { key: 'to', title: '终点' },
 ] as const satisfies readonly { key: EndKey; title: string }[]
 
-/** 第一次钉周长参数时给的那一档；精确落点靠画布上拖把手。 */
-const FIRST_PERIM_T = 0.5
+const FIRST_PERIM_T = 0.5 // 首次固定轮廓位置时的默认值
 
 /**
- * 摆一个下拉项。⚠ 名字空着时退回 id：一行没有任何标识比显示 id 更糟。
- * @param id 落库取值
- * @param name 给人看的名字
+ * 构造下拉选项项。
+ * @param id 选项取值
+ * @param name 选项显示名称
  */
 function optionOf(id: string, name: string): DtSelectOption {
   return { value: id, label: name.trim() === '' ? id : name.trim() }
 }
 
 /**
- * 当前取值不在名单里时把它原样补一档。
- * ⚠ 不补的表现是下拉显示成空白，而随手点开再点别处就把这个取值抹了——用户没打算改
- * 任何东西，配置却变了。
- * @param options 名单
+ * 确保当前取值包含在下拉选项列表中。
+ * @param options 原选项列表
  * @param current 当前取值
  */
 function withCurrent(
@@ -129,9 +118,9 @@ function withCurrent(
 }
 
 /**
- * 写回整份配置。
- * @param patch 这条连线要覆盖的字段
- * @param slot 连续输入的格子名；给了就并成一帧撤销，不给即一步一帧
+ * 提交当前连线的配置变更。
+ * @param patch 待更新的连线字段
+ * @param slot 连续输入合并标识
  */
 function write(patch: Partial<Omit<Twin2dEdge, 'id'>>, slot?: string): void {
   const next = updateEdge(props.config, props.edge.id, patch)
@@ -140,17 +129,17 @@ function write(patch: Partial<Omit<Twin2dEdge, 'id'>>, slot?: string): void {
 }
 
 /**
- * 改一端。
- * @param key 哪一端
- * @param patch 要覆盖的端点字段
- * @param slot 连续输入的格子名；不给即一步一帧
+ * 更新指定端点的字段。
+ * @param key 端点键名
+ * @param patch 待更新的端点字段
+ * @param slot 连续输入合并标识
  */
 function writeEnd(key: EndKey, patch: EndPatch, slot?: string): void {
   const end: Twin2dEndpoint = { ...props.edge[key], ...patch }
   write(key === 'from' ? { from: end } : { to: end }, slot)
 }
 
-/** 同 id 以文档里那一份为准，落不到才回预置库（§13.4）。 */
+/** 可选连线样式下拉选项。 */
 const styleOptions = computed<readonly DtSelectOption[]>(() =>
   withCurrent(
     uniqueBy(
@@ -166,10 +155,8 @@ const nodeOptions = computed<readonly DtSelectOption[]>(() =>
 )
 
 /**
- * 一个节点上生效的端口摆成下拉项。
- * ⚠ 节点上的同 id 端口覆盖样式里的那一个，与 `portWorldPos` 的解析同序；反过来的
- * 表现是「改了引脚位置，画出来的点没动，线却挂到别处去了」。
- * @param nodeId 节点 id
+ * 获取指定节点可用的端口下拉选项。
+ * @param nodeId 节点 ID
  */
 function portOptions(nodeId: string): readonly DtSelectOption[] {
   const node = props.config.nodes.find((item) => item.id === nodeId)
@@ -194,29 +181,22 @@ const ends = computed<readonly EndView[]>(() =>
 )
 
 /**
- * 换走线档；认不出的档位不写回。
- * ⚠ 下拉交出来的是裸串，不在这里判一下就只能靠断言把它按成联合类型——断言按下去的
- * 是编译期，写进文档的仍是那个认不出的档，而它会被归一化悄悄改成 `auto`。
- * @param value 下拉选中的档位
+ * 切换连线走线方式。
+ * @param value 目标走线方式
  */
 function pickRoute(value: string): void {
   const route = TWIN_2D_EDGE_ROUTES.find((item) => item === value)
   if (route !== undefined) write({ route })
 }
 
-/** 拐点非空时四档走线全都不生效，得说出来。 */
+/** 走线方式生效状态提示文案。 */
 const routeHint = computed(() =>
   props.edge.waypoints.length === 0
     ? '拐点为空时才按这一档'
     : '有拐点，走线档不生效',
 )
 
-/**
- * 这条线三个子槽的落库 fieldKey，行号就是它的文档序（§14.2）。
- * ⚠ 只摆 fieldKey 不抄子槽的中文名：名字在模块清单里，抄一份到这儿就会漂，
- *   而漂了的表现是面板指着错的子槽让人去绑。
- * ⚠ 活跃态与流向没有对应的文档字段——它们只由绑定决定，这里只能给去处。
- */
+/** 当前连线对应的数据绑定键提示文案。 */
 const bindingHint = computed(() => {
   const order = props.config.edges.findIndex((row) => row.id === props.edge.id)
   if (order < 0) return ''
@@ -227,30 +207,24 @@ const bindingHint = computed(() => {
 })
 
 /**
- * 换一端挂的节点。
- * ⚠ 端口与周长参数都是**旧节点内部**的地址，跟着换过去只会指到不存在的引脚：几何层
- * 静默退回「朝向对方中心」，下拉里却还显示着那个引脚。
- * @param key 哪一端
- * @param nodeId 新节点
+ * 切换端点连接的节点并清空原端口及轮廓参数。
+ * @param key 端点键名
+ * @param nodeId 新节点 ID
  */
 function pickNode(key: EndKey, nodeId: string): void {
   writeEnd(key, { nodeId, portId: '', t: null })
 }
 
 /**
- * 钉不钉周长参数。
- * @param key 哪一端
- * @param on 钉住
+ * 切换端点是否固定在轮廓位置。
+ * @param key 端点键名
+ * @param on 是否固定
  */
 function pinPerim(key: EndKey, on: boolean): void {
   writeEnd(key, { t: on ? FIRST_PERIM_T : null })
 }
 
-/**
- * 反转方向：两端互换、拐点整体反序、`labelAt` 换成 `1 - labelAt`。
- * ⚠ 只换端点不反序拐点，带拐点的路径会自己交叉，看着像「拐点算错了」（§7 #66）；
- *   不换 `labelAt` 则线还在原地、标签跳到另一头去了，而用户没打算挪标签。
- */
+/** 反转连线方向并同步调整拐点与标签位置。 */
 function reverse(): void {
   write({
     from: props.edge.to,
@@ -260,7 +234,7 @@ function reverse(): void {
   })
 }
 
-/** 新拐点落在最后一个拐点外一格；一个都没有时落在画布中心。 */
+/** 计算新增拐点的默认坐标。 */
 function newWaypointAt(): Twin2dWaypoint {
   const { canvas } = props.config
   const last = props.edge.waypoints.at(-1)
@@ -268,7 +242,7 @@ function newWaypointAt(): Twin2dWaypoint {
   return { x: last.x + canvas.grid, y: last.y + canvas.grid }
 }
 
-/** 追加一个拐点，落点先吸网格。⚠ 不给 0,0：线会被甩到画布左上角。 */
+/** 在末尾新增一个拐点。 */
 function addWaypoint(): void {
   const snap = { ...TWIN_2D_DEFAULT_SNAP, grid: props.config.canvas.grid }
   write({
@@ -282,8 +256,8 @@ function addWaypoint(): void {
 }
 
 /**
- * 删掉一个拐点。
- * @param order 第几个
+ * 删除指定序号的拐点。
+ * @param order 拐点序号
  */
 function dropWaypoint(order: number): void {
   removeKey(order)
@@ -291,10 +265,10 @@ function dropWaypoint(order: number): void {
 }
 
 /**
- * 改一个拐点的一根坐标；同一格的逐键输入并成一帧撤销。
- * @param order 第几个拐点
- * @param axis 哪一根坐标
- * @param value 新坐标；清空当 0
+ * 更新指定拐点的单轴坐标。
+ * @param order 拐点序号
+ * @param axis 坐标轴键名
+ * @param value 新坐标值
  */
 function writeWaypoint(
   order: number,

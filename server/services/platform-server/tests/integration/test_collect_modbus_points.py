@@ -1,4 +1,4 @@
-"""只读 Modbus 点位的地址与平台类型在单点、更新和导入入口一致。"""
+"""验证只读 Modbus 点位在创建、更新与导入入口上的地址及数据类型一致性契约。"""
 
 import httpx
 import pytest
@@ -11,6 +11,10 @@ pytestmark = pytest.mark.requires_postgres
 
 @pytest.fixture
 async def modbus_id(app_client: httpx.AsyncClient) -> str:
+    """创建测试用 Modbus TCP 数据源并返回其 ID。
+
+    Args: app_client。
+    """
     source = await create_source(
         app_client,
         protocol="modbus_tcp",
@@ -30,6 +34,10 @@ async def test_integer_address_derives_type_and_rejects_conflict(
     endpoint: str,
     code: int,
 ) -> None:
+    """验证整数地址自动推导数据类型并拒绝冲突的数据类型修改。
+
+    Args: app_client, modbus_id, endpoint, code。
+    """
     item = {"code": "speed", "name": "转速", "address": "holding:0:uint16"}
     rejected = await app_client.post(
         endpoint,
@@ -63,6 +71,10 @@ async def test_partial_import_keeps_stored_type_and_rolls_back_on_conflict(
     modbus_id: str,
     collect_fakes: CollectFakes,
 ) -> None:
+    """验证批量导入遇到类型冲突时整批回滚且支持跳过已有项。
+
+    Args: app_client, modbus_id, collect_fakes。
+    """
     item = {
         "code": "temp",
         "name": "原温度",

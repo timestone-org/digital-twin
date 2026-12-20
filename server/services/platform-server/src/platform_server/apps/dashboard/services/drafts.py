@@ -1,8 +1,4 @@
-"""校验用的中间形态：把「逐节点写」与「整树替换」两条路径拉成同一个形状。
-
-⚠ 两条路径必须过同一套校验：批量路径走一条更宽松的校验，就等于「先用批量
-接口写进去、再用单条接口读出来」这个绕过校验的后门（ADR-0012 三）。
-"""
+"""定义大屏节点与绑定的校验中间数据结构及转换辅助函数。"""
 
 import uuid
 from dataclasses import dataclass, field
@@ -16,7 +12,7 @@ from platform_server.apps.dashboard.models import (
 
 @dataclass(frozen=True)
 class NodeDraft:
-    """一个节点在校验期的形态。`field_path` 决定错误指到请求体的哪一处。"""
+    """节点在校验阶段的不可变表示。"""
 
     node_id: uuid.UUID
     parent_id: uuid.UUID | None
@@ -27,7 +23,7 @@ class NodeDraft:
 
 @dataclass(frozen=True)
 class BindingDraft:
-    """一条绑定在校验期的形态。"""
+    """绑定在校验阶段的不可变表示。"""
 
     node_id: uuid.UUID
     field_key: str
@@ -42,7 +38,7 @@ class BindingDraft:
 
 
 def node_draft_of(node: DashboardNode, *, field_path: str) -> NodeDraft:
-    """把已落库的节点转成校验形态。
+    """将节点实体转换为校验形态。
 
     Args: node, field_path。
     """
@@ -61,9 +57,9 @@ def binding_draft_of(
     field_path: str,
     should_check_compute_details: bool = False,
 ) -> BindingDraft:
-    """把已落库的绑定转成校验形态。
+    """将绑定实体转换为校验形态。
 
-    Args: binding, field_path。
+    Args: binding, field_path, should_check_compute_details。
     """
     return BindingDraft(
         node_id=binding.node_id,
@@ -80,7 +76,10 @@ def binding_draft_of(
 
 
 def same_compute_payload(before: object, after: object) -> bool:
-    """比较 JSON 值，保留布尔值和数字的类型区别。"""
+    """比较两份 JSON 载荷是否等价并区分布尔值与数值。
+
+    Args: before, after。
+    """
     if isinstance(before, bool) or isinstance(after, bool):
         return before is after
     if isinstance(before, dict) and isinstance(after, dict):
@@ -101,7 +100,7 @@ def same_compute_payload(before: object, after: object) -> bool:
 
 
 def at_field(field_path: str, name: str) -> str:
-    """拼出错误指向的字段路径。顶层路径为空时就是字段名本身。
+    """拼接错误提示指向的字段路径。
 
     Args: field_path, name。
     """

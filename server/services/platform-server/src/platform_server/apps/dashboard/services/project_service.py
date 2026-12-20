@@ -1,4 +1,4 @@
-"""项目管理面。事务边界在这一层：crud 不提交，api 不写业务。"""
+"""提供大屏项目的查询、创建、更新与删除业务服务。"""
 
 import uuid
 from typing import Literal
@@ -36,7 +36,7 @@ async def list_projects(
     page: PageParams,
     sort: str | None,
 ) -> Page[ProjectOut]:
-    """项目列表。大屏计数批量查，不逐行发查询。
+    """分页查询项目列表并附带各项目下的大屏数量。
 
     Args: session, keyword, page, sort。
     """
@@ -66,7 +66,7 @@ async def list_projects(
 async def get_project(
     session: AsyncSession, project_id: uuid.UUID
 ) -> ProjectOut:
-    """项目详情。
+    """查询指定项目的详细信息。
 
     Args: session, project_id。
     """
@@ -77,7 +77,7 @@ async def get_project(
 async def create_project(
     session: AsyncSession, *, payload: ProjectCreateIn
 ) -> ProjectOut:
-    """建项目。
+    """创建新的大屏项目。
 
     Args: session, payload。
     """
@@ -99,7 +99,7 @@ async def update_project(
     project_id: uuid.UUID,
     payload: ProjectUpdateIn,
 ) -> ProjectOut:
-    """改项目。缺省的字段不动。
+    """更新指定项目的指定字段。
 
     Args: session, project_id, payload。
     """
@@ -113,7 +113,7 @@ async def update_project(
 async def delete_project(
     session: AsyncSession, *, project_id: uuid.UUID
 ) -> None:
-    """删项目。下面还有大屏时拒绝——级联删会连着整棵节点树一起消失。
+    """删除空的大屏项目；项目下仍存在大屏时拒绝删除。
 
     Args: session, project_id。
     """
@@ -134,7 +134,7 @@ async def require_project(
     *,
     lock: Literal["update", "key_share"] | None = None,
 ) -> DashboardProject:
-    """取项目，取不到即 404。
+    """获取指定项目，不存在时抛出未找到错误。
 
     Args: session, project_id, lock。
     """
@@ -152,6 +152,10 @@ async def require_project(
 async def _present(
     session: AsyncSession, project: DashboardProject
 ) -> ProjectOut:
+    """组装包含大屏数量的项目对外响应模型。
+
+    Args: session, project。
+    """
     counts = await project_crud.dashboard_counts(
         session, frozenset({project.id})
     )

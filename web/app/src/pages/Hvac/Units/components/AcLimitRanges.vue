@@ -6,6 +6,12 @@ import type { LimitRow } from '../scripts/acLimitForm'
 const props = defineProps<{ rows: readonly LimitRow[]; season: string }>()
 const emit = defineEmits<{ 'update:rows': [value: LimitRow[]] }>()
 
+/**
+ * 更新指定指标的上下限输入值。
+ * @param metric 指标标识
+ * @param side 待更新的边界侧
+ * @param value 新的输入值
+ */
 function update(metric: string, side: 'lower' | 'upper', value: string): void {
   emit(
     'update:rows',

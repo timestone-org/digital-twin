@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 直权条数的呈现。表格单元格与卡片共用一份，两种视图才不会漂移。
- * ⚠ 0 渲染「无」而不是「—」：没有直权是一条已知事实（权力全部来自角色），
- * 破折号的含义是取值缺席。
- */
+/** @fileoverview 用户直接授予权限码数量的展示标签。 */
 import { computed } from 'vue'
 import { DtTag } from '@dt/ui'
 

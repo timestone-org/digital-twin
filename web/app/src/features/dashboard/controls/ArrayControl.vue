@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'array'` 的控件：按 `itemSchema` 递归摊出每一行。
- * ⚠ 行内字段的 `when` 判的是**这一行自己**的取值：条件字段与被控字段同在一行，
- * 拿整块配置去判的话，「只有开关量指标才有真值文案」这类声明会永远不成立。
- * ⚠ 增删、移动行是**结构性**改动，各成一笔撤销；行内字段的输入才按连续输入合并。
- * ⚠ 行的 key 用「行内容 + 序号」拼不出稳定值，所以由 `useRowKeys` 给每行发本地
- * uid：删行、换位都要连着动那把 uid，模板只读不写；外部整包替换 value
- * （撤销 / 重做 / 应用预设）时 key 按位置续用。
- */
+/** @fileoverview 数组型配置字段的编辑控件，支持按行声明渲染及增删、排序行项。 */
 import type { ConfigField } from '@dt/contracts'
 import { configDefaults, readRecord } from '@dt/modules'
 import { DtNotice, DtIconButton } from '@dt/ui'
@@ -34,7 +26,6 @@ const canRemove = computed(
   () => rows.value.length > (props.field.minItems ?? 0),
 )
 
-// 行的稳定本地 key：只活在本组件里，不落库
 const rowKeys = useRowKeys(() => rows.value.length)
 const initiallyCollapsed = new Set(
   rows.value.length > 2 ? rowKeys.keys.value.slice(1) : [],
@@ -47,10 +38,12 @@ const rowEntries = computed(() =>
   })),
 )
 
-// 行内 `when` 判的是**本行**的取值：条件字段与被控字段是同一行里的同级
 const rowDefaults = computed(() => configDefaults(itemSchema.value))
 
-/** 这一行现在该摆哪几个字段。 */
+/**
+ * 计算指定数据行当前可见的字段分组。
+ * @param row 当前行数据
+ */
 function cellGroups(row: unknown) {
   return formGroups(
     itemSchema.value,
@@ -62,7 +55,11 @@ function cellGroups(row: unknown) {
   )
 }
 
-/** 读行内当前值；键缺席时只回显声明缺省，不提前写入配置。 */
+/**
+ * 读取行内指定字段的显示值，键缺失时回显声明默认值。
+ * @param row 当前行数据
+ * @param field 行内字段声明
+ */
 function readCell(row: unknown, field: ConfigField): unknown {
   if (typeof row !== 'object' || row === null || Array.isArray(row)) {
     return field.default
@@ -71,6 +68,13 @@ function readCell(row: unknown, field: ConfigField): unknown {
   return Object.hasOwn(record, field.key) ? record[field.key] : field.default
 }
 
+/**
+ * 更新指定行内字段的值并向外抛出更新事件。
+ * @param at 目标行下标
+ * @param key 字段键名
+ * @param next 新值
+ * @param isContinuous 是否属于连续输入编辑
+ */
 function writeCell(
   at: number,
   key: string,
@@ -88,10 +92,15 @@ function writeCell(
   emit('update', updated, isContinuous)
 }
 
+/** 在列表末尾新增一行空记录。 */
 function addRow(): void {
   emit('update', [...rows.value, {}], false)
 }
 
+/**
+ * 删除指定下标的数据行。
+ * @param at 目标行下标
+ */
 function removeRow(at: number): void {
   rowKeys.removeAt(at)
   emit(
@@ -101,7 +110,11 @@ function removeRow(at: number): void {
   )
 }
 
-/** 与相邻行交换数据，本地 key 跟着一起换位。 */
+/**
+ * 将指定行与相邻行交换位置。
+ * @param at 目标行下标
+ * @param delta 移动方向，-1 上移、1 下移
+ */
 function moveRow(at: number, delta: -1 | 1): void {
   const to = at + delta
   if (to < 0 || to >= rows.value.length) return

@@ -79,12 +79,15 @@ const ops = useSourceOps(
   },
 )
 
+/**
+ * 创建数据源并在成功后选中新建项。
+ * @param input 数据源创建参数
+ */
 async function create(input: CollectSourceCreateInput): Promise<void> {
   const createdId = await ops.create(input)
   if (createdId !== null) selectSource(createdId)
 }
 
-/* ---------------- 删除源（带引用守卫，可强删） ---------------- */
 const removal = useForceDelete<CollectSource>(
   (source, force) => collect.deleteSource(source.id, force),
   (source, message) =>
@@ -93,12 +96,14 @@ const removal = useForceDelete<CollectSource>(
   () => loadSources(),
 )
 
-/* ---------------- 浏览导入 → 刷新点位表 ---------------- */
 const nodeTableRef = ref<InstanceType<typeof NodeTable> | null>(null)
 
+/**
+ * 提示导入结果并刷新点位表与数据源列表。
+ * @param count 成功导入的点位数量
+ */
 function onImported(count: number): void {
   toast.success(`已导入 ${count} 个点位`)
-  // 分页下导入不本地 merge，导入完成后刷新点位表当前页与源的点位计数
   void nodeTableRef.value?.reload()
   void loadSources()
 }
@@ -113,7 +118,6 @@ function onImported(count: number): void {
       >
         <ClientCertificateAction ref="clientCertificate" />
       </PermGuard>
-      <!-- explain：只读账号看不到写入口，这里如实说明原因，免得以为功能没做 -->
       <PermGuard :codes="[PERMISSION_CODES.collectManage]" explain>
         <DtButton
           size="sm"
@@ -134,7 +138,6 @@ function onImported(count: number): void {
         :message="`当前列表中有 ${stalledCount} 个已启用的数据源不在采集，相关点位不会产生新数据。`"
       />
 
-      <!-- 协议下尚无任何数据源时展示单一引导空态，避免左栏空列表与右栏「从左侧选择」互相矛盾 -->
       <DtCard
         v-if="isBlankCatalog"
         class="flex min-h-0 flex-1 flex-col justify-center"
@@ -270,7 +273,6 @@ function onImported(count: number): void {
       <CollectAssistant :source="activeSource" />
     </PermGuard>
 
-    <!-- 弹窗 -->
     <SourceFormDialog
       v-model="ops.formOpen.value"
       :source="ops.formSource.value"

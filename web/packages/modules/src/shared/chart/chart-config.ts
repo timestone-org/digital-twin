@@ -1,8 +1,5 @@
 /**
- * @fileoverview 图表族共用的 configSchema 片段工厂：族 manifest 里直接 spread。
- * 分段组名在这里定死一套，各族不许另造字符串，否则属性面板会摆出两个近义分段。
- * ⚠ 紧凑控件逐个显式写 `span`：缺席等于铺满整行（`PropertyPanel.vue` 只认 `half`），
- * 而清单侧那条闸门查的是顶层 configSchema，工厂漏一个就整族红。
+ * @fileoverview 图表族共用的属性面板配置字段工厂，统一分组标题与常用配置项定义。
  */
 import type {
   ConfigField,
@@ -10,7 +7,7 @@ import type {
   ConfigOption,
 } from '@dt/contracts'
 
-/** 属性面板的分段标题，全族统一。 */
+// 属性面板统一分组标题
 export const GROUP = {
   data: '数据',
   style: '样式',
@@ -22,11 +19,11 @@ export const GROUP = {
   refLine: '参考线',
 } as const
 
+/** 字段显隐条件类型。 */
 type When = ConfigFieldCondition
 
 /**
- * 有条件才写 `when` 键。
- * ⚠ `exactOptionalPropertyTypes` 下显式写 `when: undefined` 是类型错，不是「没条件」。
+ * 仅在传入显隐条件时生成包含 when 键的对象。
  * @param when 同级字段的显隐条件
  */
 function whenOf(when?: When): { when?: When } {
@@ -34,8 +31,8 @@ function whenOf(when?: When): { when?: When } {
 }
 
 /**
- * 标题字段。留空则不渲染标题栏。
- * @param opts 占位文案覆盖
+ * 生成标题配置项；留空时不渲染标题栏。
+ * @param opts 占位文案配置
  */
 export function titleField(opts: { placeholder?: string } = {}): ConfigField[] {
   return [
@@ -52,10 +49,10 @@ export function titleField(opts: { placeholder?: string } = {}): ConfigField[] {
 }
 
 /**
- * 图表样式切换，固定落在 `chartStyle` 键上。
- * @param options 本族的样式枚举
- * @param def 缺省样式，不给取第一项
- * @param help 可选的族级约束说明
+ * 生成图表样式切换配置项。
+ * @param options 可选的图表样式列表
+ * @param def 默认样式值，缺省取首项
+ * @param help 可选的说明文案
  */
 export function chartStyleField(
   options: ConfigOption[],
@@ -77,8 +74,8 @@ export function chartStyleField(
 }
 
 /**
- * 图例开关，缺省关——存量大屏不该因为加了这个字段突然多出一块图例。
- * @param opts 显隐条件与缺省值
+ * 生成图例显示开关配置项，默认关闭。
+ * @param opts 显隐条件与默认值
  */
 export function legendFields(
   opts: { when?: When; default?: boolean } = {},
@@ -97,7 +94,7 @@ export function legendFields(
 }
 
 /**
- * 提示框开关，缺省开。
+ * 生成提示框显示开关配置项，默认开启。
  * @param opts 显隐条件
  */
 export function tooltipFields(opts: { when?: When } = {}): ConfigField[] {
@@ -115,8 +112,8 @@ export function tooltipFields(opts: { when?: When } = {}): ConfigField[] {
 }
 
 /**
- * 数值标签开关，缺省开。
- * @param opts 显隐条件与缺省值
+ * 生成数值标签显示开关配置项，默认开启。
+ * @param opts 显隐条件与默认值
  */
 export function dataLabelFields(
   opts: { when?: When; default?: boolean } = {},
@@ -135,7 +132,7 @@ export function dataLabelFields(
 }
 
 /**
- * 直角坐标轴的轴名，留空不显。
+ * 生成直角坐标轴名称配置项，留空不显示。
  * @param opts 显隐条件
  */
 export function cartesianAxisFields(opts: { when?: When } = {}): ConfigField[] {
@@ -162,7 +159,7 @@ export function cartesianAxisFields(opts: { when?: When } = {}): ConfigField[] {
 }
 
 /**
- * 单位与小数位。
+ * 生成单位与小数位配置项。
  * @param opts 显隐条件
  */
 export function unitPrecisionFields(opts: { when?: When } = {}): ConfigField[] {
@@ -192,8 +189,8 @@ export function unitPrecisionFields(opts: { when?: When } = {}): ConfigField[] {
 }
 
 /**
- * 缩放条开关，类目多时用。
- * @param opts 显隐条件与缺省值
+ * 生成缩放条开关配置项。
+ * @param opts 显隐条件与默认值
  */
 export function dataZoomFields(
   opts: { when?: When; default?: boolean } = {},
@@ -213,10 +210,8 @@ export function dataZoomFields(
 }
 
 /**
- * 动画开关，缺省关：实时刷新时曲线直接就位，不做滑动与形变。
- * ⚠ 宿主自己定入场时长、不读 `animationDuration` 时必须传 `duration:false`，
- * 否则面板上会摆出一个配了没反应的旋钮。
- * @param opts 显隐条件与是否产出时长字段
+ * 生成动画开关及可选的动画时长配置项，默认关闭动画。
+ * @param opts 显隐条件与是否包含时长字段
  */
 export function animationFields(
   opts: { when?: When; duration?: boolean } = {},
@@ -234,7 +229,6 @@ export function animationFields(
     },
   ]
   if (opts.duration === false) return fields
-  // 只在开了动画时可见：关着动画调时长没有意义，摆出来只会让面板变长。
   fields.push({
     key: 'animationDuration',
     label: '动画时长（ms）',
@@ -251,8 +245,8 @@ export function animationFields(
 }
 
 /**
- * 自定义色板，每行一色；留空用当前主题色板。
- * @param opts 显隐条件
+ * 生成自定义色板配置项；留空时使用当前主题色板。
+ * @param opts 显隐条件与最大条数
  */
 export function paletteOverrideField(
   opts: { when?: When; maxItems?: number } = {},
@@ -272,15 +266,19 @@ export function paletteOverrideField(
   ]
 }
 
-/** 首字母大写，用来拼 `area` + `Gradient` → `areaGradient`。 */
+/**
+ * 将字符串首字母转为大写。
+ * @param text 待处理字符串
+ */
 function cap(text: string): string {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text
 }
 
-/** `gradientFields()` 能产出的字段名，不含前缀。 */
+/** 渐变配置项的基础字段名。 */
 export type GradientFieldName =
   'gradient' | 'gradientTo' | 'topAlpha' | 'opacity'
 
+// 渐变配置字段输出顺序
 const GRADIENT_ORDER: GradientFieldName[] = [
   'gradient',
   'gradientTo',
@@ -288,7 +286,7 @@ const GRADIENT_ORDER: GradientFieldName[] = [
   'opacity',
 ]
 
-/** 渐变四项的共性部分；key 前缀与标签前缀由工厂按调用补齐。 */
+// 渐变配置字段默认模板
 const GRADIENT_TEMPLATES: Record<
   GradientFieldName,
   { labelSuffix: string; field: Omit<ConfigField, 'key' | 'label'> }
@@ -354,6 +352,11 @@ export interface GradientOptions {
   opacity?: number
 }
 
+/**
+ * 获取渐变字段的默认值覆盖。
+ * @param name 渐变字段名
+ * @param opts 渐变字段配置选项
+ */
 function gradientDefault(
   name: GradientFieldName,
   opts: GradientOptions,
@@ -364,14 +367,17 @@ function gradientDefault(
 }
 
 /**
- * 渐变填充字段（折线的面积与柱图的柱体共用一套语义）。
- * 输出顺序固定，不随 `include` 的书写顺序变。
- * @param opts 前缀、标签与缺省值覆盖
+ * 生成渐变填充相关配置项，按固定顺序输出。
+ * @param opts 前缀、标签与默认值覆盖
  */
 export function gradientFields(opts: GradientOptions = {}): ConfigField[] {
   const prefix = opts.prefix ?? 'area'
   const label = opts.label ?? '面积'
   const wanted = opts.include ?? GRADIENT_ORDER
+  /**
+   * 拼接带前缀的配置字段键名。
+   * @param name 基础字段名
+   */
   const keyOf = (name: GradientFieldName): string =>
     prefix ? prefix + cap(name) : name
   return GRADIENT_ORDER.filter((name) => wanted.includes(name)).map((name) => {
@@ -396,7 +402,7 @@ export function gradientFields(opts: GradientOptions = {}): ConfigField[] {
 }
 
 /**
- * 参考线数组字段，对应 chartKit 的 `markLineRef()`。缺省 `[]` = 不画。
+ * 生成参考线列表配置项，默认空列表。
  * @param opts 显隐条件
  */
 export function markLineFields(opts: { when?: When } = {}): ConfigField[] {
@@ -444,10 +450,8 @@ export function markLineFields(opts: { when?: When } = {}): ConfigField[] {
 }
 
 /**
- * 类目轴抽稀、值轴量程与两端留白。
- * ⚠ `xLabelInterval` 是 string 不是 number：它要表达三种状态——留空自动抽稀、
- * 0 全部显示、n 每隔 n 个显示一个，而数字控件分不出「留空」与「0」。
- * @param opts 显隐条件与两个缺省值覆盖
+ * 生成类目标签间隔、数值轴自适应与两端留白配置项。
+ * @param opts 显隐条件与默认值覆盖
  */
 export function axisIntervalFields(
   opts: {
@@ -493,8 +497,8 @@ export function axisIntervalFields(
 }
 
 /**
- * 折线数据点。`symbolSize` 缺省绑在 `showSymbol=true` 上——点都关了没必要再调大小。
- * @param opts 显隐条件与两个缺省值覆盖
+ * 生成数据点显隐与大小配置项。
+ * @param opts 显隐条件与默认值覆盖
  */
 export function symbolFields(
   opts: { when?: When; showSymbol?: boolean; symbolSize?: number } = {},
@@ -525,7 +529,7 @@ export function symbolFields(
   ]
 }
 
-/** `chartFontFields()` 能产出的字段名，就是它产出的 config key。 */
+/** 图表字体与标签配置字段名。 */
 export type ChartFontFieldKey =
   | 'axisLabelFontSize'
   | 'axisNameFontSize'
@@ -535,6 +539,7 @@ export type ChartFontFieldKey =
   | 'labelFontFamily'
   | 'labelColor'
 
+// 图表字体与标签字段输出顺序
 const CHART_FONT_ORDER: ChartFontFieldKey[] = [
   'axisLabelFontSize',
   'axisNameFontSize',
@@ -545,9 +550,9 @@ const CHART_FONT_ORDER: ChartFontFieldKey[] = [
   'labelColor',
 ]
 
-const FONT_SIZE_RANGE = { min: 6, max: 40, step: 1 }
+const FONT_SIZE_RANGE = { min: 6, max: 40, step: 1 } // 字号数值范围与步长
 
-/** 字号缺省逐个等于 chartKit 里参数化之前的取值，改一个就污染全部存量大屏。 */
+// 图表字体与标签字段默认模板
 const CHART_FONT_TEMPLATES: Record<ChartFontFieldKey, ConfigField> = {
   axisLabelFontSize: {
     key: 'axisLabelFontSize',
@@ -625,9 +630,8 @@ const CHART_FONT_TEMPLATES: Record<ChartFontFieldKey, ConfigField> = {
 }
 
 /**
- * 图表字号 / 字体 / 标签色，与 chartKit 那批可选参数一一对应。
- * 输出顺序固定，不随 `include` 的书写顺序变。
- * @param opts 显隐条件与按族裁剪
+ * 生成图表字号、字体与数值标签颜色配置项，按固定顺序输出。
+ * @param opts 显隐条件与字段裁剪列表
  */
 export function chartFontFields(
   opts: { when?: When; include?: ChartFontFieldKey[] } = {},

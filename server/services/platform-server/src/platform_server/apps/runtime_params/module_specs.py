@@ -1,4 +1,4 @@
-"""各业务模块的参数与路由权限。"""
+"""各业务模块的运行参数规格与路由权限定义。"""
 
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -14,6 +14,7 @@ from platform_server.apps.runtime_params.spec import (
     ParamSpec,
 )
 
+# 业务模块参数路由与权限映射
 MODULE_ROUTES: Mapping[str, tuple[str, str, str]] = MappingProxyType(
     {
         "report": (
@@ -35,7 +36,7 @@ MODULE_ROUTES: Mapping[str, tuple[str, str, str]] = MappingProxyType(
     }
 )
 
-MODULE_SPECS = (
+MODULE_SPECS = (  # 业务模块运行参数规格列表
     ParamSpec(
         "report",
         "report_schedule_enabled",

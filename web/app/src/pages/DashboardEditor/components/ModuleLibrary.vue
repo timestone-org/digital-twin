@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 模块库：按清单的 `category` 分组，把每个模块列成一张卡片，
- * 支持点击添加与拖到画布落位；卡片列数随侧栏宽度自适应。
- * ⚠ 这里没有任何模块类型字面量——库的内容完全来自注册表，
- * 第三方在启动期注册的清单会自动出现在这里（DASHBOARD_DESIGN §5.3 陷阱 ①③）。
+ * @fileoverview 模块库面板，按分类展示可用模块并支持搜索、点击添加与拖拽投放。
  */
 import type { ModuleManifest } from '@dt/contracts'
 import { DtEmpty, DtIcon, DtInput } from '@dt/ui'
@@ -19,7 +16,7 @@ const emit = defineEmits<{ add: [manifest: ModuleManifest] }>()
 
 const keyword = ref('')
 
-/** 被取代的模块不再进库：注册照常、存量大屏照常渲染，只挡新增。 */
+/** 按分类与关键词过滤后的可用模块分组。 */
 const groups = computed(() =>
   groupModules(
     props.manifests.filter((manifest) => manifest.replacedBy === undefined),
@@ -27,6 +24,11 @@ const groups = computed(() =>
   ),
 )
 
+/**
+ * 开始拖拽模块时写入模块拖拽数据。
+ * @param event 拖拽事件
+ * @param manifest 模块清单
+ */
 function onDragStart(event: DragEvent, manifest: ModuleManifest): void {
   if (event.dataTransfer === null) return
   event.dataTransfer.setData(MODULE_DRAG_MIME, manifest.type)
@@ -77,7 +79,6 @@ function onDragStart(event: DragEvent, manifest: ModuleManifest): void {
 </template>
 
 <style scoped lang="scss">
-/** 卡片最窄多少，也就是列数换挡的刻度。 */
 $card-min: 84px;
 
 .dt-lib__cat {
@@ -100,7 +101,6 @@ $card-min: 84px;
   font-size: var(--font-size-caption);
 }
 
-// 列数交给 auto-fill 自己算：侧栏是可拖的，钉死列数就只有一个宽度好看
 .dt-lib__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax($card-min, 1fr));

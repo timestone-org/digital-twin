@@ -1,13 +1,5 @@
 /**
- * @fileoverview Word 原件的画法。
- *
- * ⚠ 这条盯的是「弹窗永远在转圈」：`immediate` 的第一次侦听是在 setup 期间
- * **同步**跑的，`flush: 'post'` 对它不生效——那一刻容器还没挂上，早退一次
- * 加载态就再也不会被清掉。真浏览器里逮到的，happy-dom 下同样复现。
- *
- * ⚠ 另一条盯的是安全边界：`renderAltChunks` 默认是**开的**，而 altChunk 是
- * .docx 里可以夹一整段 HTML 的口子，docx-preview 把它画成一个不带 sandbox 的
- * `<iframe srcdoc>`——那个 iframe 继承本页的源。关不掉就是一次存储型 XSS。
+ * @fileoverview Word 原件在线预览的加载状态、文档切换与安全隔离测试。
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +17,7 @@ beforeEach(() => {
   })
 })
 
+/** 挂载 Word 预览组件并等待异步渲染完成。 */
 async function render() {
   const wrapper = mount(DocumentPreviewDocx, {
     props: { blob: new Blob(['docx']) },
@@ -34,7 +27,9 @@ async function render() {
   return wrapper
 }
 
+/** Word 原件预览相关测试。 */
 describe('Word 原件的画法', () => {
+  /** 验证渲染完成后清除加载状态。 */
   it('⚠ 画完之后加载态要消失，不许一直转圈', async () => {
     const wrapper = await render()
 
@@ -43,8 +38,8 @@ describe('Word 原件的画法', () => {
     wrapper.unmount()
   })
 
+  /** 验证初始渲染等待容器挂载完成后再执行绘制。 */
   it('⚠ 第一次侦听时容器还没挂上，仍要等到它挂上再画', async () => {
-    // ⚠ immediate 侦听早于 DOM 挂载，渲染必须等到容器可用。
     const wrapper = await render()
 
     const box: unknown = docx.renderAsync.mock.calls[0]?.[1]
@@ -56,8 +51,8 @@ describe('Word 原件的画法', () => {
     wrapper.unmount()
   })
 
+  /** 验证切换 Word 文档时清空旧内容后再绘制新内容。 */
   it('⚠ 换一份文档先清空容器，否则第二份直接接在第一份后面', async () => {
-    // ⚠ 渲染器只追加节点，切换原件必须清空旧内容。
     const wrapper = await render()
     await wrapper.setProps({ blob: new Blob(['docx2']) })
     await flushPromises()
@@ -67,6 +62,7 @@ describe('Word 原件的画法', () => {
     wrapper.unmount()
   })
 
+  /** 验证预览禁用嵌入 HTML 内容渲染以隔离安全风险。 */
   it('⚠ altChunk 一律不画：那是 .docx 往本站源里塞 HTML 的口子', async () => {
     const wrapper = await render()
     expect(docx.renderAsync.mock.calls[0]?.[3]).toMatchObject({
@@ -75,6 +71,7 @@ describe('Word 原件的画法', () => {
     wrapper.unmount()
   })
 
+  /** 验证文档解析失败时展示错误提示并结束加载状态。 */
   it('画不出来时说一句人话，而不是停在加载态', async () => {
     docx.renderAsync.mockRejectedValue(new Error('Invalid docx'))
 

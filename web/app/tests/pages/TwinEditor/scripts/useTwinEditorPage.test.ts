@@ -1,9 +1,4 @@
-/**
- * @fileoverview 一页的取数与落库。
- *
- * ⚠ 落库走的是大屏整树替换，不是只存这一个节点——同屏其余节点必须原样带回去，
- * 漏一个就是把它删了，而界面上只会显示「保存成功」。
- */
+/** @fileoverview 孪生编辑器页面的配置加载、重新加载、取消请求与整树保存测试。 */
 import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
 import { removeMissingAnimations } from '@/pages/TwinEditor/scripts/missingAnimations'
 import { TWIN_CONFIG_KEY, normalizeTwinConfig } from '@dt/twin-config'
@@ -20,6 +15,11 @@ import { getDashboard, replaceLayout } from '@/api/dashboard'
 import { createBinding } from '@/features/dashboard/editorDoc'
 import { useTwinEditorPage } from '@/pages/TwinEditor/scripts/useTwinEditorPage'
 
+/**
+ * 构造测试用大屏节点对象。
+ * @param id 节点标识
+ * @param twin 可选孪生配置
+ */
 function node(id: string, twin?: unknown): DashboardNodePayload {
   return {
     id,
@@ -40,6 +40,10 @@ function node(id: string, twin?: unknown): DashboardNodePayload {
   }
 }
 
+/**
+ * 构造测试用大屏载荷对象。
+ * @param nodes 大屏节点列表
+ */
 function payload(nodes: DashboardNodePayload[]): DashboardPayload {
   return {
     id: 'd1',
@@ -67,8 +71,9 @@ beforeEach(() => {
   saveMock.mockReset()
 })
 
+/** 测试页面销毁时的资源清理行为。 */
 describe('页面关闭', () => {
-  // ⚠ 关页时不收口的话，在途的取数照样跑完并写进一页已经没人看的状态
+  /** 验证作用域销毁时取消在途加载请求。 */
   it('作用域结束时把在途的取数一并取消', async () => {
     let seen: AbortSignal | undefined
     getMock.mockImplementation((_id, signal) => {
@@ -90,8 +95,9 @@ describe('页面关闭', () => {
   })
 })
 
+/** 测试重新加载行为。 */
 describe('重新加载', () => {
-  // ⚠ 版本冲突之后能做的只有按最新那一版重读：本地草稿整份丢掉，不与新版本混着
+  /** 验证重新加载会丢弃本地草稿并拉取最新配置。 */
   it('丢掉本地草稿，按服务端最新那一版重读', async () => {
     getMock.mockResolvedValue(
       payload([node('n1', { anchors: [{ id: 'a1' }] })]),
@@ -116,7 +122,9 @@ describe('重新加载', () => {
   })
 })
 
+/** 测试配置读取与归一化行为。 */
 describe('取数', () => {
+  /** 验证读取节点孪生配置并补齐默认值。 */
   it('取出节点上那段孪生配置并归一化', async () => {
     getMock.mockResolvedValue(
       payload([node('n1', { anchors: [{ id: 'a1' }] })]),
@@ -129,12 +137,12 @@ describe('取数', () => {
     await flushPromises()
 
     expect(page.doc.value?.config.value.anchors).toHaveLength(1)
-    // 归一化补齐的缺省也在
     expect(page.doc.value?.config.value.anchors[0]?.visibility.visible).toBe(
       true,
     )
   })
 
+  /** 验证节点未配置孪生数据时返回空默认配置。 */
   it('节点上没配过孪生时给一份空配置，不报错', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const page = useTwinEditorPage(
@@ -148,7 +156,7 @@ describe('取数', () => {
     expect(page.doc.value?.config.value.anchors).toEqual([])
   })
 
-  // ⚠ 节点不在时不能停在空白页：用户得知道是节点没了，而不是页面坏了
+  /** 验证目标节点不存在时给出可读错误提示。 */
   it('这张屏上没有这个节点时给一句能看的话', async () => {
     getMock.mockResolvedValue(payload([node('other')]))
     const page = useTwinEditorPage(
@@ -163,7 +171,9 @@ describe('取数', () => {
   })
 })
 
+/** 测试页面保存并发控制与脏状态维护。 */
 describe('落库', () => {
+  /** 验证保存成功后同步服务端回执中的绑定结果。 */
   it('用保存回执同步该节点解绑的旧点位', async () => {
     const configured = node('n1', { anchors: [{ id: 'a1' }] })
     getMock.mockResolvedValue(
@@ -192,10 +202,12 @@ describe('落库', () => {
     expect(page.doc.value?.isDirty.value).toBe(false)
   })
 
+  /** 验证保存期间产生的后续编辑仍保持未保存状态。 */
   it.each(['config', 'binding', 'undo'] as const)(
     '保存等待期间的 %s 操作不会被标记为已保存',
     async (operation) => {
       getMock.mockResolvedValue(payload([node('n1')]))
+      /** 完成当前挂起的模拟保存请求。 */
       let finishSave: (value: DashboardPayload) => void = () => {
         throw new Error('保存尚未发起')
       }
@@ -245,8 +257,9 @@ describe('落库', () => {
     },
   )
 
-  /** 让保存悬着，由用例决定它什么时候回来。 */
+  /** 挂起模拟保存请求并返回手动完成函数。 */
   function holdSaves(): (value: DashboardPayload) => void {
+    /** 完成当前挂起的模拟保存请求。 */
     let finishSave: (value: DashboardPayload) => void = () => {
       throw new Error('保存尚未发起')
     }
@@ -256,6 +269,7 @@ describe('落库', () => {
     return (value) => finishSave(value)
   }
 
+  /** 验证并发保存会复用在途请求结果。 */
   it('上一次保存还没回来时，第二次等它的结果，不另发请求', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const finishSave = holdSaves()
@@ -274,6 +288,7 @@ describe('落库', () => {
     expect(saveMock).toHaveBeenCalledOnce()
   })
 
+  /** 验证在途保存失败时并发调用方收到相同失败结果。 */
   it('在途那次失败时，等它的调用方拿到同样的失败', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockRejectedValue(new Error('boom'))
@@ -289,6 +304,7 @@ describe('落库', () => {
     expect(saveMock).toHaveBeenCalledOnce()
   })
 
+  /** 验证保存期间有新改动时在当前保存完成后补发一次保存。 */
   it('在途那次之后又改过，等完再存一次，改动不会被算成已保存', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const finishSave = holdSaves()
@@ -313,6 +329,7 @@ describe('落库', () => {
     expect(doc.isDirty.value).toBe(false)
   })
 
+  /** 验证保存请求仅更新目标节点并保留其余节点。 */
   it('把改动写回这个节点，其余节点原样带上', async () => {
     getMock.mockResolvedValue(payload([node('n1'), node('n2')]))
     saveMock.mockResolvedValue(payload([node('n1'), node('n2')]))
@@ -332,6 +349,7 @@ describe('落库', () => {
     expect(input?.expectedVersion).toBe(7)
   })
 
+  /** 验证保存成功后清除文档脏状态。 */
   it('存成功之后不再脏', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockResolvedValue(payload([node('n1')]))
@@ -349,7 +367,7 @@ describe('落库', () => {
     expect(doc?.isDirty.value).toBe(false)
   })
 
-  // ⚠ 存失败还清脏标记的话，用户会以为存上了，然后关掉页面
+  /** 验证保存失败时返回 false 并保留文档脏状态。 */
   it('存失败时返回 false 且仍然脏着', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockRejectedValue(new Error('boom'))
@@ -368,6 +386,7 @@ describe('落库', () => {
   })
 })
 
+/** 验证保存前清理缺失动画并提交清理后的配置。 */
 it('保存入口先清理缺失动画，实际请求携带清理后的配置', async () => {
   getMock.mockResolvedValue(
     payload([

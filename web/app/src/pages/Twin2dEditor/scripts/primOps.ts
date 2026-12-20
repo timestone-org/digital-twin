@@ -1,17 +1,6 @@
 /**
- * @fileoverview 图元树的纯变更：样式里那棵树的增删改、同级层序与跨级搬家，
- * 外加节点这一层的追加图元（`layers`）与按图元 id 的覆盖补丁（`patch`）。
- * 写样式一律经 `styleOps` 的 `writeNodeStyle`，「改内置样式 = 落一份同 id 的覆盖」
- * 这条判断因此只有一处（§13.4）。
- *
- * ⚠ 一律纯函数：收一份 `Twin2dConfig` 出一份新的；点名的东西不在就**原样返回入参
- *   那个引用**（`twin2dDoc.commit` 按引用判要不要压一帧撤销）。
- * ⚠ 图元 id 在一个样式里唯一——它是节点级覆盖、变体补丁与 `v-for` 三处的寻址键。
- *   复制一棵子树时**每一枚**后代都要重新发号：只换根那一枚的话，同 id 的两枚会被
- *   归一化按「同层去重」丢掉一枚，而画面上只是「粘出来的那份少了几笔」。
- * ⚠ 深度上限 6（`TWIN_2D_MAX_PRIM_DEPTH`）：归一化到了上限一律**归空数组**，
- *   所以拖太深的表现是「保存之后子树没了」。这里在动手之前就拦（`twin2dPrimMoveBlock`），
- *   让编辑器给得出提示。
+ * @fileoverview 节点样式图元树与节点追加图元层的纯变更操作，涵盖查找、高度计算、
+ * 编号重发、移动合法性判定以及增删改与排序。
  */
 import { TWIN_2D_MAX_PRIM_DEPTH, normalizePrims } from '@dt/twin2d'
 import type {
@@ -26,10 +15,9 @@ import { freshTwin2dId, newTwin2dId, orderList } from './nodeOps'
 import type { Twin2dAdded, Twin2dIdFactory, Twin2dOrderMove } from './nodeOps'
 import { writeNodeStyle } from './styleOps'
 
-/** 新建图元的 id 前缀。 */
-export const TWIN_2D_PRIM_ID_PREFIX = 'prim'
+export const TWIN_2D_PRIM_ID_PREFIX = 'prim' // 新建图元 ID 前缀
 
-/** 一次搬家能被挡住的四档；`none` = 放行。 */
+// 图元移动拦截原因枚举列表
 export const TWIN_2D_PRIM_MOVE_BLOCKS = [
   'none',
   'missing',
@@ -37,13 +25,10 @@ export const TWIN_2D_PRIM_MOVE_BLOCKS = [
   'depth',
 ] as const
 
-/** 一次搬家能被挡住的四档。 */
+/** 图元移动拦截原因类型。 */
 export type Twin2dPrimMoveBlock = (typeof TWIN_2D_PRIM_MOVE_BLOCKS)[number]
 
-/**
- * 四档各自给人看的说法。
- * ⚠ 摆在这里而不是各个面板里各写一句：拦得住却说不清为什么，与没拦住一样难查。
- */
+// 各移动拦截原因对应的中文提示文案
 export const TWIN_2D_PRIM_MOVE_BLOCK_LABELS: Readonly<
   Record<Twin2dPrimMoveBlock, string>
 > = {
@@ -53,43 +38,35 @@ export const TWIN_2D_PRIM_MOVE_BLOCK_LABELS: Readonly<
   depth: `图元最多嵌 ${TWIN_2D_MAX_PRIM_DEPTH} 层，再深会在保存时被截断`,
 }
 
-/**
- * 图元树上的一个落点。
- * ⚠ `index` 按**动之前**那张表数：同级往后拖时不必自己减一，`movePrim` 会替你减。
- */
+/** 图元树中的目标插入位置。 */
 export interface Twin2dPrimSpot {
-  /** 落在哪个 `box` 里；null = 根层。 */
+  /** 父容器图元 ID；为 null 表示根层。 */
   parentId: string | null
-  /** 落在这一层的第几个之前；越界或负数一律落到末尾。 */
+  /** 移动前目标层级内的插入下标。 */
   index: number
 }
 
-/** 一枚图元在树上的位置。 */
+/** 图元在树中的定位信息。 */
 export interface Twin2dPrimAt {
   prim: Twin2dPrim
   parentId: string | null
-  /** 根层是 0。 */
+  /** 所在层级深度，根层为 0。 */
   depth: number
-  /** 在自己这一层里的下标。 */
+  /** 在当前层级内的下标。 */
   index: number
 }
 
-/**
- * 新图元的种子：至少给 `kind`，其余交给归一化补缺省。
- * ⚠ 摊成一张自由记录而不是四种图元的 `Partial` 联合：联合的 `Partial` 会让
- * 「给了 `kind: 'txt'` 却填 box 的字段」在编译期照样过，反倒更松；真正的守门人是
- * `normalizePrim`，它按 `kind` 只收那一族的字段。
- */
+/** 新建图元的初始种子数据。 */
 export type Twin2dPrimSeed = { kind: Twin2dPrimKind } & Readonly<
   Record<string, unknown>
 >
 
 /**
- * 深度优先找一枚图元。
- * @param prims 这一层的图元表
- * @param id 要找的图元 id
- * @param parentId 这一层挂在谁下面
- * @param depth 这一层的层深
+ * 在当前图元层级内按 ID 查找图元及其位置信息。
+ * @param prims 当前层级的图元列表
+ * @param id 目标图元 ID
+ * @param parentId 当前层级的父容器 ID
+ * @param depth 当前层级深度
  */
 function locate(
   prims: readonly Twin2dPrim[],
@@ -110,9 +87,9 @@ function locate(
 }
 
 /**
- * 深度优先找一枚图元，连它的位置一起交出来。
- * @param prims 整棵图元树
- * @param id 要找的图元 id
+ * 查找指定 ID 的图元及其在树中的位置信息。
+ * @param prims 图元树列表
+ * @param id 目标图元 ID
  */
 export function findTwin2dPrim(
   prims: readonly Twin2dPrim[],
@@ -122,8 +99,8 @@ export function findTwin2dPrim(
 }
 
 /**
- * 一棵子树有多高：叶子是 0，只有一层子的是 1。
- * @param prim 子树的根
+ * 计算以指定图元为根的子树高度。
+ * @param prim 子树根节点图元
  */
 export function twin2dPrimHeight(prim: Twin2dPrim): number {
   if (prim.kind !== 'box') return 0
@@ -134,12 +111,10 @@ export function twin2dPrimHeight(prim: Twin2dPrim): number {
 }
 
 /**
- * 换掉某一层的整张表，其余枝原样带回。
- * ⚠ 没被改到的那些枝连**引用**都不换（`applyVariants` 的 `patchedTree` 是同一条
- * 口径）：整树重建会让每一枚子图元的 props 每帧都换一遍，hover 一个节点就重绘整张图。
- * @param prims 这一层的图元表
- * @param parentId 要换的是谁的孩子；null = 根层
- * @param edit 拿旧表出新表
+ * 更新指定父容器下的图元列表并保留未受影响分支。
+ * @param prims 当前层级的图元列表
+ * @param parentId 目标父容器 ID，为 null 表示根层
+ * @param edit 对目标图元列表执行变换的函数
  */
 function withList(
   prims: readonly Twin2dPrim[],
@@ -161,7 +136,12 @@ function withList(
   return changed ? next : prims
 }
 
-/** 插进一张表；下标越界一律落到末尾。 */
+/**
+ * 将一组图元插入到列表指定位置，越界时追加到末尾。
+ * @param list 原图元列表
+ * @param index 目标插入下标
+ * @param items 待插入的图元列表
+ */
 function insertAt(
   list: readonly Twin2dPrim[],
   index: number,
@@ -171,7 +151,11 @@ function insertAt(
   return [...list.slice(0, bounded), ...items, ...list.slice(bounded)]
 }
 
-/** 从树上摘掉一枚图元（连它的子树）；不在就原样返回入参那个引用。 */
+/**
+ * 从图元树中移除指定图元及其子树，未找到时保持原列表不变。
+ * @param prims 原图元树
+ * @param id 目标图元 ID
+ */
 function dropPrim(
   prims: readonly Twin2dPrim[],
   id: string,
@@ -183,7 +167,11 @@ function dropPrim(
   )
 }
 
-/** 一棵子树上的全部 id。 */
+/**
+ * 收集图元树中的全部图元 ID。
+ * @param prims 图元列表
+ * @param into 接收 ID 的集合
+ */
 function collectIds(prims: readonly Twin2dPrim[], into: Set<string>): void {
   for (const prim of prims) {
     into.add(prim.id)
@@ -192,9 +180,8 @@ function collectIds(prims: readonly Twin2dPrim[], into: Set<string>): void {
 }
 
 /**
- * 一棵图元树上所有的 id（含各层子树）。
- * ⚠ 只收同级会重名：图元 id 在**整份样式**里唯一，节点级覆盖与变体补丁都按它寻址。
- * @param prims 图元表
+ * 返回图元树中所有图元及其后代的 ID 集合。
+ * @param prims 图元树列表
  */
 export function twin2dPrimIds(prims: readonly Twin2dPrim[]): Set<string> {
   const found = new Set<string>()
@@ -202,18 +189,15 @@ export function twin2dPrimIds(prims: readonly Twin2dPrim[]): Set<string> {
   return found
 }
 
-/** 重新发号时，这一枚的新 id 从哪个前缀起。 */
+/** 为图元重新生成 ID 时计算前缀的函数类型。 */
 export type Twin2dPrimReseed = (prim: Twin2dPrim) => string
 
 /**
- * 复制一棵子树并逐枚重新发号；`taken` 就地记账。
- * ⚠ 再制与粘贴共用这一份。各写一份的话，「子树里**每一枚**都要重发号」这条会在其中
- * 一处漏掉，而漏掉的那份要等到归一化按同层去重丢掉一枚、且节点级覆盖跟着原件一起
- * 变时才看得出来——三处都零报错。
- * @param prim 子树的根
- * @param taken 已经占用的 id，边发边记
- * @param makeId id 工厂
- * @param reseed 新 id 从哪个前缀起
+ * 复制图元子树并为每个图元重新分配唯一 ID。
+ * @param prim 子树根节点图元
+ * @param taken 已占用 ID 集合
+ * @param makeId ID 生成函数
+ * @param reseed 新 ID 前缀生成函数
  */
 export function remintTwin2dPrim(
   prim: Twin2dPrim,
@@ -233,16 +217,17 @@ export function remintTwin2dPrim(
   }
 }
 
-/** 再制：新 id 从原 id 起，一眼看得出它是谁的副本。 */
+/**
+ * 以原图元 ID 作为新副本的 ID 前缀。
+ * @param prim 源图元
+ */
 const RESEED_FROM_SELF: Twin2dPrimReseed = (prim) => prim.id
 
 /**
- * 一个落点收不收得下一棵高 `height` 的子树。
- * ⚠ 深度是从**根层 0** 数的：一枚落在深度 d 的图元，它的子树占 d..d+height，
- * 而归一化只留 `depth < 6` 的那几层——超了的那部分是被**丢掉**不是被压平。
- * @param style 当下生效的那一份样式
- * @param spot 落点
- * @param height 要放进去的子树有多高（叶子给 0）
+ * 判断目标插入位置能否容纳指定高度的子树。
+ * @param style 目标节点样式
+ * @param spot 目标插入位置
+ * @param height 待插入子树的高度
  */
 export function twin2dPrimSpotBlock(
   style: Twin2dNodeStyle,
@@ -259,12 +244,10 @@ export function twin2dPrimSpotBlock(
 }
 
 /**
- * 把一枚图元搬到这个落点，拦不拦得住。
- * ⚠ 拖进自己的子树里要单独拦一档：先摘再插的实现会让整棵子树连同落点一起消失，
- * 而那既不报错也不像误操作——图上就是少了一块。
- * @param style 当下生效的那一份样式
- * @param primId 要搬的图元
- * @param spot 落点
+ * 判断将指定图元移动到目标位置是否允许。
+ * @param style 目标节点样式
+ * @param primId 待移动图元 ID
+ * @param spot 目标插入位置
  */
 export function twin2dPrimMoveBlock(
   style: Twin2dNodeStyle,
@@ -281,7 +264,12 @@ export function twin2dPrimMoveBlock(
   return twin2dPrimSpotBlock(style, spot, twin2dPrimHeight(at.prim))
 }
 
-/** 换一棵图元树写回样式。 */
+/**
+ * 将更新后的图元树写回节点样式。
+ * @param config 当前配置
+ * @param style 目标节点样式
+ * @param prims 新的图元树
+ */
 function writePrims(
   config: Twin2dConfig,
   style: Twin2dNodeStyle,
@@ -291,16 +279,12 @@ function writePrims(
 }
 
 /**
- * 往样式的图元树上加一枚图元。
- * ⚠ 种子只给要紧的几项，其余交给归一化补缺省：在这里抄一份缺省值，抄的那份一旦与
- * 归一化不一致，新图元会在「存一次再读回来」之后悄悄变样。
- * ⚠ 落点收不下（父不在、或连同种子自带的子树一起超过 6 层）时交出的是**原样的配置**
- * 与 `id: null`，而不是一枚被截断过的图元——截断在画面上只是「少了几笔」。
+ * 向节点样式的指定位置添加新图元。
  * @param config 当前配置
- * @param style 当下生效的那一份样式
- * @param spot 落点
- * @param seed 新图元的种子（至少给 `kind`）
- * @param makeId id 工厂，缺省随机
+ * @param style 目标节点样式
+ * @param spot 目标插入位置
+ * @param seed 新图元初始数据
+ * @param makeId 可选 ID 生成函数
  */
 export function addPrim(
   config: Twin2dConfig,
@@ -312,8 +296,6 @@ export function addPrim(
   const taken = new Set<string>()
   collectIds(style.prims, taken)
   const id = freshTwin2dId(TWIN_2D_PRIM_ID_PREFIX, taken, makeId)
-  // ⚠ 先按根层归一化再量高：归一化在上限处截断，量一棵已经被截过的树等于自己骗自己。
-  //   `kind` 在类型上就是四档之一、id 又是现造的，所以这一枚必落地，不必再判空
   const fresh = normalizePrims([{ ...seed, id }], 0)
   const height = fresh.reduce(
     (tallest, prim) => Math.max(tallest, twin2dPrimHeight(prim)),
@@ -329,14 +311,11 @@ export function addPrim(
 }
 
 /**
- * 复制一枚图元（连它的子树），副本插在原件后面。
- * ⚠ 子树里**每一枚**都重新发号：只换根那一枚的话，同 id 的两枚会被归一化按同层去重
- * 丢掉一枚，而节点级覆盖与变体补丁又都按 id 寻址，于是「粘出来的那份」会跟着原件
- * 一起变——三处都零报错。
+ * 复制指定图元及其子树，并将副本插入到原图元之后。
  * @param config 当前配置
- * @param style 当下生效的那一份样式
- * @param primId 要复制的图元
- * @param makeId id 工厂，缺省随机
+ * @param style 目标节点样式
+ * @param primId 待复制图元 ID
+ * @param makeId 可选 ID 生成函数
  */
 export function duplicatePrim(
   config: Twin2dConfig,
@@ -356,15 +335,10 @@ export function duplicatePrim(
 }
 
 /**
- * 换掉样式图元树上的一枚图元，按 `next.id` 寻址；图元不在就原样返回入参那份配置。
- * ⚠ 收整枚而不是一份补丁：图元是判别联合，只有拿着当下这一枚的调用方才知道该往
- * 哪一族里填字段；在这里做联合的浅合并等于把 `Twin2dPrimPatch` 那套「哪些键归哪一族」
- * 再抄一遍，而抄的那份一旦与变体求值漂开，同一条补丁在编辑器与画面上就是两个样子。
- * ⚠ 改 id 得走「删 + 加」：节点级覆盖与变体补丁都按 id 寻址，顺手换掉 id 会让两处
- * 一起指空——这里按 `next.id` 寻址，所以换过 id 的那一枚只会被当成「不在」。
+ * 按 ID 替换节点样式中的指定图元，未找到时返回原配置。
  * @param config 当前配置
- * @param style 当下生效的那一份样式
- * @param next 整枚新图元
+ * @param style 目标节点样式
+ * @param next 更新后的完整图元
  */
 export function updatePrim(
   config: Twin2dConfig,
@@ -380,13 +354,10 @@ export function updatePrim(
 }
 
 /**
- * 从样式的图元树上删掉一枚图元，连它的子树。
- * ⚠ 指着它的变体补丁与节点级覆盖**不跟着删**：那两处各有一条诊断
- * （`dangling-variant-prim` / `dangling-prim`），而在这里替用户清掉，一份被二十个
- * 节点共用的样式会因为样式面上的一次点击就改到二十个节点实例上去。
+ * 从节点样式中删除指定图元及其子树。
  * @param config 当前配置
- * @param style 当下生效的那一份样式
- * @param primId 要删的图元
+ * @param style 目标节点样式
+ * @param primId 待删除图元 ID
  */
 export function removePrim(
   config: Twin2dConfig,
@@ -399,13 +370,11 @@ export function removePrim(
 }
 
 /**
- * 调一枚图元在**同一层**里的次序。
- * ⚠ 文档序是 DOM 序，而图元自己的 `z` 落成 CSS `z-index`：两者不一致时看到的是
- * `z` 说了算，所以「上移一层没反应」通常是有人给这一枝配了 `z`。
+ * 调整指定图元在同级中的排列顺序。
  * @param config 当前配置
- * @param style 当下生效的那一份样式
- * @param primId 要动的图元
- * @param move 四档层序
+ * @param style 目标节点样式
+ * @param primId 目标图元 ID
+ * @param move 排序动作
  */
 export function orderPrims(
   config: Twin2dConfig,
@@ -425,14 +394,11 @@ export function orderPrims(
 }
 
 /**
- * 跨级搬家：把一枚图元（连它的子树）挪到另一个落点。
- * ⚠ 拦得住的三档一律**原样返回入参那份配置**，别的什么都不做：让「超深」这一步
- * 走到归一化那里，用户看到的是保存之后子树没了。调用方要先问
- * `twin2dPrimMoveBlock` 拿到那一档的说法（`TWIN_2D_PRIM_MOVE_BLOCK_LABELS`）。
+ * 将指定图元及其子树移动到目标位置，不合法或未位移时返回原配置。
  * @param config 当前配置
- * @param style 当下生效的那一份样式
- * @param primId 要搬的图元
- * @param spot 落点，`index` 按动之前那张表数
+ * @param style 目标节点样式
+ * @param primId 待移动图元 ID
+ * @param spot 目标插入位置
  */
 export function movePrim(
   config: Twin2dConfig,
@@ -443,13 +409,10 @@ export function movePrim(
   const at = findTwin2dPrim(style.prims, primId)
   if (at === null) return config
   if (twin2dPrimMoveBlock(style, primId, spot) !== 'none') return config
-  // ⚠ 拖起来又放回原处（同级、落点就是它自己或紧跟其后）是最常见的一种手势：
-  //   不在这里认出来的话，撤销栈上会多一格按了没反应的空步
   const backHome =
     spot.parentId === at.parentId &&
     (spot.index === at.index || spot.index === at.index + 1)
   if (backHome) return config
-  // 同级往后挪：抽走它自己之后，落点跟着前移一格
   const index =
     spot.parentId === at.parentId && spot.index > at.index
       ? spot.index - 1
@@ -461,7 +424,11 @@ export function movePrim(
   return writePrims(config, style, prims)
 }
 
-/** 把一个改过的节点写回。 */
+/**
+ * 将更新后的节点写回配置。
+ * @param config 当前配置
+ * @param node 更新后的节点
+ */
 function writeNode(config: Twin2dConfig, node: Twin2dNode): Twin2dConfig {
   return {
     ...config,
@@ -470,10 +437,10 @@ function writeNode(config: Twin2dConfig, node: Twin2dNode): Twin2dConfig {
 }
 
 /**
- * 换一个节点上的字段，节点不在（或这一手什么都不必改）就原样返回入参那份配置。
+ * 按 ID 更新指定节点，未找到或无需变更时返回原配置。
  * @param config 当前配置
- * @param nodeId 节点 id
- * @param edit 拿旧节点出新节点；回 null 表示这一手不必改
+ * @param nodeId 目标节点 ID
+ * @param edit 节点更新函数
  */
 function withNode(
   config: Twin2dConfig,
@@ -487,10 +454,10 @@ function withNode(
 }
 
 /**
- * 换掉一个节点上的一枚追加图元，按 `next.id` 寻址。
+ * 替换指定节点上的追加图元。
  * @param config 当前配置
- * @param nodeId 节点 id
- * @param next 整枚新图元
+ * @param nodeId 目标节点 ID
+ * @param next 更新后的完整图元
  */
 export function updateNodeLayer(
   config: Twin2dConfig,

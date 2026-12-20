@@ -1,4 +1,4 @@
-/** @fileoverview 工作流复跑只在同一批评估样本上判定指标改进。 */
+/** @fileoverview 工作流运行对比测试，覆盖同口径指标判定、样本指纹校验与不可比原因说明。 */
 import type { ModelingGraph, ModelingGraphNode } from '@dt/contracts'
 import { expect, it } from 'vitest'
 import {
@@ -7,11 +7,17 @@ import {
   type WorkflowMeasuredRun,
 } from '@/pages/Modeling/Canvas/scripts/workflowRunComparison'
 
-const COHORT = '1'.repeat(64)
-const EVALUATOR = 'evaluate'
-const SCORE = 'metrics.mae'
-const CHOICE = JSON.stringify([EVALUATOR, SCORE])
+const COHORT = '1'.repeat(64) // 测试用固定评估样本指纹
+const EVALUATOR = 'evaluate' // 默认评估算子 ID
+const SCORE = 'metrics.mae' // 默认评估指标键
+const CHOICE = JSON.stringify([EVALUATOR, SCORE]) // 默认指标选择器标识
 
+/**
+ * 构造测试用工作流图节点。
+ * @param id 节点 ID
+ * @param operator 算子编码
+ * @param config 节点参数配置
+ */
 function node(
   id: string,
   operator: string,
@@ -20,6 +26,7 @@ function node(
   return { id, operator, alias: '', config, position: { left: 0, top: 0 } }
 }
 
+// 测试用基础建模有向图
 const GRAPH: ModelingGraph = {
   format_version: '1.0',
   nodes: [
@@ -63,6 +70,7 @@ const GRAPH: ModelingGraph = {
   ],
 }
 
+/** 构造带指标证据的运行记录时的可选覆盖项。 */
 interface RunOptions {
   graph?: ModelingGraph
   key?: string | null
@@ -72,6 +80,12 @@ interface RunOptions {
   metrics?: Record<string, number>
 }
 
+/**
+ * 构造包含运行记录与评估证据的测试对比样本。
+ * @param id 运行记录 ID
+ * @param value 默认指标数值
+ * @param options 图结构与证据覆盖项
+ */
 function measured(
   id: string,
   value: number,
@@ -122,6 +136,11 @@ function measured(
   }
 }
 
+/**
+ * 生成合并指定节点配置后的新建模图副本。
+ * @param id 目标节点 ID
+ * @param config 要合并的参数配置
+ */
 function replaceConfig(
   id: string,
   config: Record<string, unknown>,
@@ -136,6 +155,7 @@ function replaceConfig(
   }
 }
 
+/** 验证同一评估样本上按越低越优的 MAE 正确判定改善、退步与持平。 */
 it.each([
   [1, 'improved', 'better'],
   [3, 'regressed', 'worse'],
@@ -154,6 +174,7 @@ it.each([
   })
 })
 
+/** 验证分类准确率按越高越优判定且零值仍作为有效指标参与对比。 */
 it('分类准确率的较高值才是改善，0 仍是有效值', () => {
   const graph = {
     ...GRAPH,
@@ -185,6 +206,7 @@ it('分类准确率的较高值才是改善，0 仍是有效值', () => {
   })
 })
 
+/** 验证仅行数相同只能作为参考且评估样本指纹不一致时判为不可比。 */
 it('相同的行数只允许数值参考，评估样本指纹不同则不可比', () => {
   const baseline = measured('base', 2)
   const unknown = compareWorkflowRuns(
@@ -207,6 +229,7 @@ it('相同的行数只允许数值参考，评估样本指纹不同则不可比'
   expect(different.message).toContain('评估样本')
 })
 
+/** 验证取数范围、切分配置、样本行数、截断标记或指标缺失时返回对应不可比原因。 */
 it.each([
   [{ graph: replaceConfig('source', { since: '2026-10-02' }) }, '取数范围不同'],
   [
@@ -227,6 +250,7 @@ it.each([
   expect(result.message).toContain(reason)
 })
 
+/** 验证指标按算子 ID 绑定并在存在多个同名评估算子时拒绝猜测配对。 */
 it('指标绑定算子 ID，候选有多个同名评估时不猜配对', () => {
   const many: ModelingGraph = {
     ...GRAPH,
@@ -248,6 +272,7 @@ it('指标绑定算子 ID，候选有多个同名评估时不猜配对', () => {
   ).toBe('unavailable')
 })
 
+/** 验证拒绝跨工作流比较并忽略未成功完成运行的指标列表。 */
 it('不混用其他工作流或未完成运行的结果', () => {
   const baseline = measured('base', 2)
   const other = measured('next', 1)

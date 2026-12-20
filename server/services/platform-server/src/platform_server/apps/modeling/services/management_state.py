@@ -38,6 +38,10 @@ async def set_instance_archive(
     actor: Actor,
     moment: datetime | None,
 ) -> ModelingInstanceOut:
+    """归档或恢复模型实例并记录审计。
+
+    Args: session, identity, payload, actor, moment。
+    """
     instance = await management_state.lock_instance(session, identity)
     if instance is None:
         raise InstanceNotFound("模型实例不存在")
@@ -82,6 +86,10 @@ async def set_version_archive(
     actor: Actor,
     moment: datetime | None,
 ) -> ModelVersionOut:
+    """归档或恢复模型版本并记录审计。
+
+    Args: session, identity, actor, moment。
+    """
     version = await model_version_crud.get(session, identity)
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")

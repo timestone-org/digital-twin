@@ -1,6 +1,4 @@
-/**
- * @fileoverview TwinScene 内的模型特效组合式封装：托管加载、同步实时值并提供运行态快捷控制。
- */
+/** @fileoverview 场景内模型特效组合式封装，负责特效托管、状态同步与快捷控制。 */
 import type {
   TwinLegendEntry,
   TwinModelEffect,
@@ -17,6 +15,7 @@ import type {
 import type { EffectActiveScenario, ModelEffectUserOverrides } from './runtime'
 import type { EffectThemeSpec, ModelEffectPackage } from './schema'
 
+/** 模型特效控制条中的单个图层状态项。 */
 export interface ModelEffectDockLayer {
   readonly key: string
   readonly label: string
@@ -25,6 +24,7 @@ export interface ModelEffectDockLayer {
   readonly error?: string
 }
 
+/** 模型特效运行态控制条控制器接口。 */
 export interface ModelEffectDockController {
   visible: ComputedRef<boolean>
   activeScenario: ComputedRef<EffectActiveScenario | null>
@@ -41,6 +41,7 @@ export interface ModelEffectDockController {
   resetOverrides: () => void
 }
 
+/** 模型特效组合式函数返回句柄。 */
 export interface ModelEffectComposable {
   dock: ModelEffectDockController
   legendEntries: ComputedRef<readonly TwinLegendEntry[]>
@@ -50,16 +51,18 @@ export interface ModelEffectComposable {
   dispose: () => void
 }
 
+/** 模型特效组合式函数配置选项。 */
 export interface UseModelEffectOptions {
   root: () => THREE.Object3D | null
   asset: () => string
   config: () => TwinModelEffect
   values: () => TwinModelEffectValues | undefined
   simulation?: () => Readonly<Record<string, number>> | undefined
-  /** 大屏节点级控制条开关覆盖；undefined 时沿用 `config().showControls`。 */
+  // 节点级控制条显隐覆盖回调
   showControlsOverride?: () => boolean | undefined
 }
 
+/** 控制条内部响应式状态集合。 */
 interface DockState {
   pkg: Ref<ModelEffectPackage | null>
   activeScenario: Ref<EffectActiveScenario | null>
@@ -70,6 +73,11 @@ interface DockState {
   layerOverrides: Ref<Record<string, boolean>>
 }
 
+/**
+ * 汇总特效包图层与插件槽位的当前显隐及诊断状态。
+ * @param options 组合式配置选项
+ * @param state 内部响应式状态
+ */
 function resolveLayerItems(
   options: UseModelEffectOptions,
   state: DockState,
@@ -112,6 +120,12 @@ function resolveLayerItems(
   })
 }
 
+/**
+ * 构建模型特效运行态快捷控制条控制器。
+ * @param options 组合式配置选项
+ * @param state 内部响应式状态
+ * @param sync 状态同步触发函数
+ */
 function buildDock(
   options: UseModelEffectOptions,
   state: DockState,
@@ -179,7 +193,10 @@ function buildDock(
   }
 }
 
-/** 挂在 TwinScene 里的模型特效状态与控制句柄。 */
+/**
+ * 创建绑定到场景节点的模型特效状态与控制句柄。
+ * @param options 组合式配置选项
+ */
 export function useModelEffect(
   options: UseModelEffectOptions,
 ): ModelEffectComposable {
@@ -211,6 +228,7 @@ export function useModelEffect(
       },
     },
   )
+  /** 将当前模型、配置、实时值与交互覆盖项同步至特效宿主。 */
   const sync = (): void => {
     const overrides: ModelEffectUserOverrides = {}
     if (state.themeOverride.value !== undefined)

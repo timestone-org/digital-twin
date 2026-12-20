@@ -1,10 +1,4 @@
-"""会话面的入参与出参。
-
-⚠ 范围这一格入参与出参**形状不同**，是有意的：写的时候只报 id
-（`base_scope_ids`），读的时候要连库名一起（`base_scope`）——只回一串 uuid 的话，
-前端要么自己再查一遍，要么显示不出人话，而库被删之后它连「这一条是什么」
-都答不上来。
-"""
+"""定义对话会话相关的请求与响应模型。"""
 
 import uuid
 from typing import Annotated, Any, ClassVar
@@ -18,26 +12,18 @@ from knowledge_server.apps.chat.schemas.common import (
     Utc,
 )
 
-# 与 `kb_chat_sessions` 的列宽逐字对齐；两边漂开的表现是入参放行、写库时才炸
-TITLE_MAX_LENGTH = 200
-
-# 一次最多把范围收到几个库。⚠ 有上限：范围要跟着提示词发给模型，
-# 几百个库名会把常驻段挤没
-SCOPE_MAX_BASES = 20
+TITLE_MAX_LENGTH = 200  # 会话标题最大长度
+SCOPE_MAX_BASES = 20  # 单次会话可限定的最大知识库数量
 
 
-# ⚠ 空串是合法标题：摘不出摘要时由界面显示时刻，那是「还没有标题」而不是错
-Title = Annotated[
+Title = Annotated[  # 会话标题字段类型
     str,
     StringConstraints(strip_whitespace=True, max_length=TITLE_MAX_LENGTH),
 ]
 
 
 def _rejecting_empty(given: list[uuid.UUID]) -> list[uuid.UUID]:
-    """空表当场拒。
-
-    ⚠ 「一个都没选」不许被当成「不限库」：静默放行的表现是用户清空了选择，
-    而检索悄悄扩到了他刚排除掉的那些库。不限库要显式给 `null`。
+    """拒绝空的知识库范围列表。
 
     Args: given。
     """
@@ -46,8 +32,7 @@ def _rejecting_empty(given: list[uuid.UUID]) -> list[uuid.UUID]:
     return given
 
 
-# 范围里那几个库的 id。⚠ `None` = 全部知识库，空表非法
-BaseScopeIds = Annotated[
+BaseScopeIds = Annotated[  # 知识库范围标识列表类型
     list[uuid.UUID],
     Field(max_length=SCOPE_MAX_BASES),
     AfterValidator(_rejecting_empty),
@@ -55,23 +40,22 @@ BaseScopeIds = Annotated[
 
 
 class ChatScopeBaseOut(OutputModel):
-    """范围里的一个库。"""
+    """表示会话范围中的单个知识库摘要。"""
 
     base_id: uuid.UUID
-    # 库名；已经没有这个库时是空串
+    # 知识库名称，已删除时为空串
     name: str
-    # ⚠ 库被删了也照样列出来，只标一句「已不存在」：从范围里抹掉等于替用户把
-    # 边界改宽，而他从界面上看不出来
+    # 标识该知识库是否已不存在
     is_missing: bool
 
 
 class ChatSessionOut(OutputModel):
-    """一次对话。`row_version` 让前端判断手上那份旧没旧。"""
+    """表示对话会话的摘要响应。"""
 
     id: uuid.UUID
     user_id: uuid.UUID
     title: str
-    # 这次对话去哪几个库取数。⚠ `None` = 全部知识库，不是「一个都没有」
+    # 检索范围，为空表示全部知识库
     base_scope: list[ChatScopeBaseOut] | None
     is_archived: bool
     row_version: int
@@ -81,7 +65,7 @@ class ChatSessionOut(OutputModel):
 
 
 class ChatStepOut(OutputModel):
-    """回合里的一步：一次模型调用或一次工具执行。"""
+    """表示对话回合中的单个执行步骤响应。"""
 
     id: uuid.UUID
     message_id: uuid.UUID
@@ -98,7 +82,7 @@ class ChatStepOut(OutputModel):
 
 
 class ChatCitationFigureOut(OutputModel):
-    """引用里带的一张图。⚠ 只有 id 与图注，字节走取图端点——每一次都过权限。"""
+    """表示回答引用中关联的图片元数据。"""
 
     id: uuid.UUID
     caption: str
@@ -106,12 +90,7 @@ class ChatCitationFigureOut(OutputModel):
 
 
 class ChatCitationOut(OutputModel):
-    """答案里真正用到的一条依据。形状与流式那一帧逐字相同。
-
-    ⚠ 一份形状两处用（`citations` 帧与这里）：各写一份的话，直播时画得出来
-    的引用回放时少一格，而两边单看都对。唯一真源是
-    `chat/services/citations.py::as_json`。
-    """
+    """表示回答引用的一条知识依据。"""
 
     marker: str
     chunk_id: uuid.UUID
@@ -119,7 +98,7 @@ class ChatCitationOut(OutputModel):
     document_title: str
     base_name: str
     heading_path: str
-    # 给人看的一句位置（「第 4–6 页 · 二、运行参数」）。⚠ 由后端拼
+    # 供展示的位置说明
     where: str
     page: int | None
     page_end: int | None
@@ -130,7 +109,7 @@ class ChatCitationOut(OutputModel):
 
 
 class ChatMessageOut(OutputModel):
-    """一条消息，连着它走过的那几步与它用到的那几条依据。"""
+    """表示包含执行步骤与引用依据的单条消息响应。"""
 
     id: uuid.UUID
     session_id: uuid.UUID
@@ -140,43 +119,37 @@ class ChatMessageOut(OutputModel):
     usage_json: dict[str, Any] | None
     created_at: Utc
     steps: list[ChatStepOut] = Field(default_factory=list[ChatStepOut])
-    # 这一轮答案真正用到的那几条。⚠ 空表 = 这一条没有引用；助手消息之外的
-    # 角色恒空
+    # 本条消息引用的依据列表
     citations: list[ChatCitationOut] = Field(
         default_factory=list[ChatCitationOut]
     )
 
 
 class ChatSessionDetailOut(ChatSessionOut):
-    """会话详情：连着全部消息与步骤，两级都按 `seq` 升序。"""
+    """表示包含完整消息与步骤的会话详情响应。"""
 
     messages: list[ChatMessageOut] = Field(default_factory=list[ChatMessageOut])
 
 
 class ChatSessionCreateIn(InputModel):
-    """建会话。
-
-    ⚠ 入参里没有 `user_id`：归属钉在调用者身上。开一个字段让客户端指定归属，
-    就是一条替别人建会话的越权入口。
-    """
+    """描述创建对话会话的请求参数。"""
 
     title: Title = ""
-    # 缺省 = 全部知识库。给了就逐个校验存在性，认不出整笔拒
+    # 限定知识库范围，缺省表示全部知识库
     base_scope_ids: BaseScopeIds | None = None
 
 
 class ChatSessionUpdateIn(UpdateModel):
-    """改会话。缺省的字段表示本次不涉及。"""
+    """描述更新对话会话的请求参数。"""
 
-    NON_NULLABLE: ClassVar[frozenset[str]] = frozenset(
+    NON_NULLABLE: ClassVar[frozenset[str]] = frozenset(  # 不接受空值的字段集合
         {"title", "is_archived", "expected_version"}
     )
 
     title: Title | None = None
-    # 归档只是不再默认列出，历史一条都不删
+    # 是否归档会话
     is_archived: bool | None = None
-    # ⚠ 这一格上的 `null` 是「改回全部知识库」，与缺省（本次不涉及）不同
+    # 知识库范围，显式为空表示恢复全部知识库
     base_scope_ids: BaseScopeIds | None = None
-    # 手上那份的行版本；给了就断言，对不上回 409。⚠ 可省是有意的：改标题那条路
-    # 本来就是无条件覆盖，为它强行加一格会把既有客户端一次性打断
+    # 期望的行版本号，用于并发冲突校验
     expected_version: int | None = Field(default=None, ge=1)

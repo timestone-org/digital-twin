@@ -1,7 +1,6 @@
-"""供应商面：列、建、看、改、删，以及探一次端点通不通。
+"""模型供应商管理接口。
 
-读用 `llm:view`，写与探测用 `llm:manage`。⚠ 探测归 manage 而不是 view：它拿着
-密钥去打外部端点，看得见目录的人不该能拿目录里的密钥去试别的地址。
+提供供应商配置的增删改查以及端点连通性探测能力。
 """
 
 import uuid
@@ -46,10 +45,7 @@ ViewDep = Annotated[CallerContext, Depends(require(LLM_VIEW))]
 async def list_all(
     session: SessionDep, _viewer: ViewDep, page: PageDep
 ) -> ApiResponse[Page[LlmProviderOut]]:
-    """分页列出供应商。密钥只露尾巴。
-
-    Args: session, _viewer, page。
-    """
+    """分页列出模型供应商。Args: session, _viewer, page。"""
     items, total = await provider_service.list_providers(
         session, offset=page.offset, limit=page.size
     )
@@ -73,9 +69,9 @@ async def create(
     cipher: CipherDep,
     response: Response,
 ) -> ApiResponse[LlmProviderOut]:
-    """建一路供应商。支持 `Idempotency-Key`。
+    """创建模型供应商并支持幂等键。
 
-    Args: body, session, cipher, write, response。
+    Args: body, session, write, cipher, response。
     """
     created = await write.run_once(
         endpoint="create_llm_provider",
@@ -96,10 +92,7 @@ async def create(
 async def get_one(
     session: SessionDep, _viewer: ViewDep, provider_id: uuid.UUID
 ) -> ApiResponse[LlmProviderOut]:
-    """取一路供应商。
-
-    Args: session, _viewer, provider_id。
-    """
+    """获取指定模型供应商详情。Args: session, _viewer, provider_id。"""
     return ok(await provider_service.read_provider(session, provider_id))
 
 
@@ -115,10 +108,7 @@ async def update(
     write: ManageDep,
     cipher: CipherDep,
 ) -> ApiResponse[LlmProviderOut]:
-    """改一路供应商；不带 `api_key` 就沿用旧的。
-
-    Args: provider_id, body, session, cipher, write。
-    """
+    """更新模型供应商配置。Args: provider_id, body, session, write, cipher。"""
     updated = await provider_service.update_provider(
         session,
         provider_id,
@@ -137,10 +127,7 @@ async def update(
 async def remove(
     provider_id: uuid.UUID, session: SessionDep, write: ManageDep
 ) -> Response:
-    """删一路供应商。还被用途指着就 409。
-
-    Args: provider_id, session, write。
-    """
+    """删除指定模型供应商。Args: provider_id, session, write。"""
     await provider_service.delete_provider(
         session, provider_id, actor=str(write.caller.user_id)
     )
@@ -155,10 +142,7 @@ async def remove(
 async def probe_draft(
     body: LlmProbeIn, _write: ManageDep, timeout_s: ProbeTimeoutDep
 ) -> ApiResponse[LlmProbeOut]:
-    """拿表单里填的地址与密钥探一次，不落任何东西。
-
-    Args: body, _write, timeout_s。
-    """
+    """探测未保存的供应商端点连通性。Args: body, _write, timeout_s。"""
     made = await probe_endpoint(
         kind=body.kind,
         base_url=body.base_url,
@@ -182,9 +166,9 @@ async def probe_stored(
     cipher: CipherDep,
     timeout_s: ProbeTimeoutDep,
 ) -> ApiResponse[LlmProbeOut]:
-    """拿库里那一把密钥探一次。密钥不出门。
+    """探测已保存供应商的端点连通性。
 
-    Args: provider_id, session, cipher, _write, timeout_s。
+    Args: provider_id, session, _write, cipher, timeout_s。
     """
     kind, base_url, api_key = await provider_service.stored_api_key(
         session, provider_id, cipher=cipher

@@ -1,12 +1,4 @@
-/**
- * @fileoverview 实例上的写动作：建、改、起停、删。页面只管摆，编排收在这里。
- *
- * 起停与详情页共用 `useInstanceActions`（确认文案与在途守卫都在那里）。
- * ⚠ 改完要如实报「哪些字段没立刻生效」：端口一类的改动要重启才吃得到，报一句
- * 「已保存」会让人以为现在连的就是新端口。
- * ⚠ 每个动作都是模块级函数、只收一份 `deps`：写在 composable 里会让它涨成一个
- * 谁也不敢动的大函数，而这几件事彼此并不相关。
- */
+/** @fileoverview OPC UA 实例列表页的创建、编辑、启停与删除操作编排。 */
 import { useConfirm, useToast } from '@dt/ui'
 import { ref, type Ref } from 'vue'
 import type { OpcuaInstance } from '@dt/contracts'
@@ -18,6 +10,7 @@ import { pendingSummary } from '../../scripts/pendingFields'
 import type { InstanceVerb } from '../../scripts/useInstanceActions'
 import { useInstanceActions } from '../../scripts/useInstanceActions'
 
+/** 实例写操作所需的依赖与共享状态。 */
 interface Deps {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
@@ -27,6 +20,7 @@ interface Deps {
   saving: Ref<boolean>
 }
 
+/** 实例写操作对外暴露的状态与动作集合。 */
 export interface InstanceOps {
   formOpen: Ref<boolean>
   editing: Ref<OpcuaInstance | null>
@@ -42,7 +36,11 @@ export interface InstanceOps {
   remove: (instance: OpcuaInstance) => Promise<void>
 }
 
-/** 跑一次写动作，失败只吐一条原因——写失败不该把整页带走。 */
+/**
+ * 执行写操作并在失败时展示错误提示。
+ * @param deps 共享依赖与状态
+ * @param run 要执行的异步写操作
+ */
 async function guarded(deps: Deps, run: () => Promise<void>): Promise<void> {
   try {
     await run()
@@ -51,12 +49,22 @@ async function guarded(deps: Deps, run: () => Promise<void>): Promise<void> {
   }
 }
 
+/**
+ * 在写操作成功后关闭弹窗、提示消息并刷新列表。
+ * @param deps 共享依赖与状态
+ * @param message 成功提示文案
+ */
 async function afterWrite(deps: Deps, message: string): Promise<void> {
   deps.formOpen.value = false
   deps.toast.success(message)
   await deps.reload()
 }
 
+/**
+ * 创建新实例并刷新列表。
+ * @param deps 共享依赖与状态
+ * @param input 实例创建参数
+ */
 async function create(
   deps: Deps,
   input: Parameters<typeof opcua.createInstance>[0],
@@ -73,6 +81,11 @@ async function create(
   }
 }
 
+/**
+ * 更新当前编辑的实例并提示待重启生效字段。
+ * @param deps 共享依赖与状态
+ * @param input 实例更新参数
+ */
 async function update(
   deps: Deps,
   input: Parameters<typeof opcua.updateInstance>[1],
@@ -95,6 +108,11 @@ async function update(
   }
 }
 
+/**
+ * 确认后删除指定实例并刷新列表。
+ * @param deps 共享依赖与状态
+ * @param instance 目标实例
+ */
 async function remove(deps: Deps, instance: OpcuaInstance): Promise<void> {
   const ok = await deps.confirm.ask({
     title: '删除实例',
@@ -113,8 +131,8 @@ async function remove(deps: Deps, instance: OpcuaInstance): Promise<void> {
 }
 
 /**
- * 装上实例的写动作。
- * @param reload 写成功后重取列表
+ * 提供实例列表页的创建、编辑、启停与删除操作。
+ * @param reload 写操作成功后重新加载列表的回调
  */
 export function useInstanceOps(reload: () => Promise<void>): InstanceOps {
   const formOpen = ref(false)

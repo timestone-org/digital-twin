@@ -1,4 +1,4 @@
-/** @fileoverview 固定知识库重嵌的请求前缀、有界进度读取与幂等确认。 */
+/** @fileoverview 知识库重嵌接口的请求契约与异常处理测试。 */
 import { afterEach, expect, it, vi } from 'vitest'
 import * as client from '@/api/client'
 import * as api from '@/api/knowledgeReembedding'
@@ -10,10 +10,11 @@ const job = {
   completed_chunks: 1,
   total_chunks: 4,
 }
-const SPACE = 'b'.repeat(64)
+const SPACE = 'b'.repeat(64) // 示例目标向量空间标识
 const path = '/knowledge-bases/base%2F1/reembeddings'
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证预检与启动重嵌请求的载荷及幂等键。 */
 it('预检的目标可被确认，启动只发送空间和修订号并复用给定键', async () => {
   const signal = new AbortController().signal
   const preview = {
@@ -49,6 +50,7 @@ it('预检的目标可被确认，启动只发送空间和修订号并复用给�
   ])
 })
 
+/** 验证最新任务查询、进度读取与取消请求的路径编码。 */
 it('只读最新一项，进度和取消使用同一库内经过编码的任务 ID', async () => {
   const signal = new AbortController().signal
   const request = vi
@@ -72,6 +74,7 @@ it('只读最新一项，进度和取消使用同一库内经过编码的任务 
   ])
 })
 
+/** 验证空列表、异常统计、跨库任务与非法预检结果的处理。 */
 it('空列表、缺失的工作量和错库任务有不同结果', async () => {
   const signal = new AbortController().signal
   vi.spyOn(client, 'requestData')

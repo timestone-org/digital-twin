@@ -39,6 +39,7 @@ watch(
   { immediate: true },
 )
 
+/** 校验并提交知识库名称与描述。 */
 function onSubmit(): void {
   const trimmed = name.value.trim()
   if (trimmed === '' || props.isBusy || (props.initial && !isDirty.value))
@@ -63,7 +64,6 @@ function onSubmit(): void {
     :dirty="isDirty"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <!-- 回车交给表单的隐式提交：再接一个 @enter，同一个请求就发两遍 -->
     <form class="flex flex-col gap-4" @submit.prevent="onSubmit">
       <DtInput
         v-model="name"

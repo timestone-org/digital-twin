@@ -13,10 +13,15 @@ import type {
   OfflineDatasetColumn,
 } from './offlineBindingTypes'
 
-const PAGE_SIZE = 100
-const DATASET_CATALOG_CONCURRENCY = 4
+const PAGE_SIZE = 100 // 目录分页大小
+const DATASET_CATALOG_CONCURRENCY = 4 // 台账列读取并发数
 
-/** 翻完管理列表，拒绝有重复或在翻页期间发生数量变化的目录。 */
+/**
+ * 分页拉取完整目录列表，并在数量变化或出现重复时抛出异常。
+ * @param fetchPage 单页读取函数
+ * @param signal 取消信号
+ * @param name 用于错误提示的目录名称
+ */
 async function listAll<T extends { id: string }>(
   fetchPage: (page: number) => Promise<Page<T>>,
   signal: AbortSignal,
@@ -38,7 +43,11 @@ async function listAll<T extends { id: string }>(
   return items
 }
 
-/** 只导出台账列的配对字段与类型。 */
+/**
+ * 读取单个台账表的列定义并映射为离线绑定目录项。
+ * @param table 台账表摘要
+ * @param signal 取消信号
+ */
 async function datasetColumnsOf(
   table: DatasetTableSummary,
   signal: AbortSignal,
@@ -57,9 +66,9 @@ async function datasetColumnsOf(
 }
 
 /**
- * 读取用于离线绑定的台账列定义。
- * @param signal 取消目录读取
- * @param wanted 台账编码集合，省略时读取所有台账，空集合不读取任何列
+ * 读取用于离线绑定的台账列定义目录。
+ * @param signal 取消信号
+ * @param wanted 需要读取的台账编码集合，省略时读取全部台账
  */
 export async function loadOfflineDatasetCatalog(
   signal: AbortSignal,
@@ -90,7 +99,10 @@ export async function loadOfflineDatasetCatalog(
   return columns
 }
 
-/** 读取数据源和点位，导出时仅使用配对需要的目录字段。 */
+/**
+ * 读取当前部署的数据源与点位离线绑定目录。
+ * @param signal 取消信号
+ */
 export async function loadOfflineBindingCatalog(
   signal: AbortSignal,
 ): Promise<OfflineBindingPoint[]> {

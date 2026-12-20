@@ -27,7 +27,6 @@ const placeholderIconSize = computed(() => {
   return isModel.value ? 24 : 26
 })
 
-// 同一个组件会被复用到另一行上，不重置的话上一行的失败会跟着传染
 watch(
   () => props.asset.id,
   () => (failed.value = false),
@@ -44,7 +43,6 @@ watch(
       'is-image': isImage,
     }"
   >
-    <!-- alt 留空是刻意的：名字就在同一行，读屏再念一遍文件名只是噪音 -->
     <img
       v-if="src !== ''"
       :src="src"
@@ -123,7 +121,6 @@ watch(
     background-position: center;
     background-size: 10px 10px;
 
-    // ⚠ 图标按真实小尺寸收敛：位图用 scale-down 防放大模糊，矢量统一落在 44px 视觉框内
     img {
       max-width: 4.5rem;
       max-height: 3rem;

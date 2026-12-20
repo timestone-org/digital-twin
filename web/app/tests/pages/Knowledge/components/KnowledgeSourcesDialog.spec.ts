@@ -1,4 +1,6 @@
-/** @fileoverview 来源弹窗：同一个库换了对象身份（轮询刷新计数）不许重置表单。 */
+/**
+ * @fileoverview 知识库来源配置弹窗在库对象引用更新时的状态保持测试。
+ */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -14,6 +16,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 构造测试用知识库数据对象。
+ * @param over 需要覆盖的字段
+ */
 function base(over: Partial<KnowledgeBase> = {}): KnowledgeBase {
   return {
     id: 'b1',
@@ -28,7 +34,9 @@ function base(over: Partial<KnowledgeBase> = {}): KnowledgeBase {
   }
 }
 
+/** 知识库来源配置弹窗相关测试。 */
 describe('KnowledgeSourcesDialog', () => {
+  /** 验证同标识知识库对象更新时不会重新拉取来源或重置表单。 */
   it('同 id 的库对象被替换时不重拉、不重置', async () => {
     const list = vi.spyOn(api, 'listSources').mockResolvedValue([])
     const wrapper = mount(KnowledgeSourcesDialog, {

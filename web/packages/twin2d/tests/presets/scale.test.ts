@@ -1,10 +1,5 @@
 /**
- * @fileoverview 锁住出厂缩放那一道变换：哪些量跟着缩、哪些量一格不动。
- *
- * ⚠ 这一类错法全是静默的：把 0..1 的归一值（渐变坐标、周长参数、`radial` 的半径）
- * 当长度缩，画面上只表现为「底色变了」「引脚接在符号外面」；把倍数（`rootPatch.scale`、
- * 行高）当长度缩，表现为「手感不对」。一处都不会报错，只有逐项断言拦得住。
- * 口径见 docs/MODULE_TWIN_2D_DESIGN.md §7.13。
+ * @fileoverview 校验预置样式与出厂传感器药丸缩放变换中各属性的缩放与保持不变规则。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -35,9 +30,12 @@ import type {
   Twin2dVecPrim,
 } from '../../src/typesPrim'
 
-/** 取一半：所有期望值都能一眼算出来，也避开 0.75 的浮点尾巴 */
-const HALF = 0.5
+const HALF = 0.5 // 测试用半数缩放系数
 
+/**
+ * 构造基础图元通用属性。
+ * @param id 图元标识
+ */
 function baseOf(id: string): Twin2dPrimBase {
   return {
     id,
@@ -59,6 +57,11 @@ function baseOf(id: string): Twin2dPrimBase {
   }
 }
 
+/**
+ * 构造测试用容器图元。
+ * @param id 图元标识
+ * @param children 子图元列表
+ */
 function boxOf(id: string, children: readonly Twin2dPrim[]): Twin2dBoxPrim {
   return {
     ...baseOf(id),
@@ -87,6 +90,11 @@ function boxOf(id: string, children: readonly Twin2dPrim[]): Twin2dBoxPrim {
   }
 }
 
+/**
+ * 构造测试用矢量图元。
+ * @param id 图元标识
+ * @param coord 几何坐标系档位
+ */
 function vecOf(id: string, coord: Twin2dVecPrim['coord']): Twin2dVecPrim {
   return {
     ...baseOf(id),
@@ -121,6 +129,10 @@ function vecOf(id: string, coord: Twin2dVecPrim['coord']): Twin2dVecPrim {
   }
 }
 
+/**
+ * 构造测试用文本图元。
+ * @param id 图元标识
+ */
 function txtOf(id: string): Twin2dTxtPrim {
   return {
     ...baseOf(id),
@@ -148,6 +160,10 @@ function txtOf(id: string): Twin2dTxtPrim {
   }
 }
 
+/**
+ * 构造测试用图标图元。
+ * @param id 图元标识
+ */
 function icoOf(id: string): Twin2dIcoPrim {
   return {
     ...baseOf(id),
@@ -167,6 +183,10 @@ function icoOf(id: string): Twin2dIcoPrim {
   }
 }
 
+/**
+ * 构造包含指定图元、端口与变体的测试节点样式。
+ * @param spec 样式覆盖参数
+ */
 function styleOf(spec: {
   prims: readonly Twin2dPrim[]
   ports?: readonly Twin2dPort[]
@@ -187,30 +207,50 @@ function styleOf(spec: {
   }
 }
 
+/**
+ * 对单个图元执行半数缩放并返回结果图元。
+ * @param prim 待缩放的图元
+ */
 function scaledPrim(prim: Twin2dPrim): Twin2dPrim {
   const [first] = twin2dScaleNodeStyle(styleOf({ prims: [prim] }), HALF).prims
   if (first === undefined) throw new Error('图元被整枝丢了')
   return first
 }
 
+/**
+ * 对容器图元执行半数缩放并返回结果。
+ * @param prim 待缩放的容器图元
+ */
 function scaledBox(prim: Twin2dBoxPrim): Twin2dBoxPrim {
   const out = scaledPrim(prim)
   if (out.kind !== 'box') throw new Error('kind 被换掉了')
   return out
 }
 
+/**
+ * 对矢量图元执行半数缩放并返回结果。
+ * @param prim 待缩放的矢量图元
+ */
 function scaledVec(prim: Twin2dVecPrim): Twin2dVecPrim {
   const out = scaledPrim(prim)
   if (out.kind !== 'vec') throw new Error('kind 被换掉了')
   return out
 }
 
+/**
+ * 对文本图元执行半数缩放并返回结果。
+ * @param prim 待缩放的文本图元
+ */
 function scaledTxt(prim: Twin2dTxtPrim): Twin2dTxtPrim {
   const out = scaledPrim(prim)
   if (out.kind !== 'txt') throw new Error('kind 被换掉了')
   return out
 }
 
+/**
+ * 构造针对矢量图元的单条变体定义。
+ * @param patch 图元补丁
+ */
 function variantOf(patch: Twin2dPrimPatch): Twin2dVariant {
   return {
     id: 'probe-variant',
@@ -220,7 +260,11 @@ function variantOf(patch: Twin2dPrimPatch): Twin2dVariant {
   }
 }
 
-// 一条只补丁一枚 vec 的变体缩完长什么样；vec 的坐标档由传进来的那一枚定
+/**
+ * 对指定坐标系下矢量图元的变体补丁执行半数缩放。
+ * @param patch 待缩放的图元补丁
+ * @param coord 目标矢量图元的坐标系档位
+ */
 function scaledPatch(
   patch: Twin2dPrimPatch,
   coord: Twin2dVecPrim['coord'] = 'px',
@@ -233,19 +277,23 @@ function scaledPatch(
   return variant?.patch['vec'] ?? {}
 }
 
+/** 验证节点样式顶层尺寸、外缘轮廓与纯函数不变性。 */
 describe('样式那一层', () => {
+  /** 验证缩放后节点盒宽高取整为整数。 */
   it('节点盒缩完取整——留了小数，归一化那一步会把它改回去', () => {
     const style = twin2dScaleNodeStyle(styleOf({ prims: [] }), 0.75)
 
     expect(style.size).toEqual({ w: 168, h: 95 })
   })
 
+  /** 验证极小缩放比下节点盒宽高下限为 1。 */
   it('缩到 0 的节点盒兜到 1：宽 0 的盒整块塌掉且不报错', () => {
     const style = twin2dScaleNodeStyle(styleOf({ prims: [] }), 0.001)
 
     expect(style.size).toEqual({ w: 1, h: 1 })
   })
 
+  /** 验证样式外缘圆角半径按缩放系数同步缩小。 */
   it('外缘半径跟着缩：不缩的话线头接在缩过的符号外面', () => {
     expect(twin2dScaleNodeStyle(styleOf({ prims: [] }), HALF).outline).toEqual({
       kind: 'round',
@@ -253,6 +301,7 @@ describe('样式那一层', () => {
     })
   })
 
+  /** 验证缩放操作不会修改输入节点样式对象。 */
   it('是纯函数：原样式一格不动', () => {
     const style = styleOf({ prims: [boxOf('frame', [txtOf('title')])] })
     const before = structuredClone(style)
@@ -263,7 +312,9 @@ describe('样式那一层', () => {
   })
 })
 
+/** 验证图元尺寸与各类定位方式的缩放规则。 */
 describe('长度与摆位', () => {
+  /** 验证仅数值长度参与缩放而字符串尺寸保持不变。 */
   it('裸数缩，百分比 / em / auto 三种串形一格不动', () => {
     const prim: Twin2dTxtPrim = {
       ...txtOf('t'),
@@ -277,10 +328,12 @@ describe('长度与摆位', () => {
     expect([out.minWidth, out.maxWidth]).toEqual([9, '1em'])
   })
 
+  /** 验证流式定位配置在缩放后保持不变。 */
   it('flow 一档没有长度，原样出', () => {
     expect(scaledTxt(txtOf('t')).at).toEqual({ kind: 'flow' })
   })
 
+  /** 验证填充定位仅缩放数值内缩而保留字符串值。 */
   it('fill 一档的四向内缩逐项过，串形那两项留着', () => {
     const prim: Twin2dTxtPrim = {
       ...txtOf('t'),
@@ -293,7 +346,7 @@ describe('长度与摆位', () => {
     })
   })
 
-  // ⚠ tx / ty 是相对自身尺寸的位移串，里面还夹着 calc 常量：缩它得再写一个 CSS 解析器
+  /** 验证绝对定位仅缩放数值边距而保留位移表达式。 */
   it('abs 一档缩四边、不动 tx / ty', () => {
     const prim: Twin2dTxtPrim = {
       ...txtOf('t'),
@@ -319,6 +372,7 @@ describe('长度与摆位', () => {
     })
   })
 
+  /** 验证锚点定位缩放双轴偏移量并保留锚点名。 */
   it('anchor 一档缩两轴推移，档名不动', () => {
     const prim: Twin2dTxtPrim = {
       ...txtOf('t'),
@@ -333,7 +387,7 @@ describe('长度与摆位', () => {
     })
   })
 
-  // ⚠ t 是 0..1 的周长参数不是长度：缩了药丸会整体往左上角挪，而每个数看着都对
+  /** 验证周长定位缩放间距与偏移量并保留归一化周长参数。 */
   it('perim 一档缩 gap 与两轴推移，周长参数 t 一格不动', () => {
     const prim: Twin2dTxtPrim = {
       ...txtOf('t'),
@@ -350,7 +404,9 @@ describe('长度与摆位', () => {
   })
 })
 
+/** 验证容器图元布局、圆角、边框、阴影、填充与子树的缩放规则。 */
 describe('box 一档', () => {
+  /** 验证容器布局的间距与四向内边距按比例缩放。 */
   it('排布的 gap 与四向内边距跟着缩', () => {
     const out = scaledBox(boxOf('frame', []))
 
@@ -358,6 +414,7 @@ describe('box 一档', () => {
     expect(out.layout.pad).toEqual([1, 2, 3, 4])
   })
 
+  /** 验证统一圆角、胶囊关键字与四角圆角数组的缩放处理。 */
   it('圆角三形：数缩、pill 是规则不是长度、四角分给的逐角缩', () => {
     const one = scaledBox(boxOf('a', [])).radius
     const pill = scaledBox({ ...boxOf('b', []), radius: 'pill' }).radius
@@ -369,11 +426,12 @@ describe('box 一档', () => {
     expect([one, pill, four]).toEqual([4, 'pill', [1, 2, 3, 4]])
   })
 
-  // ⚠ 缩到 1px 以下的边会渲成一条发虚的灰线，而取值看着仍然「小了一点点」
+  /** 验证容器边框宽度在缩放后保持不变。 */
   it('边框线宽不缩', () => {
     expect(scaledBox(boxOf('frame', [])).border.width).toBe(1.5)
   })
 
+  /** 验证容器阴影几何参数与背景模糊半径按比例缩放。 */
   it('阴影四项与背景模糊跟着缩', () => {
     const prim: Twin2dBoxPrim = {
       ...boxOf('frame', []),
@@ -397,7 +455,7 @@ describe('box 一档', () => {
     expect(out.backdropBlur).toBe(6)
   })
 
-  // ⚠ radial 的 cx/cy/r 与色标的 at 都是 0..1 归一值：跟着缩会让高光整个跑出形状外
+  /** 验证仅重复条纹填充的线宽与间隔参与缩放。 */
   it('填充只有 repeat 一档带长度，另外四档一格不动', () => {
     const prim: Twin2dBoxPrim = {
       ...boxOf('frame', []),
@@ -438,6 +496,7 @@ describe('box 一档', () => {
     expect(out.fills[4]).toEqual(prim.fills[4])
   })
 
+  /** 验证缩放操作会递归处理容器的子图元树。 */
   it('整棵子树递归下去，不是只缩最外一层', () => {
     const out = scaledBox(boxOf('frame', [boxOf('body', [txtOf('title')])]))
     const body = out.children[0]
@@ -448,7 +507,9 @@ describe('box 一档', () => {
   })
 })
 
+/** 验证矢量图元几何、描边与局部渐变的缩放规则。 */
 describe('vec 一档', () => {
+  /** 验证像素坐标系下各类矢量几何的缩放与路径保留行为。 */
   it('px 档五种几何：四种逐数缩，path 的 d 是一段串故原样出', () => {
     const rect = scaledVec(vecOf('v', 'px')).shape
     const ellipse = scaledVec({
@@ -495,7 +556,7 @@ describe('vec 一档', () => {
     expect(path).toEqual({ kind: 'path', d: 'M0 0 L24 24' })
   })
 
-  // ⚠ unit 档乘的是实例盒尺寸，而盒已经缩过一遍了：再缩一次就是乘了两遍
+  /** 验证归一化坐标系下的矢量几何保持不变。 */
   it('unit 档的几何一格不动', () => {
     expect(scaledVec(vecOf('v', 'unit')).shape).toEqual({
       kind: 'rect',
@@ -507,6 +568,7 @@ describe('vec 一档', () => {
     })
   })
 
+  /** 验证矢量描边仅缩放虚线数组并保留线宽与非缩放标志。 */
   it('描边只缩虚线段长，线宽与 nonScaling 不动', () => {
     const [pass] = scaledVec(vecOf('v', 'px')).strokes
 
@@ -517,7 +579,7 @@ describe('vec 一档', () => {
     ])
   })
 
-  // ⚠ 局部渐变的坐标是对象包围盒的 0..1 归一值，跟着缩画面上只剩纯色
+  /** 验证矢量局部渐变坐标在缩放后保持不变。 */
   it('局部渐变的坐标一格不动', () => {
     expect(scaledVec(vecOf('v', 'px')).gradients).toEqual(
       vecOf('v', 'px').gradients,
@@ -525,8 +587,9 @@ describe('vec 一档', () => {
   })
 })
 
+/** 验证图标与文本图元各属性的缩放规则。 */
 describe('ico 与 txt 两档', () => {
-  // ⚠ draw 那一档自带 viewBox，是一套自洽坐标系：跟着缩是「图标在自己的框里缩成一团」
+  /** 验证图标仅缩放基础尺寸而保留矢量源定义。 */
   it('ico 只缩基类那几项，draw 一档的 viewBox 与笔画一格不动', () => {
     const prim: Twin2dIcoPrim = { ...icoOf('i'), size: { w: 26, h: 26 } }
     const out = scaledPrim(prim)
@@ -535,6 +598,7 @@ describe('ico 与 txt 两档', () => {
     expect(out.kind === 'ico' ? out.src : null).toEqual(icoOf('i').src)
   })
 
+  /** 验证字号与字距参与缩放而行高与文字描边宽保持不变。 */
   it('字号缩、字距缩，行高是倍数故不动，描边字的线宽同描边规矩不动', () => {
     const out = scaledTxt(txtOf('t'))
 
@@ -544,6 +608,7 @@ describe('ico 与 txt 两档', () => {
     expect(out.outline).toEqual({ width: 3, color: 'red' })
   })
 
+  /** 验证字号缩放受最小字号下限约束且不放大原本更小的字号。 */
   it('字号缩到地板为止，本就小于地板的原样留着', () => {
     const floored = scaledTxt({ ...txtOf('t'), font: { size: 15 } })
     const tiny = scaledTxt({ ...txtOf('t'), font: { size: 8 } })
@@ -552,13 +617,14 @@ describe('ico 与 txt 两档', () => {
     expect(tiny.font.size).toBe(8)
   })
 
-  // ⚠ 缺席键是「跟随主题」：补一个数进去等于把主题里的字体钉死在这份预置上
+  /** 验证字体对象中未声明的可选字段不会被补全。 */
   it('字体的缺席键不补', () => {
     const out = scaledTxt({ ...txtOf('t'), font: { color: 'red' } })
 
     expect(out.font).toEqual({ color: 'red' })
   })
 
+  /** 验证文本阴影几何参数按比例缩放。 */
   it('字晕跟着缩', () => {
     expect(scaledTxt(txtOf('t')).shadows).toEqual([
       {
@@ -574,11 +640,14 @@ describe('ico 与 txt 两档', () => {
   })
 })
 
+/** 验证变体图元补丁与根节点补丁的缩放规则。 */
 describe('变体补丁', () => {
+  /** 验证补丁中未出现的字段在缩放后不会新增。 */
   it('缺席的键一个都不补出来', () => {
     expect(scaledPatch({ opacity: 0.5 })).toEqual({ opacity: 0.5 })
   })
 
+  /** 验证补丁中的定位、尺寸与宽度上下限字段缩放规则。 */
   it('基类那四项：给了才缩，null 是「不设限」故留着', () => {
     const out = scaledPatch({
       at: { kind: 'anchor', anchor: 'b', dx: 4, dy: 4 },
@@ -595,6 +664,7 @@ describe('变体补丁', () => {
     })
   })
 
+  /** 验证补丁中的容器布局、填充、圆角、阴影与模糊半径缩放。 */
   it('box 那五项：排布、填充、圆角、阴影与背景模糊', () => {
     const out = scaledPatch({
       layout: {
@@ -646,6 +716,7 @@ describe('变体补丁', () => {
     expect(out.shadows?.[0]?.y).toBe(4)
   })
 
+  /** 验证补丁中的描边虚线数组与字体字号缩放。 */
   it('描边补丁只缩虚线段长；字体补丁按字体那一套走', () => {
     const out = scaledPatch({
       strokes: [
@@ -670,8 +741,7 @@ describe('变体补丁', () => {
     expect(out.font?.size).toBe(15)
   })
 
-  // ⚠ 补丁按图元 id 寻址，几何缩不缩要回去问那一枚 vec 的坐标档：认错了档，
-  //   要么整枝不缩、要么缩了两遍，而两种错法在方形盒上都看不出来
+  /** 验证几何补丁依据目标矢量图元的坐标系决定是否缩放。 */
   it('几何补丁按被补丁那一枚的坐标档判缩不缩', () => {
     const shape = { kind: 'rect', x: 10, y: 0, w: 204, h: 126, rx: 0 } as const
     const onPx = scaledPatch({ shape }, 'px')
@@ -688,6 +758,7 @@ describe('变体补丁', () => {
     expect(onUnit.shape).toEqual(shape)
   })
 
+  /** 验证补丁显式声明坐标系时优先按补丁坐标系判定。 */
   it('补丁自己声明了坐标档就以它为准', () => {
     const shape = { kind: 'line', x1: 0, y1: 0, x2: 40, y2: 0 } as const
     const out = scaledPatch({ coord: 'unit', shape }, 'px')
@@ -695,8 +766,7 @@ describe('变体补丁', () => {
     expect(out.shape).toEqual(shape)
   })
 
-  // ⚠ rootPatch.scale 是 hover 的等比放大倍数不是长度：缩了它，「抬起来还变大」
-  //   会变成「抬起来但缩了一点」，而每一项取值看着都对
+  /** 验证根节点补丁仅缩放抬升与阴影而保留等比缩放倍数。 */
   it('节点根覆盖只缩抬升与阴影，等比缩放倍数一格不动', () => {
     const style = styleOf({
       prims: [],
@@ -745,6 +815,7 @@ describe('变体补丁', () => {
   })
 })
 
+/** 验证端口定位与引脚符号在缩放下的行为。 */
 describe('端口', () => {
   const port: Twin2dPort = {
     id: 'l',
@@ -756,7 +827,7 @@ describe('端口', () => {
     marker: null,
   }
 
-  // ⚠ 落点两档都是归一值：缩了引脚会整体往左上角挤，而连线照样接得上
+  /** 验证端口周长与坐标定位在缩放后保持不变。 */
   it('落点与无引脚符号的端口一格不动', () => {
     const xy: Twin2dPort = { ...port, at: { kind: 'xy', x: 0.5, y: 0.25 } }
     const out = twin2dScaleNodeStyle(
@@ -768,6 +839,7 @@ describe('端口', () => {
     expect(out.ports[1]).toEqual(xy)
   })
 
+  /** 验证端口引脚符号缩放长度与虚线数组并保留归一化几何与线宽。 */
   it('引脚符号伸出长度跟着缩，unit 归一化几何与线宽不二次缩放', () => {
     const withMarker: Twin2dPort = {
       ...port,
@@ -807,25 +879,23 @@ describe('端口', () => {
   })
 })
 
-/**
- * ⚠ 这一组量的是**发货**那一枚药丸，与 `tests/presets/sensors.test.ts` 量的参考尺度
- * 是两张表。存量图迁移时药丸按同一档缩过，新加的走参考尺度就会比旁边那些大一号，
- * 而两边单看都对、一处都不报错（§7.13）。
- */
+/** 验证出厂尺度传感器药丸相对参考尺度的缩放结果与一致性。 */
 describe('出厂尺度的传感器药丸', () => {
-  /** 四种传感器里拿温度那一枚当样本；四种只差颜色、单位与槽键。 */
   const TT = TWIN_2D_SENSOR_DEFS[0]
 
+  /** 构造出厂尺度的温度传感器药丸。 */
   function shipped(): Twin2dBoxPrim {
     if (TT === undefined) throw new Error('预置传感器表是空的')
     return twin2dShippedSensorPill(TT, TWIN_2D_SENSOR_DEFAULT_AT, 'sensor-tt')
   }
 
+  /** 构造参考尺度的温度传感器药丸。 */
   function reference(): Twin2dBoxPrim {
     if (TT === undefined) throw new Error('预置传感器表是空的')
     return twin2dSensorPill(TT, TWIN_2D_SENSOR_DEFAULT_AT, 'sensor-tt')
   }
 
+  /** 验证出厂传感器药丸保留图元标识与子图元结构。 */
   it('图元 id 与结构一格不动：勾选框按 id 认药丸', () => {
     if (TT === undefined) throw new Error('预置传感器表是空的')
     const pill = shipped()
@@ -836,8 +906,7 @@ describe('出厂尺度的传感器药丸', () => {
     )
   })
 
-  // ⚠ 12.48 那一档撞的是 12px 地板（12.48×0.75=9.36），所以三档并成 12/12/12——
-  //   与存量迁移（开地板那一档）落在同一组数上
+  /** 验证出厂传感器药丸三片文字受最小字号下限约束。 */
   it('三片字号 16 / 16 / 12.48 → 12 / 12 / 12', () => {
     const sizes = shipped().children.map((one) =>
       one.kind === 'txt' ? one.font.size : null,
@@ -855,6 +924,7 @@ describe('出厂尺度的传感器药丸', () => {
     ])
   })
 
+  /** 验证出厂传感器药丸间距、内边距与阴影半径按比例缩放。 */
   it('排布与字晕按比例缩：gap 4.48→3.36、pad 8→6、外发光 6→4.5', () => {
     const pill = shipped()
     const glow = pill.shadows[0]
@@ -864,16 +934,14 @@ describe('出厂尺度的传感器药丸', () => {
     expect(glow?.blur).toBe(4.5)
   })
 
-  // ⚠ 线宽不缩这条与存量迁移那一侧是同一条规矩：一边缩一边不缩，
-  //   表现是「旧药丸的边比新的细」，而两边取值单看都对
+  /** 验证出厂传感器药丸保持描边宽度与胶囊圆角不变。 */
   it('描边宽不缩，圆角仍是 pill', () => {
     expect(shipped().border.width).toBe(reference().border.width)
     expect(shipped().border.width).toBe(1)
     expect(shipped().radius).toBe('pill')
   })
 
-  // ⚠ at 是调用方在实例坐标里选的落点：跟着缩的话，把药丸挪出去之后再新建一枚
-  //   同落点的会差出 25%
+  /** 验证出厂传感器药丸原样保留调用方传入的定位参数。 */
   it('落点原样带回，一格都不缩', () => {
     if (TT === undefined) throw new Error('预置传感器表是空的')
     const at: Twin2dPrimBase['at'] = {
@@ -886,6 +954,7 @@ describe('出厂尺度的传感器药丸', () => {
     expect(twin2dShippedSensorPill(TT, at, 'sensor-tt').at).toEqual(at)
   })
 
+  /** 验证生成出厂药丸不会影响参考尺度药丸结果。 */
   it('参考那一支一格不动——§7.8 那份逐像素谱锁的就是它', () => {
     const before = structuredClone(reference())
 
@@ -894,6 +963,7 @@ describe('出厂尺度的传感器药丸', () => {
     expect(reference()).toEqual(before)
   })
 
+  /** 验证出厂药丸结果与对参考药丸执行出厂缩放的结果一致。 */
   it('就是参考那一枚过一道出厂缩放，没有第二套算术', () => {
     if (TT === undefined) throw new Error('预置传感器表是空的')
     const style = styleOf({ prims: [reference()] })

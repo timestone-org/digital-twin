@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 编辑器动作条：撤销重做、吸附弹出设置、画布缩放、预览、数据与保存。
- * 使用 DtToolbar 按可用宽度自动收纳低频动作，保持单行无横向滚动。
- *
- * ⚠ 版本冲突时**保存被挡住**：重新加载自动升格为常驻高亮出口（ADR-0012）。
- * ⚠ 只放**任何时候都可能用**的入口；多选对齐与分布由右栏 `MultiSelectPanel` 承载。
+ * @fileoverview 编辑器顶部操作工具栏，提供撤销重做、吸附设置、缩放、预览、布局整理、导出、重载与保存入口。
  */
 import type { DtSelectOption, DtToolbarItem } from '@dt/contracts'
 import { DtIconButton, DtSelect, DtToolbar } from '@dt/ui'
@@ -24,14 +20,14 @@ const props = defineProps<{
   saving: boolean
   hasConflict: boolean
   showOfflineBindings?: boolean
-  /** null = 跟随适应窗口。 */
+  /** 当前缩放倍率，空值表示适应窗口。 */
   zoom: CanvasZoom
-  /** 适应窗口的实际倍率，「适应」那一档要显示它才知道被压到了多少。 */
+  /** 适应窗口时的实际缩放倍率。 */
   fitScale: number
   snap: SnapConfig
-  /** 当前是否处于画布（页面）选中态，用于高亮画布配置按钮。 */
+  /** 当前是否选中画布页面。 */
   isCanvasSelected?: boolean | undefined
-  /** 透传给 DtToolbar，便于测试与受控布局验证。 */
+  /** 工具栏最大可用宽度。 */
   maxWidth?: number | undefined
 }>()
 
@@ -50,7 +46,6 @@ const emit = defineEmits<{
   offlineBindings: []
 }>()
 
-/** 适应档要显示**真实** letterbox 倍率，否则用户不知道自己被压到了多少。 */
 const zoomOptions = computed<DtSelectOption[]>(() => [
   { value: 'fit', label: `适应窗口 ${zoomPercent(props.fitScale)}` },
   ...ZOOM_PRESETS.map((preset) => ({
@@ -152,10 +147,18 @@ const toolbarItems = computed<DtToolbarItem[]>(() => [
   },
 ])
 
+/**
+ * 选择画布缩放档位。
+ * @param value 选中的缩放档位值，fit 表示适应窗口
+ */
 function pickZoom(value: string): void {
   emit('update:zoom', value === 'fit' ? null : Number(value))
 }
 
+/**
+ * 分发折叠菜单中选中的工具栏动作。
+ * @param item 被选中的工具栏动作项
+ */
 function onOverflowSelect(item: DtToolbarItem): void {
   switch (item.id) {
     case 'selectCanvas':
@@ -224,8 +227,6 @@ function onOverflowSelect(item: DtToolbarItem): void {
     </template>
 
     <template #item-zoom>
-      <!-- ⚠ 定宽：不定的话下拉宽度跟着当前档的字数走，从「适应窗口 62%」切到
-           「100%」整条工具栏右半边会横着跳一下。宽度按最长的那档「适应窗口 100%」留 -->
       <DtSelect
         size="sm"
         class="w-36 shrink-0"

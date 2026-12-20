@@ -92,22 +92,31 @@ from platform_server.apps.report.services.worker import WorkerOptions
 
 
 class _MemoryStore:
+    """提供用于测试的对象字节内存存储。"""
+
     def __init__(self, items: dict[str, bytes]) -> None:
+        """初始化内存存储。Args: items。"""
         self._items = items
 
     async def get_bytes(self, key: str) -> bytes:
+        """读取指定键对应的字节内容。Args: key。"""
         return self._items[key]
 
 
 class _NoopSession:
+    """提供仅记录提交次数的空会话替身。"""
+
     def __init__(self) -> None:
+        """初始化空会话的提交计数器。"""
         self.commits = 0
 
     async def commit(self) -> None:
+        """累计提交次数。"""
         self.commits += 1
 
 
 def _png_bytes(width: int = 12, height: int = 8) -> bytes:
+    """生成测试用 PNG 图片字节。Args: width, height。"""
     buffer = io.BytesIO()
     Image.new("RGB", (width, height), color=(30, 90, 160)).save(
         buffer, format="PNG"
@@ -123,6 +132,7 @@ def _render_row(
     status: str = "succeeded",
     watermark: str | None = "内部阅览",
 ) -> ReportRender:
+    """构造记录。Args: template_id, period, created_at, status, watermark。"""
     watermark_json = {"text": watermark} if watermark else None
     return ReportRender(
         id=uuid.uuid4(),
@@ -149,6 +159,7 @@ def _render_row(
 async def test_latest_render_orders_by_period_and_handles_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证最新渲染按报告期或时间排序并处理缺失模板。Args: monkeypatch。"""
     template_id = uuid.uuid4()
     template = ReportTemplate(
         id=template_id,
@@ -172,11 +183,13 @@ async def test_latest_render_orders_by_period_and_handles_missing(
     async def _get_by_code(
         _session: object, code: str
     ) -> ReportTemplate | None:
+        """按编码返回预设模板。Args: _session, code。"""
         return template if code == "energy_monthly" else None
 
     async def _recent(
         _session: object, _tid: object, *, limit: int = 50
     ) -> list[ReportRender]:
+        """返回预设成功渲染列表。Args: _session, _tid, limit。"""
         assert limit == 50
         return [older_period_newer_run, newer_period]
 
@@ -207,6 +220,7 @@ async def test_latest_render_orders_by_period_and_handles_missing(
 async def test_latest_render_empty_and_preview_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证无成功渲染及预览文件读取与不可用边界。Args: monkeypatch。"""
     template_id = uuid.uuid4()
     row = _render_row(
         template_id=template_id,
@@ -223,6 +237,7 @@ async def test_latest_render_empty_and_preview_file(
     async def _empty(
         _session: object, _tid: object, *, limit: int = 50
     ) -> list[ReportRender]:
+        """返回空渲染列表。Args: _session, _tid, limit。"""
         assert limit == 50
         return []
 
@@ -232,6 +247,7 @@ async def test_latest_render_empty_and_preview_file(
     assert empty_out.render is None
 
     async def _require(_session: object, rid: uuid.UUID) -> ReportRender:
+        """按渲染编号返回预设记录。Args: _session, rid。"""
         return row if rid == row.id else pending
 
     monkeypatch.setattr(render_service, "require_render", _require)
@@ -249,6 +265,7 @@ async def test_latest_render_empty_and_preview_file(
 
 
 def test_docx_blocks_data_uri_widths_marks_and_inline_specials() -> None:
+    """验证图片解析、宽度对齐、附加样式与行内特殊节点文案。"""
     png = _png_bytes(16, 10)
     data_uri = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
     assert resolve_image_bytes(data_uri, {}) == png
@@ -307,6 +324,7 @@ def test_docx_blocks_data_uri_widths_marks_and_inline_specials() -> None:
 
 
 def test_docx_builder_callout_and_ordered_list() -> None:
+    """验证提示块与指定起始编号的有序列表可导出到 Word。"""
     png = _png_bytes(8, 8)
     data_uri = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
     doc = DocumentNode(
@@ -370,6 +388,7 @@ def test_docx_builder_callout_and_ordered_list() -> None:
 
 
 def test_table_numeric_first_column_summary_without_time() -> None:
+    """验证隐藏时间列且首列为数值时的合计展示格式。"""
     cols = [ColumnSpec(key="kwh", name="电量", data_type="number", unit="kWh")]
     ts = datetime(2026, 11, 1, tzinfo=UTC)
     table_out = build_table(
@@ -399,6 +418,7 @@ def test_table_numeric_first_column_summary_without_time() -> None:
 
 @pytest.mark.asyncio
 async def test_collect_source_coercion_and_edge_errors() -> None:
+    """验证采集值转换、缺失端口报错与行数截断边界。"""
     assert _coerce_value(True, "boolean") is True
     assert _coerce_value("true", "boolean") is True
     assert _coerce_value("false", "boolean") is False
@@ -431,9 +451,12 @@ async def test_collect_source_coercion_and_edge_errors() -> None:
         )
 
     class _HugeHistory:
+        """返回超上限历史数据的假查询源。"""
+
         async def fetch_all(
             self, _sql: str, _params: object
         ) -> list[dict[str, object]]:
+            """返回超上限的历史行。Args: _sql, _params。"""
             base = datetime(2026, 11, 1, tzinfo=UTC)
             return [
                 {
@@ -447,17 +470,25 @@ async def test_collect_source_coercion_and_edge_errors() -> None:
             ]
 
     class _FakeSnapshots:
+        """返回空快照的假快照源。"""
+
         async def read(self, _keys: object) -> dict[str, PointReading]:
+            """返回空快照映射。Args: _keys。"""
             return {}
 
         async def ping(self) -> bool:
+            """返回快照源健康状态。"""
             return True
 
         async def close(self) -> None:
-            return None
+            """关闭假快照源。"""
+            return None  # noqa: RET501
 
     class _FakeOnline:
+        """返回预设在线集合的假状态源。"""
+
         async def online_ids(self, _ids: object) -> frozenset[uuid.UUID]:
+            """返回预设在线源编号集合。Args: _ids。"""
             return frozenset({sid})
 
     fetched = await fetch_collect_sources(
@@ -477,6 +508,7 @@ async def test_collect_source_coercion_and_edge_errors() -> None:
 
 @pytest.mark.asyncio
 async def test_api_source_tolerant_types_and_scheduler_lease() -> None:
+    """验证接口容错类型转换、时间解析与调度租约流程。"""
     assert _number("   ", is_tolerant=True) is None
     assert _boolean("yes", is_tolerant=True) is True
     assert _boolean("no", is_tolerant=True) is False
@@ -497,20 +529,26 @@ async def test_api_source_tolerant_types_and_scheduler_lease() -> None:
     assert _parse_flexible_stamp(1_762_300_800_000, zone).tzinfo is not None
 
     class _FakeLease:
+        """提供记录调用次数的租约替身。"""
+
         def __init__(self) -> None:
+            """初始化租约调用计数。"""
             self.acquired = 0
             self.renewed = 0
             self.released = 0
 
         async def acquire(self) -> bool:
+            """模拟获取租约并计数。"""
             self.acquired += 1
             return True
 
         async def renew(self) -> bool:
+            """模拟续期租约并计数。"""
             self.renewed += 1
             return True
 
         async def release(self) -> None:
+            """模拟释放租约并计数。"""
             self.released += 1
 
     lease = _FakeLease()
@@ -535,6 +573,7 @@ async def test_api_source_tolerant_types_and_scheduler_lease() -> None:
 async def test_api_probe_custom_pointer_and_nested_object(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证接口探测自定义路径、嵌套对象推断与截断。Args: monkeypatch。"""
     payload = json.dumps(
         {
             "wrapper": {
@@ -549,6 +588,7 @@ async def test_api_probe_custom_pointer_and_nested_object(
     ).encode("utf-8")
 
     async def _fake_fetch(*_args: object, **_kwargs: object) -> ApiResponseMeta:
+        """返回预设接口响应。Args: _args, _kwargs。"""
         return ApiResponseMeta(status_code=200, duration_ms=5, payload=payload)
 
     monkeypatch.setattr(
@@ -579,6 +619,7 @@ async def test_api_probe_custom_pointer_and_nested_object(
 async def test_latest_render_by_template_id_and_fallback_period(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证按模板 ID 查询最新渲染及异常报告期回退。Args: monkeypatch。"""
     template_id = uuid.uuid4()
     row = _render_row(
         template_id=template_id,
@@ -596,11 +637,13 @@ async def test_latest_render_by_template_id_and_fallback_period(
     )
 
     async def _get(_session: object, tid: uuid.UUID) -> ReportTemplate | None:
+        """按模板 ID 返回预设模板。Args: _session, tid。"""
         return template if tid == template_id else None
 
     async def _recent(
         _session: object, _tid: object, *, limit: int = 50
     ) -> list[ReportRender]:
+        """返回预设渲染记录列表。Args: _session, _tid, limit。"""
         assert limit == 50
         return [row]
 
@@ -618,6 +661,7 @@ async def test_latest_render_by_template_id_and_fallback_period(
 
 
 def test_docx_tables_ratios_styles_and_header_count() -> None:
+    """验证表格列宽比例、单元格样式与表头行数识别。"""
     rows = [
         DocumentNode(
             type="tableRow",
@@ -667,19 +711,25 @@ def test_docx_tables_ratios_styles_and_header_count() -> None:
 
 
 class _RawStream(httpx.AsyncByteStream):
+    """提供按分块吐出字节的异步响应流替身。"""
+
     def __init__(self, chunks: list[bytes]) -> None:
+        """初始化分块字节列表。Args: chunks。"""
         self._chunks = chunks
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
+        """异步逐块产出字节数据。"""
         for chunk in self._chunks:
             yield chunk
 
 
 @pytest.mark.asyncio
 async def test_api_request_fetch_single_with_meta_deflate_and_errors() -> None:
+    """验证 deflate 响应解压及损坏或不支持编码时的错误契约。"""
     compressed = zlib.compress(b'{"items":[{"kwh":12}]}')
 
     def _handler(request: httpx.Request) -> httpx.Response:
+        """按请求路径返回模拟响应。Args: request。"""
         if request.url.path == "/deflate":
             return httpx.Response(
                 200,

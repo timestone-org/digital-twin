@@ -1,4 +1,4 @@
-"""收敛 sklearn 的类型面，核对预测形状和数值并保留训练告警。"""
+"""封装监督模型估计器的拟合、预测校验与告警收集边界。"""
 
 import math
 import warnings
@@ -14,16 +14,24 @@ from platform_server.apps.modeling.operators.base import OperatorError
 
 
 class _Estimator(Protocol):
+    """描述可拟合与可预测的底层估计器接口。"""
+
     def fit(
         self, rows: NDArray[np.float64], target: NDArray[np.float64]
-    ) -> object: ...
-    def predict(self, rows: NDArray[np.float64]) -> object: ...
+    ) -> object:
+        """拟合估计器参数。Args: rows, target。"""
+        ...
+
+    def predict(self, rows: NDArray[np.float64]) -> object:
+        """基于输入特征输出预测结果。Args: rows。"""
+        ...
 
 
 class FittedEstimator:
-    """只持有原生估计器，包装自身不进入序列化产物。"""
+    """包装监督模型估计器并提供统一的拟合、预测与概率校验。"""
 
     def __init__(self, estimator: object) -> None:
+        """初始化估计器包装器。Args: estimator。"""
         if not callable(getattr(estimator, "predict", None)):
             raise OperatorError("产物不是可预测的监督模型")
         self.estimator = estimator
@@ -103,6 +111,7 @@ class FittedEstimator:
 
 
 def _notice(category: type[Warning]) -> str:
+    """将训练告警类别映射为用户可读提示。Args: category。"""
     if issubclass(category, ConvergenceWarning):
         return "训练未满足收敛条件；请增加迭代、调整尺度或更换参数后重训"
     return "训练出现样本条件提示；请检查共线性、类别样本量与特征范围"
@@ -130,6 +139,7 @@ def validate_adoption(
 
 
 def _native(estimator: object) -> object:
+    """提取包装流水线中的核心估计器对象。Args: estimator。"""
     steps: object = getattr(estimator, "named_steps", None)
     return (
         cast(Mapping[str, object], steps).get("model")
@@ -139,8 +149,8 @@ def _native(estimator: object) -> object:
 
 
 def _feature_count(estimator: object) -> object:
+    """读取已加载估计器的输入特征数量。Args: estimator。"""
     if type(estimator).__module__.split(".", maxsplit=1)[0] == "catboost":
-        # ⚠ CatBoost 1.2.10 回放后列数为 0，本体列名仍完整。
         names: object = getattr(estimator, "feature_names_", None)
         if isinstance(names, list):
             return len(cast(list[object], names))

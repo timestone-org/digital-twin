@@ -1,4 +1,4 @@
-"""报告队列消费者，短事务取数与子进程生成相互分离。"""
+"""提供报告生成与导入任务的异步消费与执行服务。"""
 
 import asyncio
 import time
@@ -64,32 +64,32 @@ from platform_server.apps.report.services.word_task import (
 from platform_server.settings import Settings
 
 _logger = get_logger("platform.report.worker")
-# HTTP 5xx 的起点；低于它的业务错误不按故障记
-_SERVER_ERROR = 500
+_SERVER_ERROR = 500  # 服务端错误 HTTP 状态码起点
 
 
 class WordRunner(Protocol):
-    """Word 子进程执行端口。"""
+    """Word 文档生成与导入执行器接口协议。"""
 
-    async def run(
-        self, task: WordTask, timeout_s: float, /
-    ) -> WordTaskResult: ...
+    async def run(self, task: WordTask, timeout_s: float, /) -> WordTaskResult:
+        """在超时约束内执行 Word 任务。Args: task, timeout_s。"""
+        ...
 
 
 class WordPool:
-    """Word 专用进程池，超时销毁实际执行进程。"""
+    """隔离执行 Word 文档处理任务的执行池。"""
 
     def __init__(self) -> None:
+        """初始化 Word 文档处理执行池。"""
         self._pool = ProcessPoolExecutor(max_workers=1)
 
     async def run(self, task: WordTask, timeout_s: float) -> WordTaskResult:
+        """在给定超时内提交并等待任务执行结果。Args: task, timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 return await asyncio.get_running_loop().run_in_executor(
                     self._pool, run_task, task
                 )
         except Exception as error:
-            # 子进程抛回的业务异常（导入被拒等）不动进程池，免得下一单冷启动
             if isinstance(error, (TimeoutError, BrokenProcessPool)):
                 self._reset()
             raise
@@ -98,11 +98,12 @@ class WordPool:
             raise
 
     def _reset(self) -> None:
+        """销毁当前执行池并重新创建实例。"""
         self.close()
         self._pool = ProcessPoolExecutor(max_workers=1)
 
     def close(self) -> None:
-        # Python 3.12 没有公开的 kill_workers；仅在此处收敛 CPython 边界。
+        """终止并关闭当前执行池资源。"""
         processes = cast(
             dict[int, BaseProcess] | None, vars(self._pool).get("_processes")
         )
@@ -113,7 +114,7 @@ class WordPool:
 
 @dataclass(frozen=True)
 class WorkerOptions:
-    """消费者依赖。"""
+    """报告任务消费者的运行依赖与配置。"""
 
     database: Sessions
     stream: StreamLike
@@ -127,9 +128,10 @@ class WorkerOptions:
 
 
 class ReportWorker:
-    """报告任务的可关停消费循环。"""
+    """管理报告任务消费、执行与关停流程的消费者。"""
 
     def __init__(self, options: WorkerOptions, pool: WordRunner) -> None:
+        """初始化报告任务消费者。Args: options, pool。"""
         self._options = options
         self._pool = pool
         self._stopping = False
@@ -138,10 +140,12 @@ class ReportWorker:
         self._idle.set()
 
     def stop(self) -> None:
+        """请求消费者停止拉取并处理新任务。"""
         self._stopping = True
         self._wake.set()
 
     async def drain(self, timeout_s: float) -> None:
+        """等待当前在途任务在宽限期内完成。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -152,6 +156,7 @@ class ReportWorker:
             )
 
     async def run(self) -> None:
+        """启动任务消费循环直到收到停止信号。"""
         target = StreamGroup(
             stream=STREAM, group=GROUP, consumer=self._options.consumer
         )
@@ -174,6 +179,7 @@ class ReportWorker:
                     continue
 
     async def _tick(self, target: StreamGroup) -> None:
+        """拉取并处理单批待处理报告任务消息。Args: target。"""
         stream = self._options.stream
         entries = await stream.claim_stale(
             target,
@@ -197,6 +203,7 @@ class ReportWorker:
                 self._idle.set()
 
     async def _handle(self, fields: Mapping[str, str]) -> None:
+        """解析单条任务消息并分发执行。Args: fields。"""
         try:
             if fields.get("envelope_version") != "1" or not fields.get(
                 "traceparent"
@@ -222,12 +229,7 @@ class ReportWorker:
     async def _record_failure(
         self, render_id: uuid.UUID, error: Exception
     ) -> None:
-        """把失败写回任务行，写不进去只记日志。
-
-        ⚠ 不能让异常漏出去：消费者退出会拖垮整个 worker 角色；没写上的行
-        由派发补投或 `fail_stale` 收尾。
-        Args: render_id, error。
-        """
+        """将任务失败状态与错误信息写回任务记录。Args: render_id, error。"""
         try:
             async with self._options.database.session() as session:
                 await renders.finish(
@@ -258,7 +260,7 @@ class ReportWorker:
             )
 
     async def execute(self, render_id: uuid.UUID) -> bool:
-        """原子认领、取数、出事务、生成、入库。Args: render_id。"""
+        """执行单个报告生成或 Word 导入任务。Args: render_id。"""
         options = self._options
         async with options.database.session() as session:
             row = await renders.claim(session, render_id, datetime.now(UTC))
@@ -307,6 +309,7 @@ class ReportWorker:
     async def _load_embedded_images(
         self, doc_json: DocumentNode
     ) -> dict[str, bytes]:
+        """加载文档正文引用的内嵌图片资源。Args: doc_json。"""
         keys: set[str] = set()
         for _, node in walk_nodes(doc_json):
             if node.type not in ("image", "inlineImage"):
@@ -327,6 +330,7 @@ class ReportWorker:
         return loaded
 
     async def _preview_snapshot(self, context: PreviewContext) -> PreviewOut:
+        """准备报告快照所需数据源并执行完整性校验。Args: context。"""
         options = self._options
         connections = options.connections
         collect_specs = {}
@@ -371,6 +375,10 @@ class ReportWorker:
         source_key: str | None,
         actor: str,
     ) -> bool:
+        """保存任务产物并更新任务完成状态与审计记录。
+
+        Args: render_id, result, result_json, source_key, actor。
+        """
         options = self._options
         object_key = (
             f"reports/renders/{render_id}.docx"
@@ -415,6 +423,10 @@ def result_payload(
     preview_result: PreviewOut | None,
     api_data: Mapping[str, SourceData] | None = None,
 ) -> dict[str, object] | None:
+    """组装任务完成后的结果摘要载荷。
+
+    Args: result, preview_result, api_data。
+    """
     if result.imported is not None:
         return result.imported.model_dump(mode="json")
     if preview_result is None:
@@ -449,10 +461,7 @@ def result_payload(
 
 
 def _log_failure(render_id: uuid.UUID, error: Exception) -> None:
-    """记一次出稿失败。数据或配置没过检查是业务结果，按 WARNING 记。
-
-    Args: render_id, error。
-    """
+    """按错误类别记录报告生成失败日志。Args: render_id, error。"""
     if isinstance(error, AppError) and error.http_status < _SERVER_ERROR:
         _logger.warning(
             "report_generation_rejected",
@@ -470,10 +479,7 @@ def _log_failure(render_id: uuid.UUID, error: Exception) -> None:
 
 
 def _require_complete(result: PreviewOut) -> None:
-    """出稿前的数据检查；不过时把逐条原因带在错误明细里，写进生成记录的提示。
-
-    Args: result。
-    """
+    """校验报告数据完整性，存在缺失或错误时抛出异常。Args: result。"""
     if any(metric.error for metric in result.metrics) or any(
         node.text == UNAVAILABLE_TEXT for node in result.nodes.values()
     ):

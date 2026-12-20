@@ -1,7 +1,4 @@
-"""Redis 客户端、JSON 缓存与发布订阅。
-
-不可达时抛 DependencyUnavailable，由调用方决定降级方向。
-"""
+"""导出缓存客户端、缓存协议及发布订阅公共接口。"""
 
 from lib.cache.client import Cache
 from lib.cache.protocol import CacheLike

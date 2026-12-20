@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 带中文名称和悬浮提示的图标按钮，规范见 web/docs/ICON_BUTTON_GUIDELINES.md。 */
+/** @fileoverview 带无障碍名称与悬浮提示的图标按钮组件。 */
 import { computed } from 'vue'
 import type { DtButtonVariant, DtIntent, DtSize } from '@dt/contracts'
 import { DT_CONTROL_ICON_PX } from '@dt/contracts'
@@ -34,7 +34,7 @@ const props = withDefaults(
 
 defineEmits<{ click: [event: MouseEvent] }>()
 
-// 提示与名称同文时不挂描述：名称已经念过一遍，再关联只会让读屏重复
+// 提示文本与名称不同时才关联额外描述
 const hasDescription = computed(
   () =>
     props.tooltip !== undefined &&

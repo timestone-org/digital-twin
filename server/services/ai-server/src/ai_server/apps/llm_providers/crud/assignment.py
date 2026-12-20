@@ -1,4 +1,4 @@
-"""用途分配行的数据访问。只做查询与写入，**不提交**。"""
+"""用途分配记录的数据访问，只负责读写而不提交事务。"""
 
 import uuid
 
@@ -10,7 +10,7 @@ from ai_server.apps.llm_providers.models import LlmAssignment
 
 
 async def list_all(session: AsyncSession) -> list[LlmAssignment]:
-    """全部分配行。
+    """查询全部用途分配记录。
 
     Args: session。
     """
@@ -21,7 +21,7 @@ async def list_all(session: AsyncSession) -> list[LlmAssignment]:
 
 
 async def get(session: AsyncSession, purpose: str) -> LlmAssignment | None:
-    """按用途取一行；没有给 None。
+    """按用途查询分配记录。
 
     Args: session, purpose。
     """
@@ -31,7 +31,7 @@ async def get(session: AsyncSession, purpose: str) -> LlmAssignment | None:
 async def purposes_of(
     session: AsyncSession, provider_id: uuid.UUID
 ) -> list[str]:
-    """此刻指着这一路的用途码。
+    """查询引用指定供应商的全部用途码。
 
     Args: session, provider_id。
     """
@@ -46,7 +46,7 @@ async def purposes_of(
 async def for_provider(
     session: AsyncSession, provider_id: uuid.UUID
 ) -> list[LlmAssignment]:
-    """此刻指着这一路的分配行。
+    """查询引用指定供应商的全部用途分配记录。
 
     Args: session, provider_id。
     """
@@ -59,7 +59,7 @@ async def for_provider(
 
 
 async def count_for(session: AsyncSession, provider_id: uuid.UUID) -> int:
-    """指着这一路的用途有几个。
+    """统计引用指定供应商的用途数量。
 
     Args: session, provider_id。
     """
@@ -72,7 +72,7 @@ async def count_for(session: AsyncSession, provider_id: uuid.UUID) -> int:
 
 
 def add(session: AsyncSession, row: LlmAssignment) -> LlmAssignment:
-    """挂进会话。**不要 commit**。
+    """将用途分配记录加入当前会话。
 
     Args: session, row。
     """
@@ -88,7 +88,7 @@ async def upsert(
     model_name: str,
     actor: str,
 ) -> LlmAssignment:
-    """原子插入或更新用途分配行，避免并发 PUT 撞主键（database-standard §6）。
+    """插入或更新指定用途的分配记录。
 
     Args: session, purpose, provider_id, model_name, actor。
     """
@@ -117,7 +117,7 @@ async def upsert(
 
 
 async def delete(session: AsyncSession, row: LlmAssignment) -> None:
-    """删一行。
+    """删除指定的用途分配记录。
 
     Args: session, row。
     """

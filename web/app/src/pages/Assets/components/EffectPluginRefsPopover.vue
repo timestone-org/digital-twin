@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 「N 个模型在用」点击浮层：按需拉取插件引用模型清单并支持跳转到对应三维模型。
- */
+/** @fileoverview 模型引用数量点击浮层：按需查看使用该特效的模型清单并支持跳转。 */
 import { DtButton, DtNotice, DtPopover, DtSpinner } from '@dt/ui'
 import { inject, onUnmounted, ref, watch } from 'vue'
 import { routeLocationKey, routerKey } from 'vue-router'
@@ -33,6 +31,7 @@ const loading = ref(false)
 const error = ref('')
 const refs = ref<EffectPluginRef[]>([])
 
+/** 加载当前插件的模型引用清单。 */
 function loadReferences(): void {
   loading.value = true
   error.value = ''
@@ -75,6 +74,11 @@ watch(
 
 onUnmounted(raced.cancel)
 
+/**
+ * 关闭浮层并跳转到引用该插件的目标模型。
+ * @param assetId 目标模型资产 ID
+ * @param close 关闭浮层的回调
+ */
 function onOpenModel(assetId: string, close: () => void): void {
   close()
   if (router !== null && route !== null) {

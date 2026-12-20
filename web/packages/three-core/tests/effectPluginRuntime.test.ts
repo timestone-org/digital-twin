@@ -1,6 +1,5 @@
 /**
- * @fileoverview 三维特效插件运行时集成单元测试：宿主 URL 解析、ModelEffectHost 内存定义装载、
- * PluginInstanceRunner 全生命周期、自动坐标拟合、试演舞台与 v2 组合运行时。
+ * @fileoverview 验证三维特效插件运行时集成契约，覆盖地址解析、内存定义装载、生命周期管理、坐标拟合与封面截图。
  */
 import { normalizeModelEffect } from '@dt/twin-config'
 import * as THREE from 'three'
@@ -40,12 +39,21 @@ import { ModelEffectRuntime } from '../src/modelEffects/runtime'
 import { parseModelEffectPackage } from '../src/modelEffects/schema'
 import { useModelEffect } from '../src/modelEffects/useModelEffect'
 
+/** 创建可由外部手动解决或拒绝的延迟承诺对象。 */
 function createDeferred<T>(): {
   promise: Promise<T>
   resolve: (value: T) => void
   reject: (reason?: unknown) => void
 } {
+  /**
+   * 默认的延迟解决占位回调。
+   * @param value 待解决的结果值
+   */
   let resolveFn: (value: T) => void = () => undefined
+  /**
+   * 默认的延迟拒绝占位回调。
+   * @param reason 待拒绝的错误原因
+   */
   let rejectFn: (reason?: unknown) => void = () => undefined
   const promise = new Promise<T>((resolve, reject) => {
     resolveFn = resolve
@@ -54,6 +62,7 @@ function createDeferred<T>(): {
   return { promise, resolve: resolveFn, reject: rejectFn }
 }
 
+/** 构建包含标准材质、基础材质与辅助分组的测试模型。 */
 function makeSampleModel(): THREE.Group {
   const root = new THREE.Group()
   const mat = new THREE.MeshStandardMaterial({ name: 'TankMetal' })
@@ -68,6 +77,10 @@ function makeSampleModel(): THREE.Group {
   return root
 }
 
+/**
+ * 构造绑定指定根节点的测试插件上下文。
+ * @param root 插件宿主根节点
+ */
 function makeFakeContext(root: THREE.Group): EffectPluginContext {
   const tracker = new ResourceTracker()
   return {
@@ -85,6 +98,10 @@ function makeFakeContext(root: THREE.Group): EffectPluginContext {
   }
 }
 
+/**
+ * 构造测试用特效帧状态对象。
+ * @param overrides 需要覆盖的帧状态字段
+ */
 function makeFrame(
   overrides: Partial<EffectFrameState> = {},
 ): EffectFrameState {
@@ -98,6 +115,10 @@ function makeFrame(
   }
 }
 
+/**
+ * 构造测试用特效插件实例规格。
+ * @param overrides 需要覆盖的规格字段
+ */
 function makeSpec(
   overrides: Partial<EffectPluginInstanceSpec> = {},
 ): EffectPluginInstanceSpec {
@@ -119,12 +140,20 @@ function makeSpec(
   }
 }
 
+/**
+ * 模拟从源码文本导入动态模块的全局地址桩。
+ * @param source 模块源码文本
+ */
 function stubEsmImportFromSource(source: string): void {
   const dataUrl = `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`
   vi.spyOn(URL, 'createObjectURL').mockReturnValue(dataUrl)
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
 }
 
+/**
+ * 推进指定轮次的微任务队列。
+ * @param rounds 微任务推进轮数
+ */
 async function flushMicrotasks(rounds = 8): Promise<void> {
   for (let i = 0; i < rounds; i++) {
     await Promise.resolve()
@@ -137,9 +166,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 验证宿主特效地址解析与模型结构扫描契约。 */
 describe('特效插件宿主地址解析与模型扫描', () => {
+  /** 验证宿主地址解析在缺参、未配置及注入后的返回契约。 */
   it('resolveTwinModelEffectUrl 与 resolveTwinEffectPluginFileUrl 在缺参或未配置宿主时返回空串，注入后返回去空白路径', () => {
-    // 未配置宿主
     expect(resolveTwinModelEffectUrl('asset:a', 'fx-1')).toBe('')
     expect(resolveTwinEffectPluginFileUrl('id', '1.0.0', 'entry.mjs')).toBe('')
 
@@ -150,7 +180,6 @@ describe('特效插件宿主地址解析与模型扫描', () => {
         ` /oss/effect-plugins/${id}/${ver}/${rel} `,
     })
 
-    // 任一入参为空白时直接返回空串
     expect(resolveTwinModelEffectUrl('   ', 'fx-1')).toBe('')
     expect(resolveTwinModelEffectUrl('asset:a', '  ')).toBe('')
     expect(resolveTwinModelEffectUrl(' asset:a ', ' fx-1 ')).toBe(
@@ -165,6 +194,7 @@ describe('特效插件宿主地址解析与模型扫描', () => {
     ).toBe('/oss/effect-plugins/abc/1.0.0/shader.json')
   })
 
+  /** 验证模型结构扫描可提取命名节点与标准材质名称。 */
   it('inspectModelStructure 抽取命名节点与标准材质列表', () => {
     const model = makeSampleModel()
     const snap = inspectModelStructure(model)
@@ -173,7 +203,9 @@ describe('特效插件宿主地址解析与模型扫描', () => {
   })
 })
 
+/** 验证 v2 模型特效组合运行与组合式函数适配契约。 */
 describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
+  /** 验证特效包解析同时兼容 v1 与 v2 版本。 */
   it('parseModelEffectPackage 同时支持 v1 与 v2', () => {
     const v1 = parseModelEffectPackage({ schemaVersion: 1, name: 'AHU' })
     expect(v1.schemaVersion).toBe(1)
@@ -202,6 +234,7 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
     expect(v2.plugins[0]?.pluginSlug).toBe('builtin.holo-floor')
   })
 
+  /** 验证 v2 运行时挂载多插件、传递变量缩放、切换显隐并干净卸载。 */
   it('ModelEffectRuntime 在 v2 下挂载多类插件、透传变量与世界缩放、响应显隐并干净卸载', async () => {
     const files: Record<string, string> = {
       'shader.json': JSON.stringify({
@@ -274,7 +307,6 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
         'active',
       ]),
     )
-    // 首次 update 在 applyState 之前自动匹配默认变量对应的工况
     runtime.update(0.016)
     expect(runtime.activeScenario()?.key).toBe('running')
 
@@ -292,6 +324,7 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
     expect(runtime.group.parent).toBeNull()
   })
 
+  /** 验证组合式函数将 v2 插件暴露为快捷图层开关项。 */
   it('useModelEffect 在 v2 包下将 plugins 暴露为快捷图层开关项', async () => {
     configureTwinModelHost({
       resolveModelUrl: () => '',
@@ -344,6 +377,7 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
     ctl.dispose()
   })
 
+  /** 验证内置透视插件在关停与重开时正确还原并重新应用外壳材质。 */
   it('v2 内置透视插件关闭开关时真正还原外壳原始材质，再次开启重新透明化', async () => {
     const root = makeSampleModel()
     const shell = root.getObjectByName('TankShell') as THREE.Mesh
@@ -375,7 +409,6 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
     const wireframe = shell.getObjectByName('effect-xray-wireframe-TankShell')
     expect(wireframe?.visible).toBe(true)
 
-    // 关闭透视插件开关 -> 原始材质属性与线框可见性被还原
     runtime.applyState(
       normalizeModelEffect({
         enabled: true,
@@ -388,7 +421,6 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
     expect(stdMat.opacity).toBe(1)
     expect(wireframe?.visible).toBe(false)
 
-    // 重新开启 -> 再次应用透视材质与线框
     runtime.applyState(
       normalizeModelEffect({
         enabled: true,
@@ -410,7 +442,9 @@ describe('v2 模型特效组合运行与 useModelEffect 适配', () => {
   })
 })
 
+/** 验证宿主内存定义装载与异步竞态防护契约。 */
 describe('ModelEffectHost 内存定义装载与竞态防护', () => {
+  /** 验证内联定义装载处理空模型、中止在途请求、屏蔽过期结果与安全空转。 */
   it('loadFromDefinition 处理空模型根、合法定义装载、取消在途 fetch 以及乱序竞态', async () => {
     const pkgEvents: Array<string | null> = []
     const host = new ModelEffectHost((pkg) => pkgEvents.push(pkg?.name ?? null))
@@ -419,11 +453,9 @@ describe('ModelEffectHost 内存定义装载与竞态防护', () => {
       effectId: '0192f0aa-0000-7000-8000-000000000040',
     })
 
-    // 1. modelRoot 为 null 时直接清空并返回
     await host.loadFromDefinition(null, { schemaVersion: 1, name: 'noop' }, cfg)
     expect(host.currentPackage()).toBeNull()
 
-    // 2. 在途 fetch 被 loadFromDefinition 中止并替换
     const root = makeSampleModel()
     const pendingFetch = createDeferred<Response>()
     let aborted = false
@@ -456,12 +488,10 @@ describe('ModelEffectHost 内存定义装载与竞态防护', () => {
     )
     expect(aborted).toBe(true)
     expect(host.currentPackage()?.name).toBe('编辑器内联预览')
-    // 先前的慢 fetch 拒绝时不会清掉新装载的包
     pendingFetch.reject(new Error('aborted'))
     await flushMicrotasks()
     expect(host.currentPackage()?.name).toBe('编辑器内联预览')
 
-    // 3. 并发调用 loadFromDefinition 后立刻 clear()，过期的异步调用被丢弃
     const racePromise = host.loadFromDefinition(
       root,
       { schemaVersion: 1, name: '迟到内联包' },
@@ -471,7 +501,6 @@ describe('ModelEffectHost 内存定义装载与竞态防护', () => {
     await racePromise
     expect(host.currentPackage()).toBeNull()
 
-    // 4. 在未同步过配置时调用 setValues 安全空转
     const idleHost = new ModelEffectHost()
     idleHost.setValues({ fanFrequency: 30 })
     expect(idleHost.currentPackage()).toBeNull()
@@ -482,7 +511,9 @@ describe('ModelEffectHost 内存定义装载与竞态防护', () => {
   })
 })
 
+/** 验证插件实例运行器的生命周期控制、上下文能力与异常恢复。 */
 describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
+  /** 验证动态模块插件的上下文能力、显隐切换、热更新与熔断错误状态转换。 */
   it('加载 ESM 插件时暴露完整 ctx 能力，响应热更新、显隐切换与熔断器错误回调', async () => {
     const esmSource = `
       export default function() {
@@ -551,7 +582,6 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
       onStatusChange: (d) => history.push(d),
     })
 
-    // 挂载前 update / applyConfig 均安全空转，setVisible 不改 idle 状态
     runner.update(makeFrame())
     await runner.applyConfig({ tag: 'v1' })
     runner.setVisible(false)
@@ -576,14 +606,12 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
       expect.objectContaining({ headers: { Authorization: 'Bearer abc' } }),
     )
 
-    // 切换显隐在 active 与 disabled 间转换
     runner.setVisible(false)
     expect(runner.diagnostic().status).toBe('disabled')
     runner.update(makeFrame())
     runner.setVisible(true)
     expect(runner.diagnostic().status).toBe('active')
 
-    // 热更新打开崩溃开关，连续 3 帧触发熔断 -> group 隐藏、状态 error
     await runner.applyConfig({ tag: 'v2', crash: true })
     expect(runner.group.userData.appliedTag).toBe('v2')
     runner.update(makeFrame())
@@ -595,17 +623,16 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
     })
     expect(runner.group.visible).toBe(false)
 
-    // 处于 error 状态时 setVisible 不会覆盖 error 状态
     runner.setVisible(true)
     expect(runner.diagnostic().status).toBe('error')
 
     runner.dispose()
-    // 二次 dispose 安全幂等
     runner.dispose()
     expect(runner.group.userData.trackedDisposed).toBe(true)
     expect(history.some((d) => d.status === 'error')).toBe(true)
   })
 
+  /** 验证声明式模板插件默认入口、初始禁用及热更新异常与恢复流程。 */
   it('支持上传 declarative 模板默认入口、defaultEnabled=false 及 applyConfig 报错与恢复', async () => {
     vi.stubGlobal(
       'fetch',
@@ -632,7 +659,6 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
     await runner.mount()
     expect(runner.diagnostic().status).toBe('disabled')
 
-    // applyConfig 抛出 Error 与非 Error 时落入 error 状态，随后成功调用恢复 disabled/active
     vi.spyOn(runner.group, 'add').mockImplementationOnce(() => {
       throw new Error('add failed')
     })
@@ -655,13 +681,12 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
     expect(runner.diagnostic().status).toBe('active')
 
     runner.dispose()
-    // 已销毁后 mount 直接返回
     await runner.mount()
     expect(runner.diagnostic().status).toBe('active')
   })
 
+  /** 验证挂载过程中途销毁时的实例清理、异常吞没与状态保护。 */
   it('挂载中途 dispose 释放已解析实例、吞掉 dispose 异常且不覆盖已销毁状态', async () => {
-    // 1. resolveRuntimeInstance 完成前 dispose
     const pendingShader = createDeferred<Response>()
     vi.stubGlobal(
       'fetch',
@@ -679,7 +704,6 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
     await mount1
     expect(runner1.diagnostic().status).toBe('loading')
 
-    // 2. resolve 完成后 dispose（触发第 187 行分支）
     const pendingDecl = createDeferred<Response>()
     vi.stubGlobal(
       'fetch',
@@ -705,7 +729,6 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
     await mount2
     expect(runner2.group.children).toHaveLength(0)
 
-    // 3. inst.mount(ctx) 挂起期间 dispose（触发第 189 行分支）与非 Error 抛错
     const asyncEsmSrc = `
       export default () => ({
         mount(ctx) {
@@ -742,7 +765,6 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
     await mount3
     expect(runner3.group.userData.disposedAfterMount).toBe(true)
 
-    // 4. 挂载直接抛非 Error 字符串时正确记录 String(err)
     const rejectedFetch = createDeferred<Response>()
     rejectedFetch.reject('network-string-error')
     vi.stubGlobal(
@@ -764,7 +786,9 @@ describe('PluginInstanceRunner 全生命周期与上下文能力', () => {
   })
 })
 
+/** 验证锚点坐标预设、就地热更新与封面截图生成契约。 */
 describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', () => {
+  /** 验证四个锚点预设变换、有效缩放保留与空或退化包围盒兜底。 */
   it('computeAnchorCoordTransform 支持四个锚点预设、保留有效缩放并安全处理空/退化包围盒', () => {
     const empty = new THREE.Group()
     expect(computeAnchorCoordTransform(empty, 'center')).toEqual({
@@ -773,7 +797,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
       scale: 1,
     })
 
-    // 含 NaN 顶点的退化包围盒回退恒等变换
     const nanGeom = new THREE.BufferGeometry()
     nanGeom.setAttribute(
       'position',
@@ -811,7 +834,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
       })
     }
 
-    // 非法或缺失 currentScale 时回退 computeAutoCoordTransform 的自动缩放
     const cmRoot = new THREE.Group()
     const cmMesh = new THREE.Mesh(
       new THREE.BoxGeometry(240, 240, 240),
@@ -827,6 +849,7 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     )
   })
 
+  /** 验证单插件预览宿主的坐标变换更新具备就地性且不触发重挂载。 */
   it('SinglePluginPreviewHost.setCoordTransform 挂载前安全空转，挂载后就地更新且不重建插件', async () => {
     const esmSource = `
       export default function() {
@@ -871,6 +894,7 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     host.dispose()
   })
 
+  /** 验证运行时与宿主支持就地更新坐标、热改槽位配置、切换显隐及拦截无效定义。 */
   it('ModelEffectRuntime 与 ModelEffectHost 支持就地改坐标、热改槽位配置、切换显隐及无效定义拦截', async () => {
     const esmSource = `
       export default function() {
@@ -897,7 +921,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     })
     const cfg = normalizeModelEffect({ enabled: true, effectId: 'fx-inline' })
 
-    // 未挂载时安全返回 false / 空转
     host.setCoordTransform({
       position: [1, 1, 1],
       rotation: [0, 0, 0],
@@ -906,13 +929,11 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     expect(host.applySlotConfig('slotA', { color: 'red' })).toBe(false)
     expect(host.setSlotVisible('slotA', false)).toBe(false)
 
-    // 非法定义不会抛出未捕获拒绝，而是路由到 hooks.onError
     const root = makeSampleModel()
     await host.loadFromDefinition(root, { schemaVersion: 99 }, cfg)
     expect(host.currentPackage()).toBeNull()
     expect(errors.at(-1)).toContain('版本号')
 
-    // 挂载合法 v2 组合包
     await host.loadFromDefinition(
       root,
       {
@@ -948,7 +969,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     const slotGroup = runtimeGroup?.getObjectByName('effect-plugin-slotA')
     expect(slotGroup?.userData.mountCount).toBe(1)
 
-    // 就地更新坐标容器
     host.setCoordTransform({
       position: [2, 3, 4],
       rotation: [0, 90, 0],
@@ -958,14 +978,12 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     expect(runtimeGroup?.rotation.y).toBeCloseTo(Math.PI / 2)
     expect(runtimeGroup?.scale.x).toBe(1.5)
 
-    // 就地热更新槽位配置，缺失槽位返回 false
     expect(host.applySlotConfig('missing', { color: 'blue' })).toBe(false)
     expect(host.applySlotConfig('slotA', { color: 'amber' })).toBe(true)
     await flushMicrotasks()
     expect(slotGroup?.userData.color).toBe('amber')
     expect(slotGroup?.userData.mountCount).toBe(1)
 
-    // 就地切换显隐并在随后调变量滑块时保持该可见性
     expect(host.setSlotVisible('missing', false)).toBe(false)
     expect(host.setSlotVisible('slotA', false)).toBe(true)
     expect(slotGroup?.visible).toBe(false)
@@ -981,7 +999,13 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     host.dispose()
   })
 
+  /** 验证封面截图裁剪、超体积降质缩放、格式回退与异常兜底契约。 */
   it('captureSnapshotDataUrl 支持 16:9 cover 裁剪、超体积降质/缩尺、PNG 回退及不可用兜底', () => {
+    /**
+     * 创建指定画布尺寸的测试场景内核。
+     * @param width 画布宽度
+     * @param height 画布高度
+     */
     const createTestCore = (width: number, height: number) => {
       const container = document.createElement('div')
       const renderer = createHeadlessRenderer()
@@ -990,12 +1014,10 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
       return createSceneCore({ container, renderer })
     }
 
-    // 1. 快照源宽高为 0 时直接返回 null
     const zeroCore = createTestCore(0, 0)
     expect(captureSnapshotDataUrl(zeroCore)).toBeNull()
     disposeScene(zeroCore)
 
-    // 2. 宽图 (1600x600) -> 640x360 cover 居中裁剪水平两侧，零拉伸
     const wideCore = createTestCore(1600, 600)
     const drawCalls: unknown[][] = []
     const toDataUrlCalls: Array<{
@@ -1028,7 +1050,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
 
     const wideUrl = captureSnapshotDataUrl(wideCore)
     expect(wideUrl).toBe('data:image/webp;base64,AAA=')
-    // 1600x600 (8:3) 裁成 16:9 => sWidth = 600 * (16/9) = 1066.67, sx = (1600 - 1066.67) / 2 = 266.67
     expect(drawCalls[1]?.slice(1)).toEqual([
       expect.closeTo(266.67, 1),
       0,
@@ -1047,7 +1068,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     })
     disposeScene(wideCore)
 
-    // 3. 竖图 (400x800) -> 居中裁剪垂直方向，且体积超 700 KiB 时先降 quality 再降分辨率
     drawCalls.length = 0
     toDataUrlCalls.length = 0
     const tallCore = createTestCore(400, 800)
@@ -1066,7 +1086,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     )
     const tallUrl = captureSnapshotDataUrl(tallCore)
     expect(tallUrl).toBe('data:image/webp;base64,SMALL=')
-    // 400x800 裁成 16:9 => sHeight = 400 / (16/9) = 225, sy = (800 - 225) / 2 = 287.5
     expect(drawCalls[1]?.slice(1)).toEqual([0, 287.5, 400, 225, 0, 0, 640, 360])
     expect(toDataUrlCalls.map((c) => [c.width, c.quality])).toEqual([
       [640, 0.86],
@@ -1077,7 +1096,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
     ])
     disposeScene(tallCore)
 
-    // 4. WebP 抛错或返回 data:, 时回退 image/png；支持显式宽高/PNG/质量参数
     const pngCore = createTestCore(640, 360)
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(
       function (this: HTMLCanvasElement, type?: string) {
@@ -1107,7 +1125,6 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
       }),
     ).toBe('data:image/png;base64,PNGFALLBACK=')
 
-    // 5. 最小尺寸仍超 700 KiB、PNG 抛错或二次绘制异常时均返回 null
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
       oversized,
     )
@@ -1143,7 +1160,9 @@ describe('锚点预设坐标、就地运行态热更新与 16:9 封面截图', (
   })
 })
 
+/** 验证自动坐标拟合、试演舞台构建与单插件预览宿主契约。 */
 describe('自动坐标拟合、试演舞台与 SinglePluginPreviewHost', () => {
+  /** 验证空模型与不同量级模型的自动坐标缩放结果。 */
   it('computeAutoCoordTransform 覆盖空模型、米级模型、厘米级大模型与极小模型', () => {
     expect(computeAutoCoordTransform(new THREE.Group())).toEqual({
       position: [0, 0, 0],
@@ -1187,6 +1206,7 @@ describe('自动坐标拟合、试演舞台与 SinglePluginPreviewHost', () => {
     expect(computeAutoCoordTransform(tinyRoot).scale).toBe(0.04)
   })
 
+  /** 验证试演舞台支持四种几何形态构建。 */
   it('buildPreviewStageModel 支持 grid、cylinder、sphere 与 box 四种舞台形态', () => {
     const grid = buildPreviewStageModel('grid')
     expect(grid.getObjectByName('PreviewStageShell')).toBeInstanceOf(THREE.Mesh)
@@ -1211,6 +1231,7 @@ describe('自动坐标拟合、试演舞台与 SinglePluginPreviewHost', () => {
     expect(box.getObjectByName('PreviewStageCore')).toBeInstanceOf(THREE.Mesh)
   })
 
+  /** 验证单插件预览宿主的加载、坐标应用、配置热更新、诊断回调与变量平滑。 */
   it('SinglePluginPreviewHost 解析 shader、支持 coordTransform/fetchHeaders/诊断回调与变量平滑', async () => {
     const files: Record<string, string> = {
       'shader.json': JSON.stringify({
@@ -1263,7 +1284,6 @@ describe('自动坐标拟合、试演舞台与 SinglePluginPreviewHost', () => {
     const statuses: string[] = []
     const host = new SinglePluginPreviewHost((d) => statuses.push(d.status))
 
-    // 挂载前 update / updateConfig 安全空转
     host.update(0.05)
     await host.updateConfig({ radius: 1 })
 
@@ -1281,7 +1301,6 @@ describe('自动坐标拟合、试演舞台与 SinglePluginPreviewHost', () => {
     expect(runnerGroup?.scale.x).toBe(1.5)
     expect(runnerGroup?.rotation.y).toBeCloseTo(Math.PI / 2)
 
-    // deltaS <= 0 跳过更新
     host.update(0)
     host.update(0.05)
 
@@ -1304,7 +1323,6 @@ describe('自动坐标拟合、试演舞台与 SinglePluginPreviewHost', () => {
     const updatedMesh = stage.getObjectByName('shader-plugin-mesh-cylinder')
     expect(updatedMesh).toBeInstanceOf(THREE.Mesh)
 
-    // 再测一次 builtin:mechanics 以走 getWorldScale 回调
     const builtinSpec: EffectPluginInstanceSpec = {
       key: 'mech-preview',
       label: '机械信标',
@@ -1325,7 +1343,9 @@ describe('自动坐标拟合、试演舞台与 SinglePluginPreviewHost', () => {
   })
 })
 
+/** 验证熔断器、资源追踪器及插件运行时异常清理基础契约。 */
 describe('ESM 熔断器与资源追踪器基础契约', () => {
+  /** 验证连续帧异常达到阈值后触发熔断并释放资源。 */
   it('连续 3 帧抛出异常后自动熔断并触发 dispose', () => {
     const disposed = vi.fn()
     const tripped = vi.fn()
@@ -1349,6 +1369,7 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
     expect(disposed).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证资源追踪器释放登记资源并清空节点子图。 */
   it('ResourceTracker 释放已追踪资源并清空子图', () => {
     const tracker = new ResourceTracker()
     const disposeSpy = vi.fn()
@@ -1362,6 +1383,7 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
     expect(group.children).toHaveLength(0)
   })
 
+  /** 验证入口文件加载失败时记录错误诊断而非向外抛出异常。 */
   it('PluginInstanceRunner 在未知入口文件加载失败时落入 error 状态而非抛出', async () => {
     vi.stubGlobal(
       'fetch',
@@ -1387,6 +1409,7 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
     runner.dispose()
   })
 
+  /** 验证缺少配置更新回调的动态模块插件热更新时自动重新挂载。 */
   it('无 applyConfig 的 ESM 插件热改配置时自动重挂载并生效', async () => {
     const esmSource = `
       export default () => ({
@@ -1422,6 +1445,7 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
     runner.dispose()
   })
 
+  /** 验证配置热更新抛出异常时维持错误状态并释放已追踪资源。 */
   it('ESM 插件 applyConfig 抛错时保持 error 状态并回收追踪资源', async () => {
     const failApplySrc = `
       export default () => ({
@@ -1469,6 +1493,7 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
     runner.dispose()
   })
 
+  /** 验证挂载中途抛错与异步挂载期间被销毁时均回收追踪资源。 */
   it('ESM 插件 mount 中途抛错与异步 mount 期间被销毁时均回收追踪资源', async () => {
     const midThrowSrc = `
       export default () => ({
@@ -1531,6 +1556,7 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
     expect(runner3.group.userData.lateDisposed).toBe(1)
   })
 
+  /** 验证内置插件共享运行时主题控制器时热更新配置不破坏主题与透视状态。 */
   it('v2 内置插件共享运行时主题控制器，热改 holoFloor 配置不会破坏当前主题与 X-Ray 状态', async () => {
     const model = makeSampleModel()
     const shell = model.getObjectByName('TankShell') as THREE.Mesh
@@ -1569,7 +1595,6 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
       ],
     })
 
-    // Case A: 先套 blue + xray=true 再等插件挂载，随后切 red + xray=false 再改 holoFloor 配置
     const runtimeA = new ModelEffectRuntime(pkg, model)
     runtimeA.applyState(
       normalizeModelEffect({
@@ -1599,7 +1624,6 @@ describe('ESM 熔断器与资源追踪器基础契约', () => {
     expect(stdMat.opacity).toBe(1)
     runtimeA.dispose()
 
-    // Case B: 插件先挂载再套 red + xray=true，改 holoFloor 配置后仍保持 red + xray=true
     const runtimeB = new ModelEffectRuntime(pkg, model)
     await vi.waitFor(() =>
       expect(runtimeB.pluginDiagnostics()[0]?.status).toBe('active'),

@@ -1,7 +1,4 @@
-/**
- * @fileoverview 仅在预览副本内替换 Word 原生图表为定位标记，同时提取 VML 水印回退文本；
- * 跳过 AlternateContent/Fallback 重复绘制，单个异常图表就地降级而不拖垮整篇文档。
- */
+/** @fileoverview 在文档预览副本中将原生图表替换为定位标记并提取页眉水印文本，单图表异常时就地降级。 */
 import JSZip from 'jszip'
 import type { ReportSchemas } from '@dt/contracts'
 import {
@@ -11,14 +8,17 @@ import {
   wordElements,
 } from './wordChart'
 
-const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main' // Word 正文命名空间
+// 文档关系命名空间
 const REL_NS =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+// 绘图尺寸命名空间
 const EXTENT_NS =
   'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'
-const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
-const VML_NS = 'urn:schemas-microsoft-com:vml'
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006' // 标记兼容性命名空间
+const VML_NS = 'urn:schemas-microsoft-com:vml' // VML 矢量标记命名空间
 
+/** 预览文档中的图表占位信息与解析结果。 */
 export interface InlineWordChart {
   marker: string
   node: ReportSchemas['NodeValue'] | null
@@ -27,12 +27,18 @@ export interface InlineWordChart {
   heightCm: number
 }
 
+/** 预处理后的预览文档及其图表与水印信息。 */
 export interface ReportPreviewDocument {
   blob: Blob
   charts: InlineWordChart[]
   watermarkText: string
 }
 
+/**
+ * 读取压缩包内指定路径的 XML 文本并校验体积上限。
+ * @param zip 文档压缩包
+ * @param path 压缩包内文件路径
+ */
 async function readXml(zip: JSZip, path: string): Promise<string> {
   const file = zip.file(path)
   if (!file) throw new Error(`报告缺少内部文件：${path}`)
@@ -41,6 +47,11 @@ async function readXml(zip: JSZip, path: string): Promise<string> {
   return xml
 }
 
+/**
+ * 根据关系 ID 解析并校验内部图表文件路径。
+ * @param relations 文档关系 XML
+ * @param id 图表关系 ID
+ */
 function chartPath(relations: XMLDocument, id: string): string {
   const relation = Array.from(relations.documentElement.children).find(
     (item) => item.getAttribute('Id') === id,
@@ -54,6 +65,12 @@ function chartPath(relations: XMLDocument, id: string): string {
   return target.startsWith('/') ? target.slice(1) : `word/${target}`
 }
 
+/**
+ * 读取绘图尺寸属性并换算为厘米，缺失或异常时返回回退值。
+ * @param extent 绘图尺寸元素
+ * @param key 尺寸属性名
+ * @param fallback 缺省尺寸（厘米）
+ */
 function dimension(
   extent: Element | undefined,
   key: string,
@@ -63,6 +80,10 @@ function dimension(
   return Number.isFinite(value) && value > 0 ? Math.min(value, 60) : fallback
 }
 
+/**
+ * 判断元素是否位于兼容性回退节点内。
+ * @param element 待检查元素
+ */
 function isInsideFallback(element: Element): boolean {
   let cursor: Node | null = element.parentNode
   while (cursor) {
@@ -78,6 +99,10 @@ function isInsideFallback(element: Element): boolean {
   return false
 }
 
+/**
+ * 从文档页眉中提取水印文本，未找到或不可读时返回空串。
+ * @param zip 文档压缩包
+ */
 async function extractHeaderWatermark(zip: JSZip): Promise<string> {
   const headers = Object.keys(zip.files).filter((name) =>
     /^word\/header\d*\.xml$/.test(name),
@@ -91,14 +116,16 @@ async function extractHeaderWatermark(zip: JSZip): Promise<string> {
         const text = (path.getAttribute('string') ?? '').trim()
         if (text) return text
       }
-    } catch {
-      // 页眉非关键路径，读取失败时忽略回退水印。
-    }
+      // eslint-disable-next-line no-empty
+    } catch {}
   }
   return ''
 }
 
-/** 保留图表原有位置与尺寸，下载仍使用原件。@param blob Word 原件 */
+/**
+ * 生成带图表定位标记的预览副本并提取水印与图表数据，不修改下载原件。
+ * @param blob 文档原件
+ */
 export async function prepareInlineWordCharts(
   blob: Blob,
 ): Promise<ReportPreviewDocument> {
@@ -129,7 +156,6 @@ export async function prepareInlineWordCharts(
     const extent = wordElements(drawing, EXTENT_NS, 'extent')[0]
     const widthCm = dimension(extent, 'cx', 14)
     const heightCm = dimension(extent, 'cy', 7.78)
-    // 安全边界：外部引用与路径穿越仍严格拒绝；仅对单个图表 XML 解析/类型不支持就地降级。
     const targetXml = await readXml(zip, chartPath(relations, id))
     try {
       const node = readWordChart(targetXml)
@@ -155,6 +181,10 @@ export async function prepareInlineWordCharts(
   return { blob: new Blob([bytes]), charts, watermarkText }
 }
 
+/**
+ * 创建用于挂载单个图表的占位容器元素。
+ * @param chart 图表占位信息
+ */
 function createTarget(chart: InlineWordChart): HTMLElement {
   const target = document.createElement('span')
   target.dataset.reportChart = chart.marker
@@ -169,6 +199,12 @@ function createTarget(chart: InlineWordChart): HTMLElement {
   return target
 }
 
+/**
+ * 将文本节点中的图表定位标记替换为图表挂载容器。
+ * @param node 待扫描的文本节点
+ * @param pending 尚未定位的图表映射
+ * @param anchors 已定位图表挂载点集合
+ */
 function replaceMarkersInTextNode(
   node: Text,
   pending: Map<string, InlineWordChart>,
@@ -203,9 +239,9 @@ function replaceMarkersInTextNode(
 }
 
 /**
- * 把专属定位标记替换为图表宿主；支持文本节点里混排其他文字与多个标记。
- * @param host Word 正文
- * @param charts 图表清单
+ * 在正文节点中定位并替换图表标记，返回各图表的挂载容器。
+ * @param host 文档正文容器
+ * @param charts 图表占位清单
  */
 export function locateWordCharts(host: HTMLElement, charts: InlineWordChart[]) {
   const pending = new Map(charts.map((chart) => [chart.marker, chart]))

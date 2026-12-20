@@ -82,6 +82,11 @@ async def test_deployed_prediction_uses_only_the_model_training_path(
     side_operator: str | None,
     is_post_split: bool,
 ) -> None:
+    """验证部署预测仅包含目标模型训练路径上的处理步骤。
+
+    Args: app_client, db_session, worker_sessions,
+        side_operator, is_post_split。
+    """
     await _seed_ledger(app_client, db_session, "serving-path-data")
     graph = _graph(side_operator)
     if is_post_split:
@@ -129,6 +134,10 @@ async def test_publish_preserves_the_first_trained_model_on_a_two_model_graph(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证双模型图中发布版本保留首个训练模型及其预测路径。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     await _seed_ledger(app_client, db_session, "serving-path-data")
     graph = _graph(None)
     graph["nodes"].extend(

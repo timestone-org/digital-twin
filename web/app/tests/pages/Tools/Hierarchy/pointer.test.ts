@@ -16,6 +16,12 @@ afterEach(() => {
   useToast().clear()
   vi.restoreAllMocks()
 })
+/**
+ * 构造指针按下事件。
+ * @param x 指针横坐标。
+ * @param y 指针纵坐标。
+ * @param options 额外事件选项。
+ */
 const event = (x: number, y: number, options: PointerEventInit = {}) =>
   new PointerEvent('pointerdown', {
     clientX: x,
@@ -24,6 +30,10 @@ const event = (x: number, y: number, options: PointerEventInit = {}) =>
     button: 0,
     ...options,
   })
+/**
+ * 创建画布指针测试上下文。
+ * @param edit 是否允许编辑。
+ */
 function setup(edit = true) {
   return harness(() => {
     const editor = useHierarchyDocument()
@@ -47,6 +57,7 @@ function setup(edit = true) {
     }
   })
 }
+/** 创建用于测量的画布容器元素。 */
 function documentElement() {
   const frame = document.createElement('div')
   document.body.append(frame)
@@ -57,6 +68,7 @@ function documentElement() {
   frame.releasePointerCapture = vi.fn()
   return frame
 }
+/** 验证拖动结束提交并支持多选与辅助线。 */
 it('拖动只在结束时提交一次，并支持多选和辅助线', () => {
   const {
     state: { editor, pointer, frame },
@@ -89,6 +101,7 @@ it('拖动只在结束时提交一次，并支持多选和辅助线', () => {
   frame.remove()
   wrapper.unmount()
 })
+/** 验证框选、平移以及点击和拖拽连线行为。 */
 it('框选和平移独立于节点编辑，支持点击及拖拽连线', () => {
   const {
     state: { editor, pointer, frame },
@@ -126,6 +139,7 @@ it('框选和平移独立于节点编辑，支持点击及拖拽连线', () => {
   frame.remove()
   wrapper.unmount()
 })
+/** 验证只读限制、坐标换算与视口适应边界。 */
 it('只读不能移动和连接，坐标换算与适应全部有明确边界', () => {
   const {
     state: { editor, pointer, frame },
@@ -160,6 +174,7 @@ it('只读不能移动和连接，坐标换算与适应全部有明确边界', (
   frame.remove()
   wrapper.unmount()
 })
+/** 验证内容过大时视口缩放保持最小可读比例并居中对齐。 */
 it('⚠ 适应全部不缩到看不清：内容太大时停在 40%，顶端对齐、水平居中', () => {
   const nodes = Array.from({ length: 40 }, (_, index) => ({
     id: `n${index}`,

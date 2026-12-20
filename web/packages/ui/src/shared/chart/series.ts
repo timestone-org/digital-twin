@@ -1,19 +1,16 @@
-/**
- * @fileoverview 折线图的取值契约：一条系列 = 一个量的时序。
- * `axis` 是 Y 轴分组键，同键共用一条轴——组件不认识任何业务分组，
- * 分组由调用方按自己的指标目录给。
- */
+/** @fileoverview 折线图时序数据契约与坐标轴分组工具。 */
 
-/** 一个采样点。`null` 是断档，不是 0。 */
+/** 单个采样点，null 表示数据缺失断档。 */
 export type DtChartPoint = readonly [isoTs: string, value: number | null]
 
+/** 折线图单条时序系列定义。 */
 export interface DtChartSeries {
-  /** 系列标识，落成 echarts 的实例内 id。 */
+  /** 系列唯一标识。 */
   key: string
   name: string
-  /** 量纲，进 tooltip 与所属 Y 轴的轴名。 */
+  /** 量纲单位。 */
   unit: string
-  /** Y 轴分组键。首次出现的顺序决定这条轴挂左还是挂右。 */
+  /** Y 轴分组键，同键共用同一坐标轴。 */
   axis: string
   decimals?: number | undefined
   points: readonly DtChartPoint[]

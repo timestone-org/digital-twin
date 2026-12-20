@@ -1,6 +1,6 @@
-"""开机事件面的读侧：事件列表、批次摘要与组合覆盖度。
+"""开机事件查询服务，提供事件列表、批次摘要与组合覆盖度查询。
 
-写侧与生命周期在 `ac_startup_service.py`。口径见 docs/AC_STARTUP_DESIGN.md §7。
+写侧与生命周期见 `ac_startup_service.py`，口径见 docs/AC_STARTUP_DESIGN.md §7。
 """
 
 import uuid
@@ -56,11 +56,8 @@ from platform_server.apps.hvac.startups import (
     SHARD_STATUS_DONE,
 )
 
-# 游标里锚点字段的名字，客户端不许解析
-CURSOR_TIME_FIELD = "before"
-# 批次页问外库数据跨度的预算。⚠ 远小于前端 20 s 的请求预算：外库连不上时
-# 登录与查询超时加起来正好 20 s，不另设上限整页就跟着等到前端先放弃
-SOURCE_RANGE_BUDGET_S = 3.0
+CURSOR_TIME_FIELD = "before"  # 游标锚点时间字段名
+SOURCE_RANGE_BUDGET_S = 3.0  # 查询外部数据范围超时预算（秒）
 
 
 async def list_episodes(
@@ -70,10 +67,8 @@ async def list_episodes(
     cursor: CursorParams,
     filters: EpisodePage,
 ) -> CursorPage[StartupEpisodeOut]:
-    """当前批次里的开机事件，最新的在前，游标翻页。
+    """分页查询房间当前批次的开机事件。
 
-    ⚠ 房间还没有当前批次是**合法的空状态**而不是错误：抽取还没跑过的房间，
-    页面该显示「还没算过」，而不是一个红色的 404。
     Args: session, room_id, cursor, filters。
     """
     await _require_room(session, room_id)
@@ -104,12 +99,7 @@ async def list_episodes(
 
 
 def parse_filters(outcome: str | None, running_set: str | None) -> EpisodePage:
-    """把两个 query 参数收成过滤条件；取值不在目录内直接 422。
-
-    ⚠ 组合按 serial 升序归一：入参写成什么顺序都对得上库里那份排好序的数组，
-    否则「K12,K11」会一条都查不到而看起来像没有数据。
-    Args: outcome, running_set。
-    """
+    """解析并校验开机事件筛选参数。Args: outcome, running_set。"""
     if outcome is not None and outcome not in OUTCOMES:
         raise _rejected("outcome", "结果取值不在目录内")
     serials = _parse_serials(running_set)
@@ -117,6 +107,7 @@ def parse_filters(outcome: str | None, running_set: str | None) -> EpisodePage:
 
 
 def _parse_serials(raw: str | None) -> tuple[str, ...] | None:
+    """解析并规范化运行组合序列号参数。Args: raw。"""
     if raw is None:
         return None
     serials = [item.strip() for item in raw.split(",") if item.strip()]
@@ -128,6 +119,7 @@ def _parse_serials(raw: str | None) -> tuple[str, ...] | None:
 
 
 def _rejected(field: str, message: str) -> ValidationFailed:
+    """构造筛选参数校验失败异常。Args: field, message。"""
     return ValidationFailed(
         message,
         details=(
@@ -137,11 +129,7 @@ def _rejected(field: str, message: str) -> ValidationFailed:
 
 
 def _anchor_of(after: str | None) -> datetime | None:
-    """游标解回锚点时刻；首页没有锚点。
-
-    ⚠ 游标是客户端可以随手改的入参，任何一条解析失败的路径漏成异常就是 500。
-    Args: after。
-    """
+    """从游标字符串解析锚点时刻。Args: after。"""
     if after is None:
         return None
     payload = decode_cursor(after)
@@ -167,7 +155,7 @@ def _to_page(
     configuration: RoomConfiguration | None = None,
     assessment: ColdStartAssessment | None = None,
 ) -> CursorPage[StartupEpisodeOut]:
-    """多取的那一行只用来判断还有没有下一页。
+    """将事件行列表封装为游标分页结果。
 
     Args: rows, limit, excluded, configuration, assessment。
     """
@@ -196,7 +184,7 @@ def _to_episode(
     configuration: RoomConfiguration | None = None,
     assessment: ColdStartAssessment | None = None,
 ) -> StartupEpisodeOut:
-    """事件行 → 对外模型，顺带套上人工排除。
+    """将事件行转换为对外响应模型。
 
     Args: row, excluded, configuration, assessment。
     """
@@ -236,7 +224,7 @@ async def list_batches(
     rules: ExtractionRules,
     should_include_source_range: bool = True,
 ) -> StartupBatchesOut:
-    """批次列表、当前批次、组合覆盖度、数据范围与「该不该重算」。
+    """查询房间批次列表、当前批次及组合覆盖度。
 
     Args: sessions, reader, room_id, rules, should_include_source_range。
     """
@@ -277,10 +265,7 @@ async def list_batches(
 async def _coverage(
     session: AsyncSession, current: AcStartupBatch | None
 ) -> list[CombinationCoverageOut]:
-    """当前批次里每个运行组合攒了多少条可用样本。
-
-    Args: session, current。
-    """
+    """统计当前批次中各运行组合的可用样本数。Args: session, current。"""
     if current is None:
         return []
     assessment = legacy_startup_assessment(
@@ -298,12 +283,7 @@ async def _coverage(
 async def _to_batch(
     session: AsyncSession, row: AcStartupBatch
 ) -> StartupBatchOut:
-    """批次行 → 对外模型。进度由分片行数出来，不信批次上的计数器。
-
-    ⚠ 计数器可能落后：最后一片刚落库、批次还没收尾时，页面该看到 3/3 而不是
-    2/3，否则进度条会停在 99% 不动。
-    Args: session, row。
-    """
+    """将批次行转换为对外摘要模型。Args: session, row。"""
     counts = await ac_startup_shard_crud.count_by_status(session, row.id)
     return StartupBatchOut(
         id=row.id,
@@ -323,5 +303,6 @@ async def _to_batch(
 
 
 async def _require_room(session: AsyncSession, room_id: uuid.UUID) -> None:
+    """校验房间存在，不存在时抛出未找到异常。Args: session, room_id。"""
     if await room_crud.get(session, room_id) is None:
         raise RoomNotFound("房间不存在")

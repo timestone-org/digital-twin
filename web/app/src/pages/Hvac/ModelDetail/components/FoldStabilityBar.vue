@@ -1,23 +1,18 @@
 <script setup lang="ts">
-/**
- * @fileoverview 按折稳定性：每一折的热行 MAE 各一根条。
- *
- * 做一行数字加几根条而不是分面小图：这块只回答「模型在时间上稳不稳」一个问题，
- * 五张各带坐标系的散点要占掉半屏。真要下钻某一折，⑥ 表有 `fold` 列。
- */
+/** @fileoverview 展示各验证折非零时长样本的平均绝对误差稳定性对比。 */
 import { computed } from 'vue'
 import { DtHelpTip, DtProgress } from '@dt/ui'
 
 import { formatMinutes } from '@/features/hvac/modelView'
 import type { FoldStat } from '../scripts/foldStats'
 
+// 按折稳定性指标说明文案
 const FOLD_HELP =
   '按开机时间将样本分段，分别计算每个验证段中实际达标时长大于零的样本的平均绝对误差（MAE）。' +
   '若某段误差明显偏大，可结合该时段的工况进一步核查。'
 
 const props = defineProps<{ stats: readonly FoldStat[] }>()
 
-/** 条长按各折 hotMae 对最大值归一。 */
 const top = computed(() =>
   Math.max(1, ...props.stats.map((stat) => stat.hotMae ?? 0)),
 )

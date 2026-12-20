@@ -1,6 +1,7 @@
-/** @fileoverview 底座表面的同心刻度光环与径向渐隐地网。 */
+/** @fileoverview 底座表面网格构建工具，提供同心刻度光环与径向渐隐地网。 */
 import * as THREE from 'three'
 
+// 底座平面顶点着色器源码
 const VERTEX = `
 varying vec2 vPlane;
 void main() {
@@ -9,6 +10,7 @@ void main() {
 }
 `
 
+// 同心刻度光环片元覆盖率函数源码
 const RING = `
 float coverage(vec2 p) {
   float radius = length(p);
@@ -27,6 +29,7 @@ float coverage(vec2 p) {
 }
 `
 
+// 径向渐隐地网片元覆盖率函数源码
 const GRID = `
 float lines(vec2 cell) {
   vec2 width = max(fwidth(cell), vec2(0.0001));
@@ -41,6 +44,12 @@ float coverage(vec2 p) {
 }
 `
 
+/**
+ * 使用指定几何体、颜色与图案片段构建底座表面网格。
+ * @param geometry 平面几何体
+ * @param color 图案基础颜色
+ * @param pattern 覆盖率着色器代码片段
+ */
 function surface(
   geometry: THREE.BufferGeometry,
   color: THREE.Color,
@@ -69,14 +78,20 @@ function surface(
   return mesh
 }
 
-/** 同心光轨与分度刻线共用一圈几何。 */
+/**
+ * 创建底座外圈同心刻度光环网格。
+ * @param color 光环颜色
+ */
 export function createPedestalRing(color: THREE.Color): THREE.Mesh {
   const ring = surface(new THREE.RingGeometry(0.88, 1, 128), color, RING)
   ring.name = 'twin-pedestal-ring'
   return ring
 }
 
-/** 地网在光圈内淡出，缩小时先滤掉过密的细格。 */
+/**
+ * 创建底座内部径向渐隐地网网格。
+ * @param color 地网颜色
+ */
 export function createPedestalGrid(color: THREE.Color): THREE.Mesh {
   const grid = surface(new THREE.CircleGeometry(1, 96), color, GRID)
   grid.name = 'twin-pedestal-grid'

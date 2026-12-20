@@ -75,6 +75,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 挂载结构优化弹窗测试组件。
+ * @param model 待优化的模型实例，为空时表示弹窗关闭
+ */
 function open(model: ModelingInstance | null = instance): VueWrapper {
   const wrapper = mount(OptimizeDialog, {
     props: { instance: model },
@@ -83,16 +87,26 @@ function open(model: ModelingInstance | null = instance): VueWrapper {
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 按按钮文案查找弹窗内的按钮。
+ * @param wrapper 组件包装器
+ * @param text 目标按钮文案
+ */
 function button(wrapper: VueWrapper, text = '创建并进入流程图') {
   const match = wrapper.findAll('button').find((item) => item.text() === text)
   if (!match) throw new Error(`没有按钮：${text}`)
   return match
 }
+/**
+ * 填写有效的流水线设计名称、编码与说明。
+ * @param wrapper 组件包装器
+ */
 async function fill(wrapper: VueWrapper): Promise<void> {
   await wrapper.findAll('input')[0]?.setValue('  节能优化设计  ')
   await wrapper.findAll('input')[1]?.setValue('Energy.optimized-1')
   await wrapper.get('textarea').setValue('新的优化目标')
 }
+/** 创建可由测试手动完成的异步占位对象。 */
 function deferred<Value>() {
   let complete: ((value: Value) => void) | undefined
   const promise = new Promise<Value>((resolve) => {
@@ -100,6 +114,10 @@ function deferred<Value>() {
   })
   return {
     promise,
+    /**
+     * 以指定结果值完成等待中的请求。
+     * @param value 用于兑现等待请求的结果值
+     */
     finish(value: Value) {
       if (!complete) throw new Error('尚未创建等待请求')
       complete(value)
@@ -107,6 +125,7 @@ function deferred<Value>() {
   }
 }
 
+/** 校验复制保存的完整图与配置创建独立设计并跳转新画布。 */
 it('复制实例保存的完整图与配置到独立设计，再进入新画布', async () => {
   const wrapper = open()
   await fill(wrapper)
@@ -134,6 +153,7 @@ it('复制实例保存的完整图与配置到独立设计，再进入新画布'
   expect(wrapper.emitted('close')).toHaveLength(1)
 })
 
+/** 校验无效编码无法提交创建请求。 */
 it.each(['', '含空格 code', '_invalid', 'x'.repeat(65)])(
   '无效编码 %s 不能创建',
   async (code) => {
@@ -146,6 +166,7 @@ it.each(['', '含空格 code', '_invalid', 'x'.repeat(65)])(
   },
 )
 
+/** 校验空白名称禁止创建且空说明保存为空值。 */
 it('空白名称不能创建，空说明作为 null 保存', async () => {
   const wrapper = open()
   await fill(wrapper)
@@ -160,6 +181,7 @@ it('空白名称不能创建，空说明作为 null 保存', async () => {
   )
 })
 
+/** 校验读取或创建阶段失败后保留用户填写内容并支持重试。 */
 it.each(['read', 'create'])(
   '创建阶段 %s 失败后保留用户填写值',
   async (stage) => {
@@ -185,6 +207,7 @@ it.each(['read', 'create'])(
   },
 )
 
+/** 校验取消操作不会读取快照或创建流水线。 */
 it('取消不会复制或创建流水线', async () => {
   const wrapper = open()
   await button(wrapper, '取消').trigger('click')
@@ -193,6 +216,7 @@ it('取消不会复制或创建流水线', async () => {
   expect(api.createModelingPipeline).not.toHaveBeenCalled()
 })
 
+/** 校验无设计权限时不渲染创建弹窗且不发请求。 */
 it('没有设计权限时没有创建弹窗', () => {
   vi.mocked(useAuthStore().can).mockReturnValue(false)
   const wrapper = open()
@@ -200,6 +224,7 @@ it('没有设计权限时没有创建弹窗', () => {
   expect(api.getModelingPipeline).not.toHaveBeenCalled()
 })
 
+/** 校验复制期间阻止重复提交、关闭与导航并在完成后解除保护。 */
 it('复制期间不允许重复提交、关闭或切换路由，结束后解除保护', async () => {
   const pending = deferred<ModelingPipeline>()
   vi.mocked(api.getModelingPipeline).mockReturnValue(pending.promise)
@@ -230,6 +255,7 @@ it('复制期间不允许重复提交、关闭或切换路由，结束后解除�
   expect(await leave(target, target, vi.fn())).toBe(true)
 })
 
+/** 校验弹窗关闭时不发请求且打开后回填模型名称与说明。 */
 it('关闭状态不发请求，打开后回填当前模型名称和说明', async () => {
   const wrapper = open(null)
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
@@ -238,6 +264,7 @@ it('关闭状态不发请求，打开后回填当前模型名称和说明', asyn
   expect(wrapper.get('textarea').element.value).toBe('原始模型说明')
 })
 
+/** 校验读取快照期间卸载或切换实例时中止后续创建与导航。 */
 it.each(['unmount', 'switch'])(
   '读快照期间 %s 不会继续创建或导航',
   async (action) => {
@@ -256,6 +283,7 @@ it.each(['unmount', 'switch'])(
   },
 )
 
+/** 校验创建请求期间关闭、切换或卸载时忽略旧响应。 */
 it.each(['close', 'switch', 'unmount'])(
   '创建期间 %s 后忽略旧创建结果',
   async (action) => {

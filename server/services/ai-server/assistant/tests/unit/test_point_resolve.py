@@ -1,9 +1,4 @@
-"""批量把 node_key 换成人话。
-
-守的是「认不出的进 unknown 而不是给一条空记录」：空记录会被模型读成
-「这个点位存在、只是没名字」，于是它不再怀疑这一行绑错了。
-另外两条是预算：一次最多 50 个，且 50 个不许一个接一个地串行发出去。
-"""
+"""验证批量点位标识解析的去重、并发上限、截断提示与未知项归类契约。"""
 
 import asyncio
 import uuid
@@ -17,18 +12,26 @@ from ai_assistant.apps.chat.services.tools.points.resolve import (
 )
 from ai_assistant.upstream import PlatformClient
 
-HEADERS = {"X-Auth-User-Id": "u1", "X-Auth-Sig": "s1"}
-SOURCE_ID = str(uuid.uuid4())
-OTHER_SOURCE_ID = str(uuid.uuid4())
+HEADERS = {"X-Auth-User-Id": "u1", "X-Auth-Sig": "s1"}  # 测试用认证请求头
+SOURCE_ID = str(uuid.uuid4())  # 主测试数据源标识
+OTHER_SOURCE_ID = str(uuid.uuid4())  # 未列出的测试数据源标识
 
 
 def _envelope(data: object) -> httpx.Response:
+    """构造平台统一成功响应信封。
+
+    Args: data。
+    """
     return httpx.Response(
         200, json={"code": 0, "message": "ok", "trace_id": "t", "data": data}
     )
 
 
 def _point(code: str, name: str, source_id: str = SOURCE_ID) -> object:
+    """构造模拟点位记录字典。
+
+    Args: code, name, source_id。
+    """
     return {
         "node_key": f"{source_id}:{code}",
         "source_id": source_id,
@@ -40,13 +43,13 @@ def _point(code: str, name: str, source_id: str = SOURCE_ID) -> object:
 
 
 class _Platform:
-    """假的业务面：认得 code 的就给那一条，认不得的给空页。
-
-    ⚠ 顺手记下并发峰值：这一层的用例要证明 50 个 key 不是串行发出去的。
-    """
+    """提供可控点位检索响应并记录并发峰值的模拟平台。"""
 
     def __init__(self, known: dict[str, str]) -> None:
-        """Args: known（code → 名字）。"""
+        """初始化模拟平台及其已知点位映射。
+
+        Args: known。
+        """
         self.known = known
         self.sources: list[object] = [{"id": SOURCE_ID, "name": "1 号机组 PLC"}]
         self.paths: list[str] = []
@@ -54,10 +57,13 @@ class _Platform:
         self.peak = 0
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
+        """处理模拟平台请求并统计并发度与请求路径。
+
+        Args: request。
+        """
         self.paths.append(request.url.path)
         self.in_flight += 1
         self.peak = max(self.peak, self.in_flight)
-        # 让出一次，别的请求才有机会在同一时刻进来
         await asyncio.sleep(0)
         self.in_flight -= 1
         if request.url.path.endswith("collect-sources"):
@@ -72,16 +78,25 @@ class _Platform:
 
 
 def _client(platform: _Platform) -> PlatformClient:
+    """构造连接到模拟平台的测试客户端。
+
+    Args: platform。
+    """
     client = PlatformClient(base_url="http://platform.test", timeout_s=5)
     client.use_transport(httpx.MockTransport(platform.handle))
     return client
 
 
 def _key(code: str, source_id: str = SOURCE_ID) -> str:
+    """拼接数据源与编码形成点位标识。
+
+    Args: code, source_id。
+    """
     return f"{source_id}:{code}"
 
 
 async def test_a_batch_comes_back_as_names_units_and_a_source() -> None:
+    """验证合法点位标识解析后返回完整名称、单位与数据源信息。"""
     platform = _Platform({"K1_TMT_OUT_T_PI": "1号机组出口温度"})
 
     body = await resolve_points(
@@ -102,7 +117,7 @@ async def test_a_batch_comes_back_as_names_units_and_a_source() -> None:
 
 
 async def test_a_key_the_library_never_heard_of_goes_to_unknown() -> None:
-    """空记录会被读成「这个点位存在、只是没名字」，于是它不再怀疑绑错了。"""
+    """验证平台中不存在的点位标识被归入 unknown 列表。"""
     platform = _Platform({"K1_REAL": "真的有这个"})
 
     body = await resolve_points(
@@ -114,7 +129,7 @@ async def test_a_key_the_library_never_heard_of_goes_to_unknown() -> None:
 
 
 async def test_a_key_nobody_can_parse_does_not_sink_the_whole_batch() -> None:
-    """一批里混进一个写歪的串是常事，为它整批失败反而更难查。"""
+    """验证非法格式标识直接归入 unknown 且不影响同批合法项。"""
     platform = _Platform({"K1_REAL": "真的有这个"})
 
     body = await resolve_points(
@@ -123,12 +138,11 @@ async def test_a_key_nobody_can_parse_does_not_sink_the_whole_batch() -> None:
 
     assert body["unknown"] == ["随手写的"]
     assert len(body["points"]) == 1
-    # 读不懂的串一次都不许打上游：那边回的是一条含糊的 422
     assert sum(1 for one in platform.paths if "collect-points" in one) == 1
 
 
 async def test_too_many_keys_are_cut_and_the_note_says_it_out_loud() -> None:
-    """悄悄截断会让模型把「剩下那些不存在」当成结论。"""
+    """验证超出上限时截断请求并在说明中标明总数与上限。"""
     platform = _Platform({f"C{index}": f"点位{index}" for index in range(60)})
 
     body = await resolve_points(
@@ -141,7 +155,7 @@ async def test_too_many_keys_are_cut_and_the_note_says_it_out_loud() -> None:
 
 
 async def test_the_same_key_twice_costs_one_round_trip() -> None:
-    """一屏绑定里同一个点位常出现在好几行，不去重就白花名额。"""
+    """验证重复传入同一标识仅发起一次上游查询。"""
     platform = _Platform({"K1_REAL": "真的有这个"})
 
     body = await resolve_points(
@@ -153,7 +167,7 @@ async def test_the_same_key_twice_costs_one_round_trip() -> None:
 
 
 async def test_a_full_batch_goes_out_concurrently_not_one_by_one() -> None:
-    """串行 50 次往返会让一次工具调用等上十几秒。"""
+    """验证批量解析并发执行且并发度不超过规定上限。"""
     platform = _Platform({f"C{index}": f"点位{index}" for index in range(50)})
 
     await resolve_points(
@@ -161,11 +175,11 @@ async def test_a_full_batch_goes_out_concurrently_not_one_by_one() -> None:
     )
 
     assert platform.peak > 1
-    # 也不许一次全压过去：上游那侧的点位检索是顺序扫描
     assert platform.peak <= MAX_IN_FLIGHT
 
 
 async def test_nothing_asked_touches_nothing_upstream() -> None:
+    """验证未提供点位标识时不发起任何上游请求并返回提示。"""
     platform = _Platform({})
 
     body = await resolve_points(_client(platform), HEADERS, None)
@@ -175,7 +189,7 @@ async def test_nothing_asked_touches_nothing_upstream() -> None:
 
 
 async def test_an_all_unknown_batch_skips_the_source_lookup() -> None:
-    """一个都没认出来时，源清单那一次往返是白发的。"""
+    """验证全部点位均未命中时跳过数据源列表查询。"""
     platform = _Platform({})
 
     await resolve_points(_client(platform), HEADERS, [_key("K1_GHOST")])
@@ -184,7 +198,7 @@ async def test_an_all_unknown_batch_skips_the_source_lookup() -> None:
 
 
 async def test_a_point_from_an_unlisted_source_still_comes_back() -> None:
-    """源清单里没有它时 `source_name` 留空，但这一条本身仍然是认出来了的。"""
+    """验证点位所属数据源不在清单中时仍返回点位信息且源名为空。"""
     platform = _Platform({"K9_X": "别处的点位"})
 
     body = await resolve_points(
@@ -199,7 +213,7 @@ async def test_a_point_from_an_unlisted_source_still_comes_back() -> None:
 
 
 async def test_a_junk_row_in_the_source_list_does_not_sink_the_answer() -> None:
-    """上游多一格少一格是常事，认不出的源只是少一个名字，不是整批失败。"""
+    """验证数据源列表含异常项时不影响点位解析结果返回。"""
     platform = _Platform({"K1_REAL": "真的有这个"})
     platform.sources = ["这不是一行", {"id": SOURCE_ID}]
 

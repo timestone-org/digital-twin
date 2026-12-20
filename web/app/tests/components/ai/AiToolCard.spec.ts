@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：一步做了什么要看得见——失败要与成功一眼分得开，
- * 入参与产出要展得开，截图要画出来。
- *
- * 只有一句标题的话，用户看到的是「助手做了几件事然后给了个奇怪的答复」，
- * 而看不出中间哪一步没成、也看不出它到底把什么写进去了。
+ * @fileoverview 工具步骤卡组件测试：验证步骤说明、终态区分、失败原因、参数与结果展开、安全渲染及截图展示。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -12,8 +8,12 @@ import { DtIcon } from '@dt/ui'
 import AiToolCard from '@/components/ai/AiToolCard.vue'
 import type { RunnerStep } from '@/features/ai/turnRunner'
 
-const SHOT = 'data:image/png;base64,iVBORw0KGgo='
+const SHOT = 'data:image/png;base64,iVBORw0KGgo=' // 测试用截图数据
 
+/**
+ * 构造测试用步骤记录对象。
+ * @param overrides 需要覆盖的字段
+ */
 function step(overrides: Partial<RunnerStep> = {}): RunnerStep {
   return {
     kind: 'model',
@@ -25,12 +25,15 @@ function step(overrides: Partial<RunnerStep> = {}): RunnerStep {
   }
 }
 
+/** 验证步骤卡的基础展示、详情展开与安全渲染。 */
 describe('步骤卡', () => {
+  /** 验证步骤卡展示步骤标题说明。 */
   it('摆出这一步的说明', () => {
     const wrapper = mount(AiToolCard, { props: { step: step() } })
     expect(wrapper.text()).toContain('想了想')
   })
 
+  /** 验证失败步骤带有失败样式标记。 */
   it('失败的一步带上失败标记', () => {
     const wrapper = mount(AiToolCard, {
       props: { step: step({ state: 'failed' }) },
@@ -38,6 +41,7 @@ describe('步骤卡', () => {
     expect(wrapper.find('.ai-step--failed').exists()).toBe(true)
   })
 
+  /** 验证失败步骤展示错误信息。 */
   it('失败原因摆在下面一行，不藏起来', () => {
     const wrapper = mount(AiToolCard, {
       props: { step: step({ state: 'failed', error: '这个槽不存在' }) },
@@ -45,6 +49,7 @@ describe('步骤卡', () => {
     expect(wrapper.text()).toContain('这个槽不存在')
   })
 
+  /** 验证等待页面执行的步骤不按失败展示。 */
   it('等页面执行的那一步不是失败', () => {
     const wrapper = mount(AiToolCard, {
       props: { step: step({ kind: 'client_tool', state: 'awaiting_client' }) },
@@ -53,6 +58,7 @@ describe('步骤卡', () => {
     expect(wrapper.text()).toContain('等页面执行')
   })
 
+  /** 验证未知步骤类型仍正常渲染标题。 */
   it('认不出的种类也照样渲染，不留空行', () => {
     const wrapper = mount(AiToolCard, {
       props: { step: step({ kind: 'something-new', title: '新花样' }) },
@@ -60,12 +66,13 @@ describe('步骤卡', () => {
     expect(wrapper.text()).toContain('新花样')
   })
 
+  /** 验证无详情内容时禁用展开按钮。 */
   it('没东西可展开时那一行是禁用的', () => {
-    // 不禁用的话，点上去什么都不发生——而用户会以为自己点错了地方
     const wrapper = mount(AiToolCard, { props: { step: step() } })
     expect(wrapper.get('.ai-step__head').attributes('disabled')).toBeDefined()
   })
 
+  /** 验证展开后展示步骤入参与输出结果。 */
   it('展开之后看得见入参与产出', async () => {
     const wrapper = mount(AiToolCard, {
       props: {
@@ -82,6 +89,7 @@ describe('步骤卡', () => {
     expect(wrapper.text()).toContain('命中 3 条')
   })
 
+  /** 验证折叠态展示摘要且展开旧 JSON 时展示表格与分页信息。 */
   it('折叠时展示简短概要，展开旧 JSON 时显示表格与分页信息', async () => {
     const wrapper = mount(AiToolCard, {
       props: {
@@ -108,6 +116,7 @@ describe('步骤卡', () => {
     expect(wrapper.find('table').exists()).toBe(false)
   })
 
+  /** 验证紧凑文本渲染为列表并按纯文本转义危险内容。 */
   it('新紧凑文本渲染为列表，危险内容只显示文字', async () => {
     const wrapper = mount(AiToolCard, {
       props: {
@@ -124,6 +133,7 @@ describe('步骤卡', () => {
     expect(wrapper.text()).toContain('<img src=x')
   })
 
+  /** 验证旧 JSON 中的编码与格式标记按原文显示。 */
   it('旧 JSON 中的点位编码与名称标记按原文显示', async () => {
     const wrapper = mount(AiToolCard, {
       props: {
@@ -136,6 +146,7 @@ describe('步骤卡', () => {
     expect(wrapper.find('strong').exists()).toBe(false)
   })
 
+  /** 验证完整展示载体优先于截断预览并保持安全渲染。 */
   it('完整来源的展示载体优先于原始截断预览，并沿用安全渲染', async () => {
     const wrapper = mount(AiToolCard, {
       props: {
@@ -155,6 +166,7 @@ describe('步骤卡', () => {
     expect(wrapper.text()).not.toContain('原始预览已截断')
   })
 
+  /** 验证步骤截图以缩略图呈现且不输出原始编码文本。 */
   it('截图画成缩略图，不是一坨 base64', async () => {
     const wrapper = mount(AiToolCard, {
       props: {
@@ -167,10 +179,10 @@ describe('步骤卡', () => {
     })
     await wrapper.get('.ai-step__head').trigger('click')
     expect(wrapper.get('.ai-step__shot-btn img').attributes('src')).toBe(SHOT)
-    // 原样打印的话，几十万字符会把整条时间线冲垮
     expect(wrapper.text()).not.toContain('base64')
   })
 
+  /** 验证截图已释放时展示提示文案且不渲染缩略图按钮。 */
   it('图被释放掉的那一步说一句人话', async () => {
     const wrapper = mount(AiToolCard, {
       props: { step: step({ kind: 'client_tool', isImageDropped: true }) },
@@ -181,7 +193,9 @@ describe('步骤卡', () => {
   })
 })
 
+/** 验证步骤卡对停止与未确认终态的视觉标记。 */
 describe('步骤卡终态标记', () => {
+  /** 验证中止与取消状态显示已停止且不显示成功标记。 */
   it.each(['aborted', 'cancelled'])('%s明确停止且不能显示成功勾号', (state) => {
     const wrapper = mount(AiToolCard, {
       props: { step: step({ state, title: '工具停下了' }) },
@@ -192,6 +206,7 @@ describe('步骤卡终态标记', () => {
     ).not.toContain('check')
     expect(wrapper.find('.ai-step--stopped').exists()).toBe(true)
   })
+  /** 验证未知状态显示未确认且不显示成功标记。 */
   it.each(['unknown', 'new-state'])(
     '%s明确未确认且不能显示成功勾号',
     (state) => {
@@ -204,6 +219,7 @@ describe('步骤卡终态标记', () => {
   )
 })
 
+/** 验证仅成功终态显示勾号而运行中显示执行提示。 */
 it('只有成功终态显示勾号，运行中的步骤保持执行提示', () => {
   const succeeded = mount(AiToolCard, { props: { step: step() } })
   expect(

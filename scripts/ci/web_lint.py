@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ci.sharding import split_tests
 
+# 参与 ESLint 分片的文件扩展名
 LINT_TYPES = frozenset({".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".vue"})
 
 

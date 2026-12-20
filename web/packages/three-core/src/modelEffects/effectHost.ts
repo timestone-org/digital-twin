@@ -1,7 +1,4 @@
-/**
- * @fileoverview 模型特效异步装载宿主：纯 TS 生命周期托管，仅在特效启用时按需动态加载
- * Three.js 特效运行时，使未启用模型特效的场景不承担特效着色器与粒子包体积。
- */
+/** @fileoverview 模型特效异步装载宿主，负责按需加载、切换与销毁模型特效运行时。 */
 import type { TwinModelEffect, TwinModelEffectValues } from '@dt/twin-config'
 import type * as THREE from 'three'
 
@@ -15,15 +12,15 @@ import type {
 } from './runtime'
 import type { ModelEffectPackage } from './schema'
 
+/** 模型特效宿主状态回调钩子。 */
 export interface ModelEffectHostHooks {
+  /** 诊断信息列表变更回调。 */
   onDiagnosticsChange?: (diagnostics: readonly EffectPluginDiagnostic[]) => void
+  /** 错误消息变更回调。 */
   onError?: (message: string | null) => void
 }
 
-/**
- * 异步拉取与生命周期托管器：供运行态场景、编辑视口与素材预览共用。
- * ⚠ 快速切换特效或卸载时通过递增序号 + AbortController 防止晚回来的结果挂到旧模型上。
- */
+/** 管理模型特效包的拉取、挂载、状态同步与销毁生命周期。 */
 export class ModelEffectHost {
   private runtime: ModelEffectRuntime | null = null
   private modelRoot: THREE.Object3D | null = null
@@ -35,6 +32,12 @@ export class ModelEffectHost {
   private overrides: ModelEffectUserOverrides = {}
   private lastScenarioKey = ''
 
+  /**
+   * 初始化模型特效宿主并注册状态回调。
+   * @param onPackageChange 特效包变更回调
+   * @param onScenarioChange 自动工况变更回调
+   * @param hooks 诊断与错误回调集合
+   */
   constructor(
     private readonly onPackageChange?: (pkg: ModelEffectPackage | null) => void,
     private readonly onScenarioChange?: (
@@ -58,6 +61,7 @@ export class ModelEffectHost {
     return this.runtime?.pluginDiagnostics() ?? []
   }
 
+  /** 若自动工况发生变化则触发回调通知。 */
   private emitScenarioIfChanged(): void {
     const cur = this.runtime?.activeScenario() ?? null
     const nextKey = cur?.key ?? ''
@@ -81,11 +85,19 @@ export class ModelEffectHost {
     this.hooks?.onError?.(null)
   }
 
+  /** 清理当前运行中的特效并在已激活时重置宿主状态。 */
   private resetIfActive(): void {
     if (this.loadedUrl !== '' || this.runtime !== null) this.clear()
   }
 
-  /** 同步模型根、配置与实时变量；URL 变化时异步拉取特效 JSON 并按需装载运行时。 */
+  /**
+   * 同步模型节点、特效配置与实时变量状态。
+   * @param modelRoot 模型根节点
+   * @param assetRef 资源引用标识
+   * @param config 模型特效配置
+   * @param values 实时变量键值表
+   * @param overrides 用户手动覆盖项
+   */
   sync(
     modelRoot: THREE.Object3D | null,
     assetRef: string,
@@ -113,7 +125,13 @@ export class ModelEffectHost {
     if (modelRoot !== null) void this.fetchAndMount(url, modelRoot)
   }
 
-  /** 按明确 URL 直接挂载特效包（素材详情页预览专用）。 */
+  /**
+   * 按指定地址直接拉取并挂载特效包。
+   * @param modelRoot 模型根节点
+   * @param url 特效包地址
+   * @param config 模型特效配置
+   * @param overrides 用户手动覆盖项
+   */
   loadFromUrl(
     modelRoot: THREE.Object3D | null,
     url: string,
@@ -139,6 +157,10 @@ export class ModelEffectHost {
     void this.fetchAndMount(url, modelRoot)
   }
 
+  /**
+   * 终止失效运行时并上报错误信息。
+   * @param message 错误说明
+   */
   private failRuntime(message: string): void {
     this.loadedUrl = ''
     this.lastScenarioKey = ''
@@ -150,7 +172,13 @@ export class ModelEffectHost {
     this.hooks?.onError?.(message)
   }
 
-  /** 直接从内存 JSON 定义挂载特效包（素材库可视化编辑器实时预览专用）。 */
+  /**
+   * 从内存定义对象直接解析并挂载特效包。
+   * @param modelRoot 模型根节点
+   * @param rawDefinition 原始特效包定义
+   * @param config 模型特效配置
+   * @param overrides 用户手动覆盖项
+   */
   async loadFromDefinition(
     modelRoot: THREE.Object3D | null,
     rawDefinition: unknown,
@@ -187,6 +215,11 @@ export class ModelEffectHost {
     }
   }
 
+  /**
+   * 异步拉取远程特效包并挂载到目标模型。
+   * @param url 特效包地址
+   * @param modelRoot 模型根节点
+   */
   private async fetchAndMount(
     url: string,
     modelRoot: THREE.Object3D,
@@ -226,6 +259,12 @@ export class ModelEffectHost {
     }
   }
 
+  /**
+   * 使用解析后的特效包创建并绑定新的运行时实例。
+   * @param RuntimeCtor 运行时构造器
+   * @param modelRoot 模型根节点
+   * @param pkg 特效包定义
+   */
   private mountPackage(
     RuntimeCtor: typeof ModelEffectRuntime,
     modelRoot: THREE.Object3D,
@@ -250,12 +289,19 @@ export class ModelEffectHost {
     this.onScenarioChange?.(initial)
   }
 
-  /** 就地更新整套特效坐标容器的变换。 */
+  /**
+   * 更新整套特效坐标容器的变换参数。
+   * @param ct 坐标变换参数
+   */
   setCoordTransform(ct: StageCoordTransform): void {
     this.runtime?.setCoordTransform(ct)
   }
 
-  /** 就地热更新指定插件槽位配置；运行时未就绪或槽位缺失返回 false。 */
+  /**
+   * 热更新指定插件槽位的配置。
+   * @param slotKey 插件槽位键名
+   * @param config 新配置对象
+   */
   applySlotConfig(
     slotKey: string,
     config: Readonly<Record<string, unknown>>,
@@ -263,12 +309,20 @@ export class ModelEffectHost {
     return this.runtime?.applyPluginConfig(slotKey, config) ?? false
   }
 
-  /** 就地切换指定插件槽位显隐；运行时未就绪或槽位缺失返回 false。 */
+  /**
+   * 切换指定插件槽位的可见状态。
+   * @param slotKey 插件槽位键名
+   * @param visible 是否可见
+   */
   setSlotVisible(slotKey: string, visible: boolean): boolean {
     return this.runtime?.setSlotVisible(slotKey, visible) ?? false
   }
 
-  /** 仅更新运行态变量值或本地覆盖。 */
+  /**
+   * 更新运行态变量值或本地覆盖项。
+   * @param values 实时变量键值表
+   * @param overrides 用户手动覆盖项
+   */
   setValues(
     values: TwinModelEffectValues | undefined,
     overrides?: ModelEffectUserOverrides,
@@ -281,12 +335,16 @@ export class ModelEffectHost {
     }
   }
 
-  /** 每帧推进动画。 */
+  /**
+   * 推进当前特效运行时的一帧动画。
+   * @param deltaS 帧间隔秒数
+   */
   update(deltaS: number): void {
     this.runtime?.update(deltaS)
     this.emitScenarioIfChanged()
   }
 
+  /** 释放宿主资源并解除模型引用。 */
   dispose(): void {
     this.clear()
     this.modelRoot = null

@@ -1,6 +1,6 @@
 /**
- * @fileoverview 契约：顶层分离操控覆盖层独立渲染选中框、8 向手柄、4 边抓取区、
- * 微型操控胶囊（移动把手/单手切层/锁定）与悬停/Alt 透视标签；多选与锁定时自动收敛控件。
+ * @fileoverview 验证画布分离选中覆盖层的手柄、边抓手、顶部操控胶囊、
+ * 锁定节点控件收敛以及悬停透视预览标签渲染契约。
  */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
@@ -14,6 +14,7 @@ import type { SelectedOverlayItem } from '@/pages/DashboardEditor/scripts/canvas
 
 enableAutoUnmount(afterEach)
 
+// 测试用演示模块清单
 const MANIFEST: ModuleManifest = {
   type: 'demo',
   displayName: '指标卡',
@@ -26,10 +27,16 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: { template: '<i />' } }),
 }
 
+/** 返回测试用默认模块清单。 */
 function getManifest(): ModuleManifest {
   return MANIFEST
 }
 
+/**
+ * 根据节点参数构建画布落位对象。
+ * @param id 节点标识
+ * @param over 需要覆盖的节点字段
+ */
 function makePlacement(id: string, over: Partial<DashboardNodePayload> = {}) {
   const item: DashboardNodePayload = {
     id,
@@ -60,6 +67,10 @@ function makePlacement(id: string, over: Partial<DashboardNodePayload> = {}) {
   return placed
 }
 
+/**
+ * 构造覆盖层选中项测试数据。
+ * @param over 需要覆盖的选中项字段
+ */
 function overlayItem(
   over: Partial<SelectedOverlayItem> = {},
 ): SelectedOverlayItem {
@@ -74,7 +85,9 @@ function overlayItem(
   }
 }
 
+/** 验证分离操控覆盖层的交互控件与透视预览。 */
 describe('CanvasSelectionOverlay', () => {
+  /** 验证单选未锁定节点渲染完整手柄、边抓手与胶囊并转发交互事件。 */
   it('单选未锁定节点出 8 向手柄、4 条边抓手与顶部操控胶囊，并正确抛拖动/缩放/切层/锁定事件', async () => {
     const item = overlayItem({
       isOccluded: true,
@@ -116,6 +129,7 @@ describe('CanvasSelectionOverlay', () => {
     expect(wrapper.emitted('toggle-lock')?.[0]).toEqual(['n1'])
   })
 
+  /** 验证锁定节点隐藏缩放与边抓手但保留解锁操作。 */
   it('锁定节点不出手柄与边抓手，仍保留顶部解锁入口', async () => {
     const item = overlayItem({ isLocked: true })
     const wrapper = mount(CanvasSelectionOverlay, {
@@ -139,6 +153,7 @@ describe('CanvasSelectionOverlay', () => {
     expect(wrapper.emitted('toggle-lock')?.[0]).toEqual(['n1'])
   })
 
+  /** 验证透视预览框展示模块名称、透视标识与叠层序号。 */
   it('悬停与 Alt X-Ray 透视预览渲染正确名称、透视标识与叠层计数', () => {
     const preview: HoverPreview = {
       placement: makePlacement('bg', { x: 0, y: 0, w: 600, h: 400 }),

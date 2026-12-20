@@ -1,7 +1,5 @@
 /**
- * @fileoverview 剪贴板契约：祖先被选中时后代不重复入板、钉位单例不入板、
- * 粘贴全量重发 id 并保住子树结构与 z 序、联动规则跟着选中集走并按新 id 重映射、
- * 两个通道按复制时刻取新的那份、localStorage 兜底防御脏数据。
+ * @fileoverview 验证编辑器剪贴板的子树构建、联动规则裁剪、双通道读写与粘贴重映射契约。
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DashboardNodePayload, InteractionRule } from '@dt/contracts'
@@ -16,6 +14,13 @@ import {
   type ClipboardPayload,
 } from '@/features/dashboard/editorClipboard'
 
+/**
+ * 构造测试用大屏节点。
+ * @param id 节点标识
+ * @param parentId 父节点标识
+ * @param moduleType 模块类型
+ * @param zIndex 同层堆叠序
+ */
 function node(
   id: string,
   parentId: string | null,
@@ -41,9 +46,15 @@ function node(
   }
 }
 
+/** 恒不将节点视为区域单例的测试谓词。 */
 const NEVER_REGION = (): boolean => false
 
-/** 一条显隐规则：`from` 点一下，`targets` 跟着显示。 */
+/**
+ * 构造点击触发的显隐联动规则。
+ * @param id 规则标识
+ * @param from 触发源节点标识
+ * @param targets 受控目标节点标识列表
+ */
 function showRule(
   id: string,
   from: string,
@@ -58,7 +69,9 @@ function showRule(
 
 afterEach(__resetClipboard)
 
+/** 验证复制载荷的去重、过滤与父先子后排序。 */
 describe('构建 payload', () => {
+  /** 验证选中祖先时整棵子树仅保留一个根入口入板。 */
   it('祖先被选中时后代不单独入板，但整棵子树都在', () => {
     const nodes = [node('a', null), node('a1', 'a'), node('a2', 'a')]
     const draft = buildClipboardPayload(nodes, ['a', 'a1'], NEVER_REGION, [])
@@ -72,6 +85,7 @@ describe('构建 payload', () => {
     ).toHaveLength(1)
   })
 
+  /** 验证区域单例被剔除且全部被过滤时返回空。 */
   it('钉位单例不参与复制；全被剔除时给 null', () => {
     const nodes = [node('h', null, 'header')]
     expect(
@@ -79,6 +93,7 @@ describe('构建 payload', () => {
     ).toBeNull()
   })
 
+  /** 验证载荷中父节点排列在子节点之前。 */
   it('父在子前，粘贴方按序就能建父引用', () => {
     const nodes = [node('a', null), node('a1', 'a'), node('a11', 'a1')]
     const draft = buildClipboardPayload(nodes, ['a'], NEVER_REGION, [])
@@ -88,9 +103,11 @@ describe('构建 payload', () => {
   })
 })
 
+/** 验证联动规则随复制节点集的保留、裁剪与丢弃计数。 */
 describe('联动规则跟着选中集走', () => {
   const nodes = [node('a', null), node('b', null), node('out', null)]
 
+  /** 验证源与目标均在复制集内的规则完整保留。 */
   it('源与目标都在复制集内的规则跟着走', () => {
     const draft = buildClipboardPayload(nodes, ['a', 'b'], NEVER_REGION, [
       showRule('r-1', 'a', ['b']),
@@ -105,6 +122,7 @@ describe('联动规则跟着选中集走', () => {
     expect(draft?.droppedRules).toBe(0)
   })
 
+  /** 验证源节点不在复制集内的规则不计入丢弃。 */
   it('源不在复制集内的规则不是这次复制的事，不算丢弃', () => {
     const draft = buildClipboardPayload(nodes, ['a'], NEVER_REGION, [
       showRule('r-1', 'out', ['a']),
@@ -113,6 +131,7 @@ describe('联动规则跟着选中集走', () => {
     expect(draft?.droppedRules).toBe(0)
   })
 
+  /** 验证目标全部落在复制集外的规则被丢弃并计数。 */
   it('目标全落在复制集外的规则整条丢弃并计数', () => {
     const draft = buildClipboardPayload(nodes, ['a'], NEVER_REGION, [
       showRule('r-1', 'a', ['out']),
@@ -121,6 +140,7 @@ describe('联动规则跟着选中集走', () => {
     expect(draft?.droppedRules).toBe(1)
   })
 
+  /** 验证部分目标在复制集内时裁剪保留有效目标。 */
   it('只有部分目标在复制集内时裁剪着带走，不整条丢', () => {
     const draft = buildClipboardPayload(nodes, ['a', 'b'], NEVER_REGION, [
       showRule('r-1', 'a', ['b', 'out']),
@@ -132,6 +152,7 @@ describe('联动规则跟着选中集走', () => {
     expect(draft?.droppedRules).toBe(0)
   })
 
+  /** 验证跨屏跳转规则的目标句柄原样保留。 */
   it('跨屏跳转的目标是大屏句柄不是节点，原样带走', () => {
     const draft = buildClipboardPayload(nodes, ['a'], NEVER_REGION, [
       {
@@ -146,7 +167,13 @@ describe('联动规则跟着选中集走', () => {
     })
   })
 
+  /** 验证弹窗打开规则按内容节点是否随行决定保留或丢弃。 */
   it('弹窗内容节点没一起复制时整条丢，一起复制时跟着走', () => {
+    /**
+     * 构造打开弹窗的测试联动规则。
+     * @param id 规则标识
+     * @param target 弹窗内容节点标识
+     */
     const openModal = (id: string, target: string): InteractionRule => ({
       id,
       source: { nodeId: 'a', event: 'click' },
@@ -168,6 +195,7 @@ describe('联动规则跟着选中集走', () => {
     })
   })
 
+  /** 验证互斥组按有效目标裁剪并在组清空时丢弃整条规则。 */
   it('互斥组里目标全出局的那组丢掉，组全没了整条丢', () => {
     const draft = buildClipboardPayload(nodes, ['a', 'b'], NEVER_REGION, [
       {
@@ -199,7 +227,9 @@ describe('联动规则跟着选中集走', () => {
   })
 })
 
+/** 验证剪贴板读写同步、粘贴偏移重置与脏数据防御。 */
 describe('读写通道', () => {
+  /** 验证写入后可读回并在重新复制时重置粘贴偏移。 */
   it('写入后可读回，且复制会把粘贴偏移归零', () => {
     const draft = buildClipboardPayload(
       [node('a', null)],
@@ -217,6 +247,7 @@ describe('读写通道', () => {
     expect(readClipboard()?.nodes).toHaveLength(1)
   })
 
+  /** 验证较新的跨标签页剪贴板数据会覆盖当前内存并重置偏移。 */
   it('别的标签页后来复制的那份更新，就换成它并把偏移归零', () => {
     const mine = buildClipboardPayload(
       [node('a', null)],
@@ -227,7 +258,6 @@ describe('读写通道', () => {
     if (mine === null) return
     writeClipboard(mine.payload)
     expect(nextPasteOffset()).toBe(16)
-    // 另一个标签页写的：同一个 key，时刻更晚
     const newer: ClipboardPayload = {
       ...mine.payload,
       stampMs: mine.payload.stampMs + 1,
@@ -238,6 +268,7 @@ describe('读写通道', () => {
     expect(nextPasteOffset()).toBe(16)
   })
 
+  /** 验证较旧的本地存储数据不会覆盖较新的内存剪贴板。 */
   it('localStorage 里那份更旧时不换，内存里的仍然算数', () => {
     const mine = buildClipboardPayload(
       [node('a', null)],
@@ -258,6 +289,7 @@ describe('读写通道', () => {
     expect(readClipboard()?.nodes).toHaveLength(1)
   })
 
+  /** 验证非法本地存储内容读取为空而非抛错。 */
   it('localStorage 里的脏数据读出来是 null 而不是崩', () => {
     localStorage.setItem('dt.editor.clipboard', '{"version":9,"nodes":[]}')
     expect(readClipboard()).toBeNull()
@@ -266,7 +298,9 @@ describe('读写通道', () => {
   })
 })
 
+/** 验证粘贴操作对节点标识、子树结构、联动规则和绑定的重映射行为。 */
 describe('粘贴', () => {
+  /** 验证粘贴时重新分配标识、保持子树关系并仅偏移根节点。 */
   it('全部重发 id、子树结构保住、根落到目标层并加偏移', () => {
     const source = [node('a', null), node('a1', 'a', 'text-block', 3)]
     const draft = buildClipboardPayload(source, ['a'], NEVER_REGION, [])
@@ -292,10 +326,10 @@ describe('粘贴', () => {
     )
     expect(pastedChild).toBeDefined()
     expect(pastedChild?.id).not.toBe('a1')
-    // 子节点坐标不吃偏移：它是原层局部值，跟着根走
     expect(pastedChild?.x).toBe(10)
   })
 
+  /** 验证跨屏粘贴时更新所属大屏并重映射联动规则与规则标识。 */
   it('粘到另一张大屏时节点认新大屏，规则按新 id 重映射并重发规则 id', () => {
     const source = [node('a', null), node('b', null)]
     const draft = buildClipboardPayload(source, ['a', 'b'], NEVER_REGION, [
@@ -321,6 +355,7 @@ describe('粘贴', () => {
     })
   })
 
+  /** 验证粘贴时为绑定重新分配标识并挂载到新节点。 */
   it('绑定也重发 id 并挂到新节点上', () => {
     const source: DashboardNodePayload[] = [
       {

@@ -1,4 +1,4 @@
-"""DOCX 的 PDF 派生：隔离 Office 子进程、校验产物并尽力落私有对象。"""
+"""验证 DOCX 转 PDF 预处理的隔离边界、安全校验与异常清理契约。"""
 
 import asyncio
 import os
@@ -27,45 +27,55 @@ from knowledge_server.apps.knowledge.services.parsing import RawItem
 from knowledge_server.apps.knowledge.services.sources import preview_key
 from lib.testing import FakeObjectStore
 
-BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")
-DOC = uuid.UUID("00000000-0000-7000-8000-000000000002")
-PDF = b"%PDF-1.7\nshape-preview"
+BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")  # 测试知识库标识
+DOC = uuid.UUID("00000000-0000-7000-8000-000000000002")  # 测试文档标识
+PDF = b"%PDF-1.7\nshape-preview"  # 测试用 PDF 样本字节
 
 
 class _Process:
-    """`asyncio.subprocess.Process` 的窄替身。"""
+    """模拟异步子进程对象的测试替身。"""
 
     def __init__(
         self, *, is_hanging: bool = False, returncode: int = 0
     ) -> None:
+        """初始化模拟子进程的退出码与挂起行为。
+
+        Args: is_hanging, returncode。
+        """
         self.returncode: int | None = None if is_hanging else returncode
         self.is_hanging = is_hanging
         self.was_killed = False
         self.started = asyncio.Event()
-        # 不对应任何真进程：杀进程组那一步在用例里换成 `_killpg_of`
         self.pid = 0
 
     async def communicate(self) -> tuple[bytes, bytes]:
+        """标记进程已启动并模拟输出或持续挂起。"""
         self.started.set()
         if self.is_hanging:
             await asyncio.Future[None]()
         return (b"", b"")
 
     def kill(self) -> None:
+        """标记模拟子进程已被终止。"""
         self.was_killed = True
         self.returncode = -9
 
     async def wait(self) -> int:
+        """返回模拟子进程的退出码。"""
         return self.returncode or 0
 
 
 def _killpg_of(process: _Process) -> object:
-    """杀进程组的替身：落到这个假进程自己身上。
+    """构造将终止信号转交给模拟子进程的函数。
 
     Args: process。
     """
 
     def killpg(pgid: int, sig: int) -> None:
+        """模拟终止进程组并调用替身的 kill。
+
+        Args: pgid, sig。
+        """
         del pgid, sig
         process.kill()
 
@@ -73,7 +83,7 @@ def _killpg_of(process: _Process) -> object:
 
 
 def _docx(*, has_macro: bool = False) -> bytes:
-    """现造一个带 Word 图形与外链关系的有效 DOCX。
+    """构造包含图形与外部关系的测试 DOCX 字节。
 
     Args: has_macro。
     """
@@ -103,6 +113,10 @@ def _docx(*, has_macro: bool = False) -> bytes:
 
 
 def _raw(name: str = "手册.docx", *, has_macro: bool = False) -> RawItem:
+    """构造测试用原始文档输入对象。
+
+    Args: name, has_macro。
+    """
     return RawItem(
         filename=name, media_type="", content=_docx(has_macro=has_macro)
     )
@@ -111,10 +125,17 @@ def _raw(name: str = "手册.docx", *, has_macro: bool = False) -> RawItem:
 async def test_a_shape_docx_becomes_a_sanitized_pdf(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ Office 子进程不能继承服务密钥或跟随 DOCX 外链。"""
+    """验证转换流程会剥离外链关系并隔离敏感环境变量。
+
+    Args: monkeypatch。
+    """
     captured: dict[str, object] = {}
 
     async def launch(*command: str, **options: object) -> _Process:
+        """断言输入已净化并写入模拟 PDF 产物。
+
+        Args: *command, **options。
+        """
         captured["command"] = command
         captured["env"] = options.get("env")
         source = Path(command[-1])
@@ -153,7 +174,16 @@ async def test_a_shape_docx_becomes_a_sanitized_pdf(
 async def test_non_docx_never_starts_libreoffice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证非 DOCX 文档不会启动转换子进程。
+
+    Args: monkeypatch。
+    """
+
     async def forbidden(*_args: object, **_kwargs: object) -> _Process:
+        """断言不应启动子进程。
+
+        Args: *_args, **_kwargs。
+        """
         raise AssertionError("不该启动子进程")
 
     monkeypatch.setattr(
@@ -168,7 +198,16 @@ async def test_non_docx_never_starts_libreoffice(
 async def test_a_macro_disguised_as_docx_is_not_opened(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证包含宏项目的 DOCX 会在启动转换前被拒绝。
+
+    Args: monkeypatch。
+    """
+
     async def forbidden(*_args: object, **_kwargs: object) -> _Process:
+        """断言不应启动子进程。
+
+        Args: *_args, **_kwargs。
+        """
         raise AssertionError("不该启动子进程")
 
     monkeypatch.setattr(
@@ -188,7 +227,16 @@ async def test_a_macro_disguised_as_docx_is_not_opened(
 async def test_invalid_converter_output_is_rejected(
     monkeypatch: pytest.MonkeyPatch, output: bytes
 ) -> None:
+    """验证格式非法或体积超限的转换产物会被拒绝。
+
+    Args: monkeypatch, output。
+    """
+
     async def launch(*command: str, **_options: object) -> _Process:
+        """向输出目录写入预设的异常产物。
+
+        Args: *command, **_options。
+        """
         output_dir = Path(command[command.index("--outdir") + 1])
         (output_dir / "document.pdf").write_bytes(output)
         return _Process()
@@ -216,11 +264,16 @@ async def test_invalid_converter_output_is_rejected(
 def test_relationship_dtd_is_rejected_in_every_supported_encoding(
     content: bytes,
 ) -> None:
+    """验证各种编码下含 DTD 声明的关系表均会被拒绝。
+
+    Args: content。
+    """
     with pytest.raises(PreviewRenderFailed, match="不安全"):
         docx_preview._safe_relationships(content)
 
 
 def test_an_oversized_relationship_part_is_rejected_before_parsing() -> None:
+    """验证超大关系表会在解析前被拒绝。"""
     content = b" " * (docx_preview.MAX_RELATIONSHIP_BYTES + 1)
     with pytest.raises(PreviewRenderFailed, match="过大"):
         docx_preview._safe_relationships(content)
@@ -232,11 +285,16 @@ def test_an_oversized_relationship_part_is_rejected_before_parsing() -> None:
     ids=["bad-encoding", "bad-xml"],
 )
 def test_malformed_relationship_xml_is_rejected(content: bytes) -> None:
+    """验证编码错误或格式损坏的关系表 XML 会被拒绝。
+
+    Args: content。
+    """
     with pytest.raises(PreviewRenderFailed, match="关系表"):
         docx_preview._safe_relationships(content)
 
 
 async def test_a_file_that_is_not_a_zip_is_rejected() -> None:
+    """验证非压缩结构的伪 DOCX 文件会被拒绝。"""
     with pytest.raises(PreviewRenderFailed, match="压缩结构"):
         await LibreOfficeDocxPreviewer(
             executable="soffice", timeout_s=1
@@ -246,7 +304,16 @@ async def test_a_file_that_is_not_a_zip_is_rejected() -> None:
 async def test_a_success_exit_without_a_pdf_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证子进程正常退出但未产出 PDF 时会抛出异常。
+
+    Args: monkeypatch。
+    """
+
     async def launch(*_args: object, **_options: object) -> _Process:
+        """返回不产出文件的正常模拟进程。
+
+        Args: *_args, **_options。
+        """
         return _Process()
 
     monkeypatch.setattr(
@@ -262,7 +329,16 @@ async def test_a_success_exit_without_a_pdf_is_rejected(
 async def test_a_nonzero_libreoffice_exit_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证转换子进程非零退出时会抛出渲染失败异常。
+
+    Args: monkeypatch。
+    """
+
     async def launch(*_args: object, **_options: object) -> _Process:
+        """返回非零退出码的模拟进程。
+
+        Args: *_args, **_options。
+        """
         return _Process(returncode=1)
 
     monkeypatch.setattr(
@@ -278,9 +354,17 @@ async def test_a_nonzero_libreoffice_exit_is_rejected(
 async def test_a_hung_converter_is_killed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证转换超时时会终止子进程并抛出异常。
+
+    Args: monkeypatch。
+    """
     process = _Process(is_hanging=True)
 
     async def launch(*_args: object, **_options: object) -> _Process:
+        """返回持续挂起的模拟进程。
+
+        Args: *_args, **_options。
+        """
         return process
 
     monkeypatch.setattr(
@@ -298,9 +382,17 @@ async def test_a_hung_converter_is_killed(
 async def test_cancelling_conversion_kills_the_child_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证取消转换任务时会终止关联子进程。
+
+    Args: monkeypatch。
+    """
     process = _Process(is_hanging=True)
 
     async def launch(*_args: object, **_options: object) -> _Process:
+        """返回持续挂起的模拟进程。
+
+        Args: *_args, **_options。
+        """
         return process
 
     monkeypatch.setattr(
@@ -324,15 +416,20 @@ async def test_cancelling_conversion_kills_the_child_process(
 
 @dataclass(frozen=True)
 class _Previewer:
-    """给存储编排用的假派生器。"""
+    """模拟预览派生渲染器的测试替身。"""
 
     is_failing: bool = False
     is_empty: bool = False
 
     async def probe(self) -> None:
-        return None
+        """空探测实现。"""
+        return None  # noqa: RET501
 
     async def render(self, raw: RawItem) -> PreviewArtifact | None:
+        """按预设开关返回失败、空结果或测试 PDF 产物。
+
+        Args: raw。
+        """
         del raw
         if self.is_failing:
             raise PreviewRenderFailed("坏了")
@@ -342,12 +439,14 @@ class _Previewer:
 
 
 async def test_generated_pdf_uses_the_document_private_prefix() -> None:
+    """验证生成的 PDF 写入文档私有对象键。"""
     store = FakeObjectStore()
     assert await generate_preview(_Previewer(), store, (BASE, DOC), _raw())
     assert store.objects[preview_key(BASE, DOC)] == (PDF, "application/pdf")
 
 
 async def test_preview_failure_does_not_fail_document_ingest() -> None:
+    """验证预览渲染失败不会中断文档入库且不写入对象。"""
     store = FakeObjectStore()
     made = await generate_preview(
         _Previewer(is_failing=True), store, (BASE, DOC), _raw()
@@ -357,6 +456,7 @@ async def test_preview_failure_does_not_fail_document_ingest() -> None:
 
 
 async def test_absent_previewer_or_irrelevant_format_writes_nothing() -> None:
+    """验证未配置派生器或格式不匹配时不写入任何对象。"""
     store = FakeObjectStore()
     assert not await generate_preview(None, store, (BASE, DOC), _raw())
     assert not await generate_preview(
@@ -368,6 +468,10 @@ async def test_absent_previewer_or_irrelevant_format_writes_nothing() -> None:
 async def test_enabled_previewer_requires_an_installed_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证启用预览器时探测缺少可执行命令会抛出异常。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setattr(docx_preview.shutil, "which", lambda _one: None)
     with pytest.raises(PreviewRenderFailed, match="找不到 LibreOffice"):
         await LibreOfficeDocxPreviewer(
@@ -376,6 +480,7 @@ async def test_enabled_previewer_requires_an_installed_command(
 
 
 def test_the_feature_switch_controls_previewer_assembly() -> None:
+    """验证功能开关决定是否装配预览派生器实例。"""
     assert build_previewer(False, "soffice", 30) is None
     assert isinstance(
         build_previewer(True, "soffice", 30), LibreOfficeDocxPreviewer
@@ -426,6 +531,10 @@ async def _wait_for_converter_exit(pid: int) -> None:
 async def test_interrupted_conversion_stops_the_converter_process_group(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, should_cancel: bool
 ) -> None:
+    """验证超时或取消转换时会终止整个子进程组。
+
+    Args: tmp_path, monkeypatch, should_cancel。
+    """
     launcher = tmp_path / "soffice"
     launcher.write_text(
         '#!/bin/sh\nsleep 30 &\necho $! > "$HOME/child.tmp"\n'
@@ -438,6 +547,10 @@ async def test_interrupted_conversion_stops_the_converter_process_group(
     waiting = asyncio.Event()
 
     def start_deadline(_delay_s: float) -> asyncio.Timeout:
+        """通知测试已进入超时等待并返回可控超时对象。
+
+        Args: _delay_s。
+        """
         waiting.set()
         return deadline
 

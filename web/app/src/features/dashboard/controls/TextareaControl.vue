@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'textarea'` 的控件。打字是连续输入，撤销栈按 (节点,字段) 并成一笔。
- */
+/** @fileoverview `textarea` 类型配置控件，用于多行文本配置项编辑。 */
 import { readText } from '@dt/modules'
 import { DtTextarea } from '@dt/ui'
 import { computed } from 'vue'

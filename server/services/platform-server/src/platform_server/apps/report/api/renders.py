@@ -53,6 +53,10 @@ async def list_renders(
     _viewer: ViewDep,
     template_id: uuid.UUID | None = None,
 ) -> ApiResponse[CursorPage[RenderOut]]:
+    """分页查询报告生成记录。
+
+    Args: session, page, _viewer, template_id。
+    """
     return ok(await render_service.list_renders(session, template_id, page))
 
 
@@ -60,6 +64,7 @@ async def list_renders(
 async def start_render(
     payload: RenderCreateIn, session: SessionDep, context: RenderDep
 ) -> ApiResponse[RenderOut]:
+    """发起一次报告生成任务。Args: payload, session, context。"""
     return ok(await render_service.start_render(session, payload, context))
 
 
@@ -71,7 +76,10 @@ async def read_latest_render(
     template_id: uuid.UUID | None = None,
     order_by: Literal["period", "created_at"] = "period",
 ) -> ApiResponse[LatestRenderOut]:
-    """大屏与查看页读取最新成功报告摘要（默认按报告期降序）。"""
+    """读取最新成功报告摘要。
+
+    Args: session, _viewer, template_code, template_id, order_by。
+    """
     return ok(
         await render_service.latest_render(
             session,
@@ -86,6 +94,10 @@ async def read_latest_render(
 async def runtime(
     container: ContainerDep, _viewer: ViewDep, session: SessionDep
 ) -> ApiResponse[ReportRuntimeOut]:
+    """查询报告运行时配置与可用连接摘要。
+
+    Args: container, _viewer, session。
+    """
     return ok(
         ReportRuntimeOut(
             is_schedule_enabled=await param_service.report_enabled(
@@ -103,6 +115,7 @@ async def runtime(
 async def read_render(
     render_id: uuid.UUID, session: SessionDep, viewer: ViewDep
 ) -> ApiResponse[RenderDetailOut]:
+    """查询单条报告生成记录详情。Args: render_id, session, viewer。"""
     return ok(await render_service.read_render(session, render_id, viewer))
 
 
@@ -113,7 +126,10 @@ async def preview_file(
     store: StoreDep,
     _viewer: ViewDep,
 ) -> Response:
-    """只读返回已成功报告原件字节流供大屏与页面在线预览，不写下载审计。"""
+    """只读返回已成功报告原件字节流供在线预览。
+
+    Args: render_id, session, store, _viewer。
+    """
     found = await render_service.preview_file(session, render_id, store)
     return Response(
         content=found.payload,
@@ -134,6 +150,10 @@ async def download(
     store: StoreDep,
     caller: DownloadDep,
 ) -> Response:
+    """下载已生成的报告原件字节流。
+
+    Args: render_id, session, store, caller。
+    """
     found = await render_service.download(
         session, render_id, store, str(caller.user_id)
     )
@@ -149,7 +169,7 @@ async def download(
 def _disposition(
     render_id: uuid.UUID, filename: str, *, is_inline: bool = False
 ) -> str:
-    """ASCII 回落名在前、RFC 5987 的 UTF-8 名在后：老客户端仍拿得到文件。
+    """构造兼顾兼容性的文件响应 Content-Disposition 头。
 
     Args: render_id, filename, is_inline。
     """

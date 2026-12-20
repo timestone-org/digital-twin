@@ -1,21 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 原件预览的工作簿画法：把 .xlsx / .xlsm 摊成一张表。
- *
- * ⚠ 这个件**只许异步加载**（调用方用 `defineAsyncComponent`）：它静态依赖
- * 解析工作簿的那个库，同步引进来就是每次打开知识库页都白下一份。
- *
- * ⚠ 入口是 `read-excel-file/browser` 而不是包名本身：这个包没有根导出，
- * 写包名的表现是打包时报「找不到模块」——而在编辑器里它看着完全正常。
- *
- * ⚠ 只画前几百行。工作簿动辄几万行，全画出来是几十万个 DOM 节点，
- * 而预览要回答的问题是「这份表长什么样」，不是「第 27431 行是多少」。
- * 截断了就**如实说一句**——不说的话，用户会以为这份表就到那里为止。
- *
- * ⚠ 表格走 `DtTable` 而不是自己摆一张原生表：列宽、表头字号、行分隔、hover、
- * sticky 与横滚在本仓只有一套皮肤，手写一张就多一种参差。列是**运行时**才知道
- * 的（第一行是什么就是什么），所以单元格插槽名也只能在模板里动态拼。
- */
+/** @fileoverview 知识库原件的工作簿预览组件，支持多工作表切换并按行上限展示表格内容。 */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import readXlsxFile from 'read-excel-file/browser'
 import type { Row, Sheet } from 'read-excel-file/browser'
@@ -24,10 +8,9 @@ import { DtCard, DtSegmented, DtSpinner, DtTable } from '@dt/ui'
 
 const props = defineProps<{ blob: Blob }>()
 
-/** 每张表最多画几行（含表头那一行）。 */
-const MAX_ROWS = 400
+const MAX_ROWS = 400 // 单张工作表最多展示的行数（含表头）
 
-/** 一行摊成 `DtTable` 认得的形状：`c0`、`c1`… 对应第几列。 */
+/** 表格预览组件使用的单行数据记录。 */
 interface SheetRow {
   id: string
   [column: string]: string
@@ -47,7 +30,7 @@ const current = computed(
   () => sheets.value.find((one) => one.sheet === picked.value) ?? null,
 )
 
-/** 表头那一行；空表时是空数组。 */
+/** 表头单元格集合，空表时为空数组。 */
 const head = computed<Row>(() => current.value?.data[0] ?? [])
 
 const columns = computed<readonly DtTableColumn[]>(() =>
@@ -59,9 +42,9 @@ const rows = computed<readonly SheetRow[]>(() =>
 )
 
 /**
- * 一行单元格摊成一条记录。
- * @param cells 这一行的各格
- * @param at 它在正文里的第几行，当 id 用
+ * 将一行单元格转换为表格行记录。
+ * @param cells 当前行单元格集合
+ * @param at 行序号
  */
 function toRow(cells: Row, at: number): SheetRow {
   const made: SheetRow = { id: String(at) }
@@ -75,6 +58,10 @@ const hidden = computed(() =>
   Math.max((current.value?.data.length ?? 0) - MAX_ROWS, 0),
 )
 
+/**
+ * 解析并加载工作簿内容，更新工作表列表与提示状态。
+ * @param blob 工作簿文件内容
+ */
 async function load(blob: Blob): Promise<void> {
   isLoading.value = true
   failure.value = ''
@@ -83,12 +70,10 @@ async function load(blob: Blob): Promise<void> {
     if (!isAlive) return
     sheets.value = made
     picked.value = made[0]?.sheet ?? ''
-    // ⚠ 空工作簿不会抛错，必须显式提示，避免留下空白预览。
     if (made.length === 0) {
       failure.value = '工作簿中未找到工作表。请下载原件后使用 Excel 查看。'
     }
   } catch {
-    // ⚠ 不摆库里那句英文原文：用户能做的只有一件事——下载下来用 Excel 打开
     failure.value = '工作簿预览失败，请下载原件后使用 Excel 查看。'
   } finally {
     if (isAlive) isLoading.value = false
@@ -96,20 +81,14 @@ async function load(blob: Blob): Promise<void> {
 }
 
 /**
- * 一格摆成一句字。
- * ⚠ 日期按 ISO 的年月日摆，不走 `toLocaleDateString`：本机与服务器的 locale
- * 不是同一个（CI 上是中文），跟着 locale 走的话同一份表在两处显示的日期格式
- * 不同，而钉住它的用例会在其中一处红。
- * @param value 单元格的值
+ * 将单元格原始值格式化为用于展示的文本。
+ * @param value 单元格原始值
  */
 function cellText(value: unknown): string {
   if (value instanceof Date) return value.toISOString().slice(0, 10)
   if (typeof value === 'string') return value
   if (typeof value === 'number') return String(value)
   if (typeof value === 'boolean') return value ? '是' : '否'
-  // ⚠ 逐个类型判而不是一把 `String(value)`：这个库的单元格类型声明里有一处
-  // 笔误（写成了 `Date` 这个构造器本身），照着它 `String` 一把的话，
-  // 真遇上表外的类型摆出来的是 `[object Object]`
   return ''
 }
 
@@ -138,8 +117,6 @@ onUnmounted(() => {
       class="doc-sheet__table"
     >
       <DtTable :columns="columns" :rows="rows" min-width="0">
-        <!-- ⚠ 插槽名拼错不报错、只会把每一格渲染成一个占位符（DtTable 的默认
-             插槽内容）。这里的名字是按列 key 拼出来的，与上面 `columns` 同源 -->
         <template
           v-for="column in columns"
           #[`cell-${column.key}`]="{ row }"
@@ -168,7 +145,6 @@ onUnmounted(() => {
 
   &__tabs {
     position: sticky;
-    // ⚠ 粘在顶上：工作表页签滚走之后就没法换表了，而这块是要横竖都能滚的
     top: 0;
     z-index: 1;
     padding: 8px 12px;

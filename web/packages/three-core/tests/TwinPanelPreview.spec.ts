@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import TwinPanelPreview from '../src/TwinPanelPreview.vue'
 
+/** 验证多字段预览完整保留读数并允许键盘进入滚动区。 */
 it('多字段预览完整保留读数并允许键盘进入滚动区', () => {
   const panel = normalizeTwinConfig({
     panels: [
@@ -26,6 +27,7 @@ it('多字段预览完整保留读数并允许键盘进入滚动区', () => {
   wrapper.unmount()
 })
 
+/** 验证实时值、零值与无数据的显示及样式和字段修改同步。 */
 it('显示实时值、零值与无数据，样式和字段修改同步', async () => {
   const panel = normalizeTwinConfig({
     panels: [
@@ -58,6 +60,7 @@ it('显示实时值、零值与无数据，样式和字段修改同步', async (
   wrapper.unmount()
 })
 
+/** 验证表格式详情保留字段绑定和单位并同步更新读数。 */
 it('表格式详情保留字段绑定和单位，并按相同的表头、行结构更新读数', async () => {
   const panel = normalizeTwinConfig({
     panels: [

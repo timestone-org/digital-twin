@@ -1,4 +1,4 @@
-"""六种 HTTP 认证、Digest 协商与 OAuth2 会话令牌生命周期。"""
+"""验证 HTTP 多种认证方式、Digest 协商与 OAuth2 令牌生命周期。"""
 
 import base64
 import hashlib
@@ -48,6 +48,10 @@ async def test_configured_authentication_is_sent_in_the_expected_header(
     header: str,
     expected: str | None,
 ) -> None:
+    """验证各认证方式按约定写入请求头。
+
+    Args: kind, username, secret, header, expected。
+    """
     handler = RecordingHandler()
     driver = driver_for(
         handler,
@@ -65,6 +69,7 @@ async def test_configured_authentication_is_sent_in_the_expected_header(
 
 
 async def test_api_key_can_use_a_configured_header_name() -> None:
+    """验证 API Key 认证支持自定义请求头名称。"""
     handler = RecordingHandler()
     driver = driver_for(
         handler,
@@ -83,6 +88,10 @@ async def test_api_key_can_use_a_configured_header_name() -> None:
 
 
 def _digest_fields(header: str) -> dict[str, str]:
+    """解析认证头中的键值参数映射。
+
+    Args: header。
+    """
     return {
         name: quoted or raw
         for name, quoted, raw in re.findall(
@@ -92,13 +101,22 @@ def _digest_fields(header: str) -> dict[str, str]:
 
 
 def _md5(value: str) -> str:
+    """计算输入字符串的 MD5 十六进制摘要。
+
+    Args: value。
+    """
     return hashlib.md5(value.encode(), usedforsecurity=False).hexdigest()
 
 
 async def test_digest_challenge_produces_a_valid_response() -> None:
+    """验证 Digest 认证收到质询后生成合法响应并成功读取数据。"""
     requests: list[httpx.Request] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        """先返回 Digest 质询再校验客户端认证响应。
+
+        Args: request。
+        """
         requests.append(request)
         if request.headers.get("Authorization") is None:
             return httpx.Response(
@@ -143,6 +161,7 @@ async def test_digest_challenge_produces_a_valid_response() -> None:
 
 
 def _oauth_setup() -> HttpSetup:
+    """构造 OAuth2 客户端凭证模式的测试配置。"""
     return HttpSetup(
         options={
             "auth_type": "oauth2_client_credentials",
@@ -166,7 +185,16 @@ def _oauth_setup() -> HttpSetup:
 async def test_oauth_basic_credentials_are_form_encoded(
     username: str, secret: str
 ) -> None:
+    """验证 OAuth2 令牌请求中的 Basic 凭证经过表单编码。
+
+    Args: username, secret。
+    """
+
     def upstream(request: httpx.Request) -> httpx.Response:
+        """校验令牌端点 Basic 编码并返回模拟令牌与数据。
+
+        Args: request。
+        """
         if request.url.path == "/token":
             encoded = request.headers["Authorization"].removeprefix("Basic ")
             fields = base64.b64decode(encoded).decode().split(":", 1)
@@ -194,11 +222,16 @@ async def test_oauth_basic_credentials_are_form_encoded(
 async def test_oauth_token_is_cached_refreshed_and_cleared_on_disconnect() -> (
     None
 ):
+    """验证 OAuth2 令牌支持缓存复用、过期刷新与断开清空。"""
     clock = Clock()
     requests: list[httpx.Request] = []
     tokens: list[str] = []
 
     def upstream(request: httpx.Request) -> httpx.Response:
+        """模拟颁发递增令牌并校验数据请求的 Bearer 凭据。
+
+        Args: request。
+        """
         requests.append(request)
         if request.url.path == "/token":
             tokens.append(f"fake-token-{len(tokens)+1}")
@@ -254,6 +287,10 @@ async def test_oauth_token_is_cached_refreshed_and_cleared_on_disconnect() -> (
 async def test_invalid_oauth_token_never_reaches_the_data_endpoint(
     token: object, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """验证非法 OAuth2 令牌被拒绝且不泄露密钥或请求数据端点。
+
+    Args: token, caplog。
+    """
     handler = RecordingHandler([httpx.Response(200, json=token)])
     driver = driver_for(handler, _oauth_setup())
     await driver.connect()
@@ -272,6 +309,7 @@ async def test_invalid_oauth_token_never_reaches_the_data_endpoint(
 async def test_oauth_without_scope_uses_only_the_client_credentials_grant() -> (
     None
 ):
+    """验证未配置 scope 时令牌请求仅携带 grant_type 参数。"""
     handler = RecordingHandler(
         [
             httpx.Response(
@@ -319,6 +357,10 @@ async def test_oauth_without_scope_uses_only_the_client_credentials_grant() -> (
 def test_incomplete_or_unsafe_credentials_are_rejected(
     options: dict[str, str], username: str | None, password: str | None
 ) -> None:
+    """验证不完整或含非法字符的认证配置被拒绝。
+
+    Args: options, username, password。
+    """
     with pytest.raises(HttpConfigurationInvalid):
         driver_for(
             RecordingHandler(),
@@ -327,11 +369,13 @@ def test_incomplete_or_unsafe_credentials_are_rejected(
 
 
 def test_unknown_or_malformed_http_configuration_is_rejected() -> None:
+    """验证包含未知字段的 HTTP 配置被拒绝。"""
     with pytest.raises(HttpConfigurationInvalid):
         driver_for(RecordingHandler(), HttpSetup(options={"unknown": "field"}))
 
 
 async def test_digest_challenge_body_has_the_same_response_size_limit() -> None:
+    """验证 Digest 质询响应体同样受响应大小上限约束并关闭流。"""
     stream = ChunkedBody((b"x" * 4096,))
     handler = RecordingHandler(
         [

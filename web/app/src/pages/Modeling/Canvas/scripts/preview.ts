@@ -1,11 +1,5 @@
-/**
- * @fileoverview 把节点结果摘要读成前端要的形状。
- *
- * ⚠ 派发**只认 `kind`**，不做结构嗅探：靠「有没有 metrics 这个键」去猜的话，
- * 将来任何一个算子的摘要多带一个同名键，界面就会安静地换成另一种视图
- * （MODELING_DESIGN §9.4）。
- */
-/** 一列的统计。非数值列的四个数是 null。 */
+/** @fileoverview 将节点运行输出的原始摘要解析为前端结果视图数据结构。 */
+/** 单列数据统计信息，非数值列的统计指标为 null。 */
 export interface ColumnStat {
   key: string
   name: string
@@ -21,28 +15,23 @@ export interface ColumnStat {
   p50: number | null
 }
 
-/** 这一帧是从哪儿、哪一段时间取来的。数字看着不对时先看它。 */
+/** 数据帧的来源表与时间范围信息。 */
 export interface FrameProvenance {
   tableCodes: string[]
   since: string | null
   until: string | null
-  /** 取数触了行数上限——后面的数据根本没进来。 */
+  /** 取数是否触及行数上限。 */
   isTruncated: boolean
 }
 
-/** 一份帧的摘要。 */
+/** 数据帧输出摘要。 */
 export interface FramePreview {
   kind: 'frame'
   rowCount: number
   colCount: number
   columns: ColumnStat[]
   indexName: string
-  /**
-   * 时间索引的前若干行，**ISO 时刻串**。
-   *
-   * ⚠ 后端给的是毫秒时间戳整数（`Frame.index`），按字符串读会整列读成空串，
-   * 表现是时间那一列一片空白而其余列都正常。
-   */
+  /** 时间索引前若干行的 ISO 时刻串。 */
   indexHead: string[]
   head: unknown[][]
   isRowsTruncated: boolean
@@ -50,7 +39,7 @@ export interface FramePreview {
   provenance: FrameProvenance
 }
 
-/** 一个模型的摘要。 */
+/** 模型输出摘要。 */
 export interface ModelPreview {
   kind: 'model'
   algo: string
@@ -58,106 +47,118 @@ export interface ModelPreview {
   featureKeys: string[]
   targetKey: string
   hyperParams: [string, string][]
-  /**
-   * 真训出模型来了没有。
-   *
-   * ⚠ 判据是**可服务通道**，不是 `fitted` 空不空：通道 B 的模型本体在二进制
-   * 产物里、`fitted` 刻意留空（`operators/trees.py::run`），按空不空判会把每一
-   * 个训练成功的树模型说成没训出来。
-   */
+  /** 模型是否已完成训练。 */
   isFitted: boolean
-  /**
-   * ⚠ 与 `isFitted` 分开：摘要撑爆字节预算时后端会把拟合参数整个摘掉
-   * （`preview.py::_stripped`），那时「看不到系数」与「没训练出来」是两回事，
-   * 混作一处会让一个跑成功的模型在界面上被说成没训出来。通道 B 本来就没有
-   * 可看的系数，不算被削。
-   */
+  /** 拟合参数是否因摘要大小限制而被裁剪。 */
   isFittedTrimmed: boolean
-  /** 特征列 → 权重。算法不给系数时为空。 */
+  /** 特征列与权重列表，不支持系数的算法为空。 */
   coefficients: [string, number][]
-  /** 两类模型的类目，升序；正类是后一个。算法不给类目时为空。 */
+  /** 分类模型的类别取值列表，不支持的算法为空。 */
   classes: number[]
   intercept: number | null
   servingChannel: string
-  /** 这次模型实际保存的参数，供公式读取学习到的阈值。 */
+  /** 模型实际保存的拟合参数字典。 */
   fitted?: Readonly<Record<string, unknown>>
 }
 
-/** 残差直方图的一根柱：这个区间里落了多少行。 */
+/** 残差直方图的单个区间统计。 */
 export interface ResidualBin {
   low: number
   high: number
   count: number
 }
 
-/** 一次评估的摘要。`pairs` 是画散点用的真值/预测值。 */
+/** 评估指标输出摘要。 */
 export interface MetricsPreview {
   kind: 'metrics'
   task: string
-  /** ⚠ 值可能是 null：R² 与 MAPE 在无定义时给 null，显示成 0 是假数。 */
+  /** 指标键值对列表，无定义指标值为 null。 */
   metrics: [string, number | null][]
   pairs: [number, number][]
-  /** 点太多，后端只带回了其中一部分。 */
+  /** 真值与预测值散点数据是否已抽样截断。 */
   isPairsTruncated: boolean
-  /**
-   * ⚠ 与 `isPairsTruncated` 分开：摘要撑爆字节预算时后端把 `pairs` 整个摘掉却
-   * 原样留着 `pairs_truncated`（`preview.py::_stripped`），只读后者的话那张散点
-   * 图会无声消失。指标本身仍是按全部数据算的。
-   */
+  /** 散点数据是否因摘要大小限制而被移除。 */
   isPairsTrimmed: boolean
   residualBins: ResidualBin[]
-  /** 分类的类目，升序。回归评估里是空的。 */
+  /** 分类任务的类别标签列表，回归任务为空。 */
   labels: string[]
-  /**
-   * 混淆矩阵：第 i 行第 j 列 = 真实第 i 类被判成第 j 类的行数。
-   *
-   * ⚠ 行是真实、列是预测（后端 `evaluate._confusion`）。按列是真实读的话，
-   * 精确率与召回率会整个换位，而对称矩阵上看不出任何异样。
-   * ⚠ 读不出数的那一格给 null 不给 0：矩阵的形状比某一格的值要紧，按 0 补会把
-   * 一份读坏的矩阵显示成一份算得出准确率的矩阵（`matrixStats` 照实报错）。
-   */
+  /** 混淆矩阵，行表示真实类别、列表示预测类别，无效格为 null。 */
   matrix: (number | null)[][]
 }
 
-/** 认不出来的摘要，照实说明。 */
+/** 无法识别类型的输出摘要。 */
 export interface UnknownPreview {
   kind: 'unknown'
   note: string
 }
 
+/** 节点输出摘要的联合类型。 */
 export type Preview =
   FramePreview | ModelPreview | MetricsPreview | UnknownPreview
 
-// 通道 B：模型本体是一份二进制产物，拟合参数不进 JSON
-const CHANNEL_BINARY = 'binary'
+const CHANNEL_BINARY = 'binary' // 二进制模型产物的服务通道标识
 
+/**
+ * 将未知值安全读取为普通键值对象。
+ *
+ * @param value 待读取的值
+ */
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
 }
 
+/**
+ * 将未知值安全读取为字符串。
+ *
+ * @param value 待读取的值
+ */
 function asText(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 将未知值安全读取为有限数值。
+ *
+ * @param value 待读取的值
+ */
 function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/**
+ * 将未知值安全读取为计数值，无效时返回 0。
+ *
+ * @param value 待读取的值
+ */
 function asCount(value: unknown): number {
   return asNumber(value) ?? 0
 }
 
+/**
+ * 将未知值安全读取为数组。
+ *
+ * @param value 待读取的值
+ */
 function asList(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
+/**
+ * 将未知值安全读取为字符串数组。
+ *
+ * @param value 待读取的值
+ */
 function asTexts(value: unknown): string[] {
   return asList(value).map((item) => asText(item))
 }
 
-/** 毫秒时间戳的列表读成 ISO 时刻串。认不出的那一格给空串。 */
+/**
+ * 将毫秒时间戳列表转换为 ISO 时刻字符串列表。
+ *
+ * @param value 原始时间戳列表
+ */
 function momentsOf(value: unknown): string[] {
   return asList(value).map((item) => {
     const at = asNumber(item)
@@ -165,6 +166,11 @@ function momentsOf(value: unknown): string[] {
   })
 }
 
+/**
+ * 解析单列统计信息对象。
+ *
+ * @param raw 原始列统计数据
+ */
 function columnStatOf(raw: unknown): ColumnStat {
   const item = asRecord(raw)
   return {
@@ -183,6 +189,11 @@ function columnStatOf(raw: unknown): ColumnStat {
   }
 }
 
+/**
+ * 解析数据帧的来源元数据。
+ *
+ * @param raw 原始来源元数据
+ */
 function provenanceOf(raw: unknown): FrameProvenance {
   const item = asRecord(raw)
   const since = asText(item['since'])
@@ -195,6 +206,11 @@ function provenanceOf(raw: unknown): FrameProvenance {
   }
 }
 
+/**
+ * 解析数据帧类型的摘要对象。
+ *
+ * @param raw 原始摘要对象
+ */
 function frameOf(raw: Record<string, unknown>): FramePreview {
   const shape = asRecord(raw['shape'])
   return {
@@ -211,7 +227,11 @@ function frameOf(raw: Record<string, unknown>): FramePreview {
   }
 }
 
-/** 拟合参数里的系数表。算法不给 `coef` 时为空——那不算出错。 */
+/**
+ * 从拟合参数字典中提取特征系数键值对列表。
+ *
+ * @param fitted 拟合参数字典
+ */
 function coefficientsOf(fitted: Record<string, unknown>): [string, number][] {
   const pairs: [string, number][] = []
   for (const [key, value] of Object.entries(asRecord(fitted['coef']))) {
@@ -221,7 +241,11 @@ function coefficientsOf(fitted: Record<string, unknown>): [string, number][] {
   return pairs
 }
 
-/** 两个类目。读不出数的那一项丢掉——正类方向按它判，混进 NaN 会判反。 */
+/**
+ * 从拟合参数字典中提取有效的分类类别数值列表。
+ *
+ * @param fitted 拟合参数字典
+ */
 function classesOf(fitted: Record<string, unknown>): number[] {
   const values: number[] = []
   for (const item of asList(fitted['classes'])) {
@@ -231,6 +255,11 @@ function classesOf(fitted: Record<string, unknown>): number[] {
   return values
 }
 
+/**
+ * 将超参数值格式化为可读文本。
+ *
+ * @param value 原始超参数值
+ */
 function formatHyperParam(value: unknown): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'object') return JSON.stringify(value)
@@ -244,9 +273,12 @@ function formatHyperParam(value: unknown): string {
   return ''
 }
 
+/**
+ * 解析模型类型的摘要对象。
+ *
+ * @param raw 原始摘要对象
+ */
 function modelOf(raw: Record<string, unknown>): ModelPreview {
-  // ⚠ 后端给的 `fitted` 是一份**拟合参数字典**，不是布尔。按布尔读的话每个训
-  // 好的模型都会被说成没训出来，而这是一条只在真跑过之后才看得见的错
   const hasFitted = 'fitted' in raw
   const fitted = asRecord(raw['fitted'])
   const channel = asText(raw['serving_channel'])
@@ -270,6 +302,11 @@ function modelOf(raw: Record<string, unknown>): ModelPreview {
   }
 }
 
+/**
+ * 解析残差直方图区间列表。
+ *
+ * @param raw 原始区间数组
+ */
 function residualBinsOf(raw: unknown): ResidualBin[] {
   const bins: ResidualBin[] = []
   for (const item of asList(raw)) {
@@ -284,11 +321,20 @@ function residualBinsOf(raw: unknown): ResidualBin[] {
   return bins
 }
 
-/** 矩阵按行读，形状原样留着：某一格读不出来就是 null。 */
+/**
+ * 解析混淆矩阵二维数组，无效单元格保留为 null。
+ *
+ * @param raw 原始矩阵数据
+ */
 function matrixOf(raw: unknown): (number | null)[][] {
   return asList(raw).map((row) => asList(row).map((cell) => asNumber(cell)))
 }
 
+/**
+ * 解析评估指标类型的摘要对象。
+ *
+ * @param raw 原始摘要对象
+ */
 function metricsOf(raw: Record<string, unknown>): MetricsPreview {
   const pairs: [number, number][] = []
   for (const item of asList(raw['pairs'])) {
@@ -297,8 +343,6 @@ function metricsOf(raw: Record<string, unknown>): MetricsPreview {
     const right = asNumber(pair[1])
     if (left !== null && right !== null) pairs.push([left, right])
   }
-  // ⚠ 值为 null 的指标要留着：R² 与 MAPE 在无定义时后端给的就是 null，
-  // 丢掉它等于把「算不出来」显示成「没有这个指标」
   const metrics: [string, number | null][] = Object.entries(
     asRecord(raw['metrics']),
   ).map(([key, value]) => [key, asNumber(value)])
@@ -315,19 +359,16 @@ function metricsOf(raw: Record<string, unknown>): MetricsPreview {
   }
 }
 
-/** 一个节点的一路输出：端口名与它那份摘要。 */
+/** 节点单个输出端口的名称及其解析摘要。 */
 export interface PortPreview {
   port: string
   preview: Preview
 }
 
 /**
- * 把一个节点的结果摘要读成**逐端口**的清单。
+ * 将按端口组织的结果摘要映射解析为逐端口摘要列表。
  *
- * ⚠ 后端给的摘要是**按端口建键**的（取数是 `{frame: {…}}`，切分是
- * `{train: {…}, test: {…}}`，回归是 `{model: {…}, scored: {…}}`），不是一份
- * 摊平的摘要。拿整包去读 `kind` 永远读不到，界面于是把每一步都显示成
- * 「这一步没有可展示的结果」——而卡片上那行数字也跟着一起空掉。
+ * @param raw 按端口键组织的原始摘要映射
  */
 export function portPreviewsOf(raw: Record<string, unknown>): PortPreview[] {
   return Object.entries(raw).map(([port, value]) => ({
@@ -336,7 +377,11 @@ export function portPreviewsOf(raw: Record<string, unknown>): PortPreview[] {
   }))
 }
 
-/** 读一份摘要。`kind` 认不出来就当 `unknown`。 */
+/**
+ * 按摘要类型解析单份输出摘要，未知类型返回兜底对象。
+ *
+ * @param raw 原始输出摘要对象
+ */
 export function previewOf(raw: Record<string, unknown>): Preview {
   const kind = asText(raw['kind'])
   if (kind === 'frame') return frameOf(raw)

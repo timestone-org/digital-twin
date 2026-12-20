@@ -36,13 +36,17 @@ from platform_server.apps.modeling.services.management_guard import (
     require_active_version,
 )
 
-NOW = datetime(2026, 10, 30, tzinfo=UTC)
-MISSING = uuid.UUID("01900000-0000-7000-8000-000000000001")
+NOW = datetime(2026, 10, 30, tzinfo=UTC)  # 测试固定时间戳
+MISSING = uuid.UUID("01900000-0000-7000-8000-000000000001")  # 不存在的资源标识
 
 
 async def test_foundation_guard_rejects_archived_instance_and_missing_version(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证活跃性守卫拒绝归档实例、归档版本与缺失版本。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     instance = await db_session.get(ModelingInstance, uuid.UUID(identity))
     assert instance is not None
@@ -65,6 +69,7 @@ async def test_foundation_guard_rejects_archived_instance_and_missing_version(
 async def test_foundation_references_include_deployment_run_and_switch_history(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证引用统计涵盖部署、运行与切换历史。Args: app_client, db_session。"""
     identity, versions = await seed_versions(app_client, db_session)
     first, second = (uuid.UUID(value) for value in versions)
     assert (
@@ -117,6 +122,7 @@ async def test_foundation_references_include_deployment_run_and_switch_history(
 async def test_foundation_command_has_unique_identity_and_atomic_receipt(
     db_session: AsyncSession,
 ) -> None:
+    """验证命令预留保证身份唯一且回执可查询。Args: db_session。"""
     account = uuid7()
     candidate = ModelingCommand(
         id=uuid7(),
@@ -167,16 +173,19 @@ async def test_foundation_command_has_unique_identity_and_atomic_receipt(
     ids=["cursor-mode", "limit", "size", "identity", "timezone", "range"],
 )
 def test_foundation_queries_reject_ambiguous_boundaries(query: dict) -> None:
+    """验证历史查询拒绝歧义分页、身份与时间边界。Args: query。"""
     with pytest.raises(ValidationError):
         HistoryListQuery.model_validate(query)
 
 
 def test_foundation_query_defaults_keep_legacy_page_size() -> None:
+    """验证管理列表查询默认保持旧分页大小与模式。"""
     query = ManagementListQuery()
     assert (query.pagination, query.page, query.size) == ("page", 1, 20)
 
 
 def command_output(row: ModelingCommand) -> ModelingCommandOut:
+    """将命令记录转换为对外响应模型。Args: row。"""
     return ModelingCommandOut(
         id=row.id,
         operation="create_instance",
@@ -202,6 +211,10 @@ def command_output(row: ModelingCommand) -> ModelingCommandOut:
 async def test_command_receipt_keeps_public_result_and_error_contract(
     db_session: AsyncSession, is_failure: bool
 ) -> None:
+    """验证命令回执保持公开结果与错误结构并隐藏内部字段。
+
+    Args: db_session, is_failure。
+    """
     account, resource, identity = uuid7(), uuid7(), uuid7()
     row, _owner = await command.reserve(
         db_session,
@@ -259,6 +272,7 @@ async def test_command_receipt_keeps_public_result_and_error_contract(
 def test_command_wire_rejects_runtime_values_from_a_different_resource(
     field: str, value: str
 ) -> None:
+    """验证命令响应拒绝跨资源的状态与操作枚举值。Args: field, value。"""
     payload = {
         "id": str(MISSING),
         "operation": "train_instance",
@@ -279,12 +293,14 @@ def test_command_wire_rejects_runtime_values_from_a_different_resource(
 
 
 def test_cursor_only_history_does_not_accept_legacy_page_mode() -> None:
+    """验证仅游标集合拒绝切换为旧版页码模式。"""
     assert CursorListQuery().pagination == "cursor"
     with pytest.raises(ValidationError, match="此集合只支持游标分页"):
         CursorListQuery(pagination="page")
 
 
 def test_history_same_instance_identity_preserves_explicit_utc_bounds() -> None:
+    """验证同值实例标识保留并正确解析显式 UTC 时间界限。"""
     query = HistoryListQuery.model_validate(
         {
             "instance_id": str(MISSING),
@@ -300,5 +316,6 @@ def test_history_same_instance_identity_preserves_explicit_utc_bounds() -> None:
 
 @pytest.mark.parametrize("code", ["has spaces", "/service", ""])
 def test_deployment_filter_requires_the_actual_service_code(code: str) -> None:
+    """验证部署筛选拒绝非法服务编码。Args: code。"""
     with pytest.raises(ValidationError):
         DeploymentListQuery(code=code)

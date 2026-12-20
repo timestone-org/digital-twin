@@ -1,4 +1,4 @@
-"""会话面（登录、刷新、登出）的入参与出参。"""
+"""定义登录、刷新与嵌入会话相关的请求与响应模型。"""
 
 from pydantic import Field
 
@@ -7,21 +7,20 @@ from auth_server.apps.auth.schemas.user import UserDetailOut
 
 
 class LoginIn(InputModel):
-    """账号口令登录。"""
+    """表示账号口令登录的请求参数。"""
 
-    # 覆盖 RFC 5321 最长 254 字节邮箱，允许超 64 字符邮箱正常登录
     username: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=128)
 
 
 class RefreshIn(InputModel):
-    """用刷新令牌换一对新令牌。"""
+    """表示令牌刷新的请求参数。"""
 
     refresh_token: str = Field(min_length=1, max_length=4096)
 
 
 class AccessTokenOut(OutputModel):
-    """一枚短期访问令牌，不带刷新能力。"""
+    """表示短期访问令牌响应。"""
 
     access_token: str
     token_type: str = "bearer"  # noqa: S105  OAuth2 令牌类型，不是口令
@@ -29,7 +28,7 @@ class AccessTokenOut(OutputModel):
 
 
 class TokenPairOut(OutputModel):
-    """一对令牌。`expires_in_s` 是 access token 的剩余秒数。"""
+    """表示访问令牌与刷新令牌组合响应。"""
 
     access_token: str
     refresh_token: str
@@ -38,14 +37,14 @@ class TokenPairOut(OutputModel):
 
 
 class SessionOut(OutputModel):
-    """登录结果：令牌 + 当前用户（含权限码，省去前端再拉一次）。"""
+    """表示登录后的令牌与用户信息响应。"""
 
     token: TokenPairOut
     user: UserDetailOut
 
 
 class EmbedSessionOut(OutputModel):
-    """API 密钥换出的嵌入会话：短期访问令牌 + 当前用户。"""
+    """表示嵌入会话的短期令牌与用户信息响应。"""
 
     token: AccessTokenOut
     user: UserDetailOut

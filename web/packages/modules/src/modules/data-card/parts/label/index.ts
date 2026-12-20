@@ -1,6 +1,5 @@
 /**
- * @fileoverview 名称部件：把这一格自己起的名字画出来。
- * ⚠ 名字是**格的配置**不是数据槽——没起名字的格整件不画，也不占位。
+ * @fileoverview 数据卡片名称部件定义，用于展示数据格名称与外观配置。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 

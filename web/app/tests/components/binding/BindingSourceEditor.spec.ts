@@ -1,8 +1,4 @@
-/**
- * @fileoverview 契约：一条绑定按来源种类要填的那几项。
- * ⚠ 常量的 `0` / `false` / `''` 都是合法取值：清空输入写的是 `null`（= 没配过），
- * 把 falsy 当成「没配」会让一整屏的零值消失。
- */
+/** @fileoverview 绑定来源编辑器契约测试，覆盖实时点位、常量、派生、历史序列、分桶口径与来源分支显式渲染。 */
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type {
@@ -23,13 +19,16 @@ vi.mock('@/api/dataset', () => ({
   listDatasetTables: () => Promise.resolve({ items: [] }),
 }))
 
-// 点位行会去查点位名；这里只验填写面，查不到即退回身份串
 vi.mock('@/api/collect', () => ({
   listPoints: () =>
     Promise.resolve({ items: [], page: 1, size: 200, total: 0 }),
   getSource: () => Promise.reject(new Error('未接')),
 }))
 
+/**
+ * 构造一条绑定测试记录。
+ * @param over 需要覆盖的绑定字段
+ */
 function binding(over: Partial<BindingPayload> = {}): BindingPayload {
   return {
     id: 'b1',
@@ -47,10 +46,20 @@ function binding(over: Partial<BindingPayload> = {}): BindingPayload {
   }
 }
 
+/**
+ * 构造指定数据类型的测试槽位声明。
+ * @param dataType 槽位数据类型
+ */
 function spec(dataType: BindingSpec['dataType']): BindingSpec {
   return { key: 'value', label: '数值', dataType }
 }
 
+/**
+ * 挂载绑定来源编辑器组件。
+ * @param current 当前绑定记录
+ * @param dataType 槽位数据类型
+ * @param siblingKeys 可引用的同级槽位键列表
+ */
 function mountEditor(
   current: BindingPayload,
   dataType: BindingSpec['dataType'] = 'string',
@@ -61,13 +70,18 @@ function mountEditor(
   })
 }
 
-/** 最后一次写回去的绑定。 */
+/**
+ * 获取编辑器最近一次写回的绑定记录。
+ * @param wrapper 编辑器挂载包装器
+ */
 function written(wrapper: ReturnType<typeof mountEditor>): BindingPayload {
   const events = wrapper.emitted('write') ?? []
   return (events.at(-1)?.[0] ?? binding()) as BindingPayload
 }
 
+/** 实时点位来源编辑契约。 */
 describe('实时点位', () => {
+  /** 验证未选择点位时展示提示并支持触发选择事件。 */
   it('还没挑点时说清楚，挑点键抛 pick', async () => {
     const wrapper = mountEditor(binding({ sourceKind: 'opcua' }))
 
@@ -80,6 +94,7 @@ describe('实时点位', () => {
     expect(wrapper.emitted('pick')).toHaveLength(1)
   })
 
+  /** 验证已选择点位时展示点位身份。 */
   it('挑过点之后把点位身份显示出来', () => {
     const wrapper = mountEditor(
       binding({ sourceKind: 'opcua', nodeKey: 's1:temp' }),
@@ -89,7 +104,9 @@ describe('实时点位', () => {
   })
 })
 
+/** 常量来源编辑契约。 */
 describe('常量', () => {
+  /** 验证数值槽输入写回数值类型。 */
   it('数值槽用数字输入，写回去的是数', async () => {
     const wrapper = mountEditor(binding(), 'number')
 
@@ -98,6 +115,7 @@ describe('常量', () => {
     expect(written(wrapper).staticValueJson).toBe(12)
   })
 
+  /** 验证清空数值槽写回空值而非零。 */
   it('清空数值写回 null，而不是 0', async () => {
     const wrapper = mountEditor(binding({ staticValueJson: 12 }), 'number')
 
@@ -106,6 +124,7 @@ describe('常量', () => {
     expect(written(wrapper).staticValueJson).toBeNull()
   })
 
+  /** 验证布尔槽切换关闭时写回 false。 */
   it('布尔槽用开关，关掉写回 false 而不是没配', async () => {
     const wrapper = mountEditor(binding({ staticValueJson: true }), 'boolean')
 
@@ -114,6 +133,7 @@ describe('常量', () => {
     expect(written(wrapper).staticValueJson).toBe(false)
   })
 
+  /** 验证文本槽清空时保留空字符串取值。 */
   it('文本槽写回字符串，空串也是合法取值', async () => {
     const wrapper = mountEditor(binding({ staticValueJson: '甲' }))
 
@@ -123,7 +143,9 @@ describe('常量', () => {
   })
 })
 
+/** 派生来源编辑契约。 */
 describe('派生', () => {
+  /** 验证切换运算符时保留已选输入列表。 */
   it('挑运算符时保留已选的输入', async () => {
     const wrapper = mountEditor(
       binding({
@@ -140,6 +162,7 @@ describe('派生', () => {
     expect(written(wrapper).computeJson).toEqual({ op: 'avg', inputs: ['a'] })
   })
 
+  /** 验证未知运算符不会触发写回。 */
   it('认不出的运算符不写回去', async () => {
     const wrapper = mountEditor(
       binding({
@@ -155,6 +178,7 @@ describe('派生', () => {
     expect(wrapper.emitted('write')).toBeUndefined()
   })
 
+  /** 验证勾选与取消同级槽位时同步更新输入列表。 */
   it('勾一个同级槽把它加进输入，取消勾选就移出去', async () => {
     const wrapper = mountEditor(
       binding({
@@ -181,7 +205,9 @@ describe('派生', () => {
   })
 })
 
+/** 历史序列与台账窗口编辑契约。 */
 describe('历史序列', () => {
+  /** 验证编辑自然日台账的窗口、时区与列身份时保留其余字段。 */
   it('自然日台账编辑窗口、时区和列身份时保留其余日期约束', async () => {
     const current = binding({
       sourceKind: 'dataset',
@@ -218,6 +244,7 @@ describe('历史序列', () => {
     })
   })
 
+  /** 验证清空自然日时区时移除字段且输入框保持为空。 */
   it('清空自然日时区就是跟随缺省：输入框留空，不被立刻填回 Asia/Shanghai', async () => {
     const wrapper = mountEditor(
       binding({
@@ -229,6 +256,7 @@ describe('历史序列', () => {
         },
       }),
     )
+    /** 查找自然日时区输入框组件。 */
     const timezoneInput = () =>
       wrapper
         .findAllComponents(DtInput)
@@ -246,6 +274,7 @@ describe('历史序列', () => {
     expect(timezoneInput()?.props('error')).toBeUndefined()
   })
 
+  /** 验证相对时间范围示例仅在帮助提示中展示。 */
   it('相对时间范围的格式示例仅在问号说明中显示', () => {
     const wrapper = mountEditor(
       binding({
@@ -262,6 +291,7 @@ describe('历史序列', () => {
     expect(help?.props('text')).toContain('例如 1h 或 7d')
   })
 
+  /** 验证修改相对时间窗时保留原有点位身份。 */
   it('改相对窗时把点位身份一起带上，不把它丢掉', async () => {
     const wrapper = mountEditor(
       binding({
@@ -278,6 +308,7 @@ describe('历史序列', () => {
     })
   })
 
+  /** 验证未选择点位时点击选择按钮抛出 pick 事件。 */
   it('还没挑点时挑点键照样抛 pick', async () => {
     const wrapper = mountEditor(binding({ sourceKind: 'archive' }))
 
@@ -291,13 +322,9 @@ describe('历史序列', () => {
   })
 })
 
-/**
- * 分桶取数口径：聚合间隔与聚合方式。
- * ⚠ 档位不是装饰：温度看 avg、电量这类累积量看 max，拿平均去读一条累积曲线
- * 会画出一条压扁了的假线，而数值本身完全合法——错了在图上看不出来。
- */
+/** 分桶取数口径编辑契约。 */
 describe('分桶取数口径', () => {
-  /** 分桶取数口径的三项加相对窗，缺席即没配过。 */
+  /** 分桶取数口径与相对时间窗配置。 */
   interface Bucketing {
     interval?: string
     aggregate?: CollectAggregate
@@ -305,7 +332,10 @@ describe('分桶取数口径', () => {
     lastWindow?: string
   }
 
-  /** 桶宽下拉这一刻摆出来的那几档。 */
+  /**
+   * 获取当前聚合间隔下拉选项列表。
+   * @param wrapper 编辑器挂载包装器
+   */
   function bucketOptions(
     wrapper: ReturnType<typeof mountEditor>,
   ): readonly DtSelectOption[] {
@@ -315,7 +345,10 @@ describe('分桶取数口径', () => {
     return raw as readonly DtSelectOption[]
   }
 
-  /** 点位历史那一支，带上已经配好的分桶口径。 */
+  /**
+   * 构造点位历史来源的绑定测试记录。
+   * @param over 可选的分桶口径与时间窗覆盖项
+   */
   function archive(over: Bucketing = {}): BindingPayload {
     const { lastWindow = '24h', ...bucketing } = over
     return binding({
@@ -324,6 +357,7 @@ describe('分桶取数口径', () => {
     })
   }
 
+  /** 验证点位历史展示聚合字段标签及问号说明。 */
   it('点位历史与趋势分析使用相同的聚合字段名称，并提供问号说明', () => {
     const wrapper = mountEditor(archive())
     const tips = wrapper.findAllComponents(DtHelpTip)
@@ -335,6 +369,7 @@ describe('分桶取数口径', () => {
     }
   })
 
+  /** 验证仅点位历史来源渲染分桶配置项。 */
   it('只有点位历史来源显示三项分桶配置', () => {
     const withBucketing = BINDING_SOURCE_KINDS.filter((kind) => {
       const text = mountEditor(binding({ sourceKind: kind })).text()
@@ -348,6 +383,7 @@ describe('分桶取数口径', () => {
     expect(withBucketing).toEqual(['archive'])
   })
 
+  /** 验证未配置分桶口径时默认选中自动间隔与默认聚合。 */
   it('没配过时桶宽停在自动档、聚合档停在跟服务端缺省走', () => {
     const wrapper = mountEditor(archive())
 
@@ -355,6 +391,7 @@ describe('分桶取数口径', () => {
     expect(wrapper.text()).toContain('默认（平均值）')
   })
 
+  /** 验证选择聚合间隔时保留已有聚合方式。 */
   it('挑一档桶宽写进取数说明，已配的聚合档一起带上', async () => {
     const wrapper = mountEditor(archive({ aggregate: 'max' }))
 
@@ -369,6 +406,7 @@ describe('分桶取数口径', () => {
     })
   })
 
+  /** 验证选择自动间隔时从配置中移除间隔字段。 */
   it('挑自动档写成没有这个键，而不是存一个 auto 进去', async () => {
     const wrapper = mountEditor(archive({ interval: '15m' }))
 
@@ -383,6 +421,7 @@ describe('分桶取数口径', () => {
     })
   })
 
+  /** 验证选择聚合方式时保留已有聚合间隔。 */
   it('挑一档聚合写进取数说明，已配的桶宽一起带上', async () => {
     const wrapper = mountEditor(archive({ interval: '15m' }))
 
@@ -397,6 +436,7 @@ describe('分桶取数口径', () => {
     })
   })
 
+  /** 验证选择默认聚合移除字段且非法档位不触发写回。 */
   it('挑「默认」写成没有这个键；认不出的档位同样不写', async () => {
     const wrapper = mountEditor(archive({ aggregate: 'max' }))
     const selects = wrapper.findAllComponents(DtSelect)
@@ -416,9 +456,8 @@ describe('分桶取数口径', () => {
     })
   })
 
+  /** 验证修改相对时间窗时保留已有聚合间隔与聚合方式。 */
   it('改相对窗时把桶宽与聚合档一起带回去', async () => {
-    // ⚠ 漏了的表现是「改一下相对窗，桶宽和聚合档自己变回默认」——存得下、
-    // 没有报错，只是曲线安静地换了口径
     const wrapper = mountEditor(archive({ interval: '15m', aggregate: 'max' }))
 
     await wrapper.find('.dt-input__el').setValue('7d')
@@ -431,6 +470,7 @@ describe('分桶取数口径', () => {
     })
   })
 
+  /** 验证分桶时区可编辑并提供对应说明提示。 */
   it('分桶时区可编辑，并提示与日历模块使用同一时区', async () => {
     const wrapper = mountEditor(archive({ timezone: 'Asia/Shanghai' }))
     const timezoneHelp = wrapper
@@ -448,6 +488,7 @@ describe('分桶取数口径', () => {
     })
   })
 
+  /** 验证无效分桶时区显示错误提示并关联输入框无障碍属性。 */
   it('无效分桶时区就地报错并关联到输入框', () => {
     const wrapper = mountEditor(archive({ timezone: 'Mars/Olympus' }))
     const input = wrapper.get('input[aria-label="分桶时区"]')
@@ -458,6 +499,7 @@ describe('分桶取数口径', () => {
     expect(input.attributes('aria-describedby')).toBe(error.attributes('id'))
   })
 
+  /** 验证带空白时区判定无效且编辑其它字段时自动规范化。 */
   it('带首尾空格的时区判为无效，修改其它字段时会规范化', async () => {
     const wrapper = mountEditor(archive({ timezone: ' Asia/Shanghai ' }))
 
@@ -470,24 +512,25 @@ describe('分桶取数口径', () => {
     })
   })
 
+  /** 验证一年时间窗下日桶与半日桶可选而过细桶禁用。 */
   it('⚠ 一年窗下日桶必须选得动：够不着的判据是切几段，不是一次问得下几个桶', () => {
-    // 一年日历本来就是一格一天。按「一次问得下 190 个桶」判的话，365 天窗只
-    // 剩两天一格——热力图上一半格子是空的，而空格与「那几天真停机」长得一样
     const wrapper = mountEditor(archive({ lastWindow: '365d' }))
+    /**
+     * 按值查找聚合间隔下拉选项。
+     * @param value 间隔选项值
+     */
     const at = (value: string): DtSelectOption | undefined =>
       bucketOptions(wrapper).find((one) => one.value === value)
 
     expect(at(TREND_BUCKET_AUTO)?.disabled).toBe(false)
     expect(at('1d')?.disabled).toBe(false)
     expect(at('12h')?.disabled).toBe(false)
-    // 细到切爆段数上限的那几档照旧禁掉：它们到了取数那一步一定会被降档
     expect(at('1h')?.disabled).toBe(true)
     expect(at('1s')?.disabled).toBe(true)
   })
 
+  /** 验证自动聚合间隔随相对时间窗变化而调整。 */
   it('桶宽档位跟着相对窗走，而不是一张固定的表', async () => {
-    // ⚠ 一次聚合每个点位最多回 200 桶：24 小时最细只到 10 分钟一格，缩到
-    // 1 小时才轮得到 30 秒一格。不把相对窗透进去的话，档位表永远是同一张
     const wrapper = mountEditor(archive())
     expect(wrapper.text()).toContain('自动（10 分钟）')
 
@@ -497,12 +540,9 @@ describe('分桶取数口径', () => {
   })
 })
 
-/**
- * ⚠ 这一段守的是「加第五种来源时这里必须跟着改」。分支用 `v-else` 兜底的话，
- * 新来源会安静地画成上一种的表单——用户填得完也存得下，只是存的是另一种来源
- * 的字段，而 typecheck 与 lint 双双放行。
- */
+/** 绑定来源分支显式渲染契约。 */
 describe('来源逐档显式', () => {
+  /** 验证全部已登记绑定来源均可渲染出表单。 */
   it('每一种登记过的来源都画得出自己的表单', () => {
     const blank = BINDING_SOURCE_KINDS.filter((kind) => {
       const wrapper = mountEditor(binding({ sourceKind: kind }))
@@ -514,8 +554,8 @@ describe('来源逐档显式', () => {
     expect(blank).toEqual([])
   })
 
+  /** 验证未知绑定来源显示明确错误提示。 */
   it('没登记过的来源响亮报错，而不是画成别的来源', () => {
-    // 服务端只收登记过的四种，能走到这里的只有「本仓加了第五种却漏改本组件」
     const wrapper = mountEditor(
       binding({ sourceKind: 'mqtt' as BindingSourceKind }),
     )

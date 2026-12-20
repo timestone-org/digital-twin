@@ -1,4 +1,4 @@
-"""按 Git 差异规划本地检查、主干作业和测试范围，见 ci-gates.md。"""
+"""按 Git 差异规划本地检查、持续集成作业与测试范围。"""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SERVICES = {
+ROOT = Path(__file__).resolve().parents[2]  # 仓库根目录。
+SERVICES = {  # 服务目录名到测试套件标识的映射。
     "auth-server": "auth",
     "platform-server": "platform",
     "opcua-server": "opcua",
@@ -20,20 +20,22 @@ SERVICES = {
     "hierarchy-server": "hierarchy",
     "realtime-hub": "realtime",
 }
-DOMAINS = {
+DOMAINS = {  # 领域共享包到消费服务套件集合的映射。
     "timeseries": {"platform", "collector"},
     "collectwire": {"platform", "collector"},
     "llmcore": {"platform", "assistant", "knowledge"},
 }
-ALL = frozenset(
+ALL = frozenset(  # 全量检查涉及的全部后端套件标识。
     {*SERVICES.values(), "knowledge", *DOMAINS, "lib", "deployment"}
 )
+# 每次运行必选的基础作业集合。
 REQUIRED = frozenset({"secrets", "structure", "hygiene"})
-UNIT_DEPTH = 4
+UNIT_DEPTH = 4  # 识别服务或领域子目录所需的最小路径分段数。
+# 前端页面目录路径匹配模式。
 PAGE = re.compile(r"web/app/(src|tests)/pages/([A-Za-z][A-Za-z0-9]*)/")
+# 纯文档变更路径匹配模式。
 DOCS = re.compile(r"(?:docs/.*|[^/]+|\.github/.*)\.md$")
-# 后端测试直接读取的前端源码与样例。
-PLATFORM_INPUTS = (
+PLATFORM_INPUTS = (  # 会被后端平台测试直接读取的前端文件前缀。
     "web/packages/contracts/",
     "web/packages/tokens/",
     "web/app/tests/pages/Modeling/fixtures/",
@@ -88,7 +90,10 @@ class Scope:
 
 
 def selected_service(directory: str) -> bool:
-    """独立运行闸门时检查全部服务。Args: directory。"""
+    """判断指定服务目录是否在当前选中的验证范围内。
+
+    Args: directory。
+    """
     suites = os.environ.get("CI_SUITES")
     if suites is None:
         return True
@@ -100,7 +105,7 @@ def selected_service(directory: str) -> bool:
 
 
 def full() -> Scope:
-    """手动全量和无法可靠分类时使用同一计划。"""
+    """构建覆盖全部后端套件、前端测试、契约检查与审计的全量计划。"""
     return Scope(
         set(ALL),
         should_test_web=True,
@@ -110,13 +115,16 @@ def full() -> Scope:
 
 
 def git(*args: str) -> str:
-    """保留 Git 的 NUL 分隔。Args: args。"""
+    """执行仓库命令并返回解码后的原始输出。
+
+    Args: args。
+    """
     raw = subprocess.check_output(["git", *args], cwd=ROOT, timeout=30)
     return os.fsdecode(raw)
 
 
 def baseline() -> str:
-    """本地分支相对主干的分叉点。"""
+    """获取当前分支相对于主干分支的合并基点提交号。"""
     try:
         return git("merge-base", "origin/main", "HEAD").strip()
     except subprocess.SubprocessError:
@@ -124,7 +132,10 @@ def baseline() -> str:
 
 
 def changes(base: str, *, is_local: bool) -> set[str] | None:
-    """重命名保留两端。本地还要包含未跟踪文件。Args: base, is_local。"""
+    """计算相对指定基准提交的变更文件路径集合。
+
+    Args: base, is_local。
+    """
     if not re.fullmatch("[a-f0-9]{40}", base) or base == "0" * 40:
         return None
     try:
@@ -147,7 +158,10 @@ def changes(base: str, *, is_local: bool) -> set[str] | None:
 
 
 def web_path(scope: Scope, path: str) -> None:
-    """页面按目录选测，共享代码覆盖整个前端。Args: scope, path。"""
+    """将前端变更路径映射为受影响的页面与套件范围。
+
+    Args: scope, path。
+    """
     if path.startswith(PLATFORM_INPUTS):
         scope.suites.add("platform")
     if path.startswith(("web/app/src/features/ai/", "web/packages/contracts/")):
@@ -158,7 +172,6 @@ def web_path(scope: Scope, path: str) -> None:
     match = PAGE.match(path)
     if match and (ROOT / "web/app/src/pages" / match[2]).is_dir():
         scope.pages.add(match[2])
-        # 空调工作流直接使用建模的模板与结果视图。
         if match[2] == "Modeling":
             scope.pages.add("Hvac")
     else:
@@ -166,7 +179,10 @@ def web_path(scope: Scope, path: str) -> None:
 
 
 def server_path(scope: Scope, path: str) -> bool:
-    """选中属主和跨包测试消费者。Args: scope, path。"""
+    """将后端变更路径映射为受影响的套件与契约检查范围。
+
+    Args: scope, path。
+    """
     parts = path.split("/")
     if path.startswith("server/lib/"):
         scope.suites.update(ALL)
@@ -194,7 +210,7 @@ def server_path(scope: Scope, path: str) -> bool:
 
 
 def ai_server_path(scope: Scope, parts: list[str]) -> None:
-    """按 ai-server 子模块隔离单测与独立源码，共享运行时保持全量联测。
+    """根据子模块路径更新人工智能服务的验证范围。
 
     Args: scope, parts。
     """
@@ -220,7 +236,10 @@ def ai_server_path(scope: Scope, parts: list[str]) -> None:
 
 
 def service_path(scope: Scope, name: str, area: str, path: str) -> None:
-    """检查跨服务依赖。Args: scope, name, area, path。"""
+    """根据服务内子路径更新受影响的验证套件与跨服务检查项。
+
+    Args: scope, name, area, path。
+    """
     scope.suites.add(name)
     if area == "tests":
         scope.should_test_wire |= "fixtures" in path.split(
@@ -247,7 +266,10 @@ def service_path(scope: Scope, name: str, area: str, path: str) -> None:
 
 
 def platform_path(scope: Scope, area: str, path: str) -> None:
-    """前端用例会直接读取平台目录中的部分文件。Args: scope, area, path。"""
+    """根据平台服务变更路径补充关联检查与联测标志。
+
+    Args: scope, area, path。
+    """
     if area == "nodetools":
         scope.should_audit = True
     if area == "scripts":
@@ -269,7 +291,10 @@ def platform_path(scope: Scope, area: str, path: str) -> None:
 
 
 def plan(paths: list[str] | set[str] | None) -> Scope:
-    """对一批改动取并集，未知路径保守回退。Args: paths。"""
+    """汇总一批变更路径对应的最小充分验证范围。
+
+    Args: paths。
+    """
     if paths is None:
         return full()
     scope = Scope()
@@ -296,7 +321,10 @@ def plan(paths: list[str] | set[str] | None) -> Scope:
 
 
 def verify_jobs(expected: set[str], results: dict[str, str]) -> None:
-    """只接受计划外作业的跳过，缺少结果也失败。Args: expected, results。"""
+    """校验各作业执行结果与预期验证计划是否完全一致。
+
+    Args: expected, results。
+    """
     required = expected | REQUIRED
     if (
         results.keys() != full().jobs() | REQUIRED | {"web-focused"}
@@ -309,7 +337,7 @@ def verify_jobs(expected: set[str], results: dict[str, str]) -> None:
 
 
 def workflow() -> None:
-    """act 复用宿主机计划，正式 push 比较完整前后提交。"""
+    """生成并输出工作流运行时所需的验证范围参数。"""
     if os.environ.get("ACT"):
         outputs: dict[str, str] = json.loads(os.environ["LOCAL_SCOPE"])
     elif os.environ["GITHUB_EVENT_NAME"] == "push":
@@ -325,7 +353,7 @@ def workflow() -> None:
 
 
 def main() -> None:
-    """输出人读计划、本地执行参数或 GitHub 作业参数。"""
+    """按命令行模式输出验证计划、校验作业结果或生成事件参数。"""
     mode = sys.argv[1]
     if mode == "workflow":
         workflow()

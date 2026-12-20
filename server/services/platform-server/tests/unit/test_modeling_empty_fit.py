@@ -1,8 +1,4 @@
-"""合法的空拟合参数：一列都不编的独热、全是常量列而跳过的标准化。
-
-⚠ 用「参数字典空不空」判「回灌过没有」的话，这两种步骤永远发布不了（重跑出来
-的还是空），放行了又会在推理时拿请求那一批重新拟合。
-"""
+"""验证跳过策略下的空拟合预处理步骤不重拟合且可正常发布。"""
 
 import pytest
 
@@ -12,7 +8,7 @@ from unit.test_modeling_tabular_serving import published
 
 
 def _frame() -> Frame:
-    """两行一列数值。"""
+    """构造两行单列数值测试帧。"""
     return Frame(
         columns=(FrameColumn(key="温度", name="温度", dtype="number"),),
         rows=((10.0,), (30.0,)),
@@ -20,6 +16,7 @@ def _frame() -> Frame:
 
 
 def test_a_loaded_empty_standardize_does_not_refit() -> None:
+    """验证已加载空拟合状态的标准化算子保持输入值不变。"""
     operator, _ = registry.build("standardize", {"on_constant_column": "skip"})
     operator.load_fitted({})
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)
@@ -29,6 +26,7 @@ def test_a_loaded_empty_standardize_does_not_refit() -> None:
 
 
 async def test_a_default_one_hot_step_is_publishable() -> None:
+    """验证默认空编码配置的独热步骤可成功发布并执行预测。"""
     verdict = await published("one_hot", {})
     assert verdict.is_servable, verdict.reason
     assert compile_model(verdict.serving).predict([25.0, 430.0]) == (

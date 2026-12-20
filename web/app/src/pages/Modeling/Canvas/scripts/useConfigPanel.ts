@@ -1,13 +1,4 @@
-/**
- * @fileoverview 参数面板那一摊：开着哪个节点、它的 schema 摊成什么字段、
- * 台账与列的候选从哪来。
- *
- * ⚠ 列候选**由后端算**（`:validate` 回执里的 `known_columns`）。前端只负责给
- * 每个列 key 配上台账里的显示名，不许自己再推一份：两份口径各自自洽而真跑起来
- * 对不上，加进会造列的算子之后更是整条错（docs/MODELING_PLATFORM_DESIGN.md D2）。
- * ⚠ 台账清单仍然要按**上游那条支路**上的取数节点去拉：一条流水线接两张台账时，
- * 另一支的列名不该被列进来。
- */
+/** @fileoverview 管理画布参数面板的当前节点、表单字段定义与台账列候选数据。 */
 import type {
   ModelingGraph,
   ModelingGraphNode,
@@ -29,23 +20,27 @@ import { useConfigDraft } from './useConfigDraft'
 import { changeBdmConfig } from './bdmConfig'
 import { changeEnergyConfig } from './energyRuleForm'
 
+/** 按算子标识索引的算子定义映射。 */
 type Operators = ReadonlyMap<string, ModelingOperator>
+/** 台账下拉选项数据源控制器类型。 */
 type Ledger = ReturnType<typeof useLedgerOptions>
 
+/** 参数面板所需的外部依赖集合。 */
 export interface ConfigPanelDeps {
   graph: Ref<ModelingGraph>
   operators: ComputedRef<Operators>
-  /** 后端算好的逐节点列候选；`null` = 推不出来，不收窄。 */
   knownColumns: Ref<Readonly<Record<string, string[] | null>>>
-  /** 最近一次运行的节点预览；静态列推导为空时用于兜底发现动态派生列。 */
   previews?: Ref<ReadonlyMap<string, ModelingNodeRun>> | undefined
-  /** 改一个节点的参数。 */
   setConfig: (nodeId: string, config: Record<string, unknown>) => void
-  /** 当前账号有没有 `dataset:view`——没有就不去拉台账清单。 */
   canViewLedger: () => boolean
 }
 
-/** 列候选列不出东西时该说哪一句。 */
+/**
+ * 生成列候选为空时的提示文案。
+ * @param tables 上游关联的台账编码列表
+ * @param hasColumns 是否存在可用列候选
+ * @param isNarrowed 列候选是否经过上游范围收窄
+ */
 function noteFor(
   tables: readonly string[],
   hasColumns: boolean,
@@ -58,10 +53,10 @@ function noteFor(
 }
 
 /**
- * 当前这个节点该看哪些列。
- *
- * ⚠ 后端给的是**列 key 与顺序**，台账那边给的是显示名：按后端那份的顺序摆，
- * 名字对不上的（管线自己造出来的派生列）就拿 key 当名字，不能把它丢掉。
+ * 计算指定节点可用的列候选列表及空状态说明。
+ * @param deps 参数面板依赖项
+ * @param ledger 台账下拉数据源
+ * @param nodeId 目标节点标识或空值
  */
 function columnsFor(
   deps: ConfigPanelDeps,
@@ -91,6 +86,11 @@ function columnsFor(
   }
 }
 
+/**
+ * 读取启动筛选节点上游关联的房间标识。
+ * @param graph 当前建模图
+ * @param node 当前打开的节点或空值
+ */
 function filterRoomOf(
   graph: ModelingGraph,
   node: ModelingGraphNode | null,
@@ -101,7 +101,12 @@ function filterRoomOf(
   return typeof room === 'string' ? room : undefined
 }
 
-/** 当前开着的那个节点、它的算子与摊平后的字段表。 */
+/**
+ * 构建当前节点、算子定义、表单字段与下拉选项的派生视图。
+ * @param deps 参数面板依赖项
+ * @param nodeId 当前打开节点的标识引用
+ * @param ledger 台账下拉数据源
+ */
 function viewsOf(
   deps: ConfigPanelDeps,
   nodeId: Ref<string | null>,
@@ -138,6 +143,10 @@ function viewsOf(
   }
 }
 
+/**
+ * 管理画布参数面板的节点选择、字段选项加载与配置变更写入。
+ * @param deps 参数面板依赖项
+ */
 export function useConfigPanel(deps: ConfigPanelDeps) {
   const nodeId = ref<string | null>(null)
   const ledger = useLedgerOptions({ canView: deps.canViewLedger })
@@ -147,7 +156,6 @@ export function useConfigPanel(deps: ConfigPanelDeps) {
     if (node === null && nodeId.value !== null) drafts.discard()
   })
 
-  // 上游选了哪张台账一变，就把那张台账的列拉回来
   watch(
     () => sourceTablesFor(deps.graph.value, deps.operators.value, nodeId.value),
     (codes) => {

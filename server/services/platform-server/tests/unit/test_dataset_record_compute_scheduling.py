@@ -26,6 +26,7 @@ from platform_server.apps.dataset.services.record_history import (
 async def test_recompute_yields_after_a_slow_row_before_the_row_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证重算在单行耗时超过调度阈值时让出事件循环。Args: monkeypatch。"""
     times = iter((0.0, 0.0, 0.05, 0.05, 0.05))
     monkeypatch.setattr(
         record_compute, "monotonic", lambda: next(times), raising=False
@@ -50,6 +51,7 @@ async def test_recompute_yields_after_a_slow_row_before_the_row_limit(
     scope = ComputeScope(plan, {}, UTC)
 
     async def count_updated_rows() -> int:
+        """统计已完成计算并写入结果的行数。"""
         return sum(row.computed_json is not None for row in rows)
 
     observer = asyncio.create_task(count_updated_rows())
@@ -68,7 +70,7 @@ async def test_recompute_yields_after_a_slow_row_before_the_row_limit(
 def _stub_seed_history(
     monkeypatch: pytest.MonkeyPatch, target: DatasetRecord
 ) -> None:
-    """准备窗口内两条种子及 PREV 补取的一条。Args: monkeypatch, target。"""
+    """准备窗口内种子行与前置补取行桩数据。Args: monkeypatch, target。"""
     previous, first, second = [
         DatasetRecord(
             table_id=target.table_id,
@@ -100,6 +102,7 @@ def _stub_seed_history(
 async def test_wide_history_yields_while_preserving_the_order_of_seed_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证宽历史窗重算让步并保持种子行顺序。Args: monkeypatch。"""
     times = iter((0.0, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05))
     monkeypatch.setattr(
         record_compute, "monotonic", lambda: next(times), raising=False
@@ -120,6 +123,7 @@ async def test_wide_history_yields_while_preserving_the_order_of_seed_rows(
     )
 
     async def count_converted_rows() -> int:
+        """返回已完成快照转换的行数。"""
         return convert.call_count
 
     observer = asyncio.create_task(count_converted_rows())
@@ -136,7 +140,7 @@ async def test_wide_history_yields_while_preserving_the_order_of_seed_rows(
 
 
 def _deep_whole_scope() -> ComputeScope:
-    """5 层无环 `*_ALL` 依赖链，超出固定 3 趟上限。"""
+    """构造多层全表聚合依赖链的计算范围。"""
     plan = build_plan(
         [
             ColumnFormula("c1", "c1", "{x} * 2"),
@@ -154,6 +158,7 @@ def _deep_whole_scope() -> ComputeScope:
 async def test_recompute_converges_for_a_deep_whole_aggregate_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证范围重算对深层全表聚合链可收敛。Args: monkeypatch。"""
     table_id = uuid.uuid4()
     first = datetime(2026, 1, 1, tzinfo=UTC)
     rows = [
@@ -171,6 +176,10 @@ async def test_recompute_converges_for_a_deep_whole_aggregate_chain(
         active_scope: ComputeScope,
         _target: RowTarget,
     ) -> dict[str, WholeStats]:
+        """根据当前行集动态汇总全表统计值。
+
+        Args: _session, active_scope, _target。
+        """
         keys = {
             ref.key
             for ref in active_scope.plan.whole_refs
@@ -218,6 +227,7 @@ async def test_recompute_converges_for_a_deep_whole_aggregate_chain(
 async def test_compute_row_converges_for_a_deep_whole_aggregate_chain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证单行计算对深层全表聚合链可收敛。Args: monkeypatch。"""
     scope = _deep_whole_scope()
     empty_whole = {
         ref.key: WholeStats()

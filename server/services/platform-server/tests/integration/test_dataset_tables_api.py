@@ -1,9 +1,4 @@
-"""台账的建改删读：编码是身份且不可改，删表要先面对底下的历史行。
-
-⚠ 这条链上有两处「不报错但错」：`code` 混进更新入参（大屏绑定键 `ds:{code}:…`
-会集体失效），以及删表不清行（超表上没有外键可以级联，留下的是一批永远查不到、
-也再没人清理的孤儿行）。
-"""
+"""验证台账创建、查询、更新、删除与引用保护等接口契约。"""
 
 import uuid
 from typing import Any
@@ -34,12 +29,12 @@ from platform_server.apps.dataset.models import DatasetRecord
 
 pytestmark = pytest.mark.requires_postgres
 
-TABLE_CODE_TAKEN = 41203
-TABLE_NOT_EMPTY = 41205
+TABLE_CODE_TAKEN = 41203  # 台账编码冲突错误码
+TABLE_NOT_EMPTY = 41205  # 台账非空禁止删除错误码
 
 
 async def _seed_record(session: AsyncSession, table_id: str) -> None:
-    """直接落一行台账数据。录入端点随第 3 期落地，用例先自己种。"""
+    """向指定台账写入一条测试记录。Args: session, table_id。"""
     session.add(
         DatasetRecord(
             table_id=uuid.UUID(table_id),
@@ -55,6 +50,7 @@ async def _seed_record(session: AsyncSession, table_id: str) -> None:
 async def test_a_new_table_is_created_with_a_location_header(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建台账返回 201、Location 头与初始空列。Args: app_client。"""
     response = await app_client.post(TABLES, json=table_body())
 
     assert response.status_code == HTTP_CREATED
@@ -67,10 +63,10 @@ async def test_a_new_table_is_created_with_a_location_header(
 async def test_a_new_table_defaults_to_manual_collection_and_no_retention(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新建台账默认为手动采集且永久保留。Args: app_client。"""
     created = await create_table(app_client)
 
     assert created["collect_mode"] == "manual"
-    # 空表示永久保留（D7）
     assert created["retention_days"] is None
     assert created["last_collected_ts"] is None
 
@@ -78,6 +74,7 @@ async def test_a_new_table_defaults_to_manual_collection_and_no_retention(
 async def test_a_duplicate_code_is_a_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重复台账编码返回冲突错误。Args: app_client。"""
     await create_table(app_client)
 
     response = await app_client.post(TABLES, json=table_body())
@@ -89,6 +86,7 @@ async def test_a_duplicate_code_is_a_conflict(
 async def test_the_same_idempotency_key_creates_one_table(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证相同幂等键重复创建台账返回同一资源。Args: app_client。"""
     headers = {"Idempotency-Key": "once"}
     first = await app_client.post(TABLES, json=table_body(), headers=headers)
     second = await app_client.post(TABLES, json=table_body(), headers=headers)
@@ -100,6 +98,7 @@ async def test_the_same_idempotency_key_creates_one_table(
 async def test_the_listing_filters_by_keyword(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证台账列表接口支持按关键字筛选。Args: app_client。"""
     await create_table(app_client, code="energy", name="用电台账")
     await create_table(app_client, code="water", name="用水台账")
 
@@ -111,7 +110,7 @@ async def test_the_listing_filters_by_keyword(
 async def test_the_listing_counts_the_columns_of_each_table(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 列数是批量查出来的，逐行发查询会让列表页在几十张台账上变成 N+1
+    """验证台账列表返回每张表的列数统计。Args: app_client。"""
     table = await create_table(app_client)
     await app_client.post(
         f"{TABLES}/{table['id']}/columns",
@@ -126,6 +125,7 @@ async def test_the_listing_counts_the_columns_of_each_table(
 async def test_a_keyword_matching_nothing_yields_an_empty_page(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证无匹配关键字时台账列表返回空分页。Args: app_client。"""
     await create_table(app_client)
 
     response = await app_client.get(TABLES, params={"q": "对不上的关键字"})
@@ -137,6 +137,7 @@ async def test_a_keyword_matching_nothing_yields_an_empty_page(
 async def test_the_detail_carries_the_column_definitions(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证台账详情接口包含列定义及列数。Args: app_client。"""
     table = await create_table(app_client)
     await app_client.post(
         f"{TABLES}/{table['id']}/columns",
@@ -153,6 +154,7 @@ async def test_the_detail_carries_the_column_definitions(
 async def test_an_unknown_table_is_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询不存在的台账返回 404。Args: app_client。"""
     response = await app_client.get(f"{TABLES}/{uuid7()}")
 
     assert response.status_code == HTTP_NOT_FOUND
@@ -161,6 +163,7 @@ async def test_an_unknown_table_is_not_found(
 async def test_updating_a_table_leaves_the_untouched_fields_alone(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证局部更新台账保留未传入字段。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.patch(
@@ -175,7 +178,7 @@ async def test_updating_a_table_leaves_the_untouched_fields_alone(
 async def test_the_code_cannot_be_changed_through_the_update_payload(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ `code` 是大屏绑定键的前半段，改一次等于让每一处引用它的绑定悄悄失效
+    """验证更新台账时拒绝修改编码字段。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.patch(
@@ -188,6 +191,7 @@ async def test_the_code_cannot_be_changed_through_the_update_payload(
 async def test_an_explicit_null_on_a_not_null_field_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证将必填字段显式更新为空会被拒绝。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.patch(
@@ -200,6 +204,7 @@ async def test_an_explicit_null_on_a_not_null_field_is_rejected(
 async def test_an_explicit_null_clears_the_retention(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证显式传空可清除台账保留天数。Args: app_client。"""
     table = await create_table(app_client, retention_days=30)
 
     response = await app_client.patch(
@@ -212,6 +217,7 @@ async def test_an_explicit_null_clears_the_retention(
 async def test_an_empty_table_is_deleted_without_force(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空台账无需强制参数即可删除。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.delete(f"{TABLES}/{table['id']}")
@@ -225,6 +231,7 @@ async def test_an_empty_table_is_deleted_without_force(
 async def test_a_table_holding_records_refuses_to_be_deleted(
     app_context: AppContext,
 ) -> None:
+    """验证包含历史记录的台账默认拒绝删除并提示原因。Args: app_context。"""
     table = await create_table(app_context.client)
     await _seed_record(app_context.session, table["id"])
 
@@ -246,6 +253,10 @@ async def test_a_table_holding_records_refuses_to_be_deleted(
 async def test_deleting_a_table_names_external_formula_columns(
     app_client: httpx.AsyncClient, expression: str
 ) -> None:
+    """验证删除被引用台账时列出外部公式列且支持强制删除。
+
+    Args: app_client, expression。
+    """
     source = await create_table(app_client)
     await create_column(app_client, source["id"])
     consumer = await create_table(app_client, code="plant", name="全厂汇总")
@@ -277,6 +288,10 @@ async def test_deleting_a_table_names_external_formula_columns(
 async def test_deleting_a_linked_table_also_reports_its_history(
     app_context: AppContext,
 ) -> None:
+    """验证删除有历史记录且被公式引用的台账时同时上报两项原因。
+
+    Args: app_context。
+    """
     client = app_context.client
     source = await create_table(client)
     await create_column(client, source["id"])
@@ -305,6 +320,7 @@ async def test_deleting_a_linked_table_also_reports_its_history(
 async def test_deleting_a_table_ignores_another_tables_similar_code(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除台账时不会误判前缀相似的其他台账引用。Args: app_client。"""
     source = await create_table(app_client, code="plant_a")
     other = await create_table(app_client, code="plant_ab")
     await create_column(app_client, other["id"])
@@ -324,7 +340,7 @@ async def test_deleting_a_table_ignores_another_tables_similar_code(
 async def test_force_deletes_the_table_together_with_its_records(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 超表上没有外键可以级联，不显式清行就是一批孤儿行
+    """验证强制删除台账时会同步清除名下全部记录。Args: app_context。"""
     table = await create_table(app_context.client)
     await _seed_record(app_context.session, table["id"])
 
@@ -337,21 +353,20 @@ async def test_force_deletes_the_table_together_with_its_records(
 
 
 def _detail_messages(response: httpx.Response) -> list[str]:
-    """取错误体里的字段级说明文案。"""
+    """提取错误响应中的字段级说明文案。Args: response。"""
     details: list[dict[str, Any]] = response.json()["details"]
     return [item["message"] for item in details]
 
 
 async def _record_count(session: AsyncSession, table_id: str) -> int:
-    """数一数这张台账名下还剩几行。"""
+    """统计指定台账当前剩余的记录数。Args: session, table_id。"""
     return await record_crud.count_by_table(session, uuid.UUID(table_id))
 
 
 async def test_a_dotted_code_is_refused_because_no_formula_could_reach_it(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 跨表引用 `{表code.列key}` 按第一个点号切：带点的编码建得出来却引用不到，
-    # 而编码建后不可改，只能删表重建
+    """验证拒绝创建包含点号的台账编码。Args: app_client。"""
     response = await app_client.post(
         TABLES, json=table_body(code="plant.energy")
     )
@@ -362,7 +377,7 @@ async def test_a_dotted_code_is_refused_because_no_formula_could_reach_it(
 async def test_a_retention_beyond_a_century_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 想表达「永久」请留空：极大的天数让保留期清理每一轮都在这张表上溢出
+    """验证创建和更新台账均拒绝超大保留天数。Args: app_client。"""
     created = await app_client.post(
         TABLES, json=table_body(retention_days=1_000_000)
     )
@@ -378,7 +393,10 @@ async def test_a_retention_beyond_a_century_is_refused(
 async def test_a_code_taken_by_a_concurrent_create_is_still_a_conflict(
     app_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # ⚠ 先查后插挡不住两个同时到的请求：后到的那个撞唯一约束，不该是 500
+    """验证并发创建台账触发唯一约束时仍返回冲突状态。
+
+    Args: app_client, monkeypatch。
+    """
     await create_table(app_client)
     monkeypatch.setattr(table_crud, "get_by_code", AsyncMock(return_value=None))
 

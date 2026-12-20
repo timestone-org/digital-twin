@@ -1,4 +1,4 @@
-"""建模发布契约、空拟合、公式形参规整、算子指标与中位数换版测试。"""
+"""验证建模发布契约、空拟合、公式形参规整、算子指标与换版兼容性。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -55,6 +55,10 @@ from unit.modeling_fakes import DirectRunner, edge, execution_of, node
 def _version_stub(
     feature_keys: list[str], inputs: list[dict[str, str]]
 ) -> ModelingModelVersion:
+    """构造带指定特征键与输入签名的模型版本测试对象。
+
+    Args: feature_keys, inputs。
+    """
     return ModelingModelVersion(
         id=uuid.uuid4(),
         pipeline_id=uuid.uuid4(),
@@ -69,6 +73,7 @@ def _version_stub(
 
 
 def test_formula_params_sanitize_bdm_long_labels_and_collisions() -> None:
+    """验证公式注册参数名会对特殊字符、超长标签及重名执行规整去重。"""
     bdm_version = _version_stub(
         ["point:101", "a.b"],
         [
@@ -107,6 +112,10 @@ def _node_run_row(
     metrics: dict[str, Any],
     report: dict[str, Any] | None,
 ) -> ModelingNodeRun:
+    """构造节点运行记录测试对象。
+
+    Args: run_id, node_id, operator, ordinal, metrics, report。
+    """
     return ModelingNodeRun(
         id=uuid.uuid4(),
         run_id=run_id,
@@ -124,6 +133,7 @@ def _node_run_row(
 async def test_operator_results_keeps_cross_validate_and_residual_max_abs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证算子结果查询保留交叉验证指标与最大绝对残差。Args: monkeypatch。"""
     frame = Frame(
         columns=(
             FrameColumn(key="x", name="x", dtype="number", role=ROLE_FEATURE),
@@ -194,9 +204,11 @@ async def test_operator_results_keeps_cross_validate_and_residual_max_abs(
 
 
 def test_deployment_version_change_allows_median_fill_retrain_update() -> None:
+    """验证仅中位数填充拟合值变化的重训版本允许兼容换版。"""
     pipeline_id = uuid.uuid4()
 
     def make_version(learned: float) -> ModelingModelVersion:
+        """构造包含中位数填充与线性回归步骤的模型版本。Args: learned。"""
         steps: list[dict[str, Any]] = [
             {
                 "operator": "fill_missing",
@@ -253,6 +265,7 @@ def test_deployment_version_change_allows_median_fill_retrain_update() -> None:
 
 
 def test_fill_missing_and_clip_outlier_accept_empty_fit() -> None:
+    """验证跳过策略下缺失填充与异常裁剪接受空拟合结果并可服务预测。"""
     fill_op, fill_cfg = registry.build(
         "fill_missing",
         {"columns": ["a"], "strategy": "mean", "on_all_null": "skip"},
@@ -297,6 +310,7 @@ def test_fill_missing_and_clip_outlier_accept_empty_fit() -> None:
 async def test_pre_split_one_hot_and_cast_type_on_target_publish_cleanly() -> (
     None
 ):
+    """验证切分前执行独热编码与目标列类型转换的流水线可正常发布预测。"""
     frame = Frame(
         columns=(
             FrameColumn(key="x", name="x", dtype="number"),

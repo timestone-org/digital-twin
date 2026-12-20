@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：缩放倍率与它的反函数对得上——按 `twin2dDesignSize` 配出来的
- * 画布，上屏后倍率就是 1。四档各验一遍，边长夹取那一档照实交出夹过的值。
- *
- * ⚠ 反函数写反了不会报错：编辑器上写着「1:1」，大屏上却缩了一点点，两边单看都对。
- * 所以这里断的是**往返**，不是各自与一个手抄的数。
- * ⚠ `contain` 那一档取整代价不为零：边长必须是整数，凑不出的那不到半像素由这里
- * 用容差认下，而不是让实现去交出小数。
+ * @fileoverview 验证舞台缩放倍率计算与推荐设计尺寸反函数的往返一致性及各缩放模式契约。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -16,21 +10,22 @@ import {
 import { twin2dDesignSize, twin2dFitScales } from '../src/stageFit'
 import type { Twin2dBox, Twin2dFitView } from '../src/stageFit'
 
-/** 一块常见的大屏格子：非方形，两轴写反了才看得出来。 */
+// 非方形测试容器尺寸
 const CELL: Twin2dBox = { width: 1280, height: 480 }
 
-/** 当前画布：两轴都与格子不同，「原样留用」的那一轴才验得出来。 */
+// 当前画布测试尺寸
 const CURRENT: Twin2dBox = { width: 900, height: 700 }
 
-/** 取整凑不出的那不到半像素：1280 px 上折合不到 1 px。 */
+// 浮点近似比较的小数位数精度
 const ROUNDING = 3
 
+// 全部受支持的缩放模式列表
 const MODES = ['contain', 'width', 'height', 'stretch', 'none'] as const
 
 /**
- * 造一档缩放配置。
- * @param fitMode 缩放档
- * @param fitPadding 四周留白（%）
+ * 构造指定模式的舞台缩放配置。
+ * @param fitMode 缩放模式
+ * @param fitPadding 四周留白百分比
  */
 function viewOf(
   fitMode: Twin2dFitView['fitMode'],
@@ -39,7 +34,9 @@ function viewOf(
   return { fitMode, fitPadding }
 }
 
+/** 验证缩放倍率与设计尺寸反函数的往返一致性。 */
 describe('倍率与反函数的往返', () => {
+  /** 验证各模式下按反函数计算的设计尺寸渲染时倍率近似为 1。 */
   it.each(MODES)('%s 档按反函数配出来的画布，上屏倍率就是 1', (mode) => {
     const view = viewOf(mode)
 
@@ -50,6 +47,7 @@ describe('倍率与反函数的往返', () => {
     expect(sy).toBeCloseTo(1, ROUNDING)
   })
 
+  /** 验证零留白时 contain 模式的设计尺寸与倍率为精确值。 */
   it('留白为 0 时 contain 的答案就是格子本身，一点不差', () => {
     const view = viewOf('contain', 0)
 
@@ -58,15 +56,17 @@ describe('倍率与反函数的往返', () => {
   })
 })
 
+/** 验证各缩放模式下 twin2dDesignSize 的输出契约。 */
 describe('反函数', () => {
+  /** 验证 contain 模式按留白比例缩减推荐画布尺寸。 */
   it('contain 下是「格子 × (1 − 留白)」，不是格子本身', () => {
-    // 留白乘在倍率上，渲染出来的图恒等于格子的 96%，画布配多大都改不了
     expect(twin2dDesignSize(CELL, viewOf('contain', 4), CURRENT)).toEqual({
       width: 1229,
       height: 461,
     })
   })
 
+  /** 验证 width 模式仅同步宽度并保留当前高度。 */
   it('width 档只钉宽，高原样留给用户', () => {
     expect(twin2dDesignSize(CELL, viewOf('width'), CURRENT)).toEqual({
       width: CELL.width,
@@ -74,6 +74,7 @@ describe('反函数', () => {
     })
   })
 
+  /** 验证 height 模式仅同步高度并保留当前宽度。 */
   it('height 档只钉高，宽原样留给用户', () => {
     expect(twin2dDesignSize(CELL, viewOf('height'), CURRENT)).toEqual({
       width: CURRENT.width,
@@ -81,10 +82,12 @@ describe('反函数', () => {
     })
   })
 
+  /** 验证 stretch 模式直接对齐容器尺寸且忽略留白。 */
   it('stretch 档两轴都钉成格子，留白一点不吃', () => {
     expect(twin2dDesignSize(CELL, viewOf('stretch', 20), CURRENT)).toEqual(CELL)
   })
 
+  /** 验证容器小于画布最小尺寸时返回夹取后的最小尺寸。 */
   it('格子比画布下限还小时交出夹过的值，不假装配上了', () => {
     const tiny: Twin2dBox = { width: 120, height: 80 }
 
@@ -98,9 +101,9 @@ describe('反函数', () => {
   })
 })
 
+/** 验证原尺寸模式恒不缩放的契约。 */
 describe('原尺寸那一档', () => {
-  // ⚠ 其余四档都落成 CSS transform，倍率不为 1 时整块图被重采样，字与细线必然发虚。
-  // 这一档存在的全部理由就是「倍率恒等于 1」——它一旦不为 1，这一档就没有意义了
+  /** 验证 none 模式下任何画布尺寸的缩放倍率均恒为 1。 */
   it('倍率恒为 1，格子多大都不缩', () => {
     const view: Twin2dFitView = { fitMode: 'none', fitPadding: 20 }
 
@@ -109,6 +112,7 @@ describe('原尺寸那一档', () => {
     }
   })
 
+  /** 验证 none 模式下反函数直接返回当前画布尺寸。 */
   it('没有「该配多大」这回事，反函数原样交回当前尺寸', () => {
     const view: Twin2dFitView = { fitMode: 'none', fitPadding: 4 }
 

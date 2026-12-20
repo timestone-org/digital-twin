@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview image-block 的渲染：URL 走 `<img>`、CSS 值走背景层，两条路共用同一套
- * 画面调节。取不回图时画一句占位，而不是留一个浏览器的碎图图标。
- */
+/** @fileoverview 静态图片块渲染组件，展示素材、图片地址或背景样式并应用画面调节；未配置或加载失败时显示占位文案。 */
 import type { ModuleMeta } from '@dt/contracts'
 import { computed, ref, watch, type CSSProperties } from 'vue'
 
@@ -23,10 +20,10 @@ const props = defineProps<{
   meta?: ModuleMeta
 }>()
 
-const FITS = ['contain', 'cover', 'fill'] as const
-const POSITIONS = ['center', 'top', 'bottom', 'left', 'right'] as const
-const REPEATS = ['no-repeat', 'repeat', 'repeat-x', 'repeat-y'] as const
-// CSS 值那条路用 background-size 表达同一套语义，'fill' 没有对应关键字，得写成两轴拉满
+const FITS = ['contain', 'cover', 'fill'] as const // 图片填充方式选项
+const POSITIONS = ['center', 'top', 'bottom', 'left', 'right'] as const // 图片对齐位置选项
+const REPEATS = ['no-repeat', 'repeat', 'repeat-x', 'repeat-y'] as const // 背景平铺方式选项
+// 填充方式对应的背景尺寸映射
 const BACKGROUND_SIZES = {
   contain: 'contain',
   cover: 'cover',
@@ -34,12 +31,9 @@ const BACKGROUND_SIZES = {
 } as const
 
 const title = computed(() => readText(props.config.title))
-// 先 trim：一串空白算没填，否则会渲染出一个必然加载失败的 img
 const rawSrc = computed(() => readTrimmedText(props.config.src))
-// 素材引用摊成地址后再判来源：不摊的话 `asset:…` 会被当成 URL 塞进 img，得到一个碎图图标
 const source = computed(() => resolveImageValue(rawSrc.value))
 const kind = computed(() => imageSourceKind(source.value))
-// 挑了素材却摊不出地址（宿主没装解析、素材已被删）：这是取不回，不是没配
 const isBrokenRef = computed(
   () => isAssetRef(rawSrc.value) && source.value === '',
 )
@@ -49,13 +43,21 @@ const position = computed(() =>
   readEnum(props.config.position, POSITIONS, 'center'),
 )
 
-/** 以 100% 为恒等的滤镜：等于 100 就不写，免得给浏览器一条恒等的滤镜去算。 */
+/**
+ * 生成以 100% 为默认值的滤镜片段；等于默认值时省略。
+ * @param name 滤镜函数名
+ * @param raw 原始配置值
+ */
 function percentFilter(name: string, raw: unknown): string | null {
   const value = Math.max(0, readNumber(raw, 100))
   return value === 100 ? null : `${name}(${value}%)`
 }
 
-/** 以 0% 为恒等的滤镜（灰度、反相、褪色这一类），同样等于恒等就不写。 */
+/**
+ * 生成以 0% 为默认值的滤镜片段；等于默认值时省略。
+ * @param name 滤镜函数名
+ * @param raw 原始配置值
+ */
 function amountFilter(name: string, raw: unknown): string | null {
   const value = Math.max(0, readNumber(raw, 0))
   return value === 0 ? null : `${name}(${value}%)`
@@ -63,10 +65,7 @@ function amountFilter(name: string, raw: unknown): string | null {
 
 const filter = computed(() => {
   const blur = Math.max(0, readNumber(props.config.blur, 0))
-  // 色相是角度不是数量，负值合法，所以不跟着百分比档一起夹到 0
   const hueRotate = readNumber(props.config.hueRotate, 0)
-  // ⚠ 负值必须先夹掉：`brightness(-10%)` 会让**整条** filter 声明作废，
-  //   表现是其他几档滤镜一起失效，而不是这一档不生效
   const parts = [
     blur > 0 ? `blur(${blur}px)` : null,
     amountFilter('grayscale', props.config.grayscale),
@@ -90,7 +89,6 @@ const transform = computed(() => {
   return parts.join(' ')
 })
 
-/** 两条路共用的画面调节；没配的项一律不注入。 */
 const commonStyle = computed<CSSProperties>(() => {
   const opacity = Math.min(
     100,
@@ -110,8 +108,6 @@ const imageStyle = computed<CSSProperties>(() => ({
   objectPosition: position.value,
 }))
 
-// ⚠ 写 background-image 而不是 background 简写：简写会把颜色、重复、定位一起重置，
-//   于是下面三项的顺序稍一颠倒就被自己清掉，而清掉是看不出来的
 const cssStyle = computed<CSSProperties>(() => ({
   ...commonStyle.value,
   backgroundImage: source.value,
@@ -120,13 +116,11 @@ const cssStyle = computed<CSSProperties>(() => ({
   backgroundRepeat: readEnum(props.config.repeat, REPEATS, 'no-repeat'),
 }))
 
-// 取不回图时换成占位；换了地址要复位，否则新地址永远显示上一张的失败
 const hasFailed = ref(false)
 watch(source, () => {
   hasFailed.value = false
 })
 
-// 两句兜底与清单里的 default 逐字同值；配成空串即「占位时一个字都不显示」
 const placeholder = computed(() =>
   hasFailed.value || isBrokenRef.value
     ? readText(props.config.errorText, '图片加载失败')

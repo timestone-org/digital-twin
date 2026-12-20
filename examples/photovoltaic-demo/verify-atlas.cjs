@@ -1,4 +1,4 @@
-/** 在测试项目新建光伏屏，核对导出与真实浏览器的三档画面和联动。 */
+/** @fileoverview 在测试项目新建光伏大屏并核对导出结果与浏览器多档视口画面及交互。 */
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const path = require('node:path')
@@ -16,6 +16,10 @@ if (!input || !directory || !base || !project || !user || !password) {
   )
 }
 
+/**
+ * 等待大屏主要元素与图表渲染就绪。
+ * @param stage 大屏画布定位器
+ */
 async function ready(stage) {
   await stage.getByText('阜阳光伏电站', { exact: false }).first().waitFor()
   await stage
@@ -45,7 +49,10 @@ async function ready(stage) {
   })
 }
 
-/** 在变形后的四个角分别取点，并按参考图的 1304 像素宽度归一。 */
+/**
+ * 校验左右两侧翼面卡片的透视几何尺寸是否符合基准要求。
+ * @param stage 大屏画布定位器
+ */
 async function checkWings(stage) {
   const wings = await stage.evaluate((surface) => {
     const bounds = surface.getBoundingClientRect()
@@ -57,6 +64,11 @@ async function checkWings(stage) {
       .map((panel) => {
         const rect = panel.getBoundingClientRect()
         const left = rect.left < bounds.left + bounds.width / 2
+        /**
+         * 测量当前卡片指定角点在页面中的屏幕坐标。
+         * @param inner 是否为靠近中轴的内侧角点
+         * @param bottom 是否为底部角点
+         */
         function corner(inner, bottom) {
           const point = document.createElement('i')
           Object.assign(point.style, {
@@ -110,6 +122,12 @@ async function checkWings(stage) {
   return wings
 }
 
+/**
+ * 等待画布就绪并核对视口尺寸后保存当前画面截图。
+ * @param page 浏览器页面对象
+ * @param stage 大屏画布定位器
+ * @param file 截图输出路径
+ */
 async function capture(page, stage, file) {
   await ready(stage)
   const { w, h, rootW, rootH } = await stage.evaluate((el) => {
@@ -124,7 +142,6 @@ async function capture(page, stage, file) {
   const { width, height } = page.viewportSize()
   assert.ok(Math.abs(w - width) < 1 && Math.abs(h - height) < 1)
   assert.deepEqual([rootW, rootH], [width, height])
-  // 工具条属于预览/运行页外壳，两处使用同一遮罩以比较画布内容。
   return stage.screenshot({
     path: file,
     animations: 'disabled',
@@ -133,9 +150,19 @@ async function capture(page, stage, file) {
   })
 }
 
+/**
+ * 计算两张截图之间的显著差异像素占比。
+ * @param page 浏览器页面对象
+ * @param first 首张截图数据
+ * @param second 对比截图数据
+ */
 async function compare(page, first, second) {
   return page.evaluate(
     async ([a, b]) => {
+      /**
+       * 解码图像数据并返回像素数组。
+       * @param base64 图像编码内容
+       */
       async function pixels(base64) {
         const bitmap = await createImageBitmap(
           await (await fetch('data:image/png;base64,' + base64)).blob(),
@@ -165,6 +192,11 @@ async function compare(page, first, second) {
   )
 }
 
+/**
+ * 依次触发大屏的关键弹窗入口与悬停交互以验证联动行为。
+ * @param page 浏览器页面对象
+ * @param stage 大屏画布定位器
+ */
 async function exercise(page, stage) {
   await stage
     .getByRole('button', { name: '阜阳光伏电站' })
@@ -188,6 +220,11 @@ async function exercise(page, stage) {
   await page.mouse.move(0, 0)
 }
 
+/**
+ * 创建临时演示数据集并将大屏载荷中的绑定重写为新数据集键。
+ * @param api 平台接口调用函数
+ * @param payload 待导入的大屏导出载荷
+ */
 async function seedDataset(api, payload) {
   const fixture = JSON.parse(
     await fs.readFile(path.join(__dirname, 'test-data.json'), 'utf8'),
@@ -219,6 +256,13 @@ async function seedDataset(api, payload) {
   return code
 }
 
+/**
+ * 切换背景配置并保存刷新，验证配置已持久化且可回显。
+ * @param page 浏览器页面对象
+ * @param value 目标背景选项名称
+ * @param stored 期望保存的背景标识
+ * @param readExport 读取最新导出配置的函数
+ */
 async function verifySave(page, value, stored, readExport) {
   const field = page
     .locator('[data-test="chrome-background"]')
@@ -235,6 +279,12 @@ async function verifySave(page, value, stored, readExport) {
   assert.equal(await field.innerText().then((t) => t.trim()), value)
 }
 
+/**
+ * 通过工作台页面导入大屏配置并返回新建的大屏信息。
+ * @param page 浏览器页面对象
+ * @param token 登录访问令牌
+ * @param payload 待导入的大屏载荷
+ */
 async function importFromWorkbench(page, token, payload) {
   let projectName
   for (let n = 1; !projectName; n++) {
@@ -275,6 +325,7 @@ async function importFromWorkbench(page, token, payload) {
   return created
 }
 
+/** 执行光伏大屏导入、导出校验、多视口截图比对与配置保存验证。 */
 async function verify() {
   const payload = JSON.parse(await fs.readFile(input, 'utf8'))
   await fs.mkdir(directory, { recursive: true })
@@ -296,6 +347,11 @@ async function verify() {
     const token = await page.evaluate(() =>
       localStorage.getItem('dt.auth.access_token'),
     )
+    /**
+     * 向平台服务发送带认证信息的写入请求并返回响应数据。
+     * @param suffix 接口相对路径
+     * @param body 请求体载荷
+     */
     async function api(suffix, body) {
       const response = await page.request.post(
         base + '/api/v1/platform/' + suffix,
@@ -403,6 +459,7 @@ async function verify() {
       )
       assert.ok(changed < 0.001, '画布可见像素差异达到 0.1%')
     }
+    /** 导出当前新建大屏的配置及点位绑定。 */
     const readExport = () =>
       api('dashboards/' + created.id + ':export', {
         include_point_bindings: true,

@@ -1,4 +1,4 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""汇总并导出认证与授权 HTTP 路由。"""
 
 from fastapi import APIRouter
 
@@ -12,7 +12,7 @@ from auth_server.apps.auth.api import (
     users,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # 对外与内部路由集合
     sessions.router,
     users.router,
     api_keys.router,

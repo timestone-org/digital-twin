@@ -1,6 +1,10 @@
 /** @fileoverview 报告正文按路径续读，并用原文前置条件修改文本草稿。 */
 import type { AssistantToolCall, ReportDocument } from '@dt/contracts'
 
+/**
+ * 解析并校验调用参数中的节点路径。
+ * @param call 助手工具调用参数
+ */
 function pathOf(call: AssistantToolCall): number[] {
   const path = call.arguments.path
   if (typeof path !== 'string' || !/^(?:\d+(?:\.\d+)*)?$/.test(path))
@@ -8,6 +12,11 @@ function pathOf(call: AssistantToolCall): number[] {
   return path === '' ? [] : path.split('.').map(Number)
 }
 
+/**
+ * 按索引路径定位正文文档节点。
+ * @param document 报告正文文档
+ * @param path 目标节点索引路径
+ */
 function atPath(
   document: ReportDocument,
   path: readonly number[],
@@ -21,10 +30,18 @@ function atPath(
   return node
 }
 
+/**
+ * 提取节点及其后代中的纯文本内容。
+ * @param node 报告正文节点
+ */
 export function reportText(node: ReportDocument): string {
   return node.text ?? (node.content ?? []).map(reportText).join('')
 }
 
+/**
+ * 判断节点是否仅包含统一样式的文本内容而支持整体替换。
+ * @param node 待判断的正文节点
+ */
 function canReplace(node: ReportDocument): boolean {
   if (!['paragraph', 'heading'].includes(node.type)) return false
   const marks = JSON.stringify(node.content?.[0]?.marks ?? [])
@@ -34,6 +51,11 @@ function canReplace(node: ReportDocument): boolean {
   )
 }
 
+/**
+ * 按路径和字符窗口分段读取正文节点文本。
+ * @param document 报告正文文档
+ * @param call 助手工具调用参数
+ */
 export function readReportContent(
   document: ReportDocument,
   call: AssistantToolCall,
@@ -61,6 +83,12 @@ export function readReportContent(
   }
 }
 
+/**
+ * 校验并读取指定范围内的非负安全整数参数。
+ * @param value 原始参数值
+ * @param fallback 未传参时的默认值
+ * @param maximum 允许的最大值
+ */
 function integer(value: unknown, fallback: number, maximum: number): number {
   if (value === undefined) return fallback
   if (
@@ -73,6 +101,11 @@ function integer(value: unknown, fallback: number, maximum: number): number {
   return value
 }
 
+/**
+ * 在校验原文前置条件后替换指定路径节点的纯文本内容。
+ * @param document 报告正文文档
+ * @param call 助手工具调用参数
+ */
 export function replaceReportText(
   document: ReportDocument,
   call: AssistantToolCall,
@@ -97,6 +130,12 @@ export function replaceReportText(
   return replaceAt(document, path, next)
 }
 
+/**
+ * 生成替换指定路径节点后的新文档副本。
+ * @param node 当前遍历的正文节点
+ * @param path 剩余目标索引路径
+ * @param replacement 替换后的目标节点
+ */
 function replaceAt(
   node: ReportDocument,
   path: readonly number[],

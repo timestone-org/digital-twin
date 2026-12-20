@@ -1,14 +1,11 @@
-"""把目录里的路由规则转成闸 1 判定用的视图，供各张路由矩阵共用。
-
-每张矩阵都要按**运行时那套排序**去解析路径，自己拼一份视图就会漂。
-"""
+"""将内置路由规则目录转换为权限匹配视图，供各路由矩阵契约测试复用。"""
 
 from auth_server.apps.auth import catalog
 from auth_server.apps.auth.services.matching import RuleView
 
 
 def catalog_rule_views() -> list[RuleView]:
-    """目录里的全部内置规则，未排序（`find_rule` 自己排）。"""
+    """返回内置路由规则目录对应的匹配视图列表。"""
     return [
         RuleView(
             path_pattern=spec.path_pattern,

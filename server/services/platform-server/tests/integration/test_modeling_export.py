@@ -1,9 +1,4 @@
-"""全量结果导出的端到端：开着那一档才有得下，且下载要另一个权限码。
-
-⚠ 这一组的立论是「能看不等于能带走」：摘要那一份 200 行是给人看一眼的，
-而导出来的 CSV 里是**台账原始数据**，所以它要 `dataset:record:export`
-（docs/MODELING_PLATFORM_DESIGN.md D12）。
-"""
+"""全量结果导出的端到端契约与权限隔离验证。"""
 
 import uuid
 from dataclasses import dataclass
@@ -35,22 +30,19 @@ from platform_server.apps.modeling.crud import node_run_crud
 
 pytestmark = pytest.mark.requires_postgres
 
-HTTP_NOT_FOUND = 404
-FRAME_EXPORT_MISSING = 41425
-# 取数那一步的节点 id 与它的输出端口，与 `linear_graph` 同源
-SOURCE_NODE = "s"
-SOURCE_PORT = "frame"
+HTTP_NOT_FOUND = 404  # 资源不存在状态码
+FRAME_EXPORT_MISSING = 41425  # 未保留全量结果错误码
+SOURCE_NODE = "s"  # 取数节点标识
+SOURCE_PORT = "frame"  # 取数输出端口标识
 
 
 @dataclass(frozen=True)
 class Setup:
-    """一次导出用例要的四样。打成一包是因为形参上限是 5。"""
+    """导出测试共用的客户端、会话与对象存储句柄。"""
 
     client: httpx.AsyncClient
     session: AsyncSession
     sessions: MakerSessions
-    #: ⚠ 必须是**应用那一个**替身：另造一个的话，扮演 worker 那一步写进去的
-    #: 字节与端点读的是两个不同的桶，而现象是「明明写了却下不到」
     store: FakeObjectStore
 
 
@@ -60,7 +52,7 @@ def _setup(
     sessions: MakerSessions,
     store: FakeObjectStore,
 ) -> Setup:
-    """把四个 fixture 拼成一包。
+    """组装导出测试所需的依赖对象。
 
     Args: client, session, sessions, store。
     """
@@ -70,7 +62,7 @@ def _setup(
 async def _run_with(
     setup: Setup, code: str, *, is_keeping: bool
 ) -> dict[str, Any]:
-    """种数据、跑一遍（可选留全量结果），回运行详情。
+    """创建并执行测试运行并返回运行详情。
 
     Args: setup, code, is_keeping。
     """
@@ -94,7 +86,10 @@ async def test_the_run_says_whether_it_kept_the_frames(
     worker_sessions: MakerSessions,
     object_store: FakeObjectStore,
 ) -> None:
-    """运行详情上如实标出有没有留全量结果。界面按它决定下载入口显不显示。"""
+    """验证运行详情如实标明是否保留全量结果。
+
+    Args: app_client, db_session, worker_sessions, object_store。
+    """
     setup = _setup(app_client, db_session, worker_sessions, object_store)
     kept = await _run_with(setup, "expkept", is_keeping=True)
 
@@ -107,9 +102,9 @@ async def test_the_default_keeps_nothing(
     worker_sessions: MakerSessions,
     object_store: FakeObjectStore,
 ) -> None:
-    """不勾就一个字节都不写。
+    """验证未开启保留全量结果时不写出任何结果文件。
 
-    ⚠ 默认开会让每一次运行都往对象存储写几十 MB，而绝大多数运行只是在调参数。
+    Args: app_client, db_session, worker_sessions, object_store。
     """
     setup = _setup(app_client, db_session, worker_sessions, object_store)
     detail = await _run_with(setup, "expoff", is_keeping=False)
@@ -124,10 +119,9 @@ async def test_the_node_lists_which_ports_were_kept(
     worker_sessions: MakerSessions,
     object_store: FakeObjectStore,
 ) -> None:
-    """节点详情列出留下了哪些端口。
+    """验证节点详情仅列出已保留端口名而不暴露对象键。
 
-    ⚠ 只给端口名不给对象键：键是服务端的事，交出去等于把「猜一个别的键」
-    那条路也一起交出去。
+    Args: app_client, db_session, worker_sessions, object_store。
     """
     setup = _setup(app_client, db_session, worker_sessions, object_store)
     detail = await _run_with(setup, "expports", is_keeping=True)
@@ -145,9 +139,9 @@ async def test_downloading_gives_a_csv_that_lines_up_with_the_ledger(
     worker_sessions: MakerSessions,
     object_store: FakeObjectStore,
 ) -> None:
-    """下载回来的 CSV 第一列是时刻，后面是台账那几列。
+    """验证下载的 CSV 首列为时间戳并与台账字段对齐。
 
-    ⚠ 时刻不写的话，导出来的数据没法与台账对齐——而那正是导出的用处。
+    Args: app_client, db_session, worker_sessions, object_store。
     """
     setup = _setup(app_client, db_session, worker_sessions, object_store)
     detail = await _run_with(setup, "expcsv", is_keeping=True)
@@ -171,6 +165,10 @@ async def test_existing_csv_metadata_remains_downloadable(
     worker_sessions: MakerSessions,
     object_store: FakeObjectStore,
 ) -> None:
+    """验证已有 CSV 结果元数据仍可正常下载。
+
+    Args: app_client, db_session, worker_sessions, object_store。
+    """
     setup = _setup(app_client, db_session, worker_sessions, object_store)
     detail = await _run_with(setup, "explegacy", is_keeping=False)
     run_id = str(detail["id"])
@@ -205,7 +203,16 @@ async def test_csv_upload_failure_does_not_fail_the_node_or_run(
     object_store: FakeObjectStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证结果文件上传失败不会导致节点或运行失败。
+
+    Args: app_client, db_session, worker_sessions, object_store, monkeypatch。
+    """
+
     async def unavailable(_key: str, _path: Path, *, content_type: str) -> None:
+        """模拟上传结果文件时对象存储不可用。
+
+        Args: _key, _path, content_type。
+        """
         assert content_type.startswith("text/csv")
         raise ObjectStoreError("对象存储暂不可写")
 
@@ -227,7 +234,10 @@ async def test_a_run_that_kept_nothing_says_what_to_do(
     worker_sessions: MakerSessions,
     object_store: FakeObjectStore,
 ) -> None:
-    """没留过的运行给一句人话，指到「发起运行时勾上那一档」。"""
+    """验证未保留全量结果时下载接口返回明确提示。
+
+    Args: app_client, db_session, worker_sessions, object_store。
+    """
     setup = _setup(app_client, db_session, worker_sessions, object_store)
     detail = await _run_with(setup, "expnone", is_keeping=False)
 

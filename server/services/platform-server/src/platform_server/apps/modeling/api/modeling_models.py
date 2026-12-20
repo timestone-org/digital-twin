@@ -1,4 +1,4 @@
-"""模型版本与公式绑定面。读用 `modeling:view`，写用 `modeling:publish`。"""
+"""提供模型版本管理与公式绑定接口。"""
 
 import uuid
 from typing import Annotated
@@ -78,8 +78,6 @@ PublicationDep = Annotated[
     PublicationContext, Depends(get_run_publication_context)
 ]
 StoreDep = Annotated[ObjectStore, Depends(get_object_store)]
-# ⚠ 一键注册要**同时**要两个码：绝不能让发布权顺带获得往公式库写的能力，
-# 那两个码分家正是因为爆炸半径不同（D17）
 RegisterDep = Annotated[
     CallerContext, Depends(require(MODELING_PUBLISH, DATASET_MANAGE))
 ]
@@ -99,6 +97,7 @@ async def list_versions(
 ) -> ApiResponse[
     Page[ModelVersionSummaryOut] | CursorPage[ModelVersionSummaryOut]
 ]:
+    """分页列出模型版本摘要。Args: session, _viewer, query。"""
     return ok(await management_queries.list_versions(session, query))
 
 
@@ -114,7 +113,7 @@ async def publish_version(
     write: PublishDep,
     publication: PublicationDep,
 ) -> ApiResponse[ModelVersionOut]:
-    """发布成功运行；Args: payload, response, write, publication。"""
+    """发布模型版本。Args: payload, response, write, publication。"""
     command = VersionPublicationCommand(write.session, payload, publication)
     created = await command.run(write)
     response.headers["Location"] = (
@@ -136,7 +135,7 @@ async def register_formula(
     response: Response,
     caller: RegisterDep,
 ) -> ApiResponse[ModelFormulaOut]:
-    """一步建库公式条目 + 建绑定。形参从模型签名生成，顺序天然对齐。
+    """将模型版本注册为公式条目并建立绑定。
 
     Args: version_id, payload, session, response, caller。
     """
@@ -158,10 +157,7 @@ async def register_formula(
 async def get_version(
     version_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[ModelVersionOut]:
-    """详情，含指标与指纹。
-
-    Args: version_id, session, _viewer。
-    """
+    """查询指定模型版本详情。Args: version_id, session, _viewer。"""
     return ok(await model_service.get_version(session, version_id))
 
 
@@ -176,7 +172,10 @@ async def update_version_metadata(
     session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelVersionOut]:
-    """修改展示信息和文件夹。Args: version_id, payload, session, write。"""
+    """更新模型版本展示信息与所属文件夹。
+
+    Args: version_id, payload, session, write。
+    """
     return ok(
         await write.run_once(
             endpoint=f"modeling.update_version.{version_id}",
@@ -196,6 +195,7 @@ async def update_version_metadata(
 async def preview_deletion(
     version_id: uuid.UUID, session: SessionDep, caller: ViewDep
 ) -> ApiResponse[ModelingDeletionImpactOut]:
+    """预览删除模型版本的影响范围。Args: version_id, session, caller。"""
     return ok(
         await deletion.preview(
             session, DeletionTarget("version", version_id), caller
@@ -209,6 +209,7 @@ async def confirm_deletion(
     payload: ModelingDeletionIn,
     write: PublishDep,
 ) -> None:
+    """确认删除指定模型版本。Args: version_id, payload, write。"""
     await confirm(write, DeletionTarget("version", version_id), payload)
 
 
@@ -224,10 +225,7 @@ async def retire_version(
     response: Response,
     store: StoreDep,
 ) -> None:
-    """退役。还有绑定指着它时 409。
-
-    Args: version_id, session, write, response, store。
-    """
+    """退役指定模型版本。Args: version_id, session, write, response, store。"""
     await write.run_once(
         endpoint=f"modeling.retire_version.{version_id}",
         model=CommandResourceOut,
@@ -248,10 +246,7 @@ async def list_bindings(
     _viewer: ViewDep,
     query: Annotated[BindingListQuery, Query()],
 ) -> ApiResponse[list[ModelBindingOut] | Page[ModelBindingOut]]:
-    """全部绑定，逐条现算孤儿标志。
-
-    Args: session, _viewer。
-    """
+    """查询模型公式绑定列表。Args: session, _viewer, query。"""
     return ok(await management_queries.list_bindings(session, query))
 
 
@@ -267,7 +262,7 @@ async def create_binding(
     response: Response,
     write: PublishDep,
 ) -> ApiResponse[ModelBindingOut]:
-    """按位置把形参映射到特征列上。
+    """创建模型版本与公式条目的绑定。
 
     Args: payload, session, response, write。
     """
@@ -294,7 +289,7 @@ async def update_binding(
     session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelBindingImpactOut]:
-    """回执带影响面：哪些台账列会跟着变。重算由用户在台账页显式发起。
+    """切换绑定版本或启停状态并返回影响范围。
 
     Args: binding_id, payload, session, write。
     """
@@ -313,17 +308,11 @@ async def update_binding(
 async def remove_binding(
     binding_id: uuid.UUID, session: SessionDep, write: PublishDep
 ) -> Response:
-    """删绑定。之后那一列变空并给「模型未绑定」。
-
-    Args: binding_id, session, write。
-    """
+    """删除指定的模型公式绑定。Args: binding_id, session, write。"""
     await delete_binding(session, binding_id, _actor(write))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _actor(write: WriteGate) -> Actor:
-    """写这一笔的人。
-
-    Args: write。
-    """
+    """提取当前写操作者身份信息。Args: write。"""
     return Actor(user_id=str(write.caller.user_id), name=write.caller.username)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 工作页签的根宿主，公开、投屏与嵌入页面沿用独立路由出口。 */
+/** @fileoverview 工作页签的根容器，公开、投屏与嵌入页面使用独立路由出口。 */
 import { provide } from 'vue'
 import { useRouter, RouterView } from 'vue-router'
 import { WORKSPACE_KEY } from './context'

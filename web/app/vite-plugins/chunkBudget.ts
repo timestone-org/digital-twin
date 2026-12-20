@@ -4,14 +4,16 @@ import { fileURLToPath, URL } from 'node:url'
 import { normalizePath } from 'vite'
 import type { HookHandler, Plugin } from 'vite'
 
+// 各类型生产分块的字节上限
 const LIMITS = {
   standard: 800_000,
   excel: 950_000,
   reportEditor: 3_000_000,
 } as const
 
-export const CHUNK_WARNING_LIMIT_KB = Math.max(...Object.values(LIMITS)) / 1000
+export const CHUNK_WARNING_LIMIT_KB = Math.max(...Object.values(LIMITS)) / 1000 // 分块体积警告阈值（KB）
 
+// 报表编辑器组件绝对路径
 const REPORT_EDITOR = normalizePath(
   fileURLToPath(
     new URL(
@@ -21,10 +23,14 @@ const REPORT_EDITOR = normalizePath(
   ),
 )
 
+/** 构建产物生成钩子类型。 */
 type GenerateBundle = HookHandler<NonNullable<Plugin['generateBundle']>>
+/** 单个构建产物条目类型。 */
 type Output = Parameters<GenerateBundle>[1][string]
+/** JavaScript 代码分块产物类型。 */
 type Chunk = Extract<Output, { type: 'chunk' }>
 
+/** 参与体积预算校验的分块元数据。 */
 export type BudgetChunk = Pick<
   Chunk,
   | 'code'
@@ -38,6 +44,11 @@ export type BudgetChunk = Pick<
   | 'name'
 >
 
+/**
+ * 计算首屏直接或间接依赖的初始分块文件名集合。
+ * @param chunks 构建产物中的分块列表
+ * @param html 构建产物中的 HTML 文本列表
+ */
 function initialChunks(
   chunks: readonly BudgetChunk[],
   html: readonly string[],
@@ -68,6 +79,11 @@ function initialChunks(
   return initial
 }
 
+/**
+ * 返回指定分块适用的字节上限。
+ * @param chunk 待检查的分块元数据
+ * @param initial 初始加载分块文件名集合
+ */
 function limitFor(chunk: BudgetChunk, initial: ReadonlySet<string>): number {
   if (!chunk.isDynamicEntry || !initial.size || initial.has(chunk.fileName)) {
     return LIMITS.standard
@@ -93,6 +109,11 @@ function limitFor(chunk: BudgetChunk, initial: ReadonlySet<string>): number {
   return LIMITS.standard
 }
 
+/**
+ * 检查所有分块并返回超限违规描述列表。
+ * @param chunks 构建产物中的分块列表
+ * @param html 构建产物中的 HTML 文本列表
+ */
 export function chunkBudgetViolations(
   chunks: readonly BudgetChunk[],
   html: readonly string[],
@@ -107,12 +128,18 @@ export function chunkBudgetViolations(
   })
 }
 
+/** 创建生产分块体积预算校验插件。 */
 export function chunkBudget(): Plugin {
   return {
     name: 'dt-chunk-budget',
     apply: 'build',
     generateBundle: {
       order: 'post',
+      /**
+       * 在产物生成阶段校验分块体积并报告超限错误。
+       * @param _options 输出配置项
+       * @param bundle 当前构建产物集合
+       */
       handler(_options, bundle) {
         const entries = Object.values(bundle)
         const chunks = entries.filter(

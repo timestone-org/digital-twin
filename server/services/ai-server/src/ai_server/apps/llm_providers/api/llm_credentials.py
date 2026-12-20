@@ -1,11 +1,6 @@
-"""登录态面：看这一路登没登录、走一次设备码登录、退出登录。
+"""订阅账号登录态接口。
 
-⚠ 挂在供应商那一行之下：登录态是「这一路怎么接」的一部分，与那一行同属主
-（ADR-0041）。写那三条要 `llm:manage`——这一份凭据是**整套部署共用的**，
-换掉它等于替所有消费方换了说话的账号；读那一条要 `llm:view`，与边缘规则同口径。
-
-⚠ 轮询由浏览器驱动：服务端每次只问上游一次，不起后台任务。api 角色无状态，
-下一次轮询可能落到另一个副本上。
+提供登录态查询、设备码登录发起与轮询以及退出登录能力。
 """
 
 import uuid
@@ -53,14 +48,7 @@ async def read_credential(
     provider_id: LoginProviderDep,
     credentials: CredentialsDep,
 ) -> ApiResponse[LlmCredentialOut]:
-    """挂着的是哪个账号、什么时候过期。
-
-    ⚠ 读只要 `llm:view`：与边缘那条「`llm-*` 的 GET 要 view」逐字一致
-    （auth-server 的 924 号规则）。收成 manage 的话，只读用户在边缘处放行、
-    在端点上 403，而两边代码单看都对。令牌本来就不在这条的出参里。
-
-    Args: provider_id, credentials, _viewer。
-    """
+    """查询供应商订阅账号登录态。Args: _viewer, provider_id, credentials。"""
     found = await credentials.status(provider_id)
     return ok(LlmCredentialOut.model_validate(found))
 
@@ -73,13 +61,9 @@ async def read_credential(
 async def start_login(
     write: ManageDep, provider_id: LoginProviderDep, login: LoginDep
 ) -> ApiResponse[LlmDeviceLoginStartOut]:
-    """要一个用户码与验证地址，交给人去别的设备上确认。支持 `Idempotency-Key`。
-
-    Args: provider_id, login, write。
-    """
+    """发起设备码登录并支持幂等键。Args: write, provider_id, login。"""
     return ok(
         await write.run_once(
-            # ⚠ 端点名带上目标供应商：同一把键用在另一路上不许拿回前一次结果
             endpoint=f"start_llm_device_login:{provider_id}",
             model=LlmDeviceLoginStartOut,
             action=lambda: _started(login, provider_id),
@@ -99,10 +83,7 @@ async def poll_login(
     credentials: CredentialsDep,
     login: LoginDep,
 ) -> ApiResponse[LlmDeviceLoginPollOut]:
-    """问一次；点完了就把令牌存下来并把最新状态一并带回。
-
-    Args: provider_id, body, credentials, login, write。
-    """
+    """查询登录进度。Args: write, provider_id, body, credentials, login。"""
     return ok(
         await _polled(
             provider_id, body, credentials, login, str(write.caller.user_id)
@@ -120,10 +101,7 @@ async def forget_credential(
     provider_id: LoginProviderDep,
     credentials: CredentialsDep,
 ) -> Response:
-    """把这一路的登录态整行删掉。
-
-    Args: provider_id, credentials, _write。
-    """
+    """退出并删除供应商登录态。Args: _write, provider_id, credentials。"""
     if not await credentials.forget(provider_id):
         raise LlmCredentialNotFound("这一路订阅账号本来就没登录")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -132,10 +110,7 @@ async def forget_credential(
 async def _started(
     login: DeviceLogin, provider_id: uuid.UUID
 ) -> LlmDeviceLoginStartOut:
-    """开一次设备码登录并摊成出参。
-
-    Args: login, provider_id。
-    """
+    """发起设备码登录并转换为响应数据。Args: login, provider_id。"""
     return LlmDeviceLoginStartOut.model_validate(await login.start(provider_id))
 
 
@@ -146,9 +121,7 @@ async def _polled(
     login: DeviceLogin,
     actor: str,
 ) -> LlmDeviceLoginPollOut:
-    """轮询一次并按结果补上登录态。
-
-    ⚠ 登好了才去读一次状态：没登好时那一读读的是「还没登录」，白开一个事务。
+    """轮询登录进度并在完成时补充登录态。
 
     Args: provider_id, body, credentials, login, actor。
     """

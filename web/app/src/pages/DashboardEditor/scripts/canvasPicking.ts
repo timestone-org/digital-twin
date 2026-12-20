@@ -1,6 +1,6 @@
 /**
- * @fileoverview 画布智能点选与重叠命中引擎：按设计坐标计算重叠栈、实施小目标防吞没、
- * 原地再单击逐层穿透、Alt 透视预测与遮挡比估算，全部保持无 DOM 副作用的纯函数。
+ * @fileoverview 画布智能点选与重叠命中引擎，提供重叠栈计算、小目标防吞没、
+ * 同点穿透决策、悬停预览目标预测与遮挡比估算能力。
  */
 import type { DesignSize, ModuleRect } from '@dt/runtime'
 
@@ -65,11 +65,18 @@ const ENCLOSED_COVERAGE_RATIO = 0.85 // 小目标被大模块覆盖的比例下�
 const DEFAULT_EDGE_MARGIN_PX = 14 // 大模块边缘带宽度：点边缘仍选大模块
 const DEFAULT_DRILL_TOLERANCE_PX = 6 // 同点连续穿透的坐标容差（设计像素）
 
-/** 节点的真实视觉层序值，决定渲染与常规命中的前后关系。 */
+/**
+ * 计算节点的真实视觉层序值。
+ * @param placement 节点落位信息
+ */
 export function visualLayerOrder(placement: CanvasPlacement): number {
   return placement.frame.depth * 100 + placement.node.zIndex
 }
 
+/**
+ * 提取节点落位对应的绝对矩形。
+ * @param placement 节点落位信息
+ */
 function placementRect(placement: CanvasPlacement): ModuleRect {
   return {
     left: placement.frame.left,
@@ -79,12 +86,21 @@ function placementRect(placement: CanvasPlacement): ModuleRect {
   }
 }
 
+/**
+ * 计算节点落位矩形的面积。
+ * @param placement 节点落位信息
+ */
 function placementArea(placement: CanvasPlacement): number {
   return (
     Math.max(0, placement.frame.width) * Math.max(0, placement.frame.height)
   )
 }
 
+/**
+ * 判断设计坐标点是否落在节点落位矩形内。
+ * @param point 设计坐标点
+ * @param placement 节点落位信息
+ */
 function pointInPlacement(
   point: DesignPoint,
   placement: CanvasPlacement,
@@ -98,6 +114,12 @@ function pointInPlacement(
   )
 }
 
+/**
+ * 判断设计坐标点是否位于节点矩形的边缘带内。
+ * @param point 设计坐标点
+ * @param placement 节点落位信息
+ * @param margin 边缘带宽度
+ */
 function pointNearEdge(
   point: DesignPoint,
   placement: CanvasPlacement,
@@ -112,7 +134,11 @@ function pointNearEdge(
   )
 }
 
-/** 两个绝对矩形的相交面积（设计像素平方）。 */
+/**
+ * 计算两个绝对矩形的相交面积（设计像素平方）。
+ * @param first 第一个矩形
+ * @param second 第二个矩形
+ */
 export function rectOverlapArea(first: ModuleRect, second: ModuleRect): number {
   const x1 = Math.max(first.left, second.left)
   const y1 = Math.max(first.top, second.top)
@@ -122,7 +148,11 @@ export function rectOverlapArea(first: ModuleRect, second: ModuleRect): number {
   return (x2 - x1) * (y2 - y1)
 }
 
-/** 估算节点被视觉层级高于它的可见节点遮挡的面积比（0..1）。 */
+/**
+ * 估算节点被更高视觉层级可见节点遮挡的面积比（0..1）。
+ * @param target 目标节点落位
+ * @param placements 画布落位表
+ */
 export function occlusionRatio(
   target: CanvasPlacement,
   placements: readonly CanvasPlacement[],
@@ -140,7 +170,11 @@ export function occlusionRatio(
   return Math.min(1, covered / area)
 }
 
-/** 同一坐标下的视觉层序比较：深度与 zIndex 高者优先，平局时小面积优先。 */
+/**
+ * 比较两个重叠节点的视觉层序，层序高者优先，平局时小面积与节点 id 小者优先。
+ * @param left 左侧节点落位
+ * @param right 右侧节点落位
+ */
 function compareVisualTopFirst(
   left: CanvasPlacement,
   right: CanvasPlacement,
@@ -153,8 +187,8 @@ function compareVisualTopFirst(
 }
 
 /**
- * 命中某设计坐标下的所有可见模块并按智能优先级排序。
- * 首位为超大模块且落点不在其边缘带时，将被其完整盖住的未锁定小目标提前。
+ * 命中指定设计坐标下的全部可见模块并按智能点选优先级排序。
+ * @param input 落位表、目标坐标、设计尺寸、锁定集合及边缘参数
  */
 export function hitTestAt(input: {
   placements: readonly CanvasPlacement[]
@@ -213,6 +247,12 @@ export function hitTestAt(input: {
   ]
 }
 
+/**
+ * 判断两个设计坐标点的距离是否在容差范围内。
+ * @param first 第一个点
+ * @param second 第二个点
+ * @param tolerance 距离容差
+ */
 function isWithinSpot(
   first: DesignPoint,
   second: DesignPoint | null,
@@ -222,7 +262,11 @@ function isWithinSpot(
   return Math.hypot(first.x - second.x, first.y - second.y) <= tolerance
 }
 
-/** 计算单选节点在当前命中栈中的索引；非单选或未命中时返回 -1。 */
+/**
+ * 查找单选节点在当前命中栈中的索引；非单选或未命中时返回 -1。
+ * @param hits 当前命中栈
+ * @param selectedIds 当前选中节点 id 列表
+ */
 function singleSelectedIndex(
   hits: readonly CanvasHit[],
   selectedIds: readonly string[],
@@ -233,7 +277,12 @@ function singleSelectedIndex(
   return hits.findIndex((item) => item.placement.node.id === singleId)
 }
 
-/** Alt + 单击在重叠处直接向下穿透一层；不适用时返回 null。 */
+/**
+ * 计算按住 Alt 单击时的重叠穿透决策；不适用时返回 null。
+ * @param hits 当前命中栈
+ * @param selectedIndex 当前单选节点索引
+ * @param point 当前设计坐标点
+ */
 function altDrillDecision(
   hits: readonly CanvasHit[],
   selectedIndex: number,
@@ -250,7 +299,14 @@ function altDrillDecision(
   }
 }
 
-/** 已单选首选层或仍在同一穿透锚点连点时的决策：保持拖动准备，松手未拖再穿透。 */
+/**
+ * 计算已单选节点在同点连续点击时的穿透或保持拖动决策。
+ * @param hits 当前命中栈
+ * @param selectedIndex 当前单选节点索引
+ * @param point 当前设计坐标点
+ * @param prevDrillSpot 上一次穿透锚点
+ * @param sameSpot 当前点击是否位于穿透容差内
+ */
 function sameSpotDrillDecision(
   hits: readonly CanvasHit[],
   selectedIndex: number,
@@ -322,7 +378,10 @@ export function resolvePointerPick(input: {
 }
 
 /**
- * 预测悬停预览目标：常规展示首选命中层，按住 Alt 且存在重叠时展示下层 X-Ray 透视。
+ * 预测悬停预览目标，按住 Alt 且存在重叠时指向下一层透视目标。
+ * @param hits 当前命中栈
+ * @param selectedIds 当前选中节点 id 列表
+ * @param isAltPressed 是否按住 Alt 键
  */
 export function predictHoverTarget(
   hits: readonly CanvasHit[],
@@ -357,7 +416,8 @@ export function predictHoverTarget(
 }
 
 /**
- * 计算某个选中节点在锚点（或中心点）处的重叠切层上下文；无重叠返回 null。
+ * 计算选中节点在指定锚点或中心点处的重叠切层上下文；无重叠时返回 null。
+ * @param input 落位表、目标节点落位、采样锚点、设计尺寸与锁定集合
  */
 export function overlapContextOf(input: {
   placements: readonly CanvasPlacement[]

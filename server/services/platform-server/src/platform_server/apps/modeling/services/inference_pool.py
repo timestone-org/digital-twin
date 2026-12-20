@@ -1,4 +1,4 @@
-"""开放模型的进程隔离与请求时限。"""
+"""提供模型推理与规则计算的隔离执行及超时控制能力。"""
 
 import asyncio
 import multiprocessing
@@ -24,13 +24,12 @@ from platform_server.apps.modeling.services.inference_task import (
 )
 from platform_server.apps.modeling.services.run_pool import NodePool
 
-# 留出边缘 25 秒上限内的编解码与记录时间
-INFERENCE_TIMEOUT_S = 20.0
+INFERENCE_TIMEOUT_S = 20.0  # 单次推理与规则计算超时秒数
 
 
 @asynccontextmanager
 async def _budget() -> AsyncGenerator[None]:
-    """给排队、取制品与计算合用一个时限。"""
+    """为单次推理或制品校验施加统一超时约束。"""
     try:
         async with asyncio.timeout(INFERENCE_TIMEOUT_S):
             yield
@@ -39,9 +38,10 @@ async def _budget() -> AsyncGenerator[None]:
 
 
 class InferencePool:
-    """一个 API 副本的推理工作进程，首次使用时启动。"""
+    """管理隔离的模型推理执行器生命周期。"""
 
     def __init__(self) -> None:
+        """初始化推理执行器状态与并发控制。"""
         self._pool: NodePool | None = None
         self._closed = False
         self._download = asyncio.Semaphore(1)
@@ -49,6 +49,7 @@ class InferencePool:
     async def _run[Result](
         self, work: Callable[[], Result | AppError]
     ) -> Result:
+        """提交任务至隔离执行器并返回结果。Args: work。"""
         if self._closed:
             raise DependencyUnavailable("模型推理进程正在停止")
         if self._pool is None:
@@ -66,7 +67,7 @@ class InferencePool:
     async def calculate[Result](
         self, work: Callable[[], Result | AppError]
     ) -> Result:
-        """运行冻结的规则计算。Args: work。"""
+        """执行冻结的规则计算任务。Args: work。"""
         async with _budget():
             return await self._run(work)
 
@@ -75,7 +76,7 @@ class InferencePool:
         identity: ArtifactIdentity,
         store: ObjectStore,
     ) -> None:
-        """在工作进程内校验并缓存二进制制品。Args: identity, store。"""
+        """校验并预加载指定模型制品。Args: identity, store。"""
         async with _budget():
             result = await self._run(partial(verify_artifact, identity))
             if isinstance(result, RequiredArtifact):
@@ -95,7 +96,7 @@ class InferencePool:
         identity: ArtifactIdentity | None,
         store: ObjectStore | None,
     ) -> Prediction:
-        """复用模型，按需加载制品。Args: rows, identity, store。"""
+        """执行批量模型预测并按需加载制品。Args: rows, identity, store。"""
         async with _budget():
             result = await self._run(partial(score, rows, identity))
             if not isinstance(result, RequiredArtifact):
@@ -112,7 +113,7 @@ class InferencePool:
                 return result
 
     async def close(self) -> None:
-        """停止工作进程，丢弃其模型缓存。"""
+        """关闭推理执行器并释放关联资源。"""
         self._closed = True
         if self._pool is not None:
             self._pool.shutdown()

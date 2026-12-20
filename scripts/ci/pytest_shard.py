@@ -12,6 +12,10 @@ class TestShard:
     """每次 pytest 会话只运行指定分片。"""
 
     def __init__(self, index: int, count: int, output: Path) -> None:
+        """初始化测试分片参数与清单输出路径。
+
+        Args: index, count, output。
+        """
         self.index = index
         self.count = count
         self.output = output

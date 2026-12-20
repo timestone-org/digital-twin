@@ -16,12 +16,16 @@ from collectwire.commands import ACTION_READ_CLIENT_CERTIFICATE
 from integration.collect_helpers import SOURCES
 
 pytestmark = pytest.mark.requires_postgres
-URL = f"{SOURCES}:read-client-certificate"
+URL = f"{SOURCES}:read-client-certificate"  # 读取客户端证书接口路径
 
 
 async def test_unissued_client_certificate_is_an_explicit_empty_result(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证未签发客户端证书时返回显式空结果并禁止缓存。
+
+    Args: app_client, collect_fakes。
+    """
     collect_fakes.bus.replies[ACTION_READ_CLIENT_CERTIFICATE] = {
         "status": "ok",
         "data": {"certificate_der": None},
@@ -40,6 +44,10 @@ async def test_client_certificate_requires_management_permission(
     collect_fakes: CollectFakes,
     sign: SignHeaders,
 ) -> None:
+    """验证查询客户端证书需要管理权限且拒绝未认证请求。
+
+    Args: app_client, collect_fakes, sign。
+    """
     response = await app_client.post(
         URL, headers=sign(["collect:view", "collect:operate"])
     )
@@ -50,6 +58,10 @@ async def test_client_certificate_requires_management_permission(
 
 
 def _public_der(*uris: str) -> bytes:
+    """生成带指定应用 URI 的自签名测试证书 DER 字节。
+
+    Args: uris。
+    """
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test Client")])
     cert = (
@@ -76,6 +88,10 @@ async def test_client_certificate_details_describe_the_downloaded_bytes(
     collect_fakes: CollectFakes,
     sign: SignHeaders,
 ) -> None:
+    """验证查询客户端证书时返回与下载字节一致的元数据。
+
+    Args: app_client, collect_fakes, sign。
+    """
     raw = _public_der("urn:test:client")
     encoded = b64encode(raw).decode("ascii")
     collect_fakes.bus.replies[ACTION_READ_CLIENT_CERTIFICATE] = {
@@ -100,6 +116,10 @@ async def test_client_certificate_details_describe_the_downloaded_bytes(
 async def test_ambiguous_client_identity_cannot_be_downloaded(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证包含多个应用 URI 的证书返回 502 且不返回数据。
+
+    Args: app_client, collect_fakes。
+    """
     raw = _public_der("urn:client:one", "urn:client:two")
     collect_fakes.bus.replies[ACTION_READ_CLIENT_CERTIFICATE] = {
         "status": "ok",
@@ -134,6 +154,10 @@ async def test_client_certificate_errors_are_not_reported_as_unissued(
     reply: dict[str, object] | None,
     status: int,
 ) -> None:
+    """验证各类异常响应映射为错误状态码且不泄露敏感字段。
+
+    Args: app_client, collect_fakes, reply, status。
+    """
     if reply is not None:
         collect_fakes.bus.replies[ACTION_READ_CLIENT_CERTIFICATE] = reply
     response = await app_client.post(URL)

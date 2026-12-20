@@ -7,11 +7,16 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { downloadJson } from '@/utils/downloadJson'
 
+/** 提供已保存工作流定义的导出下载状态与操作。 */
 export function usePipelineExport() {
   const exportingId = ref<string | null>(null)
   const exporting = useRacedFetch()
   const toast = useToast()
 
+  /**
+   * 导出并下载指定工作流已保存的定义文件。
+   * @param row 目标工作流摘要
+   */
   async function exportSaved(row: ModelingPipelineSummary): Promise<void> {
     if (exportingId.value !== null) return
     exportingId.value = row.id

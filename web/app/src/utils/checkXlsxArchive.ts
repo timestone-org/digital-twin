@@ -1,12 +1,18 @@
-/** @fileoverview 工作簿 ZIP 在解析前的压缩及解压体积保护。 */
-export const MAX_XLSX_FILE_BYTES = 5_000_000
-const MAX_ENTRY = 10_000_000
-const MAX_INFLATED = 40_000_000
+/** @fileoverview 工作簿文件解析前的体积与完整性校验工具。 */
+export const MAX_XLSX_FILE_BYTES = 5_000_000 // 允许的最大文件字节数
+const MAX_ENTRY = 10_000_000 // 单个压缩条目最大解压字节数
+const MAX_INFLATED = 40_000_000 // 归档全部条目最大总解压字节数
 
+/** 抛出工作簿校验失败错误。 */
 function invalid(): never {
   throw new Error('Excel 文件内容过大、加密或损坏，请使用精简的 .xlsx 文件')
 }
 
+/**
+ * 校验并返回单个归档条目的解压字节数。
+ * @param bytes 压缩后的条目字节数据
+ * @param method 条目使用的压缩方式标识
+ */
 async function inflatedSize(
   bytes: Uint8Array<ArrayBuffer>,
   method: number,
@@ -32,6 +38,10 @@ async function inflatedSize(
   }
 }
 
+/**
+ * 定位归档中央目录结束记录的字节偏移。
+ * @param data 归档文件的字节视图
+ */
 function directory(data: DataView): number {
   if (data.byteLength > MAX_XLSX_FILE_BYTES || data.byteLength < 22)
     return invalid()
@@ -49,6 +59,12 @@ function directory(data: DataView): number {
   return invalid()
 }
 
+/**
+ * 校验单个归档目录条目并返回下一条偏移与解压长度。
+ * @param data 归档文件的字节视图
+ * @param offset 当前条目在目录中的起始偏移
+ * @param start 中央目录起始偏移
+ */
 async function checkEntry(
   data: DataView,
   offset: number,
@@ -85,6 +101,10 @@ async function checkEntry(
   return { next, length }
 }
 
+/**
+ * 校验工作簿归档文件的结构完整性与解压体积上限。
+ * @param buffer 待校验的工作簿文件二进制缓冲
+ */
 export async function checkXlsxArchive(buffer: ArrayBuffer): Promise<void> {
   const data = new DataView(buffer)
   const end = directory(data)

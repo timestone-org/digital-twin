@@ -40,38 +40,57 @@ from platform_server.apps.hvac.services.ac_startup_extract import (
 )
 from platform_server.lease import Lease
 
+# 测试消费组配置
 GROUP = StreamGroup(stream="hvac:daily", group="workers", consumer="w-1")
 
 
 class _StubDatabase:
+    """模拟异步数据库会话上下文桩。"""
+
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """产出占位会话对象。"""
         yield cast(AsyncSession, object())
 
 
 class _StubLease:
+    """模拟租约获取、续租与释放的测试桩。"""
+
     def __init__(self, *, acquire: list[bool], renew: list[bool]) -> None:
+        """初始化预设的获取与续租结果队列。
+
+        Args: acquire, renew。
+        """
         self._acquire = list(acquire)
         self._renew = list(renew)
         self.released = 0
 
     async def acquire(self) -> bool:
+        """弹出下一次获取结果。"""
         return self._acquire.pop(0) if self._acquire else False
 
     async def renew(self) -> bool:
+        """弹出下一次续租结果。"""
         return self._renew.pop(0) if self._renew else False
 
     async def release(self) -> None:
+        """累加释放次数。"""
         self.released += 1
 
 
 class _StubStream:
+    """模拟消息流发布、认领、读取与确认的测试桩。"""
+
     def __init__(
         self,
         *,
         claimed: list[list[StreamEntry]] | None = None,
         read: list[list[StreamEntry] | Exception] | None = None,
     ) -> None:
+        """初始化预设的认领与读取结果队列。
+
+        Args: claimed, read。
+        """
         self.ensured = 0
         self.published: list[dict[str, str]] = []
         self.acked: list[str] = []
@@ -79,21 +98,37 @@ class _StubStream:
         self._read = list(read or [])
 
     async def ensure_group(self, _target: StreamGroup) -> None:
+        """记录建组调用次数。
+
+        Args: _target。
+        """
         self.ensured += 1
 
     async def publish(self, _stream: str, fields: dict[str, str]) -> str:
+        """记录发布消息并返回模拟消息 ID。
+
+        Args: _stream, fields。
+        """
         self.published.append(fields)
         return f"msg-{len(self.published)}"
 
     async def claim_stale(
         self, _target: StreamGroup, *, min_idle_ms: int, count: int
     ) -> list[StreamEntry]:
+        """弹出下一批认领条目。
+
+        Args: _target, min_idle_ms, count。
+        """
         del min_idle_ms, count
         return self._claimed.pop(0) if self._claimed else []
 
     async def read_group(
         self, _target: StreamGroup, *, count: int, block_ms: int
     ) -> list[StreamEntry]:
+        """弹出下一批读取条目或抛出预设异常。
+
+        Args: _target, count, block_ms。
+        """
         del count, block_ms
         if not self._read:
             return []
@@ -103,21 +138,37 @@ class _StubStream:
         return nxt
 
     async def ack(self, _target: StreamGroup, entry_id: str) -> None:
+        """记录已确认的条目 ID。
+
+        Args: _target, entry_id。
+        """
         self.acked.append(entry_id)
 
 
 async def test_daily_scheduler_lease_enqueue_and_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """校验日增量调度器的租约获取、入队、续租与释放行为。
+
+    Args: monkeypatch。
+    """
     room_id = uuid.uuid4()
     rooms_queue: list[list[uuid.UUID]] = [[], [room_id]]
 
     async def fake_rooms(_session: AsyncSession) -> list[uuid.UUID]:
+        """返回预设的房间 ID 批次。
+
+        Args: _session。
+        """
         return rooms_queue.pop(0) if rooms_queue else []
 
     days = [date(2026, 4, 15), date(2026, 4, 15), date(2026, 4, 16)]
 
     def fake_today(_tz: str, *, now: object) -> date:
+        """返回预设的当前日期。
+
+        Args: _tz, now。
+        """
         del now
         return days.pop(0)
 
@@ -140,7 +191,6 @@ async def test_daily_scheduler_lease_enqueue_and_lifecycle(
     await scheduler.tick()
     assert not scheduler.is_leader
 
-    # 拿到租约但无房间 -> 不发布；同一天再次 tick 跳过；跨天后发布一条
     await scheduler.tick()
     assert scheduler.is_leader
     assert stream.published == []
@@ -148,7 +198,6 @@ async def test_daily_scheduler_lease_enqueue_and_lifecycle(
     await scheduler.tick()
     assert len(stream.published) == 1
 
-    # 续租失败丢 leader
     await scheduler.tick()
     assert not scheduler.is_leader
     scheduler._is_leader = True
@@ -159,6 +208,10 @@ async def test_daily_scheduler_lease_enqueue_and_lifecycle(
 async def test_daily_scheduler_run_catches_errors_and_stops(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """校验调度循环捕获异常并支持停止与排空。
+
+    Args: monkeypatch。
+    """
     lease = _StubLease(acquire=[True], renew=[])
     scheduler = DailyScheduler(
         database=cast(Database, _StubDatabase()),
@@ -171,6 +224,7 @@ async def test_daily_scheduler_run_catches_errors_and_stops(
     calls = 0
 
     async def boom() -> None:
+        """触发停止并抛出模拟异常。"""
         nonlocal calls
         calls += 1
         scheduler.stop()
@@ -183,6 +237,10 @@ async def test_daily_scheduler_run_catches_errors_and_stops(
 
 
 def _consumer(stream: _StubStream) -> DailyConsumer:
+    """构造测试用日增量消费者。
+
+    Args: stream。
+    """
     return DailyConsumer(
         database=cast(Database, _StubDatabase()),
         stream=cast(StreamLike, stream),
@@ -201,6 +259,10 @@ def _consumer(stream: _StubStream) -> DailyConsumer:
 async def test_daily_consumer_claims_handles_skips_errors_and_drains(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """校验日增量消费者的认领、处理、跳过、错误处理与排空流程。
+
+    Args: monkeypatch。
+    """
     valid = ac_daily_queue.build(uuid.uuid4(), date(2026, 4, 15))
     entries = [
         StreamEntry(entry_id="1-0", fields={"envelope_version": "bad"}),
@@ -215,6 +277,10 @@ async def test_daily_consumer_claims_handles_skips_errors_and_drains(
     ]
 
     async def fake_append(*_args: object, **_kwargs: object) -> DailyRun:
+        """返回预设的日增量执行结果或抛出异常。
+
+        Args: _args, _kwargs。
+        """
         item = outcomes.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -240,12 +306,20 @@ async def test_daily_consumer_claims_handles_skips_errors_and_drains(
 async def test_point_index_worker_skips_when_no_profile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """校验无向量配置时点位索引任务跳过执行。
+
+    Args: monkeypatch。
+    """
     worker = PointIndexWorker(
         database=cast(PointSessions, _StubDatabase()), ai=None
     )
 
     async def no_profile(_ai: object) -> None:
-        return None
+        """返回空配置占位。
+
+        Args: _ai。
+        """
+        return None  # noqa: RET501  # 测试桩
 
     monkeypatch.setattr(index_mod, "load_profile", no_profile)
     assert await worker.run_once() == 0
@@ -256,6 +330,7 @@ async def test_point_index_worker_skips_when_no_profile(
 async def test_point_index_worker_run_once_success_and_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """校验点位索引单轮执行的空批、成功与失败分支。Args: monkeypatch。"""
     worker = PointIndexWorker(
         database=cast(PointSessions, _StubDatabase()), ai=None
     )
@@ -271,11 +346,13 @@ async def test_point_index_worker_run_once_success_and_error(
     ]
 
     async def ok_profile(_ai: object) -> Any:
+        """返回有效的模拟配置。Args: _ai。"""
         return SimpleNamespace(signature="sig-1")
 
     async def ready_state(
         _session: AsyncSession, _profile: Any, *, should_bootstrap: bool = False
     ) -> Any:
+        """返回就绪的索引运行态。Args: _session, _profile, should_bootstrap。"""
         del should_bootstrap
         return SimpleNamespace(
             active_signature="sig-1",
@@ -285,14 +362,17 @@ async def test_point_index_worker_run_once_success_and_error(
         )
 
     async def fake_pending(_s: AsyncSession, _sig: str) -> list[Any]:
+        """返回预设的待嵌入批次。Args: _s, _sig。"""
         return pending_calls.pop(0)
 
     async def fake_save(
         _s: AsyncSession, _items: Any, _sig: str, vectors: list[Any]
     ) -> None:
+        """记录保存的向量结果。Args: _s, _items, _sig, vectors。"""
         saved.append(vectors)
 
     async def fake_embed(_p: Any, _texts: list[str]) -> list[list[float]]:
+        """返回预设向量或抛出异常。Args: _p, _texts。"""
         nxt = embed_results.pop(0)
         if isinstance(nxt, Exception):
             raise nxt
@@ -314,16 +394,28 @@ async def test_point_index_worker_run_once_success_and_error(
 async def test_point_index_worker_pauses_when_rebuild_is_required(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """校验待重建状态下点位索引任务暂停读取待嵌入批次。
+
+    Args: monkeypatch。
+    """
     worker = PointIndexWorker(
         database=cast(PointSessions, _StubDatabase()), ai=None
     )
 
     async def ok_profile(_ai: object) -> Any:
+        """返回新的模拟配置。
+
+        Args: _ai。
+        """
         return SimpleNamespace(signature="sig-new")
 
     async def needs_rebuild(
         _session: AsyncSession, _profile: Any, *, should_bootstrap: bool = False
     ) -> Any:
+        """返回需要重建的索引运行态。
+
+        Args: _session, _profile, should_bootstrap。
+        """
         del should_bootstrap
         return SimpleNamespace(
             active_signature="sig-old",
@@ -333,6 +425,10 @@ async def test_point_index_worker_pauses_when_rebuild_is_required(
         )
 
     async def should_not_query(_session: AsyncSession, _sig: str) -> list[Any]:
+        """断言待重建期间不触发待处理查询。
+
+        Args: _session, _sig。
+        """
         raise AssertionError("待重建状态下不应读取待嵌入批次")
 
     monkeypatch.setattr(index_mod, "load_profile", ok_profile)
@@ -345,6 +441,10 @@ async def test_point_index_worker_pauses_when_rebuild_is_required(
 async def test_point_index_worker_run_loop_survives_batch_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """校验索引主循环在批次异常后继续执行直至停止。
+
+    Args: monkeypatch。
+    """
     worker = PointIndexWorker(
         database=cast(PointSessions, _StubDatabase()), ai=None
     )
@@ -352,6 +452,7 @@ async def test_point_index_worker_run_loop_survives_batch_error(
     calls = 0
 
     async def fail_then_stop() -> int:
+        """模拟失败并在第二次调用时停止任务。"""
         nonlocal calls
         calls += 1
         if calls >= 2:

@@ -1,17 +1,9 @@
 /**
- * @fileoverview 一行文字里的行内标记：粗体、斜体、删除线、行内代码、链接。
- * 出来的是**结构**，由组件渲染成真实节点。
- *
- * ⚠ 全程不生成 HTML 字符串，因此也用不着 `v-html`。助手的正文里随时可能出现
- * 用户点位名带来的 `<`、或者模型复读回来的一段 HTML——走 `v-html` 的话那就是
- * 一个直通的 XSS 落点，而这一层的产出只能被渲染成文本节点。
- *
- * ⚠ 链接的协议**白名单放行**：`javascript:` 一类写进 `href` 会在点击时执行，
- * 而它看起来与普通链接一模一样。不在白名单里的一律降级成纯文字。
+ * @fileoverview 解析 Markdown 行内标记（粗体、斜体、删除线、行内代码与安全链接）为结构化片段。
  */
 import { atSource } from './renderKeys'
 
-/** 行内的一段。 */
+/** 行内标记片段类型。 */
 export type MdSpan =
   | { kind: 'text'; text: string }
   | { kind: 'code'; text: string }
@@ -20,30 +12,46 @@ export type MdSpan =
   | { kind: 'em'; spans: MdSpan[] }
   | { kind: 'del'; spans: MdSpan[] }
 
-/** 允许出现在 `href` 里的协议。⚠ 白名单，不是黑名单。 */
-const SAFE_HREF = /^(?:https?:\/\/|mailto:|\/|#)/i
-const WORD_CHAR = /[\p{L}\p{N}_]/u
-const WHITESPACE_CHAR = /\s/
-const MAX_INLINE_DEPTH = 16
+const SAFE_HREF = /^(?:https?:\/\/|mailto:|\/|#)/i // 允许出现在链接地址中的协议白名单
+const WORD_CHAR = /[\p{L}\p{N}_]/u // 词字符匹配正则
+const WHITESPACE_CHAR = /\s/ // 空白字符匹配正则
+const MAX_INLINE_DEPTH = 16 // 行内嵌套解析深度上限
 
+/** 单个行内标记的匹配结果。 */
 interface RawMatch {
   index: number
   length: number
   build: (depth: number) => MdSpan
 }
 
+/** 行内标记查找函数类型。 */
 type Finder = (text: string, from: number) => RawMatch | null
 
+/**
+ * 判断指定位置字符是否为词字符。
+ * @param text 待检查文本
+ * @param index 字符索引
+ */
 function isWordAt(text: string, index: number): boolean {
   if (index < 0 || index >= text.length) return false
   return WORD_CHAR.test(text.charAt(index))
 }
 
+/**
+ * 查找从指定位置起的下一个换行符位置，不存在时返回文本长度。
+ * @param text 待检查文本
+ * @param from 起始索引
+ */
 function indexOfNewline(text: string, from: number): number {
   const nl = text.indexOf('\n', from)
   return nl === -1 ? text.length : nl
 }
 
+/**
+ * 基于正则表达式创建行内标记查找器。
+ * @param pattern 匹配正则
+ * @param build 匹配结果转片段的构造函数
+ */
 function findRegex(
   pattern: RegExp,
   build: (matched: RegExpExecArray, depth: number) => MdSpan,
@@ -60,7 +68,11 @@ function findRegex(
   }
 }
 
-/** 线性查找 `[text](href)`，无 `]` 或未接 `(` 时整段跳过，杜绝二次回溯。 */
+/**
+ * 查找行内链接标记。
+ * @param text 待解析文本
+ * @param from 起始索引
+ */
 function findLink(text: string, from: number): RawMatch | null {
   let pos = from
   while (pos < text.length) {
@@ -97,7 +109,11 @@ function findLink(text: string, from: number): RawMatch | null {
   return null
 }
 
-/** 线性查找词边界单下划线 `_..._`（不跨行、不含内部 `_`），单遍 O(N)。 */
+/**
+ * 查找词边界单下划线斜体标记。
+ * @param text 待解析文本
+ * @param from 起始索引
+ */
 function findSingleUnderscore(text: string, from: number): RawMatch | null {
   let pos = from
   while (pos < text.length) {
@@ -128,8 +144,9 @@ function findSingleUnderscore(text: string, from: number): RawMatch | null {
 }
 
 /**
- * 线性查找词边界双下划线 `__...__`（允许跨行），单遍扫描杜绝回溯。
- * 若首个合法开定界符之后不存在任何合法闭定界符，后续开定界符同样无解，直接返回 null。
+ * 查找词边界双下划线粗体标记。
+ * @param text 待解析文本
+ * @param from 起始索引
  */
 function findDoubleUnderscore(text: string, from: number): RawMatch | null {
   let pos = from
@@ -152,6 +169,11 @@ function findDoubleUnderscore(text: string, from: number): RawMatch | null {
   return null
 }
 
+/**
+ * 查找匹配的闭合双下划线位置。
+ * @param text 待解析文本
+ * @param start 起始搜索索引
+ */
 function findClosingDoubleUnderscore(text: string, start: number): number {
   let cursor = start + 1
   while (cursor + 2 <= text.length) {
@@ -163,7 +185,11 @@ function findClosingDoubleUnderscore(text: string, start: number): number {
   return -1
 }
 
-/** 线性查找成对定界符（`**...**` 或 `~~...~~`），无回溯。 */
+/**
+ * 创建成对定界符行内标记查找器。
+ * @param delim 定界符字符串
+ * @param kind 生成的片段类型
+ */
 function findPairedDelim(delim: '**' | '~~', kind: 'strong' | 'del'): Finder {
   return (text: string, from: number): RawMatch | null => {
     const open = text.indexOf(delim, from)
@@ -179,12 +205,7 @@ function findPairedDelim(delim: '**' | '~~', kind: 'strong' | 'del'): Finder {
   }
 }
 
-/**
- * 查找器按**优先级**排：同一个位置上先命中的赢。
- * ⚠ 代码排第一：反引号里的 `**` 是字面量，不是加粗。
- * ⚠ `**` 排在 `*` 前面同理。
- * ⚠ 下划线要词边界：点位名与字段名里的 `_` 是字面量（同 CommonMark）。
- */
+// 按优先级排列的行内标记查找器
 const FINDERS: readonly Finder[] = [
   findRegex(/`([^`\n]+)`/g, (m) => ({ kind: 'code', text: at(m, 1) })),
   findLink,
@@ -196,20 +217,24 @@ const FINDERS: readonly Finder[] = [
 ]
 
 /**
- * 把一段文字解成行内片段。
- * @param text 原文
+ * 将一段文本解析为行内片段数组。
+ * @param text 原文文本
  */
 export function parseInline(text: string): MdSpan[] {
   return parseInlineWithDepth(text, 0)
 }
 
+/**
+ * 按当前递归深度解析行内片段。
+ * @param text 原文文本
+ * @param depth 当前嵌套深度
+ */
 function parseInlineWithDepth(text: string, depth: number): MdSpan[] {
   if (text === '') return []
   if (depth >= MAX_INLINE_DEPTH) {
     return [atSource({ kind: 'text', text }, 0)]
   }
   const spans: MdSpan[] = []
-  // ⚠ 每个查找器缓存下一次命中位置：单调前进，避免每个 token 重复全尾扫描（O(N)）
   const cached: Array<RawMatch | null | undefined> = FINDERS.map(
     () => undefined,
   )
@@ -231,6 +256,12 @@ function parseInlineWithDepth(text: string, depth: number): MdSpan[] {
   return spans
 }
 
+/**
+ * 从各查找器中选择最早出现的匹配结果。
+ * @param text 待解析文本
+ * @param cursor 当前游标位置
+ * @param cached 各查找器的命中缓存
+ */
 function nextEarliest(
   text: string,
   cursor: number,
@@ -252,6 +283,12 @@ function nextEarliest(
   return best
 }
 
+/**
+ * 将内部文本递归解析并包装为指定强调类型片段。
+ * @param kind 片段类型
+ * @param inner 内部原文文本
+ * @param depth 当前嵌套深度
+ */
 function wrap(
   kind: 'strong' | 'em' | 'del',
   inner: string,
@@ -260,13 +297,22 @@ function wrap(
   return { kind, spans: parseInlineWithDepth(inner, depth) }
 }
 
-/** 协议不在白名单里就降级成纯文字——看得见地址，但点不动。 */
+/**
+ * 构造链接片段，协议不在白名单内时降级为纯文本。
+ * @param text 链接显示文本
+ * @param href 链接目标地址
+ * @param depth 当前嵌套深度
+ */
 function linkOf(text: string, href: string, depth: number): MdSpan {
   if (!SAFE_HREF.test(href)) return { kind: 'text', text: `${text}（${href}）` }
   return { kind: 'link', href, spans: parseInlineWithDepth(text, depth) }
 }
 
-/** 取第 n 个捕获组；没捕到就是空串。⚠ 不用 `!`，本仓禁非空断言。 */
+/**
+ * 读取正则匹配结果中的指定捕获组，缺失时返回空串。
+ * @param matched 正则匹配数组
+ * @param index 捕获组索引
+ */
 function at(matched: RegExpExecArray, index: number): string {
   return matched[index] ?? ''
 }

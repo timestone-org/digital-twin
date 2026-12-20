@@ -1,4 +1,4 @@
-"""一个回合：模型 ↔ 工具，直到给出答复或停下来等浏览器。"""
+"""导出回合执行相关的接口、配置常量与数据模型。"""
 
 from llmcore.errors import TurnStepLimitReached
 from llmcore.turn.loop import (

@@ -21,11 +21,7 @@ if TYPE_CHECKING:
 
 
 class AcUnit(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一台空调。
-
-    `serial` 是全场唯一的设备编号（铭牌号 / 资产号），后续接采集点位与预测
-    结果都以它对齐，故唯一性由数据库约束保证而不是先查再插。
-    """
+    """描述归属于房间的空调设备及其全场唯一编号。"""
 
     __tablename__ = "hvac_ac_units"
 

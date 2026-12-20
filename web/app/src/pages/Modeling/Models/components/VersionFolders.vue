@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 查找和管理模型文件夹，移动模型版本。 */
+/** @fileoverview 查找和管理模型文件夹，并移动模型版本。 */
 import type {
   ModelingVersionFolder,
   ModelingVersionSummary,
@@ -49,23 +49,30 @@ watch(visible, (open) => {
   error.value = ''
 })
 
+/** 关闭文件夹弹窗或结束移动操作。 */
 function close(): void {
   if (busy.value) return
   browsing.value = false
   if (props.version !== null) emit('closeMove')
 }
 
+/** 清除文件夹筛选条件并关闭弹窗。 */
 function clearFilter(): void {
   emit('filter', undefined, '全部模型')
   close()
 }
 
+/**
+ * 进入新建或重命名文件夹的编辑状态。
+ * @param folder 目标文件夹或新建标记
+ */
 function edit(folder: ModelingVersionFolder | 'new'): void {
   editing.value = folder
   name.value = folder === 'new' ? '' : folder.name
   error.value = ''
 }
 
+/** 保存新建或修改后的文件夹名称。 */
 async function save(): Promise<void> {
   if (busy.value || name.value.trim() === '' || editing.value === null) return
   busy.value = true
@@ -84,6 +91,11 @@ async function save(): Promise<void> {
   }
 }
 
+/**
+ * 选择文件夹用于筛选列表或移动模型版本。
+ * @param id 目标文件夹标识，为空表示未归类或移出文件夹
+ * @param label 文件夹显示名称
+ */
 async function pick(id: string | null, label: string): Promise<void> {
   if (busy.value || props.isDisabled) return
   if (props.version === null) {

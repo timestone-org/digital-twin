@@ -1,64 +1,43 @@
-/**
- * @fileoverview 附件这条链的纯逻辑：读文件成 base64、把结果收成一条「待发附件」、
- * 发送时把文本类并进那句话、图片类单独交给视觉档。
- *
- * ⚠ 文本解析放服务端：前端当初拒绝引 xlsx 解析库的理由是「几百 KB 的包体」
- * （见 pointCsv.ts 的文件头），而那条理由在服务端不成立。
- *
- * ⚠ 图**不上传去解析**：它是几兆字节，上去再原样下来纯属浪费——浏览器手里
- * 本来就有那份字节。图随消息走，白名单在 `:advance` 那条路上按**字节**判
- * （服务端 `perception/decoders/image`）。这里这道只管界面提示，
- * 拦不住直接打端点的调用方，所以它不是安全边界。
- *
- * ⚠ 分块转码，不能一口气 `String.fromCharCode(...bytes)`：几十万个参数会把
- * 调用栈撑爆，而报出来的是一句与文件毫无关系的 RangeError。
- */
+/** @fileoverview 附件的编码、分类、待发构造与发送前组装逻辑。 */
 import type { AssistantParsedAttachment } from '@dt/contracts'
 
-/** 一次转码多少字节。取值只影响栈深，不影响结果。 */
-const CHUNK = 8192
+const CHUNK = 8192 // 分块转码字节数
 
-/**
- * 认得的图片后缀。⚠ 只用来决定「这一份走图那条路还是走解析那条路」，
- * 真正收不收由服务端按字节判——改个后缀就能骗过的检查不算检查。
- */
-const IMAGE_SUFFIXES = ['.png', '.jpg', '.jpeg', '.webp']
+const IMAGE_SUFFIXES = ['.png', '.jpg', '.jpeg', '.webp'] // 视为图片附件的文件名后缀列表
 
-/**
- * 服务端还没答上来时的兜底 accept。
- * ⚠ 它只是兜底，不是第二份真源：正常路径一律用 `/capabilities` 下发的那一份
- * （`acceptOf`），两份漂开的表现是「选得中的文件传上去被拒」。
- */
-export const FALLBACK_ACCEPT = IMAGE_SUFFIXES.join(',')
+export const FALLBACK_ACCEPT = IMAGE_SUFFIXES.join(',') // 缺少服务端列表时的默认文件过滤值
 
-/** 挂在输入区、还没发出去的一份附件。 */
+/** 输入区待发送的附件对象。 */
 export interface PendingAttachment {
-  /** 原文件名，随内容一起进消息，模型才知道自己在看什么。 */
+  /** 原始文件名。 */
   name: string
-  /** 给人看的一句概况。 */
+  /** 面向用户的附件摘要信息。 */
   meta: string
-  /** 文本类：服务端摊平后的正文；图片类为空串。 */
+  /** 文本类附件的正文内容。 */
   text: string
-  /** 图片类：完整的 data URI；文本类为空串。 */
+  /** 图片类附件的数据 URI。 */
   dataUri: string
 }
 
-/** 这一条是图还是文本。 */
+/**
+ * 判断待发附件是否为图片类附件。
+ * @param one 待判断的附件
+ */
 export function isImage(one: PendingAttachment): boolean {
   return one.dataUri !== ''
 }
 
 /**
- * file input 的 accept；服务端没答上来时退到兜底。
- * @param suffixes `/capabilities` 下发的那一份
+ * 生成文件选择器 accept 字符串；输入为空时使用默认列表。
+ * @param suffixes 服务端下发的允许后缀列表
  */
 export function acceptOf(suffixes: readonly string[]): string {
   return suffixes.length > 0 ? suffixes.join(',') : FALLBACK_ACCEPT
 }
 
 /**
- * 这个文件名该走图那条路吗。
- * @param name 原文件名
+ * 按文件名后缀判断文件是否应走图片附件流程。
+ * @param name 原始文件名
  */
 export function looksLikeImage(name: string): boolean {
   const lowered = name.toLowerCase()
@@ -66,8 +45,8 @@ export function looksLikeImage(name: string): boolean {
 }
 
 /**
- * 把文件读成 base64。
- * @param file 用户挑的那个文件
+ * 将文件编码为 base64 字符串。
+ * @param file 待编码文件
  */
 export async function toBase64(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
@@ -79,9 +58,9 @@ export async function toBase64(file: File): Promise<string> {
 }
 
 /**
- * 把服务端的解析结果收成一条待发附件。
- * @param name 原文件名
- * @param parsed 服务端解析结果
+ * 将文本附件解析结果转换为待发附件。
+ * @param name 原始文件名
+ * @param parsed 服务端返回的解析结果
  */
 export function toPending(
   name: string,
@@ -91,11 +70,9 @@ export function toPending(
 }
 
 /**
- * 把一张图收成一条待发附件。
- * ⚠ meta 里明说「只这一轮看得见」：下一轮模型只剩一句占位，而用户不知道这件事
- * 的话，第二句「再看看那张图」会得到一个它自己都解释不了的答复。
- * @param file 用户挑的那个文件
- * @param base64 已经转好的 base64
+ * 将图片文件与其 base64 编码转换为待发附件。
+ * @param file 图片文件
+ * @param base64 文件内容的 base64 编码
  */
 export function toPendingImage(file: File, base64: string): PendingAttachment {
   const type = file.type === '' ? 'image/png' : file.type
@@ -108,9 +85,9 @@ export function toPendingImage(file: File, base64: string): PendingAttachment {
 }
 
 /**
- * 发送时把**文本类**附件并进那句话。附件排在正文后面：正文是意图，附件是材料。
- * @param draft 用户敲的正文
- * @param attachments 待发附件
+ * 将文本类附件正文追加到待发送消息末尾。
+ * @param draft 用户输入的正文
+ * @param attachments 待发送的附件列表
  */
 export function withAttachments(
   draft: string,
@@ -124,8 +101,8 @@ export function withAttachments(
 }
 
 /**
- * 发送时把图片类挑出来，单独随消息走。
- * @param attachments 待发附件
+ * 从待发附件中提取图片数据 URI 列表。
+ * @param attachments 待发送的附件列表
  */
 export function imagesOf(attachments: readonly PendingAttachment[]): string[] {
   return attachments.filter(isImage).map((one) => one.dataUri)

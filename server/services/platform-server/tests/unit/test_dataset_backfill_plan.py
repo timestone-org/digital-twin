@@ -1,8 +1,4 @@
-"""回填计划：桶对齐、三道 clamp 与切批。
-
-三道 clamp 每一条都必须**留下一句话**：静默裁剪的表现是「我要了一年，它补了
-一个月」，而界面上看不出少了哪一段（docs/DATASET_DESIGN.md §14.3）。
-"""
+"""验证回填计划的桶对齐、边界裁剪说明与批次切分行为。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -24,19 +20,15 @@ from platform_server.apps.dataset.services.backfill_plan import (
     slice_batches,
 )
 
-SHANGHAI = "Asia/Shanghai"
-HOUR = timedelta(hours=1)
-HOUR_MS = 3_600_000
-# 当前桶是 05:00Z（还开着），最后一个已关闭的桶是 04:00Z
-NOW = datetime(2026, 8, 24, 5, 30, tzinfo=UTC)
-CLOSED = datetime(2026, 8, 24, 4, 0, tzinfo=UTC)
+SHANGHAI = "Asia/Shanghai"  # 测试业务时区
+HOUR = timedelta(hours=1)  # 一小时时间跨度
+HOUR_MS = 3_600_000  # 一小时毫秒数
+NOW = datetime(2026, 8, 24, 5, 30, tzinfo=UTC)  # 基准当前时刻
+CLOSED = datetime(2026, 8, 24, 4, 0, tzinfo=UTC)  # 最新已关闭小时桶
 
 
 def a_table(**overrides: object) -> DatasetTable:
-    """一张按小时聚合、已启用、没有水位的台账。
-
-    Args: overrides。
-    """
+    """构造按小时聚合并已启用的测试台账。Args: overrides。"""
     table = DatasetTable()
     table.id = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")
     table.code = "shift_output"
@@ -51,10 +43,7 @@ def a_table(**overrides: object) -> DatasetTable:
 
 
 def limits(**overrides: object) -> PlanLimits:
-    """一份不裁剪任何东西的口径。
-
-    Args: overrides.
-    """
+    """构造默认不触发额外裁剪的计划限制。Args: overrides。"""
     base: dict[str, object] = {
         "timezone": SHANGHAI,
         "retention_days": None,
@@ -65,13 +54,12 @@ def limits(**overrides: object) -> PlanLimits:
 
 
 def grid() -> BucketGrid:
-    """小时桶的网格。"""
+    """构造测试用小时桶网格。"""
     return grid_of(a_table(), SHANGHAI)
 
 
 def test_the_range_is_snapped_onto_the_bucket_grid() -> None:
-    # ⚠ 两端都按桶起点算：拿请求里那一刻当区间端点，SQL 会按整桶分组而
-    # Python 按半桶记进度，两边对不上而谁都不报错
+    """验证回填区间两端会对齐到所属桶起点。"""
     plan = plan_backfill(
         a_table(),
         since=datetime(2026, 8, 20, 1, 17, tzinfo=UTC),
@@ -87,8 +75,7 @@ def test_the_range_is_snapped_onto_the_bucket_grid() -> None:
 
 
 def test_both_ends_in_one_bucket_means_exactly_that_bucket() -> None:
-    # ⚠ 区间是桶闭区间：要求结束严格晚于开始的话，想补一个桶的人得写出
-    # 「桶起点 + 1 毫秒」，而写错一位就静默变成补两个桶
+    """验证起止落在同一桶时仅计划该单桶。"""
     plan = plan_backfill(
         a_table(),
         since=CLOSED - 5 * HOUR,
@@ -102,6 +89,7 @@ def test_both_ends_in_one_bucket_means_exactly_that_bucket() -> None:
 
 
 def test_a_backwards_range_is_rejected() -> None:
+    """验证结束早于开始的区间会被拒绝。"""
     with pytest.raises(DatasetBackfillInvalid):
         plan_backfill(
             a_table(),
@@ -113,8 +101,7 @@ def test_a_backwards_range_is_rejected() -> None:
 
 
 def test_the_raw_path_is_always_said_out_loud() -> None:
-    # ⚠ 本仓的点位历史没有连续聚合视图，故恒为原始表。留一个永远填不上的
-    # 「快路」字段等于让界面长期显示一个不存在的加速选项
+    """验证回填计划始终记录原始表路径且不视作裁剪。"""
     plan = plan_backfill(
         a_table(),
         since=CLOSED - 5 * HOUR,
@@ -125,13 +112,11 @@ def test_the_raw_path_is_always_said_out_loud() -> None:
 
     assert RAW_PATH == "raw"
     assert any("原始表" in note for note in plan.notes)
-    # 取数路径不是裁剪：算进去的话每一次回填都自称被裁过，界面上那个警告常亮
     assert plan.is_clamped is False
 
 
 def test_the_retention_floor_rounds_the_boundary_bucket_up() -> None:
-    # ⚠ 向上取整：跨在保留期边界上的桶只剩半桶样本，折算出来是个错的数，
-    # 而它一旦写出去就永久留在台账里
+    """验证保留期下界会对跨边界桶向上取整。"""
     floor = retention_floor(
         grid(), now=datetime(2026, 8, 24, 5, 30, tzinfo=UTC), retention_days=1
     )
@@ -140,6 +125,7 @@ def test_the_retention_floor_rounds_the_boundary_bucket_up() -> None:
 
 
 def test_a_floor_that_lands_exactly_on_a_bucket_start_is_kept() -> None:
+    """验证恰落在桶起点的保留期下界会被原样保留。"""
     floor = retention_floor(
         grid(), now=datetime(2026, 8, 24, 5, 0, tzinfo=UTC), retention_days=1
     )
@@ -148,10 +134,12 @@ def test_a_floor_that_lands_exactly_on_a_bucket_start_is_kept() -> None:
 
 
 def test_points_kept_forever_leave_no_floor_at_all() -> None:
+    """验证永久保留时不生成保留期下界。"""
     assert retention_floor(grid(), now=NOW, retention_days=None) is None
 
 
 def test_a_start_before_the_retention_floor_is_lifted_and_explained() -> None:
+    """验证早于保留期下界的起始时间会被抬升并附带说明。"""
     plan = plan_backfill(
         a_table(),
         since=NOW - timedelta(days=30),
@@ -166,8 +154,7 @@ def test_a_start_before_the_retention_floor_is_lifted_and_explained() -> None:
 
 
 def test_the_tail_the_collector_still_rewrites_is_left_alone() -> None:
-    # 水位就在最后一个已关闭的桶上，尾部重算 2 格：采集器下一拍从 03:00 起写，
-    # 故回填的右界只到 02:00——「采集器会写的第一个桶」本身也要让出去
+    """验证回填右界会避让采集器尾部重算区间并附带说明。"""
     plan = plan_backfill(
         a_table(last_collected_ts=CLOSED),
         since=CLOSED - 10 * HOUR,
@@ -182,8 +169,7 @@ def test_the_tail_the_collector_still_rewrites_is_left_alone() -> None:
 
 
 def test_the_guard_follows_a_watermark_that_lags_behind() -> None:
-    # ⚠ 采集器从**水位**往下算：开关关了很久的表，它的射程整段压在过去。
-    # 按「最近几个桶」让位会让两边同时写同一批行
+    """验证避让边界跟随滞后水位而非当前时间计算。"""
     stale = CLOSED - timedelta(days=3)
 
     guard = guard_bucket(
@@ -196,7 +182,7 @@ def test_the_guard_follows_a_watermark_that_lags_behind() -> None:
 def test_a_manual_table_may_be_backfilled_up_to_the_last_closed_bucket() -> (
     None
 ):
-    # 采集器根本不碰它，没有需要让出去的尾巴
+    """验证手工台账的右界可达最后一个已关闭桶。"""
     guard = guard_bucket(
         grid(), a_table(collect_mode="manual"), now=NOW, tail=2
     )
@@ -205,12 +191,14 @@ def test_a_manual_table_may_be_backfilled_up_to_the_last_closed_bucket() -> (
 
 
 def test_a_disabled_table_is_treated_the_same_as_a_manual_one() -> None:
+    """验证停用台账的右界规则与手工台账一致。"""
     guard = guard_bucket(grid(), a_table(is_enabled=False), now=NOW, tail=2)
 
     assert guard == CLOSED
 
 
 def test_a_range_entirely_inside_the_collector_tail_is_rejected() -> None:
+    """验证完全落入采集器尾部避让区的区间会被拒绝。"""
     with pytest.raises(DatasetBackfillInvalid):
         plan_backfill(
             a_table(last_collected_ts=CLOSED),
@@ -222,8 +210,7 @@ def test_a_range_entirely_inside_the_collector_tail_is_rejected() -> None:
 
 
 def test_too_many_buckets_keeps_the_newer_end_and_says_so() -> None:
-    # ⚠ 留下的是**较新**的那一段：时序面的默认预期是「先看最近」，
-    # 而更早的区间可以再发一次回填
+    """验证超出桶数上限时保留较新区间并附带说明。"""
     plan = plan_backfill(
         a_table(),
         since=CLOSED - 100 * HOUR,
@@ -240,6 +227,7 @@ def test_too_many_buckets_keeps_the_newer_end_and_says_so() -> None:
 
 
 def test_all_three_clamps_can_fire_at_once() -> None:
+    """验证保留期、尾部避让与桶数上限可同时触发并记录全部说明。"""
     plan = plan_backfill(
         a_table(last_collected_ts=CLOSED),
         since=NOW - timedelta(days=90),
@@ -250,11 +238,11 @@ def test_all_three_clamps_can_fire_at_once() -> None:
 
     assert plan.total_buckets == 5
     assert plan.is_clamped is True
-    # 取数路径那一条不算裁剪，故三道 clamp + 一条路径 = 四句话
     assert len(plan.notes) == 4
 
 
 def test_batches_tile_the_whole_range_without_gap_or_overlap() -> None:
+    """验证切分批次连续覆盖整个计划区间且无缺口重叠。"""
     plan = plan_backfill(
         a_table(),
         since=CLOSED - timedelta(hours=BATCH_BUCKETS + 5),
@@ -273,6 +261,7 @@ def test_batches_tile_the_whole_range_without_gap_or_overlap() -> None:
 
 
 def test_a_single_short_batch_counts_its_own_buckets() -> None:
+    """验证单个不足整批的区间正确统计桶数与起点序列。"""
     plan = plan_backfill(
         a_table(),
         since=CLOSED - 9 * HOUR,
@@ -295,6 +284,7 @@ def test_a_single_short_batch_counts_its_own_buckets() -> None:
 
 
 def test_a_spring_span_keeps_its_sparse_reachable_identities() -> None:
+    """验证春季夏令时跨度保留稀疏可达桶身份。"""
     plan = plan_backfill(
         a_table(collect_mode="manual", collect_interval_ms=11_000),
         since=datetime(2026, 3, 8, 7, 0, tzinfo=UTC),
@@ -324,6 +314,7 @@ def test_a_spring_span_keeps_its_sparse_reachable_identities() -> None:
 
 
 def test_spring_batch_counts_match_distinct_ordered_windows() -> None:
+    """验证春季夏令时批次计数与去重有序窗口一致。"""
     plan = plan_backfill(
         a_table(collect_mode="manual", collect_interval_ms=11_000),
         since=datetime(2026, 3, 8, 6, 0, tzinfo=UTC),
@@ -353,6 +344,7 @@ def test_spring_batch_counts_match_distinct_ordered_windows() -> None:
 def test_retention_keeps_complete_spring_cells_and_excludes_partial_ghost() -> (
     None
 ):
+    """验证保留期裁剪保留完整春季桶并排除不完整缺口桶。"""
     cutoff = datetime(2026, 3, 8, 7, 0, 0, 500_000, tzinfo=UTC)
     plan = plan_backfill(
         a_table(collect_mode="manual", collect_interval_ms=11_000),
@@ -377,6 +369,7 @@ def test_retention_keeps_complete_spring_cells_and_excludes_partial_ghost() -> (
 
 
 def test_retention_requires_both_autumn_occurrences_to_be_complete() -> None:
+    """验证秋季重复时刻需两次出现均完整才予以保留。"""
     cutoff = datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
     plan = plan_backfill(
         a_table(collect_mode="manual", collect_interval_ms=60_000),
@@ -395,6 +388,7 @@ def test_retention_requires_both_autumn_occurrences_to_be_complete() -> None:
 
 
 def test_naive_backfill_request_keeps_the_existing_utc_interpretation() -> None:
+    """验证无时区回填请求按 UTC 时间解释。"""
     plan = plan_backfill(
         a_table(collect_mode="manual"),
         since=CLOSED.replace(tzinfo=None),
@@ -406,6 +400,7 @@ def test_naive_backfill_request_keeps_the_existing_utc_interpretation() -> None:
 
 
 def test_extreme_request_is_limited_before_transition_scanning() -> None:
+    """验证极端时间跨度请求在扫描前受上限约束。"""
     plan = plan_backfill(
         a_table(collect_mode="manual", collect_interval_ms=1000),
         since=datetime.min.replace(tzinfo=UTC),
@@ -420,6 +415,7 @@ def test_extreme_request_is_limited_before_transition_scanning() -> None:
 
 
 def test_bounded_request_keeps_the_tail_before_a_stale_guard() -> None:
+    """验证受限请求在滞后水位避让前保留尾部区间。"""
     watermark = datetime(2020, 1, 1, tzinfo=UTC)
     plan = plan_backfill(
         a_table(collect_interval_ms=1000, last_collected_ts=watermark),
@@ -435,6 +431,7 @@ def test_bounded_request_keeps_the_tail_before_a_stale_guard() -> None:
 
 
 def test_large_calendar_batches_are_lazy_and_keep_exact_counts() -> None:
+    """验证大跨度批次切片按需迭代且总计数准确。"""
     now = datetime(2026, 10, 7, tzinfo=UTC)
     plan = plan_backfill(
         a_table(collect_mode="manual", collect_interval_ms=86_400_000),
@@ -455,7 +452,7 @@ def test_large_calendar_batches_are_lazy_and_keep_exact_counts() -> None:
 
 
 def test_a_watermark_left_off_grid_by_an_interval_change_still_plans() -> None:
-    # 改过周期的表，旧水位不在新网格上：右界按取整后的水位算，不报「超出范围」
+    """验证周期变更后不在网格上的旧水位仍可正常计算避让边界。"""
     off_grid = CLOSED - 2 * HOUR + timedelta(minutes=15)
 
     guard = guard_bucket(

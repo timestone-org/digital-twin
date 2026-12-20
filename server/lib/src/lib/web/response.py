@@ -1,8 +1,4 @@
-"""统一响应信封 `{code,message,data,trace_id}`。
-
-HTTP 状态码由路由与异常处理器各自给真值，信封**不取代** HTTP 语义
-（见 docs/agents/api-contract.md §3.2）。
-"""
+"""提供统一响应信封模型、错误字段模型与成功响应构造方法。"""
 
 from pydantic import BaseModel, Field
 
@@ -19,12 +15,12 @@ __all__ = [
 ]
 
 
-SUCCESS_CODE = 0
-SUCCESS_MESSAGE = "ok"
+SUCCESS_CODE = 0  # 成功响应业务码
+SUCCESS_MESSAGE = "ok"  # 成功响应默认提示语
 
 
 class FieldErrorOut(BaseModel):
-    """字段级校验错误的对外形状。"""
+    """表示字段级校验错误的对外响应结构。"""
 
     field: str
     code: str
@@ -32,7 +28,7 @@ class FieldErrorOut(BaseModel):
 
 
 class ApiResponse[DataT](BaseModel):
-    """全部响应体的唯一形状。204 无 body 时不适用。"""
+    """表示统一对外响应信封结构。"""
 
     code: int = SUCCESS_CODE
     message: str = SUCCESS_MESSAGE
@@ -42,6 +38,7 @@ class ApiResponse[DataT](BaseModel):
 
 
 def _trace_id() -> str:
+    """获取当前日志上下文中的追踪标识。"""
     return current_log_context().trace_id or ""
 
 
@@ -50,7 +47,7 @@ def ok[DataT](
     *,
     message: str = SUCCESS_MESSAGE,
 ) -> ApiResponse[DataT]:
-    """成功响应。状态码由路由声明，不在这里决定。
+    """构造包含追踪标识的成功响应信封。
 
     Args: data, message。
     """

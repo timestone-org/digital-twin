@@ -1,32 +1,24 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点的 `tags`：自由字符串键值对。子类那一层（变体的 `tag` 一档）
- * 就读它。
- *
- * ⚠ **不做白名单**：给一张可选键值表就等于把子类重新钉死成枚举，而变体的 `tag`
- *   一档全部意义就在于它是开放的。这里只做归一化那两件事——trim 与截到长度上限。
- * ⚠ 键是这一条的身份，**不许就地改**：键一变，`v-for` 的 key 跟着变，那一行整个重建、
- *   输入焦点当场丢，敲第二个字符就已经跳出输入框了。要换键就删掉再加一条。
- * ⚠ 值逐键写回时**不 trim**：trim 了再回填 DOM，空格键就永远打不出来。trim 由
- *   归一化在落库那一步做。
+ * @fileoverview 节点标签配置面板，支持添加、编辑和删除节点自定义键值对标签。
  */
 import { TWIN_2D_MAX_TAG_LENGTH } from '@dt/twin2d'
 import { DtButton, DtEmpty, DtInput } from '@dt/ui'
 import { computed, ref } from 'vue'
 
 const props = defineProps<{
-  /** 节点上的 tags。 */
+  /** 节点当前标签集合。 */
   modelValue: Readonly<Record<string, string>>
 }>()
 
 const emit = defineEmits<{
-  /** 换一份 tags；`mergeKey` 非空表示这是一段连续输入里的一帧。 */
+  /** 产出更新后的标签集合与连续输入分段标识。 */
   update: [Readonly<Record<string, string>>, string | null]
-  /** 一段连续输入到此为止。 */
+  /** 通知结束当前连续输入分段。 */
   blur: []
 }>()
 
-/** 新增那一行的两个框；加进去之后清空。 */
+/** 新增标签输入框草稿值。 */
 const draftKey = ref('')
 const draftValue = ref('')
 
@@ -34,12 +26,10 @@ const rows = computed(() =>
   Object.entries(props.modelValue).map(([key, value]) => ({ key, value })),
 )
 
-/** 新增那一行能不能落地：键非空且不与在册的重名。 */
+/** 待新增标签的规范化键名。 */
 const nextKey = computed(() =>
   draftKey.value.trim().slice(0, TWIN_2D_MAX_TAG_LENGTH),
 )
-// ⚠ 重名判定走行表不走 `in`：`'toString' in obj` 对任何对象都为真，
-// 用它会让「toString」这个键永远添加不进去，而按钮只是灰着不给任何理由
 const canAdd = computed(
   () =>
     nextKey.value !== '' &&
@@ -47,11 +37,9 @@ const canAdd = computed(
 )
 
 /**
- * 改一条的值。
- * ⚠ 计算键落的是自有属性，写 `__proto__` 也只是多一个键；`normalizeTags` 用 Map
- * 收键是同一个理由。
- * @param key 这一条的键
- * @param value 新值
+ * 更新指定标签的值。
+ * @param key 标签键名
+ * @param value 新的标签值
  */
 function setValue(key: string, value: string): void {
   emit(
@@ -62,8 +50,8 @@ function setValue(key: string, value: string): void {
 }
 
 /**
- * 删掉一条。
- * @param key 这一条的键
+ * 删除指定标签。
+ * @param key 标签键名
  */
 function removeTag(key: string): void {
   const kept = new Map(
@@ -74,7 +62,7 @@ function removeTag(key: string): void {
   emit('update', Object.fromEntries(kept), null)
 }
 
-/** 把新增那一行加进去；键 trim 并截到长度上限。 */
+/** 添加草稿区的新标签并清空输入框。 */
 function addTag(): void {
   if (!canAdd.value) return
   emit(

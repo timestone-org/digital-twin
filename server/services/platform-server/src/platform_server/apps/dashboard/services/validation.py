@@ -1,9 +1,4 @@
-"""校验的汇合点：逐节点写与整树替换都从这里过。
-
-写错就响亮失败，`details[]` 指到具体字段（ADR-0012 四）。参考实现是静默降级
-加 200——Agent 看不见画布，它只有响应，一个「200 却把节点悄悄挪到顶层」的
-接口会让它带着错误继续往下走。
-"""
+"""提供大屏节点与绑定的汇总校验及异常抛出功能。"""
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -33,14 +28,11 @@ from platform_server.apps.dashboard.services.module_catalog import (
 from platform_server.apps.dashboard.services.node_rules import check_nodes
 from platform_server.apps.dashboard.services.point_catalog import PointCatalog
 
-# 撞键是冲突不是参数错，各自有自己的 409；其余结构类问题归 41010、
-# 来源类问题归 41011。⚠ `details` 无论走哪条都一次给全——让调用方一趟就能
-# 把全部错处改掉，而不是修一条再发一次才看见下一条
-CONFLICT_CODES: dict[str, type[AppError]] = {
+CONFLICT_CODES: dict[str, type[AppError]] = {  # 键冲突问题码到异常类的映射
     "client_key_taken": ClientKeyTaken,
     "field_key_taken": FieldKeyTaken,
 }
-STRUCTURAL_CODES = frozenset(
+STRUCTURAL_CODES = frozenset(  # 节点树结构类校验问题码集合
     {
         "array_index_gap",
         "field_key_unknown",
@@ -60,12 +52,16 @@ type PointReferenceLocker = Callable[
 async def _noop_lock_point_references(
     _session: AsyncSession, _node_keys: Sequence[str]
 ) -> None:
-    return None
+    """默认的空点位引用锁定回调。
+
+    Args: _session, _node_keys。
+    """
+    return None  # noqa: RET501
 
 
 @dataclass(frozen=True)
 class ValidationContext:
-    """校验要问的两件外部事实：模块清单与点位台账。"""
+    """封装大屏校验所需的外部目录与回调依赖。"""
 
     catalog: ModuleCatalog
     points: PointCatalog
@@ -79,7 +75,7 @@ async def collect_issues(
     context: ValidationContext,
     session: AsyncSession | None = None,
 ) -> list[FieldError]:
-    """把一份**最终形态**的节点树与绑定查一遍，返回全部问题。
+    """汇总节点树与绑定的全部校验问题。
 
     Args: nodes, bindings, context, session。
     """
@@ -101,7 +97,7 @@ async def collect_issues(
 
 
 def raise_if_invalid(issues: Sequence[FieldError]) -> None:
-    """有问题就抛，没有就返回。
+    """在存在校验问题时按类别抛出对应异常。
 
     Args: issues。
     """

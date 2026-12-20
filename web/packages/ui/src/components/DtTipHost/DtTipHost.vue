@@ -1,15 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 全局提示气泡宿主：接管原生 `title`，改用本项目的气泡画出来。
- * 全应用挂一次（App.vue），业务侧什么都不用做。
- *
- * ⚠ 走「接管」而不是逐处改写模板：全仓一百多处 title 散在几十个文件里，且多半挂在
- * DtButton / RouterLink 这类把原生属性透传下去的组件上，逐处包一层 DtTooltip 会改
- * DOM 结构、连带影响布局与既有断言。接管只在悬停/聚焦那一刻把 title 摘下来，收起时
- * 原样装回去——静止态的 DOM 与无障碍树跟没有这个宿主时一模一样。
- *
- * ⚠ 摘的时机是指针一进来，不是气泡真正弹出的时候：系统气泡自己有约 1 秒的延时，
- * 等到弹出时才摘就已经晚了，两只气泡会一起出现。
+ * @fileoverview 全局原生提示接管宿主，将元素的原生 title 转为统一气泡提示展示。
  */
 import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
 
@@ -24,7 +15,7 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    /** 悬停多久才弹，毫秒。0 = 立刻弹（测试用）。 */
+    /** 悬停后弹出提示的延迟毫秒数。 */
     delay?: number
   }>(),
   { delay: 350 },
@@ -41,19 +32,19 @@ const overlay = useAnchoredOverlay({
   panel,
   side: () => 'top',
   align: () => 'center',
-  // ⚠ 点外面不收：提示靠移开指针收，外点收会让它在滚动条上一点就消失（同 DtTooltip）
   onOutside: () => undefined,
 })
 const { host, style, side: placedSide, arrowOffset } = overlay
 
-/** 此刻被摘下来的 title；收起时要原样装回去。 */
+/** 当前被接管并暂存的提示信息。 */
 let held: HeldTitle | null = null
 let timer = 0
-/** title 会被 Vue 重渲染写回来，写回来就得再摘一次，否则系统气泡又出来了。 */
+/** 监听目标元素提示属性变化的观察器。 */
 let watcher: MutationObserver | null = null
-/** aria-describedby 是这个宿主挂上去的（元素本来就有的那份不许动）。 */
+/** 标记当前提示关联属性是否由本宿主添加。 */
 let ownsDescribedby = false
 
+/** 显示当前锚点对应的提示气泡。 */
 function reveal(): void {
   timer = 0
   const el = anchor.value
@@ -66,6 +57,10 @@ function reveal(): void {
   overlay.open()
 }
 
+/**
+ * 接管目标元素的提示内容并安排延迟显示。
+ * @param el 需要展示提示的元素
+ */
 function show(el: HTMLElement): void {
   if (el === anchor.value) return
   hide()
@@ -80,6 +75,7 @@ function show(el: HTMLElement): void {
   else timer = window.setTimeout(reveal, props.delay)
 }
 
+/** 隐藏提示气泡并恢复被接管元素的原始提示状态。 */
 function hide(): void {
   if (timer !== 0) window.clearTimeout(timer)
   timer = 0
@@ -95,6 +91,7 @@ function hide(): void {
   held = null
 }
 
+/** 在目标元素提示内容更新后重新同步展示文本。 */
 function regrab(): void {
   if (held === null) return
   const next = holdTitle(held.el)
@@ -103,28 +100,31 @@ function regrab(): void {
   text.value = next.text
 }
 
+/**
+ * 根据指针或焦点事件更新当前应展示提示的目标元素。
+ * @param event 指针悬停或聚焦事件
+ */
 function track(event: Event): void {
   const target = event.target instanceof Element ? event.target : null
-  // ⚠ 先按 event.target 认，认不出来才做命中测试：命中测试会强制一次布局，
-  // 而指针扫过一张长表会一行一次地把它打满
   const next =
     anchorOf(target, held?.el ?? null) ?? anchorOf(pointOf(event), null)
   if (next === null) hide()
   else show(next)
 }
 
+/**
+ * 响应键盘事件，在按下 Escape 时关闭当前提示。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
-  // WCAG 要求悬浮内容可消除
   if (event.key === 'Escape') hide()
 }
 
 onMounted(() => {
-  // ⚠ 一律 capture：拖拽类组件会对指针事件 stopPropagation，冒泡阶段收不全
   document.addEventListener('pointerover', track, true)
   document.addEventListener('focusin', track, true)
   document.addEventListener('focusout', hide, true)
   document.addEventListener('keydown', onKeydown, true)
-  // 指针整个移出窗口时不会再有 pointerover，得单独收一次
   document.documentElement.addEventListener('pointerleave', hide)
 })
 
@@ -164,7 +164,6 @@ onBeforeUnmount(() => {
   font-size: var(--ctl-hint-fs-lg);
   line-height: 1.4;
   overflow-wrap: break-word;
-  // 气泡不接指针事件，否则它会挡住触发器、把移出提前触发成闪烁
   pointer-events: none;
 
   @include bubble.bubble-surface;

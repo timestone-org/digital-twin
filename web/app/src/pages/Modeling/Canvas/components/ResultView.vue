@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 结果面的六区骨架：整屏级截断 → 节点级块 → 逐路的块、完整数据与出处。
- *
- * ⚠ 一个节点可以有**多路输出**：切分给训练集与测试集、回归给模型与打分。摘要
- * 因此按端口建键；多路时用页签一次只摆一路，两路各摆一遍等于把同一份账印两遍。
- * ⚠ 没有讲解的运行（老运行）退回升级前的样子：不摆空区、不折叠、不多说一个字。
+ * @fileoverview 步骤结果展示视图，按分区组织截断提示、节点说明、输出端口详情、数据预览与来源信息。
  */
 import { DtCard, DtEmpty, DtIcon, DtSegmented } from '@dt/ui'
 import type { DtSegmentedOption, ModelingOperator } from '@dt/contracts'
@@ -40,28 +36,28 @@ import UnknownView from './UnknownView.vue'
 const props = defineProps<{
   payload: Record<string, unknown>
   operator?: ModelingOperator | undefined
-  /** 端口名 → 算子声明的中文标签。取不到就退回端口名本身。 */
+  /** 端口名到中文标签的映射，缺失时使用端口名本身。 */
   labels?: Record<string, string> | undefined
-  /** 这次运行的 id 与节点 id，用于拼下载地址；显式含 undefined 以适配 exactOptionalPropertyTypes。 */
+  /** 当前运行标识，用于构建全量结果下载目标。 */
   runId?: string | undefined
   nodeId?: string | undefined
-  /** 留下了全量结果的那些端口（摘要有 200 行硬上限，全量数据走下载链接）。 */
+  /** 支持导出全量结果的输出端口列表。 */
   exportedPorts?: readonly string[] | undefined
-  /** 这一步讲的那些块；null = 这次运行没记。 */
+  /** 当前步骤的说明报告内容。 */
   report?: Record<string, unknown> | null | undefined
-  /** 结果摘要撑爆了字节预算，有一部分没存下来。 */
+  /** 预览摘要是否因容量限制被截断。 */
   isPreviewTruncated?: boolean | undefined
-  /** 这一步是哪个算子；④ 区的公式骨架按它建键。空串 = 不摆公式。 */
+  /** 当前步骤对应的算子编码。 */
   code?: string | undefined
-  /** 这一步运行时冻结的参数快照，避免历史回看被当前画布修改污染。 */
+  /** 当前步骤运行时的冻结参数快照。 */
   config?: Readonly<Record<string, unknown>> | undefined
 }>()
 
-const TABLE_ZONES: readonly ReportZone[] = [TABLE_ZONE]
+const TABLE_ZONES: readonly ReportZone[] = [TABLE_ZONE] // 表格分区列表
 
 const ports = computed(() => portPreviewsOf(props.payload))
 
-/** 只有一路输出时不摆小标题——那时标题只是重复卡片名。 */
+/** 是否展示输出端口标题。 */
 const isLabelled = computed(() => ports.value.length > 1)
 
 const report = computed(() => reportOf(props.report))
@@ -69,7 +65,7 @@ const positiveLabel = computed(() =>
   numberAt(props.config ?? {}, 'positive_label'),
 )
 
-/** 有块才铺六区；一块都没有的运行照升级前的样子渲染（规格 §4.7）。 */
+/** 是否存在可展示的分区说明内容。 */
 const hasFace = computed(() => report.value.blocks.length > 0)
 
 const activePort = ref('')
@@ -81,6 +77,10 @@ watch([() => props.nodeId, () => props.code], () => {
   closed.value = new Set()
 })
 
+/**
+ * 获取输出端口的展示标签。
+ * @param port 输出端口名称
+ */
 function labelOf(port: string): string {
   return props.labels?.[port] ?? port
 }
@@ -89,14 +89,14 @@ const portOptions = computed<DtSegmentedOption[]>(() =>
   ports.value.map((item) => ({ value: item.port, label: labelOf(item.port) })),
 )
 
-/** 页签选中的那一路；选中的端口不在了就退回第一路。 */
+/** 当前选中的输出端口名称。 */
 const shownPort = computed(() => {
   const all = ports.value
   const picked = all.find((item) => item.port === activePort.value)
   return picked?.port ?? all[0]?.port ?? ''
 })
 
-/** 多路输出时一次只渲染一路：两路各摆一遍等于把同一份账印两遍（规格 §3.4）。 */
+/** 当前实际展示的输出端口列表。 */
 const shownPorts = computed<PortPreview[]>(() => {
   const all = ports.value
   if (!hasFace.value || all.length < 2) return all
@@ -105,12 +105,7 @@ const shownPorts = computed<PortPreview[]>(() => {
 
 const nodeBlocks = computed(() => blocksOfPort(report.value.blocks, ''))
 
-/**
- * ④ 区的公式：骨架随算子代码走，实参从这一步的块、逐路摘要与 config 快照取。
- *
- * ⚠ 跟着 `hasFace` 一起出现：没有讲解的老运行要一个字不多地退回升级前的样子
- * （规格 §4.7）。
- */
+/** 当前步骤用于展示的公式说明列表。 */
 const formulas = computed(() =>
   hasFace.value && props.code !== undefined && props.code !== ''
     ? formulasOf(props.code, {
@@ -122,45 +117,48 @@ const formulas = computed(() =>
     : [],
 )
 
-/** 挂在有块的那一段块流上，避免空节点级流把公式提到顶部或渲染两份。 */
+/** 节点级分区中展示的公式说明列表。 */
 const nodeFormulas = computed(() =>
   nodeBlocks.value.length > 0 ? formulas.value : [],
 )
 
+/** 端口级分区中展示的公式说明列表。 */
 const portFormulas = computed(() =>
   nodeBlocks.value.length > 0 ? [] : formulas.value,
 )
 
-/** 有讲解时套卡片，没有讲解的老运行维持原样。 */
+/** 输出内容外层容器组件。 */
 const shell = computed(() => (hasFace.value ? DtCard : 'section'))
 
 const shellProps = computed(() =>
   hasFace.value ? { padding: 'sm' as const } : {},
 )
 
+/**
+ * 获取指定输出端口对应的说明块列表。
+ * @param port 输出端口名称
+ */
 function portBlocks(port: string) {
   return blocksOfPort(report.value.blocks, port)
 }
 
-/** 这一路的取数出处。只有帧才有出处，模型与评估都没有。 */
+/**
+ * 获取指定输出端口的数据来源信息。
+ * @param item 输出端口预览项
+ */
 function provenanceOf(item: PortPreview) {
   return item.preview.kind === 'frame' ? item.preview.provenance : null
 }
 
-/** 取数触顶：数据根本没进来，与「摘要削了」是两回事（规格 §2-P5）。 */
+/** 是否存在数据来源被截断的输出端口。 */
 const isSourceTruncated = computed(() =>
   ports.value.some((item) => provenanceOf(item)?.isTruncated === true),
 )
 
-/**
- * 摘要本身被削过。
- *
- * ⚠ 与「讲解被降档丢了几块」分开：那一档带得出标题，摆在块流里的原位说
- * （规格 §2-P5），这一档只知道明细行少了，只能在顶上说。
- */
+/** 结果预览摘要是否被截断。 */
 const isPreviewTrimmed = computed(() => props.isPreviewTruncated === true)
 
-/** 各路出处一字不差时只印一次——切分不改出处，印两遍是同一句话说两遍。 */
+/** 多路输出是否共用同一数据来源。 */
 const isSharedProvenance = computed(() => {
   const marks = ports.value.map((item) => JSON.stringify(provenanceOf(item)))
   const first = marks[0]
@@ -170,9 +168,8 @@ const isSharedProvenance = computed(() => {
 })
 
 /**
- * 实际取到的区间，来自这一路（或节点级）的时间轴块。
- *
- * ⚠ 与请求区间分开：触顶时实际起点比请求起点晚得多（规格 §1.3 D-7）。
+ * 获取指定输出端口的实际数据时间范围。
+ * @param port 输出端口名称
  */
 function actualSpanOf(port: string) {
   const found = report.value.blocks.find(
@@ -184,7 +181,10 @@ function actualSpanOf(port: string) {
   return { since: axis.actualSince, until: axis.actualUntil }
 }
 
-/** 这一路有没有全量结果可下；没有就不摆那个链接。 */
+/**
+ * 获取指定输出端口的全量结果下载目标，不可下载时返回空值。
+ * @param port 输出端口名称
+ */
 function downloadOf(port: string): ModelingFrameTarget | null {
   const runId = props.runId
   const nodeId = props.nodeId
@@ -193,7 +193,10 @@ function downloadOf(port: string): ModelingFrameTarget | null {
   return { runId, nodeId, port }
 }
 
-/** 「完整数据（12,480 行 × 8 列）」：点开之前也要知道点开有多少东西。 */
+/**
+ * 生成输出数据区域的标题文案。
+ * @param item 输出端口预览项
+ */
 function dataTitleOf(item: PortPreview): string {
   const preview = item.preview
   if (preview.kind !== 'frame') return ZONE_TITLES[TABLE_ZONE]
@@ -201,7 +204,10 @@ function dataTitleOf(item: PortPreview): string {
   return `${ZONE_TITLES[TABLE_ZONE]}（${shape}）`
 }
 
-/** 多路输出里非帧页签若无专属块则默认展开，避免切换页签看到空白折起态。 */
+/**
+ * 判断输出端口在多路切换时是否默认展开数据区。
+ * @param item 输出端口预览项
+ */
 function isDefaultOpen(item: PortPreview): boolean {
   return (
     isLabelled.value &&
@@ -210,12 +216,20 @@ function isDefaultOpen(item: PortPreview): boolean {
   )
 }
 
+/**
+ * 判断指定输出端口的数据区当前是否处于展开状态。
+ * @param item 输出端口预览项
+ */
 function isOpen(item: PortPreview): boolean {
   if (!hasFace.value) return true
   if (opened.value.has(item.port)) return true
   return isDefaultOpen(item) && !closed.value.has(item.port)
 }
 
+/**
+ * 切换指定输出端口的数据区展开状态。
+ * @param item 输出端口预览项
+ */
 function toggle(item: PortPreview): void {
   const nextOpened = new Set(opened.value)
   const nextClosed = new Set(closed.value)
@@ -230,13 +244,14 @@ function toggle(item: PortPreview): void {
   closed.value = nextClosed
 }
 
+/** 分区导航锚点项。 */
 interface Anchor {
   key: string
   label: string
   target: string
 }
 
-/** 锚点条按 `ZONE_ORDER` 排，只检查当前可见节点级块与当前页签的端口块。 */
+/** 当前可见分区对应的导航锚点列表。 */
 const anchors = computed<Anchor[]>(() => {
   const visible = [...nodeBlocks.value, ...portBlocks(shownPort.value)]
   const found: Anchor[] = []
@@ -261,6 +276,10 @@ const anchors = computed<Anchor[]>(() => {
 
 const rootRef = ref<HTMLElement | null>(null)
 
+/**
+ * 滚动定位到指定的分区锚点。
+ * @param target 目标元素的选择器
+ */
 function jump(target: string): void {
   const found = rootRef.value?.querySelector(target)
   if (found instanceof HTMLElement) {
@@ -470,7 +489,6 @@ function jump(target: string): void {
     }
   }
 
-  // ⚠ DtTable 自己没有 max-height：200 行是全高渲染，不套一层内滚整个弹窗会被撑长
   &__scroll {
     max-height: 28rem;
     overflow: auto;

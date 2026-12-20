@@ -16,6 +16,7 @@ const emit = defineEmits<{
   select: [address: string, enabled: boolean]
   change: [address: string, key: 'name' | 'code' | 'fieldType', value: string]
 }>()
+// 字段映射表格列定义
 const COLUMNS: readonly DtTableColumn[] = [
   { key: 'selected', label: '选择', width: '4rem' },
   { key: 'address', label: 'JSON Pointer', width: '13rem' },
@@ -24,6 +25,7 @@ const COLUMNS: readonly DtTableColumn[] = [
   { key: 'code', label: '点位编码', width: '12rem' },
   { key: 'type', label: '数据类型', width: '8rem' },
 ]
+// 点位数据类型下拉选项
 const TYPE_OPTIONS = COLLECT_DATA_TYPES.map((value) => ({
   value,
   label: value,

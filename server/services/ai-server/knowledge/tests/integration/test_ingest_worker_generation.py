@@ -31,6 +31,10 @@ pytestmark = pytest.mark.requires_postgres
 async def _requeue_and_claim(
     sessions: Sessions, identity: uuid.UUID, generation: uuid.UUID | None
 ) -> None:
+    """重新入队并认领指定期次的文档摄取任务。
+
+    Args: sessions, identity, generation。
+    """
     async with sessions() as session:
         document = await crud.document.get_document(session, identity)
         assert document is not None
@@ -46,6 +50,10 @@ async def test_recorded_embedding_failure_cannot_overwrite_a_new_claim(
     monkeypatch: pytest.MonkeyPatch,
     is_legacy: bool,
 ) -> None:
+    """验证旧期次嵌入失败回写不会覆盖新认领任务。
+
+    Args: db_sessions, db_dimensions, monkeypatch, is_legacy。
+    """
     document_id = await _document(db_sessions)
     old_generation = None if is_legacy else uuid.uuid4()
     new_generation = None if is_legacy else uuid.uuid4()
@@ -56,6 +64,7 @@ async def test_recorded_embedding_failure_cannot_overwrite_a_new_claim(
     async def fail_embedding(
         model: _Embedder, texts: Sequence[str]
     ) -> EmbeddingBatch:
+        """模拟嵌入端点不可用。Args: model, texts。"""
         assert texts
         assert model.can_embed
         raise ModelUnavailable("嵌入端点不可用")
@@ -66,6 +75,10 @@ async def test_recorded_embedding_failure_cannot_overwrite_a_new_claim(
         identity: uuid.UUID,
         generation: uuid.UUID | None = None,
     ) -> str:
+        """在摄取失败后模拟新期次重排与认领。
+
+        Args: sessions, deps, identity, generation。
+        """
         try:
             return await run_ingest(sessions, deps, identity, generation)
         except IngestFailed:
@@ -87,11 +100,16 @@ async def test_recorded_embedding_failure_cannot_overwrite_a_new_claim(
 async def test_claim_timeout_records_failure_for_the_pending_document(
     db_sessions: Sessions, db_dimensions: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证认领超时会将待处理文档标记为失败。
+
+    Args: db_sessions, db_dimensions, monkeypatch。
+    """
     document_id = await _document(db_sessions)
 
     async def time_out(
         session: AsyncSession, identity: uuid.UUID, generation: uuid.UUID | None
     ) -> None:
+        """模拟认领超时。Args: session, identity, generation。"""
         del session, identity, generation
         raise TimeoutError
 

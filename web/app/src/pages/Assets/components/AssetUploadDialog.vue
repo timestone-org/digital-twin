@@ -91,6 +91,10 @@ const needsSource = computed(
     staged.value.some((item) => item.role === 'dependency'),
 )
 
+/**
+ * 将选中的文件加入待上传列表。
+ * @param files 选中的文件列表
+ */
 function stage(files: File[]): void {
   const spec = props.spec
   if (!canChoose.value || spec === null) return
@@ -105,23 +109,37 @@ function stage(files: File[]): void {
   ]
 }
 
+/**
+ * 处理文件拖放并加入待上传列表。
+ * @param event 拖放事件
+ */
 function drop(event: DragEvent): void {
   dragDepth.value = 0
   stage(Array.from(event.dataTransfer?.files ?? []))
 }
 
+/**
+ * 处理文件拖入预览区时的计数。
+ * @param event 拖入事件
+ */
 function enter(event: DragEvent): void {
   if (event.dataTransfer?.types.includes('Files') === true) dragDepth.value += 1
 }
 
+/** 处理文件离开预览区时的计数。 */
 function leave(): void {
   dragDepth.value = Math.max(0, dragDepth.value - 1)
 }
 
+/**
+ * 从待上传列表中移除指定文件。
+ * @param id 待移除文件的条目标识
+ */
 function removeStaged(id: number): void {
   staged.value = staged.value.filter((row) => row.id !== id)
 }
 
+/** 预处理待上传文件并提交上传。 */
 async function submit(): Promise<void> {
   const spec = props.spec
   if (!canChoose.value || eligible.value.length === 0 || spec === null) return
@@ -148,6 +166,7 @@ async function submit(): Promise<void> {
   )
 }
 
+/** 确认后按独立文件直接上传超限 glTF 模型。 */
 async function uploadStandalone(): Promise<void> {
   const entry = standalone.value
   if (!canChoose.value || entry === null) return
@@ -161,11 +180,13 @@ async function uploadStandalone(): Promise<void> {
   emit('upload', [entry.file])
 }
 
+/** 取消正在进行的上传预处理。 */
 function stopPreparation(): void {
   raced.cancel()
   preparing.value = false
 }
 
+/** 关闭上传窗口，存在待上传文件时先确认放弃。 */
 async function close(): Promise<void> {
   if (preparing.value) stopPreparation()
   if (staged.value.length > 0) {

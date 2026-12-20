@@ -1,4 +1,4 @@
-/** @fileoverview 图纸与 Excel 的浏览器计算进程。 */
+/** @fileoverview 图纸生成、自动排布与表格导入导出的异步计算入口。 */
 import { arrange } from './arrange'
 import type {
   ComputeRequest,
@@ -8,6 +8,10 @@ import type {
 import { generate } from './drawing'
 import { DomainError } from './graph'
 
+/**
+ * 根据请求动作执行对应的图纸或表格计算任务。
+ * @param request 计算任务请求
+ */
 async function compute(request: ComputeRequest): Promise<ComputeResult> {
   if (request.action === 'draw')
     return { kind: 'drawing', drawing: generate(request.document) }

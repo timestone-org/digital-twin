@@ -13,17 +13,25 @@ from collector_server.apps.collect.drivers.base import Driver
 from unit.http_driver_fakes import GatedHandler, RecordingHandler, driver_for
 from unit.test_bus_consumer import FakeLocator, FakeSession, FakeTransport
 
-SOURCE_ID = "0192f000-0000-7000-8000-000000000001"
-NOW_MS = 1787544300000
+SOURCE_ID = "0192f000-0000-7000-8000-000000000001"  # 测试数据源标识
+NOW_MS = 1787544300000  # 测试基准时间戳（毫秒）
 
 
 @pytest.mark.parametrize("action", ["read", "write", "browse"])
 async def test_inflight_command_is_cancelled_at_its_deadline(
     driver: Driver, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
+    """验证在途命令在到达 deadline 时被取消并返回超时错误。
+
+    Args: driver, monkeypatch, action。
+    """
     cancelled = asyncio.Event()
 
     async def block(*_: object, **__: object) -> None:
+        """持续挂起直至收到取消信号。
+
+        Args: _, __。
+        """
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -62,9 +70,17 @@ async def test_inflight_command_is_cancelled_at_its_deadline(
 async def test_expired_command_does_not_start_a_driver_request(
     driver: Driver, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证已过期的命令不会发起驱动调用或发出应答。
+
+    Args: driver, monkeypatch。
+    """
     calls: list[str] = []
 
     async def read(*_: object) -> None:
+        """记录读取调用的发生。
+
+        Args: _。
+        """
         calls.append("read")
 
     monkeypatch.setattr(driver, "read_many", read)
@@ -91,6 +107,10 @@ async def test_expired_command_does_not_start_a_driver_request(
 
 
 def _read_request(request_id: str, source_id: str) -> dict[str, object]:
+    """构造未过期的读取命令请求。
+
+    Args: request_id, source_id。
+    """
     return {
         "request_id": request_id,
         "action": "read",
@@ -101,6 +121,7 @@ def _read_request(request_id: str, source_id: str) -> dict[str, object]:
 
 
 async def test_revocation_keeps_the_command_consumer_alive() -> None:
+    """验证单个驱动被撤销后命令消费者仍继续处理其他源请求。"""
     handler = GatedHandler()
     revoked = driver_for(handler)
     healthy = driver_for(RecordingHandler())

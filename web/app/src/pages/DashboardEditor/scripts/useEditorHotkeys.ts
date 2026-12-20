@@ -1,6 +1,5 @@
 /**
- * @fileoverview 页面级快捷键装配：把编辑器状态、排布动作与缩放状态接到
- * `useEditorShortcuts` 的处理器上，并持有帮助弹窗的开关。
+ * @fileoverview 将编辑器状态、排布动作与缩放控制接入快捷键系统，并管理快捷键帮助弹窗开关。
  */
 import { ref, type Ref } from 'vue'
 import type { DesignSize } from '@dt/runtime'
@@ -19,29 +18,33 @@ import {
   type NudgeStep,
 } from './useEditorShortcuts'
 
+/** 页面级快捷键装配所需的依赖集合。 */
 export interface EditorHotkeyDeps {
   editor: DashboardEditor
   arrange: ArrangeActions
   save: () => void
-  /** 带确认弹窗的整批删除，由页面提供。 */
+  /** 带确认的整批删除动作。 */
   removeSelected: () => void
   design: () => DesignSize
   snap: () => SnapConfig
   grid: () => EditorGridConfig
   zoom: Ref<CanvasZoom>
-  /** 适应窗口的实际倍率；逐档缩放要从它起步，否则「适应 → 放大」会先跳到 1。 */
+  /** 获取适应窗口时的实际缩放倍率。 */
   fitScale?: () => number
   modalOpen?: () => boolean
-  /**
-   * Esc 的前置出口（关掉点位挑选这类页面覆盖层）；返回 true 表示这一下已被消费，
-   * 不再往「清空选中」落。
-   */
+  /** 优先消费页面覆盖层的取消操作。 */
   escapeFirst: () => boolean
 }
 
 const COARSE_FACTOR = 10 // Shift 粗调的步进倍数
 
-/** 方向键微调三档：Alt 精调恒 1px、Shift 粗调 10 倍步进，其余按吸附口径。 */
+/**
+ * 按指定步长档位微调选中节点位置。
+ * @param deps 快捷键依赖
+ * @param dx 横向方向系数
+ * @param dy 纵向方向系数
+ * @param step 微调步长档位
+ */
 function nudgeBy(
   deps: EditorHotkeyDeps,
   dx: number,
@@ -59,7 +62,10 @@ function nudgeBy(
   )
 }
 
-/** 层序四个手势：与右键菜单落到同一批出口上，两条路径不会各自漂。 */
+/**
+ * 构建层序调整快捷键处理器。
+ * @param arrange 排布动作集合
+ */
 function orderHandlers(
   arrange: ArrangeActions,
 ): Pick<
@@ -74,7 +80,10 @@ function orderHandlers(
   }
 }
 
-/** 缩放三挡。 */
+/**
+ * 构建画布缩放快捷键处理器。
+ * @param deps 快捷键依赖
+ */
 function zoomHandlers(
   deps: EditorHotkeyDeps,
 ): Pick<EditorShortcutHandlers, 'zoomStep' | 'zoomReset' | 'zoomFit'> {
@@ -94,11 +103,16 @@ function zoomHandlers(
   }
 }
 
+/**
+ * 注册页面级编辑器快捷键并管理帮助弹窗状态。
+ * @param deps 快捷键依赖
+ */
 export function useEditorHotkeys(deps: EditorHotkeyDeps): {
   helpOpen: Ref<boolean>
 } {
   const helpOpen = ref(false)
 
+  /** 按帮助弹窗、前置覆盖层、清空选中的顺序处理取消键。 */
   function onEscape(): void {
     if (helpOpen.value) {
       helpOpen.value = false

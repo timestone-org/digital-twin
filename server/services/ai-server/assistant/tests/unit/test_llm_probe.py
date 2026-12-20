@@ -1,8 +1,4 @@
-"""探一次端点：拿密钥打 `/models`，把结果收成一句话，密钥与地址不出门。
-
-守的是三档最常见的配错各有各的说法（密钥错、地址少了版本段、连不上），
-以及应答不是 OpenAI 口径时不许把它读成「通了」。
-"""
+"""验证各形态模型端点的连通性探测、响应解析与脱敏契约。"""
 
 from http import HTTPStatus
 
@@ -17,17 +13,25 @@ from ai_server.apps.llm_providers.services import (
 )
 from ai_server.apps.llm_providers.services import probe_endpoint
 
-BASE_URL = "https://endpoint/compatible-mode/v1"
-KEY = "sk-super-secret"
+BASE_URL = "https://endpoint/compatible-mode/v1"  # 测试端点地址
+KEY = "sk-super-secret"  # 测试 API 密钥
 
 
 def _transport(
     handler: object,
 ) -> httpx.MockTransport:
+    """将处理函数包装为模拟 HTTP 传输层。
+
+    Args: handler。
+    """
     return httpx.MockTransport(handler)  # pyright: ignore[reportArgumentType]
 
 
 async def _probe(handler: object) -> tuple[bool, str, list[str]]:
+    """使用模拟传输层执行一次端点探测并返回结果三元组。
+
+    Args: handler。
+    """
     made = await probe_endpoint(
         base_url=BASE_URL,
         api_key=KEY,
@@ -38,9 +42,14 @@ async def _probe(handler: object) -> tuple[bool, str, list[str]]:
 
 
 async def test_a_healthy_endpoint_reports_its_models() -> None:
+    """验证正常端点返回排序后的模型名并携带鉴权头。"""
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
+        """记录请求并返回包含模型列表的响应。
+
+        Args: request。
+        """
         seen.append(request)
         return httpx.Response(
             200,
@@ -77,7 +86,16 @@ async def test_a_healthy_endpoint_reports_its_models() -> None:
 async def test_each_failure_status_gets_its_own_words(
     status: int, expected: str
 ) -> None:
+    """验证不同 HTTP 错误状态码返回对应提示且不泄露密钥与地址。
+
+    Args: status, expected。
+    """
+
     def handle(_request: httpx.Request) -> httpx.Response:
+        """返回指定错误状态码的响应。
+
+        Args: _request。
+        """
         return httpx.Response(status, json={"error": "x"})
 
     is_ok, message, _ = await _probe(handle)
@@ -88,7 +106,13 @@ async def test_each_failure_status_gets_its_own_words(
 
 
 async def test_a_non_openai_body_is_not_mistaken_for_success() -> None:
+    """验证非 OpenAI 口径响应不被判定为探测成功。"""
+
     def handle(_request: httpx.Request) -> httpx.Response:
+        """返回 HTML 内容响应。
+
+        Args: _request。
+        """
         return httpx.Response(200, content=b"<html>login</html>")
 
     is_ok, message, _ = await _probe(handle)
@@ -97,7 +121,13 @@ async def test_a_non_openai_body_is_not_mistaken_for_success() -> None:
 
 
 async def test_an_unreachable_endpoint_says_so() -> None:
+    """验证连接失败返回不可达提示。"""
+
     def handle(_request: httpx.Request) -> httpx.Response:
+        """模拟连接错误。
+
+        Args: _request。
+        """
         raise httpx.ConnectError("refused")
 
     is_ok, message, _ = await _probe(handle)
@@ -106,7 +136,13 @@ async def test_an_unreachable_endpoint_says_so() -> None:
 
 
 async def test_a_timeout_says_so() -> None:
+    """验证读取超时返回超时提示。"""
+
     def handle(_request: httpx.Request) -> httpx.Response:
+        """模拟读取超时错误。
+
+        Args: _request。
+        """
         raise httpx.ReadTimeout("slow")
 
     is_ok, message, _ = await _probe(handle)
@@ -125,7 +161,16 @@ async def test_a_timeout_says_so() -> None:
 async def test_mineru_probes_deployment_health(
     body: bytes, is_ready: bool
 ) -> None:
+    """验证 MinerU 探测调用健康检查路径并依据响应体判断就绪态。
+
+    Args: body, is_ready。
+    """
+
     def handle(request: httpx.Request) -> httpx.Response:
+        """校验健康检查请求并返回指定响应体。
+
+        Args: request。
+        """
         assert request.url.path == "/mineru/deployments/example/health"
         assert request.headers["Authorization"] == f"Bearer {KEY}"
         return httpx.Response(200, content=body)
@@ -142,7 +187,13 @@ async def test_mineru_probes_deployment_health(
 
 
 async def test_mineru_probe_places_model_after_the_health_path() -> None:
+    """验证 MinerU 探测在追加健康检查路径后保留查询参数。"""
+
     def handle(request: httpx.Request) -> httpx.Response:
+        """校验路径与查询参数并返回健康响应。
+
+        Args: request。
+        """
         assert request.url.path == "/v1/documents/health"
         assert request.url.params == httpx.QueryParams({"model": "mineru"})
         return httpx.Response(200, json={"status": "healthy"})
@@ -161,11 +212,19 @@ async def test_mineru_probe_places_model_after_the_health_path() -> None:
 async def test_funasr_probes_the_exact_path_with_optional_bearer(
     key: str,
 ) -> None:
+    """验证 FunASR 探测请求精确路径、可选鉴权头并脱敏结果消息。
+
+    Args: key。
+    """
     seen: list[Request] = []
 
     def authorize(
         connection: ServerConnection, request: Request
     ) -> Response | None:
+        """记录握手请求并按测试场景返回拒绝或重定向。
+
+        Args: connection, request。
+        """
         seen.append(request)
         if request.headers.get("Authorization") == "Bearer rejected":
             return connection.respond(HTTPStatus.UNAUTHORIZED, "拒绝")
@@ -176,6 +235,10 @@ async def test_funasr_probes_the_exact_path_with_optional_bearer(
         return None
 
     async def handle(connection: ServerConnection) -> None:
+        """保持连接直至客户端关闭。
+
+        Args: connection。
+        """
         await connection.wait_closed()
 
     async with serve(
@@ -217,7 +280,16 @@ async def test_funasr_probes_the_exact_path_with_optional_bearer(
 async def test_models_payload_validates_root_list_and_entry_shapes(
     payload: object, is_expected_ok: bool, expected_names: list[str]
 ) -> None:
+    """验证模型列表响应对根结构、列表类型和条目形状的容错校验。
+
+    Args: payload, is_expected_ok, expected_names。
+    """
+
     def handle(_request: httpx.Request) -> httpx.Response:
+        """返回指定结构的模型列表 JSON 响应。
+
+        Args: _request。
+        """
         return httpx.Response(200, json=payload)
 
     is_ok, _, names = await _probe(handle)
@@ -228,12 +300,24 @@ async def test_models_payload_validates_root_list_and_entry_shapes(
 async def test_funasr_probe_reports_timeout_when_handshake_stalls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 FunASR 握手超时时探测返回超时提示。
+
+    Args: monkeypatch。
+    """
+
     class StalledConnect:
+        """模拟握手时超时的异步上下文管理器。"""
+
         async def __aenter__(self) -> object:
+            """进入上下文时抛出超时异常。"""
             raise TimeoutError("timed out")
 
         async def __aexit__(self, *args: object) -> None:
-            return None
+            """退出上下文时不做额外处理。
+
+            Args: args。
+            """
+            return None  # noqa: RET501
 
     monkeypatch.setattr(
         probe_mod, "funasr_connection", lambda *_a, **_k: StalledConnect()

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 权限目录的一张只读参考卡：名称主、码次、档位在标题行、
- * 持有与来历排在底部一条状态轨上。
- * ⚠ 说明段缺席也要渲染 `—`：整行消失会让同一行三张卡的状态轨错位，
- * 而状态轨齐平正是「我持有哪些」可扫读的前提。
- */
+/** @fileoverview 权限目录只读参考卡片，展示权限名称、权限码、档位、持有状态与来历。 */
 import type { PermissionItem } from '@dt/contracts'
 import { DtCard, DtIcon, DtTag } from '@dt/ui'
 

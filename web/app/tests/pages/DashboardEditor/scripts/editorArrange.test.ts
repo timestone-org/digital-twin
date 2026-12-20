@@ -1,6 +1,5 @@
 /**
- * @fileoverview 排布动作契约：同父守卫、对齐 / 分布 / 整理 / 方向键一律跳过钉位、
- * 粘贴选中新节点且根钳回边界、再制不动剪贴板、联动规则跟着复制粘贴走。
+ * @fileoverview 验证编辑器排布动作的同父守卫、层序调整、整理、复制粘贴、尺寸统一与规则跟随行为。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -18,6 +17,7 @@ import {
   type ArrangeChrome,
 } from '@/pages/DashboardEditor/scripts/editorArrange'
 
+// 普通节点清单样例
 const PLAIN: ModuleManifest = {
   type: 'text-block',
   displayName: '文本块',
@@ -27,12 +27,14 @@ const PLAIN: ModuleManifest = {
   bindings: [],
   component: () => Promise.resolve({ default: {} }),
 }
+// 容器节点清单样例
 const CONTAINER: ModuleManifest = {
   ...PLAIN,
   type: 'container',
   displayName: '容器',
   isContainer: true,
 }
+// 页头钉位节点清单样例
 const HEADER: ModuleManifest = {
   ...PLAIN,
   type: 'header',
@@ -40,12 +42,18 @@ const HEADER: ModuleManifest = {
   region: 'header',
 }
 
+// 测试模块清单映射表
 const MANIFESTS: Record<string, ModuleManifest> = {
   'text-block': PLAIN,
   container: CONTAINER,
   header: HEADER,
 }
 
+/**
+ * 构造测试用大屏节点数据。
+ * @param id 节点标识
+ * @param over 需要覆盖的节点字段
+ */
 function node(
   id: string,
   over: Partial<DashboardNodePayload> = {},
@@ -70,7 +78,10 @@ function node(
   }
 }
 
-/** 大屏级外观轴的最小实现：剪贴板用规则段，草稿恢复用吸附/栅格 setter。 */
+/**
+ * 构造最小的大屏外观控制替身。
+ * @param rules 初始联动规则列表
+ */
 function chromeOf(rules: InteractionRule[]): ArrangeChrome & {
   table: { value: InteractionRule[] }
 } {
@@ -86,6 +97,12 @@ function chromeOf(rules: InteractionRule[]): ArrangeChrome & {
   }
 }
 
+/**
+ * 初始化编辑器与排布动作测试环境。
+ * @param nodes 初始画布节点列表
+ * @param rules 初始联动规则列表
+ * @param dashboardId 目标大屏标识
+ */
 function setup(
   nodes: DashboardNodePayload[],
   rules: InteractionRule[] = [],
@@ -112,7 +129,12 @@ function setup(
   return { editor, actions, chrome, notify }
 }
 
-/** 一条显隐规则：`from` 点一下，`targets` 跟着显示。 */
+/**
+ * 构造一条显隐联动规则。
+ * @param id 规则标识
+ * @param from 触发源节点标识
+ * @param targets 受控目标节点标识列表
+ */
 function rule(id: string, from: string, targets: string[]): InteractionRule {
   return {
     id,
@@ -121,6 +143,11 @@ function rule(id: string, from: string, targets: string[]): InteractionRule {
   }
 }
 
+/**
+ * 按标识查找编辑器中的节点。
+ * @param editor 编辑器实例
+ * @param id 节点标识
+ */
 function byId(
   editor: ReturnType<typeof useDashboardEditor>,
   id: string,
@@ -130,7 +157,9 @@ function byId(
 
 afterEach(__resetClipboard)
 
+/** 验证对齐与分布的同父节点守卫。 */
 describe('同父守卫', () => {
+  /** 验证跨父节点选中时禁止对齐且位置不变。 */
   it('跨父选中时对齐不亮灯也不动', () => {
     const { editor, actions } = setup([
       node('c', { moduleType: 'container', zIndex: 0 }),
@@ -146,6 +175,7 @@ describe('同父守卫', () => {
     expect(byId(editor, 't')?.x).toBe(300)
   })
 
+  /** 验证同父两节点可对齐而分布至少需要三个节点。 */
   it('同父两个可对齐，三个才可分布', () => {
     const { editor, actions } = setup([
       node('a', { zIndex: 0 }),
@@ -161,7 +191,13 @@ describe('同父守卫', () => {
   })
 })
 
+/** 验证节点逐层上移与下移行为。 */
 describe('逐层挪', () => {
+  /**
+   * 读取指定节点的层序值。
+   * @param editor 编辑器实例
+   * @param id 节点标识
+   */
   function zOf(
     editor: ReturnType<typeof useDashboardEditor>,
     id: string,
@@ -169,6 +205,7 @@ describe('逐层挪', () => {
     return byId(editor, id)?.zIndex ?? -1
   }
 
+  /** 验证单选上移一层仅与相邻节点交换层序。 */
   it('单选上移一层：只与紧邻的那个换位', () => {
     const { editor, actions } = setup([
       node('a', { zIndex: 0 }),
@@ -184,6 +221,7 @@ describe('逐层挪', () => {
     ])
   })
 
+  /** 验证多选同时上移一层时保持相对顺序。 */
   it('多选一起挪：两个选中的都往上走一格，没互相顶掉', () => {
     const { editor, actions } = setup([
       node('a', { zIndex: 0 }),
@@ -203,6 +241,7 @@ describe('逐层挪', () => {
     ]).toEqual([1, 2, 0, 3])
   })
 
+  /** 验证已处于边界层时不再移动且不写入撤销记录。 */
   it('到底了就不动，也不记撤销', () => {
     const { editor, actions } = setup([
       node('a', { zIndex: 0 }),
@@ -217,7 +256,9 @@ describe('逐层挪', () => {
   })
 })
 
+/** 验证顶层节点自动整理范围。 */
 describe('整理', () => {
+  /** 验证整理仅重排顶层普通节点并跳过钉位与子节点。 */
   it('只动顶层普通节点：钉位与容器子节点原样', () => {
     const { editor, actions } = setup([
       node('h', { moduleType: 'header', zIndex: 0 }),
@@ -245,8 +286,9 @@ describe('整理', () => {
   })
 })
 
-// 钉位的意思是挪不走：对齐与方向键都是能把页头从顶部挪开的路
+/** 验证钉位节点被排布与微调操作排除。 */
 describe('钉位节点不参与排布', () => {
+  /** 验证对齐操作忽略钉位节点且不计入最小数量。 */
   it('对齐时被排除在外，也不给它凑够人数', () => {
     const { editor, actions } = setup([
       node('h', { moduleType: 'header', x: 0, y: 0, w: 1920, h: 100 }),
@@ -254,7 +296,6 @@ describe('钉位节点不参与排布', () => {
     ])
     editor.setSelection(['h', 'a'])
 
-    // 只剩一个普通节点：对齐本来就要 ≥2 个，这一步该是做不了
     expect(actions.alignReady()).toBe(false)
     const before = byId(editor, 'h')
     actions.alignSelected('top')
@@ -262,6 +303,7 @@ describe('钉位节点不参与排布', () => {
     expect(byId(editor, 'h')).toBe(before)
   })
 
+  /** 验证方向键微调不会移动钉位节点。 */
   it('方向键微调不动它', () => {
     const { editor, actions } = setup([
       node('h', { moduleType: 'header', x: 0, y: 0, w: 1920, h: 100 }),
@@ -276,7 +318,9 @@ describe('钉位节点不参与排布', () => {
   })
 })
 
+/** 验证复制、粘贴与再制行为。 */
 describe('复制粘贴', () => {
+  /** 验证粘贴后选中带偏移的新节点且原节点不变。 */
   it('粘贴选中新节点、根带偏移、原节点不动', () => {
     const { editor, actions } = setup([node('a', { x: 100, y: 100 })])
     editor.select('a')
@@ -294,6 +338,7 @@ describe('复制粘贴', () => {
     expect(byId(editor, 'a')?.x).toBe(100)
   })
 
+  /** 验证选中容器时粘贴会放入容器内部。 */
   it('选中容器时粘进容器', () => {
     const { editor, actions } = setup([
       node('a', { x: 100, zIndex: 0 }),
@@ -308,6 +353,7 @@ describe('复制粘贴', () => {
     expect(pasted).toBeDefined()
   })
 
+  /** 验证再制创建副本且不覆盖剪贴板内容。 */
   it('再制不动剪贴板', () => {
     const { editor, actions } = setup([
       node('a', { x: 100 }),
@@ -318,21 +364,21 @@ describe('复制粘贴', () => {
     editor.select('b')
     actions.duplicateSelected()
 
-    // 再制出的是 b 的副本；剪贴板里仍是 a
     expect(editor.nodes.value).toHaveLength(3)
     editor.select(null)
     actions.pasteClipboard()
     const xs = editor.nodes.value.map((item) => item.x).sort((l, r) => l - r)
-    // a=100、b=300、b 副本=316、a 副本=116
     expect(xs).toEqual([100, 116, 300, 316])
   })
 
+  /** 验证钉位单例无法被复制进剪贴板。 */
   it('钉位单例复制不进剪贴板', () => {
     const { editor, actions } = setup([node('h', { moduleType: 'header' })])
     editor.select('h')
     expect(actions.copySelected()).toBe(false)
   })
 
+  /** 验证复制成功后发出跨大屏可粘贴提示。 */
   it('复制给出回执，说清可以粘到别的大屏', () => {
     const { editor, actions, notify } = setup([node('a')])
     editor.select('a')
@@ -342,6 +388,7 @@ describe('复制粘贴', () => {
     expect(notify).toHaveBeenCalledWith('已复制 1 个模块，可切到其他大屏粘贴')
   })
 
+  /** 验证遗漏外部引用规则时复制回执会报告数量。 */
   it('指向没一起复制的模块的规则不跟着走，回执里报数', () => {
     const { editor, actions, notify } = setup(
       [node('a'), node('b', { zIndex: 1 })],
@@ -357,7 +404,9 @@ describe('复制粘贴', () => {
   })
 })
 
+/** 验证指定落点粘贴的定位与边界限制。 */
 describe('落点粘贴', () => {
+  /** 验证指定落点粘贴保持组内相对位置且不叠加偏移。 */
   it('包围盒左上角平移到落点，组内相对位置不变，且不吃序号偏移', () => {
     const { editor, actions } = setup([
       node('a', { x: 100, y: 100 }),
@@ -383,6 +432,7 @@ describe('落点粘贴', () => {
     ])
   })
 
+  /** 验证落点指定目标层时优先粘入指定容器。 */
   it('落点带目标层：粘进指定容器而不是当前选中', () => {
     const { editor, actions } = setup([
       node('a', { x: 100 }),
@@ -390,7 +440,6 @@ describe('落点粘贴', () => {
     ])
     editor.select('a')
     actions.copySelected()
-    // 选中的仍是 a（非容器）；落点指名容器 c
     actions.pasteClipboard({
       parentId: 'c',
       x: 20,
@@ -402,6 +451,7 @@ describe('落点粘贴', () => {
     expect(pasted).toBeDefined()
   })
 
+  /** 验证落点越界时粘贴结果被限制在目标层内。 */
   it('落点超界时根钳回目标层边界', () => {
     const { editor, actions } = setup([node('a', { x: 100, y: 100 })])
     editor.select('a')
@@ -420,6 +470,7 @@ describe('落点粘贴', () => {
     expect(pasted?.y).toBe(750)
   })
 
+  /** 验证未提供落点时保留默认递增偏移粘贴行为。 */
   it('不带落点的粘贴行为不变：偏移递增、选中容器时粘入其中', () => {
     const { editor, actions } = setup([node('a', { x: 100, y: 100 })])
     editor.select('a')
@@ -432,18 +483,21 @@ describe('落点粘贴', () => {
   })
 })
 
+/** 验证空剪贴板粘贴反馈。 */
 describe('空剪贴板', () => {
+  /** 验证剪贴板为空时返回失败并弹出警告提示。 */
   it('粘贴不出东西时走 toast 提示并返回 false', () => {
     const { actions, notify } = setup([node('a')])
 
     expect(actions.pasteClipboard()).toBe(false)
 
-    // ⚠ 粘贴落空是一句警告：走成功提示的话绿色的勾与文案自相矛盾
     expect(notify).toHaveBeenCalledWith('剪贴板中暂无可粘贴的模块', 'warning')
   })
 })
 
+/** 验证统一选中节点尺寸操作。 */
 describe('统一尺寸', () => {
+  /** 验证等尺寸以末位主选中节点为基准更新其余节点。 */
   it('等尺寸：基准是主选中（选中集末位），只写其余节点的宽高', () => {
     const { editor, actions } = setup([
       node('a', { x: 10, y: 20, w: 100, h: 50 }),
@@ -457,6 +511,7 @@ describe('统一尺寸', () => {
     expect(byId(editor, 'b')).toMatchObject({ x: 300, y: 40, w: 200, h: 80 })
   })
 
+  /** 验证等宽与等高仅更新对应维度。 */
   it('等宽只改 w，等高只改 h', () => {
     const { editor, actions } = setup([
       node('a', { w: 100, h: 50 }),
@@ -471,6 +526,7 @@ describe('统一尺寸', () => {
     expect(byId(editor, 'a')).toMatchObject({ w: 200, h: 80 })
   })
 
+  /** 验证统一尺寸支持跨父节点对齐基准宽高。 */
   it('不要求同父：容器里的选中项同样跟基准对齐', () => {
     const { editor, actions } = setup([
       node('c', { moduleType: 'container', zIndex: 0, w: 400, h: 300 }),
@@ -484,6 +540,7 @@ describe('统一尺寸', () => {
     expect(byId(editor, 'c1')).toMatchObject({ w: 120, h: 60 })
   })
 
+  /** 验证批量统一尺寸合并为单次撤销记录。 */
   it('一次落一笔：一步撤销全体回原尺寸', () => {
     const { editor, actions } = setup([
       node('a', { w: 100, h: 50 }),
@@ -499,6 +556,7 @@ describe('统一尺寸', () => {
     expect(byId(editor, 'b')).toMatchObject({ w: 200, h: 80 })
   })
 
+  /** 验证无选中节点时统一尺寸不产生撤销记录。 */
   it('没选中时什么也不做', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -508,7 +566,9 @@ describe('统一尺寸', () => {
   })
 })
 
+/** 验证草稿恢复中的编辑器配置回填行为。 */
 describe('草稿恢复的 editor 段回灌', () => {
+  /** 验证吸附与栅格配置经归一化入口写回。 */
   it('把 snap 与 grid 两段经归一化 setter 写回', () => {
     const { actions, chrome } = setup([])
 
@@ -521,6 +581,7 @@ describe('草稿恢复的 editor 段回灌', () => {
     expect(chrome.setGrid).toHaveBeenCalledWith({ visible: true })
   })
 
+  /** 验证非法草稿字段按空补丁安全回填。 */
   it('段不是对象（旧草稿脏数据）时按空补丁写回，不炸', () => {
     const { actions, chrome } = setup([])
 
@@ -534,7 +595,9 @@ describe('草稿恢复的 editor 段回灌', () => {
   })
 })
 
+/** 验证联动规则随节点复制粘贴同步重映射。 */
 describe('联动规则跟着复制粘贴走', () => {
+  /** 验证同屏粘贴时追加指向新节点的联动规则。 */
   it('同屏粘贴：规则追加一条，指到新粘出来的那对节点', () => {
     const { editor, actions, chrome } = setup(
       [node('a'), node('b', { zIndex: 1 })],
@@ -552,10 +615,10 @@ describe('联动规则跟着复制粘贴走', () => {
     expect(added?.id).not.toBe('r-1')
     expect(added?.source.nodeId).toBe(pasted[0])
     expect(added?.action).toEqual({ type: 'show', targets: [pasted[1]] })
-    // 原来那条一个字没动
     expect(chrome.table.value[0]).toEqual(rule('r-1', 'a', ['b']))
   })
 
+  /** 验证跨屏粘贴时节点与规则均归属目标大屏。 */
   it('粘到另一张大屏：节点认新大屏，规则落进新大屏的规则表', () => {
     const source = setup(
       [node('a'), node('b', { zIndex: 1 })],
@@ -577,10 +640,10 @@ describe('联动规则跟着复制粘贴走', () => {
       type: 'show',
       targets: [target.editor.selectedIds.value[1]],
     })
-    // 源屏的规则表没被动过
     expect(source.chrome.table.value).toHaveLength(1)
   })
 
+  /** 验证无随行规则时保持原规则表引用不变。 */
   it('没有规则跟着走时不碰规则表', () => {
     const { editor, actions, chrome } = setup([node('a')])
     const before = chrome.table.value
@@ -594,7 +657,9 @@ describe('联动规则跟着复制粘贴走', () => {
   })
 })
 
+/** 验证层序、微调、全选与删除操作。 */
 describe('层序与微调', () => {
+  /** 验证置顶与置底调整选中节点的层序极值。 */
   it('置顶置底走最上层选中集', () => {
     const { editor, actions } = setup([
       node('a', { zIndex: 0 }),
@@ -609,6 +674,7 @@ describe('层序与微调', () => {
     expect(byId(editor, 'a')?.zIndex).toBe(0)
   })
 
+  /** 验证微调仅更新最上层选中节点坐标。 */
   it('微调动根不动子，子树跟根走', () => {
     const { editor, actions } = setup([
       node('c', { moduleType: 'container', x: 100, y: 100 }),
@@ -621,6 +687,7 @@ describe('层序与微调', () => {
     expect(byId(editor, 'c1')?.x).toBe(10)
   })
 
+  /** 验证全选仅选中顶层节点。 */
   it('全选只选顶层', () => {
     const { editor, actions } = setup([
       node('a', { zIndex: 0 }),
@@ -631,6 +698,7 @@ describe('层序与微调', () => {
     expect([...editor.selectedIds.value].sort()).toEqual(['a', 'c'])
   })
 
+  /** 验证锁定节点不受全选、微调与整理影响。 */
   it('锁定节点不被全选、微调与整理误动', () => {
     const { editor, actions } = setup([
       node('bg', {
@@ -656,6 +724,7 @@ describe('层序与微调', () => {
     expect(byId(editor, 'bg')?.y).toBe(0)
   })
 
+  /** 验证批量删除连带移除子树并支持一次撤销恢复。 */
   it('删除所选：最上层根连各自子树一次删掉，一步撤销全回来', () => {
     const { editor, actions } = setup([
       node('a', { zIndex: 0 }),
@@ -671,6 +740,7 @@ describe('层序与微调', () => {
     expect(editor.nodes.value).toHaveLength(3)
   })
 
+  /** 验证无选中节点时删除操作无副作用。 */
   it('没选中时删除所选什么也不做', () => {
     const { editor, actions } = setup([node('a')])
 

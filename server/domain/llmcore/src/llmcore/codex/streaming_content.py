@@ -1,4 +1,4 @@
-"""按输出项核对终态正文与思考，只补尚未流出的内容。"""
+"""跟踪流式响应已输出内容并在终态补齐缺失正文与推理摘要。"""
 
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -22,13 +22,15 @@ from llmcore.errors import ModelUnavailable
 
 @dataclass
 class _Piece:
+    """记录单个输出片段的索引与累计文本。"""
+
     index: int
     text: str = ""
 
 
 @dataclass
 class ContentTracker:
-    """一次响应中已流出的正文、摘要及密文位置。"""
+    """跟踪单次响应已流出的正文、推理摘要与密文标识。"""
 
     texts: dict[tuple[str, int], _Piece] = field(
         default_factory=dict[tuple[str, int], _Piece]
@@ -40,7 +42,10 @@ class ContentTracker:
     encrypted_ids: set[str] = field(default_factory=set[str])
 
     def record(self, event: ResponseStreamEvent, index: int) -> None:
-        """登记上游转换器实际产出的内容。Args: event, index。"""
+        """记录已流出的正文与推理事件内容。
+
+        Args: event, index。
+        """
         if isinstance(event, ResponseTextDeltaEvent | ResponseTextDoneEvent):
             key = (event.item_id, event.content_index)
             piece = self.texts.setdefault(key, _Piece(index))
@@ -60,6 +65,10 @@ class ContentTracker:
         event: ResponseOutputItemAddedEvent | ResponseOutputItemDoneEvent,
         index: int,
     ) -> None:
+        """记录推理项索引、摘要与密文状态。
+
+        Args: event, index。
+        """
         item = event.item
         if not isinstance(item, ResponseReasoningItem):
             return
@@ -77,7 +86,7 @@ class ContentTracker:
     def finish(
         self, response: Response, index: int, output_version: str | None
     ) -> tuple[AIMessageChunk, int]:
-        """从终态补齐未流出的内容，保留已有位置。
+        """按终态响应补齐尚未流出的正文与推理内容。
 
         Args: response, index, output_version。
         """
@@ -104,6 +113,10 @@ class ContentTracker:
     def _message(
         self, item: ResponseOutputMessage, index: int
     ) -> tuple[list[dict[str, Any]], int]:
+        """提取消息项中尚未流出的正文补丁块。
+
+        Args: item, index。
+        """
         blocks: list[dict[str, Any]] = []
         for position, part in enumerate(item.content):
             if part.type != "output_text":
@@ -127,6 +140,10 @@ class ContentTracker:
     def _reasoning(
         self, item: ResponseReasoningItem, index: int
     ) -> tuple[dict[str, Any] | None, int]:
+        """提取推理项中尚未流出的摘要与密文补丁块。
+
+        Args: item, index。
+        """
         summaries: list[dict[str, object]] = []
         for position, part in enumerate(item.summary):
             piece = self.summaries.get((item.id, position))
@@ -157,7 +174,10 @@ class ContentTracker:
 
 
 def _suffix(complete: str, streamed: str) -> str:
-    """终态必须包含已流出的前缀。Args: complete, streamed。"""
+    """校验终态文本前缀一致并返回尚未流出的后缀。
+
+    Args: complete, streamed。
+    """
     if not complete.startswith(streamed):
         raise ModelUnavailable("模型终态内容与已流出的内容不一致")
     return complete[len(streamed) :]

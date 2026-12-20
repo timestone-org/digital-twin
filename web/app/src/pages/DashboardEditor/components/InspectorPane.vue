@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 右栏选中单个节点时的四页：通用 / 专属 / 绑定 / 联动。
- * 页签按模块能力增减——没有 `configSchema` 就没有「专属」，没有 `bindings` 就没有
- * 「绑定」，摆一个点不进去的空页签比少一个页签更让人以为是坏了。
- * 它只做转发——所有改动都由页面统一交给 `editorActions`，
- * 这样「一次操作 = 一笔撤销」的判定只有一处。
+ * @fileoverview 单选节点时的右侧属性检查面板，按模块能力动态展示通用、专属、绑定与联动页签。
  */
 import type {
   BindingPayload,
@@ -42,7 +38,6 @@ const manifest = computed<ModuleManifest | undefined>(() =>
     : props.getManifest(props.selected.moduleType),
 )
 
-/** 选中节点在同层里的层序；没选中时为 null。 */
 const layer = computed(() =>
   props.selected === null
     ? null
@@ -65,6 +60,7 @@ const emit = defineEmits<{
   interactions: [rules: InteractionRule[]]
 }>()
 
+/** 属性检查面板的页签键名。 */
 type TabKey = 'common' | 'config' | 'binding' | 'interaction'
 
 const hasOwnConfig = computed(() => {
@@ -75,21 +71,12 @@ const hasOwnConfig = computed(() => {
 
 const hasBindings = computed(() => (manifest.value?.bindings ?? []).length > 0)
 
-/**
- * 铺过清单缺省的配置，与专属页、渲染器读的是同一份。
- * ⚠ 不能拿落库配置去问行数：刚拖上来的节点只存了外壳样式，画布上看得见的
- * 缺省实体在这里会算成 0 行，绑点页就成了「暂无可绑定字段」。
- */
 const resolvedConfig = computed(() =>
   props.selected === null
     ? {}
     : resolveModuleConfig(manifest.value, props.selected.configJson),
 )
 
-/**
- * 数组槽的行名，由清单自述——本面板不认识任何具体模块。
- * 清单没给或算不出来时给 undefined，绑点面板退回「第 N 行」。
- */
 const rowLabels = computed<
   Readonly<Record<string, BindingRowLabel>> | undefined
 >(() => {
@@ -98,17 +85,12 @@ const rowLabels = computed<
   return resolve(resolvedConfig.value)
 })
 
-/**
- * 数组槽各应有几行；清单声明了就表示行与实体一一对应，面板不摆手工增删键。
- * 不声明就是老口径：行由用户手工增删。
- */
 const rowCounts = computed<Readonly<Record<string, number>> | undefined>(() => {
   const resolve = manifest.value?.bindingRowCounts
   if (resolve === undefined || props.selected === null) return undefined
   return resolve(resolvedConfig.value)
 })
 
-/** 页签表。通用与联动恒在：任何节点都能被联动显隐，也都有几何与外观。 */
 const tabs = computed(() => {
   const items: { value: TabKey; label: string }[] = [
     { value: 'common', label: '通用' },
@@ -121,11 +103,14 @@ const tabs = computed(() => {
 
 const tab = ref<TabKey>('common')
 
-/** 换成一个没有专属配置的模块时，停在已消失的页签上会看到一片空白。 */
 watch(tabs, (next) => {
   if (!next.some((item) => item.value === tab.value)) tab.value = 'common'
 })
 
+/**
+ * 切换当前激活的属性面板页签。
+ * @param value 目标页签键名
+ */
 function onTab(value: string): void {
   if (
     value === 'common' ||
@@ -157,7 +142,6 @@ function onTab(value: string): void {
         @update:model-value="onTab"
       />
 
-      <!-- ⚠ 按节点 id 重建：同类节点之间切换时复用面板，控件里的本地草稿会带过去 -->
       <NodeCommonPanel
         v-if="tab === 'common'"
         :key="`common-${selected.id}`"

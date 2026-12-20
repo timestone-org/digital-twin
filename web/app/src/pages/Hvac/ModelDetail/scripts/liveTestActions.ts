@@ -1,10 +1,5 @@
-/**
- * @fileoverview 实时测试弹窗的三个动作：取当下工况、按屏幕上的条件推荐、
- * 以及打开时把两件事串起来。
- *
- * ⚠ 两条取数各自防竞态：连点「重新取数并推荐」时，慢的那次后返回会把上一次的
- * 读数与结果混在一起，而且不报任何错。
- */
+/** @fileoverview 实时测试弹窗动作集合：获取当前工况、执行推荐试算、切换人工试算与取消在途操作。 */
+
 import type { AcModel } from '@dt/contracts'
 import { ERROR_CODES } from '@dt/contracts'
 
@@ -20,6 +15,11 @@ import {
 import { loadManualReadings } from './manualReadings'
 import { classifyProblem, type LiveState } from './liveTestState'
 
+/**
+ * 创建实时测试弹窗的操作控制器。
+ * @param model 获取当前模型的访问器
+ * @param state 实时测试弹窗状态
+ */
 export function createLiveActions(
   model: () => AcModel | null,
   state: LiveState,
@@ -27,8 +27,10 @@ export function createLiveActions(
   const readingsFetch = useRacedFetch()
   const recommendFetch = useRacedFetch()
 
+  /** 按当前输入条件执行推荐试算。 */
   const recommend = (): Promise<void> =>
     runRecommend(model, state, recommendFetch)
+  /** 重置试算草稿并拉取最新房间实时工况。 */
   const loadReadings = (): Promise<void> => {
     recommendFetch.cancel()
     state.recommending.value = false
@@ -43,13 +45,17 @@ export function createLiveActions(
     return runLoadReadings(model, state, readingsFetch, recommend)
   }
 
-  /** 取消勾选 = 丢弃全部改动，恢复实时值。 */
+  /**
+   * 切换人工微调模式，关闭时还原实时工况读数。
+   * @param on 是否开启手动微调
+   */
   function setTuning(on: boolean): void {
     state.isTuning.value = on
     if (on) return
     state.draft.value = draftFromUnits(state.readings.value?.units ?? [])
   }
 
+  /** 初始化弹窗状态并加载最新实时工况。 */
   function start(): void {
     state.readings.value = null
     state.readingsProblem.value = null
@@ -62,10 +68,7 @@ export function createLiveActions(
     void loadReadings()
   }
 
-  /**
-   * 作废在飞的两条请求。⚠ 关弹窗必须调：上一次打开时还在算的推荐回来后会写进
-   * 下一次打开的结果区，而它是按旧读数算的。
-   */
+  /** 取消当前进行中的工况读取与推荐请求。 */
   function cancel(): void {
     readingsFetch.cancel()
     recommendFetch.cancel()
@@ -73,6 +76,7 @@ export function createLiveActions(
     state.recommending.value = false
   }
 
+  /** 取消在途操作并切换为人工试算输入模式。 */
   const startManual = (): void => {
     cancel()
     loadManualReadings(model()?.room.id, state, readingsFetch)
@@ -81,7 +85,13 @@ export function createLiveActions(
   return { loadReadings, recommend, setTuning, startManual, start, cancel }
 }
 
-/** 取当下工况；至少有一台读到了就顺手推荐。 */
+/**
+ * 获取房间当前实时工况并在具备有效房间条件时触发推荐。
+ * @param model 获取当前模型的访问器
+ * @param state 实时测试弹窗状态
+ * @param fetcher 异步请求控制器
+ * @param recommend 触发推荐试算的回调
+ */
 async function runLoadReadings(
   model: () => AcModel | null,
   state: LiveState,
@@ -100,7 +110,6 @@ async function runLoadReadings(
       state.draft.value = draftFromUnits(got.units)
       state.idleMinutes.value = got.idle_minutes ?? undefined
       state.isTuning.value = false
-      // 窗内一台都没读到时不自动推荐：给用户一次「仍要按未知条件试算」的选择
       if (got.units.some(hasRoomCondition)) void recommend()
     },
     fail: (caught) => {
@@ -116,7 +125,12 @@ async function runLoadReadings(
   })
 }
 
-/** 拿屏幕上当前的条件推荐一次；不重新取数。 */
+/**
+ * 按当前屏幕上的输入条件发起模型推荐试算。
+ * @param model 获取当前模型的访问器
+ * @param state 实时测试弹窗状态
+ * @param fetcher 异步请求控制器
+ */
 async function runRecommend(
   model: () => AcModel | null,
   state: LiveState,

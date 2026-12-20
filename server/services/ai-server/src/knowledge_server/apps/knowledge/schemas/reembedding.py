@@ -1,4 +1,4 @@
-"""管理员整库重嵌的预检、启动凭据和进度。"""
+"""整库重嵌预检、启动与进度的请求及响应模型。"""
 
 import uuid
 from datetime import datetime
@@ -17,6 +17,8 @@ VectorStatus = Literal[
 
 
 class ReembeddingPreviewOut(BaseModel):
+    """整库重嵌预检结果响应。"""
+
     target_model: str | None
     target_dimensions: int | None
     target_space_id: str | None
@@ -28,12 +30,16 @@ class ReembeddingPreviewOut(BaseModel):
 
 
 class ReembeddingStartIn(BaseModel):
+    """启动整库重嵌任务的请求参数。"""
+
     model_config = ConfigDict(extra="forbid")
     target_space_id: str = Field(pattern=r"^[0-9a-f]{64}$")
     expected_revision: int = Field(ge=0)
 
 
 class ReembeddingJobOut(BaseModel):
+    """整库重嵌任务状态与进度响应。"""
+
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     base_id: uuid.UUID

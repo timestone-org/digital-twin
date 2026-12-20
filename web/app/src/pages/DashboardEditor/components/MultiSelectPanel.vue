@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 多选态的右栏：已选清单、同类型批量配置、批量动作
- * （对齐 / 分布 / 显隐 / 统一尺寸）与批量删除。
- * ⚠ 对齐与分布只在**同一层级**的选中集上成立（跨容器坐标系不同），
- * 能不能用由页面算好后经 alignReady / distributeReady 传进来。
- * ⚠ 模板属性里只放函数名，不写多行箭头——嵌套闸的正则会把模板里的 `=>` 算进层数。
+ * @fileoverview 多选态右栏面板，展示已选节点清单并提供同类型批量配置、对齐、分布、显隐、统一尺寸与删除操作。
  */
 import type { ConfigPreset, DashboardNodePayload } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
@@ -23,7 +19,7 @@ import BatchConfigForm from './BatchConfigForm.vue'
 
 const props = defineProps<{
   selectedNodes: readonly DashboardNodePayload[]
-  /** 主选中 = 选中集末位：混合字段的展示值与统一尺寸的基准都是它。 */
+  /** 主选中节点，作为混合配置展示与统一尺寸调整的基准。 */
   primary: DashboardNodePayload | null
   getManifest: GetModuleManifest
   alignReady: boolean
@@ -41,6 +37,7 @@ const emit = defineEmits<{
   'size-batch': [mode: SizeMatchMode]
 }>()
 
+// 对齐操作按钮配置
 const ALIGN_ACTIONS: readonly {
   kind: AlignKind
   label: string
@@ -54,6 +51,7 @@ const ALIGN_ACTIONS: readonly {
   { kind: 'bottom', label: '底对齐', icon: 'align-bottom' },
 ]
 
+// 分布操作按钮配置
 const DISTRIBUTE_ACTIONS: readonly {
   axis: 'x' | 'y'
   label: string
@@ -63,6 +61,7 @@ const DISTRIBUTE_ACTIONS: readonly {
   { axis: 'y', label: '垂直等间距', icon: 'distribute-vertical' },
 ]
 
+// 批量显隐操作按钮配置
 const VISIBLE_ACTIONS: readonly {
   isVisible: boolean
   label: string
@@ -72,6 +71,7 @@ const VISIBLE_ACTIONS: readonly {
   { isVisible: false, label: '全部隐藏', icon: 'eye-off' },
 ]
 
+// 统一尺寸操作按钮配置
 const SIZE_ACTIONS: readonly { mode: SizeMatchMode; label: string }[] = [
   { mode: 'width', label: '等宽' },
   { mode: 'height', label: '等高' },
@@ -89,6 +89,12 @@ const manifest = computed(() => {
   return first === undefined ? undefined : props.getManifest(first.moduleType)
 })
 
+/**
+ * 转发批量配置变更事件。
+ * @param path 配置路径
+ * @param value 新值
+ * @param isContinuous 是否为连续调整
+ */
 function forwardConfig(
   path: ConfigPath,
   value: unknown,
@@ -97,6 +103,10 @@ function forwardConfig(
   emit('config', path, value, isContinuous)
 }
 
+/**
+ * 转发批量应用预设事件。
+ * @param preset 配置预设
+ */
 function forwardPreset(preset: ConfigPreset): void {
   emit('preset', preset)
 }

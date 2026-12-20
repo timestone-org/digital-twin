@@ -1,15 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 数据台账列表：台账的建、改、删与检索。
- * 一张台账 = 一份自定义表结构 + 按周期落的行（docs/DATASET_DESIGN.md §1.2）。
- * 列配置、数据录入与趋势在详情页 `/datasets/:tableId`：台账名与行尾那枚图标
- * 都进得去（名称那格是主入口——一行里最先被点的就是它）。
- *
- * ⚠ 搜索是**纯客户端过滤**：台账是业务级资源，几十张顶天（设计 §7.9）。
- * 于是一次取回、本地筛，既不用为每个字符发一次请求，也不会出现「服务端翻页
- * 与本地筛选各筛各的」——那时第 2 页会漏掉本该命中的行，且不报任何错。
- * ⚠ 「未生效」读的是采集总开关的**真实有效值**，一个字都不写死（设计 §13.3）：
- * 两个后台任务默认都是关的，而关着的表看起来只是「今天还没有数据」。
+ * @fileoverview 数据台账列表页，提供台账检索、新建、编辑与删除入口。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -39,8 +30,7 @@ import { useDatasetSwitches } from './scripts/useDatasetSwitches'
 import { matchesKeyword, retentionLabel } from './scripts/tableView'
 import { useTableOps } from './scripts/useTableOps'
 
-// ⚠ 固定列宽之和加最小表宽要装得进 1280 宽屏的内容区（约 64rem）：装不下时
-// 横向滚动条在这里看不见，最右的操作列整列消失
+// 台账列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '名称', card: 'title' },
   { key: 'code', label: '编码', width: '14.5rem', card: 'meta' },
@@ -53,21 +43,19 @@ const COLUMNS: readonly DtDataColumn[] = [
     key: 'actions',
     label: '操作',
     align: 'right',
-    // 三枚图标：进详情、改、删
     width: '7rem',
     card: 'actions',
   },
 ]
 
+// 空列表默认提示文案
 const BLANK_EMPTY = {
   title: '暂无台账',
   hint: '创建台账后，可配置人工录入、点位历史汇总或公式计算列。',
 }
 
-// 后端 size 的上限。一次取满是「客户端过滤」的前提
-const PAGE_SIZE = 200
-// 前端分页默认每页展示条数
-const DEFAULT_VIEW_SIZE = 20
+const PAGE_SIZE = 200 // 单次拉取台账上限条数
+const DEFAULT_VIEW_SIZE = 20 // 默认每页展示条数
 
 const view = useViewMode('dataset-tables')
 const keyword = ref('')
@@ -101,6 +89,10 @@ const pagination = computed<DtPaginationState>(() => ({
   total: visible.value.length,
 }))
 
+/**
+ * 切换每页展示条数并回到第一页。
+ * @param next 新的每页条数
+ */
 function onPageSizeChange(next: number): void {
   pageSize.value = next
   currentPage.value = 1
@@ -110,14 +102,10 @@ watch(keyword, () => {
   currentPage.value = 1
 })
 
-// ⚠ 取回的比库里的少时必须明说：本地筛选只筛得到手上这一批，闭口不谈
-// 就是在拿一份不完整的结果冒充全部（设计 §7.13）
 const missing = computed(() =>
   Math.max(list.total.value - list.items.value.length, 0),
 )
 
-// ⚠ 筛出来是空的不等于一张都没有：合成一种的话，关键词打错一个字，界面就在
-// 劝人再建一张台账（见 utils/listEmpty）
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered: keyword.value.trim() !== '',
@@ -127,7 +115,6 @@ const emptyState = computed(() =>
   }),
 )
 
-// 采集总开关关着，而这一屏里有按周期汇总的台账——那些表一行都不会新增
 const stalled = computed(
   () =>
     switches.collectEnabled.value === false &&
@@ -170,7 +157,6 @@ onMounted(() => {
       </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
       <PageWarning
         v-if="switches.error.value !== ''"
@@ -184,8 +170,6 @@ onMounted(() => {
         :message="`有 ${missing} 张台账未加载，搜索范围仅限已加载的 ${list.items.value.length} 张。`"
       />
 
-      <!-- 配好了列却一行数据都不出，头号原因就是这个开关；不明说的话，那张表
-           看起来只是「今天还没有数据」 -->
       <PageWarning
         v-if="stalled"
         title="台账自动采集已停止"
@@ -228,8 +212,6 @@ onMounted(() => {
           共 {{ visible.length }} 张 · 本页 {{ pagedRows.length }} 张
         </template>
 
-        <!-- ⚠ 名称是**链接**不是文字：进详情才配得了列与公式，而这一格就是一行里
-             最先被点的地方。用 RouterLink 而不是 @click，中键新开与复制链接才在 -->
         <template #cell-name="{ row }">
           <div class="min-w-0">
             <RouterLink
@@ -250,7 +232,6 @@ onMounted(() => {
 
         <template #cell-code="{ row }">
           <DtTag mono size="sm" class="max-w-full" :title="row.code">
-            <!-- leading-normal：标签的行高等于字号，截断裁掉基线以下，下划线就没了 -->
             <span class="min-w-0 truncate leading-normal">{{ row.code }}</span>
           </DtTag>
         </template>
@@ -287,8 +268,6 @@ onMounted(() => {
           </div>
         </template>
 
-        <!-- ⚠ 一列都没有的台账要标出来：它和配好的长得一模一样，却一行数据都
-             落不下去，而这一格正是唯一看得出来的地方 -->
         <template #cell-column_count="{ row }">
           <RouterLink
             v-if="row.column_count === 0"
@@ -301,8 +280,6 @@ onMounted(() => {
           <template v-else>{{ row.column_count }}</template>
         </template>
 
-        <!-- ⚠ 清理关着不算异常（默认就是关的，且它开着才会真删行），故只补一句
-             灰字而不是警告色——把安全的那一侧标成红的，警告就不值钱了 -->
         <template #cell-retention="{ row }">
           {{ retentionLabel(row.retention_days) }}
           <span

@@ -8,10 +8,10 @@ from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
 from ai_assistant.apps.workflow.schemas import WorkflowEdge, WorkflowGraph
 
-_SCHEMA_MAX_DEPTH = 8
-_MAX_DETAILED_OPERATORS = 16
-_MAX_SCHEMA_DESCRIPTION_CHARS = 220
-_BASELINE_OPERATORS = (
+_SCHEMA_MAX_DEPTH = 8  # 配置架构最大递归深度
+_MAX_DETAILED_OPERATORS = 16  # 展开详情的最大算子数
+_MAX_SCHEMA_DESCRIPTION_CHARS = 220  # 架构描述最大字符数
+_BASELINE_OPERATORS = (  # 基础候选算子编码列表
     "ledger_source",
     "select_columns",
     "split_dataset",
@@ -30,7 +30,7 @@ _BASELINE_OPERATORS = (
     "resample",
     "key_join",
 )
-_CATEGORY_SIGNALS = (
+_CATEGORY_SIGNALS = (  # 类别关键词与关联算子映射
     (
         (
             "异常",
@@ -149,7 +149,7 @@ _CATEGORY_SIGNALS = (
     ),
     (("规则", "能源规则", "rule", "能耗", "达标"), ("energy_rules",)),
 )
-_SCHEMA_FIELDS = (
+_SCHEMA_FIELDS = (  # 基础配置架构字段白名单
     "type",
     "$ref",
     "$defs",
@@ -172,7 +172,8 @@ _SCHEMA_FIELDS = (
     "pattern",
     "minItems",
 )
-_COMPACT_SCHEMA_FIELDS = (*_SCHEMA_FIELDS, "x-dt-visible-when")
+_COMPACT_SCHEMA_FIELDS = (*_SCHEMA_FIELDS, "x-dt-visible-when")  # 精简架构字段
+# 完整配置架构字段
 _RICH_SCHEMA_FIELDS = (*_COMPACT_SCHEMA_FIELDS, "title", "description")
 
 
@@ -200,7 +201,7 @@ class OperatorSpec(BaseModel):
     serving_channel: str | None = None
 
 
-OPERATORS = TypeAdapter(list[OperatorSpec])
+OPERATORS = TypeAdapter(list[OperatorSpec])  # 算子列表校验器
 
 
 def _parameter(
@@ -208,6 +209,7 @@ def _parameter(
     depth: int = 0,
     allowed: tuple[str, ...] = _RICH_SCHEMA_FIELDS,
 ) -> JsonValue:
+    """裁剪配置架构字段并限制层级。Args: fields, depth, allowed。"""
     if not isinstance(fields, dict):
         return fields
     if depth >= _SCHEMA_MAX_DEPTH:
@@ -222,6 +224,7 @@ def _parameter(
 def _schema_value(
     key: str, value: JsonValue, depth: int, allowed: tuple[str, ...]
 ) -> JsonValue:
+    """处理单个配置架构字段值。Args: key, value, depth, allowed。"""
     if key in {"properties", "$defs"} and isinstance(value, dict):
         return {
             name: _parameter(one, depth, allowed) for name, one in value.items()
@@ -236,6 +239,7 @@ def _schema_value(
 
 
 def _operator_entry(spec: OperatorSpec) -> dict[str, object]:
+    """构造算子摘要条目。Args: spec。"""
     entry: dict[str, object] = {
         "code": spec.code,
         "name": spec.name,
@@ -250,6 +254,7 @@ def _operator_entry(spec: OperatorSpec) -> dict[str, object]:
 def _candidate_codes(
     operators: list[OperatorSpec], current: tuple[str, ...], text: str
 ) -> tuple[str, ...]:
+    """按优先级汇总候选算子编码。Args: operators, current, text。"""
     folded = text.casefold()
     names = set(re.findall(r"[a-z0-9_]+", folded))
     mentioned = (
@@ -276,12 +281,14 @@ def _candidate_codes(
 
 
 def _payload_size(data: object) -> int:
+    """计算目录载荷的字符长度。Args: data。"""
     return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 
 def _detailed_entry(
     spec: OperatorSpec, allowed: tuple[str, ...]
 ) -> dict[str, object]:
+    """构造算子详情补充内容。Args: spec, allowed。"""
     flags = {
         key: value
         for key, value in (
@@ -303,6 +310,7 @@ def _detailed_entry(
 def _fit_detailed(
     spec: OperatorSpec, remaining: int
 ) -> tuple[dict[str, object], int] | None:
+    """在预算内选择可容纳的算子详情。Args: spec, remaining。"""
     for allowed in (
         _RICH_SCHEMA_FIELDS,
         _COMPACT_SCHEMA_FIELDS,
@@ -369,6 +377,7 @@ def graph_is_supported(
 def _known_ports(
     edge: WorkflowEdge, specs: dict[str, OperatorSpec | None]
 ) -> bool:
+    """校验边的两端端口存在且契约一致。Args: edge, specs。"""
     origin, target = specs.get(edge.from_node), specs.get(edge.to_node)
     if origin is None or target is None:
         return False
@@ -382,6 +391,7 @@ def _known_ports(
 
 
 def _is_dag(graph: WorkflowGraph) -> bool:
+    """检查工作流图是否存在环路。Args: graph。"""
     adjacency: dict[str, list[str]] = defaultdict(list)
     incoming = dict.fromkeys((node.id for node in graph.nodes), 0)
     for edge in graph.edges:

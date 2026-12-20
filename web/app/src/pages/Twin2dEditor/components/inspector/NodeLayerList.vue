@@ -1,15 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点级的两件事：追加图元（`layers`）与按图元 id 覆盖样式里的图元
- * （`patch`）。
- *
- * ⚠ 传感器药丸也住在 `layers` 里，这里**不列它**：药丸是「图元 + 读数槽位」两半，
- *   在这里删掉图元那一半，槽位会留在节点上永远没人读，而界面上看不出来。要动它去
- *   传感器那一段。
- * ⚠ 覆盖补丁是**浅覆盖**，「不覆盖」与「覆盖成缺省值」是两回事：所以清一格用的是
- *   把那个键整个去掉，而不是写一个 undefined 进去。
- * ⚠ 这里不新建图元：造一枚图元要摊开十几个基类字段，那是样式编辑面的事；节点这一层
- *   只管把样式给的东西挪一挪、藏一藏。
+ * @fileoverview 节点图元覆盖面板，用于管理节点级追加图元与样式图元属性覆盖。
  */
 import { TWIN_2D_SENSOR_DEFS, twin2dSensorIdPrefix } from '@dt/twin2d'
 import type { Twin2dPlacement, Twin2dPrim, Twin2dPrimPatch } from '@dt/twin2d'
@@ -24,38 +15,38 @@ import {
 import PlacementField from '../fields/PlacementField.vue'
 
 const props = defineProps<{
-  /** 节点级追加图元。 */
+  /** 节点级追加图元列表。 */
   layers: readonly Twin2dPrim[]
-  /** 节点级覆盖补丁：键是被覆盖的图元 id。 */
+  /** 节点级图元覆盖补丁表。 */
   patch: Readonly<Record<string, Twin2dPrimPatch>>
-  /** 这个节点用的样式的图元树，供「新增覆盖」入口列举。 */
+  /** 当前节点样式的图元列表。 */
   stylePrims: readonly Twin2dPrim[]
 }>()
 
 const emit = defineEmits<{
-  /** 追加图元与覆盖补丁一起换；`mergeKey` 非空表示这是一段连续输入里的一帧。 */
+  /** 产出更新后的追加图元、覆盖补丁及分段标识。 */
   update: [
     readonly Twin2dPrim[],
     Readonly<Record<string, Twin2dPrimPatch>>,
     string | null,
   ]
-  /** 一段连续输入到此为止。 */
+  /** 通知结束当前连续输入分段。 */
   blur: []
 }>()
 
-/** 传感器药丸的图元 id；这一段一律跳过它们。 */
+// 传感器药丸对应的图元标识集合
 const SENSOR_PILL_IDS: ReadonlySet<string> = new Set(
   TWIN_2D_SENSOR_DEFS.map((def) => `${twin2dSensorIdPrefix(def)}-pill`),
 )
 
-/** 「显示」这一格的三档：不覆盖 / 强制显示 / 强制隐藏。 */
+// 图元显示覆盖下拉选项
 const SHOW_OPTIONS = [
   { value: '', label: '不覆盖' },
   { value: 'show', label: '强制显示' },
   { value: 'hide', label: '强制隐藏' },
 ]
 
-/** 药丸之外的追加图元。 */
+/** 可在当前面板展示的追加图元列表。 */
 const rows = computed(() =>
   props.layers.filter((prim) => !SENSOR_PILL_IDS.has(prim.id)),
 )
@@ -63,23 +54,21 @@ const rows = computed(() =>
 const patchRows = computed(() =>
   Object.entries(props.patch).map(([primId, value]) => ({
     primId,
-    // ⚠ 整条补丁跟着行走：在写回那一步再按 id 查一次表，就多出一条界面上到不了的
-    //   兜底分支，而兜底分支永远测不到
     patch: value,
     hidden: value.hidden === undefined ? '' : value.hidden ? 'hide' : 'show',
     opacity: value.opacity,
   })),
 )
 
-/** 样式里还没被覆盖的那些图元。 */
+/** 样式中尚未添加覆盖的图元选项。 */
 const patchable = computed(() =>
   twin2dPatchOptions(props.stylePrims, props.patch),
 )
 
 /**
- * 换一份追加图元，补丁原样带上。
- * @param layers 新的追加图元
- * @param mergeKey 连续输入的段标识；一次性改动给 null
+ * 提交更新后的追加图元列表。
+ * @param layers 新的追加图元列表
+ * @param mergeKey 连续输入分段标识，一次性修改为 null
  */
 function writeLayers(
   layers: readonly Twin2dPrim[],
@@ -89,9 +78,9 @@ function writeLayers(
 }
 
 /**
- * 换一份覆盖补丁，追加图元原样带上。
- * @param patch 新的覆盖补丁
- * @param mergeKey 连续输入的段标识；一次性改动给 null
+ * 提交更新后的图元覆盖补丁表。
+ * @param patch 新的覆盖补丁表
+ * @param mergeKey 连续输入分段标识，一次性修改为 null
  */
 function writePatch(
   patch: Readonly<Record<string, Twin2dPrimPatch>>,
@@ -101,9 +90,9 @@ function writePatch(
 }
 
 /**
- * 挪一枚追加图元的落点。
- * @param id 图元 id
- * @param at 新落点
+ * 更新指定追加图元的定位。
+ * @param id 图元标识
+ * @param at 新的定位配置
  */
 function setLayerAt(id: string, at: Twin2dPlacement): void {
   writeLayers(
@@ -113,9 +102,9 @@ function setLayerAt(id: string, at: Twin2dPlacement): void {
 }
 
 /**
- * 改一枚追加图元的不透明度。
- * @param id 图元 id
- * @param opacity 0..1
+ * 更新指定追加图元的不透明度。
+ * @param id 图元标识
+ * @param opacity 不透明度数值
  */
 function setLayerOpacity(id: string, opacity: number): void {
   writeLayers(
@@ -125,8 +114,8 @@ function setLayerOpacity(id: string, opacity: number): void {
 }
 
 /**
- * 删掉一枚追加图元。
- * @param id 图元 id
+ * 删除指定追加图元。
+ * @param id 图元标识
  */
 function removeLayer(id: string): void {
   writeLayers(
@@ -136,8 +125,8 @@ function removeLayer(id: string): void {
 }
 
 /**
- * 给样式里的一枚图元加一条空覆盖，之后逐格往里填。
- * @param primId 样式里那枚图元的 id
+ * 为指定样式图元新增空覆盖条目。
+ * @param primId 样式图元标识
  */
 function addPatch(primId: string): void {
   if (props.patch[primId] !== undefined) return
@@ -145,8 +134,8 @@ function addPatch(primId: string): void {
 }
 
 /**
- * 撤掉整条覆盖。
- * @param primId 被覆盖的图元 id
+ * 移除指定图元的全部覆盖配置。
+ * @param primId 目标图元标识
  */
 function clearPatch(primId: string): void {
   const kept = new Map(
@@ -156,11 +145,9 @@ function clearPatch(primId: string): void {
 }
 
 /**
- * 去掉补丁里的一格。
- * ⚠ 删键而不是写一个缺省值进去：浅覆盖里「不覆盖」与「覆盖成缺省值」是两回事，
- * 后者会把样式改过的那一格一起按回缺省。
- * @param patch 这一条覆盖
- * @param key 要去掉的那一格
+ * 移除单个覆盖补丁中的指定字段。
+ * @param patch 当前图元覆盖补丁
+ * @param key 要移除的字段名
  */
 function withoutOne(
   patch: Twin2dPrimPatch,
@@ -172,10 +159,10 @@ function withoutOne(
 }
 
 /**
- * 覆盖一格；`next` 给 null 表示把这一格整个去掉。
- * @param primId 被覆盖的图元 id
- * @param next 这一条覆盖的新内容
- * @param mergeKey 连续输入的段标识；一次性改动给 null
+ * 更新单个图元的覆盖补丁。
+ * @param primId 目标图元标识
+ * @param next 新的覆盖补丁内容
+ * @param mergeKey 连续输入分段标识，一次性修改为 null
  */
 function writeOne(
   primId: string,
@@ -186,10 +173,10 @@ function writeOne(
 }
 
 /**
- * 覆盖「显示」这一格。
- * @param primId 被覆盖的图元 id
- * @param current 这一条覆盖现在的样子
- * @param choice 三档之一
+ * 更新指定图元的显示覆盖状态。
+ * @param primId 目标图元标识
+ * @param current 当前覆盖补丁
+ * @param choice 显示选项取值
  */
 function setPatchHidden(
   primId: string,
@@ -204,10 +191,10 @@ function setPatchHidden(
 }
 
 /**
- * 覆盖「不透明度」这一格；清空即撤掉这一格的覆盖。
- * @param primId 被覆盖的图元 id
- * @param current 这一条覆盖现在的样子
- * @param opacity 0..1；undefined = 不覆盖
+ * 更新或清除指定图元的不透明度覆盖。
+ * @param primId 目标图元标识
+ * @param current 当前覆盖补丁
+ * @param opacity 不透明度数值，为空时取消覆盖
  */
 function setPatchOpacity(
   primId: string,

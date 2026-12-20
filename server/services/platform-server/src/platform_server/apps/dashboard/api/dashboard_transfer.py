@@ -1,7 +1,6 @@
-"""大屏的复制、导出与导入。
+"""提供大屏复制、导出与导入接口。
 
-复制与导入建资源，走 `dashboard:manage` 并支持 `Idempotency-Key`；导出只读，
-走 `dashboard:view`。
+导出需 `dashboard:view`；复制与导入需 `dashboard:manage`。
 """
 
 import uuid
@@ -52,7 +51,7 @@ def copy_action(
     dashboard_id: uuid.UUID,
     payload: DuplicateDashboardIn,
 ) -> Callable[[], Awaitable[DashboardOut]]:
-    """把这一次复制包成一个动作，交给幂等闸只跑一遍。
+    """构造复制大屏的延迟执行动作。
 
     Args: session, write, dashboard_id, payload。
     """
@@ -69,7 +68,7 @@ def import_action(
     write: WriteContext,
     payload: DashboardImportIn,
 ) -> Callable[[], Awaitable[DashboardImportOut]]:
-    """构造导入的幂等动作。Args: session, write, payload。"""
+    """构造导入大屏的延迟执行动作。Args: session, write, payload。"""
     return lambda: transfer_service.import_dashboard(
         session, payload, context=write.validation
     )
@@ -78,7 +77,7 @@ def import_action(
 def export_options(
     payload: DashboardExportOptionsIn | None, validation: ValidationContext
 ) -> ExportOptions:
-    """构造导出选项。Args: payload, validation。"""
+    """构造大屏导出选项。Args: payload, validation。"""
     return ExportOptions(
         catalog=validation.catalog,
         should_include_point_bindings=(
@@ -100,7 +99,7 @@ async def duplicate_dashboard(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[DashboardOut]:
-    """复制一张大屏。支持 `Idempotency-Key`。
+    """复制指定大屏，支持 `Idempotency-Key` 幂等控制。
 
     Args: dashboard_id, payload, session, response, write。
     """
@@ -125,7 +124,7 @@ async def export_dashboard(
     validation: ValidationDep,
     payload: DashboardExportOptionsIn | None = None,
 ) -> ApiResponse[DashboardExportOut]:
-    """导出大屏，可选择忽略点位绑定。
+    """导出指定大屏配置，可选是否包含点位绑定。
 
     Args: dashboard_id, session, _viewer, validation, payload。
     """
@@ -146,7 +145,7 @@ async def export_dashboard(
 async def import_dashboard(
     payload: DashboardImportIn, session: SessionDep, write: ManageDep
 ) -> ApiResponse[DashboardImportOut]:
-    """导入一份文档。支持 `Idempotency-Key`。
+    """导入大屏文档，支持 `Idempotency-Key` 幂等控制。
 
     Args: payload, session, write。
     """

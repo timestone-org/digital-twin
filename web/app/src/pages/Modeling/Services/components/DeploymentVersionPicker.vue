@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 同工作流与任务类型的可服务版本后端检索与分页选择。 */
+/** @fileoverview 同工作流与任务类型的可服务版本检索与分页选择器。 */
 import type {
   ModelDeployment,
   ModelingVersion,
@@ -82,6 +82,7 @@ const ready = computed(
     ),
 )
 
+/** 加载当前固定版本并刷新可切换版本列表。 */
 async function load(): Promise<void> {
   pinned.value = null
   selected.value = null
@@ -107,10 +108,15 @@ async function load(): Promise<void> {
     },
   )
 }
+/** 按当前关键词重新检索可切换版本。 */
 async function search(): Promise<void> {
   appliedQuery.value = keyword.value.trim()
   await list.reloadFromFirstPage()
 }
+/**
+ * 选中指定的可用模型版本并通知外层。
+ * @param id 选中的模型版本 ID
+ */
 function choose(id: string): void {
   if (props.disabled || loading.value || list.loading.value) return
   const row = candidates.value.find((entry) => entry.id === id)

@@ -51,10 +51,15 @@ from llmcore.funasr import (
 def test_is_funasr_url_enforces_scheme_host_and_credential_boundaries(
     url: str, is_valid: bool
 ) -> None:
+    """验证语音服务地址校验严格限定协议、主机与无凭据边界。
+
+    Args: url, is_valid。
+    """
     assert is_funasr_url(url) is is_valid
 
 
 def test_direct_connect_returns_redirect_exception_without_following() -> None:
+    """验证直连对象拒绝跟随重定向并保留超时与日志封装。"""
     connection = funasr_connection(
         "ws://funasr.internal:10095",
         SecretStr("top-secret-token"),
@@ -68,6 +73,7 @@ def test_direct_connect_returns_redirect_exception_without_following() -> None:
 
 
 async def test_funasr_connection_wires_bearer_and_binary_subprotocol() -> None:
+    """验证连接工厂正确配置认证请求头、超时与子协议。"""
     with_key = funasr_connection(
         "wss://asr.example.com/ws",
         SecretStr("asr-key-123"),
@@ -93,6 +99,7 @@ async def test_funasr_connection_wires_bearer_and_binary_subprotocol() -> None:
 
 
 def test_handshake_logger_suppresses_debug_but_allows_info_and_above() -> None:
+    """验证握手日志封装抑制调试级别并保留信息及以上级别。"""
     base = logging.getLogger("llmcore.funasr.test")
     base.setLevel(logging.DEBUG)
     adapter = _HandshakeLogger(base)

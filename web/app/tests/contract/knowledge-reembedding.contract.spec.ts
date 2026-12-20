@@ -37,7 +37,9 @@ const startFields = {
   expected_revision: true,
 } satisfies Record<keyof KnowledgeReembeddingStart, true>
 
+/** 校验整库重嵌接口契约。 */
 describe('knowledge', () => {
+  /** 验证重嵌预检、启动请求与任务出参的字段及状态枚举。 */
   it('ReembeddingPreviewOut、ReembeddingStartIn 和 ReembeddingJobOut 的字段与闭合状态一致', () => {
     const schemas = specification.components.schemas
     for (const [name, fields] of [
@@ -63,6 +65,7 @@ describe('knowledge', () => {
     ).toEqual([...KNOWLEDGE_REEMBEDDING_STATUSES].sort())
   })
 
+  /** 验证预检、启动、列表、详情与取消各自对应独立端点。 */
   it('确认预检和启动是分开的操作，列表、任务进度、取消均有独立入口', () => {
     const root = '/api/v1/knowledge/knowledge-bases/{base_id}/reembeddings'
     const routes = specification.paths

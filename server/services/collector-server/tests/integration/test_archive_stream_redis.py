@@ -1,8 +1,4 @@
-"""守真 Redis 上的归档流：追加、按最旧读、删已落库的条目、上限裁剪。
-
-⚠ 条目里必须带 traceparent，且 `MAXLEN ~` 裁掉的是**最旧**的条目——顶到上限
-就等于在丢历史，所以长度要回给调用方去告警（COLLECT_DESIGN.md §4.3 ⑥）。
-"""
+"""验证归档流在 Redis 上的追加、按序读取、删除、容量裁剪与异常条目跳过契约。"""
 
 import json
 from collections.abc import AsyncIterator
@@ -24,11 +20,10 @@ from collector_server.stream import (
 )
 from collectwire import TRACEPARENT_KEY
 
-TS_MS = 1_767_323_045_000
-MAXLEN = 1000
-# 近似裁剪按节点边界走，所以只断言「远小于写入量」而不是精确条数
-TRIM_TARGET = 5
-TRIM_WRITES = 200
+TS_MS = 1_767_323_045_000  # 测试基准时间戳（毫秒）
+MAXLEN = 1000  # 默认归档流最大长度
+TRIM_TARGET = 5  # 裁剪目标上限
+TRIM_WRITES = 200  # 触发裁剪的写入次数
 
 
 def rows(count: int) -> list[dict[str, object]]:
@@ -49,7 +44,10 @@ def rows(count: int) -> list[dict[str, object]]:
 
 @pytest.fixture
 async def stream(redis_url: str) -> AsyncIterator[RedisArchiveStream]:
-    """一条打真 Redis 的归档流。"""
+    """提供连接测试 Redis 的归档流实例。
+
+    Args: redis_url。
+    """
     opened = RedisArchiveStream(url=redis_url)
     yield opened
     await opened.close()
@@ -57,7 +55,10 @@ async def stream(redis_url: str) -> AsyncIterator[RedisArchiveStream]:
 
 @pytest.fixture
 async def client(redis_url: str) -> AsyncIterator[Any]:
-    """一个原生客户端，用来从旁边核对写进去的东西。"""
+    """提供用于旁路核对流内容的原生 Redis 客户端。
+
+    Args: redis_url。
+    """
     opened = Redis.from_url(redis_url, decode_responses=True, socket_timeout=2)
     yield opened
     await opened.aclose()
@@ -66,6 +67,10 @@ async def client(redis_url: str) -> AsyncIterator[Any]:
 async def test_a_batch_lands_as_one_entry_on_the_source_stream(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证单次批量追加会作为一条归档流条目写入。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     try:
         await stream.append(source_id, rows(3), maxlen=MAXLEN)
@@ -77,6 +82,10 @@ async def test_a_batch_lands_as_one_entry_on_the_source_stream(
 async def test_the_entry_carries_the_trace_across_the_hop(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证写入归档流的条目会保留链路追踪上下文键。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     try:
         await stream.append(source_id, rows(1), maxlen=MAXLEN)
@@ -89,6 +98,10 @@ async def test_the_entry_carries_the_trace_across_the_hop(
 async def test_the_rows_survive_the_round_trip(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证归档行经过写入与读取往返后内容保持一致。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     try:
         await stream.append(source_id, rows(2), maxlen=MAXLEN)
@@ -104,6 +117,10 @@ async def test_the_rows_survive_the_round_trip(
 async def test_reading_starts_from_the_oldest_entry(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证读取归档流时从最早写入的条目开始返回。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     try:
         await stream.append(source_id, [rows(1)[0]], maxlen=MAXLEN)
@@ -117,6 +134,10 @@ async def test_reading_starts_from_the_oldest_entry(
 async def test_deleting_an_entry_leaves_the_untouched_ones(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证删除指定条目不会影响流中其余条目。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     key = stream_key(source_id)
     try:
@@ -133,6 +154,10 @@ async def test_deleting_an_entry_leaves_the_untouched_ones(
 async def test_the_stream_length_comes_back_with_every_append(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证每次追加都会返回归档流的当前长度。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     try:
         await stream.append(source_id, rows(1), maxlen=MAXLEN)
@@ -144,6 +169,10 @@ async def test_the_stream_length_comes_back_with_every_append(
 async def test_the_bound_keeps_a_stalled_stream_from_growing_forever(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证长度上限会裁剪长期积压的归档流以限制增长。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     try:
         for _ in range(TRIM_WRITES):
@@ -156,6 +185,10 @@ async def test_the_bound_keeps_a_stalled_stream_from_growing_forever(
 async def test_scanning_finds_the_streams_that_still_hold_rows(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证键扫描能够发现仍存有待处理数据的归档流。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     try:
         await stream.append(source_id, rows(1), maxlen=MAXLEN)
@@ -167,6 +200,10 @@ async def test_scanning_finds_the_streams_that_still_hold_rows(
 async def test_an_entry_that_is_not_json_is_skipped_not_fatal(
     stream: RedisArchiveStream, client: Any
 ) -> None:
+    """验证遇到非法 JSON 条目时会安全跳过而不中断读取。
+
+    Args: stream, client。
+    """
     source_id = uuid4()
     key = stream_key(source_id)
     try:
@@ -181,12 +218,20 @@ async def test_an_entry_that_is_not_json_is_skipped_not_fatal(
 async def test_deleting_nothing_is_not_a_round_trip(
     stream: RedisArchiveStream,
 ) -> None:
+    """验证删除空条目列表时直接返回零。
+
+    Args: stream。
+    """
     assert await stream.delete(stream_key(uuid4()), []) == 0
 
 
 async def test_a_batch_of_malformed_entries_cannot_block_a_source_stream(
     stream: RedisArchiveStream, client: Any, history_store: Any
 ) -> None:
+    """验证连续异常条目不会阻塞后续正常归档数据的消费与清理。
+
+    Args: stream, client, history_store。
+    """
     source_id = uuid4()
     key = stream_key(source_id)
     try:

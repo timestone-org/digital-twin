@@ -1,13 +1,4 @@
-"""节点面。
-
-读用 `opcua:view`，写值用 `opcua:operate`，增删改定义用 `opcua:manage`。
-
-⚠ 写值与「改定义」是两档权限：写值改的是上位机此刻读到的数
-（物理上等价于对现场下指令），改定义改的是地址空间的形状。
-
-⚠ 写值端点**必须**支持 `Idempotency-Key`：网络抖动引发的客户端重试，
-没有幂等键时会向上位机可见的地址空间写两次（api-contract §7）。
-"""
+"""提供 OPC UA 节点定义与值读写 HTTP 路由。"""
 
 import uuid
 from dataclasses import replace
@@ -59,7 +50,7 @@ async def list_nodes(
     _viewer: ViewDep,
     q: str | None = None,
 ) -> ApiResponse[NodePageOut]:
-    """分页列出某实例的节点。
+    """分页查询实例下的节点列表。
 
     Args: instance_id, container, page, _viewer, q。
     """
@@ -81,12 +72,11 @@ async def create_node(
     key: KeyDep,
     manager: ManageDep,
 ) -> ApiResponse[NodeMutationOut]:
-    """建节点。标识冲突只报错，绝不自动改名。支持 `Idempotency-Key`。
+    """创建实例节点。
 
     Args: instance_id, payload, container, key, manager。
     """
     created = await container.idempotency.run_once(
-        # ⚠ 端点名带上目标：同一把键用在另一个实例上不许拿回前一次的结果
         endpoint=f"create_node:{instance_id}",
         key=key,
         caller=manager.user_id,
@@ -105,7 +95,7 @@ async def get_node(
     container: ContainerDep,
     _viewer: ViewDep,
 ) -> ApiResponse[NodeOut]:
-    """取节点定义。
+    """查询单个节点定义。
 
     Args: instance_id, node_id, container, _viewer。
     """
@@ -124,7 +114,7 @@ async def update_node(
     container: ContainerDep,
     _manager: ManageDep,
 ) -> ApiResponse[NodeMutationOut]:
-    """改节点定义。标识不可改——要换只能删了重建。
+    """更新指定节点定义。
 
     Args: instance_id, node_id, payload, container, _manager。
     """
@@ -143,7 +133,7 @@ async def delete_node(
     container: ContainerDep,
     _manager: ManageDep,
 ) -> Response:
-    """删节点。
+    """删除指定节点。
 
     Args: instance_id, node_id, container, _manager。
     """
@@ -162,7 +152,7 @@ async def read_node_value(
     container: ContainerDep,
     _viewer: ViewDep,
 ) -> ApiResponse[NodeValueOut]:
-    """读当前值。⚠ 实例没在跑时 `is_live` 为假，读到的是初值。
+    """读取节点当前值。
 
     Args: instance_id, node_id, container, _viewer。
     """
@@ -176,9 +166,9 @@ async def _write_once(
     target: tuple[uuid.UUID, uuid.UUID],
     value: object,
 ) -> NodeWriteOut:
-    """按幂等键写一次值。
+    """按幂等键执行单节点写值。
 
-    Args: container, operator, key, target（实例与节点 id）, value。
+    Args: container, operator, key, target（实例与节点标识）, value。
     """
     instance_id, node_id = target
     write = partial(container.nodes.write_value, instance_id, node_id, value)
@@ -206,7 +196,7 @@ async def write_node_value(
     key: KeyDep,
     operator: OperateDep,
 ) -> ApiResponse[NodeWriteOut]:
-    """写值。只改运行时内存，不落库；重启回初值。
+    """写入指定节点值。
 
     Args: instance_id, node_id, payload, container, key, operator。
     """

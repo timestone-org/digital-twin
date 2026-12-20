@@ -3,6 +3,7 @@ import type { FormulaContext } from './formulaArgs'
 import { hyperAt, textAt } from './formulaArgs'
 import { tableExplanation } from './formulaTabularArgs'
 
+// 各类聚类算法的名称、公式表达式与说明文案。
 const CLUSTERS: Readonly<
   Record<string, { title: string; expression: string; note: string }>
 > = {
@@ -47,6 +48,11 @@ const CLUSTERS: Readonly<
     note: '相似度由径向核或近邻图构造；核系数和近邻数只在对应构造方式下生效。',
   },
 }
+/**
+ * 构建批量聚类算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function clustering(context: FormulaContext) {
   const algorithm = textAt(context.config, 'algorithm')
   const rule = CLUSTERS[algorithm]
@@ -81,6 +87,7 @@ function clustering(context: FormulaContext) {
     ],
   })
 }
+// 各类异常检测算法的名称、公式表达式与说明文案。
 const ANOMALIES: Readonly<
   Record<string, { title: string; expression: string; note: string }>
 > = {
@@ -105,6 +112,11 @@ const ANOMALIES: Readonly<
     note: '使用稳健协方差描述椭圆正常区域；需有足够样本且避免不可辨识的共线特征。',
   },
 }
+/**
+ * 构建校准异常检测模型的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function anomalyModel(context: FormulaContext) {
   const algorithm =
     textAt(context.config, 'algorithm') || hyperAt(context.ports, 'algorithm')
@@ -146,6 +158,7 @@ function anomalyModel(context: FormulaContext) {
     ],
   })
 }
+// 无监督学习算子的公式说明注册表。
 export const UNSUPERVISED_FORMULAS = {
   clustering_analysis: [clustering],
   anomaly_model: [anomalyModel],

@@ -24,7 +24,6 @@ class PointImportItemIn(PointUpdateIn):
         """在字段类型校验前剔除已知字段的空值。Args: value。"""
         if not isinstance(value, dict):
             return value
-        # Pydantic 的原始输入在此边界收窄；未知字段仍交给 extra 校验。
         fields = cast(dict[str, object], value)
         return {
             key: item

@@ -1,8 +1,4 @@
-"""锁住权限码目录本身的不变式。
-
-权限码是**对外契约**：改一个字面量就是改了已落库的角色绑定与所有前端判定，
-且不会有任何编译期报错。这个文件是它唯一的守卫。
-"""
+"""验证权限码目录、内置角色与路由规则的不变式契约。"""
 
 from pydantic import ValidationError
 
@@ -12,8 +8,7 @@ from auth_server.apps.auth.schemas import RouteRuleCreateIn, RouteRuleUpdateIn
 from auth_server.apps.auth.services.matching import decide, is_redundant
 from contract.rule_views import catalog_rule_views
 
-# 已发布的权限码字面量。**只许新增，不许改名或删除。**
-PUBLISHED_CODES = frozenset(
+PUBLISHED_CODES = frozenset(  # 已发布的权限码集合
     {
         "user:view",
         "user:manage",
@@ -64,12 +59,10 @@ PUBLISHED_CODES = frozenset(
     }
 )
 
-PLATFORM_PREFIX = "/api/v1/platform"
-SAMPLE_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+PLATFORM_PREFIX = "/api/v1/platform"  # 平台接口前缀
+SAMPLE_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 示例资源标识
 
-# 一张挂了绑定的大屏在运行态要打的读端点。⚠ 三族三个码：大屏本身要
-# `dashboard:view`，archive 绑定的格子读点位历史要 `collect:view`，dataset
-# 绑定的格子先由台账 code 解出 table_id 再取序列，两趟都要 `dataset:view`
+# 大屏运行态依赖的读取端点
 DASHBOARD_RUNTIME_READS: tuple[tuple[str, str], ...] = (
     (f"{PLATFORM_PREFIX}/dashboards/{SAMPLE_ID}", "GET"),
     (f"{PLATFORM_PREFIX}/point-histories", "GET"),
@@ -80,20 +73,23 @@ DASHBOARD_RUNTIME_READS: tuple[tuple[str, str], ...] = (
 
 
 def test_published_permission_codes_never_change() -> None:
+    """验证目录权限码集合与已发布契约一致。"""
     assert catalog.ALL_CODES == PUBLISHED_CODES
 
 
 def test_permission_codes_are_unique() -> None:
+    """验证目录中的权限码无重复。"""
     codes = [item.code for item in catalog.PERMISSIONS]
     assert len(codes) == len(set(codes))
 
 
 def test_every_permission_kind_is_one_of_the_four_tiers() -> None:
+    """验证所有权限项类型均属于允许枚举。"""
     assert all(item.kind in PERMISSION_KINDS for item in catalog.PERMISSIONS)
 
 
 def test_every_permission_carries_a_group_and_a_description() -> None:
-    # 缺任何一项，角色配置界面上就是一个没有归属、没有解释的裸开关
+    """验证所有权限项均配置完整分组与说明信息。"""
     blank = [
         item.code
         for item in catalog.PERMISSIONS
@@ -104,7 +100,7 @@ def test_every_permission_carries_a_group_and_a_description() -> None:
 
 
 def test_each_group_code_carries_a_single_label() -> None:
-    # 同一个 group_code 配两个标签时，界面显示哪个取决于目录里的先后顺序
+    """验证同一分组标识对应唯一的显示标签。"""
     labels: dict[str, set[str]] = {}
     for item in catalog.PERMISSIONS:
         labels.setdefault(item.group_code, set()).add(item.group_label)
@@ -112,7 +108,7 @@ def test_each_group_code_carries_a_single_label() -> None:
 
 
 def test_sort_order_is_unique_within_each_group() -> None:
-    # 同组内并列的 sort_order 让组内次序退化成目录顺序，加一个码就会重排
+    """验证同一分组内权限项的排序值无冲突。"""
     seen: dict[str, list[int]] = {}
     for item in catalog.PERMISSIONS:
         seen.setdefault(item.group_code, []).append(item.sort_order)
@@ -123,6 +119,7 @@ def test_sort_order_is_unique_within_each_group() -> None:
 
 
 def test_admin_role_is_derived_from_the_whole_catalog() -> None:
+    """验证管理员内置角色包含全部权限码。"""
     admin = next(
         role for role in catalog.ROLES if role.name == catalog.ROLE_ADMIN
     )
@@ -130,6 +127,7 @@ def test_admin_role_is_derived_from_the_whole_catalog() -> None:
 
 
 def test_viewer_role_is_derived_from_the_view_tier() -> None:
+    """验证只读内置角色仅包含全部查看权限码。"""
     viewer = next(
         role for role in catalog.ROLES if role.name == catalog.ROLE_VIEWER
     )
@@ -137,8 +135,7 @@ def test_viewer_role_is_derived_from_the_view_tier() -> None:
 
 
 def test_the_viewer_role_reads_every_endpoint_a_bound_screen_needs() -> None:
-    # 缺 `collect:view` 或 `dataset:view` 的表现不是打不开大屏，而是屏照常
-    # 打开、挂了历史或台账绑定的那几格各自 403
+    """验证只读角色可访问绑定大屏所需的全部读取端点。"""
     views = catalog_rule_views()
     held = frozenset(
         next(
@@ -156,7 +153,7 @@ def test_the_viewer_role_reads_every_endpoint_a_bound_screen_needs() -> None:
 
 
 def test_role_manage_is_grouped_under_user_not_its_code_prefix() -> None:
-    # 目录里唯一一处「码前缀 ≠ 分组」，前端按 group_code 归组而非按前缀切
+    """验证角色管理权限归属用户分组。"""
     spec = next(
         item for item in catalog.PERMISSIONS if item.code == catalog.ROLE_MANAGE
     )
@@ -164,6 +161,7 @@ def test_role_manage_is_grouped_under_user_not_its_code_prefix() -> None:
 
 
 def test_every_route_rule_references_a_registered_code() -> None:
+    """验证所有路由规则引用的权限码均已注册。"""
     unknown = {
         code
         for rule in catalog.ROUTE_RULES
@@ -174,12 +172,13 @@ def test_every_route_rule_references_a_registered_code() -> None:
 
 
 def test_every_permission_code_is_consumed_by_a_route_rule() -> None:
-    # 没有任何规则要的码，在角色配置界面上就是一个点了没有效果的开关
+    """验证每个注册权限码均至少被一条路由规则使用。"""
     consumed = {code for rule in catalog.ROUTE_RULES for code in rule.codes}
     assert catalog.ALL_CODES - consumed == set()
 
 
 def test_route_rule_keys_are_unique() -> None:
+    """验证路由规则的路径模式与 HTTP 方法组合唯一。"""
     keys = [
         (rule.path_pattern, rule.http_method) for rule in catalog.ROUTE_RULES
     ]
@@ -187,10 +186,7 @@ def test_route_rule_keys_are_unique() -> None:
 
 
 def test_every_route_rule_passes_the_rule_input_schema() -> None:
-    """内置规则在管理页里原样「编辑→保存」必须过得了入参校验。
-
-    ⚠ 目录不走 schema 落库，取值越界只在有人改这条规则时才 422。
-    """
+    """验证内置路由规则均满足创建与更新入参校验。"""
     rejected: list[str] = []
     for rule in catalog.ROUTE_RULES:
         body = {
@@ -216,6 +212,7 @@ def test_every_route_rule_passes_the_rule_input_schema() -> None:
 
 
 def test_no_route_rule_is_redundant() -> None:
+    """验证内置路由规则目录中不存在冗余规则。"""
     views = catalog_rule_views()
     noise = [
         f"{view.http_method} {view.path_pattern}"
@@ -226,6 +223,7 @@ def test_no_route_rule_is_redundant() -> None:
 
 
 def test_permission_groups_keep_catalog_order_and_sorting() -> None:
+    """验证分组结果保持约定分组顺序与组内排序。"""
     groups = catalog.grouped_permissions()
     assert [group.code for group in groups] == [
         "user",
@@ -250,7 +248,7 @@ def test_permission_groups_keep_catalog_order_and_sorting() -> None:
 
 
 def test_catalog_descriptions_are_plain_text_without_markdown_bold() -> None:
-    """界面直接以纯文本渲染说明文案，不得残留未解析的 `**` 粗体标记。"""
+    """验证目录说明文案为纯文本且不含粗体标记。"""
     offenders = [
         *[
             f"permission:{item.code}"

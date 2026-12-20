@@ -1,4 +1,4 @@
-"""能管取数算子；网络预取在 worker 的事务外完成。"""
+"""提供能管历史数据取数算子及其参数校验与报告能力。"""
 
 from typing import Annotated, Any, Literal, Self
 
@@ -25,16 +25,16 @@ from platform_server.apps.modeling.operators.reporting import (
 )
 from platform_server.apps.modeling.schemas.bdm import BdmGranularity, BdmKind
 
-MAX_ROWS = 200_000
-HOUR_MINUTES = 60
-MINUTE_INTERVALS = (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60)
+MAX_ROWS = 200_000  # 单次取数允许的最大行数
+HOUR_MINUTES = 60  # 小时粒度对应的分钟间隔
+MINUTE_INTERVALS = (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60)  # 允许的分钟间隔
 type BdmIdentifier = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
 ]
 
 
 class BdmSourceConfig(OperatorConfig):
-    """BDM 数据类别、业务标识与有界时间窗。"""
+    """描述能管取数的数据类别、标识列表与时间窗配置。"""
 
     kind: BdmKind = Field(
         default="point",
@@ -101,6 +101,7 @@ class BdmSourceConfig(OperatorConfig):
 
     @model_validator(mode="after")
     def validate_identifiers(self) -> Self:
+        """校验取数标识唯一性及分钟间隔取值范围。"""
         if len(set(self.identifiers)) != len(self.identifiers):
             raise ValueError("取数标识不能重复")
         if (
@@ -114,6 +115,7 @@ class BdmSourceConfig(OperatorConfig):
         return self
 
     def validate_formula_interval(self) -> None:
+        """校验公式粒度与分钟间隔配置是否兼容。"""
         if self.kind != "formula" or self.interval_minutes is None:
             return
         if self.granularity == "hour" and self.interval_minutes != HOUR_MINUTES:
@@ -123,6 +125,7 @@ class BdmSourceConfig(OperatorConfig):
 
     @property
     def effective_interval_minutes(self) -> int:
+        """返回生效的公式时间间隔分钟数。"""
         return (
             HOUR_MINUTES
             if self.granularity == "hour"
@@ -134,16 +137,19 @@ class BdmSourceConfig(OperatorConfig):
 class BdmSource(OperatorBase):
     """将外部能管历史数据作为流水线的起点。"""
 
-    CODE = "bdm_source"
-    NAME = "能管取数"
+    CODE = "bdm_source"  # 算子唯一编码
+    NAME = "能管取数"  # 算子显示名称
+    # 算子功能简介
     DESCRIPTION = "读取能管点位、产供用属性或 EMS 公式结果，按时刻对齐为特征帧"
-    CATEGORY = "source"
-    ICON = "table"
-    CONFIG_MODEL = BdmSourceConfig
-    ENABLED_IN_SERVING = False
+    CATEGORY = "source"  # 算子所属分类
+    ICON = "table"  # 算子面板图标名
+    CONFIG_MODEL = BdmSourceConfig  # 算子参数模型
+    ENABLED_IN_SERVING = False  # 推理阶段不启用
+    # 输出端口
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="数据"),)
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化能管取数算子。Args: config。"""
         super().__init__(config)
         self._frame: Frame | None = None
 
@@ -151,6 +157,7 @@ class BdmSource(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明输出帧包含的取数标识列名。Args: config, inputs。"""
         del inputs
         keys = (
             tuple(config.identifiers)
@@ -160,6 +167,7 @@ class BdmSource(OperatorBase):
         return {"frame": keys}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        """输出已预取的能管历史数据帧。Args: inputs。"""
         frame = inputs.get(PREFETCHED_KEY)
         if not isinstance(frame, Frame):
             raise OperatorError("BDM 数据尚未预取，无法运行取数节点")
@@ -167,6 +175,7 @@ class BdmSource(OperatorBase):
         return {"frame": frame}
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """生成取数行数与截断提示报告块。"""
         frame = self._frame
         if frame is None:
             return ()

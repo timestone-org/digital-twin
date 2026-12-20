@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 选中数据源的详情头：名称 / 状态徽标 / 端点与描述 / 操作按钮 /
- * 元信息行。
- *
- * ⚠ 「连接 / 断开」按钮改的是 `is_enabled`（采集器按计划自动收敛），旁边的
- * 状态徽标显示最后上报的运行态，停用时标出历史状态。
- */
+/** @fileoverview 选中数据源的详情头，展示名称、状态、端点、操作入口与元信息。 */
 import { computed, ref } from 'vue'
 import type { CollectSource } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -21,7 +15,7 @@ import SourceStateTag from './SourceStateTag.vue'
 
 const props = defineProps<{
   source: CollectSource
-  /** 在跑的那个动作：它的按钮转圈，另一个暂不可点；空闲为 null。 */
+  /** 当前执行中的动作，空闲为 null。 */
   busy: SourceBusyAction | null
   /** 列表刷新进行中。 */
   refreshing: boolean
@@ -46,7 +40,7 @@ const reason = computed(() =>
   historical.value ? null : errorSummary(props.source.runtime),
 )
 
-/** 配了却没订上的点位差额；对得上是 null。 */
+/** 配置点位与已上报点位的差额；无差额时为 null。 */
 const missingGap = computed(() =>
   historical.value
     ? null
@@ -102,8 +96,6 @@ const stateUpdatedAt = computed(() =>
       </div>
 
       <div v-if="details" class="flex shrink-0 flex-wrap items-center gap-2">
-        <!-- 连接/断开 = 启停采集配置，采集器按计划自动收敛；
-             与「编辑/删除配置」同为 collect:manage -->
         <PermGuard :codes="[PERMISSION_CODES.collectManage]">
           <DtButton
             v-if="!source.is_enabled"
@@ -129,7 +121,6 @@ const stateUpdatedAt = computed(() =>
             断开
           </DtButton>
         </PermGuard>
-        <!-- 连通性测试会走命令总线让采集进程真连一次现场 -->
         <PermGuard :codes="[PERMISSION_CODES.collectOperate]">
           <DtButton
             variant="ghost"
@@ -142,7 +133,6 @@ const stateUpdatedAt = computed(() =>
             连通性测试
           </DtButton>
         </PermGuard>
-        <!-- 刷新状态是纯读，不设门禁 -->
         <DtButton
           variant="ghost"
           size="sm"
@@ -171,7 +161,6 @@ const stateUpdatedAt = computed(() =>
       </div>
     </div>
 
-    <!-- 元信息行 -->
     <div
       v-if="details || reason || missingGap !== null"
       class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-border-subtle pt-3 text-xs"

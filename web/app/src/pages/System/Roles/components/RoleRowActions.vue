@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 角色行上的四个入口，表格单元格与卡片共用同一个它。
- *
- * ⚠ 入口一律存在，可达性不由 `is_builtin` 决定——它只决定打开后是可写还是
- * 只读。删除是唯一的例外：内置角色的删除后端无条件拒绝，且没有替代路径。
+ * @fileoverview 角色操作按钮组，提供权限查看或配置、模板新建、编辑及删除入口。
  */
 import { computed } from 'vue'
 import type { RoleSummary } from '@dt/contracts'
@@ -31,8 +28,6 @@ const codesTitle = computed(() =>
 
 <template>
   <div class="flex items-center justify-end gap-1">
-    <!-- ⚠ 不包 PermGuard：行上本就把全部码铺出来了，打开只是把同一份数据
-         按分组排版；而只读账号恰恰最需要这个视图。能不能改由弹窗自己判。 -->
     <DtIconButton
       intent="primary"
       icon="list-checks"

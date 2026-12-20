@@ -1,8 +1,6 @@
-"""守归档管道的三份隐式约定：流键、条目信封与宽表的列口径。
+"""验证归档管道的流键、条目信封与宽表列口径契约。
 
-⚠ 这三份都是「改了不报错、只静默出错」的约定：键名分叉会让落库端永远扫不到
-那条流，信封漏 traceparent 会让链路在异步处齐断，列名与 domain 分叉则会让写
-侧与读侧各说各话（COLLECT_DESIGN.md §3 与 §6）。
+设计依据见 COLLECT_DESIGN.md §3 与 §6。
 """
 
 import json
@@ -33,38 +31,45 @@ from timeseries import (
     read_value,
 )
 
-SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")
-TS_MS = 1_767_323_045_000
-CHUNK_INTERVAL_HOURS = 6
+SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")  # 示例数据源 ID
+TS_MS = 1_767_323_045_000  # 示例毫秒时间戳
+CHUNK_INTERVAL_HOURS = 6  # 归档分块时长（小时）
 
 
 def test_the_archive_stream_key_is_namespaced_by_the_owning_context() -> None:
+    """验证归档流键使用所属上下文前缀进行命名空间隔离。"""
     assert stream_key(SOURCE_ID) == f"{KEY_PREFIX}:{SOURCE_ID}"
 
 
 def test_the_source_is_recoverable_from_the_stream_key() -> None:
+    """验证可从归档流键还原数据源 ID。"""
     assert source_of(stream_key(SOURCE_ID)) == SOURCE_ID
 
 
 def test_a_key_from_another_face_is_not_mistaken_for_a_stream() -> None:
+    """验证非归档流键不会被误识别为归档流。"""
     assert source_of(f"collect:snapshot:{SOURCE_ID}") is None
 
 
 def test_a_stream_key_with_a_broken_source_is_refused() -> None:
+    """验证包含非法数据源 ID 的流键会被拒绝解析。"""
     assert source_of(f"{KEY_PREFIX}:not-a-uuid") is None
 
 
 def test_the_entry_envelope_carries_the_trace() -> None:
+    """验证归档条目信封携带链路追踪字段。"""
     envelope = envelope_with_traceparent([{"point_code": "outlet_temp"}])
     assert TRACEPARENT_KEY in envelope
 
 
 def test_the_entry_envelope_keeps_the_rows_under_one_field() -> None:
+    """验证归档条目信封将行数据统一存放在指定字段。"""
     envelope = envelope_with_traceparent([{"point_code": "outlet_temp"}])
     assert json.loads(envelope[ROWS_FIELD]) == [{"point_code": "outlet_temp"}]
 
 
 def test_a_buffered_row_survives_the_trip_through_the_stream() -> None:
+    """验证缓冲行经归档流编解码后保留点位、值与质量位。"""
     row = ArchiveRow(
         point_code="outlet_temp", value=21.5, ts_ms=TS_MS, quality="uncertain"
     )
@@ -79,6 +84,7 @@ def test_a_buffered_row_survives_the_trip_through_the_stream() -> None:
 
 
 def test_the_stored_row_fills_exactly_the_columns_domain_declares() -> None:
+    """验证落库行字典键与领域声明的历史表列名完全一致。"""
     row = to_row(
         SOURCE_ID,
         ArchiveRow(
@@ -90,6 +96,7 @@ def test_the_stored_row_fills_exactly_the_columns_domain_declares() -> None:
 
 
 def test_the_table_is_the_one_domain_names() -> None:
+    """验证历史表模型映射的 schema 与表名与领域常量一致。"""
     assert (
         PointHistory.__table__.schema,
         PointHistory.__table__.name,
@@ -97,25 +104,31 @@ def test_the_table_is_the_one_domain_names() -> None:
 
 
 def test_the_model_declares_exactly_the_domain_columns() -> None:
+    """验证历史表模型列集合与领域常量完全一致。"""
     assert tuple(PointHistory.__table__.columns.keys()) == HISTORY_COLUMNS
 
 
 def test_the_primary_key_is_the_natural_composite_key() -> None:
+    """验证历史表主键与领域声明的复合主键一致。"""
     columns = PointHistory.__table__.primary_key.columns
     assert tuple(columns.keys()) == PRIMARY_KEY_COLUMNS
 
 
 def test_the_segment_key_keeps_the_point_code() -> None:
+    """验证归档压缩段键包含数据源与点位编码。"""
     assert SEGMENT_BY == ("source_id", "point_code")
 
 
 def test_the_chunk_interval_is_six_hours() -> None:
+    """验证历史表分块间隔为六小时。"""
     assert CHUNK_INTERVAL.total_seconds() == CHUNK_INTERVAL_HOURS * 3600
 
 
 def test_the_archive_table_has_no_protocol_column() -> None:
+    """验证历史归档表不包含协议列。"""
     assert "protocol" not in PointHistory.__table__.columns
 
 
 def test_one_insert_never_outruns_the_driver_parameter_limit() -> None:
+    """验证单批写入参数总数不超过驱动绑定上限。"""
     assert MAX_INSERT_ROWS * len(HISTORY_COLUMNS) <= ASYNCPG_MAX_BIND_PARAMS

@@ -1,14 +1,4 @@
-/**
- * @fileoverview 接线：概率侧那四块各自落到自己的画法上（三条曲线走散点的 curve
- * 态、阈值网格走滑杆），以及拖动滑杆时矩阵与四个指标卡跟着走。
- *
- * ⚠ 夹具照抄后端真跑出来的 payload（概率 [0.9, 0.8, 0.4, 0.1]、真实 [1, 0, 1, 0]
- * 那四行，以及多分类 / 缺概率列 / 只有一类 / 全同概率四种退化），不是手编的形状。
- * ⚠ 那四行的正负恰好各半，「读正类占比」与「写死 0.5」在它上面同值；凡是与正类
- * 占比有关的断言一律改站正类占比 0.3 的那份 `SKEWED_*` 夹具。
- * ⚠ 掉回横条画法既不报错也不白屏，只会变成六十根条子——只有点名问「是不是这个
- * 件」才拦得住。
- */
+/** @fileoverview 验证分类概率报告块的图表分派、参考线行为、退化场景及阈值滑杆交互。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -19,10 +9,15 @@ import ThresholdSlider from '@/pages/Modeling/Canvas/components/ThresholdSlider.
 import type { ReportBlock } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 import { reportOf } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
+/**
+ * 将原始报告块列表解析为组件可用的块对象。
+ * @param raw 原始报告块数组
+ */
 function blocksOf(raw: Record<string, unknown>[]): ReportBlock[] {
   return reportOf({ blocks: raw }).blocks
 }
 
+// ROC 曲线示例报告块
 const ROC = {
   kind: 'breakdown',
   zone: 'charts',
@@ -45,6 +40,7 @@ const ROC = {
   },
 }
 
+// PR 曲线示例报告块
 const PR = {
   kind: 'breakdown',
   zone: 'charts',
@@ -83,6 +79,7 @@ const PR = {
   },
 }
 
+// 校准曲线示例报告块
 const CALIBRATION = {
   kind: 'breakdown',
   zone: 'charts',
@@ -120,6 +117,7 @@ const CALIBRATION = {
   },
 }
 
+// 阈值网格示例报告块
 const GRID = {
   kind: 'breakdown',
   zone: 'charts',
@@ -158,7 +156,7 @@ const GRID = {
   },
 }
 
-// 多分类真实产出：曲线一张都没有，第一区上挂一条告警
+// 多分类无概率列示例说明块
 const MULTICLASS_SCOPE = {
   kind: 'rows',
   zone: 'step',
@@ -186,6 +184,7 @@ const MULTICLASS_SCOPE = {
   },
 }
 
+// 缺少概率列示例说明块
 const NO_PROBA_SCOPE = {
   ...MULTICLASS_SCOPE,
   payload: {
@@ -199,8 +198,7 @@ const NO_PROBA_SCOPE = {
   },
 }
 
-// 正类占比 0.3 的那十行（真实 3 正 7 负、按 0.5 判正类）后端真跑出来的三块。
-// ⚠ 正负各半的夹具上，基线读正类占比、读负类占比、写死 0.5 三种写法同值
+// 类别不平衡 PR 曲线示例报告块
 const SKEWED_PR = {
   ...PR,
   payload: {
@@ -226,6 +224,7 @@ const SKEWED_PR = {
   },
 }
 
+// 类别不平衡阈值网格示例数据
 const SKEWED_GRID = {
   ...GRID.payload,
   baseline: 0.55,
@@ -283,7 +282,7 @@ const SKEWED_GRID = {
   ],
 }
 
-// 同一份网格上那张 ② 区指标卡：滑杆默认那一档必须印出同样这四个数
+// 类别不平衡默认阈值对应的评估指标卡预期值
 const SKEWED_CARD: readonly (readonly [string, string])[] = [
   ['准确率', '0.8'],
   ['精确率', '0.6'],
@@ -291,11 +290,10 @@ const SKEWED_CARD: readonly (readonly [string, string])[] = [
   ['F1', '0.75'],
 ]
 
-// 打分那一刀落在网格外的那一份：后端留不住它时（旧结果、或一行都没判成正类）
-// 滑杆只能就近站，界面上必须说出来
+// 参考阈值不在网格档位上的示例数据
 const OFF_GRID = { ...SKEWED_GRID, baseline: 0.5405 }
 
-/** 另一份网格：四档一样多，但打分时站在最高那一档上。 */
+// 参考阈值位于最高档位的示例网格
 const OTHER_GRID = {
   ...GRID.payload,
   baseline: 0.9,
@@ -307,7 +305,7 @@ const OTHER_GRID = {
   ],
 }
 
-/** 全同概率：网格只剩一档，ROC 只剩两个点。 */
+// 全同概率时的单档阈值网格报告块
 const FLAT_GRID = {
   ...GRID,
   payload: {
@@ -327,24 +325,32 @@ const FLAT_GRID = {
   },
 }
 
+/**
+ * 挂载阈值滑杆组件。
+ * @param payload 阈值网格载荷数据
+ */
 function slider(payload: Record<string, unknown> = GRID.payload) {
   return mount(ThresholdSlider, { props: { payload } })
 }
 
+/** 概率报告块到对应视图组件的映射契约。 */
 describe('概率侧那四块各自的画法', () => {
   const wrapper = mount(ReportBlocks, {
     props: { blocks: blocksOf([ROC, PR, CALIBRATION, GRID]) },
   })
 
+  /** 验证三条曲线均使用散点图组件而非横条图。 */
   it('三条曲线都走散点元件，一根横条都不剩', () => {
     expect(wrapper.findAllComponents(ScatterPlot)).toHaveLength(3)
     expect(wrapper.findComponent(BarList).exists()).toBe(false)
   })
 
+  /** 验证阈值网格渲染为阈值滑杆组件。 */
   it('阈值网格走滑杆，不是六十根条子', () => {
     expect(wrapper.findComponent(ThresholdSlider).exists()).toBe(true)
   })
 
+  /** 验证主次曲线与滑杆分别落入主体位与辅图格。 */
   it('ROC 与 PR 摆在主体位，校准与网格落进辅图格', () => {
     expect(wrapper.find('[data-lane="lead"]').text()).toContain('ROC 曲线')
     expect(wrapper.find('[data-lane="lead"]').text()).toContain('PR 曲线')
@@ -352,12 +358,15 @@ describe('概率侧那四块各自的画法', () => {
     expect(wrapper.find('[data-lane="aux"]').text()).toContain('阈值网格')
   })
 
+  /** 验证曲线图不展示横条图专属的最值提示文案。 */
   it('横条那行结论不许跟到曲线上——那句话说的是最高的一档', () => {
     expect(wrapper.text()).not.toContain('最高「')
   })
 })
 
+/** 三条概率曲线的参考线与说明文案差异。 */
 describe('三条曲线的参考几何各不相同', () => {
+  /** 验证 ROC 曲线绘制对角参考线及坐标轴名称。 */
   it('ROC 画对角线，两条轴名各就各位', () => {
     const one = mount(ReportBlocks, { props: { blocks: blocksOf([ROC]) } })
 
@@ -366,9 +375,7 @@ describe('三条曲线的参考几何各不相同', () => {
     expect(one.find('.dt-ml-scatter__yaxis-name').text()).toBe('真正率')
   })
 
-  // ⚠ PR 的基准是「全押正类」那条横线，给它画对角线等于凭空立一个判据
-  // ⚠ 站正类占比 0.3 的夹具：正负各半时这条线画在 0.5 上，读的是占比还是写死的
-  // 0.5 分不出来
+  /** 验证 PR 曲线不绘制对角线而绘制正类占比水平参考线。 */
   it('PR 不画对角线，改画正类占比那条横线', () => {
     const one = mount(ReportBlocks, {
       props: { blocks: blocksOf([SKEWED_PR]) },
@@ -379,6 +386,7 @@ describe('三条曲线的参考几何各不相同', () => {
     expect(one.find('.dt-ml-scatter__rules text').text()).toBe('正类占比 0.3')
   })
 
+  /** 验证校准曲线将低样本分箱标记为空心点并附带说明。 */
   it('校准曲线把不足十行的那几箱画成空心，并在图下说一句', () => {
     const one = mount(ReportBlocks, {
       props: { blocks: blocksOf([CALIBRATION]) },
@@ -388,6 +396,7 @@ describe('三条曲线的参考几何各不相同', () => {
     expect(one.text()).toContain('共 2 个分箱，其中 2 个不足 10 个样本')
   })
 
+  /** 验证曲线摘要说明双轴为 0 到 1 的比率。 */
   it('曲线两轴都是 0–1 的比率，图下那行照实写着', () => {
     const one = mount(ReportBlocks, { props: { blocks: blocksOf([ROC]) } })
 
@@ -396,8 +405,7 @@ describe('三条曲线的参考几何各不相同', () => {
     )
   })
 
-  // ⚠ ROC 的点数按构造恰好是上限那么多（网格 59 档 + 一个锚点），后端一个点都
-  // 没截；照搬横条那句顶格告警的话，这一屏上它 100% 出现且 100% 是假的
+  /** 验证满档位的 ROC 曲线不误报项数截断告警。 */
   it('顶到上限的 ROC 不报截断，那是后端排好的档数', () => {
     const full = {
       ...ROC,
@@ -418,7 +426,7 @@ describe('三条曲线的参考几何各不相同', () => {
   })
 })
 
-// 只有一类：ROC 与 PR 两块后端根本不产，能算的那两样照旧出
+// 单一类别测试集概率评估统计块
 const ONE_SIDED_STATS = {
   kind: 'breakdown',
   zone: 'stats',
@@ -456,6 +464,7 @@ const ONE_SIDED_STATS = {
   },
 }
 
+// 单一类别测试集阈值网格报告块
 const ONE_SIDED_GRID = {
   ...GRID,
   payload: {
@@ -468,30 +477,35 @@ const ONE_SIDED_GRID = {
   },
 }
 
+/** 单一类别测试集下的退化展示契约。 */
 describe('只有一类时，算得出来的那两样照旧摆', () => {
   const wrapper = mount(ReportBlocks, {
     props: { blocks: blocksOf([ONE_SIDED_STATS, CALIBRATION, ONE_SIDED_GRID]) },
   })
 
-  // ⚠ 「这两个数算不出来」与「这一屏没有概率」是两回事：前者仍该给校准与网格
+  /** 验证无定义的 AUC 与 AP 显示为无定义并附原因说明。 */
   it('AUC 与 AP 印「无定义」而不是 0，那句为什么也摆出来', () => {
     expect(wrapper.text()).toContain('无定义')
     expect(wrapper.text()).toContain('AUC 与 AP 都无定义')
     expect(wrapper.text()).not.toContain('AUC0')
   })
 
+  /** 验证缺少 ROC/PR 曲线时校准曲线与阈值滑杆仍正常展示。 */
   it('ROC 与 PR 一张都不摆，校准与滑杆照旧', () => {
     expect(wrapper.text()).not.toContain('ROC 曲线')
     expect(wrapper.findAllComponents(ScatterPlot)).toHaveLength(1)
     expect(wrapper.findComponent(ThresholdSlider).exists()).toBe(true)
   })
 
+  /** 验证全为正类档位时的统计文案展示。 */
   it('一个负类都没有那一档，精确率满而准确率跟着召回率走', () => {
     expect(wrapper.text()).toContain('阈值为 0.100。共 4 个样本，分类正确 4 个')
   })
 })
 
+/** 缺失概率列时的空图说明契约。 */
 describe('概率列不存在时这一整块不渲染', () => {
+  /** 验证无概率场景不渲染曲线与滑杆并保留提示文案。 */
   it.each([
     ['多分类', MULTICLASS_SCOPE, '多分类不产概率列'],
     ['缺概率列', NO_PROBA_SCOPE, '没有可用的每行概率'],
@@ -504,7 +518,9 @@ describe('概率列不存在时这一整块不渲染', () => {
   })
 })
 
+/** 阈值滑杆默认档位、联动更新、参考线及清理契约。 */
 describe('阈值滑杆', () => {
+  /** 验证滑杆默认定位到评估参考阈值对应档位。 */
   it('默认停在打分时用的那一档，不是最左也不是最中间', () => {
     const wrapper = slider()
 
@@ -516,6 +532,7 @@ describe('阈值滑杆', () => {
     expect(wrapper.text()).toContain('竖线表示评估时预测为正类的最低概率 0.800')
   })
 
+  /** 验证滑杆具备键盘可访问属性及可读阈值文本。 */
   it('滑杆是原生 range，键盘能操作，读屏读得出阈值而不是档号', () => {
     const input = slider().find('input[type="range"]')
 
@@ -527,6 +544,7 @@ describe('阈值滑杆', () => {
     )
   })
 
+  /** 验证拖动至最低档时矩阵与指标同步更新。 */
   it('拖到最左：矩阵四格与四个指标一起跟着走', async () => {
     const wrapper = slider()
     await wrapper.find('input[type="range"]').setValue(0)
@@ -539,6 +557,7 @@ describe('阈值滑杆', () => {
     expect(wrapper.text()).toContain('低 0.7')
   })
 
+  /** 验证拖动至最高档时汇总指标同步更新。 */
   it('拖到最右：只判中一行，精确率满而召回率掉一半', async () => {
     const wrapper = slider()
     await wrapper.find('input[type="range"]').setValue(3)
@@ -547,6 +566,7 @@ describe('阈值滑杆', () => {
     expect(wrapper.text()).toContain('高 0.1')
   })
 
+  /** 验证不同档位对应的指标卡数值正确刷新。 */
   it.each([
     [0, '准确率', '0.5'],
     [0, '召回率', '1'],
@@ -561,9 +581,7 @@ describe('阈值滑杆', () => {
     expect(found?.find('.dt-digits__text').text()).toBe(text)
   })
 
-  // ⚠ 手不放开的话，上一份网格的第 1 档会在新的一份上指到另一个阈值上，而屏幕
-  // 上看着一切正常——它只是不再是这次打分站的那一档了
-  // ⚠ 同一个语义不能在一屏上有两种冷暖：② 区那四张卡也是不染色的
+  /** 验证试算指标卡不附带阈值等级标签或染色。 */
   it('四个指标卡不套阈值染色，也不摆档位词', () => {
     const wrapper = slider()
 
@@ -571,6 +589,7 @@ describe('阈值滑杆', () => {
     expect(wrapper.text()).not.toContain('一般')
   })
 
+  /** 验证轨道底部展示阈值范围与操作方向说明。 */
   it('轨道底下写着网格两端那两档，顺带说清往右推是什么意思', () => {
     const text = slider().find('.dt-ml-threshold__ends').text()
 
@@ -579,6 +598,7 @@ describe('阈值滑杆', () => {
     expect(text).toContain('向右移动可提高阈值')
   })
 
+  /** 验证切换网格数据后滑杆重置到新参考阈值档位。 */
   it('换了一份网格就把手放开，重新停回打分时那一档', async () => {
     const wrapper = slider()
     await wrapper.find('input[type="range"]').setValue(0)
@@ -589,8 +609,7 @@ describe('阈值滑杆', () => {
     expect(wrapper.text()).toContain('当前为第 4 档，阈值为 0.900')
   })
 
-  // ⚠ 竖线是「离打分时那一档有多远」的唯一参照物：没有它，滑杆上就只剩一个
-  // 拇指，读不出这一档是往上调了还是往下调了
+  /** 验证轨道参考竖线定位在评估参考阈值位置。 */
   it('轨道上那条竖线站在打分时那一档的位置上', () => {
     const mark = slider().find('.dt-ml-threshold__mark')
     const wide = slider(OTHER_GRID).find('.dt-ml-threshold__mark')
@@ -599,7 +618,7 @@ describe('阈值滑杆', () => {
     expect(wide.attributes('style')).toBe('left: 100.00%;')
   })
 
-  // ⚠ 竖线跟着拇指走的话，两者永远重合，「离打分时那一档有多远」就无从读起
+  /** 验证拖动滑杆时参考竖线保持固定不动。 */
   it('拖动时竖线不跟着走，它标的是打分时那一档', async () => {
     const wrapper = slider()
     await wrapper.find('input[type="range"]').setValue(0)
@@ -609,8 +628,7 @@ describe('阈值滑杆', () => {
     )
   })
 
-  // ⚠ 一屏两张混淆矩阵是这一块最坏的失败样式：滑杆默认档与 ② 区那张卡对不上
-  // 账时，两张矩阵、两组指标同时在屏幕上，而没有一处说哪一张才是打分那一刀
+  /** 验证默认档位指标数值与评估指标卡完全一致。 */
   it('默认那一档印的四个数与 ② 区那张指标卡一字不差', () => {
     const wrapper = slider(SKEWED_GRID)
     const cards = wrapper.findAll('.dt-ml-stats__grid li')
@@ -622,6 +640,7 @@ describe('阈值滑杆', () => {
     }
   })
 
+  /** 验证参考阈值命中网格档位时提示与参考值一致。 */
   it('打分那一刀就在网格上时，竖线那句不提「就近」', () => {
     const text = slider(SKEWED_GRID).text()
 
@@ -630,7 +649,7 @@ describe('阈值滑杆', () => {
     expect(text).toContain('当前阈值与评估参考值一致')
   })
 
-  // ⚠ 就近站着却不说，屏幕上就只剩两组对不上的数、没有一处解释
+  /** 验证参考阈值未命中网格档位时明确提示就近定位。 */
   it('打分那一刀不在网格上时，说清是就近站的、数会有出入', () => {
     const text = slider(OFF_GRID).text()
 
@@ -638,8 +657,7 @@ describe('阈值滑杆', () => {
     expect(text).toContain('试算指标可能与原始评估结果不同')
   })
 
-  // ⚠ 竖线那个数是从打分帧反推的（判成正类的最低概率），说成「打分时用的是」
-  // 会让用户去找一个自己从没填过的值：配 0.5、反推得 0.55
+  /** 验证参考阈值提示文案将其描述为评估反推值而非用户配置超参。 */
   it('两句话都不许把反推值说成用户配的那个超参', () => {
     const text = slider(SKEWED_GRID).text()
 
@@ -647,6 +665,7 @@ describe('阈值滑杆', () => {
     expect(text).toContain('评估时预测为正类的最低概率为 0.55')
   })
 
+  /** 验证全同概率下两点 ROC 曲线仍正常渲染。 */
   it('全同概率时 ROC 只剩两个点，仍画得出来', () => {
     const flat = {
       ...ROC,
@@ -664,6 +683,7 @@ describe('阈值滑杆', () => {
     expect(one.find('.dt-ml-scatter__blank').exists()).toBe(false)
   })
 
+  /** 验证单档阈值网格下渲染滑杆且不报错。 */
   it('全同概率时只有一档，滑杆推不动也不出错', () => {
     const wrapper = slider(FLAT_GRID.payload)
 
@@ -671,6 +691,7 @@ describe('阈值滑杆', () => {
     expect(wrapper.text()).toContain('阈值为 0.500。共 4 个样本，分类正确 2 个')
   })
 
+  /** 验证空阈值网格时不渲染滑杆与文案。 */
   it('一档阈值都没有时整块不摆，不留一个空滑杆', () => {
     const wrapper = slider({ ...GRID.payload, items: [] })
 
@@ -678,8 +699,7 @@ describe('阈值滑杆', () => {
     expect(wrapper.text()).toBe('')
   })
 
-  // ⚠ 查表是同步的，这个件因此一个监听都不该挂：挂了而不清理，弹窗开几十次就
-  // 会攒下几十个活着的回调
+  /** 验证滑杆挂载、拖动及卸载过程不遗留全局事件监听或 DOM。 */
   it('挂载与拖动都不往 window / document 上挂监听，卸载后也不留痕', async () => {
     const onWindow = vi.spyOn(window, 'addEventListener')
     const onDocument = vi.spyOn(document, 'addEventListener')

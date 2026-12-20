@@ -1,6 +1,5 @@
 /**
- * @fileoverview 业务节点的正文视图：试算后按 Word 成品的版式与列宽比例显示真实数据，
- * 未试算时按实际配置的列头、图高与比例展示高保真纸面骨架；回写时核对当前实例。
+ * @fileoverview 报告业务节点的正文视图，按试算状态展示数据预览或占位骨架并支持点击编辑。
  */
 import { h, render } from 'vue'
 import type { NodeViewRenderer, NodeViewRendererProps } from '@tiptap/core'
@@ -21,6 +20,7 @@ import {
 } from './tableWidths'
 import type { SourceColumn } from './useReportSources'
 
+/** 试算节点结果值类型。 */
 type NodeValue = ReportSchemas['NodeValue']
 
 /** 节点占位骨架可读取的页面与数据源元信息。 */
@@ -30,17 +30,20 @@ export interface BusinessNodeContext {
   labelOf?: (source: string) => string
 }
 
+// 业务节点类型中文标签映射
 const LABELS: Record<string, string> = {
   metricRef: '指标',
   condText: '条件文本',
   dsChart: '图表',
   dsTable: '表格',
 }
+// 图表类型中文标签映射
 const CHART_KIND_LABELS: Record<string, string> = {
   line: '折线图',
   bar: '柱状图',
   pie: '饼图',
 }
+// 表格汇总行中文标签映射
 const SUMMARY_LABELS: Record<string, string> = {
   avg: '均值',
   sum: '合计',
@@ -48,10 +51,14 @@ const SUMMARY_LABELS: Record<string, string> = {
   min: '最小值',
   count: '计数',
 }
-const INLINE = new Set(['metricRef', 'condText'])
-/** 与 table_layout.py 同一条右对齐判定。 */
-const NUMBER = /^[+-]?\d+(?:\.\d+)?$/
+const INLINE = new Set(['metricRef', 'condText']) // 行内业务节点类型集合
+const NUMBER = /^[+-]?\d+(?:\.\d+)?$/ // 数值单元格判定正则
 
+/**
+ * 选中业务节点并派发节点编辑事件。
+ * @param props 节点视图渲染属性
+ * @param dom 节点根元素
+ */
 function openNode(props: NodeViewRendererProps, dom: HTMLElement): void {
   const { editor, getPos } = props
   const pos = getPos()
@@ -78,22 +85,41 @@ function openNode(props: NodeViewRendererProps, dom: HTMLElement): void {
   )
 }
 
+/**
+ * 读取并裁剪属性对象中的字符串字段。
+ * @param attrs 节点属性对象
+ * @param key 属性键名
+ */
 function readText(attrs: Record<string, unknown>, key: string): string {
   const value: unknown = attrs[key]
   return typeof value === 'string' ? value.trim() : ''
 }
 
+/**
+ * 将未知取值过滤为字符串数组。
+ * @param value 原始属性值
+ */
 function readStringList(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
     : []
 }
 
+/**
+ * 生成业务节点无障碍标签摘要。
+ * @param attrs 节点属性对象
+ */
 function summary(attrs: Record<string, unknown>): string {
   const text = readText(attrs, 'title') || readText(attrs, 'expr')
   return text || '点击配置'
 }
 
+/**
+ * 创建带类名与纯文本内容的 DOM 元素。
+ * @param tag 标签名称
+ * @param className CSS 类名
+ * @param text 文本内容
+ */
 function element(tag: string, className: string, text = ''): HTMLElement {
   const created = document.createElement(tag)
   if (className) created.className = className
@@ -101,6 +127,11 @@ function element(tag: string, className: string, text = ''): HTMLElement {
   return created
 }
 
+/**
+ * 按列宽比例为表格写入 colgroup。
+ * @param table 目标表格元素
+ * @param ratios 各列宽占比列表
+ */
 function applyColgroup(
   table: HTMLTableElement,
   ratios: readonly number[],
@@ -115,7 +146,10 @@ function applyColgroup(
   table.appendChild(colgroup)
 }
 
-/** 纸面上的 Word 表格复刻，使用与服务端 table_layout.py 一致的列宽权重。 */
+/**
+ * 渲染试算完成后的纸面数据表格。
+ * @param value 表格节点试算结果
+ */
 function paperTable(value: NodeValue): HTMLElement {
   const columns = value.columns ?? []
   const rows = value.rows ?? []
@@ -139,6 +173,11 @@ function paperTable(value: NodeValue): HTMLElement {
   return table
 }
 
+/**
+ * 按字段数据类型生成骨架示例单元格文本。
+ * @param column 字段元信息
+ * @param rowIndex 示例行索引
+ */
 function sampleCellFor(
   column: SourceColumn | undefined,
   rowIndex: number,
@@ -150,6 +189,11 @@ function sampleCellFor(
   return rowIndex === 0 ? '123.45' : '98.60'
 }
 
+/**
+ * 解析表格占位骨架所需的表头、示例行与数值列标记。
+ * @param attrs 表格节点属性
+ * @param context 页面与数据源元信息上下文
+ */
 function resolveTableSkeletonColumns(
   attrs: Record<string, unknown>,
   context: BusinessNodeContext | null,
@@ -181,6 +225,13 @@ function resolveTableSkeletonColumns(
   return { headers, sampleRows: [row0, row1], numericFlags }
 }
 
+/**
+ * 向表格骨架追加汇总示例行。
+ * @param tbody 表体元素
+ * @param summaryKind 汇总方式标识
+ * @param headers 表头文案列表
+ * @param numericFlags 各列数值标记
+ */
 function appendSkeletonSummaryRow(
   tbody: HTMLTableSectionElement,
   summaryKind: string,
@@ -198,7 +249,12 @@ function appendSkeletonSummaryRow(
   })
 }
 
-/** 表格占位骨架：完整纸面宽度 + 实际列头 + 与 Word 一致的列宽比例 + 拥挤提示。 */
+/**
+ * 渲染未试算状态的表格占位骨架。
+ * @param state 节点视图状态
+ * @param value 节点试算结果
+ * @param context 页面与数据源元信息上下文
+ */
 function renderTableSkeleton(
   state: ViewState,
   value: NodeValue | null,
@@ -271,6 +327,11 @@ function renderTableSkeleton(
   }
 }
 
+/**
+ * 提取单条图表序列的展示标签。
+ * @param item 序列配置项
+ * @param context 页面与数据源元信息上下文
+ */
 function seriesItemLabel(
   item: unknown,
   context: BusinessNodeContext | null,
@@ -288,6 +349,11 @@ function seriesItemLabel(
   return meta?.name || key
 }
 
+/**
+ * 读取图表节点全部序列的展示名称列表。
+ * @param attrs 图表节点属性
+ * @param context 页面与数据源元信息上下文
+ */
 function readSeriesNames(
   attrs: Record<string, unknown>,
   context: BusinessNodeContext | null,
@@ -302,7 +368,12 @@ function readSeriesNames(
   return names
 }
 
-/** 图表占位骨架：固定 7.78cm 高度与 Word 成品图幅对齐。 */
+/**
+ * 渲染未试算状态的图表占位骨架。
+ * @param state 节点视图状态
+ * @param value 节点试算结果
+ * @param context 页面与数据源元信息上下文
+ */
 function renderChartSkeleton(
   state: ViewState,
   value: NodeValue | null,
@@ -351,6 +422,11 @@ function renderChartSkeleton(
   body.appendChild(frame)
 }
 
+/**
+ * 构造行内业务节点的占位展示文本。
+ * @param type 节点类型
+ * @param attrs 节点属性对象
+ */
 function inlinePlaceholder(
   type: string,
   attrs: Record<string, unknown>,
@@ -362,6 +438,7 @@ function inlinePlaceholder(
   return unit ? `${expr}${unit}` : expr
 }
 
+/** 单个业务节点视图实例的内部状态。 */
 interface ViewState {
   props: NodeViewRendererProps
   type: string
@@ -371,6 +448,11 @@ interface ViewState {
   rendered: string
 }
 
+/**
+ * 渲染行内业务节点的预览值或占位文本。
+ * @param state 节点视图状态
+ * @param value 节点试算结果
+ */
 function renderInline(state: ViewState, value: NodeValue | null): void {
   const { dom, type, attrs } = state
   const hasEvaluated = value !== null && typeof value.text === 'string'
@@ -384,6 +466,11 @@ function renderInline(state: ViewState, value: NodeValue | null): void {
   dom.textContent = isEmptyValue ? '（空条件文本）' : (value.text ?? '')
 }
 
+/**
+ * 判断块级业务节点是否已有可展示的试算数据。
+ * @param type 节点类型
+ * @param value 节点试算结果
+ */
 function isFilled(type: string, value: NodeValue | null): value is NodeValue {
   if (value === null || value.text) return false
   return type === 'dsChart'
@@ -391,6 +478,12 @@ function isFilled(type: string, value: NodeValue | null): value is NodeValue {
     : (value.columns?.length ?? 0) > 0
 }
 
+/**
+ * 渲染块级业务节点的预览内容或占位骨架。
+ * @param state 节点视图状态
+ * @param value 节点试算结果
+ * @param context 页面与数据源元信息上下文
+ */
 function renderBlock(
   state: ViewState,
   value: NodeValue | null,
@@ -414,6 +507,15 @@ function renderBlock(
   else body.appendChild(paperTable(value))
 }
 
+/**
+ * 构造用于判断视图是否需要重绘的键。
+ * @param state 节点视图状态
+ * @param path 节点文档路径
+ * @param signature 节点属性指纹
+ * @param previewPeriod 试算报告期
+ * @param value 节点试算结果
+ * @param context 页面与数据源元信息上下文
+ */
 function buildRenderCacheKey(
   state: ViewState,
   path: string,
@@ -438,6 +540,12 @@ function buildRenderCacheKey(
   ])
 }
 
+/**
+ * 根据最新试算结果与上下文刷新节点视图。
+ * @param state 节点视图状态
+ * @param store 试算结果存储
+ * @param context 页面与数据源元信息上下文
+ */
 function refresh(
   state: ViewState,
   store: PreviewStore | null,
@@ -469,6 +577,10 @@ function refresh(
   state.dom.setAttribute('aria-label', `配置${label} · ${summary(state.attrs)}`)
 }
 
+/**
+ * 创建业务节点视图的外层容器与内容容器。
+ * @param type 节点类型
+ */
 function shell(type: string): { dom: HTMLElement; body: HTMLElement } {
   if (INLINE.has(type)) {
     const dom = element('span', 'report-data-node')
@@ -482,9 +594,9 @@ function shell(type: string): { dom: HTMLElement; body: HTMLElement } {
 }
 
 /**
- * 业务节点视图工厂。
- * @param store 正文试算结果；缺省时只显示占位
- * @param context 页面与数据源元信息，用于高保真骨架渲染
+ * 创建业务节点视图渲染工厂。
+ * @param store 正文试算结果存储
+ * @param context 页面与数据源元信息上下文
  */
 export function createBusinessNodeView(
   store: PreviewStore | null = null,

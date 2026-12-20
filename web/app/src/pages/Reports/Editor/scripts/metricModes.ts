@@ -1,6 +1,7 @@
 /** @fileoverview 报告指标的取数方式、常用报告期、引用统计与列表检索。 */
 import type { ReportDocument, ReportMetric } from '@dt/contracts'
 
+// 指标取数与聚合方式选项
 export const AGGREGATIONS = [
   { value: 'window_agg', label: '期内均值' },
   { value: 'sum', label: '期内合计' },
@@ -15,18 +16,20 @@ export const AGGREGATIONS = [
   { value: 'expr', label: '指标表达式' },
 ]
 
+// 常用报告期偏移选项
 export const PERIODS = [
   { value: '0', label: '本期' },
   { value: '-1', label: '上期' },
   { value: '-12', label: '前 12 期（月报同比）' },
 ]
 
+// 指标时间锚定方式选项
 export const ANCHORS = [
   { value: 'period', label: '按报告期锚定' },
   { value: 'latest', label: '按最新记录锚定' },
 ]
 
-/** 文本字段可用的取数方式。 */
+// 文本字段可用的取数方式集合
 export const TEXT_MODES: ReadonlySet<string> = new Set([
   'latest',
   'at_bucket',
@@ -112,6 +115,10 @@ export function metricUsageCount(
       count += 1
     }
   }
+  /**
+   * 递归统计正文中包含目标指标引用的节点数。
+   * @param node 当前正文节点
+   */
   const visit = (node: ReportDocument | null | undefined): void => {
     if (!node) return
     const expr: unknown = node.attrs?.['expr']

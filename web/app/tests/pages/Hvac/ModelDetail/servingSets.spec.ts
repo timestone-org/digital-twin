@@ -8,11 +8,16 @@ import { model } from '@/testing/modelFixtures'
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证编辑服务组合时支持去重且清空后禁用保存。 */
 it('保存自选组合时保留原有组合并去重，移除全部时禁止保存', async () => {
   const initial = model({ serving_sets: [['K11']] })
   const updated = model({ serving_sets: [['K11'], ['K12']] })
   const save = vi.spyOn(hvac, 'saveServingSets').mockResolvedValue(updated)
   const wrapper = mount(ServingSetsPanel, { props: { model: initial } })
+  /**
+   * 按按钮文本点击操作按钮。
+   * @param label 按钮显示文本
+   */
   const click = async (label: string) => {
     const button = wrapper
       .findAll('button')

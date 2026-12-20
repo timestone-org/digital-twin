@@ -1,4 +1,4 @@
-"""AI 服务运行参数目录、校验、持久化分发与启动期装载。"""
+"""提供 AI 运行参数校验、持久化与启动期加载服务。"""
 
 import asyncio
 import re
@@ -29,43 +29,54 @@ from lib.logging import get_logger
 from lib.utils.timeutils import utcnow
 
 _logger = get_logger("ai_server.runtime_params")
-_CODEC = TypeAdapter(dict[str, Override])
+_CODEC = TypeAdapter(dict[str, Override])  # 参数覆盖记录编解码器
+# 值为零时跟随主配置项的参数键
 _ASSISTANT_FOLLOW_KEYS = frozenset({"vision_timeout_s", "embedding_timeout_s"})
 
 
 class _ParamStore(Protocol):
+    """定义运行参数覆盖存储读写协议。"""
+
     async def read_overrides(
         self, session: AsyncSession, *, should_lock: bool = False
-    ) -> dict[str, object]: ...
+    ) -> dict[str, object]:
+        """读取参数覆盖记录。Args: session, should_lock。"""
+        ...
 
     async def append_overrides(
         self,
         session: AsyncSession,
         overrides: dict[str, object],
         actor_id: str,
-    ) -> None: ...
+    ) -> None:
+        """写入新的参数覆盖记录。Args: session, overrides, actor_id。"""
+        ...
 
 
 def _scope(defaults: Assistant | Knowledge) -> Section:
+    """判定配置所属的运行参数模块。Args: defaults。"""
     return "knowledge" if isinstance(defaults, Knowledge) else "assistant"
 
 
 def _store(section: Section) -> _ParamStore:
+    """获取指定模块对应的参数存储。Args: section。"""
     return knowledge_store if section == "knowledge" else assistant_store
 
 
 def _specs(section: Section) -> tuple[Spec, ...]:
+    """获取指定模块的参数规格目录。Args: section。"""
     return KNOWLEDGE if section == "knowledge" else ASSISTANT
 
 
 def _account_name(caller: CallerContext, actor: str) -> str | None:
-    """旧版边缘签名用 UUID 填充用户名，过滤掉未核验的显示名。"""
+    """提取可展示的操作者用户名。Args: caller, actor。"""
     if caller.is_service or caller.username in ("", actor):
         return None
     return caller.username
 
 
 def _default(spec: Spec, settings: Assistant | Knowledge) -> Value:
+    """获取单项参数的默认配置值。Args: spec, settings。"""
     value: object = getattr(settings, spec.key)
     if (
         value is None
@@ -79,6 +90,7 @@ def _default(spec: Spec, settings: Assistant | Knowledge) -> Value:
 
 
 def _rejected(key: str, code: str, message: str) -> ValidationFailed:
+    """构造字段级参数校验失败异常。Args: key, code, message。"""
     return ValidationFailed(
         message,
         details=(
@@ -88,6 +100,7 @@ def _rejected(key: str, code: str, message: str) -> ValidationFailed:
 
 
 def _validate(spec: Spec, value: Value) -> None:
+    """校验单项参数的类型与取值范围。Args: spec, value。"""
     if spec.kind == "switch" and isinstance(value, bool):
         return
     if (
@@ -112,10 +125,7 @@ def _validate(spec: Spec, value: Value) -> None:
 
 
 def validate_changes(defaults: Assistant | Knowledge, changes: Changes) -> None:
-    """在触及外部依赖和数据库前先做纯内存白名单与范围校验。
-
-    Args: defaults, changes。
-    """
+    """校验运行参数变更是否合法。Args: defaults, changes。"""
     specs = {spec.key: spec for spec in _specs(_scope(defaults))}
     for key, value in changes.values.items():
         spec = specs.get(key)
@@ -129,6 +139,7 @@ def validate_changes(defaults: Assistant | Knowledge, changes: Changes) -> None:
 def _apply[Config: Assistant | Knowledge](
     defaults: Config, stored: dict[str, Override]
 ) -> Config:
+    """将参数覆盖记录应用到默认配置。Args: defaults, stored。"""
     updates: dict[str, Value | None] = {}
     for spec in _specs(_scope(defaults)):
         if spec.key not in stored:
@@ -185,6 +196,7 @@ def _apply[Config: Assistant | Knowledge](
 async def _read_stored(
     session: AsyncSession, section: Section, *, should_lock: bool = False
 ) -> dict[str, Override]:
+    """读取并解析指定模块的覆盖记录。Args: session, section, should_lock。"""
     raw = await _store(section).read_overrides(session, should_lock=should_lock)
     return _CODEC.validate_python(raw) if raw else {}
 
@@ -192,7 +204,7 @@ async def _read_stored(
 def describe(
     defaults: Assistant | Knowledge, stored: dict[str, Override]
 ) -> list[Item]:
-    """只返回白名单字段。Args: defaults, stored。"""
+    """组装模块参数及覆盖状态列表。Args: defaults, stored。"""
     section = _scope(defaults)
     items: list[Item] = []
     for spec in _specs(section):
@@ -226,12 +238,12 @@ def describe(
 async def read(
     session: AsyncSession, defaults: Assistant | Knowledge
 ) -> list[Item]:
-    """读取当前模块全部可调参数及覆盖状态。Args: session, defaults。"""
+    """读取指定模块的全部参数及覆盖状态。Args: session, defaults。"""
     return describe(defaults, await _read_stored(session, _scope(defaults)))
 
 
 async def has_knowledge_dimension_override(session: AsyncSession) -> bool:
-    """检查知识库当前是否存在嵌入维数覆盖。Args: session。"""
+    """判断知识库是否存在嵌入维数覆盖。Args: session。"""
     return "embedding_dimensions" in await _read_stored(session, "knowledge")
 
 
@@ -241,6 +253,10 @@ def _merge_changes(
     caller: CallerContext,
     changes: Changes,
 ) -> dict[str, Override]:
+    """合并参数变更与既有覆盖记录。
+
+    Args: defaults, before, caller, changes。
+    """
     section = _scope(defaults)
     actor = str(caller.user_id)
     username = _account_name(caller, actor)
@@ -270,7 +286,10 @@ async def update(
     *,
     allow_dimension_reset: bool = True,
 ) -> list[Item]:
-    """保存或整组重置参数覆盖。Args: session, defaults, caller, changes。"""
+    """保存或重置指定模块的参数覆盖。
+
+    Args: session, defaults, caller, changes, allow_dimension_reset。
+    """
     section = _scope(defaults)
     if changes is not None:
         validate_changes(defaults, changes)
@@ -304,6 +323,10 @@ async def _check_vector_layout(
     after: dict[str, Override],
     changes: Changes | None,
 ) -> None:
+    """校验目标嵌入维数是否具备匹配的向量布局。
+
+    Args: session, candidate, before, after, changes。
+    """
     if not isinstance(candidate, Knowledge):
         return
     dimension_changed = before.get("embedding_dimensions") != after.get(
@@ -325,6 +348,7 @@ def _log_change(
     before: dict[str, Override],
     changes: Changes | None,
 ) -> None:
+    """记录运行参数更新或重置日志。Args: section, actor, before, changes。"""
     if changes is None:
         _logger.info(
             "ai_runtime_params_reset",
@@ -344,6 +368,7 @@ def _log_change(
 
 
 async def _load[Config: Assistant | Knowledge](defaults: Config) -> Config:
+    """加载并应用已保存的参数覆盖配置。Args: defaults。"""
     profile = PoolProfile(
         pool_size=1,
         max_overflow=0,
@@ -365,5 +390,5 @@ async def _load[Config: Assistant | Knowledge](defaults: Config) -> Config:
 
 
 def configured[Config: Assistant | Knowledge](defaults: Config) -> Config:
-    """创建长期模型客户端及摄取器之前装载一次。Args: defaults。"""
+    """返回应用已保存覆盖后的运行配置。Args: defaults。"""
     return asyncio.run(_load(defaults))

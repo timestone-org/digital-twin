@@ -1,11 +1,4 @@
-"""历史回填：起任务 / 查进度 / 取消。
-
-⚠ 起与取消要 `dataset:backfill`，查进度只要 `dataset:view`（§9）：看进度的人
-与有权改写历史的人不是同一批。
-⚠ 回填是长任务，POST 必须支持 `Idempotency-Key`（§6.3）：客户端的一次重试
-不该变成第二个回填任务——虽然写入本身按桶身份幂等，但第二次会撞上单飞锁，
-用户看到的是一句莫名其妙的 409。
-"""
+"""提供台账历史回填任务的发起、进度查询与取消接口。"""
 
 import uuid
 from typing import Annotated
@@ -56,12 +49,11 @@ async def start_backfill(
     runner: RunnerDep,
     gate: GateDep,
 ) -> ApiResponse[BackfillJobOut]:
-    """后台补这一段的桶，立刻返回；进度轮询 GET 同一路径。
+    """发起台账历史回填任务并立即返回当前任务状态。
 
     Args: table_id, payload, session, runner, gate。
     """
     started = await gate.run_once(
-        # ⚠ 端点名带上目标表：同一把键用在另一张台账上不许拿回前一次结果
         endpoint=f"dataset_backfill_start:{table_id}",
         model=BackfillJobOut,
         action=lambda: backfill_service.start_backfill(
@@ -82,7 +74,7 @@ async def read_backfill(
     runner: RunnerDep,
     _viewer: ViewDep,
 ) -> ApiResponse[BackfillJobOut]:
-    """`data = null` 表示这张表当前没有回填任务，与「任务失败」是两件事。
+    """查询指定台账当前的回填任务进度，无任务时返回空数据。
 
     Args: table_id, session, runner, _viewer。
     """
@@ -102,10 +94,8 @@ async def read_backfill(
 async def cancel_backfill(
     table_id: uuid.UUID, session: SessionDep, runner: RunnerDep, _gate: GateDep
 ) -> ApiResponse[BackfillJobOut]:
-    """取消是协作式的：当前这批跑完即停，绝不留写了一半的批。
+    """请求取消指定台账正在进行的历史回填任务。
 
-    ⚠ 不是 204：停下之后已写入的部分照样会重算一遍，而「补了多少、重算了多少」
-    只能由回执说出来。
     Args: table_id, session, runner, _gate。
     """
     cancelled = await backfill_service.cancel_backfill(

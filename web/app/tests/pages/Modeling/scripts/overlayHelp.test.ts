@@ -1,6 +1,5 @@
 /**
- * @fileoverview 浮在世界坐标之外的那三样东西的定位，以及快捷键说明与真实绑定
- * 对不对得上。
+ * @fileoverview 验证画布浮层样式定位及快捷键说明与真实绑定的一致性。
  */
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,10 +14,11 @@ import { shortcutSections } from '@/pages/Modeling/Canvas/scripts/shortcutHelp'
 import type { ShortcutActions } from '@/pages/Modeling/Canvas/scripts/useCanvasShortcuts'
 import { useCanvasShortcuts } from '@/pages/Modeling/Canvas/scripts/useCanvasShortcuts'
 
-const VIEWPORT = { left: 30, top: 10, zoom: 2 }
+const VIEWPORT = { left: 30, top: 10, zoom: 2 } // 示例画布视口参数
 
+/** 画布浮层定位测试组。 */
 describe('浮层定位', () => {
-  // ⚠ 这三样不跟着世界坐标那层 transform 走，所以要自己乘一次缩放
+  /** 验证框选矩形按视口缩放换算且支持反向拖拽。 */
   it('框选框按当前缩放换算，起点终点反过来画也一样', () => {
     const style = marqueeStyleOf(
       VIEWPORT,
@@ -32,6 +32,7 @@ describe('浮层定位', () => {
     expect(style['height']).toBe('100px')
   })
 
+  /** 验证竖参考线与横参考线分别仅设置对应定位轴属性。 */
   it('竖参考线只定 left，横参考线只定 top', () => {
     const styles = guideStylesOf(VIEWPORT, [
       { axis: 'x', at: 10 },
@@ -43,6 +44,7 @@ describe('浮层定位', () => {
     expect(styles[1]?.style).toEqual({ top: '50px' })
   })
 
+  /** 验证落件预览框以光标位置为中心定位。 */
   it('落件预览框把光标放在框正中', () => {
     const style = ghostStyleOf(VIEWPORT, { left: 128, top: 80 })
 
@@ -51,8 +53,9 @@ describe('浮层定位', () => {
   })
 })
 
+/** 快捷键说明与实际绑定一致性测试组。 */
 describe('快捷键说明与真实绑定对得上', () => {
-  /** 说明里出现的全部「修饰键 + 一个字母」组合。 */
+  /** 提取快捷键说明中列出的修饰键字母组合。 */
   function listedKeys(): string[] {
     const found = new Set<string>()
     for (const section of shortcutSections('⌘')) {
@@ -65,6 +68,7 @@ describe('快捷键说明与真实绑定对得上', () => {
     return [...found]
   }
 
+  /** 构造快捷键动作桩对象。 */
   function actions(): ShortcutActions {
     return {
       removeSelected: vi.fn(),
@@ -88,12 +92,12 @@ describe('快捷键说明与真实绑定对得上', () => {
     document.body.innerHTML = ''
   })
 
-  // ⚠ 说明、绑定、右键菜单里的提示是同一批键的三处表述。一份对不上的说明比
-  // 没有说明更糟——这条用例就是那个对照
+  /** 验证快捷键说明中的每个组合均能触发对应绑定动作。 */
   it('说明里写的每一个组合都真的绑了动作', () => {
     const hooks = actions()
     mount(
       defineComponent({
+        /** 注册画布快捷键监听。 */
         setup() {
           useCanvasShortcuts(hooks)
           return () => h('div')
@@ -128,6 +132,7 @@ describe('快捷键说明与真实绑定对得上', () => {
     expect(fired).toHaveLength(7)
   })
 
+  /** 验证快捷键说明清单恰好覆盖约定的七个组合。 */
   it('说明里列的组合恰好是这七个，加了绑定别忘了写说明', () => {
     expect(listedKeys().sort()).toEqual(['A', 'C', 'D', 'S', 'V', 'Z', '⇧Z'])
   })

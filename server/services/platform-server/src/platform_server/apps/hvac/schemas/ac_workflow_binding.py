@@ -1,4 +1,4 @@
-"""空调预测工作流绑定的输入和输出。"""
+"""定义空调预测工作流绑定相关的输入与输出模型。"""
 
 import uuid
 from typing import Annotated, Literal, Self

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏：按文档序平铺场上的一切。
- *
- * ⚠ 行上的序号**就是**数组绑定的对齐位次：这一栏里挪一下，绑定行跟着走。
- * ⚠ 大纲的搜索态是它的本地状态。
- */
+/** @fileoverview 孪生编辑器左栏，提供对象筛选、大纲树与动画列表入口。 */
 import type { BindingPayload } from '@dt/contracts'
 import type { ModelAnimationEntry } from '@dt/three-core'
 import { DtSelect, DtIconButton } from '@dt/ui'
@@ -32,9 +27,9 @@ const props = withDefaults(
       status: string
     }
     selection: TwinSelection | null
-    /** 有诊断问题的实体 id 集合，行上拿它打红点。 */
+    /** 有诊断问题的实体 id 集合。 */
     flaggedIds: ReadonlySet<string>
-    /** 刚建出来的夹 id，大纲拿它立刻进入就地重命名。 */
+    /** 待进入重命名状态的文件夹 id。 */
     renamingFolderId?: string | null
   }>(),
   { renamingFolderId: null, bindings: () => [] },
@@ -80,15 +75,24 @@ const statusOptions = [
   { value: 'issues', label: '配置问题' },
   { value: 'unbound', label: '未绑定点位' },
 ]
+/**
+ * 更新对象类别筛选。
+ * @param value 选中的对象类别值
+ */
 function pickKind(value: string): void {
   const next = OUTLINE_KINDS.find((item) => item === value)
   if (next) kind.value = next
   if (next === 'animations') status.value = 'all'
 }
+/**
+ * 更新配置状态筛选。
+ * @param value 选中的状态筛选值
+ */
 function pickStatus(value: string): void {
   if (value === 'all' || value === 'issues' || value === 'unbound')
     status.value = value
 }
+/** 重置类别与状态筛选条件。 */
 function resetFilters(): void {
   kind.value = 'all'
   status.value = 'all'
@@ -107,6 +111,7 @@ watch(
     if (selected != null && kind.value !== 'all') kind.value = 'animations'
   },
 )
+/** 清除筛选并定位当前选中对象或动画。 */
 function reveal(): void {
   resetFilters()
   if (props.animations?.selected != null)

@@ -1,10 +1,4 @@
-"""点位历史读侧。读用 `collect:view`。
-
-⚠ 资源名是复数的 `point-histories`：URL 形状由 api-contract §1 钉死，
-`point-history` 这个单数名会被对外契约闸挡下。
-⚠ 聚合是 `POST …:aggregate` 而不是 GET：动作端点一律 POST，GET 带副作用会被
-各级缓存与预取毁掉。它不改任何东西，故按读面放行。
-"""
+"""点位历史只读 HTTP 路由，提供原始归档分页查询、最新值与分桶聚合接口。"""
 
 from typing import Annotated
 
@@ -41,7 +35,7 @@ ViewDep = Annotated[CallerContext, Depends(require(COLLECT_VIEW))]
 
 
 def get_history_source(container: ContainerDep) -> HistorySource:
-    """取归档库的只读面。测试用 `dependency_overrides` 换成假件。
+    """获取归档数据的只读访问源。
 
     Args: container。
     """
@@ -64,7 +58,7 @@ async def list_history(
     range_start: str,
     range_end: str,
 ) -> ApiResponse[CursorPage[HistoryPointOut]]:
-    """按点位与时间区间取历史读数。**游标分页**。
+    """按点位与时间区间游标分页查询历史读数。
 
     Args: source, page, _viewer, node_keys, range_start, range_end。
     """
@@ -86,7 +80,10 @@ async def list_history(
 async def get_latest_history(
     node_key: str, source: HistoryDep, _viewer: ViewDep
 ) -> ApiResponse[HistoryPointOut | None]:
-    """返回最近采样时刻的归档，没有记录时 data 为空。"""
+    """返回单个点位最近采样时刻的归档记录。
+
+    Args: node_key, source, _viewer。
+    """
     return ok(await history_service.latest_record(source, node_key))
 
 
@@ -101,7 +98,7 @@ async def aggregate_history(
     container: ContainerDep,
     _viewer: ViewDep,
 ) -> ApiResponse[AggregateOut]:
-    """按窗口分桶聚合，响应回显它用的时区口径。
+    """按时间窗口分桶聚合点位历史读数。
 
     Args: payload, source, container, _viewer。
     """

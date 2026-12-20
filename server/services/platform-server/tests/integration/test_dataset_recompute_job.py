@@ -1,8 +1,4 @@
-"""重算任务的两条端点：起 / 查，以及它与回填共用的那把锁（§14.10）。
-
-⚠ 容器上的起跑口只记不跑：受理那一刻任务态是 running、一行都还没算，真跑由
-用例在响应返回之后调 `run_launched()`。
-"""
+"""验证重算任务启动、进度查询、幂等性与回填互斥契约（§14.10）。"""
 
 import uuid
 
@@ -25,10 +21,9 @@ from platform_server.apps.dataset.catalog import DATASET_VIEW
 
 pytestmark = pytest.mark.requires_postgres
 
-HOUR = "2026-08-23T01:00:00.000Z"
-HTTP_FORBIDDEN = 403
-# 正在回填或重算（`errors.DatasetRecomputeBusy`）
-RECOMPUTE_BUSY_CODE = 41233
+HOUR = "2026-08-23T01:00:00.000Z"  # 测试记录基准时刻
+HTTP_FORBIDDEN = 403  # 权限不足状态码
+RECOMPUTE_BUSY_CODE = 41233  # 回填或重算忙碌错误码
 
 
 def recompute_url(table_id: str) -> str:
@@ -63,6 +58,7 @@ async def a_formula_table(context: AppContext) -> str:
 async def test_starting_answers_at_once_with_a_running_job(
     app_context: AppContext,
 ) -> None:
+    """验证启动重算立即受理并返回运行中状态。Args: app_context。"""
     table_id = await a_formula_table(app_context)
 
     response = await app_context.client.post(recompute_url(table_id), json={})
@@ -78,6 +74,7 @@ async def test_starting_answers_at_once_with_a_running_job(
 async def test_the_finished_job_reports_and_the_rows_carry_the_new_values(
     app_context: AppContext,
 ) -> None:
+    """验证重算完成后更新任务结果与记录计算值。Args: app_context。"""
     table_id = await a_formula_table(app_context)
 
     _, final = await run_recompute(app_context, table_id)
@@ -98,6 +95,7 @@ async def test_the_finished_job_reports_and_the_rows_carry_the_new_values(
 async def test_no_job_reads_as_null_not_as_an_error(
     app_context: AppContext,
 ) -> None:
+    """验证未执行过重算的台账查询进度返回空值。Args: app_context。"""
     table_id = await a_formula_table(app_context)
 
     response = await app_context.client.get(progress_url(table_id))
@@ -109,6 +107,7 @@ async def test_no_job_reads_as_null_not_as_an_error(
 async def test_a_second_start_while_one_runs_is_a_conflict(
     app_context: AppContext,
 ) -> None:
+    """验证重算进行中再次启动返回冲突错误码。Args: app_context。"""
     table_id = await a_formula_table(app_context)
     await app_context.client.post(recompute_url(table_id), json={})
 
@@ -121,8 +120,7 @@ async def test_a_second_start_while_one_runs_is_a_conflict(
 async def test_a_running_recompute_holds_off_a_backfill(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 两者都改写 computed_json：并发时后跑完的一方拿的是对方写入之前的
-    # 上文，结果静默错位——故必须抢同一把锁
+    """验证运行中的重算任务会阻止回填任务同时执行。Args: app_context。"""
     table_id = await a_formula_table(app_context)
     await app_context.client.post(recompute_url(table_id), json={})
 
@@ -136,6 +134,7 @@ async def test_a_running_recompute_holds_off_a_backfill(
 async def test_the_lock_is_released_once_the_job_finishes(
     app_context: AppContext,
 ) -> None:
+    """验证重算任务完成后释放互斥并允许再次启动。Args: app_context。"""
     table_id = await a_formula_table(app_context)
     await run_recompute(app_context, table_id)
 
@@ -147,6 +146,7 @@ async def test_the_lock_is_released_once_the_job_finishes(
 async def test_the_same_idempotency_key_does_not_start_a_second_job(
     app_context: AppContext,
 ) -> None:
+    """验证相同幂等键重复提交不会创建第二个重算任务。Args: app_context。"""
     table_id = await a_formula_table(app_context)
     headers = {"Idempotency-Key": "recompute-once"}
 
@@ -167,6 +167,7 @@ async def test_the_same_idempotency_key_does_not_start_a_second_job(
 async def test_a_job_on_a_deleted_table_fails_and_frees_the_lock(
     app_context: AppContext,
 ) -> None:
+    """验证目标台账被删除时重算任务标记失败并说明原因。Args: app_context。"""
     table_id = await a_formula_table(app_context)
     await app_context.client.post(recompute_url(table_id), json={})
     deleted = await app_context.client.delete(f"{TABLES}/{table_id}?force=true")
@@ -185,6 +186,10 @@ async def test_a_job_on_a_deleted_table_fails_and_frees_the_lock(
 async def test_progress_needs_only_the_view_code(
     app_context: AppContext, sign: SignHeaders
 ) -> None:
+    """验证查询重算进度仅需查看权限而启动需管理权限。
+
+    Args: app_context, sign。
+    """
     table_id = await a_formula_table(app_context)
 
     read = await app_context.client.get(

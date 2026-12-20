@@ -73,7 +73,10 @@ def _assistant(
     knowledge: KnowledgeSettings | None,
     clients: ModelClientsFactory,
 ) -> Assistant | None:
-    """知识库停用时不创建读客户端。Args: settings, knowledge, clients。"""
+    """按需构建助手容器，知识库停用时省略其读取地址。
+
+    Args: settings, knowledge, clients。
+    """
     if settings is None:
         return None
     url = settings.knowledge_base_url if knowledge is not None else ""
@@ -86,6 +89,7 @@ def _assistant(
 
 
 def _service_probes(surfaces: list[ApiSurface]) -> tuple[ReadinessProbe, ...]:
+    """汇总并按模块前缀命名各子服务的就绪探针。Args: surfaces。"""
     return tuple(
         ReadinessProbe(
             name=f"{surface.prefix.rsplit('/', 1)[-1]}:{probe.name}",
@@ -97,6 +101,7 @@ def _service_probes(surfaces: list[ApiSurface]) -> tuple[ReadinessProbe, ...]:
 
 
 def _configure(settings: Settings) -> None:
+    """初始化服务日志配置。Args: settings。"""
     configure_logging(
         service=settings.app_name,
         role=settings.app_role,
@@ -109,7 +114,10 @@ def _configure(settings: Settings) -> None:
 def _bind_modules(
     app: FastAPI, assistant: Assistant | None, knowledge: Knowledge | None
 ) -> None:
-    """绑定模块及工作流技能。Args: app, assistant, knowledge。"""
+    """将模块容器与工作流指令绑定到应用状态。
+
+    Args: app, assistant, knowledge。
+    """
     if assistant is not None:
         app.state.workflow_instructions = load_instructions()
     app.state.assistant_container = assistant

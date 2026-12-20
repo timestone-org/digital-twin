@@ -1,9 +1,4 @@
-/**
- * @fileoverview 地址空间 / 会话 / 安全三块面板的行为契约。
- *
- * ⚠ 这里守的都是「错了不会报错」的事：明文口令只回一次却被 toast 一闪而过、
- * 会话轮询漏清定时器、写值把 `false` 当空值丢掉。
- */
+/** @fileoverview 地址空间、在线会话与安全配置三块面板的核心交互验证。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -17,8 +12,6 @@ import SessionsPanel from '@/pages/Tools/OpcuaServerDetail/components/SessionsPa
 import { useAuthStore } from '@/stores/auth'
 import type * as RealtimeChannel from '@/composables/useRealtimeChannel'
 
-// ⚠ 通道必须打桩：不桩的话挂载就真的开一条 WebSocket，它排下的重连定时器
-// 会在测试环境拆掉之后到点，整轮 vitest 因此报一条未处理异常（见 testing/realtimeChannel）
 vi.mock('@/composables/useRealtimeChannel', async () => {
   const actual = await vi.importActual<typeof RealtimeChannel>(
     '@/composables/useRealtimeChannel',
@@ -38,6 +31,10 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+/**
+ * 构造测试用 OPC UA 实例数据。
+ * @param over 覆盖默认字段的取值。
+ */
 function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   return {
     id: 'i1',
@@ -63,6 +60,10 @@ function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   }
 }
 
+/**
+ * 构造测试用节点数据。
+ * @param over 覆盖默认字段的取值。
+ */
 function node(over: Partial<OpcuaNode> = {}): OpcuaNode {
   return {
     id: 'n1',
@@ -106,7 +107,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证地址空间面板的列表展示、提示信息与空态。 */
 describe('地址空间', () => {
+  /** 验证加载后展示节点列表并默认选中首节点。 */
   it('列出节点并默认选中第一个', async () => {
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
       items: [node()],
@@ -127,6 +130,7 @@ describe('地址空间', () => {
     expect(wrapper.text()).toContain('ns=2;s=T1')
   })
 
+  /** 验证实例未运行时说明显示初值且不持久保存。 */
   it('⚠ 实例没在跑时说明读到的是初值，且点明值不落库', async () => {
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
       items: [node()],
@@ -149,6 +153,7 @@ describe('地址空间', () => {
     expect(wrapper.text()).toContain('不持久保存')
   })
 
+  /** 验证删除节点前经过确认并发起删除请求。 */
   it('删节点的确认文案说清上位机会立刻读不到', async () => {
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
       items: [node()],
@@ -174,6 +179,7 @@ describe('地址空间', () => {
     expect(remove).toHaveBeenCalledWith('i1', 'n1')
   })
 
+  /** 验证无节点时展示空态文案。 */
   it('空地址空间给空态', async () => {
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
       items: [],
@@ -187,7 +193,9 @@ describe('地址空间', () => {
   })
 })
 
+/** 验证在线会话面板的列表展示、失败保留与卸载清理。 */
 describe('在线会话', () => {
+  /** 验证实例未运行时显示无会话提示并避免持续轮询。 */
   it('实例没跑时直接说明不会有会话，不去空转轮询', async () => {
     const list = vi.spyOn(opcuaApi, 'listSessions').mockResolvedValue([])
     const wrapper = mount(SessionsPanel, {
@@ -198,6 +206,7 @@ describe('在线会话', () => {
     expect(list).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证会话表格展示对端地址与用户名且匿名会话标明匿名。 */
   it('列出对端与用户名，匿名会话显示为「匿名」', async () => {
     vi.spyOn(opcuaApi, 'listSessions').mockResolvedValue([
       {
@@ -215,6 +224,7 @@ describe('在线会话', () => {
     expect(wrapper.text()).toContain('匿名')
   })
 
+  /** 验证单次轮询失败时保留上一份会话数据并提示失败。 */
   it('⚠ 一次轮询失败不清空会话表：留着上一份并标明是哪一刻的数据', async () => {
     vi.useFakeTimers()
     vi.spyOn(opcuaApi, 'listSessions')
@@ -238,6 +248,7 @@ describe('在线会话', () => {
     vi.useRealTimers()
   })
 
+  /** 验证面板卸载后停止继续轮询会话列表。 */
   it('⚠ 卸载后不再轮询——运维屏一开几天', async () => {
     vi.useFakeTimers()
     const list = vi.spyOn(opcuaApi, 'listSessions').mockResolvedValue([])
@@ -253,7 +264,9 @@ describe('在线会话', () => {
   })
 })
 
+/** 验证安全面板的证书指纹展示、下载、凭据口令与空态。 */
 describe('安全', () => {
+  /** 验证显示服务器指纹并支持下载 DER 证书文件。 */
   it('显示服务器 SHA-256 指纹，候选服务可下载 DER 文件', async () => {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
     vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
@@ -287,6 +300,7 @@ describe('安全', () => {
     expect(save).toHaveBeenCalledWith(blob, 'opcua-i1.der')
   })
 
+  /** 验证旧实例兼容展示指纹并隐藏证书下载入口。 */
   it('仍能显示旧实例指纹，保留不支持下载的兼容状态', () => {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
     vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
@@ -304,6 +318,7 @@ describe('安全', () => {
     ).toBe(false)
   })
 
+  /** 验证新建凭据后通过弹窗展示一次性明文口令。 */
   it('⚠ 新建凭据后明文口令用弹窗摆出来，并说清只此一次', async () => {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
     vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
@@ -316,7 +331,6 @@ describe('安全', () => {
       },
       password: 'S3cret-Only-Once',
     })
-    // ⚠ DtModal 会 Teleport 到 body，弹窗内容不在 wrapper.text() 里
     const wrapper = mount(SecurityPanel, {
       props: { instance: instance() },
       attachTo: document.body,
@@ -343,6 +357,7 @@ describe('安全', () => {
     document.body.innerHTML = ''
   })
 
+  /** 验证凭据和信任证书为空时分别展示空态提示。 */
   it('凭据与证书都为空时各给一条空态', async () => {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
     vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
@@ -352,6 +367,7 @@ describe('安全', () => {
     expect(wrapper.text()).toContain('白名单为空')
   })
 
+  /** 验证删除凭据时发起对应删除请求。 */
   it('删除凭据的确认说清上位机将连不上', async () => {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([
       {

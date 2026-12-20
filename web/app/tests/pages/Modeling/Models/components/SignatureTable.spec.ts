@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import SignatureTable from '@/pages/Modeling/Models/components/SignatureTable.vue'
 
+// 测试用的长文本模型签名输入项
 const INPUT: ModelingSignatureInput = {
   key: `sensor_feature_${'K'.repeat(48)}`,
   label: `模型输入列${'L'.repeat(64)}`,
@@ -17,7 +18,9 @@ const INPUT: ModelingSignatureInput = {
   training_stats: {},
 }
 
+/** 校验模型签名表格的长文本截断与提示展示。 */
 describe('模型签名长文本', () => {
+  /** 校验各定宽列截断显示长文本并保留完整悬停提示。 */
   it('定宽列保留完整提示并截断名称、标识、类型、单位和缺省值', () => {
     const wrapper = mount(SignatureTable, { props: { rows: [INPUT] } })
     const cells = wrapper.findAll('tbody td')
@@ -43,6 +46,7 @@ describe('模型签名长文本', () => {
     wrapper.unmount()
   })
 
+  /** 校验必填徽标和空单位占位符正常显示。 */
   it('必填徽标和缺失单位继续可读', () => {
     const wrapper = mount(SignatureTable, {
       props: { rows: [{ ...INPUT, is_required: true, unit: '' }] },

@@ -1,4 +1,4 @@
-"""登录态那一行的数据访问。只读写，不提交。"""
+"""供应商登录凭据的数据访问，只负责读写而不提交事务。"""
 
 import uuid
 
@@ -11,7 +11,7 @@ from ai_server.apps.llm_providers.models import LlmProviderCredential
 async def by_provider(
     session: AsyncSession, provider_id: uuid.UUID
 ) -> LlmProviderCredential | None:
-    """取某一路的那一行；没登录过给 `None`。
+    """查询指定供应商的登录凭据。
 
     Args: session, provider_id。
     """
@@ -26,10 +26,7 @@ async def by_provider(
 async def by_provider_for_update(
     session: AsyncSession, provider_id: uuid.UUID
 ) -> LlmProviderCredential | None:
-    """取那一行并锁住它，用于续期写回。
-
-    ⚠ 续期是「读—改—写」：不锁的话，两个副本同时续期会各拿一份新令牌，
-    后写的那份把先写的顶掉——而被顶掉的那一份已经发给上游用过了。
+    """查询并锁定指定供应商的登录凭据以供续期更新。
 
     Args: session, provider_id。
     """
@@ -44,7 +41,7 @@ async def by_provider_for_update(
 def add(
     session: AsyncSession, row: LlmProviderCredential
 ) -> LlmProviderCredential:
-    """挂进会话。取 id 用 flush，**不要 commit**。
+    """将登录凭据记录加入当前会话。
 
     Args: session, row。
     """

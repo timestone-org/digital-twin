@@ -48,6 +48,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_an_unidentified_legacy_snapshot_is_adopted_only_on_exact_content(
     db_sessions: Sessions,
 ) -> None:
+    """验证未标识历史快照仅在内容完全一致时被接管映射。Args: db_sessions。"""
     source = await _source_row(db_sessions)
     legacy = uuid.uuid4()
     async with db_sessions() as session:
@@ -93,6 +94,7 @@ async def test_an_unidentified_legacy_snapshot_is_adopted_only_on_exact_content(
 async def test_contention_rolls_back_both_mapping_and_unused_snapshot(
     db_settings: Settings,
 ) -> None:
+    """验证行锁争用时同时回滚映射变更与未使用快照。Args: db_settings。"""
     database = Database(dsn=db_settings.dsn(), search_path="knowledge")
     base = None
     try:
@@ -135,6 +137,10 @@ async def test_contention_rolls_back_both_mapping_and_unused_snapshot(
 async def test_complete_reembedding_can_publish_a_deferred_source_update(
     db_stack: DbStack, db_sessions: Sessions, db_dimensions: int
 ) -> None:
+    """验证完整整库重嵌可发布因向量空间差异延后的来源更新。
+
+    Args: db_stack, db_sessions, db_dimensions。
+    """
     src = await _source_row(db_sessions)
     sinks = _Store(), _Stream()
     await _sync(db_sessions, src, ("The initial report.", "key"), sinks)

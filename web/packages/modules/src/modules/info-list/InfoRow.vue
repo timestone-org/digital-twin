@@ -1,5 +1,5 @@
 <script lang="ts">
-/** @fileoverview 信息列表的行、读数与交互，三列布局和表头共用列宽。 */ import type {
+/** @fileoverview 信息列表单行渲染组件，负责段位编排、三列对齐布局、状态提示与行点击联动。 */ import type {
   ListLead,
   ListSegment,
 } from './options'
@@ -7,7 +7,7 @@ import type { BadgeView, MeterView } from './rowAlarm'
 import type { ListRow } from './rows'
 import type { CellState } from './rowValue'
 
-/** 一件画什么。`unit` 只在三列对齐档出现（单位独占一列）。 */
+/** 行内单元格类型。 */
 type CellKind =
   | 'label'
   | 'value'
@@ -23,37 +23,39 @@ type CellKind =
   | 'extra'
   | 'unit'
 
-/** 一件要画的东西。按 `kind` 取用其中几个字段，其余留空。 */
+/** 单个可渲染单元格数据。 */
 interface RowCell {
   key: string
   kind: CellKind
-  /** 件前面的小字（副读数的 `subLabel` / 扩展指标的名字）；空串 = 不画 */
+  /** 单元格前置小字；空串表示不显示。 */
   label: string
   text: string
-  /** 单位；⚠ 非 `ok` 档一律空串——「— kV」看着像是有读数的 */
+  /** 读数单位；非正常状态下为空串。 */
   unit: string
-  /** 图标地址（`icon` 档）；空串 = 回退一个发光圆点 */
+  /** 图标地址；空串表示显示占位圆点。 */
   src: string
-  /** 读数四档，只有 `value` / `sub` 用得上 */
+  /** 读数取数状态。 */
   state: CellState
-  /** 没有读数时的一句话，挂 `title`；有值时空串 */
+  /** 异常或等待说明文案；正常时为空串。 */
   reason: string
   badge: BadgeView | null
   meter: MeterView | null
 }
 
+/** 不含渲染键的单元格描述。 */
 type CellSpec = Omit<RowCell, 'key'>
 
-/** 落在同一个段位里的一组件。⚠ 空组不发。 */
+/** 同一段位内的单元格集合。 */
 interface RowGroup {
   key: string
   at: RowSlot
   pieces: RowCell[]
 }
 
-/** 网格列名。`wide` 不是一列，是「铺满正文那几列」。 */
+/** 行网格逻辑列名。 */
 type ColKey = 'lead' | 'left' | 'right' | 'tail' | 'tail2' | 'wide'
 
+// 空白单元格模板对象
 const BLANK: CellSpec = {
   kind: 'label',
   label: '',
@@ -66,7 +68,7 @@ const BLANK: CellSpec = {
   meter: null,
 }
 
-// 段位件 → 这一行里的哪一处取值；取不到值的件整件不发，不摆一个空位
+// 段位件到单元格构造函数的映射
 const CELL_OF: Record<ListSegment, (row: ListRow) => CellSpec | null> = {
   none: () => null,
   label: (row) => ({ ...BLANK, kind: 'label', text: row.label }),
@@ -107,14 +109,15 @@ const CELL_OF: Record<ListSegment, (row: ListRow) => CellSpec | null> = {
     row.time === '' ? null : { ...BLANK, kind: 'time', text: row.time },
 }
 
-/** 同一占位符的取数状态。 */ const STATE_CLASS: Record<CellState, string> = {
+// 读数取数状态对应的修饰类名
+const STATE_CLASS: Record<CellState, string> = {
   ok: 'il-cell--ok',
   pending: 'il-cell--pending',
   error: 'il-cell--error',
   unbound: 'il-cell--unbound',
 }
 
-// 前导列的紧凑部件
+// 前导列类型到单元格构造函数的映射
 const LEAD_OF: Record<
   ListLead,
   (row: ListRow, position: number) => CellSpec | null
@@ -132,20 +135,16 @@ const LEAD_OF: Record<
       : { ...BLANK, kind: 'badge', badge: row.badge },
 }
 
-// 第 N 段 line 的左右两组段位名
+// 各行段对应的左右段位名
 const LINE_SLOTS: readonly (readonly [RowSlot, RowSlot])[] = [
   ['left1', 'right1'],
   ['left2', 'right2'],
   ['left3', 'right3'],
 ]
 
-const TAIL_SLOTS = ['tail', 'tail2'] as const
+const TAIL_SLOTS = ['tail', 'tail2'] as const // 尾列段位名清单
 
-/**
- * 段位 → 落在哪一列的第几段；`line: 0` = 跨全部段位垂直居中。
- * ⚠ 段号按**渲染出来的**段重排：配置里的空段跳过之后仍从 1 起连续，
- * 中间空一段会多出一条空网格行与一道行间距。
- */
+// 各段位在行网格中的列与行号配置
 const STACK_AT = {
   lead: { col: 'lead', line: 0 },
   tail: { col: 'tail', line: 0 },
@@ -162,24 +161,23 @@ const STACK_AT = {
   'col-unit': { col: 'tail', line: 1 },
 } as const satisfies Record<string, { col: ColKey; line: number }>
 
+/** 行内段位标识。 */
 type RowSlot = keyof typeof STACK_AT
 
-// 三列对齐档的列序
+// 三列对齐模式的列号映射
 const COLUMN_INDEX: Partial<Record<RowSlot, number>> = {
   'col-name': 1,
   'col-value': 2,
   'col-unit': 3,
 }
 
-// 三列对齐档的列宽由 look 下发，缺省值逐字取自参考仓 `tag-table`
+// 三列对齐模式的列宽模板
 const COLUMNS_TPL =
   'var(--il-cols-tpl, minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 8em))'
 
-// 正文左列，可收缩到零宽再让读数列占满
-const BODY_COL = 'minmax(0, 1fr)'
-
-const LAYOUT_COLUMNS_CLASS = 'il--layout-columns'
-const UNIT_COLUMN_CLASS = 'il--unit-column'
+const BODY_COL = 'minmax(0, 1fr)' // 正文左列宽模板
+const LAYOUT_COLUMNS_CLASS = 'il--layout-columns' // 三列对齐布局修饰类名
+const UNIT_COLUMN_CLASS = 'il--unit-column' // 单位独占列修饰类名
 </script>
 
 <script setup lang="ts">
@@ -204,9 +202,9 @@ const isColumns = computed(() =>
 )
 
 /**
- * 一个段位件在这一行里对应的那一件；取不到值给 null。
- * @param seg 段位件名
- * @param key `v-for` 的键
+ * 生成指定段位件对应的单元格数据，无内容时返回 null。
+ * @param seg 段位件类型
+ * @param key 单元格唯一键
  */
 function segCell(seg: ListSegment, key: string): RowCell | null {
   const made = CELL_OF[seg](props.row)
@@ -214,9 +212,9 @@ function segCell(seg: ListSegment, key: string): RowCell | null {
 }
 
 /**
- * 一组段位件里真画得出来的那几件。
- * @param segs 这一组的段位件名
- * @param prefix 键前缀
+ * 收集一组段位件中可渲染的单元格列表。
+ * @param segs 段位件类型列表
+ * @param prefix 单元格键前缀
  */
 function cellsOf(segs: readonly ListSegment[], prefix: string): RowCell[] {
   const out: RowCell[] = []
@@ -227,6 +225,7 @@ function cellsOf(segs: readonly ListSegment[], prefix: string): RowCell[] {
   return out
 }
 
+/** 生成前导列单元格分组。 */
 function leadGroups(): RowGroup[] {
   const made = LEAD_OF[props.look.shape.lead](props.row, props.position ?? 1)
   return made === null
@@ -234,7 +233,7 @@ function leadGroups(): RowGroup[] {
     : [{ key: 'lead', at: 'lead', pieces: [{ key: 'lead', ...made }] }]
 }
 
-/** ⚠ 段号按渲染出来的段重排：配置里的段一件都画不出来时不占网格行。 */
+/** 生成有效行段对应的左右单元格分组，跳过全空行段。 */
 function lineGroups(): RowGroup[] {
   const out: RowGroup[] = []
   let line = 0
@@ -253,6 +252,7 @@ function lineGroups(): RowGroup[] {
   return out
 }
 
+/** 生成尾列单元格分组。 */
 function tailGroups(): RowGroup[] {
   const out: RowGroup[] = []
   for (const at of TAIL_SLOTS) {
@@ -262,7 +262,7 @@ function tailGroups(): RowGroup[] {
   return out
 }
 
-/** 扩展指标行：⚠ 有值的那几格才在 `row.extras` 里，真实 0 算有值。 */
+/** 生成扩展指标行单元格分组。 */
 function extrasGroups(): RowGroup[] {
   if (!props.look.shape.extras || props.row.extras.length === 0) return []
   const pieces = props.row.extras.map((extra) => ({
@@ -276,7 +276,7 @@ function extrasGroups(): RowGroup[] {
   return [{ key: 'extras', at: 'extras', pieces }]
 }
 
-/** 三列对齐档：名称 ｜ 数值 ｜ 单位，`rowLines` 与 `rowShape` 在这一档不生效。 */
+/** 生成三列对齐布局的名称、数值与可选单位分组。 */
 function columnGroups(): RowGroup[] {
   const row = props.row
   const split = props.look.classes.includes(UNIT_COLUMN_CLASS)
@@ -312,7 +312,6 @@ const groups = computed<RowGroup[]>(() =>
     : [...leadGroups(), ...lineGroups(), ...tailGroups(), ...extrasGroups()],
 )
 
-/** 列模板与列序：只摆真有内容的列，空列会白白多出一道 `column-gap`。 */
 const grid = computed(() => {
   const index: Partial<Record<ColKey, number>> = {}
   if (isColumns.value) {
@@ -339,14 +338,13 @@ const hasExtras = computed(() =>
   groups.value.some((group) => group.at === 'extras'),
 )
 
-/** 网格总行数：渲染出来的段数加上扩展指标行。 */
 const totalRows = computed(() =>
   Math.max(1, grid.value.lines + (hasExtras.value ? 1 : 0)),
 )
 
 /**
- * 一组件落在哪一格。
- * @param group 要摆的那一组
+ * 计算单元格分组在行网格中的位置样式。
+ * @param group 单元格分组
  */
 function groupStyle(group: RowGroup): CSSProperties {
   if (isColumns.value) {
@@ -366,7 +364,6 @@ function groupStyle(group: RowGroup): CSSProperties {
     : { gridColumn: column, gridRow: String(at.line) }
 }
 
-/** 与别的件同行的那几段：这些段里的行名只截一行。 */
 const busyLines = computed(() => {
   const busy = new Set<number>()
   for (const group of groups.value) {
@@ -378,9 +375,9 @@ const busyLines = computed(() => {
 })
 
 /**
- * 行名独占一整段时折两行，否则单行省略号。
- * @param group 这一件所在的组
- * @param cell 这一件
+ * 判断单元格是否允许在独占行段时折行截断。
+ * @param group 单元格所在分组
+ * @param cell 目标单元格
  */
 function isClamped(group: RowGroup, cell: RowCell): boolean {
   if (cell.kind !== 'label' || isColumns.value) return false
@@ -389,8 +386,8 @@ function isClamped(group: RowGroup, cell: RowCell): boolean {
 }
 
 /**
- * 这一件的读数档修饰类。⚠ 四档的占位符是同一个「—」，全靠这个类分开。
- * @param cell 这一件
+ * 获取读数单元格对应的取数状态修饰类名。
+ * @param cell 目标单元格
  */
 function stateClass(cell: RowCell): string {
   return cell.kind === 'value' || cell.kind === 'sub'
@@ -417,7 +414,7 @@ const rowClasses = computed(() => [
   },
 ])
 
-/** 已配置行联动时消费点击，其他点击留给节点。 */ function onPick(
+/** 处理行点击事件，已配置行联动值时阻止冒泡并触发联动事件。 @param event 鼠标点击事件 */ function onPick(
   event: MouseEvent,
 ): void {
   if (props.row.emitValue === '') return

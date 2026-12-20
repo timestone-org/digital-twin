@@ -1,9 +1,4 @@
-"""回合停下来等浏览器之后的那一头：回执对不对得上，账本怎么接回来。
-
-⚠ 只认**最后一条消息**上那一步待续：回合续跑之后，最后一条消息换成了续跑那一轮
-的，旧的那一步不再算数——同一份回执再来一遍就对不上，于是重试与连点不会再跑一轮。
-⚠ 答过的那一步不改状态：前端回放只对 `awaiting_client` 按后面的回执逐个还原。
-"""
+"""校验客户端工具回执与待续步骤的匹配关系，并还原暂停前的角标账本。"""
 
 import uuid
 from collections.abc import Sequence
@@ -16,16 +11,15 @@ from knowledge_server.apps.chat.errors import ChatToolResultMismatch
 from knowledge_server.apps.chat.models import ChatMessage
 from knowledge_server.apps.chat.services.citations import Cited, carried_of
 
-# 待续那一步的状态
-AWAITING = "awaiting_client"
+AWAITING = "awaiting_client"  # 等待客户端回执的步骤状态
 
 
 async def require_pending(
     session: AsyncSession, chat_session_id: uuid.UUID, call_ids: Sequence[str]
 ) -> None:
-    """这几条回执都得对得上此刻待续的调用，且一条只答一次。
+    """校验传入的回执 ID 是否均无重复且匹配当前待续调用。
 
-    Args: session, chat_session_id, call_ids（这次带回来的回执 id）。
+    Args: session, chat_session_id, call_ids。
     """
     if not call_ids:
         return
@@ -39,7 +33,7 @@ async def require_pending(
 async def _pending_calls(
     session: AsyncSession, chat_session_id: uuid.UUID
 ) -> set[str]:
-    """最后一条消息上那一步待续在等哪几个调用。
+    """查询会话当前待续步骤正在等待的调用 ID 集合。
 
     Args: session, chat_session_id。
     """
@@ -65,9 +59,9 @@ async def _pending_calls(
 async def carried_ledger(
     session: AsyncSession, rows: list[ChatMessage]
 ) -> tuple[Cited, ...]:
-    """最后一条消息若停在等浏览器，取回它记下的角标账本。
+    """读取会话末条待续消息所记录的角标账本。
 
-    Args: session, rows（按序号升序）。
+    Args: session, rows。
     """
     if not rows:
         return ()

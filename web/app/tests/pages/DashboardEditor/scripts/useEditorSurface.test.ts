@@ -1,6 +1,4 @@
-/**
- * @fileoverview 大屏画布与图层树事件接线契约：选中、框选、落位、改名、层序与单例拦截。
- */
+/** @fileoverview 验证大屏画布与图层树事件接线的选中、落位、改名、层序及锁定交互。 */
 import { ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
@@ -10,6 +8,11 @@ import type { ArrangeActions } from '@/pages/DashboardEditor/scripts/editorArran
 import type { EditorActions } from '@/pages/DashboardEditor/scripts/editorActions'
 import { createEditorSurface } from '@/pages/DashboardEditor/scripts/useEditorSurface'
 
+/**
+ * 构造测试用大屏节点载荷。
+ * @param id 节点标识
+ * @param zIndex 节点层序
+ */
 function makeNode(id: string, zIndex: number): DashboardNodePayload {
   return {
     id,
@@ -30,7 +33,12 @@ function makeNode(id: string, zIndex: number): DashboardNodePayload {
   }
 }
 
+/** 验证画布表面事件处理器与编辑器动作的接线行为。 */
 describe('createEditorSurface', () => {
+  /**
+   * 构造带监视函数的画布事件处理上下文。
+   * @param addAllowed 模拟添加节点是否允许
+   */
   function setup(addAllowed = true) {
     const nodes = ref<DashboardNodePayload[]>([
       makeNode('n1', 1),
@@ -83,6 +91,7 @@ describe('createEditorSurface', () => {
     }
   }
 
+  /** 验证选中、框选、批量几何变更与跨层拖放正确委派。 */
   it('画布选中、框选、批量几何与跨层拖放正确委派', () => {
     const ctx = setup()
     ctx.surface.onSelect(null, false)
@@ -109,6 +118,7 @@ describe('createEditorSurface', () => {
     })
   })
 
+  /** 验证新增节点、单例拦截、改名、换父及层序调整行为。 */
   it('图层树新增、单例拦截、改名、换父与四向层序正确执行', () => {
     const rejected = setup(false)
     rejected.surface.onAddAt('unknown', { parentId: null, x: 0, y: 0 })
@@ -139,6 +149,7 @@ describe('createEditorSurface', () => {
     expect(ctx.apply).toHaveBeenCalledTimes(5)
   })
 
+  /** 验证切换锁定状态与重叠选中解锁节点的行为。 */
   it('锁定节点写入 __locked 并自动移出选中集，重叠选中自动解锁节点及锁定祖先', () => {
     const ctx = setup()
     ctx.surface.onToggleLock('n1')

@@ -1,21 +1,4 @@
-"""外部系统来源的第一个实现：从 platform 的 HTTP 面拉记录。
-
-⚠ 经**对方的 HTTP 面**拿数据，绝不读对方的库（CONTEXT.md §2）。抄一份别人的
-数据进自己的库已经够危险——那边改了名字，这边的副本不会跟着变；再绕过它的
-权限判定去抄，就等于用知识库当越权通道。
-
-⚠ 同步**在用户按下那一刻、用用户自己的身份**跑（api 角色，原样转发边缘注入的
-签名头）。不存任何凭据：存了的话，一次配置泄露等于把那个人的权限交出去，
-而 worker 会拿着它在无人值守时不停地读。
-
-⚠ 摄进知识库的东西，可见性就交给知识库的权限模型了——`knowledge:use` 看得见
-它，哪怕那个人在 platform 那边看不见原始记录。配来源的人（`knowledge:manage`）
-要为这件事负责，界面上要说清。这与「传一份文档上来」是同一条口径。
-
-⚠ 路径只收**平台自己的路径**，不收完整 URL：收 URL 的话，这一格就成了一个
-可以指向任何内网地址的探针（SSRF）。接别的系统请写它自己的来源实现——
-那正是这层注册表存在的理由。
-"""
+"""提供从业务平台 HTTP 接口分页拉取记录并试读样例的知识来源实现。"""
 
 import json
 from collections.abc import Mapping, Sequence
@@ -46,15 +29,12 @@ from knowledge_server.apps.knowledge.services.sources.ports import (
 )
 from lib.errors import DependencyUnavailable, ValidationFailed
 
-PLATFORM_KIND = "platform"
+PLATFORM_KIND = "platform"  # 平台来源类型标识
 
-# 一次 discover 拉多少条
-PAGE_SIZE = 50
-# 单条记录渲染成正文的字符上限。⚠ 有上限：一行里塞进一整篇说明书是现场常事
-MAX_ITEM_CHARS = 20_000
-# 条目标题的后缀，解析器按它分派
-_SUFFIX = ".md"
-TEMPORARY_HTTP_STATUSES = (
+PAGE_SIZE = 50  # 单页拉取记录数上限
+MAX_ITEM_CHARS = 20_000  # 单条记录正文字符上限
+_SUFFIX = ".md"  # 生成条目的默认后缀
+TEMPORARY_HTTP_STATUSES = (  # 视为临时故障的 HTTP 状态码
     HTTPStatus.REQUEST_TIMEOUT,
     HTTPStatus.TOO_MANY_REQUESTS,
     HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -63,7 +43,7 @@ TEMPORARY_HTTP_STATUSES = (
     HTTPStatus.GATEWAY_TIMEOUT,
 )
 
-_SCHEMA: Mapping[str, Any] = {
+_SCHEMA: Mapping[str, Any] = {  # 平台来源配置校验结构
     "type": "object",
     "additionalProperties": False,
     "required": ["path"],
@@ -96,6 +76,10 @@ _SCHEMA: Mapping[str, Any] = {
 
 
 def _config(raw: Mapping[str, Any], key: str, fallback: str) -> str:
+    """读取配置项的字符串值，缺失或为空时返回默认值。
+
+    Args: raw, key, fallback。
+    """
     value = raw.get(key)
     return value if isinstance(value, str) and value else fallback
 
@@ -103,10 +87,7 @@ def _config(raw: Mapping[str, Any], key: str, fallback: str) -> str:
 def _rows(
     body: object, *, should_reject_cursor: bool = False
 ) -> list[Mapping[str, Any]]:
-    """从统一信封里把 `data.items` 摘出来。
-
-    ⚠ 认信封而不是认裸数组：本仓全服务同一套 `{code,message,data}`，
-    直接当数组读的话，第一次遇到分页响应就整个读不出来。
+    """从平台响应信封中提取记录列表。
 
     Args: body, should_reject_cursor。
     """
@@ -133,10 +114,7 @@ def _rows(
 
 
 def _rendered(row: Mapping[str, Any]) -> bytes:
-    """把一行摊成「字段：值」的文本。
-
-    ⚠ 摊成文本而不是存 JSON 原样：检索是对文本做的，而一段 JSON 里的花括号
-    与引号会把关键词匹配搅乱，向量那一路也学不到什么。
+    """将单条记录序列化为待检索的文本字节内容。
 
     Args: row。
     """
@@ -155,7 +133,7 @@ def _rendered(row: Mapping[str, Any]) -> bytes:
 
 @dataclass(frozen=True)
 class PlatformSource:
-    """按配置的路径分页拉记录。"""
+    """按配置路径从业务平台分页拉取记录的知识来源。"""
 
     client: httpx.AsyncClient
     headers: Mapping[str, str]
@@ -163,13 +141,13 @@ class PlatformSource:
     kind: str = PLATFORM_KIND
 
     def config_schema(self) -> Mapping[str, Any]:
-        """这一路要配什么。"""
+        """返回平台来源的配置校验结构。"""
         return _SCHEMA
 
     async def preview(
         self, config: PlatformSourceConfig
     ) -> PlatformSourcePreview:
-        """按同步的读取规则试读首行。Args: config。"""
+        """按配置试读平台接口的首条记录样例。Args: config。"""
         _check_preview_path(config.path)
         raw = config.model_dump()
         rows = await self._page(raw, 1, is_preview=True)
@@ -180,24 +158,23 @@ class PlatformSource:
     async def discover(
         self, config: Mapping[str, Any], cursor: str | None
     ) -> DiscoveredPage:
-        """拉一页记录，顺手把内容也带回来。
-
-        ⚠ 游标就是页码，存成字符串：不同来源的游标形态不同，收成整数就把
-        将来挡死在类型上。
+        """从指定页码游标分页拉取记录及内容。
 
         Args: config, cursor。
         """
         page = int(cursor) if cursor and cursor.isdigit() else 1
         rows = await self._page(config, page)
         items = tuple(_item(config, one) for one in rows)
-        # ⚠ 满页才认为还有下一页；不满即到底。用「空表即到底」判的话，
-        # 一次恰好返回空页的中间页会让同步提前收工
         more = str(page + 1) if len(rows) >= PAGE_SIZE else None
         return DiscoveredPage(items=items, cursor=more)
 
     async def _page(
         self, config: Mapping[str, Any], page: int, *, is_preview: bool = False
     ) -> list[Mapping[str, Any]]:
+        """请求指定页码的平台记录列表。
+
+        Args: config, page, is_preview。
+        """
         path = _config(config, "path", "")
         check_platform_source_path(path)
         params = {
@@ -231,7 +208,7 @@ class PlatformSource:
             ) from error
 
     async def _request_headers(self) -> dict[str, str]:
-        """长同步翻页期间续签即将到期的边缘身份头。"""
+        """生成请求头并在需要时刷新即将到期的身份凭证。"""
         base = dict(self.headers)
         if self.identity is None:
             return base
@@ -244,10 +221,7 @@ class PlatformSource:
             raise SourceUnavailable("来源暂时不可用，请稍后重新同步") from error
 
     async def fetch(self, config: Mapping[str, Any], ref: str) -> RawItem:
-        """这一路的内容在 `discover` 就带回来了，不再单独取。
-
-        ⚠ 抛而不是回空：走到这里说明编排把这一路当成了推送型来源，
-        而那时静默给空会让一份空文档进到库里、状态还是 ready。
+        """不支持单独拉取原件，调用时始终拒绝。
 
         Args: config, ref。
         """
@@ -256,7 +230,7 @@ class PlatformSource:
 
 
 def _check_preview_path(path: str) -> None:
-    """试读只访问业务平台的公开路径。Args: path。"""
+    """校验试读路径是否属于业务平台公开接口。Args: path。"""
     try:
         parsed = httpx.URL(path)
     except httpx.InvalidURL as error:
@@ -274,7 +248,7 @@ def _check_preview_path(path: str) -> None:
 def _sample(
     config: Mapping[str, Any], row: Mapping[str, Any]
 ) -> PlatformSourcePreviewSample:
-    """用同一标识与标题规则读取样例。Args: config, row。"""
+    """根据配置规则提取样例记录的标识与标题。Args: config, row。"""
     try:
         identity = _row_identity(config, row)
     except SourceReadFailed as error:
@@ -290,7 +264,7 @@ def _sample(
 
 
 def _item(config: Mapping[str, Any], row: Mapping[str, Any]) -> DiscoveredItem:
-    """一行记录摊成一个待摄取条目。
+    """将单条平台记录转换为待摄取条目。
 
     Args: config, row。
     """
@@ -299,7 +273,6 @@ def _item(config: Mapping[str, Any], row: Mapping[str, Any]) -> DiscoveredItem:
     content = _rendered(row)
     return DiscoveredItem(
         external_ref=identity,
-        # ⚠ 后缀必须带上：它是解析器分派的唯一判据，而这里的内容是纯文本
         title=f"{_title_of(title, identity)}{_SUFFIX}",
         media_type="text/markdown",
         byte_size=len(content),
@@ -308,29 +281,34 @@ def _item(config: Mapping[str, Any], row: Mapping[str, Any]) -> DiscoveredItem:
 
 
 def _row_identity(config: Mapping[str, Any], row: Mapping[str, Any]) -> str:
+    """按配置字段提取并校验记录标识。
+
+    Args: config, row。
+    """
     return _identity_of(row.get(_config(config, "id_field", "row_id")))
 
 
 def _configured_title(config: Mapping[str, Any], row: Mapping[str, Any]) -> str:
+    """按配置字段提取记录标题文本。
+
+    Args: config, row。
+    """
     field = _config(config, "title_field", "")
     value = row.get(field) if field else None
     return str(value) if value is not None else ""
 
 
 def _title_of(title: str, identity: str) -> str:
-    """标题字段那一格摊成一行、截到标题列放得下。
+    """生成单行且长度受限的条目标题，缺失时回退为记录标识。
 
-    ⚠ 截而不是拒：标题字段指到一列长描述上时，超长的那一条会让整页同步回滚，
-    而每次重试都一样失败——一条记录堵住整个来源。
-
-    Args: title（标题字段的原值）, identity（行标识，标题为空时顶上）。
+    Args: title, identity。
     """
     flat = " ".join(title.split()) or " ".join(identity.split())
     return flat[: TITLE_MAX_LENGTH - len(_SUFFIX)]
 
 
 def _identity_of(value: object) -> str:
-    """拒绝缺失或不能稳定辨识记录的行标识。Args: value。"""
+    """校验并返回非空且稳定的记录标识文本。Args: value。"""
     if isinstance(value, str) and value.strip():
         return value
     if isinstance(value, int) and not isinstance(value, bool):
@@ -351,7 +329,7 @@ def _reject_status(status: int) -> None:
 
 
 def rows_of(page: DiscoveredPage) -> Sequence[DiscoveredItem]:
-    """一页里的条目。给调用方一个不必知道内部形状的口子。
+    """返回分页结果中的全部条目。
 
     Args: page。
     """

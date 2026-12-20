@@ -1,8 +1,4 @@
-"""锁住通用 CRUD 的契约：分页与计数同口径、排序走白名单、**从不提交**。
-
-⚠ 这一层用 aiosqlite 跑（testing-standard-python.md §6.3 允许 L1 这么做）：
-它验的是 CRUD 自己的逻辑，不验方言相关的行为——那些归 L2 的真实 Postgres。
-"""
+"""验证通用 CRUD 契约：分页与计数同口径、排序白名单及不自动提交事务。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -19,11 +15,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 from lib.db import CrudBase, UuidPrimaryKeyMixin, make_declarative_base
 from lib.errors.base import ValidationFailed
 
-# SQLite 没有 schema 的概念，给空串让建表语句不带前缀
 Base = make_declarative_base("")
 
 
 class Note(Base, UuidPrimaryKeyMixin):  # type: ignore[misc]  # 声明基类由工厂动态造出，pyright 看不到它是类
+    """供 CRUD 契约测试使用的最小记录模型。"""
+
     __tablename__ = "notes"
 
     title: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -35,6 +32,7 @@ notes = CrudBase(Note)
 
 @pytest.fixture
 async def session() -> AsyncIterator[AsyncSession]:
+    """创建并销毁用于单测的异步数据库会话。"""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
@@ -45,6 +43,7 @@ async def session() -> AsyncIterator[AsyncSession]:
 
 
 async def seed(session: AsyncSession, *titles: str) -> list[Note]:
+    """向会话中写入指定标题的测试记录并刷新。Args: session, titles。"""
     rows = [Note(title=title) for title in titles]
     for row in rows:
         notes.add(session, row)
@@ -55,7 +54,7 @@ async def seed(session: AsyncSession, *titles: str) -> list[Note]:
 async def test_add_then_flush_gives_an_id_without_committing(
     session: AsyncSession,
 ) -> None:
-    # ⚠ 要 id 用 flush 不用 commit：提前提交会把一次逻辑操作切成两个事务
+    """验证新增后刷新可获得主键且保持事务未提交。Args: session。"""
     row = notes.add(session, Note(title="a"))
     await session.flush()
     assert isinstance(row.id, uuid.UUID)
@@ -65,6 +64,7 @@ async def test_add_then_flush_gives_an_id_without_committing(
 async def test_get_returns_the_row_by_primary_key(
     session: AsyncSession,
 ) -> None:
+    """验证按主键查询可返回对应记录。Args: session。"""
     [row] = await seed(session, "a")
     assert await notes.get(session, row.id) is row
 
@@ -72,10 +72,12 @@ async def test_get_returns_the_row_by_primary_key(
 async def test_get_returns_none_for_an_unknown_id(
     session: AsyncSession,
 ) -> None:
+    """验证查询不存在的主键时返回 None。Args: session。"""
     assert await notes.get(session, uuid.uuid4()) is None
 
 
 async def test_delete_removes_the_row(session: AsyncSession) -> None:
+    """验证删除操作可移除指定记录。Args: session。"""
     [row] = await seed(session, "a")
     await notes.delete(session, row)
     await session.flush()
@@ -85,15 +87,16 @@ async def test_delete_removes_the_row(session: AsyncSession) -> None:
 async def test_list_page_reports_the_total_of_the_whole_filter(
     session: AsyncSession,
 ) -> None:
+    """验证分页查询返回过滤后的总条数而非当前页条数。Args: session。"""
     await seed(session, "a", "b", "c")
     rows, total = await notes.list_page(
         session, statement=select(Note), offset=0, limit=2
     )
-    # ⚠ total 必须是过滤后的全量，不是本页条数——否则分页器只显示一页
     assert (len(rows), total) == (2, 3)
 
 
 async def test_list_page_offset_walks_the_rest(session: AsyncSession) -> None:
+    """验证分页偏移量能正确返回后续记录。Args: session。"""
     await seed(session, "a", "b", "c")
     rows, _ = await notes.list_page(
         session, statement=select(Note), offset=2, limit=2
@@ -104,12 +107,14 @@ async def test_list_page_offset_walks_the_rest(session: AsyncSession) -> None:
 async def test_count_ignores_order_by_so_it_can_reuse_the_statement(
     session: AsyncSession,
 ) -> None:
+    """验证计数查询忽略排序子句并可复用查询语句。Args: session。"""
     await seed(session, "a", "b")
     statement = select(Note).order_by(Note.title.desc())
     assert await notes.count(session, statement=statement) == 2
 
 
 async def test_apply_changes_assigns_each_named_field() -> None:
+    """验证字段更新辅助方法会按名称赋值。"""
     row = Note(title="a", body="x")
     notes.apply_changes(row, {"title": "b", "body": "y"})
     assert (row.title, row.body) == ("b", "y")
@@ -118,6 +123,7 @@ async def test_apply_changes_assigns_each_named_field() -> None:
 async def test_order_by_whitelist_falls_back_to_the_default(
     session: AsyncSession,
 ) -> None:
+    """验证未指定排序参数时回退到默认排序。Args: session。"""
     await seed(session, "b", "a")
     statement = notes.order_by_whitelist(
         select(Note), sort=None, allowed={}, default=(Note.title.asc(),)
@@ -129,6 +135,7 @@ async def test_order_by_whitelist_falls_back_to_the_default(
 async def test_order_by_whitelist_honours_the_minus_prefix(
     session: AsyncSession,
 ) -> None:
+    """验证排序白名单支持负号前缀表示降序。Args: session。"""
     await seed(session, "a", "b")
     statement = notes.order_by_whitelist(
         select(Note),
@@ -143,6 +150,7 @@ async def test_order_by_whitelist_honours_the_minus_prefix(
 async def test_order_by_whitelist_accepts_several_columns(
     session: AsyncSession,
 ) -> None:
+    """验证排序白名单支持多列组合排序。Args: session。"""
     await seed(session, "a", "b")
     statement = notes.order_by_whitelist(
         select(Note),
@@ -155,7 +163,7 @@ async def test_order_by_whitelist_accepts_several_columns(
 
 
 def test_order_by_whitelist_rejects_a_field_outside_the_list() -> None:
-    # ⚠ 白名单之外直接 400：它既是注入面，也是让人不小心对无索引列排序的入口
+    """验证排序字段不在白名单内时抛出校验错误。"""
     with pytest.raises(ValidationFailed) as caught:
         notes.order_by_whitelist(
             select(Note), sort="password", allowed={}, default=()

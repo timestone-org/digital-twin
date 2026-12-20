@@ -29,7 +29,10 @@ pytestmark = pytest.mark.requires_postgres
 
 
 def http_source(**overrides: object) -> dict[str, object]:
-    """完整的 HTTP 数据源入参。Args: overrides。"""
+    """构造完整的 HTTP 数据源请求体。
+
+    Args: overrides。
+    """
     body: dict[str, object] = source_body(
         protocol="http",
         endpoint="https://api.example.test/readings",
@@ -43,6 +46,10 @@ def http_source(**overrides: object) -> dict[str, object]:
 async def test_http_sources_and_multiple_points_share_the_collect_plan(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证 HTTP 数据源及其多点位在统一采集计划中按序呈现。
+
+    Args: app_client。
+    """
     response = await app_client.post(SOURCES, json=http_source())
     assert response.status_code == 201
     source = payload(response)
@@ -93,6 +100,10 @@ async def test_http_auth_secrets_only_leave_the_internal_plan(
     username: str | None,
     extra: dict[str, str],
 ) -> None:
+    """验证 HTTP 认证凭据不在公开接口泄露并仅在内部计划中返回。
+
+    Args: app_client, auth_type, username, extra。
+    """
     response = await app_client.post(
         SOURCES,
         json=http_source(
@@ -172,6 +183,10 @@ async def test_invalid_http_configuration_never_gets_saved_or_broadcast(
     collect_fakes: CollectFakes,
     overrides: dict[str, object],
 ) -> None:
+    """验证非法 HTTP 配置被拒绝且不落库或广播计划。
+
+    Args: app_client, collect_fakes, overrides。
+    """
     response = await app_client.post(SOURCES, json=http_source(**overrides))
     assert response.status_code == 400
     assert collect_fakes.plans.published == []
@@ -182,6 +197,10 @@ async def test_invalid_http_configuration_never_gets_saved_or_broadcast(
 async def test_http_patch_preserves_rotates_and_clears_the_encrypted_secret(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证 HTTP 数据源更新可保留、轮换和清除凭据并同步计划版本。
+
+    Args: app_client。
+    """
     source = payload(
         await app_client.post(
             SOURCES,
@@ -223,6 +242,10 @@ async def test_invalid_http_pointer_is_rejected_before_command_enqueue(
     collect_fakes: CollectFakes,
     address: str,
 ) -> None:
+    """验证非法 HTTP 点位地址在入队前即被拒绝。
+
+    Args: app_client, collect_fakes, address。
+    """
     source = payload(await app_client.post(SOURCES, json=http_source()))
     response = await app_client.post(
         POINTS,
@@ -238,6 +261,10 @@ async def test_invalid_http_pointer_is_rejected_before_command_enqueue(
 async def test_http_points_allow_root_and_escaped_pointer_tokens(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证 HTTP 点位支持根路径及转义后的地址标识。
+
+    Args: app_client。
+    """
     source = payload(await app_client.post(SOURCES, json=http_source()))
     points = await create_points(
         app_client,
@@ -252,6 +279,10 @@ async def test_http_read_only_field_actions_never_enqueue_writes_or_browse(
     app_client: httpx.AsyncClient,
     collect_fakes: CollectFakes,
 ) -> None:
+    """验证 HTTP 数据源拒绝浏览和写入动作且不发送指令。
+
+    Args: app_client, collect_fakes。
+    """
     source = payload(await app_client.post(SOURCES, json=http_source()))
     points = await create_points(
         app_client, source["id"], point_item(address="/value")
@@ -281,6 +312,10 @@ async def test_invalid_http_patch_keeps_the_stored_profile_and_plan(
     app_client: httpx.AsyncClient,
     collect_fakes: CollectFakes,
 ) -> None:
+    """验证非法 HTTP 更新不改变已存配置和计划且不泄露敏感值。
+
+    Args: app_client, collect_fakes。
+    """
     source = payload(await app_client.post(SOURCES, json=http_source()))
     before = payload(await app_client.get(PLAN, headers=service_headers()))
     collect_fakes.plans.published.clear()
@@ -301,6 +336,10 @@ async def test_http_pointer_patch_rejects_invalid_path_and_preserves_identity(
     app_client: httpx.AsyncClient,
     collect_fakes: CollectFakes,
 ) -> None:
+    """验证 HTTP 点位更新拒绝非法地址并在合法修改后保持点位键不变。
+
+    Args: app_client, collect_fakes。
+    """
     source = payload(await app_client.post(SOURCES, json=http_source()))
     batch = await create_points(
         app_client, source["id"], point_item(address="/value")
@@ -321,6 +360,10 @@ async def test_http_pointer_patch_rejects_invalid_path_and_preserves_identity(
 async def test_http_source_protocol_cannot_change_after_creation(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证 HTTP 数据源创建后禁止修改协议类型。
+
+    Args: app_client。
+    """
     source = payload(await app_client.post(SOURCES, json=http_source()))
     response = await app_client.patch(
         f"{SOURCES}/{source['id']}", json={"protocol": "opcua"}
@@ -338,6 +381,11 @@ async def test_http_probe_budget_contains_request_timeout_and_bus_reserve(
     request_timeout: str,
     expected_budget: float,
 ) -> None:
+    """验证 HTTP 连通性探测预算覆盖请求超时与预留余量。
+
+    Args: app_client, collect_fakes, monkeypatch, request_timeout,
+        expected_budget。
+    """
     monkeypatch.setattr(
         command_bus, "utcnow", lambda: datetime(2026, 1, 1, tzinfo=UTC)
     )
@@ -385,6 +433,10 @@ async def test_http_probe_errors_are_specific_and_do_not_echo_upstream_data(
     reason: str,
     expected_detail: str,
 ) -> None:
+    """验证 HTTP 探测失败返回明确提示且不回显上游响应正文。
+
+    Args: app_client, collect_fakes, reason, expected_detail。
+    """
     source = payload(await app_client.post(SOURCES, json=http_source()))
     collect_fakes.bus.replies[ACTION_READ] = {
         "status": "error",

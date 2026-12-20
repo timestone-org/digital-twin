@@ -1,4 +1,4 @@
-"""工作流助手独立模型用途的真库契约。"""
+"""验证工作流助手与平台嵌入独立模型用途的契约。"""
 
 import httpx
 import pytest
@@ -13,6 +13,7 @@ llm_context = api.llm_context
 async def test_workflow_assignment_is_independent_of_chat(
     llm_context: AppContext,
 ) -> None:
+    """验证工作流用途分配独立于对话用途。Args: llm_context。"""
     client = llm_context.client
     listed = api.data_of(await client.get(api.PURPOSES))
     workflow = next(
@@ -49,6 +50,7 @@ async def test_workflow_assignment_is_independent_of_chat(
 async def test_workflow_rejects_embedding_models(
     llm_context: AppContext,
 ) -> None:
+    """验证工作流用途拒绝分配嵌入模型。Args: llm_context。"""
     client = llm_context.client
     provider = await api._create(client)
     response = await client.put(
@@ -61,6 +63,7 @@ async def test_workflow_rejects_embedding_models(
 async def test_platform_embedding_assignment_is_independent_and_rejects_chat(
     llm_context: AppContext,
 ) -> None:
+    """验证平台嵌入用途独立且拒绝对话模型。Args: llm_context。"""
     client = llm_context.client
     listed = api.data_of(await client.get(api.PURPOSES))
     target = next(

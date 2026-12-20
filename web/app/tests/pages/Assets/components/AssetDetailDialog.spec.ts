@@ -1,4 +1,4 @@
-/** @fileoverview 素材详情：改了名没存时点页脚「关闭」要先问，页脚也给一个看得见的保存键。 */
+/** @fileoverview 素材详情弹窗测试用例，覆盖未保存改名拦截、保存与模型特效事件转发。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,6 +12,7 @@ vi.mock('@dt/ui', async () => ({
   useConfirm: () => ({ ask: confirmAsk }),
 }))
 
+// 示例图标素材数据
 const ASSET: Asset = {
   id: 'a1',
   ref: 'asset:a1',
@@ -30,12 +31,17 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/**
+ * 按按钮可见文本查找页面中的按钮元素。
+ * @param text 目标按钮文本
+ */
 function buttonByText(text: string): HTMLElement | undefined {
   return [...document.body.querySelectorAll('button')].find(
     (one) => (one.textContent ?? '').trim() === text,
   )
 }
 
+/** 挂载素材详情弹窗并制造未保存的名称修改状态。 */
 async function renderDirty() {
   const wrapper = mount(AssetDetailDialog, {
     props: {
@@ -56,7 +62,9 @@ async function renderDirty() {
   return wrapper
 }
 
+/** 验证素材详情弹窗在未保存改名及事件转发场景下的行为。 */
 describe('AssetDetailDialog 的未存改名', () => {
+  /** 验证取消放弃修改时关闭弹窗会被阻止。 */
   it('点关闭先问；不放弃就不关', async () => {
     confirmAsk.mockResolvedValue(false)
     const wrapper = await renderDirty()
@@ -67,6 +75,7 @@ describe('AssetDetailDialog 的未存改名', () => {
     wrapper.unmount()
   })
 
+  /** 验证点击页脚保存按钮会发出改名事件。 */
   it('页脚给出保存键，点了发改名', async () => {
     const wrapper = await renderDirty()
     buttonByText('保存名称')?.click()
@@ -75,6 +84,7 @@ describe('AssetDetailDialog 的未存改名', () => {
     wrapper.unmount()
   })
 
+  /** 验证刷新同标识素材数据时未保存的新名称得以保留。 */
   it('轮询换上同 id 的新对象时，没存的新名字留着', async () => {
     const wrapper = await renderDirty()
     await wrapper.setProps({ asset: { ...ASSET, variants: [] } })
@@ -86,6 +96,7 @@ describe('AssetDetailDialog 的未存改名', () => {
     wrapper.unmount()
   })
 
+  /** 验证弹窗向父级转发模型特效的新建与编辑事件。 */
   it('向父级转发模型特效的 createEffect 与 editEffect 切换事件', async () => {
     const modelAsset: Asset = { ...ASSET, kind: 'model', name: '冷水机.glb' }
     const wrapper = mount(AssetDetailDialog, {

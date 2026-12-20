@@ -1,7 +1,4 @@
-/**
- * @fileoverview 守锚点层的契约：只建可见锚点、读数取不到时显示占位符而不是空白、
- * 标签文本只走 textContent（不给注入留口子）、dispose 连 CSS2D 的 DOM 一起带走。
- */
+/** @fileoverview 锚点层的构建、读数格式化与告警态、安全文本渲染、缩放与资源释放契约。 */
 import type {
   TwinAnchor,
   TwinVisibilityRule,
@@ -16,6 +13,7 @@ import { AnchorLayer } from '../src/anchorLayer'
 let hosts: HTMLElement[] = []
 let layers: AnchorLayer[] = []
 
+/** 创建挂载锚点层样式变量的测试宿主元素。 */
 function host(): HTMLElement {
   const element = document.createElement('div')
   element.style.setProperty('--accent-primary', '#00cefc')
@@ -24,6 +22,10 @@ function host(): HTMLElement {
   return element
 }
 
+/**
+ * 创建并登记待清理的锚点层实例。
+ * @param element 宿主 DOM 元素，无宿主时传 null
+ */
 function layerOn(element: HTMLElement | null): AnchorLayer {
   const layer = new AnchorLayer(element)
   layers.push(layer)
@@ -38,6 +40,10 @@ afterEach(() => {
   hosts = []
 })
 
+/**
+ * 构造测试用锚点配置对象。
+ * @param overrides 需要覆盖的锚点属性
+ */
 function anchor(overrides: Partial<TwinAnchor> = {}): TwinAnchor {
   return {
     id: 'a1',
@@ -51,11 +57,18 @@ function anchor(overrides: Partial<TwinAnchor> = {}): TwinAnchor {
   }
 }
 
-/** 只置基线显隐的一份规则；距离那几条不在本层的关注范围里。 */
+/**
+ * 构造仅设置基础显隐开关的规则对象。
+ * @param visible 是否可见
+ */
 function visibility(visible: boolean): TwinVisibilityRule {
   return { visible, hideBelow: null, hideAbove: null, fade: null }
 }
 
+/**
+ * 提取锚点层中全部标签节点的文本内容。
+ * @param layer 锚点层实例
+ */
 function labelTexts(layer: AnchorLayer): string[] {
   return layer.group.children
     .filter(
@@ -65,7 +78,9 @@ function labelTexts(layer: AnchorLayer): string[] {
     .map((child) => child.element.textContent ?? '')
 }
 
+/** 验证锚点绑定部件详情入口时的交互与告警状态联动。 */
 describe('部件读数入口', () => {
+  /** 验证目标存在时入口可点击、异常值触发与恢复告警且重建后解绑旧入口。 */
   it('目标存在时可点，异常读数恢复后解除强调，重建时移除旧入口', () => {
     const layer = layerOn(host())
     const open = vi.fn()
@@ -87,6 +102,7 @@ describe('部件读数入口', () => {
     expect(open).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证数值、布尔及大小写无关字符串读数都能正确触发和解除告警。 */
   it('数值、布尔与大小写不敏感字符串读数均可触发并解除锚点告警', () => {
     const layer = layerOn(host())
     layer.build([
@@ -96,6 +112,7 @@ describe('部件读数入口', () => {
       anchor({ id: 'a-bool-num', name: '故障信号', alertValue: '1' }),
       anchor({ id: 'a-str', name: '状态', alertValue: 'ALARM' }),
     ])
+    /** 获取当前锚点层中的全部标签内层徽章元素。 */
     const badges = (): HTMLElement[] =>
       layer.group.children
         .filter((child): child is CSS2DObject => child instanceof CSS2DObject)
@@ -133,7 +150,9 @@ describe('部件读数入口', () => {
   })
 })
 
+/** 验证锚点对象的创建、坐标定位、配色与重建清理。 */
 describe('建锚点', () => {
+  /** 验证每个可见锚点会创建标记点与标签两个对象。 */
   it('每个可见锚点建一个小球加一张标签', () => {
     const layer = layerOn(host())
 
@@ -142,6 +161,7 @@ describe('建锚点', () => {
     expect(layer.group.children).toHaveLength(4)
   })
 
+  /** 验证不可见锚点不会创建任何场景对象。 */
   it('不可见的锚点一个对象都不建', () => {
     const layer = layerOn(host())
 
@@ -150,6 +170,7 @@ describe('建锚点', () => {
     expect(layer.group.children).toHaveLength(0)
   })
 
+  /** 验证标记点位于锚点指定的世界坐标。 */
   it('小球落在锚点的世界坐标上', () => {
     const layer = layerOn(host())
 
@@ -161,6 +182,7 @@ describe('建锚点', () => {
     expect(dot?.position.toArray()).toEqual([1, 2, 3])
   })
 
+  /** 验证标记点优先读取主题强调色并在无宿主时使用兜底色。 */
   it('小球取 token 色，宿主拿不到 token 时用装饰兜底色', () => {
     const themed = layerOn(host())
     const bare = layerOn(null)
@@ -178,6 +200,7 @@ describe('建锚点', () => {
     ).toBe('00cefc')
   })
 
+  /** 验证重建锚点层时先清理旧对象并释放其材质。 */
   it('重建时先清干净，旧锚点的材质随之释放', () => {
     const layer = layerOn(host())
     layer.build([anchor(), anchor({ id: 'a2' })])
@@ -194,7 +217,9 @@ describe('建锚点', () => {
   })
 })
 
+/** 验证锚点读数格式化、占位符、安全转义与状态标识。 */
 describe('读数', () => {
+  /** 验证无读数时展示缺测占位符。 */
   it('没有值时显示占位符，不留空白', () => {
     const layer = layerOn(host())
 
@@ -203,6 +228,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['出口温度—'])
   })
 
+  /** 验证注入读数后按配置的小数位与单位输出。 */
   it('注入值后按小数位与单位成文', () => {
     const layer = layerOn(host())
     layer.build([anchor()])
@@ -212,7 +238,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['出口温度36.5 ℃'])
   })
 
-  // ⚠ 前缀拼进强调色的读数里，会和锚点名连成一串「罐顶罐温 26.5 ℃」
+  /** 验证标签名称、前缀与读数分为独立节点渲染。 */
   it('读数前缀单独成一节，不混进强调色的读数里', () => {
     const layer = layerOn(host())
     layer.build([anchor({ name: '罐顶', label: '罐温' })])
@@ -223,13 +249,13 @@ describe('读数', () => {
       (child): child is THREE.Object3D & { element: HTMLElement } =>
         'element' in child,
     )?.element
-    // ⚠ CSS2D 渲染器逐帧改根元素的 display：排版必须挂在里层，否则 gap 被冲掉
     const row = element?.firstElementChild
     expect(row instanceof HTMLElement && row.style.display).toBe('flex')
     const parts = [...(row?.children ?? [])].map((child) => child.textContent)
     expect(parts).toEqual(['罐顶', '罐温', '26.5 ℃'])
   })
 
+  /** 验证所有文本字段为空时仍显示占位符。 */
   it('有值但拼不出任何文本时也给占位符，不留空白', () => {
     const layer = layerOn(host())
     layer.build([anchor({ name: '', label: '', unit: '', decimals: null })])
@@ -239,6 +265,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['—'])
   })
 
+  /** 验证新批次未包含该锚点时恢复显示占位符。 */
   it('这一批没带这个锚点时退回占位符', () => {
     const layer = layerOn(host())
     layer.build([anchor()])
@@ -249,6 +276,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['出口温度—'])
   })
 
+  /** 验证锚点名称与单位按纯文本渲染而不解析 HTML 标记。 */
   it('锚点名与单位只进 textContent，标记不会被当成 HTML', () => {
     const layer = layerOn(host())
 
@@ -263,6 +291,7 @@ describe('读数', () => {
     expect(label?.element.textContent).toContain('<img src=x onerror=alert(1)>')
   })
 
+  /** 验证重建锚点后旧读数不会串用到新锚点。 */
   it('重建之前注入的值不会串到新锚点上', () => {
     const layer = layerOn(host())
     layer.build([anchor()])
@@ -273,6 +302,7 @@ describe('读数', () => {
     expect(labelTexts(layer)).toEqual(['回水温度—'])
   })
 
+  /** 验证 pending、error 或空读数显示占位符且不误触发告警。 */
   it('绑定 pending、error 或空读数时显示占位符且不残留单位、不误触发告警', () => {
     const layer = layerOn(host())
     layer.build([
@@ -304,6 +334,7 @@ describe('读数', () => {
     )
   })
 
+  /** 验证陈旧读数保留末次文本并显示陈旧标识，恢复新鲜后清除。 */
   it('陈旧读数保留最后已知文本并标 data-stale 与虚线边框，恢复新鲜后清除', () => {
     const layer = layerOn(host())
     const open = vi.fn()
@@ -349,7 +380,9 @@ describe('读数', () => {
   })
 })
 
+/** 验证锚点标记缩放、标签抬高与销毁安全。 */
 describe('尺寸与释放', () => {
+  /** 验证标记点尺寸随场景体量缩放并受上下限约束。 */
   it('小球尺寸跟模型体量走，并按上下限夹取', () => {
     const layer = layerOn(host())
     layer.build([anchor()])
@@ -360,6 +393,7 @@ describe('尺寸与释放', () => {
     expect(dot.scale.x).toBeCloseTo(0.6, 6)
   })
 
+  /** 验证体量数值无效时使用默认缩放下限。 */
   it('体量取不到时按 1 算，落到半径下限', () => {
     const layer = layerOn(host())
     layer.build([anchor()])
@@ -370,6 +404,7 @@ describe('尺寸与释放', () => {
     expect(dot.scale.x).toBeCloseTo(0.02, 6)
   })
 
+  /** 验证标签高度随标记点尺寸同步抬高。 */
   it('标签跟着小球抬高，不压在球上', () => {
     const layer = layerOn(host())
     layer.build([anchor()])
@@ -380,6 +415,7 @@ describe('尺寸与释放', () => {
     expect(label?.position.y).toBeCloseTo(3.32, 2)
   })
 
+  /** 验证销毁时释放几何材质并从文档移除标签 DOM。 */
   it('释放时几何与材质逐个 dispose，标签的 DOM 一并摘走', () => {
     const layer = layerOn(host())
     layer.build([anchor()])
@@ -399,6 +435,7 @@ describe('尺寸与释放', () => {
     expect(layer.group.children).toHaveLength(0)
   })
 
+  /** 验证空锚点层销毁时不会抛错。 */
   it('没有锚点时释放不抛错', () => {
     const layer = layerOn(host())
 
@@ -407,6 +444,7 @@ describe('尺寸与释放', () => {
     }).not.toThrow()
   })
 
+  /** 验证空锚点层注入读数时不会抛错。 */
   it('没有锚点时注入值不抛错', () => {
     const layer = layerOn(host())
     const values: TwinAnchorValues = { a1: { value: 1 } }

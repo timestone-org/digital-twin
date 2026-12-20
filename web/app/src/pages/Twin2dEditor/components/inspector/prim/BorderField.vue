@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一格边框：线宽、线型四档、颜色，加四条边各自画不画。
- * `box` 的边框与变体补丁里的同名格共用它。
- *
- * ⚠ 线宽 0 与线型 `none` 是**两条**「看不见边框」的路，都留着：前者是「先不画，
- *   宽度回头再调」，后者是「这一档就是无边框」，而变体补丁按键覆盖，两者覆盖出来的
- *   结果不同。摆一句说明，免得用户以为其中一条坏了。
- * ⚠ 四条边默认全画：全不勾等于没有边框，那时给一行说明——不给的话画面上「边框配了
- *   没反应」，而每一格取值单看都对。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 边框配置字段，支持设置线宽、线型、边框颜色以及四条边的显示开关。
  */
 import { TWIN_2D_BORDER_STYLES } from '@dt/twin2d'
 import type { Twin2dBorder, Twin2dBorderStyle } from '@dt/twin2d'
@@ -21,18 +13,19 @@ const props = defineProps<{ modelValue: Twin2dBorder; label?: string }>()
 
 const emit = defineEmits<{ 'update:modelValue': [Twin2dBorder]; blur: [] }>()
 
-/** 与 `colorOr` 的兜底同一档。 */
+// 默认继承边框色
 const INHERITED_COLOR = 'currentColor'
 
-/** 线宽不许为负；0 是有意义的一档（先不画）。 */
+// 边框线宽输入范围
 const WIDTH_RANGE = { min: 0, step: 0.5 }
 
-/** 一条边都不画时的说明。 */
+// 未选择任何边框边时的提示
 const NO_SIDE = '未选择边框位置，边框将不显示。'
 
-/** 宽度为 0 时的说明。 */
+// 线宽为零时的提示
 const NO_WIDTH = '线宽为 0 时不显示边框。如需移除边框，请将线型设为「无」。'
 
+// 边框线型标签映射
 const STYLE_LABELS: Readonly<Record<Twin2dBorderStyle, string>> = {
   solid: '实线',
   dashed: '虚线',
@@ -40,7 +33,7 @@ const STYLE_LABELS: Readonly<Record<Twin2dBorderStyle, string>> = {
   none: '无',
 }
 
-/** 四条边的次序与 CSS 一致：上 / 右 / 下 / 左。 */
+// 四条边框位置配置项
 const SIDE_CELLS = [
   { key: 'top', label: '上' },
   { key: 'right', label: '右' },
@@ -51,6 +44,7 @@ const SIDE_CELLS = [
   label: string
 }[]
 
+// 边框线型下拉选项
 const STYLE_OPTIONS = TWIN_2D_BORDER_STYLES.map((value) => ({
   value,
   label: STYLE_LABELS[value],
@@ -66,19 +60,27 @@ const noSide = computed(
     !sides.value.left,
 )
 
+/**
+ * 向外发送更新后的边框配置。
+ * @param patch 要更新的边框字段
+ */
 function write(patch: Partial<Twin2dBorder>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 切换边框线型。
+ * @param next 目标线型取值
+ */
 function writeStyle(next: string): void {
   const style = TWIN_2D_BORDER_STYLES.find((item) => item === next)
   if (style !== undefined) write({ style })
 }
 
 /**
- * 一条边画不画。
- * @param key 哪一条边
- * @param on 画不画
+ * 切换指定方向的边框显示状态。
+ * @param key 边框方向键名
+ * @param on 是否显示该边
  */
 function writeSide(key: keyof Twin2dBorder['sides'], on: boolean): void {
   write({ sides: { ...sides.value, [key]: on } })

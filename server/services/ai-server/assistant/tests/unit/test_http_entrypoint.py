@@ -1,4 +1,4 @@
-"""AI 镜像只有一个可启动入口，在线角色按模块装配。"""
+"""验证统一 AI 服务进程入口唯一性及单监听端口装配两项功能的契约。"""
 
 from importlib.util import find_spec
 from unittest.mock import Mock
@@ -13,6 +13,7 @@ from knowledge_server.settings import Settings as KnowledgeSettings
 
 
 def test_only_the_unified_service_has_a_process_entry() -> None:
+    """验证仅统一服务包提供可执行进程入口。"""
     assert find_spec("ai_server.__main__") is not None
     assert find_spec("ai_assistant.__main__") is None
     assert find_spec("knowledge_server.__main__") is None
@@ -21,6 +22,7 @@ def test_only_the_unified_service_has_a_process_entry() -> None:
 def test_http_entrypoint_installs_both_features_on_a_single_listener(
     monkeypatch: pytest.MonkeyPatch, settings: AssistantSettings
 ) -> None:
+    """验证入口在同一监听端口装配两项功能。Args: monkeypatch, settings。"""
     runtime = Settings(assistant_enabled=True, knowledge_enabled=True)
     knowledge = Mock(spec=KnowledgeSettings)
     tuned_assistant = Mock(spec=AssistantSettings)

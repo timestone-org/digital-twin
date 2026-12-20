@@ -1,4 +1,4 @@
-"""本模块全部表的声明基类，绑定 `platform` schema（ADR-0003 写独占）。"""
+"""模型供应商表的声明基类，绑定所属数据库 schema。"""
 
 from ai_server.catalog_settings import DB_SCHEMA
 from lib.db import make_declarative_base

@@ -6,6 +6,12 @@ import { POINT } from '@/testing/knowledgeLive'
 
 afterEach(() => vi.restoreAllMocks())
 
+/**
+ * 构造一页模拟点位分页响应。
+ * @param count 当前页条数
+ * @param total 声明的总条数
+ * @param offset 点位编号起始偏移
+ */
 function pageOf(count: number, total: number, offset = 0) {
   return {
     items: Array.from({ length: count }, (_, index) => ({
@@ -19,6 +25,7 @@ function pageOf(count: number, total: number, offset = 0) {
   }
 }
 
+/** 验证多页数据按总数完整翻页取回。 */
 it('总数 250 翻三页取完', async () => {
   const list = vi
     .spyOn(collect, 'listPoints')
@@ -35,6 +42,7 @@ it('总数 250 翻三页取完', async () => {
   })
 })
 
+/** 验证返回空页时立即停止翻页。 */
 it('取到空页就停，不会因为总数对不上一直翻', async () => {
   const list = vi
     .spyOn(collect, 'listPoints')
@@ -44,6 +52,7 @@ it('取到空页就停，不会因为总数对不上一直翻', async () => {
   expect(list).toHaveBeenCalledTimes(2)
 })
 
+/** 验证信号中止后不再请求后续页。 */
 it('中止之后不再取下一页', async () => {
   const controller = new AbortController()
   const list = vi.spyOn(collect, 'listPoints').mockImplementation(() => {

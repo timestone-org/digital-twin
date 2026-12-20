@@ -1,4 +1,4 @@
-"""读取标准技能包与元数据；限制文件大小并拒绝越界资源。"""
+"""加载并校验标准技能包元数据、正文与包内文本资源。"""
 
 from pathlib import Path
 
@@ -13,14 +13,14 @@ from llmcore.skills.schemas import (
     SkillMetadata,
 )
 
-MAX_SKILL_BYTES = 96_000
-MAX_SKILL_CHARS = 16_000
-MAX_RESOURCE_BYTES = 256_000
-MAX_RESOURCE_FILES = 256
+MAX_SKILL_BYTES = 96_000  # 技能入口文件字节上限
+MAX_SKILL_CHARS = 16_000  # 技能指令正文字符上限
+MAX_RESOURCE_BYTES = 256_000  # 单个资源文件字节上限
+MAX_RESOURCE_FILES = 256  # 单个技能资源文件数上限
 
 
 def read_text(path: Path, limit: int) -> str:
-    """有界读取 UTF-8 文件。Args: path, limit。"""
+    """按字节上限读取 UTF-8 文本文件。Args: path, limit。"""
     with path.open("rb") as stream:
         body = stream.read(limit + 1)
     if len(body) > limit:
@@ -31,7 +31,7 @@ def read_text(path: Path, limit: int) -> str:
 def read_skill(
     directory: Path, integration: SkillIntegration | None
 ) -> SkillManifest:
-    """读取一个技能的元数据与正文。Args: directory, integration。"""
+    """读取并校验单个技能包的元数据与正文。Args: directory, integration。"""
     path = directory / "SKILL.md"
     if (
         "SKILL.md" not in {entry.name for entry in directory.iterdir()}
@@ -75,7 +75,7 @@ def read_skill(
 
 
 def resource_names(directory: Path) -> tuple[str, ...]:
-    """列出有界资源索引，保持确定顺序。Args: directory。"""
+    """列出技能目录下的合规资源相对路径。Args: directory。"""
     names: list[str] = []
     for parent, folders, files in directory.walk():
         folders[:] = [name for name in folders if _is_resource_name(name)]
@@ -95,6 +95,7 @@ def resource_names(directory: Path) -> tuple[str, ...]:
 
 
 def _is_resource_name(name: str) -> bool:
+    """判断文件或目录名是否属于可索引技能资源。Args: name。"""
     return not (
         name.startswith(".")
         or name.endswith(".pyc")
@@ -103,7 +104,7 @@ def _is_resource_name(name: str) -> bool:
 
 
 def read_resource(skill: SkillManifest, relative: str) -> str:
-    """读取技能内声明的文本资源。Args: skill, relative。"""
+    """读取技能包内已声明的文本资源内容。Args: skill, relative。"""
     if relative not in skill.resources:
         raise ValueError(
             "资源不存在，请使用 skills.load 返回的 resources 相对路径"

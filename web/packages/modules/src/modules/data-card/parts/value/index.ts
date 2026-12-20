@@ -1,7 +1,5 @@
 /**
- * @fileoverview 读数部件：这一格的主读数 + 单位。卡片上最常摆的那一件。
- * ⚠ 单位与小数位取**格级口径**，不在这里重配：同一格里三个部件读同一个值却显示成
- * 三种小数位，是用户第一眼就会当成 bug 的那种不一致（`CardCellFormat`）。
+ * @fileoverview 读数部件清单，用于在数据卡片中配置并展示数据格的主读数与单位。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 

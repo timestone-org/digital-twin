@@ -16,7 +16,7 @@ defineEmits<{
   edit: [source: KnowledgeSource]
   detach: [source: KnowledgeSource]
 }>()
-/** 来源种类的中文说法；认不出的种类原样显示，免得新种类在界面上整行消失。 */
+// 来源类型显示文案
 const KIND_LABELS: Readonly<Record<string, string>> = {
   upload: '文件上传 · 传文档时自动摄取',
   platform: '平台接口 · 按路径分页拉取',

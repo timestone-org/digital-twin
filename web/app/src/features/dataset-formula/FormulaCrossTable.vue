@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 工具箱里「其他台账的列」那一栏：选一张表，点它的列插入
- * `{表code.列key}`。
- *
- * ⚠ 可跨表引用的名单来自函数目录（`catalog.tables`），列则要再取一次那张表的
- * 列定义——目录只给 code 与名称。
- * ⚠ 这一栏取数失败**只丢跨表引用**，其余照常：编辑器不因此瘸腿，更不弹错
- * （docs/DATASET_DESIGN.md §7.13）。
+ * @fileoverview 公式编辑器中的跨台账列引用栏，支持选择来源台账并插入列引用片段。
  */
 import { computed, onUnmounted, ref } from 'vue'
 import type {
@@ -25,23 +19,26 @@ const props = defineProps<{ tables?: readonly DatasetFormulaTable[] }>()
 
 const emit = defineEmits<{ insert: [payload: InsertPayload] }>()
 
-/** 后端一次最多给这么多张台账；台账是业务级别的量，一页足够。 */
-const TABLE_PAGE_SIZE = 200
+const TABLE_PAGE_SIZE = 200 // 单次拉取台账清单的页大小
 
 const picked = ref('')
 const selected = ref<DatasetTableSummary | null>(null)
 const columns = ref<DatasetColumn[]>([])
 const loading = ref(false)
-/** 取不到列时的一句实话，不是错误弹窗。 */
 const failure = ref('')
 const raced = useRacedFetch()
-/** code → id 的换算表；整份台账清单只在头一次或认不出时取。 */
 let idsByCode: Map<string, string> | null = null
 
 const options = computed(() =>
   (props.tables ?? []).map((one) => ({ value: one.code, label: one.name })),
 )
 
+/**
+ * 按关键字与页码读取可选台账列表。
+ * @param q 搜索关键字
+ * @param page 页码
+ * @param signal 请求取消信号
+ */
 function readTables(q: string, page: number, signal: AbortSignal) {
   return dataset.listDatasetTables(
     { q: q || undefined, page, size: 20 },
@@ -49,6 +46,10 @@ function readTables(q: string, page: number, signal: AbortSignal) {
   )
 }
 
+/**
+ * 将台账摘要列表转换为下拉选项。
+ * @param tables 台账摘要列表
+ */
 function tableOptions(tables: DatasetTableSummary[]) {
   return tables.map(({ id, name, code }) => ({
     value: id,
@@ -56,14 +57,18 @@ function tableOptions(tables: DatasetTableSummary[]) {
   }))
 }
 
+/**
+ * 选中来源台账并加载其列定义。
+ * @param table 选中的台账摘要
+ */
 function selectTable(table: DatasetTableSummary): void {
   selected.value = table
   readColumns(table.code, () => Promise.resolve(table.id))
 }
 
 /**
- * 取一份 code → id 换算表。
- * @param signal 被顶掉或关窗时中止
+ * 读取台账编码到标识的映射表。
+ * @param signal 请求取消信号
  */
 async function loadIds(signal: AbortSignal): Promise<Map<string, string>> {
   const page = await dataset.listDatasetTables(
@@ -75,10 +80,9 @@ async function loadIds(signal: AbortSignal): Promise<Map<string, string>> {
 }
 
 /**
- * code → id。目录只给 code，取列定义要 id。缓存里认不出就重取一次清单：
- * 那张表可能是打开编辑器之后才建的。
+ * 根据台账编码查询对应的台账标识。
  * @param code 台账编码
- * @param signal 被顶掉或关窗时中止
+ * @param signal 请求取消信号
  */
 async function idOf(code: string, signal: AbortSignal): Promise<string | null> {
   const cached = idsByCode?.get(code)
@@ -86,10 +90,19 @@ async function idOf(code: string, signal: AbortSignal): Promise<string | null> {
   return (await loadIds(signal)).get(code) ?? null
 }
 
+/**
+ * 处理按编码选择来源台账并触发列加载。
+ * @param code 台账编码
+ */
 function onPick(code: string): void {
   readColumns(code, (signal) => idOf(code, signal))
 }
 
+/**
+ * 加载指定台账的列定义并更新界面状态。
+ * @param code 台账编码
+ * @param loadId 获取台账标识的异步函数
+ */
 function readColumns(
   code: string,
   loadId: (signal: AbortSignal) => Promise<string | null>,
@@ -119,9 +132,12 @@ function readColumns(
   )
 }
 
-// 弹窗关掉时作废在飞的那一次：它回来照样写状态，而那份状态已经没人看了
 onUnmounted(() => raced.cancel())
 
+/**
+ * 向父级发送跨表列引用插入载荷。
+ * @param column 目标数据列
+ */
 function insert(column: DatasetColumn): void {
   const snippet = externalRef(picked.value, column.key)
   emit('insert', { snippet, caret: snippet.length })
@@ -200,7 +216,6 @@ function insert(column: DatasetColumn): void {
     color 0.15s ease;
 }
 
-/* 跨表引用换个色：它读的不是本表的数，混着看会误判口径 */
 .ftb-chip--ext {
   border-color: rgba(var(--state-warning-rgb), 0.35);
   background: rgba(var(--state-warning-rgb), 0.05);

@@ -1,6 +1,4 @@
-/**
- * @fileoverview 契约：模型供应商、用途分配与订阅凭据 API 统一走 platform 前缀。
- */
+/** @fileoverview 模型供应商、用途分配与订阅凭据接口契约测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
@@ -21,7 +19,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 模型供应商目录与探测接口测试。 */
 describe('模型供应商目录与探测 API', () => {
+  /** 验证供应商增删改查与探测请求的路径及前缀。 */
   it('列表、创建、更新、删除与探测均携带 platform 前缀与正确动作路径', async () => {
     const controller = new AbortController()
     await llmProviders.listKinds(controller.signal)
@@ -97,7 +97,9 @@ describe('模型供应商目录与探测 API', () => {
   })
 })
 
+/** 用途分配与订阅账号凭据接口测试。 */
 describe('用途分配与订阅账号凭据 API', () => {
+  /** 验证用途读写清理与设备码登录流程的请求契约。 */
   it('用途读写清理与设备码登录三步使用约定路径与幂等键', async () => {
     const controller = new AbortController()
     await llmProviders.listPurposes(controller.signal)
@@ -173,6 +175,7 @@ describe('用途分配与订阅账号凭据 API', () => {
     )
   })
 
+  /** 验证点位嵌入状态查询与重建的请求契约。 */
   it('点位智能搜索嵌入状态查询与重建均携带 platform 前缀与幂等键', async () => {
     const controller = new AbortController()
     await llmProviders.readPointEmbeddingStatus(controller.signal)

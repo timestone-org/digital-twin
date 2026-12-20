@@ -5,6 +5,11 @@ import { createSpeechActivity } from '@/features/speech/speechActivity'
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
+/**
+ * 生成指定振幅与直流偏移的测试音频帧。
+ * @param amplitude 交变信号振幅。
+ * @param offset 直流偏移量。
+ */
 function pcm(amplitude: number, offset = 0): ArrayBuffer {
   const samples = new Int16Array(960)
   for (let index = 0; index < samples.length; index += 1) {
@@ -13,6 +18,7 @@ function pcm(amplitude: number, offset = 0): ArrayBuffer {
   return samples.buffer
 }
 
+/** 验证低能量背景音不触发语音检测并在超时后结束。 */
 it.each([0, 499])('低能量背景 %i 不触发说话，8 秒结束', (amplitude) => {
   const ended = vi.fn()
   const activity = createSpeechActivity(ended)
@@ -23,6 +29,7 @@ it.each([0, 499])('低能量背景 %i 不触发说话，8 秒结束', (amplitude
   expect(vi.getTimerCount()).toBe(0)
 })
 
+/** 验证忽略直流偏移并正确检测叠加的有效声音。 */
 it('直流偏移不算声音，叠加实际声音仍可检测', () => {
   const ended = vi.fn()
   const activity = createSpeechActivity(ended)
@@ -36,6 +43,7 @@ it('直流偏移不算声音，叠加实际声音仍可检测', () => {
   expect(ended).toHaveBeenCalledExactlyOnceWith('silence')
 })
 
+/** 验证孤立噪声间的静音会重置连续说话判断。 */
 it('孤立响声之间的静音会清空连续声音时长', () => {
   const ended = vi.fn()
   const activity = createSpeechActivity(ended)
@@ -46,6 +54,7 @@ it('孤立响声之间的静音会清空连续声音时长', () => {
   expect(ended).toHaveBeenCalledExactlyOnceWith('no-speech')
 })
 
+/** 验证释放后迟到音频不会重新触发计时器或回调。 */
 it('释放后迟到音频不再建计时器或回调', () => {
   const ended = vi.fn()
   const activity = createSpeechActivity(ended)

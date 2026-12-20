@@ -1,9 +1,4 @@
-"""对话的检索范围，打真库：会话面读写它，工具层照它硬过滤（ADR-0044）。
-
-**三个工具的越界拦截是这一条的验收点**：列库只列范围内的，检索与看整块越界即抛。
-`kb.read_chunk` 那一道尤其要在真库上验——它拦的是「模型从历史消息里翻出一个越界
-的 chunk_id」，而假会话上根本走不到那一步。
-"""
+"""验证对话知识库范围读写与工具层越界拦截契约。"""
 
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -36,19 +31,21 @@ from knowledge_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-URL = f"{API_PREFIX}/chat-sessions"
-BASES = f"{API_PREFIX}/knowledge-bases"
+URL = f"{API_PREFIX}/chat-sessions"  # 对话会话接口路径
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库接口路径
 
 Sessions = Callable[[], CommittingSession]
 
 
 async def _base(client: httpx.AsyncClient, name: str) -> str:
+    """创建知识库并返回其标识。Args: client, name。"""
     response = await client.post(BASES, json={"name": name})
     assert response.status_code == 201, response.text
     return str(response.json()["data"]["id"])
 
 
 async def _create(client: httpx.AsyncClient, **body: Any) -> dict[str, Any]:
+    """创建对话会话并返回响应数据。Args: client, body。"""
     response = await client.post(URL, json=body)
     assert response.status_code == 201, response.text
     data: dict[str, Any] = response.json()["data"]
@@ -56,13 +53,11 @@ async def _create(client: httpx.AsyncClient, **body: Any) -> dict[str, Any]:
 
 
 def _tools(sessions: Sessions, scope: BaseScope) -> KnowledgeTools:
-    """按这个范围造一路知识库工具，会话取用例那条回滚连接。
-
-    Args: sessions, scope。
-    """
+    """构建绑定指定范围的知识库工具实例。Args: sessions, scope。"""
 
     @asynccontextmanager
     async def opened() -> AsyncIterator[AsyncSession]:
+        """打开并返回测试数据库会话。"""
         async with sessions() as session:
             yield session
 
@@ -72,10 +67,7 @@ def _tools(sessions: Sessions, scope: BaseScope) -> KnowledgeTools:
 
 
 async def _seed_chunk(sessions: Sessions, base_id: uuid.UUID) -> uuid.UUID:
-    """给一个库塞一份文档与一块正文，回那一块的 id。
-
-    Args: sessions, base_id。
-    """
+    """为知识库创建测试文档与文本块并返回块标识。Args: sessions, base_id。"""
     document_id = uuid.uuid4()
     async with sessions() as session:
         source = await crud.source.insert_source(
@@ -107,7 +99,7 @@ async def _seed_chunk(sessions: Sessions, base_id: uuid.UUID) -> uuid.UUID:
 async def test_a_new_session_defaults_to_every_base(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 不给范围就是全部：`null` 而不是空表，两者必须分得开。"""
+    """验证未指定范围的新会话默认不限库。Args: db_client。"""
     made = await _create(db_client)
 
     assert made["base_scope"] is None
@@ -117,7 +109,7 @@ async def test_a_scope_comes_back_with_the_base_names(
     db_client: httpx.AsyncClient,
     db_sessions: Sessions,
 ) -> None:
-    """⚠ 只回一串 uuid 的话前端显示不出人话，还要自己再查一遍。"""
+    """验证会话范围返回值包含知识库名称。Args: db_client, db_sessions。"""
     base_id = await _base(db_client, "手册库")
 
     made = await _create(db_client, base_scope_ids=[base_id])
@@ -144,7 +136,7 @@ async def test_a_scope_comes_back_with_the_base_names(
 
 
 async def test_an_empty_scope_is_refused(db_client: httpx.AsyncClient) -> None:
-    """⚠ 「一个都没选」不许被当成「不限库」：那会把检索悄悄扩回全部库。"""
+    """验证空范围列表会被拒绝。Args: db_client。"""
     response = await db_client.post(URL, json={"base_scope_ids": []})
 
     assert response.status_code == 400
@@ -153,7 +145,7 @@ async def test_an_empty_scope_is_refused(db_client: httpx.AsyncClient) -> None:
 async def test_a_base_that_does_not_exist_is_refused(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 认不出的 id 整笔拒，不悄悄丢掉——丢完了范围就成了「全部」。"""
+    """验证包含不存在知识库的范围请求会被拒绝。Args: db_client。"""
     response = await db_client.post(
         URL, json={"base_scope_ids": [str(uuid.uuid4())]}
     )
@@ -165,6 +157,7 @@ async def test_a_base_that_does_not_exist_is_refused(
 async def test_changing_the_scope_bumps_the_row_version(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新会话范围会递增行版本号。Args: db_client。"""
     made = await _create(db_client)
     base_id = await _base(db_client, "手册库")
 
@@ -181,7 +174,7 @@ async def test_changing_the_scope_bumps_the_row_version(
 async def test_a_stale_version_is_a_conflict_not_a_silent_overwrite(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 两个标签页开着同一条会话时，无条件覆盖会把先写的范围悄悄顶掉。"""
+    """验证过期版本号更新范围会返回冲突。Args: db_client。"""
     made = await _create(db_client)
     base_id = await _base(db_client, "手册库")
     await db_client.patch(
@@ -200,7 +193,7 @@ async def test_a_stale_version_is_a_conflict_not_a_silent_overwrite(
 async def test_a_null_scope_widens_back_to_every_base(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 这一格上的 `null` 是「改回全部」，与缺省（本次不涉及）不同。"""
+    """验证显式传入空值可将范围恢复为全部知识库。Args: db_client。"""
     base_id = await _base(db_client, "手册库")
     made = await _create(db_client, base_scope_ids=[base_id])
 
@@ -216,7 +209,7 @@ async def test_a_null_scope_widens_back_to_every_base(
 async def test_a_deleted_base_stays_in_the_scope_and_says_so(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 不静默抹掉、也不因此扩大范围：抹掉等于替用户把边界改宽。"""
+    """验证已删除知识库仍保留在范围中并标记缺失。Args: db_client。"""
     base_id = await _base(db_client, "手册库")
     made = await _create(db_client, base_scope_ids=[base_id])
 
@@ -231,6 +224,7 @@ async def test_a_deleted_base_stays_in_the_scope_and_says_so(
 async def test_list_bases_only_shows_the_ones_in_scope(
     db_stack: DbStack, db_sessions: Sessions
 ) -> None:
+    """验证列库工具仅返回范围内的知识库。Args: db_stack, db_sessions。"""
     inside = uuid.UUID(await _base(db_stack.client, "范围内"))
     outside = uuid.UUID(await _base(db_stack.client, "范围外"))
     scope = BaseScope(
@@ -250,7 +244,7 @@ async def test_list_bases_only_shows_the_ones_in_scope(
 async def test_searching_a_base_outside_the_scope_is_an_honest_refusal(
     db_stack: DbStack, db_sessions: Sessions
 ) -> None:
-    """⚠ 抛而不是回空表：空表与「这个库里确实没这句话」长得一模一样。"""
+    """验证检索范围外知识库会抛出越界异常。Args: db_stack, db_sessions。"""
     inside = uuid.UUID(await _base(db_stack.client, "范围内"))
     outside = uuid.UUID(await _base(db_stack.client, "范围外"))
     scope = BaseScope(
@@ -266,8 +260,7 @@ async def test_searching_a_base_outside_the_scope_is_an_honest_refusal(
 async def test_reading_a_chunk_from_outside_the_scope_is_refused(
     db_stack: DbStack, db_sessions: Sessions
 ) -> None:
-    """⚠ 这一道最容易漏：前两个拦住了，模型仍可能从历史消息里翻出一个越界的
-    `chunk_id`，而它拿到的是整段原文。"""
+    """验证读取范围外文本块会抛出越界异常。Args: db_stack, db_sessions。"""
     inside = uuid.UUID(await _base(db_stack.client, "范围内"))
     outside = uuid.UUID(await _base(db_stack.client, "范围外"))
     chunk_id = await _seed_chunk(db_sessions, outside)
@@ -284,7 +277,7 @@ async def test_reading_a_chunk_from_outside_the_scope_is_refused(
 async def test_reading_a_chunk_inside_the_scope_still_works(
     db_stack: DbStack, db_sessions: Sessions
 ) -> None:
-    """拦截不许顺手把合法的那一条也拦了。"""
+    """验证读取范围内文本块可正常返回内容。Args: db_stack, db_sessions。"""
     inside = uuid.UUID(await _base(db_stack.client, "范围内"))
     chunk_id = await _seed_chunk(db_sessions, inside)
     scope = BaseScope(
@@ -301,6 +294,7 @@ async def test_reading_a_chunk_inside_the_scope_still_works(
 async def test_list_bases_includes_ready_document_count_and_preview(
     db_stack: DbStack, db_sessions: Sessions
 ) -> None:
+    """验证列库工具返回就绪文档数与预览标题。Args: db_stack, db_sessions。"""
     base_id = uuid.UUID(await _base(db_stack.client, "能耗库"))
     async with db_sessions() as session:
         source = await crud.source.insert_source(

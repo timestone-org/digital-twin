@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 画布上的一格：只读预览 + 节点拖拽面。
- * 选中描边与 8 向缩放手柄由独立的顶层 `CanvasSelectionOverlay` 渲染，避免抬升本体层级；
- * 指针的算术全在上层，本组件只把原始事件转上去。
- * ⚠ 预览整块 `pointer-events: none`：不关的话模块自己的按钮会吃掉 pointerdown，
- * 表现是「有些模块拖不动」，而拖不动的是哪几个取决于它们内部长什么样。
+ * @fileoverview 画布单个节点的预览容器，负责渲染模块内容并转发拖拽与右键交互事件。
  */
 import type { CardChrome, DashboardNodePayload } from '@dt/contracts'
 import { ModuleRenderer, type GetModuleManifest } from '@dt/runtime'
@@ -19,15 +15,11 @@ const props = withDefaults(
     frame: EditorFrame
     node: DashboardNodePayload
     getManifest: GetModuleManifest
-    /**
-     * 大屏级卡片外观缺省。
-     * ⚠ 不传的话设计态与运行态两套观感：右栏改边框 / 标题条只有预览页看得见，
-     * 画布上纹丝不动，用户读到的是「配了没生效」。
-     */
+    /** 大屏级卡片外观缺省配置。 */
     cardChrome: CardChrome
     isSelected: boolean
     isLocked?: boolean
-    /** 被钉住的那条边；不钉位为 null。 */
+    /** 节点钉住的边缘方向，未钉位时为空。 */
     pinnedEdge: PinnedEdge
     zIndex: number
   }>(),
@@ -50,11 +42,6 @@ const boxStyle = computed<CSSProperties>(() => ({
 const manifest = computed(() => props.getManifest(props.node.moduleType))
 const nodeConfig = computed(() => props.node.configJson)
 
-/**
- * 设计态预览：清单声明的演示配置只铺没配过的键，不落库、不参与保存。
- * ⚠ 声明了内容键的模块只铺内容键：观感键的演示值会盖过 schema 缺省，
- * 画布上与运行态就长成两个样子。
- */
 const config = computed<Record<string, unknown>>(() => {
   const demo = manifest.value?.preview?.config ?? {}
   const content = manifest.value?.contentKeys
@@ -113,7 +100,6 @@ const config = computed<Record<string, unknown>>(() => {
   pointer-events: none;
 }
 
-// ⚠ 见文件头：模块自己的交互会吃掉 pointerdown，整块关掉指针事件
 .dt-node__module {
   pointer-events: none;
 }
@@ -122,7 +108,6 @@ const config = computed<Record<string, unknown>>(() => {
   cursor: move;
 }
 
-// 钉位节点只能改高，拖动面不给「可移动」的暗示
 .dt-node--pinned .dt-node__surface {
   cursor: default;
 }

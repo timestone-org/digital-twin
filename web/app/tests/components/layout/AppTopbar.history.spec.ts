@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** @fileoverview 顶栏返回入口的浏览器历史契约。 */
+/** @fileoverview 顶栏返回入口的浏览器历史跳转与回退契约测试。 */
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it } from 'vitest'
 import { createRouter, createWebHistory } from 'vue-router'
@@ -12,6 +12,10 @@ const origin = '/origin?folder=selected#item'
 const details = '/details'
 const fallback = '/list'
 
+/**
+ * 创建测试路由实例并初始化当前地址。
+ * @param start 初始路由地址
+ */
 function makeRouter(start: string) {
   window.history.replaceState(null, '', '/ai' + start)
   const page = { render: () => null }
@@ -24,6 +28,7 @@ function makeRouter(start: string) {
   })
 }
 
+/** 验证点击返回后退至来源页且前进可重新打开详情。 */
 it('点击顶栏返回会后退至真实来路，浏览器前进能重新打开详情', async () => {
   const router = makeRouter(origin)
   try {
@@ -47,6 +52,7 @@ it('点击顶栏返回会后退至真实来路，浏览器前进能重新打开�
   }
 })
 
+/** 验证直接访问详情页时返回入口指向兜底列表页。 */
 it('直接打开详情时以原列表为返回目标', async () => {
   const router = makeRouter(details)
   try {

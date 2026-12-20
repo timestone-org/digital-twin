@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'json'` 的控件，同时是兜底：递归到顶、或对象字段没声明
- * 子字段时也降级到这里。
- * ⚠ 解不出来的文本**不写回**，只在下面挂一条错误：静默丢弃用户的输入等于
- * 「我改了但没反应」，而那是这套系统里最难查的一类故障。
- */
+/** @fileoverview JSON 配置控件，支持编辑 JSON 文本并校验格式合法性。 */
 import { DtNotice, DtTextarea } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
@@ -20,7 +15,10 @@ const serialized = computed(() =>
   props.value === undefined ? '' : JSON.stringify(props.value, null, 2),
 )
 
-/** 草稿解出来是不是就等于这一份值；解不出来算不等。 */
+/**
+ * 判断当前草稿是否与目标 JSON 文本一致。
+ * @param next 目标序列化文本
+ */
 function draftMatches(next: string): boolean {
   if (draft.value.trim() === '') return next === ''
   try {
@@ -30,9 +28,6 @@ function draftMatches(next: string): boolean {
   }
 }
 
-// 外部改了值（撤销、换选中节点、预置或 AI 编辑）就把草稿换回来并清错误；
-// 正在输入非法 JSON 时 `serialized` 不会变化，因此不会打断当前输入。
-// ⚠ 自己敲出来的值回流时不重排：按缩进重写文本会让光标跳走、后面敲的字落错地方
 watch(
   serialized,
   (next) => {
@@ -44,6 +39,10 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 更新草稿文本并在格式合法时提交配置值。
+ * @param text 输入的 JSON 文本
+ */
 function commit(text: string): void {
   draft.value = text
   if (text.trim() === '') {
@@ -54,7 +53,6 @@ function commit(text: string): void {
   try {
     const parsed: unknown = JSON.parse(text)
     parseError.value = null
-    // 打字是连续输入：撤销栈按 (节点,字段) 并成一笔
     emit('update', parsed, true)
   } catch {
     parseError.value = 'JSON 格式无效，修改未应用。'

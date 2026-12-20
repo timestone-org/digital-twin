@@ -16,11 +16,14 @@ from platform_server.apps.modeling.services.pipeline_service import Actor
 
 @dataclass(frozen=True)
 class ConfigurationWriteContext:
+    """模板或实例配置写入的上下文信息。"""
+
     gate: WriteGate
     actor: Actor
 
 
 def _context(request: Request, gate: WriteGate) -> ConfigurationWriteContext:
+    """组装配置写入上下文。Args: request, gate。"""
     return ConfigurationWriteContext(
         gate=gate,
         actor=Actor(
@@ -34,6 +37,7 @@ def _context(request: Request, gate: WriteGate) -> ConfigurationWriteContext:
 def get_template_write(
     request: Request, gate: Annotated[WriteGate, Depends(get_manage_context)]
 ) -> ConfigurationWriteContext:
+    """提供模板写操作上下文。Args: request, gate。"""
     return _context(request, gate)
 
 
@@ -41,10 +45,12 @@ def get_instance_write(
     request: Request,
     gate: Annotated[WriteGate, Depends(get_instance_write_context)],
 ) -> ConfigurationWriteContext:
+    """提供实例写操作上下文。Args: request, gate。"""
     return _context(request, gate)
 
 
 def get_instance_publish(
     request: Request, gate: Annotated[WriteGate, Depends(get_publish_context)]
 ) -> ConfigurationWriteContext:
+    """提供实例发布操作上下文。Args: request, gate。"""
     return _context(request, gate)

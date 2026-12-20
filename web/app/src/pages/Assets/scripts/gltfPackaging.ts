@@ -1,21 +1,23 @@
 /** @fileoverview 用已选择的本地资源将 glTF 2.0 打包成独立 GLB。 */
 import { formatSize } from '@/utils/filesize'
 
-export const MAX_GLTF_JSON_BYTES = 32 * 1024 * 1024
-const MAX_GLB_BYTES = 0xffffffff
-const GLB_MAGIC = 0x46546c67
-const GLB_VERSION = 2
-const JSON_CHUNK = 0x4e4f534a
-const BIN_CHUNK = 0x004e4942
-const GLB_JSON_HEADER_BYTES = 20
-const CHUNK_HEADER_BYTES = 8
-const JSON_SPACE = 0x20
-const ALIGNMENT = 4
-const MESHOPT = ['EXT_meshopt_compression', 'KHR_meshopt_compression']
-const UNAVAILABLE_DECODERS = [...MESHOPT, 'KHR_texture_basisu']
+export const MAX_GLTF_JSON_BYTES = 32 * 1024 * 1024 // 单个 glTF 描述文件字节上限
+const MAX_GLB_BYTES = 0xffffffff // GLB 文件总字节上限
+const GLB_MAGIC = 0x46546c67 // GLB 文件头魔数标识
+const GLB_VERSION = 2 // GLB 格式版本号
+const JSON_CHUNK = 0x4e4f534a // GLB JSON 数据块类型标识
+const BIN_CHUNK = 0x004e4942 // GLB 二进制数据块类型标识
+const GLB_JSON_HEADER_BYTES = 20 // GLB 文件头与 JSON 块头总字节数
+const CHUNK_HEADER_BYTES = 8 // GLB 单个数据块头部字节数
+const JSON_SPACE = 0x20 // JSON 块对齐填充空格字节
+const ALIGNMENT = 4 // GLB 数据块字节对齐粒度
+const MESHOPT = ['EXT_meshopt_compression', 'KHR_meshopt_compression'] // 网格压缩扩展名列表
+const UNAVAILABLE_DECODERS = [...MESHOPT, 'KHR_texture_basisu'] // 当前不支持解码的扩展名列表
 
+/** 通用 JSON 对象结构。 */
 type JsonObject = Record<string, unknown>
 
+/** 打包后的 glTF 模型文件与外置资源统计。 */
 export interface GltfPackage {
   file: File
   /** 已打包的本地外置缓冲和贴图引用数。 */
@@ -23,6 +25,7 @@ export interface GltfPackage {
   images: number
 }
 
+/** 拆分后的 glTF 文档核心字段集合。 */
 interface GltfDocument {
   json: JsonObject
   buffers: JsonObject[]
@@ -30,20 +33,27 @@ interface GltfDocument {
   images: JsonObject[]
 }
 
+/** 待写入 GLB 的二进制数据块累积状态。 */
 interface BinaryChunk {
   parts: BlobPart[]
   byteLength: number
   limit: number
 }
 
+/** 单个原缓冲区在新二进制块中的位置映射。 */
 interface BufferMapping {
   offset: number
   byteLength: number
 }
 
+/** 根据资源 URI 读取对应二进制内容的函数签名。 */
 type ReadResource = (uri: string) => Blob
 
-/** 将 JSON 值收窄为可读取字段的对象。 */
+/**
+ * 将未知值校验为 JSON 对象。
+ * @param value 待校验的值
+ * @param label 错误提示中的字段名称
+ */
 function object(value: unknown, label: string): JsonObject {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error(`${label}的数据格式不正确。`)
@@ -51,12 +61,23 @@ function object(value: unknown, label: string): JsonObject {
   return { ...value }
 }
 
+/**
+ * 将未知值校验为 JSON 对象列表。
+ * @param value 待校验的值
+ * @param label 错误提示中的字段名称
+ */
 function objectList(value: unknown, label: string): JsonObject[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new Error(`${label}必须是列表。`)
   return value.map((item, i) => object(item, `${label}第 ${i + 1} 项`))
 }
 
+/**
+ * 将未知值校验为不小于下限的安全整数。
+ * @param value 待校验的值
+ * @param label 错误提示中的字段名称
+ * @param min 允许的最小值
+ */
 function integer(value: unknown, label: string, min = 0): number {
   if (
     typeof value !== 'number' ||
@@ -68,6 +89,10 @@ function integer(value: unknown, label: string, min = 0): number {
   return value
 }
 
+/**
+ * 校验 glTF 2.0 版本并提取文档各核心区块。
+ * @param raw 解析后的 JSON 数据
+ */
 function splitDocument(raw: unknown): GltfDocument {
   const json = object(raw, 'glTF')
   const asset = object(json.asset, 'glTF 版本')
@@ -82,6 +107,11 @@ function splitDocument(raw: unknown): GltfDocument {
   }
 }
 
+/**
+ * 读取并解析 glTF 源描述文件。
+ * @param source 源 glTF 文件
+ * @param signal 可选的中止信号
+ */
 async function readDocument(
   source: File,
   signal: AbortSignal | undefined,
@@ -103,6 +133,10 @@ async function readDocument(
   return splitDocument(raw)
 }
 
+/**
+ * 提取并校验资源项中的 URI 字符串。
+ * @param item 缓冲区或贴图对象
+ */
 function uriOf(item: JsonObject): string | undefined {
   const uri = item.uri
   if (uri === undefined) return undefined
@@ -112,10 +146,18 @@ function uriOf(item: JsonObject): string | undefined {
   return uri
 }
 
+/**
+ * 判断 URI 是否为内嵌 Data URI。
+ * @param uri 待判断的资源地址
+ */
 function isDataUri(uri: string): boolean {
   return uri.slice(0, 5).toLowerCase() === 'data:'
 }
 
+/**
+ * 统计引用外部本地文件的资源数量。
+ * @param items 缓冲区或贴图对象列表
+ */
 function localCount(items: readonly JsonObject[]): number {
   return items.filter((item) => {
     const uri = uriOf(item)
@@ -123,11 +165,18 @@ function localCount(items: readonly JsonObject[]): number {
   }).length
 }
 
+/**
+ * 获取已选文件在目录选择中的相对路径或文件名。
+ * @param file 本地文件对象
+ */
 function selectedPath(file: File): string {
   return file.webkitRelativePath || file.name
 }
 
-/** 将 URI 的一段解码为本地文件名，保持路径分隔符含义。 */
+/**
+ * 将 URI 路径片段解码为安全的本地文件名。
+ * @param encoded URL 编码后的路径片段
+ */
 function decodeSegment(encoded: string): string {
   let segment: string
   try {
@@ -145,6 +194,11 @@ function decodeSegment(encoded: string): string {
   return segment
 }
 
+/**
+ * 将相对资源 URI 解析为所选目录内的规范路径。
+ * @param sourcePath 源 glTF 文件路径
+ * @param uri 资源相对地址
+ */
 function resolvePath(sourcePath: string, uri: string): string {
   if (/^[a-z][a-z\d+.-]*:/iu.test(uri) || /^[/\\]|[?#]/u.test(uri)) {
     throw new Error('glTF 只支持使用相对路径引用本地资源。')
@@ -165,6 +219,10 @@ function resolvePath(sourcePath: string, uri: string): string {
   return path.join('/')
 }
 
+/**
+ * 将 Base64 Data URI 解码为二进制资源。
+ * @param uri 内嵌资源地址
+ */
 function decodeDataUri(uri: string): Blob {
   const match = /^data:([^;,]*);base64,([\s\S]*)$/iu.exec(uri)
   if (match?.[2] === undefined)
@@ -177,6 +235,12 @@ function decodeDataUri(uri: string): Blob {
   }
 }
 
+/**
+ * 解析文档内所有外置资源的本地路径并记录被引用路径。
+ * @param document 拆分后的 glTF 文档
+ * @param sourcePath 源 glTF 文件路径
+ * @param referencedPaths 用于收集已引用路径的集合
+ */
 function resolveResources(
   document: GltfDocument,
   sourcePath: string,
@@ -200,6 +264,12 @@ function resolveResources(
   return paths
 }
 
+/**
+ * 创建按 URI 读取本地文件或内嵌数据的读取器。
+ * @param selected 已选择的本地文件列表
+ * @param paths 已解析的资源路径映射
+ * @param signal 可选的中止信号
+ */
 function resourceReader(
   selected: readonly File[],
   paths: ReadonlyMap<string, string | Error>,
@@ -226,15 +296,29 @@ function resourceReader(
   }
 }
 
+/**
+ * 计算按字节对齐所需的填充长度。
+ * @param size 当前字节长度
+ */
 function paddingOf(size: number): number {
   return (ALIGNMENT - (size % ALIGNMENT)) % ALIGNMENT
 }
 
+/**
+ * 校验目标字节数是否超过上限。
+ * @param size 待校验字节数
+ * @param limit 允许的字节上限
+ */
 function checkSize(size: number, limit: number): void {
   if (size > limit)
     throw new Error(`打包后将超过 ${formatSize(limit)} 的上传上限。`)
 }
 
+/**
+ * 将二进制数据对齐后追加到数据块并返回起始偏移。
+ * @param chunk 目标二进制数据块
+ * @param blob 待追加的数据
+ */
 function appendBytes(chunk: BinaryChunk, blob: Blob): number {
   const padding = paddingOf(chunk.byteLength)
   const offset = chunk.byteLength + padding
@@ -245,6 +329,12 @@ function appendBytes(chunk: BinaryChunk, blob: Blob): number {
   return offset
 }
 
+/**
+ * 合并所有缓冲区数据并返回各缓冲区的新偏移映射。
+ * @param buffers 原缓冲区定义列表
+ * @param read 资源读取器
+ * @param chunk 目标二进制数据块
+ */
 function mergeBuffers(
   buffers: readonly JsonObject[],
   read: ReadResource,
@@ -263,6 +353,11 @@ function mergeBuffers(
   })
 }
 
+/**
+ * 将单个缓冲区视图重映射到合并后的单一缓冲区。
+ * @param view 原缓冲区视图定义
+ * @param mappings 缓冲区位置映射列表
+ */
 function rebaseView(
   view: JsonObject,
   mappings: readonly BufferMapping[],
@@ -280,12 +375,16 @@ function rebaseView(
   return { ...view, buffer: 0, byteOffset: mapping.offset + offset }
 }
 
+/**
+ * 重映射缓冲区视图扩展中的压缩数据偏移。
+ * @param value 视图扩展对象
+ * @param mappings 缓冲区位置映射列表
+ */
 function rebaseExtensions(
   value: unknown,
   mappings: readonly BufferMapping[],
 ): JsonObject {
   const extensions = object(value, '缓冲区视图扩展')
-  // Meshopt 的压缩数据有独立的缓冲区索引和偏移。
   for (const name of MESHOPT) {
     if (extensions[name] !== undefined) {
       extensions[name] = rebaseView(object(extensions[name], name), mappings)
@@ -294,6 +393,11 @@ function rebaseExtensions(
   return extensions
 }
 
+/**
+ * 批量重映射所有缓冲区视图及其扩展字段。
+ * @param views 原缓冲区视图列表
+ * @param mappings 缓冲区位置映射列表
+ */
 function mergeViews(
   views: readonly JsonObject[],
   mappings: readonly BufferMapping[],
@@ -306,10 +410,19 @@ function mergeViews(
   })
 }
 
+/**
+ * 判断扩展名是否存在于 glTF 扩展声明列表中。
+ * @param value 待检查的扩展列表
+ * @param name 目标扩展名
+ */
 function extensionListed(value: unknown, name: string): boolean {
   return Array.isArray(value) && value.includes(name)
 }
 
+/**
+ * 校验模型必需扩展是否存在当前不支持的解码器。
+ * @param json glTF 根对象
+ */
 function checkRequiredDecoders(json: JsonObject): void {
   const missing = UNAVAILABLE_DECODERS.find((name) =>
     extensionListed(json.extensionsRequired, name),
@@ -321,6 +434,7 @@ function checkRequiredDecoders(json: JsonObject): void {
   }
 }
 
+// 支持识别的贴图文件魔数签名表
 const IMAGE_HEADERS = [
   {
     mime: 'image/png',
@@ -343,8 +457,14 @@ const IMAGE_HEADERS = [
     extension: 'KHR_texture_basisu',
   },
 ]
-const IMAGE_HEADER_BYTES = 12
+const IMAGE_HEADER_BYTES = 12 // 识别贴图格式需读取的文件头字节数
 
+/**
+ * 识别并校验贴图数据的 MIME 类型。
+ * @param data 贴图二进制数据
+ * @param image 贴图声明对象
+ * @param json glTF 根对象
+ */
 async function imageMime(
   data: Blob,
   image: JsonObject,
@@ -371,6 +491,7 @@ async function imageMime(
   return format.mime
 }
 
+/** 贴图内嵌打包所需的共享上下文。 */
 interface ImagePacking {
   json: JsonObject
   sourceViews: number
@@ -380,6 +501,11 @@ interface ImagePacking {
   signal: AbortSignal | undefined
 }
 
+/**
+ * 将单张外置贴图内嵌进二进制数据块并更新引用。
+ * @param image 原贴图对象
+ * @param packing 贴图打包上下文
+ */
 async function embedImage(
   image: JsonObject,
   packing: ImagePacking,
@@ -406,6 +532,11 @@ async function embedImage(
   return embedded
 }
 
+/**
+ * 批量内嵌文档中的所有贴图资源。
+ * @param images 原贴图列表
+ * @param packing 贴图打包上下文
+ */
 async function embedImages(
   images: readonly JsonObject[],
   packing: ImagePacking,
@@ -415,6 +546,10 @@ async function embedImages(
   return embedded
 }
 
+/**
+ * 将无符号整数数组编码为小端字节序缓冲区。
+ * @param words 待编码的 32 位整数列表
+ */
 function littleEndianWords(words: readonly number[]): ArrayBuffer {
   const array = new ArrayBuffer(words.length * ALIGNMENT)
   const view = new DataView(array)
@@ -422,6 +557,12 @@ function littleEndianWords(words: readonly number[]): ArrayBuffer {
   return array
 }
 
+/**
+ * 将 JSON 描述与二进制块封装为独立 GLB 文件。
+ * @param json 输出 glTF 描述对象
+ * @param chunk 合并后的二进制数据块
+ * @param source 源 glTF 文件
+ */
 function encodeGlb(json: JsonObject, chunk: BinaryChunk, source: File): File {
   const encoded = new TextEncoder().encode(JSON.stringify(json))
   const jsonPadding = paddingOf(encoded.length)
@@ -452,7 +593,14 @@ function encodeGlb(json: JsonObject, chunk: BinaryChunk, source: File): File {
   )
 }
 
-/** 使用已选文件打包模型。无外置资源时保留原 glTF 文件。 */
+/**
+ * 使用已选文件将 glTF 打包为 GLB；无外置资源时保留原文件。
+ * @param source 源 glTF 文件
+ * @param selected 已选择的本地文件列表
+ * @param maxBytes 允许的打包体积上限
+ * @param signal 可选的中止信号
+ * @param referencedPaths 用于收集已引用路径的集合
+ */
 export async function packageGltf(
   source: File,
   selected: readonly File[],

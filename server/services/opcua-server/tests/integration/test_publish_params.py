@@ -8,12 +8,16 @@ import httpx
 import pytest
 
 pytestmark = pytest.mark.requires_postgres
-ROOT = "/api/v1/opcua/runtime-params"
+ROOT = "/api/v1/opcua/runtime-params"  # 运行参数接口路径
 
 
 async def test_publish_overrides_require_manage_and_reject_invalid(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
+    """验证修改推送参数需要管理权限且拒绝越界取值。
+
+    Args: client, sign_headers。
+    """
     viewer = sign_headers("opcua:view")
     manager = sign_headers("opcua:manage")
     path = ROOT + "/opcua"
@@ -35,6 +39,10 @@ async def test_publish_overrides_require_manage_and_reject_invalid(
 async def test_publish_overrides_preserve_per_key_metadata(
     client: httpx.AsyncClient, sign_headers: Callable[..., dict[str, str]]
 ) -> None:
+    """验证单项更新推送参数保留其他参数元数据且支持重置默认值。
+
+    Args: client, sign_headers。
+    """
     user_a, user_b = uuid.uuid4(), uuid.uuid4()
     manager_a = sign_headers("opcua:view", "opcua:manage", user_id=user_a)
     manager_b = sign_headers("opcua:view", "opcua:manage", user_id=user_b)

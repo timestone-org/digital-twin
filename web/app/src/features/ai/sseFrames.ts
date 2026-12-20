@@ -1,38 +1,34 @@
-/**
- * @fileoverview 事件流的增量解帧：喂进任意切分的文本块，吐出完整的事件。
- *
- * ⚠ 网络分块会在**任意位置**切断一帧——半个 `data:` 行、甚至半个 UTF-8 字符
- * 都可能落在两块之间。所以必须留一段未完成的缓冲，而不是每块各解各的：
- * 每块各解的话，长回答里偶尔会丢一整步，且只在网络慢的时候复现。
- *
- * 事件名不在这里过滤，原样交给调用方分支；只有载荷解不出 JSON 对象的帧会被丢掉，
- * 并计入 `skipped()`。
- */
+/** @fileoverview 将任意切分的助手事件流文本增量解析为完整事件帧。 */
 
-/** 一个解出来的事件。`data` 的形状随 `name` 变，由调用方分支读。 */
+/** 单个解析完成的助手事件帧。 */
 export interface AssistantFrame {
   name: string
   data: Record<string, unknown>
 }
 
+/** 增量事件帧读取器接口。 */
 export interface FrameReader {
-  /** 喂一块文本，拿回这一块里读全了的那些帧。 */
+  /** 写入文本片段并返回本次解析完成的事件帧。 */
   push: (chunk: string) => AssistantFrame[]
-  /** 流结束了：把缓冲里剩下的最后一帧（如果完整）交出来。 */
+  /** 结束输入并返回残留的完整事件帧。 */
   flush: () => AssistantFrame[]
-  /** 解不出载荷而被跳过的帧数。取数用，不参与渲染。 */
+  /** 获取因载荷无效被跳过的帧数。 */
   skipped: () => number
 }
 
-const FRAME_SEPARATOR = '\n\n'
-const EVENT_PREFIX = 'event: '
-const DATA_PREFIX = 'data: '
+const FRAME_SEPARATOR = '\n\n' // 事件帧分隔符
+const EVENT_PREFIX = 'event: ' // 事件名字段前缀
+const DATA_PREFIX = 'data: ' // 数据字段前缀
 
-/** 造一个解帧器。一条流一个，不要跨流复用——缓冲会串味。 */
+/** 创建独立的事件帧读取器实例。 */
 export function createFrameReader(): FrameReader {
   let buffer = ''
   let skipped = 0
 
+  /**
+   * 解析单个事件文本块为事件帧。
+   * @param block 单个事件文本块
+   */
   function parse(block: string): AssistantFrame | null {
     let name = ''
     let payload = ''
@@ -49,6 +45,7 @@ export function createFrameReader(): FrameReader {
     return { name, data }
   }
 
+  /** 提取当前输入中已完整到达的全部事件帧。 */
   function drain(): AssistantFrame[] {
     const found: AssistantFrame[] = []
     let cut = buffer.indexOf(FRAME_SEPARATOR)
@@ -62,10 +59,15 @@ export function createFrameReader(): FrameReader {
   }
 
   return {
+    /**
+     * 写入文本片段并返回本次解析完成的事件帧。
+     * @param chunk 输入文本片段
+     */
     push(chunk: string): AssistantFrame[] {
       buffer += chunk
       return drain()
     },
+    /** 结束输入并返回残留的完整事件帧。 */
     flush(): AssistantFrame[] {
       const rest = buffer.trim()
       buffer = ''
@@ -73,6 +75,7 @@ export function createFrameReader(): FrameReader {
       const frame = parse(rest)
       return frame === null ? [] : [frame]
     },
+    /** 获取因载荷无效被跳过的帧数。 */
     skipped(): number {
       return skipped
     },
@@ -80,9 +83,8 @@ export function createFrameReader(): FrameReader {
 }
 
 /**
- * 把一行 `data:` 读成对象；读不出给 null。
- * ⚠ 不用 `as` 断言：服务端那侧的载荷形状由契约测试锁，但反代挂了会塞进来
- * 一段 HTML，断言会让它一路流进渲染层。
+ * 将事件载荷文本解析为普通对象；无效时返回 null。
+ * @param payload 原始载荷文本
  */
 function readObject(payload: string): Record<string, unknown> | null {
   try {

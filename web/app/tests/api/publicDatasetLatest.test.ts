@@ -1,4 +1,4 @@
-/** @fileoverview 公开台账最新值只消费当前屏绑定列，并保持空值、精度和错误状态。 */
+/** @fileoverview 公开台账最新值接口映射与状态处理测试。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
@@ -7,10 +7,14 @@ import {
   type PublicDatasetLatestItemWire,
 } from '@/api/publicDatasetLatest'
 
-const KEY = 'ds:demo_heat_recovery:排风设备运行状态'
-const TS = '2026-11-03T01:00:00Z'
+const KEY = 'ds:demo_heat_recovery:排风设备运行状态' // 测试用台账列键
+const TS = '2026-11-03T01:00:00Z' // 测试用时间戳
 const signal = new AbortController().signal
 
+/**
+ * 构造公开台账最新值模拟响应项。
+ * @param over 可选字段覆盖项
+ */
 function item(
   over: Partial<PublicDatasetLatestItemWire> = {},
 ): PublicDatasetLatestItemWire {
@@ -27,7 +31,9 @@ function item(
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 公开台账最新值映射测试。 */
 describe('公开台账最新值映射', () => {
+  /** 验证请求仅访问票据对应的匿名端点且不传列查询参数。 */
   it('只调用票据内的匿名端点，不带列身份查询参数', async () => {
     const request = vi
       .spyOn(client, 'requestData')
@@ -51,6 +57,7 @@ describe('公开台账最新值映射', () => {
     })
   })
 
+  /** 验证布尔值、精确小数字符串与空值均保持原始类型。 */
   it.each([false, '1234567890.123456789', null])(
     '保留原始值%s而不强转为数值',
     async (value) => {
@@ -64,6 +71,7 @@ describe('公开台账最新值映射', () => {
     },
   )
 
+  /** 验证保留零时间戳过期时刻并忽略未请求列。 */
   it('保留禁用台账的epoch过期时刻，忽略未请求列', async () => {
     vi.spyOn(client, 'requestData').mockResolvedValue({
       items: [
@@ -78,6 +86,7 @@ describe('公开台账最新值映射', () => {
     expect([...result.keys()]).toEqual([KEY])
   })
 
+  /** 验证单列失败及缺失列均映射为错误状态。 */
   it('逐列失败与服务端未返回的列不会停留在旧值', async () => {
     vi.spyOn(client, 'requestData').mockResolvedValue({
       items: [
@@ -99,6 +108,7 @@ describe('公开台账最新值映射', () => {
     )
   })
 
+  /** 验证时间字段格式无效时映射为错误状态。 */
   it.each([{ ts: 'bad-date' }, { stale_at: 'bad-date' }])(
     '无效时刻明确失败：%j',
     async (over) => {

@@ -1,9 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 新建大屏：空白画布 / 复制现有屏 / 套模板三种起手方式合在一个
- * 弹窗里。出参是一条 `NewDashboardPayload`，由父页面按 `startMode` 分派到建屏、
- * 复制与模板实例化三个不同的端点——弹窗自己不发写请求。
- */
+/** @fileoverview 新建大屏弹窗，支持空白画布、三列驾驶舱、复制大屏与模板创建。 */
+
 import { computed, ref, watch } from 'vue'
 import {
   DtHelpTip,
@@ -46,7 +43,7 @@ const props = withDefaults(
     projects: readonly ProjectSummary[]
     currentProjectId: string | null
     dashboardsByProject: Record<string, DashboardSummary[]>
-    /** 从模板库点「用此模板」进来时预选，弹窗直接落在套模板那一档。 */
+    /** 预选的起始模板。 */
     presetTemplate?: { id: string; name: string } | null
     loading?: boolean
   }>(),
@@ -58,6 +55,7 @@ const emit = defineEmits<{
   submit: [payload: NewDashboardPayload]
 }>()
 
+// 创建方式选项
 const MODES: readonly DtSegmentedOption[] = [
   { value: 'blank', label: '空白画布', icon: 'plus' },
   { value: 'cockpit', label: '三列驾驶舱', icon: 'layout-grid' },
@@ -65,6 +63,7 @@ const MODES: readonly DtSegmentedOption[] = [
   { value: 'template', label: '使用模板', icon: 'layers' },
 ]
 
+// 各创建方式的说明文案
 const MODE_HINTS: Record<string, string> = {
   blank: '按指定设计尺寸创建空白大屏。',
   cockpit: '1920 × 1080，含侧章叠页页头、时钟和三个可拖入模块的容器。',
@@ -85,7 +84,6 @@ const preview = useTemplatePackage(() =>
 )
 const mapping = useInteractionMapping(() => preview.payload.value)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [
     startMode,
@@ -105,7 +103,6 @@ const projectOptions = computed<DtSelectOption[]>(() =>
   props.projects.map((project) => ({ value: project.id, label: project.name })),
 )
 
-/** 可复制的源屏跨项目列，标签带上项目名——同名大屏在不同项目里很常见。 */
 const copyOptions = computed<DtSelectOption[]>(() =>
   props.projects.flatMap((project) =>
     (props.dashboardsByProject[project.id] ?? []).map((dashboard) => ({
@@ -115,7 +112,6 @@ const copyOptions = computed<DtSelectOption[]>(() =>
   ),
 )
 
-/** 目标项目下已有同名屏。项目内大屏名不唯一，故只提示不拦。 */
 const hasDuplicateName = computed(() => {
   const trimmed = name.value.trim()
   if (projectId.value === '' || trimmed === '') return false
@@ -132,7 +128,7 @@ const canSubmit = computed(() => {
   return startMode.value !== 'copy' || sourceDashboardId.value !== ''
 })
 
-/** 从模板库带着模板进来时直接落在套模板那一档，并预填模板名。 */
+/** 根据预选模板重置创建方式、模板与名称。 */
 function resetStart(): void {
   const preset = props.presetTemplate
   startMode.value = preset === null ? 'blank' : 'template'
@@ -140,6 +136,7 @@ function resetStart(): void {
   name.value = preset?.name ?? ''
 }
 
+/** 重置画布尺寸与复制来源等默认选项。 */
 function resetSizing(): void {
   width.value = DEFAULT_DESIGN_WIDTH
   height.value = DEFAULT_DESIGN_HEIGHT
@@ -158,7 +155,10 @@ watch(
   { immediate: true },
 )
 
-/** 分段器只认字符串，这里收窄回三档之一——认不出的取值一律不动当前档。 */
+/**
+ * 切换创建方式。
+ * @param value 选中的模式标识
+ */
 function onMode(value: string): void {
   if (
     value === 'blank' ||
@@ -170,6 +170,10 @@ function onMode(value: string): void {
   }
 }
 
+/**
+ * 应用指定的画布尺寸预设。
+ * @param id 预设标识
+ */
 function applyPreset(id: string): void {
   const preset = findPreset(id)
   if (preset === undefined) return
@@ -177,19 +181,32 @@ function applyPreset(id: string): void {
   height.value = preset.height
 }
 
+/**
+ * 更新画布设计宽度。
+ * @param value 输入的宽度值
+ */
 function onWidth(value: number | undefined): void {
   width.value = clampDesignSize(value ?? Number.NaN)
 }
 
+/**
+ * 更新画布设计高度。
+ * @param value 输入的高度值
+ */
 function onHeight(value: number | undefined): void {
   height.value = clampDesignSize(value ?? Number.NaN)
 }
 
+/**
+ * 选中大屏模板并在名称为空时沿用模板名。
+ * @param template 选中的模板摘要
+ */
 function onTemplateSelect(template: DashboardTemplateSummary): void {
   templateId.value = template.id
   if (name.value.trim() === '') name.value = template.name
 }
 
+/** 提交新建大屏参数。 */
 function submit(): void {
   if (!canSubmit.value) return
   const payload: NewDashboardPayload = {

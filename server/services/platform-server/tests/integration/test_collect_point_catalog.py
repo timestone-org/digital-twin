@@ -1,8 +1,4 @@
-"""点位台账的真实现：大屏绑定的存在性问的就是这张表。
-
-守的是 ADR-0012 决策四——绑一个不存在的点位必须当场失败，不是静默放行一条
-永远产不出数据的绑定。
-"""
+"""验证点位目录对已知、未知、跨源及非法点位键的识别契约。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -21,21 +17,18 @@ pytestmark = pytest.mark.requires_postgres
 
 @dataclass(frozen=True)
 class OneSessionSource:
-    """把用例那条回滚事务里的会话当成会话来源。
-
-    ⚠ 真实现自己开短事务，而用例的数据在外层未提交事务里——另开一条连接看不见
-    它们。这里换掉的只是「从哪里拿会话」，查询本身还是真的。
-    """
+    """向点位目录提供当前测试会话的会话来源适配器。"""
 
     session_handle: AsyncSession
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """产出当前绑定的测试会话。"""
         yield self.session_handle
 
 
 async def seed_point(session: AsyncSession, code: str) -> str:
-    """种一个数据源加一个点位，回它的 node_key。
+    """创建一个测试数据源及其点位并返回对应点位键。
 
     Args: session, code。
     """
@@ -72,6 +65,10 @@ async def seed_point(session: AsyncSession, code: str) -> str:
 
 
 async def test_a_seeded_point_is_known(db_session: AsyncSession) -> None:
+    """验证已创建的点位键能够被识别为已知点位。
+
+    Args: db_session。
+    """
     node_key = await seed_point(db_session, "outlet_temp")
     catalog = DatabasePointCatalog(sessions=OneSessionSource(db_session))
     assert await catalog.known_node_keys(frozenset({node_key})) == frozenset(
@@ -82,6 +79,10 @@ async def test_a_seeded_point_is_known(db_session: AsyncSession) -> None:
 async def test_a_point_nobody_configured_is_unknown(
     db_session: AsyncSession,
 ) -> None:
+    """验证未配置的点位键返回未知结果。
+
+    Args: db_session。
+    """
     await seed_point(db_session, "outlet_temp")
     missing = compose_node_key(uuid.uuid4(), "nowhere")
     catalog = DatabasePointCatalog(sessions=OneSessionSource(db_session))
@@ -91,6 +92,10 @@ async def test_a_point_nobody_configured_is_unknown(
 async def test_a_code_under_the_wrong_source_is_unknown(
     db_session: AsyncSession,
 ) -> None:
+    """验证编码与数据源不匹配的点位键返回未知结果。
+
+    Args: db_session。
+    """
     node_key = await seed_point(db_session, "outlet_temp")
     _, code = node_key.split(":", maxsplit=1)
     stranger = compose_node_key(uuid.uuid4(), code)
@@ -101,6 +106,10 @@ async def test_a_code_under_the_wrong_source_is_unknown(
 async def test_a_malformed_key_is_simply_unknown(
     db_session: AsyncSession,
 ) -> None:
+    """验证格式非法的点位键被判定为未知点位。
+
+    Args: db_session。
+    """
     catalog = DatabasePointCatalog(sessions=OneSessionSource(db_session))
     assert await catalog.known_node_keys(frozenset({"没有冒号"})) == frozenset()
 
@@ -108,6 +117,10 @@ async def test_a_malformed_key_is_simply_unknown(
 async def test_asking_about_nothing_costs_no_query(
     db_session: AsyncSession,
 ) -> None:
+    """验证空点位键集合查询直接返回空集合。
+
+    Args: db_session。
+    """
     catalog = DatabasePointCatalog(sessions=OneSessionSource(db_session))
     assert await catalog.known_node_keys(frozenset()) == frozenset()
 
@@ -115,6 +128,10 @@ async def test_asking_about_nothing_costs_no_query(
 async def test_a_mixed_batch_returns_only_the_known_ones(
     db_session: AsyncSession,
 ) -> None:
+    """验证批量校验仅返回集合中真实存在的点位键。
+
+    Args: db_session。
+    """
     known = await seed_point(db_session, "outlet_temp")
     missing = compose_node_key(uuid.uuid4(), "nowhere")
     catalog = DatabasePointCatalog(sessions=OneSessionSource(db_session))

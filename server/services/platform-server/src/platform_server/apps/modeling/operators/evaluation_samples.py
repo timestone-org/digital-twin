@@ -12,12 +12,13 @@ from platform_server.apps.modeling.operators.frame import (
     Frame,
 )
 
-_ROW = struct.Struct(">qd")
-_MIN_TS = -(2**63)
-_MAX_TS = 2**63 - 1
+_ROW = struct.Struct(">qd")  # 样本时间戳与目标值编码结构
+_MIN_TS = -(2**63)  # 时间戳最小值
+_MAX_TS = 2**63 - 1  # 时间戳最大值
 
 
 def _time_index(frame: Frame) -> tuple[int, ...] | None:
+    """校验并返回严格递增的时间索引序列。Args: frame。"""
     index = frame.index
     if not index or len(index) != frame.row_count:
         return None
@@ -34,6 +35,10 @@ def _time_index(frame: Frame) -> tuple[int, ...] | None:
 def _sample_digest(
     frame: Frame, truth: Sequence[float], target_key: str, target_unit: str
 ) -> str | None:
+    """计算评估样本集合的摘要指纹。
+
+    Args: frame, truth, target_key, target_unit。
+    """
     index = _time_index(frame)
     if (
         index is None
@@ -62,7 +67,10 @@ def identify_holdout(
     truth: Sequence[float],
     task: str,
 ) -> EvaluationIdentity | None:
-    """证明测试行在训练后。Args: train, test, target_key, truth, task。"""
+    """生成留出测试集的评估身份凭据。
+
+    Args: train, test, target_key, truth, task。
+    """
     train_index, test_index = _time_index(train), _time_index(test)
     if (
         train_index is None
@@ -90,13 +98,15 @@ def evaluation_sample_key(
     task: str,
     method: tuple[str | float | None, ...] = (),
 ) -> str | None:
-    """核对评估输入和计算口径。Args: scored, truth, task, method。"""
+    """核验评估样本并生成绑定计算口径的样本标识。
+
+    Args: scored, truth, task, method。
+    """
     proof = scored.evaluation_identity
     if proof is None or proof.task != task:
         return None
     digest = _sample_digest(scored, truth, proof.target_key, proof.target_unit)
     if digest != proof.sample_digest:
         return None
-    # 指标口径变化时不能沿用同一个评估样本标识。
     packed = json.dumps((task, method, digest), separators=(",", ":"))
     return hashlib.sha256(packed.encode()).hexdigest()

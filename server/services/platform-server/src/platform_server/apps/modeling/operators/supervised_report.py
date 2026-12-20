@@ -27,15 +27,14 @@ from platform_server.apps.modeling.operators.reporting import (
     structure_block,
 )
 
-# 拟合概况上那句口径说明
+# 拟合概况口径说明
 FROZEN_HINT = "模型冻结后可发布；测试数据不参与训练或标准化拟合"
-# 是否标准化是一个开关，印成 0/1 的数卡读不出意思
-SCALED_HINT = "特征已在训练集内标准化"
-UNSCALED_HINT = "特征未做标准化"
-OVERFIT_GAP = 0.2
-MAX_SHOWN_IMPORTANCES = 20
-CLOUD_DIGITS = 4
-MATRIX_NDIM = 2
+SCALED_HINT = "特征已在训练集内标准化"  # 已标准化提示文案
+UNSCALED_HINT = "特征未做标准化"  # 未标准化提示文案
+OVERFIT_GAP = 0.2  # 过拟合风险提示阈值
+MAX_SHOWN_IMPORTANCES = 20  # 特征重要度最大展示数量
+CLOUD_DIGITS = 4  # 散点图坐标保留小数位
+MATRIX_NDIM = 2  # 二维系数矩阵维度数
 
 
 @dataclass(frozen=True)
@@ -108,6 +107,7 @@ def train_class_counts(truth: Sequence[float]) -> tuple[tuple[str, int], ...]:
 
 
 def _gist_block(seen: SupervisedRun) -> ReportBlock:
+    """构造监督模型拟合概况报告块。Args: seen。"""
     items: list[Item] = [
         {
             "key": "training_rows",
@@ -135,6 +135,7 @@ def _gist_block(seen: SupervisedRun) -> ReportBlock:
 
 
 def _evaluation_block(seen: SupervisedRun) -> ReportBlock:
+    """构造监督模型评估指标报告块。Args: seen。"""
     if not seen.train_truth:
         score = _test_score(seen)
         metric = "测试准确率" if seen.is_classification else "测试均方根误差"
@@ -149,6 +150,7 @@ def _evaluation_block(seen: SupervisedRun) -> ReportBlock:
 
 
 def _classification_scores(seen: SupervisedRun) -> ReportBlock:
+    """构造分类模型训练与测试准确率对比块。Args: seen。"""
     train_acc = _accuracy(seen.train_truth, seen.train_predicted)
     test_acc = _accuracy(seen.truth, seen.predicted)
     block = breakdown_block(
@@ -177,6 +179,7 @@ def _classification_scores(seen: SupervisedRun) -> ReportBlock:
 
 
 def _regression_scores(seen: SupervisedRun) -> ReportBlock:
+    """构造回归模型训练与测试误差对比块。Args: seen。"""
     train_rmse = _rmse(seen.train_truth, seen.train_predicted)
     test_rmse = _rmse(seen.truth, seen.predicted)
     train_r2 = _r2(seen.train_truth, seen.train_predicted)
@@ -209,6 +212,7 @@ def _regression_scores(seen: SupervisedRun) -> ReportBlock:
 
 
 def _regression_charts(seen: SupervisedRun) -> list[ReportBlock]:
+    """构造回归模型散点图与特征贡献报告块。Args: seen。"""
     if not seen.train_truth and not seen.importances:
         return []
     clouds = _regression_clouds(seen.truth, seen.predicted)
@@ -231,6 +235,7 @@ def _regression_charts(seen: SupervisedRun) -> list[ReportBlock]:
 
 
 def _classification_charts(seen: SupervisedRun) -> list[ReportBlock]:
+    """构造分类模型类别分布与特征重要度报告块。Args: seen。"""
     blocks: list[ReportBlock] = []
     if seen.class_counts:
         blocks.append(
@@ -271,6 +276,7 @@ def _classification_charts(seen: SupervisedRun) -> list[ReportBlock]:
 def _regression_clouds(
     truth: Sequence[float], predicted: Sequence[float]
 ) -> tuple[Cloud, ...]:
+    """构造预测对比与残差分布散点数据。Args: truth, predicted。"""
     pairs = even_sample(
         tuple(zip(truth, predicted, strict=True)), MAX_CLOUD_POINTS
     )
@@ -305,6 +311,7 @@ def _regression_clouds(
 
 
 def _unwrap_native(estimator: object) -> object:
+    """提取包装估计器中的核心模型对象。Args: estimator。"""
     steps: object = getattr(estimator, "named_steps", None)
     if isinstance(steps, Mapping):
         return cast(Mapping[str, object], steps).get("model", estimator)
@@ -312,6 +319,7 @@ def _unwrap_native(estimator: object) -> object:
 
 
 def _flatten_scores(raw: object, expected: int) -> list[float] | None:
+    """将特征权重或重要度归一化为等长一维得分列表。Args: raw, expected。"""
     try:
         array = np.asarray(raw, dtype=float)
     except (TypeError, ValueError):
@@ -329,10 +337,12 @@ def _flatten_scores(raw: object, expected: int) -> list[float] | None:
 
 
 def _class_label(value: float) -> str:
+    """将数值类别格式化为展示标签。Args: value。"""
     return str(int(value)) if value.is_integer() else str(value)
 
 
 def _test_score(seen: SupervisedRun) -> float | None:
+    """计算留出测试集的核心评估指标。Args: seen。"""
     if seen.is_classification:
         return _accuracy(seen.truth, seen.predicted)
     return _rmse(seen.truth, seen.predicted)
@@ -341,6 +351,7 @@ def _test_score(seen: SupervisedRun) -> float | None:
 def _accuracy(
     truth: Sequence[float], predicted: Sequence[float]
 ) -> float | None:
+    """计算分类准确率。Args: truth, predicted。"""
     if not truth:
         return None
     return sum(
@@ -349,6 +360,7 @@ def _accuracy(
 
 
 def _rmse(truth: Sequence[float], predicted: Sequence[float]) -> float | None:
+    """计算回归均方根误差。Args: truth, predicted。"""
     if not truth:
         return None
     differences = [
@@ -371,6 +383,7 @@ def _rmse(truth: Sequence[float], predicted: Sequence[float]) -> float | None:
 
 
 def _r2(truth: Sequence[float], predicted: Sequence[float]) -> float | None:
+    """计算回归决定系数。Args: truth, predicted。"""
     if not truth:
         return None
     mean_truth = math.fsum(truth) / len(truth)

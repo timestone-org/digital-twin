@@ -1,5 +1,5 @@
 /**
- * @fileoverview 台账列表页的建改与两段式删除。删除影响以服务端 409 为准，见台账设计 §7.5。
+ * @fileoverview 台账列表页的新建、编辑与两段式删除操作编排。
  */
 
 import { ref, type Ref } from 'vue'
@@ -13,6 +13,7 @@ import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 import { useWorkspace, type Workspace } from '@/features/workspace/context'
 
+/** 台账写操作编排依赖。 */
 interface Deps {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
@@ -21,22 +22,26 @@ interface Deps {
   router: Router
 }
 
+/** 台账写操作状态与动作接口。 */
 export interface TableOps {
-  /** 正在改的那一张；`null` 即新建。 */
+  /** 当前编辑的台账，为 null 时表示新建。 */
   editing: Ref<DatasetTableSummary | null>
   isFormOpen: Ref<boolean>
   openCreate: () => void
   openEdit: (table: DatasetTableSummary) => void
   removeTable: (table: DatasetTableSummary) => Promise<void>
   /**
-   * 弹窗保存成功后：报一句、重新取数；新建的那次再把人送进列配置。
-   * @param message 吐司文案
-   * @param createdId 新建出来的台账 id，编辑时为 `null`
+   * 处理台账保存成功后的提示与后续导航或刷新。
+   * @param message 成功提示文案
+   * @param createdId 新建台账 ID，编辑时为 null
    */
   afterSaved: (message: string, createdId: string | null) => Promise<void>
 }
 
-/** 取删除可能影响的历史和公式，供用户再次确认。 */
+/**
+ * 从删除冲突异常中提取阻断原因说明。
+ * @param caught 捕获的异常对象
+ */
 function blockedReason(caught: unknown): string | null {
   if (!(caught instanceof BizError)) return null
   if (caught.code === ERROR_CODES.datasetTableNotEmpty)
@@ -50,10 +55,10 @@ function blockedReason(caught: unknown): string | null {
 }
 
 /**
- * 问一次。`blocked` 是后端第一次拒绝时给的那句话，给了就是第二段确认。
- * @param deps 吐司、确认框与重取
- * @param table 要删的台账
- * @param blocked 后端说的拒绝原因，`null` 即第一段
+ * 弹出台账删除确认框。
+ * @param deps 交互与刷新依赖
+ * @param table 目标台账摘要
+ * @param blocked 服务端返回的阻断原因，首次确认时为 null
  */
 function askRemove(
   deps: Deps,
@@ -69,13 +74,22 @@ function askRemove(
   })
 }
 
+/**
+ * 处理台账删除成功后的页签清理、提示与列表刷新。
+ * @param deps 交互与刷新依赖
+ * @param tableId 已删除的台账 ID
+ */
 async function afterRemoved(deps: Deps, tableId: string): Promise<void> {
   deps.workspace?.evict((tab) => tab.route.params['tableId'] === tableId)
   deps.toast.success('台账已删除')
   await deps.reload()
 }
 
-/** 连历史一起删。到这一步用户已经看过具体后果并确认过了。 */
+/**
+ * 强制删除台账及其历史数据。
+ * @param deps 交互与刷新依赖
+ * @param table 目标台账摘要
+ */
 async function forceRemove(
   deps: Deps,
   table: DatasetTableSummary,
@@ -89,6 +103,11 @@ async function forceRemove(
   await afterRemoved(deps, table.id)
 }
 
+/**
+ * 执行台账删除及冲突后的二次确认流程。
+ * @param deps 交互与刷新依赖
+ * @param table 目标台账摘要
+ */
 async function removeTable(
   deps: Deps,
   table: DatasetTableSummary,
@@ -109,8 +128,8 @@ async function removeTable(
 }
 
 /**
- * 装上这一页的写动作。
- * @param reload 写完之后重新取数
+ * 创建台账列表页的新建、编辑与删除操作控制器。
+ * @param reload 写操作完成后的列表刷新函数
  */
 export function useTableOps(reload: () => Promise<void>): TableOps {
   const deps: Deps = {

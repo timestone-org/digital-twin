@@ -1,4 +1,4 @@
-/** @fileoverview 模型目录状态：改用途之后供应商身上的「被谁指着」要跟着变。 */
+/** @fileoverview 模型目录状态管理组合式函数的单元测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LlmProvider, LlmPurpose } from '@dt/contracts'
 
@@ -7,6 +7,11 @@ import * as knowledgeApi from '@/api/knowledge'
 import * as llm from '@/api/llmProviders'
 import { useModelCatalog } from '@/pages/System/Models/scripts/useModelCatalog'
 
+/**
+ * 构造供应商测试数据。
+ * @param id 供应商标识
+ * @param assigned 已绑定的用途列表
+ */
 function provider(id: string, assigned: string[]): LlmProvider {
   return {
     id,
@@ -26,6 +31,11 @@ function provider(id: string, assigned: string[]): LlmProvider {
   }
 }
 
+/**
+ * 构造用途测试数据。
+ * @param code 用途编码
+ * @param providerId 绑定的供应商标识
+ */
 function purpose(code: string, providerId: string | null): LlmPurpose {
   return {
     purpose: code,
@@ -62,7 +72,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 测试模型目录用途变更与向量重建状态更新。 */
 describe('useModelCatalog', () => {
+  /** 验证清除用途后原供应商不再保留该用途引用。 */
   it('清掉唯一用途后那一路不再显示被指着', async () => {
     vi.spyOn(llm, 'clearPurpose').mockResolvedValue()
     const catalog = useModelCatalog()
@@ -72,6 +84,7 @@ describe('useModelCatalog', () => {
     expect(p1?.assigned_purposes).toEqual([])
   })
 
+  /** 验证将用途重新分配给其他供应商后同步更新双方引用列表。 */
   it('把用途指给另一路后两路的计数一起换', async () => {
     vi.spyOn(llm, 'assignPurpose').mockResolvedValue(
       purpose('assistant.chat', 'p2'),
@@ -86,6 +99,7 @@ describe('useModelCatalog', () => {
     expect(byId.get('p2')).toEqual(['assistant.chat'])
   })
 
+  /** 验证触发点位向量重建后更新状态并在销毁时停止轮询。 */
   it('触发点位向量重建后更新状态并在卸载时停止轮询', async () => {
     vi.useFakeTimers()
     try {

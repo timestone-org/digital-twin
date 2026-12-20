@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { useTwinNavigation } from '@/pages/TwinEditor/scripts/useTwinNavigation'
 import type { TwinViewportHandle } from '@/pages/TwinEditor/scripts/twinViewportOps'
 import type { TwinSelection } from '@/pages/TwinEditor/scripts/types'
+/** 验证返回上一视角、切换对象同步隔离与重置显隐行为。 */
 it('返回上一视角，切换对象同步隔离，显示全部恢复显隐', async () => {
   const pose: ReturnType<TwinViewportHandle['snapshot']> = {
     position: [1, 2, 3],
@@ -25,6 +26,7 @@ it('返回上一视角，切换对象同步隔离，显示全部恢复显隐', a
     holder: { api: ReturnType<typeof useTwinNavigation> | null } = { api: null }
   const wrapper = mount(
     defineComponent({
+      /** 初始化测试宿主组件。 */
       setup() {
         holder.api = useTwinNavigation(viewport, () => selection.value, reset)
         return () => h('div')

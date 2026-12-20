@@ -1,6 +1,5 @@
 /**
- * @fileoverview 本地自动草稿与离开守卫：布局或元数据脏着每 10 秒落一次、
- * 关页与站内跳转前先落草稿再确认、进屏时提议恢复（布局部分是一步可撤销的改动）。
+ * @fileoverview 管理编辑器本地自动草稿的定时保存、恢复提示以及离开页面前后的草稿守卫。
  */
 import {
   onActivated,
@@ -26,11 +25,12 @@ import {
 } from './editorDraft'
 import type { EditorMeta } from './useEditorMeta'
 
+/** 本地草稿流与离开守卫所需的依赖集合。 */
 export interface DraftFlowDeps {
   editor: DashboardEditor
   dashboard: Ref<DashboardPayload | null>
   meta: EditorMeta
-  /** chromeJson.editor 段的回灌口：吸附与栅格要经 chrome 的归一化 setter。 */
+  /** 恢复编辑器吸附与栅格配置的回调。 */
   restoreEditorSection: (section: unknown) => void
   confirm: {
     ask: (input: {
@@ -42,7 +42,7 @@ export interface DraftFlowDeps {
   }
 }
 
-/** 草稿流的运行态：依赖加上两个到处要用的判定/落盘出口。 */
+/** 草稿流内部共享上下文。 */
 interface DraftFlowCtx {
   deps: DraftFlowDeps
   isAlive: () => boolean
@@ -50,12 +50,20 @@ interface DraftFlowCtx {
   flushDraft: () => void
 }
 
-/** 两个 JSON 值是否同构；恢复时内容相同就不写，免得键序变化把元数据误判成脏。 */
+/**
+ * 判断两个配置快照的值内容是否一致。
+ * @param left 左侧待比较值
+ * @param right 右侧待比较值
+ */
 function isSameJson(left: unknown, right: unknown): boolean {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
 }
 
-/** 把草稿里的元数据经既有 setter 逐项回灌；editor 段（吸附/栅格）走归一化口。 */
+/**
+ * 将本地草稿中的元数据逐项回灌至元数据草稿状态。
+ * @param deps 草稿流依赖
+ * @param saved 已保存的元数据草稿
+ */
 function restoreMeta(deps: DraftFlowDeps, saved: StoredEditorMeta): void {
   const { meta } = deps
   meta.setField('name', saved.name)
@@ -76,6 +84,11 @@ function restoreMeta(deps: DraftFlowDeps, saved: StoredEditorMeta): void {
   }
 }
 
+/**
+ * 检测存在匹配的本地草稿时询问用户是否恢复。
+ * @param ctx 草稿流上下文
+ * @param current 当前大屏载荷
+ */
 async function offerRestore(
   ctx: DraftFlowCtx,
   current: DashboardPayload,
@@ -103,23 +116,27 @@ async function offerRestore(
     clearDraft(current.id)
     return
   }
-  // ⚠ 布局恢复走一次 apply 成为可撤销的一步；元数据轴没有撤销栈，退回靠不恢复或再编辑
   deps.editor.apply(() => draft.nodes)
   if (draft.meta !== null) restoreMeta(deps, draft.meta)
 }
 
-/** 关页兜底：先落草稿，脏着就让浏览器问一句。 */
+/**
+ * 创建页面卸载前保存草稿并拦截未保存离开的事件处理器。
+ * @param ctx 草稿流上下文
+ */
 function beforeUnloadOf(ctx: DraftFlowCtx): (event: BeforeUnloadEvent) => void {
   return (event) => {
     ctx.flushDraft()
     if (!ctx.isAnyDirty()) return
-    // ⚠ 文案由浏览器出，自定义字符串早被忽略；returnValue 是老 WebKit 的开关，少了它直接放行
     event.preventDefault()
     event.returnValue = ''
   }
 }
 
-/** 站内跳转守卫：脏着先落草稿再问；确认离开后草稿仍在，回来可选择恢复。 */
+/**
+ * 注册站内路由跳转前的草稿保存与确认离开守卫。
+ * @param ctx 草稿流上下文
+ */
 function installLeaveGuard(ctx: DraftFlowCtx): void {
   useWorkspaceDirty(ctx.isAnyDirty)
   useWorkspaceGuard(async () => {
@@ -135,7 +152,10 @@ function installLeaveGuard(ctx: DraftFlowCtx): void {
   })
 }
 
-/** 装上草稿流与离开守卫；返回「立即落一次」给保存链路复用。 */
+/**
+ * 初始化编辑器本地草稿流与离开守卫。
+ * @param deps 草稿流依赖
+ */
 export function useEditorDraftFlow(deps: DraftFlowDeps): {
   flushDraft: () => void
 } {
@@ -143,10 +163,12 @@ export function useEditorDraftFlow(deps: DraftFlowDeps): {
   let draftTimer: ReturnType<typeof setInterval> | null = null
   let alive = true
 
+  /** 判断布局或元数据是否存在未保存修改。 */
   function isAnyDirty(): boolean {
     return editor.isDirty.value || meta.isDirty.value
   }
 
+  /** 立即将当前未保存改动写入本地草稿。 */
   function flushDraft(): void {
     const current = dashboard.value
     if (current === null || !isAnyDirty()) return
@@ -175,11 +197,13 @@ export function useEditorDraftFlow(deps: DraftFlowDeps): {
     },
   )
 
+  /** 启动自动保存草稿的周期任务。 */
   function startDraftTimer(): void {
     if (draftTimer !== null) return
     draftTimer = setInterval(flushDraft, DRAFT_INTERVAL_MS)
   }
 
+  /** 停止自动保存草稿的周期任务。 */
   function stopDraftTimer(): void {
     if (draftTimer !== null) clearInterval(draftTimer)
     draftTimer = null

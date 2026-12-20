@@ -1,4 +1,4 @@
-"""数据源绑定与达标范围的数据访问。"""
+"""提供空调数据源绑定与达标范围的数据访问能力。"""
 
 import uuid
 
@@ -10,15 +10,16 @@ from platform_server.apps.hvac.models import AcDataBinding, AcMetricLimit
 
 
 class AcDataBindingCrud(CrudBase[AcDataBinding]):
-    """`hvac_ac_data_bindings` 的数据访问。"""
+    """提供空调数据源绑定记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化数据源绑定数据访问对象。"""
         super().__init__(AcDataBinding)
 
     async def list_by_ac_unit(
         self, session: AsyncSession, ac_unit_id: uuid.UUID
     ) -> list[AcDataBinding]:
-        """一台空调的全部绑定，按数据集名排序。
+        """按数据集名顺序查询指定空调的全部数据源绑定。
 
         Args: session, ac_unit_id。
         """
@@ -32,7 +33,7 @@ class AcDataBindingCrud(CrudBase[AcDataBinding]):
     async def find(
         self, session: AsyncSession, ac_unit_id: uuid.UUID, dataset: str
     ) -> AcDataBinding | None:
-        """取一台空调某个数据集的绑定，没有就给 None。
+        """查询指定空调与数据集对应的数据源绑定，不存在时返回 None。
 
         Args: session, ac_unit_id, dataset。
         """
@@ -47,7 +48,7 @@ class AcDataBindingCrud(CrudBase[AcDataBinding]):
     async def delete_by_ac_unit(
         self, session: AsyncSession, ac_unit_id: uuid.UUID
     ) -> None:
-        """删掉一台空调的全部绑定。
+        """删除指定空调的全部数据源绑定。
 
         Args: session, ac_unit_id。
         """
@@ -57,15 +58,16 @@ class AcDataBindingCrud(CrudBase[AcDataBinding]):
 
 
 class AcMetricLimitCrud(CrudBase[AcMetricLimit]):
-    """`hvac_ac_metric_limits` 的数据访问。"""
+    """提供空调指标达标范围记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化指标达标范围数据访问对象。"""
         super().__init__(AcMetricLimit)
 
     async def list_by_ac_unit(
         self, session: AsyncSession, ac_unit_id: uuid.UUID
     ) -> list[AcMetricLimit]:
-        """一台空调的全部达标范围，按指标名排序。
+        """按指标名顺序查询指定空调的全部达标范围。
 
         Args: session, ac_unit_id。
         """
@@ -79,7 +81,7 @@ class AcMetricLimitCrud(CrudBase[AcMetricLimit]):
     async def delete_by_ac_unit(
         self, session: AsyncSession, ac_unit_id: uuid.UUID
     ) -> None:
-        """删掉一台空调的全部达标范围。
+        """删除指定空调的全部达标范围。
 
         Args: session, ac_unit_id。
         """

@@ -25,6 +25,11 @@ export const workflow = {
   created_at: STAMP,
   updated_at: STAMP,
 }
+/**
+ * 构造已冻结的暖通模板训练记录夹具。
+ * @param startup 是否使用启动模板，为 false 时使用停机降温模板
+ * @param groups 机组运行组合列表
+ */
 export function frozen(startup = true, groups: string[][] = [['K11']]) {
   const graph = HVAC_TEMPLATES.find(
     (item) => item.key === (startup ? 'hvac_startup' : 'hvac_shutdown_loss'),
@@ -55,6 +60,11 @@ export const dialogStubs = {
   transition: true,
   PlanCombination: true,
 }
+/**
+ * 按按钮文本查找并点击按钮，等待异步更新完成。
+ * @param wrapper 组件挂载包装器
+ * @param label 按钮显示文本
+ */
 export async function clickButton(wrapper: VueWrapper, label: string) {
   const button = wrapper
     .findAll('button')

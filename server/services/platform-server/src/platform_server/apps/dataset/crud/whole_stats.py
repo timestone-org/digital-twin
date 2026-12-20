@@ -1,4 +1,4 @@
-"""在 PostgreSQL 聚合整列，保留与当前编辑行相同的数值转换口径。"""
+"""提供整列聚合统计的数据访问能力。"""
 
 import sys
 import unicodedata
@@ -11,8 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from platform_server.apps.dataset.formula.context import WholeStats
 from platform_server.settings import DB_SCHEMA
 
-# Python str.strip 与 float 所采用的空白字符和非 ASCII 十进制数字起点。
-_UCD15_WHITESPACE = (
+_UCD15_WHITESPACE = (  # Unicode 15 空白字符集合
     "\u0009\u000a\u000b\u000c\u000d"
     "\u001c\u001d\u001e\u001f\u0020"
     "\u0085\u00a0\u1680\u2000\u2001"
@@ -21,7 +20,7 @@ _UCD15_WHITESPACE = (
     "\u2029\u202f\u205f\u3000"
 )
 
-_UCD15_DECIMAL_ZEROES = (
+_UCD15_DECIMAL_ZEROES = (  # Unicode 15 非 ASCII 十进制数字零起点
     "\u0660\u06f0\u07c0\u0966\u09e6"
     "\u0a66\u0ae6\u0b66\u0be6\u0c66"
     "\u0ce6\u0d66\u0de6\u0e50\u0ed0"
@@ -40,10 +39,9 @@ _UCD15_DECIMAL_ZEROES = (
 
 
 def _character_classes() -> tuple[str, str]:
-    """取得当前 Python 识别的空白与十进制数字起点。"""
+    """获取当前运行环境识别的空白字符与非 ASCII 十进制数字零起点。"""
     if unicodedata.unidata_version == "15.0.0":
         return _UCD15_WHITESPACE, _UCD15_DECIMAL_ZEROES
-    # 新 Unicode 版本一次性从标准库取表，避免升级后漏计新增数位。
     whitespace: list[str] = []
     zeroes: list[str] = []
     for codepoint in range(sys.maxunicode + 1):
@@ -55,24 +53,24 @@ def _character_classes() -> tuple[str, str]:
     return "".join(whitespace), "".join(zeroes)
 
 
-_WHITESPACE, _DECIMAL_ZEROES = _character_classes()
+_WHITESPACE, _DECIMAL_ZEROES = _character_classes()  # 运行环境字符表
 
 
 def _number_pattern(digit: str) -> str:
-    """十进制文本语法，允许数字之间的下划线。Args: digit。"""
+    """生成允许数字间下划线的十进制文本匹配模式。Args: digit。"""
     run = rf"{digit}(?:_?{digit})*"
     return rf"^[+-]?(?:{run}(?:\.(?:{run})?)?|\.{run})(?:[eE][+-]?{run})?$"
 
 
-_ASCII_DECIMAL = _number_pattern("[0-9]")
-_NON_ASCII_DIGIT = (
+_ASCII_DECIMAL = _number_pattern("[0-9]")  # ASCII 十进制数值文本模式
+_NON_ASCII_DIGIT = (  # 非 ASCII 十进制数字字符类模式
     "["
     + "".join(zero + "-" + chr(ord(zero) + 9) for zero in _DECIMAL_ZEROES)
     + "]"
 )
-_FETCH_GROUPS = 128
+_FETCH_GROUPS = 128  # 流式读取的分组批大小
 
-# 来源依次为公式、人工修正和记录。显式 JSON null 也占据该层。
+# 按层级取值构造待聚合单元格子句
 _CELLS = f"""
 WITH cells AS (
   SELECT ckey, CASE
@@ -83,9 +81,10 @@ WITH cells AS (
   FROM {DB_SCHEMA}.dataset_records AS r
   CROSS JOIN unnest(CAST(:keys AS text[])) AS ckey
   WHERE r.table_id = CAST(:table_id AS uuid)"""  # noqa: S608
+# 排除指定行的筛选子句
 _EXCLUDE = " AND r.row_id <> CAST(:exclude_row_id AS uuid)"
 
-# 短 JSON 数可直接转成 float8。下溢和含非 ASCII 数位的文本按原文分组处理。
+# 整列数值聚合统计语句
 _AGGREGATE = """
 ), inputs AS MATERIALIZED (
   SELECT ckey, jsonb_typeof(cell) AS kind,
@@ -125,7 +124,7 @@ async def read_whole_stats(
     keys: Sequence[str],
     exclude_row_id: uuid.UUID | None,
 ) -> dict[str, WholeStats]:
-    """一次扫描所选列，分批读取聚合结果。
+    """按列读取整张台账的聚合统计结果。
 
     Args: session, table_id, keys, exclude_row_id。
     """

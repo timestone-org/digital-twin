@@ -1,8 +1,4 @@
-"""驱动接口：一种协议一个实现，协议知识只允许存在于实现内部。
-
-签名与四条硬约束见 docs/COLLECT_DESIGN.md §4.1，缝的位置见 ADR-0011。
-本文件零协议名词——出现 asyncua / Modbus 字样即为设计错误。
-"""
+"""定义协议无关的采集驱动接口与数据结构（COLLECT_DESIGN.md §4.1、ADR-0011）。"""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -18,74 +14,67 @@ from collectwire import (
 )
 from timeseries import Quality
 
-# 回调签名：point_code、value、ts_ms、quality。
-# ⚠ 必须是**纯同步、零 await** 的回调：它跑在协议库的回调里，两万个点位的
-# 回调里只要有一个 await，事件循环当场被压垮。要落 Redis 的活交给 sink 的
-# 定期 flush，不在这里做。
+# 点位值同步回调：点位编码、值、毫秒时间戳、质量
 ValueSink = Callable[[str, object, int, Quality], None]
 
-# 一次读数：value、ts_ms、quality 三元组
+# 单次采样结果：值、毫秒时间戳、质量
 Sample = tuple[object, int, Quality]
 
-# 会话循环据它决定「重连还是停下」：transient 退避重连，config/auth 重连也没用
+# 驱动异常分类：可重试或不可重试类别
 ErrorCategory = Literal["transient", "config", "auth"]
 
 
 class DriverError(CollectError):
-    """驱动层异常的根。"""
+    """表示采集驱动层异常的基类。"""
 
     reason: str = "driver_failed"
 
 
 class BrowseNotSupported(DriverError):
-    """本协议没有地址空间可浏览。
-
-    ⚠ 绝不用空列表表达「不支持」：空列表与「这台设备确实没有点位」分不开，
-    会让配置界面静默摆出一棵空树（ADR-0011）。
-    """
+    """表示当前协议不支持地址空间浏览。"""
 
     reason: str = "browse_unsupported"
 
 
 class BrowseContinuationInvalid(DriverError):
-    """浏览游标不属于当前文件夹或已经失效。"""
+    """表示浏览游标无效或已失效。"""
 
     reason: str = "browse_continuation_invalid"
 
 
 class BrowsePageTooLarge(DriverError):
-    """现场不支持有界浏览且返回超过兼容容量。"""
+    """表示单页浏览结果超出允许容量。"""
 
     reason: str = "browse_page_too_large"
 
 
 class WriteNotSupported(DriverError):
-    """本协议或本连接不允许下发写值。"""
+    """表示当前协议或连接不支持下发写值。"""
 
     reason: str = "write_unsupported"
 
 
 class WriteRejected(DriverError):
-    """设备已明确拒绝这次写入。"""
+    """表示目标设备已拒绝本次写值请求。"""
 
     reason: str = REASON_WRITE_REJECTED
 
 
 class PointNotLoaded(DriverError):
-    """point_code 没有登记过，驱动不知道它的协议寻址串。"""
+    """表示指定点位尚未登记至驱动。"""
 
     reason: str = REASON_POINT_NOT_LOADED
 
 
 class DriverNotConnected(DriverError):
-    """会话还没建立或已经断开。"""
+    """表示驱动会话尚未建立或已断开。"""
 
     reason: str = REASON_DRIVER_NOT_CONNECTED
 
 
 @dataclass(frozen=True)
 class DriverCapabilities:
-    """一种协议**能做什么**。运行时据它选订阅还是轮询。"""
+    """描述采集驱动支持的协议能力。"""
 
     is_subscribe_supported: bool
     is_browse_supported: bool
@@ -96,7 +85,7 @@ class DriverCapabilities:
 
 @dataclass(frozen=True)
 class DriverTimeouts:
-    """跨进程调用的预算，取自 runtime-resilience.md §3.1。"""
+    """定义驱动各类跨进程调用的超时预算。"""
 
     connect_s: float = 5.0
     request_s: float = 3.0
@@ -104,19 +93,22 @@ class DriverTimeouts:
 
 
 class RequestLimiter(Protocol):
-    """跨数据源共享的在途请求上限。"""
+    """定义跨数据源共享的在途请求限流接口。"""
 
-    async def acquire(self) -> bool: ...
+    async def acquire(self) -> bool:
+        """申请一次在途请求配额。"""
+        ...
 
-    def release(self) -> None: ...
+    def release(self) -> None:
+        """释放一次在途请求配额。"""
+        ...
 
 
 @dataclass(frozen=True, repr=False)
 class DriverConnection:
-    """建一次会话要的全部输入。凭据在这里，**不进日志、不进快照**。"""
+    """描述建立采集驱动会话所需的连接输入与凭据。"""
 
     endpoint: str
-    # 协议特有的连接参数，对管道侧不透明
     options: Mapping[str, str] = field(default_factory=dict[str, str])
     username: str | None = None
     password: str | None = None
@@ -128,11 +120,7 @@ class DriverConnection:
 
 @dataclass(frozen=True)
 class PointSpec:
-    """一个点位交给驱动的那部分。
-
-    ⚠ `address` 是**对管道侧不透明**的协议寻址串，只有驱动解析它；
-    `point_code` 才是点位的身份，且不含协议（COLLECT_DESIGN.md §2）。
-    """
+    """描述交由驱动处理的点位采集规格。"""
 
     point_code: str
     address: str
@@ -142,21 +130,18 @@ class PointSpec:
 
 @dataclass(frozen=True)
 class BrowseItem:
-    """地址空间里的一项。`address` 可直接填进点位配置。"""
+    """描述地址空间浏览结果中的单个节点。"""
 
     address: str
     name: str
     has_children: bool
-    # 只有变量节点能当点位；对象节点只用来往下走
     is_variable: bool
-    # 现场说这个变量是什么类型。⚠ `None` 是「没读到」，不是「不是数」：
-    # 建点位时按它预选类型，读不到就让人自己选，别替他猜一个
     data_type: DataType | None = None
 
 
 @dataclass(frozen=True)
 class BrowsePage:
-    """地址空间的一页与当前会话的续读游标。"""
+    """描述地址空间的单页浏览结果及续读游标。"""
 
     items: tuple[BrowseItem, ...]
     continuation_token: str | None = None
@@ -164,7 +149,7 @@ class BrowsePage:
 
 @dataclass(frozen=True)
 class RejectedPoint:
-    """现场拒了的点位与拒绝原因。"""
+    """描述订阅时被拒绝的点位及原因。"""
 
     point_code: str
     detail: str
@@ -172,51 +157,50 @@ class RejectedPoint:
 
 @dataclass(frozen=True)
 class SubscribeResult:
-    """一次订阅的结果。
-
-    ⚠ 部分失败是常态：寻址串写错的那几个点位被拒，其余照样要订上。整批回滚
-    会让一个错字停掉整台设备的采集。
-    """
+    """描述一次点位订阅的接受与拒绝结果。"""
 
     accepted: tuple[str, ...]
     rejected: tuple[RejectedPoint, ...]
 
 
 class Driver(Protocol):
-    """一种协议的实现。协议知识只允许存在于本接口的实现里。"""
+    """定义单个协议采集驱动的对内契约接口。"""
 
     @property
-    def capabilities(self) -> DriverCapabilities: ...
+    def capabilities(self) -> DriverCapabilities:
+        """返回驱动支持的协议能力。"""
+        ...
 
     def load_points(self, points: Sequence[PointSpec]) -> int:
-        """登记 point_code → 协议寻址串。
+        """登记待采集点位并返回可读取点位数量。
 
-        ⚠ `read_many` / `write` 只认已登记的 point_code：轮询模式不订阅，
-        会话必须先调这一句，否则读写会以 PointNotLoaded 失败。
-
-        Args: points。返回可读取的点位数。
+        Args: points。
         """
         ...
 
-    async def connect(self) -> None: ...
+    async def connect(self) -> None:
+        """建立采集驱动会话连接。"""
+        ...
 
-    async def disconnect(self) -> None: ...
+    async def disconnect(self) -> None:
+        """断开采集驱动会话连接并释放资源。"""
+        ...
 
     async def healthcheck(self) -> None:
-        """心跳探针，抛异常即判断线。"""
+        """探测当前采集会话的连通健康状态。"""
         ...
 
     async def subscribe(
         self, points: Sequence[PointSpec], on_value: ValueSink
     ) -> SubscribeResult:
-        """订阅一组点位，值变化时回调。内部把 points **并入**点位表。
+        """订阅点位并在值变化时触发回调。
 
-        Args: points, on_value（必须纯同步）。
+        Args: points, on_value。
         """
         ...
 
     async def unsubscribe(self, point_codes: Sequence[str]) -> int:
-        """退订，返回真正退掉的条数。
+        """退订指定点位并返回实际退订数量。
 
         Args: point_codes。
         """
@@ -225,30 +209,23 @@ class Driver(Protocol):
     async def read_many(
         self, point_codes: Sequence[str]
     ) -> Sequence[Sample | None]:
-        """一次性读取。
-
-        ⚠ 返回值与入参**逐位对齐**：读不到的点位给 `(None, ts_ms, "bad")`，
-        因单轮请求预算延后到后续轮次的点位给 `None`（不喂给 sink、不伪造 bad），
-        绝不缩短列表——缩短会让调用方把值配到别的点位上，且不报错。
+        """按输入顺序批量读取指定点位采样值。
 
         Args: point_codes。
         """
         ...
 
     async def write(self, point_code: str, value: object) -> None:
-        """下发写值。
-
-        ⚠ 写超时按不可重试处理：超时不代表没写成功，盲目重试可能向现场
-        下发两次（runtime-resilience §2）。
+        """向指定点位下发写值。
 
         Args: point_code, value。
         """
         ...
 
     async def browse(self, parent: str | None) -> list[BrowseItem]:
-        """浏览地址空间；不支持即抛 BrowseNotSupported，不返回空列表。
+        """浏览指定父节点下的地址空间节点。
 
-        Args: parent（协议寻址串，None 表示根）。
+        Args: parent。
         """
         ...
 
@@ -259,15 +236,21 @@ class Driver(Protocol):
         limit: int = DEFAULT_BROWSE_LIMIT,
         continuation_token: str | None = None,
     ) -> BrowsePage:
-        """有界浏览一页；游标只属于当前数据源会话和父节点。"""
+        """按页浏览指定父节点下的地址空间节点。
+
+        Args: parent, limit, continuation_token。
+        """
         ...
 
     async def release_browse(self, continuation_token: str) -> None:
-        """释放不再使用的浏览游标。"""
+        """释放不再使用的浏览续读游标。
+
+        Args: continuation_token。
+        """
         ...
 
     def classify_error(self, error: BaseException) -> ErrorCategory:
-        """把协议异常判成三档之一。
+        """将驱动异常归类为错误类别。
 
         Args: error。
         """

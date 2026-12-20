@@ -1,11 +1,6 @@
-"""模型供应商面自己的依赖注入件。
+"""模型供应商接口所需的依赖注入项。
 
-组合根、事务与闸 2 是服务级公共件，在 `ai_server.catalog_deps` 里，本模块只把
-它们转手给路由，另外给出加解密器与写上下文。
-
-⚠ 没配加密密钥时**不造加解密器、也不抛在装配期**：那是「这套部署不接模型
-供应商目录」，对外端点如实回 503，内部目录回空——两个消费方于是退回各自
-环境变量那一档，整个服务照常起。
+提供鉴权、会话、写操作上下文、加解密器与登录服务依赖。
 """
 
 import uuid
@@ -62,7 +57,7 @@ __all__ = [
 def get_cipher(
     container: Annotated[Container, Depends(get_container)],
 ) -> SecretCipher:
-    """取密钥加解密器；这套部署没开目录就 503。
+    """获取密钥加解密器；未启用供应商目录时拒绝请求。
 
     Args: container。
     """
@@ -76,7 +71,7 @@ def get_cipher(
 def get_probe_timeout(
     container: Annotated[Container, Depends(get_container)],
 ) -> float:
-    """探测端点的预算。
+    """获取供应商探测请求的超时时间。
 
     Args: container。
     """
@@ -89,7 +84,7 @@ def get_manage_gate(
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteGate:
-    """写上下文：要 `llm:manage`，带幂等键。
+    """构造具备管理权限与幂等校验的写操作上下文。
 
     Args: container, caller, idempotency_key, session。
     """
@@ -109,7 +104,7 @@ ProbeTimeoutDep = Annotated[float, Depends(get_probe_timeout)]
 def get_credentials(
     container: Annotated[Container, Depends(get_container)],
 ) -> CredentialStore:
-    """取登录态的读写面；这套部署没开目录就 503。
+    """获取登录凭据读写服务；未启用供应商目录时拒绝请求。
 
     Args: container。
     """
@@ -123,7 +118,7 @@ def get_credentials(
 def get_device_login(
     container: Annotated[Container, Depends(get_container)],
 ) -> DeviceLogin:
-    """取设备码登录面；这套部署没开目录就 503。
+    """获取设备码登录服务；未启用供应商目录时拒绝请求。
 
     Args: container。
     """
@@ -138,12 +133,7 @@ async def get_login_provider(
     provider_id: uuid.UUID,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> uuid.UUID:
-    """认一认这一路：不存在就 404，不是靠登录的那一形态就 400。
-
-    ⚠ 形态要问过：给一路填端点的供应商存一行登录态，那一行永远没有人读，
-    而界面上表现为「登录成功了、消费方却说没登录」。
-    ⚠ 认完就放掉只读事务：接下来的路由要等上游 OAuth 往返，不能握着连接等
-    （database-standard §6）。
+    """校验指定供应商存在且采用登录方式后返回其标识。
 
     Args: provider_id, session。
     """

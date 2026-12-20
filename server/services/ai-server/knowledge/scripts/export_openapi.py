@@ -1,8 +1,4 @@
-"""导出 `openapi.json` 并提交进仓。
-
-它是前后端之间唯一的类型真源：CI 重新生成后与仓库中的文件逐字节比对，
-不一致即失败——让「改了接口忘了同步」变成红灯，而不是运行时惊喜。
-"""
+"""导出 knowledge-server 的 OpenAPI 契约与来源试读前端类型。"""
 
 import json
 import sys
@@ -14,23 +10,22 @@ from pydantic import BaseModel, Field, SecretStr
 from knowledge_server.app import build_app
 from knowledge_server.settings import Settings
 
-OUTPUT = Path(__file__).resolve().parent.parent / "openapi.json"
-PREVIEW_TYPES = (
+OUTPUT = Path(__file__).resolve().parent.parent / "openapi.json"  # 导出路径
+PREVIEW_TYPES = (  # 来源试读前端类型输出路径
     OUTPUT.parents[4] / "web/packages/contracts/src/knowledgeSourcePreview.ts"
 )
-PREVIEW_SHAPES = (
+PREVIEW_SHAPES = (  # 需导出的来源试读形状名
     "PlatformSourceConfig",
     "PlatformSourcePreviewSample",
     "PlatformSourcePreview",
 )
 
-# ⚠ 这些占位值只在导出进程里存在，绝不能出现在运行时配置里。
-_PLACEHOLDER = "openapi-export"
-_PLACEHOLDER_SECRET = SecretStr("x" * 32)
+_PLACEHOLDER = "openapi-export"  # 导出期占位配置值
+_PLACEHOLDER_SECRET = SecretStr("x" * 32)  # 导出期占位密钥
 
 
 def _export_settings() -> Settings:
-    """导出只需要一个能构造出来的配置对象，不连任何依赖。"""
+    """构造仅用于导出 OpenAPI 的占位配置对象。"""
     return Settings(
         postgres_host=_PLACEHOLDER,
         postgres_user=_PLACEHOLDER,
@@ -47,12 +42,12 @@ def _export_settings() -> Settings:
 
 
 def build_schema() -> dict[str, Any]:
-    """构造应用并取它的 OpenAPI 文档。"""
+    """构造应用并返回其 OpenAPI 文档。"""
     return build_app(_export_settings()).openapi()
 
 
 def render(schema: dict[str, Any]) -> str:
-    """序列化成稳定文本：键排序 + 固定缩进，diff 才有意义。
+    """将 OpenAPI 文档序列化为稳定排序文本。
 
     Args: schema。
     """
@@ -61,6 +56,8 @@ def render(schema: dict[str, Any]) -> str:
 
 
 class _Field(BaseModel):
+    """表示来源试读 OpenAPI 字段定义。"""
+
     kind: Literal["string", "boolean", "null"] | None = Field(
         default=None, alias="type"
     )
@@ -70,6 +67,7 @@ class _Field(BaseModel):
     )
 
     def typescript(self) -> str:
+        """将字段定义转换为对应的 TypeScript 类型文本。"""
         if self.kind is not None:
             return self.kind
         if self.ref is not None:
@@ -80,12 +78,17 @@ class _Field(BaseModel):
 
 
 class _Shape(BaseModel):
+    """表示来源试读 OpenAPI 对象形状定义。"""
+
     properties: dict[str, _Field]
     required: list[str]
 
 
 def _render_preview(schema: dict[str, Any]) -> str:
-    """从同一次 OpenAPI 导出生成来源试读的前端类型。Args: schema。"""
+    """根据 OpenAPI 文档生成来源试读的前端类型定义。
+
+    Args: schema。
+    """
     source = schema["components"]["schemas"]
     parts = ["/** @fileoverview 由知识库 OpenAPI 生成的平台来源试读契约。 */"]
     for name in PREVIEW_SHAPES:
@@ -100,7 +103,7 @@ def _render_preview(schema: dict[str, Any]) -> str:
 
 
 def main() -> None:
-    """写文件；带 `--check` 时只比对不写，不一致以非零码退出。"""
+    """写出契约文件或在检查模式下比对一致性。"""
     schema = build_schema()
     files = {OUTPUT: render(schema), PREVIEW_TYPES: _render_preview(schema)}
     if "--check" in sys.argv:

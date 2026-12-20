@@ -1,10 +1,4 @@
-/**
- * @fileoverview 孪生编辑器的绑定这一路：绑定表、绑定页的动作、挑点弹窗的开关，
- * 以及喂进视口的实时读数。
- *
- * ⚠ 挑到的点位落库的是 `node_key`（点位在设备上的身份）不是 `code`：写成 code 的
- * 表现是标签上有点位名、推送方却永远匹配不到这个键，读数一直是占位符。
- */
+/** @fileoverview 管理孪生编辑器的绑定操作、点位选择弹窗及实时读数接入。 */
 import type { BindingPayload, CollectPoint } from '@dt/contracts'
 import type { BindingValueReader } from '@dt/runtime'
 import type { TwinSceneValues } from '@dt/twin-config'
@@ -24,35 +18,39 @@ import { createTwinBindingActions } from './twinBindingActions'
 import type { TwinDoc } from './twinDoc'
 import { useTwinLiveValues } from './useTwinLiveValues'
 
+/** 孪生编辑器的绑定管理与实时读数接口。 */
 export interface TwinBindings {
-  /** 当前这一份绑定，含还没保存的草稿。 */
+  /** 当前绑定草稿列表。 */
   bindings: ComputedRef<readonly BindingPayload[]>
   write: (binding: BindingPayload) => void
   writeMany: (list: readonly BindingPayload[]) => void
   bind: (fieldKey: string) => void
   drop: (fieldKey: string) => void
   removeRow: (slotKey: string, rowIndex: number) => void
-  /** 正在给哪个槽挑点位；null = 挑点弹窗没开。 */
+  /** 当前正在选择点位的槽位键；未打开弹窗时为 null。 */
   pickingFieldKey: Ref<string | null>
-  /** 正在挑点位的那一行给人看的名字；弹窗没开时是 null。 */
+  /** 当前挑点槽位的展示名称；未打开弹窗时为 null。 */
   pickingLabel: ComputedRef<string | null>
-  /** 挑点弹窗回来的那一下。 */
+  /** 应用选中的采集点位。 */
   pickPoint: (point: CollectPoint) => void
-  /** 弹窗的开关回传；关上时结束这一次挑点。 */
+  /** 响应挑点弹窗开关变化。 */
   closePicker: (isOpen: boolean) => void
-  /** 缝合好的实时读数，喂给编辑视口；配置还没读出来时是 undefined。 */
+  /** 供编辑视口使用的实时场景值；配置未就绪时为 undefined。 */
   liveValues: ComputedRef<TwinSceneValues | undefined>
-  /** 取一个绑定读取器，运行态预览按它自己求值；每次求值都要重新调。 */
+  /** 获取绑定求值读取器。 */
   readBinding: () => BindingValueReader
   datasetWarning: ComputedRef<string>
-  /**
-   * 取一个点位此刻的快照；没收到过给 undefined。
-   * ⚠ 助手的 `dashboard.read_values` 走它，与视口读的是同一份缓存。
-   */
+  /** 读取指定点位的当前采样快照。 */
   readSample: ReadPointSample
 }
 
-/** 挑点完成后创建完整绑定；取消或已删除的行不落草稿。 */
+/**
+ * 将挑中的点位写入对应绑定槽位；目标行不存在时忽略。
+ * @param doc 孪生文档态
+ * @param nodeId 所属节点 id
+ * @param fieldKey 绑定字段键
+ * @param pointKey 选中点位的唯一键
+ */
 function applyPickedTwinPoint(
   doc: TwinDoc | null,
   nodeId: string,
@@ -88,11 +86,11 @@ function applyPickedTwinPoint(
 }
 
 /**
- * 装上绑定与实时读数。须在 setup 内调用。
- * @param doc 孪生文档态；null = 还没读出来，此时全部动作都是空操作
- * @param dashboardId 这段孪生所在的大屏 id
- * @param nodeId 这段孪生所在的节点 id；新建的绑定挂在它上面
- * @param config 归一化后的孪生配置；null = 还没读出来
+ * 创建孪生编辑器绑定状态与实时读数接口。
+ * @param doc 获取孪生文档态
+ * @param dashboardId 获取大屏 id
+ * @param nodeId 获取节点 id
+ * @param config 获取归一化孪生配置
  */
 export function useTwinBindings(
   doc: () => TwinDoc | null,
@@ -146,7 +144,11 @@ export function useTwinBindings(
   }
 }
 
-/** 主视口不能把静态回退文案误当作当前台账读数。 */
+/**
+ * 检查台账绑定是否存在异常并返回首个告警文案。
+ * @param bindings 当前绑定列表
+ * @param read 绑定求值读取器
+ */
 function datasetWarningOf(
   bindings: readonly BindingPayload[],
   read: BindingValueReader,

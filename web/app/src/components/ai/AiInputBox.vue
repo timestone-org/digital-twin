@@ -1,16 +1,10 @@
 <script setup lang="ts">
-/**
- * @fileoverview 集成输入框的壳：外框与焦点环、附件槽、工具行（键位提示 / 忙碌）、
- * 圆形发送与停止键。助手与知识库对话共用——同一形态各画一份必然漂。
- *
- * ⚠ 文本框由调用方放进默认槽，壳（边、底、焦点环）只在这一层画：里面的
- * DtTextarea 经 `:deep` 去壳，不然一个框里套两层边。
- */
+/** @fileoverview 对话输入框容器组件，提供附件区、输入内容区、工具行与发送/停止按钮。 */
 import { computed } from 'vue'
 import { DtButton, DtSpinner } from '@dt/ui'
 
 const props = defineProps<{
-  /** 正在跑回合：发送让位给停止。 */
+  /** 是否正在运行回合，为真时发送按钮切换为停止按钮。 */
   running: boolean
   canSend: boolean
   busyLabel?: string | undefined
@@ -26,8 +20,6 @@ const emit = defineEmits<{
   stop: []
 }>()
 
-// ⚠ 缺省值不走 withDefaults：开着 exactOptionalPropertyTypes 时它不收窄读取端，
-// 往 DtSpinner 的 label 里传会整条 typecheck 红（同 DtButton 的 size）
 const text = computed(() => ({
   busy: props.busyLabel ?? '正在处理…',
   keys: props.keysHint ?? '⏎ 发送 · ⇧⏎ 换行',
@@ -40,7 +32,6 @@ const text = computed(() => ({
 
 <template>
   <div class="ai-inputbox" :class="{ 'ai-inputbox--running': running }">
-    <!-- 附件条只在调用方给了槽时才有：空的 ul 也带内边距，会把框顶出一截 -->
     <ul v-if="$slots.files" class="ai-inputbox__files">
       <slot name="files" />
     </ul>
@@ -87,7 +78,6 @@ const text = computed(() => ({
 </template>
 
 <style scoped lang="scss">
-/* —— 悬浮质感指令输入盒：边、内高光与焦点晕都在这一层 —— */
 .ai-inputbox {
   display: flex;
   flex-direction: column;
@@ -115,7 +105,6 @@ const text = computed(() => ({
   border-color: rgba(var(--accent-primary-rgb), 0.35);
 }
 
-/* 里面的 DtTextarea 去壳：壳（边、底、焦点环）已经由外框统一画了 */
 .ai-inputbox__text :deep(.dt-textarea) {
   padding: 0.625rem 0.875rem 0.3125rem;
   border: none;
@@ -135,7 +124,6 @@ const text = computed(() => ({
   list-style: none;
 }
 
-/* —— 框内工具行：调用方的工具、状态、发送 —— */
 .ai-inputbox__tools {
   display: flex;
   align-items: center;
@@ -143,7 +131,6 @@ const text = computed(() => ({
   padding: 0.25rem 0.5rem 0.4375rem;
 }
 
-/* 工具一齐摆上时空间紧，剩余槽宽不够放整句提示就整段隐去，不出现半个被截断的字 */
 .ai-inputbox__keys {
   container-type: inline-size;
   flex: 1;
@@ -177,7 +164,6 @@ const text = computed(() => ({
   white-space: nowrap;
 }
 
-/* 发送/停止：圆形动作键 */
 .ai-inputbox__go {
   border-radius: 50%;
   flex-shrink: 0;

@@ -1,9 +1,4 @@
-"""全局 fixture 与共用假件。
-
-⚠ 用例里不要 `from tests.conftest import ...`：workspace 里每个服务都有一个
-顶层 `tests` 包，那条 import 会解析到别的服务的 conftest。
-L2 打真实 Postgres / Redis，本机连不到就跳过那一层（能力缺失才允许 skip）。
-"""
+"""提供采集服务测试共用的 fixture、工厂函数与进程内假件。"""
 
 import asyncio
 import os
@@ -40,9 +35,9 @@ from collectwire import (
 from lib.db import Database, PoolProfile
 from lib.logging import configure_logging
 
-# 只在测试进程里存在的取值，与任何环境的真实配置无关
+# 测试进程专用服务密钥
 TEST_SERVICE_KEY = "collector-test-service-key-0123456789ab"
-SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")
+SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")  # 默认数据源 ID
 
 PointFactory = Callable[..., PlanPoint]
 SourceFactory = Callable[..., PlanSource]
@@ -51,6 +46,7 @@ PlanFactory = Callable[..., CollectPlan]
 
 @pytest.fixture(scope="session", autouse=True)
 def _logging() -> None:
+    """初始化测试会话日志配置。"""
     configure_logging(
         service="collector-server",
         role="test",
@@ -62,7 +58,7 @@ def _logging() -> None:
 
 @pytest.fixture
 def settings() -> Settings:
-    """一份不依赖环境变量的配置。"""
+    """提供不依赖环境变量的默认测试配置。"""
     return Settings(
         postgres_host="localhost",
         postgres_user="collector",
@@ -74,6 +70,10 @@ def settings() -> Settings:
 
 
 def _reachable(host: str, port: int) -> bool:
+    """探测目标主机端口是否可连通。
+
+    Args: host, port。
+    """
     try:
         with socket.create_connection((host, port), timeout=2):
             return True
@@ -82,7 +82,7 @@ def _reachable(host: str, port: int) -> bool:
 
 
 def _env_settings() -> Settings:
-    """按环境变量拼一份配置，缺的取本地默认值。"""
+    """根据环境变量与本地默认值构建测试配置。"""
     return Settings(
         postgres_host=os.getenv("COLLECT_POSTGRES_HOST", "localhost"),
         postgres_port=int(os.getenv("COLLECT_POSTGRES_PORT", "5432")),
@@ -104,16 +104,13 @@ def _env_settings() -> Settings:
 
 @pytest.fixture(scope="session")
 def live_settings() -> Settings:
-    """指向本机测试依赖的配置。"""
+    """提供指向本机测试依赖的会话配置。"""
     return _env_settings()
 
 
 @pytest.fixture
 async def redis_url(live_settings: Settings) -> str:
-    """测试用 Redis 的连接串。
-
-    ⚠ 只探端口不够：本机常有一个**要口令**的 Redis 占着 6379，端口通而
-    命令一律被拒。这里真发一次 PING，连不上就按环境能力缺失跳过。
+    """提供可用测试 Redis 的连接串，不可用时跳过用例。
 
     Args: live_settings。
     """
@@ -130,7 +127,10 @@ async def redis_url(live_settings: Settings) -> str:
 
 @pytest.fixture
 async def snapshot_lease(redis_url: str) -> AsyncIterator[RedisLease]:
-    """每个快照用例持有一把独立 Redis 租约。"""
+    """为单个快照用例提供独立的 Redis 租约。
+
+    Args: redis_url。
+    """
     lease = RedisLease(
         url=redis_url,
         key=f"collect:test:leader:{uuid4()}",
@@ -147,7 +147,7 @@ async def snapshot_lease(redis_url: str) -> AsyncIterator[RedisLease]:
 
 @pytest.fixture
 async def database(live_settings: Settings) -> AsyncIterator[Database]:
-    """连得上测试库的句柄；连不上就跳过。
+    """提供可用测试数据库连接句柄，不可用时跳过用例。
 
     Args: live_settings。
     """
@@ -166,7 +166,7 @@ async def database(live_settings: Settings) -> AsyncIterator[Database]:
 
 
 def make_point(code: str = "outlet_temp", **overrides: object) -> PlanPoint:
-    """造一个计划里的点位。
+    """构造测试用采集计划点位。
 
     Args: code, **overrides。
     """
@@ -180,7 +180,7 @@ def make_point(code: str = "outlet_temp", **overrides: object) -> PlanPoint:
 
 
 def make_source(source_id: UUID = SOURCE_ID, **overrides: object) -> PlanSource:
-    """造一个计划里的数据源。
+    """构造测试用采集计划数据源。
 
     Args: source_id, **overrides。
     """
@@ -196,7 +196,7 @@ def make_source(source_id: UUID = SOURCE_ID, **overrides: object) -> PlanSource:
 
 
 def make_plan(version: str = "v1", **overrides: object) -> CollectPlan:
-    """造一份计划。
+    """构造测试用采集计划。
 
     Args: version, **overrides。
     """
@@ -209,24 +209,36 @@ def make_plan(version: str = "v1", **overrides: object) -> CollectPlan:
 
 
 class StaticPlan:
-    """`PlanView` 的假件：手里攥着一份不会自己更新的计划。"""
+    """提供固定计划视图假件。"""
 
     def __init__(self, plan: CollectPlan | None = None) -> None:
+        """初始化固定计划视图。
+
+        Args: plan。
+        """
         self._plan = plan
 
     @property
     def current(self) -> CollectPlan | None:
+        """返回当前持有的采集计划。"""
         return self._plan
 
     def replace(self, plan: CollectPlan) -> None:
-        """换一份计划，模拟 platform 下发了新版本。"""
+        """替换当前持有的采集计划。
+
+        Args: plan。
+        """
         self._plan = plan
 
 
 class FakeArchiveStream:
-    """满足 `ArchiveStream` 的进程内假件，可按需让每一步失败。"""
+    """提供可注入故障的进程内归档流假件。"""
 
     def __init__(self, *, length: int = 1) -> None:
+        """初始化归档流假件。
+
+        Args: length。
+        """
         self.entries: dict[str, list[StreamEntry]] = {}
         self.appended: list[tuple[UUID, list[Mapping[str, object]]]] = []
         self.deleted: list[tuple[str, tuple[str, ...]]] = []
@@ -241,7 +253,10 @@ class FakeArchiveStream:
     def load(
         self, source_id: UUID, rows: Sequence[Mapping[str, object]]
     ) -> str:
-        """直接塞一条条目进去，返回它的 id。"""
+        """向假归档流预置一条条目。
+
+        Args: source_id, rows。
+        """
         self._next_id += 1
         entry_id = f"{self._next_id}-0"
         key = stream_key(source_id)
@@ -257,6 +272,10 @@ class FakeArchiveStream:
         *,
         maxlen: int,
     ) -> int:
+        """追加归档条目并返回预设流长度。
+
+        Args: source_id, rows, maxlen。
+        """
         if self.append_error is not None:
             raise self.append_error
         self.appended.append((source_id, list(rows)))
@@ -265,16 +284,25 @@ class FakeArchiveStream:
         return self.length
 
     async def keys(self) -> list[str]:
+        """返回现有归档流键列表。"""
         if self.keys_error is not None:
             raise self.keys_error
         return sorted(self.entries)
 
     async def read(self, key: str, *, count: int) -> list[StreamEntry]:
+        """读取指定归档流前若干条记录。
+
+        Args: key, count。
+        """
         if self.read_error is not None:
             raise self.read_error
         return self.entries.get(key, [])[:count]
 
     async def delete(self, key: str, entry_ids: Sequence[str]) -> int:
+        """删除指定归档流中的条目。
+
+        Args: key, entry_ids。
+        """
         if self.delete_error is not None:
             raise self.delete_error
         self.deleted.append((key, tuple(entry_ids)))
@@ -287,22 +315,28 @@ class FakeArchiveStream:
         return len(entry_ids)
 
     async def close(self) -> None:
-        return None
+        """关闭归档流假件。"""
+        return None  # noqa: RET501
 
 
 class RecordingStore:
-    """满足 `HistoryStore` 的进程内假件：只记下写了哪些行。"""
+    """提供记录写入批次的历史存储假件。"""
 
     def __init__(self) -> None:
+        """初始化历史存储假件。"""
         self.batches: list[list[Mapping[str, Any]]] = []
         self.error: Exception | None = None
 
     @property
     def rows(self) -> list[Mapping[str, Any]]:
-        """按顺序摊平的全部行。"""
+        """返回按写入顺序展开的全部记录。"""
         return [row for batch in self.batches for row in batch]
 
     async def store(self, rows: Sequence[Mapping[str, Any]]) -> int:
+        """记录待写入批次并返回行数。
+
+        Args: rows。
+        """
         if self.error is not None:
             raise self.error
         self.batches.append(list(rows))
@@ -310,24 +344,28 @@ class RecordingStore:
 
 
 class RecordingReporter:
-    """记下每一次运行态上报。"""
+    """提供记录运行态上报的假件。"""
 
     def __init__(self) -> None:
+        """初始化运行态上报假件。"""
         self.reported: list[SourceStatus] = []
-        # 用事件而不是轮询等：慢机器上「睡一小会儿再看」必然偶发失败
         self.has_reported = asyncio.Event()
 
     async def report(self, status: SourceStatus) -> None:
+        """记录一次数据源运行态上报。
+
+        Args: status。
+        """
         self.reported.append(status)
         self.has_reported.set()
 
     def states(self) -> list[str]:
-        """按顺序取上报过的状态名。"""
+        """按顺序返回已上报的状态名列表。"""
         return [status.state for status in self.reported]
 
 
 class FakeDriver:
-    """满足 `Driver` 的进程内假件，可按需让每一步失败。"""
+    """提供可注入故障与阻塞门控的进程内驱动假件。"""
 
     def __init__(
         self,
@@ -336,6 +374,10 @@ class FakeDriver:
         connect_error: Exception | None = None,
         heartbeat_error: Exception | None = None,
     ) -> None:
+        """初始化驱动假件。
+
+        Args: capabilities, connect_error, heartbeat_error。
+        """
         self.capabilities = capabilities or DriverCapabilities(
             is_subscribe_supported=True,
             is_browse_supported=True,
@@ -355,21 +397,23 @@ class FakeDriver:
         self.sink: ValueSink | None = None
         self.browsed: list[str | None] = []
         self.classified: list[BaseException] = []
-        # 用事件而不是轮询等：慢机器上「睡一小会儿再看」必然偶发失败
         self.has_polled = asyncio.Event()
         self.has_entered_subscribe = asyncio.Event()
-        # 设了就把 subscribe 卡在这里，模拟大数据源首次订阅的几秒
         self.subscribe_gate: asyncio.Event | None = None
-        # 设了就把 connect 卡在这里，模拟现场握手的几秒
         self.connect_gate: asyncio.Event | None = None
         self.has_entered_connect = asyncio.Event()
         self.disconnects = 0
 
     def load_points(self, points: list[PointSpec]) -> int:
+        """加载点位规格并返回数量。
+
+        Args: points。
+        """
         self.loaded = [point.point_code for point in points]
         return len(self.loaded)
 
     async def connect(self) -> None:
+        """建立模拟连接。"""
         self.has_entered_connect.set()
         if self.connect_gate is not None:
             await self.connect_gate.wait()
@@ -378,19 +422,22 @@ class FakeDriver:
         self.is_connected = True
 
     async def disconnect(self) -> None:
+        """断开模拟连接并累计断开次数。"""
         self.disconnects += 1
         self.is_connected = False
 
     async def healthcheck(self) -> None:
+        """执行模拟健康检查。"""
         if self.heartbeat_error is not None:
             raise self.heartbeat_error
 
     async def subscribe(
         self, points: list[PointSpec], on_value: ValueSink
     ) -> SubscribeResult:
-        # ⚠ 被拒的点位不许进 accepted：真驱动就是这个形状
-        # （opcua/driver.py 的 merge_handles），假件放宽的话「没订上几个」
-        # 这条口径在测试里会永远对得上
+        """订阅指定点位并剔除已配置拒收的点位。
+
+        Args: points, on_value。
+        """
         self.sink = on_value
         codes = [point.point_code for point in points]
         self.subscribed.extend(codes)
@@ -404,18 +451,34 @@ class FakeDriver:
         )
 
     async def unsubscribe(self, point_codes: list[str]) -> int:
+        """取消订阅指定点位并返回数量。
+
+        Args: point_codes。
+        """
         self.unsubscribed.extend(point_codes)
         return len(point_codes)
 
     async def read_many(self, point_codes: list[str]) -> list[Sample]:
+        """记录批量读取请求并返回预设采样。
+
+        Args: point_codes。
+        """
         self.reads.append(tuple(point_codes))
         self.has_polled.set()
         return self.samples
 
     async def write(self, point_code: str, value: object) -> None:
+        """记录一次点位写值请求。
+
+        Args: point_code, value。
+        """
         self.writes.append((point_code, value))
 
     async def browse(self, parent: str | None) -> list[BrowseItem]:
+        """浏览指定父节点下的地址项。
+
+        Args: parent。
+        """
         self.browsed.append(parent)
         if not self.capabilities.is_browse_supported:
             raise BrowseNotSupported("本协议没有地址空间")
@@ -428,82 +491,86 @@ class FakeDriver:
         limit: int = 200,
         continuation_token: str | None = None,
     ) -> BrowsePage:
+        """分页浏览指定父节点下的地址项。
+
+        Args: parent, limit, continuation_token。
+        """
         items = await self.browse(parent)
         offset = int(continuation_token or 0)
         token = str(offset + limit) if offset + limit < len(items) else None
         return BrowsePage(tuple(items[offset : offset + limit]), token)
 
     async def release_browse(self, continuation_token: str) -> None:
+        """释放浏览游标令牌。
+
+        Args: continuation_token。
+        """
         del continuation_token
 
     def classify_error(self, error: BaseException) -> str:
+        """记录异常并返回临时错误分类。
+
+        Args: error。
+        """
         self.classified.append(error)
         return "transient"
 
 
 @pytest.fixture
 def driver() -> FakeDriver:
-    """一个默认全都成功的假驱动。"""
+    """提供默认成功的假驱动实例。"""
     return FakeDriver()
 
 
 @pytest.fixture
 def build_driver() -> type[FakeDriver]:
-    """假驱动的构造器，给要定制失败的用例。
-
-    ⚠ 经 fixture 传而不是 `from tests.conftest import`：workspace 里每个服务
-    都有一个顶层 `tests` 包，那条 import 会解析到别的服务的 conftest。
-    """
+    """提供假驱动类型供用例按需构造。"""
     return FakeDriver
 
 
 @pytest.fixture
 def build_point() -> PointFactory:
-    """计划点位的构造器。"""
+    """提供测试用计划点位工厂。"""
     return make_point
 
 
 @pytest.fixture
 def build_source() -> SourceFactory:
-    """计划数据源的构造器。"""
+    """提供测试用计划数据源工厂。"""
     return make_source
 
 
 @pytest.fixture
 def build_plan() -> PlanFactory:
-    """采集计划的构造器。"""
+    """提供测试用采集计划工厂。"""
     return make_plan
 
 
 @pytest.fixture
 def reporter() -> RecordingReporter:
-    """记录运行态上报的假件。"""
+    """提供运行态上报记录假件。"""
     return RecordingReporter()
 
 
 @pytest.fixture
 def source_id() -> UUID:
-    """一个用例里稳定、用例之间互不相同的数据源 id。"""
+    """为单个用例提供唯一的数据源 ID。"""
     return uuid4()
 
 
 @pytest.fixture
 def archive_stream() -> FakeArchiveStream:
-    """一条默认全都成功的假归档流。"""
+    """提供默认成功的假归档流实例。"""
     return FakeArchiveStream()
 
 
 @pytest.fixture
 def history_store() -> RecordingStore:
-    """记录落库调用的假件。"""
+    """提供历史落库记录假件。"""
     return RecordingStore()
 
 
 @pytest.fixture
 def build_plan_view() -> type[StaticPlan]:
-    """`PlanView` 假件的构造器。
-
-    ⚠ 经 fixture 传而不是 `from tests.conftest import`：workspace 里每个服务
-    都有一个顶层 `tests` 包，那条 import 会解析到别的服务的 conftest。
-    """
+    """提供固定计划视图类型供用例按需构造。"""
     return StaticPlan

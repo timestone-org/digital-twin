@@ -1,9 +1,4 @@
-"""节点面的入参与出参。
-
-⚠ `initial_value` 是**初值**（配置），`value` 是**当前值**（运行时内存）。
-两者不是一回事：当前值不落库，进程重启后所有节点回到初值（不变式 1、2）。
-出参把它们并列，是为了不让人以为读到的当前值将来还在。
-"""
+"""定义节点管理相关的请求与响应模型。"""
 
 import uuid
 from typing import Annotated, Literal
@@ -17,8 +12,6 @@ from opcua_server.apps.instance.schemas.common import (
     Utc,
 )
 
-# ⚠ 与 models/node.py 的 NODE_CLASSES / IDENTIFIER_KINDS / DATA_TYPES 逐字一致，
-# 由契约测试钉死。理由同 schemas/instance.py 里的说明。
 NodeClass = Literal["object", "variable", "property", "method"]
 IdentifierKind = Literal["numeric", "string"]
 DataType = Literal[
@@ -49,17 +42,16 @@ NodeDescription = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=255)
 ]
 
-# OPC UA ValueRank：-3 标量或一维 / -2 任意 / -1 标量 / 0 一维以上 / n 固定维数
-VALUE_RANK_MIN = -3
-INT32_MAX = 2**31 - 1
-ARRAY_DIMENSIONS_MAX_LENGTH = 32
-ACCESS_LEVEL_MIN = 0
-ACCESS_LEVEL_MAX = 255
+VALUE_RANK_MIN = -3  # 维度等级最小值
+INT32_MAX = 2**31 - 1  # 32 位有符号整数上限
+ARRAY_DIMENSIONS_MAX_LENGTH = 32  # 数组维度最大长度
+ACCESS_LEVEL_MIN = 0  # 访问级别最小值
+ACCESS_LEVEL_MAX = 255  # 访问级别最大值
 ArrayDimension = Annotated[int, Field(ge=0, le=INT32_MAX)]
 
 
 class NodeOut(OutputModel):
-    """节点定义。"""
+    """表示节点定义响应。"""
 
     id: uuid.UUID
     instance_id: uuid.UUID
@@ -68,7 +60,6 @@ class NodeOut(OutputModel):
     node_class: str
     identifier: str
     identifier_kind: str
-    # 完整 NodeId，命名空间索引由系统钉死为 2（不变式 4）
     node_id: str
     data_type: str | None = None
     value_rank: int
@@ -81,17 +72,13 @@ class NodeOut(OutputModel):
 
 
 class NodePageOut(Page[NodeOut]):
-    """同一数据库快照中的节点页与地址空间版本。"""
+    """表示节点分页列表与当前版本号。"""
 
     revision: str
 
 
 class NodeValueOut(OutputModel):
-    """节点的当前值。
-
-    ⚠ `is_live` 为假表示实例没在跑，此时读到的是**初值**而不是运行时的值。
-    `data_type` 与 `value` 使用同一份配置，已保存的类型在重启后随当前值生效。
-    """
+    """表示节点的当前值与在线状态。"""
 
     identifier: str
     node_id: str
@@ -101,11 +88,7 @@ class NodeValueOut(OutputModel):
 
 
 class NodeCreateIn(InputModel):
-    """建节点。
-
-    ⚠ `identifier` 由人指定且**永不自动改写**（不变式 3）：上位系统的组态
-    硬编码着 NodeId，服务端替它换一个，现场所有组态一起废。冲突只报错。
-    """
+    """表示创建节点的请求参数。"""
 
     identifier: Identifier
     identifier_kind: IdentifierKind = "string"
@@ -125,14 +108,7 @@ class NodeCreateIn(InputModel):
 
 
 class NodeUpdateIn(InputModel):
-    """改节点定义。
-
-    ⚠ 这里没有 `identifier`——它不可改（不变式 3）。要换标识只能删了重建，
-    而那是一个现场必须同步改组态的动作，不该伪装成一次改名。
-    ⚠ `browse_name` 与 `data_type` 属于待重启档：保存成功但要重启才生效。
-    ⚠ `access_level` 是热生效档：实例在跑就当场改运行中地址空间的可写位；
-    热改失败时转待重启，并计入出参的 `pending_fields`。
-    """
+    """表示更新节点定义的请求参数。"""
 
     browse_name: BrowseName | None = None
     data_type: DataType | None = None
@@ -144,16 +120,13 @@ class NodeUpdateIn(InputModel):
 
 
 class NodeWriteIn(InputModel):
-    """向节点写值。
-
-    ⚠ 只改运行时内存，**不写库**。重启后回到初值，这是明确语义。
-    """
+    """表示写入节点值的请求参数。"""
 
     value: object
 
 
 class NodeWriteOut(OutputModel):
-    """写值结果。`value` 是按数据类型收敛之后的实际值。"""
+    """表示节点写值操作的结果响应。"""
 
     identifier: str
     node_id: str
@@ -161,7 +134,7 @@ class NodeWriteOut(OutputModel):
 
 
 class NodeMutationOut(OutputModel):
-    """节点增删改的结果，并回答本次哪些改动尚未生效。"""
+    """表示节点变更结果及待生效字段。"""
 
     node: NodeOut
     pending_fields: list[str] = Field(default_factory=list[str])

@@ -1,10 +1,4 @@
-/**
- * @fileoverview 签发弹窗与明文回执弹窗。
- *
- * ⚠ 这里守的是密钥这套东西唯一不可挽回的一步：明文只回一次。它要么当场被
- * 完整摆出来、能一键抄走，要么就永远没了——做成一条会自己消失的 toast，
- * 用户就失去了那唯一一次机会。
- */
+/** @fileoverview API 密钥签发弹窗与明文回执弹窗的行为测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
@@ -16,8 +10,12 @@ import IssueKeyDialog from '@/pages/System/ApiKeys/components/IssueKeyDialog.vue
 import SecretRevealDialog from '@/pages/System/ApiKeys/components/SecretRevealDialog.vue'
 import * as clipboard from '@/utils/clipboard'
 
-const SECRET = 'dtk_a1b2c3d4_head_middle_tail'
+const SECRET = 'dtk_a1b2c3d4_head_middle_tail' // 测试用密钥明文
 
+/**
+ * 构造用户列表项测试数据。
+ * @param over 需要覆盖的字段
+ */
 function listItem(over: Record<string, unknown> = {}) {
   return {
     id: 'u1',
@@ -36,6 +34,7 @@ function listItem(over: Record<string, unknown> = {}) {
   } as never
 }
 
+/** 构造签发密钥响应测试数据。 */
 function issuedKey() {
   return {
     api_key: {
@@ -60,7 +59,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** 按可见文案点弹窗里的按钮。DtModal teleport 在 body 上。 */
+/**
+ * 按可见文案点击弹窗中的按钮。
+ * @param text 按钮包含的文本
+ */
 async function clickByText(text: string): Promise<void> {
   const button = [...document.querySelectorAll('button')].find((node) =>
     node.textContent?.trim().includes(text),
@@ -69,7 +71,11 @@ async function clickByText(text: string): Promise<void> {
   await flushPromises()
 }
 
-/** 往弹窗里的输入框打字。⚠ DtModal teleport 在 body 上，wrapper.find 找不到。 */
+/**
+ * 向指定占位提示的输入框写入值。
+ * @param placeholder 输入框占位文本
+ * @param value 待输入的字符串
+ */
 async function typeInInput(placeholder: string, value: string): Promise<void> {
   const input = document.querySelector<HTMLInputElement>(
     `input[placeholder="${placeholder}"]`,
@@ -81,7 +87,11 @@ async function typeInInput(placeholder: string, value: string): Promise<void> {
   await flushPromises()
 }
 
-/** 在第 n 个 DtSelect 里点一个选项。 */
+/**
+ * 在指定序号的下拉选择器中选择选项。
+ * @param index 下拉选择器序号
+ * @param label 目标选项文案
+ */
 async function pickInSelect(index: number, label: string): Promise<void> {
   const triggers = [...document.querySelectorAll('.dt-select__trigger')]
   ;(triggers[index] as HTMLElement | undefined)?.click()
@@ -93,6 +103,7 @@ async function pickInSelect(index: number, label: string): Promise<void> {
   await flushPromises()
 }
 
+/** 测试密钥签发弹窗。 */
 describe('签发弹窗', () => {
   beforeEach(() => {
     vi.spyOn(apiKeys, 'issueApiKey').mockResolvedValue(issuedKey())
@@ -104,6 +115,7 @@ describe('签发弹窗', () => {
     })
   })
 
+  /** 验证账号目录翻页、服务端检索与清除检索后的回显。 */
   it('支持目录翻页和服务端检索，清除检索后第 201 个账号仍可回显', async () => {
     const late = listItem({
       id: 'u201',
@@ -149,9 +161,14 @@ describe('签发弹窗', () => {
     expect(document.body.textContent).toContain('2 条直权')
   })
 
+  /** 验证新检索忽略旧响应并支持失败后在原弹窗重试。 */
   it('新检索忽略旧查询迟到响应，失败后可在原弹窗重试', async () => {
     const first = listItem({ id: 'first', username: '已过期账号' })
     const last = listItem({ id: 'last', username: '当前账号' })
+    /**
+     * 构造用户检索成功响应。
+     * @param items 返回的用户列表
+     */
     const ok = (items: ReturnType<typeof listItem>[]) => ({
       page: 1,
       size: 200,
@@ -191,6 +208,7 @@ describe('签发弹窗', () => {
     expect(choices).toEqual(['当前账号（viewer）'])
   })
 
+  /** 验证选中归属账号后展示其角色权限与直权数量。 */
   it('把归属账号的权限摊开说——不让人凭账号名猜这把钥匙能开哪些门', async () => {
     mount(IssueKeyDialog, {
       props: {
@@ -203,6 +221,7 @@ describe('签发弹窗', () => {
     expect(document.body.textContent).toContain('2 条直权')
   })
 
+  /** 验证缺少归属账号或用途时阻止提交并提示错误。 */
   it('没选账号或没填用途就提交，当场拦下且不发请求', async () => {
     mount(IssueKeyDialog, { props: { modelValue: true } })
     await flushPromises()
@@ -211,6 +230,7 @@ describe('签发弹窗', () => {
     expect(document.body.textContent).toContain('请选择归属账号并填写用途')
   })
 
+  /** 验证主动选择永不过期时提交空有效期并提示风险。 */
   it('默认一年；选「永不过期」才发 null——它得是主动选的', async () => {
     mount(IssueKeyDialog, {
       props: { modelValue: true },
@@ -229,6 +249,7 @@ describe('签发弹窗', () => {
     expect(document.body.textContent).toContain('泄露后请立即吊销')
   })
 
+  /** 验证签发成功后向上层传递明文并关闭弹窗。 */
   it('签发成功后把明文交给上层，并关掉自己', async () => {
     const wrapper = mount(IssueKeyDialog, {
       props: { modelValue: true },
@@ -244,7 +265,9 @@ describe('签发弹窗', () => {
   })
 })
 
+/** 测试密钥明文回执弹窗。 */
 describe('明文回执弹窗', () => {
+  /** 验证弹窗完整展示明文并提示遗失后果。 */
   it('完整摆出明文，并说清关掉就没了', async () => {
     mount(SecretRevealDialog, {
       props: { issued: { name: 'XX系统写点位', secret: SECRET } },
@@ -254,6 +277,7 @@ describe('明文回执弹窗', () => {
     expect(document.body.textContent).toContain('遗失后需吊销并重新签发')
   })
 
+  /** 验证调用示例包含带有密钥明文的 Bearer 授权头。 */
   it('示例里把密钥直接放进 Bearer——不需要登录、不需要刷新循环', async () => {
     mount(SecretRevealDialog, {
       props: { issued: { name: 'XX系统写点位', secret: SECRET } },
@@ -264,6 +288,7 @@ describe('明文回执弹窗', () => {
     )
   })
 
+  /** 验证弹窗说明永久密钥可用于嵌入并提示明文传输风险。 */
   it('明示 iframe 可用永久密钥，并告知 HTTP 明文风险', async () => {
     mount(SecretRevealDialog, {
       props: { issued: { name: 'XX系统写点位', secret: SECRET } },
@@ -276,6 +301,7 @@ describe('明文回执弹窗', () => {
     )
   })
 
+  /** 验证点击遮罩不会关闭弹窗，需确认已保存后关闭。 */
   it('点遮罩不关窗——密钥只此一次，误点就永远丢了', async () => {
     const wrapper = mount(SecretRevealDialog, {
       props: { issued: { name: 'XX系统写点位', secret: SECRET } },
@@ -288,6 +314,7 @@ describe('明文回执弹窗', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证复制操作调用统一复制工具函数。 */
   it('复制走 copyText——现场是纯 HTTP，navigator.clipboard 在那里不存在', async () => {
     const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true)
     mount(SecretRevealDialog, {
@@ -299,6 +326,7 @@ describe('明文回执弹窗', () => {
     expect(copy).toHaveBeenCalledWith(SECRET)
   })
 
+  /** 验证复制失败时提示用户手动复制。 */
   it('复制失败时告诉人手动选中，而不是假装成功', async () => {
     vi.spyOn(clipboard, 'copyText').mockResolvedValue(false)
     mount(SecretRevealDialog, {

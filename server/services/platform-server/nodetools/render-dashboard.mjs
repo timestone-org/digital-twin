@@ -1,20 +1,27 @@
-// 使用已部署的大屏组件绘制单份已授权文档。浏览器只接收文档和允许读取的静态资源。
+/**
+ * @fileoverview 使用已部署的大屏组件渲染单份授权文档并输出截图与诊断结果。
+ */
 import { existsSync } from 'node:fs'
 import { text } from 'node:stream/consumers'
 import { inspect } from './inspect-dashboard.mjs'
 import { chromium } from 'playwright-core'
 
-const origin = 'http://preview.invalid'
-const pagePath = '/ai/public/mcp-preview'
-const documentPath = '/api/v1/platform/public-dashboards/mcp-preview'
-const staticFile = /^\/ai\/(?:assets|draco)\/[A-Za-z0-9_.-]+$/
-const imagePath = /^\/oss\/(?:images|icons)\/[a-f0-9-]{36}$/i
-const maxFileBytes = 16 * 1024 * 1024
+const origin = 'http://preview.invalid' // 预览页面虚拟源站
+const pagePath = '/ai/public/mcp-preview' // 预览页面路由路径
+const documentPath = '/api/v1/platform/public-dashboards/mcp-preview' // 文档接口路径
+const staticFile = /^\/ai\/(?:assets|draco)\/[A-Za-z0-9_.-]+$/ // 允许访问的静态资源路径
+const imagePath = /^\/oss\/(?:images|icons)\/[a-f0-9-]{36}$/i // 允许访问的图片资源路径
+const maxFileBytes = 16 * 1024 * 1024 // 单个静态资源大小上限
+// 静态资源响应安全策略
 const policy = [
   "default-src 'self' data: blob:", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
   "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
 ].join('; ')
 
+/**
+ * 拉取允许访问的静态资源并附加安全响应头。
+ * @param source 静态资源请求地址
+ */
 async function staticResponse(source) {
   const response = await fetch(source, { redirect: 'error', signal: AbortSignal.timeout(5000) })
   if (!response.ok || !response.body) throw new Error('静态资源不可用')
@@ -32,6 +39,12 @@ async function staticResponse(source) {
   }
 }
 
+/**
+ * 拦截浏览器请求并分发授权文档或受限静态资源。
+ * @param route 当前拦截的路由请求
+ * @param input 渲染任务输入配置
+ * @param failures 各类资源加载失败计数表
+ */
 async function serve(route, input, failures) {
   const request = route.request()
   const url = new URL(request.url())
@@ -69,6 +82,7 @@ try {
     input.sampleValues && typeof input.sampleValues === 'object'
       ? Object.entries(input.sampleValues)
       : []
+  /** 标记样本数据已完成下发。 */
   let resolveSamples = () => {}
   const samplesDelivered =
     sampleEntries.length > 0
@@ -149,7 +163,6 @@ try {
     await page.addStyleTag({ content: '[data-test="public-stage"] ~ * { visibility: hidden !important; }' })
   }
   if (input.inspect) {
-    // 比较两个候选时先让入场动画归位，再取同一设计区域的像素边界。
     await page.addStyleTag({content:'[data-test="public-stage"] *, [data-test="public-stage"] *::before, [data-test="public-stage"] *::after { animation:none !important; transition:none !important; }'})
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   }

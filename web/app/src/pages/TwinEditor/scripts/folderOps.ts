@@ -1,21 +1,18 @@
-/**
- * @fileoverview 大纲文件夹的增删改与成员进出。全是纯函数：收一份配置，回一份新配置。
- * ⚠ 文件夹是纯展示分组：这里的任何操作都不碰实体数组，文档序（=数组绑定的
- * 对齐位次）在移入移出前后逐字不变。
- */
+/** @fileoverview 提供大纲文件夹增删改及成员移入移出的不可变纯函数。 */
 import { type TwinConfig, normalizeTwinConfig } from '@dt/twin-config'
 
 import { freshId, newEntityId } from './entityOps'
 import type { TwinIdFactory } from './entityOps'
 import type { TwinEntityKind } from './types'
 
-// ⚠ 不用 `folder`：零类型字面量闸对常见单词误报（见按钮控件的先例）
-const FOLDER_ID_PREFIX = 'fold'
+const FOLDER_ID_PREFIX = 'fold' // 文件夹标识前缀
 
-/** 新建的夹先叫这个名字；上层会立刻进入就地重命名。 */
-export const NEW_FOLDER_NAME = '新文件夹'
+export const NEW_FOLDER_NAME = '新文件夹' // 新建文件夹的默认名称
 
-/** 归一化收口：所有写操作都从这里出去，悬空清理与跨夹去重只有一处定义。 */
+/**
+ * 对修改后的孪生配置执行归一化处理。
+ * @param config 待归一化的配置对象
+ */
 function renormalize(config: unknown): TwinConfig {
   return normalizeTwinConfig(config)
 }
@@ -41,10 +38,10 @@ export function addFolder(
 }
 
 /**
- * 重命名一个夹；夹不存在时原样返回。
- * @param config 当前配置
- * @param id 夹 id
- * @param name 新名字
+ * 重命名指定文件夹，不存在或名称未变时返回原配置。
+ * @param config 当前孪生配置
+ * @param id 文件夹标识
+ * @param name 新文件夹名称
  */
 export function renameFolder(
   config: TwinConfig,
@@ -52,7 +49,6 @@ export function renameFolder(
   name: string,
 ): TwinConfig {
   const target = config.folders.find((folder) => folder.id === id)
-  // 名字没变时原引用返回，`doc.commit` 便不会白记一帧撤销
   if (target === undefined || target.name === name.trim()) return config
   return renormalize({
     ...config,
@@ -76,12 +72,10 @@ export function removeFolder(config: TwinConfig, id: string): TwinConfig {
 }
 
 /**
- * 把一个实体移入指定夹（追加在夹内末尾）。夹或实体不存在时原样返回。
- * ⚠ 先从同类其它夹里摘出来再放进目标夹：归一化的跨夹去重取先见者，
- * 不摘的话按夹表序谁在前谁赢，往后面的夹移动会静默失败。
- * @param config 当前配置
- * @param folderId 目标夹 id
- * @param itemId 成员实体 id
+ * 将实体移入指定文件夹并从同类其它文件夹移除。
+ * @param config 当前孪生配置
+ * @param folderId 目标文件夹标识
+ * @param itemId 待移动的实体标识
  */
 export function moveIntoFolder(
   config: TwinConfig,

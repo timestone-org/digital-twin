@@ -1,4 +1,4 @@
-"""DST 身份网格经过真实归档、采集水位、回填与公式重算后的结果。"""
+"""夏令时时间桶窗口的采集与回填集成测试。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -36,8 +36,8 @@ from platform_server.apps.dataset.services.collect_run import (
 )
 from platform_server.apps.dataset.services.dirty import DatasetDirtyLog
 
-ZONE = "America/New_York"
-GAP = datetime(2026, 3, 8, 7, tzinfo=UTC)
+ZONE = "America/New_York"  # 夏令时测试时区
+GAP = datetime(2026, 3, 8, 7, tzinfo=UTC)  # 春季夏令时跳变时刻
 pytestmark = pytest.mark.requires_postgres
 
 
@@ -47,7 +47,7 @@ async def a_table(
     width: timedelta,
     is_enabled: bool = True,
 ) -> dict[str, Any]:
-    """建带点位列与公式列的独占台账。
+    """创建包含点位列与公式列的测试台账。
 
     Args: context, archive, width, is_enabled。
     """
@@ -85,7 +85,7 @@ async def tick(
     now: datetime,
     tail: int = 0,
 ) -> RunOutcome | None:
-    """采一拍并触发提交后的报脏。
+    """执行单次台账采集并触发提交后通知。
 
     Args: context, collaborators, table_id, now, tail。
     """
@@ -105,6 +105,10 @@ async def tick(
 async def test_spring_hour_collection_ignores_still_open_real_samples(
     app_context: AppContext, archive: ArchiveWriter, dirty: DatasetDirtyLog
 ) -> None:
+    """验证春季夏令时切换时未闭合桶样本不会被采集写入。
+
+    Args: app_context, archive, dirty。
+    """
     table = await a_table(app_context, archive, timedelta(hours=1))
     await archive.write(
         "qa_dst",
@@ -141,6 +145,10 @@ async def test_collector_keeps_future_label_gap_sample_without_duplicate_rows(
     dirty: DatasetDirtyLog,
     width: timedelta,
 ) -> None:
+    """验证夏令时跳变样本可按幂等行键采集且不产生重复行。
+
+    Args: app_context, archive, dirty, width。
+    """
     table = await a_table(app_context, archive, width)
     expected = bucket_start(GAP, interval=width, timezone=ZONE)
     await archive.write("qa_dst", [Sample(GAP, 21.0)])
@@ -190,6 +198,10 @@ async def test_collector_keeps_future_label_gap_sample_without_duplicate_rows(
 async def test_backfill_gap_samples_batches_and_formula_recompute_are_complete(
     app_context: AppContext, archive: ArchiveWriter, width: timedelta
 ) -> None:
+    """验证夏令时跳变样本在分批回填与重复回填后结果完整且无重复。
+
+    Args: app_context, archive, width。
+    """
     body = await a_table(app_context, archive, width, False)
     await archive.write(
         "qa_dst", [Sample(GAP, 10.0), Sample(GAP + timedelta(minutes=8), 25.0)]

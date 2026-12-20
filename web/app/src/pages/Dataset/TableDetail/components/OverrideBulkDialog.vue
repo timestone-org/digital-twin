@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 批量撤销人工修正：仪表修好之后把整段退回自动采集值。
- *
- * ⚠ 时间范围留空 = 不限，但**不限刻意不做默认值**：默认填的是当前这一页的最早
- * 与最晚时刻。一次误点就抹掉三年的修正，而后端只回一个数字，看不出抹掉了什么
- * （docs/DATASET_DESIGN.md §7.8）。
- * ⚠ 列的预选同理：只勾**这一页上真的有角标**的那几列——用户是冲着看得见的角标
- * 来的，全勾等于替他决定去动那些他没看见的列。
- * ⚠ 回执里的「一格没撤」与「触顶没撤完」必须逐条说出来：不说的话，它们和
- * 「撤干净了」长得一模一样。
- */
+/** @fileoverview 批量撤销指定列在选定时段内的人工修正，恢复自动采集值。 */
 import { computed, ref, watch } from 'vue'
 import type { DatasetColumn, DatasetOverrideBulkClear } from '@dt/contracts'
 import {
@@ -28,9 +18,9 @@ const props = defineProps<{
   modelValue: boolean
   tableId: string
   columns: readonly DatasetColumn[]
-  /** 当前这一页的最早与最晚数据时间，就是打开时填进去的默认范围。 */
+  /** 当前页数据的默认起止时间范围。 */
   range: RecordRange
-  /** 这一页真的带着角标的那几列，打开时默认勾上它们。 */
+  /** 当前页默认预选的列标识列表。 */
   badgedKeys: readonly string[]
 }>()
 
@@ -46,8 +36,6 @@ const error = ref<string | null>(null)
 const receipt = ref<DatasetOverrideBulkClear | null>(null)
 const busy = ref(false)
 
-// 只有点位汇总列会带人工修正：录入列该直接改原始值、公式列该改公式，
-// 后端对这两种当场报错。把它们列出来只会让人白勾一遍
 const candidates = computed(() =>
   props.columns.filter((column) => column.source === 'point'),
 )
@@ -69,10 +57,10 @@ watch(
   (open) => {
     if (open) reset()
   },
-  // ⚠ immediate：组件挂载时就已经是打开态的那种，只监听变化的 watch 一次都不跑
   { immediate: true },
 )
 
+/** 重置弹窗表单与回执状态。 */
 function reset(): void {
   const seeded: Record<string, boolean> = {}
   for (const key of props.badgedKeys) seeded[key] = true
@@ -83,11 +71,15 @@ function reset(): void {
   receipt.value = null
 }
 
-/** 空串 = 不限，转成不带这个字段。 */
+/**
+ * 将空字符串时间边界转换为未指定值。
+ * @param value 时间边界文本
+ */
 function boundOf(value: string): string | undefined {
   return value === '' ? undefined : value
 }
 
+/** 校验当前批量撤销参数是否合法。 */
 function problemOf(): string | null {
   if (chosen.value.length === 0) return '请至少选择一列'
   if (isRangeInverted(since.value, until.value)) {
@@ -96,6 +88,7 @@ function problemOf(): string | null {
   return null
 }
 
+/** 提交批量撤销人工修正请求。 */
 async function onSubmit(): Promise<void> {
   const problem = problemOf()
   error.value = problem
@@ -155,7 +148,6 @@ async function onSubmit(): Promise<void> {
 
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
 
-      <!-- 回执逐条摊开：撤了几格、顺带重算了多少行、有没有触顶 -->
       <DtNotice
         v-if="receipt"
         :intent="receipt.is_truncated ? 'warning' : 'info'"

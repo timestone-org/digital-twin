@@ -1,4 +1,4 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""汇总分析建模模块的 HTTP 路由集合。"""
 
 from fastapi import APIRouter
 
@@ -21,7 +21,7 @@ from platform_server.apps.modeling.api import (
     open_models,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # 建模模块路由集合
     modeling_bdm.router,
     modeling_builtin_templates.router,
     modeling_commands.router,
@@ -38,7 +38,6 @@ ROUTERS: tuple[APIRouter, ...] = (
     modeling_models.versions,
     modeling_models.bindings,
     modeling_deployments.deployments,
-    # ⚠ 对外调用面：账号鉴权（用户 APIKey）+ 部署配额，见 ADR-0062
     open_models.open_models,
 )
 

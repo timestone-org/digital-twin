@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 实时测试：按房间当下的实时工况，比较各个开机组合要等多久。
- *
- * ⚠ 打开即取数即推荐，用户不用点第二次——这是这个弹窗存在的全部意义。
- * ⚠ 结论在上、依据在下；但读数的新鲜度是结论的**有效性前提**，所以「陈旧 /
- * 缺数 / 用的是旧工件」提成顶部的提示，逐台读数留在下面供核对。
- * ⚠ 两颗动作键语义不同不许合并：footer 那颗重新取数，调整区那颗不取数。
- */
+/** @fileoverview 实时开机组合推荐弹窗，展示当前工况提示、组合对比结果与读数微调入口。 */
 import { computed, watch } from 'vue'
 import type { AcModel, AcUnitReadingValues } from '@dt/contracts'
 import {
@@ -65,7 +58,6 @@ const asOfText = computed(() => {
   return `取数于 ${formatTimeAt(got.as_of)} · 回看 ${got.lookback_minutes} 分钟`
 })
 
-/** 结论区有话可说才渲染标题，免得 E1 下杵一个空的「组合建议」。 */
 const hasVerdict = computed(
   () =>
     live.recommending.value ||
@@ -73,6 +65,12 @@ const hasVerdict = computed(
     live.result.value !== null,
 )
 
+/**
+ * 更新草稿中指定机组的单项工况读数。
+ * @param serial 机组编号
+ * @param key 读数字段键
+ * @param value 编辑后的数值
+ */
 function onEdit(
   serial: string,
   key: keyof AcUnitReadingValues,
@@ -120,7 +118,6 @@ function onEdit(
           {{ notice.text }}
         </DtNotice>
 
-        <!-- E1 / E3：取数失败。⚠ 明说不会拿旧数据顶上 -->
         <DtNotice v-if="live.readingsProblem.value" intent="danger">
           {{
             live.readingsProblem.value.kind === 'unavailable'
@@ -155,13 +152,11 @@ function onEdit(
           live.manualError.value
         }}</DtNotice>
 
-        <!-- E2：房间没绑机组，到此为止 -->
         <DtNotice v-if="live.hasNoUnits.value" intent="warning">
           当前房间未绑定空调，无法获取工况。请先在空调台账中将空调分配至该房间。
         </DtNotice>
 
         <template v-else>
-          <!-- W1：窗内一台都没读到，不自动推荐 -->
           <DtNotice
             v-if="live.allMissing.value && live.result.value === null"
             intent="warning"
@@ -262,7 +257,6 @@ function onEdit(
       <DtButton variant="ghost" intent="neutral" @click="emit('close')">
         关闭
       </DtButton>
-      <!-- ⚠ 图标注册表里没有 refresh/reload，刷新键只用文字 -->
       <DtButton
         v-if="!live.hasNoUnits.value"
         intent="primary"

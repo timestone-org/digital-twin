@@ -1,12 +1,4 @@
-"""服务器证书与私钥：只落挂载卷，库里只存指纹。
-
-⚠ 私钥**绝不进数据库**（CONTEXT.md §2 不变式 7）：进库就会随数据库备份跑到
-任何存备份的地方，而备份通常不按密钥的口径管理。本模块也绝不把私钥内容
-返回给调用方或写进日志，对外只给路径、指纹、主体与有效期末。
-
-文件读写与 RSA 生成都是阻塞调用，一律 `asyncio.to_thread` 挪出事件循环——
-在 `async def` 里直接做会把整个进程的所有实例一起卡住（code-style §5.1）。
-"""
+"""管理实例服务器证书与私钥的生成、存储、读取与清理。"""
 
 import asyncio
 import hashlib
@@ -24,21 +16,17 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from lib.utils.timeutils import Clock, to_utc, utcnow
 
-# OPC UA 的应用实例证书按规范要求 RSA ≥ 2048
-KEY_SIZE_BITS = 2048
-PUBLIC_EXPONENT = 65537
-# 私钥文件只有属主可读写；目录同理
-KEY_FILE_MODE = 0o600
-PKI_DIR_MODE = 0o700
-# 证书是公开的，属主可写、其余只读
-CERT_FILE_MODE = 0o644
-# 原子落盘的临时文件后缀
-TEMP_SUFFIX = ".tmp"
+KEY_SIZE_BITS = 2048  # RSA 密钥长度（位）
+PUBLIC_EXPONENT = 65537  # RSA 公钥指数
+KEY_FILE_MODE = 0o600  # 私钥文件权限
+PKI_DIR_MODE = 0o700  # 证书目录权限
+CERT_FILE_MODE = 0o644  # 证书文件权限
+TEMP_SUFFIX = ".tmp"  # 临时文件后缀
 
 
 @dataclass(frozen=True)
 class CertificateMaterial:
-    """一套服务器证书。**不含私钥内容**，只有它在卷上的位置。"""
+    """描述服务器证书路径、指纹、主体与有效期信息，不含私钥内容。"""
 
     certificate_path: Path
     private_key_path: Path
@@ -48,13 +36,13 @@ class CertificateMaterial:
 
 
 def _public_der(path: Path) -> bytes:
-    """解析并序列化公开证书。Args: path。"""
+    """读取并返回证书文件的规范 DER 字节串。Args: path。"""
     certificate = x509.load_der_x509_certificate(path.read_bytes())
     return certificate.public_bytes(serialization.Encoding.DER)
 
 
 class PkiStore:
-    """按实例存取证书。目录来自 `OPCUA_PKI_DIR`，是部署期挂载卷。"""
+    """按实例管理服务器证书与私钥文件。"""
 
     def __init__(
         self,
@@ -64,7 +52,7 @@ class PkiStore:
         advertised_host: str | None = None,
         clock: Clock = utcnow,
     ) -> None:
-        """按目录与有效期初始化。
+        """初始化证书存储目录、有效期与时钟。
 
         Args: directory, valid_days, advertised_host, clock。
         """
@@ -74,23 +62,17 @@ class PkiStore:
         self._clock = clock
 
     def certificate_path(self, instance_id: UUID) -> Path:
-        """该实例的证书路径（DER，asyncua 按扩展名识别）。
-
-        Args: instance_id。
-        """
+        """返回指定实例的证书文件路径。Args: instance_id。"""
         return self._directory / f"{instance_id}.der"
 
     def private_key_path(self, instance_id: UUID) -> Path:
-        """该实例的私钥路径（PEM）。
-
-        Args: instance_id。
-        """
+        """返回指定实例的私钥文件路径。Args: instance_id。"""
         return self._directory / f"{instance_id}.key.pem"
 
     async def ensure(
         self, instance_id: UUID, *, application_uri: str, hostname: str
     ) -> CertificateMaterial:
-        """取该实例的证书；没有就自签一套。
+        """获取指定实例的证书材料，不存在时自动签发。
 
         Args: instance_id, application_uri, hostname。
         """
@@ -102,16 +84,17 @@ class PkiStore:
         )
 
     async def read_certificate_der(self, instance_id: UUID) -> bytes:
-        """读取当前公开证书的规范 DER。Args: instance_id。"""
+        """异步读取指定实例的公开证书内容。Args: instance_id。"""
         return await asyncio.to_thread(
             _public_der, self.certificate_path(instance_id)
         )
 
     async def remove(self, instance_id: UUID) -> None:
-        """删除已注销实例的证书、私钥与残留临时文件。Args: instance_id。"""
+        """删除指定实例的证书、私钥及相关临时文件。Args: instance_id。"""
         await asyncio.to_thread(self._remove_files, instance_id)
 
     def _remove_files(self, instance_id: UUID) -> None:
+        """删除指定实例关联的证书与私钥文件。Args: instance_id。"""
         cert = self.certificate_path(instance_id)
         key = self.private_key_path(instance_id)
         for path in (
@@ -123,17 +106,11 @@ class PkiStore:
             path.unlink(missing_ok=True)
 
     async def material(self, instance_id: UUID) -> CertificateMaterial | None:
-        """读已有证书的元信息；不存在则 None。
-
-        Args: instance_id。
-        """
+        """读取指定实例现有证书的元信息，不存在时返回空。Args: instance_id。"""
         return await asyncio.to_thread(self._read, instance_id)
 
     def _read(self, instance_id: UUID) -> CertificateMaterial | None:
-        """同步读盘，由 `material` 挪到线程里调。
-
-        Args: instance_id。
-        """
+        """从存储目录读取指定实例的证书元信息。Args: instance_id。"""
         certificate_path = self.certificate_path(instance_id)
         private_key_path = self.private_key_path(instance_id)
         if not certificate_path.is_file() or not private_key_path.is_file():
@@ -146,10 +123,7 @@ class PkiStore:
     def _describe(
         self, certificate: x509.Certificate, instance_id: UUID
     ) -> CertificateMaterial:
-        """把证书压成对外的元信息。
-
-        Args: certificate, instance_id。
-        """
+        """提取证书对应的对外元信息。Args: certificate, instance_id。"""
         return CertificateMaterial(
             certificate_path=self.certificate_path(instance_id),
             private_key_path=self.private_key_path(instance_id),
@@ -163,10 +137,7 @@ class PkiStore:
     def _generate(
         self, instance_id: UUID, application_uri: str, hostname: str
     ) -> CertificateMaterial:
-        """自签一套并落盘。同步实现，由 `ensure` 挪到线程里调。
-
-        RSA 生成是 CPU 密集的，但 OpenSSL 在生成期间释放 GIL，且每个实例
-        一生只做一次，因此线程足够，不必动进程池。
+        """为指定实例自签发证书与私钥并持久化。
 
         Args: instance_id, application_uri, hostname。
         """
@@ -185,11 +156,7 @@ class PkiStore:
         application_uri: str,
         hostname: str,
     ) -> x509.Certificate:
-        """签一张应用实例证书。
-
-        ⚠ SAN 里必须带 `application_uri`：OPC UA 客户端会拿它与端点声明的
-        ApplicationUri 比对，不一致的证书会被拒绝，而报错信息通常只说
-        「证书不受信任」，与真实原因隔得很远。
+        """签发实例应用证书。
 
         Args: key, instance_id, application_uri, hostname。
         """
@@ -228,10 +195,7 @@ class PkiStore:
         key: rsa.RSAPrivateKey,
         certificate: x509.Certificate,
     ) -> None:
-        """落盘：先私钥后证书，各自写临时文件再原子换名。
-
-        ⚠ 证书排在最后：`_read` 只认「两个文件都在」，证书在就说明私钥早已
-        写完整；中途崩掉留下的只是临时文件，下次照常重新生成。
+        """将私钥与证书持久化到存储目录。
 
         Args: instance_id, key, certificate。
         """
@@ -252,13 +216,7 @@ class PkiStore:
 
 
 def _write_atomic(path: Path, data: bytes, *, mode: int) -> None:
-    """按权限新建临时文件、写满刷盘，再换名到目标路径。
-
-    ⚠ 权限在建文件那一刻给定：先按 umask 建再 chmod，中间有一段私钥谁都能
-    读的窗口。
-
-    Args: path, data, mode。
-    """
+    """将字节数据原子写入指定路径并应用文件权限。Args: path, data, mode。"""
     temporary = path.with_name(f"{path.name}{TEMP_SUFFIX}")
     temporary.unlink(missing_ok=True)
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
@@ -270,7 +228,7 @@ def _write_atomic(path: Path, data: bytes, *, mode: int) -> None:
 
 
 def _key_usage() -> x509.KeyUsage:
-    """OPC UA 应用实例证书要求的 keyUsage 组合。"""
+    """返回应用实例证书所需的密钥用途扩展。"""
     return x509.KeyUsage(
         digital_signature=True,
         content_commitment=True,
@@ -285,17 +243,14 @@ def _key_usage() -> x509.KeyUsage:
 
 
 def _extended_key_usage() -> x509.ExtendedKeyUsage:
-    """服务端与客户端认证都要有——反向连接场景下服务器也当客户端。"""
+    """返回包含服务端与客户端认证的扩展密钥用途。"""
     return x509.ExtendedKeyUsage(
         [ExtendedKeyUsageOID.SERVER_AUTH, ExtendedKeyUsageOID.CLIENT_AUTH]
     )
 
 
 def _san_dns_name(host: str) -> str | None:
-    """把主机名压成 X.509 DNSName 要求的 ASCII A-label；不可编码时返回 None。
-
-    Args: host。
-    """
+    """将主机名规范化为合法的 DNS 名称，无效时返回空。Args: host。"""
     stripped = host.strip().removesuffix(".")
     if not stripped:
         return None
@@ -310,7 +265,7 @@ def _san_dns_name(host: str) -> str | None:
 def _subject_alt_names(
     application_uri: str, hostname: str, advertised_host: str | None
 ) -> x509.SubjectAlternativeName:
-    """SAN：URI 供 OPC UA 比对，DNS/IP 供常规 TLS 校验。
+    """构造包含应用 URI、DNS 名与 IP 的主题备用名扩展。
 
     Args: application_uri, hostname, advertised_host。
     """
@@ -338,10 +293,5 @@ def _subject_alt_names(
 
 
 def fingerprint_of(der: bytes) -> str:
-    """DER 证书的 SHA-256 指纹，小写十六进制。
-
-    客户端信任列表按它比对——公钥不是秘密，指纹可以进库。
-
-    Args: der。
-    """
+    """计算 DER 证书的 SHA-256 十六进制指纹。Args: der。"""
     return hashlib.sha256(der).hexdigest()

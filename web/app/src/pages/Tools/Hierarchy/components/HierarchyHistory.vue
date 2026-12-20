@@ -20,6 +20,7 @@ const rows = computed(() =>
     time: formatDateTime(version.created_at),
   })),
 )
+// 历史版本表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'revision', label: '版本', width: '6rem', card: 'title' },
   { key: 'time', label: '保存时间' },

@@ -1,7 +1,4 @@
-/**
- * @fileoverview 孪生编辑器里模型特效模拟验证与运行态诊断的注入通道：连接右栏控件、
- * 3D 编辑视口与配置预览；仅作用于本地预览，不写入大屏配置也不下发设备。
- */
+/** @fileoverview 提供模型特效模拟验证与运行态诊断的注入通道，仅供本地预览使用。 */
 import type { EffectPluginDiagnostic } from '@dt/three-core'
 import type { TwinModelEffectValues } from '@dt/twin-config'
 import {
@@ -14,6 +11,7 @@ import {
   type Ref,
 } from 'vue'
 
+/** 模型特效模拟验证与运行态诊断的注入通道。 */
 export interface TwinEffectSimulationChannel {
   overrides: Ref<Record<string, number>>
   liveValues: ComputedRef<TwinModelEffectValues | undefined>
@@ -30,11 +28,15 @@ export interface TwinEffectSimulationChannel {
   retryRuntime: () => void
 }
 
+// 模拟验证通道注入键
 const KEY: InjectionKey<TwinEffectSimulationChannel> = Symbol(
   'dt.twin.effectSimulation',
 )
 
-/** 在孪生编辑器根部提供模拟验证与运行态诊断通道。 */
+/**
+ * 创建并提供模型特效模拟验证与运行态诊断通道。
+ * @param liveValues 当前实时特效变量值引用
+ */
 export function provideTwinEffectSimulation(
   liveValues: ComputedRef<TwinModelEffectValues | undefined>,
 ): TwinEffectSimulationChannel {
@@ -74,7 +76,7 @@ export function provideTwinEffectSimulation(
   return channel
 }
 
-/** 在检查器或视口中读取模拟验证通道；单独挂载测试时返回 null。 */
+/** 读取当前上下文中的模型特效模拟验证通道，未提供时返回 null。 */
 export function useTwinEffectSimulation(): TwinEffectSimulationChannel | null {
   return inject(KEY, null)
 }

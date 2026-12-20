@@ -1,6 +1,5 @@
 /**
- * @fileoverview 契约：计算绑定的诚实 null——任一输入不是有限数就整体算不出来，
- * 绝不做部分聚合。少一台机组的平均值看上去完全正常，但它是错的。
+ * @fileoverview 计算数据源 provider 与派生值求值的单元测试。
  */
 import type { ComputeOp } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
@@ -11,8 +10,14 @@ import {
   resolveComputedSlot,
 } from '../../src/computed/provider'
 
-const VALUES = { a: 8, b: 2, c: 4 }
+const VALUES = { a: 8, b: 2, c: 4 } // 测试用默认输入值映射
 
+/**
+ * 调用 computeValue 计算指定运算符的结果。
+ * @param op 计算运算符
+ * @param inputs 输入槽名称列表
+ * @param values 输入值映射表
+ */
 function compute(
   op: ComputeOp,
   inputs: string[],
@@ -21,7 +26,9 @@ function compute(
   return computeValue({ op, inputs }, values)
 }
 
+/** 验证各计算运算符的基础运算语义。 */
 describe('七种运算符', () => {
+  /** 验证各聚合与差值运算符按定义输出预期结果。 */
   it.each([
     { op: 'sum' as const, expected: 14 },
     { op: 'avg' as const, expected: 14 / 3 },
@@ -33,29 +40,36 @@ describe('七种运算符', () => {
     expect(compute(op, ['a', 'b', 'c'])).toBe(expected)
   })
 
+  /** 验证 diff 按首项减去其余项计算。 */
   it('diff 是首项减去其余之和', () => {
     expect(compute('diff', ['a', 'b'])).toBe(6)
     expect(compute('diff', ['b', 'a'])).toBe(-6)
   })
 
+  /** 验证 ratio 按首项除以后一项计算。 */
   it('ratio 是前一项除以后一项', () => {
     expect(compute('ratio', ['a', 'c'])).toBe(2)
   })
 
+  /** 验证单输入 diff 返回输入本身。 */
   it('单个输入的 diff 就是它自己', () => {
     expect(compute('diff', ['a'])).toBe(8)
   })
 })
 
+/** 验证异常输入与边界情况下返回 null 而非部分聚合。 */
 describe('诚实的 null', () => {
+  /** 验证缺失输入槽时返回 null。 */
   it('输入的槽还没有值时整体算不出来', () => {
     expect(compute('sum', ['a', '不存在的槽'])).toBeNull()
   })
 
+  /** 验证字符串输入不做隐式转换并返回 null。 */
   it('输入是字符串时算不出来，不做 Number 转换', () => {
     expect(compute('sum', ['a', 'b'], { a: 8, b: '2.50' })).toBeNull()
   })
 
+  /** 验证非有限数值输入返回 null。 */
   it('输入是 NaN 或无穷大时算不出来', () => {
     expect(compute('avg', ['a', 'b'], { a: 8, b: Number.NaN })).toBeNull()
     expect(
@@ -63,36 +77,44 @@ describe('诚实的 null', () => {
     ).toBeNull()
   })
 
+  /** 验证 null 与布尔输入返回 null。 */
   it('输入是 null 或布尔时算不出来', () => {
     expect(compute('sum', ['a', 'b'], { a: 8, b: null })).toBeNull()
     expect(compute('sum', ['a', 'b'], { a: 8, b: true })).toBeNull()
   })
 
+  /** 验证空输入列表返回 null。 */
   it('一个输入都没有时给 null 而不是 0', () => {
     expect(compute('sum', [])).toBeNull()
     expect(compute('avg', [])).toBeNull()
     expect(compute('product', [])).toBeNull()
   })
 
+  /** 验证仅部分输入可用时返回 null。 */
   it('部分输入可用也不做部分聚合', () => {
     expect(compute('sum', ['a', 'b', '不存在的槽'])).toBeNull()
   })
 
+  /** 验证除零场景返回 null。 */
   it('ratio 除以零给 null 而不是无穷大', () => {
     expect(compute('ratio', ['a', 'z'], { a: 8, z: 0 })).toBeNull()
   })
 
+  /** 验证 ratio 输入数量不为 2 时返回 null。 */
   it('ratio 的输入不是两个时算不出来', () => {
     expect(compute('ratio', ['a'])).toBeNull()
     expect(compute('ratio', ['a', 'b', 'c'])).toBeNull()
   })
 
+  /** 验证运算结果溢出时返回 null。 */
   it('结果溢出成无穷大时给 null', () => {
     expect(compute('product', ['a', 'b'], { a: 1e308, b: 1e308 })).toBeNull()
   })
 })
 
+/** 验证小数位舍入与非法精度回退行为。 */
 describe('小数位', () => {
+  /** 验证指定合法 precision 时按小数位舍入。 */
   it('按 precision 四舍五入', () => {
     expect(
       computeValue({ op: 'avg', inputs: ['a', 'b'], precision: 2 }, VALUES),
@@ -108,6 +130,7 @@ describe('小数位', () => {
     ).toBe(4.67)
   })
 
+  /** 验证未提供 precision 时保留原始结果。 */
   it('没给 precision 时不动结果', () => {
     expect(computeValue({ op: 'avg', inputs: ['a', 'b', 'c'] }, VALUES)).toBe(
       14 / 3,
@@ -120,6 +143,7 @@ describe('小数位', () => {
     ).toBe(14 / 3)
   })
 
+  /** 验证非法 precision 值按未指定处理。 */
   it('precision 不是 0 到 20 的整数时按没给处理', () => {
     const inputs = ['a', 'b', 'c']
     expect(computeValue({ op: 'avg', inputs, precision: 1.5 }, VALUES)).toBe(
@@ -134,23 +158,28 @@ describe('小数位', () => {
   })
 })
 
+/** 验证计算数据源 provider 的类型标识与订阅/历史拒绝契约。 */
 describe('计算 provider', () => {
+  /** 验证 provider 类型为 computed。 */
   it('认 computed 这一种来源', () => {
     expect(createComputedProvider().kind).toBe('computed')
   })
 
+  /** 验证传入非空点位订阅时抛出错误。 */
   it('拿点位来订阅时说破这条绑定接错了来源', () => {
     expect(() =>
       createComputedProvider().subscribe(['src-1:temp'], () => undefined),
     ).toThrowError(/没有可订阅的点位/)
   })
 
+  /** 验证空点位订阅返回可安全调用的退订函数。 */
   it('一个点位都没有时给一个可安全调用的退订', () => {
     expect(
       createComputedProvider().subscribe([], () => undefined)(),
     ).toBeUndefined()
   })
 
+  /** 验证历史查询被拒绝并返回 unsupported-history 错误码。 */
   it('读历史一律拒绝，不给空序列', async () => {
     await expect(
       createComputedProvider().readHistory({
@@ -161,7 +190,9 @@ describe('计算 provider', () => {
   })
 })
 
+/** 验证派生槽对上游输入状态的传播优先级与结果。 */
 describe('上游槽状态透传', () => {
+  /** 验证任一上游输入出错时透传错误原因。 */
   it('任一输入槽处于 error 时向上传播错误原因，不伪装成 ok', () => {
     expect(
       resolveComputedSlot(
@@ -175,6 +206,7 @@ describe('上游槽状态透传', () => {
     ).toEqual({ state: 'error', message: '实时连接已断开' })
   })
 
+  /** 验证上游错误消息为空白时使用默认错误文案。 */
   it('上游 error 缺少原因文本时给出默认失败说明', () => {
     expect(
       resolveComputedSlot(
@@ -185,6 +217,7 @@ describe('上游槽状态透传', () => {
     ).toEqual({ state: 'error', message: '派生输入槽取数失败' })
   })
 
+  /** 验证无 error 且存在 pending 输入时返回 pending。 */
   it('任一输入槽处于 pending 且无 error 时向上传播 pending', () => {
     expect(
       resolveComputedSlot(
@@ -195,6 +228,7 @@ describe('上游槽状态透传', () => {
     ).toEqual({ state: 'pending' })
   })
 
+  /** 验证同时存在 pending 与 error 输入时优先返回 error。 */
   it('同时存在 pending 与 error 输入时，error 优先于 pending', () => {
     expect(
       resolveComputedSlot(
@@ -208,6 +242,7 @@ describe('上游槽状态透传', () => {
     ).toEqual({ state: 'error', message: '点位读数质量不可用' })
   })
 
+  /** 验证存在陈旧输入时结果透传 isStale 标记。 */
   it('全部输入 ok 且存在陈旧输入时，结果带 isStale 标记', () => {
     expect(
       resolveComputedSlot(
@@ -218,6 +253,7 @@ describe('上游槽状态透传', () => {
     ).toEqual({ state: 'ok', value: 5, isStale: true })
   })
 
+  /** 验证不可算运算、畸形规格及未绑定输入返回 null 值。 */
   it('全部输入 ok 但运算本身不可算（如除零）或旧畸形规格时仍返回诚实 null', () => {
     expect(
       resolveComputedSlot(

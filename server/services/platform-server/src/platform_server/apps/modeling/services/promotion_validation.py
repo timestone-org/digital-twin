@@ -57,10 +57,10 @@ if TYPE_CHECKING:
     from platform_server.apps.modeling.models import ModelingRun, ModelVersion
     from platform_server.apps.modeling.services.run_pool import NodePool
 
-_SOURCE_OPERATORS = {"ledger_source", "bdm_source"}
-_MAX_ROWS = 100
-_MAX_COLUMNS = 64
-_MIN_ROWS = 5
+_SOURCE_OPERATORS = {"ledger_source", "bdm_source"}  # 支持边界证明的来源算子
+_MAX_ROWS = 100  # 留出验证样本行数上限
+_MAX_COLUMNS = 64  # 留出验证样本列数上限
+_MIN_ROWS = 5  # 留出验证最小样本行数
 
 
 type HoldoutCell = StrictBool | StrictFloat | StrictInt | str | None
@@ -75,7 +75,7 @@ class Holdout(BaseModel):
 
 
 def source_frame(outcome: RunOutcome) -> Frame | None:
-    """只有单一来源且具有时序索引的运行可证明数据边界。"""
+    """提取单一时序来源的数据帧，不满足条件时返回空。Args: outcome。"""
     found = [
         node for node in outcome.nodes if node.operator in _SOURCE_OPERATORS
     ]
@@ -86,14 +86,14 @@ def source_frame(outcome: RunOutcome) -> Frame | None:
 
 
 def source_latest_at(frame: Frame) -> datetime | None:
-    """返回真实观测的末时刻。"""
+    """返回数据帧中真实观测的末时刻。Args: frame。"""
     return _at(max(frame.index)) if frame.index else None
 
 
 def make_holdout(
     graph: PipelineGraph, outcome: RunOutcome, raw: Frame
 ) -> Holdout | None:
-    """挑选同源时间切分中实际留出的原始行。"""
+    """挑选同源时间切分中实际留出的原始验证行。Args: graph, outcome, raw。"""
     split = _connected_split(graph, outcome.nodes)
     if split is None or len(raw.columns) > _MAX_COLUMNS:
         return None
@@ -113,6 +113,7 @@ def make_holdout(
 def _connected_split(
     graph: PipelineGraph, nodes: Sequence[NodeOutcome]
 ) -> NodeOutcome | None:
+    """定位唯一且与模型训练端口相连的数据切分节点。Args: graph, nodes。"""
     splits = [node for node in nodes if node.operator == "split_dataset"]
     models = [node for node in nodes if "model" in node.preview]
     if len(splits) != 1 or len(models) != 1:
@@ -126,7 +127,10 @@ def _connected_split(
 def _reaches_train_port(
     graph: PipelineGraph, split_id: str, model_id: str
 ) -> bool:
-    """确认模型 train 入口由切分 train 端口可达且未混入 test。"""
+    """确认模型训练入口由切分训练端口可达且未混入测试数据。
+
+    Args: graph, split_id, model_id。
+    """
     train_reached = _reachable_from_port(graph, split_id, "train")
     test_reached = _reachable_from_port(graph, split_id, "test")
     train_sources = [
@@ -155,6 +159,7 @@ def _reaches_train_port(
 def _reachable_from_port(
     graph: PipelineGraph, start: str, port: str
 ) -> set[str]:
+    """收集从指定节点端口出发可达的下游节点集合。Args: graph, start, port。"""
     reached: set[str] = set()
     walk = [
         edge.to_node
@@ -173,6 +178,7 @@ def _reachable_from_port(
 
 
 def _ordered_split(train: Frame | None, test: Frame | None) -> bool:
+    """判断训练集与测试集是否严格按时间先后切分。Args: train, test。"""
     return bool(
         train
         and train.index
@@ -183,6 +189,7 @@ def _ordered_split(train: Frame | None, test: Frame | None) -> bool:
 
 
 def _extract_holdout(raw: Frame, test: Frame, target: str) -> Holdout | None:
+    """从原始数据帧中对齐并截取留出测试样本。Args: raw, test, target。"""
     if not raw.index or not test.index:
         return None
     raw_pos, test_pos = raw.position_of(target), test.position_of(target)
@@ -218,6 +225,7 @@ def _holdout_cell(value: CellValue) -> HoldoutCell:
 
 
 def _number(value: object) -> float | None:
+    """将非布尔有限数值转换为浮点数。Args: value。"""
     if isinstance(value, bool):
         return None
     return (
@@ -228,17 +236,19 @@ def _number(value: object) -> float | None:
 
 
 def _at(epoch_ms: int) -> datetime:
+    """将毫秒时间戳转换为 UTC 时间对象。Args: epoch_ms。"""
     return datetime.fromtimestamp(epoch_ms / 1000, UTC)
 
 
 def compatible_source(old: PipelineGraph, new: PipelineGraph) -> bool:
-    """只有同一个数据来源及同一组配置可共用目标观测。"""
+    """判断两张计算图是否共享同一数据来源与配置。Args: old, new。"""
     return _source_identity(old) == _source_identity(new) != []
 
 
 def _source_identity(
     graph: PipelineGraph,
 ) -> list[tuple[str, dict[str, object]]]:
+    """提取计算图中数据来源算子的标识与稳定配置。Args: graph。"""
     return [
         (
             node.operator,
@@ -259,12 +269,16 @@ class ValidationUnavailable(Exception):
 
 @dataclass(frozen=True)
 class _FrozenVersion:
+    """待比较的冻结模型版本及其工件标识。"""
+
     serving: dict[str, object]
     identity: ArtifactIdentity | None
 
 
 @dataclass(frozen=True)
 class _Evaluation:
+    """共同验证比较所需的双版本与样本数据。"""
+
     old: _FrozenVersion
     new: _FrozenVersion
     rows: list[PredictionRow]
@@ -278,7 +292,10 @@ async def rejection_reason(
     store: ObjectStore | None,
     pool: "NodePool | None",
 ) -> str | None:
-    """用共同留出样本比较两版，返回保留现用版本的原因。"""
+    """用共同留出样本比较两版模型并返回保留现用版的原因。
+
+    Args: sessions, run_id, store, pool。
+    """
     try:
         async with sessions.session() as session:
             request = await _load_evaluation(session, run_id)
@@ -303,7 +320,7 @@ async def rejection_reason(
 
 
 def retain_reason(errors: tuple[int, float, float]) -> str | None:
-    """只有相同样本上的误差严格下降才允许换版。"""
+    """判定候选误差是否严格下降，未下降时返回保留原因。Args: errors。"""
     count, old, new = errors
     if new < old - 1e-9:
         return None
@@ -316,6 +333,7 @@ def retain_reason(errors: tuple[int, float, float]) -> str | None:
 async def _load_evaluation(
     session: "AsyncSession", run_id: uuid.UUID
 ) -> _Evaluation | None:
+    """加载定时重训候选与现用版本的共同验证任务。Args: session, run_id。"""
     run = await run_crud.get(session, run_id)
     if run is None or run.trigger != "schedule":
         return None
@@ -351,6 +369,10 @@ def _qualified(
     current: "ModelVersion",
     candidate: "ModelVersion",
 ) -> Holdout:
+    """校验并筛选晚于现用版边界的共同验证样本。
+
+    Args: run, old_run, current, candidate。
+    """
     if old_run is None or old_run.source_latest_at is None:
         raise ValidationUnavailable(
             "现用版本缺少可核对的历史边界，请先手动训练并发布一次"
@@ -379,6 +401,7 @@ def _qualified(
 async def _load_version(
     session: "AsyncSession", version: "ModelVersion"
 ) -> _FrozenVersion:
+    """加载模型版本的可服务定义与二进制工件元信息。Args: session, version。"""
     identity = None
     if version.serving_channel == CHANNEL_BINARY:
         row = await model_artifact_crud.get_by_version(session, version.id)
@@ -396,6 +419,7 @@ async def _load_version(
 def _prepare_evaluation(
     old: _FrozenVersion, new: _FrozenVersion, holdout: Holdout, task: str
 ) -> _Evaluation:
+    """对齐两版入口特征并构建共同验证输入行。Args: old, new, holdout, task。"""
     old_keys, new_keys = _keys(old), _keys(new)
     if (
         old_keys != new_keys
@@ -419,12 +443,14 @@ def _prepare_evaluation(
 
 
 def _prediction_value(value: HoldoutCell) -> PredictionValue:
+    """将留出样本单元格转换为推理输入值。Args: value。"""
     if isinstance(value, int) and not isinstance(value, bool):
         return float(value)
     return value
 
 
 def _keys(version: _FrozenVersion) -> list[str]:
+    """提取模型版本声明的入口列键名列表。Args: version。"""
     return [
         as_text(as_dict(item).get("key"))
         for item in as_list(version.serving.get("entry_columns"))
@@ -434,6 +460,7 @@ def _keys(version: _FrozenVersion) -> list[str]:
 async def _read_artifact(
     version: _FrozenVersion, store: ObjectStore | None
 ) -> bytes | None:
+    """读取冻结模型版本关联的二进制工件字节。Args: version, store。"""
     if version.identity is None:
         return None
     if store is None:
@@ -444,6 +471,10 @@ async def _read_artifact(
 def _evaluate(
     request: _Evaluation, old_payload: bytes | None, new_payload: bytes | None
 ) -> tuple[int, float, float]:
+    """在共同验证样本上评估现用版与候选版误差。
+
+    Args: request, old_payload, new_payload。
+    """
     old = _score(request.old, old_payload, request.rows)
     new = _score(request.new, new_payload, request.rows)
     return (
@@ -456,6 +487,10 @@ def _evaluate(
 def _score(
     version: _FrozenVersion, payload: bytes | None, rows: list[PredictionRow]
 ) -> list[float | None]:
+    """执行单版冻结模型在共同验证行上的批量推理。
+
+    Args: version, payload, rows。
+    """
     identity = version.identity
     estimator = (
         load(
@@ -478,7 +513,7 @@ def _score(
 def prediction_error(
     predictions: list[float | None], actual: list[float], task: str
 ) -> float:
-    """回归比较 MAE，分类比较同一批样本上的错误率。"""
+    """计算预测值与期望值之间的误差指标。Args: predictions, actual, task。"""
     errors: list[float] = []
     for predicted, expected in zip(predictions, actual, strict=True):
         if predicted is None or not math.isfinite(predicted):

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 保持 push 与手动补验使用同一增量覆盖规则。
+# 基于基线提交执行增量覆盖率校验。
 set -euo pipefail
 
 if [[ -z "${BASELINE:-}" || "$BASELINE" =~ ^0{40}$ ]]; then

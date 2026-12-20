@@ -8,6 +8,11 @@ import {
   standAt,
 } from '@/pages/Modeling/Canvas/scripts/thresholdGrid'
 
+/**
+ * 构造包含最大值档位与全判负类档位的阈值载荷。
+ * @param maximum 预测概率最大值档位
+ * @param baseline 全判负类基准阈值
+ */
 function payloadAt(maximum: number, baseline: number) {
   return {
     baseline,
@@ -34,7 +39,9 @@ function payloadAt(maximum: number, baseline: number) {
   }
 }
 
+/** 验证全判负类阈值边界的档位精度与滑杆展示。 */
 describe('全判负类阈值边界', () => {
+  /** 验证相邻浮点数视为不同档位且缺失基准档时标记为近似。 */
   it('相邻浮点数不是同一档，旧网格缺档时明确说出近似', () => {
     const baseline = 0.5000000000000001
     const payload = payloadAt(0.5, baseline)
@@ -46,6 +53,7 @@ describe('全判负类阈值边界', () => {
     expect(grid.isExact).toBe(false)
   })
 
+  /** 验证不同最大概率下保留全判负类档位与对应混淆矩阵。 */
   it.each([
     [0.4, 0.4000000000000001],
     [1, 1.0000000000000002],
@@ -64,6 +72,7 @@ describe('全判负类阈值边界', () => {
     expect(stand.offset).toContain('均来自本次评估结果')
   })
 
+  /** 验证默认滑杆准确说明全判负类状态而不虚构正类最低概率。 */
   it('默认滑杆说明全判负类，没有虚构判成正类的最低概率', () => {
     const wrapper = mount(ThresholdSlider, {
       props: { payload: payloadAt(1, 1.0000000000000002) },

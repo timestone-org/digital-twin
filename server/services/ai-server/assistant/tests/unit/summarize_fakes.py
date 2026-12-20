@@ -1,8 +1,4 @@
-"""折叠那条路上的假件：记下折了几次、写了几次。
-
-⚠ 真折要打模型，而这些用例数的是「该不该重折」——那是纯判断，不该被一次
-网络调用拖着走。
-"""
+"""提供上下文摘要折叠测试用的记录型假对象。"""
 
 from ai_assistant.apps.chat.models import ChatMessage
 from llmcore.memory import Summary
@@ -12,6 +8,10 @@ class RecordingSummarizer:
     """按脚本作答，并记下拿到的上一段摘要。"""
 
     def __init__(self, answer: Summary | None) -> None:
+        """初始化记录型摘要器及其预设返回值。
+
+        Args: answer。
+        """
         self.answer = answer
         self.calls = 0
         self.previous: Summary | None = None
@@ -35,6 +35,7 @@ class RecordingSession:
     """只认 `execute` 的假库会话，记下写过几条。"""
 
     def __init__(self) -> None:
+        """初始化已执行语句记录列表。"""
         self.written: list[object] = []
 
     async def execute(self, statement: object) -> None:

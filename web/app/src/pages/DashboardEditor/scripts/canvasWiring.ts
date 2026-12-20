@@ -1,7 +1,6 @@
 /**
- * @fileoverview 画布装配的共享类型与纯工厂：props/emits 契约、装配运行态、
- * 指针落点解析与视口透传。接线壳在 `useCanvasWiring.ts`，指针手势在
- * `canvasWiringHandlers.ts`。
+ * @fileoverview 画布装配层的共享契约类型与纯工厂，包含 props/emits 定义、
+ * 内部运行态、指针落点层解析与视口能力透传。
  */
 import type { ComputedRef, CSSProperties, Ref } from 'vue'
 import type { DashboardNodePayload } from '@dt/contracts'
@@ -88,6 +87,7 @@ export interface CanvasEmit {
   (event: 'toggle-lock', nodeId: string): void
 }
 
+/** 画布装配层对外暴露的响应式状态与事件处理接口。 */
 export interface CanvasWiring {
   viewportRef: Ref<HTMLElement | null>
   stageRef: Ref<HTMLElement | null>
@@ -123,8 +123,7 @@ export interface CanvasWiring {
   centerOn: (nodeId: string) => void
 }
 
-/** 从模块库或右键落点取层时还没有拖动子树，不排除任何节点。 */
-export const NO_EXCLUSION: ReadonlySet<string> = new Set<string>()
+export const NO_EXCLUSION: ReadonlySet<string> = new Set<string>() // 无节点排除时的默认空集合
 
 /** 装配的内部运行态：props/emit 加上各件共享的视口、落位表、锁定集与穿透状态。 */
 export interface WiringCtx {
@@ -142,7 +141,12 @@ export interface WiringCtx {
   ) => DropTarget | null
 }
 
-/** 指针落点 → 所在层；算不出指针坐标时为 null。 */
+/**
+ * 创建根据屏幕指针坐标解析目标容器层的查询函数。
+ * @param props 画布装配 props
+ * @param viewport 画布视口接口
+ * @param placements 画布落位表引用
+ */
 export function dropTargetAtOf(
   props: CanvasWiringProps,
   viewport: CanvasViewportView,
@@ -160,7 +164,10 @@ export function dropTargetAtOf(
   }
 }
 
-/** 视口件的原样透传。 */
+/**
+ * 提取画布视口暴露给装配层对外接口的透传字段。
+ * @param viewport 画布视口接口
+ */
 export function viewportSliceOf(
   viewport: CanvasViewportView,
 ): Pick<

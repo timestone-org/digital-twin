@@ -8,11 +8,11 @@ import { computed } from 'vue'
 import { isRunningUpload, type UploadJob } from '@/features/assets/assetUploads'
 import { formatSize } from '@/utils/filesize'
 
-const PERCENT = 100
+const PERCENT = 100 // 百分比换算基数
 
 const props = defineProps<{
   jobs: readonly UploadJob[]
-  /** 已结束（成功或失败）的条数。 */
+  /** 已结束的上传任务数。 */
   finished: number
 }>()
 
@@ -24,10 +24,8 @@ const confirming = computed(() =>
 )
 
 /**
- * 一项传到哪儿了，0～100。
- * ⚠ 分母用文件自身大小而不是浏览器报的总数：后者含表单字段，用它算出来的
- * 百分比永远差一点点、到不了 100。
- * @param job 队列里的一项
+ * 计算单条上传任务的进度百分比（0～100）。
+ * @param job 上传任务
  */
 function percentOf(job: UploadJob): number {
   if (job.sizeBytes <= 0) return 0
@@ -35,8 +33,8 @@ function percentOf(job: UploadJob): number {
 }
 
 /**
- * 这一项右侧那句话。
- * @param job 队列里的一项
+ * 生成单条上传任务的状态文案。
+ * @param job 上传任务
  */
 function statusOf(job: UploadJob): string {
   switch (job.status) {

@@ -1,4 +1,4 @@
-"""项目面的入参与出参。"""
+"""定义项目相关的入参与出参模型。"""
 
 import uuid
 from typing import Any, ClassVar
@@ -15,7 +15,7 @@ from platform_server.apps.dashboard.schemas.common import (
 
 
 class ProjectOut(OutputModel):
-    """项目详情。`dashboard_count` 让列表页一眼看出规模。"""
+    """定义项目详情出参。"""
 
     id: uuid.UUID
     name: str
@@ -28,7 +28,7 @@ class ProjectOut(OutputModel):
 
 
 class ProjectCreateIn(InputModel):
-    """建项目。"""
+    """定义创建项目的请求参数。"""
 
     name: Label
     description: str | None = Field(default=None, max_length=1024)
@@ -37,9 +37,9 @@ class ProjectCreateIn(InputModel):
 
 
 class ProjectUpdateIn(UpdateModel):
-    """改项目。缺省的字段表示本次不涉及。"""
+    """定义更新项目的请求参数。"""
 
-    NON_NULLABLE: ClassVar[frozenset[str]] = frozenset(
+    NON_NULLABLE: ClassVar[frozenset[str]] = frozenset(  # 禁止显式置空的字段
         {"name", "theme_json", "brand_json"}
     )
 

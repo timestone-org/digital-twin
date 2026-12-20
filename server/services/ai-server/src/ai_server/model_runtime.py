@@ -1,4 +1,4 @@
-"""模型目录和平台令牌客户端的进程内装配。"""
+"""提供模型目录与平台令牌客户端的进程内复用装配。"""
 
 from dataclasses import dataclass
 from typing import Protocol
@@ -11,27 +11,37 @@ from llmcore import CatalogCache, CatalogClient, CodexTokenClient
 
 
 class ModelClientSettings(Protocol):
-    """两组功能配置共用的目录与令牌连接参数。"""
+    """定义模型目录与令牌客户端所需的最小配置契约。"""
 
     @property
-    def platform_base_url(self) -> str: ...
+    def platform_base_url(self) -> str:
+        """返回平台服务基础地址。"""
+        ...
 
     @property
-    def edge_service_key(self) -> SecretStr: ...
+    def edge_service_key(self) -> SecretStr:
+        """返回内部服务调用密钥。"""
+        ...
 
     @property
-    def llm_catalog_timeout_s(self) -> float: ...
+    def llm_catalog_timeout_s(self) -> float:
+        """返回模型目录请求超时（秒）。"""
+        ...
 
     @property
-    def llm_catalog_refresh_s(self) -> float: ...
+    def llm_catalog_refresh_s(self) -> float:
+        """返回模型目录刷新周期（秒）。"""
+        ...
 
     @property
-    def llm_login_timeout_s(self) -> float: ...
+    def llm_login_timeout_s(self) -> float:
+        """返回令牌客户端请求超时（秒）。"""
+        ...
 
 
 @dataclass(frozen=True)
 class ModelClients:
-    """供业务按各自用途装配适配器的客户端。"""
+    """封装目录缓存与平台令牌客户端。"""
 
     catalog: CatalogCache
     tokens: CodexTokenClient
@@ -39,22 +49,31 @@ class ModelClients:
 
 @dataclass(frozen=True)
 class _Connection:
+    """表示客户端连接地址、密钥与超时参数。"""
+
     base_url: str
     service_key: SecretStr
     timeout_s: float
 
 
 class ModelClientsFactory:
-    """在同一进程内复用有效配置相同的客户端与目录缓存。"""
+    """按有效连接配置复用模型目录缓存与平台令牌客户端。"""
 
     def __init__(self, *, origin: str | None = None) -> None:
+        """初始化客户端复用工厂。
+
+        Args: origin。
+        """
         self._origin = origin
         self._sources: list[CatalogClient] = []
         self._catalogs: dict[tuple[_Connection, float], CatalogCache] = {}
         self._tokens: dict[_Connection, CodexTokenClient] = {}
 
     def bind_catalog(self, app: FastAPI) -> None:
-        """进程内复用同一套受保护的目录与令牌入口。Args: app。"""
+        """将已创建客户端绑定到进程内 ASGI 应用。
+
+        Args: app。
+        """
         transport = httpx.ASGITransport(app=app)
         for source in self._sources:
             source.use_transport(transport)
@@ -62,7 +81,10 @@ class ModelClientsFactory:
             client.use_transport(transport)
 
     def build(self, settings: ModelClientSettings) -> ModelClients:
-        """按模块已校验的设置装配。Args: settings。"""
+        """按配置获取或创建模型目录缓存与令牌客户端。
+
+        Args: settings。
+        """
         url = (self._origin or settings.platform_base_url).rstrip("/")
         key = settings.edge_service_key
         catalog = _Connection(url, key, settings.llm_catalog_timeout_s)
@@ -73,6 +95,10 @@ class ModelClientsFactory:
         )
 
     def _catalog(self, connection: _Connection, ttl_s: float) -> CatalogCache:
+        """按连接参数与缓存有效期获取或创建目录缓存。
+
+        Args: connection, ttl_s。
+        """
         cache_key = (connection, ttl_s)
         if cache_key not in self._catalogs:
             source = CatalogClient(
@@ -88,6 +114,10 @@ class ModelClientsFactory:
         return self._catalogs[cache_key]
 
     def _token_client(self, connection: _Connection) -> CodexTokenClient:
+        """按连接参数获取或创建平台令牌客户端。
+
+        Args: connection。
+        """
         if connection not in self._tokens:
             self._tokens[connection] = CodexTokenClient(
                 base_url=connection.base_url,

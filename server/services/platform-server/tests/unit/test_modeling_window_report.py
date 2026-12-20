@@ -1,9 +1,4 @@
-"""滞后与滚动的结果面：新增列、空出来的行、窗口示意，以及分母那条告警。
-
-⚠ 这一份反复验的是**分母逐行不同**：窗口里的空值先被滤掉再折，「近三期均值」在
-缺失多的段上可能只是一个点的值，而它与满窗口的均值在图上长得一模一样
-（docs/MODELING_RESULT_VIEW_DESIGN.md §11 的 R-24）。
-"""
+"""验证滞后与滚动特征报告的新增列、空值统计、示意图与分母告警。"""
 
 from typing import Any
 
@@ -24,11 +19,10 @@ from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 from unit.modeling_fakes import alerts_of, hints_of
 
-# 最坏负载：60 列宽帧 × 366 天
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366
-HOURLY_ROWS = 366 * 24
-ALL_STATS = ["mean", "sum", "min", "max", "std"]
+WIDE_COLUMNS = 60  # 宽帧压测列数
+YEAR_ROWS = 366  # 逐日全年样本行数
+HOURLY_ROWS = 366 * 24  # 逐时全年样本行数
+ALL_STATS = ["mean", "sum", "min", "max", "std"]  # 滚动统计量全集
 
 
 def frame_of(columns: dict[str, list[float | None]]) -> Frame:
@@ -202,7 +196,7 @@ def test_the_rolling_report_counts_head_and_empty_windows_apart() -> None:
 
 
 def test_the_denominator_alert_names_the_column_and_the_numbers() -> None:
-    """⚠ 分母逐行不同这条必须带着数说：哪一列、几行没填满、最少的一行几个点。"""
+    """验证分母逐行不同告警包含列名、未满行数与最少点数。"""
     _, blocks = run_of(
         "rolling_feature",
         gappy(),

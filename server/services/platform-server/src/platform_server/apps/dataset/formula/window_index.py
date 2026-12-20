@@ -1,8 +1,4 @@
-"""窗口聚合的增量索引：一串行上每列只转一次数，切窗变成二分 + 切片。
-
-行序列只追加。同刻求值结束要丢掉缓存快照时，调用方先删尾并同步回退索引。
-换了一串行（按身份认）或未同步缩短时整份重建。
-"""
+"""提供时间窗聚合所需的行索引与窗口切片能力。"""
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
@@ -15,9 +11,8 @@ from platform_server.apps.dataset.formula.values import to_number
 
 
 def window_number(raw: object) -> float | None:
-    """窗口聚合眼里的一格数值；空与转不成数的脏值都是 None。
+    """读取窗口聚合口径下的数值，空值或非法值返回空值。
 
-    ⚠ 脏值跳过不报错：一个窗口横跨很多行，一格脏数据不该毙掉整条公式。
     Args: raw。
     """
     if raw is None:
@@ -30,7 +25,7 @@ def window_number(raw: object) -> float | None:
 
 @dataclass
 class ColumnIndex:
-    """一串行上某一列的索引。位置都是行在串里的下标，升序。"""
+    """单列在行序列上的聚合索引。"""
 
     rows: Sequence[RowSnapshot]
     seen: int = 0
@@ -39,7 +34,7 @@ class ColumnIndex:
     numbers: list[float] = field(default_factory=list[float])
 
     def catch_up(self, key: str) -> None:
-        """把上次之后新追加的行并进来。
+        """同步行序列中新增行的列索引数据。
 
         Args: key。
         """
@@ -55,7 +50,10 @@ class ColumnIndex:
         self.seen = len(self.rows)
 
     def rewind(self, keep: int) -> None:
-        """删去短暂追加的同刻缓存。Args: keep。"""
+        """回退索引至指定的行序列长度。
+
+        Args: keep。
+        """
         numeric = bisect_left(self.numeric_at, keep)
         del self.present_at[bisect_left(self.present_at, keep) :]
         del self.numeric_at[numeric:]
@@ -65,7 +63,7 @@ class ColumnIndex:
 
 @dataclass(frozen=True)
 class WindowSlice:
-    """一列在行下标 `[start, end)` 上的窗口，外加一条可选的当前行。"""
+    """单列在指定行下标区间上的窗口切片，支持附加当前行。"""
 
     column: ColumnIndex
     start: int
@@ -75,7 +73,7 @@ class WindowSlice:
     excluded: int | None = None
 
     def count(self) -> int:
-        """有值（不为空）的格数。"""
+        """统计窗口内有值的记录数。"""
         inside = bisect_left(self.column.present_at, self.end) - bisect_left(
             self.column.present_at, self.start
         )
@@ -88,7 +86,7 @@ class WindowSlice:
         return inside + (0 if self._extra_raw() is None else 1)
 
     def first(self) -> object:
-        """第一格有值的原值（不转数）。"""
+        """返回窗口内首个有值记录的原始值。"""
         positions = self.column.present_at
         at = bisect_left(positions, self.start)
         if at < len(positions) and positions[at] == self.excluded:
@@ -100,7 +98,7 @@ class WindowSlice:
         return self._extra_raw()
 
     def last(self) -> object:
-        """最后一格有值的原值（不转数）。"""
+        """返回窗口内最后一个有值记录的原始值。"""
         extra = self._extra_raw()
         if extra is not None:
             return extra
@@ -113,7 +111,7 @@ class WindowSlice:
         return None
 
     def numbers(self) -> list[float]:
-        """窗口内的数值序列，按行序；空与脏值已跳过。"""
+        """返回窗口内按行序排列的有效数值列表。"""
         low = bisect_left(self.column.numeric_at, self.start)
         high = bisect_left(self.column.numeric_at, self.end)
         series = self.column.numbers[low:high]
@@ -128,7 +126,7 @@ class WindowSlice:
         return series
 
     def _inside_exclusion(self) -> int | None:
-        """当前行的旧快照落在窗口内时，返回其下标。"""
+        """若需排除的旧行快照位于当前窗口内，返回其下标。"""
         excluded = self.excluded
         return (
             excluded
@@ -137,23 +135,21 @@ class WindowSlice:
         )
 
     def _extra_raw(self) -> object:
-        """当前行在这一列上的原值。"""
+        """返回附加当前行在该列上的原始值。"""
         return None if self.extra is None else self.extra.get(self.key)
 
 
 @dataclass
 class WindowIndex:
-    """一趟求值共用的索引簿：{(行串身份, 列): 索引}。"""
+    """维护单趟求值共享的各行序列列索引。"""
 
     columns: dict[tuple[int, str], ColumnIndex] = field(
         default_factory=dict[tuple[int, str], ColumnIndex]
     )
 
     def column(self, rows: Sequence[RowSnapshot], key: str) -> ColumnIndex:
-        """取（并追平）某串行上某列的索引。
+        """获取并同步指定行序列与列对应的索引。
 
-        ⚠ 条目里攥着行串本身：身份只靠 `id()` 的话，旧串被回收后新串可能复用
-        同一个 id，拿到的就是上一串的账。
         Args: rows, key。
         """
         slot = (id(rows), key)
@@ -165,7 +161,10 @@ class WindowIndex:
         return entry
 
     def rewind(self, rows: Sequence[RowSnapshot], keep: int) -> None:
-        """回退本表序列的临时尾部，保留之前的列索引。Args: rows, keep。"""
+        """回退指定行序列的临时尾部索引。
+
+        Args: rows, keep。
+        """
         for column in self.columns.values():
             if column.rows is rows and column.seen > keep:
                 column.rewind(keep)
@@ -178,9 +177,9 @@ def ts_bounds(
     *,
     is_closed: bool,
 ) -> tuple[int, int]:
-    """`(lower, upper]`（下界闭时 `[lower, upper]`）在升序行串里的下标区间。
+    """计算升序行序列中落入时间区间的起止下标。
 
-    Args: rows（⚠ 必须按 ts 升序）, lower, upper, is_closed（下界闭不闭）。
+    Args: rows, lower, upper, is_closed。
     """
     locate = bisect_left if is_closed else bisect_right
     start = locate(rows, lower, key=_row_ts)
@@ -188,5 +187,8 @@ def ts_bounds(
 
 
 def _row_ts(row: RowSnapshot) -> datetime:
-    """二分用的键。Args: row。"""
+    """提取行快照的时间戳。
+
+    Args: row。
+    """
     return row.ts

@@ -1,16 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点检查器：一个节点实例的身份、样式、位姿、外观、标签、引脚、
- * 传感器与节点级图元覆盖。
- *
- * ⚠ 自己不碰文档：收「当前选中的节点 + 整份配置」，产出「新的整份配置」往上 emit，
- *   由页面那一个 `commit` 落。绕开它写的那一笔不会重派绑定，而界面上一切照旧。
- * ⚠ 文本类输入走**合并撤销**：`merge` 逐键并成一帧，失焦时 `endMerge` 断段。
- *   每敲一个字母压一帧的话，撤销键就废了——按二十下才退得回一个词。
- * ⚠ 合并段的标识带上节点 id：不带的话，改完 A 的显示名接着改 B 的，两笔会并进同一帧，
- *   撤销一次把两个节点一起退回去。
- * ⚠ 换档下拉与档位键都先比一遍现值：重选当前那一档不该在撤销栈上留一格按了没反应的
- *   空步。
+ * @fileoverview 节点检查器，提供当前选中节点的样式、身份、位姿、外观、
+ * 标签、引脚、传感器及节点级图元覆盖配置能力。
  */
 import type { DtSelectOption } from '@dt/contracts'
 import {
@@ -56,35 +47,33 @@ import NodeTagList from './NodeTagList.vue'
 const props = defineProps<{
   /** 当前选中的节点。 */
   node: Twin2dNode
-  /** 整份配置；改动整份产出往上 emit。 */
+  /** 当前图纸配置。 */
   config: Twin2dConfig
 }>()
 
 const emit = defineEmits<{
-  /** 一次性改动，落一帧撤销。 */
+  /** 产出一次性更新后的配置。 */
   change: [config: Twin2dConfig]
-  /** 连续输入：同 `key` 的连着并成一帧。 */
+  /** 产出连续输入中的配置更新与分段标识。 */
   merge: [config: Twin2dConfig, key: string]
-  /** 焦点离开输入框，这一段连续输入到此为止。 */
+  /** 通知结束当前连续输入分段。 */
   endMerge: []
-  /** 进入全宽节点样式工作台编辑当前样式。 */
+  /** 通知进入指定样式的编辑工作台。 */
   editStyle: [styleId: string]
 }>()
 
-/**
- * 分组标题那一行的 value 前缀。
- * ⚠ 取一个 id 里出不来的控制字符：撞上真样式 id 的话，两行同 key，那个样式就再也
- * 选不中了。
- */
+// 样式下拉分组标题的取值前缀
 const GROUP_PREFIX = '\u0000group:'
 
-/** 宽高的 0 是「跟样式的 size 走」的哨兵值，所以不许为负。 */
+// 节点宽高输入范围
 const SIZE_RANGE = { min: 0, step: 1 }
 
-/** 样式悬空时交出去的空表；不每次现造，免得下游的 computed 白重算。 */
+// 样式缺失时的默认空端口列表
 const NO_PORTS: readonly Twin2dPort[] = Object.freeze([])
+// 样式缺失时的默认空图元列表
 const NO_PRIMS: readonly Twin2dPrim[] = Object.freeze([])
 
+// 显示名位置标签映射
 const LABEL_POS_LABELS: Readonly<Record<Twin2dLabelPos, string>> = {
   bottom: '下方',
   top: '上方',
@@ -94,6 +83,7 @@ const LABEL_POS_LABELS: Readonly<Record<Twin2dLabelPos, string>> = {
   hidden: '不显示',
 }
 
+// 静态状态标签映射
 const STATUS_LABELS: Readonly<Record<Twin2dStatus, string>> = {
   online: '在线',
   offline: '离线',
@@ -101,18 +91,19 @@ const STATUS_LABELS: Readonly<Record<Twin2dStatus, string>> = {
   alarm: '报警',
 }
 
+// 显示名位置下拉选项
 const LABEL_POS_OPTIONS = TWIN_2D_LABEL_POSITIONS.map((value) => ({
   value,
   label: LABEL_POS_LABELS[value],
 }))
 
-/** 静态状态：四档之外多一个「交给样式的 defaultStatus」。 */
+// 静态状态下拉选项
 const STATUS_OPTIONS = [
   { value: '', label: '默认（按样式）' },
   ...TWIN_2D_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] })),
 ]
 
-/** 可选样式：文档里的压住同 id 的预置样式（§13.4）。 */
+/** 可选节点样式列表。 */
 const allStyles = computed<readonly Twin2dNodeStyle[]>(() =>
   uniqueBy(
     [...props.config.styles, ...TWIN_2D_BUILTIN_NODE_STYLES],
@@ -120,7 +111,7 @@ const allStyles = computed<readonly Twin2dNodeStyle[]>(() =>
   ),
 )
 
-/** 按分栏分组的下拉项；组标题是一条禁用项，键盘与指针都选不中它。 */
+/** 按分类分组的样式下拉选项。 */
 const styleOptions = computed<readonly DtSelectOption[]>(() => {
   const groups = new Map<string, Twin2dNodeStyle[]>()
   for (const item of allStyles.value) {
@@ -155,10 +146,9 @@ const stylePrims = computed<readonly Twin2dPrim[]>(
 )
 
 /**
- * 写一笔改动。
- * ⚠ 节点不在这份配置里就一个字都不写：那说明右栏画的是一个已经被删掉的东西。
- * @param patch 要覆盖的字段
- * @param mergeKey 连续输入的段标识；一次性改动给 null
+ * 更新当前节点字段并向外发送配置变更。
+ * @param patch 要更新的节点字段
+ * @param mergeKey 连续输入分段标识，一次性修改为 null
  */
 function write(
   patch: Partial<Omit<Twin2dNode, 'id'>>,
@@ -170,13 +160,14 @@ function write(
   else emit('merge', next, `node:${props.node.id}:${mergeKey}`)
 }
 
+/** 结束当前连续输入分段。 */
 function endMerge(): void {
   emit('endMerge')
 }
 
 /**
- * 换样式；认不出的取值（组标题就是其一）与当前这一个都不写回。
- * @param styleId 下拉给出的取值
+ * 切换节点引用的样式。
+ * @param styleId 目标样式标识
  */
 function setStyle(styleId: string): void {
   if (styleId === props.node.styleId) return
@@ -185,8 +176,8 @@ function setStyle(styleId: string): void {
 }
 
 /**
- * 换显示名位置；认不出的取值与当前这一档都不写回。
- * @param value 下拉给出的取值
+ * 切换显示名位置。
+ * @param value 目标位置取值
  */
 function setLabelPos(value: string): void {
   const labelPos = TWIN_2D_LABEL_POSITIONS.find((item) => item === value)
@@ -195,8 +186,8 @@ function setLabelPos(value: string): void {
 }
 
 /**
- * 换静态状态；认不出的取值一律当「默认（按样式）」。
- * @param value 下拉给出的取值
+ * 切换节点静态状态。
+ * @param value 目标状态取值
  */
 function setStatus(value: string): void {
   const status: Twin2dStatus | '' =
@@ -206,8 +197,8 @@ function setStatus(value: string): void {
 }
 
 /**
- * 换旋转档位。
- * @param rotate 四档之一
+ * 切换节点旋转角度。
+ * @param rotate 目标旋转角度
  */
 function setRotate(rotate: Twin2dNodeRotation): void {
   if (rotate === props.node.rotate) return
@@ -215,9 +206,9 @@ function setRotate(rotate: Twin2dNodeRotation): void {
 }
 
 /**
- * 标签表整份换。
- * @param tags 新的标签表
- * @param mergeKey 连续输入的段标识
+ * 更新节点标签集合。
+ * @param tags 新的标签集合
+ * @param mergeKey 连续输入分段标识
  */
 function onTags(
   tags: Readonly<Record<string, string>>,
@@ -227,19 +218,19 @@ function onTags(
 }
 
 /**
- * 引脚整份换。
- * @param ports 新的端口表
- * @param mergeKey 连续输入的段标识
+ * 更新节点端口列表。
+ * @param ports 新的端口列表
+ * @param mergeKey 连续输入分段标识
  */
 function onPorts(ports: readonly Twin2dPort[], mergeKey: string | null): void {
   write({ ports }, mergeKey)
 }
 
 /**
- * 传感器：追加图元与追加槽位一起换。
- * @param layers 新的追加图元
- * @param slots 新的追加槽位
- * @param mergeKey 连续输入的段标识
+ * 更新节点传感器图层与槽位。
+ * @param layers 新的追加图元列表
+ * @param slots 新的追加槽位列表
+ * @param mergeKey 连续输入分段标识
  */
 function onSensors(
   layers: readonly Twin2dPrim[],
@@ -250,10 +241,10 @@ function onSensors(
 }
 
 /**
- * 节点级图元：追加图元与覆盖补丁一起换。
- * @param layers 新的追加图元
- * @param patch 新的覆盖补丁
- * @param mergeKey 连续输入的段标识
+ * 更新节点级追加图元与覆盖补丁。
+ * @param layers 新的追加图元列表
+ * @param patch 新的图元覆盖补丁
+ * @param mergeKey 连续输入分段标识
  */
 function onLayers(
   layers: readonly Twin2dPrim[],

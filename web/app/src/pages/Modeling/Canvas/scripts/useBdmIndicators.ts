@@ -6,6 +6,7 @@ import { listModelingBdmIndicators } from '@/api/modeling'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
+/** 提供指标绑定目录按编码分页查询与加载状态。 */
 export function useBdmIndicators() {
   const code = ref('')
   const appliedCode = ref('')
@@ -14,6 +15,7 @@ export function useBdmIndicators() {
   const isLoading = ref(false)
   const error = ref('')
   const raced = useRacedFetch()
+  /** 加载当前页与已应用编码对应的指标绑定列表。 */
   async function load(): Promise<void> {
     isLoading.value = true
     error.value = ''
@@ -37,6 +39,7 @@ export function useBdmIndicators() {
       },
     )
   }
+  /** 应用当前编码筛选条件并触发查询。 */
   function search(): void {
     appliedCode.value = code.value.trim()
     if (page.value === 1) void load()

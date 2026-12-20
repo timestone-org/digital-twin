@@ -28,12 +28,23 @@ vi.mock('vue-router', () => ({
 }))
 const wrappers: VueWrapper[] = []
 const ask = vi.fn().mockResolvedValue(true)
+/**
+ * 构造分页响应测试对象。
+ * @param items 当前页数据项列表
+ * @param total 服务端总条数
+ */
 function page<TRow>(items: TRow[], total = items.length): Page<TRow> {
   return { items, page: 1, size: 20, total }
 }
+/**
+ * 构造模型版本摘要测试数据。
+ * @param id 版本标识
+ * @param name 版本名称
+ */
 function version(id = 'v1', name = '普通模型'): ModelingVersionSummary {
   return { ...versionSummary, id, name }
 }
+/** 构造引用非当前页版本的公式绑定测试数据。 */
 function binding(): ModelingBinding {
   return {
     id: 'b1',
@@ -49,11 +60,17 @@ function binding(): ModelingBinding {
     updated_at: versionSummary.created_at,
   }
 }
+/** 挂载模型管理页面测试组件。 */
 function open() {
   const wrapper = mount(ModelsPage, { global: { stubs: { Teleport: true } } })
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 按精确文案查找组件内的按钮。
+ * @param wrapper 组件包装器
+ * @param label 目标按钮文案
+ */
 function button(wrapper: VueWrapper, label: string) {
   const target = wrapper.findAll('button').find((item) => item.text() === label)
   if (!target) throw new Error(`没有按钮${label}`)
@@ -84,6 +101,7 @@ afterEach(() => {
   ui.useToast().clear()
   vi.restoreAllMocks()
 })
+/** 校验两个列表默认按每页 20 条查询并直接展示绑定模型名。 */
 it('两个列表默认20条并使用服务端总数，绑定名称无需扫版本或N+1', async () => {
   const get = vi.spyOn(modeling, 'getModelingVersion')
   const wrapper = open()
@@ -101,6 +119,7 @@ it('两个列表默认20条并使用服务端总数，绑定名称无需扫版�
   expect(wrapper.text()).toContain('其他页的模型 v7')
   expect(get).not.toHaveBeenCalled()
 })
+/** 校验单个列表加载失败后重试仅重新请求该列表。 */
 it.each([
   { fetch: 'listModelingVersions', tab: null, recovered: '普通模型' },
   { fetch: 'listModelingBindings', tab: '公式绑定', recovered: 'some_formula' },
@@ -125,6 +144,7 @@ it.each([
   expect(wrapper.text()).toContain(test.recovered)
   expect(wrapper.text()).not.toContain('加载失败')
 })
+/** 校验版本搜索提交至后端并回到第一页。 */
 it('检索提交到后端且回第一页，不对服务端匹配结果再本地过滤', async () => {
   vi.mocked(modeling.listModelingVersions).mockImplementation((query) =>
     Promise.resolve(
@@ -153,6 +173,7 @@ it('检索提交到后端且回第一页，不对服务端匹配结果再本地�
     wrapper.get('input[aria-label="搜索模型版本"]').attributes('maxlength'),
   ).toBe('128')
 })
+/** 校验公式绑定独立向后端检索且不触发版本列表查询。 */
 it('公式绑定独立后端检索，不改变版本列表查询', async () => {
   const wrapper = open()
   await flushPromises()
@@ -169,6 +190,7 @@ it('公式绑定独立后端检索，不改变版本列表查询', async () => {
   expect(modeling.listModelingVersions).not.toHaveBeenCalled()
   expect(wrapper.text()).toContain('some_formula')
 })
+/** 校验新检索取消在途旧请求且迟到响应不覆盖新结果。 */
 it('新检索取消旧请求且迟到结果不覆盖当前匹配', async () => {
   let finish: ((result: Page<ModelingVersionSummary>) => void) | undefined
   let signal: AbortSignal | undefined
@@ -199,6 +221,7 @@ it('新检索取消旧请求且迟到结果不覆盖当前匹配', async () => {
   expect(wrapper.text()).toContain('新结果')
   expect(wrapper.text()).not.toContain('迟到旧结果')
 })
+/** 校验删除末页最后一项后按真实总数回退到有效末页。 */
 it('删除最后一页最后模型后按真实总数回到有效末页', async () => {
   let deleted = false
   vi.mocked(modeling.listModelingVersions).mockImplementation((query) =>
@@ -238,6 +261,7 @@ it('删除最后一页最后模型后按真实总数回到有效末页', async (
   )
   expect(wrapper.text()).toContain('普通模型')
 })
+/** 校验变更检索范围会清空选择但保留未知写入锁。 */
 it('改变后端检索范围清除选择，但不会解除未知写入锁', async () => {
   vi.mocked(workflow.deleteModelingVersion).mockRejectedValueOnce(
     new TransportError(0, '回执丢失'),
@@ -260,6 +284,7 @@ it('改变后端检索范围清除选择，但不会解除未知写入锁', asyn
   ).toBe(false)
 })
 
+/** 校验两个工具条均不占标签行且保留搜索可访问名称。 */
 it('两个工具条都不占标签行，搜索仍有可访问名称', async () => {
   const wrapper = open()
   await flushPromises()
@@ -270,11 +295,13 @@ it('两个工具条都不占标签行，搜索仍有可访问名称', async () =
   expect(wrapper.find('input[aria-label="搜索公式绑定"]').exists()).toBe(true)
 })
 
+/** 校验页签切换模型版本与公式绑定且同一时间仅显示一张表。 */
 it('用页签切换模型版本与公式绑定，同一时间只显示一张表', async () => {
   const wrapper = open()
   await flushPromises()
   const blocks = wrapper.findAll<HTMLElement>('.dt-ml-models__block')
   const tabs = wrapper.get('[aria-label="模型分区"]')
+  /** 返回两个分区块当前的可见状态。 */
   const shown = () =>
     blocks.map((block) => block.element.style.display !== 'none')
   expect(tabs.findAll('button').map((item) => item.text())).toEqual([
@@ -288,6 +315,7 @@ it('用页签切换模型版本与公式绑定，同一时间只显示一张表'
   expect(shown()).toEqual([true, false])
 })
 
+/** 校验切换页签保留另一张表的搜索词且不重新请求数据。 */
 it('切换页签保留另一张表的搜索词，不重新取数', async () => {
   const wrapper = open()
   await flushPromises()
@@ -304,6 +332,7 @@ it('切换页签保留另一张表的搜索词，不重新取数', async () => {
   expect(list.mock.calls.length).toBe(calls)
 })
 
+/** 校验文件夹分页控件保留每页 12 项请求上限。 */
 it('模型文件夹使用通用页码选择，保留每页 12 个的请求上限', async () => {
   const list = vi
     .spyOn(modeling, 'listModelingVersionFolders')
@@ -322,6 +351,7 @@ it('模型文件夹使用通用页码选择，保留每页 12 个的请求上限
   )
 })
 
+/** 校验按文件夹服务端筛选分页以及将模型移出文件夹。 */
 it('用文件夹筛选服务器分页，也能把模型从文件夹移出', async () => {
   vi.spyOn(modeling, 'listModelingVersionFolders').mockResolvedValue(
     page([{ id: 'south', name: '南区模型' }]),

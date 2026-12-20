@@ -1,9 +1,4 @@
-"""结果摘要：把一个输出端口的负载折算成**有硬上限**的可视表示。
-
-⚠ 上限不是优化是必须：参考实现把完整行矩阵写进一个累积的 JSON、且每跑完一个
-节点重写一次整份文件，十万行八个节点就是几个 GB，详情接口再整包读进内存
-（docs/MODELING_DESIGN.md D19）。
-"""
+"""将算子输出负载转换为受字节上限约束的预览摘要。"""
 
 import json
 from dataclasses import asdict, dataclass
@@ -17,30 +12,23 @@ from platform_server.apps.modeling.operators import (
     ModelPayload,
 )
 
-# 摘要的硬上限。⚠ 常量集中在这一处，界面按 `*_truncated` 如实标注
-PREVIEW_ROWS = 200
-PREVIEW_COLS = 60
-PREVIEW_MAX_BYTES = 256 * 1024
-# 逐级降档的行数，最后一档只留形状与列统计
-FALLBACK_ROWS = (50, 20, 0)
-# 一次运行全部摘要合计的上限，超了之后的节点只留统计
-RUN_PREVIEW_MAX_BYTES = 8 * 1024 * 1024
-# 单个节点那份结果面讲解的独立上限。⚠ 64KB 不是保守值，是被一条乘法定死的：
-# 一次运行成功后前端最多预取 24 份详情来算卡片那行字，讲解跟着一起下载
-REPORT_MAX_BYTES = 64 * 1024
-# 一次运行全部讲解合计的上限
-RUN_REPORT_MAX_BYTES = 2 * 1024 * 1024
-# 摘无可摘那一档留给界面的说明
-OVERSIZE_NOTE = "这一步的结果太大，摘要只留下了类型"
+PREVIEW_ROWS = 200  # 帧摘要默认保留行数
+PREVIEW_COLS = 60  # 帧摘要默认保留列数
+PREVIEW_MAX_BYTES = 256 * 1024  # 单份摘要字节上限
+FALLBACK_ROWS = (50, 20, 0)  # 超限时逐级收缩的行数
+RUN_PREVIEW_MAX_BYTES = 8 * 1024 * 1024  # 单次运行摘要总上限
+REPORT_MAX_BYTES = 64 * 1024  # 单节点报告字节上限
+RUN_REPORT_MAX_BYTES = 2 * 1024 * 1024  # 单次运行报告总上限
+OVERSIZE_NOTE = "这一步的结果太大，摘要只留下了类型"  # 超限兜底说明
 
-KIND_FRAME = "frame"
-KIND_MODEL = "model"
-KIND_METRICS = "metrics"
+KIND_FRAME = "frame"  # 数据帧摘要类型标识
+KIND_MODEL = "model"  # 模型摘要类型标识
+KIND_METRICS = "metrics"  # 评估指标摘要类型标识
 
 
 @dataclass(frozen=True)
 class PreparedPreview:
-    """子进程测量并压缩到单份字节预算的结果摘要。"""
+    """表示已压缩并完成体积测量的结果摘要。"""
 
     content: dict[str, Any]
     size_bytes: int
@@ -54,12 +42,7 @@ def prepare_preview(summary: dict[str, Any]) -> PreparedPreview:
 
 
 def summarize(payload: object) -> dict[str, Any]:
-    """按负载的类型出一份摘要。认不出来的给一个明说认不出来的兜底。
-
-    ⚠ 摘要里带 `kind`，前端按它**显式派发**视图。参考实现靠结构嗅探派发，
-    后端改一个拼写就静默降级成 JSON 视图且没有任何告警（设计文档 D21）。
-    Args: payload。
-    """
+    """按算子输出类型生成带类型标识的预览摘要。Args: payload。"""
     if isinstance(payload, Frame):
         return _frame_preview(payload, PREVIEW_ROWS)
     if isinstance(payload, ModelPayload):
@@ -70,12 +53,7 @@ def summarize(payload: object) -> dict[str, Any]:
 
 
 def fit_budget(preview: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    """把一份摘要压进字节上限，回 `(摘要, 是否被截断)`。
-
-    ⚠ 每降一档都要**复量一次**：摘大键摘的是一张固定名单，名单外的键（混淆
-    矩阵、特征名清单）自己不会变小，不复量就会超着上限写进 JSONB。
-    Args: preview。
-    """
+    """将摘要压缩到字节上限并返回是否发生截断。Args: preview。"""
     if size_of(preview) <= PREVIEW_MAX_BYTES:
         return preview, any(
             bool(preview.get(key))
@@ -90,10 +68,7 @@ def fit_budget(preview: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
 
 def _last_resort(preview: dict[str, Any]) -> dict[str, Any]:
-    """摘掉大键，仍然超上限就再降一档，只留类型与一句说明。
-
-    Args: preview。
-    """
+    """移除非核心大字段，仍超限时退化为仅保留类型与说明。Args: preview。"""
     stripped = _stripped(preview)
     if size_of(stripped) <= PREVIEW_MAX_BYTES:
         return stripped
@@ -107,10 +82,7 @@ def _last_resort(preview: dict[str, Any]) -> dict[str, Any]:
 
 
 def _frame_preview(frame: Frame, rows: int) -> dict[str, Any]:
-    """一份帧的摘要：形状 + 每列统计 + 前若干行。
-
-    Args: frame, rows。
-    """
+    """生成包含形状、列统计与前若干行的数据帧摘要。Args: frame, rows。"""
     columns = frame.columns[:PREVIEW_COLS]
     head = [list(row[:PREVIEW_COLS]) for row in frame.rows[:rows]]
     index = None if frame.index is None else list(frame.index[:rows])
@@ -133,13 +105,7 @@ def _frame_preview(frame: Frame, rows: int) -> dict[str, Any]:
 
 
 def _column_stat(frame: Frame, key: str) -> dict[str, Any]:
-    """一列的统计。非数值列只给空值率与唯一值个数。
-
-    ⚠ 转不动的格数与空值率分开给：台账 values_json 里的类型不可信，转不动的格
-    在取数那一步被当成缺失记进 `coerce_failed`（`operators/frame.py`）。两者合成
-    一个空值率之后，用户会去查采集为什么没上来，而真因是这一列的类型配错了。
-    Args: frame, key。
-    """
+    """汇总单列的缺失率、唯一值、类型转换失败数及数值统计。Args: frame, key。"""
     column = frame.column_of(key)
     values = frame.values_of(key)
     present = [value for value in values if value is not None]
@@ -159,10 +125,7 @@ def _column_stat(frame: Frame, key: str) -> dict[str, Any]:
 
 
 def _number_stat(numbers: list[float]) -> dict[str, float | None]:
-    """数值列的四个数；一个数都没有时全给 None，不给 0。
-
-    Args: numbers。
-    """
+    """计算数值列的最小值、最大值、均值与中位数。Args: numbers。"""
     if not numbers:
         return {"min": None, "max": None, "mean": None, "p50": None}
     ordered = sorted(numbers)
@@ -175,10 +138,7 @@ def _number_stat(numbers: list[float]) -> dict[str, float | None]:
 
 
 def _model_preview(payload: ModelPayload) -> dict[str, Any]:
-    """一个模型的摘要。
-
-    Args: payload。
-    """
+    """生成模型产物的预览摘要。Args: payload。"""
     return {
         "kind": KIND_MODEL,
         "algo": payload.algo,
@@ -192,10 +152,7 @@ def _model_preview(payload: ModelPayload) -> dict[str, Any]:
 
 
 def _metrics_preview(payload: MetricsPayload) -> dict[str, Any]:
-    """一次评估的摘要，含供画图的两组数。
-
-    Args: payload。
-    """
+    """生成评估指标及可视化明细的预览摘要。Args: payload。"""
     return {
         "kind": KIND_METRICS,
         "task": payload.task,
@@ -220,6 +177,7 @@ def _metrics_preview(payload: MetricsPayload) -> dict[str, Any]:
 
 
 def _provenance(frame: Frame) -> dict[str, Any]:
+    """提取数据帧的来源台账与时间范围信息。Args: frame。"""
     source = frame.provenance
     provenance = {
         "table_codes": list(source.table_codes),
@@ -233,6 +191,7 @@ def _provenance(frame: Frame) -> dict[str, Any]:
 
 
 def _trim_rows(preview: dict[str, Any], rows: int) -> dict[str, Any]:
+    """裁剪数据帧摘要的示例行与索引至指定行数。Args: preview, rows。"""
     trimmed = dict(preview)
     trimmed["head"] = preview["head"][:rows]
     index = preview.get("index_head")
@@ -242,13 +201,7 @@ def _trim_rows(preview: dict[str, Any], rows: int) -> dict[str, Any]:
 
 
 def _stripped(preview: dict[str, Any]) -> dict[str, Any]:
-    """摘掉画图用的那几个大键，其余原样留下。
-
-    ⚠ 这张名单是**黑名单**，只许往里加键，绝不许翻成「只留这几个键」的白名单：
-    `metrics` 一被摘掉，`model_service._metrics_of` 读的 `preview["metrics"]
-    ["metrics"]` 就是空的，发布出去的模型版本指标全空而后端一声不吭。
-    Args: preview。
-    """
+    """移除大体积明细字段并保留截断标记。Args: preview。"""
     kept = {
         key: value
         for key, value in preview.items()
@@ -262,16 +215,15 @@ def _stripped(preview: dict[str, Any]) -> dict[str, Any]:
 
 
 def size_of(preview: dict[str, Any]) -> int:
-    """一份摘要落库要占多少字节。运行级预算按它记账。
-
-    Args: preview。
-    """
+    """计算预览摘要序列化后的字节大小。Args: preview。"""
     return len(json.dumps(preview, ensure_ascii=False).encode())
 
 
 def _ratio(part: int, whole: int) -> float:
+    """计算部分占总体的比例，总体为零时返回零。Args: part, whole。"""
     return 0.0 if whole == 0 else part / whole
 
 
 def _is_number(value: CellValue) -> bool:
+    """判断单元格取值是否为非布尔数值。Args: value。"""
     return isinstance(value, (int, float)) and not isinstance(value, bool)

@@ -1,3 +1,4 @@
+/** @fileoverview 布局组件与导航工具的统一导出入口。 */
 export { default as AppNavGroupFlyout } from './AppNavGroupFlyout.vue'
 export { default as AppNavGroupTree } from './AppNavGroupTree.vue'
 export { default as AppNavRail } from './AppNavRail.vue'

@@ -1,16 +1,11 @@
-/**
- * @fileoverview 展开态侧栏里各分组的开合，跨页面、跨会话记住。
- * 每一页都各套一层 AppShell，切页即整条侧栏重挂——开合若只放在组件里，
- * 点进别的菜单时刚摊开的那组就合回去了。
- */
+/** @fileoverview 侧栏导航分组展开状态管理，跨页面与会话保留各分组开合状态。 */
 
 import { ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 
-const STORAGE_KEY = 'dt.nav.openGroups'
+const STORAGE_KEY = 'dt.nav.openGroups' // 侧栏分组展开状态的存储键
 
+/** 读取已记录展开的分组键集合。 */
 function readOpenKeys(): Set<string> {
-  // ⚠ Safari 无痕模式下访问 localStorage 会抛，丢个偏好不该把页面带崩；
-  // 存储被手改坏的 JSON 同样走这条兜底
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     const parsed: unknown = raw === null ? [] : JSON.parse(raw)
@@ -21,31 +16,31 @@ function readOpenKeys(): Set<string> {
   }
 }
 
-/** 读—改—写：每个分组只动自己那个键，各组实例之间不会互相盖掉对方的改动。 */
+/**
+ * 持久化指定分组的展开状态。
+ * @param key 分组标识
+ * @param open 是否展开
+ */
 function persist(key: string, open: boolean): void {
   const keys = readOpenKeys()
   if (open) keys.add(key)
   else keys.delete(key)
-  // ⚠ 同上：写入也会抛
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...keys]))
-  } catch {
-    /* 存不下就只在本次会话内有效 */
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
 /**
- * 一个分组的开合态，写回 localStorage。记过「开」的组压过初值；
- * 记过「合」的组退回初值——路由落在组内时仍会摊开，进这一页才看得到自己在哪。
- * @param key 分组的 key
- * @param fallback 没记过时的初值
+ * 管理单个侧栏分组的开合状态并自动持久化。
+ * @param key 分组标识
+ * @param fallback 未记录时的默认展开状态
  */
 export function useNavGroupOpen(
   key: MaybeRefOrGetter<string>,
   fallback: boolean,
 ): Ref<boolean> {
   const isOpen = ref(readOpenKeys().has(toValue(key)) || fallback)
-  // immediate：初值来自 fallback 时也要落盘，否则离开组后一重挂就合上了
   watch(isOpen, (next) => persist(toValue(key), next), { immediate: true })
   return isOpen
 }

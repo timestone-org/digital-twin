@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 行里的徽章位：设备状态档整枚交给共用的 `StatusBadge`，其余两档自绘。
- * ⚠ 严重度词与命中文案是两个不同的词，合成一档会让严重度整个消失、并让行首徽章
- * 与第二行的命中文案变成同一句话重复两遍（MODULE_INFO_CARD_DESIGN §2.3）。
- * ⚠ `variant` 三档对设备状态档不作用：那一档的五档配色与呼吸由 `StatusBadge` 自己带。
+ * @fileoverview 信息列表行内徽章组件，按来源渲染共用设备状态徽章或自定义样式徽章。
  */
 import StatusBadge from '../../shared/StatusBadge.vue'
 import type { ListBadgeStyle } from './options'
@@ -38,7 +35,6 @@ defineProps<{ badge: BadgeView; variant: ListBadgeStyle }>()
   gap: 4px;
 }
 
-// 描边档：参考仓 `metric-status-table` 自绘的那套无圆点无动画徽章
 .il-badge--outline {
   padding: 3px 8px;
   border-color: currentColor;
@@ -47,7 +43,6 @@ defineProps<{ badge: BadgeView; variant: ListBadgeStyle }>()
   letter-spacing: 0.04em;
 }
 
-// 实心档：底是状态色，前景走反色 token —— 亮/暗主题下都读得出来
 .il-badge--solid {
   padding: 4px 8px;
   background: currentColor;
@@ -60,7 +55,6 @@ defineProps<{ badge: BadgeView; variant: ListBadgeStyle }>()
   color: var(--text-inverse);
 }
 
-// 圆点档：色 + 词双编码。只靠一个圆点的色相，色觉障碍者分不清、读屏拿不到
 .il-badge--dot {
   padding: 0;
   border-color: transparent;

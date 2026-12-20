@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 逐台核对区：回看窗内每台机组的最后一行读数，可就地微调。
- *
- * ⚠ `is_running` 是三态：窗内没有这台的任何一行时是「未知」，不代表它停着。
- * ⚠ 微调默认收起：读数是自动来的，默认展开就把一个「读当前」的弹窗变成一张
- * 5×N 的表单，喧宾夺主。
- */
+/** @fileoverview 展示房间内各空调机组的最新工况读数并支持就地微调。 */
 import { computed } from 'vue'
 import type {
   AcUnitLiveReading,
@@ -22,10 +16,12 @@ import {
   type ReadingDraft,
 } from '@/features/hvac/liveTest'
 
+// 运行状态指标说明文案
 const RUNNING_HELP =
   '查询时段内无读数时，运行状态显示为「未知」，不能据此判定空调已停机。' +
   '运行状态仅供评估读数可靠性，不参与推荐计算。'
 
+// 机组读数表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'serial', label: '机组', width: '4.5rem', card: 'title' },
   { key: 'sampled', label: '采样', width: '6.5rem' },
@@ -35,7 +31,10 @@ const COLUMNS: readonly DtDataColumn[] = [
   { key: 'chilled', label: '冷冻水供水', width: '8.5rem', align: 'right' },
 ]
 
-/** ⚠ 三态：null 是「未知」，不许折成「停机」。 */
+/**
+ * 将机组运行状态映射为标签文案与语义色。
+ * @param state 机组运行状态
+ */
 function runningView(state: boolean | null): {
   label: string
   intent: DtIntent
@@ -46,9 +45,7 @@ function runningView(state: boolean | null): {
 
 const props = defineProps<{
   units: readonly AcUnitLiveReading[]
-  /** 服务端取数时刻，用来判断每台的读数有多旧。 */
   asOf: string
-  /** 参照「现在」，由弹窗每 30 秒推一次。 */
   now?: Date
   draft: Readonly<ReadingDraft>
   isTuning: boolean
@@ -77,12 +74,20 @@ const rows = computed(() =>
   }),
 )
 
-/** 读数的显示：一位小数去掉多余的零；null = 缺测，给占位符不给 0。 */
+/**
+ * 将单个工况读数格式化为展示文本。
+ * @param value 工况读数
+ */
 function show(value: number | null): string {
   return value === null ? '—' : String(Number(value.toFixed(1)))
 }
 
-/** DtNumberInput 清空给的是 undefined，草稿里一律记成 null（= 缺测）。 */
+/**
+ * 向上派发单项机组读数的编辑值。
+ * @param serial 机组编号
+ * @param key 读数字段键
+ * @param value 编辑后的数值
+ */
 function onEdit(
   serial: string,
   key: keyof AcUnitReadingValues,

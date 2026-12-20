@@ -1,15 +1,4 @@
-/**
- * @fileoverview 「画布裁到内容」这一手：量出整张图占的那只盒，把画布收成它的大小，
- * 再把全图挪到原点留出一圈留白。节点、标注与连线拐点三样一起挪。
- *
- * ⚠ 这是**画布卫生**，不是「让图变清晰」的手段：`contain` 一档下裁掉空白会让缩放倍率
- * 变大，而倍率大于 1 就是把整张图放大重采样，字与细线反而更糊。要清晰只有让倍率恒等于
- * 1（缩放方式选「原尺寸」，或把模块格子调成画布那么大）。裁的价值是去掉四周白边、
- * 让画布尺寸说得出这张图到底多大。
- * ⚠ 三样坐标必须一起挪：只挪节点的话，连线的拐点与标注留在原地，图就散了，而每一件
- * 单看都还在自己该在的地方。
- * ⚠ 一手势一步撤销：本文件只产整份新配置，落库与撤销栈归页面。
- */
+/** @fileoverview 计算 2D 孪生画布内容包围盒，并生成将画布裁剪贴合内容的纯函数变更。 */
 import {
   TWIN_2D_MAX_CANVAS_SIZE,
   TWIN_2D_MIN_CANVAS_SIZE,
@@ -22,27 +11,22 @@ import type { Twin2dSnapBox } from './snapping'
 import { twin2dMergedEdgeStyles, twin2dMergedNodeStyles } from './styleOps'
 import { edgePolyline } from './waypointOps'
 
-/** 裁完之后四周留多少（设计像素）。 */
-export const TWIN_2D_FIT_MARGIN = 20
+export const TWIN_2D_FIT_MARGIN = 20 // 内容裁剪四周默认留白像素
 
-/** 这张图占的那只盒，以及裁到内容之后画布该多大。 */
+/** 画布内容外接盒与裁剪参数。 */
 export interface Twin2dContentFit {
-  /** 全图的外接盒（设计坐标）。 */
+  /** 全图内容设计坐标外接盒。 */
   content: Twin2dSnapBox
-  /** 裁完的画布尺寸。 */
+  /** 裁剪后的目标画布尺寸。 */
   canvas: { width: number; height: number }
-  /** 全图要挪的位移。 */
+  /** 内容整体平移量。 */
   shift: Pt
-  /** 已经裁好了，点了也不会变。 */
+  /** 当前画布是否已与内容完全贴合。 */
   exact: boolean
 }
 
 /**
- * 量一张图占的那只盒；一个节点、一条标注、一条线都没有时给 null。
- * ⚠ 样式库在这里自己并：口径与调色板、画布层同一支（`twin2dMergedNodeStyles`），
- * 只喂文档里那几份的话，用预置样式的节点量不出盒、于是裁的时候被留在画布外面。
- * ⚠ 连线按它的**完整折线**取外接盒：只算两端的话，绕出去的那一段会被裁在画布外面，
- * 而两端明明都在画布里。
+ * 计算整张图内容的外接包围盒，无内容时返回 null。
  * @param config 当前配置
  */
 export function twin2dContentBox(config: Twin2dConfig): Twin2dSnapBox | null {
@@ -52,7 +36,6 @@ export function twin2dContentBox(config: Twin2dConfig): Twin2dSnapBox | null {
   const boxes: Twin2dSnapBox[] = []
   for (const node of config.nodes) {
     const style = byId.get(node.styleId)
-    // 样式悬空的节点画不出来，也就不占地方：与节点层「整个不画」同口径
     if (style !== undefined) boxes.push(nodeSnapBox(node, style))
   }
   for (const mark of config.marks) boxes.push(markSnapBox(mark))
@@ -65,7 +48,7 @@ export function twin2dContentBox(config: Twin2dConfig): Twin2dSnapBox | null {
 }
 
 /**
- * 这张图现在该怎么裁；一件都没画时 null。
+ * 计算当前配置的裁剪方案，无内容时返回 null。
  * @param config 当前配置
  */
 export function twin2dContentFitOf(
@@ -76,12 +59,10 @@ export function twin2dContentFitOf(
 }
 
 /**
- * 裁到内容之后画布该多大、全图该挪多少。
- * ⚠ 边长仍要夹进画布的上下限：内容比下限还小时交出夹过的值，此时四周会多留一些白，
- * 而不是产出一个画不出来的画布。
- * @param content 全图的外接盒
+ * 根据内容外接盒计算目标画布尺寸与整体位移。
+ * @param content 内容外接包围盒
  * @param canvas 当前画布尺寸
- * @param margin 四周留白
+ * @param margin 四周留白像素
  */
 export function twin2dContentFit(
   content: Twin2dSnapBox,
@@ -107,11 +88,9 @@ export function twin2dContentFit(
 }
 
 /**
- * 把整份配置裁到内容：换画布尺寸，并把三样坐标一起挪。
- * ⚠ 位移为零且尺寸没变时原样返回入参那份配置：抛一份没改动的出去会往撤销栈里塞一格
- * 空步，撤销键从此要多按一次。
+ * 将配置裁剪贴合内容并同步平移全部实体坐标，已贴合时返回原配置。
  * @param config 当前配置
- * @param fit 量好的结果
+ * @param fit 裁剪方案
  */
 export function twin2dFitToContent(
   config: Twin2dConfig,
@@ -146,8 +125,8 @@ export function twin2dFitToContent(
 }
 
 /**
- * 一批盒的外接盒；一只都没有时 null。
- * @param boxes 这一批盒
+ * 计算一组包围盒的联合外接盒，空列表时返回 null。
+ * @param boxes 包围盒列表
  */
 function unionOf(boxes: readonly Twin2dSnapBox[]): Twin2dSnapBox | null {
   const first = boxes[0]
@@ -166,8 +145,8 @@ function unionOf(boxes: readonly Twin2dSnapBox[]): Twin2dSnapBox | null {
 }
 
 /**
- * 一条边长：取整并夹进画布上下限。
- * @param value 原始值
+ * 将画布边长取整并限制在合法范围内。
+ * @param value 原始边长数值
  */
 function side(value: number): number {
   return clamp(

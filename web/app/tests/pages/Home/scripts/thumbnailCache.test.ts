@@ -1,4 +1,4 @@
-/** @fileoverview 工作台图片合并请求、限流和会话清理。 */
+/** @fileoverview 验证工作台缩略图缓存的请求合并、并发限流、容量淘汰及取消与清理行为。 */
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import * as api from '@/api/dashboardThumbnail'
@@ -6,6 +6,7 @@ import { createThumbnailCache } from '@/pages/Home/scripts/thumbnailCache'
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证同版本合并请求、切换版本取消旧请求以及失败或清理后支持重新读取。 */
 it('同版共用在途请求，换版立即撤销，失败和清空后可再读', async () => {
   const cache = createThumbnailCache()
   const result = { dashboardId: 'd', data: 'image', updatedAt: '' }
@@ -25,6 +26,7 @@ it('同版共用在途请求，换版立即撤销，失败和清空后可再读'
   expect(fetch).toHaveBeenCalledTimes(4)
 })
 
+/** 验证并发上限控制及取消待处理读取请求。 */
 it('两张在途时其余排队，项目切换只取消尚未完成的读取', async () => {
   const cache = createThumbnailCache()
   const fetch = vi.spyOn(api, 'getDashboardThumbnail').mockResolvedValue(null)
@@ -37,6 +39,7 @@ it('两张在途时其余排队，项目切换只取消尚未完成的读取', a
   expect(fetch.mock.calls.every(([, signal]) => signal?.aborted)).toBe(true)
 })
 
+/** 验证缓存超出容量时淘汰最早的条目。 */
 it('缓存达到一页容量后淘汰最早的条目', async () => {
   const cache = createThumbnailCache()
   const fetch = vi

@@ -1,4 +1,4 @@
-"""把同区域/同 DB 的 S7 字节范围合成受 PDU 上限约束的只读请求。"""
+"""将同区域/同 DB 的 S7 点位合并为受单次读取上限约束的只读批次。"""
 
 from dataclasses import dataclass
 
@@ -73,6 +73,10 @@ def _fits(
     max_bytes: int,
     max_gap_bytes: int,
 ) -> bool:
+    """判断点位能否并入当前批次而不超过间隙与字节上限。
+
+    Args: first, point, end, max_bytes, max_gap_bytes。
+    """
     return (
         first.protocol_area == point.protocol_area
         and first.protocol_db_number == point.protocol_db_number
@@ -83,6 +87,10 @@ def _fits(
 
 
 def _batch(points: list[S7Point], end: int) -> ReadBatch:
+    """根据点位列表与结束字节偏移构建只读批次。
+
+    Args: points, end。
+    """
     first = points[0]
     return ReadBatch(
         area=first.protocol_area,

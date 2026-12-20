@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 共享 Word 原件预览：支持适应宽度自动缩放、手动缩放控制、
- * 纸面防裁切居中、暗色主题白纸黑字锁死、中文回退字体与轻量水印叠层。
- */
+/** @fileoverview Word 文档原件预览组件，支持自适应与手动缩放、居中展示及水印叠层。 */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { renderAsync } from 'docx-preview'
 import { DtButton, DtSpinner } from '@dt/ui'
@@ -63,6 +60,7 @@ const paperStyle = computed(() => ({
   transformOrigin: 'top left',
 }))
 
+/** 测量文档容器与内容尺寸以计算缩放比例。 */
 function measure(): void {
   const box = host.value
   const scroller = viewport.value
@@ -82,6 +80,10 @@ function measure(): void {
   if (totalHeight > 0) naturalHeight.value = totalHeight
 }
 
+/**
+ * 按增量调整文档缩放比例并切换为手动缩放模式。
+ * @param delta 缩放比例增量
+ */
 function zoomStep(delta: number): void {
   const current = autoFit.value ? scale.value : manualScale.value
   autoFit.value = false
@@ -91,16 +93,22 @@ function zoomStep(delta: number): void {
   )
 }
 
+/** 将文档缩放比例重置为默认值。 */
 function resetZoom(): void {
   autoFit.value = false
   manualScale.value = 1
 }
 
+/** 启用适应容器宽度的自动缩放模式。 */
 function enableFit(): void {
   autoFit.value = true
   measure()
 }
 
+/**
+ * 将 Word 文档内容渲染到预览区域。
+ * @param blob 待预览的文档内容
+ */
 async function render(blob: Blob): Promise<void> {
   isLoading.value = true
   failure.value = ''
@@ -123,7 +131,6 @@ async function render(blob: Blob): Promise<void> {
         renderHeaders: true,
         renderFooters: true,
         renderFootnotes: true,
-        // ⚠ 安全边界：不渲染 AltChunk 外部内嵌内容
         renderAltChunks: false,
         renderChanges: false,
         renderComments: false,
@@ -212,7 +219,6 @@ onUnmounted(() => {
 </template>
 
 <style lang="scss">
-/* ⚠ 这一段**不能 scoped**：docx-preview 运行时插入的节点无 data-v 属性，全部约束在 .doc-docx-shell 下。 */
 .doc-docx-shell {
   display: flex;
   min-height: 0;
@@ -281,7 +287,6 @@ onUnmounted(() => {
     white-space: nowrap;
   }
 
-  /* 纸张是白的、字是黑的——强制纸面墨色，避免暗色大屏出现白底白字。 */
   .docx-wrapper {
     padding: 0;
     background: transparent;

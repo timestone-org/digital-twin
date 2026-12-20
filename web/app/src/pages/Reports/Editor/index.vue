@@ -96,13 +96,14 @@ const canDefaultPeriod = ref(true)
 const section = ref('sources')
 const previewStale = ref(false)
 
+// 报告配置分区选项
 const SECTIONS = [
   { value: 'sources', label: '数据来源' },
   { value: 'metrics', label: '指标计算' },
   { value: 'check', label: '核对预览' },
   { value: 'template', label: '模板版式' },
 ]
-const LOADING_MESSAGE = '正在加载报告模板…'
+const LOADING_MESSAGE = '正在加载报告模板…' // 模板加载提示文案
 
 const sources = useReportSources(
   () => draft.value.api_sources ?? [],
@@ -132,7 +133,6 @@ const ai = useAiPanel({
       templateId: () => id.value,
       draft: () => draft.value,
       setDraft: (value) => {
-        // ⚠ 换周期要走界面那条路：报告期按新周期重算，否则留着「2026-11」去试算年报
         const next = value.granularity
         const isRegrained = next !== draft.value.granularity
         draft.value = value
@@ -158,6 +158,7 @@ watch(period, (value) => {
   if (documentPreview.value?.period !== value) documentPreview.value = null
 })
 
+/** 写入试算结果并切换到核对视图。 @param value 试算结果 @param signatures 节点指纹表 @param docSnapshot 正文快照 */
 function showPreview(
   value: ReportPreview,
   signatures: Record<string, string>,
@@ -177,7 +178,6 @@ function showPreview(
   }
 }
 
-// 修改草稿或报告期时保留上次试算的错误/警告供对照，仅标注为待重新试算，避免错误瞬间消失。
 watch(
   [() => JSON.stringify(draft.value), period],
   () => {
@@ -186,6 +186,7 @@ watch(
   { flush: 'sync' },
 )
 
+/** 加载报告模板并初始化编辑草稿与默认报告期。 */
 function load(): void {
   saves.cancel()
   trials.cancel()
@@ -216,6 +217,7 @@ function load(): void {
   })
 }
 
+/** 获取业务时区并设置默认报告期。 */
 function loadCurrentPeriod(): void {
   void periods.run((signal) => api.reportRuntime(signal), {
     ok: (runtime) => {
@@ -237,6 +239,7 @@ function loadCurrentPeriod(): void {
   })
 }
 
+/** 更新报告周期并按时区重置默认报告期。 @param value 新报告周期 */
 function changeGranularity(value: ReportTemplate['granularity']): void {
   draft.value.granularity = value
   const timezone = periodTimezone.value
@@ -246,11 +249,13 @@ function changeGranularity(value: ReportTemplate['granularity']): void {
     : ''
 }
 
+/** 手动更新当前报告期。 @param value 报告期文本 */
 function changePeriod(value: string): void {
   canDefaultPeriod.value = false
   period.value = value
 }
 
+/** 离开页面前确认是否放弃未保存修改。 */
 async function confirmLeave(): Promise<boolean> {
   if (!isDirty.value) return true
   return await confirm.ask({
@@ -279,6 +284,7 @@ onBeforeUnmount(() => {
   saves.cancel()
 })
 
+/** 保存当前报告模板草稿。 */
 async function save(): Promise<boolean> {
   if (!template.value) return false
   error.value = ''
@@ -303,6 +309,7 @@ async function save(): Promise<boolean> {
   return isSaved
 }
 
+/** 按当前草稿与报告期执行试算并展示预览结果。 */
 async function trial(): Promise<void> {
   if (!template.value) return
   error.value = ''
@@ -331,6 +338,7 @@ async function trial(): Promise<void> {
   )
 }
 
+/** 保存必要改动并提交报告生成任务。 */
 async function generate(): Promise<void> {
   if (!template.value) return
   if (isDirty.value && !(await save())) return
@@ -358,20 +366,24 @@ async function generate(): Promise<void> {
   }
 }
 
+/** 打开业务节点插入弹窗。 @param kind 初始选中的节点种类 */
 function openInsertNode(kind: NodeKind | null = null): void {
   initialNodeKind.value = kind
   isNodeOpen.value = true
 }
 
+/** 向正文编辑器插入业务节点。 @param node 待插入节点 */
 function insert(node: ReportDocument): void {
   editor.value?.insert(node)
 }
 
+/** 供助手向正文编辑器插入业务节点，失败时抛出错误。 @param node 待插入节点 */
 function insertForAssistant(node: ReportDocument): void {
   if (editor.value === null) throw new Error('报告编辑器尚未就绪')
   if (!editor.value.insert(node)) throw new Error('正文插入失败，请稍后再试')
 }
 
+/** 供助手按指定报告期与草稿执行试算并同步报告期。 @param nextPeriod 报告期 @param body 草稿正文 */
 async function previewForAssistant(
   nextPeriod: string,
   body: ReportBody,

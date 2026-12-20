@@ -1,57 +1,39 @@
 /**
- * @fileoverview 2D 孪生读数格式化：与 `@dt/modules/shared/format` 同名同签名的第二份副本，
- * 外加按槽位 `format`/`precision`/`unit`/`enumMap` 出显示串的 `formatSlotValue`。本包不许依赖
- * `@dt/modules`（方向反了）而调用点在图元渲染最深处（一个 `txt` 读一个槽），提到
- * `Component.vue` 去做不现实，故照抄一份，两份不漂由行为对齐契约守（§11.3）。
+ * @fileoverview 2D 孪生读数与时间戳格式化工具，提供数值显示档位及槽位口径格式化能力。
  */
 import type { Twin2dSlot } from './types'
 
-/** 无数据占位符，全平台统一。 */
-export const NO_DATA = '—'
+export const NO_DATA = '—' // 无数据统一占位符
 
-// Intl 与 toFixed 只接受 [0, 100] 的小数位，越界直接抛 RangeError
-const MIN_DIGITS = 0
-const MAX_DIGITS = 100
-// 压缩到「k」的门槛
-const KILO = 1000
-// 值与单位之间的分隔
-const UNIT_GAP = ' '
-// ⚠ 紧贴数值的那一族单位的首字符：百分号、千分号与度数一族。参考项目的百分数是
-//   `${fmtTrim(v, 2)}%`、容器读数是 `${t.toFixed(1)}℃`，都不留空格，而 kWh / m³/h
-//   这类字母单位一律 `${body} ${unit}`（§7 #95、#98）
-const TIGHT_UNIT_HEADS = '%‰°℃℉'
-// kwhShort 档压缩后留一位小数的上限，到这个量级就不留了（§7 #93）
-const KWH_SHORT_FLAT = 10000
-// grouped 档不留小数：先四舍五入到整数再加千分位（§7 #94）
-const GROUPED_DIGITS = 0
-// trim2 档最多两位、去尾随零（§7 #95）
-const TRIM_DIGITS = 2
+const MIN_DIGITS = 0 // 最小小数位数
+const MAX_DIGITS = 100 // 最大小数位数
+const KILO = 1000 // 千位压缩阈值
+const UNIT_GAP = ' ' // 数值与单位间隔
+const TIGHT_UNIT_HEADS = '%‰°℃℉' // 紧贴数值的单位首字符集
+const KWH_SHORT_FLAT = 10000 // 电量压缩档取整阈值
+const GROUPED_DIGITS = 0 // 千分位档默认小数位数
+const TRIM_DIGITS = 2 // 去尾随零档默认小数位数
 
-/**
- * ⚠ 钉死的显示 locale：自托管 runner 是中文 locale、开发机是 en-US，不钉的
- * `toLocaleString` 本地绿、CI 红，而红出来的报错跟格式化毫无关系。
- */
-const LOCALE = 'en-US'
+const LOCALE = 'en-US' // 固定数值格式化区域
 
-/** 格式化只用到槽位的这五个字段，整个 `Twin2dSlot` 也能直接喂进来。 */
+/** 槽位格式化所需的配置字段子集。 */
 export type Twin2dSlotFormat = Pick<
   Twin2dSlot,
   'precision' | 'unit' | 'enumMap' | 'placeholder' | 'format'
 >
 
 /**
- * 是不是一个能拿来显示的有限数。真实 0 算，NaN / ±Infinity / null 都不算。
- * @param raw 待判定的原值
+ * 判断输入值是否为有效的有限数值。
+ * @param raw 待判定原值
  */
 export function isPresent(raw: unknown): raw is number {
   return typeof raw === 'number' && Number.isFinite(raw)
 }
 
 /**
- * 小数位钳到合法区间。
- * ⚠ 位数是配置驱动的，用户填个负数或 200 都合法地存得下来，不钳就是运行时抛错。
- * @param digits 配置里来的小数位
- * @param fallback 非有限数时的回退
+ * 将小数位数限制在合法范围内。
+ * @param digits 配置小数位数
+ * @param fallback 非有限值时的回退位数
  */
 function clampDigits(digits: number, fallback: number): number {
   return Number.isFinite(digits)
@@ -60,27 +42,26 @@ function clampDigits(digits: number, fallback: number): number {
 }
 
 /**
- * ⚠ 舍入成零的负数去掉负号：不归一的话大屏上会显出「-0」，看着像个坏值。
- * 要在成文之后判：`-0.04` 只有舍入完才知道是不是零。
- * @param text 已按位数舍入的数值文本
+ * 移除负零文本前的负号。
+ * @param text 已舍入的数值文本
  */
 function unsignZero(text: string): string {
   return /^-0(?:\.0+)?$/.test(text) ? text.slice(1) : text
 }
 
 /**
- * 定点小数，缺值给「—」。
- * @param raw 待格式化的原值
- * @param digits 小数位
+ * 按固定小数位格式化数值，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param digits 小数位数
  */
 export function fmtFixed(raw: unknown, digits = 0): string {
   return isPresent(raw) ? raw.toFixed(clampDigits(digits, 0)) : NO_DATA
 }
 
 /**
- * 千分位数值，缺值给「—」。
- * @param raw 待格式化的原值
- * @param precision 最多几位小数，≤0 时先四舍五入到整数
+ * 按千分位格式输出数值，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param precision 最大小数位数
  */
 export function fmtNumber(raw: unknown, precision = 2): string {
   if (!isPresent(raw)) return NO_DATA
@@ -93,9 +74,9 @@ export function fmtNumber(raw: unknown, precision = 2): string {
 }
 
 /**
- * 去尾随零、不带千分位的数值，缺值给「—」。坐标与轴标签用这一档。
- * @param raw 待格式化的原值
- * @param max 最多几位小数
+ * 输出去除尾随零且不带千分位的数值，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param max 最大小数位数
  */
 export function fmtTrim(raw: unknown, max = 2): string {
   if (!isPresent(raw)) return NO_DATA
@@ -108,11 +89,9 @@ export function fmtTrim(raw: unknown, max = 2): string {
 }
 
 /**
- * 电量读数：绝对值取整后 ≥1000 压成「x.xxk」，否则显整数，缺值给「—」。
- * ⚠ 判档用的是**取整后**的绝对值：999.6 与 1000 因此同显「1k」，
- * 否则同一屏上会并排出现「1000」和「1k」两种写法。
- * @param raw 待格式化的原值
- * @param precision 压缩档保留几位小数
+ * 格式化电量读数，达到千位阈值时缩写为 k 单位。
+ * @param raw 待格式化原值
+ * @param precision 压缩档保留的小数位数
  */
 export function fmtKwh(raw: unknown, precision = 2): string {
   if (!isPresent(raw)) return NO_DATA
@@ -124,13 +103,10 @@ export function fmtKwh(raw: unknown, precision = 2): string {
 }
 
 /**
- * 定点小数，位数固定；`grouping` 决定要不要千分位。缺值给「—」。
- * ⚠ 与 `fmtNumber` 的分工是刻意的：那一档是「最多几位」，尾随零会被抹掉，
- * 于是同一列里 63.40 与 63.4 并排出现，看着像两个精度不同的表。仪表读数要的是
- * 逐行对齐，故这一档补零。
- * @param raw 待格式化的原值
- * @param digits 小数位
- * @param grouping 整数部分要不要千分位
+ * 按固定小数位与可选千分位格式化数值，缺值返回占位符。
+ * @param raw 待格式化原值
+ * @param digits 固定小数位数
+ * @param grouping 是否启用千分位分隔
  */
 export function fmtDecimal(raw: unknown, digits = 1, grouping = false): string {
   if (!isPresent(raw)) return NO_DATA
@@ -144,16 +120,17 @@ export function fmtDecimal(raw: unknown, digits = 1, grouping = false): string {
   )
 }
 
+/**
+ * 将整数补齐为两位字符串。
+ * @param value 待补齐整数
+ */
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
 }
 
 /**
- * 采样时刻 → 本地时的 `HH:mm:ss`，缺值给「—」。
- * ⚠ 到**秒**而不是到分：本仓的点位周期低到 10 秒，按分钟显示时「还在动」与
- * 「一分钟前就停了」是同一个字样，而这一列存在的全部意义就是分开这两件事。
- * ⚠ 只格式化、不判新旧：值有多旧由看的人决定，不在这里降档。
- * @param epochMs 采样时刻，UTC 毫秒
+ * 将毫秒时间戳格式化为本地时分秒文本，无效时返回占位符。
+ * @param epochMs 毫秒时间戳
  */
 export function fmtClock(epochMs: unknown): string {
   if (!isPresent(epochMs)) return NO_DATA
@@ -163,10 +140,9 @@ export function fmtClock(epochMs: unknown): string {
 }
 
 /**
- * 查槽位的展示映射表；查不到给 null。
- * ⚠ 键一律走 `String(value)`：JSON 的键永远是字符串，拿数值原样去索引会静默查不到。
+ * 从展示映射表中查找读数对应的文本，未命中返回 null。
  * @param value 原始读数
- * @param enumMap 槽位上的展示映射表
+ * @param enumMap 展示映射表
  */
 function enumText(
   value: unknown,
@@ -181,36 +157,27 @@ function enumText(
 }
 
 /**
- * `auto` 一档的数值串。
- * ⚠ `precision === null` 时整数直出、小数走 `fmtTrim(v, 1)`：与 `toFixed(1)` 的差别是
- * **尾随零**（63.40 → 63.4），这是本仓口径（§7 #91）。
- * @param value 有限数
- * @param precision 槽位精度，null = 整数直出
+ * 按自动档格式化数值文本。
+ * @param value 有限数值
+ * @param precision 精度配置，null 表示自适应
  */
 function autoText(value: number, precision: number | null): string {
-  // ⚠ `fmtFixed` 本身与 modules 那份副本逐项对齐、不归一负零，所以在这一层归一
   if (precision !== null) return unsignZero(fmtFixed(value, precision))
   return Number.isInteger(value) ? String(value) : fmtTrim(value, 1)
 }
 
 /**
- * 压缩档没给精度时留几位小数：万位以上不留、千位留一位。
- * ⚠ 位数**随值变**，不是一个常量：参考项目那一支是 `toFixed(abs >= 10_000 ? 0 : 1)`，
- * 钉死成一个数只对得上其中一支——钉 0 会把 3300 显成「3k」，钉 1 会把 12345 显成
- * 「12.3k」，两种都不报错。
- * @param value 有限数
+ * 计算电量压缩档未显式指定精度时的默认小数位数。
+ * @param value 有限数值
  */
 function kwhShortDigits(value: number): number {
   return Math.abs(value) >= KWH_SHORT_FLAT ? 0 : 1
 }
 
 /**
- * 按槽位的格式档挑格式化器，`precision` 是喂给它的位数。
- * ⚠ 三个非缺省档各有自己的缺省位数，与函数签名上的缺省**刻意不同**：压缩档随值分两支
- * （§7 #93）、千分位档 0（#94）、去尾随零档 2（#95）。凑成一个统一值不会报错，
- * 只是墙上的小数位换了一档。
- * @param value 有限数
- * @param slot 槽位的格式档与精度
+ * 按槽位格式档位生成数值文本。
+ * @param value 有限数值
+ * @param slot 槽位格式配置
  */
 function numberText(value: number, slot: Twin2dSlotFormat): string {
   switch (slot.format) {
@@ -226,11 +193,9 @@ function numberText(value: number, slot: Twin2dSlotFormat): string {
 }
 
 /**
- * 值后面拼单位：空单位不留空格，百分号与度数一族紧贴，字母单位前留一个空格。
- * ⚠ 分档按**单位**走而不是按调用点走：同一个数在读数行与悬浮卡里换一种写法，
- * 看着就像两处各自格式化的（参考项目正是各写各的，四个格式化函数各拼各的单位）。
- * @param text 已格式化的值
- * @param unit 单位
+ * 按单位类型决定间隔并拼接单位后缀。
+ * @param text 已格式化的值文本
+ * @param unit 单位文本
  */
 function withUnit(text: string, unit: string): string {
   if (unit === '') return text
@@ -239,11 +204,9 @@ function withUnit(text: string, unit: string): string {
 }
 
 /**
- * 一个槽位的最终显示串：映射表优先，其次数值按精度 + 单位，取不到值给槽位占位符。
- * ⚠ 布尔与对象类的值在没有 `enumMap` 时落占位符——凭空把 `true` 显成「1」会让
- * 「通电」与「读数 1」在图上长得一模一样。
+ * 按槽位配置将原始读数格式化为最终展示文本。
  * @param value 原始读数
- * @param slot 槽位上的格式档、精度、单位、映射表与占位符
+ * @param slot 槽位格式配置
  */
 export function formatSlotValue(
   value: unknown,

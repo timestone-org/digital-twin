@@ -1,18 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一条变体条件的编辑面：七档闭合条件（交互态 / 运行状态 / 节点标签 /
- * 槽位读数 / 槽位有没有值 / 节点字段 / 取反），`not` 逐层递归。图元的 `when` 与变体的
- * `when` 共用它。
- *
- * ⚠ 填不全的一条会被 `normalizeCondition` **整条丢弃**：丢弃之后图元的 `when` 变
- *   `null`（= 恒渲染）、变体则整条消失，两处都零报错，用户看到的是「我配的条件存了
- *   一次就没了」。所以空槽键、空名单、空标签键在这里当场标红。
- * ⚠ 槽位读数的界值留空**不是「不限」而是「永不成立」**（`matchSlot` 见到 null 直接
- *   判假），`between` / `outside` 的第二个界同理。不标红的话用户配的报警变体一次都
- *   不会亮，而每一格取值单看都对。
- * ⚠ 取反的层数上限与 `normalizeCondition` 里那份私有上限对齐：再深一层会让**整条**
- *   条件被判空，不是只丢里面那一层。两份口径由本控件的用例钉在一起。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 条件编辑字段，支持配置交互态、运行状态、节点标签、槽位读数、
+ * 槽位非空、节点字段与取反七类命中条件，并支持递归编辑取反条件。
  */
 import {
   TWIN_2D_CONDITION_KINDS,
@@ -40,18 +29,22 @@ import { computed } from 'vue'
 import { enumOptions } from '../../../scripts/inspectorFields'
 import StringListField from './StringListField.vue'
 
+/** 节点标签条件分支类型。 */
 type TagCond = Extract<Twin2dCondition, { kind: 'tag' }>
+/** 槽位读数条件分支类型。 */
 type SlotCond = Extract<Twin2dCondition, { kind: 'slot' }>
+/** 槽位有值条件分支类型。 */
 type HasCond = Extract<Twin2dCondition, { kind: 'has' }>
+/** 节点字段条件分支类型。 */
 type FieldCond = Extract<Twin2dCondition, { kind: 'field' }>
 
 const props = defineProps<{
   modelValue: Twin2dCondition | null
-  /** 这一层在条件里的深度，根是 0；`not` 递归时逐层加一。 */
+  /** 当前条件嵌套深度，根层级为 0。 */
   depth?: number
-  /** 这一格必须有条件（变体那一处），不摆「不判条件」的出口。 */
+  /** 是否必选条件且不允许清空。 */
   required?: boolean
-  /** 当前样式已声明的数据槽，供「槽位读数 / 槽位有没有值」一键点选。 */
+  /** 当前样式已声明的数据槽列表。 */
   slots?: readonly Twin2dSlot[]
 }>()
 
@@ -60,18 +53,19 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/**
- * 取反最深能落在第几层。
- * ⚠ 与 `normalizeCondition` 里那份私有上限对齐：那边是「深度 > 4 判空」，于是最里层
- * 的条件只能落在 4，`not` 自己最深只能落在 3。
- */
+// 取反条件最大嵌套层级
 const MAX_NOT_DEPTH = 3
 
+// 槽键缺失错误提示
 const NEED_SLOT = '必填：没有槽键的这一条会在存盘时被整条丢掉'
+// 标签键缺失错误提示
 const NEED_KEY = '必填：没有标签键的这一条会在存盘时被整条丢掉'
+// 名单为空错误提示
 const NEED_LIST = '至少填一项：空名单的这一条会在存盘时被整条丢掉'
+// 数值界值为空错误提示
 const NEED_BOUND = '留空不是「不限」而是「永不成立」：这条条件一次都不会命中'
 
+// 条件类型标签映射
 const KIND_LABELS: Readonly<Record<Twin2dConditionKind, string>> = {
   state: '交互态',
   status: '运行状态',
@@ -82,6 +76,7 @@ const KIND_LABELS: Readonly<Record<Twin2dConditionKind, string>> = {
   not: '取反',
 }
 
+// 交互态标签映射
 const STATE_LABELS: Readonly<Record<Twin2dState, string>> = {
   hover: '悬浮',
   selected: '选中',
@@ -90,6 +85,7 @@ const STATE_LABELS: Readonly<Record<Twin2dState, string>> = {
   flipped: '翻面',
 }
 
+// 运行状态标签映射
 const STATUS_LABELS: Readonly<Record<Twin2dStatus, string>> = {
   online: '在线',
   offline: '离线',
@@ -97,6 +93,7 @@ const STATUS_LABELS: Readonly<Record<Twin2dStatus, string>> = {
   alarm: '报警',
 }
 
+// 阈值比较算子标签映射
 const OP_LABELS: Readonly<Record<Twin2dThresholdOp, string>> = {
   lt: '< 小于',
   lte: '≤ 小于等于',
@@ -108,32 +105,38 @@ const OP_LABELS: Readonly<Record<Twin2dThresholdOp, string>> = {
   neq: '≠ 不等于',
 }
 
+// 节点字段标签映射
 const FIELD_LABELS: Readonly<Record<Twin2dNodeField, string>> = {
   labelPos: '显示名位置',
   badge: '角标文字',
   badgeShape: '角标形状',
 }
 
+// 节点字段判据标签映射
 const TEST_LABELS: Readonly<Record<Twin2dFieldTest, string>> = {
   in: '取值落在名单里',
   present: '只要有值',
 }
 
+// 多槽位判定模式标签映射
 const MODE_LABELS: Readonly<Record<Twin2dHasMode, string>> = {
   any: '任意一个有值',
   all: '每一个都有值',
 }
 
+// 交互态下拉选项
 const STATE_OPTIONS = enumOptions(TWIN_2D_STATES, STATE_LABELS)
+// 阈值比较算子下拉选项
 const OP_OPTIONS = enumOptions(TWIN_2D_THRESHOLD_OPS, OP_LABELS)
+// 节点字段下拉选项
 const FIELD_OPTIONS = enumOptions(TWIN_2D_NODE_FIELDS, FIELD_LABELS)
+// 节点字段判据下拉选项
 const TEST_OPTIONS = enumOptions(TWIN_2D_FIELD_TESTS, TEST_LABELS)
+// 多槽位判定模式下拉选项
 const MODE_OPTIONS = enumOptions(TWIN_2D_HAS_MODES, MODE_LABELS)
 
 const level = computed(() => props.depth ?? 0)
 
-// ⚠ 超深那一档禁掉而不是从表里删掉：删了之后一份从别处导进来的深条件会让下拉显示成
-// 空白，用户连「它现在是哪一档」都看不出来
 const kindOptions = computed(() =>
   TWIN_2D_CONDITION_KINDS.map((value) => ({
     value,
@@ -142,8 +145,6 @@ const kindOptions = computed(() =>
   })),
 )
 
-// ⚠ 各档取值一律在 script 里解开，不靠模板里的 v-if 收窄联合类型：模板收窄失手时
-// typecheck 与 lint 双双放行，只在运行期读到 undefined
 const state = computed<Twin2dState | null>(() => {
   const cond = props.modelValue
   return cond?.kind === 'state' ? cond.state : null
@@ -179,14 +180,15 @@ const inner = computed<Twin2dCondition | null>(() => {
   return cond?.kind === 'not' ? cond.of : null
 })
 
-/** 一项都没有的名单；不每次现造一个，免得下游的输入框每帧白重播一次。 */
+// 默认空字符串列表
 const NO_LIST: readonly string[] = Object.freeze([])
+// 未传入槽位时的默认空列表
 const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
 const availableSlots = computed<readonly Twin2dSlot[]>(
   () => props.slots ?? NO_SLOTS,
 )
 
-/** 名单那一格现在挂在哪一档上；`present` 一档不看名单，所以那时不摆。 */
+/** 当前条件类型对应的可编辑字符串名单。 */
 const list = computed<readonly string[] | null>(() => {
   if (tag.value !== null) return tag.value.in
   if (has.value !== null) return has.value.slots
@@ -206,14 +208,18 @@ const needsSecond = computed(() => {
   return op === 'between' || op === 'outside'
 })
 
+/**
+ * 向外发送更新后的条件配置。
+ * @param next 新的条件配置
+ */
 function write(next: Twin2dCondition): void {
   emit('update:modelValue', next)
 }
 
 /**
- * 一档新条件；换成取反时把这一条收进去，配到一半的东西不白丢。
- * @param kind 目标档位
- * @param from 这一层现在这条条件
+ * 构造指定类型的默认条件。
+ * @param kind 目标条件类型
+ * @param from 当前条件，用于构造取反条件子项
  */
 function blankCondition(
   kind: Twin2dConditionKind,
@@ -237,20 +243,31 @@ function blankCondition(
   }
 }
 
+/**
+ * 切换条件类型。
+ * @param next 目标条件类型取值
+ */
 function writeKind(next: string): void {
   const kind = TWIN_2D_CONDITION_KINDS.find((item) => item === next)
   if (kind === undefined || kind === props.modelValue?.kind) return
-  // ⚠ 下拉已经把超深那一档禁掉了，这里再拦一道：禁用态只挡鼠标，挡不住别的进来的取值
   if (kind === 'not' && level.value >= MAX_NOT_DEPTH) return
   write(blankCondition(kind, props.modelValue))
 }
 
+/**
+ * 切换交互态条件取值。
+ * @param next 目标交互态取值
+ */
 function writeState(next: string): void {
   const found = TWIN_2D_STATES.find((item) => item === next)
   if (found !== undefined) write({ kind: 'state', state: found })
 }
 
-/** 勾一个运行状态；按 `TWIN_2D_STATUSES` 的次序收，勾选顺序不影响文档序。 */
+/**
+ * 切换运行状态条件中的指定状态项。
+ * @param one 运行状态项
+ * @param on 是否选中
+ */
 function toggleStatus(one: Twin2dStatus, on: boolean): void {
   const at = statuses.value
   if (at === null) return
@@ -262,33 +279,57 @@ function toggleStatus(one: Twin2dStatus, on: boolean): void {
   })
 }
 
+/**
+ * 更新节点标签条件的键名。
+ * @param key 标签键名
+ */
 function writeTagKey(key: string): void {
   const at = tag.value
   if (at !== null) write({ ...at, key })
 }
 
+/**
+ * 更新槽位读数条件的字段。
+ * @param patch 要更新的条件字段
+ */
 function writeSlot(patch: Partial<Omit<SlotCond, 'kind'>>): void {
   const at = slot.value
   if (at !== null) write({ ...at, ...patch })
 }
 
+/**
+ * 切换槽位读数比较算子。
+ * @param next 目标算子取值
+ */
 function writeOp(next: string): void {
   const op = TWIN_2D_THRESHOLD_OPS.find((item) => item === next)
   if (op !== undefined) writeSlot({ op })
 }
 
+/**
+ * 切换多槽位判定模式。
+ * @param next 目标模式取值
+ */
 function writeMode(next: string): void {
   const at = has.value
   const mode = TWIN_2D_HAS_MODES.find((item) => item === next)
   if (at !== null && mode !== undefined) write({ ...at, mode })
 }
 
+/**
+ * 切换节点字段条件的目标字段。
+ * @param next 目标字段取值
+ */
 function writeFieldName(next: string): void {
   const at = field.value
   const found = TWIN_2D_NODE_FIELDS.find((item) => item === next)
   if (at !== null && found !== undefined) write({ ...at, field: found })
 }
 
+/**
+ * 切换节点字段条件的判据类型。
+ * @param next 目标判据取值
+ */
 function writeTest(next: string): void {
   const at = field.value
   const found = TWIN_2D_FIELD_TESTS.find((item) => item === next)
@@ -296,15 +337,18 @@ function writeTest(next: string): void {
 }
 
 /**
- * 换掉取反里面那一条；里面那条被清空时保留原样（取反没有「里面空着」这一档）。
- * @param next 里面那条的新内容
+ * 更新取反条件的内层条件。
+ * @param next 新的内层条件
  */
 function writeInner(next: Twin2dCondition | null): void {
   const at = inner.value
   if (at !== null) write({ kind: 'not', of: next ?? at })
 }
 
-/** 名单那一格：三档各写各的键。 */
+/**
+ * 更新当前条件对应的字符串名单。
+ * @param next 新的字符串名单
+ */
 function writeList(next: readonly string[]): void {
   const tagAt = tag.value
   const hasAt = has.value
@@ -314,7 +358,10 @@ function writeList(next: readonly string[]): void {
   else if (fieldAt !== null) write({ ...fieldAt, in: next })
 }
 
-/** 在 `has` 条件的槽键名单里一键增删某个已定义槽位。 */
+/**
+ * 在槽位有值条件名单中切换指定槽键。
+ * @param key 槽位键名
+ */
 function toggleHasSlot(key: string): void {
   const at = has.value
   if (at === null) return

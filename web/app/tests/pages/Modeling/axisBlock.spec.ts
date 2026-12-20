@@ -1,11 +1,6 @@
 /**
- * @fileoverview `axis` 块的画法：实际覆盖与断档、请求区间与实际区间并排、
- * 切分两段的先后、每折的前向链、窗口示意，以及全部退化分支。
- *
- * ⚠ 夹具照抄后端单测的真实产出（`test_modeling_source_report.py`、
- * `test_modeling_split_report.py`、`test_modeling_window_report.py`、
- * `test_modeling_diagnostics_report.py`）：形状漂了会用例全绿而界面全错。
- * ⚠ 时刻用本地时构造再转成 UTC 文本：断言的字面量才不随跑用例的机器时区变。
+ * @fileoverview 时间轴与区段报告块的展示契约测试，覆盖数据覆盖与断档、
+ * 切分时段关系、交叉验证折布局、窗口示意及各类退化分支。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -13,6 +8,11 @@ import { describe, expect, it } from 'vitest'
 import AxisBlock from '@/pages/Modeling/Canvas/components/AxisBlock.vue'
 import type { ReportBlock } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
+/**
+ * 构造时间轴类型报告块。
+ * @param payload 报告块载荷
+ * @param title 报告块标题
+ */
 function blockOf(
   payload: Record<string, unknown>,
   title = '时间覆盖',
@@ -28,19 +28,28 @@ function blockOf(
   }
 }
 
-/** 本地时的某一天零点，毫秒。 */
+/**
+ * 构造本地时区指定日期时刻的毫秒时间戳。
+ * @param year 年份
+ * @param month 月份（从 1 开始）
+ * @param day 日期
+ * @param hour 小时
+ */
 function at(year: number, month: number, day: number, hour = 0): number {
   return new Date(year, month - 1, day, hour).getTime()
 }
 
-/** 后端给的是 UTC RFC3339 文本。 */
+/**
+ * 将毫秒时间戳格式化为 UTC RFC3339 文本。
+ * @param ms 毫秒时间戳
+ */
 function moment(ms: number): string {
   return new Date(ms).toISOString()
 }
 
-const HOUR = 3_600_000
+const HOUR = 3_600_000 // 单小时毫秒数
 
-/** `ledger_source` 的真实产出：占用率、断档、以及单独一段的请求区间。 */
+// 取数步骤时间覆盖样例
 const SOURCE = blockOf({
   bucket_ms: null,
   tz_offset_minutes: 480,
@@ -58,7 +67,7 @@ const SOURCE = blockOf({
   ],
 })
 
-/** `resample` 的真实产出：桶宽 + 时区 + 占用率 + 断档。 */
+// 重采样步骤桶占用与断档样例
 const RESAMPLE = blockOf(
   {
     bucket_ms: 900_000,
@@ -72,7 +81,11 @@ const RESAMPLE = blockOf(
   '桶占用与断档',
 )
 
-/** `split_dataset` 的真实产出：两段带 `since_text`/`rows` 的时间跨度。 */
+/**
+ * 构造数据集切分两段时间跨度的报告块。
+ * @param tone 切分区段语义类型
+ * @param testSince 测试集起始毫秒时间戳
+ */
 function splitOf(tone: string, testSince: number): ReportBlock {
   return blockOf(
     {
@@ -107,7 +120,11 @@ function splitOf(tone: string, testSince: number): ReportBlock {
   )
 }
 
-/** `cross_validate` 的真实产出：每折按**行序**给训练段与测试段，且不带 scale。 */
+/**
+ * 构造交叉验证折布局报告块。
+ * @param count 折数量
+ * @param leaking 是否让测试段与训练段重叠
+ */
 function foldsOf(count: number, leaking = false): ReportBlock {
   return blockOf(
     {
@@ -132,7 +149,7 @@ function foldsOf(count: number, leaking = false): ReportBlock {
   )
 }
 
-/** `lag_feature` 的真实产出：按行序量的窗口示意，payload 自带 scale。 */
+// 滞后特征窗口示意样例
 const LAG = blockOf(
   {
     bucket_ms: null,
@@ -164,16 +181,25 @@ const LAG = blockOf(
   '窗口示意',
 )
 
+/**
+ * 提取报告块渲染出的事实说明文本列表。
+ * @param wrapper 组件包装器
+ */
 function factsOf(wrapper: ReturnType<typeof mount>): string[] {
   return wrapper.findAll('.dt-ml-axis__fact').map((one) => one.text())
 }
 
-/** 行名：短名后面跟着一份全名的 `title`，全名才是要断言的那个。 */
+/**
+ * 提取时间轴各行的完整名称列表。
+ * @param wrapper 组件包装器
+ */
 function namesOf(wrapper: ReturnType<typeof mount>): string[] {
   return wrapper.findAll('.dt-ml-band__name title').map((one) => one.text())
 }
 
+/** 取数时间覆盖与请求区间对比测试组。 */
 describe('取数的时间覆盖', () => {
+  /** 验证实际覆盖与请求区间并排显示并说明实际起点晚于请求的天数。 */
   it('实际覆盖与请求区间并排两行，触顶时看得出实际起点晚了多少', () => {
     const wrapper = mount(AxisBlock, { props: { block: SOURCE } })
 
@@ -183,6 +209,7 @@ describe('取数的时间覆盖', () => {
     )
   })
 
+  /** 验证实际起点未晚于请求时省略滞后提示。 */
   it('实际起点没晚于请求时不多写一句「晚了 0 天」', () => {
     const full = {
       ...SOURCE.payload,
@@ -195,6 +222,7 @@ describe('取数的时间覆盖', () => {
     )
   })
 
+  /** 验证覆盖时段按本机时区显示并标注来源为 UTC。 */
   it('时刻按本机时区显示，并注明后端给的是 UTC', () => {
     const wrapper = mount(AxisBlock, { props: { block: SOURCE } })
 
@@ -203,12 +231,14 @@ describe('取数的时间覆盖', () => {
     )
   })
 
+  /** 验证业务时区独立展示且不与本机时区混淆。 */
   it('业务时区照实印出来，不与本机时区混为一谈', () => {
     const wrapper = mount(AxisBlock, { props: { block: SOURCE } })
 
     expect(factsOf(wrapper)).toContain('业务时区 UTC+08:00。')
   })
 
+  /** 验证无断档时明确提示并展示平均占用率。 */
   it('没有断档时明说没有，并给出平均占用率', () => {
     const wrapper = mount(AxisBlock, { props: { block: SOURCE } })
 
@@ -216,6 +246,7 @@ describe('取数的时间覆盖', () => {
     expect(factsOf(wrapper)).toContain('平均占用率 75%（按中位采集间隔折算）。')
   })
 
+  /** 验证报告块标题原样展示。 */
   it('块的标题照实印出来', () => {
     const wrapper = mount(AxisBlock, { props: { block: SOURCE } })
 
@@ -223,7 +254,9 @@ describe('取数的时间覆盖', () => {
   })
 })
 
+/** 重采样时间桶宽度与断档展示测试组。 */
 describe('重采样的桶与断档', () => {
+  /** 验证桶宽同时展示可读时长与毫秒原值。 */
   it('桶宽换算成人看得懂的说法，毫秒原值一并留着', () => {
     const wrapper = mount(AxisBlock, { props: { block: RESAMPLE } })
 
@@ -232,6 +265,7 @@ describe('重采样的桶与断档', () => {
     )
   })
 
+  /** 验证断档从覆盖段中切分并渲染为独立样式。 */
   it('断档从覆盖段里挖掉，画成交叉散列的一段', () => {
     const wrapper = mount(AxisBlock, { props: { block: RESAMPLE } })
 
@@ -239,12 +273,14 @@ describe('重采样的桶与断档', () => {
     expect(wrapper.findAll('.dt-ml-band__bar--gap')).toHaveLength(1)
   })
 
+  /** 验证事实说明同时列出断档段数与缺失行数。 */
   it('断档的段数与缺的行数一起说清', () => {
     const wrapper = mount(AxisBlock, { props: { block: RESAMPLE } })
 
     expect(factsOf(wrapper)).toContain('1 段断档，合计缺 96 行。')
   })
 
+  /** 验证断档数达到上限时提示可能存在未展示的断档。 */
   it('断档触到上限时说清可能还有没画出来的', () => {
     const many = {
       ...RESAMPLE.payload,
@@ -262,7 +298,9 @@ describe('重采样的桶与断档', () => {
   })
 })
 
+/** 区段数量上限提示测试组。 */
 describe('区段的上限', () => {
+  /** 验证区段数达到上限时提示可能存在未展示的区段。 */
   it('区段触到上限时说清可能还有没画出来的段', () => {
     const many = blockOf({
       bucket_ms: null,
@@ -287,7 +325,9 @@ describe('区段的上限', () => {
   })
 })
 
+/** 数据集切分训练段与测试段先后关系测试组。 */
 describe('切分两段的先后', () => {
+  /** 验证测试段整体晚于训练段时提示并标出起始时刻。 */
   it('测试段整段在训练段之后时明说，并点名最早的那一行', () => {
     const wrapper = mount(AxisBlock, {
       props: { block: splitOf('ordered', at(2026, 8, 5, 15)) },
@@ -298,6 +338,7 @@ describe('切分两段的先后', () => {
     )
   })
 
+  /** 验证测试段与训练段重叠时明确提示存在时间重叠。 */
   it('两段重叠时不含糊，直接说重叠', () => {
     const wrapper = mount(AxisBlock, {
       props: { block: splitOf('ordered', at(2026, 8, 5, 10)) },
@@ -308,6 +349,7 @@ describe('切分两段的先后', () => {
     )
   })
 
+  /** 验证随机打乱切分时明确说明两段时间交错。 */
   it('随机打乱切的两段照实说交错，不假装有先后', () => {
     const wrapper = mount(AxisBlock, {
       props: { block: splitOf('shuffled', at(2026, 8, 5, 9)) },
@@ -318,6 +360,7 @@ describe('切分两段的先后', () => {
     )
   })
 
+  /** 验证训练段与测试段位于同一行以便直观判断重叠。 */
   it('两段摆在同一行里，重叠与否一眼看得见', () => {
     const wrapper = mount(AxisBlock, {
       props: { block: splitOf('ordered', at(2026, 8, 5, 15)) },
@@ -327,7 +370,9 @@ describe('切分两段的先后', () => {
   })
 })
 
+/** 交叉验证折布局与滞后窗口示意测试组。 */
 describe('折布局与窗口示意', () => {
+  /** 验证每一折单独占一行并分别渲染训练段与测试段。 */
   it('每折一行，训练段与测试段各一条', () => {
     const wrapper = mount(AxisBlock, { props: { block: foldsOf(4) } })
 
@@ -340,6 +385,7 @@ describe('折布局与窗口示意', () => {
     expect(wrapper.findAll('.dt-ml-band__bar--secondary')).toHaveLength(4)
   })
 
+  /** 验证未声明刻度类型时折布局仍按行序而非时间戳显示刻度。 */
   it('折的横轴量的是行序：payload 没带 scale 也不许当成 1970 年的毫秒', () => {
     const wrapper = mount(AxisBlock, { props: { block: foldsOf(4) } })
     const ticks = wrapper
@@ -350,6 +396,7 @@ describe('折布局与窗口示意', () => {
     expect(ticks).toContain('20')
   })
 
+  /** 验证所有折均为前向切分时明确标注前向链验证。 */
   it('每折都拿之前的行训时说清是前向链', () => {
     const wrapper = mount(AxisBlock, { props: { block: foldsOf(4) } })
 
@@ -358,6 +405,7 @@ describe('折布局与窗口示意', () => {
     )
   })
 
+  /** 验证存在训练与测试重叠的折时提示评分可能偏高。 */
   it('测试段落进自己的训练段时点破分数偏高', () => {
     const wrapper = mount(AxisBlock, { props: { block: foldsOf(3, true) } })
 
@@ -366,6 +414,7 @@ describe('折布局与窗口示意', () => {
     )
   })
 
+  /** 验证窗口示意按行序绘制单行且不展示时区或覆盖说明。 */
   it('窗口示意按行序画一行，不印时区也不印覆盖', () => {
     const wrapper = mount(AxisBlock, { props: { block: LAG } })
 
@@ -374,7 +423,9 @@ describe('折布局与窗口示意', () => {
   })
 })
 
+/** 时间轴报告块缺失与异常数据退化分支测试组。 */
 describe('退化分支', () => {
+  /** 验证空载荷时提示未提供时间轴信息且不渲染图形。 */
   it('payload 整个是空的：一项都没有就照实说，不印一个假的 UTC+00:00', () => {
     const wrapper = mount(AxisBlock, { props: { block: blockOf({}) } })
 
@@ -382,6 +433,7 @@ describe('退化分支', () => {
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 
+  /** 验证仅有业务时区和起止时刻时不绘图但保留两条说明文案。 */
   it('只有时区与起止的时区口径块不画带，两句话照旧说全', () => {
     const zoned = blockOf(
       {
@@ -404,6 +456,7 @@ describe('退化分支', () => {
     ])
   })
 
+  /** 验证起止时刻非法时提示缺少实际覆盖时段且不绘图。 */
   it('起止读不出来时照实说没说明，不拿 0 当 1970 年画上去', () => {
     const broken = blockOf({
       bucket_ms: null,
@@ -420,6 +473,7 @@ describe('退化分支', () => {
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 
+  /** 验证占用率全零时如实显示 0%。 */
   it('占用率全零时不谎报覆盖：占用率照实写成 0%', () => {
     const idle = blockOf({
       bucket_ms: null,
@@ -435,6 +489,7 @@ describe('退化分支', () => {
     expect(factsOf(wrapper)).toContain('平均占用率 0%（按中位采集间隔折算）。')
   })
 
+  /** 验证缺少起止的区段会被忽略而不渲染无效图形。 */
   it('段里缺了起止的那一条丢掉，不画成零宽的一根', () => {
     const partial = blockOf({
       bucket_ms: null,
@@ -454,6 +509,7 @@ describe('退化分支', () => {
     expect(wrapper.findAll('.dt-ml-band__bar--primary')).toHaveLength(1)
   })
 
+  /** 验证单折数据同样正常渲染并提示前向链验证。 */
   it('只有一折时也照画，并按行序说清前向链', () => {
     const wrapper = mount(AxisBlock, { props: { block: foldsOf(1) } })
 
@@ -463,6 +519,7 @@ describe('退化分支', () => {
     )
   })
 
+  /** 验证超长折名在轴标签中省略并在提示标题中保留全名。 */
   it('极长的折名收成省略号，全名挂在带上的 title 里', () => {
     const long = '第一折很长很长的名字很长很长的名字'
     const named = blockOf({

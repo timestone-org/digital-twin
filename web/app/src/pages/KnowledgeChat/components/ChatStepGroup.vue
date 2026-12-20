@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 知识库对话的折叠过程胶囊：把多步 Agent 检索调用收成一行柔和摘要，
- * 点击后展开每一步的自然语言详情，失败或等待交互时自动展开。
- */
+/** @fileoverview 知识库对话的折叠过程胶囊，将多步检索调用聚合为摘要并支持展开查看详情。 */
 import { computed, ref, watch } from 'vue'
 import { DtIcon, DtSpinner } from '@dt/ui'
 

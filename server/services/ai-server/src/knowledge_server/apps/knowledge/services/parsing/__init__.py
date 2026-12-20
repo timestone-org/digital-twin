@@ -1,4 +1,4 @@
-"""层 2 解析：一份原件解成保结构的块序列，由某一路后端去解。"""
+"""文档解析包对外导出，定义原件解析接口与路由入口。"""
 
 from knowledge_server.apps.knowledge.services.parsing.mineru import (
     MINERU_KIND,

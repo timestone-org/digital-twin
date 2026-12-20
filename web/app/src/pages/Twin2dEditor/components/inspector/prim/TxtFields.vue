@@ -1,17 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview `txt` 这一档的字段：文本五来源、字体、行高、对齐与基线、不换行与省略、
- * 悬浮完整文本、多层阴影与描边字；基类那十五项由 `PrimBaseFields` 摆在最前。
- *
- * ⚠ `badge` 是独立的一档而不是拿 `lit` 顶：角标的字来自节点上的 `badge`，落成字面量
- *   就等于把每个节点的角标写死在样式里。
- * ⚠ 字体那五格**缺席即跟随主题**，所以清空一格写的是「删掉这个键」，不是写一个空串：
- *   `exactOptionalPropertyTypes` 下显式的 undefined 与缺席是两回事，而一个显式的
- *   undefined 落到渲染层会盖掉主题值。
- * ⚠ 行高与字体分开两格：`FontValue` 是 L0 契约包的共享形状，属性面板的字体控件不认
- *   这一档。角标那一处必须显式给 1——少了它 18px 高的药丸会被行高撑成椭圆。
- * ⚠ 省略号要跟不换行一起给才看得见：只勾省略号时文本会先换行、根本溢不出去。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 文本图元属性编辑表单，涵盖文本来源、排版、溢出处理、阴影、文字描边与基础图元属性。
  */
 import {
   TWIN_2D_TEXT_ALIGNS,
@@ -46,11 +35,10 @@ import PrimBaseFields from './PrimBaseFields.vue'
 
 const props = defineProps<{
   modelValue: Twin2dTxtPrim
-  /** 当前样式已声明的数据槽，供「槽位读数」一键点选。 */
   slots?: readonly Twin2dSlot[]
 }>()
 
-const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([]) // 空数据槽列表默认常量
 const availableSlots = computed<readonly Twin2dSlot[]>(
   () => props.slots ?? NO_SLOTS,
 )
@@ -60,21 +48,15 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 与 `colorOr` 的兜底同一档。 */
-const INHERITED_COLOR = 'currentColor'
+const INHERITED_COLOR = 'currentColor' // 默认继承前景色
+const SIZE_RANGE = { min: 1, step: 1 } // 字号输入范围
+const LINE_RANGE = { min: 0.5, step: 0.05 } // 行高倍数输入范围
+const OUTLINE_RANGE = { min: 0.5, step: 0.5 } // 文字描边宽度输入范围
+const SPACING_RANGE = { step: 0.1 } // 字距输入步长
+const NEED_NOWRAP = '要跟「不换行」一起勾才看得见：会换行的文本溢不出去' // 省略号依赖提示文案
+const NEED_SLOT = '请填写槽位标识，否则将显示空文本。' // 空槽位提示文案
 
-/** 字号与行高都不许落到 0：0 会把整行压成一条缝而不报错。 */
-const SIZE_RANGE = { min: 1, step: 1 }
-const LINE_RANGE = { min: 0.5, step: 0.05 }
-const OUTLINE_RANGE = { min: 0.5, step: 0.5 }
-const SPACING_RANGE = { step: 0.1 }
-
-/** 只勾省略号时的说明。 */
-const NEED_NOWRAP = '要跟「不换行」一起勾才看得见：会换行的文本溢不出去'
-
-/** 空槽键的说明。 */
-const NEED_SLOT = '请填写槽位标识，否则将显示空文本。'
-
+// 文本来源中文标签
 const SRC_LABELS: Readonly<Record<Twin2dTxtSrcKind, string>> = {
   lit: '固定文本',
   slot: '槽位读数',
@@ -83,19 +65,21 @@ const SRC_LABELS: Readonly<Record<Twin2dTxtSrcKind, string>> = {
   badge: '节点角标',
 }
 
+// 横向对齐中文标签
 const ALIGN_LABELS: Readonly<Record<Twin2dTextAlign, string>> = {
   start: '左',
   center: '中',
   end: '右',
 }
 
+// 文本基线中文标签
 const BASELINE_LABELS: Readonly<Record<Twin2dTextBaseline, string>> = {
   auto: '跟随',
   baseline: '基线',
   center: '居中',
 }
 
-/** 字重：留空一档即缺席，跟随主题排版。 */
+// 字重下拉选项
 const WEIGHT_OPTIONS = [
   { value: '', label: '跟随' },
   { value: '400', label: '常规' },
@@ -104,9 +88,9 @@ const WEIGHT_OPTIONS = [
   { value: '700', label: '加粗' },
 ]
 
-const SRC_OPTIONS = enumOptions(TWIN_2D_TXT_SRC_KINDS, SRC_LABELS)
-const ALIGN_OPTIONS = enumOptions(TWIN_2D_TEXT_ALIGNS, ALIGN_LABELS)
-const BASELINE_OPTIONS = enumOptions(TWIN_2D_TEXT_BASELINES, BASELINE_LABELS)
+const SRC_OPTIONS = enumOptions(TWIN_2D_TXT_SRC_KINDS, SRC_LABELS) // 文本来源下拉选项
+const ALIGN_OPTIONS = enumOptions(TWIN_2D_TEXT_ALIGNS, ALIGN_LABELS) // 横向对齐下拉选项
+const BASELINE_OPTIONS = enumOptions(TWIN_2D_TEXT_BASELINES, BASELINE_LABELS) // 基线下拉选项
 
 const src = computed(() => props.modelValue.src)
 
@@ -120,18 +104,34 @@ const font = computed(() => props.modelValue.font)
 
 const outline = computed(() => props.modelValue.outline)
 
+/**
+ * 更新文本图元的部分属性。
+ * @param patch 需要更新的字段
+ */
 function write(patch: Partial<Twin2dTxtPrim>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 更新文本图元的基础属性。
+ * @param base 新的基础属性
+ */
 function writeBase(base: Twin2dPrimBase): void {
   emit('update:modelValue', { ...props.modelValue, ...base })
 }
 
+/**
+ * 更新文本来源配置。
+ * @param next 新的文本来源
+ */
 function writeSrc(next: Twin2dTxtSrc): void {
   write({ src: next })
 }
 
+/**
+ * 切换文本来源类型。
+ * @param next 目标来源类型值
+ */
 function writeKind(next: string): void {
   const kind = TWIN_2D_TXT_SRC_KINDS.find((item) => item === next)
   if (kind === undefined || kind === src.value.kind) return
@@ -140,20 +140,28 @@ function writeKind(next: string): void {
   else writeSrc({ kind })
 }
 
+/**
+ * 更新文本横向对齐方式。
+ * @param next 目标对齐方式值
+ */
 function writeAlign(next: string): void {
   const align = TWIN_2D_TEXT_ALIGNS.find((item) => item === next)
   if (align !== undefined) write({ align })
 }
 
+/**
+ * 更新文本基线对齐方式。
+ * @param next 目标基线选项值
+ */
 function writeBaseline(next: string): void {
   const baseline = TWIN_2D_TEXT_BASELINES.find((item) => item === next)
   if (baseline !== undefined) write({ baseline })
 }
 
 /**
- * 换掉字体里的一个键；空值一律**删键**而不是写 undefined——缺席才是「跟随主题」。
- * @param key 哪一个键
- * @param value 新值，`undefined` 与空串都当作清掉
+ * 更新字体配置中的指定字段，空值时移除该字段。
+ * @param key 字体属性名
+ * @param value 新的属性值
  */
 function writeFont<K extends keyof FontValue>(
   key: K,
@@ -166,21 +174,25 @@ function writeFont<K extends keyof FontValue>(
 }
 
 /**
- * 字重：下拉里是字符串，落进文档的是数字（「跟随」那一档清键）。
- * @param raw 下拉当前值
+ * 更新字体字重，空值时恢复跟随主题。
+ * @param raw 下拉选项字符串值
  */
 function writeWeight(raw: string): void {
   writeFont('weight', raw === '' ? undefined : Number(raw))
 }
 
 /**
- * 描边字开关；打开时给一档看得见的初值。
- * @param on 描不描
+ * 切换文字描边启用状态。
+ * @param on 是否启用文字描边
  */
 function toggleOutline(on: boolean): void {
   write({ outline: on ? { width: 1, color: INHERITED_COLOR } : null })
 }
 
+/**
+ * 更新文字描边的部分属性。
+ * @param patch 需要更新的描边字段
+ */
 function writeOutline(patch: Partial<Twin2dTextOutline>): void {
   const at = outline.value
   if (at !== null) write({ outline: { ...at, ...patch } })

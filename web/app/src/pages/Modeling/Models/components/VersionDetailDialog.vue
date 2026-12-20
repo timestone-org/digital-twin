@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一个模型版本的详情：输入契约、指标、指纹，以及一键注册为公式。
- *
- * ⚠ 输入契约摆的是**特征工程之前**的列（模型签名的 `inputs`），不是
- * `feature_keys`：带独热或时间特征的链上两者个数就不同，把后者摆出来会让用户
- * 去填一批根本不该由他提供的派生列（docs/MODELING_PLATFORM_DESIGN.md D4）。
- */
+/** @fileoverview 模型版本详情弹窗，展示输入契约、后处理、指标、指纹及注册为公式入口。 */
 import type { ModelingVersion } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtHelpTip, DtInput, DtModal, DtNotice, DtTag } from '@dt/ui'
@@ -45,7 +39,6 @@ const fingerprint = computed(() =>
   Object.entries(props.version?.fingerprint ?? {}),
 )
 
-/** 注册出来的公式体长什么样。⚠ 形参顺序 = 入口契约的顺序，位置天然对齐。 */
 const parameters = computed(() => {
   if (!inputs.value.length) return props.version?.feature_keys ?? []
   const chosen = inputs.value.map(({ label, key }) =>

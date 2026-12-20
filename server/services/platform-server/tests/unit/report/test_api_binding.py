@@ -28,6 +28,7 @@ from platform_server.apps.report.services.source import SourceData
 
 
 def api_template(**changes):
+    """构造包含 API 数据源的报告模板。Args: changes。"""
     source = ReportApiSource(
         code="energy",
         name="能源接口",
@@ -42,6 +43,7 @@ def api_template(**changes):
 
 
 def api_snapshot(count=3):
+    """构造指定行数的 API 数据快照。Args: count。"""
     start = datetime(2026, 8, 1, tzinfo=UTC)
     return {
         "api:energy": SourceData(
@@ -60,6 +62,7 @@ def api_snapshot(count=3):
 
 
 async def test_metrics_tables_and_charts_reuse_api_snapshot(monkeypatch):
+    """验证指标、表格与图表复用同一份 API 快照。Args: monkeypatch。"""
     ledger = AsyncMock(side_effect=AssertionError("不应读取台账"))
     monkeypatch.setattr(metrics, "read_window", ledger)
     body = api_template(
@@ -97,6 +100,7 @@ async def test_metrics_tables_and_charts_reuse_api_snapshot(monkeypatch):
     "changes", [{"offset": 1}, {"window": "1mo"}, {"anchor": "latest"}]
 )
 def test_api_metric_rejects_a_second_time_window(changes):
+    """验证 API 指标拒绝重复配置时间窗口。Args: changes。"""
     body = api_template(
         metrics=[
             MetricDef(name="值", table="api:energy", key="value", **changes)
@@ -112,11 +116,13 @@ def test_api_metric_rejects_a_second_time_window(changes):
     ("table", "key"), [("api:unknown", "value"), ("api:energy", "missing")]
 )
 def test_api_metric_rejects_undefined_source_or_field(table, key):
+    """验证 API 指标拒绝未定义的来源或字段。Args: table, key。"""
     body = api_template(metrics=[MetricDef(name="值", table=table, key=key)])
     assert not validate_template(body).is_valid
 
 
 async def test_api_samples_are_available_before_inserting_content():
+    """验证未插入正文节点时试算仍返回 API 样本结果。"""
     context = PreviewContext(
         api_template(), "2026-09", "UTC", api_data=api_snapshot(7)
     )
@@ -133,6 +139,7 @@ async def test_api_samples_are_available_before_inserting_content():
 
 
 async def test_api_source_is_not_silently_replaced_when_not_fetched():
+    """验证未获取 API 数据时指标显式报错而不静默替换。"""
     body = api_template(
         metrics=[MetricDef(name="值", table="api:energy", key="value")]
     )
@@ -144,6 +151,7 @@ async def test_api_source_is_not_silently_replaced_when_not_fetched():
 
 
 async def test_trial_fetches_api_after_ending_database_transaction(monkeypatch):
+    """验证试算在结束数据库事务后发起 API 读取。Args: monkeypatch。"""
     body = api_template()
     monkeypatch.setattr(
         template_preview,
@@ -155,6 +163,7 @@ async def test_trial_fetches_api_after_ending_database_transaction(monkeypatch):
         assert session.in_transaction()
 
         async def fetch(*_arguments):
+            """断言事务已结束并返回 API 快照。Args: _arguments。"""
             assert not session.in_transaction()
             return api_snapshot()
 
@@ -168,7 +177,7 @@ async def test_trial_fetches_api_after_ending_database_transaction(monkeypatch):
 
 
 async def test_trial_degrades_per_api_source(monkeypatch):
-    # ⚠ 一个来源连不上就整份试算 503 的话，台账指标、图表与表格一样都核对不了
+    """验证单个 API 来源失败时仅影响对应来源与指标。Args: monkeypatch。"""
     broken = ReportApiSource(
         code="broken",
         name="能管月度能耗",
@@ -190,6 +199,7 @@ async def test_trial_degrades_per_api_source(monkeypatch):
     )
 
     async def fetch(sources, *_arguments):
+        """模拟指定来源失败。Args: sources, _arguments。"""
         if sources[0].code == "broken":
             raise ReportInvalid("数据来源「能管月度能耗」：API 取数超时")
         return api_snapshot()
@@ -211,6 +221,7 @@ async def test_trial_degrades_per_api_source(monkeypatch):
 
 
 def precise_inline_context(value):
+    """构造带行内指标引用的试算上下文。Args: value。"""
     body = api_template(
         metrics=[
             MetricDef(
@@ -246,6 +257,7 @@ def precise_inline_context(value):
     "value", ["9007199254740993.125", "-9007199254740993.125", "0.125"]
 )
 async def test_direct_metric_reference_preserves_decimal_precision(value):
+    """验证直接引用指标时保留十进制小数精度。Args: value。"""
     context = precise_inline_context(value)
     async with AsyncSession() as session:
         result = await preview(session, context)
@@ -254,7 +266,7 @@ async def test_direct_metric_reference_preserves_decimal_precision(value):
 
 
 async def test_a_metric_ref_without_its_own_unit_uses_the_metric_unit():
-    # ⚠ 单位写在指标定义上、插入的节点自己没带单位：不回落的话正文只有裸数
+    """验证行内引用未指定单位时采用指标定义单位。"""
     context = precise_inline_context("25.5")
     context.template.metrics[0].unit = "℃"
     node = context.template.doc_json.content[0].content[1]
@@ -265,6 +277,7 @@ async def test_a_metric_ref_without_its_own_unit_uses_the_metric_unit():
 
 
 async def test_a_metric_ref_unit_of_its_own_wins_over_the_metric_unit():
+    """验证行内引用自带单位优先于指标定义单位。"""
     context = precise_inline_context("25.5")
     context.template.metrics[0].unit = "℃"
     async with AsyncSession() as session:
@@ -273,7 +286,7 @@ async def test_a_metric_ref_unit_of_its_own_wins_over_the_metric_unit():
 
 
 async def test_a_node_warning_names_the_node_instead_of_its_path():
-    # ⚠ content.0.content.1 这种内部路径用户对不上正文里的任何一处
+    """验证节点告警使用可读节点名称而非内部路径。"""
     context = precise_inline_context("25.5")
     context.api_errors["api:energy"] = "数据来源「能源接口」：API 取数超时"
     async with AsyncSession() as session:
@@ -284,7 +297,7 @@ async def test_a_node_warning_names_the_node_instead_of_its_path():
 
 
 async def test_two_nodes_with_the_same_label_warn_once():
-    # ⚠ 前端按提示原文做列表键：同一段里两处一样的数字报同一句，键就撞了
+    """验证相同文案的多个节点告警去重为一条。"""
     context = precise_inline_context("25.5")
     paragraph = context.template.doc_json.content[0]
     paragraph.content.append(paragraph.content[1].model_copy(deep=True))
@@ -296,6 +309,7 @@ async def test_two_nodes_with_the_same_label_warn_once():
 
 
 async def test_word_inline_paragraph_uses_exact_metric_value():
+    """验证导出的 Word 行内段落保留精确指标数值。"""
     context = precise_inline_context("9007199254740993.125")
     async with AsyncSession() as session:
         result = await preview(session, context)
@@ -312,6 +326,7 @@ async def test_word_inline_paragraph_uses_exact_metric_value():
 
 
 def typed_inline_context(kind, value):
+    """构造指定字段类型的行内与表格试算上下文。Args: kind, value。"""
     body = api_template(
         metrics=[
             MetricDef(
@@ -368,6 +383,7 @@ def typed_inline_context(kind, value):
     ],
 )
 async def test_direct_text_and_boolean_keep_their_type(kind, value, expected):
+    """验证文本与布尔字段保持类型。Args: kind, value, expected。"""
     context = typed_inline_context(kind, value)
     async with AsyncSession() as session:
         result = await preview(session, context)
@@ -382,6 +398,7 @@ async def test_direct_text_and_boolean_keep_their_type(kind, value, expected):
 async def test_word_paragraph_preserves_text_codes_and_boolean(
     kind, value, expected
 ):
+    """验证段落保留文本与布尔值。Args: kind, value, expected。"""
     context = typed_inline_context(kind, value)
     async with AsyncSession() as session:
         result = await preview(session, context)
@@ -399,6 +416,7 @@ async def test_word_paragraph_preserves_text_codes_and_boolean(
 
 @pytest.mark.parametrize("kind", ["text", "boolean"])
 def test_chart_rejects_non_numeric_api_fields(kind):
+    """验证图表校验拒绝非数值型 API 字段。Args: kind。"""
     context = typed_inline_context(kind, "00123" if kind == "text" else True)
     context.template.doc_json = DocumentNode(
         type="doc",
@@ -421,6 +439,7 @@ def test_chart_rejects_non_numeric_api_fields(kind):
 async def test_formula_result_type_controls_inline_presentation(
     expression, expected
 ):
+    """验证公式结果类型决定行内展示文本。Args: expression, expected。"""
     body = TemplateBody(
         name="公式",
         doc_json=DocumentNode(
@@ -444,6 +463,7 @@ async def test_formula_result_type_controls_inline_presentation(
 
 
 def list_template(wanted, count):
+    """构造逐项引用单行扁平列表字段的报告模板。Args: wanted, count。"""
     return TemplateBody(
         name="能管月报",
         api_sources=[wanted],
@@ -478,6 +498,7 @@ def list_template(wanted, count):
 
 
 async def test_flat_list_items_reach_the_word_document_one_by_one():
+    """验证扁平列表各项值逐一写入导出 Word 文档。"""
     values = ["1.2", "2.3", "2026年11月", "增长", "5.6", "6.7", "7.8"]
     columns = [
         {

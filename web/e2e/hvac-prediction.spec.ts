@@ -4,12 +4,21 @@ import { verifyModeCreation } from './hvac-mode-creation'
 import { verifyPublication } from './hvac-publication'
 import { previewOrigin, useRouteFixtures } from './routes'
 
+/**
+ * 读取必填环境变量，缺失时抛出错误。
+ * @param name 环境变量名称
+ */
 function required(name: string): string {
   const value = process.env[name]
   if (!value)
     throw new Error(`请通过 hvac_browser.py 启动隔离验收，缺少 ${name}`)
   return value
 }
+/**
+ * 配置测试页面并将平台接口请求代理至隔离后端。
+ * @param page 浏览器页面对象
+ * @param info 测试运行信息
+ */
 async function platformPage(page: Page, info: TestInfo) {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -31,6 +40,7 @@ async function platformPage(page: Page, info: TestInfo) {
 }
 
 for (const mode of ['shutdown', 'startup'] as const) {
+  /** 验证从新建入口创建仅关机或仅开机预测配置。 */
   test(`从新建入口设置${mode === 'shutdown' ? '仅关机' : '仅开机'}预测`, async ({
     page,
   }, info) => {
@@ -46,6 +56,7 @@ for (const mode of ['shutdown', 'startup'] as const) {
   })
 }
 
+/** 验证房间工况试算开机时刻、全停失标时长及发布绑定流程。 */
 test('从房间工况试算开机时刻与全停失标时长', async ({ page }, info) => {
   const { errors, unexpected } = await platformPage(page, info)
   const modelId = required('HVAC_BROWSER_MODEL_ID')
@@ -132,6 +143,7 @@ test('从房间工况试算开机时刻与全停失标时长', async ({ page }, 
   expect(unexpected).toEqual([])
 })
 
+/** 验证创建模型时绑定房间工作流后详情页展示本次运行与冻结版本。 */
 test('创建时选择房间工作流，详情展示该次运行与冻结版本', async ({
   page,
 }, info) => {

@@ -12,11 +12,11 @@ from lib.auth.edge_headers import IDENTITY_HEADERS
 from lib.errors import DependencyUnavailable, NotFound
 from platform_server.deps import get_container, require, require_service_key
 
-PUBLIC = frozenset(
+PUBLIC = frozenset(  # 公开请求允许透传的请求头
     ("content-type", "idempotency-key", *(h.lower() for h in IDENTITY_HEADERS))
 )
-SERVICE = frozenset({"content-type", "x-service-key"})
-INTERNAL = (
+SERVICE = frozenset({"content-type", "x-service-key"})  # 内部透传请求头
+INTERNAL = (  # 需核验服务密钥的内部路由定义
     ("/internal/v1/platform/llm-catalog", "GET"),
     ("/internal/v1/platform/llm-credentials/{provider_id}:token", "POST"),
 )
@@ -59,6 +59,7 @@ async def _forward(request: Request) -> Response:
 
 
 def _router() -> APIRouter:
+    """按公开契约与内部接口定义构造转接路由表。"""
     router = APIRouter(include_in_schema=False)
     for path, actions in _contract()["paths"].items():
         for method in actions:
@@ -85,6 +86,7 @@ def install_gateway(app: FastAPI) -> None:
     original = app.openapi
 
     def schema() -> dict[str, Any]:
+        """合并模型管理契约并校验不存在同名 schema 冲突。"""
         result = original()
         contract = _contract()
         result["paths"].update(contract["paths"])

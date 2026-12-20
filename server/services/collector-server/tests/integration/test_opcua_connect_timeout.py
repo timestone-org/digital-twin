@@ -1,4 +1,4 @@
-"""建连超时后，真实 asyncua 客户端留下的连接、后台任务与服务端会话都要回收。"""
+"""验证建连超时或取消后 OPC UA 客户端会正确回收连接、后台任务与服务端会话。"""
 
 import asyncio
 import os
@@ -15,15 +15,12 @@ from collector_server.apps.collect.drivers.base import (
 )
 from collector_server.apps.collect.drivers.opcua.driver import OpcuaDriver
 
-# 足够让卡住的 activate 之前的握手走完；超时必然落在 create_session 之后
-ACTIVATE_DEADLINE_S = 1.0
-# 整个用例的上限，只在回收卡死时才会用到
-PROBE_DEADLINE_S = 10.0
-# 回收预算：留够一次本机往返
-TEARDOWN_BUDGET_S = 2.0
-CLOSE_SESSION_SEEN = "close-session-seen"
+ACTIVATE_DEADLINE_S = 1.0  # 激活阶段建连超时时限（秒）
+PROBE_DEADLINE_S = 10.0  # 整体用例超时上限（秒）
+TEARDOWN_BUDGET_S = 2.0  # 回收预算时限（秒）
+CLOSE_SESSION_SEEN = "close-session-seen"  # 服务端关闭会话标记
 
-# 独立进程避免协议库标准地址空间初始化受父进程分支覆盖追踪影响。
+# 供独立服务端子进程执行的测试服务端脚本
 SERVER_SOURCE = f"""
 import asyncio
 import signal
@@ -65,6 +62,10 @@ class StuckActivation(Client):
     async def activate_session(
         self, *_args: object, **_kwargs: object
     ) -> object:
+        """在激活会话时标记启动事件并永久等待以模拟卡死。
+
+        Args: _args, _kwargs。
+        """
         if self.activation_started is not None:
             self.activation_started.set()
         await asyncio.Event().wait()
@@ -84,6 +85,10 @@ def _driver(
     """
 
     def factory(connection: DriverConnection) -> Client:
+        """构建带激活阶段阻塞行为的客户端实例。
+
+        Args: connection。
+        """
         client = StuckActivation(
             url=connection.endpoint, timeout=connection.timeouts.request_s
         )
@@ -110,7 +115,6 @@ async def _server(
         "-c",
         SERVER_SOURCE,
         endpoint,
-        # ⚠ 第三方服务器夹具不继承覆盖追踪；真实驱动仍在父进程收集分支覆盖。
         env={
             name: value
             for name, value in os.environ.items()
@@ -131,6 +135,10 @@ async def _server(
 async def test_a_timeout_after_create_session_stops_the_background_tasks(
     unused_tcp_port: int,
 ) -> None:
+    """验证创建会话后超时会停止客户端后台任务。
+
+    Args: unused_tcp_port。
+    """
     endpoint = f"opc.tcp://127.0.0.1:{unused_tcp_port}/connect-timeout"
     built: list[Client] = []
     made = _driver(
@@ -150,6 +158,10 @@ async def test_a_timeout_after_create_session_stops_the_background_tasks(
 async def test_a_timeout_after_create_session_tells_the_server_to_close_it(
     unused_tcp_port: int,
 ) -> None:
+    """验证创建会话后超时会通知服务端关闭该会话。
+
+    Args: unused_tcp_port。
+    """
     endpoint = f"opc.tcp://127.0.0.1:{unused_tcp_port}/connect-timeout"
     made = _driver(
         endpoint,
@@ -168,6 +180,10 @@ async def test_a_timeout_after_create_session_tells_the_server_to_close_it(
 async def test_cancellation_closes_the_server_session_and_background_tasks(
     unused_tcp_port: int,
 ) -> None:
+    """验证取消建连会同时关闭服务端会话与客户端后台任务。
+
+    Args: unused_tcp_port。
+    """
     endpoint = f"opc.tcp://127.0.0.1:{unused_tcp_port}/connect-cancel"
     built: list[Client] = []
     activation_started = asyncio.Event()
@@ -197,11 +213,19 @@ async def test_cancellation_closes_the_server_session_and_background_tasks(
 async def test_a_silent_listener_gets_its_socket_back_at_once(
     unused_tcp_port: int,
 ) -> None:
+    """验证对端静默无响应时建连超时会立即关闭底层套接字。
+
+    Args: unused_tcp_port。
+    """
     has_seen_eof = asyncio.Event()
 
     async def swallow(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        """读取至连接关闭后标记 EOF 事件并释放连接。
+
+        Args: reader, writer。
+        """
         await reader.read()
         has_seen_eof.set()
         writer.close()

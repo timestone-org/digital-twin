@@ -1,7 +1,4 @@
-/**
- * @fileoverview 知识库对话的回合门面：客户端工具、
- * 反问停下来等人、回填之后接着跑。内核的规矩由助手那份用例守，这里只验门面。
- */
+/** @fileoverview 验证知识库对话回合门面的工具调度、反问回填与帧解析行为。 */
 import { afterEach, describe, expect, it } from 'vitest'
 import { ASSISTANT_ASK_TOOL, type KnowledgeChatAdvanceIn } from '@dt/contracts'
 
@@ -13,12 +10,21 @@ import {
   type KnowledgeRunnerSink,
 } from '@/features/knowledgeChat/turnRunner'
 
+/**
+ * 构造 SSE 事件帧文本。
+ * @param name 事件名称
+ * @param body 事件载荷对象
+ */
 function frame(name: string, body: unknown): string {
   return `event: ${name}\ndata: ${JSON.stringify(body)}\n\n`
 }
 
-const DONE = frame('turn.done', { reply: '上限 65 ℃ [1]' })
+const DONE = frame('turn.done', { reply: '上限 65 ℃ [1]' }) // 回合结束事件帧。
 
+/**
+ * 构造反问工具请求事件帧。
+ * @param callId 工具调用标识
+ */
 function askFrame(callId = 'q1'): string {
   return frame('client_tool.request', {
     calls: [
@@ -37,6 +43,10 @@ function askFrame(callId = 'q1'): string {
   })
 }
 
+/**
+ * 创建按预设脚本逐轮返回事件帧的推进器及请求记录器。
+ * @param script 每轮返回的事件帧列表
+ */
 function advanceOf(script: string[][]): {
   advance: (
     sessionId: string,
@@ -45,6 +55,11 @@ function advanceOf(script: string[][]): {
   bodies: KnowledgeChatAdvanceIn[]
 } {
   const bodies: KnowledgeChatAdvanceIn[] = []
+  /**
+   * 按轮次输出预设事件帧并记录请求体。
+   * @param _sessionId 会话标识
+   * @param body 当前轮次推进请求体
+   */
   async function* advance(
     _sessionId: string,
     body: KnowledgeChatAdvanceIn,
@@ -59,6 +74,7 @@ function advanceOf(script: string[][]): {
   return { advance, bodies }
 }
 
+/** 创建用于收集回合回调结果的接收器。 */
 function sinkOf(): {
   sink: KnowledgeRunnerSink
   replies: string[]
@@ -88,9 +104,10 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
+/** 验证知识库对话回合门面的核心契约。 */
 describe('知识库对话的回合门面', () => {
+  /** 验证请求信封仅包含知识库允许的工具与字段。 */
   it('信封只携带工具能力，保留知识库专用请求形状', async () => {
-    // ⚠ 知识库那边的入参是 extra="forbid"：多一格 surface_kind 整个回合就是 400
     const { advance, bodies } = advanceOf([[DONE]])
     const { sink, replies } = sinkOf()
 
@@ -112,6 +129,7 @@ describe('知识库对话的回合门面', () => {
     expect(bodies[0]).not.toHaveProperty('user_images')
   })
 
+  /** 验证请求体不包含页面路径或 URL 信息。 */
   it('请求不携带页面或 URL 信息', async () => {
     window.history.replaceState(
       null,
@@ -127,6 +145,7 @@ describe('知识库对话的回合门面', () => {
     expect(JSON.stringify(bodies[0])).not.toContain('private')
   })
 
+  /** 验证反问工具等待用户响应后携回执继续推进。 */
   it('反问：停下来等人，用户选了就带着回执再推进一次', async () => {
     const { advance, bodies } = advanceOf([[askFrame()], [DONE]])
     const { sink, replies } = sinkOf()
@@ -153,8 +172,8 @@ describe('知识库对话的回合门面', () => {
     expect(bodies[1]).not.toHaveProperty('user_text')
   })
 
+  /** 验证未知客户端工具调用会返回明确错误回执。 */
   it('这一页没有工作面：模型要一个别的客户端工具时如实回失败', async () => {
-    // ⚠ 失败也要送回去，不送的话那次调用永远没有答复
     const { advance, bodies } = advanceOf([
       [
         frame('client_tool.request', {
@@ -175,8 +194,8 @@ describe('知识库对话的回合门面', () => {
     expect(result?.error).toContain('dashboard.save')
   })
 
+  /** 验证模型结束回复后不再自动发起后续轮次。 */
   it('模型收了嘴就结束，不代用户催', async () => {
-    // 知识库对话没有计划子系统：说完就是说完
     const { advance, bodies } = advanceOf([[DONE]])
     const { sink } = sinkOf()
 
@@ -185,6 +204,7 @@ describe('知识库对话的回合门面', () => {
     expect(bodies).toHaveLength(1)
   })
 
+  /** 验证往返次数达到上限时终止并报告错误。 */
   it('往返到顶就停下并如实说', async () => {
     setAskHandler(() =>
       Promise.resolve({ picked: [], free_text: null, is_cancelled: true }),
@@ -204,8 +224,8 @@ describe('知识库对话的回合门面', () => {
     expect(errors[0]).toContain(String(MAX_ROUNDS))
   })
 
+  /** 验证会话自动起名事件帧回调传递给页面。 */
   it('自动起名那一帧摊开交给页面', async () => {
-    // ⚠ 只有首轮会来这一帧：起过名的会话后端不再起
     const titled = frame('session_titled', {
       title: '冷却水运行参数',
       row_version: 2,
@@ -225,8 +245,8 @@ describe('知识库对话的回合门面', () => {
     expect(seen).toEqual([['冷却水运行参数', 2]])
   })
 
+  /** 验证空标题事件帧不会触发标题更新回调。 */
   it('标题为空的那一帧一律不改清单', async () => {
-    // ⚠ 拿空标题去改清单，那一行会变成一片空白——比「未命名」更难认
     const { advance } = advanceOf([
       [frame('session_titled', { title: '', row_version: 3 }), DONE],
     ])
@@ -244,8 +264,8 @@ describe('知识库对话的回合门面', () => {
     expect(seen).toEqual([])
   })
 
+  /** 验证非数字行版本回退为 0。 */
   it('行版本不是数字时退成 0，不写断言', async () => {
-    // ⚠ 这一帧来自后端，而给后端数据写 `as` 断言是被闸门拦的：逐格判类型
     const { advance } = advanceOf([
       [frame('session_titled', { title: '有标题', row_version: '2' }), DONE],
     ])
@@ -264,6 +284,7 @@ describe('知识库对话的回合门面', () => {
   })
 })
 
+/** 验证引用事件帧的解析与过滤行为。 */
 describe('引用那一帧', () => {
   const CITED = {
     marker: '①',
@@ -279,6 +300,7 @@ describe('引用那一帧', () => {
     figures: [],
   }
 
+  /** 验证有效引用列表透传给回调。 */
   it('摊开交给页面', async () => {
     const { advance } = advanceOf([
       [frame('citations', { items: [CITED] }), DONE],
@@ -300,8 +322,8 @@ describe('引用那一帧', () => {
     expect(cited).toEqual([[CITED]])
   })
 
+  /** 验证缺少必需字段的引用条目会被过滤。 */
   it('少一格必需字段的那条不要', async () => {
-    // ⚠ 只认必需的那几格：少一格就画不出那一行，而画一半比不画更难查
     const { advance } = advanceOf([
       [
         frame('citations', {
@@ -326,6 +348,7 @@ describe('引用那一帧', () => {
     expect(cited).toEqual([[CITED]])
   })
 
+  /** 验证非数组引用载荷被忽略。 */
   it('items 不是数组就当没有这一帧', async () => {
     const { advance } = advanceOf([
       [frame('citations', { items: '一堆' }), DONE],
@@ -346,8 +369,8 @@ describe('引用那一帧', () => {
     expect(cited).toEqual([])
   })
 
+  /** 验证无有效引用条目时不触发引用回调。 */
   it('一条都不合格时不叫回调', async () => {
-    // ⚠ 不叫：空数组会让时间线上多一张空引用卡片，而那看着像出了问题
     const { advance } = advanceOf([
       [frame('citations', { items: [{ marker: '②' }] }), DONE],
     ])

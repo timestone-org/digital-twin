@@ -1,4 +1,4 @@
-"""规则版本独立存储，旧模型读取端继续读取原有任务集合。"""
+"""规则版本模型定义，独立于训练模型版本存储。"""
 
 from sqlalchemy import (
     CheckConstraint,

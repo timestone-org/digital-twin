@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""可观测性闸：observability.md §2.2、§2.4、§4.2、§5。
-
-拼变量的 `event` 会让同一类事件有无数种写法，无法聚合也无法建告警；
-写进日志的密钥等于泄漏的密钥；而 liveness 查依赖是经典的自毁设计。
-"""
+"""校验日志事件名、脱敏字段、存活探针隔离与队列链路追踪约束。"""
 
 from __future__ import annotations
 
@@ -12,11 +8,10 @@ from pathlib import Path
 
 from _report import Violation, at, functions, main, parse, python_sources
 
-LOG_METHODS = frozenset(
+LOG_METHODS = frozenset(  # 需检查的日志方法名集合
     {"debug", "info", "warning", "warn", "error", "critical"}
 )
-# 日志会被复制到多处，写进去就删不掉了
-SENSITIVE = frozenset(
+SENSITIVE = frozenset(  # 禁止写入日志的敏感字段名集合
     {
         "password",
         "passwd",
@@ -41,18 +36,18 @@ SENSITIVE = frozenset(
         "ssn",
     }
 )
-# 请求体全文有长度上限，只记必要字段
+# 禁止整段写入日志的大体量字段集合
 BULK_FIELDS = frozenset({"body", "request_body", "response_body", "raw"})
+# 存活探针函数名集合
 LIVENESS_NAMES = frozenset({"health", "healthz", "liveness", "live"})
-# liveness 只回答「进程没死锁、没卡住」
-DEPENDENCY_HINTS = frozenset(
+DEPENDENCY_HINTS = frozenset(  # 依赖访问关键字集合
     {"session", "redis", "cache", "engine", "execute", "pool", "probe", "db"}
 )
-STREAM_WRITES = frozenset({"xadd", "publish", "lpush", "rpush"})
+STREAM_WRITES = frozenset({"xadd", "publish", "lpush", "rpush"})  # 队列投递方法
 
 
 def _log_calls(tree: ast.Module) -> list[ast.Call]:
-    """收集本模块里对日志器的调用。收窄到名字里带 log 的接收者，避免误伤。
+    """收集模块内对日志器对象的调用节点。
 
     Args: tree。
     """
@@ -73,7 +68,7 @@ def _log_calls(tree: ast.Module) -> list[ast.Call]:
 
 
 def check_event_is_a_literal() -> list[Violation]:
-    """`event` 必须是稳定字面量，不许拼接变量。"""
+    """校验日志事件名均为稳定字符串字面量。"""
     found: list[Violation] = []
     for path in python_sources():
         tree = parse(path)
@@ -96,7 +91,7 @@ def check_event_is_a_literal() -> list[Violation]:
 
 
 def check_no_secrets_in_logs() -> list[Violation]:
-    """密钥、PII 与请求体全文一律不进日志。"""
+    """校验日志调用未携带敏感信息或完整报文体字段。"""
     found: list[Violation] = []
     for path in python_sources():
         tree = parse(path)
@@ -108,6 +103,10 @@ def check_no_secrets_in_logs() -> list[Violation]:
 
 
 def _sensitive_fields(path: Path, call: ast.Call) -> list[Violation]:
+    """检查单次日志调用的关键字参数是否包含敏感或大体量字段。
+
+    Args: path, call。
+    """
     found: list[Violation] = []
     for keyword in call.keywords:
         name = (keyword.arg or "").lower()
@@ -131,7 +130,7 @@ def _sensitive_fields(path: Path, call: ast.Call) -> list[Violation]:
 
 
 def check_liveness_touches_nothing() -> list[Violation]:
-    """⚠ liveness 查依赖会让依赖抖动引发全副本重启风暴。"""
+    """校验存活探针未访问任何外部依赖。"""
     found: list[Violation] = []
     for path in python_sources():
         tree = parse(path)
@@ -145,6 +144,10 @@ def check_liveness_touches_nothing() -> list[Violation]:
 
 
 def _dependency_reads(path: Path, node: ast.AST) -> list[Violation]:
+    """检查探针函数内是否包含异步等待或外部依赖访问。
+
+    Args: path, node。
+    """
     hits: set[str] = set()
     for child in ast.walk(node):
         if isinstance(child, ast.Await):
@@ -169,7 +172,7 @@ def _dependency_reads(path: Path, node: ast.AST) -> list[Violation]:
 
 
 def check_queue_envelope_carries_traceparent() -> list[Violation]:
-    """⚠ 队列不会自动传播 trace：信封里漏了 traceparent，链路在异步处齐断。"""
+    """校验投递队列消息的函数均携带 traceparent 上下文。"""
     found: list[Violation] = []
     for path in python_sources():
         tree = parse(path)
@@ -191,6 +194,10 @@ def check_queue_envelope_carries_traceparent() -> list[Violation]:
 
 
 def _writes_to_stream(node: ast.AST) -> bool:
+    """判断函数体内是否调用了消息队列投递接口。
+
+    Args: node。
+    """
     for child in ast.walk(node):
         if not isinstance(child, ast.Call):
             continue
@@ -200,7 +207,7 @@ def _writes_to_stream(node: ast.AST) -> bool:
     return False
 
 
-CHECKS = (
+CHECKS = (  # 本门禁启用的全部检查项
     check_event_is_a_literal,
     check_no_secrets_in_logs,
     check_liveness_touches_nothing,

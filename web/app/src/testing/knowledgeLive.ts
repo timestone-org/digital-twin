@@ -1,7 +1,8 @@
 /** @fileoverview 采集接口的完整测试形状。 */
 import type { CollectPoint, CollectSource } from '@dt/contracts'
 import type { LivePoint } from '@/features/knowledgeChat/liveTools'
-export const SOURCE_ID = '00000000-0000-4000-8000-000000000001'
+export const SOURCE_ID = '00000000-0000-4000-8000-000000000001' // 测试采集源 ID
+// 测试采集点位夹具
 export const POINT: CollectPoint = {
   id: '00000000-0000-4000-8000-000000000002',
   source_id: SOURCE_ID,
@@ -20,6 +21,7 @@ export const POINT: CollectPoint = {
   created_at: '2026-09-10T00:00:00Z',
   updated_at: '2026-09-10T00:00:00Z',
 }
+// 测试采集源夹具
 export const SOURCE: CollectSource = {
   id: SOURCE_ID,
   name: '一号机',
@@ -46,6 +48,7 @@ export const SOURCE: CollectSource = {
   created_at: '2026-09-10T00:00:00Z',
   updated_at: '2026-09-10T00:00:00Z',
 }
+// 测试实时点位引用夹具
 export const LIVE_POINT: LivePoint = {
   kind: 'collect.live.v1',
   node_key: POINT.node_key,
@@ -55,4 +58,4 @@ export const LIVE_POINT: LivePoint = {
   source_protocol: SOURCE.protocol,
   unit: POINT.unit,
 }
-export const POINT_PAGE = { items: [POINT], total: 1, page: 1, size: 200 }
+export const POINT_PAGE = { items: [POINT], total: 1, page: 1, size: 200 } // 测试点位分页结果夹具

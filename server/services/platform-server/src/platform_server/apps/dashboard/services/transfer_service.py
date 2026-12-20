@@ -1,4 +1,4 @@
-"""大屏复制、导出与导入的事务边界，见 docs/DASHBOARD_DESIGN.md。"""
+"""提供大屏导出、导入与复制功能。"""
 
 import uuid
 from collections.abc import Mapping, Sequence
@@ -74,16 +74,13 @@ from platform_server.apps.dashboard.services.validation import (
 
 _logger = get_logger("platform.dashboard.transfer")
 
-# 与 schemas/common.py 的 `Label` 上限同口径
-MAX_NAME_LENGTH = 64
-# 唯一一条「登记但不拦」的校验问题：指向本部署没有的点位的绑定照常入库，
-# 静默丢掉它们会让用户以为导进来的是一张能用的屏
-TOLERATED_ISSUE_CODE = "point_not_found"
+MAX_NAME_LENGTH = 64  # 大屏名称最大长度
+TOLERATED_ISSUE_CODE = "point_not_found"  # 导入时允许记录但不阻断的校验问题码
 
 
 @dataclass(frozen=True)
 class PlannedBinding:
-    """导入计划里的一条绑定。`field_path` 决定错误指到包的哪一处。"""
+    """表示导入计划中的一条绑定定义。"""
 
     binding_id: uuid.UUID
     entry: ExportBindingIn
@@ -92,7 +89,7 @@ class PlannedBinding:
 
 @dataclass(frozen=True)
 class PlannedNode:
-    """导入计划里的一个节点，id 与父 id 都已经发好。"""
+    """表示导入计划中的一个节点及其绑定定义。"""
 
     node_id: uuid.UUID
     parent_id: uuid.UUID | None
@@ -107,11 +104,10 @@ async def export_dashboard(
     dashboard_id: uuid.UUID,
     options: ExportOptions | None = None,
 ) -> DashboardExportOut:
-    """导出大屏文档。
+    """导出指定大屏的完整配置文档。
 
     Args: session, dashboard_id, options。
     """
-
     dashboard = await require_dashboard(session, dashboard_id)
     state = await load_state(session, dashboard.id)
     keys = derived_client_keys(state.nodes)
@@ -149,7 +145,10 @@ async def import_dashboard(
     *,
     context: ValidationContext,
 ) -> DashboardImportOut:
-    """将一份包导入新屏或覆盖指定屏。Args: session, payload, context。"""
+    """将大屏文档导入为新大屏或覆盖指定大屏。
+
+    Args: session, payload, context。
+    """
     project = await require_project(
         session, payload.project_id, lock="key_share"
     )
@@ -203,7 +202,7 @@ async def duplicate_dashboard(
     payload: DuplicateDashboardIn,
     context: ValidationContext,
 ) -> DashboardOut:
-    """复制一张大屏。缺省落回源项目，缺省名是源名加后缀。
+    """复制指定大屏到目标项目。
 
     Args: session, dashboard_id, payload, context。
     """
@@ -229,13 +228,16 @@ async def duplicate_dashboard(
 
 
 def copy_name(name: str) -> str:
-    """截断源名并拼接副本后缀。Args: name。"""
+    """生成带副本后缀且不超过长度上限的大屏名称。
+
+    Args: name。
+    """
     room = MAX_NAME_LENGTH - len(COPY_NAME_SUFFIX)
     return f"{name[:room]}{COPY_NAME_SUFFIX}"
 
 
 def plan_import(payload: DashboardExportIn) -> list[PlannedNode]:
-    """给包里每个节点与绑定发一套新 id，并把 `parent_key` 解成 `parent_id`。
+    """为导入文档中的节点和绑定分配标识并建立父子关系。
 
     Args: payload。
     """
@@ -253,7 +255,10 @@ def plan_import(payload: DashboardExportIn) -> list[PlannedNode]:
 
 
 def in_parent_first_order(planned: Sequence[PlannedNode]) -> list[PlannedNode]:
-    """按父在子前排序，无法排序的残余按原序追加。Args: planned。"""
+    """按父节点优先顺序排列导入节点。
+
+    Args: planned。
+    """
     ordered: list[PlannedNode] = []
     placed: set[uuid.UUID] = set()
     pending = list(planned)
@@ -273,7 +278,7 @@ def in_parent_first_order(planned: Sequence[PlannedNode]) -> list[PlannedNode]:
 
 
 def node_drafts(planned: Sequence[PlannedNode]) -> list[NodeDraft]:
-    """导入计划的节点校验形态。
+    """将导入计划转换为节点校验草稿列表。
 
     Args: planned。
     """
@@ -290,7 +295,7 @@ def node_drafts(planned: Sequence[PlannedNode]) -> list[NodeDraft]:
 
 
 def binding_drafts(planned: Sequence[PlannedNode]) -> list[BindingDraft]:
-    """导入计划的绑定校验形态。
+    """将导入计划转换为绑定校验草稿列表。
 
     Args: planned。
     """
@@ -313,10 +318,8 @@ def binding_drafts(planned: Sequence[PlannedNode]) -> list[BindingDraft]:
 
 
 def point_key_of(entry: ExportBindingIn) -> str:
-    """这条绑定指向的点位身份，指不到就是空串。
+    """获取导入绑定所引用的点位标识。
 
-    ⚠ 与 `binding_rules` 的取法同口径：`archive` 的点位写在取数说明里，
-    只看 `node_key` 会把历史绑定报成「没指点位」。
     Args: entry。
     """
     if entry.source_kind == "archive":
@@ -326,7 +329,7 @@ def point_key_of(entry: ExportBindingIn) -> str:
 
 
 def _claim_node_ids(nodes: Sequence[ExportNodeIn]) -> dict[str, uuid.UUID]:
-    """包里每个 `client_key` 领一个新节点 id；键在包里撞了即拒。
+    """为导入节点分配唯一标识，键重复时抛出异常。
 
     Args: nodes。
     """
@@ -350,6 +353,10 @@ def _claim_node_ids(nodes: Sequence[ExportNodeIn]) -> dict[str, uuid.UUID]:
 def _parent_id(
     entry: ExportNodeIn, node_ids: Mapping[str, uuid.UUID], field_path: str
 ) -> uuid.UUID | None:
+    """解析导入节点对应的父节点标识。
+
+    Args: entry, node_ids, field_path。
+    """
     if entry.parent_key is None:
         return None
     parent = node_ids.get(entry.parent_key)
@@ -370,6 +377,10 @@ def _parent_id(
 def _plan_bindings(
     entry: ExportNodeIn, field_path: str
 ) -> list[PlannedBinding]:
+    """为单个节点生成导入绑定计划列表。
+
+    Args: entry, field_path。
+    """
     return [
         PlannedBinding(
             binding_id=uuid7(),
@@ -386,7 +397,7 @@ async def _overwrite_target(
     project_id: uuid.UUID,
     target_dashboard_id: uuid.UUID | None,
 ) -> Dashboard | None:
-    """要覆盖的大屏；没给目标就是新建。目标不在这个项目下即 409。
+    """获取待覆盖的目标大屏，归属不匹配时抛出异常。
 
     Args: session, project_id, target_dashboard_id。
     """
@@ -406,7 +417,7 @@ async def _prepare_dashboard(
     target: Dashboard | None,
     name: str | None,
 ) -> Dashboard:
-    """备好要写入的大屏：给了目标就清空它的树，否则新建一张。
+    """准备待写入的新大屏或清空待覆盖大屏的现有节点。
 
     Args: session, project_id, payload, target, name。
     """
@@ -415,7 +426,6 @@ async def _prepare_dashboard(
         dashboard = Dashboard(project_id=project_id, name=name or payload.name)
         dashboard_crud.add(session, dashboard)
     else:
-        # 覆盖保留目标的 id 与名字：换名字是另一件事，得显式给 new_name
         dashboard.name = name or dashboard.name
         await _clear_nodes(session, dashboard.id)
         bump_version(dashboard)
@@ -425,7 +435,7 @@ async def _prepare_dashboard(
 
 
 def _apply_document(dashboard: Dashboard, payload: DashboardExportIn) -> None:
-    """把文档里的配置盖到大屏上。名字与项目归属不在文档里。
+    """将导入文档的基础配置写入大屏对象。
 
     Args: dashboard, payload。
     """
@@ -438,10 +448,8 @@ def _apply_document(dashboard: Dashboard, payload: DashboardExportIn) -> None:
 
 
 async def _clear_nodes(session: AsyncSession, dashboard_id: uuid.UUID) -> None:
-    """清掉一张大屏现有的节点，绑定随级联外键一起走。
+    """删除指定大屏下的现有节点。
 
-    ⚠ 必须先落盘再插新节点：`(dashboard_id, client_key)` 上有唯一约束，同一次
-    flush 里旧行还在，重名的新节点当场撞键。
     Args: session, dashboard_id。
     """
     existing = await node_crud.list_by_dashboard(session, dashboard_id)
@@ -455,10 +463,8 @@ async def _write(
     dashboard: Dashboard,
     planned: Sequence[PlannedNode],
 ) -> None:
-    """写节点再写绑定。
+    """将导入计划中的节点和绑定写入大屏。
 
-    ⚠ 节点必须先落盘：`dashboard_nodes` 的自引用外键让 SQLAlchemy 的表排序
-    失效，同一次 flush 里绑定会抢在节点前面插，当场撞外键。
     Args: session, dashboard, planned。
     """
     for item in in_parent_first_order(planned):
@@ -476,6 +482,10 @@ async def _write(
 def _write_bindings(
     session: AsyncSession, *, planned: Sequence[PlannedNode]
 ) -> None:
+    """将导入计划中的所有绑定写入数据库。
+
+    Args: session, planned。
+    """
     for item in planned:
         for binding in item.bindings:
             binding_crud.add(
@@ -489,6 +499,10 @@ def _write_bindings(
 
 
 def _node_values(item: PlannedNode) -> dict[str, Any]:
+    """提取导入节点的持久化字段字典。
+
+    Args: item。
+    """
     return {
         "parent_id": item.parent_id,
         "client_key": item.entry.client_key,
@@ -504,6 +518,10 @@ def _node_values(item: PlannedNode) -> dict[str, Any]:
 
 
 def _binding_values(entry: ExportBindingIn) -> dict[str, Any]:
+    """提取导入绑定的持久化字段字典。
+
+    Args: entry。
+    """
     return {
         "field_key": entry.field_key,
         "source_kind": entry.source_kind,
@@ -518,7 +536,10 @@ def _binding_values(entry: ExportBindingIn) -> dict[str, Any]:
 async def _import_warnings(
     planned: Sequence[PlannedNode], *, context: ValidationContext
 ) -> tuple[list[UnresolvedBindingOut], list[ComputedBindingWarningOut]]:
-    """导入报告缺点位或派生输入问题，并拒绝其余校验问题。"""
+    """校验导入计划并收集可容忍的未解析点位与计算绑定告警。
+
+    Args: planned, context。
+    """
     issues = await collect_issues(
         nodes=node_drafts(planned),
         bindings=binding_drafts(planned),
@@ -555,13 +576,20 @@ async def _import_warnings(
 
 
 def _owner_path(field: str) -> str:
-    # 校验问题指到 `<绑定路径>.<字段名>`，去掉末段就回到那条绑定
+    """提取校验问题字段路径所属的绑定路径。
+
+    Args: field。
+    """
     return field.rsplit(".", maxsplit=1)[0]
 
 
 def _to_unresolved(
     binding: PlannedBinding, reason: str
 ) -> UnresolvedBindingOut:
+    """将绑定计划与原因码转换为未解析绑定响应对象。
+
+    Args: binding, reason。
+    """
     return UnresolvedBindingOut(
         node_key=point_key_of(binding.entry),
         field_key=binding.entry.field_key,
@@ -575,6 +603,10 @@ def _with_unresolved(
     unresolved: Sequence[UnresolvedBindingOut],
     computed: Sequence[ComputedBindingWarningOut],
 ) -> DashboardImportOut:
+    """将未解析绑定与计算绑定告警附加大屏响应对象。
+
+    Args: presented, unresolved, computed。
+    """
     return DashboardImportOut(
         **presented.model_dump(),
         unresolved_bindings=list(unresolved),

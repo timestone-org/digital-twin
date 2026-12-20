@@ -10,6 +10,7 @@ import * as reportsApi from '@/api/reports'
 import NewProjectDialog from '@/pages/Home/components/NewProjectDialog.vue'
 import CreateTemplateDialog from '@/pages/Reports/Templates/components/CreateTemplateDialog.vue'
 
+// 测试用报告模板夹具
 const SAMPLE_TEMPLATE: ReportTemplate = {
   id: 'tpl-1',
   code: 'daily_ops',
@@ -30,7 +31,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证弹窗在请求进行期间的防关闭与防重复提交守卫。 */
 describe('Tier-2 弹窗在途防关闭与防重提交守卫', () => {
+  /** 验证新建项目弹窗加载期间阻止关闭且空闲后恢复关闭。 */
   it('NewProjectDialog 在 loading=true 时忽略 DtModal 的关闭事件，空闲后恢复关闭', async () => {
     const wrapper = mount(NewProjectDialog, {
       props: { open: true, loading: true },
@@ -51,6 +54,7 @@ describe('Tier-2 弹窗在途防关闭与防重提交守卫', () => {
     wrapper.unmount()
   })
 
+  /** 验证创建模板弹窗保存期间阻止关闭和重复提交。 */
   it('CreateTemplateDialog 在保存请求在途时忽略关闭事件并阻止重复提交', async () => {
     const gate: { release: (() => void) | null } = { release: null }
     const createSpy = vi.spyOn(reportsApi, 'createReport').mockImplementation(

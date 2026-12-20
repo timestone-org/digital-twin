@@ -1,4 +1,4 @@
-"""锁住令牌校验的拒绝路径：算法混淆、签名不符、类型不符、过期、密钥轮换。"""
+"""验证令牌签发与校验契约：算法混淆、签名不符、类型不符、过期与密钥轮换。"""
 
 from datetime import timedelta
 
@@ -8,20 +8,20 @@ import pytest
 from lib.auth import JwtCodec, TokenError
 from lib.utils.timeutils import utcnow
 
-SECRET = "unit-test-secret-0123456789abcdef-extra-bytes"
-OTHER = "unit-test-other-0123456789abcdef-extra-bytes"
-# ⚠ pyjwt 的过期判定读的是真实时钟，签发时刻只能注入、校验时刻不能。
-# 正例因此必须用「此刻 + 长有效期」，反例才用固定的过去时刻。
-NOW = utcnow()
-LONG_TTL_S = 3600
+SECRET = "unit-test-secret-0123456789abcdef-extra-bytes"  # 测试用主签名密钥
+OTHER = "unit-test-other-0123456789abcdef-extra-bytes"  # 测试用备用或外部密钥
+NOW = utcnow()  # 当前基准时刻
+LONG_TTL_S = 3600  # 正例令牌有效期（秒）
 
 
 def make_codec(*, previous: str | None = None) -> JwtCodec:
+    """构造带可选轮换旧密钥的令牌编解码器。Args: previous。"""
     keys = (SECRET,) if previous is None else (SECRET, previous)
     return JwtCodec(signing_key=SECRET, verification_keys=keys, issuer="auth")
 
 
 def test_issued_token_decodes_back_to_its_claims() -> None:
+    """验证签发的令牌能正确解码回原始声明。"""
     codec = make_codec()
     token, claims = codec.issue(
         subject="u1", token_type="access", ttl_s=LONG_TTL_S, now=NOW
@@ -35,6 +35,7 @@ def test_issued_token_decodes_back_to_its_claims() -> None:
 
 
 def test_token_signed_with_another_key_is_rejected() -> None:
+    """验证使用其他密钥签名的令牌会被拒绝。"""
     foreign = JwtCodec(
         signing_key=OTHER, verification_keys=(OTHER,), issuer="auth"
     )
@@ -46,6 +47,7 @@ def test_token_signed_with_another_key_is_rejected() -> None:
 
 
 def test_alg_none_token_is_rejected() -> None:
+    """验证使用 none 算法的伪造令牌会被拒绝。"""
     payload = {
         "sub": "u1",
         "jti": "j1",
@@ -60,6 +62,7 @@ def test_alg_none_token_is_rejected() -> None:
 
 
 def test_refresh_token_is_not_accepted_as_access_token() -> None:
+    """验证刷新令牌不能作为访问令牌通过校验。"""
     codec = make_codec()
     token, _ = codec.issue(
         subject="u1", token_type="refresh", ttl_s=LONG_TTL_S, now=NOW
@@ -69,6 +72,7 @@ def test_refresh_token_is_not_accepted_as_access_token() -> None:
 
 
 def test_expired_token_is_rejected() -> None:
+    """验证已过期的令牌会被拒绝。"""
     codec = make_codec()
     stale = NOW - timedelta(hours=2)
     token, _ = codec.issue(
@@ -79,6 +83,7 @@ def test_expired_token_is_rejected() -> None:
 
 
 def test_token_from_previous_key_still_verifies_during_rotation() -> None:
+    """验证密钥轮换期间旧密钥签发的有效令牌仍可通过校验。"""
     old = JwtCodec(signing_key=OTHER, verification_keys=(OTHER,), issuer="auth")
     token, _ = old.issue(
         subject="u1", token_type="access", ttl_s=LONG_TTL_S, now=NOW
@@ -88,6 +93,7 @@ def test_token_from_previous_key_still_verifies_during_rotation() -> None:
 
 
 def test_token_from_another_issuer_is_rejected() -> None:
+    """验证签发方不匹配的令牌会被拒绝。"""
     foreign = JwtCodec(
         signing_key=SECRET, verification_keys=(SECRET,), issuer="other"
     )
@@ -99,6 +105,7 @@ def test_token_from_another_issuer_is_rejected() -> None:
 
 
 def test_token_missing_required_claim_is_rejected() -> None:
+    """验证缺少必需声明字段的令牌会被拒绝。"""
     incomplete = pyjwt.encode(
         {
             "sub": "u1",
@@ -115,6 +122,7 @@ def test_token_missing_required_claim_is_rejected() -> None:
 
 
 def test_extra_claims_survive_the_roundtrip() -> None:
+    """验证附加声明在令牌签发和解码往返后完整保留。"""
     codec = make_codec()
     token, _ = codec.issue(
         subject="u1",
@@ -127,14 +135,7 @@ def test_extra_claims_survive_the_roundtrip() -> None:
 
 
 def test_an_empty_rotation_key_is_not_a_key() -> None:
-    """⚠ 轮换那一格没配时是**空串**，而空串不是密钥——把它当密钥交给 pyjwt，
-    回来的是 `InvalidKeyError`，它**不是** `InvalidTokenError` 的子类，于是从
-    `decode` 里逃出去成了 500。
-
-    实测过一次：令牌一过期，主密钥先抛「已过期」（这一档是接住的），接着轮到
-    那个空串——整站的 `auth_request` 于是回 500 而不是 401，用户看到的是「站
-    坏了」而不是「请重新登录」。
-    """
+    """验证空字符串轮换密钥不会干扰过期令牌收敛为 TokenError。"""
     codec = make_codec(previous="")
     token, _ = codec.issue(
         subject="u1",
@@ -148,7 +149,7 @@ def test_an_empty_rotation_key_is_not_a_key() -> None:
 
 
 def test_an_empty_rotation_key_still_verifies_a_good_token() -> None:
-    """⚠ 丢掉空串不许把好令牌一起丢掉：主密钥仍旧要认。"""
+    """验证配置空字符串轮换密钥时有效令牌仍可通过主密钥校验。"""
     codec = make_codec(previous="")
     token, _ = codec.issue(
         subject="u1", token_type="access", ttl_s=LONG_TTL_S, now=NOW
@@ -158,8 +159,7 @@ def test_an_empty_rotation_key_still_verifies_a_good_token() -> None:
 
 
 def test_a_codec_with_no_usable_key_refuses_instead_of_crashing() -> None:
-    """⚠ 一把可用的密钥都没有时要抛 TokenError，不许把空串交给 pyjwt：
-    那条路上回来的异常没人接，最后变成 500。"""
+    """验证无可用密钥时解码器会抛出 TokenError 拒绝请求。"""
     codec = JwtCodec(signing_key="", verification_keys=("",), issuer="auth")
 
     with pytest.raises(TokenError):

@@ -1,4 +1,4 @@
-"""三维特效插件包的清单 Schema、配置字段目录与 HTTP 出参模型。"""
+"""定义三维特效插件包的清单与接口数据模型。"""
 
 import uuid
 from typing import Annotated, Any, Literal
@@ -19,12 +19,12 @@ from platform_server.apps.assets.schemas.effect import (
     Vec3,
 )
 
-PLUGIN_API_VERSION = 1
-MAX_PLUGIN_TAGS = 12
-MAX_TAG_LEN = 32
-MAX_PLUGIN_FIELDS = 64
-MAX_PLUGIN_GROUPS = 16
-MAX_PLUGIN_PRESETS = 32
+PLUGIN_API_VERSION = 1  # 插件接口协议版本
+MAX_PLUGIN_TAGS = 12  # 插件最大标签数量
+MAX_TAG_LEN = 32  # 单个标签最大长度
+MAX_PLUGIN_FIELDS = 64  # 配置字段最大数量
+MAX_PLUGIN_GROUPS = 16  # 配置分组最大数量
+MAX_PLUGIN_PRESETS = 32  # 内置预设最大数量
 
 PluginCategory = Literal[
     "fluid",
@@ -143,6 +143,7 @@ class ConfigFieldSpec(InputModel):
 
     @model_validator(mode="after")
     def _validate_nested(self) -> "ConfigFieldSpec":
+        """校验字段选项、子字段及数值上下界约束。"""
         if self.type == "select" and len(self.options) == 0:
             raise ValueError(
                 f"字段 {self.key} 为 select 类型时必须提供 options"
@@ -182,6 +183,7 @@ class ConfigSchemaSpec(InputModel):
 
     @model_validator(mode="after")
     def _ensure_unique_keys(self) -> "ConfigSchemaSpec":
+        """校验配置分组和字段标识无重复项。"""
         _unique([g.key for g in self.groups], "配置分组")
         _unique([f.key for f in self.fields], "配置字段")
         return self
@@ -292,6 +294,7 @@ class EffectPluginManifestIn(InputModel):
 
     @model_validator(mode="after")
     def _validate_manifest(self) -> "EffectPluginManifestIn":
+        """校验清单标识唯一性、标签长度及有限数值约束。"""
         _unique([v.key for v in self.variables], "变量")
         _unique([p.key for p in self.presets], "预设")
         for tag in self.tags:
@@ -302,6 +305,10 @@ class EffectPluginManifestIn(InputModel):
 
 
 def _unique(keys: list[str], label: str) -> None:
+    """校验标识列表无重复项。
+
+    Args: keys, label。
+    """
     seen: set[str] = set()
     for item in keys:
         if item in seen:
@@ -387,8 +394,8 @@ class EffectPluginListOut(OutputModel):
     esm_enabled: bool
 
 
-MAX_IMPORT_BASE64_LEN = 7_200_000
-MAX_THUMBNAIL_DATA_URL_LEN = 1_000_000
+MAX_IMPORT_BASE64_LEN = 7_200_000  # 导入包 Base64 最大长度
+MAX_THUMBNAIL_DATA_URL_LEN = 1_000_000  # 封面 Data URL 最大长度
 
 
 class EffectPluginThumbnailIn(InputModel):
@@ -405,7 +412,7 @@ class EffectPluginThumbnailIn(InputModel):
 
 
 class EffectPluginImportIn(InputModel):
-    """导入特效插件包的 JSON 入参（免 multipart 依赖）。"""
+    """表示导入特效插件包的请求模型。"""
 
     model_config = ConfigDict(
         extra="forbid",

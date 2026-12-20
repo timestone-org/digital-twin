@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 覆盖式设置角色权限。
- * ⚠ 这是整套 RBAC 的提权入口：后端会挡「授予超过自身」与「被改角色当前的
- * 码集超过操作者」。前端只把拒绝原因原样显示，不自己判——两处判定必然漂移。
+ * @fileoverview 角色权限配置弹窗，用于覆盖式设置指定角色的权限码。
  */
 import { ref, watch } from 'vue'
 import type { RoleSummary } from '@dt/contracts'
@@ -29,18 +27,16 @@ watch(
     selected.value = new Set(role.permissions)
     void catalog.ensure()
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
-  // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
+/** 提交所选权限码以更新角色权限。 */
 async function onSubmit(): Promise<void> {
   const role = props.role
   if (!role || busy.value || !catalog.ready.value) return
   busy.value = true
   error.value = null
   try {
-    // ⚠ 排序：Set 的迭代序是插入序，同一集合会因勾选顺序给出不同数组
     await admin.setRolePermissions(role.id, [...selected.value].sort())
     emit('saved', '角色权限已更新')
     emit('close')

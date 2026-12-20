@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 列的账：列去哪了、多出来的是谁造的（规格 §4.3 的 `columns` 块）。
- *
- * ⚠ 两组名单默认折叠：`one_hot` 与 `lag_feature` 一次能造出几十个列名，铺开会把
- * 这一区顶到半屏高，而下面几区才是这一步真正的结论。
- * ⚠ `reason` 照实印、一个字不改写：它是后端把参数与实际取值算完之后的那句话，
- * 前端改写等于把「在 5 行训练行上打分」说成别的。
- */
+/** @fileoverview 展示步骤的列增删名单、类型变更明细与说明信息。 */
 import { DtNotice, DtTooltip } from '@dt/ui'
 import { computed } from 'vue'
 
@@ -24,8 +17,7 @@ import { columnsOf } from '../scripts/reportBlocks'
 
 const props = defineProps<{ block: ReportBlock }>()
 
-/** 名单短到这个数以内就摊开：折起来反而多一次点击。 */
-const OPEN_UNDER = 8
+const OPEN_UNDER = 8 // 列表默认展开的列数上限
 
 const change = computed(() => columnsOf(props.block.payload))
 const notices = computed(() => noticesOf(props.block.payload))
@@ -33,6 +25,7 @@ const degraded = computed(() => degradedReasonOf(props.block.payload))
 const dtypes = computed(() => dtypesOf(change.value.dtypeBefore))
 const summary = computed(() => columnsSummary(change.value, dtypes.value))
 
+/** 列名折叠分组的展示结构。 */
 interface NameList {
   readonly kind: string
   readonly label: string
@@ -41,6 +34,13 @@ interface NameList {
   readonly cut: string
 }
 
+/**
+ * 构造列名折叠分组的展示数据。
+ * @param kind 分组标识
+ * @param label 分组名称
+ * @param names 展示的列名集合
+ * @param total 列的总数，未知时为空
+ */
 function listOf(
   kind: string,
   label: string,
@@ -184,9 +184,6 @@ const dtypeCut = computed(() =>
     }
   }
 
-  // 长中文列名统一口径：12rem 省略号，全名走 DtTooltip（规格 §7 末）
-  // ⚠ 省略号必须落在里面这层：DtTooltip 的根是 inline-flex，文字在它上面是匿名
-  // 弹性项，`text-overflow` 管不着
   &__name {
     max-width: 12rem;
     min-width: 0;
@@ -215,7 +212,6 @@ const dtypeCut = computed(() =>
     font-size: var(--ctl-hint-fs-sm);
   }
 
-  // 图下那一行结论是给所有人的，不是 sr-only（规格 §2-P6）
   &__read {
     margin: 0;
     color: var(--text-primary);

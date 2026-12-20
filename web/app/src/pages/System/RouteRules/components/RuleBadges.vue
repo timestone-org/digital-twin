@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 规则的状态标签组（启停 + 内置），表格与卡片共用。
- * `emphasis` 只放大主状态那一枚：一张卡最多一枚 md 标签。
+ * @fileoverview 路由规则状态标签组组件，展示启用状态与内置标识。
  */
 import type { RouteRule } from '@dt/contracts'
 import { DtTag } from '@dt/ui'

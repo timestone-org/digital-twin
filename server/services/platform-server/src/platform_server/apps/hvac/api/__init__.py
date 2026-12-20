@@ -1,4 +1,4 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""汇总导出 HVAC 模块的全部 HTTP 路由。"""
 
 from fastapi import APIRouter
 
@@ -14,7 +14,7 @@ from platform_server.apps.hvac.api import (
     workshops,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # HVAC 路由集合
     workshops.router,
     rooms.router,
     ac_units.router,

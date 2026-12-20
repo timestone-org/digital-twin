@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { applyPartEffectPreset } from '@/pages/TwinEditor/scripts/partEffectPresets'
 
+/** 验证应用状态效果预设时仅更新外观字段且不修改原规则与触发条件。 */
 describe('状态效果预设', () => {
   const paused: TwinPartEffect = {
     ...DEFAULT_PART_EFFECT,
@@ -13,6 +14,7 @@ describe('状态效果预设', () => {
     threshold: 30,
   }
 
+  /** 验证应用指定预设时仅覆盖外观属性并保留暂停与触发规则。 */
   it.each([
     [
       'running',
@@ -61,6 +63,7 @@ describe('状态效果预设', () => {
     })
   })
 
+  /** 验证传入未知预设标识时原样返回输入规则。 */
   it('未知预设不改规则', () => {
     expect(applyPartEffectPreset(paused, 'unknown')).toBe(paused)
   })

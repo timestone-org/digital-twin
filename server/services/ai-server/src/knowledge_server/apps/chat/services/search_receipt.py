@@ -5,10 +5,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-SEARCH_RECEIPTS_MAX_CHARS = 700
-WIDE_SEARCH_RECEIPTS_MAX_CHARS = 2400
-MIN_RECEIPT_CHARS = 160
-MAX_DESCRIPTION_CHARS = 60
+SEARCH_RECEIPTS_MAX_CHARS = 700  # 标准上下文搜索回执总字符上限
+WIDE_SEARCH_RECEIPTS_MAX_CHARS = 2400  # 宽上下文搜索回执总字符上限
+MIN_RECEIPT_CHARS = 160  # 单条搜索回执允许的最小字符预算
+MAX_DESCRIPTION_CHARS = 60  # 候选点位描述截取最大字符数
 
 
 class PointCandidate(BaseModel):
@@ -34,6 +34,10 @@ class SearchReceipt(BaseModel):
 
 
 def _read(raw: str) -> SearchReceipt | None:
+    """尝试将工具回执文本解析为点位搜索回执对象。
+
+    Args: raw。
+    """
     try:
         return SearchReceipt.model_validate_json(raw)
     except ValidationError:
@@ -54,9 +58,12 @@ def compact_search_receipts(
 
 
 def _compact(receipt: SearchReceipt, limit: int) -> str:
+    """在指定字符上限内压缩单条点位搜索回执。
+
+    Args: receipt, limit。
+    """
     if limit < MIN_RECEIPT_CHARS:
         return "搜索批次过大，请一次只查询一组关键词。"
-    # ⚠ 预算充裕时优先保留完整候选与简短描述；塞不下时先省描述再减条数
     if limit > SEARCH_RECEIPTS_MAX_CHARS:
         detailed = _render(
             receipt, len(receipt.items), should_include_details=True
@@ -73,6 +80,10 @@ def _compact(receipt: SearchReceipt, limit: int) -> str:
 def _item_payload(
     one: PointCandidate, *, should_include_details: bool
 ) -> dict[str, str]:
+    """将单个候选点位转换为压缩后的回执字典。
+
+    Args: one, should_include_details。
+    """
     payload: dict[str, str] = {"node_key": one.node_key, "name": one.name}
     if one.unit:
         payload["unit"] = one.unit
@@ -82,6 +93,10 @@ def _item_payload(
 
 
 def _join_note(existing: str | None, omitted: int) -> str | None:
+    """在回执说明后附加被省略候选点位数量的提示。
+
+    Args: existing, omitted。
+    """
     if not omitted:
         return existing
     tail = f"省略{omitted}个候选，需要时缩小关键词再查。"
@@ -97,6 +112,10 @@ def _render(
     *,
     should_include_details: bool = False,
 ) -> str:
+    """序列化保留指定数量候选点位的搜索回执文本。
+
+    Args: receipt, kept, should_include_details。
+    """
     points = receipt.items[:kept]
     sources = {
         one.source_id: {

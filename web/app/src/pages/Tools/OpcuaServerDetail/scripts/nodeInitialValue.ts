@@ -1,6 +1,7 @@
-/** @fileoverview 按本部署的 OPC UA 运行时类型解析节点初值与写入值。 */
+/** @fileoverview 按 OPC UA 数据类型校验与解析节点初值及写入值。 */
 import type { OpcuaDataType } from '@dt/contracts'
 
+// 支持创建的节点数据类型列表
 export const CREATABLE_DATA_TYPES: readonly OpcuaDataType[] = [
   'boolean',
   'int32',
@@ -11,12 +12,17 @@ export const CREATABLE_DATA_TYPES: readonly OpcuaDataType[] = [
   'byte_string',
 ]
 
+/** 节点值解析结果及可选错误信息。 */
 export interface ParsedInitialValue {
   value: string | number | boolean | undefined
   error: string | null
 }
 
-/** 解析初值文本；留空沿用后端零值。@param raw @param dataType */
+/**
+ * 按指定数据类型解析输入的节点值文本。
+ * @param raw 用户输入的原始文本
+ * @param dataType 目标节点数据类型
+ */
 export function parseInitialValue(
   raw: string,
   dataType: OpcuaDataType,
@@ -34,14 +40,21 @@ export function parseInitialValue(
   return parseReal(text, dataType)
 }
 
-/** 布尔文本只允许 true 与 false。@param text */
+/**
+ * 解析布尔类型节点值文本。
+ * @param text 去空白后的输入文本
+ */
 function parseBoolean(text: string): ParsedInitialValue {
   if (text === 'true' || text === 'false')
     return { value: text === 'true', error: null }
   return { value: undefined, error: '布尔值请输入 true 或 false' }
 }
 
-/** 检查有限数值和 OPC UA float 的编码范围。@param text @param dataType */
+/**
+ * 解析并校验浮点类型节点值文本。
+ * @param text 去空白后的输入文本
+ * @param dataType 目标浮点数据类型
+ */
 function parseReal(text: string, dataType: OpcuaDataType): ParsedInitialValue {
   const value = Number(text)
   if (
@@ -54,7 +67,11 @@ function parseReal(text: string, dataType: OpcuaDataType): ParsedInitialValue {
   return { value, error: null }
 }
 
-/** 检查整数范围与浏览器 JSON 精度。@param text @param dataType */
+/**
+ * 解析并校验整数类型节点值文本。
+ * @param text 去空白后的输入文本
+ * @param dataType 目标整数数据类型
+ */
 function parseInteger(
   text: string,
   dataType: 'int32' | 'int64',

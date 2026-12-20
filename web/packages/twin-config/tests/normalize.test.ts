@@ -1,8 +1,4 @@
-/**
- * @fileoverview 锁住归一化的三条契约：缺字段给缺省、非法值丢弃而不抛、结果幂等。
- * 幂等是绑定行对齐的前提——归一化跑两遍会挪动实体下标的话，
- * 编辑器派生的 `anchorValues[i]` 与运行时读的第 i 个锚点就不是同一个了。
- */
+/** @fileoverview 孪生总配置归一化的默认值、非法值清洗与幂等性测试。 */
 import { describe, expect, it } from 'vitest'
 
 import { TWIN_CONFIG_VERSION } from '../src/constants'
@@ -20,21 +16,21 @@ import {
 } from '../src/normalizeScene'
 import type { TwinModelRef, TwinVisibilityRule } from '../src/types'
 
-/** 只置基线显隐的一份规则。 */
+/**
+ * 构造仅指定基础可见性的规则对象。
+ * @param visible 基础可见性开关
+ */
 function shown(visible: boolean): TwinVisibilityRule {
   return { visible, hideBelow: null, hideAbove: null, fade: null }
 }
 
-/** 一份什么都没配的模型：缺省即「不叠任何东西」。 */
+// 默认空模型配置
 const EMPTY_MODEL: TwinModelRef = {
   asset: '',
-  // 存量配置没有这个字段，缺省必须落在原件上——给成别的档，既有大屏会在这次
-  // 发布之后集体去取一份可能还不存在的派生件
   variant: 'original',
   scale: 1,
   position: [0, 0, 0],
   rotation: [0, 0, 0],
-  // 缺省是模型原点：那时基准原点就是世界原点，读数与这个字段出现之前一模一样
   coordFrame: 'model',
   autoRotate: false,
   background: '',
@@ -74,6 +70,7 @@ const EMPTY_MODEL: TwinModelRef = {
   },
 }
 
+// 包含异常与冗余字段的测试输入配置
 const MESSY_CONFIG = {
   version: 99,
   model: {
@@ -113,7 +110,9 @@ const MESSY_CONFIG = {
   ],
 }
 
+/** 验证孪生总配置缺省值与非法根输入处理。 */
 describe('normalizeTwinConfig 的缺省', () => {
+  /** 验证空输入返回完整的默认可渲染配置。 */
   it('完全没有输入时给出一份可渲染的空配置', () => {
     expect(normalizeTwinConfig(undefined)).toEqual({
       version: TWIN_CONFIG_VERSION,
@@ -148,11 +147,13 @@ describe('normalizeTwinConfig 的缺省', () => {
     })
   })
 
+  /** 验证非对象根输入按空配置处理。 */
   it('非对象输入按空配置处理而不是抛错', () => {
     expect(normalizeTwinConfig('nope').parts).toEqual([])
     expect(normalizeTwinConfig(42).version).toBe(TWIN_CONFIG_VERSION)
   })
 
+  /** 验证版本号统一归一为当前版本。 */
   it('版本号一律盖成当前格式版本', () => {
     expect(normalizeTwinConfig({ version: 99 }).version).toBe(
       TWIN_CONFIG_VERSION,
@@ -160,7 +161,9 @@ describe('normalizeTwinConfig 的缺省', () => {
   })
 })
 
+/** 验证模型引用、缩放、变换与背景色的归一化规则。 */
 describe('normalizeTwinConfig 的模型引用', () => {
+  /** 验证仅接受带素材前缀的模型引用。 */
   it('只收 asset: 前缀的素材引用', () => {
     expect(normalizeTwinConfig(MESSY_CONFIG).model.asset).toBe(
       'asset:0198f0f1-2f4c-7bbb-9f0d-3a2b1c4d5e6f',
@@ -170,6 +173,7 @@ describe('normalizeTwinConfig 的模型引用', () => {
     ).toBe('')
   })
 
+  /** 验证非有限数值的缩放与坐标分量回落默认值。 */
   it('非有限的缩放与坐标分量落回缺省', () => {
     const model = normalizeTwinConfig(MESSY_CONFIG).model
     expect(model.scale).toBe(1)
@@ -177,6 +181,7 @@ describe('normalizeTwinConfig 的模型引用', () => {
     expect(model.rotation).toEqual([0, 0, 0])
   })
 
+  /** 验证模型缩放倍率被夹取到合法范围。 */
   it('缩放夹在可用区间内', () => {
     expect(normalizeTwinConfig({ model: { scale: 0 } }).model.scale).toBe(0.001)
     expect(normalizeTwinConfig({ model: { scale: 1e9 } }).model.scale).toBe(
@@ -184,6 +189,7 @@ describe('normalizeTwinConfig 的模型引用', () => {
     )
   })
 
+  /** 验证背景色仅接受十六进制或令牌格式。 */
   it('背景色只认 hex 与 token 两种形状', () => {
     expect(normalizeTwinConfig(MESSY_CONFIG).model.background).toBe(
       '--surface-base',
@@ -193,6 +199,7 @@ describe('normalizeTwinConfig 的模型引用', () => {
     ).toBe('')
   })
 
+  /** 验证自动旋转开关仅识别布尔真值。 */
   it('autoRotate 只认布尔真', () => {
     expect(normalizeTwinConfig(MESSY_CONFIG).model.autoRotate).toBe(false)
     expect(
@@ -201,7 +208,9 @@ describe('normalizeTwinConfig 的模型引用', () => {
   })
 })
 
+/** 验证部件、锚点与文件夹列表的清洗与归一化规则。 */
 describe('normalizeTwinConfig 的实体', () => {
+  /** 验证丢弃非对象部件并按原始下标生成标识。 */
   it('丢掉非对象条目，幸存者的铸造 id 仍带原始下标', () => {
     expect(normalizeTwinConfig(MESSY_CONFIG).parts).toEqual([
       {
@@ -222,7 +231,6 @@ describe('normalizeTwinConfig 的实体', () => {
         name: '',
         parentId: '',
         nodes: [],
-        // 老写法 `visible: false` 仍然读得进来：存量手写配置不该一升级就全亮
         visibility: shown(false),
         look: DEFAULT_PART_LOOK,
         tint: null,
@@ -234,6 +242,7 @@ describe('normalizeTwinConfig 的实体', () => {
     ])
   })
 
+  /** 验证锚点小数位取整夹取与默认值。 */
   it('锚点小数位四舍五入并夹进上限，缺省为不定位数', () => {
     const anchors = normalizeTwinConfig(MESSY_CONFIG).anchors
     expect(anchors[0]).toEqual({
@@ -251,6 +260,7 @@ describe('normalizeTwinConfig 的实体', () => {
     ).toBe(10)
   })
 
+  /** 验证锚点告警值的类型过滤与字符串归一化。 */
   it('锚点 alertValue 接受有限数字与布尔值并归一为幂等字符串', () => {
     const config = normalizeTwinConfig({
       anchors: [
@@ -273,11 +283,13 @@ describe('normalizeTwinConfig 的实体', () => {
     expect(normalizeTwinConfig(config)).toEqual(config)
   })
 
+  /** 验证非对象部件与锚点条目被丢弃。 */
   it('非对象的部件与锚点条目一并丢掉', () => {
     expect(normalizeTwinConfig({ parts: ['x', 3, null] }).parts).toEqual([])
     expect(normalizeTwinConfig({ anchors: [[]] }).anchors).toEqual([])
   })
 
+  /** 验证文件夹过滤非法夹、悬空成员并跨夹去重。 */
   it('文件夹剔掉非法夹与悬空成员，跨夹重复取先见者', () => {
     expect(normalizeTwinConfig(MESSY_CONFIG).folders).toEqual([
       { id: 'f-keep', kind: 'anchors', name: '温度', itemIds: ['a-1'] },
@@ -286,7 +298,9 @@ describe('normalizeTwinConfig 的实体', () => {
   })
 })
 
+/** 验证部件点击取景来源推导与序列化往返保留。 */
 describe('部件点击取景', () => {
+  /** 验证缺少显式来源时按已有取景推导来源类型。 */
   it.each([
     { view: null, expected: 'camera' },
     { view: { position: [3, 4, 5] }, expected: 'snapshot' },
@@ -301,6 +315,7 @@ describe('部件点击取景', () => {
     })
   })
 
+  /** 验证显式选择预设视点时序列化往返保留来源与快照。 */
   it('明确选择预设视点时保留快照，保存后来源不被旧优先级覆盖', () => {
     const view = { position: [3, 4, 5], target: [0, 0, 0], fov: 30 }
     const config = normalizeTwinConfig({
@@ -324,6 +339,7 @@ describe('部件点击取景', () => {
     })
   })
 
+  /** 验证点击取景在序列化往返后保留动作、视点与快照。 */
   it('普通点击取景序列化往返后保留动作、视点与快照，距离分界仍为空', () => {
     const click = {
       near: 'view',
@@ -341,7 +357,9 @@ describe('部件点击取景', () => {
   })
 })
 
+/** 验证部件详情独立取景的归一化与容错规则。 */
 describe('部件详情模型取景', () => {
+  /** 验证详情取景与点击取景在序列化往返后独立保留。 */
   it('序列化并重新归一化后保留独立取景，远距点击取景各自保存', () => {
     const view = { position: [13, 4, 12], target: [11, 1, -2], fov: 67 }
     const clickView = { position: [20, 10, 20], target: [0, 0, 0], fov: 45 }
@@ -355,6 +373,7 @@ describe('部件详情模型取景', () => {
     expect(part?.click.view).toEqual(clickView)
   })
 
+  /** 验证缺失或退化取景快照回退为空值。 */
   it.each([
     undefined,
     null,
@@ -373,6 +392,7 @@ describe('部件详情模型取景', () => {
     expect(part?.detail.view).toBeNull()
   })
 
+  /** 验证详情取景视野与视点使用一致的夹取区间。 */
   it.each([
     { fov: undefined, expected: 45 },
     { fov: 0, expected: 1 },
@@ -387,6 +407,7 @@ describe('部件详情模型取景', () => {
     expect(part?.detail.view?.fov).toBe(expected)
   })
 
+  /** 验证数字字符串形式的坐标与视野收敛为有限数。 */
   it('坐标数字字符串按视点坐标相同口径收敛成有限数', () => {
     const part = normalizeTwinConfig({
       parts: [
@@ -410,17 +431,21 @@ describe('部件详情模型取景', () => {
   })
 })
 
+/** 验证孪生总配置多次归一化及序列化往返幂等。 */
 describe('normalizeTwinConfig 的幂等', () => {
+  /** 验证连续归一化两次结果相等。 */
   it('归一化跑两遍与跑一遍结果相同', () => {
     const once = normalizeTwinConfig(MESSY_CONFIG)
     expect(normalizeTwinConfig(once)).toEqual(once)
   })
 
+  /** 验证连续归一化三次结果相等。 */
   it('归一化跑三遍仍不漂', () => {
     const once = normalizeTwinConfig(MESSY_CONFIG)
     expect(normalizeTwinConfig(normalizeTwinConfig(once))).toEqual(once)
   })
 
+  /** 验证归一化结果可无损进行 JSON 往返序列化。 */
   it('结果里没有 undefined，JSON 往返也不变形', () => {
     const once = normalizeTwinConfig(MESSY_CONFIG)
     const roundTripped: unknown = JSON.parse(JSON.stringify(once))
@@ -428,7 +453,9 @@ describe('normalizeTwinConfig 的幂等', () => {
   })
 })
 
+/** 验证部件详情自转开关的默认值与显式配置。 */
 describe('部件自转默认值', () => {
+  /** 验证未配置自转时默认关闭并保留显式开关。 */
   it('未配置自转时默认关闭，显式开关按配置保留', () => {
     const config = normalizeTwinConfig({
       parts: [

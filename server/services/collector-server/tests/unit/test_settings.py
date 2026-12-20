@@ -1,7 +1,4 @@
-"""守配置的口径：密钥无默认值、缺一项就退出、端口与前缀是约定死的。
-
-⚠ 弱默认的密钥等于没有密钥（config-and-secrets §3）。
-"""
+"""验证采集服务配置的必填校验、默认值、策略约束与敏感信息脱敏契约。"""
 
 import pytest
 from pydantic import SecretStr
@@ -15,7 +12,7 @@ from collector_server.settings import (
 )
 from lib.config import ConfigError, load_settings
 
-REQUIRED = {
+REQUIRED = {  # 构造配置所需的最小必填项
     "postgres_host": "localhost",
     "postgres_user": "collector",
     "postgres_password": SecretStr("collector"),
@@ -27,6 +24,10 @@ REQUIRED = {
 def test_service_takes_the_port_and_schema_of_the_architecture_table(
     settings: Settings,
 ) -> None:
+    """验证默认 HTTP 端口与数据库 schema 符合约定。
+
+    Args: settings。
+    """
     assert (settings.app_http_port, settings.postgres_schema) == (
         8007,
         "collect",
@@ -34,19 +35,25 @@ def test_service_takes_the_port_and_schema_of_the_architecture_table(
 
 
 def test_probe_prefix_carries_the_service_segment() -> None:
+    """验证 API 前缀包含采集服务路径段。"""
     assert API_PREFIX == "/api/v1/collector"
 
 
 def test_schema_constant_matches_the_settings_default(
     settings: Settings,
 ) -> None:
+    """验证 schema 常量与配置默认值一致。
+
+    Args: settings。
+    """
     assert settings.postgres_schema == DB_SCHEMA
 
 
 def test_service_key_has_no_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    # ⚠ 必须先把环境清干净再断言：这条守的是「代码里没给默认值」，
-    # 而 pydantic-settings 会去读环境变量与 .env。CI 的作业级 env 里有这一项，
-    # 不清就变成在断言「这台机器上没配过它」——本机绿、CI 红
+    """验证边缘服务密钥未提供默认值。
+
+    Args: monkeypatch。
+    """
     monkeypatch.delenv("COLLECT_EDGE_SERVICE_KEY", raising=False)
     monkeypatch.chdir("/")
     with pytest.raises(ValueError, match="edge_service_key"):
@@ -54,6 +61,7 @@ def test_service_key_has_no_default(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_short_service_key_is_refused() -> None:
+    """验证过短的边缘服务密钥会被拒绝。"""
     with pytest.raises(ValueError, match="edge_service_key"):
         Settings(**REQUIRED, edge_service_key=SecretStr("too-short"))
 
@@ -61,6 +69,10 @@ def test_a_short_service_key_is_refused() -> None:
 def test_loading_without_configuration_fails_loudly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证缺少必需环境变量时加载配置会抛出错误。
+
+    Args: monkeypatch。
+    """
     monkeypatch.delenv("COLLECT_POSTGRES_HOST", raising=False)
     monkeypatch.setenv("COLLECT_EDGE_SERVICE_KEY", "x" * 32)
     monkeypatch.chdir("/")
@@ -71,6 +83,10 @@ def test_loading_without_configuration_fails_loudly(
 def test_migration_settings_do_not_need_the_service_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证迁移配置无需提供边缘服务密钥。
+
+    Args: monkeypatch。
+    """
     for name, value in {
         "COLLECT_POSTGRES_HOST": "localhost",
         "COLLECT_POSTGRES_USER": "collector",
@@ -84,6 +100,7 @@ def test_migration_settings_do_not_need_the_service_key(
 
 
 def test_flush_window_has_a_floor() -> None:
+    """验证快照刷新窗口存在最小下限约束。"""
     with pytest.raises(ValueError, match="flush_interval_ms"):
         Settings(
             **REQUIRED,
@@ -93,6 +110,10 @@ def test_flush_window_has_a_floor() -> None:
 
 
 def test_http_network_policy_defaults_to_disabled(settings: Settings) -> None:
+    """验证 HTTP 读取网络策略默认关闭且并发默认值合法。
+
+    Args: settings。
+    """
     assert settings.http_read_enabled is False
     assert settings.http_allowed_endpoints == ""
     assert settings.http_max_concurrent_requests == 8
@@ -100,6 +121,10 @@ def test_http_network_policy_defaults_to_disabled(settings: Settings) -> None:
 
 @pytest.mark.parametrize("limit", [0, -1, 257])
 def test_http_global_concurrency_has_a_valid_range(limit: int) -> None:
+    """验证 HTTP 全局并发上限越界会被拒绝。
+
+    Args: limit。
+    """
     with pytest.raises(ValueError, match="http_max_concurrent_requests"):
         Settings(
             **REQUIRED,
@@ -120,6 +145,10 @@ def test_http_global_concurrency_has_a_valid_range(limit: int) -> None:
     ],
 )
 def test_http_startup_rejects_missing_or_invalid_origins(origin: str) -> None:
+    """验证启用 HTTP 读取时拒绝缺失或非法源地址。
+
+    Args: origin。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         Settings(
             **REQUIRED,
@@ -130,6 +159,7 @@ def test_http_startup_rejects_missing_or_invalid_origins(origin: str) -> None:
 
 
 def test_http_startup_accepts_explicit_normalized_origins() -> None:
+    """验证启用 HTTP 读取时接受显式合法源地址列表。"""
     configured = Settings(
         **REQUIRED,
         edge_service_key=SecretStr("x" * 32),
@@ -142,6 +172,7 @@ def test_http_startup_accepts_explicit_normalized_origins() -> None:
 
 
 def test_driver_connection_repr_does_not_include_credentials() -> None:
+    """验证驱动连接字符串表示不泄露密码凭据。"""
     connection = DriverConnection(
         endpoint="http://127.0.0.1:18080", password="sensitive-test-credential"
     )

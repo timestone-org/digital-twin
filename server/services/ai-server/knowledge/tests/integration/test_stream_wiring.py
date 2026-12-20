@@ -1,4 +1,4 @@
-"""知识库 worker 的 Redis 队列装配。"""
+"""验证知识库 worker 的摄取队列阻塞读取与确认清理契约。"""
 
 import uuid
 
@@ -17,6 +17,10 @@ pytestmark = pytest.mark.requires_redis
 async def test_worker_can_wait_for_an_empty_ingest_queue(
     redis_settings: Settings,
 ) -> None:
+    """验证 worker 可在空摄取队列上阻塞等待并正常返回空结果。
+
+    Args: redis_settings。
+    """
     settings = redis_settings.model_copy(
         update={
             "app_role": ROLE_WORKER,
@@ -48,6 +52,10 @@ async def test_worker_can_wait_for_an_empty_ingest_queue(
 async def test_worker_cleans_acknowledged_ingest_messages(
     redis_settings: Settings, is_source_version: bool
 ) -> None:
+    """验证 worker 确认摄取消息后清理对应队列条目。
+
+    Args: redis_settings, is_source_version。
+    """
     settings = redis_settings.model_copy(
         update={
             "app_role": ROLE_WORKER,

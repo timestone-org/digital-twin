@@ -1,9 +1,4 @@
-/**
- * @fileoverview 列表单的纯逻辑：标识建议、校验与出参组装。
- *
- * 抽出来是为了能单测：这几条规则各自对应后端 `ColumnCreateIn` 的一条约束，
- * 前端漏一条的表现是「点保存没反应」或一个指不到字段上的 422。
- */
+/** @fileoverview 台账列表单的默认状态、标识建议、校验与请求参数转换逻辑。 */
 
 import type {
   DatasetAggFunc,
@@ -18,17 +13,16 @@ import type {
 
 import { KEY_PATTERN } from '../../scripts/datasetKey'
 
-export const KEY_MAX = 64
-export const NAME_MAX = 64
-export const UNIT_MAX = 32
-export const DECIMALS_MIN = 0
-export const DECIMALS_MAX = 10
-/** 与后端 `node_key` 的 `minLength` 同界。 */
-export const NODE_KEY_MIN = 3
-export const NODE_KEY_MAX = 256
-export const FORMULA_MAX = 2000
+export const KEY_MAX = 64 // 列标识最大字符数
+export const NAME_MAX = 64 // 列名称最大字符数
+export const UNIT_MAX = 32 // 单位最大字符数
+export const DECIMALS_MIN = 0 // 小数位数最小值
+export const DECIMALS_MAX = 10 // 小数位数最大值
+export const NODE_KEY_MIN = 3 // 点位标识最小字符数
+export const NODE_KEY_MAX = 256 // 点位标识最大字符数
+export const FORMULA_MAX = 2000 // 公式最大字符数
 
-/** 表单此刻的取值。 */
+/** 列表单的当前取值状态。 */
 export interface ColumnFormState {
   key: string
   name: string
@@ -36,16 +30,16 @@ export interface ColumnFormState {
   decimals: number | undefined
   dataType: DatasetColumnType
   source: DatasetColumnSource
-  /** 点位身份 `{source_id}:{point_code}`。 */
+  /** 绑定点位的唯一标识。 */
   nodeKey: string
   agg: DatasetAggFunc
   formula: string
   isRequired: boolean
-  /** 录入表单的预填值，按 `dataType` 解析后落库。 */
+  /** 录入表单的默认预填值文本。 */
   defaultValue: string
 }
 
-/** 校验结果：四格都空即通过。 */
+/** 列表单各项校验错误信息。 */
 export interface ColumnFormErrors {
   key: string
   name: string
@@ -53,6 +47,7 @@ export interface ColumnFormErrors {
   formula: string
 }
 
+/** 创建空的列表单初始状态。 */
 export function emptyColumnForm(): ColumnFormState {
   return {
     key: '',
@@ -70,10 +65,8 @@ export function emptyColumnForm(): ColumnFormState {
 }
 
 /**
- * 默认值读回表单时的文本形态。
- * ⚠ 不直接 `String(...)`：`default_value` 出参是 `unknown`，对象走到 `String`
- * 会变成 `[object Object]`，用户看到的是一个再也存不回去的值。
- * @param value 库里存的原值
+ * 将列默认值转换为表单输入文本。
+ * @param value 原始默认值
  */
 function defaultValueText(value: unknown): string {
   if (value === null || value === undefined) return ''
@@ -84,19 +77,17 @@ function defaultValueText(value: unknown): string {
   return JSON.stringify(value)
 }
 
-/** 打开弹窗时的预填（助手的提议走这条）。两格都可缺席。 */
+/** 打开列表单弹窗时的预填参数。 */
 export interface ColumnFormSeed {
   formula?: string
-  /** 只在新增时有意义：列标识建后不可改。 */
+  /** 仅新增时生效的建议列标识。 */
   key?: string
 }
 
 /**
- * 列 → 表单初值。
- * ⚠ 有预填公式时**连来源一起切成「公式」**：只填表达式的话，这一列仍是人工
- * 录入，保存下去那条公式一次都不算，而界面上看着一切正常。
- * @param column 正在编辑的那一列；`null` 即新增
- * @param seed 预填
+ * 根据目标列定义与预填参数生成表单初值。
+ * @param column 正在编辑的列定义；为空表示新增
+ * @param seed 表单预填参数
  */
 export function formStateOf(
   column: DatasetColumn | null,
@@ -113,6 +104,10 @@ export function formStateOf(
   }
 }
 
+/**
+ * 将现有列定义映射为表单状态。
+ * @param column 现有列定义
+ */
 function fromColumn(column: DatasetColumn): ColumnFormState {
   return {
     key: column.key,
@@ -130,8 +125,7 @@ function fromColumn(column: DatasetColumn): ColumnFormState {
 }
 
 /**
- * 名称 → 建议标识。只把会让公式歧义的字符换掉，中文原样留着：
- * 公式里写 `{进水量}` 比 `{inflow}` 直观得多，后端也放行。
+ * 根据列名称生成建议的列标识。
  * @param name 列名称
  */
 export function suggestKey(name: string): string {
@@ -143,11 +137,9 @@ export function suggestKey(name: string): string {
 }
 
 /**
- * 校验。
- * ⚠ 保存按钮在 `DtModal` 的 footer 插槽里、在 `<form>` 之外，原生 `required`
- * 永远不会触发；这里不给出错误文案就等于「点了没反应」。
+ * 校验列表单各字段并返回错误映射。
  * @param state 表单取值
- * @param isEdit 编辑态：标识不可改，故不再校验它
+ * @param isEdit 是否为编辑模式
  */
 export function validateColumnForm(
   state: ColumnFormState,
@@ -161,11 +153,18 @@ export function validateColumnForm(
   }
 }
 
-/** 一条都不剩才放行。 */
+/**
+ * 判断校验错误映射是否全部为空。
+ * @param errors 校验结果对象
+ */
 export function hasNoError(errors: ColumnFormErrors): boolean {
   return Object.values(errors).every((one) => one === '')
 }
 
+/**
+ * 校验列名称并返回错误文案。
+ * @param name 列名称
+ */
 function nameError(name: string): string {
   const trimmed = name.trim()
   if (trimmed === '') return '请填列名称'
@@ -173,6 +172,10 @@ function nameError(name: string): string {
   return ''
 }
 
+/**
+ * 校验列标识并返回错误文案。
+ * @param key 列标识
+ */
 function keyError(key: string): string {
   const trimmed = key.trim()
   if (trimmed === '') return '请填列标识'
@@ -183,6 +186,10 @@ function keyError(key: string): string {
   return ''
 }
 
+/**
+ * 校验点位标识并返回错误文案。
+ * @param nodeKey 点位标识
+ */
 function nodeKeyError(nodeKey: string): string {
   const trimmed = nodeKey.trim()
   if (trimmed.length < NODE_KEY_MIN) return '请选择点位'
@@ -190,6 +197,10 @@ function nodeKeyError(nodeKey: string): string {
   return ''
 }
 
+/**
+ * 校验公式内容并返回错误文案。
+ * @param formula 公式文本
+ */
 function formulaError(formula: string): string {
   const trimmed = formula.trim()
   if (trimmed === '') return '请写公式'
@@ -198,9 +209,7 @@ function formulaError(formula: string): string {
 }
 
 /**
- * 默认值按数据类型解析回原值。存原值保类型，见 `ColumnCreateIn.default_value`。
- * ⚠ 数值填得不合法时落 `null` 而不是 `NaN`：`NaN` 进 JSON 会变成 `null` 之外的
- * 一个错误，而空的默认值只是「不预填」，不该拦住保存。
+ * 按列数据类型解析表单默认值文本。
  * @param state 表单取值
  */
 export function parseDefaultValue(state: ColumnFormState): unknown {
@@ -217,11 +226,8 @@ export function parseDefaultValue(state: ColumnFormState): unknown {
 }
 
 /**
- * 新增与修改共用的那几项。
- * ⚠ 只有对应来源才带上各自的字段，其余一律清空：不清的话把一列从「点位汇总」
- * 改成「人工录入」之后，`node_key` 还留在库里，下次再改回点位会拿到一个
- * 谁也没选过的旧绑定。
- * ⚠ `agg` 后端 NOT NULL：非点位列也得给个合法值，回落到该列对它们无意义的默认档。
+ * 组装新增与修改列共用的请求字段。
+ * @param state 表单取值
  */
 function sharedFields(state: ColumnFormState) {
   const isPoint = state.source === 'point'
@@ -241,7 +247,7 @@ function sharedFields(state: ColumnFormState) {
 }
 
 /**
- * 新增入参。
+ * 将表单状态转换为新增列请求参数。
  * @param state 表单取值
  */
 export function toCreateInput(
@@ -251,9 +257,7 @@ export function toCreateInput(
 }
 
 /**
- * 修改补丁。
- * ⚠ 不含 `key`：它是数据行 JSONB 里的字段名，改一次等于让这一列的历史值集体
- * 失联，而每一行看起来都还在，故后端的 `ColumnUpdateIn` 里根本没有这一项。
+ * 将表单状态转换为修改列请求参数。
  * @param state 表单取值
  */
 export function toPatchInput(state: ColumnFormState): DatasetColumnPatchInput {

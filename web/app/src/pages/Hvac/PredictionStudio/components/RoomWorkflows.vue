@@ -58,10 +58,12 @@ const options = computed(() =>
   workflows.value.map((item) => ({ value: item.id, label: item.name })),
 )
 const poll = useBusyPolling(loadRuns, 5000)
+/** 关闭绑定或版本采用弹窗并重置待处理记录。 */
 function closeBinding(): void {
   applying.value = null
   binding.value = false
 }
+/** 加载当前房间关联的工作流列表并选中默认项。 */
 function load(): void {
   loading.value = true
   error.value = ''
@@ -87,12 +89,17 @@ function load(): void {
     },
   })
 }
+/**
+ * 判断训练记录是否处于未完成的运行或发布状态。
+ * @param run 训练记录摘要
+ */
 function isBusy(run: ModelingRunSummary): boolean {
   return (
     run.publication_status === 'pending' ||
     ['pending', 'running', 'cancelling'].includes(run.status)
   )
 }
+/** 加载当前选中工作流的最近训练记录并同步轮询状态。 */
 async function loadRuns(): Promise<void> {
   if (!selected.value) return
   readingRuns.value = true

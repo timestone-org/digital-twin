@@ -1,11 +1,4 @@
-/**
- * @fileoverview 公式的实参从哪来：这一步的讲解块、逐路摘要，与运行时冻结的 config。
- *
- * ⚠ 三处各有各的时效（规格 §6）：config 是**运行时冻结的快照**，所以历史回看也
- * 正确；讲解块是这一次真跑出来的数；摘要里的系数只有能用 JSON 写出来的模型才有。
- * ⚠ 取不到就返回 null，一路交给 `FormulaSpec.fallback` 说清是哪一种取不到——
- * 拿手边的数顶上去，公式会印出一串看着完全正常的假账（§2-P4）。
- */
+/** @fileoverview 建模公式的数据契约及配置快照、端口摘要与统计块读取工具。 */
 import type { FormulaNode } from './formula'
 import { percentText } from './numbers'
 import type { PortPreview } from './preview'
@@ -13,28 +6,28 @@ import type { FramePreview, ModelPreview } from './preview'
 import type { ReportBlock } from './reportBlocks'
 import { recordOf } from './reportBlocks'
 
-/** 变量表的一行：这个符号是什么。 */
+/** 公式变量说明项。 */
 export interface FormulaLegend {
   symbol: string
   text: string
 }
 
-/** 一条公式。符号态永远画得出来，代入态取不到实参时为 null。 */
+/** 单条公式的符号态、代入态与展示元数据。 */
 export interface FormulaSpec {
   id: string
   title: string
   help?: string
   symbolic: FormulaNode[]
   filled: FormulaNode[] | null
-  /** 想代实参却代不进时说明为什么；纯口径说明式没有实参可代，这里是 null。 */
+  /** 无法代入实参时的原因说明。 */
   fallback: string | null
-  /** 默认展开：有实参且实参就是结论的那几条。 */
+  /** 是否默认展开展示。 */
   isOpen: boolean
   legend: FormulaLegend[]
   notes: string[]
 }
 
-/** 代实参要用到的三样东西：这一步的讲解块、逐端口摘要，与那份 config 快照。 */
+/** 生成公式所需的报告块、端口摘要与配置快照。 */
 export interface FormulaContext {
   blocks: readonly ReportBlock[]
   ports: readonly PortPreview[]
@@ -42,14 +35,22 @@ export interface FormulaContext {
   schema?: Record<string, unknown> | undefined
 }
 
+/** 公式构造函数类型。 */
 export type FormulaMaker = (context: FormulaContext) => FormulaSpec
 
-/** 三种「代不进」的措辞。合并了就分不清该改配置、该重跑，还是本来就没有。 */
+// 缺少统计块时的回退提示文案
 export const NO_BLOCK = '当前步骤的摘要缺少相应统计信息，无法代入数值。'
+// 缺少配置参数时的回退提示文案
 export const NO_CONFIG = '本次运行未记录该参数，无法代入数值。'
 
+/** 通用数据项记录。 */
 type Item = Record<string, unknown>
 
+/**
+ * 读取配置中的有限数值字段。
+ * @param config 配置快照
+ * @param key 字段名
+ */
 export function numberAt(
   config: Readonly<Record<string, unknown>>,
   key: string,
@@ -58,6 +59,11 @@ export function numberAt(
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+/**
+ * 读取配置中的字符串字段。
+ * @param config 配置快照
+ * @param key 字段名
+ */
 export function textAt(
   config: Readonly<Record<string, unknown>>,
   key: string,
@@ -66,7 +72,11 @@ export function textAt(
   return typeof value === 'string' ? value : ''
 }
 
-/** config 里的一串名字。读不出来就是空数组，不是抛错。 */
+/**
+ * 读取配置中的字符串数组字段。
+ * @param config 配置快照
+ * @param key 字段名
+ */
 export function textsAt(
   config: Readonly<Record<string, unknown>>,
   key: string,
@@ -76,7 +86,11 @@ export function textsAt(
   return value.filter((one): one is string => typeof one === 'string')
 }
 
-/** config 里的一串数。⚠ 顺序照原样留着：`lags` 的先后是用户配的。 */
+/**
+ * 读取配置中的有限数值数组字段。
+ * @param config 配置快照
+ * @param key 字段名
+ */
 export function numbersAt(
   config: Readonly<Record<string, unknown>>,
   key: string,
@@ -88,6 +102,11 @@ export function numbersAt(
   )
 }
 
+/**
+ * 查找指定名称的数据表端口预览。
+ * @param ports 端口预览列表
+ * @param port 端口名称
+ */
 export function frameAt(
   ports: readonly PortPreview[],
   port: string,
@@ -98,6 +117,10 @@ export function frameAt(
   return null
 }
 
+/**
+ * 查找列表中的首个模型端口预览。
+ * @param ports 端口预览列表
+ */
 export function modelAt(ports: readonly PortPreview[]): ModelPreview | null {
   for (const item of ports) {
     if (item.preview.kind === 'model') return item.preview
@@ -106,12 +129,9 @@ export function modelAt(ports: readonly PortPreview[]): ModelPreview | null {
 }
 
 /**
- * 同屏 model 端口上的一个超参。读不到就是空串。
- *
- * ⚠ 它与 config 快照互补、不是二选一：快照只保证有建节点时种进去的那些键，
- * 而超参是这次运行自己带出来的一份全量（`regression.py::_hyper_params_of`）。
- * ⚠ 值是字符串：摘要那一侧已经过一次 `String()`（`preview.ts::modelOf`）。
- * Args: ports, key。
+ * 读取模型端口预览中的指定超参文本。
+ * @param ports 端口预览列表
+ * @param key 超参名称
  */
 export function hyperAt(ports: readonly PortPreview[], key: string): string {
   const model = modelAt(ports)
@@ -123,8 +143,9 @@ export function hyperAt(ports: readonly PortPreview[], key: string): string {
 }
 
 /**
- * 一个数值超参。⚠ 空串要单独拦：`Number('')` 是 0 不是 NaN，缺的参数会变成 0。
- * Args: ports, key。
+ * 读取模型端口预览中的指定数值超参。
+ * @param ports 端口预览列表
+ * @param key 超参名称
  */
 export function hyperNumber(
   ports: readonly PortPreview[],
@@ -136,9 +157,10 @@ export function hyperNumber(
 }
 
 /**
- * 挑一块讲解。同一种块可能有好几块（分布图逐列一张），故按标题再收一次窄。
- *
- * Args: blocks, kind, title——空串 = 这一种的第一块。
+ * 按类型与可选标题查找报告块。
+ * @param blocks 报告块列表
+ * @param kind 块类型
+ * @param title 可选块标题
  */
 export function blockAt(
   blocks: readonly ReportBlock[],
@@ -153,7 +175,10 @@ export function blockAt(
   return null
 }
 
-/** 一块 `fits` 里逐列的拟合参数。读不出来就是空数组。 */
+/**
+ * 提取拟合报告块中各列的拟合参数列表。
+ * @param block 报告块
+ */
 export function fitParamsOf(block: ReportBlock | null): Item[] {
   if (block === null) return []
   const list = block.payload['by_column']
@@ -161,7 +186,10 @@ export function fitParamsOf(block: ReportBlock | null): Item[] {
   return list.map((one) => recordOf(one))
 }
 
-/** 第一列的拟合参数：公式只举一列做范例，逐列的账在表里。 */
+/**
+ * 读取拟合参数列表首项的列名与参数对象。
+ * @param items 拟合参数列表
+ */
 export function firstParams(items: readonly Item[]): [string, Item] | null {
   const head = items[0]
   if (head === undefined) return null
@@ -169,7 +197,10 @@ export function firstParams(items: readonly Item[]): [string, Item] | null {
   return typeof key === 'string' ? [key, recordOf(head['params'])] : null
 }
 
-/** 一块 `breakdown` 里的逐项。读不出来就是空数组。 */
+/**
+ * 提取明细报告块中的条目列表。
+ * @param block 报告块
+ */
 export function breakdownItems(block: ReportBlock | null): Item[] {
   if (block === null) return []
   const list = block.payload['items']
@@ -178,11 +209,9 @@ export function breakdownItems(block: ReportBlock | null): Item[] {
 }
 
 /**
- * 按 `key` 或 `name` 挑一项。
- *
- * ⚠ 两个都认：`breakdown` 的逐项有的带机器码 `key`（回归指标），有的只有中文
- * `name`（逐折分数）。
- * Args: items, key。
+ * 按键名或显示名称查找明细项。
+ * @param items 明细项列表
+ * @param key 目标键名或名称
  */
 export function itemAt(items: readonly Item[], key: string): Item | null {
   for (const one of items) {
@@ -191,12 +220,20 @@ export function itemAt(items: readonly Item[], key: string): Item | null {
   return null
 }
 
+/**
+ * 读取明细项中的有限数值字段。
+ * @param item 明细项记录
+ * @param key 字段名
+ */
 export function numberIn(item: Item, key: string): number | null {
   const value = item[key]
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-/** 百分数写法。⚠ 一律过 `percentText`：`0.2*100` 在浮点上是 20.000000000000004。 */
+/**
+ * 将比例值格式化为百分比文本。
+ * @param ratio 比例值
+ */
 export function percent(ratio: number): string {
   return percentText(ratio * 100)
 }

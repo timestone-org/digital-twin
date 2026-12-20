@@ -1,4 +1,4 @@
-"""工具名别名只在本轮声明内唯一时恢复。"""
+"""验证工具名别名的唯一性恢复及消息内容块重写契约。"""
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -10,6 +10,10 @@ from llmcore.tools.names import restore_offered_aliases
 def test_a_unique_single_underscore_alias_is_restored(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """验证唯一的下划线工具名别名可恢复为规范名称并记录告警事件。
+
+    Args: caplog。
+    """
     reply = AIMessage(
         content="", tool_calls=[tool_call("records_find", {}, "c1")]
     )
@@ -41,6 +45,10 @@ def test_a_unique_single_underscore_alias_is_restored(
 def test_only_an_unambiguous_offered_alias_is_restored(
     offered: frozenset[str], given: str
 ) -> None:
+    """验证存在歧义或未声明的工具名别名不会被改写。
+
+    Args: offered, given。
+    """
     reply = AIMessage(content="", tool_calls=[tool_call(given, {}, "c1")])
 
     assert restore_offered_aliases(reply, offered) is reply
@@ -49,6 +57,7 @@ def test_only_an_unambiguous_offered_alias_is_restored(
 def test_restore_offered_aliases_rewrites_content_function_call_blocks() -> (
     None
 ):
+    """验证别名恢复会同步改写消息内容中的函数调用块名称。"""
     reply = AIMessage(
         content=[
             {

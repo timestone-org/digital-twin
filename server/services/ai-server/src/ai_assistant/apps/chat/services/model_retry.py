@@ -1,4 +1,4 @@
-"""助手当前模型步骤的有界重试；策略见 docs/AI_ASSISTANT_DESIGN.md。"""
+"""提供当前模型请求步骤的有界重试封装，策略见 docs/AI_ASSISTANT_DESIGN.md。"""
 
 from asyncio import sleep
 from collections.abc import Awaitable, Callable, Sequence
@@ -14,14 +14,14 @@ from llmcore.errors import ModelUnavailable
 from llmcore.ports import ModelChoice
 from llmcore.turn.ports import Responder
 
-MAX_FAILURES = 5
-RETRY_DELAY_S = 10.0
+MAX_FAILURES = 5  # 最大连续失败次数
+RETRY_DELAY_S = 10.0  # 重试等待秒数
 _logger = get_logger("assistant.model_retry")
 
 
 @dataclass(frozen=True)
 class RetryingModel:
-    """只重试当前模型请求，保留回合中已经完成的工具结果。"""
+    """对当前模型调用执行有界重试，保留既有工具结果。"""
 
     model: Responder
     wait: Callable[[float], Awaitable[None]] = sleep
@@ -34,7 +34,10 @@ class RetryingModel:
         tools: Sequence[dict[str, Any] | BaseTool],
         on_delta: DeltaSink | None = None,
     ) -> AIMessage:
-        """有界重试；Args: choice, messages, tools, on_delta。"""
+        """发起带重试控制的模型调用并返回模型响应。
+
+        Args: choice, messages, tools, on_delta。
+        """
         progress = _Progress(on_delta)
         attempt = 0
         while True:
@@ -65,16 +68,26 @@ class RetryingModel:
 
 @dataclass
 class _Progress:
+    """跟踪流式输出进度并发送重试提示。"""
+
     sink: DeltaSink | None
     has_text: bool = False
 
     def emit(self, channel: DeltaChannel, text: str) -> None:
+        """转发流式输出增量并记录是否已产生正文。
+
+        Args: channel, text。
+        """
         if channel == "text" and text:
             self.has_text = True
         if self.sink is not None:
             self.sink(channel, text)
 
     def retry(self, attempt: int) -> None:
+        """向输出通道发送指定次数的重试通知。
+
+        Args: attempt。
+        """
         if self.sink is None:
             return
         notice = (

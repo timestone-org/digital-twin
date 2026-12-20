@@ -1,4 +1,4 @@
-"""双会话导入竞争由唯一约束保护，并将失败批次整体回滚。"""
+"""验证并发导入点位时的编码冲突检测与失败批次整体回滚契约。"""
 
 import asyncio
 import uuid
@@ -23,12 +23,17 @@ from platform_server.apps.collect.services.point_import import (
 from platform_server.settings import Settings
 
 pytestmark = pytest.mark.requires_postgres
-SOURCE_ID = uuid.UUID("27a477cf-f741-495a-83ae-a1d258ab477e")
+SOURCE_ID = uuid.UUID("27a477cf-f741-495a-83ae-a1d258ab477e")  # 测试数据源 ID
+# 测试审计操作者
 AUDIT_ACTOR = AuditActor(id=uuid.UUID(int=1), source_ip=None, trace_id="1" * 32)
 
 
 @pytest.fixture
 async def import_database(settings: Settings) -> AsyncIterator[Database]:
+    """初始化包含测试数据源的独立数据库夹具并在结束后清理。
+
+    Args: settings。
+    """
     database = Database(dsn=settings.dsn(), search_path="platform")
     async with database.session() as session:
         session.add(
@@ -57,6 +62,10 @@ async def import_database(settings: Settings) -> AsyncIterator[Database]:
 
 @pytest.fixture
 def simultaneous_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """制造双会话并发导入同时查询未命中的竞争条件。
+
+    Args: monkeypatch。
+    """
     original = point_crud.list_by_codes
     barrier = asyncio.Barrier(2)
 
@@ -67,6 +76,10 @@ def simultaneous_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
         *,
         should_lock: bool = False,
     ) -> list[CollectPoint]:
+        """在查询后等待另一会话抵达同一阶段再返回结果。
+
+        Args: session, source_id, codes, should_lock。
+        """
         found = await original(
             session, source_id, codes, should_lock=should_lock
         )
@@ -74,12 +87,15 @@ def simultaneous_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
             await barrier.wait()
         return found
 
-    # 绕开来源锁以构造两次都未命中，由真实唯一约束裁决。
     monkeypatch.setattr(source_crud, "get_for_update", source_crud.get)
     monkeypatch.setattr(point_crud, "list_by_codes", synchronized)
 
 
 async def import_batch(database: Database, unique_code: str) -> object:
+    """执行包含公共编码与唯一编码的点位批量导入。
+
+    Args: database, unique_code。
+    """
     payload = PointImportIn.model_validate(
         {
             "source_id": SOURCE_ID,
@@ -102,6 +118,10 @@ async def import_batch(database: Database, unique_code: str) -> object:
 async def test_new_code_collision_is_a_conflict_and_rolls_back_the_losing_batch(
     import_database: Database,
 ) -> None:
+    """验证并发导入产生新编码冲突时返回 409 并回滚失败批次。
+
+    Args: import_database。
+    """
     results = await asyncio.gather(
         import_batch(import_database, "first"),
         import_batch(import_database, "second"),
@@ -125,6 +145,10 @@ async def test_new_code_collision_is_a_conflict_and_rolls_back_the_losing_batch(
 async def test_other_integrity_errors_are_not_reported_as_code_conflicts(
     import_database: Database,
 ) -> None:
+    """验证非编码冲突的完整性错误不会被误报为编码冲突。
+
+    Args: import_database。
+    """
     item = PointItemIn(code="invalid", name="温度", address="ns=2;s=invalid")
     point = CollectPoint(source_id=SOURCE_ID, **item.model_dump())
     point.name = ""
@@ -133,6 +157,10 @@ async def test_other_integrity_errors_are_not_reported_as_code_conflicts(
 
 
 async def flush_point(database: Database, point: CollectPoint) -> None:
+    """在独立会话中写入点位并触发导入刷盘校验。
+
+    Args: database, point。
+    """
     async with database.session() as session:
         session.add(point)
         await _flush_import(session)

@@ -26,7 +26,7 @@ from lib.utils.ids import uuid7
 from platform_server.apps.dataset.models import DatasetRecord
 
 pytestmark = pytest.mark.requires_postgres
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 部署管理接口路径。
 
 
 @pytest.mark.parametrize(
@@ -35,6 +35,10 @@ DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
 async def test_scheduled_retraining_compares_same_new_holdout(
     app_context: AppContext, shift: float, status: str
 ) -> None:
+    """验证定时重训基于共同新验证集决定是否发布并切换部署。
+
+    Args: app_context, shift, status。
+    """
     client = app_context.client
     table = await _seed_ledger(client, app_context.session, "promotion_ledger")
     pipeline = await create_pipeline(
@@ -63,6 +67,10 @@ async def test_scheduled_retraining_compares_same_new_holdout(
 
 
 async def _first_publish(context: AppContext, pipeline_id: str) -> str:
+    """触发首次自动发布运行并返回已发布版本标识。
+
+    Args: context, pipeline_id。
+    """
     response = await context.client.post(
         f"{PIPELINES}/{pipeline_id}:run", json={"auto_publish": True}
     )
@@ -79,6 +87,10 @@ async def _first_publish(context: AppContext, pipeline_id: str) -> str:
 async def _append_fresh_observations(
     session: AsyncSession, table: uuid.UUID, shift: float
 ) -> None:
+    """向指定台账表追加带偏移量的新观测记录。
+
+    Args: session, table, shift。
+    """
     now = datetime.now(UTC).replace(microsecond=0)
     for index in range(80):
         temperature = 20.0 + index % 13 * 0.7
@@ -102,6 +114,10 @@ async def _append_fresh_observations(
 async def _scheduled_run(
     context: AppContext, pipeline_id: str
 ) -> dict[str, Any]:
+    """配置并触发一次定时自动发布运行，返回运行详情。
+
+    Args: context, pipeline_id。
+    """
     url = f"{PIPELINES}/{pipeline_id}/schedule"
     due = datetime.now(UTC) + timedelta(minutes=1)
     response = await context.client.put(

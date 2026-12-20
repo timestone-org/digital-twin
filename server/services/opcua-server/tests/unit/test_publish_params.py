@@ -14,6 +14,7 @@ from opcua_server.apps.instance.services.value_publisher import ValuePublisher
 
 
 def test_value_publisher_configure_ignores_stale_revision() -> None:
+    """验证推送参数配置忽略旧版本修订。"""
     publisher = ValuePublisher(
         realtime=AsyncMock(), window_ms=500, max_items=100
     )
@@ -27,6 +28,7 @@ def test_value_publisher_configure_ignores_stale_revision() -> None:
 
 
 def test_merge_preserves_verified_username_and_guards_v1_uuid() -> None:
+    """验证参数合并保留已验证用户名、恢复默认值时移除覆盖并拒绝未知键。"""
     fake_container = SimpleNamespace(
         settings=SimpleNamespace(publish_window_ms=500, publish_max_nodes=100)
     )
@@ -56,7 +58,6 @@ def test_merge_preserves_verified_username_and_guards_v1_uuid() -> None:
     assert after_v1["publish_window_ms"] == after_v2["publish_window_ms"]
     assert after_v1["publish_max_nodes"].username is None
 
-    # 改回默认值时清除覆盖行
     cleared = publish_params._merge(
         fake_container,  # pyright: ignore[reportArgumentType]
         after_v1,

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 点位表里的「当前值」一格：值 + 状态徽标 + 采样时刻。
- *
- * ⚠ 「没收到过」「取不到」「有值」三档在这里必须各有各的样子。合并任意两档
- * 都会造出一条假读数——尤其是把「取不到」画成一个空值。
- */
+/** @fileoverview 点位表实时值单元格，展示读数、状态徽标与采样时间。 */
 import { computed } from 'vue'
 import type { PointSample } from '@dt/contracts'
 import { DtTag, DtTooltip } from '@dt/ui'

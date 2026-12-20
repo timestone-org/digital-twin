@@ -1,4 +1,4 @@
-"""本回合工具的参数校验、技能范围与可恢复失败提示。"""
+"""提供回合内工具参数校验、元数据查询与可恢复失败封装能力。"""
 
 import json
 from collections.abc import Callable, Iterator
@@ -20,29 +20,31 @@ from llmcore.skills.access import (
 from llmcore.tools.ports import ServerToolRunner, UnknownTool
 from llmcore.tools.shapes import ToolSpec
 
-MAX_ARGUMENT_ISSUES = 5
-# 由执行器自己答、不转给服务端工具的元数据工具
+MAX_ARGUMENT_ISSUES = 5  # 单次校验最多返回的参数问题数
+# 由执行器内置处理的元数据工具名称集合
 _METADATA_TOOLS = frozenset(
     {"skills.load", "skills.read_resource", "tools.describe"}
 )
 
 
 class ToolExecutionError(RuntimeError):
-    """可直接供模型判断恢复方式的失败信息。"""
+    """携带结构化恢复建议的工具执行异常。"""
 
 
 class SchemaValidator(Protocol):
-    """jsonschema 校验器里本模块用到的那一面。"""
+    """定义结构化参数校验器协议。"""
 
-    def iter_errors(self, instance: object) -> Iterator[ValidationError]: ...
+    def iter_errors(self, instance: object) -> Iterator[ValidationError]:
+        """迭代返回输入实例违反规则的校验错误。Args: instance。"""
+        ...
 
 
 def failure(
     code: str, message: str, next_action: str, *, execution: str = "not_started"
 ) -> ToolExecutionError:
-    """造一条模型读得懂、带恢复建议的失败。
+    """构造带有恢复建议的工具执行异常。
 
-    Args: code, message, next_action, execution（是否已动手）。
+    Args: code, message, next_action, execution。
     """
     return ToolExecutionError(
         json.dumps(
@@ -63,10 +65,7 @@ ToolDescriber = Callable[[tuple[ToolSpec, ...], str], dict[str, object]]
 
 
 def describe_tool(specs: tuple[ToolSpec, ...], name: str) -> dict[str, object]:
-    """本轮某个工具的完整说明。
-
-    Args: specs, name。
-    """
+    """返回本轮指定工具的完整定义信息。Args: specs, name。"""
     spec = next((one for one in specs if one.name == name), None)
     if spec is None:
         raise ValueError("本轮没有这个工具，请从当前清单选择")
@@ -81,7 +80,7 @@ def describe_tool(specs: tuple[ToolSpec, ...], name: str) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class ToolExecutor:
-    """本回合的工具执行面：校验参数、答元数据工具、把失败收成可恢复提示。"""
+    """执行回合内工具调用并统一处理校验、预算与失败封装。"""
 
     specs: tuple[ToolSpec, ...]
     skills: tuple[SkillManifest, ...]
@@ -93,7 +92,10 @@ class ToolExecutor:
     async def run_with_budget(
         self, name: str, arguments: dict[str, Any], max_chars: int
     ) -> Any:
-        """元数据按完整 JSON 预算返回，避免正文和分页字段二次截断。"""
+        """按输出字符预算执行工具并返回结果。
+
+        Args: name, arguments, max_chars。
+        """
         if name not in _METADATA_TOOLS:
             result = await self(name, arguments)
             if self.result_reserve_chars <= 0:
@@ -114,10 +116,7 @@ class ToolExecutor:
         return text
 
     async def __call__(self, name: str, arguments: dict[str, Any]) -> Any:
-        """执行一次工具调用。
-
-        Args: name, arguments。
-        """
+        """校验并执行指定的回合内工具调用。Args: name, arguments。"""
         spec = next((one for one in self.specs if one.name == name), None)
         if spec is None:
             raise failure(
@@ -155,10 +154,7 @@ class ToolExecutor:
             ) from error
 
     async def _metadata(self, name: str, arguments: dict[str, Any]) -> object:
-        """答一次元数据工具。
-
-        Args: name, arguments。
-        """
+        """处理内置元数据工具查询请求。Args: name, arguments。"""
         try:
             if name == "skills.load":
                 result = load_skill(
@@ -198,7 +194,7 @@ class ToolExecutor:
 
 
 def validate_arguments(spec: ToolSpec, arguments: dict[str, Any]) -> None:
-    """按公布的 Schema 校验，不回显参数值。Args: spec, arguments。"""
+    """按工具输入定义校验参数有效性。Args: spec, arguments。"""
     try:
         issues = _argument_issues(spec, arguments)
     except Exception as error:
@@ -217,6 +213,7 @@ def validate_arguments(spec: ToolSpec, arguments: dict[str, Any]) -> None:
 
 
 def _argument_issues(spec: ToolSpec, arguments: dict[str, Any]) -> list[str]:
+    """收集参数违反输入定义的问题摘要。Args: spec, arguments。"""
     validator = cast(
         SchemaValidator,
         Draft202012Validator(spec.parameters, registry=Registry()),

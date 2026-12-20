@@ -16,13 +16,22 @@ import {
   requestEventData,
 } from './client'
 
+/** 工作流建议生成阶段枚举值。 */
 export type WorkflowProposalPhase =
   'reading_context' | 'waiting_for_model' | 'validating'
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param value 待判断值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * 校验值是否为有效的工作流建议节点结构。
+ * @param value 待校验值
+ */
 function isNode(value: unknown): value is WorkflowProposalNode {
   return (
     isRecord(value) &&
@@ -33,6 +42,10 @@ function isNode(value: unknown): value is WorkflowProposalNode {
   )
 }
 
+/**
+ * 校验值是否为有效的建模图连线结构。
+ * @param value 待校验值
+ */
 function isEdge(value: unknown): value is ModelingGraphEdge {
   return (
     isRecord(value) &&
@@ -42,6 +55,10 @@ function isEdge(value: unknown): value is ModelingGraphEdge {
   )
 }
 
+/**
+ * 校验值是否为有效的工作流建议草稿结构。
+ * @param value 待校验值
+ */
 function isProposal(value: unknown): value is WorkflowProposalDraft {
   return (
     isRecord(value) &&
@@ -55,6 +72,10 @@ function isProposal(value: unknown): value is WorkflowProposalDraft {
   )
 }
 
+/**
+ * 从完成事件载荷中提取并校验工作流建议响应。
+ * @param data 完成事件数据对象
+ */
 function readResult(data: Record<string, unknown>): WorkflowProposalResponse {
   const { reply, proposal } = data
   if (
@@ -66,6 +87,10 @@ function readResult(data: Record<string, unknown>): WorkflowProposalResponse {
   return { reply, proposal }
 }
 
+/**
+ * 将错误事件载荷转换为业务错误或传输错误。
+ * @param data 错误事件数据对象
+ */
 function readError(data: Record<string, unknown>): Error {
   const { code, message, trace_id: traceId } = data
   if (
@@ -78,6 +103,11 @@ function readError(data: Record<string, unknown>): Error {
   return new TransportError(200, '工作流助手生成建议失败，请重试')
 }
 
+/**
+ * 消费事件流并在过程中回调当前阶段，完成后返回建议响应。
+ * @param chunks 异步事件流分片序列
+ * @param onPhase 阶段变化回调
+ */
 async function readProposalStream(
   chunks: AsyncIterable<string>,
   onPhase: ((phase: WorkflowProposalPhase) => void) | undefined,
@@ -101,6 +131,12 @@ async function readProposalStream(
   throw new TransportError(200, '工作流助手连接中断，请重试')
 }
 
+/**
+ * 向工作流助手发起草稿建议生成请求。
+ * @param body 建议生成请求体
+ * @param signal 请求中止信号
+ * @param onPhase 阶段变化回调
+ */
 export function requestWorkflowProposal(
   body: WorkflowProposalRequest,
   signal: AbortSignal,
@@ -119,6 +155,11 @@ export function requestWorkflowProposal(
   )
 }
 
+/**
+ * 获取指定运行记录的算子结果证据。
+ * @param runId 运行标识
+ * @param signal 请求中止信号
+ */
 export function getWorkflowRunEvidence(
   runId: string,
   signal: AbortSignal,

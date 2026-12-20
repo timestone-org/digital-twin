@@ -10,13 +10,13 @@ const props = defineProps<{
   directCodes: readonly string[]
 }>()
 
+/** 权限标签展示数据。 */
 interface PermissionBadge {
   code: string
   source: 'role' | 'direct' | 'both'
   title: string
 }
 
-/** 合并重复的权限码：同时存在于角色与单独授予时只显示一次并注明双重来源。 */
 const items = computed<PermissionBadge[]>(() => {
   const directSet = new Set(props.directCodes)
   const seen = new Set<string>()

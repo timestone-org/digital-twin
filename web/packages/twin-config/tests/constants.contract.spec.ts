@@ -1,8 +1,4 @@
-/**
- * @fileoverview 锁死绑定槽键在三处的一致：模块清单声明的槽、编辑器写库的 fieldKey、
- * 运行时缝合读的子槽。⚠ 这三处任意一处把名字写错，typecheck 与 lint 都放行，
- * 表现只是「这个槽永远取不到值」——只有这条契约测试拦得住。
- */
+/** @fileoverview 绑定槽清单、数组行字段键与运行时缝合子槽的一致性契约测试。 */
 import type { BindingSpec } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
 
@@ -30,21 +26,31 @@ import {
 import { stitchAnchorValues } from '../src/twinMath'
 import { normalizeTwinConfig } from '../src/normalize'
 
+/**
+ * 按键名查找绑定槽声明，缺失时抛错。
+ * @param key 绑定槽键名
+ */
 function specOf(key: string): BindingSpec {
   const found = TWIN_VIEW_BINDINGS.find((spec) => spec.key === key)
   if (found === undefined) throw new Error(`模块清单里没有绑定槽 ${key}`)
   return found
 }
 
+/**
+ * 为绑定槽声明构造包含全部子槽占位值的测试行。
+ * @param spec 绑定槽声明
+ */
 function rowOf(spec: BindingSpec): Record<string, unknown> {
   return Object.fromEntries(
     (spec.arrayFields ?? []).map((field) => [field.key, `填入:${field.key}`]),
   )
 }
 
-const CONFIG = normalizeTwinConfig({ anchors: [{ id: 'a1' }] })
+const CONFIG = normalizeTwinConfig({ anchors: [{ id: 'a1' }] }) // 契约测试基准配置
 
+/** 验证绑定槽清单声明与常量定义一致。 */
 describe('绑定槽清单', () => {
+  /** 验证清单槽键顺序与常量逐一对应。 */
   it('清单里的槽与槽键常量逐一对上', () => {
     expect(TWIN_VIEW_BINDINGS.map((spec) => spec.key)).toEqual([
       TWIN_ANIMATION_BINDING_KEY,
@@ -59,6 +65,7 @@ describe('绑定槽清单', () => {
     ])
   })
 
+  /** 验证主要实体槽位均声明为数组槽。 */
   it('三个槽都是数组槽', () => {
     expect(specOf(TWIN_PART_BINDING_KEY).isArray).toBe(true)
     expect(specOf(TWIN_ANCHOR_BINDING_KEY).isArray).toBe(true)
@@ -66,14 +73,12 @@ describe('绑定槽清单', () => {
     expect(specOf(TWIN_ARROW_BINDING_KEY).isArray).toBe(true)
   })
 
-  // ⚠ 只许登记渲染层真正消费的槽：没有图元就摆槽位，用户绑完点位看到的是
-  //   「绑了没反应」。六个槽此刻各有一处在消费（详情字段在部件详情卡片上，
-  //   部件读数在 `PartsLayer` 的状态染色上），
-  //   加第七个必须与渲染层同轮落地
+  /** 验证清单登记的绑定槽数量契约。 */
   it('清单里的每个槽都有渲染层在消费', () => {
     expect(TWIN_VIEW_BINDINGS).toHaveLength(9)
   })
 
+  /** 验证能量流行包含强度与激活两个子槽。 */
   it('能量流那一行有强度与激活两个子槽', () => {
     expect(
       (specOf(TWIN_FLOW_BINDING_KEY).arrayFields ?? []).map(
@@ -82,6 +87,7 @@ describe('绑定槽清单', () => {
     ).toEqual([...TWIN_FLOW_ROW_SLOTS])
   })
 
+  /** 验证锚点行声明的子槽与常量列表一致。 */
   it('清单声明的行内子槽与子槽常量逐一对上', () => {
     expect(
       (specOf(TWIN_ANCHOR_BINDING_KEY).arrayFields ?? []).map(
@@ -91,11 +97,14 @@ describe('绑定槽清单', () => {
   })
 })
 
+/** 验证数组行字段键的构造格式。 */
 describe('数组行 fieldKey', () => {
+  /** 验证通用数组行字段键拼接格式。 */
   it('形状是 槽键[下标].子槽', () => {
     expect(arrayRowFieldKey('rows', 0, 'value')).toBe('rows[0].value')
   })
 
+  /** 验证各类专用数组行字段键构造函数格式一致。 */
   it('四类的构造函数走同一套形状', () => {
     expect(partRowFieldKey(4)).toBe('partValues[4].value')
     expect(partEffectRowFieldKey(2)).toBe('partEffectValues[2].value')
@@ -105,12 +114,15 @@ describe('数组行 fieldKey', () => {
     expect(flowRowFieldKey(0, 'intensity')).toBe('flowValues[0].intensity')
   })
 
+  /** 验证构造出的字段键以对应绑定槽键为前缀。 */
   it('构造出的槽键前缀就是清单里的槽', () => {
     expect(anchorRowFieldKey(0).startsWith(TWIN_ANCHOR_BINDING_KEY)).toBe(true)
   })
 })
 
+/** 验证缝合函数读取清单声明的全部子槽。 */
 describe('缝合读的子槽就是清单声明的子槽', () => {
+  /** 验证锚点行声明的子槽全部被缝合结果接收。 */
   it('锚点行里每个声明过的子槽都被读到', () => {
     expect(
       stitchAnchorValues(CONFIG.anchors, [

@@ -1,17 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 摆位五档（排流 / 铺满 / 绝对 / 九宫锚点 / 周长贴边）的一格编辑面。
- *
- * ⚠ 九档锚点**一档不少**：参考项目的编辑器只给四档，手写 `'c'` 渲染得出来却选不到，
- *   一改就丢。九格按三行三列摆，不照 `TWIN_2D_ANCHORS` 的文档序（那是 t/b/l/r/… 的
- *   次序，直接 v-for 会摆成一团看不出方位），完整性由契约用例逐档点一遍钉住。
- * ⚠ 换档一律经 `normalizePlacement` 取缺省，不在这里抄一份：抄的那份一旦与归一化
- *   不一致，新换的这一档会在「存一次再读回来」之后悄悄变样。
- * ⚠ 长度框是逐键解析的，**解析不出就不写回文档**（`5e` 是 `5em` 打到一半）：写回去
- *   会把它压成 0，于是 `em` 与小数点永远打不完。失焦时把框拨回文档里的值。
- * ⚠ 控件自己不碰文档，只 emit；连续输入并成一帧撤销的时机由检查器定：逐键
- *   `commitMerged(next, key)`，收到本控件的 `blur` 时 `endMerge()`。
- */
+/** @fileoverview 摆位配置表单，支持排流、铺满、绝对定位、九宫锚点与周长贴边五种方式。 */
 import {
   TWIN_2D_PLACEMENT_KINDS,
   normalizePlacement,
@@ -38,14 +26,18 @@ const emit = defineEmits<{
   blur: []
 }>()
 
+/** 绝对定位摆位配置。 */
 type AbsAt = Extract<Twin2dPlacement, { kind: 'abs' }>
+/** 九宫锚点摆位配置。 */
 type AnchorAt = Extract<Twin2dPlacement, { kind: 'anchor' }>
+/** 铺满父级摆位配置。 */
 type FillAt = Extract<Twin2dPlacement, { kind: 'fill' }>
+/** 绝对定位四边键名。 */
 type AbsEdge = 'top' | 'right' | 'bottom' | 'left'
 
-/** `tx` / `ty` 缺省不推移；与渲染层 `absCss` 的兜底逐字相同。 */
-const NO_OFFSET = '0'
+const NO_OFFSET = '0' // 默认无偏移值
 
+// 摆位方式显示文案
 const KIND_LABELS: Readonly<Record<Twin2dPlacementKind, string>> = {
   flow: '参与排流',
   fill: '铺满父级',
@@ -54,12 +46,13 @@ const KIND_LABELS: Readonly<Record<Twin2dPlacementKind, string>> = {
   perim: '周长贴边',
 }
 
+// 摆位方式下拉选项
 const KIND_OPTIONS = TWIN_2D_PLACEMENT_KINDS.map((value) => ({
   value,
   label: KIND_LABELS[value],
 }))
 
-/** 四向内缩的次序与文档一致：t / r / b / l。 */
+// 四向内缩输入项定义
 const INSET_CELLS = [
   { key: 'i0', label: '上内缩' },
   { key: 'i1', label: '右内缩' },
@@ -67,6 +60,7 @@ const INSET_CELLS = [
   { key: 'i3', label: '左内缩' },
 ] as const
 
+// 绝对定位四边输入项定义
 const ABS_CELLS = [
   { key: 'top', label: '上' },
   { key: 'right', label: '右' },
@@ -74,7 +68,7 @@ const ABS_CELLS = [
   { key: 'left', label: '左' },
 ] as const satisfies readonly { key: AbsEdge; label: string }[]
 
-/** 九格按方位摆，顺序就是屏幕上的三行三列。 */
+// 九宫锚点网格顺序定义
 const ANCHOR_CELLS = [
   'tl',
   't',
@@ -87,6 +81,7 @@ const ANCHOR_CELLS = [
   'br',
 ] as const satisfies readonly Twin2dAnchor9[]
 
+// 九宫锚点方位显示文案
 const ANCHOR_LABELS: Readonly<Record<Twin2dAnchor9, string>> = {
   tl: '左上',
   t: '上',
@@ -99,10 +94,8 @@ const ANCHOR_LABELS: Readonly<Record<Twin2dAnchor9, string>> = {
   br: '右下',
 }
 
-/** 框里的原文，键与上面几张表的 `key` 一致。 */
 const drafts = ref<Record<string, string>>({})
 
-/** 焦点还在本控件里；在里面时不拿文档里的值去盖用户正敲着的那半截。 */
 const focused = ref(false)
 
 const fillAt = computed<FillAt | null>(() => {
@@ -125,17 +118,26 @@ const perimAt = computed<Twin2dPerimAt | null>(() => {
   return at.kind === 'perim' ? at : null
 })
 
-/** 文档里的长度 → 框里的文本。 */
+/**
+ * 将长度值格式化为输入文本。
+ * @param len 长度值
+ */
 function lenText(len: Twin2dLen): string {
   return typeof len === 'number' ? String(len) : len
 }
 
-/** 可缺席的一边：`null` 就是空框。 */
+/**
+ * 将可选边距长度格式化为输入文本。
+ * @param len 边距长度值
+ */
 function edgeText(len: Twin2dLen | null): string {
   return len === null ? '' : lenText(len)
 }
 
-/** 当前这一档要显示的全部文本框。 */
+/**
+ * 生成当前摆位方式对应的全部输入文本。
+ * @param at 摆位配置
+ */
 function textOf(at: Twin2dPlacement): Record<string, string> {
   if (at.kind === 'fill') {
     return {
@@ -156,6 +158,7 @@ function textOf(at: Twin2dPlacement): Record<string, string> {
   }
 }
 
+/** 按当前摆位配置同步输入草稿。 */
 function seed(): void {
   drafts.value = textOf(props.modelValue)
 }
@@ -168,27 +171,43 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 更新指定输入项的草稿文本。
+ * @param key 输入项键名
+ * @param text 输入文本
+ */
 function setDraft(key: string, text: string): void {
   drafts.value = { ...drafts.value, [key]: text }
 }
 
+/** 标记控件进入聚焦编辑状态。 */
 function onFocusIn(): void {
   focused.value = true
 }
 
+/** 结束聚焦编辑状态并触发失焦事件。 */
 function onFocusOut(): void {
   focused.value = false
   seed()
   emit('blur')
 }
 
+/**
+ * 切换摆位方式。
+ * @param next 目标摆位方式
+ */
 function writeKind(next: string): void {
   const kind = TWIN_2D_PLACEMENT_KINDS.find((item) => item === next)
   if (kind === undefined || kind === props.modelValue.kind) return
   emit('update:modelValue', normalizePlacement({ kind }))
 }
 
-/** 换掉四向内缩里的一格；元组整份换，就地改下标不换引用等于没改。 */
+/**
+ * 生成更新指定方向后的四向内缩配置。
+ * @param inset 原四向内缩配置
+ * @param index 目标方向索引
+ * @param value 新长度值
+ */
 function insetWith(
   inset: Twin2dInset,
   index: number,
@@ -202,6 +221,11 @@ function insetWith(
   ]
 }
 
+/**
+ * 更新铺满模式下的单侧内缩。
+ * @param index 目标方向索引
+ * @param raw 输入文本
+ */
 function onInset(index: number, raw: string): void {
   setDraft(INSET_CELLS[index]?.key ?? '', raw)
   const at = fillAt.value
@@ -213,11 +237,15 @@ function onInset(index: number, raw: string): void {
   })
 }
 
+/**
+ * 更新绝对定位模式下的单边距离。
+ * @param edge 目标边键名
+ * @param raw 输入文本
+ */
 function onAbsEdge(edge: AbsEdge, raw: string): void {
   setDraft(edge, raw)
   const at = absAt.value
   const len = optionalLen(raw)
-  // 空串是有意义的一档：这一边不给，由对边与自身尺寸决定位置
   if (at === null || (len === null && raw.trim() !== '')) return
   emit('update:modelValue', {
     ...at,
@@ -228,6 +256,11 @@ function onAbsEdge(edge: AbsEdge, raw: string): void {
   })
 }
 
+/**
+ * 更新绝对定位模式下的自身偏移量。
+ * @param axis 偏移轴名称
+ * @param raw 输入文本
+ */
 function onOffset(axis: 'tx' | 'ty', raw: string): void {
   const clean = sanitizeCssValue(raw, NO_OFFSET)
   setDraft(axis, raw)
@@ -240,11 +273,19 @@ function onOffset(axis: 'tx' | 'ty', raw: string): void {
   })
 }
 
+/**
+ * 更新九宫锚点摆位字段。
+ * @param patch 待更新的锚点字段
+ */
 function writeAnchor(patch: Partial<AnchorAt>): void {
   const at = anchorAt.value
   if (at !== null) emit('update:modelValue', { ...at, ...patch })
 }
 
+/**
+ * 更新周长贴边摆位字段。
+ * @param patch 待更新的周长贴边字段
+ */
 function writePerim(patch: Partial<Twin2dPerimAt>): void {
   const at = perimAt.value
   if (at !== null) emit('update:modelValue', { ...at, ...patch })

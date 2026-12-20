@@ -52,6 +52,7 @@ class MetricDef(InputModel):
 
     @model_validator(mode="after")
     def check_mode(self) -> "MetricDef":
+        """校验指标模式与必填配置是否匹配。"""
         if self.mode == "expr":
             if not self.expr or not self.expr.strip():
                 raise ValueError("派生指标必须填写表达式")

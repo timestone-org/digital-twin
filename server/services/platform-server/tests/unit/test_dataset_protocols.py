@@ -1,7 +1,4 @@
-"""台账的五组闭合取值：字面量、收窄器与 CHECK 渲染三者不许互相漂。
-
-⚠ 放开成任意字符串的话，写歪的取值会照常入库、永远不出数、也不告警。
-"""
+"""验证台账枚举闭合集合、收窄器与字面量渲染契约。"""
 
 from collections.abc import Callable
 
@@ -11,14 +8,14 @@ from platform_server.apps.dataset import protocols
 
 Narrower = Callable[[str], str]
 
-CLOSED_SETS: tuple[tuple[str, ...], ...] = (
+CLOSED_SETS: tuple[tuple[str, ...], ...] = (  # 五组闭合枚举集合
     protocols.COLLECT_MODES,
     protocols.COLUMN_SOURCES,
     protocols.COLUMN_TYPES,
     protocols.AGG_FUNCS,
     protocols.RECORD_SOURCES,
 )
-NARROWERS: tuple[tuple[Narrower, tuple[str, ...]], ...] = (
+NARROWERS: tuple[tuple[Narrower, tuple[str, ...]], ...] = (  # 收窄器与集合映射
     (protocols.as_collect_mode, protocols.COLLECT_MODES),
     (protocols.as_column_source, protocols.COLUMN_SOURCES),
     (protocols.as_column_type, protocols.COLUMN_TYPES),
@@ -29,7 +26,7 @@ NARROWERS: tuple[tuple[Narrower, tuple[str, ...]], ...] = (
 
 @pytest.mark.parametrize("values", CLOSED_SETS)
 def test_every_closed_set_is_sorted_and_unique(values: tuple[str, ...]) -> None:
-    # 排序写死，CHECK 约束的文本才不会随 get_args 的返回序抖动
+    """验证各闭合取值集合均已排序且无重复。Args: values。"""
     assert list(values) == sorted(set(values))
 
 
@@ -37,6 +34,7 @@ def test_every_closed_set_is_sorted_and_unique(values: tuple[str, ...]) -> None:
 def test_every_narrower_accepts_every_member_of_its_set(
     narrow: Narrower, values: tuple[str, ...]
 ) -> None:
+    """验证收窄器接受对应集合内的全部成员。Args: narrow, values。"""
     assert [narrow(value) for value in values] == list(values)
 
 
@@ -44,13 +42,14 @@ def test_every_narrower_accepts_every_member_of_its_set(
 def test_every_narrower_rejects_a_value_outside_its_set(
     narrow: Narrower, values: tuple[str, ...]
 ) -> None:
+    """验证收窄器拒绝集合外取值。Args: narrow, values。"""
     assert "不在集合里" not in values
     with pytest.raises(protocols.UnknownLiteral):
         narrow("不在集合里")
 
 
 def test_the_aggregation_whitelist_holds_exactly_eight_functions() -> None:
-    # ⚠ 台账自己出一份 8 档白名单，不复用采集读侧那份 5 档的对外契约
+    """验证聚合函数白名单包含八项标准函数。"""
     assert protocols.AGG_FUNCS == (
         "avg",
         "count",
@@ -64,10 +63,11 @@ def test_the_aggregation_whitelist_holds_exactly_eight_functions() -> None:
 
 
 def test_the_middle_column_source_is_point_not_a_protocol_name() -> None:
-    # ⚠ 列绑的是一个点位，与它背后跑的是哪个协议无关（ADR-0011）
+    """验证点位列来源使用通用标识而非协议名。"""
     assert "point" in protocols.COLUMN_SOURCES
     assert "opcua" not in protocols.COLUMN_SOURCES
 
 
 def test_sql_values_renders_a_quoted_literal_list() -> None:
+    """验证 SQL 字面量列表按引号逗号格式渲染。"""
     assert protocols.sql_values(("a", "b")) == "'a', 'b'"

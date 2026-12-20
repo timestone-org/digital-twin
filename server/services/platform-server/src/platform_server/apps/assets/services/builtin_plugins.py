@@ -1,4 +1,4 @@
-"""内置标准三维特效插件目录与幂等播种：与现有 v1 渲染内核同源。"""
+"""提供内置标准三维特效插件清单读取与幂等初始化能力。"""
 
 import hashlib
 import json
@@ -14,7 +14,9 @@ from platform_server.apps.assets.schemas.effect_plugin import (
     EffectPluginManifestIn,
 )
 
+# 内置插件确定性 UUID 命名空间
 _BUILTIN_NAMESPACE = uuid.UUID("a9f70c1b-7c4e-5d9a-9e8a-47a8b12c3401")
+# 内置插件清单文件路径
 _CATALOG_PATH = Path(__file__).resolve().parents[1] / (
     "builtin_effect_plugins.json"
 )
@@ -45,6 +47,10 @@ def load_builtin_effect_plugin_manifests() -> tuple[dict[str, Any], ...]:
 async def _upsert_builtin_plugin(
     session: AsyncSession, manifest: EffectPluginManifestIn
 ) -> tuple[uuid.UUID, bool]:
+    """创建或更新内置插件主记录并返回插件标识与新增标记。
+
+    Args: session, manifest。
+    """
     existing = await plugin_crud.get_plugin_by_slug(session, manifest.slug)
     if existing is None:
         plugin_id = builtin_plugin_id(manifest.slug)
@@ -85,6 +91,10 @@ async def _upsert_builtin_version(
     manifest: EffectPluginManifestIn,
     normalized: dict[str, Any],
 ) -> None:
+    """创建或更新内置插件的版本记录。
+
+    Args: session, plugin_id, manifest, normalized。
+    """
     checksum = hashlib.sha256(
         json.dumps(normalized, sort_keys=True, ensure_ascii=False).encode(
             "utf-8"
@@ -120,7 +130,7 @@ async def _upsert_builtin_version(
 
 
 async def seed_builtin_effect_plugins(session: AsyncSession) -> int:
-    """幂等补种全部内置标准三维特效插件，返回本次新增数量。Args: session。"""
+    """幂等初始化内置标准三维特效插件并返回新增数量。Args: session。"""
     added = 0
     for raw in load_builtin_effect_plugin_manifests():
         manifest = EffectPluginManifestIn.model_validate(raw)

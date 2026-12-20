@@ -1,4 +1,4 @@
-"""报告的字体与段落层级，显式覆盖 Word 内置主题的字体回退。"""
+"""提供报告文档的字体与段落层级排版配置能力。"""
 
 from typing import cast
 
@@ -19,7 +19,7 @@ from platform_server.apps.report.services.ooxml import (
 
 
 def clean_font_family(family: str) -> str:
-    """从 CSS 字体栈提取主字体名并去除引号。Args: family。"""
+    """从字体声明中提取主字体名称并清理非法字符。Args: family。"""
     for candidate in sanitize_xml_text(family).split(","):
         cleaned = candidate.strip().strip('"').strip("'").strip()
         if cleaned and cleaned.casefold() not in (
@@ -35,7 +35,7 @@ def clean_font_family(family: str) -> str:
 
 
 def set_font_family(font: Font, family: str) -> None:
-    """中西文和复杂文字统一字体并移除主题覆盖。Args: font, family。"""
+    """统一设置字体的中西文与复杂文字字体族。Args: font, family。"""
     resolved = clean_font_family(family)
     font.name = resolved
     element = cast(XmlElement, vars(font)["_element"])
@@ -52,7 +52,7 @@ def set_font_family(font: Font, family: str) -> None:
 
 
 def set_font_size(font: Font, points: float) -> None:
-    """统一普通与复杂文字字号。Args: font, points。"""
+    """统一设置字体的常规与复杂文字字号。Args: font, points。"""
     font.size = Pt(points)
     remove_property(font, "rPr", "szCs")
     append_property(
@@ -64,7 +64,7 @@ def set_font_size(font: Font, points: float) -> None:
 
 
 def apply_typography(document: Document, page: PageSettings) -> None:
-    """定义正文、标题、题注和页眉页脚的层级。Args: document, page。"""
+    """为文档的正文、标题、题注及页眉页脚应用排版层级。Args: document, page。"""
     for name in (
         "Normal",
         "Title",
@@ -84,7 +84,6 @@ def apply_typography(document: Document, page: PageSettings) -> None:
         style.font.italic = False
         style.paragraph_format.widow_control = True
         style.paragraph_format.line_spacing = Pt(page.font_size_pt * 1.65)
-        # ⚠ 至少而非固定：固定行距会把行内放大的字裁掉，编辑器里却随内容长高
         style.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
         style.paragraph_format.space_after = Pt(6)
     remove_property(document.styles["Title"], "pPr", "pBdr")
@@ -94,6 +93,7 @@ def apply_typography(document: Document, page: PageSettings) -> None:
 
 
 def _title_styles(document: Document) -> None:
+    """配置标题、副标题、题注及页眉页脚样式。Args: document。"""
     for name, size in (
         ("Title", 22),
         ("Subtitle", 12),
@@ -117,6 +117,7 @@ def _title_styles(document: Document) -> None:
 def _heading_style(
     document: Document, page: PageSettings, level: int, size: float
 ) -> None:
+    """配置指定级别的标题样式。Args: document, page, level, size。"""
     style = document.styles[f"Heading {level}"]
     if not isinstance(style, ParagraphStyle):
         return
@@ -135,7 +136,7 @@ def _heading_style(
 
 
 def point_size(value: str) -> float | None:
-    """将编辑器 CSS 字号换算为磅。Args: value。"""
+    """将 CSS 字号字符串换算为磅值。Args: value。"""
     text = value.strip().lower()
     multiplier = 0.75 if text.endswith("px") else 1.0
     number = text.removesuffix("pt").removesuffix("px")

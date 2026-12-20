@@ -68,7 +68,6 @@ const toolbarItems = computed<DtToolbarItem[]>(() => {
       },
     )
   }
-  // 将原生项目操作合并进同一溢出入口，避免顶栏同时出现两个更多按钮
   for (const menuItem of projectActions.value) {
     items.push({
       id: `project:${menuItem.value}`,
@@ -83,6 +82,7 @@ const toolbarItems = computed<DtToolbarItem[]>(() => {
   return items
 })
 
+/** 打开文件选择框以导入配置。 */
 function openImportPicker(): void {
   if (props.busy) return
   importHost.value
@@ -90,6 +90,10 @@ function openImportPicker(): void {
     ?.click()
 }
 
+/**
+ * 响应溢出菜单项选择并分发对应项目操作。
+ * @param item 选中的工具栏项
+ */
 function onOverflowSelect(item: DtToolbarItem): void {
   if (item.id === 'create') {
     emit('create')
@@ -178,7 +182,6 @@ function onOverflowSelect(item: DtToolbarItem): void {
     </template>
 
     <template v-if="canEdit" #end>
-      <!-- 编辑会自动保存：只有还没存下的改动时才用主色催一下 -->
       <DtButton
         aria-label="保存"
         title="保存"
@@ -193,7 +196,6 @@ function onOverflowSelect(item: DtToolbarItem): void {
     </template>
   </DtToolbar>
 
-  <!-- 隐藏挂载文件选择器：无论「导入配置」在顶栏还是溢出面板都能复用同一输入节点 -->
   <span v-if="canEdit" ref="importHost" class="sr-only">
     <DtFilePicker
       label="导入配置"

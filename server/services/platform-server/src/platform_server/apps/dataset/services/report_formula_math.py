@@ -1,4 +1,4 @@
-"""报告公式的十进制数值语义、二元运算与标量函数实现。"""
+"""提供报告公式的十进制数值语义、二元运算与标量函数能力。"""
 
 import ast
 import math
@@ -18,26 +18,32 @@ from platform_server.apps.dataset.formula.errors import FormulaError
 from platform_server.apps.dataset.formula.functions import SCALAR_IMPL
 from platform_server.apps.dataset.formula.values import is_blank
 
-DECIMAL_PRECISION = 28  # 有效位数，与台账/报告十进制聚合保持一致
-GUARD_PRECISION = 32  # 超越函数中间保护位数，减少末位舍入噪声
-MAX_EXPONENT = 308  # 十进制数量级上限，防止超大指数导致展开内存膨胀
-_MIN_SAMPLE_SIZE = 2  # 样本方差/标准差最小样本数
+DECIMAL_PRECISION = 28  # 十进制有效位数
+GUARD_PRECISION = 32  # 中间计算保护位数
+MAX_EXPONENT = 308  # 十进制数量级上限
+_MIN_SAMPLE_SIZE = 2  # 样本方差与标准差最小样本数
 
 DecimalScalarHandler = Callable[[Context, list[object]], object]
 
 
 def decimal_context(precision: int = DECIMAL_PRECISION) -> Context:
-    """构造独立十进制上下文，避免模块级可变状态。Args: precision。"""
+    """构造指定精度的十进制计算上下文。
+
+    Args: precision。
+    """
     return Context(prec=precision, Emax=MAX_EXPONENT, Emin=-MAX_EXPONENT)
 
 
 def clean_zero(number: Decimal) -> Decimal:
-    """规范化正负零为单一 Decimal(0)。Args: number。"""
+    """将正负零规范化为无符号零。
+
+    Args: number。
+    """
     return Decimal(0) if number.is_zero() else number
 
 
 def to_decimal(value: object, *, where: str = "运算") -> Decimal | None:
-    """转换为有限 Decimal；空值与非有限值返回 None，类型非法抛 FormulaError。
+    """将输入值转换为有限十进制数，空或非有限值返回空。
 
     Args: value, where。
     """
@@ -59,7 +65,10 @@ def to_decimal(value: object, *, where: str = "运算") -> Decimal | None:
 
 
 def finite_decimal_constant(value: object) -> object:
-    """将有限数字字面量转为精确 Decimal，越界字面量当场报错。Args: value。"""
+    """将有限数字字面量转换为十进制数并校验数量级边界。
+
+    Args: value。
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return value
     if isinstance(value, float):
@@ -73,7 +82,10 @@ def finite_decimal_constant(value: object) -> object:
 
 
 def truthy(value: object) -> bool | None:
-    """按公式三值语义判断真假，空与非有限值返回 None。Args: value。"""
+    """按公式三值语义判断输入值的真假。
+
+    Args: value。
+    """
     if is_blank(value):
         return None
     if isinstance(value, bool):
@@ -86,7 +98,7 @@ def truthy(value: object) -> bool | None:
 
 
 def kleene(values: Iterable[object], *, should_stop_on: bool) -> bool | None:
-    """Kleene 三值逻辑：见决定性取值短路，未知继续向后求值。
+    """按三值逻辑归约布尔序列。
 
     Args: values, should_stop_on。
     """
@@ -103,7 +115,7 @@ def kleene(values: Iterable[object], *, should_stop_on: bool) -> bool | None:
 def apply_binop(
     context: Context, operator: ast.operator, left: Decimal, right: Decimal
 ) -> Decimal | None:
-    """十进制二元算术，除零、定义域外与溢出收敛为 None。
+    """执行十进制二元算术运算，非法或越界结果返回空。
 
     Args: context, operator, left, right。
     """
@@ -127,7 +139,7 @@ def apply_binop(
 
 
 def call_scalar(context: Context, name: str, args: list[object]) -> object:
-    """调用报告十进制标量函数，三角与常量安全委托给有限浮点实现。
+    """调用指定名称的报告标量公式函数。
 
     Args: context, name, args。
     """
@@ -146,6 +158,10 @@ def call_scalar(context: Context, name: str, args: list[object]) -> object:
 
 
 def _bounded_input(number: Decimal, *, where: str) -> Decimal | None:
+    """校验十进制输入数的有限性与数量级范围。
+
+    Args: number, where。
+    """
     if not number.is_finite():
         return None
     if number.is_zero():
@@ -156,6 +172,10 @@ def _bounded_input(number: Decimal, *, where: str) -> Decimal | None:
 
 
 def _from_text(value: str, *, where: str) -> Decimal | None:
+    """将文本解析为有限十进制数，空白文本返回空。
+
+    Args: value, where。
+    """
     text = value.strip()
     if not text:
         return None
@@ -167,6 +187,10 @@ def _from_text(value: str, *, where: str) -> Decimal | None:
 
 
 def _number_truthy(value: Decimal | int | float) -> bool | None:
+    """按三值语义判断数值真假。
+
+    Args: value。
+    """
     if isinstance(value, Decimal):
         return None if not value.is_finite() else not value.is_zero()
     if isinstance(value, float) and not math.isfinite(value):
@@ -175,6 +199,10 @@ def _number_truthy(value: Decimal | int | float) -> bool | None:
 
 
 def _text_truthy(value: str) -> bool | None:
+    """按三值语义判断文本真假。
+
+    Args: value。
+    """
     try:
         number = Decimal(value.strip())
     except InvalidOperation:
@@ -183,6 +211,10 @@ def _text_truthy(value: str) -> bool | None:
 
 
 def _checked(context: Context, number: Decimal) -> Decimal | None:
+    """校验运算结果的有限性与指数范围并规范化零值。
+
+    Args: context, number。
+    """
     if not number.is_finite():
         return None
     if number.is_zero():
@@ -195,7 +227,7 @@ def _checked(context: Context, number: Decimal) -> Decimal | None:
 def _guarded(
     context: Context, compute: Callable[[Context], Decimal]
 ) -> Decimal | None:
-    """用保护位求值超越函数后回收到目标精度，异常收敛为 None。
+    """在保护精度上下文中求值并舍入回目标精度。
 
     Args: context, compute。
     """
@@ -210,7 +242,7 @@ def _guarded(
 def _floor_divmod(
     context: Context, left: Decimal, right: Decimal
 ) -> tuple[Decimal, Decimal] | None:
-    """按向下取整与除数符号口径求商和余数，与电子表格 MOD 一致。
+    """按向下取整口径计算十进制商与余数。
 
     Args: context, left, right。
     """
@@ -230,6 +262,10 @@ def _floor_divmod(
 
 
 def _power(context: Context, left: Decimal, right: Decimal) -> Decimal | None:
+    """计算十进制幂运算结果。
+
+    Args: context, left, right。
+    """
     if left.is_zero() and right.is_zero():
         return Decimal(1)
     is_integer = right == right.to_integral_value(rounding=ROUND_DOWN)
@@ -247,7 +283,16 @@ def _unary(
     name: str,
     operation: Callable[[Context, Decimal], Decimal | None],
 ) -> DecimalScalarHandler:
+    """包装单参数十进制数值运算为标量函数处理器。
+
+    Args: name, operation。
+    """
+
     def compute(context: Context, args: list[object]) -> object:
+        """转换单参数并执行运算。
+
+        Args: context, args。
+        """
         number = to_decimal(args[0], where=name)
         if number is None:
             return None
@@ -260,7 +305,16 @@ def _binary(
     name: str,
     operation: Callable[[Context, Decimal, Decimal], Decimal | None],
 ) -> DecimalScalarHandler:
+    """包装双参数十进制数值运算为标量函数处理器。
+
+    Args: name, operation。
+    """
+
     def compute(context: Context, args: list[object]) -> object:
+        """转换双参数并执行运算。
+
+        Args: context, args。
+        """
         left = to_decimal(args[0], where=name)
         right = to_decimal(args[1], where=name)
         if left is None or right is None:
@@ -271,6 +325,10 @@ def _binary(
 
 
 def _round(context: Context, args: list[object]) -> object:
+    """按四舍五入规则舍入到指定小数位数。
+
+    Args: context, args。
+    """
     number = to_decimal(args[0], where="ROUND")
     if number is None:
         return None
@@ -295,24 +353,45 @@ def _round(context: Context, args: list[object]) -> object:
 
 
 def _integral(rounding: str) -> Callable[[Context, Decimal], Decimal | None]:
+    """构造按指定舍入模式取整的运算函数。
+
+    Args: rounding。
+    """
+
     def compute(context: Context, number: Decimal) -> Decimal | None:
+        """按预设舍入模式计算整数值。
+
+        Args: context, number。
+        """
         return _checked(context, number.to_integral_value(rounding=rounding))
 
     return compute
 
 
 def _sign(_context: Context, number: Decimal) -> Decimal:
+    """返回数值的符号标识。
+
+    Args: _context, number。
+    """
     if number.is_zero():
         return Decimal(0)
     return Decimal(-1) if number.is_signed() else Decimal(1)
 
 
 def _mod(context: Context, left: Decimal, right: Decimal) -> Decimal | None:
+    """计算十进制取模余数。
+
+    Args: context, left, right。
+    """
     pair = _floor_divmod(context, left, right)
     return None if pair is None else pair[1]
 
 
 def _clamp(_context: Context, args: list[object]) -> object:
+    """将输入数值裁剪至指定闭区间内。
+
+    Args: _context, args。
+    """
     numbers = [to_decimal(arg, where="CLAMP") for arg in args[:3]]
     if any(number is None for number in numbers):
         return None
@@ -323,24 +402,40 @@ def _clamp(_context: Context, args: list[object]) -> object:
 
 
 def _sqrt(context: Context, number: Decimal) -> Decimal | None:
+    """计算非负十进制数的平方根。
+
+    Args: context, number。
+    """
     if number < 0:
         return None
     return _guarded(context, lambda guard: guard.sqrt(number))
 
 
 def _ln(context: Context, number: Decimal) -> Decimal | None:
+    """计算正数的自然对数。
+
+    Args: context, number。
+    """
     if number <= 0:
         return None
     return _guarded(context, lambda guard: guard.ln(number))
 
 
 def _log10(context: Context, number: Decimal) -> Decimal | None:
+    """计算正数的常用对数。
+
+    Args: context, number。
+    """
     if number <= 0:
         return None
     return _guarded(context, lambda guard: guard.log10(number))
 
 
 def _log2(context: Context, number: Decimal) -> Decimal | None:
+    """计算正数的二进制对数。
+
+    Args: context, number。
+    """
     if number <= 0:
         return None
     return _guarded(
@@ -350,6 +445,10 @@ def _log2(context: Context, number: Decimal) -> Decimal | None:
 
 
 def _log(context: Context, args: list[object]) -> object:
+    """计算自然对数或指定底数的对数。
+
+    Args: context, args。
+    """
     number = to_decimal(args[0], where="LOG")
     if number is None or number <= 0:
         return None
@@ -364,10 +463,18 @@ def _log(context: Context, args: list[object]) -> object:
 
 
 def _exp(context: Context, number: Decimal) -> Decimal | None:
+    """计算自然指数函数值。
+
+    Args: context, number。
+    """
     return _guarded(context, lambda guard: guard.exp(number))
 
 
 def _hypot(context: Context, left: Decimal, right: Decimal) -> Decimal | None:
+    """计算两直角边对应的欧几里得范数。
+
+    Args: context, left, right。
+    """
     scale = max(left.copy_abs(), right.copy_abs())
     if scale.is_zero():
         return Decimal(0)
@@ -386,6 +493,10 @@ def _hypot(context: Context, left: Decimal, right: Decimal) -> Decimal | None:
 
 
 def _numbers_of(args: list[object], where: str) -> list[Decimal]:
+    """过滤并转换参数列表中的非空数值项。
+
+    Args: args, where。
+    """
     found: list[Decimal] = []
     for item in args:
         number = to_decimal(item, where=where)
@@ -395,6 +506,10 @@ def _numbers_of(args: list[object], where: str) -> list[Decimal]:
 
 
 def _sum_decimals(context: Context, numbers: list[Decimal]) -> Decimal | None:
+    """计算十进制数值列表的总和。
+
+    Args: context, numbers。
+    """
     total = Decimal(0)
     try:
         for number in numbers:
@@ -407,7 +522,16 @@ def _sum_decimals(context: Context, numbers: list[Decimal]) -> Decimal | None:
 def _aggregate(
     name: str, reducer: Callable[[Context, list[Decimal]], Decimal | None]
 ) -> DecimalScalarHandler:
+    """包装集合归约函数为报告标量聚合处理器。
+
+    Args: name, reducer。
+    """
+
     def compute(context: Context, args: list[object]) -> object:
+        """收集有效数值并执行归约计算。
+
+        Args: context, args。
+        """
         numbers = _numbers_of(args, name)
         return reducer(context, numbers) if numbers else None
 
@@ -415,6 +539,10 @@ def _aggregate(
 
 
 def _avg(context: Context, numbers: list[Decimal]) -> Decimal | None:
+    """计算十进制数值列表的算术平均值。
+
+    Args: context, numbers。
+    """
     total = _sum_decimals(context, numbers)
     if total is None:
         return None
@@ -422,6 +550,10 @@ def _avg(context: Context, numbers: list[Decimal]) -> Decimal | None:
 
 
 def _median(context: Context, numbers: list[Decimal]) -> Decimal | None:
+    """计算十进制数值列表的中位数。
+
+    Args: context, numbers。
+    """
     ordered = sorted(numbers)
     middle = len(ordered) // 2
     if len(ordered) % 2:
@@ -434,7 +566,16 @@ def _median(context: Context, numbers: list[Decimal]) -> Decimal | None:
 
 
 def _variance(name: str, *, is_sample: bool) -> DecimalScalarHandler:
+    """构造样本方差或总体方差计算处理器。
+
+    Args: name, is_sample。
+    """
+
     def compute(context: Context, args: list[object]) -> object:
+        """计算有效数值集合的方差。
+
+        Args: context, args。
+        """
         numbers = _numbers_of(args, name)
         size = len(numbers)
         if size == 0 or (is_sample and size < _MIN_SAMPLE_SIZE):
@@ -456,6 +597,10 @@ def _variance(name: str, *, is_sample: bool) -> DecimalScalarHandler:
 
 
 def _stdev(context: Context, args: list[object]) -> object:
+    """计算有效数值集合的样本标准差。
+
+    Args: context, args。
+    """
     variance = _variance("STDEV", is_sample=True)(context, args)
     if not isinstance(variance, Decimal):
         return None
@@ -463,6 +608,10 @@ def _stdev(context: Context, args: list[object]) -> object:
 
 
 def _coalesce(_context: Context, args: list[object]) -> object:
+    """返回参数列表中首个非空值。
+
+    Args: _context, args。
+    """
     for item in args:
         if item is not None:
             return item
@@ -470,14 +619,23 @@ def _coalesce(_context: Context, args: list[object]) -> object:
 
 
 def _not(_context: Context, args: list[object]) -> object:
+    """按三值语义对输入值执行逻辑取反。
+
+    Args: _context, args。
+    """
     flag = truthy(args[0])
     return None if flag is None else (not flag)
 
 
 def _isblank(_context: Context, args: list[object]) -> object:
+    """判断输入值是否为空白值。
+
+    Args: _context, args。
+    """
     return is_blank(args[0])
 
 
+# 基础二元算术运算分派表
 _SIMPLE_BINOP: dict[
     type[ast.operator], Callable[[Context, Decimal, Decimal], Decimal]
 ] = {
@@ -487,7 +645,7 @@ _SIMPLE_BINOP: dict[
     ast.Div: Context.divide,
 }
 
-DECIMAL_SCALAR_FUNCS: dict[str, DecimalScalarHandler] = {
+DECIMAL_SCALAR_FUNCS: dict[str, DecimalScalarHandler] = {  # 十进制标量函数表
     "ABS": _unary(
         "ABS", lambda _context, number: clean_zero(number.copy_abs())
     ),

@@ -14,6 +14,7 @@ import RunStatus from '@/pages/Modeling/Runs/components/RunStatus.vue'
 import { useAuthStore } from '@/stores/auth'
 afterEach(() => vi.restoreAllMocks())
 
+// 训练记录表格测试夹具
 const RUN: ModelingRunSummary = {
   id: 'r1',
   pipeline_id: 'p1',
@@ -30,6 +31,10 @@ const RUN: ModelingRunSummary = {
   created_at: '2026-01-01T00:00:00.000Z',
 }
 
+/**
+ * 挂载用于验证展示与链接的训练记录表格。
+ * @param names 工作流标识到名称的映射
+ */
 function open(names: ReadonlyMap<string, string>) {
   return mount(RunTable, {
     props: {
@@ -49,6 +54,7 @@ function open(names: ReadonlyMap<string, string>) {
   })
 }
 
+/** 挂载带权限与分页的交互式训练记录表格。 */
 function interactiveTable() {
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
   return mount(RunTable, {
@@ -72,7 +78,9 @@ function interactiveTable() {
   })
 }
 
+/** 验证运行记录在表格和卡片视图中的长文本与工作流名称回退契约。 */
 describe('运行记录长文本', () => {
+  /** 验证表格与卡片视图优先展示同行工作流名称。 */
   it('两种视图优先采用后端同行工作流名称，无需完整目录映射', async () => {
     const wrapper = open(new Map([['p1', '旧目录名称']]))
     await wrapper.setProps({
@@ -92,6 +100,7 @@ describe('运行记录长文本', () => {
     expect(wrapper.get('.dt-ml-runs__link').text()).toBe('后端工作流名称')
     wrapper.unmount()
   })
+  /** 验证超长工作流名称截断展示且完整名称与回跳地址可访问。 */
   it('长工作流名称截断且完整名称与目标运行仍可访问', () => {
     const name = 'P'.repeat(128)
     const wrapper = open(new Map([['p1', name]]))
@@ -108,6 +117,7 @@ describe('运行记录长文本', () => {
     wrapper.unmount()
   })
 
+  /** 验证工作流已删除时以标识作为名称与提示。 */
   it('已删除工作流的标识仍作为可读名称提示', () => {
     const wrapper = open(new Map())
     const link = wrapper.get('.dt-ml-runs__link')
@@ -117,7 +127,9 @@ describe('运行记录长文本', () => {
   })
 })
 
+/** 验证表格与卡片视图的历史结果查看入口。 */
 describe.each(['table', 'card'] as const)('历史结果入口：%s', (view) => {
+  /** 验证点击查看结果时抛出对应训练记录。 */
   it('按实际点击的训练记录发出详情事件', async () => {
     const rows = [RUN, { ...RUN, id: 'r2', status: 'succeeded' as const }]
     const wrapper = mount(RunTable, {
@@ -140,6 +152,7 @@ describe.each(['table', 'card'] as const)('历史结果入口：%s', (view) => {
   })
 })
 
+/** 验证分页、每页条数与视图切换事件转发。 */
 it('分页和每页数量从实际控件传给列表拥有者，展示切换保留原事件', async () => {
   const wrapper = interactiveTable()
   const next = wrapper
@@ -160,6 +173,11 @@ it('分页和每页数量从实际控件传给列表拥有者，展示切换保�
   wrapper.unmount()
 })
 
+/**
+ * 打开操作菜单并触发指定文本的菜单动作。
+ * @param wrapper 组件挂载包装器
+ * @param text 菜单动作文本
+ */
 async function menuAction(wrapper: VueWrapper, text: string): Promise<void> {
   await wrapper.get('button[aria-label="训练记录更多操作"]').trigger('click')
   await flushPromises()
@@ -171,6 +189,7 @@ async function menuAction(wrapper: VueWrapper, text: string): Promise<void> {
   await flushPromises()
 }
 
+/** 验证发布与删除菜单动作转发当前训练记录。 */
 it('发布和删除菜单继续传回当前训练记录', async () => {
   const wrapper = interactiveTable()
   await menuAction(wrapper, '发布模型')
@@ -182,6 +201,7 @@ it('发布和删除菜单继续传回当前训练记录', async () => {
   wrapper.unmount()
 })
 
+/** 验证两种视图下发布状态仅在状态列呈现而不混入操作区。 */
 it.each(['table', 'card'] as const)(
   '%s 发布状态属于状态展示，操作只提供查看与更多菜单',
   async (view) => {
@@ -203,6 +223,7 @@ it.each(['table', 'card'] as const)(
   },
 )
 
+/** 验证加载错误展示重试按钮并发出重试事件。 */
 it('加载失败提供真实重试按钮并向列表拥有者发出重试', async () => {
   const wrapper = interactiveTable()
   await wrapper.setProps({ error: '训练记录暂时无法读取' })
@@ -216,6 +237,7 @@ it('加载失败提供真实重试按钮并向列表拥有者发出重试', asyn
   wrapper.unmount()
 })
 
+/** 验证多行菜单仅转发实际触发的那一条训练记录。 */
 it('多条训练记录的菜单只转发实际点击的目标row', async () => {
   const wrapper = interactiveTable()
   const rows = [
@@ -232,7 +254,9 @@ it('多条训练记录的菜单只转发实际点击的目标row', async () => {
   wrapper.unmount()
 })
 
+/** 验证结果摘要与失败原因列的展示逻辑。 */
 describe('失败原因那一列', () => {
+  /** 验证训练成功但发布失败时展示发布失败原因及错误样式。 */
   it('训练成功但发布失败时写出发布失败的原因', async () => {
     const wrapper = open(new Map())
     await wrapper.setProps({
@@ -253,6 +277,7 @@ describe('失败原因那一列', () => {
     expect(wrapper.find('.dt-ml-runs__why').classes()).toContain('is-error')
   })
 
+  /** 验证成功、取消与执行中记录的结果摘要非空且语义明确。 */
   it('结果摘要列在成功、取消和执行中记录下展示有意义摘要，避免整列空白', async () => {
     const wrapper = open(new Map())
     expect(wrapper.findAll('th').map((th) => th.text())).toContain('结果摘要')

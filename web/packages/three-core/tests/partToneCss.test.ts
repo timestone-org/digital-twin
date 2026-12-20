@@ -1,21 +1,20 @@
-/**
- * @fileoverview 契约：装配栏连接轨的取色——没配染色给空串、档位命中给那一档的色、
- * 渐变留给 CSS 混。
- *
- * ⚠ 「没配染色」必须与「命中了正常档」分得开：给一个正常绿等于替一个从来没取过数
- * 的部件宣布它一切正常。
- */
+/** @fileoverview 验证连接轨染色取色在未配置、档位命中、异常回落与渐变混色场景下的契约。 */
 import { normalizeTwinConfig, type TwinPart } from '@dt/twin-config'
 import { describe, expect, it } from 'vitest'
 
 import { partToneCss } from '../src/partToneCss'
 
+/**
+ * 构造归一化后的测试部件配置。
+ * @param over 需要覆盖的部件配置项
+ */
 function partOf(over: Record<string, unknown>): TwinPart {
   const part = normalizeTwinConfig({ parts: [{ id: 'p1', ...over }] }).parts[0]
   if (part === undefined) throw new Error('造不出部件')
   return part
 }
 
+// 测试用分段染色配置
 const STOPS = {
   mode: 'stops',
   stops: [
@@ -25,11 +24,14 @@ const STOPS = {
   fallback: '--state-offline',
 }
 
+/** 验证连接轨染色表达式的生成与回落规则。 */
 describe('连接轨取色', () => {
+  /** 验证未配置状态染色时返回空字符串。 */
   it('没配状态染色给空串，由调用方退回发丝色', () => {
     expect(partToneCss(partOf({}), { p1: { value: 42 } })).toBe('')
   })
 
+  /** 验证 token 配色包装为 var() 且 hex 颜色原样返回。 */
   it('token 包一层 var()，hex 原样给', () => {
     const part = partOf({ tint: STOPS })
 
@@ -39,20 +41,21 @@ describe('连接轨取色', () => {
     expect(partToneCss(part, { p1: { value: 90 } })).toBe('#ff4d4f')
   })
 
-  // 点位掉线时留在最后一次命中的颜色上，屏幕上没有任何迹象说明它已经陈旧
+  /** 验证缺少实时读数时返回回落色。 */
   it('取不到数时走回落色', () => {
     expect(partToneCss(partOf({ tint: STOPS }), {})).toBe(
       'var(--state-offline)',
     )
   })
 
+  /** 验证未命中任何档位时返回回落色。 */
   it('一档都没命中也走回落色', () => {
     expect(partToneCss(partOf({ tint: STOPS }), { p1: { value: 900 } })).toBe(
       'var(--state-offline)',
     )
   })
 
-  // ⚠ 两端都可能是 token，token 的取值只有在有 CSS 级联的宿主里才解析得出来
+  /** 验证渐变染色输出 CSS color-mix 表达式。 */
   it('渐变档交给 CSS 混，不在这里算 hex', () => {
     const part = partOf({
       tint: {
@@ -71,6 +74,7 @@ describe('连接轨取色', () => {
     )
   })
 
+  /** 验证 pending、error 或陈旧状态均返回回落色。 */
   it('pending、error 或 isStale 时走回落色，不继续显示过期档位色', () => {
     const part = partOf({ tint: STOPS })
 

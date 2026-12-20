@@ -1,9 +1,4 @@
-"""标准化与独热编码的结果面：逐列尺度、缩放前分布、类目命中与逐列类目账。
-
-⚠ 这一份反复验的是两处会把锅算错的地方：尺度只在训练行上学（所以整帧均值不会
-是 0），以及「一个类目都没命中」要分成未见过与本来就空两项
-（docs/MODELING_RESULT_VIEW_DESIGN.md §11 的 R-13）。
-"""
+"""标准化与独热编码报告的逐列尺度、分布参考线、类目命中与类目账测试。"""
 
 from typing import Any
 
@@ -32,16 +27,14 @@ from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 from unit.modeling_fakes import hints_of
 
-KEY = "温度"
-OTHER = "负荷"
-TEXT_KEY = "色"
-# 最坏负载：60 列宽帧 × 366 天逐时；类目列按每列上限 20 个类目
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366 * 24
-MAX_CATEGORIES = 20
-# √2 与 √5：总体口径标准差在 [1..5] 与 [0,2,4,6] 上的取值
-ROOT_TWO = 2**0.5
-ROOT_FIVE = 5**0.5
+KEY = "温度"  # 主数值测试列名
+OTHER = "负荷"  # 辅助数值测试列名
+TEXT_KEY = "色"  # 文本类别测试列名
+WIDE_COLUMNS = 60  # 压测宽帧列数
+YEAR_ROWS = 366 * 24  # 闰年逐时压测行数
+MAX_CATEGORIES = 20  # 单列类目数量上限
+ROOT_TWO = 2**0.5  # [1..5] 样本总体标准差
+ROOT_FIVE = 5**0.5  # [0,2,4,6] 样本总体标准差
 
 
 def frame_of(
@@ -49,10 +42,7 @@ def frame_of(
     *,
     units: dict[str, str] | None = None,
 ) -> Frame:
-    """按列造一份数值帧，列序即给定的顺序。
-
-    Args: columns, units（按列 key 挂单位）。
-    """
+    """按列字典构造数值帧。Args: columns, units（按列名映射单位）。"""
     keys = list(columns)
     height = len(columns[keys[0]])
     worn = units or {}
@@ -71,10 +61,7 @@ def frame_of(
 
 
 def text_frame(columns: dict[str, list[str | None]]) -> Frame:
-    """按列造一份文本帧，列序即给定的顺序。
-
-    Args: columns。
-    """
+    """按列字典构造文本帧。Args: columns。"""
     keys = list(columns)
     height = len(columns[keys[0]])
     rows: tuple[tuple[CellValue, ...], ...] = tuple(
@@ -89,10 +76,7 @@ def text_frame(columns: dict[str, list[str | None]]) -> Frame:
 
 
 def half_split(target: str = OTHER) -> dict[str, Any]:
-    """按时序对半切的切分计划：前一半进训练集。
-
-    Args: target。
-    """
+    """构造按时序对半切分的计划字典。Args: target。"""
     return {
         PLAN_TARGET: target,
         PLAN_METHOD: "time_order",
@@ -108,7 +92,7 @@ def run_of(
     plan: dict[str, Any] | None = None,
     **config: Any,
 ) -> tuple[Frame, dict[str, ReportBlock]]:
-    """跑一遍算子，回它的输出帧与按种类归好的讲解。
+    """运行指定算子并返回输出帧及报告块映射。
 
     Args: code, frame, plan, config。
     """
@@ -126,7 +110,7 @@ def blocks_of(
     plan: dict[str, Any] | None = None,
     **config: Any,
 ) -> dict[str, ReportBlock]:
-    """只要讲解那一半。
+    """运行指定算子并返回按类型索引的报告块。
 
     Args: code, frame, plan, config。
     """
@@ -134,45 +118,30 @@ def blocks_of(
 
 
 def params_of(blocks: dict[str, ReportBlock], key: str) -> dict[str, Any]:
-    """逐列表里某一列那一行的参数。
-
-    Args: blocks, key。
-    """
+    """提取指定列在拟合表中的参数字典。Args: blocks, key。"""
     rows: list[dict[str, Any]] = blocks["fits"].payload["by_column"]
     return next(row["params"] for row in rows if row["key"] == key)
 
 
 def reason_of(blocks: dict[str, ReportBlock], key: str) -> str:
-    """逐列表里某一列那一行的跳过理由。
-
-    Args: blocks, key。
-    """
+    """提取指定列在拟合表中的跳过原因。Args: blocks, key。"""
     rows: list[dict[str, Any]] = blocks["fits"].payload["by_column"]
     return next(row["skipped_reason"] for row in rows if row["key"] == key)
 
 
 def items_of(blocks: dict[str, ReportBlock]) -> list[dict[str, Any]]:
-    """按项那一组数里的每一条。
-
-    Args: blocks。
-    """
+    """返回明细报告块中的条目列表。Args: blocks。"""
     listed: list[dict[str, Any]] = blocks["breakdown"].payload["items"]
     return listed
 
 
 def item_of(blocks: dict[str, ReportBlock], name: str) -> dict[str, Any]:
-    """按项那一组数里叫这个名字的那一条。
-
-    Args: blocks, name。
-    """
+    """按名称提取明细报告块中的条目。Args: blocks, name。"""
     return next(item for item in items_of(blocks) if item["name"] == name)
 
 
 def marks_of(blocks: dict[str, ReportBlock], key: str) -> list[dict[str, Any]]:
-    """分布图里某一列的那几条参考线。
-
-    Args: blocks, key。
-    """
+    """返回分布图中指定列的参考线列表。Args: blocks, key。"""
     listed: list[dict[str, Any]] = blocks["bins"].payload["by_column"]
     found = next(column for column in listed if column["key"] == key)
     marks: list[dict[str, Any]] = found["marks"]
@@ -180,7 +149,7 @@ def marks_of(blocks: dict[str, ReportBlock], key: str) -> list[dict[str, Any]]:
 
 
 def wide_numbers() -> Frame:
-    """最坏负载：60 列 × 366 天逐时，逐列跨度与空格分布各不相同。"""
+    """构造 60 列与闰年逐时行数的宽数值测试帧。"""
     return frame_of(
         {
             f"很长的列名字第{index}列": [
@@ -197,10 +166,7 @@ def wide_numbers() -> Frame:
 
 
 def wide_categories(columns: int, categories: int) -> Frame:
-    """最坏负载：若干类目列，每列这么多个长名字类目。
-
-    Args: columns, categories。
-    """
+    """构造指定列数与类目数的宽文本测试帧。Args: columns, categories。"""
     return text_frame(
         {
             f"类目列第{index}列": [
@@ -213,13 +179,13 @@ def wide_categories(columns: int, categories: int) -> Frame:
 
 
 def test_a_standardize_that_never_ran_says_nothing() -> None:
-    """没跑过就一块都不讲——空壳会让界面摆出一片空白的分区。"""
+    """验证未执行的标准化算子返回空报告。"""
     operator, _ = registry.build("standardize", {})
     assert operator.report() == ()
 
 
 def test_the_scale_table_carries_the_center_and_the_span() -> None:
-    """[1..5] 外加一个空格：μ=3、σ=√2，拟合样本是 5 个而不是 6 行。"""
+    """验证标准化拟合表记录中心、尺度、拟合行数及缩放前后统计量。"""
     blocks = blocks_of(
         "standardize", frame_of({KEY: [1.0, 2.0, 3.0, 4.0, 5.0, None]})
     )
@@ -237,7 +203,7 @@ def test_the_scale_table_carries_the_center_and_the_span() -> None:
 
 
 def test_the_scale_comes_from_the_training_rows_only() -> None:
-    """训练段 [0,2,4,6] 上 μ=3、σ=√5，整帧均值却是 51.5——印的是训练段那份。"""
+    """验证标准化参数仅由训练行拟合得出。"""
     values = [0.0, 2.0, 4.0, 6.0, 100.0, 100.0, 100.0, 100.0]
     blocks = blocks_of(
         "standardize",
@@ -256,13 +222,13 @@ def test_the_scale_comes_from_the_training_rows_only() -> None:
 
 
 def test_the_step_block_says_the_mean_will_not_be_zero() -> None:
-    """μ 只在训练行上学这条口径必须随讲解一起给，不然会被当成没生效。"""
+    """验证步骤说明包含均值口径提示。"""
     blocks = blocks_of("standardize", frame_of({KEY: [1.0, 2.0, 3.0]}))
     assert MEAN_NOTE in hints_of(blocks["cells"])
 
 
 def test_a_standardized_column_drops_the_unit_it_used_to_wear() -> None:
-    """z 分数没有量纲：缩放过的那列清掉单位，没缩放的那列原样留着。"""
+    """验证标准化后的列清除单位且未处理列保留原单位。"""
     frame = frame_of(
         {KEY: [1.0, 2.0, 3.0], OTHER: [4.0, 5.0, 6.0]},
         units={KEY: "℃", OTHER: "kW"},
@@ -274,7 +240,7 @@ def test_a_standardized_column_drops_the_unit_it_used_to_wear() -> None:
 
 
 def test_the_unit_note_shows_up_when_any_scaled_column_wore_one() -> None:
-    """两列一起缩放、只有一列带着单位：这句口径照说。"""
+    """验证任一缩放列带有单位时输出单位清除提示。"""
     frame = frame_of(
         {KEY: [1.0, 2.0, 3.0], OTHER: [4.0, 5.0, 6.0]}, units={KEY: "℃"}
     )
@@ -283,13 +249,13 @@ def test_the_unit_note_shows_up_when_any_scaled_column_wore_one() -> None:
 
 
 def test_the_unit_note_stays_away_when_no_column_wore_one() -> None:
-    """原本就没单位时不说这句废话——每一句都占用户一行注意力。"""
+    """验证缩放列均无单位时不输出单位清除提示。"""
     blocks = blocks_of("standardize", frame_of({KEY: [1.0, 2.0, 3.0]}))
     assert hints_of(blocks["cells"]) == [MEAN_NOTE]
 
 
 def test_the_cells_block_counts_the_numbers_it_replaced() -> None:
-    """换得多的列排前面：满的那列换 5 个数，空一格的那列 4 个。"""
+    """验证单元格变更块按替换数降序记录各列变更与示例值。"""
     blocks = blocks_of(
         "standardize",
         frame_of(
@@ -306,7 +272,7 @@ def test_the_cells_block_counts_the_numbers_it_replaced() -> None:
 
 
 def test_a_column_that_is_not_a_number_reports_no_points_at_all() -> None:
-    """算不出来的四个点给 `None`：NaN 落进讲解会写出不合法的 JSON。"""
+    """验证全 NaN 列的缩放前分位统计均为空值。"""
     blocks = blocks_of(
         "standardize", frame_of({KEY: [float("nan"), float("nan")]})
     )
@@ -318,7 +284,7 @@ def test_a_column_that_is_not_a_number_reports_no_points_at_all() -> None:
 
 
 def test_a_one_hot_with_no_columns_says_it_encoded_nothing() -> None:
-    """一列都没配的独热是个空转的节点，讲解要照实说，不能一声不吭。"""
+    """验证未配置编码列的独热算子输出零列变更说明。"""
     blocks = blocks_of("one_hot", text_frame({TEXT_KEY: ["红", "蓝"]}))
     assert blocks["columns"].payload["added"] == []
     assert blocks["columns"].payload["reason"] == "0 列编成 0 个 0/1 列"
@@ -326,7 +292,7 @@ def test_a_one_hot_with_no_columns_says_it_encoded_nothing() -> None:
 
 
 def test_a_skipped_constant_column_keeps_its_row_and_says_why() -> None:
-    """常量列按配置放过：这一列照进尺度表，尺度那两栏空着并写明原因。"""
+    """验证跳过的常量列保留在拟合表中并记录跳过原因。"""
     frame = frame_of({KEY: [7.0, 7.0, 7.0], OTHER: [1.0, 2.0, 3.0]})
     blocks = blocks_of("standardize", frame, on_constant_column="skip")
     assert params_of(blocks, KEY)["center"] is None
@@ -340,7 +306,7 @@ def test_a_skipped_constant_column_keeps_its_row_and_says_why() -> None:
 
 
 def test_the_zscore_lines_stand_one_sigma_apart() -> None:
-    """[1..5] 上三条线落在 3−√2、3、3+√2。"""
+    """验证 zscore 分布参考线位于均值及正负一倍标准差处。"""
     blocks = blocks_of(
         "standardize", frame_of({KEY: [1.0, 2.0, 3.0, 4.0, 5.0]})
     )
@@ -352,7 +318,7 @@ def test_the_zscore_lines_stand_one_sigma_apart() -> None:
 
 
 def test_the_minmax_lines_stand_where_zero_and_one_land() -> None:
-    """[10,20,30,40] 压到 0~1：两条线落在 10 与 40。"""
+    """验证 minmax 分布参考线位于极值端点处。"""
     blocks = blocks_of(
         "standardize",
         frame_of({KEY: [10.0, 20.0, 30.0, 40.0]}),
@@ -364,7 +330,7 @@ def test_the_minmax_lines_stand_where_zero_and_one_land() -> None:
 
 
 def test_the_widest_column_leads_the_distribution_charts() -> None:
-    """跨度大的列排前面：画得下的那几张是量级最悬殊的那几列。"""
+    """验证分布图列按跨度降序排列。"""
     blocks = blocks_of(
         "standardize",
         frame_of(
@@ -379,14 +345,14 @@ def test_the_widest_column_leads_the_distribution_charts() -> None:
 
 
 def test_the_distribution_chart_is_the_main_picture() -> None:
-    """分布图是这一步图区里唯一的一张，标成主体图：超预算时它最后才走。"""
+    """验证分布图块被标记为主体图。"""
     blocks = blocks_of("standardize", frame_of({KEY: [1.0, 2.0, 3.0]}))
     assert blocks["bins"].payload["is_primary"] is True
     assert "is_primary" not in blocks["fits"].payload
 
 
 def test_the_worst_standardize_load_still_fits_the_report_budget() -> None:
-    """60 列宽帧 × 366 天逐时：讲解装得下，一块都不用降档丢掉。"""
+    """验证最大规模数值帧的标准化报告仍满足体积预算。"""
     operator, _ = registry.build("standardize", {})
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)
     operator.run({"frame": wide_numbers()})
@@ -399,7 +365,7 @@ def test_the_worst_standardize_load_still_fits_the_report_budget() -> None:
 def test_the_worst_standardize_load_keeps_the_tables_within_their_caps() -> (
     None
 ):
-    """60 列全进尺度表、只有 8 列进分布图、格子账最多 12 列。"""
+    """验证标准化报告各区块条目数不超过上限。"""
     blocks = blocks_of("standardize", wide_numbers())
     assert len(blocks["fits"].payload["by_column"]) == WIDE_COLUMNS
     assert len(blocks["bins"].payload["by_column"]) == 8
@@ -407,13 +373,13 @@ def test_the_worst_standardize_load_keeps_the_tables_within_their_caps() -> (
 
 
 def test_a_one_hot_that_never_ran_says_nothing() -> None:
-    """没跑过就一块都不讲。"""
+    """验证未执行的独热算子返回空报告。"""
     operator, _ = registry.build("one_hot", {})
     assert operator.report() == ()
 
 
 def test_the_category_hits_are_counted_on_the_whole_frame() -> None:
-    """类目在训练段定、命中却在整帧上数：红在训练段见 2 次，整帧命中 3 行。"""
+    """验证独热类目在训练段确定并在整帧统计命中数。"""
     frame = text_frame(
         {TEXT_KEY: ["红", "红", "蓝", "蓝", "红", "绿", "绿", None]}
     )
@@ -432,7 +398,7 @@ def test_the_category_hits_are_counted_on_the_whole_frame() -> None:
 
 
 def test_the_two_kinds_of_miss_are_reported_apart() -> None:
-    """未见过的类目 2 行、本来就空的 1 行——合成一笔账会把锅算错。"""
+    """验证独热报告区分未见过类目与空值两类未命中行数。"""
     frame = text_frame(
         {TEXT_KEY: ["红", "红", "蓝", "蓝", "红", "绿", "绿", None]}
     )
@@ -447,7 +413,7 @@ def test_the_two_kinds_of_miss_are_reported_apart() -> None:
 
 
 def test_the_cut_categories_stay_in_the_ranking_marked_as_dropped() -> None:
-    """keep_top 砍掉的那个类目照排在后面：留没留下与编码位分开写。"""
+    """验证被截断的类目保留在排行中并标记为未保留。"""
     frame = text_frame({TEXT_KEY: ["红"] * 3 + ["蓝"] * 2 + ["绿"]})
     blocks = blocks_of(
         "one_hot",
@@ -473,7 +439,7 @@ def test_the_cut_categories_stay_in_the_ranking_marked_as_dropped() -> None:
 
 
 def test_the_column_diff_names_what_got_encoded() -> None:
-    """原列去掉、编出来两列，列名与帧上真正造出来的那两列逐字相同。"""
+    """验证独热列变更报告与输出帧列名一致。"""
     frame = text_frame({TEXT_KEY: ["红", "红", "蓝"]})
     produced, blocks = run_of("one_hot", frame, columns=[TEXT_KEY])
     change = blocks["columns"].payload
@@ -484,7 +450,7 @@ def test_the_column_diff_names_what_got_encoded() -> None:
 
 
 def test_the_worst_one_hot_load_still_fits_the_report_budget() -> None:
-    """3 列 × 每列 20 个类目 × 366 天逐时：讲解装得下，一块都不用丢。"""
+    """验证最大规模类目帧的独热报告仍满足体积预算。"""
     operator, _ = registry.build(
         "one_hot",
         {
@@ -501,7 +467,7 @@ def test_the_worst_one_hot_load_still_fits_the_report_budget() -> None:
 
 
 def test_the_one_hot_ranking_stops_at_sixty_items() -> None:
-    """4 列 × 20 个类目 = 80 条，排行截到 60 条，逐列账仍是 4 行。"""
+    """验证独热类目排行最多输出六十条且保留完整逐列账。"""
     blocks = blocks_of(
         "one_hot",
         wide_categories(4, MAX_CATEGORIES),
@@ -513,7 +479,7 @@ def test_the_one_hot_ranking_stops_at_sixty_items() -> None:
 
 
 def test_each_of_the_three_puts_something_in_the_first_zone() -> None:
-    """三个算子各至少讲一句「这一步做了什么」——那一区空着就只剩裸骨架。"""
+    """验证标准化、特征选择与独热算子均生成步骤区报告块。"""
     numbers = frame_of({KEY: [1.0, 2.0, 3.0], OTHER: [4.0, 5.0, 7.0]})
     zones = {
         "standardize": blocks_of("standardize", numbers),
@@ -529,7 +495,7 @@ def test_each_of_the_three_puts_something_in_the_first_zone() -> None:
 
 
 def test_a_replayed_standardize_reports_nothing() -> None:
-    """回灌参数的那一趟没有学到任何东西，讲解只属于训练那一次。"""
+    """验证回放已拟合参数的标准化算子不输出报告。"""
     frame = frame_of({KEY: [1.0, 2.0, 3.0]})
     operator, _ = registry.build("standardize", {})
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)

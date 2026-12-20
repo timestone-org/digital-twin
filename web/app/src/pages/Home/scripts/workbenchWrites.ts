@@ -1,11 +1,4 @@
-/**
- * @fileoverview 弹窗提交之后真正落库的那几步：新建大屏按起手方式分派到三个不同
- * 的端点，导入前把用户选的文件读成整包。
- *
- * ⚠ 三个端点的出参形状不同——模板实例化与导入回的是带 `unresolvedBindings` 的
- * 结果，空白与复制回的是干净的大屏。这里收敛成同一个形状，调用方才不用为
- * 「这次要不要弹未解析绑定」各写一遍分支。
- */
+/** @fileoverview 大屏创建、导入与导出包文件读取操作。 */
 import type {
   ComputedBindingWarning,
   DashboardExportPayload,
@@ -20,16 +13,19 @@ import { parseExportPackage } from '@/api/dashboardTransferWire'
 import { cockpitStarter } from './cockpitStarter'
 import type { NewDashboardPayload } from './payloads'
 
-/** 一次建屏的结果：新屏的身份，外加没接上的绑定。 */
+/** 新建或导入大屏后的结果及未解析绑定信息。 */
 export interface CreatedDashboard {
   id: string
   name: string
-  /** 指向本部署不存在的点位的绑定；空数组表示全接上了。 */
+  /** 未能匹配的绑定项列表。 */
   unresolvedBindings: UnresolvedBinding[]
   computedBindingWarnings?: ComputedBindingWarning[] | undefined
 }
 
-/** 复制现有屏。缺 `sourceDashboardId` 的载荷不该走到这里，故直接拒。 */
+/**
+ * 基于现有大屏复制创建新大屏。
+ * @param input 新建大屏参数
+ */
 async function copyExisting(
   input: NewDashboardPayload,
 ): Promise<CreatedDashboard> {
@@ -43,7 +39,10 @@ async function copyExisting(
   return { id: copy.id, name: copy.name, unresolvedBindings: [] }
 }
 
-/** 套模板。名字留空时由服务端沿用模板名，所以空串要转成「不传」。 */
+/**
+ * 基于指定模板创建新大屏。
+ * @param input 新建大屏参数
+ */
 async function fromTemplate(
   input: NewDashboardPayload,
 ): Promise<CreatedDashboard> {
@@ -64,7 +63,10 @@ async function fromTemplate(
   }
 }
 
-/** 按起手方式建一张屏。 */
+/**
+ * 按起手方式创建新大屏。
+ * @param input 新建大屏参数
+ */
 export async function createDashboardFrom(
   input: NewDashboardPayload,
 ): Promise<CreatedDashboard> {
@@ -85,16 +87,22 @@ export async function createDashboardFrom(
   return { id: blank.id, name: blank.name, unresolvedBindings: [] }
 }
 
+/** 导入大屏时的命名与覆盖选项。 */
 export interface ImportChoice {
   interactionNodeMap?: Record<string, string> | undefined
   includePointBindings?: boolean | undefined
-  /** 新建时的名字；覆盖既有屏时用不上。 */
+  /** 新建导入时使用的大屏名称。 */
   newName: string
-  /** 给了就是覆盖既有屏：保留它的 id 与名字，只换配置。 */
+  /** 覆盖导入时的目标大屏标识。 */
   targetDashboardId: string | null
 }
 
-/** 把一份整包导进项目。 */
+/**
+ * 将导出包导入指定项目。
+ * @param projectId 目标项目标识
+ * @param payload 大屏导出包内容
+ * @param choice 导入选项
+ */
 export async function importInto(
   projectId: string,
   payload: DashboardExportPayload,
@@ -120,10 +128,8 @@ export async function importInto(
 }
 
 /**
- * 把用户选的文件读成整包。
- * ⚠ 先过 `parseExportPackage` 而不是直接当成整包用：形状不对要在这里就说清楚，
- * 让它一路流到导入端点，回来的会是一个看不出哪儿错了的 400。
- * @param file 用户选中的 JSON 文件
+ * 读取并校验用户选择的大屏导出包文件。
+ * @param file 用户选择的文件
  */
 export async function readExportFile(
   file: File,

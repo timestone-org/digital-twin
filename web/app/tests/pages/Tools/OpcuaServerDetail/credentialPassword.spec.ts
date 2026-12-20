@@ -1,10 +1,4 @@
-/**
- * @fileoverview 新建接入凭据时那一次性的明文口令。
- *
- * ⚠ 口令只在创建回执里回一次，之后关闭后无法再次查看明文。所以它必须当场、显眼地
- * 摆出来，并说清关掉就没了——做成一条会自己消失的 toast，用户就失去了唯一
- * 一次抄走的机会，只能删了重建。一键复制是为了少一次抄错。
- */
+/** @fileoverview 新建接入凭据一次性明文口令弹窗的行为验证。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -34,6 +28,10 @@ vi.mock('@/utils/clipboard', () => ({
   copyText: (text: string) => copySpy(text),
 }))
 
+/**
+ * 构造测试用 OPC UA 实例数据。
+ * @param over 覆盖默认字段的取值。
+ */
 function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   return {
     id: 'i1',
@@ -59,6 +57,10 @@ function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   }
 }
 
+/**
+ * 查找页面中指定文本的按钮。
+ * @param text 按钮显示文本。
+ */
 function bodyButton(text: string): HTMLButtonElement | undefined {
   return [...document.body.querySelectorAll('button')].find(
     (item) => item.textContent?.trim() === text,
@@ -123,7 +125,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证一次性口令弹窗的展示、复制、关闭与提交防护。 */
 describe('一次性口令', () => {
+  /** 验证一次性口令以独立弹窗直接展示。 */
   it('⚠ 用独立弹窗当场摆出来，而不是一条会自己消失的 toast', async () => {
     await issue()
     const text = document.body.textContent ?? ''
@@ -132,6 +136,7 @@ describe('一次性口令', () => {
     expect(text).toContain('scada-01')
   })
 
+  /** 验证弹窗明确告知关闭后无法再次查看明文口令。 */
   it('说清关掉之后任何接口都取不回来，只能删了重建', async () => {
     await issue()
     const text = document.body.textContent ?? ''
@@ -139,6 +144,7 @@ describe('一次性口令', () => {
     expect(text).toContain('删除并重新创建凭据')
   })
 
+  /** 验证一键复制操作复制的是口令文本。 */
   it('一键复制的是口令本身，不是用户名', async () => {
     await issue()
     const copy = [...document.body.querySelectorAll('button')].find(
@@ -150,6 +156,7 @@ describe('一次性口令', () => {
     expect(successToast).toHaveBeenCalledWith('口令已复制')
   })
 
+  /** 验证复制失败时提示用户手动选中口令。 */
   it('复制不了时提示手动选中——绝不谎报已复制，那会让人直接关掉窗口', async () => {
     copySpy.mockResolvedValue(false)
     await issue()
@@ -161,6 +168,7 @@ describe('一次性口令', () => {
     expect(errorToast).toHaveBeenCalledWith(expect.stringContaining('手动选中'))
   })
 
+  /** 验证确认保存并关闭后页面不再显示明文口令。 */
   it('抄走之后关掉，口令不再留在页面上', async () => {
     await issue()
     bodyButton('我已保存口令')?.click()
@@ -168,6 +176,7 @@ describe('一次性口令', () => {
     expect(document.body.textContent ?? '').not.toContain('S3cret-once')
   })
 
+  /** 验证创建凭据请求在途时禁止重复提交。 */
   it('创建凭据在途时拦截重复提交与误关弹窗', async () => {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
     vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
@@ -220,6 +229,7 @@ describe('一次性口令', () => {
     expect(document.body.textContent ?? '').toContain('Once-password')
   })
 
+  /** 验证添加信任证书请求在途时连续点击只发送一次请求。 */
   it('添加信任证书在途时连续点击只发一次请求', async () => {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
     vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])

@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 孪生编辑器的浮层：批量加部件、挑点弹窗，外加助手面板。
- * 只做转发；状态全归页面持有。
- *
- * ⚠ 助手在这一页截得了图，但走的不是截图库直读：整块视口是 WebGL，直读取到的
- * 一定是空的，所以插一张场景登记的快照替身（见 `scripts/aiSurface.ts` 的文件头）。
- */
+/** @fileoverview 孪生编辑器浮层容器，汇总批量建部件、挑点弹窗与助手面板。 */
 import type { BulkParts } from '../scripts/useBulkParts'
 import type { TwinBindings } from '../scripts/useTwinBindings'
 import AiDock from '@/components/ai/AiDock.vue'
@@ -19,8 +13,6 @@ defineProps<{
   ai: AiPanel
 }>()
 
-// ⚠ 开关状态归页面持有，这里只上抛。就地写 `bulk.open.value = $event` 是改
-// prop 上挂着的那只 ref——能跑，但状态的归属从此有两处，而 vue 的 lint 拦它
 const emit = defineEmits<{
   'add-parts': [names: readonly string[]]
   'update:bulk-open': [open: boolean]

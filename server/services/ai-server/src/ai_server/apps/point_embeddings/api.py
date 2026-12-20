@@ -1,4 +1,4 @@
-"""内部向量接口。"""
+"""提供内部点位嵌入向量接口。"""
 
 from typing import Annotated
 
@@ -21,7 +21,7 @@ Owner = Annotated[Container, Depends(get_container)]
 
 @router.get("")
 async def read_space(owner: Owner) -> ApiResponse[Space | None]:
-    """读取当前空间。Args: owner。"""
+    """读取当前嵌入空间信息。Args: owner。"""
     profile = await load_profile(owner.database, owner.llm.cipher)
     if profile is None:
         return ok(None)
@@ -41,7 +41,7 @@ async def read_space(owner: Owner) -> ApiResponse[Space | None]:
 async def embed(
     body: EmbeddingRequest, owner: Owner
 ) -> ApiResponse[EmbeddingResult]:
-    """重新核验空间再执行有界嵌入。Args: body, owner。"""
+    """核验嵌入空间并生成文本向量。Args: body, owner。"""
     profile = await load_profile(owner.database, owner.llm.cipher)
     if profile is None or profile.signature != body.signature:
         raise Conflict("嵌入空间已变更")

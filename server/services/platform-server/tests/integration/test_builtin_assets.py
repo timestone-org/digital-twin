@@ -22,17 +22,20 @@ from platform_server.apps.assets.services.builtin_assets import (
 
 pytestmark = pytest.mark.requires_postgres
 
-MODEL_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000010011")
-IMAGE_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000010012")
-REVISION_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000010013")
-MODEL = glb_bytes("内置模型")
-MODEL_MIME = "model/gltf-binary"
-PUBLIC_MODEL = f"/api/v1/platform/public-assets/{MODEL_ID}"
+MODEL_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000010011")  # 测试模型标识
+IMAGE_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000010012")  # 测试图片标识
+REVISION_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000010013")  # 修订标识
+MODEL = glb_bytes("内置模型")  # 内置测试模型字节
+MODEL_MIME = "model/gltf-binary"  # 模型媒体类型
+PUBLIC_MODEL = f"/api/v1/platform/public-assets/{MODEL_ID}"  # 公开模型路径
 
 
 @pytest.fixture
 def seed_pack(tmp_path: Path) -> Path:
-    """构建小型素材包。Args: tmp_path。"""
+    """构建测试用内置素材种子包目录。
+
+    Args: tmp_path。
+    """
     write_seed_pack(
         tmp_path,
         [
@@ -51,6 +54,10 @@ def seed_pack(tmp_path: Path) -> Path:
 async def test_seeded_assets_are_readable_through_the_asset_library(
     app_context: AppContext, seed_pack: Path
 ) -> None:
+    """验证内置素材发布登记后可通过素材库与公开路径读取。
+
+    Args: app_context, seed_pack。
+    """
     store = app_context.object_store
 
     assert (
@@ -72,6 +79,10 @@ async def test_seeded_assets_are_readable_through_the_asset_library(
 async def test_running_seed_again_preserves_model_replacement(
     app_context: AppContext, seed_pack: Path
 ) -> None:
+    """验证重复执行初始化不会覆盖已替换或更名的模型。
+
+    Args: app_context, seed_pack。
+    """
     store = app_context.object_store
     await seed_builtin_assets(app_context.sessions, store, seed_pack)
     replacement = glb_bytes("已替换模型")
@@ -107,6 +118,10 @@ async def test_running_seed_again_preserves_model_replacement(
 async def test_rerun_restores_missing_seed_bytes_and_preserves_the_name(
     app_context: AppContext, seed_pack: Path
 ) -> None:
+    """验证重复初始化可恢复缺失原始对象并保留用户修改的名称。
+
+    Args: app_context, seed_pack。
+    """
     store = app_context.object_store
     await seed_builtin_assets(app_context.sessions, store, seed_pack)
     key = keys.image_key(IMAGE_ID)
@@ -145,6 +160,10 @@ async def test_rerun_refuses_unproven_or_replaced_missing_bytes(
     seed_pack: Path,
     changed_metadata: dict[str, object],
 ) -> None:
+    """验证缺失对象元信息不匹配时拒绝自动覆盖恢复。
+
+    Args: app_context, seed_pack, changed_metadata。
+    """
     store = app_context.object_store
     await seed_builtin_assets(app_context.sessions, store, seed_pack)
     key = keys.model_key(MODEL_ID)
@@ -164,6 +183,10 @@ async def test_rerun_refuses_unproven_or_replaced_missing_bytes(
 async def test_rerun_reports_inconsistent_existing_object_without_overwrite(
     app_context: AppContext, seed_pack: Path
 ) -> None:
+    """验证既有对象元信息不一致时报错且不覆盖原内容。
+
+    Args: app_context, seed_pack。
+    """
     store = app_context.object_store
     await seed_builtin_assets(app_context.sessions, store, seed_pack)
     key = keys.image_key(IMAGE_ID)

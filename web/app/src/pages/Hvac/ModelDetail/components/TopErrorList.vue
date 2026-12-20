@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 误差最大的 5 次折外预测，只读。
- *
- * ⚠ 不做成「点一下跳到逐条表对应行」：那条记录多半不在当前页，跳过去要重算
- * 页码，而 `/predictions` 端点不支持按 `started_at` 定位。
- * ⚠ 零行不排除：实际 0 分钟却被预测成 40 分钟是严重错误，藏起来说不过去。
- */
+/** @fileoverview 误差最大的 5 次折外预测只读摘要列表。 */
 import { computed } from 'vue'
 import type { ModelPrediction } from '@dt/contracts'
 import { DtTag } from '@dt/ui'
@@ -20,7 +14,6 @@ const cards = computed(() =>
     const error = signedError(row)
     return {
       id: row.started_at,
-      // 起始时刻只到分钟：秒在这里没有信息量，占掉的是卡片宽度
       started: formatMinuteStamp(row.started_at).slice(5),
       set: formatSet(row.running_set),
       isZeroRow: row.actual_minutes === 0,

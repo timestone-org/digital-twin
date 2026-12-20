@@ -1,4 +1,4 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""汇总数据集模块的 HTTP 路由集合。"""
 
 from fastapi import APIRouter
 
@@ -15,15 +15,11 @@ from platform_server.apps.dataset.api import (
     dataset_tables,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
-    # ⚠ 必须排在 `dataset_tables` **之前**：两者的 `GET /dataset-tables/…` 只差
-    # 一个字面量段与一个 UUID 路径参数，排在后面时 `runtime-params` 会先落到
-    # `{table_id}` 上并当场 422，而不是回落到这条路由
+ROUTERS: tuple[APIRouter, ...] = (  # 数据集模块注册的路由集合
     dataset_runtime_params.router,
     dataset_tables.router,
     dataset_columns.router,
     dataset_formula.router,
-    # ⚠ 与 `dataset-tables` 平级：一条库公式属于全库，不属于某一张台账
     dataset_formulas.router,
     dataset_records.router,
     dataset_overrides.router,

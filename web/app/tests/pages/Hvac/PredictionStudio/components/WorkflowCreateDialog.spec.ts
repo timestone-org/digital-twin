@@ -13,6 +13,7 @@ import WorkflowCreateDialog from '@/pages/Hvac/PredictionStudio/components/Workf
 import * as studioWorkflows from '@/pages/Hvac/PredictionStudio/scripts/studioWorkflows'
 import { useAuthStore } from '@/stores/auth'
 
+// 测试用房间夹具
 const ROOM: Room = {
   id: 'room-1',
   name: '1号空调房',
@@ -22,6 +23,7 @@ const ROOM: Room = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+// 测试用管理员账号夹具
 const ADMIN_USER: AuthUser = {
   id: 'u-1',
   username: 'admin',
@@ -52,11 +54,18 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 在已挂载组件中按按钮文案查找按钮。
+ * @param wrapper 组件包装器
+ * @param text 目标按钮文案
+ */
 function findButton(wrapper: ReturnType<typeof mount>, text: string) {
   return wrapper.findAll('button').find((b) => b.text().trim() === text)
 }
 
+/** 创建工作流弹窗交互与异常处理测试。 */
 describe('WorkflowCreateDialog', () => {
+  /** 验证展开训练参数时拉取批次并支持重试、切换目标与关闭弹窗。 */
   it('展开训练参数拉取批次并支持失败重试、切换预测目标与关闭', async () => {
     const batchSpy = vi
       .spyOn(hvac, 'getStartupBatches')
@@ -87,7 +96,6 @@ describe('WorkflowCreateDialog', () => {
     expect(batchSpy).toHaveBeenCalledTimes(2)
     wrapper.getComponent(DtSelect).vm.$emit('update:modelValue', 'b-1')
 
-    // 切到关机失标再切回开机达标，触发 watch 重新拉取批次
     const radios = wrapper.findAll('input[type="radio"]')
     await radios[1]?.setValue(true)
     expect(wrapper.findComponent(DtSelect).exists()).toBe(false)
@@ -100,6 +108,7 @@ describe('WorkflowCreateDialog', () => {
     wrapper.unmount()
   })
 
+  /** 验证创建并编辑、创建并绑定及提交失败时的报错提示。 */
   it('支持创建并编辑、创建并绑定与提交失败报错提示', async () => {
     const createSpy = vi
       .spyOn(studioWorkflows, 'createStudioWorkflow')
@@ -119,7 +128,6 @@ describe('WorkflowCreateDialog', () => {
     await findButton(w1, '创建并编辑')?.trigger('click')
     await flushPromises()
     expect(w1.emitted('created')).toEqual([['wf-edit']])
-    // 创建完成后显示「选择预测配置」
     await findButton(w1, '选择预测配置')?.trigger('click')
     expect(w1.emitted('trained')).toEqual([['wf-edit']])
     w1.unmount()

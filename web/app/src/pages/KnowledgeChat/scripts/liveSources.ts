@@ -1,22 +1,27 @@
-/** @fileoverview 会话内共享采集主题和首帧缓存，最后一张卡片离开时退订。 */
+/** @fileoverview 会话内共享的实时数据源订阅与点位快照缓存。 */
 import type { InjectionKey } from 'vue'
 import type { PointSample } from '@dt/contracts'
 import { decodePointItems } from '@/runtime/pointFrames'
 import type { TopicHandler } from '@/runtime/topicRegistry'
 import type { useRealtimeChannel } from '@/composables/useRealtimeChannel'
 
+/** 实时通信通道实例类型。 */
 type Channel = ReturnType<typeof useRealtimeChannel>
+/** 点位采样数据及本地接收时刻。 */
 interface Receipt {
   sample: PointSample
   receivedAtMs: number
 }
+/** 点位更新或通道异常回调函数。 */
 type Listener = (receipt: Receipt | undefined, error?: string) => void
+/** 单个数据源的订阅状态、监听者与采样缓存。 */
 interface Source {
   samples: Map<string, Receipt>
   listeners: Map<Listener, string>
   stop: () => void
   resume: () => void
 }
+/** 实时数据源共享订阅管理器契约。 */
 export interface LiveSources {
   subscribe: (
     channel: Channel,
@@ -27,13 +32,22 @@ export interface LiveSources {
   clearSamples: () => void
   dispose: () => void
 }
+// 会话级实时数据源管理器注入键
 export const LIVE_SOURCES: InjectionKey<LiveSources> =
   Symbol('chat-live-sources')
-const MAX_CACHED_POINTS = 2000
+const MAX_CACHED_POINTS = 2000 // 单数据源缓存点位上限
 
+/** 创建会话内共享的实时数据源订阅管理器。 */
 export function createLiveSources(): LiveSources {
   const sources = new Map<string, Source>()
   return {
+    /**
+     * 订阅指定数据源下的点位更新并返回取消订阅函数。
+     * @param channel 实时通信通道
+     * @param sourceId 数据源标识
+     * @param key 点位唯一键
+     * @param listener 点位更新监听回调
+     */
     subscribe(channel, sourceId, key, listener) {
       if (!key.startsWith(`${sourceId}:`))
         throw new Error('点位身份与数据源不一致')
@@ -49,12 +63,14 @@ export function createLiveSources(): LiveSources {
         sources.delete(sourceId)
       }
     },
+    /** 清空所有数据源的缓存采样并通知监听者。 */
     clearSamples() {
       for (const source of sources.values()) {
         source.samples.clear()
         for (const notify of source.listeners.keys()) notify(undefined)
       }
     },
+    /** 释放全部数据源订阅并清空缓存。 */
     dispose() {
       for (const source of sources.values()) source.stop()
       sources.clear()
@@ -62,6 +78,11 @@ export function createLiveSources(): LiveSources {
   }
 }
 
+/**
+ * 建立指定数据源的订阅会话并维护点位采样快照。
+ * @param channel 实时通信通道
+ * @param sourceId 数据源标识
+ */
 function createSource(channel: Channel, sourceId: string): Source {
   let isUnavailable = false
   const entry: Source = {
@@ -75,6 +96,10 @@ function createSource(channel: Channel, sourceId: string): Source {
       isUnavailable = false
     },
   }
+  /**
+   * 处理数据源推送帧并分发给对应点位监听者。
+   * @param payload 推送的原始载荷
+   */
   const handler: TopicHandler = (payload) => {
     for (const one of decodePointItems(payload)) {
       if (!one.nodeKey.startsWith(`${sourceId}:`)) continue
@@ -95,6 +120,10 @@ function createSource(channel: Channel, sourceId: string): Source {
   return entry
 }
 
+/**
+ * 按上限裁剪未被监听的历史点位采样缓存。
+ * @param entry 数据源状态条目
+ */
 function capSamples(entry: Source): void {
   const watching = new Set(entry.listeners.values())
   for (const key of entry.samples.keys()) {

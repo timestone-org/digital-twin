@@ -1,18 +1,8 @@
 <script lang="ts">
-/**
- * @fileoverview 卡片里的一格：段序固定的四段——① 标签 ② 读数 + 单位 ③ 涨跌块 ④ 状态点，
- * 外加两种画法的图标（右上角标 / 图标容器）。网格里的一格是纵向堆叠，段序固定就够了，
- * 不必像 info-list 的行那样声明式编排（MODULE_INFO_CARD_DESIGN §4.1）。
- * ⚠ 标签位置的类名只在标签真渲染时才挂：无标签时挂 `label-left` 会多出一列空网格
- * 与一个列间距，令读数偏移几像素——没人会把它当 bug 报上来。
- */
+/** @fileoverview 信息卡片单格组件，展示标签、读数与单位、涨跌对比、百分比细轨、图标及状态点，并支持点击联动。 */
 import type { CellState } from './cells'
 
-/**
- * 读数四档各自的修饰类。
- * ⚠ 四档的占位符是同一个字，屏上全靠这几个类给的颜色与透明度分开；类名一处写死而不是
- * 模板现拼，是因为拼错了既不报错也不生效。
- */
+// 读数状态对应的样式类名映射
 const STATE_CLASS: Record<CellState, string> = {
   ok: '',
   pending: 'ic-value--pending',
@@ -31,7 +21,6 @@ const props = defineProps<{ cell: CardCell; look: CardLook }>()
 
 const emit = defineEmits<{ pick: [value: string] }>()
 
-/** 右上角标那一档只画图，取不到素材图就退回 emoji。 */
 const cornerSrc = computed(() =>
   props.look.icon.mode === 'corner' ? props.cell.icon : '',
 )
@@ -42,7 +31,6 @@ const emoji = computed(() =>
     : '',
 )
 
-/** ⚠ 图与 emoji 都空时整个容器不画：留下来就是一个空圈，看着像素材坏了。 */
 const hasBadge = computed(
   () =>
     props.look.icon.mode === 'badge' &&
@@ -51,7 +39,6 @@ const hasBadge = computed(
 
 const hasLabel = computed(() => props.cell.label !== '')
 
-/** 有内容才画的涨跌块；⚠ 取成本地名字模板里才判得了空。 */
 const compare = computed(() => props.cell.compare)
 
 const cellClasses = computed(() => [
@@ -60,7 +47,6 @@ const cellClasses = computed(() => [
   { 'ic-cell--pick': props.cell.emitValue !== '' },
 ])
 
-/** 块级变量也摊在格上：一格因此能脱开容器单独挂载，观感与在墙上一模一样。 */
 const cellStyle = computed<CSSProperties>(() => ({
   ...props.look.vars,
   ...props.cell.vars,
@@ -81,16 +67,13 @@ const valueClasses = computed(() => [
   },
 ])
 
-/** 没有值的那一句话；有值时给 undefined，鼠标停上去不该冒出一个空提示。 */
 const valueTitle = computed(() =>
   props.cell.reason === '' ? undefined : props.cell.reason,
 )
 
 /**
- * 点这一格。
- * ⚠ 吞冒泡是**有条件**的：配了联动值就吞（否则同一次点击会再被「整块可点」兜底
- * 抛一个没有 value 的 click，toggle 类动作当场自我抵消）；没配就放它上去。
- * @param event 原生点击事件
+ * 处理指标格点击并在配置联动值时上抛事件。
+ * @param event 点击事件
  */
 function onPick(event: MouseEvent): void {
   if (props.cell.emitValue === '') return

@@ -59,6 +59,7 @@ async def rename_folder(
 async def _persist(
     session: AsyncSession, row: ModelingVersionFolder
 ) -> ModelVersionFolderOut:
+    """持久化文件夹变更并校验名称唯一性。Args: session, row。"""
     try:
         await session.flush()
     except IntegrityError as error:

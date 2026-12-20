@@ -31,21 +31,23 @@ from platform_server.apps.modeling.operators.reporting import (
     rows_block,
 )
 
-MAX_ROWS = 200_000
-MAX_COLUMNS = 256
-MAX_TEXT = 4096
-MAX_COLUMN_KEY = 256
+MAX_ROWS = 200_000  # 表格帧最大允许行数
+MAX_COLUMNS = 256  # 表格帧最大允许列数
+MAX_TEXT = 4096  # 文本单元格最大允许长度
+MAX_COLUMN_KEY = 256  # 列键最大允许字符数
+# 标准数据端口
 FRAME_PORT = PortSpec(name="frame", contract=CONTRACT_FRAME, label="数据")
 
 
 class FrameOperator(OperatorBase):
     """记录输入与输出形状，供表格算子的结果面使用。"""
 
-    INPUTS = (FRAME_PORT,)
-    OUTPUTS = (FRAME_PORT,)
-    ENABLED_IN_SERVING = False
+    INPUTS = (FRAME_PORT,)  # 输入端口定义
+    OUTPUTS = (FRAME_PORT,)  # 输出端口定义
+    ENABLED_IN_SERVING = False  # 是否在推理链路启用
 
     def __init__(self, config: object) -> None:
+        """校验配置并初始化表格算子输入输出记录。Args: config。"""
         from_config = self.CONFIG_MODEL.model_validate(config)
         super().__init__(from_config)
         self._before: Frame | None = None
@@ -129,6 +131,7 @@ class FrameOperator(OperatorBase):
         return self._before, self._after
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """生成表格算子的行数变化与输出列变更报告。"""
         frames = self.io_frames()
         if frames is None:
             return ()

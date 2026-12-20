@@ -1,4 +1,4 @@
-/** @fileoverview 工作流助手对话与采纳的页面契约。 */
+/** @fileoverview 工作流助手对话弹窗测试，覆盖提问输入、状态流转、建议采纳与答复复制。 */
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -14,6 +14,7 @@ const context: WorkflowCopilotContext = {
   includeFeedback: true,
 }
 
+/** 挂载默认属性的工作流助手对话弹窗。 */
 function mountDialog() {
   return mount(WorkflowCopilotDialog, {
     attachTo: document.body,
@@ -30,12 +31,18 @@ function mountDialog() {
   })
 }
 
+/**
+ * 按按钮文案查找弹窗内操作按钮。
+ * @param wrapper 组件包装器
+ * @param label 目标按钮文本
+ */
 function action(wrapper: ReturnType<typeof mountDialog>, label: string) {
   const button = wrapper.findAll('button').find((item) => item.text() === label)
   if (!button) throw new Error(`缺少操作按钮 ${label}`)
   return button
 }
 
+/** 验证起步问题可编辑且输入法组合态不触发快捷发送。 */
 it('起步问题可直接编辑，组合输入不会触发快捷发送', async () => {
   const wrapper = mountDialog()
   const question = wrapper.get('textarea')
@@ -55,6 +62,7 @@ it('起步问题可直接编辑，组合输入不会触发快捷发送', async (
   expect(question.element.value).toBe('')
 })
 
+/** 验证关闭并重新打开同一工作流弹窗时保留未发送草稿。 */
 it('重新打开同一工作流时保留尚未发送的问题', async () => {
   const wrapper = mountDialog()
   await wrapper.get('textarea').setValue('请检查时间窗口')
@@ -64,6 +72,7 @@ it('重新打开同一工作流时保留尚未发送的问题', async () => {
   expect(wrapper.get('textarea').element.value).toBe('请检查时间窗口')
 })
 
+/** 验证展示运行错误摘要并允许用户在请求途中取消。 */
 it('显示本次运行的错误并允许取消在途请求', async () => {
   const wrapper = mountDialog()
   expect(wrapper.text()).toContain('3 个算子 · 2 条连线')
@@ -78,6 +87,7 @@ it('显示本次运行的错误并允许取消在途请求', async () => {
   expect(wrapper.emitted('cancel')).toEqual([[]])
 })
 
+/** 验证回合阶段提示随状态更新并在答复到达后清除等待态。 */
 it('随回合阶段更新对话状态，收到答复后清除等待提示', async () => {
   const wrapper = mountDialog()
   await wrapper.setProps({ phase: 'reading_context' })
@@ -94,6 +104,7 @@ it('随回合阶段更新对话状态，收到答复后清除等待提示', asyn
   expect(wrapper.get('[role="log"]').text()).not.toContain('正在检查模型建议')
 })
 
+/** 验证提案变更、校验问题与草稿过期提示展示且仅在可用时由用户触发应用。 */
 it('明确显示变更、校验问题和草稿过期原因，应用由用户触发', async () => {
   const wrapper = mountDialog()
   expect(action(wrapper, '应用到画布').attributes('disabled')).toBeDefined()
@@ -128,6 +139,7 @@ it('明确显示变更、校验问题和草稿过期原因，应用由用户触�
   expect(wrapper.emitted('apply')).toEqual([[]])
 })
 
+/** 验证助手答复按 Markdown 渲染、支持复制且同步反映执行阶段。 */
 it('工作流助手答复按 Markdown 渲染、支持一键复制并反映阶段状态', async () => {
   vi.useFakeTimers()
   try {

@@ -49,6 +49,7 @@ from unit.opcua_fakes import FakeNodeWriter
 def test_metric_limit_schema_rejects_overflow_and_extra_decimals(
     bad_value: str,
 ) -> None:
+    """验证指标上下限校验拒绝越界及超小数位输入。Args: bad_value。"""
     raw = (
         '{"items":[{"metric":"workshop_temp_avg","lower_limit":"'
         + bad_value
@@ -61,6 +62,7 @@ def test_metric_limit_schema_rejects_overflow_and_extra_decimals(
 async def test_metric_limit_service_accepts_bounds_and_rejects_raw_overflow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证指标上下限服务接受边界值并拒绝越界输入。Args: monkeypatch。"""
     unit_id = uuid.uuid4()
     valid = MetricLimitsPutIn.model_validate(
         {
@@ -94,21 +96,25 @@ class _MixedCaseSqlSource:
     """返回混合大小写列名的只读外库测试桩。"""
 
     def __init__(self, rows: list[dict[str, object]]) -> None:
+        """初始化测试桩并保存预设行数据。Args: rows。"""
         self._rows = rows
 
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """返回预设查询结果列表。Args: sql, params。"""
         del sql, params
         return list(self._rows)
 
     async def describe_columns(
         self, object_names: Sequence[str]
     ) -> dict[str, dict[str, str]]:
+        """返回预设列定义映射。Args: object_names。"""
         return {name: {"device_id": "nvarchar"} for name in object_names}
 
 
 async def test_source_reader_handles_mixed_case_columns_and_captions() -> None:
+    """验证外库读取器兼容混合大小写列名与说明字段。"""
     source = _MixedCaseSqlSource(
         rows=[
             {
@@ -145,6 +151,7 @@ async def test_source_reader_handles_mixed_case_columns_and_captions() -> None:
 async def test_both_mode_rejects_identical_startup_and_shutdown_versions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证双向模式拒绝复用同一工作流版本。Args: monkeypatch。"""
     version_id = uuid.uuid4()
     room_id = uuid.uuid4()
     with pytest.raises(ValidationError, match="不能采用同一个工作流版本"):
@@ -194,6 +201,7 @@ def _observed_setup(
     AsyncMock,
     list[uuid.UUID],
 ]:
+    """装配观测发布器单元测试依赖并返回句柄。Args: monkeypatch。"""
     spec = ObservedRoom(
         name="房间",
         model=uuid.uuid4(),
@@ -208,6 +216,7 @@ def _observed_setup(
 
     @asynccontextmanager
     async def transaction() -> AsyncGenerator[AsyncSession]:
+        """提供模拟异步会话上下文。"""
         yield session
 
     database = MagicMock()
@@ -253,6 +262,7 @@ def _observed_setup(
 async def test_observed_publisher_releases_claims_on_opcua_failure_and_partial(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证写入部分失败或不可达时释放占用的租约。Args: monkeypatch。"""
     spec, publisher, nodes, release_mock, claim_ids = _observed_setup(
         monkeypatch
     )
@@ -277,6 +287,7 @@ async def test_observed_publisher_releases_claims_on_opcua_failure_and_partial(
 async def test_observed_publisher_keeps_claim_on_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证写入超时时保留占用的租约不予释放。Args: monkeypatch。"""
     spec, publisher, nodes, release_mock, _claim_ids = _observed_setup(
         monkeypatch
     )

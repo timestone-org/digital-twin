@@ -1,4 +1,4 @@
-"""把内置素材包发布到对象存储并登记到素材库，见 docker/README.md。"""
+"""提供内置素材包的校验、发布与登记能力。"""
 
 import asyncio
 import uuid
@@ -67,8 +67,9 @@ class BuiltinAsset(BaseModel):
         return self
 
 
+# 内置素材清单校验适配器
 _MANIFEST: TypeAdapter[list[BuiltinAsset]] = TypeAdapter(list[BuiltinAsset])
-_BUILTIN_ACTOR: str = ""
+_BUILTIN_ACTOR: str = ""  # 内置素材登记操作者标识
 
 
 def _read_manifest(directory: Path) -> list[BuiltinAsset]:
@@ -182,7 +183,6 @@ async def _restore_original(
     ):
         raise BuiltinAssetConflict(message)
     payload = await asyncio.to_thread(_read_payload, archive_path, asset)
-    # 单次 PUT 的 MinIO ETag 可用内容摘要核对，其他 ETag 需从备份恢复。
     digest = md5(payload, usedforsecurity=False).hexdigest()
     if current.checksum not in {asset.sha256, digest}:
         raise BuiltinAssetConflict(message)

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏的数据源列表卡片：骨架 / 错误 / 空态 / 列表四态。
- * 选择与刷新都冒泡给主从页，本组件不发请求。
- */
+/** @fileoverview 数据源列表卡片，承载搜索、分页及加载/错误/空态/列表四态展示。 */
 import { computed } from 'vue'
 import type { CollectProtocol, CollectSource } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -89,11 +86,9 @@ const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
     </div>
     <div class="relative min-h-0 flex-1">
       <div class="absolute inset-0 overflow-y-auto">
-        <!-- 骨架 -->
         <div v-if="loading && sources.length === 0" class="flex flex-col gap-2">
           <DtSkeleton v-for="row in 4" :key="row" class="h-14 w-full" />
         </div>
-        <!-- 错误 -->
         <DtEmpty
           v-else-if="error !== null"
           icon="alert-triangle"
@@ -104,7 +99,6 @@ const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
             重试
           </DtButton>
         </DtEmpty>
-        <!-- 空 -->
         <DtEmpty
           v-else-if="sources.length === 0"
           icon="server"
@@ -122,7 +116,6 @@ const hasPages = computed(() => (props.total ?? 0) > (props.size ?? 100))
             >
           </PermGuard>
         </DtEmpty>
-        <!-- 列表 -->
         <div v-else class="flex flex-col gap-2">
           <SourceListItem
             v-for="one in sources"

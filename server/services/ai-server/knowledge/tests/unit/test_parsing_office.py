@@ -1,10 +1,4 @@
-"""工作簿与演示文稿的解析。用真库现造文档，不放二进制夹具进仓。
-
-Word 那一路在 `test_parsing_word.py`。
-
-⚠ 现造而不是放夹具文件：一份 .docx 是一个 zip，改一个字都看不出 diff，
-而「夹具是怎么来的」半年后没人说得清。现造的代价是每条用例慢几毫秒。
-"""
+"""验证工作簿与演示文稿解析的行展开、表头继承与非文本容错契约。"""
 
 from io import BytesIO
 
@@ -20,10 +14,12 @@ from knowledge_server.apps.knowledge.services.parsing.office import (
 
 
 def _raw(name: str, body: bytes) -> RawItem:
+    """构造测试用原件。Args: name, body。"""
     return RawItem(filename=name, media_type="", content=body)
 
 
 def _xlsx(sheets: dict[str, list[list[object]]]) -> bytes:
+    """按给定工作表数据生成测试工作簿字节。Args: sheets。"""
     book = Workbook()
     book.remove(book.active)
     for name, rows in sheets.items():
@@ -36,8 +32,7 @@ def _xlsx(sheets: dict[str, list[list[object]]]) -> bytes:
 
 
 def test_xlsx_header_is_folded_into_every_row() -> None:
-    """⚠ 只存 `12.5 | 开 | 3` 的话，检索到这一行也读不出它是什么——
-    列名在第一行，而那一行是另一个块。"""
+    """验证工作簿数据行携带表头列名。"""
     made = XlsxParser().parse(
         _raw(
             "台账.xlsx",
@@ -51,7 +46,7 @@ def test_xlsx_header_is_folded_into_every_row() -> None:
 
 
 def test_xlsx_columns_without_a_header_still_get_kept() -> None:
-    """⚠ 丢掉的话那几列的数据就再也检索不到了。"""
+    """验证缺少表头列名的单元格仍被保留并编号。"""
     made = XlsxParser().parse(
         _raw("a.xlsx", _xlsx({"表": [["点位"], ["出口温度", 65]]}))
     )
@@ -60,6 +55,7 @@ def test_xlsx_columns_without_a_header_still_get_kept() -> None:
 
 
 def test_xlsx_blank_rows_are_dropped() -> None:
+    """验证工作簿空白行会被过滤。"""
     made = XlsxParser().parse(
         _raw(
             "a.xlsx",
@@ -71,6 +67,7 @@ def test_xlsx_blank_rows_are_dropped() -> None:
 
 
 def test_xlsx_scans_every_sheet() -> None:
+    """验证工作簿解析覆盖全部工作表。"""
     made = XlsxParser().parse(
         _raw(
             "a.xlsx",
@@ -82,6 +79,7 @@ def test_xlsx_scans_every_sheet() -> None:
 
 
 def _pptx(slides: list[list[str]]) -> bytes:
+    """按给定幻灯片文本生成测试演示文稿字节。Args: slides。"""
     deck = Presentation()
     blank = deck.slide_layouts[6]
     for texts in slides:
@@ -97,6 +95,7 @@ def _pptx(slides: list[list[str]]) -> bytes:
 
 
 def test_pptx_first_box_on_a_slide_is_its_heading() -> None:
+    """验证幻灯片首个文本框作为标题并向下传递路径。"""
     made = PptxParser().parse(
         _raw("汇报.pptx", _pptx([["冷却水系统", "出口温度 65 ℃"]]))
     )
@@ -105,12 +104,13 @@ def test_pptx_first_box_on_a_slide_is_its_heading() -> None:
 
 
 def test_pptx_page_numbers_start_at_one() -> None:
+    """验证演示文稿页码从 1 开始计数。"""
     made = PptxParser().parse(_raw("a.pptx", _pptx([["甲"], ["乙"]])))
     assert [one.locator.page for one in made.blocks] == [1, 2]
 
 
 def test_pptx_shapes_without_text_never_raise() -> None:
-    """⚠ 取一个图片形状的 `text` 会抛，而一次抛就是整份文档摄取失败。"""
+    """验证不含文本的形状不会中断演示文稿解析。"""
     deck = Presentation()
     slide = deck.slides.add_slide(deck.slide_layouts[6])
     slide.shapes.add_table(2, 2, Inches(1), Inches(1), Inches(4), Inches(2))

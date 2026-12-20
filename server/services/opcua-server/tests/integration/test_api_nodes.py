@@ -1,4 +1,4 @@
-"""节点面的语义：值不落库、标识不可改、写值的幂等与权限。"""
+"""验证节点管理接口的标识规则、读写权限、幂等与修订号契约。"""
 
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -17,18 +17,19 @@ from opcua_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-INSTANCES = f"{API_PREFIX}/instances"
-OK = 200
-CREATED = 201
-BAD_REQUEST = 400
-FORBIDDEN = 403
-NOT_FOUND = 404
-CONFLICT = 409
+INSTANCES = f"{API_PREFIX}/instances"  # 实例管理接口路径
+OK = 200  # 成功状态码
+CREATED = 201  # 创建成功状态码
+BAD_REQUEST = 400  # 参数错误状态码
+FORBIDDEN = 403  # 权限不足状态码
+NOT_FOUND = 404  # 资源不存在状态码
+CONFLICT = 409  # 状态冲突状态码
 
 Headers = Callable[..., dict[str, str]]
 
 
 async def _instance(client: httpx.AsyncClient, headers: Headers) -> str:
+    """创建测试实例并返回实例标识。Args: client, headers。"""
     response = await client.post(
         INSTANCES,
         json={
@@ -48,6 +49,10 @@ async def _node(
     instance_id: str,
     **overrides: Any,
 ) -> dict[str, Any]:
+    """在指定实例下创建测试节点。
+
+    Args: client, headers, instance_id, overrides。
+    """
     body: dict[str, Any] = {
         "identifier": "Temp01",
         "browse_name": "Temperature",
@@ -72,12 +77,14 @@ async def test_cleanup_allows_recreating_an_instance_while_a_reader_is_open(
     database: Database,
     clear_instances: Callable[[], Awaitable[None]],
 ) -> None:
-    """并发读事务保持打开时，清理后仍可以创建同名实例。"""
+    """验证并发读事务存在时清理后仍可重建同名实例。
+
+    Args: client, sign_headers, database, clear_instances。
+    """
     instance_id = await _instance(client, sign_headers)
     await _node(client, sign_headers, instance_id)
 
     async with database.session() as reader:
-        # SELECT 取得的表锁一直持有到事务结束。
         await reader.execute(text("SELECT id FROM opcua_nodes"))
         await clear_instances()
         assert await _instance(client, sign_headers) != instance_id
@@ -87,10 +94,7 @@ async def test_cleanup_allows_recreating_an_instance_while_a_reader_is_open(
 async def test_node_id_uses_the_pinned_namespace_index(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """完整 NodeId 的命名空间索引恒为 2（不变式 4）。
-
-    Args: client, sign_headers。
-    """
+    """验证节点标识使用固定命名空间索引。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance_id)
     assert node["node_id"] == "ns=2;s=Temp01"
@@ -100,10 +104,7 @@ async def test_node_id_uses_the_pinned_namespace_index(
 async def test_numeric_identifier_uses_the_i_form(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """数字标识拼成 `i=`，字符串标识拼成 `s=`。
-
-    Args: client, sign_headers。
-    """
+    """验证数字型节点标识使用 i= 格式拼装。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     node = await _node(
         client,
@@ -119,12 +120,7 @@ async def test_numeric_identifier_uses_the_i_form(
 async def test_duplicate_identifier_is_rejected_not_renamed(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """标识冲突只报错，绝不自动改名（不变式 3）。
-
-    ⚠ 自动改名会让现场那些硬编码了 NodeId 的组态在下次重启后集体失灵。
-
-    Args: client, sign_headers。
-    """
+    """验证重复节点标识直接返回冲突而不自动改名。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     await _node(client, sign_headers, instance_id)
     response = await client.post(
@@ -144,10 +140,7 @@ async def test_duplicate_identifier_is_rejected_not_renamed(
 async def test_identifier_cannot_be_changed(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """改节点的入参里根本没有 `identifier`，多传就拒。
-
-    Args: client, sign_headers。
-    """
+    """验证更新节点接口拒绝修改标识字段。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance_id)
     response = await client.put(
@@ -162,10 +155,7 @@ async def test_identifier_cannot_be_changed(
 async def test_value_read_is_not_live_when_stopped(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """实例没在跑时读到的是初值，且 `is_live` 标注了这一点。
-
-    Args: client, sign_headers。
-    """
+    """验证停止态实例读取节点返回非实时初值。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance_id)
     response = await client.get(
@@ -181,6 +171,10 @@ async def test_value_read_is_not_live_when_stopped(
 async def test_node_configuration_preserves_the_live_type_until_restart(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证节点配置修改在重启前保留运行态类型与数值。
+
+    Args: client, sign_headers。
+    """
     instance_id = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance_id)
     instance = f"{INSTANCES}/{instance_id}"
@@ -229,6 +223,10 @@ async def test_changing_data_type_saves_the_initial_value_with_its_new_type(
     before: tuple[str, object],
     after: tuple[str, object],
 ) -> None:
+    """验证变更数据类型时按新类型保存初始值。
+
+    Args: client, sign_headers, before, after。
+    """
     instance = await _instance(client, sign_headers)
     node = await _node(
         client,
@@ -252,10 +250,7 @@ async def test_changing_data_type_saves_the_initial_value_with_its_new_type(
 async def test_write_requires_operate_not_view(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """写值要 `opcua:operate`——它在物理上等价于对现场下指令。
-
-    Args: client, sign_headers。
-    """
+    """验证节点写值接口拒绝仅具查看权限的请求。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance_id)
     response = await client.post(
@@ -270,10 +265,7 @@ async def test_write_requires_operate_not_view(
 async def test_write_to_stopped_instance_is_rejected(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """实例没跑就写不了值，返回 409 而不是假装写成功。
-
-    Args: client, sign_headers。
-    """
+    """验证向停止态实例写入节点值返回冲突错误。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance_id)
     response = await client.post(
@@ -289,12 +281,7 @@ async def test_write_to_stopped_instance_is_rejected(
 async def test_written_value_does_not_reach_the_database(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """写值只改运行时内存，初值列纹丝不动（不变式 1、2）。
-
-    ⚠ 这条是「重启回初值」这个语义的直接证据：写完再停，读回来还是初值。
-
-    Args: client, sign_headers。
-    """
+    """验证运行态写入值不修改持久化的初始值配置。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance_id)
     await client.post(
@@ -328,10 +315,7 @@ async def test_written_value_does_not_reach_the_database(
 async def test_write_is_idempotent_with_a_key(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """带幂等键重放写值，返回首次结果而不是再写一次。
-
-    Args: client, sign_headers。
-    """
+    """验证带幂等键重复写值时返回首次结果。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, instance_id)
     await client.post(
@@ -350,7 +334,6 @@ async def test_write_is_idempotent_with_a_key(
         headers=headers,
     )
     assert first.json()["data"]["value"] == 11.0
-    # ⚠ 第二次带的是 99，但幂等键让它拿回首次结果——这正是防重复下发的点
     assert second.json()["data"]["value"] == 11.0
 
 
@@ -358,10 +341,7 @@ async def test_write_is_idempotent_with_a_key(
 async def test_one_key_reused_on_another_node_still_writes_that_node(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """⚠ 幂等键按目标节点分开：同一把键写另一个节点不许拿回前一个节点的结果。
-
-    Args: client, sign_headers。
-    """
+    """验证同一幂等键作用于不同节点时互不冲突。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     first_node = await _node(client, sign_headers, instance_id)
     second_node = await _node(
@@ -389,10 +369,7 @@ async def test_one_key_reused_on_another_node_still_writes_that_node(
 async def test_node_of_another_instance_is_not_found(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
-    """跨实例取节点按不存在处理，不泄漏「这个 id 是存在的」。
-
-    Args: client, sign_headers。
-    """
+    """验证跨实例访问节点返回未找到错误。Args: client, sign_headers。"""
     first = await _instance(client, sign_headers)
     node = await _node(client, sign_headers, first)
     other = await client.post(
@@ -416,6 +393,10 @@ async def test_node_of_another_instance_is_not_found(
 async def test_live_variable_reports_its_default_string_type(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证未显式指定类型的变量节点在运行态默认报告字符串类型。
+
+    Args: client, sign_headers。
+    """
     instance_id = await _instance(client, sign_headers)
     node = await _node(
         client, sign_headers, instance_id, data_type=None, initial_value="idle"
@@ -441,10 +422,12 @@ async def test_live_variable_reports_its_default_string_type(
 async def test_instance_revision_tracks_node_catalog_mutations(
     client: httpx.AsyncClient, sign_headers: Headers
 ) -> None:
+    """验证节点增改删操作会推进实例目录修订号。Args: client, sign_headers。"""
     instance_id = await _instance(client, sign_headers)
     url = f"{INSTANCES}/{instance_id}"
 
     async def revision() -> str:
+        """读取当前实例节点目录修订号。"""
         response = await client.get(
             f"{url}/nodes", headers=sign_headers(PERM_VIEW)
         )

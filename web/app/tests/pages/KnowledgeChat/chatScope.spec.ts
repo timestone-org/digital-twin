@@ -1,8 +1,5 @@
 /**
- * @fileoverview 检索范围的纯逻辑：怎么显示、怎么摊、勾一下变成什么。
- *
- * ⚠ 最要紧的一条：`null`（全部）与「一个都没选」必须分得开。混了的表现是用户
- * 清空选择之后，检索悄悄扩回了他刚排除掉的那些库——而界面上看着一切正常。
+ * @fileoverview 知识库对话检索范围的标签展示、标识转换与切换逻辑测试。
  */
 import { describe, expect, it } from 'vitest'
 import type { KnowledgeChatScopeBase } from '@dt/contracts'
@@ -15,6 +12,11 @@ import {
   toggled,
 } from '@/pages/KnowledgeChat/scripts/chatScope'
 
+/**
+ * 构造示例知识库对象。
+ * @param id 知识库标识
+ * @param name 知识库名称
+ */
 function baseOf(id: string, name: string): KnowledgeBase {
   return {
     id,
@@ -28,6 +30,10 @@ function baseOf(id: string, name: string): KnowledgeBase {
   }
 }
 
+/**
+ * 按名称列表构造检索范围项。
+ * @param names 知识库名称列表
+ */
 function scopeOf(...names: string[]): KnowledgeChatScopeBase[] {
   return names.map((name, index) => ({
     base_id: `b${index + 1}`,
@@ -36,21 +42,26 @@ function scopeOf(...names: string[]): KnowledgeChatScopeBase[] {
   }))
 }
 
-const BASES = [baseOf('b1', '手册库'), baseOf('b2', '规程库')]
+const BASES = [baseOf('b1', '手册库'), baseOf('b2', '规程库')] // 示例知识库列表
 
+/** 检索范围标签展示相关测试。 */
 describe('范围怎么显示', () => {
+  /** 验证不限范围时返回全部知识库文案。 */
   it('不限库时写「全部知识库」', () => {
     expect(scopeLabel(null)).toBe('全部知识库')
   })
 
+  /** 验证仅选一个知识库时显示其名称。 */
   it('只选了一个就写那个库的名字', () => {
     expect(scopeLabel(scopeOf('手册库'))).toBe('手册库')
   })
 
+  /** 验证选择多个知识库时显示数量。 */
   it('选了几个就写个数', () => {
     expect(scopeLabel(scopeOf('手册库', '规程库'))).toBe('2 个知识库')
   })
 
+  /** 验证仅剩已删除知识库时仍展示明确数量提示。 */
   it('只剩一个已删的库时也说得出，不显示空白', () => {
     const gone = [{ base_id: 'b9', name: '', is_missing: true }]
 
@@ -58,18 +69,22 @@ describe('范围怎么显示', () => {
   })
 })
 
+/** 范围对象与标识列表转换相关测试。 */
 describe('范围与 id 互摊', () => {
+  /** 验证不限范围与 null 之间双向转换保持一致。 */
   it('不限库摊成 null，不是空表', () => {
     expect(idsOf(null)).toBeNull()
     expect(scopeOfIds(null, BASES)).toBeNull()
   })
 
+  /** 验证按知识库标识补全名称信息。 */
   it('按 id 补出库名', () => {
     expect(scopeOfIds(['b2'], BASES)).toEqual([
       { base_id: 'b2', name: '规程库', is_missing: false },
     ])
   })
 
+  /** 验证未知标识保留记录并标记为已不存在。 */
   it('清单里没有的照样留一条并标成已不存在', () => {
     expect(scopeOfIds(['b9'], BASES)).toEqual([
       { base_id: 'b9', name: '', is_missing: true },
@@ -77,15 +92,19 @@ describe('范围与 id 互摊', () => {
   })
 })
 
+/** 单个知识库勾选切换相关测试。 */
 describe('勾一个库', () => {
+  /** 验证不限范围时取消勾选某库会返回其余库标识。 */
   it('不限库时点一个 = 从「全都算」里去掉它', () => {
     expect(toggled(null, 'b1', BASES)).toEqual(['b2'])
   })
 
+  /** 验证勾选未选中的知识库会将其加入范围列表。 */
   it('没勾过的勾上', () => {
     expect(toggled(scopeOf('手册库'), 'b2', BASES)).toEqual(['b1', 'b2'])
   })
 
+  /** 验证取消最后一个已选知识库时保留该项而不回退为全部。 */
   it('⚠ 取消最后一个勾不变成「全部」：那正是他刚排除掉的那些库', () => {
     expect(toggled(scopeOf('手册库'), 'b1', BASES)).toEqual(['b1'])
   })

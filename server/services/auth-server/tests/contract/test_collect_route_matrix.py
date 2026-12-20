@@ -1,12 +1,4 @@
-"""闸 1 对数据采集 `/api/v1/platform` 路由的权限判定。
-
-⚠ 这一层守的是**顺序**。闸 1 首条命中即终局，而 `fnmatch` 的 `*` 跨斜杠，
-所以 `:test` / `:browse` / `:write` 一旦排在前缀兜底之后，就会被当成一次
-「改配置」——持 `collect:manage` 的账号因此能对现场设备下发写值。
-
-platform-server 的端点定义在另一个代码单元里，auth-server 看不见它的路由表，
-因此这里按**文档化的端点清单**逐条断言（同 `test_opcua_route_matrix.py`）。
-"""
+"""验证数据采集路由在网关规则目录中的权限判定契约。"""
 
 import pytest
 
@@ -14,20 +6,19 @@ from auth_server.apps.auth import catalog
 from auth_server.apps.auth.services.matching import find_rule
 from contract.rule_views import catalog_rule_views
 
-PLATFORM_PREFIX = "/api/v1/platform"
-INTERNAL_PLAN = "/internal/v1/platform/collect-plan"
-SAMPLE_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-SOURCE = f"{PLATFORM_PREFIX}/collect-sources/{SAMPLE_ID}"
-POINT = f"{PLATFORM_PREFIX}/collect-points/{SAMPLE_ID}"
-HISTORIES = f"{PLATFORM_PREFIX}/point-histories"
+PLATFORM_PREFIX = "/api/v1/platform"  # 平台接口前缀
+INTERNAL_PLAN = "/internal/v1/platform/collect-plan"  # 内部采集计划路径
+SAMPLE_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 示例资源标识
+SOURCE = f"{PLATFORM_PREFIX}/collect-sources/{SAMPLE_ID}"  # 采集源路径
+POINT = f"{PLATFORM_PREFIX}/collect-points/{SAMPLE_ID}"  # 采集点位路径
+HISTORIES = f"{PLATFORM_PREFIX}/point-histories"  # 点位历史集合路径
 
-VIEW = frozenset({catalog.COLLECT_VIEW})
-OPERATE = frozenset({catalog.COLLECT_OPERATE})
-MANAGE = frozenset({catalog.COLLECT_MANAGE})
-COLLECT_CODES = VIEW | OPERATE | MANAGE
+VIEW = frozenset({catalog.COLLECT_VIEW})  # 采集查看权限集合
+OPERATE = frozenset({catalog.COLLECT_OPERATE})  # 采集操作权限集合
+MANAGE = frozenset({catalog.COLLECT_MANAGE})  # 采集管理权限集合
+COLLECT_CODES = VIEW | OPERATE | MANAGE  # 采集面全部权限码
 
-# 端点 → 期望的权限码。逐条复述 platform-server 的真实路由表。
-EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
+EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (  # 端点期望权限映射
     (f"{PLATFORM_PREFIX}/collect-sources", "GET", VIEW),
     (f"{PLATFORM_PREFIX}/collect-sources", "POST", MANAGE),
     (f"{PLATFORM_PREFIX}/collect-sources:discover-certificate", "POST", MANAGE),
@@ -60,8 +51,6 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     (HISTORIES, "GET", VIEW),
     (f"{HISTORIES}/latest", "GET", VIEW),
     (f"{HISTORIES}:aggregate", "POST", VIEW),
-    # 采集/归档运行参数：`collect-*` 前缀的 930/932 两条兜底正好给出
-    # 读 view、写 manage 的口径，不必为它添新规则
     (f"{PLATFORM_PREFIX}/collect-runtime-params", "GET", VIEW),
     (f"{PLATFORM_PREFIX}/collect-runtime-params/archive", "PUT", MANAGE),
     (
@@ -71,10 +60,8 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
     ),
 )
 
-# 采集面对外端点的条数。写死是为了让「加了端点没加规则」在这里红
-COLLECT_ROUTE_COUNT = 23
-# 会在现场设备上产生真实往返的四条
-FIELD_ACTIONS = (
+COLLECT_ROUTE_COUNT = 23  # 采集面端点总数
+FIELD_ACTIONS = (  # 触发设备交互的操作端点
     (f"{SOURCE}:test", "POST"),
     (f"{SOURCE}:browse", "POST"),
     (f"{SOURCE}:browse-subtree", "POST"),
@@ -83,7 +70,7 @@ FIELD_ACTIONS = (
 
 
 def test_the_documented_face_covers_every_collect_route() -> None:
-    """⚠ 漏一条 platform 的端点，下面逐条那批就静默少测一条。"""
+    """验证期望矩阵覆盖全部采集面端点。"""
     assert len(EXPECTED) == COLLECT_ROUTE_COUNT
 
 
@@ -91,7 +78,7 @@ def test_the_documented_face_covers_every_collect_route() -> None:
 def test_each_endpoint_resolves_to_the_intended_codes(
     path: str, method: str, expected: frozenset[str]
 ) -> None:
-    """逐条断言首条命中的规则要的正是那组码。
+    """验证每个采集面端点均匹配到期望的权限码。
 
     Args: path, method, expected。
     """
@@ -101,11 +88,7 @@ def test_each_endpoint_resolves_to_the_intended_codes(
 
 
 def test_no_collect_route_falls_through_to_the_hvac_catch_all() -> None:
-    """采集的路径不许落到按方法兜住整个 platform 的那五条上。
-
-    ⚠ 落下去不会报错，只会变成「持 `ac:manage` 的账号能改采集配置、
-    只有 `collect:*` 的账号一条都进不去」。
-    """
+    """验证采集面端点不落入其他域兜底规则。"""
     for path, method, _ in EXPECTED:
         rule = find_rule(catalog_rule_views(), path=path, method=method)
         assert rule is not None
@@ -113,7 +96,7 @@ def test_no_collect_route_falls_through_to_the_hvac_catch_all() -> None:
 
 
 def test_every_collect_route_requires_exactly_one_code() -> None:
-    """三个码互斥：它们分别是「能看」「能碰现场」「能改配置」。"""
+    """验证每个采集面端点仅要求单个权限码。"""
     spread = [
         f"{method} {path}"
         for path, method, expected in EXPECTED
@@ -123,7 +106,7 @@ def test_every_collect_route_requires_exactly_one_code() -> None:
 
 
 def test_no_read_endpoint_demands_a_write_code() -> None:
-    """GET 一律只要读码。"""
+    """验证采集面读取端点仅要求查看权限。"""
     wrong = [
         f"GET {path}"
         for path, method, expected in EXPECTED
@@ -133,7 +116,7 @@ def test_no_read_endpoint_demands_a_write_code() -> None:
 
 
 def test_no_mutating_endpoint_is_satisfied_by_the_read_code() -> None:
-    """改数据或碰现场的端点不许只要 view，`:aggregate` 除外。"""
+    """验证变更类与操作类端点不得仅靠查看权限放行。"""
     leaky = [
         f"{method} {path}"
         for path, method, expected in EXPECTED
@@ -148,10 +131,8 @@ def test_no_mutating_endpoint_is_satisfied_by_the_read_code() -> None:
 def test_a_field_action_beats_the_prefix_fallback(
     path: str, method: str
 ) -> None:
-    """三条动作端点必须命中动作规则，而不是 `collect-*` 的写兜底。
+    """验证设备操作端点优先匹配动作规则并要求操作权限。
 
-    ⚠ 这三条单列是因为它们最容易错：`{prefix}/collect-*` 的 priority 更低，
-    但 `*` 跨斜杠使它同样匹配 `:test` / `:browse` / `:write` 的完整路径。
     Args: path, method。
     """
     rule = find_rule(catalog_rule_views(), path=path, method=method)
@@ -161,11 +142,7 @@ def test_a_field_action_beats_the_prefix_fallback(
 
 
 def test_aggregating_history_stays_on_the_read_code() -> None:
-    """聚合是 POST 只因动作端点一律 POST，它不改任何东西。
-
-    ⚠ 没有这条窄规则，它会落进 `point-histories*` 的写兜底，
-    只读用户于是看不了任何一条历史曲线。
-    """
+    """验证历史聚合端点仅要求查看权限。"""
     rule = find_rule(
         catalog_rule_views(), path=f"{HISTORIES}:aggregate", method="POST"
     )
@@ -175,7 +152,7 @@ def test_aggregating_history_stays_on_the_read_code() -> None:
 
 
 def test_a_viewer_can_read_but_neither_configure_nor_touch_the_field() -> None:
-    """只读角色拿得到 view，拿不到 operate 与 manage。"""
+    """验证只读角色仅拥有采集查看权限。"""
     viewer = frozenset(
         next(
             role for role in catalog.ROLES if role.name == catalog.ROLE_VIEWER
@@ -187,7 +164,7 @@ def test_a_viewer_can_read_but_neither_configure_nor_touch_the_field() -> None:
 
 
 def test_configuring_points_does_not_grant_writing_to_the_field() -> None:
-    """改一行配置与在设备上下发写值不是同一类风险，故 operate 单列一档。"""
+    """验证配置管理权限不包含点位写入操作权限。"""
     configurer = VIEW | MANAGE
     rule = find_rule(catalog_rule_views(), path=f"{POINT}:write", method="POST")
     assert rule is not None
@@ -206,17 +183,17 @@ def test_configuring_points_does_not_grant_writing_to_the_field() -> None:
 def test_percent_encoding_does_not_steer_the_write_to_the_fallback(
     encoded: str,
 ) -> None:
-    """上游按解码后的路径路由，闸 1 也必须按解码后的路径挑规则。"""
+    """验证百分号编码路径与原路径匹配相同权限规则。
+
+    Args: encoded。
+    """
     views = catalog_rule_views()
     plain = find_rule(views, path=f"{POINT}:write", method="POST")
     assert find_rule(views, path=encoded, method="POST") == plain
 
 
 def test_the_internal_collect_plan_has_no_seeded_rule() -> None:
-    """内部面走服务级密钥，边缘对 `/internal/` 一律 deny。
-
-    ⚠ 给它配一条规则等于承认「带上某个人的身份也能拉走全量采集计划」。
-    """
+    """验证内部采集计划接口不存在对外授权规则。"""
     assert (
         find_rule(catalog_rule_views(), path=INTERNAL_PLAN, method="GET")
         is None

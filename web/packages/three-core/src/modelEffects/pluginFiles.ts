@@ -1,9 +1,11 @@
-/**
- * @fileoverview 插件包内文件的地址解析、安全路径校验与可选 SHA-256 完整性核验。
- */
+/** @fileoverview 插件包内文件的地址解析、安全路径校验与可选完整性核验。 */
 import { resolveTwinEffectPluginFileUrl } from '../host'
 import type { EffectPluginInstanceSpec, ResourceTracker } from './pluginTypes'
 
+/**
+ * 检测字符串是否包含 ASCII 控制字符。
+ * @param value 待检测字符串
+ */
 function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i)
@@ -12,6 +14,10 @@ function hasControlChar(value: string): boolean {
   return false
 }
 
+/**
+ * 规整并校验插件包内相对路径的合法性。
+ * @param relPath 原始相对路径
+ */
 function normalizeRelPath(relPath: string): string {
   const cleaned = relPath.trim().replace(/^\/+/, '')
   const segments = cleaned.split('/')
@@ -27,6 +33,10 @@ function normalizeRelPath(relPath: string): string {
   return cleaned
 }
 
+/**
+ * 对相对路径的每个路径段执行 URL 编码。
+ * @param relPath 规整后的相对路径
+ */
 function encodePathSegments(relPath: string): string {
   return relPath
     .split('/')
@@ -34,7 +44,11 @@ function encodePathSegments(relPath: string): string {
     .join('/')
 }
 
-/** 解析插件包内某文件的可 fetch 地址（支持草稿受保护端点与正式公开前缀）。 */
+/**
+ * 解析插件包内指定文件的可请求地址。
+ * @param spec 插件实例规范
+ * @param relPath 包内相对路径
+ */
 export function resolvePluginBundleFileUrl(
   spec: EffectPluginInstanceSpec,
   relPath: string,
@@ -55,6 +69,10 @@ export function resolvePluginBundleFileUrl(
   return resolved
 }
 
+/**
+ * 计算字节缓冲区的 SHA-256 十六进制摘要。
+ * @param buffer 待摘要数据
+ */
 async function computeSha256Hex(buffer: ArrayBuffer): Promise<string | null> {
   if (typeof crypto === 'undefined' || crypto.subtle === undefined) return null
   const digest = await crypto.subtle.digest('SHA-256', buffer)
@@ -63,6 +81,12 @@ async function computeSha256Hex(buffer: ArrayBuffer): Promise<string | null> {
     .join('')
 }
 
+/**
+ * 校验文件内容摘要是否与插件清单记录一致。
+ * @param spec 插件实例规范
+ * @param relPath 包内相对路径
+ * @param buffer 文件内容字节缓冲区
+ */
 async function verifyExpectedHash(
   spec: EffectPluginInstanceSpec,
   relPath: string,
@@ -76,17 +100,38 @@ async function verifyExpectedHash(
   }
 }
 
+/** 受控插件资源加载器接口。 */
 export interface PluginAssetLoader {
+  /**
+   * 加载指定相对路径的 UTF-8 文本内容。
+   * @param relPath 包内相对路径
+   * @param signal 可选取消信号
+   */
   loadText(relPath: string, signal?: AbortSignal): Promise<string>
+  /**
+   * 加载指定相对路径的文件并返回受托管的对象地址。
+   * @param relPath 包内相对路径
+   * @param signal 可选取消信号
+   */
   loadBlobUrl(relPath: string, signal?: AbortSignal): Promise<string>
 }
 
-/** 构建限定于当前插件包路径前缀的受控资源加载器。 */
+/**
+ * 构建限定在当前插件包路径前缀内的受控资源加载器。
+ * @param spec 插件实例规范
+ * @param tracker 资源回收跟踪器
+ * @param fetchHeaders 可选附加请求头
+ */
 export function createPluginAssetLoader(
   spec: EffectPluginInstanceSpec,
   tracker: ResourceTracker,
   fetchHeaders?: Readonly<Record<string, string>>,
 ): PluginAssetLoader {
+  /**
+   * 拉取插件包内文件并执行完整性校验。
+   * @param relPath 包内相对路径
+   * @param signal 可选取消信号
+   */
   const fetchChecked = async (
     relPath: string,
     signal?: AbortSignal,

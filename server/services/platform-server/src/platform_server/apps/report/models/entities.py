@@ -1,4 +1,4 @@
-"""模板、定时规则、生成任务与同事务审计。"""
+"""模板、定时规则、生成任务、审计与第三方连接模型。"""
 
 import uuid
 from datetime import datetime
@@ -19,11 +19,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 from platform_server.apps.report.models.base import Base
 
-_JSON = JSON().with_variant(JSONB(), "postgresql")
+_JSON = JSON().with_variant(JSONB(), "postgresql")  # 跨方言 JSON 列类型
 
 
 class EagerDefaultsMixin:
-    """flush 后立即读取服务端默认值。"""
+    """启用服务端默认值即时回读的混入基类。"""
 
     __mapper_args__: ClassVar[dict[str, object]] = {"eager_defaults": True}
 
@@ -127,7 +127,7 @@ class ReportAudit(UuidPrimaryKeyMixin, TimestampMixin, Base):
 class ReportApiConnectionRecord(
     EagerDefaultsMixin, UuidPrimaryKeyMixin, TimestampMixin, Base
 ):
-    """在线管理的第三方 HTTP/HTTPS 报告连接，凭据加密存库。"""
+    """在线管理的第三方 HTTP/HTTPS 报告连接。"""
 
     __tablename__ = "report_api_connections"
 

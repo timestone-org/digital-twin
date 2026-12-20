@@ -15,17 +15,12 @@ from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.startups import SHARD_STATUSES, sql_values
 
-_STATUS_VALUES = sql_values(SHARD_STATUSES)
-MAX_SHARD_ERROR_LENGTH = 500
+_STATUS_VALUES = sql_values(SHARD_STATUSES)  # 合法分片状态取值列表
+MAX_SHARD_ERROR_LENGTH = 500  # 分片错误信息最大长度
 
 
 class AcStartupShard(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一片的进度。
-
-    ⚠ 进度记在行上而不是靠给批次的计数器 +1：队列是 at-least-once，同一条消息
-    重放一次计数器就多加一次，进度会冲过 100% 而批次永远等不到「全部完成」。
-    按 `(batch_id, month)` 唯一的行是幂等的，`shard_done` 由它数出来。
-    """
+    """记录抽取批次中单个房间月度分片的执行状态与原因。"""
 
     __tablename__ = "hvac_ac_startup_shards"
 
@@ -36,7 +31,6 @@ class AcStartupShard(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     month: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
-    # 停在这个状态的原因（失败原因或跳过原因），只给人看；不含连接串与 SQL
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
@@ -52,5 +46,4 @@ class AcStartupShard(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"{MAX_SHARD_ERROR_LENGTH}",
             name="error_sized",
         ),
-        # batch_id 的外键索引由上面的唯一约束以前缀列兼任，不再另建
     )

@@ -1,9 +1,4 @@
-"""两套重排线形各自的请求体与回包读法，以及方言注册表。
-
-假件照着**真实回包**写：Jina 那一族回 `{"results":[{index, relevance_score}]}`
-（TEI 那一路回一个裸数组、分数键是 `score`），原生那一路多包一层 `output`。
-桩比实现宽的话，两条互相矛盾的用例会同时绿。
-"""
+"""验证重排方言注册表、请求体构造与响应解析契约。"""
 
 import pytest
 
@@ -18,32 +13,36 @@ from llmcore.rerank import (
     dialect_of,
 )
 
-_ASK = RerankQuery(
+_ASK = RerankQuery(  # 测试用重排查询
     model="rerank-1", query="轴承怎么判断要换", documents=("甲", "乙"), top_n=2
 )
 
 
 def test_the_default_dialect_is_registered() -> None:
+    """验证默认重排方言已在注册表中登记。"""
     assert DEFAULT_RERANK_DIALECT in RERANK_DIALECTS
 
 
 def test_an_empty_code_falls_back_to_the_default() -> None:
+    """验证空方言编码会回退为默认方言。"""
     assert dialect_of("").code == DEFAULT_RERANK_DIALECT
 
 
 def test_an_unknown_code_is_refused_by_name() -> None:
-    """⚠ 认不出就抛而不是退回默认：退回默认打出去的是另一套线形。"""
+    """验证未知方言编码会抛出异常并包含编码名称。"""
     with pytest.raises(UnknownRerankDialect) as caught:
         dialect_of("cohere-v3")
     assert "cohere-v3" in str(caught.value)
 
 
 def test_every_registered_dialect_has_a_distinct_path() -> None:
+    """验证已注册的重排方言均使用互不相同的接口路径。"""
     paths = [dialect_of(one).path for one in RERANK_DIALECTS]
     assert len(set(paths)) == len(paths)
 
 
 def test_the_jina_body_is_flat() -> None:
+    """验证 Jina 方言生成的请求体为扁平结构。"""
     body = dialect_of(DIALECT_JINA).body_of(_ASK)
     assert body == {
         "model": "rerank-1",
@@ -54,6 +53,7 @@ def test_the_jina_body_is_flat() -> None:
 
 
 def test_the_jina_dialect_reads_the_results_envelope() -> None:
+    """验证 Jina 方言可解析带 results 外层的响应并按得分降序返回。"""
     made = dialect_of(DIALECT_JINA).scores_of(
         {
             "model": "rerank-1",
@@ -69,7 +69,7 @@ def test_the_jina_dialect_reads_the_results_envelope() -> None:
 
 
 def test_the_jina_dialect_also_reads_a_bare_array_with_score() -> None:
-    """⚠ TEI 回的就是这副样子：只认一副的表现是「接上了、每次都读不懂」。"""
+    """验证 Jina 方言可解析使用 score 字段的裸数组响应。"""
     made = dialect_of(DIALECT_JINA).scores_of(
         [{"index": 1, "score": 0.4}, {"index": 0, "score": 0.9}], 2
     )
@@ -77,6 +77,7 @@ def test_the_jina_dialect_also_reads_a_bare_array_with_score() -> None:
 
 
 def test_the_native_body_splits_input_and_parameters() -> None:
+    """验证原生方言请求体将输入与参数拆分为独立字段。"""
     body = dialect_of(DIALECT_DASHSCOPE).body_of(_ASK)
     assert body == {
         "model": "rerank-1",
@@ -86,6 +87,7 @@ def test_the_native_body_splits_input_and_parameters() -> None:
 
 
 def test_the_native_dialect_reads_through_the_output_envelope() -> None:
+    """验证原生方言可解析包裹在 output 中的重排结果。"""
     made = dialect_of(DIALECT_DASHSCOPE).scores_of(
         {
             "output": {
@@ -113,7 +115,10 @@ def test_the_native_dialect_reads_through_the_output_envelope() -> None:
 def test_the_wrong_dialect_refuses_instead_of_giving_an_empty_list(
     body: object,
 ) -> None:
-    """⚠ 空表与「一条都不相关」长得一模一样：解不动一律抛。"""
+    """验证响应结构不符合当前方言时抛出解析异常。
+
+    Args: body。
+    """
     with pytest.raises(RerankShapeUnreadable):
         dialect_of(DIALECT_DASHSCOPE).scores_of(body, 1)
 
@@ -129,13 +134,16 @@ def test_the_wrong_dialect_refuses_instead_of_giving_an_empty_list(
     ],
 )
 def test_a_row_that_is_missing_a_piece_is_refused(rows: object) -> None:
+    """验证缺少必填字段或字段类型非法的条目会被拒绝。
+
+    Args: rows。
+    """
     with pytest.raises(RerankShapeUnreadable):
         dialect_of(DIALECT_JINA).scores_of({"results": rows}, 1)
 
 
 def test_the_same_index_twice_is_refused() -> None:
-    """⚠ 放过去的话，同一段文字会以两条引用的样子交出去，
-    而模型会以为它有两个来源。"""
+    """验证响应中出现重复文档索引时抛出异常。"""
     with pytest.raises(RerankShapeUnreadable):
         dialect_of(DIALECT_JINA).scores_of(
             {
@@ -149,7 +157,7 @@ def test_the_same_index_twice_is_refused() -> None:
 
 
 def test_an_out_of_range_index_is_caught_here_not_by_the_caller() -> None:
-    """⚠ 交给调用方的话那是一条 IndexError，报出来的位置离方言很远。"""
+    """验证越界的文档索引在方言解析阶段被拒绝。"""
     with pytest.raises(RerankShapeUnreadable) as caught:
         dialect_of(DIALECT_JINA).scores_of(
             {"results": [{"index": 7, "relevance_score": 0.5}]}, 2

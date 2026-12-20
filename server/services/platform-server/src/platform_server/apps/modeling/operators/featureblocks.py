@@ -1,9 +1,4 @@
-"""标准化、独热与特征筛选的结果面算料：逐列尺度、类目命中、打分排行。
-
-三个算子都在训练行上学一份参数再施加到整帧，讲的话因此同构。⚠ 算料与算子类
-分开：`feature.py` 与 `reduction.py` 都贴着行数上限，写回去之后谁都改不动
-（docs/MODELING_RESULT_VIEW_DESIGN.md §8.1）。
-"""
+"""标准化、独热编码与特征筛选的结果报告块构建能力。"""
 
 import math
 from collections.abc import Mapping, Sequence
@@ -40,44 +35,35 @@ from platform_server.apps.modeling.operators.steps import (
     spread_of,
 )
 
-# 三个算子各只有一路输出，讲解全挂在它上面
-PORT = "frame"
-# 一列上的四个点，前后两侧同一套口径
-_POINTS = ("min", "p50", "mean", "max")
+PORT = "frame"  # 报告挂载的输出端口
+_POINTS = ("min", "p50", "mean", "max")  # 分布摘要统计点
 
-# 常量列那一档没学出尺度，这一列照进表，只是尺度那几栏空着
+# 常量列跳过原因
 SKIPPED_SCALE_REASON = "训练行上这一列只有一个取值，按配置原样放过、没有缩放"
-# 拿全帧均值核对缩放结果对不上的原因
-MEAN_NOTE = (
+MEAN_NOTE = (  # 缩放均值说明
     "μ 只在训练行上学、列统计却在整帧上算，"
     "所以缩放之后界面上这一列的均值不会正好是 0"
 )
-# z 分数与 0~1 都是无量纲的
-UNIT_NOTE = "这几列缩放后没有量纲，原来的单位已经一并清掉"
-# 一个类目都没命中的行分两种，两种要用户做的事不一样
-MISS_NOTE = (
+UNIT_NOTE = "这几列缩放后没有量纲，原来的单位已经一并清掉"  # 单位清除说明
+MISS_NOTE = (  # 未命中类别说明
     "一个类目都没命中的行分两种：未见过的类目（含被 keep_top 砍掉的那几个）"
     "与本来就是空。两种都落全零，但前者要调类目上限、后者要先填缺失"
 )
-# 下游切分不是恰好一个时，防泄漏整个失效
-DEGRADED_REASON = (
+DEGRADED_REASON = (  # 筛选退化原因
     "图里下游的切分不是恰好一个（一个都没有，或者有两个），"
     "这一步于是在整帧上排名——测试行的信息进了这份排名，"
     "上游带拟合的算子也跟着在整帧上拟合"
 )
-# 方差档的量纲陷阱。⚠ 写成提示不写成断言：上游有没有标准化，这一步看不见
-# 选了相关性筛选、下游却没有切分可给目标列时的告警
-CORRELATION_FALLBACK_ALERT = (
+CORRELATION_FALLBACK_ALERT = (  # 相关性筛选退化告警
     "下游没有切分、拿不到目标列，相关性筛选退化成了方差筛选——"
     "要按相关性筛，请在下游接一个切分算子"
 )
-VARIANCE_HINT = (
+VARIANCE_HINT = (  # 方差筛选量纲提示
     "方差对量纲敏感，单位大的列方差天然大。"
     "如果上游没有标准化，这份排名看起来更像是「单位大的那几列」"
 )
 
-# 打分口径的叫法，界面按它给这排条子起名
-SCORE_LABELS = {
+SCORE_LABELS = {  # 筛选评分口径名称
     "variance": "方差",
     "correlation": "与目标列相关性的绝对值",
 }
@@ -85,16 +71,12 @@ SCORE_LABELS = {
 
 @dataclass(frozen=True)
 class ScaleRun:
-    """标准化这一步实际做了什么，`scale_blocks` 照它讲。"""
+    """记录单次标准化的输入输出与拟合信息。"""
 
-    #: 缩放前那一份
     source: Frame
-    #: 缩放后那一份
     result: Frame
-    #: 这一步点名要处理的列，含没学出尺度的
     keys: tuple[str, ...]
     scales: Mapping[str, Mapping[str, float]]
-    #: 每列在训练行上有多少个非空格
     fit_rows: Mapping[str, int]
     train_rows: int
     method: str
@@ -102,25 +84,20 @@ class ScaleRun:
 
 @dataclass(frozen=True)
 class OneHotRun:
-    """独热编码这一步实际做了什么，`one_hot_blocks` 照它讲。"""
+    """记录单次独热编码的输入输出与类别信息。"""
 
-    #: 编码前那一份
     source: Frame
-    #: 编码后那一份
     result: Frame
     keys: tuple[str, ...]
-    #: 留下来的类目，顺序即编码位
     categories: Mapping[str, Sequence[str]]
-    #: 训练行上出现过的全部类目与频次，含被砍掉的那几个
     ranked: Mapping[str, Sequence[tuple[str, int]]]
     train_rows: int
 
 
 @dataclass(frozen=True)
 class SelectRun:
-    """特征筛选这一步实际做了什么，`select_blocks` 照它讲。"""
+    """记录单次特征筛选的候选分数与筛选结果。"""
 
-    #: 筛之后那一份
     result: Frame
     candidates: tuple[str, ...]
     scores: Mapping[str, float]
@@ -129,25 +106,17 @@ class SelectRun:
     method: str
     top_k: int
     train_rows: int
-    #: 下游切分不是恰好一个——排名与上游拟合都退化到整帧上
     is_degraded: bool
-    #: 选的是相关性却拿不到目标列，实际按方差排名
     is_fallback: bool = False
 
 
 def scale_blocks(run: ScaleRun) -> tuple[ReportBlock, ...]:
-    """标准化的三块：换了多少个数、逐列尺度表、缩放前分布。
-
-    Args: run。
-    """
+    """构建标准化报告块集合。Args: run。"""
     return (_scale_cells(run), _scale_fits(run), _scale_bins(run))
 
 
 def one_hot_blocks(run: OneHotRun) -> tuple[ReportBlock, ...]:
-    """独热编码的三块：列 diff、类目命中、逐列类目账。
-
-    Args: run。
-    """
+    """构建独热编码报告块集合。Args: run。"""
     misses = {key: _misses_of(run, key) for key in run.keys}
     return (
         _one_hot_columns(run),
@@ -157,20 +126,13 @@ def one_hot_blocks(run: OneHotRun) -> tuple[ReportBlock, ...]:
 
 
 def select_blocks(run: SelectRun) -> tuple[ReportBlock, ...]:
-    """特征筛选的两块：保留与淘汰、打分排行。
-
-    Args: run。
-    """
+    """构建特征筛选报告块集合。Args: run。"""
     return (_select_columns(run), _select_breakdown(run))
 
 
 @dataclass(frozen=True)
 class _Misses:
-    """一列上编不出任何一个 1 的那些行。
-
-    ⚠ 两项分开记：`_flags` 对空值也返回全零，合成一项会把「该调类目上限」与
-    「该先填缺失」算成同一笔账（规格 §11 的 R-13）。
-    """
+    """记录单列命中、未见过与空值的行数统计。"""
 
     hit: int
     unseen: int
@@ -178,10 +140,7 @@ class _Misses:
 
 
 def _scale_cells(run: ScaleRun) -> ReportBlock:
-    """换了多少个数，多的排前面；没学出尺度的列不列。
-
-    Args: run。
-    """
+    """构建特征缩放数量统计块。Args: run。"""
     counted = [
         (key, _present_count(run.source, key))
         for key in run.keys
@@ -203,11 +162,7 @@ def _scale_cells(run: ScaleRun) -> ReportBlock:
 
 
 def _unit_note(run: ScaleRun) -> tuple[str, ...]:
-    """缩放过的列原本带着单位时，说一句单位去哪了。
-
-    ⚠ 原本就没单位的话这句话是句废话，那时一个字都不说。
-    Args: run。
-    """
+    """按是否存在原单位生成单位清除提示。Args: run。"""
     worn = any(
         run.source.column_of(key).unit for key in run.keys if key in run.scales
     )
@@ -215,10 +170,7 @@ def _unit_note(run: ScaleRun) -> tuple[str, ...]:
 
 
 def _scale_fits(run: ScaleRun) -> ReportBlock:
-    """逐列：中心、跨度、训练样本数，以及缩放前后各自的四个点。
-
-    Args: run。
-    """
+    """构建逐列尺度参数表报告块。Args: run。"""
     return fits_block(
         BlockAt(zone="table", title="逐列尺度", port=PORT, tier=TIER_SMALL),
         method=run.method,
@@ -229,10 +181,7 @@ def _scale_fits(run: ScaleRun) -> ReportBlock:
 
 
 def _scale_row(run: ScaleRun, key: str) -> Item:
-    """一列在尺度表里的那一行；没学出尺度的列照列，只是那几栏空着。
-
-    Args: run, key。
-    """
+    """构建单列尺度表条目。Args: run, key。"""
     scale = run.scales.get(key)
     return {
         "key": key,
@@ -248,12 +197,7 @@ def _scale_row(run: ScaleRun, key: str) -> Item:
 
 
 def _scale_bins(run: ScaleRun) -> ReportBlock:
-    """缩放前的分布，中心与一个跨度各画一条线；跨度大的列排前面。
-
-    ⚠ 只画缩放前那一张：两种缩放都是仿射变换，缩放后的直方图形状与它一模一样，
-    换的只是横轴刻度——那张图上的四个点在尺度表里。
-    Args: run。
-    """
+    """构建缩放前数值分布直方图报告块。Args: run。"""
     keys = [key for key in run.keys if key in run.scales]
     keys.sort(key=lambda key: (-run.scales[key]["scale"], key))
     return bins_block(
@@ -276,10 +220,7 @@ def _scale_bins(run: ScaleRun) -> ReportBlock:
 
 
 def _scale_marks(run: ScaleRun, key: str) -> tuple[Item, ...]:
-    """一列上的参考线：zscore 画 μ 与 μ±σ，minmax 画压平之后的两端。
-
-    Args: run, key。
-    """
+    """生成单列分布图的缩放参考线。Args: run, key。"""
     center = run.scales[key]["center"]
     span = run.scales[key]["scale"]
     if run.method == "minmax":
@@ -295,10 +236,7 @@ def _scale_marks(run: ScaleRun, key: str) -> tuple[Item, ...]:
 
 
 def _one_hot_columns(run: OneHotRun) -> ReportBlock:
-    """原列去了哪、编出来的是哪几列。
-
-    Args: run。
-    """
+    """构建独热编码前后列变更报告块。Args: run。"""
     made = [
         f"{key}={category}"
         for key in run.keys
@@ -318,10 +256,7 @@ def _one_hot_columns(run: OneHotRun) -> ReportBlock:
 
 
 def _one_hot_breakdown(run: OneHotRun) -> ReportBlock:
-    """每个类目在整帧上命中多少行，留下的排前面、砍掉的排后面。
-
-    Args: run。
-    """
+    """构建各类目命中行数分布报告块。Args: run。"""
     return breakdown_block(
         BlockAt(
             zone="charts",
@@ -340,12 +275,7 @@ def _one_hot_breakdown(run: OneHotRun) -> ReportBlock:
 
 
 def _category_item(run: OneHotRun, key: str, category: str, count: int) -> Item:
-    """一个类目那一条：整帧命中行数、训练行频次、留没留下、编码位。
-
-    ⚠ 命中数按整帧算、频次按训练行算：定类目用的是训练行，命中的却是每一行，
-    两个数不一样才是对的。
-    Args: run, key, category, count。
-    """
+    """构建单个类目的命中与频次明细项。Args: run, key, category, count。"""
     kept = list(run.categories.get(key, ()))
     hits = _hit_count(run.source, key, category)
     return {
@@ -360,10 +290,7 @@ def _category_item(run: OneHotRun, key: str, category: str, count: int) -> Item:
 
 
 def _one_hot_fits(run: OneHotRun, misses: Mapping[str, _Misses]) -> ReportBlock:
-    """逐列：留了几个类目、砍了几个，以及一个 1 都没编出来的那些行。
-
-    Args: run, misses。
-    """
+    """构建独热编码逐列类目清单报告块。Args: run, misses。"""
     return fits_block(
         BlockAt(zone="table", title="类目清单", port=PORT, tier=TIER_SMALL),
         method="keep_top",
@@ -374,10 +301,7 @@ def _one_hot_fits(run: OneHotRun, misses: Mapping[str, _Misses]) -> ReportBlock:
 
 
 def _one_hot_row(run: OneHotRun, key: str, miss: _Misses) -> Item:
-    """一列在类目清单里的那一行。
-
-    Args: run, key, miss。
-    """
+    """构建单列类目清单条目。Args: run, key, miss。"""
     found = len(run.ranked.get(key, ()))
     kept = len(run.categories.get(key, ()))
     return {
@@ -397,10 +321,7 @@ def _one_hot_row(run: OneHotRun, key: str, miss: _Misses) -> Item:
 
 
 def _select_columns(run: SelectRun) -> ReportBlock:
-    """留下哪几列、淘汰哪几列，外加两条只有后端看得见的告警。
-
-    Args: run。
-    """
+    """构建特征筛选列保留与淘汰报告块。Args: run。"""
     block = columns_block(
         BlockAt(zone="step", title="保留与淘汰", port=PORT, tier=TIER_SMALL),
         ColumnChange(
@@ -420,20 +341,12 @@ def _select_columns(run: SelectRun) -> ReportBlock:
 
 
 def _select_hints(method: str) -> tuple[str, ...]:
-    """这一档打分自带的坑；没有坑就一个字都不说。
-
-    Args: method。
-    """
+    """返回指定筛选方式对应的提示文本。Args: method。"""
     return (VARIANCE_HINT,) if method == "variance" else ()
 
 
 def _select_breakdown(run: SelectRun) -> ReportBlock:
-    """打分降序，留下的实心、淘汰的空心，基准是留下来的最低分。
-
-    ⚠ 基准取第 k 名而不是第 k+1 名：那条线画在「刚好留下」的位置上，分数断层
-    看得出来的话，调 top_k 才有依据。
-    Args: run。
-    """
+    """构建特征打分排行报告块。Args: run。"""
     ranked = sorted(run.candidates, key=lambda key: (-run.scores[key], key))
     kept = set(run.kept)
     return breakdown_block(
@@ -462,19 +375,13 @@ def _select_breakdown(run: SelectRun) -> ReportBlock:
 
 
 def _cut_score(run: SelectRun) -> float | None:
-    """留下来的那几列里最低的那个分；一列都没留下时给 `None`。
-
-    Args: run。
-    """
+    """计算保留列中的最低分数。Args: run。"""
     scores = [run.scores[key] for key in run.kept if key in run.scores]
     return min(scores) if scores else None
 
 
 def _misses_of(run: OneHotRun, key: str) -> _Misses:
-    """一列上命中、未见过、本来就空的行数各是多少。
-
-    Args: run, key。
-    """
+    """统计指定列的命中、未见过与空值行数。Args: run, key。"""
     kept = set(run.categories.get(key, ()))
     hit = 0
     blank = 0
@@ -487,10 +394,7 @@ def _misses_of(run: OneHotRun, key: str) -> _Misses:
 
 
 def _hit_count(frame: Frame, key: str, category: str) -> int:
-    """一个类目在整帧上命中多少行。
-
-    Args: frame, key, category。
-    """
+    """统计指定类目在帧中的命中行数。Args: frame, key, category。"""
     return sum(
         1
         for value in frame.values_of(key)
@@ -499,10 +403,7 @@ def _hit_count(frame: Frame, key: str, category: str) -> int:
 
 
 def _four_points(values: Sequence[float | None], prefix: str) -> dict[str, Any]:
-    """一列的四个点：两端、中位数与均值。一个非空值都没有时四个都给 `None`。
-
-    Args: values, prefix。
-    """
+    """计算序列的最小值、中位数、均值与最大值。Args: values, prefix。"""
     present = [
         value for value in values if value is not None and math.isfinite(value)
     ]
@@ -518,36 +419,22 @@ def _four_points(values: Sequence[float | None], prefix: str) -> dict[str, Any]:
 
 
 def _present(frame: Frame, key: str) -> list[float]:
-    """一列的非空取值。
-
-    Args: frame, key。
-    """
+    """提取指定列的非空数值列表。Args: frame, key。"""
     return [value for value in numbers_of(frame, key) if value is not None]
 
 
 def _present_count(frame: Frame, key: str) -> int:
-    """一列有多少个非空格。
-
-    Args: frame, key。
-    """
+    """统计指定列的非空数值个数。Args: frame, key。"""
     return len(_present(frame, key))
 
 
 def _hinted(block: ReportBlock, notes: Sequence[str]) -> ReportBlock:
-    """给一块挂上几行口径说明，收在小问号里。
-
-    Args: block, notes。
-    """
+    """为报告块附加提示说明。Args: block, notes。"""
     return annotated(block, NOTE_HINT, notes)
 
 
 def _flagged(block: ReportBlock, is_degraded: bool) -> ReportBlock:
-    """给一块挂上「这一步有没有静默退化」这一对。
-
-    ⚠ 布尔与文案一起给：界面照文案印，而「有没有退化」这个判断只有后端做得出
-    ——真条件是下游切分的个数，前端沿着上游找会在没退化时乱报（规格 §11 R-12）。
-    Args: block, is_degraded。
-    """
+    """为报告块标记退化状态与说明原因。Args: block, is_degraded。"""
     return replace(
         block,
         payload={

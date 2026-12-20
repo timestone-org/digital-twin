@@ -1,6 +1,6 @@
 /**
- * @fileoverview @dt/modules 中危缺陷验证：图标素材种类、空值单位抑制、进度条辉光与
- * 退化量程、仪表盘无效量程、地图重复站点 key 去重。
+ * @fileoverview 验证多个模块的边界行为：图标素材类别解析、空值单位抑制、
+ * 进度条辉光回落与退化量程、仪表盘无效量程处理以及地图重复站点键去重。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -43,7 +43,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证数据卡片图标回落时使用的素材类别。 */
 describe('data-card 图标回落素材种类', () => {
+  /** 验证回落素材引用按 icon 类别请求解析。 */
   it('部件 fallback 为 asset 引用时按 icon 类别解析', async () => {
     const spy = vi.fn(
       (assetRef: string, kind: 'image' | 'icon') => `/oss/${kind}s/${assetRef}`,
@@ -76,7 +78,9 @@ describe('data-card 图标回落素材种类', () => {
   })
 })
 
+/** 验证多个模块在成功槽位值为空时隐藏单位。 */
 describe('五个模块在 ok 槽空值时不显示单位', () => {
+  /** 验证各模块对 null、NaN 与空白值显示占位符且不附带单位。 */
   it('info-card / info-list / data-table / gauge-card / geo-map 对 null 与 NaN 抑制单位', () => {
     const cards = buildCardCells({
       config: {
@@ -137,7 +141,9 @@ describe('五个模块在 ok 槽空值时不显示单位', () => {
   })
 })
 
+/** 验证进度条辉光默认值、退化量程与零值填充行为。 */
 describe('MeterBar 辉光回落、退化量程与 0% 填充', () => {
+  /** 验证未定义辉光变量时样式回落为 0px。 */
   it('未注入 --dt-meter-glow 时样式回落 0px，关闭辉光真实生效', () => {
     const source = readFileSync(
       join(process.cwd(), 'packages/modules/src/shared/MeterBar.vue'),
@@ -147,6 +153,7 @@ describe('MeterBar 辉光回落、退化量程与 0% 填充', () => {
     expect(source).not.toContain('var(--dt-meter-glow, 6px)')
   })
 
+  /** 验证量程倒挂或相等时隐藏目标标签与刻度，非 track 形态不渲染目标标签。 */
   it('量程倒挂或相等时隐藏目标标签与刻度，非 track 档不画目标标签', () => {
     const inverted = mount(MeterBar, {
       props: {
@@ -206,6 +213,7 @@ describe('MeterBar 辉光回落、退化量程与 0% 填充', () => {
     barKind.unmount()
   })
 
+  /** 验证百分比为零时不渲染进度条填充节点。 */
   it('data-card 进度条为 0% 时不渲染 2px 发光填充细条', async () => {
     const wrapper = mount(DataCardComponent, {
       props: {
@@ -231,7 +239,9 @@ describe('MeterBar 辉光回落、退化量程与 0% 填充', () => {
   })
 })
 
+/** 验证仪表盘在无效量程下的显示与刻度行为。 */
 describe('gauge-card 无效量程（min >= max）', () => {
+  /** 验证无效量程不输出百分号占位符或无效刻度。 */
   it('不输出带百分号的占位符，也不生成倒序或重复刻度', () => {
     const percentMode = buildGaugeViews({
       config: {
@@ -261,7 +271,9 @@ describe('gauge-card 无效量程（min >= max）', () => {
   })
 })
 
+/** 验证地图重复站点在列表重排时的键稳定性。 */
 describe('geo-map 同名同坐标站点去重键', () => {
+  /** 验证重排含重复默认站点的列表不产生重复键告警或残留节点。 */
   it('重排含重复默认站点的列表时不泄漏幽灵节点', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const wrapper = mount(GeoMapComponent, {

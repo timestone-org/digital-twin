@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一路订阅账号（ADR-0026 / ADR-0040）：登没登录、设备码登录、退出。
- *
- * ⚠ 每一路各一份登录态，故这一份状态按**那一路的键**建：写死一个名字的话，
- * 第二路点登录时改的是第一路。
- *
- * ⚠ 这一份凭据是**整套部署共用的**：换掉它等于替所有人换了说话的账号，
- * 写操作要 `llm:manage`（ADR-0041）。
- * ⚠ 面板上不出现任何令牌。后端也不回——账号只以掩码露面。
- */
+/** @fileoverview 订阅账号登录状态面板，支持设备码登录、切换账号与退出登录。 */
 import { onMounted } from 'vue'
 import { DtButton, DtNotice, useConfirm } from '@dt/ui'
 
@@ -17,7 +8,7 @@ import DeviceCodeCard from './DeviceCodeCard.vue'
 import { useCodexLogin } from '../scripts/useCodexLogin'
 
 const props = defineProps<{
-  /** 那一路供应商的 id；环境变量配出来的那一路是 `codex` */
+  /** 供应商标识。 */
   providerRef: string
 }>()
 
@@ -29,6 +20,7 @@ const login = useCodexLogin(
   () => emit('changed'),
 )
 
+/** 确认并退出当前模型订阅账号。 */
 async function signOut(): Promise<void> {
   const ok = await confirm.ask({
     title: '退出模型账号',

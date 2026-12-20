@@ -39,12 +39,20 @@ const frozen = {
     ],
   },
 }
+/**
+ * 将条目数组包装为单页分页响应。
+ * @param items 当前页数据项
+ */
 const pageOf = (items: unknown[]) => ({
   items,
   page: 1,
   size: 200,
   total: items.length,
 })
+/**
+ * 注册房间工作流验收所需的合成接口并记录提交请求。
+ * @param page 浏览器页面对象
+ */
 async function fixtures(page: Page) {
   const submitted: { method: string; resource: string; body: unknown }[] = []
   const endpoints = new Map<string, unknown>([
@@ -98,6 +106,7 @@ async function fixtures(page: Page) {
   return submitted
 }
 
+/** 验证选择房间模板并从冻结开机训练版本建立预测配置及发布入口。 */
 test('选择房间模板并从冻结的开机训练版本建立预测配置', async ({
   page,
 }, info) => {
@@ -187,6 +196,7 @@ test('选择房间模板并从冻结的开机训练版本建立预测配置', as
   expect(unexpected).toEqual([])
 })
 
+/** 验证创建关机工作流时训练提交失败仍可查看已保存的工作流。 */
 test('从房间直接创建关机工作流，训练提交失败仍可查看已保存的工作流', async ({
   page,
 }) => {
@@ -236,6 +246,7 @@ test('从房间直接创建关机工作流，训练提交失败仍可查看已�
   })
 })
 
+/** 验证空调只读账号可查看无配置房间且不会请求建模数据。 */
 test('空调只读账号能查看无配置房间且不会请求建模数据', async ({ page }) => {
   await useRouteFixtures(page, 'light', true, ['ac:view'], [])
   const calls: string[] = []
@@ -256,6 +267,7 @@ test('空调只读账号能查看无配置房间且不会请求建模数据', as
   await page.getByRole('button', { name: '推荐与发布', exact: true }).click()
   await expect(page.getByText(/该房间尚无预测配置/)).toBeVisible()
 })
+/** 验证已分配机组且无历史配置的房间可直接创建模板工作流。 */
 test('房间已分配机组并且没有历史配置时可直接创建模板工作流', async ({
   page,
 }) => {
@@ -280,6 +292,7 @@ test('房间已分配机组并且没有历史配置时可直接创建模板工�
   ).toHaveCount(0)
 })
 
+/** 验证从已绑定房间的工作流创建配置并进入训练评估。 */
 test('从已绑定房间的工作流创建配置并进入训练评估', async ({ page }) => {
   await useRouteFixtures(page, 'light', true, [
     'ac:view',

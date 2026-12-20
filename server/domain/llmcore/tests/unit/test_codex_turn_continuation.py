@@ -23,17 +23,29 @@ from llmcore.turn import TurnDeps, run_turn
 
 @dataclass(frozen=True)
 class _Token:
+    """测试用令牌数据。"""
+
     access_token: str = "mock-access-token"
     account_id: str | None = "mock-account"
 
 
 class _Tokens:
+    """测试用令牌来源替身。"""
+
     async def usable(self, provider: str) -> _Token:
+        """校验提供方标识并返回测试令牌。
+
+        Args: provider。
+        """
         assert provider == "mock-provider"
         return _Token()
 
 
 def _calls(count: int) -> list[dict[str, object]]:
+    """构造指定数量的工具调用项。
+
+    Args: count。
+    """
     return [
         {
             "type": "function_call",
@@ -50,6 +62,10 @@ def _calls(count: int) -> list[dict[str, object]]:
 
 
 def _completed(output: Sequence[dict[str, object]]) -> dict[str, object]:
+    """构造已完成的响应终态事件。
+
+    Args: output。
+    """
     return {
         "type": "response.completed",
         "response": {
@@ -74,6 +90,7 @@ def _completed(output: Sequence[dict[str, object]]) -> dict[str, object]:
 
 
 def _answer() -> list[dict[str, object]]:
+    """构造最终答复事件列表。"""
     return [
         _completed(
             [
@@ -96,6 +113,10 @@ def _answer() -> list[dict[str, object]]:
 
 
 def _sse(events: Sequence[dict[str, object]]) -> bytes:
+    """将事件列表编码为 SSE 字节流。
+
+    Args: events。
+    """
     parts = [
         f"event: {event['type']}\ndata: "
         + json.dumps({**event, "sequence_number": index}, ensure_ascii=False)
@@ -106,6 +127,10 @@ def _sse(events: Sequence[dict[str, object]]) -> bytes:
 
 
 def _model(client: AsyncOpenAI) -> ChatOpenAI:
+    """构造绑定指定异步客户端的测试模型。
+
+    Args: client。
+    """
     model = cast(
         "ChatOpenAI",
         build_codex_model(
@@ -127,9 +152,17 @@ async def _conversation(
     count: int,
     is_empty_output: bool,
 ) -> AsyncIterator[tuple[GuardedModel, list[dict[str, object]]]]:
+    """创建用于验证工具回执续接的模拟对话上下文。
+
+    Args: count, is_empty_output。
+    """
     requests: list[dict[str, object]] = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
+        """按请求序号返回模拟响应事件流。
+
+        Args: request。
+        """
         assert request.url.path == "/responses"
         requests.append(cast("dict[str, object]", json.loads(request.content)))
         events = (
@@ -157,6 +190,10 @@ async def _conversation(
         model = _model(client)
 
         async def source(choice: ModelChoice) -> BaseChatModel:
+            """返回当前会话使用的模拟模型。
+
+            Args: choice。
+            """
             assert choice.kind == "chat"
             return model
 
@@ -173,6 +210,10 @@ async def _conversation(
 
 
 def _first_events(count: int, is_empty_output: bool) -> list[dict[str, object]]:
+    """构造首轮工具调用及终态事件列表。
+
+    Args: count, is_empty_output。
+    """
     calls = _calls(count)
     return [
         *[
@@ -188,6 +229,10 @@ def _first_events(count: int, is_empty_output: bool) -> list[dict[str, object]]:
 
 
 def _assert_receipts(request: dict[str, object], count: int) -> None:
+    """断言请求体包含全部预期的工具回执。
+
+    Args: request, count。
+    """
     inputs = cast("list[dict[str, object]]", request["input"])
     assert [
         item for item in inputs if item["type"] == "function_call_output"
@@ -209,7 +254,16 @@ async def test_terminal_binding_batch_waits_for_receipts_before_finishing(
     count: int,
     is_empty_output: bool,
 ) -> None:
+    """验证终态工具批次在客户端回执到达后才完成回复。
+
+    Args: count, is_empty_output。
+    """
+
     async def run_tool(name: str, arguments: dict[str, Any]) -> object:
+        """断言客户端工具不会被服务端执行。
+
+        Args: name, arguments。
+        """
         pytest.fail(f"客户端工具不应在服务端执行：{name} {arguments}")
 
     spec = ToolSpec(
@@ -250,6 +304,7 @@ async def test_terminal_binding_batch_waits_for_receipts_before_finishing(
 
 
 def _exclusive_batch() -> list[dict[str, object]]:
+    """构造包含独占与普通工具调用的终态批次。"""
     return [
         _completed(
             [
@@ -275,6 +330,7 @@ def _exclusive_batch() -> list[dict[str, object]]:
 
 
 def _exclusive_specs() -> tuple[ToolSpec, ToolSpec]:
+    """构造包含独占与普通工具的测试规格。"""
     return (
         ToolSpec(
             name="skills.load",
@@ -293,11 +349,12 @@ def _exclusive_specs() -> tuple[ToolSpec, ToolSpec]:
 
 
 async def test_exclusive_tool_drops_orphan_call_from_codex_input() -> None:
-    """独占工具同批返回时，下一跳 payload 不得夹带被丢弃的 function_call。"""
+    """验证独占工具同批返回时下一轮输入不夹带被丢弃的调用项。"""
     requests: list[dict[str, object]] = []
     executed: list[str] = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
+        """按请求序号返回独占批次或终态答复。Args: request。"""
         assert request.url.path == "/responses"
         requests.append(cast("dict[str, object]", json.loads(request.content)))
         events = _exclusive_batch() if len(requests) == 1 else _answer()
@@ -308,6 +365,7 @@ async def test_exclusive_tool_drops_orphan_call_from_codex_input() -> None:
         )
 
     async def run_tool(name: str, arguments: dict[str, Any]) -> object:
+        """记录被执行的工具并返回模拟结果。Args: name, arguments。"""
         executed.append(name)
         return {"loaded": arguments.get("name", "")}
 
@@ -325,6 +383,7 @@ async def test_exclusive_tool_drops_orphan_call_from_codex_input() -> None:
         model = _model(client)
 
         async def source(_choice: ModelChoice) -> BaseChatModel:
+            """返回独占工具用例使用的模拟模型。Args: _choice。"""
             return model
 
         guarded = GuardedModel(

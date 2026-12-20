@@ -1,4 +1,4 @@
-"""位图图表后备路径，动态绘图库在边界收敛成最小协议。"""
+"""将图表数据渲染为 PNG 位图。"""
 
 import io
 from collections.abc import Sequence
@@ -18,18 +18,32 @@ from platform_server.apps.report.services.chart_theme import series_color
 
 
 class FontFinder(Protocol):
-    def findfont(self, prop: FontProperties, **options: object) -> str: ...
+    """字体查找接口协议。"""
+
+    def findfont(self, prop: FontProperties, **options: object) -> str:
+        """查找匹配字体文件路径。Args: prop, options。"""
+        ...
 
 
 class FontFile(Protocol):
-    def set_file(self, filename: str) -> None: ...
+    """字体文件设置接口协议。"""
+
+    def set_file(self, filename: str) -> None:
+        """指定字体文件路径。Args: filename。"""
+        ...
 
 
 class Canvas(Protocol):
-    def print_png(self, output: io.BytesIO) -> None: ...
+    """PNG 输出画布接口协议。"""
+
+    def print_png(self, output: io.BytesIO) -> None:
+        """将画布输出为 PNG 字节流。Args: output。"""
+        ...
 
 
 class Axes(Protocol):
+    """图表坐标轴绘图接口协议。"""
+
     def bar(
         self,
         positions: Sequence[float],
@@ -38,7 +52,10 @@ class Axes(Protocol):
         label: str,
         width: float,
         color: str,
-    ) -> object: ...
+    ) -> object:
+        """绘制柱状序列。Args: positions, values, label, width, color。"""
+        ...
+
     def plot(
         self,
         positions: Sequence[float],
@@ -46,7 +63,10 @@ class Axes(Protocol):
         *,
         label: str,
         color: str,
-    ) -> object: ...
+    ) -> object:
+        """绘制折线序列。Args: positions, values, label, color。"""
+        ...
+
     def pie(
         self,
         values: Sequence[float],
@@ -55,13 +75,27 @@ class Axes(Protocol):
         colors: Sequence[str],
         autopct: str,
         textprops: dict[str, FontProperties],
-    ) -> object: ...
-    def legend(self, *, prop: FontProperties) -> object: ...
+    ) -> object:
+        """绘制饼图序列。Args: values, labels, colors, autopct, textprops。"""
+        ...
+
+    def legend(self, *, prop: FontProperties) -> object:
+        """绘制图例。Args: prop。"""
+        ...
+
     def set_xticks(
         self, ticks: Sequence[float], labels: Sequence[str]
-    ) -> object: ...
-    def get_xticklabels(self) -> list[Text]: ...
-    def get_yticklabels(self) -> list[Text]: ...
+    ) -> object:
+        """设置横轴刻度与标签。Args: ticks, labels。"""
+        ...
+
+    def get_xticklabels(self) -> list[Text]:
+        """获取横轴刻度文本列表。"""
+        ...
+
+    def get_yticklabels(self) -> list[Text]:
+        """获取纵轴刻度文本列表。"""
+        ...
 
 
 def render_chart(node: NodeValue, *, width_cm: float = 14.64) -> bytes:
@@ -74,7 +108,6 @@ def render_chart(node: NodeValue, *, width_cm: float = 14.64) -> bytes:
             "SimHei",
         ]
     )
-    # Matplotlib 的 PathLike 与 kwargs 标注不完整，只在此边界收敛。
     filename = cast(FontFinder, font_manager).findfont(
         font, fallback_to_default=False
     )
@@ -99,6 +132,7 @@ def render_chart(node: NodeValue, *, width_cm: float = 14.64) -> bytes:
 
 
 def _draw_series(axes: Axes, node: NodeValue, font: FontProperties) -> None:
+    """按图表类型在坐标轴上绘制全部序列。Args: axes, node, font。"""
     ticks = [float(index) for index in range(len(node.categories))]
     if node.kind == "pie":
         values = [_number(value) for value in node.series[0].values]
@@ -135,5 +169,6 @@ def _draw_series(axes: Axes, node: NodeValue, font: FontProperties) -> None:
 
 
 def _number(value: str | None) -> float:
+    """将数值文本转为浮点数，缺失返回 NaN。Args: value。"""
     number = decimal_value(value)
     return float(number) if number is not None else float("nan")

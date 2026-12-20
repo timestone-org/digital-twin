@@ -8,6 +8,10 @@ import * as modeling from '@/api/modeling'
 import Picker from '@/pages/Modeling/Runs/components/RunWorkflowPicker.vue'
 
 const wrappers: VueWrapper[] = []
+/**
+ * 构造工作流摘要测试数据。
+ * @param id 工作流标识
+ */
 function row(id: string): ModelingPipelineSummary {
   return {
     id,
@@ -21,9 +25,18 @@ function row(id: string): ModelingPipelineSummary {
     updated_at: '2026-11-04T00:00:00Z',
   }
 }
+/**
+ * 构造单页工作流目录响应。
+ * @param id 当前页包含的工作流标识
+ * @param total 目录总条数
+ */
 function page(id: string, total = 350): Page<ModelingPipelineSummary> {
   return { items: [row(id)], total, page: 1, size: 20 }
 }
+/**
+ * 挂载工作流选择弹窗组件。
+ * @param selectedId 当前选中的工作流标识
+ */
 function open(selectedId = '') {
   const wrapper = mount(Picker, {
     props: { selectedId },
@@ -32,6 +45,11 @@ function open(selectedId = '') {
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 输入检索词并提交工作流检索表单。
+ * @param wrapper 组件挂载包装器
+ * @param query 检索关键词
+ */
 async function search(wrapper: VueWrapper, query: string): Promise<void> {
   await wrapper.get('input[type="search"]').setValue(query)
   await wrapper.get('form').trigger('submit')
@@ -42,6 +60,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证工作流分页与检索均由后端响应并支持选中深页结果。 */
 it('分页和提交检索都访问后端，能选到首200条以外且名称不含关键词的服务端结果', async () => {
   const list = vi
     .spyOn(modeling, 'listModelingPipelines')
@@ -80,6 +99,7 @@ it('分页和提交检索都访问后端，能选到首200条以外且名称不�
   expect(wrapper.get('input').attributes('maxlength')).toBe('128')
 })
 
+/** 验证切换每页条数回到首屏且全部工作流选项可清除筛选。 */
 it('改每页数量回到首屏并保持已应用检索，全部工作流可清除筛选', async () => {
   const list = vi
     .spyOn(modeling, 'listModelingPipelines')
@@ -103,6 +123,7 @@ it('改每页数量回到首屏并保持已应用检索，全部工作流可清�
   expect(wrapper.emitted('select')).toEqual([[null]])
 })
 
+/** 验证并发检索时取消旧请求、忽略迟到响应且加载中禁止选择。 */
 it('新检索取消旧请求，迟到结果不覆盖；取数中禁止选取已有条目', async () => {
   let finish: ((value: Page<ModelingPipelineSummary>) => void) | undefined
   const list = vi
@@ -138,6 +159,7 @@ it('新检索取消旧请求，迟到结果不覆盖；取数中禁止选取已�
   expect(wrapper.text()).not.toContain('工作流 old')
 })
 
+/** 验证失败重试、空结果提示以及关闭或卸载时取消在途请求。 */
 it('失败可重试，空结果明确说明，关闭和卸载取消在途读取', async () => {
   const list = vi
     .spyOn(modeling, 'listModelingPipelines')

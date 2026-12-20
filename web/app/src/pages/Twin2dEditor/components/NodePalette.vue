@@ -1,18 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 样式库调色板：预置库与文档里的自建样式合并后按 `category` 分组，
- * 每一项画一张**真实缩略图**，拖到画布上新建节点，点一下也能加一个。
- *
- * ⚠ 同 id 以文档为准（§13.4），且改过的那一份仍站在预置库的位置上：另起一栏放
- * 「我改过的」会让同一个符号在库里出现两次，而两处点下去得到的是同一个 styleId。
- * ⚠ 缩略图走 `Twin2dNodeBox` 缩放渲染，不画占位方块：调色板上看到的就该是拖下去
- * 会得到的东西，而占位方块把「这个样式长什么样」推给了用户去试。
- * ⚠ 缩放盒的算法与样式预览共用 `twin2dPreviewFit`：两处各写一份的话，同一个符号在
- * 调色板上与在预览里会缩到不一样大，而两处单看都对。
- * ⚠ 预览节点的缺省值一律经 `normalizeNodes` 取，不在这里抄一份：抄的那份与归一化
- * 一旦不一致，缩略图与真拖下去的节点就长得不一样，且这一步零报错。
- * ⚠ 本层不挂 sprite 宿主（`Twin2dIconSprite`）：那是画布壳的活，两处都挂会让同一份
- * symbol 在文档里重号。
+ * @fileoverview 节点样式调色板，合并内置与自定义样式并按分类展示缩略图，支持搜索、拖入画布及快捷编辑。
  */
 import {
   TWIN_2D_BUILTIN_NODE_STYLE_MAP,
@@ -29,21 +17,21 @@ import { twin2dCategoryLabel } from '../scripts/styleCategories'
 import { twin2dPreviewFit } from '../scripts/stylePreview'
 import { twin2dMergedNodeStyles } from '../scripts/styleOps'
 
-/** 调色板上的一项。 */
+/** 调色板中的单个样式卡片项。 */
 interface PaletteItem {
   id: string
-  /** 摆出来的名字；样式没起名就退到 id，免得卡片上只剩一张图。 */
+  /** 样式展示名称。 */
   name: string
-  /** 缩略图渲染用的预览节点：位姿归零、宽高留 0（跟样式的 size 走）。 */
+  /** 缩略图渲染用预览节点。 */
   node: Twin2dNode
   style: Twin2dNodeStyle
-  /** 来历标记；预置库原样那些不标。 */
+  /** 样式来源标识文本。 */
   badge: string
-  /** 缩略图里那层缩放盒的内联样式。 */
+  /** 缩略图缩放盒定位样式。 */
   fit: CSSProperties
 }
 
-/** 一个分组。 */
+/** 调色板中的一个样式分类分组。 */
 interface PaletteGroup {
   key: string
   label: string
@@ -51,45 +39,40 @@ interface PaletteGroup {
 }
 
 const props = defineProps<{
-  /** 文档里的节点样式；与预置库合并显示，同 id 以这一份为准。 */
+  /** 当前文档中的节点样式列表。 */
   styles: readonly Twin2dNodeStyle[]
 }>()
 
 const emit = defineEmits<{
-  /** 点了一项：在画布中央加一个这个样式的节点。 */
+  /** 点击样式卡片时请求添加对应节点。 */
   add: [styleId: string]
-  /** 点卡片角落的编辑键：直接进入该样式的全宽可视化工作台。 */
+  /** 点击编辑按钮时请求打开节点样式工作台。 */
   editStyle: [styleId: string]
 }>()
 
-/** 缩略图的框与卡片最窄多少（CSS 像素）；三个数一起交给样式表，免得两处各写一份。 */
-const THUMB_W = 78
-const THUMB_H = 46
-const CARD_MIN = 88
-
-/** 缩略图的框，交给共用的那支缩放算料。 */
-const THUMB: Twin2dNodeSize = { w: THUMB_W, h: THUMB_H }
-
-/** 缩略图最多放大几倍：接线点只有 6×6，按框铺满会糊成一大块。 */
-const MAX_ZOOM = 2
+const THUMB_W = 78 // 缩略图宽度（CSS 像素）
+const THUMB_H = 46 // 缩略图高度（CSS 像素）
+const CARD_MIN = 88 // 样式卡片最小宽度（CSS 像素）
+const THUMB: Twin2dNodeSize = { w: THUMB_W, h: THUMB_H } // 缩略图容器尺寸
+const MAX_ZOOM = 2 // 缩略图最大放大倍率
 
 const keyword = ref('')
 
-/** 几何尺寸下发给样式表：列宽换挡的刻度与缩略图的高都只有这一处取值。 */
+/** 传递给样式表的卡片与缩略图尺寸变量。 */
 const metrics: CSSProperties = {
   '--t2p-card': `${CARD_MIN}px`,
   '--t2p-thumb-w': `${THUMB_W}px`,
   '--t2p-thumb-h': `${THUMB_H}px`,
 }
 
-/** 合并后的整份样式库；口径与样式库抽屉同一支（`twin2dMergedNodeStyles`）。 */
+/** 合并内置与文档覆盖后的节点样式列表。 */
 const merged = computed<readonly Twin2dNodeStyle[]>(() =>
   twin2dMergedNodeStyles(props.styles),
 )
 
 /**
- * 这份样式的来历标记。
- * @param id 样式 id
+ * 返回指定样式对应的来源标记文案。
+ * @param id 样式 ID
  */
 function badgeOf(id: string): string {
   if (!props.styles.some((style) => style.id === id)) return ''
@@ -97,9 +80,9 @@ function badgeOf(id: string): string {
 }
 
 /**
- * 一项。
- * @param style 这份样式
- * @param node 它的预览节点
+ * 构造调色板单个样式卡片项。
+ * @param style 节点样式配置
+ * @param node 预览节点数据
  */
 function itemOf(style: Twin2dNodeStyle, node: Twin2dNode): PaletteItem {
   return {
@@ -112,7 +95,7 @@ function itemOf(style: Twin2dNodeStyle, node: Twin2dNode): PaletteItem {
   }
 }
 
-/** 关键字过滤：名字、id 与分类名都算。 */
+/** 按关键词过滤后的可见样式列表。 */
 const visible = computed<readonly Twin2dNodeStyle[]>(() => {
   const needle = keyword.value.trim().toLowerCase()
   if (needle === '') return merged.value
@@ -123,11 +106,7 @@ const visible = computed<readonly Twin2dNodeStyle[]>(() => {
   )
 })
 
-/**
- * 每项一个预览节点。
- * ⚠ 一张图一次 `normalizeNodes`：交出来的那条恰好是这份样式的预览节点，
- * 归一化丢掉它时这一项就整个不出现，不必再写一支「查不到怎么办」的死分支。
- */
+/** 当前可见样式对应的卡片渲染项列表。 */
 const items = computed<readonly PaletteItem[]>(() =>
   visible.value.flatMap((style) =>
     normalizeNodes([{ id: style.id, styleId: style.id }]).map((node) =>
@@ -136,7 +115,7 @@ const items = computed<readonly PaletteItem[]>(() =>
   ),
 )
 
-/** 按分类分栏；栏序 = 分类头一次出现的次序。 */
+/** 按样式分类聚合后的分组列表。 */
 const groups = computed<readonly PaletteGroup[]>(() => {
   const buckets = new Map<string, PaletteItem[]>()
   for (const item of items.value) {
@@ -152,9 +131,9 @@ const groups = computed<readonly PaletteGroup[]>(() => {
 })
 
 /**
- * 起手拖一项。
- * @param event 那一下 dragstart
- * @param styleId 拖的是哪份样式
+ * 在拖拽开始时写入待创建的节点样式 ID。
+ * @param event 拖拽开始事件
+ * @param styleId 目标节点样式 ID
  */
 function onDragStart(event: DragEvent, styleId: string): void {
   if (event.dataTransfer === null) return
@@ -249,7 +228,6 @@ function onDragStart(event: DragEvent, styleId: string): void {
   font-weight: 400;
 }
 
-// 列数交给 auto-fill 自己算：左栏是可拖的，钉死列数就只有一个宽度好看
 .t2p-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--t2p-card), 1fr));
@@ -299,8 +277,6 @@ function onDragStart(event: DragEvent, styleId: string): void {
   transition: opacity 120ms ease;
 }
 
-// 缩略图框：溢出的部分（画在盒外的标签这类）裁掉，整块不吃指针，
-// 免得图元自己的指针设置吃掉起手那一下
 .t2p-thumb {
   position: relative;
   display: block;

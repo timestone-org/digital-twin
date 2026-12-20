@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一台空调的原始数据：按时间段看表格或折线。
- *
- * 这是台账的详情页，**不进 NAV_ITEMS**（那张表里每一项都要有静态路径），
- * 靠 AppShell 的 backTo 回台账。
- * ⚠ 换时间段会同时触发两条取数，各自防竞态：慢的那次后返回会把界面刷成上一段
- * 时间的数据，而且不报任何错。
- */
+/** @fileoverview 空调原始数据详情页，按所选数据集与时间区间提供表格和折线两种查看方式。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { AcDataset, DtSelectOption } from '@dt/contracts'
@@ -75,15 +68,12 @@ const series = useRawSeries(() =>
 const rows = computed(() =>
   samples.items.value.map((item) => toSampleRow(item, metrics.value)),
 )
-/** 只看当前视图那条路径的失败，另一条的错不该盖住正在看的东西。 */
 const problem = computed(() =>
   view.value === 'table' ? samples.problem.value : series.problem.value,
 )
-// 本地就看得出的区间问题；它同时是「能不能发请求」的闸
 const localRangeError = computed(() =>
   rangeProblem({ from: from.value, to: to.value }),
 )
-// 后端的 41613 也归到区间控件上——那是用户唯一改得动的地方
 const rangeError = computed(() =>
   problem.value?.kind === 'range'
     ? problem.value.message
@@ -92,16 +82,15 @@ const rangeError = computed(() =>
 const otherError = computed(() =>
   problem.value?.kind === 'other' ? problem.value.message : null,
 )
-// 折线视图下表格那条没跟着区间走；切回表格时要补一次
 const isSamplesStale = ref(false)
 const isBlocked = computed(
   () =>
     problem.value?.kind === 'unbound' || problem.value?.kind === 'unavailable',
 )
 
+/** 按当前视图刷新原始数据。 */
 function reloadAll(): void {
   if (localRangeError.value !== null || datasetKey.value === '') return
-  // 只拉正在看的那条：另一条是另一个端点，看不见的时候拉纯属浪费外库的查询
   if (view.value === 'table') {
     isSamplesStale.value = false
     void samples.reload()
@@ -111,6 +100,7 @@ function reloadAll(): void {
   if (selected.value.length > 0) void series.load(metrics.value)
 }
 
+/** 加载可选数据集目录并初始化默认选项。 */
 async function loadCatalog(): Promise<void> {
   await catalog.run(() => hvac.listAcDatasets(), {
     ok: (found) => {
@@ -124,24 +114,30 @@ async function loadCatalog(): Promise<void> {
   })
 }
 
+/**
+ * 将时间区间设为最近指定小时数。
+ * @param hours 回看小时数
+ */
 function applyPreset(hours: number): void {
   const next = recentRange(hours)
   from.value = next.from
   to.value = next.to
 }
 
+/**
+ * 切换单个指标的勾选状态并刷新曲线。
+ * @param metric 目标指标键
+ */
 function onToggle(metric: string): void {
   selected.value = toggleMetric(selected.value, metric)
   if (selected.value.length > 0) void series.load(metrics.value)
 }
 
+/** 加载下一页原始采样记录。 */
 function onMore(): void {
   void samples.loadMore()
 }
 
-// ⚠ 必须排在下面那条取数侦听之前：换数据集后要先换成新数据集的默认指标再取，
-// 否则拿旧数据集的指标键去问新数据集。取数端点眼下固定在逐分钟数据集上，按数据集
-// 取数要后端先支持
 watch(datasetKey, () => {
   selected.value = defaultMetrics(metrics.value)
 })
@@ -153,8 +149,6 @@ watch(view, (next) => {
   if (next === 'table' && isSamplesStale.value) reloadAll()
 })
 
-// ⚠ 不在这里再调一次 reloadAll：目录回来时 datasetKey 从空串变成第一个 key，
-// 下面那个 watch 已经会触发取数，再调一次就是每次进页面都发两遍同样的请求。
 onMounted(() => {
   void loadCatalog()
 })

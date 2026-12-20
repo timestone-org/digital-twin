@@ -1,17 +1,5 @@
 /**
- * @fileoverview gauge-card 一个仪表的全部取值：四档状态、量程 → 百分比 → 填充这条链、
- * 值规则命中、刻度与目标标记的落点与文案，最后收成一份纯数据的 `GaugeView[]`。
- * 纯函数，不碰 DOM（MODULE_INFO_CARD_DESIGN §4.2 / §6.3）。
- *
- * ⚠ 四档在 `values` 里长得一模一样（键都不存在），全靠 `meta.slots` 分开——合成一档的
- * 代价是现场断了的那一个与从没配过的那一个在墙上是同一个「—」。
- * ⚠ 没配来源与等首帧显示的是**同一个**占位符，只靠颜色与透明度分开（`GAUGE_STATE_CLASS`
- * 那四个类），完整原因挂 `title`。
- * ⚠ 画什么按「含不含实时读数」分：**只由量程与配置推出来的**（量程端点、刻度、目标标记）
- * 四档都画——它们是表盘本身；**含实时读数的**（填充、轨道内 pill、单位）只在 `ok` 档画，
- * 因为「— kV」与一条填了一点的轨道看着都像有读数。
- * ⚠ 「万」格式的门槛是**逐个仪表**判的（量程上界在这里是行内字段），量程上界不到一万时
- * 这一个仪表整体回落原始格式：小量程走万会让刻度全塌成「0.0万」、pill 显「0.01万」。
+ * @fileoverview gauge-card 仪表视图数据构建：根据配置、读数与绑定槽状态计算每个仪表的状态、量程百分比、刻度、目标标记及展示文案。
  */
 import type { ModuleSlotMeta } from '@dt/contracts'
 import type { CSSProperties } from 'vue'
@@ -59,39 +47,26 @@ import {
   type ValueRule,
 } from '../../shared/valueRules'
 
-/**
- * 仪表读数的数组绑定槽键。
- * ⚠ 清单与渲染两处都从这里取，不许各写一遍字面量：拼错的那一份既不报错也永远取不到值。
- */
-export const GAUGE_SLOT_KEY = 'gaugeValues'
+export const GAUGE_SLOT_KEY = 'gaugeValues' // 仪表读数数组绑定槽键
 
-/** 仪表列表的配置键。 */
-export const GAUGE_ITEMS_KEY = 'items'
+export const GAUGE_ITEMS_KEY = 'items' // 仪表列表配置键
 
-/**
- * 一个仪表的两个子槽。
- * ⚠ `aux` 是**目标值的实时来源**：绑了就顶掉行内那个静态 `target`，两者都缺才不画目标
- * 标记。加子槽不改行数，只让绑点面板那份平铺变长。
- */
-export const GAUGE_SLOT_FIELDS = ['value', 'aux'] as const
+export const GAUGE_SLOT_FIELDS = ['value', 'aux'] as const // 单个仪表的子槽键集合
+/** 单个仪表的子槽名称。 */
 export type GaugeSlotField = (typeof GAUGE_SLOT_FIELDS)[number]
 
-/** 一个仪表此刻处在哪一档；四档口径与卡片族共用 `shared/slotState.ts`。 */
-export const GAUGE_STATES = CELL_STATES
+export const GAUGE_STATES = CELL_STATES // 仪表状态档位集合
+/** 仪表数据状态。 */
 export type GaugeState = CellState
 
-/** 各档没有值时给看的人的一句话，鼠标停上去才看得全。 */
+// 各非正常状态对应的说明文案
 export const GAUGE_REASONS: Record<Exclude<GaugeState, 'ok'>, string> = {
   unbound: '当前仪表未绑定数据来源',
   pending: '已绑定，正在等待首个读数',
   error: '读取失败',
 }
 
-/**
- * 读数四档各自的修饰类。
- * ⚠ 四档的占位符是同一个字，屏上全靠这几个类给的颜色与透明度分开；类名一处写死而不是
- * 模板现拼，是因为拼错了既不报错也不生效。
- */
+// 各状态档位对应的样式类名
 export const GAUGE_STATE_CLASS: Record<GaugeState, string> = {
   ok: '',
   pending: 'gc-value--pending',
@@ -99,47 +74,45 @@ export const GAUGE_STATE_CLASS: Record<GaugeState, string> = {
   unbound: 'gc-value--unbound',
 }
 
-/** 「万」的门槛，也是量程上界够不够格走那一档的判据。 */
-const WAN = 10000
+const WAN = 10000 // 万单位换算阈值
 
-/** 完成率固定一位小数，与参考仓 target-progress 的 `pct.toFixed(1)` 同口径。 */
-const SHARE_DIGITS = 1
+const SHARE_DIGITS = 1 // 完成率百分比小数位
 
-const MAX_PRECISION = 6
+const MAX_PRECISION = 6 // 读数小数位上限
 
+/** 单个仪表支持的样式变量名。 */
 type GcItemVarName = '--gc-item-color'
 
-/** 逐个仪表注入的 CSS 变量；样式表只认变量，不认取值口径。 */
+/** 单个仪表注入的样式变量集合。 */
 export type GaugeItemVars = CSSProperties &
   Partial<Record<GcItemVarName, string>>
 
-/** 逐个仪表的变量名清单，给「联合 ⟷ scss 引用集合双向吻合」那条契约测试用。 */
-export const GC_ITEM_VAR_NAMES: readonly GcItemVarName[] = ['--gc-item-color']
+export const GC_ITEM_VAR_NAMES: readonly GcItemVarName[] = ['--gc-item-color'] // 单个仪表样式变量名清单
 
-/** 归一化后的一个仪表的配置。 */
+/** 归一化后的单个仪表配置。 */
 export interface GaugeItem {
-  /** ⚠ 空串 = 这个仪表不画标签：档位类名也跟着不挂。 */
+  /** 仪表标签；空串表示隐藏标签。 */
   label: string
-  /** ⚠ 不 trim：`'° C'` 这类带空格是用户显式的排版意图。 */
+  /** 读数单位。 */
   unit: string
   precision: number
   min: number
   max: number
-  /** ⚠ 留空 = 不画目标标记、完成率退回量程口径；`readLooseNumber` 收数字字符串。 */
+  /** 静态目标值；null 表示未配置。 */
   target: number | null
-  /** 逐个仪表的静态色，填了就压过模块的填充色。 */
+  /** 静态覆盖色。 */
   color: string
-  /** 联动上抛的值；空串 = 这一个点了不上抛。 */
+  /** 点击联动值；空串表示不上报。 */
   emitValue: string
 }
 
-/** 量程端点两个字。 */
+/** 量程端点文案。 */
 export interface GaugeRange {
   min: string
   max: string
 }
 
-/** 一根刻度：落点、文案，与贴边时换掉的那个对齐基准。 */
+/** 单个刻度的位置、文案与对齐基准。 */
 export interface GaugeTick {
   key: string
   percent: number
@@ -147,60 +120,60 @@ export interface GaugeTick {
   shift: GaugeLabelShift
 }
 
-/** 虚线目标标记与它上方那个标签。 */
+/** 目标标记的位置、文案与对齐基准。 */
 export interface GaugeTargetMark {
   percent: number
   label: string
   shift: GaugeLabelShift
 }
 
-/** 一个仪表要画的全部东西。 */
+/** 单个仪表的完整渲染视图数据。 */
 export interface GaugeView {
-  /** `v-for` 的键：仪表签名，配置重排时同一逻辑仪表的键不变。 */
+  /** 仪表列表渲染键。 */
   key: string
-  /** 文档序下标，取绑定槽与派生行都用它。 */
+  /** 仪表在配置中的序号。 */
   index: number
   state: GaugeState
-  /** 这一个为什么没有值，一句完整的话，挂 `title`；`ok` 档是空串。 */
+  /** 缺失或异常状态说明；正常状态为空串。 */
   reason: string
-  /** 标签的字：命中文案优先，其次行内标签；空串 = 整行不渲染。 */
+  /** 显示标签；空串表示隐藏标签。 */
   label: string
-  /** 标签画的是命中文案，颜色跟着这个仪表的填充色走。 */
+  /** 标签是否来自命中的取值规则。 */
   labelIsHit: boolean
-  /** 主读数；`readout: 'none'` 且有值时是空串，没有值时仍给占位符。 */
+  /** 主读数文案；无值时显示占位符。 */
   text: string
-  /** 跟在单位之后的那一小段完成率，只有 `both` 档有。 */
+  /** 附加的量程百分比文案。 */
   percentText: string
-  /** ⚠ 非 `ok` 档一律空串——「— kV」看着像是有读数的。 */
+  /** 读数单位；非正常状态为空串。 */
   unit: string
-  /** 量程百分比，`null` = 没有读数；刻度与填充都从它来。 */
+  /** 量程百分比；null 表示无有效读数。 */
   percent: number | null
-  /** 填充的长度，形如 `'42%'`；⚠ 空串 = **整条不渲染**，真实 0% 也不留那一小截辉光。 */
+  /** 填充长度文案；空串表示不显示填充。 */
   fill: string
-  /** 弧填充的 `stroke-dashoffset`，配 `pathLength="100"`。 */
+  /** 弧形进度偏移值。 */
   dashOffset: number
   range: GaugeRange | null
   ticks: GaugeTick[]
   target: GaugeTargetMark | null
-  /** 已绑定的目标槽未正常取值时给用户的原因。 */
+  /** 目标绑定槽异常或等待原因。 */
   targetReason: string
-  /** 轨道内 pill 的文本；空串 = 不画。 */
+  /** 轨道内摘要文案；空串表示不显示。 */
   pillText: string
   blink: boolean
   emitValue: string
   vars: GaugeItemVars
 }
 
-/** 组装一整块要用到的输入。 */
+/** 构建仪表视图集合的输入参数。 */
 export interface GaugeViewsInput {
   config: Record<string, unknown>
-  /** `values[GAUGE_SLOT_KEY]` 的原值，正常是一个仪表数组。 */
+  /** 仪表数组绑定原始值。 */
   rows: unknown
-  /** `meta.slots`；缺席表示运行时没下发逐槽结论（设计态与独立挂载）。 */
+  /** 逐槽绑定状态信息。 */
   slots: Readonly<Record<string, ModuleSlotMeta>> | undefined
 }
 
-/** 刻度、量程端点与「万」格式那一簇。 */
+/** 刻度、量程端点与万单位展示配置。 */
 interface ScaleLook {
   showRange: boolean
   ticks: boolean
@@ -209,17 +182,18 @@ interface ScaleLook {
   wanDigits: number
 }
 
-/** 逐个仪表算出来的量程口径，文案与落点都读它。 */
+/** 单个仪表的量程与数字格式口径。 */
 interface GaugeScale {
   min: number
   max: number
-  /** 「万」格式此刻生不生效：量程上界不到一万时这一个仪表整体回落。 */
+  /** 当前仪表是否启用万单位格式。 */
   wan: boolean
   wanDigits: number
   precision: number
   grouping: boolean
 }
 
+/** 整块仪表卡片共享的构建上下文。 */
 interface GaugeContext {
   raws: readonly unknown[]
   slots: Readonly<Record<string, ModuleSlotMeta>> | undefined
@@ -227,38 +201,38 @@ interface GaugeContext {
   rules: readonly ValueRule[]
   emptyText: string
   readout: GaugeReadout
-  /** 数值要不要千分位。 */
+  /** 是否启用千分位分隔。 */
   grouping: boolean
   scale: ScaleLook
   targetMark: boolean
   targetLabel: string
-  /** 轨道内 pill 要不要带完成率。 */
+  /** 是否在轨道摘要中附加完成率。 */
   showPercent: boolean
   seen: Map<string, number>
 }
 
+/**
+ * 将数值限制在闭区间内。
+ * @param value 待限制的数值
+ * @param low 下界
+ * @param high 上界
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
 /**
- * 第 index 个仪表第 field 个子槽的 `fieldKey`。
- * ⚠ index 是**归一化输出**里的文档序：派生绑定行与读值必须喂同一份列表。
- * @param index 归一化后的下标
- * @param field 子槽名
+ * 生成指定仪表与子槽的绑定字段键。
+ * @param index 仪表序号
+ * @param field 子槽名称
  */
 export function gaugeFieldKey(index: number, field: GaugeSlotField): string {
   return `${GAUGE_SLOT_KEY}[${index}].${field}`
 }
 
 /**
- * 把配置里的一行规整成一个仪表。缺什么补什么，不丢行。
- * ⚠ 脏行不丢、只补默认：丢一行会让它之后每一条绑定改喂另一个仪表，而绑定的 `fieldKey`
- * 是按下标拼的。
- * ⚠ 量程与目标一律 `readLooseNumber`：这三个字段刻意没有清单缺省（留空 = 不画目标
- * 标记），而 JSON 导入里的 `'80'` 在 `readNumber` 眼里不是数，会被静默丢掉——表现是
- * 完成率口径悄悄从「值 ÷ 目标」退化成「量程占比」。
- * @param raw 配置数组里的一行
+ * 将单行原始配置归一化为仪表配置。
+ * @param raw 原始仪表配置项
  */
 function toItem(raw: unknown): GaugeItem {
   const row = readRecord(raw)
@@ -279,20 +253,20 @@ function toItem(raw: unknown): GaugeItem {
 }
 
 /**
- * 仪表列表的归一化。
- * @param raw `config[GAUGE_ITEMS_KEY]` 的原值
+ * 归一化仪表配置列表。
+ * @param raw 原始仪表列表配置
  */
 export function readGaugeItems(raw: unknown): GaugeItem[] {
   return readArray(raw).map(toItem)
 }
 
-/** 这一个仪表落在哪一档。 */
+/** 解析单个仪表的状态档位。 */
 export const gaugeState = cellState
 
 /**
- * 没有值的那一句话；`error` 档带上取数侧给的原因。
- * @param state 这一个所在的档
- * @param slot 这一槽的取数结论
+ * 获取非正常状态对应的说明文案。
+ * @param state 仪表状态
+ * @param slot 对应绑定槽信息
  */
 export function reasonOf(
   state: GaugeState,
@@ -302,9 +276,9 @@ export function reasonOf(
 }
 
 /**
- * 这一个仪表的量程口径。
- * @param item 归一化后的这一个仪表
- * @param ctx 整块共用的展示口径
+ * 计算单个仪表的量程与格式口径。
+ * @param item 仪表配置
+ * @param ctx 共享构建上下文
  */
 function scaleOf(item: GaugeItem, ctx: GaugeContext): GaugeScale {
   return {
@@ -318,9 +292,9 @@ function scaleOf(item: GaugeItem, ctx: GaugeContext): GaugeScale {
 }
 
 /**
- * 读数、目标与 pill 共用的数字文案：按「万」，或按小数位与千分位。
- * @param value 要写出来的原值
- * @param scale 这一个仪表的量程口径
+ * 格式化读数、目标或摘要中的数值。
+ * @param value 待格式化的数值
+ * @param scale 仪表量程与格式口径
  */
 function scaleText(value: number, scale: GaugeScale): string {
   if (scale.wan) return `${fmtDecimal(value / WAN, scale.wanDigits)}万`
@@ -330,11 +304,9 @@ function scaleText(value: number, scale: GaugeScale): string {
 }
 
 /**
- * 刻度文案：整数，或「万」。
- * ⚠ 「万」的小数位与 pill 共用 `scale.wanDigits`（MODULE_INFO_CARD_DESIGN §10.7）：
- * 参考仓刻度写死 1 位而 pill 另有一档，同一张卡上两套口径。
- * @param value 刻度处的量程值
- * @param scale 这一个仪表的量程口径
+ * 格式化刻度数值文案。
+ * @param value 刻度数值
+ * @param scale 仪表量程与格式口径
  */
 function tickText(value: number, scale: GaugeScale): string {
   if (scale.wan) return `${fmtDecimal(value / WAN, scale.wanDigits)}万`
@@ -342,13 +314,11 @@ function tickText(value: number, scale: GaugeScale): string {
 }
 
 /**
- * 主读数与跟在单位之后那一小段完成率。
- * ⚠ `percent` 档给的是**量程百分比**（钳在 0–100），不是完成率：完成率是「值 ÷ 目标」、
- * 可以超过 100%，只出现在轨道内那个 pill 上。同一张卡上两个「百分比」不是一个数。
- * @param raw 主读数原值
+ * 计算主读数与附加百分比文案。
+ * @param raw 原始主读数
  * @param percent 量程百分比
- * @param scale 这一个仪表的量程口径
- * @param ctx 整块共用的展示口径
+ * @param scale 仪表量程与格式口径
+ * @param ctx 共享构建上下文
  */
 function readoutOf(
   raw: unknown,
@@ -358,7 +328,6 @@ function readoutOf(
 ): { text: string; percentText: string } {
   if (!isPresent(raw)) return { text: ctx.emptyText, percentText: '' }
   if (ctx.readout === 'none') return { text: '', percentText: '' }
-  // ⚠ 量程无效（min >= max）时 percent 为 null，不得拼出「—%」或「(—%)」
   const share = percent === null ? '' : `${fmtTrim(percent, scale.precision)}%`
   if (ctx.readout === 'percent') {
     return { text: share === '' ? ctx.emptyText : share, percentText: '' }
@@ -370,12 +339,12 @@ function readoutOf(
 }
 
 /**
- * 轨道内的 pill：读数 + 单位 +（开了完成率时）完成率。
- * @param raw 主读数原值
- * @param completion 完成率，`null` = 算不出
- * @param item 归一化后的这一个仪表
- * @param scale 这一个仪表的量程口径
- * @param ctx 整块共用的展示口径
+ * 生成轨道内摘要文案。
+ * @param raw 原始主读数
+ * @param completion 完成率百分比
+ * @param item 仪表配置
+ * @param scale 仪表量程与格式口径
+ * @param ctx 共享构建上下文
  */
 function pillTextOf(
   raw: unknown,
@@ -393,9 +362,9 @@ function pillTextOf(
 }
 
 /**
- * 等距刻度的落点与文案；关了刻度就一根都不给。
- * @param scale 这一个仪表的量程口径
- * @param ctx 整块共用的展示口径
+ * 生成等距刻度列表。
+ * @param scale 仪表量程与格式口径
+ * @param ctx 共享构建上下文
  */
 function ticksOf(scale: GaugeScale, ctx: GaugeContext): GaugeTick[] {
   if (!ctx.scale.ticks) return []
@@ -410,10 +379,10 @@ function ticksOf(scale: GaugeScale, ctx: GaugeContext): GaugeTick[] {
 }
 
 /**
- * 虚线目标标记；没开开关、目标缺席或量程非法都不画。
- * @param target 目标值，绑定优先、缺则行内那个静态值
- * @param scale 这一个仪表的量程口径
- * @param ctx 整块共用的展示口径
+ * 生成目标标记配置；未启用或目标与量程无效时返回 null。
+ * @param target 生效目标值
+ * @param scale 仪表量程与格式口径
+ * @param ctx 共享构建上下文
  */
 function targetOf(
   target: number | null,
@@ -431,17 +400,21 @@ function targetOf(
 }
 
 /**
- * 量程端点两个字；关了开关不给。
- * ⚠ 它与刻度、目标标记一样只由量程推出来，所以四档都画——那是表盘本身，不是读数。
- * @param scale 这一个仪表的量程口径
- * @param ctx 整块共用的展示口径
+ * 生成量程端点文案。
+ * @param scale 仪表量程与格式口径
+ * @param ctx 共享构建上下文
  */
 function rangeOf(scale: GaugeScale, ctx: GaugeContext): GaugeRange | null {
   if (!ctx.scale.showRange) return null
   return { min: scaleText(scale.min, scale), max: scaleText(scale.max, scale) }
 }
 
-/** 取第 index 个仪表某个子槽注入的原值；没有这一行给 undefined。 */
+/**
+ * 获取指定仪表子槽的原始数据。
+ * @param ctx 共享构建上下文
+ * @param index 仪表序号
+ * @param field 子槽名称
+ */
 function rawAt(
   ctx: GaugeContext,
   index: number,
@@ -451,6 +424,12 @@ function rawAt(
   return row === undefined ? undefined : readRecord(row)[field]
 }
 
+/**
+ * 获取指定仪表子槽的状态元数据。
+ * @param ctx 共享构建上下文
+ * @param index 仪表序号
+ * @param field 子槽名称
+ */
 function slotAt(
   ctx: GaugeContext,
   index: number,
@@ -460,10 +439,9 @@ function slotAt(
 }
 
 /**
- * 仪表签名：只由身份派生，不含实时值。
- * ⚠ 同签名的按出现序加后缀去重——两个完全同配置时仍得到不同的键。
- * @param item 归一化后的这一个仪表
- * @param ctx 整块共用的展示口径
+ * 为仪表生成稳定的唯一渲染键。
+ * @param item 仪表配置
+ * @param ctx 共享构建上下文
  */
 function gaugeKey(item: GaugeItem, ctx: GaugeContext): string {
   const signature = [item.emitValue, item.label, item.unit].join('␟')
@@ -473,10 +451,9 @@ function gaugeKey(item: GaugeItem, ctx: GaugeContext): string {
 }
 
 /**
- * 标签的字：命中文案顶掉行内标签。
- * ⚠ 两者都空时给空串——整行不渲染，档位类名也不挂。
- * @param item 归一化后的这一个仪表
- * @param hit 命中的规则，`null` = 没命中
+ * 解析仪表显示标签及是否命中取值规则。
+ * @param item 仪表配置
+ * @param hit 命中的取值规则结果
  */
 function labelOf(
   item: GaugeItem,
@@ -488,11 +465,10 @@ function labelOf(
 }
 
 /**
- * 单位画不画。
- * ⚠ 只有主读数写出了原始值的两档才画：百分比没有 kV，而 `none` 档一个数都没写出来，
- * 单独挂一个「kV」在那儿看着像读数丢了。非 `ok` 档一律不画（「— kV」同理）。
- * @param state 这一个所在的档
- * @param ctx 整块共用的展示口径
+ * 判断当前仪表是否显示单位。
+ * @param state 仪表状态
+ * @param raw 原始主读数
+ * @param ctx 共享构建上下文
  */
 function showsUnit(
   state: GaugeState,
@@ -504,9 +480,10 @@ function showsUnit(
 }
 
 /**
- * 目标值：绑定的 `aux` 顶掉行内那个静态值，两者都缺才不画标记。
- * @param bound `aux` 子槽注入的原值
- * @param item 归一化后的这一个仪表
+ * 解析生效的目标值及异常说明。
+ * @param bound 动态目标绑定值
+ * @param item 仪表配置
+ * @param slot 目标子槽状态信息
  */
 function targetValue(
   bound: unknown,
@@ -523,10 +500,10 @@ function targetValue(
 }
 
 /**
- * 一个仪表的配置 + 两槽的结论 → 一个仪表。
- * @param item 归一化后的这一个仪表
- * @param index 文档序下标
- * @param ctx 整块共用的展示口径
+ * 将单个仪表配置与绑定数据转换为渲染视图。
+ * @param item 仪表配置
+ * @param index 仪表序号
+ * @param ctx 共享构建上下文
  */
 function toView(item: GaugeItem, index: number, ctx: GaugeContext): GaugeView {
   const raw = rawAt(ctx, index, 'value')
@@ -571,8 +548,8 @@ function toView(item: GaugeItem, index: number, ctx: GaugeContext): GaugeView {
 }
 
 /**
- * 刻度那一簇。
- * @param config 该节点落库的配置
+ * 读取刻度与量程展示配置。
+ * @param config 模块配置
  */
 function readScale(config: Record<string, unknown>): ScaleLook {
   const scale = readRecord(config.scale)
@@ -586,8 +563,8 @@ function readScale(config: Record<string, unknown>): ScaleLook {
 }
 
 /**
- * 整块共用的展示口径。
- * @param input 配置、注入袋与逐槽结论
+ * 构建整块仪表卡片共享的展示上下文。
+ * @param input 构建输入参数
  */
 function gaugeContext(input: GaugeViewsInput): GaugeContext {
   const config = input.config
@@ -608,8 +585,8 @@ function gaugeContext(input: GaugeViewsInput): GaugeContext {
 }
 
 /**
- * 摊出整块要画的仪表，文档序。
- * @param input 配置、注入袋与逐槽结论
+ * 构建整块仪表卡片的渲染视图列表。
+ * @param input 构建输入参数
  */
 export function buildGaugeViews(input: GaugeViewsInput): GaugeView[] {
   const items = readGaugeItems(input.config[GAUGE_ITEMS_KEY])

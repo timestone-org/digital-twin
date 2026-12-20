@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as modeling from '@/api/modeling'
 import { useDeploymentOps } from '@/pages/Modeling/Services/scripts/useDeploymentOps'
 
+// 默认模型服务部署样例
 const DEPLOYMENT: ModelDeployment = {
   id: 'd1',
   code: 'test-model',
@@ -32,7 +33,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 模型服务删除操作结果反馈与确认交互测试组。 */
 describe('模型服务删除', () => {
+  /** 验证删除请求失败时仅提示错误并保留现有列表。 */
   it('失败时只显示错误并保留列表', async () => {
     vi.spyOn(modeling, 'deleteModelDeployment').mockRejectedValue(
       new Error('offline'),
@@ -49,6 +52,7 @@ describe('模型服务删除', () => {
     expect(ops.isBusy.value).toBe(false)
   })
 
+  /** 验证删除成功时展示成功提示并触发列表刷新回调。 */
   it('成功的无内容响应显示成功并刷新列表', async () => {
     vi.spyOn(modeling, 'deleteModelDeployment').mockResolvedValue(undefined)
     const onDone = vi.fn()
@@ -62,6 +66,7 @@ describe('模型服务删除', () => {
     expect(onDone).toHaveBeenCalledOnce()
   })
 
+  /** 验证取消确认对话框时不发起删除请求也不提示成功。 */
   it('取消确认时不删除也不显示成功', async () => {
     const remove = vi.spyOn(modeling, 'deleteModelDeployment')
     const onDone = vi.fn()

@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 单插件 3D 试演舞台兼容包装组件：委托统一舞台组件渲染单插件预览。
- */
+/** @fileoverview 单插件三维预览舞台组件。 */
 import type { EffectPluginPreviewSpec } from '@dt/contracts'
 import type {
   EffectPluginDiagnostic,

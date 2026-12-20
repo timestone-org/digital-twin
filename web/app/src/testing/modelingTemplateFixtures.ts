@@ -1,4 +1,4 @@
-/** @fileoverview 隔离环境真实契约形状的模型实例验收夹具。 */
+/** @fileoverview 模型实例、版本、部署与运行记录的测试夹具数据。 */
 import type {
   ModelingConfigurationDetail,
   ModelingVersion,

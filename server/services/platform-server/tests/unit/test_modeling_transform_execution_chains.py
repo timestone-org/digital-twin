@@ -15,6 +15,10 @@ def step(
     *,
     plan: dict[str, object] | None = None,
 ) -> Frame:
+    """执行单步转换算子并返回输出数据帧。
+
+    Args: code, source, config, plan。
+    """
     operator, _ = registry.build(code, config)
     operator.bind_runtime(tz_offset_minutes=0, split_plan=plan)
     output = operator.run({"frame": source})["frame"]
@@ -25,6 +29,7 @@ def step(
 def test_cleaning_chain_preserves_selected_values_and_original_timestamps() -> (
     None
 ):
+    """验证清洗转换链保留目标取值、单位与原始时间戳。"""
     raw = matrix(
         ("value", "other"),
         (("1", "10"), ("bad", "20"), ("3", None), ("9", "40")),
@@ -51,6 +56,7 @@ def test_cleaning_chain_preserves_selected_values_and_original_timestamps() -> (
 
 
 def test_temporal_chain_preserves_lag_and_rolling_measurement_units() -> None:
+    """验证时间特征转换链保持滞后与滚动列计量单位。"""
     raw = replace(
         numbers([1.0, 2.0, 3.0, 4.0]), index=(0, MINUTE, 5 * MINUTE, 6 * MINUTE)
     )
@@ -82,6 +88,7 @@ def test_temporal_chain_preserves_lag_and_rolling_measurement_units() -> None:
 
 
 def test_group_join_and_concat_chain_keeps_business_keys_and_totals() -> None:
+    """验证分组、连接与拼接链保持业务键与聚合总计。"""
     raw = matrix(
         ("category", "value"),
         ((" A ", 1.0), (" A ", 3.0), ("B", 2.0), ("B", 4.0)),
@@ -129,6 +136,7 @@ def test_group_join_and_concat_chain_keeps_business_keys_and_totals() -> None:
 def test_fitted_feature_chain_uses_training_prefix_and_preserves_target() -> (
     None
 ):
+    """验证含拟合的特征链仅用训练前缀并保留目标列。"""
     raw = matrix(
         ("value", "other", "target"),
         (
@@ -185,6 +193,10 @@ def test_fitted_feature_chain_uses_training_prefix_and_preserves_target() -> (
 def test_rank_direction_and_ties_are_visible_in_actual_values(
     is_ascending: bool, expected: list[float | None]
 ) -> None:
+    """验证排名方向与并列策略体现在实际输出值中。
+
+    Args: is_ascending, expected。
+    """
     result = step(
         "rank_rows",
         numbers([1.0, 3.0, 1.0, None]),
@@ -203,6 +215,10 @@ def test_rank_direction_and_ties_are_visible_in_actual_values(
 def test_sorting_changes_with_explicit_column_priority(
     columns: list[str], indices: list[int]
 ) -> None:
+    """验证排序结果随显式列优先级变化。
+
+    Args: columns, indices。
+    """
     source = matrix(
         ("value", "category"), ((2.0, "A"), (1.0, "B"), (1.0, "A"), (2.0, "B"))
     )
@@ -215,6 +231,10 @@ def test_sorting_changes_with_explicit_column_priority(
 def test_grouped_first_and_last_use_distinct_nonmissing_observations(
     agg: str, expected: float
 ) -> None:
+    """验证分组首值与末值聚合忽略缺失观测值。
+
+    Args: agg, expected。
+    """
     source = matrix(
         ("category", "value"), (("A", 1.0), ("A", None), ("A", 3.0))
     )

@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 「此刻真在用什么」：两个消费方各自能力面报回来的状态。
- *
- * ⚠ 这一栏读的是助手与知识库**自己**的能力面，不是目录：目录里分配了、那一侧
- * 没跟上（目录还没刷新、或那一路密钥解不开）时，只有这里看得出来。
- * ⚠ 服务没部署时那一栏如实缺席，不算错。
- */
+/** @fileoverview 展示 AI 助手、知识库与点位智能搜索当前生效的模型能力状态。 */
 import type {
   AssistantCapability,
   PointEmbeddingRebuildMode,
@@ -114,7 +108,6 @@ const emit = defineEmits<{
           >
             {{ knowledge.rerank.isEnabled ? '已启用' : '未启用' }}
           </DtTag>
-          <!-- ⚠ 没接时把原因摆出来：不摆的话，「质量忽然变了」没有任何线索 -->
           <span class="effective__models">
             {{
               knowledge.rerank.isEnabled

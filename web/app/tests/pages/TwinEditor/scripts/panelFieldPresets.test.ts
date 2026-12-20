@@ -1,12 +1,13 @@
 /**
- * @fileoverview 常用测点预设的口径：id 唯一、只预填展示口径不碰取数、
- * 小数位允许 null（原样上屏，不替后端做四舍五入）。
+ * @fileoverview 信息牌常用测点预设测试，验证标识唯一性、字段取值合法性及状态映射完整性。
  */
 import { describe, expect, it } from 'vitest'
 
 import { PANEL_FIELD_PRESETS } from '@/pages/TwinEditor/scripts/panelFieldPresets'
 
+/** 验证信息牌测点预设清单的字段规范与状态映射配置。 */
 describe('预设清单', () => {
+  /** 验证预设标识唯一且标签非空。 */
   it('id 不重复，标签都不为空', () => {
     const ids = PANEL_FIELD_PRESETS.map((preset) => preset.id)
 
@@ -16,6 +17,7 @@ describe('预设清单', () => {
     }
   })
 
+  /** 验证预设小数位为 null 或非负整数。 */
   it('小数位要么是非负整数要么是 null', () => {
     for (const preset of PANEL_FIELD_PRESETS) {
       if (preset.decimals === null) continue
@@ -24,6 +26,7 @@ describe('预设清单', () => {
     }
   })
 
+  /** 验证状态预设单位为空且小数位为 null。 */
   it('状态这类无量纲的量单位留空，不编一个出来', () => {
     const status = PANEL_FIELD_PRESETS.find((preset) => preset.id === 'status')
 
@@ -31,6 +34,7 @@ describe('预设清单', () => {
     expect(status?.decimals).toBeNull()
   })
 
+  /** 验证温度预设包含默认单位与小数位。 */
   it('温度带单位与小数位——这正是预设要省掉的三处手填', () => {
     const temp = PANEL_FIELD_PRESETS.find(
       (preset) => preset.id === 'temperature',
@@ -40,6 +44,7 @@ describe('预设清单', () => {
     expect(temp?.decimals).toBe(1)
   })
 
+  /** 验证状态、开关与故障预设包含完整的状态映射定义。 */
   it.each([
     {
       id: 'status',

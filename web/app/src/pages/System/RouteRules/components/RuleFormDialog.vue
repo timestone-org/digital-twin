@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 新增 / 修改路由规则。
- *
- * ⚠ 两处必须在界面上讲清楚，否则运维会照着错误的心智模型配：
- * ① 空权限码 = 「任意已登录用户」，不是匿名放行（匿名靠边缘的免认证 location）；
- * ② priority 越大越先判，且**首条命中即终局**——排低了等于没写，排高了会盖住别的规则。
+ * @fileoverview 路由规则新增与修改弹窗，支持配置匹配条件、优先级、启用状态及所需权限码。
  */
 import { computed, ref, watch } from 'vue'
 import type { HttpMethod, MatchMode, RouteRule } from '@dt/contracts'
@@ -34,16 +30,18 @@ const emit = defineEmits<{
   saved: [message: string]
 }>()
 
+/** 路由规则表单编辑状态。 */
 interface RuleForm {
   path_pattern: string
   http_method: HttpMethod
   match_mode: MatchMode
-  /** 表单里是字符串，提交时才转数字——输入框中间态不该被强转成 NaN。 */
+  /** 规则优先级输入值。 */
   priority: string
   is_enabled: boolean
   description: string
 }
 
+// 新建路由规则的表单默认值
 const BLANK_FORM: RuleForm = {
   path_pattern: '/api/v1/',
   http_method: 'GET',
@@ -53,7 +51,10 @@ const BLANK_FORM: RuleForm = {
   description: '',
 }
 
-/** 打开时把目标规则铺进表单；新建时用默认值。 */
+/**
+ * 将路由规则转换为表单状态；为空时返回默认表单。
+ * @param rule 待编辑的路由规则
+ */
 function toForm(rule: RouteRule | null): RuleForm {
   if (rule === null) return { ...BLANK_FORM }
   return {
@@ -72,7 +73,6 @@ const selected = ref<Set<string>>(new Set())
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty([form, selected], () => props.modelValue)
 
 const isEdit = computed(() => props.rule !== null)
@@ -86,17 +86,14 @@ watch(
     selected.value = new Set(props.rule?.permission_codes ?? [])
     void catalog.ensure()
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
-  // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
-/** 优先级只收非负整数串；上限由服务端校验。 */
-const PRIORITY_PATTERN = /^\d+$/
+const PRIORITY_PATTERN = /^\d+$/ // 非负整数优先级格式校验
 
+/** 校验输入并提交路由规则保存请求。 */
 async function onSubmit(): Promise<void> {
   if (busy.value || !catalog.ready.value) return
-  // ⚠ 输入框是文本：不拦的话空串经 Number 变成 0（最后才判），乱写变成 NaN 发成 null
   if (!PRIORITY_PATTERN.test(String(form.value.priority).trim())) {
     error.value = '优先级必须为非负整数'
     return

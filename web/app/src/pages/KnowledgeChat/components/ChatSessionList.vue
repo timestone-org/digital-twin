@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏：对话清单卡片。支持按标题搜索、切换进行中/已归档视图，
- * 选择与改名 / 归档 / 删除都冒泡给页面，本组件不发请求。
- */
+/** @fileoverview 对话清单卡片，支持搜索与状态筛选并向外透传会话操作。 */
 import { computed, ref } from 'vue'
 import type { DtSegmentedOption, KnowledgeChatSession } from '@dt/contracts'
 import {
@@ -21,9 +18,9 @@ const props = withDefaults(
   defineProps<{
     sessions: readonly KnowledgeChatSession[]
     selectedId: string | null
-    /** 清单还在取：没有行时给骨架，不说「暂无对话记录」。 */
+    /** 是否正在加载对话清单。 */
     loading?: boolean
-    /** 当前是否正在查看已归档对话。 */
+    /** 是否展示已归档对话。 */
     showArchived?: boolean
   }>(),
   { loading: false, showArchived: false },
@@ -37,6 +34,7 @@ const emit = defineEmits<{
   'update:showArchived': [archived: boolean]
 }>()
 
+// 对话状态筛选页签
 const ARCHIVE_TABS: readonly DtSegmentedOption[] = [
   { value: 'active', label: '进行中' },
   { value: 'archived', label: '已归档' },
@@ -52,6 +50,10 @@ const filteredSessions = computed(() => {
   )
 })
 
+/**
+ * 切换对话状态筛选视图。
+ * @param value 选中的筛选页签值
+ */
 function onFilterChange(value: string): void {
   emit('update:showArchived', value === 'archived')
 }

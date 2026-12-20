@@ -22,7 +22,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** 新建时优先级默认 500，按这个值认出那一格。 */
+/** 查找表单中的优先级输入框元素。 */
 function priorityInput(): HTMLInputElement {
   const input = [...document.querySelectorAll('input')].find(
     (one) => one.value === '500',
@@ -31,7 +31,9 @@ function priorityInput(): HTMLInputElement {
   return input
 }
 
+/** 路由规则表单优先级校验测试。 */
 describe('RuleFormDialog 的优先级校验', () => {
+  /** 验证空值、非数字、小数或负数优先级会阻止提交并提示错误。 */
   it.each(['', '  ', 'abc', '1.5', '-3'])(
     '优先级为 %j 时不提交并说清楚',
     async (raw) => {

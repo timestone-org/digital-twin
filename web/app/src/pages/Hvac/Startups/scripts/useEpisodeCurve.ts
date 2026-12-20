@@ -1,10 +1,4 @@
-/**
- * @fileoverview 单条开机事件的下钻曲线：按运行组合里选中的那台，取起始前后的
- * 原始采样画成折线。
- *
- * ⚠ 自持一个竞态序号：连点两条事件、或在弹窗里换机器，慢的那次后返回会把
- * 曲线刷成上一条事件的，而且不报任何错。
- */
+/** @fileoverview 单次开机事件温湿度过程曲线的数据加载与序列转换逻辑。 */
 import { ref, type Ref } from 'vue'
 import type { AcMetric, RawSample, StartupEpisode } from '@dt/contracts'
 import type { DtChartPoint, DtChartSeries } from '@dt/ui'
@@ -14,9 +8,9 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import { curveWindow } from './startupView'
 
-// 达标看的就是这两个量，曲线只画它们；多画几条反而看不出何时进的范围
-const CURVE_METRICS = ['workshop_temp_avg', 'workshop_humidity_avg'] as const
+const CURVE_METRICS = ['workshop_temp_avg', 'workshop_humidity_avg'] as const // 曲线展示的核心温湿度指标键
 
+/** 单次开机事件曲线控制器对外契约。 */
 export interface EpisodeCurve {
   series: Ref<DtChartSeries[]>
   loading: Ref<boolean>
@@ -29,6 +23,7 @@ export interface EpisodeCurve {
   reset: () => void
 }
 
+/** 曲线加载器的内部可变状态集合。 */
 interface CurveState {
   series: Ref<DtChartSeries[]>
   loading: Ref<boolean>
@@ -36,6 +31,7 @@ interface CurveState {
   raced: RacedFetch
 }
 
+/** 创建开机事件下钻曲线加载控制器。 */
 export function useEpisodeCurve(): EpisodeCurve {
   const state: CurveState = {
     series: ref<DtChartSeries[]>([]),
@@ -57,9 +53,9 @@ export function useEpisodeCurve(): EpisodeCurve {
 }
 
 /**
- * 取一帧上某个指标的值。
- * ⚠ 解构把 `ts` 摘出去，剩下整块才是「键 → 读数」，可以按 key 查；
- * 直接 Object.entries(sample) 拿到的值类型是 any。
+ * 从单条采样记录中提取指定指标的时间序列数据点。
+ * @param sample 原始采样记录
+ * @param key 指标键名
  */
 function toPoint(sample: RawSample, key: string): DtChartPoint {
   const { ts, ...rest } = sample
@@ -67,7 +63,11 @@ function toPoint(sample: RawSample, key: string): DtChartPoint {
   return [ts, readings[key] ?? null]
 }
 
-/** 把一页采样摊成两条系列；null 保持 null，断档才画成缺口。 */
+/**
+ * 将采样列表转换为图表所需的指标序列集合。
+ * @param samples 原始采样列表
+ * @param metrics 指标元数据目录
+ */
 function toSeries(
   samples: readonly RawSample[],
   metrics: readonly AcMetric[],
@@ -85,6 +85,13 @@ function toSeries(
   })
 }
 
+/**
+ * 按指定空调与开机事件时间窗加载温湿度曲线数据。
+ * @param state 曲线状态
+ * @param acUnitId 空调 ID
+ * @param episode 目标开机事件
+ * @param metrics 指标元数据目录
+ */
 async function load(
   state: CurveState,
   acUnitId: string,

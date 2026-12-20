@@ -1,4 +1,4 @@
-"""在 PostgreSQL 上通过内部接口验证采集计划的点位读取边界。"""
+"""验证内部采集计划接口的点位分页读取边界与资源释放契约。"""
 
 from __future__ import annotations
 
@@ -41,13 +41,14 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.requires_postgres
 
-PAGE_ROWS: Final[int] = 2
+PAGE_ROWS: Final[int] = 2  # 测试分页大小
+# 测试点位编码
 CODES: Final[tuple[str, ...]] = ("p_a", "p_b", "p_c", "p_d", "p_e")
 
 
 @dataclass(frozen=True)
 class PointRead:
-    """点位查询实际使用的列、游标模式与批大小。"""
+    """记录单次点位读取的列集合与分页参数。"""
 
     projection: str
     is_streaming: bool
@@ -56,13 +57,20 @@ class PointRead:
 
 @contextmanager
 def observe_point_reads(session: AsyncSession) -> Iterator[list[PointRead]]:
-    """捕获本连接的点位 SELECT 及驱动执行选项。Args: session。"""
+    """捕获当前测试会话中的点位读取记录。
+
+    Args: session。
+    """
     reads: list[PointRead] = []
     engine = session.sync_session.get_bind()
 
     def record(
         *, statement: str, context: ExecutionContext, **_: object
     ) -> None:
+        """记录符合条件的点位读取信息。
+
+        Args: statement, context, _。
+        """
         if (
             statement.lstrip().startswith("SELECT")
             and "collect_points" in statement
@@ -84,14 +92,23 @@ def observe_point_reads(session: AsyncSession) -> Iterator[list[PointRead]]:
 
 
 def observe_live_rows(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """记录响应组装时仍存活的点位投影数。Args: monkeypatch。"""
+    """记录计划组装过程中同时存活的点位行对象数量。
+
+    Args: monkeypatch。
+    """
     counts: list[int] = []
     live: WeakValueDictionary[int, point_module.PlanPointRow] = (
         WeakValueDictionary()
     )
 
     class ObservedRow(point_module.PlanPointRow):
+        """用于统计存活实例数量的点位行包装类。"""
+
         def __new__(cls, *_args: object, **_kwargs: object) -> Self:
+            """创建实例并记录当前存活对象数。
+
+            Args: _args, _kwargs。
+            """
             row = super().__new__(cls)
             live[id(row)] = row
             counts.append(len(live))
@@ -104,6 +121,10 @@ def observe_live_rows(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 async def test_plan_reads_only_required_columns_in_bounded_batches(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证采集计划仅按有界批次读取必要点位列并控制内存占用。
+
+    Args: app_context, monkeypatch。
+    """
     monkeypatch.setattr(
         point_module, "PLAN_PAGE_ROWS", PAGE_ROWS, raising=False
     )
@@ -133,15 +154,18 @@ async def test_plan_reads_only_required_columns_in_bounded_batches(
 
 @contextmanager
 def observe_batches() -> Iterator[list[tuple[str, ...]]]:
-    """只观察 asyncpg 游标实际返回的点位批次。"""
+    """观测点位读取过程实际返回的分批编码列表。"""
     batches: list[tuple[str, ...]] = []
     code = unwrap(Cursor.fetch).__code__
     monitor = sys.monitoring
-    # Python 3.12 的监控槽为 0–5，避开覆盖率和调试器已占用的槽。
     tool = next(slot for slot in range(6) if monitor.get_tool(slot) is None)
     on_return = monitor.events.PY_RETURN
 
     def record(_code: CodeType, _offset: int, result: object) -> None:
+        """收集每次返回的点位编码批次。
+
+        Args: _code, _offset, result。
+        """
         if isinstance(result, list) and result:
             codes = tuple(
                 str(row["code"])
@@ -167,6 +191,10 @@ def observe_batches() -> Iterator[list[tuple[str, ...]]]:
 async def test_only_enabled_source_points_cross_the_database_cursor(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证采集计划仅分批读取已启用数据源的点位。
+
+    Args: app_context, monkeypatch。
+    """
     batch_size = 64
     monkeypatch.setattr(point_module, "PLAN_PAGE_ROWS", batch_size)
     client = app_context.client
@@ -197,6 +225,10 @@ async def test_only_enabled_source_points_cross_the_database_cursor(
 async def test_reading_one_plan_point_consumes_only_the_first_fetch_batch(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证仅消费首条计划点位时只拉取首批数据。
+
+    Args: app_context, monkeypatch。
+    """
     batch_size = 64
     monkeypatch.setattr(point_module, "PLAN_PAGE_ROWS", batch_size)
     client = app_context.client
@@ -216,6 +248,10 @@ async def test_reading_one_plan_point_consumes_only_the_first_fetch_batch(
 async def test_empty_enabled_set_does_not_query_points(
     app_context: AppContext,
 ) -> None:
+    """验证无启用数据源时采集计划不触发点位查询。
+
+    Args: app_context。
+    """
     client = app_context.client
     source = await create_source(client, is_enabled=False)
     await create_points(client, source["id"], point_item("offline_point"))
@@ -229,10 +265,15 @@ async def test_empty_enabled_set_does_not_query_points(
 async def test_conversion_failure_closes_point_iterator(
     app_context: AppContext, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证点位转换失败时会及时关闭点位迭代器。
+
+    Args: app_context, settings, monkeypatch。
+    """
     source = await create_source(app_context.client)
     closed = Event()
 
     async def invalid_rows() -> AsyncGenerator[point_module.PlanPointRow, None]:
+        """产出含非法数据类型的点位并在退出时标记已关闭。"""
         try:
             yield point_module.PlanPointRow(
                 source_id=UUID(source["id"]),

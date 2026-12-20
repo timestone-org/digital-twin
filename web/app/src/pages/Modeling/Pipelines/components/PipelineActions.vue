@@ -33,6 +33,10 @@ const manageItems: readonly DtMenuItem[] = [
   { value: 'remove', label: '删除工作流', icon: 'trash', danger: true },
 ]
 
+/**
+ * 判断管理菜单项当前是否应禁用。
+ * @param value 菜单项标识
+ */
 function isManageItemDisabled(value: string): boolean {
   if (value === 'export') return props.exportingId !== null
   return props.isSaving || (value === 'move' && !props.canMove)
@@ -59,11 +63,19 @@ const items = computed<readonly DtMenuItem[]>(() => {
   return actions
 })
 
+/**
+ * 响应操作菜单项选择并分发对应操作事件。
+ * @param item 被选中的菜单项
+ */
 function select(item: DtMenuItem): void {
   if (item.disabled || (props.isSaving && item.value !== 'export')) return
   emitAction(item.value)
 }
 
+/**
+ * 按菜单项标识发出对应的工作流操作事件。
+ * @param value 菜单项标识
+ */
 function emitAction(value: string): void {
   switch (value) {
     case 'schedule':

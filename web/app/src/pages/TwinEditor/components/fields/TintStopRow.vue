@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 状态染色的一档：命中条件 + 颜色 + 上下移删。
- *
- * ⚠ 区间的上界**不含**：`[60, 80)` 与 `[80, ∞)` 相邻时 80 归后一档。界面上把
- * 「含 / 不含」写出来，否则边界值归谁全靠猜，而猜错时画面上看不出任何异常。
- * ⚠ 颜色留空是有意义的一档：命中它就保持原色，且**不再往下比**——这是「正常时
- * 不染色、异常才染」最省事的写法。
- */
+/** @fileoverview 状态染色档位编辑行，提供命中条件、颜色、说明与排序删除操作。 */
 import { TWIN_TINT_MATCHES, type TwinTintStop } from '@dt/twin-config'
 import {
   DtButton,
@@ -18,9 +11,9 @@ import {
 
 const props = defineProps<{
   modelValue: TwinTintStop
-  /** 这一档在表里的序号，从 0 起。 */
+  /** 当前档位序号，从 0 起。 */
   index: number
-  /** 表里一共几档，用来禁掉首尾的移动按钮。 */
+  /** 档位总数，用于禁用首尾移动按钮。 */
   total: number
   swatches: readonly string[]
 }>()
@@ -31,6 +24,7 @@ const emit = defineEmits<{
   remove: []
 }>()
 
+// 命中方式显示文案
 const MATCH_LABELS: Readonly<
   Record<(typeof TWIN_TINT_MATCHES)[number], string>
 > = {
@@ -43,10 +37,18 @@ const matchOptions = TWIN_TINT_MATCHES.map((value) => ({
   label: MATCH_LABELS[value],
 }))
 
+/**
+ * 更新当前档位字段。
+ * @param patch 待更新的档位字段
+ */
 function write(patch: Partial<TwinTintStop>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 切换档位命中方式。
+ * @param next 选中的命中方式标识
+ */
 function writeMatch(next: string): void {
   const match = TWIN_TINT_MATCHES.find((item) => item === next)
   if (match !== undefined) write({ match })

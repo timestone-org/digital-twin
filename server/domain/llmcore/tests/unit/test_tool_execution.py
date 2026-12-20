@@ -1,4 +1,4 @@
-"""共享工具执行边界在调用前校验，执行后如实报告结果是否已知。"""
+"""验证共享工具执行器的参数校验、错误脱敏与输出预算裁剪契约。"""
 
 import json
 from typing import Any
@@ -10,7 +10,7 @@ from llmcore.tools.execution import ToolExecutionError, ToolExecutor, failure
 from llmcore.tools.ports import UnknownTool
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
 
-SPEC = ToolSpec(
+SPEC = ToolSpec(  # 测试用工具声明
     name="records.read",
     description="Read one record",
     parameters=object_schema({"id": string_schema("Record ID")}, ["id"]),
@@ -44,7 +44,16 @@ SPEC = ToolSpec(
 async def test_failure_reports_repair_and_never_leaks_unexpected_details(
     error: Exception, code: str, execution: str
 ) -> None:
+    """验证工具执行失败返回标准错误结构且不泄漏敏感异常详情。
+
+    Args: error, code, execution。
+    """
+
     async def run(_name: str, _args: dict[str, Any]) -> object:
+        """抛出参数化的测试异常。
+
+        Args: _name, _args。
+        """
         raise error
 
     with pytest.raises(ToolExecutionError) as caught:
@@ -62,10 +71,23 @@ async def test_failure_reports_repair_and_never_leaks_unexpected_details(
 async def test_schema_failure_does_not_execute_or_fetch_external_references(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证模式校验失败时拒绝执行工具且不发起外部引用请求。
+
+    Args: monkeypatch。
+    """
+
     async def run(_name: str, _args: dict[str, Any]) -> object:
+        """断言校验失败时不会调用工具执行器。
+
+        Args: _name, _args。
+        """
         raise AssertionError("The runner must not start")
 
     def fetch(_url: object) -> object:
+        """断言校验期间不会访问外部网络。
+
+        Args: _url。
+        """
         raise AssertionError("Network access is forbidden during validation")
 
     monkeypatch.setattr("urllib.request.urlopen", fetch)
@@ -82,7 +104,13 @@ async def test_schema_failure_does_not_execute_or_fetch_external_references(
 
 
 async def test_valid_call_preserves_the_business_result() -> None:
+    """验证合法工具调用原样返回业务结果对象。"""
+
     async def run(_name: str, arguments: dict[str, Any]) -> object:
+        """返回包含输入标识的模拟业务结果。
+
+        Args: _name, arguments。
+        """
         return {"id": arguments["id"], "value": "observed"}
 
     assert await ToolExecutor((SPEC,), (), run)(SPEC.name, {"id": "one"}) == {
@@ -95,9 +123,17 @@ async def test_valid_call_preserves_the_business_result() -> None:
 async def test_business_results_honor_the_continuation_reserve(
     reserve: int,
 ) -> None:
+    """验证业务结果在配置预留字符预算时按上限截断并附带提示。
+
+    Args: reserve。
+    """
     observed = {"id": "one", "text": "observed evidence\n" * 200}
 
     async def run(_name: str, _arguments: dict[str, Any]) -> object:
+        """返回预设的超长业务结果对象。
+
+        Args: _name, _arguments。
+        """
         return observed
 
     executor = ToolExecutor((SPEC,), (), run, result_reserve_chars=reserve)

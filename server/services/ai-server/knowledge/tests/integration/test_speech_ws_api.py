@@ -1,9 +1,4 @@
-"""语音输入 WS 端点的握手契约（testing-standard-python.md §7.1）。
-
-⚠ token 不在 HTTP 头里，鉴权中间件对它不生效，所以不合法的握手必须**单独**
-验：没签名头、有签名头但没 `knowledge:use`、没报子协议——每种都要以 1008
-关闭帧断开；开关关着要关成 1013 可重试档；开着就对一台假 FunASR 走完整程。
-"""
+"""验证语音输入 WebSocket 端点的鉴权握手、开关关闭与识别收发契约。"""
 
 from dataclasses import replace
 
@@ -27,9 +22,9 @@ from knowledge_server.container import Container
 from knowledge_server.settings import API_PREFIX, Settings
 from llmcore.catalog_client import CatalogCache, CatalogClient
 
-PROTOCOLS = [AUTH_SUBPROTOCOL, "access-token-for-tests"]
-PCM = bytes(range(256)) * 8
-ASR_KEY = "test-asr-gateway-key"
+PROTOCOLS = [AUTH_SUBPROTOCOL, "access-token-for-tests"]  # 测试握手子协议
+PCM = bytes(range(256)) * 8  # 测试音频帧载荷
+ASR_KEY = "test-asr-gateway-key"  # 测试语音服务密钥
 
 
 def _connect(
@@ -37,6 +32,10 @@ def _connect(
     headers: dict[str, str],
     protocols: list[str] = PROTOCOLS,
 ) -> None:
+    """建立语音识别 WebSocket 连接并读取首帧响应。
+
+    Args: client, headers, protocols。
+    """
     with client.websocket_connect(
         SPEECH_WS_PATH, subprotocols=protocols, headers=headers
     ) as socket:
@@ -46,6 +45,10 @@ def _connect(
 def test_no_signed_headers_is_refused_before_accept(
     settings: Settings,
 ) -> None:
+    """验证缺少签名请求头的连接在握手前被拒绝。
+
+    Args: settings。
+    """
     client = TestClient(build_app(settings))
     with pytest.raises(WebSocketDisconnect) as refused:
         _connect(client, {})
@@ -55,6 +58,10 @@ def test_no_signed_headers_is_refused_before_accept(
 def test_signed_headers_without_knowledge_use_are_refused(
     settings: Settings, sign: object
 ) -> None:
+    """验证缺少知识库使用权限的连接被拒绝。
+
+    Args: settings, sign。
+    """
     headers = sign((KNOWLEDGE_WRITE,))  # type: ignore[operator]  # 工厂
     client = TestClient(build_app(settings))
     with pytest.raises(WebSocketDisconnect) as refused:
@@ -65,7 +72,10 @@ def test_signed_headers_without_knowledge_use_are_refused(
 def test_a_handshake_without_the_marker_is_refused(
     settings: Settings, sign: object
 ) -> None:
-    """⚠ 服务端只能回一个客户端报过的子协议；没报 dt.auth 就没法握手。"""
+    """验证未声明鉴权子协议的握手连接被拒绝。
+
+    Args: settings, sign。
+    """
     headers = sign()  # type: ignore[operator]  # 工厂
     client = TestClient(build_app(settings))
     with pytest.raises(WebSocketDisconnect) as refused:
@@ -76,8 +86,10 @@ def test_a_handshake_without_the_marker_is_refused(
 def test_speech_switched_off_closes_retryably(
     settings: Settings, sign: HeaderFactory
 ) -> None:
-    """⚠ 与 1008 分开：没接语音不是「你不该连」，前端据 1013 提示
-    「这套部署的语音识别此刻不可用」。"""
+    """验证语音识别关闭时以可重试状态码断开连接。
+
+    Args: settings, sign。
+    """
     headers = sign()
     disabled = settings.model_copy(update={"asr_enabled": False})
     client = TestClient(_with_catalog(disabled, None))
@@ -89,7 +101,16 @@ def test_speech_switched_off_closes_retryably(
 def _with_catalog(
     settings: Settings, url: str | None, *, is_enabled: bool = True
 ) -> FastAPI:
+    """构造挂载指定模型目录响应的应用实例。
+
+    Args: settings, url, is_enabled。
+    """
+
     def catalog(_request: httpx.Request) -> httpx.Response:
+        """返回预设的语音识别目录响应。
+
+        Args: _request。
+        """
         if url is None:
             return httpx.Response(200, json={"data": {}})
         return httpx.Response(
@@ -133,6 +154,10 @@ def _with_catalog(
 def test_disabled_assignment_suppresses_legacy_asr(
     settings: Settings, sign: HeaderFactory
 ) -> None:
+    """验证禁用目录分配会屏蔽旧版环境变量语音配置。
+
+    Args: settings, sign。
+    """
     wired = settings.model_copy(
         update={"asr_enabled": True, "asr_url": "ws://legacy"}
     )
@@ -153,6 +178,10 @@ def test_disabled_assignment_suppresses_legacy_asr(
 def test_the_full_round_trip_against_a_fake_funasr(
     settings: Settings, sign: HeaderFactory, source: str
 ) -> None:
+    """验证语音识别从握手、音频流到终稿收口的完整往返契约。
+
+    Args: settings, sign, source。
+    """
     fake = FakeFunAsr(Script(online=("冷", "却水"), offline="冷却水出口温度？"))
     headers = sign()
     with fake.threaded() as url:
@@ -174,7 +203,6 @@ def test_the_full_round_trip_against_a_fake_funasr(
             SPEECH_WS_PATH, subprotocols=PROTOCOLS, headers=headers
         ) as socket:
             assert socket.accepted_subprotocol == AUTH_SUBPROTOCOL
-            # ⚠ ready 之前就送帧：浏览器开麦比中继连 FunASR 快是常态
             socket.send_bytes(PCM)
             assert socket.receive_json() == {"type": "system", "event": "ready"}
             first = socket.receive_json()

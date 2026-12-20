@@ -1,4 +1,4 @@
-"""素材与特效插件权限码定义，由 permissions.py 汇总导出。"""
+"""定义素材与特效插件相关的权限目录条目。"""
 
 from auth_server.apps.auth.catalog.specs import PermissionSpec
 
@@ -6,7 +6,10 @@ from auth_server.apps.auth.catalog.specs import PermissionSpec
 def build_asset_permissions(
     view_code: str, manage_code: str, plugin_manage_code: str
 ) -> tuple[PermissionSpec, ...]:
-    """构造素材库分组权限清单。"""
+    """构造素材库分组权限清单。
+
+    Args: view_code, manage_code, plugin_manage_code。
+    """
     return (
         PermissionSpec(
             code=view_code,

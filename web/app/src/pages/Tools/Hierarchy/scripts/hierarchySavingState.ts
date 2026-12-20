@@ -6,6 +6,11 @@ import { validate } from './graph'
 import { clone, signature } from './mutations'
 import type { HierarchyEditor } from './useHierarchyDocument'
 
+/**
+ * 创建串行自动保存所需的响应式状态与并发控制容器。
+ * @param editor 当前图文档编辑状态
+ * @param canEdit 判断当前用户是否具备编辑权限
+ */
 export function createState(editor: HierarchyEditor, canEdit: () => boolean) {
   const savedProject = shallowRef<HierarchyProject | null>(null)
   const projectId = ref(''),
@@ -29,19 +34,21 @@ export function createState(editor: HierarchyEditor, canEdit: () => boolean) {
     saving,
     error,
     dirty,
-    /** 自动保存的延时句柄；由 Controller 改写。 */
     timer: undefined as ReturnType<typeof setTimeout> | undefined,
     holder,
-    /** 组件已卸载；由 Controller 改写。 */
     disposed: false,
-    /** 安装代次；换项目或卸载时递增，阻止旧项目在途保存回写。 */
     generation: 0,
     editor,
     canEdit,
   }
 }
 
+/** 管理图文档自动保存与手动提交的控制器。 */
 export class Controller {
+  /**
+   * 绑定保存状态并注册文档监听与卸载清理。
+   * @param state 自动保存响应式状态
+   */
   constructor(readonly state: ReturnType<typeof createState>) {
     watch(this.state.editor.document, () => {
       clearTimeout(this.state.timer)
@@ -61,6 +68,10 @@ export class Controller {
       clearTimeout(this.state.timer)
     })
   }
+  /**
+   * 载入项目基线并重置保存状态与并发代次。
+   * @param project 待载入的项目详情或空值
+   */
   install = (project: HierarchyProject | null) => {
     this.state.generation += 1
     clearTimeout(this.state.timer)
@@ -73,9 +84,11 @@ export class Controller {
     this.state.editor.install(project?.document ?? null)
     this.state.error.value = ''
   }
+  /** 循环提交当前项目尚未保存的最新文档快照。 */
   writeChanges = async () => {
     const generation = this.state.generation
     const targetId = this.state.projectId.value
+    /** 判断当前保存任务是否仍归属于活跃且未切换的项目实例。 */
     const isCurrent = () =>
       !this.state.disposed &&
       this.state.generation === generation &&
@@ -112,6 +125,7 @@ export class Controller {
       if (isCurrent()) this.state.saving.value = false
     }
   }
+  /** 立即应用草稿并串行刷新全部未保存修改。 */
   flush = async () => {
     clearTimeout(this.state.timer)
     if (!this.state.canEdit()) return

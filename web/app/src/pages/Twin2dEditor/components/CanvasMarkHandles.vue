@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 选中那一条标注的把手：有框的两档（rect / text）给八向缩放手柄，
- * 辅助线给两个端点手柄。只画把手并把起手的 `pointerdown` 抛上去，算术在标注层里。
- *
- * ⚠ 手柄的边长按倍率反算，屏幕上恒定 9 px：跟着舞台缩放的话，缩到四分之一时手柄
- * 只剩两三个像素，谁都点不中。
- * ⚠ 起手要拦下冒泡，否则画布背景会同时起一次框选，表现是「一拖手柄就把整片框选上」。
+ * @fileoverview 选中标注的编辑把手层，为矩形和文本标注提供八向缩放手柄，为辅助线提供端点手柄。
  */
 import type { Pt, Twin2dMark } from '@dt/twin2d'
 import { computed } from 'vue'
@@ -13,12 +8,10 @@ import { computed } from 'vue'
 import { twin2dClaimPointer } from '../scripts/gestureFrame'
 import { screenToDesignPx } from '../scripts/viewportOps'
 
-/** 手柄在屏幕上的边长。 */
-const HANDLE_PX = 9
-/** 端点手柄的屏幕半径。 */
-const ENDPOINT_PX = 5
+const HANDLE_PX = 9 // 缩放手柄屏幕边长
+const ENDPOINT_PX = 5 // 端点手柄屏幕半径
 
-/** 八个方向，从左上顺时针；`0` = 这一轴不动。 */
+// 八个缩放方向向量（左上起顺时针，0 表示该轴固定）
 const DIRECTIONS: readonly Pt[] = [
   { x: -1, y: -1 },
   { x: 0, y: -1 },
@@ -30,7 +23,7 @@ const DIRECTIONS: readonly Pt[] = [
   { x: -1, y: 0 },
 ]
 
-/** 一枚缩放手柄画在哪儿。 */
+/** 单枚缩放手柄的位置与光标配置。 */
 interface BoxHandle {
   id: string
   dir: Pt
@@ -39,7 +32,7 @@ interface BoxHandle {
   cursor: string
 }
 
-/** 一枚端点手柄画在哪儿；`index` 0 = 起点、1 = 终点。 */
+/** 单枚端点手柄的索引与位置。 */
 interface EndpointHandle {
   index: number
   x: number
@@ -47,16 +40,16 @@ interface EndpointHandle {
 }
 
 const props = defineProps<{
-  /** 选中的那一条标注。 */
+  /** 当前选中的标注。 */
   mark: Twin2dMark
-  /** 当前视口倍率；手柄按它反算成恒定的屏幕尺寸。 */
+  /** 当前视口缩放倍率。 */
   scale: number
 }>()
 
 const emit = defineEmits<{
-  /** 起手拖某个方向的缩放手柄；`dir` 的两轴各取 −1 / 0 / 1。 */
+  /** 开始拖拽指定方向的缩放手柄。 */
   resize: [dir: Pt, event: PointerEvent]
-  /** 起手拖辅助线的端点。 */
+  /** 开始拖拽辅助线端点手柄。 */
   endpoint: [index: number, event: PointerEvent]
 }>()
 
@@ -69,8 +62,8 @@ const endpointRadius = computed(() =>
 const isLine = computed(() => props.mark.kind === 'line')
 
 /**
- * 手柄的鼠标指针：角上两条对角线，边上两条正交。
- * @param dir 方向
+ * 根据缩放方向返回对应的鼠标指针样式。
+ * @param dir 缩放方向向量
  */
 function cursorOf(dir: Pt): string {
   if (dir.x === 0) return 'ns-resize'
@@ -79,10 +72,10 @@ function cursorOf(dir: Pt): string {
 }
 
 /**
- * 一枚手柄的左上角：方向 −1 贴起边、0 贴中线、1 贴末边，再往回半个手柄居中。
- * @param start 这一轴上的起边
- * @param size 这一轴上的尺寸
- * @param dir 这一轴的方向
+ * 计算手柄在单轴上的绘制起始坐标。
+ * @param start 标注在该轴上的起点
+ * @param size 标注在该轴上的尺寸
+ * @param dir 该轴的缩放方向
  */
 function handleAt(start: number, size: number, dir: number): number {
   return start + ((dir + 1) / 2) * size - handleSide.value / 2
@@ -110,9 +103,9 @@ const endpoints = computed<readonly EndpointHandle[]>(() => {
 })
 
 /**
- * 起手一次缩放。
- * @param dir 方向
- * @param event 起手事件
+ * 发起一次缩放手柄拖拽事件。
+ * @param dir 缩放方向向量
+ * @param event 指针按下事件
  */
 function grabResize(dir: Pt, event: PointerEvent): void {
   if (!twin2dClaimPointer(event)) return
@@ -121,9 +114,9 @@ function grabResize(dir: Pt, event: PointerEvent): void {
 }
 
 /**
- * 起手拖一个端点。
- * @param index 0 = 起点、1 = 终点
- * @param event 起手事件
+ * 发起一次端点手柄拖拽事件。
+ * @param index 端点索引
+ * @param event 指针按下事件
  */
 function grabEndpoint(index: number, event: PointerEvent): void {
   if (!twin2dClaimPointer(event)) return

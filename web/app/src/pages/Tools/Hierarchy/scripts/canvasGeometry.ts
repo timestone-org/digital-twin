@@ -1,10 +1,17 @@
 /** @fileoverview 编辑画布的坐标换算与连接路径。 */
 import { editorSize } from './geometry'
 import type { GraphDocument, GraphNode } from './types'
+/** 画布平面坐标点。 */
 export interface Pointer {
   x: number
   y: number
 }
+/**
+ * 将屏幕指针事件坐标换算为画布世界坐标。
+ * @param event 指针屏幕坐标
+ * @param bounds 画布容器矩形边界
+ * @param view 当前画布视口变换
+ */
 export function canvasPoint(
   event: { clientX: number; clientY: number },
   bounds: DOMRect,
@@ -15,6 +22,11 @@ export function canvasPoint(
     y: (event.clientY - bounds.top - view.y) / view.zoom,
   }
 }
+/**
+ * 生成两个节点之间的连接路径字符串。
+ * @param source 起始节点
+ * @param target 目标节点
+ */
 export function edgePath(source: GraphNode, target: GraphNode): string {
   const start = {
     x: source.position.x + 104,
@@ -24,16 +36,13 @@ export function edgePath(source: GraphNode, target: GraphNode): string {
   const middle = (start.y + end.y) / 2
   return `M${start.x} ${start.y} V${middle} H${end.x} V${end.y}`
 }
-/** 适应全部的最小缩放：再小节点名就读不出来，宁可让人平移。 */
-const MIN_FIT_ZOOM = 0.4
-/** 画布四周留白。 */
-const FIT_MARGIN = 40
+const MIN_FIT_ZOOM = 0.4 // 适应画布时的最小缩放比例
+const FIT_MARGIN = 40 // 画布视口四周留白像素
 /**
- * 让节点落进画布的视口；内容大到要缩到 40% 以下时停在 40%，顶端对齐、水平居中
- * （层级图的根在上方正中）。
- * @param nodes 要取景的节点
- * @param width 画布宽
- * @param height 画布高
+ * 计算使全部节点适配画布视口的位置与缩放，低于最小缩放时保持顶部居中。
+ * @param nodes 要取景的节点列表
+ * @param width 画布宽度
+ * @param height 画布高度
  */
 export function fitViewport(
   nodes: GraphNode[],

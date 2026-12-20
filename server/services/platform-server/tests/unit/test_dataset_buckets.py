@@ -1,9 +1,4 @@
-"""桶对齐与行幂等的口径。
-
-⚠ 这里每一条错了都**不会报错**：桶算歪一格只是把数记进了隔壁那一格，值本身
-合法；`row_id` 的构造式变一个字符只是让每个历史桶再长出一行，两行看起来都对。
-真库那一侧的逐格比对在 `tests/integration/test_dataset_bucket_alignment.py`。
-"""
+"""验证桶对齐、夏令时身份映射与采集行幂等标识契约。"""
 
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
@@ -25,24 +20,21 @@ from platform_server.apps.dataset.services.buckets import (
     shift_bucket,
 )
 
-SHANGHAI = "Asia/Shanghai"
-NEW_YORK = "America/New_York"
-HOUR = timedelta(hours=1)
-TABLE_ID = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")
+SHANGHAI = "Asia/Shanghai"  # 上海业务时区
+NEW_YORK = "America/New_York"  # 纽约夏令时时区
+HOUR = timedelta(hours=1)  # 一小时时间跨度
+TABLE_ID = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")  # 测试台账标识
 
 
 def test_the_origin_is_the_monday_that_postgres_aligns_on() -> None:
-    # ⚠ 是 2000-01-03 而不是 2000-01-01，且对全部桶宽都如此。两者差 172800 秒，
-    # 故 1s/1min/1h/1d 这些整除它的桶宽看不出区别——写成 01-01 时只有 7 分钟、
-    # 7 小时这类桶宽会整体错开，而它们在界面上完全正常
-    monday = datetime(2000, 1, 3)  # noqa: DTZ001 —— 原点是本地墙钟，不带时区
+    """验证桶对齐原点为固定周一墙钟基准。"""
+    monday = datetime(2000, 1, 3)  # noqa: DTZ001  # 原点为无时区墙钟
     assert monday == BUCKET_ORIGIN
 
 
 @pytest.mark.parametrize(
     ("interval_ms", "timezone", "expected"),
     [
-        # 与真库 time_bucket(…, timezone => …) 的取值逐字相同，取自实测
         (1_000, SHANGHAI, "2026-08-24T03:17:43+00:00"),
         (7_000, SHANGHAI, "2026-08-24T03:17:43+00:00"),
         (11_000, SHANGHAI, "2026-08-24T03:17:33+00:00"),
@@ -58,6 +50,10 @@ def test_the_origin_is_the_monday_that_postgres_aligns_on() -> None:
 def test_a_moment_lands_where_postgres_puts_it(
     interval_ms: int, timezone: str, expected: str
 ) -> None:
+    """验证各桶宽与时区下的桶起点对齐结果。
+
+    Args: interval_ms, timezone, expected。
+    """
     moment = datetime(2026, 8, 24, 3, 17, 43, 512_000, tzinfo=UTC)
     found = bucket_start(
         moment, interval=bucket_interval(interval_ms), timezone=timezone
@@ -66,8 +62,7 @@ def test_a_moment_lands_where_postgres_puts_it(
 
 
 def test_the_day_bucket_starts_at_local_midnight_not_at_utc_midnight() -> None:
-    # 不带 timezone 的 time_bucket 按 UNIX 纪元对齐，东八区的日桶会从当地
-    # 08:00 开始，而 07:00 的数据落进前一天——这条盯的就是那个错
+    """验证日桶起点对齐至本地零点而非 UTC 零点。"""
     moment = datetime(2026, 8, 24, 7, 0, tzinfo=UTC)
     found = bucket_start(moment, interval=timedelta(days=1), timezone=SHANGHAI)
     assert found == datetime(2026, 8, 23, 16, 0, tzinfo=UTC)
@@ -76,19 +71,20 @@ def test_the_day_bucket_starts_at_local_midnight_not_at_utc_midnight() -> None:
 def test_a_moment_exactly_on_a_boundary_belongs_to_the_bucket_it_opens() -> (
     None
 ):
+    """验证恰落在桶边界的时刻归入其开启的新桶。"""
     boundary = datetime(2026, 8, 24, 3, 0, tzinfo=UTC)
     assert bucket_start(boundary, interval=HOUR, timezone=SHANGHAI) == boundary
 
 
 def test_stepping_back_lands_on_the_previous_bucket() -> None:
+    """验证负向移格返回对应前序桶起点。"""
     bucket = datetime(2026, 8, 24, 3, 0, tzinfo=UTC)
     found = shift_bucket(bucket, steps=-2, interval=HOUR, timezone=SHANGHAI)
     assert found == datetime(2026, 8, 24, 1, 0, tzinfo=UTC)
 
 
 def test_stepping_across_a_daylight_jump_follows_the_wall_clock() -> None:
-    # ⚠ 桶按**本地墙钟**对齐，故跨夏令时那一天相邻两个桶在绝对时间上并不相差
-    # 一个桶宽。在 UTC 上直接加减会与 PG 差一小时，而那一小时不会有任何提示
+    """验证跨夏令时日桶步进遵循本地墙钟。"""
     before = bucket_start(
         datetime(2026, 3, 8, 6, 30, tzinfo=UTC),
         interval=timedelta(days=1),
@@ -101,6 +97,7 @@ def test_stepping_across_a_daylight_jump_follows_the_wall_clock() -> None:
 
 
 def test_the_sequence_covers_both_ends() -> None:
+    """验证桶序列包含首尾两端桶起点。"""
     first = datetime(2026, 8, 24, 0, 0, tzinfo=UTC)
     last = datetime(2026, 8, 24, 3, 0, tzinfo=UTC)
     found = bucket_sequence(first, last, interval=HOUR, timezone=SHANGHAI)
@@ -110,14 +107,14 @@ def test_the_sequence_covers_both_ends() -> None:
 
 
 def test_a_single_bucket_sequence_is_not_empty() -> None:
+    """验证起止相同的单桶序列返回该单元素。"""
     only = datetime(2026, 8, 24, 0, 0, tzinfo=UTC)
     found = bucket_sequence(only, only, interval=HOUR, timezone=SHANGHAI)
     assert found == (only,)
 
 
 def test_the_row_id_is_frozen_against_the_bucket_identity() -> None:
-    # ⚠ 命名空间或构造式一变就是主键漂移：每个历史桶会再长出一行，全程不报错。
-    # 这条把两者一起钉成字面量
+    """验证行标识命名空间及生成结果保持固定。"""
     bucket = datetime(2026, 8, 24, 3, 0, tzinfo=UTC)
     assert str(ROW_NAMESPACE) == "bf25a465-a19f-50ac-8e3d-66fd281f38ae"
     assert str(collected_row_id(TABLE_ID, bucket)) == (
@@ -126,8 +123,7 @@ def test_the_row_id_is_frozen_against_the_bucket_identity() -> None:
 
 
 def test_the_same_instant_written_two_ways_gets_one_row_id() -> None:
-    # ⚠ `+08:00` 与 `Z` 是同一个时刻的两种写法：不强制 UTC 就会算出两个 id，
-    # 于是同一个桶长出两行
+    """验证同一时刻的不同时区表示生成相同行标识。"""
     as_utc = datetime(2026, 8, 24, 3, 0, tzinfo=UTC)
     as_local = as_utc.astimezone(timezone(timedelta(hours=8)))
     assert as_local.isoformat() != as_utc.isoformat()
@@ -137,9 +133,7 @@ def test_the_same_instant_written_two_ways_gets_one_row_id() -> None:
 
 
 def test_the_repeated_autumn_hour_resolves_the_way_postgres_does() -> None:
-    # ⚠ 回拨那一小时的本地时刻出现两次，PG 的 AT TIME ZONE 取的是**后一次**
-    # （回拨之后的标准时）。Python 默认 fold=0 取前一次，于是那一小时里的桶
-    # 会整体比 PG 早一小时——一年只错一小时，而那一小时的数看起来完全正常
+    """验证秋季重复小时按后一次标准时偏移解析。"""
     moment = datetime(2026, 11, 1, 5, 45, tzinfo=UTC)
     found = bucket_start(
         moment, interval=timedelta(seconds=1), timezone=NEW_YORK
@@ -157,6 +151,7 @@ def test_the_repeated_autumn_hour_resolves_the_way_postgres_does() -> None:
 def test_a_bucket_in_the_spring_gap_uses_the_pre_transition_offset(
     interval: timedelta, expected: datetime
 ) -> None:
+    """验证春季缺口桶按切换前偏移计算身份。Args: interval, expected。"""
     found = bucket_start(
         datetime(2026, 3, 8, 7, 0, tzinfo=UTC),
         interval=interval,
@@ -168,6 +163,7 @@ def test_a_bucket_in_the_spring_gap_uses_the_pre_transition_offset(
 def test_stepping_over_the_spring_gap_uses_distinct_reachable_identities() -> (
     None
 ):
+    """验证跨越春季缺口步进至相邻可达桶身份。"""
     found = shift_bucket(
         datetime(2026, 3, 8, 6, tzinfo=UTC),
         steps=1,
@@ -178,12 +174,14 @@ def test_stepping_over_the_spring_gap_uses_distinct_reachable_identities() -> (
 
 
 def test_two_tables_never_share_a_row_id_for_the_same_bucket() -> None:
+    """验证不同台账的同一桶生成不同行标识。"""
     bucket = datetime(2026, 8, 24, 3, 0, tzinfo=UTC)
     other = uuid.UUID("0192f0c0-0000-7000-8000-0000000000bb")
     assert collected_row_id(TABLE_ID, bucket) != collected_row_id(other, bucket)
 
 
 def test_the_previous_hour_skips_the_empty_spring_cell() -> None:
+    """验证春季缺口后回退一小时跳过空缺桶。"""
     found = shift_bucket(
         datetime(2026, 3, 8, 7, tzinfo=UTC),
         steps=-1,
@@ -194,6 +192,7 @@ def test_the_previous_hour_skips_the_empty_spring_cell() -> None:
 
 
 def test_the_spring_hour_sequence_has_only_distinct_identities() -> None:
+    """验证春季小时桶序列仅包含唯一可达身份。"""
     found = bucket_sequence(
         datetime(2026, 3, 8, 6, tzinfo=UTC),
         datetime(2026, 3, 8, 8, tzinfo=UTC),
@@ -206,6 +205,7 @@ def test_the_spring_hour_sequence_has_only_distinct_identities() -> None:
 
 
 def test_an_odd_width_sequence_is_strictly_ordered_across_the_gap() -> None:
+    """验证非整除桶宽序列跨越春季缺口保持严格递增无重。"""
     found = bucket_sequence(
         datetime(2026, 3, 8, 6, 55, 1, tzinfo=UTC),
         datetime(2026, 3, 8, 8, 5, 9, tzinfo=UTC),
@@ -217,6 +217,7 @@ def test_an_odd_width_sequence_is_strictly_ordered_across_the_gap() -> None:
 
 
 def test_a_gap_projection_steps_from_its_original_wall_label() -> None:
+    """验证缺口投影桶步进基于原始墙钟标签。"""
     found = shift_bucket(
         datetime(2026, 3, 8, 7, 59, 50, tzinfo=UTC),
         steps=-1,
@@ -258,6 +259,10 @@ def test_a_gap_projection_steps_from_its_original_wall_label() -> None:
 def test_a_descriptor_covers_the_complete_real_sample_preimage(
     seconds: int, identity: str, source_start: str, close_at: str
 ) -> None:
+    """验证桶描述符覆盖完整真实采样原像范围。
+
+    Args: seconds, identity, source_start, close_at。
+    """
     grid = BucketGrid(timedelta(seconds=seconds), NEW_YORK)
     assert grid.describe(datetime.fromisoformat(identity)) == BucketDescriptor(
         datetime.fromisoformat(identity),
@@ -279,6 +284,7 @@ def test_a_descriptor_covers_the_complete_real_sample_preimage(
 def test_the_closed_frontier_precedes_every_still_open_identity(
     seconds: int, now: str, expected: str
 ) -> None:
+    """验证最后已关闭桶边界早于所有未关闭桶。Args: seconds, now, expected。"""
     grid = BucketGrid(timedelta(seconds=seconds), NEW_YORK)
     assert grid.last_closed(
         datetime.fromisoformat(now)
@@ -286,6 +292,7 @@ def test_the_closed_frontier_precedes_every_still_open_identity(
 
 
 def test_a_raw_spring_span_keeps_its_sparse_future_projection() -> None:
+    """验证春季原始跨度选取保留稀疏投影桶身份。"""
     grid = BucketGrid(timedelta(seconds=11), NEW_YORK)
     selected = grid.identities_for_span(
         datetime(2026, 3, 8, 7, tzinfo=UTC),
@@ -307,6 +314,7 @@ def test_a_raw_spring_span_keeps_its_sparse_future_projection() -> None:
 def test_retention_removes_a_partial_gap_projection_even_at_the_last_id() -> (
     None
 ):
+    """验证保留期裁剪会剔除末尾不完整的缺口投影桶。"""
     grid = BucketGrid(timedelta(seconds=11), NEW_YORK)
     selected = grid.identities_for_span(
         datetime(2026, 3, 8, 7, tzinfo=UTC),
@@ -323,6 +331,7 @@ def test_retention_removes_a_partial_gap_projection_even_at_the_last_id() -> (
 
 
 def test_a_merged_sample_window_uses_real_sample_bounds() -> None:
+    """验证合并采样窗口使用真实采样起止边界。"""
     grid = BucketGrid(timedelta(seconds=11), NEW_YORK)
     starts = (
         datetime(2026, 3, 8, 7, 0, 1, tzinfo=UTC),
@@ -335,6 +344,7 @@ def test_a_merged_sample_window_uses_real_sample_bounds() -> None:
 
 
 def test_compact_context_bounds_include_an_interior_gap_projection() -> None:
+    """验证紧凑选区边界包含内部缺口投影桶的采样范围。"""
     grid = BucketGrid(timedelta(seconds=11), NEW_YORK)
     selected = grid.selection(
         datetime(2026, 3, 8, 7, 50, tzinfo=UTC),
@@ -347,6 +357,7 @@ def test_compact_context_bounds_include_an_interior_gap_projection() -> None:
 
 
 def test_large_regular_counts_and_selections_use_compact_runs() -> None:
+    """验证大范围规则选区保持紧凑表示并支持正确索引与移格。"""
     first = datetime(2026, 8, 1, tzinfo=UTC)
     last = first + timedelta(seconds=200_000)
     grid = BucketGrid(timedelta(seconds=1), "UTC")
@@ -365,6 +376,7 @@ def test_large_regular_counts_and_selections_use_compact_runs() -> None:
 
 
 def test_a_long_shift_accounts_for_every_repeated_autumn_hour() -> None:
+    """验证长跨度步进计入所有秋季重复小时。"""
     grid = BucketGrid(HOUR, NEW_YORK)
     first = datetime(2026, 1, 1, tzinfo=UTC)
     expected = first + timedelta(hours=1_000_114)
@@ -375,6 +387,7 @@ def test_a_long_shift_accounts_for_every_repeated_autumn_hour() -> None:
 def test_identity_navigation_keeps_a_gap_projection_without_realigning() -> (
     None
 ):
+    """验证基于缺口投影身份的移格与取整不进行重对齐。"""
     grid = BucketGrid(timedelta(minutes=13), NEW_YORK)
     identity = datetime(2026, 3, 8, 7, 54, tzinfo=UTC)
     assert grid.shift(identity, -1) == datetime(2026, 3, 8, 7, 46, tzinfo=UTC)
@@ -384,6 +397,7 @@ def test_identity_navigation_keeps_a_gap_projection_without_realigning() -> (
 
 
 def test_identity_floor_and_ceil_do_not_wall_clock_realign_a_key() -> None:
+    """验证上下取整按可达桶身份而非墙钟重对齐。"""
     grid = BucketGrid(timedelta(seconds=11), NEW_YORK)
     key = datetime(2026, 3, 8, 7, 59, 51, tzinfo=UTC)
     assert grid.floor(key) == datetime(2026, 3, 8, 7, 59, 50, tzinfo=UTC)
@@ -391,6 +405,7 @@ def test_identity_floor_and_ceil_do_not_wall_clock_realign_a_key() -> None:
 
 
 def test_empty_selections_remain_empty_when_bounded_or_retained() -> None:
+    """验证空选区在裁剪与访问边界时保持空语义及预期异常。"""
     grid = BucketGrid(HOUR, "UTC")
     first = datetime(2026, 8, 1, tzinfo=UTC)
     selected = grid.selection(first, first - HOUR)
@@ -409,6 +424,7 @@ def test_empty_selections_remain_empty_when_bounded_or_retained() -> None:
 
 
 def test_unreachable_and_off_grid_keys_are_rejected_as_identities() -> None:
+    """验证不可达及空集合输入在身份查询时抛出值错误。"""
     grid = BucketGrid(HOUR, NEW_YORK)
     key = datetime(2026, 11, 1, 5, tzinfo=UTC)
     with pytest.raises(ValueError, match="不是可达桶身份"):
@@ -420,6 +436,7 @@ def test_unreachable_and_off_grid_keys_are_rejected_as_identities() -> None:
 
 
 def test_invalid_widths_spans_and_mixed_grid_subtraction_are_rejected() -> None:
+    """验证非法桶宽、反向跨度与异宽网格相减均被拒绝。"""
     with pytest.raises(ValueError, match="必须为正"):
         BucketGrid(timedelta(0), "UTC")
     first = datetime(2026, 8, 1, tzinfo=UTC)
@@ -435,6 +452,7 @@ def test_invalid_widths_spans_and_mixed_grid_subtraction_are_rejected() -> None:
 def test_offset_representations_keep_the_same_identity_and_sample_window() -> (
     None
 ):
+    """验证不同时区偏移表示得到相同的桶身份与采样窗口。"""
     grid = BucketGrid(timedelta(seconds=11), NEW_YORK)
     local_zone = timezone(timedelta(hours=8))
     since = datetime(2026, 3, 8, 7, tzinfo=UTC)
@@ -456,6 +474,10 @@ def test_offset_representations_keep_the_same_identity_and_sample_window() -> (
 def test_naive_inputs_are_utc_independently_of_the_host_timezone(
     host_timezone: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证无时区输入不受宿主时区影响且按 UTC 解析。
+
+    Args: host_timezone, monkeypatch。
+    """
     grid = BucketGrid(timedelta(seconds=11), NEW_YORK)
     since = datetime(2026, 3, 8, 7, tzinfo=UTC)
     until = since + timedelta(minutes=1)
@@ -479,6 +501,7 @@ def test_naive_inputs_are_utc_independently_of_the_host_timezone(
 def test_public_identity_operations_accept_mixed_naive_and_aware_inputs() -> (
     None
 ):
+    """验证公开身份操作支持混合无时区与带时区输入。"""
     grid = BucketGrid(HOUR, "UTC")
     first = datetime(2026, 8, 1, tzinfo=UTC)
     naive = first.replace(tzinfo=None)
@@ -502,6 +525,7 @@ def test_public_identity_operations_accept_mixed_naive_and_aware_inputs() -> (
 def test_unrepresentable_preimage_boundaries_raise_a_validation_error(
     boundary: datetime,
 ) -> None:
+    """验证超出日期表示范围的原像边界抛出值错误。Args: boundary。"""
     grid = BucketGrid(HOUR, "UTC")
     with pytest.raises(ValueError, match="日期边界"):
         grid.identities_for_span(boundary, boundary)

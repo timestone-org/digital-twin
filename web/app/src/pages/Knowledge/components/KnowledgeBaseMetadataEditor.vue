@@ -21,12 +21,18 @@ onScopeDispose(() => {
   isActive = false
 })
 
+/** 打开编辑弹窗并同步当前知识库初始值。 */
 function open(): void {
   original.value = props.base
   error.value = ''
   isOpen.value = true
 }
 
+/**
+ * 提交变更后的知识库名称与描述。
+ * @param name 新的知识库名称
+ * @param description 新的知识库描述
+ */
 async function submit(name: string, description: string): Promise<void> {
   const before = original.value
   if (before === null) return

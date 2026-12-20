@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 引用里的一条：角标 + 位置，点开是原文与那几张图。
- *
- * ⚠ 单拎成一个件是为了让父件的模板嵌套不超过 6 层（闸门守着）。它同时也让
- * 「一条引用长什么样」有了一个可以单测的落点。
- *
- * ⚠ 图**不能把端点地址写进 `<img src>`**：浏览器给图片请求带不上
- * `Authorization`，而知识库的图要认人（与素材那条匿名可读的 `/oss/` 不同）。
- * 写进 src 的表现是整张图 401、界面上一个碎图标，且不报任何错。所以这里取
- * 字节、转 object URL，并在卸载与收起时 revoke。
- */
+/** @fileoverview 单条引用展示组件，显示角标与位置摘要，并支持展开查看原文摘录、PDF 原件及引用图片。 */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { DtButton, DtIcon } from '@dt/ui'
 import type { KnowledgeCitation } from '@dt/contracts'
@@ -40,7 +30,6 @@ const preview = computed(() => {
   )
 })
 
-/** ⚠ 默认收起：依据是给要核对的人看的，摊开会把答案挤到屏幕外。 */
 const isOpen = ref(false)
 const isPreviewOpen = ref(false)
 const pdfPage = computed(() => {
@@ -52,18 +41,19 @@ const pdfPage = computed(() => {
     ? page
     : null
 })
-/** 图 id → 这一张的 object URL。取不回来的那一张不在表里，于是不渲染。 */
 const shown = ref<Record<string, string>>({})
-/** ⚠ 快速开合会让先发的那一次后返回：走统一的竞态防护，不手搓序号。 */
 const race = useRacedFetch()
 
-/** 放掉手上全部的 object URL。⚠ 不放的话每翻一条依据就漏一批。 */
+/** 释放当前持有的全部图片预览地址并清空映射。 */
 function release(): void {
   for (const url of Object.values(shown.value)) URL.revokeObjectURL(url)
   shown.value = {}
 }
 
-/** 取回这一条引用带的那几张图的字节。 */
+/**
+ * 拉取当前引用关联的全部图片内容。
+ * @param signal 取消请求信号
+ */
 async function fetched(signal: AbortSignal): Promise<[string, Blob][]> {
   const made: [string, Blob][] = []
   for (const figure of props.item.figures ?? []) {
@@ -72,9 +62,8 @@ async function fetched(signal: AbortSignal): Promise<[string, Blob][]> {
         figure.id,
         await readFigureBytes(props.item.document_id, figure.id, signal),
       ])
-    } catch {
-      // 取不回来的那一张就不摆出来。⚠ 不弹错：一张图取不到不该盖住答案
-    }
+      // eslint-disable-next-line no-empty
+    } catch {}
   }
   return made
 }
@@ -185,7 +174,6 @@ onUnmounted(() => {
   outline-offset: -1px;
 }
 
-/* 角标：与正文里那个字符同一个字形，胶囊底色强化可点与回查感 */
 .cites__mark {
   display: inline-flex;
   align-items: center;

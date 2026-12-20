@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 样式画布的直操叠加层：连接轮廓虚线、悬停/选中图元框、排流快捷条、
- * 图元与节点外框缩放手柄、九宫锚点圆点、可拖拽引脚句柄与智能对齐参考线。
- */
+/** @fileoverview 节点样式画布直操叠加层，展示连接轮廓、图元选框、缩放手柄、锚点、引脚句柄、参考线与矢量顶点。 */
 import type {
   Twin2dAnchor9,
   Twin2dNodeStyle,
@@ -33,6 +30,7 @@ import {
   vecPolyOverlayPoints,
 } from '../scripts/styleStudioVecPick'
 
+// 缩放手柄方向与提示文案
 const RESIZE_HANDLES: readonly {
   key: Twin2dStudioResizeHandle
   label: string
@@ -42,6 +40,7 @@ const RESIZE_HANDLES: readonly {
   { key: 'se', label: '拖动调整宽高' },
 ]
 
+// 填充内缩手柄边方向与提示文案
 const FILL_EDGES: readonly { side: Twin2dSide; label: string }[] = [
   { side: 'top', label: '拖动调整上内缩' },
   { side: 'right', label: '拖动调整右内缩' },
@@ -123,6 +122,7 @@ const polyVertices = computed(() =>
     : vecPolyOverlayPoints(props.selectedPrimNode, props.selectedRect),
 )
 
+/** 生成局部矩形对应的定位样式对象。 @param rect 局部矩形区域 */
 function rectBoxStyle(rect: Twin2dLocalRect): CSSProperties {
   return {
     left: `${rect.x}px`,

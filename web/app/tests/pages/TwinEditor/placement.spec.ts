@@ -1,4 +1,4 @@
-/** @fileoverview 新建锚点与信息牌先拾取位置，取消无草稿，落点与归夹可整笔撤销。 */
+/** @fileoverview 验证新建锚点与信息牌的拾取放置、取消无草稿、整笔撤销及台账过期提示契约。 */
 import type { BindingPayload, DashboardPayload } from '@dt/contracts'
 import type * as ThreeCore from '@dt/three-core'
 import type { EditorSceneOptions } from '@dt/three-core'
@@ -35,9 +35,9 @@ vi.mock('@/composables/useRealtimeChannel', async () => {
   return { ...actual, useRealtimeChannel: fakeRealtimeChannel }
 })
 
-// ⚠ happy-dom 无 WebGL，只替换场景内核，页面、拾取提示与文档写入保持真实。
 vi.mock('@dt/three-core', async (importOriginal) => {
   const actual = await importOriginal<typeof ThreeCore>()
+  /** 编辑器三维场景测试替身。 */
   class FakeEditorScene {
     readonly setConfig = vi.fn()
     readonly setSelection = vi.fn()
@@ -48,6 +48,10 @@ vi.mock('@dt/three-core', async (importOriginal) => {
     readonly setEffectSimulation = vi.fn()
     readonly isolatePart = vi.fn()
     readonly dispose = vi.fn()
+    /**
+     * 记录场景初始化选项以供测试触发视口拾取回调。
+     * @param options 场景初始化选项
+     */
     constructor(options: EditorSceneOptions) {
       seam.scene = options
     }
@@ -55,6 +59,10 @@ vi.mock('@dt/three-core', async (importOriginal) => {
   return { ...actual, EditorScene: FakeEditorScene }
 })
 
+/**
+ * 构造包含单个孪生节点的大屏测试载荷。
+ * @param config 初始孪生配置片段
+ */
 function payload(config: Partial<TwinConfig>): DashboardPayload {
   return {
     id: 'd1',
@@ -92,6 +100,11 @@ function payload(config: Partial<TwinConfig>): DashboardPayload {
   }
 }
 
+/**
+ * 挂载孪生编辑器并准备配置读取与位置拾取辅助方法。
+ * @param config 初始孪生配置片段
+ * @param bindings 初始节点绑定列表
+ */
 async function setup(
   config: Partial<TwinConfig> = {},
   bindings: BindingPayload[] = [],
@@ -113,7 +126,9 @@ async function setup(
   await flushPromises()
   const viewport = wrapper.getComponent(TwinViewport)
   const left = wrapper.getComponent(TwinLeftPane)
+  /** 读取左侧栏当前的孪生配置。 */
   const currentConfig = (): TwinConfig => left.props('config')
+  /** 触发视口位置拾取回调并等待异步更新。 */
   const pick = async () => {
     if (seam.scene === null) throw new Error('视口未挂载')
     seam.scene.on.pickPosition([3, 2, 1])
@@ -131,6 +146,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证台账数据过期时视口显示过期提示且不使用静态文案冒充实时值。 */
 it('台账过期时主编辑视口明确提示，静态文案不再冒充实时台账', async () => {
   const requestMock = vi
     .fn()
@@ -183,10 +199,12 @@ it('台账过期时主编辑视口明确提示，静态文案不再冒充实时�
   expect(viewport.props('values')?.panels).toEqual({})
 })
 
+/** 验证锚点与信息牌的拾取放置、取消与撤销契约。 */
 describe.each([
   ['anchors', '锚点'],
   ['panels', '信息牌'],
 ] as const)('点击放置 %s', (kind, label) => {
+  /** 验证拾取后才创建并选中新实体，且支持单步撤销与重做。 */
   it('点击添加后先引导放置，拾取后才创建并选中，一次撤销完全移除', async () => {
     const { wrapper, viewport, currentConfig, pick } = await setup()
     await wrapper.get(`[aria-label="新增${label}"]`).trigger('click')
@@ -209,6 +227,7 @@ describe.each([
     expect(currentConfig()[kind][0]?.position).toEqual([3, 2, 1])
   })
 
+  /** 验证通过取消按钮或快捷键取消放置不会创建实体或产生撤销记录。 */
   it.each(['button', 'escape'] as const)(
     '%s 取消不会创建实体或留下撤销记录',
     async (cancel) => {
@@ -230,6 +249,7 @@ describe.each([
     },
   )
 
+  /** 验证文件夹内新建实体同样先拾取并支持整笔撤销。 */
   it('文件夹内添加也先拾取，创建与归夹一次撤销', async () => {
     const { wrapper, viewport, currentConfig, pick } = await setup({
       folders: [{ id: 'folder', kind, name: '分组', itemIds: [] }],
@@ -247,6 +267,7 @@ describe.each([
     expect(currentConfig().folders[0]?.itemIds).toEqual([])
   })
 
+  /** 验证待放置期间目标文件夹被删除时取消落点创建。 */
   it('等待放置时文件夹被删除，不把新实体落到根目录', async () => {
     const { wrapper, left, viewport, currentConfig, pick } = await setup({
       folders: [{ id: 'folder', kind, name: '分组', itemIds: [] }],
@@ -262,6 +283,7 @@ describe.each([
   })
 })
 
+/** 验证切换新建实体类型时仅创建最后选中的实体。 */
 it('切换新增种类后只创建最后选择的实体', async () => {
   const { wrapper, currentConfig, viewport, pick } = await setup()
   await wrapper.get('[aria-label="新增锚点"]').trigger('click')
@@ -272,6 +294,7 @@ it('切换新增种类后只创建最后选择的实体', async () => {
   expect(currentConfig().panels).toHaveLength(1)
 })
 
+/** 验证改为新增其他实体时会退出未完成的拾取放置状态。 */
 it('改为新增其他实体时结束尚未完成的放置', async () => {
   const { wrapper, currentConfig, viewport, pick } = await setup()
   await wrapper.get('[aria-label="新增锚点"]').trigger('click')

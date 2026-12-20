@@ -1,4 +1,4 @@
-"""pgvector 绑定参数使用的数值字面量。"""
+"""提供向量存储布局选择与参数文本编码辅助能力。"""
 
 from collections.abc import Sequence
 
@@ -7,7 +7,7 @@ from sqlalchemy.sql.elements import TextClause
 
 from knowledge_server.settings import WIDE_EMBEDDING_DIMENSIONS
 
-_VECTOR_TABLES = (
+_VECTOR_TABLES = (  # 随维度切换的向量表名
     "kb_chunk_embeddings",
     "kb_generation_embeddings",
     "kb_ingest_vectors",
@@ -15,14 +15,14 @@ _VECTOR_TABLES = (
 
 
 def vector_table(table: str, dimensions: int) -> str:
-    """按物理向量宽度选择迁移创建的表。Args: table, dimensions。"""
+    """按向量维度返回对应的目标表名。Args: table, dimensions。"""
     if dimensions == WIDE_EMBEDDING_DIMENSIONS:
         return f"{table}_2048"
     return table
 
 
 def vector_statement(statement: TextClause, dimensions: int) -> TextClause:
-    """切换固定 SQL 模板中的向量布局。Args: statement, dimensions。"""
+    """按向量维度切换查询语句的向量布局。Args: statement, dimensions。"""
     if dimensions != WIDE_EMBEDDING_DIMENSIONS:
         return statement
     sql = statement.text
@@ -36,5 +36,5 @@ def vector_statement(statement: TextClause, dimensions: int) -> TextClause:
 
 
 def literal(vector: Sequence[float]) -> str:
-    """将向量编码成驱动可绑定的文本。Args: vector。"""
+    """将向量序列编码为可绑定参数文本。Args: vector。"""
     return "[" + ",".join(repr(float(value)) for value in vector) + "]"

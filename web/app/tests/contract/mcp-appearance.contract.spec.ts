@@ -9,6 +9,7 @@ import {
 } from '@/features/dashboard/cardStyleFields'
 import { BACKGROUND_OPTIONS } from '@/features/dashboard/useDashboardTheme'
 
+/** 验证导出的外观字段快照与编辑器字段、主题及背景定义一致。 */
 it('外观手册与编辑器共享字段定义', async () => {
   const path = join(
     process.cwd(),

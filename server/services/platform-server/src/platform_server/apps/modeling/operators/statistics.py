@@ -49,7 +49,7 @@ from platform_server.apps.modeling.operators.tabular import (
     finite,
 )
 
-DESCRIBE_KEYS = (
+DESCRIBE_KEYS = (  # 描述统计输出列名
     "column",
     "count",
     "missing",
@@ -61,10 +61,11 @@ DESCRIBE_KEYS = (
     "p75",
     "max",
 )
+# 相关分析输出列名
 CORRELATION_KEYS = ("left_column", "right_column", "correlation", "pairs")
-MAX_CORRELATION_COLUMNS = 32
-MIN_MATRIX_COLUMNS = 2
-DEFAULT_BOUNDARIES = (0.0, 10.0, 100.0)
+MAX_CORRELATION_COLUMNS = 32  # 相关分析最多允许列数
+MIN_MATRIX_COLUMNS = 2  # 生成相关矩阵所需最少列数
+DEFAULT_BOUNDARIES = (0.0, 10.0, 100.0)  # 默认分箱边界
 
 
 class DescribeStatsConfig(OperatorConfig):
@@ -84,17 +85,21 @@ class DescribeStatsConfig(OperatorConfig):
 
 @register_operator
 class DescribeStats(FrameOperator):
-    CODE = "describe_stats"
-    NAME = "描述统计"
+    """逐列计算常用描述统计量并输出汇总表。"""
+
+    CODE = "describe_stats"  # 算子标识
+    NAME = "描述统计"  # 算子名称
+    # 算子描述
     DESCRIPTION = (
         "逐列给出有效数、缺失数、均值、标准差和四分位；无有效观测的统计值为空"
     )
-    CATEGORY = "evaluate"
-    ICON = "table"
-    CONFIG_MODEL = DescribeStatsConfig
-    CHANGES_ROW_COUNT = True
+    CATEGORY = "evaluate"  # 算子分类
+    ICON = "table"  # 算子图标
+    CONFIG_MODEL = DescribeStatsConfig  # 配置模型
+    CHANGES_ROW_COUNT = True  # 标记是否改变行数
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """生成逐列描述统计结果帧。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = DescribeStatsConfig.model_validate(self.config.model_dump())
         keys = self.numeric_columns(
@@ -118,11 +123,12 @@ class DescribeStats(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明描述统计输出列清单。Args: config, inputs。"""
         del config, inputs
         return {"frame": DESCRIBE_KEYS}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """每列生成一行描述统计，不计入丢弃行，并直接附逐列统计表。"""
+        """生成描述统计规模、输出列与统计汇总表报告。"""
         frames = self.io_frames()
         if frames is None:
             return ()
@@ -169,6 +175,7 @@ class DescribeStats(FrameOperator):
 def _describe(
     key: str, values: list[float | None], ddof: str
 ) -> tuple[CellValue, ...]:
+    """计算单列的描述统计行数据。Args: key, values, ddof。"""
     present = sorted(value for value in values if value is not None)
     count = len(present)
     if not present:
@@ -211,6 +218,7 @@ def _describe(
 
 
 def _quantile(values: list[float], ratio: float) -> float | None:
+    """计算已排序数值序列的分位数。Args: values, ratio。"""
     position = (len(values) - 1) * ratio
     left = int(position)
     weight = position - left
@@ -242,15 +250,19 @@ class CorrelationConfig(OperatorConfig):
 
 @register_operator
 class Correlation(FrameOperator):
-    CODE = "correlation"
-    NAME = "相关分析"
+    """计算数值列间的成对相关系数与有效样本量。"""
+
+    CODE = "correlation"  # 算子标识
+    NAME = "相关分析"  # 算子名称
+    # 算子描述
     DESCRIPTION = "输出每对列的相关系数及真实有效样本量；相关不代表因果关系"
-    CATEGORY = "evaluate"
-    ICON = "table"
-    CONFIG_MODEL = CorrelationConfig
-    CHANGES_ROW_COUNT = True
+    CATEGORY = "evaluate"  # 算子分类
+    ICON = "table"  # 算子图标
+    CONFIG_MODEL = CorrelationConfig  # 配置模型
+    CHANGES_ROW_COUNT = True  # 标记是否改变行数
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """生成成对相关分析结果帧。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = CorrelationConfig.model_validate(self.config.model_dump())
         keys = self.numeric_columns(
@@ -279,11 +291,12 @@ class Correlation(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明相关分析输出列清单。Args: config, inputs。"""
         del config, inputs
         return {"frame": CORRELATION_KEYS}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """输出成对相关统计与矩阵图，不受 200 行预览截断影响。"""
+        """生成相关分析规模、矩阵与强相关排行报告。"""
         frames = self.io_frames()
         if frames is None:
             return ()
@@ -330,6 +343,7 @@ def _correlation_pair(
     values: dict[str, list[float | None]],
     config: CorrelationConfig,
 ) -> tuple[CellValue, ...]:
+    """计算一对列的相关系数与有效配对数。Args: left, right, values, config。"""
     pairs = [
         (first, second)
         for first, second in zip(values[left], values[right], strict=True)
@@ -345,6 +359,7 @@ def _correlation_pair(
 
 
 def _ranks(values: list[float]) -> list[float]:
+    """计算数值序列的平均秩次。Args: values。"""
     ranks = [0.0] * len(values)
     ordered = sorted(range(len(values)), key=lambda seat: values[seat])
     cursor = 0
@@ -362,6 +377,7 @@ def _ranks(values: list[float]) -> list[float]:
 
 
 def _centered(values: list[float]) -> list[float]:
+    """对数值序列做尺度归一与去均值处理。Args: values。"""
     scale = max(abs(value) for value in values)
     normalized = (
         [value / scale for value in values] if scale else [0.0] * len(values)
@@ -371,6 +387,7 @@ def _centered(values: list[float]) -> list[float]:
 
 
 def _pearson(first: list[float], second: list[float]) -> float | None:
+    """计算两组数值的皮尔逊相关系数。Args: first, second。"""
     left, right = _centered(first), _centered(second)
     divisor = math.sqrt(
         math.fsum(value * value for value in left)
@@ -411,6 +428,7 @@ class BinningConfig(OperatorConfig):
 
     @model_validator(mode="after")
     def ordered_boundaries(self) -> Self:
+        """校验分界点严格递增且无重复。"""
         if any(
             right <= left
             for left, right in zip(
@@ -423,15 +441,19 @@ class BinningConfig(OperatorConfig):
 
 @register_operator
 class Binning(FrameOperator):
-    CODE = "binning"
-    NAME = "固定边界分箱"
+    """按显式固定边界将数值列映射为箱号特征。"""
+
+    CODE = "binning"  # 算子标识
+    NAME = "固定边界分箱"  # 算子名称
+    # 算子描述
     DESCRIPTION = "使用显式边界生成数值箱号，不从测试数据学习阈值；空值保持为空"
-    CATEGORY = "feature"
-    ICON = "ruler"
-    CONFIG_MODEL = BinningConfig
-    ENABLED_IN_SERVING = True
+    CATEGORY = "feature"  # 算子分类
+    ICON = "ruler"  # 算子图标
+    CONFIG_MODEL = BinningConfig  # 配置模型
+    ENABLED_IN_SERVING = True  # 是否在推理链路启用
 
     def transform(self, inputs: dict[str, object]) -> Frame:
+        """生成并追加分箱特征列。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = BinningConfig.model_validate(self.config.model_dump())
         keys = self.numeric_columns(frame, config.columns)
@@ -465,6 +487,7 @@ class Binning(FrameOperator):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明分箱算子输出列清单。Args: config, inputs。"""
         parsed = BinningConfig.model_validate(config.model_dump())
         source = inputs.get("frame")
         return {
@@ -480,7 +503,7 @@ class Binning(FrameOperator):
 
 
 def _describe_fit_rows(after: Frame) -> list[dict[str, object]]:
-    """把描述统计输出帧转成标准 fits 表项；Args: after。"""
+    """将描述统计结果帧转换为表格展示行。Args: after。"""
     rows: list[dict[str, object]] = []
     for row in after.rows[:MAX_FIT_COLUMNS]:
         key = str(row[0]) if row[0] is not None else ""
@@ -505,7 +528,7 @@ def _describe_fit_rows(after: Frame) -> list[dict[str, object]]:
 
 
 def _correlation_matrix_block(after: Frame) -> ReportBlock | None:
-    """用载荷热力块直接呈现相关矩阵（最多 20×20）；Args: after。"""
+    """构造相关系数矩阵展示块。Args: after。"""
     columns: list[str] = []
     lookup: dict[tuple[str, str], float] = {}
     for row in after.rows:
@@ -543,7 +566,7 @@ def _correlation_matrix_block(after: Frame) -> ReportBlock | None:
 
 
 def _correlation_top_block(after: Frame) -> ReportBlock | None:
-    """按绝对相关度列出前 20 组非对角特征对；Args: after。"""
+    """构造强相关非对角特征对排行块。Args: after。"""
     pairs: list[tuple[float, str, float]] = []
     for row in after.rows:
         left, right, value = str(row[0]), str(row[1]), row[2]

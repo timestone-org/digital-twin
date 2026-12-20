@@ -1,41 +1,35 @@
-/**
- * @fileoverview 实时读数在表格里怎么显示。
- *
- * 读数保留未上报、取不到、陈旧和正常状态：
- * - **没收到过**：采集侧还没上报过它。空着，不写 0、不写「—」以外的任何值。
- * - **取不到**（`error`）：连原因一起摆出来。
- * - **陈旧**（`stale`）：保留最后读数及其采样时刻，显示陈旧徽标。
- * - **有值**（`ok`）：值与它的**采样时刻**一起摆出来。时刻不许用当前墙钟
- *   顶替——顶替之后每个点位都显示「刚刚」，而那一列正是判断现场还动不动的
- *   唯一依据（runtime-resilience §9）。
- * ⚠ 时刻旧不构成一档状态：订阅只在值变化时回调，一个一天变一次的点位按时刻
- *   判就会每天被标 23 小时，而它的值一直是对的。
- */
+/** @fileoverview 实时读数、采样时刻与质量状态的表格展示格式化。 */
 import type { DtIntent, PointQuality, PointSample } from '@dt/contracts'
 
+/** 表格中单条实时读数的展示信息。 */
 export interface SampleLook {
-  /** 值本身，带单位。 */
+  /** 含单位的读数文本。 */
   text: string
-  /** 状态标签；没有状态可说时为 null（正常现值）。 */
+  /** 异常或陈旧状态徽标；正常现值为 null。 */
   badge: string | null
   intent: DtIntent
-  /** 采样时刻的本地时间；没有就是空串。 */
+  /** 采样时刻本地时间字符串。 */
   at: string
-  /** 出错原因；没有就是 null。 */
+  /** 读取失败时的原因说明。 */
   reason: string | null
 }
 
+// 采样质量对应的展示文案
 const QUALITY_LABELS: Record<PointQuality, string> = {
   good: '',
   uncertain: '质量存疑',
   bad: '质量不可用',
 }
 
-/** 采样和归档记录的质量文案。 */
+/**
+ * 返回采样质量对应的中文标签。
+ * @param quality 采样质量枚举值
+ */
 export function qualityLabel(quality: PointQuality): string {
   return QUALITY_LABELS[quality] || '质量良好'
 }
 
+// 尚未收到上报时的默认展示对象
 const MISSING: SampleLook = {
   text: '—',
   badge: '未上报',
@@ -44,24 +38,22 @@ const MISSING: SampleLook = {
   reason: null,
 }
 
-/** 小数位数。现场的模拟量是 32 位浮点，原样显示会摆出一长串换算噪声。 */
-const DECIMALS = 2
+const DECIMALS = 2 // 浮点数展示小数位数
 
 /**
- * 数值转成能显示的一段。
- *
- * ⚠ 整数不补小数位：开关量、计数器、状态码都是整数点位，把它们写成 `1.00`
- * 会让人以为那是一个测量值。
- * ⚠ 非有限值原样透出：`toFixed` 会把 NaN 写成 `"NaN"` 而把 Infinity 写成
- * `"Infinity"`，两者都不该冒充成一个读数。
- * @param value 读数
+ * 将数值格式化为适合表格展示的字符串。
+ * @param value 数值读数
  */
 function numberText(value: number): string {
   if (!Number.isFinite(value) || Number.isInteger(value)) return String(value)
   return value.toFixed(DECIMALS)
 }
 
-/** 值转成能显示的一行。⚠ `0` / `false` / `''` 都是合法读数，不当成「没有值」。 */
+/**
+ * 将点位值与单位格式化为单行展示文本。
+ * @param value 原始读数
+ * @param unit 点位单位
+ */
 export function formatPointValue(
   value: unknown,
   unit: string | null | undefined,
@@ -81,10 +73,9 @@ export function formatPointValue(
 }
 
 /**
- * 采样时刻。⚠ 不是今天的要带上月日：订阅模式下稳定点位的时刻可能是几天前，
- * 只给时分秒会让它看着像刚刚采到的。
- * @param timestampMs 采样时刻
- * @param nowMs 现在
+ * 格式化采样时刻；跨日记录附带月日信息。
+ * @param timestampMs 采样时间戳（毫秒）
+ * @param nowMs 当前参考时间戳（毫秒）
  */
 function timeOf(timestampMs: number, nowMs: number): string {
   const at = new Date(timestampMs)
@@ -96,11 +87,11 @@ function timeOf(timestampMs: number, nowMs: number): string {
 }
 
 /**
- * 一条读数的长相。
- * @param sample 收到的读数；没收到过就是 undefined
+ * 计算单条实时读数在表格中的完整展示属性。
+ * @param sample 收到的实时采样；未上报时为 undefined
  * @param unit 点位单位
- * @param nowMs 现在，判断采样是不是今天的
- * @param isStreamStale 实时通道断开或该点缺少心跳
+ * @param nowMs 当前参考时间戳（毫秒）
+ * @param isStreamStale 通道是否已处于陈旧状态
  */
 export function formatSample(
   sample: PointSample | undefined,

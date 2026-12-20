@@ -1,4 +1,4 @@
-"""BUG-095/102/112 回归单测：补丁路径、外观与字段校验、布尔判等与非有限数。"""
+"""验证节点编辑补丁路径、外观与字段校验、布尔变更检测及非有限数拒绝契约。"""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ from platform_server.apps.dashboard.services.module_catalog import (
 
 
 def test_bug095_patch_config_accepts_hyphenated_data_card_part_keys() -> None:
-    """BUG-095: patch_config 接受 module_types.json 声明的连字符配置键。"""
+    """校验 patch_config 接受模块清单声明的连字符配置键。"""
     catalog = load_module_catalog()
     node_id = uuid.uuid4()
     updated, delta = apply_config_edit(
@@ -78,7 +78,10 @@ def test_bug102a_card_style_rejects_wrong_types_and_enum_values(
     set_config: dict[str, Any],
     patch_config: dict[str, Any],
 ) -> None:
-    """BUG-102(a): __cardStyle 按 ChromeKeyOut.type/values 校验值形状与枚举。"""
+    """校验外观配置拒绝非法值类型与未知枚举值。
+
+    Args: set_config, patch_config。
+    """
     catalog = load_module_catalog()
     module_type = catalog.modules[0].type
     edit = NodeEdit(
@@ -91,7 +94,7 @@ def test_bug102a_card_style_rejects_wrong_types_and_enum_values(
 
 
 def test_bug102a_card_style_accepts_valid_chrome_values() -> None:
-    """BUG-102(a): 合法的布尔、颜色、枚举、数值与 number3 外观值均放行。"""
+    """校验合法的布尔、颜色、枚举、数值与三元数值外观配置均放行。"""
     catalog = load_module_catalog()
     module_type = catalog.modules[0].type
     edit = NodeEdit(
@@ -113,7 +116,7 @@ def test_bug102a_card_style_accepts_valid_chrome_values() -> None:
 
 
 def test_bug102b_image_and_dashboard_ref_require_strings() -> None:
-    """BUG-102(b): image 与 dashboard-ref 字段拒绝非字符串输入。"""
+    """校验图片与大屏引用字段拒绝非字符串输入。"""
     catalog = load_module_catalog()
     node_id = uuid.uuid4()
     check_edit(
@@ -173,7 +176,10 @@ async def test_bug102c_bool_vs_int_config_change_marks_dirty_and_changed(
     initial: int,
     is_disabled: bool,
 ) -> None:
-    """BUG-102(c): 0->False / 1->True 修改必须计入 changed 并标脏 ORM 列。"""
+    """校验整数与布尔等值切换仍计入变更并标脏配置列。
+
+    Args: monkeypatch, initial, is_disabled。
+    """
     catalog = load_module_catalog()
     node_id = uuid.uuid4()
     dashboard_id = uuid.uuid4()
@@ -223,7 +229,10 @@ async def test_bug102c_bool_vs_int_config_change_marks_dirty_and_changed(
 def test_bug112_edit_batch_and_number_reject_non_finite_floats(
     raw_json: bytes,
 ) -> None:
-    """BUG-112: NodeEdit 入参与 _number 校验器均拒绝 NaN 与 ±Infinity。"""
+    """校验编辑批次入参与数值字段校验均拒绝非有限浮点数。
+
+    Args: raw_json。
+    """
     with pytest.raises(ValidationError):
         EditBatch.model_validate_json(raw_json)
 
@@ -232,6 +241,10 @@ def test_bug112_edit_batch_and_number_reject_non_finite_floats(
 
     @app.post("/edits")
     async def endpoint(batch: EditBatch) -> object:
+        """返回编辑批次条目数用于测试校验拦截。
+
+        Args: batch。
+        """
         return ok({"count": len(batch.edits)})
 
     response = TestClient(app, raise_server_exceptions=False).post(

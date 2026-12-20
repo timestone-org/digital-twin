@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 路由规则（闸 1）的管理面。改动即改变全系统鉴权矩阵。
- *
- * ⚠ 列表按**判定顺序**排（priority 降 → 模式长度降），因为「首条命中即终局」：
- * 命中但权限不足不会继续找更宽松的规则，所以顺序本身就是语义。
- * 因此这张表**一列都不可排序**——按别的列排会让人对着一份看不出判定结果的表
- * 做决定。⚠ 卡片视图按宽度铺成多列，位置本身表达不了判定序，
- * 该语义**全靠每张卡上的 `#n`**（`orderOf` 算的全局序，不是页内下标）。
- */
+/** @fileoverview 路由规则管理页面，支持规则筛选、查看、匹配测试与增删改启停操作。 */
 import { computed, onMounted, ref } from 'vue'
 import type { DtDataColumn, DtSelectOption, RouteRule } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -37,6 +29,7 @@ import RuleMatcher from './components/RuleMatcher.vue'
 import RulePattern from './components/RulePattern.vue'
 import RuleRowActions from './components/RuleRowActions.vue'
 
+// 表格与卡片视图列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'priority', label: '优先级', width: '5rem' },
   { key: 'method', label: '方法', width: '6rem', card: 'meta' },
@@ -52,6 +45,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// HTTP 方法筛选选项
 const METHOD_OPTIONS: readonly DtSelectOption[] = [
   { value: '', label: '全部方法' },
   { value: 'GET', label: 'GET' },
@@ -62,12 +56,14 @@ const METHOD_OPTIONS: readonly DtSelectOption[] = [
   { value: '*', label: '* (全部)' },
 ]
 
+// 启停状态筛选选项
 const STATUS_OPTIONS: readonly DtSelectOption[] = [
   { value: 'all', label: '全部状态' },
   { value: 'enabled', label: '已启用' },
   { value: 'disabled', label: '已停用' },
 ]
 
+// 规则来源筛选选项
 const ORIGIN_OPTIONS: readonly DtSelectOption[] = [
   { value: 'all', label: '全部来源' },
   { value: 'builtin', label: '内置规则' },
@@ -92,7 +88,6 @@ const hasAnyFilter = computed(
     hasPageFilters.value,
 )
 
-// ⚠ 搜不到与「一条规则都没有」是两回事：后者要引导去建，前者只该让人改词
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered: hasAnyFilter.value,
@@ -129,17 +124,26 @@ const filteredItems = computed(() => {
   })
 })
 
+/**
+ * 设置启停状态筛选条件并刷新列表。
+ * @param value 目标状态筛选值
+ */
 function setStatusFilter(value: string): void {
   if (value !== 'all' && value !== 'enabled' && value !== 'disabled') return
   statusFilter.value = value
   void list.reloadFromFirstPage()
 }
 
+/**
+ * 设置规则来源筛选条件。
+ * @param value 目标来源筛选值
+ */
 function setOriginFilter(value: string): void {
   if (value !== 'all' && value !== 'builtin' && value !== 'custom') return
   originFilter.value = value
 }
 
+/** 清空全部筛选条件并按需重新加载列表。 */
 function resetFilters(): void {
   const shouldReload =
     keyword.value.trim() !== '' || statusFilter.value !== 'all'
@@ -153,21 +157,34 @@ function resetFilters(): void {
 const editing = ref<RouteRule | null>(null)
 const formOpen = ref(false)
 
+/** 打开新增路由规则弹窗。 */
 function openCreate(): void {
   editing.value = null
   formOpen.value = true
 }
 
+/**
+ * 打开编辑指定路由规则的弹窗。
+ * @param rule 待编辑的路由规则
+ */
 function openEdit(rule: RouteRule): void {
   editing.value = rule
   formOpen.value = true
 }
 
+/**
+ * 显示操作成功提示并刷新规则列表。
+ * @param message 成功提示文案
+ */
 async function afterWrite(message: string): Promise<void> {
   toast.success(message)
   await list.reload()
 }
 
+/**
+ * 经用户确认后删除指定路由规则。
+ * @param rule 待删除的路由规则
+ */
 async function removeRule(rule: RouteRule): Promise<void> {
   const ok = await confirm.ask({
     title: '删除路由规则',
@@ -185,16 +202,19 @@ async function removeRule(rule: RouteRule): Promise<void> {
 }
 
 /**
- * 判定序 = 页偏移 + 页内下标。这是「第几个被检查」，不是「第几条生效规则」。
- * @param index 卡片在当前页里的下标
+ * 计算当前页指定规则在全局列表中的顺序号。
+ * @param index 当前页内的规则下标
  */
 function orderOf(index: number): number {
   const pager = list.pager.value
   return (pager.page - 1) * pager.size + index + 1
 }
 
+/**
+ * 经用户确认后切换指定路由规则的启用状态。
+ * @param rule 待切换状态的路由规则
+ */
 async function toggleEnabled(rule: RouteRule): Promise<void> {
-  // 启停一条规则就是改全系统的鉴权矩阵：两个方向都先问
   const ok = await confirm.ask({
     title: rule.is_enabled ? '停用规则' : '启用规则',
     message: `${rule.http_method} ${rule.path_pattern} 将${
@@ -220,10 +240,7 @@ onMounted(() => {
 <template>
   <AppShell title="路由规则" subtitle="网关访问控制规则 · 按匹配顺序排列">
     <template #actions>
-      <!-- 自成一组：顶栏的 gap 是给「操作区 ↔ 时钟」的，直接铺进去两颗钮会松得
-           看不出它们是一组 -->
       <div class="flex items-center gap-2">
-        <!-- 试算不改数据，故不套 PermGuard：能看这张表的人就该能试 -->
         <RuleMatcher />
         <PermGuard :codes="[PERMISSION_CODES.routeRuleManage]" explain>
           <DtButton
@@ -239,11 +256,7 @@ onMounted(() => {
       </div>
     </template>
 
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
-      <!-- 两种视图下都在：它说的是数据语义，不是卡片装饰 -->
-      <!-- ⚠ 措辞对两种视图都得成立：表格是自上而下，卡片按宽度铺成多列，
-           所以只说「按列表顺序」，具体第几个由卡上的 #n 讲 -->
       <DtNotice intent="info" icon="alert-circle">
         网关按列表顺序匹配已启用的规则。首条匹配规则决定访问权限，即使权限不足，也不会继续匹配后续规则。
       </DtNotice>
@@ -343,7 +356,6 @@ onMounted(() => {
 
         <template #cell-pattern="{ row }">
           <RulePattern class="block" :rule="row" />
-          <!-- 表格行的次要行可以消失；卡片那边补 `—` 是为了每张卡等高 -->
           <p
             v-if="row.description"
             class="m-0 mt-1 line-clamp-2 text-2xs text-text-disabled"

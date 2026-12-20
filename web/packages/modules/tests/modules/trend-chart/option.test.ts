@@ -1,6 +1,6 @@
 /**
- * @fileoverview 趋势图配置与 ECharts 服务端渲染的契约测试。
- * 数据和图例约定见 docs/MODULE_TREND_CHART_DESIGN.md。
+ * @fileoverview 验证趋势图配置构建与 ECharts 服务端渲染契约，包括绘图区与坐标轴、
+ * 图例状态、画法与配色、双轴与参考线、提示框与缩放条及实际 SVG 渲染结果。
  */
 import { LineChart } from 'echarts/charts'
 import {
@@ -34,6 +34,7 @@ import {
 import { bottomBand } from '../../../src/shared/chart/chartKit'
 import type { ChartTheme } from '../../../src/shared/chart/theme'
 
+// 测试用图表主题
 const THEME: ChartTheme = {
   palette: ['tone-a', 'tone-b', 'tone-c'],
   text: 'tone-text',
@@ -46,34 +47,56 @@ const THEME: ChartTheme = {
   tooltipBorder: 'tone-border',
 }
 
-const VARS: Record<string, string> = { '--brand': '#336699' }
+const VARS: Record<string, string> = { '--brand': '#336699' } // 测试用 CSS 变量映射
 
+/**
+ * 解析测试用 CSS 变量名。
+ * @param name CSS 变量名
+ */
 function resolve(name: string): string {
   return VARS[name] ?? ''
 }
 
+/**
+ * 将未知值收窄为普通对象记录。
+ * @param value 待转换的输入值
+ */
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
 }
 
+/**
+ * 将未知值收窄为数组。
+ * @param value 待转换的输入值
+ */
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
+/**
+ * 调用图表格式化函数并返回字符串结果。
+ * @param raw 待调用的格式化函数
+ * @param params 传给格式化函数的参数
+ */
 function call(raw: unknown, params: unknown): string {
   return typeof raw === 'function'
     ? String((raw as (input: unknown) => unknown)(params))
     : ''
 }
 
+// 双系列测试配置
 const TWO = [
   { name: '进水', unit: '℃' },
   { name: '回水', unit: '℃' },
 ]
 
-/** 一条序列的原始点，时刻按分钟递增。 */
+/**
+ * 生成按分钟递增的序列原始点。
+ * @param start 起始时间戳毫秒数
+ * @param values 各采样点数值
+ */
 function points(
   start: number,
   ...values: number[]
@@ -81,6 +104,12 @@ function points(
   return values.map((v, index) => ({ t: start + index * 60_000, v }))
 }
 
+/**
+ * 构建指定配置与槽位状态的系列视图列表。
+ * @param config 趋势图配置对象
+ * @param rows 各系列原始行数据
+ * @param states 各系列槽位状态列表
+ */
 function viewsOf(
   config: Record<string, unknown>,
   rows: readonly unknown[],
@@ -93,6 +122,11 @@ function viewsOf(
   return buildSeriesViews({ config, rows, slots })
 }
 
+/**
+ * 构建趋势图的图表配置对象。
+ * @param config 趋势图配置对象
+ * @param views 归一化后的系列视图列表
+ */
 function optionOf(
   config: Record<string, unknown>,
   views: readonly SeriesView[],
@@ -100,6 +134,11 @@ function optionOf(
   return asRecord(buildTrendOption(config, views, THEME, resolve))
 }
 
+/**
+ * 读取图表配置中指定下标的系列对象。
+ * @param option 图表配置对象
+ * @param index 系列下标
+ */
 function seriesAt(
   option: Record<string, unknown>,
   index: number,
@@ -107,13 +146,16 @@ function seriesAt(
   return asRecord(asArray(option.series)[index])
 }
 
-const BASE = { [SERIES_ITEMS_KEY]: TWO }
+const BASE = { [SERIES_ITEMS_KEY]: TWO } // 基础趋势图配置
+// 基础双系列测试行数据
 const ROWS = [
   { series: 3, seriesPoints: points(1_700_000_000_000, 1, 2, 3) },
   { series: 6, seriesPoints: points(1_700_000_000_000, 4, 5, 6) },
 ]
 
+/** 验证趋势图绘图区字号、网格与边界配置。 */
 describe('绘图区', () => {
+  /** 验证各字号配置分别应用到坐标轴、图例、提示框与标签。 */
   it('字体设置应用到轴、图例、提示和数据标签', () => {
     const config = {
       ...BASE,
@@ -134,12 +176,14 @@ describe('绘图区', () => {
     expect(asRecord(seriesAt(option, 0).label).fontSize).toBe(13)
   })
 
+  /** 验证时间轴隐藏重叠标签并使用配置的分段数。 */
   it('窄幅时间轴收起重叠标签并采用配置的分段密度', () => {
     const axis = asRecord(optionOf({ ...BASE, timeSplits: 4 }, []).xAxis)
     expect(axis.splitNumber).toBe(4)
     expect(asRecord(axis.axisLabel).hideOverlap).toBe(true)
   })
 
+  /** 验证时间网格默认关闭并在开启时应用主题分隔线。 */
   it('时间网格默认关闭，开启时使用主题分隔线', () => {
     const defaults = optionOf(BASE, [])
     const enabled = optionOf({ ...BASE, showTimeGrid: true }, [])
@@ -154,6 +198,7 @@ describe('绘图区', () => {
     )
   })
 
+  /** 验证绘图区采用外边界收容配置。 */
   it('刻度文字用 echarts 6 的那一对键收进绘图区，不写作废了的 containLabel', () => {
     const grid = asRecord(optionOf(BASE, []).grid)
 
@@ -163,7 +208,9 @@ describe('绘图区', () => {
   })
 })
 
+/** 验证时间轴类型、刻度格式、留白与轴名。 */
 describe('时间轴', () => {
+  /** 验证横轴使用时间轴并保持时间戳与数值对。 */
   it('是时间轴而不是类目轴，两条窗口不同的系列才对得齐', () => {
     const option = optionOf(BASE, viewsOf(BASE, ROWS))
 
@@ -175,6 +222,7 @@ describe('时间轴', () => {
     ])
   })
 
+  /** 验证时间刻度格式化按时间跨度区分四档输出。 */
   it('刻度按实际跨度分四档写法', () => {
     const at = Date.UTC(2026, 1, 3, 4, 5, 6)
     const local = new Date(at)
@@ -192,6 +240,7 @@ describe('时间轴', () => {
     )
   })
 
+  /** 验证时间轴两端留白以百分比区间形式输出。 */
   it('两端留白收的是一对百分比串，收布尔会被静默忽略', () => {
     expect(asRecord(optionOf(BASE, []).xAxis).boundaryGap).toEqual([0, 0])
     expect(
@@ -199,6 +248,7 @@ describe('时间轴', () => {
     ).toEqual(['2%', '2%'])
   })
 
+  /** 验证轴名留空时省略轴名属性。 */
   it('轴名留空时整个键都不写，不摆一个空名字', () => {
     const named = optionOf({ ...BASE, xAxisName: ' 时间 ' }, [])
 
@@ -207,7 +257,9 @@ describe('时间轴', () => {
   })
 })
 
+/** 验证逐条系列状态在图例与系列配置中的呈现。 */
 describe('逐条状态落在图例上', () => {
+  /** 验证无数据的异常系列仍保留在配置中且数据为空。 */
   it('没数的那几条照常进 option、data 给空数组', () => {
     const views = viewsOf(BASE, ROWS, ['ok', 'error'])
     const option = optionOf({ ...BASE, showLegend: true }, views)
@@ -219,6 +271,7 @@ describe('逐条状态落在图例上', () => {
     expect(seriesAt(option, 1).data).toEqual([])
   })
 
+  /** 验证图例项名称与系列名称逐一对应。 */
   it('图例上每一个名字都与某条 series 的 name 逐字相同', () => {
     const views = viewsOf(BASE, ROWS, ['ok', 'pending'])
     const option = optionOf({ ...BASE, showLegend: true }, views)
@@ -229,6 +282,7 @@ describe('逐条状态落在图例上', () => {
     ).toEqual(names)
   })
 
+  /** 验证异常系列的图例文字与图标使用次要灰态配色。 */
   it('取不到的那一条图例文字置灰，图例本身缺省开着', () => {
     const views = viewsOf(BASE, ROWS, ['ok', 'error'])
     const legend = asRecord(optionOf(BASE, views).legend)
@@ -239,6 +293,7 @@ describe('逐条状态落在图例上', () => {
     expect(asRecord(items[1]?.itemStyle).color).toBe('tone-muted')
   })
 
+  /** 验证关闭图例时仅输出隐藏标记。 */
   it('关掉图例就只剩一个 show:false，不留半份数据', () => {
     expect(optionOf({ ...BASE, showLegend: false }, []).legend).toEqual({
       show: false,
@@ -246,7 +301,9 @@ describe('逐条状态落在图例上', () => {
   })
 })
 
+/** 验证曲线画法、错时堆叠降级、面积填充与系列配色。 */
 describe('画法与配色', () => {
+  /** 验证各曲线样式分别控制平滑、阶梯与堆叠属性。 */
   it('五档画法各自只改折线本身的形状', () => {
     const views = viewsOf(BASE, ROWS)
 
@@ -263,6 +320,7 @@ describe('画法与配色', () => {
     expect('stack' in seriesAt(optionOf(BASE, views), 0)).toBe(false)
   })
 
+  /** 验证时间轴不对齐时取消堆叠并返回警告说明。 */
   it('时间戳不完全对齐时保留原曲线并停用堆叠', () => {
     const start = 1_700_000_000_000
     const config = { ...BASE, chartStyle: 'stackedArea' }
@@ -287,6 +345,7 @@ describe('画法与配色', () => {
     )
   })
 
+  /** 验证完全交错的时间戳序列保持各自点数且不堆叠。 */
   it('完全交错的多系列不扩成时间戳笛卡尔积', () => {
     const start = 1_700_000_000_000
     const config = { ...BASE, chartStyle: 'stackedArea' }
@@ -301,6 +360,7 @@ describe('画法与配色', () => {
     expect('stack' in seriesAt(option, 1)).toBe(false)
   })
 
+  /** 验证空数据系列不影响其余对齐系列的堆叠渲染。 */
   it('窗内无点的系列不应让其余对齐曲线退出堆叠', () => {
     const start = 1_700_000_000_000
     const config = {
@@ -320,8 +380,14 @@ describe('画法与配色', () => {
     expect(stackWarningOf(config, views)).toBe('')
   })
 
+  /** 验证面积平滑选项仅对面积类样式生效。 */
   it('面积曲线可选平滑，切回折线或阶梯时保留对应几何', () => {
     const views = viewsOf(BASE, ROWS)
+    /**
+     * 读取指定图表样式与平滑开关下的首条系列平滑配置。
+     * @param chartStyle 图表样式名称
+     * @param areaSmooth 面积平滑开关
+     */
     const smooth = (chartStyle: string, areaSmooth?: boolean) =>
       seriesAt(optionOf({ ...BASE, chartStyle, areaSmooth }, views), 0).smooth
 
@@ -332,6 +398,7 @@ describe('画法与配色', () => {
     expect(smooth('step', true)).toBe(false)
   })
 
+  /** 验证面积填充属性仅在面积类样式下生成。 */
   it('面积填充只在带面积的两档上出现，其余档整个键都不写', () => {
     const views = viewsOf(BASE, ROWS)
 
@@ -343,6 +410,7 @@ describe('画法与配色', () => {
     ).toBe(0.18)
   })
 
+  /** 验证渐变末端色优先使用显式配置，留空时派生透明色。 */
   it('渐变末端色填了就用它，留空由主色派生同色渐隐', () => {
     const views = viewsOf(
       { ...BASE, [SERIES_ITEMS_KEY]: [{ color: 'var(--brand)' }] },
@@ -373,6 +441,7 @@ describe('画法与配色', () => {
     expect(asRecord(asArray(explicit.colorStops)[1]).color).toBe('#336699')
   })
 
+  /** 验证无可用颜色时省略颜色属性。 */
   it('取不到颜色时省掉那个键，绝不写 color 空串', () => {
     const bare: ChartTheme = { ...THEME, palette: [] }
     const views = viewsOf(BASE, ROWS)
@@ -390,6 +459,7 @@ describe('画法与配色', () => {
     expect('color' in asRecord(series.areaStyle)).toBe(false)
   })
 
+  /** 验证自定义固定色优先于主题色板且色板按配置顺序分配。 */
   it('逐条固定色压过色板，色板按文档序取而不是按第几条画得出来', () => {
     const config = {
       [SERIES_ITEMS_KEY]: [
@@ -405,6 +475,7 @@ describe('画法与配色', () => {
   })
 })
 
+/** 验证双轴分配与参考线配置。 */
 describe('双轴与参考线', () => {
   const config = {
     [SERIES_ITEMS_KEY]: [
@@ -414,6 +485,7 @@ describe('双轴与参考线', () => {
     refLines: [{ value: 80, label: '上限' }],
   }
 
+  /** 验证副轴依据系列所属轴自动启用。 */
   it('副轴由系列所属轴自动推导，不受遗留 dualAxis 值影响', () => {
     const legacyFalse = { ...config, dualAxis: false }
     const withRight = optionOf(legacyFalse, viewsOf(legacyFalse, ROWS))
@@ -430,6 +502,7 @@ describe('双轴与参考线', () => {
     ).toHaveLength(1)
   })
 
+  /** 验证左右轴系列正确绑定坐标轴且右轴隐藏分隔线。 */
   it('存在右轴系列时逐条挂对轴，右轴不再画一遍分隔线', () => {
     const option = optionOf(config, viewsOf(config, ROWS))
 
@@ -441,7 +514,7 @@ describe('双轴与参考线', () => {
     })
   })
 
-  // ⚠ echarts 只按系列数据算轴范围，参考线在数据范围外就落到绘图区外面去了
+  /** 验证参考线数值纳入对应坐标轴范围。 */
   it('参考线的值并进挂线那根轴的范围，数据够不着阈值时线也看得见', () => {
     const option = optionOf(config, viewsOf(config, ROWS))
     const axes = asArray(option.yAxis).map(asRecord)
@@ -451,12 +524,14 @@ describe('双轴与参考线', () => {
     expect(axes[1]?.dataMax).toBeUndefined()
   })
 
+  /** 验证未配置参考线时不设置额外轴范围。 */
   it('没配参考线时不写数据范围', () => {
     const option = optionOf(BASE, viewsOf(BASE, ROWS))
 
     expect(asRecord(asArray(option.yAxis)[0]).dataMax).toBeUndefined()
   })
 
+  /** 验证参考线仅挂载在单个左轴系列上。 */
   it('参考线只挂一条 series，且挂在左轴那一条上', () => {
     const option = optionOf(config, viewsOf(config, ROWS))
 
@@ -468,6 +543,7 @@ describe('双轴与参考线', () => {
     ).toEqual([80])
   })
 
+  /** 验证缺少左轴系列时参考线的回退挂载目标。 */
   it('一条左轴系列都没有时退到第一条画得出来的，都画不出来就不挂', () => {
     const rightOnly = viewsOf(
       { ...config, [SERIES_ITEMS_KEY]: [{ name: '甲', axis: 'right' }] },
@@ -480,6 +556,7 @@ describe('双轴与参考线', () => {
     )
   })
 
+  /** 验证非法参考值被过滤，合法参考线保留颜色与字号。 */
   it('参考值不是数的那几行整行丢掉，颜色与字号照收', () => {
     const withRefs = {
       ...BASE,
@@ -505,7 +582,9 @@ describe('双轴与参考线', () => {
   })
 })
 
+/** 验证提示框、数值标签、缩放条、图例位置与点击取值。 */
 describe('提示框、标签与缩放条', () => {
+  /** 验证提示框转义系列名并包含完整时间。 */
   it('提示框逐段转义，抬头是精确到秒的时刻', () => {
     const config = {
       ...BASE,
@@ -524,12 +603,14 @@ describe('提示框、标签与缩放条', () => {
     expect(call(formatter, [{ seriesIndex: 0, value: 'x' }])).toBe('')
   })
 
+  /** 验证关闭提示框时仅输出隐藏标记。 */
   it('关掉提示框只剩一个 show:false', () => {
     expect(optionOf({ ...BASE, showTooltip: false }, []).tooltip).toEqual({
       show: false,
     })
   })
 
+  /** 验证数值标签与数据点的开关及格式。 */
   it('数值标签缺省关着；开了走这一条自己的单位，且不转义', () => {
     const config = {
       ...BASE,
@@ -548,6 +629,7 @@ describe('提示框、标签与缩放条', () => {
     expect(call(label.formatter, { value: [1, 'x'] })).toBe('')
   })
 
+  /** 验证启用缩放条时生成控件并为底部留出空间。 */
   it('缩放条按开关出现，出现时给底部让位', () => {
     const zoomed = optionOf({ ...BASE, showDataZoom: true }, [])
 
@@ -563,8 +645,8 @@ describe('提示框、标签与缩放条', () => {
     expect('dataZoom' in optionOf(BASE, [])).toBe(false)
   })
 
+  /** 验证底部图例开启时缩放条位于图例上方。 */
   it('滑块摞在图例之上：两者都锚在画布底，不错开就横穿图例的字', () => {
-    // ⚠ 落位钉的是共用那一份，真渲染量在 tests/shared/chart/bottomBandSsr.spec.ts
     const band = bottomBand({ legend: true, legendFontSize: 11 })
     const zoomed = optionOf({ ...BASE, showDataZoom: true }, [])
 
@@ -573,6 +655,7 @@ describe('提示框、标签与缩放条', () => {
     expect(band.zoom).toBeGreaterThan(4)
   })
 
+  /** 验证关闭图例时缩放条贴底且减少底部留白。 */
   it('关掉图例时滑块回到贴底，绘图区少让一条带子', () => {
     const bare = optionOf(
       { ...BASE, showDataZoom: true, showLegend: false },
@@ -583,6 +666,7 @@ describe('提示框、标签与缩放条', () => {
     expect(asRecord(bare.grid).bottom).toBe(34)
   })
 
+  /** 验证缺省与非法图例位置均使用底部布局。 */
   it('旧配置与显式底部图例使用相同留白', () => {
     const legacy = optionOf(BASE, [])
     const bottom = optionOf({ ...BASE, legendPosition: 'bottom' }, [])
@@ -595,6 +679,7 @@ describe('提示框、标签与缩放条', () => {
     }
   })
 
+  /** 验证顶部图例按字号留出顶部空间并释放底部给缩放条。 */
   it('顶部图例按字号留位并释放底部给缩放条', () => {
     const top = { ...BASE, legendPosition: 'top' }
     const defaultFont = optionOf(top, [])
@@ -616,6 +701,7 @@ describe('提示框、标签与缩放条', () => {
     expect(hidden.grid).toMatchObject({ top: 16, bottom: 34 })
   })
 
+  /** 验证点击系列时返回配置原始名称而非去重名。 */
   it('点某一条线上抛配置里写的名称，不是带去重后缀的图例名', () => {
     const config = { [SERIES_ITEMS_KEY]: [{ name: '甲' }, { name: '甲' }] }
     const views = viewsOf(config, ROWS)
@@ -625,11 +711,7 @@ describe('提示框、标签与缩放条', () => {
   })
 })
 
-/**
- * ⚠ 这一组是前面全部 option 断言都抓不到的那一类：option 完全合法、形状也对，
- * 但交给真 echarts 之后那几条图例根本不会被创建。图例只认「名字等于某条 series 的
- * name」或「名字在该 series 的原始 data 里」这两条路径。
- */
+/** 验证图表配置在真实渲染引擎中的 SVG 与图例输出。 */
 describe('真 echarts 画出来的样子', () => {
   echarts.use([
     LineChart,
@@ -641,7 +723,10 @@ describe('真 echarts 画出来的样子', () => {
     SVGRenderer,
   ])
 
-  /** 拿真 echarts 跑一次 SSR，回这一帧的 SVG。 */
+  /**
+   * 使用服务端 SVG 渲染模式生成图表 SVG 字符串。
+   * @param option 图表配置对象
+   */
   function renderSvg(option: Record<string, unknown>): string {
     const chart = echarts.init(null, null, {
       renderer: 'svg',
@@ -655,6 +740,7 @@ describe('真 echarts 画出来的样子', () => {
     return svg
   }
 
+  /** 验证大字号顶部图例在开启缩放条时完整位于绘图区上方。 */
   it('大字号顶部图例在启用缩放条时也完整落在绘图区上方', () => {
     const config = {
       ...BASE,
@@ -679,6 +765,7 @@ describe('真 echarts 画出来的样子', () => {
     }
   })
 
+  /** 验证存在错时告警时顶部图例翻页按钮避开告警按钮。 */
   it('时间轴错开的顶部图例在告警按钮左侧保留翻页空间', () => {
     const width = 240
     const pageIconColor = '#123abc'
@@ -691,6 +778,10 @@ describe('真 echarts 画出来的样子', () => {
         name: `${name}机组历史测点趋势`,
       })),
     }
+    /**
+     * 按指定时间步长构造多系列错时视图。
+     * @param step 相邻系列的时间偏移毫秒数
+     */
     const views = (step: number) =>
       viewsOf(
         config,
@@ -708,6 +799,10 @@ describe('真 echarts 画出来的样子', () => {
     onTestFinished(() => chart.dispose())
     const aligned = views(0)
     const unaligned = views(60_000)
+    /**
+     * 渲染图表并计算图例下一页按钮的右边界坐标。
+     * @param option 图表配置对象
+     */
     const pagerRight = (option: Record<string, unknown>) => {
       chart.setOption(
         { ...option, legend: { ...asRecord(option.legend), pageIconColor } },
@@ -736,6 +831,7 @@ describe('真 echarts 画出来的样子', () => {
     expect(asRecord(bottom.legend)).not.toHaveProperty('right')
   })
 
+  /** 验证等待态与异常态系列的图例名称正确渲染。 */
   it('等首帧与取不到的那两条，名字真的画在了图例上', () => {
     const config = {
       [SERIES_ITEMS_KEY]: [
@@ -757,6 +853,7 @@ describe('真 echarts 画出来的样子', () => {
     expect(svg).toContain('排气（读取失败）')
   })
 
+  /** 验证剔除缺失系列后对应图例不渲染并产生告警。 */
   it('把没数的那几条从 option 里剔掉，图例上就一个字都没有了', () => {
     const config = {
       [SERIES_ITEMS_KEY]: [{ name: '进水' }, { name: '回水' }],

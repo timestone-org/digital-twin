@@ -6,6 +6,11 @@ import { useAuthStore } from '@/stores/auth'
 import { predictionModeLabel } from '@/features/hvac/modelView'
 defineProps<{ models: readonly AcModel[] }>()
 const auth = useAuthStore()
+/**
+ * 生成预测配置详情页的路由目标。
+ * @param id 预测配置标识
+ * @param target 目标标签页名称
+ */
 function detail(id: string, target: string) {
   return { path: '/hvac/models/' + id, query: { from: 'studio', tab: target } }
 }

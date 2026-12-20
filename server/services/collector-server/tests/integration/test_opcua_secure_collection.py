@@ -40,7 +40,7 @@ from collector_server.apps.collect.runtime.sink import ValueBuffer
 from collector_server.settings import Settings
 from collectwire.opcua import CertificateDiscoveryIn, ClientCertificateIssue
 
-# ⚠ 在子进程初始化标准地址空间，隔离 asyncua 生成代码的分支追踪。
+# 本地测试用加密 OPC UA 服务启动脚本
 SERVER = """
 import asyncio
 import sys
@@ -106,11 +106,17 @@ asyncio.run(main())
 
 @dataclass(frozen=True)
 class SecureEndpoint:
+    """封装本地加密测试端点的地址、目录与证书指纹。"""
+
     url: str
     pki: Path
     fingerprint: str
 
     def connection(self, **options: str) -> DriverConnection:
+        """构造启用加密模式的驱动连接配置。
+
+        Args: **options。
+        """
         return DriverConnection(
             endpoint=self.url,
             options={
@@ -123,6 +129,10 @@ class SecureEndpoint:
 
 
 def _identity(name: str, path: Path, *uris: str) -> bytes:
+    """生成并保存测试用自签名证书与私钥。
+
+    Args: name, path, *uris。
+    """
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
     now = datetime.now(UTC)
@@ -165,6 +175,10 @@ def _identity(name: str, path: Path, *uris: str) -> bytes:
 def test_server_certificate_requires_one_application_uri(
     tmp_path: Path, uris: tuple[str, ...]
 ) -> None:
+    """验证服务端证书必须包含唯一的 Application URI。
+
+    Args: tmp_path, uris。
+    """
     certificate = _identity("server", tmp_path, *uris)
     for advertised_uri in (None, "urn:test:aveva"):
         with pytest.raises(
@@ -179,6 +193,10 @@ def test_server_certificate_requires_one_application_uri(
 async def secure_endpoint(
     tmp_path: Path, unused_tcp_port: int
 ) -> AsyncIterator[SecureEndpoint]:
+    """启动要求双向证书信任的本地加密 OPC UA 测试服务。
+
+    Args: tmp_path, unused_tcp_port。
+    """
     _identity("client", tmp_path, "urn:test:collector")
     certificate = _identity("server", tmp_path, "urn:test:aveva")
     fingerprint = sha256(certificate).hexdigest()
@@ -214,6 +232,10 @@ async def secure_endpoint(
 async def test_secure_anonymous_collection_reconnects_and_reads(
     secure_endpoint: SecureEndpoint,
 ) -> None:
+    """验证加密匿名采集可重连并持续读取与订阅点位。
+
+    Args: secure_endpoint。
+    """
     driver = create_driver(
         "opcua", secure_endpoint.connection(), opcua_pki_dir=secure_endpoint.pki
     )
@@ -235,6 +257,10 @@ async def test_secure_anonymous_collection_reconnects_and_reads(
 async def test_secure_collection_requires_a_matching_local_certificate(
     secure_endpoint: SecureEndpoint,
 ) -> None:
+    """验证加密采集要求本地可信服务端证书存在且指纹一致。
+
+    Args: secure_endpoint。
+    """
     fingerprint = "0" * 64
     driver = create_driver(
         "opcua",
@@ -255,6 +281,10 @@ async def test_secure_collection_requires_a_matching_local_certificate(
 async def test_secure_collection_rejects_a_different_peer_certificate(
     secure_endpoint: SecureEndpoint,
 ) -> None:
+    """验证对端服务端证书与固定指纹不匹配时连接失败。
+
+    Args: secure_endpoint。
+    """
     another = _identity("other", secure_endpoint.pki, "urn:test:aveva")
     fingerprint = sha256(another).hexdigest()
     (secure_endpoint.pki / "trusted" / f"{fingerprint}.der").write_bytes(
@@ -265,7 +295,6 @@ async def test_secure_collection_rejects_a_different_peer_certificate(
         secure_endpoint.connection(server_certificate_sha256=fingerprint),
         opcua_pki_dir=secure_endpoint.pki,
     )
-    # ⚠ 该测试端点无法解开加密报文时会丢弃它，客户端最终超时。
     with pytest.raises(TimeoutError):
         await driver.connect()
 
@@ -281,6 +310,10 @@ async def test_secure_collection_rejects_a_different_peer_certificate(
 async def test_secure_collection_requires_anonymous_and_explicit_trust(
     fingerprint: str, username: str | None, message: str
 ) -> None:
+    """验证加密采集拒绝缺失指纹、非匿名身份或未配置证书目录。
+
+    Args: fingerprint, username, message。
+    """
     driver = create_driver(
         "opcua",
         DriverConnection(
@@ -300,6 +333,10 @@ async def test_secure_collection_requires_anonymous_and_explicit_trust(
 async def test_secure_collection_checks_the_endpoint_hostname(
     secure_endpoint: SecureEndpoint,
 ) -> None:
+    """验证加密采集会校验端点主机名与服务端证书匹配。
+
+    Args: secure_endpoint。
+    """
     connection = replace(
         secure_endpoint.connection(),
         endpoint=secure_endpoint.url.replace("127.0.0.1", "other.example"),
@@ -316,6 +353,10 @@ async def test_secure_collection_checks_the_endpoint_hostname(
 def test_secure_pki_configuration_accepts_empty_or_valid_identity(
     settings: Settings, tmp_path: Path
 ) -> None:
+    """验证证书目录配置仅接受空值或配对有效的客户端身份。
+
+    Args: settings, tmp_path。
+    """
     values = settings.model_dump()
     assert (
         Settings.model_validate({**values, "opcua_pki_dir": ""}).opcua_pki_dir
@@ -341,6 +382,10 @@ def test_secure_pki_configuration_accepts_empty_or_valid_identity(
 async def test_discovered_certificate_enables_secure_connection(
     secure_endpoint: SecureEndpoint,
 ) -> None:
+    """验证发现的服务端证书经下发确认后可建立加密连接。
+
+    Args: secure_endpoint。
+    """
     preview = await discover_certificate(
         CertificateDiscoveryIn(endpoint=secure_endpoint.url)
     )
@@ -348,7 +393,6 @@ async def test_discovered_certificate_enables_secure_connection(
     assert preview.application_uri == "urn:test:aveva"
     assert not (secure_endpoint.pki / "client-connected").exists()
 
-    # 模拟只有客户端证书的采集器，所确认的服务端证书随计划下发。
     (secure_endpoint.pki / "trusted" / f"{preview.sha256}.der").unlink()
     driver = create_driver(
         "opcua",
@@ -381,6 +425,10 @@ async def test_discovered_certificate_enables_secure_connection(
 async def test_encrypted_handshake_presents_and_reuses_generated_identity(
     secure_endpoint: SecureEndpoint, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证加密握手会使用并复用显式签发的客户端证书。
+
+    Args: secure_endpoint, monkeypatch。
+    """
     root = secure_endpoint.pki
     monkeypatch.setenv("HOME", str(root))
     monkeypatch.setenv("USERPROFILE", str(root))
@@ -413,7 +461,6 @@ async def test_encrypted_handshake_presents_and_reuses_generated_identity(
     assert "PRIVATE KEY" not in str(error.value)
     assert not (root / "client-connected").exists()
 
-    # 现场管理员核验指纹后，服务端信任首次握手收到的证书。
     (root / "client.der").write_bytes(received)
     restarted = create_driver("opcua", connection)
     restarted.load_points([PointSpec("value", "ns=2;s=value", 1000)])
@@ -427,6 +474,10 @@ async def test_encrypted_handshake_presents_and_reuses_generated_identity(
 
 
 def _trust_initial_client(directory: Path, trusted: Path) -> bytes:
+    """签发初始客户端证书并写入服务端信任路径。
+
+    Args: directory, trusted。
+    """
     directory.mkdir()
     old = issue_client_certificate(
         directory,
@@ -443,6 +494,10 @@ def _trust_initial_client(directory: Path, trusted: Path) -> bytes:
 async def test_rotation_preserves_session_but_requires_new_server_trust(
     secure_endpoint: SecureEndpoint,
 ) -> None:
+    """验证证书轮换不影响当前会话但重连需服务端重新信任新证书。
+
+    Args: secure_endpoint。
+    """
     root = secure_endpoint.pki
     directory = root / "rotating"
     trusted = root / "client.der"
@@ -492,6 +547,10 @@ async def test_rotation_preserves_session_but_requires_new_server_trust(
 async def test_manually_pinned_server_gets_explicitly_issued_client_certificate(
     secure_endpoint: SecureEndpoint,
 ) -> None:
+    """验证手动固定服务端证书时会携带显式签发的客户端证书握手。
+
+    Args: secure_endpoint。
+    """
     root = secure_endpoint.pki
     directory = root / "collector"
     trusted = directory / "trusted"
@@ -521,6 +580,10 @@ async def test_manually_pinned_server_gets_explicitly_issued_client_certificate(
 async def test_unverified_server_does_not_create_client_identity(
     secure_endpoint: SecureEndpoint,
 ) -> None:
+    """验证服务端指纹校验失败时不会生成客户端身份文件。
+
+    Args: secure_endpoint。
+    """
     directory = secure_endpoint.pki / "empty"
     directory.mkdir()
     preview = await discover_certificate(

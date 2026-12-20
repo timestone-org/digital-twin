@@ -1,4 +1,4 @@
-"""Redis Stream 的 pending 续期必须保 owner，接管后旧 owner 不能抢回。"""
+"""验证 Redis Stream 消费组续期、接管、确认与删除的所有权契约。"""
 
 import asyncio
 import uuid
@@ -9,6 +9,10 @@ from lib.stream import RedisStream, StreamGroup
 
 
 async def test_touch_never_takes_ownership_back(redis_url: str) -> None:
+    """验证消息被接管后旧消费者不能通过续期或确认抢回所有权。
+
+    Args: redis_url。
+    """
     stream_name = f"lib-test:stream:{uuid.uuid4()}"
     first = StreamGroup(stream_name, "workers", "first")
     second = StreamGroup(stream_name, "workers", "second")
@@ -34,7 +38,10 @@ async def test_touch_never_takes_ownership_back(redis_url: str) -> None:
 async def test_claim_scan_reaches_stale_entries_behind_a_live_prefix(
     redis_url: str,
 ) -> None:
-    """COUNT=1 只扫十条；游标不前进时第十一条会永久饥饿。"""
+    """验证接管扫描游标会跨过活跃前缀触达后续超时条目。
+
+    Args: redis_url。
+    """
     stream_name = f"lib-test:stream:{uuid.uuid4()}"
     first = StreamGroup(stream_name, "workers", "first")
     second = StreamGroup(stream_name, "workers", "second")
@@ -62,6 +69,10 @@ async def test_claim_scan_reaches_stale_entries_behind_a_live_prefix(
 
 
 async def _one_delivered(stream: RedisStream, target: StreamGroup) -> str:
+    """向目标流发布并消费投递单条测试消息并返回条目标识。
+
+    Args: stream, target。
+    """
     await stream.ensure_group(target)
     entry_id = await stream.publish(target.stream, {"kind": "job"})
     await stream.read_group(target, count=1, block_ms=10)
@@ -71,6 +82,10 @@ async def _one_delivered(stream: RedisStream, target: StreamGroup) -> str:
 async def test_ack_leaves_the_entry_in_the_stream_by_default(
     redis_url: str,
 ) -> None:
+    """验证默认配置下确认消息会保留流中的原始条目。
+
+    Args: redis_url。
+    """
     target = StreamGroup(f"lib-test:stream:{uuid.uuid4()}", "workers", "w")
     stream = RedisStream(url=redis_url, timeout_s=2.0)
     try:
@@ -85,7 +100,10 @@ async def test_ack_leaves_the_entry_in_the_stream_by_default(
 async def test_deleting_on_ack_keeps_a_job_stream_from_growing(
     redis_url: str,
 ) -> None:
-    """⚠ 只 XACK 的话，确认过的条目永远留在流里，Redis 内存单调涨。"""
+    """验证开启确认即删后已确认的条目会从流中移除。
+
+    Args: redis_url。
+    """
     target = StreamGroup(f"lib-test:stream:{uuid.uuid4()}", "workers", "w")
     stream = RedisStream(
         url=redis_url, timeout_s=2.0, should_delete_on_ack=True
@@ -106,6 +124,10 @@ async def test_deleting_on_ack_keeps_a_job_stream_from_growing(
 async def test_deleting_on_ack_never_removes_an_entry_it_does_not_own(
     redis_url: str,
 ) -> None:
+    """验证开启确认即删时非持有者不能删除已被接管的条目。
+
+    Args: redis_url。
+    """
     first = StreamGroup(f"lib-test:stream:{uuid.uuid4()}", "workers", "a")
     second = StreamGroup(first.stream, "workers", "b")
     stream = RedisStream(
@@ -125,6 +147,10 @@ async def test_deleting_on_ack_never_removes_an_entry_it_does_not_own(
 async def test_ack_preserves_messages_for_another_consumer_group(
     redis_url: str, use_ownership_check: bool
 ) -> None:
+    """验证一个消费组确认删除消息时不影响其他消费组读取。
+
+    Args: redis_url, use_ownership_check。
+    """
     primary = StreamGroup(f"lib-test:stream:{uuid.uuid4()}", "workers", "a")
     other = StreamGroup(primary.stream, "other-workers", "b")
     stream = RedisStream(

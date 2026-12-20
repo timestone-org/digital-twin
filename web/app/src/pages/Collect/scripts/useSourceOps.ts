@@ -1,12 +1,4 @@
-/**
- * @fileoverview 数据源上的写动作：启停（=连接/断开）、连通性测试、建与改。
- *
- * ⚠ 「连接 / 断开」改的是 `is_enabled`：本架构没有手动会话动作，采集器按计划
- * 自动收敛。文案要如实说「采集器几秒内接手」，不装作立刻建了会话。
- * ⚠ 连通性测试连不上也是成功返回，结论在 `is_reachable` 里——按结论报错。
- *
- * 每个动作都是模块级函数、显式收一个 `Ctx`：composable 只负责把 ref 接起来。
- */
+/** @fileoverview 提供数据源的启停、连通性测试、创建与更新操作。 */
 import { ref, type Ref } from 'vue'
 import type {
   CollectSource,
@@ -19,9 +11,10 @@ import * as collect from '@/api/collect'
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 
-/** 数据源头部在跑的那个动作。 */
+/** 数据源正在执行的操作类型。 */
 export type SourceBusyAction = 'toggle' | 'test'
 
+/** 数据源写操作上下文。 */
 interface Ctx {
   onCertificateRequired: (() => void) | undefined
   toast: ReturnType<typeof useToast>
@@ -33,23 +26,30 @@ interface Ctx {
   formSource: Ref<CollectSource | null>
 }
 
+/** 数据源写操作对外暴露的状态与方法。 */
 export interface SourceOps {
-  /** 正在做启停 / 连通性测试的源 id（按钮 loading）。 */
+  /** 正在执行启停或测试的数据源 ID。 */
   busyId: Ref<string | null>
-  /** 在跑的是启停还是连通性测试；只让那一个按钮转圈。 */
+  /** 当前正在执行的操作类型。 */
   busyAction: Ref<SourceBusyAction | null>
   formOpen: Ref<boolean>
   formSaving: Ref<boolean>
   formSource: Ref<CollectSource | null>
   openCreate: () => void
   openEdit: (source: CollectSource) => void
-  /** 连接 = 拨成启用；断开 = 拨成停用。 */
+  /** 切换数据源启用状态。 */
   setEnabled: (source: CollectSource, next: boolean) => Promise<void>
   test: (source: CollectSource) => Promise<void>
   create: (input: CollectSourceCreateInput) => Promise<string | null>
   update: (input: CollectSourceUpdateInput) => Promise<void>
 }
 
+/**
+ * 切换指定数据源的启用状态。
+ * @param ctx 写操作上下文
+ * @param source 目标数据源
+ * @param next 目标启用状态
+ */
 async function setEnabled(
   ctx: Ctx,
   source: CollectSource,
@@ -80,6 +80,11 @@ async function setEnabled(
   }
 }
 
+/**
+ * 执行数据源连通性测试。
+ * @param ctx 写操作上下文
+ * @param source 目标数据源
+ */
 async function test(ctx: Ctx, source: CollectSource): Promise<void> {
   ctx.busyId.value = source.id
   ctx.busyAction.value = 'test'
@@ -95,6 +100,11 @@ async function test(ctx: Ctx, source: CollectSource): Promise<void> {
   }
 }
 
+/**
+ * 创建新的数据源。
+ * @param ctx 写操作上下文
+ * @param input 新建数据源参数
+ */
 async function create(
   ctx: Ctx,
   input: CollectSourceCreateInput,
@@ -115,6 +125,11 @@ async function create(
   }
 }
 
+/**
+ * 更新当前编辑的数据源配置。
+ * @param ctx 写操作上下文
+ * @param input 更新数据源参数
+ */
 async function update(
   ctx: Ctx,
   input: CollectSourceUpdateInput,
@@ -135,9 +150,9 @@ async function update(
 }
 
 /**
- * 造一套数据源写动作。
- * @param reload 改动落库后刷新列表
- * @param onCertificateRequired 引导用户准备客户端证书
+ * 创建数据源写操作集合。
+ * @param reload 变更完成后的列表刷新回调
+ * @param onCertificateRequired 缺少客户端证书时的引导回调
  */
 export function useSourceOps(
   reload: () => Promise<void>,

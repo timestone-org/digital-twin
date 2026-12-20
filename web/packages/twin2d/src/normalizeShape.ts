@@ -1,7 +1,4 @@
-/**
- * @fileoverview 五种 SVG 几何的归一化。画不出来的一律判非法（返回 null），
- * 由调用方决定丢弃还是退缺省。口径见 docs/MODULE_TWIN_2D_DESIGN.md §4.2。
- */
+/** @fileoverview 2D 孪生图矢量几何形状配置的归一化处理。 */
 import { TWIN_2D_SHAPE_KINDS } from './kinds'
 import {
   boolOr,
@@ -15,7 +12,12 @@ import {
 import type { Twin2dShapeKind } from './kinds'
 import type { Twin2dShape } from './typesPrim'
 
-/** 两个必须为正的几何量；任一不合法则整段几何非法。 */
+/**
+ * 提取一对必须为正的几何参数，无效时返回 null。
+ * @param raw 原始几何记录
+ * @param first 首个字段名
+ * @param second 第二个字段名
+ */
 function posPair(
   raw: Record<string, unknown>,
   first: string,
@@ -27,7 +29,10 @@ function posPair(
   return [a, b]
 }
 
-/** 矩形；宽高必须为正。 */
+/**
+ * 归一化矩形几何配置，宽高无效时返回 null。
+ * @param raw 原始几何记录
+ */
 function rectShape(raw: Record<string, unknown>): Twin2dShape | null {
   const size = posPair(raw, 'w', 'h')
   if (size === null) return null
@@ -41,7 +46,10 @@ function rectShape(raw: Record<string, unknown>): Twin2dShape | null {
   }
 }
 
-/** 椭圆；两个半径必须为正。 */
+/**
+ * 归一化椭圆几何配置，半径无效时返回 null。
+ * @param raw 原始几何记录
+ */
 function ellipseShape(raw: Record<string, unknown>): Twin2dShape | null {
   const radii = posPair(raw, 'rx', 'ry')
   if (radii === null) return null
@@ -54,7 +62,10 @@ function ellipseShape(raw: Record<string, unknown>): Twin2dShape | null {
   }
 }
 
-/** 折线；点里任一坐标取不到数就丢弃该点，不足两点就不是一段几何。 */
+/**
+ * 归一化折线或多边形几何配置，有效顶点不足两点时返回 null。
+ * @param raw 原始几何记录
+ */
 function polyShape(raw: Record<string, unknown>): Twin2dShape | null {
   const points: (readonly [number, number])[] = []
   for (const item of toArray(raw['points'])) {
@@ -69,10 +80,8 @@ function polyShape(raw: Record<string, unknown>): Twin2dShape | null {
 }
 
 /**
- * 五种几何：`path` / `rect` / `ellipse` / `line` / `poly`。
- * ⚠ 尺寸为 0 的矩形与椭圆一律判非法而不是回缺省：0 宽的形状在 devtools 里
- * 看着一切正常，只是什么都没画出来。
- * @param raw 原始值
+ * 归一化矢量几何形状配置，无效时返回 null。
+ * @param raw 原始几何配置
  */
 export function normalizeShape(raw: unknown): Twin2dShape | null {
   if (!isRecord(raw)) return null

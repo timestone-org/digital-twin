@@ -1,11 +1,4 @@
-"""这套部署接了哪一路嵌入。
-
-⚠ 只有一路实现（OpenAI 兼容端点，住在 `domain/llmcore`）。留着这层注册面
-是为了让「加第二路」是加一个文件加一行，而不是改调用方的函数体。
-
-⚠ 端点来自运行期可改的目录时（ADR-0039），`can_embed` 问的是**此刻**解不解
-得出端点——装配了不等于能算。
-"""
+"""提供嵌入器的适配器封装与构建入口。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -31,40 +24,34 @@ from llmcore.ports import SnapshotEmbeddingAdapter
 
 @dataclass(frozen=True)
 class RemoteEmbedder:
-    """把 `llmcore` 的适配器包成本层的 `Embedder`。
-
-    ⚠ 包一层而不是直接用：本层多一格 `can_embed`，而调用方靠它决定说哪句话。
-    让调用方去判 `adapter is None` 的话，那个判断会散布到每个调用点。
-    """
+    """将远程嵌入适配器封装为统一嵌入器接口。"""
 
     adapter: EmbeddingAdapter
-    # 端点的窗口。⚠ 从配置来而不是从适配器来：OpenAI 兼容口径里没有哪一格会
-    # 告诉你它是多少，而问不出来的后果是切块层拿一个赌来的数当上限
-    max_input_tokens: int
+    max_input_tokens: int  # 单次输入最大 token 数
 
     @property
     def id(self) -> str:
-        """这一路的名字，会跟着每一条向量落库。"""
+        """返回当前嵌入器的来源标识。"""
         return self.adapter.id
 
     @property
     def model(self) -> str | None:
-        """此刻用的模型名；没接时是 `None`。"""
+        """返回当前使用的模型名称，不可用时为空。"""
         return self.adapter.model if self.can_embed else None
 
     @property
     def dimensions(self) -> int:
-        """向量维数。"""
+        """返回输出向量维度。"""
         return self.adapter.dimensions
 
     @property
     def can_embed(self) -> bool:
-        """此刻解得出端点就能算。"""
+        """返回当前嵌入器是否已就绪。"""
         return self.adapter.is_ready
 
     @property
     def space(self) -> EmbeddingSpace | None:
-        """当前可调用的嵌入空间。"""
+        """返回当前可用的嵌入空间信息。"""
         adapter = self.adapter
         if not isinstance(adapter, SnapshotEmbeddingAdapter):
             return None
@@ -74,7 +61,7 @@ class RemoteEmbedder:
         return EmbeddingSpace(identity, model, adapter.dimensions)
 
     async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
-        """返回该批实际使用的模型、空间及向量。Args: texts。"""
+        """执行批量向量化并返回含空间快照的结果。Args: texts。"""
         if not isinstance(self.adapter, SnapshotEmbeddingAdapter):
             raise EmbeddingUnavailable("嵌入适配器无法核验向量来源")
         try:
@@ -83,10 +70,7 @@ class RemoteEmbedder:
             raise classified(error) from error
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        """把一批文本转成向量。
-
-        ⚠ 上游异常在这里收敛成 `ModelUnavailable` / `ModelRejected`：原样漏出去
-        的话，全局处理器只认得出「意料之外」，回的是 500 而不是「连不上端点」。
+        """将输入文本序列转换为向量列表。
 
         Args: texts。
         """
@@ -99,10 +83,7 @@ class RemoteEmbedder:
 def build_embedder(
     endpoint: EmbeddingEndpoint | None, max_input_tokens: int
 ) -> Embedder:
-    """按定死的端点装一路嵌入；没配就给 `NullEmbedder`。
-
-    ⚠ 给 `Null*` 而不是 `None`：调用方于是不必写「这一路在不在」的分支，
-    而缺席由 `can_embed` 如实说出来。
+    """根据静态端点配置构建嵌入器实例。
 
     Args: endpoint, max_input_tokens。
     """
@@ -115,10 +96,7 @@ def build_embedder(
 def build_dynamic_embedder(
     adapter: DynamicEmbeddingAdapter, max_input_tokens: int
 ) -> Embedder:
-    """按「调用时才解端点」的适配器装一路嵌入。
-
-    ⚠ 总是装得出来：接没接由 `can_embed` 在每次问到时如实回答，而不是在
-    装配期钉死——目录里的分配是运行期可改的。
+    """根据动态端点适配器构建嵌入器实例。
 
     Args: adapter, max_input_tokens。
     """

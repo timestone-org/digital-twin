@@ -1,4 +1,4 @@
-"""异常处理器与时间工具边界：HTTPException 映射、兜底分流与 naive 时间归一。"""
+"""验证异常处理器映射、兜底分流及时间归一化工具契约。"""
 
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -21,6 +21,7 @@ from lib.utils.timeutils import format_rfc3339, to_utc
 
 
 def _empty_request() -> Request:
+    """构造用于直接调用异常处理器的最小 HTTP 请求对象。"""
     return Request(
         {
             "type": "http",
@@ -34,11 +35,13 @@ def _empty_request() -> Request:
 async def test_http_exception_maps_client_and_server_errors_with_headers() -> (
     None
 ):
+    """验证 HTTP 异常会正确区分客户端与服务端错误并透传响应头。"""
     app = FastAPI()
     register_exception_handlers(app)
 
     @app.get("/client-err")
     async def client_err() -> None:
+        """抛出带自定义响应头的客户端 HTTP 异常。"""
         raise HTTPException(
             status_code=405,
             detail="不支持的方法",
@@ -47,6 +50,7 @@ async def test_http_exception_maps_client_and_server_errors_with_headers() -> (
 
     @app.get("/server-err")
     async def server_err() -> None:
+        """抛出包含内部细节的服务端 HTTP 异常。"""
         raise HTTPException(status_code=502, detail="上游内部堆栈细节")
 
     async with httpx.AsyncClient(
@@ -68,17 +72,23 @@ async def test_http_exception_maps_client_and_server_errors_with_headers() -> (
 
 
 async def test_validation_error_formats_indexed_field_paths() -> None:
+    """验证参数校验错误会将嵌套列表索引格式化为字段路径。"""
     app = FastAPI()
     register_exception_handlers(app)
 
     class Item(BaseModel):
+        """测试用嵌套条目模型。"""
+
         count: int
 
     class Payload(BaseModel):
+        """测试用批量请求体模型。"""
+
         items: list[Item]
 
     @app.post("/batch")
     async def batch(payload: Payload) -> dict[str, int]:
+        """返回请求体中的条目数量。Args: payload。"""
         return {"count": len(payload.items)}
 
     async with httpx.AsyncClient(
@@ -102,6 +112,7 @@ async def test_validation_error_formats_indexed_field_paths() -> None:
 async def test_mismatched_exception_falls_back_to_unexpected_handler(
     handler: object,
 ) -> None:
+    """验证收到不匹配异常类型时处理器会回退到通用 500 响应。Args: handler。"""
     assert callable(handler)
     response = await handler(_empty_request(), RuntimeError("internal"))
     assert response.status_code == 500
@@ -110,6 +121,7 @@ async def test_mismatched_exception_falls_back_to_unexpected_handler(
 
 
 def test_to_utc_normalizes_naive_and_offset_datetimes() -> None:
+    """验证无时区与带偏移时间都会被归一化为 UTC 时间。"""
     naive = datetime(2026, 8, 10, 9, 30, 0, 500000)  # noqa: DTZ001
     aware_utc = to_utc(naive)
     assert aware_utc == datetime(2026, 8, 10, 9, 30, 0, 500000, tzinfo=UTC)

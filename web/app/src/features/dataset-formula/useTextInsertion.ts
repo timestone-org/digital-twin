@@ -1,24 +1,19 @@
-/**
- * @fileoverview 文本框的选区与「插一段进去」。
- *
- * ⚠ 选区是这一层唯一的状态，而它**记的是某一份文本里的下标**。文本被整条换掉
- * （比如从分段面拼回来）之后旧下标指向的是完全不同的一段，不重置的话下一次插入
- * 会静默吃掉开头几个字符（docs/DATASET_DESIGN.md §7.6）。
- */
+/** @fileoverview 管理文本输入框的选区状态与片段插入操作。 */
 
 import { nextTick, ref, type Ref } from 'vue'
 
 import { spliceText, type InsertPayload } from './text'
 
+/** 文本框选区维护与片段插入能力接口。 */
 export interface TextInsertion {
   selection: Ref<{ start: number; end: number }>
-  /** 选区随时会变（点击、方向键、拖选），统一记下来。 */
+  /** 同步输入框当前选区。 */
   sync: () => void
-  /** 文本被整条换掉之后把选区挪到末尾。 */
+  /** 将选区移动到文本末尾。 */
   moveToEnd: (length: number) => void
-  /** 当前选中的那一段；工具箱据此决定套住还是插入。 */
+  /** 返回当前选区对应的子串。 */
   selected: (text: string) => string
-  /** 插一段进去：先经 `commit` 写回新文本，再把焦点与光标还给输入框。 */
+  /** 在当前选区插入片段并恢复光标与焦点。 */
   insert: (
     text: string,
     payload: InsertPayload,
@@ -27,34 +22,42 @@ export interface TextInsertion {
 }
 
 /**
- * 装上一份选区与插入。
- * @param element 取那个原生 textarea；它随编辑面切换会换人，故是个函数
+ * 创建绑定到目标文本框的选区与插入控制器。
+ * @param element 返回当前目标文本框元素的函数
  */
 export function useTextInsertion(
   element: () => HTMLTextAreaElement | null,
 ): TextInsertion {
   const selection = ref({ start: 0, end: 0 })
 
+  /** 从当前文本框同步选区起止位置。 */
   function sync(): void {
     const node = element()
     if (node === null) return
     selection.value = { start: node.selectionStart, end: node.selectionEnd }
   }
 
+  /**
+   * 将选区重置到指定文本长度的末尾位置。
+   * @param length 新文本长度
+   */
   function moveToEnd(length: number): void {
     selection.value = { start: length, end: length }
   }
 
+  /**
+   * 截取当前选区对应的文本片段。
+   * @param text 完整文本
+   */
   function selected(text: string): string {
     return text.slice(selection.value.start, selection.value.end)
   }
 
   /**
-   * 插一段进去。
-   * ⚠ 新文本必须在等 DOM 之前写回：先设光标再换内容，浏览器会把光标甩到末尾。
+   * 在当前选区插入片段并提交新文本，同时恢复输入焦点与光标位置。
    * @param text 插入前的全文
-   * @param payload 要插的片段与片段内的光标
-   * @param commit 把新全文写回模型
+   * @param payload 待插入的片段及光标偏移
+   * @param commit 写回新文本的回调
    */
   async function insert(
     text: string,

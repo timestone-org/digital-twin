@@ -1,9 +1,4 @@
-"""技能清单的形状。
-
-这一层守的是「清单写歪了不会有任何运行期迹象」这类静默故障：
-工作面写错的技能永远不出现、指令正文缺失的技能会被选中然后不带约束地乱做、
-声明了不存在的工具会让模型调一个永远失败的名字。
-"""
+"""验证技能清单、工具声明与服务端实现之间的契约一致性。"""
 
 from ai_assistant.apps.chat.enums import SURFACE_KINDS
 from ai_assistant.apps.chat.services import skill_catalog
@@ -17,27 +12,24 @@ from ai_assistant.apps.chat.services.tools.providers.server import ServerTools
 from ai_assistant.apps.chat.services.tools.specs import TOOL_SPECS
 from ai_assistant.apps.chat.skills import list_skills
 
-# 登记名直接取自工具规格真源。⚠ 不许手抄一份：手抄的名单会让「技能声明了、
-# 规格里没有」的幽灵工具在这道闸下安然过关
-KNOWN_SERVER_TOOLS = frozenset(
+KNOWN_SERVER_TOOLS = frozenset(  # 已登记的服务端工具名称
     spec.name for spec in TOOL_SPECS if spec.runs_on == "server"
 )
 
-# 客户端工具由浏览器执行，前端的工作面必须实现同名的那一份
-KNOWN_CLIENT_TOOLS = frozenset(
+KNOWN_CLIENT_TOOLS = frozenset(  # 已登记的客户端工具名称
     spec.name for spec in TOOL_SPECS if spec.runs_on == "client"
 )
 
-# 2D 孪生工作面。⚠ 它的舞台是 SVG/DOM，截图那条链路只在大屏与 3D 替身上验过
-TWIN_2D = "twin2d-editor"
+TWIN_2D = "twin2d-editor"  # 二维孪生工作面标识
 
 
 def test_the_registry_is_not_empty() -> None:
-    # 扫不到就等于下面每一条断言都恒真
+    """验证技能注册表非空。"""
     assert len(list_skills()) > 0
 
 
 def test_every_skill_targets_only_registered_surfaces() -> None:
+    """验证所有技能仅指向已注册的工作面。"""
     unknown = {
         (skill.name, surface)
         for skill in list_skills()
@@ -48,6 +40,7 @@ def test_every_skill_targets_only_registered_surfaces() -> None:
 
 
 def test_every_skill_targets_at_least_one_surface() -> None:
+    """验证每个技能至少绑定一个工作面。"""
     homeless = {
         skill.name for skill in list_skills() if not skill.surface_kinds
     }
@@ -55,6 +48,7 @@ def test_every_skill_targets_at_least_one_surface() -> None:
 
 
 def test_every_skill_declares_only_known_tools() -> None:
+    """验证所有技能仅声明已知的服务端与客户端工具。"""
     unknown = {
         (skill.name, tool)
         for skill in list_skills()
@@ -70,6 +64,7 @@ def test_every_skill_declares_only_known_tools() -> None:
 
 
 def test_every_skill_has_readable_instructions() -> None:
+    """验证每个技能均提供非空指令正文。"""
     empty = {
         skill.name
         for skill in list_skills()
@@ -79,7 +74,7 @@ def test_every_skill_has_readable_instructions() -> None:
 
 
 def test_every_skill_summary_is_distinctive_enough_to_choose_by() -> None:
-    # 简介是模型选技能时看到的**全部**信息，太短就等于让它瞎猜
+    """验证每个技能简介满足最小长度要求。"""
     too_short = {
         skill.name for skill in list_skills() if len(skill.summary) < 12
     }
@@ -87,25 +82,19 @@ def test_every_skill_summary_is_distinctive_enough_to_choose_by() -> None:
 
 
 def test_the_catalog_never_leaks_instruction_bodies() -> None:
+    """验证技能目录条目不包含指令正文。"""
     fields = {name for entry in skill_catalog() for name in entry.model_dump()}
     assert "instructions" not in fields
 
 
 def test_the_catalog_is_ordered_by_name() -> None:
+    """验证技能目录按名称升序排列。"""
     names = [entry.name for entry in skill_catalog()]
     assert names == sorted(names)
 
 
 def _implemented() -> set[str]:
-    """服务端工具的实现家：各路 provider 的分派表，加计划子系统收走的那一个。
-
-    ⚠ **逐路问，不走注册表的 `owners`**：`owners` 是从各路的 `specs()` 建的，
-    拿它来比等于拿规格跟自己比，这条闸会变成恒真。
-    ⚠ 加一路**规格进得了 `TOOL_SPECS`** 的服务端 provider 要在这里加一行，
-    否则它实现的工具会被判成「没人实现」。
-    ⚠ MCP 那一路**不用加**：它的规格逐轮才知道（某一路连不上时那几个工具这一轮
-    就不在），因此根本不进这张静态表——把它加进来反而会让这条闸恒红。
-    """
+    """汇总当前已实现的服务端工具名称。"""
     return {
         *ServerTools()._handlers(),
         *MemoryTools()._handlers(),
@@ -115,21 +104,17 @@ def _implemented() -> set[str]:
 
 
 def test_every_server_tool_has_an_implementation_behind_it() -> None:
-    """规格里有、没人实现的工具，模型看得见却每次调都失败。"""
+    """验证每个已声明的服务端工具均有对应实现。"""
     assert KNOWN_SERVER_TOOLS - _implemented() == set()
 
 
 def test_the_dispatch_table_never_grows_a_tool_nobody_declared() -> None:
-    # 反过来也守：实现了却没进规格的工具，模型永远看不见它
+    """验证已实现的服务端工具均已登记在规格表中。"""
     assert _implemented() - KNOWN_SERVER_TOOLS == set()
 
 
 def test_no_skill_claims_the_builtin_ask_tool() -> None:
-    """`user.ask` 只能靠前端自报下发。
-
-    被哪个技能认领之后，老前端那条「不带 client_tools 就按技能声明推导」的
-    退路会把它一起发出去——而老前端不认识它。
-    """
+    """验证没有技能声明内置提问工具。"""
     claimed = {
         skill.name
         for skill in list_skills()
@@ -139,6 +124,7 @@ def test_no_skill_claims_the_builtin_ask_tool() -> None:
 
 
 def test_the_2d_twin_surface_is_offered_the_binding_loop() -> None:
+    """验证二维孪生工作面提供完整的绑定闭环工具。"""
     offered = {spec.name for spec in specs_for(TWIN_2D, None)}
     assert {
         "dashboard.read_bindings",
@@ -151,6 +137,6 @@ def test_the_2d_twin_surface_is_offered_the_binding_loop() -> None:
 
 
 def test_the_2d_twin_surface_is_never_offered_a_screenshot() -> None:
-    """二维工作面的截图约定见 docs/AI_ASSISTANT_DESIGN.md §6。"""
+    """验证二维孪生工作面不提供截图工具。"""
     offered = {spec.name for spec in specs_for(TWIN_2D, None)}
     assert "dashboard.capture" not in offered

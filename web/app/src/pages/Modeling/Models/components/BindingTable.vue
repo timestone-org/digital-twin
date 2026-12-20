@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 公式绑定一览：一条台账公式绑到哪个模型版本上。
- *
- * ⚠ 绑定可能变成**孤儿**——公式条目被删掉了。这是每次列表时现算的，界面照实
- * 标出来，不装作它还好着。
- */
+/** @fileoverview 公式与模型版本的绑定列表，支持启停、解绑与孤儿绑定标记展示。 */
 import type {
   DtDataColumn,
   DtDataViewMode,
@@ -16,6 +11,7 @@ import { DtIconButton, DtDataView, DtSwitch, DtTag } from '@dt/ui'
 
 import PermGuard from '@/components/PermGuard.vue'
 
+// 绑定列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'fx_code', label: '公式编码', card: 'title' },
   { key: 'version', label: '绑的版本', width: '15rem' },
@@ -30,6 +26,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// 绑定列表空状态文案
 const EMPTY = {
   title: '暂无公式绑定',
   hint: '将公式编码绑定到可用的模型版本后，可在台账列中通过 PREDICT() 调用。',
@@ -56,11 +53,18 @@ defineEmits<{
   unbind: [row: ModelingBinding]
 }>()
 
-/** 形参按位置对应特征列，界面上写成 `1→列名`。 */
+/**
+ * 将绑定的形参映射格式化为按位置排列的展示文本。
+ * @param row 公式绑定记录
+ */
 function paramsOf(row: ModelingBinding): string {
   if (row.param_map.length === 0) return '—'
   return row.param_map.map((item, at) => `${at + 1}→${item.feature}`).join('、')
 }
+/**
+ * 获取绑定对应的模型版本展示名称。
+ * @param row 公式绑定记录
+ */
 function versionLabel(row: ModelingBinding): string {
   if (row.model_name != null && row.model_version != null)
     return `${row.model_name} v${row.model_version}`

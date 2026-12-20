@@ -37,24 +37,22 @@ from platform_server.apps.modeling.models import (
 
 pytestmark = pytest.mark.requires_postgres
 
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
-OPEN = "/api/v1/platform/open-models"
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 部署管理接口路径
+OPEN = "/api/v1/platform/open-models"  # 开放模型调用接口路径
 
-HTTP_BAD_REQUEST = 400
-HTTP_UNAUTHORIZED = 401
-HTTP_FORBIDDEN = 403
-HTTP_NOT_FOUND = 404
+HTTP_BAD_REQUEST = 400  # 参数错误状态码
+HTTP_UNAUTHORIZED = 401  # 未认证状态码
+HTTP_FORBIDDEN = 403  # 无权限或已停用状态码
+HTTP_NOT_FOUND = 404  # 资源不存在状态码
 
-UNAUTHENTICATED = 40100
-DEPLOYMENT_DISABLED = 41419
-PREDICT_REQUEST_INVALID = 41423
+UNAUTHENTICATED = 40100  # 未认证业务错误码
+DEPLOYMENT_DISABLED = 41419  # 部署已停用业务错误码
+PREDICT_REQUEST_INVALID = 41423  # 预测入参非法业务错误码
 
-# 一次预测的两个实参与手算出来的答案
-SAMPLE_TEMPERATURE = 25.0
-SAMPLE_LOAD = 430.0
-EXPECTED = 2.0 * SAMPLE_TEMPERATURE + 3.0 * SAMPLE_LOAD + 5.0
-# 训练区间之外的那个温度。⚠ 造数的温度是 20 起步逐行 +0.5，取一个远在外面的
-FAR_OUTSIDE = 9999.0
+SAMPLE_TEMPERATURE = 25.0  # 预测样例温度输入
+SAMPLE_LOAD = 430.0  # 预测样例负荷输入
+EXPECTED = 2.0 * SAMPLE_TEMPERATURE + 3.0 * SAMPLE_LOAD + 5.0  # 预期预测结果
+FAR_OUTSIDE = 9999.0  # 远超训练区间的测试温度
 
 
 async def _served(
@@ -85,6 +83,7 @@ async def _served(
 
 
 def _rows(temperature: float = SAMPLE_TEMPERATURE) -> dict[str, Any]:
+    """构造单行预测请求体。Args: temperature。"""
     return {"rows": [{TEMPERATURE: temperature, LOAD: SAMPLE_LOAD}]}
 
 
@@ -93,9 +92,9 @@ async def test_an_account_gets_the_hand_computed_answer(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """使用账号来算，回来的数与手算逐位吻合。
+    """验证账号调用模型返回预期预测值。
 
-    ⚠ 这是本期存在的理由那一条：接口通不等于算的是那个模型。
+    Args: app_client, db_session, worker_sessions。
     """
     deployment, caller_headers = await _served(
         app_client, db_session, worker_sessions, "openone"
@@ -111,14 +110,18 @@ async def test_an_account_gets_the_hand_computed_answer(
     assert answer["model"]["code"] == deployment["code"]
 
 
-CATEGORY = "duty_mode"
-CATEGORY_EFFECT = 90.0
-TEXT_MODEL = "open-text"
+CATEGORY = "duty_mode"  # 文本类别特征列名
+CATEGORY_EFFECT = 90.0  # 文本类别对目标值的偏移量
+TEXT_MODEL = "open-text"  # 文本特征测试模型编码
 
 
 async def _train_text_model(
     client: httpx.AsyncClient, session: AsyncSession, sessions: MakerSessions
 ) -> str:
+    """训练含文本类别特征的模型并返回版本标识。
+
+    Args: client, session, sessions。
+    """
     table_id = await _seed_ledger(client, session, TEXT_MODEL)
     await create_column(
         client, table_id, key=CATEGORY, name="工况", data_type="string"
@@ -156,6 +159,10 @@ async def test_prediction_uses_the_frozen_text_categories(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证预测复用冻结的文本类别集合并拒绝非法入参。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     version = await _train_text_model(app_client, db_session, worker_sessions)
     created = await app_client.post(
         DEPLOYMENTS,
@@ -201,9 +208,9 @@ async def test_the_signature_comes_back_without_training_stats(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """对外那份签名剥掉了训练统计。
+    """验证对外模型签名不暴露训练统计信息。
 
-    ⚠ 训练区间的具体数值是训练数据的分布，属于内部信息（D8）。
+    Args: app_client, db_session, worker_sessions。
     """
     deployment, caller_headers = await _served(
         app_client, db_session, worker_sessions, "opentwo"
@@ -223,6 +230,10 @@ async def test_data_period_is_persisted_and_stays_frozen_after_source_changes(
     worker_sessions: MakerSessions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证数据周期持久化且不受后续数据源变更影响。
+
+    Args: app_client, db_session, worker_sessions, monkeypatch。
+    """
     table_id = await _seed_ledger(app_client, db_session, "energy_period")
     configured = await app_client.patch(
         f"{TABLES}/{table_id}",
@@ -274,6 +285,10 @@ async def test_legacy_model_returns_an_unknown_data_period(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证缺失周期元数据的旧模型返回空数据周期。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, _ = await _served(
         app_client, db_session, worker_sessions, "legacy-period"
     )
@@ -296,6 +311,7 @@ async def test_legacy_model_returns_an_unknown_data_period(
 async def test_all_model_calls_reject_untrusted_identity(
     app_client: httpx.AsyncClient, suffix: str
 ) -> None:
+    """验证开放模型全部端点拒绝不可信身份。Args: app_client, suffix。"""
     response = await app_client.request(
         "POST" if suffix else "GET",
         f"{OPEN}/unknown{suffix}",
@@ -310,6 +326,7 @@ async def test_all_model_calls_reject_untrusted_identity(
 async def test_model_calls_need_account_permission(
     app_client: httpx.AsyncClient, sign: SignHeaders, suffix: str
 ) -> None:
+    """验证开放模型端点校验账号访问权限。Args: app_client, sign, suffix。"""
     response = await app_client.request(
         "POST" if suffix else "GET",
         f"{OPEN}/unknown{suffix}",
@@ -324,6 +341,10 @@ async def test_deployment_key_issuance_is_retired(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证部署级密钥签发接口已下线。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, _ = await _served(
         app_client, db_session, worker_sessions, "retired-keys"
     )
@@ -346,7 +367,10 @@ async def test_a_disabled_deployment_says_so_instead_of_answering(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """停用之后立刻 403，不是静默返回旧值。"""
+    """验证停用部署后预测返回 403 与停用错误码。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, caller_headers = await _served(
         app_client, db_session, worker_sessions, "opensix"
     )
@@ -368,7 +392,10 @@ async def test_too_many_rows_are_refused_with_the_limit_spelled_out(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """超过单次行数上限时说清楚上限是多少。"""
+    """验证超出单次行数上限时拒绝并提示上限。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, caller_headers = await _served(
         app_client, db_session, worker_sessions, "openseven"
     )
@@ -390,9 +417,9 @@ async def test_a_value_outside_the_training_range_is_flagged(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """超出训练区间照样给数，但要标注出来。
+    """验证超范围输入返回警告但不泄露范围边界，且拒绝非法类型。
 
-    ⚠ 告警里**不说区间是多少**——只说「超了」。
+    Args: app_client, db_session, worker_sessions。
     """
     deployment, caller_headers = await _served(
         app_client, db_session, worker_sessions, "openeight"
@@ -422,7 +449,7 @@ async def test_a_value_outside_the_training_range_is_flagged(
 async def test_an_unknown_code_is_a_plain_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """没有这个服务就是 404，不透露任何别的东西。"""
+    """验证未知部署编码返回 404。Args: app_client。"""
     response = await app_client.post(
         f"{OPEN}/there-is-no-such-thing:predict",
         json=_rows(),
@@ -436,7 +463,10 @@ async def test_a_deployment_can_be_taken_down(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """删掉服务之后那个 URL 立刻 404。"""
+    """验证删除部署后对应调用入口返回 404。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, caller_headers = await _served(
         app_client, db_session, worker_sessions, "openten"
     )
@@ -455,10 +485,9 @@ async def test_a_successful_call_lands_in_the_stats(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
-    """算过一次之后，调用量里就有这一天的一笔。
+    """验证成功调用写入统计且不泄露业务入参。
 
-    ⚠ 记录里只有行数、耗时与状态码——**没有入参也没有出参**：那是业务数据，
-    可能含敏感值，而且体积会压垮这张表（防线 ⑫）。
+    Args: app_client, db_session, worker_sessions。
     """
     deployment, caller_headers = await _served(
         app_client, db_session, worker_sessions, "openeleven"
@@ -483,6 +512,10 @@ async def test_account_calls_do_not_reference_deployment_keys(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证账号调用日志记录调用账号与链路标识且无部署密钥引用。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, _ = await _served(
         app_client, db_session, worker_sessions, "call-owner"
     )
@@ -505,6 +538,10 @@ async def test_quota_is_independent_for_each_account_and_deployment(
     worker_sessions: MakerSessions,
     sign: SignHeaders,
 ) -> None:
+    """验证调用限流配额按账号与部署维度独立计数。
+
+    Args: app_client, db_session, worker_sessions, sign。
+    """
     deployment, _ = await _served(
         app_client, db_session, worker_sessions, "quota-one"
     )

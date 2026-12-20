@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 统一 3D 特效工作台弹窗：整合单插件试演与模型多槽位编排，消除嵌套弹窗与双 WebGL 上下文。
+ * @fileoverview 统一 3D 特效工作台弹窗，提供单插件试演与模型多槽位编排。
  */
 import type { ModelEffect } from '@dt/contracts'
 import type { ModelStructureSnapshot } from '@dt/three-core'
@@ -101,7 +101,10 @@ const modalTitle = computed(() => {
   return `配置模型特效 · ${props.effect.name}`
 })
 
-// 脏态统一由 ws.requestClose() 弹确认框，不再叠加 DtModal 的 :dirty 两次 Esc 守卫（BUG-314）
+/**
+ * 处理弹窗显隐切换，关闭时委托工作台执行退出确认。
+ * @param nextOpen 目标开启状态
+ */
 function onModalToggle(nextOpen: boolean): void {
   if (nextOpen) emit('update:modelValue', true)
   else void ws.requestClose()

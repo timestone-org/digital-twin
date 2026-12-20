@@ -1,8 +1,8 @@
+/** @fileoverview 验证实时点位工具校验、元数据最小化与卡片回执恢复行为。 */
 import { ref } from 'vue'
 import { emptyLog, type ChatEntry } from '@/features/ai/conversationLog'
 import type { RunState } from '@/features/ai/conversationSender'
 import { createKnowledgeSender } from '@/features/knowledgeChat/sender'
-/** @fileoverview 工具校验、元数据最小化和卡片回执恢复。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as collect from '@/api/collect'
 import { BizError } from '@/api/client'
@@ -31,6 +31,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.resetAllMocks())
 
+// 包含特殊字符的点位编码样例。
 const SPECIAL_POINT_CODES = [
   'RS_HYGS_DLZX_1#PRESSUREPUMP_FREQ',
   'ns=2;s=RS_HYGS_DLZX_1#PRESSUREPUMP_FREQ',
@@ -39,6 +40,7 @@ const SPECIAL_POINT_CODES = [
   '../x',
 ]
 
+/** 验证含特殊字符的完整点位编码可被正确解析。 */
 it.each(SPECIAL_POINT_CODES)(
   'resolves a point with its complete special-character code: %s',
   async (code) => {
@@ -58,6 +60,7 @@ it.each(SPECIAL_POINT_CODES)(
   },
 )
 
+/** 验证含特殊字符的卡片回执可被完整恢复。 */
 it.each(SPECIAL_POINT_CODES)(
   'restores a card receipt with its complete special-character code: %s',
   (code) => {
@@ -66,6 +69,7 @@ it.each(SPECIAL_POINT_CODES)(
   },
 )
 
+/** 验证打开真实点位时不透传端点或凭据信息。 */
 it('opens a real point without forwarding endpoint or credentials', async () => {
   const raw = await runLiveTool({
     call_id: '1',
@@ -76,6 +80,7 @@ it('opens a real point without forwarding endpoint or credentials', async () => 
   expect(raw).not.toContain('private-')
   expect(raw).not.toContain('value')
 })
+/** 验证打开 PLC 点位时保留数据源身份与协议信息。 */
 it('opens a PLC point with its source identity and protocol', async () => {
   vi.mocked(collect.getSource).mockResolvedValue({
     ...SOURCE,
@@ -94,6 +99,7 @@ it('opens a PLC point with its source identity and protocol', async () => {
   })
   expect(raw).not.toContain('private-device')
 })
+/** 验证非法点位标识在发起请求前被拒绝。 */
 it.each([
   '',
   '../../internal',
@@ -107,6 +113,7 @@ it.each([
   await expect(resolveLivePoint(key)).rejects.toThrow('身份')
   expect(collect.getSource).not.toHaveBeenCalled()
 })
+/** 验证关键词候选结果不会被误判为精确点位匹配。 */
 it('does not confuse a keyword candidate with the exact identity', async () => {
   vi.mocked(collect.listPoints).mockResolvedValue({
     ...POINT_PAGE,
@@ -114,6 +121,7 @@ it('does not confuse a keyword candidate with the exact identity', async () => {
   })
   await expect(resolveLivePoint(POINT.node_key)).rejects.toThrow('不存在')
 })
+/** 验证数据源归属与请求点位不一致时被拒绝。 */
 it('rejects a source response that does not own the requested point', async () => {
   vi.mocked(collect.getSource).mockResolvedValue({
     ...SOURCE,
@@ -121,6 +129,7 @@ it('rejects a source response that does not own the requested point', async () =
   })
   await expect(resolveLivePoint(POINT.node_key)).rejects.toThrow('数据源身份')
 })
+/** 验证数据源未启用或无采集权限时中止解析。 */
 it('stops if the source is disabled or permission is denied', async () => {
   vi.mocked(collect.getSource).mockResolvedValue({
     ...SOURCE,
@@ -130,6 +139,7 @@ it('stops if the source is disabled or permission is denied', async () => {
   vi.mocked(collect.getSource).mockRejectedValue(new Error('无采集权限'))
   await expect(resolveLivePoint(POINT.node_key)).rejects.toThrow('无采集权限')
 })
+/** 验证已中止的工具执行不会创建卡片或发起请求。 */
 it('aborted tool execution cannot create a card or request data', async () => {
   const controller = new AbortController()
   controller.abort()
@@ -145,6 +155,7 @@ it('aborted tool execution cannot create a card or request data', async () => {
   ).rejects.toThrow()
   expect(collect.getSource).not.toHaveBeenCalled()
 })
+/** 验证点位检索返回语义候选与降级说明。 */
 it('returns semantic candidates and the explicit degradation note', async () => {
   vi.mocked(search.searchCollectPoints).mockResolvedValue({
     items: [],
@@ -168,6 +179,7 @@ it('returns semantic candidates and the explicit degradation note', async () => 
     undefined,
   )
 })
+/** 验证未指定数据源过滤时检索全部可用数据源。 */
 it('searches every source when no source filter is requested', async () => {
   vi.mocked(search.searchCollectPoints).mockResolvedValue({
     items: [
@@ -203,6 +215,7 @@ it('searches every source when no source filter is requested', async () => {
     items: [{ source_id: SOURCE_ID, source_protocol: 'modbus_tcp' }],
   })
 })
+/** 验证关键词中拼接数据源 UUID 时在检索前被拒绝。 */
 it('rejects a source UUID appended to keywords before searching', async () => {
   vi.mocked(search.searchCollectPoints).mockResolvedValue({
     items: [],
@@ -222,6 +235,7 @@ it('rejects a source UUID appended to keywords before searching', async () => {
   expect(collect.getSource).not.toHaveBeenCalled()
   expect(search.searchCollectPoints).not.toHaveBeenCalled()
 })
+/** 验证完整 UUID 作为点位编码时被原样保留检索。 */
 it('preserves a UUID used as the complete point code', async () => {
   vi.mocked(search.searchCollectPoints).mockResolvedValue({
     items: [],
@@ -239,6 +253,7 @@ it('preserves a UUID used as the complete point code', async () => {
     undefined,
   )
 })
+/** 验证来源与点位标识冲突的卡片回执被拒绝。 */
 it('rejects a card receipt whose source contradicts its point identity', () => {
   expect(
     parseLivePoint(
@@ -249,6 +264,7 @@ it('rejects a card receipt whose source contradicts its point identity', () => {
     ),
   ).toBeNull()
 })
+/** 验证旧格式卡片回执可恢复并补全数据源标识。 */
 it('restores older card receipts and refreshes source metadata before watching', () => {
   const legacy = JSON.stringify({
     kind: 'collect.live.v1',
@@ -262,6 +278,7 @@ it('restores older card receipts and refreshes source metadata before watching',
     source_protocol: null,
   })
 })
+/** 验证非法检索入参被拒绝且不发起检索请求。 */
 it.each([
   { query: '' },
   { query: 'x'.repeat(301) },
@@ -272,6 +289,7 @@ it.each([
   ).rejects.toThrow()
   expect(search.searchCollectPoints).not.toHaveBeenCalled()
 })
+/** 验证格式非法的卡片回执被拒绝恢复。 */
 it.each([
   undefined,
   '{}',
@@ -285,6 +303,7 @@ it.each([
 ])('rejects malformed card receipts', (value) => {
   expect(parseLivePoint(value)).toBeNull()
 })
+/** 验证失败的工具步骤不会生成实时卡片。 */
 it('failed steps do not become cards', () => {
   expect(
     livePointOfStep({
@@ -297,7 +316,9 @@ it('failed steps do not become cards', () => {
     }),
   ).toBeNull()
 })
+/** 验证历史会话回放对实时卡片回执的筛选行为。 */
 describe('history replay', () => {
+  /** 验证仅匹配真实查看调用的回执会被恢复为卡片。 */
   it('restores only a receipt matched to an actual watch call', () => {
     const log = replayKnowledgeLog({
       messages: [
@@ -329,6 +350,7 @@ describe('history replay', () => {
     expect(log.entries[0]?.step?.output).toBe(JSON.stringify(LIVE_POINT))
     expect(log.entries[1]?.text).toBe('卡片已打开')
   })
+  /** 验证无匹配调用的任意工具输出不会被渲染为卡片。 */
   it('does not render arbitrary tool output as a live card', () => {
     const log = replayKnowledgeLog({
       messages: [
@@ -346,6 +368,7 @@ describe('history replay', () => {
   })
 })
 
+/** 验证清空会话后丢弃已取消回合的迟到工具回执。 */
 it('clearing a session discards late tool receipts from the cancelled turn', async () => {
   let release: ((value: typeof SOURCE) => void) | undefined
   let entered: (() => void) | undefined
@@ -361,6 +384,7 @@ it('clearing a session discards late tool receipts from the cancelled turn', asy
   )
   let log = emptyLog()
   const state: RunState = { running: null }
+  /** 中止当前运行中的回合。 */
   const abort = () => {
     state.running?.abort()
     state.running = null
@@ -392,6 +416,7 @@ it('clearing a session discards late tool receipts from the cancelled turn', asy
   expect(log.entries).toEqual([])
 })
 
+/** 验证过长的点位描述被拒绝并提示使用关键词。 */
 it.each([120, 1212])(
   'rejects a %i-character verbose point description with keyword guidance',
   async (length) => {
@@ -415,6 +440,7 @@ it.each([120, 1212])(
   },
 )
 
+/** 验证简短关键词与标识符原样透传检索。 */
 it.each(['动力换热 2#阀门 开度', 'x'.repeat(80)])(
   'preserves concise keywords and identifiers: %s',
   async (query) => {
@@ -437,6 +463,7 @@ it.each(['动力换热 2#阀门 开度', 'x'.repeat(80)])(
   },
 )
 
+/** 验证未提供数据源标识时检索全部有权限数据源。 */
 it.each([null, ''])(
   'searches all permitted sources when the model has no source id: %s',
   async (sourceId) => {
@@ -459,6 +486,7 @@ it.each([null, ''])(
   },
 )
 
+/** 验证拒绝虚构的全零 UUID 作为数据源标识。 */
 it('rejects the invented nil UUID instead of reporting no matching points', async () => {
   vi.mocked(search.searchCollectPoints).mockResolvedValue({
     items: [],
@@ -479,6 +507,7 @@ it('rejects the invented nil UUID instead of reporting no matching points', asyn
   expect(search.searchCollectPoints).not.toHaveBeenCalled()
 })
 
+/** 验证数据源不存在时拒绝查询并提示省略数据源标识。 */
 it('rejects a nonexistent source without returning a misleading empty match list', async () => {
   vi.mocked(collect.getSource).mockRejectedValue(
     new BizError(41101, '数据源不存在', 404, 'test'),
@@ -493,6 +522,7 @@ it('rejects a nonexistent source without returning a misleading empty match list
   expect(search.searchCollectPoints).not.toHaveBeenCalled()
 })
 
+/** 验证无权限数据源不会被静默放宽为全量检索。 */
 it('does not broaden a forbidden source to all sources', async () => {
   vi.mocked(collect.getSource).mockRejectedValue(
     new BizError(40301, '无采集权限', 403, 'test'),

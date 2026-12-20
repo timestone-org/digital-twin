@@ -1,4 +1,4 @@
-"""特效插件状态机校验、并发导入与删除竞态单元测试（BUG-074/075/076）。"""
+"""验证特效插件状态机校验、并发导入与删除竞态契约。"""
 
 from __future__ import annotations
 
@@ -46,8 +46,11 @@ from platform_server.apps.assets.services.plugin_security import (
 
 
 class _DummySessions:
+    """提供占位会话上下文的会话工厂测试桩。"""
+
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[AsyncSession, None]:
+        """提供占位会话上下文。"""
         yield cast(AsyncSession, object())
 
 
@@ -57,6 +60,7 @@ def _sample_plugin(
     slug: str = "acme.demo",
     status: str = "published",
 ) -> EffectPlugin:
+    """构造测试用特效插件实体。Args: plugin_id, slug, status。"""
     now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
     return EffectPlugin(
         id=plugin_id,
@@ -79,6 +83,7 @@ def _sample_plugin(
 def _sample_version(
     plugin_id: uuid.UUID, *, version: str = "1.0.0", status: str = "published"
 ) -> EffectPluginVersion:
+    """构造测试用插件版本实体。Args: plugin_id, version, status。"""
     now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
     return EffectPluginVersion(
         id=uuid.uuid4(),
@@ -108,6 +113,7 @@ def _sample_version(
 
 
 def _sample_bundle(slug: str) -> ValidatedPluginBundle:
+    """构造通过校验的示例插件包对象。Args: slug。"""
     manifest = EffectPluginManifestIn(
         apiVersion=1,
         slug=slug,
@@ -138,7 +144,10 @@ def _sample_bundle(slug: str) -> ValidatedPluginBundle:
 async def test_deprecate_rejects_unpublished_versions_and_aggregates_status(
     monkeypatch: pytest.MonkeyPatch, initial_status: str
 ) -> None:
-    """BUG-074: 草稿与已停用版本不可直接弃用；混合状态按优先级聚合主表状态。"""
+    """验证未发布版本不可弃用且主表状态按优先级聚合。
+
+    Args: monkeypatch, initial_status。
+    """
     plugin_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000601")
     plugin = _sample_plugin(plugin_id=plugin_id, status=initial_status)
     ver = _sample_version(plugin_id, version="1.0.0", status=initial_status)
@@ -191,7 +200,7 @@ async def test_deprecate_rejects_unpublished_versions_and_aggregates_status(
 async def test_concurrent_duplicate_import_keeps_winner_s3_and_returns_409(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-075: 并发重复导入冲突时返回 409 且绝不清理胜者的对象存储。"""
+    """验证并发重复导入冲突时保留胜出对象并返回冲突。Args: monkeypatch。"""
     store = FakeObjectStore()
     plugin_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000602")
     winner_key = keys.effect_plugin_public_key(
@@ -240,7 +249,7 @@ async def test_concurrent_duplicate_import_keeps_winner_s3_and_returns_409(
 async def test_delete_fk_restrict_preserves_s3_objects_and_returns_409(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-076: 并发绑定触发外键 RESTRICT 时返回 409 且保留对象存储文件。"""
+    """验证删除受引用约束拦截时保留存储对象并返回冲突。Args: monkeypatch。"""
     store = FakeObjectStore()
     plugin_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000603")
     pub_key = keys.effect_plugin_public_key(plugin_id, "1.0.0", "shader.json")
@@ -288,7 +297,7 @@ async def test_delete_fk_restrict_preserves_s3_objects_and_returns_409(
 async def test_import_upload_failure_cleans_s3_and_rolls_back_reserved_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """上传阶段失败时同步清理对象存储并补偿删除占位的草稿版本与新建主表。"""
+    """验证导入上传失败时清理对象并回滚占位记录。Args: monkeypatch。"""
     store = FakeObjectStore()
     monkeypatch.setattr(
         store,

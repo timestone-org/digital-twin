@@ -1,8 +1,4 @@
-"""开流之后的失败必须落成 `error` 帧，不能直接断流。
-
-守的是「浏览器只看到流断了」：响应头已经发出去，未知异常一路抛到 ASGI 只会
-掐断连接，界面上没有错误帧，也没有能和后端日志对上的 trace_id。
-"""
+"""验证流式推进开流后发生异常时输出 error 帧并保留错误码契约。"""
 
 import json
 import uuid
@@ -18,11 +14,24 @@ from llmcore.turn.types import TurnDelta
 
 
 async def _collect(stream: AsyncIterator[str]) -> list[str]:
+    """收集异步事件流中的全部帧。
+
+    Args: stream。
+    """
     return [frame async for frame in stream]
 
 
 def _crashing(error: Exception) -> Any:
+    """构造输出半句后抛出指定异常的假推进函数。
+
+    Args: error。
+    """
+
     async def advance(*_args: object, **_kwargs: object) -> AsyncIterator[Any]:
+        """先产出文本增量再抛出预设异常。
+
+        Args: _args, _kwargs。
+        """
         yield TurnDelta(channel="text", text="半句")
         raise error
 
@@ -30,6 +39,10 @@ def _crashing(error: Exception) -> Any:
 
 
 def _last_event(frames: list[str]) -> tuple[str, dict[str, Any]]:
+    """解析最后一帧的事件名与 JSON 载荷。
+
+    Args: frames。
+    """
     lines = frames[-1].strip().splitlines()
     event = next(line for line in lines if line.startswith("event:"))
     data = next(line for line in lines if line.startswith("data:"))
@@ -39,6 +52,10 @@ def _last_event(frames: list[str]) -> tuple[str, dict[str, Any]]:
 async def test_an_unexpected_error_ends_with_an_error_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证未预期异常会收尾为带 trace_id 的 50000 错误帧。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setattr(
         advance_api.advance_service, "advance", _crashing(RuntimeError("坏"))
     )
@@ -61,6 +78,10 @@ async def test_an_unexpected_error_ends_with_an_error_frame(
 async def test_an_app_error_keeps_its_own_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证应用异常在错误帧中保留自身错误码。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setattr(
         advance_api.advance_service,
         "advance",

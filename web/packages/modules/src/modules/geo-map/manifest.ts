@@ -1,8 +1,8 @@
-/** @fileoverview 离线中国省级地图及静态站点标记。 */
+/** @fileoverview 地理地图模块清单，声明区域高亮、视野参数与站点读数绑定。 */
 import { readArray, readRecord, readText } from '../../shared/config'
 import { defineModule } from '../../registry'
 
-/** 首屏清单只载入区域名称，边界坐标随地图组件按需加载。 */
+// 可供高亮选择的省级区域名称列表
 const REGION_NAMES = [
   '北京市',
   '天津市',

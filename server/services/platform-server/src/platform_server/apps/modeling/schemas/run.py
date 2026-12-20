@@ -1,4 +1,4 @@
-"""运行面的入参与出参。"""
+"""定义建模运行发起、部署确认及运行结果查询的请求和响应契约。"""
 
 import uuid
 from typing import Any, Literal
@@ -24,28 +24,21 @@ PublicationStatus = Literal[
 
 
 class RunStartIn(InputModel):
-    """发起一次运行。"""
+    """发起流水线运行的请求契约。"""
 
     trigger: RunTrigger = "manual"
-    #: 要不要把每个端口的**全量**结果写成 CSV 存下来。
-    #: ⚠ 默认关是刻意的：默认开会让每一次运行都往对象存储写几十 MB，而绝大多数
-    #: 运行只是在调参数（docs/MODELING_PLATFORM_DESIGN.md D12）
     is_keeping_frames: bool = False
     should_auto_publish: bool = Field(default=False, alias="auto_publish")
 
 
 class RunDeployIn(InputModel):
-    """发布本次训练模型，签名变化须明确确认。"""
+    """确认发布训练模型及签名变更的请求契约。"""
 
     is_signature_change_confirmed: bool = False
 
 
 class NodeRunSummaryOut(OutputModel):
-    """一个节点在这次运行里的状态，**不含结果摘要**。
-
-    ⚠ 列表接口不带摘要：一次运行的全部摘要合起来可以到 MB 级，而前端每秒轮询
-    的正是这个接口。
-    """
+    """单次运行中节点执行状态摘要契约。"""
 
     node_id: str
     operator: str
@@ -58,24 +51,17 @@ class NodeRunSummaryOut(OutputModel):
 
 
 class NodeRunOut(NodeRunSummaryOut):
-    """单个节点的详情，含结果摘要。按节点懒加载。"""
+    """单个节点运行详情及结果摘要契约。"""
 
     preview: dict[str, Any] = Field(default_factory=dict[str, Any])
     is_preview_truncated: bool
-    #: 留下了全量结果的那些端口。⚠ 只给端口名，不给对象键——键是服务端的事，
-    #: 交出去等于把「猜一个别的键」这条路也一起交出去
     exported_ports: list[str] = Field(default_factory=list[str])
-    #: 这一步在结果面上讲的那些块；`None` = 这次运行早于本次升级，或这一步没有
-    #: 可讲的。⚠ 界面上退化成升级前的样子，不摆空态
     report: dict[str, Any] | None = None
-    #: 这一步学到的参数（填充值、上下界、标准化统计量、类目清单、载荷）。
-    #: ⚠ 只读出口：那一列独立成列是为了不让摘要预算削掉它，不是为了不让看
-    #: （docs/MODELING_RESULT_VIEW_DESIGN.md §4.5）
     fitted: dict[str, Any] | None = None
 
 
 class RunSummaryOut(OutputModel):
-    """运行列表里的一条。"""
+    """运行列表项摘要契约。"""
 
     id: uuid.UUID
     pipeline_id: uuid.UUID
@@ -88,7 +74,6 @@ class RunSummaryOut(OutputModel):
     duration_ms: int | None
     row_count: int | None
     is_source_truncated: bool
-    #: 这次运行有没有留下全量结果。界面按它决定「下载」那个入口显不显示
     is_keeping_frames: bool
     error_text: str | None
     created_by_name: str | None
@@ -101,11 +86,7 @@ class RunSummaryOut(OutputModel):
 
 
 class RunOut(RunSummaryOut):
-    """运行详情：状态 + 节点清单 + 当时那份图。
-
-    ⚠ 带的是**运行时冻结的快照**而不是流水线现在的图：不然历史运行的界面会
-    显示当前的参数、配着当时的结果（docs/MODELING_DESIGN.md D6）。
-    """
+    """单次运行详情、冻结图快照与节点列表契约。"""
 
     graph: PipelineGraph
     computation_key: str = Field(default="", exclude_if=omit_canvas_field)

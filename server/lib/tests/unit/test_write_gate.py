@@ -1,4 +1,4 @@
-"""请求级写入在确认事务后才能重放。"""
+"""验证请求级写入门禁在事务提交后重放及幂等键校验契约。"""
 
 import uuid
 
@@ -15,11 +15,17 @@ from lib.web.write_gate import WriteGate
 
 
 class Receipt(BaseModel):
+    """表示写入门禁返回的测试回执模型。"""
+
     sequence: int
 
 
 @pytest.mark.parametrize("key", [None, "k1"])
 async def test_only_keyed_writes_commit_before_replay(key: str | None) -> None:
+    """验证仅携带幂等键的写入会提交事务并支持重放。
+
+    Args: key。
+    """
     caller = CallerContext(uuid.UUID(int=1), "reader", "user")
     store = IdempotencyStore(cache=InMemoryCache(), namespace="unit")
     events: list[str] = []
@@ -27,9 +33,11 @@ async def test_only_keyed_writes_commit_before_replay(key: str | None) -> None:
         gate = WriteGate(store, key, caller, receipt_session=session)
 
         async def committed() -> None:
+            """记录事务提交后回调事件。"""
             events.append("committed")
 
         async def action() -> Receipt:
+            """记录写入操作并返回当前序号回执。"""
             events.append("write")
             return Receipt(sequence=len(events))
 
@@ -52,6 +60,7 @@ async def test_only_keyed_writes_commit_before_replay(key: str | None) -> None:
 
 
 async def test_idempotency_also_works_without_a_request_transaction() -> None:
+    """验证未传入请求事务时幂等门禁仍可避免重复执行。"""
     gate = WriteGate(
         IdempotencyStore(cache=InMemoryCache(), namespace="unit"),
         "key",
@@ -60,6 +69,7 @@ async def test_idempotency_also_works_without_a_request_transaction() -> None:
     events: list[str] = []
 
     async def action() -> Receipt:
+        """记录单次执行事件并返回固定回执。"""
         events.append("once")
         return Receipt(sequence=1)
 
@@ -71,6 +81,7 @@ async def test_idempotency_also_works_without_a_request_transaction() -> None:
 
 
 async def test_write_gate_rejects_blank_idempotency_key() -> None:
+    """验证空白幂等键会被拒绝且不执行写入动作。"""
     gate = WriteGate(
         IdempotencyStore(cache=InMemoryCache(), namespace="unit"),
         "   ",
@@ -79,6 +90,7 @@ async def test_write_gate_rejects_blank_idempotency_key() -> None:
     calls: list[int] = []
 
     async def action() -> Receipt:
+        """记录被调用次数并返回固定回执。"""
         calls.append(1)
         return Receipt(sequence=1)
 

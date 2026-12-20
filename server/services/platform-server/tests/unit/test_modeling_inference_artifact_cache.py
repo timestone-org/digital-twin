@@ -21,6 +21,7 @@ from unit.test_modeling_trees import NOISE, STEP, _built, _training
 def test_worker_reuses_the_verified_forest_and_honours_metadata_changes() -> (
     None
 ):
+    """验证工作进程复用已校验模型制品并响应元信息变化。"""
     fitted = _built(n_estimators=17)
     frame = _training()
     fitted.run({"train": frame, "test": frame})

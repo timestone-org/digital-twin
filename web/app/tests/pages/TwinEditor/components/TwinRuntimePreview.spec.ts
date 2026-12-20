@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：配置预览的运行态页按大屏格子的宽高比画当前草稿，
- * 并且走的是运行态那一条渲染链。
- *
- * ⚠ 预览框必须与大屏格子同比例、内容按设计像素缩放：不缩放的话 16px 的
- * 标题在小框里占的比例远大于大屏上，字号这类配置全看不准。
- */
+/** @fileoverview 验证配置预览运行态视图按大屏尺寸等比缩放渲染草稿并处理缺失条件。 */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
@@ -16,8 +10,9 @@ const seam = vi.hoisted(() => ({ manifest: null as ModuleManifest | null }))
 
 vi.mock('@dt/modules', () => ({ getModule: () => seam.manifest ?? undefined }))
 
-const DRAFT = normalizeTwinConfig({ model: { asset: 'asset:new' } })
+const DRAFT = normalizeTwinConfig({ model: { asset: 'asset:new' } }) // 测试草稿配置
 
+// 孪生视图模块测试清单
 const MANIFEST: ModuleManifest = {
   type: 'twin-view',
   displayName: '数字孪生',
@@ -33,6 +28,10 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造测试用大屏节点载荷。
+ * @param overrides 需要覆盖的节点字段
+ */
 function node(
   overrides: Partial<DashboardNodePayload> = {},
 ): DashboardNodePayload {
@@ -56,6 +55,10 @@ function node(
   }
 }
 
+/**
+ * 挂载运行态预览组件。
+ * @param props 需要覆盖的组件属性
+ */
 function mountPreview(props: Record<string, unknown> = {}) {
   return mount(TwinRuntimePreview, {
     props: {
@@ -73,7 +76,9 @@ beforeEach(() => {
   seam.manifest = MANIFEST
 })
 
+/** 验证运行态预览初始挂载渲染及尺寸标注。 */
 describe('挂载', () => {
+  /** 验证挂载后渲染预览框并展示节点设计尺寸。 */
   it('挂上即画运行态渲染，并写明大屏上占多大', () => {
     const wrapper = mountPreview()
 
@@ -83,7 +88,9 @@ describe('挂载', () => {
   })
 })
 
+/** 验证预览框与内部舞台按大屏节点比例缩放。 */
 describe('比例', () => {
+  /** 验证横向节点预览框保持节点自身宽高比。 */
   it('框按大屏格子的宽高比缩，不是按一个固定比例', () => {
     const wrapper = mountPreview()
 
@@ -92,6 +99,7 @@ describe('比例', () => {
     expect(style).toContain('height: 180px')
   })
 
+  /** 验证竖长节点预览框按自身比例缩放并受高度上限约束。 */
   it('竖长的格子照样按它自己的比例，高度到上限为止', () => {
     const wrapper = mountPreview({ node: node({ w: 400, h: 800 }) })
 
@@ -100,7 +108,7 @@ describe('比例', () => {
     expect(style).toContain('height: 520px')
   })
 
-  // ⚠ 内容按设计像素铺开再整体缩：直接渲染进小框的话字号全看不准
+  /** 验证内部舞台按设计像素尺寸渲染并整体等比缩放。 */
   it('里层按设计像素铺开，再整体缩到框那么大', () => {
     const wrapper = mountPreview()
 
@@ -110,6 +118,7 @@ describe('比例', () => {
     expect(style).toContain('scale(0.25)')
   })
 
+  /** 验证预览区域展示大屏节点设计像素尺寸。 */
   it('尺寸上写着大屏上占多大', () => {
     const wrapper = mountPreview()
 
@@ -117,7 +126,9 @@ describe('比例', () => {
   })
 })
 
+/** 验证传递给底层渲染器的主题、卡片外观与草稿配置。 */
 describe('喂给模块的东西', () => {
+  /** 验证预览宿主继承大屏主题并将默认卡片样式传入渲染器。 */
   it('预览宿主使用所在大屏的主题并把整屏卡片缺省交给运行渲染器', () => {
     const card = { borderStyle: 'glass', radius: 16 }
     const wrapper = mountPreview({
@@ -138,6 +149,7 @@ describe('喂给模块的东西', () => {
     wrapper.unmount()
   })
 
+  /** 验证草稿配置注入节点配置且其余字段保持原样。 */
   it('注回的是内存里的草稿，其余配置原样带上', () => {
     const wrapper = mountPreview()
 
@@ -147,7 +159,9 @@ describe('喂给模块的东西', () => {
   })
 })
 
+/** 验证模块未注册或尺寸无效时的无法预览提示。 */
 describe('无法预览的时候', () => {
+  /** 验证模块未注册时展示无法预览提示。 */
   it('模块没注册就直说，不留一块空白', () => {
     seam.manifest = null
     const wrapper = mountPreview()
@@ -156,6 +170,7 @@ describe('无法预览的时候', () => {
     expect(wrapper.text()).toContain('无法预览')
   })
 
+  /** 验证节点尺寸无效时展示无法预览提示。 */
   it('大屏上取不到尺寸时也直说', () => {
     const wrapper = mountPreview({ node: node({ w: 0 }) })
 

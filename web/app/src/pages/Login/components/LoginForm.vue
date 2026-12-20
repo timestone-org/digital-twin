@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 登录表单：账号口令、大写锁定提示、失败文案与提交。
- * 页面外框与品牌面板在上层，见 pages/Login/index.vue。
- */
+/** @fileoverview 登录表单组件，负责凭据录入、提示反馈与登录提交。 */
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PERMISSION_CODES, ERROR_CODES } from '@dt/contracts'
@@ -34,7 +31,10 @@ const canSubmit = computed(
     !loading.value,
 )
 
-/** 按错误码归一为登录场景的文案。⚠ 不按 message 分支——文案会改、会翻译。 */
+/**
+ * 将登录异常映射为面向用户的提示文案。
+ * @param caught 捕获的登录异常
+ */
 function loginErrorMessage(caught: unknown): string {
   if (caught instanceof BizError) {
     if (caught.code === ERROR_CODES.invalidCredentials) {
@@ -52,10 +52,15 @@ function loginErrorMessage(caught: unknown): string {
   return '登录失败，请重试'
 }
 
+/**
+ * 根据键盘事件更新大写锁定提示状态。
+ * @param event 键盘事件对象
+ */
 function onCapsCheck(event: KeyboardEvent): void {
   capsOn.value = event.getModifierState?.('CapsLock') ?? false
 }
 
+/** 校验表单并执行登录与页面跳转。 */
 async function onSubmit(): Promise<void> {
   if (!canSubmit.value) {
     error.value = '请输入用户名和密码'
@@ -143,7 +148,6 @@ async function onSubmit(): Promise<void> {
         </span>
       </div>
 
-      <!-- role=alert：登录失败必须对读屏可感知，否则用户分不清「失败」与「按钮没响应」 -->
       <p v-if="error" class="login-form__error" role="alert">
         <DtIcon name="alert-circle" :size="14" />
         <span>{{ error }}</span>
@@ -222,7 +226,6 @@ async function onSubmit(): Promise<void> {
     gap: 20px;
   }
 
-  // 入场依次错开：各字段在模板里给序号 --i，延时按它算
   &__field {
     animation-delay: calc(var(--i) * 60ms);
   }

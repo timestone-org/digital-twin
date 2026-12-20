@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：一页的取数与落库。
- *
- * ⚠ 三条最要紧的：路由参数能在同一个组件实例上变，慢的那次后返回**不许**盖掉新
- * 文档（§13.5）；落库走大屏整树替换，同屏其余节点必须原样带回去，漏一个就是把它
- * 删了；`expectedVersion` 撞了要落在冲突出口上，绝不静默覆盖。
+ * @fileoverview 2D 孪生编辑器页面加载、节点切换竞态保护、保存与版本冲突处理的单元测试。
  */
 import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
 import { TWIN_2D_CONFIG_KEY, TWIN_2D_DEFAULT_CANVAS_HEIGHT } from '@dt/twin2d'
@@ -26,6 +22,11 @@ import { BizError } from '@/api/client'
 import { createBinding } from '@/features/dashboard/editorDoc'
 import { useTwin2dEditorPage } from '@/pages/Twin2dEditor/scripts/useTwin2dEditorPage'
 
+/**
+ * 构造包含可选 2D 孪生配置的大屏节点夹具。
+ * @param id 节点 ID
+ * @param twin2d 可选 2D 孪生配置对象
+ */
 function node(id: string, twin2d?: unknown): DashboardNodePayload {
   return {
     id,
@@ -46,6 +47,10 @@ function node(id: string, twin2d?: unknown): DashboardNodePayload {
   }
 }
 
+/**
+ * 构造包含指定节点列表的大屏载荷夹具。
+ * @param nodes 大屏节点列表
+ */
 function payload(nodes: DashboardNodePayload[]): DashboardPayload {
   return {
     id: 'd1',
@@ -65,11 +70,12 @@ function payload(nodes: DashboardNodePayload[]): DashboardPayload {
   }
 }
 
-/** 一个可以由用例决定何时返回的请求。 */
+/** 构造可手动控制完成时机的大屏请求延迟对象。 */
 function deferred(): {
   promise: Promise<DashboardPayload>
   settle: (value: DashboardPayload) => void
 } {
+  /** 占位完成回调，待 Promise 构造时替换为真实 resolve。 */
   let settle: (value: DashboardPayload) => void = () => undefined
   const promise = new Promise<DashboardPayload>((resolve) => {
     settle = resolve
@@ -80,6 +86,10 @@ function deferred(): {
 const getMock = vi.mocked(getDashboard)
 const saveMock = vi.mocked(replaceLayout)
 
+/**
+ * 创建指向测试大屏与指定节点的编辑器页面控制器。
+ * @param nodeId 目标节点 ID
+ */
 function page(nodeId = 'n1') {
   return useTwin2dEditorPage(
     () => 'd1',
@@ -92,7 +102,9 @@ beforeEach(() => {
   saveMock.mockReset()
 })
 
+/** 验证编辑器页面初始取数、配置归一化、缺省尺寸与异常提示。 */
 describe('取数', () => {
+  /** 验证加载节点配置后会按默认规则补齐归一化字段。 */
   it('取出节点上那段 2D 孪生配置并归一化', async () => {
     getMock.mockResolvedValue(
       payload([node('n1', { canvas: { width: 900 }, nodes: [{ id: 'a' }] })]),
@@ -102,26 +114,24 @@ describe('取数', () => {
     await flushPromises()
 
     expect(editor.doc.value?.config.value.canvas.width).toBe(900)
-    // 归一化补齐的缺省也在
     expect(editor.doc.value?.config.value.canvas.height).toBe(
       TWIN_2D_DEFAULT_CANVAS_HEIGHT,
     )
   })
 
-  // ⚠ 起手尺寸算进的是**基线**，不是打开页面后改的一笔：算成改动的话，一进来就是
-  // 「未保存」，离开还要拦一道确认，而用户什么都没动
+  /** 验证未配置节点按占位比例初始化画布尺寸且不标记为脏。 */
   it('节点上没配过时画布起手就按 1:1 配好，且不算一笔改动', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const editor = page()
 
     await flushPromises()
 
-    // 格子 640×360、留白缺省 4% ⇒ 编辑的一像素就是大屏上的一像素
     expect(editor.doc.value?.config.value.canvas.width).toBe(614)
     expect(editor.doc.value?.config.value.canvas.height).toBe(346)
     expect(editor.doc.value?.isDirty.value).toBe(false)
   })
 
+  /** 验证未配置节点会创建空文档且无错误。 */
   it('节点上没配过时给一份空配置，不报错', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const editor = page()
@@ -133,7 +143,7 @@ describe('取数', () => {
     expect(editor.error.value).toBeNull()
   })
 
-  // ⚠ 节点不在时不能停在空白页：用户得知道是节点没了，而不是页面坏了
+  /** 验证目标节点不存在时置空文档并返回可读错误。 */
   it('这张屏上没有这个节点时给一句能看的话', async () => {
     getMock.mockResolvedValue(payload([node('other')]))
     const editor = page()
@@ -144,6 +154,7 @@ describe('取数', () => {
     expect(editor.error.value).toContain('未找到指定节点')
   })
 
+  /** 验证加载请求失败时记录错误并结束加载状态。 */
   it('取数失败时把错误摆出来，而不是空白页', async () => {
     getMock.mockRejectedValue(new Error('boom'))
     const editor = page()
@@ -155,6 +166,7 @@ describe('取数', () => {
     expect(editor.loading.value).toBe(false)
   })
 
+  /** 验证目标占位尺寸与节点宽高保持一致。 */
   it('节点在大屏上的占位尺寸跟着节点走', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const editor = page()
@@ -164,6 +176,7 @@ describe('取数', () => {
     expect(editor.targetSize.value).toEqual({ width: 640, height: 360 })
   })
 
+  /** 验证数据未返回前占位尺寸为空值。 */
   it('还没读出来时没有占位尺寸', () => {
     getMock.mockResolvedValue(payload([node('n1')]))
 
@@ -171,8 +184,9 @@ describe('取数', () => {
   })
 })
 
+/** 验证切换节点时的请求竞态隔离、文档重建与销毁保护。 */
 describe('切节点', () => {
-  // ⚠ §13.5 点名的那条：慢的那次后返回会盖掉新文档，且没有任何报错
+  /** 验证迟到的旧节点响应不会覆盖新节点文档。 */
   it('快速切 nodeId 时旧响应不覆盖新文档', async () => {
     const first = deferred()
     const second = deferred()
@@ -206,6 +220,7 @@ describe('切节点', () => {
     expect(editor.doc.value?.config.value.canvas.width).toBe(900)
   })
 
+  /** 验证切换节点后创建新文档实例且撤销栈不串用。 */
   it('切了节点就整份重建文档态，撤销栈不跨节点', async () => {
     getMock.mockResolvedValue(
       payload([node('n1', { canvas: { width: 300 } }), node('n2')]),
@@ -227,6 +242,7 @@ describe('切节点', () => {
     expect(editor.doc.value?.canUndo.value).toBe(false)
   })
 
+  /** 验证销毁控制器后迟到的响应不会写入文档状态。 */
   it('作废之后在飞的那一次回来也不写状态', async () => {
     const first = deferred()
     getMock.mockReturnValueOnce(first.promise)
@@ -240,7 +256,9 @@ describe('切节点', () => {
   })
 })
 
+/** 验证整树保存、并发编辑判脏、跨屏隔离与错误语义。 */
 describe('落库', () => {
+  /** 验证保存成功回执会清除已解绑的旧点位并更新干净状态。 */
   it('用保存回执同步该节点解绑的旧点位', async () => {
     const configured = node('n1', { nodes: [{ id: 'pump' }] })
     getMock.mockResolvedValue(
@@ -266,6 +284,7 @@ describe('落库', () => {
     expect(editor.doc.value?.isDirty.value).toBe(false)
   })
 
+  /** 验证跨大屏切换后迟到的旧屏保存响应不会覆盖新屏状态。 */
   it('跨大屏加载B后迟到的A保存不覆盖B，下一次保存仍写B', async () => {
     const id = ref('d1')
     const first = deferred()
@@ -312,11 +331,13 @@ describe('落库', () => {
     expect(b.isDirty.value).toBe(false)
   })
 
+  /** 验证保存失败时不自动重试且保留保存期间的新增编辑。 */
   it.each([
     new BizError(DASHBOARD_VERSION_CONFLICT_CODE, '旧版本', 409, 'test'),
     new Error('服务不可用'),
   ])('保存失败保留期间的新编辑且不重试：%s', async (failure) => {
     getMock.mockResolvedValue(payload([node('n1')]))
+    /** 占位拒绝回调，待 Promise 构造时替换为真实 reject。 */
     let reject: (error: unknown) => void = () => undefined
     saveMock.mockReturnValueOnce(
       new Promise((_resolve, fail) => {
@@ -349,6 +370,7 @@ describe('落库', () => {
     expect(doc.config.value.canvas.width).toBe(900)
   })
 
+  /** 验证并发重复保存只发出一次请求且脏状态按已发送帧计算。 */
   it('保存未结束时重复保存只发一次，撤销和重做仍按已发送帧判脏', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const first = deferred()
@@ -378,6 +400,7 @@ describe('落库', () => {
     expect(doc.isDirty.value).toBe(true)
   })
 
+  /** 验证保存期间对同字段的后续修改保持脏状态并可继续保存。 */
   it('保存期间继续编辑同一字段，后续草稿仍脏且可再次保存', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     const first = deferred()
@@ -414,6 +437,7 @@ describe('落库', () => {
     expect(doc.isDirty.value).toBe(false)
   })
 
+  /** 验证保存请求保留同屏其他节点并携带期望版本号。 */
   it('把改动写回这个节点，其余节点原样带上', async () => {
     getMock.mockResolvedValue(payload([node('n1'), node('n2'), node('n3')]))
     saveMock.mockResolvedValue(payload([node('n1'), node('n2'), node('n3')]))
@@ -429,6 +453,7 @@ describe('落库', () => {
     expect(input?.expectedVersion).toBe(7)
   })
 
+  /** 验证保存请求仅更新目标节点配置而不改动其他节点配置。 */
   it('写回的那个节点上带着新配置，别人的 config 原样不动', async () => {
     getMock.mockResolvedValue(
       payload([node('n1'), node('n2', { canvas: { width: 300 } })]),
@@ -448,6 +473,7 @@ describe('落库', () => {
     })
   })
 
+  /** 验证保存成功后文档转为干净状态。 */
   it('存成功之后不再脏', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockResolvedValue(payload([node('n1')]))
@@ -462,7 +488,7 @@ describe('落库', () => {
     expect(doc?.isDirty.value).toBe(false)
   })
 
-  // ⚠ 存失败还清脏标记的话，用户会以为存上了，然后关掉页面
+  /** 验证保存失败时返回 false 且保持脏状态。 */
   it('存失败时返回 false 且仍然脏着', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockRejectedValue(new Error('boom'))
@@ -477,8 +503,7 @@ describe('落库', () => {
     expect(doc?.isDirty.value).toBe(true)
   })
 
-  // ⚠ 存失败写进加载那一路的错误的话，整个编辑器换成错误页，唯一的「重试」整份重取，
-  // 改了半天的东西一声不吭全丢
+  /** 验证保存失败独立写入 saveError 而不会覆盖加载错误或清空文档。 */
   it('存失败不算加载失败：文档原样留着，错误另放一处', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockRejectedValue(new Error('boom'))
@@ -495,6 +520,7 @@ describe('落库', () => {
     expect(editor.saveError.value).toBe('请求失败，请重试')
   })
 
+  /** 验证后续保存成功后清空先前的保存错误信息。 */
   it('下一次存成功就清掉上一次的保存错误', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockRejectedValueOnce(new Error('boom'))
@@ -510,6 +536,7 @@ describe('落库', () => {
     expect(editor.saveError.value).toBeNull()
   })
 
+  /** 验证文档未加载时调用保存不发起请求并返回 false。 */
   it('还没读出来就按保存，什么都不发', async () => {
     getMock.mockResolvedValue(payload([node('other')]))
     const editor = page()
@@ -520,12 +547,16 @@ describe('落库', () => {
   })
 })
 
+/** 验证保存请求在途时卸载组件的迟到响应隔离。 */
 describe('保存期间卸载', () => {
+  /** 验证卸载后保存成功或失败均不回填文档或清除脏状态。 */
   it.each(['success', 'failure'])(
     '整树迟到%s不回填文档或清除卸载前草稿',
     async (result) => {
       getMock.mockResolvedValue(payload([node('n1')]))
+      /** 占位成功回调，待 Promise 构造时替换为真实 resolve。 */
       let finish: (value: DashboardPayload) => void = () => undefined
+      /** 占位失败回调，待 Promise 构造时替换为真实 reject。 */
       let fail: (error: Error) => void = () => undefined
       saveMock.mockReturnValue(
         new Promise((resolve, reject) => {
@@ -543,6 +574,7 @@ describe('保存期间卸载', () => {
       })
       const host = mount(
         defineComponent({
+          /** 注册卸载清理回调并渲染占位节点。 */
           setup() {
             onUnmounted(editor.dispose)
             return () => h('div')
@@ -564,7 +596,9 @@ describe('保存期间卸载', () => {
   )
 })
 
+/** 验证保存版本冲突的提示与重新加载恢复行为。 */
 describe('版本冲突', () => {
+  /** 验证版本冲突错误进入冲突状态并保留脏标记。 */
   it('版本撞了落在冲突出口上，不静默覆盖', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockRejectedValue(
@@ -582,6 +616,7 @@ describe('版本冲突', () => {
     expect(doc?.isDirty.value).toBe(true)
   })
 
+  /** 验证重新加载会清除冲突提示并恢复干净文档。 */
   it('重新加载清掉冲突提示并换一份干净文档', async () => {
     getMock.mockResolvedValue(payload([node('n1')]))
     saveMock.mockRejectedValue(

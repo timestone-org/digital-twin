@@ -49,6 +49,10 @@ async def preview_table(
     session: AsyncSession,
     sessions: MakerSessions,
 ) -> tuple[str, dict[str, Any]]:
+    """训练模型并准备用于公式试算的台账表与绑定。
+
+    Args: client, session, sessions。
+    """
     version = await _trained_version(client, session, sessions, "preview")
     return await register_preview_table(client, version)
 
@@ -56,6 +60,7 @@ async def preview_table(
 async def register_preview_table(
     client: httpx.AsyncClient, version: dict[str, Any]
 ) -> tuple[str, dict[str, Any]]:
+    """将模型版本注册为公式并创建试算台账表。Args: client, version。"""
     registered = await client.post(
         f"{VERSIONS}/{version['id']}:register-formula",
         json={"fx_code": "试算能耗"},
@@ -77,6 +82,10 @@ async def binary_version(
     sessions: MakerSessions,
     store: FakeObjectStore,
 ) -> dict[str, Any]:
+    """训练并发布二进制通道模型版本。
+
+    Args: client, session, sessions, store。
+    """
     run_id = await binary_run(client, session, sessions, store)
     version = await _publish(client, run_id, "二进制预览边界")
     assert version["serving_channel"] == "binary"
@@ -90,7 +99,10 @@ async def binary_run(
     sessions: MakerSessions,
     store: FakeObjectStore,
 ) -> str:
-    """训练二进制模型，将封存留给发布入口。"""
+    """运行二进制模型训练并返回运行标识。
+
+    Args: client, session, sessions, store。
+    """
     code = "binary_preview"
     await _seed_ledger(client, session, code)
     graph = linear_graph(code)
@@ -125,6 +137,10 @@ async def test_preview_uses_the_same_published_model_as_record_calculation(
     worker_sessions: MakerSessions,
     formula: str,
 ) -> None:
+    """验证公式试算与记录计算使用同一已发布模型并得到一致结果。
+
+    Args: app_client, db_session, worker_sessions, formula。
+    """
     table_id, _ = await preview_table(app_client, db_session, worker_sessions)
     response = await app_client.post(
         f"{TABLES}/{table_id}/formula:preview",
@@ -145,6 +161,10 @@ async def test_preview_reports_a_disabled_binding_without_predicting(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证模型绑定停用时试算直接返回停用原因。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     table_id, binding = await preview_table(
         app_client, db_session, worker_sessions
     )
@@ -169,6 +189,10 @@ async def test_binary_preview_is_refused_before_reading_model_artifacts(
     object_store: FakeObjectStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证二进制模型在读取模型产物前即被公式试算拒绝。
+
+    Args: app_client, db_session, worker_sessions, object_store, monkeypatch。
+    """
     version = await binary_version(
         app_client, db_session, worker_sessions, object_store
     )

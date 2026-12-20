@@ -1,7 +1,4 @@
-"""protocol → 驱动工厂。**新增一种协议只在这里加一行。**
-
-计划侧只认识 protocol 这个字符串，不认识任何驱动类型（ADR-0011）。
-"""
+"""按协议名注册并创建采集驱动实例（ADR-0011）。"""
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -17,32 +14,47 @@ from collector_server.apps.collect.errors import UnknownProtocol
 
 DriverFactory = Callable[[DriverConnection], Driver]
 
-# ⚠ 取值是字符串常量，与计划里的 `protocol` 逐字一致（禁数字枚举）
-PROTOCOL_OPCUA = "opcua"
-PROTOCOL_MODBUS_TCP = "modbus_tcp"
-PROTOCOL_HTTP = "http"
-PROTOCOL_S7 = "s7"
+PROTOCOL_OPCUA = "opcua"  # OPC UA 协议标识
+PROTOCOL_MODBUS_TCP = "modbus_tcp"  # Modbus TCP 协议标识
+PROTOCOL_HTTP = "http"  # HTTP 协议标识
+PROTOCOL_S7 = "s7"  # 西门子 S7 协议标识
 
 
 def _build_opcua(
     connection: DriverConnection, pki_dir: Path | None = None
 ) -> Driver:
+    """构建 OPC UA 采集驱动实例。
+
+    Args: connection, pki_dir。
+    """
     return OpcuaDriver(connection=connection, pki_dir=pki_dir)
 
 
 def _build_modbus_tcp(connection: DriverConnection) -> Driver:
+    """构建 Modbus TCP 采集驱动实例。
+
+    Args: connection。
+    """
     return ModbusTcpDriver(connection=connection)
 
 
 def _build_http(connection: DriverConnection) -> Driver:
+    """构建 HTTP 采集驱动实例。
+
+    Args: connection。
+    """
     return HttpDriver(connection=connection)
 
 
 def _build_s7(connection: DriverConnection) -> Driver:
+    """构建西门子 S7 采集驱动实例。
+
+    Args: connection。
+    """
     return S7Driver(connection=connection)
 
 
-_FACTORIES: Mapping[str, DriverFactory] = {
+_FACTORIES: Mapping[str, DriverFactory] = {  # 协议名到驱动工厂的映射
     PROTOCOL_HTTP: _build_http,
     PROTOCOL_MODBUS_TCP: _build_modbus_tcp,
     PROTOCOL_OPCUA: _build_opcua,
@@ -51,12 +63,12 @@ _FACTORIES: Mapping[str, DriverFactory] = {
 
 
 def supported_protocols() -> tuple[str, ...]:
-    """已实现的协议名，按字典序。"""
+    """返回已实现的协议名集合，按字典序排列。"""
     return tuple(sorted(_FACTORIES))
 
 
 def supports_startup_tcp_probe(protocol: str) -> bool:
-    """受网络授权约束的协议只由驱动自己探测。
+    """判断协议是否允许在启动阶段执行 TCP 探测。
 
     Args: protocol。
     """
@@ -69,7 +81,7 @@ def create_driver(
     *,
     opcua_pki_dir: Path | None = None,
 ) -> Driver:
-    """按协议名造驱动；没有实现就抛，绝不静默给一个什么都不干的驱动。
+    """按协议名创建对应采集驱动实例，未注册时抛出异常。
 
     Args: protocol, connection, opcua_pki_dir。
     """

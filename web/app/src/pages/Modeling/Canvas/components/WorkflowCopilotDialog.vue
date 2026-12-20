@@ -59,6 +59,7 @@ const phaseBadge = computed(() => {
   if (props.phase === 'reading_context') return '读取上下文'
   return '思考中'
 })
+// 侧栏视图切换选项
 const REVIEW_VIEWS = [
   { value: 'run', label: '运行与结果' },
   { value: 'proposal', label: '画布与建议' },
@@ -82,6 +83,7 @@ watch(
   },
 )
 
+/** 切换到运行视图并发起工作流运行。 */
 function run(): void {
   view.value = 'run'
   emit('run-workflow')

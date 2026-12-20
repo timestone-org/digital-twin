@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 连线层：一层 `<svg>` 里逐条画多遍描边、端点箭头与沿路径的标签，外加
- * 端口上的引脚符号。属性全由 `edgeView.ts` 算好，本文件只把它们贴到元素上——样式
- * 与几何在这里再算一遍就是第二份真源。口径见 docs/MODULE_TWIN_2D_DESIGN.md §7.9。
+ * @fileoverview 连线层组件，渲染多遍描边、端点箭头、路径标签及端口引脚符号。
  */
 import { computed } from 'vue'
 
@@ -17,10 +15,8 @@ import type {
   Twin2dNodeStyle,
 } from '../types'
 
-/** viewBox 的除零护栏：`0 0 0 0` 会让整层什么都不画 */
-const MIN_CANVAS = 1
-/** 流动那一遍描边挂的类，规则与 keyframes 都在 twin2d.scss */
-const FLOW_CLASS = 't2-anim-dash'
+const MIN_CANVAS = 1 // 画布 viewBox 最小尺寸
+const FLOW_CLASS = 't2-anim-dash' // 流动描边样式类名
 
 const props = withDefaults(
   defineProps<{
@@ -34,9 +30,9 @@ const props = withDefaults(
     nodeStyles: readonly Twin2dNodeStyle[]
     /** 按连线 id 取运行态；没有这一行时按缺省（活跃、不反向、无标签）画。 */
     states?: Readonly<Record<string, Twin2dEdgeState>>
-    /** 流动动画总闸；关掉时样式里怎么配都不动（§7.9 #67）。 */
+    /** 流动动画总开关。 */
     animateFlow?: boolean
-    /** 流动速度全局倍率：最终时长 = 样式的基准时长 ÷ 它。 */
+    /** 流动速度全局倍率。 */
     flowSpeed?: number
     /** 画布宽（设计像素）。 */
     width: number
@@ -70,13 +66,8 @@ const edgeViews = computed(() =>
 const pinViews = computed(() => buildPinViews(props.nodes, props.nodeStyles))
 
 /**
- * 一条连线挂在组上的内联样式。
- * ⚠ 三个 `--t2-*` 的名字只在这里出现一次：`--t2-anim-dur` 与 `--t2-dash-end` 跟
- * `twin2d.scss` 的 `.t2-anim-dash` / `@keyframes t2-dash` 是一对，改名要两处一起改
- * （`twin2d-css-vars.contract.spec.ts` 守这条）。
- * ⚠ 边色出的是自定义属性而不是 `color: var(...)`：值里带 `var()` 的标准属性会被
- * happy-dom 的 CSSOM 整条丢掉，浏览器上没事、用例里却断言不到。
- * @param view 这条连线的绘制输入
+ * 生成单条连线分组的内联 CSS 变量与样式。
+ * @param view 连线绘制视图数据
  */
 function edgeCssOf(view: Twin2dEdgeView): Record<string, string> {
   const css: Record<string, string> = { '--t2-accent': view.accent }
@@ -152,8 +143,6 @@ function edgeCssOf(view: Twin2dEdgeView): Record<string, string> {
 </template>
 
 <style scoped lang="scss">
-/* 边色注在组上的 --t2-accent 里，描边与箭头都靠 currentColor 取它。
-   .t2-edges 的定位与 .t2-anim-dash 的动画都在 twin2d.scss，这里不重写第二份 */
 .t2-edge {
   color: var(--t2-accent, var(--accent-primary));
 }

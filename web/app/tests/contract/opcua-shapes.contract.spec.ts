@@ -1,13 +1,4 @@
-/**
- * @fileoverview 把 `@dt/contracts` 的 opcua 类型钉在 opcua-server 的 openapi.json 上。
- *
- * 做法与 `openapi-shapes.contract.spec.ts` 同源，理由也同源：手写的类型比真接口
- * 宽松时，页面对着不存在的字段取值会拿到 undefined 并**崩在渲染里**，
- * 而 typecheck、lint、单测全绿——编译器无从发现后端改了字段名。
- *
- * `Record<keyof T, true>` 在**类型层**枚举一遍键（漏一个或多一个都过不了 vue-tsc），
- * 再把这份键集与 openapi 的 properties 比对。两头都锁住，中间就不会漂。
- */
+/** @fileoverview 验证 OPC UA 前端契约类型、枚举及接口封装与 opcua-server OpenAPI 规范的一致性。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -37,11 +28,12 @@ import {
   OPCUA_SECURITY_POLICIES,
 } from '@dt/contracts'
 
+/** OpenAPI 模型定义精简结构。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// opcua-server OpenAPI 规范文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -57,8 +49,10 @@ const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
 }
 const schemas = spec.components.schemas
 
+/** 对象属性键集合的类型映射。 */
 type Keys<T> = Record<keyof T, true>
 
+// 待比对的 OPC UA 规范模型与前端字段集合映射
 const SHAPES: Record<string, Record<string, true>> = {
   InstanceOut: {
     id: true,
@@ -196,7 +190,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<Page<OpcuaInstance>>,
 }
 
+/** 校验 OPC UA 契约类型的字段与 OpenAPI 规范一致。 */
 describe('@dt/contracts 的 opcua 类型与 openapi.json 的字段一致', () => {
+  /** 校验单个模型的字段集合与规范定义完全匹配。 */
   it.each(Object.keys(SHAPES))('%s', (schemaName) => {
     const schema = schemas[schemaName]
     expect(schema, `openapi.json 里没有 ${schemaName}`).toBeDefined()
@@ -206,10 +202,18 @@ describe('@dt/contracts 的 opcua 类型与 openapi.json 的字段一致', () =>
   })
 })
 
-/** 从 openapi 里取一个字段的枚举取值集合。 */
+/**
+ * 读取指定模型字段在规范中的枚举取值集合。
+ * @param schemaName 规范模型名称
+ * @param field 目标字段名
+ */
 function enumOf(schemaName: string, field: string): string[] {
   const property = schemas[schemaName]?.properties?.[field]
   const found: string[] = []
+  /**
+   * 递归收集规范节点中声明的字符串枚举值。
+   * @param node 当前遍历的规范节点
+   */
   const walk = (node: unknown): void => {
     if (typeof node !== 'object' || node === null) return
     const shape: Record<string, unknown> = { ...node }
@@ -227,55 +231,67 @@ function enumOf(schemaName: string, field: string): string[] {
   return [...new Set(found)].sort()
 }
 
+/** 校验前端枚举常量与后端规范枚举取值一致。 */
 describe('const 联合与后端枚举一致', () => {
+  /** 校验节点数据类型枚举一致。 */
   it('数据类型', () => {
     expect([...OPCUA_DATA_TYPES].sort()).toEqual(
       enumOf('NodeCreateIn', 'data_type'),
     )
   })
 
+  /** 校验节点类别枚举一致。 */
   it('节点类别', () => {
     expect([...OPCUA_NODE_CLASSES].sort()).toEqual(
       enumOf('NodeCreateIn', 'node_class'),
     )
   })
 
+  /** 校验节点标识种类枚举一致。 */
   it('标识种类', () => {
     expect([...OPCUA_IDENTIFIER_KINDS].sort()).toEqual(
       enumOf('NodeCreateIn', 'identifier_kind'),
     )
   })
 
+  /** 校验实例安全策略枚举一致。 */
   it('安全策略', () => {
     expect([...OPCUA_SECURITY_POLICIES].sort()).toEqual(
       enumOf('InstanceCreateIn', 'security_policies'),
     )
   })
 
+  /** 校验实例期望状态仅包含 running 与 stopped。 */
   it('期望状态只有两档', () => {
     expect([...OPCUA_DESIRED_STATES].sort()).toEqual(['running', 'stopped'])
   })
 })
 
+/** 校验前端依赖的端口选择相关字段存在于规范中。 */
 describe('入参里前端确实用得上的字段', () => {
+  /** 校验创建实例入参包含端口字段。 */
   it('建实例可以点名端口——表单的端口选择器全靠它', () => {
     const properties = schemas.InstanceCreateIn?.properties ?? {}
     expect(Object.keys(properties)).toContain('port')
   })
 
+  /** 校验端口池出参包含可用端口列表字段。 */
   it('端口池给出可选端口清单，页面才不用让人对着数字猜', () => {
     const free = schemas.PortPoolOut?.properties?.free_ports
     expect(free).toBeDefined()
   })
 })
 
+/** 校验敏感与未声明字段不会出现在对应读取模型中。 */
 describe('契约里没有的东西不许在前端假装有', () => {
+  /** 校验会话出参不包含令牌类型相关字段。 */
   it('会话不带令牌类型——想展示得先扩后端', () => {
     const keys = Object.keys(schemas.SessionOut?.properties ?? {})
     expect(keys).not.toContain('token_type')
     expect(keys).not.toContain('identity_token')
   })
 
+  /** 校验凭据读面不含口令而创建回执包含口令。 */
   it('凭据的读面不含口令散列，明文只在创建回执里', () => {
     expect(Object.keys(schemas.CredentialOut?.properties ?? {})).not.toContain(
       'password',
@@ -285,16 +301,14 @@ describe('契约里没有的东西不许在前端假装有', () => {
     ).toContain('password')
   })
 
+  /** 校验信任证书出参不含私钥字段。 */
   it('信任证书不含私钥——私钥只在挂载卷上', () => {
     const keys = Object.keys(schemas.TrustedCertificateOut?.properties ?? {})
     expect(keys.join(',')).not.toContain('private')
   })
 })
 
-/**
- * 契约里的全部业务操作，形如 `POST /instances/{instance_id}:start`。
- * 探针不算业务面。
- */
+/** 收集规范中除探针外的全部业务操作标识。 */
 function contractOperations(): string[] {
   const found: string[] = []
   for (const [path, ops] of Object.entries(spec.paths)) {
@@ -307,13 +321,19 @@ function contractOperations(): string[] {
   return found.sort()
 }
 
+/** 校验前端接口封装完整覆盖规范中的全部业务操作。 */
 describe('前端封装覆盖了契约里的每一个操作', () => {
+  /** 校验调用全部封装产生的方法与路径集合与规范一致。 */
   it('调用每个封装产出的方法与路径，与 openapi 的操作集完全相同', async () => {
     const client = await import('@/api/client')
     const api = await import('@/api/opcua')
     const runtimeParams = await import('@/api/runtimeParams')
     const seen: string[] = []
-    // 签名必须与真 client 一致，否则打的桩与被替换的函数形状不同
+    /**
+     * 记录请求方法与路径并返回占位响应。
+     * @param path 请求路径
+     * @param options 请求配置选项
+     */
     const record = <T>(path: string, options?: RequestOptions): Promise<T> => {
       seen.push(`${options?.method ?? 'GET'} ${path}`)
       if (path.startsWith('/runtime-params')) return Promise.resolve([] as T)
@@ -326,7 +346,6 @@ describe('前端封装覆盖了契约里的每一个操作', () => {
       return Promise.resolve(new Blob())
     })
 
-    // 占位符直接用 openapi 的参数名，产出的路径即路径模板本身
     const instance = '{instance_id}'
     const node = '{node_id}'
     await api.listInstances()

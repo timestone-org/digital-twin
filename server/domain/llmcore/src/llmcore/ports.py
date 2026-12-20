@@ -1,15 +1,4 @@
-"""模型接入的扩展点与共用词汇：一路模型长什么样、怎么取。
-
-加一路来源 = 加一个适配器文件 + 消费方那份注册元组里一行 + 一条契约测试
-（ADR-0029）。调用方只认 `ModelChoice`，不认任何适配器。
-
-⚠ 代码里**不认任何厂商名**。端点、模型名、超时全从配置来——换供应商是改一行
-配置而不是改代码（config-and-secrets §6：环境差异只能是取值不能是行为）。
-
-⚠ 一路接不上时**不造对象、也不抛**：由调用方按「能力缺席」处理，与前端那套
-ports 范式同一口径。抛在装配期会让整个服务起不来，而会话历史在没有模型时
-仍然要能读。
-"""
+"""定义对话与嵌入模型接入的核心协议、档位枚举与数据结构。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,141 +8,102 @@ from langchain_core.language_models import BaseChatModel
 
 from llmcore.embedding_snapshot import EmbeddingBatch
 
-# 对话用与看图用分两档：视觉模型的单价与延迟都高得多，混成一档等于每次
-# 对话都按视觉计费
-# ⚠ `summary` 单列一档不是为了换模型，是为了**换断路器**：折叠是后台性质的
-# 一次调用，它连挂几次不该把用户正在说的那句话一起短路掉（断路器按
-# (profile, kind) 逐格建）。端点缺省与对话档同一个，只有模型名可以单配
+# 模型用途档位
 ModelKind = Literal["chat", "vision", "summary"]
 
-# 全部档位。⚠ 断路器按 (profile, kind) 逐格建，靠的就是这一份
-MODEL_KINDS: tuple[ModelKind, ...] = ("chat", "vision", "summary")
+MODEL_KINDS: tuple[ModelKind, ...] = ("chat", "vision", "summary")  # 全部档位
 
-# 没选过时走哪一路。⚠ 是线上契约的一部分：会话里存的就是这个字面量
-DEFAULT_PROFILE = "default"
+DEFAULT_PROFILE = "default"  # 默认模型配置档标识
 
 
 @dataclass(frozen=True)
 class ModelChoice:
-    """这一次调用要用哪一路模型。
+    """表示单次模型调用的档位、配置档与推理力度选择。"""
 
-    ⚠ 打成一包而不是三个形参：调用面的形参上限是 5，而 `respond` 还要收
-    消息、工具与增量口子。
-    """
-
-    # 看图那一档单价与延迟都高得多，混成一档等于每次对话都按视觉计费
+    # 调用用途档位
     kind: ModelKind = "chat"
     profile: str = DEFAULT_PROFILE
-    # 推理档位；`None` 表示按这一路的配置默认
+    # 推理档位；为空时使用默认配置
     effort: str | None = None
 
 
 @dataclass(frozen=True)
 class ModelProfile:
-    """一路模型在能力面上的样子。"""
+    """描述一路模型来源在能力面上的对外信息。"""
 
     id: str
     label: str
-    # 这一路能不能马上用。为假时前端把它灰着并指向系统页
+    # 是否可直接调用
     is_ready: bool
     has_vision: bool
-    # 可选的模型代号，第一个是默认
+    # 可选模型代号列表，首项为默认
     models: tuple[str, ...]
-    # 可选的推理档位；空表示这一路没有这一档可调
+    # 可选推理档位列表
     efforts: tuple[str, ...]
 
 
 class ModelSource(Protocol):
-    """按选择取一个模型。
+    """定义按模型选择异步获取对话模型实例的协议。"""
 
-    ⚠ 是**异步**的：订阅账号那一路要先拿一个此刻能用的令牌，而那可能触发一次
-    续期——同步的话，续期只能在事件循环里阻塞地等一次网络往返。
-    """
-
-    async def __call__(self, choice: ModelChoice) -> BaseChatModel: ...
+    async def __call__(self, choice: ModelChoice) -> BaseChatModel:
+        """异步获取模型实例。Args: choice。"""
+        ...
 
 
 @runtime_checkable
 class ModelAdapter(Protocol):
-    """一路模型来源。
-
-    ⚠ `supports` 要**如实**回答。答错的代价不是报错而是静默错付：一路不接图的
-    模型收到图片块，多半只回一句「我没看到图」，而调用照样成功、照样计费。
-    """
+    """定义单路对话模型来源适配器协议。"""
 
     @property
     def id(self) -> str:
-        """这一路的档位名。⚠ 声明成只读属性而不是可写字段：实现一律是冻结
-        dataclass，而冻结字段满足不了一个可写的协议成员。"""
+        """返回当前模型来源的标识。"""
         ...
 
     def supports(self, kind: ModelKind) -> bool:
-        """这一路吃不吃这一档。
+        """判断当前来源是否支持指定模型档位。
 
         Args: kind。
         """
         ...
 
     async def build(self, choice: ModelChoice) -> BaseChatModel:
-        """按这次选择造一个可调用的模型。
-
-        ⚠ 只在 `supports` 为真时才会被调到；由注册表把关。
+        """根据模型选择异步构造对话模型实例。
 
         Args: choice。
         """
         ...
 
     def profile(self) -> ModelProfile:
-        """这一路在能力面上的样子。"""
+        """返回当前模型来源在能力面上的描述信息。"""
         ...
 
 
 @runtime_checkable
 class EmbeddingAdapter(Protocol):
-    """一路嵌入来源。长期记忆按它把文本转成向量（ADR-0030 决策五）。
-
-    ⚠ 与 `ModelAdapter` 分开而不是当成 `ModelKind` 的又一档：它返回的是向量
-    不是 `BaseChatModel`，单价与上下文形状也都不同。混成一档等于每次 remember
-    都按对话档计费。
-
-    ⚠ 档位名（`id`）与维数都要如实报出去：它们是**要落库对账**的，
-    换了嵌入模型而维数变了的话，旧条目与新条目算不出有意义的余弦。
-    """
+    """定义文本向量嵌入适配器协议。"""
 
     @property
     def id(self) -> str:
-        """这一路嵌入来源的名字。"""
+        """返回当前嵌入来源的标识。"""
         ...
 
     @property
     def dimensions(self) -> int:
-        """向量维数。
-
-        ⚠ 落库前要靠它核对：换了嵌入模型而维数变了的话，旧条目与新条目算不出
-        有意义的余弦，而表现只是「召回变差了」。
-        """
+        """返回输出向量的维数。"""
         ...
 
     @property
     def is_ready(self) -> bool:
-        """此刻真能算吗。
-
-        ⚠ 端点来自运行期可改的目录时它会变：消费方要按它如实说「这一路没接」，
-        而不是把一次没算出来的向量当成空向量落库。
-        """
+        """返回当前嵌入来源是否可用。"""
         ...
 
     @property
     def model(self) -> str | None:
-        """此刻用的模型名；没接时是 `None`。
-
-        ⚠ 要如实报：消费方把它钉在库上对账，换了模型而名字没跟着变的话，
-        旧向量看着像同一路算的。
-        """
+        """返回当前使用的嵌入模型名称；未接入时返回 None。"""
         ...
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        """把一批文本转成向量，顺序与入参一一对应。
+        """将输入文本批量转换为与入参顺序一致的向量列表。
 
         Args: texts。
         """
@@ -162,9 +112,13 @@ class EmbeddingAdapter(Protocol):
 
 @runtime_checkable
 class SnapshotEmbeddingAdapter(EmbeddingAdapter, Protocol):
-    """能够返回请求实际使用的向量空间的嵌入适配器。"""
+    """定义可返回实际向量空间标识的嵌入适配器协议。"""
 
     @property
-    def identity(self) -> str | None: ...
+    def identity(self) -> str | None:
+        """返回当前向量空间标识；未就绪时返回 None。"""
+        ...
 
-    async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch: ...
+    async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
+        """将输入文本批量转换为带向量空间标识的结果。Args: texts。"""
+        ...

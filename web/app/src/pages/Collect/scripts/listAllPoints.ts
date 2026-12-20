@@ -1,15 +1,14 @@
-/** @fileoverview 翻完一个数据源下的全部点位：导出、撞码预检与已建索引共用这一份。 */
+/** @fileoverview 分页拉取指定数据源下的全部点位列表。 */
 import type { CollectPoint } from '@dt/contracts'
 
 import * as collect from '@/api/collect'
 
-/** 一次取多少条。⚠ 与后端单页上限对齐，取大了会被 422。 */
-const PAGE_SIZE = 100
+const PAGE_SIZE = 100 // 单页拉取条数上限
 
 /**
- * 逐页取完，取空页或凑满总数就停；中止信号在两页之间检查。
- * @param sourceId 数据源
- * @param signal 中止信号（切源、卸载时作废）
+ * 按页拉取数据源下的全部点位，并在取消信号触发时停止后续请求。
+ * @param sourceId 数据源标识
+ * @param signal 请求中止信号
  */
 export async function listAllPoints(
   sourceId: string,

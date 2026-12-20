@@ -1,6 +1,5 @@
 /**
- * @fileoverview 守视点切换的口径：关掉就不显示、`items` 决定显示哪几个与顺序、
- * 悬空 id 不占位、数字键与方括号键切换、输入框里打字不抢键。
+ * @fileoverview 验证视点切换清单过滤、主动切换、键盘快捷键与监听作用域契约。
  */
 import { normalizeTwinConfig, type TwinConfig } from '@dt/twin-config'
 import { mount } from '@vue/test-utils'
@@ -12,6 +11,10 @@ import {
   type ViewpointSwitch,
 } from '../src/useViewpointSwitch'
 
+/**
+ * 构造包含三个默认相机的归一化孪生配置。
+ * @param viewpoints 覆盖默认视点切换设置的配置项
+ */
 function config(viewpoints: Record<string, unknown> = {}): TwinConfig {
   return normalizeTwinConfig({
     model: { asset: 'asset:0192f0aa-0000-7000-8000-000000000001' },
@@ -20,26 +23,27 @@ function config(viewpoints: Record<string, unknown> = {}): TwinConfig {
       { id: 'c2', name: '侧面', position: [0, 1, 0], target: [0, 0, 0] },
       { id: 'c3', name: '顶视', position: [0, 0, 1], target: [0, 0, 0] },
     ],
-    // 归一化里 enabled / keyboard 都默认关，用例基线一律显式打开
     viewpoints: { enabled: true, keyboard: true, ...viewpoints },
   })
 }
 
 /**
- * 在真组件里装配：这个组合式函数自己注册 `onBeforeUnmount`，
- * 脱离组件上下文调用拿不到卸载路径，也一路刷 Vue 警告。
+ * 在测试宿主组件中挂载视点切换控制器并绑定监听。
+ * @param viewpoints 覆盖默认视点切换设置的配置项
  */
 function setup(viewpoints: Record<string, unknown> = {}) {
   const switched: string[] = []
   const settings = config(viewpoints)
-  // 装在对象上而不是裸 let：赋值发生在 setup 的闭包里，TS 的控制流分析看不到，
-  // 裸变量会被缩窄成 never
   const held: { api: ViewpointSwitch | null } = { api: null }
 
   const Host = defineComponent({
     props: {
       config: { type: Object as PropType<TwinConfig>, required: true },
     },
+    /**
+     * 装配视点切换控制器并渲染挂载元素。
+     * @param props 组件属性
+     */
     setup(props) {
       const element = { current: null as HTMLElement | null }
       held.api = useViewpointSwitch({
@@ -67,32 +71,41 @@ function setup(viewpoints: Record<string, unknown> = {}) {
   }
 }
 
+/**
+ * 在指定宿主元素上派发可取消的键盘按下事件。
+ * @param element 接收按键事件的目标元素
+ * @param key 按键名称
+ */
 function press(element: HTMLElement, key: string): KeyboardEvent {
   const event = new KeyboardEvent('keydown', { key, cancelable: true })
   element.dispatchEvent(event)
   return event
 }
 
+/** 验证视点展示清单的开关控制、排序与无效引用过滤。 */
 describe('要显示哪几个', () => {
+  /** 验证关闭视点开关时不显示任何视点项。 */
   it('开关关着时一个都不显示', () => {
     const { api } = setup({ enabled: false })
 
     expect(api.items.value).toHaveLength(0)
   })
 
+  /** 验证未指定 items 时按配置顺序展示全部视点。 */
   it('没列 items 时按视点的文档序全显示', () => {
     const { api } = setup()
 
     expect(api.items.value.map((item) => item.id)).toEqual(['c1', 'c2', 'c3'])
   })
 
+  /** 验证指定 items 时严格按其顺序与子集展示视点。 */
   it('列了 items 就按它的顺序，且只显示列到的', () => {
     const { api } = setup({ items: ['c3', 'c1'] })
 
     expect(api.items.value.map((item) => item.id)).toEqual(['c3', 'c1'])
   })
 
-  // 留着会画出一个点了没反应的按钮
+  /** 验证指向不存在视点的悬空标识会被跳过。 */
   it('指向已删视点的 id 直接跳过，不占位', () => {
     const { api } = setup({ items: ['c1', 'ghost', 'c2'] })
 
@@ -100,7 +113,9 @@ describe('要显示哪几个', () => {
   })
 })
 
+/** 验证主动切换视点的回调与当前选中态更新。 */
 describe('切换', () => {
+  /** 验证切换有效视点会触发回调并更新当前激活标识。 */
   it('点一个视点把它交给宿主，并记成当前', () => {
     const { api, switched } = setup()
 
@@ -110,6 +125,7 @@ describe('切换', () => {
     expect(api.activeId.value).toBe('c2')
   })
 
+  /** 验证切换不在清单内的视点标识不会触发回调或修改选中态。 */
   it('切一个不在清单里的 id 什么都不做', () => {
     const { api, switched } = setup({ items: ['c1'] })
 
@@ -120,7 +136,9 @@ describe('切换', () => {
   })
 })
 
+/** 验证数字键、方括号键、输入保护与监听注销行为。 */
 describe('键盘', () => {
+  /** 验证数字键可切换到清单对应位置的视点。 */
   it('数字键切到对应那一个', () => {
     const { element, switched } = setup()
 
@@ -129,6 +147,7 @@ describe('键盘', () => {
     expect(switched).toEqual(['c2'])
   })
 
+  /** 验证数字键超出清单长度时不触发切换且不阻止默认行为。 */
   it('数字超出清单长度时不动，也不拦掉这次按键', () => {
     const { element, switched } = setup({ items: ['c1'] })
 
@@ -138,6 +157,7 @@ describe('键盘', () => {
     expect(event.defaultPrevented).toBe(false)
   })
 
+  /** 验证右方括号键向后循环切换视点清单。 */
   it('方括号在清单里前后翻，且首尾相接', () => {
     const { api, element, switched } = setup()
     api.switchTo('c1')
@@ -149,6 +169,7 @@ describe('键盘', () => {
     expect(switched).toEqual(['c1', 'c2', 'c3', 'c1'])
   })
 
+  /** 验证左方括号键向前切换视点清单。 */
   it('左方括号往回翻', () => {
     const { api, element, switched } = setup()
     api.switchTo('c2')
@@ -158,6 +179,7 @@ describe('键盘', () => {
     expect(switched.at(-1)).toBe('c1')
   })
 
+  /** 验证未选中过视点时按右方括号从首项往后切换。 */
   it('还没切过时从第一个开始翻', () => {
     const { element, switched } = setup()
 
@@ -166,6 +188,7 @@ describe('键盘', () => {
     expect(switched).toEqual(['c2'])
   })
 
+  /** 验证关闭键盘选项后数字键不触发视点切换。 */
   it('keyboard 关着时数字键不响应', () => {
     const { element, switched } = setup({ keyboard: false })
 
@@ -174,7 +197,7 @@ describe('键盘', () => {
     expect(switched).toEqual([])
   })
 
-  // ⚠ 在输入框里按数字不该把镜头甩走
+  /** 验证焦点位于输入框内时不响应视点快捷键。 */
   it('焦点在输入框里时不抢键', () => {
     const { element, switched } = setup()
     const input = document.createElement('input')
@@ -186,6 +209,7 @@ describe('键盘', () => {
     expect(switched).toEqual([])
   })
 
+  /** 验证调用 detach 后键盘监听不再响应。 */
   it('摘掉监听之后不再响应', () => {
     const { api, element, switched } = setup()
 
@@ -195,7 +219,7 @@ describe('键盘', () => {
     expect(switched).toEqual([])
   })
 
-  // ⚠ 不指望宿主记得调 detach：漏一次就是一个吃着按键的死监听
+  /** 验证宿主组件卸载后自动解除键盘监听。 */
   it('组件卸载后监听自己摘掉', () => {
     const { element, switched, wrapper } = setup()
 
@@ -206,7 +230,9 @@ describe('键盘', () => {
   })
 })
 
+/** 验证视点清单为空时的键盘安全行为。 */
 describe('清单为空时', () => {
+  /** 验证清单为空时按键不抛错也不触发切换。 */
   it('键盘什么都不做，不炸', () => {
     const { element, switched } = setup({ enabled: false })
 
@@ -215,8 +241,9 @@ describe('清单为空时', () => {
   })
 })
 
+/** 验证键盘监听仅绑定在宿主元素上的作用域契约。 */
 describe('只挂在宿主上', () => {
-  // 同一页放两块大屏时，键盘只该管鼠标所在的那块
+  /** 验证初始化时不会向全局 window 注册 keydown 监听。 */
   it('不往 window 上挂监听', () => {
     const spy = vi.spyOn(window, 'addEventListener')
 

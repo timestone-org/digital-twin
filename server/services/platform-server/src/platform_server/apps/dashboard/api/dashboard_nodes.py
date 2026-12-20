@@ -1,8 +1,4 @@
-"""画布节点面。
-
-⚠ 顶层资源名带 `dashboard-` 前缀：platform 这一个服务里同时有采集点位与画布
-节点，而 `opcua-server` 那边还有第三种 `nodes`（地址空间节点）。
-"""
+"""提供大屏画布节点的增删改查接口。"""
 
 import uuid
 from collections.abc import Awaitable, Callable
@@ -44,7 +40,7 @@ def _create_action(
     payload: NodeCreateIn,
     context: ValidationContext,
 ) -> Callable[[], Awaitable[NodeOut]]:
-    """把一次建节点包成可重放的动作。
+    """构造创建画布节点的延迟执行动作。
 
     Args: session, dashboard_id, payload, context。
     """
@@ -66,7 +62,7 @@ async def create_node(
     response: Response,
     write: EditDep,
 ) -> ApiResponse[NodeOut]:
-    """建节点。支持 `Idempotency-Key`。
+    """创建画布节点，支持 `Idempotency-Key` 幂等控制。
 
     Args: dashboard_id, payload, session, response, write。
     """
@@ -91,7 +87,7 @@ async def list_nodes(
     module_type: str | None = None,
     client_key: str | None = None,
 ) -> ApiResponse[list[NodeOut]]:
-    """一张大屏的节点，可按 module_type 或 client_key 过滤。
+    """列出指定大屏下的节点，可按模块类型或客户端键过滤。
 
     Args: dashboard_id, session, _viewer, module_type, client_key。
     """
@@ -113,7 +109,7 @@ async def list_nodes(
 async def read_node(
     node_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[NodeOut]:
-    """节点详情，连绑定一起给。
+    """获取指定画布节点及其绑定详情。
 
     Args: node_id, session, _viewer。
     """
@@ -131,7 +127,7 @@ async def update_node(
     session: SessionDep,
     write: EditDep,
 ) -> ApiResponse[NodeOut]:
-    """改节点。id 不变。
+    """更新指定画布节点的属性或配置，保持节点标识不变。
 
     Args: node_id, payload, session, write。
     """
@@ -149,7 +145,7 @@ async def update_node(
 async def delete_node(
     node_id: uuid.UUID, session: SessionDep, _write: EditDep
 ) -> Response:
-    """删节点，连它的子树。
+    """删除指定画布节点及其子树。
 
     Args: node_id, session, _write。
     """

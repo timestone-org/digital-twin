@@ -1,9 +1,4 @@
-"""回填任务态：三个键各管各的，读不出来要响亮抛。
-
-⚠ 「我说不出来」与「什么都没有」是两个答案（docs/DATASET_DESIGN.md §14.6）：
-混成一个的话，用户会在读不到的时候又发一次回填，而那一次撞上的是仍然握着锁的
-上一次。
-"""
+"""验证回填任务状态读写、锁定、取消与失败保留行为。"""
 
 import logging
 import uuid
@@ -21,15 +16,12 @@ from platform_server.apps.dataset.services.backfill_jobs import (
     BackfillJobState,
 )
 
-TABLE_ID = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")
-NOW = datetime(2026, 8, 24, 5, 30, tzinfo=UTC)
+TABLE_ID = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")  # 测试台账标识
+NOW = datetime(2026, 8, 24, 5, 30, tzinfo=UTC)  # 基准测试时刻
 
 
 def a_state(**overrides: Any) -> BackfillJobState:
-    """一个刚起跑的任务态。
-
-    Args: overrides。
-    """
+    """构造初始运行中的回填任务状态。Args: overrides。"""
     state = BackfillJobState(
         table_id=str(TABLE_ID),
         table_code="shift_output",
@@ -51,6 +43,7 @@ def a_state(**overrides: Any) -> BackfillJobState:
 
 
 async def test_a_written_state_reads_back_with_utc_strings() -> None:
+    """验证写入的任务状态可按 UTC 字符串读回并设置过期时间。"""
     cache = InMemoryCache()
     jobs = BackfillJobs(store=cache)
 
@@ -64,10 +57,12 @@ async def test_a_written_state_reads_back_with_utc_strings() -> None:
 
 
 async def test_no_job_reads_back_as_none() -> None:
+    """验证无回填任务时读取返回空值。"""
     assert await BackfillJobs(store=InMemoryCache()).read(TABLE_ID) is None
 
 
 async def test_a_corrupt_state_is_reported_not_swallowed() -> None:
+    """验证损坏的任务状态内容会抛出不可读异常。"""
     cache = InMemoryCache()
     cache.store[f"{KEY_PREFIX}{TABLE_ID}"] = "{不是 JSON"
 
@@ -76,6 +71,7 @@ async def test_a_corrupt_state_is_reported_not_swallowed() -> None:
 
 
 async def test_a_state_that_is_not_an_object_is_reported_too() -> None:
+    """验证非对象结构的任务状态会抛出不可读异常。"""
     cache = InMemoryCache()
     cache.store[f"{KEY_PREFIX}{TABLE_ID}"] = "[1, 2, 3]"
 
@@ -84,8 +80,7 @@ async def test_a_state_that_is_not_an_object_is_reported_too() -> None:
 
 
 async def test_a_second_claim_on_the_same_table_is_refused() -> None:
-    # ⚠ 单飞靠 `SET NX` 这一次原子写：先查再插会让两个同时打进来的请求双双
-    # 看见「没人占」，于是两个回填一起改写同一段历史
+    """验证同一台账的重复抢锁请求被拒绝。"""
     jobs = BackfillJobs(store=InMemoryCache())
 
     assert await jobs.claim(TABLE_ID, "first") is True
@@ -93,6 +88,7 @@ async def test_a_second_claim_on_the_same_table_is_refused() -> None:
 
 
 async def test_only_the_owner_can_renew_the_lock() -> None:
+    """验证仅当前锁持有者可以续约回填锁。"""
     jobs = BackfillJobs(store=InMemoryCache())
     await jobs.claim(TABLE_ID, "first")
 
@@ -101,8 +97,7 @@ async def test_only_the_owner_can_renew_the_lock() -> None:
 
 
 async def test_releasing_frees_the_lock_but_keeps_the_state() -> None:
-    # ⚠ 任务态不能当锁：跑完还要留着给人看，拿它当锁就是把下一次回填永久
-    # 挡在门外
+    """验证释放锁会清除取消标志但保留任务状态。"""
     cache = InMemoryCache()
     jobs = BackfillJobs(store=cache)
     await jobs.write(a_state(), at=NOW)
@@ -117,8 +112,7 @@ async def test_releasing_frees_the_lock_but_keeps_the_state() -> None:
 
 
 async def test_releasing_never_takes_away_a_lock_that_moved_on() -> None:
-    # ⚠ 自己那把锁可能早已过期并被下一个回填抢走（收尾重算跑得比 TTL 还久就
-    # 会这样）：无条件删就是把接任者的锁一起删掉，而它正以为自己独占着
+    """验证非持有者释放锁不会影响接任者的锁和取消标志。"""
     jobs = BackfillJobs(store=InMemoryCache())
     await jobs.claim(TABLE_ID, "next-owner")
     await jobs.request_cancel(TABLE_ID)
@@ -126,12 +120,11 @@ async def test_releasing_never_takes_away_a_lock_that_moved_on() -> None:
     await jobs.release(TABLE_ID, "the-one-that-timed-out")
 
     assert await jobs.claim(TABLE_ID, "third") is False
-    # 取消标志也留着：那是按给接任者的，不是按给已经收摊的这一个
     assert await jobs.is_cancelled(TABLE_ID) is True
 
 
 async def test_a_cancel_flag_is_visible_to_another_reader() -> None:
-    # 受理取消的副本与跑任务的副本可以是两个进程，故标志必须在 Redis 上
+    """验证写入的取消标志对其他读取实例可见。"""
     cache = InMemoryCache()
     await BackfillJobs(store=cache).request_cancel(TABLE_ID)
 
@@ -139,8 +132,7 @@ async def test_a_cancel_flag_is_visible_to_another_reader() -> None:
 
 
 async def test_an_unreadable_cancel_flag_does_not_stop_the_run() -> None:
-    # ⚠ 宁可多补一批幂等的行，也不要因为 Redis 抖一下就把一次跑到一半的回填
-    # 停在半路
+    """验证取消标志不可读时默认视为未取消。"""
     assert (
         await BackfillJobs(store=UnavailableCache()).is_cancelled(TABLE_ID)
         is False
@@ -150,12 +142,7 @@ async def test_an_unreadable_cancel_flag_does_not_stop_the_run() -> None:
 async def test_a_quiet_write_reports_the_outage_instead_of_dropping_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """进度心跳写不进去只该少一次刷新，不该把一次已经落库的回填变成失败。
-
-    ⚠ 三件都要断言：**没有异常漏出去**（回填照跑）、任务态在内存里照常推进、
-    以及**日志里留下了一条**。少了最后一条，「静默吞掉」与「安静地正常」在
-    运维那里长得一模一样。
-    """
+    """验证静默写入失败时不抛出异常、保留内存进度并记录告警。Args: caplog。"""
     state = a_state()
     later = NOW + timedelta(minutes=1)
 
@@ -170,13 +157,13 @@ async def test_a_quiet_write_reports_the_outage_instead_of_dropping_it(
 
 
 async def test_a_loud_write_lets_the_outage_through() -> None:
+    """验证非静默写入在存储不可用时向上抛出异常。"""
     with pytest.raises(Exception, match="缓存"):
         await BackfillJobs(store=UnavailableCache()).write(a_state(), at=NOW)
 
 
 def test_failing_a_state_keeps_the_progress_it_had() -> None:
-    # ⚠ 失败不抹掉已经补进去的战果：那些行是真的写进去了，回执说「一行没补」
-    # 会让人去重跑一段本已完整的区间
+    """验证标记任务失败时保留已完成桶数与写入行数。"""
     state = a_state(done_buckets=2, written_rows=7)
 
     state.fail("超时", "回填失败：这一批超出了预算")

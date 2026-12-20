@@ -1,4 +1,4 @@
-"""Word 文本水印的原生 VML 形状，沿用参考模块的 WordArt 定义。"""
+"""提供 Word 文本水印 XML 片段的生成能力。"""
 
 from xml.sax.saxutils import escape, quoteattr
 
@@ -6,7 +6,7 @@ from platform_server.apps.report.schemas.document import Watermark
 from platform_server.apps.report.services.ooxml import sanitize_xml_text
 from platform_server.apps.report.services.typography import clean_font_family
 
-_SHAPE = (
+_SHAPE = (  # 水印形状模板定义
     '<v:shapetype id="_x0000_t136" coordsize="21600,21600"'
     ' o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e">'
     "<v:formulas>"
@@ -35,16 +35,13 @@ _SHAPE = (
     '<o:lock v:ext="edit" text="t" shapetype="t"/>'
     "</v:shapetype>"
 )
-_MAX_WATERMARK_WIDTH_PT = 520.0
-_MIN_WATERMARK_WIDTH_PT = 120.0
-_ASCII_MAX = 127
+_MAX_WATERMARK_WIDTH_PT = 520.0  # 水印最大宽度（磅）
+_MIN_WATERMARK_WIDTH_PT = 120.0  # 水印最小宽度（磅）
+_ASCII_MAX = 127  # ASCII 字符编码上界
 
 
 def watermark_xml(watermark: Watermark, font_family: str = "SimSun") -> str:
-    """生成居中且位于正文之后的水印，限制超长宽度避免溢出页面。
-
-    Args: watermark, font_family。
-    """
+    """生成居中且不超出页面宽度的文本水印 XML。Args: watermark, font_family。"""
     text = sanitize_xml_text(watermark.text)
     visual_units = sum(1.0 if ord(ch) > _ASCII_MAX else 0.6 for ch in text)
     width_pt = min(

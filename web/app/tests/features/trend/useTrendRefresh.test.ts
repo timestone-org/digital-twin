@@ -4,6 +4,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import { useTrendRefresh } from '@/features/trend/useTrendRefresh'
 
+/** 验证切回工作页签时仅重查已完成或中断的查询并忽略草稿与失败态。 */
 it('切回时只重查完成过或被中断的请求，放弃草稿与失败结果', async () => {
   const request = {
     loading: ref(false),
@@ -25,6 +26,7 @@ it('切回时只重查完成过或被中断的请求，放弃草稿与失败结�
       template: '<KeepAlive><TrendView v-if="active"/></KeepAlive>',
     }),
   )
+  /** 模拟离开并重新切回缓存中的趋势页签。 */
   async function switchTabs() {
     active.value = false
     await flushPromises()

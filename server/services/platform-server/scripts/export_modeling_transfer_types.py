@@ -7,9 +7,10 @@ from pathlib import Path
 
 from scripts.export_report_types import OpenApi, type_of
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[4]  # 仓库根目录
+# 输出契约文件路径
 OUTPUT = ROOT / "web/packages/contracts/src/modelingTransfer.ts"
-ALIASES = (
+ALIASES = (  # 导出的契约类型别名映射
     ("PipelineTransferDocument", "ModelingTransferDocument"),
     ("PipelineImportIn", "ModelingPipelineImportInput"),
     ("PipelineImportInspection", "ModelingImportInspection"),
@@ -17,10 +18,11 @@ ALIASES = (
     ("TransferOperator", "ModelingTransferOperator"),
     ("TransferIssue", "ModelingTransferIssue"),
 )
-REFERENCES = (*ALIASES, ("PipelineGraph", "ModelingGraph"))
+REFERENCES = (*ALIASES, ("PipelineGraph", "ModelingGraph"))  # 引用替换映射
 
 
 def render() -> str:
+    """读取 OpenAPI 并生成流水线迁移 TypeScript 契约内容。"""
     schema = OpenApi.model_validate_json(
         (ROOT / "server/services/platform-server/openapi.json").read_text()
     )
@@ -56,6 +58,7 @@ def render() -> str:
 
 
 def main() -> None:
+    """校验或写出流水线迁移 TypeScript 契约文件。"""
     made = render()
     if "--check" in sys.argv:
         if OUTPUT.read_text() != made:

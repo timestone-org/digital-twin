@@ -1,8 +1,4 @@
-"""看一块原文，连前后各一块：给对话面的「看上下文」用。
-
-⚠ 这一层是对话模块能碰到知识库表的**唯一入口**：跨功能模块只走 services
-公开面（结构闸守着），让它自己去 `select` 块表等于两个模块的表结构从此绑死。
-"""
+"""知识原块及其前后上下文与正文窗口的读取服务。"""
 
 import uuid
 from dataclasses import dataclass
@@ -24,12 +20,11 @@ from knowledge_server.apps.knowledge.schemas.chunk import (
 from knowledge_server.apps.knowledge.schemas.search import LocatorOut
 from knowledge_server.apps.knowledge.services.parsing.ports import Locator
 
-# 前后各带几块
-NEIGHBOURS = 1
+NEIGHBOURS = 1  # 上下文读取的前后邻块数量
 
 
 def _locator_out(raw: dict[str, Any]) -> LocatorOut:
-    """还原定位：同页清空 page_end 并补齐可读 label。Args: raw。"""
+    """还原召回片段的原件定位信息。Args: raw。"""
     location = LocatorOut.model_validate(raw)
     page_end = None if location.page_end == location.page else location.page_end
     label = (
@@ -47,10 +42,8 @@ def _locator_out(raw: dict[str, Any]) -> LocatorOut:
 
 @dataclass(frozen=True)
 class ChunkContext:
-    """一块原文与它的前后文。"""
+    """知识原块正文及其前后邻块上下文。"""
 
-    # 这一块属于哪个库。⚠ 一并带出来不是为了显示：对话面要拿它判这一块在不在
-    # 这次对话的范围里，而 `chunk_id` 可以是模型从历史消息里翻出来的
     base_id: uuid.UUID
     document_id: uuid.UUID
     document_title: str
@@ -61,14 +54,14 @@ class ChunkContext:
     after: tuple[str, ...]
 
     def citation_location(self) -> LocatorOut:
-        """还原原件里的页码、表格或标题路径。"""
+        """还原原件中的引用定位信息。"""
         return _locator_out(self.locator)
 
 
 async def read_around(
     session: AsyncSession, chunk_id: uuid.UUID
 ) -> ChunkContext | None:
-    """这一块连前后各 `NEIGHBOURS` 块；没有这一块给 `None`。
+    """读取指定知识块及其前后邻块上下文，不存在时返回 None。
 
     Args: session, chunk_id。
     """

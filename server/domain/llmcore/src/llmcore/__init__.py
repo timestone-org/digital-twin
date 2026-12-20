@@ -1,8 +1,4 @@
-"""OpenAI 兼容端点的调用面。零项目名词，两个服务共用（ADR-0032 决策三）。
-
-⚠ 这一包对外只认这个再导出面：内部形状可以随时改，而消费方只该认
-`ModelChoice`、三个端点形状与几个适配器协议。
-"""
+"""导出 llmcore 对外模型目录、端点、适配器与错误类型契约（ADR-0032）。"""
 
 from llmcore.catalog import (
     EMPTY_CATALOG,

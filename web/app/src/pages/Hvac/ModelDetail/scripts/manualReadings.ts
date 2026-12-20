@@ -1,4 +1,5 @@
 /** @fileoverview 根据房间台账建立空白的人工试算输入。 */
+
 import type { AcUnitLiveReading } from '@dt/contracts'
 import { listRoomUnits } from '@/features/hvac/locationCatalog'
 
@@ -7,6 +8,11 @@ import type { RacedFetch } from '@/composables/useRacedFetch'
 import { draftFromUnits } from '@/features/hvac/liveTest'
 import type { LiveState } from './liveTestState'
 
+/**
+ * 查询房间下所有机组并生成空白读数结构。
+ * @param room 房间标识
+ * @param signal 请求取消信号
+ */
 export async function blankRoomReadings(
   room: string,
   signal: AbortSignal,
@@ -26,6 +32,12 @@ export async function blankRoomReadings(
   }))
 }
 
+/**
+ * 为人工试算模式加载房间机组清单并初始化空白输入草稿。
+ * @param room 房间标识
+ * @param state 实时测试弹窗状态
+ * @param readingsFetch 工况读取请求控制器
+ */
 export function loadManualReadings(
   room: string | undefined,
   state: LiveState,

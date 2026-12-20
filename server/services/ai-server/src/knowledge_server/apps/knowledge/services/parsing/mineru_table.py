@@ -1,18 +1,14 @@
-"""MinerU 回包里 `table_body` 那段 HTML 拆成一行行单元格。
-
-⚠ 不执行任何脚本、不跟外链：这段 HTML 是外部服务产出的。
-"""
+"""将外部解析返回的表格片段提取为二维单元格文本列表。"""
 
 from html.parser import HTMLParser
 
 from knowledge_server.apps.knowledge.services.parsing.structure import cell_text
 
-# 一格最多认它跨几列。⚠ 不设上限的话一句 colspan 就能把一行铺成十万格
-_MAX_COLSPAN = 50
+_MAX_COLSPAN = 50  # 单单元格允许跨越的最大列数
 
 
 def table_rows(html: str) -> list[list[str]]:
-    """把 `table_body` 那段 HTML 拆成一行行单元格。
+    """将表格片段解析为行单元格列表。
 
     Args: html。
     """
@@ -23,12 +19,10 @@ def table_rows(html: str) -> list[list[str]]:
 
 
 class _TableWalk(HTMLParser):
-    """只收 `tr` / `td` / `th` 的文本，别的一律丢掉。
-
-    ⚠ 不执行任何脚本、不跟外链：这段 HTML 是外部服务产出的。
-    """
+    """提取表格行列文本并忽略脚本与无关标签。"""
 
     def __init__(self) -> None:
+        """初始化表格遍历状态。"""
         super().__init__(convert_charrefs=True)
         self.rows: list[list[str]] = []
         self._cells: list[str] = []
@@ -39,6 +33,7 @@ class _TableWalk(HTMLParser):
     def handle_starttag(
         self, tag: str, attrs: list[tuple[str, str | None]]
     ) -> None:
+        """记录表格行与单元格起始状态。Args: tag, attrs。"""
         if tag == "tr":
             self._cells = []
         elif tag in ("td", "th"):
@@ -49,9 +44,9 @@ class _TableWalk(HTMLParser):
             self._span = max(1, self._span)
 
     def handle_endtag(self, tag: str) -> None:
+        """在单元格或行结束时记录规范化文本。Args: tag。"""
         if tag in ("td", "th") and self._in_cell:
             self._in_cell = False
-            # ⚠ 合并单元格按它跨的列数铺开：不铺的话，后面每一列都配错列名
             text = cell_text("".join(self._buffer))
             self._cells.extend([text] * self._span)
         elif tag == "tr" and self._cells:
@@ -59,5 +54,6 @@ class _TableWalk(HTMLParser):
             self._cells = []
 
     def handle_data(self, data: str) -> None:
+        """收集当前单元格内的文本片段。Args: data。"""
         if self._in_cell:
             self._buffer.append(data)

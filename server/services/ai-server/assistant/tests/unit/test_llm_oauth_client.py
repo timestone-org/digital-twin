@@ -1,9 +1,4 @@
-"""设备码那两跳与刷新。
-
-⚠ 这一族用例钉的是**实测出来的线形**，不是 RFC 8628：那两跳是供应商自己的一套，
-四处与标准不同（JSON 体、`device_auth_id`、verifier 由服务端给、地址是常量）。
-照标准写的实现在这里全红——这正是它们存在的理由。
-"""
+"""验证 OAuth 设备码申请、轮询、换票与刷新请求的契约与错误处理。"""
 
 import base64
 import json
@@ -26,20 +21,19 @@ from ai_server.apps.llm_providers.services.oauth_client import (
 
 
 def _grant() -> DeviceCodeGrant:
+    """构造测试用设备码授权对象。"""
     return DeviceCodeGrant(
         authorization_code="code-1", code_verifier="ver-from-server"
     )
 
 
-START_BODY = {
+START_BODY = {  # 设备码启动响应示例
     "device_auth_id": "deviceauth_abc123",
     "user_code": "D1DS-ER4CN",
-    # ⚠ 上游给的是字符串，不是数字
     "interval": "5",
-    # ⚠ 给的是绝对时刻，不是 expires_in
     "expires_at": "2099-01-01T00:00:00+00:00",
 }
-GRANT_BODY = {
+GRANT_BODY = {  # 设备码授权响应示例
     "authorization_code": "code-1",
     "code_challenge": "chal",
     "code_verifier": "ver-from-server",
@@ -47,13 +41,25 @@ GRANT_BODY = {
 
 
 def _client(handler: httpx.MockTransport) -> OAuthClient:
+    """构造挂载指定模拟传输层的 OAuth 客户端。
+
+    Args: handler。
+    """
     return OAuthClient(httpx.AsyncClient(transport=handler))
 
 
 def _replies(*bodies: tuple[int, dict[str, Any]]) -> httpx.MockTransport:
+    """构造按顺序返回预设 JSON 响应的模拟传输层。
+
+    Args: bodies。
+    """
     calls = iter(bodies)
 
     def handle(_request: httpx.Request) -> httpx.Response:
+        """返回下一条预设响应。
+
+        Args: _request。
+        """
         status, body = next(calls)
         return httpx.Response(status, json=body)
 
@@ -63,9 +69,17 @@ def _replies(*bodies: tuple[int, dict[str, Any]]) -> httpx.MockTransport:
 def _recorded(
     seen: list[httpx.Request], *bodies: tuple[int, dict[str, Any]]
 ) -> httpx.MockTransport:
+    """构造记录请求并按顺序返回预设响应的模拟传输层。
+
+    Args: seen, bodies。
+    """
     calls = iter(bodies)
 
     def handle(request: httpx.Request) -> httpx.Response:
+        """记录请求并返回下一条预设响应。
+
+        Args: request。
+        """
         seen.append(request)
         status, body = next(calls)
         return httpx.Response(status, json=body)
@@ -74,13 +88,26 @@ def _recorded(
 
 
 def _pending(code: str = "deviceauth_authorization_pending") -> dict[str, Any]:
+    """构造授权等待错误响应体。
+
+    Args: code。
+    """
     return {
         "error": {"message": "Device authorization is pending.", "code": code}
     }
 
 
 def _id_token(claims: dict[str, Any]) -> str:
+    """构造携带指定载荷的未签名测试 JWT。
+
+    Args: claims。
+    """
+
     def part(body: dict[str, Any]) -> str:
+        """将字典序列化为无填充 base64url 片段。
+
+        Args: body。
+        """
         raw = json.dumps(body).encode()
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
@@ -88,8 +115,7 @@ def _id_token(claims: dict[str, Any]) -> str:
 
 
 async def test_the_device_code_hop_posts_json_not_a_form() -> None:
-    # 发表单收到的是「Input should be a valid dictionary or object」，
-    # 与「设备码流程不可用」毫无关系
+    """验证申请设备码使用 JSON 请求体携带 client_id。"""
     seen: list[httpx.Request] = []
     client = _client(_recorded(seen, (200, START_BODY)))
     await client.start_device_code()
@@ -100,20 +126,18 @@ async def test_the_device_code_hop_posts_json_not_a_form() -> None:
 
 
 async def test_a_start_reads_the_handle_the_interval_and_the_deadline() -> None:
+    """验证申请设备码解析句柄、轮询间隔、剩余秒数与验证地址。"""
     client = _client(_replies((200, START_BODY)))
     started = await client.start_device_code()
     assert started.device_auth_id == "deviceauth_abc123"
     assert started.user_code == "D1DS-ER4CN"
-    # 字符串的 interval 要收成数字
     assert started.interval_s == 5
-    # 绝对时刻要换成还剩多少秒；当成秒数用的话界面上是二十亿秒的倒计时
     assert started.expires_in_s > 0
-    # 响应里没有这一格，地址是常量
     assert started.verification_uri == VERIFICATION_URI
 
 
 async def test_a_start_without_a_handle_carries_the_upstream_reason() -> None:
-    # 不带上游那句话的话，任何一种上游变更都收敛成同一句「请稍后重试」
+    """验证申请设备码缺少句柄时抛出携带上游原因的拒绝错误。"""
     client = _client(
         _replies((200, {"error": {"message": "client_id 不对", "code": "x"}}))
     )
@@ -122,19 +146,19 @@ async def test_a_start_without_a_handle_carries_the_upstream_reason() -> None:
 
 
 async def test_the_poll_hop_sends_the_handle_and_the_user_code() -> None:
+    """验证轮询请求同时携带 device_auth_id 与 user_code。"""
     seen: list[httpx.Request] = []
     client = _client(_recorded(seen, (200, GRANT_BODY)))
     await client.poll_device_code(
         device_auth_id="deviceauth_abc123", user_code="D1DS-ER4CN", interval_s=5
     )
     body = json.loads(seen[0].content)
-    # ⚠ 少一格就是 422，而那条 422 里不会提到少的是哪一格
     assert body["device_auth_id"] == "deviceauth_abc123"
     assert body["user_code"] == "D1DS-ER4CN"
 
 
 async def test_a_403_means_still_waiting_not_a_failure() -> None:
-    # 上游用 403/404 表示等待。当成失败的话，人还没点完登录页就红了
+    """验证轮询收到 403 时视为等待授权而非失败。"""
     client = _client(_replies((403, _pending())))
     polled = await client.poll_device_code(
         device_auth_id="d", user_code="u", interval_s=5
@@ -143,6 +167,7 @@ async def test_a_403_means_still_waiting_not_a_failure() -> None:
 
 
 async def test_a_404_means_still_waiting_too() -> None:
+    """验证轮询收到 404 时视为等待授权而非失败。"""
     client = _client(_replies((404, {})))
     polled = await client.poll_device_code(
         device_auth_id="d", user_code="u", interval_s=5
@@ -151,6 +176,7 @@ async def test_a_404_means_still_waiting_too() -> None:
 
 
 async def test_the_pending_code_in_the_body_also_counts() -> None:
+    """验证响应体错误码表示等待授权时轮询返回未完成。"""
     client = _client(_replies((400, _pending())))
     polled = await client.poll_device_code(
         device_auth_id="d", user_code="u", interval_s=5
@@ -159,6 +185,7 @@ async def test_the_pending_code_in_the_body_also_counts() -> None:
 
 
 async def test_a_real_failure_is_rejected_with_the_upstream_words() -> None:
+    """验证轮询遇到非等待错误时抛出携带上游提示的拒绝错误。"""
     client = _client(
         _replies((400, {"error": {"message": "已过期", "code": "expired"}}))
     )
@@ -169,7 +196,7 @@ async def test_a_real_failure_is_rejected_with_the_upstream_words() -> None:
 
 
 async def test_a_finished_poll_hands_back_the_servers_verifier() -> None:
-    # 本地另造一份 verifier 拿去换，换到的是一条 invalid_grant
+    """验证轮询成功返回服务端下发的 code_verifier。"""
     client = _client(_replies((200, GRANT_BODY)))
     polled = await client.poll_device_code(
         device_auth_id="d", user_code="u", interval_s=5
@@ -179,7 +206,7 @@ async def test_a_finished_poll_hands_back_the_servers_verifier() -> None:
 
 
 async def test_the_exchange_hop_posts_a_form_not_json() -> None:
-    # 这一跳是标准 OAuth，与上面两跳不同口径；顺手统一会让它 415
+    """验证换票请求使用表单格式提交授权参数。"""
     seen: list[httpx.Request] = []
     client = _client(
         _recorded(
@@ -209,6 +236,7 @@ async def test_the_exchange_hop_posts_a_form_not_json() -> None:
 
 
 async def test_an_exchange_reads_the_account_out_of_the_id_token() -> None:
+    """验证换票结果能从 id_token 中提取账号与套餐信息。"""
     id_token = _id_token(
         {
             "https://api.openai.com/auth": {
@@ -238,7 +266,7 @@ async def test_an_exchange_reads_the_account_out_of_the_id_token() -> None:
 
 
 async def test_a_token_without_a_lifetime_is_rejected() -> None:
-    # 存一份立刻就过期的令牌，等于每次对话都先失败一次再去刷新
+    """验证缺少有效期的令牌响应被拒绝。"""
     client = _client(
         _replies((200, {"access_token": "at-1", "refresh_token": "rt-1"}))
     )
@@ -247,7 +275,7 @@ async def test_a_token_without_a_lifetime_is_rejected() -> None:
 
 
 async def test_a_refresh_keeps_the_old_refresh_token() -> None:
-    # 上游可能不回新的；当成没有的话，下一次刷新就没东西可用了
+    """验证刷新响应未返回新刷新令牌时沿用旧令牌。"""
     client = _client(
         _replies((200, {"access_token": "at-2", "expires_in": 3600}))
     )
@@ -257,7 +285,7 @@ async def test_a_refresh_keeps_the_old_refresh_token() -> None:
 
 
 async def test_an_unreadable_id_token_does_not_fail_the_login() -> None:
-    # 账号信息只用来在界面上显示「挂着的是哪个号」，为它让整次登录失败不值当
+    """验证无法解析的 id_token 不导致换票失败。"""
     client = _client(
         _replies(
             (
@@ -276,6 +304,7 @@ async def test_an_unreadable_id_token_does_not_fail_the_login() -> None:
 
 
 async def test_an_id_token_without_our_namespace_yields_no_account() -> None:
+    """验证缺少目标命名空间声明的 id_token 不产出账号字段。"""
     client = _client(
         _replies(
             (
@@ -318,6 +347,10 @@ async def test_a_transient_response_is_not_authorization_rejection(
     message: str,
     call: Callable[[OAuthClient], Awaitable[object]],
 ) -> None:
+    """验证限流及服务端错误映射为上游暂不可用而非授权拒绝。
+
+    Args: status, message, call。
+    """
     seen: list[httpx.Request] = []
     body = {"error": {"code": "invalid_grant", "message": "隔离供应商响应"}}
     client = _client(_recorded(seen, (status, body)))
@@ -327,7 +360,13 @@ async def test_a_transient_response_is_not_authorization_rejection(
 
 
 async def test_a_non_json_server_error_is_unavailable() -> None:
+    """验证非 JSON 服务端错误映射为上游暂不可用。"""
+
     def html(_request: httpx.Request) -> httpx.Response:
+        """返回 HTML 错误页响应。
+
+        Args: _request。
+        """
         return httpx.Response(502, text="<html>反代暂不可用</html>")
 
     client = _client(httpx.MockTransport(html))
@@ -336,6 +375,7 @@ async def test_a_non_json_server_error_is_unavailable() -> None:
 
 
 async def test_rejected_refresh_keeps_the_oauth_reason() -> None:
+    """验证刷新被拒绝时保留上游 OAuth 错误原因。"""
     body = {"error": {"code": "invalid_grant", "message": "授权已撤销"}}
     client = _client(_replies((400, body)))
     with pytest.raises(LlmLoginRejected, match="授权已撤销"):
@@ -343,7 +383,13 @@ async def test_rejected_refresh_keeps_the_oauth_reason() -> None:
 
 
 async def test_a_dead_endpoint_is_unavailable_not_rejected() -> None:
+    """验证申请设备码遇到连接失败时映射为上游暂不可用。"""
+
     def blow_up(_request: httpx.Request) -> httpx.Response:
+        """模拟连接被拒绝异常。
+
+        Args: _request。
+        """
         raise httpx.ConnectError("connection refused")
 
     client = _client(httpx.MockTransport(blow_up))
@@ -352,7 +398,13 @@ async def test_a_dead_endpoint_is_unavailable_not_rejected() -> None:
 
 
 async def test_a_dead_endpoint_on_the_poll_hop_is_unavailable_too() -> None:
+    """验证轮询设备码遇到连接失败时映射为上游暂不可用。"""
+
     def blow_up(_request: httpx.Request) -> httpx.Response:
+        """模拟连接被拒绝异常。
+
+        Args: _request。
+        """
         raise httpx.ConnectError("connection refused")
 
     client = _client(httpx.MockTransport(blow_up))
@@ -363,12 +415,14 @@ async def test_a_dead_endpoint_on_the_poll_hop_is_unavailable_too() -> None:
 
 
 async def test_a_missing_deadline_falls_back_to_a_usable_window() -> None:
+    """验证响应缺少过期时刻时回退到可用有效窗口。"""
     client = _client(_replies((200, {"device_auth_id": "d", "user_code": "u"})))
     started = await client.start_device_code()
     assert started.expires_in_s > 0
 
 
 async def test_a_garbled_deadline_falls_back_too() -> None:
+    """验证过期时刻与轮询间隔格式非法时回退到默认值。"""
     client = _client(
         _replies(
             (200, {**START_BODY, "expires_at": "不是时间", "interval": "x"})
@@ -380,6 +434,7 @@ async def test_a_garbled_deadline_falls_back_too() -> None:
 
 
 async def test_poll_success_without_grant_fields_is_rejected() -> None:
+    """验证轮询成功响应缺少必需授权字段时抛出拒绝错误。"""
     client = _client(_replies((200, {"authorization_code": "only-code"})))
     with pytest.raises(LlmLoginRejected, match="可用的授权"):
         await client.poll_device_code(
@@ -390,7 +445,13 @@ async def test_poll_success_without_grant_fields_is_rejected() -> None:
 async def test_non_json_and_flat_error_bodies_fall_back_to_default_reason() -> (
     None
 ):
+    """验证非 JSON 或扁平错误体回退到默认拒绝提示。"""
+
     def non_json(_request: httpx.Request) -> httpx.Response:
+        """返回纯文本错误响应。
+
+        Args: _request。
+        """
         return httpx.Response(400, text="plain error")
 
     with pytest.raises(LlmLoginRejected, match="重新开始"):
@@ -404,6 +465,7 @@ async def test_non_json_and_flat_error_bodies_fall_back_to_default_reason() -> (
 
 
 async def test_bundle_without_access_token_is_rejected() -> None:
+    """验证换票响应缺少访问令牌时抛出拒绝错误。"""
     client = _client(_replies((200, {"refresh_token": "rt-1"})))
     with pytest.raises(LlmLoginRejected, match="可用的令牌"):
         await client.exchange_code(_grant())
@@ -412,7 +474,16 @@ async def test_bundle_without_access_token_is_rejected() -> None:
 async def test_corrupt_jwt_payload_does_not_fail_exchange(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 id_token 载荷解码异常时不导致换票失败。
+
+    Args: monkeypatch。
+    """
+
     def broken(_token: str) -> dict[str, Any]:
+        """模拟 JWT 解码抛出异常。
+
+        Args: _token。
+        """
         raise ValueError("bad jwt")
 
     monkeypatch.setattr(oauth_client, "decode_jwt_claims", broken)

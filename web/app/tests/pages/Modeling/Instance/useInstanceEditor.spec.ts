@@ -33,6 +33,7 @@ const configuration: ModelingConfigurationDetail = {
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 校验后台元数据更新后旧草稿仍携带原修订号保存。 */
 it('后台元数据更新到 r2 后，旧草稿仍携带 r1 保存并由后端判冲突', async () => {
   vi.spyOn(api, 'getInstanceConfiguration').mockResolvedValue(configuration)
   vi.spyOn(api, 'getInstance').mockResolvedValue({ ...model, revision: 2 })
@@ -54,6 +55,7 @@ it('后台元数据更新到 r2 后，旧草稿仍携带 r1 保存并由后端�
   let editor: ReturnType<typeof useInstanceEditor> | undefined
   const wrapper = mount(
     defineComponent({
+      /** 装配实例编辑器测试宿主组件。 */
       setup() {
         editor = useInstanceEditor(ref('i1'))
         return () => h('div')
@@ -75,6 +77,7 @@ it('后台元数据更新到 r2 后，旧草稿仍携带 r1 保存并由后端�
   wrapper.unmount()
 })
 
+/** 校验迟到的历史配置响应不会覆盖切换后的模型与基线修订号。 */
 it('历史配置迟到时不能覆盖切换后的模型与保存修订号', async () => {
   let finish: ((value: ModelingConfigurationDetail) => void) | undefined
   vi.spyOn(api, 'getInstanceConfiguration').mockImplementation(
@@ -109,6 +112,7 @@ it('历史配置迟到时不能覆盖切换后的模型与保存修订号', asyn
   let editor: ReturnType<typeof useInstanceEditor> | undefined
   const wrapper = mount(
     defineComponent({
+      /** 装配实例编辑器测试宿主组件。 */
       setup() {
         editor = useInstanceEditor(id)
         return () => h('div')
@@ -132,6 +136,7 @@ it('历史配置迟到时不能覆盖切换后的模型与保存修订号', asyn
   wrapper.unmount()
 })
 
+/** 校验保存期间切换模型时忙态按当前请求正确隔离与解除。 */
 it('保存期间切换模型会解除新模型忙态，旧保存不能清掉新保存忙态', async () => {
   const pending: ((value: ModelingInstance) => void)[] = []
   vi.spyOn(api, 'getInstanceConfiguration').mockImplementation((id) =>
@@ -162,6 +167,7 @@ it('保存期间切换模型会解除新模型忙态，旧保存不能清掉新�
   let editor: ReturnType<typeof useInstanceEditor> | undefined
   const wrapper = mount(
     defineComponent({
+      /** 装配实例编辑器测试宿主组件。 */
       setup() {
         editor = useInstanceEditor(id)
         return () => h('div')
@@ -187,6 +193,7 @@ it('保存期间切换模型会解除新模型忙态，旧保存不能清掉新�
   wrapper.unmount()
 })
 
+/** 校验新模型加载失败后清空旧配置并阻止保存旧草稿。 */
 it('新模型加载失败后不展示旧模型配置，也不能向新模型保存旧草稿', async () => {
   vi.spyOn(api, 'getInstanceConfiguration').mockImplementation((id) =>
     id === 'i2'
@@ -211,6 +218,7 @@ it('新模型加载失败后不展示旧模型配置，也不能向新模型保�
   let editor: ReturnType<typeof useInstanceEditor> | undefined
   const wrapper = mount(
     defineComponent({
+      /** 装配实例编辑器测试宿主组件。 */
       setup() {
         editor = useInstanceEditor(id)
         return () => h('div')
@@ -229,6 +237,7 @@ it('新模型加载失败后不展示旧模型配置，也不能向新模型保�
   wrapper.unmount()
 })
 
+/** 校验训练状态轮询失败后仍会继续重试查询。 */
 it('训练中读状态失败一次，过一会儿照样接着问', async () => {
   vi.useFakeTimers()
   try {
@@ -274,6 +283,7 @@ it('训练中读状态失败一次，过一会儿照样接着问', async () => {
     let editor: ReturnType<typeof useInstanceEditor> | undefined
     const wrapper = mount(
       defineComponent({
+        /** 装配实例编辑器测试宿主组件。 */
         setup() {
           editor = useInstanceEditor(ref('i1'))
           return () => h('div')

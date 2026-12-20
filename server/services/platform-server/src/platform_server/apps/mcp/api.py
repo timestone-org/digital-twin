@@ -25,11 +25,10 @@ from platform_server.settings import API_PREFIX
 router = APIRouter(
     prefix=API_PREFIX, tags=["platform-mcp"], dependencies=[Depends(require())]
 )
-_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
-# 容纳 5 MiB .dtefx.zip 特效插件包的 Base64 载荷（约 6.7 MiB）与大屏整树导入。
-_LIMIT = 8 * 1024 * 1024
+_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")  # 支持的协议版本
+_LIMIT = 8 * 1024 * 1024  # 请求体字节上限
 _logger = get_logger("platform.mcp")
-_GUIDE = (
+_GUIDE = (  # 首次接入引导说明
     "首次接入请先调用 platform_describe(topic='tools') "
     "获取全部 5 个工具的完整使用方法与参数细节，或调用空参数 "
     "platform_discover({}) 列出全部 12 个功能组与 9 份专题手册"
@@ -44,6 +43,8 @@ _GUIDE = (
 
 
 class Rpc(BaseModel):
+    """表示单条 JSON-RPC 请求或通知消息体。"""
+
     model_config = ConfigDict(strict=True)
     jsonrpc: Literal["2.0"]
     id: str | int | None = None
@@ -52,6 +53,8 @@ class Rpc(BaseModel):
 
 
 class ToolCall(BaseModel):
+    """表示 MCP 工具调用请求参数。"""
+
     model_config = ConfigDict(strict=True)
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
@@ -60,6 +63,7 @@ class ToolCall(BaseModel):
 def _error(
     rpc_id: str | int | None, code: int, message: str, status: int = 200
 ) -> Response:
+    """构造 JSON-RPC 错误响应。Args: rpc_id, code, message, status。"""
     return JSONResponse(
         {
             "jsonrpc": "2.0",
@@ -71,6 +75,7 @@ def _error(
 
 
 def _catalog(request: Request) -> Catalog:
+    """获取或初始化平台 MCP 操作目录。Args: request。"""
     app = request.app
     if not isinstance(
         catalog := getattr(app.state, "mcp_catalog", None), Catalog
@@ -93,8 +98,8 @@ def _catalog(request: Request) -> Catalog:
 
 
 def _transport_check(request: Request) -> Response | None:
+    """校验请求来源、认证头与协议版本。Args: request。"""
     if "origin" in request.headers:
-        # 只面向带 Bearer 的远程 Agent，拒绝浏览器跨域与不透明来源。
         return Response(status_code=403)
     if (
         not request.headers.get("authorization", "")
@@ -111,6 +116,7 @@ def _transport_check(request: Request) -> Response | None:
 
 
 async def _message(request: Request) -> Rpc | Response:
+    """校验请求类型并解析限定大小的 JSON-RPC 消息。Args: request。"""
     if (
         request.headers.get("content-type", "").split(";")[0].strip()
         != "application/json"
@@ -174,6 +180,7 @@ async def mcp(
 async def _dispatch(
     request: Request, catalog: Catalog, rpc: Rpc
 ) -> dict[str, object] | Response:
+    """按 JSON-RPC 方法分发并执行请求。Args: request, catalog, rpc。"""
     match rpc.method:
         case "initialize":
             version = rpc.params.get("protocolVersion")
@@ -205,6 +212,7 @@ async def _dispatch(
 async def _call(
     request: Request, catalog: Catalog, call: ToolCall
 ) -> dict[str, object]:
+    """构造工具执行上下文并调用目标工具。Args: request, catalog, call。"""
     edge = str(get_container(request).settings.mcp_edge_url)
     async with httpx.AsyncClient(
         base_url=edge,
@@ -236,6 +244,7 @@ async def _call(
 def _tool_failure(
     error: Exception, call: ToolCall, catalog: Catalog
 ) -> dict[str, object]:
+    """将执行异常转换为统一 MCP 失败响应。Args: error, call, catalog。"""
     if isinstance(error, ValidationError):
         fields = [
             {

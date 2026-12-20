@@ -1,7 +1,4 @@
-/**
- * @fileoverview 契约：右栏顶层分页在「属性」与「绑定」之间切，
- * 且换选中不会把用户从绑定页踢回属性页——配一屏点位时选中会一直在动。
- */
+/** @fileoverview 验证右栏顶层分页切换、选中保持状态以及检查器与绑定面板事件转发。 */
 import { defineComponent } from 'vue'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { describe, expect, it } from 'vitest'
@@ -11,9 +8,9 @@ import TwinRightPane from '@/pages/TwinEditor/components/TwinRightPane.vue'
 import { TWIN_SELECT_MODEL } from '@/pages/TwinEditor/scripts/types'
 import type { Vec3 } from '@dt/twin-config'
 
-/** 基准原点落在世界原点上：这一份用例守的是分页，不是坐标基准。 */
-const ORIGIN: Vec3 = [0, 0, 0]
+const ORIGIN: Vec3 = [0, 0, 0] // 测试参考原点
 
+// 测试锚点配置
 const CONFIG = normalizeTwinConfig({
   anchors: [
     { id: 'a1', name: '进口' },
@@ -21,6 +18,7 @@ const CONFIG = normalizeTwinConfig({
   ],
 })
 
+/** 挂载孪生右栏组件。 */
 function mountPane() {
   return mount(TwinRightPane, {
     props: {
@@ -37,7 +35,11 @@ function mountPane() {
   })
 }
 
-/** 切到某个页签；页签是一排按钮。 */
+/**
+ * 切换到指定标签页。
+ * @param wrapper 右栏挂载包装器
+ * @param label 目标页签文本
+ */
 async function openTab(
   wrapper: ReturnType<typeof mountPane>,
   label: string,
@@ -48,7 +50,9 @@ async function openTab(
   await tab?.trigger('click')
 }
 
+/** 验证右栏顶层分页行为与子组件事件透传。 */
 describe('顶层分页', () => {
+  /** 验证从状态效果入口选择点位时定位当前部件效果槽。 */
   it('在状态效果旁选择点位时定位当前部件的效果槽', async () => {
     const wrapper = mountPane()
     await wrapper.setProps({
@@ -70,6 +74,7 @@ describe('顶层分页', () => {
     expect(wrapper.props('selection')).toEqual({ kind: 'parts', id: 'pump' })
   })
 
+  /** 验证独立视角编辑按钮穿过右栏并携带当前选中部件标识。 */
   it('独立视角编辑从实际按钮穿过整个右栏，带上选中部件 id', async () => {
     const wrapper = mountPane()
     await wrapper.setProps({
@@ -83,12 +88,14 @@ describe('顶层分页', () => {
     expect(wrapper.emitted('capturePartView')).toBeUndefined()
   })
 
+  /** 验证右栏默认停留在属性页。 */
   it('默认停在属性页', () => {
     const wrapper = mountPane()
 
     expect(wrapper.text()).not.toContain('锚点读数')
   })
 
+  /** 验证切换至绑定页后展示全部绑定槽。 */
   it('切到绑定页时摆出这段孪生的全部绑定槽', async () => {
     const wrapper = mountPane()
 
@@ -98,6 +105,7 @@ describe('顶层分页', () => {
     expect(wrapper.text()).toContain('信息牌字段')
   })
 
+  /** 验证切换选中对象后仍停留在绑定页。 */
   it('换选中不会把人从绑定页踢回属性页', async () => {
     const wrapper = mountPane()
     await openTab(wrapper, '绑定')
@@ -107,6 +115,7 @@ describe('顶层分页', () => {
     expect(wrapper.text()).toContain('锚点读数')
   })
 
+  /** 验证从绑定页切回属性页可恢复显示检查器。 */
   it('切回属性页还能回到检查器', async () => {
     const wrapper = mountPane()
     await openTab(wrapper, '绑定')
@@ -116,7 +125,13 @@ describe('顶层分页', () => {
     expect(wrapper.text()).not.toContain('锚点读数')
   })
 
+  /** 验证检查器与绑定面板的全部子事件均正确透传。 */
   it('透传检查器与绑定面板的全部子事件', async () => {
+    /**
+     * 构造仅声明指定事件集合的替身组件。
+     * @param name 替身组件标识名
+     * @param emits 需声明的抛出事件列表
+     */
     function makeStub(name: string, emits: string[]) {
       return defineComponent({ emits, template: `<div data-s="${name}" />` })
     }

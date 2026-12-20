@@ -1,8 +1,4 @@
-"""数据集目录、数据源绑定与达标范围。
-
-绑定把「一台空调的一个数据集」指向外部库里的一个对象；达标范围是后期判定是否
-达标的计算标准。口径见 docs/AC_DATA_DESIGN.md §3–§5。
-"""
+"""提供空调数据集目录、数据源绑定与达标范围管理服务。"""
 
 import re
 import uuid
@@ -55,20 +51,20 @@ from platform_server.apps.hvac.services.sessions import Sessions
 
 _logger = get_logger("platform.hvac.ac_data")
 
-# ⚠ 标识符不能参数化，对象名最终要拼进 SQL，故先过白名单再方括号引用。
-# ⚠ 必须 `fullmatch`：Python 的 `$` 也匹配结尾换行，`"K01\n"` 能骗过 `match`。
-# ⚠ 不放行 `-`：它不是合法的裸 T-SQL 标识符。
+# 数据源对象名白名单正则
 _SOURCE_OBJECT = re.compile(r"[A-Za-z0-9_]{1,128}")
 
 
 class SourceDescriber(Protocol):
-    """能回答「一个对象有哪些列」的读取面。真实实现是 `AcSourceReader`。"""
+    """查询外部数据源对象列信息的协议。"""
 
-    async def describe(self, source_object: str) -> dict[str, str]: ...
+    async def describe(self, source_object: str) -> dict[str, str]:
+        """返回数据源对象的列名与类型映射。Args: source_object。"""
+        ...
 
 
 def list_datasets() -> DatasetsOut:
-    """数据集目录。前端的页签与指标选择器都由它渲染。"""
+    """获取可用数据集及其指标目录。"""
     return DatasetsOut(
         items=[
             DatasetOut(
@@ -93,7 +89,7 @@ def list_datasets() -> DatasetsOut:
 
 
 def require_dataset(key: str) -> DatasetSpec:
-    """取数据集，不存在即 404。
+    """按标识获取数据集定义。
 
     Args: key。
     """
@@ -104,7 +100,7 @@ def require_dataset(key: str) -> DatasetSpec:
 
 
 def ensure_valid_source_object(name: str) -> str:
-    """校验数据源对象名，不合法即 422。
+    """校验数据源对象名是否符合命名规则。
 
     Args: name。
     """
@@ -116,7 +112,7 @@ def ensure_valid_source_object(name: str) -> str:
 async def list_bindings(
     session: AsyncSession, *, ac_unit_id: uuid.UUID
 ) -> AcDataBindingsOut:
-    """一台空调的全部数据源绑定。
+    """查询指定空调的全部数据源绑定。
 
     Args: session, ac_unit_id。
     """
@@ -128,7 +124,7 @@ async def list_bindings(
 async def require_binding(
     session: AsyncSession, *, ac_unit_id: uuid.UUID, dataset: str
 ) -> AcDataBinding:
-    """取绑定，没绑过即 404——没有绑定就没有可读的数据源。
+    """获取指定空调与数据集的数据源绑定。
 
     Args: session, ac_unit_id, dataset。
     """
@@ -143,10 +139,8 @@ async def require_binding(
 async def ensure_source_object_matches(
     reader: SourceDescriber, *, source_object: str, dataset: DatasetSpec
 ) -> None:
-    """外库里确实有这个对象，且它的列形状够这个数据集用。
+    """校验外部数据源对象存在且包含数据集所需列。
 
-    ⚠ 三道校验缺一不可（白名单正则 → 存在性 → 列形状）：只过正则的话，绑一个
-    不存在的视图要等到有人翻数据时才炸，而那时错误看起来像「数据源不可用」。
     Args: reader, source_object, dataset。
     """
     columns = await reader.describe(source_object)
@@ -169,7 +163,7 @@ async def put_binding(
     dataset: str,
     payload: AcDataBindingPutIn,
 ) -> AcDataBindingOut:
-    """设置绑定。同一空调同一数据集只有一条，重复调用是覆盖不是新增。
+    """创建或更新指定空调数据集的数据源绑定。
 
     Args: sessions, reader, ac_unit_id, dataset, payload。
     """
@@ -205,7 +199,7 @@ async def put_binding(
 async def delete_binding(
     session: AsyncSession, *, ac_unit_id: uuid.UUID, dataset: str
 ) -> None:
-    """解除绑定。没绑过也算成功——DELETE 必须幂等。
+    """幂等解除指定空调数据集的数据源绑定。
 
     Args: session, ac_unit_id, dataset。
     """
@@ -226,7 +220,7 @@ async def delete_binding(
 async def list_metric_limits(
     session: AsyncSession, *, ac_unit_id: uuid.UUID
 ) -> MetricLimitsOut:
-    """一台空调的全部达标范围。
+    """查询指定空调的全部达标范围配置。
 
     Args: session, ac_unit_id。
     """
@@ -238,9 +232,10 @@ async def list_metric_limits(
 async def put_metric_limits(
     session: AsyncSession, *, ac_unit_id: uuid.UUID, payload: MetricLimitsPutIn
 ) -> MetricLimitsOut:
-    """非季节旧入口；启用季节后要求整体保存。
+    """更新非季节模式空调的达标范围配置。
 
-    Args: session, ac_unit_id, payload。"""
+    Args: session, ac_unit_id, payload。
+    """
     unit = await lock_unit(session, ac_unit_id)
     if unit.winter_policy is not None:
         raise ValidationFailed(
@@ -254,7 +249,7 @@ async def put_metric_limits(
 async def replace_metric_limits(
     session: AsyncSession, *, ac_unit_id: uuid.UUID, payload: MetricLimitsPutIn
 ) -> MetricLimitsOut:
-    """覆盖式设置达标范围。请求里没出现的指标视为清除。
+    """覆盖式保存指定空调的达标范围配置。
 
     Args: session, ac_unit_id, payload。
     """
@@ -294,15 +289,14 @@ async def replace_metric_limits(
     return await list_metric_limits(session, ac_unit_id=ac_unit_id)
 
 
-# 达标范围数值与精度边界，与数据库 Numeric(8, 2) 一致
-_MAX_LIMIT_MAGNITUDE = Decimal("1000000")
-_LIMIT_SCALE = Decimal("0.01")
+_MAX_LIMIT_MAGNITUDE = Decimal("1000000")  # 达标范围绝对值上限
+_LIMIT_SCALE = Decimal("0.01")  # 达标范围小数精度
 
 
 def _validated_limits(
     items: list[MetricLimitIn],
 ) -> dict[str, tuple[Decimal | None, Decimal | None]]:
-    """校验并归一化入参。两端都空的条目当作不配置，直接丢掉。
+    """校验并归一化达标范围配置项。
 
     Args: items。
     """
@@ -335,7 +329,7 @@ def _validated_limits(
 
 
 def _field_invalid(index: int, code: str, message: str) -> ValidationFailed:
-    """构造一条指向具体条目的字段级错误。
+    """构造指向指定条目字段的校验异常。
 
     Args: index, code, message。
     """
@@ -352,11 +346,13 @@ def _field_invalid(index: int, code: str, message: str) -> ValidationFailed:
 async def _require_ac_unit(
     session: AsyncSession, ac_unit_id: uuid.UUID
 ) -> None:
+    """校验指定空调存在。Args: session, ac_unit_id。"""
     if await ac_unit_crud.get(session, ac_unit_id) is None:
         raise AcUnitNotFound("空调不存在")
 
 
 def _to_binding_out(binding: AcDataBinding) -> AcDataBindingOut:
+    """将数据绑定实体转换为输出模型。Args: binding。"""
     return AcDataBindingOut(
         dataset=binding.dataset,
         source_object=binding.source_object,
@@ -366,6 +362,7 @@ def _to_binding_out(binding: AcDataBinding) -> AcDataBindingOut:
 
 
 def _to_limit_out(row: AcMetricLimit) -> MetricLimitOut:
+    """将达标范围实体转换为输出模型。Args: row。"""
     return MetricLimitOut(
         metric=row.metric,
         lower_limit=row.lower_limit,

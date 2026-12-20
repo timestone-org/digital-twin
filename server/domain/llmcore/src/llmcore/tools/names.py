@@ -1,4 +1,4 @@
-"""模型回传工具名的安全恢复与 Responses 内容块同步。"""
+"""提供模型回传工具名别名恢复与函数调用内容块同步能力。"""
 
 from collections.abc import Callable
 from typing import Any
@@ -17,10 +17,7 @@ def filter_function_call_blocks(
     content: str | list[ContentPart],
     keep_call_id: str | None,
 ) -> list[ContentPart] | None:
-    """只保留匹配 `keep_call_id` 的 function_call 内容块；未改动返 None。
-
-    Args: content, keep_call_id。
-    """
+    """仅保留匹配指定调用标识的函数调用内容块。Args: content, keep_call_id。"""
     if not isinstance(content, list):
         return None
     kept: list[ContentPart] = []
@@ -41,10 +38,7 @@ def rename_function_call_blocks(
     content: str | list[ContentPart],
     rename: Callable[[str], str],
 ) -> list[ContentPart] | None:
-    """按 `rename` 同步改写 Responses function_call 块名称；未改动返 None。
-
-    Args: content, rename。
-    """
+    """按映射规则同步重命名函数调用内容块中的工具名。Args: content, rename。"""
     if not isinstance(content, list):
         return None
     updated: list[ContentPart] = []
@@ -65,10 +59,7 @@ def rename_function_call_blocks(
 def restore_offered_aliases(
     reply: AIMessage, offered: frozenset[str]
 ) -> AIMessage:
-    """把本轮工具唯一对应的单下划线别名换回规范名。
-
-    Args: reply, offered。
-    """
+    """将回传的工具名别名恢复为本轮提供的规范名称。Args: reply, offered。"""
     if not reply.tool_calls:
         return reply
     aliases: dict[str, str] = {}
@@ -85,6 +76,7 @@ def restore_offered_aliases(
         del aliases[alias]
 
     def _resolve(given: str) -> str:
+        """将单个回传工具名解析为规范名称。Args: given。"""
         return given if given in offered else aliases.get(given, given)
 
     renamed: list[ToolCall] = []

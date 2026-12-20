@@ -1,16 +1,4 @@
-/**
- * @fileoverview 游标翻页：一次只放一页，上一页 / 下一页**替换**当前页。
- *
- * 与 `useCursorList` 同一个后端口径、两种消费方式：那边把每一页追加成一张越滚
- * 越长的表，这边同时只保留一页。行数上千的列表要的是后者——追加会让 DOM 无上限
- * 地涨，页面越翻越卡。
- *
- * ⚠ 游标是**不透明串**：只原样存下来带回去，解析它等于把后端的分页实现钉死在前端。
- * ⚠ 「上一页」只能靠客户端自己记的游标栈：游标分页没有 total、也没有反向游标，
- * 想回去只能重放来时用过的那一个。
- * ⚠ 换房间 / 换筛选必须走 `reload()`：栈里还留着上一串游标的话，翻回去落到的是
- * 另一份结果的中间，而它看着完全正常。
- */
+/** @fileoverview 游标分页状态：按页替换当前数据并支持前进、后退、跳转与刷新。 */
 import {
   computed,
   getCurrentScope,
@@ -24,20 +12,21 @@ import type { CursorPage } from '@dt/contracts'
 
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 
+/** 单页替换式游标分页的状态与操作契约。 */
 export interface CursorPages<TItem, TProblem> {
   items: Ref<TItem[]>
   loading: Ref<boolean>
-  /** 包括保留当前表格的后台刷新。 */
+  /** 包含后台刷新在内的取数状态。 */
   isFetching: Ref<boolean>
   hasNext: Ref<boolean>
-  /** 这两项由游标栈算出来，不另存一份——存两份就会有一份是错的。 */
+  /** 是否存在上一页。 */
   hasPrev: ComputedRef<boolean>
-  /** 1 起的页序。游标分页没有 total，所以只说得出「第几页」，说不出「共几页」。 */
+  /** 从 1 开始的当前页序。 */
   pageNumber: ComputedRef<number>
   problem: Ref<TProblem | null>
-  /** 回到第一页并清空游标栈。换房间 / 换筛选走这条。 */
+  /** 回到第一页并重置分页路径。 */
   reload: () => Promise<void>
-  /** 原地重取当前页；background 不触发整页加载态。 */
+  /** 重取当前页；支持后台刷新模式。 */
   refresh: (options?: { background?: boolean }) => Promise<void>
   cancel: () => void
   next: () => Promise<void>
@@ -45,9 +34,10 @@ export interface CursorPages<TItem, TProblem> {
   goToPage: (page: number) => Promise<void>
 }
 
-/** 走过的每一页各自的入口游标；首项恒为 null——第一页不带 `after`。 */
+/** 已访问各页的入口游标序列，首项为 null。 */
 type Trail = readonly (string | null)[]
 
+/** 游标分页内部运行态。 */
 interface PagesState<TItem, TProblem> {
   fetcher: (
     after: string | null,
@@ -65,8 +55,9 @@ interface PagesState<TItem, TProblem> {
 }
 
 /**
- * @param fetcher 按游标取一页；`null` 表示取第一页
- * @param describe 把失败翻成调用方要显示的形状——各页对错误的分诊口径不同
+ * 创建单页替换式游标分页状态。
+ * @param fetcher 按游标与中止信号获取一页数据，传入 null 表示第一页
+ * @param describe 将异常转换为调用方展示的错误对象
  */
 export function useCursorPages<TItem, TProblem>(
   fetcher: (
@@ -78,7 +69,6 @@ export function useCursorPages<TItem, TProblem>(
   const state: PagesState<TItem, TProblem> = {
     fetcher,
     describe,
-    // 一页也可能是两百行，深层代理没有收益；同 useCursorList
     items: shallowRef<TItem[]>([]),
     loading: ref(false),
     isFetching: ref(false),
@@ -88,12 +78,12 @@ export function useCursorPages<TItem, TProblem>(
     problem: ref<TProblem | null>(null) as Ref<TProblem | null>,
     raced: useRacedFetch(),
   }
+  /** 取消在途请求并复位加载态。 */
   const cancel = (): void => {
     state.raced.cancel()
     state.loading.value = false
     state.isFetching.value = false
   }
-  // 卸载即中止在途请求；同 useAsyncList
   if (getCurrentScope() !== undefined) onScopeDispose(cancel)
   return {
     items: state.items,
@@ -112,7 +102,12 @@ export function useCursorPages<TItem, TProblem>(
   }
 }
 
-// ⚠ 游标栈只在响应回来时才落位，成败都落——否则页序与屏幕上那一页会对不上
+/**
+ * 应用成功返回的分页数据并更新游标路径。
+ * @param state 分页内部状态
+ * @param page 当前返回的游标页
+ * @param trail 目标页对应的入口游标路径
+ */
 function accept<TItem, TProblem>(
   state: PagesState<TItem, TProblem>,
   page: CursorPage<TItem>,
@@ -125,6 +120,13 @@ function accept<TItem, TProblem>(
   state.trail.value = trail
 }
 
+/**
+ * 记录分页请求失败状态；非后台刷新时清空当前页并同步路径。
+ * @param state 分页内部状态
+ * @param caught 捕获的异常
+ * @param trail 目标页对应的入口游标路径
+ * @param isBackground 是否为后台刷新
+ */
 function fail<TItem, TProblem>(
   state: PagesState<TItem, TProblem>,
   caught: unknown,
@@ -140,10 +142,10 @@ function fail<TItem, TProblem>(
 }
 
 /**
- * 取 `trail` 末端那一页。
- * ⚠ 这里**不拦**「取数中」：换房间与换筛选可能在同一拍里连着触发两次首屏取数，
- * 拦掉第二次就把界面停在上一个筛选的结果上。重复发起交给竞态序号收口。
- * @param trail 到目标页为止走过的游标
+ * 加载目标游标路径末端对应的数据页。
+ * @param state 分页内部状态
+ * @param trail 目标页对应的入口游标路径
+ * @param isBackground 是否为后台刷新
  */
 async function go<TItem, TProblem>(
   state: PagesState<TItem, TProblem>,
@@ -163,7 +165,10 @@ async function go<TItem, TProblem>(
   })
 }
 
-/** 没有下一页、或正在取数时不重复发起。 */
+/**
+ * 翻到下一页；无下一页或正在加载时跳过。
+ * @param state 分页内部状态
+ */
 async function next<TItem, TProblem>(
   state: PagesState<TItem, TProblem>,
 ): Promise<void> {
@@ -172,7 +177,11 @@ async function next<TItem, TProblem>(
   await go(state, [...state.trail.value, after])
 }
 
-/** 只重放已有入口或使用服务端返回的下一个游标。 */
+/**
+ * 跳转到已访问页或紧邻的下一页。
+ * @param state 分页内部状态
+ * @param page 目标页码（从 1 开始）
+ */
 async function goToPage<TItem, TProblem>(
   state: PagesState<TItem, TProblem>,
   page: number,

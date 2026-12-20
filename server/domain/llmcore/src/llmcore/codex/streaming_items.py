@@ -1,4 +1,4 @@
-"""缓存已完成输出项，在响应终态补齐缺项并校验重复身份。"""
+"""维护流式响应已完成输出项并在终态执行完整性与一致性校验。"""
 
 from dataclasses import dataclass, field
 
@@ -14,7 +14,7 @@ from llmcore.errors import ModelUnavailable
 
 @dataclass
 class OutputItems:
-    """一次响应中按原始输出位置保存的完整输出项。"""
+    """按原始输出位置保存单次响应的输出项及身份映射。"""
 
     items: dict[int, ResponseOutputItem] = field(
         default_factory=dict[int, ResponseOutputItem]
@@ -24,11 +24,17 @@ class OutputItems:
     )
 
     def added(self, event: ResponseOutputItemAddedEvent) -> None:
-        """只保留未完成项的位置，绝不将其作为执行输出。Args: event。"""
+        """登记新增输出项的位置。
+
+        Args: event。
+        """
         self._remember_position(event.item, event.output_index)
 
     def record(self, event: ResponseOutputItemDoneEvent) -> bool:
-        """重复完整项只登记一次，冲突拒绝。Args: event。"""
+        """登记已完成输出项并拒绝冲突重复项。
+
+        Args: event。
+        """
         prior = self.items.get(event.output_index)
         if prior is not None:
             _check_same(prior, event.item)
@@ -38,6 +44,10 @@ class OutputItems:
         return True
 
     def _remember_position(self, item: ResponseOutputItem, index: int) -> None:
+        """记录并校验输出项身份与位置的唯一对应关系。
+
+        Args: item, index。
+        """
         identity = _identity(item)
         prior = self.positions.get(identity)
         if prior is not None and prior != index:
@@ -50,7 +60,10 @@ class OutputItems:
         self.positions[identity] = index
 
     def merge(self, response: Response) -> Response:
-        """终态已有项与完成回执必须相同，缺项按原始位置补齐。Args: response。"""
+        """合并已完成输出项与终态响应并校验一致性与完整性。
+
+        Args: response。
+        """
         output = list(response.output)
         identities = [_identity(item) for item in output]
         if len(set(identities)) != len(identities):
@@ -83,7 +96,10 @@ class OutputItems:
 
 
 def _identity(item: ResponseOutputItem) -> tuple[str, str]:
-    """输出项类型与稳定身份。Args: item。"""
+    """提取输出项的类型与唯一身份标识。
+
+    Args: item。
+    """
     identity = getattr(item, "id", None)
     if not identity and item.type == "function_call":
         identity = item.call_id
@@ -93,7 +109,10 @@ def _identity(item: ResponseOutputItem) -> tuple[str, str]:
 
 
 def _check_same(left: ResponseOutputItem, right: ResponseOutputItem) -> None:
-    """同一项的完整回执不得互相矛盾。Args: left, right。"""
+    """校验同一输出项的两份完整记录内容一致。
+
+    Args: left, right。
+    """
     if left.model_dump_json(exclude_none=True) != right.model_dump_json(
         exclude_none=True
     ):

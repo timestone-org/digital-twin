@@ -1,9 +1,5 @@
 /**
- * @fileoverview 空调原始数据页的行为契约：表格列来自目录、游标翻页只带回
- * `next`、三类失败各有各的出路、两条取数路径各自防竞态。
- *
- * ⚠ 「外库不可用」绝不能渲染成「暂无数据」，也绝不能留着上一段的旧值：
- * 后端刻意不给陈旧兜底，前端跟着不给才算一致。
+ * @fileoverview 空调原始数据页的表格展示、游标翻页、异常反馈、折线视图与竞态防护测试。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +21,11 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/**
+ * 构造数据集目录项测试数据。
+ * @param key 数据集标识
+ * @param name 数据集显示名称
+ */
 function catalog(key = 'raw_minute', name = '原始数据'): AcDataset {
   return {
     key,
@@ -59,6 +60,7 @@ function catalog(key = 'raw_minute', name = '原始数据'): AcDataset {
   }
 }
 
+// 各指标均为空值的采样基础字段
 const BLANK = {
   workshop_humidity_avg: null,
   ac_temp_setpoint: null,
@@ -80,10 +82,20 @@ const BLANK = {
   fan_frequency: null,
 }
 
+/**
+ * 构造单条原始采样记录。
+ * @param ts 采样时间戳
+ * @param temp 车间温度读数
+ */
 function sample(ts: string, temp: number | null): RawSample {
   return { ts, ...BLANK, workshop_temp_avg: temp }
 }
 
+/**
+ * 构造游标分页结果。
+ * @param items 当前页采样记录
+ * @param next 下一页游标
+ */
 function page(
   items: RawSample[],
   next: string | null = null,
@@ -91,6 +103,10 @@ function page(
   return { items, next, has_more: next !== null }
 }
 
+/**
+ * 构造聚合折线序列数据。
+ * @param values 各时间点的温度读数列表
+ */
 function series(values: (number | null)[]): RawSeries {
   return {
     interval_minutes: 5,
@@ -102,11 +118,16 @@ function series(values: (number | null)[]): RawSeries {
   }
 }
 
+/**
+ * 构造业务错误实例。
+ * @param code 业务错误码
+ * @param message 错误提示文本
+ */
 function bizError(code: number, message: string): BizError {
   return new BizError(code, message, 400, 'trace')
 }
 
-/** 手动结算的 promise，用来把两次取数的返回顺序倒过来。 */
+/** 创建可由外部手动完成的延迟任务对象。 */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let settle: ((value: T) => void) | null = null
   const promise = new Promise<T>((done) => {
@@ -115,8 +136,10 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve: (value) => settle?.(value) }
 }
 
-// ⚠ 页面挂到 document.body 上：不挂的话 @vue/test-utils 渲染在游离节点里，
-// 所有 document.querySelector 都空手而回，而断言「某个东西不存在」会假绿。
+/**
+ * 按按钮文本或无障碍标签查找页面中的按钮元素。
+ * @param name 按钮显示文本或标签
+ */
 function buttonByName(name: string): HTMLButtonElement | undefined {
   return [...document.querySelectorAll('button')].find(
     (node) =>
@@ -125,6 +148,10 @@ function buttonByName(name: string): HTMLButtonElement | undefined {
   )
 }
 
+/**
+ * 点击指定名称的按钮并等待界面更新。
+ * @param name 按钮显示文本或标签
+ */
 async function click(name: string): Promise<void> {
   const target = buttonByName(name)
   if (target === undefined) throw new Error(`找不到叫「${name}」的按钮`)
@@ -132,7 +159,10 @@ async function click(name: string): Promise<void> {
   await flushPromises()
 }
 
-/** 勾选框由 label 承载可读名，点的是它里面那个原生 input。 */
+/**
+ * 切换指定名称勾选框的选中状态并等待界面更新。
+ * @param name 勾选框标签文本
+ */
 async function toggleCheckbox(name: string): Promise<void> {
   const label = [...document.querySelectorAll('label')].find((node) =>
     node.textContent?.trim().includes(name),
@@ -146,12 +176,14 @@ async function toggleCheckbox(name: string): Promise<void> {
   await flushPromises()
 }
 
+/** 读取当前表格全部表头文本。 */
 function headers(): string[] {
   return [...document.querySelectorAll('th')].map(
     (node) => node.textContent?.trim() ?? '',
   )
 }
 
+/** 读取当前表格首行全部单元格文本。 */
 function firstRowCells(): string[] {
   const row = document.querySelector('tbody tr')
   return [...(row?.querySelectorAll('td') ?? [])].map(
@@ -174,10 +206,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-// ⚠ 折线图打桩：DtLineChart 会动态 import 真 echarts，而 happy-dom 拿不到
-// canvas 2d 上下文。图表自身的行为由 @dt/ui 的用例守，这里只关心页面怎么编排。
+// 折线图占位组件配置
 const STUBS = { DtLineChart: { template: '<div data-test="chart" />' } }
 
+/** 挂载空调原始数据页面组件。 */
 function render() {
   return mount(AcDataPage, {
     attachTo: document.body,
@@ -185,13 +217,16 @@ function render() {
   })
 }
 
+/** 挂载页面并等待初始请求完成。 */
 async function open() {
   const wrapper = render()
   await flushPromises()
   return wrapper
 }
 
+/** 表格展示相关测试。 */
 describe('表格', () => {
+  /** 验证表格列按目录定义动态生成。 */
   it('列来自目录：时刻 + 每个指标一列，加一个指标不用改页面', async () => {
     vi.mocked(hvac.listRawSamples).mockResolvedValue(
       page([sample('2026-08-12T02:55:00.000Z', 21.5)]),
@@ -205,6 +240,7 @@ describe('表格', () => {
     ])
   })
 
+  /** 验证缺失值展示为破折号而非零。 */
   it('null 渲染成破折号，不是 0', async () => {
     vi.mocked(hvac.listRawSamples).mockResolvedValue(
       page([sample('2026-08-12T02:55:00.000Z', 21.5)]),
@@ -216,6 +252,7 @@ describe('表格', () => {
     expect(cells).not.toContain('0')
   })
 
+  /** 验证进入页面时按默认时间区间查询首页数据。 */
   it('进页面就按默认区间取一页', async () => {
     await open()
     const query = vi.mocked(hvac.listRawSamples).mock.calls[0]?.[1]
@@ -225,12 +262,15 @@ describe('表格', () => {
   })
 })
 
+/** 游标翻页相关测试。 */
 describe('游标翻页', () => {
+  /** 验证无下一页时不显示加载更多按钮。 */
   it('有下一页才出「加载更多」', async () => {
     await open()
     expect(buttonByName('加载更多')).toBeUndefined()
   })
 
+  /** 验证加载更多携带上一页游标并追加新记录。 */
   it('加载更多把上一页的 next 原样当 after 带回去，并把结果追加而不是替换', async () => {
     vi.mocked(hvac.listRawSamples)
       .mockResolvedValueOnce(
@@ -245,6 +285,7 @@ describe('游标翻页', () => {
     expect(document.querySelectorAll('tbody tr')).toHaveLength(2)
   })
 
+  /** 验证加载完最后一页后隐藏加载更多按钮。 */
   it('取完最后一页就收起「加载更多」', async () => {
     vi.mocked(hvac.listRawSamples)
       .mockResolvedValueOnce(
@@ -257,7 +298,9 @@ describe('游标翻页', () => {
   })
 })
 
+/** 错误提示与异常处理相关测试。 */
 describe('失败的三条出路', () => {
+  /** 验证未绑定数据源时提示前往绑定页面。 */
   it('还没绑数据源时给的是「去绑一个」，不是泛泛的「暂无数据」', async () => {
     vi.mocked(hvac.listRawSamples).mockRejectedValue(
       bizError(ERROR_CODES.bindingNotFound, '尚未绑定'),
@@ -267,6 +310,7 @@ describe('失败的三条出路', () => {
     expect(document.body.textContent).toContain('数据与达标')
   })
 
+  /** 验证数据源不可用时提示不可用且不保留旧数据。 */
   it('外库不可用时明说取不到，既不叫「暂无数据」也不留旧值', async () => {
     vi.mocked(hvac.listRawSamples).mockResolvedValueOnce(
       page([sample('2026-08-12T02:55:00.000Z', 21.5)]),
@@ -284,6 +328,7 @@ describe('失败的三条出路', () => {
     expect(wrapper.text()).not.toContain('暂无数据')
   })
 
+  /** 验证时间区间无效时在区间控件处展示告警。 */
   it('区间不合法时说在区间控件上——那是用户唯一改得动的地方', async () => {
     vi.mocked(hvac.listRawSamples).mockRejectedValue(
       bizError(ERROR_CODES.timeRangeInvalid, '查询跨度超过 31 天'),
@@ -293,6 +338,7 @@ describe('失败的三条出路', () => {
     expect(alerts.join(' ')).toContain('查询跨度超过 31 天')
   })
 
+  /** 验证目录加载失败时显示错误提示。 */
   it('目录取不回来时页面自己说清，不是空白一片', async () => {
     vi.mocked(hvac.listAcDatasets).mockRejectedValue(new Error('boom'))
     const wrapper = await open()
@@ -300,7 +346,9 @@ describe('失败的三条出路', () => {
   })
 })
 
+/** 折线视图展示与筛选相关测试。 */
 describe('折线', () => {
+  /** 验证切换至折线视图时查询默认指标序列。 */
   it('切到折线视图后按目录里的默认指标取序列', async () => {
     await open()
     await click('折线')
@@ -311,6 +359,7 @@ describe('折线', () => {
     ])
   })
 
+  /** 验证折线视图展示数据聚合周期。 */
   it('桶宽要显示出来，否则图上的疏密无从解释', async () => {
     vi.mocked(hvac.getRawSeries).mockResolvedValue(series([1, null, 2]))
     const wrapper = await open()
@@ -318,6 +367,7 @@ describe('折线', () => {
     expect(wrapper.text()).toContain('5 分钟')
   })
 
+  /** 验证序列查询失败时展示不可用原因。 */
   it('序列取不回来时说出原因，不留着空图假装没数据', async () => {
     vi.mocked(hvac.getRawSeries).mockRejectedValue(
       bizError(ERROR_CODES.sourceUnavailable, '外部数据源不可用'),
@@ -327,6 +377,7 @@ describe('折线', () => {
     expect(wrapper.text()).toContain('数据源暂不可用')
   })
 
+  /** 验证序列尚未返回时不展示聚合周期文案。 */
   it('桶宽还没回来时不显示一句「每点聚合 0 分钟」', async () => {
     vi.mocked(hvac.getRawSeries).mockReturnValue(new Promise(() => undefined))
     const wrapper = await open()
@@ -334,6 +385,7 @@ describe('折线', () => {
     expect(wrapper.text()).not.toContain('每点聚合')
   })
 
+  /** 验证取消全部指标勾选后停止请求并提示选择指标。 */
   it('取消勾选到一条不剩时不再发请求，界面提示去勾选', async () => {
     const wrapper = await open()
     await click('折线')
@@ -345,7 +397,9 @@ describe('折线', () => {
   })
 })
 
+/** 请求竞态防护相关测试。 */
 describe('竞态', () => {
+  /** 验证连续切换区间时较晚返回的表格旧响应不会覆盖最新结果。 */
   it('连着换两次区间时，先发起那次的表格数据不许盖掉后一次的', async () => {
     const slow = deferred<CursorPage<RawSample>>()
     const fast = deferred<CursorPage<RawSample>>()
@@ -361,11 +415,11 @@ describe('竞态', () => {
     slow.resolve(page([sample('2026-08-12T00:00:00.000Z', 11.75)]))
     await flushPromises()
 
-    // 断言落在那一格上：整页文本里混着顶栏的时钟，数字随便撞
     expect(firstRowCells()[1]).toBe('88.25')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
   })
 
+  /** 验证折线请求晚到时不会覆盖最新区间序列。 */
   it('折线那条同样各算各的序号，慢的一次不许盖掉新曲线', async () => {
     const slow = deferred<RawSeries>()
     const fast = deferred<RawSeries>()
@@ -387,18 +441,22 @@ describe('竞态', () => {
   })
 })
 
+/** 视图呈现方式与数据集选择相关测试。 */
 describe('呈现方式', () => {
+  /** 验证视图切换结果持久化保存。 */
   it('记在本地，下次进页面还是上次那个', async () => {
     await open()
     await click('折线')
     expect(localStorage.getItem('dt.view-mode.hvac-ac-data')).toBe('chart')
   })
 
+  /** 验证仅存在一个数据集时不显示选择器。 */
   it('只有一个数据集时不出数据集选择器——一个选项的下拉是噪声', async () => {
     const wrapper = await open()
     expect(wrapper.text()).not.toContain('数据集')
   })
 
+  /** 验证存在多个数据集时显示选择器。 */
   it('有第二个数据集时才出选择器，页面不用改', async () => {
     vi.mocked(hvac.listAcDatasets).mockResolvedValue([
       catalog(),
@@ -409,7 +467,9 @@ describe('呈现方式', () => {
   })
 })
 
+/** 折线视图取数与切换相关测试。 */
 describe('折线视图的取数', () => {
+  /** 验证折线视图切换区间时不请求表格数据且切回后补齐。 */
   it('⚠ 折线视图下换区间不去拉表格那条，切回表格才补一次', async () => {
     await open()
     await click('折线')
@@ -420,6 +480,7 @@ describe('折线视图的取数', () => {
     expect(hvac.listRawSamples).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证折线请求失败时展示原因并支持重试恢复。 */
   it('⚠ 序列取数的一般失败说出原因并给重试，不冒充「暂无数据」', async () => {
     vi.mocked(hvac.getRawSeries).mockRejectedValue(new Error('boom'))
     const wrapper = await open()
@@ -431,6 +492,7 @@ describe('折线视图的取数', () => {
     expect(wrapper.find('[data-test="chart"]').exists()).toBe(true)
   })
 
+  /** 验证切换数据集时同步更新默认勾选指标。 */
   it('换数据集时勾选改成新数据集的默认指标', async () => {
     const hourly = catalog('hourly', '小时数据')
     const metric = hourly.metrics[2]

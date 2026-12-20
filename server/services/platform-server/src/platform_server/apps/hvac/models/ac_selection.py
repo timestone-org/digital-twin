@@ -11,6 +11,8 @@ from platform_server.apps.hvac.models.base import Base
 
 
 class AcSelectionPolicy(UuidPrimaryKeyMixin, Base):
+    """记录单机开机预测策略及其关联模型与环境阈值配置。"""
+
     __tablename__ = "hvac_selection_policies"
 
     is_enabled: Mapped[bool] = mapped_column(
@@ -40,6 +42,8 @@ class AcSelectionPolicy(UuidPrimaryKeyMixin, Base):
 
 
 class AcSelectionForecast(Base):
+    """记录策略在同一采样时刻对应的两份预测结果。"""
+
     __tablename__ = "hvac_selection_forecasts"
 
     policy_id: Mapped[uuid.UUID] = mapped_column(

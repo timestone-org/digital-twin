@@ -1,6 +1,5 @@
-"""发布配置的写侧与读侧：绑点位、解绑、看绑成了什么样。
+"""发布配置服务：提供点位绑定、解绑与发布状态查询能力。
 
-事务边界在这一层，crud 不提交。真正的下发在 `ac_publish_service`。
 口径见 docs/AC_PUBLISH_DESIGN.md §3、§8。
 """
 
@@ -50,11 +49,7 @@ _logger = get_logger("platform.hvac.ac_publication")
 
 @dataclass(frozen=True)
 class PublicationView:
-    """一份发布配置连同判定「绑齐没有」所需的全部事实。
-
-    ⚠ `room_id` 在这里带出来而不是让调用方回查模型：下发时要用它取实时读数，
-    而那一步跑在事务之外。
-    """
+    """模型的发布配置及绑定完整性视图。"""
 
     publication: AcModelPublication
     bindings: list[AcModelSetBinding]
@@ -85,11 +80,7 @@ class PublicationView:
 
     @property
     def is_fully_bound(self) -> bool:
-        """实例 + 区域点位 + 每一个服务组合都绑齐了。
-
-        ⚠ 空的服务组合不算绑齐：一个组合都没有的模型没什么可下发的，
-        判成「绑齐」会让它每分钟写一次区域点位而底下一个数都没有。
-        """
+        """判断当前发布配置所需的点位是否已全部绑定。"""
         return self.shutdown_only or (
             self.publication.recommendation_node_id is not None
             and bool(self.serving_keys)
@@ -138,24 +129,14 @@ class SkippedModel:
 
 @dataclass(frozen=True)
 class DueModels:
-    """这一拍该发的与该跳过的。
-
-    ⚠ 跳过的必须带出来单独记一条日志：跳过与发布成功混成一条 event 的话，
-    一个从来没发布过的模型在日志里与正常发布的一模一样。
-    """
+    """单轮调度中待发布与需跳过的模型集合。"""
 
     ready: tuple[uuid.UUID, ...]
     skipped: tuple[SkippedModel, ...]
 
 
 async def due_models(session: AsyncSession) -> DueModels:
-    """这一拍要发哪些模型。
-
-    ⚠ 一次把三张表取全，不逐个模型回查：发布循环每分钟跑一次，N+1 在这里
-    就是每分钟 N 次往返。
-
-    Args: session。
-    """
+    """查询本轮已启用发布配置中待发布及被跳过的模型。Args: session。"""
     rows = await ac_model_publication_crud.list_enabled(session)
     model_ids = [row.model_id for row in rows]
     keys = {
@@ -209,10 +190,7 @@ async def put_publication(
     model_id: uuid.UUID,
     payload: PublicationPutIn,
 ) -> PublicationView:
-    """整份保存发布配置。
-
-    ⚠ 整份保存不是补丁：换了实例，底下每一个 node_id 都得跟着换，逐字段
-    PATCH 会让中间态出现「节点属于旧实例」，而那个中间态每分钟往现场写一次。
+    """整体保存模型的发布配置及点位绑定。
 
     Args: sessions, nodes, model_id, payload。
     """
@@ -243,13 +221,7 @@ def _require_publication_scope(
 def _require_known_sets(
     bindings: Sequence[SetBindingIn], keys: tuple[str, ...]
 ) -> None:
-    """绑的组合必须是这个模型的服务组合，且不重复。
-
-    ⚠ 绑一个不在服务组合里的键不会有任何后果——它永远不会被写——所以必须
-    当场拒绝，而不是存下来让人以为绑上了。
-
-    Args: bindings, keys。
-    """
+    """校验待绑定组合属于模型服务组合且不重复。Args: bindings, keys。"""
     asked = [binding.set_key for binding in bindings]
     if len(asked) != len(set(asked)):
         raise PublicationBindingInvalid("同一个组合绑了不止一个点位")
@@ -261,13 +233,7 @@ def _require_known_sets(
 
 
 def _require_distinct_nodes(payload: PublicationPutIn) -> None:
-    """一份配置里同一个点位不许出现两次。
-
-    ⚠ 库里那两条唯一约束挡的是「跨模型」的双写，同一份配置内部的重复要在
-    这里挡：它落库时会撞上同一条约束，但报出来的原因会指向别的模型。
-
-    Args: payload。
-    """
+    """校验单份发布配置内无重复绑定的点位。Args: payload。"""
     asked = [binding.node_id for binding in payload.set_bindings]
     if payload.recommendation_node_id is not None:
         asked.append(payload.recommendation_node_id)
@@ -280,12 +246,7 @@ def _require_distinct_nodes(payload: PublicationPutIn) -> None:
 async def _require_bindable(
     nodes: NodeWriter, *, payload: PublicationPutIn
 ) -> dict[uuid.UUID, ResolvedNode]:
-    """问一遍 opcua-server：这些节点还在不在、类型对不对、可不可写。
-
-    返回解析结果，落库时拿它填标识快照。
-
-    ⚠ 在**绑定的那一刻**问，不是等到每分钟写值时才发现「这个点位是 boolean，
-    塞不进分钟数」——那是每分钟发现一次、永远发现下去。
+    """校验待绑定节点存在、类型匹配且可写，并返回节点解析结果。
 
     Args: nodes, payload。
     """
@@ -326,10 +287,7 @@ async def _resolve(
     instance_id: uuid.UUID,
     node_ids: Sequence[uuid.UUID],
 ) -> dict[uuid.UUID, ResolvedNode]:
-    """打 opcua-server 解析一批节点；打不通就抛，不放行。
-
-    ⚠ 问不到却照样保存，等于把一份没校验过的配置存下来——而它看起来与校验过
-    的一模一样。
+    """解析指定实例上的一批节点元数据。
 
     Args: nodes, instance_id, node_ids。
     """
@@ -356,7 +314,6 @@ def _require_type(
         raise PublicationBindingInvalid(
             f"{what}的数据类型是 {found.data_type}，只能绑 {expected}"
         )
-    # ⚠ 不可写的节点绑上去就是每分钟失败一次：AccessLevel 少了 CurrentWrite 位
     if not found.is_writable:
         raise PublicationBindingInvalid(f"{what}的访问级别不允许写入")
 
@@ -368,10 +325,7 @@ async def _save(
     payload: PublicationPutIn,
     found: dict[uuid.UUID, ResolvedNode],
 ) -> PublicationView:
-    """落库：发布配置整行覆盖，组合绑定整体替换。
-
-    ⚠ 顺序不能换——**先删组合绑定，再改实例**：复合外键指着「模型 + 实例」，
-    实例先变会让还没删掉的旧绑定当场违反外键。
+    """保存发布配置并替换组合绑定关系。
 
     Args: session, model, payload, found。
     """
@@ -414,7 +368,10 @@ async def _shutdown_binding(
     payload: PublicationPutIn,
     found: dict[uuid.UUID, ResolvedNode],
 ) -> AcModelSetBinding | None:
-    """同实例的旧客户端省略新增字段时，在模型锁内保留当前绑定。"""
+    """生成或保留全停失标点位的绑定记录。
+
+    Args: session, model_id, payload, found。
+    """
     node_id = payload.shutdown_loss_node_id
     if node_id is not None:
         identifier = _identifier_of(found, node_id)
@@ -450,13 +407,7 @@ async def _shutdown_binding(
 def _identifier_of(
     found: dict[uuid.UUID, ResolvedNode], node_id: uuid.UUID
 ) -> str:
-    """点位标识的快照。
-
-    ⚠ 只为页面与日志好读，判等一律用 id。取的是刚刚问回来的真名，不是
-    调用方传来的——传来的那份可能是页面上早已过期的显示值。
-
-    Args: found, node_id。
-    """
+    """提取节点的标识快照字符串。Args: found, node_id。"""
     resolved = found.get(node_id)
     return (resolved.identifier or "") if resolved is not None else ""
 
@@ -503,13 +454,7 @@ async def _flush(session: AsyncSession) -> None:
 async def delete_publication(
     session: AsyncSession, model_id: uuid.UUID
 ) -> None:
-    """解绑。没配过也算成功——DELETE 必须幂等。
-
-    ⚠ 只删配置，**不动点位上此刻的值**：解绑之后现场读到的还是最后一次写进去
-    的那个数。要清零得由人显式去写，平台不替他决定「不发布了就该写什么」。
-
-    Args: session, model_id。
-    """
+    """删除模型的发布配置且保留目标点位当前值。Args: session, model_id。"""
     if await ac_model_crud.lock(session, model_id) is None:
         raise ModelNotFound("模型不存在")
     await ac_model_service.require_no_active_write(session, model_id)

@@ -1,4 +1,4 @@
-"""历史绑定的工具入参；字段形状在浏览器转换为绑定契约。"""
+"""定义大屏时序绑定的历史来源工具入参规格。"""
 
 from typing import Any
 
@@ -6,7 +6,7 @@ from llmcore.tools.shapes import integer_schema, object_schema, string_schema
 
 
 def history_parameters() -> dict[str, Any]:
-    """大屏时序槽的归档与台账来源参数。"""
+    """返回大屏时序槽的归档与台账来源参数定义。"""
     return {
         "dataset_key": string_schema(
             "台账列身份 ds:<表code>:<列key>，先查 datasets 工具"

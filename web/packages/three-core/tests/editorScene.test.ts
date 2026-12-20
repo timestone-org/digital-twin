@@ -1,9 +1,4 @@
-/**
- * @fileoverview 守编辑视口内核的契约：降级路径不白屏、快速换模型时慢的那次被丢弃且资源释放、
- * 编辑态两条与运行态刻意不同的行为（只认 visible / 自动旋转恒关）、地面网格开关两边同步、
- * 实时值由宿主喂进来且重建覆盖层时会重放、拖动过视口不算点击，
- * 以及卸载后 rAF、Observer、监听与渲染上下文都停掉。
- */
+/** @fileoverview 编辑视口内核的降级空态、模型装载竞态丢弃、编辑态差异语义、实时值重放、拾取取景、距离测量与资源清理契约。 */
 import type { GltfSource } from '../src/modelLoader'
 import { __resetGlSnapshots, glSnapshotsWithin } from '../src/glCapture'
 import { configureTwinModelHost, resetTwinModelHost } from '../src/host'
@@ -32,15 +27,16 @@ import {
   type TwinCameraPose,
 } from '../src/editorScene'
 
-const ASSET = 'asset:0192f0aa-0000-7000-8000-000000000001'
-const OTHER_ASSET = 'asset:0192f0aa-0000-7000-8000-000000000002'
-/** 画布在客户端坐标下的矩形；happy-dom 量不出布局，只能钉死 */
-const CANVAS_RECT = new DOMRect(0, 0, 400, 300)
-const CENTER_X = 200
-const CENTER_Y = 150
+const ASSET = 'asset:0192f0aa-0000-7000-8000-000000000001' // 测试主模型资源标识
+const OTHER_ASSET = 'asset:0192f0aa-0000-7000-8000-000000000002' // 测试替换模型资源标识
+const CANVAS_RECT = new DOMRect(0, 0, 400, 300) // 测试画布固定视口矩形
+const CENTER_X = 200 // 测试画布中心横坐标
+const CENTER_Y = 150 // 测试画布中心纵坐标
 
+/** 编辑器场景回调集合类型。 */
 type Events = ReturnType<typeof createEvents>
 
+/** 编辑器场景测试夹具。 */
 interface Harness {
   container: HTMLDivElement
   renderer: HeadlessRenderer
@@ -49,6 +45,7 @@ interface Harness {
   scene: EditorScene
 }
 
+/** 可手动完成的延迟加载承诺对象。 */
 interface Deferred {
   promise: Promise<{ scene: THREE.Object3D }>
   settle: (root: THREE.Object3D) => void
@@ -56,6 +53,7 @@ interface Deferred {
 
 const mounted: Harness[] = []
 
+/** 创建编辑器场景回调替身集合。 */
 function createEvents() {
   return {
     select: vi.fn<EditorSceneCallbacks['select']>(),
@@ -72,7 +70,9 @@ function createEvents() {
   } satisfies EditorSceneCallbacks
 }
 
+/** 创建可手动控制解决时机的延迟加载对象。 */
 function deferred(): Deferred {
+  /** 延迟加载的默认空解决回调。 */
   let settle: (root: THREE.Object3D) => void = () => undefined
   const promise = new Promise<{ scene: THREE.Object3D }>((resolve) => {
     settle = (root) => resolve({ scene: root })
@@ -80,6 +80,10 @@ function deferred(): Deferred {
   return { promise, settle }
 }
 
+/**
+ * 构造含默认模型与部件的归一化孪生配置。
+ * @param overrides 需要覆盖的配置字段
+ */
 function twinConfig(overrides: Record<string, unknown> = {}): TwinConfig {
   return normalizeTwinConfig({
     model: { asset: ASSET },
@@ -88,6 +92,11 @@ function twinConfig(overrides: Record<string, unknown> = {}): TwinConfig {
   })
 }
 
+/**
+ * 构造含单个命名网格的测试模型。
+ * @param nodeName 网格节点名称
+ * @param position 网格局部坐标
+ */
 function fakeModel(
   nodeName = 'pump',
   position: THREE.Vector3Like = new THREE.Vector3(),
@@ -103,7 +112,11 @@ function fakeModel(
   return root
 }
 
-/** 某个节点这一刻的材质；外观改的就是它。 */
+/**
+ * 获取模型中指定名称节点上的标准材质。
+ * @param model 模型根节点
+ * @param name 目标节点名称
+ */
 function materialOf(
   model: THREE.Object3D,
   name: string,
@@ -116,10 +129,19 @@ function materialOf(
   return material
 }
 
+/**
+ * 构造始终返回指定模型的加载数据源。
+ * @param root 固定返回的模型根节点
+ */
 function fixedSource(root: THREE.Object3D): GltfSource {
   return { loadAsync: () => Promise.resolve({ scene: root }) }
 }
 
+/**
+ * 创建并登记待清理的编辑场景测试夹具。
+ * @param config 初始场景配置
+ * @param source 模型加载数据源
+ */
 function createScene(config: TwinConfig, source: GltfSource): Harness {
   const container = document.createElement('div')
   document.body.append(container)
@@ -146,6 +168,11 @@ function createScene(config: TwinConfig, source: GltfSource): Harness {
   return harness
 }
 
+/**
+ * 创建编辑场景夹具并等待初始异步装载完成。
+ * @param config 初始场景配置
+ * @param model 初始测试模型
+ */
 async function ready(
   config: TwinConfig = twinConfig(),
   model: THREE.Object3D = fakeModel(),
@@ -155,13 +182,17 @@ async function ready(
   return harness
 }
 
-/** 等渲染循环真的跑过一帧；渲染器记下的那份场景就是断言入口。 */
+/** 等待下一渲染帧完成。 */
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => resolve())
   })
 }
 
+/**
+ * 等待下一帧并返回最新渲染的场景根对象。
+ * @param harness 测试夹具
+ */
 async function renderedScene(harness: Harness): Promise<THREE.Object3D> {
   await nextFrame()
   const last = harness.renderer.renders.at(-1)
@@ -169,6 +200,7 @@ async function renderedScene(harness: Harness): Promise<THREE.Object3D> {
   return last.scene
 }
 
+/** 验证开启标准展台后自动取景与全览视角均完整容纳刻度环。 */
 it('开启标准展台后自动取景与全览都容纳整圈刻度', async () => {
   const config = twinConfig()
   const model = new THREE.Mesh(new THREE.BoxGeometry(60, 5, 8))
@@ -185,6 +217,10 @@ it('开启标准展台后自动取景与全览都容纳整圈刻度', async () =
     'twin-pedestal-ring',
   )
   if (!ring) throw new Error('场景缺少刻度环')
+  /**
+   * 校验指定相机位姿下展台刻度环整圈均位于视锥内。
+   * @param pose 待校验的相机位姿
+   */
   const assertRingFits = (pose: TwinCameraPose): void => {
     const camera = new THREE.PerspectiveCamera(pose.fov, 1, 0.01, 10000)
     camera.position.set(...pose.position)
@@ -206,6 +242,7 @@ it('开启标准展台后自动取景与全览都容纳整圈刻度', async () =
   assertRingFits(pose)
 })
 
+/** 验证页签失活时暂停渲染、恢复时保留机位且不提前释放资源。 */
 it('页签停用时停止渲染，重新激活沿用相机并在关闭时释放上下文', async () => {
   const harness = await ready()
   await nextFrame()
@@ -221,14 +258,20 @@ it('页签停用时停止渲染，重新激活沿用相机并在关闭时释放�
   expect(harness.scene.snapshot()).toEqual(pose)
 })
 
-/** CSS2D 覆盖层的对象自带一个 DOM 元素，牌面文本从它上面读。 */
+/**
+ * 判断三维对象是否携带覆盖层 DOM 元素。
+ * @param object 待判断的三维对象
+ */
 function hasElement(
   object: THREE.Object3D,
 ): object is THREE.Object3D & { element: HTMLElement } {
   return 'element' in object
 }
 
-/** 场景里全部覆盖层卡片的文本，拼成一串。 */
+/**
+ * 收集并拼接场景中全部覆盖层卡片的文本内容。
+ * @param harness 测试夹具
+ */
 async function cardText(harness: Harness): Promise<string> {
   const scene = await renderedScene(harness)
   const texts: string[] = []
@@ -238,7 +281,10 @@ async function cardText(harness: Harness): Promise<string> {
   return texts.join(' ')
 }
 
-/** 只喂信息牌那一路，其余各路给空引用。 */
+/**
+ * 构造仅更新信息牌字段的实时值批次。
+ * @param value 温度字段测试值
+ */
 function panelValues(value: number): SceneLayerValues {
   return {
     parts: EMPTY_PART_VALUES,
@@ -249,6 +295,14 @@ function panelValues(value: number): SceneLayerValues {
   }
 }
 
+/**
+ * 向画布派发指针按下或抬起事件。
+ * @param canvas 目标画布
+ * @param type 事件类型
+ * @param x 客户端横坐标
+ * @param y 客户端纵坐标
+ * @param button 鼠标按键编号
+ */
 function press(
   canvas: HTMLCanvasElement,
   type: 'pointerdown' | 'pointerup',
@@ -259,11 +313,24 @@ function press(
   canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button }))
 }
 
+/**
+ * 在测试画布指定坐标执行一次左键点击。
+ * @param harness 测试夹具
+ * @param x 客户端横坐标
+ * @param y 客户端纵坐标
+ */
 function click(harness: Harness, x: number, y: number): void {
   press(harness.canvas, 'pointerdown', x, y)
   press(harness.canvas, 'pointerup', x, y)
 }
 
+/**
+ * 向画布派发按住 Shift 的指针事件。
+ * @param canvas 目标画布
+ * @param type 事件类型
+ * @param x 客户端横坐标
+ * @param y 客户端纵坐标
+ */
 function shiftPress(
   canvas: HTMLCanvasElement,
   type: 'pointerdown' | 'pointermove' | 'pointerup',
@@ -280,6 +347,12 @@ function shiftPress(
   )
 }
 
+/**
+ * 在测试画布指定坐标执行一次按住 Shift 的点击。
+ * @param harness 测试夹具
+ * @param x 客户端横坐标
+ * @param y 客户端纵坐标
+ */
 function shiftClick(harness: Harness, x: number, y: number): void {
   shiftPress(harness.canvas, 'pointerdown', x, y)
   shiftPress(harness.canvas, 'pointerup', x, y)
@@ -299,7 +372,9 @@ afterEach(() => {
   __resetGlSnapshots()
 })
 
+/** 验证编辑视口的渲染降级、空模型与地址/装载错误状态。 */
 describe('降级与空态', () => {
+  /** 验证 WebGL 不可用时上报错误且不发起模型加载。 */
   it('WebGL 不可用时给出提示，且不去装载模型', () => {
     const events = createEvents()
     const source = { loadAsync: vi.fn() }
@@ -321,6 +396,7 @@ describe('降级与空态', () => {
     scene.dispose()
   })
 
+  /** 验证未选择模型时处于空态且输出空节点清单。 */
   it('还没挑模型时是空态，节点名给一份空清单', async () => {
     const source = { loadAsync: vi.fn() }
     const harness = createScene(twinConfig({ model: { asset: '' } }), source)
@@ -331,6 +407,7 @@ describe('降级与空态', () => {
     expect(source.loadAsync).not.toHaveBeenCalled()
   })
 
+  /** 验证模型地址解析失败时上报错误且不发起加载。 */
   it('宿主解析不出地址时说解析失败，不发请求', async () => {
     configureTwinModelHost({ resolveModelUrl: () => '' })
     const source = { loadAsync: vi.fn() }
@@ -344,6 +421,7 @@ describe('降级与空态', () => {
     expect(source.loadAsync).not.toHaveBeenCalled()
   })
 
+  /** 验证模型装载抛错时转入错误状态并保留原因。 */
   it('装载抛错时状态转 error 并带上原因', async () => {
     const harness = createScene(twinConfig(), {
       loadAsync: () => Promise.reject(new Error('GLB 解析失败')),
@@ -357,7 +435,9 @@ describe('降级与空态', () => {
   })
 })
 
+/** 验证编辑视口模型装载、变体切换、竞态丢弃与卸载保护。 */
 describe('模型装载', () => {
+  /** 验证装载成功后状态就绪并上报模型命名节点列表。 */
   it('装载完成后状态转 ready，并把全部命名节点交出去', async () => {
     const harness = await ready()
 
@@ -366,6 +446,7 @@ describe('模型装载', () => {
     expect(harness.events.cameraChange).toHaveBeenCalled()
   })
 
+  /** 验证装载模型时使用配置选定的压缩档位解析地址。 */
   it('装载用配置里选的压缩档解析地址，不恒取原件', async () => {
     configureTwinModelHost({
       resolveModelUrl: (ref, variant) => `/assets/${ref}/${variant}.glb`,
@@ -386,6 +467,7 @@ describe('模型装载', () => {
     )
   })
 
+  /** 验证切换压缩档位会按新档位地址重新装载模型。 */
   it('只换压缩档也会重新装载，用的是新档位的地址', async () => {
     configureTwinModelHost({
       resolveModelUrl: (ref, variant) => `/assets/${ref}/${variant}.glb`,
@@ -412,6 +494,7 @@ describe('模型装载', () => {
     )
   })
 
+  /** 验证过期的慢速装载结果被丢弃且释放其 GPU 资源。 */
   it('慢的那次装载后返回时结果被丢弃，它的 GPU 资源一并释放', async () => {
     const slow = deferred()
     const fast = deferred()
@@ -433,6 +516,7 @@ describe('模型装载', () => {
     expect(harness.events.modelNodes).toHaveBeenLastCalledWith(['fast'])
   })
 
+  /** 验证切换模型配置后覆盖层配置立即更新而无需等待新模型完成。 */
   it('换模型那一下配置立刻生效，不必等装载有结果', async () => {
     const pending = deferred()
     let call = 0
@@ -455,6 +539,7 @@ describe('模型装载', () => {
     expect(scene.getObjectByName('twin-pick-targets')?.children).toHaveLength(2)
   })
 
+  /** 验证装载失败后清空节点清单而不残留旧模型节点。 */
   it('装载失败时节点清单也清空，不留上一个模型的节点名', async () => {
     const harness = createScene(twinConfig(), {
       loadAsync: () => Promise.reject(new Error('GLB 解析失败')),
@@ -464,6 +549,7 @@ describe('模型装载', () => {
     expect(harness.events.modelNodes).toHaveBeenLastCalledWith([])
   })
 
+  /** 验证销毁后迟到的装载结果直接释放资源而不再挂载。 */
   it('卸载后才回来的装载不再往已释放的场景里挂模型', async () => {
     const pending = deferred()
     const harness = createScene(twinConfig(), {
@@ -482,8 +568,12 @@ describe('模型装载', () => {
   })
 })
 
+/** 验证不同坐标基准模式下参考轴、特效中心与原点的计算。 */
 describe('坐标基准', () => {
-  /** 视口里那圈网格与坐标轴所在的位置。 */
+  /**
+   * 获取场景中编辑辅助参考轴组的世界位置。
+   * @param harness 测试夹具
+   */
   async function helperOrigin(harness: Harness): Promise<number[]> {
     const scene = await renderedScene(harness)
     const helpers = scene.getObjectByName('twin-editor-helpers')
@@ -491,6 +581,7 @@ describe('坐标基准', () => {
     return helpers.position.toArray()
   }
 
+  /** 验证模型原点模式下参考轴和上报原点均位于模型原点。 */
   it('模型原点那一档：参考轴立在模型原点上，原点也回传给宿主', async () => {
     const harness = await ready(
       twinConfig({ model: { asset: ASSET, position: [4, 1, -2] } }),
@@ -500,13 +591,12 @@ describe('坐标基准', () => {
     expect(harness.events.frameOrigin).toHaveBeenLastCalledWith([4, 1, -2])
   })
 
-  // ⚠ 高度轴不居中：这正是「前后左右居中、高度跟模型坐标系」的那条口径
+  /** 验证模型中心模式下水平坐标对齐包围盒中心且高度保留模型原点。 */
   it('模型中心那一档：前后左右挪到包围盒中心，高度仍落在模型原点上', async () => {
     const harness = await ready(
       twinConfig({
         model: { asset: ASSET, coordFrame: 'center', position: [4, 1, -2] },
       }),
-      // 边长 2 的盒，本地中心 (10, 5, -6) → 世界中心 (14, 6, -8)
       fakeModel('pump', new THREE.Vector3(10, 5, -6)),
     )
 
@@ -514,7 +604,7 @@ describe('坐标基准', () => {
     expect(harness.events.frameOrigin).toHaveBeenLastCalledWith([14, 1, -8])
   })
 
-  // 底座套在一片空地上、光柱不在模型上——这两样都不报错，只能靠这条守
+  /** 验证场景特效中心随坐标基准同步偏移。 */
   it('场景特效的中心跟着基准走，不钉在世界原点', async () => {
     const harness = await ready(
       twinConfig({
@@ -532,6 +622,7 @@ describe('坐标基准', () => {
     expect(effects?.position.toArray()).toEqual([10, 0, -6])
   })
 
+  /** 验证切换坐标基准时就地重算而无需重载模型。 */
   it('换基准就地重算，不用重新装载模型', async () => {
     const harness = await ready(
       twinConfig({ model: { asset: ASSET } }),
@@ -545,7 +636,7 @@ describe('坐标基准', () => {
     expect(await helperOrigin(harness)).toEqual([10, 0, -6])
   })
 
-  // 模型没了，中心也就没了：不留在上一个模型的中心上
+  /** 验证模型装载失败时原点回退到模型原点位置。 */
   it('模型装载失败时原点退回模型原点', async () => {
     const harness = createScene(
       twinConfig({ model: { asset: ASSET, coordFrame: 'center' } }),
@@ -558,8 +649,12 @@ describe('坐标基准', () => {
   })
 })
 
+/** 验证编辑视口地面网格开关与配置的实时同步。 */
 describe('地面网格开关', () => {
-  /** 视口里那圈网格与坐标轴。 */
+  /**
+   * 获取场景中的网格与坐标轴辅助对象组。
+   * @param harness 测试夹具
+   */
   async function helperGroup(harness: Harness): Promise<THREE.Object3D> {
     const scene = await renderedScene(harness)
     const found = scene.getObjectByName('twin-editor-helpers')
@@ -567,6 +662,7 @@ describe('地面网格开关', () => {
     return found
   }
 
+  /** 验证开启开关时网格与坐标轴均处于可见状态。 */
   it('开着的时候网格与坐标轴都在场上', async () => {
     const harness = await ready(
       twinConfig({ model: { asset: ASSET, showGroundGrid: true } }),
@@ -578,7 +674,7 @@ describe('地面网格开关', () => {
     expect(group.visible).toBe(true)
   })
 
-  // ⚠ 只让大屏那一层认这个开关的话，编辑视口里网格照画，两边画面对不上
+  /** 验证关闭开关时编辑视口同步隐藏网格与坐标轴。 */
   it('关掉之后编辑视口里也不画', async () => {
     const harness = await ready(
       twinConfig({ model: { asset: ASSET, showGroundGrid: false } }),
@@ -587,6 +683,7 @@ describe('地面网格开关', () => {
     expect((await helperGroup(harness)).visible).toBe(false)
   })
 
+  /** 验证运行中修改开关时视口即时同步显隐。 */
   it('右栏改一下当场跟着变', async () => {
     const harness = await ready(
       twinConfig({ model: { asset: ASSET, showGroundGrid: true } }),
@@ -600,7 +697,9 @@ describe('地面网格开关', () => {
   })
 })
 
+/** 验证编辑态与运行态在自动旋转、显隐与材质预览方面的差异契约。 */
 describe('编辑态刻意与运行态不同的地方', () => {
+  /** 验证编辑态忽略自动旋转配置保持镜头静止。 */
   it('配了自动旋转也不转，镜头停在原地', async () => {
     const harness = await ready(
       twinConfig({ model: { asset: ASSET, autoRotate: true } }),
@@ -613,6 +712,7 @@ describe('编辑态刻意与运行态不同的地方', () => {
     expect(harness.scene.snapshot().position).toEqual(before.position)
   })
 
+  /** 验证编辑态部件显隐仅遵循 visible 开关而忽略距离规则。 */
   it('部件只认 visible：置假的隐藏，配了距离规则的仍然可见', async () => {
     const model = fakeModel()
     await ready(
@@ -634,6 +734,7 @@ describe('编辑态刻意与运行态不同的地方', () => {
     expect(model.getObjectByName('pump')?.visible).toBe(true)
   })
 
+  /** 验证部件显式置为不可见时在编辑视口中隐藏。 */
   it('置为不可见的部件在视口里也是隐藏的', async () => {
     const model = fakeModel()
     await ready(
@@ -646,8 +747,7 @@ describe('编辑态刻意与运行态不同的地方', () => {
     expect(model.getObjectByName('pump')?.visible).toBe(false)
   })
 
-  // ⚠ 距离规则不套，但外观必须当场看得见：看不见就等于「调了没反应」，
-  //   用户只能存一次、开一次大屏才知道自己配的是什么
+  /** 验证编辑态下部件透明度修改即时生效。 */
   it('透明度当场生效，不必等到运行态', async () => {
     const model = fakeModel()
     await ready(
@@ -660,6 +760,7 @@ describe('编辑态刻意与运行态不同的地方', () => {
     expect(materialOf(model, 'pump').opacity).toBeCloseTo(0.3)
   })
 
+  /** 验证换模时先还原部件层并释放原始几何与材质。 */
   it('换模型时部件层先还原，释放的是原几何与原材质', async () => {
     const model = fakeModel()
     const mesh = model.getObjectByName('pump') as THREE.Mesh
@@ -684,6 +785,7 @@ describe('编辑态刻意与运行态不同的地方', () => {
     expect(materialDispose).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证编辑态部件常态色即时渲染且隔离共享材质。 */
   it('常态色当场染上，且不动共用材质的别处', async () => {
     const model = fakeModel()
     await ready(
@@ -702,8 +804,7 @@ describe('编辑态刻意与运行态不同的地方', () => {
     expect(materialOf(model, 'pump').color.getHexString()).toBe('00ff00')
   })
 
-  // ⚠ 编辑视口不逐帧套距离规则，喂值那一下不重套外观的话，
-  //   表现就是「点位的值在变、部件的颜色不动」
+  /** 验证注入实时读数后部件染色规则即时生效。 */
   it('喂进来的读数当场改染色', async () => {
     const model = fakeModel()
     const harness = await ready(
@@ -733,6 +834,7 @@ describe('编辑态刻意与运行态不同的地方', () => {
   })
 })
 
+/** 验证宿主实时读数注入及配置重建后的读数重放。 */
 describe('宿主喂进来的实时值', () => {
   const PANEL = {
     panels: [
@@ -740,12 +842,14 @@ describe('宿主喂进来的实时值', () => {
     ],
   }
 
+  /** 验证未注入读数前信息牌保持占位符状态。 */
   it('没喂之前读数位置是占位符，不拿旧值冒充', async () => {
     const harness = await ready(twinConfig(PANEL))
 
     expect(await cardText(harness)).not.toContain('42')
   })
 
+  /** 验证注入读数后信息牌内容即时更新。 */
   it('喂一次就把读数刷上牌面', async () => {
     const harness = await ready(twinConfig(PANEL))
 
@@ -754,7 +858,7 @@ describe('宿主喂进来的实时值', () => {
     expect(await cardText(harness)).toContain('42')
   })
 
-  // ⚠ 不重放的话，改一下配置就把读数全刷回占位符，而下一帧数据到来之前一直是那样
+  /** 验证更新配置重建覆盖层后会重放最近一次实时值。 */
   it('换配置重建覆盖层之后，最近一次的读数会重放上去', async () => {
     const harness = await ready(twinConfig(PANEL))
     harness.scene.setValues(panelValues(42))
@@ -765,7 +869,9 @@ describe('宿主喂进来的实时值', () => {
   })
 })
 
+/** 验证编辑视口的点击拾取、框选、导航模式与光标状态。 */
 describe('视口拾取', () => {
+  /** 验证拖拽视口松手后不触发选中变更。 */
   it('拖过视口不算点击，松手不改选中', async () => {
     const harness = await ready()
 
@@ -775,6 +881,7 @@ describe('视口拾取', () => {
     expect(harness.events.select).not.toHaveBeenCalled()
   })
 
+  /** 验证点击空白区域时上报空选中。 */
   it('点空白处给 null', async () => {
     const harness = await ready()
 
@@ -783,6 +890,7 @@ describe('视口拾取', () => {
     expect(harness.events.select).toHaveBeenCalledWith(null)
   })
 
+  /** 验证点击归属部件的网格时选中对应部件。 */
   it('点中模型上属于某个部件的网格时选中那个部件', async () => {
     const harness = await ready()
 
@@ -794,6 +902,7 @@ describe('视口拾取', () => {
     })
   })
 
+  /** 验证游戏导航模式下左键点击不修改选中状态。 */
   it('游戏操作的一次左键只捕获鼠标，不顺手改选中', async () => {
     const harness = await ready()
     harness.scene.setNavigationMode('game')
@@ -803,7 +912,7 @@ describe('视口拾取', () => {
     expect(harness.events.select).not.toHaveBeenCalled()
   })
 
-  // ⚠ 松手无条件开回轨道控制的话，游戏档点一下之后滚轮又能推拉镜头
+  /** 验证游戏导航模式下点击后轨道控制仍保持禁用。 */
   it('游戏操作下点一下之后轨道控制仍关着', async () => {
     const harness = await ready()
     harness.scene.setNavigationMode('game')
@@ -817,6 +926,7 @@ describe('视口拾取', () => {
     expect(harness.scene.snapshot()).toEqual(before)
   })
 
+  /** 验证已选中部件时 Shift 单击上报连续选择节点而不改选中项。 */
   it('左侧选中部件后 Shift 单击把节点交给连续选择，不改当前选中', async () => {
     const harness = await ready()
     harness.scene.setSelection({ kind: 'parts', id: 'part-pump' })
@@ -827,6 +937,7 @@ describe('视口拾取', () => {
     expect(harness.events.select).not.toHaveBeenCalled()
   })
 
+  /** 验证未选中部件时 Shift 操作不画框且单击按普通点选处理。 */
   it('左侧没有选中部件时 Shift 不画框，单击仍按普通点选处理', async () => {
     const harness = await ready()
 
@@ -847,6 +958,7 @@ describe('视口拾取', () => {
     })
   })
 
+  /** 验证已选中部件时 Shift 拖动会显示框选区域。 */
   it('左侧选中部件后 Shift 拖动才画框', async () => {
     const harness = await ready()
     harness.scene.setSelection({ kind: 'parts', id: 'part-pump' })
@@ -859,6 +971,7 @@ describe('视口拾取', () => {
     ).not.toBeNull()
   })
 
+  /** 验证点击锚点标记时优先选中锚点。 */
   it('点中锚点标记时选中那个锚点，模型挡不住它', async () => {
     const harness = await ready(
       twinConfig({ anchors: [{ id: 'a1', position: [0, 0, 0] }] }),
@@ -872,6 +985,7 @@ describe('视口拾取', () => {
     })
   })
 
+  /** 验证右键操作不触发选中拾取。 */
   it('右键不触发点击', async () => {
     const harness = await ready()
 
@@ -881,6 +995,7 @@ describe('视口拾取', () => {
     expect(harness.events.select).not.toHaveBeenCalled()
   })
 
+  /** 验证节点拾取模式下返回节点名称且不更改当前选中。 */
   it('节点拾取模式下点模型给出节点名，且不改选中', async () => {
     const harness = await ready()
     harness.scene.setPickMode('node')
@@ -891,6 +1006,7 @@ describe('视口拾取', () => {
     expect(harness.events.select).not.toHaveBeenCalled()
   })
 
+  /** 验证位置拾取模式未命中模型时回落到地面平面。 */
   it('位置拾取模式下没命中模型也落到地面上', async () => {
     const harness = await ready(twinConfig({ model: { asset: '' } }))
     harness.scene.setPickMode('position')
@@ -902,7 +1018,7 @@ describe('视口拾取', () => {
     expect(harness.events.select).not.toHaveBeenCalled()
   })
 
-  // ⚠ 拾取的那张地面必须与画出来的网格同高，否则「点网格拿到别处的点」
+  /** 验证位置拾取的参考地面与基准原点高度一致。 */
   it('位置拾取的地面跟着基准原点的高度走，不钉在 y=0', async () => {
     const harness = await ready(
       twinConfig({ model: { asset: '', position: [0, 5, 0] } }),
@@ -915,6 +1031,7 @@ describe('视口拾取', () => {
     expect(point?.[1]).toBeCloseTo(5, 6)
   })
 
+  /** 验证位置拾取模式点击模型表面时回调命中坐标。 */
   it('位置拾取模式下点模型表面取表面点', async () => {
     const harness = await ready()
     harness.scene.setPickMode('position')
@@ -924,6 +1041,7 @@ describe('视口拾取', () => {
     expect(harness.events.pickPosition).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证零尺寸画布点击不触发任何拾取回调。 */
   it('画布塌成零尺寸时点击不触发任何回调', async () => {
     const harness = await ready()
     vi.spyOn(harness.canvas, 'getBoundingClientRect').mockReturnValue(
@@ -935,6 +1053,7 @@ describe('视口拾取', () => {
     expect(harness.events.select).not.toHaveBeenCalled()
   })
 
+  /** 验证容器折叠时不计算异常放大标记尺寸。 */
   it('宿主被折叠时不换算标记尺寸，标记不会大到把相机包进去', async () => {
     const harness = await ready(
       twinConfig({ anchors: [{ id: 'a1', position: [0, 0, 0] }] }),
@@ -950,6 +1069,7 @@ describe('视口拾取', () => {
     expect(marker?.scale.x).not.toBe(collapsed)
   })
 
+  /** 验证进入和退出拾取模式时同步切换容器光标样式。 */
   it('拾取模式把光标换成十字，回到浏览态再换回去', async () => {
     const harness = await ready()
 
@@ -961,7 +1081,9 @@ describe('视口拾取', () => {
   })
 })
 
+/** 验证选中部件或覆盖层实体时的描边框显隐。 */
 describe('选中高亮', () => {
+  /** 验证选中有效部件时显示描边框。 */
   it('选中部件时画出描边框', async () => {
     const harness = await ready()
     harness.scene.setSelection({ kind: 'parts', id: 'part-pump' })
@@ -970,6 +1092,7 @@ describe('选中高亮', () => {
     expect(scene.getObjectByName('twin-selection-box')?.visible).toBe(true)
   })
 
+  /** 验证切换选中到锚点时隐藏部件描边框。 */
   it('选中换成锚点时部件描边框收起', async () => {
     const harness = await ready(
       twinConfig({ anchors: [{ id: 'a1', position: [0, 0, 0] }] }),
@@ -981,6 +1104,7 @@ describe('选中高亮', () => {
     expect(scene.getObjectByName('twin-selection-box')?.visible).toBe(false)
   })
 
+  /** 验证部件未命中任何模型节点时不显示描边框。 */
   it('部件在模型里一个节点都没命中时不画框', async () => {
     const harness = await ready(
       twinConfig({ parts: [{ id: 'part-ghost', nodes: ['nowhere'] }] }),
@@ -992,8 +1116,9 @@ describe('选中高亮', () => {
   })
 })
 
+/** 验证编辑视口对焦各类对象及机位快照契约。 */
 describe('取景与机位', () => {
-  // 聚焦走飞行异步落位，回传的是终点位姿——落地的插值数学由 cameraFlight 的用例守
+  /** 验证对焦部件时上报面向该部件的终点机位。 */
   it('对焦到部件时回传看向那个部件的终点机位', async () => {
     const harness = await ready(
       twinConfig(),
@@ -1009,6 +1134,7 @@ describe('取景与机位', () => {
     expect(pose?.target[0]).toBeCloseTo(10, 6)
   })
 
+  /** 验证对焦覆盖层实体时上报面向实体落点的终点机位。 */
   it('对焦到实体时回传看向它落点的终点机位', async () => {
     const harness = await ready(
       twinConfig({ anchors: [{ id: 'a1', position: [0, 4, 0] }] }),
@@ -1022,6 +1148,7 @@ describe('取景与机位', () => {
     expect(pose?.target[1]).toBeCloseTo(4, 6)
   })
 
+  /** 验证对焦到已保存视点时应用对应机位参数。 */
   it('对焦到视点时套用它存下的机位', async () => {
     const harness = await ready(
       twinConfig({
@@ -1038,7 +1165,6 @@ describe('取景与机位', () => {
 
     harness.scene.focus({ kind: 'cameras', id: 'cam-1' })
 
-    // ⚠ 只能约等：`controls.update()` 把机位在球坐标里往返一趟，末位必然有浮点误差
     const pose = harness.scene.snapshot()
     expect(pose.position[0]).toBeCloseTo(1, 6)
     expect(pose.position[1]).toBeCloseTo(2, 6)
@@ -1049,6 +1175,7 @@ describe('取景与机位', () => {
     expect(pose.fov).toBe(60)
   })
 
+  /** 验证对焦不存在的视点时保持当前机位不变。 */
   it('对焦到不存在的视点时不动镜头', async () => {
     const harness = await ready()
     const before = harness.scene.snapshot()
@@ -1058,6 +1185,7 @@ describe('取景与机位', () => {
     expect(harness.scene.snapshot()).toEqual(before)
   })
 
+  /** 验证场景未初始化时快照返回默认中性机位。 */
   it('场景没装配起来时机位快照给一份中性缺省值', () => {
     const scene = new EditorScene({
       container: document.createElement('div'),
@@ -1076,7 +1204,9 @@ describe('取景与机位', () => {
   })
 })
 
+/** 验证编辑场景销毁时的资源回收与事件解绑。 */
 describe('卸载收口', () => {
+  /** 验证销毁时释放渲染上下文、断开监听器并移除画布节点。 */
   it('渲染上下文丢掉、Observer 断开、两层画布都从宿主摘走', async () => {
     const harness = await ready()
     const disconnect = vi.spyOn(ResizeObserver.prototype, 'disconnect')
@@ -1091,6 +1221,7 @@ describe('卸载收口', () => {
     expect(harness.container.children).toHaveLength(0)
   })
 
+  /** 验证销毁后点击画布不再触发任何回调。 */
   it('卸载后点视口不再触发任何回调', async () => {
     const harness = await ready()
 
@@ -1101,7 +1232,9 @@ describe('卸载收口', () => {
   })
 })
 
+/** 验证编辑视口渲染快照源的登记与注销。 */
 describe('快照登记', () => {
+  /** 验证挂载时登记画布快照源并在卸载时注销。 */
   it('挂载即以渲染器画布为 host 登记，卸载即注销', async () => {
     const harness = await ready()
 
@@ -1113,6 +1246,7 @@ describe('快照登记', () => {
     expect(glSnapshotsWithin(harness.container)).toHaveLength(0)
   })
 
+  /** 验证 WebGL 不可用时不登记快照源。 */
   it('WebGL 不可用时不登记：快照源必须真能出图', () => {
     const container = document.createElement('div')
     const scene = new EditorScene({
@@ -1128,8 +1262,13 @@ describe('快照登记', () => {
   })
 })
 
+/** 验证编辑视口测量当前相机到各参考系距离的行为。 */
 describe('量当前距离', () => {
-  /** 相机现在离这个世界坐标多远；断言拿它对，就不必把机位钉死。 */
+  /**
+   * 计算当前相机位置到目标世界坐标的直线距离。
+   * @param harness 测试夹具
+   * @param point 目标世界坐标
+   */
   function distanceTo(harness: Harness, point: readonly number[]): number {
     const { position } = harness.scene.snapshot()
     return Math.hypot(
@@ -1139,6 +1278,7 @@ describe('量当前距离', () => {
     )
   }
 
+  /** 验证轨道参考系测量相机到轨道中心的距离。 */
   it('轨道那一档量的是相机到轨道中心', async () => {
     const harness = await ready()
     const { target } = harness.scene.snapshot()
@@ -1149,7 +1289,7 @@ describe('量当前距离', () => {
     )
   })
 
-  // 部件的 `self` 与 `part-center` 是同一个点，运行态那边也是这么给的
+  /** 验证选中部件时两个局部参考系均测量到部件包围盒中心。 */
   it('选中部件时两档都量到它的包围盒中心', async () => {
     const harness = await ready(
       twinConfig(),
@@ -1165,6 +1305,7 @@ describe('量当前距离', () => {
     expect(harness.scene.measureDistance('self')).toBeCloseTo(expected, 4)
   })
 
+  /** 验证选中锚点时自身参考系测量到锚点坐标且与轨道距离区分。 */
   it('选中锚点时本元素那一档量到它的坐标', async () => {
     const harness = await ready(
       twinConfig({ anchors: [{ id: 'a1', position: [0, 4, 0] }] }),
@@ -1175,15 +1316,13 @@ describe('量当前距离', () => {
       distanceTo(harness, [0, 4, 0]),
       6,
     )
-    // 参考系真的分得开：与轨道那一档不是同一个数
     expect(harness.scene.measureDistance('self')).not.toBeCloseTo(
       harness.scene.measureDistance('orbit') ?? 0,
       3,
     )
   })
 
-  // ⚠ 覆盖层元素不属于任何部件，这一档对它们恒不成立（= 不限制）。
-  // 给个数出来会让「配了等于没配」的阈值看起来像配对了
+  /** 验证覆盖层元素不存在部件中心参考系并返回 null。 */
   it('覆盖层元素上的部件中心那一档量不出，给 null', async () => {
     const harness = await ready(
       twinConfig({ anchors: [{ id: 'a1', position: [0, 4, 0] }] }),
@@ -1193,8 +1332,7 @@ describe('量当前距离', () => {
     expect(harness.scene.measureDistance('part-center')).toBeNull()
   })
 
-  // 左栏眼睛关掉的实体在渲染层根本没有条目：问渲染层要基准点会把
-  // 「临时藏起来了」误报成「量不出」
+  /** 验证被隐藏的覆盖层实体仍可正常测量距离。 */
   it('实体被置成不可见时照样量得出来', async () => {
     const harness = await ready(
       twinConfig({
@@ -1211,6 +1349,7 @@ describe('量当前距离', () => {
     )
   })
 
+  /** 验证部件未命中任何模型节点时各局部距离测量返回 null。 */
   it('部件的节点在模型里一个都没命中时量不出，不拿 0 顶替', async () => {
     const harness = await ready(
       twinConfig({ parts: [{ id: 'part-x', nodes: ['模型里没有这个节点'] }] }),
@@ -1221,6 +1360,7 @@ describe('量当前距离', () => {
     expect(harness.scene.measureDistance('part-center')).toBeNull()
   })
 
+  /** 验证选中模型单例时自身参考系返回 null 而轨道参考系有效。 */
   it('选的是模型这类单例段时，本元素那一档没有意义，给 null', async () => {
     const harness = await ready()
     harness.scene.setSelection({ kind: 'model' })
@@ -1229,6 +1369,7 @@ describe('量当前距离', () => {
     expect(harness.scene.measureDistance('orbit')).not.toBeNull()
   })
 
+  /** 验证 WebGL 不可用时距离测量返回 null。 */
   it('WebGL 不可用时一律量不出：没有相机就没有距离', () => {
     const container = document.createElement('div')
     const scene = new EditorScene({
@@ -1243,6 +1384,7 @@ describe('量当前距离', () => {
     scene.dispose()
   })
 })
+/** 验证临时隔离仅显示目标部件并在退出后恢复未登记节点可见性。 */
 it('临时隔离仅显示选中部件，退出后恢复未登记的模型节点', async () => {
   const model = fakeModel('pump')
   const wall = new THREE.Mesh(

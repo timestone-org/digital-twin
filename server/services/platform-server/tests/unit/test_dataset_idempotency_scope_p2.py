@@ -1,4 +1,4 @@
-"""台账子资源写接口的幂等作用域单测：endpoint 须携带目标 table_id。"""
+"""验证台账子资源写接口的幂等作用域按目标表标识隔离。"""
 
 import uuid
 from typing import Any, cast
@@ -17,17 +17,24 @@ from platform_server.apps.dataset.services import (
     recompute_service,
 )
 
-TABLE_A = uuid.UUID("0192f0aa-0000-7000-8000-000000000201")
-TABLE_B = uuid.UUID("0192f0aa-0000-7000-8000-000000000202")
+TABLE_A = uuid.UUID("0192f0aa-0000-7000-8000-000000000201")  # 测试台账 A 标识
+TABLE_B = uuid.UUID("0192f0aa-0000-7000-8000-000000000202")  # 测试台账 B 标识
 
 
 class _RecordingGate:
+    """记录调用端点名的测试幂等门控桩。"""
+
     def __init__(self) -> None:
+        """初始化记录列表。"""
         self.endpoints: list[str] = []
 
     async def run_once(
         self, *, endpoint: str, model: type[Any], action: Any
     ) -> Any:
+        """记录端点名并执行被包装动作。
+
+        Args: endpoint, model, action。
+        """
         self.endpoints.append(endpoint)
         assert model is not None
         return await action()
@@ -36,14 +43,23 @@ class _RecordingGate:
 async def test_create_column_scopes_idempotency_by_table_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """不同台账共用同一 Idempotency-Key 新增列时端点名必须按 table_id 隔离。"""
+    """验证新增列接口的幂等端点名按台账标识隔离。
+
+    Args: monkeypatch。
+    """
 
     class _StubColumn:
+        """模拟新增列返回的最小对象。"""
+
         id = uuid.UUID("0192f0aa-0000-7000-8000-000000000299")
 
     async def fake_create(
         _session: object, *, table_id: uuid.UUID, payload: object
     ) -> _StubColumn:
+        """模拟创建列服务并返回桩对象。
+
+        Args: _session, table_id, payload。
+        """
         assert table_id in (TABLE_A, TABLE_B)
         assert payload is not None
         return _StubColumn()
@@ -73,9 +89,14 @@ async def test_create_column_scopes_idempotency_by_table_id(
 async def test_start_backfill_scopes_idempotency_by_table_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """不同台账共用 Idempotency-Key 发起回填时端点名必须按 table_id 隔离。"""
+    """验证发起回填接口的幂等端点名按台账标识隔离。
+
+    Args: monkeypatch。
+    """
 
     class _StubJob:
+        """模拟回填任务返回的最小对象。"""
+
         message = "started"
 
     async def fake_start(
@@ -85,6 +106,10 @@ async def test_start_backfill_scopes_idempotency_by_table_id(
         table_id: uuid.UUID,
         payload: object,
     ) -> _StubJob:
+        """模拟发起回填服务并返回桩对象。
+
+        Args: _session, _runner, table_id, payload。
+        """
         assert table_id in (TABLE_A, TABLE_B)
         assert payload is not None
         return _StubJob()
@@ -114,9 +139,14 @@ async def test_start_backfill_scopes_idempotency_by_table_id(
 async def test_start_recompute_scopes_idempotency_by_table_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """不同台账共用 Idempotency-Key 发起重算时端点名必须按 table_id 隔离。"""
+    """验证发起重算接口的幂等端点名按台账标识隔离。
+
+    Args: monkeypatch。
+    """
 
     class _StubJob:
+        """模拟重算任务返回的最小对象。"""
+
         message = "started"
 
     async def fake_start(
@@ -126,6 +156,10 @@ async def test_start_recompute_scopes_idempotency_by_table_id(
         table_id: uuid.UUID,
         payload: object,
     ) -> _StubJob:
+        """模拟发起重算服务并返回桩对象。
+
+        Args: _session, _runner, table_id, payload。
+        """
         assert table_id in (TABLE_A, TABLE_B)
         assert payload is not None
         return _StubJob()

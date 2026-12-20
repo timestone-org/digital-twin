@@ -2,6 +2,7 @@
 import { it, expect } from 'vitest'
 import { firstScheduleHint } from '@/pages/Reports/Schedules/scripts/firstScheduleHint'
 
+/** 验证按业务时区扣除延迟后计算首个完整报告期提示。 */
 it('按业务时区先扣延迟，再取完整的一期', () => {
   const now = Date.parse('2026-12-31T17:00:00Z')
   const tz = 'Asia/Shanghai'

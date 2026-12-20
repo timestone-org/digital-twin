@@ -1,8 +1,4 @@
-"""列面。读用 `dataset:view`，增删改与重排用 `dataset:manage`。
-
-⚠ 列挂在台账下面而不是做成顶层资源：`key` 只在一张台账内唯一，顶层资源就得
-另发一个全局 id 才能指认（docs/DATASET_DESIGN.md §6）。
-"""
+"""提供台账列的查询、创建、重排、更新与删除接口。"""
 
 import uuid
 from typing import Annotated
@@ -45,7 +41,7 @@ ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 async def list_columns(
     table_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[list[ColumnOut]]:
-    """一张台账的全部列。集合有界，故不分页。
+    """查询指定台账的全部列定义。
 
     Args: table_id, session, _viewer。
     """
@@ -65,12 +61,11 @@ async def create_column(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[ColumnOut]:
-    """新增一列。支持 `Idempotency-Key`。
+    """为指定台账新增一列。
 
     Args: table_id, payload, session, response, write。
     """
     created = await write.run_once(
-        # ⚠ 端点名带上目标表：同一把键用在另一张台账上不许拿回前一次结果
         endpoint=f"create_dataset_column:{table_id}",
         model=ColumnOut,
         action=lambda: column_service.create_column(
@@ -92,7 +87,7 @@ async def reorder_columns(
     session: SessionDep,
     _write: ManageDep,
 ) -> ApiResponse[list[ColumnOut]]:
-    """按给定顺序整体重排。名单外的列保持原样。
+    """按指定顺序重排台账列。
 
     Args: table_id, payload, session, _write。
     """
@@ -114,7 +109,7 @@ async def update_column(
     session: SessionDep,
     _write: ManageDep,
 ) -> ApiResponse[ColumnOut]:
-    """改一列。`key` 不可改，故不在入参里。
+    """更新指定台账列的定义。
 
     Args: table_id, column_id, payload, session, _write。
     """
@@ -136,7 +131,7 @@ async def delete_column(
     _write: ManageDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
-    """删一列。被别的列的公式引用着就 409；`force` 跳过守卫。
+    """删除指定台账列。
 
     Args: table_id, column_id, session, _write, is_forced。
     """
@@ -152,7 +147,7 @@ async def delete_column(
 def _set_location(
     response: Response, table_id: uuid.UUID, column_id: uuid.UUID
 ) -> None:
-    """201 要带上新资源的地址。
+    """设置新建列响应的 Location 头。
 
     Args: response, table_id, column_id。
     """

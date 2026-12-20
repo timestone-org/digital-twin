@@ -15,6 +15,7 @@ const config = normalizeTwinConfig({
   panels: [{ id: 'panel', anchorId: 'a' }],
   flows: [{ id: 'flow', pathAnchors: ['a'] }],
 })
+/** 验证部件可按配置引用与实际动画节点关联到子件、视点与动画。 */
 it('部件可导航到子件、视点和实际节点关联动画', () => {
   const clips = [
     { name: 'spin', nodes: ['mesh'], duration: 1, ambiguous: false },
@@ -33,6 +34,7 @@ it('部件可导航到子件、视点和实际节点关联动画', () => {
     relatedObjects(config, { kind: 'parts', id: 'child' }, [], null)[0]?.value,
   ).toBe('parts:p')
 })
+/** 验证信息牌、锚点、能量流和视点按配置引用支持双向关联导航及标签展示。 */
 it('信息牌、锚点、能量流和视点按引用双向导航', () => {
   expect(
     relatedObjects(config, { kind: 'panels', id: 'panel' }, [], null).map(

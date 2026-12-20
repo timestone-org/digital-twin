@@ -27,18 +27,12 @@ from platform_server.container import DatasetParts
 from platform_server.lease import Lease
 from platform_server.settings import Settings
 
-# 减数查询的判别标志。⚠ 认这一段而不是整条 SQL：改了措辞用例仍该照常分流，
-# 而两条查询答错对方那一份的表现是「delta 全空」或「所有桶都是同一个数」
-PREVIOUS_END_MARKER = "WITH ends AS"
+PREVIOUS_END_MARKER = "WITH ends AS"  # 前驱终点查询判别片段
 
 
 @dataclass
 class FakeSetSink:
-    """进程内的集合登记，替掉 Redis。
-
-    ⚠ 与真实现同样按集合去重：一次提交改十行只该留下一个成员，用例断言的正是
-    这一点。
-    """
+    """替代 Redis 的进程内集合登记假件。"""
 
     sets: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
 
@@ -59,11 +53,7 @@ class FakeSetSink:
 
 @dataclass
 class FakeHistory:
-    """归档库的只读面替身：分桶查询与减数查询各答一份预置结果。
-
-    ⚠ 不解析 SQL：断言的是被测代码**生成**的文本与绑定参数，那才是会写错的
-    地方。真跑一遍要 TimescaleDB，那一层由集成用例对着真库验。
-    """
+    """归档库只读查询替身，返回预置分桶与前驱结果并记录查询。"""
 
     buckets: list[dict[str, object]] = field(
         default_factory=list[dict[str, object]]
@@ -141,15 +131,7 @@ class FakeHistory:
 
 @dataclass
 class RecordingRunner(BackfillRunner):
-    """起跑口的替身：只记下起过什么，不真的开后台任务。
-
-    ⚠ 端点用例必须用它：用例那条会话是一条**回滚事务上的单连接**，而后台任务
-    会在同一条连接上另开一个短事务——两者一交错就是 `PendingRollbackError`，
-    而报错的位置离真正的原因很远。
-    ⚠ 只替掉 `launch` 这一件：`stop` / `drain` 与真实现共用一份，免得替身比
-    真实现宽（真实现的 `launch` 由 `test_dataset_backfill_runner.py` 钉住，
-    真的跑一遍回填由 `tests/integration/test_dataset_backfill.py` 对着真库验）。
-    """
+    """回填起跑口替身，仅记录发起计划而不调度后台任务。"""
 
     launched: list[tuple[BackfillPlan, BackfillJobState]] = field(
         default_factory=list[tuple[BackfillPlan, BackfillJobState]]
@@ -163,7 +145,7 @@ class RecordingRunner(BackfillRunner):
         token: str,
         batch_timeout_s: float,
     ) -> None:
-        """记一笔就算起过了。
+        """记录补采任务启动请求。
 
         Args: plan, state, token, batch_timeout_s。
         """
@@ -172,7 +154,7 @@ class RecordingRunner(BackfillRunner):
 
 
 def recording_runner(sessions: Sessions, settings: Settings) -> RecordingRunner:
-    """一个只记不跑的起跑口，协作者全是进程内假件。
+    """构造仅记录启动请求的补采执行器替身。
 
     Args: sessions, settings。
     """
@@ -187,12 +169,7 @@ def recording_runner(sessions: Sessions, settings: Settings) -> RecordingRunner:
 
 @dataclass
 class RecordingRecomputeRunner(RecomputeRunner):
-    """重算起跑口的替身：只记下起过什么，由用例在响应返回之后再顺序执行。
-
-    ⚠ 理由同 `RecordingRunner`：用例那条会话是回滚事务上的单连接，后台任务与
-    请求交错就是 `PendingRollbackError`。执行走的是真实现那一个协程
-    （`run_recompute`），只是不在后台调度。
-    """
+    """重算起跑口替身，仅记录待执行任务供用例按序驱动。"""
 
     launched: list[tuple[RecomputeJobState, str]] = field(
         default_factory=list[tuple[RecomputeJobState, str]]
@@ -213,7 +190,7 @@ class RecordingRecomputeRunner(RecomputeRunner):
 
 
 def recompute_jobs(store: InMemoryCache) -> BackfillJobs:
-    """重算那一份任务态读写口。⚠ 与回填共用 `store`，锁因此是同一把。
+    """创建重算任务状态读写对象。
 
     Args: store。
     """
@@ -224,38 +201,41 @@ def recompute_jobs(store: InMemoryCache) -> BackfillJobs:
 
 @dataclass
 class HalfBrokenStore:
-    """能抢锁、写不了任务态的 Redis 替身。
-
-    ⚠ 专验一件事：起任务时任务态落不下去，抢下的那把锁要放掉——留着它等于让
-    这张表的下一次回填白等一个 TTL，而界面上只会说「已经有一个回填在跑」。
-    """
+    """支持锁操作但写入任务状态固定失败的缓存替身。"""
 
     cache: InMemoryCache = field(default_factory=InMemoryCache)
 
     async def get(self, key: str) -> str | None:
+        """读取指定键的字符串值。Args: key。"""
         return await self.cache.get(key)
 
     async def set_json(self, key: str, value: Any, *, ttl_s: int) -> None:
+        """模拟任务状态写入失败。Args: key, value, ttl_s。"""
         del key, value, ttl_s
         raise DependencyUnavailable("缓存服务暂时不可用")
 
     async def set_if_absent(self, key: str, value: str, *, ttl_s: int) -> bool:
+        """在键不存在时写入值。Args: key, value, ttl_s。"""
         return await self.cache.set_if_absent(key, value, ttl_s=ttl_s)
 
     async def renew_if_owner(self, key: str, value: str, *, ttl_s: int) -> bool:
+        """在持有者匹配时续期键。Args: key, value, ttl_s。"""
         return await self.cache.renew_if_owner(key, value, ttl_s=ttl_s)
 
     async def delete_if_owner(
         self, key: str, value: str, *, related_key: str | None = None
     ) -> bool:
+        """在持有者匹配时删除键及关联键。Args: key, value, related_key。"""
         return await self.cache.delete_if_owner(
             key, value, related_key=related_key
         )
 
     async def delete(self, key: str) -> None:
+        """删除指定键。Args: key。"""
         await self.cache.delete(key)
 
     async def exists(self, key: str) -> bool:
+        """判断指定键是否存在。Args: key。"""
         return await self.cache.exists(key)
 
 
@@ -265,12 +245,9 @@ def dataset_parts(
     lease: Lease,
     retention_lease: Lease | None = None,
 ) -> DatasetParts:
-    """台账那一面的六件，全是进程内假件。
+    """装配由进程内假件组成的台账依赖集合。
 
-    ⚠ 收成一个工厂而不是在每处装配点各拼一遍：那几件每加一期就多一件，
-    而拼错一件的表现是那一面的用例整片红在一句「缺少参数」上。
-    Args: sessions, settings, lease, retention_lease（不给就与采集共用一把，
-        只有关停顺序的用例才在乎它们是两把）。
+    Args: sessions, settings, lease, retention_lease。
     """
     backfill = recording_runner(sessions, settings)
     store = backfill.jobs.store
@@ -278,7 +255,6 @@ def dataset_parts(
     return DatasetParts(
         dirty=DatasetDirtyLog(sink=FakeSetSink()),
         backfill=backfill,
-        # ⚠ 与回填共用一个存储：两者抢的是同一把锁
         recompute=RecordingRecomputeRunner(
             sessions=sessions,
             dirty=DatasetDirtyLog(sink=FakeSetSink()),

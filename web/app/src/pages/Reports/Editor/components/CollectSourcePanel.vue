@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 采集实时与归档历史数据来源配置，直接复用全站采集点位选择器。 */
+/** @fileoverview 采集实时与归档历史数据来源配置面板。 */
 import { ref } from 'vue'
 import {
   DtButton,
@@ -30,6 +30,7 @@ import {
   type CollectSource,
 } from '../scripts/collectSourceForm'
 
+/** 可编辑的采集点位配置项。 */
 interface EditablePoint extends CollectPointItem {
   id: string
   archiveWarn?: boolean
@@ -63,6 +64,7 @@ const dirty = useFormDirty(
   () => isOpen.value,
 )
 
+/** 打开采集数据源配置弹窗。 @param source 原数据源配置 @param copy 是否按副本模式新建 */
 function open(source?: CollectSource, copy = false): void {
   if (props.disabled) return
   editing.value = source && !copy ? source.code : null
@@ -91,10 +93,12 @@ function open(source?: CollectSource, copy = false): void {
   isOpen.value = true
 }
 
+/** 设置采集取数模式。 @param value 取数模式取值 */
 function setMode(value: string): void {
   if (value === 'live' || value === 'archive') form.value.mode = value
 }
 
+/** 设置归档时间粒度。 @param value 时间粒度取值 */
 function setBucket(value: string): void {
   if (
     value === 'raw' ||
@@ -107,6 +111,7 @@ function setBucket(value: string): void {
   }
 }
 
+/** 设置归档聚合方式。 @param value 聚合方式取值 */
 function setAgg(value: string): void {
   if (
     value === 'avg' ||
@@ -122,6 +127,7 @@ function setAgg(value: string): void {
   }
 }
 
+/** 添加选中的采集点位到当前来源。 @param picked 选中的采集点位 */
 function onPickPoint(picked: CollectPoint): void {
   if (points.value.length >= MAX_COLLECT_POINTS) {
     error.value = `单个采集来源最多选择 ${MAX_COLLECT_POINTS} 个点位`
@@ -146,10 +152,12 @@ function onPickPoint(picked: CollectPoint): void {
   error.value = ''
 }
 
+/** 移除指定标识的已选点位。 @param id 点位编辑项标识 */
 function removePoint(id: string): void {
   points.value = points.value.filter((item) => item.id !== id)
 }
 
+/** 校验并保存当前采集数据源配置。 */
 function save(): void {
   error.value = ''
   try {
@@ -196,6 +204,7 @@ function save(): void {
   }
 }
 
+/** 根据采集来源点位批量生成报告指标。 @param source 目标采集数据源 */
 function createMetrics(source: CollectSource): void {
   const created = metricsForCollectSource(source, props.metrics)
   panelError.value = created.length
@@ -204,6 +213,7 @@ function createMetrics(source: CollectSource): void {
   if (created.length) emit('create-metrics', created)
 }
 
+/** 删除未被指标或正文引用的采集数据源。 @param source 待删除的数据源 */
 function remove(source: CollectSource): void {
   panelError.value = ''
   if (collectSourceIsUsed(props.document, props.metrics, source.code)) {

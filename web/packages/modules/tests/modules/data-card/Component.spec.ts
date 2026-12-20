@@ -1,8 +1,5 @@
 /**
- * @fileoverview 契约：可组合卡片摆出来的样子。
- *
- * **守的是「加了部件但画不出来」与「画出来的是假数」这两类**：部件按配置的顺序摆、
- * 所有格共用同一份部件表、取不到值时画占位符而**不伪造 0**、认不出的档不留在画面上。
+ * @fileoverview 验证数据卡组件的格与部件渲染、读数格式化、进度条计算、联动、栅格布局与逐槽状态映射契约。
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,11 +8,18 @@ import { __resetCardParts } from '../../../src/cardParts/registry'
 import Component from '../../../src/modules/data-card/Component.vue'
 import { registerBuiltinCardParts } from '../../../src/modules/data-card/parts'
 
+// 测试用默认数据格配置
 const CELLS = [
   { label: '进水温度', unit: '℃', precision: 1 },
   { label: '回水温度', unit: '℃', precision: 1 },
 ]
 
+/**
+ * 挂载数据卡组件并等待动态部件加载完成。
+ * @param config 覆盖的卡片配置
+ * @param values 传入组件的槽位数值
+ * @param meta 传入组件的槽位状态元数据
+ */
 async function mountCard(
   config: Record<string, unknown> = {},
   values: Record<string, unknown> = {},
@@ -32,8 +36,6 @@ async function mountCard(
       ...(meta === undefined ? {} : { meta }),
     },
   })
-  // ⚠ 部件是异步组件：只 `flushPromises` 等不到 `import()` 落地，
-  //   那时整格是一串空注释，用例会以「什么都没渲染」的样子红
   await vi.dynamicImportSettled()
   await flushPromises()
   return wrapper
@@ -42,7 +44,9 @@ async function mountCard(
 beforeEach(registerBuiltinCardParts)
 afterEach(__resetCardParts)
 
+/** 数据格与部件装配测试。 */
 describe('格与部件', () => {
+  /** 验证所有数据格共享同一份部件配置。 */
   it('部件表是卡片级的：两个格画的是同一份部件', async () => {
     const wrapper = await mountCard(
       {},
@@ -53,6 +57,7 @@ describe('格与部件', () => {
     expect(wrapper.findAll('.dc-value')).toHaveLength(2)
   })
 
+  /** 验证部件按配置顺序渲染。 */
   it('部件按配置的顺序摆——顺序就是用户在编辑器里拖出来的那个', async () => {
     const wrapper = await mountCard(
       { parts: [{ kind: 'value' }, { kind: 'label' }] },
@@ -66,7 +71,7 @@ describe('格与部件', () => {
     expect(classes[1]).toContain('dc-label')
   })
 
-  // ⚠ 留着认不出的行会让画面上多一排占位，而用户并没有加过那一件
+  /** 验证未识别部件类型会被忽略且不渲染占位节点。 */
   it('认不出档名的行直接丢掉，不画占位', async () => {
     const wrapper = await mountCard(
       { cells: [CELLS[0]], parts: [{ kind: 'label' }, { kind: '' }] },
@@ -76,8 +81,7 @@ describe('格与部件', () => {
     expect(wrapper.findAll('.dc-cell > *')).toHaveLength(1)
   })
 
-  // ⚠ 没声明的 prop 会掉成透传属性，在 DOM 上留下 `meta="[object Object]"`，
-  //   而 typecheck 与 lint 双双放行
+  /** 验证内部传递属性不会泄漏为原生属性。 */
   it('三件套一个都不漏成 DOM 属性', async () => {
     const wrapper = await mountCard({}, { cellValues: [{ value: 12 }] })
 
@@ -86,14 +90,16 @@ describe('格与部件', () => {
     }
   })
 
-  // ⚠ 两种空的排查方向完全不同
+  /** 验证无数据格与无部件时分别展示对应空状态文案。 */
   it('一个格都没有与一个部件都没加，说的是两句话', async () => {
     expect((await mountCard({ cells: [] })).text()).toContain('暂无数据格')
     expect((await mountCard({ parts: [] })).text()).toContain('暂无显示部件')
   })
 })
 
+/** 读数部件渲染测试。 */
 describe('读数', () => {
+  /** 验证数值按格级精度与单位格式化展示。 */
   it('按格级口径定小数位与单位', async () => {
     const wrapper = await mountCard({}, { cellValues: [{ value: 12.44 }] })
 
@@ -101,25 +107,28 @@ describe('读数', () => {
     expect(wrapper.find('.dc-value__unit').text()).toBe('℃')
   })
 
-  // ⚠ 一个停机的机组显示 0 与显示「—」，运维要做的事完全不同
+  /** 验证缺值时渲染占位符而非零值。 */
   it('取不到值时画占位符，绝不伪造 0', async () => {
     const wrapper = await mountCard({}, { cellValues: [{}] })
 
     expect(wrapper.find('.dc-value__num').text()).toBe('—')
   })
 
+  /** 验证缺值时隐藏单位。 */
   it('缺值时不画单位——「— ℃」看着像真读到了一个温度', async () => {
     const wrapper = await mountCard({}, { cellValues: [{}] })
 
     expect(wrapper.find('.dc-value__unit').exists()).toBe(false)
   })
 
+  /** 验证非数值内容原样展示。 */
   it('非数值原样透传，开关量的文案走这一路', async () => {
     const wrapper = await mountCard({}, { cellValues: [{ value: '运行' }] })
 
     expect(wrapper.find('.dc-value__num').text()).toBe('运行')
   })
 
+  /** 验证空名称的数据格不渲染标签元素。 */
   it('没起名字的格整件不画名称，也不占位', async () => {
     const wrapper = await mountCard(
       { cells: [{ label: '', unit: '', precision: 0 }] },
@@ -130,7 +139,9 @@ describe('读数', () => {
   })
 })
 
+/** 进度条部件渲染与异常隔离测试。 */
 describe('进度条', () => {
+  /** 验证存在占比值时优先直接采用占比值。 */
   it('接了占比槽就直接用它', async () => {
     const wrapper = await mountCard(
       { parts: [{ kind: 'meter' }] },
@@ -140,6 +151,7 @@ describe('进度条', () => {
     expect(wrapper.find('.dt-meter__fill').attributes('style')).toContain('62%')
   })
 
+  /** 验证无占比值时根据量程换算进度百分比。 */
   it('没接占比时按量程算', async () => {
     const wrapper = await mountCard(
       { parts: [{ kind: 'meter', 'meter-min': 0, 'meter-max': 200 }] },
@@ -149,6 +161,7 @@ describe('进度条', () => {
     expect(wrapper.find('.dt-meter__fill').attributes('style')).toContain('25%')
   })
 
+  /** 验证占比槽取值失败时不回退使用主读数换算。 */
   it('占比槽已绑定但取值失败时不改用主读数换算', async () => {
     const wrapper = await mountCard(
       { parts: [{ kind: 'meter' }] },
@@ -170,7 +183,7 @@ describe('进度条', () => {
     )
   })
 
-  // ⚠ 拿 0% 冒充「算不出来」会让一条满量程的管道看着像空的
+  /** 验证无法计算百分比时不渲染进度条。 */
   it('两条路都算不出时整件不画，不画成 0%', async () => {
     const wrapper = await mountCard(
       { parts: [{ kind: 'meter' }] },
@@ -180,7 +193,7 @@ describe('进度条', () => {
     expect(wrapper.find('.dc-meter').exists()).toBe(false)
   })
 
-  // ⚠ 条宽夹到 100 而读数不夹：120% 正是要让人看见的那个异常
+  /** 验证超量程时填充宽度截断而文本保留真实比例。 */
   it('超量程时条宽夹住而占比读数照实说', async () => {
     const wrapper = await mountCard(
       { parts: [{ kind: 'meter' }] },
@@ -193,6 +206,7 @@ describe('进度条', () => {
     expect(wrapper.find('.dt-meter__pct').text()).toBe('120%')
   })
 
+  /** 验证全卡占比计算排除异常格的陈旧值。 */
   it('全卡占比排除取值失败格携带的旧值', async () => {
     const wrapper = await mountCard(
       {
@@ -215,6 +229,7 @@ describe('进度条', () => {
     ).toEqual(['100%'])
   })
 
+  /** 验证目标槽异常时隐藏目标线并给出格级错误提示。 */
   it('目标槽取值失败时粗轨道不使用旧目标值', async () => {
     const wrapper = await mountCard(
       {
@@ -243,7 +258,9 @@ describe('进度条', () => {
   })
 })
 
+/** 格级点击联动行为测试。 */
 describe('联动', () => {
+  /** 验证仅配置联动值的数据格点击后触发交互事件。 */
   it('配了联动值的格点了才上抛', async () => {
     const wrapper = await mountCard(
       { cells: [{ label: '甲', emitValue: 'a' }, { label: '乙' }] },
@@ -259,6 +276,7 @@ describe('联动', () => {
     ])
   })
 
+  /** 验证未配置联动值时点击事件继续冒泡至宿主。 */
   it('未配置格级联动值时点击继续交给模块宿主', async () => {
     const onHostClick = vi.fn()
     const wrapper = await mountCard(
@@ -276,13 +294,16 @@ describe('联动', () => {
   })
 })
 
+/** 栅格列数与间距布局测试。 */
 describe('栅格', () => {
+  /** 验证默认采用自适应列宽布局。 */
   it('缺省按格宽自适应列数', async () => {
     const wrapper = await mountCard()
 
     expect(wrapper.find('.dc-grid').attributes('style')).toContain('auto-fit')
   })
 
+  /** 验证指定列数时按固定列数排布。 */
   it('钉死列数时按列数摆', async () => {
     const wrapper = await mountCard({ columns: '3' })
     const style = wrapper.find('.dc-grid').attributes('style') ?? ''
@@ -291,6 +312,7 @@ describe('栅格', () => {
     expect(style).not.toContain('auto-fit')
   })
 
+  /** 验证行列间距与内边距配置写入容器样式。 */
   it('行列间距与内边距都按配置走', async () => {
     const wrapper = await mountCard({ gapX: 20, gapY: 14, padX: 18, padY: 9 })
     const style = wrapper.find('.dc-grid').attributes('style') ?? ''
@@ -301,7 +323,9 @@ describe('栅格', () => {
   })
 })
 
+/** 逐槽状态结论映射至格级渲染测试。 */
 describe('逐槽结论摊到格上', () => {
+  /** 验证取值失败格的旧值不会触发告警规则。 */
   it('取值失败格携带的旧值不再触发告警规则', async () => {
     const wrapper = await mountCard(
       {
@@ -320,7 +344,7 @@ describe('逐槽结论摊到格上', () => {
     expect(wrapper.get('.dc-cell').classes()).not.toContain('dc-cell--alarm')
   })
 
-  // ⚠ 键拼错不报错也不渲染：整张卡片一律落到「没配来源」，而配置一字没错
+  /** 验证按槽键行号与子槽名精确映射状态与提示信息。 */
   it('按「槽键[行号].子槽」认领这一格自己的那几条结论', async () => {
     const wrapper = await mountCard(
       { cells: CELLS, parts: [{ kind: 'value' }] },
@@ -339,6 +363,7 @@ describe('逐槽结论摊到格上', () => {
     expect(nums[1]?.classes()).toContain('dc-value__num--pending')
   })
 
+  /** 验证不匹配的槽键状态不会被错误认领。 */
   it('别人家的槽键不认领', async () => {
     const wrapper = await mountCard(
       { cells: [CELLS[0]], parts: [{ kind: 'value' }] },
@@ -351,6 +376,7 @@ describe('逐槽结论摊到格上', () => {
     )
   })
 
+  /** 验证状态徽标区分取值异常与未知状态。 */
   it('状态徽标区分取值失败与未知设备状态', async () => {
     const wrapper = await mountCard(
       { cells: [CELLS[0]], parts: [{ kind: 'badge' }] },
@@ -368,6 +394,7 @@ describe('逐槽结论摊到格上', () => {
     expect(wrapper.text()).not.toContain('未知')
   })
 
+  /** 验证未直接呈现的辅助槽异常仍会显示格级状态提示。 */
   it('未被当前部件直接呈现的辅助槽异常仍有格级提示', async () => {
     const wrapper = await mountCard(
       { cells: [CELLS[0]], parts: [{ kind: 'label' }] },

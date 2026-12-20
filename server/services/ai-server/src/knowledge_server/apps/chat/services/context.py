@@ -15,8 +15,8 @@ from llmcore.memory.history import sized
 from llmcore.skills import SkillManifest
 from llmcore.skills.context import restored_from_messages
 
-CONTEXT_SLOT = "knowledge_context_slot"
-TOOL_RESERVE_CHARS = 464
+CONTEXT_SLOT = "knowledge_context_slot"  # 上下文注入块槽位标记键
+TOOL_RESERVE_CHARS = 464  # 工具声明与调用预留字符数
 
 
 def marked(messages: Sequence[BaseMessage], slot: str) -> list[BaseMessage]:
@@ -36,6 +36,8 @@ def marked(messages: Sequence[BaseMessage], slot: str) -> list[BaseMessage]:
 
 @dataclass(frozen=True)
 class ContextProjection:
+    """按上下文预算裁剪并组装模型输入消息。"""
+
     context_chars: int
     schemas_chars: int
     skills: tuple[SkillManifest, ...]
@@ -43,6 +45,10 @@ class ContextProjection:
     restore_chars: int = 4000
 
     def __call__(self, messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+        """将输入消息投影到上下文预算上限之内。
+
+        Args: messages。
+        """
         prefix = _slot(messages, "prefix")
         summary = _slot(messages, "summary")
         dialogue = [
@@ -87,6 +93,10 @@ class ContextProjection:
         source: list[BaseMessage],
         target: int,
     ) -> list[BaseMessage]:
+        """在无法继续丢弃历史时构造最小可用上下文并校验上限。
+
+        Args: visible, source, target。
+        """
         available = max(1, target - _size(visible))
         restored = restored_from_messages(
             source, visible, self.skills, min(self.restore_chars, available)
@@ -100,6 +110,10 @@ class ContextProjection:
 
 
 def _slot(messages: Sequence[BaseMessage], name: str) -> list[BaseMessage]:
+    """筛选指定槽位标记的注入消息。
+
+    Args: messages, name。
+    """
     return [
         one
         for one in messages
@@ -108,6 +122,10 @@ def _slot(messages: Sequence[BaseMessage], name: str) -> list[BaseMessage]:
 
 
 def _groups(messages: Sequence[BaseMessage]) -> list[list[BaseMessage]]:
+    """按对话轮次将消息与关联工具回执分组。
+
+    Args: messages。
+    """
     groups: list[list[BaseMessage]] = []
     calls: dict[str, list[BaseMessage]] = {}
     for message in messages:
@@ -126,6 +144,10 @@ def _groups(messages: Sequence[BaseMessage]) -> list[list[BaseMessage]]:
 def _drop_oldest(
     groups: list[list[BaseMessage]], question: BaseMessage | None
 ) -> bool:
+    """移除最早且不包含当前问题的消息分组。
+
+    Args: groups, question。
+    """
     for index, group in enumerate(groups[:-1]):
         if question is None or not any(one is question for one in group):
             groups.pop(index)
@@ -134,4 +156,8 @@ def _drop_oldest(
 
 
 def _size(messages: Sequence[BaseMessage]) -> int:
+    """计算消息序列估算占用的总字符数。
+
+    Args: messages。
+    """
     return sum(sized(one) for one in messages)

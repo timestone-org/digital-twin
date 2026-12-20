@@ -1,4 +1,4 @@
-"""点位数据访问。"""
+"""采集点位数据访问。"""
 
 from __future__ import annotations
 
@@ -27,22 +27,19 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Collection
 
 
-SORTABLE = {
+SORTABLE = {  # 允许排序的点位字段映射
     "code": CollectPoint.code,
     "name": CollectPoint.name,
     "created_at": CollectPoint.created_at,
 }
-# ⚠ 写死排序：没有它，两次列出同一个数据源的点位不保证同序，Agent 就无法靠
-# diff 判断自己这一步改了什么（ADR-0012 决策三同理）
-DEFAULT_ORDER = (
+DEFAULT_ORDER = (  # 点位查询默认稳定排序
     CollectPoint.source_id.asc(),
     CollectPoint.code.asc(),
     CollectPoint.id.asc(),
 )
 
 PointCursor = tuple[uuid.UUID, str, uuid.UUID]
-# 全量计划点位游标的提取批大小
-PLAN_PAGE_ROWS: Final[int] = 2000
+PLAN_PAGE_ROWS: Final[int] = 2000  # 采集计划流式读取批大小
 
 
 @dataclass(frozen=True)
@@ -78,22 +75,21 @@ class PointCandidate:
 
     @property
     def cursor(self) -> PointCursor:
+        """返回当前候选点位的排序锚点。"""
         return self.source_id, self.code, self.id
 
 
 class PointCrud(CrudBase[CollectPoint]):
-    """`collect_points` 的数据访问。"""
+    """采集点位表的数据访问。"""
 
     def __init__(self) -> None:
+        """初始化点位数据访问实例。"""
         super().__init__(CollectPoint)
 
     async def iter_for_plan(
         self, session: AsyncSession, *, source_ids: Collection[uuid.UUID]
     ) -> AsyncGenerator[PlanPointRow, None]:
-        """按游标快照逐批读取所选源的计划字段。
-
-        Args: session, source_ids。
-        """
+        """逐批读取所选数据源的计划字段。Args: session, source_ids。"""
         if not source_ids:
             return
         selected = literal(list(source_ids), ARRAY(Uuid()))
@@ -128,7 +124,7 @@ class PointCrud(CrudBase[CollectPoint]):
         after: PointCursor | None,
         limit: int,
     ) -> list[PointCandidate]:
-        """按稳定锚点读取一批候选。
+        """按锚点读取一批候选点位。
 
         Args: session, lookup, after, limit。
         """
@@ -153,7 +149,7 @@ class PointCrud(CrudBase[CollectPoint]):
     async def get_for_update(
         self, session: AsyncSession, point_id: uuid.UUID
     ) -> CollectPoint | None:
-        """读取点位的最新配置并锁定该行。Args: session, point_id。"""
+        """读取并锁定点位最新配置。Args: session, point_id。"""
         return await session.get(
             CollectPoint, point_id, with_for_update=True, populate_existing=True
         )
@@ -165,7 +161,7 @@ class PointCrud(CrudBase[CollectPoint]):
         *,
         should_lock: bool = False,
     ) -> list[CollectPoint]:
-        """按主键取这一批点位，顺序同列表面。
+        """按主键批量读取点位。
 
         Args: session, point_ids, should_lock。
         """
@@ -186,12 +182,7 @@ class PointCrud(CrudBase[CollectPoint]):
     async def delete_many(
         self, session: AsyncSession, point_ids: Sequence[uuid.UUID]
     ) -> None:
-        """一条语句删掉这一批。
-
-        ⚠ 不逐条 `session.delete`：那是 N 次往返，而这张表没有 ORM 关系要跟着
-        级联，一条 `IN` 删完即可。
-        Args: session, point_ids。
-        """
+        """批量删除指定点位。Args: session, point_ids。"""
         if not point_ids:
             return
         await session.execute(
@@ -201,7 +192,7 @@ class PointCrud(CrudBase[CollectPoint]):
     async def taken_codes(
         self, session: AsyncSession, source_id: uuid.UUID, codes: Sequence[str]
     ) -> frozenset[str]:
-        """这些编码里哪些已经被该数据源占了。
+        """返回数据源中已占用的点位编码。
 
         Args: session, source_id, codes。
         """
@@ -223,7 +214,7 @@ class PointCrud(CrudBase[CollectPoint]):
         *,
         should_lock: bool = False,
     ) -> list[CollectPoint]:
-        """按源与编码读取点位，写入时锁定并重读。
+        """按数据源与编码批量读取点位。
 
         Args: session, source_id, codes, should_lock。
         """
@@ -247,11 +238,9 @@ class PointCrud(CrudBase[CollectPoint]):
         session: AsyncSession,
         points: Sequence[tuple[uuid.UUID, str]],
     ) -> list[int | None]:
-        """这几个点位各自的归档保留期天数，`None` 表示永久保留。
+        """查询指定点位的归档保留天数，空值表示永久保留。
 
-        ⚠ 点位表里查不到的那几个一行都不回：绑了一个不存在的点位与「那个点位
-        永久保留」是两回事，硬凑一个 None 出来会让前者也被当成没有下界。
-        Args: session, points（`(source_id, code)` 对）。
+        Args: session, points。
         """
         if not points:
             return []
@@ -267,13 +256,12 @@ class PointCrud(CrudBase[CollectPoint]):
     async def codes_of(
         self, session: AsyncSession, source_id: uuid.UUID, *, batch_size: int
     ) -> list[str]:
-        """用分批游标读取一个数据源的全部点位编码，按编码升序。
+        """按编码升序读取数据源的全部点位编码。
 
         Args: session, source_id, batch_size。
         """
         if batch_size < 1:
             raise ValueError("点位读取批大小必须大于零")
-        # ⚠ 一个 SELECT 游标的各批共享快照，点位增删不会让分页重复或漏行。
         rows = await session.stream(
             select(CollectPoint.code)
             .where(CollectPoint.source_id == source_id)
@@ -294,7 +282,7 @@ class PointCrud(CrudBase[CollectPoint]):
         source_id: uuid.UUID,
         after: uuid.UUID | None,
     ) -> list[CollectPoint]:
-        """锁定待级联删除的点位一页。Args: session, source_id, after。"""
+        """锁定待删除的点位页。Args: session, source_id, after。"""
         query = select(CollectPoint).where(CollectPoint.source_id == source_id)
         if after is not None:
             query = query.where(CollectPoint.id > after)
@@ -309,10 +297,7 @@ class PointCrud(CrudBase[CollectPoint]):
     async def count_by_source(
         self, session: AsyncSession, source_id: uuid.UUID
     ) -> int:
-        """一个数据源下有多少点位。
-
-        Args: session, source_id。
-        """
+        """统计指定数据源下的点位数量。Args: session, source_id。"""
         rows = await session.execute(
             select(func.count())
             .select_from(CollectPoint)
@@ -322,10 +307,7 @@ class PointCrud(CrudBase[CollectPoint]):
 
     @staticmethod
     def build_query(lookup: PointLookup) -> Select[tuple[CollectPoint]]:
-        """按过滤条件构造列表查询。
-
-        Args: lookup。
-        """
+        """按筛选条件构造点位列表查询。Args: lookup。"""
         statement = select(CollectPoint)
         if lookup.source_id is not None:
             statement = statement.where(

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 对外服务一览：谁在开着、钉的哪个版本、配额多少。
- *
- * ⚠ 「停用」与「版本不可上线」是**两格**：一个是人关的，一个是模型本身用不了，
- * 两者的补救办法完全不同（docs/MODELING_PLATFORM_DESIGN.md D15 的防线 ⑭）。
- */
+/** @fileoverview 已发布模型服务列表，展示版本、状态、调用配额与行操作。 */
 import type {
   DtDataColumn,
   DtDataViewMode,
@@ -18,7 +13,7 @@ import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
 import { taskLabel } from '../../scripts/taskPresentation'
 
-// ⚠ 仅服务名称列留弹性，配合充足 minWidth 既防止窄屏被挤成 0，也避免宽屏按比例拉伸操作列留白
+// 服务列表表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '服务名称', card: 'title' },
   { key: 'code', label: '服务标识', width: '10.5rem' },
@@ -36,6 +31,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
+// 空列表提示文案
 const EMPTY = {
   title: '暂无已发布模型',
   hint: '在工作流中点击「训练并发布」，或在训练记录中选择成功模型直接发布。',

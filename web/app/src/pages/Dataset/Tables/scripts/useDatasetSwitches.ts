@@ -1,5 +1,5 @@
 /**
- * @fileoverview 台账列表的采集和保留期清理开关，读取与重试规则见 DATASET_DESIGN §7.13。
+ * @fileoverview 读取并管理台账采集与保留期清理运行开关状态。
  */
 
 import { onUnmounted, ref, type Ref } from 'vue'
@@ -7,21 +7,21 @@ import { onUnmounted, ref, type Ref } from 'vue'
 import { listRuntimeParams } from '@/api/runtimeParams'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-// 两个总开关在后端目录里的键，与 apps/runtime_params/catalog.py 逐字一致
-const COLLECT_KEY = 'dataset_enabled'
-const RETENTION_KEY = 'dataset_retention_enabled'
+const COLLECT_KEY = 'dataset_enabled' // 采集总开关参数键名
+const RETENTION_KEY = 'dataset_retention_enabled' // 保留期清理总开关参数键名
 
+/** 台账运行开关状态与加载接口。 */
 export interface DatasetSwitches {
-  /** 聚合采集器在不在跑。 */
+  /** 采集总开关有效状态。 */
   collectEnabled: Ref<boolean | null>
-  /** 保留期清理在不在跑。 */
+  /** 保留期清理总开关有效状态。 */
   retentionEnabled: Ref<boolean | null>
   isLoading: Ref<boolean>
   error: Ref<string>
   load: () => Promise<void>
 }
 
-/** 装上这两个开关的读取。调用方自己决定什么时候 `load()`。 */
+/** 管理台账采集与保留期清理开关的读取状态。 */
 export function useDatasetSwitches(): DatasetSwitches {
   const collectEnabled = ref<boolean | null>(null)
   const retentionEnabled = ref<boolean | null>(null)
@@ -33,6 +33,7 @@ export function useDatasetSwitches(): DatasetSwitches {
     raced.cancel()
   })
 
+  /** 加载台账运行开关有效值。 */
   async function load(): Promise<void> {
     collectEnabled.value = null
     retentionEnabled.value = null
@@ -40,6 +41,10 @@ export function useDatasetSwitches(): DatasetSwitches {
     error.value = ''
     await raced.run((signal) => listRuntimeParams('dataset', signal), {
       ok: (rows) => {
+        /**
+         * 从运行参数列表中提取布尔开关值。
+         * @param key 参数键名
+         */
         const pick = (key: string): boolean | null => {
           const value = rows.find((one) => one.key === key)?.value
           return typeof value === 'boolean' ? value : null

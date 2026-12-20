@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtPagination —— 条目区间 + 页码 + 每页条数，一条 nav 装完。
- * 页数、区间与省略号窗口的算术在同目录 `pages.ts`，边界用例钉在那一层。
+ * @fileoverview 分页导航组件，提供条目区间摘要、页码切换与每页条数选择。
  */
 import { computed, watch } from 'vue'
 import type { DtSelectOption } from '@dt/contracts'
@@ -34,7 +33,6 @@ const emit = defineEmits<{
   'update:size': [value: number]
 }>()
 
-// 游标只覆盖可回放的历史页和有入口的下一页。
 const lastReachable = computed(() =>
   props.cursor
     ? Math.max(1, props.page) + Number(props.cursor.hasNext)
@@ -42,12 +40,6 @@ const lastReachable = computed(() =>
 )
 const current = computed(() => clampPage(props.page, lastReachable.value))
 
-/**
- * 入参越界时把修正回吐给父组件。
- * ⚠ 只在渲染层夹住是不够的：删到最后一页只剩空页时，父组件仍持有旧页码去取数，
- * 表格是空的、分页器却高亮着被夹回来的那一页，而点那一页因为「与当前页相同」
- * 不会 emit——按钮成了死键，用户只能靠点上一页绕出去。
- */
 watch(
   [current, () => props.page],
   ([clamped, given]) => {
@@ -73,7 +65,6 @@ const summary = computed(() => {
 
 const sizeChoices = computed<DtSelectOption[]>(() => {
   if (props.size === undefined) return []
-  // 当前档不在备选里就补进去，否则下拉显示的是 placeholder，看着像没设过每页条数
   const values = props.sizeOptions.includes(props.size)
     ? [...props.sizeOptions]
     : [...props.sizeOptions, props.size].sort((a, b) => a - b)
@@ -83,6 +74,10 @@ const sizeChoices = computed<DtSelectOption[]>(() => {
   }))
 })
 
+/**
+ * 切换至指定页码。
+ * @param page 目标页码
+ */
 function go(page: number): void {
   if (props.disabled || page === current.value || page > lastReachable.value)
     return
@@ -91,15 +86,12 @@ function go(page: number): void {
 }
 
 /**
- * 换每页条数。取值是 `sizeChoices` 里 `String(number)` 的原路返回，故直接转回数字。
- * ⚠ 必须同时把页码打回第 1 页：在第 9 页把 size 从 10 改成 100，不回第一页
- * 就直接落到一个空页，用户会以为数据没了。
- * @param value DtSelect 抛回的字符串取值
+ * 变更每页条数并在非游标模式下回到第一页。
+ * @param value 选中的每页条数字符串
  */
 function onSize(value: string): void {
   if (props.disabled || !sizeChoices.value.some((item) => item.value === value))
     return
-  // 游标由调用方按新条数重建，先发页码会用旧条数重复请求首页。
   if (!props.cursor) emit('update:page', 1)
   emit('update:size', Number(value))
 }
@@ -181,7 +173,6 @@ function onSize(value: string): void {
     margin-left: auto;
   }
 
-  // 单双位数页码要一样宽，否则翻页时整条页码会左右抖
   &__page {
     min-width: var(--ctl-h-sm);
     padding: 0 6px;

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 点位表工具栏：搜索 + 全选本页 + 新建 / CSV 导入导出入口。
- * 全部动作冒泡给点位表，本组件不发请求。
- */
+/** @fileoverview 点位表工具栏，提供搜索、全选、新建及导入导出操作入口。 */
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtIcon, DtInput, DtIconButton } from '@dt/ui'
 

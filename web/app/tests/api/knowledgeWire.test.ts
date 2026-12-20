@@ -1,9 +1,4 @@
-/**
- * @fileoverview 知识库线形窄化的边界：缺字段、错类型、认不出的枚举各走哪一条。
- *
- * ⚠ 这一层不是形式主义：`as` 断言会让一个错形状一路流进界面，最后崩在某个深层
- * 组件里（「读不出 undefined 的 length」），而真正的错在这里就该被说出来。
- */
+/** @fileoverview 知识库响应数据转换与边界校验测试。 */
 import { describe, expect, it } from 'vitest'
 
 import { TransportError } from '@/api/client'
@@ -16,7 +11,9 @@ import {
   toUploadTicket,
 } from '@/api/knowledgeWire'
 
+/** 知识库数据转换测试。 */
 describe('知识库的窄化', () => {
+  /** 验证向量状态字段在缺省、已知与未知取值下的转换结果。 */
   it('向量状态来自服务端，保留旧服务缺字段与未知状态的区别', () => {
     const base = {
       id: 'b1',
@@ -33,8 +30,8 @@ describe('知识库的窄化', () => {
     ).toBe('unknown')
   })
 
+  /** 验证空描述与未建索引字段的默认转换。 */
   it('库的空描述与未建索引分别落成空串与 null', () => {
-    // ⚠ null 是「这个库还没建过索引」，空串看起来像「模型名忘了填」
     const made = toBase({
       id: 'b1',
       name: '手册',
@@ -49,21 +46,22 @@ describe('知识库的窄化', () => {
     expect(made.documentCount).toBe(0)
   })
 
+  /** 验证未知检索策略触发异常。 */
   it('认不出的检索策略直接拒，不静默回落', () => {
-    // ⚠ 回落的那一种会让界面显示的策略与实际跑的不是同一个，而两边都不报错
     expect(() =>
       toBase({ id: 'b1', name: '手册', retrieval_strategy: 'graphrag' }),
     ).toThrow(TransportError)
   })
 
+  /** 验证未知文档状态映射为待处理状态。 */
   it('认不出的文档状态当成待处理，绝不当成已就绪', () => {
-    // ⚠ 反过来落到 ready 的话，一份还没解析完的文档会被当成可检索的
     expect(toDocument({ id: 'd1', status: 'transmogrifying' }).status).toBe(
       'pending',
     )
     expect(toDocument({ id: 'd1', status: 'failed' }).status).toBe('failed')
   })
 
+  /** 验证非对象响应抛出对应异常。 */
   it('不是对象的响应在这一层就说出来', () => {
     expect(() => toBase(null)).toThrow(/知识库/)
     expect(() => toSource([])).toThrow(/来源/)
@@ -73,6 +71,7 @@ describe('知识库的窄化', () => {
     expect(() => toCapability(null)).toThrow(/能力/)
   })
 
+  /** 验证检索命中的位置文案与分值转换。 */
   it('召回的位置取自 locator.label，前端不再拼一份', () => {
     const made = toSearchResult({
       hits: [
@@ -94,6 +93,7 @@ describe('知识库的窄化', () => {
     expect(made.hits[0]?.score).toBeCloseTo(0.87)
   })
 
+  /** 验证检索结果缺失位置信息时回退为空字符串。 */
   it('召回缺 locator 时位置是空串而不是崩', () => {
     const made = toSearchResult({ hits: [{ chunk_id: 'c1' }] })
 
@@ -101,6 +101,7 @@ describe('知识库的窄化', () => {
     expect(made.strategy).toBe('')
   })
 
+  /** 验证直传凭证字段的字符串转换。 */
   it('直传凭证的字段逐个窄成字符串', () => {
     const made = toUploadTicket({
       document_id: 'd1',
@@ -113,8 +114,8 @@ describe('知识库的窄化', () => {
     expect(made.fields['x-amz-meta-n']).toBe('')
   })
 
+  /** 验证能力响应中布尔开关与缺省字段的转换。 */
   it('能力里的开关只认真正的 true', () => {
-    // ⚠ 用真值判断的话，后端回一个 "false" 字符串会被读成开着的
     const made = toCapability({
       is_embedding_enabled: 'false',
       is_model_enabled: true,
@@ -126,18 +127,18 @@ describe('知识库的窄化', () => {
 
     expect(made.isEmbeddingEnabled).toBe(false)
     expect(made.isModelEnabled).toBe(true)
-    // 旧后端没有这一格：当没接语音，而不是 undefined 流进模板
     expect(made.isAsrEnabled).toBe(false)
     expect(made.strategies).toEqual(['naive'])
     expect(made.acceptedSuffixes).toEqual(['.md', '.docx'])
     expect(made.index.reason).toBe('向量维数对不上')
   })
 
+  /** 验证能力响应缺少索引信息时抛出异常。 */
   it('能力缺 index 那一格时在这一层就说出来', () => {
-    // ⚠ 缺了还往下走的话，界面会崩在读 index.vector 上
     expect(() => toCapability({ is_embedding_enabled: true })).toThrow(/索引档/)
   })
 
+  /** 验证实时卡片上限仅保留正整数值。 */
   it('实时卡片上限仅保留正整数，0 或非法值不透传', () => {
     const base = {
       is_embedding_enabled: true,
@@ -163,6 +164,7 @@ describe('知识库的窄化', () => {
     ).toBeUndefined()
   })
 
+  /** 验证来源的未同步时间与失败原因缺省转换。 */
   it('来源的没同步过与失败原因分开表达', () => {
     const made = toSource({ id: 's1', base_id: 'b1', kind: 'platform' })
 

@@ -1,6 +1,4 @@
-/**
- * @fileoverview 大屏缩略图的读写。图由前端截好、以 data URL 整个存上去。
- */
+/** @fileoverview 大屏缩略图读取、保存及保存事件订阅接口。 */
 import type { DashboardThumbnail } from '@dt/contracts'
 
 import { BizError, requestData } from './client'
@@ -8,18 +6,15 @@ import { onPlatform } from './dashboard'
 import type { DashboardThumbnailWire } from './dashboardThumbnailWire'
 import { toThumbnail } from './dashboardThumbnailWire'
 
-/**
- * 这张屏还没存过缩略图（领域 10）。
- * ⚠ 按码分支，不按 message：文案会改、会翻译。
- */
-export const THUMBNAIL_NOT_FOUND_CODE = 41017
-
-/** data URL 超过服务端上限，HTTP 413。截图前调低分辨率或改用 JPEG。 */
-export const THUMBNAIL_TOO_LARGE_CODE = 41018
+export const THUMBNAIL_NOT_FOUND_CODE = 41017 // 大屏缩略图不存在错误码
+export const THUMBNAIL_TOO_LARGE_CODE = 41018 // 大屏缩略图超出大小上限错误码
 
 const savedListeners = new Set<(dashboardId: string) => void>()
 
-/** 订阅当前工作区已成功写入的缩略图，返回退订函数。 */
+/**
+ * 订阅缩略图保存成功事件并返回取消订阅函数。
+ * @param listener 保存成功回调函数
+ */
 export function onDashboardThumbnailSaved(
   listener: (dashboardId: string) => void,
 ): () => void {
@@ -28,10 +23,9 @@ export function onDashboardThumbnailSaved(
 }
 
 /**
- * 读一张屏的缩略图；没存过时给 null，调用方据此显示占位图。
- * ⚠ 只把 404 收成 null：403 与 5xx 必须继续往上抛，否则「没权限看」会显示成
- * 「还没截过图」，用户永远等不到那张图也看不到原因。
- * @param dashboardId 大屏 id
+ * 读取指定大屏的缩略图，不存在时返回 null。
+ * @param dashboardId 大屏标识
+ * @param signal 请求取消信号
  */
 export async function getDashboardThumbnail(
   dashboardId: string,
@@ -50,9 +44,9 @@ export async function getDashboardThumbnail(
 }
 
 /**
- * 覆盖一张屏的缩略图。整份替换，故不需要幂等键。
- * @param dashboardId 大屏 id
- * @param dataUrl 截图的 data URL
+ * 保存并覆盖指定大屏的缩略图数据。
+ * @param dashboardId 大屏标识
+ * @param dataUrl 缩略图数据地址
  */
 export async function saveDashboardThumbnail(
   dashboardId: string,

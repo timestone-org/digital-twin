@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 素材库里的三维模型预览：装一套最小场景，把 glb/gltf 画出来并支持实时叠加预览已上传的模型特效。
- */
+/** @fileoverview 三维模型预览器，用于展示模型并支持叠加预览模型特效与交互操作。 */
 import {
   ModelEffectHost,
   WEBGL_UNAVAILABLE_MESSAGE,
@@ -22,16 +20,17 @@ import { DEFAULT_MODEL_EFFECT } from '@dt/twin-config'
 import { DtButton, DtNotice, DtProgress, DtSpinner, DtTag } from '@dt/ui'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
+/** 已加载三维模型的根节点类型。 */
 type ModelRoot = TwinModelAsset['root']
 
 const props = defineProps<{
-  /** 模型原件地址，由调用方从素材引用拼出来。 */
+  /** 模型原件地址。 */
   url: string
-  /** 可选：正在预览的特效包 JSON 地址。 */
+  /** 可选的特效包地址。 */
   effectUrl?: string
-  /** 可选：直接挂载的内存特效定义（可视化配置台实时预览）。 */
+  /** 可选的内联特效定义，用于实时预览。 */
   inlineDefinition?: Record<string, unknown> | null
-  /** 可选：实时变量模拟值映射。 */
+  /** 可选的实时变量模拟值映射。 */
   simulationVars?: Readonly<Record<string, number>>
 }>()
 
@@ -69,6 +68,7 @@ const loop = useRenderLoop({
 let loading: AbortController | null = null
 let inlineTimer: ReturnType<typeof setTimeout> | null = null
 
+/** 组装当前特效预览的配置与覆盖参数。 */
 function buildEffectArgs(): {
   config: typeof DEFAULT_MODEL_EFFECT
   overrides: {
@@ -97,6 +97,7 @@ function buildEffectArgs(): {
   }
 }
 
+/** 根据当前预览模式同步模型特效。 */
 function syncEffect(): void {
   if (props.inlineDefinition !== undefined) {
     if (props.inlineDefinition === null || model.value === null) {
@@ -122,16 +123,22 @@ function syncEffect(): void {
   )
 }
 
+/**
+ * 切换特效预览主题。
+ * @param key 主题标识
+ */
 function pickTheme(key: string): void {
   previewTheme.value = key
   syncEffect()
 }
 
+/** 切换外壳透视预览状态。 */
 function toggleXray(): void {
   previewXray.value = !previewXray.value
   syncEffect()
 }
 
+/** 清除当前模型及其特效资源。 */
 function releaseModel(): void {
   effectHost.clear()
   const current = model.value
@@ -141,6 +148,7 @@ function releaseModel(): void {
   model.value = null
 }
 
+/** 加载并展示当前地址的三维模型。 */
 async function load(): Promise<void> {
   const scene = core.value
   if (scene === null) return

@@ -38,7 +38,7 @@ from platform_server.apps.modeling.services.pipeline_transfer import (
     inspect_document,
 )
 
-SPEC = Path(__file__).resolve().parents[2] / "openapi.json"
+SPEC = Path(__file__).resolve().parents[2] / "openapi.json"  # 开放接口契约文档
 
 
 @pytest.mark.parametrize(
@@ -78,6 +78,10 @@ SPEC = Path(__file__).resolve().parents[2] / "openapi.json"
 def test_deployed_model_routes_keep_the_public_envelope(
     action: str, method: str, schema: str, fields: set[str]
 ) -> None:
+    """验证已部署模型公开接口保持统一信封与请求体契约。
+
+    Args: action, method, schema, fields。
+    """
     spec = json.loads(SPEC.read_text())
     schemas = spec["components"]["schemas"]
     operations = spec["paths"]["/api/v1/platform/open-models/{code}" + action]
@@ -103,6 +107,7 @@ def test_deployed_model_routes_keep_the_public_envelope(
 
 
 def test_numeric_and_missing_predictions_retain_batch_order() -> None:
+    """验证批量预测输出保留数值、空值与原始顺序。"""
     result = OpenModelPredictOut(
         model=OpenModelInfoOut(code="existing", version=1),
         predictions=[7.5, None, 0],
@@ -115,6 +120,7 @@ def test_numeric_and_missing_predictions_retain_batch_order() -> None:
 
 
 def test_public_error_payload_keeps_field_details() -> None:
+    """验证公开错误载荷保留字段级校验明细。"""
     common = {
         "code": 41423,
         "data": None,
@@ -134,6 +140,7 @@ def test_public_error_payload_keeps_field_details() -> None:
 def test_legacy_graph_can_pass_between_patch_transfer_and_run_snapshot() -> (
     None
 ):
+    """验证旧格式工作流图可无损往返更新、导入导出与快照校验。"""
     old = linear_graph().model_dump(mode="json")
     assert set(old) == {"format_version", "nodes", "edges"}
     patch = PipelineUpdateIn.model_validate({"graph": old})
@@ -149,6 +156,7 @@ def test_legacy_graph_can_pass_between_patch_transfer_and_run_snapshot() -> (
 
 
 def test_catalog_negotiation_never_changes_template_parameters() -> None:
+    """验证画布协议版本协商不影响算子基础输出字段。"""
     spec = registry.get("ledger_source").spec().model_dump()
     legacy = OperatorOut.model_validate(spec)
     catalog = CanvasOperatorOut.model_validate(spec)
@@ -161,6 +169,7 @@ def test_catalog_negotiation_never_changes_template_parameters() -> None:
 
 
 def test_transfer_warns_about_unnamed_time_series_shape() -> None:
+    """验证导出导入检查对未声明的时序观察列发出告警。"""
     graph = linear_graph()
     graph.node_by_id()["s"].config["columns"] = []
     stamped = PipelineGraph.model_validate(
@@ -189,6 +198,7 @@ def test_transfer_warns_about_unnamed_time_series_shape() -> None:
 def test_replayed_receipt_regains_hash_without_changing_old_client_wire() -> (
     None
 ):
+    """验证新协议可从旧版缓存响应补齐版本摘要与计算键。"""
     graph = linear_graph()
     record = PipelineOut(
         id=uuid.uuid4(),

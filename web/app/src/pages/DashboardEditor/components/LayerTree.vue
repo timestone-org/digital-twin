@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 图层树：把排版摊平表按缩进列成一张扁平清单，管多选、设计态显隐、
- * 重命名、层序与拖拽换父。眼睛只抛本地覆盖，不改文档的初始显隐。
- * ⚠ 行的 key 用节点 id：用索引的话，删掉中间一层会让其余行的展开态与选中态
- * 整体错位，而错位一眼看不出是错的。
+ * @fileoverview 图层树组件，展示节点层级结构并提供筛选、选择、重命名、显隐、锁定与拖拽重排入口。
  */
 import type { DashboardNodePayload } from '@dt/contracts'
 import type { DesignSize, GetModuleManifest } from '@dt/runtime'
@@ -46,7 +43,6 @@ const searchQuery = ref('')
 const renamingId = ref<string | null>(null)
 const renameDraft = ref('')
 const isCanvasDropHover = ref(false)
-// 输入法组合期（拼音选词）的回车只是确认候选词，值还没定稿
 let isComposing = false
 
 const isSearching = computed(() => searchQuery.value.trim() !== '')
@@ -65,10 +61,15 @@ const showCanvasRow = computed(() => {
   )
 })
 
+/** 选中画布根节点。 */
 function selectCanvas(): void {
   emit('select', null, false)
 }
 
+/**
+ * 处理节点拖到画布行上方的悬停状态。
+ * @param event 拖拽事件
+ */
 function onCanvasDragOver(event: DragEvent): void {
   if (!drag.canDropRoot(event)) {
     isCanvasDropHover.value = false
@@ -78,22 +79,27 @@ function onCanvasDragOver(event: DragEvent): void {
   isCanvasDropHover.value = true
 }
 
+/** 清除画布行的拖拽悬停状态。 */
 function onCanvasDragLeave(): void {
   isCanvasDropHover.value = false
 }
 
+/**
+ * 将拖拽节点移至画布根层级。
+ * @param event 拖拽事件
+ */
 function onCanvasDrop(event: DragEvent): void {
   isCanvasDropHover.value = false
   drag.onRootDrop(event)
 }
 
+/** 结束节点行拖拽并清除悬停状态。 */
 function onRowDragEnd(): void {
   isCanvasDropHover.value = false
   drag.onDragEnd()
 }
 
 const rows = computed(() => {
-  // 搜索时无视折叠态，否则藏在折叠容器里的匹配节点永远搜不到
   const base = layerRows(
     props.frames,
     props.nodes,
@@ -105,43 +111,74 @@ const rows = computed(() => {
     : base
 })
 
-/** 仅在自定义别名与类型名不同且未以「类型名 · 」开头时补次级类型标识。 */
+/**
+ * 判断节点行是否需要追加模块类型标识。
+ * @param row 图层行数据
+ */
 function showTypeSuffix(row: LayerRow): boolean {
   return (
     row.label !== row.typeLabel && !row.label.startsWith(`${row.typeLabel} · `)
   )
 }
 
+/**
+ * 判断指定节点是否处于选中状态。
+ * @param nodeId 节点标识
+ */
 function isSelected(nodeId: string): boolean {
   return props.selectedIds.includes(nodeId)
 }
 
+/**
+ * 切换指定容器节点的展开或折叠状态。
+ * @param nodeId 节点标识
+ */
 function toggleFold(nodeId: string): void {
   const next = new Set(collapsed.value)
   if (!next.delete(nodeId)) next.add(nodeId)
   collapsed.value = next
 }
 
+/**
+ * 选中指定节点并支持组合键多选。
+ * @param nodeId 节点标识
+ * @param event 鼠标事件
+ */
 function onSelect(nodeId: string, event: MouseEvent): void {
   emit('select', nodeId, event.shiftKey || event.metaKey || event.ctrlKey)
 }
 
+/**
+ * 更新输入法组合输入状态。
+ * @param value 是否处于组合输入中
+ */
 function setComposing(value: boolean): void {
   isComposing = value
 }
 
+/**
+ * 进入指定节点的重命名编辑态。
+ * @param row 图层行数据
+ */
 function startRename(row: LayerRow): void {
   renamingId.value = row.id
   renameDraft.value = row.label
 }
 
+/**
+ * 提交节点重命名结果。
+ * @param nodeId 节点标识
+ */
 function commitRename(nodeId: string): void {
   if (renamingId.value !== nodeId || isComposing) return
   renamingId.value = null
   emit('rename', nodeId, renameDraft.value)
 }
 
-/** 组合期的 Esc 是「取消候选词」，放行给输入法。 */
+/**
+ * 处理重命名输入框的键盘取消操作。
+ * @param event 键盘事件
+ */
 function onRenameKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.isComposing || isComposing) return
   event.preventDefault()
@@ -248,7 +285,6 @@ function onRenameKeydown(event: KeyboardEvent): void {
             >
               {{ row.label }}
             </span>
-            <!-- 仅自定义别名时用本地化类型名补足辨识，避免满屏截断的英文 moduleType -->
             <span
               v-if="showTypeSuffix(row)"
               class="dt-layer__type"
@@ -350,7 +386,6 @@ function onRenameKeydown(event: KeyboardEvent): void {
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   cursor: pointer;
-  // 12px 的行内字号：整行是密集工具面板，不走控件档位
   font-size: 12px;
 
   &:hover {
@@ -379,9 +414,6 @@ function onRenameKeydown(event: KeyboardEvent): void {
   }
 }
 
-// 折叠键：16px 的裸图标键，无背景、无边框。
-// ⚠ 左栏只有 15rem，用控件档位（sm = 32px 见方）摆五个键就把名字挤没了，
-// 那正是「看不出这一行是什么模块」的原因——行内动作键走 DtButton 的 xs 档。
 .dt-layer__fold {
   display: inline-flex;
   flex: none;
@@ -399,11 +431,9 @@ function onRenameKeydown(event: KeyboardEvent): void {
 
 .dt-layer__act {
   flex: none;
-  // 静息态藏起来，一行不被按钮占满；键盘走焦点时要现身，否则 Tab 到的是看不见的键
   opacity: 0;
   transition: opacity 0.15s ease;
 
-  // 已隐藏的节点：这个键是当前状态的唯一提示，不能跟着藏
   &--pinned {
     opacity: 1;
   }
@@ -415,15 +445,11 @@ function onRenameKeydown(event: KeyboardEvent): void {
   opacity: 1;
 }
 
-// ⚠ 名字按自身宽度起算（不是 flex-1 的 0 基准）：否则类型名先占满原宽，
-//   中文名被挤到一两个字
 .dt-layer__name {
   flex: 1 1 auto;
   min-width: 2em;
 }
 
-// 类型名让位给节点名：先被压缩，压到没有为止。
-// ⚠ 收缩比要拉得极大：按比例分摊时名字哪怕只分到零点几像素，也会被省略号截掉一个字
 .dt-layer__type {
   flex: 0 10000 auto;
   min-width: 0;

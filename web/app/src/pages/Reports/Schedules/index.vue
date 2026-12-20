@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 定时生成规则与真实运行开关。 */
+/** @fileoverview 报告定时生成规则管理与运行状态页面。 */
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
@@ -37,6 +37,7 @@ import {
   validateScheduleFields,
 } from './scripts/scheduleForm'
 
+// 定时规则表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '规则名称', card: 'title' },
   { key: 'template', label: '报告模板' },
@@ -80,29 +81,29 @@ const templates = ref<ReportTemplateSummary[]>([])
 const error = ref('')
 const busyIds = ref<string[]>([])
 const confirm = useConfirm()
-const CREATE_LABEL = '新建规则'
+const CREATE_LABEL = '新建规则' // 新建规则按钮文案
 const options = computed(() =>
   templates.value
     .filter((row) => row.is_enabled)
     .map((row) => ({ value: row.id, label: row.name })),
 )
-/** 新建时选中的模板；规则的周期跟着它走。 */
+/** 新建规则时选中的报告模板。 */
 const pickedTemplate = computed(() =>
   templates.value.find((row) => row.id === templateId.value),
 )
 /**
- * 规则生成的是哪个模板。
- * @param id 模板 id
+ * 根据模板标识查找模板显示名称。
+ * @param id 模板标识
  */
 function templateName(id: string): string {
   return templates.value.find((row) => row.id === id)?.name ?? '—'
 }
-// ⚠ 三条各取各的：运行开关那一条还要解析 API 连接，会单独失败，不能连累模板目录
 onMounted(() => {
   void list.reload()
   void loadRuntime()
   void loadTemplates()
 })
+/** 加载定时生成服务开关与业务时区配置。 */
 async function loadRuntime(): Promise<void> {
   try {
     const settings = await api.reportRuntime()
@@ -112,6 +113,7 @@ async function loadRuntime(): Promise<void> {
     error.value = describeError(caught)
   }
 }
+/** 加载可供规则选用的报告模板目录。 */
 async function loadTemplates(): Promise<void> {
   loadingTemplates.value = true
   templateError.value = ''
@@ -144,6 +146,10 @@ const timeHint = computed(() =>
       )
     : '',
 )
+/**
+ * 登记新建或导入的模板并在具备权限时打开建规则弹窗。
+ * @param template 新建或导入得到的模板摘要
+ */
 function selectCreated(template: ReportTemplateSummary): void {
   templates.value = [
     template,
@@ -154,6 +160,7 @@ function selectCreated(template: ReportTemplateSummary): void {
   importDialog.value = false
   if (canSchedule.value && template.is_enabled) openCreate()
 }
+/** 校验表单并创建定时生成规则。 */
 async function create(): Promise<void> {
   const template = templates.value.find((row) => row.id === templateId.value)
   if (isCreating.value || !template?.is_enabled || !ready.value) return
@@ -170,7 +177,6 @@ async function create(): Promise<void> {
       is_enabled: true,
     })
     isOpen.value = false
-    // 建成了才清空：失败后关窗再开要留着刚填的，省得重填
     name.value = ''
     templateId.value = ''
     delay.value = '24'
@@ -181,25 +187,42 @@ async function create(): Promise<void> {
     isCreating.value = false
   }
 }
+/** 重置错误状态并打开新建规则弹窗。 */
 function openCreate(): void {
   createError.value = ''
   fieldErrors.value = emptyScheduleErrors()
   isOpen.value = true
 }
+/**
+ * 打开指定定时规则的编辑弹窗。
+ * @param row 目标定时规则
+ */
 function openEdit(row: ReportSchedule): void {
   if (busyIds.value.includes(row.id)) return
   editing.value = row
   isEditOpen.value = true
 }
+/**
+ * 标记规则进入处理中状态，若已在处理则返回 false。
+ * @param id 规则标识
+ */
 function beginAction(id: string): boolean {
   if (busyIds.value.includes(id)) return false
   busyIds.value = [...busyIds.value, id]
   error.value = ''
   return true
 }
+/**
+ * 解除指定规则的处理中状态标记。
+ * @param id 规则标识
+ */
 function finishAction(id: string): void {
   busyIds.value = busyIds.value.filter((busyId) => busyId !== id)
 }
+/**
+ * 切换指定定时规则的启用状态。
+ * @param row 目标定时规则
+ */
 async function toggle(row: ReportSchedule): Promise<void> {
   if (!beginAction(row.id)) return
   try {
@@ -217,6 +240,10 @@ async function toggle(row: ReportSchedule): Promise<void> {
     finishAction(row.id)
   }
 }
+/**
+ * 确认后删除指定定时规则并刷新列表。
+ * @param id 规则标识
+ */
 async function remove(id: string): Promise<void> {
   if (!beginAction(id)) return
   try {

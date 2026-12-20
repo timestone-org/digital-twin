@@ -1,10 +1,4 @@
-"""模型供应商面打真库：建、列、改、删、分配用途、内部目录。
-
-守的是这一族最要紧的四件事：密钥**只以密文落库**且出参一个字都不回；
-还被用途指着的供应商删不掉（放行的话消费方静默退回环境变量那一档）；
-分配时用途、模型与种类要对齐（嵌入用途不许指对话模型）；内部目录只认服务级
-密钥、解开的密钥只在那一条端点上出现。
-"""
+"""验证模型供应商管理、密钥加密存储、用途分配与内部目录接口契约。"""
 
 from dataclasses import replace
 from typing import Any
@@ -22,27 +16,28 @@ from lib.crypto import SecretCipher
 
 pytestmark = pytest.mark.requires_postgres
 
-PROVIDERS = "/api/v1/platform/llm-providers"
-KINDS = "/api/v1/platform/llm-provider-kinds"
-PURPOSES = "/api/v1/platform/llm-purposes"
-CATALOG = "/internal/v1/platform/llm-catalog"
-SECRET = "llm-provider-secret-0123456789abcdef"
-HTTP_CREATED = 201
-HTTP_NO_CONTENT = 204
-HTTP_BAD_REQUEST = 400
-HTTP_UNAUTHORIZED = 401
-HTTP_FORBIDDEN = 403
-HTTP_NOT_FOUND = 404
-HTTP_CONFLICT = 409
-HTTP_UNAVAILABLE = 503
+PROVIDERS = "/api/v1/platform/llm-providers"  # 供应商管理接口前缀
+KINDS = "/api/v1/platform/llm-provider-kinds"  # 供应商类型目录接口前缀
+PURPOSES = "/api/v1/platform/llm-purposes"  # 模型用途接口前缀
+CATALOG = "/internal/v1/platform/llm-catalog"  # 内部模型目录接口路径
+SECRET = "llm-provider-secret-0123456789abcdef"  # 测试用加密主密钥
+HTTP_CREATED = 201  # 创建成功状态码
+HTTP_NO_CONTENT = 204  # 无内容状态码
+HTTP_BAD_REQUEST = 400  # 错误请求状态码
+HTTP_UNAUTHORIZED = 401  # 未认证状态码
+HTTP_FORBIDDEN = 403  # 无权限状态码
+HTTP_NOT_FOUND = 404  # 未找到状态码
+HTTP_CONFLICT = 409  # 资源冲突状态码
+HTTP_UNAVAILABLE = 503  # 服务不可用状态码
 
 
 def data_of(response: httpx.Response) -> Any:
-    """取信封里的 data。"""
+    """提取响应信封中的 data 字段。Args: response。"""
     return response.json()["data"]
 
 
 def _body(name: str = "百炼", **overrides: object) -> dict[str, object]:
+    """构造供应商创建请求体样本。Args: name, overrides。"""
     base: dict[str, object] = {
         "name": name,
         "base_url": "https://endpoint/compatible-mode/v1/",
@@ -62,10 +57,7 @@ def _body(name: str = "百炼", **overrides: object) -> dict[str, object]:
 
 @pytest.fixture
 def llm_context(app_context: AppContext) -> AppContext:
-    """把加解密器装进容器：根 conftest 那份配置没配加密密钥。
-
-    Args: app_context。
-    """
+    """为测试容器注入加密器与测试密钥配置。Args: app_context。"""
     application = app_context.app
     container = application.state.catalog_container
     application.state.catalog_container = replace(
@@ -79,6 +71,7 @@ def llm_context(app_context: AppContext) -> AppContext:
 
 
 async def _create(client: httpx.AsyncClient, **overrides: object) -> Any:
+    """调用接口创建测试供应商并返回响应数据。Args: client, overrides。"""
     response = await client.post(PROVIDERS, json=_body(**overrides))
     assert response.status_code == HTTP_CREATED, response.text
     return data_of(response)
@@ -87,10 +80,10 @@ async def _create(client: httpx.AsyncClient, **overrides: object) -> Any:
 async def test_the_key_is_stored_encrypted_and_never_returned(
     llm_context: AppContext,
 ) -> None:
+    """验证 API 密钥密文落库且对外响应不返回明文。Args: llm_context。"""
     created = await _create(llm_context.client)
     assert created["api_key_hint"] == "…1234"
     assert "api_key" not in created
-    # 端点尾巴的斜杠要吃掉，否则拼出来的路径里是两个斜杠
     assert created["base_url"] == "https://endpoint/compatible-mode/v1"
     row = (await llm_context.session.execute(select(LlmProvider))).scalar_one()
     assert "sk-very-secret" not in row.api_key_enc
@@ -102,6 +95,7 @@ async def test_the_key_is_stored_encrypted_and_never_returned(
 async def test_creating_twice_with_the_same_name_conflicts(
     llm_context: AppContext,
 ) -> None:
+    """验证同名创建供应商返回 409 冲突。Args: llm_context。"""
     await _create(llm_context.client)
     response = await llm_context.client.post(PROVIDERS, json=_body())
     assert response.status_code == HTTP_CONFLICT
@@ -110,6 +104,7 @@ async def test_creating_twice_with_the_same_name_conflicts(
 async def test_the_idempotency_key_makes_the_create_replayable(
     llm_context: AppContext,
 ) -> None:
+    """验证相同幂等键重复创建返回同一供应商。Args: llm_context。"""
     headers = {"Idempotency-Key": "k-1"}
     first = await llm_context.client.post(
         PROVIDERS, json=_body(), headers=headers
@@ -125,6 +120,7 @@ async def test_the_idempotency_key_makes_the_create_replayable(
 async def test_updating_without_a_key_keeps_the_old_one(
     llm_context: AppContext,
 ) -> None:
+    """验证更新时省略密钥会保留原有密钥。Args: llm_context。"""
     created = await _create(llm_context.client)
     response = await llm_context.client.patch(
         f"{PROVIDERS}/{created['id']}",
@@ -138,6 +134,7 @@ async def test_updating_without_a_key_keeps_the_old_one(
 async def test_assigning_a_purpose_then_the_provider_cannot_be_deleted(
     llm_context: AppContext,
 ) -> None:
+    """验证被用途引用的供应商禁止删除。Args: llm_context。"""
     created = await _create(llm_context.client)
     assigned = await llm_context.client.put(
         f"{PURPOSES}/assistant.chat",
@@ -162,7 +159,7 @@ async def test_assigning_a_purpose_then_the_provider_cannot_be_deleted(
 async def test_dropping_an_assigned_model_is_refused(
     llm_context: AppContext,
 ) -> None:
-    # ⚠ 放过去的话界面上仍显示「已分配」，消费方却悄悄回落到环境变量那一档
+    """验证更新时移除已被分配的模型返回 409。Args: llm_context。"""
     created = await _create(llm_context.client)
     url = f"{PROVIDERS}/{created['id']}"
     await llm_context.client.put(
@@ -185,6 +182,7 @@ async def test_dropping_an_assigned_model_is_refused(
 async def test_an_assigned_vision_model_cannot_lose_vision(
     llm_context: AppContext,
 ) -> None:
+    """验证已分配视觉用途的模型禁止关闭视觉能力。Args: llm_context。"""
     created = await _create(llm_context.client)
     await llm_context.client.put(
         f"{PURPOSES}/assistant.vision",
@@ -204,6 +202,7 @@ async def test_an_assigned_vision_model_cannot_lose_vision(
 async def test_editing_models_that_keeps_assignments_valid_is_fine(
     llm_context: AppContext,
 ) -> None:
+    """验证保留已分配模型的更新请求可正常生效。Args: llm_context。"""
     created = await _create(llm_context.client)
     await llm_context.client.put(
         f"{PURPOSES}/assistant.chat",
@@ -219,8 +218,7 @@ async def test_editing_models_that_keeps_assignments_valid_is_fine(
 async def test_an_already_orphaned_assignment_does_not_lock_the_form(
     llm_context: AppContext,
 ) -> None:
-    # ⚠ 存量库里可能已有指空的分配；表单每次保存都整份带上模型清单，拦它就是
-    # 连换密钥、改名都存不进去
+    """验证既有孤立分配不阻塞供应商信息更新。Args: llm_context。"""
     created = await _create(llm_context.client)
     await llm_context.client.put(
         f"{PURPOSES}/assistant.chat",
@@ -257,6 +255,10 @@ async def test_an_already_orphaned_assignment_does_not_lock_the_form(
 async def test_a_mismatched_assignment_is_rejected(
     llm_context: AppContext, purpose: str, model: str, expected: int
 ) -> None:
+    """验证用途与模型不匹配或未知时被拒绝。
+
+    Args: llm_context, purpose, model, expected。
+    """
     created = await _create(llm_context.client)
     response = await llm_context.client.put(
         f"{PURPOSES}/{purpose}",
@@ -268,6 +270,7 @@ async def test_a_mismatched_assignment_is_rejected(
 async def test_a_vision_purpose_needs_a_vision_model(
     llm_context: AppContext,
 ) -> None:
+    """验证视觉用途拒绝非视觉模型。Args: llm_context。"""
     created = await _create(
         llm_context.client,
         models=[{"name": "blind", "kind": "chat", "has_vision": False}],
@@ -282,6 +285,7 @@ async def test_a_vision_purpose_needs_a_vision_model(
 async def test_the_purpose_list_covers_every_purpose_once(
     llm_context: AppContext,
 ) -> None:
+    """验证用途列表不重复且初始未分配供应商。Args: llm_context。"""
     listed = data_of(await llm_context.client.get(PURPOSES))
     codes = [one["purpose"] for one in listed]
     assert len(codes) == len(set(codes))
@@ -293,8 +297,10 @@ async def test_the_purpose_list_covers_every_purpose_once(
 async def test_a_rerank_purpose_reaches_the_catalog_with_its_dialect(
     llm_context: AppContext, settings: Any
 ) -> None:
-    """⚠ 方言随**供应商**下发而不是随模型：调用侧按它挑线形，缺了这一格
-    它只能按默认那一套打，而那多半是一条 404。"""
+    """验证重排用途连同供应商方言下发至内部目录。
+
+    Args: llm_context, settings。
+    """
     created = await _create(
         llm_context.client,
         name="重排那一路",
@@ -322,7 +328,7 @@ async def test_a_rerank_purpose_reaches_the_catalog_with_its_dialect(
 async def test_a_rerank_purpose_refuses_a_chat_model(
     llm_context: AppContext,
 ) -> None:
-    """⚠ 拿对话模型名去打重排端点是一条必然失败的调用。"""
+    """验证重排用途拒绝对话模型。Args: llm_context。"""
     created = await _create(llm_context.client)
     response = await llm_context.client.put(
         f"{PURPOSES}/knowledge.rerank",
@@ -334,6 +340,10 @@ async def test_a_rerank_purpose_refuses_a_chat_model(
 async def test_the_internal_catalog_carries_the_plain_key(
     llm_context: AppContext, settings: Any
 ) -> None:
+    """验证内部目录接口携带明文密钥与用途分配。
+
+    Args: llm_context, settings。
+    """
     created = await _create(llm_context.client)
     await llm_context.client.put(
         f"{PURPOSES}/knowledge.embedding",
@@ -359,6 +369,7 @@ async def test_the_internal_catalog_carries_the_plain_key(
 async def test_the_internal_catalog_refuses_without_the_service_key(
     llm_context: AppContext,
 ) -> None:
+    """验证缺少服务密钥时内部目录接口返回 401。Args: llm_context。"""
     response = await llm_context.client.get(CATALOG)
     assert response.status_code == HTTP_UNAUTHORIZED
 
@@ -366,6 +377,7 @@ async def test_the_internal_catalog_refuses_without_the_service_key(
 async def test_a_viewer_can_list_but_not_write(
     llm_context: AppContext, sign: SignHeaders
 ) -> None:
+    """验证只读权限可查询列表但禁止写入。Args: llm_context, sign。"""
     viewer = sign((LLM_VIEW,))
     listed = await llm_context.client.get(PROVIDERS, headers=viewer)
     assert listed.status_code == httpx.codes.OK
@@ -378,7 +390,10 @@ async def test_a_viewer_can_list_but_not_write(
 async def test_without_the_secret_the_face_is_absent_not_broken(
     app_context: AppContext, settings: Any
 ) -> None:
-    """没配加密密钥：对外端点如实 503，内部目录回空——不是 500。"""
+    """验证未配置加密密钥时写接口返回 503 且内部目录为空。
+
+    Args: app_context, settings。
+    """
     response = await app_context.client.post(PROVIDERS, json=_body())
     assert response.status_code == HTTP_UNAVAILABLE
     listed = await app_context.client.get(PROVIDERS)
@@ -392,7 +407,7 @@ async def test_without_the_secret_the_face_is_absent_not_broken(
 
 
 def _codex_body(**overrides: object) -> dict[str, object]:
-    """一路靠登录的供应商：没有端点与密钥。"""
+    """构造订阅登录形态供应商请求体样本。Args: overrides。"""
     base: dict[str, object] = {
         "name": "Codex",
         "kind": "codex_oauth",
@@ -406,6 +421,7 @@ def _codex_body(**overrides: object) -> dict[str, object]:
 async def test_a_login_based_provider_is_created_without_an_endpoint(
     llm_context: AppContext,
 ) -> None:
+    """验证订阅登录形态供应商无需端点即可创建。Args: llm_context。"""
     response = await llm_context.client.post(PROVIDERS, json=_codex_body())
     assert response.status_code == HTTP_CREATED, response.text
     created = data_of(response)
@@ -418,8 +434,7 @@ async def test_a_login_based_provider_is_created_without_an_endpoint(
 async def test_a_login_based_provider_cannot_be_probed(
     llm_context: AppContext,
 ) -> None:
-    """⚠ 没有端点就没得探：放行的话它会拿空地址打出去，
-    而报出来的是一条连不上的网络错。"""
+    """验证无端点供应商拒绝执行连通性探测。Args: llm_context。"""
     created = data_of(
         await llm_context.client.post(PROVIDERS, json=_codex_body())
     )
@@ -432,6 +447,7 @@ async def test_a_login_based_provider_cannot_be_probed(
 async def test_a_login_based_provider_serves_the_assistant(
     llm_context: AppContext,
 ) -> None:
+    """验证订阅登录形态供应商可分配给助手对话用途。Args: llm_context。"""
     created = data_of(
         await llm_context.client.post(PROVIDERS, json=_codex_body())
     )
@@ -445,8 +461,7 @@ async def test_a_login_based_provider_serves_the_assistant(
 async def test_a_login_based_provider_serves_both_consumers(
     llm_context: AppContext,
 ) -> None:
-    """⚠ 两个消费方都接得了这一路（ADR-0041）。放行一个接不了的消费方等于
-    「分配写得进去、那一侧却永远沿用环境变量那一档」，而界面上显示配好了。"""
+    """验证订阅登录形态供应商支持助手与知识库双消费方。Args: llm_context。"""
     created = data_of(
         await llm_context.client.post(PROVIDERS, json=_codex_body())
     )
@@ -461,8 +476,7 @@ async def test_a_login_based_provider_serves_both_consumers(
 async def test_a_login_based_provider_is_refused_for_embeddings(
     llm_context: AppContext,
 ) -> None:
-    """⚠ 这一路打的不是 embeddings 端点：分配上去的话，每一次嵌入都撞一条
-    必然失败的调用，而界面上显示配好了。"""
+    """验证订阅登录形态供应商拒绝分配嵌入用途。Args: llm_context。"""
     created = data_of(
         await llm_context.client.post(PROVIDERS, json=_codex_body())
     )
@@ -476,8 +490,7 @@ async def test_a_login_based_provider_is_refused_for_embeddings(
 async def test_an_update_that_breaks_the_shape_is_rejected(
     llm_context: AppContext,
 ) -> None:
-    """⚠ 按改完的样子判：只传 models 的那一次也能让一路 Codex 上多出一个
-    没有任何一侧读得到的嵌入模型。"""
+    """验证破坏供应商形态约束的模型更新被拒绝。Args: llm_context。"""
     created = data_of(
         await llm_context.client.post(PROVIDERS, json=_codex_body())
     )
@@ -491,6 +504,7 @@ async def test_an_update_that_breaks_the_shape_is_rejected(
 async def test_the_internal_catalog_carries_the_kind_and_options(
     llm_context: AppContext, settings: Any
 ) -> None:
+    """验证内部目录包含供应商类型与扩展选项。Args: llm_context, settings。"""
     await llm_context.client.post(PROVIDERS, json=_codex_body())
     body = data_of(
         await llm_context.client.get(
@@ -509,8 +523,7 @@ async def test_the_internal_catalog_carries_the_kind_and_options(
 async def test_the_kind_catalog_describes_what_to_configure(
     llm_context: AppContext,
 ) -> None:
-    """⚠ 前端按它渲染表单：这一份与后端校验漂开的表现是「表单里填了、
-    保存时 422」，而那句话指不回是哪一格多余。"""
+    """验证供应商类型目录返回完整表单配置元数据。Args: llm_context。"""
     listed = data_of(await llm_context.client.get(KINDS))
     by_code = {one["code"]: one for one in listed}
     assert by_code["openai_compat"]["is_endpoint_required"] is True
@@ -525,14 +538,12 @@ async def test_the_kind_catalog_describes_what_to_configure(
 async def test_the_kind_catalog_lists_the_rerank_dialects(
     llm_context: AppContext,
 ) -> None:
-    """⚠ 方言清单由后端下发而不是前端写死：漂开的表现是界面上选得中一个
-    调用侧根本没装的线形，而那要到第一次检索才看得见。"""
+    """验证类型目录按类型返回支持的重排方言清单。Args: llm_context。"""
     listed = data_of(await llm_context.client.get(KINDS))
     by_code = {one["code"]: one for one in listed}
     dialects = by_code["openai_compat"]["rerank_dialects"]
     assert [one["code"] for one in dialects] == ["jina", "dashscope"]
     assert all(one["label"] for one in dialects)
-    # ⚠ 订阅那一路打不出重排端点，故它一套线形都不该摆
     assert by_code["codex_oauth"]["rerank_dialects"] == []
     assert "rerank" in by_code["openai_compat"]["model_kinds"]
     assert "rerank" not in by_code["codex_oauth"]["model_kinds"]
@@ -541,6 +552,10 @@ async def test_the_kind_catalog_lists_the_rerank_dialects(
 async def test_mineru_assignment_delivers_parse_options_to_internal_catalog(
     llm_context: AppContext, settings: Any
 ) -> None:
+    """验证 MinerU 解析用途将选项与密钥下发至内部目录。
+
+    Args: llm_context, settings。
+    """
     options = {"lang": "ch", "table_enabled": True, "formula_enabled": False}
     provider = await _create(
         llm_context.client,
@@ -571,6 +586,10 @@ async def test_mineru_assignment_delivers_parse_options_to_internal_catalog(
 async def test_model_effort_round_trips_and_legacy_updates_preserve_it(
     llm_context: AppContext, settings: Any
 ) -> None:
+    """验证推理档位字段可往返读写且旧格式更新予以保留。
+
+    Args: llm_context, settings。
+    """
     model = {"name": "qa-chat", "kind": "chat"}
     field = "knowledge_reasoning_effort"
     saved = await _create(

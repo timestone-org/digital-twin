@@ -1,11 +1,4 @@
-"""二分类概率侧的算料：阈值网格，以及 ROC / PR / 校准三条曲线上的点。
-
-⚠ 曲线由**后端**算：前端手上只有截断过的散点，拿它现算出来的曲线与同一屏的
-指标卡对不上账，同屏两个数打架比没有这张图更坏
-（docs/MODELING_RESULT_VIEW_DESIGN.md §13.3）。
-⚠ 分母为 0 的量一律给 `None` 不给 0：AUC=0 读起来是「比瞎猜还差」，而实际是
-「测试集里缺了一整类，这个数没有定义」。
-"""
+"""二分类概率评估曲线与阈值网格计算。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -14,51 +7,41 @@ from typing import Any
 from platform_server.apps.modeling.operators.evalstats import even_sample
 from platform_server.apps.modeling.operators.reporting import MAX_ITEMS
 
-# 阈值网格取多少档。⚠ 曲线与网格都走 `breakdown`，`items` 在 `reporting.py`
-# 那一侧按 MAX_ITEMS 截断；ROC 还要在网格前面多摆一个「全判负类」的锚点，
-# 故取 MAX_ITEMS − 1，多算的那一截才不会被无声截掉（规格 §13.3）
-GRID_POINTS = MAX_ITEMS - 1
-# 校准曲线切几个等宽箱
-CALIBRATION_BINS = 10
-# 箱里不足这么多行就画空心：十来行上的实际正类率抖得读不出校准
-SPARSE_BIN_ROWS = 10
-# 多于这个类目数就没有「正类概率」这回事
-BINARY_CLASSES = 2
-# 多分类为什么没有那四样。⚠ 与下面那句分开写：四种「没有」不许合并成一句
-# （规格 §2-P5），两者要用户做的事不同——这一句要用户改建模口径
-MULTICLASS_NOTE = (
+GRID_POINTS = MAX_ITEMS - 1  # 阈值网格最大档数
+CALIBRATION_BINS = 10  # 校准曲线等宽分箱数
+SPARSE_BIN_ROWS = 10  # 校准分箱稀疏判定阈值
+BINARY_CLASSES = 2  # 二分类类别数
+MULTICLASS_NOTE = (  # 多分类缺少概率评估曲线的说明
     "多分类不产概率列，ROC / PR / 校准曲线与阈值网格都要二分类。"
     "下面四个指标是单一阈值上的一张切片"
 )
-# 没有概率列为什么没有那四样。这一句要用户换上游算子或重跑
-NO_PROBABILITY_NOTE = (
+NO_PROBABILITY_NOTE = (  # 缺少概率列时的说明
     "这份打分结果里没有可用的每行正类概率（y_proba 缺失、为空、超出 0~1，"
     "或缺少可确认的模型类目信息），"
     "ROC / PR / 校准曲线与阈值网格都画不出来。"
     "下面四个指标是单一阈值上的一张切片"
 )
-# 缺了一整类时那两个数为什么是空的
-ONE_SIDED_NOTE = (
+ONE_SIDED_NOTE = (  # 测试集仅含单一类别时的说明
     "测试集里只有一类（或正类一次都没出现），AUC 与 AP 都无定义，"
     "ROC 与 PR 曲线也画不出来"
 )
-# 两个总量各自怎么算出来的
-PROBABILITY_NOTE = (
+PROBABILITY_NOTE = (  # 概率汇总指标口径说明
     "AUC = 全部不同概率值上按梯形法算的 ROC 下面积，0.5 等于瞎猜；"
     "AP = Σ（召回增量 × 该点精确率）"
 )
-ROC_NOTE = "横轴假正率、纵轴真正率；对角线是随机基准"
+ROC_NOTE = "横轴假正率、纵轴真正率；对角线是随机基准"  # ROC 曲线说明
+# PR 曲线说明
 PR_NOTE = "横轴召回率、纵轴精确率；基线是正类占比，类不平衡时它比 ROC 诚实"
-CALIBRATION_NOTE = (
+CALIBRATION_NOTE = (  # 校准曲线说明
     "横轴平均预测概率、纵轴实际正类率；对角线是完美校准，"
     "箱里不足十行的点画空心，别照它下结论"
 )
-GRID_NOTE = (
+GRID_NOTE = (  # 阈值网格说明
     "每个阈值上的 TP / FP / TN / FN 与 F1；"
     "竖线按判成正类的最低概率反推；没有判正类时标出全判负类档，"
     "与这一份指标卡切在同一刀上"
 )
-_ZERO = 0.0
+_ZERO = 0.0  # 零值判据
 
 
 @dataclass(frozen=True)
@@ -75,11 +58,7 @@ class ThresholdCount:
 
 @dataclass(frozen=True)
 class Curves:
-    """一份二分类打分结果的概率侧：阈值网格与它上面的三个总量。
-
-    ⚠ `auc` 与 `average_precision` 在**全部**不同的概率值上算，`grid` 只是同一
-    条曲线上抽出来画的那几十档：数与图同源，同一屏上两处才不会打架。
-    """
+    """二分类概率评估的阈值网格与汇总指标。"""
 
     grid: tuple[ThresholdCount, ...]
     positives: int
@@ -92,12 +71,7 @@ class Curves:
 def threshold_counts(
     probabilities: Sequence[float], actual_positive: Sequence[bool]
 ) -> tuple[ThresholdCount, ...]:
-    """每一个不同的概率值当阈值时的四格计数，按阈值从高到低。
-
-    ⚠ 判据是 `>=`，与建模算子把概率折成硬标签的那一处同向：反向的话同一个阈值
-    在两处数出的正类数不同，而这两个数会并排摆在同一屏上。
-    Args: probabilities, actual_positive。
-    """
+    """按降序概率阈值统计四格混淆计数。Args: probabilities, actual_positive。"""
     ranked = sorted(
         zip(probabilities, actual_positive, strict=True),
         key=lambda pair: -pair[0],
@@ -129,11 +103,9 @@ def curves_of(
     limit: int = GRID_POINTS,
     keep: float | None = None,
 ) -> Curves:
-    """阈值网格、AUC、AP 与正类占比。
+    """计算阈值网格、AUC、AP 与正类占比。
 
-    ⚠ 只有一类时 AUC 与 AP 双双给 `None`：全是正类时 AP 在数学上等于 1，而那是
-    「没有负类可分辨」不是「分得完美」，印出来必被读成后者。
-    Args: probabilities, actual_positive, limit, keep 打分那一档的阈值。
+    Args: probabilities, actual_positive, limit, keep。
     """
     full = threshold_counts(probabilities, actual_positive)
     positives = sum(1 for flag in actual_positive if flag)
@@ -161,13 +133,7 @@ def curves_of(
 def _sampled(
     full: Sequence[ThresholdCount], limit: int, keep: float | None
 ) -> tuple[ThresholdCount, ...]:
-    """等距抽这么多档，并把打分那一档强行留在网格里。
-
-    ⚠ 抽样会把打分那一档抽掉：真链路上 160 个不同概率抽 59 档，滑杆只好停在最近
-    的一档上，于是同一屏摆出两张四格不同的混淆矩阵（规格 §13.3）。挤掉离它最近
-    的那一档来腾位置：档数不变，等距也只错开一格。
-    Args: full, limit, keep。
-    """
+    """等距抽取阈值档位并保留指定阈值。Args: full, limit, keep。"""
     picked = even_sample(tuple(full), limit)
     if keep is None or not picked:
         return picked
@@ -183,12 +149,7 @@ def _sampled(
 
 
 def roc_items(curves: Curves) -> list[dict[str, Any]]:
-    """ROC 曲线上的点：(假正率, 真正率)。第一个点是「全判负类」那一头。
-
-    ⚠ 缺了一整类就一个点都不给：假正率或真正率的分母是 0，硬画会得到一条从原点
-    直冲到 (1,1) 的假对角线，读起来像「这个模型正好等于瞎猜」。
-    Args: curves。
-    """
+    """生成 ROC 曲线点集。Args: curves。"""
     if curves.positives == 0 or curves.negatives == 0:
         return []
     made: list[dict[str, Any]] = [
@@ -217,14 +178,7 @@ def roc_items(curves: Curves) -> list[dict[str, Any]]:
 
 
 def pr_items(curves: Curves) -> list[dict[str, Any]]:
-    """PR 曲线上的点：(召回率, 精确率)，左端是召回最小的那一头。
-
-    ⚠ 一行都没判成正类时精确率无定义，那个点给 `None` 不给 0——0 会被读成
-    「判成正类的全错了」。
-    ⚠ 一个负类都没有时整条不给：那时假正数恒为 0、精确率恒为 1，画出来是一条
-    贴着顶边的直线，读起来像「这个模型一个都没判错」。
-    Args: curves。
-    """
+    """生成 PR 曲线点集。Args: curves。"""
     if curves.positives == 0 or curves.negatives == 0:
         return []
     made: list[dict[str, Any]] = []
@@ -246,12 +200,7 @@ def pr_items(curves: Curves) -> list[dict[str, Any]]:
 
 
 def grid_items(curves: Curves) -> list[dict[str, Any]]:
-    """阈值网格：每个阈值上的四格计数与 F1。
-
-    ⚠ 前端拖动阈值时查这张表、不拿截断过的散点重算：重算出来的曲线与同屏的
-    指标卡对不上账，比没有这张图更坏（规格 §13.3）。
-    Args: curves。
-    """
+    """生成阈值网格的四格计数与 F1 数据项。Args: curves。"""
     return [
         {
             "name": (
@@ -275,10 +224,8 @@ def calibration_items(
     actual_positive: Sequence[bool],
     bins: int = CALIBRATION_BINS,
 ) -> list[dict[str, Any]]:
-    """校准曲线：等宽箱里的平均预测概率对实际正类率，外加每箱行数。
+    """生成等宽分箱校准曲线数据项。
 
-    ⚠ 空箱不列：补一个 0 会在图上画出一段「预测得挺高却一个正类都没有」的假
-    塌陷，而那一档实际上一行数据都没有。
     Args: probabilities, actual_positive, bins。
     """
     seats = max(1, min(bins, MAX_ITEMS))
@@ -320,12 +267,7 @@ def _auc_of(
 
 
 def _average_precision(grid: Sequence[ThresholdCount], positives: int) -> float:
-    """AP = Σ（召回增量 × 该点精确率）。
-
-    ⚠ 不是 PR 曲线下的梯形面积：召回跳变处的梯形会把精确率插值成实际取不到的
-    值，AP 一路偏高。
-    Args: grid, positives。
-    """
+    """按召回增量加权精确率计算 AP。Args: grid, positives。"""
     area = _ZERO
     last_recall = _ZERO
     for count in grid:
@@ -338,11 +280,7 @@ def _average_precision(grid: Sequence[ThresholdCount], positives: int) -> float:
 
 
 def _f1_of(count: ThresholdCount) -> float | None:
-    """一个阈值上的 F1；精确率、召回率无定义或双零时给 `None`。
-
-    ⚠ 与 `evaluate._harmonic` 同源：全判负类或 `P = R = 0` 时无定义，不给 0。
-    Args: count。
-    """
+    """计算单个阈值处的 F1 分值，无定义时返回空。Args: count。"""
     predicted = count.true_positive + count.false_positive
     actual = count.true_positive + count.false_negative
     if predicted == 0 or actual == 0:

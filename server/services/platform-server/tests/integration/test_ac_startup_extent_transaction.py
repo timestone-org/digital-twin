@@ -32,6 +32,10 @@ async def test_extent_reads_leave_the_database_available(
     monkeypatch: pytest.MonkeyPatch,
     is_rebuilding: bool,
 ) -> None:
+    """验证查询范围与发起重建读取外部数据时不占用数据库事务。
+
+    Args: app_context, ac_source, monkeypatch, is_rebuilding。
+    """
     room = await bound_room(app_context.session, "范围相位")
     path = f"{PREFIX}/rooms/{room}/startup-batches"
     with observe_read(monkeypatch, ac_source, "fetch_all") as counts:
@@ -57,7 +61,10 @@ async def test_batch_catalog_can_skip_ems_extent(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """只读已算批次时不访问 EMS，也不伪造原始数据范围。"""
+    """验证只读已算批次时跳过外部数据范围查询并返回空范围字段。
+
+    Args: app_context, ac_source, monkeypatch。
+    """
     room = await bound_room(app_context.session, "已算批次")
     path = f"{PREFIX}/rooms/{room}/startup-batches"
     with observe_read(monkeypatch, ac_source, "fetch_all") as counts:
@@ -75,6 +82,10 @@ async def test_changed_sources_cannot_queue_a_rebuild_for_the_previous_range(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证读取范围期间数据源变更会拒绝重建且不创建批次。
+
+    Args: app_context, ac_source, monkeypatch。
+    """
     room = await bound_room(app_context.session, "在途换源")
     unit = await app_context.session.scalar(
         select(AcUnit.id).where(AcUnit.room_id == room)
@@ -82,6 +93,7 @@ async def test_changed_sources_cannot_queue_a_rebuild_for_the_previous_range(
     path = f"{PREFIX}/rooms/{room}/startup-batches"
 
     async def rebind() -> None:
+        """在读取期间将空调数据源改绑到其他源表。"""
         saved = await app_context.client.put(
             f"{PREFIX}/ac-units/{unit}/data-bindings/raw_minute",
             json={"source_object": "KTStartData_K02"},
@@ -96,6 +108,10 @@ async def test_changed_sources_cannot_queue_a_rebuild_for_the_previous_range(
 
 
 async def _mixed_room(session: AsyncSession) -> uuid.UUID:
+    """创建包含共享源、缺失源与未绑定成员的测试房间。
+
+    Args: session。
+    """
     room = await bound_room(session, "逐台检查")
     for serial, source in (
         ("QA02", "KTStartData_K01"),
@@ -124,10 +140,18 @@ async def test_partial_ranges_identify_each_member_and_read_shared_source_once(
     monkeypatch: pytest.MonkeyPatch,
     is_unavailable: bool,
 ) -> None:
+    """验证成员检查状态准确识别各类情形且共享源表仅查询一次。
+
+    Args: app_context, monkeypatch, is_unavailable。
+    """
     room = await _mixed_room(app_context.session)
     calls: list[str] = []
 
     async def extent(_self: AcSourceReader, source: str) -> SourceExtent | None:
+        """按源表返回预设范围、空历史或模拟不可用错误。
+
+        Args: _self, source。
+        """
         calls.append(source)
         if source == "KTStartData_K03":
             if is_unavailable:

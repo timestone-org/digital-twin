@@ -6,13 +6,16 @@ import PermissionCard from '@/pages/Profile/components/PermissionCard.vue'
 
 enableAutoUnmount(afterEach)
 
+// 权限统计卡片测试样本
 const STATS = [
   { key: 'total', label: '生效权限', value: 3 },
   { key: 'role', label: '角色权限', value: 2 },
   { key: 'direct', label: '单独授予', value: 2 },
 ]
 
+/** 验证个人资料权限卡片的去重、来源标注与空态提示。 */
 describe('PermissionCard', () => {
+  /** 验证重叠权限码仅展示一次并标明双重来源。 */
   it('同时属于角色与单独授予的权限码只展示一次，并标注双重来源', () => {
     const wrapper = mount(PermissionCard, {
       props: {
@@ -35,6 +38,7 @@ describe('PermissionCard', () => {
     expect(tags[2]?.attributes('data-source')).toBe('direct')
   })
 
+  /** 验证无任何权限码时展示空态提示。 */
   it('无任何权限码时给出空态提示', () => {
     const wrapper = mount(PermissionCard, {
       props: {

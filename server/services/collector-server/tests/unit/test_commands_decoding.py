@@ -1,8 +1,4 @@
-"""守命令总线传输面的解码：坏消息一律跳过，不许把消费循环带走。
-
-⚠ 一条毒消息让循环退出，表现是「这个副本再也不响应浏览与写值」，而它看
-起来完全正常（runtime-resilience §7）。
-"""
+"""验证命令总线传输层帧解码、取数超时不重发与应答清洗契约。"""
 
 import json
 from types import SimpleNamespace
@@ -14,7 +10,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 from collector_server.commands import RedisCommandTransport, _decode
 from lib.errors import DependencyUnavailable
 
-GOOD = json.dumps({"request_id": "req-1", "action": "browse"})
+GOOD = json.dumps({"request_id": "req-1", "action": "browse"})  # 合法帧样例
 
 
 @pytest.mark.parametrize(
@@ -23,10 +19,15 @@ GOOD = json.dumps({"request_id": "req-1", "action": "browse"})
     ids=["none", "not-text", "not-json", "not-object"],
 )
 def test_a_malformed_frame_decodes_to_nothing(raw: object) -> None:
+    """验证畸形帧解码结果为 None。
+
+    Args: raw。
+    """
     assert _decode(raw) is None
 
 
 def test_a_well_formed_frame_decodes_to_the_envelope() -> None:
+    """验证合法 JSON 对象帧正确解码为请求信封。"""
     assert _decode(GOOD) == {
         "request_id": "req-1",
         "action": "browse",
@@ -36,6 +37,10 @@ def test_a_well_formed_frame_decodes_to_the_envelope() -> None:
 async def test_command_take_does_not_send_again_after_losing_the_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证取数请求回执超时后不会重复发送命令。
+
+    Args: monkeypatch。
+    """
     transport = RedisCommandTransport(
         url="redis://127.0.0.1:1/0",
         lease=SimpleNamespace(key="test:lease", token="test-owner"),
@@ -58,7 +63,7 @@ async def test_command_take_does_not_send_again_after_losing_the_reply(
 async def test_reply_sanitizes_nonfinite_floats_and_surrogates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """应答载荷中的 NaN/Inf 降级为 null，孤立代理字符替换为 U+FFFD。"""
+    """验证应答清洗非有限浮点与孤立代理字符。Args: monkeypatch。"""
     transport = RedisCommandTransport(
         url="redis://127.0.0.1:1/0",
         lease=SimpleNamespace(key="test:lease", token="test-owner"),
@@ -68,13 +73,18 @@ async def test_reply_sanitizes_nonfinite_floats_and_surrogates(
     expiries: list[tuple[str, int]] = []
 
     class _FakePipeline:
+        """记录入队与过期调用的假管道。"""
+
         def lpush(self, key: str, body: str) -> None:
+            """记录入队键与报文内容。Args: key, body。"""
             pushed.append((key, body))
 
         def expire(self, key: str, ttl_s: int) -> None:
+            """记录键的过期时间。Args: key, ttl_s。"""
             expiries.append((key, ttl_s))
 
         async def execute(self) -> list[object]:
+            """返回模拟管道执行结果。"""
             return [1, True]
 
     monkeypatch.setattr(transport._client, "pipeline", _FakePipeline)

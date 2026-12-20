@@ -1,9 +1,4 @@
-/**
- * @fileoverview 西门子 S7 DB 块批量建点解析器（纯前端）：
- * 1) 解析 TIA Portal 导出的 DB 源码（STL/SCL）或 Excel/Tab 变量表，按西门子
- *    非优化 DB 对齐规则自动推算偏移量；
- * 2) 按起始字节与步长快速生成连续偏移点位阵列。
- */
+/** @fileoverview 西门子 S7 DB 块变量表解析与连续偏移点位阵列生成。 */
 import type { CollectDataType } from '@dt/contracts'
 import { suggestCode } from './browseTree'
 import {
@@ -14,8 +9,9 @@ import {
   type S7ValueKind,
 } from './s7Address'
 
+/** 批量建点预览行草稿。 */
 export interface S7BatchDraft {
-  /** 行标识，确保 v-for 键稳定且不依赖索引。 */
+  /** 候选行唯一标识。 */
   readonly id: string
   readonly address: string
   readonly classic: string
@@ -26,16 +22,19 @@ export interface S7BatchDraft {
   readonly s7Kind: string
 }
 
+/** DB 源码或变量表解析结果。 */
 export interface S7DbParseResult {
   readonly rows: S7BatchDraft[]
   readonly skippedLines: number
   readonly error: string | null
 }
 
+// SCL 变量声明行匹配模式
 const SCL_LINE =
   /^"?([^":;\t]+?)"?\s*:\s*([A-Za-z0-9_]+(?:\s*\[\s*\d+\s*\])?)\s*(?::=[^;/]+)?\s*;?(?:\s*\/\/\s*(.*))?$/
-const EXPLICIT_OFFSET = /^(\d+)(?:\.([0-7]))?$/
-const STRING_DECL = /^(?:string|char)\s*\[\s*(\d+)\s*\]$/i
+const EXPLICIT_OFFSET = /^(\d+)(?:\.([0-7]))?$/ // 显式字节/位偏移匹配模式
+const STRING_DECL = /^(?:string|char)\s*\[\s*(\d+)\s*\]$/i // 字符串声明匹配模式
+// DB 源码中应忽略的模板关键字
 const BOILERPLATE_EXACT = new Set([
   '',
   'VAR',
@@ -46,8 +45,10 @@ const BOILERPLATE_EXACT = new Set([
   'BEGIN',
   'END_DATA_BLOCK',
 ])
+// DB 源码中应忽略的行前缀
 const BOILERPLATE_PREFIXES = ['//', '(*', '{', 'DATA_BLOCK', 'TITLE', 'VERSION']
 
+/** 已解析的 S7 变量类型元信息。 */
 interface ResolvedType {
   readonly kind: S7ValueKind
   readonly strLength: number | null
@@ -56,6 +57,7 @@ interface ResolvedType {
   readonly alignEven: boolean
 }
 
+/** 单行解析出的原始变量定义。 */
 interface ParsedLine {
   readonly rawName: string
   readonly resolved: ResolvedType
@@ -66,12 +68,14 @@ interface ParsedLine {
   readonly comment: string
 }
 
+/** 偏移量对齐推算游标。 */
 interface AlignCursor {
   byte: number
   bit: number
   inBoolPack: boolean
 }
 
+// S7 类型别名与宽度映射表
 const TYPE_ALIASES: Readonly<Record<string, ResolvedType>> = {
   bool: {
     kind: 'bool',
@@ -222,6 +226,10 @@ const TYPE_ALIASES: Readonly<Record<string, ResolvedType>> = {
   },
 }
 
+/**
+ * 将原始 S7 类型声明解析为标准类型元信息。
+ * @param raw 原始类型文本
+ */
 function resolveType(raw: string): ResolvedType | null {
   const cleaned = raw.trim().toLowerCase()
   const direct = TYPE_ALIASES[cleaned]
@@ -240,6 +248,10 @@ function resolveType(raw: string): ResolvedType | null {
   }
 }
 
+/**
+ * 判断该行是否为应忽略的 DB 模板行或注释行。
+ * @param line 去除首尾空白后的单行文本
+ */
 function isBoilerplateLine(line: string): boolean {
   const upper = line.toUpperCase()
   return (
@@ -248,6 +260,12 @@ function isBoilerplateLine(line: string): boolean {
   )
 }
 
+/**
+ * 按显式偏移放置变量并推进对齐游标。
+ * @param cursor 当前对齐游标
+ * @param resolved 变量类型元信息
+ * @param explicit 显式指定的偏移位置
+ */
 function placeWithExplicit(
   cursor: AlignCursor,
   resolved: ResolvedType,
@@ -267,6 +285,11 @@ function placeWithExplicit(
   return { byteOffset, bitOffset }
 }
 
+/**
+ * 按对齐规则推算变量偏移并推进对齐游标。
+ * @param cursor 当前对齐游标
+ * @param resolved 变量类型元信息
+ */
 function placeByAlignment(
   cursor: AlignCursor,
   resolved: ResolvedType,
@@ -295,11 +318,23 @@ function placeByAlignment(
   return { byteOffset, bitOffset: null }
 }
 
+/**
+ * 获取规范 S7 地址对应的经典记法标签。
+ * @param address 规范 S7 寻址串
+ */
 function classicLabelOf(address: string): string {
   const checked = checkS7Address(address)
   return checked.parsed !== null ? classicS7Label(checked.parsed) : address
 }
 
+/**
+ * 将解析后的 DB 变量记录构建为点位草稿行。
+ * @param dbNumber DB 块编号
+ * @param parsed 解析后的变量定义
+ * @param placement 计算得到的偏移位置
+ * @param rowIndex 行序号
+ * @param romanize 可选的中文转拼音函数
+ */
 function buildSourceDraft(
   dbNumber: number,
   parsed: ParsedLine,
@@ -334,10 +369,10 @@ function buildSourceDraft(
 }
 
 /**
- * 解析粘贴的 TIA Portal DB 源码或制表符/逗号分隔的变量表。
- * @param dbNumber DB 块编号（1..65535）
- * @param text 原始文本
- * @param romanize 中文转拼音函数
+ * 解析粘贴的 DB 源码或制表符分隔的变量表文本。
+ * @param dbNumber DB 块编号
+ * @param text 原始源码或表格文本
+ * @param romanize 可选的中文转拼音函数
  */
 export function parseS7DbSource(
   dbNumber: number,
@@ -375,6 +410,10 @@ export function parseS7DbSource(
   return { rows, skippedLines, error: null }
 }
 
+/**
+ * 解析制表符分隔的单行变量定义。
+ * @param line 单行文本
+ */
 function parseTabLine(line: string): ParsedLine | null {
   const [rawName = '', rawType = '', third = '', fourth = ''] = line
     .split('\t')
@@ -395,6 +434,10 @@ function parseTabLine(line: string): ParsedLine | null {
   }
 }
 
+/**
+ * 解析单行 DB 变量定义。
+ * @param line 单行文本
+ */
 function parseOneLine(line: string): ParsedLine | null {
   if (line.includes('\t')) return parseTabLine(line)
   const scl = SCL_LINE.exec(line)
@@ -410,6 +453,7 @@ function parseOneLine(line: string): ParsedLine | null {
   }
 }
 
+/** 连续偏移批量生成参数。 */
 interface SeriesBatchConfig {
   area: S7Area
   dbNumber: number
@@ -422,6 +466,10 @@ interface SeriesBatchConfig {
   namePrefix: string
 }
 
+/**
+ * 校验连续偏移批量生成参数。
+ * @param config 批量生成配置
+ */
 function validateSeriesConfig(config: SeriesBatchConfig): string | null {
   if (config.count < 1 || config.count > 200)
     return '批量生成数量需在 1–200 之间'
@@ -432,6 +480,12 @@ function validateSeriesConfig(config: SeriesBatchConfig): string | null {
   return null
 }
 
+/**
+ * 计算连续偏移阵列中第 index 项的地址偏移。
+ * @param config 批量生成配置
+ * @param index 从零开始的序号
+ * @param step 字节步长
+ */
 function seriesPlacement(
   config: SeriesBatchConfig,
   index: number,
@@ -444,7 +498,10 @@ function seriesPlacement(
   return { byteOffset: config.startByte + index * step, bitOffset: null }
 }
 
-/** 连续偏移点位阵列生成器。@param config 批量生成配置 */
+/**
+ * 按起始偏移与步长生成连续点位草稿阵列。
+ * @param config 批量生成配置
+ */
 export function generateS7BatchDrafts(config: SeriesBatchConfig): {
   rows: S7BatchDraft[]
   error: string | null

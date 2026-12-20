@@ -1,4 +1,4 @@
-/** @fileoverview 运行态漫游的时间线、相机与可清理的交互监听。 */
+/** @fileoverview 运行态漫游的时间线推进、相机切换与交互监听管理。 */
 import {
   RoamTimeline,
   type TwinConfig,
@@ -10,20 +10,21 @@ import { ref, type ComputedRef } from 'vue'
 
 import { applyCameraPose, type SceneCore } from './sceneCore'
 
+/** 漫游运行器所需的场景与回调依赖。 */
 export interface RoamTourDeps {
-  /** 场景内核；WebGL 不可用时一直是 null。 */
+  /** 获取场景核心；不可用时为空。 */
   core: () => SceneCore | null
-  /** ⚠ 必须是 `normalizeTwinConfig` 的输出：这里按引用比对，就地改字段不重建轨迹。 */
+  /** 获取归一化后的孪生配置。 */
   config: () => TwinConfig
-  /** 模型包围盒对角线；剪裁面要罩得住星空那一层壳。 */
+  /** 获取模型参照跨度。 */
   span: () => number
-  /** 镜头到达的视点，包括没有列在手动选择器里的漫游站。 */
+  /** 镜头到达视点时触发。 */
   onViewpoint?: (id: string) => void
-  /** 非循环路线自然抵达末站后触发。 */
+  /** 非循环路线自然结束时触发。 */
   onComplete?: () => void
 }
 
-/** 一条漫游时间线与相机动作。 */
+/** 管理单条漫游路线的播放状态、时间线与相机位姿更新。 */
 export class RoamRunner {
   readonly playing = ref(false)
   readonly progress = ref({ segmentIndex: 0, percent: 0 })
@@ -32,6 +33,12 @@ export class RoamRunner {
   private idleTimer = 0
   private attached: SceneCore | null = null
 
+  /**
+   * 创建漫游运行器。
+   * @param deps 场景与回调依赖
+   * @param tour 漫游配置响应式引用
+   * @param segments 漫游路段响应式引用
+   */
   constructor(
     private readonly deps: RoamTourDeps,
     private readonly tour: ComputedRef<TwinRoamTour>,
@@ -40,7 +47,7 @@ export class RoamRunner {
     this.timeline = new RoamTimeline(segments.value, tour.value.loop)
   }
 
-  /** 装上轨道控制器的监听，并按配置决定开播还是等闲置。 */
+  /** 绑定场景交互监听并按配置启动自动播放或闲置计时。 */
   attach(): void {
     const core = this.deps.core()
     if (core === null || this.attached !== null) return
@@ -50,7 +57,7 @@ export class RoamRunner {
     else this.armIdleTimer()
   }
 
-  /** 卸载收口：计时器、监听与时间线一起停。 */
+  /** 停止漫游并释放计时器与交互监听。 */
   dispose(): void {
     this.clearIdleTimer()
     this.attached?.controls.removeEventListener('start', this.onUserInput)
@@ -59,6 +66,10 @@ export class RoamRunner {
     this.playing.value = false
   }
 
+  /**
+   * 按经过时长推进漫游并同步进度与播放状态。
+   * @param deltaMs 本帧经过的毫秒数
+   */
   advance(deltaMs: number): void {
     this.applyPose(this.timeline.advance(deltaMs))
     this.syncProgress()
@@ -67,6 +78,7 @@ export class RoamRunner {
     if (this.timeline.currentPhase === 'idle') this.deps.onComplete?.()
   }
 
+  /** 同步当前路段索引与完成百分比。 */
   private syncProgress(): void {
     const segmentIndex = this.timeline.segmentIndex
     const percent = this.timeline.segmentProgress
@@ -77,12 +89,16 @@ export class RoamRunner {
       this.progress.value = { segmentIndex, percent }
   }
 
+  /** 开始或恢复播放漫游。 */
   play(): void {
     this.timeline.play()
     this.playing.value = this.timeline.isPlaying
   }
 
-  /** 跨屏续播使用新屏的路线首站及上屏的播放状态。 */
+  /**
+   * 进入新画面时重置漫游并按需续播。
+   * @param playing 进入后是否继续播放
+   */
   enter(playing: boolean): void {
     this.clearIdleTimer()
     this.timeline.stop()
@@ -92,24 +108,32 @@ export class RoamRunner {
     } else this.playing.value = false
   }
 
+  /** 暂停漫游播放。 */
   pause(): void {
     this.timeline.pause()
     this.playing.value = false
   }
 
+  /** 切换漫游的播放与暂停状态。 */
   toggle(): void {
     if (this.timeline.isPlaying) this.pause()
     else this.play()
   }
 
-  /** 跳一站并立刻落位姿；`delta` 为正是下一站。 */
+  /**
+   * 跳转到相邻站点并立即应用相机位姿。
+   * @param delta 跳转方向，正数前往下一站
+   */
   step(delta: number): void {
     if (delta > 0) this.timeline.next()
     else this.timeline.prev()
     this.applyPose(this.timeline.pose())
   }
 
-  /** 换一条时间线：段时长与站点顺序都在里面，接着用旧的会按旧轨迹飞。 */
+  /**
+   * 使用新的路段序列重建漫游时间线。
+   * @param segments 新的漫游路段列表
+   */
   retime(segments: readonly TwinRoamSegment[]): void {
     const wasPlaying = this.timeline.isPlaying
     this.timeline = new RoamTimeline(segments, this.tour.value.loop)
@@ -118,6 +142,10 @@ export class RoamRunner {
     else if (this.attached !== null) this.armIdleTimer()
   }
 
+  /**
+   * 将位姿应用到相机并通知当前到达的视点。
+   * @param pose 待应用的相机位姿
+   */
   private applyPose(pose: TwinPose | null): void {
     const core = this.deps.core()
     if (core === null || pose === null) return
@@ -128,12 +156,13 @@ export class RoamRunner {
     this.deps.onViewpoint?.(from ? segment.fromId : segment.toId)
   }
 
+  /** 清除待触发的闲置自动播放计时器。 */
   private clearIdleTimer(): void {
     if (this.idleTimer !== 0) window.clearTimeout(this.idleTimer)
     this.idleTimer = 0
   }
 
-  /** 闲置到点自动开播；没开这一档就一个计时器都不留。 */
+  /** 按配置启动闲置自动播放计时器。 */
   private armIdleTimer(): void {
     this.clearIdleTimer()
     const tour = this.tour.value
@@ -145,8 +174,7 @@ export class RoamRunner {
     }, tour.idleAutoplayDelayMs)
   }
 
-  // ⚠ 立刻停播、不等这一段飞完：用户已经在手动看别处了，镜头还自己往前飞
-  // 会变成两个人抢方向盘
+  /** 响应用户手动操作，暂停漫游并重新计时闲置自动播放。 */
   readonly onUserInput = (): void => {
     this.pause()
     this.armIdleTimer()

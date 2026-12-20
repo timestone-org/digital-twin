@@ -1,4 +1,4 @@
-/** @fileoverview 报告轮询防竞态、只读原件拉取、不重复下载与真实错误透传。 */
+/** @fileoverview 验证最新报告轮询的防竞态、原件缓存复用与错误透传行为。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +17,10 @@ vi.mock('@/api/reports', () => ({
   previewReportFile: mocks.previewBytes,
 }))
 
+/**
+ * 构造测试用报告渲染记录。
+ * @param id 报告渲染记录标识
+ */
 function record(id: string): ReportRender {
   return {
     id,
@@ -41,6 +45,10 @@ const Harness = defineComponent({
     seconds: { type: Number, default: 0 },
     allowed: { type: Boolean, default: true },
   },
+  /**
+   * 绑定报告轮询组合式函数并渲染结果与错误。
+   * @param props 组件入参
+   */
   setup(props) {
     const state = useLatestReport(
       () => props.code,
@@ -61,7 +69,9 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
+/** 验证最新报告轮询与状态更新契约。 */
 describe('报告刷新', () => {
+  /** 验证旧模板的慢响应不会覆盖新模板报告。 */
   it('旧模板慢响应不能覆盖新模板报告', async () => {
     vi.useFakeTimers()
     let resolveOld: ((value: LatestReport) => void) | undefined
@@ -85,6 +95,7 @@ describe('报告刷新', () => {
     wrapper.unmount()
   })
 
+  /** 验证相同记录不重复拉取原件且卸载时清理轮询定时器。 */
   it('刷新相同成功记录不重复拉取只读原件，卸载清理轮询', async () => {
     vi.useFakeTimers()
     const clear = vi.spyOn(globalThis, 'clearInterval')
@@ -100,6 +111,7 @@ describe('报告刷新', () => {
     clear.mockRestore()
   })
 
+  /** 验证无权限时不发起请求且加载失败时保留原始错误信息。 */
   it('没有权限不读取报告，加载失败保留真实错误信息', async () => {
     const wrapper = mount(Harness, { props: { allowed: false } })
     await flushPromises()

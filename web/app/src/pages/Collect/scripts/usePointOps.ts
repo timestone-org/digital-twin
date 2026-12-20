@@ -1,15 +1,4 @@
-/**
- * @fileoverview 点位表上那几个写动作：建、改、删、下发写值、导出。
- *
- * 从面板里拆出来不是为了短，是因为这几件各自都有一条**不能省的口径**，
- * 混在渲染逻辑里迟早被人顺手改掉：
- * - 寻址串校验的 `unverified` 档必须如实提示，不许当成通过。
- * - 删点位被大屏绑着时会 409，确认文案要先把这件事说清。
- * - 写值失败**绝不自动重试**，幂等键由弹窗那次意图带过来。
- *
- * 每个动作都是模块级函数、显式收一个 `deps`：composable 只负责把 toast 与
- * confirm 取出来接上，这样动作本身在测试里不需要挂组件实例。
- */
+/** @fileoverview 提供点位的创建、更新、删除、写值与导出操作。 */
 import type {
   CollectAddressCheck,
   CollectPoint,
@@ -24,12 +13,14 @@ import { downloadCsv } from '@/utils/downloadJson'
 import { listAllPoints } from './listAllPoints'
 import { pointsToCsv } from './pointCsv'
 
+/** 点位写操作依赖集合。 */
 interface Deps {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
   sourceId: () => string
 }
 
+/** 点位写操作对外接口。 */
 export interface PointOps {
   create: (item: CollectPointItemInput) => Promise<boolean>
   update: (pointId: string, input: CollectPointUpdateInput) => Promise<boolean>
@@ -39,14 +30,14 @@ export interface PointOps {
     payload: { value: unknown; key: string },
   ) => Promise<boolean>
   exportCsv: (sourceCode: string) => Promise<void>
-  /** 取这个数据源下的全部点位。导出与冲突预检共用。 */
+  /** 读取当前数据源下的全部点位。 */
   fetchAll: () => Promise<CollectPoint[]>
 }
 
 /**
- * 校验结论如实说。
- * ⚠ `unverified` 不是「通过」：采集侧离线或超时都落这一档，静默当成通过会让
- * 一条根本读不到的寻址串看起来完全正常。
+ * 提示未经现场验证的寻址串校验结果。
+ * @param deps 操作依赖
+ * @param checks 寻址串校验结果列表
  */
 function warnUnverified(
   deps: Deps,
@@ -60,6 +51,11 @@ function warnUnverified(
   )
 }
 
+/**
+ * 创建新点位并提示校验结果。
+ * @param deps 操作依赖
+ * @param item 新建点位数据
+ */
 async function createPoint(
   deps: Deps,
   item: CollectPointItemInput,
@@ -78,6 +74,12 @@ async function createPoint(
   }
 }
 
+/**
+ * 更新指定点位并提示校验结果。
+ * @param deps 操作依赖
+ * @param pointId 点位 ID
+ * @param input 点位更新数据
+ */
 async function updatePoint(
   deps: Deps,
   pointId: string,
@@ -97,6 +99,11 @@ async function updatePoint(
   }
 }
 
+/**
+ * 经用户确认后删除指定点位。
+ * @param deps 操作依赖
+ * @param point 待删除点位
+ */
 async function removePoint(deps: Deps, point: CollectPoint): Promise<boolean> {
   const ok = await deps.confirm.ask({
     title: '删除点位',
@@ -117,7 +124,12 @@ async function removePoint(deps: Deps, point: CollectPoint): Promise<boolean> {
   }
 }
 
-/** 下发写值。⚠ 失败不自动重试——超时不代表没写成功。 */
+/**
+ * 向指定点位下发写值且失败不自动重试。
+ * @param deps 操作依赖
+ * @param point 目标点位
+ * @param payload 写入值与幂等键
+ */
 async function writeValue(
   deps: Deps,
   point: CollectPoint,
@@ -143,6 +155,11 @@ async function writeValue(
   }
 }
 
+/**
+ * 导出数据源全部点位为 CSV 文件。
+ * @param deps 操作依赖
+ * @param sourceCode 数据源编码
+ */
 async function exportPoints(deps: Deps, sourceCode: string): Promise<void> {
   try {
     const all = await listAllPoints(deps.sourceId())
@@ -154,8 +171,8 @@ async function exportPoints(deps: Deps, sourceCode: string): Promise<void> {
 }
 
 /**
- * 造一套点位写动作。
- * @param sourceId 取当前数据源 id
+ * 创建点位写操作集合。
+ * @param sourceId 获取当前数据源 ID
  */
 export function usePointOps(sourceId: () => string): PointOps {
   const deps: Deps = {

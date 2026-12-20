@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview OPC UA、只读 Modbus TCP 与 HTTP 数据源的配置表单。
- *
- * ⚠ 编码只在新建时定：它是数据源的身份，点位身份 `{source_id}:{code}` 与归档
- * 表的压缩段键都挂在它上面（docs/COLLECT_DESIGN.md §2）。
- * ⚠ 口令三态：不填=不动、填了=改成新的、勾「清空」=删掉。合成两态的话，
- * 每次改端点都会顺手把口令抹掉。
- * 协议由所在页面定死（每个协议一页），表单里只读展示。
- */
+/** @fileoverview 数据源新增与编辑配置表单弹窗，按协议展示连接与安全配置项。 */
 import { computed, ref, watch } from 'vue'
 import type {
   CollectReadMode,
@@ -73,13 +65,13 @@ const emit = defineEmits<{
   update: [input: CollectSourceUpdateInput]
 }>()
 
-/** 周期的取值范围。下限与后端 CHECK 约束同值，越界后端 422。 */
+// 周期取值范围
 const INTERVAL_RANGE: DtNumberRange = {
   min: COLLECT_MIN_INTERVAL_MS,
   step: 100,
 }
 
-/** 名称示例按协议给：HTTP 接口不是 PLC。 */
+// 各协议的名称占位示例
 const NAME_PLACEHOLDERS: Record<CollectProtocol, string> = {
   opcua: '如：1号生产线 PLC',
   modbus_tcp: '如：2号线 Modbus 网关',
@@ -140,7 +132,6 @@ const extraOptions = ref<Record<string, string>>({})
 
 const error = ref<string | null>(null)
 
-// ⚠ 这一屏十几个字段，误点一下遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [
     protocol,
@@ -175,6 +166,10 @@ watch(
 
 const duplicatedOptionKeys = ref<string[]>([])
 
+/**
+ * 根据目标数据源或当前协议重置表单状态。
+ * @param target 待编辑数据源，新建时为 null
+ */
 function reset(target: CollectSource | null): void {
   error.value = null
   duplicatedOptionKeys.value = []
@@ -240,7 +235,7 @@ const readModeValue = computed<string>({
   },
 })
 
-/** 表单此刻的取值，交给纯函数去校验与组装请求体。 */
+/** 汇总当前表单字段值为提交载荷结构。 */
 function values(): SourceFormValues {
   return {
     protocol: protocol.value,
@@ -263,6 +258,7 @@ function values(): SourceFormValues {
   }
 }
 
+/** 返回与当前端点及指纹匹配的已确认服务端证书内容。 */
 function certificateForCurrentEndpoint(): string | undefined {
   const trusted = confirmedCertificate.value
   if (
@@ -273,6 +269,7 @@ function certificateForCurrentEndpoint(): string | undefined {
   return undefined
 }
 
+/** 确认当前发现的服务端证书并提交表单。 */
 function confirmAndSave(): void {
   if (needsIdentity.value || saving.value) return
   const certificate = preview.value
@@ -289,6 +286,7 @@ function confirmAndSave(): void {
   submit()
 }
 
+/** 校验表单并触发创建或更新事件。 */
 function submit(): void {
   if (
     saving.value ||

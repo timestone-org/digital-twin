@@ -1,7 +1,6 @@
-"""公式面的三条端点：函数目录、校验、试算。
+"""公式端点集成测试。
 
-⚠ 校验与试算用 **200 + `is_ok=false`** 报公式错误。编辑器里「公式还没写完」是
-正常状态，用 HTTP 错误回答会让前端把它当成故障（docs/DATASET_DESIGN.md §6.1）。
+验证函数目录、公式校验与公式试算端点的业务响应、输入边界及权限控制。
 """
 
 from typing import Any
@@ -20,32 +19,32 @@ from platform_server.apps.dataset.catalog import DATASET_MANAGE, DATASET_VIEW
 
 pytestmark = pytest.mark.requires_postgres
 
-HTTP_OK = 200
-HTTP_FORBIDDEN = 403
-HTTP_NOT_FOUND = 404
-HTTP_INVALID = 400
-MAX_FORMULA_LENGTH = 2_000
+HTTP_OK = 200  # 成功状态码
+HTTP_FORBIDDEN = 403  # 权限不足状态码
+HTTP_NOT_FOUND = 404  # 资源不存在状态码
+HTTP_INVALID = 400  # 请求无效状态码
+MAX_FORMULA_LENGTH = 2_000  # 公式长度上限
 
 
 def functions_url(table_id: str) -> str:
-    """函数目录的地址。"""
+    """构造公式函数目录端点地址。Args: table_id。"""
     return f"{TABLES}/{table_id}/formula-functions"
 
 
 def validate_url(table_id: str) -> str:
-    """校验端点的地址。"""
+    """构造公式校验端点地址。Args: table_id。"""
     return f"{TABLES}/{table_id}/formula:validate"
 
 
 def preview_url(table_id: str) -> str:
-    """试算端点的地址。"""
+    """构造公式试算端点地址。Args: table_id。"""
     return f"{TABLES}/{table_id}/formula:preview"
 
 
 async def a_table_with_two_input_columns(
     client: httpx.AsyncClient,
 ) -> dict[str, Any]:
-    """建一张台账，带进水与出水两列人工录入。"""
+    """创建带进水与出水两列人工录入的台账。Args: client。"""
     table = await create_table(client)
     await create_column(client, table["id"], key="进水", name="进水量")
     await create_column(client, table["id"], key="出水", name="出水量")
@@ -55,7 +54,7 @@ async def a_table_with_two_input_columns(
 async def validate(
     client: httpx.AsyncClient, table_id: str, **body: Any
 ) -> dict[str, Any]:
-    """调一次校验端点并回它的 data。"""
+    """调用公式校验端点并返回响应数据。Args: client, table_id, body。"""
     response = await client.post(validate_url(table_id), json=body)
     assert response.status_code == HTTP_OK, response.text
     return data_of(response)
@@ -64,7 +63,7 @@ async def validate(
 async def preview(
     client: httpx.AsyncClient, table_id: str, **body: Any
 ) -> dict[str, Any]:
-    """调一次试算端点并回它的 data。"""
+    """调用公式试算端点并返回响应数据。Args: client, table_id, body。"""
     response = await client.post(preview_url(table_id), json=body)
     assert response.status_code == HTTP_OK, response.text
     return data_of(response)
@@ -73,6 +72,7 @@ async def preview(
 async def test_the_catalog_lists_functions_columns_and_tables(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证函数目录返回函数、当前列、其他台账与库公式清单。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
     other = await create_table(app_client, code="other", name="另一张")
 
@@ -81,14 +81,13 @@ async def test_the_catalog_lists_functions_columns_and_tables(
     assert {item["name"] for item in catalog["functions"]} >= {"SUM_ALL", "LN"}
     assert [item["key"] for item in catalog["columns"]] == ["进水", "出水"]
     assert [item["code"] for item in catalog["tables"]] == [other["code"]]
-    # 库公式的插入面板由 `P/formulas` 那一族喂，这里只列出启用中的标识；
-    # 空库是正常状态，不是错误（docs/DATASET_DESIGN.md §5.11）
     assert isinstance(catalog["library"], list)
 
 
 async def test_the_catalog_never_hand_writes_a_function_arity(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证函数目录返回准确的参数个数上下界。Args: app_client。"""
     table = await create_table(app_client)
 
     catalog = data_of(await app_client.get(functions_url(table["id"])))
@@ -98,13 +97,13 @@ async def test_the_catalog_never_hand_writes_a_function_arity(
         1,
         2,
     )
-    # 不限参数个数时给 null
     assert by_name["SUM"]["max_args"] is None
 
 
 async def test_the_catalog_ships_the_categories_and_the_rules(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证函数目录包含分类、规则、窗口单位与运算符说明。Args: app_client。"""
     table = await create_table(app_client)
 
     catalog = data_of(await app_client.get(functions_url(table["id"])))
@@ -118,6 +117,7 @@ async def test_the_catalog_ships_the_categories_and_the_rules(
 async def test_the_catalog_of_an_unknown_table_is_a_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询不存在台账的函数目录返回未找到。Args: app_client。"""
     response = await app_client.get(
         functions_url("3fa85f64-5717-4562-b3fc-2c963f66afa6")
     )
@@ -128,6 +128,7 @@ async def test_the_catalog_of_an_unknown_table_is_a_not_found(
 async def test_a_good_formula_comes_back_with_its_dependencies_and_reading(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证合法公式校验返回依赖清单与可读表达式。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await validate(
@@ -145,6 +146,7 @@ async def test_a_good_formula_comes_back_with_its_dependencies_and_reading(
 async def test_a_syntax_error_is_reported_inside_a_successful_response(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证语法错误通过成功响应体内的校验失败状态返回。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await validate(app_client, table["id"], formula="{进水} +")
@@ -157,6 +159,7 @@ async def test_a_syntax_error_is_reported_inside_a_successful_response(
 async def test_an_unknown_column_is_reported_the_same_way(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证引用不存在列时返回校验失败说明。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await validate(app_client, table["id"], formula="{没这列} + 1")
@@ -168,6 +171,7 @@ async def test_an_unknown_column_is_reported_the_same_way(
 async def test_an_unknown_table_code_is_reported_the_same_way(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证引用不存在台账编码时返回校验失败说明。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await validate(app_client, table["id"], formula="{nope.x} + 1")
@@ -179,7 +183,7 @@ async def test_an_unknown_table_code_is_reported_the_same_way(
 async def test_the_column_being_edited_may_reference_itself_by_key(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 新建那一列时它还不在库里，但它的 key 已经定下来了
+    """验证编辑中的列允许通过窗口函数引用自身键。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await validate(
@@ -195,7 +199,7 @@ async def test_the_column_being_edited_may_reference_itself_by_key(
 async def test_a_column_referencing_itself_in_the_same_row_is_a_cycle(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 自环不豁免，交互式校验也一样
+    """验证同行自引用会被校验为循环引用。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await validate(
@@ -209,6 +213,7 @@ async def test_a_column_referencing_itself_in_the_same_row_is_a_cycle(
 async def test_a_cycle_against_a_saved_column_is_reported(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证与已保存列形成循环依赖时会被拦截。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
     await create_column(
         app_client,
@@ -238,8 +243,10 @@ async def test_a_cycle_against_a_saved_column_is_reported(
 async def test_a_window_cycle_is_caught_by_the_interactive_check_too(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 交互式校验与保存时的整表试编译必须**同一套连边规则**，否则编辑器说
-    # 「没问题」而保存报错，用户没法判断信哪一个
+    """验证时间窗口函数形成的循环引用同样会被交互式校验捕获。
+
+    Args: app_client。
+    """
     table = await a_table_with_two_input_columns(app_client)
     await create_column(
         app_client,
@@ -272,7 +279,7 @@ async def test_a_window_cycle_is_caught_by_the_interactive_check_too(
 async def test_without_a_column_key_no_cycle_check_runs(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 不知道这条公式将来落在哪一列，就无从判断成不成环
+    """验证未提供列键时不执行循环依赖检测。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await validate(app_client, table["id"], formula="{进水} + 1")
@@ -283,7 +290,7 @@ async def test_without_a_column_key_no_cycle_check_runs(
 async def test_an_oversized_formula_is_rejected_at_the_boundary(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 长度上限是对 AST 递归栈的防守，不是省流量
+    """验证超长公式在请求边界被拒绝。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.post(
@@ -297,7 +304,7 @@ async def test_an_oversized_formula_is_rejected_at_the_boundary(
 async def test_a_trial_run_bounds_how_many_sample_values_it_accepts(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 有上限不是省流量：这是个无界字典入参
+    """验证试算请求限制示例值字典数量上限。Args: app_client。"""
     table = await create_table(app_client)
 
     response = await app_client.post(
@@ -314,6 +321,7 @@ async def test_a_trial_run_bounds_how_many_sample_values_it_accepts(
 async def test_a_trial_run_computes_from_the_values_it_is_given(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证试算按传入示例值返回正确计算结果。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await preview(
@@ -331,6 +339,7 @@ async def test_a_trial_run_computes_from_the_values_it_is_given(
 async def test_a_trial_run_names_the_column_that_made_the_answer_blank(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证减法试算缺值时返回缺失列且不建议改用求和。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await preview(
@@ -342,13 +351,13 @@ async def test_a_trial_run_names_the_column_that_made_the_answer_blank(
 
     assert result["value"] is None
     assert result["missing"] == ["出水"]
-    # ⚠ 减法上刻意不提议改用 SUM：那里的空才是正确答案
     assert result["should_suggest_sum"] is False
 
 
 async def test_a_pure_addition_offers_the_skip_missing_alternative(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证纯加法试算缺值时会提示可改用跳过空值的求和方式。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await preview(
@@ -365,7 +374,7 @@ async def test_a_pure_addition_offers_the_skip_missing_alternative(
 async def test_a_trial_run_says_which_history_it_could_not_read(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 本期不取历史，一律按空处理——不说出来就等于让人以为那些引用真的算了
+    """验证试算会明确列出未读取的历史引用表达式。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await preview(
@@ -386,6 +395,7 @@ async def test_a_trial_run_says_which_history_it_could_not_read(
 async def test_a_trial_run_reports_a_type_mismatch_without_failing_the_call(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证试算遇到类型不匹配时在响应体内返回错误说明。Args: app_client。"""
     table = await a_table_with_two_input_columns(app_client)
 
     result = await preview(
@@ -402,6 +412,7 @@ async def test_a_trial_run_reports_a_type_mismatch_without_failing_the_call(
 async def test_reading_the_catalog_needs_the_view_code(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证读取函数目录需要查看权限。Args: app_client, sign。"""
     table = await create_table(app_client)
 
     response = await app_client.get(
@@ -415,7 +426,10 @@ async def test_reading_the_catalog_needs_the_view_code(
 async def test_the_view_code_alone_cannot_validate_or_preview(
     app_client: httpx.AsyncClient, sign: SignHeaders, action: str
 ) -> None:
-    # 校验与试算归 manage：它们是配置公式这件事的一部分
+    """验证仅持有查看权限不能调用校验或试算端点。
+
+    Args: app_client, sign, action。
+    """
     table = await create_table(app_client)
 
     response = await app_client.post(

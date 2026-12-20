@@ -1,4 +1,4 @@
-"""内容写入先锁本库，再接触具体来源、文档或块。"""
+"""提供内容写入前的知识库级锁获取能力。"""
 
 import uuid
 
@@ -13,7 +13,7 @@ from knowledge_server.apps.knowledge.models import (
 
 
 async def base(session: AsyncSession, identity: uuid.UUID) -> None:
-    """与库内容修订使用同级行锁。Args: session, identity。"""
+    """获取指定知识库的写前协调锁。Args: session, identity。"""
     await session.execute(
         select(KnowledgeBase.id)
         .where(KnowledgeBase.id == identity)
@@ -22,7 +22,7 @@ async def base(session: AsyncSession, identity: uuid.UUID) -> None:
 
 
 async def document(session: AsyncSession, identity: uuid.UUID) -> None:
-    """按文档身份锁库，尚未锁文档行。Args: session, identity。"""
+    """按文档 ID 获取所属知识库的写前协调锁。Args: session, identity。"""
     await session.execute(
         select(KnowledgeBase.id)
         .join(KnowledgeDocument, KnowledgeDocument.base_id == KnowledgeBase.id)
@@ -32,7 +32,7 @@ async def document(session: AsyncSession, identity: uuid.UUID) -> None:
 
 
 async def source(session: AsyncSession, identity: uuid.UUID) -> None:
-    """按来源身份锁库，尚未锁来源行。Args: session, identity。"""
+    """按来源 ID 获取所属知识库的写前协调锁。Args: session, identity。"""
     await session.execute(
         select(KnowledgeBase.id)
         .join(KnowledgeSource, KnowledgeSource.base_id == KnowledgeBase.id)

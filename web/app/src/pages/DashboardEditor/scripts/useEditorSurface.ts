@@ -1,7 +1,4 @@
-/**
- * @fileoverview 画布与图层树的事件接线：把两个组件抛上来的操作翻成
- * `editorActions` / `editorArrange` 的调用。收在一处，页面模板只做绑定。
- */
+/** @fileoverview 将画布与图层树交互事件转换为编辑器状态变更与节点编排操作。 */
 import type { ModuleManifest } from '@dt/contracts'
 
 import type { DashboardEditor } from '@/composables/useDashboardEditor'
@@ -12,15 +9,17 @@ import * as doc from '@/features/dashboard/editorDoc'
 import type { EditorActions } from './editorActions'
 import type { ArrangeActions } from './editorArrange'
 
+/** 画布与图层树事件处理器依赖。 */
 export interface EditorSurfaceDeps {
   editor: DashboardEditor
   actions: EditorActions
   arrange: ArrangeActions
   getManifest: (moduleType: string) => ModuleManifest | undefined
-  /** 钉位撞单例时的提示出口。 */
+  /** 操作被约束拒绝时的提示回调。 */
   onRejected: (message: string) => void
 }
 
+/** 画布与图层树共用的交互事件处理接口。 */
 export interface EditorSurface {
   onSelect: (nodeId: string | null, additive: boolean) => void
   onMarquee: (ids: readonly string[], additive: boolean) => void
@@ -47,7 +46,10 @@ export interface EditorSurface {
   onBackward: (nodeId: string) => void
 }
 
-/** 画布抛上来的四个事件：选中、框选、批量几何、跨层拖放。 */
+/**
+ * 创建画布区域的选中、框选、批量几何与拖放事件处理器。
+ * @param deps 事件处理器依赖
+ */
 function canvasHandlers(
   deps: EditorSurfaceDeps,
 ): Pick<
@@ -74,7 +76,6 @@ function canvasHandlers(
       arrange.changeGeometryBatch(changes, isContinuous)
     },
     onDropNode: (nodeId, parentId, geometry) => {
-      // 换父与落位是同一笔：拆成两笔的话一次撤销只退一半，节点悬在旧层新位置
       editor.apply((nodes) =>
         doc.setGeometry(
           doc.moveNode(nodes, nodeId, parentId),
@@ -86,7 +87,10 @@ function canvasHandlers(
   }
 }
 
-/** 图层树与模块落位：新增、改名、换父、层序。 */
+/**
+ * 创建图层树与模块落位的新增、改名、锁定、换父及层序事件处理器。
+ * @param deps 事件处理器依赖
+ */
 function treeHandlers(
   deps: EditorSurfaceDeps,
 ): Pick<
@@ -181,6 +185,10 @@ function treeHandlers(
   }
 }
 
+/**
+ * 组合并返回画布与图层树的完整交互事件处理器集合。
+ * @param deps 事件处理器依赖
+ */
 export function createEditorSurface(deps: EditorSurfaceDeps): EditorSurface {
   return { ...canvasHandlers(deps), ...treeHandlers(deps) }
 }

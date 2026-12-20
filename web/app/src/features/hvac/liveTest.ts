@@ -1,10 +1,4 @@
-/**
- * @fileoverview 实时读数 → 推荐入参的换算，与「这份读数有多旧」的判定。
- *
- * ⚠ 全文最容易出错的一处：`ModelPredictReadings` 的字段是**可选**的，语义是
- * 「省略 = 缺测」；而 live-readings 给的是 `number | null`。把 null 原样塞进去
- * 会变成 JSON 的 `null`，和「没这个字段」不是一回事。
- */
+/** @fileoverview 实时读数到模型推荐入参的转换，以及读数陈旧度与提示判定。 */
 import type {
   AcModel,
   AcUnitLiveReading,
@@ -17,15 +11,9 @@ import type {
 
 import { formatSet } from './modelView'
 
-/**
- * 超过这么多分钟没有新行就算陈旧。
- * EMS 侧是秒级到分钟级的采集周期，5 分钟没有新行说明这台的采集出了问题，
- * 而不是正常抖动；它小于后端 15 分钟的回看窗——窗内有数据但已经很旧，
- * 正是最需要提醒的那种情况。
- */
-export const LIVE_STALE_MINUTES = 5
+export const LIVE_STALE_MINUTES = 5 // 读数判定为陈旧的分钟阈值
 
-/** 逐机读数的键序，与推荐入参逐一对应。 */
+// 逐机读数的固定键序
 export const LIVE_READING_KEYS = [
   'workshop_temp_avg',
   'workshop_humidity_avg',
@@ -53,7 +41,10 @@ export const LIVE_READING_KEYS = [
 /** 一台的读数草稿：预填实时值，清空 = 缺测。 */
 export type ReadingDraft = Record<string, AcUnitReadingValues>
 
-/** 一台的实时读数 → 推荐入参。⚠ null 的字段整个省略，不发 null 也不填 0。 */
+/**
+ * 单台机组的实时读数转换为推荐入参，缺测字段直接省略。
+ * @param values 单台机组的读数映射
+ */
 export function toPredictReadings(
   values: AcUnitReadingValues,
 ): ModelPredictReadings {
@@ -65,12 +56,18 @@ export function toPredictReadings(
   return out
 }
 
-/** 逐机全缺 = 这台没有任何可用读数。 */
+/**
+ * 判断读数对象是否至少包含一个有效测点。
+ * @param values 单台机组的读数映射
+ */
 export function hasAnyReading(values: AcUnitReadingValues): boolean {
   return LIVE_READING_KEYS.some((key) => values[key] != null)
 }
 
-/** 当前工况自动推荐与下发都需要房间温度或湿度实测。 */
+/**
+ * 判断机组是否具备可用于自动推荐或下发的房间温湿度实测。
+ * @param unit 单台机组的实时读数
+ */
 export function hasRoomCondition(unit: AcUnitLiveReading): boolean {
   return (
     unit.sampled_at !== null &&
@@ -80,8 +77,7 @@ export function hasRoomCondition(unit: AcUnitLiveReading): boolean {
 }
 
 /**
- * 草稿 → 推荐入参字典。
- * ⚠ 测点全省的那台**整台不进**字典：空对象与「没有这台」对模型是两回事。
+ * 将读数草稿字典转换为推荐入参字典，忽略没有任何有效测点的机组。
  * @param draft 逐台的读数草稿
  */
 export function toRecommendReadings(
@@ -94,10 +90,19 @@ export function toRecommendReadings(
   return out
 }
 
+/**
+ * 判断采样间隔是否落在上一分钟内。
+ * @param age 采样距今毫秒数
+ */
 function inPreviousMinute(age: number) {
   return age > 0 && age <= 60_000
 }
 
+/**
+ * 提取与原始读数不同的手动覆盖字段。
+ * @param reading 当前预测读数
+ * @param original 原始实时读数
+ */
 function manualOverrides(
   reading: ModelPredictReadings,
   original: AcUnitReadingValues,
@@ -110,7 +115,13 @@ function manualOverrides(
   return overrides
 }
 
-/** 为仍使用实测值的机组保留采样时间。 */
+/**
+ * 为仍使用实测值的机组保留采样时间。
+ * @param readings 推荐入参字典
+ * @param draft 当前读数草稿
+ * @param units 实时读数列表
+ * @param at 服务端取数时刻
+ */
 export function withSampleTimes(
   readings: Record<string, ModelPredictReadings>,
   draft: ReadingDraft,
@@ -132,7 +143,6 @@ export function withSampleTimes(
     }
     const age = Date.parse(at ?? '') - Date.parse(unit.sampled_at)
     if (inPreviousMinute(age)) continue
-    // 手动值没有采样时间，不能让同机未修改的过期读数随之进入试算。
     const overrides = manualOverrides(reading, unit.readings)
     if (Object.keys(overrides).length) timed[unit.serial] = overrides
     else delete timed[unit.serial]
@@ -140,7 +150,10 @@ export function withSampleTimes(
   return timed
 }
 
-/** 实时读数 → 可编辑草稿。 */
+/**
+ * 从实时读数列表构建可编辑草稿。
+ * @param units 实时读数列表
+ */
 export function draftFromUnits(
   units: readonly AcUnitLiveReading[],
 ): ReadingDraft {
@@ -150,9 +163,9 @@ export function draftFromUnits(
 }
 
 /**
- * 草稿与实时值不一样了吗——决定要不要打「已手动调整」的标。
+ * 判断草稿是否相对实时读数发生过手动调整。
  * @param draft 当前草稿
- * @param units 这一次取回来的实时读数
+ * @param units 实时读数列表
  */
 export function isDraftEdited(
   draft: Readonly<ReadingDraft>,
@@ -166,9 +179,9 @@ export function isDraftEdited(
 }
 
 /**
- * `as_of` 与 `sampled_at` 差多少分钟；`sampled_at` 为 null 返回 null。
+ * 计算取数时刻与采样时刻之间的分钟差。
  * @param asOf 服务端取数时刻
- * @param sampledAt 这台最后一行的时刻
+ * @param sampledAt 机组最后采样时刻
  */
 export function stalenessMinutes(
   asOf: string,
@@ -181,7 +194,11 @@ export function stalenessMinutes(
   return Math.max(0, (end - start) / 60000)
 }
 
-/** 这台的读数已经旧到要提醒了吗。 */
+/**
+ * 判断机组读数是否超过陈旧阈值。
+ * @param asOf 服务端取数时刻
+ * @param sampledAt 机组最后采样时刻
+ */
 export function isStaleReading(
   asOf: string,
   sampledAt: string | null,
@@ -190,7 +207,10 @@ export function isStaleReading(
   return minutes !== null && minutes > LIVE_STALE_MINUTES
 }
 
-/** 陈旧的台数与其中最旧的那台旧了多少分钟。 */
+/**
+ * 统计读数陈旧的机组数量及最长陈旧分钟数。
+ * @param readings 房间实时读数
+ */
 export function staleStats(readings: RoomLiveReadings | null): {
   count: number
   minutes: number
@@ -206,10 +226,9 @@ export function staleStats(readings: RoomLiveReadings | null): {
 }
 
 /**
- * 服务组合里没出现在推荐结果中的那些。
- * ⚠ 必须列出来：静默少几行 = 用户以为那些组合不存在。
+ * 找出模型服务组合中未出现在推荐结果里的组合键。
  * @param found 当前模型
- * @param result 这一次的推荐结果
+ * @param result 本次推荐结果
  */
 export function missingSetKeys(
   found: AcModel | null,
@@ -243,6 +262,7 @@ export interface LiveNoticeInput {
   allMissing: boolean
 }
 
+/** 单条状态提示规则。 */
 interface NoticeRule {
   id: string
   intent: DtIntent
@@ -250,10 +270,7 @@ interface NoticeRule {
   text: (input: LiveNoticeInput) => string
 }
 
-/**
- * ⚠ 三处「陈旧」都必须说出来：训练中显示上一次评估、推荐用上一次工件、
- * EMS 读数超过阈值——静默端上来的旧结论会被当成实时结论拿去开机。
- */
+// 顶部提示区规则表，按展示顺序排列
 const NOTICE_RULES: readonly NoticeRule[] = [
   {
     id: 'retraining',

@@ -1,29 +1,31 @@
-/**
- * @fileoverview 一条边画出来是什么样：贝塞尔路径、中点、以及末端箭头的朝向。
- *
- * 与连线规则分家——规则回答「能不能连」，这里只回答「连上之后长什么样」。
- */
+/** @fileoverview 画布连线的贝塞尔路径、中点坐标与末端箭头计算。 */
 import type { CanvasPoint } from './useCanvasViewport'
 
-/** 贝塞尔的水平控制点距离（画布像素）。 */
-const CURVE_TENSION = 60
+const CURVE_TENSION = 60 // 水平控制点最小距离（画布像素）
 
-/** 箭头三角的边长（画布像素）。 */
-const ARROW_SIZE = 7
+const ARROW_SIZE = 7 // 箭头三角形边长（画布像素）
 
-/** 一条已经算好两端坐标的边，交给 SVG 那一层去画。 */
+/** 待绘制连线的两端画布坐标。 */
 export interface DrawnEdge {
   id: string
   from: CanvasPoint
   to: CanvasPoint
 }
 
-/** 两端的水平控制点距离。拉得越远弯得越缓。 */
+/**
+ * 计算连线两端的水平控制点距离。
+ * @param from 起点坐标
+ * @param to 终点坐标
+ */
 function tensionOf(from: CanvasPoint, to: CanvasPoint): number {
   return Math.max(CURVE_TENSION, Math.abs(to.left - from.left) / 2)
 }
 
-/** 一条边的贝塞尔路径。两端都给画布坐标。 */
+/**
+ * 生成连线的三次贝塞尔路径。
+ * @param from 起点坐标
+ * @param to 终点坐标
+ */
 export function curveOf(from: CanvasPoint, to: CanvasPoint): string {
   const tension = tensionOf(from, to)
   return [
@@ -35,10 +37,9 @@ export function curveOf(from: CanvasPoint, to: CanvasPoint): string {
 }
 
 /**
- * 边的中点，删除按钮挂在这里。
- *
- * 两个控制点是从两端各自水平推出去同样一段，t=0.5 处那两项正好抵消，于是中点
- * 就落在两端的算术平均上——不必真去算三次贝塞尔。
+ * 计算连线中点坐标。
+ * @param from 起点坐标
+ * @param to 终点坐标
  */
 export function midOf(from: CanvasPoint, to: CanvasPoint): CanvasPoint {
   return {
@@ -48,8 +49,8 @@ export function midOf(from: CanvasPoint, to: CanvasPoint): CanvasPoint {
 }
 
 /**
- * 末端箭头的三角形。指向入口，方向取曲线在终点处的切线——那里的切线是水平的，
- * 所以箭头恒定朝右，不必逐条算角度。
+ * 生成指向终点入口的箭头路径。
+ * @param to 终点坐标
  */
 export function arrowOf(to: CanvasPoint): string {
   const tip = to.left

@@ -1,4 +1,4 @@
-"""模型对外调用的部署校验、账号配额与计算记录；见 ADR-0062。"""
+"""提供模型对外调用的部署校验、账号配额与计算记录能力；见 ADR-0062。"""
 
 import math
 import time
@@ -70,36 +70,31 @@ from platform_server.apps.modeling.services.sessions import Sessions
 
 _logger = get_logger("platform.modeling.open")
 
-# 请求体里那一格保留键：这一行的时刻。带时间特征的模型没它算不出来
-TIMESTAMP_KEY = "__ts__"
-# 账号与部署的配额窗口
-RATE_NAMESPACE = "open_model_account"
-RATE_WINDOW_S = 60
-# 成功那一次记进调用记录的状态码
-HTTP_OK = 200
-# 超出训练区间的告警种类
-OUT_OF_RANGE = "out_of_training_range"
+TIMESTAMP_KEY = "__ts__"  # 请求行时间戳保留键
+RATE_NAMESPACE = "open_model_account"  # 调用配额命名空间
+RATE_WINDOW_S = 60  # 调用配额统计窗口秒数
+HTTP_OK = 200  # 调用成功状态码
+OUT_OF_RANGE = "out_of_training_range"  # 超出训练区间告警类型
 
 
 @dataclass(frozen=True)
 class ResolvedCall:
-    """一次通过了鉴权的调用。"""
+    """封装已通过鉴权的模型部署调用上下文。"""
 
     deployment: ModelingDeployment
     version: ModelVersion
     user_id: uuid.UUID
-    #: 这次请求带了几行。记录里只留这个数，不留内容
+    #: 本次调用包含的输入行数
     row_count: int = 0
     external_operator_id: str | None = None
 
 
 @dataclass(frozen=True)
 class OpenModelDeps:
-    """对外面要的外部件。打成一包是因为形参上限是 5。"""
+    """封装对外预测服务所需的外部依赖。"""
 
     cache: Cache
-    #: ⚠ 调用记录要走**自己的**事务：请求那条在出错时会整个回滚，
-    #: 而「这次调用失败了」恰恰是最该留下来的那一条
+    #: 独立会话工厂
     sessions: Sessions
     inference: InferencePool
     store: ObjectStore | None = None
@@ -117,7 +112,7 @@ async def resolve_call(
     version = await model_version_crud.get(
         session, deployment.effective_version_id
     )
-    if version is None:  # pragma: no cover —— 外键是 RESTRICT
+    if version is None:  # pragma: no cover  # 外键是 RESTRICT
         raise DeploymentUnservable("这个模型服务钉的版本已不存在")
     if not version.servable:
         raise DeploymentUnservable(
@@ -150,13 +145,8 @@ async def predict_and_record(
     resolved: ResolvedCall,
     payload: OpenModelPredictIn,
 ) -> OpenModelPredictOut:
-    """算一批数，无论成败都记一条调用记录。
+    """执行批量预测并在无论成败时记录调用日志。
 
-    ⚠ 记录走**自己的**事务：请求那条在出错时会整个回滚，而「这次调用失败了」
-    恰恰是最该留下来的那一条。
-    ⚠ 鉴权与限流那几种失败**不记**：它们在 `resolve_call` 里就被拒了，还没
-    归到任何一个部署的账上；而记下来正好给了未授权的调用者一个撑爆这张表的
-    办法（防线 ⑬）。
     Args: deps, resolved, payload。
     """
     started = time.monotonic()
@@ -177,7 +167,7 @@ async def record_call(
     status: int,
     error_code: int | None,
 ) -> None:
-    """使用独立事务记录调用结果。
+    """记录对外模型调用的结果与耗时。
 
     Args: deps, resolved, started, status, error_code。
     """
@@ -199,7 +189,6 @@ async def record_call(
                 ),
             )
     except Exception as error:
-        # ⚠ 记不上不许把这次调用拖垮：数已经算出来了，记录只是给运维看的账
         _logger.warning(
             "modeling_call_log_failed",
             "对外调用记录没写上",
@@ -214,12 +203,7 @@ async def predict(
     resolved: ResolvedCall,
     payload: OpenModelPredictIn,
 ) -> OpenModelPredictOut:
-    """算一批数。
-
-    ⚠ 整批一次算完（`predict_many`），不逐行调：通道 B 逐行调等于逐行付一次
-    到 C 的往返。
-    Args: deps, resolved, payload。
-    """
+    """校验输入并执行模型批量预测。Args: deps, resolved, payload。"""
     if resolved.version.task == "rule_calculation":
         raise PredictRequestInvalid(
             "规则模型返回结构化结果，请通过 :calculate 接口调用"
@@ -259,10 +243,7 @@ async def predict(
 
 
 def _require_finite(predictions: list[float | None]) -> None:
-    """有限输入也可能算溢出；放行的话响应里是 null，记录却是成功。
-
-    Args: predictions。
-    """
+    """校验全部预测结果均为有限数值。Args: predictions。"""
     for index, value in enumerate(predictions):
         if value is not None and not math.isfinite(value):
             raise PredictRequestInvalid(
@@ -273,7 +254,7 @@ def _require_finite(predictions: list[float | None]) -> None:
 async def _artifact_identity(
     deps: OpenModelDeps, version: ModelVersion
 ) -> ArtifactIdentity | None:
-    """在短事务中读取不可变版本的制品引用。Args: deps, version。"""
+    """读取不可变模型版本对应的产物引用。Args: deps, version。"""
     if version.serving_channel != CHANNEL_BINARY:
         return None
     if deps.store is None:
@@ -293,10 +274,7 @@ async def _artifact_identity(
 
 
 def _entry_of(version: ModelVersion) -> list[dict[str, object]]:
-    """这个版本的入口契约，逐列。
-
-    Args: version。
-    """
+    """读取模型版本签名中的入口列定义。Args: version。"""
     return [
         as_dict(item)
         for item in as_list(dict(version.signature_json).get("inputs"))
@@ -310,11 +288,9 @@ def _as_args(
     *,
     is_text_allowed: bool,
 ) -> PredictionRow:
-    """把一行请求摆成「按序的实参 + 这一行的时刻」。
+    """将单行请求转换为按契约排序的参数列表与时间戳。
 
-    ⚠ 实参**按入口契约的顺序**取，不按请求里键的顺序：JSON 对象无序，
-    按请求顺序取就是把甲的值喂给乙，而结果看着完全正常（D5）。
-    Args: row, entry, index。
+    Args: row, entry, index, is_text_allowed。
     """
     args: list[PredictionValue] = []
     for column in entry:
@@ -333,10 +309,7 @@ def _as_args(
 
 
 def _as_bool(value: object, key: str, index: int) -> bool | None:
-    """布尔入口列只接受 None 或严格 bool，不把 0/1 或字符串折成布尔。
-
-    Args: value, key, index。
-    """
+    """校验并将单格输入解析为布尔值或空值。Args: value, key, index。"""
     if value is None:
         return None
     if not isinstance(value, bool):
@@ -345,11 +318,7 @@ def _as_bool(value: object, key: str, index: int) -> bool | None:
 
 
 def _as_number(value: object, key: str, index: int) -> float | None:
-    """一格值。空就是空，不是数就当场拒。
-
-    ⚠ 不做「字符串转数」：'1,234' 这类值转出来是别的数，而调用方不会发现。
-    Args: value, key, index。
-    """
+    """校验并将单格输入解析为有限浮点数或空值。Args: value, key, index。"""
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -366,10 +335,7 @@ def _as_number(value: object, key: str, index: int) -> float | None:
 
 
 def _row_moment(row: OpenModelRow, index: int) -> datetime | None:
-    """这一行的时刻。没给就是没有。
-
-    Args: row, index。
-    """
+    """解析单行请求中的可选带时区时间戳。Args: row, index。"""
     raw = row.get(TIMESTAMP_KEY)
     if raw is None:
         return None
@@ -393,13 +359,7 @@ def _row_moment(row: OpenModelRow, index: int) -> datetime | None:
 def _warnings_of(
     rows: list[OpenModelRow], version: ModelVersion
 ) -> list[OpenModelWarningOut]:
-    """逐行逐列看有没有超出训练区间。
-
-    ⚠ 只说「超了」，**不回区间的具体数值**：那是训练数据的分布，属于内部信息
-    （D8、防线 ⑩）。树模型尤其要说——它不外推，区间之外一律给边界值，
-    而那个数看着完全正常。
-    Args: rows, version。
-    """
+    """检查输入行是否超出训练区间并返回告警列表。Args: rows, version。"""
     found: list[OpenModelWarningOut] = []
     for index, row in enumerate(rows):
         for column in _entry_of(version):
@@ -418,10 +378,7 @@ def _warnings_of(
 
 
 def _is_outside(value: object, bounds: dict[str, object]) -> bool:
-    """这个值在不在训练区间内。区间缺失时一律当作「在」。
-
-    Args: value, bounds。
-    """
+    """判断数值是否超出指定区间边界。Args: value, bounds。"""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     low = bounds.get("min")
@@ -434,7 +391,7 @@ def _is_outside(value: object, bounds: dict[str, object]) -> bool:
 def public_signature(
     version: ModelVersion, *, code: str
 ) -> OpenModelSignatureOut:
-    """公开固定版本的签名并剥除训练统计。Args: version, code。"""
+    """返回剥离训练统计信息后的公开模型签名。Args: version, code。"""
     signature = dict(version.signature_json)
     signature.setdefault("data_period", None)
     signature["inputs"] = [

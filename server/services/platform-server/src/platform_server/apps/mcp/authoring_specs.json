@@ -869,14 +869,14 @@
                   "const": "ratio"
                 }
               ],
-              "description": "`diff` 是 `inputs[0]` 减去其余之和，`ratio` 是 `inputs[0] / inputs[1]`。"
+              "description": "运算方式。"
             },
             "inputs": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "参与运算的槽键，取同一节点内其它**非 computed** 的槽。\n⚠ 顺序对 `diff` / `ratio` 有意义，重排会改变结果。"
+              "description": "按顺序参与运算的同节点非计算槽键列表。"
             },
             "invalidWire": {
               "anyOf": [
@@ -889,7 +889,7 @@
                   }
                 }
               ],
-              "description": "含非字符串输入的旧规格，未经修改时原样写回。"
+              "description": "保留未修改的异常原始输入字段。"
             },
             "preservedWire": {
               "anyOf": [
@@ -902,7 +902,7 @@
                   }
                 }
               ],
-              "description": "未被编辑器使用的原始规格字段，未经修改时原样写回。"
+              "description": "保留未被编辑器使用的原始扩展字段。"
             },
             "precision": {
               "anyOf": [
@@ -913,7 +913,7 @@
                   "type": "number"
                 }
               ],
-              "description": "四舍五入到几位小数；缺省不动。"
+              "description": "四舍五入保留的小数位数。"
             }
           },
           "required": [
@@ -941,7 +941,7 @@
           "properties": {
             "nodeKey": {
               "type": "string",
-              "description": "点位身份 `{sourceId}:{pointCode}`。"
+              "description": "点位身份标识 `{sourceId}:{pointCode}`。"
             },
             "range": {
               "$ref": "#/$defs/HistoryTimeRange"
@@ -952,7 +952,7 @@
                   "type": "string"
                 }
               ],
-              "description": "桶宽，形如 `15m` / `1d`；缺席即按窗口长度自动选一档。"
+              "description": "聚合时间桶宽度。"
             },
             "aggregate": {
               "anyOf": [
@@ -972,7 +972,7 @@
                   "const": "count"
                 }
               ],
-              "description": "分桶的聚合档位；缺席即按服务端缺省。\n⚠ 档位不是装饰：温度看 `avg`、电量这类累积量看 `max`，拿平均去读一条累积\n曲线会画出一条压扁了的假线，而数值本身完全合法。"
+              "description": "分桶聚合方式。"
             },
             "timezone": {
               "anyOf": [
@@ -980,7 +980,7 @@
                   "type": "string"
                 }
               ],
-              "description": "日界对齐用的 IANA 时区串，形如 `Asia/Shanghai`；缺席即按服务端缺省。"
+              "description": "日界对齐使用的 IANA 时区名称。"
             }
           },
           "required": [
@@ -997,7 +997,7 @@
                   "type": "number"
                 }
               ],
-              "description": "左边界，UTC 毫秒，含。"
+              "description": "起始时间戳（UTC 毫秒，含）。"
             },
             "toMs": {
               "anyOf": [
@@ -1005,7 +1005,7 @@
                   "type": "number"
                 }
               ],
-              "description": "右边界，UTC 毫秒，含。"
+              "description": "结束时间戳（UTC 毫秒，含）。"
             },
             "lastWindow": {
               "anyOf": [
@@ -1013,7 +1013,7 @@
                   "type": "string"
                 }
               ],
-              "description": "相对窗 `1h` / `7d` 或自然日 `today`；与 `fromMs` 同时给时以 `fromMs` 为准。"
+              "description": "相对时间窗或自然日标识（与 fromMs 共存时以 fromMs 为准）。"
             },
             "limit": {
               "anyOf": [
@@ -1021,7 +1021,7 @@
                   "type": "number"
                 }
               ],
-              "description": "最多取多少个点，取最新的那批。"
+              "description": "返回的最新数据点数量上限。"
             }
           },
           "required": []
@@ -1031,7 +1031,7 @@
           "properties": {
             "datasetKey": {
               "type": "string",
-              "description": "台账列身份 `ds:{台账code}:{列key}`。"
+              "description": "台账列身份标识 `ds:{code}:{columnKey}`。"
             },
             "range": {
               "$ref": "#/$defs/HistoryTimeRange"
@@ -1042,7 +1042,7 @@
                   "type": "string"
                 }
               ],
-              "description": "`today` 的自然日时区；缺省按业务日界 Asia/Shanghai。"
+              "description": "自然日界解析使用的 IANA 时区名称。"
             }
           },
           "required": [
@@ -1067,7 +1067,7 @@
                   "type": "number"
                 }
               ],
-              "description": "乘数。"
+              "description": "乘数系数。"
             },
             "offset": {
               "anyOf": [
@@ -1078,7 +1078,7 @@
                   "type": "number"
                 }
               ],
-              "description": "加数，在乘数之后生效。"
+              "description": "缩放后的偏移加数。"
             },
             "round": {
               "anyOf": [
@@ -1089,7 +1089,7 @@
                   "type": "number"
                 }
               ],
-              "description": "四舍五入到几位小数。"
+              "description": "四舍五入保留的小数位数。"
             }
           },
           "required": []
@@ -1192,7 +1192,7 @@
                   "const": "low"
                 }
               ],
-              "description": "用哪一档压缩产物。\n⚠ 档位不编进 `asset:<uuid>` 引用串：那条语法在服务端、前端与删除时的反查里\n各有一份实现，塞进去要同时改三处，漏一处只表现为「取不到」（ADR-0022）。\n⚠ 选了一档不代表它已经压好；渲染侧取不到就**回落原件**，否则现场是一块\n永远转圈的黑屏。"
+              "description": "优先使用的压缩产物档位。"
             },
             "scale": {
               "type": "number"
@@ -1686,7 +1686,7 @@
             },
             "parentId": {
               "type": "string",
-              "description": "上级部件 id；空串 = 顶层。父件的详情弹窗里能逐级看到它的后代。\n⚠ `parts` 永远是**扁平数组**：它的文档序就是 `partValues` / `partFieldValues`\n的行号（见 `bindingRows.ts` 文件头）。层级只是这一个引用字段，换成嵌套结构\n会让存量大屏每一行绑定改喂另一个部件——读数照常刷新，界面上看不出来。\n⚠ 指到不存在的部件、指向自己、或沿上级走成环时都**原样留着**，由\n`collectTwinConfigIssues` 报出来；建树的那一支自己防环。"
+              "description": "上级部件标识；空串表示顶层部件。"
             },
             "nodes": {
               "type": "array",
@@ -1709,7 +1709,7 @@
                   "$ref": "#/$defs/TwinPartTint"
                 }
               ],
-              "description": "按实时值取色；null = 不取数，也不占绑定行。"
+              "description": "按实时值染色的规则；null 表示不参与染色。"
             },
             "effect": {
               "anyOf": [
@@ -1720,18 +1720,18 @@
                   "$ref": "#/$defs/TwinPartEffect"
                 }
               ],
-              "description": "临时状态效果；关闭保留规则和独立绑定。"
+              "description": "临时状态效果规则。"
             },
             "clickDistance": {
               "$ref": "#/$defs/TwinClickDistanceRule"
             },
             "click": {
               "$ref": "#/$defs/TwinPartClick",
-              "description": "远近两档点击各做什么。"
+              "description": "远近两档点击动作。"
             },
             "detail": {
               "$ref": "#/$defs/TwinPartDetail",
-              "description": "近距点击弹出的详情卡片。"
+              "description": "部件详情弹窗配置。"
             }
           },
           "required": [
@@ -1762,7 +1762,7 @@
                   "$ref": "#/$defs/TwinDistanceRule"
                 }
               ],
-              "description": "相机距离小于它时隐藏（近距剖视）。"
+              "description": "相机距离小于该阈值时隐藏。"
             },
             "hideAbove": {
               "anyOf": [
@@ -1773,7 +1773,7 @@
                   "$ref": "#/$defs/TwinDistanceRule"
                 }
               ],
-              "description": "相机距离大于它时隐藏（远距 LOD）。"
+              "description": "相机距离大于该阈值时隐藏。"
             },
             "fade": {
               "anyOf": [
@@ -1850,19 +1850,19 @@
           "properties": {
             "opacity": {
               "type": "number",
-              "description": "不透明度倍率 [0,1]，乘在模型自带的不透明度上；1 = 不动它。"
+              "description": "不透明度倍率（0 到 1）。"
             },
             "color": {
               "type": "string",
-              "description": "常态色规格 `#rrggbb` 或 `--token`；空串 = 保留模型原色。"
+              "description": "常态色规格；空串表示保留模型原色。"
             },
             "blend": {
               "type": "number",
-              "description": "染色浓度 [0,1]：0 完全是原色，1 完全换成染色。"
+              "description": "染色混合浓度（0 到 1）。"
             },
             "glow": {
               "type": "number",
-              "description": "自发光强度 [0,3]，0 = 不发光；发光色就是当前的染色。"
+              "description": "自发光强度（0 到 3）。"
             }
           },
           "required": [
@@ -1896,7 +1896,7 @@
             },
             "fallback": {
               "type": "string",
-              "description": "一档都没命中、或取不到数时的颜色；空串 = 退回常态色。\n⚠ 这一条不是摆设：点位掉线时若不显式回落，部件会停在最后一次命中的颜色上，\n而屏幕上没有任何迹象说明那个颜色已经是陈旧的。"
+              "description": "未命中档位或无有效读数时的兜底颜色规格。"
             }
           },
           "required": [
@@ -1931,7 +1931,7 @@
                   "type": "number"
                 }
               ],
-              "description": "`range` 的下界，含；null = 不设下界。"
+              "description": "区间匹配下界（含）；null 表示不设下界。"
             },
             "to": {
               "anyOf": [
@@ -1942,19 +1942,19 @@
                   "type": "number"
                 }
               ],
-              "description": "`range` 的上界，不含；null = 不设上界。"
+              "description": "区间匹配上界（不含）；null 表示不设上界。"
             },
             "equals": {
               "type": "string",
-              "description": "`equals` 的比较值；原样存字符串，数值与状态码共用一个输入框。"
+              "description": "等值匹配的比较文本。"
             },
             "color": {
               "type": "string",
-              "description": "命中时的颜色规格 `#rrggbb` 或 `--token`。"
+              "description": "命中时的颜色规格。"
             },
             "label": {
               "type": "string",
-              "description": "这一档的说明，图例与诊断上显示；空串 = 只显示颜色。"
+              "description": "档位说明文案。"
             }
           },
           "required": [
@@ -1972,11 +1972,11 @@
           "properties": {
             "min": {
               "type": "number",
-              "description": "区间下端，对应 `from` 色。"
+              "description": "区间下限。"
             },
             "max": {
               "type": "number",
-              "description": "区间上端，对应 `to` 色。"
+              "description": "区间上限。"
             },
             "from": {
               "type": "string"
@@ -2083,7 +2083,7 @@
                   "$ref": "#/$defs/TwinDistanceRule"
                 }
               ],
-              "description": "近于它不响应。"
+              "description": "近于该距离时不响应点击。"
             },
             "max": {
               "anyOf": [
@@ -2094,7 +2094,7 @@
                   "$ref": "#/$defs/TwinDistanceRule"
                 }
               ],
-              "description": "远于它不响应。"
+              "description": "远于该距离时不响应点击。"
             },
             "farThreshold": {
               "anyOf": [
@@ -2105,7 +2105,7 @@
                   "$ref": "#/$defs/TwinDistanceRule"
                 }
               ],
-              "description": "两段式点击的远近分界：远于它先拉近，再点才是真点击。"
+              "description": "两段式点击的远近分界阈值。"
             }
           },
           "required": [
@@ -2162,11 +2162,11 @@
                   "$ref": "#/$defs/TwinFocusView"
                 }
               ],
-              "description": "两档 `view` 动作共用的取景快照。"
+              "description": "两档视角动作共用的取景快照。"
             },
             "cameraId": {
               "type": "string",
-              "description": "预设视点来源的目标；空串 = 未配置。"
+              "description": "预设视点目标标识；空串表示未配置。"
             }
           },
           "required": [
@@ -2185,11 +2185,11 @@
             },
             "target": {
               "$ref": "#/$defs/Vec3",
-              "description": "注视点。"
+              "description": "注视点世界坐标。"
             },
             "fov": {
               "type": "number",
-              "description": "透视视野，度。"
+              "description": "透视视野角度（度）。"
             }
           },
           "required": [
@@ -2210,7 +2210,7 @@
                   "const": true
                 }
               ],
-              "description": "与大屏汇总弹窗共用标题与读数表样式。"
+              "description": "是否与大屏汇总弹窗共用表格样式。"
             },
             "stylePanelId": {
               "anyOf": [
@@ -2218,7 +2218,7 @@
                   "type": "string"
                 }
               ],
-              "description": "复用这张场景信息牌的外观，字段绑定仍属于部件。"
+              "description": "复用外观的场景信息牌标识。"
             },
             "scaleWithViewport": {
               "anyOf": [
@@ -2229,15 +2229,15 @@
                   "const": true
                 }
               ],
-              "description": "使用 1920×1080 设计尺寸换算弹窗宽度和模型显示高度。"
+              "description": "是否按设计尺寸等比缩放弹窗与模型区域。"
             },
             "title": {
               "type": "string",
-              "description": "弹窗标题；空串 = 用部件名。"
+              "description": "弹窗标题；空串表示使用部件名。"
             },
             "subtitle": {
               "type": "string",
-              "description": "标题下那行小字；空串 = 不画。"
+              "description": "弹窗副标题；空串表示不显示。"
             },
             "fields": {
               "type": "array",
@@ -2247,11 +2247,11 @@
             },
             "showModel": {
               "type": "boolean",
-              "description": "弹窗里画不画这个部件的三维模型。"
+              "description": "是否显示部件三维模型。"
             },
             "autoRotate": {
               "type": "boolean",
-              "description": "模型在弹窗里自转。"
+              "description": "模型是否自动旋转。"
             },
             "view": {
               "anyOf": [
@@ -2262,15 +2262,15 @@
                   "$ref": "#/$defs/TwinFocusView"
                 }
               ],
-              "description": "弹窗模型的世界坐标取景快照；null = 自动框住部件。"
+              "description": "弹窗模型取景快照；null 表示自动取景。"
             },
             "modelHeight": {
               "type": "number",
-              "description": "模型那一块的高度 px。"
+              "description": "模型区域高度（px）。"
             },
             "width": {
               "type": "number",
-              "description": "弹窗宽度 px。"
+              "description": "弹窗宽度（px）。"
             },
             "variant": {
               "anyOf": [
@@ -2299,15 +2299,15 @@
                   "const": "matrix"
                 }
               ],
-              "description": "数据卡片的风格，与信息牌同一套八种变体。"
+              "description": "数据卡片风格变体。"
             },
             "accent": {
               "type": "string",
-              "description": "主题色规格；空串 = 跟随大屏主题色。"
+              "description": "主题色规格；空串表示跟随主题。"
             },
             "columns": {
               "type": "number",
-              "description": "字段分几列排。"
+              "description": "字段列数。"
             }
           },
           "required": [
@@ -2329,7 +2329,7 @@
           "properties": {
             "key": {
               "type": "string",
-              "description": "牌内唯一键，供编辑器定位；不参与取值对齐。"
+              "description": "牌内唯一字段键。"
             },
             "label": {
               "type": "string"
@@ -2350,11 +2350,11 @@
                   "type": "number"
                 }
               ],
-              "description": "小数位；null = 不定位数，按原值上屏。"
+              "description": "小数位数；null 表示按原值展示。"
             },
             "staticText": {
               "type": "string",
-              "description": "没有实时值时显示的静态文本。⚠ 与「常量绑定」不同：它纯展示，不进求值。"
+              "description": "无实时值时显示的静态文本。"
             },
             "kind": {
               "anyOf": [
@@ -2392,7 +2392,7 @@
             },
             "min": {
               "type": "number",
-              "description": "图形量程下限；进度条、仪表、趋势线按 `[min, max]` 归一。"
+              "description": "图形量程下限。"
             },
             "max": {
               "type": "number",
@@ -2403,7 +2403,7 @@
               "items": {
                 "$ref": "#/$defs/TwinPanelLevel"
               },
-              "description": "阈值档；空数组 = 不按读数换色，一律用牌的主题色。"
+              "description": "阈值色档列表。"
             },
             "state": {
               "anyOf": [
@@ -2411,7 +2411,7 @@
                   "$ref": "#/$defs/TwinPanelState"
                 }
               ],
-              "description": "状态徽标与开关指示的映射；缺省使用 1/0。"
+              "description": "状态映射配置。"
             }
           },
           "required": [
@@ -2432,7 +2432,7 @@
           "properties": {
             "id": {
               "type": "string",
-              "description": "稳定 id，编辑器拿它当列表键；不参与取档。"
+              "description": "稳定标识。"
             },
             "at": {
               "type": "number"
@@ -2650,15 +2650,15 @@
             },
             "target": {
               "$ref": "#/$defs/Vec3",
-              "description": "注视点。"
+              "description": "注视点世界坐标。"
             },
             "fov": {
               "type": "number",
-              "description": "透视视野，度。"
+              "description": "透视视野角度（度）。"
             },
             "isDefault": {
               "type": "boolean",
-              "description": "打开大屏时用哪个机位；多个都标了只认文档序第一个。"
+              "description": "是否为初始默认视点。"
             }
           },
           "required": [
@@ -2688,7 +2688,7 @@
             },
             "keyboard": {
               "type": "boolean",
-              "description": "数字键与方向键切换。"
+              "description": "是否启用键盘快捷键切换视点。"
             },
             "dropdownWidth": {
               "anyOf": [
@@ -2699,7 +2699,7 @@
                   "type": "number"
                 }
               ],
-              "description": "下拉选择框触发器宽度（px）；`null` 表示跟随布局默认宽度。"
+              "description": "下拉选择框触发器宽度（px）；null 表示使用默认宽度。"
             },
             "menuWidth": {
               "anyOf": [
@@ -2710,14 +2710,14 @@
                   "type": "number"
                 }
               ],
-              "description": "下拉菜单浮层宽度（px）；`null` 表示按内容自适应（不窄于触发器）。"
+              "description": "下拉菜单浮层宽度（px）；null 表示按内容自适应。"
             },
             "items": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "要显示的视点 id 与顺序；空数组 = 按 `cameras` 的文档序全显示。\n⚠ 这里列到的 id 如果在 `cameras` 里不存在，那一项直接不显示——\n悬空引用由 `collectTwinConfigIssues` 报出来，渲染层不猜。"
+              "description": "展示的视点标识与顺序；空数组表示全部展示。"
             }
           },
           "required": [
@@ -2737,38 +2737,38 @@
             },
             "autoplay": {
               "type": "boolean",
-              "description": "进运行态就开播。"
+              "description": "进入运行态时是否自动播放。"
             },
             "idleAutoplay": {
               "type": "boolean",
-              "description": "用户不操作到点后自动开播。"
+              "description": "用户闲置后是否自动播放。"
             },
             "idleAutoplayDelayMs": {
               "type": "number",
-              "description": "闲置多久才自动开播，ms。"
+              "description": "闲置自动播放触发延迟（毫秒）。"
             },
             "loop": {
               "type": "boolean",
-              "description": "走完最后一站回到第一站接着飞。"
+              "description": "是否循环播放。"
             },
             "showControls": {
               "type": "boolean",
-              "description": "运行态显示播放控件。"
+              "description": "运行态是否显示播放控件。"
             },
             "items": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "轨迹经过的视点 id，按顺序。"
+              "description": "轨迹经过的视点标识顺序。"
             },
             "segmentMs": {
               "type": "number",
-              "description": "每段飞行时长 ms。"
+              "description": "全局每段飞行时长（毫秒）。"
             },
             "pauseMs": {
               "type": "number",
-              "description": "每站停留时长 ms。"
+              "description": "全局每站停留时长（毫秒）。"
             },
             "segmentSettings": {
               "type": "object",
@@ -2777,7 +2777,7 @@
               "additionalProperties": {
                 "$ref": "#/$defs/TwinRoamTourSegment"
               },
-              "description": "逐段覆盖，键 = 该段**起始**视点 id。\n⚠ 停留算在飞完那一段的尾巴上，所以「到 B 停 5 秒」配在 A→B 那段、也就是\n键 A 上；配到 B 上改的是 B→C 那段的停留。"
+              "description": "按起始视点标识索引的逐段时长覆盖表。"
             }
           },
           "required": [
@@ -2805,7 +2805,7 @@
                   "type": "number"
                 }
               ],
-              "description": "本段飞行时长 ms。"
+              "description": "本段飞行时长（毫秒）。"
             },
             "pauseMs": {
               "anyOf": [
@@ -2816,7 +2816,7 @@
                   "type": "number"
                 }
               ],
-              "description": "本段到站后的停留时长 ms。"
+              "description": "本段到站停留时长（毫秒）。"
             }
           },
           "required": [
@@ -2987,19 +2987,19 @@
             },
             "background": {
               "type": "string",
-              "description": "背景色规格；空串 = 跟随变体自带的底。"
+              "description": "背景色规格；空串表示使用变体默认背景。"
             },
             "width": {
               "type": "number",
-              "description": "卡片宽度 px；0 = 按内容自适应。"
+              "description": "卡片宽度（px）；0 表示自适应内容。"
             },
             "height": {
               "type": "number",
-              "description": "卡片最小高度 px；0 = 按内容自适应。\n⚠ 是**最小**高度不是固定高度：定死高度会让加一个字段就溢出裁切，\n而 CSS3D 的牌没有滚动条，被裁掉的那几行在画面上不留任何痕迹。"
+              "description": "卡片最小高度（px）；0 表示自适应内容。"
             },
             "columns": {
               "type": "number",
-              "description": "字段分几列排。"
+              "description": "字段列数。"
             },
             "density": {
               "anyOf": [
@@ -3017,30 +3017,30 @@
             },
             "scan": {
               "type": "boolean",
-              "description": "横扫光带。"
+              "description": "是否显示横扫光带。"
             },
             "corners": {
               "type": "boolean",
-              "description": "四角括号叠加，与变体自带的边框叠着画。"
+              "description": "是否显示四角括号装饰。"
             },
             "grid": {
               "type": "boolean",
-              "description": "底纹网格。"
+              "description": "是否显示底纹网格。"
             },
             "fontScale": {
               "type": "number",
-              "description": "字号缩放。"
+              "description": "字号缩放倍率。"
             },
             "scale": {
               "type": "number",
-              "description": "牌在 3D 里的整体大小倍率。\n⚠ 与 `width` / `fontScale` 是两个层次：那两个决定卡片这张 DOM 长什么样\n（多宽、字多大），这个决定那张 DOM 摆进三维世界后占多大地方。默认按模型\n体量自动定，倍率在此之上乘——换模型时不用重调，场景需要时又调得动。"
+              "description": "信息牌在三维空间中的整体缩放倍率。"
             },
             "animate": {
               "type": "boolean"
             },
             "pulse": {
               "type": "boolean",
-              "description": "锚点光环脉冲。"
+              "description": "是否启用锚点光环脉冲。"
             }
           },
           "required": [
@@ -3138,22 +3138,22 @@
             },
             "kind": {
               "type": "string",
-              "description": "能源种类，决定配色 token。空串 = 用缺省色。"
+              "description": "能源种类标识；空串表示使用默认配色。"
             },
             "pathAnchors": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "路径经过的锚点 id，按顺序。"
+              "description": "路径经过的锚点标识列表。"
             },
             "width": {
               "type": "number",
-              "description": "线宽因子，也影响粒子大小。"
+              "description": "线宽倍率。"
             },
             "reversible": {
               "type": "boolean",
-              "description": "允许负强度反向流动。"
+              "description": "是否允许负值反向流动。"
             },
             "visibility": {
               "$ref": "#/$defs/TwinVisibilityRule"
@@ -3205,7 +3205,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "成员实体 id；悬空与跨夹重复在归一化时剔除。"
+              "description": "成员实体标识列表。"
             }
           },
           "required": [
@@ -3288,7 +3288,7 @@
             },
             "background": {
               "type": "string",
-              "description": "`''` | `asset:<uuid>` | `http(s)://` | `data:` | CSS background 简写。"
+              "description": "背景地址或 CSS 背景简写值。"
             },
             "backgroundFit": {
               "anyOf": [
@@ -3356,7 +3356,7 @@
             },
             "category": {
               "type": "string",
-              "description": "⚠ 只用于调色板分栏，不参与任何渲染判断（§7 #55）。"
+              "description": "调色板分类名。"
             },
             "accent": {
               "type": "string"
@@ -3379,15 +3379,15 @@
                   "const": "hidden"
                 }
               ],
-              "description": "`'hidden'` = 整个状态点不渲染。"
+              "description": "默认节点状态。"
             },
             "size": {
               "$ref": "#/$defs/Twin2dNodeSize",
-              "description": "从调色板拖进画布时的初始尺寸。"
+              "description": "初始默认尺寸。"
             },
             "outline": {
               "$ref": "#/$defs/Twin2dOutline",
-              "description": "外缘形状；缺省是外接矩形（= 老口径，存量图零回归）。\n⚠ 声明错了不会报错：线头照样画得出来，只是接在一个符号上没有的地方。"
+              "description": "节点外缘轮廓形状。"
             },
             "prims": {
               "type": "array",
@@ -3464,7 +3464,7 @@
             },
             "r": {
               "type": "number",
-              "description": "`round` 的圆角半径（设计像素）；其余三档不读它。"
+              "description": "圆角矩形外缘的圆角半径。"
             }
           },
           "required": [
@@ -3868,7 +3868,7 @@
             },
             "scale": {
               "type": "number",
-              "description": "绕 `transformOrigin` 等比缩放，缺省 1（与 `rotate` 共用同一个基点）。\n⚠ 只有等比一档，没有分轴的 sx/sy：分轴缩放会把描边宽度也拉成椭圆的，\n而参考项目那四处 hover 放大要的正是「整枝一起大一点」（§7 #10）。"
+              "description": "等比缩放系数，默认 1。"
             },
             "transformOrigin": {
               "type": "string"
@@ -3882,7 +3882,7 @@
                   "const": "auto"
                 }
               ],
-              "description": "⚠ 悬浮卡不设成 `none` 会 hover 自我抖动，每秒十几次而每一帧都是「对」的（§9.3）。"
+              "description": "指针事件响应模式。"
             },
             "keepUpright": {
               "type": "boolean",
@@ -5252,7 +5252,7 @@
             },
             "scale": {
               "type": "number",
-              "description": "绕 `transformOrigin` 等比缩放，缺省 1（与 `rotate` 共用同一个基点）。\n⚠ 只有等比一档，没有分轴的 sx/sy：分轴缩放会把描边宽度也拉成椭圆的，\n而参考项目那四处 hover 放大要的正是「整枝一起大一点」（§7 #10）。"
+              "description": "等比缩放系数，默认 1。"
             },
             "transformOrigin": {
               "type": "string"
@@ -5266,7 +5266,7 @@
                   "const": "auto"
                 }
               ],
-              "description": "⚠ 悬浮卡不设成 `none` 会 hover 自我抖动，每秒十几次而每一帧都是「对」的（§9.3）。"
+              "description": "指针事件响应模式。"
             },
             "keepUpright": {
               "type": "boolean",
@@ -5635,7 +5635,7 @@
             },
             "color": {
               "type": "string",
-              "description": "缺省 `'currentColor'`。\n⚠ 对 `TWIN_2D_FIXED_COLOR_SPRITES` 那 4 枚无效——它们的颜色是插画的一部分，\n写死在 sprite 里（§5）。"
+              "description": "图标前景色，默认 currentColor。"
             },
             "id": {
               "type": "string",
@@ -5965,7 +5965,7 @@
             },
             "scale": {
               "type": "number",
-              "description": "绕 `transformOrigin` 等比缩放，缺省 1（与 `rotate` 共用同一个基点）。\n⚠ 只有等比一档，没有分轴的 sx/sy：分轴缩放会把描边宽度也拉成椭圆的，\n而参考项目那四处 hover 放大要的正是「整枝一起大一点」（§7 #10）。"
+              "description": "等比缩放系数，默认 1。"
             },
             "transformOrigin": {
               "type": "string"
@@ -5979,7 +5979,7 @@
                   "const": "auto"
                 }
               ],
-              "description": "⚠ 悬浮卡不设成 `none` 会 hover 自我抖动，每秒十几次而每一帧都是「对」的（§9.3）。"
+              "description": "指针事件响应模式。"
             },
             "keepUpright": {
               "type": "boolean",
@@ -6176,7 +6176,7 @@
                   "type": "number"
                 }
               ],
-              "description": "行高倍数，null = 跟随主题。\n⚠ 与 `font` 并列而不进 `FontValue`：那是 L0 契约包的共享形状，属性面板的字体\n控件也不认这一档（§7.7 #51）。\n⚠ 角标那一处必须显式给 1：少了它 18px 高的药丸被行高撑成椭圆，而每一处取值都对。"
+              "description": "行高倍数，null 表示跟随主题。"
             },
             "align": {
               "anyOf": [
@@ -6558,7 +6558,7 @@
             },
             "scale": {
               "type": "number",
-              "description": "绕 `transformOrigin` 等比缩放，缺省 1（与 `rotate` 共用同一个基点）。\n⚠ 只有等比一档，没有分轴的 sx/sy：分轴缩放会把描边宽度也拉成椭圆的，\n而参考项目那四处 hover 放大要的正是「整枝一起大一点」（§7 #10）。"
+              "description": "等比缩放系数，默认 1。"
             },
             "transformOrigin": {
               "type": "string"
@@ -6572,7 +6572,7 @@
                   "const": "auto"
                 }
               ],
-              "description": "⚠ 悬浮卡不设成 `none` 会 hover 自我抖动，每秒十几次而每一帧都是「对」的（§9.3）。"
+              "description": "指针事件响应模式。"
             },
             "keepUpright": {
               "type": "boolean",
@@ -6692,7 +6692,7 @@
                   "type": "number"
                 }
               ],
-              "description": "设计坐标系像素。"
+              "description": "设计坐标系字号像素值。"
             },
             "weight": {
               "anyOf": [
@@ -6783,7 +6783,7 @@
                   "const": "left"
                 }
               ],
-              "description": "出线方向，决定贝塞尔控制点与正交首段朝向。\n⚠ `'auto'` 必须在几何层解析成四档 Side 之后才进路由（§4.4）。"
+              "description": "端口出线方向。"
             },
             "showName": {
               "type": "boolean"
@@ -6921,7 +6921,7 @@
                   "type": "number"
                 }
               ],
-              "description": "null = 整数直出、小数走一位；给了数就定点。"
+              "description": "固定小数位数，null 表示自动精度。"
             },
             "format": {
               "anyOf": [
@@ -6938,7 +6938,7 @@
                   "const": "trim2"
                 }
               ],
-              "description": "读数走哪一台格式化器；缺省 `'auto'` 就是 `precision` 那一套。\n⚠ 与 `precision` 是两件事而不是一件：格式档挑函数，`precision` 是喂给它的位数。\n少了这一档，同一屏上出不了「主读数 12k、悬浮卡 1,234 kWh」这种并存写法（§7.12 #93–#95）。"
+              "description": "读数格式化模式。"
             },
             "enumMap": {
               "type": "object",
@@ -6947,11 +6947,11 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "数值 → 文案的映射。\n⚠ 键是**字符串**：JSON 的键永远是字符串，标成 number 时 `Object.entries`\n出来的键与数值点位值比较会静默不相等。"
+              "description": "数值字符串到展示文案的映射表。"
             },
             "placeholder": {
               "type": "string",
-              "description": "缺省 `'—'`。"
+              "description": "空值占位符。"
             },
             "primary": {
               "type": "boolean"
@@ -7099,7 +7099,7 @@
                   ]
                 }
               ],
-              "description": "`kind: 'derived'` 时的算式，其余档为 null。"
+              "description": "派生槽位的计算表达式，非派生槽为 null。"
             }
           },
           "required": [
@@ -8477,7 +8477,7 @@
                   "type": "number"
                 }
               ],
-              "description": "整个节点的等比缩放；缺席 = 不覆盖。\n⚠ 与 `lift` 是**同一条** transform 上的两段：hover 那一档\n`translateY(-3px) scale(1.025)` 两样都要给，只给 `lift` 就是「抬起来了但没变大」（§7 #9）。"
+              "description": "节点根等比缩放系数。"
             },
             "shadows": {
               "anyOf": [
@@ -8502,7 +8502,7 @@
                   "type": "number"
                 }
               ],
-              "description": "⚠ hover 变体必须同时抬它，否则悬浮卡被右邻节点整块盖住（§9.3）。"
+              "description": "节点堆叠层级。"
             },
             "accent": {
               "anyOf": [
@@ -8802,11 +8802,11 @@
                   "const": "alarm"
                 }
               ],
-              "description": "`''` = 由样式的 `defaultStatus` 决定。"
+              "description": "静态状态，空串表示跟随样式默认状态。"
             },
             "accent": {
               "type": "string",
-              "description": "`''` = 用样式的强调色。"
+              "description": "节点强调色，空串表示跟随样式强调色。"
             },
             "badge": {
               "type": "string"
@@ -8834,7 +8834,7 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "子类等「不改结构只改外观」的维度，变体的 `tag` 一档读它（§6.3）。"
+              "description": "节点自定义标签键值对。"
             },
             "slots": {
               "type": "array",
@@ -8939,7 +8939,7 @@
             },
             "labelAt": {
               "type": "number",
-              "description": "0..1 沿折线弧长（§8）。"
+              "description": "标签沿折线弧长的位置比例。"
             }
           },
           "required": [
@@ -9104,7 +9104,7 @@
             },
             "nonScalingStroke": {
               "type": "boolean",
-              "description": "⚠ 缺省 false（= 描边随舞台缩放）。做成显式开关是因为不这么做的话\n「小尺寸模块上线突然变粗」查不出所以然（§4.7）。"
+              "description": "是否启用不随舞台缩放的固定描边宽度。"
             }
           },
           "required": [
@@ -9223,7 +9223,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "目标节点 id。"
+              "description": "目标节点 id 列表。"
             }
           },
           "required": [
@@ -9280,7 +9280,7 @@
                   "type": "string"
                 }
               ],
-              "description": "留空 = 不渲染标题栏，只留关闭按钮。"
+              "description": "可选弹窗标题；留空时不渲染标题栏。"
             }
           },
           "required": [

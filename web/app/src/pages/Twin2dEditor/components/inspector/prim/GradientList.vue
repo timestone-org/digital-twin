@@ -1,16 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview `vec` 的局部渐变表：每条一行（两档 kind、坐标、色标子表），可增删。
- * 填充那一格按 id 引它。
- *
- * ⚠ 坐标恒是**对象包围盒**的 0..1 归一值（SVG `gradientUnits` 的缺省档），与 vec 的
- *   `coord` 无关：跟着乘一遍盒尺寸会让渐变整个跑到形状外面去，画面上只剩纯色。
- * ⚠ 渐变 id 是身份不是标签，所以这里不给改：填充那一格按它引，改了名等于把填充指空，
- *   而 SVG 对 `fill="url(#缺)"` 是整个不上色——看着像「填充色配错了」。
- * ⚠ 正被填充引着的那一条删掉之后，那一笔会整个不上色，所以行上先标出来。
- * ⚠ 新条目与新色标给的都是**看得见**的初值，不是归一化缺省：缺省的渐变一个色标都
- *   没有，加一条等于什么都没发生，用户只会以为按钮坏了。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 矢量图元局部渐变列表编辑组件，支持增删渐变定义、切换类型以及编辑坐标和色标。
  */
 import { TWIN_2D_GRADIENT_KINDS } from '@dt/twin2d'
 import type {
@@ -26,9 +16,7 @@ import ColorField from '../../fields/ColorField.vue'
 
 const props = defineProps<{
   modelValue: readonly Twin2dGradient[]
-  /** 填充正引着的那个渐变 id；不给就都不标。 */
   usedId?: string
-  /** 空态那一行的说明；不给就只显示一个新增键。 */
   hint?: string
 }>()
 
@@ -37,32 +25,25 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 渐变 id 的前缀。 */
-const ROW_PREFIX = 'grad'
+const ROW_PREFIX = 'grad' // 渐变标识前缀
+const STOP_PREFIX = 'stop' // 色标标识前缀
+const INHERITED_COLOR = 'currentColor' // 默认继承前景色
+const FADE_COLOR = 'transparent' // 默认结束透明色
+const AXIS_RANGE = { step: 0.05 } // 渐变坐标步长配置
 
-/** 色标 id 的前缀。 */
-const STOP_PREFIX = 'stop'
-
-/** 与 `colorOr` 的兜底同一档。 */
-const INHERITED_COLOR = 'currentColor'
-
-/** 渐变收尾那一档：透到底。 */
-const FADE_COLOR = 'transparent'
-
-/** 归一坐标一格 0.05；`r` 与两端同一量纲。 */
-const AXIS_RANGE = { step: 0.05 }
-
+// 渐变类型中文标签
 const KIND_LABELS: Readonly<Record<Twin2dGradientKind, string>> = {
   linear: '线性',
   radial: '径向',
 }
 
+// 渐变类型下拉选项
 const KIND_OPTIONS = TWIN_2D_GRADIENT_KINDS.map((value) => ({
   value,
   label: KIND_LABELS[value],
 }))
 
-/** 线性那一档的四格；次序就是 SVG 属性名的次序。 */
+// 线性渐变坐标字段配置
 const LINEAR_CELLS = [
   { key: 'x1', label: '起点 X' },
   { key: 'y1', label: '起点 Y' },
@@ -70,7 +51,7 @@ const LINEAR_CELLS = [
   { key: 'y2', label: '终点 Y' },
 ] as const
 
-/** 径向那一档的五格。 */
+// 径向渐变坐标字段配置
 const RADIAL_CELLS = [
   { key: 'cx', label: '圆心 X' },
   { key: 'cy', label: '圆心 Y' },
@@ -79,15 +60,26 @@ const RADIAL_CELLS = [
   { key: 'fy', label: '焦点 Y' },
 ] as const
 
+/**
+ * 发出更新后的渐变列表。
+ * @param next 新的渐变列表
+ */
 function write(next: readonly Twin2dGradient[]): void {
   emit('update:modelValue', next)
 }
 
+/**
+ * 替换指定标识的渐变配置。
+ * @param next 新的渐变项
+ */
 function writeRow(next: Twin2dGradient): void {
   write(props.modelValue.map((row) => (row.id === next.id ? next : row)))
 }
 
-/** 两档色标：从本色渐到透明，落地就看得见。 */
+/**
+ * 创建默认的双色标列表。
+ * @param id 所属渐变标识
+ */
 function blankStops(id: string): Twin2dGradientStop[] {
   return [
     { id: `${id}-a`, color: INHERITED_COLOR, at: 0 },
@@ -95,7 +87,12 @@ function blankStops(id: string): Twin2dGradientStop[] {
   ]
 }
 
-/** 一条新渐变；取值是看得见的初值，不是归一化缺省。 */
+/**
+ * 创建指定类型的默认渐变定义。
+ * @param kind 渐变类型
+ * @param id 渐变标识
+ * @param stops 色标列表
+ */
 function blankGradient(
   kind: Twin2dGradientKind,
   id: string,
@@ -107,17 +104,26 @@ function blankGradient(
   return { kind, id, x1: 0, y1: 0, x2: 1, y2: 0, stops }
 }
 
+/** 新增一条默认线性渐变。 */
 function addRow(): void {
   const taken = new Set(props.modelValue.map((row) => row.id))
   const id = freshTwin2dId(ROW_PREFIX, taken)
   write([...props.modelValue, blankGradient('linear', id, blankStops(id))])
 }
 
+/**
+ * 删除指定标识的渐变。
+ * @param id 渐变标识
+ */
 function removeRow(id: string): void {
   write(props.modelValue.filter((row) => row.id !== id))
 }
 
-/** 换档；色标跟着过去，重配一遍两个色标是最没必要的一次返工。 */
+/**
+ * 切换渐变类型并保留原有色标。
+ * @param row 目标渐变项
+ * @param next 新的渐变类型值
+ */
 function writeKind(row: Twin2dGradient, next: string): void {
   const kind = TWIN_2D_GRADIENT_KINDS.find((item) => item === next)
   if (kind === undefined || kind === row.kind) return
@@ -125,10 +131,10 @@ function writeKind(row: Twin2dGradient, next: string): void {
 }
 
 /**
- * 改线性那一档的一格坐标。
- * @param row 这一条渐变
- * @param key 哪一格
- * @param value 新值
+ * 更新线性渐变的指定坐标值。
+ * @param row 目标渐变项
+ * @param key 坐标字段名
+ * @param value 新的坐标数值
  */
 function writeLinear(
   row: Twin2dGradient,
@@ -139,10 +145,10 @@ function writeLinear(
 }
 
 /**
- * 改径向那一档的一格坐标。
- * @param row 这一条渐变
- * @param key 哪一格
- * @param value 新值
+ * 更新径向渐变的指定坐标值。
+ * @param row 目标渐变项
+ * @param key 坐标字段名
+ * @param value 新的坐标数值
  */
 function writeRadial(
   row: Twin2dGradient,
@@ -152,6 +158,11 @@ function writeRadial(
   if (row.kind === 'radial') writeRow({ ...row, [key]: value })
 }
 
+/**
+ * 更新指定渐变的色标列表。
+ * @param row 目标渐变项
+ * @param stops 新的色标列表
+ */
 function writeStops(
   row: Twin2dGradient,
   stops: readonly Twin2dGradientStop[],
@@ -159,6 +170,12 @@ function writeStops(
   writeRow({ ...row, stops })
 }
 
+/**
+ * 更新指定色标的部分字段。
+ * @param row 目标渐变项
+ * @param stopId 色标标识
+ * @param patch 需要更新的字段
+ */
 function patchStop(
   row: Twin2dGradient,
   stopId: string,
@@ -172,6 +189,10 @@ function patchStop(
   )
 }
 
+/**
+ * 为指定渐变新增一个默认色标。
+ * @param row 目标渐变项
+ */
 function addStop(row: Twin2dGradient): void {
   const taken = new Set(row.stops.map((stop) => stop.id))
   writeStops(row, [
@@ -180,6 +201,11 @@ function addStop(row: Twin2dGradient): void {
   ])
 }
 
+/**
+ * 从指定渐变中删除色标。
+ * @param row 目标渐变项
+ * @param stopId 色标标识
+ */
 function removeStop(row: Twin2dGradient, stopId: string): void {
   writeStops(
     row,

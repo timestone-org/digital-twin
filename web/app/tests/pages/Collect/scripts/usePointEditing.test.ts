@@ -5,7 +5,9 @@ import { usePointEditing } from '../../../../src/pages/Collect/scripts/usePointE
 import type { PointOps } from '../../../../src/pages/Collect/scripts/usePointOps'
 import { POINT } from '../../../../src/testing/knowledgeLive'
 
+/** 创建可手动完成的延迟 Promise 辅助对象。 */
 function deferred() {
+  /** 默认占位完成回调。 */
   let resolve: (value: boolean) => void = () => undefined
   const promise = new Promise<boolean>((done) => {
     resolve = done
@@ -13,6 +15,7 @@ function deferred() {
   return { promise, resolve }
 }
 
+// 测试用点位提交载荷
 const ITEM: CollectPointItemInput = {
   code: 'p1',
   name: '点位',
@@ -27,6 +30,7 @@ const ITEM: CollectPointItemInput = {
   archive_retention_days: null,
 }
 
+/** 构造点位编辑组合式函数及其模拟依赖。 */
 function setup() {
   const pending = deferred()
   const create = vi.fn(() => pending.promise)
@@ -43,6 +47,7 @@ function setup() {
   return { editing: usePointEditing(ops, reload), pending, create, update }
 }
 
+/** 验证新建提交在途时重复触发不会发出第二次请求。 */
 it('新建在途时再点保存不再发第二次请求，结束后解除', async () => {
   const { editing, pending, create } = setup()
   editing.openCreate()
@@ -56,6 +61,7 @@ it('新建在途时再点保存不再发第二次请求，结束后解除', asyn
   expect(editing.formOpen.value).toBe(false)
 })
 
+/** 验证修改提交在途时重复触发不会发出第二次请求。 */
 it('修改在途时再点保存不再发第二次请求', async () => {
   const { editing, pending, update } = setup()
   editing.openEdit(POINT)

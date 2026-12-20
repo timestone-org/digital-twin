@@ -1,7 +1,4 @@
-"""装配本服务的 FastAPI 实例。
-
-中间件、异常映射、探针由 `lib.web.create_app` 统一给。
-"""
+"""提供 auth-server 应用装配与生命周期配置能力。"""
 
 from fastapi import FastAPI
 
@@ -16,7 +13,7 @@ _logger = get_logger("auth.app")
 
 
 def build_app(settings: Settings) -> FastAPI:
-    """按配置造出应用。测试可传入自造的 Settings。
+    """按配置创建应用实例。
 
     Args: settings。
     """
@@ -43,6 +40,10 @@ def build_app(settings: Settings) -> FastAPI:
 
 
 def _hooks(container: Container) -> tuple[LifespanHook, ...]:
+    """构建服务启停生命周期钩子列表。
+
+    Args: container。
+    """
     return (
         LifespanHook(
             name="startup_selfcheck",
@@ -62,7 +63,6 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
         LifespanHook(
             name="cache",
             shutdown=container.cache.close,
-            # 连接池最后关：在途请求还要用它
             shutdown_order=90,
         ),
         LifespanHook(
@@ -74,6 +74,10 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
+    """构建服务就绪探针列表。
+
+    Args: container。
+    """
     return (
         ReadinessProbe(name="postgres", check=container.database.ping),
         ReadinessProbe(name="redis", check=container.cache.ping),
@@ -81,7 +85,7 @@ def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
 
 
 async def _selfcheck(container: Container) -> None:
-    """启动自检：把依赖可达性写进日志，不可达不阻断启动但会响亮记录。
+    """执行启动依赖可达性自检并记录结果。
 
     Args: container。
     """

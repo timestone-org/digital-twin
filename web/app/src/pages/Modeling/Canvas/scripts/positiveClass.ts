@@ -1,30 +1,25 @@
-/**
- * @fileoverview 按冻结配置确定正类，缺少旧记录时再由指标反查（规格 R-20）。
- *
- * ⚠ 这不是猜：后端的 TP/FP/FN 与混淆矩阵的行合计、列合计是同一批计数
- * （`evaluate._classification_scores` 与 `evaluate._confusion` 读的是同一对
- * truth/predicted），对得上就是它，对不上或对上两个就照实说不知道。
- */
+/** @fileoverview 按配置或分类评估指标判定二分类结果中的正类标签。 */
 import type { ClassStat } from './matrixStats'
 
-/**
- * `found` 有徽标可画；`absent` 是正类一行都没出现过（P/R 双双无定义）；
- * `ambiguous` 是有两类的 P/R 一模一样，分不出来；`unknown` 是这份摘要根本没有
- * 正类相关指标，或测试集是空的。
- */
+/** 正类判定结果的状态分类。 */
 export type PositiveClassKind = 'found' | 'absent' | 'ambiguous' | 'unknown'
 
+/** 正类判定结果及其标签文本。 */
 export interface PositiveClass {
   readonly kind: PositiveClassKind
-  /** `found` 之外一律空串。 */
+  /** 状态为 found 之外时为空串。 */
   readonly label: string
 }
 
-// 两个比率算不算同一个：同一批整数除出来本该逐位相同，留的是 JSON 往返的余量
-const CLOSE = 1e-12
+const CLOSE = 1e-12 // 比较两个浮点比率是否相等的容差
+const NOTHING: PositiveClass = { kind: 'unknown', label: '' } // 无法判定正类时的默认结果
 
-const NOTHING: PositiveClass = { kind: 'unknown', label: '' }
-
+/**
+ * 按显式配置的正类取值在类别统计中查找对应标签。
+ *
+ * @param classes 各类别的统计结果列表
+ * @param configuredLabel 配置指定的正类标签数值
+ */
 function configuredClass(
   classes: readonly ClassStat[],
   configuredLabel: number,
@@ -38,18 +33,23 @@ function configuredClass(
     : { kind: 'found', label: known.label }
 }
 
-/** 两个比率是不是同一个。两边都无定义也算同一个。Args: left, right。 */
+/**
+ * 判断两个可空比率数值是否在容差内相等。
+ *
+ * @param left 左侧比率值
+ * @param right 右侧比率值
+ */
 function same(left: number | null, right: number | null): boolean {
   if (left === null || right === null) return left === right
   return Math.abs(left - right) <= CLOSE * Math.max(1, Math.abs(left))
 }
 
 /**
- * 报上来的精确率与召回率是相对哪一类算的。
+ * 确定分类评估指标对应的正类标签及判定状态。
  *
- * ⚠ P 与 R 双双无定义 ⟺ 正类既没出现过也没被判到过 ⟺ 它不在 `labels` 里：
- * `labels` 是真实与预测两个集合的并集，在里面的类目至少有一侧的分母非零。
- * Args: classes 逐类的账, metrics 后端报上来的指标。
+ * @param classes 各类别的统计结果列表
+ * @param metrics 汇总评估指标键值对列表
+ * @param configuredLabel 配置指定的正类标签数值
  */
 export function positiveClassOf(
   classes: readonly ClassStat[],

@@ -1,8 +1,4 @@
-"""用户 / 角色 / 路由规则管理面的写路径与错误路径。
-
-覆盖启停、改资料、重置密码、改派角色、覆盖式直权、角色增删改、规则增删改，
-以及它们各自的拒绝分支。
-"""
+"""验证用户、角色与路由规则管理接口正常及异常路径的集成测试。"""
 
 import httpx
 import pytest
@@ -11,11 +7,15 @@ from auth_server.settings import API_PREFIX
 
 pytestmark = pytest.mark.requires_postgres
 
-SEED_PASSWORD = "Admin123456"
-NEW_PASSWORD = "Passw0rd12345"
+SEED_PASSWORD = "Admin123456"  # 种子管理员口令
+NEW_PASSWORD = "Passw0rd12345"  # 新建测试用户口令
 
 
 async def admin(client: httpx.AsyncClient) -> dict[str, str]:
+    """登录种子管理员账号并返回认证请求头。
+
+    Args: client。
+    """
     response = await client.post(
         f"{API_PREFIX}/sessions",
         json={"username": "admin", "password": SEED_PASSWORD},
@@ -25,6 +25,10 @@ async def admin(client: httpx.AsyncClient) -> dict[str, str]:
 
 
 async def role_id(client: httpx.AsyncClient, name: str) -> str:
+    """按名称查询并返回角色标识。
+
+    Args: client, name。
+    """
     body = (
         await client.get(f"{API_PREFIX}/roles", headers=await admin(client))
     ).json()["data"]["items"]
@@ -34,6 +38,10 @@ async def role_id(client: httpx.AsyncClient, name: str) -> str:
 async def new_user(
     client: httpx.AsyncClient, username: str
 ) -> dict[str, object]:
+    """创建查看者角色的测试用户并返回其数据。
+
+    Args: client, username。
+    """
     response = await client.post(
         f"{API_PREFIX}/users",
         headers=await admin(client),
@@ -51,6 +59,10 @@ async def new_user(
 async def test_created_user_appears_in_the_list_and_detail(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建的用户可通过列表筛选、按标识查询与详情接口获取。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     created = await new_user(app_client, "mgmt-created")
     listed = await app_client.get(
@@ -72,10 +84,9 @@ async def test_created_user_appears_in_the_list_and_detail(
 async def test_list_item_gives_direct_permission_count_not_the_codes(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """列表项给直权**条数**，不展开码。
+    """验证用户列表项仅返回直权数量而不展开权限码明细。
 
-    ⚠ 列表与详情的形状差异必须钉死：前端把列表项当详情用、去拿
-    `direct_permissions` 的长度时，取到的是 undefined，整页崩在渲染里。
+    Args: app_client。
     """
     headers = await admin(app_client)
     created = await new_user(app_client, "mgmt-shape")
@@ -96,6 +107,10 @@ async def test_list_item_gives_direct_permission_count_not_the_codes(
 async def test_duplicate_username_is_a_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建忽略大小写重复的用户名返回 409 冲突。
+
+    Args: app_client。
+    """
     await new_user(app_client, "mgmt-dup")
     again = await app_client.post(
         f"{API_PREFIX}/users",
@@ -113,6 +128,10 @@ async def test_duplicate_username_is_a_conflict(
 async def test_profile_update_changes_only_the_given_fields(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证局部更新用户资料仅修改传入字段。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     created = await new_user(app_client, "mgmt-update")
     response = await app_client.patch(
@@ -129,6 +148,10 @@ async def test_profile_update_changes_only_the_given_fields(
 async def test_deactivated_account_cannot_log_in_and_reactivation_restores(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证停用账号会阻止登录与续期且重新启用后恢复可用。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     name = "mgmt-toggle"
     created = await new_user(app_client, name)
@@ -155,6 +178,10 @@ async def test_deactivated_account_cannot_log_in_and_reactivation_restores(
 async def test_reset_password_invalidates_the_old_one(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证重置口令后旧口令失效且新口令可正常登录。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     created = await new_user(app_client, "mgmt-reset")
     response = await app_client.post(
@@ -178,6 +205,10 @@ async def test_reset_password_invalidates_the_old_one(
 async def test_changing_own_password_requires_the_current_one(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证自助修改口令需校验当前口令且错密返回 400 错误。
+
+    Args: app_client。
+    """
     await new_user(app_client, "mgmt-selfpass")
     token = (
         await app_client.post(
@@ -202,7 +233,6 @@ async def test_changing_own_password_requires_the_current_one(
             "new_password": "Another12345",
         },
     )
-    # ⚠ 旧密码不对不是会话失效：回 401 会让客户端刷新重试，刷不过就踢下线
     assert wrong.status_code == 400
     assert wrong.json()["code"] == 40113
     assert right.status_code == 204
@@ -211,6 +241,10 @@ async def test_changing_own_password_requires_the_current_one(
 async def test_self_profile_update_persists(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证用户自助修改个人资料可正常保存。
+
+    Args: app_client。
+    """
     await new_user(app_client, "mgmt-selfprofile")
     token = (
         await app_client.post(
@@ -230,6 +264,10 @@ async def test_self_profile_update_persists(
 async def test_deleting_a_user_makes_it_unreachable(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除用户成功且再次删除返回 404。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     created = await new_user(app_client, "mgmt-delete")
     removed = await app_client.delete(
@@ -245,6 +283,10 @@ async def test_deleting_a_user_makes_it_unreachable(
 async def test_direct_permissions_are_replaced_not_merged(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证更新用户直权采用整体覆盖而非增量合并。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     created = await new_user(app_client, "mgmt-direct")
     first = await app_client.put(
@@ -267,6 +309,10 @@ async def test_direct_permissions_are_replaced_not_merged(
 async def test_assigning_a_role_updates_the_effective_permissions(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证改派角色后会同步更新用户的有效权限。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     created = await new_user(app_client, "mgmt-assign")
     response = await app_client.post(
@@ -283,6 +329,10 @@ async def test_assigning_a_role_updates_the_effective_permissions(
 async def test_role_lifecycle_create_update_permissions_delete(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证角色的创建、修改、授权、查询与删除完整生命周期。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     created = await app_client.post(
         f"{API_PREFIX}/roles",
@@ -324,6 +374,10 @@ async def test_role_lifecycle_create_update_permissions_delete(
 async def test_role_with_users_cannot_be_deleted(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证仍有关联用户的角色删除时返回 409 冲突。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     created = await app_client.post(
         f"{API_PREFIX}/roles",
@@ -350,6 +404,10 @@ async def test_role_with_users_cannot_be_deleted(
 async def test_duplicate_role_name_is_a_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建重复名称的角色返回 409 冲突。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     payload = {"name": "dup_role", "codes": []}
     await app_client.post(f"{API_PREFIX}/roles", headers=headers, json=payload)
@@ -360,6 +418,10 @@ async def test_duplicate_role_name_is_a_conflict(
 
 
 async def test_missing_role_is_404(app_client: httpx.AsyncClient) -> None:
+    """验证查询不存在的角色返回 404。
+
+    Args: app_client。
+    """
     response = await app_client.get(
         f"{API_PREFIX}/roles/3fa85f64-5717-4562-b3fc-2c963f66afa6",
         headers=await admin(app_client),
@@ -370,6 +432,10 @@ async def test_missing_role_is_404(app_client: httpx.AsyncClient) -> None:
 async def test_route_rule_lifecycle_and_uniqueness(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证路由规则的增删改查生命周期与唯一性约束。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     payload = {
         "path_pattern": "/api/v1/platform/things*",
@@ -405,9 +471,11 @@ async def test_route_rule_lifecycle_and_uniqueness(
 async def test_new_rule_takes_effect_on_the_next_verify(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新增路由规则在后续边缘鉴权请求中立即生效。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
-    # ⚠ 建规则前必须先无规则：platform 那一片已被按方法的兜底规则整片覆盖，
-    # 拿它当「新路径」会让 before 就是 200，前后对比也就什么都没验证
     probe = {
         "X-Original-URI": "/api/v1/unmanaged/guarded",
         "X-Original-Method": "GET",
@@ -432,6 +500,10 @@ async def test_new_rule_takes_effect_on_the_next_verify(
 async def test_rule_referencing_an_unknown_code_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证引用未知权限码的路由规则创建请求被拒绝。
+
+    Args: app_client。
+    """
     response = await app_client.post(
         f"{API_PREFIX}/route-rules",
         headers=await admin(app_client),
@@ -447,6 +519,10 @@ async def test_rule_referencing_an_unknown_code_is_rejected(
 async def test_route_rule_list_supports_filtering(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证路由规则列表支持关键词与启用状态过滤。
+
+    Args: app_client。
+    """
     headers = await admin(app_client)
     response = await app_client.get(
         f"{API_PREFIX}/route-rules?q=sessions&is_enabled=true",
@@ -460,6 +536,10 @@ async def test_route_rule_list_supports_filtering(
 async def _login_tokens(
     client: httpx.AsyncClient, username: str, password: str
 ) -> dict[str, str]:
+    """登录指定账号并返回令牌字典。
+
+    Args: client, username, password。
+    """
     signed = await client.post(
         f"{API_PREFIX}/sessions",
         json={"username": username, "password": password},
@@ -471,6 +551,10 @@ async def _login_tokens(
 async def _renew(
     client: httpx.AsyncClient, tokens: dict[str, str]
 ) -> httpx.Response:
+    """使用刷新令牌发起会话续期请求。
+
+    Args: client, tokens。
+    """
     return await client.post(
         f"{API_PREFIX}/sessions:refresh",
         json={"refresh_token": tokens["refresh_token"]},
@@ -481,6 +565,10 @@ async def _renew(
 async def test_password_change_ends_only_the_target_refresh_sessions(
     app_client: httpx.AsyncClient, is_admin_reset: bool
 ) -> None:
+    """验证修改或重置口令仅撤销目标用户的历史刷新会话。
+
+    Args: app_client, is_admin_reset。
+    """
     name = "renewal-admin-target" if is_admin_reset else "renewal-self-target"
     user = await new_user(app_client, name)
     first = await _login_tokens(app_client, name, NEW_PASSWORD)
@@ -510,6 +598,10 @@ async def test_password_change_ends_only_the_target_refresh_sessions(
 async def test_unsuccessful_password_change_preserves_renewal(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证失败的口令修改不会使既有刷新令牌失效。
+
+    Args: app_client。
+    """
     name = "renewal-rejected-update"
     await new_user(app_client, name)
     tokens = await _login_tokens(app_client, name, NEW_PASSWORD)
@@ -528,6 +620,10 @@ async def test_unsuccessful_password_change_preserves_renewal(
 async def test_two_resets_revoke_each_distinct_generation(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证连续重置口令会逐代撤销对应刷新会话。
+
+    Args: app_client。
+    """
     name = "renewal-two-resets"
     user = await new_user(app_client, name)
     tokens = await _login_tokens(app_client, name, NEW_PASSWORD)

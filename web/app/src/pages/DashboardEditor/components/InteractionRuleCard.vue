@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一条联动规则的编辑卡：头部是摘要与删除，下面是源节点 / 事件 /
- * 动作类型三档下拉，动作自己的字段交给 InteractionActionFields。
+ * @fileoverview 单条联动规则的编辑卡片，提供摘要、删除以及源节点、触发事件和动作配置入口。
  */
 import { computed } from 'vue'
 import type {
@@ -26,7 +25,7 @@ const props = defineProps<{
   summary: string
   sourceOptions: readonly DtSelectOption[]
   targetOptions: readonly DtSelectOption[]
-  /** 源节点的模块清单，事件选项按它过滤；源节点已删 / 类型未注册时是 undefined。 */
+  /** 源节点的模块清单。 */
   sourceManifest: ModuleManifest | undefined
 }>()
 
@@ -39,10 +38,18 @@ const eventOptions = computed(() =>
   eventOptionsFor(props.sourceManifest, props.rule.source.event),
 )
 
+/**
+ * 更新规则的事件源节点。
+ * @param nodeId 事件源节点标识
+ */
 function onSource(nodeId: string): void {
   emit('update', { ...props.rule, source: { ...props.rule.source, nodeId } })
 }
 
+/**
+ * 更新规则的触发事件。
+ * @param raw 事件名称
+ */
 function onEvent(raw: string): void {
   if (!isEventName(raw)) return
   emit('update', {
@@ -51,6 +58,10 @@ function onEvent(raw: string): void {
   })
 }
 
+/**
+ * 切换规则的动作类型。
+ * @param raw 动作类型
+ */
 function onActionType(raw: string): void {
   if (!isActionType(raw)) return
   const fallback = props.targetOptions[0]?.value ?? ''
@@ -60,10 +71,15 @@ function onActionType(raw: string): void {
   })
 }
 
+/**
+ * 更新规则的动作配置。
+ * @param action 动作配置
+ */
 function onAction(action: InteractionAction): void {
   emit('update', { ...props.rule, action })
 }
 
+/** 删除当前联动规则。 */
 function onRemove(): void {
   emit('remove', props.rule.id)
 }

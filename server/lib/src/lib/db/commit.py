@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db.hooks import run_after_commit_hooks
 from lib.errors import DependencyUnavailable
 
+# 确认事务已回滚的 SQLSTATE 集合
 _CONFIRMED_ROLLBACK = frozenset({"40000", "40001", "40002", "40P01"})
 
 
@@ -17,7 +18,10 @@ class CommitOutcomeUnknown(DependencyUnavailable):
 
 
 def _aborted(error: Exception) -> bool:
-    """判断数据库是否明确报告事务未提交。Args: error。"""
+    """判断数据库是否明确报告事务未提交。
+
+    Args: error。
+    """
     if isinstance(error, PendingRollbackError):
         return True
     if not isinstance(error, DBAPIError) or error.connection_invalidated:
@@ -29,7 +33,10 @@ def _aborted(error: Exception) -> bool:
 
 
 async def commit_before_receipt(session: AsyncSession) -> None:
-    """确认提交并执行提交后回调，再允许写入幂等回执。Args: session。"""
+    """确认提交并执行提交后回调，再允许写入幂等回执。
+
+    Args: session。
+    """
     try:
         await session.commit()
     except Exception as error:

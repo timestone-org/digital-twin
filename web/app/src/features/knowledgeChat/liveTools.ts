@@ -6,13 +6,15 @@ import { BizError } from '@/api/client'
 import { searchCollectPoints } from '@/api/collectSearch'
 import { readObject, type RunnerStep } from '@/features/ai/turnLoop'
 
-export const POINT_QUERY_MAX_CHARS = 80
-export const SEARCH_POINTS = 'collect.search_points'
-export const WATCH_POINT = 'collect.watch_point'
-export const LIVE_TOOLS = [SEARCH_POINTS, WATCH_POINT] as const
+export const POINT_QUERY_MAX_CHARS = 80 // 点位搜索关键词最大字符数
+export const SEARCH_POINTS = 'collect.search_points' // 点位搜索工具名
+export const WATCH_POINT = 'collect.watch_point' // 实时点位查看工具名
+export const LIVE_TOOLS = [SEARCH_POINTS, WATCH_POINT] as const // 支持的采集只读工具列表
+// 数据源 UUID 格式校验正则
 const SOURCE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
+/** 实时点位卡片描述信息。 */
 export interface LivePoint {
   kind: 'collect.live.v1'
   node_key: string
@@ -23,6 +25,10 @@ export interface LivePoint {
   unit: string | null
 }
 
+/**
+ * 解析并校验点位键中的数据源标识与点位编码。
+ * @param nodeKey 点位唯一键
+ */
 function pointIdentity(
   nodeKey: string,
 ): { sourceId: string; code: string } | null {
@@ -35,7 +41,11 @@ function pointIdentity(
     : null
 }
 
-/** 重新读取配置，点位身份只能精确匹配。 */
+/**
+ * 重新读取采集配置并精确解析实时点位信息。
+ * @param nodeKey 点位唯一键
+ * @param signal 请求取消信号
+ */
 export async function resolveLivePoint(
   nodeKey: string,
   signal?: AbortSignal,
@@ -46,7 +56,6 @@ export async function resolveLivePoint(
   const source = await getSource(sourceId, signal)
   signal?.throwIfAborted()
   requireSourceIdentity(source.id, sourceId)
-  // 编码过滤可命中多个前缀，分页有界扫描到精确身份。
   const pages = Math.min(10, Math.ceil(source.point_count / 200))
   for (let page = 1; page <= Math.max(1, pages); page += 1) {
     const found = await listPoints(
@@ -74,16 +83,30 @@ export async function resolveLivePoint(
   throw new Error('点位已不存在，请重新查找')
 }
 
+/**
+ * 校验返回的数据源标识与期望值一致。
+ * @param actual 实际数据源标识
+ * @param expected 期望数据源标识
+ */
 function requireSourceIdentity(actual: string, expected: string): void {
   if (actual !== expected) throw new Error('数据源身份与点位不一致，请重新查找')
 }
 
+/**
+ * 校验点位所属数据源标识与期望值一致。
+ * @param actual 点位实际所属数据源标识
+ * @param expected 期望数据源标识
+ */
 function requirePointSource(actual: string, expected: string): void {
   if (actual !== expected)
     throw new Error('点位所属数据源与身份不一致，请重新查找')
 }
 
-/** 运行只读工具，持续读数不回填给模型。 */
+/**
+ * 执行只读采集客户端工具并返回序列化回执。
+ * @param call 客户端工具调用请求
+ * @param signal 请求取消信号
+ */
 export async function runLiveTool(
   call: AssistantToolCall,
   signal?: AbortSignal,
@@ -108,7 +131,10 @@ export async function runLiveTool(
   })
 }
 
-/** 只从校验过的回执恢复卡片，拒绝截断文本和任意模型正文。 */
+/**
+ * 解析并校验工具回执文本中的实时点位描述对象。
+ * @param raw 原始工具输出文本
+ */
 export function parseLivePoint(raw: unknown): LivePoint | null {
   if (typeof raw !== 'string' || raw.length > 1500) return null
   try {
@@ -119,12 +145,20 @@ export function parseLivePoint(raw: unknown): LivePoint | null {
   }
 }
 
+/**
+ * 从已成功的查看点位步骤中提取实时点位描述。
+ * @param step 对话工具执行步骤
+ */
 export function livePointOfStep(step: RunnerStep): LivePoint | null {
   return step.name === WATCH_POINT && step.state === 'succeeded'
     ? parseLivePoint(step.output)
     : null
 }
 
+/**
+ * 校验并提取点位搜索工具的查询词与数据源过滤条件。
+ * @param arguments_ 工具调用参数对象
+ */
 function searchArguments(arguments_: Record<string, unknown>) {
   const query = arguments_.query
   const source = sourceFilter(arguments_.source_id)
@@ -145,6 +179,10 @@ function searchArguments(arguments_: Record<string, unknown>) {
   return { query, source }
 }
 
+/**
+ * 从回执记录对象校验并构建实时点位描述。
+ * @param row 反序列化后的回执记录
+ */
 function pointFromRecord(row: Record<string, unknown>): LivePoint | null {
   if (row.kind !== 'collect.live.v1' || typeof row.node_key !== 'string')
     return null
@@ -166,6 +204,11 @@ function pointFromRecord(row: Record<string, unknown>): LivePoint | null {
   }
 }
 
+/**
+ * 校验并提取回执记录中的数据源标识与协议类型。
+ * @param row 反序列化后的回执记录
+ * @param sourceId 点位键解析出的数据源标识
+ */
 function receiptSource(
   row: Record<string, unknown>,
   sourceId: string,
@@ -184,6 +227,10 @@ function receiptSource(
   }
 }
 
+/**
+ * 校验并规范化可选的数据源过滤标识。
+ * @param given 原始数据源过滤参数
+ */
 function sourceFilter(given: unknown): string | undefined {
   if (given === undefined || given === null || given === '') return undefined
   if (
@@ -198,6 +245,11 @@ function sourceFilter(given: unknown): string | undefined {
   return given
 }
 
+/**
+ * 在指定数据源过滤条件时确认该数据源存在。
+ * @param source 数据源标识
+ * @param signal 请求取消信号
+ */
 async function requireSearchSource(
   source: string | undefined,
   signal?: AbortSignal,

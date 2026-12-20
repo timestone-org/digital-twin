@@ -44,7 +44,7 @@ from platform_server.apps.modeling.services.pipeline_service import Actor
 def inspect_document(
     document: PipelineTransferDocument,
 ) -> PipelineImportInspection:
-    """检查版本、清单、拓扑与配置；Args: document。"""
+    """检查迁移文档的版本、清单、拓扑与配置。Args: document。"""
     graph = document.pipeline.graph
     require_canvas(graph.format_version)
     issues = _manifest_issues(document)
@@ -128,6 +128,7 @@ def _unconfirmed_time_columns(graph: PipelineGraph) -> list[TransferIssue]:
 
 
 def _manifest_issues(document: PipelineTransferDocument) -> list[TransferIssue]:
+    """检查算子版本清单的完整性与兼容性。Args: document。"""
     used = {node.operator for node in document.pipeline.graph.nodes}
     declared = [item.operator for item in document.operators]
     issues: list[TransferIssue] = []
@@ -163,6 +164,7 @@ def _manifest_issues(document: PipelineTransferDocument) -> list[TransferIssue]:
 def _configuration_issues(
     document: PipelineTransferDocument,
 ) -> list[TransferIssue]:
+    """检查图配置与算子参数的有效性。Args: document。"""
     graph = document.pipeline.graph
     issues = [
         TransferIssue(level="warning", **issue.__dict__)
@@ -184,7 +186,7 @@ def _configuration_issues(
 
 
 def _invalid_supplied_values(errors: list[ErrorDetails]) -> bool:
-    """已提供值的无效形状必须拒绝，未填写值保留草稿；Args: errors。"""
+    """判断校验错误是否来自已填写但无效的参数值。Args: errors。"""
     for item in errors:
         if item["type"] == "extra_forbidden":
             return True
@@ -202,10 +204,9 @@ def _invalid_supplied_values(errors: list[ErrorDetails]) -> bool:
 async def inspect_import(
     session: AsyncSession, document: PipelineTransferDocument
 ) -> PipelineImportInspection:
-    """预检并列出需重新接线的台账；Args: session, document。"""
+    """预检迁移文档并列出需重新接线的台账。Args: session, document。"""
     result = inspect_document(document)
     for code in result.source_table_codes:
-        # resolve_table_code 的异常仅表示当前部署没有该业务引用。
         try:
             await table_service.resolve_table_code(session, code)
         except table_service.DatasetTableNotFound:
@@ -230,7 +231,7 @@ async def inspect_import(
 async def export_pipeline(
     session: AsyncSession, pipeline_id: uuid.UUID
 ) -> PipelineTransferDocument:
-    """导出已保存的流水线定义；Args: session, pipeline_id。"""
+    """导出已保存的工作流定义。Args: session, pipeline_id。"""
     pipeline = await pipeline_service.get_pipeline(session, pipeline_id)
     codes = sorted({node.operator for node in pipeline.graph.nodes})
     if any(not registry.has(code) for code in codes):
@@ -266,7 +267,7 @@ async def export_pipeline(
 async def import_pipeline(
     session: AsyncSession, payload: PipelineImportIn, actor: Actor
 ) -> PipelineOut:
-    """导入成独立流水线，永不覆盖原对象；Args: session, payload, actor。"""
+    """将迁移文档导入为独立工作流。Args: session, payload, actor。"""
     inspection = inspect_document(payload.document)
     if not inspection.can_import:
         raise GraphInvalid(

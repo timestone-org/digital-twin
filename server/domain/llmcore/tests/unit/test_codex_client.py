@@ -1,9 +1,4 @@
-"""向平台领订阅账号令牌的客户端。
-
-守的是三件事：带服务级密钥打到写死的那条内部路径上（漂了就是「登录了却说没
-登录」）；「还没登录」与「平台此刻不行」分成两档（混成一档的话，人会去查网络
-而不是去登录）；以及**令牌不进异常信息**。
-"""
+"""验证订阅令牌客户端的请求路径、错误分类与敏感信息脱敏契约。"""
 
 import datetime as dt
 from typing import Any
@@ -18,11 +13,12 @@ from llmcore import (
     CredentialUnavailable,
 )
 
-KEY = "k" * 32
-SECRET = "at-super-secret"
+KEY = "k" * 32  # 测试服务密钥
+SECRET = "at-super-secret"  # 测试访问令牌
 
 
 def _body() -> dict[str, Any]:
+    """构造测试用的令牌接口成功响应体。"""
     later = dt.datetime.now(dt.UTC) + dt.timedelta(minutes=30)
     return {
         "code": 0,
@@ -38,23 +34,36 @@ def _body() -> dict[str, Any]:
 
 
 class _Upstream:
-    """假平台：记下每次请求，按预置的应答回。"""
+    """记录请求并返回固定应答的测试上游。"""
 
     def __init__(self, answer: httpx.Response | Exception) -> None:
+        """初始化固定响应或异常。
+
+        Args: answer。
+        """
         self.answer = answer
         self.requests: list[httpx.Request] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        """记录请求并返回预设响应或异常。
+
+        Args: request。
+        """
         self.requests.append(request)
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
 
     def transport(self) -> httpx.MockTransport:
+        """构造绑定到当前测试上游的模拟传输层。"""
         return httpx.MockTransport(self.handle)
 
 
 def _client(upstream: _Upstream) -> CodexTokenClient:
+    """构造使用测试上游传输层的令牌客户端。
+
+    Args: upstream。
+    """
     made = CodexTokenClient(
         base_url="http://platform", service_key=KEY, timeout_s=2.0
     )
@@ -63,6 +72,7 @@ def _client(upstream: _Upstream) -> CodexTokenClient:
 
 
 async def test_it_posts_to_the_credential_path_with_the_service_key() -> None:
+    """验证请求携带服务密钥并以 POST 访问规定令牌路径。"""
     upstream = _Upstream(httpx.Response(200, json=_body()))
     token = await _client(upstream).usable("p1")
     request = upstream.requests[0]
@@ -85,7 +95,10 @@ async def test_it_posts_to_the_credential_path_with_the_service_key() -> None:
 async def test_a_lane_without_a_login_is_its_own_class(
     answer: httpx.Response,
 ) -> None:
-    # ⚠ 与「暂时不可用」分开：这一档的处置是去登录一次，不是等一等
+    """验证未登录或续期被拒响应映射为独立未连接异常。
+
+    Args: answer。
+    """
     with pytest.raises(CredentialNotConnected):
         await _client(_Upstream(answer)).usable("p1")
 
@@ -103,12 +116,16 @@ async def test_a_lane_without_a_login_is_its_own_class(
 async def test_any_other_failure_is_one_named_error(
     answer: httpx.Response | Exception,
 ) -> None:
+    """验证其余上游故障统一映射为凭据不可用异常。
+
+    Args: answer。
+    """
     with pytest.raises(CredentialUnavailable):
         await _client(_Upstream(answer)).usable("p1")
 
 
 async def test_the_token_never_shows_up_in_the_failure_text() -> None:
-    # 回包里有令牌：把正文抄进异常等于把它抄进每一条错误日志
+    """验证失败异常文本不包含上游响应中的令牌原文。"""
     upstream = _Upstream(httpx.Response(500, json=_body()))
     with pytest.raises(CredentialUnavailable) as raised:
         await _client(upstream).usable("p1")

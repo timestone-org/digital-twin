@@ -1,10 +1,12 @@
 /**
- * @fileoverview 权限判定（纯集合运算）。
- * ⚠ 这是**闸 3**，永远不是安全边界——它只决定「给不给点」，后端仍会拦。
- * 任何隐藏按钮的地方都要记得这句。
+ * @fileoverview 权限码集合判定工具，仅用于前端展示与交互控制，不替代服务端鉴权。
  */
 
-/** 是否持有全部给定权限码。空需求视为满足。 */
+/**
+ * 判断是否持有全部所需权限码；所需权限为空时视为满足。
+ * @param held 当前持有的权限码集合
+ * @param required 需要校验的权限码列表
+ */
 export function hasAll(
   held: ReadonlySet<string>,
   required: readonly string[],
@@ -12,7 +14,11 @@ export function hasAll(
   return required.every((code) => held.has(code))
 }
 
-/** 是否持有其中任意一个。⚠ 空需求视为**不**满足。 */
+/**
+ * 判断是否持有其中任意一个所需权限码；所需权限为空时视为不满足。
+ * @param held 当前持有的权限码集合
+ * @param required 需要校验的权限码列表
+ */
 export function hasAny(
   held: ReadonlySet<string>,
   required: readonly string[],
@@ -20,7 +26,12 @@ export function hasAny(
   return required.some((code) => held.has(code))
 }
 
-/** 按模式判定。`mode` 与后端 `match_mode` 同名同义。 */
+/**
+ * 按指定匹配模式判定是否允许访问；所需权限为空时视为允许。
+ * @param held 当前持有的权限码集合
+ * @param required 需要校验的权限码列表
+ * @param mode 匹配模式，'all' 要求全部满足，'any' 要求任一满足
+ */
 export function isAllowed(
   held: ReadonlySet<string>,
   required: readonly string[],

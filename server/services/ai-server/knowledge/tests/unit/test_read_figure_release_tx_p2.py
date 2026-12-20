@@ -1,4 +1,4 @@
-"""读取文档图片字节前先释放只读数据库事务，避免跨 S3 I/O 占用连接池。"""
+"""验证读取文档图片前先释放只读数据库事务。"""
 
 import uuid
 from types import SimpleNamespace
@@ -16,13 +16,16 @@ class _TrackingSession:
     """记录事务状态的只读会话替身。"""
 
     def __init__(self, *, is_active: bool = True) -> None:
+        """初始化会话事务状态。Args: is_active。"""
         self._active = is_active
         self.commits = 0
 
     def in_transaction(self) -> bool:
+        """返回当前是否处于事务中。"""
         return self._active
 
     async def commit(self) -> None:
+        """提交并结束当前事务。"""
         self.commits += 1
         self._active = False
 
@@ -31,11 +34,13 @@ class _TxAssertingStore(FakeObjectStore):
     """在对象存储读取发生时记录数据库会话是否仍在事务中。"""
 
     def __init__(self, session: _TrackingSession) -> None:
+        """绑定待观测会话。Args: session。"""
         super().__init__()
         self._session = session
         self.observed_in_tx: list[bool] = []
 
     async def get_bytes(self, key: str) -> bytes:
+        """记录事务状态并读取对象字节。Args: key。"""
         self.observed_in_tx.append(self._session.in_transaction())
         return await super().get_bytes(key)
 
@@ -43,6 +48,7 @@ class _TxAssertingStore(FakeObjectStore):
 async def test_read_figure_releases_read_tx_before_s3_get(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证读取图片内容前已释放只读事务。Args: monkeypatch。"""
     session = _TrackingSession(is_active=True)
     store = _TxAssertingStore(session)
     document_id = uuid.uuid4()
@@ -58,6 +64,7 @@ async def test_read_figure_releases_read_tx_before_s3_get(
     )
 
     async def _get_figure(*_args: object, **_kwargs: object) -> object:
+        """返回预置图片记录。Args: _args, _kwargs。"""
         return row
 
     monkeypatch.setattr(crud.figure, "get_figure", _get_figure)

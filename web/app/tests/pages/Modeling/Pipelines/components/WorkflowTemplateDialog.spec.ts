@@ -39,6 +39,7 @@ beforeEach(() => {
   vi.spyOn(api, 'listBuiltinTemplates').mockResolvedValue(builtinTemplatePage())
 })
 
+/** 验证无论是否关联来源工作流，命名模板均可选中并随创建提交。 */
 it.each(['source-1', null])(
   '来源工作流为 %s 的命名模板可选择并随创建提交',
   async (pipelineId) => {
@@ -82,6 +83,7 @@ it.each(['source-1', null])(
   },
 )
 
+/** 验证选择模板时保留用户已输入名称，取消选择时维持原起点。 */
 it('选择模板保留用户输入的工作流名称，取消选择保留原起点', async () => {
   const wrapper = mount(PipelineFormDialog, {
     props: {
@@ -118,6 +120,7 @@ it('选择模板保留用户输入的工作流名称，取消选择保留原起�
   wrapper.unmount()
 })
 
+/** 验证确认气泡位于选择弹窗内，删除当前已选模板会同步清空选择。 */
 it('确认气泡位于选择弹窗内，删除正在使用的模板会清空两个弹窗的选择', async () => {
   vi.spyOn(api, 'listTemplates').mockResolvedValue({
     items: [named],
@@ -137,6 +140,7 @@ it('确认气泡位于选择弹窗内，删除正在使用的模板会清空两�
   const body = new DOMWrapper(document.body)
   const choose = 'button[aria-label="选择模板 冷机能耗 v2"]'
   const picker = '[role="dialog"][aria-label="选择工作流模板"]'
+  /** 点击选择模板按钮并等待模板选择弹窗渲染完成。 */
   const openPicker = async () => {
     await body
       .findAll('button')

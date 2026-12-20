@@ -6,7 +6,7 @@ from platform_server.apps.modeling.schemas.common import InputModel, OutputModel
 from platform_server.apps.modeling.schemas.deployment import OpenModelInfoOut
 from platform_server.apps.modeling.schemas.detection import DetectionRow
 
-MAX_CALCULATE_ROWS = 256
+MAX_CALCULATE_ROWS = 256  # 单次规则计算最大行数
 
 
 class OpenModelCalculateIn(InputModel):

@@ -1,12 +1,11 @@
-/**
- * @fileoverview 助手图标的状态推导：把对话运行态、反问态与选模型态
- * 映射为 AiCoreIcon 的四种表情。
- */
+/** @fileoverview 将对话与面板运行态映射为助手表情状态。 */
 import type { ChatEntry } from '@/features/ai/conversationLog'
 
-export const AI_MOODS = ['idle', 'thinking', 'working', 'asking'] as const
+export const AI_MOODS = ['idle', 'thinking', 'working', 'asking'] as const // 助手表情状态集合
+/** 助手表情状态联合类型。 */
 export type AiMood = (typeof AI_MOODS)[number]
 
+/** 推导助手表情状态所需的运行态输入。 */
 export interface AiMoodInput {
   isAsking: boolean
   isRunning: boolean
@@ -15,7 +14,7 @@ export interface AiMoodInput {
 }
 
 /**
- * 按当前交互优先级推导助手图标的表情状态。
+ * 按当前交互优先级推导助手表情状态。
  * @param input 对话与面板运行态快照
  */
 export function resolveAiMood(input: AiMoodInput): AiMood {

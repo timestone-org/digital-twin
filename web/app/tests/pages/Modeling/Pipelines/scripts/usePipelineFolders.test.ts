@@ -9,6 +9,7 @@ import type { ModelingPipelineFolder } from '@dt/contracts'
 import * as modeling from '@/api/modeling'
 import { usePipelineFolders } from '@/pages/Modeling/Pipelines/scripts/usePipelineFolders'
 
+// 根文件夹测试夹具
 const FOLDER_A: ModelingPipelineFolder = {
   id: 'f-1',
   name: '暖通',
@@ -18,6 +19,7 @@ const FOLDER_A: ModelingPipelineFolder = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+// 子文件夹测试夹具
 const FOLDER_B: ModelingPipelineFolder = {
   id: 'f-2',
   name: '冷站',
@@ -31,9 +33,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 挂载托管工作流文件夹组合式逻辑的宿主组件。 */
 function mountFolders() {
   let api: ReturnType<typeof usePipelineFolders> | null = null
   const Host = defineComponent({
+    /** 初始化工作流文件夹组合式实例。 */
     setup() {
       api = usePipelineFolders()
       return () => null
@@ -44,7 +48,9 @@ function mountFolders() {
   return { wrapper, api: api as ReturnType<typeof usePipelineFolders> }
 }
 
+/** 验证工作流文件夹加载与弹窗操作契约。 */
 describe('usePipelineFolders', () => {
+  /** 验证文件夹分页加载汇总与加载失败提示。 */
   it('分页加载全部文件夹并汇报加载失败', async () => {
     const listSpy = vi
       .spyOn(modeling, 'listModelingPipelineFolders')
@@ -75,6 +81,7 @@ describe('usePipelineFolders', () => {
     wrapper.unmount()
   })
 
+  /** 验证创建、重命名、删除、移动与空名称校验契约。 */
   it('创建、重命名、删除、移动与空名称失败按契约提交并复用幂等键', async () => {
     vi.spyOn(modeling, 'createModelingPipelineFolder').mockResolvedValue(
       FOLDER_A,
@@ -91,11 +98,9 @@ describe('usePipelineFolders', () => {
       .mockResolvedValueOnce({ moved_count: 0 })
 
     const { api, wrapper } = mountFolders()
-    // 未打开弹窗时保存直接返回 null
     expect(await api.dialog.save('x')).toBeNull()
 
     api.dialog.open({ kind: 'create', parentId: null })
-    // 创建缺名称报错并保持弹窗打开
     expect(await api.dialog.save(null)).toBeNull()
     expect(api.dialog.error.value).toBeTruthy()
 

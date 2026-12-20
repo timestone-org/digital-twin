@@ -1,4 +1,4 @@
-/** @fileoverview 回填任务恢复与进度读取；迟到结果不得覆盖当前台账。 */
+/** @fileoverview 台账历史桶回填任务的状态管理、进度查询与操作组合。 */
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { DatasetBackfillJob, DatasetTable } from '@dt/contracts'
 import * as dataset from '@/api/dataset'
@@ -7,7 +7,7 @@ import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
 import type { BackfillState } from './backfillState'
 import { useBackfillActions } from './useBackfillActions'
 
-/** 一份空白的回填状态。 */
+/** 创建初始空白的回填任务状态。 */
 function createState(): BackfillState {
   return {
     isOpen: ref(false),
@@ -22,6 +22,7 @@ function createState(): BackfillState {
   }
 }
 
+/** 回填任务进度读取上下文。 */
 interface ReadContext {
   table: () => DatasetTable
   state: BackfillState
@@ -31,7 +32,7 @@ interface ReadContext {
 }
 
 /**
- * 停掉轮询定时器。
+ * 停止下一次回填进度自动查询。
  * @param ctx 读取上下文
  */
 function stopPolling(ctx: ReadContext): void {
@@ -40,7 +41,7 @@ function stopPolling(ctx: ReadContext): void {
 }
 
 /**
- * 只在弹窗开着、任务运行中、没有写在飞且结果不是未知时排下一次读。
+ * 按当前面板与任务状态安排下一次进度查询。
  * @param ctx 读取上下文
  */
 function schedule(ctx: ReadContext): void {
@@ -60,7 +61,7 @@ function schedule(ctx: ReadContext): void {
 }
 
 /**
- * 读一次实际任务；失败置 `uncertain` 锁写，不把「读不到」当成「没有任务」。
+ * 查询当前台账的历史桶回填任务进度。
  * @param ctx 读取上下文
  */
 async function refresh(ctx: ReadContext): Promise<void> {
@@ -95,7 +96,7 @@ async function refresh(ctx: ReadContext): Promise<void> {
 }
 
 /**
- * 换表即清空重读，关窗停读，卸载作废一切。
+ * 绑定台账切换、面板开关及卸载清理生命周期。
  * @param ctx 读取上下文
  */
 function installLifecycle(ctx: ReadContext): void {
@@ -134,8 +135,8 @@ function installLifecycle(ctx: ReadContext): void {
 }
 
 /**
- * 装上一张台账的历史桶回填面板。
- * @param table 取当前台账；随路由换人，故是个函数
+ * 创建指定台账的历史桶回填面板状态与操作。
+ * @param table 获取当前台账的函数
  */
 export function useDatasetBackfill(table: () => DatasetTable) {
   const state = createState()
@@ -146,6 +147,7 @@ export function useDatasetBackfill(table: () => DatasetTable) {
     timer: null,
     disposed: false,
   }
+  /** 刷新当前台账的回填任务进度。 */
   const refreshTask = () => refresh(ctx)
   const actions = useBackfillActions(table, {
     ...state,

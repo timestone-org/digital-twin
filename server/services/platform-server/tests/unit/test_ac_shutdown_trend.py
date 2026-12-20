@@ -46,13 +46,19 @@ from platform_server.apps.modeling.services.workflow_inference import (
 )
 from unit.source_fakes import FakeAcSource
 
-START = datetime(2026, 6, 30, 23, 57, tzinfo=UTC)
-A = RoomUnit("K01", {METRIC_WORKSHOP_TEMP: MetricBand(None, Decimal(25))})
-B = RoomUnit("K02", {})
-GROUP = frozenset({"K01"})
+START = datetime(2026, 6, 30, 23, 57, tzinfo=UTC)  # 单测窗口起始时刻
+A = RoomUnit(  # 单测受控机组配置
+    "K01", {METRIC_WORKSHOP_TEMP: MetricBand(None, Decimal(25))}
+)
+B = RoomUnit("K02", {})  # 单测同房辅助机组配置
+GROUP = frozenset({"K01"})  # 单测运行机组组合
 
 
 def _frame(offset: int) -> Frame:
+    """构造相对起始时刻偏移指定分钟的测试帧。
+
+    Args: offset。
+    """
     return Frame(
         START + timedelta(minutes=offset),
         GROUP,
@@ -74,6 +80,7 @@ def _frame(offset: int) -> Frame:
 
 
 def test_complete_room_trend_includes_offline_peer_and_rejects_gaps() -> None:
+    """验证完整房间趋势计入离线机组并拒绝缺口、无效帧与跨季数据。"""
     window = [_frame(i) for i in range(6)]
     assert shutdown_trend(window, [A, B], GROUP) == (0.1, -0.2)
     assert shutdown_trend(window, [A, B], frozenset()) is None
@@ -108,6 +115,7 @@ def test_complete_room_trend_includes_offline_peer_and_rejects_gaps() -> None:
 async def test_live_window_ends_at_first_sample_and_checks_the_endpoint() -> (
     None
 ):
+    """验证实时趋势窗口以首样本封口并校验端点与连续性。"""
     backend = FakeAcSource()
     reader = AcSourceReader(source=backend, timezone="UTC")
     config = RoomConfiguration(
@@ -148,6 +156,7 @@ async def test_live_window_ends_at_first_sample_and_checks_the_endpoint() -> (
 def _live_case() -> (
     tuple[AcSourceReader, RoomConfiguration, FrozenRegression, LiveReadingsOut]
 ):
+    """构造实时预测用例所需的读取器、配置、模型版本与快照。"""
     anchor = START + timedelta(minutes=5)
     reader = AcSourceReader(source=FakeAcSource(), timezone="UTC")
     config = RoomConfiguration(
@@ -193,6 +202,10 @@ def _live_case() -> (
 async def test_publication_requires_a_version_and_complete_live_group(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证实时预测发布要求已绑定版本且实时机组组合完整有效。
+
+    Args: monkeypatch。
+    """
     reader, config, version, live = _live_case()
     measurement = live.units[0]
     anchor = live.as_of
@@ -207,6 +220,10 @@ async def test_publication_requires_a_version_and_complete_live_group(
     sessions = MagicMock()
 
     async def estimate(snapshot: LiveReadingsOut) -> float | None:
+        """按给定快照调用实时停机失标预测。
+
+        Args: snapshot。
+        """
         return await ac_shutdown_loss.predict_live(
             sessions, uuid.uuid4(), snapshot, reader=reader, inference=inference
         )
@@ -235,6 +252,7 @@ async def test_publication_requires_a_version_and_complete_live_group(
 
 
 async def test_live_trend_stops_at_a_changed_shutdown_threshold() -> None:
+    """验证实时趋势遇到达标阈值变化时停止并返回空值。"""
     end = datetime(2026, 6, 30, 23, 59, tzinfo=UTC)
     seasonal = replace(A, winter_period=WinterPeriod("07-01", "07-31"))
     config = RoomConfiguration(
@@ -270,6 +288,10 @@ async def test_live_trend_stops_at_a_changed_shutdown_threshold() -> None:
 async def test_already_outside_with_bound_version_reports_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证已绑定版本且当前已越界时报告零分钟，未绑定时返回空值。
+
+    Args: monkeypatch。
+    """
     reader, config, version, live = _live_case()
     live.units[0].readings.workshop_temp_avg = 27
     inference = create_autospec(WorkflowInference, instance=True)

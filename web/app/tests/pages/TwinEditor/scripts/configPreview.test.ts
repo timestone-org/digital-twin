@@ -1,7 +1,8 @@
-/** @fileoverview 配置预览跟随部件和视点，临时状态不污染草稿。 */
+/** @fileoverview 配置预览测试，验证部件、视点与信息牌预览范围及原配置不被修改。 */
 import { normalizeTwinConfig } from '@dt/twin-config'
 import { expect, it } from 'vitest'
 import { configPreviewOf } from '@/pages/TwinEditor/scripts/configPreview'
+/** 验证部件预览仅包含目标部件节点且不修改原配置。 */
 it('部件预览只包含选中部件的节点，并保持原配置', () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -16,6 +17,7 @@ it('部件预览只包含选中部件的节点，并保持原配置', () => {
   expect(preview.config.parts.map((part) => part.id)).toEqual(['a'])
   expect(JSON.stringify(config)).toBe(before)
 })
+/** 验证视点预览采用选中视点的位置、目标与视野。 */
 it('视点预览使用被选中机位及视野', () => {
   const config = normalizeTwinConfig({
     cameras: [
@@ -36,6 +38,7 @@ it('视点预览使用被选中机位及视野', () => {
   })
   expect(preview.nodes).toBeUndefined()
 })
+/** 验证信息牌预览仅保留目标信息牌及其关联锚点。 */
 it('信息牌预览只保留当前牌，并保留其锚点关联', () => {
   const config = normalizeTwinConfig({
     anchors: [{ id: 'anchor', position: [5, 6, 7] }],

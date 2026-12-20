@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 大屏中的最新成功报告：只读预览、自适应缩放、生成时图表与审计下载。 */
+/** @fileoverview 大屏中的最新成功报告宿主组件，提供只读预览、自适应缩放与下载入口。 */
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { DtButton, DtDisclosure, DtNotice, DtSpinner, useToast } from '@dt/ui'
@@ -26,7 +26,6 @@ const route = useRoute()
 const auth = useAuthStore()
 const toast = useToast()
 
-// ⚠ 公开大屏路由使用 meta.anonymous === true 且 name === 'public-dashboard'（兼容旧测 meta.public）。
 const isPublicRoute = computed(
   () =>
     route.meta.anonymous === true ||
@@ -68,6 +67,7 @@ const titleLine = computed(() =>
     : '最新成功报告',
 )
 
+/** 下载当前报告原件并触发错误提示。 */
 async function download(): Promise<void> {
   if (!current.value || !canDownload.value || downloading.value) return
   downloading.value = true

@@ -1,4 +1,4 @@
-"""回合编排：模型、服务端工具与浏览器待办。见 docs/adr/0037。"""
+"""提供回合编排入口，协调模型调用、服务端工具与客户端待办。见 docs/adr/0037。"""
 
 import asyncio
 import operator
@@ -41,31 +41,23 @@ from llmcore.turn.types import (
     TurnStep,
 )
 
-# 一个回合最多走几个图超步（想一次、跑一批工具各算一步，24 约是 12 次模型
-# 调用）。⚠ 助手上跑出来的经验值：够一次「查—改—核对」，又不至于把上下文填满
-DEFAULT_MAX_STEPS = 24
-# 单个工具产出的字数上限。⚠ 不设上限的话，一次超大结果能把整个上下文挤掉
-DEFAULT_MAX_TOOL_RESULT_CHARS = 20_000
-# 再挤也要给工具产出留这么多字。⚠ 回一个空壳会被模型读成「查过了，没有」，
-# 而那与「这个库里确实没这句话」分辨不出来
+DEFAULT_MAX_STEPS = 24  # 单回合默认最大步数
+DEFAULT_MAX_TOOL_RESULT_CHARS = 20_000  # 单个工具结果默认字符上限
+# 工具结果最小预留字符数
 MIN_TOOL_RESULT_CHARS = tool_limits.MIN_TOOL_RESULT_CHARS
 
-# ⚠ 记作 `chat.turn` 而不是 `assistant.turn`：这一份被两个服务共用，写死某一家
-# 的名字会让另一家的日志谎报出处。哪个服务发的由日志信封里的 `service` 字段答
 _logger = get_logger("chat.turn")
 
-_THINK = "think"
-_USE_TOOLS = "use_tools"
+_THINK = "think"  # 模型推理节点名称
+_USE_TOOLS = "use_tools"  # 工具执行节点名称
 
-# 队列里表示「图跑完了」的哨兵。⚠ 不能用 `None`：图的产出里本来就可能有假值
-_STOP = object()
+_STOP = object()  # 回合事件流结束哨兵
 
-# 一个回合往外吐的三种东西
 TurnEvent = TurnDelta | TurnStep | TurnOutcome
 
 
 class TurnState(TypedDict):
-    """图里流动的状态。"""
+    """描述回合执行状态。"""
 
     messages: Annotated[Sequence[BaseMessage], add_messages]
     steps: Annotated[list[TurnStep], operator.add]
@@ -73,13 +65,7 @@ class TurnState(TypedDict):
 
 
 class TurnUpdate(TypedDict, total=False):
-    """节点回给图的**增量**。
-
-    ⚠ 必须是部分更新，不能整份回。`messages` 与 `steps` 有累加规约，
-    而 `pending` 没有——整份回的话，跑完服务端工具的那个节点会把上一步刚
-    定下来的待办清成空，于是混合批次里的客户端工具**静默丢失**：
-    服务端那几个跑了、浏览器什么也没收到、回合却显示正常结束。
-    """
+    """描述回合节点的局部状态更新。"""
 
     messages: Sequence[BaseMessage]
     steps: list[TurnStep]
@@ -88,28 +74,22 @@ class TurnUpdate(TypedDict, total=False):
 
 @dataclass(frozen=True)
 class TurnDeps:
-    """跑一个回合要的那几样。"""
+    """封装执行单个回合所需的依赖与配置。"""
 
     model: Responder
     specs: tuple[ToolSpec, ...]
     run_tool: ServerToolRunner
-    # 这一轮用哪一路模型、哪一档。⚠ 每一轮现取而不是造图时定死：同一个会话
-    # 里带图的那一轮要临时切到视觉档
+    # 本轮使用的模型选择
     choice: ModelChoice = field(default_factory=ModelChoice)
-    # 模型逐字吐出来的东西交给谁。⚠ 不给 = 不走流式：`run_turn` 那条路不需要
-    # 增量，而流式会让每次作答多几百次回调
+    # 模型增量输出回调
     on_delta: DeltaSink | None = None
-    # 一个回合最多走几步。⚠ 没有上限时，模型与工具可以互相喂到把整个上下文
-    # 填满，而每一步都在花钱
+    # 单回合最大执行步数
     max_steps: int = DEFAULT_MAX_STEPS
-    # 整段上下文的字数预算；0 = 不知道模型的窗口，一格都不收紧。⚠ 与上面那格
-    # 是两条判据：那一格管「一次产出别太大」，这一格管「这一**轮**加起来别顶穿
-    # 窗口」。只有前者的表现是——一个回合里连查三次的那种问题每次都在同一步
-    # 400，而单看每一次产出都在上限之内（实测 n_ctx=6656 的本地端点）
+    # 上下文字符预算，0 表示不限制
     max_context_chars: int = 0
-    # 单个工具产出的字数上限
+    # 单个工具结果字符上限
     max_tool_result_chars: int = DEFAULT_MAX_TOOL_RESULT_CHARS
-    # 仅投影模型输入；图状态和持久化记录保留原消息
+    # 发送给模型前的消息投影函数
     prepare_messages: (
         Callable[[Sequence[BaseMessage]], list[BaseMessage]] | None
     ) = None
@@ -117,6 +97,10 @@ class TurnDeps:
     persist_partial: PersistPartial | None = None
 
     def tool_budget(self, schemas: list[dict[str, Any]]) -> ToolBudget:
+        """根据当前工具声明构建回合工具预算。
+
+        Args: schemas。
+        """
         return ToolBudget(
             schemas,
             self.max_context_chars,
@@ -126,7 +110,7 @@ class TurnDeps:
 
 
 async def run_turn(deps: TurnDeps, messages: list[BaseMessage]) -> TurnOutcome:
-    """跑一个回合。停在等浏览器时 `pending` 非空。
+    """执行单个回合并返回最终结果。
 
     Args: deps, messages。
     """
@@ -144,14 +128,7 @@ async def run_turn(deps: TurnDeps, messages: list[BaseMessage]) -> TurnOutcome:
 async def stream_turn(
     deps: TurnDeps, messages: list[BaseMessage]
 ) -> AsyncIterator[TurnEvent]:
-    """跑一个回合，**边跑边吐**：模型说的每一小块、走完的每一步，最后一个结果。
-
-    ⚠ 存在的理由只有一个：界面要在回合进行中就看见助手在动。等回合整个跑完
-    再一次性推，一次绑点要转十几秒的圈——而那期间助手一直在动，只是外面
-    看不见（ADR-0023 的第二条决策）。
-
-    ⚠ 增量与步骤走**同一条队列**。各走各的话，两侧的先后就由调度器决定，
-    而界面上会出现「先看见结论、再看见推导」这种读起来像是乱序的东西。
+    """流式执行单个回合，依次产出增量、步骤与最终结果。
 
     Args: deps, messages。
     """
@@ -168,20 +145,22 @@ async def stream_turn(
                 raise item
             yield _as_event(item)
     finally:
-        # ⚠ 消费方半途撒手（用户按了停）时必须掐掉：不掐的话图会一直跑到自己
-        # 结束，而它每一步都在花模型的钱
         worker.cancel()
         with suppress(asyncio.CancelledError):
             await worker
 
 
 def _pusher(queue: asyncio.Queue[TurnEvent | object]) -> DeltaSink:
-    """把模型增量塞进队列的那个口子。
+    """创建将模型增量写入事件队列的回调。
 
     Args: queue。
     """
 
     def push(channel: DeltaChannel, text: str) -> None:
+        """将单个模型增量放入事件队列。
+
+        Args: channel, text。
+        """
         queue.put_nowait(TurnDelta(channel=channel, text=text))
 
     return push
@@ -192,17 +171,13 @@ async def _pump(
     messages: list[BaseMessage],
     queue: asyncio.Queue[TurnEvent | object],
 ) -> None:
-    """把图的产出灌进队列，失败也灌进去，最后放一个哨兵。
-
-    ⚠ 失败走队列而不是让任务默默死掉：任务里抛出去的异常没人接，表现是
-    「流突然停了、没有任何错」。
+    """将回合执行事件与异常转发至队列并发送结束标记。
 
     Args: deps, messages, queue。
     """
     try:
         async for item in _walk(deps, messages):
             queue.put_nowait(item)
-    # ⚠ 接住所有异常是刻意的：这一层只负责把它送到消费方手里，分档在那边做
     except Exception as error:
         queue.put_nowait(error)
     finally:
@@ -212,11 +187,7 @@ async def _pump(
 async def _walk(
     deps: TurnDeps, messages: list[BaseMessage]
 ) -> AsyncIterator[TurnStep | TurnOutcome]:
-    """把图走一遍，每走完一步吐一步，最后吐一个结果。
-
-    ⚠ 取的是**整份状态**而不是增量：增量要在这里把两个规约（消息追加、
-    步骤追加）再实现一遍，而那份实现与图里那份一旦漂开，界面上会少一步或
-    多一步，且只在特定的工具组合下才复现。
+    """运行回合流程，逐步产出新增步骤与最终结果。
 
     Args: deps, messages。
     """
@@ -227,7 +198,7 @@ async def _walk(
     latest: dict[str, Any] = {}
     async with progress.preserve():
         with step_ceiling():
-            async for state in graph.astream(  # type: ignore[reportUnknownMemberType]  # 理由：见文件头
+            async for state in graph.astream(  # type: ignore[reportUnknownMemberType]  # 理由：langgraph 类型标注不完整
                 seed, {"recursion_limit": deps.max_steps}, stream_mode="values"
             ):
                 latest = dict(state)
@@ -239,10 +210,7 @@ async def _walk(
 
 
 def _as_event(item: TurnEvent | object) -> TurnEvent:
-    """队列里取出来的那一格收成事件。
-
-    ⚠ 收不成就抛：能进这条队列的只有三种东西加一个哨兵，多出第四种说明
-    上面某处漏了分支，而静默丢弃会让界面少一整段。
+    """校验并收窄队列产出的回合事件对象。
 
     Args: item。
     """
@@ -252,25 +220,25 @@ def _as_event(item: TurnEvent | object) -> TurnEvent:
 
 
 def _build_graph(deps: TurnDeps, progress: TurnProgress) -> Any:
-    """接线。本函数是与 langgraph 类型缝隙打交道的唯一一处。
+    """构建回合编排状态图。
 
-    Args: deps。
+    Args: deps, progress。
     """
     graph = StateGraph(TurnState)
-    graph.add_node(_THINK, _thinker(deps))  # type: ignore[reportUnknownMemberType]  # 理由：见文件头
-    graph.add_node(_USE_TOOLS, _tool_step(deps, progress))  # type: ignore[reportUnknownMemberType]  # 理由：见文件头
+    graph.add_node(_THINK, _thinker(deps))  # type: ignore[reportUnknownMemberType]  # 理由：langgraph 类型标注不完整
+    graph.add_node(_USE_TOOLS, _tool_step(deps, progress))  # type: ignore[reportUnknownMemberType]  # 理由：langgraph 类型标注不完整
     graph.add_edge(START, _THINK)
-    graph.add_conditional_edges(  # type: ignore[reportUnknownMemberType]  # 理由：见文件头
+    graph.add_conditional_edges(  # type: ignore[reportUnknownMemberType]  # 理由：langgraph 类型标注不完整
         _THINK, _after_think, {_USE_TOOLS: _USE_TOOLS, END: END}
     )
-    graph.add_conditional_edges(  # type: ignore[reportUnknownMemberType]  # 理由：见文件头
+    graph.add_conditional_edges(  # type: ignore[reportUnknownMemberType]  # 理由：langgraph 类型标注不完整
         _USE_TOOLS, _after_tools, {_THINK: _THINK, END: END}
     )
-    return graph.compile()  # type: ignore[reportUnknownMemberType]  # 理由：见文件头
+    return graph.compile()  # type: ignore[reportUnknownMemberType]  # 理由：langgraph 类型标注不完整
 
 
 def _thinker(deps: TurnDeps) -> Callable[[TurnState], Awaitable[TurnUpdate]]:
-    """造出「问一次模型」这个节点。
+    """构造执行单次模型调用的节点函数。
 
     Args: deps。
     """
@@ -285,8 +253,10 @@ def _thinker(deps: TurnDeps) -> Callable[[TurnState], Awaitable[TurnUpdate]]:
     )
 
     async def think(state: TurnState) -> TurnUpdate:
-        # ⚠ 没地方了这一轮就不发工具，捡回那一步也要跟着关：捡回来的调用照样
-        # 会跑，于是「地方用完就收手」这条闸被绕开，上下文接着飘
+        """调用模型并生成状态更新与客户端待办。
+
+        Args: state。
+        """
         messages = _prepared(deps, state["messages"])
         roomy = budget.can_offer(messages)
         answered = await deps.model.respond(
@@ -315,31 +285,20 @@ def _thinker(deps: TurnDeps) -> Callable[[TurnState], Awaitable[TurnUpdate]]:
 
 
 def _salvaged(reply: AIMessage, offered: frozenset[str]) -> AIMessage:
-    """模型把调用写成正文时，把它捡回成真的 `tool_calls`。
+    """在缺少原生工具调用时从模型正文中恢复工具调用。
 
-    ⚠ 只在**一个原生调用都没有**时才捡：有原生调用还去翻正文的话，模型在
-    正文里复述自己刚发的那次调用会被执行两遍。
-
-    ⚠ 捡回来的调用照常走注册表、照常记步骤——这里只换一条消息的形状，不执行
-    任何东西（`textcalls` 文件头）。
-
-    Args: reply, offered（这一轮真发下去过的工具名）。
+    Args: reply, offered。
     """
     if reply.tool_calls:
         return reply
     made = salvage(text_of(reply), offered)
     if not made.calls:
         return reply
-    # ⚠ 响亮记一条：端点没解析出 tool_calls 是它那一侧的毛病，而捡回来之后
-    # 一切看着都正常——不记的话，这套部署会一直靠兜底跑着，没人知道
     _logger.warning(
         "tool_call_salvaged",
         "模型把工具调用写进了正文，已捡回",
         tools=",".join(one.name for one in made.calls),
     )
-    # ⚠ 用量与端点元数据要原样带过去：换一条消息不该顺手把这一次调用的账
-    # 也丢掉（`guard.usage_of` 读的就是这几格）
-    # ⚠ 回执按会话内调用 id 匹配；每轮不能重新从同一个 salvaged-1 开始
     batch_id = uuid4().hex
     return AIMessage(
         content=made.text,
@@ -361,9 +320,9 @@ def _tool_step(
     deps: TurnDeps,
     progress: TurnProgress,
 ) -> Callable[[TurnState], Awaitable[TurnUpdate]]:
-    """造出「跑服务端工具」这个节点。
+    """构造执行服务端工具批次的节点函数。
 
-    Args: deps。
+    Args: deps, progress。
     """
     client_names = frozenset(
         spec.name for spec in deps.specs if spec.runs_on == "client"
@@ -371,6 +330,10 @@ def _tool_step(
     budget = deps.tool_budget([openai_schema(spec) for spec in deps.specs])
 
     async def use_tools(state: TurnState) -> TurnUpdate:
+        """顺序执行本批服务端工具并返回状态更新。
+
+        Args: state。
+        """
         asked = _tool_calls(state["messages"])
         outputs: list[BaseMessage] = []
         steps: list[TurnStep] = []
@@ -387,7 +350,6 @@ def _tool_step(
             progress.completed(
                 state["messages"], state["steps"], outputs, steps
             )
-        # ⚠ 不回 `pending`：上一步定下来的待办要原样留着
         return {"messages": outputs, "steps": steps}
 
     return use_tools
@@ -396,7 +358,7 @@ def _tool_step(
 async def _run_one(
     run_tool: ServerToolRunner, call: ClientToolCall, max_chars: int
 ) -> tuple[ToolMessage, TurnStep]:
-    """跑一个服务端工具，成功失败都产出一条工具消息。
+    """执行单个服务端工具并返回对应的消息与步骤记录。
 
     Args: run_tool, call, max_chars。
     """
@@ -406,8 +368,6 @@ async def _run_one(
             if isinstance(run_tool, BudgetedToolRunner)
             else await run_tool(call.name, call.arguments)
         )
-    # ⚠ 接住所有异常是刻意的：一个工具坏掉不该炸掉整个回合，而模型拿到
-    # 「这个工具失败了」之后往往能换一条路走
     except Exception as error:
         reason = f"{type(error).__name__}: {error}"
         if len(reason) + len("失败：") > max_chars:
@@ -435,8 +395,6 @@ async def _run_one(
             state="succeeded",
             title=f"{call.name} 跑完了",
             input_json=call.arguments,
-            # 落库供排障：工具当时到底回了什么。⚠ 存的是钳过的那份——
-            # 原样存的话，一次超大结果每次重放这个会话都要再读一遍
             output_json={"body": body},
         ),
     )
@@ -445,6 +403,10 @@ async def _run_one(
 def _prepared(
     deps: TurnDeps, messages: Sequence[BaseMessage]
 ) -> list[BaseMessage]:
+    """返回经可选投影处理后的模型输入消息列表。
+
+    Args: deps, messages。
+    """
     return (
         deps.prepare_messages(messages)
         if deps.prepare_messages
@@ -453,7 +415,7 @@ def _prepared(
 
 
 def _after_think(state: TurnState) -> str:
-    """想完之后往哪走：有服务端活先干，否则收工。
+    """根据是否存在服务端工具调用决定下一节点。
 
     Args: state。
     """
@@ -464,7 +426,7 @@ def _after_think(state: TurnState) -> str:
 
 
 def _after_tools(state: TurnState) -> str:
-    """服务端活干完之后：还欠浏览器就收工，否则回去接着想。
+    """根据是否仍有客户端待办决定继续推理或结束回合。
 
     Args: state。
     """
@@ -472,7 +434,7 @@ def _after_tools(state: TurnState) -> str:
 
 
 def _tool_calls(messages: Sequence[BaseMessage]) -> list[ClientToolCall]:
-    """最后一条助手消息要调的工具。
+    """提取最后一条助手消息中的工具调用列表。
 
     Args: messages。
     """
@@ -492,7 +454,7 @@ def _tool_calls(messages: Sequence[BaseMessage]) -> list[ClientToolCall]:
 def _client_calls(
     reply: AIMessage, client_names: frozenset[str]
 ) -> tuple[ClientToolCall, ...]:
-    """这一批里要交给浏览器的那几个。
+    """筛选模型回复中需由客户端执行的工具调用。
 
     Args: reply, client_names。
     """
@@ -502,7 +464,7 @@ def _client_calls(
 
 
 def _model_step(reply: AIMessage) -> TurnStep:
-    """把一次模型作答记成一步。
+    """将一次模型回复记录为回合步骤。
 
     Args: reply。
     """
@@ -512,9 +474,9 @@ def _model_step(reply: AIMessage) -> TurnStep:
 
 
 def _outcome(final: dict[str, Any], seeded: int) -> TurnOutcome:
-    """把图跑完的状态收成回合结果。
+    """将回合最终状态汇总为回合结果。
 
-    Args: final, seeded（喂进去时已有几条消息，之后的才算本回合新增）。
+    Args: final, seeded。
     """
     messages = list(final.get("messages") or [])
     pending = tuple(final.get("pending") or ())
@@ -525,10 +487,6 @@ def _outcome(final: dict[str, Any], seeded: int) -> TurnOutcome:
         reply=_last_text(messages),
     )
     if not made.reply and not made.is_waiting:
-        # ⚠ 响亮记一条：回合正常结束、每一步都成功，而模型一个字都没说。
-        # 实测小模型会把话全说进思考那一路然后收嘴，界面上是一片空白——不记的
-        # 话，这一类「问完之后什么也没发生」在日志里查不出任何异常。
-        # ⚠ 记在这里而不是某一条路上：`run_turn` 与 `stream_turn` 都从这里出结果
         _logger.warning(
             "turn_said_nothing",
             "回合结束了，模型一个字都没说",
@@ -538,13 +496,7 @@ def _outcome(final: dict[str, Any], seeded: int) -> TurnOutcome:
 
 
 def _last_text(messages: Sequence[BaseMessage]) -> str:
-    """最后一条助手消息的文本。
-
-    ⚠ `content` 可能是**一串块**而不是一个字符串：带思考摘要的那几路
-    （Responses 方言）把摘要与正文分别放进 `reasoning` 与 `text` 块里。当成
-    字符串取的表现极难认——回合看着答完了，答案也确实流到了界面上（增量是
-    另一条路），只有**依赖 `reply` 的东西**静默失灵：知识库那边靠它扫角标出
-    引用，于是引用一条都不出，而日志里没有任何异常。
+    """提取最后一条助手消息的正文文本。
 
     Args: messages。
     """

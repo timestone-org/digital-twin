@@ -6,6 +6,10 @@ import { ranks, validate } from './graph'
 import { required } from './required'
 import type { GraphDocument, GraphNode } from './types'
 
+/**
+ * 按上下游层级与相对顺序生成排布行。
+ * @param document 校验后的层级图文档
+ */
 function orderedRows(document: GraphDocument): Row[] {
   const depth = ranks(document),
     levels = new Map<number, GraphNode[]>()
@@ -15,6 +19,10 @@ function orderedRows(document: GraphDocument): Row[] {
     levels.set(layer, [...(levels.get(layer) ?? []), node])
   }
   const order = new Map<string, number>()
+  /**
+   * 计算节点相对上游父节点的排序权重。
+   * @param node 待排序节点
+   */
   const score = (node: GraphNode) => {
     const parents = document.edges
       .filter((edge) => edge.target === node.id)
@@ -40,6 +48,11 @@ function orderedRows(document: GraphDocument): Row[] {
       return { rank, nodes, wrap: 0 }
     })
 }
+/**
+ * 计算各行节点的初始画布坐标与尺寸。
+ * @param rows 分层后的节点行列表
+ * @param width 目标排布总宽度
+ */
 function placeRows(rows: Row[], width: number): Map<string, Position> {
   const positions = new Map<string, Position>()
   let top = 50
@@ -63,6 +76,10 @@ function placeRows(rows: Row[], width: number): Map<string, Position> {
   })
   return positions
 }
+/**
+ * 将文档中的连线按源节点归组。
+ * @param document 校验后的层级图文档
+ */
 function groupsFor(document: GraphDocument): Group[] {
   return document.nodes.flatMap((node) => {
     const targets = document.edges
@@ -71,6 +88,10 @@ function groupsFor(document: GraphDocument): Group[] {
     return targets.length ? [{ sources: [node.id], targets }] : []
   })
 }
+/**
+ * 对层级图节点执行分层排布与分支对齐。
+ * @param original 待排布的原始层级图文档
+ */
 export function arrange(original: unknown): Promise<GraphDocument> {
   const document = validate(original)
   if (!document.nodes.length) return Promise.resolve(document)

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtLineChart —— 时序折线图。系列自带的 `axis` 分组决定它挂哪条
- * Y 轴，`null` 画成断档；echarts 走动态 import，取到的实例只更新不重建。
- */
+/** @fileoverview 时序折线图组件，支持多轴分组、空值断点、加载态与空态展示。 */
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { observeThemeChange } from '@dt/tokens'
 import { createChart } from '../../shared/chart/echarts'
@@ -16,7 +13,7 @@ const props = withDefaults(
   defineProps<{
     series: readonly DtChartSeries[]
     loading?: boolean | undefined
-    /** 任意 CSS 长度；图表按它吃满宽度。 */
+    /** 图表高度 CSS 长度值。 */
     height?: string | undefined
     ariaLabel?: string | undefined
   }>(),
@@ -30,7 +27,7 @@ let stopTheme: (() => void) | null = null
 let themeFrame: number | null = null
 let isGone = false
 
-// 一次换肤会连着改好几个属性，攒到下一帧只重画一次
+/** 合并并安排主题变更后的图表重绘。 */
 function scheduleRepaint(): void {
   if (themeFrame !== null) return
   themeFrame = requestAnimationFrame(() => {
@@ -39,6 +36,7 @@ function scheduleRepaint(): void {
   })
 }
 
+/** 初始化图表实例并绑定尺寸与主题变更监听。 */
 async function attach(): Promise<void> {
   const el = host.value
   if (el === null) return
@@ -48,7 +46,6 @@ async function attach(): Promise<void> {
   } catch {
     return
   }
-  // ⚠ 动态 import 落地前组件可能已卸载：不判就会留下一个永不释放的实例
   if (isGone) {
     handle.dispose()
     return
@@ -59,7 +56,6 @@ async function attach(): Promise<void> {
     handle.resize()
   })
   sizeWatcher.observe(el)
-  // 颜色在 buildLineOption 里读成定值，换肤不重建 option 就一直是旧配色
   stopTheme = observeThemeChange(el, scheduleRepaint, {
     themeTarget: document.documentElement,
   })
@@ -69,7 +65,6 @@ onMounted(() => {
   void attach()
 })
 
-// 换数据只 setOption，不销毁重建：重建会丢动画状态并抖一次 GPU 资源
 watch(
   () => props.series,
   (series) => {

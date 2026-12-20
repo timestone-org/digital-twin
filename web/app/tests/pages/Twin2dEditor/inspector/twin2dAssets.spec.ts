@@ -8,10 +8,15 @@ import AssetPickerDialog from '@/components/assets/AssetPickerDialog.vue'
 import CanvasInspector from '@/pages/Twin2dEditor/components/inspector/CanvasInspector.vue'
 import IcoFields from '@/pages/Twin2dEditor/components/inspector/prim/IcoFields.vue'
 
-const ICON_ID = '0192f0aa-0000-7000-8000-000000000010'
-const IMAGE_ID = '0192f0aa-0000-7000-8000-000000000011'
-const NAME = '泵房'
+const ICON_ID = '0192f0aa-0000-7000-8000-000000000010' // 测试用图标素材 ID
+const IMAGE_ID = '0192f0aa-0000-7000-8000-000000000011' // 测试用图片素材 ID
+const NAME = '泵房' // 测试用同名素材名称
 
+/**
+ * 构造指定 ID 与分类的测试素材对象。
+ * @param id 素材 ID
+ * @param kind 素材分类
+ */
 function asset(id: string, kind: Asset['kind']): Asset {
   return {
     id,
@@ -42,6 +47,10 @@ beforeEach(() => {
 enableAutoUnmount(afterEach)
 afterEach(() => vi.restoreAllMocks())
 
+/**
+ * 挂载图标字段检查器组件。
+ * @param ref 初始素材引用
+ */
 function mountIcon(ref = '') {
   const prim = normalizePrims([{ id: 'p1', kind: 'ico' }], 0)[0]
   if (prim?.kind !== 'ico') throw new Error('样例图标无效')
@@ -51,6 +60,7 @@ function mountIcon(ref = '') {
   })
 }
 
+/** 挂载画布检查器组件。 */
 function mountCanvas() {
   return mount(CanvasInspector, {
     props: { config: normalizeTwin2dConfig({}) },
@@ -58,6 +68,10 @@ function mountCanvas() {
   })
 }
 
+/**
+ * 校验列表项预览并在素材选择弹窗中双击选中。
+ * @param path 预期的预览路径片段
+ */
 async function pickOne(path: string) {
   const button =
     document.body.querySelector<HTMLButtonElement>('.dt-assets__item')
@@ -68,6 +82,7 @@ async function pickOne(path: string) {
   await flushPromises()
 }
 
+/** 验证图元选择图标素材时写出稳定引用并回显名称与预览。 */
 it('图元选择图标分类的同名素材，写出稳定引用并显示名称与预览', async () => {
   const wrapper = mountIcon()
   await wrapper.get('button[aria-label="从素材库选择图标"]').trigger('click')
@@ -84,6 +99,7 @@ it('图元选择图标分类的同名素材，写出稳定引用并显示名称�
   expect(reopened.get('img').attributes('src')).toContain(path)
 })
 
+/** 验证底图选择图片素材时仅写出一次配置变更。 */
 it('底图选择图片分类的同名素材，写出单次变更', async () => {
   const wrapper = mountCanvas()
   await wrapper.get('button[aria-label="从素材库选择底图"]').trigger('click')
@@ -97,6 +113,7 @@ it('底图选择图片分类的同名素材，写出单次变更', async () => {
   expect(wrapper.emitted('merge')).toBeUndefined()
 })
 
+/** 验证旧图标字段引用图片素材时提示分类错误且拒绝覆盖。 */
 it('旧图标字段若引用图片，说明分类错误并保留手动字段', async () => {
   const wrapper = mountIcon(image.ref)
   await flushPromises()
@@ -107,6 +124,7 @@ it('旧图标字段若引用图片，说明分类错误并保留手动字段', a
   expect(wrapper.emitted('update:modelValue')).toBeUndefined()
 })
 
+/** 验证素材信息读取失败后可重选，预览失败时保留素材名称。 */
 it('素材信息读取失败后仍可重选，预览加载失败时保留素材名称', async () => {
   vi.mocked(api.getAsset).mockRejectedValueOnce(new Error('暂不可用'))
   const wrapper = mountIcon(icon.ref)

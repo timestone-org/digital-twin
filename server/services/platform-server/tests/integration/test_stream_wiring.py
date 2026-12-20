@@ -13,6 +13,7 @@ from platform_server.settings import Settings
 async def test_job_stream_deletes_an_acknowledged_entry(
     settings: Settings,
 ) -> None:
+    """验证作业流确认消息后会删除对应条目。Args: settings。"""
     stream = _build_stream(settings)
     target = StreamGroup(
         f"test:platform:job:{uuid.uuid4()}", settings.modeling_group, "worker"

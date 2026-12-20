@@ -100,19 +100,26 @@ watch(nameForm, async (form) => {
   nameForm.value?.querySelector('input')?.focus()
 })
 
+/**
+ * 更新目标文件夹搜索关键词并清空当前已选目标。
+ * @param value 搜索关键词
+ */
 function updateFilter(value: string): void {
   filter.value = value
   destination.value = undefined
 }
 
+/** 非忙碌状态下请求关闭弹窗。 */
 function close(): void {
   if (!props.busy) emit('close')
 }
 
+/** 校验文件夹名称并提交保存请求。 */
 function save(): void {
   if (!props.busy && hasNewName.value) emit('save', name.value.trim())
 }
 
+/** 在已选择目标位置时提交移动请求。 */
 function move(): void {
   if (!props.busy && destination.value !== undefined)
     emit('move', destination.value)

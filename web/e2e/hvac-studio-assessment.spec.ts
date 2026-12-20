@@ -4,6 +4,10 @@ import { model, metrics, STAMP } from '../app/src/testing/modelFixtures'
 import { run, version } from '../app/src/testing/modelingTemplateFixtures'
 import { previewOrigin, useRouteFixtures } from './routes'
 
+/**
+ * 注册房间训练评估验收所需的平台合成接口。
+ * @param page 浏览器页面对象
+ */
 async function studioFixtures(page: Page): Promise<void> {
   const data = metrics()
   data.by_set['K12'] = { ...data.overall, mae: 4.8 }
@@ -140,6 +144,7 @@ async function studioFixtures(page: Page): Promise<void> {
   }
 }
 
+/** 验证按当前工作流展示开机测试误差、样本划分与关机版本来源。 */
 test('按当前工作流展示测试误差、样本划分和关机版本', async ({ page }, info) => {
   const unexpected = await useRouteFixtures(
     page,

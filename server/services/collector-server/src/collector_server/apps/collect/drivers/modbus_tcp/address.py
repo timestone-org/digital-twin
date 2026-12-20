@@ -1,4 +1,4 @@
-"""将协议无关点位配置解析为只读 Modbus 采样点。"""
+"""提供点位配置到只读 Modbus 采样点的解析能力。"""
 
 from dataclasses import dataclass
 
@@ -10,13 +10,16 @@ __all__ = ["AddressInvalid", "ModbusPoint", "parse_point"]
 
 @dataclass(frozen=True)
 class ModbusPoint(ModbusAddress):
-    """用于编排采样块的点位。"""
+    """表示用于编排采样块的 Modbus 点位。"""
 
     point_code: str
 
 
 def parse_point(spec: PointSpec) -> ModbusPoint:
-    """核验配置的地址和平台类型。Args: spec。"""
+    """解析并校验点位的 Modbus 地址与数据类型。
+
+    Args: spec。
+    """
     address = parse_address(spec.address)
     if spec.data_type is not None and spec.data_type != address.data_type:
         raise AddressInvalid("点位数据类型与 Modbus 解码类型不一致")

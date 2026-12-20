@@ -1,13 +1,4 @@
-"""端点那一形态：一个 OpenAI 兼容地址 + 一把密钥。
-
-目录里配出来的那几路与环境变量里配的那一路都走这里，出去的都是同一个
-`OpenAiCompatAdapter`——两处各造一种适配器的话，「按量那一路」的行为就会随
-它是从哪儿配来的而不同，而那种差异只会在某一次调用上冒出来。
-
-⚠ 一路之内**逐档挑模型**：用途分配指到本路时用它指的那个，否则用本路上第一个
-吃得下这一档的。看图那一档还要模型自己接图——挑一个不接图的模型去接图片块，
-它多半只回一句「我没看到图」，而调用照样成功、照样计费。
-"""
+"""OpenAI 兼容端点模型解析与适配器装配模块。"""
 
 from ai_assistant.llm.ports import (
     DEFAULT_PROFILE,
@@ -26,7 +17,7 @@ from llmcore import (
 
 
 def timeout_of(settings: Settings, kind: ModelKind) -> float:
-    """这一档的调用预算：看图那一档单配，别的档共用对话档的。
+    """返回指定模型用途的调用超时时间。
 
     Args: settings, kind。
     """
@@ -38,9 +29,9 @@ def timeout_of(settings: Settings, kind: ModelKind) -> float:
 def model_for(
     provider: ProviderSpec, kind: ModelKind, catalog: ModelCatalog
 ) -> ModelSpec | None:
-    """这一路上吃这一档的那个模型；没有给 `None`。
+    """选择供应商下满足指定用途的模型。
 
-    Args: provider, kind, catalog（此刻的目录快照，用来读用途分配）。
+    Args: provider, kind, catalog。
     """
     assigned = catalog.assigned(PURPOSE_OF_KIND[kind])
     if assigned is not None and assigned.provider_id == provider.id:
@@ -63,7 +54,7 @@ def endpoint_on(
     catalog: ModelCatalog,
     settings: Settings,
 ) -> ChatEndpoint | None:
-    """这一路的这一档要打的端点；这一档吃不下时给 `None`。
+    """解析供应商指定用途的端点配置。
 
     Args: provider, kind, catalog, settings。
     """
@@ -76,10 +67,7 @@ def endpoint_on(
 
 
 def build_env_endpoint(settings: Settings) -> OpenAiCompatAdapter | None:
-    """环境变量配出来的那一路。没配就是 `None`——这一路就是没接。
-
-    ⚠ 它是目录的**永久默认值**（config-and-secrets §7.1），不是一次性播种：
-    目录里一路端点型供应商都没有时才轮到它。
+    """按环境变量默认配置装配端点适配器，未配置时返回空。
 
     Args: settings。
     """
@@ -94,7 +82,7 @@ def build_env_endpoint(settings: Settings) -> OpenAiCompatAdapter | None:
 
 
 def _fits(model: ModelSpec, kind: ModelKind) -> bool:
-    """这个模型吃不吃得下这一档。
+    """判断模型是否满足指定用途要求。
 
     Args: model, kind。
     """

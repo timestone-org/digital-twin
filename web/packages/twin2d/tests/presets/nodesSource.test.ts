@@ -1,10 +1,5 @@
 /**
- * @fileoverview 锁住四个能源源预置样式：id / 尺寸 / 强调色 / 图元树 / 端口 / 槽位与
- * 三档变体的逐值取值，出处是参考项目 topology-view 的 `builtinLibrary.ts` 与
- * `TopologyNodeView.vue` 的样式块。
- * ⚠ 最后两条是「预置库是数据、不是渲染分支」的机械证明：四棵图元树除图标那一枚
- * sprite 外必须逐字相同，且整份字面量过一遍归一化不变。少了它们，「预置数据」会
- * 慢慢长回渲染件里的 `if (styleId === …)`，而这个退化过程没有任何一步会报错。
+ * @fileoverview 校验四个能源源预置样式的基础属性、图元结构、端口、槽位、派生表达式与变体行为，并验证共享结构与归一化幂等性。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -33,18 +28,21 @@ import type {
 } from '../../src/typesPrim'
 import type { Twin2dVariantCtx } from '../../src/variants'
 
-/** 节点根注入的强调色变量，图元里一律引它 */
-const ACCENT = 'var(--t2-accent)'
+const ACCENT = 'var(--t2-accent)' // 节点强调色 CSS 变量
 
 /**
- * 掺透明底的那一串。
- * ⚠ 这里**另写一份**而不是 import `mixTransparent`：拿被测模块自己的拼串器去核对它自己
- * 拼出来的串，两边一起改错时用例照绿。
+ * 构造基于节点强调色的透明混色字符串。
+ * @param percent 强调色占比百分比
  */
 function mix(percent: number): string {
   return `color-mix(in srgb, ${ACCENT} ${percent}%, transparent)`
 }
 
+/**
+ * 在图元树中按标识递归查找图元。
+ * @param prims 待遍历的图元列表
+ * @param id 目标图元标识
+ */
 function walk(prims: readonly Twin2dPrim[], id: string): Twin2dPrim | null {
   for (const prim of prims) {
     if (prim.id === id) return prim
@@ -56,6 +54,10 @@ function walk(prims: readonly Twin2dPrim[], id: string): Twin2dPrim | null {
   return null
 }
 
+/**
+ * 将图元树按深度优先顺序展平为一维数组。
+ * @param prims 待展平的图元列表
+ */
 function flatten(prims: readonly Twin2dPrim[]): Twin2dPrim[] {
   const out: Twin2dPrim[] = []
   for (const prim of prims) {
@@ -65,30 +67,55 @@ function flatten(prims: readonly Twin2dPrim[]): Twin2dPrim[] {
   return out
 }
 
+/**
+ * 按标识获取样式中的图元，缺失时抛出错误。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function primOf(style: Twin2dNodeStyle, id: string): Twin2dPrim {
   const hit = walk(style.prims, id)
   if (hit === null) throw new Error(`预置样式 ${style.id} 里没有图元 ${id}`)
   return hit
 }
 
+/**
+ * 按标识获取样式中的容器图元。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function boxOf(style: Twin2dNodeStyle, id: string): Twin2dBoxPrim {
   const prim = primOf(style, id)
   if (prim.kind !== 'box') throw new Error(`${id} 不是 box`)
   return prim
 }
 
+/**
+ * 按标识获取样式中的文本图元。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function txtOf(style: Twin2dNodeStyle, id: string): Twin2dTxtPrim {
   const prim = primOf(style, id)
   if (prim.kind !== 'txt') throw new Error(`${id} 不是 txt`)
   return prim
 }
 
+/**
+ * 按标识获取样式中的图标图元。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function icoOf(style: Twin2dNodeStyle, id: string): Twin2dIcoPrim {
   const prim = primOf(style, id)
   if (prim.kind !== 'ico') throw new Error(`${id} 不是 ico`)
   return prim
 }
 
+/**
+ * 按标识获取样式中的矢量图元。
+ * @param style 目标节点样式
+ * @param id 图元标识
+ */
 function vecOf(style: Twin2dNodeStyle, id: string): Twin2dVecPrim {
   const prim = primOf(style, id)
   if (prim.kind !== 'vec') throw new Error(`${id} 不是 vec`)
@@ -96,9 +123,9 @@ function vecOf(style: Twin2dNodeStyle, id: string): Twin2dVecPrim {
 }
 
 /**
- * 求一条算式的值；口径表给空。
- * ⚠ 本文件那两条兜底链产出的是**数**、不经 `join`，逐段口径用不上；水箱那条读数行
- * 才要口径（`nodesVessel.test.ts`）。
+ * 在空格式表下求值派生表达式。
+ * @param expr 待求值的表达式
+ * @param values 槽位取值映射
  */
 function evalOf(
   expr: Twin2dExpr,
@@ -107,26 +134,43 @@ function evalOf(
   return evalExpr(expr, values, new Map())
 }
 
+/**
+ * 按键名获取样式中的槽位定义，缺失时抛出错误。
+ * @param style 目标节点样式
+ * @param key 槽位键名
+ */
 function slotOf(style: Twin2dNodeStyle, key: string): Twin2dSlot {
   const slot = style.slots.find((one) => one.key === key)
   if (slot === undefined) throw new Error(`样式 ${style.id} 没有槽位 ${key}`)
   return slot
 }
 
+/**
+ * 按标识获取能源源预置样式，缺失时抛出错误。
+ * @param id 预置样式标识
+ */
 function styleOf(id: string): Twin2dNodeStyle {
   const hit = TWIN_2D_SOURCE_STYLES.find((style) => style.id === id)
   if (hit === undefined) throw new Error(`没有预置样式 ${id}`)
   return hit
 }
 
+/**
+ * 按标识获取样式中的变体定义，缺失时抛出错误。
+ * @param style 目标节点样式
+ * @param id 变体标识
+ */
 function variantOf(style: Twin2dNodeStyle, id: string): Twin2dVariant {
   const hit = style.variants.find((variant) => variant.id === id)
   if (hit === undefined) throw new Error(`${style.id} 没有变体 ${id}`)
   return hit
 }
 
-// ⚠ 取补丁一律抛错而不是可选链：一串 `?.` 会让断言在补丁整块缺席时静默通过，
-//   而「hover 配了没反应」正是这个样子
+/**
+ * 按图元标识获取变体补丁，缺失时抛出错误。
+ * @param variant 目标变体
+ * @param primId 图元标识
+ */
 function patchOf(variant: Twin2dVariant, primId: string): Twin2dPrimPatch {
   const patch = variant.patch[primId]
   if (patch === undefined) {
@@ -135,13 +179,20 @@ function patchOf(variant: Twin2dVariant, primId: string): Twin2dPrimPatch {
   return patch
 }
 
-/** 一条补丁里换掉的描边色；没换就抛错 */
+/**
+ * 获取补丁中的描边颜色，未修改描边时抛出错误。
+ * @param patch 图元补丁
+ */
 function borderColorOf(patch: Twin2dPrimPatch): string {
   const border = patch.border
   if (border === undefined) throw new Error('这条补丁没有换描边')
   return border.color
 }
 
+/**
+ * 构造用于条件求值的变体上下文。
+ * @param over 需要覆盖的上下文字段
+ */
 function ctxOf(over: Partial<Twin2dVariantCtx>): Twin2dVariantCtx {
   return {
     states: new Set(),
@@ -153,7 +204,10 @@ function ctxOf(over: Partial<Twin2dVariantCtx>): Twin2dVariantCtx {
   }
 }
 
-/** 一棵树上被引用到的槽键：txt 的来源、图元的显示条件、派生槽的算式各出一份 */
+/**
+ * 收集样式图元树中引用的全部槽位键名。
+ * @param style 目标节点样式
+ */
 function slotRefsOf(style: Twin2dNodeStyle): string[] {
   const keys: string[] = []
   for (const prim of flatten(style.prims)) {
@@ -165,6 +219,7 @@ function slotRefsOf(style: Twin2dNodeStyle): string[] {
   return keys
 }
 
+// 四个能源源预置样式标识列表
 const SOURCE_IDS = [
   'waste-heat-source',
   'steam-source',
@@ -172,7 +227,7 @@ const SOURCE_IDS = [
   'solar-source',
 ]
 
-/** 全树 29 枚图元的文档序（深度优先），四个样式逐字相同；末两枚是每份样式都挂的外挂件 */
+// 全树图元按深度优先顺序排列的标识清单
 const PRIM_IDS = [
   'frame',
   'icon',
@@ -205,7 +260,9 @@ const PRIM_IDS = [
   'label-outer',
 ]
 
+/** 验证四个能源源预置样式的取值、结构与变体契约。 */
 describe('四个能源源预置样式', () => {
+  /** 验证四个能源源样式的标识、名称、分类、默认状态与尺寸。 */
   it('id / 名字 / 分类 / 缺省状态 / 尺寸逐值与参考项目的 builtinLibrary 对齐', () => {
     expect([...TWIN_2D_SOURCE_STYLE_IDS]).toEqual(SOURCE_IDS)
     expect(TWIN_2D_SOURCE_STYLES.map((style) => style.id)).toEqual(SOURCE_IDS)
@@ -222,6 +279,7 @@ describe('四个能源源预置样式', () => {
     }
   })
 
+  /** 验证四个能源源样式各自使用不同的强调色。 */
   it('强调色四档：余热绿 / 蒸汽红 / 空气能橙 / 太阳青，两两不同', () => {
     expect(styleOf('waste-heat-source').accent).toBe(TWIN_2D_PALETTE.wasteHeat)
     expect(styleOf('steam-source').accent).toBe(TWIN_2D_PALETTE.steam)
@@ -235,6 +293,7 @@ describe('四个能源源预置样式', () => {
     ])
   })
 
+  /** 验证四个能源源样式对应的图标资源标识。 */
   it('四枚 sprite 逐值，与参考项目的 SOURCE_CLASS_ICON 同名', () => {
     expect(
       TWIN_2D_SOURCE_STYLES.map((style) => icoOf(style, 'glyph').src),
@@ -247,6 +306,7 @@ describe('四个能源源预置样式', () => {
   })
 
   for (const id of SOURCE_IDS) {
+    /** 验证单个能源源样式的图元、槽位引用、变体补丁与端口唯一性。 */
     it(`${id} 结构完整：29 枚图元、id 全树唯一、槽引用与补丁寻址都不悬空`, () => {
       const style = styleOf(id)
       const prims = flatten(style.prims)
@@ -286,6 +346,7 @@ describe('四个能源源预置样式', () => {
     })
   }
 
+  /** 验证外框容器的定位、描边、圆角、布局、背景、阴影与过渡配置。 */
   it('外框逐值：1.5px 强调色描边、8 圆角、6/10 内边距、8 间距、150° 渐变与两条发光', () => {
     const frame = boxOf(styleOf('waste-heat-source'), 'frame')
     expect(frame.at).toEqual({ kind: 'fill', inset: [0, 0, 0, 0] })
@@ -318,6 +379,7 @@ describe('四个能源源预置样式', () => {
     })
   })
 
+  /** 验证图标底板与内部图标的尺寸、边框、填充与颜色配置。 */
   it('图标底板 34×34 套 26×26 图标，底色是写死的那一处而不是节点色派生', () => {
     const style = styleOf('steam-source')
     const plate = boxOf(style, 'icon')
@@ -340,6 +402,7 @@ describe('四个能源源预置样式', () => {
     expect(icoOf(style, 'glyph').color).toBe(ACCENT)
   })
 
+  /** 验证主体区域的标题与读数行布局和显示条件。 */
   it('主体两行一列：显示名 18px/600，读数行两端分布、间距 10', () => {
     const style = styleOf('air-source')
     const body = boxOf(style, 'body')
@@ -371,6 +434,7 @@ describe('四个能源源预置样式', () => {
     })
   })
 
+  /** 验证主能量读数标签、数值与单位的排版及发光效果。 */
   it('能量三件套：「输出」大字「kWh」12px 副色，大字 28px 带 3px 字发光', () => {
     const style = styleOf('solar-source')
     const main = boxOf(style, 'energy-main')
@@ -390,7 +454,6 @@ describe('四个能源源预置样式', () => {
       text: 'kWh',
     })
     for (const id of ['energy-label', 'energy-unit']) {
-      // ⚠ 读数一长这一行就挤：两个说明字会按字折成竖排「输 / 出」
       expect(txtOf(style, id).nowrap).toBe(true)
       expect(txtOf(style, id).font).toEqual({
         size: 12,
@@ -420,6 +483,7 @@ describe('四个能源源预置样式', () => {
     ])
   })
 
+  /** 验证能效药丸容器与能效数值文本的样式配置。 */
   it('能效药丸：pill 圆角、1/6 内边距、52% 描边、14% 底、8px 外发光、digit 20px', () => {
     const style = styleOf('waste-heat-source')
     const pill = boxOf(style, 'energy-pct')
@@ -445,6 +509,7 @@ describe('四个能源源预置样式', () => {
     })
   })
 
+  /** 验证悬浮提示卡的定位、层级、尺寸、背景、阴影与过渡配置。 */
   it('悬浮卡卡体逐值：abs 摆位、188 下限、z 10、三层底、三重阴影、8px 背板模糊', () => {
     const tip = boxOf(styleOf('steam-source'), 'energy-tip')
     expect(tip.at).toEqual({
@@ -467,7 +532,6 @@ describe('四个能源源预置样式', () => {
     expect(tip.border.color).toBe(mix(62))
     expect(tip.layout.pad).toEqual([8, 10, 8, 10])
     expect(tip.layout.gap).toBe(6)
-    // 文档序从下往上：写死的底 → 顶上那圈光斑 → 近乎不透明的两段渐变
     expect(tip.fills.map((fill) => fill.kind)).toEqual([
       'solid',
       'radial',
@@ -490,8 +554,7 @@ describe('四个能源源预置样式', () => {
     })
   })
 
-  // ⚠ 单拎一条：卡片吃了指针就会 hover 自我抖动——卡片弹出来盖住指针 → 节点失去
-  //   hover → 卡片收起 → 指针回到节点 → 再弹出，每秒十几次，而每一帧的样式都是「对」的
+  /** 验证悬浮提示卡及其箭头均不接收指针事件。 */
   it('悬浮卡与它的小箭头一律不吃指针事件', () => {
     for (const style of TWIN_2D_SOURCE_STYLES) {
       expect(boxOf(style, 'energy-tip').pointerEvents).toBe('none')
@@ -499,6 +562,7 @@ describe('四个能源源预置样式', () => {
     }
   })
 
+  /** 验证悬浮提示卡标题与三行明细的排版和槽位绑定。 */
   it('悬浮卡三行：标题 220 上限，行内说明字靠左、digit 15px 读数靠右', () => {
     const style = styleOf('air-source')
     const tip = boxOf(style, 'energy-tip')
@@ -549,6 +613,7 @@ describe('四个能源源预置样式', () => {
     })
   })
 
+  /** 验证悬浮提示卡箭头的几何、定位、填充与描边配置。 */
   it('小箭头：8×8 转 45°，只描右下两条边，走开口折线', () => {
     const arrow = vecOf(styleOf('solar-source'), 'tip-arrow')
     expect(arrow.size).toEqual({ w: 8, h: 8 })
@@ -575,6 +640,7 @@ describe('四个能源源预置样式', () => {
     expect(arrow.strokes[0]?.nonScaling).toBe(true)
   })
 
+  /** 验证状态点的定位、外观与状态显示条件。 */
   it('状态点：右下 5/5、7×7 药丸、6px 同色发光、z 5，hidden 档整枝摘掉', () => {
     const style = styleOf('waste-heat-source')
     const dot = boxOf(style, 'status-dot')
@@ -609,6 +675,7 @@ describe('四个能源源预置样式', () => {
     ).toBe(true)
   })
 
+  /** 验证四个能源源样式均配置四边中点双向端口。 */
   it('四边中点端口：上 .125 / 右 .375 / 下 .625 / 左 .875，侧向定死不留 auto', () => {
     for (const style of TWIN_2D_SOURCE_STYLES) {
       expect(style.ports.map((port) => [port.id, port.side, port.at])).toEqual([
@@ -625,6 +692,7 @@ describe('四个能源源预置样式', () => {
     }
   })
 
+  /** 验证能源源样式的槽位键名、标签、单位、主槽与占位符配置。 */
   it('槽位表：SOURCE_FIELDS 的八项逐值，加 cop 与三个派生槽', () => {
     const style = styleOf('steam-source')
     expect(style.slots.map((slot) => slot.key)).toEqual([
@@ -676,6 +744,7 @@ describe('四个能源源预置样式', () => {
     for (const slot of style.slots) expect(slot.placeholder).toBe('—')
   })
 
+  /** 验证状态槽位的数据类型与枚举映射。 */
   it('状态槽的映射表键是字符串，四档与参考项目的 STATUS_LABELS 同义', () => {
     const status = styleOf('solar-source').slots.find((s) => s.key === 'status')
     expect(status?.dataType).toBe('enum')
@@ -687,8 +756,7 @@ describe('四个能源源预置样式', () => {
     })
   })
 
-  // 参考项目 `formatKwhShort` 是 `(v / 1000).toFixed(abs >= 10_000 ? 0 : 1)`：千位那一支
-  // 留一位小数、万位那一支不留。两支都得对上，钉死一个位数只能对上其中一支
+  /** 验证主读数在不同数量级下的紧凑格式化结果。 */
   it('主读数压缩档：3300 显 3.3k、12345 显 12k、千位以下显整数', () => {
     const output = slotOf(styleOf('air-source'), 'output')
 
@@ -699,8 +767,7 @@ describe('四个能源源预置样式', () => {
     expect(formatSlotValue(-3300, output)).toBe('-3.3k')
   })
 
-  // 参考项目 `formatPct` 是 `${fmtTrim(v, 2)}%`：百分号紧贴数值；同一张卡上的
-  // `formatKwhFull` 是 `${…} kWh`，字母单位前留一个空格
+  /** 验证百分比槽位与千瓦时槽位的单位间隔格式。 */
   it('能效那一槽百分号紧贴，kWh 那两槽照旧留空格', () => {
     const style = styleOf('air-source')
 
@@ -711,6 +778,7 @@ describe('四个能源源预置样式', () => {
     )
   })
 
+  /** 验证输出派生槽位在各输入缺失组合下的回退取值。 */
   it('输出兜底链：output_kwh 优先，缺了落 today_kwh，两个都没有给空', () => {
     const expr = styleOf('air-source').slots.find(
       (s) => s.key === 'output',
@@ -730,6 +798,7 @@ describe('四个能源源预置样式', () => {
     expect(evalOf(expr, new Map([['power_kw', 12]]))).toBe(null)
   })
 
+  /** 验证能效派生槽位的三级回退计算与除零保护。 */
   it('能效兜底链三级：显式能效 → COP×100 → 输出÷投入×100，投入为 0 时整式为空', () => {
     const expr = styleOf('air-source').slots.find(
       (s) => s.key === 'efficiency',
@@ -757,6 +826,7 @@ describe('四个能源源预置样式', () => {
     ).toBe(null)
   })
 
+  /** 验证悬停变体的根节点与子图元补丁取值。 */
   it('hover 的六处补丁逐值：抬 3 放大 1.025 抬 z 到 30，外壳换色叠光斑换三重阴影', () => {
     const style = styleOf('waste-heat-source')
     const hover = variantOf(style, 'hover')
@@ -767,7 +837,6 @@ describe('四个能源源预置样式', () => {
     expect(borderColorOf(frame)).toBe(
       'color-mix(in srgb, var(--t2-accent) 86%, var(--text-primary))',
     )
-    // 常态那层 150° 渐变照旧，顶上**追加**一层左上角光斑
     expect(frame.fills?.map((fill) => fill.kind)).toEqual(['linear', 'radial'])
     expect(frame.fills?.[1]).toMatchObject({ kind: 'radial', cx: 0.25, cy: 0 })
     expect(frame.shadows?.map((s) => [s.inset, s.y, s.blur])).toEqual([
@@ -803,6 +872,7 @@ describe('四个能源源预置样式', () => {
     })
   })
 
+  /** 验证选中变体在框架图元上应用描边环与外发光阴影。 */
   it('选中：2px 实边加一层 16px 外发光，落在圆角外壳上而不是没有圆角的节点根', () => {
     const style = styleOf('solar-source')
     const selected = variantOf(style, 'selected')
@@ -831,6 +901,7 @@ describe('四个能源源预置样式', () => {
     ])
   })
 
+  /** 验证报警变体按业务状态触发并应用危险色与动画。 */
   it('报警按状态命中而不是交互态：描边转危险色，外壳呼吸、状态点脉冲', () => {
     const style = styleOf('steam-source')
     const alarm = variantOf(style, 'alarm')
@@ -844,12 +915,11 @@ describe('四个能源源预置样式', () => {
       kind: 'pulse',
       durationMs: 1000,
     })
-    // ⚠ 写成 `{kind:'state',state:'alarm'}` 就是一条永不命中的变体：交互态只从外部
-    //   props 进，舞台一个都不传，报警节点会照常画成常态且零报错
     expect(evalCondition(alarm.when, ctxOf({ status: 'alarm' }))).toBe(true)
     expect(evalCondition(alarm.when, ctxOf({ status: 'online' }))).toBe(false)
   })
 
+  /** 验证变体顺序及常态与悬停态的补丁生效结果。 */
   it('三档交互变体加三档名位变体，文档序即覆盖序，且常态一档都不命中', () => {
     for (const style of TWIN_2D_SOURCE_STYLES) {
       expect(style.variants.map((variant) => variant.id)).toEqual([
@@ -878,9 +948,7 @@ describe('四个能源源预置样式', () => {
     expect(tip?.opacity).toBe(1)
   })
 
-  // ⚠ 这一条是「预置库是数据、不是渲染分支」的机械证明：把那枚 sprite 抹平之后四棵树
-  //   必须逐字相同。一旦有人把某一类的观感挪进渲染件里的 `if (styleId === …)`，
-  //   四棵树就不再相同，而那个退化过程本身不会有任何一步报错
+  /** 验证四个能源源样式除图标外共享完全一致的图元、槽位、端口与变体定义。 */
   it('四棵图元树除图标那一枚 sprite 外逐字相同，槽位与端口整份共享', () => {
     const shapes = TWIN_2D_SOURCE_STYLES.map((style) =>
       JSON.stringify(style.prims).replace(/"ico-src-[a-z-]+"/g, '"<sprite>"'),
@@ -896,8 +964,7 @@ describe('四个能源源预置样式', () => {
     expect(new Set(variants).size).toBe(1)
   })
 
-  // ⚠ 归一化会把越界的取值悄悄改成兜底值：往返不变才说明这批字面量本来就是规范形，
-  //   否则用户看到的是「我配的数被改了，但没人告诉我」
+  /** 验证四个能源源样式经归一化处理后保持不变。 */
   it('整份字面量过一遍归一化不变', () => {
     for (const style of TWIN_2D_SOURCE_STYLES) {
       const round = normalizeNodeStyle(JSON.parse(JSON.stringify(style)))

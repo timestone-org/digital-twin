@@ -1,6 +1,5 @@
 /**
- * @fileoverview 样式工作台画布的 DOM 坐标换算与图元命中量测纯函数；
- * 与 `useStyleStudioCanvas` 分离，避免组合式函数超过篇幅上限。
+ * @fileoverview 样式工作台画布的 DOM 坐标换算、图元矩形量测与命中检测辅助函数。
  */
 import type { Pt, Twin2dNodeSize, Twin2dNodeStyle } from '@dt/twin2d'
 
@@ -87,12 +86,18 @@ export function hitStudioPrimId(event: Event): string {
   )
 }
 
-/** 未量测到 DOM 矩形时的节点整框兜底矩形。 */
+/**
+ * 返回未量测到图元矩形时的节点整框兜底矩形。
+ * @param size 节点设计尺寸
+ */
 export function fallbackNodeRect(size: Twin2dNodeSize): Twin2dLocalRect {
   return { x: 0, y: 0, w: size.w, h: size.h }
 }
 
-/** 将缩放倍率钳位在 0.5..4 之间并保留两位小数。 */
+/**
+ * 将画布缩放倍率限制在允许范围内并保留两位小数。
+ * @param next 目标缩放倍率
+ */
 export function clampStudioZoom(next: number): number {
   return Math.min(4, Math.max(0.5, Math.round(next * 100) / 100))
 }

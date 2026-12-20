@@ -1,30 +1,28 @@
-/**
- * @fileoverview 取数失败的分诊。
- *
- * ⚠ 压成一句「加载失败」会让三件完全不同的事看起来一样：还没绑数据源（自己去
- * 配就好）、外库不可用（等运维，且**不许拿旧值兜底**）、区间不合法（改一下就行）。
- */
+/** @fileoverview 空调原始数据取数错误分类与用户提示文案转换。 */
 import { ERROR_CODES } from '@dt/contracts'
 
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 
+// 原始数据错误类别集合
 export const AC_DATA_FAULTS = [
   'unbound',
   'unavailable',
   'range',
   'other',
 ] as const
+/** 空调原始数据取数错误类别。 */
 export type AcDataFault = (typeof AC_DATA_FAULTS)[number]
 
+/** 分类后的空调原始数据错误描述。 */
 export interface AcDataProblem {
   kind: AcDataFault
   message: string
 }
 
 /**
- * 把一次失败翻成「哪一类 + 说给用户的一句话」。
- * @param caught 捕获到的异常
+ * 将取数异常分类并转换为可展示的错误描述。
+ * @param caught 捕获的异常对象
  */
 export function describeAcDataError(caught: unknown): AcDataProblem {
   const code = caught instanceof BizError ? caught.code : null

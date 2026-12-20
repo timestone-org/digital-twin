@@ -6,7 +6,10 @@ import { resolveModuleConfig, type GetModuleManifest } from '@dt/runtime'
 
 import { nodeLabelOf } from './nodeLabel'
 
-/** 浏览器是否认识这个 IANA 时区。 */
+/**
+ * 判断字符串是否为有效的 IANA 时区名称。
+ * @param timezone 待校验的时区名称
+ */
 export function isValidIanaTimezone(timezone: string): boolean {
   if (timezone === '' || timezone !== timezone.trim()) return false
   try {
@@ -17,7 +20,10 @@ export function isValidIanaTimezone(timezone: string): boolean {
   }
 }
 
-/** 所有模块共用的绑定取数说明校验。 */
+/**
+ * 校验节点绑定的通用取数配置并返回错误说明列表。
+ * @param bindings 待校验的绑定列表
+ */
 export function bindingConfigIssues(
   bindings: readonly BindingView[],
 ): string[] {
@@ -37,7 +43,11 @@ export function bindingConfigIssues(
   })
 }
 
-/** 返回带节点显示名的配置错误；未注册模块交给服务端的模块校验处理。 */
+/**
+ * 汇总已注册节点的跨字段配置错误并附带节点显示名。
+ * @param nodes 画布节点列表
+ * @param getManifest 模块清单查询函数
+ */
 export function moduleConfigIssues(
   nodes: readonly DashboardNodePayload[],
   getManifest: GetModuleManifest,

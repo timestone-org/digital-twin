@@ -63,7 +63,7 @@ const inspectorPane = {
   size: 26,
   minSize: 270,
 }
-const handleWidth = 12 // DtResizableLayout 拖动柄宽度
+const handleWidth = 12 // 分栏拖动柄宽度
 const fullLayoutWidth =
   projectPane.minSize +
   canvasPane.minSize +
@@ -111,12 +111,18 @@ const panes = computed(() => [
     : []),
   ...(document.value && inspectorVisible.value ? [inspectorPane] : []),
 ])
+/** 切换项目列表侧栏显示状态。 */
 function toggleProjects() {
   showProjects.value = !showProjects.value
 }
+/** 切换配置检查器侧栏显示状态。 */
 function toggleInspector() {
   showInspector.value = !showInspector.value
 }
+/**
+ * 执行项目菜单选中的操作。
+ * @param item 被选中的菜单项
+ */
 function projectAction(item: DtMenuItem) {
   const actions: Record<string, () => Promise<unknown>> = {
     history: page.history,
@@ -126,15 +132,27 @@ function projectAction(item: DtMenuItem) {
   const action = actions[item.value]
   if (action) void page.safe(action)
 }
+/**
+ * 打开新建项目弹窗并初始化默认标题与模板选项。
+ * @param sample 是否默认使用示例项目
+ */
 function startProject(sample = false) {
   useSample.value = sample
   newTitle.value = sample ? '蒸汽计量系统' : '未命名层级图'
   isNewOpen.value = true
 }
 const canvas = ref<InstanceType<typeof HierarchyCanvas> | null>(null)
+/**
+ * 响应工具栏新增节点请求。
+ * @param kind 待新增的节点类型
+ */
 function onAddNode(kind: NodeKind) {
   void page.safe(() => addNode(kind))
 }
+/**
+ * 切回编辑模式并在画布中添加指定类型的节点。
+ * @param kind 待新增的节点类型
+ */
 async function addNode(kind: NodeKind) {
   mode.value = 'edit'
   compactPane.value = 'canvas'
@@ -143,15 +161,21 @@ async function addNode(kind: NodeKind) {
   canvas.value?.add(kind)
   if (isCompact.value) compactPane.value = 'inspector'
 }
+/** 生成图纸预览并在成功时切换到画布面板。 */
 async function draw() {
   await page.draw()
   if (!compute.error.value) compactPane.value = 'canvas'
 }
+/** 自动排布画布节点并适配视口。 */
 async function arrange() {
   compactPane.value = 'canvas'
   await page.arrange()
   canvas.value?.fit()
 }
+/**
+ * 在编辑画布中定位并高亮指定节点。
+ * @param id 目标节点标识
+ */
 async function focus(id: string) {
   mode.value = 'edit'
   showInspector.value = true
@@ -159,23 +183,40 @@ async function focus(id: string) {
   await nextTick()
   canvas.value?.focus(id)
 }
+/**
+ * 导入用户选择的配置文件。
+ * @param files 待导入的文件列表
+ */
 function onImport(files: File[]) {
   void page.safe(() => page.importFiles(files))
 }
+/**
+ * 打开指定标识的层级图项目。
+ * @param id 目标项目标识
+ */
 function onOpen(id: string) {
   void page.safe(async () => {
     await page.open(id)
     compactPane.value = 'canvas'
   })
 }
+/** 返回并展示项目列表面板。 */
 async function showProjectList() {
   await address.showList()
   showProjects.value = true
   compactPane.value = 'projects'
 }
+/**
+ * 按指定格式导出当前项目。
+ * @param format 目标导出格式
+ */
 function onExport(format: ExportFormat) {
   void page.safe(() => page.exportFile(format))
 }
+/**
+ * 恢复指定历史修订版本并切回编辑视图。
+ * @param revision 待恢复的修订号
+ */
 function onRestore(revision: number) {
   void page.safe(async () => {
     if (await projects.restore(revision)) {

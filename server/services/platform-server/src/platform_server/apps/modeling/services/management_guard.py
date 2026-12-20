@@ -1,4 +1,4 @@
-"""所有模型写入口共用的归档守卫与锁顺序。"""
+"""提供模型写入口共用的未归档状态校验。"""
 
 import uuid
 
@@ -16,6 +16,7 @@ from platform_server.apps.modeling.models import ModelVersion
 async def require_active_instance(
     session: AsyncSession, identity: uuid.UUID
 ) -> None:
+    """校验指定模型实例未处于归档状态。Args: session, identity。"""
     instance = await management_state.lock_instance(session, identity)
     if instance is not None and instance.archived_at is not None:
         raise ModelingArchived("模型实例已归档，请先恢复")
@@ -24,6 +25,7 @@ async def require_active_instance(
 async def require_active_version(
     session: AsyncSession, identity: uuid.UUID
 ) -> ModelVersion:
+    """校验指定模型版本及其所属实例均存在且未归档。Args: session, identity。"""
     version = await model_version_crud.get(session, identity)
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")

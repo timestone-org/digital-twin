@@ -1,4 +1,4 @@
-"""按房间机组核对绑定和 EMS 分钟数据范围。"""
+"""核对房间各机组数据源绑定与可用分钟数据范围。"""
 
 import asyncio
 import uuid
@@ -26,7 +26,10 @@ async def check_source_ranges(
     configuration: RoomConfiguration,
     budget_s: float,
 ) -> tuple[SourceRangeOut | None, list[StartupSourceCheckOut]]:
-    """在同一预算内读取每个绑定对象，部分读取失败时不提供整房范围。"""
+    """在预算内读取各绑定对象范围并生成机组核对结果。
+
+    Args: reader, room_id, configuration, budget_s。
+    """
     bindings = {b.unit.serial: b.source_object for b in configuration.units}
     extents: dict[str, SourceExtent | None] = {}
     pending: str | None = None
@@ -72,7 +75,10 @@ def _unit_check(
     extents: dict[str, SourceExtent | None],
     failed_source: str | None,
 ) -> StartupSourceCheckOut:
-    """将单个源对象的读取结果对应到空调台账。"""
+    """构造单台机组的数据源核对结果。
+
+    Args: unit_id, serial, source, extents, failed_source。
+    """
     if source is None:
         return StartupSourceCheckOut(
             ac_unit_id=unit_id,

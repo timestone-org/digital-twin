@@ -1,18 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 标注检查器：三档 kind、几何、描边与填充、标签排版，以及相对节点层的
- * 上下两档 `zOrder`。收「当前这一条标注 + 整份配置」，产出整份新配置往上抛，
- * 本组件一处都不碰文档态与撤销栈。
- *
- * ⚠ `zOrder` 必须在这里给得出来：编辑器与运行态都按它把标注分成节点层上下两摞，
- *   参考项目的编辑器不分层，于是配了 `below` 的标注在编辑器里看着在上、上了大屏跑到
- *   下面，所见即所得在这一项上是假的（docs/MODULE_TWIN_2D_DESIGN.md §7.10 #74）。
- * ⚠ 文本与数字一律走合并撤销（`merge` + 焦点离开时 `endMerge`）：逐帧各记一条的话，
- *   敲一行标签就往撤销栈里塞进几十格，撤销键从此按不回上一步。
- * ⚠ 这一档画不出来的控件一律不摆：辅助线没有填充，文字标注的描边线宽 / 虚线 /
- *   不随缩放全被标签自己的排版盖掉，两条对齐只在标签落在框内时才参与排版。
- *   摆一个配了没反应的控件比没有更糟。
- */
+/** @fileoverview 标注检查器，用于配置标注类型、几何位置、标签排版、描边填充与层序。 */
 import type { FontValue } from '@dt/contracts'
 import {
   TWIN_2D_MARK_ALIGN_H,
@@ -45,53 +32,59 @@ import { updateMark } from '../../scripts/markOps'
 import ColorField from '../fields/ColorField.vue'
 
 const props = defineProps<{
-  /** 当前选中的那一条标注，已归一化。 */
+  /** 当前选中的标注。 */
   mark: Twin2dMark
-  /** 整份配置；只读它，改动以整份新配置的形式往上抛。 */
+  /** 标注所属的完整配置。 */
   config: Twin2dConfig
 }>()
 
 const emit = defineEmits<{
-  /** 一次性改动，落一帧撤销。 */
+  /** 提交一次性配置变更。 */
   change: [config: Twin2dConfig]
-  /** 连续输入：同 `key` 的连着并成一帧。 */
+  /** 提交可合并的连续配置变更。 */
   merge: [config: Twin2dConfig, key: string]
-  /** 焦点离开输入框，这一段连续输入到此为止。 */
+  /** 结束当前连续输入合并段。 */
   endMerge: []
 }>()
 
-/** 几何四格：辅助线量两个端点，另两档量左上角与尺寸。 */
+/** 标注几何字段键名。 */
 type GeomKey = 'x' | 'y' | 'w' | 'h' | 'x2' | 'y2'
 
+// 标注类型显示文案
 const KIND_LABELS: Readonly<Record<Twin2dMarkKind, string>> = {
   rect: '辅助框',
   line: '辅助线',
   text: '文字',
 }
 
+// 标签位置显示文案
 const LABEL_POS_LABELS: Readonly<Record<Twin2dMarkLabelPos, string>> = {
   inside: '框内',
   top: '上方',
   bottom: '下方',
 }
 
+// 横向对齐显示文案
 const ALIGN_H_LABELS: Readonly<Record<Twin2dMarkAlignH, string>> = {
   left: '左',
   center: '中',
   right: '右',
 }
 
+// 纵向对齐显示文案
 const ALIGN_V_LABELS: Readonly<Record<Twin2dMarkAlignV, string>> = {
   top: '上',
   middle: '中',
   bottom: '下',
 }
 
+// 层序显示文案
 const Z_ORDER_LABELS: Readonly<Record<Twin2dMarkZOrder, string>> = {
   below: '节点之下',
   above: '节点之上',
 }
 
+// 几何字段显示文案
 const GEOM_LABELS: Readonly<Record<GeomKey, string>> = {
   x: '起点 X',
   y: '起点 Y',
@@ -101,16 +94,21 @@ const GEOM_LABELS: Readonly<Record<GeomKey, string>> = {
   y2: '终点 Y',
 }
 
+// 标注类型选项
 const KIND_OPTIONS = enumOptions(TWIN_2D_MARK_KINDS, KIND_LABELS)
+// 标签位置选项
 const LABEL_POS_OPTIONS = enumOptions(
   TWIN_2D_MARK_LABEL_POSITIONS,
   LABEL_POS_LABELS,
 )
+// 横向对齐选项
 const ALIGN_H_OPTIONS = enumOptions(TWIN_2D_MARK_ALIGN_H, ALIGN_H_LABELS)
+// 纵向对齐选项
 const ALIGN_V_OPTIONS = enumOptions(TWIN_2D_MARK_ALIGN_V, ALIGN_V_LABELS)
+// 层序选项
 const Z_ORDER_OPTIONS = enumOptions(TWIN_2D_MARK_Z_ORDERS, Z_ORDER_LABELS)
 
-/** 字重：留空一档即缺席，跟随主题排版。 */
+// 字重下拉选项
 const WEIGHT_OPTIONS = [
   { value: '', label: '跟随' },
   { value: '400', label: '常规' },
@@ -119,20 +117,18 @@ const WEIGHT_OPTIONS = [
   { value: '700', label: '加粗' },
 ]
 
-/** ⚠ 宽高不许压到 0：0 宽的框在画布上一根线都不剩，八个把手叠成一点谁也点不中。 */
-const SIZE_RANGE = { min: 1, step: 1 }
-const STROKE_WIDTH_RANGE = { min: 0, max: 40, step: 0.5 }
-const FONT_SIZE_RANGE = { min: 6, max: 200, step: 1 }
-const SPACING_RANGE = { min: -10, max: 40, step: 0.1 }
+const SIZE_RANGE = { min: 1, step: 1 } // 宽高最小值与步长
+const STROKE_WIDTH_RANGE = { min: 0, max: 40, step: 0.5 } // 描边线宽取值范围
+const FONT_SIZE_RANGE = { min: 6, max: 200, step: 1 } // 字号取值范围
+const SPACING_RANGE = { min: -10, max: 40, step: 0.1 } // 字距取值范围
 
-const LINE_GEOM: readonly GeomKey[] = ['x', 'y', 'x2', 'y2']
-const BOX_GEOM: readonly GeomKey[] = ['x', 'y', 'w', 'h']
+const LINE_GEOM: readonly GeomKey[] = ['x', 'y', 'x2', 'y2'] // 辅助线几何字段列表
+const BOX_GEOM: readonly GeomKey[] = ['x', 'y', 'w', 'h'] // 框类与文字标注几何字段列表
 
 const isLine = computed(() => props.mark.kind === 'line')
 const isText = computed(() => props.mark.kind === 'text')
 const geomKeys = computed(() => (isLine.value ? LINE_GEOM : BOX_GEOM))
 
-/** 当前六个几何值，`v-for` 按 key 取。 */
 const geom = computed<Readonly<Record<GeomKey, number>>>(() => ({
   x: props.mark.x,
   y: props.mark.y,
@@ -142,38 +138,36 @@ const geom = computed<Readonly<Record<GeomKey, number>>>(() => ({
   y2: props.mark.y2,
 }))
 
-/** 两条对齐只在标签落在框内时参与排版，另两档的锚点是写死的。 */
 const alignsUsed = computed(() => props.mark.labelPos === 'inside')
 
 /**
- * 这个补丁里至少有一个字段与现值不同。
- * ⚠ 数字框每次失焦都回抛一次当前值，不比一遍的话「点进去又点出来」就白记一帧撤销。
- * @param patch 待写入的字段
+ * 判断补丁是否包含与当前标注不同的字段。
+ * @param patch 待更新的标注字段
  */
 function changed(patch: Partial<Omit<Twin2dMark, 'id'>>): boolean {
   return fieldsChanged({ ...props.mark }, { ...patch })
 }
 
 /**
- * 把补丁落到整份配置上。
- * @param patch 待写入的字段
+ * 生成应用标注补丁后的完整配置。
+ * @param patch 待更新的标注字段
  */
 function patched(patch: Partial<Omit<Twin2dMark, 'id'>>): Twin2dConfig {
   return updateMark(props.config, props.mark.id, patch)
 }
 
 /**
- * 一次性改动。
- * @param patch 待写入的字段
+ * 提交一次性标注配置变更。
+ * @param patch 待更新的标注字段
  */
 function write(patch: Partial<Omit<Twin2dMark, 'id'>>): void {
   if (changed(patch)) emit('change', patched(patch))
 }
 
 /**
- * 连续输入：同一格里连着敲并成一帧撤销。
- * @param patch 待写入的字段
- * @param field 这一格的名字，参与合并键
+ * 提交可合并的连续标注配置变更。
+ * @param patch 待更新的标注字段
+ * @param field 变更字段标识
  */
 function writeMerged(
   patch: Partial<Omit<Twin2dMark, 'id'>>,
@@ -184,15 +178,14 @@ function writeMerged(
   }
 }
 
+/** 结束当前连续输入合并段。 */
 function endMerge(): void {
   emit('endMerge')
 }
 
 /**
- * 换 kind。
- * ⚠ 换成辅助线时，两端重合就按当前框宽把终点推开：`x2/y2` 的归一化缺省是**起点
- * 自身**，直接换过去画出来是一条零长的线，看着像这一下什么都没发生。
- * @param next 新的 kind，认不出就不写
+ * 切换标注类型。
+ * @param next 目标标注类型
  */
 function writeKind(next: string): void {
   const kind = TWIN_2D_MARK_KINDS.find((item) => item === next)
@@ -204,9 +197,9 @@ function writeKind(next: string): void {
 }
 
 /**
- * 几何六格里的一格；六个值整份写回，其余原样。
- * @param key 哪一格
- * @param next 新值，空框按 0 处理
+ * 更新指定几何字段取值。
+ * @param key 几何字段键名
+ * @param next 新取值
  */
 function writeGeom(key: GeomKey, next: number | undefined): void {
   const patch = { ...geom.value }
@@ -215,9 +208,9 @@ function writeGeom(key: GeomKey, next: number | undefined): void {
 }
 
 /**
- * 写字体里的一个键。
- * @param key 哪一个键
- * @param value 新值
+ * 更新标签字体中的单个属性。
+ * @param key 字体属性键名
+ * @param value 新属性取值
  */
 function writeFont<K extends keyof FontValue>(
   key: K,
@@ -228,29 +221,45 @@ function writeFont<K extends keyof FontValue>(
   writeMerged({ font }, `font.${key}`)
 }
 
+/**
+ * 更新标签位置。
+ * @param next 目标标签位置
+ */
 function writeLabelPos(next: string): void {
   const found = TWIN_2D_MARK_LABEL_POSITIONS.find((item) => item === next)
   if (found !== undefined) write({ labelPos: found })
 }
 
+/**
+ * 更新标签横向对齐方式。
+ * @param next 目标对齐方式
+ */
 function writeAlignH(next: string): void {
   const found = TWIN_2D_MARK_ALIGN_H.find((item) => item === next)
   if (found !== undefined) write({ labelAlignH: found })
 }
 
+/**
+ * 更新标签纵向对齐方式。
+ * @param next 目标对齐方式
+ */
 function writeAlignV(next: string): void {
   const found = TWIN_2D_MARK_ALIGN_V.find((item) => item === next)
   if (found !== undefined) write({ labelAlignV: found })
 }
 
+/**
+ * 更新标注相对节点层的层序。
+ * @param next 目标层序
+ */
 function writeZOrder(next: string): void {
   const found = TWIN_2D_MARK_Z_ORDERS.find((item) => item === next)
   if (found !== undefined) write({ zOrder: found })
 }
 
 /**
- * 字重：下拉里是字符串，落进文档的是数字（`'跟随'` 那一档清键）。
- * @param raw 下拉当前值
+ * 更新标签字重。
+ * @param raw 下拉选中的字重文本
  */
 function writeWeight(raw: string): void {
   writeFont('weight', raw === '' ? undefined : Number(raw))

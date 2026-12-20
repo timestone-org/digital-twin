@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 按分组勾选权限码。角色权限、用户直权、路由规则三处共用。
- *
- * ⚠ 语义是**覆盖**不是追加：`modelValue` 就是最终集合。三处的调用方都必须把
- * 「当前有哪些」先填进来，否则提交上去就是把已有授权清空。
+ * @fileoverview 按分组勾选权限码，供角色权限、用户直权与路由规则复用；更新时以完整选中集合覆盖。
  */
 import type { PermissionGroup } from '@dt/contracts'
 import { DtCheckbox, DtTag } from '@dt/ui'
@@ -21,6 +18,11 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [value: Set<string>] }>()
 
+/**
+ * 切换指定权限码的勾选状态并输出更新后的完整集合。
+ * @param code 权限码
+ * @param checked 是否选中
+ */
 function toggle(code: string, checked: boolean): void {
   if (props.locked?.has(code)) return
   const next = new Set(props.modelValue)

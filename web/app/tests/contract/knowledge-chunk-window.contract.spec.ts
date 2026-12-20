@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import specification from '../../../../server/services/ai-server/knowledge/openapi.json'
 
+/** 校验知识原块窗口契约。 */
 describe('knowledge', () => {
+  /** 验证原块窗口响应包含完整证据字段、出处与续读状态。 */
   it('ChunkWindowOut 保留证据身份、原文、出处和完整续读状态', () => {
     const schema = specification.components.schemas['ChunkWindowOut']
     const fields = [
@@ -32,6 +34,7 @@ describe('knowledge', () => {
     expect(schema.properties.chunk_id.format).toBe('uuid')
   })
 
+  /** 验证原块窗口接口为有界只读查询。 */
   it('块读取窗口必须有界且为只读 GET', () => {
     const operation =
       specification.paths[

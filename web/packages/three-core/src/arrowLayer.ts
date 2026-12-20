@@ -1,8 +1,4 @@
-/**
- * @fileoverview 立体箭头层：一根杆 + 一个锥头 + 一张 CSS2D 标签。
- * ⚠ 标签文本一律走 `textContent`——箭头名、前缀与单位都是用户可控文本，
- * 拼进 `innerHTML` 就是一个注入点（code-style-typescript §10）。
- */
+/** @fileoverview 场景立体箭头层，负责渲染方向指示箭头及其读数标签。 */
 import type {
   TwinArrow,
   TwinArrowValue,
@@ -16,36 +12,28 @@ import { distanceResolver, type DistanceContext } from './distanceContext'
 import { resolveVisibility } from './distanceRules'
 import { resolveColorSpec } from './themeColor'
 
-/** 没有读数时的占位符 */
-const NO_VALUE_TEXT = '—'
-/** 色规格取不出时的兜底，只影响外观、不影响任何读数 */
-const COLOR_FALLBACK = '#00cefc'
-const SHAFT_SEGMENTS = 8
-const HEAD_SEGMENTS = 12
-/** 锥头占整支箭头长度的比例 */
-const HEAD_RATIO = 0.3
-/** 锥头相对杆的粗细倍数 */
-const HEAD_WIDTH_RATIO = 2.2
-/** 杆的基准半径相对模型对角线 */
-const SHAFT_RADIUS_RATIO = 0.004
-const MIN_SHAFT_RADIUS = 0.01
-const MAX_SHAFT_RADIUS = 0.4
-/** 箭头基准长度相对模型对角线 */
-const LENGTH_RATIO = 0.08
-const MIN_LENGTH = 0.1
-const MAX_LENGTH = 20
-/** 箭头压在模型之上，与锚点同档 */
-const ARROW_RENDER_ORDER = 920
-/** 箭头自带的不透明度，距离淡出在它之上再乘一个系数 */
-const ARROW_OPACITY = 0.95
-/** 圆柱与圆锥的本地轴 */
-const LOCAL_AXIS = new THREE.Vector3(0, 1, 0)
+const NO_VALUE_TEXT = '—' // 无读数占位文本
+const COLOR_FALLBACK = '#00cefc' // 箭头色缺失时的兜底色
+const SHAFT_SEGMENTS = 8 // 箭杆分段数
+const HEAD_SEGMENTS = 12 // 锥头分段数
+const HEAD_RATIO = 0.3 // 锥头占总长度比例
+const HEAD_WIDTH_RATIO = 2.2 // 锥头相对箭杆的粗细倍数
+const SHAFT_RADIUS_RATIO = 0.004 // 箭杆基准半径相对模型对角线比例
+const MIN_SHAFT_RADIUS = 0.01 // 箭杆最小半径
+const MAX_SHAFT_RADIUS = 0.4 // 箭杆最大半径
+const LENGTH_RATIO = 0.08 // 箭头基准长度相对模型对角线比例
+const MIN_LENGTH = 0.1 // 箭头最小长度
+const MAX_LENGTH = 20 // 箭头最大长度
+const ARROW_RENDER_ORDER = 920 // 箭头渲染排序值
+const ARROW_OPACITY = 0.95 // 箭头基准不透明度
+const LOCAL_AXIS = new THREE.Vector3(0, 1, 0) // 箭头几何体默认本地朝向轴
 
+/** 单个箭头的场景对象与标签集合。 */
 interface ArrowEntry {
   arrow: TwinArrow
-  /** 杆与头共用的材质，淡出按 `ARROW_OPACITY` 成比例缩。 */
+  /** 箭头共用材质。 */
   material: THREE.MeshBasicMaterial
-  /** 杆与头收在一个 pivot 下：定向与缩放只改这一个对象。 */
+  /** 箭头定向与缩放容器。 */
   pivot: THREE.Group
   shaft: THREE.Mesh
   head: THREE.Mesh
@@ -53,6 +41,10 @@ interface ArrowEntry {
   labelEl: HTMLElement
 }
 
+/**
+ * 设置箭头标签的基础外观样式。
+ * @param element 标签元素
+ */
 function styleLabel(element: HTMLElement): void {
   element.style.padding = '2px 8px'
   element.style.borderRadius = 'var(--radius-pill)'
@@ -67,9 +59,13 @@ function styleLabel(element: HTMLElement): void {
   element.style.userSelect = 'none'
 }
 
-/** 陈旧读数的悬停提示 */
-const STALE_TITLE = '数据可能过期'
+const STALE_TITLE = '数据可能过期' // 陈旧读数提示文案
 
+/**
+ * 计算箭头标签文本及其有效状态。
+ * @param arrow 箭头配置
+ * @param entry 箭头实时值
+ */
 function arrowReading(
   arrow: TwinArrow,
   entry: TwinArrowValue | undefined,
@@ -80,7 +76,6 @@ function arrowReading(
       hasReading: false,
     }
   }
-  // ⚠ 已绑定但处于异常或等待态时绝不回退静态 labelText，防止静态文案冒充实时读数
   if (entry.state === 'pending' || entry.state === 'error') {
     return { text: NO_VALUE_TEXT, hasReading: false }
   }
@@ -96,6 +91,12 @@ function arrowReading(
   return { text: text === '' ? NO_VALUE_TEXT : text, hasReading: raw !== '' }
 }
 
+/**
+ * 根据实时值状态刷新箭头标签外观。
+ * @param element 标签元素
+ * @param entry 箭头实时值
+ * @param hasReading 是否存在有效读数
+ */
 function applyLabelState(
   element: HTMLElement,
   entry: TwinArrowValue | undefined,
@@ -131,9 +132,8 @@ function applyLabelState(
 }
 
 /**
- * 把 +Y 转到目标朝向的四元数。
- * ⚠ 方向与 +Y 完全相反时叉积是零向量，`setFromUnitVectors` 会给出一个
- * 不确定的旋转——那一支箭头会指向一个随机方向，且只在这一个角度上发生。
+ * 计算将默认朝向旋转至目标方向的四元数。
+ * @param direction 目标方向向量
  */
 function orientationOf(direction: THREE.Vector3): THREE.Quaternion {
   const target = direction.clone().normalize()
@@ -144,7 +144,7 @@ function orientationOf(direction: THREE.Vector3): THREE.Quaternion {
   return quaternion.setFromUnitVectors(LOCAL_AXIS, target)
 }
 
-/** 立体箭头层。一个实例绑一份场景，换配置时 `build` 重建。 */
+/** 三维场景中的立体箭头层，负责创建、更新与销毁箭头及其标签。 */
 export class ArrowLayer {
   readonly group = new THREE.Group()
   private readonly host: HTMLElement | null
@@ -154,21 +154,23 @@ export class ArrowLayer {
   private baseLength = MIN_LENGTH
   private baseRadius = MIN_SHAFT_RADIUS
 
+  /**
+   * 初始化立体箭头层并绑定主题宿主元素。
+   * @param host 宿主容器元素
+   */
   constructor(host: HTMLElement | null) {
     this.host = host
     this.group.name = 'twin-arrows'
   }
 
   /**
-   * 重建全部箭头；`visible` 为假的不建对象。
-   * @param arrows 归一化后的箭头
+   * 根据配置重建可见箭头。
+   * @param arrows 箭头配置列表
    */
   build(arrows: readonly TwinArrow[]): void {
     this.clear()
-    // 只认作者直接置的显隐；随距离派生的那部分归取景层，不在这里算
     const shown = arrows.filter((arrow) => arrow.visibility.visible)
     if (shown.length === 0) return
-    // 两份几何全场共用：一支箭头一份的话，几十支就是几十次 GPU 上传
     this.shaftGeometry = new THREE.CylinderGeometry(1, 1, 1, SHAFT_SEGMENTS)
     this.headGeometry = new THREE.ConeGeometry(1, 1, HEAD_SEGMENTS)
     for (const arrow of shown) this.entries.push(this.createEntry(arrow))
@@ -176,8 +178,8 @@ export class ArrowLayer {
   }
 
   /**
-   * 刷新标签文本。
-   * @param values 缝合后的箭头实时值
+   * 刷新全部箭头的标签文本与状态样式。
+   * @param values 箭头实时值映射
    */
   setValues(values: TwinArrowValues): void {
     for (const entry of this.entries) {
@@ -189,8 +191,8 @@ export class ArrowLayer {
   }
 
   /**
-   * 按这一帧的取景状态更新显隐与淡出。
-   * @param context 这一帧的相机与轨道中心
+   * 按当前取景距离更新箭头显隐与不透明度。
+   * @param context 当前帧相机与轨道中心上下文
    */
   applyDistance(context: DistanceContext): void {
     for (const entry of this.entries) {
@@ -206,7 +208,7 @@ export class ArrowLayer {
   }
 
   /**
-   * 箭头尺寸跟模型体量走，否则大模型上它细成一根线、小模型上盖住整个场景。
+   * 按模型体量调整箭头尺寸基准。
    * @param modelDiagonal 模型包围盒对角线长度
    */
   setWorldScale(modelDiagonal: number): void {
@@ -221,10 +223,15 @@ export class ArrowLayer {
     this.applyScale()
   }
 
+  /** 销毁箭头层并释放关联资源。 */
   dispose(): void {
     this.clear()
   }
 
+  /**
+   * 创建单个箭头对象及其标签。
+   * @param arrow 箭头配置
+   */
   private createEntry(arrow: TwinArrow): ArrowEntry {
     const color =
       resolveColorSpec(arrow.color, this.host) ??
@@ -235,7 +242,6 @@ export class ArrowLayer {
       opacity: ARROW_OPACITY,
       depthTest: false,
     })
-    // 断言的理由：`build` 里刚建好这两份几何，进不到这里时它们必不为 null
     const shaft = new THREE.Mesh(this.shaftGeometry ?? undefined, material)
     const head = new THREE.Mesh(this.headGeometry ?? undefined, material)
     shaft.renderOrder = ARROW_RENDER_ORDER
@@ -254,7 +260,7 @@ export class ArrowLayer {
     return { arrow, material, pivot, shaft, head, label, labelEl: element }
   }
 
-  /** 长度与粗细都按「基准 × 本箭头的倍率」算，几何本身恒为单位大小。 */
+  /** 按当前基准尺寸与各箭头倍率更新缩放和标签位置。 */
   private applyScale(): void {
     for (const entry of this.entries) {
       const length = this.baseLength * entry.arrow.length
@@ -269,7 +275,6 @@ export class ArrowLayer {
         radius * HEAD_WIDTH_RATIO,
       )
       entry.head.position.set(0, shaftLength + headLength / 2, 0)
-      // 标签挂在箭尖外一点，别压住锥头
       entry.label.position.copy(entry.pivot.position)
       entry.label.position.addScaledVector(
         new THREE.Vector3(...entry.arrow.direction).normalize(),
@@ -278,8 +283,7 @@ export class ArrowLayer {
     }
   }
 
-  // ⚠ CSS2D 的 DOM 元素挂在标签层容器里，光从场景图上摘下对象带不走它——
-  // 漏了这一步，卸载后标签还留在页面上飘着
+  /** 清理全部箭头对象、标签元素及几何材质资源。 */
   private clear(): void {
     const materials = new Set<THREE.Material>()
     for (const entry of this.entries) {
@@ -298,6 +302,12 @@ export class ArrowLayer {
   }
 }
 
+/**
+ * 将数值限制在给定闭区间内。
+ * @param value 待限制数值
+ * @param low 下界
+ * @param high 上界
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }

@@ -1,4 +1,4 @@
-/** @fileoverview 大屏最新报告自动刷新、只读原件拉取、页面隐藏停拍与竞态防护。 */
+/** @fileoverview 管理大屏最新报告的自动刷新、只读原件拉取、页面隐藏停拍与竞态防护。 */
 import type { ReportRender } from '@dt/contracts'
 import {
   computed,
@@ -21,13 +21,18 @@ import {
   type ReportLatestOrder,
 } from './latestReport'
 
+/** 最新报告视图数据及告警信息。 */
 export interface ReportView extends LatestReport {
   blob: Blob
   warnings: string[]
-  /** 兼容读取字段（与 RenderOut.warnings 同源，避免再打多 MB 详情接口）。 */
+  /** 与 warnings 同源的兼容字段。 */
   detail: { warnings: string[] }
 }
 
+/**
+ * 将未知错误转换为可读提示文案。
+ * @param caught 捕获的错误对象
+ */
 function readableError(caught: unknown): string {
   if (caught instanceof Error && caught.name === 'Error' && caught.message) {
     return caught.message
@@ -35,7 +40,13 @@ function readableError(caught: unknown): string {
   return describeError(caught)
 }
 
-/** 当前生成记录未改变时沿用已取得的原件与字节，避免 30s 轮询反复下载同一份 Word。 */
+/**
+ * 获取最新报告元数据并在记录变更时拉取报告原件。
+ * @param code 模板编码
+ * @param orderBy 排序口径
+ * @param current 当前已加载的报告视图
+ * @param signal 请求中止信号
+ */
 async function loadReport(
   code: string,
   orderBy: ReportLatestOrder,
@@ -58,6 +69,12 @@ async function loadReport(
   return { ...latest, blob, warnings, detail: { warnings } }
 }
 
+/**
+ * 判断当前是否满足继续轮询的条件。
+ * @param seconds 自动刷新周期（秒）
+ * @param allowed 是否允许查看报告
+ * @param autoRefresh 是否启用自动刷新
+ */
 function shouldPoll(
   seconds: number,
   allowed: boolean,
@@ -69,6 +86,10 @@ function shouldPoll(
   )
 }
 
+/**
+ * 创建带页面可见性感知的报告轮询控制器。
+ * @param opts 轮询周期、权限与回调配置
+ */
 function createReportPoller(opts: {
   seconds: () => number
   allowed: () => boolean
@@ -79,6 +100,7 @@ function createReportPoller(opts: {
   let timer: ReturnType<typeof setInterval> | undefined
   let debounce: ReturnType<typeof setTimeout> | undefined
 
+  /** 停止当前定时轮询。 */
   function stopPoll(): void {
     if (timer !== undefined) {
       clearInterval(timer)
@@ -86,6 +108,7 @@ function createReportPoller(opts: {
     }
   }
 
+  /** 取消待执行的防抖任务。 */
   function clearDebounce(): void {
     if (debounce !== undefined) {
       clearTimeout(debounce)
@@ -93,6 +116,7 @@ function createReportPoller(opts: {
     }
   }
 
+  /** 按当前配置启动或重启定时轮询。 */
   function startPoll(): void {
     stopPoll()
     if (!shouldPoll(opts.seconds(), opts.allowed(), opts.autoRefresh())) return
@@ -104,6 +128,11 @@ function createReportPoller(opts: {
     )
   }
 
+  /**
+   * 延迟执行指定回调并取消上一次待执行任务。
+   * @param run 待执行回调
+   * @param ms 延迟毫秒数
+   */
   function scheduleDebounced(run: () => void, ms = 200): void {
     clearDebounce()
     debounce = setTimeout(() => {
@@ -112,6 +141,7 @@ function createReportPoller(opts: {
     }, ms)
   }
 
+  /** 响应页面可见性变化并切换轮询状态。 */
   function onVisibility(): void {
     if (globalThis.document.hidden) {
       stopPoll()
@@ -127,6 +157,7 @@ function createReportPoller(opts: {
     globalThis.document.addEventListener('visibilitychange', onVisibility)
   }
 
+  /** 停止轮询并释放事件监听。 */
   function dispose(): void {
     stopPoll()
     clearDebounce()
@@ -138,6 +169,7 @@ function createReportPoller(opts: {
   return { startPoll, stopPoll, clearDebounce, scheduleDebounced, dispose }
 }
 
+/** 追踪当前页面是否处于激活状态。 */
 function usePageActive(): ComputedRef<boolean> {
   const workspacePage =
     getCurrentInstance() !== null ? useWorkspacePage() : null
@@ -155,7 +187,14 @@ function usePageActive(): ComputedRef<boolean> {
   )
 }
 
-/** 最新报告的状态、显式刷新与带可见性停拍的后台轮询。 */
+/**
+ * 管理大屏最新报告的加载状态、手动刷新与自动轮询。
+ * @param code 模板编码读取函数
+ * @param seconds 自动刷新周期（秒）读取函数
+ * @param allowed 允许查看报告状态读取函数
+ * @param orderBy 排序口径读取函数
+ * @param autoRefreshEnabled 是否启用自动刷新读取函数
+ */
 export function useLatestReport(
   code: () => string,
   seconds: () => number,
@@ -171,6 +210,10 @@ export function useLatestReport(
   const isPageActive = usePageActive()
   let hasInitialized = false
 
+  /**
+   * 发起一次最新报告拉取并更新加载状态。
+   * @param silent 是否为静默刷新
+   */
   async function runFetch(silent: boolean): Promise<void> {
     if (!allowed() || !isPageActive.value) return
     if (silent) polling.value = true
@@ -196,6 +239,7 @@ export function useLatestReport(
     )
   }
 
+  /** 手动刷新最新报告。 */
   const reload = async (): Promise<void> => runFetch(false)
   const poller = createReportPoller({
     seconds,
@@ -256,4 +300,5 @@ export function useLatestReport(
   return { document, loading, error, reload }
 }
 
+/** 最新报告记录类型别名。 */
 export type LatestReportRecord = ReportRender

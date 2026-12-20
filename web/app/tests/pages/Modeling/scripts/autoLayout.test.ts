@@ -1,17 +1,21 @@
-/**
- * @fileoverview 一键整理：按拓扑分层重排。
- */
+/** @fileoverview 验证流程图自动布局的层级顺序、分支防交叉、旁路通道与观察卡排版行为。 */
 import type { ModelingGraph } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { layoutGraph } from '@/pages/Modeling/Canvas/scripts/autoLayout'
 
+// 默认节点尺寸映射
 const SIZES = new Map([
   ['a', { width: 200, height: 60 }],
   ['b', { width: 200, height: 60 }],
   ['c', { width: 200, height: 60 }],
 ])
 
+/**
+ * 构造测试用流程图对象。
+ * @param ids 节点标识列表
+ * @param edges 有向连线端点列表
+ */
 function graph(ids: string[], edges: [string, string][] = []): ModelingGraph {
   return {
     format_version: '1',
@@ -32,7 +36,9 @@ function graph(ids: string[], edges: [string, string][] = []): ModelingGraph {
   }
 }
 
+/** 验证流程图按数据流方向自动重排。 */
 describe('按数据流方向重排', () => {
+  /** 验证两条分支按上下游关系同列排开且不交叉。 */
   it('两条分支按上下游对应关系同列排开，创建顺序相反也不交叉', () => {
     const input = graph(
       ['source', 'a', 'b', 'd', 'c', 'join'],
@@ -58,6 +64,7 @@ describe('按数据流方向重排', () => {
     }
   })
 
+  /** 验证线性链路排成一行并按上下游从左到右排列。 */
   it('一条链排成一行，越靠下游越靠右', () => {
     const moves = layoutGraph(
       graph(
@@ -70,11 +77,16 @@ describe('按数据流方向重排', () => {
       SIZES,
     )
 
+    /**
+     * 获取节点左侧横坐标。
+     * @param id 节点标识
+     */
     const left = (id: string): number => moves.get(id)?.left ?? 0
     expect(left('a')).toBeLessThan(left('b'))
     expect(left('b')).toBeLessThan(left('c'))
   })
 
+  /** 验证多路汇合图消除全部连线交叉。 */
   it('两侧都要换序的多路汇合可以消除全部交叉', () => {
     const input = graph(
       ['a', 'b', 'c', 'x', 'y', 'z'],
@@ -87,6 +99,10 @@ describe('按数据流方向重排', () => {
       ],
     )
     const moves = layoutGraph(input, new Map())
+    /**
+     * 获取节点顶部纵坐标。
+     * @param id 节点标识
+     */
     const top = (id: string) => moves.get(id)?.top ?? 0
     for (const first of input.edges) {
       for (const second of input.edges) {
@@ -97,6 +113,7 @@ describe('按数据流方向重排', () => {
     }
   })
 
+  /** 验证无上游节点位于第一层且纵向互不重叠。 */
   it('没有上游的节点都在第一层，纵向排开互不重叠', () => {
     const moves = layoutGraph(graph(['a', 'b']), SIZES)
 
@@ -104,7 +121,7 @@ describe('按数据流方向重排', () => {
     expect(moves.get('a')?.top).not.toBe(moves.get('b')?.top)
   })
 
-  // ⚠ 层号取最长路径：按最短算的话，旁路会把末端拽到很靠前的一层，边要往回画
+  /** 验证存在旁路连线时末端节点仍位于最后一层。 */
   it('有旁路时末端仍排在最后一层', () => {
     const moves = layoutGraph(
       graph(
@@ -118,10 +135,15 @@ describe('按数据流方向重排', () => {
       SIZES,
     )
 
+    /**
+     * 获取节点左侧横坐标。
+     * @param id 节点标识
+     */
     const left = (id: string): number => moves.get(id)?.left ?? 0
     expect(left('c')).toBeGreaterThan(left('b'))
   })
 
+  /** 验证直连旁路预留通道且不被中间节点遮挡。 */
   it('直接连到汇合节点的旁路留出通道，中间算子不盖住连线', () => {
     const input = graph(
       ['a', 'b', 'c'],
@@ -141,13 +163,14 @@ describe('按数据流方向重排', () => {
     expect(Math.min(source.top, middle.top)).toBe(80)
   })
 
+  /** 验证缺少节点尺寸时使用默认尺寸分隔节点。 */
   it('量不到尺寸时按兜底算，而不是把所有卡片摞在一点上', () => {
     const moves = layoutGraph(graph(['a', 'b']), new Map())
 
     expect(moves.get('a')?.top).not.toBe(moves.get('b')?.top)
   })
 
-  // ⚠ 带环的图（导入进来的、或被旧版本存坏的）不能让分层转成死循环
+  /** 验证含环流程图仍能正常完成布局计算。 */
   it('图里有环时也能算完，不会转不出来', () => {
     const moves = layoutGraph(
       graph(
@@ -163,10 +186,12 @@ describe('按数据流方向重排', () => {
     expect(moves.size).toBe(2)
   })
 
+  /** 验证空图布局返回空位置映射。 */
   it('空图给一张空表', () => {
     expect(layoutGraph(graph([]), SIZES).size).toBe(0)
   })
 
+  /** 验证异尺寸分支与孤立节点在反向顺序下不重叠且不修改原图数据。 */
   it('反向节点顺序下异尺寸分支汇合与孤立节点仍不重叠，配置和连线不变', () => {
     const input = graph(
       ['join', 'right', 'isolated', 'left', 'source'],
@@ -220,6 +245,7 @@ describe('按数据流方向重排', () => {
   })
 })
 
+/** 验证多张观察卡按来源列下方重排并保留间距。 */
 it('多张观察卡在来源列下方重排，分支与相邻观察卡保留空隙', () => {
   const input: ModelingGraph = {
     ...graph(['a', 'b'], [['a', 'b']]),

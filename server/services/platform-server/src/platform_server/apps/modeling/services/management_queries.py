@@ -42,6 +42,7 @@ from platform_server.settings import API_PREFIX
 async def list_instances(
     session: AsyncSession, query: InstanceListQuery
 ) -> Page[ModelingInstanceOut] | CursorPage[ModelingInstanceOut]:
+    """分页查询模型实例列表。Args: session, query。"""
     rows, total = await management_queries.list_instances(
         session, query, read_cursor(query, "instances")
     )
@@ -53,6 +54,7 @@ async def list_instances(
 async def list_runs(
     session: AsyncSession, query: RunListQuery
 ) -> Page[RunSummaryOut] | CursorPage[RunSummaryOut]:
+    """分页查询运行记录并补充关联信息。Args: session, query。"""
     rows, total = await management_queries.list_runs(
         session, query, read_cursor(query, "runs")
     )
@@ -88,6 +90,7 @@ async def list_runs(
 async def list_versions(
     session: AsyncSession, query: VersionListQuery
 ) -> Page[ModelVersionSummaryOut] | CursorPage[ModelVersionSummaryOut]:
+    """分页查询模型版本并补充实例与部署统计。Args: session, query。"""
     rows, total = await management_queries.list_versions(
         session, query, read_cursor(query, "versions")
     )
@@ -112,6 +115,10 @@ def version_relations(
     instances: set[uuid.UUID],
     counts: dict[uuid.UUID, int],
 ) -> dict[str, object]:
+    """构建模型版本关联的实例与部署字段。
+
+    Args: identity, pipeline_id, instances, counts。
+    """
     return {
         "instance_id": pipeline_id if pipeline_id in instances else None,
         "deployment_count": counts.get(identity, 0),
@@ -126,6 +133,10 @@ async def list_version_deployments(
     identity: uuid.UUID,
     query: CursorListQuery,
 ) -> CursorPage[ModelDeploymentOut]:
+    """游标分页查询指定模型版本关联的部署列表。
+
+    Args: session, identity, query。
+    """
     version = await require_version(session, identity)
     resource = f"version-deployments:{identity}"
     rows = await management_queries.list_version_deployments(
@@ -144,6 +155,7 @@ async def list_version_deployments(
 async def list_deployments(
     session: AsyncSession, query: DeploymentListQuery
 ) -> list[ModelDeploymentOut] | Page[ModelDeploymentOut]:
+    """查询或分页查询模型部署列表。Args: session, query。"""
     rows, total = await management_queries.list_deployments(session, query)
     keys = await management_queries.api_key_counts(
         session, [row.id for row, _ in rows]
@@ -158,6 +170,7 @@ async def list_deployments(
 async def list_bindings(
     session: AsyncSession, query: BindingListQuery
 ) -> list[ModelBindingOut] | Page[ModelBindingOut]:
+    """查询或分页查询模型公式绑定列表。Args: session, query。"""
     rows, total = await binding_crud.list_filtered(session, query)
     library = await formula_library.load_library(session)
     items = [

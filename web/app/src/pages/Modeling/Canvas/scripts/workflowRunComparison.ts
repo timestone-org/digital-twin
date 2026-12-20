@@ -7,6 +7,7 @@ import type {
 import { labelOf } from './metricBands'
 import { stableJson } from './workflowChanges'
 
+/** 参与运行对比的单个算子步骤指标与证据记录。 */
 export interface WorkflowComparisonStep {
   node_id: string
   operator: string
@@ -17,6 +18,7 @@ export interface WorkflowComparisonStep {
   metrics: Readonly<Record<string, number>>
 }
 
+/** 参与运行对比的整次运行覆盖与步骤证据集合。 */
 export interface WorkflowComparisonEvidence {
   run_id: string
   pipeline_id: string
@@ -26,14 +28,18 @@ export interface WorkflowComparisonEvidence {
   steps: readonly WorkflowComparisonStep[]
 }
 
+/** 绑定运行记录及其完整步骤证据的对比输入对象。 */
 export interface WorkflowMeasuredRun {
   run: ModelingRun
   evidence: WorkflowComparisonEvidence
 }
 
+/** 指标数值优劣的比较方向。 */
 type Direction = 'lower' | 'higher'
+/** 候选指标相对于基准指标的变化趋势。 */
 type Trend = 'better' | 'worse' | 'equal'
 
+/** 可选作优化对比目标的单个评估指标描述。 */
 export interface WorkflowMetricChoice {
   id: string
   nodeId: string
@@ -44,6 +50,7 @@ export interface WorkflowMetricChoice {
   direction: Direction
 }
 
+/** 两次运行指定指标的对比结论与数值摘要。 */
 export interface WorkflowRunComparison {
   status: 'improved' | 'regressed' | 'unchanged' | 'reference' | 'unavailable'
   message: string
@@ -53,7 +60,8 @@ export interface WorkflowRunComparison {
   trend: Trend | null
 }
 
-const MINIMIZE = ['mae', 'rmse', 'mse', 'mape', 'max_error']
+const MINIMIZE = ['mae', 'rmse', 'mse', 'mape', 'max_error'] // 越小越优的回归误差指标键名
+// 越大越优的分类评估指标键名
 const MAXIMIZE = [
   'f1',
   'f1_macro',
@@ -68,10 +76,14 @@ const MAXIMIZE = [
   'auc',
   'roc_auc',
 ]
-const SPLITS = new Set(['split_dataset', 'split_samples'])
-const SAMPLE_KEY = /^[0-9a-f]{64}$/
-const TEST_ROWS = ['metrics.test_rows', 'report.test_rows', 'test.rows']
+const SPLITS = new Set(['split_dataset', 'split_samples']) // 数据切分算子标识集合
+const SAMPLE_KEY = /^[0-9a-f]{64}$/ // 有效评估样本摘要哈希格式
+const TEST_ROWS = ['metrics.test_rows', 'report.test_rows', 'test.rows'] // 测试样本行数的候选指标键名
 
+/**
+ * 返回指定评估算子支持的指标及其优化方向映射。
+ * @param operator 评估算子标识
+ */
 function directionsOf(operator: string): ReadonlyMap<string, Direction> {
   if (operator === 'regression_metrics') {
     const choices = new Map<string, Direction>(
@@ -87,7 +99,11 @@ function directionsOf(operator: string): ReadonlyMap<string, Direction> {
   )
 }
 
-/** 返回当前成功评估可以选作目标的指标。 */
+/**
+ * 返回当前成功运行中可选作对比目标的评估指标列表。
+ * @param run 建模运行记录
+ * @param evidence 对应的步骤证据集合
+ */
 export function workflowMetrics(
   run: ModelingRun,
   evidence: WorkflowComparisonEvidence,
@@ -96,6 +112,11 @@ export function workflowMetrics(
   return evidence.steps.flatMap((step) => stepMetrics(step, run.graph))
 }
 
+/**
+ * 提取单个成功评估步骤中有效的可选指标列表。
+ * @param step 运行步骤证据
+ * @param graph 该次运行对应的工作流图
+ */
 function stepMetrics(
   step: WorkflowComparisonStep,
   graph: ModelingGraph,
@@ -120,10 +141,15 @@ function stepMetrics(
   return result
 }
 
+/**
+ * 返回评估算子对应的默认中文类别名称。
+ * @param operator 评估算子标识
+ */
 function evaluatorLabel(operator: string): string {
   return operator === 'regression_metrics' ? '回归评估' : '分类评估'
 }
 
+/** 判断运行记录与其结果证据是否匹配且均已成功。 */
 function isMeasured({ run, evidence }: WorkflowMeasuredRun): boolean {
   return (
     run.id === evidence.run_id &&
@@ -133,6 +159,11 @@ function isMeasured({ run, evidence }: WorkflowMeasuredRun): boolean {
   )
 }
 
+/**
+ * 在候选运行中查找与基准指标唯一对应的同口径指标。
+ * @param candidate 候选运行及其证据
+ * @param metric 基准评估指标描述
+ */
 function matchingMetric(
   candidate: WorkflowMeasuredRun,
   metric: WorkflowMetricChoice,
@@ -150,6 +181,12 @@ function matchingMetric(
   return choices.length === 1 ? choices[0] : undefined
 }
 
+/**
+ * 构造无法完成可比性判定时的不可用对比结果。
+ * @param message 无法对比的原因说明
+ * @param metric 关联的基准指标
+ * @param candidateValue 候选运行的对应指标值
+ */
 function blocked(
   message: string,
   metric: WorkflowMetricChoice | null = null,
@@ -165,7 +202,12 @@ function blocked(
   }
 }
 
-/** 对比指定指标。只有同一批评估样本的证据成立才判定改进。 */
+/**
+ * 对比两次运行的指定评估指标并依据样本证据判定优劣。
+ * @param baseline 基准运行及其证据
+ * @param candidate 候选运行及其证据
+ * @param metricId 待比较的目标指标标识
+ */
 export function compareWorkflowRuns(
   baseline: WorkflowMeasuredRun,
   candidate: WorkflowMeasuredRun,
@@ -201,6 +243,7 @@ export function compareWorkflowRuns(
   return judgePair(pair)
 }
 
+/** 基准与候选运行之间已配对的指标与步骤上下文。 */
 interface MetricPair {
   baseline: WorkflowMeasuredRun
   candidate: WorkflowMeasuredRun
@@ -210,6 +253,10 @@ interface MetricPair {
   candidateStep: WorkflowComparisonStep | undefined
 }
 
+/**
+ * 依据覆盖范围、评估口径与样本键核验配对指标的对比结论。
+ * @param pair 已配对的基准与候选指标上下文
+ */
 function judgePair(pair: MetricPair): WorkflowRunComparison {
   const { metric, found, baselineStep, candidateStep } = pair
   const problem = scopeProblem(pair)
@@ -232,12 +279,14 @@ function judgePair(pair: MetricPair): WorkflowRunComparison {
   return { ...result, ...VERDICTS[trend] }
 }
 
+/** 生成仅能作为参考而无法确认改进的原因说明。 */
 function referenceReason({ baselineStep, candidateStep }: MetricPair): string {
   return sampleRows(baselineStep) !== null && sampleRows(candidateStep) !== null
     ? '评估样本未核验为同一批，指标变化仅供参考。'
     : '至少一次运行缺少评估样本数，指标变化仅供参考。'
 }
 
+// 指标变化趋势对应的结论状态与说明文案
 const VERDICTS: Record<
   Trend,
   Pick<WorkflowRunComparison, 'status' | 'message'>
@@ -250,6 +299,11 @@ const VERDICTS: Record<
   equal: { status: 'unchanged', message: '同一批评估样本上的所选指标持平。' },
 }
 
+/**
+ * 根据指标优化方向判断候选值相对于基准值的变化趋势。
+ * @param metric 基准评估指标描述
+ * @param value 候选指标数值
+ */
 function trendOf(metric: WorkflowMetricChoice, value: number): Trend {
   if (value === metric.value) return 'equal'
   const isBetter =
@@ -257,10 +311,18 @@ function trendOf(metric: WorkflowMetricChoice, value: number): Trend {
   return isBetter ? 'better' : 'worse'
 }
 
+/**
+ * 校验并返回符合格式要求的评估样本键。
+ * @param key 原始评估样本键
+ */
 function verifiedKey(key: string | null | undefined): string | null {
   return key && SAMPLE_KEY.test(key) ? key : null
 }
 
+/**
+ * 从评估步骤指标中提取正整数测试样本行数。
+ * @param step 评估步骤证据
+ */
 function sampleRows(step: WorkflowComparisonStep | undefined): number | null {
   if (step === undefined) return null
   for (const key of TEST_ROWS) {
@@ -271,14 +333,24 @@ function sampleRows(step: WorkflowComparisonStep | undefined): number | null {
   return null
 }
 
+/**
+ * 综合检查数据覆盖与图口径并返回阻止可比判定的原因。
+ * @param pair 已配对的基准与候选指标上下文
+ */
 function scopeProblem(pair: MetricPair): string {
   return coverageProblem(pair) || graphProblem(pair)
 }
 
+/**
+ * 判断两个已知样本行数是否不相等。
+ * @param before 基准行数
+ * @param after 候选行数
+ */
 function countsDiffer(before: number | null, after: number | null): boolean {
   return before !== null && after !== null && before !== after
 }
 
+/** 检查源数据截断、指标截断与样本覆盖行数差异。 */
 function coverageProblem({
   baseline,
   candidate,
@@ -302,6 +374,7 @@ function coverageProblem({
   return ''
 }
 
+/** 检查两次运行的数据来源、切分与评估设置是否一致。 */
 function graphProblem({
   baseline,
   candidate,
@@ -320,6 +393,11 @@ function graphProblem({
   return ''
 }
 
+/**
+ * 收集指定节点在工作流图中的所有上游祖先节点标识。
+ * @param graph 目标工作流图
+ * @param nodeId 起始节点标识
+ */
 function ancestors(graph: ModelingGraph, nodeId: string): Set<string> {
   const upstream = new Map<string, string[]>()
   for (const edge of graph.edges) {
@@ -338,12 +416,21 @@ function ancestors(graph: ModelingGraph, nodeId: string): Set<string> {
   return seen
 }
 
+/**
+ * 将节点列表的算子与配置序列化为顺序无关的签名字符串。
+ * @param nodes 待签名的节点列表
+ */
 function signature(nodes: readonly ModelingGraphNode[]): string {
   return JSON.stringify(
     nodes.map(({ operator, config }) => stableJson([operator, config])).sort(),
   )
 }
 
+/**
+ * 提取指定评估节点依赖的数据来源、切分与评估配置签名。
+ * @param graph 目标工作流图
+ * @param nodeId 评估节点标识
+ */
 function scopeOf(graph: ModelingGraph, nodeId: string) {
   const evaluator = graph.nodes.find(({ id }) => id === nodeId)
   if (evaluator === undefined) return undefined

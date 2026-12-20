@@ -31,6 +31,11 @@ const manifest: ModuleManifest = {
   subEditor: { configKey: 'scene', routeName: 'scene', label: '场景' },
 }
 
+/**
+ * 构造模块配置字段定义样例。
+ * @param type 字段类型
+ * @param patch 待覆盖的字段属性
+ */
 function field(
   type: ConfigField['type'],
   patch: Partial<ConfigField> = {},
@@ -38,7 +43,9 @@ function field(
   return { key: 'test', label: '测试', type, ...patch }
 }
 
+/** 模块配置字段取值校验测试。 */
 describe('字段取值校验', () => {
+  /** 验证文本类字段拒绝非字符串值。 */
   it.each([
     'string',
     'textarea',
@@ -50,11 +57,13 @@ describe('字段取值校验', () => {
     expect(() => validateConfigValue(field(type), 1)).toThrow()
     expect(() => validateConfigValue(field(type), '文本')).not.toThrow()
   })
+  /** 验证数值范围字段拒绝非法数值。 */
   it.each([NaN, Infinity, -1, 11, '2'])('拒绝无效数字 %s', (value) => {
     expect(() =>
       validateConfigValue(field('range', { min: 0, max: 10 }), value),
     ).toThrow()
   })
+  /** 验证布尔、枚举和自由 JSON 字段保留原始类型校验。 */
   it('布尔值、非字符串枚举和自由 JSON 保留原始类型', () => {
     expect(() => validateConfigValue(field('boolean'), false)).not.toThrow()
     expect(() => validateConfigValue(field('boolean'), 'false')).toThrow()
@@ -75,6 +84,7 @@ describe('字段取值校验', () => {
     ).not.toThrow()
     expect(() => validateConfigValue(field('json'), undefined)).toThrow()
   })
+  /** 验证数组字段校验项类型与长度限制。 */
   it('数组只收合法对象项并遵守长度限制', () => {
     const schema = field('array', {
       minItems: 1,
@@ -85,6 +95,7 @@ describe('字段取值校验', () => {
       expect(() => validateConfigValue(schema, value)).toThrow()
     expect(() => validateConfigValue(schema, [{ test: '合法' }])).not.toThrow()
   })
+  /** 验证对象、字体与样式字段按 schema 校验。 */
   it('对象、字体与样式按声明校验', () => {
     expect(() =>
       checkedConfigPatch(manifest, {}, ['flags'], { on: true }),
@@ -115,7 +126,9 @@ describe('字段取值校验', () => {
   })
 })
 
+/** 模块配置补丁生成测试。 */
 describe('配置补丁', () => {
+  /** 验证置空字段删除覆盖项且不修改原对象。 */
   it('删除覆盖保留无关键和原对象', () => {
     const current = { title: '自定', flags: { on: true } }
     const next = checkedConfigPatch(manifest, current, ['flags', 'on'], null)
@@ -125,6 +138,7 @@ describe('配置补丁', () => {
       checkedConfigPatch(manifest, {}, ['font', 'size'], null),
     ).not.toHaveProperty('font.size')
   })
+  /** 验证拒绝未知字段和子编辑器托管字段。 */
   it('未知字段与子编辑器配置不可写入', () => {
     expect(() => checkedConfigPatch(manifest, {}, ['unknown'], 1)).toThrow()
     expect(() => checkedConfigPatch(manifest, {}, ['scene'], {})).toThrow(

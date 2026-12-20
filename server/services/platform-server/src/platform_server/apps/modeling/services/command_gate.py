@@ -1,4 +1,4 @@
-"""先短事务预留命令，再将业务写入和成功回执一起提交。"""
+"""提供建模写命令的幂等预留、执行回执与审计记录。"""
 
 import uuid
 from collections.abc import Awaitable, Callable
@@ -41,8 +41,8 @@ from platform_server.apps.modeling.services.task_replay import (
 )
 from platform_server.deps import WriteGate
 
-_JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
-SERVER_ERROR_STATUS = 500
+_JSON_OBJECT = TypeAdapter(dict[str, JsonValue])  # JSON 对象校验器
+SERVER_ERROR_STATUS = 500  # 服务端错误状态码下限
 _logger = get_logger("platform.modeling.command")
 
 type CommandTransaction = Callable[
@@ -52,6 +52,8 @@ type CommandTransaction = Callable[
 
 @dataclass(frozen=True)
 class DurableModelingGate(WriteGate):
+    """负责建模写命令幂等控制与结果持久化的写入闸门。"""
+
     session: AsyncSession
     sessions: Sessions
     request_hash: str
@@ -102,6 +104,10 @@ class DurableModelingGate(WriteGate):
         command_id: uuid.UUID,
         action: Callable[[], Awaitable[ResultT]],
     ) -> ResultT:
+        """执行命令动作并写入完成回执与审计记录。
+
+        Args: endpoint, operation, command_id, action。
+        """
         async with self.session.begin_nested():
             result = await action()
             self._audit(endpoint, result, command_id)
@@ -119,6 +125,7 @@ class DurableModelingGate(WriteGate):
         return result
 
     async def _release_rolled_back(self, command_id: uuid.UUID) -> None:
+        """释放已回滚命令的占位记录。Args: command_id。"""
         try:
             async with self.sessions.session() as opened:
                 await command.release_rolled_back(opened, command_id)
@@ -133,6 +140,7 @@ class DurableModelingGate(WriteGate):
     def _audit(
         self, endpoint: str, result: BaseModel, command_id: uuid.UUID | None
     ) -> None:
+        """记录命令操作人审计事件。Args: endpoint, result, command_id。"""
         operation = parse_scope(endpoint)
         result_id: object = getattr(result, "id", None)
         resource_id = (
@@ -151,6 +159,7 @@ class DurableModelingGate(WriteGate):
     async def _reserve[ResultT: BaseModel](
         self, operation: Operation, model: type[ResultT]
     ) -> tuple[ModelingCommand, bool]:
+        """查询已有回执或预留新命令占位。Args: operation, model。"""
         candidate = ModelingCommand(
             id=uuid7(),
             account_user_id=self.caller.user_id,
@@ -181,6 +190,7 @@ class DurableModelingGate(WriteGate):
     async def _check_legacy[ResultT: BaseModel](
         self, endpoint: str, model: type[ResultT]
     ) -> None:
+        """核查幂等键是否存在旧版成功结果。Args: endpoint, model。"""
         legacy_model: type[BaseModel] = (
             TaskReceipt if requires_task(model) else model
         )
@@ -203,7 +213,10 @@ class DurableModelingGate(WriteGate):
     async def _record_rejection(
         self, row: ModelingCommand, error: AppError, operation: Operation
     ) -> None:
-        # ⚠ 仅在业务保存点已回滚后记失败；提交结果未知时保留 pending。
+        """记录已回滚命令的失败结果与审计事件。
+
+        Args: row, error, operation。
+        """
         payload = CommandFailureOut(
             code=error.code,
             message=error.message,
@@ -245,6 +258,10 @@ async def _replay[ResultT: BaseModel](
     request_hash: str,
     model: type[ResultT],
 ) -> ResultT:
+    """回放已有命令的成功结果、失败错误或进行中状态。
+
+    Args: session, row, request_hash, model。
+    """
     if row.request_hash != request_hash:
         raise CommandPayloadConflict(
             "此幂等键已用于另一组请求参数，请核查原命令"

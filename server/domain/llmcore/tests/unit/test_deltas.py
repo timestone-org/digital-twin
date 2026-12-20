@@ -1,10 +1,4 @@
-"""模型逐字吐出来的两路增量怎么读。
-
-**守的是三件在真模型上才会碰到的事**：多模态消息的 content 是一串块而不是
-一个字符串（整块 `str()` 出来是一段 Python 字面量，会原样出现在用户的对话框
-里）；思考那一路有**两种方言**，只认一种的话另一路的端点想几十秒而界面上一个
-字都没有，看着就是卡住了；以及端点不吐思考时必须安静地什么都不给。
-"""
+"""验证模型流式增量在正文与推理两路上的解析与分发契约。"""
 
 from typing import Any
 
@@ -20,23 +14,26 @@ from llmcore.deltas import (
 
 
 def _sink() -> tuple[list[tuple[DeltaChannel, str]], Any]:
+    """创建记录分发结果的接收回调。"""
     seen: list[tuple[DeltaChannel, str]] = []
 
     def push(channel: DeltaChannel, text: str) -> None:
+        """记录单条增量通道与文本。
+
+        Args: channel, text。
+        """
         seen.append((channel, text))
 
     return seen, push
 
 
 def test_a_plain_string_chunk_is_read_as_is() -> None:
+    """验证纯字符串消息块按原文提取正文。"""
     assert text_of(AIMessageChunk(content="好的")) == "好的"
 
 
 def test_a_block_list_keeps_only_the_text_blocks() -> None:
-    """多模态消息的 content 是一串块。
-
-    ⚠ 整块 `str()` 出来的是一段 Python 字面量，它会原样出现在用户的对话框里。
-    """
+    """验证多模态块列表仅拼接文本块内容。"""
     chunk = AIMessageChunk(
         content=[
             {"type": "text", "text": "看图："},
@@ -49,15 +46,17 @@ def test_a_block_list_keeps_only_the_text_blocks() -> None:
 
 
 def test_a_bare_string_inside_the_block_list_still_counts() -> None:
+    """验证块列表中的裸字符串被计入正文。"""
     assert text_of(AIMessageChunk(content=["半句", "话"])) == "半句话"
 
 
 def test_thinking_is_empty_when_the_endpoint_does_not_send_it() -> None:
+    """验证未提供推理内容时返回空字符串。"""
     assert reasoning_of(AIMessageChunk(content="好的")) == ""
 
 
 def test_thinking_comes_before_the_answer() -> None:
-    """同一块里两路都有时，先想后说才是它们发生的顺序。"""
+    """验证同块含推理与正文时先分发推理再分发正文。"""
     seen, push = _sink()
     emit(
         AIMessageChunk(
@@ -70,10 +69,7 @@ def test_thinking_comes_before_the_answer() -> None:
 
 
 def test_an_empty_block_hands_nothing_over() -> None:
-    """空的一路不吐。
-
-    ⚠ 吐一条空的出去，界面上就是一个空气泡。
-    """
+    """验证空文本块不触发增量分发。"""
     seen, push = _sink()
     emit(AIMessageChunk(content=""), push)
 
@@ -81,7 +77,7 @@ def test_an_empty_block_hands_nothing_over() -> None:
 
 
 def _reasoning_block(text: str) -> dict[str, Any]:
-    """Responses 方言里的一块思考摘要。
+    """构造测试用推理摘要内容块。
 
     Args: text。
     """
@@ -93,20 +89,15 @@ def _reasoning_block(text: str) -> dict[str, Any]:
 
 
 def test_the_responses_dialect_puts_the_thinking_in_a_content_block() -> None:
-    """订阅账号那一路的思考摘要走内容块，不走 `reasoning_content`。
-
-    ⚠ 只认那一格的话，这一路的端点想几十秒而界面上一个字都没有——用户看到的
-    是「点了没反应」，而日志里一切正常。
-    """
+    """验证推理摘要内容块仅输出到推理通道而不混入正文。"""
     chunk = AIMessageChunk(content=[_reasoning_block("**在想过河顺序**")])
 
     assert reasoning_of(chunk) == "**在想过河顺序**"
-    # 思考不许漏进正文：漏了就是一大段自言自语顶在结论前面
     assert text_of(chunk) == ""
 
 
 def test_a_reasoning_block_without_a_summary_hands_nothing_over() -> None:
-    # 摘要开头与结尾各有一块空的（一块带 id、一块带密文），它们不该吐空事件
+    """验证不含摘要的推理块不触发增量分发。"""
     seen, push = _sink()
     emit(AIMessageChunk(content=[{"type": "reasoning", "summary": []}]), push)
 

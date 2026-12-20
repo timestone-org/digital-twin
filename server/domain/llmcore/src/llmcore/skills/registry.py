@@ -1,4 +1,4 @@
-"""组合根显式加载的标准技能目录；可选路径映射与权限决定推荐集合。"""
+"""提供技能目录加载及按权限、工作面或路径筛选的能力。"""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,16 +17,19 @@ from llmcore.skills.schemas import (
     SkillRoutes,
 )
 
-MAX_SKILLS = 128
+MAX_SKILLS = 128  # 目录允许加载的技能数上限
 
 
 @dataclass(frozen=True)
 class SkillCatalog:
+    """维护已加载技能清单与页面路径映射关系。"""
+
     skills: tuple[SkillManifest, ...]
     routes: tuple[RouteBinding, ...]
     path_prefix: str = ""
 
     def find(self, name: str) -> SkillManifest | None:
+        """按名称查找目录中的技能。Args: name。"""
         return next(
             (skill for skill in self.skills if skill.name == name), None
         )
@@ -37,7 +40,10 @@ class SkillCatalog:
         path: str | None = None,
         codes: frozenset[str] | None = None,
     ) -> tuple[SkillManifest, ...]:
-        """按权限及可选工作面或路径选技能，未指定时使用整个目录。"""
+        """按工作面、路径与权限筛选可见技能。
+
+        Args: surface_kind, path, codes。
+        """
         normalized = page_path(path, prefix=self.path_prefix)
         names = {
             name
@@ -65,7 +71,11 @@ def load_catalog(
     *,
     should_include_routes: bool = True,
 ) -> SkillCatalog:
-    """启动时加载内建包及可选本地包。Args: extra_directory, routes_file。"""
+    """加载内建及可选扩展技能目录与路由映射。
+
+    Args: root, extra_directory, routes_file, path_prefix,
+        should_include_routes。
+    """
     integrations = TypeAdapter(list[SkillIntegration]).validate_json(
         read_text(root / "integrations.json", 128_000)
     )
@@ -106,6 +116,7 @@ def load_catalog(
 def _bindings(
     path: Path, names: set[str], prefix: str
 ) -> tuple[RouteBinding, ...]:
+    """解析路径映射配置并生成路由绑定列表。Args: path, names, prefix。"""
     config = SkillRoutes.model_validate_json(read_text(path, 128_000))
     bindings: list[RouteBinding] = []
     for route in config.routes:

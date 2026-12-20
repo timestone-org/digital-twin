@@ -39,6 +39,7 @@ import {
 } from './useAssetFilters'
 import { useVariantPolling } from './useVariantPolling'
 
+/** 素材库中特效工作台的打开状态与目标模型上下文。 */
 export interface EffectWorkspaceState {
   open: boolean
   asset: Asset | null
@@ -46,6 +47,7 @@ export interface EffectWorkspaceState {
   returnToModelId: string | null
 }
 
+/** 素材库页面组合式函数对外暴露的状态与操作接口。 */
 export interface AssetsPage extends AssetsActions, AssetFilters {
   library: AssetLibrary
   detail: Ref<Asset | null>
@@ -67,6 +69,7 @@ export interface AssetsPage extends AssetsActions, AssetFilters {
   openModelById: (modelId: string) => void
 }
 
+/** 创建素材详情与路由参数之间的同步逻辑。 @param deps 列表、详情、工作台与销毁状态依赖 */
 function createDetailSync(deps: {
   library: AssetLibrary
   detail: Ref<Asset | null>
@@ -78,7 +81,7 @@ function createDetailSync(deps: {
   const route = inject(routeLocationKey, null)
   const router = inject(routerKey, null)
   const detailFetch = useRacedFetch()
-
+  /** 清除路由查询参数中的素材深链标识。 */
   function clearAssetIdQuery(): void {
     if (route === null || router === null || route.name !== 'assets') return
     if (route.query.assetId === undefined) return
@@ -86,7 +89,7 @@ function createDetailSync(deps: {
     delete query.assetId
     void router.replace({ query })
   }
-
+  /** 按素材 ID 加载并打开深链指向的素材详情。 @param assetId 目标素材 ID */
   async function loadDeepLinkedAsset(assetId: string): Promise<void> {
     const existing = deps.library.assets.value.find(
       (item) => item.id === assetId,
@@ -127,6 +130,7 @@ function createDetailSync(deps: {
   return { route, router, detailFetch, clearAssetIdQuery, loadDeepLinkedAsset }
 }
 
+/** 创建详情弹窗与特效工作台之间的切换操作。 @param deps 详情、工作台与请求取消依赖 */
 function createWorkspaceTransition(deps: {
   library: AssetLibrary
   detail: Ref<Asset | null>
@@ -135,13 +139,13 @@ function createWorkspaceTransition(deps: {
   cancelDetailFetch: () => void
   isDisposed: () => boolean
 }) {
+  /** 关闭详情弹窗并打开指定特效的工作台。 @param effect 待编辑的模型特效方案 */
   async function openEffectWorkspace(
     effect: ModelEffect | null,
   ): Promise<void> {
     const target = deps.detail.value
     if (target === null) return
     deps.cancelDetailFetch()
-    // ⚠ 先卸载详情弹窗释放首个 WebGL 上下文，下一帧再挂入统一特效工作台
     deps.detail.value = null
     await nextTick()
     if (deps.isDisposed()) return
@@ -152,7 +156,7 @@ function createWorkspaceTransition(deps: {
       returnToModelId: target.id,
     }
   }
-
+  /** 关闭特效工作台并回到来源模型的详情弹窗。 */
   async function closeEffectWorkspace(): Promise<void> {
     const returnId = deps.workspace.value.returnToModelId
     const prevAsset = deps.workspace.value.asset
@@ -176,6 +180,7 @@ function createWorkspaceTransition(deps: {
   return { openEffectWorkspace, closeEffectWorkspace }
 }
 
+/** 返回各类素材的默认每页条数配置。 */
 function defaultPageSizes(): Record<AssetKind, number> {
   return {
     image: ASSET_GALLERY_CONFIG.image.defaultPageSize,
@@ -184,6 +189,7 @@ function defaultPageSizes(): Record<AssetKind, number> {
   }
 }
 
+/** 计算素材网格卡片宽度、分页选项与每页条数更新动作。 @param library 素材库实例 @param kind 当前素材类型 @param pageSizeByKind 各类型每页条数映射 */
 function createGalleryDensity(
   library: AssetLibrary,
   kind: Ref<AssetKind>,
@@ -201,6 +207,7 @@ function createGalleryDensity(
   const pageSizeOptions = computed(
     () => ASSET_GALLERY_CONFIG[kind.value].pageSizeOptions,
   )
+  /** 更新当前素材类型的每页条数并重新分页。 @param nextSize 新的每页条数 */
   async function setPageSize(nextSize: number): Promise<void> {
     if (nextSize <= 0) return
     pageSizeByKind.value = { ...pageSizeByKind.value, [kind.value]: nextSize }
@@ -208,7 +215,7 @@ function createGalleryDensity(
   }
   return { cardMinWidth, pageSizeOptions, setPageSize }
 }
-
+/** 创建页面级上传与按 ID 打开模型的处理函数。 @param deps 素材库、权限、路由与提示依赖 */
 function createPageHandlers(deps: {
   library: AssetLibrary
   kind: Ref<AssetKind>
@@ -218,6 +225,7 @@ function createPageHandlers(deps: {
   sync: ReturnType<typeof createDetailSync>
   isDisposed: () => boolean
 }) {
+  /** 上传选中的素材文件并在成功后刷新当前列表。 @param files 待上传文件列表 */
   async function addFiles(files: File[]): Promise<void> {
     const uploadKind = deps.kind.value
     if (!deps.canManage.value || deps.library.isUploading.value) return
@@ -225,11 +233,10 @@ function createPageHandlers(deps: {
     const saved = await deps.library.upload(uploadKind, files)
     if (deps.isDisposed() || saved.length === 0) return
     deps.announce(`已上传 ${saved.length} 个素材`)
-    // 按当前筛选重取，避免新上传的素材混入搜索结果或改变后续分页边界。
     if (deps.kind.value === uploadKind)
       await deps.library.reload(deps.kind.value)
   }
-
+  /** 切换到模型分类并打开指定模型的详情弹窗。 @param modelId 目标模型 ID */
   function openModelById(modelId: string): void {
     deps.selectKind('model')
     if (
@@ -244,11 +251,10 @@ function createPageHandlers(deps: {
     }
     void deps.sync.loadDeepLinkedAsset(modelId)
   }
-
   return { addFiles, openModelById }
 }
 
-/** 装一页素材库。 */
+/** 管理素材库页面的筛选、上传、详情深链与特效工作台切换状态。 */
 export function useAssetsPage(): AssetsPage {
   const auth = useAuthStore()
   const route = inject(routeLocationKey, null)
@@ -308,13 +314,12 @@ export function useAssetsPage(): AssetsPage {
     disposed = true
     sync.detailFetch.cancel()
   })
-
+  /** 返回指定素材分类对应的显示名称。 @param value 素材分类标识 */
   function labelOf(value: AssetKind): string {
     return (
       kindOptions.value.find((option) => option.value === value)?.label ?? value
     )
   }
-
   return {
     library,
     ...filters,

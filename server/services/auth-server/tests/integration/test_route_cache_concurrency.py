@@ -1,4 +1,4 @@
-"""管理端提交后的规则失效不会被此前开始的读取覆写。"""
+"""验证路由规则更新后的缓存失效不会被并发的旧读取覆写。"""
 
 import asyncio
 from uuid import uuid4
@@ -18,10 +18,14 @@ pytestmark = [
     pytest.mark.usefixtures("_database_required"),
 ]
 
-RULES = f"{API_PREFIX}/route-rules"
+RULES = f"{API_PREFIX}/route-rules"  # 路由规则管理端点路径
 
 
 async def _admin_headers(container: Container) -> dict[str, str]:
+    """签发种子管理员访问令牌并返回认证请求头。
+
+    Args: container。
+    """
     async with container.database.session() as session:
         user = await user_crud.get_by_login(session, "admin")
         assert user is not None
@@ -30,6 +34,10 @@ async def _admin_headers(container: Container) -> dict[str, str]:
 
 
 async def _read_priority(container: Container, pattern: str) -> int:
+    """读取指定路径模式当前生效的路由规则优先级。
+
+    Args: container, pattern。
+    """
     async with container.database.session() as session:
         views = await container.rules.rules(session)
         return next(
@@ -40,6 +48,10 @@ async def _read_priority(container: Container, pattern: str) -> int:
 async def test_rule_edit_invalidates_a_real_pending_postgres_load(
     container: Container, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证修改规则后不会因更早开始的在途读取而回退为旧优先级。
+
+    Args: container, monkeypatch。
+    """
     app = build_app(container.settings)
     app.state.container = container
     pattern = f"/api/v1/platform/qa-route-{uuid4().hex}"
@@ -66,6 +78,7 @@ async def test_rule_edit_invalidates_a_real_pending_postgres_load(
             release = asyncio.Event()
 
             async def capture(session: AsyncSession) -> list[RouteRule]:
+                """拦截首次规则读取并挂起以模拟并发旧快照。Args: session。"""
                 rows = await original(session)
                 if not read.is_set():
                     read.set()

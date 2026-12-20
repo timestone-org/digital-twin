@@ -1,8 +1,4 @@
-"""FastAPI 依赖：取容器、取会话、认人。
-
-⚠ 本服务不自己校验令牌：它读的是边缘调过认证之后注入的**签名**身份头，
-与其余业务服务同一口径（lib/web/authdeps.py）。
-"""
+"""提供 AI 助手路由所需的容器、事务会话、幂等键与鉴权依赖。"""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -16,7 +12,7 @@ from lib.web.authdeps import build_auth_deps
 
 
 def get_container(request: Request) -> Container:
-    """取组合根。
+    """从请求状态中获取已装配的容器。
 
     Args: request。
     """
@@ -24,8 +20,7 @@ def get_container(request: Request) -> Container:
     container = getattr(
         state, "assistant_container", getattr(state, "container", None)
     )
-    # pragma 理由：装配失败时进程根本起不来，这条分支没有可达的测试路径
-    if not isinstance(container, Container):  # pragma: no cover
+    if not isinstance(container, Container):  # pragma: no cover  # 装配失败
         raise RuntimeError("应用未装配 container")
     return container
 
@@ -33,7 +28,7 @@ def get_container(request: Request) -> Container:
 async def _request_transaction(
     container: Annotated[Container, Depends(get_container)],
 ) -> AsyncIterator[AsyncSession]:
-    """一个请求一个事务：正常出块提交，异常回滚。
+    """为单次请求提供受控的数据库会话事务。
 
     Args: container。
     """
@@ -46,14 +41,14 @@ async def get_session(
         AsyncSession, Depends(_request_transaction, scope="function")
     ],
 ) -> AsyncSession:
-    """在发送响应和开始推送事件流前完成请求事务。Args: session。"""
+    """向路由注入请求级数据库会话。Args: session。"""
     return session
 
 
 def get_idempotency_key(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """取幂等键；空白或非法值一律拒绝。
+    """解析并校验请求头中的幂等键。
 
     Args: idempotency_key。
     """
@@ -61,11 +56,19 @@ def get_idempotency_key(
 
 
 def _signing_secret_of(request: Request) -> str:
+    """读取边缘身份签名密钥。
+
+    Args: request。
+    """
     settings = get_container(request).settings
     return settings.edge_signing_secret.get_secret_value()
 
 
 def _service_key_of(request: Request) -> str:
+    """读取内部服务调用密钥。
+
+    Args: request。
+    """
     return get_container(request).settings.edge_service_key.get_secret_value()
 
 

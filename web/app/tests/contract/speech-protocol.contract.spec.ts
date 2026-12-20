@@ -1,10 +1,4 @@
-/**
- * @fileoverview 语音输入两侧要逐字对上的常量：动作名、阶段名、事件名、WS 路径。
- * 唯一真源是 ai-server 的 `apps/speech/services/protocol.py`，前端那份是复述。
- *
- * ⚠ 对不上的表现不是报错：stop 拼错了，服务端只会把它当一帧不认识的文本忽略，
- * 界面上是「整理中…」一直转到兜底超时；stage 拼错了转写永远不上屏。
- */
+/** @fileoverview 验证前端语音输入协议常量与 ai-server 协议定义完全一致。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -15,7 +9,7 @@ import {
 
 import * as protocol from '@/features/speech/protocol'
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// ai-server 源码根目录
 const SERVICE_SRC = join(
   process.cwd(),
   '..',
@@ -25,6 +19,7 @@ const SERVICE_SRC = join(
   'src',
   'knowledge_server',
 )
+// 后端语音协议定义文件路径
 const PROTOCOL_PY = join(
   SERVICE_SRC,
   'apps',
@@ -32,9 +27,9 @@ const PROTOCOL_PY = join(
   'services',
   'protocol.py',
 )
-const SETTINGS_PY = join(SERVICE_SRC, 'settings.py')
+const SETTINGS_PY = join(SERVICE_SRC, 'settings.py') // 后端服务配置定义文件路径
 
-/** 两侧同名的常量；前端模块里必须一个不少。 */
+// 前后端同名的协议常量列表
 const SHARED = [
   'ACTION_STOP',
   'ACTION_CANCEL',
@@ -45,16 +40,20 @@ const SHARED = [
   'SPEECH_WS_PATH',
 ] as const
 
-/** 名字不同、值必须相同的几个：子协议标记与关闭码前端复用 `@dt/contracts` 的。 */
+// 前后端名称不同但值须一致的协议常量列表
 const ALIASED: readonly (readonly [string, string | number])[] = [
   ['AUTH_SUBPROTOCOL', REALTIME_AUTH_SUBPROTOCOL],
   ['CLOSE_UNAUTHENTICATED', REALTIME_HANDSHAKE_REJECTED_CLOSE_CODE],
   ['CLOSE_ASR_UNAVAILABLE', protocol.SPEECH_UNAVAILABLE_CLOSE_CODE],
 ]
 
-const PREFIX_PLACEHOLDER = '{API_PREFIX}'
+const PREFIX_PLACEHOLDER = '{API_PREFIX}' // 路由前缀模板占位符
 
-/** 后端顶层 `NAME = ...` 那一行的右侧原文。 */
+/**
+ * 提取顶层常量赋值的右侧表达式原文。
+ * @param source 源文本内容
+ * @param name 目标常量名
+ */
 function rightHandSide(source: string, name: string): string {
   const head = `${name} = `
   const line = source.split('\n').find((one) => one.startsWith(head))
@@ -62,7 +61,11 @@ function rightHandSide(source: string, name: string): string {
   return line.slice(head.length).trim()
 }
 
-/** 字符串去掉引号（f-string 里的 `{API_PREFIX}` 用 settings.py 的值代进去）；数字原样。 */
+/**
+ * 解析常量字面量并展开接口前缀占位符。
+ * @param raw 右侧表达式原文
+ * @param apiPrefix 实际接口前缀值
+ */
 function literalOf(raw: string, apiPrefix: string): string {
   const isFormatted = raw.startsWith('f"') || raw.startsWith("f'")
   const isQuoted = raw.startsWith('"') || raw.startsWith("'")
@@ -71,6 +74,7 @@ function literalOf(raw: string, apiPrefix: string): string {
   return isFormatted ? body.replace(PREFIX_PLACEHOLDER, apiPrefix) : body
 }
 
+/** 校验语音输入协议常量在前后端保持一致。 */
 describe('语音输入协议常量', () => {
   const py = readFileSync(PROTOCOL_PY, 'utf8')
   const apiPrefix = literalOf(
@@ -78,14 +82,17 @@ describe('语音输入协议常量', () => {
     '',
   )
 
+  /** 校验同名协议常量在前后端取值逐字相同。 */
   it.each(SHARED)('%s 两侧逐字相同', (name) => {
     expect(literalOf(rightHandSide(py, name), apiPrefix)).toBe(protocol[name])
   })
 
+  /** 校验别名协议常量与前端复用常量取值逐字相同。 */
   it.each(ALIASED)('%s 与前端的同值常量逐字相同', (name, value) => {
     expect(literalOf(rightHandSide(py, name), apiPrefix)).toBe(String(value))
   })
 
+  /** 校验语音 WebSocket 路径位于知识库接口前缀之下。 */
   it('WS 路径落在知识库前缀下，边缘那条精确匹配的 location 才接得住', () => {
     expect(protocol.SPEECH_WS_PATH.startsWith(apiPrefix)).toBe(true)
     expect(protocol.SPEECH_WS_PATH.endsWith('/speech/ws')).toBe(true)

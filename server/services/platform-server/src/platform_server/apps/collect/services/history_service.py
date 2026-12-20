@@ -1,8 +1,4 @@
-"""点位历史的读侧。**时序集合一律游标分页**（api-contract §5.1）。
-
-页码分页在持续写入的表上会静默重复与漏行：`page=2` 与 `page=1` 之间新插入的
-行会让某些行出现两次、另一些一次都不出现，而没有任何提示。
-"""
+"""提供点位历史读数查询、窗口聚合与最新样本读取能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -40,15 +36,14 @@ from timeseries import (
     split_node_key,
 )
 
-# 游标里的三个锚点键
-_CURSOR_TS = "ts"
-_CURSOR_SOURCE = "source_id"
-_CURSOR_CODE = "point_code"
+_CURSOR_TS = "ts"  # 游标锚点时间戳键
+_CURSOR_SOURCE = "source_id"  # 游标锚点数据源标识键
+_CURSOR_CODE = "point_code"  # 游标锚点点位编码键
 
 
 @dataclass(frozen=True)
 class HistoryQuery:
-    """一次历史查询的入参，已经过校验。"""
+    """已校验的历史查询参数。"""
 
     node_keys: tuple[str, ...]
     range_start: datetime
@@ -58,10 +53,7 @@ class HistoryQuery:
 async def read_history(
     source: HistorySource, *, query: HistoryQuery, page: CursorParams
 ) -> CursorPage[HistoryPointOut]:
-    """取一页历史读数。
-
-    Args: source, query, page。
-    """
+    """分页查询历史读数。Args: source, query, page。"""
     window = _window(query, row_limit=page.limit + 1)
     sql, params = build_range_query(window, _cursor_of(page.after))
     rows = await source.fetch_all(sql, params)
@@ -77,10 +69,7 @@ async def read_history(
 async def aggregate_history(
     source: HistorySource, *, payload: AggregateIn, default_timezone: str
 ) -> AggregateOut:
-    """按窗口分桶聚合。
-
-    Args: source, payload, default_timezone（业务时区的缺省口径）。
-    """
+    """按时间窗口分桶聚合历史读数。Args: source, payload, default_timezone。"""
     _reject_unknown_aggregate(payload.aggregate)
     _reject_empty_interval(payload.interval)
     timezone = payload.timezone or default_timezone
@@ -91,8 +80,6 @@ async def aggregate_history(
         range_end=payload.range_end,
     )
     cap = _bucket_limit(payload)
-    # ⚠ 多问一行是为了**认出**触顶：恰好取回上限那么多行时，「刚好这么多」与
-    # 「被砍了」在结果里长得一模一样
     window = _window(query, row_limit=cap + 1)
     sql, params = build_aggregate_query(
         window,
@@ -113,7 +100,7 @@ async def aggregate_history(
 async def latest_record(
     source: HistorySource, node_key: str
 ) -> HistoryPointOut | None:
-    """按点位身份取最近保留的原始样本。Args: source, node_key。"""
+    """按点位标识读取最新保留样本。Args: source, node_key。"""
     _validate_node_key("node_key", node_key)
     row = await latest_row(source, _point_ref(node_key))
     return _to_reading(row) if row is not None else None
@@ -125,10 +112,7 @@ def build_query(
     range_start: datetime,
     range_end: datetime,
 ) -> HistoryQuery:
-    """校验一次查询的入参。区间必须双向有界且非空。
-
-    Args: node_keys, range_start, range_end。
-    """
+    """校验并构建有界历史查询参数。Args: node_keys, range_start, range_end。"""
     if range_end <= range_start:
         raise HistoryQueryInvalid(
             "查询区间为空",
@@ -150,12 +134,7 @@ def build_query(
 
 
 def parse_moment(raw: str, field: str) -> datetime:
-    """把 query 里的时刻串解成带时区的 datetime。
-
-    ⚠ 不接受 naive 时刻：没有时区的字符串一旦落进查询，就再也说不清它是哪个
-    时区的了（api-contract §6）。
-    Args: raw, field。
-    """
+    """将带时区的时刻字符串解析为 datetime。Args: raw, field。"""
     try:
         moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError as error:
@@ -184,10 +163,7 @@ def parse_moment(raw: str, field: str) -> datetime:
 
 
 def _reject_unknown_aggregate(aggregate: str) -> None:
-    """聚合函数必须在白名单里。
-
-    Args: aggregate。
-    """
+    """校验聚合函数是否在支持白名单内。Args: aggregate。"""
     if aggregate in AGGREGATES:
         return
     raise HistoryQueryInvalid(
@@ -203,12 +179,7 @@ def _reject_unknown_aggregate(aggregate: str) -> None:
 
 
 def _reject_empty_interval(interval: str) -> None:
-    """窗口宽度必须为正。
-
-    ⚠ 入参的正则只管形状，`0s` 照样过得去；零宽窗口在库里是一句
-    「interval must not be zero」，那会把一次输入错误报成 503。
-    Args: interval。
-    """
+    """校验聚合窗口宽度大于零。Args: interval。"""
     if int(interval[:-1]) > 0:
         return
     raise HistoryQueryInvalid(
@@ -224,12 +195,7 @@ def _reject_empty_interval(interval: str) -> None:
 
 
 def _reject_unknown_timezone(timezone: str) -> None:
-    """时区必须是系统认得的名字。
-
-    ⚠ 它是用户可给的自由文本，直接进 `time_bucket` 的话，写错一个字母就是
-    库里报错、对外 503，而这本该是一次 400。
-    Args: timezone。
-    """
+    """校验 IANA 时区名称是否合法。Args: timezone。"""
     try:
         ZoneInfo(timezone)
     except (ZoneInfoNotFoundError, ValueError) as error:
@@ -246,6 +212,7 @@ def _reject_unknown_timezone(timezone: str) -> None:
 
 
 def _validate_node_key(field: str, node_key: str) -> None:
+    """校验点位标识格式。Args: field, node_key。"""
     try:
         split_node_key(node_key)
     except InvalidNodeKey as error:
@@ -262,6 +229,7 @@ def _validate_node_key(field: str, node_key: str) -> None:
 
 
 def _window(query: HistoryQuery, *, row_limit: int) -> HistoryWindow:
+    """将查询参数与行数上限组装为查询窗口。Args: query, row_limit。"""
     return HistoryWindow(
         points=tuple(_point_ref(key) for key in query.node_keys),
         range_start=to_utc(query.range_start),
@@ -271,40 +239,25 @@ def _window(query: HistoryQuery, *, row_limit: int) -> HistoryWindow:
 
 
 def _point_ref(node_key: str) -> PointRef:
+    """将点位标识拆解为点位引用。Args: node_key。"""
     source_id, point_code = split_node_key(node_key)
     return PointRef(source_id=source_id, point_code=point_code)
 
 
 def _bucket_limit(payload: AggregateIn) -> int:
-    """一次聚合最多回多少桶。
-
-    ⚠ 有上限不是可选项：`interval=1s` 加一个月的区间是两百多万桶，足以把
-    一次「看看趋势」变成一次 OOM。
-    Args: payload。
-    """
+    """计算单次聚合允许返回的最大桶数。Args: payload。"""
     return MAX_PAGE_SIZE * len(payload.node_keys)
 
 
 def _interval_of(interval: str) -> timedelta:
-    """把 `15m` 这样的窗口翻成一段 `timedelta`。
-
-    ⚠ 回 `timedelta` 而不是 `'15 minutes'`：它绑到 `CAST(:bucket_width AS
-    interval)` 上，驱动按 interval 认这个占位符，字符串是当场 DataError。
-    Args: interval。
-    """
+    """将窗口宽度字符串解析为时间跨度。Args: interval。"""
     units = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
     amount, unit = int(interval[:-1]), interval[-1]
     return timedelta(**{units[unit]: amount})
 
 
 def _cursor_of(after: str | None) -> HistoryCursor | None:
-    """把不透明游标解回锚点。
-
-    ⚠ 里面的时刻要解成 `datetime`：它绑到 `(ts, …) > (:after_ts, …)` 上，驱动
-    按 timestamptz 认这个占位符，字符串进不去。解不动的按「游标不可解析」拒绝，
-    别漏成 500——游标是客户端随手就能改的入参。
-    Args: after。
-    """
+    """将不透明游标字符串解析为查询锚点。Args: after。"""
     if after is None:
         return None
     payload = decode_cursor(after)
@@ -319,10 +272,7 @@ def _cursor_of(after: str | None) -> HistoryCursor | None:
 
 
 def _cursor_moment(raw: str) -> datetime:
-    """把游标里的时刻解回 UTC datetime。
-
-    Args: raw。
-    """
+    """将游标时间戳解析为 UTC 时刻。Args: raw。"""
     try:
         moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError as error:
@@ -331,12 +281,7 @@ def _cursor_moment(raw: str) -> datetime:
 
 
 def _cursor_source(raw: str) -> str:
-    """把游标里的数据源 id 校成 UUID 的规范写法。
-
-    ⚠ 不校就绑进 `CAST(... AS uuid)`：库里报错被包成 503「请稍后重试」并记一条
-    ERROR，而这只是一个被改坏的入参。
-    Args: raw。
-    """
+    """校验并规范化游标中的数据源标识。Args: raw。"""
     try:
         return str(uuid.UUID(raw))
     except ValueError as error:
@@ -344,7 +289,7 @@ def _cursor_source(raw: str) -> str:
 
 
 def _invalid_cursor() -> HistoryQueryInvalid:
-    """游标解不动时的那一个 400。"""
+    """构造游标不可解析的参数校验异常。"""
     return HistoryQueryInvalid(
         "游标不可解析",
         details=(
@@ -358,14 +303,7 @@ def _invalid_cursor() -> HistoryQueryInvalid:
 
 
 def _next_cursor(rows: Sequence[HistoryPointOut]) -> str:
-    """把这一页最后一行编成下一页的锚点。
-
-    ⚠ 只在「还有下一页」时调用，那时这一页必非空（limit ≥ 1）。
-    ⚠ 时刻写 `isoformat()` 而不是对外那份 `format_rfc3339`：后者截到毫秒，
-    带亚毫秒时刻的那一行会因为「锚点比自己小」在下一页里**再来一次**。游标
-    是不透明的，精度只对自己负责。
-    Args: rows。
-    """
+    """根据当前页末行生成下一页游标。Args: rows。"""
     last = rows[-1]
     source_id, point_code = split_node_key(last.node_key)
     return encode_cursor(
@@ -378,10 +316,7 @@ def _next_cursor(rows: Sequence[HistoryPointOut]) -> str:
 
 
 def _to_reading(row: dict[str, object]) -> HistoryPointOut:
-    """一行归档记录的对外形态。两列的解码走 domain 的唯一真源。
-
-    Args: row。
-    """
+    """将归档记录转换为对外历史读数对象。Args: row。"""
     return HistoryPointOut(
         node_key=compose_node_key(
             _as_uuid(row["source_id"]), str(row["point_code"])
@@ -393,10 +328,7 @@ def _to_reading(row: dict[str, object]) -> HistoryPointOut:
 
 
 def _to_bucket(row: dict[str, object]) -> AggregateBucketOut:
-    """一个聚合桶的对外形态。
-
-    Args: row。
-    """
+    """将聚合结果行转换为对外聚合桶对象。Args: row。"""
     return AggregateBucketOut(
         node_key=compose_node_key(
             _as_uuid(row["source_id"]), str(row["point_code"])
@@ -408,19 +340,23 @@ def _to_bucket(row: dict[str, object]) -> AggregateBucketOut:
 
 
 def _as_uuid(value: object) -> uuid.UUID:
+    """将原始值转换为 UUID。Args: value。"""
     return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
 
 
 def _as_time(value: object) -> datetime:
+    """将原始值转换为 datetime。Args: value。"""
     if isinstance(value, datetime):
         return value
     return datetime.fromisoformat(str(value))
 
 
 def _as_number(value: object) -> float | None:
+    """将数值型原始值转换为浮点数。Args: value。"""
     return float(value) if isinstance(value, int | float) else None
 
 
 def _as_text(row: dict[str, object]) -> str | None:
+    """提取行中的文本值字段。Args: row。"""
     value = row.get("value_text")
     return str(value) if isinstance(value, str) else None

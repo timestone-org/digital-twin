@@ -24,6 +24,10 @@ from unit.tabular_fakes import run, run_pair, table
 def test_deduplicate_preserves_selected_rows_and_timestamps(
     keep: str, indices: list[int]
 ) -> None:
+    """验证去重算子按保留策略保留行数据与时间戳。
+
+    Args: keep, indices。
+    """
     source = table()
     result = run("deduplicate", {"columns": ["id", "x"], "keep": keep})
     assert result.rows == tuple(source.rows[seat] for seat in indices)
@@ -44,6 +48,10 @@ def test_deduplicate_preserves_selected_rows_and_timestamps(
 def test_sort_is_stable_and_null_placement_is_independent(
     direction: str, nulls: str, moments: tuple[int, ...]
 ) -> None:
+    """验证排序保持稳定性且空值位置策略独立生效。
+
+    Args: direction, nulls, moments。
+    """
     result = run(
         "sort_rows", {"columns": ["x"], "direction": direction, "nulls": nulls}
     )
@@ -52,6 +60,7 @@ def test_sort_is_stable_and_null_placement_is_independent(
 
 
 def test_sort_uses_column_priority_and_keeps_time_without_an_index() -> None:
+    """验证多列排序按优先级生效且无索引时保持空索引。"""
     result = run(
         "sort_rows", {"columns": ["id", "y"]}, replace(table(), index=None)
     )
@@ -70,6 +79,10 @@ def test_sort_uses_column_priority_and_keeps_time_without_an_index() -> None:
 def test_sampling_count_never_repeats_and_preserves_order(
     method: str, moments: tuple[int, ...]
 ) -> None:
+    """验证定数采样不重复且保持原有顺序。
+
+    Args: method, moments。
+    """
     result = run(
         "sample_rows", {"method": method, "size_mode": "count", "count": 2}
     )
@@ -78,6 +91,7 @@ def test_sampling_count_never_repeats_and_preserves_order(
 
 
 def test_random_sampling_is_reproducible_and_count_clamps_to_input() -> None:
+    """验证随机采样可复现且采样数不超过输入行数。"""
     config: dict[str, object] = {
         "size_mode": "count",
         "count": 2,
@@ -96,6 +110,10 @@ def test_random_sampling_is_reproducible_and_count_clamps_to_input() -> None:
 
 @pytest.mark.parametrize("method", ["random", "head", "stride"])
 def test_empty_sampling_is_valid(method: str) -> None:
+    """验证空数据帧执行各类采样仍返回空结果。
+
+    Args: method。
+    """
     result = run(
         "sample_rows", {"method": method}, replace(table(), rows=(), index=())
     )
@@ -117,6 +135,10 @@ def test_empty_sampling_is_valid(method: str) -> None:
 def test_group_aggregate_keeps_null_groups_and_all_null_measure(
     agg: str, expected: float
 ) -> None:
+    """验证分组聚合保留空键分组及全空度量语义。
+
+    Args: agg, expected。
+    """
     result = run(
         "group_aggregate",
         {"group_columns": ["id"], "columns": ["x"], "agg": agg},
@@ -135,6 +157,7 @@ def test_group_aggregate_keeps_null_groups_and_all_null_measure(
 def test_global_grouping_and_empty_input_have_explicit_count_semantics() -> (
     None
 ):
+    """验证全局聚合与空输入场景下的计数与求和语义。"""
     result = run("group_aggregate", {"columns": ["x"], "agg": "sum"})
     assert result.rows == ((5.0,),)
     empty = replace(table(), rows=(), index=())
@@ -147,6 +170,7 @@ def test_global_grouping_and_empty_input_have_explicit_count_semantics() -> (
 
 
 def test_grouping_rejects_overlap_duplicate_keys_and_group_overflow() -> None:
+    """验证分组聚合拒绝列重叠、重复键与分组数超限。"""
     with pytest.raises(OperatorError, match="不能同时"):
         run("group_aggregate", {"group_columns": ["x"], "columns": ["x"]})
     with pytest.raises(OperatorError, match="不能重复"):
@@ -158,6 +182,7 @@ def test_grouping_rejects_overlap_duplicate_keys_and_group_overflow() -> None:
 
 
 def test_key_join_is_many_to_one_and_never_matches_null_keys() -> None:
+    """验证按键连接执行多对一匹配且不匹配空键。"""
     source = table()
     right = select_rows(source, [0, 2, 3])
     result = run_pair(
@@ -183,6 +208,7 @@ def test_key_join_is_many_to_one_and_never_matches_null_keys() -> None:
 
 
 def test_inner_key_join_keeps_only_matching_left_rows() -> None:
+    """验证内连接仅保留可匹配的左表行。"""
     source = table()
     result = run_pair(
         "key_join",
@@ -195,6 +221,7 @@ def test_inner_key_join_keeps_only_matching_left_rows() -> None:
 
 
 def test_join_rejects_duplicate_right_keys_and_type_mismatch() -> None:
+    """验证按键连接拒绝右表重复键与键类型不匹配。"""
     source = table()
     with pytest.raises(OperatorError, match="重复"):
         run_pair(
@@ -207,6 +234,7 @@ def test_join_rejects_duplicate_right_keys_and_type_mismatch() -> None:
 
 
 def test_join_empty_right_is_left_with_nulls_and_inner_is_empty() -> None:
+    """验证右表为空时左连接补空、内连接返回空结果。"""
     source = table()
     empty = replace(source, rows=(), index=())
     config: dict[str, object] = {"left_key": "id", "right_key": "id"}
@@ -219,6 +247,7 @@ def test_join_empty_right_is_left_with_nulls_and_inner_is_empty() -> None:
 
 
 def test_concat_projects_by_name_and_keeps_units_time_and_source() -> None:
+    """验证纵向拼接按列名对齐并保留单位、时间与来源。"""
     left = table()
     right = replace(
         left,
@@ -241,6 +270,7 @@ def test_concat_projects_by_name_and_keeps_units_time_and_source() -> None:
 
 
 def test_concat_union_fills_absent_columns_without_zero() -> None:
+    """验证并集模式拼接对缺失列补空而非补零。"""
     right = Frame(
         columns=(FrameColumn(key="z", name="额外", dtype="number"),),
         rows=((9.0,),),
@@ -253,6 +283,7 @@ def test_concat_union_fills_absent_columns_without_zero() -> None:
 
 
 def test_concat_rejects_ambiguous_columns_types_units_and_index() -> None:
+    """验证纵向拼接拒绝列名、单位及索引不一致。"""
     source = table()
     with pytest.raises(OperatorError, match="列名集合"):
         run_pair(
@@ -283,6 +314,7 @@ def test_concat_rejects_ambiguous_columns_types_units_and_index() -> None:
 def test_tabular_capacity_rejects_input_concat_and_join_before_expansion() -> (
     None
 ):
+    """验证表算子在扩展前拒绝超限的行数与列宽。"""
     source = table()
     huge = replace(source, rows=(source.rows[0],) * 200_001, index=None)
     with pytest.raises(OperatorError, match="200000"):
@@ -307,6 +339,10 @@ def test_tabular_capacity_rejects_input_concat_and_join_before_expansion() -> (
 def test_sample_schema_rejects_invalid_capacity(
     config: dict[str, object],
 ) -> None:
+    """验证采样算子配置拒绝非法比例、数量或随机种子。
+
+    Args: config。
+    """
     with pytest.raises(ValidationError):
         registry.build("sample_rows", config)
 
@@ -314,6 +350,7 @@ def test_sample_schema_rejects_invalid_capacity(
 def test_column_selection_rejects_unknown_duplicate_and_nonnumeric_keys() -> (
     None
 ):
+    """验证列选择拒绝未知列、重复列及非数值聚合列。"""
     with pytest.raises(OperatorError, match="没有列"):
         run("sort_rows", {"columns": ["missing"]})
     with pytest.raises(OperatorError, match="不能重复"):
@@ -323,6 +360,7 @@ def test_column_selection_rejects_unknown_duplicate_and_nonnumeric_keys() -> (
 
 
 def test_join_and_aggregation_reject_ambiguous_output_names() -> None:
+    """验证连接与聚合拒绝冲突的输出列名。"""
     source = table()
     left = replace(
         source,
@@ -355,6 +393,7 @@ def test_join_and_aggregation_reject_ambiguous_output_names() -> None:
 
 
 def test_aggregation_overflow_is_a_domain_error() -> None:
+    """验证聚合数值溢出时抛出算子领域错误。"""
     source = Frame(
         columns=(FrameColumn(key="x", name="值", dtype="number"),),
         rows=((1e308,), (1e308,)),

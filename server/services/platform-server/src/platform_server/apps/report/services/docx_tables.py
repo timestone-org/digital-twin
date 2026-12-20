@@ -18,18 +18,19 @@ from platform_server.apps.report.services.table_layout import (
     normalize_ratios,
 )
 
-MAX_SPAN = 100
-MAX_EXPANDED_TABLE_CELLS = 10_000
+MAX_SPAN = 100  # 单个单元格最大合并跨度
+MAX_EXPANDED_TABLE_CELLS = 10_000  # 展开网格最大单元格数
 
 
 def _identity(cell: object) -> int:
+    """返回单元格底层标识用于合并判定。Args: cell。"""
     return id(vars(cell)["_tc"])
 
 
 def import_table(
     table: Table, convert: Callable[[Paragraph | Table], DocumentNode]
 ) -> DocumentNode:
-    """保留行顺序、合并跨度及嵌套表格。Args: table, convert。"""
+    """将表格转换为文档表格节点并保留跨度与嵌套。Args: table, convert。"""
     grid = [list(row.cells) for row in table.rows]
     seen: set[int] = set()
     rows: list[DocumentNode] = []
@@ -66,6 +67,7 @@ def import_table(
 def _horizontal_span(
     cells: Sequence[object], column: int, identity: int
 ) -> int:
+    """计算单元格向右连续合并的列数。Args: cells, column, identity。"""
     span = 1
     for cell in cells[column + 1 :]:
         if _identity(cell) != identity:
@@ -75,6 +77,7 @@ def _horizontal_span(
 
 
 def _is_header(table: Table, row_index: int) -> bool:
+    """判断表格指定行是否为重复表头行。Args: table, row_index。"""
     element = cast(XmlElement, vars(table.rows[row_index])["_tr"])
     properties = element.find(qn("w:trPr"))
     return (
@@ -85,7 +88,7 @@ def _is_header(table: Table, row_index: int) -> bool:
 
 @dataclass(frozen=True)
 class CellPlacement:
-    """一个可见单元格在展开网格中的位置。"""
+    """可见单元格在展开网格中的位置与跨度。"""
 
     row: int
     column: int
@@ -95,7 +98,7 @@ class CellPlacement:
 
 
 def table_placements(rows: list[DocumentNode]) -> list[CellPlacement]:
-    """根据原生 colspan/rowspan 推导网格位置。Args: rows。"""
+    """根据单元格合并属性推导网格位置并校验合法性。Args: rows。"""
     occupied: set[tuple[int, int]] = set()
     placements: list[CellPlacement] = []
     width = 0
@@ -133,10 +136,7 @@ def extract_column_ratios(
     placements: Sequence[CellPlacement],
     col_count: int,
 ) -> list[float] | None:
-    """从静态表格 `colwidth` 提取归一化列宽比例。
-
-    Args: rows, placements, col_count。
-    """
+    """从静态表格提取归一化列宽比例。Args: rows, placements, col_count。"""
     if col_count <= 0:
         return None
     widths: list[float | None] = [None] * col_count
@@ -164,6 +164,7 @@ def extract_column_ratios(
 
 
 def _parse_cell_align(raw: object) -> tuple[str | None, str | None]:
+    """解析单元格水平与垂直对齐设置。Args: raw。"""
     if not isinstance(raw, str) or not raw.strip():
         return None, None
     parts = raw.strip().lower().replace("_", "-").split("-")
@@ -179,7 +180,7 @@ def _parse_cell_align(raw: object) -> tuple[str | None, str | None]:
 def extract_cell_styles(
     rows: list[DocumentNode], placements: Sequence[CellPlacement]
 ) -> dict[tuple[int, int], CellStyleOverride]:
-    """提取编辑器单元格底色、文字色、对齐和表头标记。Args: rows, placements。"""
+    """提取单元格底色、文字色、对齐和表头标记。Args: rows, placements。"""
     styles: dict[tuple[int, int], CellStyleOverride] = {}
     for placement in placements:
         cell = rows[placement.row].content[placement.index]
@@ -203,7 +204,7 @@ def extract_cell_styles(
 
 
 def header_row_count(rows: list[DocumentNode]) -> int:
-    """计算表格顶部连续表头行数（支持多行表头重复）。Args: rows。"""
+    """计算表格顶部连续表头行数。Args: rows。"""
     count = 0
     for row in rows:
         if row.content and all(
@@ -220,6 +221,7 @@ def header_row_count(rows: list[DocumentNode]) -> int:
 
 
 def _span(cell: DocumentNode, name: str) -> int:
+    """读取并校验单元格合并跨度数值。Args: cell, name。"""
     raw = cell.attrs.get(name)
     value = 1 if raw is None else raw
     if (

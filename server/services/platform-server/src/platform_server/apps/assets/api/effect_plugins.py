@@ -71,6 +71,10 @@ def _build_env(
     public_base: PublicBaseDep,
     esm_enabled: EsmEnabledDep,
 ) -> PluginRuntimeEnv:
+    """构造特效插件服务运行时环境对象。
+
+    Args: sessions, store, public_base, esm_enabled。
+    """
     return PluginRuntimeEnv(
         sessions=sessions,
         store=store,
@@ -89,6 +93,10 @@ def _build_query(
     page: int = Query(default=1, ge=1, le=MAX_PAGE),
     size: int = Query(default=20, ge=1, le=200),
 ) -> PluginQuery:
+    """构造特效插件分页检索查询条件。
+
+    Args: q, category, runtime, source, plugin_status, page, size。
+    """
     return PluginQuery(
         keyword=q.strip() if q else None,
         category=category,
@@ -115,7 +123,10 @@ async def list_plugins_endpoint(
     env: PluginEnvDep,
     query: PluginQueryDep,
 ) -> ApiResponse[EffectPluginListOut]:
-    """按类型、运行时与关键词分页检索全局三维特效插件。"""
+    """按类型、运行时与关键词分页检索全局三维特效插件。
+
+    Args: session, _viewer, env, query。
+    """
     return ok(
         await list_effect_plugins(
             session,
@@ -137,7 +148,10 @@ async def get_plugin_endpoint(
     public_base: PublicBaseDep,
     plugin_id: uuid.UUID,
 ) -> ApiResponse[EffectPluginDetailOut]:
-    """读取单个特效插件及其全部不可变版本。"""
+    """读取单个特效插件及其全部不可变版本。
+
+    Args: session, _viewer, public_base, plugin_id。
+    """
     return ok(
         await get_effect_plugin(session, plugin_id, public_base=public_base)
     )
@@ -153,7 +167,10 @@ async def list_plugin_references_endpoint(
     _viewer: ViewDep,
     plugin_id: uuid.UUID,
 ) -> ApiResponse[list[EffectPluginRefOut]]:
-    """查询引用指定特效插件的全部模型与特效方案摘要。"""
+    """查询引用指定特效插件的全部模型与特效方案摘要。
+
+    Args: session, _viewer, plugin_id。
+    """
     return ok(await list_effect_plugin_references(session, plugin_id))
 
 
@@ -168,7 +185,10 @@ async def upload_plugin_thumbnail_endpoint(
     actor: PluginManageDep,
     plugin_id: uuid.UUID,
 ) -> ApiResponse[EffectPluginOut]:
-    """保存捕获或上传的特效插件封面图到公开对象存储前缀。"""
+    """保存捕获或上传的特效插件封面图到公开对象存储前缀。
+
+    Args: payload, env, actor, plugin_id。
+    """
     saved = await upload_effect_plugin_thumbnail(
         env, plugin_id, payload.data_url, actor=actor.username
     )
@@ -176,6 +196,10 @@ async def upload_plugin_thumbnail_endpoint(
 
 
 def _decode_archive_base64(raw: str) -> bytes:
+    """解码并校验 Base64 编码的特效插件压缩包内容。
+
+    Args: raw。
+    """
     cleaned = "".join(raw.split())
     try:
         return base64.b64decode(cleaned, validate=True)
@@ -194,7 +218,10 @@ async def import_plugin_endpoint(
     env: PluginEnvDep,
     actor: PluginManageDep,
 ) -> ApiResponse[EffectPluginImportOut]:
-    """上传、静态安检并导入 `.dtefx.zip` 特效插件包。"""
+    """上传、静态安检并导入 `.dtefx.zip` 特效插件包。
+
+    Args: payload, env, actor。
+    """
     archive_bytes = await asyncio.to_thread(
         _decode_archive_base64, payload.archive_base64
     )
@@ -221,7 +248,10 @@ async def publish_version_endpoint(
     plugin_id: uuid.UUID,
     version: str,
 ) -> ApiResponse[EffectPluginVersionOut]:
-    """将草稿版本发布到公开前缀，允许模型与大屏绑定使用。"""
+    """将草稿版本发布到公开前缀，允许模型与大屏绑定使用。
+
+    Args: env, actor, plugin_id, version。
+    """
     saved = await publish_plugin_version(
         env, plugin_id, version, actor=actor.username
     )
@@ -240,7 +270,10 @@ async def deprecate_version_endpoint(
     plugin_id: uuid.UUID,
     version: str,
 ) -> ApiResponse[EffectPluginVersionOut]:
-    """将插件版本标记为弃用，存量继续运行但不再推荐新选。"""
+    """将插件版本标记为弃用，存量继续运行但不再推荐新选。
+
+    Args: session, actor, public_base, plugin_id, version。
+    """
     change = PluginStatusChange(
         plugin_id=plugin_id,
         version=version,
@@ -265,7 +298,10 @@ async def disable_version_endpoint(
     plugin_id: uuid.UUID,
     version: str,
 ) -> ApiResponse[EffectPluginVersionOut]:
-    """停用插件版本，禁止新建模型特效引用。"""
+    """停用插件版本，禁止新建模型特效引用。
+
+    Args: session, actor, public_base, plugin_id, version。
+    """
     change = PluginStatusChange(
         plugin_id=plugin_id,
         version=version,
@@ -288,7 +324,10 @@ async def delete_plugin_endpoint(
     actor: PluginManageDep,
     plugin_id: uuid.UUID,
 ) -> Response:
-    """删除无引用的非内置特效插件及其全部版本与对象存储字节。"""
+    """删除无引用的非内置特效插件及其全部版本与对象存储字节。
+
+    Args: env, actor, plugin_id。
+    """
     await delete_effect_plugin(env, plugin_id, actor=actor.username)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -304,7 +343,10 @@ async def delete_version_endpoint(
     plugin_id: uuid.UUID,
     version: str,
 ) -> Response:
-    """删除无引用的非内置插件版本并清理对象存储字节。"""
+    """删除无引用的非内置插件版本并清理对象存储字节。
+
+    Args: env, actor, plugin_id, version。
+    """
     await delete_plugin_version(env, plugin_id, version, actor=actor.username)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -321,7 +363,10 @@ async def get_plugin_file_endpoint(
     version: str,
     file_path: str,
 ) -> Response:
-    """受保护读取草稿或正式版本的插件包内文件，供素材库试演。"""
+    """受保护读取草稿或正式版本的插件包内文件，供素材库试演。
+
+    Args: session, store, _viewer, plugin_id, version, file_path。
+    """
     payload, content_type = await read_plugin_bundle_file(
         session, store, plugin_id, version, file_path
     )

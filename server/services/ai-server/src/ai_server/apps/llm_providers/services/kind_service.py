@@ -1,8 +1,4 @@
-"""接入形态清单摊成出参。
-
-⚠ 前端按这一份渲染表单、后端按同一份校验（`rules.py`）：两份漂开的表现是
-「表单里填了、保存时 422」，而报出来的那句话指不回是哪一格多余。
-"""
+"""供应商接入形态目录的查询与转换服务。"""
 
 from ai_server.apps.llm_providers.enums import (
     PROVIDER_KINDS,
@@ -16,10 +12,7 @@ from ai_server.apps.llm_providers.schemas import (
 
 
 def kind_out(spec: ProviderKindSpec) -> LlmProviderKindOut:
-    """一种形态摊成出参。
-
-    Args: spec。
-    """
+    """将接入形态规格转换为响应模型。Args: spec。"""
     return LlmProviderKindOut(
         code=spec.code,
         label=spec.label,
@@ -45,5 +38,5 @@ def kind_out(spec: ProviderKindSpec) -> LlmProviderKindOut:
 
 
 def list_kinds() -> list[LlmProviderKindOut]:
-    """接得了哪几种供应商，按目录顺序。"""
+    """按目录顺序返回全部支持的接入形态。"""
     return [kind_out(one) for one in PROVIDER_KINDS]

@@ -1,25 +1,13 @@
-"""这一层装了哪几套重排线形，以及按方言码挑一套。
-
-加一路方言 = 加一个实现文件 + 这份元组里一行 + 一条契约测试。注册是**显式
-元组**，不靠 import 副作用（ADR-0029 决策四）。
-
-⚠ 方言码是**跨服务契约**：平台侧配得出的那几个码与这里装了的那几个必须逐字
-一致。漂开的表现是「界面上选得中、调用时说不认识」，而两边代码单看都对。
-
-⚠ 认不出的码**当场抛**，不退回默认那一路：退回默认的表现是「配的方言一直
-没生效」，而配置面看着一切正常——它打出去的是另一套线形，回来的多半是一条 404。
-"""
+"""提供已注册重排方言集合与按方言码查询的注册表。"""
 
 from llmcore.rerank import dashscope, jina
 from llmcore.rerank.dashscope import DIALECT_DASHSCOPE
 from llmcore.rerank.jina import DIALECT_JINA
 from llmcore.rerank.ports import RerankDialect
 
-# 没配方言时走哪一路。⚠ 说这套线形的端点最多，故它当默认；换默认要改的是
-# 平台侧那份校验的默认值，两边同一个字面量
-DEFAULT_RERANK_DIALECT = DIALECT_JINA
+DEFAULT_RERANK_DIALECT = DIALECT_JINA  # 默认重排方言码
 
-DIALECTS: tuple[RerankDialect, ...] = (
+DIALECTS: tuple[RerankDialect, ...] = (  # 已注册的重排方言定义
     RerankDialect(
         code=DIALECT_JINA,
         path=jina.PATH,
@@ -34,15 +22,16 @@ DIALECTS: tuple[RerankDialect, ...] = (
     ),
 )
 
+# 已注册的重排方言码
 RERANK_DIALECTS: tuple[str, ...] = tuple(one.code for one in DIALECTS)
 
 
 class UnknownRerankDialect(ValueError):
-    """配的方言这一侧没装。"""
+    """表示请求的重排方言码未在注册表中登记。"""
 
 
 def dialect_of(code: str) -> RerankDialect:
-    """按码挑一套线形；空串走默认那一路，认不出就抛。
+    """按方言码查找重排方言定义，空串使用默认方言。
 
     Args: code。
     """

@@ -14,6 +14,7 @@ export const useHierarchyCapabilitiesStore = defineStore(
       request = useRacedFetch()
     const isAvailable = ref(false)
     let pending: Promise<HierarchyCapabilities> | null = null
+    /** 生成当前用户及权限对应的能力缓存标识。 */
     const identity = () =>
       `${auth.user?.id ?? ''}:${auth.can([PERMISSION_CODES.hierarchyView])}`
     watch(
@@ -26,6 +27,7 @@ export const useHierarchyCapabilitiesStore = defineStore(
       { flush: 'sync' },
     )
     onScopeDispose(request.cancel)
+    /** 拉取层级图能力配置并更新可用状态。 */
     async function fetchCapability(): Promise<HierarchyCapabilities> {
       let value: HierarchyCapabilities | null = null
       let failure: unknown = new Error('能力探测已取消，请重新检查')
@@ -43,6 +45,7 @@ export const useHierarchyCapabilitiesStore = defineStore(
       if (value === null) throw failure
       return value
     }
+    /** 加载层级图能力配置，并发调用复用进行中的请求。 */
     function load(): Promise<HierarchyCapabilities> {
       if (pending) return pending
       const current = fetchCapability().finally(() => {

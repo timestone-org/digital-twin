@@ -1,8 +1,4 @@
-"""采集控制面的跨进程线形。platform 与 collector 两侧引用同一份口径。
-
-零 ORM 模型、零 CRUD、零 IO、零服务名——只有常量与形状，约束见 ADR-0004。
-不含点位历史的结构与值编解码，那一份在 `domain/timeseries`。
-"""
+"""导出采集控制面跨进程共享的命令、数据类型、计划、快照与状态契约。"""
 
 from collectwire.commands import (
     ACTION_BROWSE,

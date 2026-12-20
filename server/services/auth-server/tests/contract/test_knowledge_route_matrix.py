@@ -1,13 +1,4 @@
-"""闸 1 对 `/api/v1/knowledge` 的判定钉死。
-
-ai-server 的端点定义在另一个代码单元里，auth-server 看不见它的路由表，
-因此这里按**文档化的端点清单**逐条断言（同 `test_realtime_route_matrix.py`）。
-
-⚠ 这一段守的核心是语音输入那条 WS **带** `knowledge:use`——与 realtime 的 WS
-相反。realtime 的 token 在子协议里、边缘免认证、hub 自己验；这里边缘用
-`/_auth_ws` 把子协议里的 token 映射成 Authorization 再来问规则表，所以规则表
-必须有这一条且要码。漏了它的表现是「能力面说接了语音、一开麦就 403」。
-"""
+"""验证知识库与语音接口在网关规则目录中的权限判定契约。"""
 
 import pytest
 
@@ -15,10 +6,9 @@ from auth_server.apps.auth.catalog import KNOWLEDGE_MANAGE, KNOWLEDGE_USE
 from auth_server.apps.auth.services.matching import find_rule
 from contract.rule_views import catalog_rule_views
 
-KNOWLEDGE_PREFIX = "/api/v1/knowledge"
+KNOWLEDGE_PREFIX = "/api/v1/knowledge"  # 知识库接口前缀
 
-# 端点 → 期望的权限码。空 frozenset = 任意已登录用户放行。
-EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
+EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (  # 端点期望权限映射
     (f"{KNOWLEDGE_PREFIX}/health", "GET", frozenset()),
     (f"{KNOWLEDGE_PREFIX}/ready", "GET", frozenset()),
     (f"{KNOWLEDGE_PREFIX}/openapi.json", "GET", frozenset()),
@@ -46,14 +36,17 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (
 def test_each_endpoint_resolves_to_the_intended_codes(
     path: str, method: str, expected: frozenset[str]
 ) -> None:
+    """验证每个知识库端点均匹配到期望的权限码。
+
+    Args: path, method, expected。
+    """
     rule = find_rule(catalog_rule_views(), path=path, method=method)
     assert rule is not None, f"{method} {path} 没有任何规则命中，闸 1 会直接拒"
     assert rule.permission_codes == expected
 
 
 def test_speech_websocket_needs_the_same_code_as_search() -> None:
-    """⚠ 不新造 `knowledge:speech`：它与 `knowledge:use` 之间没有任何一种
-    「能 A 不能 B」的真实诉求，造出来只是角色配置界面上多一个没人分得清的勾。"""
+    """验证语音连接端点与检索端点要求相同的使用权限。"""
     rule = find_rule(
         catalog_rule_views(), path=f"{KNOWLEDGE_PREFIX}/speech/ws", method="GET"
     )
@@ -62,8 +55,7 @@ def test_speech_websocket_needs_the_same_code_as_search() -> None:
 
 
 def test_speech_websocket_is_not_swallowed_by_a_broader_rule() -> None:
-    """⚠ 规则按优先级排：语音那条若排在 `knowledge-bases*` 这类通配之后，
-    命中的就是别的码，而表现是「某些角色开麦 403、检索却好好的」。"""
+    """验证语音连接端点命中自身专属规则而非通配规则。"""
     rule = find_rule(
         catalog_rule_views(), path=f"{KNOWLEDGE_PREFIX}/speech/ws", method="GET"
     )
@@ -84,6 +76,10 @@ def test_speech_websocket_is_not_swallowed_by_a_broader_rule() -> None:
 def test_reembedding_is_always_a_management_operation(
     suffix: str, method: str
 ) -> None:
+    """验证重嵌入相关端点均要求知识库管理权限。
+
+    Args: suffix, method。
+    """
     path = f"{KNOWLEDGE_PREFIX}/knowledge-bases/library/reembeddings{suffix}"
     rule = find_rule(catalog_rule_views(), path=path, method=method)
     assert rule is not None
@@ -92,6 +88,10 @@ def test_reembedding_is_always_a_management_operation(
 
 @pytest.mark.parametrize("method", ["PATCH", "DELETE"])
 def test_source_management_requires_management_permission(method: str) -> None:
+    """验证知识源变更端点要求知识库管理权限。
+
+    Args: method。
+    """
     rule = find_rule(
         catalog_rule_views(),
         path=f"{KNOWLEDGE_PREFIX}/sources/source",
@@ -106,6 +106,10 @@ def test_source_management_requires_management_permission(method: str) -> None:
     [("knowledge", "knowledge:manage"), ("assistant", "assistant:manage")],
 )
 def test_runtime_management_routes(module: str, code: str) -> None:
+    """验证各模块运行参数管理端点要求对应模块管理权限。
+
+    Args: module, code。
+    """
     root = f"/api/v1/{module}/runtime-params"
     for method, path in [
         ("GET", root),

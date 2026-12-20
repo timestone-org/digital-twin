@@ -1,43 +1,31 @@
-/**
- * @fileoverview 撤销重做栈：结构性改动立即成一笔，连续输入按合并键并成一笔。
- *
- * ⚠ 撤销前必须**先关掉待合并的那一笔**（`flush`）：不关的话，撤销之后用户接着
- * 输入，那一笔会并进已经被撤销的状态里，等于把刚撤掉的一步又悄悄改了回去。
- * ⚠ 快照存的是**引用**：文档操作全是不可变的，所以一笔撤销就是换回旧引用；
- * 哪怕有一处就地改，撤销就会「回到自己」而且不报任何错。
- * ⚠ 两条栈是普通数组、深度另用 ref 暴露：塞进 ref 会让读出来的快照退化成
- * `any`，撤销栈里存的是什么就再也没人检查了。
- */
+/** @fileoverview 编辑器撤销重做栈，支持结构性记录与连续修改合并。 */
 
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
 import type { DashboardNodePayload } from '@dt/contracts'
 
-/** 一笔快照就是一份完整的节点表。 */
+/** 单笔编辑器节点表快照。 */
 export type EditorSnapshot = readonly DashboardNodePayload[]
 
-/** 栈深上限：编辑器开一整天也不该无限攒快照。 */
-const DEFAULT_LIMIT = 100
+const DEFAULT_LIMIT = 100 // 默认历史栈最大步数
 
+/** 编辑器撤销重做历史操作契约。 */
 export interface EditorHistory {
   present: ShallowRef<EditorSnapshot>
   canUndo: ComputedRef<boolean>
   canRedo: ComputedRef<boolean>
-  /**
-   * 记一笔。
-   * @param next 新状态
-   * @param mergeKey 合并键：与上一笔相同则并进上一笔，`null` 表示结构性改动
-   */
+  /** 记录新快照；与当前合并键相同时并入上一笔。 */
   commit: (next: EditorSnapshot, mergeKey?: string | null) => void
-  /** 关掉当前的合并窗口，下一笔一定另起一步。 */
+  /** 结束当前合并窗口。 */
   flush: () => void
   undo: () => void
   redo: () => void
-  /** 同步所有快照中的已保存结果，保留已有的撤销和重做步骤。 */
+  /** 映射更新全部历史快照并保留撤销重做步骤。 */
   mapSnapshots: (map: (snapshot: EditorSnapshot) => EditorSnapshot) => void
-  /** 丢掉全部历史，从一个新的基线重新开始（加载完与保存完各一次）。 */
+  /** 清空全部历史并重置为给定基线快照。 */
   reset: (value: EditorSnapshot) => void
 }
 
+/** 撤销重做栈内部状态。 */
 interface HistoryState {
   present: ShallowRef<EditorSnapshot>
   undoDepth: ShallowRef<number>
@@ -48,16 +36,31 @@ interface HistoryState {
   limit: number
 }
 
+/**
+ * 同步撤销与重做可用步数。
+ * @param state 历史栈内部状态
+ */
 function sync(state: HistoryState): void {
   state.undoDepth.value = state.past.length
   state.redoDepth.value = state.future.length
 }
 
+/**
+ * 将快照压入撤销栈并按上限裁剪。
+ * @param state 历史栈内部状态
+ * @param value 待压栈快照
+ */
 function pushPast(state: HistoryState, value: EditorSnapshot): void {
   state.past.push(value)
   if (state.past.length > state.limit) state.past.shift()
 }
 
+/**
+ * 向历史栈提交新快照并处理合并窗口。
+ * @param state 历史栈内部状态
+ * @param next 新状态快照
+ * @param mergeKey 合并键；为空时独立记录
+ */
 function commitTo(
   state: HistoryState,
   next: EditorSnapshot,
@@ -75,8 +78,11 @@ function commitTo(
   sync(state)
 }
 
+/**
+ * 执行一次撤销操作。
+ * @param state 历史栈内部状态
+ */
 function undoIn(state: HistoryState): void {
-  // ⚠ 见文件头：不 flush 的话，撤销之后的下一笔输入会并进被撤销的状态
   state.openKey = null
   const previous = state.past.pop()
   if (previous === undefined) return
@@ -85,6 +91,10 @@ function undoIn(state: HistoryState): void {
   sync(state)
 }
 
+/**
+ * 执行一次重做操作。
+ * @param state 历史栈内部状态
+ */
 function redoIn(state: HistoryState): void {
   state.openKey = null
   const next = state.future.shift()
@@ -94,6 +104,11 @@ function redoIn(state: HistoryState): void {
   sync(state)
 }
 
+/**
+ * 清空撤销重做历史并重置当前快照。
+ * @param state 历史栈内部状态
+ * @param value 新的基线快照
+ */
 function resetIn(state: HistoryState, value: EditorSnapshot): void {
   state.past.length = 0
   state.future.length = 0
@@ -103,8 +118,9 @@ function resetIn(state: HistoryState, value: EditorSnapshot): void {
 }
 
 /**
- * @param initial 初始状态
- * @param limit 栈深上限
+ * 创建编辑器撤销重做历史栈。
+ * @param initial 初始状态快照
+ * @param limit 历史栈最大步数
  */
 export function useEditorHistory(
   initial: EditorSnapshot,

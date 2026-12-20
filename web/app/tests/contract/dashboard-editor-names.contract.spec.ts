@@ -1,11 +1,4 @@
-/**
- * @fileoverview 锁住编辑器里那些「写错了两道闸都放行」的名字：
- * 配置控件的分发表逐档铺满、控件的 prop 与事件名一致、模块清单的图标名都登记过。
- *
- * ⚠ 模板里的 prop / 插槽 / 注册名写错，typecheck 与 lint **双双放行**：
- * 多出来的 prop Vue 直接忽略，缺掉的那个控件静静渲染成空白。这个文件是它们
- * 唯一的防线。
- */
+/** @fileoverview 校验大屏编辑器配置控件映射、控件属性契约与模块图标注册完整性。 */
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { ConfigField } from '@dt/contracts'
@@ -24,12 +17,17 @@ import ConfigFieldControl from '@/features/dashboard/controls/ConfigFieldControl
 
 registerBuiltinModules()
 
-/** 每一档控件都能收到统一契约里那组 props 的最小字段。 */
+/**
+ * 构造用于控件验证的最小配置字段。
+ * @param type 配置字段类型
+ */
 function fieldOf(type: ConfigField['type']): ConfigField {
   return { key: 'demo', label: '演示', type }
 }
 
+/** 验证配置控件分发表的完整性与幂等性。 */
 describe('配置控件的分发表', () => {
+  /** 验证所有字段类型均有对应控件。 */
   it('闭合联合逐档铺满，一个不缺', () => {
     __resetConfigControls()
     installConfigControls()
@@ -37,6 +35,7 @@ describe('配置控件的分发表', () => {
     expect([...missingConfigControls()]).toEqual([])
   })
 
+  /** 验证每种字段类型获取到的控件均已定义。 */
   it('每一档取出来的都是组件而不是 undefined', () => {
     __resetConfigControls()
     installConfigControls()
@@ -46,6 +45,7 @@ describe('配置控件的分发表', () => {
     }
   })
 
+  /** 验证重复安装控件配置保持幂等。 */
   it('重复登记是幂等的', () => {
     __resetConfigControls()
     installConfigControls()
@@ -55,7 +55,9 @@ describe('配置控件的分发表', () => {
   })
 })
 
+/** 验证配置控件的属性接收与未注册兜底表现。 */
 describe('控件的 prop 与事件名', () => {
+  /** 验证各类型控件能正常渲染而不触发未注册提示。 */
   it('每一档都认得 field / value 两个 prop，且抛 update 事件', async () => {
     __resetConfigControls()
     installConfigControls()
@@ -66,12 +68,12 @@ describe('控件的 prop 与事件名', () => {
       })
       await wrapper.vm.$nextTick()
 
-      // 名字写错时这里会渲染成「还没登记」的告警而不是控件
       expect(wrapper.text()).not.toContain('未注册')
       wrapper.unmount()
     }
   })
 
+  /** 验证未注册字段类型时展示告警文案。 */
   it('没登记那一档时画出告警，而不是静默留白', () => {
     __resetConfigControls()
 
@@ -85,7 +87,9 @@ describe('控件的 prop 与事件名', () => {
   })
 })
 
+/** 验证内置模块清单中的图标名称均已注册。 */
 describe('模块清单的图标名', () => {
+  /** 验证所有内置模块声明的图标均在图标库中存在。 */
   it('每个内置模块的图标都在 DtIcon 注册表里', () => {
     const unregistered = listModules()
       .map((manifest) => manifest.icon)
@@ -95,6 +99,7 @@ describe('模块清单的图标名', () => {
     expect(unregistered).toEqual([])
   })
 
+  /** 验证内置模块列表非空以确保检查有效。 */
   it('确实有内置模块被扫到，这条闸没有空转', () => {
     expect(listModules().length).toBeGreaterThan(0)
   })

@@ -1,4 +1,4 @@
-"""日志器装配与调用面：`event` 是稳定字面量，可变部分一律进字段。"""
+"""提供结构化日志器的装配与上下文感知输出能力。"""
 
 import json
 import logging
@@ -12,13 +12,15 @@ from lib.utils.timeutils import format_rfc3339, utcnow
 
 LogFormat = Literal["json", "text"]
 
-_RESERVED = frozenset(
+_RESERVED = frozenset(  # 日志输出保留字段名
     {"ts", "level", "service", "role", "instance", "event", "msg"}
 )
 
 
 @dataclass(frozen=True)
 class _Origin:
+    """表示当前日志来源的服务、角色与实例标识。"""
+
     service: str
     role: str
     instance: str
@@ -28,7 +30,7 @@ _origin = _Origin(service="service", role="api", instance="local")
 
 
 def _payload_of(record: logging.LogRecord) -> dict[str, Any] | None:
-    """取出 `_emit` 挂在记录上的结构化字段；不是本日志器产出的返回 None。
+    """提取日志记录附带的结构化载荷。
 
     Args: record。
     """
@@ -39,9 +41,13 @@ def _payload_of(record: logging.LogRecord) -> dict[str, Any] | None:
 
 
 class _JsonFormatter(logging.Formatter):
-    """一条日志一行 JSON，堆栈作为字符串字段而非多行。"""
+    """将日志记录格式化为单行 JSON 文本。"""
 
     def format(self, record: logging.LogRecord) -> str:
+        """输出单条日志记录的 JSON 字符串。
+
+        Args: record。
+        """
         payload = _payload_of(record)
         if payload is None:
             payload = {"event": "log", "msg": record.getMessage()}
@@ -49,9 +55,13 @@ class _JsonFormatter(logging.Formatter):
 
 
 class _TextFormatter(logging.Formatter):
-    """开发环境可读形态。字段集与 JSON 完全一致，只是排版不同。"""
+    """将日志记录格式化为可读文本。"""
 
     def format(self, record: logging.LogRecord) -> str:
+        """输出单条日志记录的可读文本。
+
+        Args: record。
+        """
         payload = _payload_of(record)
         if payload is None:
             return record.getMessage()
@@ -70,13 +80,21 @@ class _TextFormatter(logging.Formatter):
 
 
 class _NoiseFilter(logging.Filter):
-    """保留应用事件，第三方普通通信记录只在 DEBUG 输出。"""
+    """过滤低于阈值或非应用事件的高噪声日志记录。"""
 
     def __init__(self, level: int) -> None:
+        """初始化过滤器并设置输出级别阈值。
+
+        Args: level。
+        """
         super().__init__()
         self._level = level
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """判定日志记录是否允许输出。
+
+        Args: record。
+        """
         if record.levelno < self._level:
             return False
         return (
@@ -94,7 +112,7 @@ def configure_logging(
     level: str = "INFO",
     log_format: LogFormat = "json",
 ) -> None:
-    """装配根日志器。进程入口调用一次。
+    """装配根日志器及其输出格式与过滤级别。
 
     Args: service, role, instance, level, log_format。
     """
@@ -112,6 +130,10 @@ def configure_logging(
 
 
 def _error_fields(error: BaseException) -> dict[str, str]:
+    """将异常对象提取为结构化错误字段。
+
+    Args: error。
+    """
     return {
         "type": type(error).__name__,
         "message": str(error),
@@ -122,21 +144,29 @@ def _error_fields(error: BaseException) -> dict[str, str]:
 
 
 class ContextLogger:
-    """按 observability.md §2.2 的字段集输出。`event` 必须是字面量。"""
+    """按统一字段规范输出携带当前上下文的结构化日志。"""
 
     def __init__(self, name: str) -> None:
+        """按指定名称初始化日志器。
+
+        Args: name。
+        """
         self._logger = logging.getLogger(name)
 
     def debug(self, event: str, msg: str = "", **fields: Any) -> None:
+        """输出调试级别结构化日志。Args: event, msg, fields。"""
         self._emit(logging.DEBUG, event, msg, fields)
 
     def info(self, event: str, msg: str = "", **fields: Any) -> None:
+        """输出信息级别结构化日志。Args: event, msg, fields。"""
         self._emit(logging.INFO, event, msg, fields)
 
     def warning(self, event: str, msg: str = "", **fields: Any) -> None:
+        """输出警告级别结构化日志。Args: event, msg, fields。"""
         self._emit(logging.WARNING, event, msg, fields)
 
     def error(self, event: str, msg: str = "", **fields: Any) -> None:
+        """输出错误级别结构化日志。Args: event, msg, fields。"""
         self._emit(logging.ERROR, event, msg, fields)
 
     def _emit(
@@ -146,6 +176,10 @@ class ContextLogger:
         msg: str,
         fields: dict[str, Any],
     ) -> None:
+        """按指定级别组装并写出结构化日志。
+
+        Args: level, event, msg, fields。
+        """
         if not self._logger.isEnabledFor(level):
             return
         context = current_log_context()
@@ -176,7 +210,7 @@ class ContextLogger:
 
 
 def get_logger(name: str) -> ContextLogger:
-    """取一个带上下文的日志器。
+    """获取绑定当前日志上下文的日志器实例。
 
     Args: name。
     """

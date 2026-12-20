@@ -1,8 +1,4 @@
-"""评估算子：把打分结果折算成指标与几组可画的数。
-
-⚠ 分母为 0 的指标一律给 `None` 而不是 0：R²、MAPE、精确率、召回率各有各的
-无定义情形，显示成 0 读起来像「模型很差」，而实际是「这个数算不出来」。
-"""
+"""评估算子：将打分结果转换为回归与分类指标及可视化数据。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -53,24 +49,18 @@ from platform_server.apps.modeling.operators.payloads import MetricsPayload
 from platform_server.apps.modeling.operators.registry import register_operator
 from platform_server.apps.modeling.operators.reporting import ReportBlock
 
-# 散点图默认带回多少个点。再多前端也画不出信息，只会把响应撑大
-DEFAULT_SCATTER_POINTS = 500
-# 残差直方图的默认桶数
-DEFAULT_RESIDUAL_BINS = 20
-# 相对误差在真实值为 0 时无定义，那些行不计入
-_ZERO = 0.0
+DEFAULT_SCATTER_POINTS = 500  # 散点图默认点数上限
+DEFAULT_RESIDUAL_BINS = 20  # 残差直方图默认区间数
+_ZERO = 0.0  # 数值零基准
 
 
 def _ratio(part: int, whole: int) -> float | None:
-    """分母为 0 时给 `None`，不给 0。
-
-    Args: part, whole。
-    """
+    """计算比率，分母为零时返回空值。Args: part, whole。"""
     return None if whole == 0 else part / whole
 
 
 class RegressionMetricsConfig(OperatorConfig):
-    """回归评估的参数。两项都只影响带回来画图的那两组数，不影响指标。"""
+    """回归评估算子的配置参数。"""
 
     residual_bins: int = Field(
         default=DEFAULT_RESIDUAL_BINS,
@@ -90,15 +80,16 @@ class RegressionMetricsConfig(OperatorConfig):
 
 @register_operator
 class RegressionMetrics(OperatorBase):
-    """回归评估：R² / RMSE / MAE / MAPE / 最大误差。"""
+    """计算回归任务评估指标、散点与残差分布。"""
 
-    CODE = "regression_metrics"
-    NAME = "回归评估"
+    CODE = "regression_metrics"  # 算子编码
+    NAME = "回归评估"  # 算子显示名
+    # 算子描述
     DESCRIPTION = "按测试集上的真实值与预测值算回归指标，并给出散点与残差分布"
-    CATEGORY = "evaluate"
-    ICON = "chart-column"
-    CONFIG_MODEL = RegressionMetricsConfig
-    INPUTS = (
+    CATEGORY = "evaluate"  # 算子分类
+    ICON = "chart-column"  # 算子图标
+    CONFIG_MODEL = RegressionMetricsConfig  # 参数模型
+    INPUTS = (  # 输入端口定义
         PortSpec(
             name="scored",
             contract=CONTRACT_FRAME,
@@ -106,29 +97,28 @@ class RegressionMetrics(OperatorBase):
             description="上游模型在测试集上的真实值与预测值",
         ),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口定义
         PortSpec(name="metrics", contract=CONTRACT_METRICS, label="指标"),
     )
-    # 推理时不评估
-    ENABLED_IN_SERVING = False
+    ENABLED_IN_SERVING = False  # 推理阶段不执行评估
 
     @property
     def _config(self) -> RegressionMetricsConfig:
+        """获取已校验的回归评估配置。"""
         config = self.config
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(config, RegressionMetricsConfig):  # pragma: no cover
+        if not isinstance(
+            config, RegressionMetricsConfig
+        ):  # pragma: no cover  # 注册表保证参数类型
             raise OperatorError("回归评估拿到了不匹配的参数")
         return config
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化回归评估算子实例。Args: config。"""
         super().__init__(config)
         self._seen: _Evaluated | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """算指标。
-
-        Args: inputs。
-        """
+        """计算回归指标与分布数据。Args: inputs。"""
         config = self._config
         scored = frame_input(inputs, "scored")
         truth, predicted = scored_columns_of(scored)
@@ -155,7 +145,7 @@ class RegressionMetrics(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """抽样口径、五个指标、残差分布、分位数、误差最大的那几行。"""
+        """生成回归评估结果报告块。"""
         seen = self._seen
         if seen is None:
             return ()
@@ -170,17 +160,14 @@ class RegressionMetrics(OperatorBase):
 
 @dataclass(frozen=True)
 class _Evaluated:
-    """一次回归评估实际看到了什么，`report()` 照它讲。"""
+    """记录单次回归评估的样本与指标结果。"""
 
     scored: Scored
     metrics: dict[str, float | None]
 
 
 def scored_columns_of(scored: Frame) -> tuple[list[float], list[float]]:
-    """取出真实值与预测值两列，顺带把空值挡掉。
-
-    Args: scored。
-    """
+    """提取并校验打分帧中的真实值与预测值列。Args: scored。"""
     truth = numbers_of(scored, SCORED_TRUE)
     predicted = numbers_of(scored, SCORED_PRED)
     if not truth:
@@ -196,13 +183,7 @@ def scored_columns_of(scored: Frame) -> tuple[list[float], list[float]]:
 def _metrics_of(
     truth: list[float], residuals: Sequence[float]
 ) -> dict[str, float | None]:
-    """五个回归指标，外加同一份残差上的偏均值与离散度。
-
-    ⚠ R² 与 MAPE 在无定义时给 None，不给一个假的 0。
-    ⚠ 偏均值与离散度一并给：残差直方图上那条同均值同方差的正态参考曲线要这两个
-    数，缺了它就只剩一排不知道该不该对称的柱子。
-    Args: truth, residuals。
-    """
+    """计算回归评估指标与残差统计量。Args: truth, residuals。"""
     count = len(truth)
     mean = sum(truth) / count
     total = sum((value - mean) ** 2 for value in truth)
@@ -228,10 +209,7 @@ def _metrics_of(
 def residual_histogram(
     residuals: Sequence[float], bins: int
 ) -> tuple[tuple[float, float, int], ...]:
-    """残差分布。全部残差相同时退化成单个桶。
-
-    Args: residuals, bins。
-    """
+    """统计残差分布直方图区间与频数。Args: residuals, bins。"""
     low, high = min(residuals), max(residuals)
     if low == high:
         return ((low, high, len(residuals)),)
@@ -247,7 +225,7 @@ def residual_histogram(
 
 
 class ClassificationMetricsConfig(OperatorConfig):
-    """分类评估的参数。"""
+    """分类评估算子的配置参数。"""
 
     average: Literal["binary", "macro", "weighted"] = Field(
         default="binary",
@@ -264,16 +242,17 @@ class ClassificationMetricsConfig(OperatorConfig):
 
 @register_operator
 class ClassificationMetrics(OperatorBase):
-    """分类评估：准确率 / 精确率 / 召回率 / F1 + 混淆矩阵。"""
+    """计算分类任务评估指标与混淆矩阵。"""
 
-    CODE = "classification_metrics"
-    SPEC_VERSION = "1.2"
-    NAME = "分类评估"
+    CODE = "classification_metrics"  # 算子编码
+    SPEC_VERSION = "1.2"  # 算子规格版本
+    NAME = "分类评估"  # 算子显示名
+    # 算子描述
     DESCRIPTION = "按测试集上的真实类目与预测类目算分类指标，并给出混淆矩阵"
-    CATEGORY = "evaluate"
-    ICON = "list-checks"
-    CONFIG_MODEL = ClassificationMetricsConfig
-    INPUTS = (
+    CATEGORY = "evaluate"  # 算子分类
+    ICON = "list-checks"  # 算子图标
+    CONFIG_MODEL = ClassificationMetricsConfig  # 参数模型
+    INPUTS = (  # 输入端口定义
         PortSpec(
             name="scored",
             contract=CONTRACT_FRAME,
@@ -281,30 +260,27 @@ class ClassificationMetrics(OperatorBase):
             description="上游模型在测试集上的真实类目与预测类目",
         ),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口定义
         PortSpec(name="metrics", contract=CONTRACT_METRICS, label="指标"),
     )
-    # 推理时不评估
-    ENABLED_IN_SERVING = False
+    ENABLED_IN_SERVING = False  # 推理阶段不执行评估
 
     @property
     def _config(self) -> ClassificationMetricsConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
+        """获取已校验的分类评估配置。"""
         if not isinstance(
             self.config, ClassificationMetricsConfig
-        ):  # pragma: no cover —— 参数由注册表按算子造，型别不会错
+        ):  # pragma: no cover  # 注册表保证参数类型
             raise OperatorError("分类评估拿到了不匹配的参数")
         return self.config
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化分类评估算子实例。Args: config。"""
         super().__init__(config)
         self._seen: Classified | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """算四个指标与一张混淆矩阵。
-
-        Args: inputs。
-        """
+        """计算分类指标、混淆矩阵与评估结果。Args: inputs。"""
         scored = frame_input(inputs, "scored")
         truth, predicted = _scored_pairs(scored)
         labels = sorted({*truth, *predicted})
@@ -367,16 +343,13 @@ class ClassificationMetrics(OperatorBase):
         )
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """判对判错的账、四个指标、真实与预测的类别分布。"""
+        """生成分类评估结果报告块。"""
         seen = self._seen
         return () if seen is None else classification_blocks(seen)
 
 
 def _scored_pairs(scored: Frame) -> tuple[list[float], list[float]]:
-    """打分帧上的两列，成对取出来。
-
-    Args: scored。
-    """
+    """提取并校验分类打分帧中的真实类别与预测类别列。Args: scored。"""
     truth = numbers_of(scored, SCORED_TRUE)
     predicted = numbers_of(scored, SCORED_PRED)
     if not truth:
@@ -392,10 +365,8 @@ def _scored_pairs(scored: Frame) -> tuple[list[float], list[float]]:
 def _probabilities_of(
     scored: Frame, labels: list[float], positive: float
 ) -> tuple[float, ...] | None:
-    """打分帧上的正类概率列；没有这一列、或它不可用时给 `None`。
+    """提取二分类指定正类的预测概率序列，不可用时返回空值。
 
-    ⚠ 不抛：概率列是给三条曲线用的加项，缺了它四个指标照旧算得出来，而抛出去
-    会让一份本来完整的评估整个失败。
     Args: scored, labels, positive。
     """
     if SCORED_PROBA not in scored.keys:
@@ -406,7 +377,6 @@ def _probabilities_of(
     if any(value is None or not _ZERO <= value <= 1.0 for value in values):
         return None
     probabilities = tuple(float(value or _ZERO) for value in values)
-    # ⚠ 模型概率对应升序后的较大类，评估正类可以独立切换。
     classes = scored.column_of(SCORED_PROBA).probability_classes
     if not classes and len(labels) == BINARY_CLASSES:
         classes = tuple(labels)
@@ -420,10 +390,8 @@ def _probabilities_of(
 def _classification_scores(
     truth: list[float], predicted: list[float], positive: float
 ) -> dict[str, float | None]:
-    """四个指标。分母为 0 的那几个给 `None`，不给 0。
+    """计算二分类准确率、精确率、召回率与 F1 分数。
 
-    ⚠ 「没有一条被判成正类」与「判成正类的全错了」都会让精确率的分母是 0，
-    而两者都不该显示成 0——那读起来像「模型很差」，实际是「这个数没有定义」。
     Args: truth, predicted, positive。
     """
     hit = sum(
@@ -450,7 +418,7 @@ def _counted(
     actual: float | None,
     guess: float | None,
 ) -> int:
-    """真实 / 预测各自等于（或不等于）某一类的行数。`None` 表示「不是那一类」。
+    """统计满足真实与预测类别条件的样本数。
 
     Args: truth, predicted, actual, guess。
     """
@@ -466,10 +434,7 @@ def _counted(
 def _confusion(
     truth: list[float], predicted: list[float], labels: list[float]
 ) -> tuple[tuple[int, ...], ...]:
-    """混淆矩阵：第 i 行第 j 列 = 真实是第 i 类而判成第 j 类的行数。
-
-    Args: truth, predicted, labels。
-    """
+    """生成真实类别与预测类别对应的混淆矩阵。Args: truth, predicted, labels。"""
     index = {label: position for position, label in enumerate(labels)}
     counts = [[0 for _ in labels] for _ in labels]
     for actual, guess in zip(truth, predicted, strict=True):
@@ -478,18 +443,12 @@ def _confusion(
 
 
 def _label_text(value: float) -> str:
-    """类目在界面上的写法：整数就不带小数点。
-
-    Args: value。
-    """
+    """格式化类别标签的显示文本。Args: value。"""
     return str(int(value)) if value.is_integer() else str(value)
 
 
 def _harmonic(left: float | None, right: float | None) -> float | None:
-    """两个比率的调和平均；任一无定义或两者皆零时给 `None`。
-
-    Args: left, right。
-    """
+    """计算两个比率的调和平均值，无定义时返回空值。Args: left, right。"""
     if left is None or right is None or left + right == _ZERO:
         return None
     return 2 * left * right / (left + right)

@@ -1,4 +1,4 @@
-"""HTTP 精确目标授权、DNS 固定、元数据拒绝与请求配置传输。"""
+"""验证 HTTP 目标授权、DNS 固定、元数据拦截与请求参数透传契约。"""
 
 import asyncio
 import ipaddress
@@ -59,6 +59,10 @@ from unit.http_driver_fakes import (
 async def test_unapproved_targets_are_blocked_before_any_outbound_request(
     setup: HttpSetup,
 ) -> None:
+    """验证未授权或违规目标在发起外连前即被拒绝。
+
+    Args: setup。
+    """
     handler = RecordingHandler()
     driver = driver_for(handler, setup)
     with pytest.raises(HttpConfigurationInvalid):
@@ -67,6 +71,7 @@ async def test_unapproved_targets_are_blocked_before_any_outbound_request(
 
 
 async def test_default_port_in_an_allowed_origin_is_normalized() -> None:
+    """验证白名单中的默认端口在目标校验时正确归一化。"""
     handler = RecordingHandler()
     driver = driver_for(
         handler,
@@ -97,6 +102,10 @@ async def test_default_port_in_an_allowed_origin_is_normalized() -> None:
 async def test_authorized_private_targets_remain_collectable(
     endpoint: str, origin: str
 ) -> None:
+    """验证已授权的内网地址目标可正常执行采集。
+
+    Args: endpoint, origin。
+    """
     handler = RecordingHandler()
     driver = driver_for(
         handler,
@@ -131,7 +140,16 @@ async def test_authorized_private_targets_remain_collectable(
 async def test_dns_cannot_resolve_to_metadata_or_nonunicast(
     address: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证 DNS 解析结果命中元数据或非单播地址时被拒绝。
+
+    Args: address, monkeypatch。
+    """
+
     async def addresses(*_: object, **__: object):
+        """返回预设的受禁地址解析记录。
+
+        Args: _, __。
+        """
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 18080))]
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", addresses)
@@ -143,6 +161,10 @@ async def test_dns_cannot_resolve_to_metadata_or_nonunicast(
 async def test_scoped_metadata_literals_are_rejected_before_resolution(
     scope: str,
 ) -> None:
+    """验证带作用域标识的元数据 IPv6 字面量在解析前被拒绝。
+
+    Args: scope。
+    """
     with pytest.raises(HttpConfigurationInvalid):
         await resolve_target(
             f"http://[fd00:ec2::254%{scope}]/latest/meta-data/"
@@ -152,7 +174,16 @@ async def test_scoped_metadata_literals_are_rejected_before_resolution(
 async def test_any_forbidden_address_in_a_dns_answer_rejects_the_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 DNS 响应中混入任意受禁地址即拒绝该目标主机。
+
+    Args: monkeypatch。
+    """
+
     async def addresses(*_: object, **__: object):
+        """返回同时包含合法地址与元数据地址的解析结果。
+
+        Args: _, __。
+        """
         return [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 18080)),
             (
@@ -173,7 +204,16 @@ async def test_any_forbidden_address_in_a_dns_answer_rejects_the_host(
 async def test_empty_or_failed_dns_is_a_safe_transient_failure(
     records: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证空解析结果或解析异常映射为不泄密的可重试失败。
+
+    Args: records, monkeypatch。
+    """
+
     async def addresses(*_: object, **__: object):
+        """返回空记录或抛出指定解析异常。
+
+        Args: _, __。
+        """
         if isinstance(records, Exception):
             raise records
         return records
@@ -187,9 +227,17 @@ async def test_empty_or_failed_dns_is_a_safe_transient_failure(
 async def test_dns_is_resolved_once_and_request_keeps_original_host_and_sni(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 DNS 仅解析一次且请求保留原始 Host 与 SNI 主机名。
+
+    Args: monkeypatch。
+    """
     calls: list[tuple[object, ...]] = []
 
     async def addresses(*args: object, **_: object):
+        """记录解析调用并按次数切换返回地址。
+
+        Args: args, _。
+        """
         calls.append(args)
         ip = "127.0.0.1" if len(calls) == 1 else "169.254.169.254"
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 18080))]
@@ -217,6 +265,7 @@ async def test_dns_is_resolved_once_and_request_keeps_original_host_and_sni(
 async def test_ipv6_literal_and_mapped_loopback_are_pinned_without_dns() -> (
     None
 ):
+    """验证 IPv6 字面量与映射回环地址直接固定而不依赖 DNS。"""
     ipv6 = await resolve_target("http://[::1]:18080/data")
     mapped = await resolve_target("http://[::ffff:127.0.0.1]:18080/data")
     assert ipv6.url.host == "::1"
@@ -227,6 +276,7 @@ async def test_ipv6_literal_and_mapped_loopback_are_pinned_without_dns() -> (
 
 
 async def test_endpoint_query_and_configured_query_are_both_sent() -> None:
+    """验证端点自带与配置项定义的查询参数会合并发送。"""
     handler = RecordingHandler()
     setup = HttpSetup(
         endpoint=ENDPOINT + "?existing=1",
@@ -245,6 +295,7 @@ async def test_endpoint_query_and_configured_query_are_both_sent() -> None:
 
 
 async def test_post_query_body_and_public_headers_are_sent() -> None:
+    """验证 POST 方法的查询参数、请求体与公共请求头正确发送。"""
     handler = RecordingHandler()
     setup = HttpSetup(
         options={
@@ -271,9 +322,17 @@ async def test_post_query_body_and_public_headers_are_sent() -> None:
 async def test_revoke_during_dns_cancels_before_sending_http(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 DNS 解析阶段撤销驱动会在发送 HTTP 请求前取消操作。
+
+    Args: monkeypatch。
+    """
     started = asyncio.Event()
 
     async def addresses(*_: object, **__: object):
+        """标记解析已开始并挂起等待取消。
+
+        Args: _, __。
+        """
         started.set()
         await asyncio.Event().wait()
         return [

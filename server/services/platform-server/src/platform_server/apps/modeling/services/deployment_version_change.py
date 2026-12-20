@@ -96,6 +96,7 @@ async def change_version(
 def _apply_version(
     deployment: ModelingDeployment, target: ModelVersion
 ) -> None:
+    """更新部署指向的目标版本并递增修订号。Args: deployment, target。"""
     deployment.model_version_id = (
         target.id if target.task != "rule_calculation" else None
     )
@@ -129,6 +130,10 @@ def _switch_row(
     payload: DeploymentSwitchIn,
     context: tuple[Actor, uuid.UUID | None],
 ) -> ModelingDeploymentSwitch:
+    """构造部署版本切换历史记录。
+
+    Args: deployment, source, target, payload, context。
+    """
     actor, rollback_of = context
     return ModelingDeploymentSwitch(
         deployment_id=deployment.id,
@@ -145,6 +150,7 @@ def _switch_row(
 
 
 def _signature_contract(version: ModelVersion) -> dict[str, JsonValue]:
+    """提取用于版本兼容性比对的签名契约。Args: version。"""
     signature = TypeAdapter(dict[str, JsonValue]).validate_python(
         version.signature_json
     )
@@ -219,6 +225,7 @@ def _input_contract(
 
 
 def _rule_result_contract(version: ModelVersion) -> JsonValue:
+    """提取规则计算模型的规则配置契约。Args: version。"""
     if version.task != "rule_calculation":
         return None
     serving = TypeAdapter(dict[str, JsonValue]).validate_python(

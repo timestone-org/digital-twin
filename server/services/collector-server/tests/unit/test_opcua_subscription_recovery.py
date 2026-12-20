@@ -26,9 +26,10 @@ from unit.opcua_driver_fakes import (
     make_spec,
 )
 
-POINT_CODE = "inverter"
-ADDRESS = "ns=2;s=inverter"
-GOOD_ZERO = ua.DataValue(Value=ua.Variant(0.0))
+POINT_CODE = "inverter"  # 测试点位编码
+ADDRESS = "ns=2;s=inverter"  # 测试点位地址
+GOOD_ZERO = ua.DataValue(Value=ua.Variant(0.0))  # 正常零值读数
+# 通信中断坏质量值
 BAD = ua.DataValue(StatusCode_=ua.StatusCode(ua.StatusCodes.BadNoCommunication))
 
 
@@ -39,9 +40,11 @@ class RecoveryClock:
     now_s: float = 100.0
 
     def now(self) -> float:
+        """返回当前模拟时钟读数。"""
         return self.now_s
 
     def advance(self, seconds: float) -> None:
+        """推进模拟时钟秒数。Args: seconds。"""
         self.now_s += seconds
 
 
@@ -49,14 +52,17 @@ class StatusRecorder:
     """记录同一数据源会话的运行态。"""
 
     def __init__(self) -> None:
+        """初始化空的状态记录列表。"""
         self.statuses: list[SourceStatus] = []
 
     async def report(self, status: SourceStatus) -> None:
+        """追加一次会话状态上报。Args: status。"""
         self.statuses.append(status)
 
 
 @pytest.fixture
 def recovery_clock(monkeypatch: pytest.MonkeyPatch) -> RecoveryClock:
+    """注入可控的恢复单调时钟。Args: monkeypatch。"""
     clock = RecoveryClock()
     monkeypatch.setattr(recovery, "monotonic", clock.now)
     return clock
@@ -64,6 +70,7 @@ def recovery_clock(monkeypatch: pytest.MonkeyPatch) -> RecoveryClock:
 
 @pytest.fixture
 def opcua_source() -> PlanSource:
+    """构造单点位 OPC UA 测试数据源。"""
     return PlanSource(
         source_id=UUID(int=1),
         code="photovoltaic",
@@ -82,6 +89,7 @@ def opcua_source() -> PlanSource:
 async def test_heartbeat_recovers_a_stuck_bad_subscription(
     recovery_clock: RecoveryClock,
 ) -> None:
+    """验证心跳探测发现主动读值恢复时触发重连。Args: recovery_clock。"""
     driver, clients = make_driver()
     await driver.connect()
     try:
@@ -120,6 +128,10 @@ async def test_heartbeat_recovers_a_stuck_bad_subscription(
 async def test_unusable_probe_does_not_reconnect_a_source(
     recovery_clock: RecoveryClock, reading: ua.DataValue | TimeoutError
 ) -> None:
+    """验证无效或超时探测值不会触发源重连。
+
+    Args: recovery_clock, reading。
+    """
     driver, clients = make_driver()
     seen: list[Sample] = []
     await driver.connect()
@@ -149,6 +161,7 @@ async def test_unusable_probe_does_not_reconnect_a_source(
 async def test_notification_during_probe_cancels_a_recovery_decision(
     recovery_clock: RecoveryClock,
 ) -> None:
+    """验证探测期间收到新通知会取消本次重连判定。Args: recovery_clock。"""
     driver, clients = make_driver()
     await driver.connect()
     try:
@@ -157,6 +170,7 @@ async def test_notification_during_probe_cancels_a_recovery_decision(
         client.values[ADDRESS] = GOOD_ZERO
 
         def recover_then_fail_again() -> None:
+            """模拟探测期间推送好值后再推送坏值。"""
             node = client.built[ADDRESS]
             client.subscription.notify(node, GOOD_ZERO)
             client.subscription.notify(node, BAD)
@@ -176,6 +190,7 @@ async def test_notification_during_probe_cancels_a_recovery_decision(
 async def test_probes_rotate_through_bad_points_in_bounded_batches(
     recovery_clock: RecoveryClock,
 ) -> None:
+    """验证坏质量点位探测按批量上限轮转覆盖。Args: recovery_clock。"""
     driver, clients = make_driver()
     await driver.connect()
     try:
@@ -202,6 +217,7 @@ async def test_probes_rotate_through_bad_points_in_bounded_batches(
 async def test_cooldown_survives_source_reconnect(
     recovery_clock: RecoveryClock,
 ) -> None:
+    """验证重连冷却时间在数据源重连后继续保留。Args: recovery_clock。"""
     driver, clients = make_driver()
     try:
         await driver.connect()
@@ -230,15 +246,18 @@ async def test_cooldown_survives_source_reconnect(
 async def test_source_session_reconnects_and_emits_the_recovered_value(
     recovery_clock: RecoveryClock, opcua_source: PlanSource
 ) -> None:
+    """验证会话重连后恢复上报正常值。Args: recovery_clock, opcua_source。"""
     was_bad = asyncio.Event()
     recovered = asyncio.Event()
     is_field_healthy = False
 
     def prepare(client: FakeClient) -> None:
+        """在模拟现场健康后为新连接注入正常值。Args: client。"""
         if is_field_healthy:
             client.values[ADDRESS] = GOOD_ZERO
 
     def sink(code: str, value: object, _stamp: int, quality: Quality) -> None:
+        """追踪坏值与恢复正常值事件。Args: code, value, _stamp, quality。"""
         if code == POINT_CODE and quality == "bad":
             was_bad.set()
         if code == POINT_CODE and value == 0.0 and quality == "good":

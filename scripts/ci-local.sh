@@ -1,40 +1,16 @@
 #!/usr/bin/env bash
-# 本地跑 CI。默认用 act 在容器里跑真流水线；带 --fast 只跑不需要容器的闸门。
-#
-# ⚠ GitHub 上的主流水线按 main 的 push 选测，分支与 PR 上都不跑。日常
-# 提交前跑 `--fast` 并用 `--test` 定向测试；`--all` 只在高风险变更、CI 自身改动或明确
-# 要求时选跑。推送 main 后监控正式 CI 到终态。规矩见 docs/agents/ci-gates.md §4。
-#
-# ⚠ 流水线跑在 GitHub 托管运行器上（runs-on: ubuntu-24.04），.actrc 里把这个
-# 标签映射到同一档的本地镜像。
-# act 与真实运行器有两处实质差异：一是服务容器的健康检查——GitHub 会等
-# health-cmd 通过再跑步骤，act 不会，流水线里因此有一步 wait_for_deps.py 显式
-# 等待；二是 act 没有真的缓存后端，`enable-cache` / `cache: pnpm` 那几层在本地
-# 既不命中也不保存，只有推上去才验得到。
-#
-#   scripts/ci-local.sh --plan          打印本次选测范围
-#   scripts/ci-local.sh --test          本机 Vitest 与 act 后端选测
-#   scripts/ci-local.sh --affected      act 跑本次改动涉及的完整验证
-#   scripts/ci-local.sh --fast          自动分配本地快闸并行数（不起容器）
-#   scripts/ci-local.sh --fast -j 2     最多同时运行两项
-#   scripts/ci-local.sh                 act 逐个跑第 1–2 段的作业
-#   scripts/ci-local.sh -j server-test  act 跑指定作业
-#   scripts/ci-local.sh --all           可选：用 act 跑整条流水线
+# 本地 CI 入口，支持选测计划、快闸、测试与容器化作业执行。
 
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# ⚠ 流水线的触发条件是 `push: branches: [main]`，act 按事件负载里的 ref 判——
-# 不喂负载就得指望当前分支正好是 main。ref 写死 main，功能分支上照样能跑全。
-# before 写与 origin/main 的合并基：增量覆盖那步以它为基线，于是这里判的
-# 「这条分支相对 main 改了什么」与合并后在 GitHub 上判的是同一段 diff。
-EVENT=""
-ARTIFACTS=""
-FAST_DIR=""
+EVENT="" # 事件负载临时文件路径。
+ARTIFACTS="" # 作业产物临时目录。
+FAST_DIR="" # 快闸输出临时目录。
+# 停止运行中的检查任务并清理临时文件。
 cleanup() {
   if [[ -n "$FAST_DIR" ]]; then
-    # 每项检查有独立进程组，取消时一并停止 pnpm、uv 启动的子进程。
     local pid
     for pid in $(jobs -pr); do
       kill -TERM -- "-$pid" 2>/dev/null || true
@@ -47,6 +23,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 使用推送事件负载触发指定容器化 CI 作业。
 act_push() {
   if [[ -z "${EVENT}" ]]; then
     EVENT=$(mktemp)
@@ -57,7 +34,7 @@ act_push() {
     --artifact-server-path "$ARTIFACTS" "$@"
 }
 
-# 先启动耗时较长的检查，避免最后只剩一项在跑。
+# 本地快闸检查项列表。
 checks=(
   lint:app-src
   check_service_deps
@@ -100,7 +77,7 @@ checks=(
   ruff
 )
 
-# 用两次累计 CPU 时间之差估算空闲核数，避免一分钟负载受上一轮 CI 影响。
+# 采样主机核数、空闲核数与可用内存。
 sample_resources() {
   node <<'NODE'
 const os = require('node:os')
@@ -115,6 +92,7 @@ setTimeout(() => {
 NODE
 }
 
+# 计算本地快闸并行数与源码检查线程数。
 auto_plan() {
   local sample cores idle memory budget workers
   if ! sample=$(sample_resources 2>/dev/null) || [[ ! $sample =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]]; then
@@ -124,21 +102,19 @@ auto_plan() {
   fi
   read -r cores idle memory <<< "$sample"
   printf '自动分配，CPU %d 核，采样空闲约 %d 核，可用内存 %d GiB\n' "$cores" "$idle" "$memory" >&2
-  # 至少留一个核、2 GiB 内存，每路按 3 GiB 估算。
   budget=$((cores - 1))
   if (( idle < budget )); then budget=$idle; fi
   if (( (memory - 2) / 3 < budget )); then budget=$(((memory - 2) / 3)); fi
   if (( budget < 1 )); then budget=1; fi
 
-  # 源码 ESLint 是最慢的一项，分一半预算给它。它本身已占一个检查位。
   workers=$((budget / 2))
   if (( workers < 1 )); then workers=1; fi
   if (( workers > 8 )); then workers=8; fi
   echo "$((budget - workers + 1)) $workers"
 }
 
+# 审计服务端 Python 依赖漏洞。
 run_pip_audit() {
-  # ⚠ 不使用函数 local 变量：Bash 5.2 在函数返回后执行 EXIT trap，local 已出作用域。
   PIP_AUDIT_REQUIREMENTS=$(mktemp)
   trap 'rm -f "${PIP_AUDIT_REQUIREMENTS:-}"' EXIT
   trap 'exit 130' INT
@@ -149,11 +125,13 @@ run_pip_audit() {
     pip-audit --strict --requirement "$PIP_AUDIT_REQUIREMENTS"
 }
 
+# 构建前端产物并校验包体积预算。
 run_web_build() {
   (cd web && pnpm build:bundle)
   uv run --project server python scripts/gates/check_bundle_budget.py
 }
 
+# 执行单个本地快闸检查项。
 run_check() {
   local python=(uv run --project server python)
   if [[ -n ${CI_PAGES:-} ]]; then
@@ -188,6 +166,7 @@ run_check() {
   esac
 }
 
+# 并行执行已选中的本地快闸检查并汇总结果。
 run_fast() {
   local limit=${CI_LOCAL_JOBS-auto} workers=1 start=$SECONDS
   if [[ $# == 2 && ( $1 == --jobs || $1 == -j ) ]]; then
@@ -218,7 +197,6 @@ run_fast() {
       name=${checks[next]}
       started[next]=$SECONDS
       printf '启动 %s\n' "$name"
-      # 仅在启动时启用作业控制，让后台命令各自拥有进程组。
       set -m
       run_check "$name" "$workers" >"$FAST_DIR/$name" 2>&1 &
       pids[next]=$!
@@ -226,7 +204,6 @@ run_fast() {
       next=$((next + 1))
     done
 
-    # macOS 自带 Bash 3.2 没有 wait -n。只对已结束的任务调用 wait 取退出码。
     for index in "${!pids[@]}"; do
       pid=${pids[index]}
       if kill -0 "$pid" 2>/dev/null; then continue; fi
@@ -250,7 +227,7 @@ run_fast() {
   (( failed == 0 ))
 }
 
-# 计划只传递模块名和固定作业名，不执行来自路径的命令。
+# 加载当前改动对应的选测范围与覆盖率基线。
 load_scope() {
   local output key value
   output=$(python3 scripts/gates/ci_scope.py local $force)
@@ -270,6 +247,7 @@ load_scope() {
   fi
 }
 
+# 按选测范围筛选待执行的快闸检查项。
 select_checks() {
   local name job
   local -a selected=()
@@ -303,7 +281,7 @@ select_checks() {
   checks=("${selected[@]}")
 }
 
-force=''
+force='' # 是否强制全量选测的参数。
 case "${1:-}" in
   --plan) load_scope ;;
   --fast)
@@ -330,7 +308,6 @@ case "${1:-}" in
     ;;
   '')
     load_scope
-    # act 的 -j 只能传一个作业名。
     for job in secrets hygiene structure server-static web-static web-lint; do
       if [[ $job != secrets && $job != hygiene && $job != structure && $planned != *"$job"* ]]; then continue; fi
       echo "── act: ${job} ──"

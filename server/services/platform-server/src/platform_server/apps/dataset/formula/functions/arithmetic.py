@@ -1,4 +1,4 @@
-"""基础数学：取整、开方、幂、符号、取余、夹取。"""
+"""提供基础数学计算、舍入、取余与夹取函数实现。"""
 
 import math
 from decimal import ROUND_HALF_UP, Context, Decimal
@@ -13,7 +13,7 @@ from platform_server.apps.dataset.formula.values import finite, to_number
 
 
 def _round(args: list[object]) -> object:
-    """四舍五入到 n 位小数，n 省略即取整。
+    """将数值四舍五入到指定小数位。
 
     Args: args。
     """
@@ -29,7 +29,10 @@ def _round(args: list[object]) -> object:
 
 
 def _round_decimal(value: float, places: int) -> float | None:
-    """按十进制中点向远离零的方向舍入。Args: value, places。"""
+    """按指定小数位对数值执行四舍五入。
+
+    Args: value, places。
+    """
     decimal = Decimal(str(value))
     precision = len(decimal.as_tuple().digits)
     target = -places
@@ -45,21 +48,14 @@ def _round_decimal(value: float, places: int) -> float | None:
 
 
 def _sign(value: float) -> float:
-    """正 1 / 负 -1 / 零 0。
+    """返回数值的符号值。
 
-    ⚠ `-0.0` 要归成 `0.0`：`copysign(1.0, -0.0)` 给的是 -1。
     Args: value。
     """
     return 0.0 if value == 0 else math.copysign(1.0, value)
 
 
-# ⚠ `%` 与 `MOD()` 取同一个口径：结果随**除数**符号（`-1 % 3 == 2`），与电子
-# 表格的 MOD 一致。参考实现让 `MOD` 走 `math.fmod`（随被除数），两个写法对负数
-# 算出不同的数——台账的用户是拿电子表格思维来的，本仓从第一天就统一
-# （docs/DATASET_DESIGN.md §5.7）
-MATH_IMPL: dict[str, ScalarImpl] = {
-    # ⚠ 用 `math.fabs` 而不是内建 `abs`：实参在这里已经是 float，两者结果
-    # 相同，但前者的签名是确定的 `(float) -> float`
+MATH_IMPL: dict[str, ScalarImpl] = {  # 基础数学函数实现映射
     "ABS": unary("ABS", math.fabs),
     "CEIL": unary("CEIL", lambda value: float(math.ceil(value))),
     "FLOOR": unary("FLOOR", lambda value: float(math.floor(value))),

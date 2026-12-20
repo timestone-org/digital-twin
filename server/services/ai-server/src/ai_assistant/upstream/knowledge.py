@@ -1,17 +1,4 @@
-"""打知识库读侧的瘦客户端。
-
-⚠ 它**代表用户**说话：每次调用带上边缘注入的那组签名身份头，知识库按用户
-自己的权限码判定。助手因此不是绕过权限的通道——它检索不到用户本来检索不到的库。
-
-⚠ 身份头在发出去之前过一次 `DelegatedIdentity`：一个回合能跑几分钟，而边缘签
-的那组头只有几十秒，不续的话回合后半段每一次调用都是 401（与 platform 同源）。
-
-⚠ 这一层**不重试**，也**不把失败读成空**：把「知识库没答上来」读成「这个库里
-没有」，助手会当着用户的面下一个完全相反的结论。
-
-⚠ 只接**读**：建库、传文档、跑同步都在知识库自己的界面上做。助手能读的东西
-越少，它被当成越权通道的可能就越小。
-"""
+"""提供知识库只读查询客户端。"""
 
 from http import HTTPStatus
 from typing import Any, Final, cast
@@ -26,20 +13,20 @@ from lib.logging import current_traceparent, get_logger
 
 _logger = get_logger("assistant.upstream.knowledge")
 
-MISSING_CHUNK_CODE: Final[int] = 42318
-_BASES = "/api/v1/knowledge/knowledge-bases"
+MISSING_CHUNK_CODE: Final[int] = 42318  # 知识块不存在业务错误码
+_BASES = "/api/v1/knowledge/knowledge-bases"  # 知识库基础端点
 
 
 class KnowledgeUnavailable(DependencyUnavailable):
-    """知识库没答上来。
-
-    `upstream_status` 是知识库回的 HTTP 状态；超时与不可达时为 None。
-    """
+    """表示知识库请求失败或不可用，携带可选上游状态码。"""
 
     code = 52211
 
     def __init__(self, message: str, *, upstream_status: int | None = None):
-        """Args: message, upstream_status。"""
+        """初始化异常消息与可选的上游状态码。
+
+        Args: message, upstream_status。
+        """
         super().__init__(message)
         self.upstream_status = upstream_status
 
@@ -52,13 +39,13 @@ class KnowledgeObjectNotFound(AppError):
 
 
 class _Envelope(BaseModel):
-    """统一信封，本地只取 data。"""
+    """表示上游统一响应信封。"""
 
     data: object = None
 
 
 class KnowledgeClient:
-    """构造不连网；连接池一个进程一份。"""
+    """以调用者身份访问知识库只读接口。"""
 
     def __init__(
         self,
@@ -67,9 +54,9 @@ class KnowledgeClient:
         timeout_s: float,
         identity: DelegatedIdentity | None = None,
     ) -> None:
-        """按地址与超时初始化。
+        """初始化知识库客户端连接与超时配置。
 
-        Args: base_url, timeout_s, identity（到期前换新的那一件）。
+        Args: base_url, timeout_s, identity。
         """
         self._base_url = base_url.rstrip("/")
         self._timeout_s = timeout_s
@@ -78,14 +65,14 @@ class KnowledgeClient:
         self._http: httpx.AsyncClient | None = None
 
     def use_transport(self, transport: httpx.AsyncBaseTransport) -> None:
-        """换掉传输层。只给测试用；必须在第一次调用之前换。
+        """替换底层传输层供测试注入，须在首次调用前设置。
 
         Args: transport。
         """
         self._transport = transport
 
     async def close(self) -> None:
-        """关连接池。装了就要关，否则退出时留下一组还开着的 socket。"""
+        """关闭客户端并释放占用的网络资源。"""
         http, self._http = self._http, None
         if http is not None:
             await http.aclose()
@@ -93,9 +80,9 @@ class KnowledgeClient:
     async def list_bases(
         self, headers: dict[str, str], *, page: int = 1, size: int = 20
     ) -> object:
-        """列出这个人看得见的知识库。
+        """分页列出当前用户可见的知识库。
 
-        Args: headers。
+        Args: headers, page, size。
         """
         return await self._call(
             "GET", _BASES, headers, params={"page": page, "size": size}
@@ -104,7 +91,7 @@ class KnowledgeClient:
     async def search(
         self, headers: dict[str, str], base_id: str, body: dict[str, Any]
     ) -> object:
-        """在一个库里检索。
+        """在指定知识库中执行检索。
 
         Args: headers, base_id, body。
         """
@@ -122,7 +109,7 @@ class KnowledgeClient:
         chunk_id: str,
         window: tuple[int, int] = (0, 4000),
     ) -> object:
-        """按原用户身份读取正文窗口。
+        """按调用者身份读取知识块正文窗口。
 
         Args: headers, base_id, chunk_id, window。
         """
@@ -146,6 +133,7 @@ class KnowledgeClient:
             raise
 
     def _client(self) -> httpx.AsyncClient:
+        """获取已配置的异步 HTTP 客户端实例。"""
         if self._http is None:
             self._http = httpx.AsyncClient(
                 base_url=self._base_url,
@@ -155,6 +143,10 @@ class KnowledgeClient:
         return self._http
 
     async def _fresh(self, headers: dict[str, str]) -> dict[str, str]:
+        """在需要时续签并返回可用于请求的身份头。
+
+        Args: headers。
+        """
         if self._identity is None:
             return headers
         return await self._identity.fresh(headers)
@@ -166,7 +158,7 @@ class KnowledgeClient:
         headers: dict[str, str],
         **options: Any,
     ) -> object:
-        """发一次并从信封里取 data。
+        """发送请求并提取上游响应信封中的数据载荷。
 
         Args: method, path, headers, options。
         """
@@ -192,9 +184,7 @@ class KnowledgeClient:
 
 
 def _with_trace(headers: dict[str, str]) -> dict[str, str]:
-    """把当前链路的 traceparent 带上。
-
-    ⚠ 不带的话链路在这一跳断开，而两边的日志单看都完整。
+    """为请求头补充当前链路的 traceparent。
 
     Args: headers。
     """
@@ -202,17 +192,14 @@ def _with_trace(headers: dict[str, str]) -> dict[str, str]:
 
 
 def _status_of(error: Exception) -> int | None:
-    """上游回的 HTTP 状态；没回到响应时给 None。Args: error。"""
+    """提取异常关联的上游 HTTP 状态码。Args: error。"""
     if isinstance(error, httpx.HTTPStatusError):
         return error.response.status_code
     return None
 
 
 def _reason(error: Exception) -> str:
-    """给模型与界面看的失败原因。
-
-    ⚠ 4xx 带上状态与上游那句话：把填错的库 id 读成「暂时不可用」，助手会告诉
-    用户知识库挂了，而该做的是换一个 id。
+    """将上游调用异常转换为面向用户的失败说明。
 
     Args: error。
     """
@@ -226,7 +213,7 @@ def _reason(error: Exception) -> str:
 
 
 def _said(response: httpx.Response) -> str:
-    """上游信封里那句话，取不出就不带。Args: response。"""
+    """提取上游错误响应信封中的提示消息。Args: response。"""
     try:
         body: object = response.json()
     except ValueError:
@@ -240,6 +227,10 @@ def _said(response: httpx.Response) -> str:
 
 
 def _missing_chunk(cause: BaseException | None) -> bool:
+    """判断异常原因是否为知识块不存在错误。
+
+    Args: cause。
+    """
     if not isinstance(cause, httpx.HTTPStatusError):
         return False
     try:

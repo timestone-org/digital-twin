@@ -1,4 +1,4 @@
-/** @fileoverview 台账公式列经真实大屏装配后必须显示，并保留派生槽运算。 */
+/** @fileoverview 验证台账标量与公式列在大屏及孪生子编辑器装配中的取数、刷新、过期判定与错误处理。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   useRealtimeChannel: () => ({ connectionState: { value: 'open' } }),
 }))
 
+// 示例台账公式列绑定
 const DATASET_BINDING: BindingPayload = {
   id: 'b1',
   nodeId: 'n1',
@@ -32,6 +33,10 @@ const DATASET_BINDING: BindingPayload = {
   updatedAt: '',
 }
 
+/**
+ * 构造当日窗口台账绑定对象。
+ * @param timezone 业务时区名称
+ */
 function dailyBinding(timezone?: string): BindingPayload {
   return toBinding({
     id: 'daily',
@@ -52,6 +57,7 @@ function dailyBinding(timezone?: string): BindingPayload {
   })
 }
 
+// 包含台账绑定与派生槽绑定的示例大屏节点
 const NODE: DashboardNodeView = {
   id: 'n1',
   parentId: null,
@@ -84,11 +90,17 @@ let latestFailure = false
 let latestStatus = 503
 let latestTimestamp: string | null = null
 
+/**
+ * 挂载带台账装配的大屏测试宿主。
+ * @param hasDatasetAccess 是否允许访问台账数据
+ * @param initialNode 初始测试节点
+ */
 function mountDashboard(hasDatasetAccess = true, initialNode = NODE) {
   const nodes = ref([initialNode])
   const scope = ref('d1')
   let source: RuntimeDataSource | null = null
   const child = defineComponent({
+    /** 读取并渲染模块计算值。 */
     setup() {
       const runtime = useRuntimeData()
       source = runtime
@@ -106,6 +118,7 @@ function mountDashboard(hasDatasetAccess = true, initialNode = NODE) {
     },
   })
   const host = defineComponent({
+    /** 装配大屏取数源并渲染子组件。 */
     setup() {
       const values = useDashboardValues(
         () => nodes.value,
@@ -177,7 +190,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** 验证大屏级台账标量与当日绑定的装配行为。 */
 describe('台账标量的屏级装配', () => {
+  /** 验证当日绑定跨零点清空昨日值而普通绑定保留旧值。 */
   it('当日绑定跨上海零点清空昨日累计，同列普通绑定仍保留最新值', async () => {
     vi.setSystemTime(new Date('2026-10-23T15:59:30Z'))
     latestTimestamp = '2026-10-23T15:55:00Z'
@@ -200,6 +215,7 @@ describe('台账标量的屏级装配', () => {
     expect(read(daily)).toMatchObject({ state: 'ok', value: 0 })
   })
 
+  /** 验证当日绑定按各自业务时区判断日期及无效时区报错。 */
   it('latest 尚是昨日时按各绑定的业务时区决定当日，无时区不读浏览器设置', async () => {
     vi.setSystemTime(new Date('2026-10-23T16:01:00Z'))
     latestTimestamp = '2026-10-23T15:55:00Z'
@@ -226,6 +242,7 @@ describe('台账标量的屏级装配', () => {
     expect(read(shanghai)).toMatchObject({ state: 'ok', value: null })
   })
 
+  /** 验证台账公式列与派生槽经装配后可读取真实值。 */
   it('已保存的台账公式列经过序列装配后仍显示真实值，computed 输入也可读取', async () => {
     const { wrapper } = mountDashboard()
     await flushPromises()
@@ -241,6 +258,7 @@ describe('台账标量的屏级装配', () => {
     wrapper.unmount()
   })
 
+  /** 验证台账按表周期刷新并在卸载后停止请求。 */
   it('一次按表请求，分钟刷新可读到新值；卸载后停止请求', async () => {
     const { wrapper } = mountDashboard()
     await flushPromises()
@@ -254,6 +272,7 @@ describe('台账标量的屏级装配', () => {
     expect(requestMock).toHaveBeenCalledTimes(4)
   })
 
+  /** 验证刷新在途时不会误将旧值标记为陈旧。 */
   it('刷新在途时不拿新时钟判旧值过期，慢响应期间不闪陈旧角标', async () => {
     latestTimestamp = new Date(Date.now() - 601000).toISOString()
     const { read } = mountDashboard()
@@ -290,6 +309,7 @@ describe('台账标量的屏级装配', () => {
     expect(read()).not.toHaveProperty('isStale')
   })
 
+  /** 验证刷新失败保留陈旧值且恢复成功后清除陈旧标记。 */
   it('刷新失败保留最后值并标陈旧，恢复成功才撤掉标记', async () => {
     const { read } = mountDashboard()
     await flushPromises()
@@ -310,6 +330,7 @@ describe('台账标量的屏级装配', () => {
     expect(read()).not.toHaveProperty('isStale')
   })
 
+  /** 验证数据时间长期不推进时会标记为陈旧。 */
   it('latest 请求成功但桶时间一直不前进时，超过应到的下一桶后标陈旧', async () => {
     latestTimestamp = new Date(Date.now() - 300000).toISOString()
     const { read } = mountDashboard()
@@ -323,6 +344,7 @@ describe('台账标量的屏级装配', () => {
     })
   })
 
+  /** 验证首轮取数失败返回明确错误信息。 */
   it('首轮失败显示具体原因，不拿零值冒充台账读数', async () => {
     latestFailure = true
     const { read } = mountDashboard()
@@ -333,6 +355,7 @@ describe('台账标量的屏级装配', () => {
     })
   })
 
+  /** 验证鉴权或资源缺失错误会清除旧值并返回错误状态。 */
   it.each([401, 403, 404])(
     '刷新得到 %s 后清除旧值，不以陈旧缓存继续展示',
     async (status) => {
@@ -348,6 +371,7 @@ describe('台账标量的屏级装配', () => {
     },
   )
 
+  /** 验证无台账权限的公开屏返回提示且不发起请求。 */
   it('匿名公开屏明确提示且不调用台账 API', async () => {
     const { read } = mountDashboard(false)
     await flushPromises()
@@ -359,6 +383,7 @@ describe('台账标量的屏级装配', () => {
     expect(requestMock).not.toHaveBeenCalled()
   })
 
+  /** 验证页面隐藏暂停刷新并在恢复前台时立即拉取。 */
   it('隐藏时暂停，回到前台立即重新读取', async () => {
     mountDashboard()
     await flushPromises()
@@ -373,6 +398,7 @@ describe('台账标量的屏级装配', () => {
     expect(requestMock).toHaveBeenCalledTimes(4)
   })
 
+  /** 验证切换大屏会中止在途请求并忽略过期响应。 */
   it('切屏作废在途请求，旧屏晚返回也不能覆盖新屏读数', async () => {
     let resolveOld: ((value: unknown) => void) | undefined
     requestMock.mockImplementationOnce(
@@ -394,11 +420,14 @@ describe('台账标量的屏级装配', () => {
   })
 })
 
+/** 验证孪生子编辑器的台账数据装配。 */
 describe('孪生子编辑器的台账装配', () => {
+  /** 验证 2D 子编辑器读取台账列并在卸载时中止请求。 */
   it('2D 子编辑器读取同一真实列，卸载时终止读取', async () => {
     let live: ReturnType<typeof useTwin2dLiveValues> | null = null
     const wrapper = mount(
       defineComponent({
+        /** 初始化 2D 子编辑器实时值状态。 */
         setup() {
           live = useTwin2dLiveValues(
             () => 'd1',
@@ -410,6 +439,7 @@ describe('孪生子编辑器的台账装配', () => {
     )
     mounted.push(wrapper)
     await flushPromises()
+    /** 读取当前示例台账绑定值。 */
     const read = () => live?.readBinding()(DATASET_BINDING, {})
     expect(read()).toMatchObject({
       state: 'ok',
@@ -423,6 +453,7 @@ describe('孪生子编辑器的台账装配', () => {
     expect(requestMock).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证 3D 子编辑器绑定数据过期后移除旧值并报错。 */
   it('3D 子编辑器绑定公式列，数据过期后移除旧值并明确报错', async () => {
     let live: ReturnType<typeof useTwinLiveValues> | null = null
     const bound = { ...DATASET_BINDING, fieldKey: 'panelValues[0].value' }
@@ -431,6 +462,7 @@ describe('孪生子编辑器的台账装配', () => {
     })
     const wrapper = mount(
       defineComponent({
+        /** 初始化 3D 子编辑器实时值状态。 */
         setup() {
           live = useTwinLiveValues(
             () => 'd1',
@@ -443,7 +475,9 @@ describe('孪生子编辑器的台账装配', () => {
     )
     mounted.push(wrapper)
     await flushPromises()
+    /** 获取当前场景值快照。 */
     const values = () => live?.scene.value
+    /** 读取目标台账绑定值。 */
     const read = () => live?.readBinding()(bound, {})
     expect(values()?.panels).toEqual({ 'p1::heat': { value: 5.8059097391 } })
     latestFailure = true

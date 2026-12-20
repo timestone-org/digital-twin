@@ -33,11 +33,10 @@ from llmcore.rerank import RerankScore
 
 pytestmark = pytest.mark.requires_postgres
 
-BASES = f"{API_PREFIX}/knowledge-bases"
-DOCS = f"{API_PREFIX}/documents"
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库接口前缀
+DOCS = f"{API_PREFIX}/documents"  # 文档接口前缀
 
-# ⚠ 两节都要比切块下限长：太短的两节会被合成一块（那是刻意的，见
-# `chunking/structural.py`），于是这一摞验「多块」的用例会全部退化成一块
+# 用于多块切分测试的示例手册正文
 BODY = (
     "# 冷却水\n"
     "出口温度不得高于 65 ℃。运行中每班巡检一次进出口压差，"
@@ -53,11 +52,7 @@ BODY = (
 
 @dataclass(frozen=True)
 class FakeEmbedder(CertifiedTestEmbedder):
-    """按正文长度造一条稳定的假向量。
-
-    ⚠ 宽度必须**真的**等于库上那一列：列是 `vector(N)`，宽度对不上时写入
-    直接被拒——而假件里随手写个 4 维是最容易漏的一处。
-    """
+    """按输入文本长度生成确定性假向量的嵌入桩。"""
 
     dimensions: int
     id: str = "fake"
@@ -66,6 +61,7 @@ class FakeEmbedder(CertifiedTestEmbedder):
     can_embed: bool = True
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """为输入文本生成指定维数的确定性向量。Args: texts。"""
         made: list[list[float]] = []
         for one in texts:
             head = [float(len(one) % 7), 1.0, 0.5, float(len(one) % 3)]
@@ -80,15 +76,18 @@ class FakeSource:
     kind: str = UPLOAD_KIND
 
     def config_schema(self) -> dict[str, object]:
+        """返回空的来源配置 schema。"""
         return {}
 
     async def discover(
         self, config: dict[str, object], cursor: str | None
     ) -> object:
+        """占位发现接口，测试中不支持调用。Args: config, cursor。"""
         del config, cursor
         raise NotImplementedError
 
     async def fetch(self, config: dict[str, object], ref: str) -> RawItem:
+        """返回固定的示例手册原始内容。Args: config, ref。"""
         del config, ref
         return RawItem(
             filename="手册.md",
@@ -98,6 +97,7 @@ class FakeSource:
 
 
 def ingest_deps(embedder: FakeEmbedder) -> IngestDeps:
+    """构造测试用文档摄取依赖集合。Args: embedder。"""
     return IngestDeps(
         sources=(FakeSource(),),  # pyright: ignore[reportArgumentType]
         embedder=embedder,  # pyright: ignore[reportArgumentType]
@@ -109,7 +109,7 @@ def ingest_deps(embedder: FakeEmbedder) -> IngestDeps:
 
 
 async def seeded(sessions: object) -> tuple[uuid.UUID, uuid.UUID]:
-    """建库、建来源、登记一份 pending 文档，自己一个事务。"""
+    """创建知识库、来源并登记待摄取文档。Args: sessions。"""
     document_id = uuid.uuid4()
     async with sessions() as session:  # pyright: ignore[reportCallIssue]
         base = await crud.knowledge_base.insert_base(
@@ -145,6 +145,7 @@ async def seeded(sessions: object) -> tuple[uuid.UUID, uuid.UUID]:
 
 
 async def _base(client: httpx.AsyncClient, strategy: str = "hybrid") -> str:
+    """创建知识库并返回其标识。Args: client, strategy。"""
     response = await client.post(
         BASES, json={"name": "手册库", "retrieval_strategy": strategy}
     )
@@ -152,6 +153,7 @@ async def _base(client: httpx.AsyncClient, strategy: str = "hybrid") -> str:
 
 
 async def _uploaded(client: httpx.AsyncClient, base_id: str) -> str:
+    """申请上传凭证并登记示例文档。Args: client, base_id。"""
     ticket = await client.post(
         f"{DOCS}:upload-ticket",
         params={"base_id": base_id},
@@ -169,7 +171,7 @@ async def _uploaded(client: httpx.AsyncClient, base_id: str) -> str:
 async def test_searching_a_base_with_no_documents_is_empty_not_an_error(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """空库检索得到空表——这与「检索不了」是两件事，后者回 409。"""
+    """验证空知识库检索返回空结果列表。Args: db_client。"""
     base_id = await _base(db_client)
     response = await db_client.post(
         f"{BASES}/{base_id}:search", json={"query": "出口温度"}
@@ -181,8 +183,7 @@ async def test_searching_a_base_with_no_documents_is_empty_not_an_error(
 async def test_hybrid_says_it_only_ran_the_keyword_lane(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 没接嵌入档时**退成只走关键词并把这件事写进 note**。这不是悄悄退化：
-    悄悄退化指的是不告诉任何人，而这里说了——关键词那一路本来就不需要嵌入。"""
+    """验证未配置嵌入时混合检索说明仅执行关键词通道。Args: db_client。"""
     base_id = await _base(db_client)
     response = await db_client.post(
         f"{BASES}/{base_id}:search", json={"query": "出口温度"}
@@ -195,8 +196,7 @@ async def test_hybrid_says_it_only_ran_the_keyword_lane(
 async def test_naive_refuses_instead_of_returning_nothing(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 单向量那一路没了嵌入就真的做不了。回空表的话，调用方会把它读成
-    「查过了，没有」然后接着往下走。"""
+    """验证未配置嵌入时纯向量检索返回冲突错误。Args: db_client。"""
     base_id = await _base(db_client, "naive")
     response = await db_client.post(
         f"{BASES}/{base_id}:search", json={"query": "出口温度"}
@@ -208,7 +208,7 @@ async def test_naive_refuses_instead_of_returning_nothing(
 async def test_an_unknown_strategy_is_refused(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 退回默认的表现是「点名的策略一直没生效」，而界面上看着一切正常。"""
+    """验证未知检索策略被拒绝。Args: db_client。"""
     base_id = await _base(db_client)
     response = await db_client.post(
         f"{BASES}/{base_id}:search",
@@ -221,6 +221,7 @@ async def test_an_unknown_strategy_is_refused(
 async def test_searching_a_missing_base_is_404(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证检索不存在的知识库返回 404。Args: db_client。"""
     response = await db_client.post(
         f"{BASES}/{uuid.uuid4()}:search", json={"query": "甲"}
     )
@@ -230,6 +231,7 @@ async def test_searching_a_missing_base_is_404(
 async def test_an_empty_query_is_refused(
     db_client: httpx.AsyncClient,
 ) -> None:
+    """验证空检索词被拒绝。Args: db_client。"""
     base_id = await _base(db_client)
     response = await db_client.post(
         f"{BASES}/{base_id}:search", json={"query": ""}
@@ -238,7 +240,7 @@ async def test_an_empty_query_is_refused(
 
 
 async def test_the_limit_has_a_ceiling(db_client: httpx.AsyncClient) -> None:
-    """⚠ 分页无上限就是一次 OOM（api-contract §5）。"""
+    """验证检索数量上限校验。Args: db_client。"""
     base_id = await _base(db_client)
     response = await db_client.post(
         f"{BASES}/{base_id}:search",
@@ -250,8 +252,7 @@ async def test_the_limit_has_a_ceiling(db_client: httpx.AsyncClient) -> None:
 async def test_a_registered_document_is_not_searchable_until_ingested(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """刚登记的文档还在 pending：块还没落库，检索当然找不到它。
-    这条钉的是「摄取是异步的」这件事对检索侧的可见后果。"""
+    """验证仅登记未摄取的文档不可检索。Args: db_client。"""
     base_id = await _base(db_client)
     await _uploaded(db_client, base_id)
     response = await db_client.post(
@@ -263,10 +264,9 @@ async def test_a_registered_document_is_not_searchable_until_ingested(
 async def test_an_ingested_document_comes_back_with_its_citation(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """整条链走通：摄取 → 检索 → 召回带着**指得到块**的出处。
+    """验证摄取后的文档检索返回分块级出处信息。
 
-    ⚠ 引用指到块不指到文档：指到文档的话，用户拿到的是「答案在这份 200 页的
-    手册里」，而那等于没给出处。
+    Args: db_sessions, db_dimensions。
     """
     base_id, document_id = await seeded(db_sessions)
     embedder = FakeEmbedder(dimensions=db_dimensions)
@@ -308,6 +308,7 @@ class FakeReranker:
     async def rerank(
         self, query: str, documents: Sequence[str], *, top_n: int
     ) -> list[RerankScore]:
+        """按逆序打分并返回重排结果。Args: query, documents, top_n。"""
         del query, top_n
         self.batch = len(documents)
         return [
@@ -319,8 +320,10 @@ class FakeReranker:
 async def test_the_rerank_lane_decides_the_final_order(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 接了重排就**多召一批再排**：只召 limit 条的话，重排能做的只有把
-    这几条换个顺序，而它真正的价值是把排在 limit 之外的那一条捞上来。"""
+    """验证启用重排时最终顺序由重排通道决定。
+
+    Args: db_sessions, db_dimensions。
+    """
     base_id, document_id = await seeded(db_sessions)
     embedder = FakeEmbedder(dimensions=db_dimensions)
     await ingest(
@@ -342,8 +345,10 @@ async def test_the_rerank_lane_decides_the_final_order(
 async def test_the_rerank_lane_gets_a_wider_batch_than_what_is_asked_for(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 只送 limit 条的话，重排能做的只有把这几条换个顺序，
-    而它真正的价值是把排在 limit 之外、其实最相关的那一条捞上来。"""
+    """验证重排通道接收的候选数大于请求返回数。
+
+    Args: db_sessions, db_dimensions。
+    """
     base_id, document_id = await seeded(db_sessions)
     embedder = FakeEmbedder(dimensions=db_dimensions)
     await ingest(
@@ -385,7 +390,7 @@ async def _searched(
 async def test_ask_refuses_a_strategy_that_only_retrieves(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 回一个空答案的话，用户会以为库里没有，然后不再找了。"""
+    """验证仅检索策略调用问答接口时返回冲突。Args: db_client。"""
     base_id = await _base(db_client)
     response = await db_client.post(
         f"{BASES}/{base_id}:ask", json={"question": "出口温度多少"}
@@ -398,7 +403,7 @@ async def test_ask_refuses_a_strategy_that_only_retrieves(
 async def test_ask_with_agentic_reports_the_missing_model(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 没接对话档时 agentic **如实不可用**，不悄悄退化成 hybrid。"""
+    """验证未配置对话模型时问答策略如实报错。Args: db_client。"""
     base_id = await _base(db_client, "agentic")
     response = await db_client.post(
         f"{BASES}/{base_id}:ask", json={"question": "出口温度多少"}
@@ -411,8 +416,7 @@ async def test_ask_with_agentic_reports_the_missing_model(
 async def test_capabilities_lists_agentic_as_installed_but_not_ready(
     db_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 「装了哪些」与「此刻能用哪些」分开报：合成一份的话，界面上要么把
-    一路点不动的策略摆出来，要么把一路装了的策略藏起来。"""
+    """验证能力接口区分已安装策略与就绪策略。Args: db_client。"""
     response = await db_client.get(f"{API_PREFIX}/capabilities")
     body = response.json()["data"]
     assert "agentic" in body["strategies"]
@@ -431,6 +435,7 @@ class DownEmbedder(CertifiedTestEmbedder):
     can_embed: bool = True
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """模拟嵌入端点不可用异常。Args: texts。"""
         del texts
         raise ModelUnavailable("连不上嵌入端点")
 
@@ -438,8 +443,10 @@ class DownEmbedder(CertifiedTestEmbedder):
 async def test_hybrid_falls_back_to_keywords_when_the_embedder_is_down(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """⚠ 嵌入端点一时连不上，关键词那一路照样查得到：为它把整次检索判成
-    500 是真损失。退化要写进 note，不悄悄退化。"""
+    """验证嵌入端点不可用时混合检索回退关键词并标注说明。
+
+    Args: db_sessions, db_dimensions。
+    """
     base_id, document_id = await seeded(db_sessions)
     await ingest(
         db_sessions,  # pyright: ignore[reportArgumentType]

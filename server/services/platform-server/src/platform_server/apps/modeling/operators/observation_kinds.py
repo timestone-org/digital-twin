@@ -2,8 +2,8 @@
 
 from platform_server.apps.modeling.protocols import ObservationKind
 
-SPLITS = frozenset({"split_dataset", "split_samples"})
-TIME_SOURCES = frozenset(
+SPLITS = frozenset({"split_dataset", "split_samples"})  # 数据切分算子
+TIME_SOURCES = frozenset(  # 带时间轴的数据源与特征算子
     {
         "ledger_source",
         "bdm_source",
@@ -12,7 +12,7 @@ TIME_SOURCES = frozenset(
         "rolling_feature",
     }
 )
-POSTPROCESSORS = frozenset(
+POSTPROCESSORS = frozenset(  # 预测后处理算子
     {
         "clamp_prediction",
         "replace_prediction",
@@ -20,10 +20,12 @@ POSTPROCESSORS = frozenset(
         "hvac_compliance_zero",
     }
 )
-REGRESSORS = frozenset(
+REGRESSORS = frozenset(  # 回归模型算子
     {"linear_regression", "tree_regressor", "regression_model"}
 )
+# 分类模型算子
 CLASSIFIERS = frozenset({"logistic_regression", "classification_model"})
+# 回归评估算子
 REGRESSION_EVALUATORS = frozenset({"regression_metrics", "residual_analysis"})
 
 

@@ -1,8 +1,4 @@
-"""嵌入那一路的配置回落与形状核对（ADR-0030 决策五）。
-
-守的是两件在运行期不会亮红灯的事：回落链写漏一格会让「改了配置没生效」，
-而端点换了模型悄悄改了维数只表现为「召回忽然变差了」。
-"""
+"""验证嵌入模型适配器的配置回落、鉴权校验与输出维度校验契约。"""
 
 from dataclasses import dataclass
 
@@ -16,12 +12,12 @@ from llmcore.openai_embedding import (
     OpenAiCompatEmbeddingAdapter,
 )
 
-PLACEHOLDER = "placeholder"
-KEY = SecretStr("chat-key")
+PLACEHOLDER = "placeholder"  # 测试用配置占位值
+KEY = SecretStr("chat-key")  # 测试用对话端点密钥
 
 
 def _settings(**overrides: object) -> Settings:
-    """一份只连占位值的配置，模型与嵌入那几项由调用方指定。
+    """构造带占位默认值的测试配置。
 
     Args: overrides。
     """
@@ -44,20 +40,30 @@ def _settings(**overrides: object) -> Settings:
 
 @dataclass
 class FakeData:
+    """模拟单条嵌入向量响应项。"""
+
     embedding: list[float]
     index: int = 0
 
 
 @dataclass
 class FakeAnswer:
+    """模拟嵌入接口响应体。"""
+
     data: list[FakeData]
 
 
 @dataclass
 class FakeEmbeddings:
+    """模拟客户端嵌入子接口。"""
+
     answer: FakeAnswer
 
     async def create(self, *, model: str, input: list[str]) -> FakeAnswer:
+        """返回预设的嵌入向量响应。
+
+        Args: model, input。
+        """
         assert model
         assert input
         return self.answer
@@ -65,16 +71,18 @@ class FakeEmbeddings:
 
 @dataclass
 class FakeClient:
+    """模拟兼容 OpenAI 的嵌入客户端。"""
+
     embeddings: FakeEmbeddings
 
 
 def test_no_model_name_means_this_route_is_not_wired() -> None:
-    """嵌入模型名没有兜底：拿对话模型名去打 embeddings 端点必然失败。"""
+    """验证未配置嵌入模型名时不构建嵌入适配器。"""
     assert build_openai_embedding(AdapterDeps(settings=_settings())) is None
 
 
 def test_the_endpoint_falls_back_to_the_chat_one() -> None:
-    """回落链要逐格写全，写漏一格的表现是「改了配置没生效」。"""
+    """验证嵌入端点默认回落复用对话端点的密钥与配置。"""
     endpoint = _settings(embedding_model="embed-1").embedding_endpoint()
     assert endpoint is not None
     assert endpoint.api_key is KEY
@@ -82,7 +90,7 @@ def test_the_endpoint_falls_back_to_the_chat_one() -> None:
 
 
 def test_its_own_endpoint_keeps_its_own_timeout() -> None:
-    """嵌入的延迟与对话不同，共用一格意味着总有一档被将就。"""
+    """验证嵌入端点使用独立的超时配置。"""
     endpoint = _settings(
         embedding_model="embed-1", embedding_timeout_s=7.0
     ).embedding_endpoint()
@@ -91,7 +99,7 @@ def test_its_own_endpoint_keeps_its_own_timeout() -> None:
 
 
 def test_another_vendors_endpoint_must_bring_its_own_key() -> None:
-    """不拦的话每次 remember 都撞 401，而降级会把它吞成「暂时检索不到」。"""
+    """验证切换为其他端点地址时必须显式提供独立密钥。"""
     with pytest.raises(ValueError, match="ASSISTANT_EMBEDDING_API_KEY"):
         _settings(
             embedding_model="embed-1",
@@ -100,7 +108,7 @@ def test_another_vendors_endpoint_must_bring_its_own_key() -> None:
 
 
 def test_the_same_endpoint_needs_no_second_key() -> None:
-    """两档同一家是最常见的形态，不该给它添一格必填。"""
+    """验证与对话端点同地址时无需重复配置密钥。"""
     settings = _settings(
         embedding_model="embed-1",
         embedding_base_url=_settings().model_base_url,
@@ -109,7 +117,7 @@ def test_the_same_endpoint_needs_no_second_key() -> None:
 
 
 async def test_a_changed_dimension_is_refused_instead_of_stored() -> None:
-    """换了模型而维数变了，旧条目与新条目算不出有意义的余弦——而没有一处会报错。"""
+    """验证返回向量维度与期望不符时拒绝并返回错误。"""
     adapter = OpenAiCompatEmbeddingAdapter(
         client=FakeClient(
             embeddings=FakeEmbeddings(
@@ -124,7 +132,7 @@ async def test_a_changed_dimension_is_refused_instead_of_stored() -> None:
 
 
 async def test_a_matching_dimension_passes_through() -> None:
-    """维数对得上就原样交出去，顺序与入参一一对应。"""
+    """验证向量维度匹配时按顺序原样返回。"""
     adapter = OpenAiCompatEmbeddingAdapter(
         client=FakeClient(
             embeddings=FakeEmbeddings(

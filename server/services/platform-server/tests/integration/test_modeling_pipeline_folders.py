@@ -8,15 +8,16 @@ import pytest
 from integration.modeling_helpers import PIPELINES, create_pipeline, data_of
 
 pytestmark = pytest.mark.requires_postgres
-FOLDERS = "/api/v1/platform/modeling-pipeline-folders"
-MOVE = f"{PIPELINES}:move"
-MISSING_ID = "00000000-0000-4000-8000-000000000001"
+FOLDERS = "/api/v1/platform/modeling-pipeline-folders"  # 文件夹接口路径
+MOVE = f"{PIPELINES}:move"  # 工作流批量移动接口路径
+MISSING_ID = "00000000-0000-4000-8000-000000000001"  # 不存在的资源标识
 type SignHeaders = Callable[[tuple[str, ...]], dict[str, str]]
 
 
 async def _folder(
     client: httpx.AsyncClient, name: str, parent_id: str | None = None
 ) -> str:
+    """创建工作流文件夹并返回其标识。Args: client, name, parent_id。"""
     response = await client.post(
         FOLDERS, json={"name": name, "parent_id": parent_id}
     )
@@ -29,6 +30,7 @@ async def _folder(
 async def test_folder_filters_search_counts_and_move_before_pagination(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证文件夹筛选、检索、计数与移动先于分页生效。Args: app_client。"""
     root = await _folder(app_client, "空调预测")
     child = await _folder(app_client, "单机停机", root)
     outside = (await create_pipeline(app_client, "outside"))["id"]
@@ -66,6 +68,7 @@ async def test_folder_filters_search_counts_and_move_before_pagination(
 async def test_move_is_atomic_and_folder_deletion_is_empty_only(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证批量移动具有原子性且仅空文件夹允许删除。Args: app_client。"""
     parent = await _folder(app_client, "项目")
     child = await _folder(app_client, "子文件夹", parent)
     workflow = (await create_pipeline(app_client, "protect-workflow"))["id"]
@@ -103,6 +106,7 @@ async def test_move_is_atomic_and_folder_deletion_is_empty_only(
 async def test_names_are_unique_per_parent_and_only_managers_can_write(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证同级目录重名校验及仅管理员可写权限。Args: app_client, sign。"""
     viewer = sign(("modeling:view",))
     assert (await app_client.get(FOLDERS, headers=viewer)).status_code == 200
     assert (
@@ -140,6 +144,10 @@ async def test_names_are_unique_per_parent_and_only_managers_can_write(
 async def test_create_is_replayed_for_the_same_manager_and_idempotency_key(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证创建文件夹支持同用户同幂等键回放并拒绝冲突载荷。
+
+    Args: app_client, sign。
+    """
     headers = sign(("modeling:manage",))
     headers["Idempotency-Key"] = "folder-create-test"
     payload = {"name": "支持幂等"}

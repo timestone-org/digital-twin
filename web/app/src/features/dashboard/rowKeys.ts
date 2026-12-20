@@ -1,15 +1,9 @@
-/**
- * @fileoverview 一列「落库里没有 id」的行的本地稳定 key。
- *
- * ⚠ 拿行内容当 key 会在改字的那一刻整行重挂、输入框当场丢焦点——联动的互斥组
- * （`{value, targets}`）与跳转路由（`{value, target}`）都是这种行。
- * ⚠ 删中间一行必须连着把它那把 uid 也删掉：只靠按长度补齐的话，尾部会被截掉，
- * 余下各行拿到的是前一行的 key，本地状态整体错位。
- */
+/** @fileoverview 为无持久 ID 的列表行维护本地稳定键。 */
 import { ref, watch, type Ref } from 'vue'
 
 import { newClientUuid } from '@/api/idempotency'
 
+/** 本地稳定行键集合及增删交换操作。 */
 export interface RowKeys {
   /** 与行等长的一串本地 uid，`v-for` 的 key 取它。 */
   keys: Ref<string[]>

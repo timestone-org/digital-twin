@@ -1,15 +1,11 @@
-/**
- * @fileoverview 大纲行、段头与夹头的「⋯」菜单项。纯函数，值即动作名，
- * 「移入某夹」带 `folder-into:` 前缀 + 夹 id。
- */
+/** @fileoverview 大纲行、分组头与文件夹头的菜单项及语义动作定义。 */
 import type { DtMenuItem } from '@dt/contracts'
 
 import type { TwinEntityKind } from './types'
 
-/** 行菜单里「移入某夹」的值前缀，后接夹 id。 */
-export const ROW_MENU_INTO_PREFIX = 'folder-into:'
+export const ROW_MENU_INTO_PREFIX = 'folder-into:' // 移入文件夹菜单值前缀
 
-/** 大纲行抛给上层的语义动作，行组件把菜单值与行内键都归到这一个口。 */
+/** 大纲行向外部派发的语义动作联合类型。 */
 export type OutlineRowAction =
   | { type: 'select' }
   | { type: 'toggle-visible' }
@@ -22,19 +18,22 @@ export type OutlineRowAction =
   | { type: 'folder-out' }
   | { type: 'folder-new' }
 
-/** 行菜单的输入。 */
+/** 生成大纲行菜单所需的上下文状态。 */
 export interface OutlineRowMenuContext {
-  /** 搜索态：上移/下移禁用（重排会改文档序，搜索视图里看不出挪去了哪）。 */
+  /** 是否处于搜索态。 */
   searching: boolean
   canMoveUp: boolean
   canMoveDown: boolean
-  /** 同段全部夹；行已在的那个夹不再生成「移入」项。 */
+  /** 同分组内的可选文件夹列表。 */
   folders: readonly { id: string; label: string }[]
-  /** 行当前所在夹；null = 散行。 */
+  /** 行当前所属文件夹标识；未归属时为空值。 */
   folderId: string | null
 }
 
-/** 大纲行的「⋯」菜单。 */
+/**
+ * 生成大纲行操作菜单项列表。
+ * @param context 当前行的菜单上下文
+ */
 export function outlineRowMenu(context: OutlineRowMenuContext): DtMenuItem[] {
   const suffix = context.searching ? '（搜索中不能重排）' : ''
   const items: DtMenuItem[] = [
@@ -72,7 +71,11 @@ export function outlineRowMenu(context: OutlineRowMenuContext): DtMenuItem[] {
   return items
 }
 
-/** 段头的「⋯」菜单；parts 段把新增与批量建也并进来。 */
+/**
+ * 生成大纲实体分组头操作菜单项列表。
+ * @param kind 实体类别
+ * @param title 分组显示标题
+ */
 export function outlineSectionMenu(
   kind: TwinEntityKind,
   title: string,
@@ -86,7 +89,7 @@ export function outlineSectionMenu(
   return items
 }
 
-/** 夹头的「⋯」菜单。删夹不删成员，文案里写明。 */
+// 文件夹头操作菜单项
 export const OUTLINE_FOLDER_MENU: readonly DtMenuItem[] = [
   { value: 'rename', label: '重命名', icon: 'pencil' },
   {

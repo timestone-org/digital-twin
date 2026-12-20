@@ -1,28 +1,31 @@
-/**
- * @fileoverview 配置对象上的按路径读写，供属性面板的对象 / 数组字段递归下去。
- * ⚠ 写是**不可变**的：沿路径逐层复制，其余引用原样保留。就地改的话，撤销栈里
- * 那些快照与当前值是同一个对象，撤销会「回到自己」而不报错。
- */
+/** @fileoverview 配置对象的按路径只读与不可变写入工具，供嵌套表单控件使用。 */
 
 import type { ConfigField } from '@dt/contracts'
 
-/** 一条配置路径，字符串是对象键、数字是数组下标。 */
+/** 配置访问路径，字符串表示对象键，数字表示数组下标。 */
 export type ConfigPath = readonly (string | number)[]
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param value 待检查的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** ⚠ 要的是 `unknown[]` 而不是 `Array.isArray` 收窄出来的 `any[]`：
- *  后者一展开，数组里装的是什么就再也没人检查了。 */
+/**
+ * 判断值是否为未知元素类型的只读数组。
+ * @param value 待检查的值
+ */
 function isUnknownArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value)
 }
 
 /**
- * 读取叶子值；提供字段声明时，缺省的父对象沿用清单中已有的属性。
- * @param root 配置对象
- * @param path 路径
+ * 按路径读取配置值，提供字段声明时缺省的中间父对象沿用声明默认值。
+ * @param root 配置根对象
+ * @param path 目标路径
+ * @param schema 顶层字段声明列表
  */
 export function readConfigAt(
   root: unknown,
@@ -52,12 +55,11 @@ export function readConfigAt(
 }
 
 /**
- * 沿路径写一个值，返回新的配置对象。
- * ⚠ 路上遇到类型对不上的中间层（该是对象却是字符串）一律**换成新容器**，
- * 不是静默放弃：放弃的话用户改了一个字段却什么都没发生。
- * @param root 配置对象
- * @param path 路径，空路径即整体替换
- * @param value 新值
+ * 沿指定路径不可变地写入新值并返回新配置对象。
+ * @param root 配置根对象
+ * @param path 目标路径，空路径表示整体替换
+ * @param value 待写入的新值
+ * @param fields 当前层级字段声明列表
  */
 export function writeConfigAt(
   root: Record<string, unknown>,
@@ -73,7 +75,14 @@ export function writeConfigAt(
   return isRecord(next) ? next : root
 }
 
-/** 往一个容器的某一段里写；容器不对就新建一个。 */
+/**
+ * 不可变地更新容器中的指定键或下标，容器类型不匹配时新建对应容器。
+ * @param container 当前容器值
+ * @param segment 当前路径段
+ * @param rest 剩余路径段
+ * @param value 待写入的新值
+ * @param fields 当前层级字段声明列表
+ */
 function writeInto(
   container: unknown,
   segment: string | number,
@@ -99,6 +108,13 @@ function writeInto(
   return record
 }
 
+/**
+ * 沿剩余路径递归写入新值，路径耗尽时直接返回新值。
+ * @param current 当前节点值
+ * @param rest 剩余路径段
+ * @param value 待写入的新值
+ * @param fields 当前层级字段声明列表
+ */
 function descend(
   current: unknown,
   rest: ConfigPath,

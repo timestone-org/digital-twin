@@ -44,8 +44,8 @@ const emit = defineEmits<{
   insert: [expression: string]
 }>()
 
-const PAGE_SIZE = 50
-const SEARCH_THRESHOLD = 10
+const PAGE_SIZE = 50 // 指标列表每批展示条数
+const SEARCH_THRESHOLD = 10 // 显示检索框的最小指标数
 const tables = ref<DatasetTableSummary[]>([])
 const error = ref('')
 const query = ref('')
@@ -89,15 +89,18 @@ onMounted(
 )
 onBeforeUnmount(() => catalog.cancel())
 
+/** 打开添加或编辑指标弹窗。 @param metric 待编辑指标，新建时为空 */
 function openForm(metric: ReportMetric | null): void {
   editingMetric.value = metric
   formOpen.value = true
 }
 
+/** 计算指标在正文与表达式中的引用次数。 @param metric 目标指标 */
 function usageOf(metric: ReportMetric): number {
   return metricUsageCount(metric.name, props.modelValue, props.document)
 }
 
+/** 移除指定指标并在被引用时请求确认。 @param metric 待移除指标 */
 async function remove(metric: ReportMetric): Promise<void> {
   const count = usageOf(metric)
   if (count > 0) {
@@ -114,6 +117,7 @@ async function remove(metric: ReportMetric): Promise<void> {
   )
 }
 
+/** 获取指标数据来源的展示名称。 @param metric 目标指标 */
 function sourceName(metric: ReportMetric): string {
   const collect = props.collectSources.find(
     (source) => `collect:${source.code}` === metric.table,
@@ -127,6 +131,7 @@ function sourceName(metric: ReportMetric): string {
   return table?.name ?? metric.table ?? '未配置来源'
 }
 
+/** 获取指标报告期偏移的展示文案。 @param metric 目标指标 */
 function periodLabel(metric: ReportMetric): string {
   const collect = props.collectSources.find(
     (source) => `collect:${source.code}` === metric.table,
@@ -145,6 +150,7 @@ function periodLabel(metric: ReportMetric): string {
   return `偏移 ${offset} 期`
 }
 
+/** 生成指标的摘要描述文本。 @param metric 目标指标 */
 function describe(metric: ReportMetric): string {
   if (metric.mode === 'expr') return metric.expr ?? '指标表达式'
   const label =

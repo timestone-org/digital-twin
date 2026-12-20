@@ -1,8 +1,4 @@
-"""算子注册表：进程内单例，登记即校验。
-
-⚠ 重名不许静默覆盖——参考实现是告警后覆盖，加算子时打错一个字符会悄悄顶掉
-别的算子而 CI 全绿（docs/MODELING_DESIGN.md §5.6）。
-"""
+"""提供算子类的进程内单例注册、检索、校验与实例化能力。"""
 
 import inspect
 
@@ -20,20 +16,18 @@ from platform_server.apps.modeling.operators.base import (
 
 
 class OperatorRegistryError(Exception):
-    """算子登记不合法。进程启动即抛，不留到运行期。"""
+    """算子注册元数据不合法异常。"""
 
 
 class OperatorRegistry:
-    """按 code 索引算子类。"""
+    """按算子编码维护与校验算子类注册表。"""
 
     def __init__(self) -> None:
+        """初始化空的算子注册表。"""
         self._classes: dict[str, type[OperatorBase]] = {}
 
     def register(self, operator: type[OperatorBase]) -> type[OperatorBase]:
-        """登记一个算子类，逐项校验元数据。
-
-        Args: operator。
-        """
+        """校验并登记算子类。Args: operator。"""
         _check(operator)
         if operator.CODE in self._classes:
             raise OperatorRegistryError(f"算子码重复：{operator.CODE}")
@@ -41,28 +35,22 @@ class OperatorRegistry:
         return operator
 
     def get(self, code: str) -> type[OperatorBase]:
-        """按 code 取算子类；不认识就抛。
-
-        Args: code。
-        """
+        """按编码获取已登记的算子类。Args: code。"""
         operator = self._classes.get(code)
         if operator is None:
             raise OperatorRegistryError(f"未知算子「{code}」")
         return operator
 
     def has(self, code: str) -> bool:
-        """认不认识这个 code。
-
-        Args: code。
-        """
+        """判断是否已登记指定编码的算子。Args: code。"""
         return code in self._classes
 
     def codes(self) -> tuple[str, ...]:
-        """全部算子码，按字典序。"""
+        """返回排序后的全部算子编码。"""
         return tuple(sorted(self._classes))
 
     def specs(self) -> list[OperatorSpec]:
-        """全部算子的完整描述，按分类与 code 排序。"""
+        """返回按分类与编码排序的全部算子描述。"""
         order = {name: index for index, name in enumerate(CATEGORIES)}
         classes = sorted(
             self._classes.values(),
@@ -73,10 +61,7 @@ class OperatorRegistry:
     def build(
         self, code: str, config: dict[str, object]
     ) -> tuple[OperatorBase, OperatorConfig]:
-        """按 code 与一份参数造一个算子实例。参数不合法由 pydantic 抛。
-
-        Args: code, config。
-        """
+        """按编码和配置字典实例化算子及校验后配置。Args: code, config。"""
         operator = self.get(code)
         parsed = operator.CONFIG_MODEL.model_validate(config)
         return operator(parsed), parsed
@@ -86,18 +71,12 @@ registry = OperatorRegistry()
 
 
 def register_operator(operator: type[OperatorBase]) -> type[OperatorBase]:
-    """登记进进程内单例注册表的装饰器。
-
-    Args: operator。
-    """
+    """将算子类登记到全局单例注册表。Args: operator。"""
     return registry.register(operator)
 
 
 def _check(operator: type[OperatorBase]) -> None:
-    """登记期的全部校验。这几项打错名字在运行期都是静默的。
-
-    Args: operator。
-    """
+    """校验算子类的元数据与契约声明。Args: operator。"""
     if not operator.CODE or not operator.NAME or not operator.ICON:
         raise OperatorRegistryError(f"{operator.__name__} 缺 CODE/NAME/ICON")
     if operator.CATEGORY not in CATEGORIES:
@@ -111,6 +90,7 @@ def _check(operator: type[OperatorBase]) -> None:
 
 
 def _check_ports(code: str, ports: tuple[PortSpec, ...], side: str) -> None:
+    """校验算子端口名唯一性及契约有效性。Args: code, ports, side。"""
     names = [port.name for port in ports]
     if len(names) != len(set(names)):
         raise OperatorRegistryError(f"{code} 的{side}端口名重复")
@@ -126,11 +106,7 @@ def _check_ports(code: str, ports: tuple[PortSpec, ...], side: str) -> None:
 
 
 def _check_serving_channel(operator: type[OperatorBase]) -> None:
-    """产模型的算子必须声明走哪条通道，不产模型的必须留空。
-
-    ⚠ 漏设在运行期是静默的：发布时会把一个根本没有可服务表示的版本标成可上线。
-    Args: operator。
-    """
+    """校验模型产出与可服务通道声明一致性。Args: operator。"""
     produces_model = any(
         port.contract == CONTRACT_MODEL for port in operator.OUTPUTS
     )
@@ -146,12 +122,7 @@ def _check_serving_channel(operator: type[OperatorBase]) -> None:
 
 
 def _check_runtime_attrs(operator: type[OperatorBase]) -> None:
-    """注入名单必须与 `bind_runtime` 的形参一一对上。
-
-    ⚠ 对不上时运行期不报错，只是那一项永远是基类默认值：时间特征按 UTC 算差
-    8 小时、拟合统计量按整帧算（测试集泄漏），两者都不报错。
-    Args: operator。
-    """
+    """校验运行时注入属性声明与绑定方法参数一致。Args: operator。"""
     parameters = inspect.signature(operator.bind_runtime).parameters
     declared = set(operator.RUNTIME_ATTRS)
     accepted = {name for name in parameters if name != "self"}

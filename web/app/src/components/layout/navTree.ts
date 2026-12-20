@@ -1,16 +1,14 @@
-/**
- * @fileoverview 导航树的判定：按权限收敛、当前路由高亮。
- * 与组件分开是为了让这几条判定能脱离挂载单测——两态侧栏共用同一份口径。
- */
+/** @fileoverview 导航树的权限过滤与当前路由激活判定工具。 */
 
 import { navPermissionCodes, type NavItem } from './navItems'
 
-/** 是否持有其中**任一**权限码。 */
+/** 判断当前用户是否持有指定权限码中的任一项。 */
 export type NavPermissionCheck = (codes: readonly string[]) => boolean
 
 /**
- * 单项可见性。**数组语义是「任一即可」**——按「全都要」判会让只持其中一个码的
- * 账号左栏整块空掉。口径必须与 router 守卫逐字一致。
+ * 判断单个导航项是否对当前权限集合可见。
+ * @param item 导航项定义
+ * @param hasAny 权限判定回调
  */
 function canSee(item: NavItem, hasAny: NavPermissionCheck): boolean {
   const codes = navPermissionCodes(item)
@@ -18,9 +16,9 @@ function canSee(item: NavItem, hasAny: NavPermissionCheck): boolean {
 }
 
 /**
- * 按权限收敛导航树；分组自身不带码，可见性由子项推导：一个都不剩才整组隐藏。
- * @param items 完整清单
- * @param hasAny 权限判定
+ * 按权限过滤导航树，隐藏没有可见子项的分组。
+ * @param items 导航项清单
+ * @param hasAny 权限判定回调
  */
 export function visibleNavItems(
   items: readonly NavItem[],
@@ -34,10 +32,9 @@ export function visibleNavItems(
 }
 
 /**
- * 当前路由是否落在这个目标上。'/' 只精确匹配，否则每一页都会把工作台点亮；
- * 其余按整段路径前缀匹配，/knowledgebase 不算落在 /knowledge 上。
- * @param currentPath 当前路由的 path
- * @param to 导航项目标，分组项没有
+ * 判断当前路径是否命中导航目标。
+ * @param currentPath 当前路由路径
+ * @param to 导航项目标路径
  */
 export function isPathActive(
   currentPath: string,
@@ -48,17 +45,19 @@ export function isPathActive(
   return currentPath === to || currentPath.startsWith(`${to}/`)
 }
 
-/** 分组是否含当前路由所在的子项。 */
+/**
+ * 判断分组是否包含当前路由命中的子项。
+ * @param currentPath 当前路由路径
+ * @param item 分组导航项
+ */
 export function isGroupActive(currentPath: string, item: NavItem): boolean {
   return activeChildKey(currentPath, item) !== null
 }
 
 /**
- * 分组里该点亮哪个子项：命中的里面目标最长的那一个；没有就是 null。
- * ⚠ 不能各按前缀判：知识库管理 /knowledge 是知识库对话 /knowledge/chat 的前缀，
- * 各判各的会让两个子项一起亮。
- * @param currentPath 当前路由的 path
- * @param item 分组项
+ * 获取分组下最匹配的激活子项标识。
+ * @param currentPath 当前路由路径
+ * @param item 分组导航项
  */
 export function activeChildKey(
   currentPath: string,
@@ -75,6 +74,10 @@ export function activeChildKey(
   return best?.key ?? null
 }
 
+/**
+ * 获取导航项目标路径的长度。
+ * @param item 导航项定义
+ */
 function targetLength(item: NavItem): number {
   return item.to?.length ?? 0
 }

@@ -1,11 +1,4 @@
-"""给消费方下发的目录：全部供应商（密钥就地解开）+ 全部用途分配 + 内容摘要。
-
-⚠ 这一份**只走内部面**（服务级密钥），密钥明文只在集群网内走一跳。对外面那些
-端点一律只露尾巴。
-
-⚠ 解不开密钥的那一路（换过加密密钥）**整路不下发**并响亮记日志：下发一个空
-密钥等于让消费方每次调用撞 401，而那一档刻意不打开断路器。
-"""
+"""构建供消费方使用的模型供应商全量目录与内容摘要。"""
 
 import hashlib
 import json
@@ -24,12 +17,11 @@ from lib.logging import get_logger
 
 _logger = get_logger("platform.llm_providers.catalog")
 
-# 摘要留几位。只用来判「变没变」，不做对账
-VERSION_CHARS = 16
+VERSION_CHARS = 16  # 目录内容摘要截断长度
 
 
 class CatalogModelOut(BaseModel):
-    """目录里一个模型的线形。与 llmcore 的 `_ModelWire` 逐字段对齐。"""
+    """目录中单个模型的传输结构。"""
 
     model_config = ConfigDict(frozen=True)
 
@@ -41,19 +33,14 @@ class CatalogModelOut(BaseModel):
 
 
 class CatalogProviderOut(BaseModel):
-    """目录里一路供应商的线形。⚠ 带明文密钥，只走内部面。
-
-    ⚠ 字段集与 llmcore 的 `catalog_version` 逐格对齐：内容摘要两侧各算一遍，
-    少一格就永远算不出同一个值，而「变没变」于是判错。
-    """
+    """目录中单个供应商的内部传输结构。"""
 
     model_config = ConfigDict(frozen=True)
 
     id: str
     name: str
     kind: str
-    # 没有端点的那些形态是空串
-    base_url: str
+    base_url: str  # 无端点形态为空串
     api_key: str
     is_enabled: bool
     extra_body: dict[str, Any] | None
@@ -62,7 +49,7 @@ class CatalogProviderOut(BaseModel):
 
 
 class CatalogAssignmentOut(BaseModel):
-    """目录里一条用途分配的线形。"""
+    """目录中单条用途分配的传输结构。"""
 
     model_config = ConfigDict(frozen=True)
 
@@ -72,7 +59,7 @@ class CatalogAssignmentOut(BaseModel):
 
 
 class CatalogOut(BaseModel):
-    """内部接口的 `data` 段。"""
+    """全量模型供应商目录响应结构。"""
 
     model_config = ConfigDict(frozen=True)
 
@@ -88,10 +75,7 @@ class CatalogOut(BaseModel):
 async def build_catalog(
     session: AsyncSession, *, cipher: SecretCipher | None
 ) -> CatalogOut:
-    """装出此刻的全量目录。没配加密密钥时是空目录——消费方于是退回环境变量。
-
-    Args: session, cipher。
-    """
+    """构建当前全量供应商目录。Args: session, cipher。"""
     if cipher is None:
         return CatalogOut(version="")
     providers = [
@@ -120,13 +104,7 @@ async def build_catalog(
 def _provider_out(
     row: LlmProvider, cipher: SecretCipher
 ) -> CatalogProviderOut | None:
-    """一路摊成线形；密钥解不开就整路不下发。
-
-    ⚠ 靠登录的那些形态本来就没有密钥，那时**不是**「解不开」：整路照常下发，
-    能不能用由消费方那一侧的登录态回答。
-
-    Args: row, cipher。
-    """
+    """将供应商记录转换为目录条目，密钥无法解密时忽略。Args: row, cipher。"""
     api_key = ""
     if row.api_key_enc is not None:
         decrypted = cipher.decrypt(row.api_key_enc)
@@ -164,10 +142,7 @@ def _version(
     providers: list[CatalogProviderOut],
     assignments: list[CatalogAssignmentOut],
 ) -> str:
-    """内容摘要。⚠ 密钥**不进摘要**：它会进日志与响应。
-
-    Args: providers, assignments。
-    """
+    """计算目录内容摘要（不含密钥）。Args: providers, assignments。"""
     body = {
         "providers": [one.model_dump(exclude={"api_key"}) for one in providers],
         "assignments": [one.model_dump() for one in assignments],

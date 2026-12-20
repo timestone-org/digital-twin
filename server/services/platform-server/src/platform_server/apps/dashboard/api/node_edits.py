@@ -1,4 +1,4 @@
-"""版本化批量配置修改和调用者自己的回执查询。"""
+"""提供版本化批量节点配置修改、回执查询与大屏结构大纲接口。"""
 
 from typing import Annotated
 from uuid import UUID
@@ -43,6 +43,10 @@ def edit_identity(
     caller: EditDep,
     command: Annotated[UUID, Header(alias="Idempotency-Key")],
 ) -> EditIdentity:
+    """构建当前调用者的局部编辑幂等身份。
+
+    Args: dashboard_id, caller, command。
+    """
     return EditIdentity(dashboard_id, caller.user_id, command)
 
 
@@ -56,9 +60,9 @@ async def apply_node_edits(
     identity: Annotated[EditIdentity, Depends(edit_identity)],
     context: ContextDep,
 ) -> ApiResponse[EditReceiptOut]:
-    """支持 set_config 顶层合并与 patch_config 嵌套修补。
+    """按版本批量修改指定节点的配置与布局，支持幂等重放。
 
-    使用 UUID 幂等键，原参数重发返回首次事务回执。
+    Args: payload, session, identity, context。
     """
     return ok(await apply_edits(session, identity, payload, context.catalog))
 
@@ -70,7 +74,10 @@ async def apply_node_edits(
 async def read_edit_receipt(
     dashboard_id: UUID, command_id: UUID, session: SessionDep, caller: ViewDep
 ) -> ApiResponse[EditReceiptOut]:
-    """丢包后按原大屏和 UUID 键查询，404 表示暂未查到已提交回执。"""
+    """查询本账号指定大屏与幂等键对应的已提交编辑回执。
+
+    Args: dashboard_id, command_id, session, caller。
+    """
     return ok(
         await read_receipt(
             session, EditIdentity(dashboard_id, caller.user_id, command_id)
@@ -85,4 +92,8 @@ async def read_edit_receipt(
 async def read_node_outline(
     dashboard_id: UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[DashboardOutline]:
+    """获取大屏结构、版本与节点定位大纲（不含配置载荷）。
+
+    Args: dashboard_id, session, _viewer。
+    """
     return ok(await read_outline(session, dashboard_id))

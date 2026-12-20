@@ -1,4 +1,4 @@
-"""OPC UA 实时推送参数。"""
+"""提供 OPC UA 实时推送参数 HTTP 路由。"""
 
 from typing import Annotated
 
@@ -32,7 +32,10 @@ ManageDep = Annotated[CallerContext, Depends(require(PERM_MANAGE))]
 async def read_params(
     container: ContainerDep, _viewer: ViewDep
 ) -> ApiResponse[list[PublishParamOut]]:
-    """读取 OPC UA 推送参数与当前覆盖状态。"""
+    """读取 OPC UA 推送参数与当前覆盖状态。
+
+    Args: container, _viewer。
+    """
     return ok(await publish_params.read(container))
 
 
@@ -40,7 +43,10 @@ async def read_params(
 async def write_params(
     container: ContainerDep, caller: ManageDep, payload: PublishPatch
 ) -> ApiResponse[list[PublishParamOut]]:
-    """修改 OPC UA 推送参数，提交后立即作用于下一次推送。"""
+    """修改 OPC UA 推送参数。
+
+    Args: container, caller, payload。
+    """
     return ok(await publish_params.update(container, caller, payload))
 
 
@@ -48,5 +54,8 @@ async def write_params(
 async def reset_params(
     container: ContainerDep, caller: ManageDep
 ) -> ApiResponse[list[PublishParamOut]]:
-    """恢复 OPC UA 推送参数为部署环境默认值。"""
+    """恢复 OPC UA 推送参数为默认值。
+
+    Args: container, caller。
+    """
     return ok(await publish_params.update(container, caller, None))

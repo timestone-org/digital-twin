@@ -1,7 +1,4 @@
-/**
- * @fileoverview DtTag 的展示：六种语义色 × 两档高度，外加等宽字形。
- * ⚠ 它自成一轴（20/24px 高），不跟控件的 32/40px 走——摆进表格行里不会把行撑高。
- */
+/** @fileoverview 标签组件的展示：六种语义色、两档高度、等宽字形与行内使用。 */
 import { DT_INTENTS } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtTag } from '../src'
@@ -31,6 +28,7 @@ const meta = {
 } satisfies Meta<typeof DtTag>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
@@ -41,7 +39,7 @@ export const 演练场: Story = {
   }),
 }
 
-/** 六种语义色。含义要和别处一致：绿=正常、黄=注意、红=故障。 */
+/** 六种语义色展示。 */
 export const 语义色: Story = {
   render: (args) => ({
     components: { DtTag },
@@ -66,7 +64,7 @@ export const 语义色: Story = {
   }),
 }
 
-/** 两档高度：sm 给密集表格，md 给卡片与详情页。 */
+/** 两档尺寸展示。 */
 export const 尺寸: Story = {
   render: (args) => ({
     components: { DtTag },
@@ -90,7 +88,7 @@ export const 尺寸: Story = {
   }),
 }
 
-/** 等宽：一列 ID 摆在一起时，等宽字形才对得齐。 */
+/** 等宽与常规字形对比展示。 */
 export const 等宽字形: Story = {
   render: (args) => ({
     components: { DtTag },
@@ -111,7 +109,7 @@ export const 等宽字形: Story = {
   }),
 }
 
-/** 放进正文里：行高不被撑开，是它与按钮尺寸轴分开的意义。 */
+/** 嵌入正文行内的展示效果。 */
 export const 行内使用: Story = {
   render: (args) => ({
     components: { DtTag },

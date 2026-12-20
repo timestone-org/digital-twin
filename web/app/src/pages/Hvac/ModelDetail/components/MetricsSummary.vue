@@ -24,7 +24,6 @@ const props = defineProps<{
   sample: number | null
 }>()
 
-/** 误差与区间的口径：有热行统计用热行，老评估退回整体。 */
 const graded = computed(() => props.overall.hot ?? props.overall)
 
 const sampleScope = computed(() =>

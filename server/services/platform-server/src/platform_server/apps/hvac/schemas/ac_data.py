@@ -17,12 +17,10 @@ from platform_server.apps.hvac.schemas.common import (
     Utc,
 )
 
-# 一台空调的达标范围条目数上限，与可配指标数同量级：批量入参无上限即一次 OOM
-MAX_METRIC_LIMITS = 64
-# 折线图的点数区间。下限保证图有形状，上限保证一次响应不会大到拖垮浏览器
-MIN_SERIES_POINTS = 100
-MAX_SERIES_POINTS = 2000
-DEFAULT_SERIES_POINTS = 1000
+MAX_METRIC_LIMITS = 64  # 单台空调达标范围条目上限
+MIN_SERIES_POINTS = 100  # 折线图采样点数下限
+MAX_SERIES_POINTS = 2000  # 折线图采样点数上限
+DEFAULT_SERIES_POINTS = 1000  # 折线图默认采样点数
 
 
 @dataclass(frozen=True)
@@ -35,17 +33,14 @@ class TimeWindow:
 
 @dataclass(frozen=True)
 class SeriesOptions:
-    """聚合序列的取数选项。
-
-    `metrics` 是逗号分隔的原始串，白名单校验在 service 层做——api 层不写业务。
-    """
+    """聚合序列的取数选项，包含逗号分隔指标与点数上限。"""
 
     metrics: str
     max_points: int
 
 
 class MetricOut(OutputModel):
-    """目录里的一个指标。前端的指标选择器与 Y 轴分组都读它。"""
+    """描述数据集目录中的单个指标元数据。"""
 
     key: str
     name: str
@@ -89,9 +84,8 @@ class AcDataBindingPutIn(InputModel):
     )
 
 
-# 达标范围数值上限（与 Numeric(8, 2) 列宽一致，最多 6 位整数、2 位小数）
-_MAX_LIMIT_MAGNITUDE = Decimal("1000000")
-_LIMIT_SCALE = Decimal("0.01")
+_MAX_LIMIT_MAGNITUDE = Decimal("1000000")  # 达标范围绝对值上限
+_LIMIT_SCALE = Decimal("0.01")  # 达标范围最小精度
 
 
 class MetricLimitIn(InputModel):
@@ -103,7 +97,7 @@ class MetricLimitIn(InputModel):
 
     @model_validator(mode="after")
     def check_bounds_precision(self) -> Self:
-        """限制达标范围的量级与两位小数精度，避免入库溢出或静默舍入。"""
+        """校验达标范围上下限的量级与两位小数精度。"""
         for bound in (self.lower_limit, self.upper_limit):
             if bound is not None and (
                 not bound.is_finite()
@@ -123,11 +117,7 @@ class MetricLimitOut(OutputModel):
 
 
 class MetricLimitsPutIn(InputModel):
-    """覆盖式设置一台空调的全部达标范围。
-
-    ⚠ 覆盖式：请求里没出现的指标视为清除。这与 PATCH 的「没给就是不改」相反，
-    用 PUT 正是为了把这个语义摆在方法上。
-    """
+    """覆盖式设置一台空调的全部达标范围，未出现的指标会被清除。"""
 
     items: list[MetricLimitIn] = Field(max_length=MAX_METRIC_LIMITS)
 
@@ -157,12 +147,7 @@ class AcDataBindingsOut(OutputModel):
 
 
 class RawSampleOut(OutputModel):
-    """原始数据表格里的一行：一个时刻上的 19 个测点原值。
-
-    ⚠ 测点值走 JSON number 而非字符串（api-contract §6：传感器精度本身低于
-    float64），且 `null` 一律保持 `null`——把它折成 0 会让数据断档被读成一次
-    真实的停机。字段名必须与目录逐一对应，由契约测试锁死。
-    """
+    """表示单个时刻的原始测点采样行，缺测值保持为空。"""
 
     ts: Utc
     workshop_temp_avg: float | None
@@ -187,11 +172,7 @@ class RawSampleOut(OutputModel):
 
 
 class LiveReadingValuesOut(OutputModel):
-    """一台机组当下的几个关键读数，字段与试算入参逐一对应。
-
-    ⚠ 缺测一律 null 不折成 0（0 是真实读数）；超出可信区间的温度按缺测处理，
-    口径与抽取层同一份。
-    """
+    """表示一台机组当下的关键读数，缺测与异常温度保持为空。"""
 
     workshop_temp_avg: float | None
     workshop_humidity_avg: float | None
@@ -217,13 +198,7 @@ class LiveReadingValuesOut(OutputModel):
 
 
 class LiveUnitReadingOut(OutputModel):
-    """一台机组在回看窗内的最后一条可用读数。
-
-    ⚠ 采集整行清零的行（车间温度恰为 0）是假读数，会退到更早的可用行上，
-    `sampled_at` 如实指向真正用了的那一行。
-    ⚠ 窗内一条可用行都没有时 `sampled_at` 与 `is_running` 都是 null——那是
-    「不知道」，不是「停机」；频率为 NULL 同理。
-    """
+    """表示一台机组在回看窗口内的最新可用读数及运行状态。"""
 
     serial: str
     sampled_at: Utc | None
@@ -234,11 +209,7 @@ class LiveUnitReadingOut(OutputModel):
 
 
 class LiveReadingsOut(OutputModel):
-    """一个房间当下的读数面。
-
-    只含绑定了原始数据的机组，按 serial 升序；`as_of` 是服务端当前时刻，与每台
-    自己的 `sampled_at` 差多远就是这台的数据有多旧（清零行被跳过时会差得更远）。
-    """
+    """表示房间当下的读数快照，仅包含已绑定数据源的机组。"""
 
     as_of: Utc
     prediction_at: Utc | None = None
@@ -255,13 +226,8 @@ class SeriesPointOut(OutputModel):
 
 
 class RawSeriesOut(OutputModel):
-    """聚合序列。
+    """表示聚合序列响应，包含服务端选定的时间桶宽与采样点。"""
 
-    ⚠ `interval_minutes` 必须回显（api-contract §6.1）：桶宽是服务端按点数上限
-    挑的，不回显的话前端画出来的疏密无从解释。
-    """
-
-    # 桶宽恒为正：0 分钟的桶没有意义，而 PositiveInt 让这条进 openapi
     interval_minutes: PositiveInt
     metrics: list[str]
     points: list[SeriesPointOut]

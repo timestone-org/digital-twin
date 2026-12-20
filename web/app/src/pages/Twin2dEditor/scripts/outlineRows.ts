@@ -1,43 +1,39 @@
 /**
- * @fileoverview 左栏大纲里节点 / 连线 / 标注三段的行推导：一个实体 → 一行画什么
- * （主名、副名、图标、徽标，以及「点它选中什么」）。纯读，不改文档也不改选中。
- *
- * ⚠ 每行都要主名加副名两段：只画 id 的话几十行下来认不出谁是谁，而这正是大纲存在
- * 的理由。
- * ⚠ 取样式一律走 `twin2dStyleResolver`（同 id 以文档为准，§13.4），不另写一遍查表：
- * 大纲报的样式名与画面上画的解成两份时，两处单看都对。
+ * @fileoverview 左栏大纲行数据推导模块，负责将节点、连线与标注实体映射为展示行及选中回调。
  */
 import { TWIN_2D_EDGE_PRESETS, twin2dStyleResolver } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dEndpoint, Twin2dMarkKind } from '@dt/twin2d'
 
 import type { Twin2dEditorSelection, Twin2dPickKind } from './editorSelection'
 
-/** 大纲里一行画什么。 */
+/** 大纲列表中的单行展示模型。 */
 export interface Twin2dOutlineRow {
-  /** 列表键，也是这一行的测试钩子；样式那一段两类同 id 并存，所以键带类别。 */
+  /** 行列表键。 */
   key: string
+  /** 主标题。 */
   title: string
+  /** 辅助说明文本。 */
   note: string
+  /** 图标名称。 */
   icon: string
+  /** 右侧徽标文本。 */
   badge: string
+  /** 是否以警告状态展示。 */
   warn: boolean
+  /** 当前是否处于选中状态。 */
   selected: boolean
-  /**
-   * 点这一行怎么选中。
-   * ⚠ 随行走而不是随段走：样式那一段落在另一条轴上，由段自己分叉的话，四段的行
-   * 循环就摊不成同一个。
-   */
+  /** 触发该行的选中回调。 */
   pick: (additive: boolean) => void
 }
 
-/** 三类实体各自的行首图标。 */
+// 三类实体对应的行首图标
 export const TWIN_2D_OUTLINE_ICONS: Readonly<Record<Twin2dPickKind, string>> = {
   nodes: 'layout-grid',
   edges: 'route',
   marks: 'ruler',
 }
 
-/** 三档标注各自的图标与名字。 */
+// 标注类型对应的图标与名称
 const MARK_KINDS: Readonly<
   Record<Twin2dMarkKind, { icon: string; label: string }>
 > = {
@@ -47,13 +43,11 @@ const MARK_KINDS: Readonly<
 }
 
 /**
- * 点一行画布上的实体。
- * ⚠ 修饰键与画布上那一下同一条判据：两处各判各的话，同一个手势在大纲里是加选、
- * 在画布上是顶替。
- * @param selection 两条选中轴
- * @param kind 这一类
- * @param id 这一行
- * @param additive 按住了 Ctrl / ⌘
+ * 选中或切换单个实体行。
+ * @param selection 编辑器选中状态
+ * @param kind 实体类别
+ * @param id 实体 id
+ * @param additive 是否为追加多选
  */
 function pickOne(
   selection: Twin2dEditorSelection,
@@ -66,11 +60,9 @@ function pickOne(
 }
 
 /**
- * 连线一端落在谁身上；没有显示名、或端点悬空时退到节点 id。
- * ⚠ 悬空那一支只在没过归一化的配置上走得到（归一化会丢掉整条线），报 id 总好过
- * 画一行空箭头。
- * @param config 整份配置
- * @param at 一端
+ * 解析连线端点的显示名称，缺少显示名或目标缺失时回退为节点 id。
+ * @param config 当前配置
+ * @param at 连线端点
  */
 function endName(config: Twin2dConfig, at: Twin2dEndpoint): string {
   const node = config.nodes.find((item) => item.id === at.nodeId)
@@ -78,8 +70,8 @@ function endName(config: Twin2dConfig, at: Twin2dEndpoint): string {
 }
 
 /**
- * 连线样式的名字；同 id 以文档为准（§13.4），与节点样式那一份同口径。
- * @param config 整份配置
+ * 查找连线样式的显示名称。
+ * @param config 当前配置
  * @param id 样式 id
  */
 function edgeStyleName(config: Twin2dConfig, id: string): string | undefined {
@@ -90,9 +82,9 @@ function edgeStyleName(config: Twin2dConfig, id: string): string | undefined {
 }
 
 /**
- * 节点那一段的行：主名是显示名（没有就退到 id），副名是样式名。
- * @param config 整份配置
- * @param selection 两条选中轴
+ * 生成节点分段的大纲行列表。
+ * @param config 当前配置
+ * @param selection 编辑器选中状态
  */
 function nodeRows(
   config: Twin2dConfig,
@@ -116,9 +108,9 @@ function nodeRows(
 }
 
 /**
- * 连线那一段的行：主名是两端，副名是样式名。
- * @param config 整份配置
- * @param selection 两条选中轴
+ * 生成连线分段的大纲行列表。
+ * @param config 当前配置
+ * @param selection 编辑器选中状态
  */
 function edgeRows(
   config: Twin2dConfig,
@@ -141,9 +133,9 @@ function edgeRows(
 }
 
 /**
- * 标注那一段的行：主名是文字（没有就退到 id），副名是档位与上下层。
- * @param config 整份配置
- * @param selection 两条选中轴
+ * 生成标注分段的大纲行列表。
+ * @param config 当前配置
+ * @param selection 编辑器选中状态
  */
 function markRows(
   config: Twin2dConfig,
@@ -164,10 +156,10 @@ function markRows(
 }
 
 /**
- * 一段大纲的行，文档序即层序。
- * @param config 整份配置
- * @param selection 两条选中轴
- * @param kind 哪一类
+ * 生成指定实体类别的大纲行列表。
+ * @param config 当前配置
+ * @param selection 编辑器选中状态
+ * @param kind 实体类别
  */
 export function twin2dOutlineRows(
   config: Twin2dConfig,

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview HTTP 请求、认证与响应限制的配置字段。
- * 清掉已存凭据 = 认证方式改成「无认证」（提交时显式发 null）；选了认证方式就必须有凭据。
- */
+/** @fileoverview HTTP 数据源请求、认证与响应限制配置字段。 */
 import { computed } from 'vue'
 import { DtField, DtInput, DtNumberInput, DtSelect, DtTextarea } from '@dt/ui'
 import {
@@ -12,6 +9,7 @@ import {
 
 defineProps<{ isEdit: boolean; hasCredential: boolean }>()
 const options = defineModel<Record<string, string>>({ required: true })
+// 请求头、查询参数与请求体占位样例
 const SAMPLES = {
   headers: '{"Accept":"application/json"}',
   query: '{"device":"line1"}',
@@ -20,6 +18,11 @@ const SAMPLES = {
 const username = defineModel<string>('username', { required: true })
 const credential = defineModel<string>('credential', { required: true })
 
+/**
+ * 创建读写指定 HTTP 选项键的双向计算属性。
+ * @param key 选项键名
+ * @param fallback 键缺失时的默认值
+ */
 function field(key: string, fallback = '') {
   return computed<string>({
     get: () => options.value[key] ?? fallback,

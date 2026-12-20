@@ -1,7 +1,5 @@
 /**
- * @fileoverview 2D 孪生编辑器里「现在选中的是什么」，以及五类实体集合的名字。
- * 大纲、画布拾取、检查器分派三处共用同一套，各写各的会在「大纲里选中了 A、
- * 检查器画的是 B」这种地方对不上。
+ * @fileoverview 2D 孪生编辑器选中状态与五类实体集合名称定义，供大纲、画布拾取与检查器共用。
  */
 import type {
   Twin2dEdge,
@@ -11,11 +9,7 @@ import type {
   Twin2dNodeStyle,
 } from '@dt/twin2d'
 
-/**
- * 五类可增删的实体集合。键就是 `Twin2dConfig` 上的数组字段名。
- * ⚠ 键名与 `Twin2dConfig` 的字段名必须逐字相同：实体操作按它索引数组，
- * 对不上是编译期错误，不会拖到运行期。
- */
+/** 五类可编辑实体集合的类型映射。 */
 export interface Twin2dEntityLists {
   nodes: Twin2dNode
   edges: Twin2dEdge
@@ -24,10 +18,10 @@ export interface Twin2dEntityLists {
   edgeStyles: Twin2dEdgeStyle
 }
 
-/** 实体集合名。 */
+/** 实体集合名称类型。 */
 export type Twin2dEntityKind = keyof Twin2dEntityLists
 
-/** 五类实体的显示名，用于大纲分段、按钮文案与删除确认。 */
+// 五类实体的显示名称映射
 export const TWIN_2D_ENTITY_LABELS: Readonly<Record<Twin2dEntityKind, string>> =
   {
     nodes: '节点',
@@ -37,12 +31,8 @@ export const TWIN_2D_ENTITY_LABELS: Readonly<Record<Twin2dEntityKind, string>> =
     edgeStyles: '连线样式',
   }
 
-/**
- * 当前选中。
- * `canvas` 是单例段（画布自己的尺寸、栅格与底图），没有 id。
- */
+/** 当前选中目标联合类型。 */
 export type Twin2dSelection =
   { kind: 'canvas' } | { kind: Twin2dEntityKind; id: string }
 
-/** 画布这一段的选中值，供大纲与检查器共用。 */
-export const TWIN_2D_SELECT_CANVAS: Twin2dSelection = { kind: 'canvas' }
+export const TWIN_2D_SELECT_CANVAS: Twin2dSelection = { kind: 'canvas' } // 画布选中值常量

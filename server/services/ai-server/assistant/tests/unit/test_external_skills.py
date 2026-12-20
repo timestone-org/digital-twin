@@ -1,8 +1,4 @@
-"""部署另配的技能目录要一路接通：名册里列出来的，`skills.load` 也要拉得到。
-
-守的是「名册列了、拉取说没有」：模型被告知先 `skills.load` 再动手，拉回一句
-「没有名为 X 的技能」，于是整套外置技能看着配上了、实际一个都用不了。
-"""
+"""验证外置技能目录通过工具层、注册表与权限门禁的加载与访问契约。"""
 
 import dataclasses
 from pathlib import Path
@@ -19,6 +15,7 @@ from llmcore.intent.ports import Allowed, TurnContext
 
 
 def _external(root: Path) -> SkillCatalog:
+    """在指定目录下创建测试外置技能并加载目录。Args: root。"""
     directory = root / "ext-skill"
     (directory / "references").mkdir(parents=True)
     (directory / "SKILL.md").write_text(
@@ -32,6 +29,7 @@ def _external(root: Path) -> SkillCatalog:
 async def test_an_external_skill_loads_through_the_server_tools(
     tmp_path: Path,
 ) -> None:
+    """验证外置技能可通过服务端工具正常加载。Args: tmp_path。"""
     tools = ServerTools(skills=_external(tmp_path))
     got = await tools("skills.load", {"name": "ext-skill"})
     assert isinstance(got, dict)
@@ -41,6 +39,7 @@ async def test_an_external_skill_loads_through_the_server_tools(
 
 
 async def test_an_external_skill_resource_is_readable(tmp_path: Path) -> None:
+    """验证外置技能附带的参考资源可被读取。Args: tmp_path。"""
     tools = ServerTools(skills=_external(tmp_path))
     got = await tools(
         "skills.read_resource",
@@ -52,6 +51,7 @@ async def test_an_external_skill_resource_is_readable(tmp_path: Path) -> None:
 async def test_the_registry_hands_the_catalog_to_the_server_tools(
     tmp_path: Path,
 ) -> None:
+    """验证工具注册表将技能目录传递给服务端工具。Args: tmp_path。"""
     registry = build_registry(ProviderDeps(skills=_external(tmp_path)))
     got = await registry.run("skills.load", {"name": "ext-skill"})
     assert isinstance(got, dict)
@@ -59,12 +59,14 @@ async def test_the_registry_hands_the_catalog_to_the_server_tools(
 
 
 async def test_builtin_skills_still_load_without_a_catalog() -> None:
+    """验证未传入外置目录时内置技能仍可正常加载。"""
     got = await ServerTools()("skills.load", {"name": "dashboard-binding"})
     assert isinstance(got, dict)
     assert got["ok"] is True
 
 
 def test_the_permission_gate_knows_external_skills(tmp_path: Path) -> None:
+    """验证权限门禁按要求校验外置技能的权限码。Args: tmp_path。"""
     (skill,) = (
         one for one in _external(tmp_path).skills if one.name == "ext-skill"
     )

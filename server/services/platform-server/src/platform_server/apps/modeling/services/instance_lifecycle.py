@@ -1,4 +1,4 @@
-"""实例训练与部署复用既有执行、版本及服务机制。"""
+"""提供模型实例的训练发起与版本部署操作。"""
 
 import uuid
 
@@ -33,6 +33,10 @@ async def train_instance(
     payload: RunStartIn,
     context: RunContext,
 ) -> RunOut:
+    """为指定模型实例发起训练运行。
+
+    Args: session, instance_id, payload, context。
+    """
     await require_instance(session, instance_id)
     return await run_service.start_run(
         session, pipeline_id=instance_id, payload=payload, context=context
@@ -45,6 +49,10 @@ async def deploy_instance(
     payload: ModelingInstanceDeployIn,
     actor: Actor,
 ) -> ModelDeploymentOut:
+    """部署指定模型实例下可上线的模型版本。
+
+    Args: session, instance_id, payload, actor。
+    """
     await require_instance(session, instance_id)
     version = await model_service.get_version(session, payload.model_version_id)
     if version.pipeline_id != instance_id or not version.is_servable:

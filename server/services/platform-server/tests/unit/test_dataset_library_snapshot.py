@@ -1,4 +1,4 @@
-"""库快照的装配：一行库表 → 引擎条目，以及那道省查询的 `@` 闸。"""
+"""验证公式库快照条目装配、参数序列化与调用探测契约。"""
 
 from typing import Any
 
@@ -12,7 +12,7 @@ from platform_server.apps.dataset.services.formula_library import (
 
 
 def row(**overrides: Any) -> DatasetFormula:
-    """一条最小可用的库公式行。
+    """构造最小可用的库公式模型实例。
 
     Args: overrides。
     """
@@ -34,7 +34,7 @@ def row(**overrides: Any) -> DatasetFormula:
 
 
 def column(**overrides: Any) -> DatasetColumn:
-    """一列。只用到 `source` 与 `formula` 两项。
+    """构造用于快照探测的台账列模型实例。
 
     Args: overrides。
     """
@@ -44,6 +44,7 @@ def column(**overrides: Any) -> DatasetColumn:
 
 
 def test_a_row_becomes_the_entry_the_engine_expects() -> None:
+    """验证库表记录正确转换为公式引擎条目。"""
     entry = entry_of(row())
     assert entry.signature() == "@占比(部分, 整体)"
     assert entry.params[1].kind == PARAM_VALUE
@@ -51,12 +52,12 @@ def test_a_row_becomes_the_entry_the_engine_expects() -> None:
 
 
 def test_a_disabled_row_keeps_its_flag_in_the_snapshot() -> None:
-    # ⚠ 停用的条目照样装进快照，报错才说得出「已停用」而不是「库里没有 X」
+    """验证已停用条目在快照中保留停用标记。"""
     assert entry_of(row(is_enabled=False)).is_enabled is False
 
 
 def test_a_broken_parameter_is_skipped_rather_than_failing_the_load() -> None:
-    # ⚠ 一条形参写坏就加载不出公式库，等于每张台账的每个公式列一起算不出数
+    """验证畸形形参项被跳过而不中断条目加载。"""
     entry = entry_of(
         row(params_json=[{"name": "部分"}, "坏掉的一项", {"kind": "column"}])
     )
@@ -64,11 +65,13 @@ def test_a_broken_parameter_is_skipped_rather_than_failing_the_load() -> None:
 
 
 def test_a_parameter_without_a_kind_falls_back_to_column() -> None:
+    """验证未指定种类的形参默认归类为列参数。"""
     entry = entry_of(row(params_json=[{"name": "部分"}]))
     assert entry.params[0].kind == PARAM_COLUMN
 
 
 def test_the_stored_shape_round_trips() -> None:
+    """验证形参对象序列化结果符合存储结构。"""
     assert params_to_json(entry_of(row()).params) == [
         {
             "name": "部分",
@@ -88,19 +91,21 @@ def test_the_stored_shape_round_trips() -> None:
 
 
 def test_a_table_without_any_call_skips_the_query() -> None:
+    """验证不包含库公式调用的列集合返回假。"""
     assert uses_library([column(), column(formula="{b} * 2")]) is False
 
 
 def test_one_call_anywhere_is_enough() -> None:
+    """验证任意公式列包含库公式调用时返回真。"""
     assert uses_library([column(), column(formula="@占比({a}, 1)")]) is True
 
 
 def test_the_draft_under_validation_counts_too() -> None:
-    # 这张表现在一条库公式都没用，但正在保存的这一列用了
+    """验证额外待校验草稿包含库公式调用时返回真。"""
     assert uses_library([column()], extra="@占比({a}, 1)") is True
 
 
 def test_a_stale_formula_on_a_manual_column_does_not_count() -> None:
-    # ⚠ 只看公式列：来源改回人工录入之后那段公式已经不参与计算了
+    """验证人工录入列上的残留公式不触发公式库探测。"""
     stale = column(source="manual", formula="@占比({a}, 1)")
     assert uses_library([stale]) is False

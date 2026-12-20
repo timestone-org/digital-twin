@@ -1,4 +1,4 @@
-/** @fileoverview 供应商表单的连接测试与请求取消。 */
+/** @fileoverview 管理供应商表单的连接测试状态与操作。 */
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { LlmProbeResult, LlmProvider } from '@dt/contracts'
 
@@ -11,11 +11,17 @@ import {
   type ProviderForm,
 } from './providerForm'
 
+/** 连接测试依赖的弹窗状态。 */
 interface Dialog {
   readonly modelValue: boolean
   readonly provider: LlmProvider | null
 }
 
+/**
+ * 判断当前表单改动是否需先保存再测试连接。
+ * @param form 表单数据
+ * @param provider 当前编辑的供应商
+ */
 function needsSave(form: ProviderForm, provider: LlmProvider | null): boolean {
   return (
     provider !== null &&
@@ -25,6 +31,12 @@ function needsSave(form: ProviderForm, provider: LlmProvider | null): boolean {
   )
 }
 
+/**
+ * 发起已保存供应商或草稿配置的连接探测请求。
+ * @param form 表单数据
+ * @param provider 当前编辑的供应商
+ * @param signal 请求中止信号
+ */
 function requestProbe(
   { kind, baseUrl, apiKey }: ProviderForm,
   provider: LlmProvider | null,
@@ -45,7 +57,12 @@ function requestProbe(
   )
 }
 
-/** 连接测试仅显示当前端点和密钥对应的结果。 */
+/**
+ * 创建供应商表单的连接测试状态管理器。
+ * @param form 供应商表单状态
+ * @param dialog 弹窗状态与当前编辑的供应商
+ * @param error 错误提示状态
+ */
 export function useProviderProbe(
   form: Ref<ProviderForm>,
   dialog: Dialog,
@@ -73,6 +90,7 @@ export function useProviderProbe(
   )
   onBeforeUnmount(request.cancel)
 
+  /** 执行当前供应商表单的连接测试。 */
   async function onProbe(): Promise<void> {
     if (mustSave.value) return
     const current = form.value

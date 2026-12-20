@@ -22,6 +22,7 @@ const placeholder = computed(() => {
   return 'YYYY-MM'
 })
 
+/** 按模板周期向前或向后步进报告期。 @param delta 步进方向 */
 function step(delta: -1 | 1): void {
   const next = stepReportPeriod(props.modelValue, props.granularity, delta)
   if (next !== props.modelValue) emit('update:modelValue', next)

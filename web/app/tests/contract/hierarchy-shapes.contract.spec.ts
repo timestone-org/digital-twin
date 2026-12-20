@@ -102,6 +102,7 @@ const shapes = {
     true
   >,
 }
+/** 验证各层级图契约模型的字段键集与服务定义一致。 */
 it.each(Object.entries(shapes))(
   '%s 的字段与服务契约逐字一致',
   (name, fields) => {

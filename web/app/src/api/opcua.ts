@@ -1,9 +1,4 @@
-/**
- * @fileoverview OPC UA 服务端管理面的接口封装。组件不直接发请求，一律经这里。
- *
- * ⚠ 创建实例、创建节点、写节点值三处必须带 `Idempotency-Key`：网络抖动导致的
- * 重试在没有幂等键时会**建两个实例**或**向上位机暴露的节点写两次**。
- */
+/** @fileoverview OPC UA 服务端管理面接口封装，提供实例、地址空间节点、会话与凭据的查询和变更能力。 */
 
 import type {
   OpcuaCredential,
@@ -29,6 +24,7 @@ import { OPCUA_BASE_URL } from '@/config/app'
 import { request, requestBytes, requestData } from './client'
 import { newIdempotencyKey } from './idempotency'
 
+/** OPC UA 列表分页与关键词筛选条件。 */
 export type OpcuaPageQuery = {
   q?: string | undefined
   page?: number | undefined
@@ -37,6 +33,11 @@ export type OpcuaPageQuery = {
 
 export { newIdempotencyKey }
 
+/**
+ * 向 OPC UA 管理服务发起请求并解包响应数据。
+ * @param path 接口相对路径
+ * @param options 请求配置选项
+ */
 function opcua<T>(
   path: string,
   options: Parameters<typeof requestData>[1] = {},
@@ -44,23 +45,37 @@ function opcua<T>(
   return requestData<T>(path, { ...options, baseUrl: OPCUA_BASE_URL })
 }
 
+/**
+ * 构造包含幂等键的请求头对象。
+ * @param key 请求幂等键
+ */
 function idempotent(key: string): Record<'Idempotency-Key', string> {
   return { 'Idempotency-Key': key }
 }
 
-/* ---------------- 实例 ---------------- */
-
+/**
+ * 分页查询 OPC UA 服务实例列表。
+ * @param query 搜索关键词与分页参数
+ */
 export async function listInstances(
   query: OpcuaPageQuery = {},
 ): Promise<Page<OpcuaInstance>> {
   return await opcua<Page<OpcuaInstance>>('/instances', { query })
 }
 
+/**
+ * 查询单个 OPC UA 服务实例详情。
+ * @param instanceId 实例标识
+ */
 export async function getInstance(instanceId: string): Promise<OpcuaInstance> {
   return await opcua<OpcuaInstance>(`/instances/${instanceId}`)
 }
 
-/** 下载与实例证书指纹对应的公开 DER 证书。 */
+/**
+ * 下载指定实例当前生效的公开服务端证书。
+ * @param instanceId 实例标识
+ * @param signal 请求取消信号
+ */
 export function downloadServerCertificate(
   instanceId: string,
   signal: AbortSignal,
@@ -71,10 +86,16 @@ export function downloadServerCertificate(
   })
 }
 
+/** 查询可用于分配给实例的端口池信息。 */
 export async function getPortPool(): Promise<OpcuaPortPool> {
   return await opcua<OpcuaPortPool>('/instances/port-pool')
 }
 
+/**
+ * 创建新的 OPC UA 服务实例。
+ * @param input 实例创建参数
+ * @param key 请求幂等键
+ */
 export async function createInstance(
   input: OpcuaInstanceCreateInput,
   key: string = newIdempotencyKey(),
@@ -86,6 +107,11 @@ export async function createInstance(
   })
 }
 
+/**
+ * 更新指定 OPC UA 服务实例配置。
+ * @param instanceId 实例标识
+ * @param input 实例更新参数
+ */
 export async function updateInstance(
   instanceId: string,
   input: OpcuaInstanceUpdateInput,
@@ -96,6 +122,10 @@ export async function updateInstance(
   })
 }
 
+/**
+ * 删除指定 OPC UA 服务实例。
+ * @param instanceId 实例标识
+ */
 export async function deleteInstance(instanceId: string): Promise<void> {
   await request(`/instances/${instanceId}`, {
     method: 'DELETE',
@@ -103,7 +133,11 @@ export async function deleteInstance(instanceId: string): Promise<void> {
   })
 }
 
-/** 起停与重启。⚠ 停与重启都会断开该实例上全部上位机会话。 */
+/**
+ * 对指定实例执行启动、停止或重启操作；停止与重启会断开既有上位机会话。
+ * @param instanceId 实例标识
+ * @param verb 生命周期动作
+ */
 export async function actOnInstance(
   instanceId: string,
   verb: 'start' | 'stop' | 'restart',
@@ -113,8 +147,12 @@ export async function actOnInstance(
   })
 }
 
-/* ---------------- 地址空间 ---------------- */
-
+/**
+ * 分页查询指定实例的地址空间节点列表。
+ * @param instanceId 实例标识
+ * @param query 搜索关键词与分页参数
+ * @param signal 请求取消信号
+ */
 export async function listNodes(
   instanceId: string,
   query: OpcuaPageQuery = {},
@@ -126,6 +164,12 @@ export async function listNodes(
   })
 }
 
+/**
+ * 查询单个地址空间节点详情。
+ * @param instanceId 实例标识
+ * @param nodeId 节点标识
+ * @param signal 请求取消信号
+ */
 export async function getNode(
   instanceId: string,
   nodeId: string,
@@ -136,6 +180,12 @@ export async function getNode(
   })
 }
 
+/**
+ * 在指定实例下新增地址空间节点。
+ * @param instanceId 实例标识
+ * @param input 节点创建参数
+ * @param key 请求幂等键
+ */
 export async function createNode(
   instanceId: string,
   input: OpcuaNodeCreateInput,
@@ -148,6 +198,12 @@ export async function createNode(
   })
 }
 
+/**
+ * 更新指定地址空间节点配置。
+ * @param instanceId 实例标识
+ * @param nodeId 节点标识
+ * @param input 节点更新参数
+ */
 export async function updateNode(
   instanceId: string,
   nodeId: string,
@@ -159,6 +215,11 @@ export async function updateNode(
   )
 }
 
+/**
+ * 删除指定地址空间节点。
+ * @param instanceId 实例标识
+ * @param nodeId 节点标识
+ */
 export async function deleteNode(
   instanceId: string,
   nodeId: string,
@@ -169,6 +230,12 @@ export async function deleteNode(
   })
 }
 
+/**
+ * 读取指定地址空间节点的当前值。
+ * @param instanceId 实例标识
+ * @param nodeId 节点标识
+ * @param signal 请求取消信号
+ */
 export async function readNodeValue(
   instanceId: string,
   nodeId: string,
@@ -180,7 +247,13 @@ export async function readNodeValue(
   )
 }
 
-/** ⚠ 写值改变的是上位系统读到的现场数据，不是一个本地草稿。 */
+/**
+ * 向指定地址空间节点写入实时值，变更将直接对外暴露。
+ * @param instanceId 实例标识
+ * @param nodeId 节点标识
+ * @param value 待写入的节点值
+ * @param key 请求幂等键
+ */
 export async function writeNodeValue(
   instanceId: string,
   nodeId: string,
@@ -193,21 +266,31 @@ export async function writeNodeValue(
   )
 }
 
-/* ---------------- 会话与凭据 ---------------- */
-
+/**
+ * 查询指定实例当前建立的上位机会话列表。
+ * @param instanceId 实例标识
+ */
 export async function listSessions(
   instanceId: string,
 ): Promise<OpcuaSession[]> {
   return await opcua<OpcuaSession[]>(`/instances/${instanceId}/sessions`)
 }
 
+/**
+ * 查询指定实例的访问凭据列表。
+ * @param instanceId 实例标识
+ */
 export async function listCredentials(
   instanceId: string,
 ): Promise<OpcuaCredential[]> {
   return await opcua<OpcuaCredential[]>(`/instances/${instanceId}/credentials`)
 }
 
-/** ⚠ 回执里的明文口令只此一次，之后任何接口都取不到。 */
+/**
+ * 为指定实例创建访问凭据；返回的明文口令仅在此次响应中可见。
+ * @param instanceId 实例标识
+ * @param input 用户名与可选口令
+ */
 export async function createCredential(
   instanceId: string,
   input: { username: string; password?: string | null },
@@ -218,6 +301,11 @@ export async function createCredential(
   )
 }
 
+/**
+ * 删除指定实例的访问凭据。
+ * @param instanceId 实例标识
+ * @param credentialId 凭据标识
+ */
 export async function deleteCredential(
   instanceId: string,
   credentialId: string,
@@ -228,6 +316,10 @@ export async function deleteCredential(
   })
 }
 
+/**
+ * 查询指定实例的受信任客户端证书列表。
+ * @param instanceId 实例标识
+ */
 export async function listTrustedCertificates(
   instanceId: string,
 ): Promise<OpcuaTrustedCertificate[]> {
@@ -236,6 +328,11 @@ export async function listTrustedCertificates(
   )
 }
 
+/**
+ * 向指定实例添加受信任的客户端证书。
+ * @param instanceId 实例标识
+ * @param certificatePem PEM 格式证书内容
+ */
 export async function addTrustedCertificate(
   instanceId: string,
   certificatePem: string,
@@ -246,6 +343,11 @@ export async function addTrustedCertificate(
   )
 }
 
+/**
+ * 从指定实例移除受信任的客户端证书。
+ * @param instanceId 实例标识
+ * @param certificateId 证书标识
+ */
 export async function deleteTrustedCertificate(
   instanceId: string,
   certificateId: string,

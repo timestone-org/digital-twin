@@ -1,8 +1,4 @@
-"""会话面：列、建、看、改、删。五条端点一律要 `knowledge:use`。
-
-⚠ 看不见的会话回 404 而不是 403——403 等于逐个 id 回答「这条对话确实存在」。
-谁看得见谁的判定在 services 层，本层只把调用者身份转过去。
-"""
+"""提供知识库对话会话的查询、创建、更新与删除接口。"""
 
 import uuid
 from typing import Annotated
@@ -42,10 +38,7 @@ async def list_sessions(
     caller: UseDep,
     is_archived: ArchivedDep = None,
 ) -> ApiResponse[Page[ChatSessionOut]]:
-    """分页列出调用者看得见的对话。
-
-    Args: session, page, caller, is_archived。
-    """
+    """分页列出可见对话会话。Args: session, page, caller, is_archived。"""
     return ok(
         await session_service.list_sessions(
             session, caller=caller, is_archived=is_archived, page=page
@@ -65,10 +58,7 @@ async def create_session(
     response: Response,
     write: WriteDep,
 ) -> ApiResponse[ChatSessionOut]:
-    """建对话；支持 `Idempotency-Key`。不给范围就是全部知识库。
-
-    Args: payload, session, response, write。
-    """
+    """创建新的对话会话。Args: payload, session, response, write。"""
     created = await write.run_once(
         endpoint="create_kb_chat_session",
         model=ChatSessionOut,
@@ -88,10 +78,7 @@ async def create_session(
 async def read_session(
     session_id: uuid.UUID, session: SessionDep, caller: UseDep
 ) -> ApiResponse[ChatSessionDetailOut]:
-    """对话详情，连着全部消息与步骤。
-
-    Args: session_id, session, caller。
-    """
+    """查询对话会话详情及历史消息。Args: session_id, session, caller。"""
     return ok(
         await session_service.get_session(
             session, chat_session_id=session_id, caller=caller
@@ -110,10 +97,7 @@ async def update_session(
     session: SessionDep,
     caller: UseDep,
 ) -> ApiResponse[ChatSessionOut]:
-    """改标题、归档或检索范围。归档只是不再默认列出，历史一条都不删。
-
-    ⚠ 带了 `expected_version` 就按它断言，对不上回 409：两个标签页开着同一条
-    会话时，无条件覆盖会让后写的那次把先写的范围悄悄顶掉。
+    """更新对话会话标题、归档状态或检索范围。
 
     Args: session_id, payload, session, caller。
     """
@@ -131,10 +115,7 @@ async def update_session(
 async def delete_session(
     session_id: uuid.UUID, session: SessionDep, caller: UseDep
 ) -> Response:
-    """删对话。消息与步骤跟着走。
-
-    Args: session_id, session, caller。
-    """
+    """删除指定对话会话及其关联记录。Args: session_id, session, caller。"""
     await session_service.delete_session(
         session, chat_session_id=session_id, caller=caller
     )

@@ -58,7 +58,7 @@ _TINY_PNG = base64.b64decode(
 
 
 def test_user_ask_is_exclusive_and_write_interaction_allows_roam() -> None:
-    """BUG-172/189: user.ask 独占，write_interaction 允许 roamComplete。"""
+    """验证 user.ask 独占标记与交互写入事件枚举包含 roamComplete。"""
     ask_spec = next(
         spec for spec in core_specs.CLIENT_SPECS if spec.name == "user.ask"
     )
@@ -77,7 +77,7 @@ def test_user_ask_is_exclusive_and_write_interaction_allows_roam() -> None:
 
 
 async def test_codex_default_effort_propagates_to_defaults_and_caps() -> None:
-    """BUG-173: codex_oauth options.default_effort 不被全局 medium 覆盖。"""
+    """验证 Codex 供应商默认推理强度透传到默认配置与能力输出。"""
     adapter = CodexOAuthAdapter(
         id="codex-pro",
         label="Codex Pro",
@@ -90,16 +90,21 @@ async def test_codex_default_effort_propagates_to_defaults_and_caps() -> None:
     )
 
     class _StubRegistry(ModelRegistry):
+        """提供固定 Codex 供应商与目录的桩注册表。"""
+
         def __init__(self) -> None:
-            pass
+            """初始化桩注册表。"""
 
         async def refresh(self) -> None:
-            return None
+            """执行空刷新。"""
+            return None  # noqa: RET501
 
         def adapters(self) -> tuple[CodexOAuthAdapter, ...]:
+            """返回预设的适配器元组。"""
             return (adapter,)
 
         def _catalog(self) -> ModelCatalog:
+            """返回含单一 Codex 供应商的模拟目录。"""
             return ModelCatalog(
                 providers=(
                     ProviderSpec(
@@ -117,13 +122,22 @@ async def test_codex_default_effort_propagates_to_defaults_and_caps() -> None:
             )
 
         def _assigned_chat_id(self) -> str | None:
+            """返回预设的聊天模型供应商标识。"""
             return "codex-pro"
 
     class _ConnectedProbe:
+        """始终报告已连接状态的探测桩。"""
+
         async def status(self, provider: str) -> object:
+            """返回已连接状态对象。
+
+            Args: provider。
+            """
             del provider
 
             class _State:
+                """表示已连接的状态桩对象。"""
+
                 is_connected = True
 
             return _State()
@@ -142,7 +156,7 @@ async def test_codex_default_effort_propagates_to_defaults_and_caps() -> None:
 
 
 def test_advance_validates_tool_images_and_keeps_handoff_text() -> None:
-    """BUG-174: 校验工具回执截图魔数与 SVG，并保留本轮 HANDOFF 交接提示。"""
+    """验证推进校验工具回执截图类型并保留交接提示文本。"""
     svg_uri = (
         "data:image/svg+xml;base64,"
         + base64.b64encode(b"<svg><script>alert(1)</script></svg>").decode()
@@ -193,7 +207,7 @@ def test_advance_validates_tool_images_and_keeps_handoff_text() -> None:
 
 
 def test_corrupt_xlsx_and_csv_cells_and_output_are_bounded() -> None:
-    """BUG-177 & BUG-178: 坏 xlsx 转 UnsupportedTable；CSV 单元格与总长受限。"""
+    """验证损坏表格报错及 CSV 单元格与文本输出长度上限。"""
     with pytest.raises(UnsupportedTable):
         parse_table("broken.xlsx", b"not-a-zip-file")
 
@@ -213,7 +227,7 @@ def test_corrupt_xlsx_and_csv_cells_and_output_are_bounded() -> None:
 
 
 async def test_summary_refolds_after_switching_model_profile() -> None:
-    """BUG-181: 切换模型后不复用旧模型 stored，确保从头重折全部丢弃历史。"""
+    """验证切换模型档位后不复用旧摘要并重新折叠历史。"""
     rows = [
         HistoryRow(
             seq=seq,
@@ -230,12 +244,18 @@ async def test_summary_refolds_after_switching_model_profile() -> None:
     seen_calls: list[tuple[int, Summary | None]] = []
 
     class _StubSummarizer:
+        """记录调用参数并返回新模型摘要的桩摘要器。"""
+
         async def fold(
             self,
             fold_rows: list[HistoryRow],
             through: int,
             previous: Summary | None,
         ) -> Summary:
+            """记录本次折叠输入并返回新摘要。
+
+            Args: fold_rows, through, previous。
+            """
             seen_calls.append((len(fold_rows), previous))
             return Summary(
                 text="新模型摘要",
@@ -245,10 +265,18 @@ async def test_summary_refolds_after_switching_model_profile() -> None:
 
     @asynccontextmanager
     async def _noop_sessions() -> AsyncIterator[AsyncSession]:
+        """产出空操作模拟数据库会话。"""
+
         class _FakeSession:
+            """忽略执行调用的模拟会话。"""
+
             async def execute(
                 self, *_args: object, **_kwargs: object
             ) -> object:
+                """忽略 SQL 执行并返回占位对象。
+
+                Args: _args, _kwargs。
+                """
                 return object()
 
         yield cast(AsyncSession, _FakeSession())

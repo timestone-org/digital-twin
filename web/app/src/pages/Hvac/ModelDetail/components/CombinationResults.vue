@@ -42,7 +42,6 @@ const emit = defineEmits<{ retrain: [] }>()
       正在按本次工况比较开机组合…
     </p>
 
-    <!-- E4：工件里没有这些机组；E5：其它推荐失败 -->
     <DtNotice v-else-if="live.recommendProblem.value" intent="danger">
       {{
         live.recommendProblem.value.kind === 'unknownUnits'
@@ -106,7 +105,6 @@ const emit = defineEmits<{ retrain: [] }>()
         :entries="live.result.value.items"
         :now="live.now.value"
       />
-      <!-- ⚠ 缺席的组合必须列出来：静默少几行 = 用户以为那些组合不存在 -->
       <DtNotice v-if="live.missingSets.value.length > 0" intent="warning">
         有 {{ live.missingSets.value.length }} 个服务组合没有出数：{{
           live.missingSets.value.join('、')

@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 知识库管理：左边选库，右边看文档摄取状态、传文档，再拿检索试验台试一句。
- *
- * ⚠ 文档字节从不经过本站 API：上传是浏览器凭签好的表单直传对象存储（ADR-0015），
- * 这一页只管那张表与那几个按钮。
- * ⚠ 索引那一格的毛病要如实显示：维数与库上那一列对不上时一份文档都摄不进来，
- * 而这句提示是在传文档之前唯一看得见它的地方（ADR-0045）。
- * 交互编排在 `scripts/useKnowledgePage.ts`，摄取轮询在 `scripts/useIngestPolling.ts`。
- */
+/** @fileoverview 知识库管理页面，提供知识库维护、文档管理、上传与检索试验功能。 */
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -51,7 +43,7 @@ const isCreating = ref(false)
 const isSubmitting = ref(false)
 const createError = ref('')
 const isSourcesOpen = ref(false)
-/** 正在预览的那一份；为空即弹窗关着。 */
+/** 当前预览的文档；为空时表示弹窗关闭。 */
 const previewing = ref<KnowledgeDocument | null>(null)
 
 const canConfigureEmbedding = computed(() =>
@@ -68,18 +60,23 @@ watch(
   { immediate: true },
 )
 
+/** 打开新建知识库弹窗并清空旧错误。 */
 function openCreate(): void {
   createError.value = ''
   isCreating.value = true
 }
 
+/**
+ * 提交新建知识库，失败时将错误保留在弹窗内展示。
+ * @param name 知识库名称
+ * @param description 知识库说明
+ */
 async function createBase(name: string, description: string): Promise<void> {
   isSubmitting.value = true
   try {
     if (await page.create(name, description)) {
       isCreating.value = false
     } else {
-      // 这句只在弹窗里说：留在页面错误上会说两遍，关窗后还挂着
       createError.value = page.error.value
       page.error.value = ''
     }
@@ -88,6 +85,10 @@ async function createBase(name: string, description: string): Promise<void> {
   }
 }
 
+/**
+ * 确认后删除指定知识库。
+ * @param base 待删除的知识库
+ */
 async function dropBase(base: KnowledgeBase): Promise<void> {
   const accepted = await confirm.ask({
     title: '删除知识库',
@@ -99,28 +100,43 @@ async function dropBase(base: KnowledgeBase): Promise<void> {
   if (await page.drop(base.id)) toast.success('已删除知识库')
 }
 
+/**
+ * 上传选中的文档列表并提示成功数量。
+ * @param files 待上传的文件集合
+ */
 async function addFiles(files: readonly File[]): Promise<void> {
   const uploaded = await page.addFiles(files)
   if (uploaded > 0) toast.success(`已传 ${uploaded} 份文档，后台正在处理`)
 }
 
+/**
+ * 打开指定文档的预览弹窗。
+ * @param doc 待预览的文档
+ */
 function preview(doc: KnowledgeDocument): void {
   previewing.value = doc
 }
 
 /**
- * 弹窗自己关上时把选中的那一份也放掉。
- * ⚠ 不放的话下次点同一份文档，`document` 没变、弹窗也就不会重新取字节——
- * 表现是「第二次点开是空的」。
+ * 同步预览弹窗的开关状态，关闭时清空当前选中文档。
+ * @param isOpen 弹窗是否打开
  */
 function onPreviewOpen(isOpen: boolean): void {
   if (!isOpen) previewing.value = null
 }
 
+/**
+ * 重新排队解析指定文档。
+ * @param doc 待重新解析的文档
+ */
 async function reparse(doc: KnowledgeDocument): Promise<void> {
   if (await page.reparse(doc.id)) toast.success('已重新排队解析')
 }
 
+/**
+ * 确认后删除指定文档。
+ * @param doc 待删除的文档
+ */
 async function removeDocument(doc: KnowledgeDocument): Promise<void> {
   const accepted = await confirm.ask({
     title: '删除文档',
@@ -145,7 +161,6 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
       >
         来源配置
       </DtButton>
-      <!-- explain：只读账号看不到写入口，这里如实说明原因，免得以为功能没做 -->
       <PermGuard :codes="[PERMISSION_CODES.knowledgeWrite]" explain>
         <DtFilePicker
           :accept="page.accept.value"
@@ -173,13 +188,11 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
       </PermGuard>
     </template>
 
-    <!-- 高度不够时整列滚，而不是把文档表与检索结果挤成零高 -->
     <div class="flex h-full min-h-0 flex-col gap-4 overflow-y-auto">
       <DtNotice v-if="page.error.value !== ''" intent="danger">
         {{ page.error.value }}
       </DtNotice>
 
-      <!-- 向量是硬依赖（ADR-0045）：没接嵌入时先说清楚，而不是等每份文档都摄取失败 -->
       <DtNotice
         v-if="page.isEmbeddingMissing.value"
         intent="warning"
@@ -212,8 +225,6 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
         </DtButton>
       </DtNotice>
 
-      <!-- ⚠ 索引有毛病时如实说出来：维数对不上会让每一份文档都摄取失败，
-           而只看文档状态的话，那条错像是文档本身有问题 -->
       <PageWarning
         v-if="page.indexHint.value !== ''"
         title="知识库索引异常"
@@ -310,7 +321,6 @@ async function removeDocument(doc: KnowledgeDocument): Promise<void> {
               </DtResizableLayout>
             </template>
 
-            <!-- 未选中库（新建入口在左栏与顶栏，这里只指路） -->
             <DtCard v-else class="flex min-h-0 flex-1 flex-col justify-center">
               <KnowledgeMascot scene="library" class="mx-auto" />
               <DtEmpty

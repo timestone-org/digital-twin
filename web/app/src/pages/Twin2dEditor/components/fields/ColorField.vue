@@ -1,16 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一格 CSS 颜色串：取色块 + 文本 + 预置色板 + 语义动态色快捷条 +
- * `color-mix()` 透明度滑杆。写回文档之前一律经 `@dt/twin2d` 的 `sanitizeCssValue`
- * （拒 `url(` / `@import` / 反斜杠 / 控制字符 / 超长），被拒回落本格缺省。
- *
- * ⚠ 判据只借 `sanitizeCssValue` 一份，绝不在这里另写一条：另写的那份一旦比它松，
- *   文档里就会存下一个渲染层照样会拒掉的取值——表现是「配了不生效」，零报错。
- * ⚠ 控件自己不碰文档，只 emit；连续输入并成一帧撤销的时机由检查器定：
- *   逐键 `commitMerged(next, key)`，收到本控件的 `blur` 时 `endMerge()`。
- * ⚠ 逐键写出去的是**消毒后**的值，框里留的是用户敲的原文（含空白）：不这么做，
- *   `rgb(0, 255, 0)` 里的空格会被 trim 后回写进 DOM，那个空格就永远打不出来。
- *   失焦时把框拨回文档里的值——框里绝不留下一个文档里并不存在的取值。
+ * @fileoverview CSS 颜色字段编辑器，支持取色块、文本输入、预置色板、语义动态色与透明度调节。
  */
 import { TWIN_2D_PALETTE, sanitizeCssValue } from '@dt/twin2d'
 import { DtColorInput } from '@dt/ui'
@@ -35,26 +25,23 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [string]; blur: [] }>()
 
-/** 七色调色板加一个语义 token：前者与预置样式同色，后者跟随换肤。 */
+// 默认预置色板（含强调色变量）
 const DEFAULT_SWATCHES: readonly string[] = Object.freeze([
   ...Object.values(TWIN_2D_PALETTE),
   'var(--accent-primary)',
 ])
 
-// ⚠ 缺省值走 computed 不走 withDefaults：exactOptionalPropertyTypes 下
-// withDefaults 出来的仍是 `string | undefined`，往下传会在每个调用点报错
 const fallback = computed(() => props.fallback ?? '')
 const swatches = computed(() => props.swatches ?? DEFAULT_SWATCHES)
 
 const rootEl = ref<HTMLElement | null>(null)
 
-/** 框里的原文；文档里存的是它消毒之后的样子。 */
+/** 输入框当前的原始文本。 */
 const draft = ref('')
 
-/** 焦点还在本控件里；在里面时不拿文档里的值去盖用户正敲着的那半截。 */
+/** 当前控件是否处于聚焦状态。 */
 const focused = ref(false)
 
-// immediate 兼作初值：在 setup 根作用域直接读 props 会丢响应性
 watch(
   () => props.modelValue,
   (value) => {
@@ -66,12 +53,19 @@ watch(
 const mix = computed(() => parseColorMix(props.modelValue))
 const showAlpha = computed(() => canAdjustColorAlpha(mix.value.base))
 
-/** 色板、语义色与滑杆也走这里，所以框里的原文跟着一起换。 */
+/**
+ * 更新颜色输入并向父级发出校验后的颜色值。
+ * @param raw 原始颜色字符串
+ */
 function write(raw: string): void {
   draft.value = raw
   emit('update:modelValue', sanitizeCssValue(raw, fallback.value))
 }
 
+/**
+ * 选择语义动态色快捷项。
+ * @param token 语义色值或 transparent
+ */
 function pickSemantic(token: string): void {
   if (token === 'transparent') {
     write('transparent')
@@ -80,6 +74,10 @@ function pickSemantic(token: string): void {
   write(formatColorMix(token, mix.value.alpha))
 }
 
+/**
+ * 处理透明度滑杆输入并更新混合颜色。
+ * @param event 滑杆输入事件
+ */
 function onAlphaInput(event: Event): void {
   const input = event.target
   if (!(input instanceof HTMLInputElement)) return
@@ -88,10 +86,15 @@ function onAlphaInput(event: Event): void {
   write(formatColorMix(mix.value.base, nextAlpha))
 }
 
+/** 标记控件进入聚焦状态。 */
 function onFocusIn(): void {
   focused.value = true
 }
 
+/**
+ * 处理控件失焦事件，焦点移出后同步显示值并通知父级结束输入合并。
+ * @param event 失焦事件
+ */
 function onFocusOut(event: FocusEvent): void {
   const next = event.relatedTarget
   if (next instanceof Node && rootEl.value?.contains(next)) return

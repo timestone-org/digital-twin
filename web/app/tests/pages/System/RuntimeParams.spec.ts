@@ -18,6 +18,11 @@ const AppShellStub = {
     '<div><header><slot name="actions" /></header><main><slot /></main></div>',
 }
 
+/**
+ * 构造运行参数项测试数据。
+ *
+ * @param over 需要覆盖的参数字段。
+ */
 function makeItem(over: Partial<RuntimeParamItem> = {}): RuntimeParamItem {
   return {
     section: 'collect',
@@ -44,6 +49,11 @@ function makeItem(over: Partial<RuntimeParamItem> = {}): RuntimeParamItem {
   }
 }
 
+/**
+ * 设置当前登录账号的权限码集合。
+ *
+ * @param permissions 账号持有的权限码列表。
+ */
 function signIn(permissions: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -56,6 +66,7 @@ function signIn(permissions: string[]): void {
   auth.accessToken = 'token'
 }
 
+/** 挂载系统管理运行参数页面。 */
 function mountPage() {
   return mount(RuntimeParamsPage, {
     global: {
@@ -79,7 +90,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 系统管理运行参数页综合交互测试。 */
 describe('系统管理运行参数页', () => {
+  /** 验证按权限过滤左侧模块并展示统计、布尔值、空值及自定义来源。 */
   it('按权限过滤左侧业务模块并展示统计、布尔/空值与自定义来源', async () => {
     vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
       makeItem({
@@ -124,6 +137,7 @@ describe('系统管理运行参数页', () => {
     expect(wrapper.text()).toContain('空')
   })
 
+  /** 验证无任何分组查看权限时展示空态且不发起请求。 */
   it('没有任何分组查看权限时展示空态且不发请求', async () => {
     signIn([])
     const listSpy = vi.spyOn(runtimeApi, 'listRuntimeParams')
@@ -134,6 +148,7 @@ describe('系统管理运行参数页', () => {
     expect(wrapper.text()).toContain('暂无可查看的运行参数')
   })
 
+  /** 验证只读账号隐藏编辑入口并显示只读标记。 */
   it('只读权限隐藏编辑按钮与操作列，并显示只读标记', async () => {
     signIn(['opcua:view'])
     vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
@@ -156,6 +171,7 @@ describe('系统管理运行参数页', () => {
     )
   })
 
+  /** 验证关键词检索、仅看自定义过滤及对应空态提示。 */
   it('支持关键词检索、仅看自定义开关过滤与区分空态提示', async () => {
     vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
       makeItem({
@@ -190,6 +206,7 @@ describe('系统管理运行参数页', () => {
     expect(wrapper.text()).toContain('没有匹配的参数')
   })
 
+  /** 验证无自定义参数时开启「仅看自定义」展示专项空态。 */
   it('全组未自定义且打开「仅看自定义」时展示专项空态提示', async () => {
     vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
       makeItem({ overridden: false }),
@@ -201,6 +218,7 @@ describe('系统管理运行参数页', () => {
     expect(wrapper.text()).toContain('暂无已自定义的参数')
   })
 
+  /** 验证切换卡片视图后可从卡片直接打开定位编辑弹窗。 */
   it('支持切换卡片视图并从卡片直接打开定位编辑弹窗', async () => {
     vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
       makeItem({
@@ -239,6 +257,7 @@ describe('系统管理运行参数页', () => {
     )
   })
 
+  /** 验证打开弹窗传递定位键、关闭后刷新且切换分组不重复请求。 */
   it('打开编辑弹窗传递 focusKey，关闭后重拉一次；开着弹窗切分组不重复请求', async () => {
     const listSpy = vi
       .spyOn(runtimeApi, 'listRuntimeParams')
@@ -273,6 +292,7 @@ describe('系统管理运行参数页', () => {
     expect(listSpy).toHaveBeenLastCalledWith('opcua', expect.any(AbortSignal))
   })
 
+  /** 验证手动刷新与顶栏打开编辑弹窗关闭后的重载行为。 */
   it('详情头支持手动刷新，顶栏支持打开整组编辑弹窗并在关闭后重载', async () => {
     const listSpy = vi
       .spyOn(runtimeApi, 'listRuntimeParams')
@@ -300,6 +320,7 @@ describe('系统管理运行参数页', () => {
     expect(listSpy).toHaveBeenCalledTimes(4)
   })
 
+  /** 验证快速切换分组时过期响应不会覆盖当前所选分组。 */
   it('⚠ 快速切换分组时，先发后到的旧响应不覆盖后选分组', async () => {
     let resolveSlow: ((rows: RuntimeParamItem[]) => void) | undefined
     const slow = new Promise<RuntimeParamItem[]>((resolve) => {
@@ -336,6 +357,7 @@ describe('系统管理运行参数页', () => {
     expect(wrapper.text()).not.toContain('过期参数')
   })
 
+  /** 验证读取失败时展示错误信息并支持重试恢复。 */
   it('读取失败展示错误并支持重试恢复', async () => {
     const listSpy = vi
       .spyOn(runtimeApi, 'listRuntimeParams')
@@ -356,6 +378,7 @@ describe('系统管理运行参数页', () => {
     expect(wrapper.text()).toContain('重试成功参数')
   })
 
+  /** 验证关闭 AI 功能开关时隐藏知识库与助手参数分组。 */
   it('AI_ENABLED 为假时隐藏知识库与 AI 助手分组', async () => {
     vi.resetModules()
     vi.doMock('@/config/app', () => ({ AI_ENABLED: false }))
@@ -367,6 +390,7 @@ describe('系统管理运行参数页', () => {
     vi.doUnmock('@/config/app')
   })
 
+  /** 验证所有运行参数分组均配置有效图标与简短摘要。 */
   it('所有运行参数分组都具备已登记图标与简短摘要', () => {
     for (const group of runtimeGroups) {
       expect(group.summary.length).toBeGreaterThan(0)

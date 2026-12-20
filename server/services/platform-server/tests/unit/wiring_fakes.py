@@ -1,8 +1,4 @@
-"""非 HTTP 角色（worker / publisher）共用的装配假件。
-
-⚠ 关停次序靠一本共享账本记：两个角色的收摊顺序都是「先停活、后关资源」，
-而顺序写错既不报错也不失败，只会让在途工作拿着一个已经关掉的连接池。
-"""
+"""非 HTTP 角色（worker / publisher）共用的装配测试替身。"""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -51,8 +47,8 @@ from unit.dataset_fakes import dataset_parts
 from unit.opcua_fakes import FakeNodeWriter
 from unit.publish_fakes import FakeSnapshotSource, FakeViewerSource
 
-PLACEHOLDER = "wiring-test"
-PLAN_CHANNEL = "collect:plan:changed"
+PLACEHOLDER = "wiring-test"  # 装配配置占位值
+PLAN_CHANNEL = "collect:plan:changed"  # 计划变更订阅频道名
 
 
 @dataclass
@@ -74,12 +70,15 @@ class FakeDependency:
         yield session
 
     async def ping(self) -> bool:
+        """返回预设可达状态。"""
         return self.is_reachable
 
     async def dispose(self) -> None:
+        """记录依赖销毁步骤。"""
         self.ledger.append(self.name)
 
     async def close(self) -> None:
+        """记录依赖关闭步骤。"""
         self.ledger.append(self.name)
 
 
@@ -91,6 +90,7 @@ class LedgerSnapshotSource(FakeSnapshotSource):
     ledger: list[str] = field(default_factory=list[str])
 
     async def close(self) -> None:
+        """记录快照源关闭步骤。"""
         self.ledger.append(self.name)
 
 
@@ -103,15 +103,19 @@ class LedgerLease:
     is_renewable: bool = True
 
     async def acquire(self) -> bool:
+        """返回预设租约获取结果。"""
         return self.is_grantable
 
     async def renew(self) -> bool:
+        """返回预设租约续期结果。"""
         return self.is_renewable
 
     async def release(self) -> None:
+        """记录租约让位步骤。"""
         self.ledger.append("lease_released")
 
     async def close(self) -> None:
+        """记录租约关闭步骤。"""
         self.ledger.append("lease")
 
 
@@ -177,7 +181,6 @@ def build_container(ledger: list[str], *, settings: Settings) -> Container:
 
     Args: ledger, settings。
     """
-    # cast 的理由：这几件只需要满足 ping/dispose/close，容器本身不做类型校验
     return Container(
         settings=settings,
         database=cast(Database, FakeDependency("database", ledger)),

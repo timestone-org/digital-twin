@@ -5,6 +5,7 @@ import { expect, it } from 'vitest'
 
 import VisibilityFields from '@/pages/TwinEditor/components/fields/VisibilityFields.vue'
 
+/** 验证淡出总开关与必填阈值提示行为。 */
 it('淡出整条开关生效，必填阈值不出现无法关闭的开关', async () => {
   const wrapper = mount(VisibilityFields, {
     props: {

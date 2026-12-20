@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一轮答案的「依据」：一份文档一行，只列**用到的页**。
- *
- * ⚠ 这一块取代的是「把检索到的十来条全摆出来」。那种摆法等于让用户自己从
- * 一堆里找哪几条支撑了那句话——依据看着很多，其实没用。
- *
- * ⚠ 角标（`①②③`）与答案正文里那个字符逐字一致：用户扫到正文里的 ③，
- * 在这里找同一个 ③。所以这里绝不重新编号。
- */
+/** @fileoverview 回答引用来源列表，按文档分组展示所用页码与引用条目。 */
 import { computed } from 'vue'
 import { DtIcon, DtTag } from '@dt/ui'
 import type { KnowledgeCitation } from '@dt/contracts'
@@ -19,7 +11,7 @@ import {
 } from '@/features/knowledgeChat/citationGroups'
 
 const props = defineProps<{
-  /** 这一轮真正用到的那几条。⚠ 空数组不会走到这里——上层根本不建这一条。 */
+  /** 当前回答引用的来源条目列表。 */
   items: readonly KnowledgeCitation[]
 }>()
 

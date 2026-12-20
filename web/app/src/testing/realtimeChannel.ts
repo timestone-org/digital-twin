@@ -1,29 +1,25 @@
-/**
- * @fileoverview 用例里的假实时通道。
- *
- * ⚠ 不打桩就是**真的开一条 WebSocket**：`useRealtimeChannel()` 一被调用就去连，
- * 连不上还会排一个重连定时器。而定时器在测试环境拆掉之后才到点，于是整轮
- * vitest 报一条 `window is not defined` 的未处理异常——测试全绿，退出码却非零。
- * ⚠ 谁挂了会订实时值的组件谁就得桩，而这件事很容易忘，所以桩只写这一份：
- * 各 spec 里 `vi.mock` 转一手，别再各写各的。
- */
+/** @fileoverview 用于测试场景的离线假实时通道替身。 */
 import type { ModuleConnectionState } from '@dt/contracts'
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 
+/** 离线假实时通道对外暴露的契约接口。 */
 export interface FakeChannel {
   isConnected: ComputedRef<boolean>
-  /** 连接态，真通道里 `isConnected` 就是从它派生的，这里同样只有一份。 */
+  /** 当前连接状态。 */
   connectionState: Ref<ModuleConnectionState>
-  /** 服务端明确拒绝了这条连接（公开票据无效或已撤回）。 */
+  /** 服务端是否拒绝了连接。 */
   isRejected: Ref<boolean>
-  /** 订过的主题，按调用顺序。 */
+  /** 按调用顺序记录的已订阅主题列表。 */
   topics: string[]
   subscribe: (topic: string, handler: (payload: object) => void) => () => void
-  /** 手工推一帧给最后一个订阅者；没人订就什么都不做。 */
+  /** 向最后一个订阅者手工推送一帧消息。 */
   push: (payload: object) => void
 }
 
-/** 造一条不连网的通道。默认当作已连上。 */
+/**
+ * 创建一条不发起真实连接的假实时通道。
+ * @param isConnected 初始是否处于已连接状态
+ */
 export function fakeRealtimeChannel(isConnected = true): FakeChannel {
   const state = ref<ModuleConnectionState>(isConnected ? 'open' : 'closed')
   const topics: string[] = []

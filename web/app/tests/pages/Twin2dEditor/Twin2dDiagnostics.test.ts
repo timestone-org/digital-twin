@@ -1,12 +1,5 @@
 /**
- * @fileoverview 契约：诊断面板逐条列出配置问题、两档严重度分得开、`at` 路径显示得出来，
- * 点一条跳到出问题的那个实体；零问题时给一句话而不是一个空列表。
- *
- * ⚠ 面板吃的是**原始** config：喂归一化结果进来不会报错，只是「被整条丢掉了什么」
- * 那一族整族消失——面板照样报绿，而那正是最需要被说出来的一族。末尾有一条钉住它。
- * ⚠ 被整条丢掉的条目在归一化结果里根本不存在：那些行必须不可点，硬跳过去只会选中
- * 一个无辜的邻居，而那比不能跳难查得多。
- * ⚠ DtIcon 遇到没登记的图标名静默不画，typecheck 与 lint 双双放行，只能在这里兜。
+ * @fileoverview 诊断面板契约测试，覆盖配置问题渲染、严重度区分、原始配置校验与问题跳转。
  */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import { mount } from '@vue/test-utils'
@@ -14,11 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import Twin2dDiagnostics from '@/pages/Twin2dEditor/components/Twin2dDiagnostics.vue'
 
-/**
- * 一份五条问题齐全的坏配置：两档严重度、两族判据、能跳与不能跳各有。
- * ⚠ 被丢掉的那个节点排在最后：排在中间的话它之后每一条的归一化下标都会错开一位，
- * 而那是另一条用例的事。
- */
+// 包含多种问题类型与两档严重度的测试原始配置
 const BROKEN = {
   canvas: { width: 400, height: 200 },
   styles: [
@@ -48,13 +37,22 @@ const BROKEN = {
   ],
 }
 
+/**
+ * 挂载诊断面板组件。
+ * @param config 待诊断的原始配置对象
+ */
 function mountPanel(config: unknown = BROKEN) {
   return mount(Twin2dDiagnostics, { props: { config } })
 }
 
+/** 诊断面板组件包装器类型。 */
 type Wrapper = ReturnType<typeof mountPanel>
 
-/** 按 code 取那一行；没有就当场炸，免得断言对着 undefined 报绿。 */
+/**
+ * 按问题代码查找对应诊断行，缺失时抛出错误。
+ * @param wrapper 已挂载的组件包装器
+ * @param code 问题代码
+ */
 function rowOf(wrapper: Wrapper, code: string) {
   const row = wrapper
     .findAll('[data-test="diagnostics-row"]')
@@ -63,13 +61,19 @@ function rowOf(wrapper: Wrapper, code: string) {
   return row
 }
 
+/**
+ * 收集当前渲染的所有诊断行问题代码。
+ * @param wrapper 已挂载的组件包装器
+ */
 function codesOf(wrapper: Wrapper): string[] {
   return wrapper
     .findAll('[data-test="diagnostics-row"]')
     .map((row) => row.attributes('data-code') ?? '')
 }
 
+/** 验证诊断面板的列表渲染、空态与严重度区分。 */
 describe('渲染', () => {
+  /** 验证无配置问题时展示空态文案。 */
   it('没有问题时给一句话，不是一片空白', () => {
     const wrapper = mountPanel({})
 
@@ -79,6 +83,7 @@ describe('渲染', () => {
     expect(wrapper.findAll('[data-test="diagnostics-row"]')).toHaveLength(0)
   })
 
+  /** 验证全部问题逐条渲染为独立诊断行。 */
   it('每条问题各占一行', () => {
     expect(codesOf(mountPanel())).toEqual([
       'dangling-style',
@@ -89,6 +94,7 @@ describe('渲染', () => {
     ])
   })
 
+  /** 验证诊断行包含问题短标签、字段路径与后果说明。 */
   it('一条问题读得出短标签、字段路径与后果', () => {
     const row = rowOf(mountPanel(), 'dangling-style')
 
@@ -99,7 +105,7 @@ describe('渲染', () => {
     expect(row.text()).toContain('无法显示')
   })
 
-  // ⚠ 只靠颜色分两档的话，色觉障碍与黑白截图两种情形下这两档完全一样
+  /** 验证错误与警告两档在属性、图标与颜色上均作区分。 */
   it('两档严重度的档位、图标与色三处都不一样', () => {
     const wrapper = mountPanel()
     const bad = rowOf(wrapper, 'dangling-style')
@@ -112,12 +118,14 @@ describe('渲染', () => {
     expect(soft.html()).toContain('text-state-warning')
   })
 
+  /** 验证每条诊断行都渲染出警示图标。 */
   it('每一行都真的画出了那个警示图标', () => {
     const rows = mountPanel().findAll('[data-test="diagnostics-row"]')
 
     expect(rows.every((row) => row.find('.dt-icon').exists())).toBe(true)
   })
 
+  /** 验证表头展示问题总数及各严重度计数。 */
   it('表头报总数，并按档各报一个数', () => {
     const wrapper = mountPanel()
 
@@ -128,7 +136,7 @@ describe('渲染', () => {
     expect(wrapper.text()).toContain('与配置不符 2')
   })
 
-  // ⚠ 悬浮提示把路径与后果并起来：窄栏里两段都会被截断
+  /** 验证诊断行悬浮提示同时包含路径与后果说明。 */
   it('整行的悬浮提示带上路径与后果', () => {
     expect(rowOf(mountPanel(), 'dropped-node').attributes('title')).toBe(
       'nodes[2]：节点缺少有效 ID，将忽略此节点。',
@@ -136,9 +144,9 @@ describe('渲染', () => {
   })
 })
 
+/** 验证诊断面板基于原始配置检测问题并容错非对象输入。 */
 describe('吃的是原始 config', () => {
-  // ⚠ 归一化把这些条目整条丢掉了，喂它的输出进来那一族永远是空的——面板照样报绿，
-  // 而「配好的东西为什么不见了」就此没有任何一处说得出来
+  /** 验证传入归一化结果时会丢失仅存在于原始配置的问题项。 */
   it('喂归一化后的配置进来，被丢掉的那一族就此消失', () => {
     const codes = codesOf(mountPanel(normalizeTwin2dConfig(BROKEN)))
 
@@ -147,6 +155,7 @@ describe('吃的是原始 config', () => {
     expect(codes).toContain('dangling-style')
   })
 
+  /** 验证非对象配置输入不抛出异常并呈现空态。 */
   it('压根不是对象时不炸，只是一条问题都没有', () => {
     const wrapper = mountPanel('这不是一份配置')
 
@@ -154,7 +163,9 @@ describe('吃的是原始 config', () => {
   })
 })
 
+/** 验证点击诊断行时的实体跳转与不可跳转保护。 */
 describe('点一条跳过去', () => {
+  /** 验证悬空样式问题跳转至对应节点。 */
   it('悬空样式跳到那个节点', async () => {
     const wrapper = mountPanel()
 
@@ -165,6 +176,7 @@ describe('点一条跳过去', () => {
     ])
   })
 
+  /** 验证失效覆盖补丁跳转至所属节点。 */
   it('落空的覆盖补丁跳到写着它的那个节点', async () => {
     const wrapper = mountPanel()
 
@@ -175,6 +187,7 @@ describe('点一条跳过去', () => {
     ])
   })
 
+  /** 验证越界拐点跳转至所属连线。 */
   it('画布外的拐点跳到那条连线', async () => {
     const wrapper = mountPanel()
 
@@ -185,6 +198,7 @@ describe('点一条跳过去', () => {
     ])
   })
 
+  /** 验证图元引用问题跳转至所属样式。 */
   it('图元树里的问题跳到那份样式', async () => {
     const wrapper = mountPanel()
 
@@ -195,7 +209,7 @@ describe('点一条跳过去', () => {
     ])
   })
 
-  // ⚠ 这一条指的节点在归一化结果里根本不存在，跳过去只会选中一个无辜的邻居
+  /** 验证已被丢弃条目对应的诊断行禁用且不发出选中事件。 */
   it('被整条丢掉的那条不可点', async () => {
     const wrapper = mountPanel()
     const row = rowOf(wrapper, 'dropped-node')
@@ -206,7 +220,7 @@ describe('点一条跳过去', () => {
     expect(wrapper.emitted('select')).toBeUndefined()
   })
 
-  // ⚠ 数组里混进来的非对象连 id 都取不出来，更没有一个实体可跳
+  /** 验证数组中非对象条目对应的诊断行禁用。 */
   it('数组里混进来的非对象那一条同样不可点', async () => {
     const wrapper = mountPanel({ ...BROKEN, nodes: ['这不是一个节点'] })
     const row = rowOf(wrapper, 'dropped-node')
@@ -217,7 +231,7 @@ describe('点一条跳过去', () => {
     expect(wrapper.emitted('select')).toBeUndefined()
   })
 
-  // ⚠ 前面被丢掉一条之后，两族的下标就此错开一位；宁可不可点，也不跳到隔壁那个
+  /** 验证原始与归一化下标错位时禁用跳转。 */
   it('下标在两族之间对不上时那一行不可点', async () => {
     const shifted = {
       ...BROKEN,
@@ -231,7 +245,9 @@ describe('点一条跳过去', () => {
   })
 })
 
+/** 验证载入阶段被丢弃条目的单独展示。 */
 describe('载入时丢掉的那一族', () => {
+  /** 验证载入丢弃条目不可点击并提示保存后将永久消失。 */
   it('另行列出、不可点，话里说清保存后就没了', () => {
     const wrapper = mount(Twin2dDiagnostics, {
       props: {

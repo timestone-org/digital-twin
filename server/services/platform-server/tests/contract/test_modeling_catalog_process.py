@@ -1,4 +1,4 @@
-"""全目录算子与算法经真实 spawn 计算子进程后保留结果、报告及模型发布能力。"""
+"""验证全目录算子与算法在独立计算边界下保留结果、报告及模型发布能力。"""
 
 import json
 import math
@@ -47,7 +47,7 @@ from platform_server.apps.modeling.services.run_pool import (
 )
 from platform_server.apps.modeling.services.serving import compile_model
 
-MODEL_ALGORITHMS = [
+MODEL_ALGORITHMS = [  # 待验证的建模与异常检测算法组合
     *MODEL_CASES,
     *(("anomaly_model", key) for key in ANOMALY_ALGORITHMS),
 ]
@@ -55,7 +55,7 @@ MODEL_ALGORITHMS = [
 
 @pytest.fixture(scope="module")
 def calculation_pool() -> Iterator[NodePool]:
-    """与 worker 一致的独占进程池，显式用全新解释器启动。"""
+    """提供独立计算执行环境的模块级夹具。"""
     pool = NodePool(
         factory=lambda: ProcessPoolExecutor(
             max_workers=1, mp_context=multiprocessing.get_context("spawn")
@@ -68,7 +68,7 @@ def calculation_pool() -> Iterator[NodePool]:
 
 
 def payload_of(code: str) -> NodePayload:
-    """沿用报告契约的真实输入，不绕过配置验证。Args: code。"""
+    """构造指定算子的标准输入负载。Args: code。"""
     inputs, config = cases()[code]
     return NodePayload(
         operator=code,
@@ -80,7 +80,7 @@ def payload_of(code: str) -> NodePayload:
 
 
 def assert_result_contract(code: str, result: NodeResult) -> None:
-    """核对端口、全量帧、结果摘要与报告的跨进程契约。Args: code, result。"""
+    """校验算子输出端口、结果摘要及报告契约。Args: code, result。"""
     spec = registry.get(code)
     assert set(result.outputs) == {port.name for port in spec.OUTPUTS}
     for port, value in result.outputs.items():
@@ -107,6 +107,7 @@ def assert_result_contract(code: str, result: NodeResult) -> None:
 async def test_calculation_pool_runs_outside_request_process(
     calculation_pool: NodePool,
 ) -> None:
+    """验证计算任务在独立于调用方的执行边界中运行。Args: calculation_pool。"""
     assert await calculation_pool.run(os.getpid) != os.getpid()
 
 
@@ -114,6 +115,10 @@ async def test_calculation_pool_runs_outside_request_process(
 async def test_every_operator_crosses_real_worker_process_boundary(
     code: str, calculation_pool: NodePool
 ) -> None:
+    """验证每个算子经独立计算边界执行后满足结果契约。
+
+    Args: code, calculation_pool。
+    """
     runner = PooledRunner(calculation_pool, timeout_s=60)
     result = await runner.run(payload_of(code))
     assert_result_contract(code, result)
@@ -123,6 +128,10 @@ async def test_every_operator_crosses_real_worker_process_boundary(
 async def test_clustering_algorithms_compute_real_groups_in_worker(
     algorithm: str, calculation_pool: NodePool
 ) -> None:
+    """验证聚类算法在独立计算边界下生成预期分组与指标。
+
+    Args: algorithm, calculation_pool。
+    """
     frame = cluster_source()
     result = await PooledRunner(calculation_pool, timeout_s=60).run(
         NodePayload(
@@ -148,6 +157,10 @@ async def test_clustering_algorithms_compute_real_groups_in_worker(
 async def test_worker_model_graph_publishes_and_replays_single_and_batch(
     code: str, algorithm: str, calculation_pool: NodePool
 ) -> None:
+    """验证建模与异常检测图支持发布及单条、批量推理回放。
+
+    Args: code, algorithm, calculation_pool。
+    """
     is_anomaly = code == "anomaly_model"
     graph = (
         anomaly_graph(algorithm) if is_anomaly else model_graph(code, algorithm)
@@ -197,6 +210,10 @@ async def test_worker_model_graph_publishes_and_replays_single_and_batch(
 async def test_learning_algorithms_run_with_unmodified_default_parameters(
     code: str, algorithm: str, calculation_pool: NodePool
 ) -> None:
+    """验证学习算法在默认参数下可完成训练与打分并满足契约。
+
+    Args: code, algorithm, calculation_pool。
+    """
     if code == "anomaly_model":
         inputs = training_pair()
     else:
@@ -231,6 +248,10 @@ async def test_learning_algorithms_run_with_unmodified_default_parameters(
 async def test_configured_algorithm_branches_execute_without_losing_parameters(
     code: str, config: dict[str, object], calculation_pool: NodePool
 ) -> None:
+    """验证指定参数分支可正常执行且完整保留超参数。
+
+    Args: code, config, calculation_pool。
+    """
     if code == "clustering_analysis":
         inputs = {"frame": cluster_source()}
     elif code == "anomaly_model":
@@ -265,6 +286,7 @@ async def test_configured_algorithm_branches_execute_without_losing_parameters(
 async def test_invalid_operator_input_fails_then_next_worker_task_succeeds(
     calculation_pool: NodePool,
 ) -> None:
+    """验证异常输入失败后后续计算任务仍可正常执行。Args: calculation_pool。"""
     runner = PooledRunner(calculation_pool, timeout_s=60)
     with pytest.raises(OperatorError):
         await runner.run(

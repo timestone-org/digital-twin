@@ -45,6 +45,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_daily_append_and_recreated_publisher_keep_frozen_counts(
     db_session: AsyncSession, worker_sessions: MakerSessions
 ) -> None:
+    """验证每日增量追加与重建发布器后保持冻结样本计数。
+
+    Args: db_session, worker_sessions。
+    """
     room = await seed_room(db_session)
     await seed_training_episodes(db_session, room)
     batch = await ac_startup_batch_crud.find_current(db_session, room.room_id)
@@ -97,6 +101,7 @@ async def test_daily_append_and_recreated_publisher_keep_frozen_counts(
 async def test_observed_coverage_replays_adopted_filter(
     app_context: AppContext,
 ) -> None:
+    """验证观测覆盖计数按已采纳版本的过滤规则重放。Args: app_context。"""
     session = app_context.session
     room = await seed_room(session)
     await seed_training_episodes(session, room)

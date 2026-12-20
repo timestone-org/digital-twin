@@ -1,4 +1,4 @@
-"""流水线的增删改查与图校验。事务边界在这一层：crud 只 flush。"""
+"""提供工作流定义的增删改查与计算图校验服务。"""
 
 import uuid
 from dataclasses import dataclass
@@ -67,13 +67,12 @@ from platform_server.apps.modeling.services.pipeline_folder import (
     require_locked_folder,
 )
 
-# 流水线编码的唯一约束名
-PIPELINE_CODE_CONSTRAINT = "uq_modeling_pipelines_code"
+PIPELINE_CODE_CONSTRAINT = "uq_modeling_pipelines_code"  # 流水线编码唯一约束名
 
 
 @dataclass(frozen=True)
 class Actor:
-    """写这一笔的人。落进 `created_by` 两列，供审计与列表页显示。"""
+    """表示执行工作流变更的操作者身份。"""
 
     user_id: str
     name: str
@@ -96,7 +95,7 @@ async def list_pipelines(
 async def get_pipeline(
     session: AsyncSession, pipeline_id: uuid.UUID
 ) -> PipelineOut:
-    """流水线详情。
+    """获取工作流详情。
 
     Args: session, pipeline_id。
     """
@@ -108,7 +107,7 @@ async def get_pipeline(
 async def create_pipeline(
     session: AsyncSession, *, payload: PipelineCreateIn, actor: Actor
 ) -> PipelineOut:
-    """建一条流水线。编码重复即 409。
+    """创建一条工作流定义。
 
     Args: session, payload, actor。
     """
@@ -146,9 +145,8 @@ async def update_pipeline(
     pipeline_id: uuid.UUID,
     payload: PipelineUpdateIn,
 ) -> PipelineOut:
-    """整体保存。图一并重算「用到了哪些台账」这条反查索引。
+    """更新工作流基本信息或计算图。
 
-    ⚠ `source_table_codes` **只由这条路径写**：另开一处写它，两份就会漂。
     Args: session, pipeline_id, payload。
     """
     row = await pipeline_crud.lock(session, pipeline_id)
@@ -177,7 +175,7 @@ async def update_pipeline(
 async def delete_pipeline(
     session: AsyncSession, pipeline_id: uuid.UUID, actor: Actor
 ) -> None:
-    """删除安全可清理的工作流，模板快照独立保留。
+    """删除可安全清理的工作流并保留模板快照。
 
     Args: session, pipeline_id, actor。
     """
@@ -198,7 +196,7 @@ async def delete_pipeline(
 async def remove_pipeline(
     session: AsyncSession, row: ModelingPipeline, actor: Actor
 ) -> None:
-    """删除已核准清理的工作流身份并解除模板溯源；Args: session, row, actor。"""
+    """删除已核准清理的工作流并解除模板溯源。Args: session, row, actor。"""
     pipeline_id = row.id
     instance = await instances.lock(session, pipeline_id)
     instance_template_id = str(instance.template_id) if instance else None
@@ -231,10 +229,8 @@ async def check_pipeline(
     *,
     graph: PipelineGraph | None = None,
 ) -> GraphCheckOut:
-    """校验一张图。与保存、导入、运行前用的是同一份实现。
+    """校验指定工作流的计算图或传入草稿图。
 
-    ⚠ 给了 `graph` 就校验它、不给才回退到库里那份：画布上那份还没保存，只校验
-    库里那份的话，用户改完一条再按校验，看到的仍是上一次保存时的问题。
     Args: session, pipeline_id, graph。
     """
     row = await require_pipeline(session, pipeline_id)
@@ -244,10 +240,8 @@ async def check_pipeline(
 
 
 def check_result(graph: PipelineGraph) -> GraphCheckOut:
-    """把校验问题折成对外形态，顺带回逐节点看得见哪些列。
+    """校验计算图并返回问题列表及各节点可见列。
 
-    ⚠ 列候选**由后端算**：前端另写一份收窄口径的话，两份各自自洽而真跑起来
-    对不上（docs/MODELING_PLATFORM_DESIGN.md D2）。
     Args: graph。
     """
     require_canvas(graph.format_version)
@@ -278,7 +272,7 @@ def check_result(graph: PipelineGraph) -> GraphCheckOut:
 async def require_pipeline(
     session: AsyncSession, pipeline_id: uuid.UUID
 ) -> ModelingPipeline:
-    """取流水线，取不到即 404。
+    """获取指定工作流定义，不存在时报错。
 
     Args: session, pipeline_id。
     """

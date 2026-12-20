@@ -1,7 +1,5 @@
 /**
- * @fileoverview 契约：绑点面板的行名由**清单自述**，右栏只负责转发。
- * ⚠ 这条接线断了不会报错也不会崩——面板照常渲染，只是十几行绑定全变成
- * 「第 N 行」，配的人只能靠数数认实体。它是这套面板最容易接错对象的地方。
+ * @fileoverview 属性检查器面板的行名与行数转发、缺省配置计算、切节点重建与四页事件转发测试。
  */
 import { defineComponent } from 'vue'
 import { describe, expect, it } from 'vitest'
@@ -16,6 +14,7 @@ import type {
 
 import InspectorPane from '@/pages/DashboardEditor/components/InspectorPane.vue'
 
+// 测试用数组绑定字段定义
 const ARRAY_BINDING = {
   key: 'rows',
   label: '多行',
@@ -24,7 +23,7 @@ const ARRAY_BINDING = {
   arrayFields: [{ key: 'value', label: '数值', dataType: 'number' as const }],
 }
 
-/** 会自述行名的清单：第 i 行叫配置里第 i 个实体的名字。 */
+// 提供行名与行数声明的测试模块清单
 const NAMED: ModuleManifest = {
   type: 'named',
   displayName: '会报行名的模块',
@@ -48,7 +47,7 @@ const NAMED: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
-/** 不自述行名的清单：面板该退回「第 N 行」。 */
+// 未提供行名与行数声明的测试模块清单
 const PLAIN: ModuleManifest = {
   type: 'plain',
   displayName: '不报行名的模块',
@@ -59,6 +58,11 @@ const PLAIN: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造测试用节点载荷。
+ *
+ * @param moduleType 模块类型。
+ */
 function node(moduleType: string): DashboardNodePayload {
   return {
     id: 'n1',
@@ -93,6 +97,11 @@ function node(moduleType: string): DashboardNodePayload {
   }
 }
 
+/**
+ * 按指定模块清单挂载 InspectorPane 组件。
+ *
+ * @param manifest 模块清单。
+ */
 function mountAt(manifest: ModuleManifest) {
   const selected = node(manifest.type)
   return mount(InspectorPane, {
@@ -105,7 +114,11 @@ function mountAt(manifest: ModuleManifest) {
   })
 }
 
-/** 切到绑点页；页签是一排按钮。 */
+/**
+ * 点击并切换到绑定页签。
+ *
+ * @param wrapper 组件挂载包装器。
+ */
 async function openBindingTab(
   wrapper: ReturnType<typeof mountAt>,
 ): Promise<void> {
@@ -115,7 +128,9 @@ async function openBindingTab(
   await tab?.trigger('click')
 }
 
+/** 验证绑定行名称由模块清单转发或在缺失时使用默认行号。 */
 describe('行名转发', () => {
+  /** 验证清单声明行名时优先展示声明文案。 */
   it('清单自述了行名就用它，而不是让人数行号', async () => {
     const wrapper = mountAt(NAMED)
 
@@ -125,6 +140,7 @@ describe('行名转发', () => {
     wrapper.unmount()
   })
 
+  /** 验证清单未声明行名时回退展示默认行号标题。 */
   it('清单没自述时退回「第 N 行」，不是空标题', async () => {
     const wrapper = mountAt(PLAIN)
 
@@ -136,12 +152,9 @@ describe('行名转发', () => {
   })
 })
 
-/**
- * ⚠ 行跟着实体走的模块（孪生）如果这条接线断了，面板会摆出「新增一行」——
- * 加出来的那一行没有对应实体、永远喂不到任何东西，绑完看着是配好了，
- * 画面上一点反应都没有。
- */
+/** 验证清单声明绑定行数时隐藏手工增删按钮。 */
 describe('行数转发', () => {
+  /** 验证清单声明行数时不显示新增一行按钮。 */
   it('清单声明了行数就不摆手工增删键', async () => {
     const wrapper = mountAt(NAMED)
 
@@ -155,6 +168,7 @@ describe('行数转发', () => {
     wrapper.unmount()
   })
 
+  /** 验证清单未声明行数时保留手工新增按钮。 */
   it('清单没声明时还是手工增删', async () => {
     const wrapper = mountAt(PLAIN)
 
@@ -169,10 +183,7 @@ describe('行数转发', () => {
   })
 })
 
-/**
- * ⚠ 刚拖上来的节点只存了外壳样式、实体数组还在清单缺省里：拿落库配置去问行数，
- * 画布上看得见的那一个缺省实体在绑点页上就成了「暂无可绑定字段」。
- */
+/** 验证节点配置缺失数组字段时按清单默认值计算绑定行数。 */
 describe('行数按铺过缺省的配置算', () => {
   const DEFAULTED: ModuleManifest = {
     ...NAMED,
@@ -182,6 +193,7 @@ describe('行数按铺过缺省的配置算', () => {
     ],
   }
 
+  /** 验证落库配置未包含数组字段时仍使用清单默认值生成绑定行。 */
   it('落库配置里没有实体数组时，按清单缺省的那一个实体出行', async () => {
     const selected = { ...node('defaulted'), configJson: {}, bindings: [] }
     const wrapper = mount(InspectorPane, {
@@ -202,10 +214,7 @@ describe('行数按铺过缺省的配置算', () => {
   })
 })
 
-/**
- * ⚠ 同类模块的两个节点之间切换时，面板实例若被复用，控件里的本地草稿
- * （JSON 文本、解析错误、数组展开行）会带到下一个节点上。
- */
+/** 验证切换选中节点时重新创建面板状态避免跨节点串味。 */
 describe('换节点时面板重建', () => {
   const JSONY: ModuleManifest = {
     ...PLAIN,
@@ -213,6 +222,7 @@ describe('换节点时面板重建', () => {
     configSchema: [{ key: 'raw', label: '原始配置', type: 'json' }],
   }
 
+  /** 验证切换同类节点时前一节点的非法 JSON 输入不会残留。 */
   it('上一个节点留下的坏 JSON 不带到下一个节点', async () => {
     installConfigControls()
     const first = {
@@ -247,10 +257,17 @@ describe('换节点时面板重建', () => {
   })
 })
 
+/**
+ * 创建用于验证事件转发的子面板桩组件。
+ *
+ * @param name 桩组件标识名。
+ * @param emits 声明的事件列表。
+ */
 function paneStub(name: string, emits: string[]) {
   return defineComponent({ emits, template: `<div data-pane="${name}" />` })
 }
 
+/** 验证空选态提示、四页签事件转发与失配页签自动回退行为。 */
 describe('四页事件转发与空选态', () => {
   const CommonStub = paneStub('common', [
     'config',
@@ -270,6 +287,7 @@ describe('四页事件转发与空选态', () => {
   ])
   const InterStub = paneStub('inter', ['update:rules'])
 
+  /** 验证未选中时显示空态、各页签事件完整转发且页签失效时回退通用页。 */
   it('未选中节点显示空态，四页签转发全部事件且失配页签自动回退通用页', async () => {
     const empty = mount(InspectorPane, {
       props: {
@@ -311,6 +329,11 @@ describe('四页事件转发与空选态', () => {
     common.vm.$emit('rename', '重命名')
     common.vm.$emit('order', 'back')
 
+    /**
+     * 点击指定文案的页签按钮。
+     *
+     * @param label 页签按钮文案。
+     */
     const clickTab = async (label: string) => {
       await wrapper
         .findAll('button')
@@ -335,7 +358,6 @@ describe('四页事件转发与空选态', () => {
     await clickTab('联动')
     wrapper.getComponent(InterStub).vm.$emit('update:rules', [])
 
-    // 切到专属页再换成无专属配置的清单，应回退到通用页
     await clickTab('专属')
     await wrapper.setProps({ getManifest: () => PLAIN })
     expect(wrapper.findComponent(CommonStub).exists()).toBe(true)

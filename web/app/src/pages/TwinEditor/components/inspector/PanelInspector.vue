@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 信息牌检查器：锚定 / 偏移 / 朝向 / 旋转 / 外观 / 字段 / 显隐。
- *
- * ⚠ `anchorId` 与 `position` 二选一，**前者优先**：两个都给时按锚点走，
- * `position` 那份静默不生效。用户配了没反应会找不到原因，所以面板上必须摆明。
- * ⚠ 旋转仅在「固定朝向」模式生效；其余模式的朝向由相机控制，因此隐藏旋转控件。
- */
+/** @fileoverview 信息牌检查器，用于配置标题页脚、读数字段、外观、定位锚定、朝向与显隐规则。 */
 import type { GizmoMode } from '@dt/three-core'
 import {
   TWIN_BILLBOARD_MODES,
@@ -40,11 +34,11 @@ const props = defineProps<{
   cameras?: readonly { id: string; name: string }[]
   modelValue: TwinPanel
   anchors: readonly TwinAnchor[]
-  /** 坐标基准：这几个坐标框显示的是它下面的读数。 */
+  /** 当前坐标基准视图。 */
   frame: TwinFrameView
-  /** 视口正在等用户点一个位置。 */
+  /** 是否处于视口位置拾取模式。 */
   picking: boolean
-  /** 视口里坐标轴手柄当前的模式。 */
+  /** 视口坐标轴手柄当前模式。 */
   gizmoMode: GizmoMode
 }>()
 
@@ -56,23 +50,29 @@ const emit = defineEmits<{
 }>()
 
 const tab = ref('content')
+// 信息牌属性分组选项
 const TABS = [
   { value: 'content', label: '内容', icon: 'type' },
   { value: 'look', label: '外观', icon: 'palette' },
   { value: 'space', label: '空间', icon: 'focus' },
 ] as const
 
+// 视口手柄模式选项
 const GIZMO_OPTIONS = [
   { value: 'translate', label: '平移' },
   { value: 'rotate', label: '旋转' },
 ] as const
 
-/** 分段控件给回来的是裸字符串，对不上就当没改。 */
+/**
+ * 切换视口坐标轴手柄模式。
+ * @param next 选中的手柄模式标识
+ */
 function writeGizmoMode(next: string): void {
   const found = GIZMO_OPTIONS.find((item) => item.value === next)
   if (found !== undefined) emit('update:gizmoMode', found.value)
 }
 
+// 卡片相对锚点方位文案
 const ORIENT_LABELS: Readonly<Record<TwinPanelOrient, string>> = {
   center: '居中（无引线）',
   top: '上方',
@@ -81,9 +81,9 @@ const ORIENT_LABELS: Readonly<Record<TwinPanelOrient, string>> = {
   right: '右侧',
 }
 
-/** 关掉自适应时给的初始宽度。 */
-const FIXED_WIDTH = 240
+const FIXED_WIDTH = 240 // 关闭宽度自适应时的默认宽度
 
+// 卡片朝向模式文案
 const BILLBOARD_LABELS: Readonly<Record<TwinBillboardMode, string>> = {
   face: '面向相机',
   horizontal: '水平跟随',
@@ -108,35 +108,53 @@ const anchorOptions = computed(() => [
 
 const anchored = computed(() => props.modelValue.anchorId !== '')
 
-/** 锚定到一个已经不存在的锚点：那张牌会落在原点，不会报错。 */
+/** 是否锚定到已不存在的锚点。 */
 const danglingAnchor = computed(
   () =>
     anchored.value &&
     !props.anchors.some((anchor) => anchor.id === props.modelValue.anchorId),
 )
 
+/**
+ * 切换指定视点下是否显示当前信息牌。
+ * @param id 视点标识
+ * @param enabled 是否在该视点显示
+ */
 function toggleCamera(id: string, enabled: boolean): void {
   const ids = new Set(props.modelValue.cameraIds)
   if (enabled) ids.add(id)
   else ids.delete(id)
   write({ cameraIds: [...ids] })
 }
+
+/**
+ * 更新信息牌配置字段。
+ * @param patch 待更新的信息牌字段
+ */
 function write(patch: Partial<TwinPanel>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
-/** 分段控件给回来的是裸字符串，对不上就当没改。 */
+/**
+ * 切换卡片朝向模式。
+ * @param next 选中的朝向模式标识
+ */
 function writeBillboard(next: string): void {
   const found = TWIN_BILLBOARD_MODES.find((item) => item === next)
   if (found !== undefined) write({ billboard: found })
 }
 
+/**
+ * 切换卡片相对锚点的方位。
+ * @param value 选中的方位标识
+ */
 function writeOrient(value: string): void {
   const orient = TWIN_PANEL_ORIENTS.find((item) => item === value)
   if (orient !== undefined)
     write({ style: { ...props.modelValue.style, orient } })
 }
 
+/** 切换视口位置拾取状态。 */
 function togglePick(): void {
   if (props.picking) emit('cancelPick')
   else emit('requestPickPosition')
@@ -281,7 +299,6 @@ function togglePick(): void {
         </DtField>
 
         <template v-if="modelValue.billboard === 'fixed'">
-          <!-- 轴标带度数记号：与上面坐标 / 偏移的 X/Y/Z 区分开，读屏与测试都不撞名 -->
           <DtField label="旋转" hint="绕 X / Y / Z 轴的欧拉角，度" size="sm">
             <Vec3Field
               :model-value="modelValue.rotation"

@@ -1,4 +1,4 @@
-/** @fileoverview 当前账号的线上签名与三类试算请求契约。 */
+/** @fileoverview 线上模型签名读取与试算调用契约测试。 */
 import { beforeEach, expect, it, vi } from 'vitest'
 import { requestData } from '@/api/client'
 import { callOpenModel, getOpenModelSignature } from '@/api/modelingServing'
@@ -6,6 +6,7 @@ import { callOpenModel, getOpenModelSignature } from '@/api/modelingServing'
 vi.mock('@/api/client', () => ({ requestData: vi.fn().mockResolvedValue({}) }))
 beforeEach(() => vi.clearAllMocks())
 
+/** 验证读取模型签名时透传取消信号。 */
 it('读取公开签名只使用当前会话并携带取消信号', async () => {
   const signal = new AbortController().signal
   await getOpenModelSignature('energy-model', signal)
@@ -15,6 +16,7 @@ it('读取公开签名只使用当前会话并携带取消信号', async () => {
   })
 })
 
+/** 验证三类试算调用的动作路径与请求体。 */
 it.each(['predict', 'detect', 'calculate'] as const)(
   '试算使用 %s 端点与 rows 请求体',
   async (action) => {

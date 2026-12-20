@@ -1,12 +1,4 @@
-/**
- * @fileoverview 契约：助手那一组接口使用 AI 服务的助手前缀。
- *
- * ⚠ 每个请求都要给 `baseUrl`。漏了会静默打到 auth-server 上，现象是「助手
- * 永远说不出话」而不是一个报错——所以这一条要逐个端点钉住。
- *
- * ⚠ 能力探测**任何失败都收成 null**：某些现场根本不部署这套服务，那时边缘
- * 直接 502，而入口该干净地不出现，不是弹一条红色告警。
- */
+/** @fileoverview 验证助手接口的服务前缀、请求参数、能力探测回退与工具回执及写确认行为。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as assistant from '@/api/assistant'
@@ -28,12 +20,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 获取最近一次模拟请求的路径与选项。 */
 function call(): [string, Record<string, unknown>] {
   const args = requestMock.mock.calls.at(-1)
   return [args?.[0] as string, (args?.[1] ?? {}) as Record<string, unknown>]
 }
 
+/** 助手接口服务前缀与请求格式契约。 */
 describe('每一个端点都打在 ai-server 上', () => {
+  /** 验证列会话接口使用助手前缀并传递工作面筛选参数。 */
   it('列会话带上工作面筛选', async () => {
     await assistant.listSessions('dashboard-editor')
     const [path, options] = call()
@@ -42,6 +37,7 @@ describe('每一个端点都打在 ai-server 上', () => {
     expect(options.query).toEqual({ surface_kind: 'dashboard-editor' })
   })
 
+  /** 验证建会话接口使用 POST 并传递显式幂等键。 */
   it('建会话是 POST，且带幂等键', async () => {
     await assistant.createSession('dashboard-editor', 'db1', 'key-1')
     const [path, options] = call()
@@ -54,6 +50,7 @@ describe('每一个端点都打在 ai-server 上', () => {
     expect(options.headers).toEqual({ 'Idempotency-Key': 'key-1' })
   })
 
+  /** 验证未提供幂等键时自动生成非空幂等键。 */
   it('不给幂等键时自己生成一个', async () => {
     await assistant.createSession('twin-editor', null)
     const [, options] = call()
@@ -61,6 +58,7 @@ describe('每一个端点都打在 ai-server 上', () => {
     expect(headers['Idempotency-Key']).toMatch(/\S/)
   })
 
+  /** 验证读取会话接口使用助手前缀并定位目标会话。 */
   it('读会话打在子资源上', async () => {
     await assistant.readSession('abc')
     const [path, options] = call()
@@ -68,15 +66,16 @@ describe('每一个端点都打在 ai-server 上', () => {
     expect(options.baseUrl).toBe(ASSISTANT_BASE_URL)
   })
 
+  /** 验证归档会话通过更新归档标记实现。 */
   it('归档是 PATCH，不是删', async () => {
     await assistant.archiveSession('abc')
     const [path, options] = call()
     expect(path).toBe('/sessions/abc')
     expect(options.method).toBe('PATCH')
-    // 归档只是不再列出，历史一条都不删
     expect(options.body).toEqual({ is_archived: true })
   })
 
+  /** 验证解析附件接口提交文件名与编码内容。 */
   it('解析点表走 base64 放在 JSON 里，不是 multipart', async () => {
     await assistant.parseAttachment('点表.xlsx', 'AAAA')
     const [path, options] = call()
@@ -88,6 +87,7 @@ describe('每一个端点都打在 ai-server 上', () => {
     })
   })
 
+  /** 验证推进回合使用流式接口并透传中止信号。 */
   it('推进回合走事件流，且把中止信号一路带下去', () => {
     const controller = new AbortController()
     assistant.advanceTurn(
@@ -101,32 +101,35 @@ describe('每一个端点都打在 ai-server 上', () => {
     ]
     expect(path).toBe('/sessions/abc:advance')
     expect(options.baseUrl).toBe(ASSISTANT_BASE_URL)
-    // 不 abort 的话组件没了而读取还在，一路写进已经销毁的状态
     expect(options.signal).toBe(controller.signal)
   })
 })
 
+/** 助手能力探测接口契约。 */
 describe('能力探测', () => {
+  /** 验证探测成功时原样返回能力配置。 */
   it('取到什么就回什么', async () => {
     requestMock.mockResolvedValue({ is_model_enabled: true, skills: [] })
     const got = await assistant.probeCapability()
     expect(got).toEqual({ is_model_enabled: true, skills: [] })
   })
 
+  /** 验证服务不可用时能力探测返回空值。 */
   it('服务没部署（502）时收成 null 而不是抛', async () => {
     requestMock.mockRejectedValue(new Error('Bad Gateway'))
     await expect(assistant.probeCapability()).resolves.toBeNull()
   })
 
+  /** 验证无权访问时能力探测同样返回空值。 */
   it('没权限（403）时同样收成 null', async () => {
-    // 「这套部署没有助手」与「这个账号用不了助手」在界面上是同一件事：
-    // 都该是安静地没有入口
     requestMock.mockRejectedValue(new Error('Forbidden'))
     await expect(assistant.probeCapability()).resolves.toBeNull()
   })
 })
 
+/** 客户端工具回执独立提交契约。 */
 describe('真实客户端回执单独提交', () => {
+  /** 验证工具回执使用独立非流式接口且不随回合取消而中止。 */
   it('使用助手非流式接口且不绑定已取消的回合信号', async () => {
     requestMock.mockResolvedValue({ accepted_call_ids: ['a'] })
     await assistant.saveToolReceipts('s1', [
@@ -143,6 +146,7 @@ describe('真实客户端回执单独提交', () => {
     expect(streamMock).not.toHaveBeenCalled()
   })
 
+  /** 验证服务端未确认全部回执标识时抛出异常。 */
   it('服务端没有确认所有call_id则拒绝宣称已保存', async () => {
     requestMock.mockResolvedValue({ accepted_call_ids: [] })
     await expect(
@@ -151,7 +155,9 @@ describe('真实客户端回执单独提交', () => {
   })
 })
 
+/** MCP 写操作确认接口契约。 */
 describe('MCP写确认接口', () => {
+  /** 验证准备写确认仅编码调用标识并提交空对象且不受取消信号影响。 */
   it('prepare只提交调用标识和空对象，不绑定中止信号', async () => {
     await assistant.prepareMcpWrite('s1', 'call/1')
     const [path, options] = call()
@@ -165,6 +171,7 @@ describe('MCP写确认接口', () => {
     expect(options.signal).toBeUndefined()
   })
 
+  /** 验证提交写确认决定仅包含票据与确认状态。 */
   it('decide只提交票据与用户决定，不转发工具或参数', async () => {
     const decision = {
       ticket: 'ticket-1',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 历史桶回填入口与实际任务回执；关闭后可重新读取进度。 */
+/** @fileoverview 历史桶回填入口与任务进度弹窗，支持发起、刷新和取消回填任务。 */
 import { computed } from 'vue'
 import type { DatasetTable } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -37,7 +37,6 @@ const canStart = computed(
 const status = computed(() =>
   task.job.value === null ? '' : backfillStatusLabel(task.job.value.status),
 )
-// 弹窗关着时不轮询：运行中的那句状态可能已经过时，必须标出来
 const isStale = computed(
   () => !task.isOpen.value && task.job.value?.status === 'running',
 )

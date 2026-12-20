@@ -1,8 +1,5 @@
 /**
- * @fileoverview 契约：模块库的内容完全来自注册表——分组、搜索与图标都读清单声明，
- * 库里没有任何模块类型字面量，第三方在启动期注册的清单会自动出现在这里。
- * ⚠ 拖到画布用的是自定义 MIME：换成 text/plain 的话，从别处拖进来的任意文本
- * 都会被当成一次「添加模块」。
+ * @fileoverview 校验模块库基于注册清单的分组展示、搜索过滤、图标回落、废弃过滤与拖拽载荷行为。
  */
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -12,6 +9,11 @@ import { DtIcon } from '@dt/ui'
 import { MODULE_DRAG_MIME } from '@/features/dashboard/moduleLibrary'
 import ModuleLibrary from '@/pages/DashboardEditor/components/ModuleLibrary.vue'
 
+/**
+ * 构造测试用模块清单。
+ *
+ * @param over 覆盖默认清单字段的对象
+ */
 function manifest(over: Partial<ModuleManifest> = {}): ModuleManifest {
   return {
     type: 'demo',
@@ -25,6 +27,7 @@ function manifest(over: Partial<ModuleManifest> = {}): ModuleManifest {
   }
 }
 
+// 测试用模块清单列表
 const MANIFESTS = [
   manifest({
     type: 'a',
@@ -40,7 +43,9 @@ const MANIFESTS = [
   }),
 ]
 
+/** 模块库列表展示与点击事件行为。 */
 describe('列出模块', () => {
+  /** 验证按分类分组展示清单中的组名与模块名称。 */
   it('按 category 分组，组名与模块名都来自清单', () => {
     const wrapper = mount(ModuleLibrary, { props: { manifests: MANIFESTS } })
 
@@ -49,8 +54,7 @@ describe('列出模块', () => {
     expect(wrapper.findAll('.dt-lib__item')).toHaveLength(2)
   })
 
-  // ⚠ 按 data-test 取而不是按下标：卡片顺序由拼音定序决定，拿下标定位会让
-  // 「点了哪一张」随组名的取值漂走，而这条用例要验的是载荷形状
+  /** 验证点击模块卡片时发出完整模块清单对象。 */
   it('点一项抛出整份清单，而不是它的类型字符串', async () => {
     const wrapper = mount(ModuleLibrary, { props: { manifests: MANIFESTS } })
 
@@ -62,6 +66,7 @@ describe('列出模块', () => {
     })
   })
 
+  /** 验证无可用模块时显示空态提示。 */
   it('一个模块都没注册时给一句能看的空态', () => {
     const wrapper = mount(ModuleLibrary, { props: { manifests: [] } })
 
@@ -69,7 +74,9 @@ describe('列出模块', () => {
   })
 })
 
+/** 模块库卡片栅格与信息展示行为。 */
 describe('卡片栅格', () => {
+  /** 验证每个分类对应一个栅格容器且包含该分类全部模块。 */
   it('一组模块只有一个栅格容器，列数交给 CSS 按栏宽算', () => {
     const wrapper = mount(ModuleLibrary, {
       props: {
@@ -82,12 +89,12 @@ describe('卡片栅格', () => {
 
     const grids = wrapper.findAll('.dt-lib__grid')
 
-    // 一组一个栅格，两组共两个；条数按组名的拼音序对上（布局 2 张、图表 1 张）
     expect(grids.map((grid) => grid.findAll('.dt-lib__item').length)).toEqual([
       2, 1,
     ])
   })
 
+  /** 验证卡片展示图标与名称，缺省图标回落至通用图标。 */
   it('每张卡片都有图标与名字，缺 icon 声明时回落到通用图标', () => {
     const wrapper = mount(ModuleLibrary, { props: { manifests: MANIFESTS } })
     const declared = wrapper.find('[data-test="module-a"]')
@@ -98,6 +105,7 @@ describe('卡片栅格', () => {
     expect(fallback.findComponent(DtIcon).props('name')).toBe('layout-grid')
   })
 
+  /** 验证组标题旁显示该分类下的模块数量。 */
   it('组名旁标出这一组有几个模块', () => {
     const wrapper = mount(ModuleLibrary, { props: { manifests: MANIFESTS } })
 
@@ -108,7 +116,9 @@ describe('卡片栅格', () => {
   })
 })
 
+/** 模块库关键词搜索过滤行为。 */
 describe('搜索', () => {
+  /** 验证支持通过清单声明的别名关键词检索模块。 */
   it('按别名也搜得到', async () => {
     const wrapper = mount(ModuleLibrary, { props: { manifests: MANIFESTS } })
 
@@ -118,6 +128,7 @@ describe('搜索', () => {
     expect(wrapper.text()).toContain('页头')
   })
 
+  /** 验证搜索无匹配结果时显示空态提示。 */
   it('一个都不命中时给空态而不是空白', async () => {
     const wrapper = mount(ModuleLibrary, { props: { manifests: MANIFESTS } })
 
@@ -127,7 +138,9 @@ describe('搜索', () => {
   })
 })
 
+/** 已取代模块过滤行为。 */
 describe('被取代的模块', () => {
+  /** 验证声明被取代标记的模块不会出现在模块库列表中。 */
   it('声明了 replacedBy 的模块不进库，但别的照列', () => {
     const wrapper = mount(ModuleLibrary, {
       props: {
@@ -143,7 +156,9 @@ describe('被取代的模块', () => {
   })
 })
 
+/** 模块库拖拽至画布的载荷行为。 */
 describe('拖到画布', () => {
+  /** 验证模块卡片可拖拽并写入自定义类型载荷。 */
   it('每一项都可拖，载荷是模块类型且走自定义 MIME', () => {
     const wrapper = mount(ModuleLibrary, { props: { manifests: MANIFESTS } })
     const item = wrapper.find('[data-test="module-a"]')

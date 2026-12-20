@@ -1,17 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 连线样式检查器：身份与来路、名字与强调色、多遍描边、走线与拐角、
- * 两端标记、流动动画、非活跃画法，以及标签排版。
- *
- * ⚠ 收的是**当下生效**的那一份样式（文档里的优先，落不到才回预置库）：喂预置库那
- *   一份会把已有的覆盖整个抹掉，而界面上只表现为「刚才改的几项一起没了」（§13.4）。
- * ⚠ 改内置样式 = 在本图里落一份同 id 的覆盖；「恢复内置」= 删掉那份覆盖，**不是**
- *   把预置数据写进文档——写死之后预置库将来升级就再也修不到这张图。
- * ⚠ 自己不碰文档：一律走 `styleOps` 算出整份新配置再上抛，在这里就地拼配置就是把
- *   「什么时候落一份覆盖」这条判断复制出第二份。
- * ⚠ 逐键写回一律走**合并撤销**、在根节点 `focusout` 时断段：每敲一个字母压一帧的话，
- *   撤销键按二十下才退得回一个词。
- */
+/** @fileoverview 连线样式检查器，用于配置连线样式的名称、配色、描边、走线、端点标记、流动动画、非活跃状态及标签样式。 */
 import {
   TWIN_2D_EDGE_ROUTES,
   normalizeBorder,
@@ -58,9 +46,9 @@ import EdgeMarkerField from '../fields/EdgeMarkerField.vue'
 import StrokePassList from '../fields/StrokePassList.vue'
 
 const props = defineProps<{
-  /** 当下生效的那一份连线样式。 */
+  /** 当前编辑的连线样式。 */
   edgeStyle: Twin2dEdgeStyle
-  /** 整份配置；改动整份产出往上 emit。 */
+  /** 连线样式所属的完整配置。 */
   config: Twin2dConfig
 }>()
 
@@ -70,18 +58,15 @@ const emit = defineEmits<{
   endMerge: []
 }>()
 
-/** 拐角半径（设计像素）；0 = 直角。 */
-const RADIUS_RANGE = { min: 0, step: 1 }
+const RADIUS_RANGE = { min: 0, step: 1 } // 拐角半径取值范围
 
-/** 一遍流动跑多久（毫秒）。 */
-const DURATION_RANGE = { min: 100, step: 100 }
+const DURATION_RANGE = { min: 100, step: 100 } // 流动动画周期取值范围
 
-/** 标签字号（设计像素）。 */
-const FONT_RANGE = { min: 4, step: 1 }
+const FONT_RANGE = { min: 4, step: 1 } // 标签字号取值范围
 
-/** 虚线段之间的分隔：空白或逗号都收，与描边那一格同一条判据。 */
-const DASH_SEP = /[\s,]+/
+const DASH_SEP = /[\s,]+/ // 虚线间隔分隔符
 
+// 走线方式显示文案
 const ROUTE_LABELS: Readonly<Record<Twin2dEdgeRoute, string>> = {
   auto: '跟随几何层缺省',
   orthogonal: '正交折线',
@@ -90,11 +75,7 @@ const ROUTE_LABELS: Readonly<Record<Twin2dEdgeRoute, string>> = {
   straight: '直连',
 }
 
-/**
- * 打开底板时给的那一份。
- * ⚠ 三段子结构一律由归一化补缺省，不在这里抄一份：抄的那份一旦与归一化不一致，
- * 底板会在「存一次再读回来」之后变样，而这一步零报错。
- */
+// 启用标签底板时的默认样式
 const NEW_LABEL_BOX: Twin2dEdgeLabelBox = Object.freeze({
   fill: '',
   border: normalizeBorder(undefined),
@@ -110,7 +91,6 @@ const usedBy = computed(
   () => twin2dEdgeStyleUsage(props.config, props.edgeStyle.id).length,
 )
 
-/** 虚线节奏输入草稿：获焦时留住原文，避免末尾空格在敲数字前被吃掉。 */
 const dashDraft = ref('')
 const dashFocused = ref(false)
 
@@ -124,26 +104,28 @@ watch(
   { immediate: true },
 )
 
+/** 标记虚线输入框进入聚焦编辑状态。 */
 function onDashFocusIn(): void {
   dashFocused.value = true
 }
 
+/** 结束虚线输入框聚焦编辑状态并同步显示文本。 */
 function onDashFocusOut(): void {
   dashFocused.value = false
   dashDraft.value = props.edgeStyle.flow.dash.join(' ')
 }
 
 /**
- * 把补丁落到整份配置上。
- * @param patch 要覆盖的字段
+ * 生成应用连线样式补丁后的完整配置。
+ * @param patch 待更新的样式字段
  */
 function patched(patch: Partial<Omit<Twin2dEdgeStyle, 'id'>>): Twin2dConfig {
   return updateEdgeStyle(props.config, props.edgeStyle, patch)
 }
 
 /**
- * 一次性改动；与现值相同的那一手不记帧。
- * @param patch 要覆盖的字段
+ * 提交一次性连线样式变更。
+ * @param patch 待更新的样式字段
  */
 function write(patch: Partial<Omit<Twin2dEdgeStyle, 'id'>>): void {
   if (fieldsChanged({ ...props.edgeStyle }, { ...patch })) {
@@ -152,9 +134,9 @@ function write(patch: Partial<Omit<Twin2dEdgeStyle, 'id'>>): void {
 }
 
 /**
- * 连续输入的一帧；合并键带上样式 id，不带的话改完 A 接着改 B 会并进同一帧。
- * @param patch 要覆盖的字段
- * @param field 这一格的名字，参与合并键
+ * 提交可合并的连续连线样式变更。
+ * @param patch 待更新的样式字段
+ * @param field 变更字段标识
  */
 function mergeOut(
   patch: Partial<Omit<Twin2dEdgeStyle, 'id'>>,
@@ -164,8 +146,8 @@ function mergeOut(
 }
 
 /**
- * 换走线档；认不出的取值不写回。
- * @param value 下拉给出的取值
+ * 切换走线方式。
+ * @param value 目标走线方式
  */
 function setRoute(value: string): void {
   const found = TWIN_2D_EDGE_ROUTES.find((item) => item === value)
@@ -173,41 +155,41 @@ function setRoute(value: string): void {
 }
 
 /**
- * 换一遍描边表。
- * @param strokes 新的描边表
+ * 更新描边层列表。
+ * @param strokes 新描边层列表
  */
 function onStrokes(strokes: readonly Twin2dStrokePass[]): void {
   mergeOut({ strokes }, 'strokes')
 }
 
 /**
- * 改流动动画的一格。
- * @param patch 要覆盖的字段
+ * 更新流动动画配置。
+ * @param patch 待更新的流动动画字段
  */
 function writeFlow(patch: Partial<Twin2dEdgeFlow>): void {
   mergeOut({ flow: { ...props.edgeStyle.flow, ...patch } }, 'flow')
 }
 
 /**
- * 改非活跃画法的一格。
- * @param patch 要覆盖的字段
+ * 更新非活跃状态样式配置。
+ * @param patch 待更新的非活跃样式字段
  */
 function writeInactive(patch: Partial<Twin2dEdgeInactive>): void {
   mergeOut({ inactive: { ...props.edgeStyle.inactive, ...patch } }, 'inactive')
 }
 
 /**
- * 改标签排版的一格。
- * @param patch 要覆盖的字段
+ * 更新标签样式配置。
+ * @param patch 待更新的标签字段
  */
 function writeLabel(patch: Partial<Twin2dEdgeLabel>): void {
   mergeOut({ label: { ...props.edgeStyle.label, ...patch } }, 'label')
 }
 
 /**
- * 改标签字体里的一个键；空值删键（缺席才是「跟随排版」）。
- * @param key 哪一个键
- * @param value 新值
+ * 更新标签字体中的单个属性。
+ * @param key 字体属性键名
+ * @param value 新属性取值
  */
 function writeFont<K extends keyof FontValue>(
   key: K,
@@ -217,8 +199,8 @@ function writeFont<K extends keyof FontValue>(
 }
 
 /**
- * 虚线节奏逐键解析：认不出的逐段丢弃，与 `normalizeStrokes` 同一条判据。
- * @param raw 框里的原文
+ * 解析并更新流动动画虚线间隔配置。
+ * @param raw 原始虚线间隔文本
  */
 function setDash(raw: string): void {
   dashDraft.value = raw
@@ -231,17 +213,17 @@ function setDash(raw: string): void {
 }
 
 /**
- * 开关标签底板；关掉是 `box: null`（那一档整块不画）。
- * @param on 画不画底板
+ * 开关标签背景底板。
+ * @param on 是否显示底板
  */
 function setLabelBox(on: boolean): void {
   writeLabel({ box: on ? NEW_LABEL_BOX : null })
 }
 
 /**
- * 换一端的标记。
- * @param which 起点还是终点
- * @param marker 整个新标记
+ * 更新指定端点的标记样式。
+ * @param which 起点或终点标记键名
+ * @param marker 新端点标记配置
  */
 function setMarker(
   which: 'startMarker' | 'endMarker',
@@ -252,12 +234,13 @@ function setMarker(
   )
 }
 
-/** 恢复内置：删掉文档里那条同 id 的覆盖，让它落回预置库。 */
+/** 恢复当前样式为内置预设。 */
 function restore(): void {
   const next = restoreBuiltinEdgeStyle(props.config, props.edgeStyle.id)
   if (next !== props.config) emit('change', next)
 }
 
+/** 结束当前连续输入合并段。 */
 function endMerge(): void {
   emit('endMerge')
 }

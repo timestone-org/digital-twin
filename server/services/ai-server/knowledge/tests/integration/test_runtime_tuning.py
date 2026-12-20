@@ -11,10 +11,11 @@ from knowledge_server.container import Container
 from llmcore.catalog_client import CatalogCache, CatalogClient
 
 pytestmark = pytest.mark.requires_postgres
-ROOT = "/api/v1/knowledge/runtime-params"
+ROOT = "/api/v1/knowledge/runtime-params"  # 运行参数接口前缀
 
 
 def _catalog_payload(assigned_dimensions: int | None) -> dict[str, object]:
+    """构造模型目录响应载荷。Args: assigned_dimensions。"""
     if assigned_dimensions is None:
         return {"data": {}}
     model = {
@@ -45,7 +46,13 @@ def _set_catalog(
     assigned_dimensions: int | None = None,
     is_available: bool = True,
 ) -> None:
+    """替换应用容器中的模型目录客户端。
+
+    Args: stack, assigned_dimensions, is_available。
+    """
+
     def handler(_request: httpx.Request) -> httpx.Response:
+        """按预设状态返回模型目录响应。Args: _request。"""
         if not is_available:
             return httpx.Response(503, json={"message": "unavailable"})
         return httpx.Response(200, json=_catalog_payload(assigned_dimensions))
@@ -63,7 +70,7 @@ def _set_catalog(
 async def test_override_and_reset_without_dimension_override(
     db_stack: DbStack,
 ) -> None:
-    """未覆盖维数时，即使目录分配不同维数或不可达，重置其他参数也应成功。"""
+    """验证未覆盖维数时可正常覆盖并重置其他参数。Args: db_stack。"""
     _set_catalog(db_stack, assigned_dimensions=2048)
     reply = await db_stack.client.get(ROOT)
     assert reply.status_code == 200
@@ -93,6 +100,7 @@ async def test_override_and_reset_without_dimension_override(
 async def test_dimension_update_checks_live_catalog_and_layout(
     db_stack: DbStack,
 ) -> None:
+    """验证维数覆盖与重置前均校验实时模型目录。Args: db_stack。"""
     path = ROOT + "/knowledge"
 
     _set_catalog(db_stack, is_available=False)
@@ -120,7 +128,6 @@ async def test_dimension_update_checks_live_catalog_and_layout(
         for i in valid.json()["data"]
     )
 
-    # 已覆盖维数时，重置回环境默认 1024 必须拦住与 2048 分配的不匹配
     blocked_reset = await db_stack.client.post(path + ":reset")
     assert blocked_reset.status_code == 400
 
@@ -145,6 +152,10 @@ async def test_invalid_values_are_rejected(
     values: dict[str, object],
     expected_field: str,
 ) -> None:
+    """验证非法运行参数值被拒绝并返回字段错误。
+
+    Args: db_stack, values, expected_field。
+    """
     _set_catalog(db_stack, assigned_dimensions=None)
     response = await db_stack.client.put(
         ROOT + "/knowledge", json={"values": values}

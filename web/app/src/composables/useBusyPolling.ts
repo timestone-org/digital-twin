@@ -1,22 +1,19 @@
-/**
- * @fileoverview 「还有活在跑就定时刷新」的轮询：到终态停表，卸载后不再起表。
- * ⚠ 上一次没回来就跳过这一拍：刷新走竞态防护时后发顶掉先发，响应慢于间隔会让
- * 每次响应都被作废，界面停更且不报错。
- */
+/** @fileoverview 任务进行中时的定时轮询控制，空闲或卸载时自动停止且跳过重叠刷新。 */
 import { onBeforeUnmount } from 'vue'
 
+/** 定时轮询控制器接口。 */
 export interface BusyPolling {
-  /** 按最新状态起表或停表。 */
+  /** 按最新忙碌状态启动或停止轮询。 */
   sync: (isBusy: boolean) => void
   stop: () => void
-  /** 页面是否已卸载；卸载后才回来的写操作靠它收手。 */
+  /** 返回宿主是否已卸载。 */
   isDisposed: () => boolean
 }
 
 /**
- * 装上一页的轮询，卸载时自动停表。
- * @param refresh 刷新一次
- * @param intervalMs 间隔
+ * 创建绑定组件卸载生命周期的忙碌态定时轮询控制器。
+ * @param refresh 单次刷新回调
+ * @param intervalMs 轮询间隔毫秒数
  */
 export function useBusyPolling(
   refresh: () => Promise<void>,
@@ -26,6 +23,7 @@ export function useBusyPolling(
   let isRefreshing = false
   let isDisposed = false
 
+  /** 执行单次刷新并跳过重叠调用。 */
   async function tick(): Promise<void> {
     if (isRefreshing) return
     isRefreshing = true
@@ -36,6 +34,7 @@ export function useBusyPolling(
     }
   }
 
+  /** 停止当前定时器。 */
   function stop(): void {
     if (timer !== null) {
       clearInterval(timer)
@@ -43,6 +42,10 @@ export function useBusyPolling(
     }
   }
 
+  /**
+   * 按忙碌状态启动或停止轮询。
+   * @param isBusy 当前是否处于忙碌状态
+   */
   function sync(isBusy: boolean): void {
     if (!isBusy) return stop()
     if (isDisposed || timer !== null) return

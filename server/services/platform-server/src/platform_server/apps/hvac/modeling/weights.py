@@ -1,22 +1,19 @@
-"""时间衰减的样本权重 —— 老样本降权而不是丢弃。
+"""提供基于样本时间新旧的衰减权重计算能力。
 
-⚠ 运行模式在迁移，全史等权会让模型以为旧主力组合仍是常态；只用近期又会
-丢掉整个冬季（AC_STARTUP_DESIGN §6.4）。季节由特征承担，这里只管新旧。
+口径见 AC_STARTUP_DESIGN §6.4。
 """
 
 from collections.abc import Sequence
 from datetime import datetime
 
-_SECONDS_PER_DAY = 86400.0
+_SECONDS_PER_DAY = 86400.0  # 每日秒数
 
 
 def decay_weights(
     started_ats: Sequence[datetime], *, half_life_days: float
 ) -> list[float]:
-    """半衰期式权重：最新样本为 1，每老一个半衰期减半。
+    """按指定半衰期计算各样本的时间衰减权重。
 
-    基准取样本里最新的时刻而不是训练时刻——权重只由数据决定，同一份数据
-    什么时候训都得到同一组权重。
     Args: started_ats, half_life_days。
     """
     if half_life_days <= 0:

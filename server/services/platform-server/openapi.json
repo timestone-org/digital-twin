@@ -68,7 +68,7 @@
       },
       "AcModelCreateIn": {
         "additionalProperties": false,
-        "description": "建模入参。服务组合选的是服务面不是训练集（AC_MODEL_DESIGN §1）。",
+        "description": "定义建模入参。口径见 AC_MODEL_DESIGN §1。",
         "properties": {
           "description": {
             "anyOf": [
@@ -159,7 +159,7 @@
         "type": "object"
       },
       "AcModelOut": {
-        "description": "一个模型的完整对外形态。\n\n⚠ `failed` 行上的 `metrics` 可能仍是上一次成功的产物（重训失败保留\n上一份），配着 `error` 一起读。",
+        "description": "表示单个达标时长模型的完整对外信息。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -374,7 +374,7 @@
       },
       "AcModelPatchIn": {
         "additionalProperties": false,
-        "description": "改名、改描述或改服务组合。⚠ 改组合就地重汇总评估，不触发重训。",
+        "description": "定义模型改名、改描述或调整服务组合的入参。",
         "properties": {
           "description": {
             "anyOf": [
@@ -597,7 +597,7 @@
       },
       "AcUnitCreateIn": {
         "additionalProperties": false,
-        "description": "建空调。房间必填——空调不允许处于没有归属的中间态。",
+        "description": "创建空调机组的请求模型。",
         "properties": {
           "name": {
             "maxLength": 64,
@@ -626,7 +626,7 @@
         "type": "object"
       },
       "AcUnitOut": {
-        "description": "空调详情。所属位置逐级展开，列表页不必再为每台空调回查一次。",
+        "description": "空调机组详情及所属空间信息响应模型。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -672,7 +672,7 @@
       },
       "AcUnitRelocateIn": {
         "additionalProperties": false,
-        "description": "把一批空调改派到同一个房间。空间配置页的批量摆位走这条。",
+        "description": "批量改派空调所属房间的请求模型。",
         "properties": {
           "ac_unit_ids": {
             "items": {
@@ -698,7 +698,7 @@
         "type": "object"
       },
       "AcUnitRelocateOut": {
-        "description": "改派结果。`moved_count` 只数真的换了房间的那些。",
+        "description": "批量改派空调结果响应模型。",
         "properties": {
           "moved_count": {
             "title": "Moved Count",
@@ -721,7 +721,7 @@
       },
       "AcUnitUpdateIn": {
         "additionalProperties": false,
-        "description": "改空调。缺省的字段表示本次不涉及。",
+        "description": "更新空调机组的请求模型。",
         "properties": {
           "name": {
             "anyOf": [
@@ -1035,7 +1035,7 @@
         "type": "object"
       },
       "AddressCheckOut": {
-        "description": "一条寻址串在现场的校验结论。",
+        "description": "单条寻址串校验结果响应模型。",
         "properties": {
           "address": {
             "title": "Address",
@@ -1066,7 +1066,7 @@
         "type": "object"
       },
       "AggregateBucketOut": {
-        "description": "一个聚合桶。`bucket_start` 是桶的左端点，按业务时区对齐。",
+        "description": "单个时间聚合桶响应模型。",
         "properties": {
           "bucket_start": {
             "format": "date-time",
@@ -1104,7 +1104,7 @@
       },
       "AggregateIn": {
         "additionalProperties": false,
-        "description": "一次聚合查询。\n\n⚠ `timezone` 会回显在出参里：不带时区的 `time_bucket` 按 UNIX 纪元对齐，\n东八区的日桶会从当地 08:00 开始，07:00 的数据落进前一天\n（docs/COLLECT_DESIGN.md §6）。",
+        "description": "历史数据聚合查询请求模型。",
         "properties": {
           "aggregate": {
             "default": "avg",
@@ -1160,7 +1160,7 @@
         "type": "object"
       },
       "AggregateOut": {
-        "description": "一次聚合的结果，回显它用的口径。\n\n⚠ `is_truncated` 不是装饰：桶数上限拦的是「窗口除以桶宽算出几十万格」，\n而被拦掉的那一截在图上就是曲线**到某处戛然而止**——不说破的话，那与\n「那之后设备停了」长得一模一样（DATASET_DESIGN §6.2 的同一条口径）。",
+        "description": "历史数据聚合查询响应模型。",
         "properties": {
           "aggregate": {
             "title": "Aggregate",
@@ -9300,6 +9300,7 @@
       },
       "ArchiveIn": {
         "additionalProperties": false,
+        "description": "表示归档或恢复操作的修订校验参数。",
         "properties": {
           "expected_revision": {
             "anyOf": [
@@ -9318,7 +9319,7 @@
         "type": "object"
       },
       "AssetKindOut": {
-        "description": "一类素材的登记信息，给前端做文件选择器的 accept 与预检。\n\n⚠ 上限随目录一起下发，不让界面自己写一份：两边各写一份时前端放行的文件\n会在上传那一刻被存储端拒掉，而用户看到的只是一个含糊的失败。",
+        "description": "表示单类素材上传限制信息的响应模型。",
         "properties": {
           "content_types": {
             "items": {
@@ -9350,7 +9351,7 @@
         "type": "object"
       },
       "AssetOut": {
-        "description": "一个素材。\n\n`ref` 是**唯一合法的落库形态**：大屏配置里存它而不是 URL——URL 会随部署\n地址与构建产物变，存进去下次就 404。取回地址由前端单点拼装。",
+        "description": "表示单个素材的响应模型。",
         "properties": {
           "checksum": {
             "title": "Checksum",
@@ -9419,7 +9420,7 @@
       },
       "AssetUpdateIn": {
         "additionalProperties": false,
-        "description": "改一个素材的显示名。\n\n⚠ 只收显示名：类型、大小与校验和都是**字节的事实**，由存储端读回来落库。\n放开它们等于允许库里的元信息与桶里的字节对不上，而对不上时没有任何一处\n会报错——界面上显示的体积与那个文件本身再无关系。",
+        "description": "表示更新素材显示名的请求模型。",
         "properties": {
           "name": {
             "maxLength": 128,
@@ -9435,7 +9436,7 @@
         "type": "object"
       },
       "AssetVariantOut": {
-        "description": "一个模型素材的一档压缩产物。\n\n⚠ `size_bytes` 未压成时为 null，不是 0：给 0 的话界面会显示「0 B」，\n那是一个看着像已经压完的假事实。",
+        "description": "表示模型素材某一档压缩产物的响应模型。",
         "properties": {
           "checksum": {
             "anyOf": [
@@ -9493,7 +9494,7 @@
         "type": "object"
       },
       "BackfillJobOut": {
-        "description": "一次回填任务的全部对外状态，起任务与查进度共用这一个形状。",
+        "description": "历史回填任务对外状态，供发起与查询进度复用。",
         "properties": {
           "cursor": {
             "anyOf": [
@@ -9657,7 +9658,7 @@
       },
       "BackfillStartIn": {
         "additionalProperties": false,
-        "description": "要补哪一段历史。两端都按桶对齐，越界的部分会被 clamp 并逐条说明。",
+        "description": "历史回填请求参数，指定目标起止时间。",
         "properties": {
           "since": {
             "format": "date-time",
@@ -9678,6 +9679,7 @@
         "type": "object"
       },
       "BdmCapabilitiesOut": {
+        "description": "表示平台对外返回的 BDM 配置与查询能力说明。",
         "properties": {
           "is_configured": {
             "title": "Is Configured",
@@ -9740,6 +9742,7 @@
         "type": "object"
       },
       "BdmCatalogItemOut": {
+        "description": "表示平台对外返回的 BDM 目录条目。",
         "properties": {
           "code": {
             "title": "Code",
@@ -9809,6 +9812,7 @@
         "type": "object"
       },
       "BdmCatalogOut": {
+        "description": "表示平台对外返回的 BDM 目录分页结果。",
         "properties": {
           "items": {
             "items": {
@@ -9856,6 +9860,7 @@
         "type": "object"
       },
       "BdmIndicatorOut": {
+        "description": "表示平台对外返回的 BDM 指标详情。",
         "properties": {
           "code": {
             "title": "Code",
@@ -9899,6 +9904,7 @@
         "type": "object"
       },
       "BdmIndicatorSourceOut": {
+        "description": "表示平台对外返回的 BDM 指标来源条目。",
         "properties": {
           "alias": {
             "anyOf": [
@@ -9965,6 +9971,7 @@
         "type": "object"
       },
       "BdmIndicatorsOut": {
+        "description": "表示平台对外返回的 BDM 指标分页结果。",
         "properties": {
           "items": {
             "items": {
@@ -10004,6 +10011,7 @@
         "type": "string"
       },
       "BdmSystemsOut": {
+        "description": "表示平台对外返回的 BDM 系统列表与筛选能力。",
         "properties": {
           "items": {
             "items": {
@@ -10026,7 +10034,7 @@
       },
       "BindingCreateIn": {
         "additionalProperties": false,
-        "description": "新增一条绑定。`id` 由调用方自带时用它，便于批量替换里指名道姓。",
+        "description": "定义新增数据绑定的请求参数。",
         "properties": {
           "compute_json": {
             "anyOf": [
@@ -10119,7 +10127,7 @@
         "type": "object"
       },
       "BindingOut": {
-        "description": "一条绑定。id 一经创建永不改变——实时推送以它作关联键。",
+        "description": "表示单条数据绑定详情。",
         "properties": {
           "compute_json": {
             "anyOf": [
@@ -10223,7 +10231,7 @@
         "type": "object"
       },
       "BindingSpecOut": {
-        "description": "模块声明的一个数据入口。服务端读它校验 `field_key`。",
+        "description": "定义模块声明的数据绑定入口规格。",
         "properties": {
           "array_fields": {
             "anyOf": [
@@ -10302,7 +10310,7 @@
       },
       "BindingUpdateIn": {
         "additionalProperties": false,
-        "description": "改绑定。缺省的字段表示本次不涉及。\n\n⚠ `field_key` 不在这里：改槽等于换一条绑定，而 id 是实时推送的关联键。\n要换槽就删了重建。",
+        "description": "定义修改数据绑定的请求参数。",
         "properties": {
           "compute_json": {
             "anyOf": [
@@ -10420,7 +10428,7 @@
         "type": "object"
       },
       "BrowseItemOut": {
-        "description": "地址空间里的一项。`address` 可直接填进点位配置。",
+        "description": "地址空间条目；address 可直接用于点位配置。",
         "properties": {
           "address": {
             "title": "Address",
@@ -10537,7 +10545,7 @@
         "type": "string"
       },
       "CanvasOperatorOut": {
-        "description": "显式请求的画布能力，模板与实例的参数描述沿用 OperatorOut。",
+        "description": "包含画布观察能力的算子对外描述。",
         "properties": {
           "category": {
             "title": "Category",
@@ -10637,7 +10645,7 @@
         "type": "object"
       },
       "CatalogChoiceOut": {
-        "description": "目录里的一个可选项：分类、运算符、时间窗写法共用这一个形状。",
+        "description": "目录可选项响应模型，用于分类、运算符与时间窗单位。",
         "properties": {
           "label": {
             "title": "Label",
@@ -10656,7 +10664,7 @@
         "type": "object"
       },
       "CatalogFunctionOut": {
-        "description": "函数面板里的一个函数。\n\n⚠ `min_args` / `max_args` 由后端从元数表注入，不是手写的：前端按\n`min_args` 生成模板空位数（docs/DATASET_DESIGN.md §5.3）。",
+        "description": "公式目录中的函数描述响应模型。",
         "properties": {
           "args": {
             "items": {
@@ -10715,7 +10723,7 @@
         "type": "object"
       },
       "CatalogTypeDocOut": {
-        "description": "一档类型的一句话说明：值是什么形状、有哪个坑。\n\n给**模型**读的图例——属性面板按 `type` 选控件，模型没有控件可看，只能靠\n这一句知道该往配置里写什么形状的值。真源在前端契约的\n`CONFIG_FIELD_TYPE_DOCS` / `BINDING_DATA_TYPE_DOCS`。",
+        "description": "定义配置或绑定数据类型的说明条目。",
         "properties": {
           "doc": {
             "title": "Doc",
@@ -10816,7 +10824,7 @@
         "type": "object"
       },
       "ChromeKeyOut": {
-        "description": "卡片外壳词汇表里的一个键。\n\n⚠ 这批键**不在任何模块的 `config_schema` 里**：它们住在模块配置的\n`__cardStyle` 段与大屏级 `chrome_json.card` 两处，对所有模块通用。铁律是\n「键不存在 = 未设置」，故 `values` 里不含「缺省档」——那一档是删键，\n不是一个可写的值。",
+        "description": "定义卡片外壳通用样式键描述。",
         "properties": {
           "key": {
             "title": "Key",
@@ -10946,7 +10954,7 @@
       },
       "ColumnCreateIn": {
         "additionalProperties": false,
-        "description": "新增一列。`order_index` 缺省表示排到最后。",
+        "description": "新增台账列请求模型，未指定排序时追加至末尾。",
         "properties": {
           "agg": {
             "default": "avg",
@@ -11077,7 +11085,7 @@
         "type": "object"
       },
       "ColumnOut": {
-        "description": "一列的对外形态。",
+        "description": "台账列详情响应模型。",
         "properties": {
           "agg": {
             "enum": [
@@ -11229,7 +11237,7 @@
       },
       "ColumnReorderIn": {
         "additionalProperties": false,
-        "description": "整体重排：给全套列 id 的目标顺序。\n\n⚠ 不在名单里的列**静默保持原样**，不报错也不排到最前：并发编辑时另一个人\n刚加的列不该因为这次重排而消失在列表顶端。",
+        "description": "台账列重排请求模型，指定目标列标识顺序。",
         "properties": {
           "column_ids": {
             "items": {
@@ -11249,7 +11257,7 @@
       },
       "ColumnUpdateIn": {
         "additionalProperties": false,
-        "description": "改一列。缺省的字段不动。\n\n⚠ `key` 不在这里：它是 JSONB 里的字段名，改一次等于让这一列的历史值集体\n失联，而每一行看起来都还在（docs/DATASET_DESIGN.md §4.2）。",
+        "description": "更新台账列请求模型，未提供的字段保持不变。",
         "properties": {
           "agg": {
             "anyOf": [
@@ -11400,7 +11408,7 @@
         "type": "object"
       },
       "CombinationCoverageOut": {
-        "description": "一个运行组合在当前批次里攒了多少条可用样本。",
+        "description": "运行组合在当前批次中的可用样本覆盖度模型。",
         "properties": {
           "running_set": {
             "items": {
@@ -11422,6 +11430,7 @@
         "type": "object"
       },
       "CommandFailureOut": {
+        "description": "表示建模命令执行失败时的错误信息与字段明细。",
         "properties": {
           "code": {
             "title": "Code",
@@ -11541,7 +11550,7 @@
         "type": "object"
       },
       "ComputedBindingWarningOut": {
-        "description": "导入时保留的一条派生规格问题。",
+        "description": "定义导入时保留的派生绑定规格告警。",
         "properties": {
           "field": {
             "title": "Field",
@@ -11580,7 +11589,7 @@
         "type": "object"
       },
       "ConfigFieldConditionOut": {
-        "description": "控制字段的值落在允许范围时显示。scope 为 root 时从模块顶层取值。",
+        "description": "定义配置字段的显示条件。",
         "properties": {
           "in": {
             "items": {},
@@ -11612,7 +11621,7 @@
         "type": "object"
       },
       "ConfigFieldOut": {
-        "description": "一个配置字段。属性面板按 `type` 选控件，没有针对具体模块的表单代码。",
+        "description": "定义模块的单个配置字段描述。",
         "properties": {
           "default": {
             "title": "Default"
@@ -11822,7 +11831,7 @@
         "type": "object"
       },
       "ConfigOptionOut": {
-        "description": "`type: \"enum\"` 的一个可选项。",
+        "description": "定义枚举配置项的单个可选值。",
         "properties": {
           "label": {
             "title": "Label",
@@ -11839,7 +11848,7 @@
         "type": "object"
       },
       "ConfigPresetOut": {
-        "description": "模块级「外观预设」：一次浅合并写入一整套 config 字段。\n\n⚠ 与 `ConfigFieldOut.default` 的语义刻意不同：default 是**不落库**的渲染\n兜底，预设是用户（或 Agent）点了之后**显式落库**的一笔，未列出的键原样保留。\n有些观感是十几个字段的组合，逐个照抄必漏、漏了也看不出漏在哪。",
+        "description": "定义模块级外观预设配置。",
         "properties": {
           "config": {
             "additionalProperties": true,
@@ -11874,7 +11883,7 @@
         "type": "object"
       },
       "ConnectivityOut": {
-        "description": "一次连通性测试的结论。\n\n⚠ `is_reachable` 为假时 `detail` 必须说清原因：把「没有活会话」与「寻址串\n写错」显示成同一句话，用户就只能挨个试。",
+        "description": "数据源连通性测试结论。",
         "properties": {
           "detail": {
             "anyOf": [
@@ -12237,7 +12246,7 @@
       },
       "DashboardCreateIn": {
         "additionalProperties": false,
-        "description": "建大屏。",
+        "description": "定义创建大屏的请求参数。",
         "properties": {
           "chrome_json": {
             "additionalProperties": true,
@@ -12296,7 +12305,7 @@
       },
       "DashboardExportIn": {
         "additionalProperties": false,
-        "description": "一份可移植的大屏文档，导入面按它收货。",
+        "description": "定义可移植的大屏导出文档输入模型。",
         "properties": {
           "chrome_json": {
             "additionalProperties": true,
@@ -12364,7 +12373,7 @@
       },
       "DashboardExportOptionsIn": {
         "additionalProperties": false,
-        "description": "导出的点位绑定选项；未提供时保留绑定。",
+        "description": "定义导出大屏时的点位绑定筛选选项。",
         "properties": {
           "include_point_bindings": {
             "default": true,
@@ -12378,7 +12387,7 @@
       },
       "DashboardExportOut": {
         "additionalProperties": false,
-        "description": "`:export` 的出参。与导入入参同形，导出的包可原样导回。",
+        "description": "定义大屏导出文档输出模型。",
         "properties": {
           "chrome_json": {
             "additionalProperties": true,
@@ -12446,7 +12455,7 @@
       },
       "DashboardImportIn": {
         "additionalProperties": false,
-        "description": "导入一份大屏文档。给了 `target_dashboard_id` 就是覆盖既有屏。",
+        "description": "定义导入大屏文档的请求参数。",
         "properties": {
           "include_point_bindings": {
             "default": true,
@@ -12518,7 +12527,7 @@
         "type": "object"
       },
       "DashboardImportOut": {
-        "description": "导入结果。\n\n⚠ `unresolved_bindings` 非空表示这张屏打得开、但列出来的槽产不出数据；\n静默丢掉它们会让用户以为导进来的是一张能用的屏。",
+        "description": "定义导入大屏后的结果出参。",
         "properties": {
           "chrome_json": {
             "additionalProperties": true,
@@ -12631,7 +12640,7 @@
         "type": "object"
       },
       "DashboardOut": {
-        "description": "加载一张大屏。运行时与编辑器共用同一份。\n\n`nodes` 是**扁平**一维数组，树由 `parent_id` 重建；顺序钉死在\n`(parent_id, z_index, id)`，两次读取逐字节相同。",
+        "description": "定义包含完整节点树的大屏详情出参。",
         "properties": {
           "chrome_json": {
             "additionalProperties": true,
@@ -12730,6 +12739,7 @@
         "type": "object"
       },
       "DashboardOutline": {
+        "description": "定义大屏大纲投影出参。",
         "properties": {
           "design_height": {
             "title": "Design Height",
@@ -12767,7 +12777,7 @@
         "type": "object"
       },
       "DashboardPublicationStateOut": {
-        "description": "已授权的发布态读取及跳转提示。",
+        "description": "定义已授权读取的大屏发布状态及未公开目标提示。",
         "properties": {
           "dashboard_id": {
             "format": "uuid",
@@ -12812,7 +12822,7 @@
         "type": "object"
       },
       "DashboardShareOut": {
-        "description": "一次发布或取消发布之后的公开状态。\n\n⚠ `public_token` 只在这一处回给调用者：它就是公开链接本身，列表面、\n详情面与日志都拿不到它。",
+        "description": "定义大屏发布或取消发布后的公开状态。",
         "properties": {
           "dashboard_id": {
             "format": "uuid",
@@ -12850,7 +12860,7 @@
         "type": "object"
       },
       "DashboardSummaryOut": {
-        "description": "列表页的大屏条目：不带节点树。",
+        "description": "定义大屏列表项出参。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -12936,7 +12946,7 @@
       },
       "DashboardUpdateIn": {
         "additionalProperties": false,
-        "description": "改大屏元数据。节点树不走这里，走 `:replace-layout` 或逐节点端点。",
+        "description": "定义更新大屏元数据的请求参数。",
         "properties": {
           "chrome_json": {
             "anyOf": [
@@ -13077,7 +13087,7 @@
         "type": "object"
       },
       "DatasetSeriesPointOut": {
-        "description": "序列上的一个点。\n\n⚠ 字段名与点位历史读侧的 `HistoryPointOut` 对齐（`ts` / `value`），\n趋势页的渲染代码因此可以两边共用一份。\n⚠ 类名带 `Dataset` 前缀是被迫的：空调面已有一个 `SeriesPointOut`，\n同名会让 FastAPI 把**两边**的形状名都改成带模块路径的长名，而那会当场\n打断前端已经钉住空调那份的契约用例。",
+        "description": "台账时间序列数据点模型。",
         "properties": {
           "ts": {
             "format": "date-time",
@@ -13114,6 +13124,7 @@
       },
       "DeploymentRollbackIn": {
         "additionalProperties": false,
+        "description": "表示受修订保护的部署版本回滚请求。",
         "properties": {
           "expected_revision": {
             "minimum": 1.0,
@@ -13140,6 +13151,7 @@
       },
       "DeploymentSwitchIn": {
         "additionalProperties": false,
+        "description": "表示受修订保护的部署版本切换请求。",
         "properties": {
           "expected_revision": {
             "minimum": 1.0,
@@ -13165,6 +13177,7 @@
         "type": "object"
       },
       "DeploymentSwitchOut": {
+        "description": "表示部署版本切换或回滚的审计记录。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -13342,7 +13355,7 @@
       },
       "DuplicateDashboardIn": {
         "additionalProperties": false,
-        "description": "复制一张大屏。缺省名 = 源名加后缀，缺省项目 = 源项目。",
+        "description": "定义复制大屏的请求参数。",
         "properties": {
           "include_point_bindings": {
             "default": true,
@@ -13381,6 +13394,7 @@
       },
       "EditBatch": {
         "additionalProperties": false,
+        "description": "定义带版本校验的节点批量局部修改请求。",
         "properties": {
           "edits": {
             "items": {
@@ -13406,6 +13420,7 @@
         "type": "object"
       },
       "EditReceiptOut": {
+        "description": "定义节点批量局部修改的回执出参。",
         "properties": {
           "base_version": {
             "title": "Base Version",
@@ -13589,7 +13604,7 @@
       },
       "EffectPluginImportIn": {
         "additionalProperties": false,
-        "description": "导入特效插件包的 JSON 入参（免 multipart 依赖）。",
+        "description": "表示导入特效插件包的请求模型。",
         "properties": {
           "archive_base64": {
             "maxLength": 7200000,
@@ -13973,7 +13988,7 @@
         "type": "object"
       },
       "ErrorStatsOut": {
-        "description": "一组折外预测的误差统计。`coverage` 标称 80%，显著更低说明区间在撒谎。",
+        "description": "表示一组折外预测的误差与置信区间统计。",
         "properties": {
           "count": {
             "title": "Count",
@@ -14030,7 +14045,7 @@
       },
       "ExportBindingIn": {
         "additionalProperties": false,
-        "description": "导出包里的一条绑定。没有 id——id 属于源库，跟着包走就成了改源屏。",
+        "description": "定义导出文档中的单条数据绑定模型。",
         "properties": {
           "compute_json": {
             "anyOf": [
@@ -14112,7 +14127,7 @@
       },
       "ExportNodeIn": {
         "additionalProperties": false,
-        "description": "导出包里的一个节点。\n\n⚠ `client_key` 在包里是必填且唯一的：它同时是这个节点的身份与父子引用的\n落点，源库里为空的节点由导出侧补一个稳定值。",
+        "description": "定义导出文档中的单个画布节点模型。",
         "properties": {
           "bindings": {
             "items": {
@@ -14203,7 +14218,7 @@
         "type": "object"
       },
       "FieldErrorOut": {
-        "description": "字段级校验错误的对外形状。",
+        "description": "表示字段级校验错误的对外响应结构。",
         "properties": {
           "code": {
             "title": "Code",
@@ -14228,7 +14243,7 @@
       },
       "FinalizeUploadIn": {
         "additionalProperties": false,
-        "description": "确认一次直传已完成。\n\n⚠ 刻意只收显示名：类型从对象键里读回来，大小与校验和以存储端读到的为准。\n多收一样就多一个与真实字节对不上的机会，而对不上时没有任何一处会报错。",
+        "description": "表示确认素材直传完成的请求模型。",
         "properties": {
           "name": {
             "maxLength": 128,
@@ -14253,7 +14268,7 @@
         "type": "string"
       },
       "FormulaColumnOut": {
-        "description": "公式里可引用的一列。",
+        "description": "公式中可引用的台账列描述模型。",
         "properties": {
           "data_type": {
             "enum": [
@@ -14305,7 +14320,7 @@
       },
       "FormulaCreateIn": {
         "additionalProperties": false,
-        "description": "新建一条库公式。",
+        "description": "新建库公式请求模型。",
         "properties": {
           "category": {
             "default": "custom",
@@ -14369,7 +14384,7 @@
         "type": "object"
       },
       "FormulaDefOut": {
-        "description": "一条库公式。",
+        "description": "库公式详情响应模型。",
         "properties": {
           "category": {
             "title": "Category",
@@ -14451,7 +14466,7 @@
         "type": "object"
       },
       "FormulaDefWithUsagesOut": {
-        "description": "改完一条公式的回执：连引用面一起给。\n\n⚠ 改动**即刻**对全部引用方生效，但历史行要等重算才跟上——界面据此提示去\n重算，不提示的话用户会以为改完就完了。",
+        "description": "库公式更新响应模型，附带受影响的引用列表。",
         "properties": {
           "category": {
             "title": "Category",
@@ -14541,7 +14556,7 @@
         "type": "object"
       },
       "FormulaDepsOut": {
-        "description": "保存公式时解析出的依赖，也是 `dataset_columns.formula_deps` 的形态。\n\n⚠ 键集与 `formula.FormulaDeps.to_json()` 必须逐字一致：Pydantic 默认忽略\n多余键，那边加一个键而这里忘了加，落库形态与契约形态就此分叉，没有任何\n东西会报。由契约测试锁死。",
+        "description": "公式解析后的依赖集合响应模型。",
         "properties": {
           "external": {
             "items": {
@@ -14606,7 +14621,7 @@
         "type": "object"
       },
       "FormulaExternalDepOut": {
-        "description": "一处跨表直接引用。",
+        "description": "跨表直接依赖项模型。",
         "properties": {
           "key": {
             "title": "Key",
@@ -14625,7 +14640,7 @@
         "type": "object"
       },
       "FormulaFunctionsOut": {
-        "description": "函数目录 + 可引用的列与表 + 库公式。",
+        "description": "公式目录响应模型，聚合函数、运算符、可引用列与台账信息。",
         "properties": {
           "categories": {
             "items": {
@@ -14699,7 +14714,7 @@
       },
       "FormulaParamIn": {
         "additionalProperties": false,
-        "description": "一个形参（入参）。多带一个字段就拒绝：拼错的 `knd` 被忽略的话，\n存下去的是另一条公式。",
+        "description": "公式形参请求模型。",
         "properties": {
           "default": {
             "title": "Default"
@@ -14740,7 +14755,7 @@
         "type": "object"
       },
       "FormulaParamSpec": {
-        "description": "一个形参（出参），字段与入参完全相同。\n\n⚠ 继承入参是为了服务内部能拿出参实例直接构造入参；出参口径不拒多余字段。",
+        "description": "公式形参响应模型。",
         "properties": {
           "default": {
             "title": "Default"
@@ -14781,7 +14796,7 @@
         "type": "object"
       },
       "FormulaPrevDepOut": {
-        "description": "一处跨行引用。",
+        "description": "跨行依赖项模型。",
         "properties": {
           "key": {
             "title": "Key",
@@ -14801,7 +14816,7 @@
       },
       "FormulaPreviewIn": {
         "additionalProperties": false,
-        "description": "用一组样例值试算一条公式。",
+        "description": "公式试算请求模型。",
         "properties": {
           "column_key": {
             "anyOf": [
@@ -14837,7 +14852,7 @@
         "type": "object"
       },
       "FormulaPreviewOut": {
-        "description": "试算结果。",
+        "description": "公式试算响应模型。",
         "properties": {
           "error": {
             "anyOf": [
@@ -14884,7 +14899,7 @@
         "type": "object"
       },
       "FormulaTableOut": {
-        "description": "公式里可跨表引用的一张台账。",
+        "description": "公式中可跨表引用的台账描述模型。",
         "properties": {
           "code": {
             "title": "Code",
@@ -14904,7 +14919,7 @@
       },
       "FormulaUpdateIn": {
         "additionalProperties": false,
-        "description": "改一条库公式。缺省的字段不动。`code` 不在这里。",
+        "description": "更新库公式请求模型，未提供的字段保持不变。",
         "properties": {
           "category": {
             "anyOf": [
@@ -14989,7 +15004,7 @@
         "type": "object"
       },
       "FormulaUsageOut": {
-        "description": "一处引用：哪张台账的哪一列在用这条公式。",
+        "description": "库公式被台账列引用的明细模型。",
         "properties": {
           "column_id": {
             "format": "uuid",
@@ -15041,7 +15056,7 @@
       },
       "FormulaValidateIn": {
         "additionalProperties": false,
-        "description": "校验一条公式。\n\n`column_key` 是正在编辑的那一列；给了才做环检测——新建时它还不存在，\n但它的 key 已经定下来了。",
+        "description": "公式校验请求模型，提供目标列键时同步校验依赖环。",
         "properties": {
           "column_key": {
             "anyOf": [
@@ -15071,7 +15086,7 @@
         "type": "object"
       },
       "FormulaValidateOut": {
-        "description": "校验结果。\n\n⚠ 语法错误走 **200 + `is_ok=false`**，不是 HTTP 错误：编辑器里「公式还没\n写完」是正常状态（docs/DATASET_DESIGN.md §6.1）。",
+        "description": "公式校验响应模型，承载校验结论、依赖与记号表示。",
         "properties": {
           "deps": {
             "anyOf": [
@@ -15129,7 +15144,7 @@
         "type": "object"
       },
       "FormulaWholeDepOut": {
-        "description": "一处整列聚合引用。",
+        "description": "整列聚合依赖项模型。",
         "properties": {
           "func": {
             "title": "Func",
@@ -15148,7 +15163,7 @@
         "type": "object"
       },
       "FormulaWindowDepOut": {
-        "description": "一处时间窗引用。`key` 跨表时形如 `表code.列key`。",
+        "description": "时间窗依赖项模型。",
         "properties": {
           "func": {
             "title": "Func",
@@ -15173,6 +15188,7 @@
       },
       "Geometry": {
         "additionalProperties": false,
+        "description": "定义节点的局部几何属性补丁。",
         "properties": {
           "h": {
             "anyOf": [
@@ -15256,7 +15272,7 @@
       },
       "GraphCheckIn": {
         "additionalProperties": false,
-        "description": "校验**哪一张**图。\n\n⚠ 给了 `graph` 就校验这一张（画布上那份还没保存的），不给才回退到库里那份：\n画布上边改边校验是这个端点存在的全部理由，只认库里那份的话，用户看到的\n永远是上一次保存时的问题（docs/MODELING_DESIGN.md §8.2）。",
+        "description": "图校验请求契约，可指定待校验的临时图定义。",
         "properties": {
           "graph": {
             "anyOf": [
@@ -15273,7 +15289,7 @@
         "type": "object"
       },
       "GraphCheckOut": {
-        "description": "一次图校验的结果。\n\n⚠ 问题**逐条列出**而不是只报第一条：改完一条再跑一次才发现第二条，是最\n劝退的交互。",
+        "description": "图校验结果及各节点静态推导信息。",
         "properties": {
           "computation_key": {
             "default": "",
@@ -15357,7 +15373,7 @@
       },
       "GraphEdge": {
         "additionalProperties": false,
-        "description": "一条数据流。两端都必须指明端口名。",
+        "description": "流水线图中连接两个节点端口的数据流。",
         "properties": {
           "from_node": {
             "maxLength": 64,
@@ -15401,7 +15417,7 @@
         "type": "object"
       },
       "GraphIssueOut": {
-        "description": "一条图校验问题。`node_id` / `edge_id` 给界面定位。",
+        "description": "单条图校验问题及界面定位标识。",
         "properties": {
           "edge_id": {
             "default": "",
@@ -15426,7 +15442,7 @@
       },
       "GraphNode": {
         "additionalProperties": false,
-        "description": "图上的一个算子实例。\n\n⚠ `alias` **只做展示**：上下文寻址、边的两端、节点级执行记录一律用 `id`。\n参考实现拿 alias 当上下文主键却不给唯一约束，两个同名节点会静默互相覆盖\n输出（设计文档 D5）。",
+        "description": "流水线图中的单个算子实例，以 id 作为唯一标识，alias 仅用于展示。",
         "properties": {
           "alias": {
             "default": "",
@@ -15469,7 +15485,7 @@
       },
       "GraphObservation": {
         "additionalProperties": false,
-        "description": "画布上只读的单源观察，不参加训练或发布。",
+        "description": "画布上只读的单源观察节点，不参与训练或发布。",
         "properties": {
           "columns": {
             "items": {
@@ -15544,7 +15560,7 @@
         "type": "object"
       },
       "HistoryPointOut": {
-        "description": "一条历史读数。\n\n⚠ `value` 是测量值走 JSON number，不包 string：传感器精度本来就低于\nfloat64，包一层是纯负担（api-contract §6）。",
+        "description": "单条历史读数响应模型。",
         "properties": {
           "node_key": {
             "title": "Node Key",
@@ -15665,7 +15681,7 @@
       },
       "JsonValue": {},
       "LatestOut": {
-        "description": "最后一行的值。大屏实时取数就读它。",
+        "description": "台账最新一行取值响应模型。",
         "properties": {
           "computed": {
             "additionalProperties": true,
@@ -15761,7 +15777,7 @@
         "type": "object"
       },
       "LayoutIssueOut": {
-        "description": "自检发现的一处悬空引用。`field` 用点号与方括号表达路径。",
+        "description": "定义布局自检发现的单条引用问题。",
         "properties": {
           "code": {
             "title": "Code",
@@ -15786,7 +15802,7 @@
       },
       "LayoutNodeIn": {
         "additionalProperties": false,
-        "description": "整树替换里的一个节点。\n\n`id` 缺省表示新增；给了就按它比对，服务端不重新生成 id。新节点也可以自带\nid，这样同一次替换里的子节点才写得出 `parent_id`。",
+        "description": "定义整树替换布局时的节点请求参数。",
         "properties": {
           "bindings": {
             "items": {
@@ -15893,7 +15909,7 @@
         "type": "object"
       },
       "LiveReadingValuesOut": {
-        "description": "一台机组当下的几个关键读数，字段与试算入参逐一对应。\n\n⚠ 缺测一律 null 不折成 0（0 是真实读数）；超出可信区间的温度按缺测处理，\n口径与抽取层同一份。",
+        "description": "表示一台机组当下的关键读数，缺测与异常温度保持为空。",
         "properties": {
           "ac_humidity_setpoint": {
             "anyOf": [
@@ -16138,7 +16154,7 @@
         "type": "object"
       },
       "LiveReadingsOut": {
-        "description": "一个房间当下的读数面。\n\n只含绑定了原始数据的机组，按 serial 升序；`as_of` 是服务端当前时刻，与每台\n自己的 `sampled_at` 差多远就是这台的数据有多旧（清零行被跳过时会差得更远）。",
+        "description": "表示房间当下的读数快照，仅包含已绑定数据源的机组。",
         "properties": {
           "as_of": {
             "format": "date-time",
@@ -16190,7 +16206,7 @@
         "type": "object"
       },
       "LiveUnitReadingOut": {
-        "description": "一台机组在回看窗内的最后一条可用读数。\n\n⚠ 采集整行清零的行（车间温度恰为 0）是假读数，会退到更早的可用行上，\n`sampled_at` 如实指向真正用了的那一行。\n⚠ 窗内一条可用行都没有时 `sampled_at` 与 `is_running` 都是 null——那是\n「不知道」，不是「停机」；频率为 NULL 同理。",
+        "description": "表示一台机组在回看窗口内的最新可用读数及运行状态。",
         "properties": {
           "is_running": {
             "anyOf": [
@@ -16256,7 +16272,7 @@
       },
       "LlmAssignmentIn": {
         "additionalProperties": false,
-        "description": "把一个用途指到一路供应商上的一个模型。",
+        "description": "用途分配请求体。",
         "properties": {
           "model_name": {
             "maxLength": 128,
@@ -16278,7 +16294,7 @@
         "type": "object"
       },
       "LlmCredentialOut": {
-        "description": "一路供应商的登录态。",
+        "description": "供应商登录态响应模型。",
         "properties": {
           "account_label": {
             "anyOf": [
@@ -16356,7 +16372,7 @@
       },
       "LlmDeviceLoginPollIn": {
         "additionalProperties": false,
-        "description": "问一次「用户点完了没」。",
+        "description": "设备码登录轮询请求模型。",
         "properties": {
           "ref": {
             "maxLength": 128,
@@ -16372,7 +16388,7 @@
         "type": "object"
       },
       "LlmDeviceLoginPollOut": {
-        "description": "问了一次的结果。",
+        "description": "设备码登录轮询响应模型。",
         "properties": {
           "credential": {
             "anyOf": [
@@ -16401,7 +16417,7 @@
         "type": "object"
       },
       "LlmDeviceLoginStartOut": {
-        "description": "设备码登录开了个头。",
+        "description": "设备码登录发起响应模型。",
         "properties": {
           "expires_in_s": {
             "title": "Expires In S",
@@ -16498,7 +16514,7 @@
         "type": "object"
       },
       "LlmModelOut": {
-        "description": "一路供应商上登记的一个模型。",
+        "description": "供应商模型响应模型。",
         "properties": {
           "dimensions": {
             "anyOf": [
@@ -16551,7 +16567,7 @@
       },
       "LlmProbeIn": {
         "additionalProperties": false,
-        "description": "保存前先探一次端点通不通。",
+        "description": "供应商端点探测请求体。",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -16594,7 +16610,7 @@
         "type": "object"
       },
       "LlmProbeOut": {
-        "description": "探一次端点的结果。",
+        "description": "端点探测结果响应模型。",
         "properties": {
           "is_ok": {
             "title": "Is Ok",
@@ -16621,7 +16637,7 @@
       },
       "LlmProviderIn": {
         "additionalProperties": false,
-        "description": "新建一路供应商。要配哪几格由 `kind` 说了算。",
+        "description": "新建供应商的请求体。",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -16720,7 +16736,7 @@
         "type": "object"
       },
       "LlmProviderKindOut": {
-        "description": "一种接入形态：界面按它决定摆哪几格、后端按它校验。\n\n⚠ 由后端下发而不是前端写死：两份漂开的表现是「表单里填了、保存时 422」，\n而报出来的那句话指不回是哪一格多余。",
+        "description": "供应商接入形态定义响应模型。",
         "properties": {
           "code": {
             "title": "Code",
@@ -16794,7 +16810,7 @@
         "type": "object"
       },
       "LlmProviderOut": {
-        "description": "一路供应商。密钥只露尾巴。",
+        "description": "供应商响应模型，密钥仅返回脱敏尾号。",
         "properties": {
           "api_key_hint": {
             "title": "Api Key Hint",
@@ -16904,7 +16920,7 @@
         "type": "object"
       },
       "LlmProviderPresetOut": {
-        "description": "建一路时能一键填上的一套取值。",
+        "description": "供应商快捷预设选项。",
         "properties": {
           "base_url": {
             "title": "Base Url",
@@ -16929,7 +16945,7 @@
       },
       "LlmProviderUpdateIn": {
         "additionalProperties": false,
-        "description": "改一路供应商。缺省的字段不动；`api_key` 不给即沿用旧的。\n\n⚠ 没有 `kind`：改形态等于换一路接法，密钥、登录态与模型清单全部作废——\n那是「删了重建」，不是「改一格」。",
+        "description": "更新供应商的请求体，仅修改传入字段。",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -17040,7 +17056,7 @@
         "type": "object"
       },
       "LlmPurposeOut": {
-        "description": "一个用途，以及它此刻指向哪里。没分配时后四格都是 null。",
+        "description": "模型用途及其当前分配响应模型。",
         "properties": {
           "consumer": {
             "title": "Consumer",
@@ -17134,7 +17150,7 @@
         "type": "object"
       },
       "LlmRerankDialectOut": {
-        "description": "一套重排线形。重排不在 OpenAI 兼容口径里，各家的路径与请求体不同。",
+        "description": "重排接口协议方言选项。",
         "properties": {
           "code": {
             "title": "Code",
@@ -17407,7 +17423,7 @@
       },
       "MetricLimitsPutIn": {
         "additionalProperties": false,
-        "description": "覆盖式设置一台空调的全部达标范围。\n\n⚠ 覆盖式：请求里没出现的指标视为清除。这与 PATCH 的「没给就是不改」相反，\n用 PUT 正是为了把这个语义摆在方法上。",
+        "description": "覆盖式设置一台空调的全部达标范围，未出现的指标会被清除。",
         "properties": {
           "items": {
             "items": {
@@ -17425,7 +17441,7 @@
         "type": "object"
       },
       "MetricOut": {
-        "description": "目录里的一个指标。前端的指标选择器与 Y 轴分组都读它。",
+        "description": "描述数据集目录中的单个指标元数据。",
         "properties": {
           "group": {
             "title": "Group",
@@ -17549,7 +17565,7 @@
         "type": "object"
       },
       "MetricsBlockOut": {
-        "description": "一组折外预测的评估：整体 + 热行（实际>0）单独一份。\n\n⚠ 整体 MAE 被大量「一开机就已达标」的零行灌水，判断模型好坏看 `hot`；\n热行、判零与 R² 字段在老评估上是 None，重训后补齐。",
+        "description": "表示整体与热行两套折外预测评估指标。",
         "properties": {
           "count": {
             "title": "Count",
@@ -17681,7 +17697,7 @@
         "type": "object"
       },
       "ModelApiKeyMintedOut": {
-        "description": "刚铸出来那一把，**只有这一次**带明文。",
+        "description": "新创建的密钥回执，仅本次包含明文密钥。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -17774,7 +17790,7 @@
         "type": "object"
       },
       "ModelApiKeyOut": {
-        "description": "一把钥匙。⚠ 没有明文这一格。",
+        "description": "对外服务的密钥信息，不包含明文密钥。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -17885,7 +17901,7 @@
         "type": "object"
       },
       "ModelBindingImpactOut": {
-        "description": "换绑的回执：连同「哪些台账列会跟着变」。\n\n⚠ 回执必须带影响面，但**重算不在这里做**：批量重算是 `dataset:backfill`\n档位的权限，不该被 `modeling:publish` 顺带授予（§7.7）。",
+        "description": "绑定变更回执及受影响的台账列清单。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -17982,7 +17998,7 @@
         "type": "object"
       },
       "ModelBindingOut": {
-        "description": "一条绑定。\n\n⚠ `orphaned` 是**每次列表时现算**的：公式条目可能被删掉，而绑定是逻辑引用\n拦不住。不做后台对账任务——那与「发现对不上就从上游重拉」是同一类错。",
+        "description": "模型版本与公式条目的绑定关系。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -18354,7 +18370,7 @@
       },
       "ModelDeploymentUpdateIn": {
         "additionalProperties": false,
-        "description": "改一个对外服务。`code` 建后不可改——第三方的代码里写着它。",
+        "description": "更新对外服务配置，服务编码不可修改。",
         "properties": {
           "description": {
             "anyOf": [
@@ -18668,7 +18684,7 @@
       },
       "ModelEffectDefinitionIn": {
         "additionalProperties": true,
-        "description": "上传的声明式模型特效包正文（支持 v1 存量声明包与 v2 插件组合方案）。",
+        "description": "表示声明式模型特效包的定义正文。",
         "properties": {
           "cameraPresets": {
             "items": {
@@ -18971,7 +18987,7 @@
         "type": "object"
       },
       "ModelEffectPluginInstanceIn": {
-        "description": "schemaVersion=2 模型特效方案中的一个插件实例条目。",
+        "description": "表示模型特效方案中的一个插件实例条目。",
         "properties": {
           "config": {
             "additionalProperties": true,
@@ -19454,7 +19470,7 @@
         "type": "object"
       },
       "ModelFormulaOut": {
-        "description": "一键注册的回执：新建的条目与新建的绑定。\n\n⚠ 两样一起回：用户接下来要做的是「去台账把这条公式用上」，而那一步要的是\n条目的形参名；只回一个的话他还得再查一次。",
+        "description": "一键注册公式后返回的新建公式条目与绑定关系。",
         "properties": {
           "binding": {
             "$ref": "#/components/schemas/ModelBindingOut"
@@ -19489,7 +19505,7 @@
         "type": "object"
       },
       "ModelMetricsOut": {
-        "description": "总体 + 按服务组合的评估。⚠ 没样本的组合是 null 不是零。",
+        "description": "表示总体及按服务组合分组的评估结果，无样本组合为空。",
         "properties": {
           "by_set": {
             "additionalProperties": {
@@ -20063,6 +20079,7 @@
         "type": "object"
       },
       "ModelingCommandOut": {
+        "description": "表示建模持久命令的状态与执行回执。",
         "properties": {
           "completed_at": {
             "anyOf": [
@@ -20205,7 +20222,7 @@
       },
       "ModelingConfiguration": {
         "additionalProperties": false,
-        "description": "节点 ID 到完整参数对象的映射。",
+        "description": "节点标识到完整参数配置的映射契约。",
         "properties": {
           "nodes": {
             "additionalProperties": {
@@ -20226,6 +20243,7 @@
         "type": "object"
       },
       "ModelingConfigurationOut": {
+        "description": "模板或实例完整参数配置及校验结构契约。",
         "properties": {
           "configuration": {
             "$ref": "#/components/schemas/ModelingConfiguration"
@@ -20264,6 +20282,7 @@
         "type": "object"
       },
       "ModelingDeletionDeploymentOut": {
+        "description": "表示受删除影响的服务部署摘要。",
         "properties": {
           "code": {
             "title": "Code",
@@ -20293,6 +20312,7 @@
         "type": "object"
       },
       "ModelingDeletionImpactOut": {
+        "description": "表示建模资源删除前的影响范围与确认凭证。",
         "properties": {
           "blocked_reason": {
             "anyOf": [
@@ -20356,6 +20376,7 @@
       },
       "ModelingDeletionIn": {
         "additionalProperties": false,
+        "description": "表示确认删除建模资源的请求参数。",
         "properties": {
           "confirmation_token": {
             "pattern": "^[0-9a-f]{64}$",
@@ -20371,6 +20392,7 @@
       },
       "ModelingInstanceConfigureIn": {
         "additionalProperties": false,
+        "description": "更新建模实例参数及基础信息的请求契约。",
         "properties": {
           "configuration": {
             "$ref": "#/components/schemas/ModelingConfiguration"
@@ -20416,6 +20438,7 @@
       },
       "ModelingInstanceCreateIn": {
         "additionalProperties": false,
+        "description": "基于模板创建建模实例的请求契约。",
         "properties": {
           "code": {
             "maxLength": 64,
@@ -20469,6 +20492,7 @@
       },
       "ModelingInstanceDeployIn": {
         "additionalProperties": false,
+        "description": "将实例模型版本发布为部署的请求契约。",
         "properties": {
           "code": {
             "maxLength": 63,
@@ -20525,6 +20549,7 @@
         "type": "object"
       },
       "ModelingInstanceOut": {
+        "description": "建模实例详情及最近运行状态契约。",
         "properties": {
           "archived_at": {
             "anyOf": [
@@ -20629,6 +20654,7 @@
         "type": "object"
       },
       "ModelingParameterNodeOut": {
+        "description": "可配置节点及其当前参数与可见列契约。",
         "properties": {
           "alias": {
             "title": "Alias",
@@ -20675,7 +20701,7 @@
       },
       "ModelingScheduleIn": {
         "additionalProperties": false,
-        "description": "覆盖规则，修订号保护并发编辑。",
+        "description": "更新定时重训规则的请求契约，含并发修订校验。",
         "properties": {
           "auto_publish": {
             "default": false,
@@ -20719,7 +20745,7 @@
         "type": "object"
       },
       "ModelingScheduleOut": {
-        "description": "工作流的下一次训练与最近触发结果。",
+        "description": "工作流定时重训配置及最近执行状态契约。",
         "properties": {
           "auto_publish": {
             "default": false,
@@ -20814,6 +20840,7 @@
       },
       "ModelingTemplateCreateIn": {
         "additionalProperties": false,
+        "description": "从工作流创建建模模板的请求契约。",
         "properties": {
           "description": {
             "anyOf": [
@@ -20848,6 +20875,7 @@
         "type": "object"
       },
       "ModelingTemplateOut": {
+        "description": "建模模板摘要与元信息契约。",
         "properties": {
           "code": {
             "title": "Code",
@@ -20943,6 +20971,7 @@
       },
       "ModelingTemplateUpdateIn": {
         "additionalProperties": false,
+        "description": "更新建模模板启用状态的请求契约。",
         "properties": {
           "is_enabled": {
             "title": "Is Enabled",
@@ -20957,6 +20986,7 @@
       },
       "ModelingWorkflowCreateIn": {
         "additionalProperties": false,
+        "description": "从模板创建工作流的请求契约。",
         "properties": {
           "code": {
             "maxLength": 64,
@@ -21005,7 +21035,7 @@
         "type": "object"
       },
       "ModuleCatalogOut": {
-        "description": "整份模块清单，外加三张读它要用的图例。",
+        "description": "定义完整模块清单及配套类型说明。",
         "properties": {
           "binding_data_types": {
             "items": {
@@ -21048,7 +21078,7 @@
         "type": "object"
       },
       "ModuleDefaultSizeOut": {
-        "description": "拖进画布时的初始尺寸，与节点几何同一套设计坐标系（像素）。",
+        "description": "定义模块拖入画布时的默认尺寸。",
         "properties": {
           "height": {
             "title": "Height",
@@ -21089,7 +21119,7 @@
         "type": "object"
       },
       "ModuleSubEditorOut": {
-        "description": "某个 config 键由一个整页子编辑器接管。\n\n⚠ 这一段的内部形状**不在清单里**：照猜着往 `config_key` 那一段里写，\n值存得下去、也不报错，画面上表现为「配了没反应」。",
+        "description": "定义配置键对应的独立子编辑器信息。",
         "properties": {
           "config_key": {
             "title": "Config Key",
@@ -21124,7 +21154,7 @@
         "type": "object"
       },
       "ModuleTypeDetailOut": {
-        "description": "一个模块的清单，外加三张图例。\n\n⚠ 图例跟着**详情**走而不是只挂在整表上：Agent 要摆一个模块时只拉这一个，\n拉不到图例就只能猜 `type` 那一格是什么形状的值——而写错形状的值存得下去、\n也不报错。整表那一份是给「浏览有哪些模块」用的，两处都要有。",
+        "description": "定义单个模块类型详情及配套类型说明。",
         "properties": {
           "binding_data_types": {
             "items": {
@@ -21286,7 +21316,7 @@
         "type": "object"
       },
       "ModuleTypeOut": {
-        "description": "一个模块类型的清单，即前端 manifest 中与渲染无关的那部分。",
+        "description": "定义单个模块类型的完整清单描述。",
         "properties": {
           "bindings": {
             "items": {
@@ -21428,7 +21458,7 @@
       },
       "NodeCreateIn": {
         "additionalProperties": false,
-        "description": "新增一个节点。",
+        "description": "定义新增画布节点的请求参数。",
         "properties": {
           "client_key": {
             "anyOf": [
@@ -21517,6 +21547,7 @@
       },
       "NodeEdit": {
         "additionalProperties": false,
+        "description": "定义单个节点的配置与几何局部修改项。",
         "properties": {
           "geometry": {
             "$ref": "#/components/schemas/Geometry"
@@ -21551,7 +21582,7 @@
         "type": "object"
       },
       "NodeOut": {
-        "description": "一个画布节点。id 一经创建永不改变，整树替换也按 id 三路比对。",
+        "description": "定义画布节点详情出参。",
         "properties": {
           "bindings": {
             "items": {
@@ -21658,7 +21689,7 @@
       },
       "NodePosition": {
         "additionalProperties": false,
-        "description": "节点在画布上的位置。只影响观感，不参与任何寻址。",
+        "description": "节点在画布上的展示位置。",
         "properties": {
           "left": {
             "default": 0.0,
@@ -21675,7 +21706,7 @@
         "type": "object"
       },
       "NodeRunOut": {
-        "description": "单个节点的详情，含结果摘要。按节点懒加载。",
+        "description": "单个节点运行详情及结果摘要契约。",
         "properties": {
           "alias": {
             "anyOf": [
@@ -21795,7 +21826,7 @@
         "type": "object"
       },
       "NodeRunSummaryOut": {
-        "description": "一个节点在这次运行里的状态，**不含结果摘要**。\n\n⚠ 列表接口不带摘要：一次运行的全部摘要合起来可以到 MB 级，而前端每秒轮询\n的正是这个接口。",
+        "description": "单次运行中节点执行状态摘要契约。",
         "properties": {
           "alias": {
             "anyOf": [
@@ -21875,7 +21906,7 @@
       },
       "NodeUpdateIn": {
         "additionalProperties": false,
-        "description": "改节点。缺省的字段表示本次不涉及；`parent_id: null` 表示升为顶层。",
+        "description": "定义更新画布节点的请求参数。",
         "properties": {
           "client_key": {
             "anyOf": [
@@ -22085,7 +22116,7 @@
         "type": "object"
       },
       "ObservationColumnOut": {
-        "description": "某一路输出列能够静态证实的属性。",
+        "description": "观察输出列的静态属性说明。",
         "properties": {
           "dtype": {
             "anyOf": [
@@ -22126,7 +22157,7 @@
         "type": "object"
       },
       "ObservationIssueOut": {
-        "description": "观察节点的挂载错误。",
+        "description": "单个观察节点的挂载校验问题。",
         "properties": {
           "message": {
             "title": "Message",
@@ -22145,7 +22176,7 @@
         "type": "object"
       },
       "ObservationOutputOut": {
-        "description": "输出帧的静态说明；未知索引和动态列保留为空。",
+        "description": "观察输出帧的静态结构说明。",
         "properties": {
           "columns": {
             "anyOf": [
@@ -22222,7 +22253,7 @@
         "type": "object"
       },
       "OpenModelCalendarDataPeriodOut": {
-        "description": "按业务时区计算的日历周期。",
+        "description": "按业务时区计算的日历数据周期契约。",
         "properties": {
           "calendar_unit": {
             "enum": [
@@ -22258,7 +22289,7 @@
       },
       "OpenModelDerivedOut": {
         "additionalProperties": true,
-        "description": "推理链生成的字段，不需要调用方提供。",
+        "description": "推理阶段自动生成的字段契约。",
         "properties": {
           "by": {
             "default": "",
@@ -22331,7 +22362,7 @@
         "type": "object"
       },
       "OpenModelFixedDataPeriodOut": {
-        "description": "固定时长的数据周期。",
+        "description": "固定时长数据周期契约。",
         "properties": {
           "calendar_unit": {
             "title": "Calendar Unit",
@@ -22381,7 +22412,7 @@
       },
       "OpenModelInputOut": {
         "additionalProperties": true,
-        "description": "调用方在每行 rows 对象中提供的一个字段。",
+        "description": "模型调用单行输入字段契约。",
         "properties": {
           "default_on_missing": {
             "anyOf": [
@@ -22438,7 +22469,7 @@
         "type": "object"
       },
       "OpenModelMissingPolicyOut": {
-        "description": "冻结推理格式声明的缺值处理策略。",
+        "description": "模型推理输入缺值处理策略契约。",
         "properties": {
           "on_missing": {
             "enum": [
@@ -22466,7 +22497,7 @@
       },
       "OpenModelOutputOut": {
         "additionalProperties": true,
-        "description": "固定模型版本的输出说明。",
+        "description": "固定模型版本的输出字段契约。",
         "properties": {
           "dtype": {
             "default": "",
@@ -22580,7 +22611,7 @@
       },
       "OpenModelSignatureOut": {
         "additionalProperties": true,
-        "description": "公开签名与推荐调用地址，不包含训练分布。",
+        "description": "模型公开签名与推荐调用路径契约。",
         "properties": {
           "data_period": {
             "anyOf": [
@@ -22670,7 +22701,7 @@
         "type": "object"
       },
       "OpenModelWarningOut": {
-        "description": "一条告警。有告警不等于算不出来——外推照样给数，只是标注出来。",
+        "description": "预测过程中的单条输入告警信息。",
         "properties": {
           "column": {
             "title": "Column",
@@ -22700,7 +22731,7 @@
         "type": "object"
       },
       "OperatorOut": {
-        "description": "一个算子的完整对外描述。前端算子面板与参数表单都由它驱动。",
+        "description": "算子的完整对外能力与配置描述。",
         "properties": {
           "category": {
             "title": "Category",
@@ -22911,6 +22942,7 @@
         "type": "object"
       },
       "OutlineNode": {
+        "description": "定义大纲视图中的单个节点摘要。",
         "properties": {
           "binding_count": {
             "title": "Binding Count",
@@ -23003,7 +23035,7 @@
       },
       "OverrideBulkClearIn": {
         "additionalProperties": false,
-        "description": "按列 + 时间范围批量撤销人工修正（仪表修好之后整段退回自动值）。\n\n⚠ 时间范围留空是**不限**。界面不许把「不限」做成默认值：一次误点就抹掉\n三年的修正，而回执只有一个数字，看不出抹掉了什么（§7.8）。",
+        "description": "按列与时间范围批量撤销人工修正请求模型。",
         "properties": {
           "column_keys": {
             "items": {
@@ -23049,7 +23081,7 @@
         "type": "object"
       },
       "OverrideBulkClearOut": {
-        "description": "批量撤销的回执。",
+        "description": "批量撤销人工修正回执。",
         "properties": {
           "cleared_cells": {
             "title": "Cleared Cells",
@@ -23089,7 +23121,7 @@
       },
       "OverrideClearIn": {
         "additionalProperties": false,
-        "description": "撤销一行的人工修正。`keys` 缺省表示整行全撤。",
+        "description": "撤销单行人工修正请求模型，未指定列键时撤销整行。",
         "properties": {
           "keys": {
             "anyOf": [
@@ -23114,7 +23146,7 @@
         "type": "object"
       },
       "OverrideOut": {
-        "description": "一格人工修正的痕迹。\n\n⚠ 它只是**标记**，不参与取值——取值已经在 `values` 里生效了。\n⚠ `by_name` 冗余存一份是刻意的：账号可能被删，而这一格要一直答得出\n「谁改的」。",
+        "description": "单元格人工修正记录响应模型。",
         "properties": {
           "at": {
             "format": "date-time",
@@ -23170,7 +23202,7 @@
       },
       "OverrideWriteIn": {
         "additionalProperties": false,
-        "description": "把一行里若干格改成人工判断的值。\n\n⚠ 只认 `source='point'` 的列：人工录入列请直接编辑原始值、公式列请改公式，\n两者都当场报错而不是静默忽略。\n⚠ 某一格提交为空 = 撤销那一格的修正。",
+        "description": "写入人工修正请求模型，传入空值表示撤销对应列修正。",
         "properties": {
           "reason": {
             "anyOf": [
@@ -23200,7 +23232,7 @@
         "type": "object"
       },
       "OverrideWriteOut": {
-        "description": "写 / 撤销人工修正的回执。\n\n⚠ `cleared` 不能省：提交为空的那几格是**撤销修正**而不是「修正成空」，\n不分开说的话，用户撤了一格却看到「已修正 1 格」。",
+        "description": "人工修正写入或撤销回执。",
         "properties": {
           "cleared": {
             "items": {
@@ -24052,7 +24084,7 @@
       },
       "PipelineCreateIn": {
         "additionalProperties": false,
-        "description": "建一条流水线。图可以先留空，之后再存。",
+        "description": "新建流水线的请求契约。",
         "properties": {
           "code": {
             "maxLength": 64,
@@ -24110,7 +24142,7 @@
       },
       "PipelineFolderCreateIn": {
         "additionalProperties": false,
-        "description": "在根目录或现有文件夹下新建。",
+        "description": "创建工作流文件夹的请求契约。",
         "properties": {
           "name": {
             "$ref": "#/components/schemas/FolderName"
@@ -24135,7 +24167,7 @@
         "type": "object"
       },
       "PipelineFolderOut": {
-        "description": "文件夹与它直接包含的可编辑工作流数量。",
+        "description": "工作流文件夹信息及直属工作流计数契约。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -24186,7 +24218,7 @@
       },
       "PipelineFolderRenameIn": {
         "additionalProperties": false,
-        "description": "修改文件夹名称。",
+        "description": "重命名工作流文件夹的请求契约。",
         "properties": {
           "name": {
             "$ref": "#/components/schemas/FolderName"
@@ -24200,7 +24232,7 @@
       },
       "PipelineGraph": {
         "additionalProperties": false,
-        "description": "一张完整的流水线图。整体保存、整体校验、整体运行。",
+        "description": "表示一张完整的流水线图。",
         "properties": {
           "edges": {
             "items": {
@@ -24244,7 +24276,7 @@
       },
       "PipelineImportIn": {
         "additionalProperties": false,
-        "description": "将文档导入成一条独立流水线。",
+        "description": "导入迁移文档为独立流水线的请求契约。",
         "properties": {
           "code": {
             "maxLength": 64,
@@ -24297,7 +24329,7 @@
         "type": "object"
       },
       "PipelineImportInspection": {
-        "description": "无副作用的导入预检结果。",
+        "description": "无副作用的流水线导入预检结果契约。",
         "properties": {
           "can_import": {
             "title": "Can Import",
@@ -24342,7 +24374,7 @@
       },
       "PipelineMoveIn": {
         "additionalProperties": false,
-        "description": "一次移动全部指定工作流，目标为空表示移出文件夹。",
+        "description": "批量移动工作流至目标文件夹或根目录的请求契约。",
         "properties": {
           "folder_id": {
             "anyOf": [
@@ -24375,7 +24407,7 @@
         "type": "object"
       },
       "PipelineMoveOut": {
-        "description": "实际变更了文件夹的工作流数量。",
+        "description": "批量移动工作流的结果计数契约。",
         "properties": {
           "moved_count": {
             "title": "Moved Count",
@@ -24389,7 +24421,7 @@
         "type": "object"
       },
       "PipelineOut": {
-        "description": "详情，带整张图。",
+        "description": "流水线详情及完整图定义契约。",
         "properties": {
           "code": {
             "title": "Code",
@@ -24489,7 +24521,7 @@
         "type": "object"
       },
       "PipelineSummaryOut": {
-        "description": "列表页要的那几样，不带图。",
+        "description": "流水线列表项摘要契约。",
         "properties": {
           "code": {
             "title": "Code",
@@ -24576,7 +24608,7 @@
       },
       "PipelineTransferDocument": {
         "additionalProperties": false,
-        "description": "不含运行、产物与部署的便携 JSON。",
+        "description": "不含运行与部署状态的便携流水线文档契约。",
         "properties": {
           "format_version": {
             "const": "1.0",
@@ -24605,7 +24637,7 @@
       },
       "PipelineUpdateIn": {
         "additionalProperties": false,
-        "description": "整体保存一条流水线。\n\n⚠ `code` 不在里面：它是导出 / 导入的对齐键，建后不可改。",
+        "description": "更新流水线信息与图定义的请求契约，不含不可变编码。",
         "properties": {
           "description": {
             "anyOf": [
@@ -24661,7 +24693,7 @@
         "type": "object"
       },
       "PointBatchOut": {
-        "description": "一次批量建点的结果。\n\n⚠ `address_checks` 每条寻址串都有一项，没结论的那些标 `unverified`：\n漏掉它们，界面就分不清「校过且没问题」与「根本没校成」。",
+        "description": "批量创建点位结果响应模型。",
         "properties": {
           "address_checks": {
             "items": {
@@ -24687,7 +24719,7 @@
       },
       "PointCreateIn": {
         "additionalProperties": false,
-        "description": "批量建点。\n\n⚠ 一批只能对一个数据源：寻址串校验要按数据源问采集侧，混着多个源就得发\n多次往返，而其中一次超时会让这一批处于「一半校过一半没校」的状态。",
+        "description": "批量创建点位请求模型。",
         "properties": {
           "items": {
             "items": {
@@ -24713,7 +24745,7 @@
       },
       "PointDeleteIn": {
         "additionalProperties": false,
-        "description": "批量删点。\n\n⚠ 整批要么全删要么全不删：部分成功之后，界面上剩下的那几条看着像「没勾\n中」，而它们其实是被绑定守卫拦下来的——于是用户再勾一次、再删一次，\n永远删不掉也永远看不出原因。",
+        "description": "批量删除点位请求模型。",
         "properties": {
           "is_forced": {
             "default": false,
@@ -25147,7 +25179,7 @@
       },
       "PointItemIn": {
         "additionalProperties": false,
-        "description": "批量里的一个点位。数据源在批的层面上给，一批只对一个源。",
+        "description": "批量建点中的单个点位请求项。",
         "properties": {
           "address": {
             "maxLength": 256,
@@ -25386,7 +25418,7 @@
         "type": "object"
       },
       "PointOut": {
-        "description": "一个点位。`node_key` 是它在全系统里的身份。",
+        "description": "点位信息响应模型。",
         "properties": {
           "address": {
             "title": "Address",
@@ -25505,7 +25537,7 @@
         "type": "object"
       },
       "PointSavedOut": {
-        "description": "一次改点位的结果，带这次寻址串校验的结论。",
+        "description": "更新点位结果响应模型。",
         "properties": {
           "address_check": {
             "anyOf": [
@@ -25530,7 +25562,7 @@
       },
       "PointUpdateIn": {
         "additionalProperties": false,
-        "description": "改点位。缺省的字段不动。\n\n⚠ `code` 不在这里：它是点位的身份，改名等于换身份，历史归旧编码\n（docs/COLLECT_DESIGN.md §2）。",
+        "description": "更新单个点位请求模型。",
         "properties": {
           "address": {
             "anyOf": [
@@ -25666,7 +25698,7 @@
         "type": "object"
       },
       "PortOut": {
-        "description": "一个端口。`contract` 是唯一的类型判据。",
+        "description": "算子输入或输出端口的对外描述。",
         "properties": {
           "contract": {
             "title": "Contract",
@@ -25701,7 +25733,7 @@
       },
       "PredictIn": {
         "additionalProperties": false,
-        "description": "试算入参：一个假想的开机条件。\n\n`at` 省略即当下（决定时段与季节特征）；`idle_minutes` 省略按未知处理。",
+        "description": "定义试算的假想开机条件入参。",
         "properties": {
           "at": {
             "anyOf": [
@@ -25750,7 +25782,7 @@
         "type": "object"
       },
       "PredictOut": {
-        "description": "试算结果：三分位达标时长与可靠性。\n\n⚠ `is_in_serving_sets` 为假表示这是对服务组合之外的外推——不拒绝，\n但要说清楚。",
+        "description": "定义试算结果，包含分位达标时长、可靠性与外推标记。",
         "properties": {
           "compliance": {
             "items": {
@@ -25889,7 +25921,7 @@
       },
       "PredictReadingsIn": {
         "additionalProperties": false,
-        "description": "试算时一台机组的读数。⚠ 缺测就省略字段，不要填 0——0 是真实读数。",
+        "description": "定义试算时单台机组的读数，缺测时省略字段。",
         "properties": {
           "ac_humidity_setpoint": {
             "anyOf": [
@@ -26185,7 +26217,7 @@
       },
       "PresignUploadIn": {
         "additionalProperties": false,
-        "description": "申请一次直传凭证。\n\n⚠ `size_bytes` 是**声明**不是事实：真实大小由存储端按签进 policy 的区间\n强制，并在 finalize 时以存储端读到的为准落库。这里只用来提前拒掉明显超限\n的文件，省掉一次上传。\n⚠ 刻意不收显示名：签凭证不落行，收了也无处可存；名字在 finalize 时才给。",
+        "description": "表示申请素材直传凭证的请求模型。",
         "properties": {
           "content_type": {
             "maxLength": 128,
@@ -26335,7 +26367,7 @@
       },
       "ProjectCreateIn": {
         "additionalProperties": false,
-        "description": "建项目。",
+        "description": "定义创建项目的请求参数。",
         "properties": {
           "brand_json": {
             "additionalProperties": true,
@@ -26373,7 +26405,7 @@
         "type": "object"
       },
       "ProjectOut": {
-        "description": "项目详情。`dashboard_count` 让列表页一眼看出规模。",
+        "description": "定义项目详情出参。",
         "properties": {
           "brand_json": {
             "additionalProperties": true,
@@ -26435,7 +26467,7 @@
       },
       "ProjectUpdateIn": {
         "additionalProperties": false,
-        "description": "改项目。缺省的字段表示本次不涉及。",
+        "description": "定义更新项目的请求参数。",
         "properties": {
           "brand_json": {
             "anyOf": [
@@ -26491,7 +26523,7 @@
         "type": "object"
       },
       "PublicBindingOut": {
-        "description": "公开面的一条绑定。不带 `node_id`——它已经嵌在所属节点下面了。",
+        "description": "定义公开大屏节点下的单条数据绑定出参。",
         "properties": {
           "compute_json": {
             "anyOf": [
@@ -26577,7 +26609,7 @@
         "type": "object"
       },
       "PublicDashboardOut": {
-        "description": "按公开令牌读到的一张大屏。\n\n⚠ 没有 `id`、没有 `project_id`、没有创建人：公开链接的持有者只该拿到\n渲染这张屏要的东西，拿不到它在库里的位置。\n\n⚠ 也没有 `row_version`：那是乐观锁的计数器，公开面要的「变没变」由\n`updated_at` 回答。少发一个字段以后还能补，发出去了就删不掉。",
+        "description": "定义匿名访问的公开大屏详情出参。",
         "properties": {
           "chrome_json": {
             "additionalProperties": true,
@@ -26643,7 +26675,7 @@
         "type": "object"
       },
       "PublicDatasetLatestItemOut": {
-        "description": "本屏一条台账列绑定的最新生效值。",
+        "description": "定义公开大屏单条台账列绑定的最新值。",
         "properties": {
           "dataset_key": {
             "title": "Dataset Key",
@@ -26704,7 +26736,7 @@
         "type": "object"
       },
       "PublicDatasetLatestOut": {
-        "description": "仅包含当前公开大屏绑定列的最新值。",
+        "description": "定义公开大屏绑定的全部台账列最新值集合。",
         "properties": {
           "items": {
             "items": {
@@ -26721,7 +26753,7 @@
         "type": "object"
       },
       "PublicNodeOut": {
-        "description": "公开面的一个画布节点。只留渲染要的列。\n\n⚠ 几何四列对外仍叫 `x` / `y` / `w` / `h`，与管理面逐字对应——两套名字会\n让前端为公开页另写一套渲染。",
+        "description": "定义公开大屏中的单个画布节点出参。",
         "properties": {
           "bindings": {
             "items": {
@@ -26809,7 +26841,7 @@
         "type": "object"
       },
       "PublicationOut": {
-        "description": "一个模型的发布配置与它此刻的心跳。",
+        "description": "表示模型的发布配置与最近一次发布状态。",
         "properties": {
           "is_enabled": {
             "title": "Is Enabled",
@@ -26944,7 +26976,7 @@
       },
       "PublicationPutIn": {
         "additionalProperties": false,
-        "description": "整份保存发布配置。\n\n⚠ 整份保存不是补丁：绑定是一组必须同时成立的东西——换了实例，底下每一个\n节点 id 都得跟着换，逐字段 PATCH 会让中间态出现「节点属于旧实例」。",
+        "description": "定义全量保存的发布配置。",
         "properties": {
           "is_enabled": {
             "default": false,
@@ -26996,7 +27028,7 @@
         "type": "object"
       },
       "PublishItemOut": {
-        "description": "一次下发里一个点位的去向。",
+        "description": "表示单次下发中单个点位的写入结果。",
         "properties": {
           "error": {
             "anyOf": [
@@ -27070,7 +27102,7 @@
         "type": "object"
       },
       "PublishOut": {
-        "description": "一次下发的结果。\n\nstatus 为 degraded 表示写入了哨兵值，failed 表示一个或多个点位写入失败。",
+        "description": "表示单次预测下发结果及各点位写入状态。",
         "properties": {
           "error": {
             "anyOf": [
@@ -27121,7 +27153,7 @@
         "type": "object"
       },
       "RawSampleOut": {
-        "description": "原始数据表格里的一行：一个时刻上的 19 个测点原值。\n\n⚠ 测点值走 JSON number 而非字符串（api-contract §6：传感器精度本身低于\nfloat64），且 `null` 一律保持 `null`——把它折成 0 会让数据断档被读成一次\n真实的停机。字段名必须与目录逐一对应，由契约测试锁死。",
+        "description": "表示单个时刻的原始测点采样行，缺测值保持为空。",
         "properties": {
           "ac_humidity_setpoint": {
             "anyOf": [
@@ -27364,7 +27396,7 @@
         "type": "object"
       },
       "RawSeriesOut": {
-        "description": "聚合序列。\n\n⚠ `interval_minutes` 必须回显（api-contract §6.1）：桶宽是服务端按点数上限\n挑的，不回显的话前端画出来的疏密无从解释。",
+        "description": "表示聚合序列响应，包含服务端选定的时间桶宽与采样点。",
         "properties": {
           "interval_minutes": {
             "exclusiveMinimum": 0.0,
@@ -27395,7 +27427,7 @@
         "type": "object"
       },
       "RecommendEntryOut": {
-        "description": "推荐结果里一个组合的成绩。",
+        "description": "表示推荐结果中单个服务组合的评估项。",
         "properties": {
           "instant_probability": {
             "anyOf": [
@@ -27510,7 +27542,7 @@
       },
       "RecommendIn": {
         "additionalProperties": false,
-        "description": "推荐入参：同一个起始条件，让全部服务组合同台比。\n\n字段口径同 `PredictIn`，只是不选组合——组合就是被比的对象。",
+        "description": "定义推荐对比的起始条件入参。",
         "properties": {
           "at": {
             "anyOf": [
@@ -27558,7 +27590,7 @@
         "type": "object"
       },
       "RecommendOut": {
-        "description": "推荐结果：全部服务组合按「更快达标」排好序，第一名带推荐标。",
+        "description": "表示按达标速度排序后的服务组合推荐结果。",
         "properties": {
           "compliance": {
             "items": {
@@ -27618,7 +27650,7 @@
       },
       "RecomputeIn": {
         "additionalProperties": false,
-        "description": "重算公式列。时间范围留空表示整表。",
+        "description": "公式重算请求模型，时间范围留空表示整表。",
         "properties": {
           "since": {
             "anyOf": [
@@ -27649,7 +27681,7 @@
         "type": "object"
       },
       "RecomputeJobOut": {
-        "description": "一次重算任务的全部对外状态，起任务与查进度共用这一个形状。",
+        "description": "公式重算任务对外状态，供发起与查询进度复用。",
         "properties": {
           "error": {
             "anyOf": [
@@ -27768,7 +27800,7 @@
       },
       "RecordCreateIn": {
         "additionalProperties": false,
-        "description": "录入一行。",
+        "description": "录入台账记录请求模型。",
         "properties": {
           "ts": {
             "anyOf": [
@@ -27793,7 +27825,7 @@
         "type": "object"
       },
       "RecordDeleteOut": {
-        "description": "删一行的回执。删除同样会让它之后那些行的公式结果失真。",
+        "description": "台账记录删除回执，标示是否存在受影响的下游行。",
         "properties": {
           "deleted_row_id": {
             "format": "uuid",
@@ -27813,7 +27845,7 @@
         "type": "object"
       },
       "RecordOut": {
-        "description": "一行台账。",
+        "description": "台账单行记录响应模型。",
         "properties": {
           "compute_error": {
             "anyOf": [
@@ -27938,7 +27970,7 @@
       },
       "RecordUpdateIn": {
         "additionalProperties": false,
-        "description": "改一行的原始值，可连带改数据时间。\n\n⚠ 改 `ts` 会走「先删后插」：`ts` 是分区键，就地 UPDATE 不合法（§4.3b）。\n行标识与录入署名原样带过去，前端持有的引用不会失效。",
+        "description": "更新台账记录请求模型，支持同时修改数据时间。",
         "properties": {
           "ts": {
             "anyOf": [
@@ -27963,7 +27995,7 @@
         "type": "object"
       },
       "RecordWriteOut": {
-        "description": "一次写入的回执。\n\n⚠ `has_stale_downstream`：往回补录或改历史行之后，它**之后**那些行里的\n`PREV` / 时间窗 / 整表公式结果就不准了。本期只如实上报、不做级联重算——\n级联的边界在最坏情况下是整表，而它由一次单行编辑触发（§5.10）。",
+        "description": "台账记录写入回执，标示是否存在受影响的下游行。",
         "properties": {
           "has_stale_downstream": {
             "title": "Has Stale Downstream",
@@ -28310,7 +28342,7 @@
       },
       "ReplaceLayoutIn": {
         "additionalProperties": false,
-        "description": "整树替换。\n\n⚠ `expected_version` 必填：不带版本断言的整树替换就是「最后写入者获胜」，\n人与 Agent 同时在场时一方的改动会被静默抹掉（ADR-0012 二）。",
+        "description": "定义整树替换大屏布局的请求参数。",
         "properties": {
           "expected_version": {
             "maximum": 2147483647.0,
@@ -28349,7 +28381,7 @@
       },
       "ReplaceUploadIn": {
         "additionalProperties": false,
-        "description": "确认替换当前内容，名字和素材身份不允许修改。",
+        "description": "表示确认替换素材内容的请求模型。",
         "properties": {
           "expected_checksum": {
             "maxLength": 256,
@@ -28673,7 +28705,7 @@
       },
       "ReportApiConnectionUpdateIn": {
         "additionalProperties": false,
-        "description": "在线更新第三方 HTTP/HTTPS 连接，未传凭据时保留原密文。",
+        "description": "在线更新第三方 HTTP/HTTPS 连接，未传凭据时保留原凭据。",
         "properties": {
           "auth_header_name": {
             "anyOf": [
@@ -29641,7 +29673,7 @@
       },
       "RoomCreateIn": {
         "additionalProperties": false,
-        "description": "建房间。房间必定属于某个车间。",
+        "description": "创建房间的请求模型。",
         "properties": {
           "name": {
             "maxLength": 64,
@@ -29663,7 +29695,7 @@
         "type": "object"
       },
       "RoomOut": {
-        "description": "房间详情。`ac_unit_count` 是这个热力空间里的空调台数。",
+        "description": "房间详情及空调数量响应模型。",
         "properties": {
           "ac_unit_count": {
             "title": "Ac Unit Count",
@@ -29704,7 +29736,7 @@
         "type": "object"
       },
       "RoomRef": {
-        "description": "房间的引用形态。",
+        "description": "房间精简引用模型。",
         "properties": {
           "id": {
             "format": "uuid",
@@ -29725,7 +29757,7 @@
       },
       "RoomUpdateIn": {
         "additionalProperties": false,
-        "description": "改房间。给了 `workshop_id` 就是把整间房连同里面的空调挪到别的车间。",
+        "description": "更新房间的请求模型。",
         "properties": {
           "name": {
             "anyOf": [
@@ -29758,7 +29790,7 @@
       },
       "RunDeployIn": {
         "additionalProperties": false,
-        "description": "发布本次训练模型，签名变化须明确确认。",
+        "description": "确认发布训练模型及签名变更的请求契约。",
         "properties": {
           "is_signature_change_confirmed": {
             "default": false,
@@ -29829,7 +29861,7 @@
         "type": "object"
       },
       "RunOut": {
-        "description": "运行详情：状态 + 节点清单 + 当时那份图。\n\n⚠ 带的是**运行时冻结的快照**而不是流水线现在的图：不然历史运行的界面会\n显示当前的参数、配着当时的结果（docs/MODELING_DESIGN.md D6）。",
+        "description": "单次运行详情、冻结图快照与节点列表契约。",
         "properties": {
           "auto_publish": {
             "default": false,
@@ -30054,7 +30086,7 @@
       },
       "RunStartIn": {
         "additionalProperties": false,
-        "description": "发起一次运行。",
+        "description": "发起流水线运行的请求契约。",
         "properties": {
           "auto_publish": {
             "default": false,
@@ -30081,7 +30113,7 @@
         "type": "object"
       },
       "RunSummaryOut": {
-        "description": "运行列表里的一条。",
+        "description": "运行列表项摘要契约。",
         "properties": {
           "auto_publish": {
             "default": false,
@@ -30289,7 +30321,7 @@
         "type": "object"
       },
       "RuntimeParamOut": {
-        "description": "一项运行参数的登记信息与当前状态。\n\n`value` 是**有效值**：有覆盖行就是覆盖值，没有就是环境变量给的默认值。\n`env_name` 给运维对着 .env 看——界面上改的和文件里写的是同一件事。\n\n⚠ `minimum` / `maximum` 随取值一起下发，不让界面自己写一份：两边各写一份\n时前端放行的值会被服务端 422 挡回来，而用户看不出自己错在哪。\n`tier` 是生效档位（instant / reconnect / restart），非即时档界面要如实说\n「保存了但还没生效」；`danger` 是危险方向（off / on / decrease），命中方向的\n改动界面要求二次确认。\n\n⚠ 三个闭合集合都按 `Literal` 声明，好让 `openapi.json` 带上 enum：写成裸\n`str` 时前端只能照着这段散文自己抄一份，而抄漏一个取值的表现是**运行期\n整包抛「未知的 X」**——`danger` 的 `on` 就这么漏过一次。",
+        "description": "单项运行参数的元数据与当前状态。",
         "properties": {
           "danger": {
             "anyOf": [
@@ -30496,7 +30528,7 @@
       },
       "RuntimeParamWriteIn": {
         "additionalProperties": false,
-        "description": "改一个分组里的若干项。没给的项不动。\n\n⚠ 值等于默认值时**删掉覆盖行**而不是存一行等值的：表里只存被改过的项，\n存等值行会让这一项从此不再跟随环境变量，而界面上看不出任何区别。",
+        "description": "分组运行参数的批量更新请求，未包含的参数保持不变。",
         "properties": {
           "values": {
             "additionalProperties": {
@@ -30693,7 +30725,7 @@
         "type": "object"
       },
       "SeriesOut": {
-        "description": "若干列的时间序列，按 ts 升序。\n\n⚠ `is_truncated` 与 `limit` 必须如实给：只给 `series` 的话，前端分不清\n「这段时间就这么多数据」与「数据太多被砍了」，用户看到的是一段看不出\n不完整的曲线（§6.2）。",
+        "description": "台账多列时间序列响应模型。",
         "properties": {
           "is_truncated": {
             "title": "Is Truncated",
@@ -30781,7 +30813,7 @@
       },
       "SetBindingIn": {
         "additionalProperties": false,
-        "description": "一个服务组合绑一个数字点位。",
+        "description": "定义单个服务组合与数字点位的绑定关系。",
         "properties": {
           "node_id": {
             "format": "uuid",
@@ -30803,7 +30835,7 @@
         "type": "object"
       },
       "SetBindingOut": {
-        "description": "一个组合绑定的对外形态。\n\n⚠ `is_serving` 为假表示模型改过服务组合、这条绑定落空了。绑定**留着不删**\n（改回去时还在），但必须在页面上说出来。",
+        "description": "表示单个组合点位绑定及其当前服务状态。",
         "properties": {
           "identifier": {
             "title": "Identifier",
@@ -30969,7 +31001,7 @@
       },
       "SourceCreateIn": {
         "additionalProperties": false,
-        "description": "新建一个数据源。",
+        "description": "新建数据源入参。",
         "properties": {
           "code": {
             "maxLength": 64,
@@ -31134,7 +31166,7 @@
         "type": "object"
       },
       "SourceOut": {
-        "description": "一个数据源。\n\n⚠ 没有凭据字段：口令只进 `credential_enc`，任何出参都不回它。\n`has_credential` 只说「配没配过」，够界面判断了。",
+        "description": "数据源配置与运行态出参，不含连接口令明文或密文。",
         "properties": {
           "code": {
             "title": "Code",
@@ -31257,7 +31289,7 @@
         "type": "object"
       },
       "SourceRangeOut": {
-        "description": "外部数据源里实际有数据的那一段。",
+        "description": "外部数据源可用观测时间范围模型。",
         "properties": {
           "end": {
             "format": "date-time",
@@ -31278,7 +31310,7 @@
         "type": "object"
       },
       "SourceRuntimeOut": {
-        "description": "一个数据源此刻的采集运行态：collector 写、平台只读。\n\n⚠ 与 `is_enabled` 不是一回事：前者是「配置说它该采」，这里是「它此刻真\n在采吗」。把两者显示成同一个状态灯，是现场最常见的一种误判。",
+        "description": "数据源当前采集运行态。",
         "properties": {
           "error_category": {
             "anyOf": [
@@ -31347,7 +31379,7 @@
       },
       "SourceUpdateIn": {
         "additionalProperties": false,
-        "description": "改数据源。缺省的字段不动。\n\n⚠ `code` 不在这里：编码是数据源的身份，改名等于换身份，历史会断成两段\n（docs/COLLECT_DESIGN.md §2）。要换名字就新建一个。",
+        "description": "更新数据源入参；缺省字段保持不变，编码不可修改。",
         "properties": {
           "credential": {
             "anyOf": [
@@ -31473,7 +31505,7 @@
         "type": "object"
       },
       "StartupBatchOut": {
-        "description": "一个抽取批次的摘要。`shard_done / shard_total` 就是进度。",
+        "description": "开机事件抽取批次摘要响应模型。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -31552,7 +31584,7 @@
         "type": "object"
       },
       "StartupBatchesOut": {
-        "description": "批次列表页要的全部东西，一次取回。\n\n⚠ `is_stale` 只在**有**当前批次且指纹对不上时为真：一个房间还没算过时\n它是假，页面显示的是「还没算过」而不是「该重算了」——两者要人做的事不同。\n`source_checks` 按机组解释数据范围，跳过范围读取时为 null。",
+        "description": "房间开机事件批次列表页聚合响应模型。",
         "properties": {
           "coverage": {
             "items": {
@@ -31623,7 +31655,7 @@
         "type": "object"
       },
       "StartupEpisodeOut": {
-        "description": "一次开机事件。\n\n⚠ 被人工排除的事件仍然出现在列表里，只是带上排除标记——页面把它置灰保留\n而不是让它消失，否则人会以为自己排掉的那条从数据里没了。",
+        "description": "单次开机事件对外响应模型。",
         "properties": {
           "compliance": {
             "items": {
@@ -31731,7 +31763,7 @@
       },
       "StartupExclusionIn": {
         "additionalProperties": false,
-        "description": "人工排除的入参。排除人取自调用者身份，不从请求体里读。",
+        "description": "人工排除开机事件的请求模型。",
         "properties": {
           "reason": {
             "maxLength": 500,
@@ -31747,7 +31779,7 @@
         "type": "object"
       },
       "StartupExclusionOut": {
-        "description": "一条人工排除。",
+        "description": "人工排除记录对外响应模型。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -31779,7 +31811,7 @@
       },
       "StartupRebuildIn": {
         "additionalProperties": false,
-        "description": "重算的入参：要抽哪一段。\n\n⚠ 两端都可省，空请求体 `{}` 表示**全部可用历史**。省掉的那一端按数据源里\n的实际范围算，不写死任何日期——今天的起点是 2023 年只是当下的事实，现场\n会继续产出数据，也可能补录更早的。",
+        "description": "触发开机事件批次重算的请求模型。",
         "properties": {
           "window_end": {
             "anyOf": [
@@ -31810,7 +31842,7 @@
         "type": "object"
       },
       "StartupRebuildOut": {
-        "description": "入队的结果。⚠ 它只说「排上了」，不说「算完了」。\n\n`window_start` / `window_end` 是**实际排进队列的那一段**：入参省掉的一端\n已经按数据源范围补齐，超出数据范围的部分已经裁掉。",
+        "description": "重算任务入队结果响应模型。",
         "properties": {
           "batch_id": {
             "format": "uuid",
@@ -31852,7 +31884,7 @@
         "type": "object"
       },
       "StartupSourceCheckOut": {
-        "description": "房间内一台空调的分钟数据绑定和可用观测范围。",
+        "description": "房间内单台空调数据源绑定与观测范围检查结果模型。",
         "properties": {
           "ac_unit_id": {
             "format": "uuid",
@@ -31896,7 +31928,7 @@
       },
       "SubtreeIn": {
         "additionalProperties": false,
-        "description": "收一棵子树：只认从哪个节点往下收。\n\n⚠ 不复用 `BrowseIn`：子树没有分页，收下 `limit` 与续页令牌又不用，客户端\n拿着令牌翻页会一直拿到同一批。",
+        "description": "子树浏览入参，指定起始父节点。",
         "properties": {
           "parent": {
             "anyOf": [
@@ -31916,7 +31948,7 @@
         "type": "object"
       },
       "SubtreeItemOut": {
-        "description": "子树里的一项，外加它挂在谁下面。\n\n⚠ `parent` 不能省：整棵子树是平铺回来的，客户端要靠它拼回层级。",
+        "description": "子树浏览条目，包含其所属父节点标识。",
         "properties": {
           "address": {
             "title": "Address",
@@ -31974,7 +32006,7 @@
         "type": "object"
       },
       "SubtreeOut": {
-        "description": "一次子树遍历的结果。\n\n⚠ 达到时间或节点预算时置 `is_truncated`，避免大子树形成无界响应。\n⚠ `is_truncated` 为真时**必须**在界面上说出来：不说的话用户会把\n「只收到一半」当成「这个通道就这么多点位」。",
+        "description": "子树浏览结果及截断状态。",
         "properties": {
           "is_truncated": {
             "title": "Is Truncated",
@@ -31998,7 +32030,7 @@
       },
       "TableCreateIn": {
         "additionalProperties": false,
-        "description": "新建一张台账。",
+        "description": "新建台账请求模型。",
         "properties": {
           "code": {
             "maxLength": 64,
@@ -32069,7 +32101,7 @@
         "type": "object"
       },
       "TableOut": {
-        "description": "台账详情：连列定义一起给，详情页一次请求就能画出表头。",
+        "description": "台账详情响应模型，包含完整列定义。",
         "properties": {
           "code": {
             "title": "Code",
@@ -32175,7 +32207,7 @@
         "type": "object"
       },
       "TableSummaryOut": {
-        "description": "列表页的台账条目：带列数，不带整份列定义。",
+        "description": "台账列表摘要响应模型，包含列数量而不含列明细。",
         "properties": {
           "code": {
             "title": "Code",
@@ -32274,7 +32306,7 @@
       },
       "TableUpdateIn": {
         "additionalProperties": false,
-        "description": "改台账。缺省的字段不动。\n\n⚠ `code` 不在这里：它是大屏绑定键 `ds:{code}:{列key}` 的前半段，改一次\n等于让每一处引用它的绑定悄悄失效。要换编码就新建一张。",
+        "description": "更新台账请求模型，未提供的字段保持不变。",
         "properties": {
           "collect_interval_ms": {
             "anyOf": [
@@ -32458,7 +32490,7 @@
       },
       "TemplateCreateIn": {
         "additionalProperties": false,
-        "description": "把一张大屏另存为模板。\n\n⚠ 只收源屏 id：包与缩略图都由服务端从源屏现取。让客户端喂包等于放行\n一份没经过导出侧校验的整屏结构。",
+        "description": "定义从现有大屏创建模板的请求参数。",
         "properties": {
           "category": {
             "anyOf": [
@@ -32506,7 +32538,7 @@
       },
       "TemplateInstantiateIn": {
         "additionalProperties": false,
-        "description": "把模板实例化成目标项目下的一张新大屏。缺省名是模板名。",
+        "description": "定义将模板实例化为新大屏的请求参数。",
         "properties": {
           "interaction_node_map": {
             "anyOf": [
@@ -32585,7 +32617,7 @@
         "type": "object"
       },
       "TemplateOut": {
-        "description": "模板详情。`payload` 与 `:export` 的产出同形，可原样导入。",
+        "description": "定义包含整屏文档的模板详情出参。",
         "properties": {
           "category": {
             "anyOf": [
@@ -32670,7 +32702,7 @@
         "type": "object"
       },
       "TemplateSummaryOut": {
-        "description": "模板墙上的一条。带缩略图，不带整包。",
+        "description": "定义模板列表项出参。",
         "properties": {
           "category": {
             "anyOf": [
@@ -32857,7 +32889,7 @@
       },
       "ThemeCreateIn": {
         "additionalProperties": false,
-        "description": "新建一套自定义主题。id 由服务端发，同项目内主题名不唯一。",
+        "description": "定义创建自定义主题的请求参数。",
         "properties": {
           "mode": {
             "enum": [
@@ -32887,7 +32919,7 @@
         "type": "object"
       },
       "ThemeOut": {
-        "description": "一套项目自定义主题。\n\n⚠ `tokens` 对服务端是**不透明**的：token 词表归前端的 `@dt/tokens`，\n服务端只负责原样存取。在这里把词表再声明一遍的代价是，前端每加一个\ntoken 都要跟一次后端发版，而后端对它一个字也用不上。",
+        "description": "定义项目自定义主题详情出参。",
         "properties": {
           "id": {
             "format": "uuid",
@@ -32923,7 +32955,7 @@
       },
       "ThemeUpdateIn": {
         "additionalProperties": false,
-        "description": "改一套自定义主题。缺省的字段表示本次不涉及。",
+        "description": "定义更新自定义主题的请求参数。",
         "properties": {
           "mode": {
             "anyOf": [
@@ -32970,7 +33002,7 @@
         "type": "object"
       },
       "ThumbnailOut": {
-        "description": "一张大屏的缩略图。",
+        "description": "定义大屏缩略图出参。",
         "properties": {
           "dashboard_id": {
             "format": "uuid",
@@ -32997,7 +33029,7 @@
       },
       "ThumbnailPutIn": {
         "additionalProperties": false,
-        "description": "整张替换缩略图。\n\n⚠ 这里**不**限上限长度：超限的口径是 413，而 pydantic 的 `max_length`\n回的是 422。体积闸因此在 service 层，见 `thumbnail_service`。",
+        "description": "定义替换大屏缩略图的请求参数。",
         "properties": {
           "data": {
             "minLength": 23,
@@ -33021,7 +33053,7 @@
         "type": "string"
       },
       "TransferIssue": {
-        "description": "预检中可定位的问题与待配置提示。",
+        "description": "导入预检中可定位的问题或待配置提示。",
         "properties": {
           "edge_id": {
             "default": "",
@@ -33055,7 +33087,7 @@
       },
       "TransferOperator": {
         "additionalProperties": false,
-        "description": "文档引用的算子契约版本。",
+        "description": "迁移文档引用的算子契约版本。",
         "properties": {
           "operator": {
             "maxLength": 64,
@@ -33079,7 +33111,7 @@
       },
       "TransferPipeline": {
         "additionalProperties": false,
-        "description": "可迁移的流水线定义。",
+        "description": "可迁移的流水线定义契约。",
         "properties": {
           "code": {
             "maxLength": 64,
@@ -33120,7 +33152,7 @@
         "type": "object"
       },
       "UnpublishedJumpTargetOut": {
-        "description": "发布者可查看的未公开目标。",
+        "description": "定义当前大屏引用的未公开跳转目标信息。",
         "properties": {
           "dashboard_id": {
             "format": "uuid",
@@ -33145,7 +33177,7 @@
         "type": "object"
       },
       "UnresolvedBindingOut": {
-        "description": "一条指向本部署不存在的点位的绑定。它照常入库，只是取不到数。",
+        "description": "定义导入时未解析到本部署点位的绑定信息。",
         "properties": {
           "field_key": {
             "title": "Field Key",
@@ -33181,7 +33213,7 @@
         "type": "object"
       },
       "UploadTicketOut": {
-        "description": "一次直传的表单凭证。\n\n⚠ `fields` 必须原样按序写进 multipart 表单，且**文件字段排在最后**：\nS3 的 POST 语义是「文件之后的字段一律忽略」，把签名排到文件后面，\n存储端读到的就是一份缺字段的表单，报出来的是含糊的 403。",
+        "description": "表示素材直传凭证的响应模型。",
         "properties": {
           "asset_id": {
             "format": "uuid",
@@ -33276,7 +33308,7 @@
         "type": "object"
       },
       "ValidationReportOut": {
-        "description": "一次自检的结果。`is_valid` 为假时 `issues` 列全部问题，不止第一条。",
+        "description": "定义大屏布局自检报告出参。",
         "properties": {
           "dashboard_id": {
             "format": "uuid",
@@ -33373,7 +33405,7 @@
       },
       "WorkshopCreateIn": {
         "additionalProperties": false,
-        "description": "建车间。",
+        "description": "创建车间的请求模型。",
         "properties": {
           "name": {
             "maxLength": 64,
@@ -33389,7 +33421,7 @@
         "type": "object"
       },
       "WorkshopOut": {
-        "description": "车间详情。两个计数用于列表页一眼看出规模，不必再逐个点进去。",
+        "description": "车间详情及房间与空调数量响应模型。",
         "properties": {
           "ac_unit_count": {
             "title": "Ac Unit Count",
@@ -33431,7 +33463,7 @@
         "type": "object"
       },
       "WorkshopRef": {
-        "description": "车间的引用形态：只给指认它所需的最少字段。",
+        "description": "车间精简引用模型。",
         "properties": {
           "id": {
             "format": "uuid",
@@ -33452,7 +33484,7 @@
       },
       "WorkshopUpdateIn": {
         "additionalProperties": false,
-        "description": "改车间。缺省的字段表示本次不涉及。",
+        "description": "更新车间的请求模型。",
         "properties": {
           "name": {
             "anyOf": [
@@ -33528,7 +33560,7 @@
   "paths": {
     "/api/v1/platform/ac-datasets": {
       "get": {
-        "description": "可看的数据集与它们的指标。加数据集时前端不用改。\n\nArgs: _viewer。",
+        "description": "查询可用数据集目录及其指标定义。\n\nArgs: _viewer。",
         "operationId": "list_datasets_api_v1_platform_ac_datasets_get",
         "responses": {
           "200": {
@@ -33550,7 +33582,7 @@
     },
     "/api/v1/platform/ac-datasets/{dataset}/source-objects": {
       "get": {
-        "description": "外库里列形状符合该数据集的对象。要 `ac:manage`——它暴露外库的结构。\n\nArgs: dataset, reader, _manager。",
+        "description": "查询符合指定数据集结构的可绑定外部数据源对象。\n\nArgs: dataset, reader, _manager。",
         "operationId": "list_source_objects_api_v1_platform_ac_datasets__dataset__source_objects_get",
         "parameters": [
           {
@@ -33593,7 +33625,7 @@
     },
     "/api/v1/platform/ac-models": {
       "get": {
-        "description": "全部模型（可按房间过滤），带过期提示位。\n\nArgs: session, _viewer, room_id。",
+        "description": "查询模型列表（可按房间过滤），包含过期状态。\n\nArgs: session, timezone, _viewer, room_id。",
         "operationId": "list_ac_models_api_v1_platform_ac_models_get",
         "parameters": [
           {
@@ -33642,7 +33674,7 @@
         ]
       },
       "post": {
-        "description": "创建房间配置或排队训练。Args: payload, response, deps, inference。",
+        "description": "创建房间预测配置或登记首次训练任务。Args: payload, response, deps。",
         "operationId": "create_ac_model_api_v1_platform_ac_models_post",
         "parameters": [
           {
@@ -33719,7 +33751,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}": {
       "delete": {
-        "description": "删除模型与它的工件、折外预测。没有也返回 204——DELETE 必须幂等。\n\nArgs: model_id, session, _manager。",
+        "description": "幂等删除指定模型及其关联预测记录。\n\nArgs: model_id, session, _manager。",
         "operationId": "delete_ac_model_api_v1_platform_ac_models__model_id__delete",
         "parameters": [
           {
@@ -33754,7 +33786,7 @@
         ]
       },
       "get": {
-        "description": "一个模型的完整形态：配置、评估、出处与过期提示。\n\nArgs: model_id, session, _viewer。",
+        "description": "查询单个模型的配置、评估结果与过期状态。\n\nArgs: model_id, session, timezone, _viewer。",
         "operationId": "get_ac_model_api_v1_platform_ac_models__model_id__get",
         "parameters": [
           {
@@ -33796,7 +33828,7 @@
         ]
       },
       "patch": {
-        "description": "改配置。⚠ 改服务组合就地重汇总评估，不触发重训。\n\nArgs: model_id, payload, session, _manager。",
+        "description": "更新模型的名称、描述或服务组合配置。\n\nArgs: model_id, payload, session, timezone, _manager。",
         "operationId": "patch_ac_model_api_v1_platform_ac_models__model_id__patch",
         "parameters": [
           {
@@ -33850,7 +33882,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}/predictions": {
       "get": {
-        "description": "历史每一条可用事件的折外预测与实际，最新的在前，可按组合过滤。\n\n页码分页：折外预测是训练时整体替换的有界快照（api-contract §5.1 的\n「有限集合」），不是追加型时序流。\nArgs: model_id, session, params, _viewer, running_set。",
+        "description": "分页查询模型历史事件的预测与实际对比记录。\n\nArgs: model_id, session, params, _viewer, running_set。",
         "operationId": "list_ac_model_predictions_api_v1_platform_ac_models__model_id__predictions_get",
         "parameters": [
           {
@@ -33934,7 +33966,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}/publication": {
       "delete": {
-        "description": "解绑。没配过也算成功——DELETE 必须幂等。\n\n⚠ 只删配置，**不动点位上此刻的值**：现场读到的还是最后一次写进去的那个数。\n\nArgs: model_id, session, _manager。",
+        "description": "幂等解绑模型的预测下发配置。\n\nArgs: model_id, session, _manager。",
         "operationId": "delete_publication_api_v1_platform_ac_models__model_id__publication_delete",
         "parameters": [
           {
@@ -33969,7 +34001,7 @@
         ]
       },
       "get": {
-        "description": "这个模型往哪台实例、哪些点位下发，以及上一拍的去向。\n\nArgs: model_id, session, _viewer。",
+        "description": "查询模型的预测下发配置及最近下发状态。\n\nArgs: model_id, session, _viewer。",
         "operationId": "read_publication_api_v1_platform_ac_models__model_id__publication_get",
         "parameters": [
           {
@@ -34011,7 +34043,7 @@
         ]
       },
       "put": {
-        "description": "整份保存。保存前会问一遍 opcua-server：节点还在不在、类型对不对。\n\nArgs: model_id, payload, sessions, nodes, _manager。",
+        "description": "整份保存模型的预测下发配置并校验目标点位。\n\nArgs: model_id, payload, sessions, nodes, _manager。",
         "operationId": "put_publication_api_v1_platform_ac_models__model_id__publication_put",
         "parameters": [
           {
@@ -34065,7 +34097,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}/publication:publish": {
       "post": {
-        "description": "幂等下发当前预测，与定时任务共用写值路径。\nArgs: model_id, sessions, reader, nodes, deps。",
+        "description": "幂等触发一次当前预测结果下发。\n\nArgs: model_id, sessions, reader, nodes, deps。",
         "operationId": "publish_now_api_v1_platform_ac_models__model_id__publication_publish_post",
         "parameters": [
           {
@@ -34125,6 +34157,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}/training-schedule": {
       "get": {
+        "description": "查询空调模型的自学习周期配置与最近结果。\n\nArgs: model_id, session, _viewer。",
         "operationId": "get_training_schedule_api_v1_platform_ac_models__model_id__training_schedule_get",
         "parameters": [
           {
@@ -34166,6 +34199,7 @@
         ]
       },
       "put": {
+        "description": "保存空调模型的自学习周期配置。\n\nArgs: model_id, payload, session, manager。",
         "operationId": "put_training_schedule_api_v1_platform_ac_models__model_id__training_schedule_put",
         "parameters": [
           {
@@ -34219,6 +34253,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}/workflow-bindings": {
       "get": {
+        "description": "查询空调模型的预测工作流绑定列表。\n\nArgs: model_id, session, viewer, timezone。",
         "operationId": "get_workflow_bindings_api_v1_platform_ac_models__model_id__workflow_bindings_get",
         "parameters": [
           {
@@ -34260,6 +34295,7 @@
         ]
       },
       "put": {
+        "description": "保存空调模型的预测工作流绑定配置。\n\nArgs: model_id, payload, session, manager, timezone。",
         "operationId": "put_workflow_bindings_api_v1_platform_ac_models__model_id__workflow_bindings_put",
         "parameters": [
           {
@@ -34313,6 +34349,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}/workflow-candidates": {
       "get": {
+        "description": "查询空调模型可用的预测工作流候选版本。\n\nArgs: model_id, session, _viewer, timezone。",
         "operationId": "get_workflow_candidates_api_v1_platform_ac_models__model_id__workflow_candidates_get",
         "parameters": [
           {
@@ -34356,6 +34393,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}:adopt-version": {
       "post": {
+        "description": "在现有房间配置中采用指定的已训练工作流版本。\n\nArgs: model_id, payload, deps。",
         "operationId": "adopt_ac_version_api_v1_platform_ac_models__model_id__adopt_version_post",
         "parameters": [
           {
@@ -34425,7 +34463,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}:predict": {
       "post": {
-        "description": "纯计算的 what-if，不训练也不碰外库。读权限即可试算。\n\nArgs: model_id, payload, sessions, timezone, inference。",
+        "description": "根据给定开机条件试算三分位达标时长。\n\nArgs: model_id, payload, sessions, timezone, inference。",
         "operationId": "predict_with_ac_model_api_v1_platform_ac_models__model_id__predict_post",
         "parameters": [
           {
@@ -34479,6 +34517,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}:predict-shutdown-loss": {
       "post": {
+        "description": "预测房间全停后到首次失标的提前关机时长。\n\nArgs: model_id, payload, sessions, reader, inference。",
         "operationId": "predict_shutdown_loss_api_v1_platform_ac_models__model_id__predict_shutdown_loss_post",
         "parameters": [
           {
@@ -34532,7 +34571,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}:recommend": {
       "post": {
-        "description": "同一起始条件下每个服务组合各出一份预测，排好序。读权限即可。\n\nArgs: model_id, payload, sessions, timezone, inference。",
+        "description": "对比各服务组合在给定条件下的达标预测并排序推荐。\n\nArgs: model_id, payload, sessions, timezone, inference。",
         "operationId": "recommend_with_ac_model_api_v1_platform_ac_models__model_id__recommend_post",
         "parameters": [
           {
@@ -34586,7 +34625,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}:retrain": {
       "post": {
-        "description": "按当前配置与当前批次重训，立刻返回。带幂等键的重试拿回首次结果。\n\nArgs: model_id, deps, payload。",
+        "description": "按当前配置发起幂等的模型重训排队。\n\nArgs: model_id, deps, payload。",
         "operationId": "retrain_ac_model_api_v1_platform_ac_models__model_id__retrain_post",
         "parameters": [
           {
@@ -34663,6 +34702,7 @@
     },
     "/api/v1/platform/ac-runtime-params": {
       "get": {
+        "description": "读取业务模块运行参数。Args: session, settings, _viewer, section。",
         "operationId": "read_api_v1_platform_ac_runtime_params_get",
         "parameters": [
           {
@@ -34712,6 +34752,7 @@
     },
     "/api/v1/platform/ac-runtime-params/{section}": {
       "put": {
+        "description": "更新业务模块运行参数。\n\nArgs: section, payload, session, settings, writer。",
         "operationId": "write_api_v1_platform_ac_runtime_params__section__put",
         "parameters": [
           {
@@ -34764,6 +34805,7 @@
     },
     "/api/v1/platform/ac-runtime-params/{section}:reset": {
       "post": {
+        "description": "恢复业务模块运行参数默认值。\n\nArgs: section, session, settings, writer。",
         "operationId": "reset_api_v1_platform_ac_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -35101,7 +35143,7 @@
     },
     "/api/v1/platform/ac-units/{ac_unit_id}/compliance-policies": {
       "get": {
-        "description": "读一台空调的两季达标配置，连同此刻生效的季节。\n\nArgs: ac_unit_id, session, timezone, _viewer。",
+        "description": "查询空调的两季达标配置及当前生效季节。\n\nArgs: ac_unit_id, session, timezone, _viewer。",
         "operationId": "get_compliance_policy_api_v1_platform_ac_units__ac_unit_id__compliance_policies_get",
         "parameters": [
           {
@@ -35143,7 +35185,7 @@
         ]
       },
       "put": {
-        "description": "一个事务里保存冬季日期与两套达标范围。\n\n⚠ 启用冬季之后，旧的 `PUT /metric-limits` 会被拒绝。\n\nArgs: ac_unit_id, payload, session, timezone, _manager。",
+        "description": "保存空调的冬季日期及两季指标达标范围。\n\nArgs: ac_unit_id, payload, session, timezone, _manager。",
         "operationId": "put_compliance_policy_api_v1_platform_ac_units__ac_unit_id__compliance_policies_put",
         "parameters": [
           {
@@ -35197,7 +35239,7 @@
     },
     "/api/v1/platform/ac-units/{ac_unit_id}/data-bindings": {
       "get": {
-        "description": "一台空调绑了哪些数据源。\n\nArgs: ac_unit_id, session, _viewer。",
+        "description": "查询指定空调已配置的数据源绑定列表。\n\nArgs: ac_unit_id, session, _viewer。",
         "operationId": "list_bindings_api_v1_platform_ac_units__ac_unit_id__data_bindings_get",
         "parameters": [
           {
@@ -35241,7 +35283,7 @@
     },
     "/api/v1/platform/ac-units/{ac_unit_id}/data-bindings/{dataset}": {
       "delete": {
-        "description": "解除绑定。没绑过也返回 204——DELETE 必须幂等。\n\nArgs: ac_unit_id, dataset, session, _manager。",
+        "description": "幂等解除空调指定数据集的数据源绑定。\n\nArgs: ac_unit_id, dataset, session, _manager。",
         "operationId": "delete_binding_api_v1_platform_ac_units__ac_unit_id__data_bindings__dataset__delete",
         "parameters": [
           {
@@ -35285,7 +35327,7 @@
         ]
       },
       "put": {
-        "description": "把这台空调的这个数据集指向外部库里的一个对象。\n\nArgs: ac_unit_id, dataset, payload, sessions, reader, _manager。",
+        "description": "设置或覆盖空调指定数据集的数据源绑定。\n\nArgs: ac_unit_id, dataset, payload, sessions, reader, _manager。",
         "operationId": "put_binding_api_v1_platform_ac_units__ac_unit_id__data_bindings__dataset__put",
         "parameters": [
           {
@@ -35348,7 +35390,7 @@
     },
     "/api/v1/platform/ac-units/{ac_unit_id}/metric-limits": {
       "get": {
-        "description": "一台空调各指标的上下限。\n\nArgs: ac_unit_id, session, _viewer。",
+        "description": "查询指定空调各指标的达标上下限配置。\n\nArgs: ac_unit_id, session, _viewer。",
         "operationId": "list_metric_limits_api_v1_platform_ac_units__ac_unit_id__metric_limits_get",
         "parameters": [
           {
@@ -35390,7 +35432,7 @@
         ]
       },
       "put": {
-        "description": "覆盖式设置达标范围。请求里没出现的指标视为清除。\n\nArgs: ac_unit_id, payload, session, _manager。",
+        "description": "覆盖式设置空调各指标的达标上下限配置。\n\nArgs: ac_unit_id, payload, session, _manager。",
         "operationId": "put_metric_limits_api_v1_platform_ac_units__ac_unit_id__metric_limits_put",
         "parameters": [
           {
@@ -35444,7 +35486,7 @@
     },
     "/api/v1/platform/ac-units/{ac_unit_id}/raw-samples": {
       "get": {
-        "description": "区间内的逐行原始数据，游标翻页。\n\nArgs: ac_unit_id, sessions, reader, window, cursor, _viewer。",
+        "description": "按时间窗口游标分页查询空调原始数据明细。\n\nArgs: ac_unit_id, sessions, reader, window, cursor, _viewer。",
         "operationId": "list_raw_samples_api_v1_platform_ac_units__ac_unit_id__raw_samples_get",
         "parameters": [
           {
@@ -35536,7 +35578,7 @@
     },
     "/api/v1/platform/ac-units/{ac_unit_id}/raw-series": {
       "get": {
-        "description": "按分钟桶聚合的折线图数据，桶宽在响应里回显。\n\nArgs: ac_unit_id, sessions, reader, window, options, _viewer。",
+        "description": "按时间窗口查询空调原始数据的聚合时序。\n\nArgs: ac_unit_id, sessions, reader, window, options, _viewer。",
         "operationId": "list_raw_series_api_v1_platform_ac_units__ac_unit_id__raw_series_get",
         "parameters": [
           {
@@ -35776,7 +35818,7 @@
     },
     "/api/v1/platform/assets/{asset_id}": {
       "delete": {
-        "description": "删素材：先删字节再删行。删不存在的素材同样是 204。\n\nArgs: session, store, actor, asset_id。",
+        "description": "删除指定素材及其存储对象，不存在时同样返回 204。\n\nArgs: session, store, actor, asset_id。",
         "operationId": "remove_one_api_v1_platform_assets__asset_id__delete",
         "parameters": [
           {
@@ -35853,7 +35895,7 @@
         ]
       },
       "patch": {
-        "description": "改显示名。字节与对象键都不动，故引用它的大屏无感。\n\nArgs: session, actor, asset_id, body。",
+        "description": "修改素材显示名称，不改变关联字节与对象键。\n\nArgs: session, actor, asset_id, body。",
         "operationId": "rename_one_api_v1_platform_assets__asset_id__patch",
         "parameters": [
           {
@@ -36164,7 +36206,7 @@
     },
     "/api/v1/platform/assets/{asset_id}/effects/{effect_id}/definition": {
       "get": {
-        "description": "读取单份模型特效完整定义 JSON，供可视化编辑器加载。",
+        "description": "读取单份模型特效完整定义 JSON，供可视化编辑器加载。\n\nArgs: session, store, _viewer, asset_id, effect_id。",
         "operationId": "get_effect_definition_api_v1_platform_assets__asset_id__effects__effect_id__definition_get",
         "parameters": [
           {
@@ -36218,7 +36260,7 @@
     },
     "/api/v1/platform/assets/{asset_id}:finalize": {
       "post": {
-        "description": "把字节搬进正式前缀并落行。重复调用返回同一个素材。\n\n模型类素材落行的同时排一次压缩，任务在**事务提交之后**才投。\nArgs: session, store, actor, dispatcher, asset_id, body。",
+        "description": "确认直传完成并保存素材记录，模型类素材同时触发压缩排队。\n\nArgs: session, store, actor, dispatcher, asset_id, body。",
         "operationId": "finalize_api_v1_platform_assets__asset_id__finalize_post",
         "parameters": [
           {
@@ -36326,7 +36368,7 @@
     },
     "/api/v1/platform/assets/{asset_id}:recompress": {
       "post": {
-        "description": "把这个模型的各档打回待压缩并重新排队。\n\n⚠ 这是**唯一的重试入口**：worker 压不动时不自动重试（一个压不动的模型\n重试一万次也压不动，而自动重试会把 worker 占满），由人在界面上按这一下。\nArgs: session, actor, dispatcher, asset_id。",
+        "description": "将模型各压缩档重置为待压缩状态并重新入队。\n\nArgs: session, actor, dispatcher, asset_id。",
         "operationId": "recompress_api_v1_platform_assets__asset_id__recompress_post",
         "parameters": [
           {
@@ -36424,7 +36466,7 @@
     },
     "/api/v1/platform/assets:presign-upload": {
       "post": {
-        "description": "铸一个素材 id 并签一张把键、类型与大小都钉死的直传表单。\n\n⚠ 本步**不落行**：没传成的素材不会在库里留下半条记录。\nArgs: store, actor, body。",
+        "description": "铸造素材标识并签发直传表单凭证，不落库记录。\n\nArgs: store, actor, body。",
         "operationId": "presign_api_v1_platform_assets_presign_upload_post",
         "requestBody": {
           "content": {
@@ -36466,6 +36508,7 @@
     },
     "/api/v1/platform/collect-live-runtime-params": {
       "get": {
+        "description": "读取业务模块运行参数。Args: session, settings, _viewer, section。",
         "operationId": "read_api_v1_platform_collect_live_runtime_params_get",
         "parameters": [
           {
@@ -36515,6 +36558,7 @@
     },
     "/api/v1/platform/collect-live-runtime-params/{section}": {
       "put": {
+        "description": "更新业务模块运行参数。\n\nArgs: section, payload, session, settings, writer。",
         "operationId": "write_api_v1_platform_collect_live_runtime_params__section__put",
         "parameters": [
           {
@@ -36567,6 +36611,7 @@
     },
     "/api/v1/platform/collect-live-runtime-params/{section}:reset": {
       "post": {
+        "description": "恢复业务模块运行参数默认值。\n\nArgs: section, session, settings, writer。",
         "operationId": "reset_api_v1_platform_collect_live_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -36696,7 +36741,7 @@
     },
     "/api/v1/platform/collect-points": {
       "get": {
-        "description": "按名字、编码和全量运行状态筛选后分页列出点位。\n\nArgs: session, page, _viewer, context, filters。",
+        "description": "按筛选条件分页列出点位。\n\nArgs: session, page, _viewer, context, filters。",
         "operationId": "list_points_api_v1_platform_collect_points_get",
         "parameters": [
           {
@@ -36820,7 +36865,7 @@
         ]
       },
       "post": {
-        "description": "批量建点，保存前先让现场校验寻址串。支持 `Idempotency-Key`。\n\nArgs: payload, session, response, write。",
+        "description": "批量创建点位并支持幂等键。\n\nArgs: payload, session, response, write。",
         "operationId": "create_points_api_v1_platform_collect_points_post",
         "parameters": [
           {
@@ -36880,7 +36925,7 @@
     },
     "/api/v1/platform/collect-points/{point_id}": {
       "delete": {
-        "description": "删点位。有大屏或台账列引用就 409；`force` 跳过引用检查。\n\nArgs: point_id, session, write, is_forced。",
+        "description": "删除指定点位，可强制跳过引用检查。\n\nArgs: point_id, session, write, is_forced。",
         "operationId": "delete_point_api_v1_platform_collect_points__point_id__delete",
         "parameters": [
           {
@@ -36941,7 +36986,7 @@
         ]
       },
       "patch": {
-        "description": "改点位。改了寻址串就重新校验一次。\n\nArgs: point_id, payload, session, write。",
+        "description": "更新指定点位配置。\n\nArgs: point_id, payload, session, write。",
         "operationId": "update_point_api_v1_platform_collect_points__point_id__patch",
         "parameters": [
           {
@@ -37011,7 +37056,7 @@
     },
     "/api/v1/platform/collect-points/{point_id}:write": {
       "post": {
-        "description": "向现场下发一个写值。幂等键**必填**，超时按不可重试处理。\n\nArgs: point_id, payload, session, write。",
+        "description": "向现场下发写值，要求携带幂等键。\n\nArgs: point_id, payload, session, write。",
         "operationId": "write_point_api_v1_platform_collect_points__point_id__write_post",
         "parameters": [
           {
@@ -37081,7 +37126,7 @@
     },
     "/api/v1/platform/collect-points:batch-delete": {
       "post": {
-        "description": "批量删点。整批全删或全不删；被绑着就 409 并点名，`is_forced` 跳守卫。\n\nArgs: payload, session, write。",
+        "description": "批量删除点位，可强制跳过引用检查。\n\nArgs: payload, session, write。",
         "operationId": "batch_delete_points_api_v1_platform_collect_points_batch_delete_post",
         "parameters": [
           {
@@ -37134,7 +37179,7 @@
     },
     "/api/v1/platform/collect-points:import": {
       "post": {
-        "description": "按编码导入，空白保留。Args: payload, session, write。",
+        "description": "按编码批量导入并更新点位。Args: payload, session, write。",
         "operationId": "import_points_api_v1_platform_collect_points_import_post",
         "parameters": [
           {
@@ -37194,7 +37239,7 @@
     },
     "/api/v1/platform/collect-runtime-params": {
       "get": {
-        "description": "列出采集与归档两组运行参数。给了 `section` 就只回那一组。\n\nArgs: session, settings, _viewer, section。",
+        "description": "列出采集与归档运行参数，可按分组筛选。\n\nArgs: session, settings, _viewer, section。",
         "operationId": "list_collect_runtime_params_api_v1_platform_collect_runtime_params_get",
         "parameters": [
           {
@@ -37244,7 +37289,7 @@
     },
     "/api/v1/platform/collect-runtime-params/{section}": {
       "put": {
-        "description": "改一个分组里的若干项，改完通知采集计划变更。\n\nArgs: section, payload, session, settings, write。",
+        "description": "更新指定分组的运行参数。\n\nArgs: section, payload, session, settings, write。",
         "operationId": "replace_collect_runtime_params_api_v1_platform_collect_runtime_params__section__put",
         "parameters": [
           {
@@ -37313,7 +37358,7 @@
     },
     "/api/v1/platform/collect-runtime-params/{section}:reset": {
       "post": {
-        "description": "删掉该分组的覆盖行，此后重新跟随采集器的环境变量。\n\nArgs: section, session, settings, write。",
+        "description": "将指定分组的运行参数恢复为默认值。\n\nArgs: section, session, settings, write。",
         "operationId": "reset_collect_runtime_params_api_v1_platform_collect_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -37372,7 +37417,7 @@
     },
     "/api/v1/platform/collect-sources": {
       "get": {
-        "description": "分页列出数据源，每行带上采集运行态。\n\nArgs: session, context, page, _viewer, filters。",
+        "description": "分页列出数据源及运行态。\n\nArgs: session, context, page, _viewer, filters。",
         "operationId": "list_sources_api_v1_platform_collect_sources_get",
         "parameters": [
           {
@@ -37476,7 +37521,7 @@
         ]
       },
       "post": {
-        "description": "建数据源。支持 `Idempotency-Key`。\n\nArgs: payload, session, context, response, write。",
+        "description": "创建数据源并支持幂等键。\n\nArgs: payload, session, context, response, write。",
         "operationId": "create_source_api_v1_platform_collect_sources_post",
         "parameters": [
           {
@@ -37536,7 +37581,7 @@
     },
     "/api/v1/platform/collect-sources/{source_id}": {
       "delete": {
-        "description": "删数据源。下面还有点位时先删点位；`force` 连点位一起删。\n\nArgs: source_id, session, write, is_forced。",
+        "description": "删除数据源，可连同下属点位一并删除。\n\nArgs: source_id, session, write, is_forced。",
         "operationId": "delete_source_api_v1_platform_collect_sources__source_id__delete",
         "parameters": [
           {
@@ -37597,7 +37642,7 @@
         ]
       },
       "get": {
-        "description": "数据源详情，带采集运行态。\n\nArgs: source_id, session, context, _viewer。",
+        "description": "获取数据源详情及运行态。\n\nArgs: source_id, session, context, _viewer。",
         "operationId": "read_source_api_v1_platform_collect_sources__source_id__get",
         "parameters": [
           {
@@ -37639,7 +37684,7 @@
         ]
       },
       "patch": {
-        "description": "改数据源。\n\nArgs: source_id, payload, session, context, write。",
+        "description": "更新指定数据源配置。\n\nArgs: source_id, payload, session, context, write。",
         "operationId": "update_source_api_v1_platform_collect_sources__source_id__patch",
         "parameters": [
           {
@@ -37709,7 +37754,7 @@
     },
     "/api/v1/platform/collect-sources/{source_id}:browse": {
       "post": {
-        "description": "浏览地址空间。**平台侧不建连接**，由持有会话的采集进程执行。\n\nArgs: source_id, payload, session, write。",
+        "description": "浏览数据源地址空间。\n\nArgs: source_id, payload, session, write。",
         "operationId": "browse_source_api_v1_platform_collect_sources__source_id__browse_post",
         "parameters": [
           {
@@ -37779,7 +37824,7 @@
     },
     "/api/v1/platform/collect-sources/{source_id}:browse-subtree": {
       "post": {
-        "description": "勾一个上层节点时用：把它下面的整棵子树一次收齐。\n\n⚠ 递归在**持有会话的采集进程**里做，不由客户端逐层拉：逐层拉一个几百\n节点的通道就是几百个串行请求，每一个都要过一遍边缘、总线与设备。\n⚠ 受时间与节点预算约束；没走完时 `is_truncated`\n为真——界面必须说出来。\nArgs: source_id, payload, session, write。",
+        "description": "一次获取指定节点下的整棵子树。\n\nArgs: source_id, payload, session, write。",
         "operationId": "browse_subtree_api_v1_platform_collect_sources__source_id__browse_subtree_post",
         "parameters": [
           {
@@ -37849,7 +37894,7 @@
     },
     "/api/v1/platform/collect-sources/{source_id}:test": {
       "post": {
-        "description": "走命令总线问采集侧能不能连上。不可达也是 200 + 结论。\n\nArgs: source_id, session, write。",
+        "description": "探测数据源连通性并返回结果。\n\nArgs: source_id, session, write。",
         "operationId": "test_source_api_v1_platform_collect_sources__source_id__test_post",
         "parameters": [
           {
@@ -37909,7 +37954,7 @@
     },
     "/api/v1/platform/collect-sources:create-client-certificate": {
       "post": {
-        "description": "无身份时显式创建，必须携带 Idempotency-Key。Args: response, context。",
+        "description": "无客户端身份时创建证书，需幂等键。Args: response, context。",
         "operationId": "create_client_certificate_api_v1_platform_collect_sources_create_client_certificate_post",
         "parameters": [
           {
@@ -37968,7 +38013,7 @@
     },
     "/api/v1/platform/collect-sources:discover-certificate": {
       "post": {
-        "description": "读取供操作员核验的证书。Args: payload, write。",
+        "description": "读取 OPC UA 端点公开证书供核验。Args: payload, write。",
         "operationId": "discover_certificate_api_v1_platform_collect_sources_discover_certificate_post",
         "parameters": [
           {
@@ -38027,7 +38072,7 @@
     },
     "/api/v1/platform/collect-sources:read-client-certificate": {
       "post": {
-        "description": "只读，未生成时 data 为 null。Args: response, context。",
+        "description": "只读获取采集器客户端公钥证书。Args: response, context。",
         "operationId": "get_client_certificate_api_v1_platform_collect_sources_read_client_certificate_post",
         "parameters": [
           {
@@ -38083,7 +38128,7 @@
     },
     "/api/v1/platform/collect-sources:replace-client-certificate": {
       "post": {
-        "description": "确认当前指纹后更换，必须携带 Idempotency-Key。\n\nArgs: payload, response, context。",
+        "description": "确认当前指纹后更换客户端证书，需幂等键。\n\nArgs: payload, response, context。",
         "operationId": "replace_client_certificate_api_v1_platform_collect_sources_replace_client_certificate_post",
         "parameters": [
           {
@@ -38152,7 +38197,7 @@
     },
     "/api/v1/platform/dashboard-bindings": {
       "get": {
-        "description": "一个节点的全部绑定。集合有界（槽位由模块清单定死），故不分页。\n\nArgs: node_id, session, _viewer。",
+        "description": "列出指定节点的全部绑定关系（不分页）。\n\nArgs: node_id, session, _viewer。",
         "operationId": "list_bindings_api_v1_platform_dashboard_bindings_get",
         "parameters": [
           {
@@ -38196,7 +38241,7 @@
     },
     "/api/v1/platform/dashboard-bindings/{binding_id}": {
       "delete": {
-        "description": "删绑定。\n\nArgs: binding_id, session, write。",
+        "description": "删除指定的节点绑定关系。\n\nArgs: binding_id, session, write。",
         "operationId": "delete_binding_api_v1_platform_dashboard_bindings__binding_id__delete",
         "parameters": [
           {
@@ -38247,7 +38292,7 @@
         ]
       },
       "patch": {
-        "description": "改绑定。换槽要删了重建。\n\nArgs: binding_id, payload, session, write。",
+        "description": "更新指定绑定关系的配置（不支持更换槽位）。\n\nArgs: binding_id, payload, session, write。",
         "operationId": "update_binding_api_v1_platform_dashboard_bindings__binding_id__patch",
         "parameters": [
           {
@@ -38317,7 +38362,7 @@
     },
     "/api/v1/platform/dashboard-nodes": {
       "get": {
-        "description": "一张大屏的节点，可按 module_type 或 client_key 过滤。\n\nArgs: dashboard_id, session, _viewer, module_type, client_key。",
+        "description": "列出指定大屏下的节点，可按模块类型或客户端键过滤。\n\nArgs: dashboard_id, session, _viewer, module_type, client_key。",
         "operationId": "list_nodes_api_v1_platform_dashboard_nodes_get",
         "parameters": [
           {
@@ -38393,7 +38438,7 @@
     },
     "/api/v1/platform/dashboard-nodes/{node_id}": {
       "delete": {
-        "description": "删节点，连它的子树。\n\nArgs: node_id, session, _write。",
+        "description": "删除指定画布节点及其子树。\n\nArgs: node_id, session, _write。",
         "operationId": "delete_node_api_v1_platform_dashboard_nodes__node_id__delete",
         "parameters": [
           {
@@ -38444,7 +38489,7 @@
         ]
       },
       "get": {
-        "description": "节点详情，连绑定一起给。\n\nArgs: node_id, session, _viewer。",
+        "description": "获取指定画布节点及其绑定详情。\n\nArgs: node_id, session, _viewer。",
         "operationId": "read_node_api_v1_platform_dashboard_nodes__node_id__get",
         "parameters": [
           {
@@ -38486,7 +38531,7 @@
         ]
       },
       "patch": {
-        "description": "改节点。id 不变。\n\nArgs: node_id, payload, session, write。",
+        "description": "更新指定画布节点的属性或配置，保持节点标识不变。\n\nArgs: node_id, payload, session, write。",
         "operationId": "update_node_api_v1_platform_dashboard_nodes__node_id__patch",
         "parameters": [
           {
@@ -38556,7 +38601,7 @@
     },
     "/api/v1/platform/dashboard-nodes/{node_id}/bindings": {
       "post": {
-        "description": "建绑定。支持 `Idempotency-Key`。\n\nArgs: node_id, payload, session, response, write。",
+        "description": "创建节点绑定，支持 `Idempotency-Key` 幂等控制。\n\nArgs: node_id, payload, session, response, write。",
         "operationId": "create_binding_api_v1_platform_dashboard_nodes__node_id__bindings_post",
         "parameters": [
           {
@@ -38626,7 +38671,7 @@
     },
     "/api/v1/platform/dashboard-projects": {
       "get": {
-        "description": "分页列出项目。\n\nArgs: session, page, _viewer, q, sort。",
+        "description": "分页列出大屏项目。\n\nArgs: session, page, _viewer, q, sort。",
         "operationId": "list_projects_api_v1_platform_dashboard_projects_get",
         "parameters": [
           {
@@ -38714,7 +38759,7 @@
         ]
       },
       "post": {
-        "description": "建项目。支持 `Idempotency-Key`。\n\nArgs: payload, session, response, write。",
+        "description": "创建大屏项目，支持 `Idempotency-Key` 幂等控制。\n\nArgs: payload, session, response, write。",
         "operationId": "create_project_api_v1_platform_dashboard_projects_post",
         "parameters": [
           {
@@ -38774,7 +38819,7 @@
     },
     "/api/v1/platform/dashboard-projects/{project_id}": {
       "delete": {
-        "description": "删项目。下面还有大屏时先删大屏。\n\nArgs: project_id, session, _write。",
+        "description": "删除指定大屏项目（存在子大屏时拒绝删除）。\n\nArgs: project_id, session, _write。",
         "operationId": "delete_project_api_v1_platform_dashboard_projects__project_id__delete",
         "parameters": [
           {
@@ -38825,7 +38870,7 @@
         ]
       },
       "get": {
-        "description": "项目详情。\n\nArgs: project_id, session, _viewer。",
+        "description": "获取指定大屏项目详情。\n\nArgs: project_id, session, _viewer。",
         "operationId": "read_project_api_v1_platform_dashboard_projects__project_id__get",
         "parameters": [
           {
@@ -38867,7 +38912,7 @@
         ]
       },
       "patch": {
-        "description": "改项目。\n\nArgs: project_id, payload, session, _write。",
+        "description": "更新指定大屏项目信息。\n\nArgs: project_id, payload, session, _write。",
         "operationId": "update_project_api_v1_platform_dashboard_projects__project_id__patch",
         "parameters": [
           {
@@ -38937,7 +38982,7 @@
     },
     "/api/v1/platform/dashboard-projects/{project_id}/themes": {
       "get": {
-        "description": "列出项目下全部自定义主题。\n\nArgs: project_id, session, _viewer。",
+        "description": "列出指定项目下的全部自定义主题。\n\nArgs: project_id, session, _viewer。",
         "operationId": "list_themes_api_v1_platform_dashboard_projects__project_id__themes_get",
         "parameters": [
           {
@@ -38979,7 +39024,7 @@
         ]
       },
       "post": {
-        "description": "新建一套自定义主题。支持 `Idempotency-Key`。\n\nArgs: project_id, payload, session, write。",
+        "description": "新建项目自定义主题，支持 `Idempotency-Key` 幂等控制。\n\nArgs: project_id, payload, session, write。",
         "operationId": "create_theme_api_v1_platform_dashboard_projects__project_id__themes_post",
         "parameters": [
           {
@@ -39049,7 +39094,7 @@
     },
     "/api/v1/platform/dashboard-projects/{project_id}/themes/{theme_id}": {
       "delete": {
-        "description": "删一套自定义主题。引用它的大屏照常渲染，回退到默认配色。\n\nArgs: project_id, theme_id, session, _write。",
+        "description": "删除指定项目自定义主题（引用该主题的大屏回退默认配色）。\n\nArgs: project_id, theme_id, session, _write。",
         "operationId": "delete_theme_api_v1_platform_dashboard_projects__project_id__themes__theme_id__delete",
         "parameters": [
           {
@@ -39110,7 +39155,7 @@
         ]
       },
       "patch": {
-        "description": "改一套自定义主题。缺省的字段不动。\n\nArgs: project_id, theme_id, payload, session, _write。",
+        "description": "局部更新指定项目自定义主题。\n\nArgs: project_id, theme_id, payload, session, _write。",
         "operationId": "update_theme_api_v1_platform_dashboard_projects__project_id__themes__theme_id__patch",
         "parameters": [
           {
@@ -39190,7 +39235,7 @@
     },
     "/api/v1/platform/dashboard-templates": {
       "get": {
-        "description": "分页列出模板，可按分类过滤。列表项不带整包。\n\nArgs: session, page, _viewer, category。",
+        "description": "分页列出模板摘要，可按分类过滤。\n\nArgs: session, page, _viewer, category。",
         "operationId": "list_templates_api_v1_platform_dashboard_templates_get",
         "parameters": [
           {
@@ -39262,7 +39307,7 @@
         ]
       },
       "post": {
-        "description": "把一张大屏另存为模板。支持 `Idempotency-Key`。\n\nArgs: payload, session, response, write。",
+        "description": "将指定大屏另存为模板，支持 `Idempotency-Key` 幂等控制。\n\nArgs: payload, session, response, write。",
         "operationId": "create_template_api_v1_platform_dashboard_templates_post",
         "parameters": [
           {
@@ -39322,7 +39367,7 @@
     },
     "/api/v1/platform/dashboard-templates/{template_id}": {
       "delete": {
-        "description": "删模板。按它建出来的大屏不受影响。\n\nArgs: template_id, session, _write。",
+        "description": "删除指定模板（不影响已实例化的大屏）。\n\nArgs: template_id, session, _write。",
         "operationId": "delete_template_api_v1_platform_dashboard_templates__template_id__delete",
         "parameters": [
           {
@@ -39373,7 +39418,7 @@
         ]
       },
       "get": {
-        "description": "模板详情，带整包。\n\nArgs: template_id, session, _viewer。",
+        "description": "获取指定模板的完整详情。\n\nArgs: template_id, session, _viewer。",
         "operationId": "read_template_api_v1_platform_dashboard_templates__template_id__get",
         "parameters": [
           {
@@ -39417,7 +39462,7 @@
     },
     "/api/v1/platform/dashboard-templates/{template_id}:instantiate": {
       "post": {
-        "description": "按模板在目标项目下建一张新大屏。支持 `Idempotency-Key`。\n\nArgs: template_id, payload, session, response, write。",
+        "description": "按模板在目标项目下创建新大屏，支持 `Idempotency-Key` 幂等控制。\n\nArgs: template_id, payload, session, response, write。",
         "operationId": "instantiate_template_api_v1_platform_dashboard_templates__template_id__instantiate_post",
         "parameters": [
           {
@@ -39487,7 +39532,7 @@
     },
     "/api/v1/platform/dashboards": {
       "get": {
-        "description": "分页列出大屏，不带节点树。\n\nArgs: session, page, _viewer, project_id, q, sort。",
+        "description": "分页列出大屏摘要信息（不含节点树）。\n\nArgs: session, page, _viewer, project_id, q, sort。",
         "operationId": "list_dashboards_api_v1_platform_dashboards_get",
         "parameters": [
           {
@@ -39592,7 +39637,7 @@
         ]
       },
       "post": {
-        "description": "建大屏。支持 `Idempotency-Key`。\n\nArgs: payload, session, response, write。",
+        "description": "创建大屏，支持 `Idempotency-Key` 幂等控制。\n\nArgs: payload, session, response, write。",
         "operationId": "create_dashboard_api_v1_platform_dashboards_post",
         "parameters": [
           {
@@ -39652,7 +39697,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}": {
       "delete": {
-        "description": "删大屏，节点与绑定一并消失。\n\nArgs: dashboard_id, session, _write。",
+        "description": "删除指定大屏及其节点与绑定。\n\nArgs: dashboard_id, session, _write。",
         "operationId": "delete_dashboard_api_v1_platform_dashboards__dashboard_id__delete",
         "parameters": [
           {
@@ -39703,7 +39748,7 @@
         ]
       },
       "get": {
-        "description": "加载一张大屏，运行时与编辑器共用。\n\nArgs: dashboard_id, session, _viewer。",
+        "description": "加载指定大屏完整数据。\n\nArgs: dashboard_id, session, _viewer。",
         "operationId": "read_dashboard_api_v1_platform_dashboards__dashboard_id__get",
         "parameters": [
           {
@@ -39745,7 +39790,7 @@
         ]
       },
       "patch": {
-        "description": "改大屏元数据。\n\nArgs: dashboard_id, payload, session, _write。",
+        "description": "更新指定大屏元数据。\n\nArgs: dashboard_id, payload, session, _write。",
         "operationId": "update_dashboard_api_v1_platform_dashboards__dashboard_id__patch",
         "parameters": [
           {
@@ -39815,7 +39860,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}/edit-receipts/{command_id}": {
       "get": {
-        "description": "丢包后按原大屏和 UUID 键查询，404 表示暂未查到已提交回执。",
+        "description": "查询本账号指定大屏与幂等键对应的已提交编辑回执。\n\nArgs: dashboard_id, command_id, session, caller。",
         "operationId": "read_edit_receipt_api_v1_platform_dashboards__dashboard_id__edit_receipts__command_id__get",
         "parameters": [
           {
@@ -39869,6 +39914,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}/node-outlines": {
       "get": {
+        "description": "获取大屏结构、版本与节点定位大纲（不含配置载荷）。\n\nArgs: dashboard_id, session, _viewer。",
         "operationId": "read_node_outline_api_v1_platform_dashboards__dashboard_id__node_outlines_get",
         "parameters": [
           {
@@ -39912,7 +39958,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}/nodes": {
       "post": {
-        "description": "建节点。支持 `Idempotency-Key`。\n\nArgs: dashboard_id, payload, session, response, write。",
+        "description": "创建画布节点，支持 `Idempotency-Key` 幂等控制。\n\nArgs: dashboard_id, payload, session, response, write。",
         "operationId": "create_node_api_v1_platform_dashboards__dashboard_id__nodes_post",
         "parameters": [
           {
@@ -39982,7 +40028,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}/publication": {
       "get": {
-        "description": "读发布态与公开链接，有查看权限时附未公开的跳转目标。\n\nArgs: dashboard_id, session, manager。",
+        "description": "读取大屏发布态与公开链接；具查看权限时附带未公开的跳转目标。\n\nArgs: dashboard_id, session, manager。",
         "operationId": "read_dashboard_publication_api_v1_platform_dashboards__dashboard_id__publication_get",
         "parameters": [
           {
@@ -40026,7 +40072,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}/thumbnail": {
       "get": {
-        "description": "取缩略图。查不到回 404，前端据此显示占位图。\n\nArgs: dashboard_id, session, _viewer。",
+        "description": "获取指定大屏缩略图，不存在时返回 404。\n\nArgs: dashboard_id, session, _viewer。",
         "operationId": "read_thumbnail_api_v1_platform_dashboards__dashboard_id__thumbnail_get",
         "parameters": [
           {
@@ -40068,7 +40114,7 @@
         ]
       },
       "put": {
-        "description": "整张替换缩略图。超出体积上限回 413。\n\nArgs: dashboard_id, payload, session, _write。",
+        "description": "替换指定大屏缩略图，超出体积上限时返回 413。\n\nArgs: dashboard_id, payload, session, _write。",
         "operationId": "replace_thumbnail_api_v1_platform_dashboards__dashboard_id__thumbnail_put",
         "parameters": [
           {
@@ -40138,7 +40184,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:apply-node-edits": {
       "post": {
-        "description": "支持 set_config 顶层合并与 patch_config 嵌套修补。\n\n使用 UUID 幂等键，原参数重发返回首次事务回执。",
+        "description": "按版本批量修改指定节点的配置与布局，支持幂等重放。\n\nArgs: payload, session, identity, context。",
         "operationId": "apply_node_edits_api_v1_platform_dashboards__dashboard_id__apply_node_edits_post",
         "parameters": [
           {
@@ -40202,7 +40248,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:duplicate": {
       "post": {
-        "description": "复制一张大屏。支持 `Idempotency-Key`。\n\nArgs: dashboard_id, payload, session, response, write。",
+        "description": "复制指定大屏，支持 `Idempotency-Key` 幂等控制。\n\nArgs: dashboard_id, payload, session, response, write。",
         "operationId": "duplicate_dashboard_api_v1_platform_dashboards__dashboard_id__duplicate_post",
         "parameters": [
           {
@@ -40272,7 +40318,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:export": {
       "post": {
-        "description": "导出大屏，可选择忽略点位绑定。\n\nArgs: dashboard_id, session, _viewer, validation, payload。",
+        "description": "导出指定大屏配置，可选是否包含点位绑定。\n\nArgs: dashboard_id, session, _viewer, validation, payload。",
         "operationId": "export_dashboard_api_v1_platform_dashboards__dashboard_id__export_post",
         "parameters": [
           {
@@ -40333,7 +40379,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:publish": {
       "post": {
-        "description": "发布，并换发一个新的公开令牌。支持 `Idempotency-Key`。\n\nArgs: dashboard_id, session, write。",
+        "description": "发布大屏并换发公开令牌，支持 `Idempotency-Key` 幂等控制。\n\nArgs: dashboard_id, session, write。",
         "operationId": "publish_dashboard_api_v1_platform_dashboards__dashboard_id__publish_post",
         "parameters": [
           {
@@ -40393,7 +40439,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:replace-layout": {
       "post": {
-        "description": "整棵树替换，必带 `expected_version`。\n\nArgs: dashboard_id, payload, session, write。",
+        "description": "整树替换大屏布局，须携带 `expected_version`。\n\nArgs: dashboard_id, payload, session, write。",
         "operationId": "replace_layout_api_v1_platform_dashboards__dashboard_id__replace_layout_post",
         "parameters": [
           {
@@ -40463,7 +40509,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:unpublish": {
       "post": {
-        "description": "撤回公开，公开链接随即失效。支持 `Idempotency-Key`。\n\nArgs: dashboard_id, session, write。",
+        "description": "取消发布大屏并使公开链接失效，支持 `Idempotency-Key` 幂等控制。\n\nArgs: dashboard_id, session, write。",
         "operationId": "unpublish_dashboard_api_v1_platform_dashboards__dashboard_id__unpublish_post",
         "parameters": [
           {
@@ -40523,7 +40569,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:validate": {
       "post": {
-        "description": "列出这张大屏上全部悬空引用，不改任何东西。\n\nArgs: dashboard_id, session, context, _viewer。",
+        "description": "自检大屏中的悬空引用，不修改数据。\n\nArgs: dashboard_id, session, context, _viewer。",
         "operationId": "validate_dashboard_api_v1_platform_dashboards__dashboard_id__validate_post",
         "parameters": [
           {
@@ -40567,7 +40613,7 @@
     },
     "/api/v1/platform/dashboards:import": {
       "post": {
-        "description": "导入一份文档。支持 `Idempotency-Key`。\n\nArgs: payload, session, write。",
+        "description": "导入大屏文档，支持 `Idempotency-Key` 幂等控制。\n\nArgs: payload, session, write。",
         "operationId": "import_dashboard_api_v1_platform_dashboards_import_post",
         "parameters": [
           {
@@ -40627,7 +40673,7 @@
     },
     "/api/v1/platform/dataset-tables": {
       "get": {
-        "description": "分页列出台账。`q` 按名称与编码模糊搜。\n\nArgs: session, page, _viewer, q。",
+        "description": "分页查询台账列表，支持按关键词筛选。\n\nArgs: session, page, _viewer, q。",
         "operationId": "list_tables_api_v1_platform_dataset_tables_get",
         "parameters": [
           {
@@ -40699,7 +40745,7 @@
         ]
       },
       "post": {
-        "description": "建台账。支持 `Idempotency-Key`。\n\nArgs: payload, session, response, write。",
+        "description": "创建一张新台账。\n\nArgs: payload, session, response, write。",
         "operationId": "create_table_api_v1_platform_dataset_tables_post",
         "parameters": [
           {
@@ -40759,7 +40805,7 @@
     },
     "/api/v1/platform/dataset-tables/runtime-params": {
       "get": {
-        "description": "列出台账采集那一组运行参数。给了 `section` 就只回那一组。\n\nArgs: session, settings, _viewer, section。",
+        "description": "查询台账采集运行参数目录及当前取值。\n\nArgs: session, settings, _viewer, section。",
         "operationId": "list_dataset_runtime_params_api_v1_platform_dataset_tables_runtime_params_get",
         "parameters": [
           {
@@ -40809,7 +40855,7 @@
     },
     "/api/v1/platform/dataset-tables/runtime-params/{section}": {
       "put": {
-        "description": "改一个分组里的若干项。没给的项不动，改回默认值即删掉覆盖行。\n\nArgs: section, payload, session, settings, writer。",
+        "description": "更新指定分组的台账采集运行参数。\n\nArgs: section, payload, session, settings, writer。",
         "operationId": "replace_dataset_runtime_params_api_v1_platform_dataset_tables_runtime_params__section__put",
         "parameters": [
           {
@@ -40862,7 +40908,7 @@
     },
     "/api/v1/platform/dataset-tables/runtime-params/{section}:reset": {
       "post": {
-        "description": "删掉该分组的覆盖行，此后重新跟随环境变量。\n\nArgs: section, session, settings, writer。",
+        "description": "将指定分组的台账采集运行参数恢复为默认值。\n\nArgs: section, session, settings, writer。",
         "operationId": "reset_dataset_runtime_params_api_v1_platform_dataset_tables_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -40905,7 +40951,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}": {
       "delete": {
-        "description": "删除台账。409 列出历史数据和其他台账的公式引用。确认后用 `force` 删除。\n\nArgs: table_id, session, _write, is_forced。",
+        "description": "删除指定台账，存在历史数据或公式引用时需强制删除。\n\nArgs: table_id, session, _write, is_forced。",
         "operationId": "delete_table_api_v1_platform_dataset_tables__table_id__delete",
         "parameters": [
           {
@@ -40966,7 +41012,7 @@
         ]
       },
       "get": {
-        "description": "台账详情，连列定义一起给。\n\nArgs: table_id, session, _viewer。",
+        "description": "查询指定台账的详情及其列定义。\n\nArgs: table_id, session, _viewer。",
         "operationId": "read_table_api_v1_platform_dataset_tables__table_id__get",
         "parameters": [
           {
@@ -41008,7 +41054,7 @@
         ]
       },
       "patch": {
-        "description": "改台账。`code` 不可改，故不在入参里。\n\nArgs: table_id, payload, session, _write。",
+        "description": "更新指定台账的基本信息。\n\nArgs: table_id, payload, session, _write。",
         "operationId": "update_table_api_v1_platform_dataset_tables__table_id__patch",
         "parameters": [
           {
@@ -41078,7 +41124,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/backfill": {
       "delete": {
-        "description": "取消是协作式的：当前这批跑完即停，绝不留写了一半的批。\n\n⚠ 不是 204：停下之后已写入的部分照样会重算一遍，而「补了多少、重算了多少」\n只能由回执说出来。\nArgs: table_id, session, runner, _gate。",
+        "description": "请求取消指定台账正在进行的历史回填任务。\n\nArgs: table_id, session, runner, _gate。",
         "operationId": "cancel_backfill_api_v1_platform_dataset_tables__table_id__backfill_delete",
         "parameters": [
           {
@@ -41136,7 +41182,7 @@
         ]
       },
       "get": {
-        "description": "`data = null` 表示这张表当前没有回填任务，与「任务失败」是两件事。\n\nArgs: table_id, session, runner, _viewer。",
+        "description": "查询指定台账当前的回填任务进度，无任务时返回空数据。\n\nArgs: table_id, session, runner, _viewer。",
         "operationId": "read_backfill_api_v1_platform_dataset_tables__table_id__backfill_get",
         "parameters": [
           {
@@ -41178,7 +41224,7 @@
         ]
       },
       "post": {
-        "description": "后台补这一段的桶，立刻返回；进度轮询 GET 同一路径。\n\nArgs: table_id, payload, session, runner, gate。",
+        "description": "发起台账历史回填任务并立即返回当前任务状态。\n\nArgs: table_id, payload, session, runner, gate。",
         "operationId": "start_backfill_api_v1_platform_dataset_tables__table_id__backfill_post",
         "parameters": [
           {
@@ -41248,7 +41294,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/columns": {
       "get": {
-        "description": "一张台账的全部列。集合有界，故不分页。\n\nArgs: table_id, session, _viewer。",
+        "description": "查询指定台账的全部列定义。\n\nArgs: table_id, session, _viewer。",
         "operationId": "list_columns_api_v1_platform_dataset_tables__table_id__columns_get",
         "parameters": [
           {
@@ -41290,7 +41336,7 @@
         ]
       },
       "post": {
-        "description": "新增一列。支持 `Idempotency-Key`。\n\nArgs: table_id, payload, session, response, write。",
+        "description": "为指定台账新增一列。\n\nArgs: table_id, payload, session, response, write。",
         "operationId": "create_column_api_v1_platform_dataset_tables__table_id__columns_post",
         "parameters": [
           {
@@ -41360,7 +41406,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/columns/{column_id}": {
       "delete": {
-        "description": "删一列。被别的列的公式引用着就 409；`force` 跳过守卫。\n\nArgs: table_id, column_id, session, _write, is_forced。",
+        "description": "删除指定台账列。\n\nArgs: table_id, column_id, session, _write, is_forced。",
         "operationId": "delete_column_api_v1_platform_dataset_tables__table_id__columns__column_id__delete",
         "parameters": [
           {
@@ -41431,7 +41477,7 @@
         ]
       },
       "patch": {
-        "description": "改一列。`key` 不可改，故不在入参里。\n\nArgs: table_id, column_id, payload, session, _write。",
+        "description": "更新指定台账列的定义。\n\nArgs: table_id, column_id, payload, session, _write。",
         "operationId": "update_column_api_v1_platform_dataset_tables__table_id__columns__column_id__patch",
         "parameters": [
           {
@@ -41511,7 +41557,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/columns:reorder": {
       "post": {
-        "description": "按给定顺序整体重排。名单外的列保持原样。\n\nArgs: table_id, payload, session, _write。",
+        "description": "按指定顺序重排台账列。\n\nArgs: table_id, payload, session, _write。",
         "operationId": "reorder_columns_api_v1_platform_dataset_tables__table_id__columns_reorder_post",
         "parameters": [
           {
@@ -41581,7 +41627,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/formula-functions": {
       "get": {
-        "description": "函数目录 + 这张台账可引用的列与表 + 库公式。\n\nArgs: table_id, session, _viewer。",
+        "description": "查询公式函数目录及指定台账可引用的列、表与库公式。\n\nArgs: table_id, session, _viewer。",
         "operationId": "list_formula_functions_api_v1_platform_dataset_tables__table_id__formula_functions_get",
         "parameters": [
           {
@@ -41625,7 +41671,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/formula:preview": {
       "post": {
-        "description": "用一组样例值试算一条公式。\n\nArgs: table_id, payload, session, _manager。",
+        "description": "使用给定样例值试算公式并返回计算结果。\n\nArgs: table_id, payload, session, _manager。",
         "operationId": "preview_formula_api_v1_platform_dataset_tables__table_id__formula_preview_post",
         "parameters": [
           {
@@ -41679,7 +41725,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/formula:validate": {
       "post": {
-        "description": "校验一条公式。⚠ 公式写错回 200 + `is_ok=false`，不是 HTTP 错误。\n\nArgs: table_id, payload, session, _manager。",
+        "description": "校验公式并返回校验结果。\n\nArgs: table_id, payload, session, _manager。",
         "operationId": "validate_formula_api_v1_platform_dataset_tables__table_id__formula_validate_post",
         "parameters": [
           {
@@ -41733,7 +41779,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/latest": {
       "get": {
-        "description": "最后一行的值。⚠ 给的是 effective：大屏显示的必须是修正之后那个数。\n\nArgs: table_id, session, _viewer。",
+        "description": "查询指定台账的最新一条记录。\n\nArgs: table_id, session, _viewer。",
         "operationId": "read_latest_api_v1_platform_dataset_tables__table_id__latest_get",
         "parameters": [
           {
@@ -41777,7 +41823,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/overrides:clear": {
       "post": {
-        "description": "把某几列在一段时间里的修正整体撤掉，并重算受影响的行。\n\nArgs: table_id, payload, session, writer。",
+        "description": "按时间范围与列批量撤销人工修正值。\n\nArgs: table_id, payload, session, writer。",
         "operationId": "clear_overrides_api_v1_platform_dataset_tables__table_id__overrides_clear_post",
         "parameters": [
           {
@@ -41831,7 +41877,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/recompute": {
       "get": {
-        "description": "`data = null` 表示这张表当前没有重算任务，与「任务失败」是两件事。\n\nArgs: table_id, session, runner, _viewer。",
+        "description": "查询指定台账当前的重算任务进度，无任务时返回空数据。\n\nArgs: table_id, session, runner, _viewer。",
         "operationId": "read_recompute_api_v1_platform_dataset_tables__table_id__recompute_get",
         "parameters": [
           {
@@ -41875,7 +41921,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/records": {
       "get": {
-        "description": "按数据时间倒序翻页。**游标分页**，`after` 从上一页原样带回。\n\nArgs: table_id, session, page, filters, _viewer。",
+        "description": "按时间倒序游标分页查询台账数据记录。\n\nArgs: table_id, session, page, filters, _viewer。",
         "operationId": "list_records_api_v1_platform_dataset_tables__table_id__records_get",
         "parameters": [
           {
@@ -41977,7 +42023,7 @@
         ]
       },
       "post": {
-        "description": "录入一行，公式列随之算出。\n\nArgs: table_id, payload, session, response, writer。",
+        "description": "录入一条台账数据记录。\n\nArgs: table_id, payload, session, response, writer。",
         "operationId": "create_record_api_v1_platform_dataset_tables__table_id__records_post",
         "parameters": [
           {
@@ -42031,7 +42077,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/records/{row_id}": {
       "delete": {
-        "description": "删一行。回执带上「有没有让别的行的公式结果过期」。\n\n⚠ 不是 204：删除同样会让下游过期，而那件事只能由回执说出来。\nArgs: session, locator, writer。",
+        "description": "删除一条台账数据记录并返回受影响结果。\n\nArgs: session, locator, writer。",
         "operationId": "delete_record_api_v1_platform_dataset_tables__table_id__records__row_id__delete",
         "parameters": [
           {
@@ -42119,7 +42165,7 @@
         ]
       },
       "patch": {
-        "description": "改一行的原始值，可连带改数据时间。公式列随之重算。\n\nArgs: payload, session, locator, writer。",
+        "description": "更新一条台账数据记录。\n\nArgs: payload, session, locator, writer。",
         "operationId": "update_record_api_v1_platform_dataset_tables__table_id__records__row_id__patch",
         "parameters": [
           {
@@ -42219,7 +42265,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/records/{row_id}/overrides": {
       "delete": {
-        "description": "撤销修正，这些格回落到原值。请求体可以整个不传，等价于整行全撤。\n\nArgs: session, locator, writer, payload。",
+        "description": "撤销指定台账记录的人工修正值。\n\nArgs: session, locator, writer, payload。",
         "operationId": "delete_overrides_api_v1_platform_dataset_tables__table_id__records__row_id__overrides_delete",
         "parameters": [
           {
@@ -42324,7 +42370,7 @@
         ]
       },
       "put": {
-        "description": "把一行里若干格改成人工判断的值；采集原值一个字都不动。\n\n⚠ 某一格提交为空 = 撤销那一格的修正，回执的 `cleared` 会点名。\nArgs: payload, session, locator, writer。",
+        "description": "写入或清除指定台账记录的人工修正值。\n\nArgs: payload, session, locator, writer。",
         "operationId": "put_overrides_api_v1_platform_dataset_tables__table_id__records__row_id__overrides_put",
         "parameters": [
           {
@@ -42424,7 +42470,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/series": {
       "get": {
-        "description": "按列取序列，时刻升序。触顶时留下的是**最新**那批，回执会说出来。\n\nArgs: table_id, session, keys, _viewer, since / until。",
+        "description": "按列查询指定台账的时间序列数据。\n\nArgs: table_id, session, keys, _viewer, since, until。",
         "operationId": "read_series_api_v1_platform_dataset_tables__table_id__series_get",
         "parameters": [
           {
@@ -42513,7 +42559,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}:recompute": {
       "post": {
-        "description": "后台重算这一段的公式列，立刻返回；进度轮询 GET `…/recompute`。\n\nArgs: table_id, payload, session, runner, gate。",
+        "description": "发起指定台账公式列的重算任务。\n\nArgs: table_id, payload, session, runner, gate。",
         "operationId": "start_recompute_api_v1_platform_dataset_tables__table_id__recompute_post",
         "parameters": [
           {
@@ -42583,7 +42629,7 @@
     },
     "/api/v1/platform/effect-plugins": {
       "get": {
-        "description": "按类型、运行时与关键词分页检索全局三维特效插件。",
+        "description": "按类型、运行时与关键词分页检索全局三维特效插件。\n\nArgs: session, _viewer, env, query。",
         "operationId": "list_plugins_endpoint_api_v1_platform_effect_plugins_get",
         "parameters": [
           {
@@ -42746,7 +42792,7 @@
     },
     "/api/v1/platform/effect-plugins/{plugin_id}": {
       "delete": {
-        "description": "删除无引用的非内置特效插件及其全部版本与对象存储字节。",
+        "description": "删除无引用的非内置特效插件及其全部版本与对象存储字节。\n\nArgs: env, actor, plugin_id。",
         "operationId": "delete_plugin_endpoint_api_v1_platform_effect_plugins__plugin_id__delete",
         "parameters": [
           {
@@ -42781,7 +42827,7 @@
         ]
       },
       "get": {
-        "description": "读取单个特效插件及其全部不可变版本。",
+        "description": "读取单个特效插件及其全部不可变版本。\n\nArgs: session, _viewer, public_base, plugin_id。",
         "operationId": "get_plugin_endpoint_api_v1_platform_effect_plugins__plugin_id__get",
         "parameters": [
           {
@@ -42825,7 +42871,7 @@
     },
     "/api/v1/platform/effect-plugins/{plugin_id}/references": {
       "get": {
-        "description": "查询引用指定特效插件的全部模型与特效方案摘要。",
+        "description": "查询引用指定特效插件的全部模型与特效方案摘要。\n\nArgs: session, _viewer, plugin_id。",
         "operationId": "list_plugin_references_endpoint_api_v1_platform_effect_plugins__plugin_id__references_get",
         "parameters": [
           {
@@ -42869,7 +42915,7 @@
     },
     "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}": {
       "delete": {
-        "description": "删除无引用的非内置插件版本并清理对象存储字节。",
+        "description": "删除无引用的非内置插件版本并清理对象存储字节。\n\nArgs: env, actor, plugin_id, version。",
         "operationId": "delete_version_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__delete",
         "parameters": [
           {
@@ -42915,7 +42961,7 @@
     },
     "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}/files/{file_path}": {
       "get": {
-        "description": "受保护读取草稿或正式版本的插件包内文件，供素材库试演。",
+        "description": "受保护读取草稿或正式版本的插件包内文件，供素材库试演。\n\nArgs: session, store, _viewer, plugin_id, version, file_path。",
         "operationId": "get_plugin_file_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__files__file_path__get",
         "parameters": [
           {
@@ -42975,7 +43021,7 @@
     },
     "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}:deprecate": {
       "post": {
-        "description": "将插件版本标记为弃用，存量继续运行但不再推荐新选。",
+        "description": "将插件版本标记为弃用，存量继续运行但不再推荐新选。\n\nArgs: session, actor, public_base, plugin_id, version。",
         "operationId": "deprecate_version_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__deprecate_post",
         "parameters": [
           {
@@ -43028,7 +43074,7 @@
     },
     "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}:disable": {
       "post": {
-        "description": "停用插件版本，禁止新建模型特效引用。",
+        "description": "停用插件版本，禁止新建模型特效引用。\n\nArgs: session, actor, public_base, plugin_id, version。",
         "operationId": "disable_version_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__disable_post",
         "parameters": [
           {
@@ -43081,7 +43127,7 @@
     },
     "/api/v1/platform/effect-plugins/{plugin_id}/versions/{version}:publish": {
       "post": {
-        "description": "将草稿版本发布到公开前缀，允许模型与大屏绑定使用。",
+        "description": "将草稿版本发布到公开前缀，允许模型与大屏绑定使用。\n\nArgs: env, actor, plugin_id, version。",
         "operationId": "publish_version_endpoint_api_v1_platform_effect_plugins__plugin_id__versions__version__publish_post",
         "parameters": [
           {
@@ -43134,7 +43180,7 @@
     },
     "/api/v1/platform/effect-plugins/{plugin_id}:thumbnail": {
       "post": {
-        "description": "保存捕获或上传的特效插件封面图到公开对象存储前缀。",
+        "description": "保存捕获或上传的特效插件封面图到公开对象存储前缀。\n\nArgs: payload, env, actor, plugin_id。",
         "operationId": "upload_plugin_thumbnail_endpoint_api_v1_platform_effect_plugins__plugin_id__thumbnail_post",
         "parameters": [
           {
@@ -43188,7 +43234,7 @@
     },
     "/api/v1/platform/effect-plugins:import": {
       "post": {
-        "description": "上传、静态安检并导入 `.dtefx.zip` 特效插件包。",
+        "description": "上传、静态安检并导入 `.dtefx.zip` 特效插件包。\n\nArgs: payload, env, actor。",
         "operationId": "import_plugin_endpoint_api_v1_platform_effect_plugins_import_post",
         "requestBody": {
           "content": {
@@ -43230,7 +43276,7 @@
     },
     "/api/v1/platform/formulas": {
       "get": {
-        "description": "公式库列表。`q` 按标识与名称模糊搜。\n\nArgs: session, _viewer, q, category。",
+        "description": "查询公式库列表，支持按关键词与分类筛选。\n\nArgs: session, _viewer, q, category。",
         "operationId": "list_formulas_api_v1_platform_formulas_get",
         "parameters": [
           {
@@ -43294,7 +43340,7 @@
         ]
       },
       "post": {
-        "description": "新建一条库公式。支持 `Idempotency-Key`。\n\nArgs: payload, session, response, write。",
+        "description": "新建一条库公式。\n\nArgs: payload, session, response, write。",
         "operationId": "create_formula_api_v1_platform_formulas_post",
         "parameters": [
           {
@@ -43354,7 +43400,7 @@
     },
     "/api/v1/platform/formulas/{formula_id}": {
       "delete": {
-        "description": "删一条库公式。预设删不得，还有人引用就 409。\n\nArgs: formula_id, session, _write。",
+        "description": "删除指定的自定义库公式。\n\nArgs: formula_id, session, _write。",
         "operationId": "delete_formula_api_v1_platform_formulas__formula_id__delete",
         "parameters": [
           {
@@ -43405,7 +43451,7 @@
         ]
       },
       "get": {
-        "description": "一条库公式的详情。\n\nArgs: formula_id, session, _viewer。",
+        "description": "查询指定库公式详情。\n\nArgs: formula_id, session, _viewer。",
         "operationId": "read_formula_api_v1_platform_formulas__formula_id__get",
         "parameters": [
           {
@@ -43447,7 +43493,7 @@
         ]
       },
       "patch": {
-        "description": "改一条库公式。`code` 不可改，故不在入参里。\n\nArgs: formula_id, payload, session, _write。",
+        "description": "更新指定库公式定义。\n\nArgs: formula_id, payload, session, _write。",
         "operationId": "update_formula_api_v1_platform_formulas__formula_id__patch",
         "parameters": [
           {
@@ -43517,7 +43563,7 @@
     },
     "/api/v1/platform/formulas/{formula_id}/usages": {
       "get": {
-        "description": "哪些台账列在用这一条，含被别的库公式间接带进来的。\n\nArgs: formula_id, session, _viewer。",
+        "description": "查询指定库公式被台账列引用的情况。\n\nArgs: formula_id, session, _viewer。",
         "operationId": "list_formula_usages_api_v1_platform_formulas__formula_id__usages_get",
         "parameters": [
           {
@@ -43561,7 +43607,7 @@
     },
     "/api/v1/platform/formulas/{formula_id}:restore": {
       "post": {
-        "description": "把改过的预设公式还原成出厂口径。⚠ 不动启用开关。\n\nArgs: formula_id, session, _write。",
+        "description": "将已修改的预设公式恢复为默认口径。\n\nArgs: formula_id, session, _write。",
         "operationId": "restore_formula_api_v1_platform_formulas__formula_id__restore_post",
         "parameters": [
           {
@@ -43621,6 +43667,7 @@
     },
     "/api/v1/platform/health": {
       "get": {
+        "description": "响应服务存活探针请求。",
         "operationId": "health_api_v1_platform_health_get",
         "responses": {
           "200": {
@@ -43640,7 +43687,7 @@
     },
     "/api/v1/platform/llm-point-embeddings": {
       "get": {
-        "description": "返回当前配置的嵌入模型、已确认的活动模型与点位向量进度。\n\nArgs: container, _viewer。",
+        "description": "返回点位嵌入模型配置与向量构建进度。\n\nArgs: container, _viewer。",
         "operationId": "read_status_api_v1_platform_llm_point_embeddings_get",
         "responses": {
           "200": {
@@ -43662,7 +43709,7 @@
     },
     "/api/v1/platform/llm-point-embeddings:rebuild": {
       "post": {
-        "description": "确认当前嵌入模型并启动点位向量全量重建或重试失败项。\n\nArgs: container, gate, body。",
+        "description": "确认当前嵌入模型并启动点位向量重建或重试。\n\nArgs: container, gate, body。",
         "operationId": "rebuild_embeddings_api_v1_platform_llm_point_embeddings_rebuild_post",
         "parameters": [
           {
@@ -43729,7 +43776,7 @@
     },
     "/api/v1/platform/llm-provider-kinds": {
       "get": {
-        "description": "接得了哪几种供应商，按目录顺序。\n\nArgs: _viewer。",
+        "description": "列出支持的供应商形态。Args: _viewer。",
         "operationId": "list_all_api_v1_platform_llm_provider_kinds_get",
         "responses": {
           "200": {
@@ -43751,7 +43798,7 @@
     },
     "/api/v1/platform/llm-providers": {
       "get": {
-        "description": "分页列出供应商。密钥只露尾巴。\n\nArgs: session, _viewer, page。",
+        "description": "分页列出模型供应商。Args: session, _viewer, page。",
         "operationId": "list_all_api_v1_platform_llm_providers_get",
         "parameters": [
           {
@@ -43807,7 +43854,7 @@
         ]
       },
       "post": {
-        "description": "建一路供应商。支持 `Idempotency-Key`。\n\nArgs: body, session, cipher, write, response。",
+        "description": "创建模型供应商并支持幂等键。\n\nArgs: body, session, write, cipher, response。",
         "operationId": "create_api_v1_platform_llm_providers_post",
         "parameters": [
           {
@@ -43867,7 +43914,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}": {
       "delete": {
-        "description": "删一路供应商。还被用途指着就 409。\n\nArgs: provider_id, session, write。",
+        "description": "删除指定模型供应商。Args: provider_id, session, write。",
         "operationId": "remove_api_v1_platform_llm_providers__provider_id__delete",
         "parameters": [
           {
@@ -43918,7 +43965,7 @@
         ]
       },
       "get": {
-        "description": "取一路供应商。\n\nArgs: session, _viewer, provider_id。",
+        "description": "获取指定模型供应商详情。Args: session, _viewer, provider_id。",
         "operationId": "get_one_api_v1_platform_llm_providers__provider_id__get",
         "parameters": [
           {
@@ -43960,7 +44007,7 @@
         ]
       },
       "patch": {
-        "description": "改一路供应商；不带 `api_key` 就沿用旧的。\n\nArgs: provider_id, body, session, cipher, write。",
+        "description": "更新模型供应商配置。Args: provider_id, body, session, write, cipher。",
         "operationId": "update_api_v1_platform_llm_providers__provider_id__patch",
         "parameters": [
           {
@@ -44030,7 +44077,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}/credential": {
       "delete": {
-        "description": "把这一路的登录态整行删掉。\n\nArgs: provider_id, credentials, _write。",
+        "description": "退出并删除供应商登录态。Args: _write, provider_id, credentials。",
         "operationId": "forget_credential_api_v1_platform_llm_providers__provider_id__credential_delete",
         "parameters": [
           {
@@ -44081,7 +44128,7 @@
         ]
       },
       "get": {
-        "description": "挂着的是哪个账号、什么时候过期。\n\n⚠ 读只要 `llm:view`：与边缘那条「`llm-*` 的 GET 要 view」逐字一致\n（auth-server 的 924 号规则）。收成 manage 的话，只读用户在边缘处放行、\n在端点上 403，而两边代码单看都对。令牌本来就不在这条的出参里。\n\nArgs: provider_id, credentials, _viewer。",
+        "description": "查询供应商订阅账号登录态。Args: _viewer, provider_id, credentials。",
         "operationId": "read_credential_api_v1_platform_llm_providers__provider_id__credential_get",
         "parameters": [
           {
@@ -44125,7 +44172,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}/credential:poll-login": {
       "post": {
-        "description": "问一次；点完了就把令牌存下来并把最新状态一并带回。\n\nArgs: provider_id, body, credentials, login, write。",
+        "description": "查询登录进度。Args: write, provider_id, body, credentials, login。",
         "operationId": "poll_login_api_v1_platform_llm_providers__provider_id__credential_poll_login_post",
         "parameters": [
           {
@@ -44195,7 +44242,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}/credential:start-login": {
       "post": {
-        "description": "要一个用户码与验证地址，交给人去别的设备上确认。支持 `Idempotency-Key`。\n\nArgs: provider_id, login, write。",
+        "description": "发起设备码登录并支持幂等键。Args: write, provider_id, login。",
         "operationId": "start_login_api_v1_platform_llm_providers__provider_id__credential_start_login_post",
         "parameters": [
           {
@@ -44255,7 +44302,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}:probe": {
       "post": {
-        "description": "拿库里那一把密钥探一次。密钥不出门。\n\nArgs: provider_id, session, cipher, _write, timeout_s。",
+        "description": "探测已保存供应商的端点连通性。\n\nArgs: provider_id, session, _write, cipher, timeout_s。",
         "operationId": "probe_stored_api_v1_platform_llm_providers__provider_id__probe_post",
         "parameters": [
           {
@@ -44315,7 +44362,7 @@
     },
     "/api/v1/platform/llm-providers:probe": {
       "post": {
-        "description": "拿表单里填的地址与密钥探一次，不落任何东西。\n\nArgs: body, _write, timeout_s。",
+        "description": "探测未保存的供应商端点连通性。Args: body, _write, timeout_s。",
         "operationId": "probe_draft_api_v1_platform_llm_providers_probe_post",
         "parameters": [
           {
@@ -44375,7 +44422,7 @@
     },
     "/api/v1/platform/llm-purposes": {
       "get": {
-        "description": "全部用途，带各自此刻的分配。\n\nArgs: session, _viewer。",
+        "description": "列出全部业务用途及其模型分配。Args: session, _viewer。",
         "operationId": "list_all_api_v1_platform_llm_purposes_get",
         "responses": {
           "200": {
@@ -44397,7 +44444,7 @@
     },
     "/api/v1/platform/llm-purposes/{purpose}": {
       "delete": {
-        "description": "清掉之后那一侧退回自己环境变量配的那一档。本来就没分配也算成功。\n\nArgs: purpose, session, write。",
+        "description": "清除指定业务用途的模型分配。Args: purpose, session, write。",
         "operationId": "clear_api_v1_platform_llm_purposes__purpose__delete",
         "parameters": [
           {
@@ -44447,7 +44494,7 @@
         ]
       },
       "put": {
-        "description": "把一个用途指到一路供应商上的一个模型。幂等：重复 PUT 结果一致。\n\nArgs: purpose, body, session, write。",
+        "description": "为业务用途分配供应商与模型。Args: purpose, body, session, write。",
         "operationId": "assign_api_v1_platform_llm_purposes__purpose__put",
         "parameters": [
           {
@@ -44522,6 +44569,7 @@
           "content": {
             "application/json": {
               "schema": {
+                "description": "表示单条 JSON-RPC 请求或通知消息体。",
                 "properties": {
                   "id": {
                     "anyOf": [
@@ -44593,6 +44641,7 @@
     },
     "/api/v1/platform/modeling-bdm-capabilities": {
       "get": {
+        "description": "查询能管取数配置能力。Args: _viewer, connection。",
         "operationId": "get_bdm_capabilities_api_v1_platform_modeling_bdm_capabilities_get",
         "responses": {
           "200": {
@@ -44614,6 +44663,7 @@
     },
     "/api/v1/platform/modeling-bdm-catalogs": {
       "get": {
+        "description": "查询能管取数目录。Args: _viewer, query, connection。",
         "operationId": "list_bdm_catalog_api_v1_platform_modeling_bdm_catalogs_get",
         "parameters": [
           {
@@ -44734,6 +44784,7 @@
     },
     "/api/v1/platform/modeling-bdm-indicators": {
       "get": {
+        "description": "查询能管指标来源绑定目录。Args: _viewer, query, connection。",
         "operationId": "list_bdm_indicators_api_v1_platform_modeling_bdm_indicators_get",
         "parameters": [
           {
@@ -44802,6 +44853,7 @@
     },
     "/api/v1/platform/modeling-bdm-systems": {
       "get": {
+        "description": "查询能管点位系统目录。Args: _viewer, connection。",
         "operationId": "list_bdm_systems_api_v1_platform_modeling_bdm_systems_get",
         "responses": {
           "200": {
@@ -44823,7 +44875,7 @@
     },
     "/api/v1/platform/modeling-bindings": {
       "get": {
-        "description": "全部绑定，逐条现算孤儿标志。\n\nArgs: session, _viewer。",
+        "description": "查询模型公式绑定列表。Args: session, _viewer, query。",
         "operationId": "list_bindings_api_v1_platform_modeling_bindings_get",
         "parameters": [
           {
@@ -44908,7 +44960,7 @@
         ]
       },
       "post": {
-        "description": "按位置把形参映射到特征列上。\n\nArgs: payload, session, response, write。",
+        "description": "创建模型版本与公式条目的绑定。\n\nArgs: payload, session, response, write。",
         "operationId": "create_binding_api_v1_platform_modeling_bindings_post",
         "parameters": [
           {
@@ -44968,7 +45020,7 @@
     },
     "/api/v1/platform/modeling-bindings/{binding_id}": {
       "delete": {
-        "description": "删绑定。之后那一列变空并给「模型未绑定」。\n\nArgs: binding_id, session, write。",
+        "description": "删除指定的模型公式绑定。Args: binding_id, session, write。",
         "operationId": "remove_binding_api_v1_platform_modeling_bindings__binding_id__delete",
         "parameters": [
           {
@@ -45019,7 +45071,7 @@
         ]
       },
       "patch": {
-        "description": "回执带影响面：哪些台账列会跟着变。重算由用户在台账页显式发起。\n\nArgs: binding_id, payload, session, write。",
+        "description": "切换绑定版本或启停状态并返回影响范围。\n\nArgs: binding_id, payload, session, write。",
         "operationId": "update_binding_api_v1_platform_modeling_bindings__binding_id__patch",
         "parameters": [
           {
@@ -45089,6 +45141,7 @@
     },
     "/api/v1/platform/modeling-builtin-templates": {
       "get": {
+        "description": "分页查询内置建模模板目录。Args: _viewer, page, q, category。",
         "operationId": "list_builtin_templates_api_v1_platform_modeling_builtin_templates_get",
         "parameters": [
           {
@@ -45180,6 +45233,7 @@
     },
     "/api/v1/platform/modeling-commands": {
       "get": {
+        "description": "按操作与幂等键查询命令回执。\n\nArgs: operation, key, session, caller, resource_id。",
         "operationId": "find_command_api_v1_platform_modeling_commands_get",
         "parameters": [
           {
@@ -45279,6 +45333,7 @@
     },
     "/api/v1/platform/modeling-commands/{command_id}": {
       "get": {
+        "description": "按命令标识查询命令回执。Args: command_id, session, caller, now。",
         "operationId": "get_command_api_v1_platform_modeling_commands__command_id__get",
         "parameters": [
           {
@@ -45322,7 +45377,7 @@
     },
     "/api/v1/platform/modeling-deployments": {
       "get": {
-        "description": "全部对外服务。\n\nArgs: session, _viewer。",
+        "description": "分页或全量查询对外服务列表。Args: session, _viewer, query。",
         "operationId": "list_deployments_api_v1_platform_modeling_deployments_get",
         "parameters": [
           {
@@ -45476,7 +45531,7 @@
         ]
       },
       "post": {
-        "description": "把一个模型版本开成一个第三方可调的服务。\n\nArgs: payload, session, response, write。",
+        "description": "创建对外模型服务。Args: payload, session, response, write。",
         "operationId": "create_deployment_api_v1_platform_modeling_deployments_post",
         "parameters": [
           {
@@ -45536,7 +45591,7 @@
     },
     "/api/v1/platform/modeling-deployments/{deployment_id}": {
       "delete": {
-        "description": "删掉一个对外服务，连同它的密钥与调用记录。\n\nArgs: deployment_id, session, response, write。",
+        "description": "删除对外服务及其关联记录。\n\nArgs: deployment_id, session, response, write。",
         "operationId": "delete_deployment_api_v1_platform_modeling_deployments__deployment_id__delete",
         "parameters": [
           {
@@ -45587,7 +45642,7 @@
         ]
       },
       "get": {
-        "description": "一个对外服务的详情。\n\nArgs: deployment_id, session, _viewer。",
+        "description": "查询单个对外服务详情。Args: deployment_id, session, _viewer。",
         "operationId": "get_deployment_api_v1_platform_modeling_deployments__deployment_id__get",
         "parameters": [
           {
@@ -45629,7 +45684,7 @@
         ]
       },
       "patch": {
-        "description": "修改部署；Args: deployment_id, payload, session, write, response。",
+        "description": "更新对外服务配置。\n\nArgs: deployment_id, payload, session, write, response。",
         "operationId": "update_deployment_api_v1_platform_modeling_deployments__deployment_id__patch",
         "parameters": [
           {
@@ -45700,7 +45755,7 @@
     "/api/v1/platform/modeling-deployments/{deployment_id}/api-keys": {
       "get": {
         "deprecated": true,
-        "description": "一个服务下的全部密钥。⚠ 回执里没有明文。\n\nArgs: deployment_id, session, _viewer。",
+        "description": "查询服务下的历史部署密钥列表。Args: deployment_id, session, _viewer。",
         "operationId": "list_keys_api_v1_platform_modeling_deployments__deployment_id__api_keys_get",
         "parameters": [
           {
@@ -45743,7 +45798,7 @@
       },
       "post": {
         "deprecated": true,
-        "description": "签发已停用，返回 410 并提示使用用户 APIKey。\n\nArgs: deployment_id, _payload, session, _write。",
+        "description": "停用独立部署密钥签发并返回提示。\n\nArgs: deployment_id, _payload, session, _write。",
         "operationId": "create_key_api_v1_platform_modeling_deployments__deployment_id__api_keys_post",
         "parameters": [
           {
@@ -45817,7 +45872,7 @@
     "/api/v1/platform/modeling-deployments/{deployment_id}/api-keys/{key_id}:revoke": {
       "post": {
         "deprecated": true,
-        "description": "撤销一把钥匙，立刻生效。\n\nArgs: deployment_id, key_id, session, _write。",
+        "description": "撤销指定的历史部署密钥。Args: deployment_id, key_id, session, _write。",
         "operationId": "revoke_key_api_v1_platform_modeling_deployments__deployment_id__api_keys__key_id__revoke_post",
         "parameters": [
           {
@@ -45887,7 +45942,7 @@
     },
     "/api/v1/platform/modeling-deployments/{deployment_id}/call-stats": {
       "get": {
-        "description": "近一个月按天的调用量与出错量。\n\nArgs: deployment_id, session, _viewer。",
+        "description": "查询对外服务近一月每日调用统计。\n\nArgs: deployment_id, session, _viewer。",
         "operationId": "call_stats_api_v1_platform_modeling_deployments__deployment_id__call_stats_get",
         "parameters": [
           {
@@ -45931,6 +45986,7 @@
     },
     "/api/v1/platform/modeling-deployments/{deployment_id}/switches": {
       "get": {
+        "description": "分页查询部署切换历史。Args: deployment_id, session, _viewer, query。",
         "operationId": "list_switches_api_v1_platform_modeling_deployments__deployment_id__switches_get",
         "parameters": [
           {
@@ -46058,6 +46114,7 @@
     },
     "/api/v1/platform/modeling-deployments/{deployment_id}:rollback": {
       "post": {
+        "description": "回滚部署至历史模型版本。Args: deployment_id, payload, session, write。",
         "operationId": "rollback_deployment_api_v1_platform_modeling_deployments__deployment_id__rollback_post",
         "parameters": [
           {
@@ -46127,6 +46184,7 @@
     },
     "/api/v1/platform/modeling-deployments/{deployment_id}:switch": {
       "post": {
+        "description": "切换部署指向的模型版本。Args: deployment_id, payload, session, write。",
         "operationId": "switch_deployment_api_v1_platform_modeling_deployments__deployment_id__switch_post",
         "parameters": [
           {
@@ -46196,6 +46254,7 @@
     },
     "/api/v1/platform/modeling-instances": {
       "get": {
+        "description": "分页列出模型实例。Args: session, _viewer, query。",
         "operationId": "list_instances_api_v1_platform_modeling_instances_get",
         "parameters": [
           {
@@ -46400,6 +46459,7 @@
         ]
       },
       "post": {
+        "description": "通过模板创建模型实例。Args: payload, session, response, write。",
         "operationId": "create_instance_api_v1_platform_modeling_instances_post",
         "parameters": [
           {
@@ -46459,6 +46519,7 @@
     },
     "/api/v1/platform/modeling-instances/{instance_id}": {
       "get": {
+        "description": "查询指定模型实例详情。Args: instance_id, session, _viewer。",
         "operationId": "get_instance_api_v1_platform_modeling_instances__instance_id__get",
         "parameters": [
           {
@@ -46502,6 +46563,7 @@
     },
     "/api/v1/platform/modeling-instances/{instance_id}/configuration": {
       "get": {
+        "description": "获取模型实例的配置与模式定义。\n\nArgs: instance_id, session, _viewer, run_id。",
         "operationId": "get_configuration_api_v1_platform_modeling_instances__instance_id__configuration_get",
         "parameters": [
           {
@@ -46560,6 +46622,7 @@
         ]
       },
       "put": {
+        "description": "更新模型实例的全部配置参数。\n\nArgs: instance_id, payload, session, write。",
         "operationId": "configure_instance_api_v1_platform_modeling_instances__instance_id__configuration_put",
         "parameters": [
           {
@@ -46629,6 +46692,7 @@
     },
     "/api/v1/platform/modeling-instances/{instance_id}:archive": {
       "post": {
+        "description": "归档指定模型实例。Args: instance_id, payload, session, write。",
         "operationId": "archive_instance_api_v1_platform_modeling_instances__instance_id__archive_post",
         "parameters": [
           {
@@ -46698,6 +46762,7 @@
     },
     "/api/v1/platform/modeling-instances/{instance_id}:deploy": {
       "post": {
+        "description": "部署模型实例的指定版本。\n\nArgs: instance_id, payload, session, write, response。",
         "operationId": "deploy_instance_api_v1_platform_modeling_instances__instance_id__deploy_post",
         "parameters": [
           {
@@ -46767,6 +46832,7 @@
     },
     "/api/v1/platform/modeling-instances/{instance_id}:restore": {
       "post": {
+        "description": "恢复已归档的模型实例。Args: instance_id, payload, session, write。",
         "operationId": "restore_instance_api_v1_platform_modeling_instances__instance_id__restore_post",
         "parameters": [
           {
@@ -46836,6 +46902,7 @@
     },
     "/api/v1/platform/modeling-instances/{instance_id}:train": {
       "post": {
+        "description": "发起指定模型实例的训练任务。\n\nArgs: instance_id, payload, session, write, context。",
         "operationId": "train_instance_api_v1_platform_modeling_instances__instance_id__train_post",
         "parameters": [
           {
@@ -46905,6 +46972,7 @@
     },
     "/api/v1/platform/modeling-model-versions": {
       "get": {
+        "description": "分页列出模型版本摘要。Args: session, _viewer, query。",
         "operationId": "list_versions_api_v1_platform_modeling_model_versions_get",
         "parameters": [
           {
@@ -47168,7 +47236,7 @@
         ]
       },
       "post": {
-        "description": "发布成功运行；Args: payload, response, write, publication。",
+        "description": "发布模型版本。Args: payload, response, write, publication。",
         "operationId": "publish_version_api_v1_platform_modeling_model_versions_post",
         "parameters": [
           {
@@ -47228,6 +47296,7 @@
     },
     "/api/v1/platform/modeling-model-versions/folders": {
       "get": {
+        "description": "分页查询模型版本文件夹列表。Args: session, page, _viewer。",
         "operationId": "list_folders_api_v1_platform_modeling_model_versions_folders_get",
         "parameters": [
           {
@@ -47283,6 +47352,7 @@
         ]
       },
       "post": {
+        "description": "创建模型版本文件夹。Args: payload, session, write。",
         "operationId": "create_folder_api_v1_platform_modeling_model_versions_folders_post",
         "parameters": [
           {
@@ -47342,6 +47412,7 @@
     },
     "/api/v1/platform/modeling-model-versions/folders/{folder_id}": {
       "patch": {
+        "description": "重命名模型版本文件夹。Args: folder_id, payload, session, write。",
         "operationId": "rename_folder_api_v1_platform_modeling_model_versions_folders__folder_id__patch",
         "parameters": [
           {
@@ -47411,7 +47482,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}": {
       "delete": {
-        "description": "退役。还有绑定指着它时 409。\n\nArgs: version_id, session, write, response, store。",
+        "description": "退役指定模型版本。Args: version_id, session, write, response, store。",
         "operationId": "retire_version_api_v1_platform_modeling_model_versions__version_id__delete",
         "parameters": [
           {
@@ -47462,7 +47533,7 @@
         ]
       },
       "get": {
-        "description": "详情，含指标与指纹。\n\nArgs: version_id, session, _viewer。",
+        "description": "查询指定模型版本详情。Args: version_id, session, _viewer。",
         "operationId": "get_version_api_v1_platform_modeling_model_versions__version_id__get",
         "parameters": [
           {
@@ -47504,7 +47575,7 @@
         ]
       },
       "patch": {
-        "description": "修改展示信息和文件夹。Args: version_id, payload, session, write。",
+        "description": "更新模型版本展示信息与所属文件夹。\n\nArgs: version_id, payload, session, write。",
         "operationId": "update_version_metadata_api_v1_platform_modeling_model_versions__version_id__patch",
         "parameters": [
           {
@@ -47574,6 +47645,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}/deletion-impact": {
       "get": {
+        "description": "预览删除模型版本的影响范围。Args: version_id, session, caller。",
         "operationId": "preview_deletion_api_v1_platform_modeling_model_versions__version_id__deletion_impact_get",
         "parameters": [
           {
@@ -47617,6 +47689,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}/deployments": {
       "get": {
+        "description": "分页查询引用指定版本的部署列表。\n\nArgs: version_id, session, _viewer, query。",
         "operationId": "list_version_deployments_api_v1_platform_modeling_model_versions__version_id__deployments_get",
         "parameters": [
           {
@@ -47744,6 +47817,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}:archive": {
       "post": {
+        "description": "归档指定模型版本。Args: version_id, session, write。",
         "operationId": "archive_version_api_v1_platform_modeling_model_versions__version_id__archive_post",
         "parameters": [
           {
@@ -47803,6 +47877,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}:delete": {
       "post": {
+        "description": "确认删除指定模型版本。Args: version_id, payload, write。",
         "operationId": "confirm_deletion_api_v1_platform_modeling_model_versions__version_id__delete_post",
         "parameters": [
           {
@@ -47865,7 +47940,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}:register-formula": {
       "post": {
-        "description": "一步建库公式条目 + 建绑定。形参从模型签名生成，顺序天然对齐。\n\nArgs: version_id, payload, session, response, caller。",
+        "description": "将模型版本注册为公式条目并建立绑定。\n\nArgs: version_id, payload, session, response, caller。",
         "operationId": "register_formula_api_v1_platform_modeling_model_versions__version_id__register_formula_post",
         "parameters": [
           {
@@ -47919,6 +47994,7 @@
     },
     "/api/v1/platform/modeling-model-versions/{version_id}:restore": {
       "post": {
+        "description": "恢复已归档的模型版本。Args: version_id, session, write。",
         "operationId": "restore_version_api_v1_platform_modeling_model_versions__version_id__restore_post",
         "parameters": [
           {
@@ -47978,7 +48054,7 @@
     },
     "/api/v1/platform/modeling-operators": {
       "get": {
-        "description": "全部算子的完整描述：端口、契约、参数 schema 一次给全。\n\nArgs: _viewer。",
+        "description": "列出全部算子的端口、契约与参数模式定义。Args: _viewer。",
         "operationId": "list_operators_api_v1_platform_modeling_operators_get",
         "responses": {
           "200": {
@@ -48000,6 +48076,7 @@
     },
     "/api/v1/platform/modeling-pipeline-folders": {
       "get": {
+        "description": "分页列出工作流文件夹。Args: session, page, _viewer。",
         "operationId": "list_folders_api_v1_platform_modeling_pipeline_folders_get",
         "parameters": [
           {
@@ -48055,6 +48132,7 @@
         ]
       },
       "post": {
+        "description": "创建工作流文件夹。Args: payload, response, write。",
         "operationId": "create_folder_api_v1_platform_modeling_pipeline_folders_post",
         "parameters": [
           {
@@ -48114,6 +48192,7 @@
     },
     "/api/v1/platform/modeling-pipeline-folders/{folder_id}": {
       "delete": {
+        "description": "删除空的工作流文件夹。Args: folder_id, write。",
         "operationId": "delete_folder_api_v1_platform_modeling_pipeline_folders__folder_id__delete",
         "parameters": [
           {
@@ -48164,6 +48243,7 @@
         ]
       },
       "patch": {
+        "description": "重命名指定工作流文件夹。Args: folder_id, payload, write。",
         "operationId": "rename_folder_api_v1_platform_modeling_pipeline_folders__folder_id__patch",
         "parameters": [
           {
@@ -48233,7 +48313,7 @@
     },
     "/api/v1/platform/modeling-pipelines": {
       "get": {
-        "description": "按名称、编码或文件夹筛选工作流。",
+        "description": "按名称、编码或文件夹筛选工作流。Args: session, _viewer, query。",
         "operationId": "list_pipelines_api_v1_platform_modeling_pipelines_get",
         "parameters": [
           {
@@ -48387,7 +48467,7 @@
         ]
       },
       "post": {
-        "description": "建流水线。支持 `Idempotency-Key`。\n\nArgs: payload, session, response, write。",
+        "description": "创建流水线。Args: payload, session, response, write。",
         "operationId": "create_pipeline_api_v1_platform_modeling_pipelines_post",
         "parameters": [
           {
@@ -48447,7 +48527,7 @@
     },
     "/api/v1/platform/modeling-pipelines/{pipeline_id}": {
       "delete": {
-        "description": "删流水线。还有模型版本时 409。\n\nArgs: pipeline_id, session, write。",
+        "description": "删除指定流水线。Args: pipeline_id, session, write。",
         "operationId": "delete_pipeline_api_v1_platform_modeling_pipelines__pipeline_id__delete",
         "parameters": [
           {
@@ -48498,7 +48578,7 @@
         ]
       },
       "get": {
-        "description": "详情，带整张图。\n\nArgs: pipeline_id, session, _viewer。",
+        "description": "查询指定流水线详情与完整图定义。Args: pipeline_id, session, _viewer。",
         "operationId": "get_pipeline_api_v1_platform_modeling_pipelines__pipeline_id__get",
         "parameters": [
           {
@@ -48540,7 +48620,7 @@
         ]
       },
       "patch": {
-        "description": "整体保存。`code` 不可改。\n\nArgs: pipeline_id, payload, session, _write。",
+        "description": "保存流水线更新内容。Args: pipeline_id, payload, session, _write。",
         "operationId": "update_pipeline_api_v1_platform_modeling_pipelines__pipeline_id__patch",
         "parameters": [
           {
@@ -48610,6 +48690,7 @@
     },
     "/api/v1/platform/modeling-pipelines/{pipeline_id}/deletion-impact": {
       "get": {
+        "description": "预览删除流水线的影响范围。Args: pipeline_id, session, caller。",
         "operationId": "preview_deletion_api_v1_platform_modeling_pipelines__pipeline_id__deletion_impact_get",
         "parameters": [
           {
@@ -48653,6 +48734,7 @@
     },
     "/api/v1/platform/modeling-pipelines/{pipeline_id}/schedule": {
       "get": {
+        "description": "查询工作流的定时训练规则。Args: pipeline_id, session, _viewer。",
         "operationId": "get_schedule_api_v1_platform_modeling_pipelines__pipeline_id__schedule_get",
         "parameters": [
           {
@@ -48694,6 +48776,7 @@
         ]
       },
       "put": {
+        "description": "保存工作流的定时训练规则。\n\nArgs: pipeline_id, payload, session, caller。",
         "operationId": "save_schedule_api_v1_platform_modeling_pipelines__pipeline_id__schedule_put",
         "parameters": [
           {
@@ -48747,6 +48830,7 @@
     },
     "/api/v1/platform/modeling-pipelines/{pipeline_id}:delete": {
       "post": {
+        "description": "确认删除指定流水线。Args: pipeline_id, payload, write。",
         "operationId": "confirm_deletion_api_v1_platform_modeling_pipelines__pipeline_id__delete_post",
         "parameters": [
           {
@@ -48809,7 +48893,7 @@
     },
     "/api/v1/platform/modeling-pipelines/{pipeline_id}:export": {
       "post": {
-        "description": "只导出定义与算子版本。\n\nArgs: pipeline_id, session, _write。",
+        "description": "导出已保存流水线的定义与算子版本。Args: pipeline_id, session, _write。",
         "operationId": "export_pipeline_api_v1_platform_modeling_pipelines__pipeline_id__export_post",
         "parameters": [
           {
@@ -48869,7 +48953,7 @@
     },
     "/api/v1/platform/modeling-pipelines/{pipeline_id}:run": {
       "post": {
-        "description": "发起一次运行。同一条流水线已有在途运行时 409。\n\nArgs: pipeline_id, payload, session, context, response。",
+        "description": "发起一次流水线运行任务。\n\nArgs: pipeline_id, payload, session, context, write。",
         "operationId": "start_run_api_v1_platform_modeling_pipelines__pipeline_id__run_post",
         "parameters": [
           {
@@ -48939,7 +49023,7 @@
     },
     "/api/v1/platform/modeling-pipelines/{pipeline_id}:validate": {
       "post": {
-        "description": "把图的问题一次列全。与保存、导入、运行前用的是同一份实现。\n\n⚠ 校验的是**请求体里那张图**（画布上还没保存的那份）；整个请求体留空才回退\n到库里那份。\nArgs: pipeline_id, session, _write, payload。",
+        "description": "校验指定流水线或请求体中的图定义。\n\nArgs: pipeline_id, session, _write, payload。",
         "operationId": "validate_pipeline_api_v1_platform_modeling_pipelines__pipeline_id__validate_post",
         "parameters": [
           {
@@ -49016,7 +49100,7 @@
     },
     "/api/v1/platform/modeling-pipelines:import": {
       "post": {
-        "description": "创建独立流水线，支持 Idempotency-Key；Args: payload, session, write。",
+        "description": "将导出的文档导入为独立流水线。Args: payload, session, write。",
         "operationId": "import_pipeline_api_v1_platform_modeling_pipelines_import_post",
         "parameters": [
           {
@@ -49076,7 +49160,7 @@
     },
     "/api/v1/platform/modeling-pipelines:inspect-import": {
       "post": {
-        "description": "检查兼容性与目标环境引用，不写入；Args: payload, session, _write。",
+        "description": "预检流水线导出文档的兼容性与环境引用。Args: payload, session, _write。",
         "operationId": "inspect_import_api_v1_platform_modeling_pipelines_inspect_import_post",
         "parameters": [
           {
@@ -49136,6 +49220,7 @@
     },
     "/api/v1/platform/modeling-pipelines:move": {
       "post": {
+        "description": "批量移动工作流至目标文件夹。Args: payload, write。",
         "operationId": "move_pipelines_api_v1_platform_modeling_pipelines_move_post",
         "parameters": [
           {
@@ -49195,6 +49280,7 @@
     },
     "/api/v1/platform/modeling-runs": {
       "get": {
+        "description": "分页列出运行记录。Args: session, _viewer, query。",
         "operationId": "list_runs_api_v1_platform_modeling_runs_get",
         "parameters": [
           {
@@ -49404,6 +49490,7 @@
     },
     "/api/v1/platform/modeling-runs/{run_id}": {
       "delete": {
+        "description": "删除运行记录及其关联的未使用模型。\n\nArgs: run_id, session, write, store。",
         "operationId": "delete_run_api_v1_platform_modeling_runs__run_id__delete",
         "parameters": [
           {
@@ -49454,7 +49541,7 @@
         ]
       },
       "get": {
-        "description": "状态 + 节点清单 + 当时那份图。**不含结果摘要**，前端每秒轮询它。\n\nArgs: run_id, session, _viewer。",
+        "description": "查询指定运行记录的状态、节点与图定义。Args: run_id, session, _viewer。",
         "operationId": "get_run_api_v1_platform_modeling_runs__run_id__get",
         "parameters": [
           {
@@ -49498,6 +49585,7 @@
     },
     "/api/v1/platform/modeling-runs/{run_id}/deletion-impact": {
       "get": {
+        "description": "预览删除运行记录的影响范围。Args: run_id, session, caller。",
         "operationId": "preview_deletion_api_v1_platform_modeling_runs__run_id__deletion_impact_get",
         "parameters": [
           {
@@ -49541,7 +49629,7 @@
     },
     "/api/v1/platform/modeling-runs/{run_id}/frames/{node_id}": {
       "get": {
-        "description": "把某个端口那份 CSV 交出去。理由与偏离见 `services/frame_export`。\n\nArgs: run_id, node_id, session, store, _caller, port。",
+        "description": "下载指定节点输出端口的全量结果文件。\n\nArgs: run_id, node_id, session, store, _caller, port。",
         "operationId": "download_frame_api_v1_platform_modeling_runs__run_id__frames__node_id__get",
         "parameters": [
           {
@@ -49597,7 +49685,7 @@
     },
     "/api/v1/platform/modeling-runs/{run_id}/nodes/{node_id}": {
       "get": {
-        "description": "单个节点的中间结果，按节点懒加载。\n\nArgs: run_id, node_id, session, _viewer。",
+        "description": "查询单个节点的运行结果。Args: run_id, node_id, session, _viewer。",
         "operationId": "get_node_run_api_v1_platform_modeling_runs__run_id__nodes__node_id__get",
         "parameters": [
           {
@@ -49650,7 +49738,7 @@
     },
     "/api/v1/platform/modeling-runs/{run_id}/operator-results": {
       "get": {
-        "description": "读取逐步状态与聚合指标。Args: run_id, session, _viewer。",
+        "description": "读取一次运行的逐算子状态与聚合指标。Args: run_id, session, _viewer。",
         "operationId": "get_operator_results_api_v1_platform_modeling_runs__run_id__operator_results_get",
         "parameters": [
           {
@@ -49694,7 +49782,7 @@
     },
     "/api/v1/platform/modeling-runs/{run_id}:cancel": {
       "post": {
-        "description": "请求取消。终态在下一个节点边界才落，中间态是 `cancelling`。\n\nArgs: run_id, session, write。",
+        "description": "请求取消指定运行任务。Args: run_id, session, write。",
         "operationId": "cancel_run_api_v1_platform_modeling_runs__run_id__cancel_post",
         "parameters": [
           {
@@ -49754,6 +49842,7 @@
     },
     "/api/v1/platform/modeling-runs/{run_id}:delete": {
       "post": {
+        "description": "确认删除指定运行记录。Args: run_id, payload, write。",
         "operationId": "confirm_deletion_api_v1_platform_modeling_runs__run_id__delete_post",
         "parameters": [
           {
@@ -49816,6 +49905,7 @@
     },
     "/api/v1/platform/modeling-runs/{run_id}:deploy": {
       "post": {
+        "description": "发布并部署本次运行产出的模型。\n\nArgs: run_id, payload, write, publication。",
         "operationId": "deploy_run_api_v1_platform_modeling_runs__run_id__deploy_post",
         "parameters": [
           {
@@ -49885,6 +49975,7 @@
     },
     "/api/v1/platform/modeling-runtime-params": {
       "get": {
+        "description": "读取业务模块运行参数。Args: session, settings, _viewer, section。",
         "operationId": "read_api_v1_platform_modeling_runtime_params_get",
         "parameters": [
           {
@@ -49934,6 +50025,7 @@
     },
     "/api/v1/platform/modeling-runtime-params/{section}": {
       "put": {
+        "description": "更新业务模块运行参数。\n\nArgs: section, payload, session, settings, writer。",
         "operationId": "write_api_v1_platform_modeling_runtime_params__section__put",
         "parameters": [
           {
@@ -49986,6 +50078,7 @@
     },
     "/api/v1/platform/modeling-runtime-params/{section}:reset": {
       "post": {
+        "description": "恢复业务模块运行参数默认值。\n\nArgs: section, session, settings, writer。",
         "operationId": "reset_api_v1_platform_modeling_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -50028,6 +50121,7 @@
     },
     "/api/v1/platform/modeling-templates": {
       "get": {
+        "description": "分页列出建模模板。Args: session, page, _viewer, q。",
         "operationId": "list_templates_api_v1_platform_modeling_templates_get",
         "parameters": [
           {
@@ -50099,6 +50193,7 @@
         ]
       },
       "post": {
+        "description": "发布新的建模模板。Args: payload, session, response, write。",
         "operationId": "create_template_api_v1_platform_modeling_templates_post",
         "parameters": [
           {
@@ -50158,6 +50253,7 @@
     },
     "/api/v1/platform/modeling-templates/{template_id}": {
       "delete": {
+        "description": "删除指定工作流模板。Args: template_id, session, write。",
         "operationId": "delete_template_api_v1_platform_modeling_templates__template_id__delete",
         "parameters": [
           {
@@ -50211,6 +50307,7 @@
         ]
       },
       "get": {
+        "description": "查询指定建模模板详情。Args: template_id, session, _viewer。",
         "operationId": "get_template_api_v1_platform_modeling_templates__template_id__get",
         "parameters": [
           {
@@ -50252,6 +50349,7 @@
         ]
       },
       "patch": {
+        "description": "启停或更新指定建模模板。Args: template_id, payload, session, write。",
         "operationId": "update_template_api_v1_platform_modeling_templates__template_id__patch",
         "parameters": [
           {
@@ -50321,6 +50419,7 @@
     },
     "/api/v1/platform/modeling-templates/{template_id}/configuration": {
       "get": {
+        "description": "获取建模模板的配置与模式定义。Args: template_id, session, _viewer。",
         "operationId": "get_configuration_api_v1_platform_modeling_templates__template_id__configuration_get",
         "parameters": [
           {
@@ -50364,6 +50463,7 @@
     },
     "/api/v1/platform/modeling-templates/{template_id}:create-workflow": {
       "post": {
+        "description": "基于模板创建新的工作流。\n\nArgs: template_id, payload, session, response, write。",
         "operationId": "create_workflow_api_v1_platform_modeling_templates__template_id__create_workflow_post",
         "parameters": [
           {
@@ -50433,7 +50533,7 @@
     },
     "/api/v1/platform/module-types": {
       "get": {
-        "description": "全部模块类型及其配置字段与绑定槽。\n\nArgs: container, _viewer。",
+        "description": "列出全部模块类型及其配置字段与绑定槽定义。\n\nArgs: container, _viewer。",
         "operationId": "list_module_types_api_v1_platform_module_types_get",
         "responses": {
           "200": {
@@ -50455,7 +50555,7 @@
     },
     "/api/v1/platform/module-types/{module_type}": {
       "get": {
-        "description": "单个模块类型的配置字段、绑定槽、预设，外加三张读它要用的图例。\n\n⚠ 图例跟着详情一起给：Agent 要摆一个模块时只拉这一个，拉不到图例就只能\n猜每一格 `type` 是什么形状的值——而写错形状的值存得下去、也不报错。\n\nArgs: module_type, container, _viewer。",
+        "description": "获取单个模块类型的配置字段、绑定槽、预设及配套图例。\n\nArgs: module_type, container, _viewer。",
         "operationId": "read_module_type_api_v1_platform_module_types__module_type__get",
         "parameters": [
           {
@@ -50498,7 +50598,7 @@
     },
     "/api/v1/platform/open-models/{code}": {
       "get": {
-        "description": "这个模型要哪些参数、给出什么。\n\n⚠ 回的是**剥掉训练统计**的那一份：训练区间的具体数值是训练数据的分布，\n属于内部信息（D8）。\nArgs: call。",
+        "description": "查询对外暴露的模型类型与输入输出参数签名。Args: call。",
         "operationId": "get_signature_api_v1_platform_open_models__code__get",
         "parameters": [
           {
@@ -50546,7 +50646,7 @@
     },
     "/api/v1/platform/open-models/{code}:calculate": {
       "post": {
-        "description": "返回按模型规则计算的逐行明细。Args: payload, deps, call。",
+        "description": "执行规则计算并返回逐行明细。Args: payload, deps, call。",
         "operationId": "calculate_api_v1_platform_open_models__code__calculate_post",
         "parameters": [
           {
@@ -50604,7 +50704,7 @@
     },
     "/api/v1/platform/open-models/{code}:detect": {
       "post": {
-        "description": "按模型阈值判断一批设备实时输入。Args: payload, deps, call。",
+        "description": "执行设备实时输入异常检测。Args: payload, deps, call。",
         "operationId": "detect_api_v1_platform_open_models__code__detect_post",
         "parameters": [
           {
@@ -50662,7 +50762,7 @@
     },
     "/api/v1/platform/open-models/{code}:predict": {
       "post": {
-        "description": "算一批数。\n\nArgs: payload, deps, call。",
+        "description": "执行批量模型预测并记录调用。Args: payload, deps, call。",
         "operationId": "predict_api_v1_platform_open_models__code__predict_post",
         "parameters": [
           {
@@ -50720,7 +50820,7 @@
     },
     "/api/v1/platform/point-histories": {
       "get": {
-        "description": "按点位与时间区间取历史读数。**游标分页**。\n\nArgs: source, page, _viewer, node_keys, range_start, range_end。",
+        "description": "按点位与时间区间游标分页查询历史读数。\n\nArgs: source, page, _viewer, node_keys, range_start, range_end。",
         "operationId": "list_history_api_v1_platform_point_histories_get",
         "parameters": [
           {
@@ -50813,7 +50913,7 @@
     },
     "/api/v1/platform/point-histories/latest": {
       "get": {
-        "description": "返回最近采样时刻的归档，没有记录时 data 为空。",
+        "description": "返回单个点位最近采样时刻的归档记录。\n\nArgs: node_key, source, _viewer。",
         "operationId": "get_latest_history_api_v1_platform_point_histories_latest_get",
         "parameters": [
           {
@@ -50856,7 +50956,7 @@
     },
     "/api/v1/platform/point-histories:aggregate": {
       "post": {
-        "description": "按窗口分桶聚合，响应回显它用的时区口径。\n\nArgs: payload, source, container, _viewer。",
+        "description": "按时间窗口分桶聚合点位历史读数。\n\nArgs: payload, source, container, _viewer。",
         "operationId": "aggregate_history_api_v1_platform_point_histories_aggregate_post",
         "requestBody": {
           "content": {
@@ -50944,7 +51044,7 @@
     },
     "/api/v1/platform/public-dashboards/{public_token}": {
       "get": {
-        "description": "读一张已发布的大屏。令牌无效或已被撤回一律 404。\n\nArgs: public_token, session。",
+        "description": "按公开令牌读取已发布大屏，无效或撤回时返回 404。\n\nArgs: public_token, session。",
         "operationId": "read_public_dashboard_api_v1_platform_public_dashboards__public_token__get",
         "parameters": [
           {
@@ -50987,7 +51087,7 @@
     },
     "/api/v1/platform/public-dashboards/{public_token}/dataset-latest": {
       "get": {
-        "description": "仅取本屏绑定的最新台账值。Args: public_token, session, response。",
+        "description": "按公开令牌获取大屏已绑定台账列的最新值。\n\nArgs: public_token, session, response。",
         "operationId": "read_public_dashboard_dataset_latest_api_v1_platform_public_dashboards__public_token__dataset_latest_get",
         "parameters": [
           {
@@ -51030,6 +51130,7 @@
     },
     "/api/v1/platform/ready": {
       "get": {
+        "description": "检查门控状态与依赖探针并响应服务就绪状态。",
         "operationId": "ready_api_v1_platform_ready_get",
         "responses": {
           "200": {
@@ -51350,6 +51451,7 @@
     },
     "/api/v1/platform/report-renders": {
       "get": {
+        "description": "分页查询报告生成记录。\n\nArgs: session, page, _viewer, template_id。",
         "operationId": "list_renders_api_v1_platform_report_renders_get",
         "parameters": [
           {
@@ -51426,6 +51528,7 @@
         ]
       },
       "post": {
+        "description": "发起一次报告生成任务。Args: payload, session, context。",
         "operationId": "start_render_api_v1_platform_report_renders_post",
         "parameters": [
           {
@@ -51485,7 +51588,7 @@
     },
     "/api/v1/platform/report-renders/latest": {
       "get": {
-        "description": "大屏与查看页读取最新成功报告摘要（默认按报告期降序）。",
+        "description": "读取最新成功报告摘要。\n\nArgs: session, _viewer, template_code, template_id, order_by。",
         "operationId": "read_latest_render_api_v1_platform_report_renders_latest_get",
         "parameters": [
           {
@@ -51567,6 +51670,7 @@
     },
     "/api/v1/platform/report-renders/runtime/settings": {
       "get": {
+        "description": "查询报告运行时配置与可用连接摘要。\n\nArgs: container, _viewer, session。",
         "operationId": "runtime_api_v1_platform_report_renders_runtime_settings_get",
         "responses": {
           "200": {
@@ -51588,6 +51692,7 @@
     },
     "/api/v1/platform/report-renders/{render_id}": {
       "get": {
+        "description": "查询单条报告生成记录详情。Args: render_id, session, viewer。",
         "operationId": "read_render_api_v1_platform_report_renders__render_id__get",
         "parameters": [
           {
@@ -51631,6 +51736,7 @@
     },
     "/api/v1/platform/report-renders/{render_id}/files": {
       "get": {
+        "description": "下载已生成的报告原件字节流。\n\nArgs: render_id, session, store, caller。",
         "operationId": "download_api_v1_platform_report_renders__render_id__files_get",
         "parameters": [
           {
@@ -51667,7 +51773,7 @@
     },
     "/api/v1/platform/report-renders/{render_id}/preview-file": {
       "get": {
-        "description": "只读返回已成功报告原件字节流供大屏与页面在线预览，不写下载审计。",
+        "description": "只读返回已成功报告原件字节流供在线预览。\n\nArgs: render_id, session, store, _viewer。",
         "operationId": "preview_file_api_v1_platform_report_renders__render_id__preview_file_get",
         "parameters": [
           {
@@ -51704,6 +51810,7 @@
     },
     "/api/v1/platform/report-schedules": {
       "get": {
+        "description": "分页查询报告定时规则。Args: session, page, _viewer。",
         "operationId": "list_schedules_api_v1_platform_report_schedules_get",
         "parameters": [
           {
@@ -51759,6 +51866,7 @@
         ]
       },
       "post": {
+        "description": "新建报告定时规则。Args: payload, session, gate, response。",
         "operationId": "create_schedule_api_v1_platform_report_schedules_post",
         "parameters": [
           {
@@ -51818,6 +51926,7 @@
     },
     "/api/v1/platform/report-schedules/runtime-params": {
       "get": {
+        "description": "读取业务模块运行参数。Args: session, settings, _viewer, section。",
         "operationId": "read_api_v1_platform_report_schedules_runtime_params_get",
         "parameters": [
           {
@@ -51867,6 +51976,7 @@
     },
     "/api/v1/platform/report-schedules/runtime-params/{section}": {
       "put": {
+        "description": "更新业务模块运行参数。\n\nArgs: section, payload, session, settings, writer。",
         "operationId": "write_api_v1_platform_report_schedules_runtime_params__section__put",
         "parameters": [
           {
@@ -51919,6 +52029,7 @@
     },
     "/api/v1/platform/report-schedules/runtime-params/{section}:reset": {
       "post": {
+        "description": "恢复业务模块运行参数默认值。\n\nArgs: section, session, settings, writer。",
         "operationId": "reset_api_v1_platform_report_schedules_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -51961,6 +52072,7 @@
     },
     "/api/v1/platform/report-schedules/{schedule_id}": {
       "delete": {
+        "description": "删除报告定时规则。Args: schedule_id, session, gate。",
         "operationId": "delete_schedule_api_v1_platform_report_schedules__schedule_id__delete",
         "parameters": [
           {
@@ -52011,6 +52123,7 @@
         ]
       },
       "put": {
+        "description": "更新报告定时规则。Args: schedule_id, payload, session, gate。",
         "operationId": "update_schedule_api_v1_platform_report_schedules__schedule_id__put",
         "parameters": [
           {
@@ -52080,6 +52193,7 @@
     },
     "/api/v1/platform/report-templates": {
       "get": {
+        "description": "分页查询报告模板摘要列表。Args: session, page, _viewer, q。",
         "operationId": "list_templates_api_v1_platform_report_templates_get",
         "parameters": [
           {
@@ -52146,6 +52260,7 @@
         ]
       },
       "post": {
+        "description": "新建报告模板。Args: payload, session, gate, response。",
         "operationId": "create_template_api_v1_platform_report_templates_post",
         "parameters": [
           {
@@ -52205,6 +52320,7 @@
     },
     "/api/v1/platform/report-templates/{template_id}": {
       "delete": {
+        "description": "删除报告模板。Args: template_id, session, gate。",
         "operationId": "delete_template_api_v1_platform_report_templates__template_id__delete",
         "parameters": [
           {
@@ -52255,6 +52371,7 @@
         ]
       },
       "get": {
+        "description": "读取单个报告模板详情。Args: template_id, session, _viewer。",
         "operationId": "read_template_api_v1_platform_report_templates__template_id__get",
         "parameters": [
           {
@@ -52296,6 +52413,7 @@
         ]
       },
       "put": {
+        "description": "更新报告模板配置。Args: template_id, payload, session, gate。",
         "operationId": "update_template_api_v1_platform_report_templates__template_id__put",
         "parameters": [
           {
@@ -52365,6 +52483,7 @@
     },
     "/api/v1/platform/report-templates/{template_id}:preview": {
       "post": {
+        "description": "试算并返回报告模板预览结果。\n\nArgs: template_id, payload, session, _gate, container。",
         "operationId": "preview_template_api_v1_platform_report_templates__template_id__preview_post",
         "parameters": [
           {
@@ -52434,6 +52553,7 @@
     },
     "/api/v1/platform/report-templates:import": {
       "post": {
+        "description": "发起已上传 Word 文档的异步导入任务。Args: payload, session, gate。",
         "operationId": "import_document_api_v1_platform_report_templates_import_post",
         "parameters": [
           {
@@ -52493,6 +52613,7 @@
     },
     "/api/v1/platform/report-templates:upload-ticket": {
       "post": {
+        "description": "签发 Word 模板直传凭证。Args: payload, gate。",
         "operationId": "issue_ticket_api_v1_platform_report_templates_upload_ticket_post",
         "parameters": [
           {
@@ -52552,6 +52673,7 @@
     },
     "/api/v1/platform/report-templates:validate": {
       "post": {
+        "description": "校验报告模板定义合法性。Args: payload, _gate。",
         "operationId": "validate_api_v1_platform_report_templates_validate_post",
         "parameters": [
           {
@@ -52889,7 +53011,7 @@
     },
     "/api/v1/platform/rooms/{room_id}/live-readings": {
       "get": {
-        "description": "房间里每台绑了原始数据的机组在回看窗内的最后一条可用读数。\n\nArgs: room_id, sessions, reader, _viewer。",
+        "description": "查询房间内已绑定空调的最新可用读数。\n\nArgs: room_id, sessions, reader, _viewer。",
         "operationId": "read_live_readings_api_v1_platform_rooms__room_id__live_readings_get",
         "parameters": [
           {
@@ -52933,7 +53055,7 @@
     },
     "/api/v1/platform/rooms/{room_id}/startup-batches": {
       "get": {
-        "description": "批次列表、当前批次、进度、组合覆盖度、数据范围与指纹是否过期。\n\nArgs: room_id, sessions, reader, _viewer, include_source_range。",
+        "description": "查询房间的开机事件抽取批次与组合覆盖度。\n\nArgs: room_id, sessions, reader, _viewer, include_source_range。",
         "operationId": "list_startup_batches_api_v1_platform_rooms__room_id__startup_batches_get",
         "parameters": [
           {
@@ -52987,7 +53109,7 @@
     },
     "/api/v1/platform/rooms/{room_id}/startup-batches:rebuild": {
       "post": {
-        "description": "建一个新批次并把分片排进队列，立刻返回批次 id；同键重试拿回首次结果。\n\nArgs: room_id, payload, session, reader, dispatcher, gate。",
+        "description": "幂等排队创建新的开机事件抽取批次。\n\nArgs: room_id, payload, session, reader, dispatcher, gate。",
         "operationId": "rebuild_startup_batches_api_v1_platform_rooms__room_id__startup_batches_rebuild_post",
         "parameters": [
           {
@@ -53057,7 +53179,7 @@
     },
     "/api/v1/platform/rooms/{room_id}/startup-episodes": {
       "get": {
-        "description": "当前批次里的开机事件，最新的在前。没算过的房间返回空页而不是 404。\n\nArgs: room_id, session, cursor, filters, _viewer。",
+        "description": "游标分页查询房间当前批次的开机事件。\n\nArgs: room_id, session, cursor, filters, _viewer。",
         "operationId": "list_startup_episodes_api_v1_platform_rooms__room_id__startup_episodes_get",
         "parameters": [
           {
@@ -53161,7 +53283,7 @@
     },
     "/api/v1/platform/rooms/{room_id}/startup-exclusions/{started_at}": {
       "delete": {
-        "description": "取消排除。没排除过也返回 204——DELETE 必须幂等。\n\nArgs: room_id, started_at, session, _manager。",
+        "description": "幂等取消指定开机时刻的人工排除记录。\n\nArgs: room_id, started_at, session, _manager。",
         "operationId": "delete_startup_exclusion_api_v1_platform_rooms__room_id__startup_exclusions__started_at__delete",
         "parameters": [
           {
@@ -53206,7 +53328,7 @@
         ]
       },
       "put": {
-        "description": "按自然键排除，重复调用是覆盖。排除人取自调用者身份。\n\nArgs: room_id, started_at, payload, session, caller, _manager。",
+        "description": "按开机时刻登记或覆盖人工排除记录。\n\nArgs: room_id, started_at, payload, session, caller, _manager。",
         "operationId": "put_startup_exclusion_api_v1_platform_rooms__room_id__startup_exclusions__started_at__put",
         "parameters": [
           {
@@ -53270,7 +53392,7 @@
     },
     "/api/v1/platform/runtime-params": {
       "get": {
-        "description": "列出运行参数。给了 `section` 就只回那一组。\n\nArgs: session, settings, _viewer, section。",
+        "description": "列出当前作用域内的运行参数。\n\nArgs: session, settings, _viewer, section。",
         "operationId": "list_runtime_params_api_v1_platform_runtime_params_get",
         "parameters": [
           {
@@ -53320,7 +53442,7 @@
     },
     "/api/v1/platform/runtime-params/{section}": {
       "put": {
-        "description": "改一个分组里的若干项。没给的项不动，改回默认值即删掉覆盖行。\n\nArgs: section, payload, session, settings, writer。",
+        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer。",
         "operationId": "replace_runtime_params_api_v1_platform_runtime_params__section__put",
         "parameters": [
           {
@@ -53373,7 +53495,7 @@
     },
     "/api/v1/platform/runtime-params/{section}:reset": {
       "post": {
-        "description": "删掉该分组的覆盖行，此后重新跟随环境变量。\n\nArgs: section, session, settings, writer。",
+        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer。",
         "operationId": "reset_runtime_params_api_v1_platform_runtime_params__section__reset_post",
         "parameters": [
           {

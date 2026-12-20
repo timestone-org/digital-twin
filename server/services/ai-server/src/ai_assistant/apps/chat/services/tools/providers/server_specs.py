@@ -1,7 +1,4 @@
-"""服务端工具规格；列表工具的输出约束见 docs/AI_ASSISTANT_DESIGN.md。
-
-声明与实现必须同时支持过滤、条数上限及续查入口，由工具契约测试守护。
-"""
+"""服务端工具规格定义，涵盖过滤、分页上限及续查参数契约。"""
 
 from ai_assistant.apps.chat.services.tools.pagination import page_properties
 from llmcore.skills.tools import METADATA_SPECS
@@ -13,7 +10,7 @@ from llmcore.tools.shapes import (
     string_schema,
 )
 
-SERVER_SPECS: tuple[ToolSpec, ...] = (
+SERVER_SPECS: tuple[ToolSpec, ...] = (  # 服务端工具规格
     *METADATA_SPECS,
     ToolSpec(
         name="plan.write",

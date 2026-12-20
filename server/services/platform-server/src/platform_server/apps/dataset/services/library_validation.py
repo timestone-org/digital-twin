@@ -1,4 +1,4 @@
-"""用待保存的库公式试编译已存在的调用者，并同步列的实际依赖。"""
+"""提供库公式修改前对既有调用方的兼容性试编译校验。"""
 
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -28,7 +28,7 @@ from platform_server.apps.dataset.schemas import FormulaUsageOut
 
 @dataclass
 class _Changes:
-    """本次编辑的编译问题与新引用。"""
+    """汇总本次库公式编辑的校验问题与新增外部引用。"""
 
     previous: FormulaLibrary
     proposed: FormulaLibrary
@@ -38,7 +38,7 @@ class _Changes:
     )
 
     def record(self, usage: FormulaUsageOut, deps: FormulaDeps) -> None:
-        """记下需要验证的新增外列，保留原有历史键语义。Args: usage, deps。"""
+        """记录调用列新增的外部列引用。Args: usage, deps。"""
         sources = deps.external_columns
         if not sources:
             return
@@ -59,7 +59,7 @@ async def check_consumers(
     usages: list[FormulaUsageOut],
     dependents: list[str],
 ) -> None:
-    """所有已保存的调用均通过后，才允许同一事务写新定义。
+    """校验所有既有调用方是否兼容待保存的库公式定义。
 
     Args: session, entry, library, usages, dependents。
     """
@@ -86,7 +86,7 @@ async def _check_columns(
     usages: list[FormulaUsageOut],
     checks: _Changes,
 ) -> None:
-    """按台账一次编译，检查跨表引用及同表成环。
+    """按台账批量校验引用列及新增跨表引用合法性。
 
     Args: session, usages, checks。
     """
@@ -121,7 +121,7 @@ def _check_table(
     known_tables: frozenset[str],
     checks: _Changes,
 ) -> None:
-    """取各引用列在新定义下的编译结果。
+    """校验单张台账内引用列在新定义下的编译结果。
 
     Args: columns, usages, known_tables, checks。
     """
@@ -154,7 +154,7 @@ def _check_table(
 
 
 def _column_issue(usage: FormulaUsageOut, reason: str) -> FieldError:
-    """定位实际调用列。Args: usage, reason。"""
+    """构造引用列的兼容性错误详情。Args: usage, reason。"""
     return _issue(
         f"columns[{usage.table_code}.{usage.column_key}]",
         f"台账「{usage.table_name}」",
@@ -163,7 +163,7 @@ def _column_issue(usage: FormulaUsageOut, reason: str) -> FieldError:
 
 
 def _issue(field: str, label: str, reason: str) -> FieldError:
-    """保留位置与编译原因。Args: field, label, reason。"""
+    """构造统一的兼容性错误详情。Args: field, label, reason。"""
     return FieldError(
         field=field, code="formula_incompatible", message=f"{label}：{reason}"
     )

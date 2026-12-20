@@ -1,4 +1,4 @@
-"""OPC UA 值推送运行参数入参与出参模型。"""
+"""定义值推送参数的请求与响应模型。"""
 
 from datetime import datetime
 from typing import Literal
@@ -13,13 +13,13 @@ from opcua_server.apps.instance.schemas.common import (
 
 
 class PublishPatch(InputModel):
-    """值推送参数修改请求体。"""
+    """表示值推送参数的修改请求。"""
 
     values: dict[str, StrictInt] = Field(min_length=1, max_length=2)
 
 
 class PublishOverride(BaseModel):
-    """持久化在 JSONB 快照内的单项覆盖元数据。"""
+    """表示单项值推送参数的覆盖记录。"""
 
     value: StrictInt
     previous: StrictInt
@@ -29,7 +29,7 @@ class PublishOverride(BaseModel):
 
 
 class PublishParamOut(OutputModel):
-    """单项推送参数对外形态（与前端 RuntimeParamItemWire 对齐）。"""
+    """表示单项值推送参数的对外信息。"""
 
     section: Literal["opcua"] = "opcua"
     key: str

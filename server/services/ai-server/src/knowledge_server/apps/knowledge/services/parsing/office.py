@@ -1,15 +1,4 @@
-"""工作簿与演示文稿：xlsx / pptx。
-
-⚠ 两种格式合在一个文件里，是因为它们**共用同一条结构提取思路**（工作表与行 /
-幻灯片序号）。Word 那一路在 `word.py`：它要按文档序穿段落与表格、要捞文本框，
-与这两路不是一回事。
-
-⚠ 这两路的解析都是**纯 CPU 且阻塞**的。调用方必须扔进进程池——放进事件循环
-会把整条消费循环连同健康探针一起冻住，而现象是「服务好好的，队列不动了」。
-
-⚠ 都只读**文本与结构**：不取嵌入的图片、不跑宏、不跟外部引用。一份 Office
-文档里可以有任何东西。
-"""
+"""工作簿与演示文稿的本地纯文本结构解析器。"""
 
 from dataclasses import dataclass
 from io import BytesIO
@@ -35,23 +24,15 @@ from knowledge_server.apps.knowledge.services.parsing.structure import (
     paired,
 )
 
-# 与纯文本那一路同一个上限，理由也同源
-MAX_BLOCKS = 20_000
+MAX_BLOCKS = 20_000  # 单文档最大解析块数
 
-_XLSX_SUFFIXES = (".xlsx", ".xlsm")
-_PPTX_SUFFIXES = (".pptx",)
+_XLSX_SUFFIXES = (".xlsx", ".xlsm")  # 支持的工作簿文件后缀
+_PPTX_SUFFIXES = (".pptx",)  # 支持的演示文稿文件后缀
 
 
 @dataclass(frozen=True)
 class XlsxParser:
-    """工作簿：一行一块，表头拼进正文。
-
-    ⚠ **表头要拼进每一行**：只存 `12.5 | 开 | 3` 的话，检索到这一行也读不出
-    它是什么——列名在第一行，而那一行是另一个块。拼进去之后每一块都自足。
-
-    ⚠ 只读值不读公式（`data_only=True`）：读公式串回来的是 `=SUM(A1:A9)`，
-    检索它毫无意义。代价是没打开过的表取到 `None`——那时如实当空。
-    """
+    """按工作表与行提取工作簿文本，并将表头关联至各数据行。"""
 
     name: str = "xlsx"
     suffixes: tuple[str, ...] = _XLSX_SUFFIXES
@@ -60,7 +41,7 @@ class XlsxParser:
     )
 
     def parse(self, raw: RawItem) -> ParsedDocument:
-        """逐个工作表逐行摊平。
+        """校验并解析工作簿中的全部工作表。
 
         Args: raw。
         """
@@ -75,7 +56,6 @@ class XlsxParser:
                 if len(made) >= MAX_BLOCKS:
                     break
         finally:
-            # ⚠ read_only 模式握着文件句柄，不关会攒着不放
             book.close()
         return ParsedDocument(
             title=raw.filename,
@@ -85,7 +65,7 @@ class XlsxParser:
 
 
 def _sheet_blocks(sheet: Worksheet, made_so_far: int) -> list[Block]:
-    """一个工作表摊成行块，第一行当表头。
+    """将单个工作表转换为标题块与数据行块。
 
     Args: sheet, made_so_far。
     """
@@ -121,7 +101,7 @@ def _sheet_blocks(sheet: Worksheet, made_so_far: int) -> list[Block]:
 
 @dataclass(frozen=True)
 class PptxParser:
-    """演示文稿：一页一组块，页码进 locator。"""
+    """按幻灯片页序提取演示文稿文本与页码定位。"""
 
     name: str = "pptx"
     suffixes: tuple[str, ...] = _PPTX_SUFFIXES
@@ -131,7 +111,7 @@ class PptxParser:
     )
 
     def parse(self, raw: RawItem) -> ParsedDocument:
-        """逐页取文本框，每页第一个当这页的标题。
+        """校验并解析演示文稿中的全部幻灯片。
 
         Args: raw。
         """
@@ -150,7 +130,7 @@ class PptxParser:
 
 
 def _slide_blocks(slide: Slide, page: int, made_so_far: int) -> list[Block]:
-    """一页里的文本框。第一个非空的当这页标题。
+    """提取单页幻灯片中的标题与段落文本块。
 
     Args: slide, page, made_so_far。
     """
@@ -159,13 +139,8 @@ def _slide_blocks(slide: Slide, page: int, made_so_far: int) -> list[Block]:
     for shape in slide.shapes:
         if made_so_far + len(made) >= MAX_BLOCKS:
             break
-        # ⚠ 没有 `text_frame` 的形状（图片、连线、表格容器）直接跳过：
-        # 取它的 `text` 会抛，而一次抛就是整份文档摄取失败
         if not shape.has_text_frame:
             continue
-        # ⚠ `has_text_frame` 挂在 `BaseShape` 上，`text_frame` 只在带文本的
-        # 子类上——上一行判过之后收窄一次，不然类型检查看到的是「基类没有
-        # 这个属性」，而运行期它是好的
         text = cast("Shape", shape).text_frame.text.strip()
         if not text:
             continue

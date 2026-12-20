@@ -1,6 +1,4 @@
-/**
- * @fileoverview DtSpinner 的展示：尺寸、可访问名称与三种常见摆法。
- */
+/** @fileoverview 加载指示组件的展示：不同尺寸、可访问名称与常见布局。 */
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtButton, DtCard, DtSpinner } from '../src'
 
@@ -26,11 +24,12 @@ const meta = {
 } satisfies Meta<typeof DtSpinner>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {}
 
-/** 尺寸：正文里 16–20，区块中央 28–36，整页 48 以上。 */
+/** 不同尺寸的加载指示展示。 */
 export const 尺寸: Story = {
   render: (args) => ({
     components: { DtSpinner },
@@ -46,7 +45,7 @@ export const 尺寸: Story = {
   }),
 }
 
-/** 三种摆法：跟在文字后、区块中央、按钮内部（后者由 DtButton 自己给）。 */
+/** 行内文字旁、区块中央与按钮内部的常见加载布局。 */
 export const 常见摆法: Story = {
   render: (args) => ({
     components: { DtButton, DtCard, DtSpinner },
@@ -71,7 +70,7 @@ export const 常见摆法: Story = {
   }),
 }
 
-/** 可访问名称：按场景写具体一点，一页里有多个时才分得清。 */
+/** 不同场景下的可访问名称配置示例。 */
 export const 可访问名称: Story = {
   render: (args) => ({
     components: { DtSpinner },

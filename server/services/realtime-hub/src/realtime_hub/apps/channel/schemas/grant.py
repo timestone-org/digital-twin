@@ -1,8 +1,4 @@
-"""匿名授权面的出入参。只在内部端点上用。
-
-⚠ 入参收的是**指纹不是票据**：票据是一枚可直接使用的凭据，让它经过这条
-内部调用就等于在两个服务的日志与内存里各留一份（`models/grant.py`）。
-"""
+"""匿名授权内部接口的请求与响应模型。"""
 
 from pydantic import Field
 
@@ -13,10 +9,8 @@ from realtime_hub.apps.channel.schemas.topic import (
     OutputModel,
 )
 
-# SHA-256 的十六进制串，长度与形状都钉死：收到别的形状说明推送方那边换了
-# 算法，而那种漂移的表现是所有公开链接一律订不上
-TICKET_HASH_LENGTH = 64
-TICKET_HASH_PATTERN = r"^[0-9a-f]{64}$"
+TICKET_HASH_LENGTH = 64  # 票据指纹固定长度
+TICKET_HASH_PATTERN = r"^[0-9a-f]{64}$"  # 票据指纹格式正则
 
 
 class PublicGrantDeclareIn(InputModel):
@@ -32,14 +26,14 @@ class PublicGrantDeclareIn(InputModel):
 
 
 class PublicGrantListOut(OutputModel):
-    """某个推送方名下的全部授权指纹。对账用，不分页。"""
+    """表示指定推送方名下的全部匿名授权指纹列表。"""
 
     publisher: str
     ticket_hashes: list[str]
 
 
 class PublicGrantRevokeOut(OutputModel):
-    """注销结果。`is_removed` 为假表示本来就没有——重复注销是正常路径。"""
+    """表示匿名授权注销结果。"""
 
     ticket_hash: str
     is_removed: bool

@@ -3,15 +3,14 @@ import type { AssistantToolCall, BindingPayload } from '@dt/contracts'
 
 import { historyDetail } from './historyBinding'
 
-/** 默认工作面可写的来源。 */
+/** 可由助手写入的数据来源类型。 */
 export type WritableSourceKind = 'opcua' | 'static'
 
 /**
- * 按入参把一条绑定改成它要的取数方式。
- * ⚠ 传进来的 `base` 必须是**已有的那一条**（有就用它），绑定 id 是实时推送的
- * 关联键，重生成会让关联每次保存断一次。
- * @param base 已有的那条绑定，或新建的一条
- * @param call 模型下发的调用
+ * 按工具调用参数更新绑定数据来源，保留既有绑定身份并清理旧配置。
+ * @param base 待更新的基础绑定对象
+ * @param call 助手工具调用信息
+ * @param allowSeries 是否允许写入历史序列来源
  */
 export function withSource(
   base: BindingPayload,
@@ -34,7 +33,11 @@ export function withSource(
     : asPoint(clean, call)
 }
 
-/** 接实时点位。 */
+/**
+ * 将绑定更新为实时点位来源。
+ * @param base 已清理旧配置的基础绑定对象
+ * @param call 助手工具调用信息
+ */
 function asPoint(
   base: BindingPayload,
   call: AssistantToolCall,
@@ -48,10 +51,9 @@ function asPoint(
 }
 
 /**
- * 写一个固定值。
- * ⚠ `null` 在取数那一层的口径是「没配过」而不是「值是空」——写下去的表现是
- * 这一格显示取不到，而助手会以为自己配好了。所以当场拒。
- * ⚠ `0` / `false` / `''` 都是合法常量，别按真假判。
+ * 将绑定更新为非空静态常量来源。
+ * @param base 已清理旧配置的基础绑定对象
+ * @param call 助手工具调用信息
  */
 function asConstant(
   base: BindingPayload,
@@ -69,7 +71,10 @@ function asConstant(
   }
 }
 
-/** 取数来源；不给就是接点位。认不出的一律直说，不要默默当成点位。 */
+/**
+ * 解析并校验调用参数中的数据来源类型，默认实时点位。
+ * @param call 助手工具调用信息
+ */
 function sourceKindOf(call: AssistantToolCall): WritableSourceKind {
   const given: unknown = call.arguments.source_kind
   if (given === undefined || given === 'opcua') return 'opcua'
@@ -80,6 +85,11 @@ function sourceKindOf(call: AssistantToolCall): WritableSourceKind {
   )
 }
 
+/**
+ * 读取必需的非空字符串参数。
+ * @param call 助手工具调用信息
+ * @param name 参数名
+ */
 function textArg(call: AssistantToolCall, name: string): string {
   const given = call.arguments[name]
   if (typeof given !== 'string' || given === '') {

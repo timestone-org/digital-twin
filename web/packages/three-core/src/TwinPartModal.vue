@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 部件详情弹窗：装配导航、独立模型预览与自适应读数卡片。
- * 场景生命周期与字段契约见 docs/TWIN_PART_INTERACTION_DESIGN.md。
- */
+/** @fileoverview 部件详情弹窗组件，集成装配导航、独立模型预览、视角调整与读数卡片。 */
 import type {
   TwinPart,
   TwinPanel,
@@ -43,11 +40,11 @@ const props = defineProps<{
   partValues: TwinPartValues
   /** 取这个部件在模型里的对象；模型没加载时给空数组。 */
   objectsOf: (partId: string) => readonly THREE.Object3D[]
-  /** 渲染器工厂；测试里换成 headless 替身。 */
+  /** 模型预览渲染器工厂。 */
   rendererFactory?: SceneRendererFactory
   /** 在编辑器里直接调整并应用独立模型视角。 */
   editable?: boolean
-  /** 主场景部件材质或模型重建版本；变化时重建独立预览以释放作废句柄。 */
+  /** 模型与材质重建版本号。 */
   revision?: number
 }>()
 
@@ -74,11 +71,7 @@ const assembly = computed(() =>
 )
 const hasAssembly = computed(() => assembly.value.length > 1)
 
-/**
- * 现在看的是哪个部件。
- * ⚠ 找不到就退回打开的那一个，绝不给 null：弹窗开着而当前件是空的话，卡片与
- * 画布整份不建，而屏幕上只是一块空白。
- */
+/** 当前查看的装配部件；未命中时回退到打开的根部件。 */
 const current = computed<TwinPart | null>(() => {
   const root = props.part
   if (root === null) return null
@@ -105,6 +98,7 @@ watch(
   isOpen,
   (open, _, onCleanup) => {
     if (!open) return
+    /** 根据当前窗口尺寸更新弹窗缩放比例。 */
     const measureViewport = () => {
       viewportScale.value = Math.min(
         window.innerWidth / 1920,
@@ -150,6 +144,11 @@ const shellStyle = computed<CSSProperties>(() => {
       ...overlayChrome(),
       ...(scaledTable.value ? { zoom: viewportScale.value } : {}),
     }
+  /**
+   * 将颜色配置值解析为可用的 CSS 颜色。
+   * @param value 配置的颜色值或令牌名
+   * @param fallback 默认兜底颜色
+   */
   const color = (value: string, fallback: string) =>
     value.startsWith('--') ? `var(${value})` : value || fallback
   return {
@@ -171,27 +170,34 @@ const width = computed(() => {
 const showModel = computed(() => current.value?.detail.showModel === true)
 const noFields = computed(() => current.value?.detail.fields.length === 0)
 
-/** 舞台上克隆哪些对象：当前件自己，加上它收着的全部后代。 */
+/**
+ * 获取当前部件及其后代在场景中对应的模型对象列表。
+ * @param part 目标部件配置
+ */
 function stageObjects(part: TwinPart): readonly THREE.Object3D[] {
   return partAssembly(props.parts, part.id).flatMap((node) =>
     props.objectsOf(node.part.id),
   )
 }
 
+/** 同步预览画布尺寸。 */
 function measure(): void {
   const stage = stageRef.value
   if (stage === null) return
   preview?.measure(stage.clientWidth, stage.clientHeight)
 }
 
+/**
+ * 推进一帧独立模型预览渲染。
+ * @param now 当前帧时间戳
+ */
 function tick(now: number): void {
   preview?.frame(clock.tick(now))
   frameHandle = requestAnimationFrame(tick)
 }
 
+/** 停止并释放当前独立模型预览。 */
 function stopPreview(): void {
-  // ⚠ 没在跑就别叫：`cancelAnimationFrame(0)` 虽然无害，但会让「卸载时到底停了
-  //   几个循环」这类断言数不清是谁停的
   if (frameHandle !== 0) cancelAnimationFrame(frameHandle)
   frameHandle = 0
   observer?.disconnect()
@@ -202,6 +208,7 @@ function stopPreview(): void {
   stageEmpty.value = false
 }
 
+/** 按当前部件配置启动独立模型预览。 */
 function startPreview(): void {
   const stage = stageRef.value
   const part = current.value
@@ -228,24 +235,20 @@ function startPreview(): void {
   frameHandle = requestAnimationFrame(tick)
 }
 
-/**
- * 换部件（或开关弹窗、在装配栏里换一行）时整份重来。
- * ⚠ 必须 `flush: 'post'`：弹窗的 DOM 由 `v-if` 建出来，默认时机跑的话两个 ref
- * 都还是 null，卡片与画布整份不建——而它不报任何错。
- * ⚠ 换配置时主场景会重建部件材质，预览里克隆的那份材质随之作废，所以这里按
- * **部件引用**重来而不是只在开关时重来。
- */
+/** 按最新部件与配置状态重建独立模型预览。 */
 function rebuild(): void {
   stopPreview()
   startPreview()
 }
 
+/** 将当前预览视角应用为部件详情视角草稿。 */
 function useCurrentView(): void {
   const part = current.value
   if (props.editable !== true || preview === null || part === null) return
   emit('viewChange', { partId: part.id, view: preview.snapshot() })
 }
 
+/** 恢复部件详情预览的默认视角并清空自定义视角。 */
 function restoreDefaultView(): void {
   const part = current.value
   if (props.editable !== true || preview === null || part === null) return
@@ -257,8 +260,6 @@ watch([current, () => props.editable, () => props.revision], rebuild, {
   flush: 'post',
 })
 
-// ⚠ 不用 `immediate: true` 代替这一句：那一档是在 setup 里同步跑的，那时弹窗的
-// DOM 还没建出来，两个 ref 都是 null，卡片与画布整份不建——而它不报任何错
 onMounted(rebuild)
 
 onBeforeUnmount(() => {

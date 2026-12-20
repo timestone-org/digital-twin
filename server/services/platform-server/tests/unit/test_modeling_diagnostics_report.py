@@ -1,10 +1,4 @@
-"""残差分析、特征重要性、交叉验证三步的结果面。
-
-⚠ 三处「算了就丢」在这里买回来：残差随时间的漂移、每一列打乱几遍之间的波动、
-以及被折成四个标量之前的逐折分数与折布局。
-⚠ 按列名建的键一律走块不走 `metrics` 字典：某列恰好叫 `mape` 时，无量纲的 ΔR²
-会被印上百分号（docs/MODELING_RESULT_VIEW_DESIGN.md R-34）。
-"""
+"""验证残差分析、特征重要性与交叉验证三类诊断算子的报告结构与预算契约。"""
 
 from typing import Any
 
@@ -27,26 +21,20 @@ from platform_server.apps.modeling.operators.reporting import ReportBlock
 from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 
-HOUR_MS = 3_600_000
-# 最坏负载：366 天逐时、六十列特征、二十折
-YEAR_ROWS = 366 * 24
-WIDE_COLUMNS = 60
-MAX_FOLDS = 20
-TARGET = "能耗"
-# 四折前向链在这么多行上恰好切出三折，每折十行
-FOLD_ROWS = 40
-# 第二折抬一点、末折抬一大截：三折的分因此互不相同
-MID_SHIFT = 2.0
-LATE_SHIFT = 40.0
+HOUR_MS = 3_600_000  # 单小时毫秒数
+YEAR_ROWS = 366 * 24  # 闰年逐时样本行数
+WIDE_COLUMNS = 60  # 高维特征压测列数
+MAX_FOLDS = 20  # 最大交叉验证折数
+TARGET = "能耗"  # 测试目标列名
+FOLD_ROWS = 40  # 交叉验证基准样本行数
+MID_SHIFT = 2.0  # 第二折目标偏移量
+LATE_SHIFT = 40.0  # 末折目标偏移量
 
 
 def scored(
     rows: tuple[tuple[float, float], ...], *, has_index: bool = False
 ) -> Frame:
-    """造一份打分帧：真实值一列、预测值一列，可带时刻。
-
-    Args: rows, has_index。
-    """
+    """构造可选带时间戳的打分帧。Args: rows, has_index。"""
     return Frame(
         columns=(
             FrameColumn(key="y_true", name="真实值", dtype="number"),
@@ -62,10 +50,7 @@ def scored(
 
 
 def training(columns: int = 2, rows: int = 40, driver: int = 0) -> Frame:
-    """目标由某一列线性决定，其余列与它无关。
-
-    Args: columns, rows, driver（哪一列驱动目标）。
-    """
+    """构造由指定特征列驱动目标的合成训练帧。Args: columns, rows, driver。"""
     return Frame(
         columns=(
             *(
@@ -99,10 +84,7 @@ def training(columns: int = 2, rows: int = 40, driver: int = 0) -> Frame:
 
 
 def model_of(frame: Frame) -> ModelPayload:
-    """在给定帧上训一个线性回归，回它的模型描述。
-
-    Args: frame。
-    """
+    """在指定数据帧上训练线性回归并返回模型载荷。Args: frame。"""
     operator, _ = registry.build("linear_regression", {})
     operator.bind_runtime(tz_offset_minutes=0, split_plan=None)
     payload = operator.run({"train": frame, "test": frame})["model"]
@@ -111,10 +93,7 @@ def model_of(frame: Frame) -> ModelPayload:
 
 
 def ran(code: str, inputs: dict[str, Any], **config: Any) -> OperatorBase:
-    """跑一遍某个诊断算子，回它自己（`report()` 要问它）。
-
-    Args: code, inputs, config。
-    """
+    """执行指定诊断算子并返回算子实例。Args: code, inputs, config。"""
     operator, _ = registry.build(code, config)
     operator.bind_runtime(tz_offset_minutes=480, split_plan=None)
     operator.run(inputs)
@@ -122,10 +101,7 @@ def ran(code: str, inputs: dict[str, Any], **config: Any) -> OperatorBase:
 
 
 def block_of(blocks: tuple[ReportBlock, ...], title: str) -> ReportBlock:
-    """按标题取一块；取不到就当场说清是哪一块没了。
-
-    Args: blocks, title。
-    """
+    """按标题查找报告块。Args: blocks, title。"""
     for block in blocks:
         if block.title == title:
             return block
@@ -133,27 +109,18 @@ def block_of(blocks: tuple[ReportBlock, ...], title: str) -> ReportBlock:
 
 
 def items_of(blocks: tuple[ReportBlock, ...], title: str) -> list[Any]:
-    """一块按项的数里的那几项。
-
-    Args: blocks, title。
-    """
+    """提取指定标题报告块中的条目列表。Args: blocks, title。"""
     payload: list[Any] = block_of(blocks, title).payload["items"]
     return payload
 
 
 def titles_of(blocks: tuple[ReportBlock, ...]) -> list[str]:
-    """讲了哪几块。
-
-    Args: blocks。
-    """
+    """返回报告块标题顺序列表。Args: blocks。"""
     return [block.title for block in blocks]
 
 
 def drifting(count: int) -> tuple[tuple[float, float], ...]:
-    """前半段偏正、后半段偏负：直方图上会摊平成一个胖尾。
-
-    Args: count。
-    """
+    """生成前后半段残差符号相反的打分样本。Args: count。"""
     return tuple(
         (float(seat), float(seat) + (-2.0 if seat * 2 < count else 2.0))
         for seat in range(count)
@@ -161,14 +128,14 @@ def drifting(count: int) -> tuple[tuple[float, float], ...]:
 
 
 def test_a_step_that_never_ran_says_nothing() -> None:
-    """没跑过就一块都不讲——空壳会让界面摆出一片空白的分区。"""
+    """验证未执行的诊断算子不输出报告块。"""
     for code in ("residual_analysis", "feature_importance", "cross_validate"):
         operator, _ = registry.build(code, {})
         assert operator.report() == ()
 
 
 def test_the_residual_report_draws_qq_and_drift_when_it_can() -> None:
-    """五块：口径、五个统计量、分布，加上画得出来的 QQ 与随时间。"""
+    """验证带时间戳的残差报告包含口径、统计量、分布、正态 QQ 与时序漂移五块。"""
     blocks = ran(
         "residual_analysis", {"scored": scored(drifting(48), has_index=True)}
     ).report()
@@ -184,11 +151,7 @@ def test_the_residual_report_draws_qq_and_drift_when_it_can() -> None:
 def test_the_residual_histogram_carries_the_normal_curve_to_compare_with() -> (
     None
 ):
-    """直方图带上同均值同方差的正态曲线：两个数字印在别处，形状要自己比。
-
-    ⚠ 参数取自这一份残差本身——写死一条标准正态的话，这条曲线与柱子根本不在
-    同一个量级上。
-    """
+    """验证残差分布附带与自身均值方差一致的正态参考曲线参数。"""
     blocks = ran(
         "residual_analysis", {"scored": scored(drifting(48), has_index=True)}
     ).report()
@@ -202,7 +165,7 @@ def test_the_residual_histogram_carries_the_normal_curve_to_compare_with() -> (
 
 
 def test_a_flat_residual_gets_no_normal_curve_at_all() -> None:
-    """σ=0 时不画：那条曲线会退化成一根竖直的针。"""
+    """验证零方差残差不生成正态参考曲线参数。"""
     blocks = ran(
         "residual_analysis", {"scored": scored(((3.0, 1.0), (5.0, 3.0)))}
     ).report()
@@ -210,7 +173,7 @@ def test_a_flat_residual_gets_no_normal_curve_at_all() -> None:
 
 
 def test_the_residual_stats_carry_the_chinese_names() -> None:
-    """五个键补上中文名：界面上今天印的是裸 snake_case。"""
+    """验证残差统计量条目使用中文展示名称并给出正确数值。"""
     blocks = ran(
         "residual_analysis", {"scored": scored(((3.0, 1.0), (5.0, 1.0)))}
     ).report()
@@ -223,7 +186,7 @@ def test_the_residual_stats_carry_the_chinese_names() -> None:
 
 
 def test_the_residual_scatter_finally_gets_its_pairs() -> None:
-    """⚠ 这一步从前不产 `pairs`，残差散点整张画不出来。"""
+    """验证残差分析输出完整未截断的散点数据对。"""
     frame = scored(drifting(48))
     payload = ran("residual_analysis", {"scored": frame}).run(
         {"scored": frame}
@@ -235,10 +198,7 @@ def test_the_residual_scatter_finally_gets_its_pairs() -> None:
 
 
 def test_the_drift_line_averages_each_slot_instead_of_sampling_it() -> None:
-    """⚠ 按格取均值：抽样会把工况切换造成的整段偏移抽没了。
-
-    前半段残差恒为 +2、后半段恒为 −2，两头的格子必须是这两个数。
-    """
+    """验证残差时序曲线按时间槽计算均值与计数并输出 ISO 时间戳。"""
     blocks = ran(
         "residual_analysis", {"scored": scored(drifting(240), has_index=True)}
     ).report()
@@ -251,13 +211,13 @@ def test_the_drift_line_averages_each_slot_instead_of_sampling_it() -> None:
 
 
 def test_a_scored_frame_without_moments_draws_no_drift_line() -> None:
-    """没有时刻就不画那条线：拿行序冒充时间轴会把断档画成连续的。"""
+    """验证无时间戳的打分帧不生成残差随时间报告块。"""
     blocks = ran("residual_analysis", {"scored": scored(drifting(48))}).report()
     assert "残差随时间" not in titles_of(blocks)
 
 
 def test_a_flat_residual_draws_no_qq_line() -> None:
-    """残差没有离散度时不画 QQ：那条线退化成一个点，画出来读成「正态」。"""
+    """验证零离散度残差不生成正态 QQ 报告块。"""
     blocks = ran(
         "residual_analysis",
         {"scored": scored(((1.0, 0.0), (2.0, 1.0), (3.0, 2.0)))},
@@ -266,7 +226,7 @@ def test_a_flat_residual_draws_no_qq_line() -> None:
 
 
 def test_the_qq_line_pairs_the_measured_quantile_with_the_normal_one() -> None:
-    """QQ 上每一项都是「实测分位 + 同均值同方差的正态分位」两个数。"""
+    """验证正态 QQ 报告块配对输出实测分位与理论正态分位。"""
     blocks = ran(
         "residual_analysis", {"scored": scored(drifting(48), has_index=True)}
     ).report()
@@ -277,7 +237,7 @@ def test_the_qq_line_pairs_the_measured_quantile_with_the_normal_one() -> None:
 
 
 def test_the_residual_worst_load_still_fits_the_report_budget() -> None:
-    """366 天逐时 × 一百个桶：讲解装得下，一块都不用降档丢掉。"""
+    """验证高负载残差报告在预算裁剪后不丢弃任何报告块。"""
     operator = ran(
         "residual_analysis",
         {"scored": scored(drifting(YEAR_ROWS), has_index=True)},
@@ -290,10 +250,7 @@ def test_the_residual_worst_load_still_fits_the_report_budget() -> None:
 
 
 def importance_of(frame: Frame, **config: Any) -> OperatorBase:
-    """跑一遍特征重要性。
-
-    Args: frame, config。
-    """
+    """训练线性模型并执行特征重要性算子。Args: frame, config。"""
     return ran(
         "feature_importance",
         {"model": model_of(frame), "test": frame},
@@ -302,7 +259,7 @@ def importance_of(frame: Frame, **config: Any) -> OperatorBase:
 
 
 def test_the_importance_keys_leave_the_flat_metrics_dictionary() -> None:
-    """⚠ 列名不再当指标键：某列叫 `mape` 时那个数会被印上百分号。"""
+    """验证特征重要性不将列名写入扁平 metrics 字典。"""
     frame = training()
     payload = importance_of(frame).run(
         {"model": model_of(frame), "test": frame}
@@ -314,7 +271,7 @@ def test_the_importance_keys_leave_the_flat_metrics_dictionary() -> None:
 def test_the_importance_report_ranks_the_columns_and_shows_the_baseline() -> (
     None
 ):
-    """三块：口径、基线分、按重要性降序的排行。"""
+    """验证特征重要性报告包含口径、基线分与降序特征排行。"""
     blocks = importance_of(training()).report()
     assert titles_of(blocks) == ["评估口径", "打乱前的基线分", "特征重要性"]
     items = items_of(blocks, "特征重要性")
@@ -325,18 +282,14 @@ def test_the_importance_report_ranks_the_columns_and_shows_the_baseline() -> (
 def test_the_ranking_puts_the_important_column_first_whatever_its_slot() -> (
     None
 ):
-    """⚠ 按重要性降序，不按 `feature_keys` 原序。
-
-    原序在图上读不出任何东西：驱动列排在第二栏时，一排既不排序也不可比的条会
-    让读者以为第一栏那列最重要。
-    """
+    """验证驱动列位于任意位置时仍按重要性降序排在首位。"""
     items = items_of(importance_of(training(driver=1)).report(), "特征重要性")
     assert [item["name"] for item in items] == ["第1列", "第0列"]
     assert items[0]["value"] > items[1]["value"]
 
 
 def test_the_baseline_score_says_which_kind_of_score_it_is() -> None:
-    """⚠ 没有基线分读不出重要性的量级：0.12 在 R²=0.9 与 0.2 上不是一回事。"""
+    """验证特征重要性基线分报告块声明评分类型、值与标签。"""
     blocks = importance_of(training()).report()
     baseline = block_of(blocks, "打乱前的基线分").payload
     assert baseline["score_kind"] == "r2"
@@ -345,7 +298,7 @@ def test_the_baseline_score_says_which_kind_of_score_it_is() -> None:
 
 
 def test_each_column_reports_how_much_its_repeats_wobbled() -> None:
-    """打乱多遍之间的波动跟着每一列走；只打乱一遍时留 None，不给 0。"""
+    """验证单次打乱时波动值留空而多次打乱时输出非负波动值。"""
     once = items_of(importance_of(training(), repeats=1).report(), "特征重要性")
     many = items_of(importance_of(training(), repeats=4).report(), "特征重要性")
     assert once[0]["spread"] is None
@@ -354,7 +307,7 @@ def test_each_column_reports_how_much_its_repeats_wobbled() -> None:
 
 
 def test_the_importance_scope_counts_the_columns_and_the_repeats() -> None:
-    """口径块上写清在几行上、打乱了几列、每列打乱几遍。"""
+    """验证评估口径块记录测试行数、特征列数与每列打乱次数。"""
     stages = {
         stage["name"]: stage["value"]
         for stage in block_of(
@@ -367,7 +320,7 @@ def test_the_importance_scope_counts_the_columns_and_the_repeats() -> None:
 
 
 def test_the_importance_worst_load_still_fits_the_report_budget() -> None:
-    """六十列特征：讲解装得下，一块都不用降档丢掉。"""
+    """验证多特征特征重要性报告在预算裁剪后不丢弃报告块。"""
     operator = importance_of(training(columns=WIDE_COLUMNS, rows=120))
     report = report_budget.fit_report(operator.report())
     assert report is not None
@@ -376,17 +329,14 @@ def test_the_importance_worst_load_still_fits_the_report_budget() -> None:
 
 
 def validated(frame: Frame, **config: Any) -> OperatorBase:
-    """跑一遍交叉验证。
-
-    Args: frame, config。
-    """
+    """训练线性模型并执行交叉验证算子。Args: frame, config。"""
     return ran(
         "cross_validate", {"model": model_of(frame), "frame": frame}, **config
     )
 
 
 def test_the_fold_report_lays_out_the_scope_the_scores_and_the_layout() -> None:
-    """三块：配置对实得、逐折分数、折布局。"""
+    """验证交叉验证报告包含配置与实得、逐折分数与折布局三块。"""
     blocks = validated(training(), folds=4).report()
     assert [(block.kind, block.title) for block in blocks] == [
         ("rows", "折的配置与实得"),
@@ -396,7 +346,7 @@ def test_the_fold_report_lays_out_the_scope_the_scores_and_the_layout() -> None:
 
 
 def test_the_forward_chain_says_why_it_got_one_fold_less() -> None:
-    """⚠ 配置 4 折、实得 3 折：界面今天对这个差一个字都没解释。"""
+    """验证前向链实得折数少于配置折数时在报告中给出说明。"""
     stages = {
         stage["name"]: stage
         for stage in block_of(
@@ -410,7 +360,7 @@ def test_the_forward_chain_says_why_it_got_one_fold_less() -> None:
 
 
 def test_an_even_split_gets_every_fold_it_asked_for() -> None:
-    """等分 K 折不丢折，那句解释也就不摆。"""
+    """验证等分 K 折实得全部配置折数且不附带减折说明。"""
     stages = {
         stage["name"]: stage
         for stage in block_of(
@@ -424,6 +374,7 @@ def test_an_even_split_gets_every_fold_it_asked_for() -> None:
 
 @pytest.mark.parametrize("method", ["forward_chain", "kfold"])
 def test_unequal_folds_report_the_actual_test_size_range(method: str) -> None:
+    """验证不等分折在报告中给出实际测试行数的最小值与最大值。Args: method。"""
     blocks = validated(training(rows=49), folds=4, method=method).report()
     payload = block_of(blocks, "折的配置与实得").payload
     stages = {stage["name"]: stage["value"] for stage in payload["funnel"]}
@@ -439,7 +390,7 @@ def test_unequal_folds_report_the_actual_test_size_range(method: str) -> None:
 
 
 def test_the_fold_scores_survive_instead_of_being_folded_into_four() -> None:
-    """⚠ 逐折分数从前被折成四个标量就扔了，逐折波动画不出来。"""
+    """验证交叉验证报告保留逐折得分列表与均值基准线。"""
     blocks = validated(training(), folds=4).report()
     scores = items_of(blocks, "逐折分数")
     assert [item["name"] for item in scores] == [
@@ -455,11 +406,7 @@ def test_the_fold_scores_survive_instead_of_being_folded_into_four() -> None:
 
 
 def drifting_folds() -> Frame:
-    """第一折严格线性、第二折抬一点、末折抬一大截：三折的分必然互不相同。
-
-    ⚠ 「互不相同」是这份数据的全部用意：三折同分时，把逐折分换成全折均值照样
-    一片绿，而那正是这条图要防的事。
-    """
+    """构造三折表现明显不同的合成数据帧。"""
     return Frame(
         columns=(
             FrameColumn(key="甲", name="甲", dtype="number", role=ROLE_FEATURE),
@@ -475,27 +422,21 @@ def drifting_folds() -> Frame:
 
 
 def _shift(seat: int) -> float:
-    """这一行的目标列被抬高多少。第一折不动、第二折抬一点、末折抬一大截。
-
-    Args: seat。
-    """
+    """返回指定行下标对应的目标列偏移量。Args: seat。"""
     if seat >= FOLD_ROWS - 10:
         return LATE_SHIFT
     return MID_SHIFT if seat >= FOLD_ROWS - 20 else 0.0
 
 
 def test_each_fold_keeps_its_own_score_instead_of_the_average() -> None:
-    """⚠ 逐折的分逐折给：抹成全折均值的话，「第 3 折特别差」在图上就没了。"""
+    """验证逐折分数条目保留各自原始分值与序号名称。"""
     items = fold_score_items((0.9, 0.2, 0.95))
     assert [item["value"] for item in items] == [0.9, 0.2, 0.95]
     assert [item["name"] for item in items] == ["第 1 折", "第 2 折", "第 3 折"]
 
 
 def test_the_fold_that_drifted_shows_up_as_its_own_low_bar() -> None:
-    """末折上关系整体漂了：它的分是很负的一个数，前两折仍贴着 1。
-
-    三个数互不相同，且没有一个等于那条均值基准线——抹平之后三根柱一样高。
-    """
+    """验证分布漂移的末折在逐折分数报告中呈现独立的低分值。"""
     blocks = validated(drifting_folds(), folds=4).report()
     scores = [item["value"] for item in items_of(blocks, "逐折分数")]
     assert scores[0] == pytest.approx(1.0)
@@ -509,7 +450,7 @@ def test_the_fold_that_drifted_shows_up_as_its_own_low_bar() -> None:
 def test_the_fold_layout_puts_the_train_and_test_spans_on_the_row_axis() -> (
     None
 ):
-    """每折的训练段与测试段按行区间给：前向链是「拿之前的行训这一折」。"""
+    """验证折布局报告块输出每折的训练与测试行区间及样本计数。"""
     segments = block_of(
         validated(training(), folds=4).report(), "折布局"
     ).payload["segments"]
@@ -526,14 +467,14 @@ def test_the_fold_layout_puts_the_train_and_test_spans_on_the_row_axis() -> (
 
 
 def test_the_fold_layout_is_the_auxiliary_chart() -> None:
-    """折布局是辅图：超预算时它比逐折分数那张主体图先走。"""
+    """验证折布局标记为辅图而逐折分数标记为主图。"""
     blocks = validated(training(), folds=4).report()
     assert block_of(blocks, "折布局").payload["is_primary"] is False
     assert block_of(blocks, "逐折分数").payload["is_primary"] is True
 
 
 def test_the_fold_worst_load_still_fits_the_report_budget() -> None:
-    """二十折：讲解装得下，一块都不用降档丢掉。"""
+    """验证二十折交叉验证报告在预算裁剪后不丢弃报告块。"""
     operator = validated(training(rows=400), folds=MAX_FOLDS, method="kfold")
     report = report_budget.fit_report(operator.report())
     assert report is not None

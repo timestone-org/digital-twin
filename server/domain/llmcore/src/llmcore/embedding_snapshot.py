@@ -1,4 +1,4 @@
-"""嵌入请求实际使用的向量空间及其结果。"""
+"""定义嵌入批次结果及向量空间标识计算函数。"""
 
 import hashlib
 import json
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class EmbeddingBatch:
-    """绑定请求端点的模型名、空间标识与向量。"""
+    """承载附带空间标识与模型名的批量嵌入向量。"""
 
     identity: str
     model: str
@@ -22,7 +22,10 @@ def embedding_identity(
     *,
     source_dimensions: int | None = None,
 ) -> str:
-    """计算不包含凭据的空间标识。Args: origin, model, dimensions, source。"""
+    """计算不包含凭据的向量空间标识。
+
+    Args: origin, model, dimensions, source, source_dimensions。
+    """
     signature = [origin.rstrip("/"), model, dimensions, source]
     if source_dimensions is not None:
         signature.extend(("matryoshka-prefix-v1", source_dimensions))

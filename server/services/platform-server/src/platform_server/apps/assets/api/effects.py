@@ -32,7 +32,7 @@ from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=f"{API_PREFIX}/assets", tags=["asset"])
 SessionsDep = Annotated[Sessions, Depends(get_asset_sessions)]
-_REQUIRE_MANAGE = [Depends(require(ASSET_MANAGE))]
+_REQUIRE_MANAGE = [Depends(require(ASSET_MANAGE))]  # 素材管理权限依赖
 
 
 @router.get(
@@ -80,7 +80,10 @@ async def get_effect_definition(
     asset_id: uuid.UUID,
     effect_id: uuid.UUID,
 ) -> ApiResponse[dict[str, Any]]:
-    """读取单份模型特效完整定义 JSON，供可视化编辑器加载。"""
+    """读取单份模型特效完整定义 JSON，供可视化编辑器加载。
+
+    Args: session, store, _viewer, asset_id, effect_id。
+    """
     data = await read_model_effect_definition(
         session, store, asset_id, effect_id
     )

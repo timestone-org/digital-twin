@@ -1,11 +1,4 @@
-/**
- * @fileoverview 导出包与导入结果的线形（后端 snake_case）与载荷（camelCase）互转。
- *
- * ⚠ 落盘与上传的文件一律是**线形**：包是跨部署、跨仓互换的格式，camelCase 只活
- * 在内存里。把 camelCase 写进文件，用户拿后端直接导出的那份来导入就会形状对不上。
- * ⚠ 整包逐字段窄化、认不出就抛：这份数据可能来自用户随手挑的一个文件，
- * 放行一个错形状会让它一路流进渲染层，最后崩在某个深层组件里。
- */
+/** @fileoverview 大屏导出包与导入结果的外部线形和内部载荷互转及校验。 */
 import type {
   ComputedBindingWarning,
   DashboardExportPayload,
@@ -29,26 +22,45 @@ import {
   toTransform,
 } from './dashboardWire'
 
-/** 导入结果的线形：大屏整包再挂一份告警清单。 */
+/** 导入结果的外部线形数据结构。 */
 export interface DashboardImportWire extends DashboardWire {
   unresolved_bindings: unknown
   computed_binding_warnings?: unknown
 }
 
+/**
+ * 构造导出包格式错误。
+ * @param what 错误描述
+ */
 function invalid(what: string): TransportError {
   return new TransportError(0, `导出包格式不对：${what}`)
 }
 
+/**
+ * 校验并提取对象值。
+ * @param raw 待校验值
+ * @param at 字段路径
+ */
 function requireRecord(raw: unknown, at: string): Record<string, unknown> {
   if (!isRecord(raw)) throw invalid(`${at} 不是对象`)
   return raw
 }
 
+/**
+ * 校验并提取字符串值。
+ * @param raw 待校验值
+ * @param at 字段路径
+ */
 function requireString(raw: unknown, at: string): string {
   if (typeof raw !== 'string') throw invalid(`${at} 不是字符串`)
   return raw
 }
 
+/**
+ * 校验并提取有限数值。
+ * @param raw 待校验值
+ * @param at 字段路径
+ */
 function requireNumber(raw: unknown, at: string): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) {
     throw invalid(`${at} 不是有限数`)
@@ -56,23 +68,43 @@ function requireNumber(raw: unknown, at: string): number {
   return raw
 }
 
+/**
+ * 校验并提取数组值，缺省时为空数组。
+ * @param raw 待校验值
+ * @param at 字段路径
+ */
 function requireArray(raw: unknown, at: string): unknown[] {
   if (raw === undefined || raw === null) return []
   if (!Array.isArray(raw)) throw invalid(`${at} 不是数组`)
   return raw
 }
 
-/** 缺席与 null 都按「没给」，给了别的类型即形状不对。 */
+/**
+ * 提取可选字符串值，缺省时为 null。
+ * @param raw 待校验值
+ * @param at 字段路径
+ */
 function optionalString(raw: unknown, at: string): string | null {
   if (raw === undefined || raw === null) return null
   return requireString(raw, at)
 }
 
+/**
+ * 提取可选对象值，缺省时为空对象。
+ * @param raw 待校验值
+ * @param at 字段路径
+ */
 function optionalRecord(raw: unknown, at: string): Record<string, unknown> {
   if (raw === undefined || raw === null) return {}
   return requireRecord(raw, at)
 }
 
+/**
+ * 提取可选布尔值，缺省时取回退值。
+ * @param raw 待校验值
+ * @param at 字段路径
+ * @param fallback 缺省值
+ */
 function optionalBoolean(raw: unknown, at: string, fallback: boolean): boolean {
   if (raw === undefined || raw === null) return fallback
   if (typeof raw !== 'boolean') throw invalid(`${at} 不是布尔`)
@@ -80,9 +112,9 @@ function optionalBoolean(raw: unknown, at: string, fallback: boolean): boolean {
 }
 
 /**
- * 导出态的一条绑定。
- * @param raw 未经检查的一条绑定
- * @param at 出错时报给用户的位置
+ * 解析导出包中的单条绑定配置。
+ * @param raw 待解析的绑定数据
+ * @param at 字段路径
  */
 function toExportBinding(raw: unknown, at: string): ExportBindingPayload {
   const source = requireRecord(raw, at)
@@ -98,14 +130,12 @@ function toExportBinding(raw: unknown, at: string): ExportBindingPayload {
 }
 
 /**
- * 导出态的一个节点。
- * @param raw 未经检查的一个节点
- * @param at 出错时报给用户的位置
+ * 解析导出包中的单个节点配置。
+ * @param raw 待解析的节点数据
+ * @param at 字段路径
  */
 function toExportNode(raw: unknown, at: string): ExportNodePayload {
   const source = requireRecord(raw, at)
-  // ⚠ 线形名是后端的 `parent_key`（openapi 为准）。`parent_client_key` 是旧版
-  // 前端落盘用过的名字——那批文件当时导不进去，读回来仍认它一次
   const parentRaw =
     source.parent_key !== undefined
       ? source.parent_key
@@ -128,8 +158,8 @@ function toExportNode(raw: unknown, at: string): ExportNodePayload {
 }
 
 /**
- * 把一份整包窄化成载荷。导出端点的出参与用户挑的那个文件都走它。
- * @param raw 未经检查的整包
+ * 解析并校验大屏导出整包。
+ * @param raw 待解析的整包数据
  */
 export function parseExportPackage(raw: unknown): DashboardExportPayload {
   const source = requireRecord(raw, '整包')
@@ -147,6 +177,10 @@ export function parseExportPackage(raw: unknown): DashboardExportPayload {
   }
 }
 
+/**
+ * 将单条绑定配置转换为外部线形对象。
+ * @param binding 内部绑定载荷
+ */
 function fromExportBinding(
   binding: ExportBindingPayload,
 ): Record<string, unknown> {
@@ -164,6 +198,10 @@ function fromExportBinding(
   }
 }
 
+/**
+ * 将单个节点配置转换为外部线形对象。
+ * @param node 内部节点载荷
+ */
 function fromExportNode(node: ExportNodePayload): Record<string, unknown> {
   return {
     client_key: node.clientKey,
@@ -181,8 +219,8 @@ function fromExportNode(node: ExportNodePayload): Record<string, unknown> {
 }
 
 /**
- * 整包写回线形。存盘与导入请求体都用它的产出。
- * @param payload 载荷侧的整包
+ * 将大屏导出整包转换为外部线形对象。
+ * @param payload 内部整包载荷
  */
 export function fromExportPackage(
   payload: DashboardExportPayload,
@@ -200,10 +238,8 @@ export function fromExportPackage(
 }
 
 /**
- * 一条未解析绑定的告警；读不懂的条目给 null。
- * ⚠ 读不懂就丢这一条、不抛：导入已在服务端落库成功，为一条读不懂的告警把整份
- * 结果打回，会让用户以为导入失败了。
- * @param raw 未经检查的一条告警
+ * 解析单条未解析绑定告警，格式不符时返回 null。
+ * @param raw 待解析的告警条目
  */
 function toUnresolved(raw: unknown): UnresolvedBinding | null {
   if (!isRecord(raw)) return null
@@ -218,7 +254,10 @@ function toUnresolved(raw: unknown): UnresolvedBinding | null {
   }
 }
 
-/** 逐项窄化导入后的派生警告。 */
+/**
+ * 解析单条派生绑定告警，格式不符时返回 null。
+ * @param raw 待解析的告警条目
+ */
 function toComputedWarning(raw: unknown): ComputedBindingWarning | null {
   if (!isRecord(raw)) return null
   const { node_client_key, module_type, field_key, field, reason, message } =
@@ -243,8 +282,8 @@ function toComputedWarning(raw: unknown): ComputedBindingWarning | null {
 }
 
 /**
- * 导入结果：新屏整包加一份告警清单。
- * @param wire 线上的导入结果
+ * 将导入结果线形数据转换为内部模型。
+ * @param wire 外部导入结果
  */
 export function toImportResult(
   wire: DashboardImportWire,

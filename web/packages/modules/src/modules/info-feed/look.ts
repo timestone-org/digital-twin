@@ -1,8 +1,5 @@
 /**
- * @fileoverview info-feed 的配置 → 形态：一次读完外观那一半 config，收成一份 `FeedLook`
- * （修饰类、`--if-*` 变量、解析后的数值与三个画不画的开关）。纯函数，模板只摆件不判档位。
- * ⚠ 数值一律夹回清单声明的范围：`min` / `max` 只约束属性面板，脏配置里的 `-8` 会让整条
- * CSS 声明被浏览器丢掉，而 `0` 字号会让正文彻底看不见。
+ * @fileoverview 信息流模块的外观解析逻辑，将外观配置转换为样式类名、样式变量、尺寸数值与显示开关。
  */
 import type { CSSProperties } from 'vue'
 
@@ -15,18 +12,14 @@ import {
   type FeedTimePlace,
 } from './options'
 
-/** 一个尺寸旋钮在属性面板上声明的区间与缺省，`look` 这一层照它再夹一次。 */
+/** 尺寸配置项的取值区间与默认值。 */
 interface SizeBound {
   min: number
   max: number
   fallback: number
 }
 
-/**
- * 七个尺寸旋钮的区间与缺省。
- * ⚠ 与清单里那七个字段的 `min` / `max` / `default` 逐字相同：两处漂了的表现是
- * 「面板拉得到、渲染夹回去」，属性面板上的数字与墙上的观感对不上。
- */
+// 信息流各尺寸项的取值区间与默认值
 export const FEED_SIZE_BOUNDS = {
   dotSize: { min: 4, max: 24, fallback: 8 },
   dotGlow: { min: 0, max: 24, fallback: 6 },
@@ -37,6 +30,7 @@ export const FEED_SIZE_BOUNDS = {
   rowPadY: { min: 0, max: 24, fallback: 7 },
 } as const satisfies Record<string, SizeBound>
 
+/** 信息流块级样式变量名。 */
 type IfVarName =
   | '--if-dot-size'
   | '--if-dot-glow'
@@ -46,14 +40,10 @@ type IfVarName =
   | '--if-row-px'
   | '--if-row-py'
 
-/**
- * 本模块自己的一组 CSS 变量；样式表只认变量，不认配置键。
- * ⚠ 这套变量没有全局闸看着（`css-variables.contract.spec.ts` 扫不到 `packages/modules/src`），
- * 拼错既不报错也不生效，只能靠 `look.test.ts` 里那条与 scss 双向吻合的断言。
- */
+/** 信息流块级样式变量映射。 */
 export type FeedVars = CSSProperties & Partial<Record<IfVarName, string>>
 
-/** 变量名清单，给「联合 ⟷ scss 引用集合双向吻合」那条契约测试用。 */
+// 信息流块级样式变量名清单
 export const IF_VAR_NAMES: readonly IfVarName[] = [
   '--if-dot-size',
   '--if-dot-glow',
@@ -64,18 +54,20 @@ export const IF_VAR_NAMES: readonly IfVarName[] = [
   '--if-row-py',
 ]
 
-/** 解析并夹取之后的尺寸；断言尺寸时读这一份而不是解析 px 串。 */
+/** 解析并夹取后的信息流尺寸数值集合。 */
 export type FeedNums = Record<keyof typeof FEED_SIZE_BOUNDS, number>
 
-/** 三个「这一件画不画」的开关，模板据此判有没有内容，不判档位名。 */
+/** 信息流各元素的显示开关。 */
 export interface FeedShow {
+  /** 是否显示级别圆点。 */
   dot: boolean
-  /** ⚠ 关掉它就只剩色相在表达级别，色觉障碍与远看的人读不出来。 */
+  /** 是否显示级别文字。 */
   level: boolean
+  /** 是否显示时间列。 */
   time: boolean
 }
 
-/** 一条信息流从配置里读出来的全部形态。 */
+/** 信息流的外观解析结果。 */
 export interface FeedLook {
   classes: string[]
   vars: FeedVars
@@ -86,9 +78,9 @@ export interface FeedLook {
 }
 
 /**
- * 读一个尺寸旋钮：非有限数回落缺省，越界夹回区间，小数取整。
- * @param raw 配置里读出来的原值
- * @param bound 这个旋钮的区间与缺省
+ * 读取并夹取单个尺寸配置项，结果取整并限定在声明区间内。
+ * @param raw 配置项原值
+ * @param bound 取值区间与默认值
  */
 function size(raw: unknown, bound: SizeBound): number {
   const value = Math.round(readNumber(raw, bound.fallback))
@@ -96,8 +88,8 @@ function size(raw: unknown, bound: SizeBound): number {
 }
 
 /**
- * 解析并夹取全部尺寸。
- * @param config 该节点落库的配置（已铺清单缺省）
+ * 解析并夹取信息流全部尺寸项。
+ * @param config 节点配置对象
  */
 function readNums(config: Record<string, unknown>): FeedNums {
   const bounds = FEED_SIZE_BOUNDS
@@ -113,11 +105,8 @@ function readNums(config: Record<string, unknown>): FeedNums {
 }
 
 /**
- * 摊出这一块的 CSS 变量。
- * ⚠ 七个键**一个不缺地全注入**（辉光取 0 时也注入）：样式表那一侧的 `var(--x, 兜底)`
- * 写的是字段缺省，少注入一个就等于把用户关掉的辉光又打开了。
- * 「没配 = 不写键」那条铁律管的是逐行的级别色（见 `feed.ts`），不是这七个恒有值的尺寸。
- * @param nums 已夹取的尺寸
+ * 生成信息流块级样式变量映射。
+ * @param nums 已夹取的尺寸集合
  */
 function cssVars(nums: FeedNums): FeedVars {
   return {
@@ -132,8 +121,8 @@ function cssVars(nums: FeedNums): FeedVars {
 }
 
 /**
- * 读一条信息流的形态。
- * @param config 该节点落库的配置（已铺清单缺省）
+ * 读取并解析信息流的外观配置。
+ * @param config 节点配置对象
  */
 export function readFeedLook(config: Record<string, unknown>): FeedLook {
   const nums = readNums(config)

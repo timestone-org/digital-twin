@@ -57,6 +57,7 @@ const selected = computed(
     options.value.find((option) => option.value === selectedId.value) ??
     options.value[0],
 )
+/** 读取当前模型的工作流绑定列表。 */
 async function loadBindings(): Promise<void> {
   bindings.value = []
   loading.value = true
@@ -75,6 +76,7 @@ async function loadBindings(): Promise<void> {
   })
 }
 
+/** 读取当前选中工作流版本的评估结果。 */
 async function loadVersion(): Promise<void> {
   versionRead.cancel()
   result.value = null

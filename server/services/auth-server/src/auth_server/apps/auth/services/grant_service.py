@@ -1,8 +1,4 @@
-"""授权面：改派角色与覆盖式写直权。这是全系统的两个提权入口。
-
-四条不变式在这里同时生效：授予不超过自身、目标不高于自身、自锁保护、
-不能让系统失去最后一个全权账号。
-"""
+"""提供角色改派、覆盖式直权设置与授权写入前校验能力。"""
 
 import uuid
 from dataclasses import dataclass
@@ -36,16 +32,15 @@ from auth_server.apps.auth.services.presenters import to_user_detail
 from lib.errors import Conflict, NotFound, ValidationFailed
 from lib.errors.base import FieldError
 
-TARGET_TYPE = "user"
+TARGET_TYPE = "user"  # 审计目标类型
 
-# 改自己的授权时必须保住的码，否则会把自己锁在门外且无法自救
-SELF_LOCK_GUARD_CODES = frozenset({USER_GRANT, ROLE_MANAGE})
+SELF_LOCK_GUARD_CODES = frozenset({USER_GRANT, ROLE_MANAGE})  # 自锁保护必需码
 
 
 async def lock_operator_for_write(
     session: AsyncSession, user_id: uuid.UUID, *codes: str
 ) -> Identity:
-    """锁住授权写入并重验操作者。Args: session, user_id, codes。"""
+    """锁定授权写入并重验操作者权限。Args: session, user_id, codes。"""
     if not await permission_crud.try_lock_authorization(session):
         raise Conflict("其他授权变更正在提交，请刷新后再操作")
     user = await user_crud.get_with_role(session, user_id, should_refresh=True)
@@ -66,7 +61,7 @@ async def assign_role(
     user_id: uuid.UUID,
     payload: AssignRoleIn,
 ) -> UserDetailOut:
-    """改派角色。
+    """改派指定用户的角色并返回最新详情。
 
     Args: session, operation, user_id, payload。
     """
@@ -86,8 +81,6 @@ async def assign_role(
         ),
     )
     before = {"role_id": str(target.user.role_id)}
-    # ⚠ 必须同时改关系对象：只改 role_id 的话，已加载的 `user.role`
-    # 仍指向旧角色，出参里会回显改派前的角色名
     target.user.role = role
     target.user.role_id = role.id
     await session.flush()
@@ -115,7 +108,7 @@ async def set_direct_permissions(
     user_id: uuid.UUID,
     payload: SetPermissionsIn,
 ) -> UserDetailOut:
-    """覆盖式写直权：给什么就是什么。
+    """覆盖式设置指定用户的直权并返回最新详情。
 
     Args: session, operation, user_id, payload。
     """
@@ -157,7 +150,7 @@ async def set_direct_permissions(
 async def resolve_permission_ids(
     session: AsyncSession, codes: frozenset[str]
 ) -> dict[str, uuid.UUID]:
-    """码 → id，任何一个码不在目录里就整体 400。
+    """将权限码集合解析为权限 ID 映射。
 
     Args: session, codes。
     """
@@ -167,6 +160,10 @@ async def resolve_permission_ids(
 async def _resolve_codes(
     session: AsyncSession, codes: frozenset[str]
 ) -> dict[str, uuid.UUID]:
+    """校验并查询权限码对应的权限 ID 映射。
+
+    Args: session, codes。
+    """
     found = await permission_crud.ids_by_codes(session, codes)
     missing = codes - found.keys()
     if missing:
@@ -186,7 +183,7 @@ async def _resolve_codes(
 
 @dataclass(frozen=True)
 class _GrantCheck:
-    """一次授权变更的四个判定输入：改谁、改成什么、给了什么、叫什么。"""
+    """封装单次授权变更的校验输入。"""
 
     target: Identity
     next_codes: frozenset[str]
@@ -197,6 +194,10 @@ class _GrantCheck:
 async def _assert_grant_allowed(
     session: AsyncSession, operation: Operation, check: _GrantCheck
 ) -> None:
+    """校验当前授权变更是否满足全部授权约束。
+
+    Args: session, operation, check。
+    """
     operator = operation.operator
     target = check.target
     guards.assert_target_not_higher(
@@ -231,6 +232,10 @@ async def _assert_keeps_a_super_admin(
     next_codes: frozenset[str],
     action: str,
 ) -> None:
+    """校验变更后系统仍保留至少一个启用中的全权账号。
+
+    Args: session, target, next_codes, action。
+    """
     if not target.is_active_super:
         return
     if guards.is_super_admin(next_codes, target.builtin_codes):
@@ -245,6 +250,10 @@ async def _assert_keeps_a_super_admin(
 async def _require_identity(
     session: AsyncSession, user_id: uuid.UUID
 ) -> Identity:
+    """按用户 ID 加载身份视图，不存在时报错。
+
+    Args: session, user_id。
+    """
     user = await user_crud.get_with_role(session, user_id)
     if user is None:
         raise NotFound("用户不存在")

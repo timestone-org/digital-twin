@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 单个插件配置字段渲染器：按 `configSchema` 类型渲染数值、颜色、空间、节点/材质选择与嵌套列表。
- */
+/** @fileoverview 单个插件配置字段渲染器，按字段类型渲染对应的输入、选择、空间或列表控件。 */
 import type { EffectPluginConfigField } from '@dt/contracts'
 import {
   DtButton,
@@ -114,6 +112,10 @@ const selectOptions = computed(() => {
   return [{ value: '', label: '未选择' }, ...opts]
 })
 
+/**
+ * 切换指定节点在列表中的选中状态。
+ * @param name 节点名称
+ */
 function toggleNode(name: string): void {
   const exists = nodeList.value.includes(name)
   const next = exists
@@ -122,6 +124,7 @@ function toggleNode(name: string): void {
   emit('update:modelValue', next)
 }
 
+/** 将输入的自定义节点名添加到已选列表。 */
 function addCustomNode(): void {
   const name = customNodeDraft.value.trim()
   if (name === '' || nodeList.value.includes(name)) return
@@ -129,6 +132,7 @@ function addCustomNode(): void {
   customNodeDraft.value = ''
 }
 
+/** 向嵌套列表字段新增一条默认条目。 */
 function addListItem(): void {
   listRowIds.value.push(nextListRowId++)
   emit('update:modelValue', [
@@ -137,6 +141,10 @@ function addListItem(): void {
   ])
 }
 
+/**
+ * 删除嵌套列表字段中指定位置的条目。
+ * @param idx 条目索引
+ */
 function removeListItem(idx: number): void {
   listRowIds.value.splice(idx, 1)
   emit(
@@ -145,6 +153,12 @@ function removeListItem(idx: number): void {
   )
 }
 
+/**
+ * 更新嵌套列表字段中指定条目的子字段值。
+ * @param idx 条目索引
+ * @param subKey 子字段键名
+ * @param val 新的子字段值
+ */
 function updateListItemField(idx: number, subKey: string, val: unknown): void {
   emit(
     'update:modelValue',
@@ -154,6 +168,10 @@ function updateListItemField(idx: number, subKey: string, val: unknown): void {
   )
 }
 
+/**
+ * 同步取色器选择的色值。
+ * @param event 颜色输入事件
+ */
 function onColorPick(event: Event): void {
   if (event.target instanceof HTMLInputElement) {
     emit('update:modelValue', event.target.value)

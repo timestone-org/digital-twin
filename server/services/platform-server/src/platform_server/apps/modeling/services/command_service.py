@@ -23,11 +23,13 @@ from platform_server.apps.modeling.services.command_policy import (
     parse_scope,
 )
 
-UNKNOWN_AFTER = timedelta(minutes=5)
+UNKNOWN_AFTER = timedelta(minutes=5)  # 命令判定未知状态阈值
+# 命令状态校验器
 _STATES: TypeAdapter[CommandState] = TypeAdapter(CommandState)
 
 
 def authorize(caller: CallerContext, operation: Operation) -> None:
+    """校验调用方是否具备查询目标操作的权限。Args: caller, operation。"""
     if operation.permission not in caller.permissions:
         raise PermissionDenied("没有查询此类建模命令的权限")
 
@@ -70,6 +72,7 @@ def present(
     *,
     selector: CommandOperation | None = None,
 ) -> ModelingCommandOut:
+    """将命令记录转换为对外展示结构。Args: row, now, selector。"""
     operation = parse_scope(row.scope)
     is_pending = row.state == "pending"
     state = row.state

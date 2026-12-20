@@ -7,9 +7,13 @@ import { BizError } from '@/api/client'
 import * as modeling from '@/api/modeling'
 import { describeError } from '@/composables/useAsyncList'
 
+/** 消息提示实例类型。 */
 type Toast = ReturnType<typeof useToast>
 
-/** 删服务前的问话。 */
+/**
+ * 构造删除模型服务前的确认框配置。
+ * @param deployment 待删除的模型部署
+ */
 function removeAsk(deployment: ModelDeployment): {
   title: string
   message: string
@@ -26,6 +30,11 @@ function removeAsk(deployment: ModelDeployment): {
   }
 }
 
+/**
+ * 执行异步任务并在失败时弹出错误提示。
+ * @param task 待执行的异步任务
+ * @param toast 消息提示实例
+ */
 async function attempt<T>(
   task: () => Promise<T>,
   toast: Toast,
@@ -38,8 +47,16 @@ async function attempt<T>(
   }
 }
 
+/** 更新模型部署的请求载荷类型。 */
 type DeploymentPatch = Parameters<typeof modeling.updateModelDeployment>[1]
 
+/**
+ * 提交部署更新并在检测到签名变化时二次确认。
+ * @param deploymentId 部署标识
+ * @param patch 更新字段
+ * @param canConfirm 判断当前是否仍允许弹出确认
+ * @param confirm 确认对话框实例
+ */
 async function save(
   deploymentId: string,
   patch: DeploymentPatch,
@@ -65,11 +82,19 @@ async function save(
   }
 }
 
+/**
+ * 管理单个模型部署的更新与删除操作。
+ * @param onDone 操作成功后的回调
+ */
 export function useDeploymentOps(onDone: () => void) {
   const isBusy = ref(false)
   const toast = useToast()
   const confirm = useConfirm()
 
+  /**
+   * 串行执行写操作并维护繁忙状态。
+   * @param task 待执行的异步任务
+   */
   async function run<T>(task: () => Promise<T>): Promise<T | null> {
     isBusy.value = true
     const done = await attempt(task, toast)
@@ -78,7 +103,10 @@ export function useDeploymentOps(onDone: () => void) {
     return done
   }
 
-  /** 删一个对外服务。⚠ 删之前把爆炸半径说清楚。 */
+  /**
+   * 经确认后删除指定模型部署。
+   * @param deployment 待删除的模型部署
+   */
   async function remove(deployment: ModelDeployment): Promise<void> {
     if (!(await confirm.ask(removeAsk(deployment)))) return
     const done = await run(() => modeling.deleteModelDeployment(deployment.id))
@@ -88,7 +116,6 @@ export function useDeploymentOps(onDone: () => void) {
   return {
     isBusy,
     remove,
-    /** 换版本、改配额、启停。 */
     update: async (
       deploymentId: string,
       patch: DeploymentPatch,

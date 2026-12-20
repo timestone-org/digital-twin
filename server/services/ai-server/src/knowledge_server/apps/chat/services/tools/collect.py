@@ -1,12 +1,12 @@
-"""采集点位查找与实时卡片的客户端工具规格。"""
+"""定义采集点位搜索与实时卡片打开的客户端工具规格。"""
 
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
 
-SEARCH_POINTS = "collect.search_points"
-WATCH_POINT = "collect.watch_point"
-POINT_QUERY_MAX_CHARS = 80
+SEARCH_POINTS = "collect.search_points"  # 搜索实时采集点位工具名
+WATCH_POINT = "collect.watch_point"  # 打开实时点位卡片工具名
+POINT_QUERY_MAX_CHARS = 80  # 点位搜索查询词最大字符数
 
-COLLECT_SPECS = (
+COLLECT_SPECS = (  # 采集相关客户端工具规格列表
     ToolSpec(
         name=SEARCH_POINTS,
         description=(

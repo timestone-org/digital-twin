@@ -34,7 +34,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证西门子 S7 数据源、点位与 DB 块批量弹窗的交互行为。 */
 describe('西门子 S7 配置弹窗', () => {
+  /** 验证新建 S7 数据源带型号预设、默认停用并输出合法载荷。 */
   it('新建 S7 数据源带型号预设、默认停用并组装合法 payload', async () => {
     const wrapper = mount(SourceFormDialog, {
       props: { modelValue: true, source: null, fixedProtocol: 's7' },
@@ -74,6 +76,7 @@ describe('西门子 S7 配置弹窗', () => {
     })
   })
 
+  /** 验证经典 S7 地址可一键转换为规范寻址串并提交。 */
   it('S7 点位表单支持粘贴西门子经典地址并一键转为规范寻址串', async () => {
     const wrapper = mount(PointFormDialog, {
       props: { modelValue: true, point: null, protocol: 's7' },
@@ -111,6 +114,7 @@ describe('西门子 S7 配置弹窗', () => {
     })
   })
 
+  /** 验证非法 S7 地址会阻止提交并显示内联错误提示。 */
   it('S7 点位表单地址非法时阻止提交并在字段内联提示', async () => {
     const wrapper = mount(PointFormDialog, {
       props: { modelValue: true, point: null, protocol: 's7' },
@@ -133,6 +137,7 @@ describe('西门子 S7 配置弹窗', () => {
     expect(wrapper.text()).toContain('DB 块编号')
   })
 
+  /** 验证 DB 块批量弹窗可解析示例源码并提交点位批次。 */
   it('DB 块批量生成弹窗解析示例源码并提交点位批次', async () => {
     vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
       items: [],
@@ -199,6 +204,7 @@ describe('西门子 S7 配置弹窗', () => {
     expect(wrapper.emitted('imported')).toHaveLength(1)
   })
 
+  /** 验证 DB 块批量弹窗支持连续偏移阵列生成预览。 */
   it('DB 块批量生成弹窗支持连续偏移阵列生成', async () => {
     vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
       items: [],
@@ -227,6 +233,7 @@ describe('西门子 S7 配置弹窗', () => {
     expect(wrapper.text()).toContain('创建 8 个点位')
   })
 
+  /** 验证 DB 块批量弹窗支持上传源文件、冲突去重及全选与清空操作。 */
   it('DB 块批量生成弹窗支持上传 .db 源文件、自动去重冲突编码与清空/全选', async () => {
     vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
       items: [
@@ -296,6 +303,7 @@ describe('西门子 S7 配置弹窗', () => {
     expect(wrapper.text()).toContain('创建 2 个点位')
   })
 
+  /** 验证批量预览支持问题定位、关键词筛选及字符串长度配置联动。 */
   it('DB 块批量预览支持关键词筛选、定位首个问题以及字符串阵列长度联动', async () => {
     vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
       items: [
@@ -335,7 +343,6 @@ describe('西门子 S7 配置弹窗', () => {
       ?.trigger('click')
     await flushPromises()
 
-    // 把生成数量改为 25，触发分页与第 2 页上的冲突编码 temp_22
     const countInputs = wrapper.findAll('input[type="text"], input:not([type])')
     const countInput = countInputs.find(
       (one) => (one.element as HTMLInputElement).value === '8',
@@ -351,7 +358,6 @@ describe('西门子 S7 配置弹窗', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('定位首个问题')
 
-    // 点击定位首个问题自动翻到包含 temp_22 的第 2 页
     await wrapper
       .findAll('button')
       .find((one) => one.text() === '定位首个问题')
@@ -359,14 +365,12 @@ describe('西门子 S7 配置弹窗', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('DB10:84:float32')
 
-    // 关键词筛选
     const filterInput = wrapper.get('input[aria-label="筛选待创建 S7 点位"]')
     await filterInput.setValue('温区 22')
     await flushPromises()
     expect(wrapper.text()).toContain('DB10:84:float32')
     expect(wrapper.text()).not.toContain('DB10:0:float32')
 
-    // 切换数据类型为 string，校验字符长度输入框出现
     const typeSelect = wrapper.findAllComponents(DtSelect)[1]
     typeSelect?.vm.$emit('update:modelValue', 'string')
     await flushPromises()

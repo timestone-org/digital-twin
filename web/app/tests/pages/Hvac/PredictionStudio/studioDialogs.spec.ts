@@ -33,11 +33,19 @@ beforeEach(() => {
   })
   vi.mocked(modeling.startModelingRun).mockResolvedValue(frozen())
 })
+/**
+ * 挂载创建工作流弹窗组件。
+ * @param hasService 是否提供已有预测配置
+ */
 const openCreate = (hasService = true) =>
   mount(Create, {
     props: { room, models: hasService ? [service] : [] },
     global: { stubs: dialogStubs },
   })
+/**
+ * 挂载采用版本弹窗并等待初始详情加载完成。
+ * @param training 训练运行记录夹具
+ */
 async function openUse(training = frozen()) {
   vi.mocked(modeling.getModelingRun).mockResolvedValue(training)
   const wrapper = mount(Use, {
@@ -53,6 +61,7 @@ async function openUse(training = frozen()) {
   await flushPromises()
   return wrapper
 }
+/** 验证创建房间工作流时在选择预测配置前不直接启动训练。 */
 it('房间工作流在选择预测配置前不会提交训练', async () => {
   const wrapper = openCreate()
   await clickButton(wrapper, '调整训练参数')
@@ -60,6 +69,7 @@ it('房间工作流在选择预测配置前不会提交训练', async () => {
   expect(wrapper.emitted('trained')).toEqual([[workflow.id]])
   expect(modeling.startModelingRun).not.toHaveBeenCalled()
 })
+/** 验证采用冻结组合版本时的幂等键重放与修改名称后更新机制。 */
 it('冻结组合直接采用训练版本，同请求重放及改名后采用不同幂等键', async () => {
   vi.mocked(hvac.createAcModel)
     .mockRejectedValueOnce(new Error('offline'))
@@ -81,6 +91,7 @@ it('冻结组合直接采用训练版本，同请求重放及改名后采用不�
   })
   expect(wrapper.emitted('created')).toEqual([[service.id]])
 })
+/** 验证无冻结组合时支持勾选观测组合或手动添加新组合。 */
 it('无冻结组合时可勾选观测组合，也可添加新的组合', async () => {
   const wrapper = await openUse(frozen(true, []))
   expect(wrapper.text()).toContain('K11')
@@ -94,6 +105,7 @@ it('无冻结组合时可勾选观测组合，也可添加新的组合', async (
     [['K11', 'K12']],
   )
 })
+/** 验证开机无覆盖目录时允许手动选组，关机版本不要求组合。 */
 it('开机无覆盖目录时展示手动选组，关机版本不要求组合', async () => {
   vi.mocked(hvac.getStartupBatches).mockRejectedValue(new Error('offline'))
   const startup = await openUse(frozen(true, []))
@@ -105,6 +117,7 @@ it('开机无覆盖目录时展示手动选组，关机版本不要求组合', a
     shutdown_workflow_version_id: 'version-1',
   })
 })
+/** 验证详情读取失败可重试且不兼容来源展示具体原因。 */
 it('详情读取失败可重试，不兼容的训练来源给出原因', async () => {
   const bad = frozen()
   const source = bad.graph.nodes[0]
@@ -118,6 +131,7 @@ it('详情读取失败可重试，不兼容的训练来源给出原因', async (
   expect(wrapper.emitted('close')).toHaveLength(1)
 })
 
+/** 验证选择已有配置采用版本时更新原配置并保留其身份。 */
 it('采用版本更新所选配置并保留原配置身份', async () => {
   const wrapper = await openUse()
   vi.mocked(hvac.adoptAcVersion).mockResolvedValue(service)

@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 特征重要性这一屏：按列名建键的那一份字典画成降序排行条
- * （设计规格 §5-23）。这些键是**列名**不是指标名，一律不查阈值表与单位表。
- *
- * ⚠ 恰好 0 分的列不摆成条：条长就是 0，警示色与斜纹在唯一会触发它们的场景里
- * 一个都看不见，读者只看到一条空轨道。树模型对没用上的列吐 0.0 是常态，这些
- * 列改成图下点名的一行字（规格 §2-P6）。
- */
+/** @fileoverview 特征重要性视图，按降序条形展示各特征评分变化并列出无变化特征。 */
 import { DtNotice } from '@dt/ui'
 import { computed } from 'vue'
 
@@ -16,24 +9,20 @@ import { grouped } from '../scripts/numbers'
 import BarList from './BarList.vue'
 
 const props = defineProps<{
-  /** 列名 → 打乱那一列后掉的分。 */
+  /** 特征名到置换后评分降幅的列表。 */
   metrics: readonly (readonly [string, number | null])[]
 }>()
 
-// 排序时把「算不出来」放到最后：它不是 0，也不是最小的那个
-const LAST = Number.NEGATIVE_INFINITY
+const LAST = Number.NEGATIVE_INFINITY // 缺失值排序哨兵
 
-/** 名字最多点这么多个，再多这一行字自己就读不成了。 */
-const MAX_NAMES = 12
+const MAX_NAMES = 12 // 无变化特征最多展示名称数
 
-/** 降序：最重要的排在最上面（规格 §5-23）。 */
 const sorted = computed(() =>
   [...props.metrics].sort(
     ([, left], [, right]) => (right ?? LAST) - (left ?? LAST),
   ),
 )
 
-/** 置换后评分无变化的特征。 */
 const unused = computed(() =>
   sorted.value.filter(([, value]) => value === 0).map(([name]) => name),
 )
@@ -48,7 +37,6 @@ const rows = computed<BarListItem[]>(() =>
     ),
 )
 
-/** 评分不变的特征名称与剩余数量。 */
 const unusedText = computed(() => {
   const names = unused.value
   if (names.length === 0) return ''
@@ -58,7 +46,6 @@ const unusedText = computed(() => {
   return `${head}${names.slice(0, MAX_NAMES).join('、')}${tail}`
 })
 
-/** 一列都没剩下时，空态要说的是「全都没用上」而不是「没算出来」。 */
 const emptyText = computed(() =>
   unused.value.length > 0
     ? '各特征置换后模型评分均未变化'

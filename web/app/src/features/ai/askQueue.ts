@@ -1,12 +1,4 @@
-/**
- * @fileoverview 对话这一侧接住提问：摆到时间线上、等用户点、把答案交回回合。
- *
- * ⚠ resolve 与时间线上那张卡片**由同一处持有**。分开放的话，掐掉回合时只结掉
- * 其中一头：要么回合继续挂着，要么卡片一直摆着一排点了没人接的按钮。
- *
- * ⚠ 中止一律回**取消**而不是抛。取消是这条工具的正常回执（设计文档 §1），
- * 而抛出去会让模型去排查一个不存在的故障。
- */
+/** @fileoverview 对话侧提问队列，管理挂起提问的展示、回答结单与批量取消。 */
 import type { Ref } from 'vue'
 import type { AssistantAskAnswer, AssistantAskRequest } from '@dt/contracts'
 
@@ -18,48 +10,52 @@ import {
 } from './askBridge'
 import { withAnswered, withAsk, type ConversationLog } from './conversationLog'
 
+/** 对话级提问队列控制器。 */
 export interface AskQueue {
-  /** 本条对话自有的提问入口，供本回合直连，不依赖全局单例桥。 */
+  /** 本条对话自有的提问入口。 */
   ask: AskHandler
-  /** 用户点了。认不出的 id 一律忽略（回放出来的卡片不该有人在等）。 */
+  /** 提交指定提问的回答；忽略未知标识。 */
   answer: (id: string, answer: AssistantAskAnswer) => void
-  /**
-   * 把挂着的提问全部结成取消。
-   * ⚠ 掐回合与卸载都必须调：不调的话 `runTurn` 永远停在 await 上。
-   */
+  /** 将所有挂起的提问统一结为取消。 */
   cancelAll: () => void
-  /** 重新挂回全局提问桥（`<KeepAlive>` 切回页签时调）。 */
+  /** 将当前队列重新挂回全局提问桥。 */
   attach: () => void
-  /** 撤掉处理器。页面停用或卸载时调。 */
+  /** 从全局提问桥注销当前队列。 */
   detach: () => void
 }
 
+/** 创建提问队列所需的外部状态依赖。 */
 export interface AskQueueParts {
   edit: (next: (log: ConversationLog) => ConversationLog) => void
-  /** 此刻有没有等着回答的提问。输入框据它上锁。 */
+  /** 是否存在等待回答的提问。 */
   isAsking: Ref<boolean>
 }
 
-/** 挂着的一次提问。 */
+/** 等待回答的挂起提问结算句柄。 */
 interface Waiting {
   settle: (answer: AssistantAskAnswer) => void
 }
 
 let seed = 0
 
-/** 提问条目的 id。⚠ 走 `a…`，与时间线自己的 `e…` 撞不到一起。 */
+/** 生成唯一的提问条目标识。 */
 function nextAskId(): string {
   seed += 1
   return `a${seed}`
 }
 
 /**
- * 造一条提问队列，并就地装上处理器。
- * @param parts 往哪条时间线上摆、拿哪一格记「正等着」
+ * 创建提问队列并注册为当前提问处理器。
+ * @param parts 对话记录更新器与提问状态引用
  */
 export function createAskQueue(parts: AskQueueParts): AskQueue {
   const waiting = new Map<string, Waiting>()
 
+  /**
+   * 结算指定提问并同步更新状态与记录。
+   * @param id 提问标识
+   * @param answer 用户回答或取消回执
+   */
   function settle(id: string, answer: AssistantAskAnswer): void {
     const one = waiting.get(id)
     if (one === undefined) return
@@ -69,6 +65,10 @@ export function createAskQueue(parts: AskQueueParts): AskQueue {
     one.settle(answer)
   }
 
+  /**
+   * 登记新提问并等待用户提交回答。
+   * @param request 提问内容与选项
+   */
   async function handler(
     request: AssistantAskRequest,
   ): Promise<AssistantAskAnswer> {
@@ -93,7 +93,7 @@ export function createAskQueue(parts: AskQueueParts): AskQueue {
   }
 }
 
-/** 只给测试用：让提问 id 回到起点。 */
+/** 仅供测试使用：重置提问标识计数器。 */
 export function __resetAskIds(): void {
   seed = 0
 }

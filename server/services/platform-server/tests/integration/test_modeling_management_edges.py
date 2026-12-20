@@ -47,12 +47,13 @@ from platform_server.apps.modeling.services.management_cursor import (
     query_fingerprint,
 )
 
-MISSING = "01900000-0000-7000-8000-000000000001"
+MISSING = "01900000-0000-7000-8000-000000000001"  # 不存在的资源标识
 
 
 async def test_instance_and_run_filters_compose_with_real_status(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证实例与运行筛选可组合真实状态条件。Args: app_client, db_session。"""
     identity, _ = await seed_versions(app_client, db_session)
     instance = data_of(await app_client.get(f"{INSTANCES}/{identity}"))
     query = {
@@ -86,6 +87,7 @@ async def test_instance_and_run_filters_compose_with_real_status(
 async def test_version_filters_select_archived_and_unservable_models(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证版本筛选可定位已归档与不可服务模型。Args: app_client, db_session。"""
     identity, versions = await seed_versions(app_client, db_session)
     second = await db_session.get(ModelingModelVersion, uuid.UUID(versions[1]))
     assert second is not None
@@ -128,6 +130,7 @@ async def test_version_filters_select_archived_and_unservable_models(
 async def test_history_query_rejects_ambiguous_time_and_page_mode(
     app_client: httpx.AsyncClient, query: dict
 ) -> None:
+    """验证运行历史查询拒绝歧义时间区间与混用游标。Args: app_client, query。"""
     response = await app_client.get(
         "/api/v1/platform/modeling-runs", params=query
     )
@@ -137,6 +140,7 @@ async def test_history_query_rejects_ambiguous_time_and_page_mode(
 async def test_archive_is_repeatable_and_stale_revision_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证归档幂等可重复且拒绝过期修订号。Args: app_client。"""
     instance = await make_instance(app_client)
     url = f"{INSTANCES}/{instance['id']}"
     stale = await app_client.post(
@@ -159,12 +163,17 @@ async def test_archive_is_repeatable_and_stale_revision_is_rejected(
 async def test_archive_missing_resource_returns_not_found(
     app_client: httpx.AsyncClient, path: str
 ) -> None:
+    """验证归档不存在的资源返回 404。Args: app_client, path。"""
     assert (await app_client.post(path, json={})).status_code == 404
 
 
 async def test_switch_rejects_archived_unservable_missing_and_other_task(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证切换拒绝归档、不可服务、缺失与异类任务版本。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     deployment = await deployed(app_client, versions[0])
     path = f"{DEPLOYMENTS}/{deployment['id']}:switch"
@@ -195,6 +204,10 @@ async def test_switch_rejects_archived_unservable_missing_and_other_task(
 async def test_same_version_switch_keeps_revision_and_history_empty(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证切换到当前版本不递增修订且不写入历史。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     deployment = await deployed(app_client, versions[0])
     url = f"{DEPLOYMENTS}/{deployment['id']}"
@@ -214,6 +227,10 @@ async def test_same_version_switch_keeps_revision_and_history_empty(
 async def test_rollback_history_belongs_to_deployment_and_supports_cursor(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证回滚限定所属部署且切换历史支持游标续页。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     deployment = await deployed(app_client, versions[0])
     other = ModelingDeployment(
@@ -255,6 +272,10 @@ async def test_instance_latest_run_keeps_identity_and_publication_links(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    """验证实例最新运行在各视图保留标识与发布关联。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     expected: dict[str, str] = {}
     for version_id in versions:
@@ -274,6 +295,10 @@ async def test_instance_latest_run_keeps_identity_and_publication_links(
 async def test_page_mode_keeps_real_version_and_run_relationships(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证页码模式保留真实版本部署计数与运行关联。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     await app_client.post(
         DEPLOYMENTS,
@@ -313,6 +338,7 @@ async def test_page_mode_keeps_real_version_and_run_relationships(
 async def test_history_queries_without_filters_include_rule_versions(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证无筛选历史查询包含规则版本及其运行。Args: app_client, db_session。"""
     identity, trained = await seed_versions(app_client, db_session)
     rules = await seed_rule_versions(db_session, identity)
     await db_session.commit()
@@ -344,6 +370,10 @@ async def test_history_queries_without_filters_include_rule_versions(
 async def test_archive_filters_retain_instances_and_versions_in_all_scope(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证归档筛选在全部与已归档范围均保留对应记录。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     instance = await db_session.get(ModelingInstance, uuid.UUID(identity))
     version = await db_session.get(ModelingModelVersion, uuid.UUID(versions[0]))
@@ -370,6 +400,10 @@ async def test_archive_filters_retain_instances_and_versions_in_all_scope(
 async def test_deployment_projection_keeps_patch_metadata_and_exact_filters(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证部署查询反映更新后元数据与精确启停筛选。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     created = await deployed(app_client, versions[0])
     identity = uuid.UUID(created["id"])
@@ -421,6 +455,7 @@ async def test_deployment_projection_keeps_patch_metadata_and_exact_filters(
 async def test_cursor_rejects_naive_time_even_with_matching_query_scope(
     db_session: AsyncSession,
 ) -> None:
+    """验证游标时间缺少时区时会被拒绝。Args: db_session。"""
     query = InstanceListQuery(pagination="cursor")
     query = query.model_copy(
         update={
@@ -440,6 +475,7 @@ async def test_cursor_rejects_naive_time_even_with_matching_query_scope(
 async def test_deployment_rejects_a_missing_version_with_domain_error(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建部署引用不存在版本时返回领域错误。Args: app_client。"""
     response = await app_client.post(
         DEPLOYMENTS,
         json={
@@ -458,6 +494,10 @@ async def test_delete_command_replays_empty_http_and_retains_resource_receipt(
     db_session: AsyncSession,
     operation: str,
 ) -> None:
+    """验证删除命令幂等回放 204 并保留资源回执。
+
+    Args: app_client, db_session, operation。
+    """
     _, versions = await seed_versions(app_client, db_session)
     if operation == "retire_version":
         resource_id, path = versions[1], VERSIONS
@@ -489,6 +529,10 @@ async def test_delete_command_replays_empty_http_and_retains_resource_receipt(
 async def test_public_version_links_resolve_when_present(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证版本响应中的部署链接存在时可正常访问。
+
+    Args: app_client, db_session。
+    """
     identity, versions = await seed_versions(app_client, db_session)
     detail = data_of(await app_client.get(f"{VERSIONS}/{versions[0]}"))
     listed = data_of(
@@ -505,7 +549,10 @@ async def test_public_version_links_resolve_when_present(
 async def test_page_mode_without_a_workflow_lists_newest_versions_first(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """不按流程筛时按发布先后排：新流程的 v1 不该沉到所有老流程的 v2 后面。"""
+    """验证未按流程筛选时版本按发布先后倒序返回。
+
+    Args: app_client, db_session。
+    """
     older, _ = await seed_versions(app_client, db_session)
     instance = data_of(await app_client.get(f"{INSTANCES}/{older}"))
     created = await app_client.post(

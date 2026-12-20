@@ -1,4 +1,4 @@
-"""数据访问层。只做查询与挂载实体，**不提交**——事务边界归 service 层。"""
+"""统一导出大屏模块的数据访问层对象，事务边界由上层业务服务管理。"""
 
 from platform_server.apps.dashboard.crud import publish as publish_crud
 from platform_server.apps.dashboard.crud.binding import (

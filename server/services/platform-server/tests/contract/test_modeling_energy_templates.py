@@ -20,17 +20,18 @@ from platform_server.apps.modeling.services.publish_service import inspect_run
 from platform_server.apps.modeling.services.run_executor import execute_graph
 from platform_server.apps.modeling.services.serving import compile_model
 
-FIXTURE = (
+FIXTURE = (  # 每日能耗模板夹具路径
     Path(__file__).resolve().parents[5]
     / "web/app/tests/pages/Modeling/fixtures/dailyEnergyGraphs.json"
 )
-DAY = 86_400_000
-HOUR = 3_600_000
-START = 16 * HOUR
-NAMES = ("daily_energy", "daily_energy_joined")
+DAY = 86_400_000  # 单日毫秒数
+HOUR = 3_600_000  # 单小时毫秒数
+START = 16 * HOUR  # 样本起始偏移毫秒数
+NAMES = ("daily_energy", "daily_energy_joined")  # 待验证的能耗模板名称
 
 
 def template(name: str) -> PipelineGraph:
+    """加载指定名称的每日能耗模板图。Args: name。"""
     graph = PipelineGraph.model_validate(json.loads(FIXTURE.read_text())[name])
     for node in graph.nodes:
         if node.operator == "bdm_source":
@@ -41,6 +42,7 @@ def template(name: str) -> PipelineGraph:
 
 
 def historical_frame() -> Frame:
+    """构造用于模板验证的历史日能耗数据帧。"""
     rows: list[tuple[float | None, ...]] = []
     for day in range(60):
         quantity = 0.0 if day == 10 else 80.0 + (day % 17) * 5
@@ -76,6 +78,7 @@ def historical_frame() -> Frame:
 def test_template_with_selected_energy_identifiers_passes_graph_validation(
     name: str,
 ) -> None:
+    """验证配置标识后的每日能耗模板可通过图校验。Args: name。"""
     assert check_graph(template(name)) == []
 
 
@@ -83,6 +86,7 @@ def test_template_with_selected_energy_identifiers_passes_graph_validation(
 async def test_daily_training_publishes_a_model_that_predicts_new_plans(
     name: str,
 ) -> None:
+    """验证每日能耗模板训练发布后可预测新生产计划。Args: name。"""
     graph = template(name)
     source = historical_frame()
     outcome = await execute_graph(
@@ -120,6 +124,7 @@ async def test_daily_training_publishes_a_model_that_predicts_new_plans(
 
 
 async def test_separate_sources_never_pair_different_business_days() -> None:
+    """验证双源对齐模板不会配对不同业务日期的记录。"""
     graph = template("daily_energy_joined")
     source = historical_frame()
     energy = replace(

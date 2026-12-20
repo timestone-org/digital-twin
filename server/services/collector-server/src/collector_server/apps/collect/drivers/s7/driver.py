@@ -1,12 +1,4 @@
-"""西门子 S7 只读直连驱动；第三方协议知识隔离在 drivers/s7/ 内。
-
-安全与调度策略对齐 ADR-0056：
-- 复用 `COLLECT_PLC_READ_ENABLED` 与 `COLLECT_PLC_ALLOWED_ENDPOINTS` 白名单；
-- 每台 PLC 独立会话、单连接单飞（`_io_lock`）、全局共享 `plc` 并发信号量；
-- 协议层零内部重试，断线重连仅由 `SourceSession` 控制；
-- 租约失效时 `revoke()` 立即阻断后续 PLC 网络请求；
-- 本期只读（`is_write_supported=False`），`write()` 保留标准扩展接缝。
-"""
+"""提供西门子 S7 只读直连采集驱动（ADR-0056）。"""
 
 import asyncio
 from collections.abc import Callable, Sequence
@@ -52,7 +44,7 @@ from collectwire.s7 import (
 )
 from lib.logging import get_logger
 
-CAPABILITIES = DriverCapabilities(
+CAPABILITIES = DriverCapabilities(  # S7 只读驱动能力声明
     is_subscribe_supported=False,
     is_browse_supported=False,
     is_write_supported=False,
@@ -65,6 +57,10 @@ ClientFactory = Callable[[DriverConnection, S7Options], S7Client]
 
 
 def _authorized_target(connection: DriverConnection) -> tuple[str, int]:
+    """校验 PLC 目标地址是否在采集进程授权白名单内。
+
+    Args: connection。
+    """
     host, port, target = parse_s7_endpoint(connection.endpoint)
     if not connection.is_network_access_enabled:
         raise S7ConfigInvalid("PLC 只读采集未在采集进程启用")
@@ -88,7 +84,7 @@ def build_client(connection: DriverConnection, options: S7Options) -> S7Client:
 
 
 class S7Driver:
-    """每个西门子 S7 数据源一条异步会话、单连接最多一个在途读请求。"""
+    """管理单个西门子 S7 数据源的异步连接与串行只读采集。"""
 
     def __init__(
         self,
@@ -97,6 +93,10 @@ class S7Driver:
         client: S7Client | None = None,
         client_factory: ClientFactory = build_client,
     ) -> None:
+        """初始化 S7 采集驱动及其会话配置。
+
+        Args: connection, client, client_factory。
+        """
         self._connection = connection
         self._config_error: S7ConfigInvalid | None = None
         try:
@@ -119,9 +119,14 @@ class S7Driver:
 
     @property
     def capabilities(self) -> DriverCapabilities:
+        """返回当前驱动的能力声明。"""
         return CAPABILITIES
 
     def load_points(self, points: Sequence[PointSpec]) -> int:
+        """校验并加载数据源的 S7 点位定义。
+
+        Args: points。
+        """
         if self._config_error is not None:
             raise self._config_error
         parsed: dict[str, S7Point] = {}
@@ -144,6 +149,7 @@ class S7Driver:
         return len(parsed)
 
     async def connect(self) -> None:
+        """校验授权与配置后建立到 PLC 的异步连接。"""
         if self._is_revoked:
             raise DriverNotConnected("采集租约已经失效")
         if self._config_error is not None:
@@ -173,10 +179,12 @@ class S7Driver:
         self._last_transport_error = None
 
     async def disconnect(self) -> None:
+        """断开当前 PLC 连接。"""
         if self._client is not None:
             await self._client.disconnect()
 
     async def healthcheck(self) -> None:
+        """检查当前连接状态并上报最近一次传输异常。"""
         if self._last_transport_error is not None:
             error, self._last_transport_error = self._last_transport_error, None
             raise error
@@ -186,16 +194,28 @@ class S7Driver:
     async def subscribe(
         self, points: Sequence[PointSpec], on_value: ValueSink
     ) -> SubscribeResult:
+        """声明 S7 采集不支持订阅模式。
+
+        Args: points, on_value。
+        """
         del points, on_value
         raise BrowseNotSupported("西门子 S7 采集不支持订阅")
 
     async def unsubscribe(self, point_codes: Sequence[str]) -> int:
+        """处理退订请求并返回退订点位数。
+
+        Args: point_codes。
+        """
         del point_codes
         return 0
 
     async def read_many(
         self, point_codes: Sequence[str]
     ) -> list[Sample | None]:
+        """按轮次预算批量读取指定点位样本。
+
+        Args: point_codes。
+        """
         now = utc_now_ms()
         result: dict[str, Sample | None] = {
             code: (None, now, "bad")
@@ -227,7 +247,7 @@ class S7Driver:
         return [result.get(code) for code in point_codes]
 
     def _select_batches(self, batches: Sequence[ReadBatch]) -> list[ReadBatch]:
-        """按最久未轮询优先挑出单轮预算内的批次，避免靠后 DB 块饿死。
+        """按最久未轮询优先挑出本轮预算内的读取批次。
 
         Args: batches。
         """
@@ -250,7 +270,7 @@ class S7Driver:
         return chosen
 
     async def write(self, point_code: str, value: object) -> None:
-        """本期只读占位；未来开放受控写值时在此接编码器与 `write_area`。
+        """拒绝写值请求，当前驱动仅支持只读采集。
 
         Args: point_code, value。
         """
@@ -258,6 +278,10 @@ class S7Driver:
         raise WriteNotSupported("西门子 S7 采集驱动当前仅支持只读")
 
     async def browse(self, parent: str | None) -> list[BrowseItem]:
+        """声明 S7 协议不支持在线浏览地址空间。
+
+        Args: parent。
+        """
         del parent
         raise BrowseNotSupported("西门子 S7 协议不支持在线浏览地址空间")
 
@@ -268,13 +292,25 @@ class S7Driver:
         limit: int = DEFAULT_BROWSE_LIMIT,
         continuation_token: str | None = None,
     ) -> BrowsePage:
+        """声明 S7 协议不支持分页浏览地址空间。
+
+        Args: parent, limit, continuation_token。
+        """
         del parent, limit, continuation_token
         raise BrowseNotSupported("西门子 S7 协议不支持在线浏览地址空间")
 
     async def release_browse(self, continuation_token: str) -> None:
+        """释放分页浏览游标占位。
+
+        Args: continuation_token。
+        """
         del continuation_token
 
     def classify_error(self, error: BaseException) -> ErrorCategory:
+        """将驱动异常映射为标准错误类别。
+
+        Args: error。
+        """
         if isinstance(error, S7AuthRejected):
             return "auth"
         if isinstance(error, (S7AddressInvalid, S7ConfigInvalid, ValueError)):
@@ -282,6 +318,7 @@ class S7Driver:
         return "transient"
 
     def _max_read_bytes(self) -> int:
+        """计算单次读取请求允许的最大字节数。"""
         negotiated = (
             self._client.pdu_length() if self._client is not None else None
         )
@@ -290,6 +327,10 @@ class S7Driver:
     async def _read_into(
         self, batch: ReadBatch, result: dict[str, Sample | None]
     ) -> None:
+        """读取单个批次并将解码结果写入采样映射。
+
+        Args: batch, result。
+        """
         try:
             raw = await self._bounded_read(batch)
         except (
@@ -323,6 +364,10 @@ class S7Driver:
             result[point.point_code] = (value, now, "good")
 
     async def _bounded_read(self, batch: ReadBatch) -> bytes:
+        """在并发与超时约束下读取单个批次的原始字节。
+
+        Args: batch。
+        """
         async with self._io_lock:
             limiter = self._connection.request_limiter
             if limiter is not None:

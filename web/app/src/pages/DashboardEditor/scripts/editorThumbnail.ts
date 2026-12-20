@@ -20,19 +20,25 @@ import { saveDashboardThumbnail } from '@/api/dashboardThumbnail'
 import { compactThumbnail } from './compactThumbnail'
 import EditorPreview from '../components/EditorPreview.vue'
 
-const THUMBNAIL_SIZE_PX = 640
-// 限制总像素，复杂图像的 PNG data URL 也能落在服务端 1.5 MiB 上限内。
-const THUMBNAIL_MAX_PIXELS = 640 * 360
-const CAPTURE_TIMEOUT_MS = 90_000
+const THUMBNAIL_SIZE_PX = 640 // 缩略图长边像素上限
+const THUMBNAIL_MAX_PIXELS = 640 * 360 // 缩略图总像素上限
+const CAPTURE_TIMEOUT_MS = 90_000 // 单次截图超时毫秒数
 const captures = new Map<string, Promise<void>>()
 
+/** 离屏首屏预览所需的上下文依赖。 */
 interface PreviewContext {
   app: AppContext | undefined
   getManifest: GetModuleManifest
   data: RuntimeDataSource
 }
 
-/** 挂载独立的首屏预览，沿用应用的路由、权限与编辑器取数。 */
+/**
+ * 挂载独立的首屏预览组件并通知截图就绪。
+ * @param host 预览挂载容器
+ * @param dashboard 目标大屏数据
+ * @param context 应用与运行时上下文
+ * @param onCaptureReady 预览舞台就绪回调
+ */
 function mountPreview(
   host: HTMLElement,
   dashboard: DashboardPayload,
@@ -41,6 +47,7 @@ function mountPreview(
 ): void {
   const preview = h(
     defineComponent({
+      /** 提供运行时数据源并返回首屏预览渲染函数。 */
       setup() {
         provideRuntimeData(context.data)
         return () =>
@@ -61,7 +68,11 @@ function mountPreview(
   render(preview, host)
 }
 
-/** 只读取首屏舞台；长边限宽也覆盖竖向大屏。 */
+/**
+ * 将预览舞台编码为满足尺寸限制的图片数据地址。
+ * @param stage 预览舞台元素
+ * @param signal 取消信号
+ */
 async function encodeStage(
   stage: HTMLElement,
   signal: AbortSignal,
@@ -82,6 +93,11 @@ async function encodeStage(
   )
 }
 
+/**
+ * 离屏渲染大屏首屏并生成缩略图数据地址。
+ * @param dashboard 目标大屏数据
+ * @param context 应用与运行时上下文
+ */
 async function renderThumbnail(
   dashboard: DashboardPayload,
   context: PreviewContext,
@@ -94,7 +110,7 @@ async function renderThumbnail(
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await new Promise<string>((resolve, reject) => {
-      // 后台标签会暂停预览和图像解码所需的绘制帧。
+      /** 在页面可见时启动或重置截图超时计时。 */
       function armTimeout(): void {
         clearTimeout(timer)
         if (!document.hidden) {
@@ -120,7 +136,11 @@ async function renderThumbnail(
   }
 }
 
-/** 为同一编辑会话装配缩略图生成器；页面切换后已保存的任务可继续完成。 */
+/**
+ * 为当前编辑会话创建大屏缩略图生成与上传函数。
+ * @param getManifest 模块清单读取函数
+ * @param data 运行时数据源
+ */
 export function useEditorThumbnail(
   getManifest: GetModuleManifest,
   data: RuntimeDataSource,
@@ -130,7 +150,6 @@ export function useEditorThumbnail(
     const previous = captures.get(dashboard.id)
     const work = (previous ?? Promise.resolve())
       .then(async () => {
-        // 排队时若又保存，只渲染最后一版。
         if (captures.get(dashboard.id) !== work) return
         try {
           const url = await renderThumbnail(dashboard, context)
@@ -138,9 +157,8 @@ export function useEditorThumbnail(
             dashboard.id,
             await compactThumbnail(url),
           )
-        } catch {
-          // 保留已有缩略图，整屏保存已成功。
-        }
+          // eslint-disable-next-line no-empty
+        } catch {}
       })
       .finally(() => {
         if (captures.get(dashboard.id) === work) captures.delete(dashboard.id)

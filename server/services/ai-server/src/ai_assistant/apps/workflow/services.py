@@ -38,17 +38,17 @@ from llmcore import ModelChoice
 from llmcore.deltas import text_of
 from llmcore.skills.loader import read_resource, read_skill
 
-_PROPOSAL_BUDGET_S = 140
-_MAX_REQUEST_CHARS = 36_000
-_MAX_REPLY_CHARS = 100_000
-_MAX_DIALOGUE_CHARS = 3200
-_MODEL_CONTEXT_BOUND = 100_000
-_MAX_CATALOG_CHARS = 28_000
-_CONTEXT_FIELD_MARGIN = 64
-_REPLY_BUDGET_TOKENS = 3500
-_CONTEXT_RESERVE_RATIO = 5
-_CHARS_PER_MODEL_TOKEN = 2.5
-_PRIVATE_KEYS = frozenset(
+_PROPOSAL_BUDGET_S = 140  # 建议生成超时秒数
+_MAX_REQUEST_CHARS = 36_000  # 请求上下文字符上限
+_MAX_REPLY_CHARS = 100_000  # 模型回复字符上限
+_MAX_DIALOGUE_CHARS = 3200  # 纯文本回复字符上限
+_MODEL_CONTEXT_BOUND = 100_000  # 模型上下文字符上限
+_MAX_CATALOG_CHARS = 28_000  # 算子目录字符上限
+_CONTEXT_FIELD_MARGIN = 64  # 上下文结构预留字符数
+_REPLY_BUDGET_TOKENS = 3500  # 回复预留令牌数
+_CONTEXT_RESERVE_RATIO = 5  # 上下文预留分母
+_CHARS_PER_MODEL_TOKEN = 2.5  # 令牌字符换算系数
+_PRIVATE_KEYS = frozenset(  # 脱敏过滤的敏感键
     {
         "password",
         "apikey",
@@ -63,8 +63,8 @@ _PRIVATE_KEYS = frozenset(
         "credentials",
     }
 )
-_SKILL_DIR = Path(__file__).parent / "skills" / "analysis-workflow"
-_PATTERNS = "references/analysis-patterns.md"
+_SKILL_DIR = Path(__file__).parent / "skills" / "analysis-workflow"  # 技能目录
+_PATTERNS = "references/analysis-patterns.md"  # 参考模式相对路径
 
 WorkflowPhase = Literal["reading_context", "waiting_for_model", "validating"]
 
@@ -83,6 +83,7 @@ def load_instructions() -> str:
 
 
 def _public_configuration(given: JsonValue) -> JsonValue:
+    """过滤配置中的敏感字段。Args: given。"""
     if isinstance(given, list):
         return [_public_configuration(item) for item in given]
     if isinstance(given, dict):
@@ -96,6 +97,7 @@ def _public_configuration(given: JsonValue) -> JsonValue:
 
 
 def _draft_context(request: WorkflowProposalIn) -> dict[str, object]:
+    """生成去除敏感配置后的草稿上下文。Args: request。"""
     raw = request.graph.model_dump(mode="json")
     nodes = [
         {
@@ -110,12 +112,14 @@ def _draft_context(request: WorkflowProposalIn) -> dict[str, object]:
 
 
 def _json(data: object) -> str:
+    """将数据编码为紧凑文本。Args: data。"""
     return json.dumps(
         data, ensure_ascii=False, separators=(",", ":"), allow_nan=False
     )
 
 
 def _parse_reply(text: str) -> WorkflowProposalOut:
+    """解析并校验模型回复。Args: text。"""
     body = text.strip()
     if len(body) > _MAX_REPLY_CHARS:
         raise WorkflowProposalUnavailable("模型给出的候选方案过长，请缩小范围")
@@ -132,6 +136,7 @@ def _parse_reply(text: str) -> WorkflowProposalOut:
 
 
 def _parse_structured_reply(body: str) -> WorkflowProposalOut:
+    """解析并校验结构化工作流回复。Args: body。"""
     if body.startswith("```"):
         language, _, content = body[:-3].partition("\n")
         if not body.endswith("```") or language.casefold() not in {
@@ -149,6 +154,7 @@ def _parse_structured_reply(body: str) -> WorkflowProposalOut:
 
 
 def _dialogue_text(context: dict[str, object]) -> str:
+    """提取当前问题与历史对话文本。Args: context。"""
     parts: list[str] = []
     question = context.get("question")
     if isinstance(question, str):
@@ -170,6 +176,10 @@ def _model_prompt(
     context_tokens: int,
     relevant: tuple[str, ...],
 ) -> str:
+    """按上下文预算构造模型提示。
+
+    Args: context, operators, instructions, context_tokens, relevant。
+    """
     reply_budget = min(
         _REPLY_BUDGET_TOKENS, context_tokens // _CONTEXT_RESERVE_RATIO
     )
@@ -197,6 +207,10 @@ async def _read_catalog(
     headers: dict[str, str],
     request: WorkflowProposalIn,
 ) -> tuple[list[OperatorSpec], str | None]:
+    """读取工作流算子目录与草稿计算标识。
+
+    Args: platform, headers, request。
+    """
     try:
         pipeline = await platform.workflow_pipeline(
             headers, request.pipeline_id
@@ -220,6 +234,10 @@ async def _read_prompt(
     request: WorkflowProposalIn,
     instructions: str,
 ) -> tuple[str, list[OperatorSpec]]:
+    """汇总草稿与运行证据并生成模型提示。
+
+    Args: container, headers, request, instructions。
+    """
     context: dict[str, object] = {
         "graph": _draft_context(request),
         "history": [
@@ -253,6 +271,7 @@ async def _read_prompt(
 def _checked_reply(
     text: str, operators: list[OperatorSpec]
 ) -> WorkflowProposalOut:
+    """解析回复并校验候选图的合法性。Args: text, operators。"""
     result = _parse_reply(text)
     if result.proposal is not None and not graph_is_supported(
         result.proposal, operators

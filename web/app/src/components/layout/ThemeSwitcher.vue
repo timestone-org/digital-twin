@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 顶栏的换肤入口：列出内置主题，每项用该主题自己的颜色画一块缩略预览。
- * 选中即写进 useThemePreference 的单例，根注入随即重绘整个应用。
- */
+/** @fileoverview 顶栏主题切换入口，支持跟随系统或选择内置主题。 */
 import { computed } from 'vue'
 import { DtIcon, DtPopover } from '@dt/ui'
 
@@ -27,6 +24,11 @@ const triggerLabel = computed(() =>
     : `主题外观 · ${activeName.value}`,
 )
 
+/**
+ * 应用选定主题并关闭选择面板。
+ * @param id 目标主题偏好
+ * @param close 关闭面板的回调
+ */
 function pick(id: ThemePreference, close: () => void): void {
   setPreference(id)
   close()
@@ -99,7 +101,6 @@ function pick(id: ThemePreference, close: () => void): void {
 <style scoped lang="scss">
 @use '@/styles/tokens-bridge' as t;
 
-// 与顶栏返回入口同一个形状（--ctl-h-sm 的圆形），一行摆开才齐平
 .ts-trigger {
   display: flex;
   flex: none;
@@ -110,7 +111,6 @@ function pick(id: ThemePreference, close: () => void): void {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   background: transparent;
-  // 图标恒为强调色：强调色本身就随主题变，它就是当前主题的活指示
   color: var(--accent-on-surface);
   cursor: pointer;
   transition:
@@ -124,7 +124,6 @@ function pick(id: ThemePreference, close: () => void): void {
   }
 }
 
-// 两列瓦片 + 一行「跟随系统」，定宽让面板不随主题名长短伸缩
 .ts-panel {
   width: 236px;
 }

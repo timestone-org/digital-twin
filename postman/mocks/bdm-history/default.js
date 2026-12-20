@@ -1,21 +1,47 @@
-/** Local synthetic EMS fixture based on the 2026-10-27 hour/minute contract. */
+/**
+ * @fileoverview 能管历史与分时查询接口的本地合成服务，按既有契约提供模拟数据。
+ */
 const http = require('node:http');
-const intervals = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60];
-const prefix = '/bdm/training-data';
+const intervals = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60]; // 允许的分钟粒度间隔
+const prefix = '/bdm/training-data'; // 接口路径前缀
 
+/**
+ * 发送统一信封 JSON 响应。
+ * @param res HTTP 响应对象
+ * @param data 响应数据
+ * @param status HTTP 状态码
+ */
 function send(res, data, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ code: status, message: status === 200 ? 'ok' : 'Synthetic upstream failure', data }));
 }
+/**
+ * 按查询参数对列表执行分页切片。
+ * @param items 待分页的数据项列表
+ * @param query URL 查询参数对象
+ */
 function page(items, query) {
   const number = Number(query.get('page') || 1);
   const size = Number(query.get('pageSize') || 50);
   return { total: items.length, page: number, pageSize: size, items: items.slice((number - 1) * size, number * size) };
 }
+/**
+ * 将毫秒时间戳格式化为东八区日期时间字符串。
+ * @param ms 毫秒时间戳
+ */
 function stamp(ms) {
   return new Date(ms + 8 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
 }
+/**
+ * 将东八区日期时间字符串解析为毫秒时间戳。
+ * @param text 日期时间字符串
+ */
 function instant(text) { return Date.parse(text.replace(' ', 'T') + '+08:00'); }
+/**
+ * 处理分时指标公式查询请求并返回模拟时序数据。
+ * @param body 请求体参数
+ * @param res HTTP 响应对象
+ */
 function formula(body, res) {
   const code = body.codes?.[0];
   if (code === 'DEMO_HTTP_ERROR') return send(res, null, 503);
@@ -30,6 +56,12 @@ function formula(body, res) {
   const metadata = code === 'DEMO_LEGACY' ? {} : { intervalMinutes: minutes, endExclusive: true };
   return send(res, { ...metadata, series: [{ code, name: '模拟分时能耗', samples }] });
 }
+/**
+ * 处理点位或属性历史样本查询请求并返回分页结果。
+ * @param body 请求体参数
+ * @param kind 查询类别
+ * @param res HTTP 响应对象
+ */
 function history(body, kind, res) {
   const key = kind === 'point' ? 'pointId' : 'propertyId';
   const id = (kind === 'point' ? body.pointIds : body.propertyIds)?.[0];

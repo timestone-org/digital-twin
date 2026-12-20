@@ -1,4 +1,4 @@
-"""MinerU 失败与轮询边界、嵌入空间状态判定、语音适配器断连与预算折算。"""
+"""验证外部解析失败边界、嵌入空间状态判定、语音断连与对话预算契约。"""
 
 import asyncio
 import base64
@@ -29,6 +29,7 @@ from knowledge_server.apps.speech.services.bridge import BrowserGone
 
 
 def test_mineru_parsers_cover_equation_bad_uri_bbox_and_empty_results() -> None:
+    """验证外部解析结果提取覆盖公式、非法资源、边界框与空结果。"""
     good_png = base64.b64encode(b"png-bytes").decode("ascii")
     payload: dict[str, Any] = {
         "results": {
@@ -69,6 +70,7 @@ def test_mineru_parsers_cover_equation_bad_uri_bbox_and_empty_results() -> None:
 
 
 def test_mineru_body_of_extracts_error_message_or_status_code() -> None:
+    """验证异常响应优先提取错误文案并兼容回退至状态码。"""
     assert mineru._reason({"error": "  bad pdf  "}) == "bad pdf"
     assert mineru._reason({"message": "queued failed"}) == "queued failed"
     assert mineru._reason({"error": "  "}) == ""
@@ -85,6 +87,10 @@ def test_mineru_body_of_extracts_error_message_or_status_code() -> None:
 async def test_mineru_remote_handles_http_error_missing_id_fail_and_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证远端解析对连接失败、缺任务号与任务失败的报错契约。
+
+    Args: monkeypatch。
+    """
     raw = RawItem(
         filename="a.pdf", content=b"%PDF-1.4", media_type="application/pdf"
     )
@@ -93,12 +99,14 @@ async def test_mineru_remote_handles_http_error_missing_id_fail_and_timeout(
     )
 
     def make_client(handler: Any) -> httpx.AsyncClient:
+        """创建挂载模拟传输层的异步客户端。Args: handler。"""
         return httpx.AsyncClient(
             base_url="http://mineru.test",
             transport=httpx.MockTransport(handler),
         )
 
     def connect_fail(_request: httpx.Request) -> httpx.Response:
+        """模拟连接失败异常。Args: _request。"""
         raise httpx.ConnectError("down")
 
     monkeypatch.setattr(
@@ -108,6 +116,7 @@ async def test_mineru_remote_handles_http_error_missing_id_fail_and_timeout(
         await backend.parse_remote(raw, timeout_s=1.0)
 
     def missing_id(_request: httpx.Request) -> httpx.Response:
+        """返回缺少任务号的成功响应。Args: _request。"""
         return httpx.Response(200, json={})
 
     monkeypatch.setattr(
@@ -117,6 +126,7 @@ async def test_mineru_remote_handles_http_error_missing_id_fail_and_timeout(
         await backend.parse_remote(raw, timeout_s=1.0)
 
     def failed_task(request: httpx.Request) -> httpx.Response:
+        """模拟提交成功但轮询返回任务失败。Args: request。"""
         if request.method == "POST":
             return httpx.Response(200, json={"task_id": "t-1"})
         return httpx.Response(200, json={"status": "failed", "error": "崩溃"})
@@ -131,10 +141,12 @@ async def test_mineru_remote_handles_http_error_missing_id_fail_and_timeout(
 async def test_mineru_settled_polls_and_times_out_when_stuck(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证远端任务持续运行超限时报错。Args: monkeypatch。"""
     clock = [0.0]
     sleeps: list[float] = []
 
     async def fake_sleep(seconds: float) -> None:
+        """推进模拟时钟并记录等待时长。Args: seconds。"""
         sleeps.append(seconds)
         clock[0] += seconds
 
@@ -142,6 +154,7 @@ async def test_mineru_settled_polls_and_times_out_when_stuck(
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
 
     def pending(_request: httpx.Request) -> httpx.Response:
+        """返回运行中的任务状态。Args: _request。"""
         return httpx.Response(200, json={"status": "running"})
 
     backend = mineru.MineruBackend(base_url="http://mineru.test")
@@ -155,10 +168,13 @@ async def test_mineru_settled_polls_and_times_out_when_stuck(
 
 
 def test_embedding_space_status_resolver_and_model_label_truncation() -> None:
+    """验证嵌入空间状态判定与过长模型标签摘要化。"""
     target = EmbeddingSpace(identity="space-a", model="emb-v1", dimensions=1024)
     other = EmbeddingSpace(identity="space-b", model="emb-v2", dimensions=1024)
 
     class _ResolverEmbedder:
+        """可按需返回指定空间客户端的测试嵌入器。"""
+
         id = "fake"
         dimensions = 1024
         model = "emb-v1"
@@ -168,16 +184,20 @@ def test_embedding_space_status_resolver_and_model_label_truncation() -> None:
         def __init__(
             self, active: EmbeddingSpace | None, is_pinned: bool = False
         ) -> None:
+            """初始化当前空间与锁定标志。Args: active, is_pinned。"""
             self.space = active
             self._is_pinned = is_pinned
 
         async def embed(self, _texts: list[str]) -> list[list[float]]:
+            """返回空向量列表。Args: _texts。"""
             return []
 
         async def embed_batch(self, _texts: list[str]) -> object:
+            """返回空批量结果。Args: _texts。"""
             return None
 
         def for_space(self, identity: str) -> object | None:
+            """按空间标识返回可用嵌入器。Args: identity。"""
             return self if self._is_pinned and identity == "space-a" else None
 
     base = cast(
@@ -207,19 +227,27 @@ def test_embedding_space_status_resolver_and_model_label_truncation() -> None:
 
 
 async def test_starlette_socket_maps_errors_to_browser_gone() -> None:
+    """验证语音连接异常与断连消息均映射为客户端离线错误。"""
+
     class _BrokenWs:
+        """模拟断连与抛错的测试连接。"""
+
         def __init__(self, mode: str) -> None:
+            """设置连接失败模式。Args: mode。"""
             self.mode = mode
 
         async def receive(self) -> dict[str, object]:
+            """按模式抛出异常或返回断连事件。"""
             if self.mode == "runtime":
                 raise RuntimeError("closed")
             return {"type": DISCONNECT}
 
         async def send_json(self, _msg: dict[str, object]) -> None:
+            """模拟发送时连接断开。Args: _msg。"""
             raise WebSocketDisconnect(code=1001)
 
         async def close(self, code: int = 1000) -> None:
+            """模拟重复关闭异常。Args: code。"""
             raise RuntimeError(f"already closed {code}")
 
     with pytest.raises(BrowserGone):
@@ -235,6 +263,7 @@ async def test_starlette_socket_maps_errors_to_browser_gone() -> None:
 
 
 def test_chat_budget_history_and_context_char_bounds() -> None:
+    """验证历史消息与上下文字符预算的边界约束。"""
     assert budget.history_chars(0, 1000) == 0
     assert budget.history_chars(4000, 5000) == budget.MIN_HISTORY_CHARS
     assert budget.history_chars(20000, 1000) > budget.MIN_HISTORY_CHARS

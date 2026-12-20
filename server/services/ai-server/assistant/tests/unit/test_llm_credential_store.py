@@ -1,8 +1,4 @@
-"""登录态那一层里不碰库的几条。
-
-守的是「一路供应商只许有一行」与「账号标识只留尾巴」——两条都是出了事才看得见
-的：两行表现为「换了账号却没生效」，账号全量回给前端则是白白多摊了一份 PII。
-"""
+"""验证供应商登录凭据存储的续期并发控制、退避策略、唯一性约束与脱敏契约。"""
 
 import asyncio
 import datetime as dt
@@ -34,14 +30,15 @@ from ai_server.apps.llm_providers.services.tokens import TokenBundle
 from lib.crypto import SecretCipher
 from lib.testing import InMemoryCache
 
-PROVIDER = uuid.UUID("0192f0aa-0000-7000-8000-000000000003")
-LOCK_KEY = f"llm-credential-refresh:{PROVIDER}"
-BACKOFF_KEY = f"llm-credential-refresh-rejected:{PROVIDER}"
-ROW_VERSION_AFTER_ONE_FAILURE = 2
-CIPHER = SecretCipher("k" * 32, label="test")
+PROVIDER = uuid.UUID("0192f0aa-0000-7000-8000-000000000003")  # 测试供应商主键
+LOCK_KEY = f"llm-credential-refresh:{PROVIDER}"  # 凭据刷新锁键名
+BACKOFF_KEY = f"llm-credential-refresh-rejected:{PROVIDER}"  # 刷新拒绝退避键名
+ROW_VERSION_AFTER_ONE_FAILURE = 2  # 单次刷新失败后的预期行版本
+CIPHER = SecretCipher("k" * 32, label="test")  # 测试加密器
 
 
 def bundle(refresh_token: str, *, is_stale: bool) -> TokenBundle:
+    """构造有效或过期的测试令牌包。Args: refresh_token, is_stale。"""
     lifetime = dt.timedelta(hours=-1 if is_stale else 1)
     return TokenBundle(
         access_token=f"access-of-{refresh_token}",
@@ -52,12 +49,13 @@ def bundle(refresh_token: str, *, is_stale: bool) -> TokenBundle:
 
 @dataclass
 class FakeOAuth:
-    """记下拿哪张 refresh_token 换过；可选地按给定的错误失败。"""
+    """模拟令牌续期接口并记录调用过的刷新令牌。"""
 
     error: Exception | None = None
     used: list[str] = field(default_factory=list[str])
 
     async def refresh(self, refresh_token: str) -> TokenBundle:
+        """记录刷新令牌并返回新令牌包或抛出预设错误。Args: refresh_token。"""
         self.used.append(refresh_token)
         if self.error is not None:
             raise self.error
@@ -66,12 +64,13 @@ class FakeOAuth:
 
 @dataclass
 class RacingCache(InMemoryCache):
-    """抢到锁的那一刻，库里已经被上一位持锁人写成了 `rotated`。"""
+    """模拟抢锁前凭据已被其他持锁方更新的缓存。"""
 
     row: Any = None
     rotated: TokenBundle | None = None
 
     async def set_if_absent(self, key: str, value: str, *, ttl_s: int) -> bool:
+        """必要时模拟并发轮换后尝试写入键值。Args: key, value, ttl_s。"""
         if self.rotated is not None:
             self.row.token_enc = self.rotated.to_cipher_text(CIPHER)
         return await super().set_if_absent(key, value, ttl_s=ttl_s)
@@ -79,6 +78,7 @@ class RacingCache(InMemoryCache):
 
 @asynccontextmanager
 async def _session() -> AsyncGenerator[Any]:
+    """提供占位异步会话上下文。"""
     yield object()
 
 
@@ -88,7 +88,7 @@ def build_store(
     oauth: FakeOAuth,
     rotated: TokenBundle | None = None,
 ) -> tuple[CredentialStore, RacingCache]:
-    """库里躺着一份过期令牌包的登录态读写面。"""
+    """构造预置过期凭据的测试凭据存储。Args: monkeypatch, oauth, rotated。"""
     row = LlmProviderCredential(
         provider_id=PROVIDER,
         token_enc=bundle("old", is_stale=True).to_cipher_text(CIPHER),
@@ -96,6 +96,7 @@ def build_store(
     )
 
     async def found(_session: object, _provider_id: uuid.UUID) -> Any:
+        """返回预设的凭据记录。Args: _session, _provider_id。"""
         return row
 
     monkeypatch.setattr(crud.credential, "by_provider", found)
@@ -113,6 +114,7 @@ def build_store(
 async def test_a_refresh_someone_else_finished_is_not_repeated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证他人已完成续期时不重复发起刷新并释放锁。Args: monkeypatch。"""
     oauth = FakeOAuth()
     store, cache = build_store(
         monkeypatch, oauth=oauth, rotated=bundle("rotated", is_stale=False)
@@ -120,7 +122,6 @@ async def test_a_refresh_someone_else_finished_is_not_repeated(
 
     leased = await store.lease(PROVIDER)
 
-    # ⚠ 拿已作废的 refresh_token 再刷一次，上游会拒，好好的登录被标成失效
     assert oauth.used == []
     assert leased.access_token == "access-of-rotated"
     assert LOCK_KEY not in cache.store
@@ -129,6 +130,7 @@ async def test_a_refresh_someone_else_finished_is_not_repeated(
 async def test_a_refresh_uses_the_token_read_under_the_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证续期使用加锁后读取的最新刷新令牌。Args: monkeypatch。"""
     oauth = FakeOAuth()
     store, _ = build_store(
         monkeypatch, oauth=oauth, rotated=bundle("rotated", is_stale=True)
@@ -151,18 +153,19 @@ async def test_a_failed_refresh_lets_go_of_the_lock(
     error: Exception,
     expected: type[Exception],
 ) -> None:
+    """验证续期失败时会释放刷新锁。Args: monkeypatch, error, expected。"""
     store, cache = build_store(monkeypatch, oauth=FakeOAuth(error=error))
 
     with pytest.raises(expected):
         await store.lease(PROVIDER)
 
-    # ⚠ 锁留满 TTL 的话，上游恢复后这十几秒里所有人仍拿回过期令牌
     assert LOCK_KEY not in cache.store
 
 
 async def test_a_rejected_refresh_is_not_retried_inside_the_backoff(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证续期被拒后在退避窗口内不重复请求上游。Args: monkeypatch。"""
     oauth = FakeOAuth(error=LlmLoginRejected("作废了"))
     store, cache = build_store(monkeypatch, oauth=oauth)
 
@@ -170,7 +173,6 @@ async def test_a_rejected_refresh_is_not_retried_inside_the_backoff(
         with pytest.raises(LlmCredentialStale):
             await store.lease(PROVIDER)
 
-    # ⚠ 每次租用都拿废令牌打一次上游的话，消费方的每次调用都成了一次重放
     assert oauth.used == ["old"]
     assert cache.row.row_version == ROW_VERSION_AFTER_ONE_FAILURE
     assert cache.ttl_s[BACKOFF_KEY] == REFRESH_REJECTED_BACKOFF_S
@@ -180,6 +182,7 @@ async def test_a_rejected_refresh_is_not_retried_inside_the_backoff(
 async def test_a_rejected_refresh_is_retried_once_the_backoff_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证退避窗口结束后允许重新尝试续期。Args: monkeypatch。"""
     oauth = FakeOAuth(error=LlmLoginRejected("上游 503"))
     store, cache = build_store(monkeypatch, oauth=oauth)
     with pytest.raises(LlmCredentialStale):
@@ -189,7 +192,6 @@ async def test_a_rejected_refresh_is_retried_once_the_backoff_ends(
     oauth.error = None
     leased = await store.lease(PROVIDER)
 
-    # ⚠ 上游的 429/5xx 也判成拒绝：按失败状态永久短路的话，这一路只能重新登录
     assert oauth.used == ["old", "old"]
     assert leased.access_token == "access-of-old-next"
 
@@ -197,6 +199,7 @@ async def test_a_rejected_refresh_is_retried_once_the_backoff_ends(
 async def test_a_login_made_inside_the_backoff_is_leased_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证退避期内重新保存凭据后可立即租用。Args: monkeypatch。"""
     oauth = FakeOAuth(error=LlmLoginRejected("作废了"))
     store, _ = build_store(monkeypatch, oauth=oauth)
     with pytest.raises(LlmCredentialStale):
@@ -217,6 +220,7 @@ async def test_a_login_made_inside_the_backoff_is_leased_at_once(
 async def test_an_unreachable_upstream_starts_no_backoff(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证上游不可达错误不会写入拒绝退避键。Args: monkeypatch。"""
     oauth = FakeOAuth(error=LlmLoginUpstreamUnavailable("连不上"))
     store, cache = build_store(monkeypatch, oauth=oauth)
 
@@ -227,7 +231,7 @@ async def test_an_unreachable_upstream_starts_no_backoff(
 
 
 def test_a_credential_row_belongs_to_one_provider_only() -> None:
-    # 同一路两行的话，读到哪一行取决于排序，而「换了账号却没生效」最难查
+    """验证凭据表对供应商外键施加唯一约束。"""
     unique = {
         column.name
         for constraint in LlmProviderCredential.__table__.constraints
@@ -238,7 +242,7 @@ def test_a_credential_row_belongs_to_one_provider_only() -> None:
 
 
 def test_the_login_dies_with_the_provider_row() -> None:
-    # 留着的话，下一个建出来的供应商可能撞上一行没人认领的登录态
+    """验证凭据表外键配置为随供应商级联删除。"""
     rules = {
         key.ondelete
         for key in LlmProviderCredential.__table__.foreign_key_constraints
@@ -247,8 +251,8 @@ def test_the_login_dies_with_the_provider_row() -> None:
 
 
 def test_an_account_label_keeps_only_its_tail() -> None:
+    """验证账号标识脱敏仅保留尾部且兼容短串与空值。"""
     assert masked("acct_1234567890") == "…567890"
-    # 本来就短的话不必再截，截了反而看不出是哪个号
     assert masked("abc") == "abc"
     assert masked(None) is None
     assert masked("") is None
@@ -257,7 +261,7 @@ def test_an_account_label_keeps_only_its_tail() -> None:
 async def test_forget_during_inflight_refresh_never_resurrects_credential(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """续期在途期间退出登录或删供应商，续期回写不得复活凭据或触发外键异常。"""
+    """验证续期在途期间删除凭据后不会复活旧记录。Args: monkeypatch。"""
     holder: dict[str, LlmProviderCredential | None] = {
         "row": LlmProviderCredential(
             id=uuid.uuid4(),
@@ -269,21 +273,29 @@ async def test_forget_during_inflight_refresh_never_resurrects_credential(
     }
 
     async def _find(_session: object, _provider_id: uuid.UUID) -> Any:
+        """返回当前模拟持有的凭据行。Args: _session, _provider_id。"""
         return holder["row"]
 
     class _FakeSession:
+        """模拟执行删除操作时清空持有行的会话。"""
+
         async def delete(self, _row: object) -> None:
+            """清空当前持有的模拟凭据行。Args: _row。"""
             holder["row"] = None
 
     @asynccontextmanager
     async def _sessions() -> AsyncGenerator[Any]:
+        """产出模拟删除会话上下文。"""
         yield _FakeSession()
 
     started = asyncio.Event()
     release = asyncio.Event()
 
     class _BlockingOAuth:
+        """阻塞等待放行后再返回新令牌包的模拟接口。"""
+
         async def refresh(self, _refresh_token: str) -> TokenBundle:
+            """阻塞至事件触发后返回测试令牌包。Args: _refresh_token。"""
             started.set()
             await release.wait()
             return bundle("resurrected", is_stale=False)
@@ -311,7 +323,7 @@ async def test_forget_during_inflight_refresh_never_resurrects_credential(
 async def test_relogin_during_inflight_refresh_preserves_new_credential(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """续期在途期间管理员重登新账号，续期回写不得以旧账号覆盖新凭据。"""
+    """验证续期在途期间重登新账号不会覆盖新凭据。Args: monkeypatch。"""
     holder: dict[str, LlmProviderCredential | None] = {
         "row": LlmProviderCredential(
             id=uuid.uuid4(),
@@ -323,13 +335,17 @@ async def test_relogin_during_inflight_refresh_preserves_new_credential(
     }
 
     async def _find(_session: object, _provider_id: uuid.UUID) -> Any:
+        """返回当前模拟持有的凭据行。Args: _session, _provider_id。"""
         return holder["row"]
 
     started = asyncio.Event()
     release = asyncio.Event()
 
     class _BlockingOAuth:
+        """阻塞等待放行后再返回旧账号续期结果的模拟接口。"""
+
         async def refresh(self, _refresh_token: str) -> TokenBundle:
+            """阻塞至事件触发后返回测试令牌包。Args: _refresh_token。"""
             started.set()
             await release.wait()
             return bundle("old-acct-refreshed", is_stale=False)
@@ -345,7 +361,6 @@ async def test_relogin_during_inflight_refresh_preserves_new_credential(
 
     task = asyncio.create_task(store.lease(PROVIDER))
     await started.wait()
-    # 模拟管理员重新登录（同 provider 替换凭据或注销后重建新行）
     holder["row"] = LlmProviderCredential(
         id=uuid.uuid4(),
         provider_id=PROVIDER,
@@ -366,7 +381,7 @@ async def test_relogin_during_inflight_refresh_preserves_new_credential(
 async def test_concurrent_initial_save_absorbs_unique_violation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """首次并发 save 撞唯一键时，在保存点回滚后转为更新胜出行。"""
+    """验证首次并发保存撞唯一约束时回退更新胜出记录。Args: monkeypatch。"""
     winning_row = LlmProviderCredential(
         id=uuid.uuid4(),
         provider_id=PROVIDER,
@@ -379,23 +394,30 @@ async def test_concurrent_initial_save_absorbs_unique_violation(
     async def _find_for_update(
         _session: object, _provider_id: uuid.UUID
     ) -> Any:
+        """首次返回空值、后续返回胜出记录。Args: _session, _provider_id。"""
         nonlocal calls
         calls += 1
         return None if calls == 1 else winning_row
 
     class _ConflictSession:
+        """模拟首次插入时触发唯一约束冲突的会话。"""
+
         @asynccontextmanager
         async def begin_nested(self) -> AsyncGenerator[None]:
+            """提供保存点上下文。"""
             yield None
 
         def add(self, _row: object) -> None:
-            return None
+            """忽略模拟新增操作。Args: _row。"""
+            return None  # noqa: RET501
 
         async def flush(self) -> None:
+            """抛出唯一约束完整性异常。"""
             raise IntegrityError("insert", {}, Exception("unique violation"))
 
     @asynccontextmanager
     async def _sessions() -> AsyncGenerator[Any]:
+        """产出模拟冲突会话上下文。"""
         yield _ConflictSession()
 
     monkeypatch.setattr(
@@ -424,24 +446,31 @@ async def test_concurrent_initial_save_absorbs_unique_violation(
 async def test_initial_save_with_missing_provider_raises_not_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """首次 save 撞外键冲突（供应商刚被删）时转为领域 404 而非 500。"""
+    """验证供应商不存在导致外键冲突时抛出未找到异常。Args: monkeypatch。"""
 
     async def _never_found(_session: object, _provider_id: uuid.UUID) -> None:
-        return None
+        """始终返回空值以模拟未找到记录。Args: _session, _provider_id。"""
+        return None  # noqa: RET501
 
     class _FkConflictSession:
+        """模拟插入时触发外键约束冲突的会话。"""
+
         @asynccontextmanager
         async def begin_nested(self) -> AsyncGenerator[None]:
+            """提供保存点上下文。"""
             yield None
 
         def add(self, _row: object) -> None:
-            return None
+            """忽略模拟新增操作。Args: _row。"""
+            return None  # noqa: RET501
 
         async def flush(self) -> None:
+            """抛出外键约束完整性异常。"""
             raise IntegrityError("insert", {}, Exception("fk violation"))
 
     @asynccontextmanager
     async def _sessions() -> AsyncGenerator[Any]:
+        """产出模拟外键冲突会话上下文。"""
         yield _FkConflictSession()
 
     monkeypatch.setattr(crud.credential, "by_provider_for_update", _never_found)

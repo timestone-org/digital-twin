@@ -1,4 +1,4 @@
-"""开机事件与人工排除的数据访问。批次与分片在 `ac_startup.py`。"""
+"""提供开机事件与人工排除记录的数据访问能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -27,7 +27,7 @@ from platform_server.apps.hvac.startups import (
 
 @dataclass(frozen=True)
 class EpisodePage:
-    """事件列表的一页：过滤条件加翻页锚点。"""
+    """描述开机事件分页查询的过滤条件与翻页锚点。"""
 
     limit: int
     before: datetime | None = None
@@ -36,18 +36,17 @@ class EpisodePage:
 
 
 class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
-    """`hvac_ac_startup_episodes` 的数据访问。"""
+    """提供开机事件记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化开机事件数据访问对象。"""
         super().__init__(AcStartupEpisode)
 
     async def upsert_many(
         self, session: AsyncSession, episodes: Sequence[AcStartupEpisode]
     ) -> None:
-        """按自然键 `(batch_id, started_at)` 写入一批事件。
+        """按批次与起始时刻幂等写入一批开机事件。
 
-        ⚠ 队列是 at-least-once，故必须 upsert：「先查再插」在并发下仍会重复，
-        而重复行会让同一次开机在训练集里出现两遍。
         Args: session, episodes。
         """
         if not episodes:
@@ -82,13 +81,7 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
         window: TimeWindow,
         episodes: Sequence[AcStartupEpisode],
     ) -> int:
-        """整窗替换：先删掉这一段里已有的事件，再写这一次算出来的。
-
-        ⚠ 只 upsert 不删是不够的：带着更完整的数据重判一次，某次开机的**起始
-        时刻会平移**（状态机认定的第一帧变了），旧那一行的键还在，于是同一次
-        开机在库里留下两条（docs/AC_PUBLISH_DESIGN.md §6.3）。
-        ⚠ 人工排除挂在 `(room_id, started_at)` 自然键上，不随事件行删除而丢失
-        ——这正是当初把它挂在自然键上的理由。
+        """整窗替换指定批次在时间窗口内的开机事件并返回删除条数。
 
         Args: session, batch_id, window, episodes。
         """
@@ -110,7 +103,7 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
     async def count_by_batch(
         self, session: AsyncSession, batch_id: uuid.UUID
     ) -> int:
-        """一个批次里的事件总数。
+        """统计指定批次下的开机事件总数。
 
         Args: session, batch_id。
         """
@@ -124,7 +117,7 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
     async def list_by_batch(
         self, session: AsyncSession, batch_id: uuid.UUID
     ) -> list[AcStartupEpisode]:
-        """一个批次里的全部事件，按起始时刻升序。
+        """按起始时刻升序查询指定批次的全部开机事件。
 
         Args: session, batch_id。
         """
@@ -143,9 +136,8 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
         window: EpisodePage,
         assessment: ColdStartAssessment | None = None,
     ) -> list[AcStartupEpisode]:
-        """一个批次里按过滤条件取一页事件，最新的在前。
+        """按过滤条件与起始时刻倒序分页查询批次开机事件。
 
-        ⚠ 多取一行用来判断还有没有下一页，省掉一次会全表扫的计数。
         Args: session, batch_id, window, assessment。
         """
         statement = select(AcStartupEpisode).where(
@@ -156,7 +148,6 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
                 _matches_outcome(window.outcome, assessment)
             )
         if window.running_set is not None:
-            # 组合按 serial 升序存，等值比较才稳定
             statement = statement.where(
                 AcStartupEpisode.running_set == list(window.running_set)
             )
@@ -178,7 +169,7 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
         *,
         assessment: ColdStartAssessment | None = None,
     ) -> list[tuple[list[str], int]]:
-        """一个批次里各运行组合各攒了多少条可用样本，多的在前。
+        """按可用样本量倒序统计指定批次内各运行组合的覆盖数。
 
         Args: session, batch_id, assessment。
         """
@@ -196,7 +187,7 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
     async def count_by_outcome(
         self, session: AsyncSession, batch_id: uuid.UUID
     ) -> dict[str, int]:
-        """一个批次里各类结果各有多少条。批次摘要与组合覆盖度都要它。
+        """统计指定批次内各结果分类的开机事件数量。
 
         Args: session, batch_id。
         """
@@ -211,7 +202,7 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
 def _matches_outcome(
     outcome: str, assessment: ColdStartAssessment | None
 ) -> ColumnElement[bool]:
-    """按旧事件投影后的结果过滤。Args: outcome, assessment。"""
+    """构造按评估结果过滤开机事件的条件。Args: outcome, assessment。"""
     raw = AcStartupEpisode.outcome
     was_usable = raw == OUTCOME_USABLE
     if outcome == OUTCOME_USABLE:
@@ -224,13 +215,12 @@ def _matches_outcome(
 
 
 def _assessable(assessment: ColdStartAssessment | None) -> ColumnElement[bool]:
-    """把冻结季节范围应用到每一条开机时刻。Args: assessment。"""
+    """构造判断开机时刻是否位于可评估季节范围内的条件。Args: assessment。"""
     if assessment is None or assessment.is_always_assessable:
         return true()
     day = func.to_char(
         func.timezone(assessment.timezone, AcStartupEpisode.started_at), "MM-DD"
     )
-    # 月日的补零格式与 WinterPeriod 的含首尾比较一致。
     return or_(
         false(),
         *(_is_winter(day, period) for period in assessment.winter_only),
@@ -244,22 +234,23 @@ def _assessable(assessment: ColdStartAssessment | None) -> ColumnElement[bool]:
 def _is_winter(
     day: ColumnElement[str], period: WinterPeriod
 ) -> ColumnElement[bool]:
-    """SQL 上的闭区间冬季条件。Args: day, period。"""
+    """构造判断日期是否落入指定冬季区间的条件。Args: day, period。"""
     if period.start <= period.end:
         return day.between(period.start, period.end)
     return or_(day >= period.start, day <= period.end)
 
 
 class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
-    """`hvac_ac_startup_exclusions` 的数据访问。"""
+    """提供开机事件人工排除记录的数据访问能力。"""
 
     def __init__(self) -> None:
+        """初始化人工排除数据访问对象。"""
         super().__init__(AcStartupExclusion)
 
     async def list_by_room(
         self, session: AsyncSession, room_id: uuid.UUID
     ) -> list[AcStartupExclusion]:
-        """一个房间的全部人工排除，按起始时刻升序。
+        """按起始时刻升序查询指定房间的全部人工排除记录。
 
         Args: session, room_id。
         """
@@ -273,7 +264,7 @@ class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
     async def upsert(
         self, session: AsyncSession, exclusion: AcStartupExclusion
     ) -> None:
-        """按自然键 `(room_id, started_at)` 写一条人工排除，重复调用是覆盖。
+        """按房间与起始时刻覆盖写入一条人工排除记录。
 
         Args: session, exclusion。
         """
@@ -303,9 +294,8 @@ class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
     async def map_by_room(
         self, session: AsyncSession, room_id: uuid.UUID
     ) -> dict[datetime, AcStartupExclusion]:
-        """一个房间的人工排除，按起始时刻索引。
+        """查询指定房间的人工排除记录并按起始时刻建立映射。
 
-        ⚠ 列表页逐条回查就是 N+1，故一次取回在内存里对齐。
         Args: session, room_id。
         """
         rows = await self.list_by_room(session, room_id)
@@ -314,10 +304,8 @@ class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
     async def count_unmatched(
         self, session: AsyncSession, *, room_id: uuid.UUID, batch_id: uuid.UUID
     ) -> int:
-        """有多少条人工排除在这一批事件里找不到对应的起始时刻。
+        """统计指定房间内无法在当前批次找到对应事件的人工排除条数。
 
-        ⚠ 参数一变，某些事件的起始时刻会平移、旧键就落空了。这个数必须报出来
-        并呈现在批次摘要里，否则人工判断会静默地烂掉而没人察觉。
         Args: session, room_id, batch_id。
         """
         matched = (
@@ -342,7 +330,7 @@ class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
         room_id: uuid.UUID,
         started_at: datetime,
     ) -> AcStartupExclusion | None:
-        """按自然键取一条人工排除。
+        """按房间与起始时刻查询单条人工排除记录。
 
         Args: session, room_id, started_at。
         """
@@ -357,7 +345,7 @@ class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
     async def delete_by_key(
         self, session: AsyncSession, room_id: uuid.UUID, started_at: datetime
     ) -> int:
-        """按自然键删掉一条人工排除，返回删掉的条数。
+        """按房间与起始时刻删除人工排除记录并返回删除条数。
 
         Args: session, room_id, started_at。
         """
@@ -373,10 +361,8 @@ class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
 
 
 def _episode_values(episode: AcStartupEpisode) -> dict[str, object]:
-    """把一个事件实体摊成 upsert 的取值。
+    """将开机事件实体转换为批量写入所需的字段映射。
 
-    ⚠ 主键现取而不留给列默认值：`insert().values([...])` 走的是 Core 路径，
-    ORM 的默认值在这条路上不会被求值。
     Args: episode。
     """
     return {
@@ -389,8 +375,6 @@ def _episode_values(episode: AcStartupEpisode) -> dict[str, object]:
         "duration_minutes": episode.duration_minutes,
         "outcome": episode.outcome,
         "readings": dict(episode.readings),
-        # ⚠ 少了这一列，蓄热特征（AC_MODEL_DESIGN §2.5）永远是 NaN——状态机
-        # 明明数出来了，却停在 Core 路径的取值表外面，而没有任何地方会报错
         "idle_minutes": episode.idle_minutes,
     }
 

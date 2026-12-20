@@ -1,7 +1,5 @@
 /**
- * @fileoverview 助手顶栏入口与展开面板的布局契约：
- * 不再贴边平移出视口、面板从顶栏右下方展开、减弱动效时关掉过渡与入场动画。
- * ⚠ happy-dom 不排版，因此编译 scoped SCSS 后检查这组用户可见行为。
+ * @fileoverview 助手入口与展开面板布局契约测试：验证入口可视定位、面板锚定位置、默认形态与减弱动效规则。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { compileString } from 'sass-embedded'
 import { describe, expect, it } from 'vitest'
 
+// AiDock 组件文件路径
 const COMPONENT = join(
   process.cwd(),
   'app',
@@ -17,15 +16,16 @@ const COMPONENT = join(
   'ai',
   'AiDock.vue',
 )
-const SOURCE = readFileSync(COMPONENT, 'utf8')
+const SOURCE = readFileSync(COMPONENT, 'utf8') // AiDock 组件源码
+// scoped SCSS 样式片段
 const STYLE = /<style scoped lang="scss">([\s\S]*?)<\/style>/.exec(SOURCE)?.[1]
 if (!STYLE) throw new Error('AiDock 的 scoped SCSS 块没了')
-const CSS = compileString(STYLE, { url: pathToFileURL(COMPONENT) }).css
+const CSS = compileString(STYLE, { url: pathToFileURL(COMPONENT) }).css // 编译后的 CSS
 
 /**
- * 取编译后 CSS 中指定选择器的声明块。
+ * 提取指定 CSS 选择器的声明块内容。
  * @param selector 目标选择器
- * @param source 要搜索的 CSS 片段
+ * @param source 待搜索的样式文本
  */
 function ruleBody(selector: string, source = CSS): string {
   const start = source.indexOf(`${selector} {`)
@@ -42,7 +42,9 @@ function ruleBody(selector: string, source = CSS): string {
   throw new Error(`${selector} 的声明块没有闭合`)
 }
 
+/** 验证 AiDock 顶栏入口与展开面板的布局规则。 */
 describe('AiDock 顶栏布局契约', () => {
+  /** 验证入口完整留在可视区内且独立挂载时固定于右上角。 */
   it('入口不再向视口外平移裁切，脱离外壳时也完整留在右上角可视区内', () => {
     expect(CSS).not.toContain('translateX(calc(100% - 54px))')
     const standalone = ruleBody('.ai-dock__call.is-standalone')
@@ -51,6 +53,7 @@ describe('AiDock 顶栏布局契约', () => {
     expect(standalone).toMatch(/^\s*right:\s*1rem;$/m)
   })
 
+  /** 验证展开面板锚定在顶栏右下方。 */
   it('展开面板锚定在顶栏右下方，不遮挡页面底部分页与操作栏', () => {
     const dock = ruleBody('.ai-dock')
     expect(dock).toMatch(/^\s*position:\s*fixed;$/m)
@@ -61,6 +64,7 @@ describe('AiDock 顶栏布局契约', () => {
     expect(panel).toMatch(/^\s*transform-origin:\s*top right;$/m)
   })
 
+  /** 验证入口默认显示圆形图标并在有文案时自适应展宽。 */
   it('入口默认仅显示圆形图标并使用语义表面变量，有状态文案时再展开宽度', () => {
     const call = ruleBody('.ai-dock__call')
     expect(call).toMatch(/^\s*width:\s*var\(--ctl-h-sm\);$/m)
@@ -72,6 +76,7 @@ describe('AiDock 顶栏布局契约', () => {
     expect(withCaption).toMatch(/^\s*width:\s*auto;$/m)
   })
 
+  /** 验证减弱动效偏好下关闭过渡与入场动画。 */
   it('减弱动效时关掉按钮过渡与面板入场动画', () => {
     const reducedMotionMedia = ruleBody(
       '@media (prefers-reduced-motion: reduce)',

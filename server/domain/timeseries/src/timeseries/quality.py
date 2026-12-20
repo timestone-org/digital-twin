@@ -7,13 +7,12 @@ from typing import Literal, get_args
 
 Quality = Literal["good", "uncertain", "bad"]
 
-QUALITIES: tuple[Quality, ...] = get_args(Quality)
-# ⚠ 归一不到三档时判 bad：质量位判不出来却当好数据用，会污染台账
-FALLBACK_QUALITY: Quality = "bad"
+QUALITIES: tuple[Quality, ...] = get_args(Quality)  # 质量位集合
+FALLBACK_QUALITY: Quality = "bad"  # 兜底质量位
 
 
 def normalize_quality(value: object) -> Quality:
-    """把任意输入归一到三档，认不出的一律判 bad。
+    """把任意输入归一到三档质量位，无法识别时判 bad。
 
     Args: value。
     """

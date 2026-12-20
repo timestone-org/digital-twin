@@ -23,6 +23,7 @@ from unit.modeling_fakes import (
 
 
 async def published_with_default() -> Publishable:
+    """构造带默认填充值的已发布模型校验结果。"""
     graph = linear_graph()
     graph.nodes[1] = node(
         "f", "fill_missing", strategy="constant", value=7.0, columns=["温度"]
@@ -43,6 +44,7 @@ async def published_with_default() -> Publishable:
 
 
 async def test_published_optional_input_uses_its_learned_default() -> None:
+    """验证已发布的可选输入在缺失时采用学习到的默认值。"""
     verdict = await published_with_default()
     temperature = verdict.signature["inputs"][0]
     assert temperature["is_required"] is False
@@ -58,6 +60,7 @@ async def test_published_optional_input_uses_its_learned_default() -> None:
 async def test_new_signatures_describe_absent_and_explicit_null_inputs() -> (
     None
 ):
+    """验证新签名明确描述输入缺失与显式空值的处理策略。"""
     signature = (await published_with_default()).signature
     assert signature["inputs"][0]["missing_policy"] == {
         "on_missing": "fitted_default",
@@ -70,6 +73,7 @@ async def test_new_signatures_describe_absent_and_explicit_null_inputs() -> (
 
 
 def test_anomaly_signature_requires_inputs_despite_leading_fill() -> None:
+    """验证异常检测签名即使前置填充仍将输入标记为必填。"""
     signature = build_schema(
         entry=[{"key": "电流"}, {"key": "频率"}],
         steps=[
@@ -87,6 +91,10 @@ def test_anomaly_signature_requires_inputs_despite_leading_fill() -> None:
 
 @pytest.mark.parametrize("task", ["regression", "classification"])
 def test_supervised_signatures_keep_fitted_default_policy(task: str) -> None:
+    """验证有监督任务签名保留拟合默认值的缺失策略。
+
+    Args: task。
+    """
     signature = build_schema(
         entry=[{"key": "电流"}],
         steps=[{"operator": "fill_missing", "fitted": {"电流": 7.0}}],
@@ -103,6 +111,7 @@ def test_supervised_signatures_keep_fitted_default_policy(task: str) -> None:
 
 
 def test_rule_signature_does_not_describe_predict_missing_policy() -> None:
+    """验证规则计算签名不包含预测缺失策略描述。"""
     signature = build_schema(
         entry=[{"key": "能耗"}],
         steps=[{"operator": "energy_rules", "fitted": {}}],
@@ -118,6 +127,10 @@ def test_rule_signature_does_not_describe_predict_missing_policy() -> None:
 async def test_historical_formats_keep_null_results(
     format_version: str,
 ) -> None:
+    """验证历史模型格式对空值输入保留原有空结果。
+
+    Args: format_version。
+    """
     serving = (await published_with_default()).serving
     serving["format_version"] = format_version
     serving["input_columns"] = ["温度", "负荷"]
@@ -132,6 +145,7 @@ async def test_historical_formats_keep_null_results(
 async def test_uncovered_null_stays_null_and_present_zero_is_preserved() -> (
     None
 ):
+    """验证未覆盖的空值保持为空且显式零值不被覆盖。"""
     compiled = compile_model((await published_with_default()).serving)
     assert compiled.predict([7.0, None]) is None
     assert compiled.predict([0.0, 430.0]) == pytest.approx(1295.0)
@@ -142,6 +156,7 @@ async def test_uncovered_null_stays_null_and_present_zero_is_preserved() -> (
 
 
 async def test_a_later_leading_fill_only_supplies_unfilled_inputs() -> None:
+    """验证后续前置填充步骤仅补齐尚未有默认值的输入。"""
     serving = (await published_with_default()).serving
     later = {
         "operator": "fill_missing",
@@ -168,6 +183,7 @@ async def test_a_later_leading_fill_only_supplies_unfilled_inputs() -> None:
 
 
 async def test_a_fill_after_preprocessing_does_not_supply_an_input() -> None:
+    """验证位于预处理之后的填充步骤不会作为输入默认值。"""
     serving = (await published_with_default()).serving
     serving["steps"][:2] = reversed(serving["steps"][:2])
     signature = build_schema(
@@ -186,6 +202,10 @@ async def test_a_fill_after_preprocessing_does_not_supply_an_input() -> None:
 def test_invalid_fitted_defaults_never_make_inputs_optional(
     invalid_default: object,
 ) -> None:
+    """验证无效的拟合默认值不会将输入变为可选。
+
+    Args: invalid_default。
+    """
     steps = [{"operator": "fill_missing", "fitted": {"x": invalid_default}}]
     signature = build_schema(
         entry=[{"key": "x"}], steps=steps, target={}, task="regression"

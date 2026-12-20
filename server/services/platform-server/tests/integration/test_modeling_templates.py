@@ -21,12 +21,13 @@ from platform_server.apps.modeling.models.template import (
     ModelingTemplate,
 )
 
-TEMPLATES = "/api/v1/platform/modeling-templates"
-INSTANCES = "/api/v1/platform/modeling-instances"
-_OBJECT = TypeAdapter(dict[str, JsonValue])
+TEMPLATES = "/api/v1/platform/modeling-templates"  # 建模模板接口路径
+INSTANCES = "/api/v1/platform/modeling-instances"  # 建模实例接口路径
+_OBJECT = TypeAdapter(dict[str, JsonValue])  # 响应字典校验适配器
 
 
 async def make_template(client: httpx.AsyncClient) -> dict[str, JsonValue]:
+    """创建并发布测试用建模模板。Args: client。"""
     pipeline = await client.post(
         PIPELINES,
         json={
@@ -45,6 +46,7 @@ async def make_template(client: httpx.AsyncClient) -> dict[str, JsonValue]:
 
 
 async def make_instance(client: httpx.AsyncClient) -> dict[str, JsonValue]:
+    """基于新建模板创建测试用建模实例。Args: client。"""
     template = await make_template(client)
     response = await client.post(
         INSTANCES,
@@ -61,6 +63,10 @@ async def make_instance(client: httpx.AsyncClient) -> dict[str, JsonValue]:
 async def test_publishing_records_the_authenticated_account(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证发布模板时记录当前认证账号及审计信息。
+
+    Args: app_client, db_session。
+    """
     assert "X-Auth-Sig-V2" in app_client.headers
     actor = app_client.headers["X-Auth-User-Id"]
     published = await make_template(app_client)
@@ -81,6 +87,10 @@ async def test_publishing_records_the_authenticated_account(
 async def test_deleting_a_template_keeps_its_workflows_and_audits_once(
     app_client: httpx.AsyncClient, db_session: AsyncSession, sign: SignHeaders
 ) -> None:
+    """验证删除模板保留工作流且仅记录一次审计。
+
+    Args: app_client, db_session, sign。
+    """
     template = await make_template(app_client)
     url = f"{TEMPLATES}/{template['id']}"
     workflow = await app_client.post(
@@ -117,6 +127,7 @@ async def test_deleting_a_template_keeps_its_workflows_and_audits_once(
 async def test_deleting_a_template_with_a_legacy_instance_is_rejected(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证存在关联实例时拒绝删除模板。Args: app_client。"""
     instance = await make_instance(app_client)
     url = f"{TEMPLATES}/{instance['template_id']}"
     denied = await app_client.delete(url)
@@ -128,6 +139,7 @@ async def test_deleting_a_template_with_a_legacy_instance_is_rejected(
 
 
 async def test_template_snapshot_survives_design_edits(app_client):
+    """验证源工作流修改不影响已发布模板快照。Args: app_client。"""
     template = await make_template(app_client)
     await app_client.patch(
         f"{PIPELINES}/{template['pipeline_id']}",
@@ -146,6 +158,7 @@ async def test_template_snapshot_survives_design_edits(app_client):
 
 
 async def test_all_configuration_is_atomic_and_revision_protected(app_client):
+    """验证实例配置全量更新的原子性与修订号保护。Args: app_client。"""
     instance = await make_instance(app_client)
     url = f"{INSTANCES}/{instance['id']}/configuration"
     configuration = data_of(await app_client.get(url))["configuration"]
@@ -170,6 +183,7 @@ async def test_all_configuration_is_atomic_and_revision_protected(app_client):
 
 
 async def test_disabled_template_blocks_new_instances(app_client):
+    """验证禁用后的模板拒绝创建新实例。Args: app_client。"""
     template = await make_template(app_client)
     disabled = await app_client.patch(
         f"{TEMPLATES}/{template['id']}", json={"is_enabled": False}
@@ -189,6 +203,7 @@ async def test_disabled_template_blocks_new_instances(app_client):
 async def test_third_party_can_instantiate_without_template_design(
     app_client, sign: SignHeaders
 ):
+    """验证无模板设计权限方仍可基于模板创建实例。Args: app_client, sign。"""
     template = await make_template(app_client)
     headers = sign(("modeling:view", "modeling:run"))
     created = await app_client.post(
@@ -213,6 +228,7 @@ async def test_third_party_can_instantiate_without_template_design(
 async def test_instance_read_requires_permission(
     app_client, sign: SignHeaders, suffix
 ):
+    """验证读取实例详情与配置需要对应权限。Args: app_client, sign, suffix。"""
     instance = await make_instance(app_client)
     response = await app_client.get(
         f"{INSTANCES}/{instance['id']}{suffix}", headers=sign(())
@@ -223,6 +239,7 @@ async def test_instance_read_requires_permission(
 async def test_instances_keep_independent_parameters_and_design_is_not_editable(
     app_client,
 ):
+    """验证实例间参数相互独立且禁止直接编辑拓扑。Args: app_client。"""
     first = await make_instance(app_client)
     second = data_of(
         await app_client.post(
@@ -258,6 +275,7 @@ async def test_instances_keep_independent_parameters_and_design_is_not_editable(
 
 
 async def test_template_versions_and_creation_are_idempotent(app_client):
+    """验证模板发布递增版本号且支持幂等重试。Args: app_client。"""
     template = await make_template(app_client)
     payload = {"pipeline_id": template["pipeline_id"], "name": "新版"}
     headers = {"Idempotency-Key": "template-publication-once"}
@@ -270,6 +288,7 @@ async def test_template_versions_and_creation_are_idempotent(app_client):
 
 
 async def test_training_is_idempotent_and_locks_configuration(app_client):
+    """验证实例训练幂等发起并在运行期间锁定配置。Args: app_client。"""
     instance = await make_instance(app_client)
     url = f"{INSTANCES}/{instance['id']}:train"
     headers = {"Idempotency-Key": "train-once"}
@@ -294,6 +313,7 @@ async def test_training_is_idempotent_and_locks_configuration(app_client):
 
 @pytest.mark.parametrize("change", ["missing", "bad_config", "extra_config"])
 async def test_invalid_configuration_never_changes_revision(app_client, change):
+    """验证非法实例配置更新被拒绝且不递增修订号。Args: app_client, change。"""
     instance = await make_instance(app_client)
     url = f"{INSTANCES}/{instance['id']}/configuration"
     config = data_of(await app_client.get(url))["configuration"]
@@ -318,6 +338,7 @@ async def test_invalid_configuration_never_changes_revision(app_client, change):
 async def test_lists_and_configuration_snapshot_include_matching_identity(
     app_client,
 ):
+    """验证列表检索与配置快照返回匹配的标识信息。Args: app_client。"""
     instance = await make_instance(app_client)
     templates = data_of(
         await app_client.get(TEMPLATES, params={"q": "能耗", "size": 1})
@@ -348,6 +369,7 @@ async def test_lists_and_configuration_snapshot_include_matching_identity(
 async def test_instance_list_allows_omitted_search_with_page_controls(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证实例列表省略搜索词时按分页参数正常返回。Args: app_client。"""
     instance = await make_instance(app_client)
     response = await app_client.get(INSTANCES, params={"page": 1, "size": 20})
     assert response.status_code == 200
@@ -361,6 +383,7 @@ async def test_instance_list_treats_empty_search_as_unfiltered(
     app_client: httpx.AsyncClient,
     keyword: str,
 ) -> None:
+    """验证空或纯空白搜索词按无筛选处理。Args: app_client, keyword。"""
     instance = await make_instance(app_client)
     response = await app_client.get(
         INSTANCES, params={"page": 1, "size": 20, "q": keyword}
@@ -373,6 +396,7 @@ async def test_instance_list_treats_empty_search_as_unfiltered(
 
 @pytest.mark.parametrize("path", [TEMPLATES, INSTANCES])
 async def test_missing_resources_fail_explicitly(app_client, path):
+    """验证访问不存在的模板或实例返回未找到错误。Args: app_client, path。"""
     absent = "00000000-0000-4000-8000-000000000123"
     assert (await app_client.get(f"{path}/{absent}")).status_code == 404
     assert (
@@ -381,6 +405,7 @@ async def test_missing_resources_fail_explicitly(app_client, path):
 
 
 async def test_empty_design_cannot_be_published(app_client):
+    """验证空工作流设计禁止发布为模板。Args: app_client。"""
     pipeline = data_of(
         await app_client.post(
             PIPELINES, json={"code": "empty-design", "name": "未完成"}

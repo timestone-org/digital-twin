@@ -1,8 +1,4 @@
-"""单个数据源的一生：连 → 订阅或轮询 → 心跳 → 退避 → 拆。
-
-⚠ 重试只在这一层：驱动与命令总线都不再重试，逐层重试会相乘成雪崩
-（runtime-resilience §4.2）。
-"""
+"""管理单个数据源的连接、取数、心跳、退避与拆解生命周期。"""
 
 import asyncio
 import contextlib
@@ -33,17 +29,14 @@ from timeseries import Quality
 
 _logger = get_logger("collect.session")
 
-# 首次退避的基数，之后指数增长到上限
-BASE_BACKOFF_S = 1.0
-# 指数的封顶次方，防止 2**attempt 溢出成天文数字
-MAX_DOUBLINGS = 6
-# 抖动的分辨率：千分之一
-JITTER_STEPS = 1000
+BASE_BACKOFF_S = 1.0  # 退避重试初始秒数
+MAX_DOUBLINGS = 6  # 退避指数倍增上限次方
+JITTER_STEPS = 1000  # 抖动系数采样步数
 
 
 @dataclass(frozen=True)
 class SourceStatus:
-    """一个数据源此刻的运行态，报给 `collect` schema 供 platform 只读。"""
+    """表示单个数据源当前的运行状态快照。"""
 
     source_id: UUID
     state: str
@@ -53,14 +46,19 @@ class SourceStatus:
 
 
 class StatusReporter(Protocol):
-    """运行态出口。真实现写库，测试用进程内假件。"""
+    """定义数据源运行状态上报接口。"""
 
-    async def report(self, status: SourceStatus) -> None: ...
+    async def report(self, status: SourceStatus) -> None:
+        """上报一次数据源运行状态。
+
+        Args: status。
+        """
+        ...
 
 
 @dataclass(frozen=True)
 class SessionOptions:
-    """一条会话的时间预算。"""
+    """定义数据源会话的时间与超时配置。"""
 
     heartbeat_interval_s: float
     max_backoff_s: float
@@ -68,28 +66,21 @@ class SessionOptions:
 
 
 def jitter() -> float:
-    """0 到 1 之间的抖动系数。
-
-    ⚠ 用 `secrets` 而不是 `random`：这里不需要密码学强度，但仓规的 lint 把
-    `random` 判为可疑来源，而为它开豁免不如直接用一个同样廉价的接口。
-    """
+    """生成 0 到 1 之间的随机抖动系数。"""
     return secrets.randbelow(JITTER_STEPS) / JITTER_STEPS
 
 
 def backoff_delay_s(attempt: int, *, max_s: float, ratio: float) -> float:
-    """第 n 次失败后要等多久。
+    """计算指定失败次数的带抖动退避等待秒数。
 
-    ⚠ 必须带抖动：没有抖动的退避会让所有副本在同一刻一起重连，把刚缓过来的
-    现场设备再打死一次（runtime-resilience §4.1）。
-
-    Args: attempt, max_s, ratio（0–1 的抖动系数）。
+    Args: attempt, max_s, ratio（0 至 1 抖动系数）。
     """
     step = BASE_BACKOFF_S * (2 ** min(attempt, MAX_DOUBLINGS))
     return min(step, max_s) * (0.5 + 0.5 * ratio)
 
 
 class SourceSession:
-    """一个数据源的会话。supervisor 按计划各起一条。"""
+    """维护单个数据源的运行会话。"""
 
     def __init__(
         self,
@@ -100,7 +91,7 @@ class SourceSession:
         options: SessionOptions,
         reporter: StatusReporter,
     ) -> None:
-        """按计划里的数据源初始化，构造时不做任何 IO。
+        """初始化数据源会话配置与运行状态。
 
         Args: source, driver, sink, options, reporter。
         """
@@ -117,10 +108,8 @@ class SourceSession:
         self._subscribed: dict[str, PointSpec] = {}
         self._attaching: set[str] = set()
         self._invalidate_point: Callable[[str], None] | None = None
-        # 串行点位挂载：`_subscribed` 要等 subscribe 返回才更新，并发就会重订
         self._attach_lock = asyncio.Lock()
         self._poller: PollLoop | None = None
-        # ⚠ 强引用：事件循环只持有任务的弱引用，丢了引用的任务可能随时消失
         self._poll_task: asyncio.Task[None] | None = None
         self._poll_generation = 0
         self._is_online = False
@@ -128,31 +117,26 @@ class SourceSession:
 
     @property
     def source_id(self) -> UUID:
-        """本会话服务的数据源。"""
+        """返回本会话对应的数据源标识。"""
         return self._source.source_id
 
     @property
     def driver(self) -> Driver:
-        """活着的驱动。命令总线要靠它执行浏览与读写。"""
+        """返回当前会话持有的协议驱动。"""
         return self._driver
 
     @property
     def is_online(self) -> bool:
-        """此刻是否连着。"""
+        """返回会话当前是否处于在线状态。"""
         return self._is_online
 
     @property
     def is_subscribing(self) -> bool:
-        """此刻是否连着且靠订阅取数。归档心跳只补这一类数据源的点位。"""
+        """返回会话当前是否在线且采用订阅模式取数。"""
         return self._is_online and self._wants_subscribe()
 
     async def run(self) -> None:
-        """跑到被叫停为止：断了就退避重连。
-
-        ⚠ 开头不许 `clear()`：`create_task` 之后这个任务不一定已经跑起来，
-        叫停要是落在这之前就会被抹掉，于是会话一直重连下去，而 supervisor
-        正等着它退出——拆不掉的会话会把现场设备的会话上限占死。
-        """
+        """运行会话主循环并在断线后按退避策略重连，直至被停止。"""
         attempt = 0
         while not self._stopped.is_set():
             delay_s = 0.0
@@ -175,19 +159,16 @@ class SourceSession:
                 attempt = 0
 
     async def stop(self) -> None:
-        """叫停并拆掉会话。"""
+        """停止会话并拆除底层连接。"""
         self.revoke()
         await self._close()
 
     async def report_stopped(self) -> None:
-        """会话拆完后补报一次离线，免得运行态一直停在拆之前的 online。
-
-        ⚠ 只能由仍持有租约的一方调：丢主之后那一行归新 leader 写。
-        """
+        """在会话拆除后补报离线运行状态。"""
         await self._reporter.report(self._status(STATE_OFFLINE))
 
     def revoke(self) -> None:
-        """租约失效时同步撤销读数出口与驱动发请求的权利。"""
+        """撤销会话的读数输出与驱动请求资格。"""
         self._stopped.set()
         self._poll_generation += 1
         self._is_online = False
@@ -198,21 +179,24 @@ class SourceSession:
     def bind_point_invalidation(
         self, invalidate: Callable[[str], None]
     ) -> None:
-        """挂接快照与归档的点位失效处理。Args: invalidate。"""
+        """绑定点位失效通知回调。
+
+        Args: invalidate。
+        """
         self._invalidate_point = invalidate
 
     def invalidate_points(self, point_codes: Iterable[str]) -> None:
-        """在采样配置更换前使旧读数失效。Args: point_codes。"""
+        """触发指定点位集合的旧读数失效处理。
+
+        Args: point_codes。
+        """
         invalidate = self._invalidate_point
         if invalidate is not None and not self._stopped.is_set():
             for code in point_codes:
                 invalidate(code)
 
     async def apply(self, source: PlanSource) -> None:
-        """点位变了：退掉不要的、订上新增的，**不重连**。
-
-        ⚠ 只改点位却重连，会在每次配置保存时把整台设备的采集断一次。
-        连接参数变了由 supervisor 判定并整条重建。
+        """在不重连的前提下应用数据源点位配置变更。
 
         Args: source。
         """
@@ -227,16 +211,12 @@ class SourceSession:
                     await self._on_failure(pending, 1)
             return
         if self._is_online:
-            # ⚠ 这一次补报不能省：运行态只在建连那一刻写过一次，而点位往往是
-            # 之后才导进来的。不补，那一行就永远停在建连时的点位数，界面报
-            # 「全都没订上」，而现场其实一直在推值——一个不报错的假故障
             await self._reporter.report(self._status(STATE_ONLINE))
         elif not self._stopped.is_set():
-            # ⚠ 离线退避中的数据源新增或修正了点位，立刻唤醒重试而不是死等满退避
             self._retry_now.set()
 
     async def _retarget(self, source: PlanSource) -> bool:
-        """换上新计划并对齐挂载，返回是否空源退场；调用方持有 `_attach_lock`。
+        """更新点位目标配置并对齐取数挂载，返回是否因空源需退场。
 
         Args: source。
         """
@@ -253,7 +233,6 @@ class SourceSession:
             if wanted.get(code) != spec
         ]
         self._source = source
-        # 先摘掉采样资格，挡住等退订回应时仍到达的旧通知。
         for code in removed:
             del self._subscribed[code]
         if was_polling:
@@ -264,7 +243,7 @@ class SourceSession:
         return await self._attach()
 
     async def _open(self) -> None:
-        """建连并挂上取数。"""
+        """建立数据源连接并启动取数挂载。"""
         await self._reporter.report(self._status(STATE_CONNECTING))
         if self._stopped.is_set():
             return
@@ -276,7 +255,6 @@ class SourceSession:
             raise NoReadablePoints("这个数据源没有可读取的有效点位")
         await self._driver.connect()
         if self._stopped.is_set():
-            # ⚠ 叫停落在握手途中：此刻 `_close` 已经跑过，回到 run 再拆一次
             return
         self._is_online = True
         async with self._attach_lock:
@@ -285,13 +263,7 @@ class SourceSession:
             await self._reporter.report(self._status(STATE_ONLINE))
 
     async def _attach(self) -> bool:
-        """按能力与配置选订阅还是轮询，调用方持有 `_attach_lock`。
-
-        ⚠ 驱动不支持订阅时**自动降级为轮询**，降级方向是显式的：宁可多问
-        几次，也不要静默变成一个不产值的会话（COLLECT_DESIGN.md §4.1）。
-        ⚠ 在线状态要在拿到锁之后再判：排队期间会话可能已被撤销。
-        返回 True 表示在线点位已清空且驱动不允许空源连接，须退场断连。
-        """
+        """按驱动能力与配置挂载订阅或轮询，返回是否因空源需退场。"""
         if not self._is_online or self._stopped.is_set():
             return False
         specs = specs_of(self._source)
@@ -319,14 +291,14 @@ class SourceSession:
         return False
 
     def _wants_subscribe(self) -> bool:
-        """这条会话该走订阅吗。"""
+        """判断当前会话是否应使用订阅模式取数。"""
         return (
             self._driver.capabilities.is_subscribe_supported
             and self._source.read_mode == READ_MODE_SUBSCRIBE
         )
 
     async def _subscribe(self, specs: Sequence[PointSpec]) -> None:
-        """订阅新增的点位，被拒的逐条记日志。
+        """订阅指定点位并记录被拒绝的点位。
 
         Args: specs。
         """
@@ -360,7 +332,7 @@ class SourceSession:
     def _revocable_sink(
         self, point_code: str, value: object, ts_ms: int, quality: Quality
     ) -> None:
-        """订阅取数的读数出口，撤销后不再放行。
+        """过滤已撤销或未挂载点位的订阅读数回调。
 
         Args: point_code, value, ts_ms, quality。
         """
@@ -370,12 +342,16 @@ class SourceSession:
             self._sink(point_code, value, ts_ms, quality)
 
     async def _start_polling(self) -> None:
-        """起轮询循环。"""
+        """启动当前数据源的轮询取数循环。"""
         generation = self._poll_generation
 
         def current_sink(
             point_code: str, value: object, ts_ms: int, quality: Quality
         ) -> None:
+            """转发当前代次且仍在线会话的轮询读数。
+
+            Args: point_code, value, ts_ms, quality。
+            """
             if generation == self._poll_generation and self._is_online:
                 self._sink(point_code, value, ts_ms, quality)
 
@@ -399,7 +375,7 @@ class SourceSession:
         self._poll_task = asyncio.create_task(self._poller.run())
 
     async def _stop_polling(self) -> None:
-        """停轮询循环并等它退出。"""
+        """停止轮询循环并等待其结束。"""
         poller, self._poller = self._poller, None
         task, self._poll_task = self._poll_task, None
         if poller is not None:
@@ -409,7 +385,7 @@ class SourceSession:
                 await task
 
     async def _watch(self) -> None:
-        """心跳循环：探不到就抛，交给 `run` 去重连。"""
+        """周期性执行连接健康检查并在失败时触发重连。"""
         self._is_watching = True
         try:
             while not self._stopped.is_set():
@@ -431,10 +407,7 @@ class SourceSession:
             self._is_watching = False
 
     async def _on_failure(self, error: BaseException, attempt: int) -> float:
-        """记一次失败并算出该等多久。
-
-        ⚠ config / auth 类的错误直接等到上限：寻址串写错或凭据不对，重连一
-        万次也是同一个结果，密集重连只会白白占满现场设备的会话上限。
+        """记录会话失败并上报离线状态，返回下次重连等待秒数。
 
         Args: error, attempt。
         """
@@ -460,11 +433,7 @@ class SourceSession:
         return self._options.max_backoff_s
 
     async def _close(self) -> None:
-        """拆掉取数与连接。
-
-        ⚠ 先断连再等锁：在途订阅要靠断连尽快失败，反过来会等它把整批订完。
-        清挂载必须排在它之后，否则它返回时写回的点位在重连后被当成已订而跳过。
-        """
+        """停止取数并断开底层连接，清理已订阅状态。"""
         self._poll_generation += 1
         self._is_online = False
         await self._stop_polling()
@@ -475,14 +444,14 @@ class SourceSession:
                 self._subscribed.clear()
 
     async def _pause(self, delay_s: float) -> None:
-        """等一段时间，被叫停就提前醒。
+        """等待指定时长或在收到停止信号时提前返回。
 
         Args: delay_s。
         """
         await _wait_events((self._stopped,), delay_s)
 
     async def _pause_backoff(self, delay_s: float) -> bool:
-        """退避等待；被点位变更提前唤醒时返回 True。
+        """执行退避等待，若被点位变更提前唤醒则返回 True。
 
         Args: delay_s。
         """
@@ -502,10 +471,7 @@ class SourceSession:
         error_category: str | None = None,
         error_detail: str | None = None,
     ) -> SourceStatus:
-        """按此刻真实的挂载造一条运行态。
-
-        ⚠ 只有 online 才可能挂着东西：connecting 与 offline 一律报 0，否则
-        断线期间界面会显示「点位全都还订着」。
+        """构造当前会话的运行状态上报对象。
 
         Args: state, error_category, error_detail。
         """
@@ -518,24 +484,14 @@ class SourceSession:
         )
 
     def _attached_count(self) -> int:
-        """此刻真的在取数的点位数。
-
-        ⚠ 报的是「挂上了几个」而不是「配了几个」：寻址串写错的点位留在计划里
-        却一个值都不产，把它们算进去等于把故障算成正常，而界面正是靠这个数与
-        配置数的差额说出「几个没订上」（platform 的 SourceRuntimeOut 口径）。
-        轮询没有「被拒」这回事——读不到的点位每轮回一个 bad 质量的样本，仍然
-        在取数，故轮询报的就是在读的那些。
-        """
+        """返回当前实际挂载取数的点位数量。"""
         if self._wants_subscribe():
             return len(self._subscribed)
         return self._loaded_count
 
 
 def _detail_of(error: BaseException) -> str:
-    """运行态里给人看的那句原因。
-
-    ⚠ 只有本服务自己的领域异常报原文——原文是写给人看的；第三方异常的原文
-    可能带现场地址等细节，只报类名。
+    """提取可对外展示的错误原因摘要。
 
     Args: error。
     """
@@ -548,7 +504,7 @@ def _detail_of(error: BaseException) -> str:
 async def _wait_events(
     events: Sequence[asyncio.Event], timeout_s: float
 ) -> None:
-    """等待任一事件触发或超时，确保收尾无悬挂等待任务。
+    """等待任一事件触发或到达超时时间。
 
     Args: events, timeout_s。
     """

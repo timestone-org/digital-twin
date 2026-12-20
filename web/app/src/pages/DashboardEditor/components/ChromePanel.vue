@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 页面级设置面（未选中任何节点时的右栏）：基本信息、对齐吸附与
- * 虚拟栅格、全屏卡片外观缺省。改动全部上抛，持久化由页面统一走元数据轴。
+ * @fileoverview 未选中节点时的页面级设置面板，提供基本信息、画布、对齐吸附、卡片缺省外观与联动配置。
  */
 import type {
   CardChrome,
@@ -64,11 +63,13 @@ const emit = defineEmits<{
   'set-interactions': [rules: InteractionRule[]]
 }>()
 
+// 页面设置面板分页选项
 const PANEL_TABS = [
   { value: 'page', label: '页面' },
   { value: 'interaction', label: '联动' },
 ]
 const panelTab = ref('page')
+// 可选大屏主题列表
 const THEME_OPTIONS = [
   { value: '', label: '跟随系统' },
   ...listThemes().map((theme) => ({ value: theme.id, label: theme.name })),
@@ -79,50 +80,88 @@ const rules = computed(() =>
   props.draft === null ? [] : parseInteractionRules(props.draft.chromeJson),
 )
 
+// 对齐吸附模式选项
 const SNAP_MODES = [
   { value: 'grid', label: '栅格线' },
   { value: 'px', label: '像素步进' },
 ]
 
+// 像素吸附步进下拉选项
 const STEP_OPTIONS = SNAP_STEP_PRESETS.map((step) => ({
   value: String(step),
   label: `${step}px`,
 }))
 
+/**
+ * 更新设计画布宽度。
+ * @param value 新的设计宽度
+ */
 function onDesignWidth(value: number | undefined): void {
   if (typeof value === 'number') emit('set-field', 'designWidth', value)
 }
 
+/**
+ * 更新设计画布高度。
+ * @param value 新的设计高度
+ */
 function onDesignHeight(value: number | undefined): void {
   if (typeof value === 'number') emit('set-field', 'designHeight', value)
 }
 
+/**
+ * 更新虚拟栅格列数。
+ * @param value 新的列数
+ */
 function onCols(value: number | undefined): void {
   if (typeof value === 'number') emit('set-grid', { cols: value })
 }
 
+/**
+ * 更新虚拟栅格行数。
+ * @param value 新的行数
+ */
 function onRows(value: number | undefined): void {
   if (typeof value === 'number') emit('set-grid', { rows: value })
 }
 
+/**
+ * 更新虚拟栅格边距。
+ * @param value 新的边距值
+ */
 function onMargin(value: number | undefined): void {
   if (typeof value === 'number') {
     emit('set-grid', { marginX: value, marginY: value })
   }
 }
 
+/**
+ * 更新像素吸附步进值。
+ * @param value 选中的步进字符串
+ */
 function onStep(value: string): void {
   emit('set-snap', { step: Number(value) })
 }
 
+/**
+ * 更新页面描述文本。
+ * @param value 新的描述内容
+ */
 function onDescription(value: string): void {
   emit('set-field', 'description', value === '' ? null : value)
 }
 
+/**
+ * 切换对齐吸附方式。
+ * @param value 吸附模式标识
+ */
 function onMode(value: string): void {
   emit('set-snap', { mode: value === 'px' ? 'px' : 'grid' })
 }
 
+/**
+ * 更新画布背景设置。
+ * @param value 背景预设标识
+ */
 function onBackground(value: string): void {
   const theme = { ...props.draft?.themeJson }
   const background = dashboardBackground(value)
@@ -131,11 +170,18 @@ function onBackground(value: string): void {
   emit('set-theme-json', theme)
 }
 
+/**
+ * 更新大屏主题标识。
+ * @param value 主题标识，空字符串表示跟随系统
+ */
 function onTheme(value: string): void {
   emit('set-theme', value === '' ? null : value)
 }
 
-/** 全屏卡片缺省住在 chromeJson.card；缺席给空袋。 */
+/**
+ * 从页面草稿中提取卡片外观缺省配置。
+ * @param draft 当前页面元数据草稿
+ */
 function cardOf(draft: EditorMetaDraft | null): CardChrome {
   const raw = draft?.chromeJson.card
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
@@ -322,7 +368,6 @@ function cardOf(draft: EditorMetaDraft | null): CardChrome {
             text="以下设置适用于当前页面的所有卡片。可在单个模块的「通用」面板中单独调整外观。"
           />
         </h3>
-        <!-- 模块可在自己的属性面板逐个覆盖；这里改的是全屏兜底 -->
         <CardStyleFields
           :model-value="cardOf(draft)"
           @update:model-value="emit('set-card', $event)"

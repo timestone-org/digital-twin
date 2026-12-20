@@ -1,17 +1,4 @@
-/**
- * @fileoverview 把「客户端工具两侧逐字同名」这条不变量钉住。
- *
- * 客户端工具的规格在 ai-server，实现在浏览器里的各工作面。两处各写一份名字，
- * 而任一方向漂开都**没有任何运行期迹象**：
- * - 页面报了一个后端没有规格的名字 → 模型永远看不见它，那段实现是死代码；
- * - 后端有规格而没有页面实现 → 模型看得见、调一次失败一次，失败的样子与
- *   「这一页没实现它」一模一样；
- * - 技能声明了它的工作面没实现的工具 → 老前端那条按技能推导的退回路径会把它
- *   发出去，同样是调一次失败一次。
- *
- * 三个方向都在这里对。⚠ 对着 Python 源码比而不是 openapi：工具规格不出 HTTP 面，
- * 它随每一轮的提示词下发。
- */
+/** @fileoverview 校验前后端及技能声明之间的客户端工具名称一致性。 */
 import { readFileSync } from 'node:fs'
 import integrations from '../../../../server/services/ai-server/src/ai_assistant/apps/chat/skills/integrations.json'
 import { join } from 'node:path'
@@ -25,7 +12,7 @@ import { REPORT_TOOLS } from '@/pages/Reports/Editor/scripts/aiSurface'
 import { TWIN_TOOLS } from '@/pages/TwinEditor/scripts/aiSurface'
 import { TWIN_2D_TOOLS } from '@/pages/Twin2dEditor/scripts/aiSurface'
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 助手对话模块服务端源码目录
 const CHAT_DIR = join(
   process.cwd(),
   '..',
@@ -38,7 +25,7 @@ const CHAT_DIR = join(
   'chat',
 )
 
-/** 规格分住这几个模块；加了新的一份要记得挂进来，否则这道闸只对了一半。 */
+// 客户端工具规格模块文件名列表
 const SPEC_FILES = [
   'core.py',
   'report.py',
@@ -48,10 +35,9 @@ const SPEC_FILES = [
   'look.py',
 ]
 
-/** 客户端规格所在的包，相对 `CHAT_DIR`。 */
-const SPEC_DIR = ['services', 'tools', 'providers', 'client_specs']
+const SPEC_DIR = ['services', 'tools', 'providers', 'client_specs'] // 客户端工具规格目录相对路径片段
 
-/** 工作面 → 那一页自报实现了哪些工具。 */
+// 各工作面声明实现的客户端工具映射
 const SURFACE_TOOLS: Record<string, readonly string[]> = {
   'dashboard-editor': EDITOR_TOOLS,
   'twin-editor': TWIN_TOOLS,
@@ -60,7 +46,7 @@ const SURFACE_TOOLS: Record<string, readonly string[]> = {
   'report-editor': REPORT_TOOLS,
 }
 
-/** 后端登记的全部客户端工具名。 */
+/** 读取后端登记的全部客户端工具名称。 */
 function backendClientTools(): string[] {
   const found: string[] = []
   for (const file of SPEC_FILES) {
@@ -75,12 +61,14 @@ function backendClientTools(): string[] {
   return found
 }
 
+/** 技能及其关联工作面和客户端工具声明。 */
 interface SkillDecl {
   name: string
   surfaces: string[]
   clientTools: string[]
 }
 
+/** 提取全部技能的工作面与客户端工具声明。 */
 function skillDecls(): SkillDecl[] {
   return integrations.map((entry) => ({
     name: entry.name,
@@ -89,12 +77,15 @@ function skillDecls(): SkillDecl[] {
   }))
 }
 
+/** 校验客户端工具名称在前后端与技能配置间一致。 */
 describe('客户端工具两侧同名', () => {
+  /** 验证已成功读取后端工具规格与技能声明。 */
   it('确实读到了后端那几份规格（读不到就等于这条闸没跑）', () => {
     expect(backendClientTools().length).toBeGreaterThan(10)
     expect(skillDecls().length).toBeGreaterThan(3)
   })
 
+  /** 验证每个页面声明的客户端工具均存在对应后端规格。 */
   it('页面自报的每一个工具，后端都有一份规格', () => {
     const declared = new Set(backendClientTools())
     const ghosts = Object.entries(SURFACE_TOOLS).flatMap(([kind, tools]) =>
@@ -105,8 +96,8 @@ describe('客户端工具两侧同名', () => {
     expect(ghosts).toEqual([])
   })
 
+  /** 验证每份后端工具规格均由工作面或内建工具实现。 */
   it('后端每一份规格，至少有一个页面实现了它', () => {
-    // ⚠ 内建那一批不归任何一页（`user.ask` 由回合驱动自己执行），单独放行
     const builtin = new Set(BUILTIN_CLIENT_TOOLS)
     const implemented = new Set(Object.values(SURFACE_TOOLS).flat())
     const orphans = backendClientTools().filter(
@@ -115,6 +106,7 @@ describe('客户端工具两侧同名', () => {
     expect(orphans).toEqual([])
   })
 
+  /** 验证内建交互工具在后端有规格且不属于具体工作面。 */
   it('内建的那一批确实在规格里，且不归任何工作面', () => {
     const declared = new Set(backendClientTools())
     expect(declared.has(ASSISTANT_ASK_TOOL)).toBe(true)
@@ -122,6 +114,7 @@ describe('客户端工具两侧同名', () => {
     expect(implemented.has(ASSISTANT_ASK_TOOL)).toBe(false)
   })
 
+  /** 验证技能声明的工具在其关联的每个工作面均已实现。 */
   it('技能声明的工具，它每个工作面都实现了', () => {
     const missing = skillDecls().flatMap((skill) =>
       skill.surfaces.flatMap((kind) => {

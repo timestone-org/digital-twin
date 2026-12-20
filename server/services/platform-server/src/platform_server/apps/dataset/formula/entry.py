@@ -1,10 +1,4 @@
-"""一条库公式自身的校验，以及给它拼一条样例调用。
-
-⚠ **公式体不能单独校验。** 一个 `value` 形参落在只收字面量的位置（`PREV` 的
-期数、时间窗字面量），单独解析必然报「该位置必须是字面量」——那是校验方法的
-问题，不是公式的问题。故一律拼出样例调用，走与真实调用完全相同的那条解析链：
-嵌套、元数、白名单与成环一次全查（docs/DATASET_DESIGN.md §5.11）。
-"""
+"""提供公式库条目的参数校验、样例调用拼装与整体验证能力。"""
 
 import re
 from dataclasses import replace
@@ -25,19 +19,13 @@ from platform_server.apps.dataset.formula.tokens import (
     refs_outside_quotes,
 )
 
-# 形参没给默认值时，样例调用里替它填的数。取 1 不取 0：它还要去当除数
-_SAMPLE_FALLBACK = 1
-# 只有「这里必须是字面量」那一类报错才配得上默认值提示，别的错照原样呈现
+_SAMPLE_FALLBACK = 1  # 样例调用缺失默认值时的占位值
+# 需字面量或整数参数类的报错匹配模式
 _LITERAL_COMPLAINT = re.compile(r"字面量|时间窗|整数")
 
 
 def sample_call(entry: FxEntry) -> str:
-    """给一条库公式拼一条样例调用 `@标识(实参…)`。
-
-    列形参填 `{形参名}`，值形参填**它自己的默认值**——默认值不是界面上的预填，
-    它是「这个位置该放什么」的唯一声明（§5.11）。
-    Args: entry。
-    """
+    """根据公式定义拼装对应的样例调用表达式。Args: entry。"""
     args = [_sample_arg(param) for param in entry.params]
     return f"@{entry.code}({', '.join(args)})"
 
@@ -45,11 +33,7 @@ def sample_call(entry: FxEntry) -> str:
 def validate_entry(
     entry: FxEntry, library: FormulaLibrary = EMPTY_LIBRARY
 ) -> None:
-    """校验一条库公式；任何不合法都抛 `FormulaError`。
-
-    Args: entry, library（库快照，用来查嵌套调用与成环；本条会顶替同标识的
-        旧版本）。
-    """
+    """校验单条公式库条目及其样例调用是否合法。Args: entry, library。"""
     _check_code(entry.code)
     _check_name(entry.name)
     check_params(entry.params)
@@ -61,10 +45,7 @@ def validate_entry(
 
 
 def check_params(params: tuple[FxParam, ...]) -> None:
-    """形参名、种类与重名。
-
-    Args: params。
-    """
+    """校验形参名称、种类与唯一性。Args: params。"""
     seen: set[str] = set()
     for param in params:
         if not COLUMN_KEY_RE.match(param.name):
@@ -83,10 +64,7 @@ def check_params(params: tuple[FxParam, ...]) -> None:
 
 
 def merged_library(entry: FxEntry, library: FormulaLibrary) -> FormulaLibrary:
-    """把这一条顶替进快照，让校验看到的是保存之后的库。
-
-    Args: entry, library。
-    """
+    """将条目合并替换进公式库快照。Args: entry, library。"""
     if library.get(entry.code) == entry:
         return library
     kept = [
@@ -96,10 +74,7 @@ def merged_library(entry: FxEntry, library: FormulaLibrary) -> FormulaLibrary:
 
 
 def _sample_arg(param: FxParam) -> str:
-    """样例调用里这个形参该填什么。
-
-    Args: param。
-    """
+    """生成单个形参在样例调用中的实参文本。Args: param。"""
     if param.kind == PARAM_COLUMN:
         return f"{{{param.name}}}"
     given = param.default if param.default is not None else _SAMPLE_FALLBACK
@@ -107,10 +82,7 @@ def _sample_arg(param: FxParam) -> str:
 
 
 def _check_code(code: str) -> None:
-    """公式标识。与列 key 同一套禁令。
-
-    Args: code。
-    """
+    """校验公式标识是否符合命名规则。Args: code。"""
     if not FX_CODE_RE.match(code):
         raise FormulaError(
             f"公式标识 '{code}' 不合法：不能为空，且不能含空格、括号、"
@@ -119,40 +91,24 @@ def _check_code(code: str) -> None:
 
 
 def _check_name(name: str) -> None:
-    """公式名称。
-
-    Args: name。
-    """
+    """校验公式名称非空。Args: name。"""
     if not name.strip():
         raise FormulaError("公式名称不能为空")
 
 
 def _check_expression(expression: str) -> None:
-    """公式体。
-
-    Args: expression。
-    """
+    """校验公式体非空。Args: expression。"""
     if not expression.strip():
         raise FormulaError("公式体不能为空")
 
 
 def _referenced_names(expression: str) -> list[str]:
-    """体里 `{…}` 引用到的全部名字，按出现顺序、不去重。
-
-    ⚠ 扫的是**原文**而不是解析结果：形参在展开之后就不存在了，从 AST 上
-    反推不回来。字符串字面量里的 `{…}` 不是引用，与展开时同一口径。
-    Args: expression。
-    """
+    """提取公式体引号外的全部引用名。Args: expression。"""
     return refs_outside_quotes(expression)
 
 
 def _check_no_stray(entry: FxEntry, referenced: list[str]) -> None:
-    """体里不许引用没声明的形参。
-
-    ⚠ 跨表引用 `{表code.列key}` 是绝对地址，放行——它指的是一张具体的台账，
-    不是调用方传进来的东西。
-    Args: entry, referenced。
-    """
+    """校验公式体未引用未声明的本表形参。Args: entry, referenced。"""
     declared = {param.name for param in entry.params}
     stray = sorted(
         {
@@ -169,10 +125,7 @@ def _check_no_stray(entry: FxEntry, referenced: list[str]) -> None:
 
 
 def _check_all_used(entry: FxEntry, referenced: list[str]) -> None:
-    """声明了的形参必须在体里用到。
-
-    Args: entry, referenced。
-    """
+    """校验所有已声明形参均在公式体中被引用。Args: entry, referenced。"""
     used = set(referenced)
     idle = [param.display for param in entry.params if param.name not in used]
     if idle:
@@ -183,14 +136,7 @@ def _check_all_used(entry: FxEntry, referenced: list[str]) -> None:
 
 
 def _check_sample_call(entry: FxEntry, library: FormulaLibrary) -> None:
-    """拿样例调用跑一遍真解析。
-
-    ⚠ 校验时**把这一条自己当成启用的**：停用开关管的是「谁还能调它」，不是
-    「它写得对不对」。不这么办的话，停用一条公式的那次保存会被它自己的
-    「已停用」挡下来——一个永远关不掉的开关。库里**别的**条目照原样，故草稿
-    去调一条已停用的公式仍然该拒。
-    Args: entry, library。
-    """
+    """通过样例调用校验公式的完整解析合法性。Args: entry, library。"""
     known = {param.name for param in entry.params if param.kind == PARAM_COLUMN}
     draft = entry if entry.is_enabled else replace(entry, is_enabled=True)
     try:
@@ -202,12 +148,7 @@ def _check_sample_call(entry: FxEntry, library: FormulaLibrary) -> None:
 
 
 def _default_hint(entry: FxEntry, error: FormulaError) -> str:
-    """值形参缺默认值时，把报错指回该改的那个字段。
-
-    ⚠ 引擎那句话指的是**样例调用**里的某个位置，而用户要改的是「默认值」那一
-    栏——不补这一句，他会去改一个根本没写错的地方（§5.11）。
-    Args: entry, error。
-    """
+    """在值形参缺少默认值时生成补充提示文本。Args: entry, error。"""
     if not _LITERAL_COMPLAINT.search(str(error)):
         return ""
     blank = [

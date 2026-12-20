@@ -6,17 +6,21 @@ import type {
   ReportMetric,
 } from '@dt/contracts'
 
+/** 采集数据来源配置项类型。 */
 export type CollectSource = NonNullable<ReportBody['collect_sources']>[number]
+/** 采集来源中的单个点位配置项类型。 */
 export type CollectPointItem = CollectSource['points'][number]
 
-export const MAX_COLLECT_SOURCES = 20
-export const MAX_COLLECT_POINTS = 50
+export const MAX_COLLECT_SOURCES = 20 // 单份模板允许的采集来源上限
+export const MAX_COLLECT_POINTS = 50 // 单个采集来源允许选择的点位上限
 
+// 采集来源模式选项
 export const COLLECT_MODES = [
   { value: 'archive', label: '归档历史（按报告期生成趋势图/汇总表）' },
   { value: 'live', label: '实时快照（取当前最新采集值）' },
 ] as const
 
+// 采集归档时间分桶选项
 export const COLLECT_BUCKETS = [
   { value: 'hour', label: '按小时聚合（推荐日报/月报）' },
   { value: 'day', label: '按天聚合（推荐月报/季报）' },
@@ -25,6 +29,7 @@ export const COLLECT_BUCKETS = [
   { value: 'raw', label: '原始归档点（不聚合）' },
 ] as const
 
+// 采集聚合方式选项
 export const COLLECT_AGGS = [
   { value: 'avg', label: '平均值' },
   { value: 'sum', label: '合计' },
@@ -36,9 +41,13 @@ export const COLLECT_AGGS = [
   { value: 'delta', label: '期末减期初' },
 ] as const
 
-const CODE_RE = /^[A-Za-z_][A-Za-z0-9_]*$/u
-const WINDOW_RE = /^\d+(?:m|h|d|w|mo|y)$/u
+const CODE_RE = /^[A-Za-z_][A-Za-z0-9_]*$/u // 来源与字段编码格式正则
+const WINDOW_RE = /^\d+(?:m|h|d|w|mo|y)$/u // 取数窗口格式正则
 
+/**
+ * 判断取值是否为普通对象记录。
+ * @param value 待判断取值
+ */
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -77,6 +86,10 @@ export function collectPointKeyFrom(
   return `${trimmed}_${existing.size + 1}`.slice(0, 64)
 }
 
+/**
+ * 校验采集来源中的点位列表及编码唯一性。
+ * @param points 待校验点位配置列表
+ */
 function validateCollectPoints(points: CollectSource['points']): void {
   if (!points.length || points.length > MAX_COLLECT_POINTS) {
     throw new Error(`请至少选择 1 个采集点位（最多 ${MAX_COLLECT_POINTS} 个）`)
@@ -128,6 +141,10 @@ export function collectSourceIsUsed(
 ): boolean {
   const table = `collect:${code}`
   if (metrics.some((metric) => metric.table === table)) return true
+  /**
+   * 递归检查值树中是否引用了目标来源表名。
+   * @param value 待检查节点或属性值
+   */
   function uses(value: unknown): boolean {
     if (Array.isArray(value)) return value.some((item: unknown) => uses(item))
     if (!isObject(value)) return false
@@ -136,7 +153,7 @@ export function collectSourceIsUsed(
   return uses(document)
 }
 
-const MAX_METRIC_NAME = 64
+const MAX_METRIC_NAME = 64 // 自动生成指标名称的最大长度
 
 /**
  * 为采集来源里尚未建指标的点位批量生成报告指标。

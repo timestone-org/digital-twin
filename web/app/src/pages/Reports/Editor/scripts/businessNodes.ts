@@ -1,4 +1,4 @@
-/** @fileoverview 四类原子业务节点；DOM 文本不拼接 HTML。 */
+/** @fileoverview 报告编辑器中四类业务节点的定义与属性解析。 */
 import {
   createBusinessNodeView,
   type BusinessNodeContext,
@@ -8,9 +8,9 @@ import type { Attributes } from '@tiptap/core'
 import type { PreviewStore } from './documentPreview'
 
 /**
- * 四类业务节点扩展。
- * @param store 正文试算结果；缺省时节点只显示占位
- * @param context 页面与数据源元信息，用于高保真表格/图表占位骨架
+ * 创建四类业务节点扩展集合。
+ * @param store 正文试算结果存储
+ * @param context 页面与数据源元信息上下文
  */
 export function createBusinessExtensions(
   store: PreviewStore | null = null,
@@ -24,6 +24,11 @@ export function createBusinessExtensions(
 
 export const businessExtensions = createBusinessExtensions()
 
+/**
+ * 创建指定类别的业务节点定义。
+ * @param kind 业务节点类别名
+ * @param view 业务节点视图渲染器
+ */
 function businessNode(
   kind: string,
   view: ReturnType<typeof createBusinessNodeView>,
@@ -35,15 +40,18 @@ function businessNode(
     inline: isInline,
     atom: true,
     addAttributes: defaultAttributes,
+    /** 返回业务节点视图渲染函数。 */
     addNodeView() {
       return view
     },
+    /** 定义业务节点从 HTML 解析的标签匹配规则。 */
     parseHTML() {
       return [
         { tag: `div[data-report-node="${kind}"]` },
         { tag: `span[data-report-node="${kind}"]` },
       ]
     },
+    /** 序列化业务节点为占位 HTML 结构。 */
     renderHTML({ node, HTMLAttributes }) {
       const labels: Record<string, string> = {
         metricRef: '指标',
@@ -72,6 +80,7 @@ function businessNode(
   })
 }
 
+/** 构造业务节点的默认属性映射表。 */
 function defaultAttributes(): Attributes {
   const defaults: Record<string, { default: unknown }> = {
     node_id: { default: '' },
@@ -113,6 +122,12 @@ function defaultAttributes(): Attributes {
   )
 }
 
+/**
+ * 从 HTML 属性读取并解析业务节点属性值。
+ * @param element 源 DOM 元素
+ * @param key 属性键名
+ * @param fallback 缺失或解析失败时的默认值
+ */
 function readAttribute(
   element: HTMLElement,
   key: string,

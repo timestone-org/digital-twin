@@ -11,7 +11,10 @@ from platform_server.apps.dataset.services.backfill_jobs import (
 
 
 class _InterleavedCache(Cache):
+    """用于在释放并发控制后暂停清理以模拟任务交错的测试替身。"""
+
     def __init__(self, redis_url: str) -> None:
+        """初始化测试缓存替身与同步事件。Args: redis_url。"""
         super().__init__(url=redis_url)
         self.released = asyncio.Event()
         self.resume_cleanup = asyncio.Event()
@@ -19,6 +22,10 @@ class _InterleavedCache(Cache):
     async def delete_if_owner(
         self, key: str, value: str, *, related_key: str | None = None
     ) -> bool:
+        """按持有者删除键并在旧持有者释放后等待继续信号。
+
+        Args: key, value, related_key。
+        """
         if related_key is None:
             deleted = await super().delete_if_owner(key, value)
         else:
@@ -34,6 +41,7 @@ class _InterleavedCache(Cache):
 async def test_old_release_preserves_the_next_owners_cancel_request(
     redis_url: str,
 ) -> None:
+    """验证旧持有者完成释放后不会清除新任务的取消请求。Args: redis_url。"""
     cache = _InterleavedCache(redis_url)
     jobs = BackfillJobs(store=cache)
     table_id = uuid.uuid4()

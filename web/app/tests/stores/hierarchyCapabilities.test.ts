@@ -14,6 +14,7 @@ const result: HierarchyCapabilities = {
   max_edges: 2000,
   history_limit: 50,
 }
+/** 验证并发探测复用同一次请求且后续调用重新发起探测。 */
 it('合并同时发出的探测，后续请求不会复用在线状态', async () => {
   const first = deferred<HierarchyCapabilities>()
   vi.mocked(api.capabilities)
@@ -29,6 +30,7 @@ it('合并同时发出的探测，后续请求不会复用在线状态', async (
   expect(api.capabilities).toHaveBeenCalledTimes(2)
   store.$dispose()
 })
+/** 验证探测失败会置为不可用且允许后续重新探测恢复。 */
 it('探测失败标记入口不可用，同时允许下次重新检查', async () => {
   vi.mocked(api.capabilities)
     .mockResolvedValueOnce(result)

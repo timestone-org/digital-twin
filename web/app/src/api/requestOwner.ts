@@ -1,10 +1,15 @@
 /** @fileoverview 续期请求绑定发起时的会话主体。 */
+/** 请求归属的会话主体快照。 */
 export interface RequestOwner {
   readonly token: string | null
   readonly session: string | null
 }
 
-/** 有会话信息时允许同一主体轮换令牌，旧存储缺少主体时只认可原令牌。 */
+/**
+ * 判断两个会话主体快照是否归属同一请求主体。
+ * @param before 变更前的会话主体快照
+ * @param after 变更后的会话主体快照
+ */
 export function sameRequestOwner(
   before: RequestOwner,
   after: RequestOwner,

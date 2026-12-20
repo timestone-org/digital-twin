@@ -8,6 +8,10 @@ import { useAuthStore } from '@/stores/auth'
 import { useModelingBatch } from '../../scripts/useModelingBatch'
 import type { ModelingBatchAction } from '../../scripts/modelingBatch'
 
+/**
+ * 构造批量启用或停用公式绑定的操作配置。
+ * @param enabled 目标启用状态
+ */
 function buildActivation(
   enabled: boolean,
 ): ModelingBatchAction<ModelingBinding> {
@@ -24,6 +28,13 @@ function buildActivation(
   }
 }
 
+/**
+ * 管理当前页公式绑定的批量启停与解除操作。
+ * @param rows 当前页公式绑定列表获取函数
+ * @param scope 当前选择作用域标识函数
+ * @param onDone 批量操作完成后的回调
+ * @param isDisabled 判断批量操作是否禁用的函数
+ */
 export function useBindingBatch(
   rows: () => readonly ModelingBinding[],
   scope: () => string,
@@ -47,11 +58,16 @@ export function useBindingBatch(
           }
         : undefined,
   )
+  /**
+   * 批量启用或停用已选中的公式绑定。
+   * @param enabled 目标启用状态
+   */
   async function toggle(enabled: boolean): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const report = await batch.run(buildActivation(enabled))
     if (report !== null) await onDone()
   }
+  /** 批量解除已选中的公式绑定。 */
   async function unbind(): Promise<void> {
     if (!allowed.value || isDisabled()) return
     const report = await batch.run({

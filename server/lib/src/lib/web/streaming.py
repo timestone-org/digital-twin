@@ -1,4 +1,4 @@
-"""流式响应与嵌套异步迭代器关闭工具，避免断连后后台任务依赖 GC 才取消。"""
+"""提供在流结束或断连时及时关闭异步迭代器的流式响应工具。"""
 
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -8,11 +8,14 @@ import anyio
 from fastapi.responses import StreamingResponse
 from starlette.types import Send
 
-# ⚠ 断连清理必须屏蔽已取消的外层 CancelScope，同时设上限防异常生成器永久阻塞
-_CLOSE_TIMEOUT_S = 5.0
+_CLOSE_TIMEOUT_S = 5.0  # 异步迭代器关闭超时秒数
 
 
 async def _aclose_if_supported(iterator: object) -> None:
+    """在支持异步关闭时限时关闭给定迭代器。
+
+    Args: iterator。
+    """
     close = getattr(iterator, "aclose", None)
     if callable(close):
         with anyio.move_on_after(_CLOSE_TIMEOUT_S, shield=True):
@@ -23,7 +26,10 @@ async def _aclose_if_supported(iterator: object) -> None:
 async def closing_iterator[ItemT](
     iterator: AsyncIterator[ItemT],
 ) -> AsyncGenerator[AsyncIterator[ItemT]]:
-    """退出时立即关闭支持 aclose 的异步迭代器。Args: iterator。"""
+    """在上下文退出时关闭异步迭代器。
+
+    Args: iterator。
+    """
     try:
         yield iterator
     finally:
@@ -31,10 +37,13 @@ async def closing_iterator[ItemT](
 
 
 class ClosingStreamingResponse(StreamingResponse):
-    """在流结束或客户端断开时立即关闭底层异步迭代器的流式响应。"""
+    """在流结束或客户端断开时关闭底层异步迭代器的流式响应。"""
 
     async def stream_response(self, send: Send) -> None:
-        """发送流式响应并在退出时关闭底层迭代器。Args: send。"""
+        """发送流式响应并在退出时关闭底层迭代器。
+
+        Args: send。
+        """
         try:
             await super().stream_response(send)
         finally:

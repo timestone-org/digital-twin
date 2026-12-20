@@ -1,7 +1,4 @@
-/**
- * @fileoverview 角色页与路由规则页的行为契约：内置对象的入口收敛、
- * 空码规则的文案、覆盖式保存。
- */
+/** @fileoverview 角色管理页与路由规则页的列表、卡片、权限路径、危险确认与交互测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -21,6 +18,11 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/**
+ * 构造角色摘要测试数据。
+ *
+ * @param over 需要覆盖的角色字段。
+ */
 function role(over: Partial<RoleSummary> = {}): RoleSummary {
   return {
     id: 'r1',
@@ -35,6 +37,11 @@ function role(over: Partial<RoleSummary> = {}): RoleSummary {
   }
 }
 
+/**
+ * 构造路由规则测试数据。
+ *
+ * @param over 需要覆盖的规则字段。
+ */
 function rule(over: Partial<RouteRule> = {}): RouteRule {
   return {
     id: 'x1',
@@ -52,6 +59,11 @@ function rule(over: Partial<RouteRule> = {}): RouteRule {
   }
 }
 
+/**
+ * 设置当前登录账号的权限码集合。
+ *
+ * @param codes 账号持有的权限码列表。
+ */
 function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = { permissions: codes, role: { name: 'admin' } } as never
@@ -62,14 +74,10 @@ beforeEach(() => {
   setActivePinia(createPinia())
 })
 
-// ⚠ 宿主 teleport 到 body，不自动卸载的话下一条用例会撞上已被摘掉的容器
 enableAutoUnmount(afterEach)
 
 beforeEach(() => {
-  // 视图模式落在 localStorage 里，不清会跨用例串（角色页默认卡片、规则页默认表格）
   localStorage.clear()
-  // ⚠ 权限目录必须打桩：不打的话弹窗一开就去发真实 fetch，
-  // 测试进程里任何真实请求都是禁止的（testing-standard §6）。
   __resetPermissionCatalog()
   vi.spyOn(authApi, 'fetchPermissionCatalog').mockResolvedValue({
     items: [],
@@ -83,13 +91,18 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** 挂上两个全局反馈宿主，走完「点删除 → 确认 → 真的删」这条完整路径。 */
+/** 挂载全局确认与提示宿主组件。 */
 function mountHosts(): void {
   mount(DtConfirmHost)
   mount(DtToastHost)
 }
 
-/** 角色页 + 指定的角色列表。 */
+/**
+ * 按指定权限与角色列表挂载角色管理页。
+ *
+ * @param codes 当前账号持有的权限码列表。
+ * @param items 模拟返回的角色列表。
+ */
 async function renderRoles(codes: string[], items: RoleSummary[]) {
   vi.spyOn(admin, 'listRoles').mockResolvedValue({
     items,
@@ -103,7 +116,11 @@ async function renderRoles(codes: string[], items: RoleSummary[]) {
   return wrapper
 }
 
-/** 路由规则页 + 一条可删规则。 */
+/**
+ * 按指定权限挂载包含单条可删规则的路由规则页。
+ *
+ * @param codes 当前账号持有的权限码列表。
+ */
 async function renderRules(codes: string[]) {
   vi.spyOn(admin, 'listRouteRules').mockResolvedValue({
     items: [rule({ is_builtin: false })],
@@ -117,6 +134,11 @@ async function renderRules(codes: string[]) {
   return wrapper
 }
 
+/**
+ * 在弹窗中点击包含指定文本的按钮。
+ *
+ * @param text 目标按钮包含的文本。
+ */
 async function clickInConfirm(text: string): Promise<void> {
   const button = [...document.querySelectorAll('button')].find((node) =>
     node.textContent?.includes(text),
@@ -125,6 +147,7 @@ async function clickInConfirm(text: string): Promise<void> {
   await flushPromises()
 }
 
+/** 角色管理页基础展示与入口控制测试。 */
 describe('角色管理页', () => {
   beforeEach(() => {
     vi.spyOn(admin, 'listRoles').mockResolvedValue({
@@ -135,6 +158,11 @@ describe('角色管理页', () => {
     })
   })
 
+  /**
+   * 按指定权限码挂载角色管理页。
+   *
+   * @param codes 当前账号持有的权限码列表。
+   */
   async function render(codes: string[]) {
     signIn(codes)
     const wrapper = mount(RolesPage)
@@ -142,6 +170,7 @@ describe('角色管理页', () => {
     return wrapper
   }
 
+  /** 验证页面列出角色名称、持有权限码及内置标记。 */
   it('列出角色与它持有的码', async () => {
     const wrapper = await render(['user:view'])
     expect(wrapper.text()).toContain('viewer')
@@ -149,26 +178,34 @@ describe('角色管理页', () => {
     expect(wrapper.text()).toContain('内置')
   })
 
+  /** 验证只读账号不显示新建角色入口。 */
   it('只读账号看不到写入口', async () => {
     const wrapper = await render(['user:view'])
     expect(wrapper.text()).not.toContain('新建角色')
   })
 
+  /** 验证内置角色不提供删除与设置权限入口。 */
   it('内置角色不给删除与改权限的入口', async () => {
     const wrapper = await render(['user:view', 'role:manage'])
-    // 两个角色里只有自建的那个有这两个按钮
     expect(wrapper.findAll('[aria-label="删除角色"]')).toHaveLength(1)
     expect(wrapper.findAll('[aria-label="设置权限"]')).toHaveLength(1)
   })
 
+  /** 验证内置角色仍保留编辑描述入口。 */
   it('内置角色仍可编辑（只为改描述）', async () => {
     const wrapper = await render(['user:view', 'role:manage'])
     expect(wrapper.findAll('[aria-label="编辑角色"]')).toHaveLength(2)
   })
 })
 
+/** 角色管理页卡片视图展示与交互测试。 */
 describe('角色管理页 · 专属卡片', () => {
-  /** 卡片视图是这一页的默认视图，卡片就是它的主界面。 */
+  /**
+   * 挂载角色管理页默认卡片视图。
+   *
+   * @param codes 当前账号持有的权限码列表。
+   * @param items 模拟返回的角色列表。
+   */
   async function renderCards(
     codes: string[] = ['user:view', 'role:manage'],
     items: RoleSummary[] = [role()],
@@ -176,12 +213,14 @@ describe('角色管理页 · 专属卡片', () => {
     return await renderRoles(codes, items)
   }
 
+  /** 验证使用角色专属卡片渲染。 */
   it('用的是角色专属卡，不是通用的字段表卡', async () => {
     const wrapper = await renderCards()
     expect(wrapper.find('.role-card').exists()).toBe(true)
     expect(wrapper.find('dl.dt-data-view__fields').exists()).toBe(false)
   })
 
+  /** 验证角色卡片完整展示名称、内置标记、账号数与权限码摘要。 */
   it('卡上四件事一次说清：角色名、内置标记、账号数与权限码摘要', async () => {
     const wrapper = await renderCards()
     const card = wrapper.find('.role-card')
@@ -193,11 +232,13 @@ describe('角色管理页 · 专属卡片', () => {
     expect(card.text()).toContain('user:view')
   })
 
+  /** 验证无关联账号时显示「无账号」。 */
   it('账号数为 0 写成「无账号」而不是留一个孤零零的 0', async () => {
     const wrapper = await renderCards(['user:view'], [role({ user_count: 0 })])
     expect(wrapper.find('.role-card').text()).toContain('无账号')
   })
 
+  /** 验证缺失描述时显示默认占位文案。 */
   it('没有描述时副标识不消失，落成「未填写描述」', async () => {
     const wrapper = await renderCards(
       ['user:view'],
@@ -206,6 +247,7 @@ describe('角色管理页 · 专属卡片', () => {
     expect(wrapper.find('.role-card').text()).toContain('未填写描述')
   })
 
+  /** 验证空权限码集合展示明确状态提示。 */
   it('空码集在卡上是一条已知事实，不是占位符', async () => {
     const wrapper = await renderCards(
       ['user:view'],
@@ -216,6 +258,7 @@ describe('角色管理页 · 专属卡片', () => {
     expect(card.text()).toContain('尚未配置权限码')
   })
 
+  /** 验证卡片与表格视图均按字典序排列权限码。 */
   it('权限码按字典序排，两种视图顺序一致', async () => {
     const items = [role({ permissions: ['user:view', 'role:manage'] })]
     const wrapper = await renderCards(['user:view'], items)
@@ -227,6 +270,7 @@ describe('角色管理页 · 专属卡片', () => {
     expect(wrapper.find('.code-chips').text()).toBe(inCard)
   })
 
+  /** 验证权限码超过 6 个时折叠并支持展开查看。 */
   it('码多于 6 个时收成 +N，展开后一个都不少', async () => {
     const many = ['a:1', 'b:2', 'c:3', 'd:4', 'e:5', 'f:6', 'g:7', 'h:8']
     const wrapper = await renderCards(
@@ -236,11 +280,11 @@ describe('角色管理页 · 专属卡片', () => {
     const chips = wrapper.find('.code-chips')
     expect(chips.text()).toContain('+2')
     expect(wrapper.find('.role-card').text()).toContain('共 8 个')
-    // <details> 里的剩余码本来就在 DOM 里，展开只是让它可见
     for (const code of many) expect(chips.text()).toContain(code)
     expect(chips.findAll('details')).toHaveLength(1)
   })
 
+  /** 验证内置角色卡片展示不可修改提示及可用操作入口。 */
   it('内置角色的卡把「为什么改不了」写在找入口的地方', async () => {
     const wrapper = await renderCards()
     const card = wrapper.find('.role-card')
@@ -251,6 +295,7 @@ describe('角色管理页 · 专属卡片', () => {
     expect(card.find('[aria-label="删除角色"]').exists()).toBe(false)
   })
 
+  /** 验证只读账号在角色卡片上仅见查看权限入口。 */
   it('只读账号的卡上仍有权限入口，四颗写钮都不在', async () => {
     const wrapper = await renderCards(['user:view'])
     const card = wrapper.find('.role-card')
@@ -260,6 +305,7 @@ describe('角色管理页 · 专属卡片', () => {
     expect(card.find('[aria-label="删除角色"]').exists()).toBe(false)
   })
 
+  /** 验证卡片与表格视图提供的操作入口保持一致。 */
   it('两种视图的入口逐个对应，不各写一套', async () => {
     const wrapper = await renderCards(
       ['user:view', 'role:manage'],
@@ -274,13 +320,21 @@ describe('角色管理页 · 专属卡片', () => {
   })
 })
 
+/** 角色授权弹窗与克隆路径测试。 */
 describe('角色授权的可达路径', () => {
+  /**
+   * 挂载角色管理页及全局反馈宿主。
+   *
+   * @param codes 当前账号持有的权限码列表。
+   * @param items 模拟返回的角色列表。
+   */
   async function open(codes: string[], items: RoleSummary[] = [role()]) {
     const wrapper = await renderRoles(codes, items)
     mountHosts()
     return wrapper
   }
 
+  /** 验证内置角色点击查看权限打开只读弹窗。 */
   it('内置角色点权限入口打开的是只读弹窗，且没有保存', async () => {
     const wrapper = await open(['user:view', 'role:manage'])
     await wrapper.find('[aria-label="查看权限"]').trigger('click')
@@ -293,6 +347,7 @@ describe('角色授权的可达路径', () => {
     expect(labels).not.toContain('保存')
   })
 
+  /** 验证拥有管理权限时自定义角色可保存排序后的权限码。 */
   it('自定义角色 + role:manage 打开的仍是可写弹窗，保存落排序后的码', async () => {
     const save = vi.spyOn(admin, 'setRolePermissions').mockResolvedValue(role())
     const wrapper = await open(
@@ -313,6 +368,7 @@ describe('角色授权的可达路径', () => {
     expect(save).toHaveBeenCalledWith('r2', ['role:manage', 'user:view'])
   })
 
+  /** 验证缺少管理权限时自定义角色权限弹窗退为只读并提示缺码。 */
   it('自定义角色但缺 role:manage 时，权限入口退成只读并说清缺什么', async () => {
     const wrapper = await open(
       ['user:view'],
@@ -325,6 +381,7 @@ describe('角色授权的可达路径', () => {
     )
   })
 
+  /** 验证从内置角色克隆时自动预填建议名称与权限码并可创建。 */
   it('内置角色一键克隆：名称带 _copy 后缀、码集原样预填、保存落创建', async () => {
     const create = vi
       .spyOn(admin, 'createRole')
@@ -347,6 +404,7 @@ describe('角色授权的可达路径', () => {
     expect(admin.listRoles).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证弹窗内克隆与行内克隆提交一致的创建载荷。 */
   it('只读弹窗里的克隆与行内克隆走同一条路，载荷一致', async () => {
     const create = vi.spyOn(admin, 'createRole').mockResolvedValue(role())
     const wrapper = await open(['role:manage'])
@@ -365,6 +423,7 @@ describe('角色授权的可达路径', () => {
     expect(create.mock.calls[0]?.[0]).toEqual(fromRow)
   })
 
+  /** 验证克隆名称建议自动跳过已占用名称。 */
   it('克隆时已占用的名字会跳号，但那只是建议不是校验', async () => {
     const create = vi.spyOn(admin, 'createRole').mockResolvedValue(role())
     const wrapper = await open(
@@ -381,6 +440,7 @@ describe('角色授权的可达路径', () => {
     )
   })
 
+  /** 验证编辑角色弹窗正确回显当前行角色名称。 */
   it('点编辑带出这一行的角色名——prop 改名写漏时只有这条会红', async () => {
     const wrapper = await open(
       ['role:manage'],
@@ -393,6 +453,7 @@ describe('角色授权的可达路径', () => {
   })
 })
 
+/** 路由规则页基础展示与权限入口测试。 */
 describe('路由规则页', () => {
   beforeEach(() => {
     vi.spyOn(admin, 'listRouteRules').mockResolvedValue({
@@ -406,6 +467,11 @@ describe('路由规则页', () => {
     })
   })
 
+  /**
+   * 按指定权限码挂载路由规则页。
+   *
+   * @param codes 当前账号持有的权限码列表。
+   */
   async function render(codes: string[]) {
     signIn(codes)
     const wrapper = mount(RouteRulesPage)
@@ -413,52 +479,57 @@ describe('路由规则页', () => {
     return wrapper
   }
 
+  /** 验证空权限码规则显示为「任意登录用户」。 */
   it('空码规则显示成「任意登录用户」而不是留白', async () => {
     const wrapper = await render(['route_rule:view'])
     expect(wrapper.text()).toContain('任意登录用户')
   })
 
+  /** 验证页面展示规则优先级与路径模式。 */
   it('列出优先级与路径模式', async () => {
     const wrapper = await render(['route_rule:view'])
     expect(wrapper.text()).toContain('995')
     expect(wrapper.text()).toContain('/api/v1/auth/sessions*')
   })
 
+  /** 验证只读账号隐藏规则写操作入口。 */
   it('只读账号看不到写入口', async () => {
     const wrapper = await render(['route_rule:view'])
     expect(wrapper.text()).not.toContain('新增规则')
     expect(wrapper.find('[aria-label="删除规则"]').exists()).toBe(false)
   })
 
+  /** 验证具备管理权限时展示规则写操作入口。 */
   it('持 route_rule:manage 才出现写入口', async () => {
     const wrapper = await render(['route_rule:view', 'route_rule:manage'])
     expect(wrapper.text()).toContain('新增规则')
     expect(wrapper.findAll('[aria-label="删除规则"]')).toHaveLength(2)
   })
 
+  /** 验证路由匹配测试入口位于页面顶栏操作区。 */
   it('「试一条路径」与主操作同处顶栏，不单占内容区一行', async () => {
     const wrapper = await render(['route_rule:view', 'route_rule:manage'])
     const header = wrapper.find('header')
     expect(header.text()).toContain('路由匹配测试')
     expect(header.text()).toContain('新增规则')
-    // ⚠ 先断言存在：空 wrapper 的 text() 是空串，not.toContain 会白过
     const body = wrapper.find('main')
     expect(body.exists()).toBe(true)
     expect(body.text()).not.toContain('路由匹配测试')
   })
 
+  /** 验证只读账号也可访问路由匹配测试入口。 */
   it('试算不改数据，只读账号也有这个入口', async () => {
     const wrapper = await render(['route_rule:view'])
     expect(wrapper.find('header').text()).toContain('路由匹配测试')
   })
 
+  /** 验证确认停用规则后会更新状态并刷新列表。 */
   it('停用规则会重新拉列表', async () => {
     const update = vi
       .spyOn(admin, 'updateRouteRule')
       .mockResolvedValue(rule({ is_enabled: false }))
     const wrapper = await render(['route_rule:view', 'route_rule:manage'])
     await wrapper.findAll('[aria-label="停用"]')[0]?.trigger('click')
-    // 停用会先确认；这里只验确认之后的写入
     await flushPromises()
     useConfirm().resolve(true)
     await flushPromises()
@@ -467,7 +538,9 @@ describe('路由规则页', () => {
   })
 })
 
+/** 危险操作二次确认测试。 */
 describe('危险操作的二次确认', () => {
+  /** 验证删除角色前提示关联账号数且取消时不发送请求。 */
   it('删角色要确认，且说清楚它下面还有多少账号', async () => {
     const remove = vi.spyOn(admin, 'deleteRole').mockResolvedValue()
     const wrapper = await renderRoles(
@@ -482,9 +555,9 @@ describe('危险操作的二次确认', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  /** 验证确认删除无账号角色后调用删除并提示成功。 */
   it('确认后才真的删角色，并弹一条成功消息', async () => {
     const remove = vi.spyOn(admin, 'deleteRole').mockResolvedValue()
-    // 名下还有账号的角色根本不该问（见下面那一条），所以这里用一个空角色
     const wrapper = await renderRoles(
       ['role:manage'],
       [role({ is_builtin: false, user_count: 0 })],
@@ -497,6 +570,7 @@ describe('危险操作的二次确认', () => {
     expect(document.body.textContent).toContain('角色已删除')
   })
 
+  /** 验证删除路由规则前提示访问权限影响。 */
   it('删规则的确认文案要点明它立刻改变全系统鉴权', async () => {
     const remove = vi.spyOn(admin, 'deleteRouteRule').mockResolvedValue()
     const wrapper = await renderRules(['route_rule:view', 'route_rule:manage'])
@@ -509,7 +583,14 @@ describe('危险操作的二次确认', () => {
   })
 })
 
+/** 角色管理页完整交互流程测试。 */
 describe('角色管理页 · 交互', () => {
+  /**
+   * 挂载角色管理页及全局反馈宿主。
+   *
+   * @param codes 当前账号持有的权限码列表。
+   * @param items 模拟返回的角色列表。
+   */
   async function open(codes: string[], items?: RoleSummary[]) {
     const wrapper = await renderRoles(
       codes,
@@ -519,6 +600,7 @@ describe('角色管理页 · 交互', () => {
     return wrapper
   }
 
+  /** 验证点击新建按钮打开新建角色表单。 */
   it('点新建打开空的角色表单', async () => {
     const wrapper = await open(['role:manage'])
     await wrapper
@@ -529,6 +611,7 @@ describe('角色管理页 · 交互', () => {
     expect(document.body.textContent).toContain('新建角色')
   })
 
+  /** 验证点击编辑按钮打开编辑角色表单。 */
   it('点编辑带出这一行的角色', async () => {
     const wrapper = await open(['role:manage'])
     await wrapper.find('[aria-label="编辑角色"]').trigger('click')
@@ -536,6 +619,7 @@ describe('角色管理页 · 交互', () => {
     expect(document.body.textContent).toContain('编辑角色')
   })
 
+  /** 验证保存角色后关闭弹窗、刷新列表并提示成功。 */
   it('保存成功后关掉弹窗、刷新列表并弹消息', async () => {
     vi.spyOn(admin, 'updateRole').mockResolvedValue(role())
     const wrapper = await open(['role:manage'])
@@ -546,6 +630,7 @@ describe('角色管理页 · 交互', () => {
     expect(document.body.textContent).toContain('角色已更新')
   })
 
+  /** 验证点击设置权限按钮打开授权弹窗。 */
   it('设置权限的弹窗按行打开', async () => {
     const wrapper = await open(['role:manage'])
     await wrapper.find('[aria-label="设置权限"]').trigger('click')
@@ -553,6 +638,7 @@ describe('角色管理页 · 交互', () => {
     expect(document.body.textContent).toContain('设置角色权限')
   })
 
+  /** 验证保存角色权限时提交完整权限码列表。 */
   it('设置权限保存后落覆盖式写入', async () => {
     const save = vi.spyOn(admin, 'setRolePermissions').mockResolvedValue(role())
     const wrapper = await open(['role:manage'])
@@ -562,8 +648,7 @@ describe('角色管理页 · 交互', () => {
     expect(save).toHaveBeenCalledWith('r1', ['user:view'])
   })
 
-  // ⚠ 名下还有账号时删除必被拒：摆一个红色「删除」让人点，只换来一条报错，
-  // 而他真正需要的是「先把账号改派走」
+  /** 验证角色仍有关联账号时阻断删除且不弹出删除确认。 */
   it('名下还有账号时不弹确认，也不发请求', async () => {
     const remove = vi.spyOn(admin, 'deleteRole').mockResolvedValue()
     const wrapper = await open(
@@ -579,8 +664,8 @@ describe('角色管理页 · 交互', () => {
     expect(document.body.textContent).not.toContain('不可恢复')
   })
 
+  /** 验证删除角色被后端拒绝时提示错误原因。 */
   it('删除被后端拒绝时把原因弹出来', async () => {
-    // 前端拦不住的那类拒绝（并发改动、后端另有约束）仍要如实吐出来
     const { BizError } = await import('@/api/client')
     vi.spyOn(admin, 'deleteRole').mockRejectedValue(
       new BizError(40004, '角色仍被引用', 409, 't'),
@@ -595,12 +680,14 @@ describe('角色管理页 · 交互', () => {
     expect(document.body.textContent).toContain('角色仍被引用')
   })
 
+  /** 验证角色管理页支持切换表格视图。 */
   it('可以切成表格视图', async () => {
     const wrapper = await open(['user:view'])
     await wrapper.find('[aria-label="表格视图"]').trigger('click')
     expect(wrapper.find('table').exists()).toBe(true)
   })
 
+  /** 验证加载失败后点击重试会重新请求角色列表。 */
   it('取数失败后点重试会再拉一次', async () => {
     const { TransportError } = await import('@/api/client')
     vi.spyOn(admin, 'listRoles').mockRejectedValue(
@@ -618,13 +705,20 @@ describe('角色管理页 · 交互', () => {
   })
 })
 
+/** 路由规则页交互流程测试。 */
 describe('路由规则页 · 交互', () => {
+  /**
+   * 挂载路由规则页及全局反馈宿主。
+   *
+   * @param codes 当前账号持有的权限码列表。
+   */
   async function open(codes = ['route_rule:view', 'route_rule:manage']) {
     const wrapper = await renderRules(codes)
     mountHosts()
     return wrapper
   }
 
+  /** 验证点击查询会重新拉取路由规则列表。 */
   it('点查询重新拉列表', async () => {
     const wrapper = await open()
     await wrapper
@@ -635,6 +729,7 @@ describe('路由规则页 · 交互', () => {
     expect(admin.listRouteRules).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证启停规则前需确认影响且取消时不发起更新。 */
   it('启停规则先确认，说清立即对所有请求生效；取消就不发', async () => {
     const update = vi.spyOn(admin, 'updateRouteRule')
     const wrapper = await open()
@@ -648,6 +743,7 @@ describe('路由规则页 · 交互', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  /** 验证搜索框按回车触发规则查询。 */
   it('搜索框回车即查询', async () => {
     const wrapper = await open()
     const search = wrapper.findAll('input')[0]
@@ -659,13 +755,13 @@ describe('路由规则页 · 交互', () => {
     )
   })
 
+  /** 验证确认停用后将规则启用状态更新为假并提示结果。 */
   it('停用按钮把 is_enabled 翻过来', async () => {
     const update = vi
       .spyOn(admin, 'updateRouteRule')
       .mockResolvedValue(rule({ is_enabled: false }))
     const wrapper = await open()
     await wrapper.find('[aria-label="停用"]').trigger('click')
-    // 停用会先确认；这里只验确认之后的写入
     await flushPromises()
     useConfirm().resolve(true)
     await flushPromises()
@@ -673,6 +769,7 @@ describe('路由规则页 · 交互', () => {
     expect(document.body.textContent).toContain('规则已停用')
   })
 
+  /** 验证启停规则失败时提示后端错误原因。 */
   it('启停失败时弹原因', async () => {
     const { BizError } = await import('@/api/client')
     vi.spyOn(admin, 'updateRouteRule').mockRejectedValue(
@@ -680,13 +777,13 @@ describe('路由规则页 · 交互', () => {
     )
     const wrapper = await open()
     await wrapper.find('[aria-label="停用"]').trigger('click')
-    // 停用会先确认；这里只验确认之后的写入
     await flushPromises()
     useConfirm().resolve(true)
     await flushPromises()
     expect(document.body.textContent).toContain('内置规则不可改')
   })
 
+  /** 验证新增与编辑按钮分别打开对应表单弹窗。 */
   it('点新增打开空表单，点编辑带出这一条', async () => {
     const wrapper = await open()
     await wrapper
@@ -701,12 +798,14 @@ describe('路由规则页 · 交互', () => {
     expect(document.body.textContent).toContain('修改规则')
   })
 
+  /** 验证路由规则页支持切换卡片视图。 */
   it('可以切成卡片视图', async () => {
     const wrapper = await open()
     await wrapper.find('[aria-label="卡片视图"]').trigger('click')
     expect(wrapper.find('table').exists()).toBe(false)
   })
 
+  /** 验证加载失败后点击重试会重新拉取规则列表。 */
   it('取数失败后点重试会再拉一次', async () => {
     const { TransportError } = await import('@/api/client')
     vi.spyOn(admin, 'listRouteRules').mockRejectedValue(
@@ -724,6 +823,7 @@ describe('路由规则页 · 交互', () => {
   })
 })
 
+/** 路由规则页卡片视图判定链展示与分页序号测试。 */
 describe('路由规则页 · 判定链卡片', () => {
   const CHAIN: RouteRule[] = [
     rule({ id: 'x1', is_builtin: false }),
@@ -736,7 +836,12 @@ describe('路由规则页 · 判定链卡片', () => {
     }),
   ]
 
-  /** 规则页默认表格视图，卡片得自己切过去。 */
+  /**
+   * 挂载路由规则页并切换为卡片视图。
+   *
+   * @param codes 当前账号持有的权限码列表。
+   * @param total 模拟返回的规则总数。
+   */
   async function renderCards(
     codes = ['route_rule:view', 'route_rule:manage'],
     total = CHAIN.length,
@@ -755,6 +860,7 @@ describe('路由规则页 · 判定链卡片', () => {
     return wrapper
   }
 
+  /** 验证每条规则渲染独立卡片并标明判定序号。 */
   it('每条规则一张专属卡，判定序写在卡上的 #n 里', async () => {
     const wrapper = await renderCards()
     const cards = wrapper.findAll('.rule-card')
@@ -765,7 +871,7 @@ describe('路由规则页 · 判定链卡片', () => {
     ])
   })
 
-  // ⚠ 网格铺成多列之后，判定序不再由位置表达；#n 是它唯一的载体，丢了这一页就读不出结果
+  /** 验证多列卡片布局中每张卡片均显示判定序号。 */
   it('卡片一行铺多张，所以顺序必须由 #n 兜住而不是靠位置', async () => {
     const wrapper = await renderCards()
     expect(wrapper.find('.dt-data-view__grid').classes()).toContain('is-cols-3')
@@ -774,6 +880,7 @@ describe('路由规则页 · 判定链卡片', () => {
     }
   })
 
+  /** 验证两种视图顶部均显示常驻判定规则说明。 */
   it('顶部常驻说明把判定规则写出来，不靠视觉排布暗示', async () => {
     const wrapper = await renderCards(['route_rule:view'])
     expect(wrapper.text()).toContain('首条匹配规则决定访问权限')
@@ -781,6 +888,7 @@ describe('路由规则页 · 判定链卡片', () => {
     expect(wrapper.text()).toContain('首条匹配规则决定访问权限')
   })
 
+  /** 验证停用规则在卡片上明确展示不参与判定状态与样式。 */
   it('停用的规则在卡上明说被跳过，不是只调淡', async () => {
     const wrapper = await renderCards()
     const off = wrapper.findAll('.rule-card')[1]
@@ -790,11 +898,13 @@ describe('路由规则页 · 判定链卡片', () => {
     expect(off?.attributes('style')).toContain('--card-bg')
   })
 
+  /** 验证空权限码集合在卡片上显示为「任意登录用户」。 */
   it('空码集在卡片视图里也写成「任意登录用户」', async () => {
     const wrapper = await renderCards(['route_rule:view'])
     expect(wrapper.findAll('.rule-card')[0]?.text()).toContain('任意登录用户')
   })
 
+  /** 验证卡片与表格视图的状态文案一致。 */
   it('两种视图的状态文案逐字相同', async () => {
     const wrapper = await renderCards()
     const card = wrapper.text()
@@ -806,19 +916,20 @@ describe('路由规则页 · 判定链卡片', () => {
     expect(table).toContain('已停用')
   })
 
+  /** 验证卡片视图内确认停用规则会提交状态更新。 */
   it('卡片视图里的停用按钮照样落写入', async () => {
     const update = vi
       .spyOn(admin, 'updateRouteRule')
       .mockResolvedValue(rule({ is_enabled: false }))
     const wrapper = await renderCards()
     await wrapper.find('.rule-card [aria-label="停用"]').trigger('click')
-    // 停用会先确认；这里只验确认之后的写入
     await flushPromises()
     useConfirm().resolve(true)
     await flushPromises()
     expect(update).toHaveBeenCalledWith('x1', { is_enabled: false })
   })
 
+  /** 验证翻页后规则卡片的判定序号保持连续。 */
   it('判定序跨页连续：第二页首张卡是第 21 个被检查', async () => {
     const wrapper = await renderCards(['route_rule:view'], 40)
     await wrapper

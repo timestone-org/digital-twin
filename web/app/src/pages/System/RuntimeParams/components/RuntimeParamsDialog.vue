@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 运行参数弹窗，按 `section` 服务全部分组：读有效值 → 逐项渲染
- * （生效档位徽标、默认值与是否已覆盖）→ 危险方向要求输入确认词 → 保存 →
- * 整组恢复默认。
- *
- * ⚠ 字段清单、标签、说明、上下界与**写权限码**全部来自后端目录，这里不手写
- * 一份——两处各写一份时前端放行的值会被服务端拒回，而用户看不出错在哪。
- * ⚠ 非即时档要如实说「保存了但还没生效」：保存成功却什么都没变，用户只会以为
- * 自己改错了地方。
- */
+/** @fileoverview 运行参数编辑弹窗，支持按分组读取参数、修改保存与恢复默认。 */
 import { computed, onUnmounted, ref, watch } from 'vue'
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
 import {
@@ -44,11 +35,6 @@ const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
 const raced = useRacedFetch()
-/**
- * ⚠ 写码取自后端下发的 `writeCode`，不写死某一个：同一面服务三个分组，
- * 而三组的写码各不相同（`dashboard:edit` / `collect:manage` / `dataset:manage`）。
- * 写死一个的表现是「有权限的人看不到保存键」或「没权限的人点了才被拒」。
- */
 const canWrite = computed(() => {
   const codes = [...new Set(items.value.map((one) => one.writeCode))]
   return codes.length > 0 && auth.can(codes, 'all')
@@ -59,13 +45,10 @@ const draft = ref<Record<string, number | boolean | string>>({})
 const loading = ref(false)
 const busy = ref(false)
 const error = ref<string | null>(null)
-/** 上一次保存动过的生效档位；非即时档要如实提示。 */
 const savedTiers = ref<Set<string>>(new Set())
-/** 待确认的危险方向键；非空时展示确认词输入区。 */
 const pendingDanger = ref<string[]>([])
 let disposed = false
 
-/** 每个待确认键的后果文案。 */
 const dangerMessages = computed(() =>
   pendingDanger.value.map((key) => {
     const item = items.value.find((one) => one.key === key)
@@ -87,6 +70,10 @@ const ordered = computed(() =>
 const dirty = computed(() => changed.value.length > 0)
 const hasPendingDanger = computed(() => pendingDanger.value.length > 0)
 
+/**
+ * 同步加载或保存后的参数列表并重置草稿与待确认状态。
+ * @param rows 最新的运行参数列表
+ */
 function absorb(rows: RuntimeParamItem[]): void {
   items.value = rows
   const next: Record<string, number | boolean | string> = {}
@@ -95,10 +82,16 @@ function absorb(rows: RuntimeParamItem[]): void {
   pendingDanger.value = []
 }
 
+/**
+ * 提取异常错误信息，缺失时回退到默认文案。
+ * @param caught 捕获的异常对象
+ * @param fallback 默认错误提示文案
+ */
 function reason(caught: unknown, fallback: string): string {
   return caught instanceof Error ? caught.message : fallback
 }
 
+/** 拉取当前分组的运行参数列表。 */
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
@@ -129,6 +122,7 @@ onUnmounted(() => {
   raced.cancel()
 })
 
+/** 筛选当前已修改且属于危险变更方向的参数键名。 */
 function dangerousKeys(): string[] {
   return changed.value
     .filter((item) => {
@@ -140,6 +134,7 @@ function dangerousKeys(): string[] {
     .map((item) => item.key)
 }
 
+/** 触发保存流程，存在危险变更时先进入二次确认。 */
 function askSave(): void {
   const dangerous = dangerousKeys()
   if (dangerous.length > 0) {
@@ -149,15 +144,18 @@ function askSave(): void {
   void commit()
 }
 
+/** 确认危险变更并提交保存请求。 */
 function confirmSave(): void {
   pendingDanger.value = []
   void commit()
 }
 
+/** 取消当前危险变更确认。 */
 function cancelConfirm(): void {
   pendingDanger.value = []
 }
 
+/** 将已修改的参数值提交保存至服务端。 */
 async function commit(): Promise<void> {
   if (busy.value) return
   busy.value = true
@@ -180,6 +178,7 @@ async function commit(): Promise<void> {
   }
 }
 
+/** 经用户确认后将当前分组参数恢复为环境默认值。 */
 async function reset(): Promise<void> {
   if (busy.value) return
   const agreed = await confirm.ask({
@@ -206,6 +205,11 @@ async function reset(): Promise<void> {
   }
 }
 
+/**
+ * 更新指定参数在草稿中的取值。
+ * @param key 参数键名
+ * @param value 新的参数取值
+ */
 function onChange(key: string, value: number | boolean | string): void {
   draft.value = { ...draft.value, [key]: value }
 }
@@ -246,7 +250,6 @@ function onChange(key: string, value: number | boolean | string): void {
           />
         </div>
 
-        <!-- 非即时档：保存成功不等于已生效，如实说清楚还要做什么 -->
         <DtNotice
           v-if="savedTiers.has('reconnect')"
           intent="warning"
@@ -265,8 +268,6 @@ function onChange(key: string, value: number | boolean | string): void {
           参数已保存，将在对应服务进程下次启动时生效。
         </DtNotice>
 
-        <!-- 危险方向：要求原样输入确认词。安全方向不弹——每次都弹，用户会
-             训练出无脑点确认的肌肉记忆 -->
         <DangerConfirmPanel
           v-if="hasPendingDanger"
           :messages="dangerMessages"

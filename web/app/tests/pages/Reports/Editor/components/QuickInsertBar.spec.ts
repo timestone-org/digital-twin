@@ -10,7 +10,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证报告快捷插入栏在宽栏与窄栏下的布局和事件。 */
 describe('QuickInsertBar', () => {
+  /** 验证宽栏下直接展示全部插入项与版式按钮并触发事件。 */
   it('宽栏下全部插入项与版式按钮直接显示并触发对应事件', async () => {
     const wrapper = mount(QuickInsertBar, {
       attachTo: document.body,
@@ -53,6 +55,7 @@ describe('QuickInsertBar', () => {
     wrapper.unmount()
   })
 
+  /** 验证窄栏下将低频插入项收进更多浮层并可触发。 */
   it('窄栏下保留高频插入项与版式，低频项收进更多浮层可点击触发', async () => {
     const wrapper = mount(QuickInsertBar, {
       attachTo: document.body,

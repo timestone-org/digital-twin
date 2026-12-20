@@ -1,4 +1,4 @@
-"""知识库与来源的读写面。"""
+"""提供知识库及数据源的对外读写与试读接口。"""
 
 import uuid
 from typing import Annotated
@@ -44,6 +44,7 @@ from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 
+# 知识库与来源管理路由
 router = APIRouter(prefix=f"{API_PREFIX}/knowledge-bases", tags=["library"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -56,7 +57,10 @@ SourcesDep = Annotated[tuple[KnowledgeSource, ...], Depends(request_sources)]
 
 
 def _initial_embedding(container: Container) -> library_service.EmbeddingChoice:
-    """取建库时实际可用的嵌入档。Args: container。"""
+    """获取新建知识库时当前可用的嵌入模型配置。
+
+    Args: container。
+    """
     selected = current(container.embedder)
     return (
         library_service.EmbeddingChoice(
@@ -79,10 +83,7 @@ async def create(
     actor: ManageDep,
     body: KnowledgeBaseIn,
 ) -> ApiResponse[KnowledgeBaseOut]:
-    """建库，并顺手建出上传那一路来源。
-
-    ⚠ `owner_id` 转成字符串：那一列存的是字符串不是 UUID。不转的话 asyncpg
-    在绑参那一步直接抛，报出来的是「expected str, got UUID」——只有真库逮得到。
+    """创建知识库并初始化默认上传来源。
 
     Args: session, container, actor, body。
     """
@@ -101,9 +102,9 @@ async def list_all(
     params: PageDep,
     container: ContainerDep,
 ) -> ApiResponse[Page[KnowledgeBaseOut]]:
-    """列一页知识库。
+    """分页查询知识库列表。
 
-    Args: session, _viewer, params。
+    Args: session, _viewer, params, container。
     """
     await container.catalog.refresh()
     rows, total = await crud.knowledge_base.list_bases(
@@ -123,9 +124,9 @@ async def get_one(
     base_id: uuid.UUID,
     container: ContainerDep,
 ) -> ApiResponse[KnowledgeBaseOut]:
-    """取一个知识库。
+    """获取单个知识库详情。
 
-    Args: session, _viewer, base_id。
+    Args: session, _viewer, base_id, container。
     """
     await container.catalog.refresh()
     row = await library_service.read_base(session, base_id)
@@ -146,7 +147,7 @@ async def update_metadata(
     base_id: uuid.UUID,
     body: KnowledgeBaseMetadataIn,
 ) -> ApiResponse[KnowledgeBaseOut]:
-    """更新提交的管理信息，空描述用于清除原描述。
+    """更新知识库的名称或描述信息。
 
     Args: session, container, _actor, base_id, body。
     """
@@ -165,7 +166,7 @@ async def drop(
     _actor: ManageDep,
     base_id: uuid.UUID,
 ) -> None:
-    """删一个知识库。来源、文档、块随外键级联，原件在提交之后清。
+    """删除指定知识库及其关联来源、文档与原件。
 
     Args: session, container, _actor, base_id。
     """
@@ -176,7 +177,7 @@ async def drop(
 async def list_sources(
     session: SessionDep, _viewer: UseDep, base_id: uuid.UUID
 ) -> ApiResponse[list[SourceOut]]:
-    """一个库下的全部来源。
+    """查询指定知识库下的全部数据源。
 
     Args: session, _viewer, base_id。
     """
@@ -194,7 +195,7 @@ async def add_source(
     base_id: uuid.UUID,
     body: SourceIn,
 ) -> ApiResponse[SourceOut]:
-    """给一个库加一路来源。
+    """为指定知识库新增一路数据源。
 
     Args: session, _actor, base_id, body。
     """
@@ -213,5 +214,8 @@ async def preview_source(
     body: PlatformSourceConfig,
     sources: SourcesDep,
 ) -> ApiResponse[PlatformSourcePreview]:
-    """试读行标识和显示标题。Args: sessions, _actor, base_id, body, sources。"""
+    """试读平台来源的首条记录标识与标题。
+
+    Args: sessions, _actor, base_id, body, sources。
+    """
     return ok(await source_management.preview(sessions, sources, base_id, body))

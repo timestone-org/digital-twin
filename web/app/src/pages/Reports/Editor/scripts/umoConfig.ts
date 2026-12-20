@@ -1,5 +1,5 @@
 /**
- * @fileoverview Umo Editor 11.1.1 的离线安全词典、扩展裁剪与页面尺寸/页眉页脚同步辅助。
+ * @fileoverview 报告编辑器的标题转义、扩展裁剪、基础排版词典与内嵌资源键解析。
  */
 import type {
   UmoFontOption,
@@ -10,7 +10,7 @@ import type { ReportPage } from '@dt/contracts'
 import { PLATFORM_BASE_URL } from '@/config/app'
 
 /**
- * 对传给 Umo Editor `document.title` 的模板名做 HTML 转义，防止内部 `<title>` 拼接引发 XSS。
+ * 对传给编辑器文档标题的模板名称进行 HTML 转义。
  * @param title 模板名称
  */
 export function escapeUmoDocumentTitle(title: string): string {
@@ -22,7 +22,7 @@ export function escapeUmoDocumentTitle(title: string): string {
     .replaceAll("'", '&#39;')
 }
 
-/** 裁剪掉依赖公网、与宿主主题冲突或 Word 无法还原的 Umo 扩展，保留所有正文排版、表格、图片、分页与目录能力。 */
+/** 编辑器禁用的扩展名称清单。 */
 export const UMO_DISABLED_EXTENSIONS: string[] = [
   'share',
   'export-pdf',
@@ -58,7 +58,7 @@ export const UMO_DISABLED_EXTENSIONS: string[] = [
   'background',
 ]
 
-/** 与后端 `PageSettings` 四档预设纸张逐毫米对齐的 Umo 纸张字典。 */
+/** 预设纸张尺寸选项清单。 */
 export const UMO_PAGE_SIZES: UmoPageSize[] = [
   { label: 'A4', width: 21, height: 29.7, default: true },
   { label: 'A3', width: 29.7, height: 42 },
@@ -66,7 +66,7 @@ export const UMO_PAGE_SIZES: UmoPageSize[] = [
   { label: 'Legal', width: 21.59, height: 35.56 },
 ]
 
-/** 离线安全字体列表（去除默认 fonts.gstatic.com 远程字体请求）。 */
+/** 编辑器可选字体列表。 */
 export const UMO_FONTS: UmoFontOption[] = [
   { label: { en_US: 'Default Font', zh_CN: '默认字体' }, value: null },
   { label: { en_US: 'Songti', zh_CN: '宋体' }, value: 'SimSun' },
@@ -86,7 +86,7 @@ export const UMO_FONTS: UmoFontOption[] = [
   { label: { en_US: 'Consolas', zh_CN: 'Consolas' }, value: 'Consolas' },
 ]
 
-/** 与后端 `typography.py` 默认 1.65 倍行距对齐的 Umo 行距词典。 */
+/** 编辑器可选行距列表。 */
 export const UMO_LINE_HEIGHTS: UmoLineHeightOption[] = [
   { label: { en_US: 'Single', zh_CN: '单倍行距' }, value: 1 },
   { label: { en_US: '1.25×', zh_CN: '1.25 倍行距' }, value: 1.25 },
@@ -102,8 +102,10 @@ export const UMO_LINE_HEIGHTS: UmoLineHeightOption[] = [
   { label: { en_US: 'Triple', zh_CN: '3 倍行距' }, value: 3 },
 ]
 
+/** 预设纸张规格名称。 */
 export type PresetPageSize = 'A4' | 'A3' | 'Letter' | 'Legal'
 
+// 预设纸张宽高映射（厘米）
 const PRESET_DIMENSIONS: Record<PresetPageSize, [number, number]> = {
   A4: [21, 29.7],
   A3: [29.7, 42],
@@ -111,12 +113,12 @@ const PRESET_DIMENSIONS: Record<PresetPageSize, [number, number]> = {
   Legal: [21.59, 35.56],
 }
 
-const SIZE_TOLERANCE_CM = 0.15
+const SIZE_TOLERANCE_CM = 0.15 // 纸张尺寸匹配容差（厘米）
 
 /**
- * 把 Umo 回调的纸张宽高回映为标准预设规格，未命中时返回 `custom`。
- * @param widthCm 宽度（厘米）
- * @param heightCm 高度（厘米）
+ * 将纸张宽高映射为预设规格，未命中时返回自定义标记。
+ * @param widthCm 纸张宽度（厘米）
+ * @param heightCm 纸张高度（厘米）
  */
 export function matchPresetPageSize(
   widthCm: number,
@@ -136,7 +138,7 @@ export function matchPresetPageSize(
 }
 
 /**
- * 解析当前页面设置对应的实际渲染纸宽（厘米），用于窄视口自动缩放。
+ * 解析当前页面设置对应的实际渲染纸宽（厘米）。
  * @param page 报告页面设置
  */
 export function resolvePaperWidthCm(page: ReportPage): number {
@@ -150,8 +152,8 @@ export function resolvePaperWidthCm(page: ReportPage): number {
 }
 
 /**
- * 将页眉/页脚模板文本渲染为编辑器纸面预览的 CSS `content` 字面量。
- * @param template 含 `{{page}}`/`{{total_pages}}`/`{{period}}` 的文案
+ * 将页眉或页脚模板文本格式化为纸面预览文案字面量。
+ * @param template 含占位变量的模板文案
  * @param period 当前试算报告期
  */
 export function formatHeaderFooterCss(
@@ -167,11 +169,11 @@ export function formatHeaderFooterCss(
   return JSON.stringify(rendered)
 }
 
-const REPORT_ASSET_SUFFIX = '/report-assets/'
+const REPORT_ASSET_SUFFIX = '/report-assets/' // 报告内嵌资源路径后缀
 
 /**
- * 从图片 URL 中提取报告内嵌图片的 `asset_key`；非报告内嵌资源返回 null。
- * @param src 图片 `src` 属性
+ * 从图片地址中提取报告内嵌资源键，非报告资源返回空。
+ * @param src 图片地址
  */
 export function extractReportAssetKey(src: string): string | null {
   const trimmed = src.trim()

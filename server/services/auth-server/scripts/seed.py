@@ -1,8 +1,4 @@
-"""把权限码目录、内置角色、内置路由规则与种子账号写进库。可重复执行。
-
-幂等靠 `uuid5` 内容寻址与业务唯一键，不靠「先查再插」。
-内置对象**全量覆盖**：目录是真源，库里被手工改过的内置项会被改回来。
-"""
+"""同步内置权限码、角色、路由规则与管理员种子账号。"""
 
 import asyncio
 import sys
@@ -37,12 +33,12 @@ from lib.utils.ids import uuid5_of
 
 _logger = get_logger("auth.seed")
 
-# 内容寻址命名空间，跨环境同码同 id
+# 内容寻址命名空间
 NAMESPACE = uuid.UUID("6f9d6a24-1a5b-5a4f-9a5e-0f1a2b3c4d5e")
 
 
 class SeedSettings(EnvSettings):
-    """种子账号配置。密码无默认值——弱默认的管理员口令等于没有口令。"""
+    """种子管理员账号配置。"""
 
     model_config = SettingsConfigDict(
         env_prefix="AUTH_SEED_",
@@ -65,7 +61,6 @@ class SeedSettings(EnvSettings):
             TypeAdapter(RawPassword).validate_python(value.get_secret_value())
         except ValidationError:
             is_valid = False
-        # ⚠ 在捕获块外抛出脱敏错误，避免留下包含明文输入的异常链。
         if not is_valid:
             raise ValidationError.from_exception_data(
                 cls.__name__,
@@ -91,6 +86,7 @@ def check_catalog() -> list[str]:
 
 
 def _check_rule_codes() -> list[str]:
+    """校验路由规则引用的权限码均已登记。"""
     problems: list[str] = []
     for rule in catalog.ROUTE_RULES:
         unknown = set(rule.codes) - catalog.ALL_CODES
@@ -103,6 +99,7 @@ def _check_rule_codes() -> list[str]:
 
 
 def _check_role_derivation() -> list[str]:
+    """校验内置角色权限集合符合定义约束。"""
     by_name = {role.name: role for role in catalog.ROLES}
     problems: list[str] = []
     admin = by_name[catalog.ROLE_ADMIN]
@@ -115,6 +112,7 @@ def _check_role_derivation() -> list[str]:
 
 
 def _check_rule_redundancy() -> list[str]:
+    """检查路由规则中是否存在被更宽规则覆盖的冗余项。"""
     views = [
         RuleView(
             path_pattern=rule.path_pattern,
@@ -134,7 +132,7 @@ def _check_rule_redundancy() -> list[str]:
 
 
 async def sync_permissions(session: AsyncSession) -> dict[str, uuid.UUID]:
-    """全量覆盖权限码目录，返回码 → id。
+    """全量同步内置权限码目录并返回权限码到主键的映射。
 
     Args: session。
     """
@@ -160,7 +158,7 @@ async def sync_permissions(session: AsyncSession) -> dict[str, uuid.UUID]:
 async def sync_roles(
     session: AsyncSession, permission_ids: dict[str, uuid.UUID]
 ) -> None:
-    """全量覆盖内置角色及其权限集。
+    """全量同步内置角色及其权限集合。
 
     Args: session, permission_ids。
     """
@@ -185,7 +183,7 @@ async def sync_roles(
 
 
 async def sync_route_rules(session: AsyncSession) -> None:
-    """全量覆盖内置路由规则。人工新建的规则不受影响。
+    """全量同步内置路由规则。
 
     Args: session。
     """
@@ -213,7 +211,7 @@ async def sync_route_rules(session: AsyncSession) -> None:
 async def ensure_admin(
     session: AsyncSession, seed: SeedSettings, hasher: PasswordHasher
 ) -> bool:
-    """确保存在种子管理员账号。已存在时**不改密码**。
+    """确保种子管理员账号存在，已存在时不覆盖口令。
 
     Args: session, seed, hasher。
     """

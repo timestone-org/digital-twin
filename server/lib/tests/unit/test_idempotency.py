@@ -1,7 +1,4 @@
-"""幂等键：同键只执行一次、失败不缓存、并发同键直接冲突。
-
-⚠ 不给键就没有幂等保证——端点「支持」它，不是要求调用方必须给。
-"""
+"""验证幂等键存储契约：同键重放、失败处理、并发冲突与命名空间隔离。"""
 
 import asyncio
 import uuid
@@ -25,22 +22,23 @@ from lib.idempotency import (
 )
 from lib.testing import InMemoryCache
 
-CALLER = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")
-NAMESPACE = "svc"
+CALLER = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")  # 默认测试调用者
+NAMESPACE = "svc"  # 默认测试命名空间
 
 
 def build_store() -> IdempotencyStore:
-    """一个打进程内缓存的幂等存储。"""
+    """构造基于内存缓存的幂等存储实例。"""
     return IdempotencyStore(cache=InMemoryCache(), namespace=NAMESPACE)
 
 
 class Result(BaseModel):
-    """一个最小的返回体。"""
+    """测试用的最小响应体模型。"""
 
     value: int
 
 
 async def test_lookup_only_reads_an_existing_result() -> None:
+    """验证结果查询仅读取已存在的幂等记录且按端点隔离。"""
     store = build_store()
     missing = await store.lookup_result(
         endpoint="create", key="k1", caller=CALLER, model=Result
@@ -48,6 +46,7 @@ async def test_lookup_only_reads_an_existing_result() -> None:
     assert missing is None
 
     async def action() -> Result:
+        """返回固定测试结果。"""
         return Result(value=17)
 
     await store.run_once(
@@ -64,10 +63,12 @@ async def test_lookup_only_reads_an_existing_result() -> None:
 
 
 async def test_without_a_key_every_call_runs() -> None:
+    """验证未提供幂等键时每次调用都会实际执行。"""
     store = build_store()
     calls: list[int] = []
 
     async def action() -> Result:
+        """记录调用次数并返回序号结果。"""
         calls.append(1)
         return Result(value=len(calls))
 
@@ -81,10 +82,12 @@ async def test_without_a_key_every_call_runs() -> None:
 
 
 async def test_the_same_key_replays_the_first_result() -> None:
+    """验证相同幂等键重复调用时直接重放首次结果。"""
     store = build_store()
     calls: list[int] = []
 
     async def action() -> Result:
+        """记录调用次数并返回序号结果。"""
         calls.append(1)
         return Result(value=len(calls))
 
@@ -98,10 +101,12 @@ async def test_the_same_key_replays_the_first_result() -> None:
 
 
 async def test_a_different_caller_does_not_share_the_key() -> None:
+    """验证不同调用者不会共享相同的幂等键结果。"""
     store = build_store()
     other = uuid.UUID("0192f0c0-0000-7000-8000-0000000000bb")
 
     async def action() -> Result:
+        """返回首个调用者的结果。"""
         return Result(value=7)
 
     await store.run_once(
@@ -110,6 +115,7 @@ async def test_a_different_caller_does_not_share_the_key() -> None:
     calls: list[int] = []
 
     async def counted() -> Result:
+        """记录调用次数并返回第二个调用者的结果。"""
         calls.append(1)
         return Result(value=9)
 
@@ -120,9 +126,11 @@ async def test_a_different_caller_does_not_share_the_key() -> None:
 
 
 async def test_a_failed_call_lets_the_same_key_be_retried() -> None:
+    """验证执行失败后同一幂等键允许重试。"""
     store = build_store()
 
     async def failing() -> Result:
+        """模拟执行失败并抛出异常。"""
         raise RuntimeError("下游抖了一下")
 
     with pytest.raises(RuntimeError):
@@ -135,6 +143,7 @@ async def test_a_failed_call_lets_the_same_key_be_retried() -> None:
         )
 
     async def succeeding() -> Result:
+        """模拟重试后成功返回结果。"""
         return Result(value=3)
 
     result = await store.run_once(
@@ -148,10 +157,12 @@ async def test_a_failed_call_lets_the_same_key_be_retried() -> None:
 
 
 async def test_a_key_still_in_flight_conflicts() -> None:
+    """验证幂等键仍处于处理中状态时重复请求会触发冲突。"""
     store = build_store()
     await store._claim(endpoint="create", key="k1", caller=CALLER)
 
     async def action() -> Result:
+        """返回测试结果。"""
         return Result(value=1)
 
     with pytest.raises(Conflict):
@@ -165,13 +176,14 @@ async def test_a_key_still_in_flight_conflicts() -> None:
 
 
 async def test_two_namespaces_do_not_replay_each_other() -> None:
-    """⚠ 共用一个缓存的两个服务，同一个端点名撞上同一个键时不许串结果。"""
+    """验证共享缓存时不同命名空间的相同幂等键互不串用。"""
     cache = InMemoryCache()
     first = IdempotencyStore(cache=cache, namespace="one")
     second = IdempotencyStore(cache=cache, namespace="two")
     calls: list[int] = []
 
     async def action() -> Result:
+        """记录调用次数并返回序号结果。"""
         calls.append(1)
         return Result(value=len(calls))
 
@@ -185,9 +197,10 @@ async def test_two_namespaces_do_not_replay_each_other() -> None:
 
 
 class _ResultStoreDown(InMemoryCache):
-    """占位能写进去，存结果那一下 Redis 抖了。"""
+    """模拟写入结果阶段缓存不可用的测试替身。"""
 
     async def set_json(self, key: str, value: Any, *, ttl_s: int) -> None:
+        """模拟保存结果时抛出依赖不可用异常。Args: key, value, ttl_s。"""
         del key, value, ttl_s
         raise DependencyUnavailable("缓存暂时不可用")
 
@@ -195,11 +208,12 @@ class _ResultStoreDown(InMemoryCache):
 async def test_a_failed_result_store_still_reports_the_action_succeeded() -> (
     None
 ):
-    """⚠ 动作已经做了却回 503，调用方按可重试去重试，占位一过期就做第二遍。"""
+    """验证动作完成后若结果缓存写入失败仍返回动作结果。"""
     store = IdempotencyStore(cache=_ResultStoreDown(), namespace=NAMESPACE)
     calls: list[int] = []
 
     async def action() -> Result:
+        """记录调用次数并返回固定结果。"""
         calls.append(1)
         return Result(value=7)
 
@@ -211,17 +225,19 @@ async def test_a_failed_result_store_still_reports_the_action_succeeded() -> (
 
 
 class _OutcomeUnknown(AppError):
-    """测试替代的未确认写入错误。"""
+    """表示执行结果未知的测试应用异常。"""
 
     is_outcome_unknown = True
 
 
 async def test_an_unconfirmed_result_keeps_the_key_for_the_result_ttl() -> None:
+    """验证未确认结果的失败会按结果有效期保留幂等键占位。"""
     cache = InMemoryCache()
     store = IdempotencyStore(cache=cache, namespace=NAMESPACE)
     requests: list[int] = []
 
     async def perform() -> Result:
+        """记录请求并抛出结果未知异常。"""
         requests.append(1)
         raise _OutcomeUnknown("下游结果未知")
 
@@ -246,7 +262,7 @@ async def test_an_unconfirmed_result_keeps_the_key_for_the_result_ttl() -> None:
 
 
 class _RetentionUnavailable(InMemoryCache):
-    """保留初始占位，无法延长它的有效期。"""
+    """模拟无法延长占位有效期的测试缓存替身。"""
 
     async def renew_if_owner(
         self,
@@ -256,6 +272,10 @@ class _RetentionUnavailable(InMemoryCache):
         ttl_s: int,
         replacement: str | None = None,
     ) -> bool:
+        """模拟续期失败并抛出依赖不可用异常。
+
+        Args: key, value, ttl_s, replacement。
+        """
         del key, value, ttl_s, replacement
         raise DependencyUnavailable("缓存暂时不可用")
 
@@ -263,11 +283,13 @@ class _RetentionUnavailable(InMemoryCache):
 async def test_failed_retention_still_preserves_the_initial_reservation() -> (
     None
 ):
+    """验证延长占位有效期失败时仍保留初始占位并拒绝重复执行。"""
     cache = _RetentionUnavailable()
     store = IdempotencyStore(cache=cache, namespace=NAMESPACE)
     calls: list[bool] = []
 
     async def perform() -> Result:
+        """记录调用并抛出结果未知异常。"""
         calls.append(True)
         raise _OutcomeUnknown("下游结果未知")
 
@@ -296,6 +318,7 @@ async def test_failed_retention_still_preserves_the_initial_reservation() -> (
 async def test_cancellation_keeps_the_reserved_ttl(
     should_protect: bool,
 ) -> None:
+    """验证任务被取消时幂等键仍保持对应的预留有效期。Args: should_protect。"""
     cache = InMemoryCache()
     store = IdempotencyStore(
         cache=cache,
@@ -305,6 +328,7 @@ async def test_cancellation_keeps_the_reserved_ttl(
     entered = asyncio.Event()
 
     async def wait_for_result() -> Result:
+        """标记进入执行状态后持续等待取消。"""
         entered.set()
         await asyncio.Event().wait()
         raise AssertionError("取消后不会进入成功路径")
@@ -330,12 +354,14 @@ async def test_cancellation_keeps_the_reserved_ttl(
 
 
 async def test_full_window_keeps_an_unexpected_failure() -> None:
+    """验证全窗口保护模式下未预期异常会保留占位以防重复执行。"""
     cache = InMemoryCache()
     store = IdempotencyStore(
         cache=cache, namespace=NAMESPACE, should_reserve_full_window=True
     )
 
     async def action() -> Result:
+        """模拟执行过程中抛出未预期异常。"""
         raise RuntimeError("假设备处理中的意外错误")
 
     with pytest.raises(RuntimeError, match="意外错误"):
@@ -358,11 +384,13 @@ async def test_full_window_keeps_an_unexpected_failure() -> None:
 
 
 async def test_long_reservation_releases_confirmed_failures() -> None:
+    """验证长预留窗口在明确未完成失败后会释放占位并允许重试。"""
     cache = InMemoryCache()
     store = IdempotencyStore.for_database_writes(cache, NAMESPACE)
     attempts = []
 
     async def write() -> Result:
+        """首次调用抛出确定性失败，第二次返回成功结果。"""
         attempts.append(1)
         assert list(cache.ttl_s.values()) == [RESULT_TTL_S]
         if len(attempts) == 1:
@@ -384,6 +412,7 @@ async def test_long_reservation_releases_confirmed_failures() -> None:
 
 
 def test_nonpositive_claim_lifetime_is_rejected() -> None:
+    """验证非正数占位有效期会被拒绝。"""
     with pytest.raises(ValueError, match="正数"):
         IdempotencyStore(
             cache=InMemoryCache(), namespace=NAMESPACE, claim_ttl_s=0
@@ -391,17 +420,20 @@ def test_nonpositive_claim_lifetime_is_rejected() -> None:
 
 
 class _FlakyDeleteCache(InMemoryCache):
-    """释放占位时缓存瞬时不可用。"""
+    """模拟释放占位时删除失败的测试缓存替身。"""
 
     async def delete_if_owner(self, key: str, value: str) -> bool:
+        """模拟删除占位时抛出依赖不可用异常。Args: key, value。"""
         del key, value
         raise DependencyUnavailable("缓存瞬时不可用")
 
 
 async def test_claim_release_cache_failure_preserves_original_error() -> None:
+    """验证释放占位时发生缓存异常不会覆盖原始业务异常。"""
     store = IdempotencyStore.for_database_writes(_FlakyDeleteCache(), NAMESPACE)
 
     async def failing() -> Result:
+        """抛出参数校验失败异常。"""
         raise ValidationFailed("参数不合法")
 
     with pytest.raises(ValidationFailed, match="参数不合法"):
@@ -420,10 +452,12 @@ async def test_claim_release_cache_failure_preserves_original_error() -> None:
     ids=["empty", "spaces", "whitespace", "control-char", "overlong"],
 )
 async def test_invalid_idempotency_keys_are_rejected(bad_key: str) -> None:
+    """验证非法幂等键在规范化与执行入口均会被拒绝。Args: bad_key。"""
     store = build_store()
     calls: list[int] = []
 
     async def action() -> Result:
+        """记录调用次数并返回结果。"""
         calls.append(1)
         return Result(value=1)
 
@@ -441,10 +475,12 @@ async def test_invalid_idempotency_keys_are_rejected(bad_key: str) -> None:
 
 
 async def test_padded_idempotency_key_strips_surrounding_whitespace() -> None:
+    """验证带首尾空白的幂等键会去除空白后与去空白键匹配。"""
     store = build_store()
     calls: list[int] = []
 
     async def action() -> Result:
+        """记录调用次数并返回序号结果。"""
         calls.append(1)
         return Result(value=len(calls))
 

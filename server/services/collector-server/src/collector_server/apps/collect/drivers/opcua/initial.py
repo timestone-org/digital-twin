@@ -1,4 +1,4 @@
-"""为每个成功订阅的 OPC UA 点位分批主动读取初值。"""
+"""提供已订阅 OPC UA 点位的初值补读能力。"""
 
 from collections.abc import Awaitable, Callable, Sequence
 
@@ -20,7 +20,10 @@ async def read_initial(
     notifier: DataChangeNotifier,
     batch_size: int,
 ) -> None:
-    """主动读取初值，单批失败保留订阅并继续后续批次。"""
+    """分批补读已订阅点位初值并交付通知器。
+
+    Args: point_codes, read_many, notifier, batch_size。
+    """
     for start in range(0, len(point_codes), batch_size):
         pending = notifier.prepare_initial(
             point_codes[start : start + batch_size]

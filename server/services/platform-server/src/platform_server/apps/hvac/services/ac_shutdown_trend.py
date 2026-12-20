@@ -1,4 +1,4 @@
-"""从同步的房间分钟帧计算关机前五分钟温湿度变化率。"""
+"""关机前五分钟温湿度变化率计算与实时趋势读取服务。"""
 
 import asyncio
 import math
@@ -27,15 +27,17 @@ from platform_server.apps.hvac.services.ac_startup_frames import (
 )
 from platform_server.apps.hvac.services.ac_startup_rules import Frame
 
-TREND_COLUMNS = ("room_temp_slope_5m", "room_humidity_slope_5m")
-TREND_FRAME_COUNT = 6
-_MINUTE = timedelta(minutes=1)
-_WINDOW_MINUTES = TREND_FRAME_COUNT - 1
+TREND_COLUMNS = ("room_temp_slope_5m", "room_humidity_slope_5m")  # 趋势特征列名
+TREND_FRAME_COUNT = 6  # 趋势窗口帧数
+_MINUTE = timedelta(minutes=1)  # 单分钟时间步长
+_WINDOW_MINUTES = TREND_FRAME_COUNT - 1  # 趋势窗口跨度（分钟）
+# 趋势计算的温湿度指标
 _METRICS = (METRIC_WORKSHOP_TEMP, METRIC_WORKSHOP_HUMIDITY)
-_READ_TIMEOUT_S = 5.0
+_READ_TIMEOUT_S = 5.0  # 实时趋势读取超时（秒）
 
 
 def _observed(frame: Frame, unit: RoomUnit) -> bool:
+    """判断指定机组在该帧是否具备完整有效观测。Args: frame, unit。"""
     readings = frame.readings.get(unit.serial, {})
     frequency = readings.get(METRIC_FAN_FREQUENCY)
     return (
@@ -53,9 +55,10 @@ def shutdown_trend(
     *,
     timezone: str = "Asia/Shanghai",
 ) -> tuple[float, float] | None:
-    """返回连续五分钟全房平均温湿度的每分钟变化量。
+    """计算连续五分钟全房平均温湿度每分钟变化量。
 
-    Args: frames, units, group。"""
+    Args: frames, units, group, timezone。
+    """
     window = frames[-TREND_FRAME_COUNT:]
     if len(window) != TREND_FRAME_COUNT or not units or not group:
         return None
@@ -76,6 +79,7 @@ def shutdown_trend(
             return None
 
     def slope(metric: str) -> float:
+        """计算指定指标在窗口内的平均每分钟变化率。Args: metric。"""
         deltas = (
             last - start
             for unit in units
@@ -94,9 +98,7 @@ async def read_live_trend(
     conditions: StartConditions,
     anchor: datetime,
 ) -> tuple[float, float] | None:
-    """只读到首次同步采样时刻并复核两次读取的终帧。
-
-    Args: reader, config, conditions, anchor。"""
+    """读取锚点时刻前的实时趋势。Args: reader, config, conditions, anchor。"""
     if any(
         bound.unit.at(anchor, config.timezone)
         != bound.unit.at(conditions.started_at, config.timezone)

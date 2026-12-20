@@ -8,6 +8,10 @@ import KnowledgeDocumentTable from '@/pages/Knowledge/components/KnowledgeDocume
 
 enableAutoUnmount(afterEach)
 
+/**
+ * 构造测试用的知识库文档记录。
+ * @param changes 需要覆盖的文档字段
+ */
 function document(changes: Partial<KnowledgeDocument>): KnowledgeDocument {
   return {
     id: 'd1',
@@ -23,6 +27,10 @@ function document(changes: Partial<KnowledgeDocument>): KnowledgeDocument {
   }
 }
 
+/**
+ * 挂载文档表并查找指定行内原因文本节点。
+ * @param row 目标文档记录
+ */
 function reasonOf(row: KnowledgeDocument) {
   const wrapper = mount(KnowledgeDocumentTable, {
     props: { documents: [row], loading: false },
@@ -35,7 +43,9 @@ function reasonOf(row: KnowledgeDocument) {
   return found
 }
 
+/** 文档表行内原因展示样式测试。 */
 describe('行内原因', () => {
+  /** 验证待处理文档的重试提示不按失败样式标红。 */
   it('待处理行的重试提示照常显示，但不按失败标红', () => {
     const hint = reasonOf(
       document({ failureReason: '原件暂时取不到，稍后自动重试' }),
@@ -43,6 +53,7 @@ describe('行内原因', () => {
     expect(hint.classes()).not.toContain('text-state-danger')
   })
 
+  /** 验证失败文档的原因文本使用危险色标红。 */
   it('失败行的原因标红', () => {
     const reason = reasonOf(
       document({ status: 'failed', failureReason: '认不出 .pdf 是什么格式' }),

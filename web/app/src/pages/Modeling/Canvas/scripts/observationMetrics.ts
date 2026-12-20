@@ -14,7 +14,13 @@ import {
 } from './observationModel'
 import { recordOf } from './reportBlocks'
 
-/** 过滤未成对的点，保留每个实际有效对。 */
+/**
+ * 将成对数值行转换为散点图与表格数据。
+ * @param rows 原始数据行集合
+ * @param indices 横纵坐标列索引
+ * @param scope 数据范围说明
+ * @param unit 数值单位文本
+ */
 export function pairData(
   rows: unknown[][],
   indices: readonly number[],
@@ -38,6 +44,10 @@ export function pairData(
   }
 }
 
+/**
+ * 从指标载荷构建真实值对预测值的散点图数据。
+ * @param raw 指标载荷对象
+ */
 export function metricsScatter(raw: Raw): FigureData {
   if (!Array.isArray(raw['pairs'])) return clipped()
   const rows = list(raw['pairs']).map(list)
@@ -50,6 +60,10 @@ export function metricsScatter(raw: Raw): FigureData {
     text(raw['unit']),
   )
 }
+/**
+ * 解析单个残差分桶条目。
+ * @param item 原始分桶条目
+ */
 function readBin(item: unknown): Bin | null {
   const [a, b, c] = list(item)
   const low = finite(a),
@@ -59,6 +73,10 @@ function readBin(item: unknown): Bin | null {
     ? null
     : { low, high, count: n }
 }
+/**
+ * 从指标载荷构建残差直方图数据。
+ * @param raw 指标载荷对象
+ */
 export function histogram(raw: Raw): FigureData {
   if (!Array.isArray(raw['residual_bins'])) return clipped()
   const bins: Bin[] = []
@@ -76,6 +94,10 @@ export function histogram(raw: Raw): FigureData {
     rows: bins.map((b) => [b.low, b.high, b.count]),
   }
 }
+/**
+ * 从指标载荷构建异常与正常占比条形图数据。
+ * @param raw 指标载荷对象
+ */
 export function anomaly(raw: Raw): FigureData {
   const metrics = recordOf(raw['metrics'])
   const n = count(metrics['test_rows']),
@@ -99,6 +121,11 @@ export function anomaly(raw: Raw): FigureData {
     rows: bars.map((b) => [b.label, percent(b.ratio)]),
   }
 }
+/**
+ * 从指标载荷构建混淆矩阵热力图与表格数据。
+ * @param raw 指标载荷对象
+ * @param shares 是否按行内占比展示
+ */
 export function confusion(raw: Raw, shares: boolean): FigureData {
   const labels = list(raw['labels']).map(text)
   if (
@@ -127,6 +154,13 @@ export function confusion(raw: Raw, shares: boolean): FigureData {
   )
   return matrixData(labels, cells, stats.total, shares)
 }
+/**
+ * 组装混淆矩阵图表与表格数据结构。
+ * @param labels 类别标签列表
+ * @param cells 热力图单元格二维数组
+ * @param total 有效样本总数
+ * @param shares 是否按行内占比展示
+ */
 function matrixData(
   labels: string[],
   cells: HeatCell[][],

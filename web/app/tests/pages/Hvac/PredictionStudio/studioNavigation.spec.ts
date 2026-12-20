@@ -42,6 +42,7 @@ beforeEach(() => {
     { ...service, id: 'stop', prediction_mode: 'shutdown' },
   ])
 })
+/** 挂载预测工作室主页面组件。 */
 const open = () =>
   mount(Studio, {
     global: {
@@ -54,6 +55,7 @@ const open = () =>
       },
     },
   })
+/** 验证按路由查询参数选中房间并在视图切换时保留筛选状态。 */
 it('按地址选择房间并保留筛选状态，可进入模型评估和空间配置', async () => {
   query = { room: 'empty', view: 'assessment' }
   const wrapper = open()
@@ -74,6 +76,7 @@ it('按地址选择房间并保留筛选状态，可进入模型评估和空间�
     query: { room: 'empty', view: 'service' },
   })
 })
+/** 验证快速创建与版本采用后的目标页面跳转行为。 */
 it('快速创建成功进入画布或训练记录，采用版本则进入对应点位配置', async () => {
   const wrapper = open()
   await flushPromises()
@@ -96,6 +99,7 @@ it('快速创建成功进入画布或训练记录，采用版本则进入对应�
     query: { from: 'studio', tab: 'publication' },
   })
 })
+/** 验证房间与模型加载错误可分别重试且无房间时提供空间配置入口。 */
 it('房间、模型读取错误分别可恢复，并为无房间提供空间配置入口', async () => {
   vi.mocked(listCatalogRooms).mockRejectedValueOnce(new Error('offline'))
   vi.mocked(listAcModels).mockRejectedValueOnce(new Error('offline'))
@@ -107,6 +111,7 @@ it('房间、模型读取错误分别可恢复，并为无房间提供空间配�
   expect(wrapper.text()).toContain('暂无可用房间')
   expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/hvac/spaces')
 })
+/** 验证已发布配置的开机与关机试算入口深链至对应页签。 */
 it('发布配置的开机和关机试算分别深链到正确入口', async () => {
   query = { view: 'service' }
   const wrapper = open()
@@ -127,6 +132,7 @@ it('发布配置的开机和关机试算分别深链到正确入口', async () =
     query: { from: 'studio', tab: 'workflow' },
   })
 })
+/** 验证仅空调查看权限账号保留房间入口并提示空配置权限说明。 */
 it('仅空调查看权限的账号保留房间入口，空配置显示权限说明', async () => {
   vi.spyOn(useAuthStore(), 'can').mockReturnValue(false)
   vi.mocked(listAcModels).mockResolvedValue([])

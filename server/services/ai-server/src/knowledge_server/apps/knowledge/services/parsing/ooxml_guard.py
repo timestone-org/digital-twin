@@ -8,18 +8,19 @@ from knowledge_server.apps.knowledge.services.parsing.ports import (
     UnsupportedRawItem,
 )
 
-# 仅允许安全位图渲染；显式排除 SVG 等可执行主动内容
+# 安全位图媒体类型白名单，排除可执行主动内容
 SAFE_FIGURE_MEDIA_TYPES = frozenset(
     {"image/png", "image/jpeg", "image/webp", "image/gif"}
 )
-MAX_OOXML_ENTRIES = 4_000
-MAX_OOXML_UNPACKED_BYTES = 256 * 1024 * 1024
-_CHUNK_BYTES = 64 * 1024
+MAX_OOXML_ENTRIES = 4_000  # 归档允许的最大条目数
+MAX_OOXML_UNPACKED_BYTES = 256 * 1024 * 1024  # 归档允许的最大解压字节数
+_CHUNK_BYTES = 64 * 1024  # 解压校验单次读取块大小
+# 允许的归档压缩算法集合
 _ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
 def is_safe_figure_media_type(media_type: str) -> bool:
-    """判断提取插图的 MIME 类型是否在安全位图白名单内。Args: media_type。"""
+    """判断提取插图的媒体类型是否在安全位图白名单内。Args: media_type。"""
     normalized = media_type.split(";", 1)[0].strip().casefold()
     return normalized in SAFE_FIGURE_MEDIA_TYPES
 
@@ -27,6 +28,10 @@ def is_safe_figure_media_type(media_type: str) -> bool:
 def _measure_ooxml_entry(
     archive: zipfile.ZipFile, entry: zipfile.ZipInfo, remaining_bytes: int
 ) -> int:
+    """校验单个归档条目的压缩方式并累计解压字节数。
+
+    Args: archive, entry, remaining_bytes。
+    """
     if entry.compress_type not in _ALLOWED_ZIP_METHODS:
         raise UnsupportedRawItem("Office 文档压缩格式不受支持")
     read_bytes = 0
@@ -50,7 +55,7 @@ def verify_ooxml_archive(
     max_entries: int = MAX_OOXML_ENTRIES,
     max_unpacked_bytes: int = MAX_OOXML_UNPACKED_BYTES,
 ) -> None:
-    """流式校验 OOXML 压缩包真实解压体积与压缩算法，阻断 ZIP 炸弹。
+    """校验 OOXML 归档的条目数、解压体积与压缩方式有效性。
 
     Args: content, max_entries, max_unpacked_bytes。
     """

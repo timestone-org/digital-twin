@@ -1,6 +1,4 @@
-/**
- * @fileoverview 3D 流体风道图层：支持主风道/新风/排风独立支路、双冷热变色流线、多蜗壳旋涡粒子与方向箭头。
- */
+/** @fileoverview 三维气流图层，展示多支路风道流线、变色气流粒子与流动方向箭头。 */
 import * as THREE from 'three'
 
 import { createChevronTexture } from './textures'
@@ -10,6 +8,7 @@ import type {
   AirflowStreamlineSpec,
 } from './schema'
 
+// 气流丝带顶点着色器
 const RIBBON_VERT = /* glsl */ `
 varying vec2 vUv;
 varying float vLocalX;
@@ -20,6 +19,7 @@ void main() {
 }
 `
 
+// 气流丝带片元着色器
 const RIBBON_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uPhase;
@@ -55,6 +55,7 @@ void main() {
 }
 `
 
+// 气流粒子顶点着色器
 const PARTICLE_VERT = /* glsl */ `
 attribute float aSize;
 attribute vec3 aColor;
@@ -69,6 +70,7 @@ void main() {
 }
 `
 
+// 气流粒子片元着色器
 const PARTICLE_FRAG = /* glsl */ `
 uniform float uOpacity;
 varying vec3 vColor;
@@ -81,6 +83,7 @@ void main() {
 }
 `
 
+/** 气流丝带运行时条目。 */
 interface RibbonEntry {
   mesh: THREE.Mesh
   geometry: THREE.TubeGeometry
@@ -103,6 +106,7 @@ interface RibbonEntry {
   branch: AirflowStreamlineSpec['branch']
 }
 
+/** 气流粒子轨迹状态。 */
 interface ParticleTrack {
   curveIdx: number
   branch: AirflowStreamlineSpec['branch']
@@ -113,6 +117,7 @@ interface ParticleTrack {
   swirlAngle: number
 }
 
+/** 流动方向箭头运行时条目。 */
 interface ChevronEntry {
   mesh: THREE.Mesh
   material: THREE.MeshBasicMaterial
@@ -122,6 +127,7 @@ interface ChevronEntry {
   branch: AirflowChevronSegmentSpec['branch']
 }
 
+/** 单帧气流驱动参数快照。 */
 interface AirflowFrameState {
   deltaS: number
   worldScale: number
@@ -136,8 +142,12 @@ interface AirflowFrameState {
   heat: number
 }
 
-const UP = new THREE.Vector3(0, 1, 0)
+const UP = new THREE.Vector3(0, 1, 0) // 世界坐标上方向向量
 
+/**
+ * 将三维控制点数组转换为平滑曲线。
+ * @param points 三维控制点列表
+ */
 function toCurve(
   points: readonly [number, number, number][],
 ): THREE.CatmullRomCurve3 {
@@ -146,11 +156,21 @@ function toCurve(
   )
 }
 
+/**
+ * 基于外部种子生成可复现的伪随机数。
+ * @param seedRef 随机数状态引用
+ */
 function deterministicRand(seedRef: { v: number }): number {
   seedRef.v = (seedRef.v * 1664525 + 1013904223) % 4294967296
   return seedRef.v / 4294967296
 }
 
+/**
+ * 读取并归一化指定变量值。
+ * @param readVar 变量读取函数
+ * @param key 变量键名
+ * @param max 归一化上限
+ */
 function readNorm(
   readVar: (key: string) => number,
   key: string,
@@ -160,6 +180,13 @@ function readNorm(
   return Math.min(1.6, Math.max(0, readVar(key) / max))
 }
 
+/**
+ * 读取风阀开度归一化值，缺失时回退至备用键或默认值。
+ * @param readVar 变量读取函数
+ * @param primary 主风阀变量键名
+ * @param fallback 备用风阀变量键名
+ * @param defaultVal 默认开度值
+ */
 function readDamper(
   readVar: (key: string) => number,
   primary: string,
@@ -170,6 +197,11 @@ function readDamper(
   return fallback !== '' ? readNorm(readVar, fallback) : defaultVal
 }
 
+/**
+ * 计算速度与风阀开度组合后的有效支路增益。
+ * @param speed 归一化风机速度
+ * @param damper 归一化风阀开度
+ */
 function gateGain(speed: number, damper: number): number {
   return speed > 0.02 && damper > 0.02 ? speed * damper : 0
 }
@@ -202,6 +234,10 @@ export class AirflowLayer {
   private supplyPhase = 0
   private returnPhase = 0
 
+  /**
+   * 根据气流图层配置初始化流线、粒子与方向箭头。
+   * @param spec 气流图层配置规范
+   */
   constructor(private readonly spec: AirflowLayerSpec) {
     this.group.name = `effect-layer-${spec.key}`
     this.intakeCol = new THREE.Color(spec.intakeColor)
@@ -216,6 +252,10 @@ export class AirflowLayer {
     for (const seg of spec.chevrons) this.addChevronSegment(seg)
   }
 
+  /**
+   * 添加单条气流丝带及其路径曲线。
+   * @param line 流线配置
+   */
   private addStreamline(line: AirflowStreamlineSpec): void {
     const curve = toCurve(line.points)
     this.curves.push(curve)
@@ -257,6 +297,7 @@ export class AirflowLayer {
     })
   }
 
+  /** 初始化气流粒子群及其初始轨迹。 */
   private buildParticles(): void {
     const count = this.spec.particleCount
     const pos = new Float32Array(count * 3)
@@ -301,6 +342,10 @@ export class AirflowLayer {
     this.colors = col
   }
 
+  /**
+   * 为指定路径段创建流动方向箭头。
+   * @param seg 方向箭头分段配置
+   */
   private addChevronSegment(seg: AirflowChevronSegmentSpec): void {
     const curve = toCurve(seg.points)
     for (let i = 0; i < seg.count; i++) {
@@ -328,6 +373,13 @@ export class AirflowLayer {
     }
   }
 
+  /**
+   * 计算当前帧的风机速度、支路增益与冷热强度。
+   * @param deltaS 帧间隔秒数
+   * @param readVar 变量读取函数
+   * @param worldScale 世界缩放系数
+   * @param motionScale 动效速率系数
+   */
   private computeFrameState(
     deltaS: number,
     readVar: (key: string) => number,
@@ -369,7 +421,13 @@ export class AirflowLayer {
     }
   }
 
-  /** 每帧根据双风机频率、冷热阀与风阀支路开度推进气流。 */
+  /**
+   * 按当前帧参数推进气流动画状态。
+   * @param deltaS 帧间隔秒数
+   * @param readVar 变量读取函数
+   * @param worldScale 世界缩放系数
+   * @param motionScale 动效速率系数
+   */
   update(
     deltaS: number,
     readVar: (key: string) => number,
@@ -387,6 +445,11 @@ export class AirflowLayer {
     this.updateChevrons(st)
   }
 
+  /**
+   * 获取指定支路在当前帧的流动增益。
+   * @param branch 支路类型
+   * @param st 当前帧状态
+   */
   private branchGain(
     branch: AirflowStreamlineSpec['branch'],
     st: AirflowFrameState,
@@ -396,6 +459,10 @@ export class AirflowLayer {
     return st.mainGain
   }
 
+  /**
+   * 更新所有气流丝带的显隐、速度与变色状态。
+   * @param st 当前帧状态
+   */
   private updateRibbons(st: AirflowFrameState): void {
     for (const r of this.ribbons) {
       const gain = this.branchGain(r.branch, st)
@@ -412,6 +479,10 @@ export class AirflowLayer {
     }
   }
 
+  /**
+   * 批量更新所有气流粒子的位置、颜色与可见性。
+   * @param st 当前帧状态
+   */
   private updateParticles(st: AirflowFrameState): void {
     const pos = this.positions
     const col = this.colors
@@ -432,6 +503,13 @@ export class AirflowLayer {
     if (colAttr instanceof THREE.BufferAttribute) colAttr.needsUpdate = true
   }
 
+  /**
+   * 推进单个粒子的轨迹位置与旋涡偏移。
+   * @param index 粒子索引
+   * @param pos 粒子位置数组
+   * @param col 粒子颜色数组
+   * @param st 当前帧状态
+   */
   private stepParticle(
     index: number,
     pos: Float32Array,
@@ -476,6 +554,13 @@ export class AirflowLayer {
     col[o + 2] = this.tmpCol.b
   }
 
+  /**
+   * 根据水平位置与冷热强度计算气流颜色。
+   * @param x 局部 X 坐标
+   * @param cool 制冷强度
+   * @param heat 制热强度
+   * @param out 输出颜色对象
+   */
   private colorAtX(
     x: number,
     cool: number,
@@ -498,6 +583,11 @@ export class AirflowLayer {
     if (cool <= 0.01 && heat <= 0.01) out.lerp(this.neutralCol, coolPass * 0.85)
   }
 
+  /**
+   * 获取指定方向箭头支路的增益与当前相位。
+   * @param branch 支路类型
+   * @param st 当前帧状态
+   */
   private chevronState(
     branch: AirflowChevronSegmentSpec['branch'],
     st: AirflowFrameState,
@@ -515,6 +605,10 @@ export class AirflowLayer {
     return { gain: st.mainGain, phase: this.supplyPhase }
   }
 
+  /**
+   * 更新所有流动方向箭头的位置、朝向与透明度。
+   * @param st 当前帧状态
+   */
   private updateChevrons(st: AirflowFrameState): void {
     for (const c of this.chevrons) {
       const { gain, phase } = this.chevronState(c.branch, st)
@@ -536,6 +630,7 @@ export class AirflowLayer {
     }
   }
 
+  /** 销毁图层资源并从父节点移除。 */
   dispose(): void {
     this.group.removeFromParent()
     for (const r of this.ribbons) {

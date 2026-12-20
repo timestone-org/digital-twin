@@ -7,7 +7,7 @@ import sys
 from collector_server.apps.collect.drivers.base import DriverConnection
 from collector_server.apps.collect.drivers.opcua.driver import OpcuaDriver
 
-# 独立进程避免协议库标准地址空间初始化受父进程分支覆盖追踪影响。
+# 供独立服务端子进程执行的万节点地址空间夹具脚本
 SERVER_SOURCE = """
 import asyncio
 import signal
@@ -63,13 +63,16 @@ asyncio.run(main())
 async def test_real_ten_thousand_node_folder_is_complete_and_bounded(
     unused_tcp_port: int,
 ) -> None:
+    """验证浏览万级节点目录时分页大小受控且结果完整无遗漏。
+
+    Args: unused_tcp_port。
+    """
     endpoint = f"opc.tcp://127.0.0.1:{unused_tcp_port}/browse-test"
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-c",
         SERVER_SOURCE,
         endpoint,
-        # ⚠ 第三方服务器夹具不继承覆盖追踪；真实驱动仍在父进程收集分支覆盖。
         env={
             name: value
             for name, value in os.environ.items()

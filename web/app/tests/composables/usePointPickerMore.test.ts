@@ -6,6 +6,11 @@ import * as searchApi from '@/api/collectSearch'
 import { BizError } from '@/api/client'
 import { usePointPicker } from '@/composables/usePointPicker'
 
+/**
+ * 构造语义搜索候选点位夹具。
+ * @param index 候选序号
+ * @param prefix 编码与名称前缀
+ */
 function candidate(index: number, prefix = '温度'): PointMatchOut {
   return {
     id: `${prefix}-${index}`,
@@ -23,6 +28,11 @@ function candidate(index: number, prefix = '温度'): PointMatchOut {
   }
 }
 
+/**
+ * 构造包含指定数量候选的语义搜索响应夹具。
+ * @param count 候选数量
+ * @param prefix 编码与名称前缀
+ */
 function matches(count: number, prefix = '温度'): PointMatchesOut {
   return {
     items: Array.from({ length: count }, (_, index) =>
@@ -33,8 +43,11 @@ function matches(count: number, prefix = '温度'): PointMatchesOut {
   }
 }
 
+/** 创建可外部手动兑现或拒绝的延迟 Promise 控制器。 */
 function deferred<TResult>() {
+  /** 兑现当前延迟 Promise。 */
   let resolve: (value: TResult) => void = () => undefined
+  /** 拒绝当前延迟 Promise。 */
   let reject: (reason: unknown) => void = () => undefined
   const promise = new Promise<TResult>((done, fail) => {
     resolve = done
@@ -43,6 +56,7 @@ function deferred<TResult>() {
   return { promise, resolve, reject }
 }
 
+/** 创建并预置查询条件的语义搜索点位选择器。 */
 function picker() {
   const result = usePointPicker(true)
   result.keyword.value = '  温度  '
@@ -54,7 +68,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 点位智能搜索加载更多行为测试。 */
 describe('智能搜索显示更多', () => {
+  /** 验证首批返回二十个候选且加载更多扩展到四十个而不伪造总数。 */
   it('首批显示二十个候选，显示更多扩展为四十个且不伪造总数', async () => {
     const search = vi
       .spyOn(searchApi, 'searchCollectPoints')
@@ -76,6 +92,7 @@ describe('智能搜索显示更多', () => {
     expect(state.total.value).toBe(0)
   })
 
+  /** 验证候选数不足首批上限时不再发起加载更多请求。 */
   it.each([0, 1, 19])('仅返回 %i 个候选时不再请求更多', async (count) => {
     const search = vi
       .spyOn(searchApi, 'searchCollectPoints')
@@ -91,6 +108,7 @@ describe('智能搜索显示更多', () => {
     expect(search).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证候选数达到上限一百条时标记上限并停止后续请求。 */
   it('达到一百个候选时标记上限并停止扩展请求', async () => {
     const search = vi
       .spyOn(searchApi, 'searchCollectPoints')
@@ -114,6 +132,7 @@ describe('智能搜索显示更多', () => {
     expect(state.isSearchLimitReached.value).toBe(true)
   })
 
+  /** 验证返回数量少于请求量时停止继续扩展并保留服务端说明信息。 */
   it('扩展结果少于请求数量时停止扩展并保留服务端降级说明', async () => {
     vi.spyOn(searchApi, 'searchCollectPoints')
       .mockResolvedValueOnce(matches(20))
@@ -136,6 +155,7 @@ describe('智能搜索显示更多', () => {
     expect(state.matches.value?.note).toBe('有3个点位正在等待语义索引')
   })
 
+  /** 验证编辑未提交的筛选条件时加载更多仍沿用最近成功的查询参数。 */
   it('输入尚未提交时显示更多仍扩展最近成功的描述与数据源', async () => {
     const search = vi
       .spyOn(searchApi, 'searchCollectPoints')
@@ -157,6 +177,7 @@ describe('智能搜索显示更多', () => {
     expect(state.matches.value?.items).toHaveLength(20)
   })
 
+  /** 验证重新提交查询条件或切换搜索模式时会重置候选批次。 */
   it.each(['描述', '数据源', '搜索模式'])(
     '提交新的%s搜索时重置候选批次',
     async (change) => {
@@ -197,6 +218,7 @@ describe('智能搜索显示更多', () => {
     },
   )
 
+  /** 验证加载更多失败时保留已有候选并在同规模重试成功后清除错误。 */
   it('显示更多失败时保留原候选，同样数量重试成功后清除错误', async () => {
     const search = vi
       .spyOn(searchApi, 'searchCollectPoints')
@@ -219,6 +241,7 @@ describe('智能搜索显示更多', () => {
     expect(state.error.value).toBeNull()
   })
 
+  /** 验证加载更多进行中重复调用不会发出额外请求且保留既有候选。 */
   it('显示更多在途时保留候选，重复操作不额外发起请求', async () => {
     const pending = deferred<PointMatchesOut>()
     const search = vi
@@ -240,6 +263,7 @@ describe('智能搜索显示更多', () => {
     expect(state.matches.value?.items).toHaveLength(40)
   })
 
+  /** 验证发起新搜索会中止在途加载更多请求且晚到响应不覆盖新结果。 */
   it('新的搜索中止旧扩展请求，旧响应晚到也不覆盖新候选', async () => {
     const pending = deferred<PointMatchesOut>()
     const search = vi
@@ -264,6 +288,7 @@ describe('智能搜索显示更多', () => {
     expect(state.loading.value).toBe(false)
   })
 
+  /** 验证销毁选择器会中止在途加载更多请求且后续完成不写回状态。 */
   it.each(['成功', '失败'])(
     '关闭后中止显示更多，后续%s不再写回状态',
     async (outcome) => {

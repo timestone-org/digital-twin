@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 西门子 S7 点位寻址可视化构造器：支持按存储区/DB 号/字节与位偏移/
- * PLC 类型联动生成规范寻址串，也支持直接粘贴西门子经典写法（如 DB10.DBD8）自动识别。
- */
+/** @fileoverview 西门子 S7 点位寻址可视化构造器，支持按参数生成及经典记法识别转换。 */
 import { computed, ref, watch } from 'vue'
 import {
   DtButton,
@@ -42,6 +39,10 @@ const classicCandidate = computed(() =>
   checked.value.error !== null ? parseClassicS7Notation(address.value) : null,
 )
 
+/**
+ * 将合法规范寻址串同步回各表单控件。
+ * @param raw 原始寻址串
+ */
 function syncBuilderFromAddress(raw: string): void {
   const result = checkS7Address(raw)
   if (result.parsed === null) return
@@ -64,6 +65,7 @@ watch(
   { immediate: true },
 )
 
+/** 根据当前控件配置生成并写回规范寻址串。 */
 function pushToAddress(): void {
   if (isSyncingFromText.value) return
   classicHint.value = null
@@ -101,10 +103,12 @@ const kindValue = computed<string>({
   },
 })
 
+/** 数值配置变更后重新生成寻址串。 */
 function onNumberChanged(): void {
   pushToAddress()
 }
 
+/** 将识别出的经典记法转换为规范寻址串并回填控件。 */
 function applyClassicNotation(): void {
   const parsed = classicCandidate.value
   if (parsed === null) return

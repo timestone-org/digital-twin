@@ -1,9 +1,4 @@
-"""发布判定的用例：跑一遍真图 → 发布 → 拿发布件真预测一次。
-
-⚠ 这一组的立论是「跑通了」不等于「上线能用」。整条链路里唯一能证明发布件真
-的可用的动作，是**拿它算一个数出来并与手算核对**——只编译、只看 servable 标志
-都证明不了（docs/MODELING_PLATFORM_DESIGN.md 缺陷 A）。
-"""
+"""验证建模流水线发布判定、入口契约、模型签名及预测可用性。"""
 
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -39,23 +34,24 @@ from unit.modeling_fakes import (
     node,
 )
 
-# 拿去预测的那一行，与它手算出来的答案
-SAMPLE_TEMPERATURE = 25.0
-SAMPLE_LOAD = 430.0
+# 预测验证样本输入与手算预期输出。
+SAMPLE_TEMPERATURE = 25.0  # 预测样本温度输入值。
+SAMPLE_LOAD = 430.0  # 预测样本负荷输入值。
+# 预测样本按线性参数计算的预期输出。
 EXPECTED = (
     SLOPE_TEMP * SAMPLE_TEMPERATURE + SLOPE_LOAD * SAMPLE_LOAD + INTERCEPT
 )
 
 
 async def _run() -> tuple[PipelineGraph, dict[str, NodeRecord]]:
-    """跑一遍**带标准化**的最小闭环，回图与逐节点记录。"""
+    """执行带标准化的最小线性流水线并返回图结构与节点记录。"""
     graph = linear_graph()
     execution = execution_of(DirectRunner(), frames={"s": linear_frame(120)})
     return graph, _records_of(await execute_graph(graph, execution=execution))
 
 
 def _records_of(outcome: RunOutcome) -> dict[str, NodeRecord]:
-    """把一次运行的逐节点结果摆成发布侧读到的那个形状。
+    """将运行结果中的逐节点产出转换为发布校验记录映射。
 
     Args: outcome。
     """
@@ -68,11 +64,7 @@ def _records_of(outcome: RunOutcome) -> dict[str, NodeRecord]:
 
 
 async def test_a_standardized_pipeline_publishes_and_really_predicts() -> None:
-    """带标准化的流水线发布出来的件，算出来的数与手算一致。
-
-    ⚠ 这一条是修复前必红的那一条：拟合参数没落库时，标准化会在推理期拿单行
-    重新拟合、当场除零，`predict` 抛「只有一个取值」。
-    """
+    """验证带标准化的流水线发布后能按预期值完成预测。"""
     graph, records = await _run()
     verdict = inspect_run(graph, records)
     assert verdict.is_servable is True, verdict.reason
@@ -83,17 +75,14 @@ async def test_a_standardized_pipeline_publishes_and_really_predicts() -> None:
 
 
 async def test_the_scales_learned_in_training_are_the_ones_shipped() -> None:
-    """发布件里标准化那一步的尺度，就是训练时学到的那一份。"""
+    """验证发布产物中标准化步骤携带训练阶段学到的参数。"""
     graph, records = await _run()
     shipped = _step_of(inspect_run(graph, records).serving, "standardize")
     assert shipped["fitted"] == records["z"].fitted
 
 
 async def test_a_step_without_its_parameters_is_refused() -> None:
-    """该带参数的一步空着就不许上线，且原因里指名是哪一步。
-
-    ⚠ 空参数不报错，它让那一步在推理时拿单行重算——必须在发布这一刻拦下。
-    """
+    """验证缺少拟合参数的步骤会被拒绝发布并指明步骤名。"""
     graph, records = await _run()
     records["z"] = replace(records["z"], fitted={})
     verdict = inspect_run(graph, records)
@@ -102,7 +91,7 @@ async def test_a_step_without_its_parameters_is_refused() -> None:
 
 
 async def test_a_run_from_before_the_columns_existed_is_refused() -> None:
-    """历史运行没有拟合参数那一列，读不到就拒绝发布而不是当成空的照发。"""
+    """验证缺少拟合参数记录的历史运行会被拒绝发布。"""
     graph, records = await _run()
     records = {
         node_id: replace(record, fitted=None)
@@ -114,11 +103,7 @@ async def test_a_run_from_before_the_columns_existed_is_refused() -> None:
 
 
 async def test_the_entry_contract_is_what_the_caller_must_supply() -> None:
-    """入口契约是取数挑的那几列**去掉目标列**，且保持挑选顺序。
-
-    ⚠ 顺序是契约的一部分：绑定按位置把形参映射到特征上，重排会让存量绑定静默
-    错位（docs/MODELING_PLATFORM_DESIGN.md D5）。
-    """
+    """验证入口契约仅包含特征列且保持选择顺序。"""
     graph, records = await _run()
     entry = inspect_run(graph, records).serving["entry_columns"]
     assert [item["key"] for item in entry] == ["温度", "负荷"]
@@ -126,7 +111,7 @@ async def test_the_entry_contract_is_what_the_caller_must_supply() -> None:
 
 
 async def test_each_step_declares_the_columns_it_will_really_see() -> None:
-    """逐步的期望列是从入口正推出来的，不再是所有步骤同一份特征列。"""
+    """验证各步骤声明的期望输入列与链路实际输入一致。"""
     graph, records = await _run()
     steps = inspect_run(graph, records).serving["steps"]
     for step in steps:
@@ -135,11 +120,7 @@ async def test_each_step_declares_the_columns_it_will_really_see() -> None:
 
 
 async def test_a_version_published_before_the_upgrade_still_predicts() -> None:
-    """头一版可服务表示照旧加载、照旧算出同一个数。
-
-    ⚠ 模型版本不可变：历史版本必须按它当初的口径继续算。这条路一改，从某天起
-    某几列的历史值与新值口径不同，而没有任何一处会报错。
-    """
+    """验证旧版可服务格式发布件仍能正常加载并输出一致预测值。"""
     graph, records = await _run()
     serving = inspect_run(graph, records).serving
     legacy = {
@@ -153,7 +134,7 @@ async def test_a_version_published_before_the_upgrade_still_predicts() -> None:
 
 
 async def test_the_signature_says_what_to_feed_the_model() -> None:
-    """模型签名逐列给出标签、单位、类型与训练区间，输出那一格说清算的是什么。"""
+    """验证模型签名准确描述输入列元数据、训练统计及输出信息。"""
     graph, records = await _run()
     signature = inspect_run(graph, records).signature
     assert [item["key"] for item in signature["inputs"]] == ["温度", "负荷"]
@@ -170,6 +151,7 @@ async def test_the_signature_says_what_to_feed_the_model() -> None:
 
 
 async def test_the_signature_freezes_the_actual_entry_data_period() -> None:
+    """验证模型签名冻结入口节点实际提供的数据周期。"""
     graph, records = await _run()
     period = {
         "kind": "fixed",
@@ -190,6 +172,7 @@ async def test_the_signature_freezes_the_actual_entry_data_period() -> None:
 
 
 async def test_a_run_without_period_metadata_has_unknown_data_period() -> None:
+    """验证缺少周期元数据的运行在签名中记录未知数据周期。"""
     graph, records = await _run()
     assert inspect_run(graph, records).signature["data_period"] is None
 
@@ -198,6 +181,10 @@ async def test_a_run_without_period_metadata_has_unknown_data_period() -> None:
 def test_an_entry_without_an_upstream_has_unknown_data_period(
     served: list[str],
 ) -> None:
+    """验证无上游节点的入口契约返回未知数据周期。
+
+    Args: served。
+    """
     graph = PipelineGraph(nodes=[], edges=[])
     assert entry_data_period(graph, {}, served) is None
 
@@ -205,7 +192,7 @@ def test_an_entry_without_an_upstream_has_unknown_data_period(
 async def test_a_filled_column_is_optional_and_says_what_it_falls_back_to() -> (
     None
 ):
-    """推理链头一步就把空值填上的列，调用方可以不给，并给出会填成什么。"""
+    """验证首步即填充空值的列在签名中标记为可选并给出回填值。"""
     graph, records = await _run()
     inputs = inspect_run(graph, records).signature["inputs"]
     fills = records["f"].fitted or {}
@@ -215,11 +202,7 @@ async def test_a_filled_column_is_optional_and_says_what_it_falls_back_to() -> (
 
 
 async def test_a_fill_behind_a_scaler_does_not_make_a_column_optional() -> None:
-    """填充排在标准化后面时那一列仍然必填。
-
-    ⚠ 这条不能省：那时候这一列在被填之前就已经被读过了，不给它照样算错——
-    而界面上会写着「可缺省」（docs/MODELING_PLATFORM_DESIGN.md D7）。
-    """
+    """验证填充位于标准化之后的列在签名中仍保持必填。"""
     graph, records = await _run()
     verdict = inspect_run(graph, records)
     swapped = list(reversed(verdict.serving["steps"][:2]))
@@ -242,7 +225,7 @@ async def test_a_fill_behind_a_scaler_does_not_make_a_column_optional() -> None:
 
 
 def test_an_unreadable_serving_format_is_refused() -> None:
-    """认不出的版本号当场抛，不猜、不回退到某一版。"""
+    """验证无法识别的可服务格式版本会抛出算子异常。"""
     with pytest.raises(OperatorError):
         compile_model(
             {"format_version": "9.9", "entry_columns": [], "steps": []}
@@ -250,7 +233,7 @@ def test_an_unreadable_serving_format_is_refused() -> None:
 
 
 async def _with_time_feature() -> tuple[PipelineGraph, dict[str, NodeRecord]]:
-    """在取数与填缺失之间插一个时间特征，跑一遍。"""
+    """执行包含时间特征派生步骤的流水线并返回图结构与节点记录。"""
     graph = linear_graph()
     graph.nodes.insert(1, node("t", "time_feature", parts=["hour"]))
     graph.edges = [item for item in graph.edges if item.id != "e1"]
@@ -261,11 +244,7 @@ async def _with_time_feature() -> tuple[PipelineGraph, dict[str, NodeRecord]]:
 
 
 async def test_derived_columns_stay_out_of_the_entry_contract() -> None:
-    """管线自己造的列不进入口契约，调用方只给原始那两列。
-
-    ⚠ 这是第二期那套地基的验收：把 `ts_hour` 列进契约，第三方就会被要求提供
-    一列管线自己会造的东西（docs/MODELING_PLATFORM_DESIGN.md D4）。
-    """
+    """验证流水线派生的特征列不会出现在入口契约中。"""
     graph, records = await _with_time_feature()
     verdict = inspect_run(graph, records)
     assert verdict.is_servable is True, verdict.reason
@@ -275,7 +254,7 @@ async def test_derived_columns_stay_out_of_the_entry_contract() -> None:
 
 
 async def test_each_step_sees_the_columns_that_exist_by_then() -> None:
-    """逐步的期望列跟着链路长出来，不再是所有步骤同一份。"""
+    """验证派生列生成后下游步骤的期望输入列随之扩展。"""
     graph, records = await _with_time_feature()
     steps = inspect_run(graph, records).serving["steps"]
     assert steps[0]["operator"] == "time_feature"
@@ -284,7 +263,7 @@ async def test_each_step_sees_the_columns_that_exist_by_then() -> None:
 
 
 async def test_the_signature_lists_the_derived_column_apart() -> None:
-    """签名把派生列单列一栏，并标出要一个时刻。"""
+    """验证模型签名单独列出派生列并声明需要时间戳。"""
     graph, records = await _with_time_feature()
     signature = inspect_run(graph, records).signature
     assert [item["key"] for item in signature["inputs"]] == ["温度", "负荷"]
@@ -293,10 +272,7 @@ async def test_the_signature_lists_the_derived_column_apart() -> None:
 
 
 async def test_such_a_model_refuses_to_predict_without_a_moment() -> None:
-    """带时间特征的模型没给时刻时当场说清楚。
-
-    ⚠ 拿「现在」顶替会让同一行在不同时候算出不同的数。
-    """
+    """验证需要时间戳的模型在未提供时刻时拒绝预测并报错。"""
     graph, records = await _with_time_feature()
     compiled = compile_model(inspect_run(graph, records).serving)
     assert compiled.requires_timestamp is True
@@ -305,7 +281,7 @@ async def test_such_a_model_refuses_to_predict_without_a_moment() -> None:
 
 
 async def test_with_a_moment_it_predicts_a_number() -> None:
-    """给了时刻就算得出数。"""
+    """验证需要时间戳的模型在提供时刻后可返回预测值。"""
     graph, records = await _with_time_feature()
     compiled = compile_model(inspect_run(graph, records).serving)
     got = compiled.predict(
@@ -316,7 +292,7 @@ async def test_with_a_moment_it_predicts_a_number() -> None:
 
 
 def _step_of(serving: dict[str, Any], operator: str) -> dict[str, Any]:
-    """发布件里某个算子那一步。
+    """从发布产物中提取指定算子对应的步骤配置。
 
     Args: serving, operator。
     """

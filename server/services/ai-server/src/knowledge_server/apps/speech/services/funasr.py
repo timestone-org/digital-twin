@@ -1,9 +1,4 @@
-"""到 FunASR 的那条腿：握手、init、送 PCM、收口、把回帧拼成整段转写。
-
-协议的三条硬事实（子协议 `binary` / 先发 init JSON / 收口前补足够长的尾部
-静音）见 ADR-0038。每一次 recv 都带超时；出错一律翻成 `AsrUnavailable`，
-**不重试**。
-"""
+"""提供 FunASR 语音识别上游连接、消息编解码与转写拼接能力。设计见 ADR-0038。"""
 
 import asyncio
 import json
@@ -25,28 +20,21 @@ from llmcore.funasr import funasr_connection
 
 _logger = get_logger("knowledge.speech.funasr")
 
-# 识别模式：在线增量 + 离线整句修正
-MODE_2PASS = "2pass"
-# 音频形状：16 kHz 单声道 int16 小端
-SAMPLE_RATE = 16_000
-BYTES_PER_SAMPLE = 2
-# 一帧 60 ms
-FRAME_BYTES = SAMPLE_RATE * BYTES_PER_SAMPLE * 60 // 1000
-# 收口前补的尾部静音缺省时长。⚠ FunASR 靠 VAD 判「说完了」，静音不够长它判
-# 不出来、不给终稿，连最后一个字都丢；本部署实测 1.5 s 不够、3 s 够
-TAIL_SILENCE_S = 3.0
-# 往 FunASR 发一帧最多等多久。⚠ 对端假死时发送会挂在背压上，这条腿收不了口
-SEND_TIMEOUT_S = 5.0
-# 回帧 `mode` 的两种尾巴：`2pass-online` 是增量、`2pass-offline` 是整句
-OFFLINE_SUFFIX = "offline"
+MODE_2PASS = "2pass"  # 双阶段识别模式
+SAMPLE_RATE = 16_000  # 音频采样率 Hz
+BYTES_PER_SAMPLE = 2  # 单采样字节数
+FRAME_BYTES = SAMPLE_RATE * BYTES_PER_SAMPLE * 60 // 1000  # 单帧音频字节数
+TAIL_SILENCE_S = 3.0  # 默认尾部静音时长秒数
+SEND_TIMEOUT_S = 5.0  # 单次发送超时秒数
+OFFLINE_SUFFIX = "offline"  # 离线整句模式后缀
 
-ASR_UNREACHABLE = "这套部署的语音识别此刻不可用"
-ASR_DROPPED = "语音识别服务中途断开了"
+ASR_UNREACHABLE = "这套部署的语音识别此刻不可用"  # 识别服务不可达提示
+ASR_DROPPED = "语音识别服务中途断开了"  # 识别连接中断提示
 
 
 @dataclass(frozen=True)
 class FunAsrConfig:
-    """连 FunASR 要的几样。"""
+    """FunASR 语音识别连接配置。"""
 
     url: str
     hotwords: str = ""
@@ -57,7 +45,7 @@ class FunAsrConfig:
 
 @dataclass(frozen=True)
 class AsrFrame:
-    """FunASR 回的一帧。"""
+    """FunASR 返回的单帧识别结果。"""
 
     mode: str
     text: str
@@ -66,22 +54,14 @@ class AsrFrame:
 
 @dataclass
 class Stitcher:
-    """把在线增量与离线整句拼成整段：已定稿各句 + 当前句的在线增量。
-
-    ⚠ 在线帧的 `text` 是**新增的一截**，要拼接；离线帧是**整句**，替换掉
-    这一句攒下的全部在线增量。两种帧同一个字段名，认错的表现是字重复出现
-    或整句丢失。
-    """
+    """将流式增量结果与离线整句结果合成为完整转写文本。"""
 
     committed: list[str] = field(default_factory=list[str])
     pending: str = ""
-    # 已经告诉服务端说完了。⚠ 之后到的第一帧离线整句就是终稿，不看它自报的
-    # `is_final`：FunASR 的 python 服务端把那一格填成 `is_speaking`，收口之后
-    # 回的整句反而带着 false——只认那一格的表现是明明拿到了终稿还要干等超时
     is_ending: bool = False
 
     def absorb(self, frame: AsrFrame) -> Transcript:
-        """吃进一帧，给出此刻的整段。
+        """合入一帧识别结果并返回当前完整转写。
 
         Args: frame。
         """
@@ -96,17 +76,17 @@ class Stitcher:
         return Transcript(stage=stage, text=self.text())
 
     def text(self) -> str:
+        """返回当前累计的完整转写文本。"""
         return "".join(self.committed) + self.pending
 
 
 def init_message(config: FunAsrConfig, wav_name: str) -> dict[str, object]:
-    """连上之后要先发的那条 JSON。
+    """构建语音识别会话初始化消息。
 
     Args: config, wav_name。
     """
     return {
         "mode": MODE_2PASS,
-        # 在线一档每次看多少块、多少块回一次：FunASR 的缺省，单位是它自己的块
         "chunk_size": [5, 10, 5],
         "chunk_interval": 10,
         "wav_name": wav_name,
@@ -119,7 +99,7 @@ def init_message(config: FunAsrConfig, wav_name: str) -> dict[str, object]:
 
 
 def silence_bytes(seconds: float) -> bytes:
-    """给定时长的零值 PCM。
+    """生成指定时长的静音音频字节序列。
 
     Args: seconds。
     """
@@ -127,7 +107,7 @@ def silence_bytes(seconds: float) -> bytes:
 
 
 def parse_frame(raw: str | bytes) -> AsrFrame | None:
-    """解 FunASR 的一帧；形状不对给 None。
+    """解析语音识别服务返回的原始帧数据。
 
     Args: raw。
     """
@@ -148,7 +128,7 @@ def parse_frame(raw: str | bytes) -> AsrFrame | None:
 
 
 async def open_leg(config: FunAsrConfig, *, wav_name: str) -> "FunAsrLeg":
-    """连上 FunASR 并发 init。连不上、握手被拒、超时都翻成 `AsrUnavailable`。
+    """建立语音识别上游连接并完成会话初始化。
 
     Args: config, wav_name。
     """
@@ -182,7 +162,7 @@ async def open_leg(config: FunAsrConfig, *, wav_name: str) -> "FunAsrLeg":
 
 
 class FunAsrLeg:
-    """一条已经握手、发过 init 的 FunASR 连接。"""
+    """已初始化的 FunASR 语音识别上游连接。"""
 
     def __init__(
         self,
@@ -190,29 +170,30 @@ class FunAsrLeg:
         *,
         tail_silence_s: float = TAIL_SILENCE_S,
     ) -> None:
+        """初始化语音识别上游连接实例。
+
+        Args: connection, tail_silence_s。
+        """
         self._connection = connection
         self._tail = silence_bytes(tail_silence_s)
         self._stitcher = Stitcher()
 
     async def send_audio(self, pcm: bytes) -> None:
-        """转发一帧 PCM。
+        """发送一帧音频数据至识别服务。
 
         Args: pcm。
         """
         await self._send(pcm)
 
     async def send_text(self, text: str) -> None:
-        """发一帧文本（init 与收口用）。
+        """发送一帧控制文本消息至识别服务。
 
         Args: text。
         """
         await self._send(text)
 
     async def finish(self) -> None:
-        """补尾部静音、告诉服务端说完了。
-
-        静音按 60 ms 一帧送、帧间不等：与真实音频同形，而 3 s 也只有 50 帧。
-        """
+        """补发尾部静音并通知识别服务输入结束。"""
         self._stitcher.is_ending = True
         tail = self._tail
         for offset in range(0, len(tail), FRAME_BYTES):
@@ -220,7 +201,7 @@ class FunAsrLeg:
         await self._send(json.dumps({"is_speaking": False}))
 
     async def next_transcript(self, *, timeout_s: float) -> Transcript | None:
-        """等下一帧并拼进整段；`timeout_s` 内没来就给 None。
+        """在超时时间内等待并返回下一段转写结果。
 
         Args: timeout_s。
         """
@@ -231,18 +212,19 @@ class FunAsrLeg:
             return None
 
     def transcript(self) -> str:
-        """到目前为止的整段。"""
+        """返回当前累计的完整转写文本。"""
         return self._stitcher.text()
 
     async def aclose(self) -> None:
+        """关闭底层语音识别连接。"""
         try:
             await self._connection.close()
         except BaseException:
-            # ⚠ 取消会打断关闭握手，须同步终止 transport 释放 socket。
             self._connection.transport.abort()
             raise
 
     async def _next(self) -> Transcript:
+        """持续接收并解析下一条有效转写结果。"""
         while True:
             try:
                 raw = await self._connection.recv()
@@ -255,6 +237,10 @@ class FunAsrLeg:
             return self._stitcher.absorb(frame)
 
     async def _send(self, payload: bytes | str) -> None:
+        """在超时控制下向识别服务发送数据帧。
+
+        Args: payload。
+        """
         try:
             async with asyncio.timeout(SEND_TIMEOUT_S):
                 await self._connection.send(payload)

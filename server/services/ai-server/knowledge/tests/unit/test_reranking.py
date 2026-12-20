@@ -1,9 +1,4 @@
-"""重排那一层：缺席怎么说、失败落在哪一档、断路器让谁计数。
-
-守的是那条最容易写反的判断：**只有「下游此刻不行」让断路器计数**。
-密钥配错、方言配错都不该短路——断路器一开，真正的原因就被盖成
-「暂时不可用」，而那会让人去查网络。
-"""
+"""验证重排层的协议一致性、失败分类与断路器行为。"""
 
 from collections.abc import Sequence
 
@@ -23,11 +18,12 @@ from llmcore.rerank import RerankScore, UnknownRerankDialect
 
 
 class _Adapter:
-    """替掉 llmcore 那一路的假件：想抛什么就抛什么。"""
+    """可预置就绪状态与异常的重排适配器替身。"""
 
     def __init__(
         self, *, is_ready: bool = True, raises: Exception | None = None
     ) -> None:
+        """配置适配器替身状态。Args: is_ready, raises。"""
         self.id = "remote-rerank"
         self.is_ready = is_ready
         self.model = "rerank-1" if is_ready else None
@@ -37,6 +33,7 @@ class _Adapter:
     async def rerank(
         self, query: str, documents: Sequence[str], *, top_n: int
     ) -> list[RerankScore]:
+        """记录调用并返回预置结果或异常。Args: query, documents, top_n。"""
         self.asked.append((query, list(documents), top_n))
         if self.raises is not None:
             raise self.raises
@@ -47,12 +44,14 @@ class _Adapter:
 
 
 def _breaker() -> CircuitBreaker:
+    """创建测试用断路器。"""
     return CircuitBreaker(
         name="test:rerank", failure_threshold=2, reset_after_s=60.0
     )
 
 
 def _made(adapter: _Adapter, breaker: CircuitBreaker) -> Reranker:
+    """基于适配器与断路器构建重排器。Args: adapter, breaker。"""
     return build_reranker(
         adapter,  # pyright: ignore[reportArgumentType]
         breaker,
@@ -60,6 +59,7 @@ def _made(adapter: _Adapter, breaker: CircuitBreaker) -> Reranker:
 
 
 def test_both_implementations_satisfy_the_protocol() -> None:
+    """验证空重排器与远端重排器均符合协议。"""
     assert isinstance(NullReranker(), Reranker)
     assert isinstance(_made(_Adapter(), _breaker()), Reranker)
 
@@ -67,12 +67,13 @@ def test_both_implementations_satisfy_the_protocol() -> None:
 async def test_the_null_lane_refuses_by_name_instead_of_returning_nothing() -> (
     None
 ):
-    """⚠ 回空表的话，调用方会把「没接重排」读成「一条都不相关」。"""
+    """验证空重排器显式抛出失败而非返回空结果。"""
     with pytest.raises(RerankFailed):
         await NullReranker().rerank("问", ["甲"], top_n=1)
 
 
 def test_readiness_and_the_model_name_come_from_the_adapter() -> None:
+    """验证重排器标识、就绪态与模型名来自适配器。"""
     assert _made(_Adapter(), _breaker()).id == "remote-rerank"
     absent = _made(_Adapter(is_ready=False), _breaker())
     assert absent.can_rerank is False
@@ -83,6 +84,7 @@ def test_readiness_and_the_model_name_come_from_the_adapter() -> None:
 
 
 async def test_a_successful_call_passes_the_batch_through() -> None:
+    """验证成功调用透传候选批次并返回重排结果。"""
     adapter = _Adapter()
     made = await _made(adapter, _breaker()).rerank("问", ["甲", "乙"], top_n=2)
     assert [one.index for one in made] == [1, 0]
@@ -101,17 +103,17 @@ async def test_a_successful_call_passes_the_batch_through() -> None:
 async def test_our_own_mistakes_never_open_the_breaker(
     raised: Exception,
 ) -> None:
+    """验证配置或调用方错误不会打开断路器。Args: raised。"""
     breaker = _breaker()
     made = _made(_Adapter(raises=raised), breaker)
     for _ in range(3):
         with pytest.raises(RerankFailed):
             await made.rerank("问", ["甲"], top_n=1)
-    # ⚠ 短路了的话，下一次失败的原因会变成「暂时不可用」，
-    # 而真正的原因（配错了）就此看不见
     breaker.guard()
 
 
 async def test_downstream_trouble_opens_the_breaker() -> None:
+    """验证下游不可用达到阈值后打开断路器。"""
     breaker = _breaker()
     made = _made(_Adapter(raises=ModelUnavailable("端点未响应")), breaker)
     for _ in range(2):
@@ -122,8 +124,7 @@ async def test_downstream_trouble_opens_the_breaker() -> None:
 
 
 async def test_an_open_breaker_is_still_a_rerank_failure_not_a_crash() -> None:
-    """⚠ 短路了也只是「这次没排成」：让它抛穿的表现是用户拿到一句
-    「检索失败」，而资料明明查得到。"""
+    """验证断路器打开时仍以重排失败对外呈现。"""
     breaker = _breaker()
     made = _made(_Adapter(raises=ModelUnavailable("端点未响应")), breaker)
     for _ in range(2):
@@ -134,8 +135,7 @@ async def test_an_open_breaker_is_still_a_rerank_failure_not_a_crash() -> None:
 
 
 async def test_a_success_clears_the_failures_it_had_counted() -> None:
-    """⚠ 不清零的话，一次偶发抖动会跟着进程活一辈子，
-    最终在一个毫无关系的时刻把这一路短路掉。"""
+    """验证成功调用会清零先前累计的失败计数。"""
     breaker = _breaker()
     adapter = _Adapter(raises=ModelUnavailable("端点未响应"))
     made = RemoteReranker(
@@ -153,6 +153,7 @@ async def test_a_success_clears_the_failures_it_had_counted() -> None:
 
 
 def _half_open_breaker() -> CircuitBreaker:
+    """创建处于半开状态的测试用断路器。"""
     clock = FrozenClock()
     breaker = CircuitBreaker(
         name="test:rerank", failure_threshold=1, reset_after_s=60.0, clock=clock
@@ -163,8 +164,7 @@ def _half_open_breaker() -> CircuitBreaker:
 
 
 async def test_a_probe_rejected_as_our_fault_is_handed_back() -> None:
-    """⚠ 探测撞上「我们配错了」说明不了下游好坏：不交还的话，下一个调用在
-    一整个冷却期里都被当成「暂时不可用」挡掉。"""
+    """验证半开探测遭遇调用方错误时释放探测名额。"""
     adapter = _Adapter(raises=ModelRejected("密钥不对"))
     breaker = _half_open_breaker()
     assert breaker.state == "half_open"
@@ -176,6 +176,7 @@ async def test_a_probe_rejected_as_our_fault_is_handed_back() -> None:
 
 
 async def test_a_probe_that_crashes_is_handed_back() -> None:
+    """验证半开探测抛出未预期异常时释放探测名额。"""
     breaker = _half_open_breaker()
     made = _made(_Adapter(raises=RuntimeError("坏了")), breaker)
     with pytest.raises(RuntimeError):

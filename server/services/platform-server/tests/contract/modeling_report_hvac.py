@@ -1,4 +1,4 @@
-"""空调取数算子的报告契约样本。"""
+"""空调取数算子的报告契约测试夹具。"""
 
 from platform_server.apps.modeling.operators.frame import (
     Frame,
@@ -12,11 +12,11 @@ from platform_server.apps.modeling.operators.hvac_source import (
     HvacSourceContract,
 )
 
-ROOM_ID = "00000000-0000-0000-0000-000000000001"
+ROOM_ID = "00000000-0000-0000-0000-000000000001"  # 契约测试使用的固定房间标识
 
 
 def hvac_frames(source: Frame) -> dict[str, Frame]:
-    """为两种观测源提供同尺寸夹具。Args: source。"""
+    """为启停两类空调观测源生成输入帧。Args: source。"""
     return {
         kind: HvacFrame(
             columns=source.columns,
@@ -30,7 +30,7 @@ def hvac_frames(source: Frame) -> dict[str, Frame]:
 
 
 def full_events(source: Frame) -> HvacFrame:
-    """为事件源和训练筛选提供带审计列的输入。Args: source。"""
+    """构造包含审计列与目标列的空调事件输入帧。Args: source。"""
     facts = tuple(
         {
             "outcome": "usable",

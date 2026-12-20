@@ -35,14 +35,26 @@ const emit = defineEmits<{
 
 const customShellNode = ref('')
 
+/**
+ * 合并扩展配置增量并向外发出更新事件。
+ * @param patch 扩展配置增量
+ */
 function patchExtras(patch: Partial<DraftSchemeExtras>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 合并外壳透视配置增量并向外发出更新事件。
+ * @param patch 外壳透视配置增量
+ */
 function patchXray(patch: Partial<DraftXrayConfig>): void {
   patchExtras({ xray: { ...props.modelValue.xray, ...patch } })
 }
 
+/**
+ * 切换指定模型节点是否包含在外壳透视名单中。
+ * @param name 节点名称
+ */
 function toggleShellNode(name: string): void {
   const list = props.modelValue.xray.shellNodeNames
   const next = list.includes(name)
@@ -51,6 +63,7 @@ function toggleShellNode(name: string): void {
   patchXray({ shellNodeNames: next })
 }
 
+/** 将输入的新自定义外壳节点名加入透视名单。 */
 function addCustomShellNode(): void {
   const name = customShellNode.value.trim()
   if (name === '' || props.modelValue.xray.shellNodeNames.includes(name)) return
@@ -58,6 +71,7 @@ function addCustomShellNode(): void {
   customShellNode.value = ''
 }
 
+/** 以当前模拟变量值为基础新增一条工况预设。 */
 function addScenarioFromSim(): void {
   const index = props.modelValue.scenarios.length + 1
   const used = new Set(props.modelValue.scenarios.map((s) => s.key))
@@ -78,6 +92,11 @@ function addScenarioFromSim(): void {
   patchExtras({ scenarios: [...props.modelValue.scenarios, next] })
 }
 
+/**
+ * 更新指定工况预设的字段内容。
+ * @param key 工况预设标识
+ * @param patch 工况预设增量
+ */
 function updateScenario(
   key: string,
   patch: Partial<DraftScenarioPreset>,
@@ -89,12 +108,21 @@ function updateScenario(
   })
 }
 
+/**
+ * 删除指定标识的工况预设。
+ * @param key 工况预设标识
+ */
 function removeScenario(key: string): void {
   patchExtras({
     scenarios: props.modelValue.scenarios.filter((item) => item.key !== key),
   })
 }
 
+/**
+ * 更新指定推荐观察视角的显示名称。
+ * @param key 视角预设标识
+ * @param label 新视角名称
+ */
 function updateCamera(key: string, label: string): void {
   patchExtras({
     cameraPresets: props.modelValue.cameraPresets.map((item) =>
@@ -103,6 +131,10 @@ function updateCamera(key: string, label: string): void {
   })
 }
 
+/**
+ * 删除指定标识的推荐观察视角。
+ * @param key 视角预设标识
+ */
 function removeCamera(key: string): void {
   patchExtras({
     cameraPresets: props.modelValue.cameraPresets.filter(
@@ -111,6 +143,11 @@ function removeCamera(key: string): void {
   })
 }
 
+/**
+ * 处理原生取色器输入并回调新的十六进制色值。
+ * @param event 输入事件
+ * @param apply 色值更新回调
+ */
 function onColorInput(event: Event, apply: (hex: string) => void): void {
   if (event.target instanceof HTMLInputElement) apply(event.target.value)
 }

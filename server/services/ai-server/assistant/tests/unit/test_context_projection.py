@@ -13,6 +13,7 @@ from llmcore.ports import ModelChoice
 
 
 async def test_an_irreducible_request_fails_before_the_provider_call() -> None:
+    """验证不可压缩的超大当前请求在调用模型前直接报错。"""
     model = AsyncMock()
     model.respond.return_value = AIMessage(content="错误的执行")
     current = "当前问题" * 1200
@@ -40,6 +41,10 @@ async def test_an_irreducible_request_fails_before_the_provider_call() -> None:
 def test_context_capacity_follows_the_selected_lane(
     kind: str, vision: int, expected: int
 ) -> None:
+    """验证上下文容量随所选模型通道配置切换。
+
+    Args: kind, vision, expected。
+    """
     deps = AsyncMock()
     deps.context_tokens = 32768
     deps.vision_context_tokens = vision

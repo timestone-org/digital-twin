@@ -1,33 +1,26 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型的压缩档一览：逐档的体积、相对原件的比例与状态。
- *
- * ⚠ 压缩失败**不影响素材可用**（原件一直在桶里），所以这一块要如实显示
- * 「压缩中 / 失败」而不是藏起来：藏了的话用户看到的是「选了一档却还是那么慢」，
- * 而没有任何一处说得清为什么。
- * ⚠ 相对比例拿**原件体积**当分母而不是拿最大的那一档：用户问的是「比原来小多少」。
- */
+/** @fileoverview 模型压缩档列表，展示各档体积、相对原件比例、状态与重压操作。 */
 import { DtButton, DtNotice, DtTag } from '@dt/ui'
 import { computed } from 'vue'
 
 import type { AssetVariant } from '@/api/assets'
 import { formatSize } from '@/utils/filesize'
 
-const PERCENT = 100
+const PERCENT = 100 // 百分比换算基数
 
 const props = defineProps<{
   variants: readonly AssetVariant[]
-  /** 原件体积，做相对比例的分母。 */
+  /** 原件体积字节数。 */
   originalBytes: number
-  /** 持 `asset:manage` 才给重压。 */
+  /** 是否允许触发重新压缩。 */
   canManage: boolean
-  /** 重压请求在途。 */
+  /** 是否正在执行重压请求。 */
   isBusy: boolean
 }>()
 
 const emit = defineEmits<{ recompress: [] }>()
 
-/** 有没有哪一档失败了——有的话才值得把「重压」摆出来当补救。 */
+/** 是否存在压缩失败的档位。 */
 const hasFailure = computed(() =>
   props.variants.some((item) => item.status === 'failed'),
 )
@@ -35,12 +28,14 @@ const isCompressing = computed(() =>
   props.variants.some((item) => item.status === 'pending'),
 )
 
-/** 控制字符的上界（不含）与 DEL、替换符：上游把二进制当文本解析时会把它们带进错误原文。 */
-const CONTROL_LIMIT = 0x20
-const DEL = 0x7f
-const REPLACEMENT = 0xfffd
+const CONTROL_LIMIT = 0x20 // ASCII 控制字符上界（不含）
+const DEL = 0x7f // DEL 控制字符编码
+const REPLACEMENT = 0xfffd // Unicode 替换字符编码
 
-/** 剥掉不可见字符。 */
+/**
+ * 移除文本中的不可见控制字符与替换字符。
+ * @param text 待清理的文本
+ */
 function printable(text: string): string {
   return Array.from(text)
     .filter((char) => {
@@ -50,7 +45,7 @@ function printable(text: string): string {
     .join('')
 }
 
-/** 失败原因按句子归并：几档同一个原因只说一次，并点名是哪几档。 */
+/** 按失败原因归并各档位的错误信息。 */
 const failures = computed(() => {
   const grouped = new Map<string, string[]>()
   for (const item of props.variants) {
@@ -65,8 +60,8 @@ const failures = computed(() => {
 })
 
 /**
- * 一档相对原件的百分比；还没压好或原件体积不明时给空串。
- * @param item 一档
+ * 计算压缩档相对原件体积的百分比文案。
+ * @param item 压缩档信息
  */
 function ratioOf(item: AssetVariant): string {
   if (item.sizeBytes === null || props.originalBytes <= 0) return ''
@@ -74,8 +69,8 @@ function ratioOf(item: AssetVariant): string {
 }
 
 /**
- * 一档右侧那句话。
- * @param item 一档
+ * 生成压缩档的状态或体积文案。
+ * @param item 压缩档信息
  */
 function stateOf(item: AssetVariant): string {
   if (item.status === 'ready') return formatSize(item.sizeBytes ?? 0)
@@ -121,8 +116,6 @@ function stateOf(item: AssetVariant): string {
       </li>
     </ul>
 
-    <!-- ⚠ 失败原因必须给出来：不给的话用户只知道「有一档没成」，
-         而重压一遍大概率还是同样的结果 -->
     <DtNotice v-for="one in failures" :key="one.reason" intent="danger">
       {{ one.labels }}：{{ one.reason }}
     </DtNotice>

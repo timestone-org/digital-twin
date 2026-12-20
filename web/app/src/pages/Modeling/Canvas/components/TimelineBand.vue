@@ -1,16 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 一条轴上的若干段：数据实际覆盖的时段、没有数据的断档、并排的
- * 两段（训练 / 测试）、请求区间与实际区间的对照。六个算子（取数、重采样、切分、
- * 滞后、滚动、交叉验证）共用这一张画法，规格 §7。
- *
- * ⚠ 断档与「有数据但值为空」不是一回事：断档是这一段压根没有行，画成交叉散列；
- * 空值率那件事归直方图与条形表，别在这里混着说。
- * ⚠ 时刻按**本机时区**显示，图下那行结论里明说——后端给的一律是 UTC。
- * ⚠ 参考几何一律走文字色不走 `--border-strong`：后者压在浅色面板底上只有
- * 1.38:1，远不到 WCAG 1.4.11 对非文本图形的 3:1（口径与实测见 §7 的配色表）。
- * ⚠ 次色不能是 `--state-success`：它与 `--accent-primary` 在翡翠绿下色相只差
- * 10.7°，两档会塌成同一片绿；`--state-warning` 在全部内置预设里最小差 46.9°。
+ * @fileoverview 时间或行序区间覆盖带组件，用于展示数据覆盖范围、缺失断档及请求与实际区间对比。
  */
 import { computed, useId } from 'vue'
 
@@ -41,25 +31,25 @@ const view = computed(() =>
   }),
 )
 
-// ⚠ 一屏可能挂好几条带，pattern 的 id 撞了会让后一条引到前一条的散列
 const patternId = `dt-ml-band-${useId()}`
 
-/** 交叉散列那两档要按 id 引 pattern，别的档交给 CSS。 */
+/**
+ * 获取区段对应的填充样式引用。
+ * @param tone 区段语义类型
+ */
 function fillOf(tone: string): string | undefined {
   if (tone === 'gap') return `url(#${patternId}-gap)`
   if (tone === 'shuffled') return `url(#${patternId}-shuffled)`
   return undefined
 }
 
-// 次色那一档上下各让出这么多：叠在主色上时主色从上下两条缝里露出来
-const SECONDARY_INSET = 2
+const SECONDARY_INSET = 2 // 次要区段相对于主区段的纵向内缩量
 
 /**
- * 一段在自己那一行里占的纵向位置。
- * ⚠ 主次两段叠在同一行时，后画的那个整块盖住前一个，只有不重叠的一小截露出
- * 另一个颜色——而「取数覆盖真的叠了没有」正是这个件的主用途。次色缩一圈画，
- * 重叠处就一定看得见下面那一段的上下两条边。
- * Args: tone 这一段的档；top 这一行的顶；height 行高。
+ * 计算区段在所属行内的纵向位置与高度。
+ * @param tone 区段语义类型
+ * @param top 所在行的顶部坐标
+ * @param height 所在行的高度
  */
 function laneOf(
   tone: string,
@@ -182,8 +172,6 @@ function laneOf(
 
 <style scoped lang="scss">
 .dt-ml-band {
-  // 上限归摆放它的那一区给，44rem 只是兜底（规格 §3.2 的主体图宽度）：viewBox
-  // 会把 7px 的刻度字连同线宽一起等比放大，没有上限的宽容器里字就成了三四倍
   max-width: var(--dt-ml-chart-max, 44rem);
   margin: 0;
 
@@ -210,7 +198,6 @@ function laneOf(
     text-anchor: middle;
   }
 
-  // 坐标轴与刻度字同一档：全部内置预设里最低 4.61:1
   &__axis {
     stroke: var(--text-disabled);
   }
@@ -220,7 +207,6 @@ function laneOf(
   }
 
   &__bar {
-    // 每段都描一圈中性边：重叠处两条边都在，读者看得出这是两段而不是一段
     &--primary,
     &--secondary {
       stroke: rgba(var(--neutral-fg-rgb), 0.5);
@@ -235,29 +221,23 @@ function laneOf(
       fill: rgba(var(--state-warning-rgb), 0.65);
     }
 
-    // 「之前」/ 请求区间：空心描边、无填充
     &--requested {
       fill: none;
       stroke: var(--text-disabled);
       stroke-width: 1;
     }
 
-    // 打乱重排：交叉散列是它的身份，外圈那道边走中性色。
-    // ⚠ 边不许跟着散列走 --state-warning——那在浅色预设下最低只有 2.08:1，这一段
-    // 的轮廓就没了；散列本身照旧是警示色，颜色不作唯一编码
     &--shuffled {
       stroke: rgba(var(--neutral-fg-rgb), 0.5);
       stroke-width: 1;
     }
 
-    // 断档：交叉散列之外还有一圈虚边
     &--gap {
       stroke: var(--text-disabled);
       stroke-dasharray: 2 2;
     }
   }
 
-  // ⚠ SVG 的 path 默认填黑：只给 stroke 的话整格散列会糊成一块实心黑
   &__hatch--gap,
   &__hatch--shuffled {
     fill: none;
@@ -311,7 +291,6 @@ function laneOf(
       background: rgba(var(--accent-primary-rgb), 0.65);
     }
 
-    // 次色比主色矮一圈，与图上缩一圈画的那一档对上
     &--secondary {
       height: 0.34rem;
       border-color: var(--state-warning);

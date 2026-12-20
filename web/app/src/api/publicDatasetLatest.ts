@@ -3,6 +3,7 @@ import type { DatasetLatestValue } from './datasetLatest'
 import { requestData } from './client'
 import { onPlatform } from './dashboard'
 
+/** 公开大屏台账最新值单条线形响应项。 */
 export interface PublicDatasetLatestItemWire {
   dataset_key: string
   status: 'ok' | 'error'
@@ -12,11 +13,17 @@ export interface PublicDatasetLatestItemWire {
   message: string | null
 }
 
+/** 公开大屏台账最新值线形响应体。 */
 export interface PublicDatasetLatestWire {
   items: PublicDatasetLatestItemWire[]
 }
 
-/** 仅读取票据所属大屏已经公开的台账标量。 */
+/**
+ * 读取公开票据所属大屏已开放的台账最新标量值。
+ * @param publicToken 公开访问票据
+ * @param keys 待读取的台账列绑定键列表
+ * @param signal 请求取消信号
+ */
 export async function readPublicDatasetLatest(
   publicToken: string,
   keys: readonly string[],
@@ -38,6 +45,10 @@ export async function readPublicDatasetLatest(
   return found
 }
 
+/**
+ * 将单条公开台账响应项转换为最新值读数结果。
+ * @param item 公开台账响应项
+ */
 function latestValue(item: PublicDatasetLatestItemWire): DatasetLatestValue {
   if (item.status === 'error')
     return failure(item.message ?? '公开台账读数不可用')
@@ -57,6 +68,10 @@ function latestValue(item: PublicDatasetLatestItemWire): DatasetLatestValue {
   }
 }
 
+/**
+ * 构造错误状态的最新值结果。
+ * @param message 错误说明
+ */
 function failure(message: string): DatasetLatestValue {
   return { slot: { state: 'error', message } }
 }

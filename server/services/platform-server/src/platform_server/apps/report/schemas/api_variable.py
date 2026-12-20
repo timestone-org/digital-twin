@@ -9,19 +9,19 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Literal
 
-PERIOD_VARIABLES = frozenset(
+PERIOD_VARIABLES = frozenset(  # 内置报告期变量名
     {"period", "start", "end", "start_date", "end_date", "timezone"}
 )
-VARIABLE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
-MAX_SHIFT = 1200
-MONTHS_PER_YEAR = 12
-_DATE = re.compile(
+VARIABLE = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")  # 变量占位符匹配模式
+MAX_SHIFT = 1200  # 日期变量最大偏移量
+MONTHS_PER_YEAR = 12  # 每年月数
+_DATE = re.compile(  # 日期变量语法匹配模式
     r"(?P<unit>year|month|day)"
     r"(?:(?P<sign>[+-])(?P<amount>\d{1,4}))?"
     r"(?::(?P<layout>(?:YYYY|MM?|DD?|[-/._年月日])+))?"
 )
-_LAYOUT_TOKEN = re.compile(r"YYYY|MM?|DD?")
-_DEFAULT_LAYOUT = {"year": "YYYY", "month": "MM", "day": "DD"}
+_LAYOUT_TOKEN = re.compile(r"YYYY|MM?|DD?")  # 日期格式标记匹配模式
+_DEFAULT_LAYOUT = {"year": "YYYY", "month": "MM", "day": "DD"}  # 默认日期格式
 
 type DateUnit = Literal["year", "month", "day"]
 
@@ -67,6 +67,7 @@ def is_known_variable(token: str) -> bool:
 
 
 def _shift_months(base: date, months: int) -> date:
+    """按月偏移日期并收敛至目标月有效日期。Args: base, months。"""
     year, index = divmod(
         base.year * MONTHS_PER_YEAR + base.month - 1 + months, 12
     )

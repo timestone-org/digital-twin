@@ -1,4 +1,4 @@
-"""模型特效的业务层：校验 v1/v2 特效包、同步插件引用并落库元数据。"""
+"""提供模型特效的校验、读写、插件引用同步与删除业务能力。"""
 
 import hashlib
 import json
@@ -55,6 +55,10 @@ async def _resolve_plugin_refs(
     dict[tuple[str, str], tuple[EffectPlugin, EffectPluginVersion]],
     list[uuid.UUID],
 ]:
+    """解析并校验特效定义引用的插件版本。
+
+    Args: session, definition。
+    """
     if not definition.plugins:
         return {}, []
     pairs = [
@@ -85,6 +89,10 @@ def _enrich_v2_plugins(
     dumped: dict[str, Any],
     resolved: dict[tuple[str, str], tuple[EffectPlugin, EffectPluginVersion]],
 ) -> None:
+    """向特效定义中的插件引用条目补齐插件元数据。
+
+    Args: dumped, resolved。
+    """
     raw_plugins = dumped.get("plugins")
     if not isinstance(raw_plugins, list):
         return
@@ -118,6 +126,10 @@ def _serialize_definition(
     ) = None,
     version_ids: list[uuid.UUID] | None = None,
 ) -> _PreparedEffect:
+    """序列化并校验特效定义内容。
+
+    Args: definition, resolved, version_ids。
+    """
     dumped = definition.model_dump(
         mode="json", by_alias=True, exclude_none=True
     )
@@ -143,6 +155,10 @@ def _serialize_definition(
 
 
 def _present(row: AssetModelEffect) -> ModelEffectOut:
+    """将模型特效记录转换为对外响应模型。
+
+    Args: row。
+    """
     manifest = ModelEffectManifestOut.model_validate(row.manifest_json or {})
     return ModelEffectOut(
         id=row.id,
@@ -162,6 +178,10 @@ def _present(row: AssetModelEffect) -> ModelEffectOut:
 async def _require_model_asset(
     session: AsyncSession, asset_id: uuid.UUID
 ) -> None:
+    """确认目标素材存在且为三维模型类型。
+
+    Args: session, asset_id。
+    """
     asset = await crud.get(session, asset_id)
     if asset is None:
         raise AssetNotFound("找不到该素材")
@@ -194,7 +214,10 @@ async def read_model_effect_definition(
     asset_id: uuid.UUID,
     effect_id: uuid.UUID,
 ) -> dict[str, Any]:
-    """读取单个模型特效的完整 JSON 定义，供页面可视化编辑器加载编辑。"""
+    """读取单个模型特效的完整定义内容。
+
+    Args: session, store, asset_id, effect_id。
+    """
     row = await crud.asset_effect.get_for_asset(session, asset_id, effect_id)
     if row is None:
         raise ModelEffectNotFound("找不到该模型特效")
@@ -213,6 +236,10 @@ async def read_model_effect_definition(
 
 
 async def _write_object(store: ObjectStore, key: str, payload: bytes) -> None:
+    """将特效定义字节写入对象存储。
+
+    Args: store, key, payload。
+    """
     try:
         await store.put_bytes(key, payload, content_type="application/json")
     except ObjectStoreError as error:
@@ -222,6 +249,10 @@ async def _write_object(store: ObjectStore, key: str, payload: bytes) -> None:
 async def _copy_object(
     store: ObjectStore, source_key: str, target_key: str
 ) -> None:
+    """复制对象存储中的特效定义文件。
+
+    Args: store, source_key, target_key。
+    """
     try:
         await store.copy(source_key, target_key)
     except ObjectStoreError as error:
@@ -229,6 +260,10 @@ async def _copy_object(
 
 
 async def _delete_object(store: ObjectStore, key: str) -> None:
+    """删除对象存储中的指定特效文件。
+
+    Args: store, key。
+    """
     try:
         await store.delete(key)
     except ObjectStoreError as error:
@@ -242,7 +277,10 @@ async def create_model_effect(
     body: ModelEffectCreateIn,
     actor: str,
 ) -> ModelEffectOut:
-    """校验特效包、写入对象存储并落库元数据行与插件引用。"""
+    """创建模型特效并同步关联插件引用。
+
+    Args: sessions, store, asset_id, body, actor。
+    """
     async with sessions.session() as session:
         await _require_model_asset(session, asset_id)
         resolved, version_ids = await _resolve_plugin_refs(
@@ -281,6 +319,10 @@ async def create_model_effect(
 def _build_patch(
     body: ModelEffectUpdateIn, prepared: _PreparedEffect | None
 ) -> ModelEffectPatch:
+    """构建模型特效更新补丁对象。
+
+    Args: body, prepared。
+    """
     return ModelEffectPatch(
         name=body.name,
         description=body.description,
@@ -309,6 +351,10 @@ class _UpdateRollback:
 
 
 def _snapshot_patch(row: AssetModelEffect) -> ModelEffectPatch:
+    """提取模型特效记录的回滚补丁快照。
+
+    Args: row。
+    """
     return ModelEffectPatch(
         name=row.name,
         description=row.description,
@@ -326,6 +372,10 @@ async def _apply_update_tx(
     body: ModelEffectUpdateIn,
     prepared: _PreparedEffect | None,
 ) -> tuple[ModelEffectOut, _UpdateRollback | None]:
+    """在事务内应用模型特效元数据与插件引用更新。
+
+    Args: sessions, asset_id, effect_id, body, prepared。
+    """
     try:
         async with sessions.session() as session:
             row = await crud.asset_effect.get_for_asset(
@@ -365,6 +415,10 @@ async def _compensate_update(
     effect_id: uuid.UUID,
     rollback: _UpdateRollback,
 ) -> None:
+    """按前快照补偿恢复模型特效元数据与插件引用。
+
+    Args: sessions, asset_id, effect_id, rollback。
+    """
     try:
         async with sessions.session() as session:
             row = await crud.asset_effect.get_for_asset(
@@ -389,7 +443,10 @@ async def update_model_effect(
     effect_id: uuid.UUID,
     body: ModelEffectUpdateIn,
 ) -> ModelEffectOut:
-    """改名、改说明或替换模型特效正文并同步插件引用。"""
+    """更新模型特效信息、正文及插件引用。
+
+    Args: sessions, store, asset_id, effect_id, body。
+    """
     resolved: dict[
         tuple[str, str], tuple[EffectPlugin, EffectPluginVersion]
     ] = {}
@@ -445,7 +502,10 @@ async def delete_model_effect(
     asset_id: uuid.UUID,
     effect_id: uuid.UUID,
 ) -> None:
-    """删除一个模型特效：先删对象存储字节，再删数据库行。幂等返回。"""
+    """幂等删除指定模型特效及其关联文件。
+
+    Args: sessions, store, asset_id, effect_id。
+    """
     async with sessions.session() as session:
         existing = await crud.asset_effect.get_for_asset(
             session, asset_id, effect_id
@@ -458,6 +518,10 @@ async def delete_model_effect(
 
 
 async def _best_effort_delete(store: ObjectStore, key: str) -> None:
+    """尝试删除对象存储文件并忽略存储异常。
+
+    Args: store, key。
+    """
     try:
         await store.delete(key)
     except ObjectStoreError:

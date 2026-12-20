@@ -28,12 +28,16 @@ const emit = defineEmits<{
   publish: [run: ModelingRunSummary]
   deploy: [version: ModelingVersionSummary]
 }>()
-/** 运行记录自己带着发布结果；版本列表只有最近 20 条，只在字段缺席时兜底。 */
+/**
+ * 判断指定训练记录是否已发布模型版本。
+ * @param row 训练记录摘要
+ */
 function isPublished(row: ModelingRunSummary): boolean {
   if (row.published_version_id !== undefined)
     return row.published_version_id !== null
   return props.versions.some((version) => version.run_id === row.id)
 }
+// 训练记录表格列定义
 const RUN_COLUMNS: readonly DtDataColumn[] = [
   { key: 'created_at', label: '训练时间', width: '11rem', card: 'title' },
   { key: 'status', label: '状态', width: '6.5rem', card: 'meta' },
@@ -46,6 +50,7 @@ const RUN_COLUMNS: readonly DtDataColumn[] = [
     card: 'actions',
   },
 ]
+// 模型版本表格列定义
 const VERSION_COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '模型版本', card: 'title' },
   { key: 'algo', label: '算法', width: '10rem', card: 'meta' },

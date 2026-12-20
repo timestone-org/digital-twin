@@ -1,7 +1,4 @@
-/**
- * @fileoverview 点位历史这一面的两件纯活：把采集点位摊成勾选项，以及一次问
- * 一批点位的分桶读数。与 Vue 无关，故单独一份。
- */
+/** @fileoverview 点位历史趋势数据转换、重名区分与批量聚合读数查询工具。 */
 import type { CollectPoint, HistoryPoint } from '@dt/contracts'
 
 import { fetchPointAggregate } from '@/api/pointHistories'
@@ -13,9 +10,8 @@ import {
 import type { TrendItem } from '@/features/trend/trendSeries'
 
 /**
- * 把一个采集点位摊成勾选项。
- * 停止归档的点位也可查此前记录，标签指明的是当前归档状态。
- * @param point 采集点位
+ * 将采集点位转换为趋势勾选列表项。
+ * @param point 采集点位信息
  */
 export function toTrendItem(point: CollectPoint): TrendItem {
   const unit = point.unit === null ? '' : `（${point.unit}）`
@@ -30,7 +26,11 @@ export function toTrendItem(point: CollectPoint): TrendItem {
   }
 }
 
-/** 不同数据源可有同名点，选择和图例用同一身份区分它们。 */
+/**
+ * 为同名点位附加数据源名称与标识后缀以保证标签唯一。
+ * @param items 趋势项列表
+ * @param sourceName 根据数据源 ID 获取名称的函数
+ */
 export function distinctPointLabels(
   items: readonly TrendItem[],
   sourceName: (id: string) => string,
@@ -43,10 +43,14 @@ export function distinctPointLabels(
     const [id = '', code = ''] = item.key.split(':')
     return id.slice(-6) + ' · ' + code
   })
-  // 极少数源连短码都相同，保留稳定键以免图例串线。
   return disambiguate(shortLabels, (item) => item.key)
 }
 
+/**
+ * 对标签重复的项追加后缀以消除重名。
+ * @param items 趋势项列表
+ * @param suffix 生成区分后缀的函数
+ */
 function disambiguate(
   items: readonly TrendItem[],
   suffix: (item: TrendItem) => string,
@@ -64,38 +68,34 @@ function disambiguate(
   )
 }
 
-/** 一个点位一段窗口的读数。 */
+/** 单个点位在查询窗口内的读数序列。 */
 export interface OnePointReading {
   key: string
   points: HistoryPoint[]
 }
 
-/** 一次取数的全部结果：每个点位一条序列，加上这次真正用的桶宽。 */
+/** 批量查询分桶读数的结果。 */
 export interface PointReadings {
   readings: OnePointReading[]
   bucket: TrendBucket
-  /** 桶数触顶，更晚的那一段没取回来。 */
+  /** 结果是否因达到上限而被截断。 */
   isTruncated: boolean
 }
 
-/** 取一次分桶读数要的那几样。 */
+/** 分桶读数查询参数。 */
 export interface PointQuery {
   wanted: readonly TrendItem[]
   fromMs: number
   toMs: number
   aggregate: string
-  /** 界面上选的取点间隔，`auto` 即跟着窗口走。 */
+  /** 聚合间隔标识。 */
   interval: string
 }
 
 /**
- * 取一批点位在一段窗口上的分桶读数。
- * ⚠ 一次请求问全部点位：逐个点位各发一次的话，8 个点位就是 8 条各自会失败的
- * 链路，而半张图在界面上与「那几个点位没数据」长得一模一样。
- * ⚠ 空掉的格按各自的归档心跳结转上一个读数，不是画成断档——理由见
- * `holdBucketValues`。心跳是**逐点位**的，故补格也逐点位算。
- * @param query 点位、窗口、折算档位与取点间隔
- * @param signal 取消信号
+ * 批量查询一组点位在指定时间窗口内的分桶聚合读数。
+ * @param query 点位列表、时间窗口、聚合方式与聚合间隔
+ * @param signal 可选的取消信号
  */
 export async function readPointReadings(
   query: PointQuery,

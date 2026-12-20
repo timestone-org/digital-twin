@@ -1,11 +1,4 @@
-/**
- * @fileoverview 知识库对话的接口封装：会话的列建看改删，与推进一个回合的事件流。
- *
- * ⚠ 这一组打的是 ai-server，每个请求都要给 `baseUrl`：漏了会静默打到
- * auth 前缀上，拿回来的是一个 403 的 HTML 页。
- * ⚠ 出参直接用 `@dt/contracts` 的类型，形状由 `knowledge-shapes` 契约钉在
- * openapi.json 上——与助手那组同一口径，不再手写一层窄化。
- */
+/** @fileoverview 知识库对话会话管理与回合事件流推进的接口封装。 */
 import type {
   KnowledgeChatAdvanceIn,
   KnowledgeChatSession,
@@ -17,17 +10,25 @@ import { KNOWLEDGE_BASE_URL } from '@/config/app'
 import { openStream, request, requestData } from './client'
 import type { RequestOptions } from './client'
 
-const SESSIONS = '/chat-sessions'
+const SESSIONS = '/chat-sessions' // 知识库对话会话路径前缀
 
+/**
+ * 为请求补充知识库服务地址选项。
+ * @param options 原始请求选项
+ */
 function onKnowledge(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: KNOWLEDGE_BASE_URL }
 }
 
+/** 包含条目数组的通用分页响应结构。 */
 interface PageOf<T> {
   items: T[]
 }
 
-/** 列对话。缺省只列没归档的。 */
+/**
+ * 列出知识库对话会话。
+ * @param isArchived 是否筛选已归档会话
+ */
 export async function listSessions(
   isArchived = false,
 ): Promise<KnowledgeChatSession[]> {
@@ -41,9 +42,9 @@ export async function listSessions(
 }
 
 /**
- * 新建对话。
- * @param title 标题；摘不出时留空
- * @param baseScopeIds 检索范围；null = 全部知识库（缺省）。⚠ 空数组后端拒收
+ * 新建知识库对话会话。
+ * @param title 会话标题
+ * @param baseScopeIds 检索知识库标识范围
  */
 export async function createSession(
   title = '',
@@ -57,7 +58,11 @@ export async function createSession(
   )
 }
 
-/** 对话详情，连着全部消息与步骤。 */
+/**
+ * 读取对话详情及消息步骤。
+ * @param sessionId 会话标识
+ * @param signal 请求中止信号
+ */
 export async function readSession(
   sessionId: string,
   signal?: AbortSignal,
@@ -68,7 +73,11 @@ export async function readSession(
   )
 }
 
-/** 改标题。 */
+/**
+ * 重命名对话会话。
+ * @param sessionId 会话标识
+ * @param title 新标题
+ */
 export async function renameSession(
   sessionId: string,
   title: string,
@@ -80,13 +89,10 @@ export async function renameSession(
 }
 
 /**
- * 改这个对话的检索范围。
- * ⚠ `null` 是「全部知识库」，与空数组不是一回事——后者后端当场 400。
- * ⚠ 一律带 `expected_version`：不带就是无条件覆盖，另一个标签页刚改过的范围
- * 会被悄悄顶掉，而两边都看不出来。冲突时后端回 409。
- * @param sessionId 哪个对话
- * @param baseScopeIds 范围；null = 全部
- * @param expectedVersion 手上那份的行版本
+ * 修改对话会话的检索范围。
+ * @param sessionId 会话标识
+ * @param baseScopeIds 检索知识库标识范围
+ * @param expectedVersion 当前会话行版本号
  */
 export async function setSessionScope(
   sessionId: string,
@@ -105,7 +111,10 @@ export async function setSessionScope(
   )
 }
 
-/** 归档：不再默认列出，历史一条都不删。 */
+/**
+ * 归档指定对话会话并保留历史记录。
+ * @param sessionId 会话标识
+ */
 export async function archiveSession(
   sessionId: string,
 ): Promise<KnowledgeChatSession> {
@@ -116,8 +125,8 @@ export async function archiveSession(
 }
 
 /**
- * 删对话。消息与步骤跟着走。
- * ⚠ 走 `request` 不走 `requestData`：204 没有响应体，后者见 null 就抛。
+ * 删除指定对话会话及其消息步骤。
+ * @param sessionId 会话标识
  */
 export async function deleteSession(sessionId: string): Promise<void> {
   await request<unknown>(
@@ -127,8 +136,10 @@ export async function deleteSession(sessionId: string): Promise<void> {
 }
 
 /**
- * 推进一个回合，把事件流逐块交出来。
- * ⚠ 调用方**必须在卸载时 abort**：不 abort 的话组件没了而读取还在。
+ * 推进对话回合并返回事件流。
+ * @param sessionId 会话标识
+ * @param body 回合推进请求体
+ * @param signal 请求中止信号
  */
 export function advanceTurn(
   sessionId: string,

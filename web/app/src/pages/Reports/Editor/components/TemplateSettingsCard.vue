@@ -41,6 +41,10 @@ const pageSummary = computed(() => {
   return `${size} ${orientation} · ${font} ${pt}pt${props.page.is_toc_enabled ? ' · 自动目录' : ''}`
 })
 
+/**
+ * 校验并派发报告周期变更。
+ * @param value 选中的周期值
+ */
 function updateGranularity(value: string): void {
   if (
     value === 'day' ||

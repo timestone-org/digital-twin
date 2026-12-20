@@ -33,6 +33,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_shutdown_analysis_returns_a_history_based_time(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证停机分析在无历史可用结论时返回 404。
+
+    Args: app_context, ac_source, sign。
+    """
     seeded = await seed_room(app_context.session)
     model = await create_model(
         app_context.client,
@@ -61,6 +65,10 @@ async def test_shutdown_analysis_returns_a_history_based_time(
 async def test_schedule_creates_a_candidate_and_preserves_the_active_version(
     app_context: AppContext, sign: SignHeaders, training_stream: RedisStream
 ) -> None:
+    """验证定时训练生成候选版本并保留当前生效版本。
+
+    Args: app_context, sign, training_stream。
+    """
     context = app_context
     room, pipeline = await _room_pipeline(context)
     created = await context.client.post(
@@ -96,6 +104,10 @@ async def test_schedule_creates_a_candidate_and_preserves_the_active_version(
 async def _set_schedule(
     context: AppContext, sign: SignHeaders, model_id: uuid.UUID
 ) -> tuple[str, datetime]:
+    """配置模型训练计划并校验读写权限与乐观锁。
+
+    Args: context, sign, model_id。
+    """
     due = datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=1)
     url = f"{PREFIX}/ac-models/{model_id}/training-schedule"
     payload = {

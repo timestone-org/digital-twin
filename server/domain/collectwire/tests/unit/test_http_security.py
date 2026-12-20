@@ -29,6 +29,10 @@ def test_secret_name_variants_cannot_enter_public_request_options(
     name: str,
     location: str,
 ) -> None:
+    """验证常见秘密字段名变体不能进入公开请求配置且不泄露取值。
+
+    Args: name, location。
+    """
     secret = "test-only-sensitive-option-value"
     options = {"method": "POST"}
     payload = {name: secret}
@@ -50,6 +54,10 @@ def test_secret_name_variants_cannot_enter_public_request_options(
     "name", ["apiKey", "accessToken", "clientSecret", " password "]
 )
 def test_secret_query_name_variants_cannot_enter_endpoint(name: str) -> None:
+    """验证端点查询参数中的秘密字段名变体被拒绝且不泄露取值。
+
+    Args: name。
+    """
     secret = "test-only-sensitive-url-value"
     endpoint = "https://api.example.test/data?" + urlencode({name: secret})
     with pytest.raises(ValueError, match="HTTP") as captured:
@@ -59,6 +67,10 @@ def test_secret_query_name_variants_cannot_enter_endpoint(name: str) -> None:
 
 @pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity"])
 def test_post_body_rejects_non_json_numeric_constants(literal: str) -> None:
+    """验证请求体拒绝非标准 JSON 数值常量。
+
+    Args: literal。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         HttpOptions.from_options(
             {"method": "POST", "body_json": '{"value":' + literal + "}"}
@@ -78,6 +90,10 @@ def test_post_body_rejects_non_json_numeric_constants(literal: str) -> None:
 def test_api_key_header_cannot_override_routing_or_cookie_state(
     header: str,
 ) -> None:
+    """验证 API Key 请求头不能覆盖路由或 Cookie 相关首部。
+
+    Args: header。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         HttpOptions.from_options(
             {"auth_type": "api_key", "auth_header": header}
@@ -110,6 +126,10 @@ def test_api_key_header_cannot_override_routing_or_cookie_state(
 def test_request_shape_limits_cannot_be_bypassed(
     options: dict[str, str],
 ) -> None:
+    """验证请求首部冲突与规模深度限制不可绕过。
+
+    Args: options。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         HttpOptions.from_options(options)
 
@@ -131,6 +151,10 @@ def test_request_shape_limits_cannot_be_bypassed(
     ],
 )
 def test_metadata_and_non_unicast_literals_are_rejected(endpoint: str) -> None:
+    """验证云元数据与非单播地址端点被拒绝。
+
+    Args: endpoint。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         validate_http_endpoint(endpoint)
 
@@ -145,6 +169,10 @@ def test_metadata_and_non_unicast_literals_are_rejected(endpoint: str) -> None:
     ids=["alibaba-metadata", "aws-ipv6-metadata", "aws-ipv6-scoped-metadata"],
 )
 def test_oauth_endpoint_cannot_use_cloud_metadata(endpoint: str) -> None:
+    """验证 OAuth 令牌端点拒绝云元数据地址。
+
+    Args: endpoint。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         HttpOptions.from_options(
             {
@@ -155,6 +183,7 @@ def test_oauth_endpoint_cannot_use_cloud_metadata(endpoint: str) -> None:
 
 
 def test_origin_normalization_retains_scheme_host_and_effective_port() -> None:
+    """验证 Origin 归一化保留协议、主机与有效端口。"""
     assert (
         http_origin("https://API.EXAMPLE.test/data?device=1")
         == "https://api.example.test:443"
@@ -197,12 +226,20 @@ def test_origin_normalization_retains_scheme_host_and_effective_port() -> None:
 def test_config_size_and_auth_endpoint_boundaries_are_explicit(
     options: dict[str, str],
 ) -> None:
+    """验证配置大小及认证端点边界约束生效。
+
+    Args: options。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         HttpOptions.from_options(options)
 
 
 @pytest.mark.parametrize("address", ["/" + "x" * 1024, "/a" * 65])
 def test_pointer_size_and_depth_are_bounded(address: str) -> None:
+    """验证点位指针的长度与深度受上限约束。
+
+    Args: address。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         validate_http_pointer(address)
 
@@ -214,11 +251,16 @@ def test_pointer_size_and_depth_are_bounded(address: str) -> None:
 def test_malformed_host_or_port_does_not_escape_validation(
     endpoint: str,
 ) -> None:
+    """验证畸形主机或端口统一触发校验异常。
+
+    Args: endpoint。
+    """
     with pytest.raises(ValueError, match="HTTP"):
         validate_http_endpoint(endpoint)
 
 
 def test_valid_oauth_configuration_retains_only_public_options() -> None:
+    """验证合法 OAuth 配置仅保留公开选项。"""
     options = HttpOptions.from_options(
         {
             "auth_type": "oauth2_client_credentials",
@@ -231,6 +273,7 @@ def test_valid_oauth_configuration_retains_only_public_options() -> None:
 
 
 def test_post_body_supports_empty_arrays_and_finite_numbers() -> None:
+    """验证 POST 请求体支持空数组与有限数值。"""
     options = HttpOptions.from_options(
         {"method": "POST", "body_json": "[[],1.25]"}
     )

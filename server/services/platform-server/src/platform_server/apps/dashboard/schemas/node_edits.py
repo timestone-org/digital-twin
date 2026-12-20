@@ -1,8 +1,4 @@
-"""候选预览与局部保存共用的补丁。
-
-set_config 在顶层按键合并（数组整项替换）；patch_config 按路径修补嵌套对象或
-数组元素字段（如 items[0].trueColor、unit.tone、__cardStyle.bg）。
-"""
+"""定义候选预览与局部保存共用的节点补丁模型。"""
 
 from typing import Self
 from uuid import UUID
@@ -15,11 +11,13 @@ from platform_server.apps.dashboard.schemas.common import (
     reject_non_finite_json,
 )
 
-_MIN_INT4 = -2_147_483_648
-_MAX_INT4 = 2_147_483_647
+_MIN_INT4 = -2_147_483_648  # 32 位有符号整数下限
+_MAX_INT4 = 2_147_483_647  # 32 位有符号整数上限
 
 
 class Geometry(InputModel):
+    """定义节点的局部几何属性补丁。"""
+
     x_px: int | None = Field(default=None, alias="x", ge=-100000, le=100000)
     y_px: int | None = Field(default=None, alias="y", ge=-100000, le=100000)
     width_px: int | None = Field(default=None, alias="w", ge=1, le=100000)
@@ -29,6 +27,8 @@ class Geometry(InputModel):
 
 
 class NodeEdit(InputModel):
+    """定义单个节点的配置与几何局部修改项。"""
+
     node_id: UUID
     set_config: dict[str, JsonValue] = Field(
         default_factory=dict, max_length=128
@@ -46,6 +46,7 @@ class NodeEdit(InputModel):
 
     @model_validator(mode="after")
     def check_nonempty(self) -> Self:
+        """校验节点修改至少包含一项有效变更且数值有限。"""
         if (
             not self.set_config
             and not self.patch_config
@@ -58,17 +59,22 @@ class NodeEdit(InputModel):
 
 
 class EditBatch(InputModel):
+    """定义带版本校验的节点批量局部修改请求。"""
+
     expected_version: int = Field(ge=1, le=_MAX_INT4)
     edits: list[NodeEdit] = Field(min_length=1, max_length=200)
 
     @model_validator(mode="after")
     def check_unique(self) -> Self:
+        """校验批量修改中每个节点仅出现一次。"""
         if len({item.node_id for item in self.edits}) != len(self.edits):
             raise ValueError("同一节点的修改需合并成一项")
         return self
 
 
 class EditReceiptOut(OutputModel):
+    """定义节点批量局部修改的回执出参。"""
+
     command_id: UUID
     dashboard_id: UUID
     base_version: int

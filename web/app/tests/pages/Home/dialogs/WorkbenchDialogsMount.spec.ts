@@ -1,9 +1,5 @@
 /**
- * @fileoverview 挂载点契约：`openName` 是哪个值，就只有对应的那一个弹窗是开着的。
- *
- * ⚠ 这一条是防「挂载点被弄丢」的唯一防线：少挂一个弹窗、或者把 `:open` 接到
- * 另一个名字上，typecheck 与 lint 双双放行，表现只是按钮点下去没反应。
- * 断言用组件实例而不是标题文案：文案会改，挂没挂上不该跟着文案一起漂。
+ * @fileoverview 验证工作台弹窗聚合组件完整挂载全部子弹窗，并按打开名称互斥显示目标弹窗。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
@@ -53,11 +49,7 @@ vi.mock('@/api/dashboardTemplates', () => ({
 
 const validateDashboard = vi.fn()
 
-/**
- * ⚠ 出参必须每条用例重新给：`vi.restoreAllMocks()` 会把工厂里 `vi.fn()` 的实现
- * 一起清掉，只在工厂里写 `mockResolvedValue` 的话，第二条用例起这些接口就回
- * `undefined`，弹窗里 `rows.find(...)` 当场炸，而用例本身照样绿。
- */
+/** 重置弹窗依赖接口的默认空响应。 */
 function stubApis(): void {
   vi.mocked(listProjectThemes).mockResolvedValue([])
   vi.mocked(listDashboardTemplates).mockResolvedValue({
@@ -68,10 +60,7 @@ function stubApis(): void {
   })
 }
 
-/**
- * `openName` → 该值下唯一应该打开的弹窗。
- * ⚠ `unresolved-bindings` 不在表里：它由导入/实例化的出参驱动，不看 `openName`。
- */
+// 弹窗名称与对应组件的映射
 const MOUNTED_BY_NAME = [
   ['new-project', NewProjectDialog],
   ['new-dashboard', NewDashboardDialog],
@@ -83,12 +72,14 @@ const MOUNTED_BY_NAME = [
   ['import', ImportFilePicker],
 ] as const
 
+// 全部需要挂载的弹窗组件
 const ALL_MOUNTED = [
   ...MOUNTED_BY_NAME.map(([, component]) => component),
   ImportDashboardDialog,
   UnresolvedBindingsDialog,
 ]
 
+// 示例项目摘要
 const PROJECT: ProjectSummary = {
   id: 'p-1',
   name: '一号厂区',
@@ -100,6 +91,7 @@ const PROJECT: ProjectSummary = {
   updatedAt: '2026-08-01T00:00:00Z',
 }
 
+// 示例大屏摘要
 const DASHBOARD: DashboardSummary = {
   id: 'd-1',
   projectId: 'p-1',
@@ -115,6 +107,7 @@ const DASHBOARD: DashboardSummary = {
   updatedAt: '2026-08-01T00:00:00Z',
 }
 
+/** 设置具备完整大屏权限的登录状态。 */
 function signIn(): void {
   const auth = useAuthStore()
   const permissions = [
@@ -132,6 +125,10 @@ function signIn(): void {
   auth.accessToken = 'token'
 }
 
+/**
+ * 按指定弹窗名称挂载聚合组件。
+ * @param openName 当前打开的弹窗名称
+ */
 function render(openName: WorkbenchDialogName | null): VueWrapper {
   return mount(WorkbenchDialogs, {
     props: {
@@ -177,7 +174,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 子弹窗挂载完整性契约。 */
 describe('九个弹窗都挂在树上', () => {
+  /** 验证全部预期弹窗组件均已挂载。 */
   it('一个都不许少——少一个的表现只是按钮点了没反应', () => {
     const wrapper = render(null)
     for (const component of ALL_MOUNTED) {
@@ -185,6 +184,7 @@ describe('九个弹窗都挂在树上', () => {
     }
   })
 
+  /** 验证已登记弹窗名称均有对应挂载项。 */
   it('`dialogs.ts` 里登记的名字都有人认', () => {
     const covered = MOUNTED_BY_NAME.map(([name]) => name)
     const missing = WORKBENCH_DIALOGS.filter(
@@ -196,8 +196,10 @@ describe('九个弹窗都挂在树上', () => {
   })
 })
 
+/** 弹窗名称互斥展开契约。 */
 describe('openName 决定开哪一个', () => {
   for (const [name, opened] of MOUNTED_BY_NAME) {
+    /** 验证指定名称仅打开对应弹窗。 */
     it(`${name} 只开它自己`, async () => {
       const wrapper = render(name)
       await flushPromises()
@@ -213,6 +215,7 @@ describe('openName 决定开哪一个', () => {
     })
   }
 
+  /** 验证未指定打开名称时所有弹窗均关闭。 */
   it('都关着时一个都不开', async () => {
     const wrapper = render(null)
     await flushPromises()
@@ -222,20 +225,23 @@ describe('openName 决定开哪一个', () => {
   })
 })
 
+/** 导入两步交互契约。 */
 describe('导入分两步', () => {
+  /** 验证尚未读取文件时先展示文件选择步骤。 */
   it('还没读到包时开的是选文件那一步，不是确认框', async () => {
     const wrapper = render('import')
     await flushPromises()
 
     expect(wrapper.getComponent(ImportFilePicker).props('open')).toBe(true)
-    // ⚠ 确认框要摆出包里的名字与节点数，没有包时它只能渲染一个空壳
     expect(wrapper.getComponent(ImportDashboardDialog).props('open')).toBe(
       false,
     )
   })
 })
 
+/** 绑定自检触发时机契约。 */
 describe('自检在弹窗打开的那一刻就发请求', () => {
+  /** 验证打开自检弹窗时立即对目标大屏发起校验。 */
   it('开 validate 时按目标屏发，而不是等用户再点一下', async () => {
     const wrapper = render('validate')
     await flushPromises()
@@ -246,6 +252,7 @@ describe('自检在弹窗打开的那一刻就发请求', () => {
     ).toEqual({ dashboardId: 'd-1', isValid: true, issues: [] })
   })
 
+  /** 验证打开其他弹窗时不触发绑定自检请求。 */
   it('没开 validate 就不发', async () => {
     render('share')
     await flushPromises()
@@ -253,8 +260,13 @@ describe('自检在弹窗打开的那一刻就发请求', () => {
   })
 })
 
+/** 验证更换文件或关闭弹窗后过期解析结果不覆盖当前状态。 */
 it('换文件后迟到的解析不能覆盖新包，关闭后的迟到文件不影响再开', async () => {
   const wrapper = render('import')
+  /**
+   * 生成大屏导出 JSON 文本。
+   * @param name 大屏名称
+   */
   const wire = (name: string) =>
     JSON.stringify({
       schema_version: 1,
@@ -268,6 +280,10 @@ it('换文件后迟到的解析不能覆盖新包，关闭后的迟到文件不�
     })
   const picker = wrapper.getComponent(ImportFilePicker)
   const confirm = wrapper.getComponent(ImportDashboardDialog)
+  /**
+   * 释放挂起的文件解析结果。
+   * @param name 大屏名称
+   */
   let release = (name: string) => {
     void name
   }

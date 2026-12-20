@@ -1,35 +1,20 @@
-/**
- * @fileoverview 部件之间的从属关系：直接子件、以某个部件为顶的装配清单，
- * 以及「详情弹窗够不够得着这个部件」的判定。
- *
- * ⚠ `parts` 是**扁平数组**，层级只在 `parentId` 上——文档序就是绑定行号，
- * 换成嵌套结构会让存量大屏每一行绑定改喂另一个部件（见 `bindingRows.ts` 文件头）。
- * ⚠ 本文件每一支都自己防环：落库的 JSON 是用户可控的，A→B→A 一旦递归下去就是
- * 栈溢出，表现是整块大屏白屏，而配置面板上看不出哪一条配错了。成环本身由
- * `collectTwinConfigIssues` 报，这里只负责断在重复那一环、照样给出一份清单。
- */
+/** @fileoverview 部件从属关系查询、装配清单构建与详情可达性判定。 */
 import type { TwinPart } from './types'
 
-/**
- * 装配栏一行：部件 + 它在这棵子树里的位置。
- * ⚠ 同层一律按**文档序**，绝不另排：装配栏上看到的次序与绑点面板上数的行号
- * 必须是同一个，另排一次就没人对得上了。
- */
+/** 装配清单中的单个节点及其层级位置。 */
 export interface TwinAssemblyNode {
   part: TwinPart
-  /** 0 = 打开的那个部件自己。 */
+  /** 相对于根部件的层级深度，根部件为 0。 */
   depth: number
-  /** 同层里的最后一个；连接轨据它把竖线收成半截。 */
+  /** 是否为同层最后一个节点。 */
   isLast: boolean
 }
 
-/** 装配深度上限，超了由诊断提醒：再深下去装配栏缩进就吃光行宽了。 */
-export const MAX_ASSEMBLY_DEPTH = 4
+export const MAX_ASSEMBLY_DEPTH = 4 // 装配层级建议上限
 
 /**
- * id → 部件。
- * ⚠ 重复 id 取**先见者**，与全仓 `parts.find(…)` 的口径一致；重复本身由诊断报，
- * 这里不静默改名。
+ * 构建部件标识到部件对象的索引映射，重复标识保留先出现的条目。
+ * @param parts 归一化后的全部部件
  */
 function indexParts(parts: readonly TwinPart[]): Map<string, TwinPart> {
   const byId = new Map<string, TwinPart>()
@@ -37,14 +22,21 @@ function indexParts(parts: readonly TwinPart[]): Map<string, TwinPart> {
   return byId
 }
 
-/** 实际上级 id；空串 = 顶层。自指与悬空都算顶层。 */
+/**
+ * 解析部件的实际父级标识；自指或不存在时视作顶层。
+ * @param part 当前部件
+ * @param byId 部件标识索引表
+ */
 function resolvedParent(part: TwinPart, byId: Map<string, TwinPart>): string {
   const raw = part.parentId
   if (raw === '' || raw === part.id) return ''
   return byId.has(raw) ? raw : ''
 }
 
-/** 上级 id → 直接子件，各自按文档序。顶层挂在空串上。 */
+/**
+ * 按父级标识分组构建直接子件列表。
+ * @param parts 归一化后的全部部件
+ */
 function childIndex(parts: readonly TwinPart[]): Map<string, TwinPart[]> {
   const byId = indexParts(parts)
   const kids = new Map<string, TwinPart[]>()
@@ -58,9 +50,9 @@ function childIndex(parts: readonly TwinPart[]): Map<string, TwinPart[]> {
 }
 
 /**
- * 某个部件的直接子件，按文档序；`parentId` 给空串即全部顶层部件。
+ * 获取指定部件的直接子件列表；父级标识为空串时返回顶层部件。
  * @param parts 归一化后的全部部件
- * @param parentId 上级部件 id
+ * @param parentId 上级部件标识
  */
 export function partChildren(
   parts: readonly TwinPart[],
@@ -70,11 +62,9 @@ export function partChildren(
 }
 
 /**
- * 从直接上级往上数的祖先链，由近及远。
- * ⚠ 成环或撞上悬空 id 时就地收住，不报错：那两样由诊断报，这里返回一条短链
- * 也比让调用方各自防环强。
+ * 获取指定部件由近及远的祖先链，遇环或悬空引用时停止。
  * @param parts 归一化后的全部部件
- * @param partId 从哪个部件往上数
+ * @param partId 起始部件标识
  */
 export function partAncestors(
   parts: readonly TwinPart[],
@@ -95,9 +85,9 @@ export function partAncestors(
 }
 
 /**
- * 沿上级往上走会不会回到自己（含自指）。
+ * 判断指定部件沿上级链追溯是否成环。
  * @param parts 归一化后的全部部件
- * @param partId 起点部件 id
+ * @param partId 起始部件标识
  */
 export function partOnParentCycle(
   parts: readonly TwinPart[],
@@ -115,10 +105,9 @@ export function partOnParentCycle(
 }
 
 /**
- * 以某个部件为顶的装配清单：深度优先、同层按文档序，第一项是它自己。
- * 部件不存在时给空数组。
+ * 构建以指定部件为根的装配清单；部件不存在时返回空数组。
  * @param parts 归一化后的全部部件
- * @param rootId 打开的那个部件
+ * @param rootId 根部件标识
  */
 export function partAssembly(
   parts: readonly TwinPart[],
@@ -130,8 +119,13 @@ export function partAssembly(
   const out: TwinAssemblyNode[] = []
   const seen = new Set<string>()
 
+  /**
+   * 展开部件子树并防止环引用重复访问。
+   * @param part 当前部件
+   * @param depth 当前深度
+   * @param isLast 是否为同层最后一项
+   */
   const walk = (part: TwinPart, depth: number, isLast: boolean): void => {
-    // ⚠ 这一句就是防环：成环时后代里会再次出现祖先，接着走下去是栈溢出
     if (seen.has(part.id)) return
     seen.add(part.id)
     out.push({ part, depth, isLast })
@@ -146,12 +140,10 @@ export function partAssembly(
 }
 
 /**
- * 这个部件的详情能不能被人看到：自己近距点击就弹，或者某个祖先弹得出来。
- * ⚠ 子件是**从父件的装配栏里**带出来看的，与它自己配了什么点击动作无关——
- * 按「只看 near」判可达会把每一个子件都报成「字段永远显示不出来」，而那正是
- * 这次要显示的东西，整块诊断从此没人看。
+ * 判断指定部件的详情是否可通过自身或祖先入口打开。
  * @param parts 归一化后的全部部件
- * @param partId 要判定的部件
+ * @param partId 待判定的部件标识
+ * @param linkedParts 通过外部入口可打开详情的部件标识集合
  */
 export function partDetailReachable(
   parts: readonly TwinPart[],
@@ -166,10 +158,9 @@ export function partDetailReachable(
 }
 
 /**
- * 后代里有没有配了详情字段的。纯容器父件（自己不取数、子件各自取数）靠它
- * 豁免「弹出来是一张空卡片」那条诊断。
+ * 判断指定部件的后代中是否存在配置了详情字段的部件。
  * @param parts 归一化后的全部部件
- * @param partId 要判定的部件
+ * @param partId 待判定的部件标识
  */
 export function hasFieldedDescendant(
   parts: readonly TwinPart[],

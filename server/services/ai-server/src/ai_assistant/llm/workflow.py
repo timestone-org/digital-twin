@@ -1,4 +1,4 @@
-"""工作流助手使用模型目录为它独立分配的对话模型。"""
+"""装配工作流助手独立使用的对话模型。"""
 
 from langchain_core.language_models import BaseChatModel
 
@@ -19,17 +19,25 @@ from llmcore import (
 )
 from llmcore.guard import GuardedModel
 
-_MODEL_BUDGET_S = 120.0
+_MODEL_BUDGET_S = 120.0  # 工作流模型单次超时上限（秒）
+# 未分配可用模型时的提示文案
 _MODEL_NOT_ASSIGNED = "请在系统管理 → 模型管理 → 工作流助手分配可用的对话模型"
 
 
 def build_workflow_model(
     settings: Settings, catalog: CatalogSource, tokens: TokenSource
 ) -> GuardedModel:
-    """装配独立用途与断路器。Args: settings, catalog, tokens。"""
+    """装配工作流助手专属对话模型。
+
+    Args: settings, catalog, tokens。
+    """
     timeout_s = min(settings.model_timeout_s, _MODEL_BUDGET_S)
 
     async def source(choice: ModelChoice) -> BaseChatModel:
+        """按选择解析工作流助手当前绑定的模型实例。
+
+        Args: choice。
+        """
         await catalog.refresh()
         snapshot = catalog.snapshot()
         found = snapshot.resolve(PURPOSE_WORKFLOW)

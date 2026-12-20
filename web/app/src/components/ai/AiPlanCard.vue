@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 助手的执行计划清单：逐项打勾直到全部完成（ADR-0024）。
- *
- * ⚠ 快照整份来、整份换，这里**不做增量合并**——合并要 id 对齐，而计划事件
- * 的契约就是「来一份盖一份」。
- *
- * ⚠ 完结的计划仍然摆着（收进折叠头），不闪退：用户要能回头看这次做了哪几步。
- */
+/** @fileoverview 助手执行计划卡片，展示步骤进度与状态并支持折叠，每次更新以新计划整份替换。 */
 import { computed, ref } from 'vue'
 import type { AssistantPlan, AssistantPlanStatus } from '@dt/contracts'
 import { DtIcon, DtSpinner, keyedList } from '@dt/ui'
@@ -43,7 +36,10 @@ const title = computed(() =>
   props.plan.title === '' ? '执行计划' : props.plan.title,
 )
 
-/** 终态项的收尾图标；进行中与待办不走图标（各自是转圈与空环）。 */
+/**
+ * 返回终态步骤对应的图标名称，进行中与待办返回 null。
+ * @param status 步骤状态
+ */
 function iconOf(status: AssistantPlanStatus): IconName | null {
   if (status === 'done') return 'check'
   if (status === 'skipped') return 'minus'

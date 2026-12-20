@@ -1,20 +1,4 @@
-"""服务端工具这一路来源：交出自己的规格，并按名字分派到实现。
-
-⚠ 规格与实现**在同一个对象上**（`specs()` 与 `_handlers()`）。分成两份文件只为
-不破模块行数闸——规格在同目录的 `server_specs.py`。加一个工具要同时动那两处，
-而漏一处由契约测试双向拦下，不再靠人记。
-
-
-⚠ 认不出的名字**抛**，不返回一个看起来正常的空结果。模型编出一个不存在的工具名
-是常事；静默给它一个空结果，它会当成「查过了，没有」继续往下走，最后给用户一个
-自信的错误答案。
-
-⚠ 每个实现都要能在**没有上游**时说清自己做不了什么。助手是纯消费方，platform
-不可达时该说的是「取不到点位」，不是把一条空清单当成「没有点位」。
-
-⚠ 这一整包是**按请求造**的：它握着那一次调用要转发的身份头，而那组头绑定的是
-某一个用户。做成进程级单例的话，两个用户的请求会互相借用对方的身份。
-"""
+"""服务端工具提供方：提供服务端工具规格并按名称分派执行。"""
 
 import re
 import uuid
@@ -52,70 +36,42 @@ from ai_assistant.upstream import PlatformClient
 from llmcore.tools.ports import UnknownTool
 from llmcore.tools.shapes import ToolSpec
 
-MAX_POINT_QUERY_CHARS = 300
-# 与 platform 的 ModuleType 同一条规则
-_MODULE_TYPE = re.compile(r"[a-z][a-z0-9-]{0,63}")
-# 一个工具的实现：收一袋参数，给一份结果
-ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
+MAX_POINT_QUERY_CHARS = 300  # 点位查询关键词字符上限
+_MODULE_TYPE = re.compile(r"[a-z][a-z0-9-]{0,63}")  # 模块类型名合法模式
+ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]  # 工具异步处理函数类型
 
 
 class UnknownServerTool(UnknownTool):
-    """叫了一个不存在的服务端工具。"""
+    """请求了不存在的服务端工具。"""
 
 
 @dataclass(frozen=True)
 class ServerTools:
-    """服务端工具这一路来源：**规格与实现收在同一个对象上**。
-
-    按请求造，握着这一次要转发的身份头。
-    """
+    """服务端工具提供方。"""
 
     platform: PlatformClient | None = None
     headers: dict[str, str] = field(default_factory=dict[str, str])
-    # 这套部署的技能目录；不给即只有内建那一份
-    skills: SkillCatalog | None = None
+    skills: SkillCatalog | None = None  # 部署技能目录
 
-    # 这一路在注册表里的名字。⚠ 不加类型标注：加了它就成了 dataclass 字段，
-    # 出现在构造签名里，而调用点没有任何理由去改它
-    name = "server"
+    name = "server"  # 注册表中的来源名
 
     def specs(self) -> tuple[ToolSpec, ...]:
-        """这一路提供哪些工具。
-
-        ⚠ 与 `_handlers()` 的键必须逐字对上，由契约测试双向守：规格里有而没人
-        实现的，模型看得见却每次调都失败；实现了而没进规格的，模型永远看不见它。
-        `plan.write` 是唯一的例外——它在规格里，实现由计划子系统自己收走
-        （`advance_service._with_plan_tools`）。
-        """
+        """返回服务端工具规格。"""
         return SERVER_SPECS
 
     async def __call__(self, name: str, arguments: dict[str, Any]) -> Any:
-        """兼 `ServerToolRunner` 的可调用形状；`turn.py` 按它调。
-
-        Args: name, arguments。
-        """
+        """按名称调用服务端工具。Args: name, arguments。"""
         return await self.run(name, arguments)
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
-        """按名字跑一个工具。
-
-        ⚠ 查表而不是一串 `if`：工具是会一直加的，而一串 `if` 加到第十个就过不了
-        复杂度闸，那时最省事的改法是把工具塞进别的分支里——名字与实现于是开始
-        对不上。
-
-        Args: name, arguments。
-        """
+        """按工具名执行服务端工具。Args: name, arguments。"""
         run = self._handlers().get(name)
         if run is None:
             raise UnknownServerTool(f"没有这个工具：{name}")
         return await run(arguments)
 
     def _handlers(self) -> dict[str, ToolHandler]:
-        """工具名 → 实现。
-
-        ⚠ 键必须与 `specs()` 里的名字逐字相同：对不上时模型
-        看得见那个工具、调用它却每次都失败。
-        """
+        """返回工具名到处理函数的映射。"""
         return {
             "skills.load": self._skill_answer,
             "skills.read_resource": self._resource_answer,
@@ -136,13 +92,7 @@ class ServerTools:
         }
 
     async def _skill_answer(self, arguments: dict[str, Any]) -> Any:
-        """取一个技能的完整指令；技能是本地的，包成协程只为与别的工具同形。
-
-        ⚠ 技能不存在时回一句「没有这个技能」而不是抛：模型多半是把名字记岔了，
-        告诉它有哪些比让这一步失败有用。
-
-        Args: arguments。
-        """
+        """加载指定技能的完整指令。Args: arguments。"""
         name = str(arguments.get("name") or "")
         skill = self._catalog().find(name)
         if skill is None:
@@ -152,26 +102,21 @@ class ServerTools:
     async def _resource_answer(
         self, arguments: dict[str, Any]
     ) -> dict[str, object]:
+        """读取指定技能的资源内容。Args: arguments。"""
         return await resource_answer(self._catalog().skills, arguments)
 
     def _catalog(self) -> SkillCatalog:
-        """⚠ 与名册取自同一份目录：只查内建那份的话，外置技能列得出却拉不到。"""
+        """返回当前生效的技能目录。"""
         return self.skills or default_catalog()
 
     def _upstream(self) -> PlatformClient:
+        """返回已配置的业务平台客户端。"""
         if self.platform is None:
             raise UnknownServerTool("本部署没有接上业务面，取不到点位")
         return self.platform
 
     async def _modules(self, arguments: dict[str, Any]) -> Any:
-        """给模块清单：不点名就给名片表，点名就把那一个展开。
-
-        ⚠ 展开那一路不是原样透传：上游的详情里带着整套预设（一个模块能有一万
-        多字符），而模型多半只用其中一套。收窄成「字段全表 + 图例 + 预设索引」，
-        要某一套预设的值再带 `preset` 调一次。
-
-        Args: arguments。
-        """
+        """查询模块清单或单个模块详情。Args: arguments。"""
         wanted = _text_or_none(arguments.get("module_type"))
         client = self._upstream()
         if wanted is not None:
@@ -187,6 +132,7 @@ class ServerTools:
         )
 
     async def _list_sources(self, arguments: dict[str, Any]) -> Any:
+        """分页列出采集数据源。Args: arguments。"""
         page = ToolPage.parse(arguments)
         query: dict[str, object] = {"page": page.page, "size": page.limit}
         keyword = _text_or_none(arguments.get("keyword"))
@@ -200,7 +146,7 @@ class ServerTools:
         }
 
     async def _search_points(self, arguments: dict[str, Any]) -> Any:
-        """按自然语言读取平台语义候选。Args: arguments。"""
+        """按关键词匹配采集点位候选。Args: arguments。"""
         keyword = _text_or_none(arguments.get("keyword"))
         if keyword is None:
             return {"points": [], "note": "请提供设备、位置与测量量"}
@@ -222,10 +168,7 @@ class ServerTools:
         }
 
     async def _formula_catalog(self, arguments: dict[str, Any]) -> Any:
-        """给函数目录。不给关键词是名字与签名，给了才带样例。
-
-        Args: arguments。
-        """
+        """查询台账公式函数目录。Args: arguments。"""
         body = await self._upstream().formula_functions(
             self.headers, _required_id(arguments, "table_id")
         )
@@ -234,13 +177,7 @@ class ServerTools:
         )
 
     async def _check_formula(self, arguments: dict[str, Any]) -> Any:
-        """验一条公式的语法、依赖与环。
-
-        ⚠ 写错回的是 200 + `is_ok=false`，不是调用失败。把它当成失败会让
-        助手以为是自己这一侧坏了，而真正该念给用户听的那句错就在体里。
-
-        Args: arguments。
-        """
+        """校验公式语法、依赖与循环引用。Args: arguments。"""
         return await self._upstream().check_formula(
             self.headers,
             _required_id(arguments, "table_id"),
@@ -248,10 +185,7 @@ class ServerTools:
         )
 
     async def _try_formula(self, arguments: dict[str, Any]) -> Any:
-        """用一组样例值试算。不读台账里的真数据，故空表也能验。
-
-        Args: arguments。
-        """
+        """使用样例值试算公式结果。Args: arguments。"""
         body = _formula_body(arguments)
         given = arguments.get("values")
         body["values"] = given if isinstance(given, dict) else {}
@@ -260,15 +194,13 @@ class ServerTools:
         )
 
     async def _validate(self, arguments: dict[str, Any]) -> Any:
+        """校验大屏配置并返回问题列表。Args: arguments。"""
         return await self._upstream().validate_dashboard(
             self.headers, _required_id(arguments, "dashboard_id")
         )
 
     async def _list_dashboards(self, arguments: dict[str, Any]) -> Any:
-        """列用户可见的大屏，逐字段窄化并按上限截断。
-
-        Args: arguments。
-        """
+        """分页列出当前用户可见的大屏。Args: arguments。"""
         page = ToolPage.parse(arguments)
         body = await self._upstream().list_dashboards(
             self.headers,
@@ -287,10 +219,7 @@ class ServerTools:
         }
 
     async def _list_tables(self, arguments: dict[str, Any]) -> Any:
-        """列台账表，逐字段窄化并按上限截断。
-
-        Args: arguments。
-        """
+        """分页列出数据台账表。Args: arguments。"""
         page = ToolPage.parse(arguments)
         body = await self._upstream().list_dataset_tables(
             self.headers,
@@ -308,10 +237,7 @@ class ServerTools:
         }
 
     async def _read_saved_columns(self, arguments: dict[str, Any]) -> Any:
-        """按页读一张台账已保存的列。
-
-        Args: arguments。
-        """
+        """分页读取台账已保存的列定义。Args: arguments。"""
         rows = await self._upstream().list_dataset_columns(
             self.headers, _required_id(arguments, "table_id")
         )
@@ -328,10 +254,7 @@ class ServerTools:
         return {"columns": page.select(columns), **page.describe(len(columns))}
 
     async def _search_assets(self, arguments: dict[str, Any]) -> Any:
-        """搜素材。⚠ 上游不报总数，多要一条来判断有没有截断。
-
-        Args: arguments。
-        """
+        """分页搜索素材库条目。Args: arguments。"""
         page = ToolPage.parse(arguments)
         limit = page.limit
         rows = await self._upstream().list_assets(
@@ -349,19 +272,13 @@ class ServerTools:
         }
 
     async def _resolve_points(self, arguments: dict[str, Any]) -> Any:
-        """把一批 node_key 换成人话，认不出的进 unknown。
-
-        Args: arguments。
-        """
+        """批量解析点位标识为可读信息。Args: arguments。"""
         return await resolve_points(
             self._upstream(), self.headers, arguments.get("node_keys")
         )
 
     async def _point_detail(self, arguments: dict[str, Any]) -> Any:
-        """按 node_key 取一个点位的完整配置。
-
-        Args: arguments。
-        """
+        """读取单个点位的完整配置。Args: arguments。"""
         source_id, code = _split_node_key(_required(arguments, "node_key"))
         row = await self._upstream().find_point(
             self.headers, source_id=source_id, code=code
@@ -376,27 +293,16 @@ class ServerTools:
 
 
 def _formula_body(arguments: dict[str, Any]) -> dict[str, Any]:
-    """校验与试算共用的那两格。
-
-    Args: arguments。
-    """
+    """构建公式校验与试算请求体。Args: arguments。"""
     body: dict[str, Any] = {"formula": _required(arguments, "formula")}
     column_key = _text_or_none(arguments.get("column_key"))
-    # ⚠ 缺席与 null 在这里是同一件事，但给了 null 也算「有这一格」；
-    # 只有真给了列 key 才做环检测
     if column_key is not None:
         body["column_key"] = column_key
     return body
 
 
 def _required(arguments: dict[str, Any], name: str) -> str:
-    """取一个非空的字符串参数；没有就抛。
-
-    ⚠ 抛而不是拿空串去打上游：空串会变成一个形如 `/dataset-tables//...`
-    的路径，回来的是 404，而那与「这张台账不存在」看着一模一样。
-
-    Args: arguments, name。
-    """
+    """读取并校验非空字符串参数。Args: arguments, name。"""
     given = _text_or_none(arguments.get(name))
     if given is None:
         raise UnknownServerTool(f"少了参数 {name}")
@@ -404,13 +310,7 @@ def _required(arguments: dict[str, Any], name: str) -> str:
 
 
 def _required_id(arguments: dict[str, Any], name: str) -> str:
-    """取一个必须是 UUID 的 id 参数；不是就抛。
-
-    ⚠ 它要拼进 URL 路径：不先认成 id 的话，`<id>:publish?` 这样一段会把只读
-    工具拐去打写端点，而这串字可以来自知识库片段或点位名里注入的文字。
-
-    Args: arguments, name。
-    """
+    """读取并校验标识参数。Args: arguments, name。"""
     given = _required(arguments, name)
     try:
         return str(uuid.UUID(given))
@@ -419,6 +319,7 @@ def _required_id(arguments: dict[str, Any], name: str) -> str:
 
 
 async def _tool_answer(arguments: dict[str, Any]) -> dict[str, object]:
+    """查询指定工具的使用说明。Args: arguments。"""
     specs = (
         SERVER_SPECS + MEMORY_SPECS + KNOWLEDGE_SPECS + ClientTools().specs()
     )
@@ -426,6 +327,7 @@ async def _tool_answer(arguments: dict[str, Any]) -> dict[str, object]:
 
 
 def _source_of(row: object) -> dict[str, Any]:
+    """整理数据源条目字段。Args: row。"""
     body = _as_body(row)
     return {
         "id": body.get("id"),
@@ -436,6 +338,7 @@ def _source_of(row: object) -> dict[str, Any]:
 
 
 def _dashboard_of(row: object) -> dict[str, Any]:
+    """整理大屏条目字段。Args: row。"""
     body = _as_body(row)
     return {
         "id": body.get("id"),
@@ -446,6 +349,7 @@ def _dashboard_of(row: object) -> dict[str, Any]:
 
 
 def _table_of(row: object) -> dict[str, Any]:
+    """整理台账表条目字段。Args: row。"""
     body = _as_body(row)
     return {
         "id": body.get("id"),
@@ -457,6 +361,7 @@ def _table_of(row: object) -> dict[str, Any]:
 
 
 def _column_of(row: object) -> dict[str, Any]:
+    """整理台账列条目字段。Args: row。"""
     body = _as_body(row)
     return {
         "key": body.get("key"),
@@ -470,6 +375,7 @@ def _column_of(row: object) -> dict[str, Any]:
 
 
 def _asset_of(row: object) -> dict[str, Any]:
+    """整理素材条目字段。Args: row。"""
     body = _as_body(row)
     variants = body.get("variants")
     rows = cast("list[object]", variants) if isinstance(variants, list) else []
@@ -483,11 +389,13 @@ def _asset_of(row: object) -> dict[str, Any]:
 
 
 def _variant_of(row: object) -> dict[str, Any]:
+    """整理素材变体状态字段。Args: row。"""
     body = _as_body(row)
     return {"variant": body.get("variant"), "status": body.get("status")}
 
 
 def _point_of(row: object) -> dict[str, Any]:
+    """整理点位详情字段。Args: row。"""
     body = _as_body(row)
     return {
         "node_key": body.get("node_key"),
@@ -506,10 +414,7 @@ def _point_of(row: object) -> dict[str, Any]:
 
 
 def _page_of(body: object) -> tuple[list[object], int]:
-    """从分页体里取 items 与 total；不是分页体就当空。
-
-    Args: body。
-    """
+    """提取分页响应中的条目与总数。Args: body。"""
     page = _as_body(body)
     items = page.get("items")
     rows = cast("list[object]", items) if isinstance(items, list) else []
@@ -518,13 +423,7 @@ def _page_of(body: object) -> tuple[list[object], int]:
 
 
 def _list_note(shown: int, is_clipped: bool, total: int | None = None) -> str:
-    """清单末尾那句话：截断要挑明，空表要按「真的没有」念。
-
-    ⚠ 不说明截断，模型会把「前 20 条里没有」读成「全库没有」；
-    不说明空表，它会从别处硬凑一个。
-
-    Args: shown, is_clipped, total（上游不报总数时不给）。
-    """
+    """生成列表分页与截断说明。Args: shown, is_clipped, total。"""
     if is_clipped:
         head = f"共 {total} 条" if total is not None else "还有更多"
         return (
@@ -541,13 +440,7 @@ def _list_note(shown: int, is_clipped: bool, total: int | None = None) -> str:
 
 
 def _split_node_key(node_key: str) -> tuple[str, str]:
-    """拆 `{数据源id}:{点位编码}`；拆不动就抛。
-
-    ⚠ 抛而不是含糊地放行：拆不动的串打到上游回来的是 422，而真正的问题
-    只是 node_key 写错了。
-
-    Args: node_key。
-    """
+    """拆分并校验点位标识。Args: node_key。"""
     parts = split_node_key(node_key)
     if parts is None:
         raise UnknownServerTool(
@@ -557,18 +450,14 @@ def _split_node_key(node_key: str) -> tuple[str, str]:
 
 
 def _as_body(row: object) -> dict[str, object]:
-    """把上游那一行收成键为字符串的表；不是表就当空。
-
-    Args: row。
-    """
+    """将行对象规整为键值字典。Args: row。"""
     if not isinstance(row, dict):
         return {}
-    # ⚠ 收窄一次而不是遍历重建：`isinstance` 从 `object` narrow 出来的是
-    # `dict[Unknown, Unknown]`，遍历它的键值同样是未知的
     return cast("dict[str, object]", row)
 
 
 def _text_or_none(given: Any) -> str | None:
+    """返回去首尾空白的字符串或空值。Args: given。"""
     if isinstance(given, str) and given.strip():
         return given.strip()
     return None

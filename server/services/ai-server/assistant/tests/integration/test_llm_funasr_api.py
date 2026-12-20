@@ -1,4 +1,4 @@
-"""FunASR 供应商和语音识别分配的真库契约。"""
+"""验证 FunASR 供应商配置与语音识别用途分配的契约。"""
 
 import httpx
 import pytest
@@ -15,6 +15,10 @@ llm_context = api.llm_context
 async def test_funasr_assignment_delivers_full_ws_path_and_optional_key(
     llm_context: AppContext, settings: Settings, api_key: str | None
 ) -> None:
+    """验证 FunASR 分配下发完整 WS 路径与可选密钥。
+
+    Args: llm_context, settings, api_key。
+    """
     client = llm_context.client
     provider = await api._create(
         client,

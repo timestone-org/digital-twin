@@ -5,6 +5,11 @@ import type { Group, Point, Position, Segment } from './diagramTypes'
 import { MARGIN, TRACK } from './diagramTypes'
 import { required } from './required'
 
+/**
+ * 计算指定连线组对应的右侧垂直走线横坐标。
+ * @param state 布局放置状态
+ * @param index 连线组索引
+ */
 function railPosition(state: Placement, index: number): number {
   return (
     state.document.paper.width -
@@ -14,6 +19,10 @@ function railPosition(state: Placement, index: number): number {
     (state.plan.count - 1 - required(state.plan.lanes.get(index))) * TRACK
   )
 }
+/**
+ * 排序各展示行出入通道中的连线组索引。
+ * @param state 布局放置状态
+ */
 function orderChannels(state: Placement) {
   state.incoming.forEach((ids, row) => {
     state.incoming[row] = orderHeaders(ids, row, state.groups, {
@@ -22,6 +31,10 @@ function orderChannels(state: Placement) {
       railX: (index) => railPosition(state, index),
     })
   })
+  /**
+   * 获取指定连线组源节点中最靠左的横坐标。
+   * @param index 连线组索引
+   */
   const left = (index: number) =>
     Math.min(
       ...required(state.groups[index]).sources.map(
@@ -32,6 +45,7 @@ function orderChannels(state: Placement) {
     ids.sort((first, second) => left(second) - left(first)),
   )
 }
+/** 单组连线的路由上下文与汇合点集合。 */
 interface Network {
   index: number
   sources: Position[]
@@ -40,13 +54,29 @@ interface Network {
   railX: number
   joins: number[]
 }
+/** 为布局中的各连线组生成正交连接线段。 */
 class Connections {
   readonly segments: Segment[] = []
+  /**
+   * 构造连线生成器。
+   * @param state 布局放置状态
+   */
   constructor(readonly state: Placement) {}
+  /**
+   * 追加一条非零长度的连接线段。
+   * @param group 所属连线组索引
+   * @param start 线段起点
+   * @param end 线段终点
+   * @param arrow 是否在终点绘制箭头
+   */
   add(group: number, start: Point, end: Point, arrow = false) {
     if (start[0] !== end[0] || start[1] !== end[1])
       this.segments.push({ group, start, end, arrow })
   }
+  /**
+   * 绘制连线组从源节点引出至侧通道的线段。
+   * @param network 连线组路由上下文
+   */
   sources(network: Network) {
     if (network.lane === undefined) return
     for (const position of network.sources) {
@@ -60,6 +90,11 @@ class Connections {
       network.joins.push(y)
     }
   }
+  /**
+   * 绘制连线组接入指定目标行的汇流线与入箭线段。
+   * @param network 连线组路由上下文
+   * @param row 目标展示行索引
+   */
   targets(network: Network, row: number) {
     const children = network.group.targets
       .map((id) => required(this.state.positions.get(id)))
@@ -88,6 +123,11 @@ class Connections {
         true,
       )
   }
+  /**
+   * 生成单个连线组的全部正交线段。
+   * @param group 连线组定义
+   * @param index 连线组索引
+   */
   group(group: Group, index: number) {
     const sources = group.sources.map((id) =>
       required(this.state.positions.get(id)),
@@ -116,6 +156,10 @@ class Connections {
       )
   }
 }
+/**
+ * 为已放置完成的布局状态生成全部连接线段。
+ * @param state 布局放置状态
+ */
 export function connectRows(state: Placement): Segment[] {
   orderChannels(state)
   const connections = new Connections(state)

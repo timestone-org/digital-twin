@@ -22,13 +22,17 @@ def install(
     monkeypatch: pytest.MonkeyPatch,
     respond: Callable[[httpx.Request], httpx.Response],
 ) -> None:
+    """替换目录服务的模拟 HTTP 传输。Args: monkeypatch, respond。"""
+
     def client(_connection: BdmConnection) -> BdmClient:
+        """创建使用模拟传输的 BDM 客户端。Args: _connection。"""
         return BdmClient(connection(), transport=httpx.MockTransport(respond))
 
     monkeypatch.setattr(bdm_catalog, "BdmClient", client)
 
 
 def test_capabilities_are_local_configuration_not_credentials() -> None:
+    """验证能力读面返回本地配置且不包含凭据与地址。"""
     enabled = bdm_catalog.capabilities(connection())
     assert enabled.is_configured
     assert enabled.timezone == "Asia/Shanghai"
@@ -61,7 +65,10 @@ def test_capabilities_are_local_configuration_not_credentials() -> None:
 async def test_only_unit_property_binding_can_be_imported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证指标来源中仅有效单元属性绑定可选。Args: monkeypatch。"""
+
     def respond(request: httpx.Request) -> httpx.Response:
+        """校验指标查询参数并返回多来源条目。Args: request。"""
         assert request.url.path.endswith("/indicators")
         assert dict(request.url.params) == {
             "code": "energy.intensity",
@@ -113,6 +120,7 @@ async def test_only_unit_property_binding_can_be_imported(
 async def test_indicator_empty_page_allows_omitted_default_total(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证空指标页省略总数时按零处理。Args: monkeypatch。"""
     install(
         monkeypatch, lambda _: success({"items": [], "page": 1, "pageSize": 50})
     )
@@ -124,6 +132,7 @@ async def test_indicator_empty_page_allows_omitted_default_total(
 
 
 async def test_indicator_query_requires_server_connection() -> None:
+    """验证未启用集成时查询指标列表报错。"""
     with pytest.raises(BdmReadFailed, match="未启用"):
         await bdm_catalog.read_indicators(None, BdmIndicatorQuery())
 
@@ -131,6 +140,7 @@ async def test_indicator_query_requires_server_connection() -> None:
 async def test_malformed_indicator_binding_is_not_silently_selectable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证畸形指标绑定响应会显式报错。Args: monkeypatch。"""
     install(
         monkeypatch,
         lambda _: success(

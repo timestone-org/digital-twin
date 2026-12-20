@@ -1,11 +1,4 @@
-/**
- * @fileoverview 绑定上的三个动作：绑公式、换绑与启停、解绑。
- *
- * ⚠ 换绑的回执带「哪些台账列会跟着变」，界面必须**如实报出来**：一条公式往往
- * 被多张台账引用，换一个版本等于同时改掉那些列的口径（MODELING_DESIGN §7.7）。
- * ⚠ 重算**不在这里做**：那是 `dataset:backfill` 档位的权限，由用户到台账页
- * 显式发起。
- */
+/** @fileoverview 管理模型与公式的绑定、换绑、启停及解绑操作。 */
 import type { ModelingBinding, ModelingBindingImpact } from '@dt/contracts'
 import { useToast } from '@dt/ui'
 import { ref } from 'vue'
@@ -14,9 +7,13 @@ import * as modeling from '@/api/modeling'
 import { describeError } from '@/composables/useAsyncList'
 import type { BindingReplacement } from './useFormulaBindingChoice'
 
+/** 消息提示实例类型。 */
 export type Toast = ReturnType<typeof useToast>
 
-/** 把回执里的影响面说成一句人话。一条都没有时也要说清楚。 */
+/**
+ * 生成公式绑定变更影响的台账列提示文本。
+ * @param impact 绑定变更影响结果
+ */
 export function impactText(impact: ModelingBindingImpact): string {
   if (impact.usages.length === 0) {
     return '暂无台账列引用该公式。'
@@ -27,7 +24,11 @@ export function impactText(impact: ModelingBindingImpact): string {
   return `以下台账列的计算规则已变更。如需更新历史结果，请在对应台账中执行回填。${columns}`
 }
 
-/** 跑一次动作，失败时把原因 toast 出来。给本目录另外那个组合式共用。 */
+/**
+ * 执行异步操作并在失败时展示错误提示。
+ * @param task 待执行的异步任务
+ * @param toast 消息提示实例
+ */
 export async function attempt<T>(
   task: () => Promise<T>,
   toast: Toast,
@@ -40,10 +41,18 @@ export async function attempt<T>(
   }
 }
 
+/**
+ * 提供公式绑定的创建、更新与解除操作。
+ * @param onDone 操作成功后的回调
+ */
 export function useBindingOps(onDone: () => void) {
   const isBusy = ref(false)
   const toast = useToast()
 
+  /**
+   * 执行带繁忙状态控制的异步操作。
+   * @param task 待执行的异步任务
+   */
   async function run<T>(task: () => Promise<T>): Promise<T | null> {
     isBusy.value = true
     const done = await attempt(task, toast)
@@ -54,7 +63,6 @@ export function useBindingOps(onDone: () => void) {
 
   return {
     isBusy,
-    /** 把一个版本绑到一条已有的公式条目上；返回是否绑成。 */
     bind: async (
       fxCode: string,
       versionId: string,
@@ -76,7 +84,6 @@ export function useBindingOps(onDone: () => void) {
       else toast.success(`已绑定公式「${result.fx_code}」`)
       return true
     },
-    /** 换版本或启停。 */
     update: async (
       bindingId: string,
       patch: { model_version_id?: string; is_enabled?: boolean },
@@ -86,7 +93,6 @@ export function useBindingOps(onDone: () => void) {
       )
       if (impact !== null) toast.success(impactText(impact))
     },
-    /** 解绑。公式条目本身不动。 */
     unbind: async (bindingId: string) => {
       const done = await run(() => modeling.deleteModelingBinding(bindingId))
       if (done !== null) toast.success('已解绑')

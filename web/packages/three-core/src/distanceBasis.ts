@@ -1,24 +1,14 @@
-/**
- * @fileoverview 元素套距离规则时的基准点：信息牌落在哪、能量流的中点在哪。
- * 运行态逐帧判显隐用它，编辑器右栏「量当前距离」也用它。
- *
- * ⚠ 两处各算一遍必然漂，而漂了的表现只是「量出来的数填进去不生效」——
- * 既不报错，也没有任何别的痕迹。
- */
+/** @fileoverview 提供信息牌与能量流等覆盖层元素在距离计算时使用的基准点解析。 */
 import type { TwinAnchor, TwinFlowLink, TwinPanel, Vec3 } from '@dt/twin-config'
 import * as THREE from 'three'
 
-/** 相邻两点近到这个距离以内就当成同一个点 */
-const MIN_SEGMENT = 1e-6
-/** 曲线参数上的中点 */
-const MIDPOINT_T = 0.5
+const MIN_SEGMENT = 1e-6 // 相邻重合点判定距离阈值
+const MIDPOINT_T = 0.5 // 曲线中点归一化参数
 
 /**
- * 信息牌的落点：锚点优先，锚点悬空时退回自带坐标，再叠偏移。
- * ⚠ 退回而不是不画：一张配好了字段的牌因为锚点被删就整个消失，用户只会觉得
- * 「我的牌哪去了」。悬空引用由 `collectTwinConfigIssues` 单独报出来。
- * @param panel 归一化后的信息牌
- * @param anchors 归一化后的锚点，用来解析 `anchorId`
+ * 计算信息牌在三维空间中的基准落点。
+ * @param panel 信息牌配置
+ * @param anchors 锚点配置列表
  */
 export function panelPositionOf(
   panel: TwinPanel,
@@ -37,14 +27,9 @@ export function panelPositionOf(
 }
 
 /**
- * 能量流路径上解析得出的途经点。
- *
- * ⚠ 悬空的锚点引用只跳过那一个点，不废掉整条流——悬空引用由
- * `collectTwinConfigIssues` 单独报出来，渲染层不替它报警。
- * ⚠ 连着的重合点必须并成一个：CatmullRom 在重合点上切线是零向量，
- * TubeGeometry 归一化它会写出 NaN 顶点，那根管线会整根从画面上消失。
- * @param flow 归一化后的能量流
- * @param anchorById 锚点 id → 锚点
+ * 解析能量流路径对应的有效途经点列表。
+ * @param flow 能量流配置
+ * @param anchorById 锚点映射表
  */
 export function flowPathPointsOf(
   flow: TwinFlowLink,
@@ -63,17 +48,17 @@ export function flowPathPointsOf(
 }
 
 /**
- * 路径曲线的中点。一条流没有单一坐标，`self` 参考系按它算距离。
- * @param curve 铺管线用的那条曲线
+ * 获取路径曲线的中点坐标。
+ * @param curve 路径曲线
  */
 export function curveMidpoint(curve: THREE.CatmullRomCurve3): THREE.Vector3 {
   return curve.getPointAt(MIDPOINT_T)
 }
 
 /**
- * 一条能量流的落点；途经点不足两个时给 null——那条流本来就画不出线。
- * @param flow 归一化后的能量流
- * @param anchors 归一化后的锚点，用来解析 `pathAnchors`
+ * 计算能量流用于距离判定的中点坐标。
+ * @param flow 能量流配置
+ * @param anchors 锚点配置列表
  */
 export function flowMidpointOf(
   flow: TwinFlowLink,

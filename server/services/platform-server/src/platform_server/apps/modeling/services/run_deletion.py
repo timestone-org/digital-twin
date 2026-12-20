@@ -26,7 +26,7 @@ async def delete_run(
     run_id: uuid.UUID,
     store: ObjectStore | None,
 ) -> CommandResourceOut:
-    """删除终态训练和未使用的模型；Args: session, run_id, store。"""
+    """删除终态训练记录及未被引用的关联模型。Args: session, run_id, store。"""
     run = await require_run(session, run_id)
     await pipeline_crud.lock(session, run.pipeline_id)
     await session.refresh(run, with_for_update=True)
@@ -51,6 +51,7 @@ async def _clean_artifacts(
     run_id: uuid.UUID,
     version_id: uuid.UUID | None,
 ) -> None:
+    """清理已删除运行及模型的对象存储产物。Args: store, run_id, version_id。"""
     try:
         await store.delete_prefix(artifact_store.run_prefix(str(run_id)))
         if version_id is not None:

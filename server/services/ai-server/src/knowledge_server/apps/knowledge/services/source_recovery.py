@@ -1,4 +1,4 @@
-"""在短事务中接续已完成或投递中断的来源版本。"""
+"""接续处理已就绪待发布或投递中断的来源版本。"""
 
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
@@ -18,6 +18,7 @@ from lib.utils.timeutils import utcnow
 
 type Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
+# 候选待恢复来源文档查询
 _RECLAIM = text("""
     WITH ready AS MATERIALIZED (
         SELECT d.base_id,d.id FROM knowledge.kb_source_records r
@@ -48,13 +49,15 @@ _RECLAIM = text("""
 
 @dataclass(frozen=True)
 class SourceVersionRecovery:
+    """负责接续待发布或待重投来源版本的恢复器。"""
+
     sessions: Sessions
     stream: StreamLike
     target: StreamGroup
     pending_grace_s: float
 
     async def run_one(self) -> bool:
-        """从持久记录接续一种待处理状态。"""
+        """尝试接续处理一条待发布或待重投的来源文档。"""
         cutoff = utcnow() - timedelta(seconds=self.pending_grace_s)
         async with self.sessions() as session:
             rows = await session.execute(_RECLAIM, {"cutoff": cutoff})
@@ -83,6 +86,10 @@ class SourceVersionRecovery:
     async def _publish(
         self, session: AsyncSession, document: KnowledgeDocument
     ) -> bool:
+        """尝试发布已就绪的来源文档版本。
+
+        Args: session, document。
+        """
         async with session.begin_nested() as publishing:
             published = await source_records.publish_ready(
                 session, document.base_id, document.id
@@ -94,6 +101,10 @@ class SourceVersionRecovery:
     async def _redispatch(
         self, session: AsyncSession, document: KnowledgeDocument
     ) -> bool:
+        """重新投递待摄取的来源文档任务。
+
+        Args: session, document。
+        """
         generation = uuid7()
         if not await crud.document.mark_requeued(
             session, document.id, generation

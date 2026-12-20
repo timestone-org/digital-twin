@@ -1,9 +1,5 @@
 /**
- * @fileoverview 库里的历史回放成时间线的规矩。
- *
- * 守的是几条容易静默漂掉的映射：循环代发的「（自动继续）」催促要回放成 note
- * 而不是用户的话（否则历史里像用户自己在念咒）；工具消息不回放（那是模型的
- * 输入）；步骤标题库里不存，回放时要用名字与状态凑出来。
+ * @fileoverview 校验助手历史消息回放为时间线条目的角色映射、步骤展示与回执还原规则。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -24,6 +20,10 @@ import {
 import AiToolCard from '@/components/ai/AiToolCard.vue'
 import { outputPreview } from '@/features/ai/stepPreview'
 
+/**
+ * 构造测试用的助手步骤对象。
+ * @param partial 需要覆盖的步骤字段
+ */
 function stepOf(partial: Partial<AssistantStep> = {}): AssistantStep {
   return {
     id: 'st1',
@@ -42,6 +42,10 @@ function stepOf(partial: Partial<AssistantStep> = {}): AssistantStep {
   }
 }
 
+/**
+ * 构造测试用的助手消息对象。
+ * @param partial 需要覆盖的消息字段
+ */
 function messageOf(partial: Partial<AssistantMessage> = {}): AssistantMessage {
   return {
     id: 'm1',
@@ -56,6 +60,10 @@ function messageOf(partial: Partial<AssistantMessage> = {}): AssistantMessage {
   }
 }
 
+/**
+ * 构造包含指定消息列表的测试会话详情。
+ * @param messages 会话消息列表
+ */
 function detailOf(messages: AssistantMessage[]): AssistantSessionDetail {
   return {
     id: 's1',
@@ -79,7 +87,9 @@ beforeEach(() => {
   __resetEntryIds()
 })
 
+/** 测试不同消息角色回放为时间线条目的映射规则。 */
 describe('各 role 的映射', () => {
+  /** 验证用户与助手消息分别回放为对应角色条目。 */
   it('用户说的回放成 user，助手说的回放成 assistant', () => {
     const log = replayedLog(
       detailOf([
@@ -98,6 +108,7 @@ describe('各 role 的映射', () => {
     ])
   })
 
+  /** 验证助手消息按先步骤后正文的顺序回放。 */
   it('助手消息先摆步骤再摆正文', () => {
     const log = replayedLog(
       detailOf([
@@ -115,6 +126,7 @@ describe('各 role 的映射', () => {
     ])
   })
 
+  /** 验证助手正文为空时仅回放步骤而不生成空消息条目。 */
   it('助手正文为空时只回放步骤，不生出空气泡', () => {
     const log = replayedLog(
       detailOf([
@@ -124,6 +136,7 @@ describe('各 role 的映射', () => {
     expect(log.entries.map((one) => one.role)).toEqual(['step'])
   })
 
+  /** 验证工具角色消息不回放为可见时间线条目。 */
   it('工具消息不回放：工具结果是模型的输入，不是给人看的', () => {
     const log = replayedLog(
       detailOf([
@@ -134,7 +147,9 @@ describe('各 role 的映射', () => {
   })
 })
 
+/** 测试自动继续催促消息的回放识别规则。 */
 describe('自动继续的催促', () => {
+  /** 验证自动继续催促消息回放为提示条目而非用户消息。 */
   it('「（自动继续）」开头的用户消息回放成 note，不是用户的话', () => {
     const log = replayedLog(
       detailOf([messageOf({ content_json: { text: PLAN_CONTINUE_TEXT } })]),
@@ -142,6 +157,7 @@ describe('自动继续的催促', () => {
     expect(log.entries.map((one) => one.role)).toEqual(['note'])
   })
 
+  /** 验证回放的自动继续提示文案与实时运行提示一致。 */
   it('回放出来的 note 与直播时那条同一句话', () => {
     const log = replayedLog(
       detailOf([messageOf({ content_json: { text: PLAN_CONTINUE_TEXT } })]),
@@ -149,12 +165,15 @@ describe('自动继续的催促', () => {
     expect(log.entries[0]?.text).toBe(PLAN_CONTINUE_NOTE)
   })
 
+  /** 验证自动继续前缀与运行提示用语开头保持一致。 */
   it('识别的前缀确实是 turnRunner 催促用语的开头（漂开这条映射就失灵）', () => {
     expect(PLAN_CONTINUE_TEXT.startsWith(AUTO_CONTINUE_PREFIX)).toBe(true)
   })
 })
 
+/** 测试回放步骤标题的生成规则。 */
 describe('步骤标题', () => {
+  /** 验证服务端工具步骤根据名称与状态生成标题并保留错误。 */
   it('库里不存标题，用名字与状态凑一句', () => {
     const log = replayedLog(
       detailOf([
@@ -177,6 +196,7 @@ describe('步骤标题', () => {
     expect(log.entries[1]?.step?.error).toBe('点位不存在')
   })
 
+  /** 验证客户端工具步骤标题与实时运行文案口径一致。 */
   it('客户端工具的步骤与直播时同一套措辞', () => {
     const log = replayedLog(
       detailOf([
@@ -203,6 +223,7 @@ describe('步骤标题', () => {
     ])
   })
 
+  /** 验证模型步骤根据后续工具数量生成对应标题。 */
   it('模型那一步与直播同口径：后面跟了几个工具就说决定调用几个，没有就是给出答复', () => {
     const log = replayedLog(
       detailOf([
@@ -226,6 +247,7 @@ describe('步骤标题', () => {
     ])
   })
 
+  /** 验证步骤名称缺失时使用种类作为标题回退。 */
   it('名字缺失时退回种类，不出现空标题', () => {
     const log = replayedLog(
       detailOf([
@@ -240,7 +262,9 @@ describe('步骤标题', () => {
   })
 })
 
+/** 测试异常消息内容与未知角色的防御行为。 */
 describe('坏形状防御', () => {
+  /** 验证缺少文本或文本类型异常的消息被跳过。 */
   it('content_json 里没有文本或不是字符串时整条跳过，不渲染 undefined', () => {
     const log = replayedLog(
       detailOf([
@@ -251,6 +275,7 @@ describe('坏形状防御', () => {
     expect(log.entries).toEqual([])
   })
 
+  /** 验证无法识别的消息角色被忽略。 */
   it('认不出的 role 一律不回放', () => {
     const log = replayedLog(
       detailOf([
@@ -261,7 +286,9 @@ describe('坏形状防御', () => {
   })
 })
 
+/** 测试回放步骤的入参与产出展示行为。 */
 describe('回放里的入参与产出', () => {
+  /** 验证历史完整结果正确生成可读展示且隐藏内部指纹字段。 */
   it('历史完整结果先生成展示，内部回执指纹不进入可读详情', async () => {
     const raw = {
       items: Array.from({ length: 20 }, (_, at) => ({
@@ -299,6 +326,7 @@ describe('回放里的入参与产出', () => {
     expect(step.output).toBe(outputPreview(stored))
   })
 
+  /** 验证历史紧凑文本结果按原文展示且不含指纹字段。 */
   it('历史紧凑正文按原文展示，不混入持久化指纹', () => {
     const text =
       'has_more: false\n\n| id | name |\n| --- | --- |\n| p1 | 温度 |'
@@ -317,8 +345,8 @@ describe('回放里的入参与产出', () => {
     ).toBe(text)
   })
 
+  /** 验证历史步骤保存的入参与产出字段均可正常还原。 */
   it('库里存的那两格照样展得开', () => {
-    // 不带回来的话，历史里的每一步都只剩一句标题，出错当场最该看的东西没了
     const log = replayedLog(
       detailOf([
         messageOf({
@@ -338,6 +366,7 @@ describe('回放里的入参与产出', () => {
     expect(step?.output).toBe('命中 3 条')
   })
 
+  /** 验证回放步骤不包含截图字段。 */
   it('回放里没有截图——它本来就不落库', () => {
     const log = replayedLog(
       detailOf([
@@ -353,8 +382,9 @@ describe('回放里的入参与产出', () => {
   })
 })
 
+/** 测试提问工具在历史回放中不会还原为可交互卡片。 */
 describe('回放不还原可点的提问卡片', () => {
-  // ⚠ 那一轮早就结束了：点了也没有人在等这个答案。历史里它是一条普通工具步骤
+  /** 验证提问工具步骤在回放时呈现为普通工具步骤。 */
   it('user.ask 回放成 step 而不是 ask', () => {
     const log = replayedLog(
       detailOf([
@@ -376,9 +406,9 @@ describe('回放不还原可点的提问卡片', () => {
   })
 })
 
+/** 测试助手引用依据的历史回放行为。 */
 describe('依据要跟着回放', () => {
-  // ⚠ 不回放的表现是「问的时候看得见图，重开这条对话图就没了」：文档解析出来
-  // 的那几张插图只挂在依据上，而依据此前只作为一帧流出去
+  /** 验证非空引用依据回放为紧随正文后的 citations 条目。 */
   it('助手那条带着的引用回放成 citations，排在正文后面', () => {
     const log = replayedLog({
       messages: [
@@ -412,7 +442,7 @@ describe('依据要跟着回放', () => {
     expect(log.entries[1]?.citations?.[0]?.figures).toHaveLength(1)
   })
 
-  // ⚠ 空表不出这一条：一张空依据卡片会让用户以为出了什么问题
+  /** 验证空引用列表不会生成空白 citations 条目。 */
   it('没有引用的那一条不多出一个空块', () => {
     const log = replayedLog({
       messages: [
@@ -429,7 +459,9 @@ describe('依据要跟着回放', () => {
   })
 })
 
+/** 测试客户端批次调用回执在历史回放中的关联规则。 */
 describe('客户端实际批次回执历史', () => {
+  /** 构造包含多条待回执客户端调用的助手消息。 */
   function batch(): AssistantMessage {
     return messageOf({
       role: 'assistant',
@@ -455,6 +487,7 @@ describe('客户端实际批次回执历史', () => {
     })
   }
 
+  /** 验证同批次各调用按标识回放实际状态，缺少回执的保持未完成。 */
   it('旧批次按call_id回放每项真实结果，无回执项保持未完成', () => {
     const log = replayedLog(
       detailOf([
@@ -480,6 +513,7 @@ describe('客户端实际批次回执历史', () => {
     expect(log.entries[1]?.step?.output).toBe('[图片]')
   })
 
+  /** 验证未知标识回执与跨轮回执不会错误结算已有动作。 */
   it('未知回执不能结算已有动作，下一次用户发话之后的回执也不跨轮匹配', () => {
     const log = replayedLog(
       detailOf([
@@ -502,6 +536,7 @@ describe('客户端实际批次回执历史', () => {
     ])
   })
 
+  /** 验证失败回执保留错误原因且不覆盖已结算状态。 */
   it('旧失败回执与新持久化失败保留原因，不覆盖已结算状态', () => {
     const log = replayedLog(
       detailOf([

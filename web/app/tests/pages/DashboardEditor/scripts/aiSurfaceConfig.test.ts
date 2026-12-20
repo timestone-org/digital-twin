@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：助手改配置那一半。
- *
- * **守的是「配了没反应」这一类静默故障**：配置是一只自由袋子，清单里没有的键
- * 写进去既不报错也不渲染。所以这里逐条钉住——不认识的字段当场抛、往数组里加项
- * 要按 itemSchema 填默认、加项与数据行号一一对应、常量绑定不许写 null。
+ * @fileoverview 校验大屏编辑器 AI 助手在配置读写、数组配置项、绑定操作与外观应用上的行为契约。
  */
 import { computed } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
@@ -24,7 +20,7 @@ import { createArrangeActions } from '@/pages/DashboardEditor/scripts/editorArra
 import { createEditorSurface } from '@/pages/DashboardEditor/scripts/aiSurface'
 import type { AiSurface } from '@/features/ai/surfaces'
 
-/** 一块「N 个指标」的数据模块：配置里第 i 项 ↔ 数据槽第 i 行。 */
+// 测试用多指标模块清单。
 const MANIFEST: ModuleManifest = {
   type: 'metric-demo',
   displayName: '实时数值',
@@ -46,7 +42,6 @@ const MANIFEST: ModuleManifest = {
     },
     { key: 'align', label: '对齐', type: 'enum', default: 'center' },
   ],
-  // 标题与指标列表是内容，`align` 是观感——套样式时只许写后者
   contentKeys: ['title', 'items'],
   unsupportedChromeKeys: ['backdropBlur'],
   bindings: [
@@ -61,6 +56,11 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造测试用画布节点载荷。
+ *
+ * @param id 节点标识
+ */
 function node(id: string): DashboardNodePayload {
   return {
     id,
@@ -81,10 +81,21 @@ function node(id: string): DashboardNodePayload {
   }
 }
 
+/**
+ * 构造助手工具调用请求。
+ *
+ * @param name 工具名称
+ * @param args 工具参数对象
+ */
 function call(name: string, args: Record<string, unknown>): AssistantToolCall {
   return { call_id: 'c1', name, arguments: args }
 }
 
+/**
+ * 挂载测试宿主并初始化编辑器、操作集与助手表面。
+ *
+ * @param manifest 测试使用的模块清单
+ */
 function setup(manifest: ModuleManifest = MANIFEST): {
   editor: DashboardEditor
   actions: ReturnType<typeof createEditorActions>
@@ -94,6 +105,7 @@ function setup(manifest: ModuleManifest = MANIFEST): {
   let actions!: ReturnType<typeof createEditorActions>
   let surface!: AiSurface
   const host = defineComponent({
+    /** 初始化宿主组件并创建测试上下文。 */
     setup() {
       editor = useDashboardEditor(() => manifest)
       editor.reset([node('a')])
@@ -139,6 +151,13 @@ function setup(manifest: ModuleManifest = MANIFEST): {
   return { editor, actions, surface }
 }
 
+/**
+ * 通过助手表面执行指定工具调用并返回结果对象。
+ *
+ * @param surface 助手表面实例
+ * @param name 工具名称
+ * @param args 工具参数对象
+ */
 async function run(
   surface: AiSurface,
   name: string,
@@ -148,24 +167,31 @@ async function run(
   return got as Record<string, unknown>
 }
 
+/**
+ * 读取测试节点的指标配置列表。
+ *
+ * @param editor 编辑器实例
+ */
 function itemsOf(editor: DashboardEditor): Record<string, unknown>[] {
   const target = editor.nodes.value.find((one) => one.id === 'a')
   const rows: unknown = target?.configJson.items
   return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []
 }
 
+/** 节点配置读取行为。 */
 describe('读配置', () => {
+  /** 验证读取结果返回当前节点配置与模块类型。 */
   it('给出这个画布节点此刻配成什么样', async () => {
     const { surface } = setup()
     const shot = await run(surface, 'dashboard.read_config', { node_id: 'a' })
 
-    // 不读就写等于把用户已经调好的那几格一起冲掉
     expect(shot.config).toEqual({
       items: [{ label: '出口温度', unit: '°C', precision: 2 }],
     })
     expect(shot.module_type).toBe('metric-demo')
   })
 
+  /** 验证读取结果单独返回卡片外观与不支持的外观键列表。 */
   it('外观单独一格，并说清这个模块画不出哪几个键', async () => {
     const { surface } = setup()
     const shot = await run(surface, 'dashboard.read_config', { node_id: 'a' })
@@ -175,7 +201,9 @@ describe('读配置', () => {
   })
 })
 
+/** 数组配置项增删行为。 */
 describe('数组配置项', () => {
+  /** 验证新增数组项按子字段默认值填充并合并传入值。 */
   it('新项按 itemSchema 填默认，再盖上给的那几格', async () => {
     const { editor, surface } = setup()
     const shot = await run(surface, 'dashboard.add_config_item', {
@@ -184,7 +212,6 @@ describe('数组配置项', () => {
       values: { label: '额定功率', unit: 'MW' },
     })
 
-    // 只写提到的那两格的话，缺的那些在渲染侧落回 undefined，那一格什么都不显示
     expect(shot.index).toBe(1)
     expect(itemsOf(editor)[1]).toEqual({
       label: '额定功率',
@@ -193,6 +220,7 @@ describe('数组配置项', () => {
     })
   })
 
+  /** 验证新增数组项保持已有项内容不变。 */
   it('不动已有的那几项', async () => {
     const { editor, surface } = setup()
     await run(surface, 'dashboard.add_config_item', {
@@ -208,6 +236,7 @@ describe('数组配置项', () => {
     })
   })
 
+  /** 验证单次新增数组项可通过一次撤销完全回退。 */
   it('加一项就是一笔，一次 Ctrl+Z 整个退回', async () => {
     const { editor, surface } = setup()
     await run(surface, 'dashboard.add_config_item', {
@@ -220,6 +249,7 @@ describe('数组配置项', () => {
     expect(itemsOf(editor)).toHaveLength(1)
   })
 
+  /** 验证向非数组字段追加配置项时抛出错误。 */
   it('不是数组的字段当场抛，不硬写', async () => {
     const { surface } = setup()
     await expect(
@@ -229,9 +259,9 @@ describe('数组配置项', () => {
     ).rejects.toThrow(/不是数组/)
   })
 
+  /** 验证向清单未声明的字段追加配置项时抛出错误。 */
   it('清单里没有的字段当场抛', async () => {
     const { surface } = setup()
-    // 写进去既不报错也不渲染，画面上表现为「配了没反应」
     await expect(
       surface.run(
         call('dashboard.add_config_item', { node_id: 'a', field: 'zzz' }),
@@ -239,6 +269,7 @@ describe('数组配置项', () => {
     ).rejects.toThrow(/zzz/)
   })
 
+  /** 验证删除数组项导致数量低于最小限制时拒绝操作。 */
   it('删到低于 minItems 时拒绝', async () => {
     const { surface } = setup()
     await expect(
@@ -252,6 +283,7 @@ describe('数组配置项', () => {
     ).rejects.toThrow(/至少/)
   })
 
+  /** 验证删除数组项后返回值提示后续绑定索引变化。 */
   it('删完要说清后面每一行的绑定都挪了位', async () => {
     const { surface } = setup()
     await run(surface, 'dashboard.add_config_item', {
@@ -269,19 +301,22 @@ describe('数组配置项', () => {
   })
 })
 
+/** 外观键词汇表查询行为。 */
 describe('外观键词汇表', () => {
+  /** 验证返回的外观键包含类型及合法枚举取值。 */
   it('给出键、类型与枚举的合法取值', async () => {
     const { surface } = setup()
     const shot = await run(surface, 'dashboard.chrome_keys', {})
     const keys = shot.keys as { key: string; values?: readonly string[] }[]
     const border = keys.find((one) => one.key === 'borderStyle')
 
-    // 服务端的模块目录里没有这一段，只有浏览器手上这份清单知道
     expect(border?.values).toContain('none')
   })
 })
 
+/** 常量与点位绑定写入行为。 */
 describe('绑常量', () => {
+  /** 验证写入静态常量后绑定来源为 static 且值正确。 */
   it('写得进去，且来源是 static', async () => {
     const { editor, surface } = setup()
     await run(surface, 'dashboard.write_binding', {
@@ -299,6 +334,7 @@ describe('绑常量', () => {
     })
   })
 
+  /** 验证数值 0 可作为合法静态常量写入。 */
   it('0 与 false 都是合法常量', async () => {
     const { editor, surface } = setup()
     await run(surface, 'dashboard.write_binding', {
@@ -312,6 +348,7 @@ describe('绑常量', () => {
     expect(target?.bindings[0]?.staticValueJson).toBe(0)
   })
 
+  /** 验证静态常量值为 null 时拒绝写入。 */
   it('null 当场拒——那一层把它读成「没配过」', async () => {
     const { surface } = setup()
     await expect(
@@ -326,6 +363,7 @@ describe('绑常量', () => {
     ).rejects.toThrow(/null/)
   })
 
+  /** 验证绑定来源切换为点位时保留原绑定标识。 */
   it('换成点位时沿用同一条绑定的 id', async () => {
     const { editor, surface } = setup()
     await run(surface, 'dashboard.write_binding', {
@@ -344,7 +382,6 @@ describe('绑常量', () => {
     })
     const after = editor.nodes.value.find((one) => one.id === 'a')
 
-    // 绑定 id 是实时推送的关联键，重生成会让关联每次保存断一次
     expect(after?.bindings[0]?.id).toBe(firstId)
     expect(after?.bindings[0]).toMatchObject({
       sourceKind: 'opcua',
@@ -352,6 +389,7 @@ describe('绑常量', () => {
     })
   })
 
+  /** 验证传入未知绑定来源时抛出错误。 */
   it('认不出的来源直说，不默默当成点位', async () => {
     const { surface } = setup()
     await expect(
@@ -366,7 +404,9 @@ describe('绑常量', () => {
   })
 })
 
+/** 绑定移除行为。 */
 describe('解绑', () => {
+  /** 验证移除绑定后对应槽位不再保留绑定记录。 */
   it('解掉之后那个槽上没有绑定了', async () => {
     const { editor, surface } = setup()
     await run(surface, 'dashboard.write_binding', {
@@ -384,9 +424,9 @@ describe('解绑', () => {
     expect(target?.bindings).toEqual([])
   })
 
+  /** 验证移除不存在的绑定时抛出错误。 */
   it('本来就没有那条绑定时当场抛', async () => {
     const { surface } = setup()
-    // 静默成功会让模型以为解掉了，接着往下走
     await expect(
       surface.run(
         call('dashboard.remove_binding', {
@@ -398,19 +438,21 @@ describe('解绑', () => {
   })
 })
 
+/** 画布选中项快照行为。 */
 describe('选中项', () => {
+  /** 验证画布快照单独列出当前选中的节点摘要。 */
   it('快照把用户选中的那些单拎出来', async () => {
     const { editor, surface } = setup()
     editor.select('a')
     editor.flush()
     const shot = await run(surface, 'dashboard.read_canvas', {})
 
-    // 埋在几十个节点中间的几格 id，模型读不出「用户说的『这个』指的是它」
     expect(shot.selected).toMatchObject([
       { id: 'a', module_type: 'metric-demo' },
     ])
   })
 
+  /** 验证无选中节点时快照返回空数组。 */
   it('没选中时给空数组，不是一格 null', async () => {
     const { surface } = setup()
     const shot = await run(surface, 'dashboard.read_canvas', {})
@@ -420,7 +462,9 @@ describe('选中项', () => {
   })
 })
 
+/** 整体外观样式应用行为。 */
 describe('套一整套观感', () => {
+  /** 验证应用样式时替换外壳属性、覆盖指定配置并保留内容键。 */
   it('外壳整袋换掉，内芯逐键覆盖，一次一步撤销', async () => {
     const { editor, surface } = setup()
     await run(surface, 'dashboard.set_config', {
@@ -437,13 +481,12 @@ describe('套一整套观感', () => {
     const config = editor.nodes.value[0]?.configJson ?? {}
 
     expect(got.ok).toBe(true)
-    // ⚠ 整袋换：上一套的 titleRule 必须消失，否则就是「换了样式没换干净」
     expect(config.__cardStyle).toEqual({ radius: 4 })
     expect(config.align).toBe('left')
-    // 内容键原样留着：样式换的是观感，不是把用户配好的指标抹掉
     expect(config.items).toHaveLength(1)
   })
 
+  /** 验证传入空外壳样式对象时移除卡片样式键。 */
   it('空外壳袋按删键处理，回落平台默认', async () => {
     const { editor, surface } = setup()
     await run(surface, 'dashboard.set_config', {
@@ -457,7 +500,7 @@ describe('套一整套观感', () => {
     expect(editor.nodes.value[0]?.configJson).not.toHaveProperty('__cardStyle')
   })
 
-  // ⚠ 一个模块的观感键写到另一个模块上，既不报错也不生效——这里把它翻成一句能读的错
+  /** 验证样式包含当前模块不支持的配置键时拒绝应用。 */
   it('内芯里有这个模块没有的观感键就当场拒绝', async () => {
     const { surface } = setup()
 
@@ -470,6 +513,7 @@ describe('套一整套观感', () => {
     ).rejects.toThrow(/cellShell/)
   })
 
+  /** 验证样式配置包含内容键时拒绝应用。 */
   it('内容键混进内芯里同样拒绝：它会把用户配好的指标抹掉', async () => {
     const { surface } = setup()
 
@@ -482,6 +526,7 @@ describe('套一整套观感', () => {
     ).rejects.toThrow(/items/)
   })
 
+  /** 验证包含未知外观键时拒绝应用并提示外观词汇表。 */
   it('词汇表外的外壳键当场拒绝，并指路 chrome_keys', async () => {
     const { surface } = setup()
 
@@ -493,6 +538,7 @@ describe('套一整套观感', () => {
     ).rejects.toThrow(/chrome_keys/)
   })
 
+  /** 验证仅应用外壳样式时不修改模块内部配置键。 */
   it('只套外壳时内芯一个键都不动', async () => {
     const { editor, surface } = setup()
 
@@ -507,7 +553,9 @@ describe('套一整套观感', () => {
   })
 })
 
+/** 未持久化数组默认值与子字段校验行为。 */
 describe('未落库的数组默认项', () => {
+  /** 验证空配置下追加数组项保留默认值并可撤销回空对象。 */
   it('追加保留默认项，撤销恢复未配置状态', async () => {
     const { editor, surface } = setup()
     editor.reset([{ ...node('a'), configJson: {} }])
@@ -522,6 +570,7 @@ describe('未落库的数组默认项', () => {
     expect(editor.nodes.value[0]?.configJson).toEqual({})
   })
 
+  /** 验证新增数组项提示不预设具体子槽名。 */
   it('新增项不猜子槽名', async () => {
     const { surface } = setup()
     const result = await run(surface, 'dashboard.add_config_item', {
@@ -533,6 +582,7 @@ describe('未落库的数组默认项', () => {
     expect(String(result.note)).toContain('read_bindings')
   })
 
+  /** 验证非法的数组子字段路径、类型或越界下标被拒绝且不改动状态。 */
   it.each([
     { path: ['items', 0, 'typo'], value: 1 },
     { path: ['items', 0, 'precision'], value: '2' },
@@ -552,7 +602,9 @@ describe('未落库的数组默认项', () => {
   })
 })
 
+/** 样式、配置路径校验与绑定撤销隔离行为。 */
 describe('P3 校验与撤销隔离回归（BUG-318/323/325）', () => {
+  /** 验证应用样式时拒绝自绘外壳模块与不支持的外观键。 */
   it('apply_style 拒绝自绘外壳模块与不支持的外观键', async () => {
     const bare = setup({ ...MANIFEST, chromeConfigurable: false })
     await expect(
@@ -571,6 +623,7 @@ describe('P3 校验与撤销隔离回归（BUG-318/323/325）', () => {
     ).rejects.toThrow(/backdropBlur/)
   })
 
+  /** 验证配置写入拒绝非法根路径、未声明内部键与非法卡片样式载荷。 */
   it('set_config 拒绝数字根路径、未声明 __* 键与非法 __cardStyle 载荷', async () => {
     const { surface } = setup()
     await expect(
@@ -615,7 +668,6 @@ describe('P3 校验与撤销隔离回归（BUG-318/323/325）', () => {
         value: 1,
       }),
     ).rejects.toThrow(/chrome_keys/)
-    // 合法的整包替换与置空仍正常通过
     await run(surface, 'dashboard.set_config', {
       node_id: 'a',
       path: ['__cardStyle'],
@@ -628,6 +680,7 @@ describe('P3 校验与撤销隔离回归（BUG-318/323/325）', () => {
     })
   })
 
+  /** 验证助手写入绑定后与后续同槽手动修改分别形成独立撤销步骤。 */
   it('write_binding 写入后立即闭合合并窗口，后续同槽手动编辑独立成撤销帧', async () => {
     const { editor, actions, surface } = setup()
     await run(surface, 'dashboard.write_binding', {
@@ -642,10 +695,8 @@ describe('P3 校验与撤销隔离回归（BUG-318/323/325）', () => {
     actions.writeBinding({ ...aiBinding, staticValueJson: 20 })
 
     expect(editor.nodes.value[0]?.bindings[0]?.staticValueJson).toBe(20)
-    // 第一次撤销只退回手动修改（10），保留助手绑定，不直接跳回空绑定
     editor.undo()
     expect(editor.nodes.value[0]?.bindings[0]?.staticValueJson).toBe(10)
-    // 第二次撤销才退回助手绑定前
     editor.undo()
     expect(editor.nodes.value[0]?.bindings).toEqual([])
   })

@@ -1,6 +1,4 @@
-/**
- * @fileoverview 特效插件目录、封面、引用浮层、阻塞删除弹窗与元数据面板单测。
- */
+/** @fileoverview 特效插件目录、封面、引用浮层、删除弹窗、元数据面板、保存卡与模拟栏单测。 */
 import {
   EFFECT_PLUGIN_CATEGORIES,
   type EffectPlugin,
@@ -88,6 +86,10 @@ vi.mock('@/pages/Assets/components/EffectPluginStudioDialog.vue', () => ({
   default: StudioStub,
 }))
 
+/**
+ * 构造示例特效插件记录。
+ * @param overrides 需要覆盖的插件字段
+ */
 function makePlugin(overrides: Partial<EffectPlugin> = {}): EffectPlugin {
   return {
     id: 'p-1',
@@ -110,6 +112,10 @@ function makePlugin(overrides: Partial<EffectPlugin> = {}): EffectPlugin {
   }
 }
 
+/**
+ * 构造示例特效插件版本记录。
+ * @param overrides 需要覆盖的版本字段
+ */
 function makeVersion(
   overrides: Partial<EffectPluginVersion> = {},
 ): EffectPluginVersion {
@@ -152,7 +158,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
+/** 验证特效插件封面的加载、回收与视觉兜底逻辑。 */
 describe('EffectPluginCover', () => {
+  /** 验证公开与受保护封面的渲染、资源回收与异常回退。 */
   it('优先渲染公开与受保护封面并在卸载或异常时安全回收与回退', async () => {
     const revokeSpy = vi
       .spyOn(URL, 'revokeObjectURL')
@@ -170,13 +178,11 @@ describe('EffectPluginCover', () => {
     )
     await pubWrapper.trigger('click')
     expect(pubWrapper.emitted('open')).toEqual([[]])
-    // 图片加载出错时回退到分类视觉
     await pubWrapper.get('img').trigger('error')
     expect(pubWrapper.find('img').exists()).toBe(false)
     expect(pubWrapper.text()).toContain('流体风道')
     pubWrapper.unmount()
 
-    // 受保护草稿封面走 fetchEffectPluginProtectedImage 并在卸载时 revoke
     mocks.fetchEffectPluginProtectedImage.mockResolvedValueOnce(
       'blob:protected-cover-1',
     )
@@ -199,7 +205,6 @@ describe('EffectPluginCover', () => {
     draftWrapper.unmount()
     expect(revokeSpy).toHaveBeenCalledWith('blob:protected-cover-1')
 
-    // 受保护封面拉取失败时回退到内置 SVG 视觉
     mocks.fetchEffectPluginProtectedImage.mockRejectedValueOnce(
       new Error('401'),
     )
@@ -219,6 +224,7 @@ describe('EffectPluginCover', () => {
     failBuiltin.unmount()
   })
 
+  /** 验证内置特效专属图形与全部分类兜底图形的渲染。 */
   it('为 5 个内置特效渲染专属 SVG，为全部 8 个分类渲染兜底图元', () => {
     const builtinSlugs = [
       'builtin.airflow',
@@ -253,7 +259,9 @@ describe('EffectPluginCover', () => {
   })
 })
 
+/** 验证特效插件目录的展示、筛选、分页、引用与删除交互。 */
 describe('EffectPluginCatalog', () => {
+  /** 验证封面列表、双视图切换、筛选分页与导入工作台联动。 */
   it('加载 16:9 封面、状态筛选、分页与双视图，支持导入警告透传与工作台事件联动', async () => {
     const uploaded = makePlugin({
       thumbnailUrl: '/oss/effect-plugins/p-1/cover.webp',
@@ -291,14 +299,12 @@ describe('EffectPluginCatalog', () => {
     expect(wrapper.text()).toContain('暂无特效说明')
     expect(wrapper.findAllComponents(EffectPluginCover)).toHaveLength(2)
 
-    // 点击卡片封面直接打开配置台
     await wrapper.findComponent(EffectPluginCover).trigger('click')
     await flushPromises()
     const studio = wrapper.findComponent(StudioStub)
     expect(studio.props('modelValue')).toBe(true)
     expect(studio.props('pluginId')).toBe('p-1')
 
-    // coverUpdated 立即更新对应卡片 thumbnailUrl
     studio.vm.$emit('coverUpdated', 'p-2', '/oss/effect-plugins/p-2/cover.webp')
     await flushPromises()
     expect(
@@ -311,7 +317,6 @@ describe('EffectPluginCatalog', () => {
     await flushPromises()
     expect(studio.props('modelValue')).toBe(false)
 
-    // 分页交互：切页与修改每页条数
     const pager = wrapper.findComponent(DtPagination)
     expect(pager.exists()).toBe(true)
     pager.vm.$emit('update:page', 2)
@@ -328,7 +333,6 @@ describe('EffectPluginCatalog', () => {
       expect.any(AbortSignal),
     )
 
-    // 切换到表格视图覆盖全部 cell-* 插槽
     await wrapper.get('button[aria-label="表格视图"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('预览与配置')
@@ -339,7 +343,6 @@ describe('EffectPluginCatalog', () => {
     await flushPromises()
     expect(studio.props('pluginId')).toBe('p-1')
 
-    // 多维筛选（关键词防抖+回车、分类、来源、状态）并将页码重置为 1
     const searchInput = wrapper.findComponent(DtInput)
     searchInput.vm.$emit('update:modelValue', '风道')
     searchInput.vm.$emit('enter')
@@ -362,7 +365,6 @@ describe('EffectPluginCatalog', () => {
       expect.any(AbortSignal),
     )
 
-    // 筛选条件下空结果展示匹配为空文案并可清空筛选
     mocks.listEffectPlugins.mockResolvedValueOnce({
       items: [],
       page: 1,
@@ -390,7 +392,6 @@ describe('EffectPluginCatalog', () => {
       expect.any(AbortSignal),
     )
 
-    // 导入弹窗：无警告自动打开调试台；有警告经 openStudio 透传 securityWarnings 并于关闭时清空
     await wrapper
       .findAllComponents(DtButton)
       .find((b) => b.text().includes('导入特效'))
@@ -421,6 +422,7 @@ describe('EffectPluginCatalog', () => {
     wrapper.unmount()
   })
 
+  /** 验证引用浮层加载及打开模型跳转联动。 */
   it('点击「N 个模型在用」加载引用浮层并在点击打开模型时更新路由与派发事件', async () => {
     const usedPlugin = makePlugin({
       id: 'p-used',
@@ -492,6 +494,7 @@ describe('EffectPluginCatalog', () => {
     wrapper.unmount()
   })
 
+  /** 验证被引用插件阻塞删除及空闲插件确认删除流程。 */
   it('删除弹窗前置列出占用模型并禁用确认删除，空闲插件确认后删除', async () => {
     const idleUploaded = makePlugin({
       id: 'p-del-1',
@@ -540,13 +543,11 @@ describe('EffectPluginCatalog', () => {
     })
     await flushPromises()
 
-    // 内置插件不提供删除按钮
     const deleteButtons = wrapper
       .findAll('button')
       .filter((b) => (b.attributes('aria-label') ?? '').startsWith('删除特效'))
     expect(deleteButtons).toHaveLength(2)
 
-    // 被占用插件：前置展示占用列表、禁用确认删除按钮并支持「查看模型」跳转
     await wrapper
       .get('button[aria-label="删除特效（正被 1 个模型使用）"]')
       .trigger('click')
@@ -559,6 +560,7 @@ describe('EffectPluginCatalog', () => {
     expect(deleteDlg.text()).toContain(
       '请先从上方模型的特效方案中移除此插件，再执行删除',
     )
+    /** 查找删除弹窗内的确认删除按钮。 */
     const confirmBtn = () =>
       deleteDlg
         .findAllComponents(DtButton)
@@ -573,7 +575,6 @@ describe('EffectPluginCatalog', () => {
     expect(wrapper.emitted('openModel')).toEqual([['m-2']])
     expect(deleteDlg.props('modelValue')).toBe(false)
 
-    // 空闲插件：核查为 0 引用后允许确认删除
     await deleteButtons[0]?.trigger('click')
     await flushPromises()
     expect(confirmBtn()?.props('disabled')).toBe(false)
@@ -584,6 +585,7 @@ describe('EffectPluginCatalog', () => {
     wrapper.unmount()
   })
 
+  /** 验证 URL 查询参数初始化及页签切换时的参数保留与清理。 */
   it('URL 查询参数在刷新初始化与页签往返切换时保持 effect_* 并清理离开模型后的 assetId', async () => {
     mocks.listEffectPlugins.mockResolvedValue({
       items: [makePlugin()],
@@ -639,7 +641,6 @@ describe('EffectPluginCatalog', () => {
     )
     wrapper.unmount()
 
-    // 验证 useAssetFilters 跨页签保留 effect_* 且切离 model 时清理 assetId
     await router.push({
       name: 'assets',
       query: {
@@ -656,6 +657,7 @@ describe('EffectPluginCatalog', () => {
       filters: null,
     }
     const FilterHost = defineComponent({
+      /** 初始化素材筛选器实例。 */
       setup() {
         holder.filters = useAssetFilters({ reload, keyword })
         return () => null
@@ -675,6 +677,7 @@ describe('EffectPluginCatalog', () => {
     filterWrapper.unmount()
   })
 
+  /** 验证无管理权限隐藏导入入口及加载失败重试行为。 */
   it('无管理权限时隐藏导入入口并在加载失败时支持重试', async () => {
     mocks.listEffectPlugins.mockRejectedValueOnce(new Error('目录服务异常'))
     const wrapper = mount(EffectPluginCatalog, {
@@ -704,7 +707,9 @@ describe('EffectPluginCatalog', () => {
   })
 })
 
+/** 验证特效插件元数据面板的版本管理与清单展示。 */
 describe('EffectPluginMetaPanel', () => {
+  /** 验证版本模式下的状态操作按钮控制与版本切换。 */
   it('版本模式按版本状态与权限展示发布/弃用/停用/删除按钮并支持点击切换版本', async () => {
     const draftVer = makeVersion({
       id: 'v1',
@@ -783,6 +788,7 @@ describe('EffectPluginMetaPanel', () => {
     expect(wrapper.findAllComponents(DtButton)).toHaveLength(0)
   })
 
+  /** 验证清单模式展示元信息、文件列表及缺省兜底。 */
   it('清单模式展示元信息、包内文件并在缺省字段与内置来源时正确兜底', async () => {
     const ver = makeVersion()
     const detail: EffectPluginDetail = {
@@ -812,7 +818,9 @@ describe('EffectPluginMetaPanel', () => {
   })
 })
 
+/** 验证特效插件保存卡片的草稿发布与正式版保存状态。 */
 describe('EffectPluginSaveCard', () => {
+  /** 验证未选模型、草稿发布应用与正式版保存派发。 */
   it('覆盖未选模型、草稿一键发布并应用与正式版保存派发', async () => {
     const wrapper = mount(EffectPluginSaveCard, {
       props: {
@@ -844,7 +852,9 @@ describe('EffectPluginSaveCard', () => {
   })
 })
 
+/** 验证特效插件模拟变量控制栏的预设与多类型控件。 */
 describe('EffectPluginSimBar', () => {
+  /** 验证预设触发、布尔/枚举/滑块更新与空态渲染。 */
   it('支持快捷预设触发与布尔/枚举/滑块实时参数模拟，并处理空态', async () => {
     const emptyW = mount(EffectPluginSimBar, {
       props: { variables: [], modelValue: {} },

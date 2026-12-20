@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 服务器公开证书的指纹与下载。 */
+/** @fileoverview 展示实例服务器证书指纹并提供下载入口。 */
 import type { OpcuaCertificate } from '@dt/contracts'
 import { DtButton, DtCard, DtNotice } from '@dt/ui'
 import { onScopeDispose, ref, watch } from 'vue'
@@ -18,6 +18,7 @@ const race = useRacedFetch()
 const isLoading = ref(false)
 const error = ref('')
 
+/** 下载当前实例的服务器证书文件。 */
 function save(): void {
   if (isLoading.value || props.certificate.is_download_supported !== true)
     return

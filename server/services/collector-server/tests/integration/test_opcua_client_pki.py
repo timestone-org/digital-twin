@@ -34,6 +34,10 @@ from collectwire.opcua import ClientCertificateIssue
 
 
 def _request(expected: str | None = None) -> ClientCertificateIssue:
+    """构造客户端证书签发或轮换测试请求。
+
+    Args: expected。
+    """
     return ClientCertificateIssue(
         actor_id=UUID(int=1),
         expected_sha256=expected,
@@ -42,6 +46,10 @@ def _request(expected: str | None = None) -> ClientCertificateIssue:
 
 
 def test_connection_never_issues_a_missing_certificate(tmp_path: Path) -> None:
+    """验证加载缺失证书时不会自动签发新证书。
+
+    Args: tmp_path。
+    """
     with pytest.raises(UnsupportedSecurity, match="创建客户端证书"):
         load_identity(tmp_path)
     assert not list(tmp_path.iterdir())
@@ -50,6 +58,10 @@ def test_connection_never_issues_a_missing_certificate(tmp_path: Path) -> None:
 def test_generated_certificate_is_a_self_signed_client_application(
     tmp_path: Path,
 ) -> None:
+    """验证自动签发的证书符合自签名客户端应用证书约束。
+
+    Args: tmp_path。
+    """
     issue_client_certificate(tmp_path, _request())
     identity = load_identity(tmp_path)
     certificate = x509.load_der_x509_certificate(identity.certificate)
@@ -86,6 +98,10 @@ def test_generated_certificate_is_a_self_signed_client_application(
 def test_concurrent_issuance_publishes_one_identity(
     tmp_path: Path, should_rotate: bool
 ) -> None:
+    """验证并发签发或轮换时仅会发布一份有效客户端身份。
+
+    Args: tmp_path, should_rotate。
+    """
     barrier = Barrier(4, timeout=10)
     request = _request()
     if should_rotate:
@@ -95,6 +111,7 @@ def test_concurrent_issuance_publishes_one_identity(
         )
 
     def issue() -> str | None:
+        """在并发栅栏释放后尝试签发证书。"""
         barrier.wait()
         try:
             return issue_client_certificate(tmp_path, request).certificate_der
@@ -114,6 +131,10 @@ def test_concurrent_issuance_publishes_one_identity(
 def test_rotation_honours_old_fingerprint_and_keeps_application_uri(
     tmp_path: Path,
 ) -> None:
+    """验证轮换证书校验旧指纹、保持应用 URI 并记录审计信息。
+
+    Args: tmp_path。
+    """
     issue_client_certificate(tmp_path, _request())
     first = load_identity(tmp_path)
     old = sha256(first.certificate).hexdigest()
@@ -141,6 +162,10 @@ def test_rotation_honours_old_fingerprint_and_keeps_application_uri(
 def test_expired_managed_identity_can_be_replaced_after_restart(
     tmp_path: Path,
 ) -> None:
+    """验证已过期的托管客户端身份在校验后允许被替换。
+
+    Args: tmp_path。
+    """
     with patch(
         "collector_server.apps.collect.drivers.opcua.pki.datetime"
     ) as clock:
@@ -161,11 +186,19 @@ def test_expired_managed_identity_can_be_replaced_after_restart(
 def test_failed_publication_preserves_the_old_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证发布失败时会保留原有身份且不残留临时文件。
+
+    Args: tmp_path, monkeypatch。
+    """
     issue_client_certificate(tmp_path, _request())
     current = load_identity(tmp_path)
     change = _request(sha256(current.certificate).hexdigest())
 
     def refuse(*_: object) -> None:
+        """模拟发布阶段的写入失败异常。
+
+        Args: _。
+        """
         raise OSError("write failed")
 
     monkeypatch.setattr(Path, "rename", refuse)
@@ -180,6 +213,10 @@ def test_failed_publication_preserves_the_old_identity(
 def test_incomplete_identity_is_never_replaced(
     tmp_path: Path, missing: str, stored: str
 ) -> None:
+    """验证不完整的证书或私钥文件会被拒绝且不被覆盖替换。
+
+    Args: tmp_path, missing, stored。
+    """
     directory = tmp_path if stored == "manual" else tmp_path / "generated"
     directory.mkdir(exist_ok=True)
     present = "client.der" if missing == "client.key.pem" else "client.key.pem"
@@ -196,6 +233,10 @@ def test_incomplete_identity_is_never_replaced(
 def test_manual_identity_precedes_generated_and_invalid_files_block_connect(
     tmp_path: Path,
 ) -> None:
+    """验证手动身份优先于托管身份且损坏文件会阻止加载。
+
+    Args: tmp_path。
+    """
     issue_client_certificate(tmp_path, _request())
     generated = load_identity(tmp_path)
     source = tmp_path / "other"
@@ -222,6 +263,10 @@ def test_manual_identity_precedes_generated_and_invalid_files_block_connect(
 def test_missing_mount_does_not_fall_back_to_another_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证指定目录缺失时不会回退使用其他位置的身份文件。
+
+    Args: tmp_path, monkeypatch。
+    """
     monkeypatch.setenv("HOME", str(tmp_path))
     with pytest.raises(UnsupportedSecurity, match="COLLECT_OPCUA_PKI_DIR"):
         load_identity(tmp_path / "missing")
@@ -231,6 +276,10 @@ def test_missing_mount_does_not_fall_back_to_another_identity(
 def test_read_only_directory_needs_an_existing_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证只读目录必须已存在有效身份且拒绝继续签发。
+
+    Args: tmp_path, monkeypatch。
+    """
     monkeypatch.setattr(os, "access", lambda *_: False)
     with pytest.raises(UnsupportedSecurity, match="不可写"):
         validate_pki_directory(tmp_path)

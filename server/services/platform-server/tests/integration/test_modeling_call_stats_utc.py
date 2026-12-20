@@ -1,8 +1,4 @@
-"""调用统计按 UTC 日切桶，与数据库会话时区无关。
-
-⚠ 两参数的 `date_trunc` 按会话时区截断：东八区默认时区的库上，「一天」是
-当地日、序列化出来却标成 16:00Z。
-"""
+"""调用统计按 UTC 自然日分桶的集成测试。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -25,6 +21,10 @@ async def test_call_stats_bucket_by_utc_day_under_a_local_session_zone(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证本地会话时区下调用统计仍按 UTC 日分桶。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, _ = await _served(
         app_client, db_session, worker_sessions, "utc-day"
     )

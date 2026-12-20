@@ -1,4 +1,4 @@
-"""建模命令的原子预留、账号范围读取与事务内回执。"""
+"""建模命令的预留、账号范围查询与完成回执。"""
 
 import uuid
 from dataclasses import dataclass
@@ -14,6 +14,8 @@ from platform_server.apps.modeling.models.command import ModelingCommand
 
 @dataclass(frozen=True)
 class CommandIdentity:
+    """建模命令的账号与幂等键唯一标识。"""
+
     account_user_id: uuid.UUID
     scope: str
     key_hash: str
@@ -22,7 +24,7 @@ class CommandIdentity:
 async def reserve(
     session: AsyncSession, candidate: ModelingCommand
 ) -> tuple[ModelingCommand, bool]:
-    """用唯一约束认领命令；Args: session, candidate。"""
+    """预留建模命令并返回记录及是否新建。Args: session, candidate。"""
     result = await session.execute(
         insert(ModelingCommand)
         .values(
@@ -55,6 +57,7 @@ async def reserve(
 async def find(
     session: AsyncSession, identity: CommandIdentity
 ) -> ModelingCommand | None:
+    """按命令唯一标识查找命令记录。Args: session, identity。"""
     return await session.scalar(
         select(ModelingCommand).where(
             ModelingCommand.account_user_id == identity.account_user_id,
@@ -67,6 +70,10 @@ async def find(
 async def get(
     session: AsyncSession, account_user_id: uuid.UUID, command_id: uuid.UUID
 ) -> ModelingCommand | None:
+    """按账号和命令标识获取命令记录。
+
+    Args: session, account_user_id, command_id。
+    """
     return await session.scalar(
         select(ModelingCommand).where(
             ModelingCommand.id == command_id,
@@ -78,7 +85,7 @@ async def get(
 async def release_rolled_back(
     session: AsyncSession, command_id: uuid.UUID
 ) -> None:
-    """释放已确认回滚的命令。Args: session, command_id。"""
+    """释放已回滚的待处理命令。Args: session, command_id。"""
     await session.execute(
         delete(ModelingCommand).where(
             ModelingCommand.id == command_id, ModelingCommand.state == "pending"
@@ -88,6 +95,8 @@ async def release_rolled_back(
 
 @dataclass(frozen=True)
 class CommandCompletion:
+    """命令完成时的结果回执信息。"""
+
     command_id: uuid.UUID
     http_status: int
     result: dict[str, JsonValue]
@@ -96,7 +105,7 @@ class CommandCompletion:
 
 
 async def complete(session: AsyncSession, result: CommandCompletion) -> None:
-    """与业务写入同事务完成命令；Args: session, result。"""
+    """记录建模命令的最终执行结果。Args: session, result。"""
     await session.execute(
         update(ModelingCommand)
         .where(

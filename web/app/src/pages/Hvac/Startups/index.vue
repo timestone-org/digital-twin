@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 开机事件：一个房间从全停到达标的每一次过程，供人工核对与筛选。
- *
- * 房间是页内筛选而不是路径参数，所以它进主导航。
- * ⚠ 换房间会同时触发批次与事件两条取数，各自防竞态：慢的那次后返回会把界面
- * 刷成上一个房间的数据，而且不报任何错。
- */
+/** @fileoverview 开机事件管理页面，提供按房间筛选、批次抽取、人工排除与曲线查看功能。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import type { AcDataset, AcUnit, DtSegmentedOption } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -59,15 +53,12 @@ const inspecting = ref<EpisodeRow | null>(null)
 const serial = ref('')
 const busy = ref(false)
 const actionError = ref<string | null>(null)
-// 抽取区间。两端都空即「全部可用历史」，由后端按数据源实际范围算
 const rebuildFrom = ref('')
 const rebuildTo = ref('')
 
 const batches = useStartupBatches(() => picker.roomId.value)
-/** 抽取进行中多久回读一次进度。 */
-const BATCH_POLL_MS = 5000
+const BATCH_POLL_MS = 5000 // 抽取进行中的进度轮询间隔（毫秒）
 const batchPolling = useBusyPolling(() => batches.load(), BATCH_POLL_MS)
-// ⚠ 翻页是替换不是追加，所以 reload() 同时就是「回到第一页」——游标栈跟着清空
 const episodes = useCursorPages(
   (after) =>
     hvac.listStartupEpisodes(picker.roomId.value, {
@@ -79,7 +70,6 @@ const episodes = useCursorPages(
   describeError,
 )
 
-// 只有装了空调的房间才谈得上开机事件
 const roomOptions = computed(() => {
   const showWorkshop =
     picker.workshopId.value === '' && picker.workshops.value.length > 1
@@ -91,11 +81,10 @@ const roomOptions = computed(() => {
     }))
 })
 const rows = computed(() => toEpisodeRows(episodes.items.value))
-// 指标目录只为下钻曲线取名字与量纲
 const datasets = ref<AcDataset[]>([])
 const metrics = computed(() => datasets.value.flatMap((item) => item.metrics))
 
-/** 下钻时能画的那几台：运行组合与台账对得上的部分。 */
+/** 可用于下钻绘制曲线的运行组合空调选项。 */
 const curveOptions = computed<DtSegmentedOption[]>(() => {
   const known = new Set(roomUnits.value.map((unit) => unit.serial))
   return (inspecting.value?.episode.running_set ?? [])
@@ -103,6 +92,7 @@ const curveOptions = computed<DtSegmentedOption[]>(() => {
     .map((item) => ({ value: item, label: item }))
 })
 
+/** 刷新当前房间的批次、事件列表与空调清单。 */
 function reload(): void {
   if (picker.roomId.value === '') return
   void batches.load()
@@ -110,6 +100,7 @@ function reload(): void {
   void loadUnits()
 }
 
+/** 加载当前房间的空调台账列表。 */
 async function loadUnits(): Promise<void> {
   const room = picker.roomId.value
   await units.run(() => hvac.listAcUnits({ room_id: room, size: 200 }), {
@@ -119,6 +110,7 @@ async function loadUnits(): Promise<void> {
   })
 }
 
+/** 加载当前选中事件与空调的温湿度过程曲线。 */
 function loadCurve(): void {
   const row = inspecting.value
   const unit = roomUnits.value.find((item) => item.serial === serial.value)
@@ -126,16 +118,23 @@ function loadCurve(): void {
   void curve.load(unit.id, row.episode, metrics.value)
 }
 
+/**
+ * 打开指定开机事件的曲线弹窗并选定默认空调。
+ * @param row 待查看曲线的事件行
+ */
 function onInspect(row: EpisodeRow): void {
   inspecting.value = row
   curve.reset()
   const known = new Set(roomUnits.value.map((item) => item.serial))
   const next = row.episode.running_set.find((item) => known.has(item)) ?? ''
-  // 台数变了交给 serial 的侦听去取，自己再取一次就是同一请求发两遍
   if (serial.value === next) loadCurve()
   else serial.value = next
 }
 
+/**
+ * 提交人工排除原因并刷新当前页事件列表。
+ * @param reason 人工排除原因
+ */
 async function submitExclusion(reason: string): Promise<void> {
   const row = excluding.value
   if (row === null) return
@@ -145,7 +144,6 @@ async function submitExclusion(reason: string): Promise<void> {
     await hvac.putStartupExclusion(picker.roomId.value, row.id, reason)
     excluding.value = null
     toast.success('已从训练样本中排除，事件记录仍保留在列表中。')
-    // ⚠ refresh 不是 reload：在第三页上排一条，回到第一页就等于说「它不见了」
     await episodes.refresh()
   } catch (caught) {
     actionError.value = describeError(caught)
@@ -154,6 +152,10 @@ async function submitExclusion(reason: string): Promise<void> {
   }
 }
 
+/**
+ * 确认并撤销指定开机事件的人工排除状态。
+ * @param row 待撤销排除的事件行
+ */
 async function restore(row: EpisodeRow): Promise<void> {
   const confirmed = await confirm.ask({
     title: '撤销排除',
@@ -171,10 +173,7 @@ async function restore(row: EpisodeRow): Promise<void> {
   }
 }
 
-/**
- * 抽取前先说清这次要跑多大。
- * ⚠ 不是 danger：它不删东西，上一批次会一直服务到新的一批跑成。
- */
+/** 确认抽取范围并触发开机事件重新抽取。 */
 async function onRebuild(): Promise<void> {
   const range = { from: rebuildFrom.value, to: rebuildTo.value }
   if (rebuildRangeProblem(range) !== null) return
@@ -184,15 +183,11 @@ async function onRebuild(): Promise<void> {
     confirmText: '开始抽取',
   })
   if (!confirmed) return
-  // ⚠ 留空的那端整个不发：省掉它才是「全部可用历史」，
-  // 塞一个前端自己编的日期进去就把范围写死了
   const started = await batches.rebuild({
     ...(range.from === '' ? {} : { window_start: range.from }),
     ...(range.to === '' ? {} : { window_end: range.to }),
   })
   if (started === null) return
-  // ⚠ 被夹过要说：用户填的那段比数据源实际有的宽时，真正跑的是收窄后的一段，
-  // 不说的话他会以为自己要的范围抽全了
   toast.success(
     started.is_clamped
       ? '已排队抽取，区间已按数据源实际范围收窄'
@@ -200,7 +195,6 @@ async function onRebuild(): Promise<void> {
   )
 }
 
-// 首次打开时若有装了空调的房间，默认选中第一个，避免 90% 空屏。
 const hasAutoSelectedRoom = ref(false)
 watch(
   roomOptions,
@@ -214,7 +208,6 @@ watch(
   { immediate: true },
 )
 
-// ⚠ 换房间先清掉运行组合：上一个房间的台号在新房间里不存在，筛出来恒为空
 watch(
   () => picker.roomId.value,
   () => {
@@ -224,18 +217,15 @@ watch(
       reload()
       return
     }
-    // 事件那条交给 [outcome, combination] 的侦听，免得同一请求发两遍
     if (picker.roomId.value === '') return
     void batches.load()
     void loadUnits()
   },
 )
-// 换车间作废房间时组合也跟着清空，这时没有房间可取
 watch([outcome, combination, episodeSize], () => {
   if (picker.roomId.value !== '') void episodes.reload()
 })
 watch(serial, loadCurve)
-// 抽取在跑就回读进度；跑完那一刻事件列表也换成新的一批
 watch(
   () => batches.isRunning.value,
   (running, was) => {
@@ -246,7 +236,6 @@ watch(
 
 onMounted(() => {
   void picker.loadWorkshops()
-  // 指标目录只拿来给曲线取名字，取不到就退回用键名
   void hvac
     .listAcDatasets()
     .then((found) => (datasets.value = found))
@@ -344,7 +333,6 @@ onMounted(() => {
       </template>
     </div>
 
-    <!-- 填原因的弹窗同样是写操作那一档 -->
     <PermGuard :codes="[PERMISSION_CODES.acManage]">
       <ExclusionDialog
         :model-value="excluding !== null"

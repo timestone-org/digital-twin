@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 在线浏览：一层层展开设备的地址空间，勾中变量批量导入点位。
- *
- * ⚠ 浏览由**持有会话的采集进程**执行，平台侧不建连接。所以设备没连上时这里
- * 一定是空的，而那不是「这台设备没有点位」——两者必须分开说（ADR-0011）。
- *
- * 树的状态与展开/勾选的口径在 `useBrowseTree`（含按子树批量勾选与三态）；
- * 这里只管呈现与「把勾中的变量导入成点位」。导入前经 ImportNodesDialog
- * 统一设采样间隔与记录历史默认。
- */
+/** @fileoverview 设备地址空间在线浏览面板，支持逐层展开、勾选变量并批量导入为点位。 */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { CollectPointItemInput, CollectSource } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -40,7 +31,6 @@ const emit = defineEmits<{ imported: [count: number] }>()
 const toast = useToast()
 const busy = ref(false)
 const importOpen = ref(false)
-/** 待导入的草稿；编码在弹窗里逐行确认，推不出来的等人填。 */
 const pending = ref<ImportDraft[]>([])
 let active = true
 onUnmounted(() => {
@@ -64,10 +54,8 @@ const takenErrorMessage = computed(
 )
 
 /**
- * 勾一个节点。上层节点勾的是它下面的全部变量。
- *
- * ⚠ 每一种「没勾上」都要说出来：勾了却一个都没选上（空节点、或下面的点位
- * 全建过了）与只勾上一半（采集侧在预算内没走完）是两回事，都不许一声不吭。
+ * 切换指定节点的勾选状态并提示未完全选中的原因。
+ * @param address 目标节点寻址串
  */
 async function toggle(address: string): Promise<void> {
   const outcome = await tree.toggle(address)
@@ -89,12 +77,7 @@ async function toggle(address: string): Promise<void> {
   )
 }
 
-/**
- * 打开导入弹窗：先把勾选的节点解析成草稿（编码由寻址串推，中文名按拼音推）。
- *
- * ⚠ 拼音字典是按需加载的，故这一步是异步的；加载不动就退回「推不出编码」，
- * 那些行在弹窗里留空等人填，而**不是**把节点丢掉。
- */
+/** 生成已选节点的导入草稿并打开导入确认弹窗。 */
 async function openImport(): Promise<void> {
   if (tree.selectedCount.value === 0 || busy.value || takenError.value !== null)
     return
@@ -118,9 +101,9 @@ async function openImport(): Promise<void> {
 }
 
 /**
- * 只留下没进去的那几批：弹窗里换成它们的草稿（保留改过的编码），树上也只勾它们。
- * @param items 这次提交的全部点位
- * @param failedCodes 失败批次里的编码
+ * 保留失败批次对应的导入草稿与勾选状态以便重试。
+ * @param items 本次提交的全部点位
+ * @param failedCodes 失败批次中的点位编码集合
  */
 function keepFailed(
   items: readonly CollectPointItemInput[],
@@ -137,7 +120,10 @@ function keepFailed(
   tree.selected.value = new Set(failed.map((item) => item.address))
 }
 
-/** 提交批量导入；全部成功才清空选择并关弹窗，失败的批次留在弹窗里方便重试。 */
+/**
+ * 提交批量导入，全部成功后清空选择并关闭弹窗，部分失败时保留失败批次。
+ * @param items 待导入的点位列表
+ */
 async function doImport(items: CollectPointItemInput[]): Promise<void> {
   if (busy.value) return
   const sourceId = props.source.id
@@ -170,7 +156,6 @@ async function doImport(items: CollectPointItemInput[]): Promise<void> {
   }
 }
 
-// 换源：重拉根层与已建清单（useBrowseTree 的 ctx 按 sourceId 现取，无需重建）
 watch(
   () => props.source.id,
   () => {
@@ -203,7 +188,6 @@ onMounted(() => {
         label="刷新"
         @click="tree.loadRoot"
       />
-      <!-- 导入写的是点位表，挂 collect:manage；能浏览不等于能落点位 -->
       <PermGuard :codes="[PERMISSION_CODES.collectManage]">
         <DtButton
           size="sm"
@@ -236,9 +220,6 @@ onMounted(() => {
         {{ tree.error.value }}
       </DtNotice>
 
-      <!-- ⚠ 外面这层 div 不能省：DtPageState 渲染的是 fragment，直接挂在它上
-           面的 class 会被 Vue 静默丢掉，树区域于是没有高度约束。
-           justify-center 只对空态/加载态生效：树自己是 h-full，与右边点位表的空态同高 -->
       <div class="flex min-h-0 flex-1 flex-col justify-center">
         <DtPageState
           :loading="tree.loading.value"

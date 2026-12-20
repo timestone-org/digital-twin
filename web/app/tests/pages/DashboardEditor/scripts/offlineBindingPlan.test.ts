@@ -18,10 +18,11 @@ import type {
   OfflineDatasetColumn,
 } from '@/pages/DashboardEditor/scripts/offlineBindingTypes'
 
-const DASHBOARD_ID = '0192f0c0-0000-7000-8000-000000000001'
-const SOURCE_ID = '0192f0c0-0000-7000-8000-00000000abcd'
-const NODE_ID = '0192f0c0-0000-7000-8000-000000000002'
-const EXISTING = `${SOURCE_ID}:ahu-004#Temp`
+const DASHBOARD_ID = '0192f0c0-0000-7000-8000-000000000001' // 测试大屏标识
+const SOURCE_ID = '0192f0c0-0000-7000-8000-00000000abcd' // 测试数据源标识
+const NODE_ID = '0192f0c0-0000-7000-8000-000000000002' // 测试节点标识
+const EXISTING = `${SOURCE_ID}:ahu-004#Temp` // 既有绑定点位键
+// 测试用台账列定义
 const COLUMN: OfflineDatasetColumn = {
   tableCode: 'pv-01',
   tableName: '发电台账',
@@ -33,6 +34,7 @@ const COLUMN: OfflineDatasetColumn = {
   datasetKey: 'ds:pv-01:今日发电量',
 }
 
+// 测试用采集点位定义
 const POINT: OfflineBindingPoint = {
   sourceCode: 'plant-opcua',
   sourceName: '现场 OPC UA',
@@ -45,6 +47,7 @@ const POINT: OfflineBindingPoint = {
   nodeKey: `${SOURCE_ID}:00123#Temp`,
 }
 
+// 测试用模块清单
 const MANIFEST: ModuleManifest = {
   type: 'test-values',
   displayName: '设备读数',
@@ -60,8 +63,14 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/** 返回测试用模块清单。 */
 const getManifest = () => MANIFEST
 
+/**
+ * 构造测试用画布节点载荷。
+ *
+ * @param overrides 覆盖节点默认字段的对象
+ */
 function node(
   overrides: Partial<DashboardNodePayload> = {},
 ): DashboardNodePayload {
@@ -85,6 +94,11 @@ function node(
   }
 }
 
+/**
+ * 构造测试用大屏载荷。
+ *
+ * @param nodes 大屏包含的节点列表
+ */
 function dashboard(nodes: DashboardNodePayload[]): DashboardPayload {
   return {
     id: DASHBOARD_ID,
@@ -104,6 +118,12 @@ function dashboard(nodes: DashboardNodePayload[]): DashboardPayload {
   }
 }
 
+/**
+ * 构造测试用绑定载荷。
+ *
+ * @param fieldKey 绑定槽键名
+ * @param overrides 覆盖绑定默认字段的对象
+ */
 function binding(
   fieldKey: string,
   overrides: Partial<BindingPayload> = {},
@@ -124,6 +144,12 @@ function binding(
   }
 }
 
+/**
+ * 构造离线绑定表点位行。
+ *
+ * @param fieldKey 绑定槽键名
+ * @param overrides 覆盖默认行字段的对象
+ */
 function row(
   fieldKey: string,
   overrides: Partial<OfflineBindingRow> = {},
@@ -141,6 +167,14 @@ function row(
   }
 }
 
+/**
+ * 生成离线绑定预览计划。
+ *
+ * @param screen 待绑定大屏载荷
+ * @param rows 离线导入行列表
+ * @param points 可用采集点位目录
+ * @param columns 可用台账列目录
+ */
 function plan(
   screen: DashboardPayload,
   rows: OfflineBindingRow[],
@@ -156,6 +190,12 @@ function plan(
   )
 }
 
+/**
+ * 构造离线绑定表台账列行。
+ *
+ * @param fieldKey 绑定槽键名
+ * @param overrides 覆盖默认行字段的对象
+ */
 function datasetRow(
   fieldKey: string,
   overrides: Partial<OfflineBindingRow> = {},
@@ -169,9 +209,11 @@ function datasetRow(
   })
 }
 
+/** 离线绑定槽导出与筛选行为。 */
 describe('离线绑定槽', () => {
   beforeAll(() => registerBuiltinModules())
 
+  /** 验证仅导出允许调整的槽位并推导未绑定历史槽来源。 */
   it('只导出允许调整的来源，并推导未绑定历史槽的来源', () => {
     const screen = node({
       bindings: [
@@ -185,6 +227,7 @@ describe('离线绑定槽', () => {
     ])
   })
 
+  /** 验证排除现有来源与槽位定义不一致的绑定行。 */
   it('排除现有来源与运行时绑定槽不符的行', () => {
     const screen = node({
       bindings: [
@@ -199,6 +242,7 @@ describe('离线绑定槽', () => {
     ).toEqual(['title', 'target'])
   })
 
+  /** 验证导出标量台账绑定并保留时序台账槽不受影响。 */
   it('导出已有的标量台账绑定，保留手工配置的台账时序槽', () => {
     const dataset = {
       sourceKind: 'dataset' as const,
@@ -217,6 +261,7 @@ describe('离线绑定槽', () => {
     expect(slots.find(({ fieldKey }) => fieldKey === 'curve')).toBeUndefined()
   })
 
+  /** 验证 2D 连线与 3D 锚点沿用实际绑定槽位与实体标识。 */
   it('沿用 2D 连线和 3D 锚点真实绑定槽及实体标识', () => {
     const twoD = node({
       id: 'two-d',
@@ -256,7 +301,9 @@ describe('离线绑定槽', () => {
   })
 })
 
+/** 离线绑定预览计划与校验行为。 */
 describe('离线绑定预览', () => {
+  /** 验证更新点位身份时保留历史查询参数、变换与绑定标识。 */
   it('只替换点位身份并保留历史取数说明、变换和绑定 id', () => {
     const current = binding('current')
     const history = binding('curve', {
@@ -301,6 +348,7 @@ describe('离线绑定预览', () => {
     expect(original.bindings[0]?.nodeKey).toBe(EXISTING)
   })
 
+  /** 验证新建实时与归档绑定且归档默认采用一小时窗口。 */
   it('新建实时和归档绑定，缺省使用一小时历史窗', () => {
     const screen = dashboard([node()])
     const result = plan(screen, [
@@ -321,6 +369,7 @@ describe('离线绑定预览', () => {
     )
   })
 
+  /** 验证大屏、版本、实体或点位无效时拒绝更新。 */
   it('拒绝错误大屏、旧版本、实体变化、未知或占用的槽及非精确点位', () => {
     const screen = dashboard([
       node({
@@ -344,6 +393,7 @@ describe('离线绑定预览', () => {
     }
   })
 
+  /** 验证重复行以及未归档或文本历史点位被拒绝。 */
   it('拒绝重复行、未归档或文本历史点位', () => {
     const screen = dashboard([node()])
     const duplicate = plan(screen, [
@@ -362,6 +412,7 @@ describe('离线绑定预览', () => {
     ).toContain('文本点位')
   })
 
+  /** 验证空行被忽略且绑定未变化时不产生写入。 */
   it('忽略未填写的行，已绑定同一点位不制造写入', () => {
     const screen = dashboard([
       node({ bindings: [binding('current', { nodeKey: POINT.nodeKey })] }),
@@ -376,6 +427,7 @@ describe('离线绑定预览', () => {
     expect(result.nodes).toBe(screen.nodes)
   })
 
+  /** 验证允许应用的类型差异会返回核对提示。 */
   it('对允许应用的类型差异给出提示', () => {
     const result = plan(
       dashboard([node()]),
@@ -389,7 +441,9 @@ describe('离线绑定预览', () => {
   })
 })
 
+/** 离线台账列绑定导入与校验行为。 */
 describe('离线台账列绑定', () => {
+  /** 验证归档停用点位报错时会拦截同批台账列回填。 */
   it('再次指定已停用归档的当前点位时，仍拦截同批台账回填', () => {
     const screen = dashboard([
       node({
@@ -418,6 +472,7 @@ describe('离线台账列绑定', () => {
     expect(result.nodes).toBe(screen.nodes)
   })
 
+  /** 验证单批导入同时支持实时点位、历史点位与台账计算列。 */
   it('一次导入实时点位、历史点位与最新的台账计算列', () => {
     const original = node()
     const screen = dashboard([original])
@@ -442,6 +497,7 @@ describe('离线台账列绑定', () => {
     expect(original.bindings).toEqual([])
   })
 
+  /** 验证不同来源类型的台账列均可导入绑定。 */
   it.each<OfflineDatasetColumn['source']>(['manual', 'point', 'formula'])(
     '允许 %s 来源的台账列',
     (source) => {
@@ -455,6 +511,7 @@ describe('离线台账列绑定', () => {
     },
   )
 
+  /** 验证标量绑定切换来源时保留标识与变换并清除旧取数字段。 */
   it('切换标量绑定的来源时保留绑定身份及变换，清除上一种取数身份', () => {
     const realtime = binding('current')
     const dataset = binding('target', {
@@ -486,6 +543,7 @@ describe('离线台账列绑定', () => {
     ])
   })
 
+  /** 验证更换台账列保留时间参数且同列重复指定不产生变更。 */
   it('换台账列保留时间窗与时区，相同列不产生写入', () => {
     const alternate = {
       ...COLUMN,
@@ -523,6 +581,7 @@ describe('离线台账列绑定', () => {
     })
   })
 
+  /** 验证来源冲突、台账列缺失或时序槽选用最新台账值时拒绝整批。 */
   it('同一行填两种来源、台账列缺失或时序槽选最新台账值时拒绝整批', () => {
     const screen = dashboard([node()])
     for (const [invalid, message] of [

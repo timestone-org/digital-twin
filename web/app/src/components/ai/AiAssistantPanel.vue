@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 助手面板：驾驶舱标题栏、执行计划、时间线、上下文表与输入区。
- *
- * ⚠ 助手改的是**草稿**，保存永远由用户自己按。面板上一直摆着这句话——
- * 漏了它，用户会以为绑完就落库了，然后关掉标签页。
- *
- * ⚠ 面板消费的是全局语义 token，跟着当前主题走——它是这个产品里的一块工作面，
- * 不是一件异色的挂件。时间线怎么摆在 `AiTimeline`，输入区在 `AiComposer`：
- * 这里只负责把它们与一次对话接起来。
- */
+/** @fileoverview 助手面板容器，整合标题栏、执行计划、对话时间线、上下文用量与输入区。 */
 import { computed, ref } from 'vue'
 import type { AssistantModelProfile } from '@dt/contracts'
 import { DtButton, DtTag } from '@dt/ui'
@@ -24,26 +15,23 @@ import type { ModelSelectionStatus } from '@/composables/useAiModelSelection'
 import { resolveAiMood } from '@/features/ai/aiMood'
 
 const props = defineProps<{
-  /**
-   * 这一页的那段对话。⚠ 由 useAiPanel 持有而不是这里造：面板收起就卸载，
-   * 对话（时间线与计划）不能跟着没。
-   */
+  /** 当前页面会话状态。 */
   chat: AiConversation
-  /** 输入区的草稿与附件。同样由 useAiPanel 持有。 */
+  /** 输入区草稿与待发附件状态。 */
   compose: ComposeState
   surfaceLabel: string
-  /** 摆在输入框上方的一句提醒，各页面自己给。 */
+  /** 输入框上方的提示文案。 */
   hint?: string | undefined
-  /** 空态里可点的几句开场，各页面按自己的能力给。 */
+  /** 空态展示的可点击开场提示列表。 */
   starters?: readonly string[] | undefined
-  /** 面板此刻是不是放大着。宽窄由外面的 dock 管，这里只画那个按钮。 */
+  /** 面板当前是否处于宽屏模式。 */
   isWide?: boolean | undefined
-  /** 这套部署接了哪几路模型。只有一路时下拉整个不渲染。 */
+  /** 可选模型列表。 */
   models?: readonly AssistantModelProfile[] | undefined
-  /** 这个会话选了哪一路。 */
+  /** 当前会话选中的模型配置。 */
   choice?: ModelChoice | undefined
   modelSelection?: ModelSelectionStatus | undefined
-  /** 附件收哪些后缀，服务端下发；前端不写死一份。 */
+  /** 允许上传的附件后缀列表。 */
   attachmentSuffixes?: readonly string[] | undefined
 }>()
 
@@ -79,7 +67,6 @@ const statusBadge = computed<{
   return null
 })
 
-/** 草稿为空时 ↑ 召回的那句：时间线上最后一条自己说的话。 */
 const lastSaid = computed<string | null>(() => {
   const entries = props.chat.entries.value
   for (let at = entries.length - 1; at >= 0; at -= 1) {
@@ -91,16 +78,18 @@ const lastSaid = computed<string | null>(() => {
 
 const composer = ref<InstanceType<typeof AiComposer> | null>(null)
 
-/** 空态开场点进草稿而不是直接发出去：用户得先看见将要发送什么。 */
+/**
+ * 将开场提示填入草稿并聚焦输入框。
+ * @param text 选中的开场提示文本
+ */
 function onStarter(text: string): void {
   props.compose.setDraft(text)
   composer.value?.focusInput()
 }
 
 /**
- * Esc：正跑着先停下，闲着就收起。
- * ⚠ stopPropagation：编辑器在 window 上也听 Esc（清画布选中），
- * 焦点在面板里时那一下不该漏出去。
+ * 处理 Esc 按键：运行中停止当前任务，空闲时关闭面板。
+ * @param event 键盘事件
  */
 function onEscape(event: KeyboardEvent): void {
   if (event.defaultPrevented) return
@@ -192,8 +181,6 @@ function onEscape(event: KeyboardEvent): void {
 
 <style scoped lang="scss">
 .ai-panel {
-  /* 面板里两条发光分隔线共用的一笔。⚠ 用强调色的 rgb 伴生变量拼出来，
-     换主题时跟着全局强调色走，不携带任何一种固定色相 */
   --ai-edge: linear-gradient(
     90deg,
     transparent,
@@ -206,7 +193,6 @@ function onEscape(event: KeyboardEvent): void {
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  /* ⚠ 这里不自己画底：毛玻璃与极光底由外面的 AiDock 垫。 */
   background: transparent;
 }
 

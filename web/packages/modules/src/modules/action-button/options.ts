@@ -1,18 +1,19 @@
 /**
- * @fileoverview 按钮控件的取值表：风格、语义色、形状、图标、排布与动效各一组。
- * ⚠ 清单与渲染组件**共用这一份**。各抄一份的话，加一档必然有一边漏，
- * 表现是面板能选、渲染静默回落默认档——「选了没反应」最常见的来源。
+ * @fileoverview 按钮控件配置选项与枚举值定义，供清单与渲染侧共用。
  */
 import type { ConfigOption } from '@dt/contracts'
 
-/** 取值数组：`readEnum` 的白名单直接从选项表推，不再手抄一遍。 */
+/**
+ * 从配置选项列表提取合法取值集合。
+ * @param options 选项列表
+ */
 function valuesOf<T extends string>(
   options: readonly { value: T; label: string }[],
 ): readonly T[] {
   return options.map((option) => option.value)
 }
 
-/** 底色与描边的四种组合，外加一档大屏专用的科技风。 */
+// 按钮表面风格选项
 export const BUTTON_VARIANTS = [
   { value: 'solid', label: '实心' },
   { value: 'soft', label: '柔和' },
@@ -22,10 +23,11 @@ export const BUTTON_VARIANTS = [
   { value: 'contour', label: '流光双线' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 按钮表面风格取值类型。 */
 export type ButtonVariant = (typeof BUTTON_VARIANTS)[number]['value']
-export const BUTTON_VARIANT_VALUES = valuesOf(BUTTON_VARIANTS)
+export const BUTTON_VARIANT_VALUES = valuesOf(BUTTON_VARIANTS) // 风格合法取值
 
-/** 语义色。⚠ 一律取主题变量，换肤时整屏按钮跟着走。 */
+// 按钮语义色选项
 export const BUTTON_TONES = [
   { value: 'primary', label: '主色' },
   { value: 'success', label: '正常' },
@@ -35,21 +37,19 @@ export const BUTTON_TONES = [
   { value: 'custom', label: '自定义' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 按钮语义色取值类型。 */
 export type ButtonTone = (typeof BUTTON_TONES)[number]['value']
-export const BUTTON_TONE_VALUES = valuesOf(BUTTON_TONES)
+export const BUTTON_TONE_VALUES = valuesOf(BUTTON_TONES) // 语义色合法取值
 
-/** 一档语义色的两个色：主色与压在主色上的文字色。 */
+/** 语义色对应的主色与前景文字色。 */
 export interface ToneColors {
+  /** 主色变量。 */
   accent: string
-  /** 实心档压在主色底上的文字色，必须与 `accent` 有足够对比。 */
+  /** 前景文字色变量。 */
   on: string
 }
 
-/**
- * 语义色 → 两个主题变量。
- * ⚠ 预警档的文字色是深色而不是 `--text-on-emphasis`：黄底上的浅字读不出来，
- * 这一档与 DtButton 的口径逐字相同。
- */
+// 语义色到主题色变量的映射
 export const BUTTON_TONE_COLORS: Record<
   Exclude<ButtonTone, 'custom'>,
   ToneColors
@@ -61,7 +61,7 @@ export const BUTTON_TONE_COLORS: Record<
   neutral: { accent: 'var(--text-secondary)', on: 'var(--text-inverse)' },
 }
 
-/** 轮廓形状。`cut` 是斜切角，大屏上最常配「科技」风格。 */
+// 按钮轮廓形状选项
 export const BUTTON_SHAPES = [
   { value: 'rounded', label: '圆角' },
   { value: 'pill', label: '胶囊' },
@@ -69,29 +69,32 @@ export const BUTTON_SHAPES = [
   { value: 'cut', label: '切角' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 按钮轮廓形状取值类型。 */
 export type ButtonShape = (typeof BUTTON_SHAPES)[number]['value']
-export const BUTTON_SHAPE_VALUES = valuesOf(BUTTON_SHAPES)
+export const BUTTON_SHAPE_VALUES = valuesOf(BUTTON_SHAPES) // 轮廓形状合法取值
 
-/** 图标摆在文字的哪一侧。 */
+// 图标相对文字的位置选项
 export const BUTTON_ICON_POSITIONS = [
   { value: 'left', label: '文字左' },
   { value: 'right', label: '文字右' },
   { value: 'top', label: '文字上' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 图标位置取值类型。 */
 export type ButtonIconPosition = (typeof BUTTON_ICON_POSITIONS)[number]['value']
-export const BUTTON_ICON_POSITION_VALUES = valuesOf(BUTTON_ICON_POSITIONS)
+export const BUTTON_ICON_POSITION_VALUES = valuesOf(BUTTON_ICON_POSITIONS) // 图标位置合法取值
 
-/** 按钮占满整个模块矩形，还是按内容收缩后摆在矩形里。 */
+// 按钮尺寸模式选项
 export const BUTTON_SIZINGS = [
   { value: 'fill', label: '充满模块' },
   { value: 'auto', label: '按内容' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 按钮尺寸模式取值类型。 */
 export type ButtonSizing = (typeof BUTTON_SIZINGS)[number]['value']
-export const BUTTON_SIZING_VALUES = valuesOf(BUTTON_SIZINGS)
+export const BUTTON_SIZING_VALUES = valuesOf(BUTTON_SIZINGS) // 尺寸模式合法取值
 
-/** 悬停反馈。触摸屏上只有「按下」那一档看得到，故两档分开配。 */
+// 悬停视觉反馈选项
 export const BUTTON_HOVERS = [
   { value: 'none', label: '无' },
   { value: 'brighten', label: '提亮' },
@@ -100,44 +103,44 @@ export const BUTTON_HOVERS = [
   { value: 'sweep', label: '扫光' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 悬停反馈取值类型。 */
 export type ButtonHover = (typeof BUTTON_HOVERS)[number]['value']
-export const BUTTON_HOVER_VALUES = valuesOf(BUTTON_HOVERS)
+export const BUTTON_HOVER_VALUES = valuesOf(BUTTON_HOVERS) // 悬停反馈合法取值
 
-/** 按下反馈。 */
+// 按下视觉反馈选项
 export const BUTTON_PRESSES = [
   { value: 'none', label: '无' },
   { value: 'sink', label: '下沉' },
   { value: 'shrink', label: '缩小' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 按下反馈取值类型。 */
 export type ButtonPress = (typeof BUTTON_PRESSES)[number]['value']
-export const BUTTON_PRESS_VALUES = valuesOf(BUTTON_PRESSES)
+export const BUTTON_PRESS_VALUES = valuesOf(BUTTON_PRESSES) // 按下反馈合法取值
 
-/** 按内容尺寸时，按钮落在模块矩形的哪一处。 */
+// 按内容尺寸时的水平对齐选项
 export const BUTTON_ALIGNS = [
   { value: 'left', label: '左' },
   { value: 'center', label: '中' },
   { value: 'right', label: '右' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 水平对齐取值类型。 */
 export type ButtonAlign = (typeof BUTTON_ALIGNS)[number]['value']
-export const BUTTON_ALIGN_VALUES = valuesOf(BUTTON_ALIGNS)
+export const BUTTON_ALIGN_VALUES = valuesOf(BUTTON_ALIGNS) // 水平对齐合法取值
 
+// 按内容尺寸时的垂直对齐选项
 export const BUTTON_VALIGNS = [
   { value: 'top', label: '上' },
   { value: 'center', label: '中' },
   { value: 'bottom', label: '下' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 垂直对齐取值类型。 */
 export type ButtonVAlign = (typeof BUTTON_VALIGNS)[number]['value']
-export const BUTTON_VALIGN_VALUES = valuesOf(BUTTON_VALIGNS)
+export const BUTTON_VALIGN_VALUES = valuesOf(BUTTON_VALIGNS) // 垂直对齐合法取值
 
-/**
- * 图标选项：值是 DtIcon 注册表里的名字。
- * ⚠ 只列已登记的名字，不给一个能自由填的框：DtIcon 遇到没登记的名字
- * **不报错也不渲染**，自由填的结果是「配了图标但那一格永远空着」。
- * 空串是「不要图标」，排在第一档。
- */
+// 可选按钮图标列表（空字符串表示无图标）
 export const BUTTON_ICONS = [
   { value: '', label: '无' },
   { value: 'arrow-right', label: '箭头' },
@@ -177,5 +180,6 @@ export const BUTTON_ICONS = [
   { value: 'close', label: '关闭' },
 ] as const satisfies readonly ConfigOption[]
 
+/** 按钮图标名称取值类型。 */
 export type ButtonIcon = (typeof BUTTON_ICONS)[number]['value']
-export const BUTTON_ICON_VALUES = valuesOf(BUTTON_ICONS)
+export const BUTTON_ICON_VALUES = valuesOf(BUTTON_ICONS) // 图标合法取值

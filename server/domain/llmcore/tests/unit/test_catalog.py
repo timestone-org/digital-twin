@@ -1,9 +1,4 @@
-"""模型目录：按用途解端点、解不出就给 None、线形不成形当场拒。
-
-守的是三件出了事才看得见的事：分配指向停用的那一路要退回 None（否则每次
-对话撞 401）、嵌入用途不许解成对话模型（拿对话模型名打 embeddings 端点必败）、
-以及内容摘要**不含密钥**（摘要会进日志与响应）。
-"""
+"""验证模型目录的用途解析、序列化校验、摘要计算与端点契约。"""
 
 import pytest
 from pydantic import SecretStr
@@ -19,9 +14,10 @@ from llmcore import (
     catalog_version,
 )
 
-CHAT = ModelSpec(name="chat-1", kind="chat", has_vision=True)
+CHAT = ModelSpec(name="chat-1", kind="chat", has_vision=True)  # 测试对话模型
+# 测试嵌入模型
 EMBED = ModelSpec(name="embed-1", kind="embedding", dimensions=1024)
-RERANK = ModelSpec(name="rerank-1", kind="rerank")
+RERANK = ModelSpec(name="rerank-1", kind="rerank")  # 测试重排模型
 
 
 def _provider(
@@ -30,6 +26,10 @@ def _provider(
     models: tuple[ModelSpec, ...] = (CHAT, EMBED),
     kind: str = PROVIDER_KIND_OPENAI_COMPAT,
 ) -> ProviderSpec:
+    """构造测试用的提供方配置。
+
+    Args: is_enabled, models, kind。
+    """
     return ProviderSpec(
         id="p1",
         name="百炼",
@@ -43,10 +43,15 @@ def _provider(
 
 
 def _catalog(provider: ProviderSpec, *assignments: Assignment) -> ModelCatalog:
+    """构造包含单个提供方与分配列表的模型目录。
+
+    Args: provider, assignments。
+    """
     return ModelCatalog(providers=(provider,), assignments=assignments)
 
 
 def test_an_assigned_chat_purpose_resolves_to_its_endpoint() -> None:
+    """验证已分配的对话用途可解析出完整端点信息。"""
     catalog = _catalog(_provider(), Assignment("a.chat", "p1", "chat-1"))
     endpoint = catalog.chat_endpoint("a.chat", timeout_s=30.0)
     assert endpoint is not None
@@ -58,6 +63,7 @@ def test_an_assigned_chat_purpose_resolves_to_its_endpoint() -> None:
 
 
 def test_an_assigned_embedding_purpose_carries_its_dimensions() -> None:
+    """验证已分配的嵌入用途保留模型维度配置。"""
     catalog = _catalog(_provider(), Assignment("a.embed", "p1", "embed-1"))
     endpoint = catalog.embedding_endpoint("a.embed", timeout_s=10.0)
     assert endpoint is not None
@@ -66,13 +72,14 @@ def test_an_assigned_embedding_purpose_carries_its_dimensions() -> None:
 
 
 def test_an_unassigned_purpose_resolves_to_nothing() -> None:
+    """验证未分配的用途解析结果为空。"""
     catalog = _catalog(_provider())
     assert catalog.resolve("a.chat") is None
     assert catalog.chat_endpoint("a.chat", timeout_s=1.0) is None
 
 
 def test_a_disabled_provider_is_as_good_as_unassigned() -> None:
-    # 停用那一路之后仍然解出来的话，每一次对话都会去打一个不该打的端点
+    """验证停用提供方的用途分配解析为空。"""
     catalog = _catalog(
         _provider(is_enabled=False), Assignment("a.chat", "p1", "chat-1")
     )
@@ -80,12 +87,14 @@ def test_a_disabled_provider_is_as_good_as_unassigned() -> None:
 
 
 def test_a_chat_model_never_serves_an_embedding_purpose() -> None:
+    """验证对话模型不会解析为嵌入端点。"""
     catalog = _catalog(_provider(), Assignment("a.embed", "p1", "chat-1"))
     assert catalog.embedding_endpoint("a.embed", timeout_s=1.0) is None
     assert catalog.chat_endpoint("a.embed", timeout_s=1.0) is not None
 
 
 def test_an_embedding_model_without_dimensions_is_not_usable() -> None:
+    """验证缺少维度的嵌入模型无法解析为可用端点。"""
     bare = ModelSpec(name="embed-x", kind="embedding")
     catalog = _catalog(
         _provider(models=(bare,)), Assignment("a.embed", "p1", "embed-x")
@@ -94,6 +103,7 @@ def test_an_embedding_model_without_dimensions_is_not_usable() -> None:
 
 
 def test_the_wire_shape_round_trips() -> None:
+    """验证线形目录数据可正确反序列化并保留关键字段。"""
     body = {
         "version": "v1",
         "providers": [
@@ -137,17 +147,22 @@ def test_the_wire_shape_round_trips() -> None:
     ids=["none", "text", "provider-without-id", "assignment-half"],
 )
 def test_a_malformed_wire_is_rejected(body: object) -> None:
+    """验证非法线形目录输入会抛出格式异常。
+
+    Args: body。
+    """
     with pytest.raises(CatalogMalformed):
         ModelCatalog.from_wire(body)
 
 
 def test_the_empty_catalog_is_empty() -> None:
+    """验证空目录常量处于空状态且不解析任何用途。"""
     assert EMPTY_CATALOG.is_empty
     assert EMPTY_CATALOG.resolve("anything") is None
 
 
 def test_the_version_digest_ignores_the_secret() -> None:
-    """⚠ 摘要会进日志与响应：把密钥算进去等于把它的哈希摊出去。"""
+    """验证目录版本摘要不受密钥取值变化影响。"""
     one = _provider()
     other = ProviderSpec(
         id=one.id,
@@ -163,6 +178,7 @@ def test_the_version_digest_ignores_the_secret() -> None:
 
 
 def test_the_version_digest_changes_with_the_assignment() -> None:
+    """验证目录版本摘要会随用途分配变化而更新。"""
     provider = _provider()
     before = catalog_version((provider,), ())
     after = catalog_version(
@@ -172,8 +188,7 @@ def test_the_version_digest_changes_with_the_assignment() -> None:
 
 
 def test_a_non_endpoint_provider_resolves_to_no_endpoint() -> None:
-    """⚠ 要先登录的那些形态没有端点与密钥：放行等于拿空地址打出去，
-    而报出来的是一条连不上的网络错，与「这一路不是这么接的」对不上。"""
+    """验证非端点型提供方不返回对话端点但保留解析结果。"""
     catalog = _catalog(
         _provider(kind="codex_oauth"), Assignment("a.chat", "p1", "chat-1")
     )
@@ -182,6 +197,7 @@ def test_a_non_endpoint_provider_resolves_to_no_endpoint() -> None:
 
 
 def test_a_non_endpoint_provider_resolves_to_no_embedding_endpoint() -> None:
+    """验证非端点型提供方不返回嵌入端点。"""
     catalog = _catalog(
         _provider(kind="codex_oauth"), Assignment("a.embed", "p1", "embed-1")
     )
@@ -189,7 +205,7 @@ def test_a_non_endpoint_provider_resolves_to_no_embedding_endpoint() -> None:
 
 
 def test_an_endpoint_can_be_built_on_a_named_model() -> None:
-    """会话里选了另一路时按那一路上的模型现打一个端点。"""
+    """验证可基于指定提供方与对话模型构造端点。"""
     provider = _provider()
     endpoint = ModelCatalog(providers=(provider,), assignments=()).endpoint_on(
         provider, CHAT, timeout_s=12.0
@@ -200,6 +216,7 @@ def test_an_endpoint_can_be_built_on_a_named_model() -> None:
 
 
 def test_an_embedding_model_never_becomes_a_chat_endpoint() -> None:
+    """验证嵌入模型不能直接构造对话端点。"""
     provider = _provider()
     assert (
         ModelCatalog(providers=(provider,), assignments=()).endpoint_on(
@@ -210,7 +227,7 @@ def test_an_embedding_model_never_becomes_a_chat_endpoint() -> None:
 
 
 def test_disabled_providers_stay_out_of_the_enabled_list() -> None:
-    """⚠ 停用的那一路仍要按 id 取得到：「配了但停着」与「没这一路」是两回事。"""
+    """验证停用提供方不出现在启用列表中但仍可按标识查询。"""
     catalog = _catalog(_provider(is_enabled=False))
     assert catalog.enabled_providers() == ()
     assert catalog.provider("p1") is not None
@@ -218,6 +235,7 @@ def test_disabled_providers_stay_out_of_the_enabled_list() -> None:
 
 
 def test_models_are_listed_per_kind_in_registration_order() -> None:
+    """验证按类型查询模型时仅返回对应类别的模型。"""
     assert _provider().models_of("chat") == (CHAT,)
     assert _provider().models_of("embedding") == (EMBED,)
 
@@ -225,6 +243,7 @@ def test_models_are_listed_per_kind_in_registration_order() -> None:
 def test_an_assignment_is_readable_even_when_it_points_at_a_disabled_one() -> (
     None
 ):
+    """验证指向停用提供方的原始分配记录仍可读取。"""
     catalog = _catalog(
         _provider(is_enabled=False), Assignment("a.chat", "p1", "chat-1")
     )
@@ -235,8 +254,7 @@ def test_an_assignment_is_readable_even_when_it_points_at_a_disabled_one() -> (
 
 
 def test_the_wire_defaults_to_the_openai_compatible_kind() -> None:
-    """⚠ 平台比消费方先升级不是必然的：没有这一格的旧目录里每一路
-    本来就都是这一形态。"""
+    """验证线形数据缺少类型字段时默认为兼容端点型提供方。"""
     catalog = ModelCatalog.from_wire(
         {
             "version": "v1",
@@ -257,6 +275,7 @@ def test_the_wire_defaults_to_the_openai_compatible_kind() -> None:
 
 
 def test_the_wire_carries_the_kind_and_its_options() -> None:
+    """验证线形数据可正确还原提供方类型及附加选项。"""
     catalog = ModelCatalog.from_wire(
         {
             "version": "v1",
@@ -280,7 +299,7 @@ def test_the_wire_carries_the_kind_and_its_options() -> None:
 
 
 def test_the_version_digest_changes_with_the_kind() -> None:
-    """⚠ 形态变了必须算成另一份目录：不然消费方会拿旧适配器接新形态。"""
+    """验证目录版本摘要会随提供方类型变化而更新。"""
     plain = _provider()
     other = _provider(kind="codex_oauth")
     assert catalog_version((plain,), ()) != catalog_version((other,), ())
@@ -289,6 +308,10 @@ def test_the_version_digest_changes_with_the_kind() -> None:
 def _rerank_provider(
     options: dict[str, object] | None = None,
 ) -> ProviderSpec:
+    """构造测试用的重排提供方配置。
+
+    Args: options。
+    """
     return ProviderSpec(
         id="p1",
         name="重排那一路",
@@ -302,6 +325,7 @@ def _rerank_provider(
 
 
 def test_an_assigned_rerank_purpose_carries_the_configured_dialect() -> None:
+    """验证已分配的重排用途会携带配置的方言标识。"""
     catalog = _catalog(
         _rerank_provider({"rerank_dialect": "dashscope"}),
         Assignment("a.rerank", "p1", "rerank-1"),
@@ -314,7 +338,7 @@ def test_an_assigned_rerank_purpose_carries_the_configured_dialect() -> None:
 
 
 def test_an_unconfigured_dialect_is_an_empty_string_not_a_guess() -> None:
-    """⚠ 这一层不挑方言：挑哪一路是方言注册表的事，而它在调用侧。"""
+    """验证未配置重排方言时返回空字符串。"""
     catalog = _catalog(
         _rerank_provider(), Assignment("a.rerank", "p1", "rerank-1")
     )
@@ -324,18 +348,19 @@ def test_an_unconfigured_dialect_is_an_empty_string_not_a_guess() -> None:
 
 
 def test_a_dialect_that_is_not_a_string_is_read_as_unconfigured() -> None:
-    """⚠ `options` 是一段透传 JSON，塞个数字进来也存得下。"""
+    """验证非字符串类型的重排方言配置按未配置处理。"""
     provider = _rerank_provider({"rerank_dialect": 7})
     assert provider.rerank_dialect == ""
 
 
 def test_a_rerank_purpose_never_resolves_to_a_chat_model() -> None:
-    """⚠ 拿对话模型名去打重排端点是一条必然失败的调用。"""
+    """验证重排用途不会解析为对话模型端点。"""
     catalog = _catalog(_provider(), Assignment("a.rerank", "p1", "chat-1"))
     assert catalog.rerank_endpoint("a.rerank", timeout_s=1.0) is None
 
 
 def test_a_login_based_lane_has_no_rerank_endpoint() -> None:
+    """验证登录型提供方不返回重排端点。"""
     provider = ProviderSpec(
         id="p1",
         name="订阅那一路",
@@ -350,5 +375,6 @@ def test_a_login_based_lane_has_no_rerank_endpoint() -> None:
 
 
 def test_rerank_models_are_listed_under_their_own_kind() -> None:
+    """验证重排模型仅在重排类别下列出。"""
     provider = _provider(models=(CHAT, EMBED, RERANK))
     assert provider.models_of("rerank") == (RERANK,)

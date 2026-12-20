@@ -30,6 +30,10 @@ def _instance(
     nodes: tuple[NodeDefinition, ...],
     on_change: OnValueChange | None = None,
 ) -> RunningInstance:
+    """构造绑定空闲端口的测试运行实例。
+
+    Args: tmp_path, nodes, on_change。
+    """
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = int(probe.getsockname()[1])
@@ -51,6 +55,10 @@ def _instance(
 
 @pytest.fixture
 async def running(tmp_path: Path) -> AsyncIterator[RunningInstance]:
+    """启动包含浮点与只读测试节点的实例并在结束后停止。
+
+    Args: tmp_path。
+    """
     instance = _instance(
         tmp_path,
         (
@@ -67,6 +75,7 @@ async def running(tmp_path: Path) -> AsyncIterator[RunningInstance]:
 
 
 def _publisher() -> tuple[ValuePublisher, RealtimeClient, list[dict[str, Any]]]:
+    """构造使用模拟传输层的值发布器及请求记录器。"""
     requests: list[dict[str, Any]] = []
     realtime = RealtimeClient(
         base_url="http://qa-realtime.invalid",
@@ -95,6 +104,10 @@ def _publisher() -> tuple[ValuePublisher, RealtimeClient, list[dict[str, Any]]]:
 async def test_custom_native_write_rejects_nonfinite_without_mutating(
     running: RunningInstance, kind: str, value: float
 ) -> None:
+    """验证自定义节点原生写入非有限浮点时被拒绝且不改原值。
+
+    Args: running, kind, value。
+    """
     async with Client(running.spec.endpoint_url()) as client:
         node = client.get_node(f"ns=2;s={kind}")
         before = await node.read_value()
@@ -110,6 +123,10 @@ async def test_custom_native_write_rejects_nonfinite_without_mutating(
 async def test_readonly_nonfinite_preserves_permission_error(
     running: RunningInstance,
 ) -> None:
+    """验证只读节点写入非有限浮点时保留权限拒绝错误。
+
+    Args: running。
+    """
     async with Client(running.spec.endpoint_url()) as client:
         node = client.get_node("ns=2;s=readonly")
         with pytest.raises(ua.UaStatusCodeError) as rejection:
@@ -123,6 +140,10 @@ async def test_readonly_nonfinite_preserves_permission_error(
 async def test_unknown_node_preserves_upstream_error(
     running: RunningInstance,
 ) -> None:
+    """验证未知节点写入非有限浮点时保留原有错误码。
+
+    Args: running。
+    """
     async with Client(running.spec.endpoint_url()) as client:
         with pytest.raises(ua.UaStatusCodeError) as rejection:
             await client.get_node("ns=2;s=missing").write_value(
@@ -134,6 +155,10 @@ async def test_unknown_node_preserves_upstream_error(
 async def test_mixed_native_write_preserves_results_and_valid_siblings(
     running: RunningInstance,
 ) -> None:
+    """验证批量混合写入逐项返回结果且不阻塞有效节点更新。
+
+    Args: running。
+    """
     async with Client(running.spec.endpoint_url()) as client:
         params = ua.WriteParameters()
         for node_id, value, variant in (
@@ -159,6 +184,10 @@ async def test_mixed_native_write_preserves_results_and_valid_siblings(
 async def test_standard_and_nonvalue_writes_preserve_upstream_errors(
     running: RunningInstance,
 ) -> None:
+    """验证标准节点与非值属性写入保留原有错误码。
+
+    Args: running。
+    """
     async with Client(running.spec.endpoint_url()) as client:
         for node_id, attribute in (
             ("ns=0;i=2258", ua.AttributeIds.Value),
@@ -180,12 +209,20 @@ async def test_standard_and_nonvalue_writes_preserve_upstream_errors(
 async def test_finite_native_write_reads_and_publishes(
     tmp_path: Path, kind: str
 ) -> None:
+    """验证有限浮点原生写入可回读并通过发布器上报。
+
+    Args: tmp_path, kind。
+    """
     publisher, realtime, requests = _publisher()
     changed = asyncio.Event()
 
     async def on_change(
         instance_id: UUID, identifier: str, value: object
     ) -> None:
+        """记录节点值变更并在写入目标值时置位事件。
+
+        Args: instance_id, identifier, value。
+        """
         await publisher.record(instance_id, identifier, value)
         if value == 37.25:
             changed.set()

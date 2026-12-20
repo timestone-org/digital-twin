@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import BindingTable from '@/pages/Modeling/Models/components/BindingTable.vue'
 import { useAuthStore } from '@/stores/auth'
 
+// 测试用的示例公式绑定记录
 const BINDING: ModelingBinding = {
   id: 'b1',
   fx_code: 'predict_energy',
@@ -28,6 +29,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/** 挂载公式绑定表格测试组件。 */
 function open() {
   return mount(BindingTable, {
     props: {
@@ -41,6 +43,7 @@ function open() {
   })
 }
 
+/** 校验解绑按钮文案与事件透传且不影响启停开关事件。 */
 it('解绑有图标名称和说明，点击传回原绑定且不改变启停事件', async () => {
   const wrapper = open()
   expect(wrapper.getComponent(DtIconButton).props()).toMatchObject({
@@ -56,6 +59,7 @@ it('解绑有图标名称和说明，点击传回原绑定且不改变启停事�
   wrapper.unmount()
 })
 
+/** 校验只读用户不渲染解绑按钮与启停开关。 */
 it('只读用户不显示解绑和启停交互', () => {
   vi.mocked(useAuthStore().can).mockReturnValue(false)
   const wrapper = open()

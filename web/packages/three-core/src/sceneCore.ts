@@ -1,8 +1,4 @@
-/**
- * @fileoverview 场景 / 相机 / 渲染器 / 灯光的装配与销毁，以及模型的摆放与取景。
- * ⚠ three 的 GPU 资源 GC 收不走，释放全部收口在 `disposeScene`——它是本包
- * 「卸载必须清理」这条的落点（code-style-typescript §5.2）。
- */
+/** @fileoverview 场景、相机、渲染器与灯光的装配销毁，以及模型摆放与取景控制。 */
 import type {
   TwinHorizontalSpan,
   TwinModelRef,
@@ -15,7 +11,6 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js'
 
-// ⚠ glCapture 对本模块只有类型依赖，这条运行时依赖不构成环
 import { registerCoreSnapshot, unregisterCoreSnapshot } from './glCapture'
 import { PanelCompositor } from './panelCompositor'
 import { PanelSurface } from './panelSurface'
@@ -26,61 +21,37 @@ import {
   type EnvironmentLoader,
 } from './studioEnvironment'
 
-/** WebGL 不可用时的统一文案，降级提示由宿主渲染。 */
-export const WEBGL_UNAVAILABLE_MESSAGE =
+export const WEBGL_UNAVAILABLE_MESSAGE = // WebGL 不可用时的提示文案
   '当前环境不支持 WebGL，无法渲染 3D 模型'
 
-const CAMERA_FOV_DEG = 45
-const INITIAL_NEAR = 0.01
-const INITIAL_FAR = 5000
-/** 像素比上限，高 DPR 屏封顶防显存撑爆 */
-const MAX_PIXEL_RATIO = 2
-/** 相机初始站位 */
-const INITIAL_CAMERA_POSITION: readonly [number, number, number] = [6, 5, 8]
-/** 取景方向 */
-const FRAME_DIRECTION: readonly [number, number, number] = [1, 0.7, 1]
-/** 取景留白系数 */
-const FRAME_MARGIN = 1.25
-/** 自动取景计入的底座半径上限，相对模型对角线。 */
-const MAX_FRAMED_PEDESTAL_RATIO = 1.1
-/** 空模型的取景半径下限 */
-const MIN_FRAME_RADIUS = 0.5
-/** 近剪裁面相对相机距离的比例 */
-const NEAR_RATIO = 1 / 1000
-/** 远剪裁面相对相机距离的倍数 */
-const FAR_FACTOR = 20
-/**
- * 远剪裁面至少要罩住的场景内容倍数（相对模型对角线）。
- * ⚠ 星空壳是对角线的 6 倍：只按相机距离算 far 的话，凑近看某个部件时
- * 星空会整片被裁掉——画面突然变成纯色底，而没有任何一处报错。
- */
-const CONTENT_FAR_RATIO = 10
-const WHITE = 0xffffff
-/** 半球灯天空色 */
-const SKY_COLOR = 0xbfe6ff
-/** 半球灯地面色 */
-const GROUND_COLOR = 0x0a1622
-const HEMISPHERE_INTENSITY = 1
-const AMBIENT_INTENSITY = 0.6
-const KEY_LIGHT_INTENSITY = 2.2
-const FILL_LIGHT_INTENSITY = 0.9
+const CAMERA_FOV_DEG = 45 // 默认相机垂直视野角度
+const INITIAL_NEAR = 0.01 // 初始近剪裁面距离
+const INITIAL_FAR = 5000 // 初始远剪裁面距离
+const MAX_PIXEL_RATIO = 2 // 设备像素比上限
+const INITIAL_CAMERA_POSITION: readonly [number, number, number] = [6, 5, 8] // 初始相机位置
+const FRAME_DIRECTION: readonly [number, number, number] = [1, 0.7, 1] // 默认取景方向向量
+const FRAME_MARGIN = 1.25 // 自动取景留白系数
+const MAX_FRAMED_PEDESTAL_RATIO = 1.1 // 取景计入的底座半径上限比例
+const MIN_FRAME_RADIUS = 0.5 // 最小取景半径下限
+const NEAR_RATIO = 1 / 1000 // 近剪裁面相对视距比例
+const FAR_FACTOR = 20 // 远剪裁面相对视距倍数
+const CONTENT_FAR_RATIO = 10 // 远剪裁面相对场景体量倍数
+const WHITE = 0xffffff // 灯光纯白色值
+const SKY_COLOR = 0xbfe6ff // 半球灯天空色
+const GROUND_COLOR = 0x0a1622 // 半球灯地面色
+const HEMISPHERE_INTENSITY = 1 // 半球灯强度
+const AMBIENT_INTENSITY = 0.6 // 环境光强度
+const KEY_LIGHT_INTENSITY = 2.2 // 主平行光强度
+const FILL_LIGHT_INTENSITY = 0.9 // 补光平行光强度
 
-/**
- * 宿主用到的渲染器成员全集。
- * ⚠ 宿主只声明成本接口，用到接口外的成员即编译期报错——headless 替身与真渲染器
- * 的漂移由类型双向兜住，测试里那份不会悄悄少实现一个方法。
- */
+/** 场景核心依赖的渲染器接口契约。 */
 export interface SceneRenderer {
   toneMapping: THREE.ToneMapping
   toneMappingExposure: number
   outputColorSpace: string
   readonly domElement: HTMLCanvasElement
   autoClear: boolean
-  /**
-   * 全局剖切面；空数组 = 不剖切。
-   * ⚠ 是可写属性不是方法：three 的 `WebGLRenderer` 就是这么用的，包一层 setter
-   * 会让替身与真渲染器的用法分叉。
-   */
+  /** 全局剖切面列表，空数组表示不剖切。 */
   clippingPlanes: THREE.Plane[]
   render(scene: THREE.Object3D, camera: THREE.Camera): void
   setSize(width: number, height: number): void
@@ -90,12 +61,13 @@ export interface SceneRenderer {
   forceContextLoss(): void
 }
 
-/** 渲染器工厂：环境不可用时返回 null。 */
+/** 创建渲染器实例的工厂函数类型。 */
 export type SceneRendererFactory = () => SceneRenderer | null
 
+/** 场景运行核心对象集合。 */
 export interface SceneCore {
   pedestalDisc: THREE.Sphere | null
-  /** 随视口尺寸自动框住的模型；手动操作或切换机位时清除。 */
+  /** 跟随视口自动取景的目标配置。 */
   autoFrame: { object: THREE.Object3D; orbit: boolean } | null
   readonly releaseAutoFrame: () => void
   readonly cancelEnvironment: () => void
@@ -106,23 +78,21 @@ export interface SceneCore {
   readonly renderer: SceneRenderer
   readonly controls: OrbitControls
   readonly labelRenderer: CSS2DRenderer
-  /**
-   * 3D 空间里的 DOM 层，信息牌用它。
-   * ⚠ 与 `labelRenderer` 是两回事：那一层是屏幕空间的，元素恒定像素大小、
-   * 永远正对屏幕；这一层的元素真进 3D，会随距离透视、也能摆任意朝向。
-   */
+  /** 三维空间 DOM 信息牌渲染器。 */
   readonly spatialRenderer: CSS3DRenderer
-  /** 模型挂载点：换模型只清空它，灯光与锚点层不受影响。 */
+  /** 模型对象挂载根节点。 */
   readonly modelRoot: THREE.Group
 }
 
+/** 创建场景核心所需的宿主与渲染器选项。 */
 export interface SceneCoreOptions {
   environmentLoader?: EnvironmentLoader
-  /** canvas 与 CSS2D 标签层的宿主元素。 */
+  /** 画布与覆盖层挂载的宿主元素。 */
   container: HTMLElement
   renderer: SceneRenderer
 }
 
+/** 检测当前运行环境是否支持 WebGL 上下文。 */
 function hasWebGL(): boolean {
   if (typeof document === 'undefined') return false
   try {
@@ -135,15 +105,15 @@ function hasWebGL(): boolean {
   }
 }
 
-/** 真 WebGL 渲染器；环境不支持（happy-dom / 老浏览器）时返回 null。 */
+/** 创建原生 WebGL 渲染器；环境不支持时返回空。 */
 export const createWebGLRenderer: SceneRendererFactory = () => {
   if (!hasWebGL()) return null
   return new THREE.WebGLRenderer({ alpha: true, antialias: true })
 }
 
 /**
- * 设备像素比，按上限夹取。
- * @param max 上限，缺省 2
+ * 获取并按上限夹取设备像素比。
+ * @param max 像素比上限
  */
 export function clampPixelRatio(max: number = MAX_PIXEL_RATIO): number {
   const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio
@@ -151,13 +121,12 @@ export function clampPixelRatio(max: number = MAX_PIXEL_RATIO): number {
   return Math.min(usable, max)
 }
 
-/** 结合 CSS 缩放（如 1080p 大屏投射至 4K 屏幕）的有效渲染像素比上限。 */
-const MAX_EFFECTIVE_PIXEL_RATIO = 2.5
+const MAX_EFFECTIVE_PIXEL_RATIO = 2.5 // 计入 CSS 缩放后的有效像素比上限
 
 /**
- * 结合设备像素比与宿主元素的 CSS 视觉缩放系数，避免 1080p 画布放大至 4K 时 WebGL 拉伸发糊。
+ * 计算结合宿主 CSS 缩放后的有效渲染像素比。
  * @param element 渲染宿主元素
- * @param max 上限，缺省 2.5
+ * @param max 有效像素比上限
  */
 export function effectivePixelRatio(
   element: HTMLElement | null,
@@ -174,7 +143,11 @@ export function effectivePixelRatio(
   return Math.min(max, Math.max(base, base * visualScale))
 }
 
-/** 让 canvas 与标签层各自铺满宿主；标签层不吃指针事件，否则 OrbitControls 收不到拖拽。 */
+/**
+ * 将画布或标签层设为铺满宿主并配置指针事件响应。
+ * @param element 目标图层元素
+ * @param interactive 是否接收指针交互
+ */
 function fillContainer(element: HTMLElement, interactive: boolean): void {
   element.style.position = 'absolute'
   element.style.inset = '0'
@@ -184,26 +157,19 @@ function fillContainer(element: HTMLElement, interactive: boolean): void {
 }
 
 /**
- * 把三层画布垫在宿主**原有子节点之前**，从下到上按 `layers` 的顺序。
- *
- * ⚠ 不许改回 append：画布是运行时挂进来的，append 会让它在 DOM 里排到覆盖层
- * 之后，而同为 `z-index: auto` 的定位兄弟是按树序绘制的——吃指针的那层（canvas）
- * 就盖在视点切换、漫游控件、场景工具条上面，表现是「看得见、点不动」，
- * 而画面上一点异样都没有。
- *
+ * 将渲染各层按顺序插入宿主现有子节点之前。
  * @param container 宿主元素
- * @param layers 从下到上的各层
+ * @param layers 按从下到上排列的图层元素
  */
 function stackUnderContent(
   container: HTMLElement,
   layers: readonly HTMLElement[],
 ): void {
-  // ⚠ 锚点只取一次：逐层插到同一个原有首节点之前，各层之间的先后才不会颠倒
   const anchor = container.firstChild
   for (const layer of layers) container.insertBefore(layer, anchor)
 }
 
-/** 半球 + 环境 + 主次平行光，收进一个 Group 便于整组释放。 */
+/** 创建默认场景灯光组。 */
 function createLighting(): THREE.Group {
   const group = new THREE.Group()
   group.name = 'twin-lighting'
@@ -220,6 +186,11 @@ function createLighting(): THREE.Group {
   return group
 }
 
+/**
+ * 初始化场景基础灯光与异步环境光，返回取消回调。
+ * @param scene 目标场景
+ * @param options 场景创建选项
+ */
 function setupLighting(
   scene: THREE.Scene,
   options: SceneCoreOptions,
@@ -236,6 +207,11 @@ function setupLighting(
     : attachStudioEnvironment(scene, lighting, load)
 }
 
+/**
+ * 创建并挂载画布、标签层、空间信息牌层与合成层。
+ * @param container 宿主元素
+ * @param renderer 渲染器实例
+ */
 function mountSurfaces(
   container: HTMLElement,
   renderer: SceneRenderer,
@@ -257,8 +233,8 @@ function mountSurfaces(
 }
 
 /**
- * 装配场景，并挂载模型、原生卡片与标签的合成层。
- * @param options 宿主元素与已造好的渲染器
+ * 装配场景、相机、控制器与各类渲染覆盖层。
+ * @param options 宿主元素与渲染器配置
  */
 export function createSceneCore(options: SceneCoreOptions): SceneCore {
   const { container, renderer } = options
@@ -300,18 +276,16 @@ export function createSceneCore(options: SceneCoreOptions): SceneCore {
     modelRoot,
   }
   controls.addEventListener('start', core.releaseAutoFrame)
-  // 建好即进快照登记处：DOM 截图方靠它拿「先画一帧再拷」的 2D 替身，
-  // 注销收在 disposeScene 里，宿主组件不用各自记着这件事
   registerCoreSnapshot(core)
   return core
 }
 
 /**
- * 按宿主尺寸重算相机与两层画布。
- * @param core 场景内核
- * @param width 宿主宽度（CSS 像素）
- * @param height 宿主高度（CSS 像素）
- * @param pixelRatio 可选有效渲染像素比（处理大屏 CSS 缩放放大到 4K）
+ * 按宿主尺寸与可选像素比更新相机投影及全部渲染层尺寸。
+ * @param core 场景核心
+ * @param width 宿主宽度
+ * @param height 宿主高度
+ * @param pixelRatio 可选有效渲染像素比
  */
 export function resizeScene(
   core: SceneCore,
@@ -319,8 +293,6 @@ export function resizeScene(
   height: number,
   pixelRatio?: number,
 ): void {
-  // ⚠ 下限取 1：宿主被折叠时 height 是 0，aspect 变 Infinity 会让投影矩阵整片 NaN，
-  // 模型直接消失且控制台一声不吭
   const w = Math.max(1, Math.floor(width))
   const h = Math.max(1, Math.floor(height))
   if (
@@ -341,14 +313,9 @@ export function resizeScene(
 }
 
 /**
- * 渲染一帧：阻尼需要每帧 update，否则惯性停在半路。
- *
- * ⚠ 两个 CSS 渲染器只该走**覆盖层那一棵**，不该走整个 scene：它们每帧都会把
- * 传进去的树整个递归一遍、并各自再 `updateMatrixWorld` 一次，而 DOM 元素只可能
- * 挂在覆盖层里。传 scene 的话一棵几千节点的模型每帧被白走四遍，表现只是
- * 「模型一大就掉帧」，看不出是谁干的。
+ * 渲染当前帧的主场景与标签、信息牌覆盖层。
  * @param core 场景核心
- * @param overlayRoot 挂着 CSS2D / CSS3D 元素的那棵子树；不给就退回整个 scene
+ * @param overlayRoot 覆盖层场景根节点
  */
 export function renderScene(
   core: SceneCore,
@@ -361,19 +328,16 @@ export function renderScene(
   core.panelCompositor.render(core.scene, labels, core.camera, core.modelRoot)
 }
 
-/**
- * 摆放三件套。⚠ 只要这三样而不是整个 `TwinModelRef`：多要一个字段就多一处
- * 「加了字段却要改调用点」，而摆放本身与素材、特效、动画毫无关系。
- */
+/** 模型缩放、位置与旋转的摆放配置。 */
 export type ModelPlacement = Pick<
   TwinModelRef,
   'scale' | 'position' | 'rotation'
 >
 
 /**
- * 把配置里的摆放落到模型根上；旋转角配置里是度，three 要弧度。
+ * 将缩放、位置与旋转角度配置应用到模型根节点。
  * @param root 模型根对象
- * @param model 归一化后的摆放
+ * @param model 模型摆放配置
  */
 export function applyModelPlacement(
   root: THREE.Object3D,
@@ -390,23 +354,21 @@ export function applyModelPlacement(
 }
 
 /**
- * 对象包围盒的对角线长度；空包围盒返回 0。
- * @param object 要量的对象
+ * 计算对象世界包围盒的对角线长度。
+ * @param object 待测量对象
  */
 export function boundingDiagonal(object: THREE.Object3D): number {
   const box = new THREE.Box3().setFromObject(object)
   return box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length()
 }
 
-/** 算基准原点要的两样：档位与模型原点。 */
+/** 计算坐标基准原点所需的配置子集。 */
 export type ModelFrame = Pick<TwinModelRef, 'coordFrame' | 'position'>
 
 /**
- * 模型根在世界里的基准原点。
- * ⚠ 必须在摆放落到根上之后再算：`center` 那一档取的是**世界**包围盒的中心，
- * 拿上一帧的矩阵算出来的中心差一个位移，而画面上只表现为网格偏了一点。
- * @param model 档位与模型原点
- * @param root 模型根；null = 还没装载，那时没有中心可言
+ * 计算模型根节点在世界空间中的基准原点。
+ * @param model 基准档位与模型位置配置
+ * @param root 模型根对象
  */
 export function modelFrameOrigin(
   model: ModelFrame,
@@ -420,10 +382,8 @@ export function modelFrameOrigin(
 }
 
 /**
- * 对象的世界水平跨度；空包围盒（没有几何）给 null。
- * ⚠ 给 null 而不是给一个零跨度的盒：零跨度会被当成「中心就在原点」，
- * 而调用方需要区分「量出来在原点」与「压根没量到」。
- * @param object 要量的对象
+ * 计算对象在世界空间水平面上的跨度范围；空对象返回空。
+ * @param object 待测量对象
  */
 export function horizontalSpanOf(
   object: THREE.Object3D,
@@ -434,9 +394,11 @@ export function horizontalSpanOf(
 }
 
 /**
- * 把相机拉到能完整看见对象的位置，并按包围盒收紧剪裁面。
- * @param core 场景内核
- * @param object 要取景的对象
+ * 调整相机以完整框住目标对象并记录自动取景状态。
+ * @param core 场景核心
+ * @param object 目标三维对象
+ * @param orbit 是否按环绕取景方式留边
+ * @param heading 可选取景方向向量
  */
 export function frameObject(
   core: SceneCore,
@@ -450,12 +412,16 @@ export function frameObject(
   core.autoFrame = { object, orbit }
 }
 
-/** 框住一个包围盒的机位，以及取景内容的体量（剪裁面按它罩住内容）。 */
+/** 包围盒取景计算得到的目标位姿与场景跨度。 */
 export interface FramedPose {
   pose: TwinPose
   span: number
 }
 
+/**
+ * 按当前视口比例重新执行自动取景。
+ * @param core 场景核心
+ */
 function refitOverview(core: SceneCore): void {
   if (!core.autoFrame) return
   const { object, orbit } = core.autoFrame
@@ -466,7 +432,11 @@ function refitOverview(core: SceneCore): void {
   frameObject(core, object, orbit, heading)
 }
 
-/** 同步舞台的实际占地，仅自动取景跟随可见底座。 */
+/**
+ * 同步场景底座圆盘占地范围并按需刷新自动取景。
+ * @param core 场景核心
+ * @param disc 底座水平外接球
+ */
 export function syncPedestalDisc(
   core: SceneCore,
   disc: THREE.Sphere | null,
@@ -479,13 +449,19 @@ export function syncPedestalDisc(
   refitOverview(core)
 }
 
+/** 计算包围盒取景位姿时的可选参数。 */
 interface FramingOptions {
   orbit?: boolean
   heading?: THREE.Vector3 | undefined
   pedestal?: THREE.Sphere | null
 }
 
-/** 盒体八角和水平圆盘沿给定视锥平面法线的最远投影。 */
+/**
+ * 计算盒体与可选圆盘沿给定法线方向的最大投影范围。
+ * @param normal 投影方向法线
+ * @param half 盒体半尺寸向量
+ * @param disc 可选底座外接球
+ */
 function frontExtent(
   normal: THREE.Vector3,
   half: THREE.Vector3,
@@ -501,7 +477,14 @@ function frontExtent(
   return Math.max(boxExtent, discExtent)
 }
 
-/** 沿两个视野轴为模型和舞台留边，外接圆盘无需算进方形边角。 */
+/**
+ * 计算完整容纳目标体量与留白所需的相机距离。
+ * @param camera 透视相机
+ * @param half 目标包围盒半尺寸
+ * @param direction 取景方向向量
+ * @param orbit 是否按环绕模式计算距离
+ * @param disc 可选底座外接球
+ */
 function framingDistance(
   camera: THREE.PerspectiveCamera,
   half: THREE.Vector3,
@@ -545,9 +528,10 @@ function framingDistance(
 }
 
 /**
- * 算出能框住包围盒的机位，不动相机——瞬移与飞行两条路共用这一份几何。
- * @param camera 当前相机；取景距离按它的视野算
- * @param box 世界坐标下的包围盒；空盒给 null，不把镜头甩到原点
+ * 计算能完整框住包围盒的目标相机位姿与内容跨度。
+ * @param camera 当前透视相机
+ * @param box 世界坐标包围盒
+ * @param options 取景模式、方向与底座选项
  */
 export function frameBoxPose(
   camera: THREE.PerspectiveCamera,
@@ -563,7 +547,6 @@ export function frameBoxPose(
   const disc = options.pedestal?.clone()
   if (disc) {
     disc.center.sub(center)
-    // 超大装饰底座只影响自身外沿的裁切，不能把主体压成远处的一点。
     disc.radius = Math.min(disc.radius, span * MAX_FRAMED_PEDESTAL_RATIO)
   }
   const distance = framingDistance(
@@ -580,16 +563,16 @@ export function frameBoxPose(
       target: [center.x, center.y, center.z],
       fov: camera.fov,
     },
-    // ⚠ 剪裁面必须跟着包围盒走：固定的 0.01/5000 在大模型上深度精度不够，
-    // 表面会互相穿插闪烁，而这既不报错也不好归因
     span,
   }
 }
 
 /**
- * 把镜头对到一个包围盒上。部件由多个对象组成，框它们要先并出一个盒。
+ * 将镜头定位到能够完整框住指定包围盒的位置。
  * @param core 场景核心
- * @param box 世界坐标下的包围盒；空盒直接返回，不把镜头甩到原点
+ * @param box 世界坐标包围盒
+ * @param orbit 是否按环绕取景方式留边
+ * @param heading 可选取景方向向量
  */
 export function frameBox(
   core: SceneCore,
@@ -608,11 +591,10 @@ export function frameBox(
 }
 
 /**
- * 把一个机位落到相机与轨道中心上。
- * ⚠ 不在这里调 `controls.update()`：渲染循环每帧已经调过一次，漫游逐帧落位姿
- * 时再调一次等于把阻尼多衰减一遍，转起来会发涩。要立刻生效的调用方自己补一次。
- * @param core 场景内核
- * @param pose 机位、注视点与视野
+ * 将指定位姿应用到相机与轨道控制器并同步剪裁面。
+ * @param core 场景核心
+ * @param pose 目标相机位姿
+ * @param contentSpan 场景内容参照跨度
  */
 export function applyCameraPose(
   core: SceneCore,
@@ -623,9 +605,6 @@ export function applyCameraPose(
   core.camera.position.set(...pose.position)
   core.camera.fov = pose.fov
   core.controls.target.set(...pose.target)
-  // ⚠ 剪裁面必须跟着一起换：`frameBox` 那条路会重算，这条路不算的话，
-  // 相机停在初始的 0.01/5000 上——大模型上远处连同星空一起被裁掉，
-  // 小模型上近处则因精度不足互相穿插闪烁
   const distance = Math.hypot(
     pose.position[0] - pose.target[0],
     pose.position[1] - pose.target[1],
@@ -636,10 +615,10 @@ export function applyCameraPose(
 }
 
 /**
- * 按取景距离与场景内容体量定近远剪裁面。
- * @param core 场景内核
- * @param distance 相机到注视点的距离
- * @param contentSpan 场景内容的体量（模型包围盒对角线）；0 = 只按距离算
+ * 根据视距与场景体量更新相机近远剪裁面。
+ * @param core 场景核心
+ * @param distance 相机到目标点的距离
+ * @param contentSpan 场景内容参照跨度
  */
 function applyClipPlanes(
   core: SceneCore,
@@ -654,8 +633,13 @@ function applyClipPlanes(
   )
 }
 
+/** 具有几何与材质的可渲染三维对象联合类型。 */
 type Renderable = THREE.Mesh | THREE.Line | THREE.Points
 
+/**
+ * 判断对象是否为可渲染的网格、线条或点云。
+ * @param object 待检查的三维对象
+ */
 function isRenderable(object: THREE.Object3D): object is Renderable {
   return (
     object instanceof THREE.Mesh ||
@@ -664,7 +648,10 @@ function isRenderable(object: THREE.Object3D): object is Renderable {
   )
 }
 
-/** ⚠ `Material.dispose()` 不带走贴图，而贴图槽的名字随材质类型变，只能按属性扫。 */
+/**
+ * 释放材质及其引用的纹理资源。
+ * @param material 待释放的材质对象
+ */
 function disposeMaterial(material: THREE.Material): void {
   for (const key of Object.keys(material)) {
     const value = Reflect.get(material, key) as unknown
@@ -673,6 +660,11 @@ function disposeMaterial(material: THREE.Material): void {
   material.dispose()
 }
 
+/**
+ * 将单个或数组材质收集到目标集合中。
+ * @param material 待收集的材质或材质数组
+ * @param into 收集目标集合
+ */
 function collectMaterials(
   material: THREE.Material | THREE.Material[],
   into: Set<THREE.Material>,
@@ -682,8 +674,8 @@ function collectMaterials(
 }
 
 /**
- * 逐个释放一棵对象图的灯光、几何、材质与贴图，并清空 root 的子节点。
- * @param root 要释放的子树根
+ * 释放对象子树中的灯光、几何、材质与贴图并清空子节点。
+ * @param root 待释放的子树根节点
  */
 export function disposeSceneGraph(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>()
@@ -699,13 +691,17 @@ export function disposeSceneGraph(root: THREE.Object3D): void {
   root.clear()
 }
 
+/**
+ * 若值为纹理对象则执行释放。
+ * @param value 场景背景或环境属性
+ */
 function disposeIfTexture(value: THREE.Texture | THREE.Color | null): void {
   if (value instanceof THREE.Texture) value.dispose()
 }
 
 /**
- * 卸载收口：控制器、CSS2D 容器、场景图资源、环境贴图与渲染上下文逐个释放。
- * @param core 场景内核
+ * 释放场景核心的全部渲染器、控制器、覆盖层及图形资源。
+ * @param core 场景核心
  */
 export function disposeScene(core: SceneCore): void {
   core.releaseAutoFrame()
@@ -726,7 +722,5 @@ export function disposeScene(core: SceneCore): void {
   disposeSceneGraph(core.scene)
   core.renderer.domElement.remove()
   core.renderer.dispose()
-  // ⚠ dispose 之后还要主动丢上下文：浏览器同时存活的 WebGL 上下文有硬上限，
-  // 来回切大屏会让最早的那个被静默回收，表现是某张大屏毫无征兆地黑掉
   core.renderer.forceContextLoss()
 }

@@ -18,9 +18,15 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   RouterLink: { template: '<a><slot /></a>' },
 }))
-const STAMP = '2026-11-04T00:00:00Z'
+const STAMP = '2026-11-04T00:00:00Z' // 默认时间戳夹具
 const wrappers: VueWrapper[] = []
 const ask = vi.fn().mockResolvedValue(true)
+/**
+ * 构造模型部署测试数据。
+ * @param id 部署标识
+ * @param revision 修订版本号
+ * @param enabled 是否处于启用状态
+ */
 function deployment(id: string, revision = 1, enabled = true): ModelDeployment {
   return {
     id,
@@ -43,14 +49,24 @@ function deployment(id: string, revision = 1, enabled = true): ModelDeployment {
     updated_at: STAMP,
   }
 }
+/**
+ * 构造单页部署列表响应。
+ * @param items 当前页部署列表
+ */
 function page(items: ModelDeployment[]): Page<ModelDeployment> {
   return { items, page: 1, size: 20, total: items.length }
 }
+/** 挂载模型服务列表页面。 */
 function open() {
   const wrapper = mount(ServicesPage, { global: { stubs: { Teleport: true } } })
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 按文本查找页面按钮。
+ * @param wrapper 组件挂载包装器
+ * @param text 按钮显示文本
+ */
 function button(wrapper: VueWrapper, text: string) {
   const target = wrapper.findAll('button').find((item) => item.text() === text)
   if (!target) throw new Error(`缺少按钮：${text}`)
@@ -85,6 +101,7 @@ afterEach(() => {
   ui.useToast().clear()
   vi.restoreAllMocks()
 })
+/** 验证无发布权限时不展示服务批量选择与操作栏。 */
 it('仅查看或管理权限不显示服务批量选择', async () => {
   vi.mocked(useAuthStore().can).mockReturnValue(false)
   const wrapper = open()
@@ -92,6 +109,7 @@ it('仅查看或管理权限不显示服务批量选择', async () => {
   expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
   expect(wrapper.find('[aria-label="批量操作"]').exists()).toBe(false)
 })
+/** 验证批量停用携带各行修订号、统一确认并仅刷新一次。 */
 it('批量停用逐项携带所选行修订号，统一确认并刷新一次', async () => {
   const wrapper = open()
   await flushPromises()
@@ -116,6 +134,7 @@ it('批量停用逐项携带所选行修订号，统一确认并刷新一次', a
   )
   expect(modeling.listModelDeploymentsPage).toHaveBeenCalledTimes(2)
 })
+/** 验证批量启用自动跳过已启用服务且不改动其余配置。 */
 it('批量启用跳过已启用项，不改变其余配置', async () => {
   vi.mocked(modeling.listModelDeploymentsPage).mockResolvedValue(
     page([deployment('d1', 2), deployment('d2', 5, false)]),
@@ -132,6 +151,7 @@ it('批量启用跳过已启用项，不改变其余配置', async () => {
   })
   expect(wrapper.text()).toContain('服务已启用')
 })
+/** 验证遇到未知网络结果时停止后续写入并阻止重复提交批次。 */
 it('网络未知结果停止后续写入且禁止直接重复批次', async () => {
   vi.mocked(modeling.deleteModelDeployment).mockRejectedValueOnce(
     new TransportError(0, '连接中断'),
@@ -148,6 +168,7 @@ it('网络未知结果停止后续写入且禁止直接重复批次', async () =
   expect(modeling.deleteModelDeployment).toHaveBeenCalledOnce()
 })
 
+/** 验证未知结果锁定单项写入但保留只读调用说明并在清除后恢复。 */
 it('未知结果后单项写也锁定，调用说明仍可读取，显式清除后恢复', async () => {
   vi.mocked(modeling.deleteModelDeployment).mockRejectedValueOnce(
     new TransportError(0, '连接中断'),
@@ -186,6 +207,7 @@ it('未知结果后单项写也锁定，调用说明仍可读取，显式清除�
   expect(modeling.updateModelDeployment).toHaveBeenCalledOnce()
 })
 
+/** 验证取消批量确认不影响单项服务修改。 */
 it('取消批量确认不锁住单项服务修改', async () => {
   ask.mockResolvedValueOnce(false)
   const wrapper = open()
@@ -198,6 +220,7 @@ it('取消批量确认不锁住单项服务修改', async () => {
   await flushPromises()
   expect(modeling.updateModelDeployment).toHaveBeenCalledOnce()
 })
+/** 验证明确引用冲突仅保留失败项勾选并继续处理后续项。 */
 it('明确引用冲突仅保留失败选择并继续下一项', async () => {
   vi.mocked(modeling.deleteModelDeployment).mockRejectedValueOnce(
     new BizError(41438, '部署仍被引用', 409, 'trace'),
@@ -218,6 +241,7 @@ it('明确引用冲突仅保留失败选择并继续下一项', async () => {
   ).toBe(false)
   expect(wrapper.text()).toContain('部署仍被引用')
 })
+/** 验证缺失修订号时补读详情且卸载后取消并阻止写入。 */
 it('缺少旧修订号时通过可取消详情读取补取，卸载后不发写请求', async () => {
   const legacy = deployment('d1')
   delete legacy.revision
@@ -249,6 +273,7 @@ it('缺少旧修订号时通过可取消详情读取补取，卸载后不发写�
   expect(modeling.updateModelDeployment).not.toHaveBeenCalled()
   expect(modeling.listModelDeploymentsPage).toHaveBeenCalledOnce()
 })
+/** 验证补取修订号后按真实修订提交且取消删除确认不发请求。 */
 it('旧列表补取详情后使用真实修订，拒绝确认不删除服务', async () => {
   const legacy = deployment('d1')
   delete legacy.revision
@@ -269,6 +294,7 @@ it('旧列表补取详情后使用真实修订，拒绝确认不删除服务', a
   expect(modeling.deleteModelDeployment).not.toHaveBeenCalled()
 })
 
+/** 验证详情仍无修订号时拒绝该项并继续处理其余项。 */
 it('详情仍没有修订号时明确拒绝该项，继续处理有修订号的服务', async () => {
   const legacy = deployment('d1')
   delete legacy.revision

@@ -47,6 +47,7 @@ from lib.errors import PermissionDenied, Unauthenticated
 
 
 def _operators() -> list[OperatorSpec]:
+    """构造供拓扑校验使用的最小算子目录。"""
     return [
         OperatorSpec(
             code="src",
@@ -74,6 +75,10 @@ def _operators() -> list[OperatorSpec]:
 
 
 def _proposal(pipeline_id: uuid.UUID, run_id: uuid.UUID) -> WorkflowProposalIn:
+    """构造指向指定流水线与运行记录的建议请求。
+
+    Args: pipeline_id, run_id。
+    """
     return WorkflowProposalIn(
         pipeline_id=pipeline_id,
         run_id=run_id,
@@ -99,12 +104,17 @@ def _proposal(pipeline_id: uuid.UUID, run_id: uuid.UUID) -> WorkflowProposalIn:
 def test_reraise_evidence_preserves_auth_and_missing_semantics(
     status: int, expected: type[Exception]
 ) -> None:
+    """验证证据读取错误按上游状态码映射为鉴权、缺失或不可用异常。
+
+    Args: status, expected。
+    """
     error = PlatformUnavailable("upstream failed", upstream_status=status)
     with pytest.raises(expected):
         reraise_evidence(error)
 
 
 def test_project_graph_and_saved_compute_key_reject_malformed_inputs() -> None:
+    """验证图投影与计算键读取拒绝格式非法的输入。"""
     current = WorkflowGraph(
         nodes=[WorkflowNode(id="n1", operator="src", alias="", config={})],
         edges=[],
@@ -116,11 +126,13 @@ def test_project_graph_and_saved_compute_key_reject_malformed_inputs() -> None:
 
 
 async def test_read_feedback_rejects_errors_bad_shapes_and_unfinished() -> None:
+    """验证读取反馈拒绝上游缺失、摘要格式异常及未完成的运行记录。"""
     pipeline_id = uuid.uuid4()
     run_id = uuid.uuid4()
     request = _proposal(pipeline_id, run_id)
 
     async def fail_404(_h: object, _r: object) -> object:
+        """模拟上游返回 404 缺失错误。Args: _h, _r。"""
         raise PlatformUnavailable("missing", upstream_status=404)
 
     platform = cast("PlatformClient", SimpleNamespace(workflow_run=fail_404))
@@ -128,6 +140,7 @@ async def test_read_feedback_rejects_errors_bad_shapes_and_unfinished() -> None:
         await read_feedback(platform, {}, request, run_id, None)
 
     async def bad_run(_h: object, _r: object) -> object:
+        """模拟上游返回无法识别的运行摘要。Args: _h, _r。"""
         return {"unexpected": True}
 
     platform = cast("PlatformClient", SimpleNamespace(workflow_run=bad_run))
@@ -135,6 +148,7 @@ async def test_read_feedback_rejects_errors_bad_shapes_and_unfinished() -> None:
         await read_feedback(platform, {}, request, run_id, None)
 
     async def running_run(_h: object, _r: object) -> dict[str, Any]:
+        """模拟上游返回运行中状态的摘要。Args: _h, _r。"""
         return {
             "pipeline_id": str(pipeline_id),
             "status": "running",
@@ -148,6 +162,10 @@ async def test_read_feedback_rejects_errors_bad_shapes_and_unfinished() -> None:
 
 
 async def _succeeded_run(pipeline_id: uuid.UUID) -> dict[str, Any]:
+    """构造已成功完成的运行摘要。
+
+    Args: pipeline_id。
+    """
     return {
         "pipeline_id": str(pipeline_id),
         "status": "succeeded",
@@ -162,13 +180,16 @@ async def _succeeded_run(pipeline_id: uuid.UUID) -> dict[str, Any]:
 
 
 async def test_read_feedback_rejects_steps_auth_and_shape_errors() -> None:
+    """验证读取反馈拒绝逐算子结果的权限错误与非法形状。"""
     pipeline_id, run_id = uuid.uuid4(), uuid.uuid4()
     request = _proposal(pipeline_id, run_id)
 
     async def done_run(_h: object, _r: object) -> dict[str, Any]:
+        """返回已完成的工作流运行摘要。Args: _h, _r。"""
         return await _succeeded_run(pipeline_id)
 
     async def steps_403(_h: object, _r: object) -> object:
+        """模拟上游返回 403 拒绝访问错误。Args: _h, _r。"""
         raise PlatformUnavailable("denied", upstream_status=403)
 
     platform = cast(
@@ -181,6 +202,7 @@ async def test_read_feedback_rejects_steps_auth_and_shape_errors() -> None:
         await read_feedback(platform, {}, request, run_id, None)
 
     async def bad_steps(_h: object, _r: object) -> object:
+        """模拟上游返回无法识别的逐算子结果。Args: _h, _r。"""
         return {"run_id": "invalid"}
 
     platform = cast(
@@ -194,13 +216,16 @@ async def test_read_feedback_rejects_steps_auth_and_shape_errors() -> None:
 
 
 async def test_read_feedback_rejects_mismatched_snapshot_and_steps() -> None:
+    """验证运行摘要与逐算子结果状态不一致时被拒绝。"""
     pipeline_id, run_id = uuid.uuid4(), uuid.uuid4()
     request = _proposal(pipeline_id, run_id)
 
     async def done_run(_h: object, _r: object) -> dict[str, Any]:
+        """返回已完成的工作流运行摘要。Args: _h, _r。"""
         return await _succeeded_run(pipeline_id)
 
     async def mismatched_steps(_h: object, _r: object) -> dict[str, Any]:
+        """返回与摘要状态冲突的逐算子结果。Args: _h, _r。"""
         return {
             "run_id": str(run_id),
             "pipeline_id": str(pipeline_id),
@@ -221,14 +246,17 @@ async def test_read_feedback_rejects_mismatched_snapshot_and_steps() -> None:
 
 
 async def test_read_feedback_omits_empty_step_metrics_map() -> None:
+    """验证步骤指标为空时反馈结果省略空映射并正确标记图匹配状态。"""
     pipeline_id = uuid.uuid4()
     run_id = uuid.uuid4()
     request = _proposal(pipeline_id, run_id)
 
     async def done_run(_h: object, _r: object) -> dict[str, Any]:
+        """返回已完成的工作流运行摘要。Args: _h, _r。"""
         return await _succeeded_run(pipeline_id)
 
     async def ok_steps(_h: object, _r: object) -> dict[str, Any]:
+        """返回含空指标字典的成功步骤结果。Args: _h, _r。"""
         return {
             "run_id": str(run_id),
             "pipeline_id": str(pipeline_id),
@@ -264,6 +292,7 @@ async def test_read_feedback_omits_empty_step_metrics_map() -> None:
 
 
 def test_catalog_parameter_projection_handles_nested_and_deep_schemas() -> None:
+    """验证算子参数 Schema 投影支持嵌套结构并截断过深层级。"""
     assert _parameter("plain-scalar") == "plain-scalar"
     deep = {"type": "object", "items": {"type": "string"}}
     assert _parameter(deep, depth=8) == {}
@@ -281,6 +310,7 @@ def test_catalog_parameter_projection_handles_nested_and_deep_schemas() -> None:
 
 
 def test_graph_is_supported_enforces_edge_uniqueness_ports_and_dag() -> None:
+    """验证图支持性校验强制边唯一性、节点存在性与无环约束。"""
     ops = _operators()
     n1 = WorkflowNode(id="n1", operator="src", alias="", config={})
     n2 = WorkflowNode(id="n2", operator="model", alias="", config={})
@@ -321,6 +351,7 @@ def test_graph_is_supported_enforces_edge_uniqueness_ports_and_dag() -> None:
 
 
 def test_context_budget_tokens_and_required_messages_keep_tool_batch() -> None:
+    """验证上下文 token 估算与必留消息筛选完整保留工具调用批次。"""
     msg_with_str_block = HumanMessage(
         content=["hello", {"type": "text", "text": "x"}]
     )

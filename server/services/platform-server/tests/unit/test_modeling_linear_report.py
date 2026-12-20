@@ -1,9 +1,4 @@
-"""线性族的结果面：系数与可比贡献、两侧拟合分、共线性、几率比与收敛。
-
-⚠ 这一组反复验的是三件今天界面上一个字都没有、而只有这一步看得见的事：秩亏
-（系数会剧烈摇摆而 R² 照样很高）、每列的 σ（系数可不可比）、以及逻辑回归收没
-收敛（docs/MODELING_RESULT_VIEW_DESIGN.md §5-17 与 §5-18）。
-"""
+"""验证线性回归与逻辑回归报告的指标、诊断提示与体积预算。"""
 
 import math
 import statistics
@@ -31,25 +26,20 @@ from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 from unit.modeling_fakes import START_MS, STEP_MS, hints_of
 
-TARGET = "能耗"
-WARM = "温度"
-LOAD = "负荷"
-TWIN = "负荷副本"
-# 真实关系：能耗 = 2×温度 + 3×负荷 + 5
-SLOPE_WARM = 2.0
-SLOPE_LOAD = 3.0
-INTERCEPT = 5.0
-# 最坏负载：60 列宽帧 × 366 天逐时
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366 * 24
-ROWS = 20
-TEST_RATIO = 0.3
-# 20 行按三成切：测试 6 行，训练是前 14 行
-TRAIN_ROWS = 14
-# 逻辑回归的迭代上限，sklearn 的默认
-MAX_ROUNDS = 100
-# 把测试段整体抬高这么多，好让两侧的分不一样
-SHIFT = 50.0
+TARGET = "能耗"  # 目标列名
+WARM = "温度"  # 温度特征列名
+LOAD = "负荷"  # 负荷特征列名
+TWIN = "负荷副本"  # 共线性副本列名
+SLOPE_WARM = 2.0  # 温度合成斜率
+SLOPE_LOAD = 3.0  # 负荷合成斜率
+INTERCEPT = 5.0  # 合成关系截距
+WIDE_COLUMNS = 60  # 宽表压测总列数
+YEAR_ROWS = 366 * 24  # 全年逐时压测行数
+ROWS = 20  # 常规样本行数
+TEST_RATIO = 0.3  # 测试集切分比例
+TRAIN_ROWS = 14  # 常规样本训练行数
+MAX_ROUNDS = 100  # 逻辑回归迭代上限
+SHIFT = 50.0  # 测试段目标偏移量
 
 
 def frame_of(columns: Mapping[str, Sequence[float | None]]) -> Frame:
@@ -127,11 +117,8 @@ def split_of(frame: Frame) -> dict[str, Any]:
 def blocks_of(
     code: str, frame: Frame, **config: Any
 ) -> tuple[ReportBlock, ...]:
-    """切一刀再拟合一次，把讲解**整串**交出来。
+    """执行切分与拟合并返回算子输出的完整报告块序列。
 
-    ⚠ 不按区（也不按种类）归成字典：同一区里本来就可以有好几块（③ 区三张图），
-    归成字典时后面那几块会静默盖掉前面那几块，而字节预算那条用例正是照这份
-    字典记账的——图越大它越量不到。
     Args: code, frame, config。
     """
     parts = split_of(frame)
@@ -230,10 +217,7 @@ def test_the_least_squares_report_counts_both_sides_of_the_split() -> None:
 
 
 def test_the_least_squares_report_scores_both_sides() -> None:
-    """严格线性的数据上两侧 R² 都是 1，两侧各摆一张卡。
-
-    ⚠ 两个数都要落在 `value` 上：指标卡只读这一个键，摆进别的键里等于没摆。
-    """
+    """验证线性回归报告分别输出训练集与测试集的拟合指标卡。"""
     blocks = blocks_of("linear_regression", frame_of(linear_columns()))
     stats = zoned(blocks, "stats")
     assert [item["name"] for item in stats.payload["items"]] == [
@@ -248,10 +232,7 @@ def test_the_least_squares_report_scores_both_sides() -> None:
 
 
 def test_the_least_squares_report_scores_the_two_sides_separately() -> None:
-    """测试段整体抬高 50：训练 RMSE 是 0、测试 RMSE 正好是 50。
-
-    ⚠ 两个数必须各算各的：同一份预测算两遍的话，过拟合在屏幕上就消失了。
-    """
+    """验证训练集与测试集的拟合指标独立计算。"""
     columns = linear_columns()
     columns[TARGET] = [
         value + (0.0 if seat < TRAIN_ROWS else SHIFT)
@@ -415,10 +396,9 @@ def test_the_logit_report_counts_the_training_classes() -> None:
 def test_the_logit_report_spells_out_the_threshold_it_really_used(
     threshold: float,
 ) -> None:
-    """四条读法提醒一条都不能少，且报的是这一次真用的那个阈值。
+    """验证逻辑回归报告说明与当前配置一致的判正阈值及解读提示。
 
-    ⚠ 阈值升成超参之后还照着「固定 0.5」讲的话，界面会与它自己的参数面板
-    互相打脸，而没有任何一处会报错（§13.2）。
+    Args: threshold。
     """
     notes = notes_of(
         zoned(

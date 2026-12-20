@@ -49,13 +49,29 @@ const pendingPath = computed(() => {
     ? `M${source.position.x + 104} ${source.position.y + editorSize(source).height} L${end.x} ${end.y}`
     : ''
 })
+/**
+ * 处理节点端口的指针按下事件以启动或完成连线。
+ * @param id 端口所属节点 ID
+ * @param side 端口方向
+ * @param event 指针事件
+ */
 function onPort(id: string, side: 'in' | 'out', event: PointerEvent) {
   pointer.portDown(id, side, event)
 }
+/**
+ * 更新当前文档的画布视口。
+ * @param value 目标视口状态
+ */
 function setView(value: typeof view.value) {
   const document = props.editor.document.value
   if (document) props.editor.commit({ ...document, viewport: value }, false)
 }
+/**
+ * 按倍率缩放画布视口，默认以画布中心为基准点。
+ * @param factor 缩放倍率
+ * @param x 缩放基准点 X 坐标
+ * @param y 缩放基准点 Y 坐标
+ */
 function zoom(factor: number, x?: number, y?: number) {
   const bounds = frame.value?.getBoundingClientRect()
   if (!bounds) return
@@ -69,6 +85,10 @@ function zoom(factor: number, x?: number, y?: number) {
     zoom: scale,
   })
 }
+/**
+ * 根据滚轮事件以指针位置为基准缩放画布。
+ * @param event 滚轮事件
+ */
 function wheel(event: WheelEvent) {
   const bounds = frame.value?.getBoundingClientRect()
   if (bounds)
@@ -78,6 +98,10 @@ function wheel(event: WheelEvent) {
       event.clientY - bounds.top,
     )
 }
+/**
+ * 调整视口以适应全部节点或当前选中节点。
+ * @param selected 是否仅适应选中节点
+ */
 function fit(selected = false) {
   const bounds = frame.value?.getBoundingClientRect()
   if (bounds)
@@ -93,6 +117,10 @@ function fit(selected = false) {
       ),
     )
 }
+/**
+ * 选中指定节点并将其居中显示。
+ * @param id 目标节点 ID
+ */
 function focus(id: string) {
   const node = nodes.value.find((item) => item.id === id),
     bounds = frame.value?.getBoundingClientRect()
@@ -105,6 +133,11 @@ function focus(id: string) {
     zoom: 1,
   })
 }
+/**
+ * 在拖拽落点或画布中心新增节点。
+ * @param kind 节点类型
+ * @param event 拖拽放置事件
+ */
 function add(kind: NodeKind, event?: DragEvent) {
   const bounds = frame.value?.getBoundingClientRect()
   if (!bounds || props.readonly) return
@@ -122,16 +155,28 @@ function add(kind: NodeKind, event?: DragEvent) {
     y: point.y - size.height / 2,
   })
 }
+/**
+ * 处理画布拖放事件并添加对应类型节点。
+ * @param event 拖放事件
+ */
 function drop(event: DragEvent) {
   const kind = event.dataTransfer?.getData('application/hierarchy-node')
   if (kind === 'meter' || kind === 'junction') add(kind, event)
 }
+/**
+ * 判断键盘事件是否源自可输入元素。
+ * @param event 键盘事件
+ */
 function typing(event: KeyboardEvent) {
   return (
     event.target instanceof HTMLElement &&
     event.target.closest('input,textarea,[contenteditable="true"]') !== null
   )
 }
+/**
+ * 处理画布快捷键（取消操作、保存、撤销重做、删除与微调）。
+ * @param event 键盘事件
+ */
 function keydown(event: KeyboardEvent) {
   if (typing(event)) return
   if (event.key === 'Escape') {
@@ -159,6 +204,10 @@ function keydown(event: KeyboardEvent) {
   }
   nudge(event)
 }
+/**
+ * 根据方向键微调选中节点位置。
+ * @param event 键盘事件
+ */
 function nudge(event: KeyboardEvent) {
   const amount = event.shiftKey ? 10 : 1
   const directions: Record<string, [number, number]> = {

@@ -1,8 +1,4 @@
-"""会话面：列、建、看、改、删。五条端点一律要 `assistant:use`。
-
-⚠ 看不见的会话回 404 而不是 403——403 等于逐个 id 回答「这条对话确实存在」。
-谁看得见谁的判定在 services 层，本层只把调用者身份转过去。
-"""
+"""提供会话的列表、创建、详情、更新与删除接口。"""
 
 import uuid
 from typing import Annotated
@@ -42,19 +38,17 @@ def get_filters(
     surface_kind: Annotated[SurfaceKind | None, Query()] = None,
     is_archived: Annotated[bool | None, Query()] = None,
 ) -> SessionFilters:
-    """列表的两个可选过滤条件。
+    """构造会话列表的可选过滤条件。
 
-    ⚠ 未登记的工作面在这里就被拒成 400：放行的话它匹配不到任何行，而界面上
-    「我的会话全没了」与「这一页本来就没有会话」长得一模一样。
     Args: surface_kind, is_archived。
     """
     return SessionFilters(surface_kind=surface_kind, is_archived=is_archived)
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-# 新会话该盖上的那一路模型：与能力端点报的 `default_model_id` 同一份判定
+# 默认模型配置依赖
 DefaultsDep = Annotated[ModelDefaults, Depends(get_model_defaults)]
-# 此刻在册的那几路：换模型只能换到其中一路上
+# 在册模型档位依赖
 ProfilesDep = Annotated[tuple[str, ...], Depends(get_known_profiles)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 UseDep = Annotated[CallerContext, Depends(require(ASSISTANT_USE))]
@@ -68,7 +62,7 @@ FilterDep = Annotated[SessionFilters, Depends(get_filters)]
 async def list_sessions(
     session: SessionDep, page: PageDep, caller: UseDep, filters: FilterDep
 ) -> ApiResponse[Page[SessionOut]]:
-    """分页列出调用者看得见的会话。
+    """分页列出调用者可见的会话。
 
     Args: session, page, caller, filters。
     """
@@ -92,7 +86,7 @@ async def create_session(
     write: WriteDep,
     defaults: DefaultsDep,
 ) -> ApiResponse[SessionOut]:
-    """建会话；支持 `Idempotency-Key`。建出来就带着此刻默认的那一路模型。
+    """创建新会话，支持幂等键重放。
 
     Args: payload, session, response, write, defaults。
     """
@@ -115,7 +109,7 @@ async def create_session(
 async def read_session(
     session_id: uuid.UUID, session: SessionDep, caller: UseDep
 ) -> ApiResponse[SessionDetailOut]:
-    """会话详情，连着全部消息与步骤。
+    """获取指定会话的详情及其消息与步骤。
 
     Args: session_id, session, caller。
     """
@@ -138,7 +132,7 @@ async def update_session(
     caller: UseDep,
     profiles: ProfilesDep,
 ) -> ApiResponse[SessionOut]:
-    """改标题、归档，或换一路模型。归档只是不再默认列出，历史一条都不删。
+    """更新会话标题、归档状态或选用模型。
 
     Args: session_id, payload, session, caller, profiles。
     """
@@ -160,7 +154,7 @@ async def update_session(
 async def delete_session(
     session_id: uuid.UUID, session: SessionDep, caller: UseDep
 ) -> Response:
-    """删会话。消息与步骤跟着走。
+    """删除指定会话及其关联消息与步骤。
 
     Args: session_id, session, caller。
     """

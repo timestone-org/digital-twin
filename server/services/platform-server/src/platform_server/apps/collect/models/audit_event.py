@@ -1,4 +1,4 @@
-"""采集配置与写值的追加审计事件。"""
+"""定义采集配置变更与写值的审计事件 ORM 模型。"""
 
 import uuid
 from datetime import datetime
@@ -23,6 +23,8 @@ from platform_server.apps.collect.models.base import Base
 
 
 class CollectAuditEvent(UuidPrimaryKeyMixin, Base):
+    """采集配置变更与写值的审计事件记录表模型。"""
+
     __tablename__ = "collect_audit_events"
 
     created_at: Mapped[datetime] = mapped_column(

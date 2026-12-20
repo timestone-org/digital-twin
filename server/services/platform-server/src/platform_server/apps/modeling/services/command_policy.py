@@ -15,9 +15,10 @@ from platform_server.apps.modeling.catalog import (
 )
 from platform_server.apps.modeling.schemas.command import CommandOperation
 
+# 建模命令操作名校验器
 _OPERATIONS: TypeAdapter[CommandOperation] = TypeAdapter(CommandOperation)
-MAX_IDEMPOTENCY_KEY_LENGTH = 256
-_UNSCOPED = frozenset(
+MAX_IDEMPOTENCY_KEY_LENGTH = 256  # 幂等键最大长度
+_UNSCOPED = frozenset(  # 不绑定具体资源的操作集合
     {
         "import_pipeline",
         "create_instance",
@@ -28,7 +29,7 @@ _UNSCOPED = frozenset(
         "move_pipelines",
     }
 )
-_RUN_OPERATIONS = frozenset(
+_RUN_OPERATIONS = frozenset(  # 运行权限覆盖的操作集合
     {
         "create_instance",
         "configure_instance",
@@ -39,7 +40,7 @@ _RUN_OPERATIONS = frozenset(
         "cancel_run",
     }
 )
-_CREATING = frozenset(
+_CREATING = frozenset(  # 创建类操作集合
     {
         "import_pipeline",
         "create_instance",
@@ -51,7 +52,7 @@ _CREATING = frozenset(
         "create_pipeline_folder",
     }
 )
-_DELETING = frozenset(
+_DELETING = frozenset(  # 删除类操作集合
     {
         "retire_version",
         "delete_deployment",
@@ -64,13 +65,15 @@ _DELETING = frozenset(
 
 @dataclass(frozen=True)
 class Operation:
+    """表示建模写命令的操作类型与目标资源。"""
+
     name: CommandOperation
     resource_id: uuid.UUID | None
 
     @property
     def scope(self) -> str:
+        """返回命令用于幂等隔离的作用域标识。"""
         suffix = f".{self.resource_id}" if self.resource_id else ""
-        # 新旧副本通过相同的账号、实体和幂等键竞争同一个数据库预约。
         reservation = (
             "train_instance" if self.name == "run_pipeline" else self.name
         )
@@ -78,6 +81,7 @@ class Operation:
 
     @property
     def permission(self) -> str:
+        """返回执行该操作所需的权限码。"""
         if self.name in {
             "import_pipeline",
             "create_workflow_from_template",
@@ -94,6 +98,7 @@ class Operation:
 
     @property
     def http_status(self) -> int:
+        """返回该操作成功时的 HTTP 状态码。"""
         if self.name in _CREATING:
             return 201
         if self.name in _DELETING:
@@ -125,6 +130,7 @@ def parse_scope(scope: str) -> Operation:
 
 
 def hash_key(key: str) -> str:
+    """校验幂等键并返回其哈希摘要。Args: key。"""
     if (
         not key
         or len(key) > MAX_IDEMPOTENCY_KEY_LENGTH

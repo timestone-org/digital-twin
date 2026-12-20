@@ -1,4 +1,4 @@
-/** 全仓一份格式化配置。风格问题交给它，评审只看语义。 */
+/** @fileoverview 前端工作区 Prettier 代码格式化配置。 */
 export default {
   semi: false,
   singleQuote: true,

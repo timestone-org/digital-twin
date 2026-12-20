@@ -1,8 +1,4 @@
-"""会话面：登录、刷新、登出、自助注册与嵌入交换。
-
-⚠ 登录、刷新、登出与注册的匿名可达性由边缘免认证 location 保证；API 密钥
-交换仍走边缘鉴权。规则表里的空码只表示「任意已认证调用者放行」。
-"""
+"""提供登录、API 密钥嵌入交换、令牌刷新、登出与自助注册接口。"""
 
 from typing import Annotated
 
@@ -46,7 +42,7 @@ async def create_session(
     payload: LoginIn,
     container: ContainerDep,
 ) -> ApiResponse[SessionOut]:
-    """账号口令登录。
+    """使用账号与口令登录并创建会话。
 
     Args: payload, container。
     """
@@ -67,7 +63,7 @@ async def create_session_from_api_key(
     container: ContainerDep,
     authorization: AuthorizationHeader = None,
 ) -> ApiResponse[EmbedSessionOut]:
-    """API 密钥换短期 access token，不签发 refresh token。
+    """使用 API 密钥换取短期嵌入访问令牌。
 
     Args: container, authorization。
     """
@@ -90,7 +86,7 @@ async def refresh_session(
     session: SessionDep,
     container: ContainerDep,
 ) -> ApiResponse[SessionOut]:
-    """用刷新令牌换一对新令牌，旧刷新令牌立即失效。
+    """使用刷新令牌轮换新令牌对并使旧刷新令牌失效。
 
     Args: payload, session, container。
     """
@@ -108,7 +104,7 @@ async def refresh_session(
 async def revoke_session(
     payload: RefreshIn, container: ContainerDep
 ) -> Response:
-    """吊销刷新令牌。重复调用无副作用。
+    """吊销刷新令牌以完成登出。
 
     Args: payload, container。
     """
@@ -127,7 +123,7 @@ async def register(
     container: ContainerDep,
     source_ip: Annotated[str | None, Depends(get_source_ip)],
 ) -> ApiResponse[UserDetailOut]:
-    """自助注册。未开放时返回 403。
+    """自助注册新用户账号，未开放时拒绝请求。
 
     Args: payload, container, source_ip。
     """

@@ -1,51 +1,45 @@
-/**
- * @fileoverview ROC / PR / 校准三条曲线的取料：把后端算好的点列折成散点元件的
- * curve 态要的序列、参考线与两条轴名（结果展示规格 §13.3）。
- *
- * ⚠ 一个数都不在这里算：曲线由后端在**全部**不同概率值上算，前端手上只有抽样
- * 过的那几十档，拿它现算的 AUC 与同屏指标卡对不上账，同屏两个数打架比没有这张
- * 图更坏。这里只做「哪个键画到哪根轴上」。
- * ⚠ 三条曲线的参考几何各不相同：ROC 与校准是对角线，PR 是正类占比那条横线。
- */
+/** @fileoverview 将 ROC、PR 与校准曲线报告数据转换为散点图视图模型。 */
 import type { CurveKind, ProbabilityItem } from './reportBlocks'
 import { breakdownOf, probabilityItemsOf } from './reportBlocks'
 import type { ScatterRule, ScatterSeries } from './scatterGeometry'
 
+/** 通用数据对象字典。 */
 type Item = Record<string, unknown>
 
-/** 阈值网格归 `thresholdGrid.ts`，这里只画三条曲线。 */
+/** 可绘制的概率曲线类型。 */
 export type DrawnCurve = Exclude<CurveKind, 'grid'>
 
-/** 一条曲线摆出来的样子，组件里不再做判断。 */
+/** 概率曲线展示视图数据。 */
 export interface CurveView {
   series: ScatterSeries[]
   rules: ScatterRule[]
   xLabel: string
   yLabel: string
-  /** 对角线：ROC 是随机基准、校准是完美校准；PR 不画。 */
-  diagonal: boolean
-  /** 图下补的那一句：抽样、空心、以及画不出来的那几档。 */
-  note: string
+  diagonal: boolean // 是否显示对角参考线
+  note: string // 图表下方补充说明文本
 }
 
-/** 三条曲线各自的轴名与序列名。 */
+// 各曲线对应的轴名与序列名
 const AXES: Record<DrawnCurve, { x: string; y: string; name: string }> = {
   roc: { x: '假正率', y: '真正率', name: 'ROC' },
   pr: { x: '召回率', y: '精确率', name: 'PR' },
   calibration: { x: '平均预测概率', y: '实际正类率', name: '校准' },
 }
 
-/** 点少于这个数才连点带线画；再多点会糊成一条粗带。 */
-const DOTTED_POINTS = 20
+const DOTTED_POINTS = 20 // 同时绘制点与线的最大点数阈值
 
-/** 一条曲线上的一个点：两个坐标 + 这一点可不可信。 */
+/** 曲线上的单个数据点。 */
 interface Spot {
   x: number
   y: number
   isHollow: boolean
 }
 
-/** 这一项在这条曲线上的两个坐标；有一个读不出来就不画这一点。Args: item, kind。 */
+/**
+ * 提取单个报告项在指定曲线上的坐标点。
+ * @param item 概率分箱或阈值报告项
+ * @param kind 曲线类型
+ */
 function spotOf(item: ProbabilityItem, kind: DrawnCurve): Spot | null {
   const pair =
     kind === 'roc'
@@ -61,11 +55,9 @@ function spotOf(item: ProbabilityItem, kind: DrawnCurve): Spot | null {
 }
 
 /**
- * 画不出来的那几档照实说。
- *
- * ⚠ 不许闷声少画几个点：PR 曲线上「一行都没判成正类」那几档的精确率是无定义
- * 不是 0，补一个 0 会在图上多出一段贴着底边的假塌陷。
- * Args: kind, missing 没画出来的档数。
+ * 生成缺失数据点的说明文案。
+ * @param kind 曲线类型
+ * @param missing 被省略的数据点数
  */
 function missingText(kind: DrawnCurve, missing: number): string {
   if (missing === 0) return ''
@@ -75,13 +67,22 @@ function missingText(kind: DrawnCurve, missing: number): string {
   return `有 ${missing} 档的坐标算不出来，没画`
 }
 
-/** 空心那几个点的口径。Args: hollow 空心几个；total 一共几个。 */
+/**
+ * 生成校准曲线低样本分箱的说明文案。
+ * @param hollow 空心点数量
+ * @param total 总点数
+ */
 function hollowText(hollow: number, total: number): string {
   if (hollow === 0) return ''
   return `共 ${total} 个分箱，其中 ${hollow} 个不足 10 个样本。空心标记表示样本量较少，实际正类比例的稳定性有限。`
 }
 
-/** 图下补的那一句。Args: kind, spots, missing。 */
+/**
+ * 组合图表下方的说明文字。
+ * @param kind 曲线类型
+ * @param spots 有效数据点列表
+ * @param missing 被省略的数据点数
+ */
 function noteOf(
   kind: DrawnCurve,
   spots: readonly Spot[],
@@ -98,11 +99,9 @@ function noteOf(
 }
 
 /**
- * PR 那条基线：正类占比。
- *
- * ⚠ 只有 PR 有基线：一个「全押正类」的模型精确率恰好等于正类占比，曲线压在这条
- * 线上就说明它什么也没学到——而 ROC 的同一件事是那条对角线。
- * Args: payload, kind。
+ * 构建指定曲线需要的参考线列表。
+ * @param payload 报告块载荷
+ * @param kind 曲线类型
  */
 function rulesOf(payload: Item, kind: DrawnCurve): ScatterRule[] {
   if (kind !== 'pr') return []
@@ -112,9 +111,9 @@ function rulesOf(payload: Item, kind: DrawnCurve): ScatterRule[] {
 }
 
 /**
- * 一条曲线折成散点元件要的那几样。
- *
- * Args: payload 这一块的 payload；kind 三条曲线中的哪一条。
+ * 将报告块数据转换为指定概率曲线的视图对象。
+ * @param payload 报告块载荷
+ * @param kind 曲线类型
  */
 export function buildCurve(payload: Item, kind: DrawnCurve): CurveView {
   const items = probabilityItemsOf(payload)

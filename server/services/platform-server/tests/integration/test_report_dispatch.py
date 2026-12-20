@@ -48,11 +48,14 @@ from platform_server.apps.report.services.worker import (
 )
 
 pytestmark = pytest.mark.requires_postgres
+# 测试用固定链路追踪头。
 TRACE = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
 
 
 @dataclass
 class DispatchEnvironment:
+    """报告投递集成测试环境容器。"""
+
     database: Database
     stream: RedisStream
     raw: Redis
@@ -63,6 +66,7 @@ class DispatchEnvironment:
     redis_url: str = field(repr=False)
 
     def options(self):
+        """构造测试用报告工作进程配置。"""
         return WorkerOptions(
             database=self.database,
             stream=self.stream,
@@ -73,6 +77,7 @@ class DispatchEnvironment:
 
 @pytest.fixture
 async def dispatch_env(settings, redis_url, monkeypatch):
+    """准备并清理报告投递测试环境。Args: settings, redis_url, monkeypatch。"""
     database = Database(dsn=settings.dsn(), search_path="platform")
     queue = f"report:dispatch:test:{uuid.uuid4().hex}"
     for module in (dispatch, render_service, worker):
@@ -105,6 +110,7 @@ async def dispatch_env(settings, redis_url, monkeypatch):
 
 
 async def cleanup_dispatch(environment):
+    """清理测试创建的报告数据与队列资源。Args: environment。"""
     database, template_id = environment.database, environment.template_id
     async with database.session() as session:
         targets = list(
@@ -144,6 +150,7 @@ async def cleanup_dispatch(environment):
 
 
 async def committed_pending(environment, *, age_days=0):
+    """创建一条已提交的待投递报告任务并返回 ID。Args: environment, age_days。"""
     now = datetime.now(UTC) - timedelta(days=age_days)
     async with environment.database.session() as session:
         template = await session.get(ReportTemplate, environment.template_id)
@@ -164,11 +171,13 @@ async def committed_pending(environment, *, age_days=0):
 
 
 async def load_job(environment, render_id):
+    """读取指定报告任务记录。Args: environment, render_id。"""
     async with environment.database.session() as session:
         return await renders.get(session, render_id)
 
 
 async def make_due(environment, render_id):
+    """将指定任务的下次投递时间拨到已到期。Args: environment, render_id。"""
     async with environment.database.session() as session:
         row = await renders.get(session, render_id)
         state = dict((row.result_json or {}).get("_dispatch", {}))
@@ -178,6 +187,7 @@ async def make_due(environment, render_id):
 
 
 async def queue_entries(environment):
+    """读取当前测试队列中的待处理消息。Args: environment。"""
     target = StreamGroup(environment.queue, "dispatch-test", uuid.uuid4().hex)
     await environment.stream.ensure_group(target)
     return await environment.stream.read_group(target, count=100, block_ms=10)
@@ -186,6 +196,7 @@ async def queue_entries(environment):
 async def test_old_unpublished_task_recovers_with_schedule_disabled(
     dispatch_env,
 ):
+    """验证关闭定时调度时历史未投递任务仍可恢复投递。Args: dispatch_env。"""
     identity = await committed_pending(dispatch_env, age_days=3)
     scheduler = ReportScheduler(dispatch_env.options(), "UTC", False)
     await scheduler.tick(datetime.now(UTC))
@@ -200,6 +211,7 @@ async def test_old_unpublished_task_recovers_with_schedule_disabled(
 async def test_concurrent_dispatchers_publish_once_and_cooldown_prevents_storm(
     dispatch_env,
 ):
+    """验证并发投递器仅发布一次且冷却期避免重复投递。Args: dispatch_env。"""
     await committed_pending(dispatch_env)
     first = ReportDispatcher(dispatch_env.database, dispatch_env.stream)
     second = ReportDispatcher(dispatch_env.database, dispatch_env.stream)
@@ -212,6 +224,7 @@ async def test_concurrent_dispatchers_publish_once_and_cooldown_prevents_storm(
 async def test_expired_token_cannot_publish_or_replace_new_dispatch_owner(
     dispatch_env,
 ):
+    """验证过期投递令牌不能发布消息或覆盖新持有者。Args: dispatch_env。"""
     identity = await committed_pending(dispatch_env)
     dispatcher = ReportDispatcher(dispatch_env.database, dispatch_env.stream)
     old = await dispatcher._take()
@@ -232,10 +245,15 @@ async def test_expired_token_cannot_publish_or_replace_new_dispatch_owner(
 async def test_unknown_publish_outcome_can_repeat_message_but_not_execution(
     dispatch_env, monkeypatch
 ):
+    """验证发布结果未知时可重发消息但任务仅执行一次。
+
+    Args: dispatch_env, monkeypatch。
+    """
     identity = await committed_pending(dispatch_env)
     original = dispatch_env.stream.publish
 
     async def uncertain(stream, fields):
+        """模拟消息写入后连接中断的投递桩。Args: stream, fields。"""
         await original(stream, fields)
         raise DependencyUnavailable("连接在投递后中断")
 
@@ -259,6 +277,7 @@ async def test_unknown_publish_outcome_can_repeat_message_but_not_execution(
 
 
 async def test_running_tasks_expire_by_start_time_without_requeue(dispatch_env):
+    """验证超时运行任务按开始时间失败且不重新入队。Args: dispatch_env。"""
     old_pending = await committed_pending(dispatch_env, age_days=3)
     interrupted = await committed_pending(dispatch_env)
     fresh = await committed_pending(dispatch_env)
@@ -278,6 +297,7 @@ async def test_running_tasks_expire_by_start_time_without_requeue(dispatch_env):
 
 
 def disconnected_stream(environment):
+    """构造指向不可达地址的消息流与占位端口对象。Args: environment。"""
     probe = socket.socket()
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
@@ -289,6 +309,10 @@ def disconnected_stream(environment):
 
 
 async def submit_during_outage(environment, now):
+    """在消息队列不可用期间提交任务并确认保持待投递状态。
+
+    Args: environment, now。
+    """
     context = RenderContext(
         actor=environment.actor, stream=environment.stream, timezone="UTC"
     )
@@ -310,6 +334,10 @@ async def submit_during_outage(environment, now):
 
 
 async def test_stopped_redis_keeps_committed_jobs_until_recovery(dispatch_env):
+    """验证消息队列中断期间已提交任务留存并在恢复后完成执行。
+
+    Args: dispatch_env。
+    """
     original = dispatch_env.stream
     unavailable, probe = disconnected_stream(dispatch_env)
     dispatch_env.stream = unavailable
@@ -335,6 +363,7 @@ async def test_stopped_redis_keeps_committed_jobs_until_recovery(dispatch_env):
 
 
 async def test_same_schedule_period_stays_unique_with_real_queue(dispatch_env):
+    """验证并发调度同一周期仅生成并执行一条报告任务。Args: dispatch_env。"""
     async with dispatch_env.database.session() as session:
         rule = ReportSchedule(
             template_id=dispatch_env.template_id,
@@ -368,6 +397,10 @@ async def test_same_schedule_period_stays_unique_with_real_queue(dispatch_env):
 
 
 async def test_worker_claim_accepts_pending_delivery_metadata(dispatch_env):
+    """验证工作进程并发认领含投递元数据的待处理任务时仅一方成功。
+
+    Args: dispatch_env。
+    """
     identity = await committed_pending(dispatch_env)
     dispatcher = ReportDispatcher(dispatch_env.database, dispatch_env.stream)
     attempt = await dispatcher._take()
@@ -385,10 +418,12 @@ async def test_worker_claim_accepts_pending_delivery_metadata(dispatch_env):
 
 
 def stop_after_generation(environment):
+    """创建在首次生成文档后自动停止的工作进程与执行器桩。Args: environment。"""
     pool = AsyncMock()
     consumer = ReportWorker(environment.options(), pool)
 
     async def generate(_task, _timeout_s):
+        """停止工作进程并返回占位文档结果。Args: _task, _timeout_s。"""
         consumer.stop()
         return WordTaskResult(payload=b"document", warnings=())
 
@@ -399,6 +434,10 @@ def stop_after_generation(environment):
 async def test_worker_started_during_redis_outage_recovers_its_group(
     dispatch_env,
 ):
+    """验证消息队列中断期间启动的工作进程在恢复后可消费任务。
+
+    Args: dispatch_env。
+    """
     consumer, pool = stop_after_generation(dispatch_env)
     unavailable, probe = disconnected_stream(dispatch_env)
     consumer._options = replace(consumer._options, stream=unavailable)
@@ -429,9 +468,14 @@ async def test_worker_started_during_redis_outage_recovers_its_group(
 async def test_concurrent_submissions_share_the_last_capacity_slot(
     dispatch_env, monkeypatch
 ):
+    """验证并发提交竞争最后一个队列名额时仅一条成功。
+
+    Args: dispatch_env, monkeypatch。
+    """
     original = renders.active_count
 
     async def delayed_count(session):
+        """延迟返回当前活跃任务数以放大并发窗口。Args: session。"""
         found = await original(session)
         await asyncio.sleep(0.03)
         return found
@@ -443,6 +487,7 @@ async def test_concurrent_submissions_share_the_last_capacity_slot(
     )
 
     async def submit():
+        """在独立会话中提交一次报告渲染请求。"""
         async with dispatch_env.database.session() as session:
             return await start_render(
                 session,

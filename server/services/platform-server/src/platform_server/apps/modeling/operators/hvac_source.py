@@ -30,15 +30,16 @@ from platform_server.apps.modeling.operators.reporting import (
     rows_block,
 )
 
-STARTUP_SOURCE = "hvac_startup_source"
-SHUTDOWN_SOURCE = "hvac_shutdown_source"
-EVENT_SOURCE = "hvac_startup_events"
-EVENT_FILTER = "hvac_startup_filter"
+STARTUP_SOURCE = "hvac_startup_source"  # 开机观测源算子编码
+SHUTDOWN_SOURCE = "hvac_shutdown_source"  # 停机观测源算子编码
+EVENT_SOURCE = "hvac_startup_events"  # 全量开机事件源算子编码
+EVENT_FILTER = "hvac_startup_filter"  # 开机样本筛选算子编码
+# 空调数据源算子编码集合
 HVAC_SOURCES = frozenset({STARTUP_SOURCE, EVENT_SOURCE, SHUTDOWN_SOURCE})
-STARTUP_TARGET = "duration_minutes"
-SHUTDOWN_TARGET = "hold_minutes"
-LOSS_TARGET = "loss_minutes"
-HVAC_CONTRACT = "hvac_source"
+STARTUP_TARGET = "duration_minutes"  # 开机达标时长目标列
+SHUTDOWN_TARGET = "hold_minutes"  # 停机达标维持目标列
+LOSS_TARGET = "loss_minutes"  # 停机首次失标目标列
+HVAC_CONTRACT = "hvac_source"  # 空调数据源契约标识
 type HvacSourceKind = Literal[
     "hvac_startup", "hvac_shutdown", "hvac_shutdown_loss"
 ]
@@ -200,16 +201,21 @@ class HvacFrame(Frame):
 
 
 class HvacFrameOutput(OperatorBase):
-    CATEGORY = "source"
-    ICON = "table"
-    ENABLED_IN_SERVING = False
+    """空调预取观测样本输出算子基类。"""
+
+    CATEGORY = "source"  # 算子分类
+    ICON = "table"  # 算子图标
+    ENABLED_IN_SERVING = False  # 推理阶段不启用数据源算子
+    # 输出端口定义
     OUTPUTS = (PortSpec(name="frame", label="样本", contract=CONTRACT_FRAME),)
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化空调样本输出算子实例。Args: config。"""
         super().__init__(config)
         self.result_frame: HvacFrame | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        """输出预取的空调观测样本帧。Args: inputs。"""
         frame = inputs.get(PREFETCHED_KEY)
         if not isinstance(frame, HvacFrame):
             raise OperatorError("空调观测样本尚未预取")
@@ -217,6 +223,7 @@ class HvacFrameOutput(OperatorBase):
         return {"frame": frame}
 
     def dump_fitted(self) -> dict[str, Any] | None:
+        """导出样本来源契约信息。"""
         if self.result_frame is None:
             return None
         source = self.result_frame.source
@@ -234,6 +241,7 @@ class HvacFrameOutput(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """生成空调观测样本规模报告块。"""
         frame = self.result_frame
         if frame is None:
             return ()
@@ -250,29 +258,32 @@ class HvacFrameOutput(OperatorBase):
 
 @register_operator
 class HvacStartupSource(HvacFrameOutput):
-    """把可用冷启动事件转成特征帧。"""
+    """输出可用空调冷启动事件特征帧。"""
 
-    CODE = STARTUP_SOURCE
-    NAME = "空调开机观测（旧图）"
+    CODE = STARTUP_SOURCE  # 算子编码
+    NAME = "空调开机观测（旧图）"  # 算子显示名
+    # 算子描述
     DESCRIPTION = "读取空调冷启动观测，目标列为达标分钟 duration_minutes"
-    CONFIG_MODEL = HvacStartupSourceConfig
+    CONFIG_MODEL = HvacStartupSourceConfig  # 参数模型
 
 
 @register_operator
 class HvacStartupEvents(HvacFrameOutput):
-    """房间批次中每条开机事件及其观测与审计列。"""
+    """输出房间批次的全部开机事件与审计列。"""
 
-    CODE = EVENT_SOURCE
-    NAME = "全部开机事件"
+    CODE = EVENT_SOURCE  # 算子编码
+    NAME = "全部开机事件"  # 算子显示名
+    # 算子描述
     DESCRIPTION = "读取选定房间和批次的全部事件与全部列，无标签时长保留为空"
-    CONFIG_MODEL = HvacEventSourceConfig
+    CONFIG_MODEL = HvacEventSourceConfig  # 参数模型
 
 
 @register_operator
 class HvacShutdownSource(HvacFrameOutput):
-    """把全停后有观测证据的达标维持时长转成特征帧。"""
+    """输出空调停机后的观测特征帧。"""
 
-    CODE = SHUTDOWN_SOURCE
-    NAME = "空调停机观测"
+    CODE = SHUTDOWN_SOURCE  # 算子编码
+    NAME = "空调停机观测"  # 算子显示名
+    # 算子描述
     DESCRIPTION = "读取全停观测，可训练达标维持下界或首次实测失标所需分钟数"
-    CONFIG_MODEL = HvacShutdownSourceConfig
+    CONFIG_MODEL = HvacShutdownSourceConfig  # 参数模型

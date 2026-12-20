@@ -38,7 +38,7 @@ from platform_server.apps.modeling.operators.reporting import (
     rows_block,
 )
 
-AUDIT_KEYS = (
+AUDIT_KEYS = (  # 事后审计字段列名
     "event_id",
     "batch_id",
     "room_id",
@@ -54,7 +54,7 @@ AUDIT_KEYS = (
     "created_at",
     "updated_at",
 )
-AUDIT_COLUMNS = tuple(
+AUDIT_COLUMNS = tuple(  # 事后审计列定义
     FrameColumn(
         key,
         key,
@@ -66,7 +66,7 @@ AUDIT_COLUMNS = tuple(
 
 
 class StartupFilterConfig(HvacScopeConfig):
-    """拟合前的事件、时长和范围选择。"""
+    """开机训练样本筛选算子的配置参数。"""
 
     max_minutes: float | None = Field(
         default=60, ge=0, title="达标时长上限（分钟，可清空）"
@@ -90,7 +90,10 @@ class StartupFilterConfig(HvacScopeConfig):
         is_assessed: bool,
         is_consistent: bool,
     ) -> bool:
-        """对有标签的可用事件执行冻结的样本条件。"""
+        """判断事件是否满足筛选条件。
+
+        Args: duration, is_excluded, is_assessed, is_consistent。
+        """
         return (
             isinstance(duration, int | float)
             and (self.max_minutes is None or duration <= self.max_minutes)
@@ -102,21 +105,25 @@ class StartupFilterConfig(HvacScopeConfig):
 
 @register_operator
 class HvacEventFilter(HvacFrameOutput):
-    CODE = EVENT_FILTER
-    NAME = "开机训练样本筛选"
+    """筛选可用开机训练样本并移除事后审计列。"""
+
+    CODE = EVENT_FILTER  # 算子编码
+    NAME = "开机训练样本筛选"  # 算子显示名
+    # 算子描述
     DESCRIPTION = "保留有达标标签的事件（含零分钟），按配置筛行并移除事后审计列"
-    CONFIG_MODEL = StartupFilterConfig
-    CATEGORY = "preprocess"
-    ICON = "list-checks"
-    INPUTS = (
+    CONFIG_MODEL = StartupFilterConfig  # 参数模型
+    CATEGORY = "preprocess"  # 算子分类
+    ICON = "list-checks"  # 算子图标
+    INPUTS = (  # 输入端口定义
         PortSpec(name="frame", label="全部开机事件", contract=CONTRACT_FRAME),
     )
-    CHANGES_ROW_COUNT = True
+    CHANGES_ROW_COUNT = True  # 是否改变输出行数
 
     @classmethod
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """推断移除审计列后的输出列名。Args: config, inputs。"""
         del config
         keys = inputs.get("frame")
         return {
@@ -128,6 +135,7 @@ class HvacEventFilter(HvacFrameOutput):
         }
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        """执行样本筛选并输出不含审计列的训练帧。Args: inputs。"""
         frame = inputs.get("frame")
         if not isinstance(frame, HvacFrame) or not set(AUDIT_KEYS) <= set(
             frame.keys
@@ -175,6 +183,7 @@ class HvacEventFilter(HvacFrameOutput):
         return {"frame": self.result_frame}
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """生成样本筛选结果报告块。"""
         if self.result_frame is None:
             return ()
         counts = RowCounts(
@@ -201,6 +210,10 @@ def _qualified(
     at: dict[str, int],
     wanted: str,
 ) -> tuple[list[int], list[int]]:
+    """筛选合格样本及匹配运行范围的样本下标。
+
+    Args: frame, config, at, wanted。
+    """
     qualified: list[int] = []
     picked: list[int] = []
     for index, row in enumerate(frame.rows):
@@ -221,6 +234,10 @@ def _qualified(
 def _period(
     frame: HvacFrame, index: tuple[int, ...] | None, is_truncated: bool
 ) -> Provenance:
+    """根据筛选后时间索引更新数据来源元数据。
+
+    Args: frame, index, is_truncated。
+    """
     first = datetime.fromtimestamp(index[0] / 1000, UTC) if index else None
     last = datetime.fromtimestamp(index[-1] / 1000, UTC) if index else None
     return replace(

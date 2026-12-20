@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 编辑器顶部的三条通知：版本冲突、加载失败、孤儿节点计数。
- * 冲突与失败互斥（冲突优先），孤儿提示独立叠加。
+ * @fileoverview 编辑器顶部状态通知栏，展示版本冲突、加载失败以及无法显示的孤儿节点提示。
  */
 import { DtNotice } from '@dt/ui'
 import PageWarning from '@/components/layout/PageWarning.vue'

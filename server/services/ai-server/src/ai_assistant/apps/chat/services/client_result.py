@@ -1,4 +1,4 @@
-"""浏览器真实工具回执的统一有界文本与图占位口径。"""
+"""客户端工具回执的有界文本与图片占位转换。"""
 
 from dataclasses import dataclass
 from typing import Any, cast
@@ -10,34 +10,36 @@ from llmcore.output.tool_text import format_tool_output
 
 @dataclass(frozen=True)
 class ClientToolResult:
-    """浏览器跑完一个客户端工具之后带回来的东西。"""
+    """客户端工具执行后返回的结果。"""
 
     call_id: str
-    # 成功产出或可信客户端拒绝的结构化回执
+    # 成功产出或拒绝回执
     output: Any = None
     error: str | None = None
 
     def as_text(self) -> str:
-        """摊成模型认的一段工具输出。"""
+        """将回执转换为有界文本表示。"""
         if self.error is not None:
             return f"失败：{self.error}\n" + format_tool_output(
                 _failure_metadata(self.output),
                 1200,
             )
-        # ⚠ 图不放在工具消息里：那一层只认文字，塞进去多半被整条丢掉，
-        # 表现是模型说「我没看到图」而调用明明成功了
         if vision.is_image(self.output):
             return vision.HANDOFF
         return format_tool_output(self.output, MAX_TOOL_RESULT_CHARS)
 
     def image(self) -> str | None:
-        """这一条带回来的图；没有就是 None。"""
+        """返回回执中的图片内容；无图片时返回 None。"""
         if not vision.is_image(self.output):
             return None
         return str(self.output)
 
 
 def _failure_metadata(output: object) -> dict[str, str | bool]:
+    """提取客户端工具失败回执的结构化元数据。
+
+    Args: output。
+    """
     payload = (
         cast("dict[str, object]", output) if isinstance(output, dict) else {}
     )

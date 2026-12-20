@@ -35,12 +35,15 @@ pytestmark = pytest.mark.requires_postgres
 
 @dataclass
 class CommitFault:
+    """模拟提交阶段故障的测试控制器。"""
+
     kind: str
     is_armed: bool = False
 
     async def install(
         self, session: AsyncSession, patch: pytest.MonkeyPatch
     ) -> None:
+        """按配置为会话注入提交故障。Args: session, patch。"""
         if not self.is_armed:
             return
         if self.kind == "constraint":
@@ -59,6 +62,7 @@ class CommitFault:
         original = session.commit
 
         async def lose() -> None:
+            """提交后按开关模拟丢失提交应答。"""
             await original()
             if self.is_armed:
                 self.is_armed = False
@@ -72,6 +76,10 @@ async def receipt_database(
     db_settings: Settings,
     db_dimensions: int,
 ) -> AsyncIterator[tuple[Database, uuid.UUID, EmbeddingSpace]]:
+    """创建提交应答测试所需的独立数据库与知识库。
+
+    Args: db_settings, db_dimensions。
+    """
     database = Database(dsn=db_settings.dsn(), search_path="knowledge")
     identity = uuid.uuid4()
     try:
@@ -95,6 +103,7 @@ async def receipt_database(
 
 @asynccontextmanager
 async def _unavailable() -> AsyncIterator[AsyncSession]:
+    """模拟数据库会话不可用异常。"""
     raise OSError("database probe unavailable")
     yield
 
@@ -106,7 +115,13 @@ def _fault_on_commit(
     patch: pytest.MonkeyPatch,
     target: EmbeddingSpace,
 ) -> None:
+    """为应用覆盖会话依赖以注入提交故障。
+
+    Args: stack, database, fault, patch, target。
+    """
+
     async def real_session() -> AsyncIterator[AsyncSession]:
+        """提供已装配故障注入的真实数据库会话。"""
         async with database.session() as session:
             await fault.install(session, patch)
             yield session
@@ -118,6 +133,10 @@ def _fault_on_commit(
 async def _audit_is_unique(
     database: Database, identity: uuid.UUID, operation: str
 ) -> None:
+    """断言知识库仅存在一条任务及预期的唯一审计事件。
+
+    Args: database, identity, operation。
+    """
     async with database.session() as session:
         jobs = (
             await session.scalars(
@@ -142,6 +161,10 @@ async def _audit_is_unique(
 def _assert_response(
     operation: str, fault: str, first: httpx.Response, retry: httpx.Response
 ) -> None:
+    """断言首次请求与重试请求的状态码与响应结果。
+
+    Args: operation, fault, first, retry。
+    """
     expected = 202 if operation == "start" else 200
     assert (
         first.status_code
@@ -165,6 +188,10 @@ async def test_lost_commit_reply_recovers_the_actual_durable_job(
     monkeypatch: pytest.MonkeyPatch,
     case: tuple[str, str],
 ) -> None:
+    """验证提交应答异常或丢失时重试能恢复真实持久化任务。
+
+    Args: db_stack, receipt_database, sign, monkeypatch, case。
+    """
     operation, fault = case
     database, identity, space = receipt_database
     headers = {**sign(["knowledge:manage"]), "Idempotency-Key": "one-operation"}
@@ -202,6 +229,10 @@ async def test_simultaneous_starts_return_the_same_persisted_identity(
     db_settings: Settings,
     db_dimensions: int,
 ) -> None:
+    """验证并发启动同一重嵌任务返回相同的持久化标识且仅记一次审计。
+
+    Args: db_settings, db_dimensions。
+    """
     space = local_space(db_dimensions)
     database = Database(dsn=db_settings.dsn(), search_path="knowledge")
     base, actor = uuid.uuid4(), uuid.uuid4()
@@ -219,6 +250,7 @@ async def test_simultaneous_starts_return_the_same_persisted_identity(
         )
 
         async def start() -> uuid.UUID:
+            """同步就绪后发起重嵌启动并返回任务标识。"""
             await ready.wait()
             async with database.session() as session:
                 return (await reembedding.start(session, command, space)).id

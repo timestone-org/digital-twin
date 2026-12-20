@@ -25,13 +25,14 @@ from integration.test_modeling_formula_seam import (
 from platform_server.apps.modeling.crud import model_version_crud
 
 pytestmark = pytest.mark.requires_postgres
-FIELDS = ("电流", "频率", "温度")
-MISSING = {"电流": NORMAL["电流"], "频率": NORMAL["频率"]}
+FIELDS = ("电流", "频率", "温度")  # 异常检测输入字段
+MISSING = {"电流": NORMAL["电流"], "频率": NORMAL["频率"]}  # 缺失温度字段样本
 
 
 async def freeze_version(
     context: AppContext, *, has_fill: bool
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """发布并部署异常检测模型版本。Args: context, has_fill。"""
     bind_call_fakes(context)
     client = context.client
     history = await seed_normal(client, context.session)
@@ -83,6 +84,7 @@ async def freeze_version(
 async def formula_cells(
     client: httpx.AsyncClient, version_id: str, rows: list[dict[str, object]]
 ) -> list[float | None]:
+    """通过公式列计算指定输入行的模型得分。Args: client, version_id, rows。"""
     code = "异常基线"
     await _library_entry(client, code, list(FIELDS))
     bound = await client.post(
@@ -119,6 +121,10 @@ async def formula_cells(
 async def test_published_anomaly_does_not_fill_missing_observations(
     app_context: AppContext, has_fill: bool
 ) -> None:
+    """验证三种推理入口均不自动填补异常检测缺失值。
+
+    Args: app_context, has_fill。
+    """
     version, frozen = await freeze_version(app_context, has_fill=has_fill)
     fields = version["signature"]["inputs"]
     assert all(

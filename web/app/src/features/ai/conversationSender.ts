@@ -1,8 +1,5 @@
 /**
- * @fileoverview 「发一句话」这个动作：掐上一个回合、开新的、跑循环、收摊。
- *
- * ⚠ 这几步的顺序错一步，就是「两个回合的步骤交替写进同一个列表」——
- * 界面上看着像助手在做两件互相矛盾的事。
+ * @fileoverview 对话消息发送控制器，负责中止旧回合、启动新回合并将事件写入状态。
  */
 import type { Ref } from 'vue'
 import type {
@@ -23,11 +20,12 @@ import { runTurn } from './turnRunner'
 import { aiPorts, type AdvanceStream } from './ports'
 import type { AiSurface } from './surfaces'
 
-/** 正在跑的那个回合。放在闭包外，`send` 与 `stop` 共用同一格。 */
+/** 当前活跃回合的取消控制器状态。 */
 export interface RunState {
   running: AbortController | null
 }
 
+/** 消息发送控制器所需的外部依赖。 */
 export interface SenderParts {
   sessionId: () => string | null
   surface: () => {
@@ -40,13 +38,16 @@ export interface SenderParts {
   edit: (next: (given: ConversationLog) => ConversationLog) => void
   plan: Ref<AssistantPlan | null>
   contextUsage: Ref<AssistantContextUsage | null>
-  /** 掐掉上一个回合，但**不往时间线上写字**。 */
+  /** 中止当前进行中的回合。 */
   abort: () => void
-  /** 本条对话自有的提问入口。 */
+  /** 当前对话的提问处理器。 */
   ask?: AskHandler
 }
 
-/** 造出「发一句话」这个动作。 */
+/**
+ * 创建发送用户消息并驱动单轮对话的执行函数。
+ * @param parts 会话状态、工作面信息与界面更新回调
+ */
 export function createSender(
   parts: SenderParts,
 ): (text: string, images?: string[]) => Promise<void> {
@@ -57,7 +58,6 @@ export function createSender(
       parts.edit((log) => withSaid(log, 'error', '当前部署未启用助手服务'))
       return
     }
-    // 连着发两句时先掐掉上一个，否则两条流的步骤会交替写进同一个列表
     parts.abort()
     const controller = new AbortController()
     parts.state.running = controller
@@ -84,12 +84,18 @@ export function createSender(
   }
 }
 
+/**
+ * 组装单轮对话执行所需的输入参数。
+ * @param parts 会话状态与工作面信息
+ * @param sessionId 当前会话标识
+ * @param advance 会话推进传输函数
+ * @param said 本轮用户输入文本与图片
+ * @param controller 当前回合的取消控制器
+ */
 function inputOf(
   parts: SenderParts,
   sessionId: string,
   advance: AdvanceStream,
-  // ⚠ 话与图打成一包而不是两个形参：这个函数的形参上限是 5，而这两样本来
-  // 就是同一句话的两半——拆开传的下一步就是有人只更新其中一半
   said: { text: string; images: string[] },
   controller: AbortController,
 ): Parameters<typeof runTurn>[0] {
@@ -108,21 +114,28 @@ function inputOf(
   }
 }
 
+/**
+ * 构造绑定当前回合有效性的对话事件接收器。
+ * @param parts 会话状态与界面更新回调
+ * @param controller 当前回合的取消控制器
+ */
 function sinkOf(
   parts: SenderParts,
   controller: AbortController,
 ): Parameters<typeof runTurn>[1] {
-  // 清屏、掐回合或发起下一轮后，旧回合迟到的回执与报错不能写进新时间线
+  /** 判断当前回合是否仍处于活跃且未中止状态。 */
   const isCurrent = () =>
     parts.state.running === controller && !controller.signal.aborted
+  /**
+   * 仅在当前回合仍有效时更新对话时间线。
+   * @param next 时间线状态更新函数
+   */
   const edit = (next: (given: ConversationLog) => ConversationLog) => {
     if (isCurrent()) parts.edit(next)
   }
   return {
     onDelta: (channel, text) => edit((log) => withDelta(log, channel, text)),
     onStep: (step) => edit((log) => withStep(log, step)),
-    // 客户端工具是助手真正改动画布的地方，服务端看不见它们——不记的话，
-    // 一次绑二十个点在界面上是二十秒的空白
     onToolsRun: (steps) => edit((log) => steps.reduce(withStep, log)),
     onDone: (reply) => edit((log) => withReply(log, reply)),
     onError: (message) => edit((log) => withSaid(log, 'error', message)),
@@ -136,6 +149,10 @@ function sinkOf(
   }
 }
 
+/**
+ * 将未知错误转换为面向用户的失败说明文案。
+ * @param error 捕获到的异常值
+ */
 function reason(error: unknown): string {
   if (error instanceof Error) return error.message
   return '助手未能完成本次回答'

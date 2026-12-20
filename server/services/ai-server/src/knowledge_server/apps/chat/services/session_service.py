@@ -1,7 +1,4 @@
-"""会话管理面。事务边界在这一层：crud 不提交，api 不写业务。
-
-⚠ 本模块里 `session` 一律指数据库会话，聊天会话写全 `chat_session`。
-"""
+"""提供聊天会话的列表、详情、创建、更新与删除服务。"""
 
 import uuid
 from collections.abc import Sequence
@@ -40,11 +37,7 @@ _logger = get_logger("knowledge.chat.session")
 
 
 def visible_owner(caller: CallerContext) -> uuid.UUID:
-    """这个人看得见谁的会话——眼下只有他自己的。
-
-    ⚠ 保留这个函数而不是到处写 `caller.user_id`：「谁看得见谁的」这条判定
-    要能在**一处**改完。散在四个查询里的话，总会漏掉一个，而漏掉的那个是
-    一条越权读。
+    """返回当前调用者可见的会话所属用户标识。
 
     Args: caller。
     """
@@ -58,9 +51,9 @@ async def list_sessions(
     is_archived: bool | None,
     page: PageParams,
 ) -> Page[ChatSessionOut]:
-    """分页列出调用者看得见的会话。
+    """分页查询当前调用者可见的聊天会话列表。
 
-    Args: session, caller, is_archived（None = 不过滤）, page。
+    Args: session, caller, is_archived（为空时不过滤）, page。
     """
     statement = session_crud.build_query(
         owner_id=visible_owner(caller), is_archived=is_archived
@@ -68,7 +61,6 @@ async def list_sessions(
     rows, total = await session_crud.list_page(
         session, statement=statement, offset=page.offset, limit=page.size
     )
-    # ⚠ 一页的库名一次问齐：逐条解析范围就是一页 100 次往返
     scopes = await scope_service.resolve_many(
         session, [row.base_scope_ids for row in rows]
     )
@@ -89,7 +81,7 @@ async def get_session(
     chat_session_id: uuid.UUID,
     caller: CallerContext,
 ) -> ChatSessionDetailOut:
-    """会话详情，连着全部消息与步骤。
+    """查询聊天会话详情及其全部消息与步骤。
 
     Args: session, chat_session_id, caller。
     """
@@ -117,9 +109,7 @@ async def create_session(
     caller: CallerContext,
     payload: ChatSessionCreateIn,
 ) -> ChatSessionOut:
-    """建会话。归属钉在调用者身上，入参里给不了别人的 id。
-
-    ⚠ 不给范围就是**全部知识库**：新对话的缺省是不限库，收窄由用户自己来。
+    """创建归属当前调用者的聊天会话。
 
     Args: session, caller, payload。
     """
@@ -133,7 +123,6 @@ async def create_session(
     session_crud.add(session, chat_session)
     await session.flush()
     result = await _presented(session, chat_session)
-    # 幂等层会在服务返回时缓存结果，须先确认这次建会话已经提交。
     await commit_before_receipt(session)
     _logger.info(
         "kb_chat_session_created",
@@ -151,16 +140,7 @@ async def update_session(
     caller: CallerContext,
     payload: ChatSessionUpdateIn,
 ) -> ChatSessionOut:
-    """改标题、归档或检索范围。缺省的字段不动。
-
-    ⚠ 一个字段都没给时不推进 `row_version`：推了的话 `updated_at` 跟着走，
-    一次什么都没改的 PATCH 会把这条会话顶到列表最前面。
-
-    ⚠ `base_scope_ids` 给成 `null` 是「改回全部知识库」，与缺省不同——缺省
-    才是「本次不涉及」。
-
-    ⚠ 先锁行再判版本：不锁的话，两次拿同一个版本号的并发修改都判得过，
-    后到的那次把先到的悄悄顶掉。
+    """更新聊天会话的标题、归档状态或检索范围。
 
     Args: session, chat_session_id, caller, payload。
     """
@@ -192,10 +172,7 @@ async def update_session(
 
 
 def _require_version(chat_session: ChatSession, expected: int | None) -> None:
-    """带了行版本就断言，对不上即 409。
-
-    ⚠ 不带就是无条件覆盖：改标题那条路本来如此，为它强行加一格会把既有客户端
-    一次性打断。改范围的那一路一律带上。
+    """校验聊天会话的期望行版本是否匹配。
 
     Args: chat_session, expected。
     """
@@ -207,7 +184,7 @@ def _require_version(chat_session: ChatSession, expected: int | None) -> None:
 async def _presented(
     session: AsyncSession, chat_session: ChatSession
 ) -> ChatSessionOut:
-    """一行会话连它的范围一起摊成出参。
+    """将聊天会话及其范围解析结果转换为出参对象。
 
     Args: session, chat_session。
     """
@@ -221,7 +198,7 @@ async def delete_session(
     chat_session_id: uuid.UUID,
     caller: CallerContext,
 ) -> None:
-    """删会话。消息与步骤由外键级联跟着走，不留孤儿行。
+    """删除指定聊天会话及其关联消息与步骤。
 
     Args: session, chat_session_id, caller。
     """
@@ -243,11 +220,9 @@ async def require_session(
     caller: CallerContext,
     should_lock: bool = False,
 ) -> ChatSession:
-    """取会话，看不见即 404。
+    """按标识获取当前调用者可见的聊天会话，不存在时报错。
 
-    ⚠ 别人的会话回 404 而不是 403：403 等于逐个 id 回答「这条对话确实存在」。
-
-    Args: session, chat_session_id, caller, should_lock（要改它就先锁行）。
+    Args: session, chat_session_id, caller, should_lock（是否锁定目标记录）。
     """
     chat_session = (
         await session.get(
@@ -267,10 +242,7 @@ async def require_session(
 def _to_message_out(
     message: ChatMessage, *, steps: Sequence[ChatStep]
 ) -> ChatMessageOut:
-    """一行消息摊成出参，连它走过的步骤与用到的依据。
-
-    ⚠ 引用那一列**逐条过一遍出参模型**而不是原样透出：形状漂了要在这里当场
-    炸，而不是让前端读到一条画不出来的引用——那一条在界面上就是不见了。
+    """将消息实体连同步骤与引用转换为出参对象。
 
     Args: message, steps。
     """
@@ -291,7 +263,7 @@ def _to_message_out(
 
 
 def _step_out(step: ChatStep) -> ChatStepOut:
-    """一行步骤摊成出参，摘掉只给服务端续跑用的角标账本。
+    """将步骤实体转换为出参对象并移除内部角标账本。
 
     Args: step。
     """
@@ -305,10 +277,7 @@ def _step_out(step: ChatStep) -> ChatStepOut:
 def _to_session_out(
     chat_session: ChatSession, *, scope: BaseScope
 ) -> ChatSessionOut:
-    """一行会话摊成出参。
-
-    ⚠ 不走 `model_validate`：范围那一格在库里是一串 id，出参要的是连库名的那份，
-    而库名不在这张表上。
+    """将会话实体与范围信息转换为出参对象。
 
     Args: chat_session, scope。
     """
@@ -326,7 +295,7 @@ def _to_session_out(
 
 
 def _scope_out(scope: BaseScope) -> list[ChatScopeBaseOut] | None:
-    """范围摊成出参；不限库时给 `None`。
+    """将知识库范围对象转换为出参列表。
 
     Args: scope。
     """
@@ -346,6 +315,10 @@ def _to_detail_out(
     scope: BaseScope,
     messages: Sequence[ChatMessageOut],
 ) -> ChatSessionDetailOut:
+    """将会话实体、范围信息与消息列表转换为详情出参对象。
+
+    Args: chat_session, scope, messages。
+    """
     return ChatSessionDetailOut(
         id=chat_session.id,
         user_id=chat_session.user_id,

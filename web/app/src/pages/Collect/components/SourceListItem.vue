@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左侧源列表中的单个数据源条目。
- * 展示名称 / 端点 / 运行态徽标；选中高亮（左侧发光条）。
- *
- * ⚠ 「已停用」由 SourceStateTag 单独标出，不与运行态混成一个灯：
- * 停用的源与连不上的源处置完全不同。
- */
+/** @fileoverview 左侧数据源列表中的单个条目，展示名称、端点与状态徽标。 */
 import { DtIcon } from '@dt/ui'
 import type { CollectSource } from '@dt/contracts'
 

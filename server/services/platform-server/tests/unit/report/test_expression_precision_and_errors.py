@@ -37,6 +37,10 @@ from platform_server.apps.report.services.worker import _require_complete
 def derived_template(
     metrics: list[MetricDef], nodes: list[DocumentNode]
 ) -> TemplateBody:
+    """构造含指定指标与段落节点的测试模板。
+
+    Args: metrics, nodes。
+    """
     return TemplateBody(
         name="表达式核对报告",
         metrics=metrics,
@@ -52,6 +56,10 @@ def number_api_context(
     metrics: list[MetricDef],
     nodes: list[DocumentNode],
 ) -> PreviewContext:
+    """构造带数值型接口快照数据的预览上下文。
+
+    Args: values, metrics, nodes。
+    """
     body = api_template(
         metrics=metrics,
         doc_json=DocumentNode(
@@ -105,6 +113,10 @@ def number_api_context(
 async def test_failed_derived_expression_sets_error_propagates_and_blocks_word(
     expression: str,
 ) -> None:
+    """验证派生表达式求值失败时向引用链传播错误并阻止出稿。
+
+    Args: expression。
+    """
     body = derived_template(
         metrics=[
             MetricDef(name="分子", mode="expr", expr="10"),
@@ -156,6 +168,10 @@ async def test_failed_derived_expression_sets_error_propagates_and_blocks_word(
 async def test_inline_expression_domain_failure_renders_unavailable_and_blocks(
     node_type: str, expression: str
 ) -> None:
+    """验证内联表达式定义域错误渲染不可用占位符并阻止出稿。
+
+    Args: node_type, expression。
+    """
     body = derived_template(
         metrics=[
             MetricDef(name="分子", mode="expr", expr="10"),
@@ -175,6 +191,10 @@ async def test_inline_expression_domain_failure_renders_unavailable_and_blocks(
 async def test_worker_blocks_word_generation_on_derived_divide_by_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证派生指标除零时消费者中止文档生成并标记任务失败。
+
+    Args: monkeypatch。
+    """
     consumer, row, _sessions, pool, completed = assemble_worker(monkeypatch)
     body = api_template(
         metrics=[
@@ -215,6 +235,7 @@ async def test_worker_blocks_word_generation_on_derived_divide_by_zero(
 
 
 async def test_decimal_addition_and_cond_text_equality_stay_exact() -> None:
+    """验证十进制加法与条件文本等值判断保持精确结果。"""
     context = number_api_context(
         {"first": Decimal("0.1"), "second": Decimal("0.2")},
         metrics=[
@@ -256,6 +277,7 @@ async def test_decimal_addition_and_cond_text_equality_stay_exact() -> None:
 
 
 async def test_high_precision_decimal_math_and_comparison_stay_exact() -> None:
+    """验证高精度大数运算与比较不受浮点精度损失影响。"""
     context = number_api_context(
         {
             "large": Decimal("9007199254740993.125"),
@@ -293,6 +315,7 @@ async def test_high_precision_decimal_math_and_comparison_stay_exact() -> None:
 
 
 def test_formula_values_preserve_decimal_without_float_conversion() -> None:
+    """验证公式输入映射保留十进制类型而不转为浮点数。"""
     body = derived_template(
         metrics=[MetricDef(name="精确值", mode="expr", expr="0.1 + 0.2")],
         nodes=[],
@@ -310,6 +333,10 @@ def test_formula_values_preserve_decimal_without_float_conversion() -> None:
 
 
 def report_metric(name: str, value: str) -> MetricValue:
+    """构造数值型指标结果样本。
+
+    Args: name, value。
+    """
     return MetricValue(name=name, value=value, value_kind="number")
 
 
@@ -330,10 +357,15 @@ def report_metric(name: str, value: str) -> MetricValue:
 def test_format_value_with_null_precision_uses_plain_decimal_without_neg_zero(
     value: object, unit: str, expected: str
 ) -> None:
+    """验证空精度格式化输出普通十进制字符串并消除负零。
+
+    Args: value, unit, expected。
+    """
     assert format_value(value, "number", precision=None, unit=unit) == expected
 
 
 def test_wire_value_normalizes_negative_zero_and_avoids_scientific() -> None:
+    """验证序列化数值消除负零并避免科学计数法表示。"""
     assert wire_value(Decimal("-0.0")) == "0"
     assert wire_value(Decimal("-0")) == "0"
     assert wire_value(Decimal("0.0000001")) == "0.0000001"
@@ -344,6 +376,7 @@ def test_wire_value_normalizes_negative_zero_and_avoids_scientific() -> None:
 async def test_null_precision_preview_and_api_samples_avoid_scientific() -> (
     None
 ):
+    """验证预览节点与接口样本在空精度下均避免科学计数法与负零。"""
     context = number_api_context(
         {
             "tiny": Decimal("0.0000001"),
@@ -384,6 +417,7 @@ async def test_null_precision_preview_and_api_samples_avoid_scientific() -> (
 def test_report_formula_evaluates_decimal_precision_without_float_noise() -> (
     None
 ):
+    """验证公式引擎返回无浮点误差的十进制计算结果。"""
     result = report_formula.evaluate_metrics(
         "{甲} + {乙}", {"甲": Decimal("0.1"), "乙": Decimal("0.2")}
     )

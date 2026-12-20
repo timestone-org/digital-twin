@@ -13,6 +13,11 @@ import {
   runReason,
 } from './workflowOptimizationState'
 
+/**
+ * 发起新一轮工作流验证运行并在就绪后登记自动分析目标。
+ * @param deps 优化流程外部依赖
+ * @param state 优化流程内部状态
+ */
 async function launchRound(deps: LoopDeps, state: LoopState): Promise<void> {
   const selected = state.evidence.selected.value
   if (
@@ -40,6 +45,11 @@ async function launchRound(deps: LoopDeps, state: LoopState): Promise<void> {
   }
 }
 
+/**
+ * 对当前已测运行触发分析并在缺少基准时将其固定为基准。
+ * @param deps 优化流程外部依赖
+ * @param state 优化流程内部状态
+ */
 async function analyze(deps: LoopDeps, state: LoopState): Promise<void> {
   const measured = state.evidence.measured.value
   if (
@@ -57,6 +67,11 @@ async function analyze(deps: LoopDeps, state: LoopState): Promise<void> {
   )
 }
 
+/**
+ * 监听面板开关与运行结果状态，在条件满足时触发分析。
+ * @param deps 优化流程外部依赖
+ * @param state 优化流程内部状态
+ */
 function connectAnalysis(deps: LoopDeps, state: LoopState): void {
   watch(deps.isOpen, (isOpen) => {
     if (!isOpen) stopAutoAnalysis(state)
@@ -84,17 +99,26 @@ function connectAnalysis(deps: LoopDeps, state: LoopState): void {
   )
 }
 
+/**
+ * 取消待执行的自动分析并推进代次以作废旧请求。
+ * @param state 优化流程内部状态
+ */
 function stopAutoAnalysis(state: LoopState): void {
   state.generation += 1
   state.pendingAnalysis.value = null
 }
 
+/**
+ * 管理工作流优化中的验证运行、基准维护与自动分析触发。
+ * @param deps 优化流程外部依赖
+ */
 export function useWorkflowOptimization(deps: LoopDeps) {
   const state = createLoopState(deps)
   const view = computed(() => render(deps, state))
   connectAnalysis(deps, state)
   onBeforeUnmount(() => stopAutoAnalysis(state))
 
+  /** 将当前满足条件的已测运行固定为后续对比基准。 */
   function pinBaseline(): void {
     const measured = state.evidence.measured.value
     if (readyToPin(measured)) state.baseline.value = measured

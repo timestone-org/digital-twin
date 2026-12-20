@@ -1,12 +1,4 @@
-"""按某一套方言打一次重排端点，并把失败收敛成本层的两档。
-
-⚠ 传输与方言分开：路径、请求体、回包读法各家不同，而**打一次 HTTP、按状态码
-分档、把解不动的回包算成我们自己配错**这几件事是同一份。混在一起写的话，
-加一路方言就要再抄一遍失败分档，而抄漏的那一份表现是「换了一家之后，
-密钥配错也会让断路器打开」。
-
-⚠ 这一层**不重试**：一条链路只有一层负责重试，而那一层是调用方的编排层。
-"""
+"""提供按指定方言调用重排端点的 HTTP 客户端及错误归一能力。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -23,36 +15,30 @@ from llmcore.rerank.ports import (
     RerankShapeUnreadable,
 )
 
-# 这一路在能力面上的名字
-RERANK_SOURCE = "remote-rerank"
+RERANK_SOURCE = "remote-rerank"  # 远程重排来源标识
 
-# 从这个状态码起算失败
-_FIRST_ERROR_STATUS = 400
+_FIRST_ERROR_STATUS = 400  # 视为请求失败的起始状态码
 
 
 @dataclass(frozen=True)
 class HttpReranker:
-    """一个端点 + 一套方言，打一次就回一批「下标 + 分数」。"""
+    """使用固定端点与方言执行候选文档重排。"""
 
     client: httpx.AsyncClient
     endpoint: RerankEndpoint
     dialect: RerankDialect
     id: str = RERANK_SOURCE
-    # 端点定死的这一路造出来就能用；动态那一路才会在运行期变成假
     is_ready: bool = True
 
     @property
     def model(self) -> str | None:
-        """此刻用的模型名。"""
+        """返回当前重排端点使用的模型名称。"""
         return self.endpoint.model
 
     async def rerank(
         self, query: str, documents: Sequence[str], *, top_n: int
     ) -> list[RerankScore]:
-        """把一批文档按相关度重排。
-
-        ⚠ 空批不打端点：一次必然无意义的往返，而有的端点对空 documents 直接
-        回 400——那条 400 会被算成「我们发错了」，看着像密钥配错。
+        """按与查询的相关度重排候选文档并返回得分列表。
 
         Args: query, documents, top_n。
         """
@@ -72,7 +58,7 @@ class HttpReranker:
             raise ModelRejected(f"{error}（方言可能配错了）") from error
 
     async def _post(self, body: dict[str, Any]) -> object:
-        """打一次，回解好的 JSON；失败按两档抛。
+        """向重排端点发送请求体并解析 JSON 响应。
 
         Args: body。
         """
@@ -96,11 +82,7 @@ class HttpReranker:
 
 
 def _url_of(base_url: str, path: str) -> str:
-    """端点根接上方言自己的那一段路径。
-
-    ⚠ 自己拼而不是交给客户端的 base_url：`httpx` 的相对地址会把根上最后一段
-    路径吃掉（`/api/v1` + `rerank` 解成 `/api/v1/rerank` 还是 `/rerank`
-    取决于有没有那个尾斜杠），而两种结果里只有一种打得通。
+    """拼接重排端点基础地址与方言相对路径。
 
     Args: base_url, path。
     """
@@ -108,9 +90,7 @@ def _url_of(base_url: str, path: str) -> str:
 
 
 def _headers_of(endpoint: RerankEndpoint) -> dict[str, str]:
-    """这一次调用的请求头。
-
-    ⚠ 密钥只在这里落成字符串，不进日志也不进异常信息。
+    """构建调用重排端点所需的请求头。
 
     Args: endpoint。
     """

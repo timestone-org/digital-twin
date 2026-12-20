@@ -1,9 +1,4 @@
-"""发布面的四条口径：令牌每次换新、公开出参不带内部字段、外观袋里的联动规则
-整段不下发、形状不合就不打库。
-
-⚠ 「公开出参不带内部字段」这条只能靠逐字断言键集合：出参模型多一个字段不会
-报错，只会让公开链接开始外发项目 id 与创建时刻。
-"""
+"""校验大屏公开分享的令牌生成与校验、字段脱敏与联动规则转换契约。"""
 
 import json
 import uuid
@@ -20,18 +15,20 @@ from platform_server.apps.dashboard.services import (
     share_service,
 )
 
+# 测试大屏 ID
 DASHBOARD_ID = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c1")
-# 跳转规则指向的那张屏。⚠ 与本屏分开：拿同一个 id 当目标会让「改写成令牌」
-# 与「自跳」两件事混在一条断言里
+# 跳转目标大屏 ID
 TARGET_ID = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c2")
+# 测试项目 ID
 PROJECT_ID = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c2")
+# 测试节点 ID
 NODE_ID = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c3")
+# 测试绑定 ID
 BINDING_ID = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c4")
-MOMENT = datetime(2026, 8, 14, 9, 30, tzinfo=UTC)
-# secrets.token_urlsafe(32) 的定长产物
-TOKEN_CHARS = 43
+MOMENT = datetime(2026, 8, 14, 9, 30, tzinfo=UTC)  # 固定测试时间戳
+TOKEN_CHARS = 43  # 公开令牌字符长度
 
-PUBLIC_DASHBOARD_KEYS = frozenset(
+PUBLIC_DASHBOARD_KEYS = frozenset(  # 公开大屏出参允许的字段集合
     {
         "name",
         "description",
@@ -44,7 +41,7 @@ PUBLIC_DASHBOARD_KEYS = frozenset(
         "nodes",
     }
 )
-PUBLIC_NODE_KEYS = frozenset(
+PUBLIC_NODE_KEYS = frozenset(  # 公开节点出参允许的字段集合
     {
         "id",
         "parent_id",
@@ -60,7 +57,7 @@ PUBLIC_NODE_KEYS = frozenset(
         "bindings",
     }
 )
-PUBLIC_BINDING_KEYS = frozenset(
+PUBLIC_BINDING_KEYS = frozenset(  # 公开绑定出参允许的字段集合
     {
         "id",
         "field_key",
@@ -75,7 +72,7 @@ PUBLIC_BINDING_KEYS = frozenset(
 
 
 def make_dashboard() -> Dashboard:
-    """一张不落库的大屏，字段逐个给全。"""
+    """构造测试用大屏对象。"""
     return Dashboard(
         id=DASHBOARD_ID,
         project_id=PROJECT_ID,
@@ -95,7 +92,7 @@ def make_dashboard() -> Dashboard:
 
 
 def make_node() -> DashboardNode:
-    """一个不落库的画布节点。"""
+    """构造测试用画布节点对象。"""
     return DashboardNode(
         id=NODE_ID,
         dashboard_id=DASHBOARD_ID,
@@ -115,7 +112,7 @@ def make_node() -> DashboardNode:
 
 
 def make_binding() -> DashboardBinding:
-    """一条不落库的绑定。"""
+    """构造测试用绑定对象。"""
     return DashboardBinding(
         id=BINDING_ID,
         node_id=NODE_ID,
@@ -132,7 +129,7 @@ def make_binding() -> DashboardBinding:
 
 
 def dumped(model: Any) -> dict[str, Any]:
-    """按对外口径序列化一份出参。
+    """按对外别名序列化出参模型。
 
     Args: model。
     """
@@ -141,12 +138,13 @@ def dumped(model: Any) -> dict[str, Any]:
 
 
 def test_every_publish_mints_a_brand_new_token() -> None:
-    # 不换新的话「取消发布再发布」会让旧链接重新生效，撤回就是假的
+    """验证每次生成的公开令牌均不重复。"""
     minted = {share_service.new_public_token() for _ in range(64)}
     assert len(minted) == 64
 
 
 def test_the_token_is_url_safe_and_long_enough_to_be_unguessable() -> None:
+    """验证公开令牌满足长度和 URL 安全字符集要求。"""
     token = share_service.new_public_token()
     assert len(token) == TOKEN_CHARS
     assert set(token) <= set(
@@ -155,6 +153,7 @@ def test_the_token_is_url_safe_and_long_enough_to_be_unguessable() -> None:
 
 
 def test_a_blank_or_oversized_token_never_reaches_the_database() -> None:
+    """验证空串和超长令牌会被格式校验拒绝。"""
     assert not share_service.is_wellformed_token("")
     assert not share_service.is_wellformed_token(
         "x" * (share_service.MAX_TOKEN_CHARS + 1)
@@ -163,6 +162,7 @@ def test_a_blank_or_oversized_token_never_reaches_the_database() -> None:
 
 
 def test_the_public_dashboard_carries_only_the_render_fields() -> None:
+    """验证公开大屏出参仅包含渲染所需字段。"""
     payload = dumped(
         share_service.to_public_dashboard_out(make_dashboard(), nodes=[])
     )
@@ -170,8 +170,7 @@ def test_the_public_dashboard_carries_only_the_render_fields() -> None:
 
 
 def test_the_public_dashboard_hides_its_place_in_the_library() -> None:
-    # 逐字钉住这四个：拿到公开链接的人不该知道这张屏在库里的位置与身世，
-    # 也不该拿到乐观锁的计数器——「变没变」由 updated_at 回答
+    """验证公开大屏出参不包含内部标识、创建时间和版本号。"""
     payload = dumped(
         share_service.to_public_dashboard_out(make_dashboard(), nodes=[])
     )
@@ -182,7 +181,7 @@ def test_the_public_dashboard_hides_its_place_in_the_library() -> None:
 
 
 def test_the_public_dashboard_never_echoes_the_token_back() -> None:
-    # 出参里回令牌等于把它写进每一份前端缓存与每一条访问日志
+    """验证公开大屏出参不回传令牌和发布状态字段。"""
     payload = dumped(
         share_service.to_public_dashboard_out(make_dashboard(), nodes=[])
     )
@@ -191,8 +190,7 @@ def test_the_public_dashboard_never_echoes_the_token_back() -> None:
 
 
 def test_the_public_chrome_rewrites_a_jump_into_the_targets_token() -> None:
-    # 登录态的句柄是**别的大屏的 id**，公开面既不该下发它、拿着它也跳不动
-    # （公开路由要的是令牌）。改写成目标屏自己的公开令牌（ADR-0021）
+    """验证公开外观配置会将跳转目标大屏 ID 改写为对应公开令牌。"""
     dashboard = make_dashboard()
     dashboard.chrome_json = {
         "card": {"radius": 8},
@@ -213,13 +211,11 @@ def test_the_public_chrome_rewrites_a_jump_into_the_targets_token() -> None:
 
     rules = payload["chrome_json"]["interactions"]
     assert rules[0]["action"] == {"type": "navigate", "target": "tok-target"}
-    # 内部标识一个字都不出门
     assert str(TARGET_ID) not in json.dumps(payload)
 
 
 def test_a_jump_to_an_unpublished_screen_takes_the_whole_rule_away() -> None:
-    # ⚠ 不是把目标改成空串：留着规则，源控件仍摆出可点击外观、点下去什么也不
-    # 发生——「点了没反应」正是本仓一路在躲的那种表现
+    """验证指向未发布大屏的跳转规则会被整体移除。"""
     dashboard = make_dashboard()
     dashboard.chrome_json = {
         "interactions": [
@@ -239,16 +235,12 @@ def test_a_jump_to_an_unpublished_screen_takes_the_whole_rule_away() -> None:
 
 
 def test_the_interaction_chrome_key_matches_the_frontend_one() -> None:
-    # ⚠ 键名是两侧各写一份的字面量：前端在
-    # web/app/src/features/dashboard/interactionRules.ts 里叫同一个名字。
-    # 漂开的表现是这里照常改写一个不存在的键，而真规则连着 id 一起出门，
-    # 全程零报错
+    """验证联动规则配置键名与约定的字面量一致。"""
     assert public_interactions.INTERACTIONS_CHROME_KEY == "interactions"
 
 
 def test_the_public_chrome_keeps_everything_else_verbatim() -> None:
-    # 只动联动这一段：外观袋里其余的键是渲染要用的，动多了公开页就长得跟登录态
-    # 不一样
+    """验证公开外观配置保留除联动规则外的其他字段。"""
     dashboard = make_dashboard()
     dashboard.chrome_json = {"card": {"radius": 8}, "editor": {"grid": 8}}
 
@@ -261,6 +253,7 @@ def test_the_public_chrome_keeps_everything_else_verbatim() -> None:
 
 
 def test_the_public_node_keeps_the_geometry_aliases() -> None:
+    """验证公开节点出参包含预期字段集合及几何短别名。"""
     payload = dumped(share_service.to_public_node_out(make_node(), bindings=[]))
     assert set(payload) == PUBLIC_NODE_KEYS
     assert (payload["x"], payload["y"], payload["w"], payload["h"]) == (
@@ -272,6 +265,7 @@ def test_the_public_node_keeps_the_geometry_aliases() -> None:
 
 
 def test_the_public_node_drops_its_owning_dashboard_and_timestamps() -> None:
+    """验证公开节点出参不包含所属大屏 ID 和时间戳。"""
     payload = dumped(share_service.to_public_node_out(make_node(), bindings=[]))
     assert "dashboard_id" not in payload
     assert "created_at" not in payload
@@ -279,11 +273,13 @@ def test_the_public_node_drops_its_owning_dashboard_and_timestamps() -> None:
 
 
 def test_the_public_binding_drops_its_owning_node_and_timestamps() -> None:
+    """验证公开绑定出参仅包含预期字段。"""
     payload = dumped(share_service.to_public_binding_out(make_binding()))
     assert set(payload) == PUBLIC_BINDING_KEYS
 
 
 def test_bindings_ride_along_under_their_node() -> None:
+    """验证公开节点出参中携带其关联的绑定列表。"""
     node = dumped(
         share_service.to_public_node_out(make_node(), bindings=[make_binding()])
     )
@@ -291,6 +287,7 @@ def test_bindings_ride_along_under_their_node() -> None:
 
 
 def test_the_share_state_reports_the_freshly_minted_token() -> None:
+    """验证分享状态出参正确返回大屏发布状态与令牌。"""
     payload = dumped(share_service.to_share_out(make_dashboard()))
     assert payload == {
         "dashboard_id": str(DASHBOARD_ID),
@@ -301,6 +298,7 @@ def test_the_share_state_reports_the_freshly_minted_token() -> None:
 
 
 def test_the_share_state_of_a_withdrawn_dashboard_has_no_token() -> None:
+    """验证撤回发布后的分享状态出参不包含令牌。"""
     dashboard = make_dashboard()
     dashboard.is_public = False
     dashboard.public_token = None

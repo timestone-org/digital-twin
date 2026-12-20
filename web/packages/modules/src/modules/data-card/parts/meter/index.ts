@@ -1,10 +1,5 @@
 /**
- * @fileoverview 进度条部件：把这一格的读数画成一条占比。画法整件复用
- * `shared/MeterBar.vue`——info-list 的行里用的是同一份，不留第二套 CSS。
- *
- * ⚠ 算不出占比时整件不画——**绝不拿 0% 冒充「算不出来」**，那会让一条满量程的
- * 管道看着像空的。
- * ⚠ 一格里摆两条（占比 + 液位）就是摆两个这件、各自选槽，不需要第二个部件档。
+ * @fileoverview 数据卡片进度条部件定义，配置占比来源、量程与轨道外观。
  */
 import { defineCardPart } from '../../../../cardParts/define'
 
@@ -166,7 +161,6 @@ export default defineCardPart({
       type: 'boolean',
       default: true,
       span: 'half',
-      // ⚠ 占比读数不夹到 100：120% 正是要让人看见的那个异常
       help: '轨道最多填满，数字仍显示实际占比。例如超出目标时可显示 120%。',
     },
     {

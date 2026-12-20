@@ -1,4 +1,11 @@
-// 采集一次性渲染树的可见边界与诊断，不把页面内容或资源凭据写入日志。
+/**
+ * @fileoverview 采集大屏渲染树的节点可见边界与视觉诊断结果。
+ */
+
+/**
+ * 检查渲染舞台内各节点的越界、遮挡、图片加载及文本溢出情况。
+ * @param input 诊断配置与焦点节点选项
+ */
 export function inspect(input) {
   const stage = document.querySelector('[data-test="public-stage"]')
   const stageBox = stage.getBoundingClientRect()
@@ -6,6 +13,10 @@ export function inspect(input) {
   const ignores = new Set(input.intentional_overlaps.map(pair => pair.covered + ':' + pair.covering))
   const elements = [...stage.querySelectorAll('[data-dashboard-node-id]')]
   const focus = elements.find(e => e.dataset.dashboardNodeId === input.focus_node_id)
+  /**
+   * 将元素边界裁剪至当前视口范围内。
+   * @param rect 待裁剪的矩形区域
+   */
   function crop(rect) {
     const x = Math.max(0, Math.floor(rect.left))
     const y = Math.max(0, Math.floor(rect.top))

@@ -1,4 +1,4 @@
-"""模型实例创建、集中配置与修订保护。"""
+"""提供模型实例的创建、查询、配置更新与视图转换能力。"""
 
 import uuid
 
@@ -51,6 +51,7 @@ from platform_server.apps.modeling.services.template_service import record_audit
 async def create_instance(
     session: AsyncSession, payload: ModelingInstanceCreateIn, actor: Actor
 ) -> ModelingInstanceOut:
+    """基于指定建模模板创建模型实例。Args: session, payload, actor。"""
     template = await templates.lock(session, payload.template_id)
     if template is None:
         raise TemplateNotFound("建模模板不存在")
@@ -98,6 +99,7 @@ async def create_instance(
 async def require_instance(
     session: AsyncSession, instance_id: uuid.UUID
 ) -> InstanceRecord:
+    """读取指定模型实例记录，不存在时抛出异常。Args: session, instance_id。"""
     record = await instances.record(session, instance_id)
     if record is None:
         raise InstanceNotFound("模型实例不存在")
@@ -107,6 +109,7 @@ async def require_instance(
 async def lock_instance(
     session: AsyncSession, instance_id: uuid.UUID
 ) -> InstanceRecord:
+    """锁定并返回指定模型实例记录。Args: session, instance_id。"""
     await pipeline_crud.lock(session, instance_id)
     if await instances.lock(session, instance_id) is None:
         raise InstanceNotFound("模型实例不存在")
@@ -116,6 +119,7 @@ async def lock_instance(
 async def get_instance(
     session: AsyncSession, instance_id: uuid.UUID
 ) -> ModelingInstanceOut:
+    """获取模型实例的对外视图。Args: session, instance_id。"""
     return to_instance(await require_instance(session, instance_id))
 
 
@@ -124,6 +128,10 @@ async def get_configuration(
     instance_id: uuid.UUID,
     run_id: uuid.UUID | None = None,
 ) -> ModelingConfigurationOut:
+    """获取模型实例当前或指定历史运行的配置视图。
+
+    Args: session, instance_id, run_id。
+    """
     record = await require_instance(session, instance_id)
     graph = PipelineGraph.model_validate(record.pipeline.graph_json)
     if run_id is not None:
@@ -135,6 +143,10 @@ async def get_configuration(
 async def _historical_graph(
     session: AsyncSession, record: InstanceRecord, run_id: uuid.UUID
 ) -> PipelineGraph:
+    """读取并校验与当前实例结构一致的历史运行图。
+
+    Args: session, record, run_id。
+    """
     run = await run_crud.get(session, run_id)
     if run is None or run.pipeline_id != record.instance.id:
         raise RunNotFound("本模型实例下没有这次训练记录")
@@ -149,6 +161,7 @@ async def _historical_graph(
 
 
 def _structure_of(graph: PipelineGraph) -> dict[str, object]:
+    """提取用于一致性比对的图结构摘要。Args: graph。"""
     return {
         "format_version": graph.format_version,
         "nodes": sorted((node.id, node.operator) for node in graph.nodes),
@@ -162,6 +175,10 @@ async def configure_instance(
     payload: ModelingInstanceConfigureIn,
     actor: Actor,
 ) -> ModelingInstanceOut:
+    """校验修订与运行状态后更新模型实例配置。
+
+    Args: session, instance_id, payload, actor。
+    """
     record = await lock_instance(session, instance_id)
     await require_active_instance(session, instance_id)
     if record.instance.revision != payload.expected_revision:
@@ -194,6 +211,7 @@ async def configure_instance(
 
 
 def to_instance(record: InstanceRecord) -> ModelingInstanceOut:
+    """将模型实例持久化记录转换为对外响应对象。Args: record。"""
     row = record.pipeline
     template = record.template
     return ModelingInstanceOut(
@@ -223,6 +241,7 @@ def to_instance(record: InstanceRecord) -> ModelingInstanceOut:
 
 
 def _configuration_snapshot(record: InstanceRecord) -> dict[str, object]:
+    """生成用于审计记录的模型实例配置快照。Args: record。"""
     return {
         "graph": record.pipeline.graph_json,
         "name": record.pipeline.name,

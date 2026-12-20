@@ -1,12 +1,4 @@
-"""参数目录 —— 哪些配置项是**运行参数**（界面可改），以及每项的取值范围。
-
-目录写死在代码里，表里只存被改过的项。一处供三用：读端点的描述符、写端点的
-白名单、前端字段清单的权威来源。**没登记的键既不可读也不可写**——密钥、连接
-串、角色开关因此天然被排除，不需要另写一套排除逻辑。
-
-⚠ 环境变量是永久默认值而不是一次性播种：这里的 `read` 每次都从当前进程的
-配置对象上取，没有任何一步会把它抄进表里。
-"""
+"""运行参数目录，定义支持配置的参数规格、分组与权限映射。"""
 
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -53,27 +45,19 @@ __all__ = [
     "ParamValue",
 ]
 
-# ⚠ 逐字复述 `apps/dashboard/catalog.py` 的 `DASHBOARD_EDIT` 与
-# `apps/collect/catalog.py` 的采集码。功能模块之间只走对方的 `services` 公开面，
-# 权限码常量够不着，故只能复述；两边一致由
-# `tests/unit/test_runtime_params_catalog.py` 钉死
-DASHBOARD_EDIT = "dashboard:edit"
-DASHBOARD_VIEW = "dashboard:view"
-COLLECT_MANAGE = "collect:manage"
-COLLECT_VIEW = "collect:view"
-DATASET_MANAGE = "dataset:manage"
-DATASET_VIEW = "dataset:view"
+DASHBOARD_EDIT = "dashboard:edit"  # 大屏参数编辑权限码
+DASHBOARD_VIEW = "dashboard:view"  # 大屏参数查看权限码
+COLLECT_MANAGE = "collect:manage"  # 采集与归档参数管理权限码
+COLLECT_VIEW = "collect:view"  # 采集与归档参数查看权限码
+DATASET_MANAGE = "dataset:manage"  # 台账参数管理权限码
+DATASET_VIEW = "dataset:view"  # 台账参数查看权限码
 
-SECTION_DASHBOARD = "dashboard"
-# 采集与归档两组的**消费者在 collector-server**：覆盖值随采集计划下发（稀疏），
-# 没覆盖的键由 collector 自己的环境变量兜底，平台与采集器读取同名环境变量
-SECTION_COLLECT = "collect"
-SECTION_ARCHIVE = "archive"
-# 台账聚合采集器那一组。**消费者在本进程**（worker 角色的采集循环），故它每一拍
-# 现读一次这一组的有效值——界面上一改，下一拍就生效，不必重启
-SECTION_DATASET = "dataset"
+SECTION_DASHBOARD = "dashboard"  # 大屏参数分组标识
+SECTION_COLLECT = "collect"  # 采集参数分组标识
+SECTION_ARCHIVE = "archive"  # 归档参数分组标识
+SECTION_DATASET = "dataset"  # 台账参数分组标识
 
-_DASHBOARD_SPECS: tuple[ParamSpec, ...] = (
+_DASHBOARD_SPECS: tuple[ParamSpec, ...] = (  # 大屏参数规格列表
     ParamSpec(
         section=SECTION_DASHBOARD,
         key="publish_window_ms",
@@ -124,10 +108,7 @@ _DASHBOARD_SPECS: tuple[ParamSpec, ...] = (
     ),
 )
 
-# ── 采集组：消费者是 collector-server 的采集运行时 ─────────────────────
-# ⚠ 部署缺省值与 collector `settings.py` 的默认值逐字同值，两边一致由
-# `tests/unit/test_runtime_params_catalog.py` 与 collector 侧的配置用例各自钉死
-_COLLECT_SPECS: tuple[ParamSpec, ...] = (
+_COLLECT_SPECS: tuple[ParamSpec, ...] = (  # 采集参数规格列表
     ParamSpec(
         section=SECTION_COLLECT,
         key="snapshot_flush_interval_ms",
@@ -215,8 +196,7 @@ _COLLECT_SPECS: tuple[ParamSpec, ...] = (
     ),
 )
 
-# ── 归档组：消费者是 collector-server 的归档支线 ────────────────────────
-_ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
+_ARCHIVE_SPECS: tuple[ParamSpec, ...] = (  # 归档参数规格列表
     ParamSpec(
         section=SECTION_ARCHIVE,
         key="enabled",
@@ -308,10 +288,7 @@ _ARCHIVE_SPECS: tuple[ParamSpec, ...] = (
     ),
 )
 
-# ── 台账组：消费者是本进程 worker 角色的聚合采集循环 ────────────────────
-# ⚠ 键名逐字等于 `Settings` 上的字段名，故环境变量名就是 `PLATFORM_<键大写>`，
-# 与 docs/DATASET_DESIGN.md §13 列的那几个一字不差。取值每一拍现读，都是即时档
-_DATASET_SPECS: tuple[ParamSpec, ...] = (
+_DATASET_SPECS: tuple[ParamSpec, ...] = (  # 台账参数规格列表
     ParamSpec(
         section=SECTION_DATASET,
         key="dataset_enabled",
@@ -410,7 +387,6 @@ _DATASET_SPECS: tuple[ParamSpec, ...] = (
         ),
         read=lambda settings: settings.dataset_retention_enabled,
         tier=TIER_INSTANT,
-        # ⚠ 危险方向与采集开关**相反**：这一项打开才是危险的那一侧
         danger=DANGER_ON,
     ),
     ParamSpec(
@@ -464,7 +440,7 @@ _DATASET_SPECS: tuple[ParamSpec, ...] = (
     ),
 )
 
-# 全部分组的登记项。新增运行参数只改这里，描述符、白名单与前端清单随之同步
+# 全部参数分组规格映射
 CATALOG: Mapping[str, tuple[ParamSpec, ...]] = MappingProxyType(
     {
         SECTION_DASHBOARD: _DASHBOARD_SPECS,
@@ -478,11 +454,7 @@ CATALOG: Mapping[str, tuple[ParamSpec, ...]] = MappingProxyType(
     }
 )
 
-# 每个分组自己的写权限码。⚠ 已经不止一个码，路由必须按分组拆：/runtime-params
-# 只服务 DASHBOARD_SCOPE，/collect-runtime-params 只服务 COLLECT_SCOPE——闸 2
-# 的静态声明挂在路由上，一条路由声明不出两个码。分组落错路由就是拿大屏的码
-# 改采集参数，这条对应关系由 `tests/unit/test_runtime_params_catalog.py` 钉死
-SECTION_WRITE_CODES: Mapping[str, str] = MappingProxyType(
+SECTION_WRITE_CODES: Mapping[str, str] = MappingProxyType(  # 各分组写权限码映射
     {
         SECTION_DASHBOARD: DASHBOARD_EDIT,
         SECTION_COLLECT: COLLECT_MANAGE,
@@ -492,30 +464,24 @@ SECTION_WRITE_CODES: Mapping[str, str] = MappingProxyType(
     }
 )
 
-# 三条路由各自服务的分组。⚠ 一个分组只许出现在一个 scope 里
-DASHBOARD_SCOPE: tuple[str, ...] = (SECTION_DASHBOARD,)
+DASHBOARD_SCOPE: tuple[str, ...] = (SECTION_DASHBOARD,)  # 大屏路由分组范围
+# 采集路由分组范围
 COLLECT_SCOPE: tuple[str, ...] = (SECTION_COLLECT, SECTION_ARCHIVE)
-DATASET_SCOPE: tuple[str, ...] = (SECTION_DATASET,)
+DATASET_SCOPE: tuple[str, ...] = (SECTION_DATASET,)  # 台账路由分组范围
 
 
 def sections() -> tuple[str, ...]:
-    """全部分组名，顺序钉死。"""
+    """返回全部运行参数分组名列表。"""
     return tuple(CATALOG)
 
 
 def specs_of(section: str) -> tuple[ParamSpec, ...] | None:
-    """一个分组的全部登记项；没有这个分组给 None。
-
-    Args: section。
-    """
+    """获取指定分组的全部参数规格；分组不存在时返回 None。Args: section。"""
     return CATALOG.get(section)
 
 
 def spec_of(section: str, key: str) -> ParamSpec | None:
-    """一项的登记信息；没登记给 None。
-
-    Args: section, key。
-    """
+    """获取指定参数键的规格；未登记时返回 None。Args: section, key。"""
     for spec in CATALOG.get(section, ()):
         if spec.key == key:
             return spec
@@ -523,11 +489,7 @@ def spec_of(section: str, key: str) -> ParamSpec | None:
 
 
 def env_name_of(spec: ParamSpec) -> str:
-    """对应的环境变量全名，给运维对着 .env 看。
-
-    采集/归档分组的变量在 collector-server 的 .env 上，由 `env_override` 给出。
-    Args: spec。
-    """
+    """返回参数规格对应的环境变量名称。Args: spec。"""
     if spec.env_override is not None:
         return spec.env_override
     prefix = Settings.model_config.get("env_prefix") or ""

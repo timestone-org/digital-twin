@@ -6,6 +6,7 @@ import type { CanvasPoint } from './useCanvasViewport'
 import type { useCanvasPage } from './useCanvasPage'
 import type { ObservationSources } from './observerCatalog'
 
+/** 观察节点创建或重绑时的临时挂载目标。 */
 export interface ObserverTarget {
   node: string
   port: string
@@ -15,6 +16,7 @@ export interface ObserverTarget {
   position?: CanvasPoint
 }
 
+/** 可挂载观察图表的输出端口选项。 */
 interface SourceOption {
   node: string
   port: string
@@ -22,6 +24,7 @@ interface SourceOption {
   value: string
 }
 
+/** 观察面板中用于选择兼容来源的界面状态。 */
 export interface PaletteChoice {
   kind: ModelingObservationKind
   options: SourceOption[]
@@ -29,7 +32,14 @@ export interface PaletteChoice {
   hint: string
 }
 
+/** 画布页面组合式函数的返回类型。 */
 type Page = ReturnType<typeof useCanvasPage>
+/**
+ * 列出当前工作流中与指定图表类型兼容的输出端口选项。
+ * @param page 画布页面状态
+ * @param sources 观察来源核对结果
+ * @param kind 目标观察图表类型
+ */
 function sourceOptions(
   page: Page,
   sources: ObservationSources,
@@ -59,6 +69,11 @@ function sourceOptions(
   })
 }
 
+/**
+ * 根据目标上下文确定应默认选中的来源选项。
+ * @param options 兼容的输出端口选项列表
+ * @param target 当前观察挂载目标
+ */
 function preferred(
   options: SourceOption[],
   target: ObserverTarget,
@@ -72,6 +87,13 @@ function preferred(
   return candidates.length === 1 ? candidates[0] : undefined
 }
 
+/**
+ * 生成观察来源面板的引导或异常提示文案。
+ * @param sources 观察来源核对结果
+ * @param empty 画布是否为空
+ * @param failed 核对请求是否失败
+ * @param options 兼容的输出端口选项列表
+ */
 function hintFor(
   sources: ObservationSources,
   empty: boolean,
@@ -86,6 +108,13 @@ function hintFor(
   return options.length ? '' : '当前工作流没有兼容的输出口。'
 }
 
+/**
+ * 构建当前观察面板的来源选项、默认值与提示文案。
+ * @param page 画布页面状态
+ * @param target 当前观察挂载目标
+ * @param sources 观察来源核对结果
+ * @param failed 核对请求是否失败
+ */
 function paletteChoice(
   page: Page,
   target: ObserverTarget | null,
@@ -113,6 +142,11 @@ function paletteChoice(
   }
 }
 
+/**
+ * 在来源状态尚未核对且画布非空时触发工作流校验。
+ * @param page 画布页面状态
+ * @param sources 观察来源核对结果
+ */
 function validateSources(page: Page, sources: ObservationSources): void {
   if (sources.status !== 'unchecked' || !page.graph.graph.value.nodes.length)
     return
@@ -120,6 +154,13 @@ function validateSources(page: Page, sources: ObservationSources): void {
   void page.doc.validate(page.graph.graph.value)
 }
 
+/**
+ * 管理从算子面板或图表入口添加观察节点时的来源选择状态。
+ * @param page 画布页面状态
+ * @param target 当前观察挂载目标引用
+ * @param sources 观察来源核对结果引用
+ * @param isReadonly 判断画布是否处于只读状态的函数
+ */
 export function useObserverPalette(
   page: Page,
   target: ShallowRef<ObserverTarget | null>,
@@ -134,6 +175,10 @@ export function useObserverPalette(
       page.doc.failedCheckGraph.value === page.graph.graph.value,
     ),
   )
+  /**
+   * 选中指定编码值对应的输出端口作为挂载来源。
+   * @param value 来源选项编码值
+   */
   function selectSource(value: string): void {
     const request = target.value
     const choice = palette.value?.options.find(
@@ -150,6 +195,13 @@ export function useObserverPalette(
     },
     { flush: 'sync' },
   )
+  /**
+   * 从图表入口发起观察节点挂载意图并按需核对可用来源。
+   * @param kind 目标观察图表类型
+   * @param at 画布投放位置
+   * @param node 预选来源节点标识
+   * @param port 预选来源端口名称
+   */
   function fromPalette(
     kind: ModelingObservationKind,
     at?: CanvasPoint,

@@ -1,65 +1,64 @@
 /**
- * @fileoverview 宿主注入接缝：素材引用 `asset:<uuid>` → 可 fetch 的模型 URL。
- * ⚠ 本文件不许出现 three 的静态依赖——启动期代码只从这条深路径进来，
- * 走桶文件会把整个 three 拖进首屏 chunk（DASHBOARD_DESIGN §5.4）。
+ * @fileoverview 模型与特效资源地址解析的宿主注入接缝，独立于渲染引擎供启动期引用。
  */
 import type { ModelVariant } from '@dt/contracts'
 
-/**
- * 模型地址解析能力，由应用壳在启动期注入。
- * ⚠ 档位是**参数**不是引用的一部分：`asset:<uuid>` 的语法在服务端、前端与删除时
- * 的反查里各有一份实现，把档位塞进串里要同时改三处（ADR-0022）。
- */
+/** 模型与特效资源地址解析及场景导出能力契约，由应用壳在启动期注入。 */
 export interface TwinModelHost {
-  /** 素材引用 + 档位 → 可 fetch 的 URL；解析不出返回空串。 */
+  /**
+   * 解析指定素材引用和压缩档位的模型下载地址。
+   * @param assetRef 素材引用标识
+   * @param variant 模型压缩档位
+   */
   resolveModelUrl(assetRef: string, variant: ModelVariant): string
-  /** 素材引用 + 特效 id → 可 fetch 的特效包 URL；解析不出返回空串。 */
+  /** 解析素材引用和特效标识对应的特效包地址。 */
   resolveModelEffectUrl?: (assetRef: string, effectId: string) => string
-  /** 已发布插件版本内文件 → 可 fetch 的 URL；解析不出返回空串。 */
+  /** 解析已发布特效插件版本内的文件地址。 */
   resolveEffectPluginFileUrl?: (
     pluginId: string,
     version: string,
     relPath: string,
   ) => string
+  /** 解码器资源根目录路径。 */
   dracoDecoderPath?: string
+  /** 将场景舞台与叠加层合成为导出图像。 */
   exportScene?: (
     stage: HTMLElement,
     layers: readonly HTMLElement[],
   ) => Promise<Blob>
 }
 
-// ⚠ 默认桩不臆造后端前缀：没注入宿主时要在界面上看得见「取不到」，而不是拿到一个必然 404 的地址
-const NOT_CONFIGURED: TwinModelHost = { resolveModelUrl: () => '' }
+const NOT_CONFIGURED: TwinModelHost = { resolveModelUrl: () => '' } // 未注入宿主时的默认空解析实现
 
 let host: TwinModelHost = NOT_CONFIGURED
 
 /**
- * 注入真实实现。
- * @param impl 应用壳侧的地址解析
+ * 注入应用壳提供的宿主实现。
+ * @param impl 宿主地址解析与导出实现
  */
 export function configureTwinModelHost(impl: TwinModelHost): void {
   host = impl
 }
 
-/** 复位到默认桩，供测试与组件展示隔离。 */
+/** 将宿主实现复位为默认未配置状态。 */
 export function resetTwinModelHost(): void {
   host = NOT_CONFIGURED
 }
 
-/** 宿主提供的模型、信息牌与标签合成导出。 */
+/** 获取宿主提供的场景合成导出函数。 */
 export function sceneExporter(): TwinModelHost['exportScene'] {
   return host.exportScene
 }
 
-/** 自托管解码器地址由应用壳提供，独立宿主缺省使用根路径。 */
+/** 获取 Draco 解码器目录路径，未配置时使用根路径。 */
 export function resolveDracoDecoderPath(): string {
   return host.dracoDecoderPath ?? '/draco/'
 }
 
 /**
- * 解析模型地址；空引用与解析失败都返回空串。
- * @param assetRef `TwinModelRef.asset`，空串表示还没挑模型
- * @param variant 压缩档；不给按原件
+ * 解析模型下载地址，空引用或解析失败时返回空串。
+ * @param assetRef 素材引用标识
+ * @param variant 模型压缩档位
  */
 export function resolveTwinModelUrl(
   assetRef: string,
@@ -70,9 +69,9 @@ export function resolveTwinModelUrl(
 }
 
 /**
- * 解析模型特效包地址；空引用、空特效 id 或宿主未注入都返回空串。
- * @param assetRef `TwinModelRef.asset`
- * @param effectId `TwinModelEffect.effectId`
+ * 解析模型特效包地址，缺少参数或宿主未提供能力时返回空串。
+ * @param assetRef 素材引用标识
+ * @param effectId 模型特效标识
  */
 export function resolveTwinModelEffectUrl(
   assetRef: string,
@@ -86,8 +85,8 @@ export function resolveTwinModelEffectUrl(
 }
 
 /**
- * 解析已发布特效插件包内文件的取回地址。
- * @param pluginId 插件 UUID
+ * 解析已发布特效插件包内文件的访问地址。
+ * @param pluginId 插件标识
  * @param version 插件版本号
  * @param relPath 包内相对路径
  */

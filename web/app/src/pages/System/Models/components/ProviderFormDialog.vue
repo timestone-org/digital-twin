@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 模型供应商的创建、编辑与连接测试表单。 */
+/** @fileoverview 模型供应商的创建、编辑与连接测试表单弹窗。 */
 import { computed, ref, watch } from 'vue'
 import type {
   DtSelectOption,
@@ -44,7 +44,7 @@ import { useProviderProbe } from '../scripts/useProviderProbe'
 const props = defineProps<{
   modelValue: boolean
   provider: LlmProvider | null
-  /** 后端下发的形态清单；空着说明目录还没拉到 */
+  /** 可选的供应商类型清单。 */
   kinds: readonly LlmProviderKind[]
   defaultModelKind?: LlmModelKind | undefined
 }>()
@@ -54,7 +54,7 @@ const emit = defineEmits<{
   saved: [message: string, providerId: string]
 }>()
 
-const EXTRA_BODY_EXAMPLE = '例如 {"enable_thinking": true}'
+const EXTRA_BODY_EXAMPLE = '例如 {"enable_thinking": true}' // 额外请求体输入占位示例
 
 const form = ref<ProviderForm>(emptyForm())
 const busy = ref(false)
@@ -136,23 +136,33 @@ const hasDialects = computed(
   () => (kind.value?.rerank_dialects.length ?? 0) > 0,
 )
 
-/** 换类型清掉上一类专属的格子，名称与备注是各类共有的，留着。 */
+/**
+ * 切换供应商类型并重置类型专属字段。
+ * @param code 供应商类型编码
+ */
 function pickKind(code: string): void {
   const { name, notes } = form.value
   form.value = { ...newForm(code), name, notes }
 }
 
+/**
+ * 创建指定类型的初始表单草稿。
+ * @param code 供应商类型编码
+ */
 function newForm(code: string): ProviderForm {
   const draft = emptyForm(code)
   if (props.defaultModelKind) draft.models = [emptyRow(props.defaultModelKind)]
   return draft
 }
 
+/**
+ * 将预设端点地址填入表单。
+ * @param baseUrl 预设端点地址
+ */
 function applyPreset(baseUrl: string): void {
   form.value.baseUrl = baseUrl
 }
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   () => form.value,
   () => props.modelValue,
@@ -167,7 +177,6 @@ watch(
       ? formOf(props.provider)
       : newForm(props.kinds[0]?.code ?? DEFAULT_KIND)
   },
-  // 组件在「已经是打开态」时挂载，只监听变化的 watch 一次都不会跑
   { immediate: true },
 )
 
@@ -176,18 +185,32 @@ const unregistered = computed(() => {
   return (probe.value?.model_names ?? []).filter((name) => !known.has(name))
 })
 
+/** 新增一条空白模型登记行。 */
 function addRow(): void {
   form.value.models.push(emptyRow())
 }
 
+/**
+ * 按建议模型名新增登记行。
+ * @param name 模型名称
+ */
 function addSuggested(name: string): void {
   form.value.models.push(suggestedRow(name))
 }
 
+/**
+ * 移除指定索引的模型登记行。
+ * @param index 行索引
+ */
 function removeRow(index: number): void {
   form.value.models.splice(index, 1)
 }
 
+/**
+ * 修改指定模型登记行的模型种类并清理不适用字段。
+ * @param index 行索引
+ * @param kind 目标模型种类
+ */
 function setKind(index: number, kind: string): void {
   const row = form.value.models[index]
   if (row === undefined || !isModelKind(kind)) return
@@ -196,6 +219,7 @@ function setKind(index: number, kind: string): void {
   else row.dimensions = ''
 }
 
+/** 校验并提交供应商创建或更新请求。 */
 async function onSubmit(): Promise<void> {
   if (busy.value) return
   const rejected = validateForm(form.value, kind.value, isEdit.value)
@@ -458,7 +482,6 @@ async function onSubmit(): Promise<void> {
         保存后将立即影响使用该供应商的 {{ provider?.assigned_purposes.length }}
         个用途
       </DtTag>
-      <!-- 保存键在页脚、表单之外；多输入框的表单没有提交键时浏览器不做回车提交 -->
       <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true" />
     </form>
 
@@ -491,7 +514,6 @@ async function onSubmit(): Promise<void> {
   align-items: center;
 }
 
-/* 自报的模型名做成可点的小片，与标签同一套底色，按下去就登记 */
 .model-chip {
   padding: 0.125rem 0.5rem;
   border: 1px solid var(--border-default);

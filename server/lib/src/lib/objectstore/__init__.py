@@ -1,4 +1,4 @@
-"""对象存储访问。每次调用带超时，见 docs/agents/runtime-resilience.md §3.1。"""
+"""导出对象存储访问接口；超时约定见 docs/agents/runtime-resilience.md §3.1。"""
 
 from lib.objectstore.base import (
     ObjectChanged,

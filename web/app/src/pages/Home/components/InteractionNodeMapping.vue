@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 确认旧联动涉及的规则，并为每个旧节点选择包内组件。 */
+
 import { computed, ref, watch } from 'vue'
 import { DtPagination, DtNotice, DtSelect } from '@dt/ui'
 import type { ImportInteractionReview } from '@/features/dashboard/importInteractions'
@@ -10,7 +11,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ choose: [reference: string, key: string] }>()
 
-const PAGE_SIZE = 8
+const PAGE_SIZE = 8 // 每页显示的联动节点数
 const page = ref(1)
 const visibleReferences = computed(() => {
   const start = (page.value - 1) * PAGE_SIZE

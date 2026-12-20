@@ -15,6 +15,7 @@ from knowledge_server.apps.knowledge.services.sources import PlatformSource
     ids=["html", "malformed-json", "empty"],
 )
 async def test_invalid_success_body_has_a_named_failure(body: bytes) -> None:
+    """验证无效成功响应体抛出明确失败。Args: body。"""
     async with httpx.AsyncClient(
         base_url="http://platform-test",
         transport=httpx.MockTransport(
@@ -45,6 +46,7 @@ async def test_invalid_success_body_has_a_named_failure(body: bytes) -> None:
     ],
 )
 async def test_invalid_envelope_cannot_be_empty_success(body: object) -> None:
+    """验证无效响应信封不会被视为空成功结果。Args: body。"""
     async with httpx.AsyncClient(
         base_url="http://platform-test",
         transport=httpx.MockTransport(
@@ -81,6 +83,7 @@ async def test_invalid_envelope_cannot_be_empty_success(body: object) -> None:
 async def test_invalid_row_identity_has_a_named_failure(
     row: dict[str, object], id_field: str
 ) -> None:
+    """验证无效行标识会触发不可重试失败。Args: row, id_field。"""
     async with httpx.AsyncClient(
         base_url="http://platform-test",
         transport=httpx.MockTransport(
@@ -99,6 +102,7 @@ async def test_invalid_row_identity_has_a_named_failure(
 
 @pytest.mark.parametrize("identity", [0, 12, "零号记录"])
 async def test_valid_scalar_identity_is_preserved(identity: str | int) -> None:
+    """验证合法标量行标识会被原样保留。Args: identity。"""
     async with httpx.AsyncClient(
         base_url="http://platform-test",
         transport=httpx.MockTransport(
@@ -113,10 +117,12 @@ async def test_valid_scalar_identity_is_preserved(identity: str | int) -> None:
 
 
 async def test_overlapping_users_keep_their_own_identity() -> None:
+    """验证并发调用时不同调用者身份相互隔离。"""
     first_entered, second_entered = asyncio.Event(), asyncio.Event()
     seen: dict[str, dict[str, str]] = {}
 
     async def respond(request: httpx.Request) -> httpx.Response:
+        """返回与请求身份对应的模拟响应。Args: request。"""
         signature = request.headers["x-auth-sig"]
         if signature == "caller-a":
             first_entered.set()
@@ -151,9 +157,11 @@ async def test_overlapping_users_keep_their_own_identity() -> None:
 
 
 async def test_full_page_cursor_never_repeats_a_page() -> None:
+    """验证满页游标分页不会重复请求同一页。"""
     requested: list[int] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
+        """按页码返回模拟分页数据。Args: request。"""
         page = int(request.url.params["page"])
         requested.append(page)
         count = 50 if page < 3 else 1

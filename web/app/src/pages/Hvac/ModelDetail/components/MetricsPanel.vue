@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 评估页签的整块内容：出处条、评估卡、折外总览、按组合与逐条。
- *
- * ⚠ 训练中继续显示上一次的评估——半份/空数据比旧数据危险（AC_MODEL_DESIGN §6）。
- * 组合过滤是全页唯一的一个，由父页面持有，这里只转发。
- */
+/** @fileoverview 模型评估页签内容区，展示工作流评估结果、历史折外总览、组合评估与预测明细。 */
 import { computed, ref, watch } from 'vue'
 import type { AcModel, ModelPrediction } from '@dt/contracts'
 import { DtCard, DtNotice } from '@dt/ui'

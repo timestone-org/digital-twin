@@ -1,4 +1,4 @@
-"""调用者身份载体。只出结构，不认识任何具体权限码。"""
+"""定义请求调用者身份载体及其权限判定能力。"""
 
 import uuid
 from dataclasses import dataclass, field
@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class CallerContext:
-    """一次请求背后的主体：人或服务。"""
+    """表示单次请求背后的调用主体及其权限集合。"""
 
     user_id: uuid.UUID
     username: str
@@ -15,14 +15,14 @@ class CallerContext:
     is_service: bool = False
 
     def has_all(self, codes: frozenset[str]) -> bool:
-        """是否持有全部给定权限码。
+        """判断当前主体是否拥有给定权限码的全部。
 
         Args: codes。
         """
         return codes <= self.permissions
 
     def has_any(self, codes: frozenset[str]) -> bool:
-        """是否持有其中任意一个权限码。空集合视为不满足。
+        """判断当前主体是否拥有给定权限码中的任意一项。
 
         Args: codes。
         """

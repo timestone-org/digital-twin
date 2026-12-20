@@ -1,4 +1,4 @@
-"""自定义类型定义的数据访问。"""
+"""提供自定义类型定义的数据访问能力。"""
 
 import uuid
 
@@ -8,24 +8,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import CrudBase
 from opcua_server.apps.instance.models import TypeDefinition
 
-SORTABLE = {
+SORTABLE = {  # 可排序字段
     "browse_name": TypeDefinition.browse_name,
     "kind": TypeDefinition.kind,
     "created_at": TypeDefinition.created_at,
 }
-DEFAULT_ORDER = (TypeDefinition.browse_name.asc(),)
+DEFAULT_ORDER = (TypeDefinition.browse_name.asc(),)  # 默认排序规则
 
 
 class TypeDefinitionCrud(CrudBase[TypeDefinition]):
-    """`opcua_types` 的数据访问。"""
+    """提供类型定义记录的读写与查询接口。"""
 
     def __init__(self) -> None:
+        """初始化类型定义数据访问对象。"""
         super().__init__(TypeDefinition)
 
     async def get_by_identifier(
         self, session: AsyncSession, *, instance_id: uuid.UUID, identifier: str
     ) -> TypeDefinition | None:
-        """按实例内的标识取类型。
+        """按实例与标识查询类型定义。
 
         Args: session, instance_id, identifier。
         """
@@ -40,10 +41,7 @@ class TypeDefinitionCrud(CrudBase[TypeDefinition]):
     async def list_of_instance(
         self, session: AsyncSession, instance_id: uuid.UUID
     ) -> list[TypeDefinition]:
-        """取某实例的全部类型。
-
-        ⚠ 类型必须先于节点建出来：节点引用类型，反过来建会拿不到父类型。
-        故这里按创建顺序返回，调用方按序注册。
+        """列出指定实例的全部类型定义。
 
         Args: session, instance_id。
         """
@@ -58,7 +56,7 @@ class TypeDefinitionCrud(CrudBase[TypeDefinition]):
     def build_query(
         *, instance_id: uuid.UUID, kind: str | None
     ) -> Select[tuple[TypeDefinition]]:
-        """按实例与类型种类构造列表查询。
+        """按实例与种类构造类型定义列表查询条件。
 
         Args: instance_id, kind。
         """

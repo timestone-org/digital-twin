@@ -1,8 +1,4 @@
-/**
- * @fileoverview 标注（辅助框 / 辅助线 / 文字）实例的归一化。
- * 三档 kind 闭合，认不出就丢；描边随不随舞台缩放是显式开关。
- * 口径见 docs/MODULE_TWIN_2D_DESIGN.md §4.7 与 §7.10（#71–#74 的逐值缺省）。
- */
+/** @fileoverview 2D 孪生图画布标注条目的归一化处理。 */
 import {
   TWIN_2D_MARK_ALIGN_H,
   TWIN_2D_MARK_ALIGN_V,
@@ -26,28 +22,23 @@ import {
 import type { Twin2dMarkKind } from './kinds'
 import type { Twin2dMark } from './types'
 
-/** 辅助框缺省宽 */
-const DEFAULT_MARK_WIDTH = 120
-/** 辅助框缺省高 */
-const DEFAULT_MARK_HEIGHT = 80
-/** 描边缺省线宽 */
-const DEFAULT_STROKE_WIDTH = 2
-/** 缺省不透明 */
-const DEFAULT_OPACITY = 1
+const DEFAULT_MARK_WIDTH = 120 // 标注默认宽度
+const DEFAULT_MARK_HEIGHT = 80 // 标注默认高度
+const DEFAULT_STROKE_WIDTH = 2 // 标注默认描边宽度
+const DEFAULT_OPACITY = 1 // 标注默认不透明度
 
-/** 闭合的三档 kind，认不出返回 null（调用方按「丢弃该条」处理）。 */
+/**
+ * 解析受支持的标注类型，无效时返回 null。
+ * @param value 原始标注类型
+ */
 function markKindOf(value: unknown): Twin2dMarkKind | null {
   const found = TWIN_2D_MARK_KINDS.find((kind) => kind === value)
   return found === undefined ? null : found
 }
 
 /**
- * 归一化一条标注；id 缺失或 kind 不在三档内时返回 null。
- * `stroke` / `fill` 允许空串——空 = 由渲染层回退（描边落到 `--accent-primary`、
- * 填充落到 `none`），在这里补一个具体颜色等于把主题色写死进文档。
- * ⚠ `x2/y2` 的缺省是**起点自身**而不是 0：缺省 0 会让一条本该短短的辅助线
- * 横穿整张画布连到左上角原点，看起来像坐标算错了。
- * @param raw 原始标注
+ * 归一化单条标注配置，缺少标识或类型无效时返回 null。
+ * @param raw 原始标注配置
  */
 export function normalizeMark(raw: unknown): Twin2dMark | null {
   if (!isRecord(raw)) return null
@@ -73,18 +64,16 @@ export function normalizeMark(raw: unknown): Twin2dMark | null {
     labelAlignV: oneOf(raw.labelAlignV, TWIN_2D_MARK_ALIGN_V, 'top'),
     stroke: trimmedString(raw.stroke),
     fill: trimmedString(raw.fill),
-    // 负线宽在 SVG 里是非法属性、会被整条忽略，先在这里压回 0
     strokeWidth: Math.max(0, finiteOr(raw.strokeWidth, DEFAULT_STROKE_WIDTH)),
     strokeDash: boolOr(raw.strokeDash, false),
     opacity: clamp(finiteOr(raw.opacity, DEFAULT_OPACITY), 0, 1),
-    // 缺省沉到节点层之下，与运行态、编辑器两处同一份分层（§7.10 #74）
     zOrder: oneOf(raw.zOrder, TWIN_2D_MARK_Z_ORDERS, 'below'),
     nonScalingStroke: boolOr(raw.nonScalingStroke, false),
   }
 }
 
 /**
- * 归一化整份标注列表：丢弃脏条目，同 id 只留最先出现的一条。
+ * 归一化标注列表，丢弃无效项并按标识去重。
  * @param raw 原始标注数组
  */
 export function normalizeMarks(raw: unknown): Twin2dMark[] {

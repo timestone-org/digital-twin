@@ -1,9 +1,4 @@
-"""哪些大屏绑着某个点位 —— 采集配置面删点位前要问的那件事。
-
-⚠ 这条查询正是「配置面必须留在 platform」的理由（ADR-0001 理由一）：绑定表
-在这个库里。配置面跟着采集运行时走，就要为每次删除反向 RPC 回来问，形成双向
-依赖——分布式死锁与级联超时的标准配方。
-"""
+"""提供点位被大屏绑定引用情况的查询能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -21,7 +16,7 @@ from platform_server.apps.dashboard.models import (
 
 @dataclass(frozen=True)
 class BoundDashboard:
-    """一张绑着某个点位的大屏。"""
+    """表示绑定了指定点位的大屏及其引用统计。"""
 
     dashboard_id: uuid.UUID
     dashboard_name: str
@@ -31,16 +26,12 @@ class BoundDashboard:
 async def dashboards_binding(
     session: AsyncSession, node_keys: Sequence[str]
 ) -> dict[str, list[BoundDashboard]]:
-    """给一批 `node_key`，回每个被哪些大屏绑着。
+    """查询给定点位键各自被哪些大屏绑定及绑定数量。
 
-    顺序按 `(大屏名, 大屏 id)` 写死：同一次询问两次调用要给出同一份清单，
-    否则错误信息里的大屏顺序会来回跳。
     Args: session, node_keys。
     """
     if not node_keys:
         return {}
-    # ⚠ 只统计仍处于 opcua / archive 模式的绑定；切换为 static/computed/dataset
-    # 后即便残留历史 node_key 也不应阻止删点
     point_key = case(
         (DashboardBinding.source_kind == "opcua", DashboardBinding.node_key),
         (

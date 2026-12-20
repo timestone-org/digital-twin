@@ -1,4 +1,4 @@
-"""读取单机策略和已完成事件，按策略和采样时刻幂等保存两份预测。"""
+"""提供单机择模策略读取与配对预测观测持久化能力。"""
 
 import uuid
 from datetime import datetime, timedelta
@@ -18,14 +18,14 @@ from platform_server.apps.hvac.models import (
 from platform_server.apps.hvac.models.workflow_binding import AcWorkflowBinding
 from platform_server.apps.hvac.startups import OUTCOME_USABLE
 
-HISTORY_WINDOW = timedelta(days=90)
+HISTORY_WINDOW = timedelta(days=90)  # 历史观测配对窗口
 type Comparison = tuple[float, float, float]
 
 
 async def policy_for(
     session: AsyncSession, model_id: uuid.UUID
 ) -> AcSelectionPolicy | None:
-    """按正式预测配置查找策略。
+    """查询指定模型当前启用的择模策略。
 
     Args: session, model_id。
     """
@@ -38,7 +38,7 @@ async def policy_for(
 
 
 async def is_candidate(session: AsyncSession, model_id: uuid.UUID) -> bool:
-    """判断模型是否仍被择模策略引用。Args: session, model_id。"""
+    """判断指定模型是否仍被择模策略引用。Args: session, model_id。"""
     policy = AcSelectionPolicy
     return bool(
         await session.scalar(
@@ -59,7 +59,7 @@ async def is_candidate(session: AsyncSession, model_id: uuid.UUID) -> bool:
 async def candidates_match(
     session: AsyncSession, policy: AcSelectionPolicy
 ) -> bool:
-    """核对同房间、组合、工件时间和冻结版本。
+    """核验择模策略关联候选模型与冻结版本是否一致。
 
     Args: session, policy。
     """
@@ -99,7 +99,7 @@ async def candidates_match(
 
 
 def _excluded_event() -> Exists:
-    """当前事件是否在房间排除清单中。"""
+    """构造判断事件是否位于房间排除清单中的条件。"""
     return (
         select(AcStartupExclusion.id)
         .where(
@@ -113,7 +113,7 @@ def _excluded_event() -> Exists:
 async def completed_pairs(
     session: AsyncSession, policy: AcSelectionPolicy, at: datetime
 ) -> list[Comparison]:
-    """按当前可用标签筛取预测前已完成且未排除的配对观测。
+    """筛选预测前已完成且未排除的配对观测记录。
 
     Args: session, policy, at。
     """
@@ -164,7 +164,7 @@ async def completed_pairs(
 def qualifies(
     policy: AcSelectionPolicy, temperature: float | None, humidity: float | None
 ) -> bool:
-    """温度达标且湿度低于下限至少两个百分点。
+    """判断温湿度读数是否满足择模观测准入条件。
 
     Args: policy, temperature, humidity。
     """
@@ -183,7 +183,7 @@ async def record(
     captured: datetime,
     values: tuple[float, float],
 ) -> None:
-    """同一真实采样只保留首次预测。
+    """保存指定采样时刻的首次候选模型预测观测。
 
     Args: session, policy, sample, captured, values。
     """

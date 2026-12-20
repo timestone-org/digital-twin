@@ -16,6 +16,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_unrelated_integrity_error_is_not_a_code_conflict(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证非编码冲突的完整性错误不会被误判为编码冲突。
+
+    Args: app_client, db_session。
+    """
     _, versions = await seed_versions(app_client, db_session)
     await db_session.execute(
         text(

@@ -1,11 +1,5 @@
 /**
- * @fileoverview 取数 provider 的**类型**面，实现全部归 `@dt/datasources`。
- * ⚠ 类型定在 L0、provider 由应用壳注入，这正是 `@dt/runtime` 不许依赖
- * `@dt/datasources` 的原因（依赖表见 docs/agents/project-structure-typescript.md §2）。
- * ⚠ `PointSample` 是**按 `state` 判别的联合**而不是「必填三件套 + 可选 state」：
- * publisher 的 error 档条目根本不带 `value` / `timestampMs` / `quality`
- * （platform-server `apps/collect/services/point_frames.py`），做成可选字段的话，
- * 取不到的点位会带着 `undefined` 值流进渲染层，而那与「现场报了空值」长得一样。
+ * @fileoverview 数据源读取与订阅 provider 的类型契约，定义点位读数、历史查询及批量序列读取接口。
  */
 import type {
   BindingDetail,
@@ -14,51 +8,45 @@ import type {
   HistoryTimeRange,
 } from './binding'
 
-/** 协议无关的三档质量位，驱动负责把协议状态码映射进来。 */
+// 协议无关的点位质量等级
 export const POINT_QUALITIES = ['good', 'uncertain', 'bad'] as const
+/** 点位质量等级。 */
 export type PointQuality = (typeof POINT_QUALITIES)[number]
 
-/**
- * 点位读数的状态，与 publisher 推送条目一致。
- * `ok` 有当前快照，`stale` 有最后读数，`error` 取不到。
- * ⚠ 采样时刻不用于判断陈旧：在线的订阅点位可能长期保持稳定。
- */
+// 点位读数状态（正常、陈旧或错误）
 export const POINT_STATES = ['ok', 'stale', 'error'] as const
+/** 点位读数状态。 */
 export type PointState = (typeof POINT_STATES)[number]
 
-/**
- * 取到了值的一次读数。
- * ⚠ `timestampMs` 是**采样时刻**，不许用当前墙钟顶替——顶替之后，界面上
- * 「更新于」这一列会对每个点位都显示「刚刚」，而它正是判断现场还动不动的
- * 唯一依据（runtime-resilience §9）。
- */
+/** 包含有效值或最后读数的点位采样。 */
 export interface PointReadingSample {
   state: 'ok' | 'stale'
-  /** ⚠ `0` / `false` / `''` 都是合法读数，不许当成「还没有值」。 */
+  /** 点位读数值。 */
   value: unknown
-  /** 采样时刻，UTC 毫秒。 */
+  /** 采样时刻（UTC 毫秒）。 */
   timestampMs: number
   quality: PointQuality
   /** 最后读数被标为陈旧的原因。 */
   errorMessage?: string
 }
 
-/** 取不到，且说得出为什么。 */
+/** 读取失败的点位采样。 */
 export interface PointErrorSample {
   state: 'error'
   errorMessage: string
 }
 
-/** 一个点位的一次读数。 */
+/** 一个点位的一次读数采样。 */
 export type PointSample = PointReadingSample | PointErrorSample
 
-/**
- * 退订。
- * ⚠ 必须在卸载时调用：大屏一开就是几天，漏掉一次就持续累积一份订阅。
- */
+/** 取消订阅函数。 */
 export type Unsubscribe = () => void
 
-/** 每收到一个新值调用一次。 */
+/**
+ * 收到新点位采样时的回调。
+ * @param nodeKey 点位标识
+ * @param sample 点位采样结果
+ */
 export type PointValueListener = (nodeKey: string, sample: PointSample) => void
 
 /** 一次历史取数。 */
@@ -70,82 +58,61 @@ export interface HistoryQuery {
 
 /** 历史取数的结果。 */
 export interface HistoryResult {
-  /** 按时刻升序。 */
+  /** 按时刻升序排列的历史点。 */
   points: HistoryPoint[]
-  /** 触顶：窗内还有更多点，只返回了 `limit` 条。 */
+  /** 窗内数据是否因上限被截断。 */
   isTruncated: boolean
-  /** 数据来自降级路径（缓存、上一次成功的结果）。陈旧必须标注为陈旧。 */
+  /** 数据是否来自陈旧或降级路径。 */
   isStale: boolean
 }
 
-/**
- * 一种取数方式的实现面。
- * ⚠ 取不到就说取不到：`readHistory` 失败必须 reject，
- * 绝不返回空 `points` 冒充「这段时间没数据」（DASHBOARD_DESIGN §4.3）。
- */
+/** 数据源适配器接口。 */
 export interface DataSourceProvider {
-  /** 认哪种来源，与 `BindingPayload.sourceKind` 同一套取值。 */
+  /** 适用的绑定来源类型。 */
   readonly kind: BindingSourceKind
   /**
    * 订阅一批点位的实时值。
-   * @param nodeKeys 要订阅的点位身份
-   * @param onValue 每个新值的回调
+   * @param nodeKeys 要订阅的点位标识列表
+   * @param onValue 新值回调
    */
   subscribe(
     nodeKeys: readonly string[],
     onValue: PointValueListener,
   ): Unsubscribe
   /**
-   * 读一段历史序列。
+   * 读取指定点位的历史序列。
    * @param query 点位与时间范围
    */
   readHistory(query: HistoryQuery): Promise<HistoryResult>
 }
 
-/**
- * 一条时序槽要取的那段序列。
- * ⚠ `detail` 是绑定上的取数说明**原文**：判别它是哪一支、拆成哪个端点的参数，
- * 是取数适配器的事。发起取数的那一层只按清单的时序声明挑槽，对来源种类无感知
- * （docs/DASHBOARD_CHART_MODULES_DESIGN.md §4.3 D5）。
- */
+/** 单条时序槽的读取请求。 */
 export interface SeriesRequest {
-  /** 槽键，回填时按它对号入座。 */
+  /** 槽位键。 */
   fieldKey: string
-  /** 取数说明原文。 */
+  /** 绑定取数说明。 */
   detail: BindingDetail
 }
 
-/**
- * 一条序列的取数结论。
- * ⚠ 没有「空序列冒充取不到」这一档：取不到一律落 `error`，`ok` 带一个长度为 0
- * 的 `points` 才是「取到了，窗内确实没数据」——两者在屏上要长得不一样。
- */
+/** 单条时序槽的读取结果。 */
 export type SeriesOutcome =
   | {
       state: 'ok'
-      /** 按时刻升序。 */
+      /** 按时刻升序排列的历史点。 */
       points: readonly HistoryPoint[]
-      /** 触顶：窗内还有更多点，只取回了上限那一批。 */
+      /** 窗内数据是否因上限被截断。 */
       isTruncated: boolean
-      /**
-       * 触顶砍掉的是哪一头，文案据此写。
-       * ⚠ 两个读侧砍的方向相反：点位逐条读是正序取前 N 条、砍掉晚的那一头，
-       * 台账序列留的是最新那一批、砍掉早的那一头。写一句通用的「数据被截断」
-       * 会让人按错的方向去读那条曲线，而曲线本身完全合法。
-       */
+      /** 发生截断时被丢弃的一侧。 */
       truncatedSide?: 'early' | 'late'
-      /** 值来自降级路径。陈旧必须标注为陈旧。 */
+      /** 数据是否来自陈旧或降级路径。 */
       isStale: boolean
     }
   | { state: 'error'; message: string }
 
 /**
- * 一次读一批序列，回表的键是 `SeriesRequest.fieldKey`。
- * ⚠ 收一批不是收一条：同表同窗的多列必须并成一次请求。一块绑了同一张台账 6 列
- * 的模块逐条取数会发 6 次完全一样的请求，配合刷新节拍就是每分钟几十次串行往返；
- * 而两个读侧端点本来就一次收得下几十条。
- * @param requests 这一轮要取的全部序列
- * @param signal 作废在飞的这一次
+ * 批量读取多条序列，返回值以 `SeriesRequest.fieldKey` 为键。
+ * @param requests 本轮待读取的序列请求列表
+ * @param signal 用于中止本次请求的信号
  */
 export type SeriesReader = (
   requests: readonly SeriesRequest[],

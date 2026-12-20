@@ -57,32 +57,33 @@ from platform_server.apps.modeling.operators.supervised_report import (
     train_class_counts,
 )
 
-MAX_TRAIN_ROWS = 100_000
-MAX_FEATURES = 256
-MAX_TRAIN_CELLS = 100_000 * 128
-MAX_CLASSES = 100
-MIN_CLASSES = 2
-MAX_KERNEL_ROWS = 5000
-MAX_MLP_ROWS = 50_000
+MAX_TRAIN_ROWS = 100_000  # 通用训练最大行数
+MAX_FEATURES = 256  # 最大特征列数
+MAX_TRAIN_CELLS = 100_000 * 128  # 训练矩阵最大元素数
+MAX_CLASSES = 100  # 分类最大类别数
+MIN_CLASSES = 2  # 分类最小类别数
+MAX_KERNEL_ROWS = 5000  # 核模型最大训练行数
+MAX_MLP_ROWS = 50_000  # 感知机最大训练行数
 
 
 class SupervisedModel(OperatorBase):
-    """监督模型的统一二进制生命周期。"""
+    """定义通用监督模型的训练、预测与产物生命周期。"""
 
-    INPUTS = (
+    INPUTS = (  # 输入端口定义
         PortSpec(name="train", contract=CONTRACT_FRAME, label="训练集"),
         PortSpec(name="test", contract=CONTRACT_FRAME, label="测试集"),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口定义
         PortSpec(name="model", contract=CONTRACT_MODEL, label="模型"),
         PortSpec(name="scored", contract=CONTRACT_FRAME, label="测试打分"),
     )
-    CATEGORY = "model"
-    ICON = "network"
-    REQUIRES_FIT = True
-    SERVING_CHANNEL = "binary"
+    CATEGORY = "model"  # 算子分类
+    ICON = "network"  # 算子图标
+    REQUIRES_FIT = True  # 标记算子需要拟合
+    SERVING_CHANNEL = "binary"  # 推理产物通道
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化监督模型算子状态。Args: config。"""
         super().__init__(config)
         self._keys: tuple[str, ...] = ()
         self._classes: tuple[float, ...] = ()
@@ -91,6 +92,7 @@ class SupervisedModel(OperatorBase):
 
     @property
     def _settings(self) -> RegressionModelConfig | ClassificationModelConfig:
+        """返回经校验的监督模型配置。"""
         if isinstance(
             self.config, (RegressionModelConfig, ClassificationModelConfig)
         ):
@@ -99,6 +101,7 @@ class SupervisedModel(OperatorBase):
 
     @property
     def _is_classification(self) -> bool:
+        """指示当前算子是否为分类任务。"""
         return self.MODEL_TASK == "classification"
 
     def run(self, inputs: dict[str, object]) -> dict[str, object]:
@@ -127,6 +130,7 @@ class SupervisedModel(OperatorBase):
         }
 
     def _fit(self, train: Frame, target: list[float]) -> None:
+        """基于训练集与目标值拟合模型。Args: train, target。"""
         config = self._settings
         if isinstance(config, ClassificationModelConfig):
             self._classes = tuple(sorted(set(target)))
@@ -163,6 +167,10 @@ class SupervisedModel(OperatorBase):
     def _scored(
         self, train: Frame, test: Frame, target: str, predicted: list[float]
     ) -> Frame:
+        """构造包含预测结果与可选概率的打分帧。
+
+        Args: train, test, target, predicted。
+        """
         result = scored_frame(
             test,
             target,
@@ -198,6 +206,7 @@ class SupervisedModel(OperatorBase):
         )
 
     def report(self) -> tuple[ReportBlock, ...]:
+        """生成监督模型的训练与评估报告块。"""
         return () if self._seen is None else supervised_blocks(self._seen)
 
     def _run_details(
@@ -207,6 +216,10 @@ class SupervisedModel(OperatorBase):
         truth: list[float],
         predicted: list[float],
     ) -> SupervisedRun:
+        """汇总本次训练与评估的报告数据。
+
+        Args: train, train_truth, truth, predicted。
+        """
         config = self._settings
         names = (
             CLASSIFICATION_LABELS
@@ -242,9 +255,11 @@ class SupervisedModel(OperatorBase):
         )
 
     def trained_estimator(self) -> object | None:
+        """返回已拟合的底层估计器对象。"""
         return None if self._estimator is None else self._estimator.estimator
 
     def dump_fitted(self) -> dict[str, Any] | None:
+        """导出需冻结的特征列序与类别映射。"""
         return {
             "feature_keys": list(self._keys),
             "classes": list(self._classes),
@@ -293,6 +308,7 @@ class SupervisedModel(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
+        """声明测试打分端口的输出列清单。Args: config, inputs。"""
         del config, inputs
         keys = (
             (SCORED_TRUE, SCORED_PRED, SCORED_PROBA)
@@ -304,25 +320,31 @@ class SupervisedModel(OperatorBase):
 
 @register_operator
 class RegressionModel(SupervisedModel):
-    CODE = "regression_model"
-    NAME = "通用回归模型"
-    DESCRIPTION = "18种回归；最多10万行、256特征，核模型最多5000行"
-    MODEL_TASK = "regression"
-    CONFIG_MODEL = RegressionModelConfig
+    """提供通用回归训练与预测能力。"""
+
+    CODE = "regression_model"  # 算子标识
+    NAME = "通用回归模型"  # 算子名称
+    DESCRIPTION = "18种回归；最多10万行、256特征，核模型最多5000行"  # 算子描述
+    MODEL_TASK = "regression"  # 任务类型
+    CONFIG_MODEL = RegressionModelConfig  # 配置模型
 
 
 @register_operator
 class ClassificationModel(SupervisedModel):
-    CODE = "classification_model"
-    NAME = "通用分类模型"
+    """提供通用二分类与多分类训练及预测能力。"""
+
+    CODE = "classification_model"  # 算子标识
+    NAME = "通用分类模型"  # 算子名称
+    # 算子描述
     DESCRIPTION = (
         "19种常用二分类与多分类，保留真实数值类别；仅真实二分类概率供ROC使用"
     )
-    MODEL_TASK = "classification"
-    CONFIG_MODEL = ClassificationModelConfig
+    MODEL_TASK = "classification"  # 任务类型
+    CONFIG_MODEL = ClassificationModelConfig  # 配置模型
 
 
 def _target_values(frame: Frame, key: str) -> list[float]:
+    """提取并校验完整有限的目标列数值。Args: frame, key。"""
     values = numbers_of(frame, key)
     if any(value is None or not math.isfinite(value) for value in values):
         raise OperatorError(
@@ -332,6 +354,7 @@ def _target_values(frame: Frame, key: str) -> list[float]:
 
 
 def _finite_matrix(frame: Frame, keys: tuple[str, ...]) -> list[list[float]]:
+    """提取并校验全有限特征矩阵。Args: frame, keys。"""
     rows = matrix_of(frame, keys)
     if not all(math.isfinite(value) for row in rows for value in row):
         raise OperatorError("特征中存在非有限数值，请先清理后重训或预测")
@@ -343,6 +366,7 @@ def _check_budget(
     keys: tuple[str, ...],
     config: RegressionModelConfig | ClassificationModelConfig,
 ) -> None:
+    """校验训练样本与特征规模预算。Args: frame, keys, config。"""
     if not frame.rows or not keys:
         raise OperatorError("训练集需要至少一行和一个特征")
     limit = (
@@ -359,6 +383,7 @@ def _check_budget(
 
 
 def _validate_fitted(params: dict[str, Any]) -> None:
+    """校验冻结参数中的特征列序、类别映射与算法标识。Args: params。"""
     keys: object = params.get("feature_keys")
     classes: object = params.get("classes")
     if not isinstance(keys, list) or not keys:

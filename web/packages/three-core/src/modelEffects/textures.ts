@@ -1,9 +1,7 @@
-/**
- * @fileoverview 模型特效的程序化贴图工厂：拉丝金属、柔光晕斑、雾滴、方向箭头。
- * 无 DOM 2D 上下文时退回 1×1 DataTexture，保证无头单测环境不崩。
- */
+/** @fileoverview 模型特效程序化贴图生成工具，提供金属拉丝、光晕、雾气与方向箭头贴图。 */
 import * as THREE from 'three'
 
+/** 创建不可用绘制上下文时的兜底单像素贴图。 */
 function fallbackTexture(): THREE.DataTexture {
   const tex = new THREE.DataTexture(
     new Uint8Array([255, 255, 255, 255]),
@@ -15,6 +13,12 @@ function fallbackTexture(): THREE.DataTexture {
   return tex
 }
 
+/**
+ * 使用指定绘制函数生成画布贴图。
+ * @param width 贴图宽度
+ * @param height 贴图高度
+ * @param draw 画布绘制回调
+ */
 function makeCanvas(
   width: number,
   height: number,
@@ -32,12 +36,13 @@ function makeCanvas(
   return texture
 }
 
-/** 工业拉丝金属微纹理（用作 bumpMap / roughnessMap）。 */
+/** 生成用于金属表面表现的拉丝微纹理贴图。 */
 export function createBrushedMetalTexture(): THREE.Texture {
   const tex = makeCanvas(256, 256, (ctx) => {
     ctx.fillStyle = '#808080'
     ctx.fillRect(0, 0, 256, 256)
     let seed = 42
+    /** 基于固定种子生成伪随机数。 */
     const rand = (): number => {
       seed = (seed * 1664525 + 1013904223) % 4294967296
       return seed / 4294967296
@@ -59,7 +64,7 @@ export function createBrushedMetalTexture(): THREE.Texture {
   return tex
 }
 
-/** 中心高亮、边缘柔和衰减的径向光晕贴图。 */
+/** 生成中心高亮、边缘衰减的径向光晕贴图。 */
 export function createGlowSpriteTexture(): THREE.Texture {
   return makeCanvas(128, 128, (ctx) => {
     const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62)
@@ -72,7 +77,7 @@ export function createGlowSpriteTexture(): THREE.Texture {
   })
 }
 
-/** 雾气/柔云状粒子贴图。 */
+/** 生成用于雾气粒子的柔云贴图。 */
 export function createSoftMistTexture(): THREE.Texture {
   return makeCanvas(128, 128, (ctx) => {
     const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60)
@@ -84,7 +89,7 @@ export function createSoftMistTexture(): THREE.Texture {
   })
 }
 
-/** 三联高对比风向箭头贴图（`>>>`）。 */
+/** 生成三联方向箭头贴图。 */
 export function createChevronTexture(): THREE.Texture {
   return makeCanvas(256, 128, (ctx) => {
     ctx.clearRect(0, 0, 256, 128)

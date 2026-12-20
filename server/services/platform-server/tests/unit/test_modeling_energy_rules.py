@@ -1,4 +1,4 @@
-"""能源规则计算的精确口径、配置边界与模型封存契约。"""
+"""验证能源规则计算的精确口径、配置边界与模型封存契约。"""
 
 import pytest
 from pydantic import ValidationError
@@ -22,11 +22,13 @@ from platform_server.apps.modeling.operators.energy_rules import (
 def calculate(
     kind: str, row: dict[str, object], **options: object
 ) -> dict[str, object]:
+    """按指定规则类型与配置计算单行能源规则结果。Args: kind, row, options。"""
     config = EnergyRulesConfig.model_validate({"kind": kind, **options})
     return evaluate_energy_rule(config, row)
 
 
 def test_hvac_compliance_uses_inclusive_limits_and_named_reasons() -> None:
+    """验证暖通合规规则使用闭区间阈值并输出越限原因名。"""
     result = calculate("hvac_compliance", {"温度": 26, "湿度": 40})
     assert result["is_compliant"] is True
     assert result["violations"] == []
@@ -35,6 +37,7 @@ def test_hvac_compliance_uses_inclusive_limits_and_named_reasons() -> None:
 
 
 def test_fluctuation_keeps_signed_change_and_absolute_threshold() -> None:
+    """验证能效波动规则保留带符号变化率并按绝对值判定阈值。"""
     result = calculate(
         "efficiency_fluctuation", {"当前能效": "2.7", "基准能效": "3"}
     )
@@ -51,6 +54,7 @@ def test_fluctuation_keeps_signed_change_and_absolute_threshold() -> None:
 def test_aggregation_keeps_units_separate_and_sums_exact_coal_equivalents() -> (
     None
 ):
+    """验证能源汇总按单位分项统计并精确累加折标煤总量。"""
     result = calculate(
         "energy_aggregation",
         {"动力": "0.1", "照明": "0.2", "燃气": "1.5"},
@@ -83,12 +87,14 @@ def test_aggregation_keeps_units_separate_and_sums_exact_coal_equivalents() -> (
 
 
 def test_unit_consumption_is_decimal_calculation_without_training() -> None:
+    """验证单耗规则以确定性十进制计算结果且无需训练。"""
     result = calculate("unit_consumption", {"能耗": "0.3", "产量": "0.1"})
     assert result["unit_consumption"] == "3"
     assert result["calculation_method"] == "deterministic_rule"
 
 
 def test_benchmark_and_equipment_efficiency_preserve_business_meaning() -> None:
+    """验证能效对标与设备能效规则输出正确偏差、能效比与评级。"""
     compared = calculate(
         "efficiency_benchmark", {"实际单位能耗": "1.1", "对标单位能耗": "1"}
     )
@@ -102,6 +108,7 @@ def test_benchmark_and_equipment_efficiency_preserve_business_meaning() -> None:
 
 
 def test_supply_diagnosis_only_names_rules_supported_by_measurements() -> None:
+    """验证供能诊断仅输出有实测越限支撑的诊断编码。"""
     result = calculate(
         "supply_diagnosis", {"电压": 200, "频率": 51, "压力": 0.4, "流量": 125}
     )
@@ -116,6 +123,7 @@ def test_supply_diagnosis_only_names_rules_supported_by_measurements() -> None:
 
 
 def test_trace_exposes_paths_losses_and_internal_node_imbalance() -> None:
+    """验证能流追溯输出路径、损耗、平衡残差与内部节点不平衡量。"""
     result = calculate(
         "energy_trace",
         {"供入": 100, "生产": 60, "空调": 30},
@@ -151,6 +159,7 @@ def test_trace_exposes_paths_losses_and_internal_node_imbalance() -> None:
     "bad", [None, True, "bad", "NaN", "Infinity", float("inf"), 1e101]
 )
 def test_invalid_inputs_never_become_valid_rule_results(bad: object) -> None:
+    """验证非法数值输入触发算子错误而不返回有效结果。Args: bad。"""
     with pytest.raises(OperatorError):
         calculate("unit_consumption", {"能耗": bad, "产量": 10})
 
@@ -169,6 +178,7 @@ def test_invalid_inputs_never_become_valid_rule_results(bad: object) -> None:
 def test_undefined_or_negative_accounting_is_rejected(
     kind: str, row: dict[str, object]
 ) -> None:
+    """验证零分母、负数或缺失字段的核算输入被拒绝。Args: kind, row。"""
     with pytest.raises(OperatorError):
         calculate(kind, row)
 
@@ -207,11 +217,13 @@ def test_undefined_or_negative_accounting_is_rejected(
 def test_malformed_rule_configuration_fails_before_running(
     config: dict[str, object],
 ) -> None:
+    """验证非法规则配置在校验阶段即被拒绝。Args: config。"""
     with pytest.raises(ValidationError):
         EnergyRulesConfig.model_validate(config)
 
 
 def test_rule_model_needs_no_split_and_preserves_configuration() -> None:
+    """验证规则模型无需切分训练且序列化恢复后计算结果一致。"""
     operator, _ = registry.build("energy_rules", {"kind": "unit_consumption"})
     assert isinstance(operator, EnergyRules)
     frame = Frame(
@@ -238,6 +250,7 @@ def test_rule_model_needs_no_split_and_preserves_configuration() -> None:
 
 
 def test_custom_field_mapping_keeps_signature_order() -> None:
+    """验证自定义字段映射保留签名列顺序并可正确求值。"""
     config = EnergyRulesConfig(
         kind="unit_consumption",
         fields={"energy": "有功电量", "output": "合格产量"},
@@ -252,6 +265,7 @@ def test_custom_field_mapping_keeps_signature_order() -> None:
 
 
 def test_operator_refuses_empty_frames_and_broken_fitted_config() -> None:
+    """验证规则算子拒绝空帧及损坏或缺失的拟合配置。"""
     operator, _ = registry.build("energy_rules", {})
     with pytest.raises(OperatorError):
         operator.run({"frame": Frame(columns=(), rows=())})
@@ -314,11 +328,13 @@ def test_operator_refuses_empty_frames_and_broken_fitted_config() -> None:
 def test_rule_configuration_rejects_ambiguous_units_and_unbounded_graphs(
     config: dict[str, object],
 ) -> None:
+    """验证配置校验拒绝单位冲突、异常系数、重边与超规模拓扑图。Args: config。"""
     with pytest.raises(ValidationError):
         EnergyRulesConfig.model_validate(config)
 
 
 def test_normal_supply_and_every_efficiency_grade_are_observable() -> None:
+    """验证正常供能状态及各类能效等级均可正确判定。"""
     assert (
         calculate(
             "supply_diagnosis",
@@ -347,6 +363,7 @@ def test_normal_supply_and_every_efficiency_grade_are_observable() -> None:
 
 
 def test_defaults_define_all_meter_inputs_and_preserve_zero_readings() -> None:
+    """验证默认表计配置完整声明输入列并保留零读数计算结果。"""
     aggregate = EnergyRulesConfig(kind="energy_aggregation")
     assert required_columns(aggregate) == ("生产电量", "空调电量", "照明电量")
     assert (
@@ -365,6 +382,7 @@ def test_defaults_define_all_meter_inputs_and_preserve_zero_readings() -> None:
 
 
 def test_rounding_is_frozen_and_tiny_denominators_are_refused() -> None:
+    """验证小数舍入规则按配置生效并拒绝极小分母。"""
     assert (
         calculate(
             "unit_consumption",
@@ -386,6 +404,7 @@ def test_rounding_is_frozen_and_tiny_denominators_are_refused() -> None:
 
 
 def test_operator_refuses_missing_duplicate_and_misaligned_columns() -> None:
+    """验证规则算子声明静态输出列并拒绝缺列、重列与行宽不匹配输入。"""
     operator, _ = registry.build("energy_rules", {})
     assert isinstance(operator, EnergyRules)
     assert EnergyRules.describe_columns(
@@ -412,6 +431,7 @@ def test_operator_refuses_missing_duplicate_and_misaligned_columns() -> None:
 def test_trace_supports_merging_metered_flows_and_rejects_path_explosion() -> (
     None
 ):
+    """验证能流追溯支持多路汇流并拒绝组合路径爆炸拓扑。"""
     topology = [
         {"source": "电网", "target": "母线", "column": "购电"},
         {"source": "光伏", "target": "母线", "column": "发电"},
@@ -487,6 +507,10 @@ def test_trace_supports_merging_metered_flows_and_rejects_path_explosion() -> (
 def test_business_details_match_static_columns_and_keep_decimal_strings(
     kind: str, row: dict[str, float], key: str, expected: object
 ) -> None:
+    """验证明细表列名匹配静态声明且精确值保持字符串格式。
+
+    Args: kind, row, key, expected。
+    """
     operator, config = registry.build("energy_rules", {"kind": kind})
     source = Frame(
         columns=tuple(
@@ -509,6 +533,7 @@ def test_business_details_match_static_columns_and_keep_decimal_strings(
 def test_long_details_are_marked_without_truncating_deployed_calculation() -> (
     None
 ):
+    """验证超长明细字段在预览帧标记截断而不影响部署计算完整结果。"""
     meters = [
         {"category": f"类别{index}" + "类" * 40, "column": f"电量{index}"}
         for index in range(32)
@@ -539,6 +564,7 @@ def test_long_details_are_marked_without_truncating_deployed_calculation() -> (
 
 
 def test_numeric_text_and_frozen_coefficients_are_bounded() -> None:
+    """验证过长数字文本与越界拓扑效率系数会被拒绝。"""
     with pytest.raises(OperatorError, match="文本过长"):
         calculate("unit_consumption", {"能耗": "1" * 129, "产量": 1})
     with pytest.raises(ValidationError):
@@ -557,6 +583,7 @@ def test_numeric_text_and_frozen_coefficients_are_bounded() -> None:
 
 
 def test_trace_never_hides_opposite_node_errors_in_a_balanced_total() -> None:
+    """验证总量平衡但节点误差相互抵消时仍判定能流不平衡。"""
     result = calculate(
         "energy_trace",
         {"进线": 100, "中间": 90, "末端": 100},

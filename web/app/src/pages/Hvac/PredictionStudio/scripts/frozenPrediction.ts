@@ -1,8 +1,14 @@
 /** @fileoverview 从单次训练的冻结图核对房间、预测用途和训练参数。 */
 import type { ModelingGraph } from '@dt/contracts'
 
+/** 训练结果与目标房间或预测用途不兼容时抛出的异常。 */
 export class IncompatiblePrediction extends Error {}
 
+/**
+ * 从冻结训练图中校验房间归属、预测用途并提取适用机组组合。
+ * @param graph 训练对应的冻结图定义
+ * @param roomId 当前房间标识
+ */
 export function frozenPrediction(graph: ModelingGraph, roomId: string) {
   const sources = graph.nodes.filter(
     (node) =>
@@ -25,6 +31,10 @@ export function frozenPrediction(graph: ModelingGraph, roomId: string) {
   )
   return { startup, sets: scopeGroups(filter?.config ?? source.config) }
 }
+/**
+ * 从节点配置中提取适用的开机机组组合列表。
+ * @param config 节点配置对象
+ */
 function scopeGroups(config: Record<string, unknown>): string[][] {
   const group = config['running_set']
   if (

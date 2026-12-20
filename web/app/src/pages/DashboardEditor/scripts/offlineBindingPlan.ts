@@ -19,19 +19,23 @@ import type {
 
 export { listOfflineBindingSlots } from './offlineBindingSlots'
 
+/** 待应用到绑定槽的单条绑定变更。 */
 interface BindingChange {
   slot: OfflineBindingSlot
   target: BindingTarget
 }
 
+/** 校验通过后的绑定目标（点位或台账列）。 */
 type BindingTarget =
   | { kind: 'point'; point: OfflineBindingPoint }
   | { kind: 'dataset'; column: OfflineDatasetColumn }
 
+/** 单行目标匹配结果。 */
 type TargetMatch =
   | { target: BindingTarget; label: string }
   | { target: null; label: string; error: string }
 
+/** 生成离线绑定预览计划所需的索引上下文。 */
 interface PreviewContext {
   dashboard: DashboardPayload
   slots: ReadonlyMap<string, OfflineBindingSlot>
@@ -41,23 +45,41 @@ interface PreviewContext {
   duplicates: ReadonlySet<string>
 }
 
+/** 单行校验与变更规划结果。 */
 interface RowPlan {
   preview: OfflineBindingPreviewRow
   change?: BindingChange
 }
 
+/**
+ * 将两个字符串键组合为唯一的复合键。
+ * @param first 第一个键
+ * @param second 第二个键
+ */
 function pair(first: string, second: string): string {
   return JSON.stringify([first, second])
 }
 
+/**
+ * 判断绑定行是否填写了点位目标字段。
+ * @param row 离线绑定行
+ */
 export function hasPointTarget(row: OfflineBindingRow): boolean {
   return row.targetSourceCode !== '' || row.targetPointCode !== ''
 }
 
+/**
+ * 判断绑定行是否填写了台账列目标字段。
+ * @param row 离线绑定行
+ */
 export function hasDatasetTarget(row: OfflineBindingRow): boolean {
   return Boolean(row.targetDatasetCode || row.targetColumnKey)
 }
 
+/**
+ * 找出在输入行中重复出现的绑定槽复合键集合。
+ * @param rows 待检查的离线绑定行列表
+ */
 function duplicateSlots(rows: readonly OfflineBindingRow[]): Set<string> {
   const seen = new Set<string>()
   const duplicates = new Set<string>()
@@ -69,7 +91,14 @@ function duplicateSlots(rows: readonly OfflineBindingRow[]): Set<string> {
   return duplicates
 }
 
-/** 只合并能通过全部校验的行，保留目标大屏的节点与其他绑定。 */
+/**
+ * 校验离线绑定表并生成预览与合并后的节点列表；仅当全部通过时应用变更。
+ * @param dashboard 当前大屏数据
+ * @param slots 可编辑的绑定槽列表
+ * @param pointCatalog 采集点位目录
+ * @param rows 导入的离线绑定行
+ * @param datasetColumns 台账列目录
+ */
 export function planOfflineBindings(
   dashboard: DashboardPayload,
   slots: readonly OfflineBindingSlot[],
@@ -112,14 +141,27 @@ export function planOfflineBindings(
   return { rows: previews, nodes, errorCount, changeCount: changes.length }
 }
 
+/**
+ * 生成采集点位的展示标签。
+ * @param point 采集点位目录项
+ */
 function pointLabel(point: OfflineBindingPoint): string {
   return `${point.sourceCode} / ${point.pointCode} · ${point.name}`
 }
 
+/**
+ * 生成台账列的展示标签。
+ * @param column 台账列目录项
+ */
 function columnLabel(column: OfflineDatasetColumn): string {
   return `${column.tableCode} / ${column.columnKey} · ${column.name}`
 }
 
+/**
+ * 获取绑定槽当前绑定来源的展示标签。
+ * @param context 预览索引上下文
+ * @param slot 绑定槽定义
+ */
 function currentSourceLabel(
   context: PreviewContext,
   slot: OfflineBindingSlot | undefined,
@@ -134,6 +176,11 @@ function currentSourceLabel(
   return point === undefined ? slot.currentNodeKey : pointLabel(point)
 }
 
+/**
+ * 在点位目录中匹配绑定行指定的目标点位。
+ * @param context 预览索引上下文
+ * @param row 离线绑定行
+ */
 function matchPoint(
   context: PreviewContext,
   row: OfflineBindingRow,
@@ -148,6 +195,11 @@ function matchPoint(
     : { target: { kind: 'point', point }, label: pointLabel(point) }
 }
 
+/**
+ * 在台账列目录中匹配绑定行指定的目标列。
+ * @param context 预览索引上下文
+ * @param row 离线绑定行
+ */
 function matchColumn(
   context: PreviewContext,
   row: OfflineBindingRow,
@@ -163,6 +215,11 @@ function matchColumn(
     : { target: { kind: 'dataset', column }, label: columnLabel(column) }
 }
 
+/**
+ * 匹配绑定行指定的目标来源，拒绝同时填写点位与台账列。
+ * @param context 预览索引上下文
+ * @param row 离线绑定行
+ */
 function matchTarget(
   context: PreviewContext,
   row: OfflineBindingRow,
@@ -176,6 +233,13 @@ function matchTarget(
   }
 }
 
+/**
+ * 构造初始状态为错误的预览行数据。
+ * @param context 预览索引上下文
+ * @param row 离线绑定行
+ * @param slot 对应绑定槽定义
+ * @param after 目标来源展示标签
+ */
 function previewRow(
   context: PreviewContext,
   row: OfflineBindingRow,
@@ -193,6 +257,11 @@ function previewRow(
   }
 }
 
+/**
+ * 校验单条绑定行并产出对应的预览行与可选变更。
+ * @param context 预览索引上下文
+ * @param row 离线绑定行
+ */
 function planRow(context: PreviewContext, row: OfflineBindingRow): RowPlan {
   const key = pair(row.nodeId, row.fieldKey)
   const slot = context.slots.get(key)
@@ -228,6 +297,12 @@ function planRow(context: PreviewContext, row: OfflineBindingRow): RowPlan {
   }
 }
 
+/**
+ * 校验绑定行所属大屏标识、版本及重复性。
+ * @param context 预览索引上下文
+ * @param row 离线绑定行
+ * @param key 绑定槽复合键
+ */
 function validateRow(
   context: PreviewContext,
   row: OfflineBindingRow,
@@ -241,12 +316,22 @@ function validateRow(
   return null
 }
 
+/**
+ * 判断新目标来源是否与绑定槽当前配置相同。
+ * @param slot 绑定槽定义
+ * @param target 目标来源
+ */
 function sameTarget(slot: OfflineBindingSlot, target: BindingTarget): boolean {
   return target.kind === 'point'
     ? slot.currentNodeKey === target.point.nodeKey
     : slot.currentDatasetKey === target.column.datasetKey
 }
 
+/**
+ * 校验目标来源类型是否满足绑定槽要求。
+ * @param slot 绑定槽定义
+ * @param target 目标来源
+ */
 function validateTarget(
   slot: OfflineBindingSlot,
   target: BindingTarget,
@@ -255,17 +340,26 @@ function validateTarget(
   return slot.sourceKind === 'archive' ? '历史序列槽需要启用归档的点位' : null
 }
 
+/**
+ * 校验点位是否可用于当前绑定槽，特别是历史序列槽的归档与类型要求。
+ * @param slot 绑定槽定义
+ * @param point 目标点位
+ */
 function validatePoint(
   slot: OfflineBindingSlot,
   point: OfflineBindingPoint,
 ): string | null {
   if (slot.sourceKind !== 'archive') return null
   if (!point.archiveEnabled) return '目标点位未启用归档'
-  // 历史分桶读取的是数值列，文本归档写在另一列。
   if (point.dataType === 'string') return '文本点位无法提供数值历史序列'
   return null
 }
 
+/**
+ * 在绑定槽与目标来源数据类型不一致时生成核对提示。
+ * @param slot 绑定槽定义
+ * @param target 目标来源
+ */
 function typeAdvisory(slot: OfflineBindingSlot, target: BindingTarget): string {
   const type =
     target.kind === 'point' ? target.point.dataType : target.column.dataType
@@ -279,6 +373,11 @@ function typeAdvisory(slot: OfflineBindingSlot, target: BindingTarget): string {
     : `请核对绑定槽类型 ${slot.dataType} 与${target.kind === 'point' ? '点位' : '台账列'}类型 ${type}`
 }
 
+/**
+ * 生成新增或替换绑定时的变更说明文案。
+ * @param slot 绑定槽定义
+ * @param target 目标来源
+ */
 function changeMessage(
   slot: OfflineBindingSlot,
   target: BindingTarget,
@@ -288,6 +387,11 @@ function changeMessage(
   return target.kind === 'point' ? '替换点位' : '替换台账列'
 }
 
+/**
+ * 将所有通过校验的绑定变更批量合并到节点列表中。
+ * @param nodes 原始节点列表
+ * @param changes 待应用的绑定变更列表
+ */
 function applyChanges(
   nodes: DashboardNodePayload[],
   changes: readonly BindingChange[],
@@ -304,6 +408,11 @@ function applyChanges(
   })
 }
 
+/**
+ * 返回合并了指定绑定变更后的新节点副本。
+ * @param node 原始节点
+ * @param changes 作用于该节点的绑定变更列表
+ */
 function withBindings(
   node: DashboardNodePayload,
   changes: readonly BindingChange[],
@@ -327,6 +436,12 @@ function withBindings(
   return { ...node, bindings: [...bindings.values()] }
 }
 
+/**
+ * 生成指向指定实时或归档点位的绑定记录。
+ * @param binding 原始绑定记录
+ * @param isArchive 是否为历史归档绑定
+ * @param nodeKey 目标点位标识
+ */
 function withPoint(
   binding: BindingPayload,
   isArchive: boolean,
@@ -351,6 +466,11 @@ function withPoint(
   }
 }
 
+/**
+ * 生成指向指定台账列的绑定记录。
+ * @param binding 原始绑定记录
+ * @param datasetKey 目标台账列标识
+ */
 function withDataset(
   binding: BindingPayload,
   datasetKey: string,

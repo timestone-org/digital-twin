@@ -1,4 +1,4 @@
-"""实际客户端回执按既有调用 id 结算；不调用模型或执行工具。"""
+"""按既有调用标识结算客户端工具回执，不触发模型或工具执行。"""
 
 import hashlib
 import json
@@ -18,7 +18,7 @@ from lib.errors import ValidationFailed
 
 
 class StoredCall(BaseModel):
-    """旧批次输入的明确形状；不从客户端接受调用名或入参。"""
+    """旧版批次工具调用记录的结构定义。"""
 
     model_config = ConfigDict(extra="forbid")
     call_id: str = Field(min_length=1)
@@ -31,7 +31,7 @@ async def record(
     chat_session_id: uuid.UUID,
     results: Sequence[ClientToolResult],
 ) -> list[str]:
-    """匹配全部回执后原子结算并记消息；同值重试不重复。
+    """校验并记录客户端工具回执；同值重复提交保持幂等。
 
     Args: session, chat_session_id, results。
     """
@@ -62,7 +62,7 @@ async def record(
 
 
 def expand_legacy(steps: Sequence[ChatStep]) -> list[ChatStep]:
-    """旧版批次一步拆为逐调用步骤，保留原首行与其消息关系。
+    """将旧版批次步骤展开为逐调用步骤。
 
     Args: steps。
     """
@@ -104,7 +104,7 @@ def expand_legacy(steps: Sequence[ChatStep]) -> list[ChatStep]:
 def match_results(
     steps: Sequence[ChatStep], results: Sequence[ClientToolResult]
 ) -> list[tuple[ChatStep, ClientToolResult]]:
-    """先完整验证再返回需结算项；未知或冲突不能改任何一步。
+    """校验回执并返回待结算的步骤与回执配对。
 
     Args: steps, results。
     """
@@ -139,7 +139,7 @@ def match_results(
 
 
 def settle(matched: Sequence[tuple[ChatStep, ClientToolResult]]) -> None:
-    """仅记录客户端报告的实际结果；未收到回执的项不推断执行状态。
+    """按客户端回执更新步骤状态与输出。
 
     Args: matched。
     """
@@ -151,6 +151,10 @@ def settle(matched: Sequence[tuple[ChatStep, ClientToolResult]]) -> None:
 
 
 def _output(result: ClientToolResult) -> dict[str, str]:
+    """构造步骤输出摘要与回执指纹。
+
+    Args: result。
+    """
     return {
         "body": (
             vision.PLACEHOLDER
@@ -162,6 +166,10 @@ def _output(result: ClientToolResult) -> dict[str, str]:
 
 
 def _fingerprint(result: ClientToolResult) -> str:
+    """计算回执内容的摘要指纹。
+
+    Args: result。
+    """
     body = json.dumps(
         {"output": result.output, "error": result.error},
         ensure_ascii=False,
@@ -173,9 +181,12 @@ def _fingerprint(result: ClientToolResult) -> str:
 
 
 def _state(name: str, result: ClientToolResult) -> str:
+    """根据回执内容判定步骤终态。
+
+    Args: name, result。
+    """
     if result.error is not None:
         return "failed"
-    # ⚠ 外部 JSON 产出仅检查这一取消标记；字典的其余值保持不透明
     output: object = result.output
     if (
         name == "user.ask"

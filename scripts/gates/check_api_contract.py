@@ -29,20 +29,22 @@ type JsonObject = dict[str, object]
 
 # 对外面带服务段，内部面不带：`/api/v1/<service>/…` 与 `/internal/v1/…`
 PATH_PREFIX = re.compile(r"^/(?:api/v\d+/[a-z][a-z0-9-]*|internal/v\d+)(?=/|$)")
-SEGMENT = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
-PARAM = re.compile(r"^\{[a-z_][a-z0-9_]*\}$")
+SEGMENT = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")  # kebab-case 路径段
+PARAM = re.compile(r"^\{[a-z_][a-z0-9_]*\}$")  # URL 路径参数
+# 动作端点格式
 ACTION = re.compile(r"^(?P<resource>[^:]+):(?P<verb>[a-z][a-z0-9-]*)$")
-ERROR_CODE = re.compile(r"^[45]\d{4}$")
+ERROR_CODE = re.compile(r"^[45]\d{4}$")  # 五位错误码格式
 
 # 探针与文档端点不是资源，不受复数与形状约束
 EXEMPT_SEGMENTS = frozenset(
     {"health", "ready", "docs", "redoc", "openapi.json", "me"}
 )
-MAX_RESOURCE_DEPTH = 2
-MAX_PAGE_SIZE = 200
+MAX_RESOURCE_DEPTH = 2  # 最大资源嵌套层级
+MAX_PAGE_SIZE = 200  # 分页参数 size 的硬上限
 
 
 def _specs() -> list[Path]:
+    """收集各服务及功能目录中已存在的 OpenAPI 契约文件。"""
     return [
         service / "openapi.json"
         for service in service_artifact_dirs()
@@ -51,27 +53,32 @@ def _specs() -> list[Path]:
 
 
 def _load(path: Path) -> JsonObject:
+    """读取并解析 OpenAPI JSON 文件为对象映射。Args: path。"""
     return _as_object(json.loads(read(path)))
 
 
 def _as_object(value: object) -> JsonObject:
+    """将输入收敛为对象映射，非映射返回空字典。Args: value。"""
     if isinstance(value, dict):
         return cast("JsonObject", value)
     return {}
 
 
 def _as_array(value: object) -> list[object]:
+    """将输入收敛为列表，非列表返回空列表。Args: value。"""
     if isinstance(value, list):
         return cast("list[object]", value)
     return []
 
 
 def _paths(path: Path) -> dict[str, JsonObject]:
+    """读取契约文件中各路径对应的操作对象映射。Args: path。"""
     raw = _as_object(_load(path).get("paths"))
     return {url: _as_object(value) for url, value in raw.items()}
 
 
 def _resource_segments(url: str) -> list[str]:
+    """提取去除 API 前缀后的 URL 资源段列表。Args: url。"""
     body = PATH_PREFIX.sub("", url)
     return [part for part in body.split("/") if part]
 
@@ -86,7 +93,7 @@ def check_url_shape() -> list[Violation]:
 
 
 def _url_violations(path: Path, url: str) -> list[Violation]:
-    # MCP 使用单个 JSON-RPC 协议端点（ADR-0068）。
+    """校验单条路径前缀、嵌套层级与各路径段规范。Args: path, url。"""
     if url == "/api/v1/platform/mcp":
         return []
     if PATH_PREFIX.match(url) is None:
@@ -115,6 +122,7 @@ def _url_violations(path: Path, url: str) -> list[Violation]:
 def _segment_violations(
     path: Path, url: str, segments: list[str]
 ) -> list[Violation]:
+    """校验 URL 各路径段的命名格式与首段复数形式。Args: path, url, segments。"""
     found: list[Violation] = []
     for index, segment in enumerate(segments):
         if PARAM.match(segment) or segment in EXEMPT_SEGMENTS:
@@ -137,7 +145,7 @@ def _segment_violations(
 
 
 def check_action_endpoints_are_post() -> list[Violation]:
-    """动作端点一律 POST——GET 带副作用会被各级缓存和预取毁掉。"""
+    """检查所有动作端点是否仅允许 POST 方法。"""
     found: list[Violation] = []
     for path in _specs():
         for url, operations in sorted(_paths(path).items()):
@@ -156,6 +164,7 @@ def check_action_endpoints_are_post() -> list[Violation]:
 
 
 def _walk(node: object) -> list[JsonObject]:
+    """收集 JSON 结构中全部嵌套对象节点。Args: node。"""
     found: list[JsonObject] = []
     if isinstance(node, dict):
         current = cast("JsonObject", node)
@@ -169,7 +178,7 @@ def _walk(node: object) -> list[JsonObject]:
 
 
 def check_no_numeric_enum() -> list[Violation]:
-    """⚠ 数字枚举改一次顺序，就静默改变了全部已存数据的含义。"""
+    """检查契约中是否存在纯数字枚举定义。"""
     found: list[Violation] = []
     for path in _specs():
         for node in _walk(_load(path)):
@@ -193,6 +202,7 @@ def check_timestamps_are_rfc3339() -> list[Violation]:
 
 
 def _timestamp_props(path: Path, properties: JsonObject) -> list[Violation]:
+    """检查以 _at 结尾的属性是否声明 date-time 格式。Args: path, properties。"""
     found: list[Violation] = []
     for name, schema in properties.items():
         if not name.endswith("_at"):
@@ -210,7 +220,7 @@ def _timestamp_props(path: Path, properties: JsonObject) -> list[Violation]:
 
 
 def check_pagination_has_a_hard_limit() -> list[Violation]:
-    """⚠ 分页无上限时，一个 `size=1000000` 就是一次 OOM。"""
+    """检查所有分页 size 参数是否设置了硬上限。"""
     found: list[Violation] = []
     for path in _specs():
         for url, operations in sorted(_paths(path).items()):
@@ -222,6 +232,10 @@ def check_pagination_has_a_hard_limit() -> list[Violation]:
 def _size_limits(
     path: Path, url: str, method: str, operation: object
 ) -> list[Violation]:
+    """校验单个操作中分页 size 参数的最大值上限。
+
+    Args: path, url, method, operation。
+    """
     found: list[Violation] = []
     for raw in _as_array(_as_object(operation).get("parameters")):
         parameter = _as_object(raw)
@@ -245,6 +259,7 @@ def _size_limits(
 
 
 def _error_classes(path: Path) -> list[tuple[str, int | None, int | None]]:
+    """从错误定义文件提取包含错误码的类信息。Args: path。"""
     tree = parse(path)
     if tree is None:
         return []
@@ -261,6 +276,7 @@ def _error_classes(path: Path) -> list[tuple[str, int | None, int | None]]:
 
 
 def _class_constants(node: ast.ClassDef) -> dict[str, int | None]:
+    """提取类体内整数字面量常量映射。Args: node。"""
     values: dict[str, int | None] = {}
     for item in node.body:
         if not isinstance(item, ast.Assign) or not isinstance(
@@ -293,6 +309,10 @@ def _error_code(
     status: int | None,
     seen: dict[int, str],
 ) -> list[Violation]:
+    """校验单个错误码的格式、唯一性与状态码一致性。
+
+    Args: path, name, code, status, seen。
+    """
     if code is None:
         return []
     if not ERROR_CODE.match(str(code)):
@@ -319,7 +339,7 @@ def _error_code(
     return []
 
 
-CHECKS = (
+CHECKS = (  # 对外契约检查项集合
     check_url_shape,
     check_action_endpoints_are_post,
     check_no_numeric_enum,

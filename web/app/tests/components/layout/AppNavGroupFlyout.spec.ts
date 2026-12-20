@@ -1,7 +1,4 @@
-/**
- * @fileoverview 折叠态分组的触发键契约：组内路由 = DtButton 按压态，
- * 飞出面板的显隐与 aria-hidden 同源，当前子页标 aria-current="page"。
- */
+/** @fileoverview 折叠态导航分组触发器与飞出面板的交互及无障碍属性测试。 */
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
@@ -15,6 +12,7 @@ vi.mock('vue-router', () => ({
   },
 }))
 
+// 示例系统管理导航分组
 const SYSTEM: NavItem = {
   key: 'system',
   label: '系统管理',
@@ -24,11 +22,17 @@ const SYSTEM: NavItem = {
   ],
 }
 
+/**
+ * 挂载折叠态导航分组组件。
+ * @param currentPath 当前路由路径
+ */
 function render(currentPath: string) {
   return mount(AppNavGroupFlyout, { props: { item: SYSTEM, currentPath } })
 }
 
+/** 折叠态导航分组组件测试。 */
 describe('AppNavGroupFlyout', () => {
+  /** 验证路由位于组内或离开时触发键按压态随之切换。 */
   it('路由在组内时图标键是按压态，离开后弹起', async () => {
     const wrapper = render('/system/users')
     const trigger = wrapper.get('button[aria-label="系统管理"]')
@@ -40,6 +44,7 @@ describe('AppNavGroupFlyout', () => {
     expect(trigger.classes()).toContain('dt-btn--ghost')
   })
 
+  /** 验证指针悬停与移出时飞出面板显隐与无障碍属性同步变化。 */
   it('悬停飞出、移出收回，aria-hidden 与显隐同源', async () => {
     const wrapper = render('/')
     const flyout = wrapper.get('.nav-flyout')
@@ -54,14 +59,15 @@ describe('AppNavGroupFlyout', () => {
     expect(flyout.attributes('aria-hidden')).toBe('true')
   })
 
+  /** 验证当前子页链接标记当前页无障碍属性。 */
   it('当前子页的链接标 aria-current="page"，其余不落', () => {
     const wrapper = render('/system/users')
     const link = wrapper.get('a[href="/system/users"]')
     expect(link.attributes('aria-current')).toBe('page')
   })
 
+  /** 验证子项路径互为前缀时仅标记最长匹配的子项。 */
   it('子项目标互为前缀时只有一个标 aria-current', () => {
-    // ⚠ 与展开态同一口径：/knowledge 是 /knowledge/chat 的前缀，不能各按前缀判
     const wrapper = mount(AppNavGroupFlyout, {
       props: {
         item: {

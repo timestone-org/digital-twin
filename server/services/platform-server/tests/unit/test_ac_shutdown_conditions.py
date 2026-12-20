@@ -43,9 +43,9 @@ from platform_server.apps.modeling.services.workflow_inference import (
 )
 from unit.source_fakes import FakeAcSource
 
-AT = datetime(2026, 8, 6, 14, tzinfo=UTC)
-TARGET_AT = AT + timedelta(hours=1)
-HISTORICAL_ADVICE = ShutdownAnalysis(
+AT = datetime(2026, 8, 6, 14, tzinfo=UTC)  # 单测当前参考时刻
+TARGET_AT = AT + timedelta(hours=1)  # 单测计划停机时刻
+HISTORICAL_ADVICE = ShutdownAnalysis(  # 单测历史回退建议
     "recommended", 10, 12, 10, TARGET_AT - timedelta(minutes=10)
 )
 
@@ -58,6 +58,10 @@ def _unit(
     temperature: float | None = 24,
     humidity: float | None = 55,
 ) -> LiveUnitReadingOut:
+    """构造单台机组的实时读数测试对象。
+
+    Args: serial, age, is_running, temperature, humidity。
+    """
     return LiveUnitReadingOut(
         serial=serial,
         sampled_at=AT - timedelta(minutes=age),
@@ -75,6 +79,10 @@ def _unit(
 def _live(
     units: list[LiveUnitReadingOut], monkeypatch: pytest.MonkeyPatch
 ) -> LiveReadingsOut:
+    """构造实时读数快照并注入到被测模块。
+
+    Args: units, monkeypatch。
+    """
     live = LiveReadingsOut(as_of=AT, lookback_minutes=15, units=units)
     for module in (ac_workflow_shutdown, ac_shutdown_loss):
         monkeypatch.setattr(module, "fetch_live", AsyncMock(return_value=live))
@@ -83,6 +91,10 @@ def _live(
 
 @pytest.fixture
 def inference(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """提供注入好目标配置与回退建议的推理桩 fixture。
+
+    Args: monkeypatch。
+    """
     serials = ("K01", "K02")
     bands = {METRIC_WORKSHOP_TEMP: MetricBand(None, Decimal(26))}
     room = RoomConfiguration(
@@ -120,6 +132,10 @@ def inference(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 async def test_advice_uses_planned_stop_and_reads_the_stopped_peer(
     inference: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证提前关机建议使用计划停机时刻并读取已停同房机组读数。
+
+    Args: inference, monkeypatch。
+    """
     units = [_unit("K02", age=15, is_running=False), _unit("K01", age=15)]
     _live(units, monkeypatch)
     reader = AcSourceReader(source=FakeAcSource(), timezone="UTC")
@@ -172,6 +188,10 @@ async def test_unconfirmed_room_skips_workflows_and_history_fallback(
     inference: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证房间状态未确认时跳过工作流推理并回退历史建议。
+
+    Args: units, inference, monkeypatch。
+    """
     live = _live(units, monkeypatch)
     sessions, model_id = MagicMock(), uuid.uuid4()
     reader = AcSourceReader(source=FakeAcSource(), timezone="UTC")

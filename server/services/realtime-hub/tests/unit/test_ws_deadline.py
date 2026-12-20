@@ -14,29 +14,32 @@ from realtime_hub.container import Container
 
 from lib.testing import FrozenClock
 
-NOW = datetime(2026, 9, 7, 8, 0, tzinfo=UTC)
-OLD_EXPIRY = NOW + timedelta(seconds=120)
-NEW_EXPIRY = NOW + timedelta(seconds=600)
+NOW = datetime(2026, 9, 7, 8, 0, tzinfo=UTC)  # 基准测试时刻
+OLD_EXPIRY = NOW + timedelta(seconds=120)  # 初始到期时刻
+NEW_EXPIRY = NOW + timedelta(seconds=600)  # 续期后到期时刻
 
 
 class AdvancingDeadlineWaiter:
-    """把等待直接推进到截止点，但先让凭据更新获得一次调度。"""
+    """在未变更凭据时直接推进冻结时钟的等待器。"""
 
     def __init__(self, clock: FrozenClock) -> None:
+        """初始化等待器使用的冻结时钟。Args: clock。"""
         self._clock = clock
 
     async def __call__(self, changed: asyncio.Event, timeout_s: float) -> None:
+        """等待一次调度并在凭据未变更时推进时钟。Args: changed, timeout_s。"""
         await asyncio.sleep(0)
         if not changed.is_set():
             self._clock.advance(timeout_s)
 
 
 class RecordingSocket:
-    """可保持静默，也可在首次换票提醒后送入一帧 reauth。"""
+    """记录关闭时机并可选送入换票帧的假连接。"""
 
     def __init__(
         self, clock: FrozenClock, warning_sent: asyncio.Event, token: str | None
     ) -> None:
+        """初始化假连接。Args: clock, warning_sent, token。"""
         self._clock = clock
         self._warning_sent = warning_sent
         self._token = token
@@ -44,6 +47,7 @@ class RecordingSocket:
         self.closed: list[tuple[int, datetime]] = []
 
     async def receive(self) -> dict[str, object]:
+        """按需在提醒后投递一次换票消息。"""
         if self._token is not None and not self._delivered:
             await self._warning_sent.wait()
             self._delivered = True
@@ -55,19 +59,22 @@ class RecordingSocket:
         raise AssertionError("静默连接不会收到入站帧")
 
     async def close(self, code: int) -> None:
+        """记录关闭状态码与关闭时刻。Args: code。"""
         self.closed.append((code, self._clock()))
 
 
 class RefreshingSession:
-    """收到 reauth 后把连接期限推进到新令牌的期限。"""
+    """处理换票消息并更新连接过期时间的假会话。"""
 
     def __init__(self, expires_at: datetime | None) -> None:
+        """初始化换票后的目标过期时间。Args: expires_at。"""
         self._expires_at = expires_at
         self.reauth_count = 0
 
     async def dispatch(
         self, connection: Connection, message: dict[str, object]
     ) -> None:
+        """在收到换票动作时推进连接有效期。Args: connection, message。"""
         if message.get("action") != "reauth" or self._expires_at is None:
             return
         self.reauth_count += 1
@@ -78,17 +85,20 @@ class RefreshingSession:
 async def _run_deadline(
     *, refreshed_expires_at: datetime | None
 ) -> tuple[list[dict[str, object]], RecordingSocket, RefreshingSession]:
+    """运行期限测试并返回消息、连接与会话。Args: refreshed_expires_at。"""
     clock = FrozenClock(NOW)
     warning_sent = asyncio.Event()
     sent: list[dict[str, object]] = []
 
     async def send(message: dict[str, object]) -> None:
+        """记录下行控制消息并标记换票提醒已发出。Args: message。"""
         sent.append(message)
         if message.get("event") == "reauth_required":
             warning_sent.set()
 
     async def send_frame(_frame: str) -> None:
-        return None
+        """丢弃待发送的文本帧。Args: _frame。"""
+        return None  # noqa: RET501
 
     connection = Connection(
         id=uuid.uuid4(),
@@ -126,6 +136,7 @@ async def _run_deadline(
 
 
 async def test_silent_connection_gets_warning_then_expiry_close() -> None:
+    """验证静默连接会依次收到换票提醒和过期关闭。"""
     sent, socket, _session = await _run_deadline(refreshed_expires_at=None)
 
     assert sent == [{"type": "system", "event": "reauth_required"}]
@@ -133,6 +144,7 @@ async def test_silent_connection_gets_warning_then_expiry_close() -> None:
 
 
 async def test_reauth_reschedules_close_past_the_old_expiry() -> None:
+    """验证换票成功后过期关闭时间延后至新期限。"""
     sent, socket, session = await _run_deadline(refreshed_expires_at=NEW_EXPIRY)
 
     assert session.reauth_count == 1
@@ -141,16 +153,18 @@ async def test_reauth_reschedules_close_past_the_old_expiry() -> None:
 
 
 async def test_short_ttl_60s_waits_half_ttl_before_prompting_reauth() -> None:
-    """60 秒短有效期连接的首次换票提醒必须等待 30 秒，而不是建连即死循环。"""
+    """验证短有效期连接按半数时长等待后才发送换票提醒。"""
     clock = FrozenClock(NOW)
     prompt_times: list[datetime] = []
 
     async def send(message: dict[str, object]) -> None:
+        """记录换票提醒发送时刻。Args: message。"""
         if message.get("event") == "reauth_required":
             prompt_times.append(clock())
 
     async def send_frame(_frame: str) -> None:
-        return None
+        """丢弃待发送的文本帧。Args: _frame。"""
+        return None  # noqa: RET501
 
     expiry = NOW + timedelta(seconds=60)
     connection = Connection(

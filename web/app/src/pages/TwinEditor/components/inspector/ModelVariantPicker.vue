@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 挑用哪一档压缩产物：原件 / 高画质 / 中等 / 轻量。
- *
- * ⚠ 未就绪的档禁选并说明原因。选了一档不代表它已经压好，而**选中一个没压好的
- * 档，现场就是一块永远转圈的黑屏**——所以拦在选的这一步，而不是等到渲染时。
- * ⚠ 档位不写进 `asset:<uuid>` 引用串，是 `TwinModelRef` 上单独一个字段
- * （ADR-0022）：引用语法在三处各有一份实现，塞进去漏一处只表现为「取不到」。
- */
+/** @fileoverview 模型压缩精度版本选择器，用于切换原件与派生精度档位并提示版本状态。 */
 import { MODEL_VARIANTS } from '@dt/contracts'
 import type { ModelVariant } from '@dt/contracts'
 import { DtNotice, DtSelect, DtSpinner } from '@dt/ui'
@@ -19,7 +12,7 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import { formatSize } from '@/utils/filesize'
 
 const props = defineProps<{
-  /** 素材引用；空串 = 还没挑模型。 */
+  /** 模型素材引用，空串表示未选择模型。 */
   assetRef: string
   modelValue: ModelVariant
 }>()
@@ -31,14 +24,14 @@ const isLoading = ref(false)
 const error = ref('')
 const raced = useRacedFetch()
 
-/** 档名 → 那一行；原件不在其中，它不是派生件。 */
+/** 各派生精度档位映射表。 */
 const byName = computed<Map<string, AssetVariant>>(
   () => new Map((asset.value?.variants ?? []).map((one) => [one.variant, one])),
 )
 
 /**
- * 一档在下拉里显示成什么。
- * ⚠ 体积要摆出来：选档的人问的正是「小多少」，而那个数只有这里有。
+ * 生成指定精度档位的下拉展示文案。
+ * @param name 精度档位标识
  */
 function labelOf(name: ModelVariant): string {
   if (name === 'original') {
@@ -57,12 +50,11 @@ const options = computed<DtSelectOption[]>(() =>
   MODEL_VARIANTS.map((name) => ({
     value: name,
     label: labelOf(name),
-    // 原件永远可选（它是压缩失败时唯一的退路）；派生档只有 ready 才给选
     disabled: name !== 'original' && byName.value.get(name)?.status !== 'ready',
   })),
 )
 
-/** 当前选中的那一档还能不能用——存量配置可能指着一个后来失败了的档。 */
+/** 当前所选精度档位的不可用警告文案。 */
 const staleWarning = computed(() => {
   if (props.modelValue === 'original' || asset.value === null) return ''
   const row = byName.value.get(props.modelValue)
@@ -72,13 +64,15 @@ const staleWarning = computed(() => {
     : `所选精度版本压缩失败，将使用原始模型。原因：${row.error}`
 })
 
+/**
+ * 切换选中的模型精度档位。
+ * @param next 选中的精度档位标识
+ */
 function onPick(next: string): void {
   const found = MODEL_VARIANTS.find((name) => name === next)
   if (found !== undefined) emit('update:modelValue', found)
 }
 
-// 换模型就重取一次。⚠ 竞态防护走 useRacedFetch：快速连着换模型时，慢的那次
-// 后返回会把档位列表覆盖成上一个模型的，而没有任何一处报错
 watch(
   () => props.assetRef,
   async (ref) => {

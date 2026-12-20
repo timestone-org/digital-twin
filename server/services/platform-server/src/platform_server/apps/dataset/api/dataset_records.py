@@ -1,10 +1,4 @@
-"""记录面。读用 `dataset:view`，写单行用 `dataset:record:write`。
-
-⚠ 编辑与删除都带 `?ts=`：`ts` 是分区键，带上直接命中 chunk
-（docs/DATASET_DESIGN.md §6.1）。
-⚠ 记录列表走**游标分页**：`dataset_records` 是持续写入的时序集合，页码分页会
-静默重复与漏行（api-contract §5.1）。
-"""
+"""提供台账数据记录的分页查询、录入、更新与删除接口。"""
 
 import uuid
 from typing import Annotated
@@ -52,7 +46,7 @@ def list_filters(
     since: Annotated[str | None, Query()] = None,
     until: Annotated[str | None, Query()] = None,
 ) -> RecordFilters:
-    """把两个时间过滤参数收成一件。
+    """解析并构造记录查询的时间过滤条件。
 
     Args: since, until。
     """
@@ -74,7 +68,7 @@ async def list_records(
     filters: FiltersDep,
     _viewer: ViewDep,
 ) -> ApiResponse[CursorPage[RecordOut]]:
-    """按数据时间倒序翻页。**游标分页**，`after` 从上一页原样带回。
+    """按时间倒序游标分页查询台账数据记录。
 
     Args: table_id, session, page, filters, _viewer。
     """
@@ -98,7 +92,7 @@ async def create_record(
     response: Response,
     writer: WriteDep,
 ) -> ApiResponse[RecordWriteOut]:
-    """录入一行，公式列随之算出。
+    """录入一条台账数据记录。
 
     Args: table_id, payload, session, response, writer。
     """
@@ -123,7 +117,7 @@ async def update_record(
     locator: LocatorDep,
     writer: WriteDep,
 ) -> ApiResponse[RecordWriteOut]:
-    """改一行的原始值，可连带改数据时间。公式列随之重算。
+    """更新一条台账数据记录。
 
     Args: payload, session, locator, writer。
     """
@@ -141,9 +135,8 @@ async def update_record(
 async def delete_record(
     session: SessionDep, locator: LocatorDep, writer: WriteDep
 ) -> ApiResponse[RecordDeleteOut]:
-    """删一行。回执带上「有没有让别的行的公式结果过期」。
+    """删除一条台账数据记录并返回受影响结果。
 
-    ⚠ 不是 204：删除同样会让下游过期，而那件事只能由回执说出来。
     Args: session, locator, writer。
     """
     removed = await record_write.delete_record(session, writer, locator=locator)

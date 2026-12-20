@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 把浏览树中勾选的节点批量导入为点位；逐行确认点位编码，并统一
- * 设置数据类型兜底、采样间隔与记录历史默认。
- *
- * ⚠ 「归档死区」写的是点位的 `deadband`：归档准入按它判定（变化幅度不超过它
- * 就不落库），单点位可后续在「点位设置」里改。
- * ⚠ 编码由寻址串推、中文名按拼音推、撞名自动挂序号，但推出来的**只是建议**：
- * 有一行不合法就不许提交——后端一批是原子的，一条编码不合规是整批被拒。
- */
+/** @fileoverview 批量导入选中节点为采集点位的确认弹窗，支持逐行编辑编码与设置默认参数。 */
 import { computed, ref, watch } from 'vue'
 import type {
   CollectDataType,
@@ -36,7 +28,7 @@ const props = withDefaults(
   defineProps<{
     modelValue: boolean
     drafts: readonly ImportDraft[]
-    /** 库里已经用掉的编码，用来判重。 */
+    /** 已占用点位编码集合。 */
     takenCodes: ReadonlySet<string>
     loading?: boolean | undefined
   }>(),
@@ -48,25 +40,25 @@ const emit = defineEmits<{
   confirm: [items: CollectPointItemInput[]]
 }>()
 
+// 数据类型选项
 const DATA_TYPES: readonly DtSelectOption[] = [
   { value: 'float', label: '浮点数' },
   { value: 'int', label: '整数' },
   { value: 'bool', label: '布尔' },
   { value: 'string', label: '字符串' },
 ]
+// 采样周期输入范围
 const SAMPLING_RANGE: DtNumberRange = {
   min: COLLECT_MIN_INTERVAL_MS,
   step: 100,
 }
-const DEADBAND_RANGE: DtNumberRange = { min: 0, step: 0.1, precision: 3 }
-// 下限是 0 而不是 1：0 是「跟随全局策略」这一档的表达，提交时落成 null
-const RETENTION_RANGE: DtNumberRange = { min: 0, step: 1 }
+const DEADBAND_RANGE: DtNumberRange = { min: 0, step: 0.1, precision: 3 } // 归档死区输入范围
+const RETENTION_RANGE: DtNumberRange = { min: 0, step: 1 } // 保留期输入范围（0 表示全局策略）
 
 const isBusy = computed(() => props.loading === true)
 
-/** 本地可改的一份；改编码不该回写到浏览树上。 */
 const rows = ref<ImportDraft[]>([])
-const DRAFT_PAGE_SIZE = 50
+const DRAFT_PAGE_SIZE = 50 // 每页草稿行数
 const page = ref(1)
 const pageOffset = computed(() => (page.value - 1) * DRAFT_PAGE_SIZE)
 const visibleRows = computed(() =>
@@ -78,7 +70,6 @@ const archiveEnabled = ref(true)
 const deadband = ref(0)
 const retentionDays = ref(0)
 
-// ⚠ 填了一半误点遮罩就全没了；脏着时由 DtModal 拦下误关
 const { isDirty } = useFormDirty(
   [samplingIntervalMs, archiveEnabled, deadband, retentionDays, rows],
   () => props.modelValue,
@@ -99,7 +90,6 @@ watch(
   { immediate: true },
 )
 
-// 开着时草稿被换掉（部分批次失败后只留没进去的那些）：换行，统一默认照旧
 watch(
   () => props.drafts,
   (drafts) => {
@@ -115,17 +105,23 @@ const typeless = computed(
   () => rows.value.filter((row) => row.fieldType === null).length,
 )
 
+/**
+ * 更新当前页指定行的点位编码。
+ * @param index 当前页内行索引
+ * @param code 新点位编码
+ */
 function setCode(index: number, code: string): void {
   const row = rows.value[pageOffset.value + index]
   if (row !== undefined) row.code = code
 }
 
+/** 跳转至首个存在编码问题的草稿页。 */
 function showFirstProblem(): void {
   const index = rows.value.findIndex((row) => problems.value.has(row.address))
   if (index >= 0) page.value = Math.floor(index / DRAFT_PAGE_SIZE) + 1
 }
 
-/** 提交前再判一次：编码有毛病就不发，后端一批原子，一条不合规是整批被拒。 */
+/** 校验通过后提交本批导入点位数据。 */
 function confirm(): void {
   if (isBusy.value || count.value === 0 || problems.value.size > 0) return
   emit(
@@ -184,7 +180,6 @@ function confirm(): void {
         </DtField>
       </div>
 
-      <!-- 记录历史默认（统一应用到本批全部节点；单点位可后续在表格里改） -->
       <label
         class="flex items-center justify-between rounded-md border border-border-subtle bg-surface-sunken/40 px-3 py-2.5"
       >

@@ -2,7 +2,13 @@
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { manifestBindingRows, type BindingRowInput } from './bindingReport'
 
-/** 无法证明绑定仍指向原实体时，先解除受影响的绑定再删除。 */
+/**
+ * 校验删除配置项后已有绑定是否仍指向原实体，不安全时抛出错误。
+ * @param manifest 模块清单定义
+ * @param node 目标画布节点数据
+ * @param next 删除后的候选配置
+ * @param index 待删除的数组项下标
+ */
 export function assertConfigRemovalSafe(
   manifest: ModuleManifest | undefined,
   node: DashboardNodePayload,
@@ -41,6 +47,10 @@ export function assertConfigRemovalSafe(
     )
 }
 
+/**
+ * 统计各绑定槽位对应的行数。
+ * @param rows 绑定行列表
+ */
 function countsOf(rows: readonly BindingRowInput[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const row of rows)

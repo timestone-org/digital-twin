@@ -1,8 +1,4 @@
-"""会话、消息与步骤的数据访问。只读写，不提交。
-
-⚠ 本模块里 `session` 一律指数据库会话，聊天会话写全 `chat_session`：本服务的
-通用语言里「会话」指的是后者，两个词撞在一处时读代码的人会看反。
-"""
+"""提供会话、消息与步骤的数据访问能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -13,15 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_assistant.apps.chat.models import ChatMessage, ChatSession, ChatStep
 from lib.db import CrudBase
 
-# ⚠ 末位必须是唯一列：只按 `updated_at` 排的话，同一毫秒更新的两行在两次翻页
-# 之间可以换位置，于是分页会静默重复某一行、同时漏掉另一行
+# 默认会话列表排序（末位为唯一键）
 DEFAULT_ORDER = (ChatSession.updated_at.desc(), ChatSession.id.asc())
 
 
 class SessionCrud(CrudBase[ChatSession]):
-    """`chat_sessions` 与它下挂的消息、步骤的数据访问。"""
+    """提供会话及其关联消息、步骤的数据访问接口。"""
 
     def __init__(self) -> None:
+        """初始化会话数据访问对象。"""
         super().__init__(ChatSession)
 
     @staticmethod
@@ -31,10 +27,8 @@ class SessionCrud(CrudBase[ChatSession]):
         surface_kind: str | None,
         is_archived: bool | None,
     ) -> Select[tuple[ChatSession]]:
-        """按归属与两个过滤条件构造列表查询。
+        """按归属与过滤条件构造会话列表查询。
 
-        `owner_id` 为 None 表示不限归属。眼下没有调用方会给 None——
-        「谁看得见谁的」这条判定在 service 层的 `visible_owner` 一处。
         Args: owner_id, surface_kind, is_archived。
         """
         statement = select(ChatSession)
@@ -51,7 +45,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def lock_session(
         self, session: AsyncSession, chat_session_id: uuid.UUID
     ) -> None:
-        """同会话回执和消息序号的分配串行化；不跨外部 IO 持锁。
+        """锁定指定会话记录。
 
         Args: session, chat_session_id。
         """
@@ -64,10 +58,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def touch_session(
         self, session: AsyncSession, chat_session_id: uuid.UUID
     ) -> None:
-        """有了新的一轮：把会话顶到列表最前，版本号不动。
-
-        ⚠ 不动 `row_version`：它守的是标题、归档与模型的并发改写，跟着每一轮涨的
-        话，前端手里那份版本号下一次改会话必然撞 409。
+        """更新指定会话的活跃时间戳。
 
         Args: session, chat_session_id。
         """
@@ -80,7 +71,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def messages_of(
         self, session: AsyncSession, chat_session_id: uuid.UUID
     ) -> list[ChatMessage]:
-        """一次对话的全部消息，按会话内序号升序。
+        """按序号升序读取会话的全部消息。
 
         Args: session, chat_session_id。
         """
@@ -94,7 +85,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def steps_of(
         self, session: AsyncSession, message_ids: Sequence[uuid.UUID]
     ) -> dict[uuid.UUID, list[ChatStep]]:
-        """按消息批量取步骤，避免详情页 N+1。
+        """按消息批量读取关联步骤并按消息分组。
 
         Args: session, message_ids。
         """

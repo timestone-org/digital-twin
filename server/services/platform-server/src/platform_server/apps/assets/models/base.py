@@ -1,4 +1,4 @@
-"""本模块全部表的声明基类，绑定 `platform` schema（ADR-0003 写独占）。"""
+"""提供素材模块数据表的声明基类（见 ADR-0003）。"""
 
 from lib.db import make_declarative_base
 from platform_server.settings import DB_SCHEMA

@@ -1,10 +1,11 @@
-/** @fileoverview 参数分组、图标摘要和各模块读权限。 */
+/** @fileoverview 运行参数分组定义与对应权限集合。 */
 import {
   PERMISSION_CODES as codes,
   type RuntimeParamSection,
 } from '@dt/contracts'
 import { AI_ENABLED } from './app'
 
+/** 运行参数分组的展示信息与访问权限描述。 */
 export interface RuntimeGroup {
   section: RuntimeParamSection
   label: string

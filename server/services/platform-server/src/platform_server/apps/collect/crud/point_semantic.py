@@ -1,4 +1,4 @@
-"""点位语义索引的 SQL 读写；所有外部值经绑定参数传递。"""
+"""点位语义索引的数据读写与检索查询。"""
 
 import hashlib
 import re
@@ -17,14 +17,13 @@ from lib.utils.ids import uuid7
 from platform_server.apps.collect.errors import PointSearchTimedOut
 from platform_server.apps.collect.models import CollectPointEmbeddingState
 
-BATCH_SIZE = 32
-CANDIDATE_LIMIT = 40
-MAX_NATIVE_VECTOR_DIMENSIONS = 16000
-MAX_QUERY_TOKENS = 8
-_TOKEN_SPLIT = re.compile(r"[\s,，、;；/|]+")
+BATCH_SIZE = 32  # 待嵌入点位批处理大小
+CANDIDATE_LIMIT = 40  # 单路召回候选上限
+MAX_NATIVE_VECTOR_DIMENSIONS = 16000  # 原生向量检索最大维度
+MAX_QUERY_TOKENS = 8  # 查询分词数量上限
+_TOKEN_SPLIT = re.compile(r"[\s,，、;；/|]+")  # 查询分词分隔正则
 
-# ⚠ 协议的人话标签逐个列：除 Modbus 外一律写成 OPC UA 会让 HTTP 点位被
-# 「OPC UA」搜出来。content_hash 取 md5(content)，两处拼法不会各走各的
+# 点位语义索引公共目录查询
 _CATALOG = """
 WITH labelled AS (
  SELECT p.id, p.source_id, p.code, p.name, p.description, p.unit,
@@ -42,7 +41,7 @@ WITH labelled AS (
 )
 """
 
-_PENDING = text(
+_PENDING = text(  # 待生成或待重试的点位查询
     "".join(
         (
             _CATALOG,
@@ -61,8 +60,7 @@ ORDER BY e.updated_at NULLS FIRST, c.id LIMIT :limit
     )
 )
 
-# ⚠ 切换空间后，旧批次不能覆盖新签名，失败也不能清除同内容的有效向量。
-_SAVE = text(
+_SAVE = text(  # 写入点位向量的更新语句
     "".join(
         (
             _CATALOG,
@@ -85,8 +83,7 @@ WHERE (platform.collect_point_embeddings.model_signature
     )
 )
 
-# ⚠ 词法通道必须支持多词空格分词：提示词引导模型传「设备 编号 测量量」，
-# 而中文点位名通常连续无空格，仅做整串 strpos 会让多词关键词召回归零。
+# 词法匹配子查询模板
 _LEXICAL_MATCH_SQL = """
 lexical_hits AS (
  SELECT id, lower(code) = :query_lower AS is_exact,
@@ -119,8 +116,7 @@ lexical_hits AS (
 )
 """
 
-# 未启用语义检索时只访问业务表，保留与混合召回相同的词法排名。
-_KEYWORD_SEARCH = text(
+_KEYWORD_SEARCH = text(  # 仅词法通道的点位检索查询
     "".join(
         (
             _CATALOG,
@@ -147,7 +143,7 @@ FROM ranked ORDER BY rank LIMIT :limit
     )
 )
 
-_SEARCH_SQL = "".join(
+_SEARCH_SQL = "".join(  # 词法与语义混合检索查询模板
     (
         _CATALOG,
         """
@@ -190,14 +186,17 @@ ORDER BY is_exact DESC, r.score DESC, c.id LIMIT :limit
     )
 )
 
+# 数组点积混合检索查询
 _SEARCH = text(_SEARCH_SQL.format(similarity="""
 (SELECT sum(a * b) FROM unnest(embedding,
  CAST(:probe AS double precision[])) AS values(a,b))
 """))
+# 原生向量混合检索查询
 _VECTOR_SEARCH = text(_SEARCH_SQL.format(similarity="""
 -(CAST(embedding AS vector) <#>
  CAST(CAST(:probe AS double precision[]) AS vector))
 """))
+# 临时启用向量扩展搜索路径查询
 _VECTOR_PATH = text("""
 WITH previous AS MATERIALIZED (
  SELECT current_setting('search_path') AS path
@@ -210,9 +209,10 @@ CROSS JOIN previous
 WHERE extension.extname = 'vector'
 AND has_schema_privilege(namespace.oid, 'USAGE')
 """)
+# 恢复会话搜索路径语句
 _RESTORE_PATH = text("SELECT set_config('search_path', :path, true)")
 
-_PENDING_COUNT = text(
+_PENDING_COUNT = text(  # 待建向量点位计数查询
     "".join(
         (
             _CATALOG,
@@ -228,7 +228,7 @@ AND (e.point_id IS NULL OR e.content_hash <> c.content_hash OR
     )
 )
 
-_INDEX_STATS = text(
+_INDEX_STATS = text(  # 点位向量索引状态统计查询
     "".join(
         (
             _CATALOG,
@@ -264,6 +264,7 @@ FROM catalog c LEFT JOIN platform.collect_point_embeddings e
     )
 )
 
+# 现存占比最高向量签名查询
 _DOMINANT_SIGNATURE = text("""
 SELECT e.model_signature
 FROM platform.collect_point_embeddings e
@@ -274,12 +275,14 @@ ORDER BY count(*) DESC, max(e.updated_at) DESC
 LIMIT 1
 """)
 
+# 初始化点位嵌入状态行语句
 _ENSURE_STATE = text("""
 INSERT INTO platform.collect_point_embedding_states (id, scope)
 VALUES (:id, 'default')
 ON CONFLICT (scope) DO NOTHING
 """)
 
+# 重置失败点位重试冷却语句
 _RESET_FAILED_COOLDOWN = text("""
 UPDATE platform.collect_point_embeddings
 SET updated_at = now() - interval '120 seconds'
@@ -289,7 +292,7 @@ WHERE model_signature = :signature AND embedding IS NULL
 
 @dataclass(frozen=True)
 class PendingPoint:
-    """一份脱离事务的待嵌入文本。"""
+    """待嵌入的点位文本快照。"""
 
     point_id: uuid.UUID
     content_hash: str
@@ -298,7 +301,7 @@ class PendingPoint:
 
 
 class PointSearchParameters(TypedDict):
-    """点位混合召回的过滤条件与候选数量。"""
+    """点位混合召回的查询参数。"""
 
     query: str
     source_id: uuid.UUID | None
@@ -309,7 +312,7 @@ class PointSearchParameters(TypedDict):
 
 @dataclass(frozen=True)
 class PointIndexStats:
-    """点位语义向量在当前与目标空间上的统计。"""
+    """点位语义向量的索引统计。"""
 
     total_points: int
     indexed_points: int
@@ -320,7 +323,7 @@ class PointIndexStats:
 
 
 def storage_signature(active_signature: str, rebuild_epoch: int) -> str:
-    """按手动重建代次派生库内落盘签名，0 代保持原指纹兼容。
+    """按重建代次派生向量存储签名。
 
     Args: active_signature, rebuild_epoch。
     """
@@ -333,7 +336,7 @@ def storage_signature(active_signature: str, rebuild_epoch: int) -> str:
 async def read_state(
     session: AsyncSession,
 ) -> CollectPointEmbeddingState | None:
-    """读取点位嵌入空间状态单行；未初始化返回 None。Args: session。"""
+    """读取点位嵌入空间状态，未初始化返回 None。Args: session。"""
     statement = select(CollectPointEmbeddingState).where(
         CollectPointEmbeddingState.scope == "default"
     )
@@ -343,7 +346,7 @@ async def read_state(
 async def lock_or_create_state(
     session: AsyncSession,
 ) -> CollectPointEmbeddingState:
-    """确保并加行锁获取单行状态。Args: session。"""
+    """确保并加锁获取点位嵌入状态单行。Args: session。"""
     await session.execute(_ENSURE_STATE, {"id": uuid7()})
     statement = (
         select(CollectPointEmbeddingState)
@@ -354,7 +357,7 @@ async def lock_or_create_state(
 
 
 async def dominant_vector_signature(session: AsyncSession) -> str | None:
-    """取现存有效向量占比最高的模型签名，空表返回 None。Args: session。"""
+    """返回现存有效向量占比最高的模型签名。Args: session。"""
     found = await session.scalar(_DOMINANT_SIGNATURE)
     return str(found) if found is not None else None
 
@@ -365,7 +368,7 @@ async def index_stats(
     target_signature: str | None,
     active_signature: str | None,
 ) -> PointIndexStats:
-    """统计总点位、目标已建、待建、失败与旧模型有效向量数。
+    """统计点位向量在目标与当前空间下的进度。
 
     Args: session, target_signature, active_signature。
     """
@@ -397,7 +400,7 @@ async def index_stats(
 
 
 async def reset_failed_cooldown(session: AsyncSession, signature: str) -> int:
-    """重置失败点位冷却时间以便立即重试。Args: session, signature。"""
+    """重置失败点位的重试冷却时间。Args: session, signature。"""
     result = await session.execute(
         _RESET_FAILED_COOLDOWN, {"signature": signature}
     )
@@ -405,7 +408,7 @@ async def reset_failed_cooldown(session: AsyncSession, signature: str) -> int:
 
 
 async def pending(session: AsyncSession, signature: str) -> list[PendingPoint]:
-    """取有界待处理批次。Args: session, signature。"""
+    """获取一批待嵌入的点位。Args: session, signature。"""
     rows = await session.execute(
         _PENDING, {"signature": signature, "limit": BATCH_SIZE}
     )
@@ -421,7 +424,7 @@ async def save(
     signature: str,
     vector: list[float] | None,
 ) -> None:
-    """只写仍与当前配置一致的结果。Args: session, item, signature, vector。"""
+    """写入单个点位的嵌入结果。Args: session, item, signature, vector。"""
     await save_many(session, [item], signature, [vector])
 
 
@@ -431,7 +434,7 @@ async def save_many(
     signature: str,
     vectors: Sequence[list[float] | None],
 ) -> None:
-    """批量写入仍有效的嵌入结果。Args: session, items, signature, vectors。"""
+    """批量写入点位嵌入结果。Args: session, items, signature, vectors。"""
     if not items:
         return
     await session.execute(
@@ -452,7 +455,7 @@ async def save_many(
 async def search(
     session: AsyncSession, parameters: PointSearchParameters
 ) -> tuple[list[dict[str, object]], int]:
-    """合并精确、关键词和语义召回。Args: session, parameters。"""
+    """执行点位精确、词法与语义混合召回。Args: session, parameters。"""
     try:
         return await _search(session, parameters)
     except DBAPIError as error:
@@ -464,7 +467,7 @@ async def search(
 
 
 def tokenize_query(query: str) -> tuple[str, str, list[str]]:
-    """提取去重小写分词与去空格短语；Args: query。"""
+    """提取去重小写查询分词与去空格短语。Args: query。"""
     normalized = query.strip().lower()
     compact = re.sub(r"\s+", "", normalized)
     tokens: list[str] = []
@@ -477,7 +480,7 @@ def tokenize_query(query: str) -> tuple[str, str, list[str]]:
 
 
 def _search_bindings(parameters: PointSearchParameters) -> dict[str, object]:
-    """补充词法分词绑定参数；Args: parameters。"""
+    """补充词法分词检索绑定参数。Args: parameters。"""
     query_lower, compact_query, tokens = tokenize_query(parameters["query"])
     return {
         **parameters,
@@ -491,6 +494,7 @@ def _search_bindings(parameters: PointSearchParameters) -> dict[str, object]:
 async def _search(
     session: AsyncSession, parameters: PointSearchParameters
 ) -> tuple[list[dict[str, object]], int]:
+    """按是否启用语义通道执行点位检索。Args: session, parameters。"""
     bindings = _search_bindings(parameters)
     if parameters["signature"] is None:
         rows = await session.execute(_KEYWORD_SEARCH, bindings)

@@ -1,4 +1,4 @@
-/** @fileoverview 管理端导航跟随可用视口，卸载后不保留媒体查询监听。 */
+/** @fileoverview 验证导航形态按可用视口切换并在卸载后清理媒体查询监听。 */
 import { mount } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +11,9 @@ const Host = defineComponent({
   template: '<p>{{ compact ? "菜单" : "侧栏" }}</p>',
 })
 
+/** 验证紧凑导航的视口判定与监听清理。 */
 describe('useCompactNavigation', () => {
+  /** 验证自定义断点会生成对应的媒体查询。 */
   it('大屏编辑器在 1280px 使用菜单，为标题和操作栏留出空间', () => {
     const spy = vi.spyOn(window, 'matchMedia')
     const editor = mount(
@@ -24,6 +26,7 @@ describe('useCompactNavigation', () => {
     editor.unmount()
   })
 
+  /** 验证导航形态随视口变更更新并在卸载后移除监听。 */
   it('首帧按视口选择形态，尺寸变化时更新，卸载后移除监听', async () => {
     const query = window.matchMedia('(max-width: 1023px), (max-height: 599px)')
     const matches = vi.spyOn(query, 'matches', 'get').mockReturnValue(true)

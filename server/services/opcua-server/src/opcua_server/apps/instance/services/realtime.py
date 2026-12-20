@@ -1,12 +1,4 @@
-"""realtime-hub 的客户端：登记 / 注销主题、推送值变化。
-
-一个实例一个主题 `opcua:<instance_id>`，声明的权限码恒为 `opcua:view`——
-「能看这个实例」与「能订它的实时值」是同一件事，不该有第二套判据。
-
-⚠ 登记与注销都是**旁路数据**，要与实例保持一致：实例删了而主题没注销，会
-留下一个谁也推不到、却仍可被订阅的空主题。所以注销按 at-least-once 处理，
-失败只记日志不阻断删除——阻断的话，hub 挂掉期间连实例都删不了。
-"""
+"""提供向实时中心登记、注销主题及推送节点值变化的客户端。"""
 
 import uuid
 
@@ -17,46 +9,34 @@ from lib.logging import current_traceparent, get_logger
 
 _logger = get_logger("opcua.realtime")
 
-# 订阅这个主题所需的权限码。⚠ 与 auth-server 目录里的字面量逐字一致，
-# hub 在登记时会校验它存在——编错一个字，登记当场被拒
-TOPIC_REQUIRED_CODE = "opcua:view"
-TOPIC_PREFIX = "opcua"
-PUBLISHER_NAME = "opcua-server"
+TOPIC_REQUIRED_CODE = "opcua:view"  # 订阅实例主题所需的权限码
+TOPIC_PREFIX = "opcua"  # 实例实时主题前缀
+PUBLISHER_NAME = "opcua-server"  # 上报给实时中心的发布者名称
 
-TOPICS_PATH = "/internal/v1/realtime/topics"
-PUBLISH_PATH = "/internal/v1/realtime/publish"
+TOPICS_PATH = "/internal/v1/realtime/topics"  # 实时主题管理接口路径
+PUBLISH_PATH = "/internal/v1/realtime/publish"  # 实时值推送接口路径
 
 
 def topic_of(instance_id: uuid.UUID) -> str:
-    """实例的主题名。形状照 api-contract §10 的 `<域>:<标识>`。
-
-    Args: instance_id。
-    """
+    """生成指定实例对应的实时主题名称。Args: instance_id。"""
     return f"{TOPIC_PREFIX}:{instance_id}"
 
 
 class RealtimeClient:
-    """打 hub 内部端点的瘦客户端。"""
+    """封装实时中心内部接口调用的异步客户端。"""
 
     def __init__(
         self, *, base_url: str, service_key: str, timeout_s: float
     ) -> None:
+        """初始化实时客户端连接参数。Args: base_url, service_key, timeout_s。"""
         self._base_url = base_url.rstrip("/")
         self._service_key = service_key
         self._timeout_s = timeout_s
-        # 传输层留成可替换的：用例要验的是调用形状与失败处置，不是 httpx 本身
         self._transport: httpx.AsyncBaseTransport | None = None
         self._http: httpx.AsyncClient | None = None
 
     async def declare(self, instance_id: uuid.UUID) -> bool:
-        """登记实例的主题。返回是否登记成功。
-
-        ⚠ 失败**不阻断建实例**：hub 不可达时实例照样能建、能起、上位机照样
-        连得上，只是实时推送没有——降级方向必须是「少一个通道」而不是
-        「建不了实例」。缺的那条主题由启动时的对账补上。
-
-        Args: instance_id。
-        """
+        """登记指定实例的实时主题。Args: instance_id。"""
         return await self._post(
             TOPICS_PATH,
             {
@@ -68,14 +48,7 @@ class RealtimeClient:
         )
 
     async def topics(self) -> list[str]:
-        """列出本服务在 hub 上登记的全部主题。对账用。
-
-        ⚠ 取不到时返回**空列表**而不是抛：对账跑在启动路径上，hub 不可达时
-        应当安静跳过这一轮（下次启动再对），而不是让服务起不来。
-        ⚠ 空列表在对账里只会导致「补登记」，不会导致「清掉」——清的方向以
-        hub 的清单为输入，输入为空就什么都不清。这个不对称是刻意的。
-
-        """
+        """查询当前服务已登记的全部实时主题。"""
         try:
             client = self._client()
             response = await client.get(
@@ -95,10 +68,7 @@ class RealtimeClient:
             return []
 
     async def revoke_topic(self, topic: str) -> bool:
-        """按主题名注销。对账清理孤儿主题时用——那时实例已经不在了。
-
-        Args: topic。
-        """
+        """按主题名称注销实时主题。Args: topic。"""
         try:
             client = self._client()
             response = await client.delete(
@@ -116,10 +86,7 @@ class RealtimeClient:
         return True
 
     async def revoke(self, instance_id: uuid.UUID) -> bool:
-        """注销实例的主题。返回是否注销成功。
-
-        Args: instance_id。
-        """
+        """注销指定实例对应的实时主题。Args: instance_id。"""
         return await self.revoke_topic(topic_of(instance_id))
 
     async def publish(
@@ -129,11 +96,7 @@ class RealtimeClient:
         *,
         traceparent: str | None = None,
     ) -> bool:
-        """推一批值变化。返回是否推送成功。
-
-        ⚠ `traceparent` 要由调用方显式给：值变化的冲刷发生在**后台任务**里，
-        那时请求上下文早已不在，按当前上下文取只会得到一串全零——链路从写值
-        那一刻就断了。调用方在写入时捕获，随批次带过来。
+        """向指定实例主题推送一批值变化。
 
         Args: instance_id, items, traceparent。
         """
@@ -152,7 +115,7 @@ class RealtimeClient:
         action: str,
         traceparent: str | None = None,
     ) -> bool:
-        """打一次 hub，失败只记日志不抛。
+        """向实时中心发送 POST 请求并返回是否成功。
 
         Args: path, payload, action, traceparent。
         """
@@ -175,15 +138,7 @@ class RealtimeClient:
         return True
 
     def _client(self) -> httpx.AsyncClient:
-        """取那份长活的客户端；第一次要用时才建。
-
-        ⚠ **一个进程一份，不是一次调用一份**：`httpx.AsyncClient` 自带连接池，
-        每次调用现造一个再关掉，等于每次调用都重新握一次 TCP 手——而值变化
-        推送每个窗口（默认 1000ms）对每个有变化的实例各打一次，本服务一次
-        可以起满一整段端口的实例。
-        ⚠ 懒建而不是在 `__init__` 里建：装配跑在事件循环之外，而且传输层是
-        构造之后才被替换的（用例注入假件那一步）。
-        """
+        """获取或创建可复用的异步 HTTP 客户端。"""
         if self._http is None:
             self._http = httpx.AsyncClient(
                 base_url=self._base_url,
@@ -193,20 +148,13 @@ class RealtimeClient:
         return self._http
 
     async def close(self) -> None:
-        """关掉连接池。关停钩子里调，关完再用会现建一份新的。"""
+        """关闭客户端连接并释放资源。"""
         http, self._http = self._http, None
         if http is not None:
             await http.aclose()
 
     def _headers(self, *, traceparent: str | None = None) -> dict[str, str]:
-        """服务级密钥 + traceparent。
-
-        ⚠ traceparent 必须带：hub 会把它原样放进扇出信封，不带的话链路在
-        「推送方 → hub → 订阅方」这一跳断开。给了显式值就用它——后台任务里
-        取当前上下文只会得到全零。
-
-        Args: traceparent。
-        """
+        """构建内部调用所需的鉴权与追踪请求头。Args: traceparent。"""
         return {
             "X-Service-Key": self._service_key,
             "traceparent": traceparent or current_traceparent(),
@@ -214,17 +162,12 @@ class RealtimeClient:
 
 
 class _TopicsData(BaseModel):
-    """信封里的 data 段。"""
+    """承载实时主题列表响应的数据段。"""
 
     topics: list[str]
 
 
 class _TopicsEnvelope(BaseModel):
-    """hub 的统一信封，本地只取 data。
-
-    ⚠ 用模型收口而不是逐层下标：信封变形时要响亮失败（由调用方转成「跳过
-    本轮」），而不是让一个空列表流下去——空列表在对账里意味着「hub 上一个
-    主题都没有」，而那会让补登记跑一遍全量。
-    """
+    """解析实时主题列表接口的统一响应信封。"""
 
     data: _TopicsData

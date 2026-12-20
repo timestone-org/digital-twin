@@ -1,5 +1,5 @@
 /**
- * @fileoverview DtCard 的展示：标题区三种写法、四角括号、三档内边距与页脚。
+ * @fileoverview 卡片组件（DtCard）的展示场景，涵盖标题区、右上角操作、四角括号、内边距与页脚。
  */
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtButton, DtCard, DtTag } from '../src'
@@ -38,6 +38,7 @@ const meta = {
 } satisfies Meta<typeof DtCard>
 
 export default meta
+/** 卡片组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {

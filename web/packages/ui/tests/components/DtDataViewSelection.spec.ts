@@ -5,17 +5,25 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DtDataView } from '../../src'
 import type { DtDataViewSelection } from '../../src'
 
+/** 示例行数据结构。 */
 interface Row {
   id: string
   name: string
 }
+// 默认行数据集合
 const ROWS: Row[] = [
   { id: 'a', name: '甲' },
   { id: 'b', name: '乙' },
 ]
+// 默认列定义集合
 const COLUMNS: DtDataColumn[] = [{ key: 'name', label: '名称', card: 'title' }]
 const wrappers: { unmount: () => void }[] = []
 
+/**
+ * 挂载带可选多选配置的数据视图组件。
+ * @param selection 可选的选择状态与行为配置
+ * @param view 初始展示视图类型
+ */
 function render(
   selection?: DtDataViewSelection<Row>,
   view: 'table' | 'card' = 'table',
@@ -34,7 +42,9 @@ afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
 })
 
+/** 验证当前页多选、全选、跨页保留与视图切换行为。 */
 describe('当前页选择', () => {
+  /** 验证未启用选择时不渲染复选框与额外包装节点。 */
   it('未开启时不添加复选框、选择列或卡片包装', () => {
     const table = render()
     const card = render(undefined, 'card')
@@ -45,6 +55,7 @@ describe('当前页选择', () => {
     expect(card.get('.dt-data-view__grid').element.children).toHaveLength(2)
   })
 
+  /** 验证启用选择时卡片包装保留作用域属性。 */
   it('开启时卡片包装与网格同带 scoped 标记，留位样式才落得上', () => {
     const card = render({ selectedIds: [] }, 'card')
     const grid = card.get('.dt-data-view__grid').element
@@ -59,6 +70,7 @@ describe('当前页选择', () => {
     expect(shell.querySelector('.dt-card')).not.toBeNull()
   })
 
+  /** 验证勾选单行时发出新数组且不修改原数组。 */
   it('行选择只发送新ID，不修改调用方数组', async () => {
     const selectedIds = ['off-page']
     const wrapper = render({ selectedIds })
@@ -67,6 +79,7 @@ describe('当前页选择', () => {
     expect(selectedIds).toEqual(['off-page'])
   })
 
+  /** 验证取消单行选中时保留其余已选标识。 */
   it('选中状态由调用方控制，取消单行保留其他ID', async () => {
     const wrapper = render({ selectedIds: ['off-page', 'a', 'b'] })
     await wrapper.get('input[aria-label="选择 a"]').setValue(false)
@@ -82,6 +95,7 @@ describe('当前页选择', () => {
     ).toBe(true)
   })
 
+  /** 验证全选控件支持半选态且仅增删当前页标识。 */
   it('工具栏全选呈半选状态，仅影响当前页ID', async () => {
     const wrapper = render({ selectedIds: ['off-page', 'a'] })
     const all = wrapper.get<HTMLInputElement>('input[aria-label="选择本页"]')
@@ -100,6 +114,7 @@ describe('当前页选择', () => {
     expect(wrapper.emitted('update:selectedIds')?.[1]).toEqual([['off-page']])
   })
 
+  /** 验证非当前页未知标识不影响全选框状态。 */
   it('未知ID不使当前页全选或半选', async () => {
     const wrapper = render({ selectedIds: ['unknown'] })
     const all = wrapper.get<HTMLInputElement>('input[aria-label="选择本页"]')
@@ -113,6 +128,7 @@ describe('当前页选择', () => {
     ])
   })
 
+  /** 验证空表格隐藏全选框且空卡片禁用全选框。 */
   it('空表格视图不渲染多余全选框，空卡片视图禁止全选', async () => {
     const table = render({ selectedIds: [] }, 'table')
     await table.setProps({ rows: [] })
@@ -126,6 +142,7 @@ describe('当前页选择', () => {
     expect(card.emitted('update:selectedIds')).toBeUndefined()
   })
 
+  /** 验证表格视图全选置于表头而卡片视图置于工具条。 */
   it('表格视图将全选复选框放进表头首列，卡片视图保留在工具条', async () => {
     const wrapper = render({ selectedIds: [] })
     await wrapper.setProps({ layout: { toggle: false } })
@@ -138,6 +155,7 @@ describe('当前页选择', () => {
     expect(wrapper.find('.dt-segmented').exists()).toBe(false)
   })
 
+  /** 验证总条数为零时隐藏分页器。 */
   it('总数为 0 时隐藏空分页器，有数据时正常显示', async () => {
     const wrapper = render({ selectedIds: [] })
     await wrapper.setProps({
@@ -152,6 +170,7 @@ describe('当前页选择', () => {
     expect(wrapper.find('nav.dt-pagination').exists()).toBe(true)
   })
 
+  /** 验证表格与卡片视图切换时保留已选状态。 */
   it('切换表格和默认卡片保留选中状态', async () => {
     const wrapper = render({ selectedIds: ['a'] })
     await wrapper.setProps({ view: 'card' })
@@ -171,6 +190,7 @@ describe('当前页选择', () => {
     ).toBe(true)
   })
 
+  /** 验证启用选择的默认卡片继续复用单元格插槽与占位符。 */
   it('开启选择的默认卡片继续使用单元格插槽和缺省占位', async () => {
     const wrapper = render({ selectedIds: [] }, 'card')
     await wrapper.setProps({

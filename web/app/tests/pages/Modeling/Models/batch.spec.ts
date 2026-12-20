@@ -21,9 +21,14 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   RouterLink: { template: '<a><slot /></a>' },
 }))
-const STAMP = '2026-11-04T00:00:00Z'
+const STAMP = '2026-11-04T00:00:00Z' // 测试固定时间戳
 const wrappers: VueWrapper[] = []
 const ask = vi.fn().mockResolvedValue(true)
+/**
+ * 构造模型版本摘要测试数据。
+ * @param id 版本标识与默认名称
+ * @param changes 需要覆盖的版本摘要字段
+ */
 function version(
   id: string,
   changes: Partial<ModelingVersionSummary> = {},
@@ -46,6 +51,11 @@ function version(
     ...changes,
   }
 }
+/**
+ * 构造公式绑定测试数据。
+ * @param id 绑定标识
+ * @param enabled 是否处于启用状态
+ */
 function binding(id: string, enabled = true): ModelingBinding {
   return {
     id,
@@ -59,16 +69,27 @@ function binding(id: string, enabled = true): ModelingBinding {
     updated_at: STAMP,
   }
 }
+/** 挂载模型版本与公式绑定管理页面。 */
 function open() {
   const wrapper = mount(ModelsPage, { global: { stubs: { Teleport: true } } })
   wrappers.push(wrapper)
   return wrapper
 }
+/**
+ * 按精确文案查找组件内的按钮。
+ * @param wrapper 组件包装器
+ * @param text 目标按钮文案
+ */
 function button(wrapper: VueWrapper, text: string) {
   const target = wrapper.findAll('button').find((item) => item.text() === text)
   if (!target) throw new Error(`缺少按钮：${text}`)
   return target
 }
+/**
+ * 依次勾选指定无障碍名称对应的列表项。
+ * @param wrapper 组件包装器
+ * @param names 待勾选项目的无障碍名称片段列表
+ */
 async function choose(wrapper: VueWrapper, names: string[]) {
   for (const name of names)
     await wrapper.get(`input[aria-label="选择 ${name}"]`).setValue(true)
@@ -124,6 +145,7 @@ afterEach(() => {
   ui.useToast().clear()
   vi.restoreAllMocks()
 })
+/** 校验仅管理权限不展示删除与选择入口，发布权限可单项删除。 */
 it('仅管理权限不显示版本删除和两类选择，发布权限可单项删除', async () => {
   vi.mocked(useAuthStore().can).mockImplementation((codes) =>
     codes.includes(PERMISSION_CODES.modelingManage),
@@ -151,6 +173,7 @@ it('仅管理权限不显示版本删除和两类选择，发布权限可单项�
     deletionImpact().confirmation_token,
   )
 })
+/** 校验批量删除保留冲突项选择、仅刷新一次且不提供批量发布。 */
 it('批量删除版本保留冲突选择并只刷新一次，不提供批量发布', async () => {
   vi.mocked(workflow.deleteModelingVersion).mockRejectedValueOnce(
     new BizError(41438, '版本仍绑定公式', 409, 'trace'),
@@ -177,6 +200,7 @@ it('批量删除版本保留冲突选择并只刷新一次，不提供批量发�
   ).toBe(false)
 })
 
+/** 校验删除影响范围变化后按新范围重新提示确认。 */
 it('共享换版历史先被删后，下一项使用新范围重新确认', async () => {
   const updated = deletionImpact({ confirmation_token: 'b'.repeat(64) })
   const preview = vi.mocked(workflow.getModelingDeletionImpact)
@@ -202,6 +226,7 @@ it('共享换版历史先被删后，下一项使用新范围重新确认', asyn
   )
   expect(wrapper.text()).toContain('成功 2')
 })
+/** 校验批量下线通过归档执行并跳过已归档版本。 */
 it('批量下线走归档而不删除，已下线版本跳过并说明影响', async () => {
   vi.mocked(modeling.listModelingVersions).mockResolvedValue({
     items: [
@@ -229,6 +254,7 @@ it('批量下线走归档而不删除，已下线版本跳过并说明影响', a
   expect(wrapper.text()).toContain('模型已下线')
 })
 
+/** 校验未知结果后仍可查看详情但阻止注册直到显式清除。 */
 it('未知结果后详情仍可读取，详情注册被阻止且清除后恢复', async () => {
   vi.mocked(useAuthStore().can).mockReturnValue(true)
   vi.mocked(workflow.deleteModelingVersion).mockRejectedValueOnce(
@@ -267,6 +293,7 @@ it('未知结果后详情仍可读取，详情注册被阻止且清除后恢复'
   expect(register).toHaveBeenCalledOnce()
 })
 
+/** 校验任一侧写入结果未知时同时锁定版本与绑定的写操作。 */
 it.each(['version', 'binding'] as const)(
   '$source未知结果同时锁住版本和绑定的批量与单项写',
   async (source) => {
@@ -297,6 +324,7 @@ it.each(['version', 'binding'] as const)(
     expect(modeling.updateModelingBinding).not.toHaveBeenCalled()
   },
 )
+/** 校验批量切换绑定启停仅提交状态发生变化的条目。 */
 it.each([true, false])(
   '公式绑定批量切换到%s，仅提交状态不同的项',
   async (enabled) => {
@@ -315,6 +343,7 @@ it.each([true, false])(
     expect(ask).toHaveBeenCalledOnce()
   },
 )
+/** 校验解除绑定不影响公式条目且未确认时不提交。 */
 it('解绑只解除绑定且未确认不提交', async () => {
   ask.mockResolvedValueOnce(false)
   const wrapper = open()
@@ -332,6 +361,7 @@ it('解绑只解除绑定且未确认不提交', async () => {
     }),
   )
 })
+/** 校验版本批处理期间锁定绑定写操作并在换页后重置选择。 */
 it('版本批次运行时锁定绑定写操作与选择，卡片和换页遵守选择范围', async () => {
   let finish: (() => void) | undefined
   vi.mocked(workflow.deleteModelingVersion).mockImplementationOnce(
@@ -369,6 +399,7 @@ it('版本批次运行时锁定绑定写操作与选择，卡片和换页遵守�
   ).toEqual([])
 })
 
+/** 校验绑定批处理期间锁定版本批量与单项写操作。 */
 it('绑定批次运行时也锁定版本批量和单项写操作', async () => {
   let finish: (() => void) | undefined
   vi.mocked(modeling.deleteModelingBinding).mockImplementationOnce(

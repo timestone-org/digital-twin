@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 「立刻下发一次」的逐点位回执。
- *
- * ⚠ 必须把哨兵值的含义写在这里：现场看到 -1 时，第一反应是「是不是零」。
- * 而 0 是合法预测值（多半一开机就达标），两者读反的后果落在开机决策上。
- */
+/** @fileoverview 单次手动下发的逐点位执行结果列表。 */
 import { MODEL_NO_PREDICTION } from '@dt/contracts'
 import type { ModelPublishResult } from '@dt/contracts'
 
@@ -24,7 +19,6 @@ defineProps<{ result: ModelPublishResult }>()
       </span>
     </div>
 
-    <!-- 三列共享列宽，值与原因才在行与行之间对得齐 -->
     <div
       class="grid items-center gap-x-3 gap-y-1"
       style="grid-template-columns: max-content max-content 1fr"

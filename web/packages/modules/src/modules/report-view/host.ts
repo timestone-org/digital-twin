@@ -2,7 +2,10 @@
 import type { Component } from 'vue'
 
 let host: Component | null = null
-/** 安装异步报告宿主；传 null 可清理展示环境。 */
+/**
+ * 安装或清理报告展示宿主组件。
+ * @param component 报告展示宿主组件，传 null 时清理
+ */
 export function configureReportHost(component: Component | null): void {
   host = component
 }

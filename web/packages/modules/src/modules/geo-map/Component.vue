@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 离线地图的 SVG 展示与站点点击。 */
+/** @fileoverview 离线地图展示与站点点击联动组件。 */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
 import { computed, useId } from 'vue'
 import ModulePanel from '../../shared/ModulePanel.vue'
@@ -73,6 +73,10 @@ const markers = computed(() => {
     }
   })
 })
+/**
+ * 触发指定站点的点击联动事件。
+ * @param value 被点击站点的名称
+ */
 function pick(value: string): void {
   emit('interaction', { event: 'click', value })
 }

@@ -1,8 +1,4 @@
-"""台账取模型：对象存储的下载与反序列化在数据库会话关掉之后才做。
-
-⚠ 在会话里下载（最大 32 MB）会把一个池连接一直占到下载完，重算一密集就能把池
-耗尽，也违反「事务内禁外部 IO」。
-"""
+"""验证台账取模型时对象存储下载发生在数据库会话关闭之后。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -17,18 +13,20 @@ from platform_server.apps.dataset.services import Sessions
 from platform_server.apps.modeling.operators import CHANNEL_BINARY
 from platform_server.apps.modeling.services import model_provider
 
+# 测试用模型版本标识。
 VERSION_ID = uuid.UUID("01900000-0000-7000-8000-000000000001")
 
 
 class TrackedSessions:
-    """记下会话此刻开着没有。"""
+    """记录当前数据库会话是否处于打开状态。"""
 
     def __init__(self) -> None:
+        """初始化会话打开状态记录。"""
         self.is_open = False
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[object]:
-        """Args: 无。"""
+        """提供追踪开闭状态的异步会话上下文。"""
         self.is_open = True
         try:
             yield object()
@@ -37,7 +35,7 @@ class TrackedSessions:
 
 
 def _stub_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    """一条启用的绑定指向一个通道 B 的版本，产物行也在。
+    """为测试桩注入启用的模型绑定、版本、产物和编译函数。
 
     Args: monkeypatch。
     """
@@ -56,18 +54,22 @@ def _stub_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     async def bindings(*args: Any) -> list[object]:
+        """返回预设的模型绑定列表。Args: args。"""
         del args
         return [binding]
 
     async def got(*args: Any) -> object:
+        """返回预设的模型版本对象。Args: args。"""
         del args
         return version
 
     async def artifact_of(*args: Any) -> object:
+        """返回预设的模型产物对象。Args: args。"""
         del args
         return artifact
 
     def compiled(serving: object, *, estimator: object) -> str:
+        """返回预设的编译结果标识。Args: serving, estimator。"""
         del serving, estimator
         return "compiled"
 
@@ -82,11 +84,16 @@ def _stub_rows(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_binary_models_are_fetched_after_the_session_closes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证二进制模型产物在数据库会话关闭后才执行下载。
+
+    Args: monkeypatch。
+    """
     sessions = TrackedSessions()
     _stub_rows(monkeypatch)
     opened_during_fetch: list[bool] = []
 
     async def fetch(*args: Any) -> object:
+        """记录下载触发时的会话打开状态并返回占位对象。Args: args。"""
         del args
         opened_during_fetch.append(sessions.is_open)
         return object()

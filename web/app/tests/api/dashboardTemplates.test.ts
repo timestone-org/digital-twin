@@ -1,8 +1,4 @@
-/**
- * @fileoverview 契约：模板库的 URL 形状、分页过滤、幂等键，以及线形到载荷的映射。
- *
- * ⚠ 列表项不带整包：整包几百 KB，列表一次拉几十条就是几十 MB。
- */
+/** @fileoverview 大屏模板库接口的路径、分页过滤、幂等键及数据映射契约测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
@@ -12,8 +8,9 @@ import {
   toTemplateSummary,
 } from '@/api/dashboardTemplatesWire'
 
-const PLATFORM_PREFIX = '/api/v1/platform'
+const PLATFORM_PREFIX = '/api/v1/platform' // 平台服务接口前缀
 
+// 示例模板摘要数据
 const SUMMARY_WIRE = {
   id: 't1',
   name: '光伏总览模板',
@@ -25,6 +22,7 @@ const SUMMARY_WIRE = {
   updated_at: '2026-08-14T00:00:00Z',
 }
 
+// 示例模板整包数据
 const PACKAGE_WIRE = {
   schema_version: 1,
   name: '总览',
@@ -66,12 +64,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 获取最近一次请求的路径与配置。 */
 function call(): [string, Record<string, unknown>] {
   const args = requestMock.mock.calls.at(-1)
   return [args?.[0] as string, (args?.[1] ?? {}) as Record<string, unknown>]
 }
 
+/** 验证模板摘要与详情的字段映射规则。 */
 describe('线形映射', () => {
+  /** 验证模板列表项字段转换为小驼峰命名。 */
   it('列表项字段名转成 camelCase', () => {
     expect(toTemplateSummary(SUMMARY_WIRE)).toEqual({
       id: 't1',
@@ -85,12 +86,14 @@ describe('线形映射', () => {
     })
   })
 
+  /** 验证模板详情中的整包按导出包规则映射。 */
   it('详情的整包按导出包那套口径逐字段窄化', () => {
     expect(
       toTemplateDetail({ ...SUMMARY_WIRE, payload: PACKAGE_WIRE }).payload,
     ).toMatchObject({ schemaVersion: 1, name: '总览', nodes: [] })
   })
 
+  /** 验证整包结构非法时抛出错误。 */
   it('整包形状不对时当场抛，不放行到渲染层', () => {
     expect(() =>
       toTemplateDetail({ ...SUMMARY_WIRE, payload: { name: '总览' } }),
@@ -98,7 +101,9 @@ describe('线形映射', () => {
   })
 })
 
+/** 验证模板列表查询接口契约。 */
 describe('列表', () => {
+  /** 验证列表查询使用平台前缀并携带分类与分页参数。 */
   it('打在 platform 前缀的 `/dashboard-templates` 上，带分类与分页', async () => {
     await templates.listDashboardTemplates({
       category: '光伏',
@@ -112,6 +117,7 @@ describe('列表', () => {
     expect(options.query).toEqual({ category: '光伏', page: 2, size: 50 })
   })
 
+  /** 验证列表返回值中的每一项完成映射。 */
   it('出参逐项转成载荷', async () => {
     const page = await templates.listDashboardTemplates()
 
@@ -120,7 +126,9 @@ describe('列表', () => {
   })
 })
 
+/** 验证创建模板接口契约。 */
 describe('建模板', () => {
+  /** 验证创建模板携带幂等键并将缺失可选字段置空。 */
   it('带幂等键，分类与描述缺席时显式写 null', async () => {
     await templates.createDashboardTemplate(
       { sourceDashboardId: 'db1', name: '光伏总览模板' },
@@ -140,7 +148,9 @@ describe('建模板', () => {
   })
 })
 
+/** 验证模板详情查询与删除接口契约。 */
 describe('详情与删除', () => {
+  /** 验证按标识获取模板详情并返回整包数据。 */
   it('详情按 id 取，出参带整包', async () => {
     const detail = await templates.getDashboardTemplate('t1')
 
@@ -148,6 +158,7 @@ describe('详情与删除', () => {
     expect(detail.payload).toMatchObject({ name: '总览' })
   })
 
+  /** 验证删除模板使用 DELETE 方法。 */
   it('删除走 DELETE', async () => {
     await templates.deleteDashboardTemplate('t1')
     const [path, options] = call()
@@ -157,7 +168,9 @@ describe('详情与删除', () => {
   })
 })
 
+/** 验证模板实例化接口契约。 */
 describe('实例化', () => {
+  /** 验证实例化调用动作端点并携带幂等键。 */
   it('动作端点带 `:instantiate`，带幂等键，出参与导入同形', async () => {
     const result = await templates.instantiateDashboardTemplate(
       't1',
@@ -173,6 +186,7 @@ describe('实例化', () => {
     expect(result.unresolvedBindings).toEqual([])
   })
 
+  /** 验证未指定新屏名时省略名称字段。 */
   it('没给新屏名时不下发这个键，服务端才用得上模板名', async () => {
     await templates.instantiateDashboardTemplate('t1', {
       targetProjectId: 'p2',
@@ -182,12 +196,15 @@ describe('实例化', () => {
   })
 })
 
+/** 验证模板相关错误码常量。 */
 describe('错误码', () => {
+  /** 验证模板不存在错误码常量取值。 */
   it('模板不存在有自己的码，按码分支不按文案', () => {
     expect(templates.TEMPLATE_NOT_FOUND_CODE).toBe(41015)
   })
 })
 
+/** 验证模板详情取消信号透传与实例化非空节点对照提交。 */
 it('读取模板传递取消信号，实例化只发送非空节点对照', async () => {
   const controller = new AbortController()
   await templates.getDashboardTemplate('t1', controller.signal)

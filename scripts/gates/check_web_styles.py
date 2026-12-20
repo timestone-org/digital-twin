@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""前端样式与页面布局闸：project-structure-typescript.md §4.2、§4.3、§7。
+"""前端样式与页面布局规范检查闸。
 
-这一组守的全是「闸门照常通过、只有肉眼能发现」的坑：Sass 抢先内联掉
-Tailwind 入口、不分层的全局样式静默压掉工具类、页面根节点漏了 `min-h-0`
-于是整页任何位置都没有滚动条。
+校验共享包样式隔离、全局样式入口与加载顺序、页面表格与宽度规范及高度约束。
 """
 
 from __future__ import annotations
@@ -24,35 +22,38 @@ from _report import (
     web_members,
 )
 
-WEB = ROOT / "web"
-PACKAGES = WEB / "packages"
-APP = WEB / "app"
-# Tailwind 入口是全仓唯一允许的纯 CSS 文件，理由写在该文件头
+WEB = ROOT / "web"  # 前端工作区根目录。
+PACKAGES = WEB / "packages"  # 前端共享包根目录。
+APP = WEB / "app"  # 前端应用壳根目录。
+# 原子样式入口文件路径。
 TAILWIND_ENTRY = APP / "src" / "styles" / "tailwind.css"
 
+# 原子样式指令或依赖引用匹配模式。
 TAILWIND_MARKER = re.compile(r"@tailwind\b|@apply\b|'tailwindcss'")
+# 原子样式导入语句匹配模式。
 TAILWIND_IMPORT = re.compile(r"""@import\s+['"]tailwindcss['"]""")
-# 收窄整页的写法：AppShell 的宽度开关，或页面根上的 max-w-
-PAGE_WIDTH = re.compile(r"content-width|contentWidth")
+PAGE_WIDTH = re.compile(r"content-width|contentWidth")  # 页面限宽配置匹配模式。
+# 浏览器原生弹窗调用匹配模式。
 NATIVE_DIALOG = re.compile(r"\bwindow\.(confirm|alert)\s*\(")
 
 
 def _sources(root: Path) -> list[Path]:
+    """列出指定目录下的全部前端源码与脚本文件。
+
+    Args: root。
+    """
     return list(iter_files(root, TS | frozenset({".js"})))
 
 
 def _packages() -> list[Path]:
+    """列出前端工作区中的全部共享包目录。"""
     if not PACKAGES.is_dir():
         return []
     return sorted(path for path in PACKAGES.iterdir() if path.is_dir())
 
 
 def check_packages_avoid_tailwind() -> list[Violation]:
-    """包不许依赖 Tailwind。
-
-    ⚠ 组件一旦用工具类，挂进没装 Tailwind 的宿主（Storybook、别的应用）
-    就只剩裸 DOM，而这在本仓的测试里看不出来。
-    """
+    """检查共享包源码与清单中是否引用或依赖原子样式库。"""
     found: list[Violation] = []
     for package in _packages():
         found.extend(
@@ -77,7 +78,7 @@ def check_packages_avoid_tailwind() -> list[Violation]:
 
 
 def _style_code(path: Path) -> str:
-    """样式表去注释后的正文。注释里引用规则本身不算违规。
+    """读取去除注释后的样式文件内容。
 
     Args: path。
     """
@@ -85,13 +86,7 @@ def _style_code(path: Path) -> str:
 
 
 def check_tailwind_entry() -> list[Violation]:
-    """Tailwind 入口必须是独立的 .css，且它是唯一允许的纯 CSS 文件。
-
-    ⚠ 这条闸挡的是本仓真踩过的坑：`@import 'tailwindcss'` 一旦写进 .scss，
-    Sass 会抢在 @tailwindcss/vite 之前把 node_modules 里那份**静态** CSS 内联，
-    插件于是看不到入口、一个工具类都不生成——页面全裸，而 build / lint /
-    typecheck / 测试**全部照常通过**。样式表其余一律 SCSS。
-    """
+    """检查原子样式入口文件位置、样式表格式与引入顺序。"""
     found = _entry_exists()
     for member in web_members():
         for path in iter_files(member / "src", STYLE):
@@ -118,6 +113,7 @@ def check_tailwind_entry() -> list[Violation]:
 
 
 def _entry_exists() -> list[Violation]:
+    """检查原子样式入口文件是否存在且包含标准导入声明。"""
     if not TAILWIND_ENTRY.is_file():
         return [
             Violation(
@@ -138,12 +134,7 @@ def _entry_exists() -> list[Violation]:
 
 
 def _check_style_entry_order() -> list[Violation]:
-    """tailwind.css 必须先于 index.scss 引入。
-
-    ⚠ 级联层的先后由**首次出现**的顺序定。tailwind.css 里那句
-    `@layer theme, base, components, utilities` 要是排在全局样式之后，
-    工具类就压不过 base / components 层里的规则了。
-    """
+    """检查应用入口是否先导入原子样式入口再导入全局样式表。"""
     entry = APP / "src" / "main.ts"
     if not entry.is_file():
         return []
@@ -162,11 +153,7 @@ def _check_style_entry_order() -> list[Violation]:
 
 
 def check_pages_have_no_raw_table() -> list[Violation]:
-    """页面里不许手写 `<table>`，列表一律走 DtDataView。
-
-    ⚠ 手写表格必然各写各的：列宽、表头字号、行分隔、hover、sticky、空态会在
-    每张表上长出一个样子，而这种参差要把两页并排才看得出来。
-    """
+    """检查应用页面组件中是否手写原生表格标签。"""
     return [
         Violation(
             "页面不许手写 <table>",
@@ -179,11 +166,7 @@ def check_pages_have_no_raw_table() -> list[Violation]:
 
 
 def check_pages_fill_width() -> list[Violation]:
-    """页面铺满可用宽度，且不用浏览器原生确认框。
-
-    ⚠ 一半页面限宽、一半铺满时，切换导航整块内容会左右跳，而单看某一页
-    完全看不出来。原生 confirm 同理：它塞不下「会发生什么、能不能撤销」。
-    """
+    """检查页面是否禁用整页限宽与浏览器原生确认弹窗。"""
     found: list[Violation] = []
     for path in _sources(APP / "src"):
         text = read(path)
@@ -207,12 +190,7 @@ def check_pages_fill_width() -> list[Violation]:
 
 
 def check_pages_own_their_height() -> list[Violation]:
-    """套了 AppShell 的页面必须自己吃满高度。
-
-    ⚠ AppShell 的 `<main>` 是 `overflow-hidden`，滚动交给页面里的 DtDataView。
-    页面根节点不写 `h-full … min-h-0` 的话，表格拿不到有界高度 → 不滚动而是
-    一路撑长 → 超出的部分被 main 裁掉，**页面上任何位置都没有滚动条**。
-    """
+    """检查使用应用外壳的页面是否显式占满并约束自身高度。"""
     found: list[Violation] = []
     for path in _sources(APP / "src" / "pages"):
         if path.name != "index.vue":
@@ -231,7 +209,7 @@ def check_pages_own_their_height() -> list[Violation]:
     return found
 
 
-CHECKS = (
+CHECKS = (  # 本闸执行的全部检查项。
     check_packages_avoid_tailwind,
     check_tailwind_entry,
     check_pages_have_no_raw_table,

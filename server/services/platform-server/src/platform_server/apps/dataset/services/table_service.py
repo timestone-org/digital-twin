@@ -1,4 +1,4 @@
-"""台账管理面。事务边界在这一层：crud 不提交，api 不写业务。"""
+"""提供数据台账的查询、创建、更新、删除与引用校验服务。"""
 
 import uuid
 from typing import Literal
@@ -40,8 +40,7 @@ from platform_server.apps.dataset.services.presenters import (
 
 _logger = get_logger("platform.dataset.table")
 
-# 台账编码的唯一约束名，命名规约生成
-TABLE_CODE_CONSTRAINT = "uq_dataset_tables_code"
+TABLE_CODE_CONSTRAINT = "uq_dataset_tables_code"  # 台账编码唯一约束名
 
 
 async def list_tables(
@@ -51,7 +50,7 @@ async def list_tables(
     page: PageParams,
     sort: str | None,
 ) -> Page[TableSummaryOut]:
-    """台账列表。列数批量查，不逐行发查询。
+    """分页查询数据台账列表及各表列数。
 
     Args: session, keyword, page, sort。
     """
@@ -79,7 +78,7 @@ async def list_tables(
 
 
 async def get_table(session: AsyncSession, table_id: uuid.UUID) -> TableOut:
-    """台账详情，连列定义一起给。
+    """查询单个数据台账详情及其列定义。
 
     Args: session, table_id。
     """
@@ -92,7 +91,7 @@ async def get_table(session: AsyncSession, table_id: uuid.UUID) -> TableOut:
 async def create_table(
     session: AsyncSession, *, payload: TableCreateIn
 ) -> TableOut:
-    """建台账。编码撞了就 409，不静默改名。
+    """创建新的数据台账并校验编码唯一性。
 
     Args: session, payload。
     """
@@ -120,7 +119,7 @@ async def create_table(
 async def update_table(
     session: AsyncSession, *, table_id: uuid.UUID, payload: TableUpdateIn
 ) -> TableOut:
-    """改台账。缺省的字段不动。
+    """更新指定数据台账的传入字段。
 
     Args: session, table_id, payload。
     """
@@ -161,7 +160,10 @@ async def delete_table(
 async def _check_deletion(
     session: AsyncSession, table: DatasetTable, *, has_records: bool
 ) -> None:
-    """汇总历史与依赖影响，供第二次确认。Args: session, table, has_records。"""
+    """汇总待删台账的历史数据与外部公式引用影响。
+
+    Args: session, table, has_records。
+    """
     details: list[FieldError] = []
     if has_records:
         details.append(
@@ -192,9 +194,8 @@ async def _check_deletion(
 
 
 async def resolve_table_code(session: AsyncSession, code: str) -> uuid.UUID:
-    """按编码取台账 id；取不到即 404。
+    """按台账编码解析台账标识，不存在时抛出未找到错误。
 
-    ⚠ 只回 id 不回整行：这是给台账之外的模块用的入口，ORM 实例不出本模块。
     Args: session, code。
     """
     table = await table_crud.get_by_code(session, code)
@@ -209,7 +210,7 @@ async def require_table(
     *,
     lock: Literal["reference", "delete"] | None = None,
 ) -> DatasetTable:
-    """取台账，按操作锁住定义至事务结束。
+    """按标识获取数据台账并按操作类型施加并发保护。
 
     Args: session, table_id, lock。
     """

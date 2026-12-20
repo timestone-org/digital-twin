@@ -28,6 +28,7 @@ const isAllowed = computed(
     ),
 )
 
+/** 返回当前禁止应用或编辑工作流建议的原因说明。 */
 function blocked(): string {
   if (!isAllowed.value) return '当前账号无法应用工作流建议。'
   if (props.host.isReadonly) return '回到工作流编辑后才能应用建议。'
@@ -35,6 +36,10 @@ function blocked(): string {
   return ''
 }
 
+/**
+ * 将建议的节点与连线结构应用到画布草稿。
+ * @param next 待应用的工作流图
+ */
 function applyGraph(next: ModelingGraph): void {
   props.host.page.graph.commit((draft) => {
     draft.nodes = structuredClone(next.nodes)
@@ -43,6 +48,10 @@ function applyGraph(next: ModelingGraph): void {
   toast.success('已应用到画布草稿，可以运行验证或撤销。')
 }
 
+/**
+ * 将基准工作流配置恢复到画布草稿。
+ * @param base 基准工作流图
+ */
 function restoreGraph(base: ModelingGraph): void {
   const snapshot = structuredClone(base)
   props.host.page.graph.commit((draft) => {
@@ -67,6 +76,12 @@ const copilot = useWorkflowCopilot(
   applyGraph,
 )
 
+/**
+ * 基于指定运行结果发起工作流诊断或优化分析。
+ * @param run 待分析的运行记录
+ * @param baselineRunId 对比基准运行标识
+ * @param metric 优先比较的评估指标
+ */
 function analyzeRun(
   run: ModelingRun,
   baselineRunId: string | undefined,
@@ -105,11 +120,16 @@ watch(isAllowed, (value) => {
   optimization.reset()
 })
 
+/** 关闭工作流助手弹窗并取消进行中的请求。 */
 function close(): void {
   isOpen.value = false
   copilot.cancel()
 }
 
+/**
+ * 打开指定步骤的运行结果视图并关闭助手弹窗。
+ * @param nodeId 目标步骤节点标识
+ */
 async function selectStep(nodeId: string): Promise<void> {
   if (
     !optimization.view.value.run?.steps.some(

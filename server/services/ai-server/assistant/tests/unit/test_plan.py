@@ -1,8 +1,4 @@
-"""计划子系统：入参校验、纪律扶正、渲染与「当前项点名」。
-
-这一层守的是 ADR-0024 的三件事：整份重写要收得住模型的坏输入、
-渲染时当前项必须单独点名、完结的计划不再占提示词。
-"""
+"""验证计划子系统的入参校验、状态规整与提示词渲染契约。"""
 
 import uuid
 
@@ -20,11 +16,13 @@ from ai_assistant.apps.chat.services.planning.plan import (
 
 
 def test_only_plan_write_belongs_to_the_plan_subsystem() -> None:
+    """验证仅 plan.write 工具名属于计划子系统。"""
     assert is_plan_tool("plan.write")
     assert not is_plan_tool("points.search")
 
 
 def test_a_minimal_plan_gets_defaults_filled() -> None:
+    """验证最小计划输入会补齐默认状态与项字段。"""
     plan = plan_of({"items": [{"title": "绑温度槽"}]})
     assert plan["state"] == "active"
     assert plan["items"] == [
@@ -33,6 +31,7 @@ def test_a_minimal_plan_gets_defaults_filled() -> None:
 
 
 def test_items_must_be_a_nonempty_list() -> None:
+    """验证计划项为空或非列表时被拒绝。"""
     with pytest.raises(PlanInvalid):
         plan_of({"items": []})
     with pytest.raises(PlanInvalid):
@@ -40,23 +39,26 @@ def test_items_must_be_a_nonempty_list() -> None:
 
 
 def test_an_item_without_title_is_rejected() -> None:
+    """验证缺少标题的计划项被拒绝。"""
     with pytest.raises(PlanInvalid):
         plan_of({"items": [{"status": "pending"}]})
 
 
 def test_an_unknown_status_is_rejected() -> None:
+    """验证包含未知状态的计划项被拒绝。"""
     with pytest.raises(PlanInvalid):
         plan_of({"items": [{"title": "a", "status": "doing"}]})
 
 
 def test_an_oversized_plan_is_rejected() -> None:
+    """验证超过数量上限的计划被拒绝。"""
     items = [{"title": f"第 {i} 步"} for i in range(MAX_PLAN_ITEMS + 1)]
     with pytest.raises(PlanInvalid):
         plan_of({"items": items})
 
 
 def test_only_the_first_in_progress_survives() -> None:
-    """纪律问题就地扶正，不值得为它多一次往返。"""
+    """验证多个进行中计划项仅保留首项为进行中。"""
     plan = plan_of(
         {
             "items": [
@@ -70,6 +72,7 @@ def test_only_the_first_in_progress_survives() -> None:
 
 
 def test_a_fully_terminal_plan_is_done() -> None:
+    """验证所有项均为终态时计划整体状态为完成。"""
     plan = plan_of(
         {
             "items": [
@@ -83,7 +86,7 @@ def test_a_fully_terminal_plan_is_done() -> None:
 
 
 def test_render_names_the_in_progress_item() -> None:
-    """当前项必须单独点名——埋在清单里模型会接着做别的项。"""
+    """验证渲染输出显式指出当前进行中的计划项及各状态标记。"""
     plan = plan_of(
         {
             "title": "绑完整屏",
@@ -102,6 +105,7 @@ def test_render_names_the_in_progress_item() -> None:
 
 
 def test_render_points_to_the_next_pending_item_when_idle() -> None:
+    """验证无进行中项时渲染输出指向下一个待办项。"""
     plan = plan_of(
         {
             "items": [
@@ -114,13 +118,14 @@ def test_render_points_to_the_next_pending_item_when_idle() -> None:
 
 
 def test_a_done_plan_renders_to_nothing() -> None:
-    """完结的计划不再占提示词的一个字。"""
+    """验证已完成或空计划渲染为空字符串。"""
     plan = plan_of({"items": [{"title": "a", "status": "done"}]})
     assert render(plan) == ""
     assert render(None) == ""
 
 
 def test_notes_survive_into_the_rendering() -> None:
+    """验证计划项备注会完整保留在渲染结果中。"""
     plan = plan_of(
         {"items": [{"title": "a", "status": "failed", "note": "点位不存在"}]}
     )
@@ -130,6 +135,7 @@ def test_notes_survive_into_the_rendering() -> None:
 
 
 async def test_plan_tools_reject_unknown_names() -> None:
+    """验证计划工具执行器拒绝未知工具名。"""
     tools = plan_service.PlanTools(
         sessions=_refuse_sessions, chat_session_id=uuid.uuid4()
     )
@@ -138,14 +144,20 @@ async def test_plan_tools_reject_unknown_names() -> None:
 
 
 def _refuse_sessions() -> "_NeverOpen":
+    """返回禁止开启数据库会话的占位上下文管理器。"""
     return _NeverOpen()
 
 
 class _NeverOpen:
-    """开库即失败的口子：这些用例根本不该碰库。"""
+    """在误开数据库会话时立即失败的测试上下文管理器。"""
 
     async def __aenter__(self) -> AsyncSession:
+        """进入上下文时触发断言以阻止访问数据库。"""
         raise AssertionError("这个用例不该开数据库会话")
 
     async def __aexit__(self, *args: object) -> None:
-        return None
+        """退出占位上下文而不执行清理。
+
+        Args: args。
+        """
+        return None  # noqa: RET501

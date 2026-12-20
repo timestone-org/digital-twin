@@ -18,14 +18,15 @@ from opcua_server.apps.instance.models import (
     Base,
 )
 
-INSTANCES = "opcua.opcua_instances"
-NODES = "opcua.opcua_nodes"
-TYPES = "opcua.opcua_types"
-CREDENTIALS = "opcua.opcua_instance_credentials"
-TRUSTED_CERTS = "opcua.opcua_instance_trusted_certs"
+INSTANCES = "opcua.opcua_instances"  # 实例表全限定名
+NODES = "opcua.opcua_nodes"  # 节点表全限定名
+TYPES = "opcua.opcua_types"  # 自定义类型表全限定名
+CREDENTIALS = "opcua.opcua_instance_credentials"  # 实例凭据表全限定名
+TRUSTED_CERTS = "opcua.opcua_instance_trusted_certs"  # 受信任证书表全限定名
+# 发布参数覆盖记录表全限定名
 PUBLISH_PARAM_CHANGES = "opcua.opcua_publish_param_changes"
 
-EXPECTED_TABLES = {
+EXPECTED_TABLES = {  # 服务独占的数据表集合
     INSTANCES,
     NODES,
     TYPES,
@@ -33,15 +34,16 @@ EXPECTED_TABLES = {
     TRUSTED_CERTS,
     PUBLISH_PARAM_CHANGES,
 }
-# PostgreSQL 的标识符上限
-IDENTIFIER_LIMIT = 63
+IDENTIFIER_LIMIT = 63  # PostgreSQL 标识符长度上限
 
 
 def _table(name: str) -> Table:
+    """按全限定表名获取模型元数据表对象。Args: name。"""
     return Base.metadata.tables[name]
 
 
 def _constraint_names(name: str) -> set[str]:
+    """返回指定表的具名约束名称集合。Args: name。"""
     return {
         str(item.name)
         for item in _table(name).constraints
@@ -50,12 +52,14 @@ def _constraint_names(name: str) -> set[str]:
 
 
 def _server_default(table_name: str, column_name: str) -> str:
+    """提取指定列的服务端默认值表达式。Args: table_name, column_name。"""
     default = _table(table_name).columns[column_name].server_default
     assert isinstance(default, DefaultClause)
     return str(default.arg)
 
 
 def _unique_columns(name: str) -> set[tuple[str, ...]]:
+    """返回指定表全部唯一约束覆盖的列名元组集合。Args: name。"""
     return {
         tuple(column.name for column in item.columns)
         for item in _table(name).constraints

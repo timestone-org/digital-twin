@@ -1,10 +1,4 @@
-"""AST → 记号树：把公式渲染成人读的数学式，供前端摆成 HTML 做校对。
-
-除法摊成分式、聚合摊成带上下标的符号、分支收成一个大括号分段函数、列标识换成
-列**名称**。放后端的理由：前端再解析一遍就是第二个解析器，两者对优先级的理解
-迟早分叉，而分叉的表现是「读法显示的和实际算的不是一回事」，比不显示读法更糟
-（docs/DATASET_DESIGN.md §5.9）。
-"""
+"""将已解析公式转换为供展示与校对的记号树及纯文本。"""
 
 import ast
 from collections.abc import Callable, Mapping
@@ -31,21 +25,17 @@ from platform_server.apps.dataset.formula.windows import (
     parse_window,
 )
 
-# 一个记号节点。⚠ 它是要发给前端的 JSON，故是边界类型
 NotationNode = dict[str, Any]
 
-# 二元运算符 → 数学符号。除法不在此列：它被摊成分式
-_BIN_SYMBOLS: dict[type[ast.operator], str] = {
+_BIN_SYMBOLS: dict[type[ast.operator], str] = {  # 二元运算符展示符号映射
     ast.Add: "+",
     ast.Sub: "−",
     ast.Mult: "×",
     ast.Mod: "mod",
-    # ⚠ 不能也画成 ÷：那是真除法（分式）在线性文本里的读法，两者算出来不同
     ast.FloorDiv: "整除",
 }
-# 乘法档里不满足结合律的运算：右操作数要更紧，`a × (b mod c)` ≠ `a × b mod c`
-_NON_ASSOCIATIVE_MUL = ("mod", "整除")
-_CMP_SYMBOLS: dict[type[ast.cmpop], str] = {
+_NON_ASSOCIATIVE_MUL = ("mod", "整除")  # 非结合的乘除档运算符
+_CMP_SYMBOLS: dict[type[ast.cmpop], str] = {  # 比较运算符展示符号映射
     ast.Eq: "=",
     ast.NotEq: "≠",
     ast.Lt: "<",
@@ -53,8 +43,7 @@ _CMP_SYMBOLS: dict[type[ast.cmpop], str] = {
     ast.Gt: ">",
     ast.GtE: "≥",
 }
-# 聚合函数 → 展示符号。Σ 只给求和，其余用小写词，生造符号反而难认
-_AGG_SYMBOLS = {
+_AGG_SYMBOLS = {  # 聚合函数展示符号映射
     "SUM_OVER": "Σ",
     "SUM_COMPLETE_OVER": "Σ完整",
     "AVG_OVER": "avg",
@@ -70,9 +59,7 @@ _AGG_SYMBOLS = {
     "MAX_ALL": "max",
     "COUNT_ALL": "count",
 }
-# 标量函数 → 中文提示。⚠ `IF` / `IFS` / `SQRT` / `POW` 不在表里：它们有专门的
-# 节点类型，不走 `fn`
-_FN_LABELS = {
+_FN_LABELS = {  # 标量函数中文名称映射
     "ABS": "绝对值",
     "ROUND": "四舍五入",
     "CEIL": "向上取整",
@@ -116,27 +103,21 @@ _FN_LABELS = {
     "OR": "或",
 }
 
-# `PREV({列}, n)` 写了第二个实参时的实参个数
-_PREV_WITH_STEPS = 2
+_PREV_WITH_STEPS = 2  # 包含步长参数时的 PREV 实参数
 
-# 运算优先级，决定要不要补括号（数越大越紧）。
-# ⚠ 取非与取负**不同档**：`-x` 比加法紧，而 `not x` 比比较还松。合成一档的
-# 表现是 `(not {a}) + 1` 画成「非 a + 1」——读起来成了 `not (a + 1)`，与真正
-# 参与计算的式子不是一回事
-_PREC_LOGIC = 1
-_PREC_NOT = 2
-_PREC_CMP = 3
-_PREC_ADD = 4
-_PREC_MUL = 5
-_PREC_UNARY = 6
-_PREC_POW = 7
-# frac / sqrt / agg / fn / cases 自带视觉分组，不需要外层括号
-_PREC_ATOM = 9
+_PREC_LOGIC = 1  # 逻辑合取析取优先级
+_PREC_NOT = 2  # 逻辑取非优先级
+_PREC_CMP = 3  # 比较运算优先级
+_PREC_ADD = 4  # 加减运算优先级
+_PREC_MUL = 5  # 乘除取余优先级
+_PREC_UNARY = 6  # 一元正负优先级
+_PREC_POW = 7  # 幂运算优先级
+_PREC_ATOM = 9  # 自带分组的原子节点优先级
 
 
 @dataclass(frozen=True)
 class ColumnLabel:
-    """渲染一列时要用的展示信息。"""
+    """表示渲染列引用所需的名称与单位信息。"""
 
     name: str
     unit: str | None = None
@@ -144,7 +125,7 @@ class ColumnLabel:
 
 @dataclass(frozen=True)
 class TableLabels:
-    """渲染跨表引用时要用的展示信息。"""
+    """表示渲染跨表引用所需的表名与列展示信息。"""
 
     name: str
     columns: Mapping[str, ColumnLabel] = field(
@@ -157,15 +138,15 @@ def to_notation(
     columns: Mapping[str, ColumnLabel] | None = None,
     tables: Mapping[str, TableLabels] | None = None,
 ) -> NotationNode:
-    """把已解析的公式翻成记号树。
+    """将已解析的公式转换为记号树。
 
-    Args: parsed, columns（{列key: 展示信息}）, tables（{表code: 展示信息}）。
+    Args: parsed, columns, tables。
     """
     return _Builder(parsed, columns or {}, tables or {}).build()
 
 
 class _Builder:
-    """AST → 记号树。"""
+    """负责将公式语法树构造为记号树。"""
 
     def __init__(
         self,
@@ -173,7 +154,7 @@ class _Builder:
         columns: Mapping[str, ColumnLabel],
         tables: Mapping[str, TableLabels],
     ) -> None:
-        """绑定这一次要渲染的公式与展示信息。
+        """初始化记号树构造器所需的公式与展示标签。
 
         Args: parsed, columns, tables。
         """
@@ -182,11 +163,11 @@ class _Builder:
         self._tables = tables
 
     def build(self) -> NotationNode:
-        """从表达式根节点开始渲染。"""
+        """生成整条公式对应的记号树根节点。"""
         return self.visit(self._parsed.tree.body)
 
     def visit(self, node: ast.expr) -> NotationNode:
-        """渲染一个节点。
+        """将单个表达式节点转换为记号节点。
 
         Args: node。
         """
@@ -199,7 +180,7 @@ class _Builder:
         return self._operator(node)
 
     def _operator(self, node: ast.expr) -> NotationNode:
-        """运算符节点。
+        """转换各类运算符及条件表达式节点。
 
         Args: node。
         """
@@ -216,7 +197,7 @@ class _Builder:
         raise FormulaError(f"无法渲染的表达式：{type(node).__name__}")
 
     def _column(self, key: str) -> NotationNode:
-        """一列：本表画名称，跨表画「表名·列名」。
+        """生成本表或跨表列引用记号节点。
 
         Args: key。
         """
@@ -227,7 +208,6 @@ class _Builder:
             )
         label = self._columns.get(key)
         return {
-            # 有列名就用列名——公式要读起来像业务口径，而不是像代码
             "t": "col",
             "name": label.name if label is not None else key,
             "unit": label.unit if label is not None else None,
@@ -235,7 +215,7 @@ class _Builder:
         }
 
     def _external(self, ref: ExternalRef) -> NotationNode:
-        """跨表引用画成「表名·列名」，让人一眼看出这不是本表的数。
+        """生成跨表列引用记号节点。
 
         Args: ref。
         """
@@ -251,12 +231,11 @@ class _Builder:
         }
 
     def _binop(self, node: ast.BinOp) -> NotationNode:
-        """四则与幂。除法摊成分式，幂摊成上标。
+        """生成二元运算、分式或幂运算记号节点。
 
         Args: node。
         """
         if isinstance(node.op, ast.Div):
-            # 分子分母各自成块，天然分组，不用再补括号
             return {
                 "t": "frac",
                 "num": self.visit(node.left),
@@ -279,7 +258,7 @@ class _Builder:
         }
 
     def _unaryop(self, node: ast.UnaryOp) -> NotationNode:
-        """取负与取非；一元加号无意义，直接透传。
+        """生成一元运算记号节点。
 
         Args: node。
         """
@@ -291,7 +270,7 @@ class _Builder:
         return inner
 
     def _boolop(self, node: ast.BoolOp) -> NotationNode:
-        """`and` / `or` 画成「且」「或」。
+        """生成逻辑合取或析取记号节点。
 
         Args: node。
         """
@@ -304,7 +283,7 @@ class _Builder:
         }
 
     def _compare(self, node: ast.Compare) -> NotationNode:
-        """链式比较摊成「且」，读起来更直观。
+        """生成比较或链式比较记号节点。
 
         Args: node。
         """
@@ -330,12 +309,8 @@ class _Builder:
         return {"t": "logic", "op": "且", "args": links}
 
     def _cases(self, node: ast.expr) -> NotationNode:
-        """分支 → 大括号分段函数。嵌在「否则」位上的会被摊平成并列的几档。
+        """生成分段分支记号节点。
 
-        ⚠ **不设档数上限**：要画的是真正参与计算的那个式子，截断会画出一条与
-        落库公式不一样的算式。摊不动时 `collect_arms` 原样退回入参，照常 visit
-        下去会分派回本方法、在同一个节点上原地打转 → `RecursionError` → 详情页
-        与校验端点一起 500，故在这里当场报错（docs/DATASET_DESIGN.md §5.9）。
         Args: node。
         """
         arms: list[tuple[ast.expr, ast.expr]] = []
@@ -344,8 +319,6 @@ class _Builder:
             raise FormulaError("分支公式摊不开，无法渲染成分段式")
         return {
             "t": "cases",
-            # ⚠ 每一档也带 t 标签：「树上每个 dict 都是一个可分派的节点」这条
-            # 不变量一破，任何按 t 递归的遍历都会在这个无标签的壳上撞出未知节点
             "arms": [
                 {
                     "t": "arm",
@@ -358,7 +331,7 @@ class _Builder:
         }
 
     def _call(self, node: ast.Call) -> NotationNode:
-        """函数调用。四族各有各的画法。
+        """生成函数调用对应的记号节点。
 
         Args: node。
         """
@@ -390,7 +363,7 @@ class _Builder:
         }
 
     def _aggregate(self, name: str, node: ast.Call) -> NotationNode:
-        """时间窗与整列聚合；完整日合计多一个步长实参。
+        """生成时间窗或整列聚合记号节点。
 
         Args: name, node。
         """
@@ -400,7 +373,6 @@ class _Builder:
             "t": "agg",
             "sym": _AGG_SYMBOLS[name],
             "label": _agg_label(spec),
-            # func / window 只给回写公式文本用，展示不需要
             "func": name,
             "window": spec.literal if spec is not None else None,
             "x": self._column(key),
@@ -408,7 +380,10 @@ class _Builder:
 
 
 def _window_of(name: str, node: ast.Call) -> WindowSpec | None:
-    """聚合调用的时间窗；整列聚合给 None。Args: name, node。"""
+    """解析聚合调用的时间窗规格。
+
+    Args: name, node。
+    """
     if name not in WINDOW_FUNCS:
         return None
     literal = str(const_value(node.args[1]))
@@ -418,7 +393,10 @@ def _window_of(name: str, node: ast.Call) -> WindowSpec | None:
 
 
 def _agg_label(spec: WindowSpec | None) -> str:
-    """聚合符号下标那句话。Args: spec。"""
+    """生成聚合记号的下标说明文案。
+
+    Args: spec。
+    """
     if spec is None:
         return "全表"
     if spec.step_s is not None:
@@ -427,11 +405,8 @@ def _agg_label(spec: WindowSpec | None) -> str:
 
 
 def _constant(value: object) -> NotationNode:
-    """字面量。
+    """生成字面量值对应的记号节点。
 
-    ⚠ 布尔与空值显示成中文，但**必须带上 raw**：没有它，回写时只能把「空」当
-    普通字符串加引号写回，`None` 就成了字符串 `'空'`——而非空字符串恒为真，
-    语义正好反过来，且不报任何错。
     Args: value。
     """
     if isinstance(value, bool):
@@ -440,14 +415,13 @@ def _constant(value: object) -> NotationNode:
         return {"t": "text", "v": "空", "raw": None}
     if isinstance(value, str):
         return {"t": "text", "v": value}
-    # 整数浮点去掉尾巴：3600.0 → 3600
     if isinstance(value, float) and value.is_integer():
         return {"t": "num", "v": str(int(value))}
     return {"t": "num", "v": str(value)}
 
 
 def _power(base: NotationNode, exponent: NotationNode) -> NotationNode:
-    """幂节点。中缀 `**` 与 `POW(x, y)` 画成同一个。
+    """构造幂运算记号节点。
 
     Args: base, exponent。
     """
@@ -455,7 +429,7 @@ def _power(base: NotationNode, exponent: NotationNode) -> NotationNode:
 
 
 def _right_tightening(symbol: str, right: NotationNode) -> int:
-    """右操作数要比本档紧几级：`a − (b − c)`、`a × (b mod c)` 都不能去括号。
+    """计算右操作数所需的额外优先级提升级数。
 
     Args: symbol, right。
     """
@@ -467,7 +441,7 @@ def _right_tightening(symbol: str, right: NotationNode) -> int:
     return 1 if symbol == "×" and is_loose else 0
 
 
-_NODE_PREC = {
+_NODE_PREC = {  # 记号节点类型优先级映射
     "logic": _PREC_LOGIC,
     "not": _PREC_NOT,
     "cmp": _PREC_CMP,
@@ -477,19 +451,18 @@ _NODE_PREC = {
 
 
 def _prec(node: NotationNode) -> int:
-    """记号节点的优先级，用来判断子节点要不要加括号。
+    """返回记号节点对应的运算优先级。
 
     Args: node。
     """
     kind = node.get("t")
     if kind == "bin":
         return _PREC_ADD if node["op"] in ("+", "−") else _PREC_MUL
-    # frac / sqrt / agg / fn / cases 自带视觉分组，不需要外层括号
     return _NODE_PREC.get(str(kind), _PREC_ATOM)
 
 
 def _wrap(node: NotationNode, min_prec: int) -> NotationNode:
-    """优先级不够就补一层括号。
+    """按最小优先级要求为记号节点补加括号包裹。
 
     Args: node, min_prec。
     """
@@ -497,10 +470,8 @@ def _wrap(node: NotationNode, min_prec: int) -> NotationNode:
 
 
 def to_plain_text(node: NotationNode) -> str:
-    """记号树 → 一行纯文本，列表页、悬停提示与日志里用。
+    """将记号树转换为单行纯文本描述。
 
-    ⚠ 认不出的节点渲染成 `?`，**绝不抛异常**：一个能识别的节点少了个子字段就
-    会让递归撞上缺键，把整个弹窗打黑（docs/DATASET_DESIGN.md §5.9）。
     Args: node。
     """
     render = _PLAIN.get(str(node.get("t")))
@@ -513,11 +484,8 @@ def to_plain_text(node: NotationNode) -> str:
 
 
 def _operand(node: NotationNode) -> str:
-    """算式里的一个操作数。
+    """将记号节点渲染为算式中的操作数文本。
 
-    ⚠ **分段一律括起来**：二维渲染里大括号自带分组，摊成一行之后
-    `IF({进水} > 1, 1, 0) + 3` 会念成「…否则 0 + 3」，`+3` 看着挂在兜底那一档
-    上。`_prec` 表达不了这件事——同一棵树，二维里分段是原子，线性里不是。
     Args: node。
     """
     inner = to_plain_text(node)
@@ -525,8 +493,10 @@ def _operand(node: NotationNode) -> str:
 
 
 def _side(node: NotationNode, min_prec: int) -> str:
-    """线性文本里的一个操作数，优先级不够就补括号。Args: node, min_prec。"""
-    # ⚠ 分式在二维里是原子，摊成一行却是乘法档：`a ÷ (b × c)` 不能去括号
+    """按优先级要求将节点渲染为线性操作数文本。
+
+    Args: node, min_prec。
+    """
     text = _operand(node)
     if node.get("t") in ("paren", "cases"):
         return text
@@ -535,7 +505,10 @@ def _side(node: NotationNode, min_prec: int) -> str:
 
 
 def _plain_bin(node: NotationNode) -> str:
-    """二元运算摊成一行；取余、整除右边的分式要括起来。Args: node。"""
+    """将二元运算节点渲染为单行文本。
+
+    Args: node。
+    """
     right: NotationNode = node["r"]
     tighter = node["op"] in _NON_ASSOCIATIVE_MUL
     rendered = _side(right, _PREC_MUL + 1) if tighter else _operand(right)
@@ -543,7 +516,7 @@ def _plain_bin(node: NotationNode) -> str:
 
 
 def _plain_cases(node: NotationNode) -> str:
-    """分段函数摊成一行。
+    """将分段函数节点渲染为单行文本。
 
     Args: node。
     """
@@ -552,7 +525,7 @@ def _plain_cases(node: NotationNode) -> str:
 
 
 def _plain_prev(node: NotationNode) -> str:
-    """跨行引用。
+    """将跨行引用节点渲染为单行文本。
 
     Args: node。
     """
@@ -560,7 +533,7 @@ def _plain_prev(node: NotationNode) -> str:
     return f"上一条的 {_operand(node['x'])}{suffix}"
 
 
-_PLAIN: dict[str, Callable[[NotationNode], str]] = {
+_PLAIN: dict[str, Callable[[NotationNode], str]] = {  # 记号类型纯文本渲染器映射
     "col": lambda node: str(node["name"]),
     "ext": lambda node: f"{node['table']}·{node['name']}",
     "num": lambda node: str(node["v"]),

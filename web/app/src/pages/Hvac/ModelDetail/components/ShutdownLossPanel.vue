@@ -43,6 +43,7 @@ const canRun = computed(
     (!manual.value || Object.keys(readings.value).length > 0),
 )
 
+/** 加载当前房间的机组列表与读数草稿。 */
 async function loadUnits(): Promise<void> {
   loading.value = true
   catalogError.value = ''
@@ -63,6 +64,12 @@ async function loadUnits(): Promise<void> {
   )
 }
 
+/**
+ * 更新指定机组的手动工况读数。
+ * @param serial 机组编号
+ * @param key 读数字段名
+ * @param value 输入数值
+ */
 function edit(
   serial: string,
   key: keyof AcUnitReadingValues,
@@ -73,12 +80,18 @@ function edit(
     draft.value = { ...draft.value, [serial]: { ...previous, [key]: value } }
 }
 
+/**
+ * 切换机组是否纳入关机前运行组合。
+ * @param serial 机组编号
+ * @param value 是否选中
+ */
 function select(serial: string, value: boolean): void {
   selected.value = value
     ? [...selected.value, serial].sort()
     : selected.value.filter((item) => item !== serial)
 }
 
+/** 发起全停至首次失标时间预测。 */
 async function predict(): Promise<void> {
   if (!canRun.value || pending.value) return
   const body = {

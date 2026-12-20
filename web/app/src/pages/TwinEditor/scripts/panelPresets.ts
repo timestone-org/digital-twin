@@ -1,15 +1,13 @@
-/**
- * @fileoverview 信息牌外观预设；切换只调整风格、装饰与动效，保留配色和布局。
- */
+/** @fileoverview 信息牌外观预设定义及当前样式匹配。 */
 import type { TwinPanelStyle } from '@dt/twin-config'
 
-/** 一个外观预设。`patch` 逐键浅合并进 `panel.style`。 */
+/** 信息牌外观预设定义。 */
 export interface TwinPanelPreset {
-  /** 稳定 id，用作按钮 key 与测试断言。 */
+  /** 预设稳定标识。 */
   id: string
-  /** 按钮文案，2–5 字。 */
+  /** 预设显示名称。 */
   label: string
-  /** 一句话说明它长什么样。 */
+  /** 预设用途简短说明。 */
   hint: string
   patch: Pick<
     TwinPanelStyle,
@@ -17,10 +15,7 @@ export interface TwinPanelPreset {
   >
 }
 
-/**
- * 八套常用外观。刻意都不动 `accent` 与 `background`：主题色是用户按项目定的，
- * 换个版式就把它改掉，等于每次试样式都要重挑一次颜色。
- */
+// 常用信息牌外观预设列表
 export const TWIN_PANEL_PRESETS: readonly TwinPanelPreset[] = [
   {
     id: 'plain-card',
@@ -129,9 +124,8 @@ export const TWIN_PANEL_PRESETS: readonly TwinPanelPreset[] = [
 ]
 
 /**
- * 当前样式命中了哪个预设；都不像时给 null（用户手调过）。
- * 只比预设列出的那几个键——没列的键本就允许各不相同。
- * @param style 当前样式
+ * 查找与当前样式匹配的预设标识；无匹配项时返回空值。
+ * @param style 当前信息牌样式
  */
 export function matchedPanelPreset(style: TwinPanelStyle): string | null {
   const hit = TWIN_PANEL_PRESETS.find((preset) =>

@@ -1,21 +1,19 @@
-/**
- * @fileoverview 节点显示名：图层树、属性面板标题与联动目标列表共用一份。
- * 用户别名存 `configJson.__label`（双下划线 = schema 外私有键，随导入导出、
- * 撤销与草稿自动透传），缺省回落模块 displayName，再落原始 type。
- */
+/** @fileoverview 节点显示名的解析与用户别名配置更新。 */
 import type { DashboardNodePayload } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
 
-/** 节点别名在 configJson 里的私有键。 */
-export const NODE_LABEL_KEY = '__label'
+export const NODE_LABEL_KEY = '__label' // 节点别名在 configJson 中的私有键
 
-/** 未起别名时用来提炼内容摘要的配置键，按语义优先级排列。 */
-const SUMMARY_KEYS = ['title', 'label', 'text'] as const
-const MAX_SUMMARY_LENGTH = 16
+const SUMMARY_KEYS = ['title', 'label', 'text'] as const // 内容摘要提取键优先级
+const MAX_SUMMARY_LENGTH = 16 // 内容摘要最大字符数
 
+/** 可解析显示名的节点字段子集。 */
 type Labeled = Pick<DashboardNodePayload, 'moduleType' | 'configJson'>
 
-/** 已存别名；非字符串或全空白视为未设置。 */
+/**
+ * 读取节点已设置的非空白别名。
+ * @param node 目标节点
+ */
 function rawLabel(node: Labeled): string | undefined {
   const raw = node.configJson[NODE_LABEL_KEY]
   if (typeof raw !== 'string') return undefined
@@ -23,7 +21,10 @@ function rawLabel(node: Labeled): string | undefined {
   return trimmed === '' ? undefined : trimmed
 }
 
-/** 从常用文案配置里抽一段短摘要，让多个同类未命名模块一眼分得开。 */
+/**
+ * 从节点配置文案中提取简短内容摘要。
+ * @param configJson 节点配置对象
+ */
 function contentSummary(
   configJson: Record<string, unknown>,
 ): string | undefined {
@@ -39,7 +40,11 @@ function contentSummary(
   return undefined
 }
 
-/** 节点显示名：用户别名 > 模块 displayName（含内容摘要） > 原始 type。 */
+/**
+ * 解析节点显示名，依次取用户别名、模块名称与内容摘要或原始模块类型。
+ * @param node 目标节点
+ * @param getManifest 模块清单查询函数
+ */
 export function nodeLabelOf(
   node: Labeled,
   getManifest: GetModuleManifest,
@@ -53,8 +58,9 @@ export function nodeLabelOf(
 }
 
 /**
- * 提交别名后的新配置；空白 = 清除别名（删键而不是存空串，导出的 JSON 不留噪声）。
- * 与当前别名相同返回 null，调用方据此跳过——否则每次失焦都往撤销栈压一笔空步骤。
+ * 返回更新节点别名后的新配置；空白表示清除别名，无变化时返回 null。
+ * @param node 目标节点
+ * @param raw 输入的别名文本
  */
 export function configWithLabel(
   node: Labeled,

@@ -63,6 +63,7 @@ def observe_download(
     with active_transactions() as active:
 
         async def read(key: str) -> bytes:
+            """记录下载期间的活跃事务数并读取对象字节。Args: key。"""
             reads.append(len(active))
             return await original(key)
 
@@ -73,6 +74,7 @@ def observe_download(
 async def test_recompute_fetches_its_model_before_the_write_transaction(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证重算任务在写事务外预先下载模型。Args: app_context, monkeypatch。"""
     table_id = await a_model_table(app_context)
     with observe_download(app_context, monkeypatch) as reads:
         _, outcome = await run_recompute(app_context, table_id)
@@ -88,6 +90,7 @@ async def test_recompute_fetches_its_model_before_the_write_transaction(
 async def test_an_empty_recompute_window_does_not_download_a_model(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证空重算窗口不会触发模型下载。Args: app_context, monkeypatch。"""
     table_id = await a_model_table(app_context)
     with observe_download(app_context, monkeypatch) as reads:
         _, outcome = await run_recompute(
@@ -101,6 +104,7 @@ async def test_an_empty_recompute_window_does_not_download_a_model(
 async def test_row_creation_downloads_the_model_outside_its_transaction(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证新建记录在写事务外下载所需模型。Args: app_context, monkeypatch。"""
     table_id = await a_model_table(app_context)
     with observe_download(app_context, monkeypatch) as reads:
         answer = await create_record(
@@ -121,6 +125,10 @@ async def test_row_creation_downloads_the_model_outside_its_transaction(
 async def test_edits_and_corrections_download_models_outside_the_transaction(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
+    """验证编辑、修正与撤销操作均在写事务外下载模型。
+
+    Args: app_context, monkeypatch, operation。
+    """
     client = app_context.client
     table_id = await a_model_table(app_context)
     await create_column(

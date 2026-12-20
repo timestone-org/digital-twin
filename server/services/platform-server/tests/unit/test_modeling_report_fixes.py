@@ -1,4 +1,4 @@
-"""纯报告、展示与表单显隐元数据缺陷的回归测试（零模型数值影响）。"""
+"""验证建模报告块展示口径与表单条件显隐元数据契约。"""
 
 from datetime import UTC, datetime
 
@@ -36,6 +36,10 @@ from unit.anomaly_fakes import training_pair
 
 
 def _wide_numeric_frame(rows: int, cols: int) -> Frame:
+    """构造指定行列数的宽表数值测试数据帧。
+
+    Args: rows, cols。
+    """
     columns = tuple(
         FrameColumn(
             key=f"c{index}",
@@ -56,6 +60,7 @@ def _wide_numeric_frame(rows: int, cols: int) -> Frame:
 
 
 def _regression_frames() -> tuple[Frame, Frame]:
+    """构造用于回归测试的训练与测试数据帧对。"""
     columns = (
         FrameColumn(
             key="temperature",
@@ -93,6 +98,7 @@ def _regression_frames() -> tuple[Frame, Frame]:
 
 
 def _classification_frames() -> tuple[Frame, Frame]:
+    """构造用于分类测试的训练与测试数据帧对。"""
     columns = (
         FrameColumn(
             key="temperature",
@@ -124,6 +130,10 @@ def _classification_frames() -> tuple[Frame, Frame]:
 def _hvac_audit_row(
     outcome: str, duration_minutes: float, temperature: float
 ) -> tuple[object, ...]:
+    """构造单条暖通审计测试数据行。
+
+    Args: outcome, duration_minutes, temperature。
+    """
     facts = {
         "outcome": outcome,
         "running_set": "K01",
@@ -139,6 +149,7 @@ def _hvac_audit_row(
 
 
 def test_anomaly_model_fits_block_uses_params_and_sd_key() -> None:
+    """验证异常检测模型拟合块包含参数字典及标准差字段。"""
     operator, _ = registry.build(
         "anomaly_model", {"algorithm": "isolation_forest", "n_estimators": 20}
     )
@@ -154,6 +165,7 @@ def test_anomaly_model_fits_block_uses_params_and_sd_key() -> None:
 
 
 def test_hvac_startup_filter_report_counts_dropped_and_truncation() -> None:
+    """验证暖通开机筛选报告正确统计丢弃行数与截断告警。"""
     columns = (
         FrameColumn(key="temperature", name="温度", dtype=DTYPE_NUMBER),
         FrameColumn(
@@ -192,6 +204,7 @@ def test_hvac_startup_filter_report_counts_dropped_and_truncation() -> None:
 
 
 def test_key_join_and_concat_rows_report_bind_left_port() -> None:
+    """验证键值连接与行拼接报告的输入行数绑定左端口数据。"""
     left = Frame(
         columns=(
             FrameColumn(key="k", name="键", dtype=DTYPE_STRING),
@@ -225,6 +238,7 @@ def test_key_join_and_concat_rows_report_bind_left_port() -> None:
 
 
 def test_group_describe_and_correlation_reports_do_not_report_drops() -> None:
+    """验证分组聚合、描述统计与相关性报告均记录零丢弃行。"""
     wide = _wide_numeric_frame(rows=30, cols=22)
     grouped_input = Frame(
         columns=(
@@ -265,6 +279,10 @@ def test_group_describe_and_correlation_reports_do_not_report_drops() -> None:
 def test_continuous_model_report_hides_classes_and_compares_splits(
     algorithm: str,
 ) -> None:
+    """验证回归模型报告隐藏类别字段并展示训练与测试对比指标。
+
+    Args: algorithm。
+    """
     train, test = _regression_frames()
     operator, _ = registry.build(
         "regression_model", {"algorithm": algorithm, "n_estimators": 20}
@@ -284,6 +302,7 @@ def test_continuous_model_report_hides_classes_and_compares_splits(
 
 
 def test_classification_report_shows_split_scores_and_distribution() -> None:
+    """验证分类模型报告包含类别字段、分集得分及主图块。"""
     train, test = _classification_frames()
     operator, _ = registry.build(
         "classification_model",
@@ -303,6 +322,7 @@ def test_classification_report_shows_split_scores_and_distribution() -> None:
 
 
 def test_residual_drift_items_clamps_out_of_order_timestamps() -> None:
+    """验证残差漂移统计正确处理乱序时间戳并保持样本总数一致。"""
     scored = Scored(
         truth=(10.0, 10.0, 10.0, 10.0),
         predicted=(10.0, 0.0, 10.0, 10.0),
@@ -319,6 +339,7 @@ def test_residual_drift_items_clamps_out_of_order_timestamps() -> None:
 
 
 def test_feature_importance_empty_test_raises_operator_error() -> None:
+    """验证特征重要性算子在测试集为空时抛出算子异常。"""
     train, test = _regression_frames()
     model_op, _ = registry.build("linear_regression", {})
     model_payload = model_op.run({"train": train, "test": test})["model"]
@@ -329,6 +350,7 @@ def test_feature_importance_empty_test_raises_operator_error() -> None:
 
 
 def test_pca_report_truncates_cumulative_to_match_explained() -> None:
+    """验证主成分报告的累计解释方差与解释方差同步截断。"""
     count = MAX_EXPLAINED + 5
     run = PcaRun(
         columns=tuple(f"x{i}" for i in range(count)),
@@ -349,6 +371,7 @@ def test_pca_report_truncates_cumulative_to_match_explained() -> None:
 
 
 def test_clustering_report_uses_hint_for_informational_notes() -> None:
+    """验证聚类分析报告将提示性说明标记为 hint 级别。"""
     frame = _wide_numeric_frame(rows=24, cols=3)
     operator, _ = registry.build(
         "clustering_analysis", {"algorithm": "kmeans", "n_clusters": 3}
@@ -364,6 +387,7 @@ def test_clustering_report_uses_hint_for_informational_notes() -> None:
 
 
 def test_energy_rules_report_summarizes_full_batch() -> None:
+    """验证能耗规则报告按全量输入批次计算汇总统计指标。"""
     frame = Frame(
         columns=(
             FrameColumn(key="total_energy", name="总能耗", dtype=DTYPE_NUMBER),
@@ -391,6 +415,7 @@ def test_energy_rules_report_summarizes_full_batch() -> None:
 
 
 def test_multimode_operators_declare_conditional_visibility_metadata() -> None:
+    """验证多模式算子的配置模式声明了条件显隐元数据。"""
     expected = {
         "drop_missing": ("how", "max_null_ratio"),
         "filter_rows": ("value",),
@@ -404,6 +429,7 @@ def test_multimode_operators_declare_conditional_visibility_metadata() -> None:
 
 
 def test_preview_stripped_marks_pairs_truncated_for_metrics() -> None:
+    """验证指标摘要裁剪后标记散点对截断而非行截断。"""
     payload = MetricsPayload(
         task="regression",
         metrics={"r2": 0.9},

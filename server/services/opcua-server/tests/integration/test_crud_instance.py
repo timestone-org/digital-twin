@@ -1,8 +1,4 @@
-"""打真库验实例与节点的数据访问：唯一约束、级联、端口占用与建树取数。
-
-⚠ 这一层必须打真实 Postgres。CHECK、部分唯一、ARRAY 包含、`ON DELETE CASCADE`
-在 SQLite 上要么不存在要么语义不同，在那儿全绿的用例可以在生产直接失败。
-"""
+"""验证实例与节点的数据访问契约：唯一约束、级联删除、端口占用与树查询。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -21,6 +17,10 @@ pytestmark = pytest.mark.requires_postgres
 
 
 def _instance(*, name: str, port: int) -> Instance:
+    """构造测试实例模型。
+
+    Args: name, port。
+    """
     return Instance(
         name=name,
         port=port,
@@ -32,6 +32,10 @@ def _instance(*, name: str, port: int) -> Instance:
 def _node(
     *, instance_id: uuid.UUID, identifier: str, **overrides: object
 ) -> Node:
+    """构造测试节点模型。
+
+    Args: instance_id, identifier, overrides。
+    """
     fields: dict[str, object] = {
         "instance_id": instance_id,
         "browse_name": identifier,
@@ -46,13 +50,16 @@ def _node(
 
 @pytest.fixture(scope="module")
 def settings() -> Settings:
-    """本服务的配置。环境不全时直接失败——能力由 CI 的服务容器保证。"""
+    """加载当前服务配置。"""
     return load_settings(Settings)
 
 
 @pytest.fixture
 async def session(settings: Settings) -> AsyncIterator[AsyncSession]:
-    """每条用例包在一个回滚事务里，互不残留。"""
+    """提供隔离的测试数据库会话。
+
+    Args: settings。
+    """
     database = Database(
         dsn=settings.dsn(), search_path=settings.postgres_schema
     )
@@ -73,7 +80,10 @@ async def session(settings: Settings) -> AsyncIterator[AsyncSession]:
 async def test_instance_name_is_rejected_when_already_taken(
     session: AsyncSession,
 ) -> None:
-    """重名靠唯一约束挡，不靠先查再插——并发下先查再插必然重复。"""
+    """验证重复实例名称会被唯一约束拒绝。
+
+    Args: session。
+    """
     instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     instance_crud.add(session, _instance(name="alpha", port=4841))
@@ -84,7 +94,10 @@ async def test_instance_name_is_rejected_when_already_taken(
 async def test_instance_port_is_rejected_when_already_taken(
     session: AsyncSession,
 ) -> None:
-    """端口是实例间唯一的硬隔离，重复即两台服务器抢同一个监听。"""
+    """验证重复实例端口会被唯一约束拒绝。
+
+    Args: session。
+    """
     instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     instance_crud.add(session, _instance(name="beta", port=4840))
@@ -95,7 +108,10 @@ async def test_instance_port_is_rejected_when_already_taken(
 async def test_taken_ports_reports_every_allocated_port(
     session: AsyncSession,
 ) -> None:
-    """端口池分配依赖这份已占清单。"""
+    """验证已占用端口查询返回全部已分配端口。
+
+    Args: session。
+    """
     instance_crud.add(session, _instance(name="alpha", port=4840))
     instance_crud.add(session, _instance(name="beta", port=4842))
     await session.flush()
@@ -106,7 +122,10 @@ async def test_taken_ports_reports_every_allocated_port(
 async def test_instance_defaults_to_stopped_without_pending_restart(
     session: AsyncSession,
 ) -> None:
-    """新建实例既不自动跑，也没有待生效的改动。"""
+    """验证新建实例默认处于停止状态且无待重启变更。
+
+    Args: session。
+    """
     created = instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     await session.refresh(created)
@@ -118,7 +137,10 @@ async def test_instance_defaults_to_stopped_without_pending_restart(
 async def test_unknown_security_policy_is_rejected(
     session: AsyncSession,
 ) -> None:
-    """策略名必须落在已知集合里，否则实例启动时才在 asyncua 侧炸。"""
+    """验证未知安全策略名会被约束拒绝。
+
+    Args: session。
+    """
     rejected = _instance(name="alpha", port=4840)
     rejected.security_policies = ["Basic128Rsa15_Sign"]
     instance_crud.add(session, rejected)
@@ -129,7 +151,10 @@ async def test_unknown_security_policy_is_rejected(
 async def test_empty_security_policy_set_is_rejected(
     session: AsyncSession,
 ) -> None:
-    """一个策略都不开的端点谁也连不上，属于配置错误而非有效状态。"""
+    """验证空安全策略集合会被约束拒绝。
+
+    Args: session。
+    """
     rejected = _instance(name="alpha", port=4840)
     rejected.security_policies = []
     instance_crud.add(session, rejected)
@@ -138,7 +163,10 @@ async def test_empty_security_policy_set_is_rejected(
 
 
 async def test_get_by_name_finds_the_instance(session: AsyncSession) -> None:
-    """名称是人在页面上指认实例的方式。"""
+    """验证可按名称查回实例。
+
+    Args: session。
+    """
     instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     found = await instance_crud.get_by_name(session, "alpha")
@@ -149,7 +177,10 @@ async def test_get_by_name_finds_the_instance(session: AsyncSession) -> None:
 async def test_autostart_set_lists_only_flagged_instances(
     session: AsyncSession,
 ) -> None:
-    """进程启动时只拉起标了自启的实例。"""
+    """验证自启动集合仅返回标记了自启动的实例。
+
+    Args: session。
+    """
     flagged = _instance(name="alpha", port=4840)
     flagged.is_autostart = True
     instance_crud.add(session, flagged)
@@ -163,7 +194,10 @@ async def test_autostart_set_lists_only_flagged_instances(
 async def test_node_identifier_is_unique_within_one_instance(
     session: AsyncSession,
 ) -> None:
-    """同一实例内标识重复即寻址歧义，上位机会读到错的节点。"""
+    """验证同一实例内节点标识唯一。
+
+    Args: session。
+    """
     owner = instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     node_crud.add(session, _node(instance_id=owner.id, identifier="Temp"))
@@ -176,7 +210,10 @@ async def test_node_identifier_is_unique_within_one_instance(
 async def test_same_identifier_is_allowed_in_another_instance(
     session: AsyncSession,
 ) -> None:
-    """标识只在实例内唯一——两台服务器各有一个 Temp 是正常的。"""
+    """验证不同实例允许使用相同节点标识。
+
+    Args: session。
+    """
     first = instance_crud.add(session, _instance(name="alpha", port=4840))
     second = instance_crud.add(session, _instance(name="beta", port=4841))
     await session.flush()
@@ -189,7 +226,10 @@ async def test_same_identifier_is_allowed_in_another_instance(
 async def test_numeric_identifier_must_be_digits(
     session: AsyncSession,
 ) -> None:
-    """声明成数字标识却填了字母，要在写入时就拦住。"""
+    """验证数字类型标识非纯数字时会被约束拒绝。
+
+    Args: session。
+    """
     owner = instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     node_crud.add(
@@ -205,7 +245,10 @@ async def test_numeric_identifier_must_be_digits(
 
 
 async def test_unknown_data_type_is_rejected(session: AsyncSession) -> None:
-    """数据类型必须落在一期支持的内建类型里。"""
+    """验证未知节点数据类型会被约束拒绝。
+
+    Args: session。
+    """
     owner = instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     node_crud.add(
@@ -219,7 +262,10 @@ async def test_unknown_data_type_is_rejected(session: AsyncSession) -> None:
 async def test_deleting_an_instance_takes_its_nodes_with_it(
     session: AsyncSession,
 ) -> None:
-    """实例没了，它的地址空间也不该留在库里变成孤儿。"""
+    """验证删除实例会级联删除其所有节点。
+
+    Args: session。
+    """
     owner = instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     node_crud.add(session, _node(instance_id=owner.id, identifier="Temp"))
@@ -232,7 +278,10 @@ async def test_deleting_an_instance_takes_its_nodes_with_it(
 async def test_children_of_returns_direct_children_only(
     session: AsyncSession,
 ) -> None:
-    """建树按层取，孙节点不该混进儿子里。"""
+    """验证直接子节点查询不包含更深层后代节点。
+
+    Args: session。
+    """
     owner = instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     root = node_crud.add(
@@ -262,7 +311,10 @@ async def test_children_of_returns_direct_children_only(
 async def test_list_of_instance_returns_the_whole_address_space(
     session: AsyncSession,
 ) -> None:
-    """实例启动要一次取全，逐个查父节点是典型的 N+1。"""
+    """验证查询实例全量节点返回完整地址空间。
+
+    Args: session。
+    """
     owner = instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     for index in range(3):
@@ -277,7 +329,10 @@ async def test_list_of_instance_returns_the_whole_address_space(
 async def test_get_by_identifier_scopes_the_lookup_to_one_instance(
     session: AsyncSession,
 ) -> None:
-    """按标识取节点必须带实例，否则会取到另一台服务器的同名节点。"""
+    """验证按标识查询节点严格限定在指定实例内。
+
+    Args: session。
+    """
     first = instance_crud.add(session, _instance(name="alpha", port=4840))
     second = instance_crud.add(session, _instance(name="beta", port=4841))
     await session.flush()

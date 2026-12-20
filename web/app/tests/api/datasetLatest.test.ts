@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as client from '@/api/client'
 import { canRetainDatasetLatest, readDatasetLatest } from '@/api/datasetLatest'
 
+// 示例台账元数据
 const TABLE = {
   id: 't1',
   code: 'demo_heat_recovery',
   collect_mode: 'aggregate',
   collect_interval_ms: 300000,
 }
-const TS = '2026-10-23T03:00:00Z'
+const TS = '2026-10-23T03:00:00Z' // 示例记录时间戳
 let requestMock: ReturnType<typeof vi.fn<typeof client.requestData>>
 const controller = new AbortController()
 
@@ -26,7 +27,9 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证最新台账值读取的合并、分页与异常处理契约。 */
 describe('最新值的业务口径', () => {
+  /** 验证同表多列合并请求并保留零值与假值。 */
   it('同表多列只取一次 latest，原值与公式值合并，零与假不丢失', async () => {
     requestMock.mockResolvedValueOnce({
       ts: TS,
@@ -52,6 +55,7 @@ describe('最新值的业务口径', () => {
     expect(requestMock).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证空表与稀疏行按列存在性区分空值与错误。 */
   it('空表校验列存在性；非空表稀疏缺键按已声明空值返回，不存在列明确报错', async () => {
     requestMock
       .mockResolvedValueOnce({ ts: null, values: {}, computed: {} })
@@ -94,6 +98,7 @@ describe('最新值的业务口径', () => {
     })
   })
 
+  /** 验证翻页查找台账并保留高精度数字字符串。 */
   it('翻页找到第二页台账，并保留精确数字字符串', async () => {
     requestMock
       .mockReset()
@@ -144,6 +149,7 @@ describe('最新值的业务口径', () => {
     )
   })
 
+  /** 验证单表请求失败不影响其余台账结果。 */
   it('一张台账请求失败不会拖掉其它表', async () => {
     requestMock
       .mockReset()
@@ -166,6 +172,7 @@ describe('最新值的业务口径', () => {
     })
   })
 
+  /** 验证缺失台账与非法标识均返回错误结果。 */
   it('不存在的表和畸形身份都明确报错', async () => {
     const result = await readDatasetLatest(
       ['ds:missing:heat', 'broken'],
@@ -180,7 +187,9 @@ describe('最新值的业务口径', () => {
   })
 })
 
+/** 验证读取失败时保留陈旧值的判定规则。 */
 describe('失败时能否保留陈旧值', () => {
+  /** 验证限流与暂态故障允许保留陈旧值而业务拒绝不允许。 */
   it('限流与暂态故障保留，确定的业务拒绝不保留', () => {
     const rateLimited = new client.BizError(40002, '请求过于频繁', 429, 't')
     const outage = new client.BizError(50001, '下游不可用', 503, 't')

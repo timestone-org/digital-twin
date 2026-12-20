@@ -1,15 +1,5 @@
 /**
- * @fileoverview action-button —— 按钮控件：点一下上抛一次联动事件，显隐 / 弹窗 / 跨屏跳转
- * 都由大屏级联动规则决定，模块自己不认识任何一种动作。
- *
- * 为什么是一个独立模块而不是「文本块 + 卡片外观」：一个能点的东西必须**长得像能点**，
- * 而那要的是底色、描边、圆角、悬停与按下反馈一整套，不是把一段文字框起来。
- * 键盘可达、禁用语义与读屏角色也只有原生 `<button>` 才是白拿的。
- *
- * ⚠ 类型 id 是 `action-button` 而不是 `button`：守「运行时与编辑器里零模块类型
- * 字面量」的那道闸按已注册的 type 逐个 grep 源码，而模板里到处都是
- * `type="button"` / `role="button"`——叫 `button` 会让那道闸红在十几处无关的
- * 属性上，只能靠给闸门开豁免来消掉，而那正是它守的东西。
+ * @fileoverview 按钮控件模块清单，定义外观配置、行为参数与联动能力。
  */
 import { defineModule } from '../../registry'
 import {
@@ -26,7 +16,7 @@ import {
 } from './options'
 import { BUTTON_TEXT_DEFAULT } from './look'
 
-/** 需要实际图标才能生效的字段共用这份条件值。 */
+// 需要实际图标才能生效的配置条件值
 const ENABLED_ICONS = BUTTON_ICONS.filter((item) => item.value !== '').map(
   (item) => item.value,
 )
@@ -39,12 +29,9 @@ export default defineModule({
   category: '控件',
   icon: 'square-mouse-pointer',
   keywords: ['button', 'anniu', '按钮', '控件', '交互', '跳转', '入口'],
-  // 自己画完整的按钮外观：再套一层卡片框就是两层边框，且圆角与切角对不齐
   chrome: 'bare',
   chromeConfigurable: false,
   defaultSize: { width: 180, height: 52, minWidth: 40, minHeight: 24 },
-  // ⚠ 不开 hostClickable：按钮自己就是那个可点的东西，整块再兜底一次的话，
-  // 按钮外的空白也能点，且同一次点击会上抛两遍（toggle 类动作当场自我抵消）
   emitsInteractions: true,
   bindings: [],
   contentKeys: ['text', 'subText', 'icon', 'hint', 'linkValue', 'disabled'],

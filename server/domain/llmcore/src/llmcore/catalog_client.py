@@ -1,14 +1,4 @@
-"""从平台拉模型目录：内部面 + 服务级密钥，按 TTL 缓存，拉不到就用上一份。
-
-⚠ 这一层**不重试**：一条链路只有一层负责重试，而消费方的调用面本来就按周期
-再来问一次（runtime-resilience §4.2）。
-
-⚠ 拉失败**不清空**手上那一份：清空等于让一次平台抖动把所有会话打回环境变量
-配的那一档，而那一档可能根本没配——表现是「助手忽然说没接模型」。陈旧的
-那一份照用，并在日志里标明它是陈旧的（runtime-resilience §9）。
-
-⚠ 密钥不进日志、不进异常信息。
-"""
+"""提供从平台拉取并按 TTL 缓存模型目录的客户端与缓存能力。"""
 
 import asyncio
 import time
@@ -24,36 +14,35 @@ from llmcore.catalog import EMPTY_CATALOG, CatalogMalformed, ModelCatalog
 
 _logger = get_logger("chat.llm.catalog")
 
-# 平台内部面上目录的路径。⚠ 与平台侧的路由逐字一致，由契约用例守着
-CATALOG_PATH = "/internal/v1/platform/llm-catalog"
-SERVICE_KEY_HEADER = "X-Service-Key"
+CATALOG_PATH = "/internal/v1/platform/llm-catalog"  # 平台内部目录接口路径
+SERVICE_KEY_HEADER = "X-Service-Key"  # 服务间鉴权请求头名
 
 Clock = Callable[[], float]
 
 
 class CatalogUnavailable(DependencyUnavailable):
-    """目录此刻拉不到。"""
+    """表示当前无法获取模型目录的异常。"""
 
     code = 52204
 
 
 class CatalogSource(Protocol):
-    """消费方认的那一面：此刻手上的目录、以及「该刷新就刷新」。"""
+    """定义消费方读取与刷新模型目录的协议。"""
 
     def snapshot(self) -> ModelCatalog:
-        """最近一次拉到的目录；一次都没拉到时是空目录。"""
+        """返回最近一次获取的模型目录；尚未获取时返回空目录。"""
         ...
 
     async def refresh(self, *, is_forced: bool = False) -> ModelCatalog:
-        """过了 TTL 就重拉一次；失败照旧用手上那一份。
+        """在缓存过期或强制刷新时重新拉取目录；失败时保留现有目录。
 
-        Args: is_forced（不看 TTL，立刻拉）。
+        Args: is_forced。
         """
         ...
 
 
 class _Envelope(BaseModel):
-    """统一信封，本地只取 data。"""
+    """描述统一响应信封的校验结构。"""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -61,30 +50,29 @@ class _Envelope(BaseModel):
 
 
 class CatalogClient:
-    """打平台内部端点的瘦客户端。构造不连网。"""
+    """提供调用平台内部接口获取模型目录的异步客户端。"""
 
     def __init__(
         self, *, base_url: str, service_key: str, timeout_s: float
     ) -> None:
-        """按地址与密钥初始化。
+        """初始化模型目录客户端配置。
 
         Args: base_url, service_key, timeout_s。
         """
         self._base_url = base_url.rstrip("/")
         self._service_key = service_key
         self._timeout_s = timeout_s
-        # 传输层留成可替换的：用例验的是调用形状与失败处置，不是 httpx 本身
         self._transport: httpx.AsyncBaseTransport | None = None
 
     def use_transport(self, transport: httpx.AsyncBaseTransport) -> None:
-        """换掉传输层。只给测试用。
+        """替换底层 HTTP 传输层，仅供测试使用。
 
         Args: transport。
         """
         self._transport = transport
 
     async def fetch(self) -> ModelCatalog:
-        """拉一次全量目录。任何失败都抛 `CatalogUnavailable`。"""
+        """拉取一次全量模型目录；失败时抛 CatalogUnavailable。"""
         try:
             async with httpx.AsyncClient(
                 base_url=self._base_url,
@@ -108,11 +96,7 @@ class CatalogClient:
 
 
 class CatalogCache:
-    """按 TTL 缓存的目录。一个进程一份。
-
-    ⚠ 刷新是单飞的：同一时刻十个请求发现过期时只让一个去拉，其余等它——
-    各拉各的话，平台在每个 TTL 边界上都会被打一排相同的请求。
-    """
+    """按 TTL 缓存模型目录并提供刷新与核实能力。"""
 
     def __init__(
         self,
@@ -121,7 +105,10 @@ class CatalogCache:
         ttl_s: float,
         clock: Clock = time.monotonic,
     ) -> None:
-        """Args: client, ttl_s（多久算旧）, clock（用例可注入）。"""
+        """初始化模型目录缓存及其刷新周期。
+
+        Args: client, ttl_s, clock。
+        """
         self._client = client
         self._ttl_s = ttl_s
         self._clock = clock
@@ -131,43 +118,41 @@ class CatalogCache:
         self._lock = asyncio.Lock()
 
     def snapshot(self) -> ModelCatalog:
-        """最近一次拉到的目录；一次都没拉到时是空目录。"""
+        """返回最近一次获取的模型目录；尚未获取时返回空目录。"""
         return self._catalog
 
     @property
     def is_stale(self) -> bool:
-        """手上这一份过了 TTL 没有。"""
+        """判断当前缓存目录是否已超过 TTL。"""
         if self._fetched_at is None:
             return True
         return self._clock() - self._fetched_at >= self._ttl_s
 
     async def refresh(self, *, is_forced: bool = False) -> ModelCatalog:
-        """过了 TTL 就重拉一次；失败照旧用手上那一份。
+        """在缓存过期或强制刷新时更新目录；失败时保留现有目录。
 
         Args: is_forced。
         """
         if not is_forced and not self.is_stale:
             return self._catalog
         async with self._lock:
-            # 等锁期间别人可能已经拉完了
             if not is_forced and not self.is_stale:
                 return self._catalog
             await self._pull()
         return self._catalog
 
     async def confirm_current(self) -> ModelCatalog:
-        """强制核实当前分配，需做持久切换时不能采信陈旧快照。"""
+        """强制拉取并确认最新模型目录；无法确认时抛 CatalogUnavailable。"""
         catalog = await self.refresh(is_forced=True)
         if self._is_failing:
             raise CatalogUnavailable("无法确认最新的模型分配")
         return catalog
 
     async def _pull(self) -> None:
+        """向远端拉取一次模型目录并更新缓存状态。"""
         try:
             fetched = await self._client.fetch()
         except CatalogUnavailable as error:
-            # ⚠ 失败也推进时间戳：不推进的话每一次调用都会再打一遍平台，
-            # 而平台正是此刻不行的那一个
             self._fetched_at = self._clock()
             if not self._is_failing:
                 _logger.warning(

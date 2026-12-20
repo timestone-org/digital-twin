@@ -910,7 +910,7 @@
         "type": "object"
       },
       "AskIn": {
-        "description": "对着一个库问一句话，要一个带引用的答案。",
+        "description": "知识库带引用问答请求参数。",
         "properties": {
           "limit": {
             "default": 8,
@@ -938,7 +938,7 @@
         "type": "object"
       },
       "AskOut": {
-        "description": "一次问答。",
+        "description": "知识库带引用问答结果响应模型。",
         "properties": {
           "answer": {
             "title": "Answer",
@@ -980,7 +980,7 @@
         "type": "object"
       },
       "CapabilityOut": {
-        "description": "知识库能力。",
+        "description": "知识库能力面完整响应。",
         "properties": {
           "accepted_suffixes": {
             "items": {
@@ -1055,7 +1055,7 @@
       },
       "Changes": {
         "additionalProperties": false,
-        "description": "运行参数写请求体。",
+        "description": "表示运行参数更新请求体。",
         "properties": {
           "values": {
             "additionalProperties": {
@@ -1088,7 +1088,7 @@
       },
       "ChatAdvanceIn": {
         "additionalProperties": false,
-        "description": "推进一个回合。",
+        "description": "描述推进对话回合的请求参数。",
         "properties": {
           "client_tools": {
             "items": {
@@ -1142,7 +1142,7 @@
         "type": "object"
       },
       "ChatCitationFigureOut": {
-        "description": "引用里带的一张图。⚠ 只有 id 与图注，字节走取图端点——每一次都过权限。",
+        "description": "表示回答引用中关联的图片元数据。",
         "properties": {
           "caption": {
             "title": "Caption",
@@ -1174,7 +1174,7 @@
         "type": "object"
       },
       "ChatCitationOut": {
-        "description": "答案里真正用到的一条依据。形状与流式那一帧逐字相同。\n\n⚠ 一份形状两处用（`citations` 帧与这里）：各写一份的话，直播时画得出来\n的引用回放时少一格，而两边单看都对。唯一真源是\n`chat/services/citations.py::as_json`。",
+        "description": "表示回答引用的一条知识依据。",
         "properties": {
           "base_name": {
             "title": "Base Name",
@@ -1256,7 +1256,7 @@
         "type": "object"
       },
       "ChatMessageOut": {
-        "description": "一条消息，连着它走过的那几步与它用到的那几条依据。",
+        "description": "表示包含执行步骤与引用依据的单条消息响应。",
         "properties": {
           "citations": {
             "items": {
@@ -1326,7 +1326,7 @@
         "type": "object"
       },
       "ChatScopeBaseOut": {
-        "description": "范围里的一个库。",
+        "description": "表示会话范围中的单个知识库摘要。",
         "properties": {
           "base_id": {
             "format": "uuid",
@@ -1352,7 +1352,7 @@
       },
       "ChatSessionCreateIn": {
         "additionalProperties": false,
-        "description": "建会话。\n\n⚠ 入参里没有 `user_id`：归属钉在调用者身上。开一个字段让客户端指定归属，\n就是一条替别人建会话的越权入口。",
+        "description": "描述创建对话会话的请求参数。",
         "properties": {
           "base_scope_ids": {
             "anyOf": [
@@ -1381,7 +1381,7 @@
         "type": "object"
       },
       "ChatSessionDetailOut": {
-        "description": "会话详情：连着全部消息与步骤，两级都按 `seq` 升序。",
+        "description": "表示包含完整消息与步骤的会话详情响应。",
         "properties": {
           "base_scope": {
             "anyOf": [
@@ -1463,7 +1463,7 @@
         "type": "object"
       },
       "ChatSessionOut": {
-        "description": "一次对话。`row_version` 让前端判断手上那份旧没旧。",
+        "description": "表示对话会话的摘要响应。",
         "properties": {
           "base_scope": {
             "anyOf": [
@@ -1539,7 +1539,7 @@
       },
       "ChatSessionUpdateIn": {
         "additionalProperties": false,
-        "description": "改会话。缺省的字段表示本次不涉及。",
+        "description": "描述更新对话会话的请求参数。",
         "properties": {
           "base_scope_ids": {
             "anyOf": [
@@ -1597,7 +1597,7 @@
         "type": "object"
       },
       "ChatStepOut": {
-        "description": "回合里的一步：一次模型调用或一次工具执行。",
+        "description": "表示对话回合中的单个执行步骤响应。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -1708,6 +1708,7 @@
         "type": "object"
       },
       "ChunkWindowOut": {
+        "description": "知识原块正文窗口的响应模型。",
         "properties": {
           "base_id": {
             "format": "uuid",
@@ -1774,7 +1775,7 @@
         "type": "object"
       },
       "DocumentOut": {
-        "description": "一份文档的样子。",
+        "description": "文档详情响应模型。",
         "properties": {
           "base_id": {
             "format": "uuid",
@@ -1855,7 +1856,7 @@
         "type": "object"
       },
       "FieldErrorOut": {
-        "description": "字段级校验错误的对外形状。",
+        "description": "表示字段级校验错误的对外响应结构。",
         "properties": {
           "code": {
             "title": "Code",
@@ -1892,7 +1893,7 @@
         "type": "object"
       },
       "HitOut": {
-        "description": "一条召回，自带够用来核对的出处。",
+        "description": "单条召回结果及出处信息。",
         "properties": {
           "chunk_id": {
             "format": "uuid",
@@ -1942,7 +1943,7 @@
         "type": "object"
       },
       "IndexCapabilityOut": {
-        "description": "检索由哪两路组成，以及此刻有没有毛病。\n\n⚠ 两路都没有回退档了（ADR-0045），所以这两格恒为 `pgvector` 与 `trgm`。\n留着它们是因为界面要说得出「检索是怎么做的」，而 `reason` 仍然不是装饰：\n维数对不上这类毛病要在**传文档之前**就看得见——否则第一次发现它的方式是\n每一份文档都摄取失败。",
+        "description": "检索索引组成与当前可用状态（ADR-0045）。",
         "properties": {
           "keyword": {
             "title": "Keyword",
@@ -1966,7 +1967,7 @@
         "type": "object"
       },
       "Item": {
-        "description": "单项运行参数对外形态（与前端 RuntimeParamItemWire 对齐）。",
+        "description": "表示对外返回的单项运行参数视图。",
         "properties": {
           "danger": {
             "title": "Danger",
@@ -2149,7 +2150,7 @@
         "type": "object"
       },
       "KnowledgeBaseIn": {
-        "description": "建库的入参。\n\n⚠ 嵌入档与维数**不收**：它们由服务端按此刻接得上的那一路填，而不是由\n调用方指定。让调用方指定的话，一个写错维数的请求会让整库的向量从第一条\n起就算不出有意义的余弦，而没有任何一处会报错。",
+        "description": "创建知识库的请求参数。",
         "properties": {
           "description": {
             "default": "",
@@ -2177,7 +2178,7 @@
       },
       "KnowledgeBaseMetadataIn": {
         "additionalProperties": false,
-        "description": "管理员提交的库名或描述。",
+        "description": "更新知识库名称或描述的请求参数。",
         "minProperties": 1,
         "properties": {
           "description": {
@@ -2196,7 +2197,7 @@
         "type": "object"
       },
       "KnowledgeBaseOut": {
-        "description": "一个库的样子。",
+        "description": "知识库详情响应模型。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -2284,7 +2285,7 @@
         "type": "object"
       },
       "LocatorOut": {
-        "description": "一条召回在原件里的位置。\n\n⚠ 各格按格式各取所需：pdf 与 pptx 用 `page`，xlsx 用 `sheet` + `row`，\nmd 与 docx 用 `path`。硬凑一个统一的「行号」会让「第 3 行」在不同格式里\n指着完全不同的东西。",
+        "description": "召回片段在原件中的位置信息。",
         "properties": {
           "label": {
             "default": "",
@@ -2465,7 +2466,7 @@
         "type": "object"
       },
       "ParsingCapabilityOut": {
-        "description": "解析那一层此刻装了哪几路后端（ADR-0043）。\n\n⚠ 外部那一路**没接就是空表**，不摆一个看着能用的占位：占位的表现是\n「界面上写着接了 MinerU，传上去却报一句谁也看不懂的错」。",
+        "description": "文档解析后端列表与当前可用状态（ADR-0043）。",
         "properties": {
           "external_backends": {
             "items": {
@@ -2492,7 +2493,7 @@
       },
       "PlatformSourceConfig": {
         "additionalProperties": false,
-        "description": "平台来源只接受路径和字符串分页、显示字段配置。",
+        "description": "平台来源配置模型。",
         "properties": {
           "id_field": {
             "default": "row_id",
@@ -2529,7 +2530,7 @@
       },
       "PlatformSourcePatch": {
         "additionalProperties": false,
-        "description": "平台路径、记录标识、标题及分页参数的部分更新。",
+        "description": "平台来源配置的部分更新模型。",
         "minProperties": 1,
         "properties": {
           "id_field": {
@@ -2552,7 +2553,7 @@
         "type": "object"
       },
       "PlatformSourcePreview": {
-        "description": "试读的空结果与首行样例。",
+        "description": "平台来源试读结果模型。",
         "properties": {
           "sample": {
             "anyOf": [
@@ -2572,7 +2573,7 @@
         "type": "object"
       },
       "PlatformSourcePreviewSample": {
-        "description": "试读样例的行标识、显示标题与标题回退状态。",
+        "description": "平台来源试读首行样例。",
         "properties": {
           "id": {
             "title": "Id",
@@ -2596,6 +2597,7 @@
         "type": "object"
       },
       "ReembeddingJobOut": {
+        "description": "整库重嵌任务状态与进度响应。",
         "properties": {
           "base_id": {
             "format": "uuid",
@@ -2679,6 +2681,7 @@
         "type": "object"
       },
       "ReembeddingPreviewOut": {
+        "description": "整库重嵌预检结果响应。",
         "properties": {
           "can_start": {
             "title": "Can Start",
@@ -2749,6 +2752,7 @@
       },
       "ReembeddingStartIn": {
         "additionalProperties": false,
+        "description": "启动整库重嵌任务的请求参数。",
         "properties": {
           "expected_revision": {
             "minimum": 0.0,
@@ -2769,7 +2773,7 @@
         "type": "object"
       },
       "RegisterDocumentIn": {
-        "description": "确认直传完成、登记成一份文档。",
+        "description": "确认直传完成并登记文档的请求参数。",
         "properties": {
           "document_id": {
             "format": "uuid",
@@ -2791,7 +2795,7 @@
         "type": "object"
       },
       "RerankCapabilityOut": {
-        "description": "重排那一路此刻接没接（ADR-0042）。\n\n⚠ `reason` 不是装饰：没接时检索走的是融合名次那一档，而**悄悄退化**的\n表现正是「质量忽然变了、一处都不报错」。这一格就是那句话。",
+        "description": "重排能力启用状态与当前模型信息（ADR-0042）。",
         "properties": {
           "is_enabled": {
             "title": "Is Enabled",
@@ -2815,7 +2819,7 @@
         "type": "object"
       },
       "SearchIn": {
-        "description": "一次检索。",
+        "description": "知识库检索请求参数。",
         "properties": {
           "limit": {
             "default": 8,
@@ -2843,7 +2847,7 @@
         "type": "object"
       },
       "SearchOut": {
-        "description": "一次检索的结果。",
+        "description": "知识库检索结果响应模型。",
         "properties": {
           "hits": {
             "items": {
@@ -2880,7 +2884,7 @@
         "type": "object"
       },
       "SourceIn": {
-        "description": "加一路来源的入参。",
+        "description": "新增知识来源的请求参数。",
         "properties": {
           "config": {
             "additionalProperties": true,
@@ -2909,7 +2913,7 @@
       },
       "SourceMetadataIn": {
         "additionalProperties": false,
-        "description": "平台来源名称与配置的部分更新。",
+        "description": "平台来源名称与配置的部分更新模型。",
         "minProperties": 1,
         "properties": {
           "config": {
@@ -2927,7 +2931,7 @@
         "type": "object"
       },
       "SourceOut": {
-        "description": "一路来源的样子。",
+        "description": "知识来源详情响应模型。",
         "properties": {
           "base_id": {
             "format": "uuid",
@@ -2993,7 +2997,7 @@
         "type": "object"
       },
       "SyncOut": {
-        "description": "跑一次来源同步的结果。",
+        "description": "知识来源同步结果响应模型。",
         "properties": {
           "has_more": {
             "title": "Has More",
@@ -3018,7 +3022,7 @@
       },
       "ToolResultIn": {
         "additionalProperties": false,
-        "description": "浏览器跑完一个客户端工具（反问）之后带回来的东西。",
+        "description": "描述客户端工具执行完成后提交的回执。",
         "properties": {
           "call_id": {
             "maxLength": 128,
@@ -3049,7 +3053,7 @@
         "type": "object"
       },
       "UploadTicketIn": {
-        "description": "申请直传凭证的入参。",
+        "description": "申请直传凭证的请求参数。",
         "properties": {
           "content_type": {
             "default": "",
@@ -3077,7 +3081,7 @@
         "type": "object"
       },
       "UploadTicketOut": {
-        "description": "一张把键、类型与大小都钉死的直传表单。\n\n⚠ `fields` 必须**原样按序**写进 multipart 表单，且文件字段排在最后：\nS3 的 POST 语义是「文件之后的字段一律忽略」，把 key 或签名排到文件后面，\n存储端读到的是一份缺字段的表单，报出来的是含糊的 403。",
+        "description": "直传表单凭证响应，调用方需按序提交字段并将文件置于末尾。",
         "properties": {
           "document_id": {
             "format": "uuid",
@@ -3167,7 +3171,7 @@
   "paths": {
     "/api/v1/knowledge/capabilities": {
       "get": {
-        "description": "嵌入档与对话档接没接，两路索引各自走在哪一档上。\n\n⚠ 先让目录刷新：两路接没接读的是目录快照，不刷新的话界面上刚分配的\n模型这里报的还是「没接」。\n\nArgs: container, _caller。",
+        "description": "查询当前知识库的模型与能力配置状态。\n\nArgs: container, _caller。",
         "operationId": "read_capabilities_api_v1_knowledge_capabilities_get",
         "responses": {
           "200": {
@@ -3189,7 +3193,7 @@
     },
     "/api/v1/knowledge/chat-sessions": {
       "get": {
-        "description": "分页列出调用者看得见的对话。\n\nArgs: session, page, caller, is_archived。",
+        "description": "分页列出可见对话会话。Args: session, page, caller, is_archived。",
         "operationId": "list_sessions_api_v1_knowledge_chat_sessions_get",
         "parameters": [
           {
@@ -3261,7 +3265,7 @@
         ]
       },
       "post": {
-        "description": "建对话；支持 `Idempotency-Key`。不给范围就是全部知识库。\n\nArgs: payload, session, response, write。",
+        "description": "创建新的对话会话。Args: payload, session, response, write。",
         "operationId": "create_session_api_v1_knowledge_chat_sessions_post",
         "parameters": [
           {
@@ -3321,7 +3325,7 @@
     },
     "/api/v1/knowledge/chat-sessions/{session_id}": {
       "delete": {
-        "description": "删对话。消息与步骤跟着走。\n\nArgs: session_id, session, caller。",
+        "description": "删除指定对话会话及其关联记录。Args: session_id, session, caller。",
         "operationId": "delete_session_api_v1_knowledge_chat_sessions__session_id__delete",
         "parameters": [
           {
@@ -3356,7 +3360,7 @@
         ]
       },
       "get": {
-        "description": "对话详情，连着全部消息与步骤。\n\nArgs: session_id, session, caller。",
+        "description": "查询对话会话详情及历史消息。Args: session_id, session, caller。",
         "operationId": "read_session_api_v1_knowledge_chat_sessions__session_id__get",
         "parameters": [
           {
@@ -3398,7 +3402,7 @@
         ]
       },
       "patch": {
-        "description": "改标题、归档或检索范围。归档只是不再默认列出，历史一条都不删。\n\n⚠ 带了 `expected_version` 就按它断言，对不上回 409：两个标签页开着同一条\n会话时，无条件覆盖会让后写的那次把先写的范围悄悄顶掉。\n\nArgs: session_id, payload, session, caller。",
+        "description": "更新对话会话标题、归档状态或检索范围。\n\nArgs: session_id, payload, session, caller。",
         "operationId": "update_session_api_v1_knowledge_chat_sessions__session_id__patch",
         "parameters": [
           {
@@ -3452,7 +3456,7 @@
     },
     "/api/v1/knowledge/chat-sessions/{session_id}:advance": {
       "post": {
-        "description": "跑一个回合，每走完一步就推一帧。\n\nArgs: session_id, payload, session, deps, caller。",
+        "description": "推进指定对话的一个回合。\n\nArgs: session_id, payload, session, deps, caller。",
         "operationId": "advance_turn_api_v1_knowledge_chat_sessions__session_id__advance_post",
         "parameters": [
           {
@@ -3504,7 +3508,7 @@
     },
     "/api/v1/knowledge/documents": {
       "get": {
-        "description": "列一个库下的文档，可按摄取状态筛。\n\nArgs: session, _viewer, params, base_id, status_filter。",
+        "description": "分页查询指定知识库下的文档，支持按摄取状态筛选。\n\nArgs: session, _viewer, params, base_id, status_filter。",
         "operationId": "list_all_api_v1_knowledge_documents_get",
         "parameters": [
           {
@@ -3580,7 +3584,7 @@
         ]
       },
       "post": {
-        "description": "算哈希、挪进正式键、落一行文档，提交之后投摄取任务。\n\nArgs: session, container, _actor, base_id, body。",
+        "description": "登记已直传完成的文档并提交摄取任务。\n\nArgs: session, container, _actor, base_id, body。",
         "operationId": "register_api_v1_knowledge_documents_post",
         "parameters": [
           {
@@ -3634,7 +3638,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}": {
       "delete": {
-        "description": "删一份文档：先删行，提交之后再清原件。\n\nArgs: session, container, _actor, document_id。",
+        "description": "删除指定文档及其关联对象。\n\nArgs: session, container, _actor, document_id。",
         "operationId": "drop_api_v1_knowledge_documents__document_id__delete",
         "parameters": [
           {
@@ -3669,7 +3673,7 @@
         ]
       },
       "get": {
-        "description": "取一份文档。\n\nArgs: session, _viewer, document_id。",
+        "description": "获取单份文档详情。\n\nArgs: session, _viewer, document_id。",
         "operationId": "get_one_api_v1_knowledge_documents__document_id__get",
         "parameters": [
           {
@@ -3713,7 +3717,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}/figures/{figure_id}": {
       "get": {
-        "description": "把一张图的字节吐出去。⚠ 回的是字节不是信封（api-contract 的显式豁免）。\n\nArgs: session, container, _viewer, document_id, figure_id。",
+        "description": "获取指定文档中解析出的图片字节内容。\n\nArgs: session, container, _viewer, document_id, figure_id。",
         "operationId": "read_figure_api_v1_knowledge_documents__document_id__figures__figure_id__get",
         "parameters": [
           {
@@ -3811,7 +3815,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}/raw": {
       "get": {
-        "description": "把一份文档的原件吐出去，供页面里预览与下载。\n\n⚠ 回的是字节不是信封（与图那条同一份 api-contract 显式豁免）。\n\nArgs: session, container, _viewer, document_id。",
+        "description": "获取文档原件字节内容，供预览或下载使用。\n\nArgs: session, container, _viewer, document_id。",
         "operationId": "read_raw_api_v1_knowledge_documents__document_id__raw_get",
         "parameters": [
           {
@@ -3848,7 +3852,7 @@
     },
     "/api/v1/knowledge/documents/{document_id}:reparse": {
       "post": {
-        "description": "把一份文档退回待处理并重新排队。\n\n⚠ 这是这条链路上**唯一**的重试入口，而且它由人按：一份解不动的文档\n自动重试一万次也解不动，只会把 worker 占满。\n\nArgs: session, container, _actor, document_id。",
+        "description": "将文档退回待处理状态并重新排队解析。\n\nArgs: session, container, _actor, document_id。",
         "operationId": "reparse_api_v1_knowledge_documents__document_id__reparse_post",
         "parameters": [
           {
@@ -3892,7 +3896,7 @@
     },
     "/api/v1/knowledge/documents:upload-ticket": {
       "post": {
-        "description": "铸一个文档 id 并签一张把键、类型与大小都钉死的直传表单。\n\nArgs: session, container, _actor, base_id, body。",
+        "description": "签发文档直传凭证并生成文档标识。\n\nArgs: session, container, _actor, base_id, body。",
         "operationId": "upload_ticket_api_v1_knowledge_documents_upload_ticket_post",
         "parameters": [
           {
@@ -3946,6 +3950,7 @@
     },
     "/api/v1/knowledge/health": {
       "get": {
+        "description": "响应服务存活探针请求。",
         "operationId": "health_api_v1_knowledge_health_get",
         "responses": {
           "200": {
@@ -3965,7 +3970,7 @@
     },
     "/api/v1/knowledge/knowledge-bases": {
       "get": {
-        "description": "列一页知识库。\n\nArgs: session, _viewer, params。",
+        "description": "分页查询知识库列表。\n\nArgs: session, _viewer, params, container。",
         "operationId": "list_all_api_v1_knowledge_knowledge_bases_get",
         "parameters": [
           {
@@ -4021,7 +4026,7 @@
         ]
       },
       "post": {
-        "description": "建库，并顺手建出上传那一路来源。\n\n⚠ `owner_id` 转成字符串：那一列存的是字符串不是 UUID。不转的话 asyncpg\n在绑参那一步直接抛，报出来的是「expected str, got UUID」——只有真库逮得到。\n\nArgs: session, container, actor, body。",
+        "description": "创建知识库并初始化默认上传来源。\n\nArgs: session, container, actor, body。",
         "operationId": "create_api_v1_knowledge_knowledge_bases_post",
         "requestBody": {
           "content": {
@@ -4063,7 +4068,7 @@
     },
     "/api/v1/knowledge/knowledge-bases/{base_id}": {
       "delete": {
-        "description": "删一个知识库。来源、文档、块随外键级联，原件在提交之后清。\n\nArgs: session, container, _actor, base_id。",
+        "description": "删除指定知识库及其关联来源、文档与原件。\n\nArgs: session, container, _actor, base_id。",
         "operationId": "drop_api_v1_knowledge_knowledge_bases__base_id__delete",
         "parameters": [
           {
@@ -4098,7 +4103,7 @@
         ]
       },
       "get": {
-        "description": "取一个知识库。\n\nArgs: session, _viewer, base_id。",
+        "description": "获取单个知识库详情。\n\nArgs: session, _viewer, base_id, container。",
         "operationId": "get_one_api_v1_knowledge_knowledge_bases__base_id__get",
         "parameters": [
           {
@@ -4140,7 +4145,7 @@
         ]
       },
       "patch": {
-        "description": "更新提交的管理信息，空描述用于清除原描述。\n\nArgs: session, container, _actor, base_id, body。",
+        "description": "更新知识库的名称或描述信息。\n\nArgs: session, container, _actor, base_id, body。",
         "operationId": "update_metadata_api_v1_knowledge_knowledge_bases__base_id__patch",
         "parameters": [
           {
@@ -4338,7 +4343,7 @@
         ]
       },
       "post": {
-        "description": "先提交可恢复任务，再返回任务位置。\n\nArgs: request, session, selection, response, container。",
+        "description": "提交整库重嵌任务并返回任务位置。\n\nArgs: request, session, selection, response, container。",
         "operationId": "start_api_v1_knowledge_knowledge_bases__base_id__reembeddings_post",
         "parameters": [
           {
@@ -4556,7 +4561,7 @@
     },
     "/api/v1/knowledge/knowledge-bases/{base_id}/sources": {
       "get": {
-        "description": "一个库下的全部来源。\n\nArgs: session, _viewer, base_id。",
+        "description": "查询指定知识库下的全部数据源。\n\nArgs: session, _viewer, base_id。",
         "operationId": "list_sources_api_v1_knowledge_knowledge_bases__base_id__sources_get",
         "parameters": [
           {
@@ -4598,7 +4603,7 @@
         ]
       },
       "post": {
-        "description": "给一个库加一路来源。\n\nArgs: session, _actor, base_id, body。",
+        "description": "为指定知识库新增一路数据源。\n\nArgs: session, _actor, base_id, body。",
         "operationId": "add_source_api_v1_knowledge_knowledge_bases__base_id__sources_post",
         "parameters": [
           {
@@ -4652,7 +4657,7 @@
     },
     "/api/v1/knowledge/knowledge-bases/{base_id}/sources:preview": {
       "post": {
-        "description": "试读行标识和显示标题。Args: sessions, _actor, base_id, body, sources。",
+        "description": "试读平台来源的首条记录标识与标题。\n\nArgs: sessions, _actor, base_id, body, sources。",
         "operationId": "preview_source_api_v1_knowledge_knowledge_bases__base_id__sources_preview_post",
         "parameters": [
           {
@@ -4706,7 +4711,7 @@
     },
     "/api/v1/knowledge/knowledge-bases/{base_id}:ask": {
       "post": {
-        "description": "整套编排跑完：改写、召回、评分、补检、合成带角标的答案。\n\n⚠ 只召回不作答的策略在这里回 409 并指路去 `:search`——回一个空答案的话，\n用户会以为库里没有，然后不再找了。\n\nArgs: session, container, _viewer, base_id, body。",
+        "description": "基于知识库内容执行检索并生成带引用的答案。\n\nArgs: session, container, _viewer, base_id, body。",
         "operationId": "ask_api_v1_knowledge_knowledge_bases__base_id__ask_post",
         "parameters": [
           {
@@ -4760,7 +4765,7 @@
     },
     "/api/v1/knowledge/knowledge-bases/{base_id}:search": {
       "post": {
-        "description": "按库上配的（或这次点名的）策略召回几条，每条带够用来核对的出处。\n\n⚠ 检索不了时回 409 而不是空表：空表与「确实没有相关内容」长得一模一样，\n而调用方会把它读成「查过了，没有」然后接着往下走。\n\nArgs: session, container, _viewer, base_id, body。",
+        "description": "按检索策略召回相关内容及引用出处。\n\nArgs: session, container, _viewer, base_id, body。",
         "operationId": "search_api_v1_knowledge_knowledge_bases__base_id__search_post",
         "parameters": [
           {
@@ -4814,6 +4819,7 @@
     },
     "/api/v1/knowledge/ready": {
       "get": {
+        "description": "检查门控状态与依赖探针并响应服务就绪状态。",
         "operationId": "ready_api_v1_knowledge_ready_get",
         "responses": {
           "200": {
@@ -4833,7 +4839,7 @@
     },
     "/api/v1/knowledge/runtime-params": {
       "get": {
-        "description": "读取知识库运行参数目录与当前覆盖。",
+        "description": "读取知识库运行参数列表。Args: session, defaults, _actor。",
         "operationId": "read_knowledge_params_api_v1_knowledge_runtime_params_get",
         "responses": {
           "200": {
@@ -4855,7 +4861,7 @@
     },
     "/api/v1/knowledge/runtime-params/knowledge": {
       "put": {
-        "description": "修改知识库运行参数；模型分配校验在数据库事务外执行。",
+        "description": "更新知识库运行参数配置。\n\nArgs: sessions, defaults, actor, payload, container。",
         "operationId": "write_knowledge_params_api_v1_knowledge_runtime_params_knowledge_put",
         "requestBody": {
           "content": {
@@ -4897,7 +4903,7 @@
     },
     "/api/v1/knowledge/runtime-params/knowledge:reset": {
       "post": {
-        "description": "恢复知识库运行参数默认；仅在重置会改动维数时核验模型分配。",
+        "description": "恢复知识库运行参数默认。Args: sessions, defaults, actor, container。",
         "operationId": "reset_knowledge_params_api_v1_knowledge_runtime_params_knowledge_reset_post",
         "responses": {
           "200": {
@@ -5008,7 +5014,7 @@
     },
     "/api/v1/knowledge/sources/{source_id}:sync": {
       "post": {
-        "description": "把这一路来源里的新条目摄进来。\n\n⚠ **用调用者自己的身份**去打上游，不存任何凭据：存了的话，一次配置泄露\n等于把那个人的权限交出去，而无人值守的 worker 会拿着它不停地读。\n\n⚠ 一次调用有页数上限；到顶就把游标存好并如实回 `has_more`。\n\nArgs: sessions, container, _actor, source_id, sources。",
+        "description": "触发指定来源的一次增量同步。\n\nArgs: sessions, container, _actor, source_id, sources。",
         "operationId": "sync_api_v1_knowledge_sources__source_id__sync_post",
         "parameters": [
           {

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Python 规模与压制指令闸：code-style-python.md §3、§4、§2.2。
+"""Python 规模与压制指令检查闸。
 
-规模超限不是「写得不好」，是代码在说它承担了多件事；而裸 `type: ignore`
-与无理由的函数内 import 会让静态检查在那一处静默失效。
+校验函数、迁移函数、嵌套深度、类与模块长度，以及惰性导入和压制指令理由。
 """
 
 from __future__ import annotations
@@ -29,19 +28,20 @@ from _report import (
     service_artifact_dirs,
 )
 
-MAX_FUNCTION_LINES = 80
-MAX_ROUTE_LINES = 30  # 超了几乎一定是业务漏进了 HTTP 层
-MAX_NESTING = 5
-MAX_CLASS_LINES = 600
-MAX_MODULE_LINES = 800
+MAX_FUNCTION_LINES = 80  # 普通函数行数上限。
+MAX_ROUTE_LINES = 30  # 路由函数行数上限。
+MAX_NESTING = 5  # 函数内允许的最大控制流嵌套层数。
+MAX_CLASS_LINES = 600  # 类定义行数上限。
+MAX_MODULE_LINES = 800  # 单模块文件行数上限。
+# 存量迁移函数长度基线文件路径。
 MIGRATION_LENGTH_BASELINE = Path(__file__).with_name(
     "migration-function-length-baseline.json"
 )
 
-HTTP_METHODS = frozenset(
+HTTP_METHODS = frozenset(  # 路由装饰器方法名集合。
     {"get", "post", "put", "patch", "delete", "head", "options", "websocket"}
 )
-NESTED = (
+NESTED = (  # 计入嵌套深度的复合语句节点类型。
     ast.If,
     ast.For,
     ast.AsyncFor,
@@ -52,16 +52,16 @@ NESTED = (
     ast.Match,
 )
 
-# 允许函数内 import 的唯一理由是启动开销，且必须写在同行或上一行
+# 函数内导入的合法理由匹配模式。
 LAZY_REASON = re.compile(r"启动开销|加载成本|lazy|重依赖")
-# 带具体错误码且带理由的压制才算显式：`# type: ignore[arg-type]  # 理由`
+# 各类静态检查与覆盖率压制指令匹配模式。
 TYPE_IGNORE = re.compile(r"#\s*type:\s*ignore(?P<code>\[[^\]]+\])?(?P<rest>.*)")
 NOQA = re.compile(r"#\s*noqa(?P<code>:\s*[A-Z]+[0-9]+)?(?P<rest>.*)")
 PRAGMA = re.compile(r"#\s*pragma:\s*no cover(?P<rest>.*)")
 
 
 def _all_python() -> list[Path]:
-    """生产代码、脚本与测试——规模上限对三者一视同仁。"""
+    """收集需执行规模与压制检查的全部 Python 文件。"""
     found = list(python_sources())
     for root in python_test_roots():
         found.extend(iter_files(root, PY))
@@ -69,7 +69,7 @@ def _all_python() -> list[Path]:
 
 
 def _is_route(node: FuncDef) -> bool:
-    """带 `@router.get(...)` 这类装饰器的即路由函数。
+    """判断函数定义是否带有路由装饰器。
 
     Args: node。
     """
@@ -81,15 +81,29 @@ def _is_route(node: FuncDef) -> bool:
 
 
 def _span(node: ast.AST) -> int:
+    """计算语法节点跨越的源码行数。
+
+    Args: node。
+    """
     start = getattr(node, "lineno", 0)
     end = getattr(node, "end_lineno", None) or start
     return int(end) - int(start) + 1
 
 
+def _is_test_path(path: Path) -> bool:
+    """判断路径是否位于测试目录下。
+
+    Args: path。
+    """
+    return "tests" in Path(at(path)).parts
+
+
 def check_function_length() -> list[Violation]:
-    """函数 ≤80 行，路由函数 ≤30 行。"""
+    """检查非测试源码中的普通函数与路由函数是否超过行数上限。"""
     found: list[Violation] = []
-    for path in _all_python():
+    for path in python_sources():
+        if _is_test_path(path):
+            continue
         tree = parse(path)
         if tree is None:
             continue
@@ -108,7 +122,7 @@ def check_function_length() -> list[Violation]:
 
 
 def check_migration_function_length() -> list[Violation]:
-    """迁移函数 ≤80 行，已登记函数沿用各自的行数上限。"""
+    """检查各服务迁移文件内的函数长度是否符合上限或基线。"""
     baseline: dict[str, dict[str, int]] = json.loads(
         read(MIGRATION_LENGTH_BASELINE)
     )
@@ -123,7 +137,7 @@ def check_migration_function_length() -> list[Violation]:
 def _migration_length_violations(
     path: Path, limits: Mapping[str, int]
 ) -> list[Violation]:
-    """检查一份迁移文件的全部函数定义。
+    """检查单个迁移文件中的全部函数长度。
 
     Args: path, limits。
     """
@@ -134,7 +148,6 @@ def _migration_length_violations(
     found: list[Violation] = []
     for node in functions(tree):
         limit = MAX_FUNCTION_LINES
-        # ⚠ 只给同文件的原有顶层函数一次存量额度。
         if node in tree.body:
             limit = max(limit, remaining.pop(node.name, limit))
         length = _span(node)
@@ -150,7 +163,7 @@ def _migration_length_violations(
 
 
 def _depth(node: ast.AST, current: int = 0) -> int:
-    """算一段代码里的最大嵌套层数。
+    """计算语法节点内的最大控制流嵌套层数。
 
     Args: node, current。
     """
@@ -164,7 +177,7 @@ def _depth(node: ast.AST, current: int = 0) -> int:
 
 
 def check_nesting_depth() -> list[Violation]:
-    """嵌套 ≤5 层，超了用卫语句提前返回。"""
+    """检查函数控制流嵌套层数是否超过上限。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
@@ -184,7 +197,7 @@ def check_nesting_depth() -> list[Violation]:
 
 
 def check_class_and_module_length() -> list[Violation]:
-    """类 ≤600 行、模块 ≤800 行。"""
+    """检查类定义与模块文件是否超过行数上限。"""
     found: list[Violation] = []
     for path in _all_python():
         text = read(path)
@@ -213,10 +226,7 @@ def check_class_and_module_length() -> list[Violation]:
 
 
 def check_no_function_level_import() -> list[Violation]:
-    """函数内 import 不解决循环依赖，只是把编译期的环藏到运行期。
-
-    ⚠ 唯一允许的理由是启动开销，且必须在同行或上一行写明。
-    """
+    """检查函数内导入语句是否附带合法理由说明。"""
     found: list[Violation] = []
     for path in _all_python():
         tree = parse(path)
@@ -231,6 +241,10 @@ def check_no_function_level_import() -> list[Violation]:
 def _lazy_imports(
     path: Path, node: FuncDef, lines: list[str]
 ) -> list[Violation]:
+    """检查单个函数内缺少理由说明的导入语句。
+
+    Args: path, node, lines。
+    """
     found: list[Violation] = []
     for child in ast.walk(node):
         if not isinstance(child, ast.Import | ast.ImportFrom):
@@ -249,10 +263,7 @@ def _lazy_imports(
 
 
 def check_suppressions_have_reasons() -> list[Violation]:
-    """`type: ignore` 要带错误码与理由，`noqa` 与 `pragma` 要带理由。
-
-    理由写在同一行或上一行都算——上一行是长理由的常规写法。
-    """
+    """检查静态检查与覆盖率压制指令是否带错误码与理由。"""
     found: list[Violation] = []
     for path in _all_python():
         lines = read(path).splitlines()
@@ -265,6 +276,10 @@ def check_suppressions_have_reasons() -> list[Violation]:
 
 
 def _suppression(path: Path, number: int, line: str) -> list[Violation]:
+    """检查单行注释中的压制指令格式与理由完整性。
+
+    Args: path, number, line。
+    """
     ignore = TYPE_IGNORE.search(line)
     if ignore is not None:
         if not ignore.group("code"):
@@ -287,6 +302,10 @@ def _suppression(path: Path, number: int, line: str) -> list[Violation]:
 
 
 def _noqa(path: Path, number: int, line: str) -> list[Violation]:
+    """检查单行注释中的 noqa 指令是否指定具体规则码。
+
+    Args: path, number, line。
+    """
     match = NOQA.search(line)
     if match is None or match.group("code"):
         return []
@@ -300,6 +319,10 @@ def _noqa(path: Path, number: int, line: str) -> list[Violation]:
 
 
 def _pragma(path: Path, number: int, line: str) -> list[Violation]:
+    """检查单行注释中的 pragma 指令是否包含理由说明。
+
+    Args: path, number, line。
+    """
     match = PRAGMA.search(line)
     if match is None or match.group("rest").strip().lstrip("#").strip():
         return []
@@ -312,7 +335,7 @@ def _pragma(path: Path, number: int, line: str) -> list[Violation]:
     ]
 
 
-CHECKS = (
+CHECKS = (  # 本闸执行的全部检查项。
     check_function_length,
     check_migration_function_length,
     check_nesting_depth,

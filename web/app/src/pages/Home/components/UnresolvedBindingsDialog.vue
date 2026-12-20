@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 导入或模板实例化后仍需处理的点位和派生绑定。
- *
- * ⚠ 这些绑定**已经入库**，不是被丢掉了：不逐条列出来，用户会以为导进来的是一张
- * 能用的屏，直到上线那天才发现这几个位置永远不产数据。
- */
+/** @fileoverview 绑定提示弹窗，展示大屏创建后仍需处理的未匹配点位绑定与派生绑定告警。 */
 import { DtButton, DtModal, DtNotice, DtTag } from '@dt/ui'
 import type { ComputedBindingWarning, UnresolvedBinding } from '@dt/contracts'
 

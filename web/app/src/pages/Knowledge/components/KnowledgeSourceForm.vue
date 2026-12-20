@@ -24,6 +24,7 @@ const titleField = ref('')
 const pageParam = ref('page')
 const sizeParam = ref('size')
 const isAcknowledged = ref(false)
+// 常用平台来源预设列表
 const PRESETS = [
   { label: '台账目录', path: '/api/v1/platform/dataset-tables' },
   { label: '空调台账', path: '/api/v1/platform/ac-units' },
@@ -113,6 +114,10 @@ const isValid = computed(
     (!needsAcknowledgement.value || isAcknowledged.value),
 )
 
+/**
+ * 校验输入值是否为合法平台相对路径。
+ * @param value 待校验的路径字符串
+ */
 function isPlatformPath(value: string): boolean {
   return (
     /^\/api\/v1\/platform\/[A-Za-z0-9/_-]+$/.test(value) &&
@@ -120,6 +125,10 @@ function isPlatformPath(value: string): boolean {
   )
 }
 
+/**
+ * 将预设来源配置填入表单。
+ * @param preset 选中的平台来源预设
+ */
 function usePreset(preset: (typeof PRESETS)[number]): void {
   if (
     name.value.trim() === '' ||
@@ -134,10 +143,12 @@ function usePreset(preset: (typeof PRESETS)[number]): void {
   sizeParam.value = 'size'
 }
 
+/** 试读当前配置的平台来源样例记录。 */
 function readPreview(): void {
   if (canPreview.value && !props.isBusy) void preview.read()
 }
 
+/** 校验并提交平台来源配置。 */
 function submit(): void {
   if (!isValid.value || props.isBusy) return
   emit('submit', name.value.trim(), config.value)

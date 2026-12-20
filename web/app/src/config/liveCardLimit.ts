@@ -1,4 +1,9 @@
-/** @fileoverview 实时卡片订阅上限的环境变量校验，构建与页面共用。 */
+/** @fileoverview 实时卡片订阅上限配置值的解析与校验。 */
+
+/**
+ * 解析并校验实时卡片订阅上限配置值，未配置时返回默认值。
+ * @param raw 待解析的配置值
+ */
 export function parseLiveCardLimit(raw: unknown): number {
   if (raw === undefined) return 20
   if (

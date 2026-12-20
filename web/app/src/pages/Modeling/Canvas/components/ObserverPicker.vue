@@ -86,6 +86,10 @@ const extraColumns = computed(() => {
     ),
   ]
 })
+/**
+ * 返回指定图型当前不可挂载的原因说明；可挂载时返回空字符串。
+ * @param value 观察图型
+ */
 function reason(value: ModelingObservationKind): string {
   if (!props.check) return '正在核对输出端口'
   if (!selectedPort.value) return '请选择具体的输出端口'
@@ -122,6 +126,7 @@ watch(first, () => {
   if (!extraColumns.value.some((c) => c.value === second.value))
     second.value = ''
 })
+/** 提交所选的观察图配置。 */
 function submit(): void {
   if (kind.value && canApply.value)
     emit(

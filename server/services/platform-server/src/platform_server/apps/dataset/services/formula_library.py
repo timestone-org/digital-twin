@@ -1,12 +1,4 @@
-"""公式库快照：把库表读成引擎认得的 `FormulaLibrary`。
-
-⚠ **没有进程内缓存，这是刻意的**：改一条库公式必须**立刻**对每一处引用生效，
-而缓存的失效要跨 worker 与副本传播。条目只有几十条，一次 `SELECT` 比一份会
-悄悄过期的缓存划算。真正省掉的开销靠 `uses_library` 那道 `@` 闸——绝大多数
-台账一条库公式都不用，那条路径上一次查询也不发（docs/DATASET_DESIGN.md §5.11）。
-⚠ 取到的是**快照不是活查询**：一次重算可能横跨上万行、共用同一套定义，中途
-换定义会让同一批数据按两套口径算出来，且没有任何症状。
-"""
+"""提供公式库定义快照加载与出厂预设初始化（docs/DATASET_DESIGN.md §5.11）。"""
 
 from collections.abc import Iterable, Sequence
 from typing import Any, cast
@@ -27,16 +19,12 @@ from platform_server.apps.dataset.models import DatasetColumn, DatasetFormula
 
 _logger = get_logger("platform.dataset.library")
 
-# 库公式的调用前缀。列 key 与公式标识都禁掉了它，故文本里出现 `@` 就一定是
-# 一处调用（或者一处写坏了的调用，那也要解析器去报）
-FX_MARK = "@"
+FX_MARK = "@"  # 库公式调用前缀
 
 
 def entry_of(row: DatasetFormula) -> FxEntry:
-    """一行库表 → 引擎用的纯条目。
+    """将公式库记录转换为引擎条目对象。
 
-    ⚠ 形参表里坏掉的那一项**跳过并记一条日志**，不让整批加载失败：一条形参写
-    坏就加载不出公式库，等于每一张台账的每一个公式列一起算不出数。
     Args: row。
     """
     return FxEntry(
@@ -51,7 +39,7 @@ def entry_of(row: DatasetFormula) -> FxEntry:
 
 
 def params_to_json(params: Iterable[FxParam]) -> list[dict[str, Any]]:
-    """形参表 → 落库的 JSONB 形态。归一化之后再落，不存原始入参。
+    """将公式形参集合序列化为存储结构。
 
     Args: params。
     """
@@ -68,7 +56,7 @@ def params_to_json(params: Iterable[FxParam]) -> list[dict[str, Any]]:
 
 
 async def load_library(session: AsyncSession) -> FormulaLibrary:
-    """读一份库快照，**含停用的条目**。
+    """加载包含停用条目在内的公式库快照。
 
     Args: session。
     """
@@ -79,12 +67,9 @@ async def load_library(session: AsyncSession) -> FormulaLibrary:
 def uses_library(
     columns: Sequence[DatasetColumn], *, extra: str | None = None
 ) -> bool:
-    """这张台账（或这条草稿）里有没有库公式调用。
+    """判断台账列或草稿是否引用了库公式。
 
-    ⚠ 只做文本判断，安全性来自两条禁令：列 key 与公式标识都不许含 `@`，而
-    一个裸 `@` 本来就是解析错误。⚠ 全仓**只有这一份实现**：复制一份到取数
-    路径上，两份的判据迟早分叉，而分叉的表现是某条路径上公式静默展不开。
-    Args: columns, extra（正在校验的那条公式原文）。
+    Args: columns, extra（待校验公式原文）。
     """
     if extra is not None and FX_MARK in extra:
         return True
@@ -101,7 +86,7 @@ async def library_for(
     *,
     extra: str | None = None,
 ) -> FormulaLibrary:
-    """按需取快照：没有 `@` 就连查询都不发。
+    """按引用需求获取公式库快照。
 
     Args: session, columns, extra。
     """
@@ -111,11 +96,8 @@ async def library_for(
 
 
 async def seed_builtin_formulas(session: AsyncSession) -> int:
-    """把缺失的出厂预设补进库，返回新建了几条。
+    """补齐缺失的出厂预设公式并返回新增数量。
 
-    ⚠ **只补缺，绝不覆盖**：一条被用户改过的预设不会在下次启动时被改回去，
-    回到出厂口径是「恢复预设」那个显式动作，不是重启的副作用。也**不动
-    `is_enabled`**——运维刻意停用的那条不会被翻回来（§5.11）。
     Args: session。
     """
     existing = {row.code for row in await formula_crud.list_all(session)}
@@ -130,7 +112,7 @@ async def seed_builtin_formulas(session: AsyncSession) -> int:
 
 
 def _preset_row(entry: FxEntry) -> DatasetFormula:
-    """一条出厂预设的落库形态。
+    """构造出厂预设公式的存储记录。
 
     Args: entry。
     """
@@ -147,7 +129,7 @@ def _preset_row(entry: FxEntry) -> DatasetFormula:
 
 
 def _params_of(row: DatasetFormula) -> list[FxParam]:
-    """把落库的形参表读回来，坏掉的那一项跳过。
+    """解析记录中的公式形参列表。
 
     Args: row。
     """
@@ -166,7 +148,7 @@ def _params_of(row: DatasetFormula) -> list[FxParam]:
 
 
 def _param_of(item: Any) -> FxParam | None:
-    """一项形参；形状不对给 None。
+    """解析单个公式形参定义。
 
     Args: item。
     """
@@ -187,7 +169,7 @@ def _param_of(item: Any) -> FxParam | None:
 
 
 def _text(value: Any) -> str:
-    """可选的文本字段；不是字符串就当没写。
+    """提取可选文本字段值。
 
     Args: value。
     """

@@ -24,13 +24,16 @@ from knowledge_server.settings import API_PREFIX
 from lib.objectstore import ObjectStore
 
 pytestmark = pytest.mark.requires_postgres
-BASES = f"{API_PREFIX}/knowledge-bases"
+BASES = f"{API_PREFIX}/knowledge-bases"  # 知识库接口前缀
 
 
 class _SyncStore(_NoStore):
+    """记录写入对象的内存对象存储桩。"""
+
     async def put_bytes(
         self, key: str, content: bytes, *, content_type: str
     ) -> None:
+        """保存对象内容到内存字典。Args: key, content, content_type。"""
         del content_type
         self.objects[key] = content
 
@@ -38,6 +41,7 @@ class _SyncStore(_NoStore):
 async def _create(
     client: httpx.AsyncClient, id_field: str = "row_id"
 ) -> tuple[str, str]:
+    """创建知识库及平台来源并返回标识。Args: client, id_field。"""
     response = await client.post(BASES, json={"name": "来源同步边界测试"})
     assert response.status_code == 201
     base_id = cast(str, response.json()["data"]["id"])
@@ -59,6 +63,7 @@ async def _create(
 async def _listed(
     client: httpx.AsyncClient, base_id: str, source_id: str
 ) -> dict[str, object]:
+    """从来源列表中查找指定来源详情。Args: client, base_id, source_id。"""
     response = await client.get(f"{BASES}/{base_id}/sources")
     return next(
         row for row in response.json()["data"] if row["id"] == source_id
@@ -82,6 +87,7 @@ async def _listed(
 async def test_invalid_source_is_rejected_before_insert(
     db_stack: DbStack, body: dict[str, object]
 ) -> None:
+    """验证非法来源配置在入库前被拒绝。Args: db_stack, body。"""
     base_id, _source_id = await _create(db_stack.client)
     rejected = await db_stack.client.post(
         f"{BASES}/{base_id}/sources", json=body
@@ -97,6 +103,7 @@ async def test_invalid_source_is_rejected_before_insert(
 async def test_sync_denial_is_saved_for_the_source_page(
     db_stack: DbStack,
 ) -> None:
+    """验证同步权限拒绝原因被脱敏持久化。Args: db_stack。"""
     base_id, source_id = await _create(db_stack.client)
     async with httpx.AsyncClient(
         base_url="http://platform-test",
@@ -120,6 +127,7 @@ async def test_sync_denial_is_saved_for_the_source_page(
 async def test_invalid_envelope_never_reports_empty_success(
     db_stack: DbStack,
 ) -> None:
+    """验证非法上游响应信封不会误报为空同步成功。Args: db_stack。"""
     _base_id, source_id = await _create(db_stack.client)
     async with httpx.AsyncClient(
         base_url="http://platform-test",
@@ -139,10 +147,12 @@ async def test_invalid_envelope_never_reports_empty_success(
 async def test_later_page_failure_cleans_uploaded_snapshots(
     db_stack: DbStack,
 ) -> None:
+    """验证后续分页失败时清理前序页已上传快照。Args: db_stack。"""
     base_id, source_id = await _create(db_stack.client)
     store = _SyncStore()
 
     def respond(request: httpx.Request) -> httpx.Response:
+        """首页返回批量记录，后续页模拟上游不可用。Args: request。"""
         if request.url.params["page"] == "1":
             return httpx.Response(
                 200,
@@ -190,6 +200,10 @@ async def test_later_page_failure_cleans_uploaded_snapshots(
 async def test_invalid_identity_is_rejected_without_registering_a_document(
     db_stack: DbStack, row: dict[str, object], id_field: str
 ) -> None:
+    """验证缺少或非法行标识时拒绝同步且不登记文档。
+
+    Args: db_stack, row, id_field。
+    """
     base_id, source_id = await _create(db_stack.client, id_field)
     store = _SyncStore()
     async with httpx.AsyncClient(
@@ -218,6 +232,7 @@ async def test_invalid_identity_is_rejected_without_registering_a_document(
 
 
 async def test_valid_empty_page_still_succeeds(db_stack: DbStack) -> None:
+    """验证合法空结果页仍按成功处理。Args: db_stack。"""
     _base_id, source_id = await _create(db_stack.client)
     async with httpx.AsyncClient(
         base_url="http://platform-test",
@@ -242,9 +257,12 @@ async def test_valid_empty_page_still_succeeds(db_stack: DbStack) -> None:
 
 
 class _FailedCommitSession(AsyncSession):
+    """按开关模拟提交前异常的测试会话。"""
+
     should_fail_commit: bool = False
 
     async def commit(self) -> None:
+        """命中失败开关时抛出提交异常。"""
         if self.should_fail_commit:
             raise RuntimeError("private-commit-failure")
         await super().commit()
@@ -253,6 +271,7 @@ class _FailedCommitSession(AsyncSession):
 async def test_write_commit_failure_rolls_back_and_cleans_snapshots(
     db_stack: DbStack,
 ) -> None:
+    """验证写入提交失败时回滚登记并清理快照。Args: db_stack。"""
     base_id, source_id = await _create(db_stack.client)
     store = _SyncStore()
     scope_count = 0
@@ -265,6 +284,7 @@ async def test_write_commit_failure_rolls_back_and_cleans_snapshots(
 
     @asynccontextmanager
     async def failing_sessions() -> AsyncIterator[AsyncSession]:
+        """在第二个事务作用域注入提交失败。"""
         nonlocal scope_count
         scope_count += 1
         async with CommittingSession(maker) as session:
@@ -304,10 +324,12 @@ async def test_write_commit_failure_rolls_back_and_cleans_snapshots(
 async def test_request_cancellation_cleans_prior_page_snapshots(
     db_stack: DbStack,
 ) -> None:
+    """验证同步请求取消时清理前序页已上传快照。Args: db_stack。"""
     base_id, source_id = await _create(db_stack.client)
     store, second_page = _SyncStore(), asyncio.Event()
 
     async def respond(request: httpx.Request) -> httpx.Response:
+        """首页返回批量记录，次页挂起以触发取消。Args: request。"""
         if request.url.params["page"] == "1":
             return httpx.Response(
                 200,
@@ -349,6 +371,7 @@ async def test_request_cancellation_cleans_prior_page_snapshots(
 async def test_failed_sync_keeps_the_last_success_and_owned_snapshot(
     db_stack: DbStack,
 ) -> None:
+    """验证后续同步失败保留上次成功游标及已有快照。Args: db_stack。"""
     base_id, source_id = await _create(db_stack.client)
     store = _SyncStore()
     async with httpx.AsyncClient(
@@ -397,11 +420,13 @@ async def test_failed_sync_keeps_the_last_success_and_owned_snapshot(
 async def test_stale_sync_cannot_overwrite_a_new_success(
     db_stack: DbStack,
 ) -> None:
+    """验证过期同步无法覆盖更新的成功状态。Args: db_stack。"""
     base_id, source_id = await _create(db_stack.client)
     store = _SyncStore()
     when = datetime(2026, 10, 7, tzinfo=UTC)
 
     async def respond(_request: httpx.Request) -> httpx.Response:
+        """在返回响应前推进来源成功游标以制造竞争。Args: _request。"""
         async with CommittingSession(db_stack.sessions) as session:
             await crud.source.mark_synced(
                 session, uuid.UUID(source_id), "7", when
@@ -437,10 +462,15 @@ async def test_source_deleted_during_discovery_leaves_no_snapshot(
     db_stack: DbStack,
     is_detached: bool,
 ) -> None:
+    """验证发现期间来源被删除或解绑时不会残留快照。
+
+    Args: db_stack, is_detached。
+    """
     _base_id, source_id = await _create(db_stack.client)
     store = _SyncStore()
 
     async def respond(_request: httpx.Request) -> httpx.Response:
+        """在返回响应前删除或解绑目标来源。Args: _request。"""
         if is_detached:
             detached = await db_stack.client.delete(
                 f"{API_PREFIX}/sources/{source_id}"
@@ -472,6 +502,7 @@ async def test_source_deleted_during_discovery_leaves_no_snapshot(
 async def test_changed_source_configuration_rejects_stale_snapshots(
     db_stack: DbStack, field: str
 ) -> None:
+    """验证发现期间来源配置变更会拒绝写入旧快照。Args: db_stack, field。"""
     _base_id, source_id = await _create(db_stack.client)
     made = await db_stack.client.post(BASES, json={"name": "另一个来源所属库"})
     other_base = uuid.UUID(made.json()["data"]["id"])
@@ -483,6 +514,7 @@ async def test_changed_source_configuration_rejects_stale_snapshots(
     store = _SyncStore()
 
     async def respond(_request: httpx.Request) -> httpx.Response:
+        """在返回响应前修改目标来源字段。Args: _request。"""
         async with CommittingSession(db_stack.sessions) as session:
             await session.execute(
                 update(crud.source.KnowledgeSource)

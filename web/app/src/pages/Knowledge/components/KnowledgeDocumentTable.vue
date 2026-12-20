@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 文档表：摄取状态、块数，以及重新解析与删除；大小与上传时刻挂在标题下。
- *
- * ⚠ 失败原因**直接显示在行里**，不藏进详情：那句话是后端写给最终用户的
- * （「认不出 .pdf 是什么格式」），藏起来的话用户只看得到一个红色的「失败」。
- * ⚠ 预览按钮**不进 `PermGuard`**：看原件要的是 `knowledge:use`，与重新解析、
- * 删除那两个写操作不是同一档权限。包进去的表现是只读账号连看都看不了，
- * 而这一页对他就只剩一张列表。
- * ⚠ 大小与上传时刻不单独成列：这张表在 ≥xl 时与试验台并排、只有 28rem 上下，
- * 再多两列「操作」就被推出视口，要横滚才够得着。
+ * @fileoverview 知识库文档表格：展示摄取状态、块数与失败提示，并提供预览、重新解析和删除操作。
  */
 import { computed } from 'vue'
 import type {
@@ -36,6 +28,7 @@ const emit = defineEmits<{
   remove: [document: KnowledgeDocument]
 }>()
 
+// 文档表格列配置
 const DOCUMENT_COLUMNS: readonly DtDataColumn[] = [
   { key: 'title', label: '文档', card: 'title' },
   { key: 'status', label: '状态', width: '7rem', card: 'meta' },
@@ -43,19 +36,19 @@ const DOCUMENT_COLUMNS: readonly DtDataColumn[] = [
   {
     key: 'actions',
     label: '操作',
-    // ⚠ 10rem 是三个按钮的实测下限。再窄一档「重新解析」那四个字会换行，
-    // 而换行之后整行高度翻倍，一屏能看的文档少一半
     width: '10rem',
     align: 'right',
     card: 'actions',
   },
 ]
 
+// 空文档列表提示文案
 const DOCUMENT_EMPTY = {
   title: '暂无文档',
   hint: '点右上角「传文档」，传完后台会解析、切块、嵌入。',
 }
 
+// 文档摄取状态显示文案
 const LABELS: Record<KnowledgeDocumentStatus, string> = {
   pending: '待处理',
   parsing: '解析中',
@@ -66,6 +59,7 @@ const LABELS: Record<KnowledgeDocumentStatus, string> = {
   failed: '失败',
 }
 
+// 文档摄取状态标签语义
 const INTENTS: Record<KnowledgeDocumentStatus, DtIntent> = {
   pending: 'neutral',
   parsing: 'info',
@@ -76,6 +70,7 @@ const INTENTS: Record<KnowledgeDocumentStatus, DtIntent> = {
   failed: 'danger',
 }
 
+// 允许重新解析的文档状态集合
 const REPARSEABLE = new Set<KnowledgeDocumentStatus>([
   'pending',
   'ready',
@@ -88,12 +83,18 @@ const readyCount = computed(
   () => props.documents.filter((one) => one.status === 'ready').length,
 )
 
-/** 标题下那一行：大小 · 上传时刻。 */
+/**
+ * 格式化文档大小与上传时间摘要。
+ * @param row 文档记录
+ */
 function metaOf(row: KnowledgeDocument): string {
   return `${formatSize(row.sizeBytes)} · ${formatDateTime(row.createdAt)}`
 }
 
-/** 正在写块或索引时不能换摄取 generation。 */
+/**
+ * 判断指定状态下是否禁用重新解析操作。
+ * @param status 文档摄取状态
+ */
 function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
   return !REPARSEABLE.has(status)
 }
@@ -120,10 +121,7 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
         共 {{ props.documents.length }} 份 · {{ readyCount }} 份已就绪
       </template>
 
-      <!-- ⚠ `block` 不能省：表格开着 fixedLayout，行内盒不截就直接压到相邻列上 -->
       <template #cell-title="{ row }">
-        <!-- 有原件的那几行，名字本身就是预览的入口：它是这一行最大的目标，
-             而右边那个眼睛图标只有找过一次的人才会再找第二次 -->
         <button
           v-if="row.hasRaw"
           type="button"
@@ -136,7 +134,6 @@ function isReparseDisabled(status: KnowledgeDocumentStatus): boolean {
         <span v-else class="block truncate" :title="row.title">
           {{ row.title }}
         </span>
-        <!-- 待处理行也可能带一句「稍后自动重试」的提示：那是在等，不是失败 -->
         <span
           v-if="row.failureReason !== ''"
           class="block truncate text-xs"

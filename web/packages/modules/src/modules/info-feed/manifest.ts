@@ -1,18 +1,5 @@
 /**
- * @fileoverview info-feed —— 信息流：直通渲染后端推来的成品文本流，一行是
- * 「级别圆点 ｜ 级别文字 ｜ 正文 ｜ 时间」四件，不做阈值评估也不做数值格式化
- * （对照 info-list：那边是客户端按规则表评估数值点位）。参考仓 feed-list 的观感
- * 落成本模块的两套预设，见 docs/MODULE_INFO_CARD_DESIGN.md §4.3 与 §5.2。
- *
- * ⚠ 本族四个模块里只有它的数组槽是**列表式**：行由用户在绑点面板上增删，
- * 服务端强制索引连续且从 0 起。所以这里刻意不给 `isEntityPinned`、也不给
- * `bindingRowCounts`——两者是同一档口径的两半，给了就退回「行钉在配置里的实体上」，
- * 而本模块根本没有 config 侧的行，行数会永远算成 0。清单字段不可能按实例切换，
- * 硬切就是「服务端按一种口径校验、绑点面板按另一种口径摆行」。
- * ⚠ 七个尺寸旋钮的区间与缺省取自 `./look` 的 `FEED_SIZE_BOUNDS`：属性面板的 min / max
- * 与取值层的夹取一旦各写一份，面板上拖得到的那一格渲染时会被夹回去——「配了不生效」。
- * ⚠ 类型 id 是 `info-feed` 而不是 `feed`：守「零模块类型字面量」的那道闸按已注册的
- * type 逐个 grep 源码，`feed` 这种常见词会红在一堆与模块毫不相干的属性上。
+ * @fileoverview 信息流模块清单，定义配置项、绑定槽位、预览数据与渲染组件入口。
  */
 import { defineModule } from '../../registry'
 import { scrollConfigFields } from '../../shared/scroll'
@@ -273,14 +260,8 @@ export default defineModule({
     {
       key: FEED_SLOT_KEY,
       label: '信息流条目',
-      // ⚠ 只影响 static 常量那一档的输入控件，不过滤可选点位
       dataType: 'string',
       isArray: true,
-      // ⚠ 刻意不声明 isEntityPinned：条目由用户在绑点面板上增删，索引由服务端
-      //   强制连续。声明了它，服务端会跳过连续性校验、面板会收起增删键，
-      //   而本模块没有 config 侧的条目可钉，整块从此一条也摆不出来
-      // ⚠ 一个子槽都不给 isRequired：三个子槽里只绑正文是常态，
-      //   给了会让整块被判 unbound 并盖上状态浮层，行级的四档白画
       arrayFields: [
         { key: 'level', label: '级别', dataType: 'string' },
         { key: 'text', label: '内容', dataType: 'string' },
@@ -288,23 +269,10 @@ export default defineModule({
       ],
     },
   ],
-  // 一条推送坏掉不该让整块被浮层盖住，另外九条明明有值却一个都看不见。
-  // ⚠ 本模块直通渲染成品文本，没有「逐格读数」这回事，四档收在条目级：
-  //   三个子槽都空、且逐槽结论里没有等首帧或取不到的条目不占位（一串空白行比
-  //   缺行更不诚实）；子槽在等首帧或取不到的条目照常占位，并按逐槽结论画 ⋯ / ✕
-  //   记号。一条都不剩时落 emptyText
   ownsStatusDisplay: true,
-  // 点某一条上抛这一条的正文
   emitsInteractions: true,
-  // 整块可点由宿主接管；条目内点击在模板里 `.stop`，否则同一次点击会被兜底再抛一次
   hostClickable: true,
-  // ⚠ 不给 bindingRowCounts：它与 isEntityPinned 是同一档口径的两半。
-  //   给了绑点面板就不摆增删键，而条目只能从那里来
-  // ⚠ 也不给 bindingRowLabels：条目不是配置里的实体，第 3 条叫什么只有推来的
-  //   数据知道，编辑期没有任何东西可以自述
   preview: {
-    // ⚠ 只提演示值不提演示配置：本模块的内容全部来自绑定，拿 preview 去改标题
-    //   或观感会让画布上与运行态长成两个样子
     values: {
       [FEED_SLOT_KEY]: [
         {

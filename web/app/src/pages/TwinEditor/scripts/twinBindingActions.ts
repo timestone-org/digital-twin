@@ -1,11 +1,4 @@
-/**
- * @fileoverview 绑定页发上来的动作，落到文档态的那一份扁平绑定上。
- *
- * ⚠ 全部写入都经 `doc.commitBindings`：它把「配置 + 绑定」一起压成一帧，
- * 撤销才不会把两者错开——绕开它直接改的话，撤销一次会退回配置却留下绑定。
- * ⚠ 这里只动绑定不动配置，所以**不需要**重派绑定行；重派只在配置变了时发生
- * （见 `twinDoc.ts` 与 `remapTwinBindings`）。
- */
+/** @fileoverview 绑定面板编辑动作到孪生文档态的映射。 */
 import type { BindingPayload } from '@dt/contracts'
 
 import {
@@ -16,29 +9,26 @@ import { createBinding, sortBindings } from '@/features/dashboard/editorDoc'
 
 import type { TwinDoc } from './twinDoc'
 
+/** 绑定编辑动作集合。 */
 export interface TwinBindingActions {
-  /** 写一条绑定（同 `fieldKey` 原地替换，**id 沿用旧的**）。 */
+  /** 写入或更新一条绑定。 */
   write: (binding: BindingPayload) => void
   /** 整批写入同一撤销帧。 */
   writeMany: (list: readonly BindingPayload[]) => void
-  /** 给一个还没绑的槽建一条空绑定。 */
+  /** 给未绑定的槽位创建一条空绑定。 */
   bind: (fieldKey: string) => void
   /** 解除一条绑定。 */
   drop: (fieldKey: string) => void
-  /**
-   * 删数组槽的某一行，其后各行整体前移一格。
-   * ⚠ 孪生的行与实体一一对应，所以这只用来清掉**没有对应实体的孤行**：
-   * 删一行正常行会让它后面的每一条绑定改喂前一个实体，而界面上看不出来。
-   */
+  /** 删除数组槽的指定行并前移后续行。 */
   removeRow: (slotKey: string, rowIndex: number) => void
-  /** 把挑到的点位写进某条绑定。 */
+  /** 将选中的点位写入指定绑定。 */
   applyPickedPoint: (fieldKey: string, pointKey: string) => void
 }
 
 /**
- * 写一条绑定：同 `fieldKey` 的原地替换，没有则追加。
- * ⚠ 沿用旧 id：重生成会让实时推送的关联键每次保存断一次
- * （与 `editorDoc.upsertBinding` 同一条口径）。
+ * 写入或替换同字段键的绑定并按规范顺序返回新列表。
+ * @param bindings 原绑定列表
+ * @param binding 待写入的绑定
  */
 function upsert(
   bindings: readonly BindingPayload[],
@@ -54,18 +44,18 @@ function upsert(
 }
 
 /**
- * 装上绑定页的动作集。
+ * 创建绑定编辑动作集合。
  * @param doc 孪生文档态
- * @param nodeId 这段孪生所在的大屏节点 id；新建的绑定挂在它上面
+ * @param nodeId 所属大屏节点标识读取函数
  */
 export function createTwinBindingActions(
   doc: TwinDoc,
   nodeId: () => string,
 ): TwinBindingActions {
   /**
-   * 写回文档态。带 `slotKey` 的是同一个槽的连续编辑（逐键输入、挑点覆写），
-   * 按 (节点, 槽) 并成一笔撤销——与大屏侧 `editorActions` 的绑定写入同口径；
-   * 增删这类一次性动作不传，各记各的一笔。
+   * 将新的绑定列表提交到文档态。
+   * @param next 新绑定列表
+   * @param slotKey 连续编辑合并用的槽位键
    */
   function commit(next: readonly BindingPayload[], slotKey?: string): void {
     if (slotKey === undefined) {

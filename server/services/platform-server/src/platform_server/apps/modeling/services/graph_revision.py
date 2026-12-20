@@ -1,4 +1,4 @@
-"""观察图的整图保存版本令牌。"""
+"""提供工作流图的版本令牌计算、并发保存校验与计算标识生成能力。"""
 
 import hashlib
 import json
@@ -19,7 +19,7 @@ from platform_server.apps.modeling.schemas.graph import (
 
 
 def revision_of(raw: dict[str, Any]) -> str:
-    """对存储文档的规范 JSON 取摘要。Args: raw。"""
+    """计算存储文档的规范化版本摘要。Args: raw。"""
     packed = json.dumps(
         raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
@@ -29,7 +29,7 @@ def revision_of(raw: dict[str, Any]) -> str:
 def require_current(
     raw: dict[str, Any], graph: PipelineGraph, expected: str | None
 ) -> None:
-    """锁定工作流后校验预期版本并阻止旧版覆盖。Args: raw, graph, expected。"""
+    """校验图格式兼容性与预期保存版本。Args: raw, graph, expected。"""
     current = raw.get("format_version", GRAPH_FORMAT_VERSION)
     if current not in (GRAPH_FORMAT_VERSION, OBSERVATION_FORMAT_VERSION):
         raise GraphRevisionConflict("工作流图格式暂不支持编辑")
@@ -47,7 +47,7 @@ def require_current(
 
 
 def frozen_graph(graph: PipelineGraph) -> PipelineGraph:
-    """冻结已校验图上的实际生效配置。Args: graph。"""
+    """返回各节点配置规范化后的计算图副本。Args: graph。"""
     nodes = [
         node.model_copy(
             update={
@@ -62,7 +62,7 @@ def frozen_graph(graph: PipelineGraph) -> PipelineGraph:
 
 
 def computation_key(graph: PipelineGraph) -> str:
-    """只按冻结的算子、配置和端口连接标识整张计算图。Args: graph。"""
+    """基于节点算子、配置与连接关系生成计算标识。Args: graph。"""
     nodes = sorted(graph.nodes, key=lambda item: item.id)
     return revision_of(
         {
@@ -76,7 +76,7 @@ def computation_key(graph: PipelineGraph) -> str:
 
 
 def draft_computation_key(graph: PipelineGraph) -> str:
-    """草稿只在能够还原实际参数时提供计算标识。Args: graph。"""
+    """为可解析参数的草稿图生成计算标识，否则返回空串。Args: graph。"""
     try:
         frozen = frozen_graph(graph)
     except (ValidationError, OperatorRegistryError):

@@ -29,6 +29,7 @@ const form = ref<PipelineDraft>({
   name: '',
   description: '',
 })
+// 新建工作流默认模板选项
 const DEFAULT_TEMPLATE = {
   key: 'regression',
   label: '回归预测',
@@ -88,6 +89,10 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
+/**
+ * 应用所选模板并在名称为空时以模板名称预填。
+ * @param choice 选中的工作流模板
+ */
 function selectTemplate(choice: WorkflowTemplateChoice): void {
   selection.value = choice
   if (!form.value.name.trim())
@@ -95,6 +100,10 @@ function selectTemplate(choice: WorkflowTemplateChoice): void {
   isChoosingTemplate.value = false
 }
 
+/**
+ * 清理已被删除的当前选中模板。
+ * @param key 被删除的模板标识
+ */
 function templateDeleted(key: string): void {
   if (selection.value?.key === key) selection.value = null
 }

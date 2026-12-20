@@ -1,8 +1,4 @@
-"""流水线图的线形：节点、边、整张图。它同时是落库形态与导出件形态。
-
-⚠ **边必须带端口**：只记两端节点的话，上游有两个节点都产出同名端口时，用户在
-画布上无从表达要连哪一路（docs/MODELING_DESIGN.md D4）。
-"""
+"""定义流水线图的节点、边、观察节点与整图契约。"""
 
 from typing import Annotated, Any, Self
 
@@ -10,23 +6,21 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from platform_server.apps.modeling.protocols import ObservationKind
 
-# 图的线形版本。改形状要升它，导入时按它分派
-GRAPH_FORMAT_VERSION = "1.0"
-OBSERVATION_FORMAT_VERSION = "1.1"
+GRAPH_FORMAT_VERSION = "1.0"  # 基础流水线图格式版本
+OBSERVATION_FORMAT_VERSION = "1.1"  # 含观察节点的流水线图格式版本
+# 支持的流水线图格式版本集合
 GRAPH_VERSIONS = (GRAPH_FORMAT_VERSION, OBSERVATION_FORMAT_VERSION)
-MAX_OBSERVATIONS = 32
+MAX_OBSERVATIONS = 32  # 单张图最大观察节点数
 
 ColumnKey = Annotated[str, Field(min_length=1, max_length=256)]
-# 一张图最多几个节点 / 几条边。⚠ 无界的数组入参就是一次 OOM
-MAX_NODES = 200
-MAX_EDGES = 400
-MAX_NODE_ID = 64
-# 节点 ID 参与对象存储键与导出文件名拼接，只允许 ASCII 字母数字与 _/-
-NODE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+MAX_NODES = 200  # 单张图最大算子节点数
+MAX_EDGES = 400  # 单张图最大连线数
+MAX_NODE_ID = 64  # 节点标识最大长度
+NODE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"  # 节点标识允许格式
 
 
 class NodePosition(BaseModel):
-    """节点在画布上的位置。只影响观感，不参与任何寻址。"""
+    """节点在画布上的展示位置。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -35,12 +29,7 @@ class NodePosition(BaseModel):
 
 
 class GraphNode(BaseModel):
-    """图上的一个算子实例。
-
-    ⚠ `alias` **只做展示**：上下文寻址、边的两端、节点级执行记录一律用 `id`。
-    参考实现拿 alias 当上下文主键却不给唯一约束，两个同名节点会静默互相覆盖
-    输出（设计文档 D5）。
-    """
+    """流水线图中的单个算子实例，以 id 作为唯一标识，alias 仅用于展示。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -54,7 +43,7 @@ class GraphNode(BaseModel):
 
 
 class GraphEdge(BaseModel):
-    """一条数据流。两端都必须指明端口名。"""
+    """流水线图中连接两个节点端口的数据流。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -66,7 +55,7 @@ class GraphEdge(BaseModel):
 
 
 class GraphObservation(BaseModel):
-    """画布上只读的单源观察，不参加训练或发布。"""
+    """画布上只读的单源观察节点，不参与训练或发布。"""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
@@ -79,7 +68,7 @@ class GraphObservation(BaseModel):
 
 
 class PipelineGraph(BaseModel):
-    """一张完整的流水线图。整体保存、整体校验、整体运行。"""
+    """表示一张完整的流水线图。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -99,7 +88,7 @@ class PipelineGraph(BaseModel):
 
     @model_validator(mode="after")
     def validate_observation_version(self) -> Self:
-        """历史图不写新字段，新图必须显式保存观察数组。"""
+        """校验流水线图格式版本与观察节点字段的一致性。"""
         if self.format_version not in GRAPH_VERSIONS:
             raise ValueError("不支持的流水线图格式版本")
         if self.format_version == OBSERVATION_FORMAT_VERSION:
@@ -110,5 +99,5 @@ class PipelineGraph(BaseModel):
         return self
 
     def node_by_id(self) -> dict[str, GraphNode]:
-        """按 id 索引节点。重复 id 由图校验拦，这里只取最后一个。"""
+        """按节点标识构建节点映射。"""
         return {node.id: node for node in self.nodes}

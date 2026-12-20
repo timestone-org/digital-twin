@@ -1,28 +1,29 @@
-/**
- * @fileoverview DtSegmented 的展示：纯文字、图标 + 文字、只给图标三种选项写法，
- * 加三档尺寸。⚠ 它切的是同一块内容的**呈现**，不是导航。
- */
+/** @fileoverview 分段切换组件的展示：纯文字、图标加文字、仅图标三种选项写法及三档尺寸。 */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
 import type { DtSegmentedOption } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtSegmented } from '../src'
 
+// 纯文字视图选项
 const VIEWS: DtSegmentedOption[] = [
   { value: 'table', label: '表格' },
   { value: 'card', label: '卡片' },
 ]
 
+// 带图标的视图选项
 const VIEWS_WITH_ICON: DtSegmentedOption[] = [
   { value: 'table', label: '表格', icon: 'table' },
   { value: 'card', label: '卡片', icon: 'layout-grid' },
 ]
 
+// 仅图标的视图选项
 const VIEWS_ICON_ONLY: DtSegmentedOption[] = [
   { value: 'table', label: '表格视图', icon: 'table', iconOnly: true },
   { value: 'card', label: '卡片视图', icon: 'layout-grid', iconOnly: true },
 ]
 
+// 时间范围选项
 const RANGES: DtSegmentedOption[] = [
   { value: '1h', label: '近 1 小时' },
   { value: '24h', label: '近 24 小时' },
@@ -59,11 +60,13 @@ const meta = {
 } satisfies Meta<typeof DtSegmented>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtSegmented },
+    /** 初始化演练场状态。 */
     setup() {
       const view = ref('table')
       return { args, view }
@@ -81,6 +84,7 @@ export const 演练场: Story = {
 export const 选项写法: Story = {
   render: (args) => ({
     components: { DtSegmented },
+    /** 初始化三种选项写法的选中状态。 */
     setup() {
       const a = ref('table')
       const b = ref('table')
@@ -106,7 +110,7 @@ export const 选项写法: Story = {
   }),
 }
 
-/** 三档尺寸。缺省是 sm——它多半贴在工具条里，不该比正文更抢眼。 */
+/** 三档尺寸展示。 */
 export const 尺寸: Story = {
   render: (args) => ({
     components: { DtSegmented },
@@ -122,10 +126,11 @@ export const 尺寸: Story = {
   }),
 }
 
-/** 多个选项：时间范围这类四五项的切换也用它，再多就该换下拉。 */
+/** 多选项时间范围切换展示。 */
 export const 多个选项: Story = {
   render: (args) => ({
     components: { DtSegmented },
+    /** 初始化时间范围选中状态。 */
     setup() {
       const range = ref('24h')
       return { args, range, RANGES }

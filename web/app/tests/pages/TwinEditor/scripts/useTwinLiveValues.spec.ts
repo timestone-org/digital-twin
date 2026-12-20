@@ -1,11 +1,4 @@
-/**
- * @fileoverview 契约：孪生编辑器的实时读数订这张大屏的推送主题，
- * 并把绑定按**文档序**缝回场景——第 i 行落在扁平化后的第 i 个信息牌字段上。
- *
- * ⚠ 编辑器与运行态必须缝出同一个结果：各缝各的话，在编辑器里核对过的对应关系
- * 到大屏上会接错对象，而两边都不报错。
- * ⚠ 主题必须跟着当前大屏走：订错主题时连接是通的、数据永远不来。
- */
+/** @fileoverview 孪生编辑器实时读数订阅、断线处理与场景值映射行为的测试。 */
 import type { PointValueListener } from '@dt/contracts'
 import { __resetProviders } from '@dt/datasources'
 import { normalizeTwinConfig } from '@dt/twin-config'
@@ -16,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useTwinLiveValues } from '@/pages/TwinEditor/scripts/useTwinLiveValues'
 
 const subscribed: string[] = []
+/** 触发模拟点位值推送回调。 */
 let emit: PointValueListener = () => undefined
 const connectionState = ref('open')
 
@@ -29,7 +23,6 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   }),
 }))
 
-// 应用壳把整屏的一帧筛成「本次要的那几个点位」，这里只需要拿到回调本身
 vi.mock('@/runtime/pointStream', () => ({
   createPointSubscribe:
     (
@@ -44,6 +37,7 @@ vi.mock('@/runtime/pointStream', () => ({
     },
 }))
 
+// 测试用默认孪生配置
 const CONFIG = normalizeTwinConfig({
   anchors: [{ id: 'a1' }],
   panels: [
@@ -57,6 +51,11 @@ const CONFIG = normalizeTwinConfig({
   ],
 })
 
+/**
+ * 构造测试用点位绑定记录。
+ * @param fieldKey 绑定字段键
+ * @param nodeKey 点位键
+ */
 function binding(fieldKey: string, nodeKey: string) {
   return {
     id: fieldKey,
@@ -73,6 +72,10 @@ function binding(fieldKey: string, nodeKey: string) {
   }
 }
 
+/**
+ * 挂载使用实时读数组合式函数的测试宿主组件。
+ * @param dashboardId 大屏标识
+ */
 function mountLive(dashboardId = 'd1') {
   const bindings = ref([
     binding('panelValues[1].value', 'ns=2;s=F'),
@@ -80,6 +83,7 @@ function mountLive(dashboardId = 'd1') {
   ])
   let latest: ReturnType<typeof useTwinLiveValues> | null = null
   const host = defineComponent({
+    /** 初始化测试宿主组件。 */
     setup() {
       latest = useTwinLiveValues(
         () => dashboardId,
@@ -99,13 +103,16 @@ beforeEach(() => {
   subscribed.length = 0
 })
 
+/** 测试实时主题订阅行为。 */
 describe('订阅', () => {
+  /** 验证按当前大屏标识订阅对应实时主题。 */
   it('订的是这张大屏的主题', () => {
     mountLive('d1')
 
     expect(subscribed).toEqual(['dashboard:d1'])
   })
 
+  /** 验证大屏标识为空时不订阅任何主题。 */
   it('大屏 id 还没读出来时一个主题都不订', () => {
     mountLive('')
 
@@ -113,7 +120,9 @@ describe('订阅', () => {
   })
 })
 
+/** 测试实时读数向场景模型的映射行为。 */
 describe('缝回场景', () => {
+  /** 验证断线后拒绝将旧缓存作为有效值返回。 */
   it('断线后助手与视口都拒绝把缓存当作当前有效值', () => {
     const { wrapper, live } = mountLive()
     emit('ns=2;s=F', {
@@ -144,6 +153,7 @@ describe('缝回场景', () => {
     expect(live()?.read('ns=2;s=F')).toMatchObject({ state: 'ok', value: 3.5 })
     wrapper.unmount()
   })
+  /** 验证信息牌绑定按顺序映射到对应字段读数。 */
   it('第 2 行落在扁平化后的第 2 个信息牌字段上', async () => {
     const { wrapper, values } = mountLive()
 
@@ -158,6 +168,7 @@ describe('缝回场景', () => {
     expect(values()?.panels).toEqual({ 'p1::flow': { value: 3.5 } })
   })
 
+  /** 验证锚点绑定与信息牌绑定各自独立映射。 */
   it('锚点那一路各走各的，不与信息牌抢行号', async () => {
     const { wrapper, values } = mountLive()
 
@@ -167,6 +178,7 @@ describe('缝回场景', () => {
     expect(values()?.anchors).toEqual({ a1: { value: 7 } })
   })
 
+  /** 验证收到过期状态时移除对应实时读数。 */
   it('视口无法标注单个旧值时，移除该实时信息牌的读数', async () => {
     const { wrapper, values } = mountLive()
 
@@ -189,7 +201,7 @@ describe('缝回场景', () => {
     expect(values()?.panels).toEqual({})
   })
 
-  // ⚠ 没有首帧时绝不拿 0 冒充：牌面显示占位符才看得出「这个点还没来数」
+  /** 验证未收到推送帧时各路读数保持为空表。 */
   it('一帧都没收到时五路都是空表', () => {
     const { values } = mountLive()
 

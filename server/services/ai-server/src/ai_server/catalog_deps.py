@@ -29,7 +29,7 @@ __all__ = [
 
 
 def get_container(request: Request) -> Container:
-    """取组合根。
+    """获取应用组合根容器。
 
     Args: request。
     """
@@ -42,7 +42,7 @@ def get_container(request: Request) -> Container:
 async def _request_transaction(
     container: Annotated[Container, Depends(get_container)],
 ) -> AsyncIterator[AsyncSession]:
-    """一个请求一个事务：正常出块提交，异常回滚。
+    """提供单请求生命周期的数据库事务会话。
 
     Args: container。
     """
@@ -62,7 +62,7 @@ async def get_session(
 def get_idempotency_key(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """取幂等键；空白或非法值一律拒绝。
+    """提取并校验请求幂等键。
 
     Args: idempotency_key。
     """
@@ -70,10 +70,12 @@ def get_idempotency_key(
 
 
 def _signing_secret_of(request: Request) -> str:
+    """获取边缘签名校验密钥。Args: request。"""
     return get_container(request).edge_signing_secret.get_secret_value()
 
 
 def _service_key_of(request: Request) -> str:
+    """获取内部服务调用密钥。Args: request。"""
     return get_container(request).edge_service_key.get_secret_value()
 
 

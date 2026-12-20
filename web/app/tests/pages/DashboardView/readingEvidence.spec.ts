@@ -1,4 +1,4 @@
-/** @fileoverview 读数依据只解析当前行已授权的真实绑定，定值没有趋势入口。 */
+/** @fileoverview 验证读数依据弹窗与来源解析的权限控制、异常样本处理及趋势链接规则。 */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -82,6 +82,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证同一来源仅查询一次、趋势入口生成及收回权限后的清理。 */
 it('同一来源只读一次，按稳定键打开对应趋势，收回权限即撤下入口', async () => {
   const auth = useAuthStore()
   auth.user = { permissions: ['collect:view'] } as never
@@ -109,6 +110,7 @@ it('同一来源只读一次，按稳定键打开对应趋势，收回权限即�
   expect(api.getSource).toHaveBeenCalledTimes(1)
   wrapper.unmount()
 })
+/** 验证无绑定、失败及陈旧样本均展示对应异常提示。 */
 it('无绑定、陈旧或失败的样本不伪造正常时间和质量', () => {
   expect(
     evidenceRows(row, bindings, () => undefined, true)[0]?.sample,
@@ -130,6 +132,7 @@ it('无绑定、陈旧或失败的样本不伪造正常时间和质量', () => {
       ?.origin,
   ).toContain('未配置')
 })
+/** 验证跨页点位精确匹配及非数值、失效或失败时的链接抑制。 */
 it('精确查到后页点位，不给非数值点、失效键与获取失败伪造入口', async () => {
   const signal = new AbortController().signal
   const rows = evidenceRows(row, bindings, () => sample, true)

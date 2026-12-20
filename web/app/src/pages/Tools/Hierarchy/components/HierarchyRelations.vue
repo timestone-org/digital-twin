@@ -64,6 +64,10 @@ watch([() => node.value?.id, direction], () => {
   targetId.value = ''
 })
 
+/**
+ * 查询当前选中节点的上游或下游关联节点列表。
+ * @param upstream 是否查询上游节点
+ */
 function relatives(upstream: boolean) {
   const current = node.value
   const value = document.value
@@ -78,6 +82,7 @@ function relatives(upstream: boolean) {
     return isRelated && relative ? [{ id: connection.id, node: relative }] : []
   })
 }
+/** 在当前节点与选定目标节点之间建立连接。 */
 function connect() {
   if (props.readonly || !canConnect.value || !node.value) return
   const source = direction.value === 'upstream' ? targetId.value : node.value.id
@@ -90,6 +95,10 @@ function connect() {
   )
     targetId.value = ''
 }
+/**
+ * 移除指定 ID 的节点连接。
+ * @param id 待移除的连接 ID
+ */
 function disconnect(id: string) {
   const current = document.value
   if (!current || props.readonly) return

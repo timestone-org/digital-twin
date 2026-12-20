@@ -1,10 +1,16 @@
-/** @fileoverview 将运行态孪生的 WebGL、空间信息牌与标签合成为屏幕分辨率的 PNG。 */
+/** @fileoverview 将运行态孪生场景画面合成为 PNG 图像。 */
 import { withGlSubstitutes } from '@dt/three-core/glCapture'
 import { toBlob } from 'html-to-image'
 
-const MAX_EDGE = 3840
-const MAX_PIXELS = 3840 * 2160
-const TIMEOUT_MS = 20_000
+const MAX_EDGE = 3840 // 导出图像最大边长像素数
+const MAX_PIXELS = 3840 * 2160 // 导出图像最大总像素数
+const TIMEOUT_MS = 20_000 // 图像合成超时毫秒数
+
+/**
+ * 将孪生场景舞台及其叠加层合成为 PNG 图像数据。
+ * @param stage 场景舞台容器元素
+ * @param layers 需要一同合入的叠加层元素列表
+ */
 
 export async function exportTwinScene(
   stage: HTMLElement,

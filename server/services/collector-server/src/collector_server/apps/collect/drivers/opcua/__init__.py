@@ -1,1 +1,1 @@
-"""OPC UA 驱动。⚠ 全服务只有这个目录允许 import asyncua（CONTEXT.md §3）。"""
+"""提供 OPC UA 协议采集驱动能力。"""

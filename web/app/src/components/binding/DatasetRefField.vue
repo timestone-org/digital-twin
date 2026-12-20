@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 挑一个台账列：先选台账、再选它的列，拼出 `ds:{code}:{列key}`。
- *
- * ⚠ 身份串一律由 `datasetBindingKey` 拼、由 `parseDatasetBindingKey` 拆，
- * 这里一个字面量都不写：两端各拼一份时，写歪一个字符不会有任何报错，只是
- * 这条绑定永远取不到数——而那与「台账里这一格确实是空」长得一模一样。
- * ⚠ 台账列表与列清单取不到时，把已存的身份串**原样显示**而不是清空：清空
- * 等于因为一次取数失败就把用户配好的绑定改掉。
- */
+/** @fileoverview 台账列引用选择器组件，支持选择台账与数据列并生成绑定身份标识。 */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type {
   DatasetColumn,
@@ -21,11 +13,10 @@ import * as dataset from '@/api/dataset'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-/** 一次拉够：台账是业务级别的数量，几十张顶天，不值得为它做翻页。 */
-const TABLE_PAGE_SIZE = 200
+const TABLE_PAGE_SIZE = 200 // 台账列表单次拉取数量
 
 const props = defineProps<{
-  /** 当前已配的身份串；没配过给空串。 */
+  /** 当前已配置的台账列绑定标识。 */
   datasetKey: string
 }>()
 
@@ -35,7 +26,6 @@ const parsed = computed(() => parseDatasetBindingKey(props.datasetKey))
 
 const tables = ref<readonly DatasetTableSummary[]>([])
 const columns = ref<readonly DatasetColumn[]>([])
-// 两处取数各报各的：列没取到时台账下拉是满的，说成「清单没取到」会指错地方
 const tablesFailure = ref('')
 const columnsFailure = ref('')
 
@@ -48,7 +38,6 @@ const tableOptions = computed<DtSelectOption[]>(() =>
   })),
 )
 
-// ⚠ 只选表的草稿还不是完整列身份，必须保留表选择才能继续加载列。
 const tableCode = computed(
   () =>
     parsed.value?.code ??
@@ -69,6 +58,7 @@ const tableId = computed(
   () => tables.value.find((item) => item.code === tableCode.value)?.id ?? '',
 )
 
+/** 加载可选台账列表。 */
 async function loadTables(): Promise<void> {
   try {
     const page = await dataset.listDatasetTables({ size: TABLE_PAGE_SIZE })
@@ -78,7 +68,10 @@ async function loadTables(): Promise<void> {
   }
 }
 
-/** 换台账就重取它的列；台账没选或找不到时列清单为空。 */
+/**
+ * 加载指定台账的数据列列表；标识为空时清空列清单。
+ * @param id 台账标识
+ */
 function loadColumns(id: string): void {
   columnsFetch.cancel()
   columns.value = []
@@ -95,11 +88,18 @@ function loadColumns(id: string): void {
   })
 }
 
+/**
+ * 切换所选台账并清空已选列标识。
+ * @param code 目标台账编码
+ */
 function pickTable(code: string): void {
-  // 换表就把列清掉：留着上一张表的列标识，拼出来的是一条指向不存在的列的绑定
   emit('pick', datasetBindingKey(code, ''))
 }
 
+/**
+ * 选中当前台账下的指定数据列。
+ * @param key 目标数据列键
+ */
 function pickColumn(key: string): void {
   const code = tableCode.value
   if (code === '') return

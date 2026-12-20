@@ -42,6 +42,7 @@ const meta = {
 } satisfies Meta<typeof DtProgress>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
@@ -178,10 +179,11 @@ export const 未知进度: Story = {
   }),
 }
 
-/** 跑起来看：进度到 100% 后停住。 */
+/** 动态递增的进度演示。 */
 export const 走动的进度: Story = {
   render: (args) => ({
     components: { DtProgress },
+    /** 初始化演示进度状态并启动自动递增。 */
     setup() {
       const value = ref(0)
       const timer = setInterval(() => {

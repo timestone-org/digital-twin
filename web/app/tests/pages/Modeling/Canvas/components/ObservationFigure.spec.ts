@@ -1,4 +1,4 @@
-/** @fileoverview 八类观察图从真实端口信封到 SVG、数值明细及状态的契约。 */
+/** @fileoverview 观察图组件与数据处理测试，覆盖八类图表的端口数据解析、图形渲染、明细及异常回退。 */
 import type {
   ModelingNodeRun,
   ModelingObservation,
@@ -15,6 +15,12 @@ import { observationData } from '@/pages/Modeling/Canvas/scripts/observationData
 import { scatterPlot } from '@/pages/Modeling/Canvas/scripts/observationGeometry'
 import { timePlot } from '@/pages/Modeling/Canvas/scripts/observationGrids'
 
+/**
+ * 构造测试用观察节点定义。
+ * @param kind 观察图类型
+ * @param source_port 来源端口名
+ * @param columns 绑定的列名列表
+ */
 function observation(
   kind: ModelingObservationKind,
   source_port = 'frame',
@@ -29,6 +35,10 @@ function observation(
     position: { left: 0, top: 0 },
   }
 }
+/**
+ * 构造带指定预览数据的测试节点运行详情。
+ * @param preview 端口预览数据映射
+ */
 function detail(preview: Record<string, unknown>): ModelingNodeRun {
   return {
     node_id: 'source',
@@ -46,6 +56,12 @@ function detail(preview: Record<string, unknown>): ModelingNodeRun {
     fitted: null,
   }
 }
+/**
+ * 构造测试用数据帧预览信封。
+ * @param keys 列键列表
+ * @param head 预览数据行
+ * @param options 附加帧字段覆盖项
+ */
 function frame(
   keys: string[],
   head: unknown[][],
@@ -65,6 +81,14 @@ function frame(
     ...options,
   }
 }
+/**
+ * 按给定参数生成观察图视图数据。
+ * @param kind 观察图类型
+ * @param raw 原始端口预览数据
+ * @param port 来源端口名
+ * @param columns 绑定的列名列表
+ * @param shares 是否按行占比展示混淆矩阵
+ */
 function chart(
   kind: ModelingObservationKind,
   raw: unknown,
@@ -80,7 +104,9 @@ function chart(
   )
 }
 
+/** 数据帧类观察图取值与绘图范围测试。 */
 describe('帧与绘图范围', () => {
+  /** 验证缺失率按指定端口读取全帧统计并区分零行、零缺失与统计缺失。 */
   it('按具名测试口取全帧缺失率，并区分零行、零缺失与缺统计', () => {
     const obs = observation('missing_rate', 'test')
     const raw = frame(['p'], [[7]], {
@@ -102,6 +128,7 @@ describe('帧与绘图范围', () => {
     )
     expect(chart('missing_rate', { kind: 'frame' }).plot).toBeNull()
   })
+  /** 验证预测散点按实际列顺序提取配对、忽略空值并支持单点等尺绘制。 */
   it('打分散点读取实际列顺序，丢弃空对，双轴等尺且单对可画', () => {
     const raw = frame(
       ['other', 'y_pred', 'y_true'],
@@ -129,6 +156,7 @@ describe('帧与绘图范围', () => {
       chart('prediction_scatter', frame(['y_true'], [[1]]), 'scored').plot,
     ).toBeNull()
   })
+  /** 验证时序图排序后保留重复时刻与空值断线并校验双列单位一致。 */
   it('时序排序保留重复时刻和空值断线；两列使用同单位并可辨认', () => {
     const raw = frame(
       ['p', 'q'],
@@ -179,6 +207,7 @@ describe('帧与绘图范围', () => {
       ).summary,
     ).toContain('同的单位')
   })
+  /** 验证相关性热力图与分位数箱线图严格区分零值、无定义与未收录项。 */
   it('统计、相关严格选择已记载数据，区分 0、无定义、未收录', () => {
     const raw = frame(
       ['left_column', 'right_column', 'correlation', 'pairs'],
@@ -226,7 +255,9 @@ describe('帧与绘图范围', () => {
   })
 })
 
+/** 指标输出类观察图解析与弹窗展现测试。 */
 describe('指标输出和展现', () => {
+  /** 验证回归评估散点标注抽样来源并区分缺失配对与零有效样本。 */
   it('评估真值对注明抽样，缺少 pairs 与零有效样本分别提示', () => {
     const raw = {
       kind: 'metrics',
@@ -250,6 +281,7 @@ describe('指标输出和展现', () => {
         .plot,
     ).toBeNull()
   })
+  /** 验证残差直方图与异常率严格基于全量指标并处理常量桶与阈值等号。 */
   it('残差计数和异常率都来自全量指标，含常量桶和阈值等号', () => {
     const bins = {
       kind: 'metrics',
@@ -278,6 +310,7 @@ describe('指标输出和展现', () => {
     ])
     expect(v.summary).toContain('等于阈值归正常')
   })
+  /** 验证多分类混淆矩阵的占比计算、零分母处理及非法维度回退。 */
   it('混淆方阵多分类、分母为零、错误计数与维数', () => {
     const raw = {
       kind: 'metrics',
@@ -301,6 +334,7 @@ describe('指标输出和展现', () => {
         chart('confusion_matrix', { ...raw, matrix }, 'metrics').plot,
       ).toBeNull()
   })
+  /** 验证观察图与详情弹窗同步展示数据并在状态陈旧后隐藏数值。 */
   it('同源详情弹窗绘制真实 SVG 与数值表，状态转陈旧后立即隐藏数值', async () => {
     const props = {
       observation: observation('prediction_scatter', 'scored'),
@@ -327,7 +361,9 @@ describe('指标输出和展现', () => {
   })
 })
 
+/** 观察图渲染表现与查看范围切换测试。 */
 describe('观察图的 SVG 和查看范围', () => {
+  /** 验证缩略图与放大态的条目数切换、残差零线及常量箱线宽度。 */
   it('分项图只在缩略图显示前五项，残差零线存在，常量箱为单线', async () => {
     const bars = Array.from({ length: 7 }, (_, i) => ({
       label: '字段' + i,
@@ -368,6 +404,7 @@ describe('观察图的 SVG 和查看范围', () => {
     expect(wrapper.text()).toMatch(/量一.*m.*量二.*s/)
     wrapper.unmount()
   })
+  /** 验证放大热力图支持独立切换横纵轴字段组并展示跨组相关性。 */
   it('热力放大可分别换行、列字段组并查看跨组配对', async () => {
     const keys = Array.from({ length: 10 }, (_, i) => '列' + String(i))
     const head: unknown[][] = keys.map((k) => [k, k, 1, 20])
@@ -397,6 +434,7 @@ describe('观察图的 SVG 和查看范围', () => {
     expect(wrapper.get('svg').text()).toContain('列9 / 列9 · 1 · 20 对')
     wrapper.unmount()
   })
+  /** 验证同时间戳保留输入顺序且缺少单位时允许单路绘制并禁止叠加。 */
   it('同一时刻保持输入次序，缺少单位时可画单路、拒绝叠加', () => {
     const raw = frame(
       ['x', 'y'],
@@ -432,7 +470,9 @@ describe('观察图的 SVG 和查看范围', () => {
   })
 })
 
+/** 缺失数据与极端数值的回退行为测试。 */
 describe('未记录与极端读数的回退', () => {
+  /** 验证等待运行、节点错配、未知端口、摘要超限与未知任务均给出明确反馈。 */
   it('缺口、错节点、未知端口、预算降档和错误任务各有反馈', () => {
     const obs = observation('missing_rate')
     expect(observationData(obs, undefined, '').summary).toContain('等待')
@@ -456,6 +496,7 @@ describe('未记录与极端读数的回退', () => {
         chart(kind, { kind: 'metrics', task: 'unknown' }, 'metrics').plot,
       ).toBeNull()
   })
+  /** 验证极小与极大有限数值输入仍可生成有限绘图坐标。 */
   it('极小与极大有限读数均能画出有限坐标', () => {
     for (const points of [
       [{ x: 1e-150, y: 2e-150 }],

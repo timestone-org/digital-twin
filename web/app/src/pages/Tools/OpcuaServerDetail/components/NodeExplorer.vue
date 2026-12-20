@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 浏览实例的地址空间，管理节点与配置。
- */
+/** @fileoverview 浏览与管理实例地址空间节点及配置。 */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import type {
@@ -48,7 +46,7 @@ const toast = useToast()
 const confirm = useConfirm()
 const raced = useRacedFetch()
 
-const NODE_PAGE_SIZE = 200
+const NODE_PAGE_SIZE = 200 // 单页读取的节点数量
 
 const nodes = ref<OpcuaNode[]>([])
 const loading = ref(false)
@@ -80,14 +78,20 @@ const parentName = computed(() => {
   return nodes.value.find((node) => node.id === parentId)?.browse_name ?? null
 })
 
+/** 展开地址空间树中的全部父节点。 */
 function expandAll(): void {
   expanded.value = new Set(expandableIds(roots.value))
 }
 
+/** 折叠地址空间树中的全部节点。 */
 function collapseAll(): void {
   expanded.value = new Set()
 }
 
+/**
+ * 切换指定节点的展开状态。
+ * @param nodeId 目标节点标识
+ */
 function toggle(nodeId: string): void {
   const next = new Set(expanded.value)
   if (next.has(nodeId)) next.delete(nodeId)
@@ -95,6 +99,11 @@ function toggle(nodeId: string): void {
   expanded.value = next
 }
 
+/**
+ * 设置指定节点的展开状态。
+ * @param nodeId 目标节点标识
+ * @param open 是否展开
+ */
 function setExpanded(nodeId: string, open: boolean): void {
   const next = new Set(expanded.value)
   if (open) next.add(nodeId)
@@ -102,7 +111,6 @@ function setExpanded(nodeId: string, open: boolean): void {
   expanded.value = next
 }
 
-// 选中深处的节点后要把这条路展开，否则选中了却看不见它在哪
 watch(selectedId, (id) => {
   if (id === null) return
   const trail = ancestorIds(roots.value, id)
@@ -112,11 +120,16 @@ watch(selectedId, (id) => {
   expanded.value = next
 })
 
+/** 读取地址空间节点失败时抛出的错误。 */
 class AddressSpaceReadError extends Error {}
 
-const CHANGED_TREE_MESSAGE = '节点列表在读取期间发生变化，请刷新后重试。'
+const CHANGED_TREE_MESSAGE = '节点列表在读取期间发生变化，请刷新后重试。' // 地址空间并发变化提示
 
-/** 逐页读取节点，保持树与父节点选择覆盖完整地址空间。 */
+/**
+ * 分页读取实例的完整地址空间节点列表。
+ * @param id 实例标识
+ * @param signal 请求取消信号
+ */
 async function listAddressSpace(
   id: string,
   signal: AbortSignal,
@@ -155,6 +168,10 @@ async function listAddressSpace(
   return [...all.values()]
 }
 
+/**
+ * 加载实例地址空间并更新当前选中节点。
+ * @param preferredId 加载完成后优先选中的节点标识
+ */
 async function loadNodes(preferredId?: string): Promise<void> {
   loading.value = true
   error.value = null
@@ -178,7 +195,10 @@ async function loadNodes(preferredId?: string): Promise<void> {
   })
 }
 
-/** 保证确认和配置请求在同一时间只执行一次。@param change 节点操作 */
+/**
+ * 串行执行一次节点配置变更操作。
+ * @param change 接收实例标识的变更回调
+ */
 async function changeConfiguration(
   change: (id: string) => Promise<void>,
 ): Promise<void> {
@@ -193,16 +213,29 @@ async function changeConfiguration(
   }
 }
 
+/**
+ * 打开新建或编辑节点表单。
+ * @param node 待编辑的节点，新建时为 null
+ */
 function openForm(node: OpcuaNode | null): void {
   editing.value = node
   formOpen.value = true
 }
 
+/**
+ * 提示配置变更结果并通知父组件刷新实例信息。
+ * @param fields 需重启后生效的字段列表
+ * @param message 无待生效字段时的提示文案
+ */
 function showSuccess(fields: readonly string[], message: string): void {
   toast.success(fields.length > 0 ? pendingSummary(fields) : message)
   emit('configuration-changed')
 }
 
+/**
+ * 创建新节点并刷新地址空间。
+ * @param input 新建节点参数
+ */
 async function createNode(input: OpcuaNodeCreateInput): Promise<void> {
   await changeConfiguration(async (id) => {
     const result = await opcua.createNode(id, input)
@@ -218,6 +251,11 @@ async function createNode(input: OpcuaNodeCreateInput): Promise<void> {
   })
 }
 
+/**
+ * 更新指定节点的配置。
+ * @param node 目标节点
+ * @param input 待更新的配置字段
+ */
 async function updateNode(
   node: OpcuaNode,
   input: OpcuaNodeUpdateInput,
@@ -233,6 +271,10 @@ async function updateNode(
   })
 }
 
+/**
+ * 经用户确认后删除指定节点并刷新地址空间。
+ * @param node 待删除的节点
+ */
 async function removeNode(node: OpcuaNode): Promise<void> {
   await changeConfiguration(async (id) => {
     const ok = await confirm.ask({

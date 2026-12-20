@@ -1,9 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 列表与表格族通用的自动滚动视口：内容超出视口就慢速循环滚动
- * （复制一份内容做无缝衔接），悬停暂停；否则退回原生滚动条。
- * ⚠ 「减少动态」偏好一定要退回**原生滚动**而不是只停动画：视口是 overflow:hidden，
- * 纯停动画会让折叠线以下的条目再也看不到，那是数据被静默截断。
+ * @fileoverview 列表与表格通用的自动滚动容器组件；内容溢出且允许动效时循环滚动并支持悬停暂停，
+ * 否则提供原生滚动。
  */
 import {
   computed,
@@ -16,7 +14,7 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    /** 条目数，用来算一圈滚完要多久。 */
+    /** 列表条目总数，用于计算滚动周期。 */
     itemCount: number
     autoScroll?: boolean
     secondsPerItem?: number
@@ -26,11 +24,9 @@ const props = withDefaults(
 
 defineSlots<{ default: (scope: { isDuplicate: boolean }) => unknown }>()
 
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
-// 一圈至少滚这么久，否则条目少时快得看不清
-const MIN_DURATION_S = 4
-// 量高的容差：亚像素差不算溢出，否则会为了一根头发丝滚个不停
-const OVERFLOW_TOLERANCE_PX = 1
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)' // 减少动态偏好媒体查询
+const MIN_DURATION_S = 4 // 单圈最短滚动秒数
+const OVERFLOW_TOLERANCE_PX = 1 // 溢出判定的像素容差
 
 const viewportRef = ref<HTMLElement | null>(null)
 const copyRef = ref<HTMLElement | null>(null)
@@ -42,11 +38,16 @@ let observer: ResizeObserver | null = null
 let motionQuery: MediaQueryList | null = null
 let measureFrame = 0
 
+/** 测量内容与视口高度。 */
 function measure(): void {
   contentHeight.value = copyRef.value?.scrollHeight ?? 0
   viewportHeight.value = viewportRef.value?.clientHeight ?? 0
 }
 
+/**
+ * 响应减少动态偏好的变化。
+ * @param event 媒体查询变化事件
+ */
 function onMotionChange(event: MediaQueryListEvent): void {
   isMotionReduced.value = event.matches
 }
@@ -55,7 +56,7 @@ const isOverflowing = computed(
   () => contentHeight.value > viewportHeight.value + OVERFLOW_TOLERANCE_PX,
 )
 
-/** 滚不滚的单一真源：模板的双副本、动画类、静态回退都只看它。 */
+/** 是否启用自动循环滚动。 */
 const isRolling = computed(
   () =>
     props.autoScroll &&
@@ -87,8 +88,6 @@ onMounted(() => {
   if (copyRef.value !== null) observer.observe(copyRef.value)
 })
 
-// 条目数变了要等下一帧再量：这一帧 DOM 还没落地，量到的是上一批的高度。
-// 帧句柄留着，连着变只保留最后一帧，卸载时取消。
 watch(
   () => props.itemCount,
   () => {
@@ -124,7 +123,6 @@ onBeforeUnmount(() => {
       <div ref="copyRef" class="dt-scrolllist__copy">
         <slot :is-duplicate="false" />
       </div>
-      <!-- 无缝衔接用的第二份副本，只在真滚起来时才需要 -->
       <div v-if="isRolling" class="dt-scrolllist__copy" aria-hidden="true">
         <slot :is-duplicate="true" />
       </div>
@@ -140,7 +138,6 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-// 不滚的时候把滚动权交回给用户
 .dt-scrolllist--static {
   overflow-y: auto;
 }

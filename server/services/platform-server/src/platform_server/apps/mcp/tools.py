@@ -31,12 +31,13 @@ from platform_server.apps.mcp.outline import select_nodes
 from platform_server.apps.mcp.preview import RENDER_BUDGET, Preview, render
 from platform_server.apps.mcp.topics import topic_manual
 
-TOOL_BUDGET = 22
-# 为浏览器和响应编码留出时间
-_PREVIEW_READ_BUDGET = TOOL_BUDGET - RENDER_BUDGET - 1
+TOOL_BUDGET = 22  # 单次工具调用总预算（秒）
+_PREVIEW_READ_BUDGET = TOOL_BUDGET - RENDER_BUDGET - 1  # 预览前置读取预算（秒）
 
 
 class Discover(Arguments):
+    """平台能力发现工具的查询参数。"""
+
     group: str = Field(
         default="",
         description=(
@@ -55,12 +56,14 @@ class Discover(Arguments):
 
 @dataclass(frozen=True)
 class Tool:
+    """常驻工具的描述、参数模型与只读属性。"""
+
     description: str
     arguments: type[Arguments]
     is_read_only: bool = True
 
 
-_TOOLS = {
+_TOOLS = {  # 常驻工具注册表
     "platform_discover": Tool(
         (
             "按业务说法搜索操作、模块、工具和专题手册；"
@@ -112,6 +115,7 @@ _TOOLS = {
 
 
 def definitions() -> list[dict[str, object]]:
+    """返回全部常驻工具的定义列表。"""
     return [
         {
             "name": name,
@@ -127,6 +131,7 @@ def definitions() -> list[dict[str, object]]:
 
 
 def result(value: object, *, has_failed: bool = False) -> dict[str, object]:
+    """将工具返回值包装为 MCP 响应信封。Args: value, has_failed。"""
     return {
         "isError": has_failed,
         "content": [
@@ -137,6 +142,8 @@ def result(value: object, *, has_failed: bool = False) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class ToolContext:
+    """工具调用所需的目录、客户端与并发上下文。"""
+
     catalog: Catalog
     client: httpx.AsyncClient
     preview_slots: asyncio.Semaphore
@@ -181,6 +188,7 @@ async def invoke(
 
 
 def _business_result(outcome: Outcome) -> dict[str, object]:
+    """将业务操作结果转换为 MCP 响应与错误详情。Args: outcome。"""
     payload: dict[str, object] = {
         "http_status": outcome.status,
         "response": outcome.value,
@@ -209,6 +217,7 @@ def _business_result(outcome: Outcome) -> dict[str, object]:
 
 
 def _module_index(value: JsonValue) -> object:
+    """提取大屏模块清单摘要列表。Args: value。"""
     if not isinstance(value, dict) or not isinstance(
         data := value.get("data"), dict
     ):
@@ -224,6 +233,7 @@ def _module_index(value: JsonValue) -> object:
 
 
 async def _preview(context: ToolContext, preview: Preview) -> dict[str, object]:
+    """获取大屏文档并触发预览渲染。Args: context, preview。"""
     if context.preview_slots.locked():
         raise ValueError("渲染任务繁忙，请稍后再读")
     async with context.preview_slots:
@@ -249,6 +259,10 @@ async def _render_document(
     doc: dict[str, Any],
     deadline_s: float,
 ) -> dict[str, object]:
+    """按预览选项执行渲染与绑定核对。
+
+    Args: context, preview, doc, deadline_s。
+    """
     diff = []
     if preview.changes:
         if context.modules is None:
@@ -292,6 +306,7 @@ async def _render_document(
 
 
 async def _describe(context: ToolContext, args: Describe) -> dict[str, object]:
+    """查询操作、主题或模块手册详情。Args: context, args。"""
     if args.operation:
         return result(
             context.catalog.describe(
@@ -325,6 +340,7 @@ async def _describe(context: ToolContext, args: Describe) -> dict[str, object]:
 
 
 def _document(out: Outcome) -> dict[str, Any]:
+    """提取业务响应信封中的文档对象。Args: out。"""
     if not isinstance(out.value, dict) or not isinstance(
         data := out.value.get("data"), dict
     ):
@@ -333,6 +349,7 @@ def _document(out: Outcome) -> dict[str, Any]:
 
 
 async def _outline(context: ToolContext, args: Execute) -> dict[str, object]:
+    """按结构视图过滤条件查询大屏节点大纲。Args: context, args。"""
     if args.operation not in {
         "design.read_dashboard",
         "design.list_nodes",
@@ -340,7 +357,6 @@ async def _outline(context: ToolContext, args: Execute) -> dict[str, object]:
     }:
         raise InputIssue("operation", "仅大屏或节点列表支持结构视图")
     source = context.catalog.lookup(args.operation)
-    # 只转发语义相同的固定路径；过滤器永远不会成为网关地址。
     if source.name == "design.list_nodes":
         if set(args.query) != {"dashboard_id"} or args.path:
             raise InputIssue("query.dashboard_id", "需要且仅接受 dashboard_id")

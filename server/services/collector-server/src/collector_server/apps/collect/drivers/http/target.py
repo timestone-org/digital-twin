@@ -1,4 +1,4 @@
-"""HTTP 出站 origin 授权、DNS 校验与请求地址固定（ADR-0057）。"""
+"""提供 HTTP 出站目标授权校验与地址解析固定能力（ADR-0057）。"""
 
 import asyncio
 import ipaddress
@@ -18,7 +18,7 @@ from collectwire.http import HttpOptions, http_origin, validate_http_ip
 
 @dataclass(frozen=True)
 class HttpTarget:
-    """一次解析后固定的请求目标，TLS 仍校验原始 hostname。"""
+    """表示已完成校验与解析的请求目标。"""
 
     url: httpx.URL
     host: str
@@ -28,7 +28,7 @@ class HttpTarget:
 def authorize_targets(
     connection: DriverConnection, options: HttpOptions
 ) -> None:
-    """检查开关与端点精确授权。
+    """校验网络开关与目标端点是否在允许清单内。
 
     Args: connection, options。
     """
@@ -46,7 +46,7 @@ def authorize_targets(
 
 
 async def resolve_target(endpoint: str) -> HttpTarget:
-    """解析一次 DNS 并固定到校验通过的 IP，防止二次解析绕过检查。
+    """解析并校验目标地址后生成固定请求目标。
 
     Args: endpoint。
     """
@@ -79,6 +79,10 @@ async def resolve_target(endpoint: str) -> HttpTarget:
 def _validate_address(
     address: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> None:
+    """校验解析得到的 IP 地址是否允许访问。
+
+    Args: address。
+    """
     try:
         validate_http_ip(address)
     except ValueError as error:

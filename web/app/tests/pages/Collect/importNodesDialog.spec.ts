@@ -12,6 +12,10 @@ import type { ImportDraft } from '@/pages/Collect/scripts/importDrafts'
 import type { CollectPointItemInput } from '@dt/contracts'
 import { DtModal, DtNumberInput, DtSelect, DtSwitch } from '@dt/ui'
 
+/**
+ * 构造指定数量的导入草稿列表。
+ * @param count 草稿数量
+ */
 function drafts(count: number): ImportDraft[] {
   return Array.from({ length: count }, (_, index) => ({
     name: `Point${index}`,
@@ -23,6 +27,10 @@ function drafts(count: number): ImportDraft[] {
 
 enableAutoUnmount(afterEach)
 
+/**
+ * 挂载浏览节点导入弹窗并切换为打开态。
+ * @param items 待导入的草稿列表
+ */
 async function render(items: ImportDraft[]) {
   const wrapper = mount(ImportNodesDialog, {
     props: { modelValue: false, drafts: items, takenCodes: new Set<string>() },
@@ -33,13 +41,19 @@ async function render(items: ImportDraft[]) {
   return wrapper
 }
 
+/**
+ * 读取弹窗确认事件提交的点位列表。
+ * @param wrapper 组件挂载包装器
+ */
 function confirmedItems(wrapper: VueWrapper): CollectPointItemInput[] {
   const items = wrapper.emitted<[CollectPointItemInput[]]>('confirm')?.[0]?.[0]
   if (items === undefined) throw new Error('没有提交点位')
   return items
 }
 
+/** 浏览节点导入弹窗分页与校验测试。 */
 describe('浏览节点导入分页', () => {
+  /** 验证统一配置应用于全部草稿并保留已有数据类型。 */
   it('统一设置应用到全部草稿，保留现场已确认的类型', async () => {
     const items = drafts(2)
     const first = items[0]
@@ -66,6 +80,7 @@ describe('浏览节点导入分页', () => {
     expect(submitted[1]?.data_type).toBe('float')
   })
 
+  /** 验证关闭历史归档后提交时清零死区并置空保留期。 */
   it('关闭记录历史会清除提交的归档死区与保留期', async () => {
     const wrapper = await render(drafts(1))
     wrapper.findComponent(DtSwitch).vm.$emit('update:modelValue', false)
@@ -83,6 +98,7 @@ describe('浏览节点导入分页', () => {
     })
   })
 
+  /** 验证取消与关闭弹窗仅触发关闭而不提交点位。 */
   it('取消和弹窗关闭只关闭草稿，不提交点位', async () => {
     const wrapper = await render(drafts(1))
     const cancel = wrapper
@@ -94,6 +110,7 @@ describe('浏览节点导入分页', () => {
     expect(wrapper.emitted('confirm')).toBeUndefined()
   })
 
+  /** 验证导入请求进行中禁止关闭弹窗。 */
   it('导入在途时拦截弹窗关闭事件', async () => {
     const wrapper = await render(drafts(1))
     await wrapper.setProps({ loading: true })
@@ -101,12 +118,14 @@ describe('浏览节点导入分页', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证大量草稿分页渲染且单页挂载数量有界。 */
   it('2000 个草稿每次最多挂载 50 行', async () => {
     const wrapper = await render(drafts(2000))
     expect(wrapper.findAllComponents(ImportDraftRow)).toHaveLength(50)
     expect(wrapper.text()).toContain('导入 2000 个节点')
   })
 
+  /** 验证翻页编辑后仍保留他页修改并完整提交全部草稿。 */
   it('末页编辑保留首屏草稿，确认提交全部 2000 条', async () => {
     const wrapper = await render(drafts(2000))
     const lastPage = wrapper
@@ -131,6 +150,7 @@ describe('浏览节点导入分页', () => {
     expect(submitted?.[1999]?.code).toBe('tail_edited')
   })
 
+  /** 验证非当前页存在编码错误时阻止提交并支持定位修复。 */
   it('隐藏页的编码问题仍阻止整批提交，并能定位到问题页', async () => {
     const items = drafts(120)
     const last = items[119]

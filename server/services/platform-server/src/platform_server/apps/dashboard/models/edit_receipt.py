@@ -1,4 +1,4 @@
-"""同一账号在一张大屏上提交的局部编辑回执。"""
+"""定义大屏局部编辑幂等回执的数据表模型。"""
 
 import uuid
 
@@ -11,6 +11,8 @@ from platform_server.apps.dashboard.models.base import Base
 
 
 class EditReceipt(TimestampMixin, Base):
+    """记录同一账号在一张大屏上提交的局部编辑回执。"""
+
     __tablename__ = "dashboard_edit_receipts"
     dashboard_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

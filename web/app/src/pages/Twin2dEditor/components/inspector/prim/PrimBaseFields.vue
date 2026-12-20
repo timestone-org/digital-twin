@@ -1,17 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 四种图元共有的那十五项：摆位、尺寸、层与不透明、渲染条件、动效、
- * 变换与指针。四个分档面各自把它嵌在自己最前面。
- *
- * ⚠ 「不动」写回的是 `anim: null` 而不是 `{ kind: 'none' }`：两者渲染完全一样，
- *   留两种写法会让同一份样式序列化出两种 JSON，而 diff 上看着像有人改过。
- * ⚠ `anim` 与 `transition` 是两件事，不能互相顶：前者是循环播放，后者是属性变化的
- *   补间。少配一个的表现是「哪儿都能配、就是手感不一样」，没有一处报错。
- * ⚠ `z` 与文档序是两条线：文档序是 DOM 序，`z` 落成 CSS `z-index`，两者不一致时看到
- *   的是 `z` 说了算——「上移一层没反应」通常就是这一格里配了数。
- * ⚠ 等比缩放不许压到 0：0 会让整枝塌成一个点，而归一化只会把它顶回 1，用户看到的是
- *   「填了没生效」。下限钉在 0.01。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 图元通用基础属性编辑表单，涵盖摆位、尺寸限制、层级、显隐、指针事件、变换、渲染条件与动效配置。
  */
 import {
   TWIN_2D_ANIM_KINDS,
@@ -48,11 +37,10 @@ import LenField from './LenField.vue'
 
 const props = defineProps<{
   modelValue: Twin2dPrimBase
-  /** 当前样式已声明的数据槽，传给渲染条件快选。 */
   slots?: readonly Twin2dSlot[]
 }>()
 
-const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([])
+const NO_SLOTS: readonly Twin2dSlot[] = Object.freeze([]) // 空数据槽列表默认常量
 const availableSlots = computed<readonly Twin2dSlot[]>(
   () => props.slots ?? NO_SLOTS,
 )
@@ -62,27 +50,15 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 与 `normalizeBase` 的 `originOr`、渲染层的 `DEFAULT_TRANSFORM_ORIGIN` 逐字相同。 */
-const CENTER_ORIGIN = '50% 50%'
+const CENTER_ORIGIN = '50% 50%' // 默认中心变换基点
+const NO_ANIM = '' // 无循环动画选项值
+const ANIM_MS = 1000 // 循环动画默认时长毫秒数
+const ANIM_RANGE = { min: 1, max: 60_000, step: 100 } // 循环动画时长输入范围
+const SCALE_RANGE = { min: 0.01, step: 0.05 } // 等比缩放输入范围
+const Z_RANGE = { step: 1 } // 层级号输入步长
+const ROTATE_RANGE = { step: 15 } // 旋转角度输入步长
 
-/** 「不动」那一档；它写回的是 null。 */
-const NO_ANIM = ''
-
-/** 一轮动画的缺省时长，与 `normalizeAnim` 的兜底逐字相同。 */
-const ANIM_MS = 1000
-
-/** 动画时长下限 1ms：0 与负数在归一化里一律回缺省，给不出「不动」这个意思。 */
-const ANIM_RANGE = { min: 1, max: 60_000, step: 100 }
-
-/** 等比缩放：0 会让整枝塌成一个点。 */
-const SCALE_RANGE = { min: 0.01, step: 0.05 }
-
-/** 层号可正可负，一格一层。 */
-const Z_RANGE = { step: 1 }
-
-/** 旋转一格 15 度，与节点四档旋转对得上。 */
-const ROTATE_RANGE = { step: 15 }
-
+// 循环动画类型中文标签
 const ANIM_LABELS: Readonly<Record<Twin2dAnimKind, string>> = {
   none: '不动',
   pulse: '脉冲',
@@ -91,12 +67,13 @@ const ANIM_LABELS: Readonly<Record<Twin2dAnimKind, string>> = {
   dash: '流动虚线',
 }
 
+// 指针事件策略中文标签
 const POINTER_LABELS: Readonly<Record<Twin2dPointerEvents, string>> = {
   auto: '照常吃指针事件',
   none: '不吃指针事件（整枝穿透）',
 }
 
-/** ⚠ 「不动」只留一档：`none` 与 `null` 渲染相同，两档并存会存出两种 JSON。 */
+// 循环动画下拉选项
 const ANIM_OPTIONS = [
   { value: NO_ANIM, label: ANIM_LABELS.none },
   ...TWIN_2D_ANIM_KINDS.filter((kind) => kind !== 'none').map((value) => ({
@@ -105,15 +82,11 @@ const ANIM_OPTIONS = [
   })),
 ]
 
-const POINTER_OPTIONS = enumOptions(TWIN_2D_POINTER_EVENTS, POINTER_LABELS)
+const POINTER_OPTIONS = enumOptions(TWIN_2D_POINTER_EVENTS, POINTER_LABELS) // 指针事件下拉选项
 
-/** 变换基点框里的原文；文档里存的是它消毒之后的样子。 */
 const origin = ref(CENTER_ORIGIN)
-
-/** 焦点还在变换基点那一格里；在里面时不拿文档里的值去盖用户正敲着的那半截。 */
 const focused = ref(false)
 
-// immediate 兼作初值：在 setup 根作用域直接读 props 会丢响应性
 watch(
   () => props.modelValue.transformOrigin,
   (value) => {
@@ -127,18 +100,27 @@ const animValue = computed(() => {
   return anim === null || anim.kind === 'none' ? NO_ANIM : anim.kind
 })
 
+/**
+ * 更新基础属性中的指定字段。
+ * @param patch 需要更新的字段
+ */
 function write(patch: Partial<Twin2dPrimBase>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 更新图元宽度或高度。
+ * @param key 尺寸字段名
+ * @param len 新的长度值
+ */
 function writeSize(key: 'w' | 'h', len: Twin2dLen | null): void {
   if (len === null) return
   write({ size: { ...props.modelValue.size, [key]: len } })
 }
 
 /**
- * 换一档循环动画；「不动」写回 null。
- * @param next 下拉当前值
+ * 更新循环动画类型。
+ * @param next 目标动画类型值
  */
 function writeAnim(next: string): void {
   if (next === NO_ANIM) {
@@ -152,39 +134,64 @@ function writeAnim(next: string): void {
   })
 }
 
+/**
+ * 更新循环动画时长。
+ * @param durationMs 动画时长毫秒数
+ */
 function writeDuration(durationMs: number): void {
   const anim = props.modelValue.anim
   if (anim !== null) write({ anim: { ...anim, durationMs } })
 }
 
+/**
+ * 更新指针事件响应策略。
+ * @param next 指针事件选项值
+ */
 function writePointer(next: string): void {
   const found = TWIN_2D_POINTER_EVENTS.find((item) => item === next)
   if (found !== undefined) write({ pointerEvents: found })
 }
 
+/** 标记变换基点输入框进入聚焦状态。 */
 function onOriginFocusIn(): void {
   focused.value = true
 }
 
+/** 结束聚焦并将变换基点输入恢复为当前属性值。 */
 function onOriginFocusOut(): void {
   focused.value = false
   origin.value = props.modelValue.transformOrigin
 }
 
-/** ⚠ 框里留用户敲的原文，文档里存消毒后的值；不这么做空格永远打不出来。 */
+/**
+ * 更新变换基点配置。
+ * @param raw 输入的变换基点文本
+ */
 function writeOrigin(raw: string): void {
   origin.value = raw
   write({ transformOrigin: sanitizeCssValue(raw, CENTER_ORIGIN) })
 }
 
+/**
+ * 更新图元摆位配置。
+ * @param at 新的摆位配置
+ */
 function writeAt(at: Twin2dPlacement): void {
   write({ at })
 }
 
+/**
+ * 更新图元渲染条件。
+ * @param when 新的渲染条件或空值
+ */
 function writeWhen(when: Twin2dCondition | null): void {
   write({ when })
 }
 
+/**
+ * 更新图元属性过渡配置。
+ * @param transition 新的过渡配置或空值
+ */
 function writeTransition(transition: Twin2dTransition | null): void {
   write({ transition })
 }

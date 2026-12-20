@@ -1,8 +1,4 @@
-"""特征工程算子：标准化与独热编码。
-
-两个都在训练行上学一份参数、推理时回灌——拿推理那一行现学，尺度就是那个值
-本身、类目就是那一个，而每一列看着都正常。
-"""
+"""特征工程算子：提供数值列标准化与类目列独热编码能力。"""
 
 from dataclasses import replace
 from typing import Any, Literal, cast
@@ -44,16 +40,13 @@ from platform_server.apps.modeling.operators.registry import register_operator
 from platform_server.apps.modeling.operators.reporting import ReportBlock
 
 type ScaleMethod = Literal["zscore", "minmax"]
-# 训练行上只有一个取值时的处置。skip 那一档不给这列记尺度，推理时也就跟着不缩放
-type ConstantColumnAction = Literal["error", "skip"]
+type ConstantColumnAction = Literal["error", "skip"]  # 常量列处理策略
 
-# 尺度为 0 的列（整列同一个值）除不得。⚠ 这一条在**拟合期**就要拒绝，
-# 不能留到推理期才抛：那样模型训出来了、上线才炸（docs/MODELING_DESIGN.md §7.3）
-_ZERO_SCALE = 0.0
+_ZERO_SCALE = 0.0  # 零尺度判定阈值
 
 
 class StandardizeConfig(OperatorConfig):
-    """标准化的参数。"""
+    """标准化算子的配置参数。"""
 
     method: ScaleMethod = Field(
         default="zscore",
@@ -74,19 +67,22 @@ class StandardizeConfig(OperatorConfig):
 
 @register_operator
 class Standardize(OperatorBase):
-    """把数值列压到同一尺度，尺度参数训练时学、推理时回灌。"""
+    """按训练分布统一数值列尺度并支持推理复用。"""
 
-    CODE = "standardize"
-    NAME = "标准化"
-    DESCRIPTION = "通过标准化或归一化统一数值列的尺度"
-    CATEGORY = "feature"
-    ICON = "ruler"
-    CONFIG_MODEL = StandardizeConfig
+    CODE = "standardize"  # 算子编码
+    NAME = "标准化"  # 算子显示名
+    DESCRIPTION = "通过标准化或归一化统一数值列的尺度"  # 算子描述
+    CATEGORY = "feature"  # 算子分类
+    ICON = "ruler"  # 算子图标
+    CONFIG_MODEL = StandardizeConfig  # 参数模型
+    # 输入端口定义
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口定义
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    REQUIRES_FIT = True
+    REQUIRES_FIT = True  # 是否需要拟合
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化标准化算子实例。Args: config。"""
         super().__init__(config)
         self._is_loaded = False
         self._scales: dict[str, dict[str, float]] = {}
@@ -95,16 +91,15 @@ class Standardize(OperatorBase):
 
     @property
     def _config(self) -> StandardizeConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, StandardizeConfig):  # pragma: no cover
+        """获取已校验的标准化配置。"""
+        if not isinstance(
+            self.config, StandardizeConfig
+        ):  # pragma: no cover  # 注册表保证参数类型
             raise OperatorError("标准化拿到了不匹配的参数")
         return self.config
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """训练时按训练行算尺度，推理时用回灌的那份。
-
-        Args: inputs。
-        """
+        """执行标准化拟合或转换。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         keys = (
             tuple(self._scales)
@@ -124,16 +119,13 @@ class Standardize(OperatorBase):
         return {"frame": scaled}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """标准化的三块：换了多少个数、逐列尺度表、缩放前分布。"""
+        """生成标准化结果报告块。"""
         return () if self._ran is None else scale_blocks(self._ran)
 
     def _recorded(
         self, source: Frame, scaled: Frame, keys: tuple[str, ...], rows: int
     ) -> ScaleRun:
-        """把这一步学尺度的经过留给 `report()`。
-
-        Args: source, scaled, keys, rows。
-        """
+        """记录本次标准化执行摘要。Args: source, scaled, keys, rows。"""
         return ScaleRun(
             source=source,
             result=scaled,
@@ -146,21 +138,18 @@ class Standardize(OperatorBase):
 
     @classmethod
     def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
-        """常量列选了跳过时，所选列全是常量就一列都不缩放。Args: config。"""
+        """判断当前配置是否允许空拟合结果。Args: config。"""
         return (
             isinstance(config, StandardizeConfig)
             and config.on_constant_column == "skip"
         )
 
     def dump_fitted(self) -> dict[str, Any] | None:
-        """按列 key 建键的尺度参数。"""
+        """导出各列的尺度参数。"""
         return {key: dict(value) for key, value in self._scales.items()}
 
     def load_fitted(self, params: dict[str, Any]) -> None:
-        """回灌尺度参数。
-
-        Args: params。
-        """
+        """加载已保存的尺度参数。Args: params。"""
         self.validate_fitted(params)
         self._scales = {
             key: _scale_entry(key, value) for key, value in params.items()
@@ -169,18 +158,14 @@ class Standardize(OperatorBase):
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
-        """尺度参数必须是「列 key → {center, scale}」且 scale 不为 0。
-
-        ⚠ 严格度与 `dump_fitted` 对齐：拟合期已经拒过尺度为 0 的列，这里不会
-        比那边更严。
-        Args: params。
-        """
+        """校验尺度参数结构与有效性。Args: params。"""
         for key, value in params.items():
             scale = _scale_entry(key, value)
             if scale["scale"] == _ZERO_SCALE:
                 raise OperatorError(f"列「{key}」的尺度为 0")
 
     def _fits(self, train: Frame, keys: tuple[str, ...]) -> None:
+        """在训练样本上拟合各列尺度参数。Args: train, keys。"""
         config = self._config
         for key in keys:
             present = [
@@ -199,6 +184,7 @@ class Standardize(OperatorBase):
                 )
 
     def _scaled(self, frame: Frame, key: str) -> list[CellValue]:
+        """按已拟合尺度转换指定列取值。Args: frame, key。"""
         scale = self._scales[key]
         center, span = scale["center"], scale["scale"]
         return [
@@ -208,12 +194,7 @@ class Standardize(OperatorBase):
 
 
 def _rescaled(frame: Frame, key: str, values: list[CellValue]) -> Frame:
-    """换掉一列的取值**并清掉它的单位**，其余原样。
-
-    ⚠ 缩放出来的数没有量纲：只换值不动列定义的话，那一列还顶着「℃」，界面照旧
-    把 z 分数当温度印（docs/MODELING_RESULT_VIEW_DESIGN.md 的 D-9）。
-    Args: frame, key, values。
-    """
+    """更新指定列取值并清除其原有单位。Args: frame, key, values。"""
     scaled = with_column_values(frame, key, values)
     position = scaled.position_of(key)
     return replace(
@@ -227,10 +208,7 @@ def _rescaled(frame: Frame, key: str, values: list[CellValue]) -> Frame:
 
 
 def _scale_entry(key: str, raw: object) -> dict[str, float]:
-    """把一份落库的尺度参数还原成两个数；形状不对即抛。
-
-    Args: key, raw。
-    """
+    """解析并校验单列尺度参数。Args: key, raw。"""
     if not isinstance(raw, dict):
         raise OperatorError(f"列「{key}」的尺度参数形状不对")
     entry = cast("dict[str, object]", raw)
@@ -240,10 +218,7 @@ def _scale_entry(key: str, raw: object) -> dict[str, float]:
 
 
 def _scale_of(method: ScaleMethod, present: list[float]) -> dict[str, float]:
-    """一列的中心与尺度。整列同一个值时 scale 为 0，由调用方决定怎么处置。
-
-    Args: method, present。
-    """
+    """计算指定列的中心与尺度值。Args: method, present。"""
     if method == "minmax":
         low, high = min(present), max(present)
         center, span = low, high - low
@@ -256,18 +231,14 @@ def _scale_of(method: ScaleMethod, present: list[float]) -> dict[str, float]:
     return {"center": center, "scale": span}
 
 
-# 一列最多编出多少个类目。⚠ 必须封顶：一列高基数的文本能把帧撑成上万列，
-# 而每一列都要参与拟合
-DEFAULT_MAX_CATEGORIES = 20
-MAX_CATEGORIES_LIMIT = 200
-# 编出来的列名接法：`原列名=类目`
-CATEGORY_JOINER = "="
-# 类别超限处理方式的处置。keep_top 只留最常见的那几个，其余落全零
-type ManyCategoriesAction = Literal["error", "keep_top"]
+DEFAULT_MAX_CATEGORIES = 20  # 默认单列类别上限
+MAX_CATEGORIES_LIMIT = 200  # 允许配置的类别上限最大值
+CATEGORY_JOINER = "="  # 编码列名连接符
+type ManyCategoriesAction = Literal["error", "keep_top"]  # 类别超限处理策略
 
 
 class OneHotConfig(OperatorConfig):
-    """独热编码的参数。"""
+    """独热编码算子的配置参数。"""
 
     columns: list[str] = column_field(
         title="编码列",
@@ -290,25 +261,22 @@ class OneHotConfig(OperatorConfig):
 
 @register_operator
 class OneHot(OperatorBase):
-    """把类目列编成一组 0/1 列。
+    """将类目列编码为二元特征列并支持推理复用。"""
 
-    ⚠ 类目在**训练行**上定，推理时回灌：拿推理那一行现定类目，编出来的列名与
-    训练时对不上，而每一列看着都正常。
-    ⚠ 推理时遇到没见过的类目**落全零**，不报错：线上出现新类目是常态，为此拒绝
-    整次预测比给一个「哪一类都不是」的编码更糟。
-    """
-
-    CODE = "one_hot"
-    NAME = "独热编码"
-    DESCRIPTION = "根据训练样本中的类别生成对应的二元特征列"
-    CATEGORY = "feature"
-    ICON = "layout-grid"
-    CONFIG_MODEL = OneHotConfig
+    CODE = "one_hot"  # 算子编码
+    NAME = "独热编码"  # 算子显示名
+    DESCRIPTION = "根据训练样本中的类别生成对应的二元特征列"  # 算子描述
+    CATEGORY = "feature"  # 算子分类
+    ICON = "layout-grid"  # 算子图标
+    CONFIG_MODEL = OneHotConfig  # 参数模型
+    # 输入端口定义
     INPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输入"),)
+    # 输出端口定义
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
-    REQUIRES_FIT = True
+    REQUIRES_FIT = True  # 是否需要拟合
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化独热编码算子实例。Args: config。"""
         super().__init__(config)
         self._is_loaded = False
         self._categories: dict[str, list[str]] = {}
@@ -317,8 +285,10 @@ class OneHot(OperatorBase):
 
     @property
     def _config(self) -> OneHotConfig:
-        # pragma 理由 —— 参数由注册表按算子造，型别不会错
-        if not isinstance(self.config, OneHotConfig):  # pragma: no cover
+        """获取已校验的独热编码配置。"""
+        if not isinstance(
+            self.config, OneHotConfig
+        ):  # pragma: no cover  # 注册表保证参数类型
             raise OperatorError("独热编码拿到了不匹配的参数")
         return self.config
 
@@ -326,20 +296,12 @@ class OneHot(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
-        """编出来几列**静态推不出来**——取决于数据里有哪些类目。
-
-        ⚠ 声明成「原样透传」的话，下游的列候选里会留着已经被编掉的原列，而它
-        在帧上已经不存在了。发布期那一侧不靠这条声明，靠训练时实际流过的列（D3）。
-        Args: config, inputs。
-        """
+        """声明静态输出列信息为未知。Args: config, inputs。"""
         del config, inputs
         return {"frame": None}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """训练时按训练行定类目，推理时用回灌的那份。
-
-        Args: inputs。
-        """
+        """执行独热编码拟合或转换。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         train = (
             None if self._is_loaded else training_frame(frame, self.split_plan)
@@ -354,14 +316,11 @@ class OneHot(OperatorBase):
         return {"frame": encoded}
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """独热编码的三块：列 diff、类目命中、逐列类目账。"""
+        """生成独热编码结果报告块。"""
         return () if self._ran is None else one_hot_blocks(self._ran)
 
     def _recorded(self, source: Frame, encoded: Frame, rows: int) -> OneHotRun:
-        """把这一步定类目的经过留给 `report()`。
-
-        Args: source, encoded, rows。
-        """
+        """记录本次独热编码执行摘要。Args: source, encoded, rows。"""
         return OneHotRun(
             source=source,
             result=encoded,
@@ -375,18 +334,15 @@ class OneHot(OperatorBase):
 
     @classmethod
     def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
-        """未选列或仅含目标列时允许空类目表。Args: config。"""
+        """判断当前配置是否允许空拟合结果。Args: config。"""
         return isinstance(config, OneHotConfig)
 
     def dump_fitted(self) -> dict[str, Any] | None:
-        """按列 key 建键的类目清单，顺序即编码顺序。"""
+        """导出各列已拟合的有序类别列表。"""
         return {key: list(value) for key, value in self._categories.items()}
 
     def load_fitted(self, params: dict[str, Any]) -> None:
-        """回灌类目清单。
-
-        Args: params。
-        """
+        """加载已保存的类别列表。Args: params。"""
         self.validate_fitted(params)
         self._categories = {
             key: [str(item) for item in cast("list[object]", value)]
@@ -396,10 +352,7 @@ class OneHot(OperatorBase):
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
-        """类目必须是「列 key → 一串不重样的文本」。
-
-        Args: params。
-        """
+        """校验类别参数为无重复的非空字符串列表。Args: params。"""
         for key, value in params.items():
             if not isinstance(value, list) or not value:
                 raise OperatorError(f"列「{key}」没有类目")
@@ -408,6 +361,7 @@ class OneHot(OperatorBase):
                 raise OperatorError(f"列「{key}」的类目有重复")
 
     def _fits(self, train: Frame) -> None:
+        """在训练样本上提取并筛选各列类别。Args: train。"""
         config = self._config
         target = (
             None
@@ -434,14 +388,7 @@ class OneHot(OperatorBase):
 
 
 def _ranked_categories(train: Frame, key: str) -> list[tuple[str, int]]:
-    """训练行上出现过的类目与频次，按出现次数从多到少；同频按字典序。
-
-    ⚠ 顺序必须是确定的：按集合迭代顺序取，同一份数据在不同进程上会编出不同的
-    列名，而两次训练各自看着都对。
-    ⚠ 频次跟着类目一起回来：只回名字的话，「这个类目在训练行上见过几次」在讲解
-    那一侧就得再数一遍，两份早晚会漂。
-    Args: train, key。
-    """
+    """按频次降序和名称升序返回类别及计数。Args: train, key。"""
     counts: dict[str, int] = {}
     for value in train.values_of(key):
         if value is None:
@@ -452,10 +399,7 @@ def _ranked_categories(train: Frame, key: str) -> list[tuple[str, int]]:
 
 
 def _encoded(frame: Frame, key: str, categories: list[str]) -> Frame:
-    """把一列换成一组 0/1 列，原列去掉。
-
-    Args: frame, key, categories。
-    """
+    """将指定类目列替换为二元编码列。Args: frame, key, categories。"""
     values = frame.values_of(key)
     position = frame.position_of(key)
     made = tuple(
@@ -487,19 +431,13 @@ def _encoded(frame: Frame, key: str, categories: list[str]) -> Frame:
 def _refuse_encoded_clashes(
     frame: Frame, made: tuple[FrameColumn, ...]
 ) -> None:
-    """编出来的列名撞上已有的列就当场说清楚。
-
-    Args: frame, made.
-    """
+    """校验生成列名不与现有列冲突。Args: frame, made。"""
     taken = set(frame.keys) & {column.key for column in made}
     if taken:
         raise OperatorError(f"编出来的列名已经有了：{'、'.join(sorted(taken))}")
 
 
 def _flags(value: CellValue, categories: list[str]) -> tuple[CellValue, ...]:
-    """一格类目编成一串 0/1。没见过的类目落全零。
-
-    Args: value, categories。
-    """
+    """将单个取值编码为二元指示元组。Args: value, categories。"""
     text = None if value is None else str(value)
     return tuple(1.0 if text == category else 0.0 for category in categories)

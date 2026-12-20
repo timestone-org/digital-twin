@@ -56,14 +56,14 @@ from platform_server.apps.modeling.services.serving_contract import (
     signature_url,
 )
 
-# 调用量默认回看多少天
-STATS_WINDOW_DAYS = 30
+STATS_WINDOW_DAYS = 30  # 调用统计默认回看天数
+# 部署对外标识唯一约束名
 DEPLOYMENT_CODE_CONSTRAINT = "uq_modeling_deployments_code"
 
 
 @dataclass(frozen=True)
 class _Presented:
-    """一个部署加上展示要用的那几样。"""
+    """封装部署记录及其关联版本与密钥数量。"""
 
     row: ModelingDeployment
     version: ModelVersion
@@ -73,12 +73,7 @@ class _Presented:
 async def create_deployment(
     session: AsyncSession, *, payload: ModelDeploymentCreateIn, actor: Actor
 ) -> ModelDeploymentOut:
-    """开一个对外服务。
-
-    ⚠ `code` 撞车靠数据库上的唯一约束判，不靠先查一次：并发建同名时先查那次
-    两边都会说「没占用」。
-    Args: session, payload, actor。
-    """
+    """创建对外模型部署。Args: session, payload, actor。"""
     version = await model_version_crud.get(session, payload.model_version_id)
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")
@@ -123,10 +118,7 @@ async def create_deployment(
 async def get_deployment(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> ModelDeploymentOut:
-    """一个对外服务的详情。
-
-    Args: session, deployment_id。
-    """
+    """获取单个对外部署详情。Args: session, deployment_id。"""
     return _present(await _presented(session, deployment_id))
 
 
@@ -171,10 +163,7 @@ async def update_deployment(
 def _apply_patch(
     row: ModelingDeployment, payload: ModelDeploymentUpdateIn
 ) -> None:
-    """把补丁里给了的那几格写上去。
-
-    Args: row, payload。
-    """
+    """将更新字段应用到部署记录。Args: row, payload。"""
     if payload.name is not None:
         row.name = payload.name
     if "description" in payload.model_fields_set:
@@ -190,12 +179,7 @@ def _apply_patch(
 async def delete_deployment(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> None:
-    """删一个对外服务。密钥与调用记录跟着删。
-
-    ⚠ 删了之后那个 URL 立刻 404。对方系统会当场报错——这正是要的：
-    停一段时间再删的话，那段时间里对方以为还通着。
-    Args: session, deployment_id。
-    """
+    """删除对外部署及其关联密钥与调用记录。Args: session, deployment_id。"""
     found = await _presented(session, deployment_id, should_lock=True)
     await deployment_crud.delete(session, found.row)
 
@@ -203,6 +187,10 @@ async def delete_deployment(
 async def delete_deployment_command(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> CommandResourceOut:
+    """执行删除对外部署命令并返回资源标识。
+
+    Args: session, deployment_id。
+    """
     await delete_deployment(session, deployment_id)
     return CommandResourceOut(id=deployment_id)
 
@@ -222,10 +210,7 @@ async def create_key(
 async def list_keys(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> list[ModelApiKeyOut]:
-    """一个部署下的全部密钥。⚠ 一把明文都没有。
-
-    Args: session, deployment_id。
-    """
+    """列出指定部署下的历史密钥信息。Args: session, deployment_id。"""
     found = await _presented(session, deployment_id)
     rows = await api_key_crud.list_by_deployment(session, found.row.id)
     return [_to_key_out(row) for row in rows]
@@ -234,12 +219,7 @@ async def list_keys(
 async def revoke_key(
     session: AsyncSession, *, deployment_id: uuid.UUID, key_id: uuid.UUID
 ) -> ModelApiKeyOut:
-    """撤销一把钥匙。立刻生效。
-
-    ⚠ 撤销是打标记不是删行：删了之后调用记录里的那一列会置空，
-    「哪把钥匙在被谁用」就查不出来了。
-    Args: session, deployment_id, key_id。
-    """
+    """撤销指定部署下的密钥。Args: session, deployment_id, key_id。"""
     row = await api_key_crud.get(session, key_id)
     if row is None or row.deployment_id != deployment_id:
         raise ApiKeyNotFound("这把密钥不存在")
@@ -252,10 +232,7 @@ async def revoke_key(
 async def daily_stats(
     session: AsyncSession, deployment_id: uuid.UUID
 ) -> list[ModelCallStatOut]:
-    """近一个月按天的调用量与出错量。
-
-    Args: session, deployment_id。
-    """
+    """获取部署近期的按天调用量与失败量统计。Args: session, deployment_id。"""
     found = await _presented(session, deployment_id)
     since = datetime.now(UTC) - timedelta(days=STATS_WINDOW_DAYS)
     rows = await call_log_crud.daily_counts(session, found.row.id, since)
@@ -271,9 +248,9 @@ async def _presented(
     *,
     should_lock: bool = False,
 ) -> _Presented:
-    """取一个部署连同它钉的版本与密钥数；缺任何一样都当作不存在。
+    """获取部署及其关联版本与密钥数量。
 
-    Args: session, deployment_id。
+    Args: session, deployment_id, should_lock。
     """
     row = (
         await lock_deployment(session, deployment_id)
@@ -293,6 +270,10 @@ async def lock_deployment(
     session: AsyncSession,
     deployment_id: uuid.UUID,
 ) -> ModelingDeployment:
+    """锁定部署及其所属工作流并返回最新记录。
+
+    Args: session, deployment_id。
+    """
     row = await deployment_crud.get(session, deployment_id)
     if row is None:
         raise DeploymentNotFound("部署不存在")
@@ -307,10 +288,7 @@ async def lock_deployment(
 
 
 def _present(found: _Presented) -> ModelDeploymentOut:
-    """摆成对外的形状。
-
-    Args: found。
-    """
+    """将部署信息转换为对外输出结构。Args: found。"""
     row = found.row
     return ModelDeploymentOut(
         id=row.id,
@@ -341,6 +319,10 @@ def present_for_version(
     version: ModelVersion,
     keys: dict[uuid.UUID, int],
 ) -> list[ModelDeploymentOut]:
+    """将同版本下的部署列表转换为对外输出结构。
+
+    Args: rows, version, keys。
+    """
     return [
         _present(
             _Presented(row=row, version=version, key_count=keys.get(row.id, 0))
@@ -350,10 +332,7 @@ def present_for_version(
 
 
 def _to_key_out(row: ModelingApiKey) -> ModelApiKeyOut:
-    """摆成对外的形状。⚠ 没有明文这一格。
-
-    Args: row。
-    """
+    """将密钥记录转换为对外输出结构。Args: row。"""
     return ModelApiKeyOut(
         id=row.id,
         deployment_id=row.deployment_id,
@@ -371,6 +350,10 @@ def present_deployment_pairs(
     rows: list[tuple[ModelingDeployment, ModelVersion]],
     keys: dict[uuid.UUID, int],
 ) -> list[ModelDeploymentOut]:
+    """将部署与版本配对列表转换为对外输出结构。
+
+    Args: rows, keys。
+    """
     return [
         _present(
             _Presented(row=row, version=version, key_count=keys.get(row.id, 0))

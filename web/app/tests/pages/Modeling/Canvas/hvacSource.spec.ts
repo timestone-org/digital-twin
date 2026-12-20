@@ -1,4 +1,4 @@
-/** @fileoverview 空调观测配置使用带权限的房间和机组目录。 */
+/** @fileoverview 空调观测源配置表单测试，覆盖房间机组联动、批次目录加载及竞态保护。 */
 import type { AcUnit, Room, StartupBatch, StartupBatches } from '@dt/contracts'
 import { DtCheckbox, DtInput, DtSelect } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -70,6 +70,10 @@ const batch: StartupBatch = {
   updated_at: '',
 }
 
+/**
+ * 构造包含给定批次列表的启动批次接口响应。
+ * @param items 批次列表项
+ */
 function batchResponse(...items: StartupBatch[]): StartupBatches {
   return {
     items,
@@ -81,6 +85,10 @@ function batchResponse(...items: StartupBatch[]): StartupBatches {
   }
 }
 
+/**
+ * 挂载带已算事件批次字段的空调观测配置表单。
+ * @param selected 初始选中的批次 ID
+ */
 function mountBatchForm(selected: string | null = null) {
   vi.spyOn(hvac, 'listRooms').mockResolvedValue({
     page: 1,
@@ -112,6 +120,7 @@ function mountBatchForm(selected: string | null = null) {
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证切回维持时长目标时重置输入模式且清空截止时间恢复为空值。 */
 it('切回维持时长目标会清除趋势，清空截止恢复训练时钟', async () => {
   vi.spyOn(hvac, 'listRooms').mockResolvedValue({
     items: [],
@@ -159,6 +168,7 @@ it('切回维持时长目标会清除趋势，清空截止恢复训练时钟', a
   wrapper.unmount()
 })
 
+/** 验证按所选房间查询机组目录并正确回填单机序号选项。 */
 it('按所选房间检索真实机组并保留单机序号', async () => {
   vi.spyOn(hvac, 'listRooms').mockResolvedValue({
     page: 1,
@@ -204,6 +214,7 @@ it('按所选房间检索真实机组并保留单机序号', async () => {
   wrapper.unmount()
 })
 
+/** 验证运行组合选项取自当前房间机组且与单机序号保持互斥清空。 */
 it('组合选项使用当前房间机组，切换范围时清空互斥值', async () => {
   const other = { ...unit, id: 'unit-b', name: '二号空调', serial: 'K02' }
   vi.spyOn(hvac, 'listRooms').mockResolvedValue({
@@ -266,6 +277,7 @@ it('组合选项使用当前房间机组，切换范围时清空互斥值', asyn
   wrapper.unmount()
 })
 
+/** 验证已算事件批次仅展示就绪且非空的本地条目并支持清空回退默认。 */
 it('已算事件批次只从本地目录选择，清空后恢复默认批次规则', async () => {
   const batches = vi
     .spyOn(hvac, 'getStartupBatches')
@@ -305,6 +317,7 @@ it('已算事件批次只从本地目录选择，清空后恢复默认批次规�
   wrapper.unmount()
 })
 
+/** 验证切换房间清空已选批次并防止旧房间迟到结果覆盖新列表。 */
 it('房间切换清空已选批次，旧目录的迟到结果不会覆盖新范围', async () => {
   let resolveOld: ((value: StartupBatches) => void) | undefined
   const lookup = vi
@@ -343,6 +356,7 @@ it('房间切换清空已选批次，旧目录的迟到结果不会覆盖新范�
   wrapper.unmount()
 })
 
+/** 验证批次目录请求失败时保留当前已选批次并展示错误提示。 */
 it('批次目录读取失败仍保留既有选择并提示错误', async () => {
   vi.spyOn(hvac, 'getStartupBatches').mockRejectedValue(new Error('无访问权'))
   const wrapper = mountBatchForm(batch.id)
@@ -362,6 +376,7 @@ it('批次目录读取失败仍保留既有选择并提示错误', async () => {
   wrapper.unmount()
 })
 
+/** 验证房间与机组选项能够拉取并汇总后续分页数据。 */
 it('列出后续页中的房间和机组', async () => {
   const second = { ...unit, id: 'unit-b', serial: 'K02' }
   const rooms = vi.spyOn(hvac, 'listRooms').mockImplementation((query) =>

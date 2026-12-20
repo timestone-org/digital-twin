@@ -1,4 +1,4 @@
-"""异常模型的纯数值校准表示与严格回灌。"""
+"""定义异常检测模型的校准参数契约与相对异常分数计算。"""
 
 from typing import Annotated, Literal, Self
 
@@ -15,7 +15,7 @@ type Positive = Annotated[FiniteFloat, Field(gt=0)]
 
 
 class AnomalyProfile(OperatorConfig):
-    """数值缩放、独立校准阈值与算法身份。"""
+    """描述异常检测模型的特征缩放、校准阈值与算法标识。"""
 
     format_version: Literal["1.0"] = "1.0"
     algorithm: AnomalyAlgorithm
@@ -30,6 +30,7 @@ class AnomalyProfile(OperatorConfig):
 
     @model_validator(mode="after")
     def coherent_columns(self) -> Self:
+        """校验特征列、缩放参数与常量列记录的一致性。"""
         keys = set(self.feature_keys)
         if len(keys) != len(self.feature_keys) or "" in keys:
             raise ValueError("异常模型特征列必须非空且不重复")
@@ -47,6 +48,7 @@ class AnomalyProfile(OperatorConfig):
 
     @property
     def active_positions(self) -> tuple[int, ...]:
+        """返回参与模型拟合与评分的有效特征位置。"""
         return tuple(
             seat
             for seat, key in enumerate(self.feature_keys)
@@ -55,7 +57,7 @@ class AnomalyProfile(OperatorConfig):
 
 
 def relative_scores(profile: AnomalyProfile, raw: Matrix) -> list[float]:
-    """冻结阈值映射到1，越大越异常；Args: profile, raw。"""
+    """将原始异常得分转换为相对校准阈值的异常分数。Args: profile, raw。"""
     values = np.exp(
         np.clip((raw - profile.threshold_raw) / profile.score_scale, -30, 30)
     )

@@ -9,6 +9,7 @@ from platform_server.apps.assets.services import compress_runtime
 
 
 def test_explicit_paths_support_spaces_and_non_ascii(tmp_path: Path) -> None:
+    """验证显式路径支持空格与非 ASCII 字符。Args: tmp_path。"""
     script = tmp_path / "模型 tools" / "compress-model.mjs"
     script.parent.mkdir()
     script.touch()
@@ -25,6 +26,10 @@ def test_explicit_paths_support_spaces_and_non_ascii(tmp_path: Path) -> None:
 def test_windows_service_finds_node_without_login_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, node: str
 ) -> None:
+    """验证无 PATH 时定位 Node。
+
+    Args: tmp_path, monkeypatch, node。
+    """
     program_files = tmp_path / "Program Files"
     executable = program_files / "nodejs" / "node.exe"
     executable.parent.mkdir(parents=True)
@@ -45,6 +50,7 @@ def test_windows_service_finds_node_without_login_path(
 def test_explicit_missing_node_does_not_silently_select_another_install(
     tmp_path: Path,
 ) -> None:
+    """验证显式指定的 Node 缺失时直接报错而不静默回退。Args: tmp_path。"""
     with pytest.raises(RuntimeError, match="PLATFORM_ASSETCOMPRESS_NODE"):
         compress_runtime.resolve_compressor(
             node=str(tmp_path / "missing-node.exe"), script="auto"
@@ -52,6 +58,7 @@ def test_explicit_missing_node_does_not_silently_select_another_install(
 
 
 def test_missing_script_identifies_its_config_key(tmp_path: Path) -> None:
+    """验证压缩脚本缺失时错误信息包含对应配置键。Args: tmp_path。"""
     with pytest.raises(RuntimeError, match="PLATFORM_ASSETCOMPRESS_SCRIPT"):
         compress_runtime.resolve_compressor(
             node=sys.executable, script=str(tmp_path / "missing.mjs")
@@ -61,6 +68,7 @@ def test_missing_script_identifies_its_config_key(tmp_path: Path) -> None:
 def test_auto_script_follows_source_installation_instead_of_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证自动脚本跟随源码路径。Args: tmp_path, monkeypatch。"""
     service = tmp_path / "模型服务"
     module = (
         service / "src/platform_server/apps/assets/services/compress_runtime.py"
@@ -81,6 +89,7 @@ def test_auto_script_follows_source_installation_instead_of_working_directory(
 def test_auto_script_supports_container_layout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证自动脚本解析支持容器目录布局。Args: tmp_path, monkeypatch。"""
     module = (
         tmp_path
         / "venv/lib/python/site-packages/platform_server"
@@ -102,6 +111,7 @@ def test_auto_script_supports_container_layout(
 def test_node_name_uses_the_service_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证仅传入 Node 名称时按当前 PATH 解析。Args: tmp_path, monkeypatch。"""
     executable = Path(sys.executable)
     script = tmp_path / "compress-model.mjs"
     script.touch()
@@ -117,6 +127,7 @@ def test_node_name_uses_the_service_path(
 def test_windows_missing_installation_reports_nssm_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证 Windows 找不到 Node 时提示 NSSM 配置。Args: monkeypatch。"""
     monkeypatch.setenv("PATH", "")
     for name in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
         monkeypatch.delenv(name, raising=False)
@@ -129,6 +140,7 @@ def test_windows_missing_installation_reports_nssm_configuration(
 def test_non_windows_does_not_search_windows_installations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证非 Windows 环境不搜索 Windows 安装目录。Args: monkeypatch。"""
     monkeypatch.setenv("PATH", "")
     monkeypatch.setattr(compress_runtime.platform, "system", lambda: "Linux")
 

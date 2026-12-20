@@ -1,11 +1,5 @@
 /**
- * @fileoverview 守信息流整块的渲染：标题走共用面板、七个尺寸变量只由列表根一处下发、
- * 条目按推送数组摆行、空态那一句、按级别重排、逐行级别色，以及点一条上抛的是原文。
- *
- * ⚠ 上抛的必须是后端推来的原文而不是屏上那个「—」：没推正文的条目屏上显占位符，
- * 把占位符当值发出去，下游的筛选联动会被设成「—」，两边都不报错。
- * ⚠ 吞不吞冒泡按这一条有没有正文分开：没正文的那一条要放行，否则「整块可点」那条
- * 兜底路径在这几行上永远触发不了。
+ * @fileoverview 验证信息流组件的标题栏、样式变量下发、滚动视口、空态与异常状态展示、级别排序着色及点击联动契约。
  */
 import { DtTooltip } from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -17,15 +11,21 @@ import manifest from '../../../src/modules/info-feed/manifest'
 import { configDefaults } from '../../../src/shared/config'
 import ScrollList from '../../../src/shared/ScrollList.vue'
 
-const DEFAULTS = configDefaults(manifest.configSchema)
+const DEFAULTS = configDefaults(manifest.configSchema) // 清单默认配置
 
-/** 一条推送。 */
+/** 单条信息推送项结构。 */
 interface Item {
   level?: string
   text?: string
   time?: string
 }
 
+/**
+ * 挂载指定配置与推送数据的信息流组件。
+ * @param config 覆盖默认值的配置项
+ * @param items 推送条目数据
+ * @param meta 槽位元数据
+ */
 function render(
   config: Record<string, unknown> = {},
   items?: unknown,
@@ -40,18 +40,24 @@ function render(
   })
 }
 
-/** 推送袋：几条信息按到达序。 */
+/**
+ * 构造按顺序排列的推送条目数组。
+ * @param rows 信息推送条目列表
+ */
 function feed(...rows: Item[]): Item[] {
   return rows
 }
 
+// 测试用三条示例推送数据
 const THREE = feed(
   { level: 'danger', text: '暴雨红色预警', time: '10:24' },
   { level: 'warning', text: '大风黄色预警', time: '09:10' },
   { level: 'info', text: '空气质量良', time: '08:00' },
 )
 
+/** 验证信息流组件的基础结构、标题栏与样式变量下发。 */
 describe('信息流整块的骨架', () => {
+  /** 验证有标题时展示共用标题栏而留空时隐藏。 */
   it('标题交给共用面板，留空则整条标题栏不出', () => {
     const titled = render({ title: '气象预警' }, THREE)
 
@@ -60,6 +66,7 @@ describe('信息流整块的骨架', () => {
     expect(render({}, THREE).find('.module-title-bar').exists()).toBe(false)
   })
 
+  /** 验证尺寸样式变量仅下发到列表根容器。 */
   it('七个尺寸变量只由列表根一处下发，行上不再重算一遍', () => {
     const wrapper = render({ dotSize: 12, textSize: 18, rowPadY: 10 }, THREE)
     const style = wrapper.get('.if-list').attributes('style') ?? ''
@@ -72,6 +79,7 @@ describe('信息流整块的骨架', () => {
     )
   })
 
+  /** 验证档位修饰类与各条目子元素正确渲染。 */
   it('档位类挂在每一行上，四件按开关各自出', () => {
     const wrapper = render(
       { timePlace: 'left', rowBorderStyle: 'solid' },
@@ -95,7 +103,9 @@ describe('信息流整块的骨架', () => {
   })
 })
 
+/** 验证信息流滚动视口组件参数透传。 */
 describe('信息流的滚动视口', () => {
+  /** 验证渲染行数与滚动列表默认属性一致。 */
   it('拿到的条目数就是真画出来的行数', () => {
     const wrapper = render({}, THREE)
 
@@ -107,6 +117,7 @@ describe('信息流的滚动视口', () => {
     })
   })
 
+  /** 验证自动滚动开关与速度属性原样透传。 */
   it('滚动开关与每项秒数照原样往下传', () => {
     const wrapper = render({ autoScroll: false, scrollSpeed: 7 }, THREE)
 
@@ -117,7 +128,9 @@ describe('信息流的滚动视口', () => {
   })
 })
 
+/** 验证信息流空数据与待读取状态表现。 */
 describe('信息流的空态', () => {
+  /** 验证无数据时显示默认空态文案且不渲染滚动视口。 */
   it('一个槽都没推时落空态那一句，滚动视口整个不挂', () => {
     const wrapper = render()
 
@@ -125,6 +138,7 @@ describe('信息流的空态', () => {
     expect(wrapper.findComponent(ScrollList).exists()).toBe(false)
   })
 
+  /** 验证全空条目被忽略且缺正文条目显示占位符。 */
   it('三个子槽全空的条目不占位——一串空白行比缺行更不诚实', () => {
     const wrapper = render({}, feed({}, { text: '  ' }, { time: '08:00' }))
 
@@ -132,12 +146,14 @@ describe('信息流的空态', () => {
     expect(wrapper.get('.if-text').text()).toBe('—')
   })
 
+  /** 验证自定义空态文案正常生效。 */
   it('空态文案配了就照写', () => {
     expect(render({ emptyText: '暂无预警' }, []).get('.if-empty').text()).toBe(
       '暂无预警',
     )
   })
 
+  /** 验证绑定处于等待首帧时展示条目状态而非空态。 */
   it('已绑定但尚无文本时显示条目状态而不是误报为空', () => {
     const wrapper = render({}, [], {
       slots: {
@@ -153,7 +169,9 @@ describe('信息流的空态', () => {
   })
 })
 
+/** 验证信息流条目排序与级别配色行为。 */
 describe('信息流的排序与级别色', () => {
+  /** 验证默认保持推送原始顺序。 */
   it('缺省保持推送顺序，直通语义不重排', () => {
     const wrapper = render({}, feed(...THREE.slice().reverse()))
 
@@ -164,6 +182,7 @@ describe('信息流的排序与级别色', () => {
     ])
   })
 
+  /** 验证开启按级别排序后按权重降序且同权稳定。 */
   it('开了按级别排序才按权重降序，同权重保持到达序', () => {
     const wrapper = render(
       { sortByRank: true },
@@ -181,6 +200,7 @@ describe('信息流的排序与级别色', () => {
     ])
   })
 
+  /** 验证内置级别注入颜色变量而未知级别不注入。 */
   it('内置档逐行注入级别色，认不出的级别一个变量都不写', () => {
     const wrapper = render(
       {},
@@ -195,6 +215,7 @@ describe('信息流的排序与级别色', () => {
     expect(rows[1]?.find('.if-level').exists()).toBe(false)
   })
 
+  /** 验证自定义色板覆盖文案且缺失色值时回退内置色。 */
   it('色板里配的级别压过内置档，只填文字的条目颜色仍回落', () => {
     const wrapper = render(
       { levels: [{ key: 'red', label: '红色预警' }] },
@@ -208,7 +229,9 @@ describe('信息流的排序与级别色', () => {
   })
 })
 
+/** 验证信息流条目点击事件上抛与冒泡控制。 */
 describe('信息流的联动上抛', () => {
+  /** 验证仅含正文条目上抛原文并阻止冒泡，无正文条目放行冒泡。 */
   it('点一条上抛的是后端推来的原文，不是屏上那个占位符', async () => {
     const onBody = vi.fn()
     document.body.addEventListener('click', onBody)

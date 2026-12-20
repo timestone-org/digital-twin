@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtRadioGroup —— 单选组（v-model:string），外壳复用 DtField。
- * 方向键在可用项之间环绕移动并即时选中，键盘契约见 tests/components/DtRadio。
+ * @fileoverview 单选框组组件，提供表单字段外壳、方向键循环导航与 roving tabindex 管理。
  */
 import { computed, ref } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
@@ -33,6 +32,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
+// 方向键对应的索引移动步长
 const ARROW_STEP: Record<string, 1 | -1> = {
   ArrowDown: 1,
   ArrowRight: 1,
@@ -42,12 +42,15 @@ const ARROW_STEP: Record<string, 1 | -1> = {
 
 const groupEl = ref<HTMLElement | null>(null)
 
+/**
+ * 判断指定单选项是否处于禁用状态。
+ * @param option 单选项配置
+ */
 function isDisabled(option: DtRadioOption | undefined): boolean {
   if (option === undefined) return true
   return Boolean(props.disabled) || Boolean(option.disabled)
 }
 
-/** roving：选中项可 Tab 进入，其余 -1；无选中时让首个可用项接管。 */
 const rovingIndex = computed(() => {
   const selected = props.options.findIndex(
     (option) => option.value === props.modelValue && !isDisabled(option),
@@ -56,23 +59,25 @@ const rovingIndex = computed(() => {
   return props.options.findIndex((option) => !isDisabled(option))
 })
 
+/** 获取组内所有单选角色元素。 */
 function radioElements(): HTMLElement[] {
   const root = groupEl.value
   if (root === null) return []
   return [...root.querySelectorAll<HTMLElement>('[role="radio"]')]
 }
 
-/**
- * ⚠ 导航起点取当前**焦点**所在项，不取 modelValue 推出的 rovingIndex：
- * 受控父组件拒绝或异步回写时两者会脱节，焦点会卡在原地反复 emit 同一个值。
- */
+/** 返回当前导航起点索引。 */
 function currentIndex(): number {
   const active = document.activeElement
   const focused = radioElements().findIndex((node) => node === active)
   return focused >= 0 ? focused : Math.max(rovingIndex.value, 0)
 }
 
-/** 从 from 沿 step 找第一个可用项（环绕）；全禁用返回 -1。 */
+/**
+ * 从指定索引出发沿步长环绕查找下一个可用选项索引。
+ * @param from 起始索引
+ * @param step 查找步长（1 向后，-1 向前）
+ */
 function nextEnabled(from: number, step: 1 | -1): number {
   const total = props.options.length
   if (total === 0) return -1
@@ -84,10 +89,18 @@ function nextEnabled(from: number, step: 1 | -1): number {
   return -1
 }
 
+/**
+ * 选中指定值并在发生变化时通知父级更新。
+ * @param value 目标选项值
+ */
 function select(value: string): void {
   if (value !== props.modelValue) emit('update:modelValue', value)
 }
 
+/**
+ * 处理组内方向键切换焦点与选中项。
+ * @param event 键盘事件对象
+ */
 function onKeydown(event: KeyboardEvent): void {
   const step = ARROW_STEP[event.key]
   if (step === undefined) return
@@ -148,7 +161,6 @@ function onKeydown(event: KeyboardEvent): void {
     flex-direction: column;
   }
 
-  // 横排的相邻项在同一行上，靠太近会读成一组，列间距单独放宽
   &--horizontal {
     flex-direction: row;
     flex-wrap: wrap;

@@ -1,13 +1,4 @@
-/**
- * @fileoverview 公式库页的写动作：开建 / 改弹窗，启停、恢复出厂口径与删除。
- *
- * ⚠ **停用与删除是同一种破坏力**：引用它的台账列在解析期就失败，而保存任一列
- * 都会试编译整张表，于是那张表的录入、导入、修正与重算一起报错。后端两处都
- * 409、都**没有 force 出口**，故这里也绝不摆一个强制入口——绕过去的代价是
- * 引用方在运行期才崩，而配那张表的人看不见（docs/DATASET_DESIGN.md §5.11）。
- * ⚠ 被 409 拦下的那句话必须**留在页面上**：它点名了受影响的台账，六秒之后
- * 消失的吐司装不下这种信息量。
- */
+/** @fileoverview 公式库页面的写操作状态与流程封装，涵盖新建编辑弹窗、启停、恢复出厂口径与删除。 */
 
 import { ref, type Ref } from 'vue'
 import type { DatasetFormulaDef } from '@dt/contracts'
@@ -18,6 +9,7 @@ import * as formulas from '@/api/datasetFormulas'
 import { BizError } from '@/api/client'
 import { describeError } from '@/composables/useAsyncList'
 
+/** 写操作辅助函数共享的页面依赖集合。 */
 interface Deps {
   toast: ReturnType<typeof useToast>
   confirm: ReturnType<typeof useConfirm>
@@ -25,27 +17,23 @@ interface Deps {
   reload: () => Promise<void>
 }
 
+/** 公式库页面写操作控制器接口。 */
 export interface FormulaOps {
-  /** 正在改的那一条；`null` 即新建。 */
   editing: Ref<DatasetFormulaDef | null>
   isFormOpen: Ref<boolean>
-  /** 被后端拦下的那一次操作的原因，点名了受影响的台账。 */
   blocked: Ref<string | null>
   openCreate: () => void
   openEdit: (formula: DatasetFormulaDef) => void
   toggleEnabled: (formula: DatasetFormulaDef) => Promise<void>
   restorePreset: (formula: DatasetFormulaDef) => Promise<void>
   removeFormula: (formula: DatasetFormulaDef) => Promise<void>
-  /** 弹窗保存成功后：报一句、重新取数。 */
   afterSaved: (message: string) => Promise<void>
   dismissBlocked: () => void
 }
 
 /**
- * 后端是不是因为「还有人在用它」拒绝的。
- * ⚠ 按码分支，不按 message：文案会改。而**要展示的正是** message——
- * 受影响的是哪几张表只在那句话里，前端不许自己再查一遍。
- * @param caught 抛出来的东西
+ * 提取公式被引用导致操作被拒绝时的原因文案。
+ * @param caught 请求抛出的异常
  */
 function inUseReason(caught: unknown): string | null {
   const isBlocked =
@@ -55,9 +43,9 @@ function inUseReason(caught: unknown): string | null {
 }
 
 /**
- * 失败的两条路：被引用拦下（留在页面上），与其余（一句吐司）。
- * @param deps 吐司、确认框、拦截原因与重取
- * @param caught 抛出来的东西
+ * 展示写操作失败原因；存在引用拦截时保留页面级提示。
+ * @param deps 页面依赖集合
+ * @param caught 请求抛出的异常
  */
 function reportFailure(deps: Deps, caught: unknown): void {
   const blocked = inUseReason(caught)
@@ -65,11 +53,15 @@ function reportFailure(deps: Deps, caught: unknown): void {
     deps.toast.error(describeError(caught))
     return
   }
-  // 两个都要：吐司在点击处附近立刻回应，横幅留着让人读完那串台账名
   deps.blocked.value = blocked
   deps.toast.error('操作未完成，请查看页面顶部的原因说明。')
 }
 
+/**
+ * 切换指定公式的启用状态并在停用前请求确认。
+ * @param deps 页面依赖集合
+ * @param formula 目标公式定义
+ */
 async function toggleEnabled(
   deps: Deps,
   formula: DatasetFormulaDef,
@@ -88,7 +80,11 @@ async function toggleEnabled(
   await deps.reload()
 }
 
-/** 停用前把后果说全。启用不问：它只会让更多东西算得出来。 */
+/**
+ * 弹出停用公式的影响确认对话框。
+ * @param deps 页面依赖集合
+ * @param formula 待停用的公式定义
+ */
 function askDisable(deps: Deps, formula: DatasetFormulaDef): Promise<boolean> {
   return deps.confirm.ask({
     title: '停用公式',
@@ -101,6 +97,11 @@ function askDisable(deps: Deps, formula: DatasetFormulaDef): Promise<boolean> {
   })
 }
 
+/**
+ * 在用户确认后将预设公式恢复为出厂定义。
+ * @param deps 页面依赖集合
+ * @param formula 待恢复的公式定义
+ */
 async function restorePreset(
   deps: Deps,
   formula: DatasetFormulaDef,
@@ -125,6 +126,11 @@ async function restorePreset(
   await deps.reload()
 }
 
+/**
+ * 在用户确认后删除指定公式。
+ * @param deps 页面依赖集合
+ * @param formula 待删除的公式定义
+ */
 async function removeFormula(
   deps: Deps,
   formula: DatasetFormulaDef,
@@ -151,8 +157,8 @@ async function removeFormula(
 }
 
 /**
- * 装上这一页的写动作。
- * @param reload 写完之后重新取数
+ * 创建公式库页面的写操作控制器。
+ * @param reload 写操作完成后重新加载公式列表的函数
  */
 export function useFormulaOps(reload: () => Promise<void>): FormulaOps {
   const blocked = ref<string | null>(null)

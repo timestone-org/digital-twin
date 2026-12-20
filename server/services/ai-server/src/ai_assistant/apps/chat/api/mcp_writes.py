@@ -1,4 +1,4 @@
-"""对持久化 MCP 写调用准备摘要、逐次确认或取消。"""
+"""提供持久化 MCP 写调用的摘要准备与确认取消接口。"""
 
 import uuid
 from typing import Annotated
@@ -26,9 +26,10 @@ from lib.web import ApiResponse, ok
 def get_mcp_write_service(
     container: Annotated[Container, Depends(get_container)],
 ) -> McpWriteService:
-    """组合根依赖，无进程内确认状态。
+    """构造 MCP 写操作确认服务。
 
-    Args: container。"""
+    Args: container。
+    """
     return McpWriteService(
         McpWriteDeps(
             container.database.session,
@@ -57,9 +58,10 @@ async def prepare_mcp_write(
     caller: UseDep,
     payload: McpWritePrepareIn | None = None,
 ) -> ApiResponse[McpWritePrepareOut]:
-    """摘要只从已存调用读取。
+    """准备指定 MCP 写调用的确认摘要。
 
-    Args: session_id, call_id, service, caller, payload。"""
+    Args: session_id, call_id, service, caller, payload。
+    """
     del payload
     return ok(await service.prepare(session_id, call_id, caller))
 
@@ -76,9 +78,10 @@ async def decide_mcp_write(
     service: ServiceDep,
     caller: UseDep,
 ) -> ApiResponse[McpWriteResultOut]:
-    """服务端派发并记录实际回执。
+    """确认或取消指定的 MCP 写调用并返回执行回执。
 
-    Args: session_id, call_id, payload, service, caller。"""
+    Args: session_id, call_id, payload, service, caller。
+    """
     result = await service.decide(session_id, call_id, caller, payload)
     return ok(
         McpWriteResultOut(

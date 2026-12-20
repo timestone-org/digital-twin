@@ -1,12 +1,4 @@
-"""客户端工具那一路：反问与采集卡片，只交规格，不执行。
-
-⚠ `user.ask` 的参数形状与助手那边**逐字相同**：浏览器里实现它的是同一份代码
-（`web/app/src/features/ai/builtinTools.ts`），形状漂开前端就渲染不出选项。
-由契约测试钉住。
-
-⚠ `run` 恒抛而不是静默成功。静默成功会让模型以为问过了、接着往下走，最后按
-它自己猜的那个选项答了，而用户根本没见到问题。
-"""
+"""定义由客户端浏览器执行的交互与采集工具规格。"""
 
 from typing import Any
 
@@ -14,9 +6,10 @@ from knowledge_server.apps.chat.services.tools.collect import COLLECT_SPECS
 from llmcore.tools.ports import RunsElsewhere
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
 
+# 向用户反问选择的工具名
 ASK_TOOL = "user.ask"
 
-ASK_SPEC = ToolSpec(
+ASK_SPEC = ToolSpec(  # 反问工具规格定义
     name=ASK_TOOL,
     description=(
         "消除歧义时给用户选择，必须单独成批。返回选择或取消；采集选择取消时停止，不猜测点位。"
@@ -57,18 +50,18 @@ ASK_SPEC = ToolSpec(
 
 
 class ClientTools:
-    """下发到浏览器执行的那一批：反问与只读采集工具。"""
+    """提供下发至浏览器执行的客户端工具规格集合。"""
 
     name = "client"
 
     def specs(self) -> tuple[ToolSpec, ...]:
-        """这一路提供哪些工具。"""
+        """返回本工具提供方声明的全部客户端工具规格。"""
         return (ASK_SPEC, *COLLECT_SPECS)
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
-        """恒抛：这一批在浏览器里跑，服务端没有它们的实现。
+        """拒绝在服务端执行客户端工具并抛出提示异常。
 
-        Args: name, arguments（收下只为对上 `ToolProvider` 的形状）。
+        Args: name, arguments。
         """
         raise RunsElsewhere(
             f"{name} 在浏览器里执行，服务端没有它的实现；"

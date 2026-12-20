@@ -1,33 +1,27 @@
 /**
- * @fileoverview 画布吸附的纯算术：落点吸网格（拐点、连线端点、标注端点），节点拖动
- * 在网格之外还吸同级节点的边线并交出参考线。
- *
- * ⚠ 吸附是可关的，关了要**真的**一点不吸：留一手「至少吸网格」会让「关掉吸附再对
- * 一两个像素」这件事永远做不成。
- * ⚠ 阈值是**设计**像素。画布层要先按当前倍率换算（`snapThresholdOf`），不换算的话
- * 缩得越小屏幕上的吸附圈越小，缩到四分之一时基本吸不上。
+ * @fileoverview 画布吸附计算函数，支持坐标点网格吸附、视口倍率阈值换算，
+ * 以及节点盒的网格与同级边线对齐吸附。
  */
 import { TWIN_2D_DEFAULT_GRID, finiteOr } from '@dt/twin2d'
 import type { Pt } from '@dt/twin2d'
 
 import { screenToDesignPx } from './viewportOps'
 
-/** 参考线的缺省阈值（屏幕像素）。 */
-export const TWIN_2D_SNAP_THRESHOLD = 6
+export const TWIN_2D_SNAP_THRESHOLD = 6 // 参考线默认吸附阈值（屏幕像素）
 
-/** 一次吸附看的四样东西。 */
+/** 画布吸附配置选项。 */
 export interface Twin2dSnapOptions {
-  /** 总开关，关掉即自由摆放。 */
+  /** 是否启用吸附。 */
   enabled: boolean
-  /** 网格步长，取 `canvas.grid`（归一化后恒在 2..200）。 */
+  /** 网格步长。 */
   grid: number
-  /** 吸同级节点的边线；只影响节点拖动，落点那一路不吃它。 */
+  /** 是否启用同级节点边线对齐吸附。 */
   guides: boolean
-  /** 边线吸附阈值（设计像素）。 */
+  /** 边线吸附阈值。 */
   threshold: number
 }
 
-/** 缺省吸附：开、20 px 网格、开参考线。 */
+// 默认画布吸附配置
 export const TWIN_2D_DEFAULT_SNAP: Readonly<Twin2dSnapOptions> = Object.freeze({
   enabled: true,
   grid: TWIN_2D_DEFAULT_GRID,
@@ -35,11 +29,7 @@ export const TWIN_2D_DEFAULT_SNAP: Readonly<Twin2dSnapOptions> = Object.freeze({
   threshold: TWIN_2D_SNAP_THRESHOLD,
 })
 
-/**
- * 一个待吸附的盒。
- * ⚠ `x/y` 是**左上角**，与 `Twin2dNode` 同源；几何层的 `Box` 以中心为参考，别混
- * 用——混了的表现是节点整体偏半个身位，而它看起来像「吸附点算错了」。
- */
+/** 待吸附的矩形区域（左上角坐标）。 */
 export interface Twin2dSnapBox {
   x: number
   y: number
@@ -47,31 +37,28 @@ export interface Twin2dSnapBox {
   h: number
 }
 
-/**
- * 一条对齐参考线。
- * ⚠ `axis` 说的是「恒定的是哪一根坐标」：`'x'` 是一条**竖**线。
- */
+/** 对齐参考线定义。 */
 export interface Twin2dGuideLine {
   axis: 'x' | 'y'
   at: number
 }
 
-/** 一次盒吸附的结果：新的左上角，加上这一帧要画的参考线。 */
+/** 盒吸附计算结果与参考线列表。 */
 export interface Twin2dSnapResult {
   x: number
   y: number
   guides: readonly Twin2dGuideLine[]
 }
 
-/** 一次对齐命中：要挪多少，以及吸在哪根线上。 */
+/** 单次边线对齐命中信息。 */
 interface AlignHit {
   delta: number
   at: number
 }
 
 /**
- * 吸到最近的一格网格线；步长非正即原样返回。
- * @param value 原始坐标
+ * 将单个坐标值吸附到最近的网格线。
+ * @param value 原始坐标值
  * @param grid 网格步长
  */
 export function snapValue(value: number, grid: number): number {
@@ -82,8 +69,8 @@ export function snapValue(value: number, grid: number): number {
 }
 
 /**
- * 落点吸网格：拐点、连线端点与标注端点都走它。
- * @param at 落点（设计坐标）
+ * 将坐标点吸附到网格。
+ * @param at 目标坐标点
  * @param options 吸附配置
  */
 export function snapPoint(at: Pt, options: Twin2dSnapOptions): Pt {
@@ -95,9 +82,9 @@ export function snapPoint(at: Pt, options: Twin2dSnapOptions): Pt {
 }
 
 /**
- * 屏幕像素阈值 → 当前倍率下的设计像素阈值。
- * @param scale 当前视口倍率
- * @param screenPx 屏幕上想要的吸附圈
+ * 将屏幕像素阈值换算为当前缩放倍率下的设计像素阈值。
+ * @param scale 当前视口缩放倍率
+ * @param screenPx 屏幕像素阈值
  */
 export function snapThresholdOf(
   scale: number,
@@ -107,12 +94,10 @@ export function snapThresholdOf(
 }
 
 /**
- * 这一帧生效的吸附配置：按下 Alt 即整帧不吸，阈值按当前倍率换成设计像素。
- * ⚠ 各层不许自己拼这一份：阈值忘了换算的那一层，缩到四分之一时基本吸不上，
- * 而它与吸得上的那些层看起来一模一样。
- * @param options 这张图的吸附配置（阈值是屏幕像素）
- * @param scale 当前视口倍率
- * @param alt 这一帧按着 Alt
+ * 计算当前视口倍率与 Alt 状态下的有效吸附配置。
+ * @param options 基础吸附配置
+ * @param scale 当前视口缩放倍率
+ * @param alt 是否按住 Alt 临时禁用吸附
  */
 export function snapAtScale(
   options: Twin2dSnapOptions,
@@ -126,15 +111,19 @@ export function snapAtScale(
   }
 }
 
-/** 一个盒在某一轴上的三根线：起边、中线、末边。 */
+/**
+ * 返回区间在单轴上的起点、中点与终点三条参考线坐标。
+ * @param start 区间起点坐标
+ * @param size 区间长度
+ */
 function linesOf(start: number, size: number): readonly number[] {
   return [start, start + size / 2, start + size]
 }
 
 /**
- * 同级盒在某一轴上的所有可吸线。
- * @param boxes 同级盒
- * @param axis 取哪一轴
+ * 收集同级矩形在指定坐标轴上的全部可对齐参考线。
+ * @param boxes 同级矩形列表
+ * @param axis 目标坐标轴
  */
 function peerLines(boxes: readonly Twin2dSnapBox[], axis: 'x' | 'y'): number[] {
   const lines: number[] = []
@@ -147,10 +136,10 @@ function peerLines(boxes: readonly Twin2dSnapBox[], axis: 'x' | 'y'): number[] {
 }
 
 /**
- * 阈值之内最近的一次对齐；一条都够不着时 null。
- * @param own 自己的三根线
- * @param peers 同级的可吸线
- * @param threshold 阈值（设计像素）
+ * 查找阈值范围内距离最近的对齐命中。
+ * @param own 目标矩形的参考线坐标
+ * @param peers 同级矩形的参考线坐标
+ * @param threshold 吸附阈值
  */
 function bestAlign(
   own: readonly number[],
@@ -171,11 +160,10 @@ function bestAlign(
 }
 
 /**
- * 单轴吸附：先吸网格，参考线命中就**压过**网格。
- * ⚠ 两者都吸时以对齐为准，否则线永远差那么一两个像素，而那正是用户想对齐的原因。
- * @param start 这一轴上的起边
- * @param size 这一轴上的尺寸
- * @param peers 同级的可吸线
+ * 计算单轴方向的吸附位置与命中参考线。
+ * @param start 当前起点坐标
+ * @param size 当前轴向尺寸
+ * @param peers 同级可对齐参考线
  * @param options 吸附配置
  */
 function snapAxis(
@@ -192,12 +180,9 @@ function snapAxis(
 }
 
 /**
- * 节点拖动的吸附：网格 + 同级边线。
- * ⚠ `peers` 里不许含正在拖的那几个节点，否则它会吸住自己——表现是「怎么拖都不动」。
- * ⚠ 多选拖动只吸主选中那一个，再把 `x - box.x` 这个差值原样加到其余节点上；逐个各
- * 吸各的会让一批节点在拖动中散开。
- * @param box 拖到当前位置的盒（左上角参考）
- * @param peers 同级节点的盒
+ * 计算节点盒拖动时的吸附结果与对齐参考线。
+ * @param box 当前待吸附的节点矩形
+ * @param peers 同级节点矩形列表
  * @param options 吸附配置
  */
 export function snapNodeBox(

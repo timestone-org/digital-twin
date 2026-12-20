@@ -1,8 +1,4 @@
-"""FastAPI 依赖注入件 —— 闸 2。
-
-闸 1（路由规则）在边缘执行，绕过边缘直连端口时它不生效；闸 2 贴着代码，
-**任何路径都生效**。两者对同一端点的权限码必须一致，由契约测试锁死。
-"""
+"""提供认证与授权相关的 FastAPI 依赖注入项。"""
 
 import hmac
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -30,20 +26,18 @@ from auth_server.apps.auth.services.grant_service import lock_operator_for_write
 from auth_server.apps.auth.services.token_service import parse_bearer
 from auth_server.container import Container
 
-# 端点声明自己要的权限码，契约测试遍历路由时读它
-REQUIRED_CODES_ATTR = "__auth_required_codes__"
-REQUIRED_MODE_ATTR = "__auth_required_mode__"
-SERIALIZED_LOCK_ATTR = "__auth_serialized_lock__"
+REQUIRED_CODES_ATTR = "__auth_required_codes__"  # 权限码属性名
+REQUIRED_MODE_ATTR = "__auth_required_mode__"  # 匹配模式属性名
+SERIALIZED_LOCK_ATTR = "__auth_serialized_lock__"  # 串行锁属性名
 
 
 def get_container(request: Request) -> Container:
-    """取组合根。
+    """获取应用装配的依赖容器。
 
     Args: request。
     """
     container = request.app.state.container
-    # pragma 理由：装配失败时进程根本起不来，这条分支没有可达的测试路径
-    if not isinstance(container, Container):  # pragma: no cover
+    if not isinstance(container, Container):  # pragma: no cover  # 装配不可达
         raise RuntimeError("应用未装配 container")
     return container
 
@@ -51,7 +45,7 @@ def get_container(request: Request) -> Container:
 async def _request_transaction(
     container: Annotated[Container, Depends(get_container)],
 ) -> AsyncIterator[AsyncSession]:
-    """一个请求一个事务：正常出块提交，异常回滚。
+    """提供请求级数据库事务会话。
 
     Args: container。
     """
@@ -64,13 +58,14 @@ async def get_session(
         AsyncSession, Depends(_request_transaction, scope="function")
     ],
 ) -> AsyncSession:
-    """在响应发送前完成请求事务。Args: session。"""
+    """提供在响应发送前完成的请求事务会话。Args: session。"""
     return session
 
 
 def _decode_management_user_id(
     container: Container, authorization: str | None
 ) -> UUID:
+    """从管理面 Bearer 令牌解析用户标识。Args: container, authorization。"""
     token = parse_bearer(authorization)
     if token is None:
         raise TokenInvalid("未提供访问令牌")
@@ -85,6 +80,7 @@ def _decode_management_user_id(
 async def _load_active_identity(
     session: AsyncSession, user_id: UUID
 ) -> Identity:
+    """加载并校验处于启用状态的用户身份。Args: session, user_id。"""
     identity = await load_identity_by_id(session, user_id)
     if identity is None:
         raise TokenInvalid("令牌对应的账号不存在")
@@ -98,14 +94,7 @@ async def get_identity(
     container: Annotated[Container, Depends(get_container)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> Identity:
-    """从 Bearer 令牌解出调用者身份。
-
-    ⚠ 本服务**不读** `X-Auth-*` 头来认证自己的端点：那些头由边缘在调过
-    `/verify` 之后注入，用它认证会让 auth-server 的鉴权依赖边缘配置正确。
-
-    ⚠ 本服务的管理面**只认账号令牌**，API 密钥一律拒绝。密钥是给机器调业务
-    接口用的；放它进来，一枚被盗的密钥就能给自己再签一枚，吊销永远追不上
-    签发。这里显式判前缀而不是让它掉进「令牌无效」，是为了让现象贴着原因。
+    """从管理面 Bearer 令牌解析并加载调用者身份。
 
     Args: session, container, authorization。
     """
@@ -117,7 +106,7 @@ async def get_detached_identity(
     container: Annotated[Container, Depends(get_container)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> Identity:
-    """用独立短事务读出调用者身份后立即释放连接，供含 argon2 路由使用。
+    """独立解析并加载调用者身份，不绑定请求级数据库会话。
 
     Args: container, authorization。
     """
@@ -131,7 +120,7 @@ async def get_operation(
     identity: Annotated[Identity, Depends(get_identity)],
     container: Annotated[Container, Depends(get_container)],
 ) -> Operation:
-    """一次写操作的调用者与来源 IP。
+    """构建写操作上下文，包含操作者身份与来源地址。
 
     Args: request, identity, container。
     """
@@ -144,7 +133,7 @@ async def get_detached_operation(
     identity: Annotated[Identity, Depends(get_detached_identity)],
     container: Annotated[Container, Depends(get_container)],
 ) -> Operation:
-    """短事务认证后的写操作上下文，不绑定请求级数据库会话。
+    """构建独立于请求级数据库会话的写操作上下文。
 
     Args: request, identity, container。
     """
@@ -156,7 +145,7 @@ def get_source_ip(
     request: Request,
     container: Annotated[Container, Depends(get_container)],
 ) -> str | None:
-    """解析可信边缘来源 IP（ADR-0065），直连退回连接地址。
+    """解析请求的来源 IP 地址（ADR-0065）。
 
     Args: request, container。
     """
@@ -167,9 +156,9 @@ def get_source_ip(
 def require(
     *codes: str, mode: str = "all"
 ) -> Callable[[Identity], Awaitable[Identity]]:
-    """闸 2：要求调用者持有给定权限码。
+    """构建要求调用者满足给定权限码的依赖项。
 
-    Args: codes, mode（`all` 全持有 / `any` 任一即可）。
+    Args: codes, mode（`all` 全满足 / `any` 任一满足）。
     """
     return _build_require(get_identity, *codes, mode=mode)
 
@@ -177,7 +166,7 @@ def require(
 def require_detached(
     *codes: str, mode: str = "all"
 ) -> Callable[[Identity], Awaitable[Identity]]:
-    """闸 2（短事务版）：供含 argon2 路由声明权限码而不占用请求级连接。
+    """构建不绑定请求级数据库会话的权限校验依赖项。
 
     Args: codes, mode。
     """
@@ -189,11 +178,16 @@ def _build_require(
     *codes: str,
     mode: str = "all",
 ) -> Callable[[Identity], Awaitable[Identity]]:
+    """构造绑定指定身份依赖的权限校验依赖项。
+
+    Args: identity_dep, codes, mode。
+    """
     required = frozenset(codes)
 
     async def dependency(
         identity: Annotated[Identity, Depends(identity_dep)],
     ) -> Identity:
+        """校验调用者是否满足声明的权限码。Args: identity。"""
         satisfied = (
             identity.has_any(required)
             if mode == "any"
@@ -213,7 +207,7 @@ def require_serialized_operation(
 ) -> Callable[
     [Request, Identity, AsyncSession, Container], Awaitable[Operation]
 ]:
-    """授权写入通过事务锁串行，并重新验证操作者权限。Args: code。"""
+    """构建需串行化并复核权限的写操作依赖项。Args: code。"""
     check = require(code)
 
     async def dependency(
@@ -222,6 +216,10 @@ def require_serialized_operation(
         session: Annotated[AsyncSession, Depends(get_session)],
         container: Annotated[Container, Depends(get_container)],
     ) -> Operation:
+        """串行锁定操作者并复核权限后返回写操作上下文。
+
+        Args: request, identity, session, container。
+        """
         current = await lock_operator_for_write(session, identity.user.id, code)
         return await get_operation(request, current, container)
 
@@ -233,7 +231,7 @@ async def require_service_key(
     container: Annotated[Container, Depends(get_container)],
     x_service_key: Annotated[str | None, Header()] = None,
 ) -> None:
-    """内部端点的服务级密钥。⚠ 未配置或不符一律拒绝，不是放行。
+    """校验内部端点的服务级密钥。
 
     Args: container, x_service_key。
     """
@@ -245,7 +243,10 @@ async def require_service_key(
 
 
 def _client_ip(request: Request, edge_key: str) -> str | None:
-    """验证边缘来源地址，直连使用连接地址。Args: request, edge_key。"""
+    """解析可信来源地址，无有效边缘头时返回连接地址。
+
+    Args: request, edge_key。
+    """
     address = request.headers.get("X-Edge-Source-IP")
     supplied_key = request.headers.get("X-Edge-Audit-Key")
     if (
@@ -261,6 +262,7 @@ def _client_ip(request: Request, edge_key: str) -> str | None:
 
 
 def _as_uuid(raw: str) -> UUID:
+    """将字符串解析为 UUID，非法值抛出令牌无效错误。Args: raw。"""
     try:
         return UUID(raw)
     except ValueError as error:

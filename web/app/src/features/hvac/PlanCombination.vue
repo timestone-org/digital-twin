@@ -15,6 +15,7 @@ const error = ref('')
 const choices = ref<{ serial: string; name: string }[]>([])
 const picked = ref<string[]>([])
 
+/** 展开组合选择器并读取房间机组列表。 */
 async function expand(): Promise<void> {
   open.value = true
   loading.value = true
@@ -32,6 +33,7 @@ async function expand(): Promise<void> {
   })
 }
 
+/** 提交当前勾选的机组组合并收起选择器。 */
 function add(): void {
   if (!picked.value.length) return
   emit('add', [...picked.value].sort())
@@ -39,6 +41,11 @@ function add(): void {
   open.value = false
 }
 
+/**
+ * 切换指定机组编号的选中状态。
+ * @param serial 机组编号
+ * @param on 是否选中
+ */
 function toggle(serial: string, on: boolean): void {
   picked.value = on
     ? [...picked.value, serial]

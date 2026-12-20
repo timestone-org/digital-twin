@@ -26,6 +26,10 @@ const emit = defineEmits<{
   reloadTables: []
   close: []
 }>()
+/**
+ * 判断算子编码是否属于暖通数据源配置类型。
+ * @param code 算子编码
+ */
 function isHvacSource(code: string | undefined): boolean {
   return [
     'hvac_startup_events',
@@ -41,9 +45,18 @@ watch(
     feedback.status.value = { message: '', hasDraft: false }
   },
 )
+/**
+ * 向外派发单个配置字段的变更。
+ * @param key 字段键名
+ * @param value 更新后的字段值
+ */
 function change(key: string, value: unknown): void {
   emit('change', key, value)
 }
+/**
+ * 同步表单校验与草稿状态并在变化时向外派发。
+ * @param value 最新的配置状态
+ */
 function setStatus(value: ConfigStatus): void {
   if (JSON.stringify(feedback.status.value) === JSON.stringify(value)) return
   feedback.status.value = value

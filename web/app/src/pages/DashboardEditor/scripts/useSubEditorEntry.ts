@@ -1,11 +1,4 @@
-/**
- * @fileoverview 打开模块自带的整页子编辑器（清单上的 `subEditor` 声明）。
- *
- * ⚠ 子编辑器是另开一页、**直接落库**的。而本页手里可能攥着没保存的布局改动，
- * 一旦子编辑器落了库，服务端 `updatedAt` 就变了，本页的本地草稿会因版本对不上
- * 被静默丢弃——用户回来时改动没了，还没有任何提示。所以脏着的时候先问、
- * 先存成功再跳，绝不静默带走。
- */
+/** @fileoverview 提供模块整页子编辑器的打开入口，并在离开前确认保存未保存的大屏修改。 */
 import type { ModuleSubEditor } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
 import { provide } from 'vue'
@@ -15,13 +8,14 @@ import { useRouter } from 'vue-router'
 import type { DashboardEditor } from '@/composables/useDashboardEditor'
 import { EDITOR_SUB_EDITOR_KEY } from '@/features/dashboard/editorContext'
 
+/** 子编辑器入口初始化依赖。 */
 export interface SubEditorEntryDeps {
   dashboardId: () => string
-  /** 当前选中的节点；没选中时不该出现入口，这里再兜一次。 */
+  /** 当前选中节点 ID 引用。 */
   selectedId: ComputedRef<string | null>
-  /** 布局或元数据任一脏着都算脏。 */
+  /** 判断布局或元数据是否存在未保存变更。 */
   isDirty: () => boolean
-  /** 保存两条轴；回执由调用方各自解读，这里只等它跑完。 */
+  /** 执行大屏保存操作。 */
   save: () => Promise<unknown>
   confirm: {
     ask: (input: {
@@ -35,16 +29,18 @@ export interface SubEditorEntryDeps {
 }
 
 /**
- * 装上子编辑器入口：向属性面板下发打开函数，并把同一个函数交回给调用方——
- * 右键菜单那条走的是它。
- * ⚠ 两处必须落到同一个出口：各写一份的话，「先保存再跳」这条前置只会在其中一条上，
- * 而两条看起来一模一样。
+ * 创建并下发模块子编辑器打开入口，存在未保存变更时先确认并保存。
+ * @param deps 路由参数、脏状态、保存与反馈依赖
  */
 export function useSubEditorEntry(
   deps: SubEditorEntryDeps,
 ): (subEditor: ModuleSubEditor) => void {
   const router = useRouter()
 
+  /**
+   * 校验选中节点与保存状态后跳转至目标子编辑器。
+   * @param subEditor 目标子编辑器配置
+   */
   async function open(subEditor: ModuleSubEditor): Promise<void> {
     const nodeId = deps.selectedId.value
     if (nodeId === null) return
@@ -59,7 +55,6 @@ export function useSubEditorEntry(
       })
       if (!go) return
       await deps.save()
-      // save 自己会 toast 失败原因；这里只负责别在没存上的时候跳走
       if (deps.isDirty()) return
     }
 
@@ -67,7 +62,6 @@ export function useSubEditorEntry(
       name: subEditor.routeName,
       params: { dashboardId: deps.dashboardId(), nodeId },
     }
-    // ⚠ 路由名写错时 push 会抛，而不是静默不动——照实说出来，别让按钮点了没反应
     try {
       await router.push(target)
     } catch {
@@ -77,20 +71,21 @@ export function useSubEditorEntry(
     }
   }
 
+  /**
+   * 触发打开指定子编辑器的流程。
+   * @param subEditor 目标子编辑器配置
+   */
   const enter = (subEditor: ModuleSubEditor): void => void open(subEditor)
   provide(EDITOR_SUB_EDITOR_KEY, enter)
   return enter
 }
 
 /**
- * 进这个节点的子编辑器；没有声明子编辑器的节点什么都不做。右键菜单那条走它。
- * ⚠ 先选中再进：动作层按选中项走，用户也得看见是哪一个被打开了。
- * ⚠ 与属性面板落到**同一个** `enter`：各写一份的话，「先保存再跳」这条前置
- * 只会在其中一条上，而两条看起来一模一样。
- * @param editor 编辑器文档
- * @param getManifest 取模块清单
- * @param enter `useSubEditorEntry` 交回来的那个出口
- * @param nodeId 要进哪个节点
+ * 选中指定节点并打开其声明的子编辑器，未声明时不执行操作。
+ * @param editor 编辑器状态
+ * @param getManifest 模块清单查询函数
+ * @param enter 子编辑器统一打开入口
+ * @param nodeId 目标节点 ID
  */
 export function openSubEditor(
   editor: DashboardEditor,

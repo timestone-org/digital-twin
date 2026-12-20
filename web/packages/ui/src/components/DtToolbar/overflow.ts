@@ -1,16 +1,16 @@
 /**
- * @fileoverview DtToolbar 的纯布局计算：按优先级规划可见/溢出集合、组间分隔线、
- * 溢出分组与告警态透传。不触碰 DOM，供组件与单元测试直接复用。
+ * @fileoverview 工具栏溢出布局计算工具，提供可见与溢出项划分、分组与提示文本生成。
  */
 import type { DtToolbarAttention, DtToolbarItem } from '@dt/contracts'
 
-export const DEFAULT_TOOLBAR_PRIORITY = 50
-export const DEFAULT_TOOLBAR_ITEM_WIDTH = 36
-export const DEFAULT_TOOLBAR_TRIGGER_WIDTH = 36
-export const DEFAULT_TOOLBAR_GAP = 4
-export const DEFAULT_TOOLBAR_SEPARATOR_WIDTH = 9
-export const DEFAULT_TOOLBAR_HYSTERESIS_PX = 4
+export const DEFAULT_TOOLBAR_PRIORITY = 50 // 工具项默认优先级
+export const DEFAULT_TOOLBAR_ITEM_WIDTH = 36 // 工具项默认宽度（px）
+export const DEFAULT_TOOLBAR_TRIGGER_WIDTH = 36 // 溢出触发按钮默认宽度（px）
+export const DEFAULT_TOOLBAR_GAP = 4 // 工具项默认间距（px）
+export const DEFAULT_TOOLBAR_SEPARATOR_WIDTH = 9 // 分隔线默认占用宽度（px）
+export const DEFAULT_TOOLBAR_HYSTERESIS_PX = 4 // 溢出回退迟滞像素阈值
 
+/** 参与溢出布局测量的单个工具项条目。 */
 export interface ToolbarMeasureEntry {
   id: string
   priority?: number | undefined
@@ -20,6 +20,7 @@ export interface ToolbarMeasureEntry {
   width: number
 }
 
+/** 计算工具栏溢出方案所需的宽度与条目输入。 */
 export interface ToolbarOverflowInput {
   containerWidth: number
   startWidth: number
@@ -34,24 +35,32 @@ export interface ToolbarOverflowInput {
   items: readonly ToolbarMeasureEntry[]
 }
 
+/** 工具栏可见项与溢出项的划分结果。 */
 export interface ToolbarOverflowPlan {
   visibleIds: readonly string[]
   overflowIds: readonly string[]
   dynamicOverflowCount: number
 }
 
+/** 溢出菜单中的单个分组分区。 */
 export interface OverflowSection {
   title: string
   items: readonly DtToolbarItem[]
 }
 
+// 关注级别权重顺序
 const ATTENTION_RANK: Record<DtToolbarAttention, number> = {
   primary: 1,
   warning: 2,
   danger: 3,
 }
 
-/** 计算一组可见项与前后常驻区拼在一起的总宽度（含间距与组间分隔线）。 */
+/**
+ * 计算给定可见项集合与常驻区的总占用宽度。
+ * @param visible 可见工具项测量条目
+ * @param input 布局测量输入参数
+ * @param hasOverflowTrigger 是否计入溢出触发按钮宽度
+ */
 function measureBarWidth(
   visible: readonly ToolbarMeasureEntry[],
   input: ToolbarOverflowInput,
@@ -60,6 +69,10 @@ function measureBarWidth(
   let total = 0
   let count = 0
 
+  /**
+   * 累加单个渲染单元宽度及前序间距。
+   * @param width 单元宽度（px）
+   */
   const addUnit = (width: number): void => {
     if (count > 0) total += input.gap
     total += width
@@ -94,7 +107,11 @@ function measureBarWidth(
   return total
 }
 
-/** 相邻两项至少有一方声明了 group 且组名不同时插入竖分隔线。 */
+/**
+ * 判断相邻两个工具项之间是否需要分隔线。
+ * @param previous 前一个工具项
+ * @param current 当前工具项
+ */
 export function needsToolbarSeparator(
   previous: Pick<DtToolbarItem, 'group'> | undefined,
   current: Pick<DtToolbarItem, 'group'> | undefined,
@@ -104,7 +121,10 @@ export function needsToolbarSeparator(
   return previous.group !== current.group
 }
 
-/** 按可用宽度与优先级计算可见项与溢出项，保持原声明顺序。 */
+/**
+ * 按可用宽度与优先级计算可见项与溢出项集合。
+ * @param input 布局测量输入参数
+ */
 export function planToolbarOverflow(
   input: ToolbarOverflowInput,
 ): ToolbarOverflowPlan {
@@ -182,7 +202,10 @@ export function planToolbarOverflow(
   }
 }
 
-/** 将溢出项按 group 聚合成有序分区，保持首次出现顺序。 */
+/**
+ * 将溢出项按分组名称聚合成有序分区列表。
+ * @param items 溢出工具项列表
+ */
 export function groupOverflowItems(
   items: readonly DtToolbarItem[],
 ): OverflowSection[] {
@@ -204,7 +227,10 @@ export function groupOverflowItems(
   return sections
 }
 
-/** 聚合溢出项里的最高关注级别（danger > warning > primary），供触发器透出提醒。 */
+/**
+ * 提取溢出项中的最高关注级别。
+ * @param items 溢出工具项列表
+ */
 export function resolveOverflowAttention(
   items: readonly DtToolbarItem[],
 ): DtToolbarAttention | undefined {
@@ -221,7 +247,12 @@ export function resolveOverflowAttention(
   return highest
 }
 
-/** 构造溢出触发器的悬浮提示，列出前若干个被收纳动作名称。 */
+/**
+ * 生成溢出触发按钮的悬浮提示文本。
+ * @param moreLabel 更多操作的基础标签
+ * @param items 溢出工具项列表
+ * @param maxNames 最多展示的工具项名称数量
+ */
 export function formatOverflowTooltip(
   moreLabel: string,
   items: readonly DtToolbarItem[],

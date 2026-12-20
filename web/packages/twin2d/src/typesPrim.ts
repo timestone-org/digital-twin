@@ -1,7 +1,5 @@
 /**
- * @fileoverview 图元那一族的文档类型：长度、填充、描边、几何、摆位、条件、算式，
- * 以及四种图元与它们的浅覆盖补丁。节点/连线/标注等实例类型在 types.ts。
- * 逐字口径见 docs/MODULE_TWIN_2D_DESIGN.md §4.2–§4.5 与 §9.5。
+ * @fileoverview 2D 孪生图元相关文档类型，定义长度、填充、描边、几何、摆位、条件、表达式及图元补丁结构。
  */
 import type {
   Twin2dAlign,
@@ -29,11 +27,7 @@ import type {
 } from './kinds'
 import type { FontValue } from '@dt/contracts'
 
-/**
- * 一个长度：裸数是设计像素，另有百分比、`em` 与 `auto` 三种串形。
- * ⚠ 串形只认这三种：`'12px'` 这样的写法编译期就被打回，运行期从 unknown 收窄要走
- * 类型守卫（`isTwin2dLen`），别用断言。
- */
+/** 长度值类型，支持设计像素、百分比、em 与 auto。 */
 export type Twin2dLen = number | `${number}%` | `${number}em` | 'auto'
 
 /** 图元盒的宽高。 */
@@ -69,10 +63,7 @@ export interface Twin2dGradientStop {
   at: number
 }
 
-/**
- * 一层填充，多层从下往上叠。
- * ⚠ 每层都带 `id`：渲染是 `v-for`，拿下标当 key 会让改一层顺序时整列重建。
- */
+/** 单层填充定义，多层按顺序叠加。 */
 export type Twin2dFill =
   | { kind: 'solid'; id: string; color: string; opacity: number }
   | {
@@ -135,11 +126,7 @@ export interface Twin2dShadow {
   color: string
 }
 
-/**
- * 一遍描边，多遍从下往上叠（宽底窄芯 = 双线，单遍大 width = 母线）。
- * ⚠ `width` 不能省：只给形状时线宽落到 SVG 默认的 1px，整张图的引脚粗细与导线对不上，
- * 而这既不报错也不像 bug，只像「画得难看」（§4.4）。
- */
+/** 单遍描边配置，多遍按顺序叠加。 */
 export interface Twin2dStrokePass {
   id: string
   width: number
@@ -191,12 +178,7 @@ export type Twin2dShape =
       closed: boolean
     }
 
-/**
- * 摆位五档。
- * ⚠ `anchor` 与 `perim` 的位移数学不同，不许统一：九档走一张固定的 tx/ty 百分比表，
- * `perim` 用法线把图元整体推出去半个自身尺寸。统一成一种会让贴在角上的药丸整体挪位，
- * 而这在「两个都能用」的表面下看不出来（§4.3）。
- */
+/** 图元摆位模式定义。 */
 export type Twin2dPlacement =
   | { kind: 'flow' }
   | { kind: 'fill'; inset: Twin2dInset }
@@ -218,21 +200,14 @@ export interface Twin2dAnim {
   durationMs: number
 }
 
-/**
- * 属性过渡。
- * ⚠ 与 `anim` 是两件事，不能互相顶：这一档是属性变化的补间，`anim` 那一档是循环播放。
- * 少了它的表现是「哪儿都能配、就是手感不一样」——没有一处报错（§4.2）。
- */
+/** 属性变化过渡动画配置。 */
 export interface Twin2dTransition {
   props: readonly Twin2dTransitionProp[]
   durationMs: number
   easing: string
 }
 
-/**
- * 派生槽算式，可递归三层。
- * ⚠ `ratio` 的分母 ≤ 0 或非有限时整式为空（§9.5）。
- */
+/** 派生槽位计算表达式。 */
 export type Twin2dExpr =
   | { kind: 'slot'; slot: string }
   | { kind: 'lit'; value: number | string }
@@ -242,14 +217,7 @@ export type Twin2dExpr =
   | { kind: 'scale'; of: Twin2dExpr; by: number }
   | { kind: 'join'; of: readonly Twin2dExpr[]; sep: string }
 
-/**
- * 变体条件七档。
- * ⚠ `tag` 的键与值都是自由字符串，不做白名单：做了就等于把子类重新钉死成枚举，
- * 这一档就白加了（§6.3）。
- * ⚠ `field` 读的是节点上的**闭合字段**（`labelPos` / `badge` / `badgeShape`），
- * 与 `tag` 不重叠：把 `labelPos` 塞进自由 tag 表会与用户自己的同名 tag 撞上，
- * 撞上之后是「显示名跑到了另一边」，零报错（§7.7 #50/#56）。
- */
+/** 变体与可见性条件表达式。 */
 export type Twin2dCondition =
   | { kind: 'state'; state: Twin2dState }
   | { kind: 'status'; in: readonly Twin2dStatus[] }
@@ -287,14 +255,10 @@ export interface Twin2dPrimBase {
   transition: Twin2dTransition | null
   /** 绕 `transformOrigin` 转多少度。 */
   rotate: number
-  /**
-   * 绕 `transformOrigin` 等比缩放，缺省 1（与 `rotate` 共用同一个基点）。
-   * ⚠ 只有等比一档，没有分轴的 sx/sy：分轴缩放会把描边宽度也拉成椭圆的，
-   * 而参考项目那四处 hover 放大要的正是「整枝一起大一点」（§7 #10）。
-   */
+  /** 等比缩放系数，默认 1。 */
   scale: number
   transformOrigin: string
-  /** ⚠ 悬浮卡不设成 `none` 会 hover 自我抖动，每秒十几次而每一帧都是「对」的（§9.3）。 */
+  /** 指针事件响应模式。 */
   pointerEvents: Twin2dPointerEvents
   /** 节点整体旋转时本图元反向旋转保持正立（电路图的元件标号惯例）。 */
   keepUpright: boolean
@@ -349,11 +313,7 @@ export type Twin2dIcoSrc =
 export interface Twin2dIcoPrim extends Twin2dPrimBase {
   kind: 'ico'
   src: Twin2dIcoSrc
-  /**
-   * 缺省 `'currentColor'`。
-   * ⚠ 对 `TWIN_2D_FIXED_COLOR_SPRITES` 那 4 枚无效——它们的颜色是插画的一部分，
-   * 写死在 sprite 里（§5）。
-   */
+  /** 图标前景色，默认 currentColor。 */
   color: string
 }
 
@@ -377,12 +337,7 @@ export interface Twin2dTxtPrim extends Twin2dPrimBase {
   src: Twin2dTxtSrc
   /** 缺席键 = 跟随主题。 */
   font: FontValue
-  /**
-   * 行高倍数，null = 跟随主题。
-   * ⚠ 与 `font` 并列而不进 `FontValue`：那是 L0 契约包的共享形状，属性面板的字体
-   * 控件也不认这一档（§7.7 #51）。
-   * ⚠ 角标那一处必须显式给 1：少了它 18px 高的药丸被行高撑成椭圆，而每一处取值都对。
-   */
+  /** 行高倍数，null 表示跟随主题。 */
   lineHeight: number | null
   align: Twin2dTextAlign
   baseline: Twin2dTextBaseline
@@ -398,12 +353,7 @@ export interface Twin2dTxtPrim extends Twin2dPrimBase {
 export type Twin2dPrim =
   Twin2dBoxPrim | Twin2dVecPrim | Twin2dIcoPrim | Twin2dTxtPrim
 
-/**
- * 图元的浅覆盖补丁：只覆盖显式给出的键，缺席的键沿用原值。
- * ⚠ `id` / `kind` / `children` 不可补丁：换 `kind` 会把渲染分支整条换掉，
- * 换 `children` 等于重建整棵子树——而变体产出补丁的全部理由就是不重建（§9.2）。
- * 子图元要改就按它自己的 id 再写一条补丁。
- */
+/** 图元浅覆盖补丁，仅覆盖显式给出的属性键。 */
 export interface Twin2dPrimPatch {
   at?: Twin2dPlacement
   size?: Twin2dSize
@@ -451,15 +401,11 @@ export interface Twin2dPrimPatch {
 export interface Twin2dRootPatch {
   /** 沿 y 轴负方向的位移（设计像素）。 */
   lift?: number
-  /**
-   * 整个节点的等比缩放；缺席 = 不覆盖。
-   * ⚠ 与 `lift` 是**同一条** transform 上的两段：hover 那一档
-   * `translateY(-3px) scale(1.025)` 两样都要给，只给 `lift` 就是「抬起来了但没变大」（§7 #9）。
-   */
+  /** 节点根等比缩放系数。 */
   scale?: number
   shadows?: readonly Twin2dShadow[]
   borderColor?: string
-  /** ⚠ hover 变体必须同时抬它，否则悬浮卡被右邻节点整块盖住（§9.3）。 */
+  /** 节点堆叠层级。 */
   z?: number
   accent?: string
 }

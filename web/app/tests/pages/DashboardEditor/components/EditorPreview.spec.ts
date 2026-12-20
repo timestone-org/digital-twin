@@ -1,8 +1,6 @@
 /**
- * @fileoverview 契约：编辑器的全屏预览**按运行态口径跑联动**——控件上抛的事件
- * 真去改显隐、真开弹窗，高亮真跟着「当前这张屏」走；只有跨屏跳转不跳，换成一句
- * 说明。⚠ 不装引擎的话，预览里点页签栏这类控件是彻底静默的：高亮挪一下、屏不换、
- * 一句话都没有，与「模块坏了」分不出来。
+ * @fileoverview 验证编辑器全屏预览中的联动规则执行、焦点接管以及
+ * 首屏截图就绪判定对模块加载、媒体资源、绑定数据与报告正文的等待契约。
  */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { RUNTIME_DATA_KEY, useRuntimeData, type BindingSlot } from '@dt/runtime'
@@ -13,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import EditorPreview from '@/pages/DashboardEditor/components/EditorPreview.vue'
 
-/** 替页签栏这类控件：两格，点哪一格就带哪一格的值上抛「选项点击」。 */
+// 模拟可交互选择控件的测试模块清单
 const PICKER: ModuleManifest = {
   type: 'picker',
   displayName: '挑一格',
@@ -43,6 +41,7 @@ const PICKER: ModuleManifest = {
     }),
 }
 
+// 无交互能力的普通演示模块清单
 const PLAIN: ModuleManifest = {
   ...PICKER,
   type: 'plain',
@@ -51,11 +50,21 @@ const PLAIN: ModuleManifest = {
     Promise.resolve({ default: { template: '<i data-test="plain" />' } }),
 }
 
+/**
+ * 根据模块类型获取测试清单。
+ * @param moduleType 模块类型标识
+ */
 function getManifest(moduleType: string): ModuleManifest | undefined {
   if (moduleType === PICKER.type) return PICKER
   return moduleType === PLAIN.type ? PLAIN : undefined
 }
 
+/**
+ * 构造测试用大屏节点。
+ * @param id 节点标识
+ * @param moduleType 模块类型标识
+ * @param over 需要覆盖的节点字段
+ */
 function node(
   id: string,
   moduleType: string,
@@ -81,9 +90,14 @@ function node(
   }
 }
 
+// 默认预览场景节点集合
 const NODES = [node('n-pick', PICKER.type), node('n-panel', PLAIN.type)]
 
-/** 挂上预览；`chromeJson` 就是草稿里那只外观袋，联动规则在它的 interactions 段。 */
+/**
+ * 挂载编辑器预览组件并等待交互控件就绪。
+ * @param chromeJson 大屏外观与联动配置
+ * @param nodes 渲染的节点列表
+ */
 async function open(chromeJson: Record<string, unknown>, nodes = NODES) {
   const wrapper = mount(EditorPreview, {
     props: {
@@ -94,7 +108,6 @@ async function open(chromeJson: Record<string, unknown>, nodes = NODES) {
       dashboardId: 'd-1',
     },
   })
-  // 异步 chunk：等那一格真渲染出来，别用定时器碰运气
   await flushPromises()
   await vi.waitFor(() =>
     expect(wrapper.find('[data-test="pick-a"]').exists()).toBe(true),
@@ -102,6 +115,7 @@ async function open(chromeJson: Record<string, unknown>, nodes = NODES) {
   return wrapper
 }
 
+/** 构造隐藏目标节点的测试联动规则。 */
 function hideRule() {
   return {
     id: 'r-hide',
@@ -110,6 +124,7 @@ function hideRule() {
   }
 }
 
+/** 构造按值跨屏跳转的测试联动规则。 */
 function jumpRule() {
   return {
     id: 'r-jump',
@@ -124,7 +139,9 @@ function jumpRule() {
   }
 }
 
+/** 验证预览模式下的页内联动、高亮同步、跳转提示与焦点接管。 */
 describe('预览里的联动', () => {
+  /** 验证初选值重放页内显隐且不触发进场跳转提示。 */
   it('用渲染控件的实际初选重放显隐，进场不跳转', async () => {
     const wrapper = await open(
       {
@@ -160,6 +177,7 @@ describe('预览里的联动', () => {
     }
   })
 
+  /** 验证页内隐藏规则在点击交互控件后生效。 */
   it('页内规则当真生效：点一格，被控制的那个节点就没了', async () => {
     const wrapper = await open({ interactions: [hideRule()] })
     expect(wrapper.find('[data-test="plain"]').exists()).toBe(true)
@@ -170,6 +188,7 @@ describe('预览里的联动', () => {
     wrapper.unmount()
   })
 
+  /** 验证指向当前大屏的选项会同步为高亮值。 */
   it('高亮跟着当前这张屏走：指向本屏的那一格就是选中值', async () => {
     const wrapper = await open({ interactions: [jumpRule()] })
 
@@ -177,6 +196,7 @@ describe('预览里的联动', () => {
     wrapper.unmount()
   })
 
+  /** 验证触发跨屏跳转规则时展示不执行跳转的提示。 */
   it('跨屏跳转不跳走，但要说一句：静默不动与「模块坏了」分不出来', async () => {
     const wrapper = await open({ interactions: [jumpRule()] })
 
@@ -188,6 +208,7 @@ describe('预览里的联动', () => {
     wrapper.unmount()
   })
 
+  /** 验证点击指向当前大屏的选项时不展示跳转提示。 */
   it('点的是指向本屏那一格时不摆提示：运行态在那一档也什么都不做', async () => {
     const wrapper = await open({ interactions: [jumpRule()] })
 
@@ -199,6 +220,7 @@ describe('预览里的联动', () => {
     wrapper.unmount()
   })
 
+  /** 验证无跳转规则时不展示跳转提示。 */
   it('没配跳转规则时点了不摆那句提示', async () => {
     const wrapper = await open({ interactions: [hideRule()] })
 
@@ -210,6 +232,7 @@ describe('预览里的联动', () => {
     wrapper.unmount()
   })
 
+  /** 验证全屏预览挂载后接管键盘焦点。 */
   it('全屏预览挂载后主动接管键盘焦点，避免焦点留在底层工具栏', async () => {
     const trigger = document.createElement('button')
     document.body.appendChild(trigger)
@@ -235,8 +258,11 @@ describe('预览里的联动', () => {
   })
 })
 
+/** 验证用于缩略图的静态首屏渲染与就绪回调。 */
 describe('保存用的预览首屏', () => {
+  /** 验证等待可见模块加载完成后抛出带底色与初始显隐的舞台元素。 */
   it('等可见模块完成加载，交出带底色、采用初始显隐的独立画面', async () => {
+    /** 释放异步模块加载的占位回调。 */
     let release = (): void => {}
     const loading = new Promise<void>((resolve) => {
       release = resolve
@@ -284,19 +310,27 @@ describe('保存用的预览首屏', () => {
   })
 })
 
+/** 验证首屏就绪信号对图表、模型与图片解码的等待时机。 */
 describe('首屏素材就绪', () => {
+  /**
+   * 验证慢素材完成后才触发就绪回调，提前卸载时不回调。
+   * @param leave 是否在素材完成前卸载组件
+   */
   it.each([false, true])(
     '慢图表、模型和图片完成后才回调，提前卸载=%s',
     async (leave) => {
       const showChart = ref(false)
       const loadingModel = ref(true)
+      /** 结束模拟图片解码的占位回调。 */
       let finishImage = (): void => {}
       const imageLoad = new Promise<void>((resolve) => {
         finishImage = resolve
       })
       const decode = vi.fn(() => imageLoad)
+      /** 结束历史序列加载状态的占位回调。 */
       let finishHistory = (): void => {}
       const fixture = defineComponent({
+        /** 初始化历史序列、图片引用与测试组件状态。 */
         setup() {
           finishHistory =
             useRuntimeData().observeSeries?.(
@@ -330,6 +364,7 @@ describe('首屏素材就绪', () => {
           dashboardId: 'd-1',
         },
       })
+      /** 等待下一帧渲染回调完成。 */
       const nextPaint = () =>
         new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       try {
@@ -362,7 +397,12 @@ describe('首屏素材就绪', () => {
   )
 })
 
+/** 验证首屏就绪信号对绑定首值与报告正文的等待。 */
 describe('预览首屏的数据', () => {
+  /**
+   * 验证点位首值到达或超时离线后才触发首屏就绪。
+   * @param outcome 点位状态分支标识
+   */
   it.each(['resolved', 'offline'])(
     '等待已绑定点位的首值，离线也能出图：%s',
     async (outcome) => {
@@ -413,6 +453,7 @@ describe('预览首屏的数据', () => {
     },
   )
 
+  /** 验证报告正文渲染完成后才触发首屏就绪回调。 */
   it('报告从请求进入异步文档组件后，等到正文渲染才截首屏', async () => {
     vi.useFakeTimers()
     const step = ref<'request' | 'import' | 'rendered'>('request')

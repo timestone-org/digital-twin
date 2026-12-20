@@ -1,16 +1,16 @@
-"""MCP 写授权只来自部署业务政策和已认证调用者。"""
+"""提供 MCP 写工具授权政策解析与权限校验能力。"""
 
 from dataclasses import dataclass
 
 from ai_assistant.mcp_settings import ResourceKind, parse_write_policies
 from ai_assistant.settings import Settings
 
-CONFIRMATION_CAPABILITY = "mcp.confirm_write"
+CONFIRMATION_CAPABILITY = "mcp.confirm_write"  # 写确认能力标识
 
 
 @dataclass(frozen=True)
 class McpWritePolicy:
-    """已校验的具体业务动作政策。"""
+    """已校验的 MCP 写操作授权政策。"""
 
     required_codes: frozenset[str]
     target_parameter: str
@@ -19,10 +19,7 @@ class McpWritePolicy:
 
 
 def policies_of(settings: Settings) -> dict[str, McpWritePolicy]:
-    """取得已知映射；绕过启动校验的配置也失败关闭。
-
-    Args: settings。
-    """
+    """解析部署配置中的全部 MCP 写政策。Args: settings。"""
     try:
         given = parse_write_policies(settings.mcp_write_policies)
     except ValueError:
@@ -39,10 +36,7 @@ def policies_of(settings: Settings) -> dict[str, McpWritePolicy]:
 
 
 def policy_of(settings: Settings, name: str) -> McpWritePolicy | None:
-    """具体工具必须同时属于部署白名单和已知业务政策。
-
-    Args: settings, name。
-    """
+    """查询指定工具在白名单与政策表中的写政策。Args: settings, name。"""
     if name not in settings.mcp_write_names():
         return None
     return policies_of(settings).get(name)
@@ -51,10 +45,7 @@ def policy_of(settings: Settings, name: str) -> McpWritePolicy | None:
 def authorize(
     policy: McpWritePolicy | None, codes: frozenset[str] | None
 ) -> bool:
-    """没有可信权限或没有明确政策时一律拒绝。
-
-    Args: policy, codes。
-    """
+    """校验调用者权限集合是否满足写政策要求。Args: policy, codes。"""
     return (
         policy is not None
         and codes is not None

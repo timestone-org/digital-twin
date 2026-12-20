@@ -1,21 +1,17 @@
-/**
- * @fileoverview 列表与表格族的「自动滚动」公共配置：字段片段与读取。
- * 字段收在这里而不是各模块各写一份，免得同一个开关在两个模块里叫两个键。
- */
+/** @fileoverview 列表与表格模块的自动滚动公共配置字段与读取工具。 */
 import type { ConfigField } from '@dt/contracts'
 
 import { readBoolean, readNumber } from './config'
 
-/** 每个条目经过视区的缺省秒数。 */
-export const DEFAULT_SCROLL_SPEED = 3
+export const DEFAULT_SCROLL_SPEED = 3 // 每项经过视区的默认秒数
 
-const MIN_SCROLL_SPEED = 1
-const MAX_SCROLL_SPEED = 30
+const MIN_SCROLL_SPEED = 1 // 允许的最小滚动秒数
+const MAX_SCROLL_SPEED = 30 // 允许的最大滚动秒数
 
 /**
- * 生成「自动滚动」字段组：开关一个、速度一个，速度只在开着时显示。
- * @param defaultSpeed 速度的缺省值
- * @param group 属性面板里的分段标题，传空串则不分段
+ * 生成自动滚动开关与速度配置字段组。
+ * @param defaultSpeed 速度默认值
+ * @param group 属性面板分组标题，为空串时不分组
  */
 export function scrollConfigFields(
   defaultSpeed = DEFAULT_SCROLL_SPEED,
@@ -48,7 +44,7 @@ export function scrollConfigFields(
   ]
 }
 
-/** 一个模块的滚动设置。 */
+/** 模块自动滚动设置。 */
 export interface ScrollSettings {
   autoScroll: boolean
   /** 每项经过视区的秒数，恒为正。 */
@@ -56,10 +52,9 @@ export interface ScrollSettings {
 }
 
 /**
- * 从整份配置里读滚动设置。
- * ⚠ 速度必须为正：0 或负数落到动画时长上是「一帧滚完」，看起来就是整列表在闪。
- * @param config 模块的整份配置
- * @param defaultSpeed 速度取不到时的回退
+ * 从模块配置中读取自动滚动设置，非正速度回退至默认值。
+ * @param config 模块配置对象
+ * @param defaultSpeed 速度回退默认值
  */
 export function readScrollSettings(
   config?: Record<string, unknown>,

@@ -1,4 +1,4 @@
-"""模板试算的服务入口。"""
+"""提供报告模板试算的服务入口与外部来源取数编排。"""
 
 import asyncio
 import uuid
@@ -26,7 +26,7 @@ from platform_server.apps.report.services.template_service import (
     require_template,
 )
 
-PREVIEW_BUDGET_S = 20
+PREVIEW_BUDGET_S = 20  # 模板试算整体超时预算（秒）
 
 
 async def preview_template(
@@ -37,7 +37,7 @@ async def preview_template(
     connections: Sequence[ReportApiConnection] = (),
     collect_ports: CollectPorts | None = None,
 ) -> PreviewOut:
-    """试算模板。
+    """在时限预算内执行报告模板试算。
 
     Args: session, template_id, payload, timezone, connections, collect_ports。
     """
@@ -66,6 +66,10 @@ async def _preview(
     connections: Sequence[ReportApiConnection],
     collect_ports: CollectPorts,
 ) -> PreviewOut:
+    """加载模板与数据源元数据并执行试算。
+
+    Args: session, template_id, payload, timezone, connections, collect_ports。
+    """
     row = await require_template(session, template_id)
     body = payload.draft or TemplateBody.model_validate(row.body_json)
     if payload.granularity:
@@ -88,7 +92,7 @@ async def _preview(
 async def _fetch_each(
     context: PreviewContext, connections: Sequence[ReportApiConnection]
 ) -> None:
-    """并发拉取各 API 来源，单个失败记录到对应来源，其余照常试算。
+    """获取所有 API 数据来源并隔离单个来源的失败。
 
     Args: context, connections。
     """
@@ -98,6 +102,7 @@ async def _fetch_each(
     deadline = loop.time() + TOTAL_TIMEOUT_S
 
     async def _one(source_idx: int) -> None:
+        """获取单个 API 数据来源的数据或记录错误。Args: source_idx。"""
         source = context.template.api_sources[source_idx]
         key = f"api:{source.code}"
         try:
@@ -128,7 +133,7 @@ async def _fetch_collect_each(
     specs: Mapping[str, PointSpec],
     ports: CollectPorts,
 ) -> None:
-    """在主库事务外逐个读取采集实时快照或归档历史，失败隔离到对应来源。
+    """获取所有采集数据来源并隔离单个来源的失败。
 
     Args: context, specs, ports。
     """

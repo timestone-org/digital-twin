@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 多遍描边的编辑面：每遍一行（线宽、颜色、虚线、线端、折角、不透明度、
- * 是否随舞台缩放），可增删与调序。宽底窄芯叠成双线，单遍大线宽就是母线。
- *
- * ⚠ 线宽不许落到 0：SVG 上 0 宽什么都不画，整张图看着只是「引脚没了」，既不报错也
- *   不像 bug。新一遍给 2px，归一化那边把 0 与负数一律顶回 1px。
- * ⚠ 虚线框逐键解析，认不出的**逐段丢弃**（与 `normalizeStrokes` 的判据同一份），但框里
- *   留用户敲的原文：不留的话「4 4」删掉末位后那个空格会被一并吃掉，再打就成了「48」。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
- */
+/** @fileoverview 多遍描边编辑表单，支持描边层的增删、排序以及线宽、颜色、虚线与端点样式设置。 */
 import { TWIN_2D_STROKE_CAPS, TWIN_2D_STROKE_JOINS } from '@dt/twin2d'
 import type {
   Twin2dStrokeCap,
@@ -24,7 +15,7 @@ import ColorField from './ColorField.vue'
 
 const props = defineProps<{
   modelValue: readonly Twin2dStrokePass[]
-  /** 空态那一行的说明；不给就只显示一个新增键。 */
+  /** 空列表时的提示说明。 */
   hint?: string
 }>()
 
@@ -33,18 +24,15 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 描边遍 id 的前缀。 */
-const ROW_PREFIX = 'stroke'
+const ROW_PREFIX = 'stroke' // 新建描边层 ID 前缀
 
-/** 与 `colorOr` 的兜底同一档。 */
-const INHERITED_COLOR = 'currentColor'
+const INHERITED_COLOR = 'currentColor' // 默认继承当前前景色
 
-/** 虚线段之间的分隔：空白或逗号都收。 */
-const DASH_SEP = /[\s,]+/
+const DASH_SEP = /[\s,]+/ // 虚线段分隔符
 
-const WIDTH_RANGE = { min: 0.1, step: 0.5 }
+const WIDTH_RANGE = { min: 0.1, step: 0.5 } // 线宽最小值与步长
 
-/** 一遍新描边：2px 实心芯线，落地就看得见。 */
+// 新建描边层默认配置
 const NEW_STROKE: Omit<Twin2dStrokePass, 'id'> = Object.freeze({
   width: 2,
   color: INHERITED_COLOR,
@@ -55,38 +43,45 @@ const NEW_STROKE: Omit<Twin2dStrokePass, 'id'> = Object.freeze({
   nonScaling: false,
 })
 
+// 线端样式显示文案
 const CAP_LABELS: Readonly<Record<Twin2dStrokeCap, string>> = {
   butt: '平头',
   round: '圆头',
   square: '方头',
 }
 
+// 折角样式显示文案
 const JOIN_LABELS: Readonly<Record<Twin2dStrokeJoin, string>> = {
   miter: '尖角',
   round: '圆角',
   bevel: '斜切',
 }
 
+// 线端样式下拉选项
 const CAP_OPTIONS = TWIN_2D_STROKE_CAPS.map((value) => ({
   value,
   label: CAP_LABELS[value],
 }))
 
+// 折角样式下拉选项
 const JOIN_OPTIONS = TWIN_2D_STROKE_JOINS.map((value) => ({
   value,
   label: JOIN_LABELS[value],
 }))
 
-/** 每一行虚线框里的原文，键是行 id。 */
 const drafts = ref<Record<string, string>>({})
 
-/** 焦点还在本控件里；在里面时不拿文档里的值去盖用户正敲着的那半截。 */
 const focused = ref(false)
 
+/**
+ * 将虚线数组格式化为文本。
+ * @param dash 虚线段长度数组
+ */
 function dashText(dash: readonly number[]): string {
   return dash.join(' ')
 }
 
+/** 按当前描边列表同步虚线输入草稿。 */
 function seed(): void {
   drafts.value = Object.fromEntries(
     props.modelValue.map((row) => [row.id, dashText(row.dash)]),
@@ -101,26 +96,38 @@ watch(
   { immediate: true },
 )
 
+/** 标记控件进入聚焦编辑状态。 */
 function onFocusIn(): void {
   focused.value = true
 }
 
+/** 结束聚焦编辑状态并触发失焦事件。 */
 function onFocusOut(): void {
   focused.value = false
   seed()
   emit('blur')
 }
 
+/**
+ * 输出更新后的描边层列表。
+ * @param next 新描边层列表
+ */
 function write(next: readonly Twin2dStrokePass[]): void {
   emit('update:modelValue', next)
 }
 
+/**
+ * 更新指定描边层的字段。
+ * @param id 描边层 ID
+ * @param patch 待更新的字段
+ */
 function patchRow(id: string, patch: Partial<Twin2dStrokePass>): void {
   write(
     props.modelValue.map((row) => (row.id === id ? { ...row, ...patch } : row)),
   )
 }
 
+/** 新增一层默认描边。 */
 function addRow(): void {
   const taken = new Set(props.modelValue.map((row) => row.id))
   write([
@@ -129,16 +136,27 @@ function addRow(): void {
   ])
 }
 
+/**
+ * 删除指定描边层。
+ * @param id 描边层 ID
+ */
 function removeRow(id: string): void {
   write(props.modelValue.filter((row) => row.id !== id))
 }
 
-/** 往表头挪（画在底下）或往表尾挪（盖在别遍上头）。 */
+/**
+ * 调整指定描边层的顺序。
+ * @param id 描边层 ID
+ * @param up 是否向前移动
+ */
 function moveRow(id: string, up: boolean): void {
   write(orderList(props.modelValue, [id], up ? 'backward' : 'forward'))
 }
 
-/** 认不出与负数的段逐个丢弃，与 `normalizeStrokes` 的 `dashOf` 同一口径。 */
+/**
+ * 解析虚线输入文本为长度数组。
+ * @param raw 原始虚线文本
+ */
 function parseDash(raw: string): number[] {
   const kept: number[] = []
   for (const piece of raw.trim().split(DASH_SEP)) {
@@ -149,16 +167,31 @@ function parseDash(raw: string): number[] {
   return kept
 }
 
+/**
+ * 更新指定描边层的虚线配置。
+ * @param id 描边层 ID
+ * @param raw 原始虚线文本
+ */
 function onDash(id: string, raw: string): void {
   drafts.value = { ...drafts.value, [id]: raw }
   patchRow(id, { dash: parseDash(raw) })
 }
 
+/**
+ * 更新指定描边层的线端样式。
+ * @param id 描边层 ID
+ * @param next 目标线端样式
+ */
 function writeCap(id: string, next: string): void {
   const cap = TWIN_2D_STROKE_CAPS.find((item) => item === next)
   if (cap !== undefined) patchRow(id, { cap })
 }
 
+/**
+ * 更新指定描边层的折角样式。
+ * @param id 描边层 ID
+ * @param next 目标折角样式
+ */
 function writeJoin(id: string, next: string): void {
   const join = TWIN_2D_STROKE_JOINS.find((item) => item === next)
   if (join !== undefined) patchRow(id, { join })

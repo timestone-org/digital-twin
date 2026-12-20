@@ -1,9 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 台账筛选条：关键字 + 车间 + 房间。
- * ⚠ 房间选择器在没选车间时禁用而不是列出全场房间：全场同名房间是常态
- * （两个车间各有一间「配电房」），只给房间名根本分不出是哪一间。
- */
+/** @fileoverview 空调台账筛选栏，提供关键字搜索及车间、房间联动筛选。 */
 import { computed } from 'vue'
 import type { DtSelectOption } from '@dt/contracts'
 import { DtIcon, DtInput, DtSelect } from '@dt/ui'

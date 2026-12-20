@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 孪生编辑器的 3D 视口：把命令式的 `EditorScene` 包成组件，
- * 并画出空态 / 加载中 / 出错的覆盖层与拾取模式的提示条。
- */
+/** @fileoverview 孪生编辑器三维视口，封装场景渲染、状态覆盖层与拾取提示。 */
 import {
   EditorScene,
   type EditorSceneStatus,
@@ -37,27 +34,19 @@ import type { TwinSelection } from '../scripts/types'
 import { useWorkspacePage } from '@/features/workspace/context'
 
 const props = defineProps<{
-  /** ⚠ 必须是 `normalizeTwinConfig` 的输出：视口按引用比对，就地改字段不会重绘。 */
+  /** 当前归一化后的孪生配置。 */
   config: TwinConfig
   selection: TwinSelection | null
   pickMode: TwinPickMode
-  /** 编辑视口本次使用的操作方式，不从持久化预览配置读取。 */
+  /** 编辑视口当前使用的导航操作方式。 */
   navigationMode: TwinNavigationMode
-  /** 覆盖拾取提示条的文案；不给就按 `pickMode` 用缺省的两句。 */
+  /** 自定义拾取提示文案。 */
   pickHint?: string | undefined
-  /** 坐标轴手柄的模式；箭头与钉死朝向的信息牌用得上 `rotate`。 */
+  /** 变换手柄的操作模式。 */
   gizmoMode?: GizmoMode
-  /**
-   * 这块孪生在大屏上占多大（设计像素）；给了就按它的宽高比留边。
-   * ⚠ 不留边的话编辑视口与大屏格子的宽高比不同，相机 aspect 跟着不同，
-   * 同一份配置在两边取景不一样——用户看到的是「牌与模型的大小对不上」。
-   */
+  /** 目标大屏节点的设计尺寸，用于按比例框定视口。 */
   targetSize?: { width: number; height: number } | undefined
-  /**
-   * 缝合好的五路实时值；不给就是一片占位符。
-   * ⚠ 编辑视口显示的读数与大屏是同一条链路（同一个推送主题、同一份缝合），
-   * 所以在这里核对过的对应关系，到大屏上就是那个结果。
-   */
+  /** 当前缝合后的实时数据值。 */
   values?: SceneLayerValues | undefined
   dataWarning?: string
 }>()
@@ -70,21 +59,17 @@ const emit = defineEmits<{
   modelAnimations: [readonly ModelAnimationEntry[]]
   cameraChange: [TwinCameraPose]
   status: [EditorSceneStatus]
-  /**
-   * 当前坐标基准的原点（世界坐标）。
-   * ⚠ 右栏的坐标框必须拿它换算：视口里的参考轴已经挪到基准原点上，
-   * 右栏不跟着换的话两处对不上，且两处都不报错。
-   */
+  /** 当前坐标基准的世界坐标原点。 */
   frameOrigin: [Vec3]
-  /** 漫游预览开停；用户一碰镜头它会自己停，面板上的按钮要跟着回落。 */
+  /** 漫游预览启停状态变更。 */
   roamPreview: [boolean]
-  /** 用户拖坐标轴手柄改了某个实体的位置 / 朝向。 */
+  /** 实体变换手柄拖动产生的位置或朝向变更。 */
   entityTransform: [GizmoChange]
-  /** 手柄松手了；宿主据此把这一次拖动合成一条撤销。 */
+  /** 实体变换手柄拖动结束事件。 */
   entityTransformEnd: []
-  /** 选中部件后按住 Shift 点选或框选拿到的模型节点名。 */
+  /** 选中部件后通过点选或框选得到的模型节点名列表。 */
   marqueeNodes: [readonly string[]]
-  /** 用户按 Esc 或点提示条上的取消，退出这一次拾取。 */
+  /** 退出当前拾取模式。 */
   cancelPick: []
 }>()
 
@@ -94,8 +79,6 @@ const errorMessage = ref('')
 const page = useWorkspacePage()
 const effectSim = useTwinEffectSimulation()
 
-// ⚠ 场景不进响应式：它是命令式对象，被代理一遍只会让 three 的内部结构在每一帧
-// 白走一次依赖收集，而它的变化本来就不需要驱动模板
 let scene: EditorScene | null = null
 
 const overlayMessage = computed(() =>
@@ -108,12 +91,15 @@ const pickHint = computed(() => {
   return '点击模型表面或地面以获取坐标'
 })
 
-/** 拾取途中按 Esc 也能退出来，不用非得找到那个取消按钮。 */
+/**
+ * 处理拾取模式下的快捷键退出。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (page?.active.value === false) return
   if (event.key === 'Escape' && props.pickMode !== null) emit('cancelPick')
 }
-/** 按目标格子的宽高比留边；没给尺寸就铺满。 */
+/** 按目标大屏尺寸计算的画框变量。 */
 const frameVars = computed(() => targetFrameVars(props.targetSize))
 const fillStage = ref(false)
 
@@ -123,7 +109,11 @@ const backgroundStyle = computed(() => {
   return { background: spec.startsWith('--') ? `var(${spec})` : spec }
 })
 
-/** 状态与错误文案一起换，覆盖层才不会显示上一次的原因。 */
+/**
+ * 同步视口状态与错误提示文本。
+ * @param next 目标场景状态
+ * @param message 状态提示文案
+ */
 function applyStatus(next: EditorSceneStatus, message: string): void {
   status.value = next
   errorMessage.value = message
@@ -131,14 +121,14 @@ function applyStatus(next: EditorSceneStatus, message: string): void {
 }
 
 /**
- * 把镜头飞到某个实体或部件上。
+ * 将镜头聚焦到指定实体或部件。
  * @param selection 要对焦的目标
  */
 function focus(selection: TwinSelection): void {
   scene?.focus(selection)
 }
 
-/** 当前机位快照，视点检查器的「取当前机位」用。 */
+/** 获取当前镜头机位快照。 */
 function snapshot(): TwinCameraPose {
   return (
     scene?.snapshot() ?? {
@@ -150,7 +140,7 @@ function snapshot(): TwinCameraPose {
 }
 
 /**
- * 按参考系量当前相机离选中实体多远；右栏的距离字段「量当前距离」用。
+ * 按参考系测量相机到目标的距离。
  * @param ref 距离参考系
  */
 function measureDistance(ref: TwinDistanceRef): number | null {
@@ -185,7 +175,6 @@ onMounted(() => {
   scene.setSelection(props.selection)
   scene.setPickMode(props.pickMode)
   scene.setNavigationMode(props.navigationMode)
-  // 挂载时视口已经错过了此前的每一次 watch，首帧值要在这里补一次
   if (props.values !== undefined) {
     scene.setValues(props.values, effectSim?.liveValues.value)
   }
@@ -239,7 +228,7 @@ watch(
   },
 )
 
-/** 视口的宿主元素；助手截图拿它当截图根。 */
+/** 返回视口宿主容器元素。 */
 function stageEl(): HTMLElement | null {
   return containerRef.value
 }
@@ -315,8 +304,6 @@ defineExpose({
 </template>
 
 <style scoped lang="scss">
-// ⚠ 让到视口工具条（顶左，约 46px 高）与拾取提示（顶中）的下方：叠在顶上会
-// 盖住拾取提示和它的「取消」，只剩 Esc 能退出拾取
 .twin-viewport__data-warning {
   position: absolute;
   inset: 52px 8px auto;
@@ -324,9 +311,6 @@ defineExpose({
   pointer-events: none;
 }
 
-// 舞台把视口居中；视口自己按目标格子的宽高比留边。
-// ⚠ `container-type` 不是装饰：比例框用 cqw/cqh 量的就是这块舞台，
-// 去掉它以后框会按整个视口算大小，比例照样是错的
 .twin-viewport__stage {
   position: relative;
   container-type: size;
@@ -349,15 +333,11 @@ defineExpose({
 
 .twin-viewport {
   position: relative;
-  // ⚠ 不许收缩：比例框已经把两条边都夹在可用范围内，再让 flex 压一次会把
-  // 宽度压回去而高度纹丝不动，比例于是被悄悄改掉
   flex: none;
   width: 100%;
   height: 100%;
   overflow: hidden;
 
-  // ⚠ 两条边同时夹住，不是「高度撑满、宽度按比例推」：推出来的宽度超过可用
-  // 宽度时 flex 会把宽压回去而高纹丝不动，比例就被悄悄改掉了
   &--framed {
     box-shadow: 0 0 0 1px var(--border-subtle);
     width: min(
@@ -386,8 +366,6 @@ defineExpose({
     color: var(--text-secondary);
   }
 
-  // ⚠ 容器不吃指针、取消按钮单独放行：提示条横在视口顶上，整条能点的话
-  // 会挡住它底下那一小条模型
   &__pick {
     position: absolute;
     top: 8px;

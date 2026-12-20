@@ -1,10 +1,9 @@
-/**
- * @fileoverview 全息展示底座图层：架构网格、边界框线、扩散扫描雷达环与多工况响应地光。
- */
+/** @fileoverview 全息展示底座图层，渲染网格底座、外框线、扫描环与工况响应地光。 */
 import * as THREE from 'three'
 
 import type { EffectFloorPalette, HoloFloorLayerSpec } from './schema'
 
+// 底座顶点着色器
 const FLOOR_VERT = /* glsl */ `
 varying vec2 vWorldXZ;
 void main() {
@@ -14,6 +13,7 @@ void main() {
 }
 `
 
+// 底座片元着色器
 const FLOOR_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uGridSize;
@@ -72,6 +72,10 @@ export class HoloFloorLayer {
     uScanSpeed: { value: number }
   }
 
+  /**
+   * 根据底座图层配置创建网格、边界框线与初始视觉状态。
+   * @param spec 全息底座图层配置
+   */
   constructor(private readonly spec: HoloFloorLayerSpec) {
     this.group.name = `effect-layer-${spec.key}`
     const [cx, cz] = spec.center
@@ -119,7 +123,10 @@ export class HoloFloorLayer {
     this.group.add(new THREE.Line(this.frameGeo, this.frameMat))
   }
 
-  /** 跟随当前视觉主题同步底盘色板。 */
+  /**
+   * 跟随当前视觉主题同步底座色板。
+   * @param palette 底座配色方案
+   */
   applyPalette(palette: EffectFloorPalette | null): void {
     if (palette === null) return
     this.uniforms.uPrimary.value.set(palette.gridPrimary)
@@ -128,6 +135,11 @@ export class HoloFloorLayer {
     this.frameMat.color.set(palette.frameColor)
   }
 
+  /**
+   * 根据运行变量计算当前工况对应的目标地光色与混合权重。
+   * @param readVar 变量读取函数
+   * @param speed 归一化运行速度
+   */
   private resolveTint(
     readVar: (key: string) => number,
     speed: number,
@@ -159,7 +171,12 @@ export class HoloFloorLayer {
     return { target: this.ventColor, mix: 0.45 }
   }
 
-  /** 每帧推进扫描环并响应冷/热/加湿/待机工况地光。 */
+  /**
+   * 推进扫描环动画并更新工况响应地光颜色。
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param motionScale 动效速率系数
+   */
   update(
     elapsedS: number,
     readVar: (key: string) => number,
@@ -179,6 +196,7 @@ export class HoloFloorLayer {
     this.uniforms.uThermalTint.value.lerp(target, 0.08)
   }
 
+  /** 释放底座资源并从父节点移除。 */
   dispose(): void {
     this.group.removeFromParent()
     this.floorGeo.dispose()

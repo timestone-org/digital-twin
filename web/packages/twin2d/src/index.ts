@@ -1,3 +1,4 @@
+/** @fileoverview 2D 孪生图包统一导出入口，汇总取值域、类型、归一化、诊断、几何、渲染、预置与绑定辅助接口。 */
 export {
   TWIN_2D_ALIGNS,
   TWIN_2D_ANCHORS,

@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 用户管理：列表、建号、改资料、启停、重置密码、改派角色、写直权。
- *
- * ⚠ 每个写按钮都套 PermGuard：无权限时元素**不存在于 DOM**，而不是禁用。
- * 但这只是闸 3，后端仍会拦——这里少一个 PermGuard 不构成安全问题，
- * 多一个也换不来安全。
- *
- * ⚠ 排序抛给后端做：列表是服务端分页的，只排当前页等于按页各排各的。
- * `SORT_FIELDS` 必须落在后端 `USER_SORTABLE` 白名单内，多写一个就是 400。
- */
+/** @fileoverview 用户管理页，提供用户查询、新建、编辑、启停、重置密码、改派角色与直权设置。 */
 import { computed, onMounted, ref } from 'vue'
 import type {
   DtDataColumn,
@@ -36,6 +27,7 @@ import UserCard from './components/UserCard.vue'
 import UserFilters from './components/UserFilters.vue'
 import UserRowActions from './components/UserRowActions.vue'
 
+// 用户表格列配置
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'account', label: '账号', sortable: true, card: 'title' },
   { key: 'role', label: '角色', width: '9rem' },
@@ -51,7 +43,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   },
 ]
 
-/** 列 key → 后端排序字段。 */
+// 表格列键到排序字段的映射
 const SORT_FIELDS: Record<string, string> = {
   account: 'username',
   lastLogin: 'last_login_at',
@@ -61,6 +53,7 @@ const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
 
+// 新建用户所需的权限码
 const CREATE_USER_CODES = [
   PERMISSION_CODES.userManage,
   PERMISSION_CODES.userGrant,
@@ -68,8 +61,6 @@ const CREATE_USER_CODES = [
 
 const filters = ref({ q: '', roleId: '', active: '' })
 
-// ⚠ 筛出来是空的 ≠ 一个账号都没有：后者在这套系统里几乎不可能（你自己就是
-// 一个），所以含混地写「换个筛选或新建一个」等于两头都没说清
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered:
@@ -111,37 +102,52 @@ const roleDialogFor = ref<UserListItem | null>(null)
 const permDialogFor = ref<UserListItem | null>(null)
 const resetDialogFor = ref<UserListItem | null>(null)
 
+/** 加载可选角色列表。 */
 async function loadRoles(): Promise<void> {
   try {
     roles.value = (await admin.listRoles({ size: 200 })).items
   } catch {
-    // 角色列表只用于筛选与建号下拉，拉不到不该让整页红
     roles.value = []
   }
 }
 
+/** 打开新建用户弹窗。 */
 function openCreate(): void {
   editing.value = null
   formOpen.value = true
 }
 
+/**
+ * 打开编辑用户资料弹窗。
+ * @param user 待编辑的用户
+ */
 function openEdit(user: UserListItem): void {
   editing.value = user
   formOpen.value = true
 }
 
+/**
+ * 更新排序条件并从第一页重新加载用户列表。
+ * @param next 新的排序状态
+ */
 async function onSort(next: DtTableSort): Promise<void> {
   sort.value = next
-  // ⚠ 换排序要回第一页：留在第 7 页换个排序，看到的是新顺序下的第 7 页，
-  // 而用户的心智是「从头看一遍」
   await list.reloadFromFirstPage()
 }
 
+/**
+ * 在写操作完成后提示成功消息并刷新列表。
+ * @param message 操作成功的提示文案
+ */
 async function afterWrite(message: string): Promise<void> {
   toast.success(message)
   await list.reload()
 }
 
+/**
+ * 切换用户启停状态，停用前进行二次确认。
+ * @param user 目标用户
+ */
 async function toggleActive(user: UserListItem): Promise<void> {
   if (user.is_active) {
     const ok = await confirm.ask({
@@ -160,6 +166,10 @@ async function toggleActive(user: UserListItem): Promise<void> {
   }
 }
 
+/**
+ * 二次确认后删除指定用户。
+ * @param user 待删除的用户
+ */
 async function removeUser(user: UserListItem): Promise<void> {
   const ok = await confirm.ask({
     title: '删除用户',
@@ -200,8 +210,6 @@ onMounted(async () => {
       </PermGuard>
     </template>
 
-    <!-- ⚠ h-full + min-h-0：AppShell 的 main 不再滚动，页面根节点不吃满高度的话
-         表格拿不到有界高度，超出的行会被裁掉且滚不到 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
       <DtDataView
         v-model:view="view"
@@ -259,7 +267,6 @@ onMounted(async () => {
         </template>
 
         <template #cell-direct="{ row }">
-          <!-- 列表只知道条数：权限码要点「设置直权」拉详情才有 -->
           <DirectGrantTag :count="row.direct_permission_count" />
         </template>
 

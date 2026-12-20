@@ -47,6 +47,7 @@ vi.mock('vue-router', () => {
   }
 })
 const stamp = '2026-08-01T00:00:00.000Z'
+/** 构造测试用报告模板摘要。 */
 function summary(): ReportTemplateSummary {
   return {
     id: 'r1',
@@ -60,9 +61,14 @@ function summary(): ReportTemplateSummary {
     updated_at: stamp,
   }
 }
+/** 构造测试用报告模板详情。 */
 function report(): ReportTemplate {
   return { ...summary(), doc_json: { type: 'doc' }, metrics: [], page_json: {} }
 }
+/**
+ * 构造指定状态的报告生成任务记录。
+ * @param status 任务状态。
+ */
 function job(status: ReportRender['status'] = 'pending'): ReportRender {
   return {
     id: 'j1',
@@ -80,6 +86,10 @@ function job(status: ReportRender['status'] = 'pending'): ReportRender {
     finished_at: null,
   }
 }
+/**
+ * 设置当前登录用户与权限列表。
+ * @param permissions 赋予用户的权限标识列表。
+ */
 function signIn(permissions: string[]): void {
   const user: AuthUser = {
     id: 'u1',
@@ -108,13 +118,14 @@ beforeEach(() => {
   signIn(['report:view'])
 })
 afterEach(() => {
-  // 吐司队列是模块级单例，不清的话上一条用例的提示会漏进下一条的断言
   useToast().clear()
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
+/** 报告页面基础列表与权限测试集。 */
 describe('报告页面', () => {
+  /** 验证模板搜索词提交到服务端检索全部分页。 */
   it('模板搜索提交到服务端检索全部分页', async () => {
     vi.spyOn(api, 'listReports').mockResolvedValue({
       items: [],
@@ -129,6 +140,7 @@ describe('报告页面', () => {
     expect(api.listReports).toHaveBeenLastCalledWith(1, 20, '年度报告')
     wrapper.unmount()
   })
+  /** 验证只读用户可翻页查看列表但不显示新建与导入入口。 */
   it('只读用户能看列表但没有创建入口', async () => {
     vi.spyOn(api, 'listReports').mockResolvedValue({
       items: [summary()],
@@ -149,6 +161,7 @@ describe('报告页面', () => {
     expect(api.listReports).toHaveBeenLastCalledWith(2, 20, undefined)
     wrapper.unmount()
   })
+  /** 验证创建模板成功后跳转至对应编辑页。 */
   it('创建模板后进入对应编辑页', async () => {
     signIn(['report:view', 'report:manage'])
     vi.spyOn(api, 'listReports').mockResolvedValue({
@@ -184,6 +197,7 @@ describe('报告页面', () => {
     expect(routing.push).toHaveBeenCalledWith('/reports/templates/r1')
     wrapper.unmount()
   })
+  /** 验证生成记录加载失败后可点击重试并展示列表。 */
   it('生成记录加载失败后可以重试并查看记录', async () => {
     vi.spyOn(api, 'listReportRenders')
       .mockRejectedValueOnce(new Error('暂时无法读取报告生成记录'))
@@ -208,6 +222,7 @@ describe('报告页面', () => {
     }
   })
 
+  /** 验证存在生成中任务时自动轮询并在组件卸载后停止。 */
   it('生成中自动刷新，卸载之后停止', async () => {
     vi.useFakeTimers()
     vi.spyOn(api, 'listReportRenders').mockResolvedValue({
@@ -224,6 +239,7 @@ describe('报告页面', () => {
     await vi.advanceTimersByTimeAsync(2000)
     expect(api.listReportRenders).toHaveBeenCalledTimes(2)
   })
+  /** 验证定时规则页面如实展示总开关关闭状态。 */
   it('定时规则显示真实的关闭状态', async () => {
     vi.spyOn(api, 'listReportSchedules').mockResolvedValue({
       items: [],
@@ -247,6 +263,7 @@ describe('报告页面', () => {
     expect(wrapper.text()).not.toContain('新建规则')
     wrapper.unmount()
   })
+  /** 验证生成记录分页器使用游标分页并支持返回上一页与切换页大小。 */
   it('生成记录使用游标分页器，并能返回上一页', async () => {
     vi.spyOn(api, 'listReportRenders').mockResolvedValue({
       items: [job('succeeded')],
@@ -294,6 +311,7 @@ describe('报告页面', () => {
   })
 })
 
+/** 验证定时规则支持创建、停用与确认删除。 */
 it('定时规则能创建、停用和删除', async () => {
   signIn(['report:view', 'report:schedule'])
   const rule: ReportSchedule = {
@@ -338,6 +356,10 @@ it('定时规则能创建、停用和删除', async () => {
   })
   const wrapper = mount(Schedules, { global: { stubs: { teleport: true } } })
   await flushPromises()
+  /**
+   * 点击定时规则页中指定文案的按钮。
+   * @param label 按钮显示文案。
+   */
   async function click(label: string): Promise<void> {
     await wrapper
       .findAllComponents(DtButton)
@@ -375,7 +397,9 @@ it('定时规则能创建、停用和删除', async () => {
   wrapper.unmount()
 })
 
+/** 定时规则创建提交测试集。 */
 describe('定时规则创建提交', () => {
+  /** 打开新建定时规则弹窗并预填名称与模板。 */
   async function openCreate() {
     signIn(['report:view', 'report:schedule'])
     vi.spyOn(api, 'listReportSchedules').mockResolvedValue({
@@ -401,6 +425,7 @@ describe('定时规则创建提交', () => {
       ?.vm.$emit('update:modelValue', '月报')
     modal.findComponent(DtSelect).vm.$emit('update:modelValue', 'r1')
     await flushPromises()
+    /** 查找新建弹窗中的提交按钮。 */
     const submit = () => {
       const button = modal
         .findAllComponents(DtButton)
@@ -411,6 +436,7 @@ describe('定时规则创建提交', () => {
     return { wrapper, modal, submit }
   }
 
+  /** 验证提交请求未完成时防重复提交并在完成后关闭刷新。 */
   it('请求未完成时只提交一次，按钮显示忙碌；成功关闭并刷新', async () => {
     let finish: (() => void) | undefined
     const request = vi.spyOn(api, 'createReportSchedule').mockImplementation(
@@ -454,6 +480,7 @@ describe('定时规则创建提交', () => {
     }
   })
 
+  /** 验证提交失败在弹窗内提示并支持重试及重开清错。 */
   it('失败信息在弹窗内可见并可重试，关闭再打开清除旧错误', async () => {
     const request = vi
       .spyOn(api, 'createReportSchedule')
@@ -481,6 +508,7 @@ describe('定时规则创建提交', () => {
   })
 })
 
+/** 验证模板删除确认、创建失败恢复以及导入弹窗跳转。 */
 it('模板删除经过确认，创建失败和模态关闭可恢复', async () => {
   signIn(['report:view', 'report:manage'])
   vi.spyOn(api, 'listReports').mockResolvedValue({
@@ -500,6 +528,10 @@ it('模板删除经过确认，创建失败和模态关闭可恢复', async () =
   )
   const wrapper = mount(Templates, { global: { stubs: { teleport: true } } })
   await flushPromises()
+  /**
+   * 点击模板页中指定文案的按钮。
+   * @param label 按钮显示文案。
+   */
   async function click(label: string): Promise<void> {
     await wrapper
       .findAllComponents(DtButton)
@@ -533,6 +565,7 @@ it('模板删除经过确认，创建失败和模态关闭可恢复', async () =
   wrapper.unmount()
 })
 
+/** 验证生成记录展示警告提示并将下载文件传递给下载器。 */
 it('生成记录显示警告并把真实文件交给下载器', async () => {
   signIn(['report:view', 'report:render'])
   const blob = new Blob(['document'])
@@ -550,7 +583,6 @@ it('生成记录显示警告并把真实文件交给下载器', async () => {
     .find((button) => button.text() === '下载 Word')
     ?.trigger('click')
   await flushPromises()
-  // 文件名用模板名与报告期，几份下下来分得清
   expect(downloads.downloadBytes).toHaveBeenCalledWith(
     blob,
     '能耗月报-2026-08.docx',
@@ -570,7 +602,6 @@ it('生成记录显示警告并把真实文件交给下载器', async () => {
     .find((button) => button.text() === '下载 Word')
     ?.trigger('click')
   await flushPromises()
-  // ⚠ 一个产物下不下来只是一条提示：整张列表不许被换成「加载失败」
   expect(
     useToast().toasts.value.some((item) => item.message.includes('产物不可用')),
   ).toBe(true)
@@ -588,6 +619,7 @@ it('生成记录显示警告并把真实文件交给下载器', async () => {
   wrapper.unmount()
 })
 
+/** 验证取消报告下载会中止请求且忽略迟到响应。 */
 it('取消报告下载会中止连接，迟到的原件不会被保存', async () => {
   signIn(['report:view', 'report:render'])
   vi.spyOn(api, 'listReportRenders').mockResolvedValue({
@@ -595,6 +627,7 @@ it('取消报告下载会中止连接，迟到的原件不会被保存', async (
     next: null,
     has_more: false,
   })
+  /** 延迟完成的下载响应句柄。 */
   let finish: (value: Blob) => void = () => undefined
   const request = vi.spyOn(api, 'downloadReport').mockImplementation(
     () =>
@@ -607,6 +640,10 @@ it('取消报告下载会中止连接，迟到的原件不会被保存', async (
     .mockImplementation(() => undefined)
   const wrapper = mount(Renders, { global: { stubs: { teleport: true } } })
   await flushPromises()
+  /**
+   * 点击生成记录页中指定文案的按钮。
+   * @param label 按钮显示文案。
+   */
   const click = async (label: string) => {
     const button = wrapper
       .findAllComponents(DtButton)
@@ -624,6 +661,7 @@ it('取消报告下载会中止连接，迟到的原件不会被保存', async (
   wrapper.unmount()
 })
 
+/** 定时规则列表呈现测试集。 */
 describe('定时规则列表的呈现', () => {
   const rule: ReportSchedule = {
     id: 's1',
@@ -638,6 +676,10 @@ describe('定时规则列表的呈现', () => {
     updated_at: stamp,
   }
 
+  /**
+   * 配置定时规则列表接口返回数据。
+   * @param items 模拟的定时规则数组。
+   */
   function mockList(items: ReportSchedule[] = [rule]): void {
     signIn(['report:view', 'report:schedule'])
     vi.spyOn(api, 'listReportSchedules').mockResolvedValue({
@@ -648,6 +690,7 @@ describe('定时规则列表的呈现', () => {
     })
   }
 
+  /** 验证规则列表展示中文周期与对应模板名称。 */
   it('⚠ 每条规则说出生成哪个模板，周期写中文不露英文代码', async () => {
     mockList()
     vi.spyOn(api, 'reportRuntime').mockResolvedValue({
@@ -662,6 +705,7 @@ describe('定时规则列表的呈现', () => {
     wrapper.unmount()
   })
 
+  /** 验证运行开关请求失败时模板下拉选项仍正常可用。 */
   it('⚠ 运行开关取不到时模板目录照样可用', async () => {
     mockList([])
     vi.spyOn(api, 'reportRuntime').mockRejectedValue(new Error('boom'))
@@ -680,6 +724,7 @@ describe('定时规则列表的呈现', () => {
     wrapper.unmount()
   })
 
+  /** 验证创建完成后再次打开新建弹窗表单已清空重置。 */
   it('建完一条再点「新建规则」是一张空白表单', async () => {
     mockList()
     vi.spyOn(api, 'reportRuntime').mockResolvedValue({
@@ -689,6 +734,10 @@ describe('定时规则列表的呈现', () => {
     vi.spyOn(api, 'createReportSchedule').mockResolvedValue(rule)
     const wrapper = mount(Schedules, { global: { stubs: { teleport: true } } })
     await flushPromises()
+    /**
+     * 点击定时规则页中指定文案的按钮。
+     * @param label 按钮显示文案。
+     */
     const click = async (label: string) => {
       await wrapper
         .findAllComponents(DtButton)
@@ -696,6 +745,10 @@ describe('定时规则列表的呈现', () => {
         ?.trigger('click')
       await flushPromises()
     }
+    /**
+     * 按标签查找定时规则页中的输入框。
+     * @param label 输入框标签文案。
+     */
     const input = (label: string) =>
       wrapper
         .findAllComponents(DtInput)
@@ -721,6 +774,7 @@ describe('定时规则列表的呈现', () => {
   })
 })
 
+/** 验证模板编码格式不合法时就地报错且不发起创建请求。 */
 it('⚠ 模板编码不合规时就地说在那一格，不发请求', async () => {
   signIn(['report:view', 'report:manage'])
   vi.spyOn(api, 'listReports').mockResolvedValue({
@@ -737,6 +791,10 @@ it('⚠ 模板编码不合规时就地说在那一格，不发请求', async () 
     .find((button) => button.text() === '新建模板')
     ?.trigger('click')
   await flushPromises()
+  /**
+   * 按标签查找模板页中的输入框。
+   * @param label 输入框标签文案。
+   */
   const input = (label: string) =>
     wrapper
       .findAllComponents(DtInput)
@@ -754,6 +812,7 @@ it('⚠ 模板编码不合规时就地说在那一格，不发请求', async () 
   wrapper.unmount()
 })
 
+/** 验证无提示且无错误的生成记录不渲染零条提示按钮。 */
 it('没有提示也没有错误的记录不摆一颗「0 条提示」按钮', async () => {
   signIn(['report:view', 'report:render'])
   vi.spyOn(api, 'listReportRenders').mockResolvedValue({
@@ -772,6 +831,7 @@ it('没有提示也没有错误的记录不摆一颗「0 条提示」按钮', as
   wrapper.unmount()
 })
 
+/** 验证指定任务查询参数时持续跟踪详情直至显示终态失败原因。 */
 it('只读取刚提交的任务，跟踪直到显示该任务的失败原因', async () => {
   vi.useFakeTimers()
   Object.assign(useRoute().query, { render: 'j2' })
@@ -806,6 +866,7 @@ it('只读取刚提交的任务，跟踪直到显示该任务的失败原因', a
   }
 })
 
+/** 验证按路由查询参数中的模板标识筛选生成记录。 */
 it('按定时规则给出的模板筛选生成记录', async () => {
   Object.assign(useRoute().query, { template: 'r1' })
   const renders = vi.spyOn(api, 'listReportRenders').mockResolvedValue({
@@ -828,6 +889,7 @@ it('按定时规则给出的模板筛选生成记录', async () => {
   }
 })
 
+/** 验证定时规则中已生成报告期链接携带模板筛选参数。 */
 it('定时规则的已生成报告期链接包含对应模板筛选', async () => {
   const rule: ReportSchedule = {
     id: 's2',
@@ -866,8 +928,10 @@ it('定时规则的已生成报告期链接包含对应模板筛选', async () =
   }
 })
 
+/** 验证切换查看任务后丢弃旧任务的晚到详情响应。 */
 it('切换任务时丢弃旧详情回执', async () => {
   Object.assign(useRoute().query, { render: 'j1' })
+  /** 延迟完成的任务详情响应句柄。 */
   let respond: (row: ReportRender) => void = () => {
     throw new Error('任务请求未发出')
   }
@@ -892,6 +956,7 @@ it('切换任务时丢弃旧详情回执', async () => {
   }
 })
 
+/** 验证没有可用模板时引导先创建模板而不展示新建规则入口。 */
 it('没有模板时先创建模板，规则弹窗不可进入', async () => {
   signIn(['report:view', 'report:manage', 'report:schedule'])
   vi.mocked(api.listReportChoices).mockResolvedValue([])
@@ -913,6 +978,7 @@ it('没有模板时先创建模板，规则弹窗不可进入', async () => {
   wrapper.unmount()
 })
 
+/** 验证在定时规则弹窗内补建模板后自动选中并保留原规则草稿。 */
 it('定时规则里补建模板后自动选中并保留规则草稿', async () => {
   signIn(['report:view', 'report:schedule', 'report:manage'])
   vi.spyOn(api, 'listReportSchedules').mockResolvedValue({
@@ -932,6 +998,10 @@ it('定时规则里补建模板后自动选中并保留规则草稿', async () =
   })
   const wrapper = mount(Schedules, { global: { stubs: { teleport: true } } })
   await flushPromises()
+  /**
+   * 点击定时规则页中指定文案的按钮。
+   * @param label 按钮显示文案。
+   */
   async function click(label: string) {
     const btn = wrapper
       .findAllComponents(DtButton)
@@ -940,6 +1010,11 @@ it('定时规则里补建模板后自动选中并保留规则草稿', async () =
     await btn.trigger('click')
     await flushPromises()
   }
+  /**
+   * 按标签填写输入框的值。
+   * @param label 输入框标签文案。
+   * @param value 待填写的文本值。
+   */
   function fill(label: string, value: string) {
     wrapper
       .findAllComponents(DtInput)
@@ -967,6 +1042,7 @@ it('定时规则里补建模板后自动选中并保留规则草稿', async () =
   wrapper.unmount()
 })
 
+/** 验证生成记录支持在线预览 Word、失败提示及关闭释放状态。 */
 it('生成记录支持在线预览 Word 并在失败时弹窗提示、关闭时释放状态', async () => {
   signIn(['report:view', 'report:render'])
   vi.spyOn(api, 'listReportRenders').mockResolvedValue({

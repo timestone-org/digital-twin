@@ -37,12 +37,14 @@ const emit = defineEmits<{
 }>()
 
 const effect = computed(() => props.modelValue)
-const MODE_LABELS = { point: '点位控制', always: '始终触发' } as const
+const MODE_LABELS = { point: '点位控制', always: '始终触发' } as const // 触发方式文案映射
+// 显示方式文案映射
 const PATTERN_LABELS = {
   steady: '持续高亮',
   pulse: '柔和呼吸',
   blink: '明显闪烁',
 } as const
+// 比较运算符文案映射
 const OPERATOR_LABELS = {
   eq: '等于',
   neq: '不等于',
@@ -63,25 +65,35 @@ const operators = ANIMATION_OPERATORS.map((value) => ({
   value,
   label: OPERATOR_LABELS[value],
 }))
+// 常用语义色板
 const SWATCHES = [
   '--state-success',
   '--state-warning',
   '--state-danger',
   '--accent-primary',
 ] as const
-const BLEND_RANGE = { min: 0, max: 1, step: 0.05 }
-const GLOW_RANGE = { min: 0, max: 3, step: 0.1 }
+const BLEND_RANGE = { min: 0, max: 1, step: 0.05 } // 变色浓度范围
+const GLOW_RANGE = { min: 0, max: 3, step: 0.1 } // 高亮强度范围
+// 变化周期输入范围（秒）
 const PERIOD_RANGE = {
   min: MIN_PART_EFFECT_PERIOD_MS / 1000,
   max: MAX_PART_EFFECT_PERIOD_MS / 1000,
   step: 0.1,
 }
 
+/**
+ * 更新部件状态效果配置的局部字段。
+ * @param patch 需要合并的效果配置字段
+ */
 function write(patch: Partial<TwinPartEffect>): void {
   if (effect.value === null) return
   emit('update:modelValue', { ...effect.value, ...patch })
 }
 
+/**
+ * 开关部件状态效果，首次启用时初始化默认配置。
+ * @param enabled 是否启用效果
+ */
 function toggle(enabled: boolean): void {
   if (effect.value === null) {
     if (enabled) emit('update:modelValue', { ...DEFAULT_PART_EFFECT })
@@ -90,21 +102,37 @@ function toggle(enabled: boolean): void {
   write({ enabled })
 }
 
+/**
+ * 切换效果触发方式。
+ * @param next 选中的触发方式标识
+ */
 function writeMode(next: string): void {
   const mode = TWIN_PART_EFFECT_MODES.find((item) => item === next)
   if (mode !== undefined) write({ mode })
 }
 
+/**
+ * 切换效果显示方式。
+ * @param next 选中的显示方式标识
+ */
 function writePattern(next: string): void {
   const pattern = TWIN_PART_EFFECT_PATTERNS.find((item) => item === next)
   if (pattern !== undefined) write({ pattern })
 }
 
+/**
+ * 切换点位触发条件运算符。
+ * @param next 选中的比较运算符标识
+ */
 function writeOperator(next: string): void {
   const operator = ANIMATION_OPERATORS.find((item) => item === next)
   if (operator !== undefined) write({ operator })
 }
 
+/**
+ * 以秒为单位更新效果变化周期。
+ * @param seconds 变化周期（秒）
+ */
 function writePeriod(seconds: number | undefined): void {
   const periodMs = Math.round(
     (seconds ?? DEFAULT_PART_EFFECT.periodMs / 1000) * 1000,
@@ -117,6 +145,10 @@ function writePeriod(seconds: number | undefined): void {
   })
 }
 
+/**
+ * 将指定预设效果应用到当前配置。
+ * @param id 预设效果标识
+ */
 function applyPreset(id: string): void {
   if (effect.value === null) return
   emit('update:modelValue', applyPartEffectPreset(effect.value, id))

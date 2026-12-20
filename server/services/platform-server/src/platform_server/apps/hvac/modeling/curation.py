@@ -1,10 +1,4 @@
-"""训练前的正常工况时长筛选与达标标签一致性甄别。
-
-⚠ 口径前提是 `compliance_frames = 1`（`ExtractionRules` 的现网唯一取值）：起始
-帧一达标事件就当场收尾，所以「起始时刻已达标」与「时长 0」必须同真同假。一条
-事件上两者对不上，说明它的标签是按**另一套达标范围或另一份机组清单**算出来的
-——留着它就是让模型去学一份现在已经不成立的物理。
-"""
+"""训练前正常工况时长筛选与达标标签一致性校验。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -15,17 +9,15 @@ from platform_server.apps.hvac.modeling.features import (
 )
 from platform_server.apps.hvac.rooms import RoomUnit
 
-MAX_NORMAL_DURATION_MINUTES = 60
+MAX_NORMAL_DURATION_MINUTES = 60  # 正常工况时长上限（分钟）
 
 
 @dataclass(frozen=True)
 class Curated:
-    """保留样本、标签不一致与超出正常时长的计数。"""
+    """筛选后的保留样本及各类异常样本计数。"""
 
     kept: tuple[EpisodeSample, ...]
-    # 开机即达标却记着非零时长——已剔除
     contradictory_count: int
-    # 开机不达标却记着时长 0——只数不剔，理由见 `curate`
     unexplained_zero_count: int
     overlong_episode_count: int
 
@@ -36,11 +28,8 @@ def is_instantly_compliant(
     *,
     timezone: str,
 ) -> bool:
-    """开机那一刻整个房间是不是已经达标（每台各自落在它自己的范围内）。
+    """判定开机起始时刻房间是否已达标。
 
-    ⚠ 与混合模型的 `known_compliance` 共用 `instant_compliance` 这一份判定：
-    两边各写一份的话，甄别剔掉的与模型以为已知达标的会悄悄对不上。机组清单
-    为空、起始帧上少一台读数都给 None，这里一律当作不达标——只少判，不多判。
     Args: sample, units, timezone。
     """
     found = instant_compliance(
@@ -55,13 +44,9 @@ def curate(
     units: Sequence[RoomUnit],
     timezone: str,
 ) -> Curated:
-    """筛选正常工况时长，再甄别达标标签。
+    """按正常工况时长上限筛选样本并统计达标标签不一致情况。
 
-    ⚠ 反方向（开机不达标却记着时长 0）同样是标签过期的证据，但**只数不剔**：
-    达标范围一被收窄它就覆盖整批零样本，剔掉等于把数据集删掉大半——那是
-    「批次该重抽」的信号，不该由训练悄悄替人做决定。两个方向都要数：放宽范围
-    只造得出前者、收窄只造得出后者，只盯一个方向就有一半的过期看不见。
-    Args: samples, units。
+    Args: samples, units, timezone。
     """
     kept: list[EpisodeSample] = []
     contradictory = 0

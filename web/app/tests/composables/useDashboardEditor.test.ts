@@ -1,7 +1,4 @@
-/**
- * @fileoverview 契约：草稿状态按引用判脏、改动记进撤销栈、换选中项关掉合并窗口，
- * 换基线时历史与脏标记一起归零。
- */
+/** @fileoverview 验证大屏编辑器草稿的脏态判定、保存回执合并、节点排版与多选状态收敛行为。 */
 import { describe, expect, it } from 'vitest'
 import type {
   BindingPayload,
@@ -12,6 +9,7 @@ import type {
 import { useDashboardEditor } from '@/composables/useDashboardEditor'
 import { setConfigValue, setVisible } from '@/features/dashboard/editorDoc'
 
+// 演示模块清单桩对象
 const MANIFEST: ModuleManifest = {
   type: 'demo',
   displayName: '演示',
@@ -22,6 +20,11 @@ const MANIFEST: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+/**
+ * 构造测试大屏节点。
+ * @param id 节点标识
+ * @param over 需要覆盖的节点字段
+ */
 function node(
   id: string,
   over: Partial<DashboardNodePayload> = {},
@@ -46,12 +49,21 @@ function node(
   }
 }
 
+/**
+ * 创建并初始化包含指定节点的编辑器实例。
+ * @param nodes 初始节点列表
+ */
 function editorWith(nodes: DashboardNodePayload[]) {
   const editor = useDashboardEditor(() => MANIFEST)
   editor.reset(nodes)
   return editor
 }
 
+/**
+ * 构造测试点位绑定。
+ * @param id 绑定标识
+ * @param code 点位编码
+ */
 function pointBinding(id: string, code: string): BindingPayload {
   return {
     id,
@@ -68,13 +80,16 @@ function pointBinding(id: string, code: string): BindingPayload {
   }
 }
 
+/** 验证编辑器基线重置与脏态判定。 */
 describe('基线与脏标记', () => {
+  /** 验证重置基线后初始状态为未修改。 */
   it('刚换过基线时不脏', () => {
     const editor = editorWith([node('a')])
 
     expect(editor.isDirty.value).toBe(false)
   })
 
+  /** 验证真实修改置脏并在重置基线后归零。 */
   it('一次真改动就置脏，换回基线后归零', () => {
     const editor = editorWith([node('a')])
 
@@ -85,6 +100,7 @@ describe('基线与脏标记', () => {
     expect(editor.isDirty.value).toBe(false)
   })
 
+  /** 验证无变更的应用操作不置脏也不记录历史。 */
   it('没改动的一次 apply 不置脏也不记历史', () => {
     const editor = editorWith([node('a')])
 
@@ -95,7 +111,9 @@ describe('基线与脏标记', () => {
   })
 })
 
+/** 验证保存回执对失效绑定的合并与历史处理。 */
 describe('保存回执确认解除失效绑定', () => {
+  /** 验证回执解除失效绑定后保留并发编辑且撤销重做不恢复旧绑定。 */
   it('保留保存期间的编辑，撤销与重做都不会恢复已解除的绑定', () => {
     const stale = pointBinding('obsolete', 'removed')
     const healthy = pointBinding('healthy', 'live')
@@ -135,6 +153,7 @@ describe('保存回执确认解除失效绑定', () => {
     expect(editor.nodes.value[0]?.bindings).toEqual([healthy])
   })
 
+  /** 验证保存期间同 ID 改接的新点位会被保留。 */
   it('保留保存期间用同一绑定 ID 改接的新点位', () => {
     const stale = pointBinding('same', 'removed')
     const replacement = pointBinding('same', 'new')
@@ -154,6 +173,7 @@ describe('保存回执确认解除失效绑定', () => {
     expect(editor.nodes.value[0]?.bindings).toEqual([replacement])
   })
 
+  /** 验证回执未解除绑定时保持原有草稿与历史引用不变。 */
   it('回执未解除绑定时保留现有编辑与撤销快照的引用', () => {
     const live = pointBinding('same', 'live')
     const editor = editorWith([node('a', { bindings: [live] })])
@@ -170,7 +190,9 @@ describe('保存回执确认解除失效绑定', () => {
   })
 })
 
+/** 验证单选状态同步与输入合并窗口控制。 */
 describe('选中', () => {
+  /** 验证选中节点会同步反映当前草稿状态。 */
   it('选中的节点跟着当前草稿走', () => {
     const editor = editorWith([node('a'), node('b', { zIndex: 1 })])
 
@@ -179,6 +201,7 @@ describe('选中', () => {
     expect(editor.selected.value?.id).toBe('b')
   })
 
+  /** 验证重置基线时移除不存在的选中节点。 */
   it('换基线后选中的节点没了就清掉选中', () => {
     const editor = editorWith([node('a')])
     editor.select('a')
@@ -188,6 +211,7 @@ describe('选中', () => {
     expect(editor.selectedId.value).toBeNull()
   })
 
+  /** 验证切换选中节点会断开历史输入合并窗口。 */
   it('换选中项会关掉合并窗口，两个节点的输入不会并成一笔', () => {
     const editor = editorWith([node('a'), node('b')])
 
@@ -207,7 +231,9 @@ describe('选中', () => {
   })
 })
 
+/** 验证节点排序与布局计算。 */
 describe('排版', () => {
+  /** 验证节点集合变化时重新计算排版结果。 */
   it('节点表一变，排版跟着重算', () => {
     const editor = editorWith([node('a')])
 
@@ -221,6 +247,7 @@ describe('排版', () => {
     ])
   })
 
+  /** 验证节点列表始终按固定顺序排序。 */
   it('节点表始终按 (parentId, zIndex, id) 定序', () => {
     const editor = editorWith([
       node('b', { zIndex: 2 }),
@@ -231,7 +258,9 @@ describe('排版', () => {
   })
 })
 
+/** 验证多选集合操作与状态收敛。 */
 describe('多选', () => {
+  /** 验证单选与切换选中行为及主选中项更新。 */
   it('单选清掉其余，toggle 累积且末位是主选中', () => {
     const editor = editorWith([node('a'), node('b'), node('c')])
 
@@ -247,6 +276,7 @@ describe('多选', () => {
     expect(editor.selectedIds.value).toEqual(['c'])
   })
 
+  /** 验证批量设置选中项会去重并过滤无效标识。 */
   it('setSelection 剔除不存在的 id 并去重', () => {
     const editor = editorWith([node('a'), node('b')])
 
@@ -259,6 +289,7 @@ describe('多选', () => {
     ])
   })
 
+  /** 验证删除节点后自动移除对应的选中状态。 */
   it('删掉节点后选中集自动收敛', () => {
     const editor = editorWith([node('a'), node('b')])
 
@@ -268,6 +299,7 @@ describe('多选', () => {
     expect(editor.selectedIds.value).toEqual(['a'])
   })
 
+  /** 验证撤销和重做后自动收敛无效选中项。 */
   it('撤销与重做之后选中集都按当前节点表收敛', () => {
     const editor = editorWith([node('a')])
 
@@ -286,6 +318,7 @@ describe('多选', () => {
     expect(editor.selectedIds.value).toEqual([])
   })
 
+  /** 验证重置基线后自动收敛无效选中项。 */
   it('换基线时不存在的选中被清掉', () => {
     const editor = editorWith([node('a'), node('b')])
 

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 右栏：选中那一项的字段表单。**不另写一份表单**——字段仍由
- * `formGroups` + `ConfigFieldControl` 泛型渲染，与属性面板同一条路。
- * ⚠ 选中部件时只摆它那一档的字段：并集里别档的键由 `when: { key: 'kind' }` 滤掉，
- * 这里白拿（MODULE_DATA_CARD_DESIGN §3.1）。
- */
+/** @fileoverview 自定义卡片编辑器的字段表单栏，用于展示并编辑当前选中部件或数据格的属性。 */
 import type { ConfigField } from '@dt/contracts'
 import { DtEmpty, DtHelpTip } from '@dt/ui'
 import { configDefaults } from '@dt/modules'
@@ -14,9 +9,9 @@ import { CONFIG_FORM_ROOT, formGroups } from '@/features/dashboard/configForm'
 import ConfigFormField from '@/features/dashboard/controls/ConfigFormField.vue'
 
 const props = defineProps<{
-  /** 选中那一行的字段声明；没选中给空表。 */
+  /** 当前选中项的字段声明列表，未选中时为空。 */
   schema: readonly ConfigField[]
-  /** 选中那一行的当前取值。 */
+  /** 当前选中项的字段取值。 */
   row: Record<string, unknown>
   title: string
   help: string

@@ -1,13 +1,11 @@
-/**
- * @fileoverview DtSelect 的展示：搜索、禁用项、展开方向、三档尺寸与四种状态。
- * 浮层 teleport 到 body（在弹窗里则挂进弹窗面板），所以 story 里给足了上下空间。
- */
+/** @fileoverview 下拉选择组件的展示：搜索、禁用项、展开方向、三档尺寸与多种状态。 */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
 import type { DtSelectOption } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtSelect } from '../src'
 
+// 采集协议选项
 const PROTOCOLS: DtSelectOption[] = [
   { value: 'opcua', label: 'OPC UA' },
   { value: 'modbus', label: 'Modbus TCP' },
@@ -15,6 +13,7 @@ const PROTOCOLS: DtSelectOption[] = [
   { value: 's7', label: 'S7（暂未开通）', disabled: true },
 ]
 
+// 采集通道选项列表
 const CHANNELS: DtSelectOption[] = Array.from({ length: 24 }, (_unused, i) => ({
   value: `ch-${String(i + 1).padStart(2, '0')}`,
   label: `采集通道 ${String(i + 1).padStart(2, '0')}`,
@@ -61,11 +60,13 @@ const meta = {
 } satisfies Meta<typeof DtSelect>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtSelect },
+    /** 初始化演练场选中值。 */
     setup() {
       const value = ref('opcua')
       return { args, value }
@@ -115,7 +116,7 @@ export const 状态: Story = {
   }),
 }
 
-/** 自定义占位与空态文案，都在 `display` 里。 */
+/** 自定义占位符与空态文案。 */
 export const 占位与空态: Story = {
   render: (args) => ({
     components: { DtSelect },
@@ -142,10 +143,11 @@ export const 占位与空态: Story = {
   }),
 }
 
-/** 搜索框：默认按选项数量自动决定（≥8 条给），也可以强制开或强制关。 */
+/** 搜索模式：自动启用、强制开启与强制关闭。 */
 export const 搜索: Story = {
   render: (args) => ({
     components: { DtSelect },
+    /** 初始化三种搜索模式的选中状态。 */
     setup() {
       const auto = ref('ch-01')
       const forced = ref('opcua')
@@ -199,10 +201,11 @@ export const 禁用选项: Story = {
   }),
 }
 
-/** 展开方向：首选 `top` 时向上展开；空间不足会在运行时自己翻到对侧。 */
+/** 展开方向：默认向下展开与向上展开。 */
 export const 展开方向: Story = {
   render: (args) => ({
     components: { DtSelect },
+    /** 初始化不同展开方向的选中状态。 */
     setup() {
       const down = ref('opcua')
       const up = ref('mqtt')
@@ -229,10 +232,11 @@ export const 展开方向: Story = {
   }),
 }
 
-/** 紧凑工具条：没有可见 label，用 `ariaLabel` 给触发器命名。 */
+/** 紧凑工具条中的无可见标签用法。 */
 export const 工具条里的紧凑用法: Story = {
   render: (args) => ({
     components: { DtSelect },
+    /** 初始化工具条示例的选中状态。 */
     setup() {
       const channel = ref('ch-03')
       const protocol = ref('modbus')

@@ -25,22 +25,26 @@ from integration.dataset_helpers import (
 from integration.test_dashboard_share_api import strip_identity
 
 pytestmark = pytest.mark.requires_postgres
-MOMENT = "2026-08-23T10:00:00.000Z"
-PUBLIC = "/api/v1/platform/public-dashboards"
+MOMENT = "2026-08-23T10:00:00.000Z"  # 测试记录时间戳
+PUBLIC = "/api/v1/platform/public-dashboards"  # 公开大屏接口前缀
 
 
 @dataclass(frozen=True)
 class PublicScreen:
+    """已发布公开大屏的标识与访问凭据。"""
+
     dashboard_id: str
     node_id: str
     token: str
 
     @property
     def url(self) -> str:
+        """返回公开大屏读取绑定台账最新值的地址。"""
         return f"{PUBLIC}/{self.token}/dataset-latest"
 
 
 async def screen(client: httpx.AsyncClient) -> PublicScreen:
+    """创建并发布包含孪生视图节点的公开大屏。Args: client。"""
     project_id = await make_project(client)
     dashboard = await make_dashboard(client, project_id=project_id)
     node = await make_node(
@@ -58,6 +62,7 @@ async def screen(client: httpx.AsyncClient) -> PublicScreen:
 async def bind(
     client: httpx.AsyncClient, public: PublicScreen, keys: list[str]
 ) -> None:
+    """为公开大屏节点绑定指定的台账列键。Args: client, public, keys。"""
     for index, key in enumerate(keys):
         response = await client.post(
             f"{NODES_URL}/{public.node_id}/bindings",
@@ -103,6 +108,7 @@ async def effective_table(app_client: httpx.AsyncClient) -> str:
 async def test_public_latest_contains_only_bound_effective_columns(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证公开接口仅返回已绑定列的最新生效值。Args: app_client。"""
     table_id = await effective_table(app_client)
     public = await screen(app_client)
     await bind(
@@ -140,6 +146,7 @@ async def test_public_latest_contains_only_bound_effective_columns(
 async def test_empty_dataset_has_an_explicit_empty_latest(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空台账绑定返回明确的空最新值项。Args: app_client。"""
     table = await create_table(app_client, code="public_empty")
     await create_column(app_client, table["id"], key="shown")
     public = await screen(app_client)
@@ -167,6 +174,7 @@ async def test_empty_dataset_has_an_explicit_empty_latest(
 async def test_revoked_or_rotated_public_ticket_cannot_read_latest(
     app_client: httpx.AsyncClient, action: str
 ) -> None:
+    """验证撤销或轮换后的公开票据无法读取最新值。Args: app_client, action。"""
     public = await screen(app_client)
     await bind(app_client, public, ["ds:public_energy:shown"])
     changed = await app_client.post(
@@ -184,6 +192,7 @@ async def test_revoked_or_rotated_public_ticket_cannot_read_latest(
 async def test_query_parameters_cannot_select_unbound_columns(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询参数无法越权读取未绑定的台账列。Args: app_client。"""
     public = await screen(app_client)
     created = await app_client.post(
         f"{NODES_URL}/{public.node_id}/bindings",
@@ -216,6 +225,10 @@ async def test_query_parameters_cannot_select_unbound_columns(
 async def test_aggregate_latest_preserves_staleness_deadline(
     app_client: httpx.AsyncClient, is_enabled: bool, expected: str
 ) -> None:
+    """验证聚合台账最新值正确保留陈旧截止时间。
+
+    Args: app_client, is_enabled, expected。
+    """
     table = await create_table(
         app_client,
         code="public_aggregate",
@@ -238,6 +251,7 @@ async def test_aggregate_latest_preserves_staleness_deadline(
 async def test_missing_table_and_column_have_safe_per_item_errors(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证缺失表或列时返回脱敏的逐项错误且不影响他项。Args: app_client。"""
     table = await create_table(app_client, code="public_present")
     await create_column(app_client, table["id"], key="shown")
     await create_record(app_client, table["id"], ts=MOMENT, values={"shown": 2})
@@ -277,6 +291,7 @@ async def test_missing_table_and_column_have_safe_per_item_errors(
 async def test_one_failed_table_does_not_abort_other_latest_reads(
     app_context: AppContext,
 ) -> None:
+    """验证单个台账查询失败不会中断其他绑定项读取。Args: app_context。"""
     client = app_context.client
     for code in ("a_failed", "b_healthy"):
         table = await create_table(client, code=code)
@@ -289,6 +304,7 @@ async def test_one_failed_table_does_not_abort_other_latest_reads(
     remaining = 1
 
     def cancel(*arguments: object) -> tuple[str, object]:
+        """拦截首次台账记录查询以模拟单表读取异常。Args: arguments。"""
         nonlocal remaining
         statement, parameters = arguments[2:4]
         assert isinstance(statement, str)

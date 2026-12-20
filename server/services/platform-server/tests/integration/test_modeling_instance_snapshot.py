@@ -16,6 +16,10 @@ from platform_server.apps.modeling.models import ModelingRun
 async def _capture_run(
     client: httpx.AsyncClient, session: AsyncSession, instance_id: str
 ) -> ModelingRun:
+    """发起一次实例训练运行并标记为已取消。
+
+    Args: client, session, instance_id。
+    """
     response = await client.post(
         f"{INSTANCES}/{instance_id}:train", json={"trigger": "api"}
     )
@@ -30,6 +34,10 @@ async def _capture_run(
 async def test_historical_configuration_can_be_applied_as_a_new_revision(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证历史训练配置可作为新修订应用且不改变既有运行记录。
+
+    Args: app_client, db_session。
+    """
     instance = await make_instance(app_client)
     url = f"{INSTANCES}/{instance['id']}/configuration"
     original = data_of(await app_client.get(url))["configuration"]
@@ -68,6 +76,10 @@ async def test_historical_configuration_can_be_applied_as_a_new_revision(
 async def test_historical_configuration_requires_a_run_of_this_instance(
     app_client: httpx.AsyncClient, db_session: AsyncSession, kind: str
 ) -> None:
+    """验证仅允许读取归属于当前实例的历史运行配置。
+
+    Args: app_client, db_session, kind。
+    """
     instance = await make_instance(app_client)
     run_id = uuid.UUID("00000000-0000-4000-8000-000000000123")
     if kind == "foreign":
@@ -93,6 +105,10 @@ async def test_historical_configuration_requires_a_run_of_this_instance(
 async def test_incompatible_historical_configuration_is_rejected(
     app_client: httpx.AsyncClient, db_session: AsyncSession, change: str
 ) -> None:
+    """验证结构不兼容的历史运行配置被拒绝读取。
+
+    Args: app_client, db_session, change。
+    """
     instance = await make_instance(app_client)
     run = await _capture_run(app_client, db_session, instance["id"])
     graph = copy.deepcopy(run.graph_snapshot)
@@ -116,6 +132,10 @@ async def test_historical_configuration_requires_view_permission(
     db_session: AsyncSession,
     sign: SignHeaders,
 ) -> None:
+    """验证读取历史训练配置要求具备查看权限。
+
+    Args: app_client, db_session, sign。
+    """
     instance = await make_instance(app_client)
     run = await _capture_run(app_client, db_session, instance["id"])
     response = await app_client.get(

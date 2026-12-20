@@ -1,16 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 「试一条路径」：一个触发按钮加它的弹窗，在弹窗里预演闸 1 的判定。
- *
- * ⚠ 结果是**预演**：真正的判定在 auth-server。它存在的理由是排序错了就是
- * 直接 403，而排序错误只看表是看不出来的——必须能试。
- *
- * ⚠ 判定要对着**全量启用规则**做：页面表格只有一页且带搜索筛选，
- * 拿它预演会把别页的赢家漏掉。故每次打开都自己翻页拉全。
- *
- * 根节点就是那颗按钮、不带任何布局容器：它挂在页面顶栏的操作区里，
- * 由那一行决定间距与对齐。
- */
+/** @fileoverview 路由规则匹配预演入口按钮与弹窗，按全量启用规则模拟路径与方法的访问判定。 */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { DtSelectOption, RouteRule } from '@dt/contracts'
 import { HTTP_METHODS } from '@dt/contracts'
@@ -22,8 +11,7 @@ import { useRacedFetch } from '@/composables/useRacedFetch'
 import { useAuthStore } from '@/stores/auth'
 import { decide } from '../scripts/matcher'
 
-/** 后端分页上限。 */
-const PAGE_SIZE = 200
+const PAGE_SIZE = 200 // 单次分页拉取上限
 
 const auth = useAuthStore()
 
@@ -33,7 +21,7 @@ const loading = ref(false)
 const loadError = ref<string | null>(null)
 const raced = useRacedFetch()
 
-/** 翻页拉全所有启用规则。 */
+/** 获取全部已启用的路由规则。 */
 async function fetchAllEnabled(): Promise<RouteRule[]> {
   const collected: RouteRule[] = []
   for (let page = 1; ; page += 1) {
@@ -49,6 +37,7 @@ async function fetchAllEnabled(): Promise<RouteRule[]> {
   }
 }
 
+/** 打开匹配测试弹窗并加载最新启用规则。 */
 function openDialog(): void {
   open.value = true
   loading.value = true
@@ -68,18 +57,16 @@ function openDialog(): void {
 
 onBeforeUnmount(raced.cancel)
 
-/**
- * 关窗不重置：用法是「试一条 → 回表里改规则 → 再试同一条」，
- * 重置会让人每次都把同一条路径重打一遍，而它正是要反复对照的那个输入。
- */
 const method = ref('GET')
 const path = ref('/api/v1/auth/users')
 
+// 可选 HTTP 方法列表
 const METHOD_OPTIONS: readonly DtSelectOption[] = HTTP_METHODS.map((name) => ({
   value: name,
   label: name,
 }))
 
+// 匹配结果展示文案与语义映射
 const OUTCOME_TEXT = {
   granted: { label: '放行', intent: 'success' },
   insufficient: { label: '权限不足 → 403', intent: 'danger' },
@@ -110,9 +97,7 @@ const outcome = computed(() => OUTCOME_TEXT[result.value.outcome])
     description="根据请求方法和路径模拟匹配过程，检查规则优先级和当前账号的访问权限。"
   >
     <div class="flex flex-col gap-4">
-      <!-- ⚠ 顶对齐而非 items-end：只有「路径」带 hint，按底边对齐会把它整列顶高一行 -->
       <div class="flex flex-wrap items-start gap-3">
-        <!-- ⚠ 关掉搜索框：它随浮层 teleport 到弹窗面板之外，焦点一进去就跳出了 DtModal 的焦点陷阱 -->
         <DtSelect
           v-model="method"
           class="w-32"

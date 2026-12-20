@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 小视口的主导航抽屉，复用侧栏内容与对话框焦点管理。 */
+/** @fileoverview 紧凑视口主导航抽屉，提供导航菜单入口与弹层管理。 */
 import { onDeactivated, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { DtButton, DtIconButton, DtModal } from '@dt/ui'
@@ -8,6 +8,7 @@ import AppNavRail from './AppNavRail.vue'
 const isOpen = ref(false)
 const route = useRoute()
 
+/** 关闭主导航抽屉。 */
 function close(): void {
   isOpen.value = false
 }
@@ -15,6 +16,10 @@ function close(): void {
 watch(() => route.path, close)
 onDeactivated(close)
 
+/**
+ * 点击导航链接后关闭抽屉。
+ * @param event 点击事件
+ */
 function onNavigate(event: MouseEvent): void {
   if (event.target instanceof Element && event.target.closest('a[href]')) {
     close()

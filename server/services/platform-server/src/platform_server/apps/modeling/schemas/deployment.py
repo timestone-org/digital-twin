@@ -1,9 +1,6 @@
 """对外服务面的入参与出参：部署、API 密钥、调用量、预测。
 
-⚠ 出参里**没有**明文密钥这一格，除了创建密钥那一次的回执
-（docs/MODELING_PLATFORM_DESIGN.md D13）。
-⚠ 预测的出参**只有预测值与告警**：不回列统计、不回训练区间的具体数值、不回
-任何台账编码（D15 的防线 ⑩）。
+除创建密钥的当次回执外，其他出参不包含明文密钥；预测出参仅返回预测值与告警。
 """
 
 import uuid
@@ -30,7 +27,7 @@ from platform_server.apps.modeling.schemas.common import (
     Utc,
 )
 
-# 对外标识：URL 段。⚠ 与库上的 CHECK 同一份口径
+# 对外服务部署编码字段类型
 ModelDeploymentCode = Annotated[
     str,
     StringConstraints(
@@ -41,8 +38,7 @@ ModelDeploymentCode = Annotated[
     ),
 ]
 
-# 一次请求里的一行。键是入口列的 key，值按入口声明接受数值、布尔、文本或空；
-# `__ts__` 是保留键，带时间特征的模型靠它算出「小时」这类列
+# 对外模型单行输入载荷
 OpenModelRow = dict[str, StrictBool | StrictFloat | StrictInt | str | None]
 
 
@@ -58,7 +54,7 @@ class ModelDeploymentCreateIn(InputModel):
 
 
 class ModelDeploymentUpdateIn(InputModel):
-    """改一个对外服务。`code` 建后不可改——第三方的代码里写着它。"""
+    """更新对外服务配置，服务编码不可修改。"""
 
     name: Label | None = None
     description: Note | None = None
@@ -78,7 +74,6 @@ class ModelDeploymentOut(OutputModel):
     id: uuid.UUID
     code: str
     model_version_id: uuid.UUID
-    #: 钉的那个版本的名字与版本号，免得界面再查一次
     model_name: str
     model_version: int
     task: ModelTask = Field(description="部署固定模型版本的任务类型")
@@ -89,8 +84,6 @@ class ModelDeploymentOut(OutputModel):
     name: str
     description: str | None
     is_enabled: bool
-    #: 钉的版本能不能上线。⚠ 与 `is_enabled` 分两格：一个是人关的，
-    #: 一个是模型本身不可服务，两者要给用户看不同的话
     is_servable: bool
     unservable_reason: str | None
     max_rows_per_call: int
@@ -106,12 +99,11 @@ class ModelApiKeyCreateIn(InputModel):
     """铸一把新钥匙。"""
 
     name: Label
-    #: 有效期。不给就是长期有效
     expires_at: Utc | None = None
 
 
 class ModelApiKeyOut(OutputModel):
-    """一把钥匙。⚠ 没有明文这一格。"""
+    """对外服务的密钥信息，不包含明文密钥。"""
 
     id: uuid.UUID
     deployment_id: uuid.UUID
@@ -125,9 +117,8 @@ class ModelApiKeyOut(OutputModel):
 
 
 class ModelApiKeyMintedOut(ModelApiKeyOut):
-    """刚铸出来那一把，**只有这一次**带明文。"""
+    """新创建的密钥回执，仅本次包含明文密钥。"""
 
-    #: ⚠ 明文只在这个回执里出现一次，之后任何接口都取不回来。界面上要说清楚
     plaintext: str
 
 
@@ -146,7 +137,7 @@ class OpenModelPredictIn(InputModel):
 
 
 class OpenModelWarningOut(OutputModel):
-    """一条告警。有告警不等于算不出来——外推照样给数，只是标注出来。"""
+    """预测过程中的单条输入告警信息。"""
 
     row: int = Field(
         description="请求 rows 的下标，从 0 开始。错误正文以 1 作为首行编号。"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 八类规则模型的结构化返回字段说明。 */
+// 八类规则模型的结果字段说明
 const RESULTS = [
   {
     kind: 'hvac_compliance',

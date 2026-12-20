@@ -1,10 +1,4 @@
-"""闸 1 对 `/api/v1/platform/modeling-*` 的规则。
-
-阶梯自下而上：981 写兜底 → 983 读 → 985 发起 / 取消运行 → 987 发布与绑定
-→ 989 版本 / 绑定 / 服务的读面 → 991 下载全量结果（要两个码）。
-⚠ 每一级都必须压过它下面那一级，而整摞又都要压过 900 那几条按方法兜底的规则
-——`{_PLATFORM}/*` 的 `*` **跨斜杠**，不压过去就成了拿别的码来删流水线。
-"""
+"""定义平台建模、工作流与开放模型接口的路由鉴权规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     DATASET_MANAGE,
@@ -16,9 +10,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_PLATFORM = "/api/v1/platform"
+_PLATFORM = "/api/v1/platform"  # 平台服务路由前缀
 
-MODELING_RULES: tuple[RouteRuleSpec, ...] = (
+MODELING_RULES: tuple[RouteRuleSpec, ...] = (  # 建模与工作流路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/modeling-pipelines/*/schedule",
         "PUT",
@@ -179,8 +173,7 @@ MODELING_RULES: tuple[RouteRuleSpec, ...] = (
     ),
 )
 
-# 模型调用与建模读取共用账号权限
-OPEN_MODEL_RULES: tuple[RouteRuleSpec, ...] = (
+OPEN_MODEL_RULES: tuple[RouteRuleSpec, ...] = (  # 开放模型接口路由规则
     RouteRuleSpec(
         f"{_PLATFORM}/open-models/*",
         "*",

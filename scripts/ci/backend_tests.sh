@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# 运行后端测试作业并产生覆盖率汇总的输入。
+# 运行后端测试套件或分片，并生成覆盖率与测试结果报告。
 set -euo pipefail
 
-root=$(git rev-parse --show-toplevel)
-reports="$root/ci-backend"
+root=$(git rev-parse --show-toplevel) # 仓库根目录。
+reports="$root/ci-backend" # 后端测试报告输出目录。
 mkdir -p "$reports"
 
+# 校验测试结果报告与日志是否满足要求。
 check_result() {
   uv run --project "$root/server" python "$root/scripts/gates/check_pytest_run.py" "$1" "$2"
 }
 
+# 运行指定后端测试套件并记录覆盖率与结果报告。
 record_suite() {
   local directory=$1 module=$2 report=$3
   [[ " ${CI_SUITES:?} " == *" $report "* ]] || return 0
@@ -23,6 +25,7 @@ record_suite() {
   check_result "$reports/$report-junit.xml" "$reports/$report-pytest.log"
 }
 
+# 运行助手服务测试并分别输出业务与运行时覆盖率报告。
 record_assistant() {
   [[ " ${CI_SUITES:?} " == *" assistant "* ]] || return 0
   record_suite services/ai-server/assistant ai_assistant assistant --cov=ai_server
@@ -35,6 +38,7 @@ record_assistant() {
   )
 }
 
+# 运行轻量后端套件与部署门禁测试。
 run_rest() {
   record_suite lib lib lib
   record_suite domain/timeseries timeseries timeseries
@@ -58,6 +62,7 @@ run_rest() {
   check_result "$reports/deployment-junit.xml" "$reports/deployment-pytest.log"
 }
 
+# 运行大型后端套件的单个测试分片。
 run_shard() {
   local suite=$1 module=$2
   local flags=(-q -p ci.pytest_shard --cov="$module" --cov-report= --cov-fail-under=0)
@@ -65,7 +70,6 @@ run_shard() {
     [[ ${CI_SHARD_COUNT:?} == 1 ]] || exit 2
   fi
   if [[ "$suite" == opcua ]]; then
-    # ADR-0008：真实握手使用 sysmon 行覆盖。
     export COVERAGE_CORE=sysmon
   else
     flags+=(--cov-branch)

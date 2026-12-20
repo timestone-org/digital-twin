@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtSpinner —— 加载指示。`label` 供读屏使用，视觉上隐藏。
- */
+/** @fileoverview 加载指示器组件。 */
 withDefaults(defineProps<{ size?: number; label?: string }>(), {
   size: 20,
   label: '加载中',
@@ -34,7 +32,6 @@ withDefaults(defineProps<{ size?: number; label?: string }>(), {
     animation: dt-spinner-spin 0.7s linear infinite;
   }
 
-  // 视觉隐藏但仍被读屏取到：display:none 会让它从无障碍树上消失
   &__label {
     position: absolute;
     width: 1px;

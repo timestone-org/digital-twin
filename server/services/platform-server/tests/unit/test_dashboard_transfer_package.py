@@ -1,8 +1,4 @@
-"""导出包的形状：不带任何 id，且导出的包能原样导回。
-
-⚠ 出参还必须经得起「dump 进幂等缓存再 validate 回来」这一趟——过不去的话，
-带 `Idempotency-Key` 的复制与导入一重放就是 500。
-"""
+"""校验大屏导出包结构、反序列化往返、复制命名与点位绑定过滤契约。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -38,11 +34,11 @@ from platform_server.apps.dashboard.services.transfer_service import (
     point_key_of,
 )
 
-KNOWN_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"
+KNOWN_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"  # 示例点位键
 
 
 def id_named_fields(model: type[BaseModel], prefix: str = "") -> list[str]:
-    """模型树里全部名字带 id 的字段路径。
+    """收集模型树中全部以 id 命名的字段路径。
 
     Args: model, prefix。
     """
@@ -56,6 +52,10 @@ def id_named_fields(model: type[BaseModel], prefix: str = "") -> list[str]:
 
 
 def _nested(annotation: object, prefix: str) -> list[str]:
+    """递归收集嵌套模型注解中的 id 字段路径。
+
+    Args: annotation, prefix。
+    """
     found: list[str] = []
     for candidate in (annotation, *getattr(annotation, "__args__", ())):
         if isinstance(candidate, type) and issubclass(candidate, BaseModel):
@@ -64,7 +64,7 @@ def _nested(annotation: object, prefix: str) -> list[str]:
 
 
 def sample_node() -> ExportNodeIn:
-    """一个带绑定的包内节点。"""
+    """构造带绑定的测试导出节点。"""
     return ExportNodeIn(
         client_key="header-1",
         parent_key=None,
@@ -87,7 +87,7 @@ def sample_node() -> ExportNodeIn:
 
 
 def sample_package() -> DashboardExportOut:
-    """一份带一个节点的导出包。"""
+    """构造含单个节点的测试导出包。"""
     return DashboardExportOut(
         schema_version=2,
         name="主屏",
@@ -101,7 +101,7 @@ def sample_package() -> DashboardExportOut:
 
 
 def sample_node_out() -> NodeOut:
-    """一个对外形态的节点，用来过幂等缓存那一趟。"""
+    """构造测试用节点出参对象。"""
     moment = datetime(2026, 8, 14, 9, 30, tzinfo=UTC)
     return NodeOut(
         id=uuid.uuid4(),
@@ -123,32 +123,36 @@ def sample_node_out() -> NodeOut:
 
 
 def test_no_field_in_the_export_package_carries_an_id() -> None:
-    # 带 id 的包导回同一个库，会让「导入」变成悄悄改掉源屏
+    """验证导出包模型树不包含任何 id 字段。"""
     assert id_named_fields(DashboardExportOut) == []
 
 
 def test_the_package_expresses_parents_with_a_client_key() -> None:
+    """验证导出节点通过 parent_key 表达父子关系。"""
     assert "parent_key" in ExportNodeIn.model_fields
 
 
 def test_geometry_travels_under_the_short_names() -> None:
+    """验证导出包中的节点几何字段使用短别名。"""
     dumped = sample_package().model_dump(mode="json", by_alias=True)
     assert set(dumped["nodes"][0]) >= {"x", "y", "w", "h"}
 
 
 def test_an_exported_package_validates_back_as_an_import_payload() -> None:
+    """验证导出的 JSON 可反序列化为导入载荷。"""
     dumped = sample_package().model_dump(mode="json", by_alias=True)
     assert DashboardExportIn.model_validate(dumped).nodes[0].x_px == 10
 
 
 def test_a_package_keeps_its_bindings_across_the_round_trip() -> None:
+    """验证导出包序列化往返后保留绑定信息。"""
     dumped = sample_package().model_dump(mode="json", by_alias=True)
     restored = DashboardExportIn.model_validate(dumped)
     assert restored.nodes[0].bindings[0].node_key == KNOWN_KEY
 
 
 def test_an_import_result_survives_the_idempotency_cache_round_trip() -> None:
-    # 幂等重放走的是「dump 进缓存 → validate 取回」，过不去就是 500
+    """验证导入结果出参经过 JSON 序列化往返后可还原。"""
     result = DashboardImportOut(
         id=uuid.uuid4(),
         project_id=uuid.uuid4(),
@@ -172,6 +176,7 @@ def test_an_import_result_survives_the_idempotency_cache_round_trip() -> None:
 
 
 def test_an_unresolved_binding_names_the_point_it_could_not_find() -> None:
+    """验证未解析绑定出参保留目标点位键。"""
     entry = UnresolvedBindingOut(
         node_key=KNOWN_KEY,
         field_key="anchorValues[0].value",
@@ -182,6 +187,7 @@ def test_an_unresolved_binding_names_the_point_it_could_not_find() -> None:
 
 
 def test_a_realtime_binding_reports_the_point_it_points_at() -> None:
+    """验证实时绑定可提取出对应点位键。"""
     entry = ExportBindingIn(
         field_key="anchorValues[0].value",
         source_kind="opcua",
@@ -191,7 +197,7 @@ def test_a_realtime_binding_reports_the_point_it_points_at() -> None:
 
 
 def test_a_history_binding_reports_the_point_hidden_in_its_detail() -> None:
-    # 历史绑定的点位写在取数说明里，只看 node_key 会把它报成「没指点位」
+    """验证历史绑定可从明细字段提取点位键。"""
     entry = ExportBindingIn(
         field_key="anchorValues[0].value",
         source_kind="archive",
@@ -201,6 +207,7 @@ def test_a_history_binding_reports_the_point_hidden_in_its_detail() -> None:
 
 
 def test_a_constant_binding_points_at_no_point_at_all() -> None:
+    """验证静态绑定提取的点位键为空字符串。"""
     entry = ExportBindingIn(
         field_key="anchorValues[0].value",
         source_kind="static",
@@ -210,16 +217,20 @@ def test_a_constant_binding_points_at_no_point_at_all() -> None:
 
 
 def test_a_copy_takes_the_source_name_plus_the_suffix() -> None:
+    """验证复制大屏名称会在源名称后追加副本后缀。"""
     assert copy_name("主屏") == f"主屏{COPY_NAME_SUFFIX}"
 
 
 def test_a_copy_of_a_maximum_length_name_still_fits_the_limit() -> None:
-    # 必须先截断再拼后缀：拼出来超限那一下抛在出参构造处，对外是 500 不是 400
+    """验证最大长度名称生成副本名时仍不超过长度上限。"""
     assert len(copy_name("屏" * MAX_NAME_LENGTH)) == MAX_NAME_LENGTH
 
 
 def transfer_catalog(*, is_pinned: bool = False) -> ModuleCatalog:
-    """声明一个有数组槽的模块；参数 is_pinned 决定是否按实体固定索引。"""
+    """构造包含数组槽位的测试模块目录。
+
+    Args: is_pinned。
+    """
     return ModuleCatalog(
         catalog_version=1,
         modules=(
@@ -248,7 +259,10 @@ def transfer_catalog(*, is_pinned: bool = False) -> ModuleCatalog:
 
 
 def computed_binding(field_key: str, *inputs: str) -> ExportBindingIn:
-    """创建派生绑定；参数 field_key 与 inputs 都是同一节点的槽键。"""
+    """构造派生计算绑定。
+
+    Args: field_key, inputs。
+    """
     return ExportBindingIn(
         field_key=field_key,
         source_kind="computed",
@@ -257,7 +271,7 @@ def computed_binding(field_key: str, *inputs: str) -> ExportBindingIn:
 
 
 def mixed_point_node() -> ExportNodeIn:
-    """混合点位、静态值、台账与多层计算的节点。"""
+    """构造混合点位、静态值、数据集与派生绑定的测试节点。"""
     node = sample_node()
     node.bindings = [
         computed_binding("derivedAgain", "derived"),
@@ -287,6 +301,7 @@ def mixed_point_node() -> ExportNodeIn:
 
 
 def test_ignoring_points_preserves_only_independent_bindings() -> None:
+    """验证移除点位绑定时仅保留不依赖点位的绑定。"""
     result = without_point_bindings(
         [mixed_point_node()], catalog=transfer_catalog()
     )
@@ -298,6 +313,7 @@ def test_ignoring_points_preserves_only_independent_bindings() -> None:
 
 
 def test_ignoring_points_does_not_change_the_source_document() -> None:
+    """验证移除点位绑定不修改原始节点对象。"""
     node = mixed_point_node()
     before = node.model_dump(mode="json", by_alias=True)
     result = without_point_bindings([node], catalog=transfer_catalog())
@@ -308,6 +324,7 @@ def test_ignoring_points_does_not_change_the_source_document() -> None:
 
 
 def test_computation_dependencies_are_local_to_each_node() -> None:
+    """验证派生绑定依赖判断仅限同一节点内部。"""
     point_node = mixed_point_node()
     other_node = sample_node()
     other_node.client_key = "other"
@@ -326,6 +343,7 @@ def test_computation_dependencies_are_local_to_each_node() -> None:
 
 
 def test_entity_pinned_slots_keep_their_original_indexes() -> None:
+    """验证按实体固定索引的数组槽位保持原索引不变。"""
     node = sample_node()
     node.bindings.extend(
         [
@@ -351,6 +369,7 @@ def test_entity_pinned_slots_keep_their_original_indexes() -> None:
 
 
 def test_list_slots_close_gaps_and_rewrite_computation_inputs() -> None:
+    """验证非固定数组槽位压缩索引并同步改写派生引用。"""
     node = sample_node()
     node.bindings.extend(
         [
@@ -376,6 +395,7 @@ def test_list_slots_close_gaps_and_rewrite_computation_inputs() -> None:
 
 
 def test_ignoring_points_handles_an_empty_document() -> None:
+    """验证空节点列表过滤点位绑定返回空列表。"""
     assert without_point_bindings([], catalog=transfer_catalog()) == []
 
 
@@ -385,6 +405,10 @@ def test_ignoring_points_handles_an_empty_document() -> None:
 def test_transfer_operations_accept_an_explicit_point_binding_choice(
     should_include: bool,
 ) -> None:
+    """验证导出、复制与导入模型接受显式点位绑定选项。
+
+    Args: should_include。
+    """
     exported = DashboardExportOptionsIn.model_validate(
         {"include_point_bindings": should_include}
     )
@@ -404,6 +428,7 @@ def test_transfer_operations_accept_an_explicit_point_binding_choice(
 
 
 def test_legacy_import_and_duplicate_keep_point_bindings_by_default() -> None:
+    """验证省略点位绑定选项时默认保留点位绑定。"""
     assert DashboardExportOptionsIn().should_include_point_bindings is True
     copied = DuplicateDashboardIn()
     imported = DashboardImportIn.model_validate(
@@ -418,6 +443,10 @@ def test_legacy_import_and_duplicate_keep_point_bindings_by_default() -> None:
 
 @pytest.mark.parametrize("invalid", [None, "ignored", {}, []])
 def test_export_rejects_invalid_point_binding_choices(invalid: object) -> None:
+    """验证导出选项拒绝非布尔类型的点位绑定开关。
+
+    Args: invalid。
+    """
     with pytest.raises(ValidationError):
         DashboardExportOptionsIn.model_validate(
             {"include_point_bindings": invalid}

@@ -1,4 +1,4 @@
-"""Word 纸张、页眉页脚（含页码域）、水印及分级目录设置。"""
+"""Word 纸张、页眉页脚、水印及分级目录设置。"""
 
 import re
 from collections.abc import Sequence
@@ -17,10 +17,12 @@ from platform_server.apps.report.services.ooxml import (
 from platform_server.apps.report.services.typography import apply_typography
 from platform_server.apps.report.services.watermark import watermark_xml
 
+# WordprocessingML 命名空间
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+# 页眉页脚占位符匹配模式
 _HEADER_TOKEN = re.compile(r"\{\{\s*(page|total_pages|period)\s*\}\}")
 
-_PAPERS = {
+_PAPERS = {  # 预设纸张尺寸（厘米）
     "A4": (21.0, 29.7),
     "A3": (29.7, 42.0),
     "Letter": (21.59, 27.94),
@@ -31,6 +33,7 @@ _PAPERS = {
 def _append_field(
     paragraph: Paragraph, instruction: str, fallback: str
 ) -> None:
+    """写入动态域及默认文本。Args: paragraph, instruction, fallback。"""
     append_xml(
         paragraph.add_run(),
         f'<w:fldChar xmlns:w="{_W_NS}" w:fldCharType="begin"/>',
@@ -54,7 +57,10 @@ def _append_field(
 def _write_header_footer(
     paragraph: Paragraph, template: str, period: str
 ) -> None:
-    """写入页眉/页脚文本并展开页码与报告期占位。"""
+    """写入页眉或页脚文本并展开页码与报告期占位。
+
+    Args: paragraph, template, period。
+    """
     paragraph.text = ""
     safe_template = sanitize_xml_text(template)
     safe_period = sanitize_xml_text(period)
@@ -104,6 +110,7 @@ def apply_page(
 
 
 def _watermark(document: Document, page: PageSettings) -> None:
+    """向文档页眉写入水印。Args: document, page。"""
     watermark = page.watermark
     if watermark is None:
         return
@@ -116,7 +123,7 @@ def _watermark(document: Document, page: PageSettings) -> None:
 def add_toc(
     document: Document, headings: Sequence[tuple[int, str]] | Sequence[str]
 ) -> None:
-    """写入分级缩进且带 Word 自动更新域的目录。Args: document, headings。"""
+    """向文档写入支持自动更新的分级目录。Args: document, headings。"""
     entries: list[tuple[int, str]] = [
         (item if isinstance(item, tuple) else (1, item)) for item in headings
     ]

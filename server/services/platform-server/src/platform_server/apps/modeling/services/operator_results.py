@@ -25,12 +25,12 @@ from platform_server.apps.modeling.schemas.operator_results import (
 from platform_server.apps.modeling.services import presenters, run_service
 from platform_server.apps.modeling.services.graph_walk import topological_order
 
-MAX_METRICS = 24
-_SAFE_INTEGER_BITS = 53
-_PORT = re.compile(r"^[a-zA-Z0-9_]{1,40}$")
-_DIGEST = re.compile(r"^[a-f0-9]{64}$")
-_SHAPE = ("rows", "cols")
-_NUMBERS = (
+MAX_METRICS = 24  # 单步保留的指标上限
+_SAFE_INTEGER_BITS = 53  # 前端安全整数位宽
+_PORT = re.compile(r"^[a-zA-Z0-9_]{1,40}$")  # 合法端口名模式
+_DIGEST = re.compile(r"^[a-f0-9]{64}$")  # 摘要哈希格式
+_SHAPE = ("rows", "cols")  # 形状统计字段
+_NUMBERS = (  # 预览数值指标白名单
     "mae",
     "rmse",
     "mse",
@@ -88,7 +88,7 @@ _NUMBERS = (
     "test_rows",
     "training_rows",
 )
-_REPORT_KEYS = frozenset(
+_REPORT_KEYS = frozenset(  # 报告细项指标白名单
     {
         "train_rows",
         "test_rows",
@@ -103,11 +103,12 @@ _REPORT_KEYS = frozenset(
         "test_accuracy",
     }
 )
-_REPORT_COUNTERS = {
+_REPORT_COUNTERS = {  # 报告分块计数字段
     "rows": ("before", "after", "dropped", "dropped_blank", "ratio_actual"),
     "columns": ("added_total", "removed_total", "kept"),
     "fits": ("train_rows", "total_rows"),
 }
+# 失败分类关键词映射
 _FAILURE_GROUPS: tuple[tuple[FailureCategory, tuple[str, ...]], ...] = (
     ("columns", ("列", "column", "feature")),
     ("parameters", ("参数", "configuration", "schema")),
@@ -119,14 +120,17 @@ MetricItem = tuple[str, MetricValue]
 
 
 def _mapping(raw: object) -> Mapping[str, object]:
+    """将对象收敛为只读映射视图。Args: raw。"""
     return cast("Mapping[str, object]", raw) if isinstance(raw, dict) else {}
 
 
 def _list(raw: object) -> list[object]:
+    """将对象收敛为列表视图。Args: raw。"""
     return cast("list[object]", raw) if isinstance(raw, list) else []
 
 
 def _number(raw: object) -> MetricValue | None:
+    """提取有限且安全的数值指标。Args: raw。"""
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return None
     if isinstance(raw, int) and raw.bit_length() > _SAFE_INTEGER_BITS:
@@ -137,6 +141,7 @@ def _number(raw: object) -> MetricValue | None:
 def _from_mapping(
     raw: object, prefix: str, keys: tuple[str, ...]
 ) -> Iterable[MetricItem]:
+    """按给定键名与前缀提取数值指标。Args: raw, prefix, keys。"""
     values = _mapping(raw)
     for key in keys:
         number = _number(values.get(key))
@@ -145,6 +150,7 @@ def _from_mapping(
 
 
 def _from_preview(raw: object) -> Iterable[MetricItem]:
+    """从各端口预览摘要中提取统计指标。Args: raw。"""
     for port, payload in _mapping(raw).items():
         if _PORT.fullmatch(port) is None:
             continue
@@ -164,6 +170,7 @@ def _from_preview(raw: object) -> Iterable[MetricItem]:
 
 
 def _from_report(raw: object) -> Iterable[MetricItem]:
+    """从节点报告分块中提取统计与告警指标。Args: raw。"""
     alert_count = 0
     for raw_block in _list(_mapping(raw).get("blocks")):
         block = _mapping(raw_block)
@@ -196,6 +203,7 @@ def _from_report(raw: object) -> Iterable[MetricItem]:
 
 
 def _max_null_ratio(raw: object) -> MetricValue | None:
+    """计算列摘要中的最大空值比例。Args: raw。"""
     ratios = [
         value
         for column in _list(raw)
@@ -207,6 +215,7 @@ def _max_null_ratio(raw: object) -> MetricValue | None:
 def _collect_metrics(
     preview: object, report: object
 ) -> tuple[dict[str, MetricValue], bool]:
+    """汇总预览与报告指标并标记是否截断。Args: preview, report。"""
     evidence = dict(_from_preview(preview))
     for key, value in _from_report(report):
         evidence.setdefault(key, value)
@@ -217,6 +226,7 @@ def _collect_metrics(
 
 
 def _evaluation_key(preview: object) -> str | None:
+    """提取合法的评估样本摘要标识。Args: preview。"""
     raw = _mapping(_mapping(preview).get("metrics")).get(
         "evaluation_sample_key"
     )
@@ -224,6 +234,7 @@ def _evaluation_key(preview: object) -> str | None:
 
 
 def _failure_category(row: ModelingNodeRun) -> FailureCategory | None:
+    """根据失败节点错误信息判定失败分类。Args: row。"""
     if row.status != "failed":
         return None
     text = (row.error_text or "").lower()
@@ -234,6 +245,7 @@ def _failure_category(row: ModelingNodeRun) -> FailureCategory | None:
 
 
 def _recorded_step(row: ModelingNodeRun) -> OperatorResultOut:
+    """将已记录的节点运行转换为算子结果视图。Args: row。"""
     summary = presenters.to_node_summary(row)
     metrics, is_truncated = _collect_metrics(row.preview_json, row.report_json)
     return OperatorResultOut(
@@ -255,6 +267,7 @@ def _recorded_step(row: ModelingNodeRun) -> OperatorResultOut:
 def _missing_steps(
     graph: PipelineGraph, steps: list[OperatorResultOut], *, is_active: bool
 ) -> list[OperatorResultOut]:
+    """为尚未执行的图节点补齐占位结果。Args: graph, steps, is_active。"""
     recorded = {step.node_id for step in steps}
     nodes = graph.node_by_id()
     order = dict.fromkeys((*topological_order(graph), *nodes))

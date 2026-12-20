@@ -1,24 +1,24 @@
-/** @fileoverview 勾中的节点转成点位草稿，编码校验见 docs/COLLECT_DESIGN.md §2。 */
+/** @fileoverview 勾选浏览节点到待建点位草稿的转换、编码预检与批量提交项构造。 */
 import type { CollectDataType, CollectPointItemInput } from '@dt/contracts'
 import type { Romanize, TreeNode } from './browseTree'
 import { suggestCode } from './browseTree'
 import { pointCodeProblem } from './pointCode'
 
-/** 一条待建点位。`code` 可以是空串，那是「等人填」。 */
+/** 单条待导入点位草稿。 */
 export interface ImportDraft {
   address: string
   name: string
   code: string
-  /** 现场读到的类型；`null` = 没读到，按整批的那一档建。 */
+  /** 节点数据类型；未读取到时为 null。 */
   fieldType: CollectDataType | null
 }
 
 /**
- * 把勾选的变量节点转成草稿。
- * @param selected 勾选的地址
- * @param index 地址 → 节点
- * @param taken 库里已被占用的编码
- * @param romanize 中文转写，用来给中文标记名推一个能看懂的编码
+ * 将选中的变量节点转换为待建点位草稿列表。
+ * @param selected 已勾选的寻址串列表
+ * @param index 寻址串到树节点的索引
+ * @param taken 已被占用的点位编码集合
+ * @param romanize 中文转写函数
  */
 export function toDrafts(
   selected: readonly string[],
@@ -38,7 +38,11 @@ export function toDrafts(
   return drafts
 }
 
-/** 撞名时挂一个序号后缀；推不出编码时返回空串。 */
+/**
+ * 在候选编码冲突时追加序号后缀，无法生成时返回空串。
+ * @param base 候选基础编码
+ * @param used 已占用编码集合
+ */
 function unique(base: string, used: ReadonlySet<string>): string {
   if (base === '') return ''
   if (!used.has(base)) return base
@@ -50,9 +54,9 @@ function unique(base: string, used: ReadonlySet<string>): string {
 }
 
 /**
- * 逐条挑编码的毛病，`地址 → 一句话`。没毛病的不进结果。
- * @param drafts 全部草稿
- * @param taken 库里已被占用的编码
+ * 校验全部草稿的点位编码并返回寻址串到问题说明的映射。
+ * @param drafts 待校验的点位草稿列表
+ * @param taken 已被占用的点位编码集合
  */
 export function codeProblems(
   drafts: readonly ImportDraft[],
@@ -71,6 +75,11 @@ export function codeProblems(
   return found
 }
 
+/**
+ * 返回单个点位编码的合法性或冲突说明。
+ * @param code 已去除首尾空白的点位编码
+ * @param taken 已被占用的点位编码集合
+ */
 function problemOf(code: string, taken: ReadonlySet<string>): string | null {
   if (code === '') return '编码必填，现场的中文名推不出编码'
   const problem = pointCodeProblem(code)
@@ -79,9 +88,9 @@ function problemOf(code: string, taken: ReadonlySet<string>): string | null {
   return null
 }
 
-/** 一批点位共用的那几项设置。 */
+/** 一批待导入点位共用的默认配置。 */
 export interface BatchDefaults {
-  /** 现场没读出类型的那些按它建。 */
+  /** 节点缺少数据类型时使用的默认类型。 */
   fallbackType: CollectDataType
   samplingIntervalMs: number
   archiveEnabled: boolean
@@ -90,9 +99,9 @@ export interface BatchDefaults {
 }
 
 /**
- * 草稿 → 可提交的点位。调用方须先确认 `codeProblems` 是空的。
- * @param drafts 全部草稿
- * @param defaults 整批共用的设置
+ * 将已校验通过的点位草稿转换为批量创建提交项。
+ * @param drafts 待导入点位草稿列表
+ * @param defaults 整批共用的默认设置
  */
 export function toPointItems(
   drafts: readonly ImportDraft[],

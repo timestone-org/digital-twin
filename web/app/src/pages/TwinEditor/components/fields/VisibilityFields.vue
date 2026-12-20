@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 显隐与淡出规则，部件/锚点/信息牌/箭头/能量流五种检查器共用。
- *
- * ⚠ 这里配的距离规则**在编辑视口里不生效**（`TwinVisibilityRule` 的注释）：
- * 编辑时镜头到处飞，套上规则会让人「刚配好的东西一转镜头就不见了」。
- * 「初始可见」也只管运行态；编辑视口由左栏眼睛独立控制。
- */
+/** @fileoverview 元素显隐与距离淡出规则编辑表单，供多种场景元素检查器共用。 */
 import {
   TWIN_FADE_DIRECTIONS,
   type TwinDistanceRule,
@@ -22,6 +16,7 @@ const props = defineProps<{ modelValue: TwinVisibilityRule }>()
 
 const emit = defineEmits<{ 'update:modelValue': [TwinVisibilityRule] }>()
 
+// 淡出方向显示文案
 const FADE_LABELS: Readonly<Record<TwinFadeDirection, string>> = {
   below: '近处淡出',
   above: '远处淡出',
@@ -34,10 +29,18 @@ const fadeOptions = TWIN_FADE_DIRECTIONS.map((value) => ({
 
 const fade = computed(() => props.modelValue.fade)
 
+/**
+ * 更新显隐规则字段。
+ * @param patch 待更新的显隐规则字段
+ */
 function write(patch: Partial<TwinVisibilityRule>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 开关距离淡出规则。
+ * @param on 是否启用淡出
+ */
 function toggleFade(on: boolean): void {
   write({
     fade: on
@@ -46,16 +49,27 @@ function toggleFade(on: boolean): void {
   })
 }
 
+/**
+ * 更新距离淡出子规则字段。
+ * @param patch 待更新的淡出字段
+ */
 function writeFade(patch: Partial<TwinVisibilityFade>): void {
   if (fade.value === null) return
   write({ fade: { ...fade.value, ...patch } })
 }
 
+/**
+ * 更新淡出触发阈值。
+ * @param next 新的距离阈值规则
+ */
 function writeFadeAt(next: TwinDistanceRule | null): void {
-  // 淡出必须有阈值，关不掉；开关整条淡出用上面的 toggleFade
   if (next !== null) writeFade({ at: next })
 }
 
+/**
+ * 切换淡出方向。
+ * @param next 选中的淡出方向标识
+ */
 function writeFadeDirection(next: string): void {
   const direction = TWIN_FADE_DIRECTIONS.find((item) => item === next)
   if (direction !== undefined) writeFade({ direction })

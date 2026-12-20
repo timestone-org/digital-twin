@@ -1,9 +1,4 @@
-/**
- * @fileoverview 历史序列（`archive`）来源的 provider：走应用壳注入的取数函数
- * （它要读登录态与超时口径，那在应用壳里）。
- * ⚠ 失败一律拒绝并说明原因，绝不返回空 `points` 冒充「这段时间没数据」
- * （docs/DASHBOARD_DESIGN.md §4.3）。
- */
+/** @fileoverview 历史归档（`archive`）数据源提供者，负责序列查询与请求校验。 */
 import type {
   DataSourceProvider,
   HistoryQuery,
@@ -14,17 +9,17 @@ import { refuseSubscribe } from '../capability'
 import { assertRange } from '../range'
 import { DataSourceError, describeError, isDataSourceError } from '../errors'
 
-const KIND = 'archive'
+const KIND = 'archive' // 历史归档来源标识
 
-/** 应用壳注入的口子。 */
+/** 历史归档数据源依赖的外部取数接口。 */
 export interface HistoryPorts {
-  /** 真去后端取一段序列；失败必须抛，不许拿空序列兜底。 */
+  /** 获取指定查询条件的历史序列。 */
   fetchHistory: (query: HistoryQuery) => Promise<HistoryResult>
 }
 
 /**
- * 造一个历史序列 provider。
- * @param ports 应用壳注入的取数函数
+ * 创建历史归档数据源提供者。
+ * @param ports 外部取数接口
  */
 export function createHistoryProvider(ports: HistoryPorts): DataSourceProvider {
   return {
@@ -34,6 +29,11 @@ export function createHistoryProvider(ports: HistoryPorts): DataSourceProvider {
   }
 }
 
+/**
+ * 执行历史序列查询并将未知异常包装为统一数据源错误。
+ * @param ports 外部取数接口
+ * @param query 历史序列查询条件
+ */
 async function readHistory(
   ports: HistoryPorts,
   query: HistoryQuery,
@@ -51,7 +51,10 @@ async function readHistory(
   }
 }
 
-/** 自相矛盾的取数条件当场说破，别拿它去问后端再收一份空结果。 */
+/**
+ * 校验历史查询的点位键与时间范围参数。
+ * @param query 历史序列查询条件
+ */
 function assertQuery(query: HistoryQuery): void {
   if (query.nodeKey.trim() === '') {
     throw new DataSourceError('invalid-query', '历史取数缺少点位身份')

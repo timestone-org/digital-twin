@@ -1,4 +1,7 @@
-"""HTTP 装配件。对外口径见 docs/agents/api-contract.md。"""
+"""导出 HTTP 应用装配、中间件、分页、响应与流式传输公共接口。
+
+口径见 docs/agents/api-contract.md。
+"""
 
 from lib.web.bootstrap import ApiSurface, ReadinessProbe, Runtime, create_app
 from lib.web.middleware import RequestContextMiddleware

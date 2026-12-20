@@ -7,10 +7,19 @@ import type { CanvasPoint, CanvasRect } from './useCanvasViewport'
 import { PORT_NAME_ATTR, PORT_SIDE_ATTR } from './portHits'
 import type { WireEnd } from './portHits'
 
+/** 节点或观察卡片的像素尺寸。 */
 type Size = { width: number; height: number }
+/** 端口标识到相对卡片左上角偏移量的映射。 */
 type PortOffsets = Map<string, CanvasPoint>
+/** 节点标识到实测尺寸的只读映射。 */
 type Sizes = ReadonlyMap<string, Size>
 
+/**
+ * 获取指定节点或观察卡片在画布坐标系中的矩形范围。
+ * @param sizes 已实测的卡片尺寸映射
+ * @param graph 当前建模工作流图
+ * @param id 目标节点或观察卡片标识
+ */
 function rectIn(
   sizes: Sizes,
   graph: ModelingGraph,
@@ -24,6 +33,12 @@ function rectIn(
     : null
 }
 
+/**
+ * 获取指定或全部画布卡片的矩形范围列表。
+ * @param sizes 已实测的卡片尺寸映射
+ * @param graph 当前建模工作流图
+ * @param ids 需筛选的卡片标识列表
+ */
 function rectsIn(
   sizes: Sizes,
   graph: ModelingGraph,
@@ -40,6 +55,13 @@ function rectsIn(
     }))
 }
 
+/**
+ * 在缺少实测接点时计算连线端点的默认相对位置。
+ * @param graph 当前建模工作流图
+ * @param operators 算子定义映射
+ * @param at 目标连线端点
+ * @param size 卡片参考尺寸
+ */
 function fallback(
   graph: ModelingGraph,
   operators: ReadonlyMap<string, ModelingOperator>,
@@ -54,6 +76,12 @@ function fallback(
   return operatorOffset(operators.get(node.operator), at, size)
 }
 
+/**
+ * 按算子端口定义估算端点相对于卡片左上角的位置。
+ * @param spec 算子定义
+ * @param at 目标连线端点
+ * @param size 卡片参考尺寸
+ */
 function operatorOffset(
   spec: ModelingOperator | undefined,
   at: WireEnd,
@@ -70,7 +98,12 @@ function operatorOffset(
   }
 }
 
-/** 端口中心相对于卡片左上角的世界坐标。 */
+/**
+ * 计算容器内各端口锚点相对于卡片左上角的坐标映射。
+ * @param host 卡片根元素
+ * @param bounds 卡片在视口中的包围盒
+ * @param size 卡片在画布坐标系中的尺寸
+ */
 function measurePorts(host: Element, bounds: DOMRect, size: Size): PortOffsets {
   const found: PortOffsets = new Map()
   if (!bounds.width || !bounds.height) return found
@@ -95,6 +128,11 @@ function measurePorts(host: Element, bounds: DOMRect, size: Size): PortOffsets {
   return found
 }
 
+/**
+ * 判断两组端口偏移量是否存在可见变化。
+ * @param before 变更前的端口偏移映射
+ * @param next 最新测得的端口偏移映射
+ */
 function changed(before: PortOffsets | undefined, next: PortOffsets): boolean {
   if (!before || before.size !== next.size) return true
   for (const [key, point] of next) {
@@ -109,13 +147,17 @@ function changed(before: PortOffsets | undefined, next: PortOffsets): boolean {
   return false
 }
 
+/**
+ * 创建更新卡片尺寸与端口偏移状态的测量函数。
+ * @param sizes 卡片尺寸映射
+ * @param offsets 端口偏移映射
+ */
 function measurement(
   sizes: Map<string, Size>,
   offsets: Map<string, PortOffsets>,
 ) {
   return (id: string, host: Element, box?: Size): void => {
     if (!(host instanceof HTMLElement)) return
-    // DOMRectReadOnly 的宽高是原型访问器，进入布局缓存前须按字段取值。
     const { width, height } = box ?? {
       width: host.offsetWidth,
       height: host.offsetHeight,
@@ -129,6 +171,11 @@ function measurement(
     if (changed(offsets.get(id), next)) offsets.set(id, next)
   }
 }
+/**
+ * 创建计算连线端点画布绝对坐标的查询函数。
+ * @param sizes 卡片尺寸映射
+ * @param offsets 端口偏移映射
+ */
 function anchorsFor(sizes: Sizes, offsets: ReadonlyMap<string, PortOffsets>) {
   return (
     graph: ModelingGraph,
@@ -145,7 +192,7 @@ function anchorsFor(sizes: Sizes, offsets: ReadonlyMap<string, PortOffsets>) {
       : null
   }
 }
-/** DOM 尺寸、端口实测和卸载清理。 */
+/** 管理画布卡片尺寸、端口接点测量与绑定清理。 */
 export function useNodeAnchors() {
   const sizes = shallowReactive(new Map<string, Size>())
   const offsets = shallowReactive(new Map<string, PortOffsets>())
@@ -154,6 +201,10 @@ export function useNodeAnchors() {
     { host: Element; resize: ResizeObserver; content: MutationObserver }
   >()
 
+  /**
+   * 解除指定卡片的尺寸与内容观察并清除其测量记录。
+   * @param id 卡片标识
+   */
   function unbind(id: string): void {
     const previous = bindings.get(id)
     previous?.resize.disconnect()
@@ -164,6 +215,11 @@ export function useNodeAnchors() {
   }
 
   const measure = measurement(sizes, offsets)
+  /**
+   * 为指定卡片绑定或解绑测量观察器。
+   * @param id 卡片标识
+   * @param host 卡片根元素，为空时仅解除绑定
+   */
   function bind(id: string, host: Element | null): void {
     if (bindings.get(id)?.host === host) return
     unbind(id)
@@ -171,7 +227,6 @@ export function useNodeAnchors() {
     const resize = new ResizeObserver((entries) =>
       measure(id, host, entries[0]?.contentRect),
     )
-    // 端口标签可因配置改变而换行，同时卡片总高也可能保持原值。
     const content = new MutationObserver(() => measure(id, host))
     content.observe(host, {
       subtree: true,

@@ -1,4 +1,4 @@
-"""每请求日志上下文（trace_id / span_id / 调用者），经 contextvars 传播。"""
+"""提供请求级日志上下文的读取、绑定与还原能力。"""
 
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 
 @dataclass(frozen=True)
 class LogContext:
-    """一次请求或一批任务的日志共同字段。"""
+    """表示单次请求或批任务的公共日志字段。"""
 
     trace_id: str | None = None
     span_id: str | None = None
@@ -16,7 +16,7 @@ class LogContext:
     route: str | None = None
 
 
-_EMPTY = LogContext()
+_EMPTY = LogContext()  # 空默认日志上下文
 
 _context_var: ContextVar[LogContext] = ContextVar(
     "lib_log_context", default=_EMPTY
@@ -24,7 +24,7 @@ _context_var: ContextVar[LogContext] = ContextVar(
 
 
 def current_log_context() -> LogContext:
-    """取当前上下文；未绑定时返回空上下文。"""
+    """获取当前日志上下文，未绑定时返回空上下文。"""
     return _context_var.get()
 
 
@@ -35,7 +35,7 @@ def bind_log_context(
     user_id: str | None = None,
     route: str | None = None,
 ) -> Token[LogContext]:
-    """在当前上下文上叠加非 None 的字段，返回用于还原的 token。
+    """在当前上下文上叠加非空字段并返回还原凭证。
 
     Args: trace_id, span_id, user_id, route。
     """
@@ -51,7 +51,7 @@ def bind_log_context(
 
 
 def reset_log_context(token: Token[LogContext]) -> None:
-    """还原到 bind 之前。
+    """将日志上下文还原至绑定前状态。
 
     Args: token。
     """
@@ -60,7 +60,7 @@ def reset_log_context(token: Token[LogContext]) -> None:
 
 @contextmanager
 def use_log_context(context: LogContext) -> Generator[None]:
-    """在当前作用域使用捕获的日志上下文。Args: context。"""
+    """在当前作用域内临时切换为指定日志上下文。Args: context。"""
     token = _context_var.set(context)
     try:
         yield

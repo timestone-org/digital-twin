@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 特效插件 16:9 封面组件：优先渲染公开或受保护图片，其次匹配内置专属 SVG 与分类兜底视觉。
- */
+/** @fileoverview 特效插件 16:9 封面组件：优先展示插件封面图，缺失时显示内置或分类兜底图形。 */
 import type { EffectPlugin } from '@dt/contracts'
 import { DtIcon, DtTag } from '@dt/ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
@@ -30,6 +28,7 @@ const protectedObjectUrl = ref('')
 const imgError = ref(false)
 let isUnmounted = false
 
+/** 释放已创建的受保护封面图预览资源。 */
 function revokeProtectedUrl(): void {
   if (protectedObjectUrl.value !== '') {
     URL.revokeObjectURL(protectedObjectUrl.value)
@@ -90,6 +89,7 @@ const coverStyle = computed<Record<string, string>>(() => ({
   '--_cover-accent-rgb': categoryMeta.value.accentRgbVar,
 }))
 
+/** 处理封面点击并按需派发打开事件。 */
 function onCoverClick(): void {
   if (props.clickable) emit('open')
 }

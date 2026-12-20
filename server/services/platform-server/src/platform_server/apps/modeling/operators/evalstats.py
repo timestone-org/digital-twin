@@ -1,10 +1,4 @@
-"""五个评估算子的块算料：分位、等距抽样、最差行、逐折布局，以及它们拼成的块。
-
-⚠ 一律纯函数、零副作用：算料写进算子类里的话，两个贴着行数上限的算子文件下一次
-谁都改不动（docs/MODELING_RESULT_VIEW_DESIGN.md §8.1）。
-⚠ 上限取 `reporting.py` 那一份，不各写各的——多算出来的一截会在构造函数那里被
-截掉，等于白算。
-"""
+"""评估报告统计计算工具，提供分位数、抽样、最差行与折布局数据。"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -17,34 +11,28 @@ from platform_server.apps.modeling.operators.reporting import (
 )
 from platform_server.apps.modeling.operators.steps import moment_text
 
-# 残差分位数取这几档；QQ 图与它共用同一套插值口径
-QUANTILES: tuple[tuple[float, str], ...] = (
+QUANTILES: tuple[tuple[float, str], ...] = (  # 残差分位数档位定义
     (0.05, "5% 分位"),
     (0.25, "下四分位"),
     (0.5, "中位数"),
     (0.75, "上四分位"),
     (0.95, "95% 分位"),
 )
-# QQ 图上取多少个等距分位点
-QQ_POINTS = 51
-# 误差最大的多少行摆进明细
-WORST_ROWS = 20
-# 残差随时间那条线切成多少格。⚠ 按格取均值而不是抽样：抽样会把工况切换造成的整段
-# 偏移抽没了，而那正是这条线要答的问题
-DRIFT_BUCKETS = 60
-# 少于这么多个数，既算不出离散度也画不出一条线
-MIN_POINTS = 2
-_ZERO = 0.0
+QQ_POINTS = 51  # QQ 图等距分位点数
+WORST_ROWS = 20  # 误差最大明细展示行数
+DRIFT_BUCKETS = 60  # 残差随时间分格数
+MIN_POINTS = 2  # 计算离散度与曲线所需最少点数
+_ZERO = 0.0  # 零值判据
 
 
 @dataclass(frozen=True)
 class Scored:
-    """一次评估看到的那份打分结果，`report()` 照它讲。"""
+    """打分结果及残差快照。"""
 
     truth: tuple[float, ...]
     predicted: tuple[float, ...]
     residuals: tuple[float, ...]
-    #: 打分帧的时刻；None = 上游没带时刻，残差随时间那条线画不出来
+    #: 观测时刻序列，缺失时为空
     index: tuple[int, ...] | None = None
 
 
@@ -70,10 +58,7 @@ def scored_of(
 
 @dataclass(frozen=True)
 class MetricSpec:
-    """一个指标在结果面上的写法。
-
-    ⚠ `score_kind` 空串 = 没有公认的好坏线，界面一律灰（规格 §2-P3）。
-    """
+    """评估指标展示规格定义。"""
 
     key: str
     name: str
@@ -81,7 +66,7 @@ class MetricSpec:
     score_kind: str = ""
 
 
-REGRESSION_METRICS: tuple[MetricSpec, ...] = (
+REGRESSION_METRICS: tuple[MetricSpec, ...] = (  # 回归评估指标规格
     MetricSpec("r2", "R²", "", "r2"),
     MetricSpec("rmse", "RMSE"),
     MetricSpec("mae", "MAE"),
@@ -89,14 +74,14 @@ REGRESSION_METRICS: tuple[MetricSpec, ...] = (
     MetricSpec("max_error", "最大误差"),
 )
 
-CLASSIFICATION_METRICS: tuple[MetricSpec, ...] = (
+CLASSIFICATION_METRICS: tuple[MetricSpec, ...] = (  # 分类评估指标规格
     MetricSpec("accuracy", "准确率", "", "accuracy"),
     MetricSpec("precision", "精确率", "", "precision"),
     MetricSpec("recall", "召回率", "", "recall"),
     MetricSpec("f1", "F1", "", "f1"),
 )
 
-RESIDUAL_METRICS: tuple[MetricSpec, ...] = (
+RESIDUAL_METRICS: tuple[MetricSpec, ...] = (  # 残差统计指标规格
     MetricSpec("residual_mean", "偏均值"),
     MetricSpec("residual_std", "离散度"),
     MetricSpec("residual_p05", "5% 分位"),
@@ -108,12 +93,7 @@ RESIDUAL_METRICS: tuple[MetricSpec, ...] = (
 def metric_items(
     specs: Sequence[MetricSpec], values: Mapping[str, float | None]
 ) -> list[dict[str, Any]]:
-    """一组指标摆成按项的数。
-
-    ⚠ 键在名单里而值缺席时留 `None`：那是「这次没算」，与「算出来是 0」不是
-    一回事。
-    Args: specs, values。
-    """
+    """按指标规格构造展示项列表。Args: specs, values。"""
     return [
         {
             "name": spec.name,
@@ -127,11 +107,7 @@ def metric_items(
 
 
 def quantile_at(ordered: Sequence[float], ratio: float) -> float:
-    """有序序列上的线性插值分位数。
-
-    ⚠ 分位数的插值口径各家不同，写死这一份并在公式里写出来，别处的数才对得上。
-    Args: ordered, ratio。
-    """
+    """计算有序序列指定比例的线性插值分位数。Args: ordered, ratio。"""
     position = ratio * (len(ordered) - 1)
     low = int(position)
     high = min(low + 1, len(ordered) - 1)
@@ -156,12 +132,7 @@ def quantile_items(residuals: Sequence[float]) -> list[dict[str, Any]]:
 
 
 def even_sample[T](values: Sequence[T], limit: int) -> tuple[T, ...]:
-    """等距抽这么多个；不足上限就原样交回。
-
-    ⚠ 不是头切：时序数据上头切等于只看最早那一段，而散点图要答的是「整段测试集
-    上准不准」（规格 §5-20）。
-    Args: values, limit。
-    """
+    """按上限等距抽样，不足上限时原样返回。Args: values, limit。"""
     if limit <= 0 or not values:
         return ()
     if len(values) <= limit:
@@ -197,11 +168,7 @@ def worst_items(
 def qq_items(
     residuals: Sequence[float], count: int = QQ_POINTS
 ) -> list[dict[str, Any]]:
-    """QQ 图：实测分位对同均值同方差的正态分位。
-
-    ⚠ 方差为零时一个点都不给：那条线退化成一个点，画出来读者会以为残差正态。
-    Args: residuals, count。
-    """
+    """生成实测残差与正态分位对照数据项。Args: residuals, count。"""
     ordered = sorted(residuals)
     deviation = deviation_of(ordered)
     if len(ordered) < MIN_POINTS or deviation is None or deviation <= _ZERO:
@@ -222,11 +189,7 @@ def qq_items(
 def drift_items(
     scored: Scored, buckets: int = DRIFT_BUCKETS
 ) -> list[dict[str, Any]]:
-    """残差随时间：轴切成等宽格，每格给一个均值。
-
-    ⚠ 没有时刻就一格都不给：拿行序冒充时间轴的话，采集断档那一段会被画成连续的。
-    Args: scored, buckets。
-    """
+    """按时间等宽分格计算残差均值序列。Args: scored, buckets。"""
     index = scored.index
     if index is None or len(index) < MIN_POINTS:
         return []
@@ -248,12 +211,7 @@ def drift_items(
 def fold_items(
     folds: Sequence[tuple[Sequence[int], Sequence[int]]],
 ) -> list[dict[str, Any]]:
-    """每一折的训练段与测试段在行序上的位置。
-
-    ⚠ 训练段给的是**包络**：等分 K 折的训练行分居测试段两侧，一段画不下，界面
-    照这个包络画底条、测试段画在它上面。
-    Args: folds。
-    """
+    """生成各折训练与测试区间的范围描述项。Args: folds。"""
     return [
         {
             "name": f"第 {seat + 1} 折",
@@ -269,11 +227,7 @@ def fold_items(
 
 
 def fold_score_items(scores: Sequence[float]) -> list[dict[str, Any]]:
-    """逐折的分。
-
-    ⚠ 只给均值与 σ 读不出是某一折特别差还是普遍抖，而那正是这条评估要说的事。
-    Args: scores。
-    """
+    """生成逐折评分数据项。Args: scores。"""
     return [
         {"name": f"第 {seat + 1} 折", "value": value}
         for seat, value in enumerate(scores[:MAX_ITEMS])
@@ -292,21 +246,12 @@ def deviation_of(values: Sequence[float]) -> float | None:
 
 
 def repeat_spread(values: Sequence[float]) -> float | None:
-    """几遍重复实验之间的波动；只跑过一遍时给 `None`，不给 0。
-
-    ⚠ 给 0 会被读成「这一列的重要性非常稳」，而实际是「只打乱了一遍，稳不稳
-    不知道」。
-    Args: values。
-    """
+    """计算多次重复结果的标准差，不足两次时返回空。Args: values。"""
     return None if len(values) < MIN_POINTS else deviation_of(values)
 
 
 def residual_marks(mean: float, deviation: float) -> list[dict[str, Any]]:
-    """残差直方上的参考线：零、偏均值、±1σ。
-
-    ⚠ σ=0 时不画那两条：它们会与偏均值叠在同一处，读起来像一条粗线。
-    Args: mean, deviation。
-    """
+    """生成残差直方图的零点、均值与标准差参考线。Args: mean, deviation。"""
     marks: list[dict[str, Any]] = [
         {"at": _ZERO, "label": "零误差", "intent": "warning"},
         {"at": mean, "label": "偏均值", "intent": "info"},

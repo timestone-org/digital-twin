@@ -1,28 +1,44 @@
-/**
- * @fileoverview 网格材质所有权协调钩子：存放在各网格自身的 `userData` 上（零模块级可变状态），
- * 让 `PartMaterials` 与 `ModelThemeController` 在替换或复原 `mesh.material` 前后有序衔接。
- */
+/** @fileoverview 网格材质所有权协调钩子，用于衔接部件材质层与主题透视层的材质替换与复原。 */
 import type * as THREE from 'three'
 
-/** 模型主题/透视控制器在网格材质替换前后接收的通知。 */
+/** 模型主题或透视控制器在材质变更前后接收的通知契约。 */
 export interface ThemeMaterialHook {
+  /**
+   * 材质被替换前触发。
+   * @param mesh 目标网格
+   */
   beforeReplace(mesh: THREE.Mesh): void
+  /**
+   * 材质被替换后触发。
+   * @param mesh 目标网格
+   */
   afterReplace(mesh: THREE.Mesh): void
+  /**
+   * 部件材质外观应用后触发。
+   * @param mesh 目标网格
+   * @param hasColorOverride 是否存在颜色覆盖
+   */
   afterStyleApply(mesh: THREE.Mesh, hasColorOverride: boolean): void
 }
 
-/** 部件材质层在主题/透视撤销或释放后接收的重涂通知。 */
+/** 部件材质层在主题或透视叠加层复原后接收的通知契约。 */
 export interface PartMaterialHook {
+  /** 叠加层撤销或释放后通知部件层刷新外观。 */
   onOverlayRestored(): void
 }
 
+/** 单个网格上挂载的材质协调钩子集合。 */
 interface MeshHookBag {
   themes: Set<ThemeMaterialHook>
   parts: Set<PartMaterialHook>
 }
 
-const MESH_HOOKS_KEY = Symbol('dt-mesh-material-hooks')
+const MESH_HOOKS_KEY = Symbol('dt-mesh-material-hooks') // 网格 userData 中存储协调钩子集合的键
 
+/**
+ * 校验未知值是否为有效的网格钩子集合。
+ * @param value 待校验的值
+ */
 function isMeshHookBag(value: unknown): value is MeshHookBag {
   return (
     typeof value === 'object' &&
@@ -34,11 +50,19 @@ function isMeshHookBag(value: unknown): value is MeshHookBag {
   )
 }
 
+/**
+ * 读取网格上已注册的钩子集合。
+ * @param mesh 目标网格
+ */
 function readBag(mesh: THREE.Mesh): MeshHookBag | null {
   const value: unknown = Reflect.get(mesh.userData, MESH_HOOKS_KEY)
   return isMeshHookBag(value) ? value : null
 }
 
+/**
+ * 获取或创建网格上的钩子集合。
+ * @param mesh 目标网格
+ */
 function ensureBag(mesh: THREE.Mesh): MeshHookBag {
   const existing = readBag(mesh)
   if (existing !== null) return existing
@@ -47,12 +71,21 @@ function ensureBag(mesh: THREE.Mesh): MeshHookBag {
   return bag
 }
 
+/**
+ * 在钩子集合为空时移除其在网格上的挂载项。
+ * @param mesh 目标网格
+ * @param bag 对应的钩子集合
+ */
 function cleanupBag(mesh: THREE.Mesh, bag: MeshHookBag): void {
   if (bag.themes.size > 0 || bag.parts.size > 0) return
   Reflect.deleteProperty(mesh.userData, MESH_HOOKS_KEY)
 }
 
-/** 注册网格上的主题/透视材质协调钩子。 */
+/**
+ * 注册网格的主题材质协调钩子。
+ * @param mesh 目标网格
+ * @param hook 主题材质钩子
+ */
 export function registerThemeHook(
   mesh: THREE.Mesh,
   hook: ThemeMaterialHook,
@@ -60,7 +93,11 @@ export function registerThemeHook(
   ensureBag(mesh).themes.add(hook)
 }
 
-/** 注销网格上的主题/透视材质协调钩子。 */
+/**
+ * 注销网格的主题材质协调钩子。
+ * @param mesh 目标网格
+ * @param hook 主题材质钩子
+ */
 export function unregisterThemeHook(
   mesh: THREE.Mesh,
   hook: ThemeMaterialHook,
@@ -71,7 +108,11 @@ export function unregisterThemeHook(
   cleanupBag(mesh, bag)
 }
 
-/** 注册网格上的部件材质重涂钩子。 */
+/**
+ * 注册网格的部件材质重涂钩子。
+ * @param mesh 目标网格
+ * @param hook 部件材质钩子
+ */
 export function registerPartHook(
   mesh: THREE.Mesh,
   hook: PartMaterialHook,
@@ -79,7 +120,11 @@ export function registerPartHook(
   ensureBag(mesh).parts.add(hook)
 }
 
-/** 注销网格上的部件材质重涂钩子。 */
+/**
+ * 注销网格的部件材质重涂钩子。
+ * @param mesh 目标网格
+ * @param hook 部件材质钩子
+ */
 export function unregisterPartHook(
   mesh: THREE.Mesh,
   hook: PartMaterialHook,
@@ -90,21 +135,31 @@ export function unregisterPartHook(
   cleanupBag(mesh, bag)
 }
 
-/** 替换 `mesh.material` 前通知主题/透视层还原原始属性并摘除旧引用。 */
+/**
+ * 通知主题层网格材质即将被替换。
+ * @param mesh 目标网格
+ */
 export function notifyBeforeMaterialReplace(mesh: THREE.Mesh): void {
   const bag = readBag(mesh)
   if (bag === null) return
   for (const hook of [...bag.themes]) hook.beforeReplace(mesh)
 }
 
-/** 替换 `mesh.material` 后通知主题/透视层重新索引新材质并补涂激活态。 */
+/**
+ * 通知主题层网格材质已完成替换。
+ * @param mesh 目标网格
+ */
 export function notifyAfterMaterialReplace(mesh: THREE.Mesh): void {
   const bag = readBag(mesh)
   if (bag === null) return
   for (const hook of [...bag.themes]) hook.afterReplace(mesh)
 }
 
-/** 部件外观写入后通知主题/透视层保留拉丝纹理、主题基色与 X-Ray 透视。 */
+/**
+ * 通知主题层部件材质外观已应用。
+ * @param mesh 目标网格
+ * @param hasColorOverride 是否存在颜色覆盖
+ */
 export function notifyAfterMaterialStyleApply(
   mesh: THREE.Mesh,
   hasColorOverride: boolean,
@@ -115,7 +170,10 @@ export function notifyAfterMaterialStyleApply(
     hook.afterStyleApply(mesh, hasColorOverride)
 }
 
-/** 主题/透视退出或卸载后通知部件层从干净基线重涂当前外观。 */
+/**
+ * 通知部件层叠加样式已复原。
+ * @param mesh 目标网格
+ */
 export function notifyPartOverlayRestored(mesh: THREE.Mesh): void {
   const bag = readBag(mesh)
   if (bag === null) return

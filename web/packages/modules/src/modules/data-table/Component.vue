@@ -1,13 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview data-table 的渲染：读一次形态与表，摆成一行表头加 N 行数据。
- * 表头与数据行共用同一份列宽模板（`--dtb-cols-tpl`），逐格四档由 `cells.ts` 定好、
- * 这里只按 `state` 挂修饰类，见 docs/MODULE_DATA_TABLE_DESIGN.md §5。
- *
- * ⚠ 顶层配置键在本文件里字面读一遍：判「声明了没人读」的那道闸认的是 `config.<键>`
- * 这种写法，而绑定槽键那条闸只扫模块目录本身。
- * ⚠ 行的 `key` 是行名签名加出现序，不是下标：用下标做键会让「删掉中间一行」
- * 变成「最后一行消失、其余全部错位」。
+ * @fileoverview 数据表格模块渲染组件，用于展示表头、数据行、单元格状态与行依据入口。
  */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
 import { computed, inject, ref } from 'vue'
@@ -36,6 +29,10 @@ const showEvidence = inject<((row: TableEvidence) => void) | null>(
   null,
 )
 const activeRow = ref('')
+/**
+ * 打开指定行的依据查看视图。
+ * @param row 选中的表格行数据
+ */
 function inspectRow(row: TableRowView) {
   if (!showEvidence || !props.meta?.nodeId) return
   activeRow.value = row.key
@@ -66,21 +63,15 @@ const view = computed(() =>
   }),
 )
 
-/**
- * 整块的 CSS 变量：外观那一半来自 `look`，列宽模板来自数据侧算出的那一份。
- * ⚠ 列宽模板只在这里落一次，表头与数据行都读同一个变量——两处各拼一份就会错列。
- */
 const vars = computed<TableVars>(() => ({
   ...look.value.vars,
   '--dtb-cols-tpl': view.value.columnsTemplate,
 }))
 
 /**
- * 点这一行。
- * ⚠ 吞冒泡是**有条件**的：配了行名就吞（否则同一次点击会再被「整块可点」兜底抛一个
- * 没有 value 的 click，toggle 类动作当场自我抵消）；没配就放它上去。
- * @param row 被点的那一行
- * @param event 原生点击事件
+ * 处理行点击并向上派发行联动事件。
+ * @param row 被点击的行数据
+ * @param event 点击事件对象
  */
 function onPick(row: TableRowView, event: MouseEvent): void {
   if (row.emitValue === '') return

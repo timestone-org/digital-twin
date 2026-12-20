@@ -6,6 +6,14 @@ import type {
 } from '@dt/contracts'
 import { bdmSourceConfig } from './templateGraph'
 
+/**
+ * 构造按网格坐标放置的算子节点。
+ * @param id 节点标识
+ * @param operator 算子编码
+ * @param alias 节点显示名称
+ * @param at 列与行网格坐标
+ * @param config 算子参数配置
+ */
 function node(
   id: string,
   operator: string,
@@ -22,6 +30,13 @@ function node(
   }
 }
 
+/**
+ * 构造两个算子节点间的端口连线。
+ * @param from 起点节点标识
+ * @param to 终点节点标识
+ * @param fromPort 起点输出端口名称
+ * @param toPort 终点输入端口名称
+ */
 function connect(
   from: string,
   to: string,
@@ -37,6 +52,7 @@ function connect(
   }
 }
 
+/** 构造历史负荷平移与精确关联节点。 */
 function historyNodes(): ModelingGraphNode[] {
   return [
     node('h', 'select_columns', '仅取历史负荷', [3, 1], { columns: ['负荷'] }),
@@ -67,6 +83,7 @@ function historyNodes(): ModelingGraphNode[] {
   ]
 }
 
+/** 构造样本过滤、周期编码、切分、训练与评估节点。 */
 function trainingNodes(): ModelingGraphNode[] {
   return [
     node('d', 'drop_missing', '剔除缺失目标或历史输入的时段', [8, 0], {
@@ -102,6 +119,7 @@ function trainingNodes(): ModelingGraphNode[] {
   ]
 }
 
+/** 构建未来 6 小时半小时负荷预测工作流图。 */
 export function shortTermLoadGraph(): ModelingGraph {
   return {
     format_version: '1.0',

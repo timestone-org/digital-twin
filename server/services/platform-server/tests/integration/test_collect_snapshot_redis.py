@@ -1,8 +1,4 @@
-"""守真 Redis 上的快照读：按数据源分组 HMGET、缺失就是缺失。
-
-⚠ 这条链路的两端在两个仓里（collector 写、平台读），假件替掉 Redis 就等于把
-「两侧编码一致」这件要验的事自己实现一遍。
-"""
+"""验证实时快照读取在缺失值、不可达与属主变更场景下的行为契约。"""
 
 import json
 import uuid
@@ -27,8 +23,8 @@ from platform_server.apps.collect.services.snapshot_source import (
 )
 from timeseries import compose_node_key
 
-NOW_MS = 1_760_000_000_000
-SNAPSHOT_TTL_S = 60
+NOW_MS = 1_760_000_000_000  # 测试固定毫秒时间戳
+SNAPSHOT_TTL_S = 60  # 测试快照过期秒数
 
 
 @pytest.fixture
@@ -80,6 +76,10 @@ async def seed(
 async def test_the_values_collector_wrote_come_back_by_identity(
     snapshots: RedisSnapshotSource, redis_url: str, source_id: uuid.UUID
 ) -> None:
+    """验证写入的快照值可按节点键准确读回。
+
+    Args: snapshots, redis_url, source_id。
+    """
     await seed(redis_url, source_id, {"outlet_temp": 21.5, "inlet_temp": 18.0})
     outlet = compose_node_key(source_id, "outlet_temp")
     readings = await snapshots.read([outlet])
@@ -91,7 +91,10 @@ async def test_the_values_collector_wrote_come_back_by_identity(
 async def test_a_point_that_was_never_reported_is_simply_absent(
     snapshots: RedisSnapshotSource, redis_url: str, source_id: uuid.UUID
 ) -> None:
-    # ⚠ 补一个零值等于凭空造一条现场读数
+    """验证未上报的点位在快照结果中保持缺失。
+
+    Args: snapshots, redis_url, source_id。
+    """
     await seed(redis_url, source_id, {"outlet_temp": 21.5})
     missing = compose_node_key(source_id, "nowhere")
     readings = await snapshots.read([missing])
@@ -101,6 +104,7 @@ async def test_a_point_that_was_never_reported_is_simply_absent(
 async def test_a_source_with_no_snapshot_at_all_reads_empty(
     snapshots: RedisSnapshotSource, source_id: uuid.UUID
 ) -> None:
+    """验证无任何快照的数据源返回空结果。Args: snapshots, source_id。"""
     readings = await snapshots.read([compose_node_key(source_id, "outlet")])
     assert readings == {}
 
@@ -108,6 +112,10 @@ async def test_a_source_with_no_snapshot_at_all_reads_empty(
 async def test_points_from_two_sources_are_read_in_one_round(
     snapshots: RedisSnapshotSource, redis_url: str, source_id: uuid.UUID
 ) -> None:
+    """验证单次读取可同时返回多个数据源的点位快照。
+
+    Args: snapshots, redis_url, source_id。
+    """
     other_source = uuid.uuid4()
     await seed(redis_url, source_id, {"outlet_temp": 21.5})
     await seed(redis_url, other_source, {"run_state": True})
@@ -122,19 +130,21 @@ async def test_points_from_two_sources_are_read_in_one_round(
 async def test_asking_for_nothing_touches_no_connection(
     snapshots: RedisSnapshotSource,
 ) -> None:
+    """验证空查询列表直接返回空字典。Args: snapshots。"""
     assert await snapshots.read([]) == {}
 
 
 async def test_a_live_redis_answers_the_selfcheck(
     snapshots: RedisSnapshotSource,
 ) -> None:
+    """验证存活存储能通过连通性自检。Args: snapshots。"""
     assert await snapshots.ping() is True
 
 
 async def test_an_unreachable_redis_fails_loudly_instead_of_reading_empty(
     source_id: uuid.UUID,
 ) -> None:
-    # ⚠ 空结果与「这些点位确实没有值」分不开，故读不到必须抛
+    """验证存储不可达时抛出依赖不可用异常且自检失败。Args: source_id。"""
     source = RedisSnapshotSource(url="redis://127.0.0.1:1/0", timeout_s=0.2)
     try:
         with pytest.raises(DependencyUnavailable):
@@ -163,6 +173,10 @@ async def test_only_the_current_owner_makes_a_snapshot_fresh(
     source_id: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证仅当前属主写入的快照视为新鲜状态。
+
+    Args: snapshots, redis_url, source_id, monkeypatch。
+    """
     lease_key = f"collect:test:leader:{uuid.uuid4()}"
     monkeypatch.setattr(
         snapshot_source, "COLLECT_LEASE_KEY", lease_key, raising=False
@@ -210,6 +224,10 @@ async def test_legacy_writer_values_remain_visible_but_stale_on_rollback(
     source_id: uuid.UUID,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证旧版写入值仍可读出但标记为陈旧状态。
+
+    Args: snapshots, redis_url, source_id, monkeypatch。
+    """
     lease_key = f"collect:test:leader:{uuid.uuid4()}"
     monkeypatch.setattr(snapshot_source, "COLLECT_LEASE_KEY", lease_key)
     owner_key = snapshot_owners_key(source_id)
@@ -246,6 +264,10 @@ async def test_late_legacy_write_cannot_reuse_the_current_owner_stamp(
     monkeypatch: pytest.MonkeyPatch,
     changed: Mapping[str, object],
 ) -> None:
+    """验证旧写入覆盖后不再被判定为当前属主的新鲜快照。
+
+    Args: snapshots, redis_url, source_id, monkeypatch, changed。
+    """
     lease_key = f"collect:test:leader:{uuid.uuid4()}"
     monkeypatch.setattr(snapshot_source, "COLLECT_LEASE_KEY", lease_key)
     key, owners = snapshot_key(source_id), snapshot_owners_key(source_id)

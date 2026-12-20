@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 顶栏与内容交界处的居中悬浮胶囊页签，支持滚动按钮、溢出菜单、中键关闭与批量关闭确认。 */
+/** @fileoverview 工作页签栏，提供滚动导航、溢出列表、中键关闭与批量关闭确认。 */
 import {
   computed,
   onActivated,
@@ -34,6 +34,7 @@ const canCloseOthers = computed(() =>
   ),
 )
 
+/** 更新页签栏溢出标记与左右滚动可用状态。 */
 function syncOverflow(): void {
   const element = strip.value
   if (element === null) {
@@ -48,6 +49,7 @@ function syncOverflow(): void {
   canScrollRight.value = maxScroll - element.scrollLeft > 2
 }
 
+/** 将当前激活页签移入可见区域并更新滚动状态。 */
 function revealActive(): void {
   strip.value
     ?.querySelector('[aria-current="page"]')
@@ -55,6 +57,10 @@ function revealActive(): void {
   syncOverflow()
 }
 
+/**
+ * 将垂直滚轮输入转为页签栏横向滚动。
+ * @param event 滚轮事件
+ */
 function scrollTabs(event: WheelEvent): void {
   const element = strip.value
   if (element === null || element.scrollWidth <= element.clientWidth) return
@@ -64,6 +70,10 @@ function scrollTabs(event: WheelEvent): void {
   event.preventDefault()
 }
 
+/**
+ * 按指定方向步进滚动页签栏。
+ * @param direction 滚动方向，-1 为向左，1 为向右
+ */
 function scrollByDirection(direction: -1 | 1): void {
   const element = strip.value
   if (element === null) return
@@ -81,16 +91,29 @@ function scrollByDirection(direction: -1 | 1): void {
   syncOverflow()
 }
 
+/**
+ * 响应鼠标中键点击关闭指定页签。
+ * @param key 目标页签标识
+ */
 function onMiddleClose(key: string): void {
   if (key === '/' || workspace === null || workspace.closing.value) return
   void workspace.close(key)
 }
 
+/**
+ * 关闭溢出菜单并跳转至目标页签路径。
+ * @param fullPath 目标页签完整路径
+ * @param closePopover 关闭溢出菜单的回调
+ */
 function jumpToTab(fullPath: string, closePopover: () => void): void {
   closePopover()
   void router.push(fullPath)
 }
 
+/**
+ * 确认并关闭除首页与当前页签外的其他页签。
+ * @param event 触发按钮的鼠标事件
+ */
 async function closeOthers(event: MouseEvent): Promise<void> {
   if (workspace === null || workspace.closing.value || !canCloseOthers.value)
     return
@@ -120,6 +143,7 @@ async function closeOthers(event: MouseEvent): Promise<void> {
   }
 }
 
+/** 取消当前组件发起的关闭确认。 */
 function cancelOwnConfirmation(): void {
   isMenuOpen.value = false
   if (
@@ -129,11 +153,13 @@ function cancelOwnConfirmation(): void {
     confirm.resolve(false)
 }
 
+/** 停止监听页签栏尺寸变化。 */
 function disconnectObserver(): void {
   resizeObserver?.disconnect()
   resizeObserver = null
 }
 
+/** 开始监听页签栏尺寸变化以同步溢出状态。 */
 function connectObserver(): void {
   disconnectObserver()
   if (strip.value === null || typeof ResizeObserver === 'undefined') return
@@ -327,7 +353,6 @@ watch(
 
 <style scoped lang="scss">
 .workspace-tabs {
-  /* 两侧给标题块与操作区留的宽度 */
   --workspace-tabs-side-reserve: 17rem;
 
   position: absolute;
@@ -337,8 +362,6 @@ watch(
   display: flex;
   align-items: center;
   width: max-content;
-  // ⚠ 居中骑在顶栏下沿上：两侧各让出标题块与操作区的宽度，满了就在条内横滚，
-  // 不让 48rem 的上限在窄屏上盖住副标题与右侧按钮
   max-width: min(
     var(--workspace-tabs-max-width),
     max(16rem, calc(100% - 2 * var(--workspace-tabs-side-reserve)))

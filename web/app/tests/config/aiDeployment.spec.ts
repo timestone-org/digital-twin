@@ -1,6 +1,7 @@
 /** @fileoverview AI 功能开关对导航、路由与助手装配的交付契约。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// AI 功能相关路由路径
 const AI_PATHS = [
   '/knowledge',
   '/knowledge/chat',
@@ -13,6 +14,7 @@ afterEach(() => {
   vi.resetModules()
 })
 
+/** 按开关取值验证 AI 功能装配契约。 */
 describe.each([
   { raw: 'true', isEnabled: true },
   { raw: 'false', isEnabled: false },
@@ -22,6 +24,7 @@ describe.each([
     vi.stubEnv('VITE_AI_ENABLED', raw)
   })
 
+  /** 验证导航入口随开关显示并保留业务建模入口。 */
   it('导航按开关展示知识库与模型管理，保留业务建模入口', async () => {
     const { NAV_ITEMS } = await import('@/components/layout/navItems')
     const paths = NAV_ITEMS.flatMap((item) => item.children ?? [item]).map(
@@ -37,6 +40,7 @@ describe.each([
     expect(paths).toContain('/reports')
   })
 
+  /** 验证关闭开关后 AI 路由不可达而业务路由正常。 */
   it('关闭后的 AI 地址无法匹配业务页面，其他路由继续可用', async () => {
     const { router } = await import('@/router')
     try {
@@ -54,6 +58,7 @@ describe.each([
     }
   })
 
+  /** 验证助手交互接口仅在开关启用时安装。 */
   it('助手只在功能启用时安装交互口子', async () => {
     const { installAiAssistant } = await import('@/bootstrap/ai')
     const { aiPorts, isAiInstalled } = await import('@/features/ai/ports')
@@ -63,6 +68,7 @@ describe.each([
   })
 })
 
+/** 验证禁用与启用 AI 时的专用配置校验策略。 */
 it('无 AI 构建忽略知识库专用配置，完整部署仍严格校验', async () => {
   vi.stubEnv('VITE_AI_ENABLED', 'false')
   vi.stubEnv('VITE_KNOWLEDGE_CHAT_MAX_ACTIVE_LIVE_CARDS', 'invalid')
@@ -72,6 +78,7 @@ it('无 AI 构建忽略知识库专用配置，完整部署仍严格校验', asy
   await expect(import('@/config/app')).rejects.toThrow('必须是正整数')
 })
 
+/** 验证网关禁用标记优先于构建时开关。 */
 it('网关禁用优先于完整前端，业务路由可用且助手未装配', async () => {
   const flag = document.createElement('meta')
   flag.name = 'dt-ai-enabled'
@@ -96,6 +103,7 @@ it('网关禁用优先于完整前端，业务路由可用且助手未装配', a
   }
 })
 
+/** 验证关闭 AI 后拦截 AI 请求并放行业务请求。 */
 it('无 AI 时阻止普通、流式和字节请求访问 AI 接口，仍放行业务请求', async () => {
   vi.stubEnv('VITE_AI_ENABLED', 'false')
   const fetcher = vi.fn().mockResolvedValue(

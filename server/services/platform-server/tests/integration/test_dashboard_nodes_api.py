@@ -1,8 +1,4 @@
-"""节点面：id 稳定、撞键 409、父子与模块类型写错一律 400 且指到字段。
-
-⚠ 参考实现在这些位置全是静默降级 + 200：父节点找不到就悄悄变顶层、
-模块类型拼错照常入库。
-"""
+"""验证大屏节点增删改查、键冲突及父子关系与模块类型校验契约。"""
 
 import uuid
 
@@ -30,7 +26,7 @@ pytestmark = pytest.mark.requires_postgres
 
 
 async def make_screen(client: httpx.AsyncClient) -> str:
-    """建一个项目加一张大屏，回大屏 id。
+    """创建测试项目与大屏并返回大屏标识。
 
     Args: client。
     """
@@ -42,6 +38,10 @@ async def make_screen(client: httpx.AsyncClient) -> str:
 async def test_a_created_node_keeps_the_geometry_it_was_given(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新建节点保留传入的位置与尺寸。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     node = await make_node(app_client, dashboard_id=dashboard_id)
     assert (node["x"], node["y"], node["w"], node["h"]) == (0, 0, 1920, 96)
@@ -50,6 +50,10 @@ async def test_a_created_node_keeps_the_geometry_it_was_given(
 async def test_a_created_node_answers_with_a_location_header(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新建节点响应携带资源位置响应头。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     response = await app_client.post(
         f"{DASHBOARDS_URL}/{dashboard_id}/nodes", json=node_body()
@@ -61,7 +65,10 @@ async def test_a_created_node_answers_with_a_location_header(
 async def test_a_node_beyond_the_dashboard_cap_is_refused(
     app_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # ⚠ 逐个建能越过整树替换钉的上限，越过之后整树保存、复制、导出全都失败
+    """验证超过单屏节点上限时拒绝继续创建节点。
+
+    Args: app_client, monkeypatch。
+    """
     monkeypatch.setattr(node_service, "MAX_NODES_PER_DASHBOARD", 2)
     dashboard_id = await make_screen(app_client)
     await make_node(app_client, dashboard_id=dashboard_id)
@@ -76,6 +83,10 @@ async def test_a_node_beyond_the_dashboard_cap_is_refused(
 async def test_an_unregistered_module_type_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证创建未知模块类型的节点被拒绝并指出字段。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     response = await app_client.post(
         f"{DASHBOARDS_URL}/{dashboard_id}/nodes",
@@ -88,6 +99,10 @@ async def test_an_unregistered_module_type_is_refused(
 async def test_the_unknown_module_error_carries_the_domain_code(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证未知模块类型错误返回约定的业务错误码。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     response = await app_client.post(
         f"{DASHBOARDS_URL}/{dashboard_id}/nodes",
@@ -99,6 +114,10 @@ async def test_the_unknown_module_error_carries_the_domain_code(
 async def test_a_parent_that_does_not_exist_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证指定不存在的父节点时拒绝创建。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     response = await app_client.post(
         f"{DASHBOARDS_URL}/{dashboard_id}/nodes",
@@ -110,6 +129,10 @@ async def test_a_parent_that_does_not_exist_is_refused(
 async def test_a_parent_on_another_dashboard_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证引用其他大屏上的父节点时拒绝创建。
+
+    Args: app_client。
+    """
     first = await make_screen(app_client)
     second = await make_screen(app_client)
     stranger = await make_node(app_client, dashboard_id=first)
@@ -123,6 +146,10 @@ async def test_a_parent_on_another_dashboard_is_refused(
 async def test_two_nodes_claiming_one_client_key_conflict(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证同一大屏内重复客户端键返回冲突错误。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     await make_node(
         app_client, dashboard_id=dashboard_id, body=node_body(client_key="a")
@@ -139,6 +166,10 @@ async def test_two_nodes_claiming_one_client_key_conflict(
 async def test_the_same_client_key_on_two_dashboards_is_fine(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证不同大屏允许使用相同的客户端键。
+
+    Args: app_client。
+    """
     first = await make_screen(app_client)
     second = await make_screen(app_client)
     await make_node(
@@ -153,6 +184,10 @@ async def test_the_same_client_key_on_two_dashboards_is_fine(
 async def test_an_update_keeps_the_node_id(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证局部更新节点后保留原标识并应用修改。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     node = await make_node(app_client, dashboard_id=dashboard_id)
     response = await app_client.patch(
@@ -165,6 +200,10 @@ async def test_an_update_keeps_the_node_id(
 async def test_reparenting_a_node_onto_itself_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证将节点父级设为自身时被拒绝。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     node = await make_node(app_client, dashboard_id=dashboard_id)
     response = await app_client.patch(
@@ -176,6 +215,10 @@ async def test_reparenting_a_node_onto_itself_is_refused(
 async def test_a_two_node_cycle_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证形成两节点父子环路的更新被拒绝。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     root = await make_node(
         app_client, dashboard_id=dashboard_id, body=node_body(client_key="r")
@@ -195,6 +238,10 @@ async def test_a_two_node_cycle_is_refused(
 async def test_clearing_the_parent_lifts_a_node_to_the_top(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证清空父节点标识可将节点提升为顶层节点。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     root = await make_node(
         app_client, dashboard_id=dashboard_id, body=node_body(client_key="r")
@@ -213,6 +260,10 @@ async def test_clearing_the_parent_lifts_a_node_to_the_top(
 async def test_deleting_a_node_takes_its_subtree(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除父节点会一并移除其子节点。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     root = await make_node(
         app_client, dashboard_id=dashboard_id, body=node_body(client_key="r")
@@ -231,6 +282,10 @@ async def test_deleting_a_node_takes_its_subtree(
 async def test_the_node_listing_is_ordered_by_parent_then_layer(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证节点列表按父级与层级顺序返回。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     top = await make_node(
         app_client, dashboard_id=dashboard_id, body=node_body(client_key="t")
@@ -251,6 +306,10 @@ async def test_the_node_listing_is_ordered_by_parent_then_layer(
 async def test_node_listing_can_filter_by_module_type_and_client_key(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证节点列表支持按模块类型与客户端键筛选。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     await make_node(
         app_client,
@@ -282,6 +341,10 @@ async def test_node_listing_can_filter_by_module_type_and_client_key(
 async def test_a_missing_node_answers_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证查询不存在的节点时返回未找到及业务码。
+
+    Args: app_client。
+    """
     response = await app_client.get(f"{NODES_URL}/{uuid.uuid4()}")
     assert response.status_code == HTTP_NOT_FOUND
     assert response.json()["code"] == 41003
@@ -290,6 +353,10 @@ async def test_a_missing_node_answers_not_found(
 async def test_a_zero_width_node_is_refused_by_the_schema(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证宽度为零的节点请求被参数校验拒绝。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     body = node_body()
     body["w"] = 0
@@ -302,6 +369,10 @@ async def test_a_zero_width_node_is_refused_by_the_schema(
 async def test_an_unknown_field_in_the_body_is_refused(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证请求体包含未定义字段时被拒绝。
+
+    Args: app_client。
+    """
     dashboard_id = await make_screen(app_client)
     body = node_body()
     body["zIndex"] = 3

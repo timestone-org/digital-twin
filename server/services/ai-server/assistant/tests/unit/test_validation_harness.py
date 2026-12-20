@@ -16,10 +16,10 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-ROOT = Path(__file__).resolve().parents[6]
-SESSION_ID = "00000000-0000-7000-8000-000000000001"
-SESSIONS = "/api/v1/assistant/sessions"
-INVALID_URLS = (
+ROOT = Path(__file__).resolve().parents[6]  # 仓库根目录
+SESSION_ID = "00000000-0000-7000-8000-000000000001"  # 合成会话 ID
+SESSIONS = "/api/v1/assistant/sessions"  # 会话资源接口路径
+INVALID_URLS = (  # 非法或远程目标地址用例
     "http://127.0.0.1:4141@outside.example/private?token=synthetic",
     "http://user:synthetic@127.0.0.1:4141",
     "http://@127.0.0.1:4141",
@@ -47,7 +47,7 @@ ReceiptScenario = Callable[
 
 @dataclass(frozen=True)
 class Verifier:
-    """动态脚本边界只暴露本轮验证的入口。"""
+    """封装动态加载的验收脚本测试入口。"""
 
     arguments: Arguments
     summary_case: Scenario
@@ -56,7 +56,10 @@ class Verifier:
 
 
 def _verifier(module: ModuleType) -> Verifier:
-    """在动态加载边界收敛场景签名；Args: module。"""
+    """提取动态加载模块中的验收脚本入口。
+
+    Args: module。
+    """
     return Verifier(
         arguments=cast("Arguments", module._arguments),
         summary_case=cast("Scenario", module._summary_case),
@@ -66,7 +69,10 @@ def _verifier(module: ModuleType) -> Verifier:
 
 
 def _load(monkeypatch: pytest.MonkeyPatch, filename: str) -> ModuleType:
-    """只加载仓内验收脚本，不运行入口；Args: monkeypatch, filename。"""
+    """动态加载仓内指定验收脚本模块。
+
+    Args: monkeypatch, filename。
+    """
     path = ROOT / "postman/tests" / filename
     spec = importlib.util.spec_from_file_location(path.stem, path)
     assert spec is not None
@@ -81,6 +87,10 @@ def _load(monkeypatch: pytest.MonkeyPatch, filename: str) -> ModuleType:
 def test_validation_factory_rejects_nonlocal_or_ambiguous_urls(
     monkeypatch: pytest.MonkeyPatch, url: str
 ) -> None:
+    """验证验收应用工厂拒绝非本地或有歧义的目标地址。
+
+    Args: monkeypatch, url。
+    """
     module = _load(monkeypatch, "assistant_context_app.py")
     settings = SimpleNamespace(
         postgres_host="127.0.0.1",
@@ -107,6 +117,10 @@ def test_validation_cli_rejects_urls_without_echoing_them(
     argument: str,
     url: str,
 ) -> None:
+    """验证验收命令行拒绝非法地址且不回显原文。
+
+    Args: monkeypatch, capsys, argument, url。
+    """
     verifier = _verifier(_load(monkeypatch, "verify_assistant_context.py"))
     monkeypatch.setattr(sys, "argv", ["verify", argument, url])
 
@@ -123,6 +137,10 @@ def test_validation_cli_rejects_urls_without_echoing_them(
 def test_explicit_loopback_ports_remain_usable(
     monkeypatch: pytest.MonkeyPatch, url: str
 ) -> None:
+    """验证显式指定端口的回环地址可正常通过校验。
+
+    Args: monkeypatch, url。
+    """
     module = _load(monkeypatch, "assistant_context_app.py")
     settings = SimpleNamespace(
         postgres_host="127.0.0.1",
@@ -143,7 +161,7 @@ def test_explicit_loopback_ports_remain_usable(
 
 
 def _session_body() -> dict[str, object]:
-    """提供真实新建会话契约所需的合成字段。"""
+    """构造符合新建会话契约的合成响应体。"""
     return {
         "id": SESSION_ID,
         "user_id": SESSION_ID,
@@ -161,9 +179,16 @@ def _session_body() -> dict[str, object]:
 def _transport(
     requests: list[tuple[str, str]], delete_status: int = 204
 ) -> httpx.MockTransport:
-    """只接受创建、控制与精确删除；Args: requests, delete_status。"""
+    """构造仅放行创建、控制与精确删除请求的模拟传输层。
+
+    Args: requests, delete_status。
+    """
 
     def handle(request: httpx.Request) -> httpx.Response:
+        """记录请求并按路径返回合成响应。
+
+        Args: request。
+        """
         requests.append((request.method, request.url.path))
         if request.url.path == "/control":
             return httpx.Response(200)
@@ -185,7 +210,10 @@ async def _run_case(
     client: httpx.AsyncClient,
     provider: httpx.AsyncClient,
 ) -> None:
-    """从实际场景入口观察清理；Args: verifier, scenario, client, provider。"""
+    """按场景名称执行对应的验收用例。
+
+    Args: verifier, scenario, client, provider。
+    """
     maker = async_sessionmaker[AsyncSession]()
     if scenario == "receipt":
         await verifier.receipt_case(client, provider)
@@ -202,6 +230,10 @@ async def test_failure_or_cancellation_deletes_the_created_session(
     scenario: str,
     failure: type[BaseException],
 ) -> None:
+    """验证场景失败或取消后精确删除已创建的会话一次。
+
+    Args: monkeypatch, scenario, failure。
+    """
     module = _load(monkeypatch, "verify_assistant_context.py")
     monkeypatch.setattr(
         module, "_seed", AsyncMock(side_effect=failure("seed interrupted"))
@@ -230,6 +262,10 @@ async def test_failed_cleanup_is_reported_once_without_retry(
     monkeypatch: pytest.MonkeyPatch,
     scenario: str,
 ) -> None:
+    """验证会话清理失败时报错一次且不重试。
+
+    Args: monkeypatch, scenario。
+    """
     module = _load(monkeypatch, "verify_assistant_context.py")
     monkeypatch.setattr(module, "_seed", AsyncMock(return_value=[]))
     monkeypatch.setattr(
@@ -252,6 +288,7 @@ async def test_failed_cleanup_is_reported_once_without_retry(
     assert sum(method == "DELETE" for method, _ in requests) == 1
 
 
+# 优化模式下禁止 I/O 并验证清理仍执行的探针脚本
 OPTIMIZED_PROBE = """
 import asyncio, importlib.util, sys
 spec = importlib.util.spec_from_file_location(
@@ -310,6 +347,7 @@ print('blocked-before-http-and-db')
 
 
 async def test_optimized_main_blocks_io_and_cleanup_still_executes() -> None:
+    """验证优化模式下主入口阻止外部 I/O 且场景清理仍能执行。"""
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-O",

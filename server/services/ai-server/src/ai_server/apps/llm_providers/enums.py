@@ -1,25 +1,13 @@
-"""本模块的闭合集合：模型种类、供应商的接入形态与用途清单。
-
-⚠ 一律用 CHECK 约束而不是原生 ENUM（database-standard §3）。
-
-⚠ 用途码是**跨服务契约**：助手侧与知识库侧各自复述自己那几条字面量去目录里
-查，本服务不依赖它们（服务之间不许互相 import）。三侧逐字一致由前端的
-`llm-shapes.contract.spec.ts` 对着三份源码比对；漂开的表现是「界面上分配了、
-那一侧却还在用环境变量那一档」，而三边代码单看都对。
-
-⚠ 接入形态同理是跨服务契约：助手复述自己接得了的那几档，前端按它渲染表单。
-"""
+"""模型供应商领域的枚举常量、接入形态与用途定义。"""
 
 from dataclasses import dataclass
 
-# 与 llmcore 的 `MODEL_SPEC_KINDS` 逐字一致。嵌入模型与对话模型不通用，
-# 拿对话模型名去打 embeddings 端点是一条必然失败的调用
-MODEL_KIND_CHAT = "chat"
-MODEL_KIND_EMBEDDING = "embedding"
-MODEL_KIND_RERANK = "rerank"
-MODEL_KIND_PARSER = "parser"
-MODEL_KIND_ASR = "asr"
-MODEL_KINDS = (
+MODEL_KIND_CHAT = "chat"  # 对话模型种类
+MODEL_KIND_EMBEDDING = "embedding"  # 嵌入模型种类
+MODEL_KIND_RERANK = "rerank"  # 重排模型种类
+MODEL_KIND_PARSER = "parser"  # 文档解析模型种类
+MODEL_KIND_ASR = "asr"  # 语音识别模型种类
+MODEL_KINDS = (  # 支持的模型种类集合
     MODEL_KIND_CHAT,
     MODEL_KIND_EMBEDDING,
     MODEL_KIND_RERANK,
@@ -27,43 +15,34 @@ MODEL_KINDS = (
     MODEL_KIND_ASR,
 )
 
-# 登录那一路的认证方式。⚠ 闭合集合；API Key 那一路不落库，它在供应商行上
-AUTH_MODE_CHATGPT = "chatgpt"
-AUTH_MODES = (AUTH_MODE_CHATGPT,)
+AUTH_MODE_CHATGPT = "chatgpt"  # ChatGPT 订阅认证方式
+AUTH_MODES = (AUTH_MODE_CHATGPT,)  # 支持的认证方式集合
 
-# 用途属于哪一个消费方，界面按它分组
-CONSUMER_ASSISTANT = "assistant"
-CONSUMER_KNOWLEDGE = "knowledge"
-CONSUMER_PLATFORM = "platform"
+CONSUMER_ASSISTANT = "assistant"  # 助手消费方
+CONSUMER_KNOWLEDGE = "knowledge"  # 知识库消费方
+CONSUMER_PLATFORM = "platform"  # 平台消费方
+# 支持的消费方集合
 CONSUMERS = (CONSUMER_ASSISTANT, CONSUMER_KNOWLEDGE, CONSUMER_PLATFORM)
 
-# 一路供应商的**接入形态**：它决定这一路要配什么、由谁接得了，也决定消费方
-# 那一侧拿哪一个适配器去接。⚠ 形态是**行为**不是取值——加一种形态一定要有一个
-# 消费方真接得了它，光在这里加一档只会让界面配得出、那一侧一句话都说不出来
-PROVIDER_KIND_OPENAI_COMPAT = "openai_compat"
-PROVIDER_KIND_MINERU = "mineru"
-PROVIDER_KIND_FUNASR = "funasr"
-PROVIDER_KIND_CODEX_OAUTH = "codex_oauth"
+PROVIDER_KIND_OPENAI_COMPAT = "openai_compat"  # OpenAI 兼容接入形态
+PROVIDER_KIND_MINERU = "mineru"  # MinerU 文档解析接入形态
+PROVIDER_KIND_FUNASR = "funasr"  # FunASR 语音识别接入形态
+PROVIDER_KIND_CODEX_OAUTH = "codex_oauth"  # Codex 订阅登录接入形态
 
-
-# 重排的**线形方言**：重排不在 OpenAI 兼容口径里，各家的路径与请求体不同。
-# ⚠ 与 llmcore 的 `RERANK_DIALECTS` 逐字一致：这边配得出而那边没装的话，
-# 表现是「界面上选得中、调用时说不认识」，而两边代码单看都对
-RERANK_DIALECT_JINA = "jina"
-RERANK_DIALECT_DASHSCOPE = "dashscope"
+RERANK_DIALECT_JINA = "jina"  # Jina 兼容重排线形方言
+RERANK_DIALECT_DASHSCOPE = "dashscope"  # 阿里云百炼原生重排线形方言
 
 
 @dataclass(frozen=True)
 class RerankDialectSpec:
-    """一套重排线形在目录上的样子。"""
+    """重排线形方言的描述信息。"""
 
     code: str
     label: str
     description: str
 
 
-# ⚠ 第一个是默认那一路：没配方言的存量供应商按它解
-RERANK_DIALECTS: tuple[RerankDialectSpec, ...] = (
+RERANK_DIALECTS: tuple[RerankDialectSpec, ...] = (  # 重排线形方言列表
     RerankDialectSpec(
         code=RERANK_DIALECT_JINA,
         label="Jina 兼容",
@@ -83,15 +62,15 @@ RERANK_DIALECTS: tuple[RerankDialectSpec, ...] = (
     ),
 )
 
-RERANK_DIALECT_CODES: tuple[str, ...] = tuple(
+RERANK_DIALECT_CODES: tuple[str, ...] = tuple(  # 重排线形方言编码集合
     one.code for one in RERANK_DIALECTS
 )
-DEFAULT_RERANK_DIALECT = RERANK_DIALECT_CODES[0]
+DEFAULT_RERANK_DIALECT = RERANK_DIALECT_CODES[0]  # 默认重排线形方言
 
 
 @dataclass(frozen=True)
 class ProviderPreset:
-    """建一路供应商时能一键填上的一套取值。纯便利，不入库。"""
+    """新建供应商时的预设配置。"""
 
     code: str
     label: str
@@ -100,34 +79,29 @@ class ProviderPreset:
 
 @dataclass(frozen=True)
 class ProviderKindSpec:
-    """一种接入形态在目录上的样子：配什么、接得了什么。"""
+    """供应商接入形态的能力与配置规格。"""
 
     code: str
     label: str
     description: str
     # 是否需要端点地址
     is_endpoint_required: bool
-    # 要不要先走一次登录。⚠ 登录态在**消费方**那一侧（令牌要在每次调用前
-    # 可续期），目录里只记「这一路是要登录的」
+    # 是否需要先完成登录认证
     is_login_required: bool
-    # 这一形态登记得了哪几种模型
+    # 支持登记的模型种类
     model_kinds: tuple[str, ...]
-    # 哪几个消费方接得了这一形态。⚠ 分配时按它拦：指给一个接不了它的消费方，
-    # 表现是「界面上分配了、那一侧却一直在用环境变量那一档」
+    # 支持接入的消费方集合
     consumers: tuple[str, ...]
-    # 可调的推理档位；空表示这一形态没有这一档
+    # 可选推理档位集合
     efforts: tuple[str, ...] = ()
-    # 这一形态配得出哪几套重排线形；空表示它登记不了重排模型。
-    # ⚠ 由后端下发而不是前端写死：漂开的表现是「界面上选得中、保存时 422」
+    # 支持的重排线形方言列表
     rerank_dialects: tuple[RerankDialectSpec, ...] = ()
     presets: tuple[ProviderPreset, ...] = ()
 
 
-# ⚠ 推理档位与助手的 `REASONING_EFFORTS` 逐字一致：漂开的表现是界面上选得中
-# 的档位被端点回一条 400，而那条 400 里不会提到是哪一格
-CODEX_EFFORTS = ("low", "medium", "high", "xhigh")
+CODEX_EFFORTS = ("low", "medium", "high", "xhigh")  # Codex 推理档位集合
 
-PROVIDER_KINDS: tuple[ProviderKindSpec, ...] = (
+PROVIDER_KINDS: tuple[ProviderKindSpec, ...] = (  # 支持的接入形态列表
     ProviderKindSpec(
         code=PROVIDER_KIND_OPENAI_COMPAT,
         label="OpenAI 兼容端点",
@@ -144,9 +118,6 @@ PROVIDER_KINDS: tuple[ProviderKindSpec, ...] = (
             ProviderPreset(
                 code="dashscope",
                 label="阿里云百炼",
-                # ⚠ 只是个起手值：百炼现在推业务空间专属域名，形如
-                # `https://{业务空间id}.cn-beijing.maas.aliyuncs.com/…`，
-                # 那一段只有部署方自己知道
                 base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
             ),
         ),
@@ -182,20 +153,18 @@ PROVIDER_KINDS: tuple[ProviderKindSpec, ...] = (
         ),
         is_endpoint_required=False,
         is_login_required=True,
-        # ⚠ 只有对话模型：这一路打的不是 embeddings 端点，登记了也没人读得到
         model_kinds=(MODEL_KIND_CHAT,),
-        # ⚠ 两个消费方各有一张形态 → 适配器的表，都接得了这一路（ADR-0041）。
-        # 放行一个接不了的消费方等于「分配得上、那一侧永远沿用环境变量」
         consumers=(CONSUMER_ASSISTANT, CONSUMER_KNOWLEDGE),
         efforts=CODEX_EFFORTS,
     ),
 )
 
+# 支持的接入形态编码集合
 PROVIDER_KIND_CODES: tuple[str, ...] = tuple(one.code for one in PROVIDER_KINDS)
 
 
 def provider_kind_of(code: str) -> ProviderKindSpec | None:
-    """按码取形态；未登记给 `None`。
+    """按编码查询供应商接入形态规格。
 
     Args: code。
     """
@@ -204,22 +173,21 @@ def provider_kind_of(code: str) -> ProviderKindSpec | None:
 
 @dataclass(frozen=True)
 class PurposeSpec:
-    """一个用途在目录上的样子。"""
+    """模型用途的描述与约束规格。"""
 
     code: str
     label: str
     description: str
-    # 这个用途吃哪一种模型
+    # 用途所需的模型种类
     kind: str
     consumer: str
-    # 只有接图的模型才配得上它
+    # 是否要求模型支持视觉输入
     is_vision_required: bool = False
-    # 没分配时那一侧还有没有环境变量那一档兜底。⚠ 为假即「不分配就是不启用」，
-    # 界面按它说话——说反了的话，人会去翻一个根本不存在的环境变量
+    # 未分配时是否存在环境变量默认配置
     has_env_default: bool = True
 
 
-PURPOSES: tuple[PurposeSpec, ...] = (
+PURPOSES: tuple[PurposeSpec, ...] = (  # 支持的模型用途列表
     PurposeSpec(
         code="assistant.chat",
         label="对话",
@@ -294,7 +262,6 @@ PURPOSES: tuple[PurposeSpec, ...] = (
         ),
         kind=MODEL_KIND_RERANK,
         consumer=CONSUMER_KNOWLEDGE,
-        # ⚠ 这一路只有目录一个来源：不分配就是不启用，检索按融合名次给出结果
         has_env_default=False,
     ),
     PurposeSpec(
@@ -310,11 +277,12 @@ PURPOSES: tuple[PurposeSpec, ...] = (
     ),
 )
 
+# 支持的模型用途编码集合
 PURPOSE_CODES: tuple[str, ...] = tuple(one.code for one in PURPOSES)
 
 
 def purpose_of(code: str) -> PurposeSpec | None:
-    """按码取用途；未登记给 `None`。
+    """按编码查询模型用途规格。
 
     Args: code。
     """
@@ -322,7 +290,7 @@ def purpose_of(code: str) -> PurposeSpec | None:
 
 
 def sql_values(values: tuple[str, ...]) -> str:
-    """把闭合集合摊成 CHECK 约束里的值列表。
+    """将字符串集合格式化为 SQL 列表字面量。
 
     Args: values。
     """

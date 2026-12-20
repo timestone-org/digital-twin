@@ -10,8 +10,14 @@ import {
   type CardField,
 } from '@/features/dashboard/cardStyleFields'
 
+/** 单个外观字段的 DOM 查询宿主类型。 */
 type FieldHost = Pick<DOMWrapper<Element>, 'get'>
 
+/**
+ * 在枚举字段下拉框中选择首个非空选项并返回其值。
+ * @param host 字段控件宿主容器
+ * @param field 字段配置描述
+ */
 async function pickOption(host: FieldHost, field: CardField): Promise<string> {
   const choice = field.options?.find((option) => option.value !== '')
   if (!choice) throw new Error(`没有选项 ${field.key}`)
@@ -24,6 +30,11 @@ async function pickOption(host: FieldHost, field: CardField): Promise<string> {
   return choice.value
 }
 
+/**
+ * 根据字段类型执行一次控件输入并返回预期写入值。
+ * @param host 字段控件宿主容器
+ * @param field 字段配置描述
+ */
 async function enterValue(host: FieldHost, field: CardField): Promise<unknown> {
   switch (field.kind) {
     case 'bool':
@@ -45,7 +56,9 @@ async function enterValue(host: FieldHost, field: CardField): Promise<unknown> {
   }
 }
 
+/** 全部外观字段完整往返写回契约。 */
 describe('卡片外观字段在分组之间完整往返', () => {
+  /** 验证逐项操作所有字段均正确写回且保留相邻字段。 */
   it('逐一操作所有输入框，正确写入显式值，并保留相邻字段', async () => {
     const panel = mount(CardStyleFields, {
       props: { modelValue: {} },

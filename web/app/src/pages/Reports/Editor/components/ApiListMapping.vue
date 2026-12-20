@@ -4,11 +4,12 @@ import { ref } from 'vue'
 import { DtButton, DtNotice, DtTextarea } from '@dt/ui'
 import { columnsFromSample, type ApiColumn } from '../scripts/apiSourceForm'
 
-const SAMPLE_HINT = '["1.2", "2026年11月", "增长"]'
+const SAMPLE_HINT = '["1.2", "2026年11月", "增长"]' // 响应样例占位提示
 const props = defineProps<{ columns: readonly ApiColumn[] }>()
 const emit = defineEmits<{ parsed: [columns: ApiColumn[]] }>()
 const sample = ref('')
 const error = ref('')
+/** 解析响应样例并向父级发出字段列表。 */
 function parse(): void {
   error.value = ''
   try {

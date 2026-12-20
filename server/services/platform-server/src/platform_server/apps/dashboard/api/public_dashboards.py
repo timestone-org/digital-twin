@@ -1,9 +1,4 @@
-"""按公开令牌匿名读一张已发布的大屏。
-
-⚠ 本服务唯一不挂鉴权依赖的对外路由。匿名可达性由边缘的免认证 location 保证，
-闸 1 里那条空码规则只负责让带着令牌来的已登录用户
-不被兜底规则要走 `ac:view`。
-"""
+"""提供基于公开令牌的已发布大屏匿名读取接口。"""
 
 from typing import Annotated
 
@@ -35,7 +30,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 async def read_public_dashboard(
     public_token: str, session: SessionDep
 ) -> ApiResponse[PublicDashboardOut]:
-    """读一张已发布的大屏。令牌无效或已被撤回一律 404。
+    """按公开令牌读取已发布大屏，无效或撤回时返回 404。
 
     Args: public_token, session。
     """
@@ -54,7 +49,10 @@ async def read_public_dashboard(
 async def read_public_dashboard_dataset_latest(
     public_token: str, session: SessionDep, response: Response
 ) -> ApiResponse[PublicDatasetLatestOut]:
-    """仅取本屏绑定的最新台账值。Args: public_token, session, response。"""
+    """按公开令牌获取大屏已绑定台账列的最新值。
+
+    Args: public_token, session, response。
+    """
     response.headers["Cache-Control"] = "no-store"
     return ok(
         await read_public_dataset_latest(session, public_token=public_token)

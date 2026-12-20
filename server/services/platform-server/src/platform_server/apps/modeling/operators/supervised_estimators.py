@@ -1,4 +1,4 @@
-"""监督模型的 sklearn 构造边界；只返回原生可封存估计器。"""
+"""提供监督模型估计器与可选标准化的构造能力。"""
 
 from collections.abc import Callable
 from typing import Any, TypedDict, cast
@@ -48,6 +48,8 @@ from platform_server.apps.modeling.operators.supervised_config import (
 
 
 class _TreeOptions(TypedDict):
+    """描述树模型的通用超参数字典结构。"""
+
     max_depth: int
     max_leaf_nodes: int
     min_samples_leaf: int
@@ -57,6 +59,7 @@ class _TreeOptions(TypedDict):
 def _tree_options(
     config: RegressionModelConfig | ClassificationModelConfig,
 ) -> _TreeOptions:
+    """提取树模型的通用超参数映射。Args: config。"""
     return {
         "max_depth": config.max_depth,
         "max_leaf_nodes": config.max_leaf_nodes,
@@ -94,6 +97,7 @@ def classification_estimator(config: ClassificationModelConfig) -> object:
 def _scaled(
     estimator: object, config: RegressionModelConfig | ClassificationModelConfig
 ) -> object:
+    """按配置决定是否为估计器包装标准化步骤。Args: estimator, config。"""
     if config.should_standardize and config.algorithm in SCALED_ALGORITHMS:
         return Pipeline([("scale", StandardScaler()), ("model", estimator)])
     return estimator
@@ -102,6 +106,7 @@ def _scaled(
 def _gamma(
     config: RegressionModelConfig | ClassificationModelConfig,
 ) -> Any:
+    """解析核宽度参数取值。Args: config。"""
     return (
         config.gamma_value
         if config.gamma_mode == "value"
@@ -112,6 +117,7 @@ def _gamma(
 def _regression_linear(
     config: RegressionModelConfig,
 ) -> dict[str, Callable[[], object]]:
+    """构造线性回归族估计器工厂映射。Args: config。"""
     return {
         "ridge": lambda: Ridge(
             alpha=config.alpha,
@@ -159,6 +165,7 @@ def _regression_linear(
 def _regression_trees(
     config: RegressionModelConfig,
 ) -> dict[str, Callable[[], object]]:
+    """构造树与集成回归族估计器工厂映射。Args: config。"""
     tree = _tree_options(config)
     return {
         "decision_tree": lambda: DecisionTreeRegressor(**tree),
@@ -191,6 +198,7 @@ def _regression_trees(
 def _regression_other(
     config: RegressionModelConfig,
 ) -> dict[str, Callable[[], object]]:
+    """构造近邻、核与神经网络回归估计器工厂映射。Args: config。"""
     return {
         "knn": lambda: KNeighborsRegressor(
             n_neighbors=config.n_neighbors,
@@ -223,6 +231,7 @@ def _regression_other(
 def _classification_linear(
     config: ClassificationModelConfig,
 ) -> dict[str, Callable[[], object]]:
+    """构造线性与支持向量分类估计器工厂映射。Args: config。"""
     weight = None if config.class_weight == "none" else "balanced"
     return {
         "logistic": lambda: LogisticRegression(
@@ -266,6 +275,7 @@ def _classification_linear(
 def _classification_trees(
     config: ClassificationModelConfig,
 ) -> dict[str, Callable[[], object]]:
+    """构造树与集成分类族估计器工厂映射。Args: config。"""
     tree = _tree_options(config)
     weight = None if config.class_weight == "none" else "balanced"
     return {
@@ -307,6 +317,7 @@ def _classification_trees(
 def _classification_other(
     config: ClassificationModelConfig,
 ) -> dict[str, Callable[[], object]]:
+    """构造近邻、朴素贝叶斯、判别与神经网络分类估计器工厂映射。Args: config。"""
     return {
         "knn": lambda: KNeighborsClassifier(
             n_neighbors=config.n_neighbors,

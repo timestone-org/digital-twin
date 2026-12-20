@@ -1,5 +1,4 @@
-"""推进回合的那几件账：停下等浏览器之后怎么续、回执怎么对、每一轮落库时会话上
-记什么。整条事件流的验收在 `test_chat_advance_api.py`。"""
+"""验证对话回合暂停续跑、回执校验、角标连续性与失败提问保留契约。"""
 
 import uuid
 from dataclasses import dataclass
@@ -36,6 +35,7 @@ pytestmark = pytest.mark.requires_postgres
 
 
 def _hit_on(document_id: uuid.UUID, chunk_id: uuid.UUID) -> HitOut:
+    """构造指定文档与文本块的命中记录。Args: document_id, chunk_id。"""
     return HitOut(
         chunk_id=chunk_id,
         document_id=document_id,
@@ -51,6 +51,7 @@ def _hit_on(document_id: uuid.UUID, chunk_id: uuid.UUID) -> HitOut:
 
 
 def _search_call(call_id: str) -> AIMessage:
+    """构造包含检索工具调用的模型消息。Args: call_id。"""
     return AIMessage(
         content="",
         tool_calls=[{"id": call_id, "name": "kb.search", "args": {}}],
@@ -60,8 +61,7 @@ def _search_call(call_id: str) -> AIMessage:
 async def test_a_marker_issued_before_a_pause_still_resolves_after_it(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 停下来问用户之后，续跑是另一次请求：角标账本若每次请求重开一本，
-    暂停前发的 ① 在续跑的答案里就解析不出来，整块依据连同插图一起消失。"""
+    """验证暂停前登记的角标在续跑后仍能正确解析并保留。Args: db_stack。"""
     document_id, chunk_id, _figure_id = await _seeded_with_a_figure(db_stack)
     _install(
         db_stack,
@@ -83,7 +83,6 @@ async def test_a_marker_issued_before_a_pause_still_resolves_after_it(
     await _advance(db_stack.client, session_id, user_text="上限多少")
     paused = await db_stack.client.get(f"{URL}/{session_id}")
     waiting = paused.json()["data"]["messages"][-1]["steps"][-1]
-    # 账本只给服务端续跑用，不透给详情出参
     assert waiting["state"] == "awaiting_client"
     assert set(waiting["input_json"]) == {"calls"}
 
@@ -105,7 +104,7 @@ async def test_a_marker_issued_before_a_pause_still_resolves_after_it(
 
 @dataclass(frozen=True)
 class _Sequential:
-    """每调一次检索就给下一条召回发一个角标，并记下发了哪个。"""
+    """提供按调用顺序依次登记引用角标的检索工具替身。"""
 
     hits: list[HitOut]
     ledger: Ledger
@@ -113,9 +112,11 @@ class _Sequential:
     name = "sequential"
 
     def specs(self) -> tuple[ToolSpec, ...]:
+        """返回替身工具的声明规格。"""
         return _MarkingSearch(self.hits[0], self.ledger).specs()
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
+        """按顺序为下一条命中记录登记并返回角标。Args: name, arguments。"""
         del name, arguments
         made = self.ledger.mark(self.hits[len(self.marks)], "现场资料", "段")
         self.marks.append(made)
@@ -125,8 +126,7 @@ class _Sequential:
 async def test_a_search_after_a_pause_continues_the_numbering(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 续跑里再查一次，新的那条要领 ②：从 ① 重新编的话，同一个 ① 在
-    这一回合里指着两段不同的话，用户点开的是另一段依据。"""
+    """验证暂停续跑后的新检索会延续既有角标编号。Args: db_stack。"""
     async with db_stack.sessions() as session:
         first = await _seeded_chunk(session)
         second = await _seeded_chunk(session)
@@ -169,8 +169,7 @@ async def test_a_search_after_a_pause_continues_the_numbering(
 async def test_an_unexpected_failure_still_ends_with_an_error_frame(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 只接业务异常的话，其余的异常让流直接断掉：前端读到的是「连接中断」
-    而不是「这一轮没跑完」，日志里也只剩一段没有事件名的堆栈。"""
+    """验证未预期异常会转换为脱敏的错误事件帧。Args: db_stack。"""
     _install(db_stack, ScriptedChat(error=RuntimeError("内部细节不许外泄")))
     session_id = await _new_session(db_stack.client)
 
@@ -184,8 +183,7 @@ async def test_an_unexpected_failure_still_ends_with_an_error_frame(
 async def test_a_new_turn_moves_the_session_to_the_top(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 列表按 `updated_at` 排：续聊不顶它的话，上周开的会话今天接着聊，
-    仍沉在列表下面、挂着上周的时间。版本号不跟着动——它守的是范围与标题。"""
+    """验证新增回合会更新会话时间而不递增版本号。Args: db_stack。"""
     _install(db_stack, ScriptedChat(reply=AIMessage(content="好")))
     session_id = await _new_session(db_stack.client)
     long_ago = datetime(2020, 1, 1, tzinfo=UTC)
@@ -208,6 +206,7 @@ async def test_a_new_turn_moves_the_session_to_the_top(
 async def test_the_next_sequence_number_comes_from_the_largest_one(
     db_stack: DbStack,
 ) -> None:
+    """验证最大消息序号随回合推进准确递增。Args: db_stack。"""
     _install(db_stack, ScriptedChat(reply=AIMessage(content="好")))
     session_id = uuid.UUID(await _new_session(db_stack.client))
     async with db_stack.sessions() as session:
@@ -219,7 +218,7 @@ async def test_the_next_sequence_number_comes_from_the_largest_one(
 
 
 async def _paused(stack: DbStack) -> str:
-    """开一条会话并让它停在一次反问上，回会话 id。"""
+    """创建停在反问步骤上的测试会话并返回其标识。Args: stack。"""
     _install(
         stack,
         ScriptedChat(
@@ -235,6 +234,7 @@ async def _paused(stack: DbStack) -> str:
 
 
 async def _messages(stack: DbStack, session_id: str) -> list[dict[str, Any]]:
+    """读取指定会话的消息详情列表。Args: stack, session_id。"""
     detail = await stack.client.get(f"{URL}/{session_id}")
     return list(detail.json()["data"]["messages"])
 
@@ -242,8 +242,7 @@ async def _messages(stack: DbStack, session_id: str) -> list[dict[str, Any]]:
 async def test_a_receipt_for_an_unknown_call_is_refused_up_front(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 对不上的回执照收的话，旧标签页回传一个过期的 id 也会跑一整轮模型，
-    而那条工具消息在拼上下文时被悄悄丢掉。"""
+    """验证未知调用标识的回执会被拒绝且不新增消息。Args: db_stack。"""
     session_id = await _paused(db_stack)
     before = await _messages(db_stack, session_id)
 
@@ -263,8 +262,7 @@ async def test_a_receipt_for_an_unknown_call_is_refused_up_front(
 async def test_the_same_receipt_twice_runs_only_one_turn(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 网络重试或连点一次，同一份回执再来一遍：照收就是两轮模型计费、
-    两条同 id 的工具消息与两段答案。"""
+    """验证重复提交同一工具回执会被冲突拒绝。Args: db_stack。"""
     session_id = await _paused(db_stack)
     body = {
         "client_tools": [ASK_TOOL],
@@ -283,9 +281,7 @@ async def test_the_same_receipt_twice_runs_only_one_turn(
 async def test_an_answered_pause_keeps_its_stored_batch(
     db_stack: DbStack,
 ) -> None:
-    """⚠ 答过的那一步仍按 `awaiting_client` 读回：前端回放只对这一态按后面的
-    工具回执逐个拆出每次调用（`replayClientSteps` / `liveReplay`），改成终态的话
-    实时卡片多出一行空步骤，一批几次调用也被并成一行。"""
+    """验证已应答的暂停步骤仍保留原有调用批次与状态。Args: db_stack。"""
     session_id = await _paused(db_stack)
     await _advance(
         db_stack.client,
@@ -308,6 +304,7 @@ async def test_an_answered_pause_keeps_its_stored_batch(
 async def test_a_failed_first_question_stays_visible_and_a_retry_reuses_it(
     db_stack: DbStack,
 ) -> None:
+    """验证失败首问保持可见并在重试成功时复用原记录。Args: db_stack。"""
     question = "上限多少"
     _install(db_stack, ScriptedChat(error=RuntimeError("内部细节不许外泄")))
     session_id = await _new_session(db_stack.client)
@@ -339,6 +336,7 @@ async def test_a_failed_first_question_stays_visible_and_a_retry_reuses_it(
 async def test_retained_failed_question_is_visible_but_not_used_on_resume(
     db_stack: DbStack,
 ) -> None:
+    """验证保留的失败提问可见但不进入暂停续跑上下文。Args: db_stack。"""
     model = ScriptedChat(
         script=[
             asks(ASK_TOOL, "retained-pending", question="哪台", options=[]),
@@ -380,6 +378,7 @@ async def test_retained_failed_question_is_visible_but_not_used_on_resume(
 async def test_a_compatible_reader_can_complete_a_retained_question(
     db_stack: DbStack,
 ) -> None:
+    """验证重试可直接补全既有保留的失败首问记录。Args: db_stack。"""
     session_id = await _new_session(db_stack.client)
     async with db_stack.sessions() as session:
         session.add(

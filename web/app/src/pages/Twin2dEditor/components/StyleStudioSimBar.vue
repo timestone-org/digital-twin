@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 样式工作台画布底部栏：快速插入图元/引脚工具条，以及交互态、
- * 运行状态、示例读数与 1:1 实际尺寸缩略预览条。
+ * @fileoverview 节点样式工作台画布底部栏，提供快速插入图元与引脚工具条、
+ * 交互态与运行状态模拟控制以及实际尺寸缩略预览。
  */
 import {
   TWIN_2D_PRIM_KINDS,
@@ -32,16 +32,17 @@ import type { Twin2dPreviewShot } from '../scripts/stylePreview'
 import type { Twin2dStudioTool } from '../scripts/styleStudioOps'
 import StyleStudioSlotSim from './StyleStudioSlotSim.vue'
 
-const MINI_BOX = { w: 66, h: 36 }
-const SAMPLE_RANGE = { step: 1 }
-const STATUS_INHERIT = ''
+const MINI_BOX = { w: 66, h: 36 } // 缩略预览框尺寸
+const SAMPLE_RANGE = { step: 1 } // 示例读数输入步进
+const STATUS_INHERIT = '' // 沿用样式默认状态的选项值
 
+// 模拟运行状态下拉选项
 const STATUS_OPTIONS = [
   { value: STATUS_INHERIT, label: '跟样式缺省' },
   ...enumOptions(TWIN_2D_STATUSES, TWIN_2D_PREVIEW_STATUS_LABELS),
 ]
 
-const EMPTY_OVERRIDES: Readonly<Record<string, unknown>> = Object.freeze({})
+const EMPTY_OVERRIDES: Readonly<Record<string, unknown>> = Object.freeze({}) // 空的槽位模拟覆盖映射
 
 const props = defineProps<{
   nodeStyle: Twin2dNodeStyle
@@ -72,6 +73,10 @@ const statusOverride = computed<Twin2dStatus | null>(
   () => TWIN_2D_STATUSES.find((item) => item === props.status) ?? null,
 )
 
+/**
+ * 更新底部模拟条选中的运行状态。
+ * @param value 目标状态值
+ */
 function setStatus(value: string): void {
   emit(
     'update:status',

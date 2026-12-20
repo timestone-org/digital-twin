@@ -17,16 +17,19 @@ from knowledge_server.apps.chat.services.tools.knowledge import (
 )
 from llmcore.memory import HistoryRow, Summary, history
 
-_HISTORICAL_RECEIPT = (
+_HISTORICAL_RECEIPT = (  # 历史资料回执替代文本
     "历史资料回执。要引用旧来源，请重新检索或按历史答复注明的块 ID 读取。"
 )
-_SOURCE_TOOLS = frozenset({SEARCH, READ_CHUNK})
+_SOURCE_TOOLS = frozenset({SEARCH, READ_CHUNK})  # 产生引用来源的工具名集合
 
 
 def model_history(
     messages: Sequence[ChatMessage], *, is_resuming: bool
 ) -> list[HistoryRow]:
-    """保留当前续跑回合的原文，界面用的持久记录不参与改写。"""
+    """生成隔离历史引用编号的模型回放行列表。
+
+    Args: messages, is_resuming。
+    """
     current_start = (
         next(
             (row.seq for row in reversed(messages) if row.role == "user"),
@@ -52,6 +55,10 @@ def model_history(
 def _historical_row(
     row: HistoryRow, message: ChatMessage, calls: dict[str, str]
 ) -> HistoryRow:
+    """脱敏单条历史消息中的引用编号或来源工具回执。
+
+    Args: row, message, calls。
+    """
     replayed = history.to_message(row)
     if isinstance(replayed, AIMessage):
         calls.update(
@@ -71,6 +78,10 @@ def _historical_row(
 
 
 def _references(message: ChatMessage) -> dict[int, str]:
+    """从消息引用字段提取角标序号到知识块 ID 的映射。
+
+    Args: message。
+    """
     sources: dict[int, str] = {}
     for item in message.citations_json or []:
         if not isinstance(item, dict):
@@ -85,7 +96,10 @@ def _references(message: ChatMessage) -> dict[int, str]:
 
 
 def model_summary(summary: Summary | None) -> Summary | None:
-    """历史摘要可以保留结论，其中的圆圈编号不属于当前回合。"""
+    """清理历史摘要正文中的旧引用编号。
+
+    Args: summary。
+    """
     if summary is None:
         return None
     return replace(summary, text=historical_text(summary.text, {}))

@@ -1,8 +1,4 @@
-"""预测下发循环的单活与预算口径。
-
-⚠ renew-or-die 少一步都不行：续不上还继续发，就是两个副本往同一个点位各写
-各的，而上位机读到的值在两者之间反复横跳、两边的日志都报成功。
-"""
+"""预测下发循环的单活租约与预算控制单元测试。"""
 
 import asyncio
 import contextlib
@@ -32,31 +28,28 @@ from platform_server.apps.hvac.services.ac_publish_worker import (
 )
 from unit.publish_fakes import FakeLease
 
-INTERVAL_S = 0.01
-BUDGET_S = 5.0
-MODEL_TIMEOUT_S = 5.0
-AT = datetime(2026, 8, 15, tzinfo=UTC)
+INTERVAL_S = 0.01  # 单测发布循环间隔秒数
+BUDGET_S = 5.0  # 单测单拍默认预算秒数
+MODEL_TIMEOUT_S = 5.0  # 单测单模型超时秒数
+AT = datetime(2026, 8, 15, tzinfo=UTC)  # 单测固定时间戳
 
 
 @dataclass
 class SpySessions:
-    """记下开过几次会话；本组用例不碰真库。
-
-    ⚠ 计数就是断言本身：非 leader 的那一拍必须**一次都不开**——开了就说明
-    我们在没有租约的时候读了库，而下一步就是写点位。
-    """
+    """记录模拟会话打开次数的测试桩。"""
 
     opened: int = 0
 
     @contextlib.asynccontextmanager
     async def session(self) -> AsyncIterator[None]:
+        """进入一次模拟会话并累计打开次数。"""
         self.opened += 1
         yield None
 
 
 @dataclass
 class SpyPublisher:
-    """替掉两个下发入口，记下问了什么、发了谁。"""
+    """记录发布查询与下发调用的测试桩。"""
 
     ready: tuple[uuid.UUID, ...] = ()
     skipped: tuple[ac_publication_service.SkippedModel, ...] = ()
@@ -69,6 +62,10 @@ class SpyPublisher:
     async def due_models(
         self, _session: object
     ) -> ac_publication_service.DueModels:
+        """返回预置的待发布与跳过模型列表。
+
+        Args: _session。
+        """
         return ac_publication_service.DueModels(
             ready=self.ready, skipped=self.skipped
         )
@@ -82,6 +79,10 @@ class SpyPublisher:
         model_id: uuid.UUID,
         inference: object = None,
     ) -> PublishOutcome:
+        """记录发布请求并返回预置结果或抛出预置异常。
+
+        Args: _database, _reader, _nodes, model_id, inference。
+        """
         del inference
         self.published.append(model_id)
         failure = self.failures.get(model_id)
@@ -99,7 +100,7 @@ class SpyPublisher:
 
 @dataclass
 class Harness:
-    """一套装好的循环与它的假件。"""
+    """封装待测发布循环及其关联测试桩。"""
 
     loop: PublishLoop
     lease: FakeLease
@@ -114,7 +115,7 @@ def build_harness(
     is_renewable: bool = True,
     budget_s: float = BUDGET_S,
 ) -> Harness:
-    """装一套循环，并把两个下发入口换成 spy。
+    """构造发布循环测试套件并替换下发入口。
 
     Args: monkeypatch, is_grantable, is_renewable, budget_s。
     """
@@ -127,7 +128,6 @@ def build_harness(
     monkeypatch.setattr(
         ac_publish_service, "publish_once", publisher.publish_once
     )
-    # 假件都满足被替代者的最小面，运行期按结构用
     loop = PublishLoop(
         database=sessions,  # type: ignore[arg-type]  # 测试假件
         lease=lease,  # type: ignore[arg-type]  # 测试假件
@@ -147,9 +147,9 @@ def build_harness(
 async def test_a_tick_without_the_lease_never_touches_the_database(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """抢不到租约就什么都不做——连库都不读。
+    """验证抢不到租约时不访问数据库也不触发发布。
 
-    ⚠ 读了库就意味着下一步会写点位，而此刻别的副本正在写同一批。
+    Args: monkeypatch。
     """
     harness = build_harness(monkeypatch, is_grantable=False)
     await harness.loop.tick()
@@ -161,7 +161,10 @@ async def test_a_tick_without_the_lease_never_touches_the_database(
 async def test_losing_the_lease_stops_publishing_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """续不上租约立刻判非 leader，这一拍就地收手。"""
+    """验证续租失败后立即丧失 leader 身份并停止本拍发布。
+
+    Args: monkeypatch。
+    """
     harness = build_harness(monkeypatch, is_renewable=False)
     harness.publisher.ready = (uuid.uuid4(),)
     await harness.loop.tick()
@@ -169,14 +172,16 @@ async def test_losing_the_lease_stops_publishing_at_once(
     assert len(harness.publisher.published) == 1
     await harness.loop.tick()
     assert harness.loop.is_leader is False
-    # 第二拍一个都没发：续不上就地收手
     assert len(harness.publisher.published) == 1
 
 
 async def test_releasing_hands_the_lease_back_only_when_held(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """没持有就不让位——让位会删掉接任者的租约。"""
+    """验证仅在当前持有租约时才执行释放。
+
+    Args: monkeypatch。
+    """
     harness = build_harness(monkeypatch, is_grantable=False)
     await harness.loop.release()
     assert "release" not in harness.lease.ledger
@@ -190,7 +195,10 @@ async def test_releasing_hands_the_lease_back_only_when_held(
 async def test_every_ready_model_gets_published_in_one_tick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """预算够用时，该发的一个都不落。"""
+    """验证预算充足时同一拍内发布全部就绪模型。
+
+    Args: monkeypatch。
+    """
     harness = build_harness(monkeypatch)
     wanted = (uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
     harness.publisher.ready = wanted
@@ -201,9 +209,9 @@ async def test_every_ready_model_gets_published_in_one_tick(
 async def test_one_failing_model_does_not_stop_the_rest_of_the_tick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """一个模型炸了，同一拍里其余的照发。
+    """验证单个模型发布异常不阻断同拍其他模型继续发布。
 
-    ⚠ 不隔开的话，一个房间没绑数据源就能让全厂的点位一起停在旧值。
+    Args: monkeypatch。
     """
     harness = build_harness(monkeypatch)
     doomed, healthy = uuid.uuid4(), uuid.uuid4()
@@ -216,9 +224,9 @@ async def test_one_failing_model_does_not_stop_the_rest_of_the_tick(
 async def test_a_spent_budget_stops_the_tick_instead_of_running_over(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """预算用完就收手，不把这一拍拖进下一拍。
+    """验证预算耗尽后本拍立即停止而不超预算执行。
 
-    ⚠ 跑过头会让下一拍从一开始就迟到，而迟到会累积。
+    Args: monkeypatch。
     """
     harness = build_harness(monkeypatch, budget_s=0.0)
     harness.publisher.ready = (uuid.uuid4(), uuid.uuid4())
@@ -229,7 +237,10 @@ async def test_a_spent_budget_stops_the_tick_instead_of_running_over(
 async def test_a_slow_room_cannot_use_the_next_rooms_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """慢模型受整拍剩余预算限制，被跳过的房间在下一拍优先。"""
+    """验证慢模型受整拍剩余预算限制且不挤占下一拍就绪模型。
+
+    Args: monkeypatch。
+    """
     harness = build_harness(monkeypatch, budget_s=0.1)
     slow, healthy = uuid.uuid4(), uuid.uuid4()
     harness.publisher.ready = (slow, healthy)
@@ -243,6 +254,10 @@ async def test_a_slow_room_cannot_use_the_next_rooms_budget(
         model_id: uuid.UUID,
         inference: object = None,
     ) -> PublishOutcome:
+        """阻塞指定慢模型，其余模型转交默认发布假件。
+
+        Args: database, reader, nodes, model_id, inference。
+        """
         if model_id == slow:
             harness.publisher.published.append(model_id)
             await unavailable.wait()
@@ -260,12 +275,19 @@ async def test_a_slow_room_cannot_use_the_next_rooms_budget(
 async def test_publish_interval_includes_time_spent_in_the_tick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """发布间隔以每拍开始为准，不把本拍执行用时再加一遍。"""
+    """验证发布间隔自每拍开始计起并扣除本拍执行耗时。
+
+    Args: monkeypatch。
+    """
     harness = build_harness(monkeypatch)
     clock = iter((0.0, 0.004))
     pauses: list[float] = []
 
     async def pause(delay_s: float) -> None:
+        """记录休眠时长并停止循环。
+
+        Args: delay_s。
+        """
         pauses.append(delay_s)
         harness.loop.stop()
 
@@ -278,11 +300,15 @@ async def test_publish_interval_includes_time_spent_in_the_tick(
 async def test_a_failing_tick_does_not_kill_the_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """一拍出错不许带走整个循环——带走了就再也不续租约，而进程还活着。"""
+    """验证单拍异常不会导致发布循环提前终止。
+
+    Args: monkeypatch。
+    """
     harness = build_harness(monkeypatch)
     ticks = 0
 
     async def exploding() -> None:
+        """记录调用次数并在第二次触发后停止循环且抛出异常。"""
         nonlocal ticks
         ticks += 1
         if ticks >= 2:
@@ -297,7 +323,10 @@ async def test_a_failing_tick_does_not_kill_the_loop(
 async def test_a_failed_write_is_not_logged_as_a_sentinel_write(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """⚠ 点位没写进去时日志不许说「已写哨兵值」：那正是没写进去的反面。"""
+    """验证写入失败时仅记录失败事件而不误记为哨兵值写入。
+
+    Args: monkeypatch, caplog。
+    """
     harness = build_harness(monkeypatch)
     model_id = uuid.uuid4()
     harness.publisher.ready = (model_id,)
@@ -312,7 +341,10 @@ async def test_a_failed_write_is_not_logged_as_a_sentinel_write(
 async def test_an_unexpected_error_keeps_its_message_in_the_log(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """只记异常类型的话，日志里永远查不出是哪里炸的。"""
+    """验证未预期异常日志保留原始错误消息。
+
+    Args: monkeypatch, caplog。
+    """
     harness = build_harness(monkeypatch)
     doomed = uuid.uuid4()
     harness.publisher.ready = (doomed,)

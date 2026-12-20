@@ -1,5 +1,5 @@
 /**
- * @fileoverview 锁住登录态存储：读写容错、跨标签订阅只认登录态那几个键。
+ * @fileoverview 验证登录态存储读写容错、数据解析及变更订阅行为。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,7 +12,10 @@ import {
   writeItem,
 } from '../src/tokenStore'
 
-/** 造一个别的标签写存储时浏览器会派发的事件。 */
+/**
+ * 构造模拟跨标签变更的存储事件。
+ * @param key 发生变更的键名，清空全部存储时为空
+ */
 function storageEvent(key: string | null): StorageEvent {
   return new StorageEvent('storage', { key, storageArea: localStorage })
 }
@@ -25,7 +28,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 校验登录态存储的读写删及容错行为。 */
 describe('tokenStore', () => {
+  /** 验证存储项的写入、读取与删除流程。 */
   it('读写删走一遍', () => {
     writeItem(STORAGE_KEYS.accessToken, 'a1')
     expect(readItem(STORAGE_KEYS.accessToken)).toBe('a1')
@@ -33,11 +38,14 @@ describe('tokenStore', () => {
     expect(readItem(STORAGE_KEYS.accessToken)).toBeNull()
   })
 
+  /** 验证存储不可用时读写删操作均安全处理且不抛异常。 */
   it('存储不可用时读写都不抛——隐私模式下不能白屏', () => {
+    /** 模拟拒绝访问存储时抛出异常的操作。 */
     const denied = (): never => {
       throw new Error('denied')
     }
     const brokenStorage: Storage = {
+      /** 模拟读取存储条目数量时抛出异常。 */
       get length(): number {
         return denied()
       },
@@ -57,13 +65,16 @@ describe('tokenStore', () => {
     }).not.toThrow()
   })
 
+  /** 验证无效结构化数据读取时返回空值且不抛异常。 */
   it('损坏的 JSON 读成 null 而不是抛', () => {
     writeItem(STORAGE_KEYS.user, '{not json')
     expect(readJson(STORAGE_KEYS.user)).toBeNull()
   })
 })
 
+/** 校验登录态变更订阅与退订通知行为。 */
 describe('subscribeSessionChange', () => {
+  /** 验证登录态相关键变更时触发订阅回调。 */
   it('登录态的键变了就通知', () => {
     const handler = vi.fn()
     const off = subscribeSessionChange(handler)
@@ -72,6 +83,7 @@ describe('subscribeSessionChange', () => {
     off()
   })
 
+  /** 验证键名为空的全局清空事件触发订阅回调。 */
   it('key 为 null（别的标签清空了整个存储）也要通知', () => {
     const handler = vi.fn()
     const off = subscribeSessionChange(handler)
@@ -80,6 +92,7 @@ describe('subscribeSessionChange', () => {
     off()
   })
 
+  /** 验证非登录态键变更时不触发订阅回调。 */
   it('不相干的键不通知', () => {
     const handler = vi.fn()
     const off = subscribeSessionChange(handler)
@@ -88,6 +101,7 @@ describe('subscribeSessionChange', () => {
     off()
   })
 
+  /** 验证取消订阅后不再接收变更通知。 */
   it('退订后不再通知', () => {
     const handler = vi.fn()
     subscribeSessionChange(handler)()

@@ -15,6 +15,10 @@ import _report
 
 
 def _git(repo: Path, *args: str) -> str:
+    """在指定仓库执行 Git 命令并返回标准输出。
+
+    Args: repo, args。
+    """
     env = {
         **os.environ,
         "GIT_AUTHOR_NAME": "test",
@@ -34,6 +38,10 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _write_engine(repo: Path, *, version: int, rule_value: int) -> None:
+    """写入指定版本号与规则值的抽取引擎文件。
+
+    Args: repo, version, rule_value。
+    """
     target = repo / gate.VERSION_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
@@ -43,9 +51,10 @@ def _write_engine(repo: Path, *, version: int, rule_value: int) -> None:
 
 
 class LogicVersionGateTests(unittest.TestCase):
-    """验证 BUG-329：缺 head、陈旧分支、非递增版本与未提交改动均闭环拦下。"""
+    """验证缺目标提交、陈旧分支、非递增版本与未提交改动均被拦截。"""
 
     def setUp(self) -> None:
+        """初始化临时仓库并将闸门根目录指向该仓库。"""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.repo = Path(directory.name)
@@ -63,6 +72,10 @@ class LogicVersionGateTests(unittest.TestCase):
     def _run_with_refs(
         self, base: str, head: str | None = None
     ) -> list[_report.Violation]:
+        """以指定基准与目标引用执行版本闸门检查。
+
+        Args: base, head。
+        """
         env = {"PR_BASE_REF": base}
         if head is not None:
             env["PR_HEAD_REF"] = head
@@ -75,17 +88,17 @@ class LogicVersionGateTests(unittest.TestCase):
             return gate.check_engine_change_bumps_version()
 
     def test_missing_head_ref_fails_closed(self) -> None:
+        """验证目标提交不可解析时按失败关闭原则报错。"""
         found = self._run_with_refs("main", "nonexistent-head-ref")
         assert [item.rule for item in found] == ["目标提交解析不了"]
 
     def test_stale_branch_cannot_bypass_via_main_version_bump(self) -> None:
-        # 1. 从 v5 切出特性分支，改了判定逻辑但未升级版本
+        """验证主干单独升版无法放行未升版的陈旧特性分支。"""
         _git(self.repo, "checkout", "-b", "feature")
         _write_engine(self.repo, version=5, rule_value=2)
         _git(self.repo, "commit", "-am", "feature change without bump")
         feature_sha = _git(self.repo, "rev-parse", "HEAD")
 
-        # 2. main 随后把版本升到 v6（若用 tip-vs-tip 且 != 比较会误判放行）
         _git(self.repo, "checkout", "main")
         _write_engine(self.repo, version=6, rule_value=1)
         _git(self.repo, "commit", "-am", "main bump to v6")
@@ -95,6 +108,7 @@ class LogicVersionGateTests(unittest.TestCase):
         assert "LOGIC_VERSION" in found[0].rule
 
     def test_decrementing_version_fails_and_incrementing_passes(self) -> None:
+        """验证版本号回退被拦截而递增后通过检查。"""
         _git(self.repo, "checkout", "-b", "dec")
         _write_engine(self.repo, version=4, rule_value=2)
         _git(self.repo, "commit", "-am", "decrement version")
@@ -107,6 +121,7 @@ class LogicVersionGateTests(unittest.TestCase):
         assert self._run_with_refs("main", inc_sha) == []
 
     def test_uncommitted_worktree_edit_without_bump_fails_locally(self) -> None:
+        """验证本地工作区未升版的引擎改动会被拦截。"""
         _write_engine(self.repo, version=5, rule_value=9)
         found = self._run_with_refs("main", head=None)
         assert len(found) == 1

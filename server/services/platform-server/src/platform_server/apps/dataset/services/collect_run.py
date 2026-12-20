@@ -1,8 +1,4 @@
-"""一张台账在一拍里的采集：定桶 → 折算 → 幂等写 → 重算 → 推水位 → 报脏。
-
-调度那一层在 `services/collector.py`；这里只管**一张表、一个事务**里发生的事，
-故一张表出问题不会带走同一拍里其余的表（§12）。
-"""
+"""执行单张台账在一轮周期采集中的分桶聚合、写入、重算与水位推进。"""
 
 import uuid
 from collections.abc import Sequence
@@ -57,19 +53,14 @@ from timeseries import InvalidNodeKey, split_node_key
 
 _logger = get_logger("platform.dataset.collect")
 
-# 三档列来源，取值集合见 `protocols.ColumnSource`
-POINT_SOURCE = "point"
-MANUAL_SOURCE = "manual"
-FORMULA_SOURCE = "formula"
+POINT_SOURCE = "point"  # 点位汇总列来源标识
+MANUAL_SOURCE = "manual"  # 人工录入列来源标识
+FORMULA_SOURCE = "formula"  # 公式计算列来源标识
 
 
 @dataclass(frozen=True)
 class RunContext:
-    """一次采集要用的协作者与口径。
-
-    ⚠ `timezone` 同时喂给 SQL 的 `time_bucket` 与 Python 的 `bucket_start`，
-    只能是 `PLATFORM_DATASET_BUCKET_TIMEZONE` 那一个（§4.5.1）。
-    """
+    """封装单次采集所需的外部协作者与桶时区配置。"""
 
     history: HistoryReader
     dirty: DatasetDirtyLog
@@ -78,29 +69,29 @@ class RunContext:
 
 @dataclass(frozen=True)
 class RunLimits:
-    """一拍里单表的两个上限。"""
+    """定义单表每轮采集的窗口限制参数。"""
 
-    #: 每拍额外重算最近这么多个**已关闭**的桶，兜住迟到数据（D6）
+    # 每轮额外重算的最近已关闭桶数
     recompute_tail_buckets: int
-    #: 一拍最多算多少个桶。停机很久之后靠一拍一段往前追，而不是一次扫回全部
+    # 每轮最多处理的桶数量上限
     max_buckets_per_tick: int
 
 
 @dataclass(frozen=True)
 class RunOutcome:
-    """一张表这一拍的结论。"""
+    """表示单表本轮采集的执行结果摘要。"""
 
     table_code: str
     buckets: int
     written: int
     watermark: datetime | None
-    #: 一根点位列都没绑，这一拍连水位都不推
+    # 是否因缺少点位汇总列而未推进水位
     is_awaiting_columns: bool
 
 
 @dataclass(frozen=True)
 class _Plan:
-    """单表本拍的配置快照、桶范围与公式。"""
+    """表示单表本轮采集的配置快照、目标窗口与公式上下文。"""
 
     table: DatasetTable
     columns: list[DatasetColumn]
@@ -117,9 +108,10 @@ async def collect_table(
     now: datetime,
     limits: RunLimits,
 ) -> RunOutcome | None:
-    """采集已关闭的桶。
+    """采集指定台账已关闭的时间桶并更新水位。
 
-    Args: sessions, context, table_id, now, limits。"""
+    Args: sessions, context, table_id, now, limits。
+    """
     async with sessions.session() as read:
         plan = await _plan(read, table_id, context.timezone, now, limits)
     if not isinstance(plan, _Plan):
@@ -142,6 +134,10 @@ async def _plan(
     now: datetime,
     limits: RunLimits,
 ) -> _Plan | RunOutcome | None:
+    """加载台账配置并生成本轮采集计划。
+
+    Args: session, table_id, timezone, now, limits。
+    """
     table = await table_crud.get(session, table_id)
     if table is None:
         return None
@@ -167,6 +163,10 @@ async def _save(
     rows: list[CollectedRow],
     formulas: ComputeScope | None,
 ) -> RunOutcome | None:
+    """写入本轮聚合行、触发公式重算并推进水位。
+
+    Args: session, context, plan, rows, formulas。
+    """
     table = await table_crud.lock_for_collection(session, plan.table.id)
     if table is None:
         return None
@@ -196,6 +196,10 @@ async def _save(
 
 
 def _schedule(table: DatasetTable) -> tuple[str, bool, int, datetime | None]:
+    """提取台账用于并发变化检测的调度参数快照。
+
+    Args: table。
+    """
     return (
         table.collect_mode,
         table.is_enabled,
@@ -207,6 +211,10 @@ def _schedule(table: DatasetTable) -> tuple[str, bool, int, datetime | None]:
 def _same_columns(
     current: Sequence[DatasetColumn], planned: Sequence[DatasetColumn]
 ) -> bool:
+    """比较当前列定义与计划快照是否一致。
+
+    Args: current, planned。
+    """
     return [to_column_out(column) for column in current] == [
         to_column_out(column) for column in planned
     ]
@@ -218,9 +226,10 @@ async def _recompute(
     window: BucketWindow,
     formulas: ComputeScope,
 ) -> None:
-    """重算本拍公式，历史超限时保存原始桶。
+    """重算本轮受影响记录的公式列并在超限时跳过。
 
-    Args: session, table, window, formulas。"""
+    Args: session, table, window, formulas。
+    """
     target = (
         RecordWindow(table_id=table.id)
         if formulas.plan.needs_whole
@@ -249,10 +258,8 @@ async def _recompute(
 def point_columns(
     table: DatasetTable, columns: Sequence[DatasetColumn]
 ) -> list[PointColumn]:
-    """能真正参与聚合的点位列。绑定串写坏的那几列跳过并记一条。
+    """筛选并解析可参与聚合的点位汇总列。
 
-    ⚠ 跳过而不是抛：它跑在 leader 的后台 loop 里，一列配坏不该让整张表的采集
-    从此停住（§4.4）。
     Args: table, columns。
     """
     found: list[PointColumn] = []
@@ -268,7 +275,7 @@ def point_columns(
 def _parse_node_key(
     table: DatasetTable, column: DatasetColumn
 ) -> PointColumn | None:
-    """把列上的 `node_key` 拆成点位身份；拆不开给 None。
+    """解析列绑定的点位节点键并构造点位列定义。
 
     Args: table, column。
     """
@@ -293,21 +300,16 @@ def _parse_node_key(
 
 
 def manual_keys(columns: Sequence[DatasetColumn]) -> list[str]:
-    """更新时要从 EXCLUDED 里减掉的那些键 —— 一切非点位汇总列。
+    """提取采集写入时需保留原值的非点位列键列表。
 
-    ⚠ 不减掉就是每一拍拿默认值盖掉人填的数（`record_crud.upsert_collected`）。
-    ⚠ 与回填共用这一份：两处各写一份「哪些键归人管」，漂了不会报错，只会在
-    某一条路径上把人工录入值悄悄抹平。
     Args: columns。
     """
     return [column.key for column in columns if column.source != POINT_SOURCE]
 
 
 def manual_defaults(columns: Sequence[DatasetColumn]) -> dict[str, Any]:
-    """人工录入列的表单默认值，按列类型归一。
+    """提取并转换人工录入列的默认值映射。
 
-    ⚠ 只给**新建**的行用：更新时这些键会从 EXCLUDED 里被减掉，否则每一拍都拿
-    默认值盖掉人填的数（`record_crud.upsert_collected`）。
     Args: columns。
     """
     defaults: dict[str, Any] = {}
@@ -334,10 +336,8 @@ def collected_rows(
     cells: dict[datetime, dict[str, Cell]],
     defaults: dict[str, Any],
 ) -> list[CollectedRow]:
-    """把折算结果摊成待写的行，按桶升序。
+    """将聚合单元按桶转换为待写入的非空台账记录列表。
 
-    ⚠ 整行全空的桶**不写行**（D3）：一格都算不出来的桶写出去就是一行永远解释
-    不清的空记录，而它在图上与一个真实的零点长得一模一样。
     Args: table_id, cells, defaults。
     """
     rows: list[CollectedRow] = []
@@ -366,10 +366,8 @@ def _window_of(
     timezone: str,
     limits: RunLimits,
 ) -> BucketWindow | None:
-    """这一拍该算哪几个桶；一个都轮不到给 None。
+    """计算本轮需要采集的已关闭时间桶窗口。
 
-    ⚠ 只算**已经关闭**的桶：当前这个桶还在收数，此刻折算出来的是半截的数，
-    而它会被下一拍原地改掉——图上表现为最后一格反复跳。
     Args: table, now, timezone, limits。
     """
     interval = bucket_interval(table.collect_interval_ms)
@@ -379,9 +377,6 @@ def _window_of(
     )
     if first > last_closed:
         return None
-    # ⚠ 先把右界压到上限之内再展开：停机一个月的 1 秒表展开出来是几百万个桶，
-    # 而那一串在算出上限之前就已经把内存吃掉了
-    # ⚠ 上限至少要比尾部重算多一格，否则每拍只重写旧桶，水位停住甚至倒退
     span = max(limits.max_buckets_per_tick, limits.recompute_tail_buckets + 1)
     reachable = shift_bucket(
         first,
@@ -406,16 +401,13 @@ def _first_bucket(
     timezone: str,
     limits: RunLimits,
 ) -> datetime:
-    """这一拍从哪个桶开始算。
+    """计算本轮采集的起始时间桶身份。
 
-    ⚠ 从没算过的表**只算最近一个已关闭的桶**，不倒着补历史：补历史是回填
-    （第 6 期）那件显式触发的事，让它在建表之后自己跑起来等于随手扫全表。
     Args: table, last_closed, interval, timezone, limits。
     """
     watermark = table.last_collected_ts
     if watermark is None:
         return last_closed
-    # ⚠ 改过周期的表水位不在新网格上，直接移格会抛异常，这张表从此再也不采
     return shift_bucket(
         resume_bucket(watermark, interval=interval, timezone=timezone),
         steps=1 - limits.recompute_tail_buckets,
@@ -427,7 +419,7 @@ def _first_bucket(
 def _awaiting(
     table: DatasetTable, *, is_awaiting_columns: bool = True
 ) -> RunOutcome:
-    """一拍什么都没算时的结论，水位原地不动。
+    """构造未执行写入且保留原水位的采集结果。
 
     Args: table, is_awaiting_columns。
     """

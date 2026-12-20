@@ -1,18 +1,15 @@
-/**
- * @fileoverview 历史类取数（归档、台账）共用的时间窗与条数校验。
- */
+/** @fileoverview 历史与台账查询共用的时间窗及条数上限校验函数。 */
 import type { HistoryQuery } from '@dt/contracts'
 
 import { DataSourceError } from './errors'
 
 /**
- * 时间窗左右颠倒或 limit 不是正整数就拒绝。
- * @param query 取数请求
- * @param label 报错里的来源名，如「历史取数」
+ * 校验查询时间窗顺序及条数上限合法性。
+ * @param query 历史序列查询条件
+ * @param label 错误提示中的来源名称
  */
 export function assertRange(query: HistoryQuery, label: string): void {
   const { fromMs, toMs, limit } = query.range
-  // ⚠ 左右颠倒的时间窗后端只会回一段空序列，那与「这段时间没数据」长得一样
   if (fromMs !== undefined && toMs !== undefined && fromMs > toMs) {
     throw new DataSourceError(
       'invalid-query',

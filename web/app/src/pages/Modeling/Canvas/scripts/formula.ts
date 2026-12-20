@@ -1,23 +1,23 @@
-/** @fileoverview 算子公式树与复制用的纯文本序列化，显示排版见 formulaLatex。 */
+/** @fileoverview 算子公式树结构定义与纯文本序列化。 */
 import { niceNumber } from './numbers'
 
-/** var 和 op 使用目录数学记法，name 保留原始文字。 */
+/** 公式词项的语义类别。 */
 export type FormulaTermKind = 'var' | 'num' | 'op' | 'name' | 'warn'
 
-/** 式子里的一项。 */
+/** 公式中的单个词项。 */
 export interface FormulaTerm {
   text: string
   kind: FormulaTermKind
   label?: { before: string; value: string; after: string }
 }
 
-/** 分档式的一档：条件 + 这一档的式子。 */
+/** 分段公式中的单个条件分支。 */
 export interface FormulaCase {
   when: string
   then: FormulaNode[]
 }
 
-/** 一段式子。`run` 是行内线性式，其余四种要二维排版。 */
+/** 公式语法树节点。 */
 export type FormulaNode =
   | { node: 'run'; terms: FormulaTerm[]; startsLine?: boolean }
   | { node: 'frac'; over: FormulaNode[]; under: FormulaNode[] }
@@ -25,10 +25,27 @@ export type FormulaNode =
   | { node: 'sum'; from: string; to: string; of: FormulaNode[] }
   | { node: 'cases'; rows: FormulaCase[] }
 
+/**
+ * 创建变量词项。
+ * @param text 变量文本
+ */
 export const varOf = (text: string): FormulaTerm => ({ text, kind: 'var' })
+/**
+ * 创建运算符词项。
+ * @param text 运算符文本
+ */
 export const opOf = (text: string): FormulaTerm => ({ text, kind: 'op' })
+/**
+ * 创建名称词项。
+ * @param text 名称文本
+ */
 export const nameOf = (text: string): FormulaTerm => ({ text, kind: 'name' })
-/** 公式片段里的动态列名必须逐字保留。 */
+/**
+ * 创建保留原始列名的词项。
+ * @param value 列名文本
+ * @param before 列名前缀
+ * @param after 列名后缀
+ */
 export function columnOf(value: string, before = '', after = ''): FormulaTerm {
   return {
     kind: 'var',
@@ -36,45 +53,73 @@ export function columnOf(value: string, before = '', after = ''): FormulaTerm {
     label: { before, value, after },
   }
 }
+/**
+ * 创建提示词项。
+ * @param text 提示文本
+ */
 export const warnOf = (text: string): FormulaTerm => ({ text, kind: 'warn' })
 
-/** 一个数。⚠ 一律过 `niceNumber`：自己格式化会把小系数印成 0。 */
+/**
+ * 创建格式化后的数值词项。
+ * @param value 数值
+ */
 export const numOf = (value: number): FormulaTerm => ({
   text: niceNumber(value),
   kind: 'num',
 })
 
+/**
+ * 创建行内词项序列节点。
+ * @param terms 词项列表
+ */
 export const run = (...terms: FormulaTerm[]): FormulaNode => ({
   node: 'run',
   terms,
 })
+/**
+ * 创建独立起行的等式节点。
+ * @param terms 词项列表
+ */
 export const equation = (...terms: FormulaTerm[]): FormulaNode => ({
   node: 'run',
   terms,
   startsLine: true,
 })
+/**
+ * 创建分式节点。
+ * @param over 分子节点列表
+ * @param under 分母节点列表
+ */
 export const frac = (
   over: FormulaNode[],
   under: FormulaNode[],
 ): FormulaNode => ({ node: 'frac', over, under })
+/**
+ * 创建平方根节点。
+ * @param of 被开方节点列表
+ */
 export const sqrt = (of: FormulaNode[]): FormulaNode => ({ node: 'sqrt', of })
+/**
+ * 创建求和节点。
+ * @param from 求和下限
+ * @param to 求和上限
+ * @param of 求和体节点列表
+ */
 export const sum = (
   from: string,
   to: string,
   of: FormulaNode[],
 ): FormulaNode => ({ node: 'sum', from, to, of })
+/**
+ * 创建分段公式节点。
+ * @param rows 分支条件与表达式列表
+ */
 export const cases = (rows: FormulaCase[]): FormulaNode => ({
   node: 'cases',
   rows,
 })
 
-/**
- * 数学字形 → ASCII。
- *
- * ⚠ `⌊` / `⌋` 各翻一半凑成 `floor(…)`，所以这两个符号必须成对出现。
- * ⚠ `ŷ` 翻成 `y`：这是用户要粘进 Excel 的那一串。真值与预测值同现的式子
- * （残差一类）要把真值写成 `y_true`，否则两边都翻成 `y` 就分不开了。
- */
+// 数学符号到 ASCII 文本的映射表
 const ASCII: Record<string, string> = {
   ŷ: 'y',
   β: 'b',
@@ -107,19 +152,13 @@ const ASCII: Record<string, string> = {
   '²': '^2',
 }
 
-// 两侧都不留空格的运算符
-const TIGHT = new Set(['*', '/', '^'])
-// 这些符号前面不留空格
-const NO_SPACE_BEFORE = new Set([')', ']', ',', '^2'])
-// 这些符号后面不留空格
-const NO_SPACE_AFTER = new Set(['(', '['])
+const TIGHT = new Set(['*', '/', '^']) // 两侧不留空格的运算符
+const NO_SPACE_BEFORE = new Set([')', ']', ',', '^2']) // 前侧不留空格的符号
+const NO_SPACE_AFTER = new Set(['(', '[']) // 后侧不留空格的符号
 
 /**
- * 一段文字逐字翻成 ASCII。
- *
- * ⚠ 先 `NFC` 归一：`ŷ` 既可能是单个码位也可能是 `y` 加一个组合符，后者逐字翻
- * 会漏掉，表现是复制出来的式子里冒出一个看不见的重音符。
- * Args: text。
+ * 将文本中的数学符号转换为 ASCII 表达。
+ * @param text 待转换文本
  */
 function asciiOf(text: string): string {
   return [...text.normalize('NFC')]
@@ -128,8 +167,8 @@ function asciiOf(text: string): string {
 }
 
 /**
- * 把若干片段拼成一行，按运算符松紧决定要不要空格。
- * Args: pieces。
+ * 按运算符间距规则拼接公式片段。
+ * @param pieces 待拼接的片段列表
  */
 function joined(pieces: string[]): string {
   let text = ''
@@ -148,9 +187,8 @@ function joined(pieces: string[]): string {
 }
 
 /**
- * 一段的 ASCII 片段。二维的四种各折成**一个**不可再拆的片段，括号自带，
- * 于是外层怎么拼都读不错优先级。
- * Args: node。
+ * 将单个公式节点转换为 ASCII 片段列表。
+ * @param node 公式节点
  */
 function piecesOf(node: FormulaNode): string[] {
   if (node.node === 'run') return node.terms.map((term) => asciiOf(term.text))
@@ -169,22 +207,18 @@ function piecesOf(node: FormulaNode): string[] {
 }
 
 /**
- * 把一棵式子折成一行纯 ASCII，供复制。
- * Args: nodes。
+ * 将公式节点序列序列化为单行纯文本。
+ * @param nodes 公式节点列表
  */
 export function formulaText(nodes: readonly FormulaNode[]): string {
   return joined(nodes.flatMap(piecesOf))
 }
 
-// 可以在它前面断行的运算符。⚠ `·` 不在内：断在乘号上会把「3.21·温度」拆两行
-const BREAKING = new Set(['+', '−', '=', '≥', '≤', '<', '>', '≠', '≈', ','])
+const BREAKING = new Set(['+', '−', '=', '≥', '≤', '<', '>', '≠', '≈', ',']) // 允许前置换行的运算符
 
 /**
- * 把一串项切成若干「项组」，每组渲染成一个不可断的 span。
- *
- * ⚠ 换行只许发生在运算符**前**：整式交给浏览器自由折行的话，断点会落进变量
- * 名中间，一个中文列名被劈成两半在式子里完全读不出来。
- * Args: terms。
+ * 按允许断行的顶层运算符将词项分组。
+ * @param terms 词项列表
  */
 export function termItems(terms: readonly FormulaTerm[]): FormulaTerm[][] {
   const items: FormulaTerm[][] = []

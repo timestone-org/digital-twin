@@ -1,7 +1,4 @@
-"""运行消费循环：取、跑、确认，以及关停与读不懂的消息。
-
-⚠ 循环本身不认识数据库：编排是注入的，用例给一个记账的假件就验得完。
-"""
+"""运行消费循环的消息处理、确认与关停行为测试。"""
 
 import asyncio
 import uuid
@@ -25,23 +22,23 @@ from platform_server.apps.modeling.services.run_worker import (
 )
 from unit.source_fakes import InMemoryStream
 
-TARGET = StreamGroup(
+TARGET = StreamGroup(  # 测试队列目标
     stream="platform:modeling:run", group="modeling-runners", consumer="one"
 )
-BLOCK_MS = 5
-# 收敛老明细时留几次运行。这一组不真删，只要求消费循环把它传下去
-KEEP_PER_PIPELINE = 20
+BLOCK_MS = 5  # 拉取阻塞毫秒数
+KEEP_PER_PIPELINE = 20  # 每条流水线保留的运行明细数
 
-NODE_TIMEOUT_S = 30.0
+NODE_TIMEOUT_S = 30.0  # 单节点执行超时秒数
 
 
 @dataclass
 class RecordingSessions:
-    """记账用的会话工厂假件。循环不该碰它，碰了就说明编排没被注入进去。"""
+    """禁止消费循环自行开会话的会话工厂假件。"""
 
     opened: int = 0
 
     def session(self) -> object:  # pragma: no cover - 本组用例不该走到
+        """断言消费循环不会直接开启会话。"""
         self.opened += 1
         raise AssertionError("消费循环不该自己开会话")
 
@@ -57,6 +54,10 @@ class RecordingDispatch:
     outcome: str = "done"
 
     async def __call__(self, *_args: object, **kwargs: object) -> object:
+        """记录编排调用参数并返回预设结果。
+
+        Args: _args, kwargs。
+        """
         run_id = kwargs["run_id"]
         assert isinstance(run_id, uuid.UUID)
         options = kwargs["options"]
@@ -101,16 +102,21 @@ class _NoPool:
     """一个从不被用到的执行器：本组用例把编排整个换掉了。"""
 
     def submit(self, *_args: object, **_kwargs: object) -> object:
+        """断言不会提交真实算子任务。Args: _args, _kwargs。"""
         raise AssertionError("本组用例不该真去跑算子")
 
     def shutdown(self, **_kwargs: object) -> None:
-        return None
+        """空实现关闭接口。Args: _kwargs。"""
+        return None  # noqa: RET501
 
 
 async def test_a_message_is_processed_then_acked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """确认只在处理走完之后——放进 finally 会把被取消的那条当成跑完了。"""
+    """验证消息在处理完成后才执行确认。
+
+    Args: monkeypatch。
+    """
     stream = InMemoryStream()
     run_id = uuid.uuid4()
     await stream.publish(
@@ -126,6 +132,7 @@ async def test_a_message_is_processed_then_acked(
     async def finish(
         _sessions: object, identity: uuid.UUID, _store: object, *, pool: object
     ) -> None:
+        """记录已完成的运行编号。Args: _sessions, identity, _store, pool。"""
         assert pool is not None
         completed.append(identity)
 
@@ -143,7 +150,10 @@ async def test_a_message_is_processed_then_acked(
 async def test_the_business_offset_follows_daylight_saving_per_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """偏移在启动时冻住的话，夏令时一切换时间特征就整体偏一小时。"""
+    """验证每次运行的业务时区偏移随夏令时动态计算。
+
+    Args: monkeypatch。
+    """
     moments = iter(
         (datetime(2026, 1, 15, tzinfo=UTC), datetime(2026, 7, 15, tzinfo=UTC))
     )
@@ -159,7 +169,8 @@ async def test_the_business_offset_follows_daylight_saving_per_run(
     )
 
     async def finish(*_args: object) -> None:
-        return None
+        """空实现完成回调。Args: _args。"""
+        return None  # noqa: RET501
 
     monkeypatch.setattr(
         "platform_server.apps.modeling.services.run_worker.complete_training",
@@ -177,7 +188,10 @@ async def test_the_business_offset_follows_daylight_saving_per_run(
 async def test_an_unreadable_message_is_dropped_not_retried(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """读不懂的消息记一条日志就确认丢弃，不能无限重投把循环堵死。"""
+    """验证无法解析的消息被确认丢弃而不重投。
+
+    Args: monkeypatch。
+    """
     stream = InMemoryStream()
     await stream.publish(TARGET.stream, {"envelope_version": "999"})
     dispatch = RecordingDispatch()
@@ -193,6 +207,10 @@ async def test_an_unreadable_message_is_dropped_not_retried(
 async def test_a_busy_training_keeps_its_message_unacknowledged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证训练繁忙时消息保持未确认状态。
+
+    Args: monkeypatch。
+    """
     stream = InMemoryStream()
     run_id = uuid.uuid4()
     await stream.publish(
@@ -211,6 +229,10 @@ async def test_a_busy_training_keeps_its_message_unacknowledged(
 async def test_publication_failure_keeps_message_pending_and_loop_alive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证发布失败时消息保持待处理且循环继续运行。
+
+    Args: monkeypatch。
+    """
     stream = InMemoryStream()
     identities = [uuid.uuid4(), uuid.uuid4()]
     for identity in identities:
@@ -223,6 +245,10 @@ async def test_publication_failure_keeps_message_pending_and_loop_alive(
     async def finish(
         _sessions: object, identity: uuid.UUID, _store: object, *, pool: object
     ) -> None:
+        """对首条运行模拟异常并记录后续运行。
+
+        Args: _sessions, identity, _store, pool。
+        """
         assert pool is not None
         if identity == identities[0]:
             raise RuntimeError("数据库暂不可用")
@@ -247,7 +273,10 @@ async def test_publication_failure_keeps_message_pending_and_loop_alive(
 async def test_an_orchestration_error_keeps_the_message_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """终态没落上时不确认：确认了就没有人再收尾，运行卡在 running。"""
+    """验证编排异常时消息保持未确认状态。
+
+    Args: monkeypatch。
+    """
     stream = InMemoryStream()
     await stream.publish(
         TARGET.stream, run_queue.new_message(uuid.uuid4()).to_fields()
@@ -265,7 +294,10 @@ async def test_an_orchestration_error_keeps_the_message_pending(
 async def test_stopping_skips_the_rest_of_the_batch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """收到停止之后不再开新的一条；没确认的会被别人认领回去。"""
+    """验证收到停止信号后跳过批次内剩余消息。
+
+    Args: monkeypatch。
+    """
     stream = InMemoryStream()
     for _ in range(2):
         await stream.publish(
@@ -283,7 +315,7 @@ async def test_stopping_skips_the_rest_of_the_batch(
 
 
 async def test_drain_returns_once_the_loop_is_idle() -> None:
-    """空闲时 drain 立刻返回，不白等一个宽限期。"""
+    """验证空闲状态下排空操作立即返回。"""
     consumer = consumer_of(InMemoryStream())
     started = asyncio.get_running_loop().time()
     await asyncio.wait_for(consumer.drain(5.0), timeout=2.0)
@@ -291,7 +323,7 @@ async def test_drain_returns_once_the_loop_is_idle() -> None:
 
 
 async def test_the_envelope_round_trips() -> None:
-    """信封编码解码往返，且必须带 traceparent。"""
+    """验证消息信封编码解码往返且包含链路标识。"""
     run_id = uuid.uuid4()
     fields = run_queue.new_message(run_id).to_fields()
     assert fields["traceparent"]
@@ -301,7 +333,7 @@ async def test_the_envelope_round_trips() -> None:
 
 
 async def test_an_envelope_without_traceparent_is_rejected() -> None:
-    """缺 traceparent 的信封整条拒掉——链路在这一跳齐断比悄悄断好。"""
+    """验证缺少链路标识的消息信封会被拒绝。"""
     fields = run_queue.new_message(uuid.uuid4()).to_fields()
     fields["traceparent"] = ""
     assert run_queue.decode(fields) is None

@@ -1,4 +1,4 @@
-/** @fileoverview 浏览续页、刷新和换源时的请求隔离。 */
+/** @fileoverview 采集地址空间浏览的续页、刷新与换源请求隔离测试。 */
 import { defineComponent, ref } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +10,11 @@ import {
   type BrowseTree,
 } from '@/pages/Collect/scripts/useBrowseTree'
 
+/**
+ * 构造单条文件夹浏览响应页。
+ * @param name 节点名称与寻址串
+ * @param token 下一页游标令牌
+ */
 function page(name: string, token: string | null = null): CollectBrowseResult {
   return {
     items: [
@@ -26,7 +31,12 @@ function page(name: string, token: string | null = null): CollectBrowseResult {
   }
 }
 
+/** 创建可由测试手动兑现的延迟 Promise。 */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  /**
+   * 兑现挂起的延迟 Promise。
+   * @param value 结果值
+   */
   let resolve: (value: T) => void = () => undefined
   const promise = new Promise<T>((done) => {
     resolve = done
@@ -34,6 +44,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve }
 }
 
+/** 挂载浏览树 composable 测试宿主并返回操作句柄。 */
 function render(): {
   tree: BrowseTree
   changeSource: () => void
@@ -43,6 +54,7 @@ function render(): {
   let tree: BrowseTree | undefined
   const wrapper = mount(
     defineComponent({
+      /** 初始化并捕获浏览树控制器。 */
       setup() {
         tree = useBrowseTree(() => source.value, ref(new Set<string>()))
         return () => null
@@ -61,7 +73,9 @@ function render(): {
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证浏览、续页、刷新与换源之间的请求隔离行为。 */
 describe('浏览请求隔离', () => {
+  /** 验证晚返回的旧数据源根页不会覆盖新数据源结果。 */
   it('后返回的旧数据源根页不能覆盖新源', async () => {
     const old = deferred<CollectBrowseResult>()
     vi.spyOn(collect, 'browseSource')
@@ -77,6 +91,7 @@ describe('浏览请求隔离', () => {
     unmount()
   })
 
+  /** 验证根层分页按需续读且续页失败时保留已有节点。 */
   it('根层分页按需续读，不自动追完目录，续页失败保留已加载节点', async () => {
     const browse = vi
       .spyOn(collect, 'browseSource')
@@ -98,6 +113,7 @@ describe('浏览请求隔离', () => {
     unmount()
   })
 
+  /** 验证文件夹续页前后勾选状态与半选/全选判定正确。 */
   it('文件夹续页前半选，全部加载后可全选，续页保留已勾选', async () => {
     const browse = vi
       .spyOn(collect, 'browseSource')
@@ -134,6 +150,7 @@ describe('浏览请求隔离', () => {
     unmount()
   })
 
+  /** 验证刷新会作废在途批量勾选且旧子树不会回填选中态。 */
   it('刷新作废在途批量勾选，旧子树不得重新勾回', async () => {
     vi.spyOn(collect, 'browseSource').mockResolvedValue(page('folder'))
     const subtree =
@@ -158,15 +175,19 @@ describe('浏览请求隔离', () => {
     })
     const outcome = await pending
     expect(tree.selectedCount.value).toBe(0)
-    // ⚠ 被作废的勾选不是「这个节点下面没有点位」，界面不能据此提示
     expect(outcome.isSkipped).toBe(true)
     unmount()
   })
 
+  /** 验证被截断的子树保留已选节点并在续页后可补齐为全选。 */
   it('截断子树保留已有节点，继续分页后仍保留已选变量', async () => {
     const browse = vi
       .spyOn(collect, 'browseSource')
       .mockResolvedValueOnce(page('folder'))
+    /**
+     * 构造变量浏览条目。
+     * @param name 变量名称与寻址串
+     */
     const variable = (name: string) => ({
       address: name,
       name,
@@ -202,6 +223,7 @@ describe('浏览请求隔离', () => {
     unmount()
   })
 
+  /** 验证子目录请求失败后可重试且不影响根页状态。 */
   it('子目录加载失败后可重试，旧失败请求不会掀翻根页', async () => {
     const browse = vi
       .spyOn(collect, 'browseSource')
@@ -223,6 +245,7 @@ describe('浏览请求隔离', () => {
     unmount()
   })
 
+  /** 验证卸载时中止在途浏览请求并丢弃后续返回。 */
   it('卸载中止浏览请求并丢弃返回', async () => {
     const pending = deferred<CollectBrowseResult>()
     const browse = vi

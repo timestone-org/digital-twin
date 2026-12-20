@@ -3,7 +3,9 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import DtDisclosure from '../../src/components/DtDisclosure/DtDisclosure.vue'
 
+/** 验证折叠分区的默认展开、初始折叠与受控生命周期行为。 */
 describe('DtDisclosure', () => {
+  /** 验证默认展开且点击标题切换折叠时保留正文内容。 */
   it('默认展开，点击标题后折叠并保留正文', async () => {
     const wrapper = mount(DtDisclosure, {
       props: { title: '参数' },
@@ -20,6 +22,7 @@ describe('DtDisclosure', () => {
     wrapper.unmount()
   })
 
+  /** 验证 defaultOpen 为 false 时初始折叠且支持标题插槽覆盖。 */
   it('defaultOpen 为 false 时初始折叠，标题插槽可覆盖文字', () => {
     const wrapper = mount(DtDisclosure, {
       props: { title: '原始内容', defaultOpen: false },
@@ -30,6 +33,7 @@ describe('DtDisclosure', () => {
     wrapper.unmount()
   })
 
+  /** 验证受控模式仅发出更新事件并在折叠时可卸载正文。 */
   it('受控模式仅请求更新并跟随后续 open，折叠时可卸载正文', async () => {
     const wrapper = mount(DtDisclosure, {
       props: { title: '视点', open: false, unmountOnClose: true },

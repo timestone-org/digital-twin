@@ -1,5 +1,5 @@
 /**
- * @fileoverview 孪生编辑器页面装配契约：工具栏、大纲、视口、检查器、批量配置与保存冲突接线。
+ * @fileoverview 孪生编辑器页面装配测试：验证工具栏、大纲、视口、检查器、批量配置与保存冲突接线。
  */
 import { computed, defineComponent, ref, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -176,6 +176,12 @@ vi.mock('@/pages/TwinEditor/scripts/useTwinShortcuts', () => ({
 
 import TwinEditor from '@/pages/TwinEditor/index.vue'
 
+/**
+ * 构造用于页面装配测试的轻量桩组件。
+ * @param name 桩组件标识名
+ * @param emits 声明的事件名列表
+ * @param exposed 对外暴露的方法与属性
+ */
 function stub(
   name: string,
   emits: string[] = [],
@@ -183,6 +189,11 @@ function stub(
 ) {
   return defineComponent({
     emits,
+    /**
+     * 暴露桩组件对外接口。
+     * @param _props 组件属性
+     * @param ctx 组件上下文
+     */
     setup(_props, { expose }) {
       expose(exposed)
       return {}
@@ -280,6 +291,7 @@ const RightStub = stub('right', [
 const BatchStub = stub('batch', ['update:open', 'copy', 'replace'])
 const OverlaysStub = stub('overlays', ['add-parts', 'update:bulk-open'])
 
+// 页面子组件桩映射表
 const STUBS = {
   AppShell: stub('shell'),
   TwinEditorToolbar: ToolbarStub,
@@ -313,7 +325,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** TwinEditor 页面事件接线与保存流程测试。 */
 describe('TwinEditor page wiring', () => {
+  /** 验证页面正确转发各子区域事件。 */
   it('转发工具栏、大纲、视口、检查器、动画与批量配置事件', async () => {
     const wrapper = mount(TwinEditor, { global: { stubs: STUBS } })
 
@@ -377,7 +391,6 @@ describe('TwinEditor page wiring', () => {
     right.vm.$emit('pick-point', 'f1')
     await flushPromises()
 
-    // 切到动画检查器并触发其回调
     wrapper.getComponent(SelCtxStub).vm.$emit('select-animation', 'spin')
     await flushPromises()
     const anim = wrapper.getComponent(AnimStub)
@@ -399,6 +412,7 @@ describe('TwinEditor page wiring', () => {
     wrapper.unmount()
   })
 
+  /** 验证保存结果反馈、冲突重载、快捷键与未保存离开守卫。 */
   it('处理保存成功、冲突确认重载、保存失败、快捷键与未保存守卫', async () => {
     const wrapper = mount(TwinEditor, { global: { stubs: STUBS } })
     const toolbar = wrapper.getComponent(ToolbarStub)

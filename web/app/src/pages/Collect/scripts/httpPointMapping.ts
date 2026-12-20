@@ -1,16 +1,18 @@
-/** @fileoverview HTTP JSON 样例的叶子路径、类型预览与点位草稿。 */
+/** @fileoverview HTTP JSON 样例解析、字段路径校验与点位导入草稿生成。 */
 import type { CollectDataType } from '@dt/contracts'
 import { COLLECT_POINT_BATCH_MAX } from '@dt/contracts'
 import type { Romanize } from './browseTree'
 import type { ImportDraft } from './importDrafts'
 
-const MAX_DEPTH = 32
-const MAX_SAMPLE_LENGTH = 1_048_576
+const MAX_DEPTH = 32 // 样例 JSON 允许的最大嵌套层级
+const MAX_SAMPLE_LENGTH = 1_048_576 // 样例 JSON 原文最大字符长度
 
+/** 由 HTTP JSON 样例生成的待导入点位草稿。 */
 export interface HttpPointDraft extends ImportDraft {
   preview: string
 }
 
+/** HTTP JSON 样例解析结果。 */
 export interface HttpSampleResult {
   rows: HttpPointDraft[]
   skippedNulls: number
@@ -18,6 +20,10 @@ export interface HttpSampleResult {
   error: string | null
 }
 
+/**
+ * 推断样例标量值对应的采集数据类型。
+ * @param value JSON 叶子值
+ */
 function valueType(value: unknown): CollectDataType | null {
   if (typeof value === 'number') {
     if (!Number.isFinite(value))
@@ -30,6 +36,10 @@ function valueType(value: unknown): CollectDataType | null {
   return null
 }
 
+/**
+ * 判断数值是否为超出安全整数范围的整数。
+ * @param value 待判断值
+ */
 function isUnsafeIntegerValue(value: unknown): boolean {
   return (
     typeof value === 'number' &&
@@ -38,13 +48,22 @@ function isUnsafeIntegerValue(value: unknown): boolean {
   )
 }
 
+/**
+ * 对路径段进行 JSON Pointer 字符转义。
+ * @param value 原始路径段
+ */
 function escapeSegment(value: string): string {
   return value.replaceAll('~', '~0').replaceAll('/', '~1')
 }
 
-/** 不全是可打印 ASCII 的键名段，交给转写。 */
-const NON_ASCII = /[^\u0020-\u007e]/
+const NON_ASCII = /[^\u0020-\u007e]/ // 非 ASCII 可打印字符匹配规则
 
+/**
+ * 根据路径段生成候选点位编码。
+ * @param parts 字段路径段列表
+ * @param order 当前字段序号
+ * @param romanize 中文转写函数
+ */
 function suggestCode(
   parts: readonly string[],
   order: number,
@@ -63,6 +82,13 @@ function suggestCode(
       : `point_${code}`
 }
 
+/**
+ * 将单个叶子字段追加到解析结果草稿列表。
+ * @param result 样例解析结果累积对象
+ * @param parts 当前字段路径段
+ * @param value 叶子字段值
+ * @param romanize 中文转写函数
+ */
 function addLeaf(
   result: HttpSampleResult,
   parts: readonly string[],
@@ -97,6 +123,13 @@ function addLeaf(
   })
 }
 
+/**
+ * 深度遍历 JSON 值并收集所有叶子字段。
+ * @param result 样例解析结果累积对象
+ * @param parts 当前字段路径段
+ * @param value 当前遍历值
+ * @param romanize 中文转写函数
+ */
 function walk(
   result: HttpSampleResult,
   parts: readonly string[],
@@ -120,9 +153,9 @@ function walk(
 }
 
 /**
- * 解析 JSON 样例，每个叶子给一行草稿。
- * @param sample 样例原文
- * @param romanize 中文键名的转写（与 OPC UA 导入同一份拼音），缺省不转写
+ * 解析 HTTP JSON 样例并为每个叶子字段生成导入草稿。
+ * @param sample JSON 样例原文
+ * @param romanize 中文键名转写函数
  */
 export function parseHttpSample(
   sample: string,
@@ -154,6 +187,10 @@ export function parseHttpSample(
   }
 }
 
+/**
+ * 校验 HTTP 寻址串是否为合法的 JSON Pointer 或根标记。
+ * @param address 待校验寻址串
+ */
 export function validateHttpPointer(address: string): string | null {
   if (address === '$') return null
   if (

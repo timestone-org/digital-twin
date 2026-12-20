@@ -1,9 +1,4 @@
-"""sklearn 边界 —— 无类型的第三方面全部收敛在此，出口只有本模块的包装类。
-
-两段混合模型（docs/AC_MODEL_DESIGN.md §2.1）：分类器答「会不会瞬时达标」，
-回归森林答「不瞬时的话要多久」。超参钉死在代码里（ADR-0010）。
-⚠ 随机森林自 sklearn 1.4 起原生吃 NaN，缺测特征不必填充。
-"""
+"""提供空调历史模型使用的分类与回归估计器封装。"""
 
 from collections.abc import Sequence
 from typing import cast
@@ -12,17 +7,16 @@ import numpy as np
 from sklearn import __version__ as _installed_sklearn_version
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 
-# 超参由现网数据的折外对比实验选定（AC_MODEL_DESIGN §2.6）：叶子 2 在几十到
-# 几百条的组合样本上明显优于 5；时长森林抽一半特征让树间去相关，区间不再虚窄
-_TREES = 300
-_MIN_LEAF = 2
-_MAX_FEATURES = 0.5
+_TREES = 300  # 随机森林树数量
+_MIN_LEAF = 2  # 叶节点最小样本数
+_MAX_FEATURES = 0.5  # 回归树单次切分特征比例
 
 
 class ZeroClassifier:
-    """阶段 A：这次开机会不会「一开机就已达标」（时长 0）。"""
+    """预测开机是否瞬时达标的分类器封装。"""
 
     def __init__(self) -> None:
+        """初始化瞬时达标分类器。"""
         self._forest = RandomForestClassifier(
             n_estimators=_TREES,
             min_samples_leaf=_MIN_LEAF,
@@ -37,7 +31,7 @@ class ZeroClassifier:
         is_zero: Sequence[bool],
         sample_weight: Sequence[float],
     ) -> None:
-        """拟合。⚠ 训练集里只有一类时森林给不出另一类的概率，退化成常量。
+        """使用样本与权重拟合分类器。
 
         Args: rows, is_zero, sample_weight。
         """
@@ -45,22 +39,21 @@ class ZeroClassifier:
         if len(found) == 1:
             self._only_class = found.pop()
             return
-        # pyright: ignore 的理由 —— 随机森林的 fit 在 sklearn 类型面上是部分未知
-        self._forest.fit(  # pyright: ignore[reportUnknownMemberType]
+        self._forest.fit(  # pyright: ignore[reportUnknownMemberType]  # 缺类型
             np.asarray(rows, dtype=float),
             np.asarray(is_zero),
             sample_weight=np.asarray(sample_weight, dtype=float),
         )
 
     def export_state(self) -> bool | RandomForestClassifier:
-        """工作流二进制工件只保存常数或 sklearn 森林。"""
+        """导出分类器内部状态供工件持久化。"""
         return self._forest if self._only_class is None else self._only_class
 
     @classmethod
     def from_state(
         cls, state: bool | RandomForestClassifier
     ) -> "ZeroClassifier":
-        """恢复已训练的分类器。Args: state。"""
+        """从持久化状态恢复分类器实例。Args: state。"""
         model = cls()
         if isinstance(state, bool):
             model._only_class = state
@@ -69,14 +62,14 @@ class ZeroClassifier:
         return model
 
     def proba_zero(self, row: Sequence[float]) -> float:
-        """这一行「瞬时达标」的概率。
+        """预测单行样本瞬时达标的概率。
 
         Args: row。
         """
         return self.proba_zero_many([row])[0]
 
     def proba_zero_many(self, rows: Sequence[Sequence[float]]) -> list[float]:
-        """成批的「瞬时达标」概率，与逐行调用逐位相同。
+        """批量预测样本瞬时达标的概率。
 
         Args: rows。
         """
@@ -84,15 +77,14 @@ class ZeroClassifier:
             return []
         if self._only_class is not None:
             return [1.0 if self._only_class else 0.0] * len(rows)
-        # pyright: ignore 的理由 —— classes_/predict_proba 在类型面上部分未知
         classes = cast(
             list[bool],
-            self._forest.classes_.tolist(),  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]
+            self._forest.classes_.tolist(),  # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue]  # 缺类型
         )
         at = classes.index(True)
         proba = cast(
             "np.ndarray[tuple[int, int], np.dtype[np.float64]]",
-            self._forest.predict_proba(  # pyright: ignore[reportUnknownMemberType]
+            self._forest.predict_proba(  # pyright: ignore[reportUnknownMemberType]  # 缺类型
                 np.asarray(rows, dtype=float)
             ),
         )
@@ -100,17 +92,10 @@ class ZeroClassifier:
 
 
 class DurationForest:
-    """阶段 B：不瞬时达标时要多久。log1p 尺度拟合，区间取树间预测的分位。
-
-    ⚠ 只拟合非零样本；起始已达标的零时长由混合入口处理。
-
-    ⚠ 树间分位是实用近似不是完整的分位数回归森林：它量的是模型的不确定，
-    偏窄时靠覆盖率指标暴露（页面标出来），不靠假装它是完整区间。
-    ⚠ log 尺度是这个类的内部约定：进出都是分钟，调用方不感知；改这个约定
-    等于改工件语义，必须动 FORMAT_VERSION。
-    """
+    """预测非瞬时达标工况所需时长的回归器封装。"""
 
     def __init__(self) -> None:
+        """初始化时长分位回归器。"""
         self._forest = RandomForestRegressor(
             n_estimators=_TREES,
             min_samples_leaf=_MIN_LEAF,
@@ -125,24 +110,23 @@ class DurationForest:
         minutes: Sequence[float],
         sample_weight: Sequence[float],
     ) -> None:
-        """拟合非零时长。时长右偏，log1p 后长尾不再拽着中位跑。
+        """使用样本与权重拟合条件时长模型。
 
         Args: rows, minutes, sample_weight。
         """
-        # pyright: ignore 的理由 —— 随机森林的 fit 在 sklearn 类型面上是部分未知
-        self._forest.fit(  # pyright: ignore[reportUnknownMemberType]
+        self._forest.fit(  # pyright: ignore[reportUnknownMemberType]  # 缺类型
             np.asarray(rows, dtype=float),
             np.log1p(np.asarray(minutes, dtype=float)),
             sample_weight=np.asarray(sample_weight, dtype=float),
         )
 
     def export_state(self) -> RandomForestRegressor:
-        """返回已拟合的原生回归森林。"""
+        """导出回归器内部状态供工件持久化。"""
         return self._forest
 
     @classmethod
     def from_state(cls, state: RandomForestRegressor) -> "DurationForest":
-        """恢复已训练的时长森林。Args: state。"""
+        """从持久化状态恢复回归器实例。Args: state。"""
         model = cls()
         model._forest = state
         return model
@@ -150,9 +134,9 @@ class DurationForest:
     def quantiles_at(
         self, row: Sequence[float], levels: Sequence[float]
     ) -> list[float]:
-        """一行在若干分位水平上的条件时长（分钟）。
+        """预测单行样本在指定水平上的条件时长。
 
-        Args: row, levels（0~1，升序）。
+        Args: row, levels。
         """
         return self.quantiles_many([row], [levels])[0]
 
@@ -161,18 +145,16 @@ class DurationForest:
         rows: Sequence[Sequence[float]],
         levels: Sequence[Sequence[float]],
     ) -> list[list[float]]:
-        """成批的条件时长分位，每行各有自己的分位水平。
+        """批量预测各样本在指定水平上的条件时长。
 
-        ⚠ 每棵树对整批只调一次 predict：逐行调用时 300 棵树 × 行数次 Python
-        调用是折外评估的大头，而数值与逐行完全相同。
-        Args: rows, levels（与 rows 一一对应，0~1，升序）。
+        Args: rows, levels。
         """
         if not rows:
             return []
         batch = np.asarray(rows, dtype=float)
         estimators = cast(
             list[RandomForestRegressor],
-            self._forest.estimators_,  # pyright: ignore[reportUnknownMemberType]
+            self._forest.estimators_,  # pyright: ignore[reportUnknownMemberType]  # 缺类型
         )
         spread = np.stack(
             [_tree_predictions(tree, batch) for tree in estimators]
@@ -190,12 +172,11 @@ def _tree_predictions(
     tree: RandomForestRegressor,
     batch: "np.ndarray[tuple[int, int], np.dtype[np.float64]]",
 ) -> "np.ndarray[tuple[int], np.dtype[np.float64]]":
-    """一棵树对整批行的预测值。
+    """计算单棵决策树对批量样本的预测输出。
 
     Args: tree, batch。
     """
-    # pyright: ignore 的理由 —— 树的 predict 在 sklearn 类型面上部分未知；
-    # Unknown 立即在 cast 处收敛，不外溢
+    # pyright: ignore 理由：第三方树预测方法缺少完整类型标注
     return cast(
         "np.ndarray[tuple[int], np.dtype[np.float64]]",
         tree.predict(batch),  # pyright: ignore[reportUnknownMemberType]
@@ -203,5 +184,5 @@ def _tree_predictions(
 
 
 def sklearn_version() -> str:
-    """当前安装的 sklearn 版本，写进工件供加载时比对。"""
+    """返回当前运行环境的依赖库版本标识。"""
     return _installed_sklearn_version

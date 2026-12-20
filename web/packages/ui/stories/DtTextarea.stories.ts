@@ -1,11 +1,10 @@
-/**
- * @fileoverview DtTextarea 的展示：自适应高度、等宽字形、剩余字数与四种状态。
- */
+/** @fileoverview 多行文本输入组件的展示：自适应高度、等宽字形、字数上限、三档尺寸与状态。 */
 import { ref } from 'vue'
 import { DT_SIZES } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtTextarea } from '../src'
 
+// 等宽字形示例配置文本
 const SAMPLE_JSON = `{
   "channel": "CH-07",
   "interval_ms": 1000,
@@ -51,11 +50,13 @@ const meta = {
 } satisfies Meta<typeof DtTextarea>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtTextarea },
+    /** 初始化演练场输入内容。 */
     setup() {
       const value = ref('')
       return { args, value }
@@ -68,10 +69,11 @@ export const 演练场: Story = {
   }),
 }
 
-/** 自适应高度：一直敲，框会跟着长；关掉后回到 `rows` 说了算。 */
+/** 自适应高度与固定行数对比展示。 */
 export const 自适应高度: Story = {
   render: (args) => ({
     components: { DtTextarea },
+    /** 初始化自适应与固定高度对比文本。 */
     setup() {
       const grow = ref('这一栏开了 autosize，\n多敲几行试试。')
       const fixed = ref('这一栏没开，\n超出部分自己滚。')
@@ -86,10 +88,11 @@ export const 自适应高度: Story = {
   }),
 }
 
-/** 等宽：JSON、表达式、日志这类要对齐缩进的内容必须开。 */
+/** 等宽字形配置文本输入展示。 */
 export const 等宽字形: Story = {
   render: (args) => ({
     components: { DtTextarea },
+    /** 初始化等宽示例文本内容。 */
     setup() {
       const value = ref(SAMPLE_JSON)
       return { args, value }
@@ -109,10 +112,11 @@ export const 等宽字形: Story = {
   }),
 }
 
-/** 字数上限：右下角显示剩余，超长时截到 0 而不是露出负数。 */
+/** 字数上限与剩余字数提示展示。 */
 export const 字数上限: Story = {
   render: (args) => ({
     components: { DtTextarea },
+    /** 初始化字数上限示例文本。 */
     setup() {
       const short = ref('还剩很多')
       const almost = ref('这一栏只剩几个字了，注意右下角')
@@ -127,7 +131,7 @@ export const 字数上限: Story = {
   }),
 }
 
-/** 三档尺寸只改字号与内边距，行数仍由 `rows` 决定。 */
+/** 三档尺寸展示。 */
 export const 尺寸: Story = {
   render: (args) => ({
     components: { DtTextarea },
@@ -148,7 +152,7 @@ export const 尺寸: Story = {
   }),
 }
 
-/** 状态：必填、只读、禁用、出错。 */
+/** 必填、只读、禁用与出错状态展示。 */
 export const 状态: Story = {
   render: (args) => ({
     components: { DtTextarea },

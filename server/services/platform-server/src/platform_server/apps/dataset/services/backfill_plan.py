@@ -1,12 +1,4 @@
-"""历史回填的计划：对齐桶网格、三道 clamp、切批。**零 IO 的纯函数**。
-
-回填与向前采集共用同一套桶网格与同一个行标识构造式（`services/buckets.py`）
-——两份「桶怎么算」的实现是这块地方唯一真正的风险：数值都合法、两侧各写各的
-行，没有任何一处会报错（docs/DATASET_DESIGN.md §14）。
-
-⚠ **三道 clamp 一律留下一条中文说明**：静默裁剪的表现是「我要了一年，它补了
-一个月」，而界面上看不出少了哪一段。
-"""
+"""计算历史回填的目标桶范围、裁剪约束与批次切分计划。"""
 
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -26,41 +18,27 @@ from platform_server.apps.dataset.services.record_compute import (
     MAX_RECOMPUTE_ROWS,
 )
 
-# 一批算多少个桶 = 一次聚合 = 一次 upsert = 一个事务（§14）。
-# ⚠ 它同时是取消的粒度：取消只在批边界生效，绝不留下写了一半的批
-BATCH_BUCKETS = 240
-# 单次回填的桶数上限，与一次重算能改写的行数对齐——补出来的行紧接着就要重算，
-# 两个上限不一致的话，多出来的那一截会写出行却永远没有公式值
-MAX_BACKFILL_BUCKETS = MAX_RECOMPUTE_ROWS
-# 取数路径。⚠ 本仓的点位历史**没有**连续聚合视图，故恒为原始表；回执里如实说
-# 出来，而不是留一个永远填不上的「快路」字段
-RAW_PATH = "raw"
-# 回填的右界比采集器下一拍的起点再退一格：那一格是「采集器还会写的第一个桶」
-# 本身，让出去两边才真的不相交。
-# ⚠ 只退一格就够，不必按整段时长再留余量：`now` 往前走时采集器的起点只会跟着
-# 往后挪，算出来的这个界此后一直安全
-_GUARD_GAP = 1
+BATCH_BUCKETS = 240  # 单批回填桶数
+MAX_BACKFILL_BUCKETS = MAX_RECOMPUTE_ROWS  # 单次回填桶数上限
+RAW_PATH = "raw"  # 原始表取数路径标识
+_GUARD_GAP = 1  # 与向前采集右界的避让格数
 
 
 @dataclass(frozen=True)
 class PlanLimits:
-    """三道 clamp 的口径与桶网格的时区。
-
-    ⚠ `timezone` 只能是 `PLATFORM_DATASET_BUCKET_TIMEZONE`：它同时喂 SQL 的
-    `time_bucket` 与 Python 的 `bucket_start`，两边分家就是静默写歪（§4.5.1）。
-    """
+    """定义回填计划的时区与区间裁剪上限。"""
 
     timezone: str
-    #: 点位历史还留得住多少天。`None` = 这张表绑的点位都是永久保留，没有下界
+    # 点位历史保留天数上限
     retention_days: int | None
-    #: 采集器每拍额外重算最近几个已关闭的桶（D6），取的是**运行参数有效值**
+    # 向前采集尾部重算桶数
     recompute_tail_buckets: int
     max_buckets: int = MAX_BACKFILL_BUCKETS
 
 
 @dataclass(frozen=True)
 class BackfillBatch:
-    """一批要补的桶，两端都是桶起点、闭区间。"""
+    """表示单个待回填批次的桶范围与数量。"""
 
     first: datetime
     last: datetime
@@ -70,7 +48,7 @@ class BackfillBatch:
 
 @dataclass(frozen=True)
 class BackfillPlan:
-    """一次回填补哪一段、共几个桶、被裁掉了什么。"""
+    """表示回填任务的最终桶范围、总数与裁剪说明。"""
 
     first: datetime
     last: datetime
@@ -83,7 +61,7 @@ class BackfillPlan:
 
 
 def grid_of(table: DatasetTable, timezone: str) -> BucketGrid:
-    """一张台账的桶网格。
+    """构建指定台账与时区对应的桶网格。
 
     Args: table, timezone。
     """
@@ -100,7 +78,7 @@ def plan_backfill(
     now: datetime,
     limits: PlanLimits,
 ) -> BackfillPlan:
-    """把请求的区间对齐到桶网格并做完三道 clamp；一个桶都不剩就抛。
+    """生成经过区间对齐与约束裁剪的回填计划。
 
     Args: table, since, until, now, limits。
     """
@@ -120,7 +98,7 @@ def _plan_request(
     now: datetime,
     limits: PlanLimits,
 ) -> BackfillPlan:
-    """把请求的区间对齐到桶网格并做完三道 clamp；一个桶都不剩就抛。
+    """执行回填请求的时间对齐、裁剪与计划组装。
 
     Args: table, since, until, now, limits。
     """
@@ -158,9 +136,9 @@ def _request_selection(
     notes: list[str],
     guard: datetime,
 ) -> tuple[BucketSelection, bool]:
-    """先约束原始扫描，再探测时区跳变；百年请求也不逐日遍历全部历史。
+    """根据请求范围与限制条件生成候选桶集合。
 
-    Args: grid, times（请求首末与此刻）, limits, notes, guard。
+    Args: grid, times, limits, notes, guard。
     """
     since, until, now = times
     if limits.retention_days is not None:
@@ -168,12 +146,10 @@ def _request_selection(
         if since < cutoff:
             since = cutoff
             notes.append(_floor_note(cutoff, limits.retention_days))
-    # guard 是身份键；两天物理余量覆盖跳变后的前驱桶样本，之后再精确按身份裁剪。
     margin = min(timedelta(days=2), datetime.max.replace(tzinfo=UTC) - guard)
     if until > guard + margin:
         notes.append(_guard_note(guard))
     until = min(until, now, guard + margin)
-    # 两侧各两天恢复 UTC/墙钟映射，桶数裁剪仍按最终身份集合计数。
     span = grid.interval * (limits.max_buckets + 2) + timedelta(days=4)
     distance = until - datetime.min.replace(tzinfo=UTC)
     bounded = until - min(span, distance)
@@ -192,7 +168,7 @@ def _retained_selection(
     limits: PlanLimits,
     notes: list[str],
 ) -> BucketSelection:
-    """只保留真实样本区间完整留存的身份，不把身份当采样时间。
+    """过滤出完整落在保留期内的桶集合。
 
     Args: grid, selected, now, limits, notes。
     """
@@ -215,10 +191,8 @@ def _plan_of(
     selected: BucketSelection,
     notes: list[str],
 ) -> BackfillPlan:
-    """拼出计划本身，并在末尾补一条「走的是哪条取数路径」。
+    """组装最终回填计划对象并附加取数路径说明。
 
-    ⚠ `is_clamped` 在补这一条**之前**定：取数路径不是裁剪，混进去会让每一次
-    回填都自称被裁过，而界面据此常亮一个警告——警告常亮等于没有警告。
     Args: grid, selected, notes。
     """
     is_clamped = bool(notes)
@@ -241,10 +215,8 @@ def _plan_of(
 def retention_floor(
     grid: BucketGrid, *, now: datetime, retention_days: int | None
 ) -> datetime | None:
-    """能回填到的最早那个桶；没有保留期下界时给 None。
+    """计算保留期允许回填的最早完整桶起点。
 
-    ⚠ **向上取整**：跨在保留期边界上的那个桶只剩半桶样本，折算出来是一个错的
-    数，而它一旦写出去就永久留在台账里，与一个真实的低值长得一模一样（§2.4）。
     Args: grid, now, retention_days。
     """
     if retention_days is None:
@@ -257,13 +229,8 @@ def retention_floor(
 def guard_bucket(
     grid: BucketGrid, table: DatasetTable, *, now: datetime, tail: int
 ) -> datetime:
-    """回填的右界：最后一个向前采集器不会再回头写的桶。
+    """计算回填允许写入的最大桶右界。
 
-    ⚠ 采集器下一拍从**水位**往下算，不是从最后一个已关闭的桶：开关关了很久的
-    表水位停在原地，它的射程于是整段压在过去——按「最近几个桶」让位会让两边
-    同时写同一批行（§12.3）。
-    ⚠ 只按台账自己的两项判，不看采集总开关：那个开关随时会被打开，而回填这时
-    已经跑在半路上了。
     Args: grid, table, now, tail。
     """
     last_closed = grid.last_closed(now)
@@ -274,14 +241,13 @@ def guard_bucket(
 
 
 def slice_batches(plan: BackfillPlan) -> Iterator[BackfillBatch]:
-    """把整段切成一批批，每批 `BATCH_BUCKETS` 个桶。
+    """按固定批次大小切分回填计划的桶序列。
 
     Args: plan。
     """
     grid = BucketGrid(interval=plan.interval, timezone=plan.timezone)
     selected = plan.selection or grid.selection(plan.first, plan.last)
     pending = selected.iterate()
-    # 每批只恢复至多 240 个身份；yield 后生产 forloop 会 await 该批的事务。
     while starts := tuple(islice(pending, BATCH_BUCKETS)):
         chunk = selected.between(starts[0], starts[-1])
         yield BackfillBatch(
@@ -293,7 +259,7 @@ def slice_batches(plan: BackfillPlan) -> Iterator[BackfillBatch]:
 
 
 def batch_window(plan: BackfillPlan, batch: BackfillBatch) -> BucketWindow:
-    """一批桶交给聚合层时的形状。
+    """将单个回填批次转换为聚合查询窗口。
 
     Args: plan, batch。
     """
@@ -310,7 +276,7 @@ def batch_window(plan: BackfillPlan, batch: BackfillBatch) -> BucketWindow:
 def _collector_first(
     grid: BucketGrid, table: DatasetTable, *, now: datetime, tail: int
 ) -> datetime:
-    """采集器下一拍从哪个桶开始写，口径与 `collect_run._first_bucket` 逐字相同。
+    """计算向前采集器下一轮的起始桶。
 
     Args: grid, table, now, tail。
     """
@@ -321,7 +287,7 @@ def _collector_first(
 
 
 def _floor_note(floor: datetime, retention_days: int | None) -> str:
-    """起点被保留期顶上去时的那句话。
+    """生成起点受保留期约束的中文说明。
 
     Args: floor, retention_days。
     """
@@ -333,7 +299,7 @@ def _floor_note(floor: datetime, retention_days: int | None) -> str:
 
 
 def _guard_note(guard: datetime) -> str:
-    """终点被采集器射程压下来时的那句话。
+    """生成终点受向前采集范围约束的中文说明。
 
     Args: guard。
     """
@@ -344,7 +310,7 @@ def _guard_note(guard: datetime) -> str:
 
 
 def _count_note(first: datetime, max_buckets: int) -> str:
-    """桶数触顶时的那句话。
+    """生成桶数达到上限裁剪时的中文说明。
 
     Args: first, max_buckets。
     """

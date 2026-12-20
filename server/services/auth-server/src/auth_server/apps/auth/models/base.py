@@ -1,4 +1,4 @@
-"""本模块全部表的声明基类，绑定 `auth` schema（ADR-0003 写独占）。"""
+"""提供认证模块 ORM 模型共用的声明基类（ADR-0003）。"""
 
 from auth_server.settings import DB_SCHEMA
 from lib.db import make_declarative_base

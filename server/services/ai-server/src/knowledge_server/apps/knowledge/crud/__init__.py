@@ -1,4 +1,4 @@
-"""数据访问。只做查询与写入，**不提交**——事务边界归 service 层。"""
+"""提供知识库领域的数据访问子模块导出，不管理事务提交。"""
 
 from knowledge_server.apps.knowledge.crud import (
     chunk,

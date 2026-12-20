@@ -1,32 +1,20 @@
 /**
- * @fileoverview 舞台那只宿主盒必须自己声明宽高：`Twin2dStage` 量它算缩放，量到 0 就
- * 整块 `visibility: hidden`，而它的孩子全是绝对定位，不声明尺寸时内容高恒为 0。
- *
- * ⚠ 守的是一个零提示的洞：模块整块空白、连空态那行字都不出现，控制台一声不吭，
- * 而编辑画布另有一份显式 100% 的宿主，照画不误——「编辑器里有、大屏上没有」。
- * ⚠ 量的取法也守在这里：`getBoundingClientRect` 返回被祖先 `transform: scale` 缩过的
- * **视觉**盒，而大屏编辑器正是整块缩放设计坐标系的——用它贴合的表现是「编辑器里这块图
- * 只占了格子的一角」，运行态与预览却一切正常。
- * ⚠ 这两条都只能从文件上守：happy-dom 没有排版引擎，两种取法与 `getBoundingClientRect`
- * 一样恒回 0，挂载测试量出来的盒永远是 0×0，真出这个 bug 时全部单测照样绿。
+ * @fileoverview 验证舞台宿主盒显式尺寸声明、子元素绝对定位布局及容器尺寸测量方式契约。
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-// ⚠ vitest 的 cwd 就是 web/，不要再往上退一层
-const RENDER = join(process.cwd(), 'packages', 'twin2d', 'src', 'render')
-const SCSS = join(RENDER, 'twin2d.scss')
-const STAGE = join(RENDER, 'Twin2dStage.vue')
-const SPRITE = join(RENDER, 'Twin2dIconSprite.vue')
-
-/** 舞台宿主那条规则的选择器。 */
-const HOST_SELECTOR = '.t2-stage'
+const RENDER = join(process.cwd(), 'packages', 'twin2d', 'src', 'render') // twin2d 渲染目录
+const SCSS = join(RENDER, 'twin2d.scss') // twin2d 主样式文件
+const STAGE = join(RENDER, 'Twin2dStage.vue') // 舞台组件源码路径
+const SPRITE = join(RENDER, 'Twin2dIconSprite.vue') // 图标雪碧图组件源码路径
+const HOST_SELECTOR = '.t2-stage' // 舞台宿主盒 CSS 选择器
 
 /**
- * 取一条规则的声明块。
- * @param css 整份样式
- * @param selector 选择器，必须自成一条规则
+ * 提取样式文本中指定选择器规则的大括号内容。
+ * @param css 完整样式文本
+ * @param selector 目标 CSS 选择器
  */
 function ruleBody(css: string, selector: string): string {
   const at = css.indexOf(`${selector} {`)
@@ -36,7 +24,9 @@ function ruleBody(css: string, selector: string): string {
   return css.slice(open + 1, close)
 }
 
+/** 验证舞台宿主盒尺寸与子元素定位 CSS 契约。 */
 describe('舞台宿主盒', () => {
+  /** 验证舞台宿主规则同时显式声明宽度与高度。 */
   it('宽高两条都写在规则里，不靠内容把盒撑开', () => {
     const body = ruleBody(readFileSync(SCSS, 'utf8'), HOST_SELECTOR)
 
@@ -44,17 +34,16 @@ describe('舞台宿主盒', () => {
     expect(body).toMatch(/(^|\s)height:\s*\S+/)
   })
 
+  /** 验证舞台视口与空态子元素均为绝对定位。 */
   it('孩子全是绝对定位，所以撑不起这只盒', () => {
     const css = readFileSync(SCSS, 'utf8')
 
-    // 这两条是舞台的直接孩子；只要它们还是绝对定位，上面那条就一条都省不得
     for (const selector of ['.t2-stage__viewport', '.t2-stage__empty']) {
       expect(ruleBody(css, selector)).toContain('position: absolute')
     }
   })
 
-  // ⚠ 第三个孩子是 sprite 宿主，它的样式在组件自己身上：守全局那份的话守的是一条
-  // 谁也不用的死规则，组件那份改坏了照样绿
+  /** 验证图标雪碧图宿主组件自身声明绝对定位且全局样式表不含冗余规则。 */
   it('sprite 宿主按它真正渲染的那个类守绝对定位，全局样式里不留死规则', () => {
     const source = readFileSync(SPRITE, 'utf8')
     const [, rendered = ''] = /<div class="([\w-]+)"/.exec(source) ?? []
@@ -65,10 +54,11 @@ describe('舞台宿主盒', () => {
   })
 })
 
+/** 验证舞台组件尺寸测量方式契约。 */
 describe('量宿主的取法', () => {
+  /** 验证舞台组件使用布局宽高属性且不调用 getBoundingClientRect。 */
   it('量的是排版盒，不碰 getBoundingClientRect', () => {
     const source = readFileSync(STAGE, 'utf8')
-    // 注释里提得起它，代码里一次都不许调
     const calls = source
       .split('\n')
       .filter((line) => !line.trimStart().startsWith('*'))

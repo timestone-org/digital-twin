@@ -1,4 +1,4 @@
-"""大屏组态面的入参与出参。ORM 模型绝不直接返给 HTTP 层。"""
+"""汇总并导出大屏组态接口的入参与出参模型。"""
 
 from platform_server.apps.dashboard.schemas.binding import (
     BindingCreateIn,

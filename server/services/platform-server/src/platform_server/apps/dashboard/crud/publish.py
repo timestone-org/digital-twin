@@ -1,8 +1,4 @@
-"""发布循环要的三条查询：大屏清单、行版本、实时绑定的点位身份。
-
-⚠ 都只读，且都不带整棵节点树：发布循环每一拍都会问一次行版本，而节点与配置
-在那一拍里没有任何用处。
-"""
+"""提供大屏发布状态与实时绑定清单的只读查询能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -19,7 +15,7 @@ from platform_server.apps.dashboard.source_kinds import REALTIME_SOURCE_KIND
 
 
 async def live_dashboard_ids(session: AsyncSession) -> list[uuid.UUID]:
-    """全部大屏的 id，按 id 升序。主题对账拿它当权威。
+    """查询全部现存大屏的标识列表。
 
     Args: session。
     """
@@ -30,10 +26,8 @@ async def live_dashboard_ids(session: AsyncSession) -> list[uuid.UUID]:
 async def published_dashboards(
     session: AsyncSession,
 ) -> list[tuple[uuid.UUID, str]]:
-    """仍在公开中的大屏及其当前令牌，按 id 升序。匿名授权对账拿它当权威。
+    """查询当前已公开的大屏及其访问令牌列表。
 
-    ⚠ 只取 `is_public` 且令牌非空的行：撤回把令牌置空，而对账的方向是「库里
-    有什么，hub 上就该有什么」——多取一行就是一条撤不掉的公开授权。
     Args: session。
     """
     rows = await session.execute(
@@ -54,10 +48,8 @@ async def published_dashboards(
 async def versions_of(
     session: AsyncSession, dashboard_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """一批大屏当前的行版本。查不到的大屏不出现在结果里（已被删掉）。
+    """批量查询指定大屏的当前版本，忽略已不存在的大屏。
 
-    ⚠ 发布循环靠它判断绑定计划要不要重读：任何一次结构变更都会推进
-    `row_version`，比「每拍重读整棵树」便宜得多。
     Args: session, dashboard_ids。
     """
     if not dashboard_ids:
@@ -73,9 +65,8 @@ async def versions_of(
 async def realtime_node_keys_of(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> list[str]:
-    """一张大屏上全部**实时**绑定指向的点位身份，去重后按身份升序。
+    """查询指定大屏所有实时绑定去重后的点位标识列表。
 
-    ⚠ 顺序钉死：条目顺序变来变去会让「这一拍与上一拍是否相同」的比较失效。
     Args: session, dashboard_id。
     """
     rows = await session.execute(

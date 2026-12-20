@@ -14,12 +14,14 @@ from platform_server.apps.report.services.period import (
 
 
 def test_month_bounds_use_business_timezone():
+    """验证月度报告期边界按业务时区换算为 UTC 半开区间。"""
     start, end = bounds("2024-02", "month", ZoneInfo("Asia/Shanghai"))
     assert start.astimezone(UTC).isoformat() == "2024-01-31T16:00:00+00:00"
     assert end.astimezone(UTC).isoformat() == "2024-02-29T16:00:00+00:00"
 
 
 def test_previous_month_is_calendar_month():
+    """验证负偏移一个月按自然月计算完整边界。"""
     start, end = resolve_window(
         "2024-03", "month", UTC, WindowOptions(offset=-1)
     )
@@ -28,6 +30,7 @@ def test_previous_month_is_calendar_month():
 
 
 def test_latest_never_moves_report_into_future():
+    """验证最新时间晚于报告期时不会将查询窗口推向未来。"""
     start, end = resolve_window(
         "2026-06",
         "month",
@@ -39,6 +42,7 @@ def test_latest_never_moves_report_into_future():
 
 
 def test_latest_includes_its_own_row():
+    """验证最新锚点窗口右边界包含最新数据行所在时刻。"""
     start, end = resolve_window(
         "2026-06",
         "month",
@@ -51,11 +55,16 @@ def test_latest_includes_its_own_row():
 
 @pytest.mark.parametrize("period", ["2026-13", "0000-01", "2026-02x"])
 def test_invalid_month_is_rejected(period):
+    """验证非法月份字符串在解析时抛出异常。
+
+    Args: period。
+    """
     with pytest.raises(ValueError, match=r"."):
         parse_period(period, "month")
 
 
 def test_daylight_saving_day_has_real_elapsed_duration():
+    """验证夏令时切换日的单日窗口按真实经过时长计算。"""
     start, end = bounds("2026-03-08", "day", ZoneInfo("America/New_York"))
     assert (
         end.astimezone(UTC) - start.astimezone(UTC)

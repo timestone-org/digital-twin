@@ -1,6 +1,4 @@
-/**
- * @fileoverview 权限目录的共享取数。目录是种子驱动的静态数据，全应用取一次。
- */
+/** @fileoverview 提供应用级共享的权限目录状态与按需加载能力。 */
 
 import { ref, type Ref } from 'vue'
 import type { PermissionGroup } from '@dt/contracts'
@@ -11,10 +9,9 @@ import { describeError } from '@/composables/useAsyncList'
 const groups = ref<PermissionGroup[]>([])
 const error = ref<string | null>(null)
 const ready = ref(false)
-// ⚠ 缓存的是**进行中的 Promise** 而不是「取过了」的布尔：三个弹窗同一帧打开时，
-// 布尔标记挡不住并发的三次请求，它们都会看到「还没取过」。
 let inFlight: Promise<void> | null = null
 
+/** 权限目录共享状态与加载方法。 */
 interface Catalog {
   groups: Ref<PermissionGroup[]>
   error: Ref<string | null>
@@ -22,7 +19,9 @@ interface Catalog {
   ensure: () => Promise<void>
 }
 
+/** 获取共享权限目录状态与加载方法。 */
 export function usePermissionCatalog(): Catalog {
+  /** 确保权限目录已加载，并复用未完成的加载过程。 */
   async function ensure(): Promise<void> {
     if (ready.value) return
     inFlight ??= fetchPermissionCatalog()
@@ -43,7 +42,7 @@ export function usePermissionCatalog(): Catalog {
   return { groups, error, ready, ensure }
 }
 
-/** 仅供测试：清掉模块级缓存，否则用例之间会互相看到对方的数据。 */
+/** 重置共享权限目录缓存，仅供测试使用。 */
 export function __resetPermissionCatalog(): void {
   groups.value = []
   error.value = null

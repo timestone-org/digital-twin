@@ -44,6 +44,10 @@ pytestmark = pytest.mark.requires_postgres
 async def test_prepare_execute_actual_receipt_and_replay(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证准备、确认执行、实际回执落库与重复提交拒绝。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     step = await stack.step()
@@ -86,6 +90,10 @@ async def test_prepare_execute_actual_receipt_and_replay(
 async def test_cancel_after_revocation_has_no_external_io(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证撤权后取消确认不会触发外部派发。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     stack.external.codes = frozenset()
@@ -111,6 +119,10 @@ async def test_cancel_after_revocation_has_no_external_io(
 async def test_current_identity_is_required_before_dispatch(
     db_mcp_stack: Stack, mode: str, status: int
 ) -> None:
+    """验证派发前校验当前调用者身份与权限。
+
+    Args: db_mcp_stack, mode, status。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     if mode == "revoked":
@@ -141,6 +153,10 @@ async def test_current_identity_is_required_before_dispatch(
 async def test_changed_or_stale_confirmation_is_not_dispatched(
     db_mcp_stack: Stack, change: str
 ) -> None:
+    """验证票据篡改、过期或待确认状态变化时不派发执行。
+
+    Args: db_mcp_stack, change。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     if change == "ticket":
@@ -162,7 +178,10 @@ async def test_changed_or_stale_confirmation_is_not_dispatched(
 async def test_target_revalidation_failure_does_not_dispatch(
     db_mcp_stack: Stack, status: int, answered: int
 ) -> None:
-    """目标没了或无权访问要按真实状态答，不能报成「依赖不可用、请重试」。"""
+    """验证目标不存在或无权访问时返回真实状态且不派发。
+
+    Args: db_mcp_stack, status, answered。
+    """
     ticket = await db_mcp_stack.prepare()
     db_mcp_stack.external.target_status = status
     response = await db_mcp_stack.decide(ticket)
@@ -174,6 +193,10 @@ async def test_target_revalidation_failure_does_not_dispatch(
 async def test_an_unavailable_platform_still_reads_as_retryable(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证目标校验依赖不可用时返回 503 且不派发。
+
+    Args: db_mcp_stack。
+    """
     ticket = await db_mcp_stack.prepare()
     db_mcp_stack.external.target_status = 503
     assert (await db_mcp_stack.decide(ticket)).status_code == 503
@@ -184,6 +207,10 @@ async def test_an_unavailable_platform_still_reads_as_retryable(
 async def test_actual_failure_is_recorded_and_never_retried(
     db_mcp_stack: Stack, mode: str
 ) -> None:
+    """验证执行超时或工具报错后记录失败且不重试。
+
+    Args: db_mcp_stack, mode。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     stack.external.execution_mode = mode
@@ -199,6 +226,10 @@ async def test_actual_failure_is_recorded_and_never_retried(
 async def test_concurrent_decisions_claim_once_in_independent_transactions(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证并发确认请求仅领取并执行一次。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     stack.external.execution_mode = "blocked"
@@ -218,6 +249,10 @@ async def test_concurrent_decisions_claim_once_in_independent_transactions(
 async def test_caller_cancellation_preserves_actual_execution_receipt(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证调用方取消等待后仍保留实际执行回执。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     stack.external.execution_mode = "blocked"
@@ -241,6 +276,10 @@ async def test_caller_cancellation_preserves_actual_execution_receipt(
 
 
 async def test_owner_and_prepare_body_are_enforced(db_mcp_stack: Stack) -> None:
+    """验证准备接口拒绝非空请求体及非归属会话访问。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     for body in [
         {"tool_name": TOOL_NAME},
@@ -258,6 +297,10 @@ async def test_owner_and_prepare_body_are_enforced(db_mcp_stack: Stack) -> None:
 async def test_revocation_during_target_lookup_prevents_dispatch(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证目标校验期间撤权会阻止派发并拒绝复用票据。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     stack.external.is_target_blocked = True
@@ -275,6 +318,10 @@ async def test_revocation_during_target_lookup_prevents_dispatch(
 async def test_current_deployment_policy_can_revoke_a_stored_ticket(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证部署策略收紧后已签发票据会被拒绝执行。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     settings = stack.deps.settings.model_copy(
@@ -292,6 +339,10 @@ async def test_current_deployment_policy_can_revoke_a_stored_ticket(
 async def test_real_advance_persists_confirmable_mcp_call(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证推进流程持久化待确认调用并支持后续确认执行。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     await install_mcp_model(stack)
     response = await stack.client.post(
@@ -322,6 +373,10 @@ async def test_real_advance_persists_confirmable_mcp_call(
 async def test_foreign_session_and_call_ticket_cannot_dispatch(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证跨会话、跨调用或跨用户的票据无法派发执行。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     other_session, _step_id = await seed(stack.database)
@@ -349,6 +404,10 @@ async def test_foreign_session_and_call_ticket_cannot_dispatch(
 async def test_prepare_rejects_legacy_and_unknown_policy(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证准备接口拒绝未知策略与旧版待确认记录。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     settings = stack.deps.settings.model_copy(
         update={"mcp_write_policies": "{}"}
@@ -370,7 +429,7 @@ async def test_prepare_rejects_legacy_and_unknown_policy(
 
 @pytest.fixture
 async def db_mcp_stack(db_settings: Settings) -> AsyncIterator[Stack]:
-    """每个用例独立连接、事务与会话，结束时清理本用例。Args: db_settings。"""
+    """为单个用例提供独立的确认协议测试栈。Args: db_settings。"""
     async with open_stack(db_settings) as stack:
         yield stack
 
@@ -378,6 +437,10 @@ async def db_mcp_stack(db_settings: Settings) -> AsyncIterator[Stack]:
 async def test_delete_running_mcp_preserves_actual_receipt(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证执行期间删除会话被拒绝且结束后保留回执。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     stack.external.execution_mode = "blocked"
@@ -400,6 +463,10 @@ async def test_delete_running_mcp_preserves_actual_receipt(
 async def test_confirmation_refreshes_only_its_tool_server(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证确认流程仅刷新目标工具所属服务。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     await add_unrelated_blocked_server(stack)
     ticket = await asyncio.wait_for(stack.prepare(), timeout=1)
@@ -412,6 +479,10 @@ async def test_confirmation_refreshes_only_its_tool_server(
 async def test_execution_deadline_saves_unknown_receipt_without_retry(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证执行超时保存未知结果回执且不重试。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     install_deadline(stack)
@@ -430,6 +501,10 @@ async def test_execution_deadline_saves_unknown_receipt_without_retry(
 async def test_verification_deadline_consumes_ticket_without_dispatch(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证校验阶段超时消耗票据且不派发执行。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     ticket = await stack.prepare()
     install_deadline(stack)
@@ -445,6 +520,10 @@ async def test_verification_deadline_consumes_ticket_without_dispatch(
 async def test_expired_deadline_never_dispatches_synchronous_transport(
     db_mcp_stack: Stack,
 ) -> None:
+    """验证截止时间已过时同步传输不会被派发。
+
+    Args: db_mcp_stack。
+    """
     stack = db_mcp_stack
     caller = CallerContext(OWNER, "审核", "admin", FULL)
     pending = await stack.service._capture(stack.session_id, "write", caller)

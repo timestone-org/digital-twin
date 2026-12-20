@@ -68,6 +68,7 @@ _logger = get_logger("platform.modeling.open")
 async def handle_model_rate_limit(
     _request: Request, error: Exception
 ) -> JSONResponse:
+    """将模型调用限流异常转换为标准 HTTP 响应。Args: _request, error。"""
     if not isinstance(error, ModelingRateLimited):
         raise error
     _logger.warning(
@@ -86,7 +87,7 @@ async def resolve(
     deps: DepsDep,
     request: Request,
 ) -> ResolvedCall:
-    """检查部署状态并计入当前账号的配额。Args: code, viewer, deps。"""
+    """解析部署调用上下文并执行配额校验。Args: code, viewer, deps, request。"""
     identity = get_operator_identity(request, viewer)
     async with deps.sessions.session() as session:
         resolved = await open_model_service.resolve_call(
@@ -108,12 +109,7 @@ CallDep = Annotated[ResolvedCall, Depends(resolve)]
     summary="模型类型与输入输出参数",
 )
 async def get_signature(call: CallDep) -> ApiResponse[OpenModelSignatureOut]:
-    """这个模型要哪些参数、给出什么。
-
-    ⚠ 回的是**剥掉训练统计**的那一份：训练区间的具体数值是训练数据的分布，
-    属于内部信息（D8）。
-    Args: call。
-    """
+    """查询对外暴露的模型类型与输入输出参数签名。Args: call。"""
     return ok(
         open_model_service.public_signature(
             call.version, code=call.deployment.code
@@ -131,10 +127,7 @@ async def predict(
     deps: DepsDep,
     call: CallDep,
 ) -> ApiResponse[OpenModelPredictOut]:
-    """算一批数。
-
-    Args: payload, deps, call。
-    """
+    """执行批量模型预测并记录调用。Args: payload, deps, call。"""
     return ok(
         await open_model_service.predict_and_record(
             deps=deps, resolved=call, payload=payload
@@ -152,7 +145,7 @@ async def detect(
     deps: DepsDep,
     call: CallDep,
 ) -> ApiResponse[OpenModelDetectOut]:
-    """按模型阈值判断一批设备实时输入。Args: payload, deps, call。"""
+    """执行设备实时输入异常检测。Args: payload, deps, call。"""
     return ok(await detection.detect(deps=deps, resolved=call, payload=payload))
 
 
@@ -166,7 +159,7 @@ async def calculate(
     deps: DepsDep,
     call: CallDep,
 ) -> ApiResponse[OpenModelCalculateOut]:
-    """返回按模型规则计算的逐行明细。Args: payload, deps, call。"""
+    """执行规则计算并返回逐行明细。Args: payload, deps, call。"""
     return ok(
         await calculation.calculate_and_record(
             deps=deps, resolved=call, payload=payload

@@ -57,6 +57,7 @@ const emit = defineEmits<{
 }>()
 
 let rowCount = 0
+/** 生成唯一的序列行标识。 */
 function makeId(): string {
   rowCount += 1
   return `series-${rowCount}`
@@ -110,10 +111,12 @@ const kindOptions = computed(() => {
   return NODE_KINDS.filter((item) => item.value === type)
 })
 
+/** 合并更新节点表单状态。 @param value 局部表单字段 */
 function patch(value: Partial<NodeForm>): void {
   form.value = { ...form.value, ...value }
 }
 
+/** 切换业务节点内容类型。 @param value 节点类型取值 */
 function changeKind(value: string): void {
   const kind = NODE_KINDS.find((item) => item.value === value)?.value
   if (!kind) return
@@ -121,17 +124,20 @@ function changeKind(value: string): void {
   patch({ kind, ...(pie ? { xAxis: 'field' } : {}) })
 }
 
+/** 选择预设的表格报告期偏移。 @param value 偏移取值 */
 function selectTablePresetOffset(value: string): void {
   offsetText.value = value
   patch({ offset: Number(value) })
 }
 
+/** 更新表格报告期偏移输入文本。 @param value 输入文本 */
 function updateTableOffsetText(value: string): void {
   offsetText.value = value
   const trimmed = value.trim()
   if (/^-?\d+$/.test(trimmed)) patch({ offset: Number(trimmed) })
 }
 
+/** 校验并提交节点配置。 */
 function submit(): void {
   if (problem.value) return
   emit('insert', nodeFromForm(form.value, props.node))

@@ -1,9 +1,4 @@
-"""路由规则管理面，外加供闸 1 复用的规则缓存。
-
-⚠ 缓存是**进程内**的：多副本下失效只作用于本副本，跨副本的收敛靠 TTL 兜底。
-TTL 取秒级——改一条规则要等一个 TTL 才全站生效，这是可接受的；
-把它调大到分钟级会让「改了规则没反应」变成常见投诉。
-"""
+"""提供路由权限规则管理及供鉴权使用的规则读取缓存能力。"""
 
 import uuid
 from dataclasses import dataclass, field
@@ -32,13 +27,13 @@ from lib.errors import Conflict, NotFound
 from lib.utils.timeutils import Clock, utcnow
 from lib.web import Page, PageParams
 
-TARGET_TYPE = "route_rule"
-DEFAULT_CACHE_TTL_S = 10.0
+TARGET_TYPE = "route_rule"  # 审计目标类型
+DEFAULT_CACHE_TTL_S = 10.0  # 规则缓存默认过期秒数
 
 
 @dataclass
 class RouteRuleCache:
-    """闸 1 的规则缓存。写路径提交后失效，读路径按 TTL 兜底。"""
+    """维护鉴权使用的路由规则缓存并支持按需失效。"""
 
     ttl_s: float = DEFAULT_CACHE_TTL_S
     clock: Clock = utcnow
@@ -47,7 +42,7 @@ class RouteRuleCache:
     _generation: int = 0
 
     async def rules(self, session: AsyncSession) -> list[RuleView]:
-        """取判定用的规则集，必要时回源。
+        """获取当前有效的路由规则集合。
 
         Args: session。
         """
@@ -59,19 +54,22 @@ class RouteRuleCache:
         generation = self._generation
         rows = await route_rule_crud.list_enabled(session)
         views = [_to_view(row) for row in rows]
-        # 提交失效期间读到的旧快照不能再次成为共享缓存。
         if generation == self._generation:
             self._rules = views
             self._loaded_at = now
         return views
 
     def invalidate(self) -> None:
-        """丢弃缓存，下次读立刻回源。"""
+        """使当前缓存失效以便后续重新加载。"""
         self._generation += 1
         self._loaded_at = None
 
 
 def _to_view(rule: RouteRule) -> RuleView:
+    """将路由规则实体转换为判定视图。
+
+    Args: rule。
+    """
     return RuleView(
         path_pattern=rule.path_pattern,
         http_method=rule.http_method,
@@ -89,7 +87,7 @@ async def list_rules(
     page: PageParams,
     sort: str | None,
 ) -> Page[RouteRuleOut]:
-    """规则列表，默认按判定顺序排列。
+    """分页查询路由规则列表。
 
     Args: session, keyword, is_enabled, page, sort。
     """
@@ -111,7 +109,7 @@ async def list_rules(
 
 
 async def get_rule(session: AsyncSession, rule_id: uuid.UUID) -> RouteRuleOut:
-    """规则详情。
+    """查询指定路由规则详情。
 
     Args: session, rule_id。
     """
@@ -125,7 +123,7 @@ async def create_rule(
     payload: RouteRuleCreateIn,
     cache: RouteRuleCache,
 ) -> RouteRuleOut:
-    """新增规则。
+    """新增路由规则并安排提交后失效缓存。
 
     Args: session, operation, payload, cache。
     """
@@ -160,7 +158,7 @@ async def update_rule(
     payload: RouteRuleUpdateIn,
     cache: RouteRuleCache,
 ) -> RouteRuleOut:
-    """改规则。
+    """更新路由规则并安排提交后失效缓存。
 
     Args: session, operation, rule_id, payload, cache。
     """
@@ -191,7 +189,7 @@ async def delete_rule(
     rule_id: uuid.UUID,
     cache: RouteRuleCache,
 ) -> None:
-    """删规则。
+    """删除路由规则并安排提交后失效缓存。
 
     Args: session, operation, rule_id, cache。
     """
@@ -210,13 +208,23 @@ async def delete_rule(
 def _invalidate_after_commit(
     session: AsyncSession, cache: RouteRuleCache
 ) -> None:
+    """注册事务提交后的缓存失效回调。
+
+    Args: session, cache。
+    """
+
     async def invalidate() -> None:
+        """触发规则缓存失效。"""
         cache.invalidate()
 
     after_commit(session, invalidate)
 
 
 async def _require_rule(session: AsyncSession, rule_id: uuid.UUID) -> RouteRule:
+    """按 ID 获取路由规则，不存在时报错。
+
+    Args: session, rule_id。
+    """
     rule = await route_rule_crud.get(session, rule_id)
     if rule is None:
         raise NotFound("路由规则不存在")
@@ -224,6 +232,10 @@ async def _require_rule(session: AsyncSession, rule_id: uuid.UUID) -> RouteRule:
 
 
 def _snapshot(rule: RouteRule) -> dict[str, object]:
+    """生成路由规则的审计快照。
+
+    Args: rule。
+    """
     return {
         "path_pattern": rule.path_pattern,
         "http_method": rule.http_method,
@@ -241,6 +253,10 @@ def _audit(
     rule: RouteRule,
     change: audit.Change = audit.NO_CHANGE,
 ) -> None:
+    """记录路由规则管理操作的审计日志。
+
+    Args: session, operation, action, rule, change。
+    """
     audit.record(
         session,
         audit.Entry(
@@ -255,6 +271,10 @@ def _audit(
 
 
 async def _flush(session: AsyncSession) -> None:
+    """刷新会话并将规则唯一性冲突转换为业务冲突错误。
+
+    Args: session。
+    """
     try:
         await session.flush()
     except IntegrityError as error:

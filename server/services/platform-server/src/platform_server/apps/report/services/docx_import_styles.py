@@ -1,4 +1,4 @@
-"""把 Word 的有效字体和段落样式映射为已登记的编辑器属性。"""
+"""将 Word 字体与段落样式映射为编辑器属性。"""
 
 from collections.abc import Iterator
 from typing import cast
@@ -18,12 +18,13 @@ from platform_server.apps.report.services.docx_import_defaults import (
 )
 from platform_server.apps.report.services.ooxml import XmlElement
 
-POINTS_TO_PIXELS = 4 / 3
-MIN_FONT_POINTS = 6
-MAX_FONT_POINTS = 72
+POINTS_TO_PIXELS = 4 / 3  # 磅到像素换算系数
+MIN_FONT_POINTS = 6  # 支持的最小字号（磅）
+MAX_FONT_POINTS = 72  # 支持的最大字号（磅）
 
 
 def _styles(paragraph: Paragraph) -> Iterator[ParagraphStyle]:
+    """按继承顺序遍历段落关联的样式。Args: paragraph。"""
     style = paragraph.style
     visited: set[str] = set()
     while isinstance(style, ParagraphStyle) and style.style_id not in visited:
@@ -36,6 +37,7 @@ def _styles(paragraph: Paragraph) -> Iterator[ParagraphStyle]:
 def _fonts(
     run: Run, paragraph: Paragraph, defaults: DocumentDefaults
 ) -> list[Font]:
+    """收集文本片段适用的字体对象链。Args: run, paragraph, defaults。"""
     return [
         run.font,
         run.style.font,
@@ -45,6 +47,7 @@ def _fonts(
 
 
 def _font_property(fonts: list[Font], name: str) -> object:
+    """按优先级读取首个非空字体属性。Args: fonts, name。"""
     for font in fonts:
         value: object = getattr(font, name)
         if value is not None:
@@ -53,6 +56,7 @@ def _font_property(fonts: list[Font], name: str) -> object:
 
 
 def _family(fonts: list[Font], warnings: list[str]) -> str | None:
+    """确定最终字体名称并记录字体回退提示。Args: fonts, warnings。"""
     for font in fonts:
         element = cast(XmlElement, vars(font)["_element"])
         properties = element.find(qn("w:rPr"))
@@ -76,6 +80,7 @@ def _family(fonts: list[Font], warnings: list[str]) -> str | None:
 
 
 def _text_style(fonts: list[Font], warnings: list[str]) -> DocumentMark | None:
+    """提取字体、字号与颜色样式标记。Args: fonts, warnings。"""
     attrs: dict[str, JsonValue] = {}
     family = _family(fonts, warnings)
     if family:
@@ -101,7 +106,10 @@ def run_marks(
     warnings: list[str],
     defaults: DocumentDefaults,
 ) -> list[DocumentMark]:
-    """解析直接格式与字符、段落样式继承。Args: run, paragraph, warnings。"""
+    """提取文本片段的有效格式标记并记录提示。
+
+    Args: run, paragraph, warnings, defaults。
+    """
     fonts = _fonts(run, paragraph, defaults)
     marks = [
         DocumentMark(type=name)
@@ -133,6 +141,7 @@ def run_marks(
 def _paragraph_property(
     paragraph: Paragraph, name: str, defaults: DocumentDefaults
 ) -> object:
+    """按优先级读取首个非空段落格式属性。Args: paragraph, name, defaults。"""
     formats = [
         paragraph.paragraph_format,
         *(style.paragraph_format for style in _styles(paragraph)),
@@ -148,7 +157,10 @@ def _paragraph_property(
 def paragraph_attrs(
     paragraph: Paragraph, warnings: list[str], defaults: DocumentDefaults
 ) -> dict[str, JsonValue]:
-    """提取对齐、精确缩进和编辑器支持的间距。Args: paragraph, warnings。"""
+    """提取段落对齐、缩进与间距属性并记录提示。
+
+    Args: paragraph, warnings, defaults。
+    """
     attrs: dict[str, JsonValue] = {}
     alignments = {
         WD_ALIGN_PARAGRAPH.LEFT: "left",
@@ -178,6 +190,7 @@ def paragraph_attrs(
 def _paragraph_style_warnings(
     paragraph: Paragraph, warnings: list[str]
 ) -> None:
+    """检测未导入的段落样式并记录提示。Args: paragraph, warnings。"""
     for owner in [paragraph, *_styles(paragraph)]:
         element = cast(XmlElement, vars(owner)["_element"])
         properties = element.find(qn("w:pPr"))
@@ -191,6 +204,7 @@ def _paragraph_style_warnings(
 def _spacing(
     paragraph: Paragraph, warnings: list[str], defaults: DocumentDefaults
 ) -> dict[str, JsonValue]:
+    """提取段间距与行高属性并记录提示。Args: paragraph, warnings, defaults。"""
     attrs: dict[str, JsonValue] = {}
     margin: dict[str, JsonValue] = {}
     for word, editor in (("space_before", "top"), ("space_after", "bottom")):

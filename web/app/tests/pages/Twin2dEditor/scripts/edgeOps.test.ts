@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：连线的增删改、复制、层序与标签错开全是纯函数，改完再归一化不变形。
- *
- * ⚠ 两端必须指向已有节点：归一化把悬空端点的整条线丢掉，所以新增落不了地时交出的
- * 必须是原样的配置与 `id: null`——交一个指不到实处的 id 出去，调用方会拿它去选中
- * 一条根本不存在的线。
- */
+/** @fileoverview 2D 连线增删改、复制、层序与标签错开纯函数契约测试。 */
 import { normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig } from '@dt/twin2d'
 import { describe, expect, it } from 'vitest'
@@ -18,7 +12,10 @@ import {
   updateEdge,
 } from '@/pages/Twin2dEditor/scripts/edgeOps'
 
-/** 造 id 的桩：按调用次序发号。 */
+/**
+ * 创建按调用次序递增发号的 ID 生成器。
+ * @param prefix ID 前缀
+ */
 function idSeries(prefix: string): () => string {
   let seq = 0
   return () => {
@@ -27,6 +24,7 @@ function idSeries(prefix: string): () => string {
   }
 }
 
+/** 构造包含三个节点与三条连线的基准配置。 */
 function configOf(): Twin2dConfig {
   return normalizeTwin2dConfig({
     styles: [{ id: 'sty' }],
@@ -43,11 +41,17 @@ function configOf(): Twin2dConfig {
   })
 }
 
+/**
+ * 提取配置中全部连线的 ID 列表。
+ * @param config 画布配置
+ */
 function idsOf(config: Twin2dConfig): string[] {
   return config.edges.map((edge) => edge.id)
 }
 
+/** 验证连线新增行为。 */
 describe('新增', () => {
+  /** 验证新连线追加至末尾并返回新 ID。 */
   it('追加在末尾并交出新 id', () => {
     const next = addEdge(
       configOf(),
@@ -63,7 +67,7 @@ describe('新增', () => {
     expect(idsOf(next.config)).toEqual(['e1', 'e2', 'e3', 'e9'])
   })
 
-  // ⚠ 悬空端点的整条线会被归一化丢掉，这时不许交出一个指不到实处的 id
+  /** 验证端点悬空时原样返回配置并返回 null。 */
   it('端点悬空时落不了地，原样返回并交出 null', () => {
     const config = configOf()
 
@@ -73,6 +77,7 @@ describe('新增', () => {
     expect(next.config).toBe(config)
   })
 
+  /** 验证新增结果再次归一化保持一致。 */
   it('改完再归一化不变形', () => {
     const next = addEdge(
       configOf(),
@@ -88,7 +93,9 @@ describe('新增', () => {
   })
 })
 
+/** 验证连线属性更新行为。 */
 describe('改值', () => {
+  /** 验证更新仅作用于目标连线。 */
   it('只换被点名的那一条', () => {
     const next = updateEdge(configOf(), 'e2', {
       label: '回水',
@@ -100,13 +107,14 @@ describe('改值', () => {
     expect(next.edges[0]?.label).toBe('')
   })
 
+  /** 验证目标连线不存在时原样返回配置引用。 */
   it('连线不在就原样返回入参那个引用', () => {
     const config = configOf()
 
     expect(updateEdge(config, 'nope', { label: 'x' })).toBe(config)
   })
 
-  // ⚠ 逐键写回时归一化会把刚敲下的空格 trim 掉
+  /** 验证更新标签时保留尾随空格。 */
   it('改值不过归一化，用户敲的空格留得住', () => {
     expect(
       updateEdge(configOf(), 'e1', { label: '一段 ' }).edges[0]?.label,
@@ -114,7 +122,9 @@ describe('改值', () => {
   })
 })
 
+/** 验证连线复制行为。 */
 describe('复制', () => {
+  /** 验证复制的连线插入到原件后方。 */
   it('副本插在原件后面', () => {
     const next = duplicateEdges(configOf(), ['e1'], idSeries('copy'))
 
@@ -122,7 +132,7 @@ describe('复制', () => {
     expect(idsOf(next.config)).toEqual(['e1', 'copy1', 'e2', 'e3'])
   })
 
-  // ⚠ 连线的位置由两端决定，没有可加的位移；替用户塞一个偏移就等于替他决定走折线
+  /** 验证副本保留与原件相同的两端节点且不添加拐点。 */
   it('副本与原件两端完全重合且没有拐点', () => {
     const next = duplicateEdges(configOf(), ['e1'], idSeries('copy'))
 
@@ -131,12 +141,14 @@ describe('复制', () => {
     expect(next.config.edges[1]?.waypoints).toEqual([])
   })
 
+  /** 验证未命中任何连线时原样返回配置引用。 */
   it('一条都没点中时原样返回入参那个引用', () => {
     const config = configOf()
 
     expect(duplicateEdges(config, ['nope']).config).toBe(config)
   })
 
+  /** 验证复制结果再次归一化保持一致。 */
   it('改完再归一化不变形', () => {
     const next = duplicateEdges(configOf(), ['e2']).config
 
@@ -144,7 +156,9 @@ describe('复制', () => {
   })
 })
 
+/** 验证连线删除行为。 */
 describe('删除', () => {
+  /** 验证删除连线不会级联删除节点。 */
   it('删线只删它自己，节点不跟着走', () => {
     const next = removeEdges(configOf(), ['e1', 'e3'])
 
@@ -154,6 +168,7 @@ describe('删除', () => {
     expect(next.config.nodes).toHaveLength(3)
   })
 
+  /** 验证删除不存在的连线时原样返回配置引用。 */
   it('一条都没点中时原样返回入参那个引用', () => {
     const config = configOf()
     const next = removeEdges(config, ['nope'])
@@ -162,6 +177,7 @@ describe('删除', () => {
     expect(next.removed.edges).toEqual([])
   })
 
+  /** 验证删除结果再次归一化保持一致。 */
   it('改完再归一化不变形', () => {
     const next = removeEdges(configOf(), ['e2']).config
 
@@ -169,7 +185,9 @@ describe('删除', () => {
   })
 })
 
+/** 验证连线层序调整行为。 */
 describe('层序', () => {
+  /** 验证置顶移至末尾且置底移至表头。 */
   it('置顶挪到末尾、置底挪到表头', () => {
     expect(idsOf(orderEdges(configOf(), ['e1'], 'front'))).toEqual([
       'e2',
@@ -183,6 +201,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证上移与下移每次移动一层。 */
   it('上下各挪一层', () => {
     expect(idsOf(orderEdges(configOf(), ['e1'], 'forward'))).toEqual([
       'e2',
@@ -196,6 +215,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证无法继续移动时原样返回配置引用。 */
   it('挪不动时原样返回入参那个引用', () => {
     const config = configOf()
 
@@ -203,20 +223,23 @@ describe('层序', () => {
   })
 })
 
+/** 验证连线标签错开排布行为。 */
 describe('标签错开', () => {
-  // ⚠ 几条平行线的标签默认都在中点，叠成一坨谁都读不出来，而它看着像标签没渲染
+  /** 验证三条连线标签按等分比例错开。 */
   it('三条按 1/4、2/4、3/4 摆开', () => {
     const next = spreadEdgeLabels(configOf(), ['e1', 'e2', 'e3'])
 
     expect(next.edges.map((edge) => edge.labelAt)).toEqual([0.25, 0.5, 0.75])
   })
 
+  /** 验证仅选中一条连线时标签位置重置为中点。 */
   it('只有一条时落回中点', () => {
     const config = updateEdge(configOf(), 'e1', { labelAt: 0.9 })
 
     expect(spreadEdgeLabels(config, ['e1']).edges[0]?.labelAt).toBe(0.5)
   })
 
+  /** 验证未选中或已处于目标位置时原样返回配置引用。 */
   it('没点中或已经摆好时原样返回入参那个引用', () => {
     const config = configOf()
 

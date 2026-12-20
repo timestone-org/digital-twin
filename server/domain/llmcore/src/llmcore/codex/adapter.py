@@ -1,7 +1,4 @@
-"""订阅账号适配器，按消费方提供的用途模型表声明能力并构造请求。
-
-凭据归平台持有，见 ADR-0041。
-"""
+"""提供订阅账号（codex_oauth）模型适配器与推理档位解析能力（ADR-0041）。"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -14,55 +11,47 @@ from llmcore.codex.tokens import StoredTokenProvider, TokenSource
 from llmcore.errors import ModelRejected
 from llmcore.ports import ModelChoice, ModelKind, ModelProfile
 
-# 推理档位配在形态自己那几格里。⚠ 与 platform-server 的
-# `apps/llm_providers/rules.py` 逐字一致：拼错的那一格读不出来，
-# 表现是「配了 high、发出去的还是 medium」
-OPTION_DEFAULT_EFFORT = "default_effort"
-
-# 这一路可调的推理档位。⚠ 与 platform-server 的 `enums.py` 逐字一致：漂开的
-# 表现是界面上选得中的档位被端点回一条 400，而那条 400 里不会提到是哪一格
-CODEX_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh")
-
-# 这一路吃得下的那几档。⚠ 摘要档也吃：折叠是一次纯文本调用，这一路做得了。
-# 不吃的话，一个只登录了订阅账号的部署永远折不出摘要，而它表现为
-# 「摘要偶尔就是没有」
-_KINDS: tuple[ModelKind, ...] = ("chat", "summary")
+OPTION_DEFAULT_EFFORT = "default_effort"  # 默认推理档位配置键
+CODEX_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh")  # 推理档位
+_KINDS: tuple[ModelKind, ...] = ("chat", "summary")  # 默认支持的模型用途
 
 
 @dataclass(frozen=True)
 class CodexOAuthAdapter:
-    """一路订阅账号。"""
+    """描述单个订阅账号供应商并构造对应的对话模型。"""
 
     id: str
     label: str
     models: tuple[str, ...]
-    # 没在这次调用里选档位时用哪一档
+    # 未指定时使用的默认推理档位
     default_effort: str
     timeout_s: float
     tokens: TokenSource
-    # 请求头里的来路标识。⚠ 由消费方给：出了事要能从对面的日志里认出是哪个
-    # 服务发的，而这一层连自己在哪个服务里都不该知道
+    # 请求来源标识
     originator: str
-    # 界面上摆得出来的推理档位；空表示这一侧不给人选
+    # 可选推理档位列表
     efforts: tuple[str, ...] = field(default=())
     models_by_kind: Mapping[ModelKind, str] | None = None
 
     def model_for(self, kind: ModelKind) -> str | None:
-        """取本路中适用的已登记模型。Args: kind。"""
+        """返回适用于指定用途的已登记模型名；不适用返回 None。
+
+        Args: kind。
+        """
         if self.models_by_kind is not None:
             model = self.models_by_kind.get(kind)
             return model if model in self.models else None
         return self.models[0] if self.models and kind in _KINDS else None
 
     def supports(self, kind: ModelKind) -> bool:
-        """是否有适用的已登记模型。Args: kind。"""
+        """判断当前订阅账号是否支持指定用途。
+
+        Args: kind。
+        """
         return self.model_for(kind) is not None
 
     async def build(self, choice: ModelChoice) -> BaseChatModel:
-        """先领一次令牌，再造模型。
-
-        ⚠ 先领令牌：没登录过就在这里失败，而不是等模型端点回 401——后者报出来
-        的是「模型暂时不可用」，与「去登录一下」完全对不上。
+        """获取可用凭据并构造对话模型实例。
 
         Args: choice。
         """
@@ -72,8 +61,6 @@ class CodexOAuthAdapter:
         seed = await self.tokens.usable(self.id)
         return build_codex_model(
             model=model,
-            # ⚠ 刚领到的那一份直接当快照：上游把 api_key 焊成同步可调用件，
-            # 第一次请求会从执行器线程回来要它
             token_provider=StoredTokenProvider(self.tokens, self.id, seed=seed),
             effort=_resolve_effort(choice.effort, self.default_effort),
             timeout_s=self.timeout_s,
@@ -81,11 +68,10 @@ class CodexOAuthAdapter:
         )
 
     def profile(self) -> ModelProfile:
-        """这一路在能力面上的样子。"""
+        """返回该订阅账号对外声明的模型能力描述。"""
         return ModelProfile(
             id=self.id,
             label=self.label,
-            # ⚠ 装配得起来不代表登录过：真假由凭据面在能力端点上补
             is_ready=True,
             has_vision=self.supports("vision"),
             models=self.models,
@@ -94,7 +80,7 @@ class CodexOAuthAdapter:
 
 
 def _resolve_effort(requested: str | None, default: str) -> str:
-    """把推理档位收敛到订阅端支持集合；`none` 降为最低档，非法值回退默认档。
+    """将请求的推理档位归一化到受支持集合。
 
     Args: requested, default。
     """
@@ -108,12 +94,9 @@ def _resolve_effort(requested: str | None, default: str) -> str:
 def effort_of(
     options: Mapping[str, Any] | None, allowed: tuple[str, ...]
 ) -> str | None:
-    """这一路配的推理档位；没配或配得不成形时给 `None`。
+    """从供应商配置中读取合法的默认推理档位；缺失或非法返回 None。
 
-    ⚠ 防着读：这一格要原样进请求体，塞个数字进去是一条 400，
-    而那条 400 里不会提到是哪一格。
-
-    Args: options, allowed（这一侧认的那几档）。
+    Args: options, allowed。
     """
     if not options:
         return None

@@ -1,11 +1,4 @@
-/**
- * @fileoverview 画布剪贴板：把一批节点连同它们内部的边存起来，供跨流水线粘贴。
- *
- * ⚠ 走 `localStorage` 而不是页面内的一个 ref：复制一段子图去另一条流水线里
- * 复用，正是这颗按钮最主要的用处，而换页面就意味着组件已经卸载了。
- * ⚠ 读回来的东西一律当**不可信**逐项验形：存进去的是上一个版本写的、或者被人
- * 手改过的，形状对不上时静默粘出半个节点比什么都不粘更糟。
- */
+/** @fileoverview 画布剪贴板模块，提供节点、内部边及观察器的子图快照构建与跨页面读写。 */
 import type {
   ModelingGraphEdge,
   ModelingGraphNode,
@@ -13,31 +6,45 @@ import type {
 } from '@dt/contracts'
 import { isObserverKind } from './observerCatalog'
 
-/** 版本号进键名：形状换代时旧载荷直接读不到，不必写迁移。 */
-const STORAGE_KEY = 'dt.modeling.clipboard.v1'
+const STORAGE_KEY = 'dt.modeling.clipboard.v1' // 画布剪贴板存储键
 
-/** 一份剪贴板载荷。 */
+/** 剪贴板载荷，包含复制的节点、内部边及可选观察器。 */
 export interface GraphClip {
   nodes: ModelingGraphNode[]
   edges: ModelingGraphEdge[]
   observations?: ModelingObservation[]
 }
 
+/**
+ * 将未知值规范化为键值对象。
+ * @param value 待转换的原始值
+ */
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
 }
 
+/**
+ * 将未知值规范化为字符串。
+ * @param value 待转换的原始值
+ */
 function asText(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 将未知值规范化为有限数值。
+ * @param value 待转换的原始值
+ */
 function asNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
-/** 读一个节点。id 或算子码缺失就当这一条不存在。 */
+/**
+ * 解析并校验单个剪贴板节点。
+ * @param raw 原始节点数据
+ */
 function nodeOf(raw: unknown): ModelingGraphNode | null {
   const item = asRecord(raw)
   const id = asText(item['id'])
@@ -53,7 +60,10 @@ function nodeOf(raw: unknown): ModelingGraphNode | null {
   }
 }
 
-/** 读一条边。四个端点缺一不可。 */
+/**
+ * 解析并校验单条剪贴板边。
+ * @param raw 原始边数据
+ */
 function edgeOf(raw: unknown): ModelingGraphEdge | null {
   const item = asRecord(raw)
   const fields = {
@@ -66,6 +76,10 @@ function edgeOf(raw: unknown): ModelingGraphEdge | null {
   return Object.values(fields).some((value) => value === '') ? null : fields
 }
 
+/**
+ * 解析并校验单个观察器对象。
+ * @param raw 原始观察器数据
+ */
 function observationOf(raw: unknown): ModelingObservation | null {
   const item = asRecord(raw)
   const id = asText(item['id'])
@@ -93,7 +107,13 @@ function observationOf(raw: unknown): ModelingObservation | null {
   }
 }
 
-/** 由一份选中集造一份载荷；一个节点都没选中时给 null。 */
+/**
+ * 按选中节点集合构建可复制的剪贴板载荷。
+ * @param nodes 当前画布的全部节点
+ * @param edges 当前画布的全部边
+ * @param nodeIds 选中的节点标识列表
+ * @param observations 当前画布的观察器列表
+ */
 export function clipOf(
   nodes: readonly ModelingGraphNode[],
   edges: readonly ModelingGraphEdge[],
@@ -115,16 +135,18 @@ export function clipOf(
   }
 }
 
-/** 写进剪贴板。浏览器不给写（隐私模式、配额满）时静默作罢。 */
+/**
+ * 将剪贴板载荷持久化保存，写入失败时忽略异常。
+ * @param clip 待写入的剪贴板载荷
+ */
 export function writeClip(clip: GraphClip): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(clip))
-  } catch {
-    // 存不进去只是粘不出来，不该把一次复制变成一条报错
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
-/** 读回剪贴板。没有、读不了、或形状不对时一律给 null。 */
+/** 读取并校验已保存的剪贴板载荷，无效或不可读时返回 null。 */
 export function readClip(): GraphClip | null {
   let raw: string | null = null
   try {

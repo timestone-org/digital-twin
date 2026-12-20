@@ -1,8 +1,4 @@
-/**
- * @fileoverview 内置 5 类标准特效插件及上传声明式模板（declarative）的统一运行时适配器。
- * 直接复用平台既有的 Airflow / Thermal / Mechanics / HoloFloor / ModelThemeController，
- * 保证与存量 v1 渲染效果同源且可独立热重载。
- */
+/** @fileoverview 内置标准特效插件与声明式模板插件的统一运行时适配器。 */
 import * as THREE from 'three'
 
 import { AirflowLayer } from './airflowLayer'
@@ -21,9 +17,11 @@ import {
 import { ModelThemeController } from './themeController'
 import { ThermalLayer } from './thermalLayer'
 
+/** 内置特效插件支持的目标类型。 */
 export type BuiltinTargetKind =
   'airflow' | 'thermal' | 'mechanics' | 'holoFloor' | 'xray'
 
+// 插件标识到内置目标类型的映射表
 const ENTRY_TARGET_MAP: Readonly<Record<string, BuiltinTargetKind>> = {
   'builtin:airflow': 'airflow',
   'builtin.airflow': 'airflow',
@@ -43,7 +41,11 @@ const ENTRY_TARGET_MAP: Readonly<Record<string, BuiltinTargetKind>> = {
   materialThemeXray: 'xray',
 }
 
-/** 根据插件 slug 或 entry 解析内置目标类型。 */
+/**
+ * 根据插件标识或入口名称解析对应的内置目标类型。
+ * @param slug 插件标识
+ * @param entry 插件入口名称
+ */
 export function resolveBuiltinTargetKind(
   slug: string,
   entry: string,
@@ -51,6 +53,10 @@ export function resolveBuiltinTargetKind(
   return ENTRY_TARGET_MAP[entry] ?? ENTRY_TARGET_MAP[slug] ?? null
 }
 
+/**
+ * 判断值是否为合法的三维数值元组。
+ * @param val 待校验值
+ */
 function isVec3Tuple(val: unknown): val is [number, number, number] {
   return (
     Array.isArray(val) &&
@@ -59,6 +65,10 @@ function isVec3Tuple(val: unknown): val is [number, number, number] {
   )
 }
 
+/**
+ * 规整机械动画插件配置中的简写字段。
+ * @param raw 原始配置对象
+ */
 function normalizeMechanicsConfig(
   raw: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
@@ -75,6 +85,10 @@ function normalizeMechanicsConfig(
   return out
 }
 
+/**
+ * 判断节点是否为特效覆盖层节点。
+ * @param obj 待检测对象节点
+ */
 function isEffectOverlayNode(obj: THREE.Object3D): boolean {
   return (
     obj.name.startsWith('model-effect-runtime-') ||
@@ -83,6 +97,11 @@ function isEffectOverlayNode(obj: THREE.Object3D): boolean {
   )
 }
 
+/**
+ * 规整透视插件配置，缺失外壳节点名时自动从模型中提取候选。
+ * @param raw 原始配置对象
+ * @param modelRoot 模型根节点
+ */
 function normalizeXrayConfig(
   raw: Readonly<Record<string, unknown>>,
   modelRoot: THREE.Object3D,
@@ -112,12 +131,28 @@ function normalizeXrayConfig(
   }
 }
 
+/** 已挂载的内置特效句柄。 */
 interface MountedHandle {
+  /**
+   * 推进特效帧更新。
+   * @param frame 帧状态快照
+   */
   update(frame: EffectFrameState): void
+  /**
+   * 切换特效显隐状态。
+   * @param visible 是否可见
+   */
   setVisible?(visible: boolean): void
+  /** 释放已挂载的特效资源。 */
   dispose(): void
 }
 
+/**
+ * 根据图层配置创建并挂载对应的内置特效句柄。
+ * @param spec 特效图层配置
+ * @param ctx 插件运行上下文
+ * @param sharedThemeCtrl 共享主题控制器
+ */
 function bindLayerHandle(
   spec: EffectLayerSpec,
   ctx: EffectPluginContext,
@@ -147,6 +182,10 @@ function bindLayerHandle(
   if (themeCtrl === undefined) {
     throw new Error('缺少可用主题控制器')
   }
+  /**
+   * 包装图层销毁操作并同步清理或恢复主题控制器。
+   * @param layerDispose 图层销毁函数
+   */
   const cleanup =
     (layerDispose: () => void): (() => void) =>
     () => {
@@ -177,6 +216,13 @@ function bindLayerHandle(
   }
 }
 
+/**
+ * 解析配置并挂载非透视类内置图层目标。
+ * @param target 内置目标类型
+ * @param ctx 插件运行上下文
+ * @param config 插件配置对象
+ * @param sharedThemeCtrl 共享主题控制器
+ */
 function mountLayerTarget(
   target: Exclude<BuiltinTargetKind, 'xray'>,
   ctx: EffectPluginContext,
@@ -189,6 +235,13 @@ function mountLayerTarget(
   return bindLayerHandle(spec, ctx, sharedThemeCtrl)
 }
 
+/**
+ * 解析配置并挂载透视类内置目标。
+ * @param ctx 插件运行上下文
+ * @param config 插件配置对象
+ * @param visible 初始可见性
+ * @param sharedThemeCtrl 共享主题控制器
+ */
 function mountXrayTarget(
   ctx: EffectPluginContext,
   config: Readonly<Record<string, unknown>>,
@@ -218,6 +271,11 @@ function mountXrayTarget(
   }
 }
 
+/**
+ * 解析声明式模板中的配置占位符引用。
+ * @param expr 待解析表达式
+ * @param config 当前配置对象
+ */
 function resolveBindingValue(
   expr: unknown,
   config: Readonly<Record<string, unknown>>,
@@ -239,6 +297,12 @@ function resolveBindingValue(
   return expr
 }
 
+/**
+ * 合并默认配置、用户配置与模板绑定表达式。
+ * @param baseDefaults 基础默认配置
+ * @param nextConfig 用户传入配置
+ * @param bindings 字段绑定映射
+ */
 function applyTemplateBindings(
   baseDefaults: Readonly<Record<string, unknown>>,
   nextConfig: Readonly<Record<string, unknown>>,
@@ -252,7 +316,13 @@ function applyTemplateBindings(
   return merged
 }
 
-/** 构造一个支持热更新的内置/声明式插件运行时实例。 */
+/**
+ * 构造支持热更新配置的内置或声明式插件运行时实例。
+ * @param target 内置目标类型
+ * @param baseDefaults 基础默认配置
+ * @param sharedThemeCtrl 共享主题控制器
+ * @param bindings 字段绑定映射
+ */
 export function createBuiltinPluginInstance(
   target: BuiltinTargetKind,
   baseDefaults: Readonly<Record<string, unknown>> = {},
@@ -262,6 +332,11 @@ export function createBuiltinPluginInstance(
   let handle: MountedHandle | null = null
   let visible = true
 
+  /**
+   * 释放当前句柄并按新配置重新挂载目标特效。
+   * @param ctx 插件运行上下文
+   * @param nextConfig 最新配置对象
+   */
   const rebuild = (
     ctx: EffectPluginContext,
     nextConfig: Readonly<Record<string, unknown>>,
@@ -290,7 +365,12 @@ export function createBuiltinPluginInstance(
   }
 }
 
-/** 解析上传的 declarative 模板 JSON，并与内置适配器结合。 */
+/**
+ * 加载声明式模板定义并构造对应的内置插件实例。
+ * @param ctx 插件运行上下文
+ * @param entryFile 模板入口文件路径
+ * @param sharedThemeCtrl 共享主题控制器
+ */
 export async function loadDeclarativeTemplatePlugin(
   ctx: EffectPluginContext,
   entryFile: string,

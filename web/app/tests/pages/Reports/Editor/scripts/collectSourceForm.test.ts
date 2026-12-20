@@ -9,7 +9,9 @@ import {
 } from '@/pages/Reports/Editor/scripts/collectSourceForm'
 import { stepReportPeriod } from '@/pages/Reports/scripts/reportPeriod'
 
+/** 验证采集数据来源表单的字段编码生成、参数校验与指标生成行为。 */
 describe('采集数据来源配置', () => {
+  /** 验证点位编码会转换为合法且不重复的字段编码。 */
   it('自动将采集点位码转为合法且唯一的字段编码', () => {
     const existing = new Set(['p_101'])
     expect(collectPointKeyFrom({ code: '101' }, existing)).toBe('p_101_2')
@@ -18,6 +20,7 @@ describe('采集数据来源配置', () => {
     )
   })
 
+  /** 验证校验来源编码、点位列表非空及取数窗口格式。 */
   it('校验编码、窗口、偏移与点位列表', () => {
     const valid = {
       ...emptyCollectSource(),
@@ -37,6 +40,7 @@ describe('采集数据来源配置', () => {
     )
   })
 
+  /** 验证能识别对采集来源的引用并支持一键生成不重复指标。 */
   it('检测正文与指标对 collect: 来源的引用并支持一键生成指标', () => {
     const source = {
       ...emptyCollectSource(),
@@ -74,7 +78,9 @@ describe('采集数据来源配置', () => {
   })
 })
 
+/** 验证报告期按不同粒度前后步进的进位规则。 */
 describe('报告期前后步进', () => {
+  /** 验证日、月、季、年粒度步进时能正确处理跨月跨年及非法输入。 */
   it('按日/月/季/年正确跨年跨月进位', () => {
     expect(stepReportPeriod('2026-01-01', 'day', -1)).toBe('2025-12-31')
     expect(stepReportPeriod('2026-01', 'month', -1)).toBe('2025-12')

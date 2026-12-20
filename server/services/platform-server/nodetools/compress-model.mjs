@@ -1,13 +1,5 @@
 /**
- * 把一个 glb 压成指定档：焊接 → 按比例简化 → Draco 编码。
- *
- * 用法：node compress-model.mjs <输入.glb> <输出.glb> <简化比例>
- * 简化比例 1 = 不减面（只做无损几何压缩），0.5 = 面数减半。
- *
- * ⚠ `weld` 不能省：导出的 glb 常把每个三角形的顶点各存一份，不先焊接的话
- * simplify 看到的是一堆互不相连的三角形，减面之后模型会碎成雪花。
- * ⚠ 出错一律非零退出并把原因打到 stderr：调用方按退出码判成败，
- * 打到 stdout 的话会和正常输出混在一起。
+ * @fileoverview 将输入 GLB 模型按指定简化比例压缩并输出到目标路径。
  */
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
@@ -15,10 +7,10 @@ import { draco, simplify, weld } from '@gltf-transform/functions'
 import draco3d from 'draco3dgltf'
 import { MeshoptSimplifier } from 'meshoptimizer'
 
-/** 简化的容差。太小则减不动面，太大则形状塌掉 */
-const SIMPLIFY_ERROR = 0.001
-const ARG_COUNT = 3
+const SIMPLIFY_ERROR = 0.001 // 网格简化误差容差
+const ARG_COUNT = 3 // 命令行参数数量
 
+/** 读取命令行参数并执行模型压缩与写出。 */
 async function main() {
   const args = process.argv.slice(2)
   if (args.length !== ARG_COUNT) {
@@ -40,7 +32,6 @@ async function main() {
   const document = await io.read(input)
   await MeshoptSimplifier.ready
 
-  // ⚠ 顺序不能换：不焊接就简化会把网格撕碎，先编码再简化则简化看不见几何
   const steps = [weld()]
   if (ratio < 1) {
     steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error: SIMPLIFY_ERROR }))

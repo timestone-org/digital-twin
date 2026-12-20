@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 详情页头部的三颗键：实时测试、重训、删除。
- *
- * ⚠ 实时测试不包 PermGuard：`:recommend` 是纯计算读操作，auth catalog 的窄规则
- * 已经放给 `ac:view`，只读账号也该用得上。
- * ⚠ 它的门槛是 `trained_at` 不是 `status`：`failed` 的模型可能带着上一次成功
- * 训练的工件，那种情况下推荐是能算的。
- */
+/** @fileoverview 模型详情页头部操作栏，提供实时推荐、重训与删除入口。 */
 import type { AcModel } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtTooltip, DtIconButton } from '@dt/ui'

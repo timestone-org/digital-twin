@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型素材的特效方案管理区：新建/编辑跳转工作台、上传/替换 JSON、预览、下载与删除。
- */
+/** @fileoverview 模型素材特效方案管理区，支持新建、编辑、导入、替换、预览、下载与删除。 */
 import { modelEffectUrl } from '@dt/contracts'
 import {
   DtButton,
@@ -62,6 +60,7 @@ const slotSummariesById = computed(() => {
   return map
 })
 
+/** 加载当前模型的特效方案列表。 */
 async function loadEffects(): Promise<void> {
   loading.value = true
   error.value = ''
@@ -79,6 +78,10 @@ async function loadEffects(): Promise<void> {
   })
 }
 
+/**
+ * 导入并保存新特效方案文件。
+ * @param files 选中的特效文件列表
+ */
 async function onUploadFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (file === undefined || busy.value) return
@@ -97,6 +100,11 @@ async function onUploadFiles(files: File[]): Promise<void> {
   }
 }
 
+/**
+ * 使用新文件替换指定特效方案的配置。
+ * @param effect 待替换的特效方案
+ * @param files 选中的新特效文件列表
+ */
 async function onReplaceFile(
   effect: ModelEffect,
   files: File[],
@@ -130,6 +138,10 @@ async function onReplaceFile(
   }
 }
 
+/**
+ * 删除指定特效方案。
+ * @param effect 待删除的特效方案
+ */
 async function onRemove(effect: ModelEffect): Promise<void> {
   const ok = await confirm.ask({
     title: '删除模型特效',
@@ -152,6 +164,10 @@ async function onRemove(effect: ModelEffect): Promise<void> {
   }
 }
 
+/**
+ * 下载指定特效方案文件。
+ * @param effect 待下载的特效方案
+ */
 function downloadEffect(effect: ModelEffect): void {
   const url = modelEffectUrl(ASSET_BASE_URL, props.asset.ref, effect.id)
   if (url === '') return
@@ -161,6 +177,10 @@ function downloadEffect(effect: ModelEffect): void {
   link.click()
 }
 
+/**
+ * 切换指定特效方案的预览状态。
+ * @param effect 目标特效方案
+ */
 function togglePreview(effect: ModelEffect): void {
   emit('preview', props.previewId === effect.id ? null : effect)
 }

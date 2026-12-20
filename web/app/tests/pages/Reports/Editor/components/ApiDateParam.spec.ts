@@ -7,7 +7,9 @@ import { DtInput, DtSelect } from '@dt/ui'
 
 import ApiDateParam from '@/pages/Reports/Editor/components/ApiDateParam.vue'
 
+/** 验证 API 日期参数控件的校验与占位符生成行为。 */
 describe('ApiDateParam', () => {
+  /** 验证参数名与偏移校验及合法输入生成占位符。 */
   it('校验参数名和偏移范围，合法输入按单位和输出格式生成占位符', async () => {
     const wrapper = mount(ApiDateParam)
     const addButton = wrapper

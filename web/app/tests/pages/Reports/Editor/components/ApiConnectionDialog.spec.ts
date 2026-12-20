@@ -19,6 +19,7 @@ vi.mock('@dt/ui', async (importOriginal) => {
   }
 })
 
+// 数据库管理的测试 HTTP 连接项
 const DB_ITEM: ReportApiConnectionItem = {
   id: 'conn-1',
   code: 'mes_erp',
@@ -37,6 +38,7 @@ const DB_ITEM: ReportApiConnectionItem = {
   updated_at: '2026-11-02T00:00:00Z',
 }
 
+// 平台自动接入的测试 HTTP 连接项
 const ENV_ITEM: ReportApiConnectionItem = {
   id: null,
   code: 'bdm',
@@ -60,6 +62,7 @@ afterEach(() => {
   askMock.mockResolvedValue(true)
 })
 
+/** 挂载 HTTP 连接管理弹窗组件。 */
 function mountDialog() {
   return mount(ApiConnectionDialog, {
     props: { modelValue: false },
@@ -67,7 +70,9 @@ function mountDialog() {
   })
 }
 
+/** 验证 HTTP 连接管理弹窗的列表加载、新建、编辑与删除行为。 */
 describe('ApiConnectionDialog', () => {
+  /** 验证打开弹窗加载列表并完成新建表单校验与提交。 */
   it('打开弹窗加载连接列表，支持新建、校验与提交', async () => {
     vi.spyOn(api, 'listReportApiConnections').mockResolvedValue([
       DB_ITEM,
@@ -88,7 +93,6 @@ describe('ApiConnectionDialog', () => {
     await createBtn?.trigger('click')
     await flushPromises()
 
-    // 空表单提交触发校验
     const saveBtn = wrapper
       .findAllComponents(DtButton)
       .find((btn) => btn.text().includes('创建连接'))
@@ -96,7 +100,11 @@ describe('ApiConnectionDialog', () => {
     await saveBtn?.trigger('click')
     expect(wrapper.text()).toContain('连接编码')
 
-    // 填写完整新建表单
+    /**
+     * 按标签关键字查找输入框并更新其值。
+     * @param labelPart 输入框标签关键字。
+     * @param val 要写入的值。
+     */
     const setInput = (labelPart: string, val: string) => {
       const found = wrapper.findAllComponents(DtInput).find((i) => {
         const label: unknown = i.props('label')
@@ -129,6 +137,7 @@ describe('ApiConnectionDialog', () => {
     wrapper.unmount()
   })
 
+  /** 验证支持编辑在线连接与确认删除。 */
   it('支持编辑在线连接与确认删除', async () => {
     vi.spyOn(api, 'listReportApiConnections').mockResolvedValue([DB_ITEM])
     const updateSpy = vi

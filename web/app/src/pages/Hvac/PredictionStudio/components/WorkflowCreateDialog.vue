@@ -37,6 +37,7 @@ const batchOptions = computed(() => {
     options.push({ value: batchId.value, label: '沿用配置固定的历史批次' })
   return [{ value: '', label: '训练时使用当前有效批次' }, ...options]
 })
+/** 加载当前房间可用的开机事件批次选项。 */
 function loadBatches(): void {
   batchError.value = ''
   void batchRead.run(
@@ -65,6 +66,7 @@ const busy = ref(false)
 const createdId = ref('')
 const problem = ref('')
 const advanced = ref(false)
+/** 切换高级训练参数区域的展开状态并按需加载批次。 */
 function showAdvanced(): void {
   advanced.value = !advanced.value
   if (advanced.value && startup.value) loadBatches()
@@ -74,6 +76,10 @@ watch(startup, (value) => {
 })
 onBeforeUnmount(batchRead.cancel)
 
+/**
+ * 提交创建工作流请求并在成功后通知编辑或绑定流程。
+ * @param train 创建后是否直接进入绑定训练流程
+ */
 async function create(train: boolean): Promise<void> {
   if (busy.value || createdId.value) return
   busy.value = true

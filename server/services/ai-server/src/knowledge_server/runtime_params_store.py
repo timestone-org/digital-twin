@@ -1,4 +1,4 @@
-"""知识库运行参数覆盖记录与向量布局核对（仅操作 `knowledge` schema）。"""
+"""知识库运行参数覆盖记录与向量布局探测。"""
 
 from datetime import datetime
 from typing import Any
@@ -10,10 +10,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from knowledge_server.orm import Base
 
-_LOCK_NAMESPACE = 38192
-_LOCK_KEY = 2
-_WIDE = 2048
-_LAYOUT_COLUMNS = 3
+_LOCK_NAMESPACE = 38192  # 事务锁命名空间
+_LOCK_KEY = 2  # 知识库运行参数事务锁键
+_WIDE = 2048  # 宽向量布局维数
+_LAYOUT_COLUMNS = 3  # 向量布局须匹配的物理表数量
 
 
 class KbRuntimeParamChange(Base):
@@ -36,7 +36,7 @@ class KbRuntimeParamChange(Base):
 async def read_overrides(
     session: AsyncSession, *, should_lock: bool = False
 ) -> dict[str, Any]:
-    """读取知识库最新一份稀疏覆盖快照；写入前先拿模块级事务锁。
+    """读取知识库最新一份稀疏覆盖快照。
 
     Args: session, should_lock。
     """
@@ -57,7 +57,7 @@ async def read_overrides(
 async def append_overrides(
     session: AsyncSession, overrides: dict[str, Any], actor_id: str
 ) -> None:
-    """追加一条知识库参数变更快照，重置写入空字典。
+    """追加一条知识库参数变更快照。
 
     Args: session, overrides, actor_id。
     """
@@ -66,7 +66,7 @@ async def append_overrides(
 
 
 async def supports_width(session: AsyncSession, width: int) -> bool:
-    """校验普通或半精度布局的块、代次、暂存三列是否支持目标维数。
+    """校验数据库向量存储布局是否支持目标维数。
 
     Args: session, width。
     """

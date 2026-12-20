@@ -1,4 +1,4 @@
-/** @fileoverview 台账和采集点位进入趋势分析的站内深链。 */
+/** @fileoverview 台账与采集点位跳转趋势分析页的站内深链构造与解析工具。 */
 import {
   COLLECT_AGGREGATES,
   type CollectAggregate,
@@ -13,26 +13,24 @@ import {
   type TrendRangeValue,
 } from './trendRange'
 
-/** 趋势分析页的两个数据源。 */
-export const TREND_SOURCES = ['point', 'dataset'] as const
+export const TREND_SOURCES = ['point', 'dataset'] as const // 趋势分析支持的数据源
+/** 趋势分析数据源类型。 */
 export type TrendSource = (typeof TREND_SOURCES)[number]
 
-/** query 的键名。改这里就是两端一起改。 */
-const KEY_SOURCE = 'source'
-const KEY_TABLE_ID = 'tableId'
+const KEY_SOURCE = 'source' // 数据源查询参数键名
+const KEY_TABLE_ID = 'tableId' // 台账 ID 查询参数键名
 
-/** 趋势分析页的站内路径。 */
-export const TREND_PATH = '/trend'
+export const TREND_PATH = '/trend' // 趋势分析页路由路径
 
-/** 跳转目标：一段可直接喂给 RouterLink 的 `to`。 */
+/** 趋势分析页路由跳转目标。 */
 export interface TrendLocation {
   path: string
   query: Record<string, string>
 }
 
 /**
- * 台账详情的「在趋势分析页打开」跳过去的地址。
- * @param tableId 要预选的台账 id
+ * 构造台账跳转趋势分析页的路由目标。
+ * @param tableId 预选台账 ID
  */
 export function datasetTrendTo(tableId: string): TrendLocation {
   return {
@@ -41,6 +39,7 @@ export function datasetTrendTo(tableId: string): TrendLocation {
   }
 }
 
+/** 解析后的点位趋势深链参数。 */
 export interface PointTrendLink {
   identity: Pick<CollectPoint, 'id' | 'source_id' | 'code' | 'node_key'>
   range: TrendRangeValue
@@ -48,7 +47,11 @@ export interface PointTrendLink {
   interval: string
 }
 
-/** 固定详情实际查询的窗口，点位名称和可改的寻址串由接收页重新读取。 */
+/**
+ * 构造采集点位按当前查询条件跳转趋势分析页的路由目标。
+ * @param point 目标采集点位
+ * @param query 当前点位聚合查询条件
+ */
 export function pointTrendTo(
   point: CollectPoint,
   query: PointAggregateQuery,
@@ -68,6 +71,11 @@ export function pointTrendTo(
   }
 }
 
+/**
+ * 校验并提取点位标识信息。
+ * @param pointId 点位 ID
+ * @param nodeKey 点位节点键
+ */
 function pointIdentity(
   pointId: unknown,
   nodeKey: unknown,
@@ -83,6 +91,10 @@ function pointIdentity(
   return { id: pointId, source_id: sourceId, code, node_key: nodeKey }
 }
 
+/**
+ * 从查询参数中解析点位趋势深链信息。
+ * @param query 路由查询参数
+ */
 function readPoint(query: Record<string, unknown>): PointTrendLink | null {
   const { from, to, aggregate, interval } = query
   const identity = pointIdentity(query.pointId, query.nodeKey)
@@ -100,20 +112,18 @@ function readPoint(query: Record<string, unknown>): PointTrendLink | null {
   }
 }
 
-/** 从地址里读出来的预选。 */
+/** 解析后的趋势分析页深链预选信息。 */
 export interface TrendDeepLink {
   source: TrendSource
-  /** 没带、带空串或带了重复键（`?tableId=a&tableId=b`）时为 null。 */
+  /** 缺失、空串或非单值时为 null。 */
   tableId: string | null
   point?: PointTrendLink
   pointError?: string
 }
 
 /**
- * 解析进来的 `route.query`。
- * ⚠ 不认识的 source 回落到点位源而不是空白页；tableId 是数组或空串时当没传，
- * 让用户自己选——静默选中第一张表会让人以为看的是自己点进来的那一张。
- * @param query 路由上的 query
+ * 解析进入趋势分析页的路由查询参数。
+ * @param query 路由查询参数
  */
 export function readTrendDeepLink(
   query: Record<string, unknown>,

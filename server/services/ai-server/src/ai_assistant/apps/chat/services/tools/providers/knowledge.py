@@ -1,16 +1,4 @@
-"""知识库这一路来源：列库、检索、看整块原文。
-
-⚠ **只出检索原语，不出一个「问答」黑盒**（ADR-0035 决策三）：助手手里握着整轮
-对话的上下文，改写查询这件事它做得比任何服务端启发式都好；而「查几次、换哪个
-词再查一轮」交给它自己的 `think ⇄ use_tools` 环，界面上还看得见每一步。
-要一个开箱即用的答案，那是非对话消费方走 `:ask` 的事。
-
-⚠ 全是**只读**的。建库、传文档、跑同步都在知识库自己的界面上做——助手能动的
-东西越少，它被当成越权通道的可能就越小。
-
-⚠ 身份头原样转发，知识库按用户自己的权限码判定：助手检索不到用户本来检索
-不到的库。
-"""
+"""知识库只读工具：列库、检索与分块原文续读。"""
 
 import uuid
 from collections.abc import Awaitable, Callable
@@ -32,13 +20,11 @@ from llmcore.tools.shapes import (
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
 
-DEFAULT_LIMIT = 6
-MAX_LIMIT = 20
-# 一条召回在工具结果里最多带多少字符。⚠ 有上限：一次检索十条整块正文能把
-# 工作面快照与技能正文整个挤出上下文，而挤掉了哪一段从外面完全看不出来
-MAX_SNIPPET_CHARS = 1_200
+DEFAULT_LIMIT = 6  # 默认检索返回条数
+MAX_LIMIT = 20  # 单次检索返回条数上限
+MAX_SNIPPET_CHARS = 1_200  # 单条召回正文字符上限
 
-KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (
+KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (  # 知识库工具规格
     ToolSpec(
         name="knowledge.read_chunk",
         description="按知识库与原块身份续读被截断的证据；保留出处，按next_offset读到has_more=false。块不存在时重新检索。",
@@ -102,34 +88,26 @@ KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (
 
 @dataclass(frozen=True)
 class KnowledgeTools:
-    """知识库这一路来源：规格与实现收在同一个对象上。
-
-    按请求造——它握着这一次要转发的签名身份头。
-    """
+    """知识库只读工具提供方。"""
 
     client: KnowledgeClient | None = None
     headers: dict[str, str] = field(default_factory=dict[str, str])
 
-    # 这一路在注册表里的名字。⚠ 不加类型标注：加了它就成了 dataclass 字段，
-    # 出现在构造签名里，而调用点没有任何理由去改它
-    name = "knowledge"
+    name = "knowledge"  # 注册表中的来源名
 
     def specs(self) -> tuple[ToolSpec, ...]:
-        """这一路提供哪些工具。"""
+        """返回知识库工具规格。"""
         return KNOWLEDGE_SPECS
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
-        """按名字跑一个。认不出就抛。
-
-        Args: name, arguments。
-        """
+        """按工具名执行知识库工具。Args: name, arguments。"""
         run = self._handlers().get(name)
         if run is None:
             raise UnknownTool(f"没有这个工具：{name}")
         return await run(arguments)
 
     def _handlers(self) -> dict[str, ToolHandler]:
-        """工具名 → 实现。查表而不是一串 `if`，与别的 provider 同一口径。"""
+        """返回工具名到处理函数的映射。"""
         return {
             "knowledge.list_bases": self._list_bases,
             "knowledge.search": self._search,
@@ -137,6 +115,7 @@ class KnowledgeTools:
         }
 
     def _upstream(self) -> KnowledgeClient:
+        """返回已配置的知识库客户端。"""
         if self.client is None:
             raise UnknownTool(
                 "这套部署没有接知识库，请检查知识库模块和工具配置"
@@ -144,6 +123,7 @@ class KnowledgeTools:
         return self.client
 
     async def _list_bases(self, arguments: dict[str, Any]) -> Any:
+        """分页列出当前用户可见的知识库。Args: arguments。"""
         page = ToolPage.parse(arguments)
         made = await self._upstream().list_bases(
             self.headers, page=page.page, size=page.limit
@@ -168,6 +148,7 @@ class KnowledgeTools:
         }
 
     async def _search(self, arguments: dict[str, Any]) -> Any:
+        """在指定知识库中检索资料。Args: arguments。"""
         base_id = _identifier(arguments, "base_id")
         made = await self._upstream().search(
             self.headers,
@@ -175,13 +156,13 @@ class KnowledgeTools:
             {
                 "query": _text(arguments, "query"),
                 "limit": _limit(arguments.get("limit")),
-                # ⚠ 固定单轮混合召回（ADR-0035），避免库级 agentic 嵌套超时
                 "strategy": "hybrid",
             },
         )
         return _search_result(made)
 
     async def _read_chunk(self, arguments: dict[str, Any]) -> object:
+        """分页续读知识库分块原文。Args: arguments。"""
         return await self._upstream().read_chunk(
             self.headers,
             _identifier(arguments, "base_id"),
@@ -191,13 +172,7 @@ class KnowledgeTools:
 
 
 def _search_result(made: object) -> dict[str, Any]:
-    """把检索回执摊成给模型看的样子。
-
-    ⚠ `note` 原样带出来：「这套部署没接嵌入档，本次只走了关键词那一路」这类
-    话必须传到模型眼前，否则它会把一次退化的召回当成全部事实。
-
-    Args: made。
-    """
+    """整理检索结果并保留说明信息。Args: made。"""
     if not isinstance(made, dict):
         return {"hits": [], "note": "知识库回了一个读不懂的形状"}
     body = cast("dict[str, Any]", made)
@@ -217,6 +192,7 @@ def _search_result(made: object) -> dict[str, Any]:
 
 
 def _hit_of(row: dict[str, Any]) -> dict[str, Any]:
+    """将单条检索命中整理为对外结构。Args: row。"""
     locator = row.get("locator")
     where = ""
     if isinstance(locator, dict):
@@ -239,6 +215,7 @@ def _hit_of(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _items_of(made: object) -> list[dict[str, Any]]:
+    """提取响应中的条目列表。Args: made。"""
     if not isinstance(made, dict):
         return []
     items = cast("dict[str, Any]", made).get("items")
@@ -248,6 +225,7 @@ def _items_of(made: object) -> list[dict[str, Any]]:
 
 
 def _text(arguments: dict[str, Any], name: str) -> str:
+    """读取并校验非空字符串参数。Args: arguments, name。"""
     given = arguments.get(name)
     if not isinstance(given, str) or not given.strip():
         raise UnknownTool(f"少了参数 {name}")
@@ -255,10 +233,7 @@ def _text(arguments: dict[str, Any], name: str) -> str:
 
 
 def _identifier(arguments: dict[str, Any], name: str) -> str:
-    """验证资源标识并取其标准 UUID 形式。
-
-    Args: arguments, name。
-    """
+    """验证资源标识并取其标准 UUID 形式。Args: arguments, name。"""
     given = _text(arguments, name)
     try:
         return str(uuid.UUID(given))
@@ -267,12 +242,14 @@ def _identifier(arguments: dict[str, Any], name: str) -> str:
 
 
 def _limit(given: object) -> int:
+    """规范化检索条数上限。Args: given。"""
     if not isinstance(given, int) or given < 1:
         return DEFAULT_LIMIT
     return min(given, MAX_LIMIT)
 
 
 def _total_of(made: object, fallback: int) -> int:
+    """提取响应总数或使用回退值。Args: made, fallback。"""
     if isinstance(made, dict):
         total = cast("dict[str, object]", made).get("total")
         if type(total) is int:

@@ -1,4 +1,4 @@
-"""组合根：把配置拧成各个协作对象。装配只在这里发生，模块顶层不做副作用。"""
+"""提供采集服务的依赖装配与容器构建入口。"""
 
 import asyncio
 from collections.abc import Callable
@@ -53,13 +53,12 @@ from collectwire import PlanSource
 from lib.cache import PubSub
 from lib.db import Database, PoolProfile
 
-# 预算表见 runtime-resilience §3.1：连 5s、读写 3s、浏览 10s
-DRIVER_TIMEOUTS = DriverTimeouts()
+DRIVER_TIMEOUTS = DriverTimeouts()  # 协议驱动默认超时预算
 
 
 @dataclass(frozen=True)
 class RedisFaces:
-    """Redis 上的四条窄面。装配与关停都按这一组走，漏关一条就是泄一个连接池。"""
+    """汇总进程内共享的四类缓存与消息客户端接口。"""
 
     lease: RedisLease
     snapshot: RedisSnapshotStore
@@ -69,7 +68,7 @@ class RedisFaces:
 
 @dataclass(frozen=True)
 class Container:
-    """一个进程内的全部长生命周期对象。"""
+    """汇总采集进程运行所需的全部长生命周期对象。"""
 
     settings: Settings
     database: Database
@@ -84,6 +83,7 @@ class Container:
 
 
 def _build_database(settings: Settings) -> Database:
+    """根据配置构建数据库连接池管理器。Args: settings。"""
     return Database(
         dsn=settings.dsn(),
         profile=PoolProfile(
@@ -100,9 +100,13 @@ def _build_database(settings: Settings) -> Database:
 def _state_reporters(
     database: Database, lease: RedisLease, instance: str
 ) -> Callable[[], SourceStateService]:
-    """每个会话绑定建立时的租约。Args: database, lease, instance。"""
+    """创建绑定当前租约的数据源运行态上报工厂。
+
+    Args: database, lease, instance。
+    """
 
     def bind() -> SourceStateService:
+        """创建绑定当前租约与实例标识的运行态上报服务。"""
         return SourceStateService(
             database=database, instance=instance, lease=lease
         )
@@ -117,7 +121,7 @@ def _build_session_builder(
     archive: ArchiveBuffer,
     state: Callable[[], SourceStateService],
 ) -> SessionBuilder:
-    """造一个「按计划里的数据源产出会话」的工厂。
+    """构建按采集计划创建数据源会话的工厂函数。
 
     Args: settings, plan, sink, archive, state。
     """
@@ -128,6 +132,7 @@ def _build_session_builder(
     }
 
     def build(source: PlanSource) -> SourceSession:
+        """为指定数据源创建采集会话并绑定点位失效回调。Args: source。"""
         session = SourceSession(
             source=source,
             driver=create_driver(
@@ -135,18 +140,16 @@ def _build_session_builder(
                 _connection_of(source, settings, limiters),
                 opcua_pki_dir=settings.opcua_pki_dir,
             ),
-            # 一条读数并联进快照与归档两条支线（COLLECT_DESIGN.md §4.3 的 ②③）
             sink=fan_out(
                 sink.sink_for(source.source_id),
                 archive.sink_for(source.source_id),
             ),
-            # 会话预算在**建会话时**现取：运行参数改了，已建立的会话继续用
-            # 旧值，下次重连才换——这正是「下次重连生效」档的语义
             options=_session_options(settings, plan),
             reporter=state(),
         )
 
         def invalidate(point_code: str) -> None:
+            """在快照与归档通道中使指定点位失效。Args: point_code。"""
             sink.invalidate_point(source.source_id, point_code)
             archive.invalidate_point(source.source_id, point_code)
 
@@ -159,6 +162,10 @@ def _build_session_builder(
 def _connection_of(
     source: PlanSource, settings: Settings, limiters: dict[str, RequestLimiter]
 ) -> DriverConnection:
+    """根据数据源协议与安全配置构建驱动连接参数。
+
+    Args: source, settings, limiters。
+    """
     is_http = source.protocol == "http"
     endpoints = (
         settings.http_allowed_endpoints
@@ -179,10 +186,7 @@ def _connection_of(
 
 
 def _session_options(settings: Settings, plan: PlanStore) -> SessionOptions:
-    """一条会话的时间预算：计划覆盖值优先，环境变量兜底。
-
-    Args: settings, plan。
-    """
+    """解析会话运行参数并按计划覆盖值与默认配置取值。Args: settings, plan。"""
     heartbeat = tuning.float_param(
         plan.current, tuning.SECTION_COLLECT, tuning.KEY_HEARTBEAT_S
     )
@@ -203,10 +207,7 @@ def _session_options(settings: Settings, plan: PlanStore) -> SessionOptions:
 
 
 def _build_plan(settings: Settings) -> PlanStore:
-    """计划的取数与本地比对。
-
-    Args: settings。
-    """
+    """构建采集计划拉取与本地存储对象。Args: settings。"""
     return PlanStore(
         fetcher=PlanClient(
             base_url=settings.platform_base_url,
@@ -223,7 +224,10 @@ def _build_supervisor(
     builder: SessionBuilder,
     sink: SnapshotSink,
 ) -> CollectSupervisor:
-    """总控与它持有租约时负责收尾的快照窗口。"""
+    """构建采集主控协调器并绑定快照收尾回调。
+
+    Args: settings, lease, plan, builder, sink。
+    """
     return CollectSupervisor(
         lease=lease,
         plan=plan,
@@ -241,10 +245,7 @@ def _build_supervisor(
 def _build_archive(
     settings: Settings, stream: RedisArchiveStream, plan: PlanStore
 ) -> ArchiveBuffer:
-    """归档缓冲：准入靠计划里的逐点位参数，落 Stream 靠 `stream`。
-
-    Args: settings, stream, plan。
-    """
+    """构建归档缓冲组件及其运行配置。Args: settings, stream, plan。"""
     return ArchiveBuffer(
         stream=stream,
         plan=plan,
@@ -259,10 +260,7 @@ def _build_archive(
 
 
 def _build_redis(settings: Settings) -> RedisFaces:
-    """Redis 上的四条窄面，各自一个连接池。
-
-    Args: settings。
-    """
+    """构建租约、快照、归档流与命令总线客户端集合。Args: settings。"""
     redis_url = settings.url()
     lease = RedisLease(
         url=redis_url,
@@ -291,10 +289,7 @@ def _build_writer(
     database: Database,
     plan: PlanStore,
 ) -> ArchiveWriter:
-    """落库端：Stream → TimescaleDB，写成功才删条目。
-
-    Args: settings, stream, database, plan。
-    """
+    """构建归档持久化写入器。Args: settings, stream, database, plan。"""
     return ArchiveWriter(
         stream=stream,
         store=PointHistoryService(
@@ -306,7 +301,7 @@ def _build_writer(
 
 
 def _command_options(settings: Settings) -> CommandOptions:
-    """提取命令处理所需的部署参数。Args: settings。"""
+    """提取命令消费所需的运行时参数配置。Args: settings。"""
     return CommandOptions(
         block_s=settings.command_block_s,
         reply_ttl_s=settings.command_reply_ttl_s,
@@ -315,10 +310,7 @@ def _command_options(settings: Settings) -> CommandOptions:
 
 
 def build_container(settings: Settings) -> Container:
-    """按配置装配容器。
-
-    Args: settings。
-    """
+    """按运行配置装配并返回采集服务容器。Args: settings。"""
     database = _build_database(settings)
     redis = _build_redis(settings)
     plan = _build_plan(settings)

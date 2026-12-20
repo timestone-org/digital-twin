@@ -1,17 +1,4 @@
-/**
- * @fileoverview 2D 孪生编辑器的剪贴板：把选中的节点 / 连线 / 标注，或样式里的一批
- * 图元，打成一份载荷；粘贴时全部重发 id 落回文档。内存与 localStorage 两个通道，
- * 同一个浏览器里换一张图也粘得出来。
- *
- * ⚠ 粘贴一律**重发 id**：沿用原 id 的话节点级覆盖补丁、变体补丁与连线端点都会寻址到
- *   原件，改副本时原件跟着变，而这三处一个都不报错。
- * ⚠ 复制一批节点只带走**两端都在这一批里**的连线：带走半截的那些粘出来是悬空线，
- *   归一化把整条丢掉，用户看到的是「连线没了」。
- * ⚠ 用到的**文档级**样式跟着载荷走，预置库里那些不带：预置样式在每张图上都有，抄一份
- *   进目标图等于把这一版预置就地写死，将来预置升级再也修不到这张图（同「恢复内置是删
- *   覆盖」那条口径）。同 id 时以目标图为准（§13.4），并把带入 / 沿用 / 仍缺三档如实报
- *   给调用方——闷声换一份样式的后果是整批节点粘完变了样，而画面上无从追查。
- */
+/** @fileoverview 2D 孪生编辑器的剪贴板工具，支持实体与图元的复制、剪切、粘贴、解析及跨图持久化读写。 */
 import {
   TWIN_2D_BUILTIN_NODE_STYLE_MAP,
   TWIN_2D_DEFAULT_GRID,
@@ -51,32 +38,26 @@ import type { Twin2dPickKind } from './editorSelection'
 import type { Twin2dPrimReseed } from './primOps'
 import type { Twin2dIdFactory, Twin2dRemoval } from './nodeOps'
 
-/** 载荷形状的版本；形状一变就加一，读到别的版本一律当没有。 */
-const TWIN_2D_CLIPBOARD_VERSION = 1
+const TWIN_2D_CLIPBOARD_VERSION = 1 // 剪贴板载荷协议版本
 
-/** localStorage 上的键；换一张图、换一个标签页都读同一份。 */
-export const TWIN_2D_CLIPBOARD_KEY = 'dt.twin2d.clipboard'
+export const TWIN_2D_CLIPBOARD_KEY = 'dt.twin2d.clipboard' // 跨图剪贴板存储键
 
-/** 一份实体载荷：三类实例，加它们用到的文档级样式。 */
+/** 包含实体及其依赖样式的剪贴板载荷。 */
 export interface Twin2dEntityClip {
   kind: 'entities'
   version: number
-  /** 复制时刻；两个通道之间只用来比新旧。 */
+  /** 复制时间戳，用于比较不同通道的新旧。 */
   stampMs: number
   nodes: readonly Twin2dNode[]
   edges: readonly Twin2dEdge[]
   marks: readonly Twin2dMark[]
-  /**
-   * 载荷里这些连线两端点到的节点 id，含**不在载荷里**的那些。
-   * ⚠ 少了它，只复制连线的那一份从 localStorage 读回来时会被悬空过滤整批丢掉，
-   * 于是「复制一条线再粘一份」这件事只在不刷新页面时成立。
-   */
+  /** 载荷连线引用的全部端点节点标识。 */
   edgeNodeIds: readonly string[]
   styles: readonly Twin2dNodeStyle[]
   edgeStyles: readonly Twin2dEdgeStyle[]
 }
 
-/** 一份图元载荷：样式图元树上的一批子树。 */
+/** 包含样式图元子树的剪贴板载荷。 */
 export interface Twin2dPrimClip {
   kind: 'prims'
   version: number
@@ -84,21 +65,21 @@ export interface Twin2dPrimClip {
   prims: readonly Twin2dPrim[]
 }
 
-/** 剪贴板里装的那一份。 */
+/** 剪贴板载荷联合类型。 */
 export type Twin2dClip = Twin2dEntityClip | Twin2dPrimClip
 
-/** 一次粘贴新落地的 id，按类分。 */
+/** 一次粘贴生成的新实体标识集合。 */
 export interface Twin2dPastedIds {
   nodes: readonly string[]
   edges: readonly string[]
   marks: readonly string[]
 }
 
-/** 一次粘贴的样式去向：带进本图的、沿用本图同 id 的、仍然寻不到的。 */
+/** 粘贴时的样式合并去向统计。 */
 export interface Twin2dStyleCarry {
   added: readonly string[]
   adopted: readonly string[]
-  /** 本图没有、载荷没带、预置库也没有；调用方据此提示这些样式在本图里不存在。 */
+  /** 目标图中不存在的样式标识列表。 */
   missing: readonly string[]
 }
 
@@ -108,24 +89,27 @@ export interface Twin2dPasted {
   ids: Twin2dPastedIds
   styles: Twin2dStyleCarry
   edgeStyles: Twin2dStyleCarry
-  /** 两端在本图里都寻不到、整条没粘上的连线数。 */
+  /** 因端点缺失未粘贴成功的连线数量。 */
   droppedEdges: number
 }
 
-/** 取时刻的钟；可注入，测试里换成可预期的序列。 */
+/** 返回当前毫秒时间戳的时钟函数类型。 */
 export type Twin2dClock = () => number
 
-/** 一张表里现有的全部 id。 */
+/**
+ * 提取列表项的标识集合。
+ * @param list 包含 id 的条目列表
+ */
 function idsOf(list: readonly { id: string }[]): Set<string> {
   return new Set(list.map((item) => item.id))
 }
 
 /**
- * 这一次要跟着走的连线。
- * @param edges 整份连线表
- * @param kind 选中的是哪一类
- * @param picked 被点名的那一批
- * @param nodeIds 跟着走的节点 id
+ * 筛选需随复制载荷带出的连线。
+ * @param edges 全部连线列表
+ * @param kind 当前选中类别
+ * @param picked 选中的实体标识集合
+ * @param nodeIds 一同复制的节点标识集合
  */
 function clipEdges(
   edges: readonly Twin2dEdge[],
@@ -140,7 +124,10 @@ function clipEdges(
   )
 }
 
-/** 一批连线两端点到的节点 id，去重。 */
+/**
+ * 提取一批连线两端引用的去重节点标识。
+ * @param edges 连线列表
+ */
 function endpointIds(edges: readonly Twin2dEdge[]): readonly string[] {
   return [
     ...new Set(edges.flatMap((edge) => [edge.from.nodeId, edge.to.nodeId])),
@@ -148,11 +135,11 @@ function endpointIds(edges: readonly Twin2dEdge[]): readonly string[] {
 }
 
 /**
- * 打一份实体载荷；一条都没选中时给 null。
+ * 将选中的实体打包为剪贴板载荷，无选中时返回 null。
  * @param config 当前配置
- * @param kind 选中的是哪一类
- * @param ids 被点名的那一批
- * @param now 取时刻的钟
+ * @param kind 选中实体类别
+ * @param ids 选中的实体标识列表
+ * @param now 获取时间戳的时钟函数
  */
 export function twin2dEntityClip(
   config: Twin2dConfig,
@@ -182,7 +169,7 @@ export function twin2dEntityClip(
   }
 }
 
-/** 三类实例各自的删除口径；剪切按选中那一类走对应的一支。 */
+// 各类实体对应的删除操作映射
 const REMOVERS: Readonly<
   Record<
     Twin2dPickKind,
@@ -194,20 +181,18 @@ const REMOVERS: Readonly<
   marks: removeMarks,
 }
 
-/** 一次剪切：先打包，再删。 */
+/** 一次剪切操作的载荷与删除结果。 */
 export interface Twin2dCut {
   clip: Twin2dEntityClip | null
   removal: Twin2dRemoval
 }
 
 /**
- * 剪切一批实体。
- * ⚠ 顺序不能反：删节点会把挂在它上头的连线一起带走，先删再打包的话载荷里就少了
- * 那几条线，粘回来是一堆互不相连的节点，而这一步零报错。
+ * 打包并移除选中的实体。
  * @param config 当前配置
- * @param kind 选中的是哪一类
- * @param ids 被点名的那一批
- * @param now 取时刻的钟
+ * @param kind 选中实体类别
+ * @param ids 选中的实体标识列表
+ * @param now 获取时间戳的时钟函数
  */
 export function twin2dCut(
   config: Twin2dConfig,
@@ -219,20 +204,18 @@ export function twin2dCut(
   return { clip, removal: REMOVERS[kind](config, ids) }
 }
 
-/** 一批条目重发 id 之后的副本，与新旧 id 的对照。 */
+/** 重新分配标识后的条目列表及新旧映射。 */
 interface Reissued<T> {
   list: readonly T[]
   ids: ReadonlyMap<string, string>
 }
 
 /**
- * 一批条目各发一个新 id 并原样克隆；`taken` 就地记账，同一次粘贴里不会互相撞。
- * ⚠ 副本与对照表一趟出：分两趟做的话中间那张表要靠 id 反查，而反查不到的那一支
- * 是构造上走不到的死分支，读的人却得逐个确认它走不到。
- * @param items 要重发 id 的条目
- * @param prefix id 前缀
- * @param taken 已经占用的 id
- * @param makeId id 工厂
+ * 为一批条目克隆副本并重新分配唯一标识。
+ * @param items 待重发标识的条目列表
+ * @param prefix 新标识前缀
+ * @param taken 已占用的标识集合
+ * @param makeId 标识生成函数
  */
 function reissue<T extends { id: string }>(
   items: readonly T[],
@@ -251,12 +234,20 @@ function reissue<T extends { id: string }>(
   return { list, ids }
 }
 
-/** 整个节点平移。 */
+/**
+ * 平移单个节点坐标。
+ * @param node 原始节点
+ * @param at 位移向量
+ */
 function movedNode(node: Twin2dNode, at: Pt): Twin2dNode {
   return { ...node, x: node.x + at.x, y: node.y + at.y }
 }
 
-/** 整条标注平移；辅助线的第二个端点是绝对坐标，得跟着一起挪。 */
+/**
+ * 平移单条标注坐标。
+ * @param mark 原始标注
+ * @param at 位移向量
+ */
 function movedMark(mark: Twin2dMark, at: Pt): Twin2dMark {
   return {
     ...mark,
@@ -267,18 +258,17 @@ function movedMark(mark: Twin2dMark, at: Pt): Twin2dMark {
   }
 }
 
-/** 一个端点落到哪：`moved` 为真即它接的是这次粘出来的副本。 */
+/** 粘贴后连线端点的目标位置及是否随副本移动。 */
 interface PastedEnd {
   at: Twin2dEndpoint
   moved: boolean
 }
 
 /**
- * 一个端点粘完接谁：跟着一起粘的节点换成副本，没跟着的留在原节点上；
- * 原节点在本图里也寻不到时给 null（整条线作废）。
- * @param end 原端点
- * @param nodeIds 这次粘贴的节点 id 映射
- * @param alive 粘完之后本图里所有的节点 id
+ * 解析粘贴后连线端点应指向的节点，目标不存在时返回 null。
+ * @param end 原始端点
+ * @param nodeIds 复制节点的标识映射
+ * @param alive 粘贴后存在的全部节点标识
  */
 function pastedEnd(
   end: Twin2dEndpoint,
@@ -291,21 +281,19 @@ function pastedEnd(
   return alive.has(end.nodeId) ? { at: end, moved: false } : null
 }
 
-/** 落地连线要的三样东西，加位移。 */
+/** 连线粘贴计算入参。 */
 interface EdgePasteInput {
-  /** 已经换过 id 的连线副本。 */
+  /** 已重发标识的连线副本列表。 */
   edges: readonly Twin2dEdge[]
   nodeIds: ReadonlyMap<string, string>
-  /** 粘完之后本图里所有的节点 id。 */
+  /** 粘贴后存在的全部节点标识。 */
   alive: ReadonlySet<string>
   offset: Pt
 }
 
 /**
- * 落地的连线，加上因两端都寻不到而整条作废的条数。
- * ⚠ 拐点只在**两端都是这次的副本**时才跟着加位移：一端仍挂在原节点上的那条线
- * 位置根本没动，给拐点加位移等于凭空把它拽成一道折线。
- * @param input 连线副本、节点 id 映射、本图现有节点 id 与位移
+ * 重映射粘贴连线的端点与拐点，并统计丢弃条数。
+ * @param input 连线粘贴计算参数
  */
 function pastedEdges(input: EdgePasteInput): {
   edges: Twin2dEdge[]
@@ -336,23 +324,21 @@ function pastedEdges(input: EdgePasteInput): {
   return { edges: kept, dropped }
 }
 
-/** 带样式过来要的四样东西。 */
+/** 样式合并入参。 */
 interface CarryInput<T extends { id: string }> {
-  /** 载荷里带过来的那些。 */
+  /** 载荷携带的样式列表。 */
   carried: readonly T[]
-  /** 本图现有的那些。 */
+  /** 目标图已有的样式列表。 */
   own: readonly T[]
-  /** 粘进来的实体引用到的样式 id。 */
+  /** 被引用到的样式标识集合。 */
   used: ReadonlySet<string>
-  /** 这个 id 在预置库里有没有。 */
+  /** 判断样式标识是否属于内置预置库。 */
   isBuiltin: (id: string) => boolean
 }
 
 /**
- * 把载荷里的样式并进本图。
- * ⚠ 同 id 一律沿用**本图**那份，不覆盖：覆盖会把本图里所有用这个样式的节点一起改样，
- * 而用户以为自己只是粘了一个节点。
- * @param input 两边的样式表、用到的 id 与预置库判定
+ * 将载荷携带的样式合并进目标样式表，同标识保留目标图定义。
+ * @param input 样式合并参数
  */
 function carryStyles<T extends { id: string }>(
   input: CarryInput<T>,
@@ -378,11 +364,20 @@ function carryStyles<T extends { id: string }>(
   }
 }
 
-/** 归一化之后仍在的那些 id：交一个落不到实处的 id 出去，调用方会拿它去选中。 */
+/**
+ * 过滤出最终保留在配置中的已粘贴实体标识。
+ * @param config 粘贴后的配置
+ * @param wanted 期望选中的实体标识集合
+ */
 function landedIds(
   config: Twin2dConfig,
   wanted: Twin2dPastedIds,
 ): Twin2dPastedIds {
+  /**
+   * 过滤出列表中仍存在的标识。
+   * @param list 目标实体列表
+   * @param ids 待过滤的标识列表
+   */
   const keep = (
     list: readonly { id: string }[],
     ids: readonly string[],
@@ -397,16 +392,16 @@ function landedIds(
   }
 }
 
-/** 一次实体粘贴要交代的四件事。 */
+/** 一次实体粘贴的入参。 */
 export interface Twin2dPasteInput {
   config: Twin2dConfig
   clip: Twin2dEntityClip
-  /** 副本相对原件的位移（设计坐标）。 */
+  /** 副本相对原件的设计坐标位移。 */
   offset: Pt
   makeId?: Twin2dIdFactory
 }
 
-/** 三类各自重发 id 之后的副本与对照。 */
+/** 三类实体重发标识后的副本集合。 */
 interface PasteCopies {
   nodes: Reissued<Twin2dNode>
   edges: Reissued<Twin2dEdge>
@@ -414,11 +409,10 @@ interface PasteCopies {
 }
 
 /**
- * 三类实例各克隆一份、各发一份新 id。
- * ⚠ 三张表各自记账即可：id 前缀分了类，跨类不会撞。
- * @param clip 载荷
+ * 为载荷中的三类实体分别克隆并重发标识。
+ * @param clip 实体剪贴板载荷
  * @param config 当前配置
- * @param makeId id 工厂
+ * @param makeId 标识生成函数
  */
 function pasteCopies(
   clip: Twin2dEntityClip,
@@ -447,19 +441,17 @@ function pasteCopies(
   }
 }
 
-/** 两类样式各自并进本图之后的表与去向。 */
+/** 节点样式与连线样式的合并结果。 */
 interface PasteStyles {
   styles: { list: readonly Twin2dNodeStyle[]; carry: Twin2dStyleCarry }
   edgeStyles: { list: readonly Twin2dEdgeStyle[]; carry: Twin2dStyleCarry }
 }
 
 /**
- * 两类样式一起并进本图。
- * ⚠ 连线样式按**真正落地**的那几条线算，不按载荷里的：整条作废的线不该把它的样式
- * 也带进本图，那会在样式库里留下一个没人用的条目。
- * @param clip 载荷
+ * 合并粘贴实体所需的节点样式与连线样式。
+ * @param clip 实体剪贴板载荷
  * @param config 当前配置
- * @param edges 真正落地的连线
+ * @param edges 实际保留的连线列表
  */
 function pasteStyles(
   clip: Twin2dEntityClip,
@@ -483,8 +475,8 @@ function pasteStyles(
 }
 
 /**
- * 把一份实体载荷粘进配置：三类各自重发 id，连线端点跟着重指，用到的样式一并并入。
- * @param input 配置、载荷、位移与 id 工厂
+ * 将实体剪贴板载荷粘贴进目标配置并返回结果。
+ * @param input 粘贴配置、载荷、位移与标识工厂
  */
 export function pasteTwin2dEntities(input: Twin2dPasteInput): Twin2dPasted {
   const { config, clip, offset } = input
@@ -526,9 +518,9 @@ export function pasteTwin2dEntities(input: Twin2dPasteInput): Twin2dPasted {
 }
 
 /**
- * 打一份图元载荷；一个都没给时 null。
- * @param prims 要复制的那几棵子树
- * @param now 取时刻的钟
+ * 将图元列表打包为剪贴板载荷，列表为空时返回 null。
+ * @param prims 待复制的图元子树列表
+ * @param now 获取时间戳的时钟函数
  */
 export function twin2dPrimClip(
   prims: readonly Twin2dPrim[],
@@ -543,19 +535,15 @@ export function twin2dPrimClip(
   }
 }
 
-/**
- * 粘贴：新 id 一律从通用前缀起。
- * ⚠ 载荷可能来自另一份样式甚至另一张大屏，原 id 在这里没有含义；再制那一档才从原 id
- * 起（见 `primOps` 的 `RESEED_FROM_SELF`）。发号那一趟两边共用 `remintTwin2dPrim`。
- */
-const RESEED_FRESH: Twin2dPrimReseed = () => TWIN_2D_PRIM_ID_PREFIX
+/** 粘贴图元时统一使用通用前缀生成新标识。 */
+const RESEED_FRESH: Twin2dPrimReseed = () => TWIN_2D_PRIM_ID_PREFIX // 图元粘贴新标识前缀生成函数
 
-/** 一次图元粘贴要交代的四件事。 */
+/** 一次图元粘贴的入参。 */
 export interface Twin2dPrimPasteInput {
-  /** 要粘进去的那张表：样式的顶层图元，或某个 box 的子树。 */
+  /** 目标图元列表。 */
   list: readonly Twin2dPrim[]
   clip: Twin2dPrimClip
-  /** 整份样式里已经占用的图元 id（含所有层级），由 `primOps` 的 `twin2dPrimIds` 收。 */
+  /** 样式中已占用的全部图元标识。 */
   taken: ReadonlySet<string>
   makeId?: Twin2dIdFactory
 }
@@ -563,18 +551,13 @@ export interface Twin2dPrimPasteInput {
 /** 一次图元粘贴的结果。 */
 export interface Twin2dPrimsPasted {
   list: readonly Twin2dPrim[]
-  /** 落地的顶层副本 id（文档序）。 */
+  /** 粘贴生成的顶层副本标识列表。 */
   ids: readonly string[]
 }
 
 /**
- * 把一份图元载荷追加到一张图元表末尾（= 画在最上层）。
- * ⚠ 子树里每一层都要重发 id，不能只换顶层那一个：留着原 id 的子图元会让变体补丁
- * 同时命中原件与副本，改一处两处一起动。
- * ⚠ 深度上限**不在这里判**：能不能收下取决于落点在树里多深，只有拿着落点的调用方
- * 说得出（走 `primOps` 的 `twin2dPrimSpotBlock`）。本层再判一遍就是第二套口径，而两套
- * 对不上的表现是「粘上了，但少了最里面几层」——归一化在上限处截断，一声不吭。
- * @param input 目标表、载荷、已占用的 id 与 id 工厂
+ * 重发全部层级标识并将图元载荷追加至目标列表末尾。
+ * @param input 目标列表、载荷、已占用标识与标识工厂
  */
 export function pasteTwin2dPrims(
   input: Twin2dPrimPasteInput,
@@ -591,7 +574,11 @@ export function pasteTwin2dPrims(
   }
 }
 
-/** 实体载荷的脏数据防御：三类实例全空即当没有。 */
+/**
+ * 解析并校验实体剪贴板载荷，全空时返回 null。
+ * @param raw 原始载荷对象
+ * @param stampMs 复制时间戳
+ */
 function parseEntityClip(
   raw: Record<string, unknown>,
   stampMs: number,
@@ -618,10 +605,8 @@ function parseEntityClip(
 }
 
 /**
- * 读一份载荷。版本不符、坏形、或归一化之后空了，一律当没有。
- * ⚠ 全程走归一化而不是自己认字段：另写一套判据的那一份一旦与归一化漂开，粘出来的
- * 东西在存一次读回来之后会悄悄变样。
- * @param raw JSON.parse 出来的原始值
+ * 解析并归一化原始剪贴板载荷，无效时返回 null。
+ * @param raw 反序列化后的原始值
  */
 export function parseTwin2dClip(raw: unknown): Twin2dClip | null {
   if (!isRecord(raw)) return null
@@ -635,41 +620,40 @@ export function parseTwin2dClip(raw: unknown): Twin2dClip | null {
   return { kind: 'prims', version: TWIN_2D_CLIPBOARD_VERSION, stampMs, prims }
 }
 
-/**
- * 剪贴板的两个通道。
- * ⚠ 没有「清空」这一支：内存里那份清掉并不能让 localStorage 里那份跟着没，下一次
- * `read` 又会把它捡回来——一个「清了却没清干净」的入口比没有这个入口更糟。
- */
+/** 双通道 2D 剪贴板接口。 */
 export interface Twin2dClipboard {
-  /** 写剪贴板；localStorage 是尽力而为，禁用时内存通道仍在。 */
+  /** 写入剪贴板载荷。 */
   write: (clip: Twin2dClip) => void
-  /**
-   * 读剪贴板：两个通道里按复制时刻取新的那份。
-   * ⚠ 不许内存优先——另一个标签页后来复制的那份更新，内存优先会让这个标签页永远
-   * 粘出上一份内容，而且没有任何报错。
-   */
+  /** 读取时间最新的剪贴板载荷。 */
   read: () => Twin2dClip | null
   /**
-   * 下一次粘贴的位移：逐次累加一格，换上新的一份时归零。
-   * @param stepPx 一格多少设计像素，缺省是缺省栅格
+   * 计算下一次粘贴的递增偏移量。
+   * @param stepPx 单步偏移设计像素
    */
   nextOffset: (stepPx?: number) => Pt
 }
 
-/** 剪贴板的现场；两个通道加一个粘贴计数。 */
+/** 剪贴板实例内部状态。 */
 interface ClipboardState {
   memory: Twin2dClip | null
   seq: number
   key: string
 }
 
-/** 换上新的一份并把粘贴位移归零：刚复制的东西该从第一格偏移贴起。 */
+/**
+ * 更新内存载荷并重置连续粘贴偏移计数。
+ * @param state 剪贴板状态
+ * @param clip 新的剪贴板载荷
+ */
 function adopt(state: ClipboardState, clip: Twin2dClip): void {
   state.memory = clip
   state.seq = 0
 }
 
-/** localStorage 里的那份；取不到、坏形或版本不符一律当没有。 */
+/**
+ * 从持久化存储读取并解析剪贴板载荷。
+ * @param key 存储键名
+ */
 function stored(key: string): Twin2dClip | null {
   try {
     const raw = localStorage.getItem(key)
@@ -681,10 +665,8 @@ function stored(key: string): Twin2dClip | null {
 }
 
 /**
- * 造一份剪贴板。
- * ⚠ 状态收在闭包里而不是模块级：模块级的那一份在测试之间互相污染，且同一个页面开
- * 两个编辑器实例时会互相踩。
- * @param key localStorage 上的键
+ * 创建独立的 2D 孪生剪贴板实例。
+ * @param key 持久化存储键名
  */
 export function createTwin2dClipboard(
   key: string = TWIN_2D_CLIPBOARD_KEY,
@@ -695,9 +677,8 @@ export function createTwin2dClipboard(
       adopt(state, clip)
       try {
         localStorage.setItem(state.key, JSON.stringify(clip))
-      } catch {
-        /* 无痕窗口或配额满：丢掉跨图通道，不该把复制整个弄失败 */
-      }
+        // eslint-disable-next-line no-empty
+      } catch {}
     },
     read: () => {
       const outside = stored(state.key)
@@ -718,10 +699,11 @@ export function createTwin2dClipboard(
 }
 
 /**
- * 沿用了本图同 id、但内容与载荷里那份不同的样式 id。
- * @param adopted 沿用了本图那份的 id
- * @param carried 载荷里带着的样式
- * @param own 粘之前本图里的样式
+ * 筛选出同标识但内容与载荷不同的样式标识列表。
+ * @param adopted 沿用目标图定义的样式标识
+ * @param carried 载荷携带的样式列表
+ * @param own 粘贴前目标图的样式列表
+ * @param builtinOf 内置样式查询函数
  */
 function divergedIds<T extends { id: string }>(
   adopted: readonly string[],
@@ -737,11 +719,10 @@ function divergedIds<T extends { id: string }>(
 }
 
 /**
- * 一次实体粘贴要交代给用户的话；没有要交代的给 null。
- * ⚠ 原样粘回同一张图时什么都不说：那时「沿用同 id 的样式」就是同一份，说了只是噪音。
- * @param done 粘贴的结果
- * @param clip 粘进来的那份载荷
- * @param before 粘之前的配置
+ * 生成实体粘贴后的提示文案，无需提示时返回 null。
+ * @param done 粘贴结果
+ * @param clip 原始实体载荷
+ * @param before 粘贴前的配置
  */
 export function twin2dPasteNotice(
   done: Twin2dPasted,

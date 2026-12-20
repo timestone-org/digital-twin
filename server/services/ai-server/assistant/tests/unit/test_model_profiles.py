@@ -1,9 +1,4 @@
-"""新会话开箱走哪一路模型。
-
-守的是一条只有账单看得出来的错：界面上摆着「订阅账号」，回合却走按量计费。
-根子在两处各算各的默认——能力端点报一份、建会话盖一份。这一组用例把两处钉成
-同一份判定，并守住「按量那一路不盖推理档」。
-"""
+"""验证新会话默认模型档位与推理档位同能力端点上报结果的一致性契约。"""
 
 from dataclasses import dataclass
 
@@ -17,13 +12,12 @@ from ai_assistant.llm.registry import ModelRegistry
 from ai_assistant.settings import Settings
 from llmcore import ModelCatalog, ModelSpec, ProviderSpec
 
-SECRET = SecretStr("s" * 32)
-# 目录里那一路订阅账号的档位名就是它的 id（ADR-0041：那一路只从目录里来）
-CODEX_ID = "8f0c1e3a-0000-7000-8000-000000000003"
+SECRET = SecretStr("s" * 32)  # 测试签名与服务密钥
+CODEX_ID = "8f0c1e3a-0000-7000-8000-000000000003"  # 订阅账号档位标识
 
 
 def _codex_catalog() -> ModelCatalog:
-    """目录里配了一路订阅账号。"""
+    """构造包含订阅账号供应商的测试模型目录。"""
     return ModelCatalog(
         providers=(
             ProviderSpec(
@@ -42,45 +36,61 @@ def _codex_catalog() -> ModelCatalog:
 
 
 class _Catalog:
-    """目录源的替身：手里一份快照。"""
+    """返回固定模型目录快照的目录源替身。"""
 
     def snapshot(self) -> ModelCatalog:
+        """返回当前测试模型目录快照。"""
         return _codex_catalog()
 
     async def refresh(self, *, is_forced: bool = False) -> ModelCatalog:
+        """返回当前测试模型目录快照。
+
+        Args: is_forced。
+        """
         del is_forced
         return _codex_catalog()
 
 
 class _Tokens:
-    """凭据面的替身。装配这一层只用到「它在不在」。"""
+    """用于装配测试的凭据提供方替身。"""
 
     async def usable(
         self, provider: str
     ) -> object:  # pragma: no cover  # 理由：这一层只问「在不在」，不取令牌
+        """断言该层不会请求实际令牌。
+
+        Args: provider。
+        """
         raise AssertionError(f"这一层不该取令牌：{provider}")
 
 
 @dataclass(frozen=True)
 class _Status:
-    """登录态的替身。⚠ 只有这一格——这一层看得见令牌的话迟早会摊出去。"""
+    """表示供应商登录状态的简化对象。"""
 
     is_connected: bool
 
 
 @dataclass(frozen=True)
 class _Logins:
-    """登没登录，一句话答完。"""
+    """返回预设连接状态的登录态查询替身。"""
 
     is_connected: bool
 
     async def status(self, provider: str) -> _Status:
-        """Args: provider。"""
+        """返回预设的供应商登录状态。
+
+        Args: provider。
+        """
         assert provider == CODEX_ID
         return _Status(is_connected=self.is_connected)
 
 
 def _settings(**overrides: object) -> Settings:
+    """构造带最小必填项和测试覆盖项的配置对象。
+
+    Args: overrides。
+    """
     base: dict[str, object] = {
         "postgres_host": "x",
         "postgres_user": "x",
@@ -99,6 +109,10 @@ def _settings(**overrides: object) -> Settings:
 
 
 def _registry(**overrides: object) -> ModelRegistry:
+    """构造绑定测试配置与替身依赖的模型注册表。
+
+    Args: overrides。
+    """
     return ModelRegistry(
         AdapterDeps(
             settings=_settings(**overrides),
@@ -111,6 +125,7 @@ def _registry(**overrides: object) -> ModelRegistry:
 async def test_a_logged_in_subscription_is_what_gets_stamped_on_a_new_row() -> (
     None
 ):
+    """验证订阅账号已登录时新会话默认使用该档位及推理档。"""
     defaults = await model_profiles.defaults_of(
         _registry(), _Logins(is_connected=True), effort="high"
     )
@@ -119,9 +134,11 @@ async def test_a_logged_in_subscription_is_what_gets_stamped_on_a_new_row() -> (
     assert defaults.effort == "high"
 
 
+# fmt: off
 async def test_a_subscription_that_never_logged_in_stamps_the_metered_route(
-    # 盖上一个点了就报错的档位，等于每条新会话开箱即坏
 ) -> None:
+# fmt: on
+    """验证订阅账号未登录时新会话默认回退到按量档位。"""
     defaults = await model_profiles.defaults_of(
         _registry(), _Logins(is_connected=False), effort="high"
     )
@@ -129,9 +146,8 @@ async def test_a_subscription_that_never_logged_in_stamps_the_metered_route(
     assert defaults.profile == DEFAULT_PROFILE
 
 
-async def test_the_metered_route_gets_no_effort_stamped(
-    # 按量那一路吃不到这一格，盖上去等于在行上记一件不会发生的事
-) -> None:
+async def test_the_metered_route_gets_no_effort_stamped() -> None:
+    """验证回退到按量档位时新会话不写入推理档位。"""
     defaults = await model_profiles.defaults_of(
         _registry(), _Logins(is_connected=False), effort="high"
     )
@@ -140,6 +156,7 @@ async def test_the_metered_route_gets_no_effort_stamped(
 
 
 async def test_no_credential_side_at_all_reads_as_never_logged_in() -> None:
+    """验证缺少登录态查询依赖时按未登录处理并选用按量档位。"""
     defaults = await model_profiles.defaults_of(
         _registry(), None, effort="high"
     )
@@ -147,10 +164,11 @@ async def test_no_credential_side_at_all_reads_as_never_logged_in() -> None:
     assert defaults.profile == DEFAULT_PROFILE
 
 
+# fmt: off
 async def test_the_stamped_route_is_the_one_the_capability_endpoint_reports(
-    # 这一条是那个「显示订阅、实际按量」的根：两处各算各的默认就会漂开，
-    # 而漂开之后运行期毫无迹象，只有账单看得出来
 ) -> None:
+# fmt: on
+    """验证新建会话默认档位与能力端点上报的默认模型一致。"""
     registry = _registry()
     for connected in (True, False):
         logins = _Logins(is_connected=connected)

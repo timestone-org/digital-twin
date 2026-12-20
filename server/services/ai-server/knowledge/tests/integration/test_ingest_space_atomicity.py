@@ -62,26 +62,34 @@ pytestmark = pytest.mark.requires_postgres
 
 
 class Switching(LocalEmbedder):
+    """在首次嵌入后切换至新嵌入空间的测试嵌入器。"""
+
     async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
+        """执行批量嵌入并切换嵌入空间标识。Args: texts。"""
         served = await super().embed_batch(texts)
         self.space = local_space(self.dimensions, "b")
         return served
 
 
 class UnwritableFigures(FakeObjectStore):
+    """模拟图片写入失败的对象存储替身。"""
+
     def __init__(self) -> None:
+        """初始化写入失败记录列表。"""
         super().__init__()
         self.attempts: list[str] = []
 
     async def put_bytes(
         self, key: str, data: bytes, *, content_type: str
     ) -> None:
+        """记录写入尝试并抛出存储错误。Args: key, data, content_type。"""
         del data, content_type
         self.attempts.append(key)
         raise ObjectStoreError("图片存储不可写")
 
 
 def _parse_replacement(raw: RawItem) -> ParsedDocument:
+    """解析原件并附加替换图片。Args: raw。"""
     return replace(
         parse_local(raw),
         figures=(Figure("replacement", b"replacement", "image/png"),),
@@ -95,8 +103,16 @@ def _parse_replacement(raw: RawItem) -> ParsedDocument:
 async def test_failed_embedding_keeps_first_parse_for_reembedding(
     db_sessions: Sessions, db_dimensions: int, error: Exception
 ) -> None:
+    """验证首次嵌入失败后保留解析块并可由整库重嵌恢复。
+
+    Args: db_sessions, db_dimensions, error。
+    """
+
     class Offline(LocalEmbedder):
+        """始终抛出指定错误的离线测试嵌入器。"""
+
         async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
+            """模拟嵌入请求失败。Args: texts。"""
             assert texts
             raise error
 
@@ -129,6 +145,10 @@ async def test_failed_replacement_preserves_text_index_and_citations(
     monkeypatch: pytest.MonkeyPatch,
     is_rebuilding: bool,
 ) -> None:
+    """验证替换摄取失败时保留原有文本、索引与引用。
+
+    Args: db_stack, db_sessions, db_dimensions, monkeypatch, is_rebuilding。
+    """
     base_id, doc_id = await _seeded(db_sessions)
     stable = LocalEmbedder(db_dimensions)
     deps = replace(
@@ -175,6 +195,7 @@ async def test_failed_replacement_preserves_text_index_and_citations(
 async def _vector_hits(
     sessions: Sessions, base_id: uuid.UUID, embedder: LocalEmbedder
 ) -> dict[uuid.UUID, float]:
+    """查询知识库中命中的向量分数映射。Args: sessions, base_id, embedder。"""
     assert embedder.space is not None
     query = VectorQuery(
         base_id=base_id,
@@ -188,6 +209,7 @@ async def _vector_hits(
 
 
 async def _quote(db_stack: DbStack, url: str) -> object:
+    """读取指定引用接口返回的数据。Args: db_stack, url。"""
     response = await db_stack.client.get(url)
     assert response.status_code == 200
     return response.json()["data"]
@@ -196,6 +218,10 @@ async def _quote(db_stack: DbStack, url: str) -> object:
 async def test_failed_final_publication_rolls_back_chunks_and_vectors(
     db_stack: DbStack, db_sessions: Sessions, db_dimensions: int
 ) -> None:
+    """验证最终发布失败时回滚文档块与向量更改。
+
+    Args: db_stack, db_sessions, db_dimensions。
+    """
     base_id, doc_id = await _seeded(db_sessions)
     embedder = LocalEmbedder(db_dimensions)
     deps = _deps(_Source(BODY.encode()), embedder, _pair(db_dimensions))
@@ -233,6 +259,10 @@ async def test_failed_final_publication_rolls_back_chunks_and_vectors(
 async def _assert_deferred(
     sessions: Sessions, doc_id: uuid.UUID, original: Sequence[uuid.UUID]
 ) -> None:
+    """断言文档保留原分块且处于延期嵌入失败状态。
+
+    Args: sessions, doc_id, original。
+    """
     async with sessions() as session:
         assert await _chunk_ids(session, doc_id) == original
         doc = await session.get(KnowledgeDocument, doc_id)
@@ -257,6 +287,10 @@ async def _restore_library(
     doc_id: uuid.UUID,
     stable: LocalEmbedder,
 ) -> None:
+    """通过整库重嵌将文档恢复为就绪状态。
+
+    Args: db_sessions, base_id, doc_id, stable。
+    """
     space = local_space(stable.dimensions)
     async with db_sessions() as session:
         preview = await reembedding.preview(session, base_id, space)
@@ -287,6 +321,7 @@ async def _restore_library(
 async def _chunk_ids(
     session: AsyncSession, doc_id: uuid.UUID
 ) -> Sequence[uuid.UUID]:
+    """按序号查询文档的所有分块标识。Args: session, doc_id。"""
     return (
         await session.scalars(
             select(KnowledgeChunk.id)
@@ -299,11 +334,18 @@ async def _chunk_ids(
 async def test_incompatible_physical_width_is_deferred_before_a_model_call(
     db_sessions: Sessions, db_dimensions: int
 ) -> None:
+    """验证物理向量宽度不匹配时在调用模型前延期嵌入。
+
+    Args: db_sessions, db_dimensions。
+    """
     _, document = await _seeded(db_sessions)
     calls: list[int] = []
 
     class WrongWidth(LocalEmbedder):
+        """记录调用次数的错误维度嵌入器替身。"""
+
         async def embed_batch(self, texts: Sequence[str]) -> EmbeddingBatch:
+            """记录调用并返回批量向量。Args: texts。"""
             calls.append(len(texts))
             return await super().embed_batch(texts)
 

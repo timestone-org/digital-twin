@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 分布直方图：一排柱 + 参考竖线 + 保留/丢弃双色分段 + 离轴柱 +
- * 正态参考曲线。九个算子（对齐、过滤、重采样、填缺失、裁剪、切分、两种评估）
- * 共用这一张画法，规格 §7「同一个语义永远同一个外形」。
- *
- * ⚠ 颜色不作唯一编码：丢弃段除了警示色还有斜纹，越界段除了危险色还有边框。
- * ⚠ 参考几何一律走文字色不走 `--border-strong`：后者压在浅色面板底上只有
- * 1.38:1，远不到 WCAG 1.4.11 对非文本图形的 3:1（口径与实测见 §7 的配色表）。
- */
+/** @fileoverview 分布直方图组件，展示分箱柱状分布、参考标记线、保留/丢弃分段、离轴柱与正态参考曲线。 */
 import { computed, useId } from 'vue'
 
 import type {
@@ -52,7 +44,6 @@ const view = computed(() =>
   }),
 )
 
-// ⚠ 一屏可能挂好几张图，pattern 的 id 撞了会让后一张引到前一张的斜纹
 const patternId = `dt-ml-hist-${useId()}`
 const dropFill = computed(() => `url(#${patternId}-${props.dropIntent})`)
 </script>
@@ -230,8 +221,6 @@ const dropFill = computed(() => `url(#${patternId}-${props.dropIntent})`)
 
 <style scoped lang="scss">
 .dt-ml-hist {
-  // 上限归摆放它的那一区给，44rem 只是兜底（规格 §3.2 的主体图宽度）：viewBox
-  // 会把 7px 的刻度字连同线宽一起等比放大，没有上限的宽容器里字就成了三四倍
   max-width: var(--dt-ml-chart-max, 44rem);
   margin: 0;
 
@@ -271,7 +260,6 @@ const dropFill = computed(() => `url(#${patternId}-${props.dropIntent})`)
     text-anchor: start;
   }
 
-  // 坐标轴与刻度字同一档：全部内置预设里最低 4.61:1
   &__axis {
     stroke: var(--text-disabled);
   }
@@ -280,7 +268,6 @@ const dropFill = computed(() => `url(#${patternId}-${props.dropIntent})`)
     fill: rgba(var(--accent-primary-rgb), 0.6);
   }
 
-  // 越界段：危险色之外还有 1px 边框，颜色不作唯一编码
   &__bar-dropped--danger {
     stroke: var(--state-danger);
     stroke-width: 1;
@@ -290,7 +277,6 @@ const dropFill = computed(() => `url(#${patternId}-${props.dropIntent})`)
     fill: rgba(var(--state-danger-rgb), 0.5);
   }
 
-  // 丢弃段：警示色之外还有斜纹
   &__hatch-bg {
     fill: rgba(var(--state-warning-rgb), 0.35);
   }
@@ -307,7 +293,6 @@ const dropFill = computed(() => `url(#${patternId}-${props.dropIntent})`)
     stroke-dasharray: 3 2;
   }
 
-  // 正态参考曲线是拿来比对形状的基准，走高对比度文字色
   &__curve {
     fill: none;
     stroke: var(--text-secondary);
@@ -319,34 +304,25 @@ const dropFill = computed(() => `url(#${patternId}-${props.dropIntent})`)
     stroke-dasharray: 2 3;
   }
 
-  // 三档标记线各有各的线型与文字标签，颜色不作唯一编码。
-  // ⚠ 软界与位置标记不再走 --state-warning / --state-info：这两个在浅色预设下
-  // 最低只有 2.08:1，压在面板底上就是一条看不见的线
   &__mark {
     stroke-dasharray: 4 3;
 
-    // 硬界（裁剪上下界）：危险色，六套最低 3.38:1
     &--danger {
       stroke: var(--state-danger);
       stroke-width: 1.2;
     }
 
-    // 软界 / 阈值：更粗更疏的虚线
     &--warning {
       stroke: var(--text-secondary);
       stroke-width: 1.8;
       stroke-dasharray: 8 4;
     }
 
-    // 位置标记（均值 / 中位数）：最细最密的虚线
     &--info {
       stroke: var(--text-disabled);
       stroke-dasharray: 2 3;
     }
 
-    // 标签被挤掉的那条：只换线型不换色——档还是那个档，点线明说「这条线的名字
-    // 不在图上」，名字由结论那行点名、悬停时也读得到。
-    // ⚠ 照旧画成同款虚线的话，读者只会看见一条无名的线
     &.is-unnamed {
       stroke-width: 1;
       stroke-dasharray: 1 2;

@@ -6,7 +6,7 @@ from auth_server.apps.auth.catalog import DATASET_MANAGE, MODELING_PUBLISH
 from auth_server.apps.auth.services.matching import find_rule
 from contract.rule_views import catalog_rule_views
 
-PREFIX = "/api/v1/platform"
+PREFIX = "/api/v1/platform"  # 平台接口前缀
 
 
 @pytest.mark.parametrize(
@@ -31,12 +31,17 @@ PREFIX = "/api/v1/platform"
     ],
 )
 def test_workflow_operation_permissions(method: str, suffix: str, code: str):
+    """验证各工作流操作端点匹配到对应的权限码。
+
+    Args: method, suffix, code。
+    """
     rule = find_rule(catalog_rule_views(), path=PREFIX + suffix, method=method)
     assert rule is not None
     assert rule.permission_codes == frozenset((code,))
 
 
 def test_formula_registration_requires_both_permissions() -> None:
+    """验证公式注册端点同时要求模型发布与台账管理权限。"""
     rule = find_rule(
         catalog_rule_views(),
         path=f"{PREFIX}/modeling-model-versions/version:register-formula",

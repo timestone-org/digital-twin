@@ -1,13 +1,4 @@
-/**
- * @fileoverview 自定义卡片这一页的取数与落库：从大屏上取出某个节点，改它的
- * `configJson`，改完整树替换回去。
- *
- * ⚠ 落库走大屏的**整树替换**，服务端没有单节点写入口——同屏其余节点必须原样带回去，
- * 漏一个就是把它删了，而界面上只会显示「保存成功」。
- * ⚠ 取数走 `useRacedFetch`：`:dashboardId` / `:nodeId` 能在**同一个组件实例**上变
- * （从右键菜单反复进出不同节点），慢的那次后返回会盖掉新文档，且没有任何报错。
- * ⚠ 409 的口径只有 `docIo` 一份，保存借它的 `createSaver`，不在这里另写一套。
- */
+/** @fileoverview 自定义卡片编辑页的状态管理，负责加载、修改并保存大屏节点的卡片配置。 */
 import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
 import { computed, ref, shallowRef } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
@@ -27,21 +18,22 @@ import {
   type CardPageState,
 } from './cardEditorResource'
 
-/** 这张屏读出来了，但里面没有这个节点。 */
+// 未找到目标节点时的提示文案
 export const CARD_MISSING_NODE_MESSAGE = '当前大屏中未找到指定的卡片节点'
 
+/** 自定义卡片编辑页的状态与操作接口。 */
 export interface CardEditorPage {
   dashboard: Ref<DashboardPayload | null>
   node: ComputedRef<DashboardNodePayload | null>
   loading: Ref<boolean>
   saving: Ref<boolean>
-  /** 取数失败、或这张屏上根本没有这个节点。 */
+  /** 加载失败或未找到目标节点时的错误信息。 */
   error: ComputedRef<string | null>
-  /** 版本冲突；非 null 时界面必须挡住继续保存并给出「重新加载」。 */
+  /** 版本冲突提示信息。 */
   conflict: Ref<string | null>
-  /** 本地改过还没存。 */
+  /** 是否存在未保存的本地修改。 */
   isDirty: Ref<boolean>
-  /** 改这个节点的整份 config。⚠ 整袋替换，调用方负责把没改的键带回来。 */
+  /** 替换目标节点的完整配置。 */
   setConfig: (next: Record<string, unknown>) => void
   load: () => Promise<void>
   save: () => Promise<boolean>
@@ -49,8 +41,9 @@ export interface CardEditorPage {
 }
 
 /**
- * 整份重取。
- * @param dashboardId 取哪张屏
+ * 加载指定大屏文档并校验目标节点是否存在。
+ * @param state 页面状态
+ * @param dashboardId 大屏 ID
  */
 async function loadInto(
   state: CardPageState,
@@ -83,9 +76,9 @@ async function loadInto(
 }
 
 /**
- * 改这个节点的整份 config。
- * ⚠ 换出一份新的 `dashboard` 而不是就地改：`shallowRef` 只认引用变化，就地改的话
- * 预览与表单都不会重算，用户看到的是「拖了没反应」。
+ * 替换目标节点的完整配置并标记为已修改。
+ * @param state 页面状态
+ * @param next 新配置对象
  */
 function setConfigOn(
   state: CardPageState,
@@ -103,8 +96,9 @@ function setConfigOn(
 }
 
 /**
- * 整树替换落库。
- * @param save0 借 `docIo` 那份 409 口径
+ * 将当前大屏配置保存回服务端并同步版本。
+ * @param state 页面状态
+ * @param save0 文档保存函数
  */
 async function saveFrom(
   state: CardPageState,
@@ -114,7 +108,6 @@ async function saveFrom(
   if (current === null) return false
   const generation = state.doc.loadGeneration ?? 0
   const saved = await save0({
-    // ⚠ 带上当前行版本：不带就成了「无条件覆盖」，别人在这期间改过的会被静默抹掉
     expectedVersion: current.rowVersion,
     nodes: toLayoutInput(current.nodes),
   })
@@ -124,9 +117,9 @@ async function saveFrom(
 }
 
 /**
- * 装配这一页。须在 setup 内调用。
- * @param dashboardId 取哪张屏
- * @param nodeId 改哪个节点
+ * 创建自定义卡片编辑页的状态与操作集合。
+ * @param dashboardId 获取大屏 ID 的函数
+ * @param nodeId 获取节点 ID 的函数
  */
 export function useCardEditorPage(
   dashboardId: () => string,

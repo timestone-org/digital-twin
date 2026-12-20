@@ -1,8 +1,4 @@
-/**
- * @fileoverview 锚点层：世界坐标上的一个小球 + 一张 CSS2D 读数标签。
- * ⚠ 标签文本一律走 `textContent`——锚点名、前缀与单位都是用户可控文本，
- * 拼进 `innerHTML` 就是一个注入点（code-style-typescript §10）。
- */
+/** @fileoverview 场景锚点层，负责在三维空间渲染锚点标记及其读数标签。 */
 import type {
   TwinAnchor,
   TwinAnchorValue,
@@ -20,32 +16,24 @@ import { distanceResolver, type DistanceContext } from './distanceContext'
 import { resolveVisibility } from './distanceRules'
 import { ACCENT_COLOR_TOKEN, resolveColorSpec } from './themeColor'
 
-/** 没有读数时的占位符 */
-const NO_VALUE_TEXT = '—'
-/** token 取不出时的装饰色兜底，只影响小球外观、不影响任何读数 */
-const ACCENT_FALLBACK = '#00cefc'
-const DOT_SEGMENTS_H = 12
-const DOT_SEGMENTS_V = 8
-/** 小球半径相对模型对角线 */
-const DOT_RADIUS_RATIO = 0.006
-const MIN_DOT_RADIUS = 0.02
-const MAX_DOT_RADIUS = 0.6
-/** 标签相对小球半径的上抬倍数 */
-const LABEL_LIFT = 2.2
-/** 锚点压在模型之上 */
-const ANCHOR_RENDER_ORDER = 920
-/** 小球自带的不透明度，距离淡出在它之上再乘一个系数 */
-const DOT_OPACITY = 0.95
+const NO_VALUE_TEXT = '—' // 无读数占位文本
+const ACCENT_FALLBACK = '#00cefc' // 主题色缺失时的兜底色
+const DOT_SEGMENTS_H = 12 // 锚点球体水平分段数
+const DOT_SEGMENTS_V = 8 // 锚点球体垂直分段数
+const DOT_RADIUS_RATIO = 0.006 // 球体半径相对模型对角线的比例
+const MIN_DOT_RADIUS = 0.02 // 球体最小半径
+const MAX_DOT_RADIUS = 0.6 // 球体最大半径
+const LABEL_LIFT = 2.2 // 标签相对球体半径的上抬倍数
+const ANCHOR_RENDER_ORDER = 920 // 锚点渲染排序值
+const DOT_OPACITY = 0.95 // 锚点球体基准不透明度
+const DETAIL_BUTTON_TITLE = '打开部件详情' // 详情入口按钮默认提示
+const STALE_HINT = '数据可能过期' // 陈旧读数提示文案
 
-/** 详情入口按钮默认提示 */
-const DETAIL_BUTTON_TITLE = '打开部件详情'
-/** 陈旧读数的可读提示 */
-const STALE_HINT = '数据可能过期'
-
+/** 单个锚点的场景对象与标签状态集合。 */
 interface AnchorEntry {
   anchor: TwinAnchor
   dot: THREE.Mesh
-  /** 小球材质，淡出按 `DOT_OPACITY` 成比例缩。 */
+  /** 球体材质。 */
   material: THREE.MeshBasicMaterial
   label: CSS2DObject
   valueEl: HTMLElement
@@ -53,6 +41,11 @@ interface AnchorEntry {
   hasDetail: boolean
 }
 
+/**
+ * 设置锚点标签的基础外观样式。
+ * @param element 标签容器元素
+ * @param valueEl 读数文本元素
+ */
 function styleLabel(element: HTMLElement, valueEl: HTMLElement): void {
   element.style.display = 'flex'
   element.style.alignItems = 'baseline'
@@ -74,8 +67,9 @@ function styleLabel(element: HTMLElement, valueEl: HTMLElement): void {
 }
 
 /**
- * 读数正文（不含前缀）；取不到或处于 pending/error 时统一显示占位符，不残留孤立单位。
- * ⚠ 前缀另成一节画在读数前面：拼进强调色的读数里，会和锚点名连成一串。
+ * 计算锚点读数文本及其有效状态。
+ * @param anchor 锚点配置
+ * @param entry 锚点实时值
  */
 function anchorReading(
   anchor: TwinAnchor,
@@ -99,6 +93,11 @@ function anchorReading(
     : { text, hasReading: true }
 }
 
+/**
+ * 将标签样式更新为等待或错误状态。
+ * @param entry 锚点条目
+ * @param state 不可用状态
+ */
 function applyUnavailableBadge(
   entry: AnchorEntry,
   state: 'pending' | 'error',
@@ -121,6 +120,11 @@ function applyUnavailableBadge(
   entry.badge.title = isError ? '读数获取失败' : '等待首帧'
 }
 
+/**
+ * 将标签样式更新为数据陈旧状态。
+ * @param entry 锚点条目
+ * @param alert 是否处于告警态
+ */
 function applyStaleBadge(entry: AnchorEntry, alert: boolean): void {
   delete entry.badge.dataset.slotState
   entry.badge.dataset.stale = 'on'
@@ -139,6 +143,11 @@ function applyStaleBadge(entry: AnchorEntry, alert: boolean): void {
   entry.badge.title = STALE_HINT
 }
 
+/**
+ * 将标签样式更新为正常最新状态。
+ * @param entry 锚点条目
+ * @param alert 是否处于告警态
+ */
 function applyFreshBadge(entry: AnchorEntry, alert: boolean): void {
   delete entry.badge.dataset.slotState
   delete entry.badge.dataset.stale
@@ -156,6 +165,12 @@ function applyFreshBadge(entry: AnchorEntry, alert: boolean): void {
   entry.badge.removeAttribute('title')
 }
 
+/**
+ * 根据实时值状态刷新锚点标签外观。
+ * @param entry 锚点条目
+ * @param value 锚点实时值
+ * @param hasReading 是否存在有效读数
+ */
 function applyBadgeState(
   entry: AnchorEntry,
   value: TwinAnchorValue | undefined,
@@ -179,6 +194,11 @@ function applyBadgeState(
   applyFreshBadge(entry, alert)
 }
 
+/**
+ * 将锚点标签配置为可点击的详情入口按钮。
+ * @param button 按钮元素
+ * @param open 打开详情回调
+ */
 function styleDetailButton(button: HTMLButtonElement, open: () => void): void {
   button.type = 'button'
   button.title = DETAIL_BUTTON_TITLE
@@ -200,7 +220,7 @@ function styleDetailButton(button: HTMLButtonElement, open: () => void): void {
   }
 }
 
-/** 锚点层。一个实例绑一份场景，换模型时 `build` 重建。 */
+/** 三维场景中的锚点层，负责创建、更新与销毁锚点及其标签。 */
 export class AnchorLayer {
   readonly group = new THREE.Group()
   private readonly host: HTMLElement | null
@@ -208,21 +228,25 @@ export class AnchorLayer {
   private geometry: THREE.SphereGeometry | null = null
   private radius = MIN_DOT_RADIUS
 
+  /**
+   * 初始化锚点层并绑定主题宿主元素。
+   * @param host 宿主容器元素
+   */
   constructor(host: HTMLElement | null) {
     this.host = host
     this.group.name = 'twin-anchors'
   }
 
   /**
-   * 重建全部锚点；`visible` 为假的锚点不建对象。
-   * @param anchors 归一化后的锚点
+   * 根据配置重建可见锚点及其详情入口。
+   * @param anchors 锚点配置列表
+   * @param details 部件详情打开回调映射
    */
   build(
     anchors: readonly TwinAnchor[],
     details?: ReadonlyMap<string, () => void>,
   ): void {
     this.clear()
-    // 只认作者直接置的显隐；随距离派生的那部分归取景层，不在这里算
     const shown = anchors.filter((anchor) => anchor.visibility.visible)
     if (shown.length === 0) return
     const geometry = new THREE.SphereGeometry(1, DOT_SEGMENTS_H, DOT_SEGMENTS_V)
@@ -244,8 +268,8 @@ export class AnchorLayer {
   }
 
   /**
-   * 刷新读数文本。
-   * @param values 缝合后的锚点实时值
+   * 刷新所有锚点的读数文本与状态外观。
+   * @param values 锚点实时值映射
    */
   setValues(values: TwinAnchorValues): void {
     for (const entry of this.entries) {
@@ -257,10 +281,8 @@ export class AnchorLayer {
   }
 
   /**
-   * 按这一帧的取景状态更新显隐与淡出。
-   * ⚠ CSS2D 的标签靠 `object.visible` 隐藏（CSS2DRenderer 会跟着把元素
-   * `display: none`），改元素的 class 是没用的。
-   * @param context 这一帧的相机与轨道中心
+   * 按当前取景距离更新锚点显隐与不透明度。
+   * @param context 当前帧相机与轨道中心上下文
    */
   applyDistance(context: DistanceContext): void {
     for (const entry of this.entries) {
@@ -276,7 +298,7 @@ export class AnchorLayer {
   }
 
   /**
-   * 小球尺寸跟模型体量走，否则大模型上它小成一个点、小模型上糊成一片。
+   * 按模型体量调整锚点尺寸。
    * @param modelDiagonal 模型包围盒对角线长度
    */
   setWorldScale(modelDiagonal: number): void {
@@ -289,10 +311,18 @@ export class AnchorLayer {
     this.applyRadius()
   }
 
+  /** 销毁锚点层并释放关联资源。 */
   dispose(): void {
     this.clear()
   }
 
+  /**
+   * 创建单个锚点对象及其标签。
+   * @param anchor 锚点配置
+   * @param geometry 共用球体几何
+   * @param color 锚点颜色
+   * @param openDetail 详情打开回调
+   */
   private createEntry(
     anchor: TwinAnchor,
     geometry: THREE.SphereGeometry,
@@ -308,8 +338,6 @@ export class AnchorLayer {
     const dot = new THREE.Mesh(geometry, material)
     dot.position.set(...anchor.position)
     dot.renderOrder = ANCHOR_RENDER_ORDER
-    // ⚠ 排版挂在里层：CSS2D 渲染器逐帧改根元素的 display 来显隐，根上的 flex 与 gap
-    //   会被冲掉，几段文字于是首尾相接连成一串
     const element = document.createElement('div')
     const inner = document.createElement(openDetail ? 'button' : 'div')
     element.append(inner)
@@ -335,6 +363,7 @@ export class AnchorLayer {
     return { anchor, dot, material, label, valueEl, badge: inner, hasDetail }
   }
 
+  /** 将当前球体半径与标签偏移应用到全部锚点。 */
   private applyRadius(): void {
     for (const entry of this.entries) {
       entry.dot.scale.setScalar(this.radius)
@@ -343,8 +372,7 @@ export class AnchorLayer {
     }
   }
 
-  // ⚠ CSS2D 的 DOM 元素挂在标签层容器里，光从场景图上摘下对象带不走它——
-  // 漏了这一步，卸载后标签还留在页面上飘着
+  /** 清理全部锚点对象、标签元素与材质几何。 */
   private clear(): void {
     for (const entry of this.entries) {
       entry.badge.onclick = null

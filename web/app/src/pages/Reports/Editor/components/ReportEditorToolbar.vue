@@ -62,6 +62,10 @@ const toolbarItems = computed<DtToolbarItem[]>(() => [
     : []),
 ])
 
+/**
+ * 响应溢出菜单选择并派发对应动作。
+ * @param item 选中的工具条操作项
+ */
 function onOverflowSelect(item: DtToolbarItem): void {
   if (item.id === 'trial') emit('trial')
 }

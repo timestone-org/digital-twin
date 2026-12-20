@@ -1,9 +1,4 @@
-"""整树替换的计划：给每个节点与绑定定下 id，并装成校验形态。
-
-⚠ id 一经创建永不改变，替换按 id 做三路比对（新增 / 更新 / 删除），不再
-「删光重插」——重生成会让实时推送的 `binding_id` 关联键每次保存断一次，
-Agent 上一步建的绑定下一步也就不可寻址了（ADR-0012 二）。
-"""
+"""构建整树替换计划，分配并保持节点与绑定标识及生成校验形态。"""
 
 import uuid
 from dataclasses import dataclass
@@ -78,7 +73,10 @@ class LayoutPlan:
         ]
 
     def binding_drafts(self, state: DashboardState) -> list[BindingDraft]:
-        """绑定的校验形态。"""
+        """生成计划内全部绑定的校验形态。
+
+        Args: state。
+        """
         previous = {binding.id: binding for binding in state.bindings}
         modules = {node.id: node.module_type for node in state.nodes}
         return [
@@ -107,7 +105,10 @@ class LayoutPlan:
 def binding_changed(
     planned: PlannedBinding, previous: DashboardBinding | None
 ) -> bool:
-    """旧计算规格须在相同节点、槽及来源保留。"""
+    """判断计划绑定相较原记录是否发生影响派生规格的变更。
+
+    Args: planned, previous。
+    """
     return (
         previous is None
         or previous.node_id != planned.node_id
@@ -120,7 +121,7 @@ def binding_changed(
 
 
 def build_plan(payload: ReplaceLayoutIn) -> LayoutPlan:
-    """给每个条目定 id：给了就用它，没给就发一个新的 UUIDv7。
+    """为计划中的每个节点与绑定确定标识。
 
     Args: payload。
     """
@@ -153,6 +154,10 @@ def _plan_bindings(
     seen: set[uuid.UUID],
     duplicates: list[FieldError],
 ) -> list[PlannedBinding]:
+    """为节点下的绑定列表规划标识并检查重复。
+
+    Args: entry, node_id, path, seen, duplicates。
+    """
     planned: list[PlannedBinding] = []
     for index, item in enumerate(entry.bindings):
         binding_path = f"{path}.bindings[{index}]"
@@ -174,6 +179,10 @@ def _plan_bindings(
 def _claim(
     seen: set[uuid.UUID], identity: uuid.UUID, field: str, label: str
 ) -> list[FieldError]:
+    """登记标识并在本次替换内重复时返回字段错误。
+
+    Args: seen, identity, field, label。
+    """
     if identity in seen:
         return [
             FieldError(
@@ -222,11 +231,9 @@ def binding_values(entry: BindingCreateIn) -> dict[str, Any]:
 
 
 def in_parent_first_order(nodes: list[PlannedNode]) -> list[PlannedNode]:
-    """按「父在子前」排一遍，新节点才插得进自引用外键。
+    """按父节点先于子节点的顺序排列计划节点。
 
-    ⚠ 计划已经过成环校验，故这里必然排得出来；排不出的残余按原序追加，
-    不静默丢节点。
-    Args: nodes.
+    Args: nodes。
     """
     by_id = {node.node_id: node for node in nodes}
     ordered: list[PlannedNode] = []

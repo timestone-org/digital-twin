@@ -1,10 +1,12 @@
-/** @fileoverview 规则模型公式说明保持业务公式与故障诊断边界。 */
+/** @fileoverview 验证规则计算模型的公式展示与诊断边界说明。 */
 import { describe, expect, it } from 'vitest'
 
 import { formulaText } from '@/pages/Modeling/Canvas/scripts/formula'
 import { formulasOf } from '@/pages/Modeling/Canvas/scripts/formulaCatalog'
 
+/** 验证规则计算算子的公式标题与符号表达。 */
 describe('规则计算公式', () => {
+  /** 验证各规则类型显示对应的业务标题与公式符号且默认折叠。 */
   it.each([
     ['hvac_compliance', '达标范围逐项判断', 'pass'],
     ['efficiency_fluctuation', '相对基准的能效波动', 'reference'],
@@ -24,6 +26,7 @@ describe('规则计算公式', () => {
     expect(formulaText(spec?.symbolic ?? [])).toContain(symbol)
     expect(spec?.isOpen).toBe(false)
   })
+  /** 验证供应诊断说明限定为规则越界范围。 */
   it('供应诊断只报告规则越界', () => {
     const spec = formulasOf('energy_rules', {
       blocks: [],
@@ -32,6 +35,7 @@ describe('规则计算公式', () => {
     })[0]
     expect(spec?.notes.join('')).toContain('不推断未观测的故障根因')
   })
+  /** 验证缺少配置时仍保留公式骨架与缺参提示。 */
   it('配置缺席仍保留公式与下一步说明', () => {
     const spec = formulasOf('energy_rules', {
       blocks: [],

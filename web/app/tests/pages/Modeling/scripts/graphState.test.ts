@@ -1,12 +1,10 @@
-/**
- * @fileoverview 图状态：每个改动一步撤销、载图不进撤销栈、删节点连带删边、
- * 拖动只在结束时提交一次。
- */
+/** @fileoverview 验证画布图状态的载入、编辑、撤销重做与保存标记行为。 */
 import type { ModelingGraph } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
 
 import { useModelingGraph } from '@/pages/Modeling/Canvas/scripts/useModelingGraph'
 
+/** 构造包含两个节点与一条连线的初始图夹具。 */
 function loaded(): ModelingGraph {
   return {
     format_version: '1',
@@ -38,7 +36,9 @@ function loaded(): ModelingGraph {
   }
 }
 
+/** 验证画布图状态的编辑与历史栈行为。 */
 describe('画布上的图状态', () => {
+  /** 验证撤销至已发送快照后标记保存会清除脏状态，重做后恢复脏状态。 */
   it('保存响应期间撤销到已发送快照即干净，重做后仍脏', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -52,6 +52,7 @@ describe('画布上的图状态', () => {
     expect(graph.isDirty.value).toBe(true)
   })
 
+  /** 验证载入图数据不标记脏状态且不进入撤销栈。 */
   it('载图不算一次改动，也不进撤销栈', () => {
     const graph = useModelingGraph()
 
@@ -62,6 +63,7 @@ describe('画布上的图状态', () => {
     expect(graph.nodeIds.value).toEqual(['a', 'b'])
   })
 
+  /** 验证修改画布图状态不会影响外部传入的源对象。 */
   it('载进来的那份图不与外面共享，改画布改不到调用方手上那份', () => {
     const source = loaded()
     const graph = useModelingGraph()
@@ -72,6 +74,7 @@ describe('画布上的图状态', () => {
     expect(source.nodes[0]?.position).toEqual({ left: 0, top: 0 })
   })
 
+  /** 验证新增节点保留传入的默认配置参数。 */
   it('新节点带着算子 schema 的默认参数落下来', () => {
     const graph = useModelingGraph()
 
@@ -80,6 +83,7 @@ describe('画布上的图状态', () => {
     expect(graph.graph.value.nodes[0]?.config).toEqual({ row_limit: 100 })
   })
 
+  /** 验证删除节点时同步移除其关联连线。 */
   it('删节点连同挂在它身上的边一起删', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -90,6 +94,7 @@ describe('画布上的图状态', () => {
     expect(graph.edgeIds.value).toEqual([])
   })
 
+  /** 验证撤销操作可恢复被删除的节点与连线。 */
   it('每个改动都能退回上一步', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -101,6 +106,7 @@ describe('画布上的图状态', () => {
     expect(graph.edgeIds.value).toEqual(['a:out->b:in'])
   })
 
+  /** 验证撤销栈为空时执行撤销保持图状态不变。 */
   it('撤销栈空着的时候按撤销不出事', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -110,6 +116,7 @@ describe('画布上的图状态', () => {
     expect(graph.nodeIds.value).toEqual(['a', 'b'])
   })
 
+  /** 验证调用保存标记后清除未保存改动状态。 */
   it('存盘之后「有未保存改动」清掉', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -121,6 +128,7 @@ describe('画布上的图状态', () => {
     expect(graph.isDirty.value).toBe(false)
   })
 
+  /** 验证更新节点配置仅影响目标节点。 */
   it('改参数只动那一个节点', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -131,6 +139,7 @@ describe('画布上的图状态', () => {
     expect(graph.graph.value.nodes[0]?.config).toEqual({})
   })
 
+  /** 验证批量移动节点作为单步记录入撤销栈。 */
   it('挪一批节点是一步撤销，不是每个节点一步', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -147,6 +156,7 @@ describe('画布上的图状态', () => {
     expect(graph.graph.value.nodes[1]?.position).toEqual({ left: 100, top: 0 })
   })
 
+  /** 验证批量删除选中节点与连线作为单步记录入撤销栈。 */
   it('删一整份选中是**一步**撤销，不是节点一步、边一步', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -158,6 +168,7 @@ describe('画布上的图状态', () => {
     expect(graph.edgeIds.value).toEqual(['a:out->b:in'])
   })
 
+  /** 验证空选区执行删除不产生撤销记录也不标记脏状态。 */
   it('什么都没选中时不入撤销栈，免得攒一堆按不出效果的空步', () => {
     const graph = useModelingGraph()
     graph.reset(loaded())
@@ -168,6 +179,7 @@ describe('画布上的图状态', () => {
     expect(graph.isDirty.value).toBe(false)
   })
 
+  /** 验证新增节点原样保留指定坐标位置。 */
   it('落点原样落下，不在这里悄悄改', () => {
     const graph = useModelingGraph()
 
@@ -176,6 +188,7 @@ describe('画布上的图状态', () => {
     expect(graph.graph.value.nodes[0]?.position).toEqual({ left: 40, top: 40 })
   })
 
+  /** 验证新增节点返回其生成的节点标识。 */
   it('落一个节点回它的 id，好把它选中', () => {
     const graph = useModelingGraph()
 
@@ -184,6 +197,7 @@ describe('画布上的图状态', () => {
     expect(graph.graph.value.nodes[0]?.id).toBe(id)
   })
 
+  /** 验证撤销后的改动可通过重做恢复。 */
   it('撤销之后能重做回来', () => {
     const graph = useModelingGraph()
     graph.addNode('src', { left: 0, top: 0 })
@@ -195,7 +209,7 @@ describe('画布上的图状态', () => {
     expect(graph.graph.value.nodes).toHaveLength(1)
   })
 
-  // ⚠ 不清空的话，改一笔之后按重做会跳回另一条已经被覆盖的分支上
+  /** 验证产生新改动时清空现有重做栈。 */
   it('重做栈在新改动落下时清空', () => {
     const graph = useModelingGraph()
     graph.addNode('src', { left: 0, top: 0 })
@@ -206,6 +220,7 @@ describe('画布上的图状态', () => {
     expect(graph.canRedo.value).toBe(false)
   })
 
+  /** 验证修改节点别名仅更新目标节点。 */
   it('改显示名只动那一个节点', () => {
     const graph = useModelingGraph()
     const id = graph.addNode('src', { left: 0, top: 0 })

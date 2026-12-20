@@ -1,7 +1,6 @@
-"""守命令总线的信封：键名、动作字面量、应答形状与 traceparent。
+"""验证命令总线的键名、动作集合、应答形状与链路追踪信封契约。
 
-⚠ 队列/总线不会自动传播链路：信封里漏了 `traceparent`，链路就在这一跳齐断
-（observability §4.2）。
+链路传播规范见 observability §4.2。
 """
 
 import asyncio
@@ -40,47 +39,63 @@ from collectwire.opcua import (
 )
 from lib.logging import current_traceparent
 
-SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")
-NOW_MS = 1_767_323_045_000
-# W3C traceparent：`00-<32 位>-<16 位>-01`
-TRACEPARENT_PARTS = 4
+SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")  # 示例数据源 ID
+NOW_MS = 1_767_323_045_000  # 固定基准毫秒时间戳
+TRACEPARENT_PARTS = 4  # W3C traceparent 分段数
 
 
 class CapturingTransport:
-    """把应答原样记下来的假总线。"""
+    """提供记录命令请求与应答的假总线传输件。"""
 
     def __init__(self, requests: list[dict[str, Any]]) -> None:
+        """初始化假总线传输件。
+
+        Args: requests。
+        """
         self.requests = requests
         self.replies: list[dict[str, Any]] = []
         self.blocked_s: list[float] = []
         self.ttls_s: list[int] = []
 
     async def take(self, *, block_s: float) -> dict[str, Any] | None:
+        """记录阻塞时长并弹出下一条命令请求。
+
+        Args: block_s。
+        """
         self.blocked_s.append(block_s)
         return self.requests.pop(0) if self.requests else None
 
     async def reply(self, request_id: str, payload: Any, *, ttl_s: int) -> None:
+        """记录命令应答载荷与过期时间。
+
+        Args: request_id, payload, ttl_s。
+        """
         self.ttls_s.append(ttl_s)
-        # 真实现会在这里补上 traceparent，契约由 test_reply_carries_trace 守
         self.replies.append({"request_id": request_id, **dict(payload)})
 
     async def close(self) -> None:
-        return None
+        """关闭假总线传输件。"""
+        return None  # noqa: RET501
 
 
 class OfflineLocator:
-    """永远说「这个数据源没有会话」的定位器。"""
+    """提供始终返回无活跃会话的定位器假件。"""
 
     def __init__(self) -> None:
+        """初始化离线定位器假件。"""
         self.asked: list[UUID] = []
-        # 是 leader 却没有会话：答「离线」才是如实的
         self.is_leader = True
 
     def session_of(self, source_id: UUID) -> None:
+        """记录查询请求并返回空会话。
+
+        Args: source_id。
+        """
         self.asked.append(source_id)
 
 
 def test_bus_keys_are_namespaced_by_the_owning_context() -> None:
+    """验证命令请求与应答键名使用所属上下文前缀。"""
     assert (REQUEST_KEY, REPLY_PREFIX) == (
         "collect:cmd:req",
         "collect:cmd:reply",
@@ -88,11 +103,12 @@ def test_bus_keys_are_namespaced_by_the_owning_context() -> None:
 
 
 def test_reply_key_is_per_request() -> None:
+    """验证应答键按请求 ID 唯一生成。"""
     assert reply_key("req-9") == "collect:cmd:reply:req-9"
 
 
 def test_the_implemented_actions_are_a_subset_of_the_wire() -> None:
-    """⚠ 线上存在但本服务没实现的动作要回 `unknown_action`，不能假装支持。"""
+    """验证已实现命令动作是线上协议动作的子集且集合准确。"""
     assert set(SUPPORTED_ACTIONS) < set(ACTIONS)
     assert SUPPORTED_ACTIONS == (
         "browse",
@@ -106,12 +122,13 @@ def test_the_implemented_actions_are_a_subset_of_the_wire() -> None:
 
 
 def test_validate_is_on_the_wire_but_not_implemented_here_yet() -> None:
-    """一期没实现它，发起方据此把结论记成「未校验」而不是「通过」。"""
+    """验证校验动作已声明在线上协议中但本服务暂未实现。"""
     assert ACTION_VALIDATE in ACTIONS
     assert ACTION_VALIDATE not in SUPPORTED_ACTIONS
 
 
 def test_request_needs_an_absolute_deadline() -> None:
+    """验证命令请求解析后保留绝对截止时间戳。"""
     request = CommandRequest.model_validate(
         {
             "request_id": "req-1",
@@ -124,6 +141,7 @@ def test_request_needs_an_absolute_deadline() -> None:
 
 
 def test_unknown_fields_from_platform_do_not_break_parsing() -> None:
+    """验证命令请求解析忽略未知扩展字段。"""
     request = CommandRequest.model_validate(
         {
             "request_id": "req-1",
@@ -137,6 +155,7 @@ def test_unknown_fields_from_platform_do_not_break_parsing() -> None:
 
 
 async def test_failure_reply_carries_status_and_a_stable_reason() -> None:
+    """验证失败应答携带错误状态与稳定的离线原因码。"""
     transport = CapturingTransport(
         [
             {
@@ -159,22 +178,29 @@ async def test_failure_reply_carries_status_and_a_stable_reason() -> None:
 
 
 def test_success_and_failure_use_two_stable_status_words() -> None:
+    """验证命令应答成功与失败使用稳定状态字面量。"""
     assert (STATUS_OK, STATUS_ERROR) == ("ok", "error")
 
 
 def test_traceparent_is_well_formed_even_without_a_request_context() -> None:
+    """验证无请求上下文时生成的 traceparent 仍符合 W3C 格式。"""
     parts = current_traceparent().split("-")
     assert len(parts) == TRACEPARENT_PARTS
     assert (parts[0], parts[3]) == ("00", "01")
 
 
 def test_the_envelope_key_for_the_trace_is_the_w3c_name() -> None:
+    """验证信封链路追踪键名为标准 W3C 名称。"""
     assert TRACEPARENT_KEY == "traceparent"
 
 
 async def test_discovery_command_does_not_require_a_saved_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证证书发现命令无需已保存数据源即可执行。
+
+    Args: monkeypatch。
+    """
     endpoint = "opc.tcp://aveva:48031/"
     certificate = CertificateDiscoveryOut(
         sha256="a" * 64, certificate_der="dGVzdA==", application_uri="urn:test"
@@ -183,6 +209,10 @@ async def test_discovery_command_does_not_require_a_saved_source(
     async def discover(
         request: CertificateDiscoveryIn,
     ) -> CertificateDiscoveryOut:
+        """校验目标端点并返回预置证书发现结果。
+
+        Args: request。
+        """
         assert request.endpoint == endpoint
         return certificate
 
@@ -216,6 +246,10 @@ async def test_discovery_command_does_not_require_a_saved_source(
 async def test_viewing_a_missing_identity_never_creates_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证读取不存在的客户端证书时不会自动创建文件。
+
+    Args: tmp_path, monkeypatch。
+    """
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     transport = CapturingTransport(
@@ -242,6 +276,10 @@ async def test_viewing_a_missing_identity_never_creates_one(
 
 
 async def _certificate_reply(directory: Path) -> dict[str, Any]:
+    """执行客户端证书读取命令并返回首条应答。
+
+    Args: directory。
+    """
     transport = CapturingTransport(
         [
             {
@@ -267,6 +305,10 @@ async def _certificate_reply(directory: Path) -> dict[str, Any]:
 async def test_export_only_returns_the_selected_public_certificate(
     tmp_path: Path,
 ) -> None:
+    """验证证书读取仅返回当前选中的公开证书内容。
+
+    Args: tmp_path。
+    """
     create = ClientCertificateIssue(
         actor_id=SOURCE_ID, expected_sha256=None, confirmed=False
     )
@@ -294,6 +336,10 @@ async def test_export_only_returns_the_selected_public_certificate(
 async def test_export_rejects_unparseable_or_oversized_data(
     tmp_path: Path, data: bytes
 ) -> None:
+    """验证证书导出拒绝无法解析或超长的数据且不泄露路径。
+
+    Args: tmp_path, data。
+    """
     (tmp_path / "client.der").write_bytes(data)
     result = await _certificate_reply(tmp_path)
     assert result["status"] == STATUS_ERROR
@@ -311,6 +357,10 @@ async def test_export_rejects_unparseable_or_oversized_data(
 def test_client_certificate_is_not_addressed_by_source_or_endpoint(
     fields: dict[str, object],
 ) -> None:
+    """验证客户端证书命令不接受数据源或端点参数。
+
+    Args: fields。
+    """
     with pytest.raises(ValueError, match="不接受数据源或端点"):
         CommandRequest.model_validate(
             {
@@ -325,6 +375,10 @@ def test_client_certificate_is_not_addressed_by_source_or_endpoint(
 async def test_only_explicit_issuance_publishes_the_client_certificate(
     tmp_path: Path,
 ) -> None:
+    """验证仅显式签发命令会发布并更新客户端证书。
+
+    Args: tmp_path。
+    """
     command = {
         "request_id": "create-1",
         "action": "issue_client_certificate",

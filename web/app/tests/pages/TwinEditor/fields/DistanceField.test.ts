@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：距离字段的「获取当前距离」按**当前参考系**取数并整份写回，
- * 量不出时说清是哪一档量不出，绝不悄悄填一个数。
- *
- * ⚠ 填错参考系的后果是静默的：同一个位置在三种参考系下是三个数，
- * 拿轨道距离去填部件中心那一档，阈值看起来配好了却在别的位置生效。
- */
+/** @fileoverview 验证距离字段按当前参考系读取距离、统一小数口径并在无结果时拒绝写回。 */
 import type { TwinDistanceRule } from '@dt/twin-config'
 import { DtButton, DtSelect, useToast } from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -17,13 +11,13 @@ import {
   type TwinMeasureDistance,
 } from '@/pages/TwinEditor/scripts/twinMeasure'
 
-const LABEL = '远于此距离隐藏'
-const RULE: TwinDistanceRule = { ref: 'orbit', value: 10 }
+const LABEL = '远于此距离隐藏' // 测试字段标签
+const RULE: TwinDistanceRule = { ref: 'orbit', value: 10 } // 默认测试距离规则
 
 /**
- * 挂一个带测距替身的宿主：字段自己拿不到视口，只认 provide 进来的那一个。
- * @param measure 测距替身
- * @param modelValue 初始阈值；null = 整条没配
+ * 挂载注入测距回调的距离字段测试宿主。
+ * @param measure 测距回调替身
+ * @param modelValue 初始距离阈值规则
  */
 function mountField(
   measure: TwinMeasureDistance,
@@ -31,6 +25,7 @@ function mountField(
 ) {
   const writes: (TwinDistanceRule | null)[] = []
   const host = defineComponent({
+    /** 注入测距能力并渲染距离字段组件。 */
     setup() {
       provideTwinMeasure(measure)
       return () =>
@@ -45,7 +40,10 @@ function mountField(
   return { wrapper: mount(host), writes }
 }
 
-/** 尺子键；它是这一行里唯一的按钮。 */
+/**
+ * 获取候选按钮列表中的测距按钮。
+ * @param found 查找到的按钮组件列表
+ */
 function ruler(
   found: readonly { trigger: (event: string) => Promise<void> }[],
 ) {
@@ -58,7 +56,9 @@ beforeEach(() => {
   useToast().clear()
 })
 
+/** 验证距离字段的测距获取、参考系说明与空值防护契约。 */
 describe('获取当前距离', () => {
+  /** 验证参考系说明支持点击打开并展示三种参考系定义。 */
   it('每项阈值的参考系有可聚焦的字段说明', async () => {
     const { wrapper } = mountField(() => 12)
     const name = `${LABEL}参考系说明`
@@ -73,6 +73,7 @@ describe('获取当前距离', () => {
     wrapper.unmount()
   })
 
+  /** 验证测距结果写入阈值且保留原有参考系。 */
   it('把量出来的数填进阈值，参考系原样留着', async () => {
     const { wrapper, writes } = mountField(() => 42.5)
 
@@ -81,6 +82,7 @@ describe('获取当前距离', () => {
     expect(writes).toEqual([{ ref: 'orbit', value: 42.5 }])
   })
 
+  /** 验证测距请求携带当前配置的参考系。 */
   it('量的是当前那个参考系，不是恒定的某一档', async () => {
     const measure = vi.fn<TwinMeasureDistance>(() => 7)
     const { wrapper } = mountField(measure, { ref: 'part-center', value: 3 })
@@ -90,7 +92,7 @@ describe('获取当前距离', () => {
     expect(measure).toHaveBeenCalledWith('part-center')
   })
 
-  // 读出来 12.35 却填进去 12.345678 的话，界面与配置里不是一个数
+  /** 验证测距结果按统一小数位舍入后写回阈值。 */
   it('小数位与读数同一套口径，不把一串长小数塞进表单', async () => {
     const { wrapper, writes } = mountField(() => 12.345678)
 
@@ -99,6 +101,7 @@ describe('获取当前距离', () => {
     expect(writes).toEqual([{ ref: 'orbit', value: 12.35 }])
   })
 
+  /** 验证测距为空时不写回阈值并给出具体原因提示。 */
   it('量不出时一个字都不写回，并说清是哪一档量不出', async () => {
     const { wrapper, writes } = mountField(() => null, {
       ref: 'part-center',
@@ -112,7 +115,7 @@ describe('获取当前距离', () => {
     expect(messages.join(' ')).toContain('当前对象不是部件')
   })
 
-  // 没人 provide 测距时（挂载测试、将来别的宿主）按钮照样在，只是量不出
+  /** 验证未提供测距能力时点击按钮不写回且不报错。 */
   it('没有测距来源时按钮不写回，也不炸', async () => {
     const wrapper = mount(DistanceField, {
       props: { modelValue: RULE, label: LABEL },
@@ -123,6 +126,7 @@ describe('获取当前距离', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证规则为空时不渲染测距按钮与参考系选择框。 */
   it('整条没配时不摆尺子——没有阈值可填', () => {
     const { wrapper } = mountField(() => 42.5, null)
 

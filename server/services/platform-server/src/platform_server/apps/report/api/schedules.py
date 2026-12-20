@@ -32,6 +32,7 @@ ScheduleDep = Annotated[WriteGate, Depends(schedule_gate)]
 async def list_schedules(
     session: SessionDep, page: PageDep, _viewer: ViewDep
 ) -> ApiResponse[Page[ScheduleOut]]:
+    """分页查询报告定时规则。Args: session, page, _viewer。"""
     return ok(await schedule_service.list_schedules(session, page))
 
 
@@ -42,6 +43,7 @@ async def create_schedule(
     gate: ScheduleDep,
     response: Response,
 ) -> ApiResponse[ScheduleOut]:
+    """新建报告定时规则。Args: payload, session, gate, response。"""
     result = await gate.run_once(
         endpoint="report-schedules:create",
         model=ScheduleOut,
@@ -60,6 +62,7 @@ async def update_schedule(
     session: SessionDep,
     gate: ScheduleDep,
 ) -> ApiResponse[ScheduleOut]:
+    """更新报告定时规则。Args: schedule_id, payload, session, gate。"""
     return ok(
         await schedule_service.update_schedule(
             session, schedule_id, payload, str(gate.caller.user_id)
@@ -71,6 +74,7 @@ async def update_schedule(
 async def delete_schedule(
     schedule_id: uuid.UUID, session: SessionDep, gate: ScheduleDep
 ) -> Response:
+    """删除报告定时规则。Args: schedule_id, session, gate。"""
     await schedule_service.delete_schedule(
         session, schedule_id, str(gate.caller.user_id)
     )

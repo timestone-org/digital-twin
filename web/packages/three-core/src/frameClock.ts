@@ -1,28 +1,22 @@
-/**
- * @fileoverview 渲染循环的帧时钟：把 rAF 给的时刻换成「这一帧多长」。
- *
- * ⚠ 时长必须夹上限：标签页切走再回来时 rAF 的间隔能有几十秒，不夹的话动画会
- * 按那个时长一次推进完——用户看到的是切回来那一刻画面突然跳一大段。
- */
+/** @fileoverview 渲染循环帧时钟，负责计算并限制相邻帧的时间间隔。 */
 
-/** 一帧最多按这么长推进，秒。 */
-export const MAX_FRAME_S = 0.1
+export const MAX_FRAME_S = 0.1 // 单帧允许的最大时间步长（秒）
 
+/** 帧时钟接口。 */
 export interface FrameClock {
-  /** 收下 rAF 的时刻，回这一帧的时长（秒）。第一帧恒为 0。 */
+  /** 输入当前帧时间戳并返回受限的帧间隔秒数。 */
   tick: (nowMs: number) => number
-  /** 重新计时；重新挂载渲染循环时调，免得把停摆那段算成一帧。 */
+  /** 重置内部计时基准。 */
   reset: () => void
 }
 
-/** 造一个帧时钟。 */
+/** 创建帧时钟实例。 */
 export function createFrameClock(): FrameClock {
   let previousMs = 0
   return {
     tick: (nowMs) => {
       const previous = previousMs
       previousMs = nowMs
-      // 第一帧没有上一帧可比；时刻倒流（有的浏览器换时基会）同样按 0 算
       if (previous === 0 || nowMs <= previous) return 0
       return Math.min((nowMs - previous) / 1000, MAX_FRAME_S)
     },

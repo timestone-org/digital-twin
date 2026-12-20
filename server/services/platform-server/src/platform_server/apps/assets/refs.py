@@ -1,17 +1,12 @@
-"""素材引用 `asset:<uuid>` 的构造与解析。
-
-⚠ 这是素材在业务配置里**唯一合法的落库形态**。存 URL 的话，部署地址一换、
-构建产物一换 hash，存量配置里那条链接就 404 了，而没有任何一处会报错——
-表现只是「这张大屏的模型不见了」。
-"""
+"""提供素材引用串的构造与解析能力。"""
 
 import uuid
 
-ASSET_REF_PREFIX = "asset:"
+ASSET_REF_PREFIX = "asset:"  # 素材引用前缀
 
 
 def asset_ref(asset_id: uuid.UUID) -> str:
-    """素材 id → 引用串。
+    """根据素材标识构造引用串。
 
     Args: asset_id。
     """
@@ -19,7 +14,7 @@ def asset_ref(asset_id: uuid.UUID) -> str:
 
 
 def parse_asset_ref(ref: str) -> uuid.UUID | None:
-    """引用串 → 素材 id；形状不对给 None。
+    """从引用串解析素材标识，格式无效时返回空。
 
     Args: ref。
     """

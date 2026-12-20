@@ -1,7 +1,5 @@
 /**
- * @fileoverview 页内全宽节点样式工作台（`Twin2dStyleStudio` + `StyleStudioLeftRail` +
- * `StyleStudioInspector`）的 L2 集成测试：验证顶栏操作、左侧四标签、右侧上下文检查器、
- * 轮廓/引脚预设、工作台键盘快捷键及空态兜底。
+ * @fileoverview 页内全宽节点样式工作台集成测试，覆盖顶栏操作、左侧标签、上下文检查器、录制模式与快捷键。
  */
 import { TWIN_2D_BUILTIN_NODE_STYLES, normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dNodeStyle } from '@dt/twin2d'
@@ -18,6 +16,7 @@ import VariantFields from '@/pages/Twin2dEditor/components/inspector/VariantFiel
 import StyleStudioCanvas from '@/pages/Twin2dEditor/components/StyleStudioCanvas.vue'
 import Twin2dStyleStudio from '@/pages/Twin2dEditor/components/Twin2dStyleStudio.vue'
 
+/** 构造包含内置覆盖、自建样式与引用节点的测试配置。 */
 function makeConfig(): Twin2dConfig {
   const builtin = TWIN_2D_BUILTIN_NODE_STYLES[0]
   if (builtin === undefined) throw new Error('预置库为空')
@@ -55,6 +54,12 @@ function makeConfig(): Twin2dConfig {
   })
 }
 
+/**
+ * 挂载节点样式工作台组件。
+ * @param styleId 当前编辑的节点样式 ID
+ * @param selectedPrim 当前选中的图元 ID
+ * @param config 测试用 2D 孪生配置
+ */
 function mountStudio(
   styleId = 'custom-1',
   selectedPrim = '',
@@ -69,6 +74,10 @@ function mountStudio(
   })
 }
 
+/**
+ * 获取工作台最近一次抛出的 change 配置。
+ * @param wrapper 已挂载的组件包装器
+ */
 function lastChange(wrapper: ReturnType<typeof mountStudio>): Twin2dConfig {
   const events = wrapper.emitted('change')
   const last = events?.at(-1)?.[0] as Twin2dConfig | undefined
@@ -76,6 +85,10 @@ function lastChange(wrapper: ReturnType<typeof mountStudio>): Twin2dConfig {
   return last
 }
 
+/**
+ * 获取工作台最近一次抛出的 merge 配置。
+ * @param wrapper 已挂载的组件包装器
+ */
 function lastMerge(wrapper: ReturnType<typeof mountStudio>): Twin2dConfig {
   const events = wrapper.emitted('merge')
   const last = events?.at(-1)?.[0] as Twin2dConfig | undefined
@@ -83,13 +96,20 @@ function lastMerge(wrapper: ReturnType<typeof mountStudio>): Twin2dConfig {
   return last
 }
 
+/**
+ * 从配置中按 ID 查找目标节点样式。
+ * @param config 2D 孪生配置
+ * @param id 目标节点样式 ID
+ */
 function styleOf(config: Twin2dConfig, id = 'custom-1'): Twin2dNodeStyle {
   const found = config.styles.find((s) => s.id === id)
   if (found === undefined) throw new Error(`找不到样式 ${id}`)
   return found
 }
 
+/** 验证页内全宽节点样式工作台的各类交互与编辑闭环。 */
 describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
+  /** 验证样式不存在时展示空态并支持返回退出。 */
   it('样式不存在时显示空态，点返回按钮可退出工作台', async () => {
     const wrapper = mountStudio('missing-id')
 
@@ -98,6 +118,7 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
+  /** 验证顶栏展示覆盖来源并支持恢复内置及视图切换。 */
   it('顶栏展示来源、引用计数，支持覆盖内置的恢复键与画布视图切换键', async () => {
     const builtinId = TWIN_2D_BUILTIN_NODE_STYLES[0]?.id ?? ''
     const wrapper = mountStudio(builtinId)
@@ -121,6 +142,7 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     ).toContain('t2sc-root--checker')
   })
 
+  /** 验证右侧全局检查器支持切换连接轮廓预设。 */
   it('右侧默认展示样式全局检查器，可切换四档连接轮廓与编辑基础信息', async () => {
     const wrapper = mountStudio()
 
@@ -137,13 +159,13 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     })
   })
 
+  /** 验证左侧四标签页切换及引脚、槽位、变体的增删选操作。 */
   it('左侧四标签（图层 / 引脚 / 槽位 / 变体）驱动右侧上下文检查器并支持快捷操作', async () => {
     const wrapper = mountStudio()
     const tabBtns = wrapper
       .get('[data-test="studio-left-tabs"]')
       .findAll('button')
 
-    // 切到引脚页
     await tabBtns.find((b) => b.text().includes('引脚'))?.trigger('click')
     await wrapper.get('[data-test="studio-port-pick-p1"]').trigger('click')
     expect(wrapper.find('[data-test="studio-insp-port"]').exists()).toBe(true)
@@ -157,7 +179,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await wrapper.get('[data-test="studio-port-remove-p1"]').trigger('click')
     expect(styleOf(lastChange(wrapper)).ports).toHaveLength(0)
 
-    // 切到槽位页
     await tabBtns.find((b) => b.text().includes('槽位'))?.trigger('click')
     await wrapper.get('[data-test="studio-slot-pick-flow"]').trigger('click')
     expect(wrapper.find('[data-test="studio-insp-slot"]').exists()).toBe(true)
@@ -168,7 +189,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await wrapper.get('[data-test="studio-slot-remove-flow"]').trigger('click')
     expect(styleOf(lastChange(wrapper)).slots).toHaveLength(0)
 
-    // 切到变体页
     await tabBtns.find((b) => b.text().includes('变体'))?.trigger('click')
     await wrapper.get('[data-test="studio-variant-pick-v1"]').trigger('click')
     expect(wrapper.find('[data-test="studio-insp-variant"]').exists()).toBe(
@@ -181,11 +201,11 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await wrapper.get('[data-test="studio-variant-remove-v1"]').trigger('click')
     expect(styleOf(lastChange(wrapper)).variants).toHaveLength(0)
 
-    // 返回整体样式检查器
     await wrapper.get('[data-test="studio-insp-back-root"]').trigger('click')
     expect(wrapper.find('[data-test="studio-insp-root"]').exists()).toBe(true)
   })
 
+  /** 验证选中图元时方向键微调与删除快捷键作用于当前图元。 */
   it('选中图元后右侧切到图元检查器，且方向键微调与 Delete 删除只作用于工作台选中目标', async () => {
     const wrapper = mountStudio('custom-1', 'card')
 
@@ -216,6 +236,7 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual([''])
   })
 
+  /** 验证焦点在样式根时方向键与删除键不修改任何图元。 */
   it('未选中图元（焦点在样式根）时按方向键与 Delete 不修改任何图元', async () => {
     const wrapper = mountStudio('custom-1', '')
 
@@ -238,6 +259,7 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     expect(wrapper.emitted('change')).toBeUndefined()
   })
 
+  /** 验证右侧检查器对样式根、图元、引脚、槽位与变体的完整编辑和删除流程。 */
   it('右侧检查器支持编辑样式基础字段、圆角轮廓、图元/引脚/槽位/变体及删除动作', async () => {
     const config = makeConfig()
     const custom = styleOf(config)
@@ -257,7 +279,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     })
     const wrapper = mountStudio('custom-1', '', configWithTwoVariants)
 
-    // 样式根属性：名称、分类、宽高、圆角、状态、强调色
     await wrapper
       .get('input[data-test="studio-style-name"]')
       .setValue('新仪表名')
@@ -266,6 +287,10 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
       .get('input[data-test="studio-style-category"]')
       .setValue('sensor')
     expect(styleOf(lastMerge(wrapper)).category).toBe('sensor')
+    /**
+     * 按 data-test 定位数字输入组件。
+     * @param test 目标输入框标识
+     */
     const numByTest = (test: string) =>
       wrapper
         .findAllComponents(DtNumberInput)
@@ -293,7 +318,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await nextTick()
     expect(styleOf(lastMerge(wrapper)).accent).toBe('#ff6600')
 
-    // 底部快捷添加图元 + 图元属性复制/删除按钮
     await wrapper.get('[data-test="studio-dock-add-txt"]').trigger('click')
     expect(styleOf(lastChange(wrapper)).prims).toHaveLength(2)
 
@@ -310,7 +334,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await wrapper.get('[data-test="studio-insp-remove-prim"]').trigger('click')
     expect(styleOf(lastChange(wrapper)).prims).toHaveLength(0)
 
-    // 左栏引脚页：点「画布点选」进入 add-port 模式，按 Escape 退出回 select；单引脚编辑与删除
     const tabBtns = wrapper
       .get('[data-test="studio-left-tabs"]')
       .findAll('button')
@@ -339,7 +362,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await nextTick()
     expect(styleOf(lastChange(wrapper)).ports).toHaveLength(0)
 
-    // 左栏槽位页：编辑单个槽位并删除
     await tabBtns.find((b) => b.text().includes('槽位'))?.trigger('click')
     await wrapper.get('[data-test="studio-slot-pick-flow"]').trigger('click')
     wrapper
@@ -353,7 +375,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await nextTick()
     expect(styleOf(lastChange(wrapper)).slots).toHaveLength(0)
 
-    // 左栏变体页：调整顺序、编辑变体并通过右栏头删除
     await tabBtns.find((b) => b.text().includes('变体'))?.trigger('click')
     await wrapper.get('[data-test="studio-variant-down-v1"]').trigger('click')
     expect(styleOf(lastChange(wrapper)).variants.map((v) => v.id)).toEqual([
@@ -381,8 +402,14 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     expect(styleOf(lastChange(wrapper)).variants).toHaveLength(1)
   })
 
+  /** 验证工作台组合快捷键、网格开关与切换样式后的检查器复位。 */
   it('支持工作台快捷键（撤销/重做/保存/复制/剪切/粘贴/再制）、网格开关与切换样式复位', async () => {
     const wrapper = mountStudio('custom-1', 'card')
+    /**
+     * 派发带 Ctrl 修饰键的全局键盘事件。
+     * @param key 按键字符
+     * @param shiftKey 是否同时按下 Shift 键
+     */
     const mod = (key: string, shiftKey = false) =>
       window.dispatchEvent(
         new KeyboardEvent('keydown', {
@@ -421,6 +448,7 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     expect(wrapper.find('[data-test="studio-insp-root"]').exists()).toBe(true)
   })
 
+  /** 验证空样式下左栏各标签页均展示空态文案。 */
   it('空引脚、空槽位与空变体时左栏各页展示空态，点整样式卡回到根检视', async () => {
     const emptyConfig = normalizeTwin2dConfig({
       styles: [{ id: 'bare', name: '空白样式' }],
@@ -445,11 +473,11 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     )
   })
 
+  /** 验证状态变体录制模式仅写入差异补丁并支持重置与快捷新建。 */
   it('状态变体所见即所得录制模式：仅写入最小差异补丁、不修改基准图元，并支持重置与快捷新建', async () => {
     const initial = makeConfig()
     const wrapper = mountStudio('custom-1', '', initial)
 
-    // 点击顶栏变体胶囊进入录制模式
     await wrapper.get('[data-test="studio-variant-pill-v1"]').trigger('click')
     expect(wrapper.find('[data-test="studio-recording-banner"]').exists()).toBe(
       true,
@@ -458,7 +486,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
       true,
     )
 
-    // 选中图元后通过右侧 PrimFields 修改，只写入 v1.patch.card，基准 prims[0] 不变
     await wrapper.setProps({ selectedPrim: 'card' })
     await nextTick()
     expect(wrapper.find('[data-test="studio-rec-prim-bar"]').exists()).toBe(
@@ -479,7 +506,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
       opacity: 0.45,
     })
 
-    // 同步配置后验证：方向键微调写进补丁、Delete 被保护、一键重置清除补丁
     await wrapper.setProps({ config: afterEdit })
     await nextTick()
     expect(wrapper.find('[data-test="prim-patched-card"]').exists()).toBe(true)
@@ -517,7 +543,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await wrapper.get('[data-test="studio-rec-reset-prim"]').trigger('click')
     expect(styleOf(lastChange(wrapper)).variants[0]?.patch.card).toBeUndefined()
 
-    // 退出录制后再按预置新建变体并自动进入录制
     await wrapper.get('[data-test="studio-recording-exit"]').trigger('click')
     expect(wrapper.find('[data-test="studio-recording-banner"]').exists()).toBe(
       false,
@@ -537,11 +562,11 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     )
   })
 
+  /** 验证录制模式下画布提交、根面板跳转重置、左栏进入与退出闭环。 */
   it('录制模式下画布提交、根面板跳转/重置、左栏录制键与 Escape 退出均正确闭环', async () => {
     const initial = makeConfig()
     const wrapper = mountStudio('custom-1', '', initial)
 
-    // 左栏变体页一键进入录制
     const tabBtns = wrapper
       .get('[data-test="studio-left-tabs"]')
       .findAll('button')
@@ -551,7 +576,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
       true,
     )
 
-    // 画布直操提交：图元位移写进 v1.patch，基准 prims 保持原位
     const baseStyle = styleOf(initial)
     const movedPrims = baseStyle.prims.map((p) =>
       p.id === 'card' && p.at.kind === 'abs'
@@ -574,7 +598,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
       top: 20,
     })
 
-    // 根面板展示已覆盖图元，支持跳转图元与单行重置
     await wrapper.setProps({ config: afterDrag })
     await nextTick()
     await wrapper.get('[data-test="studio-rec-jump-card"]').trigger('click')
@@ -584,7 +607,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     await wrapper.get('[data-test="studio-rec-reset-card"]').trigger('click')
     expect(styleOf(lastMerge(wrapper)).variants[0]?.patch.card).toBeUndefined()
 
-    // Escape 在根焦点退出录制模式
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'Escape',
@@ -598,6 +620,7 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     )
   })
 
+  /** 验证矢量取点流程以及工作台单键快捷键与速查弹窗。 */
   it('矢量图元支持画布交互取点、撤销上一点与 Enter 结束，并支持工作台快捷单键与速查弹窗', async () => {
     const vecConfig = normalizeTwin2dConfig({
       styles: [
@@ -632,7 +655,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
       global: { stubs: { Teleport: true } },
     })
 
-    // 点击「在画布上取点」进入取点模式并依次落点
     await wrapper.get('[data-test="geometry-pick"]').trigger('click')
     expect(wrapper.find('[data-test="studio-vec-pick-done"]').exists()).toBe(
       true,
@@ -657,7 +679,6 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
       false,
     )
 
-    // 工作台专属单键快捷键：H 切换显隐、]、G、O、P、V、+、-、0、?
     window.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'h', bubbles: true }),
     )

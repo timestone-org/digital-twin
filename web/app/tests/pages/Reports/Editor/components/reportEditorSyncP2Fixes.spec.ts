@@ -1,6 +1,6 @@
 /**
- * @fileoverview 回归测试：多报告编辑器共享 `<html theme-mode>` 引用计数与 KeepAlive 暂停（BUG-294）、
- * 外部正文 A→B→A 回退不丢同步（BUG-307）及 Umo 页面设置/长水印/越界尺寸与 PageDialog 恢复（BUG-308）。
+ * @fileoverview 验证多报告编辑器共享主题占用与页签失活释放、外部文档回退同步、
+ * 页面设置校验保护与 PageDialog 恢复标准纸张行为。
  */
 import type { ReportDocument, ReportPage } from '@dt/contracts'
 import { DtButton, DtSelect } from '@dt/ui'
@@ -17,6 +17,7 @@ import {
 
 vi.mock('@umoteam/editor/style', () => ({ default: '' }))
 
+/** 编辑器替身组件支持的事件名称集合。 */
 type UmoStubEvent =
   | 'created'
   | 'changed:pageSize'
@@ -50,10 +51,20 @@ vi.mock('@umoteam/editor', async () => {
       'changed:pageMargin',
       'changed:pageWatermark',
     ],
+    /**
+     * 初始化编辑器替身组件的状态与暴露接口。
+     * @param props 组件属性。
+     */
     setup(props, { emit, expose }) {
+      /** 读取初始文档正文配置。 */
       const readInitial = () => props.document['content']
+      /** 读取文档标题标识。 */
       const readTitle = () => props.document['title']
       const initial = readInitial()
+      /**
+       * 判断未知值是否为普通对象。
+       * @param v 待判断的值。
+       */
       const isObj = (v: unknown): v is Record<string, unknown> =>
         v !== null && typeof v === 'object' && !Array.isArray(v)
       const doc = ref<Record<string, unknown>>(
@@ -123,10 +134,12 @@ const ReportEditor = (
   await import('@/pages/Reports/Editor/components/ReportEditor.vue')
 ).default
 
+// 示例报告文档版本 A。
 const DOC_A: ReportDocument = {
   type: 'doc',
   content: [{ type: 'paragraph', content: [{ type: 'text', text: '版本A' }] }],
 }
+// 示例报告文档版本 B。
 const DOC_B: ReportDocument = {
   type: 'doc',
   content: [{ type: 'paragraph', content: [{ type: 'text', text: '版本B' }] }],
@@ -142,7 +155,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证多个报告编辑器共享主题占用并在页签失活时释放。 */
 describe('BUG-294: 多报告编辑器共享 <html theme-mode> 且 KeepAlive 失活释放监听', () => {
+  /** 验证多个实例按引用计数维持主题属性并在全部释放后恢复原值。 */
   it('两个实例关闭其一时保留另一活跃实例的 theme-mode，全部离开后恢复原属性', () => {
     document.documentElement.setAttribute('theme-mode', 'custom-pre')
     const t1 = Symbol('tab1')
@@ -163,10 +178,12 @@ describe('BUG-294: 多报告编辑器共享 <html theme-mode> 且 KeepAlive 失�
     )
   })
 
+  /** 验证页签缓存失活与非激活状态释放主题占用，重新激活后恢复同步。 */
   it('KeepAlive 失活与 workspacePage.active=false 释放 theme-mode，重新激活恢复同步', async () => {
     const show = ref(true)
     const active = ref(true)
     const Host = defineComponent({
+      /** 渲染提供页签上下文的缓存容器。 */
       setup() {
         provide(WORKSPACE_PAGE_KEY, { key: 'report', active, cached: true })
         return () =>
@@ -181,12 +198,10 @@ describe('BUG-294: 多报告编辑器共享 <html theme-mode> 且 KeepAlive 失�
     await flushPromises()
     expect(document.documentElement.getAttribute('theme-mode')).toBe('light')
 
-    // KeepAlive 失活时释放主题占用
     show.value = false
     await flushPromises()
     expect(document.documentElement.getAttribute('theme-mode')).toBeNull()
 
-    // 重新激活恢复主题，随后通过页签 active=false 再次暂停
     show.value = true
     await flushPromises()
     expect(document.documentElement.getAttribute('theme-mode')).toBe('light')
@@ -198,14 +213,15 @@ describe('BUG-294: 多报告编辑器共享 <html theme-mode> 且 KeepAlive 失�
   })
 })
 
+/** 验证外部文档先变更再回退时编辑器仍正确同步。 */
 describe('BUG-307: 消费 emitted 回显守卫，外部 A -> B -> A 回退不再被静默吞掉', () => {
+  /** 验证编辑器发出变更后外部改为另一版本再改回原版本时仍执行同步。 */
   it('编辑器发出 A 后外部改为 B 再改回 A 时，仍向 Umo 同步回 A', async () => {
     const wrapper = mount(ReportEditor, {
       props: { modelValue: DOC_A, title: 'echo-tab' },
     })
     await flushPromises()
 
-    // 编辑器内插入节点，产生新文档 A'
     wrapper.vm.insert({
       type: 'metricRef',
       attrs: { expr: '{用电}', precision: 2 },
@@ -216,18 +232,15 @@ describe('BUG-307: 消费 emitted 回显守卫，外部 A -> B -> A 回退不再
     expect(editedDoc).toBeDefined()
     if (!editedDoc) return
 
-    // 父组件回传 A'（回显命中，不调 setContent 且清空 emitted）
     stubControl.setContent.mockClear()
     await wrapper.setProps({ modelValue: editedDoc })
     await flushPromises()
     expect(stubControl.setContent).not.toHaveBeenCalled()
 
-    // 外部改为 B
     await wrapper.setProps({ modelValue: DOC_B })
     await flushPromises()
     expect(stubControl.setContent).toHaveBeenCalledTimes(1)
 
-    // 外部再回退为 A'：不能因为陈旧 emitted 吞掉同步
     await wrapper.setProps({ modelValue: editedDoc })
     await flushPromises()
     expect(stubControl.setContent).toHaveBeenCalledTimes(2)
@@ -236,7 +249,9 @@ describe('BUG-307: 消费 emitted 回显守卫，外部 A -> B -> A 回退不再
   })
 })
 
+/** 验证页面设置同步对非标准纸张、长水印及越界尺寸边距的校验与恢复。 */
 describe('BUG-308: Umo 页面设置同步保护长水印与非 A4 纸张，拒绝越界尺寸/边距并可经 PageDialog 修复', () => {
+  /** 验证初始化预设纸张对齐、忽略越界与重复事件、保护长水印并限制水印字号。 */
   it('初始化按非 A4 预设标记 default，忽略无变化/越界尺寸与边距，保留超 30 字水印并钳位字号', async () => {
     const longWatermark =
       '超过三十个字的正式机密报告水印文本用于验证不会被纸面空事件误清空'
@@ -253,7 +268,6 @@ describe('BUG-308: Umo 页面设置同步保护长水印与非 A4 纸张，拒�
     })
     await flushPromises()
 
-    // dicts.pageSizes 默认纸张应与 A3 对齐而非固定 A4
     const dicts = wrapper
       .findComponent({ name: 'UmoEditorStub' })
       .props('dicts') as {
@@ -265,7 +279,6 @@ describe('BUG-308: Umo 页面设置同步保护长水印与非 A4 纸张，拒�
     expect(fire).toBeDefined()
     if (!fire) return
 
-    // 无变化的 A3 pageSize、越界 custom 尺寸与越界边距一律忽略
     fire('changed:pageSize', { pageSize: { width: 29.7, height: 42 } })
     fire('changed:pageSize', { pageSize: { width: 2, height: 99 } })
     fire('changed:pageMargin', {
@@ -274,12 +287,10 @@ describe('BUG-308: Umo 页面设置同步保护长水印与非 A4 纸张，拒�
     fire('changed:pageMargin', {
       pageMargin: { top: 2, bottom: 2, left: 11, right: 2 },
     })
-    // 超 30 字长水印期间收到空文本事件不得清空 watermark
     fire('changed:pageWatermark', { pageWatermark: { text: '' } })
     await flushPromises()
     expect(wrapper.emitted('update:page')).toBeUndefined()
 
-    // 合法自定义尺寸、超过纸张可用宽度的边距被拒、以及超上限水印字号钳位到 100pt
     fire('changed:pageSize', { pageSize: { width: 15, height: 25 } })
     fire('changed:pageSize', { pageSize: { width: 15, height: 25 } })
     fire('changed:pageMargin', {
@@ -304,6 +315,7 @@ describe('BUG-308: Umo 页面设置同步保护长水印与非 A4 纸张，拒�
     wrapper.unmount()
   })
 
+  /** 验证页面设置对话框切回标准纸张时移除无效自定义宽高并恢复可保存状态。 */
   it('PageDialog 切回标准纸张时清除陈旧非法 width_cm/height_cm 以恢复可保存状态', async () => {
     const wrapper = mount(PageDialog, {
       props: {

@@ -1,8 +1,4 @@
-"""重算区间的解析口径，打真实 Postgres。
-
-⚠ 起点不写死：今天的数据从 2023 年开始只是当下的事实，现场会继续产出、也可能
-补录更早的。区间的两端都由数据源当下的实际范围说了算。
-"""
+"""校验空调开机重算区间的解析、裁剪、降级与时刻校验契约。"""
 
 import asyncio
 import uuid
@@ -38,23 +34,19 @@ from platform_server.apps.hvac.startups import (
 )
 
 
-# conftest 的 `ac_source` fixture 形状。⚠ 不从 tests.conftest 导入：`tests`
-# 这个包名在 workspace 里被每个服务各占一份，解析到谁全看 sys.path 顺序。
 class FakeAcSource(Protocol):
-    """假外库：failure 一置就抛依赖不可用，extent 一清就是空数据源。"""
+    """定义测试用外部空调数据源桩对象的接口协议。"""
 
     failure: Exception | None
     extent: list[dict[str, object]]
     delay_s: float
 
 
-PREFIX = "/api/v1/platform"
-BASE = datetime(2026, 3, 1, tzinfo=UTC)
-MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-READINGS = {"K11": {"workshop_temp_avg": 26.5}}
+PREFIX = "/api/v1/platform"  # 平台接口前缀
+BASE = datetime(2026, 3, 1, tzinfo=UTC)  # 测试基准时刻
+MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 不存在的资源标识
+READINGS = {"K11": {"workshop_temp_avg": 26.5}}  # 默认测试读数
 
-# conftest 的 `sign` fixture 形状。⚠ 不从 tests.conftest 导入：`tests` 这个包名
-# 在 workspace 里被每个服务各占一份，跨服务解析到谁全看 sys.path 顺序。
 SignHeaders = Callable[..., dict[str, str]]
 
 
@@ -180,15 +172,17 @@ async def seeded_room(session: AsyncSession, label: str) -> uuid.UUID:
     return room_id
 
 
-# 假外库里那段数据跨度换算成 UTC 之后的两端（源时区 Asia/Shanghai）
-SOURCE_START = "2023-01-01T00:00:00.000Z"
-SOURCE_END = "2026-08-12T00:00:00.000Z"
+SOURCE_START = "2023-01-01T00:00:00.000Z"  # 数据源可用起始时刻
+SOURCE_END = "2026-08-12T00:00:00.000Z"  # 数据源可用结束时刻
 
 
 async def test_an_empty_body_rebuilds_the_whole_available_history(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """⚠ 空请求体就是「全部历史」：起点不写死，由数据源当下的范围说了算。"""
+    """验证空请求体按数据源实际可用范围重算全量历史。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "全史")
     response = await app_client.post(
         f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild", json={}
@@ -198,14 +192,16 @@ async def test_an_empty_body_rebuilds_the_whole_available_history(
     assert data["window_start"] == SOURCE_START
     assert data["window_end"] == SOURCE_END
     assert data["is_clamped"] is False
-    # 2023-01 到 2026-08 共 44 个月
     assert data["shard_total"] == 44
 
 
 async def test_omitting_one_bound_fills_it_from_the_source(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """只给一端时另一端按数据源范围补齐。"""
+    """验证仅指定一端边界时另一端按数据源范围补齐。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "补一端")
     response = await app_client.post(
         f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild",
@@ -221,7 +217,10 @@ async def test_omitting_one_bound_fills_it_from_the_source(
 async def test_a_window_wider_than_the_source_is_clamped(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """⚠ 要得比数据还宽时裁到数据范围，不然会排出一串永远抽不到东西的空分片。"""
+    """验证请求区间超出数据源范围时被裁剪并标记。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "裁剪")
     response = await app_client.post(
         f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild",
@@ -240,7 +239,10 @@ async def test_a_window_wider_than_the_source_is_clamped(
 async def test_a_window_with_no_overlap_is_rejected(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """整段落在数据范围之外时说清楚，而不是悄悄改成全史重算一遍。"""
+    """验证请求区间与数据源范围无交集时被拒绝。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "无交集")
     response = await app_client.post(
         f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild",
@@ -257,7 +259,10 @@ async def test_a_window_with_no_overlap_is_rejected(
 async def test_an_unbound_room_cannot_resolve_a_window(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """⚠ 一台都没绑时区间无从算起：说清楚要先去绑定，不是 500 也不是空批次。"""
+    """验证未绑定数据源的房间发起重算时返回冲突错误。
+
+    Args: app_client, db_session。
+    """
     room_id = await make_room(db_session, "没绑定")
     response = await app_client.post(
         f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild", json={}
@@ -269,7 +274,10 @@ async def test_an_unbound_room_cannot_resolve_a_window(
 async def test_the_batches_summary_exposes_the_source_range(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """页面用它预设区间并给日期选择器定上下界。"""
+    """验证批次汇总接口返回数据源可用范围及检查结果。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "数据范围")
     response = await app_client.get(f"{PREFIX}/rooms/{room_id}/startup-batches")
     assert response.status_code == 200
@@ -286,7 +294,10 @@ async def test_the_batches_summary_exposes_the_source_range(
 async def test_an_unbound_room_reports_no_source_range(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """一台都没绑时没有范围可报。"""
+    """验证未绑定数据源的房间在汇总中上报缺失绑定状态。
+
+    Args: app_client, db_session。
+    """
     room_id = await make_room(db_session, "无范围")
     unit = AcUnit(room_id=room_id, serial="K11-尚未绑定", name="未绑定机组")
     db_session.add(unit)
@@ -309,7 +320,10 @@ async def test_an_unreachable_source_does_not_break_the_batches_page(
     db_session: AsyncSession,
     ac_source: FakeAcSource,
 ) -> None:
-    """⚠ 外库抖一下只该让这一个字段变空，不该把整页打成 503。"""
+    """验证数据源不可达时批次汇总仍正常返回并标注不可用。
+
+    Args: app_client, db_session, ac_source。
+    """
     room_id = await bound_room(db_session, "外库不可用")
     await make_batch(db_session, room_id)
     ac_source.failure = DependencyUnavailable("外部数据源暂时不可用")
@@ -328,7 +342,10 @@ async def test_a_slow_source_does_not_hold_the_batches_page(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 外库连不上时卡满登录与查询超时，整页就跟着等到前端先超时。"""
+    """验证数据源响应过慢时批次汇总及时返回并标注不可用。
+
+    Args: app_client, db_session, ac_source, monkeypatch。
+    """
     room_id = await bound_room(db_session, "外库很慢")
     ac_source.delay_s = 30.0
     monkeypatch.setattr(ac_startup_query, "SOURCE_RANGE_BUDGET_S", 0.05)
@@ -348,7 +365,10 @@ async def test_an_unreachable_source_fails_a_rebuild(
     db_session: AsyncSession,
     ac_source: FakeAcSource,
 ) -> None:
-    """⚠ 写面反过来 fail-closed：算不出区间就不能排一段猜出来的进队列。"""
+    """验证数据源不可达时重算请求返回服务不可用错误。
+
+    Args: app_client, db_session, ac_source。
+    """
     room_id = await bound_room(db_session, "写面不可用")
     ac_source.failure = DependencyUnavailable("外部数据源暂时不可用")
     response = await app_client.post(
@@ -363,7 +383,10 @@ async def test_a_bound_room_whose_source_is_empty_has_no_range(
     db_session: AsyncSession,
     ac_source: FakeAcSource,
 ) -> None:
-    """⚠ 绑了数据源但一行数据都没有，与没绑一样算不出区间。"""
+    """验证已绑定但无历史数据的数据源返回无历史状态并拒绝重算。
+
+    Args: app_client, db_session, ac_source。
+    """
     room_id = await bound_room(db_session, "空数据源")
     ac_source.extent = []
     listed = await app_client.get(f"{PREFIX}/rooms/{room_id}/startup-batches")
@@ -379,7 +402,10 @@ async def test_a_bound_room_whose_source_is_empty_has_no_range(
 async def test_a_rebuild_window_without_a_timezone_is_400(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """⚠ 不带时区的时刻没法判是哪一刻，必须是校验失败，而不是比较时炸成 500。"""
+    """验证重算请求中的无时区时间戳返回校验错误。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "无时区")
     response = await app_client.post(
         f"{PREFIX}/rooms/{room_id}/startup-batches:rebuild",
@@ -392,7 +418,10 @@ async def test_a_rebuild_window_without_a_timezone_is_400(
 async def test_an_exclusion_moment_without_a_timezone_is_400(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """路径里的开机时刻同样要带时区，否则会按服务端本地时间落库。"""
+    """验证排除接口路径中的无时区时间戳返回校验错误。
+
+    Args: app_client, db_session。
+    """
     room_id = await bound_room(db_session, "路径无时区")
     response = await app_client.put(
         f"{PREFIX}/rooms/{room_id}/startup-exclusions/2026-03-01T00:10:00",
@@ -405,7 +434,10 @@ async def test_an_exclusion_moment_without_a_timezone_is_400(
 async def test_the_episode_duration_is_the_stored_one(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """⚠ 页面与训练读同一份时长：训练用的是存下来的那列，页面不许另算一份。"""
+    """验证事件列表接口直接返回已存储的持续时长。
+
+    Args: app_client, db_session。
+    """
     room_id = await make_room(db_session, "存的时长")
     batch = await make_batch(db_session, room_id)
     db_session.add(

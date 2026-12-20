@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 右栏选中供应商的详情头卡片与登记模型卡片。 */
+/** @fileoverview 选中供应商的详情信息与已登记模型展示面板。 */
 import { computed } from 'vue'
 import type { LlmProvider, LlmProviderKind, LlmPurpose } from '@dt/contracts'
 import { DtButton, DtCard, DtEmpty, DtIconButton, DtTag } from '@dt/ui'

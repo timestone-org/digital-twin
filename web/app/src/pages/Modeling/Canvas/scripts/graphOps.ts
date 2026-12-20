@@ -1,10 +1,4 @@
-/**
- * @fileoverview 在一份图草稿上做的那些纯操作：压栈、落节点、删、改参数、挪位置、
- * 复制一批节点。
- *
- * 这些全都不碰响应式状态，只认「进来一份草稿、出去一份草稿」，于是每一条都能
- * 单独测，也不会有人在这里顺手动了 ref。
- */
+/** @fileoverview 提供针对建模图草稿的纯函数编辑操作（撤销压栈、增删节点与边、更新配置、移动、复制粘贴及观察定义管理）。 */
 import type {
   ModelingGraph,
   ModelingGraphEdge,
@@ -14,18 +8,27 @@ import type {
 
 import type { CanvasPoint } from './useCanvasViewport'
 
-/** 撤销栈的上限。 */
-const MAX_HISTORY = 50
+const MAX_HISTORY = 50 // 撤销历史栈保留的最大快照数
 
+/**
+ * 将当前图快照压入撤销历史栈并按上限截断。
+ *
+ * @param history 既有历史快照列表
+ * @param current 当前待压栈的图快照
+ */
 export function pushHistory(
   history: readonly ModelingGraph[],
   current: ModelingGraph,
 ): ModelingGraph[] {
-  // ⚠ advance 只改拷贝；保留帧引用才能在撤销时识别已保存快照。
   return [...history, current].slice(-MAX_HISTORY)
 }
 
-/** 在一份拷贝上改，改完把新的那份给回来。原图不动。 */
+/**
+ * 在图草稿副本上执行修改并返回新图。
+ *
+ * @param current 当前建模图
+ * @param change 对草稿执行修改的回调
+ */
 export function advance(
   current: ModelingGraph,
   change: (draft: ModelingGraph) => void,
@@ -35,7 +38,14 @@ export function advance(
   return draft
 }
 
-/** 在指定位置添加节点并返回它的 id。 */
+/**
+ * 在指定位置向图草稿添加节点并返回新节点 ID。
+ *
+ * @param draft 目标图草稿
+ * @param operator 算子编码
+ * @param at 节点放置坐标
+ * @param config 节点初始配置
+ */
 export function pushNode(
   draft: ModelingGraph,
   operator: string,
@@ -43,13 +53,17 @@ export function pushNode(
   config: Record<string, unknown>,
 ): string {
   const node = newNode(operator, at)
-  // ⚠ 参数在这里就落好 schema 默认值：留空的话新节点带着一堆 undefined 去跑，
-  // 报出来的是后端的字段校验错，读起来像是算子本身坏了
   node.config = config
   draft.nodes.push(node)
   return node.id
 }
 
+/**
+ * 删除指定节点及其关联连线和观察定义。
+ *
+ * @param draft 目标图草稿
+ * @param ids 待删除节点 ID 列表
+ */
 export function dropNodes(draft: ModelingGraph, ids: readonly string[]): void {
   const gone = new Set(ids)
   draft.nodes = draft.nodes.filter((item) => !gone.has(item.id))
@@ -62,11 +76,24 @@ export function dropNodes(draft: ModelingGraph, ids: readonly string[]): void {
     )
 }
 
+/**
+ * 删除指定 ID 列表对应的连线。
+ *
+ * @param draft 目标图草稿
+ * @param ids 待删除连线 ID 列表
+ */
 export function dropEdges(draft: ModelingGraph, ids: readonly string[]): void {
   const gone = new Set(ids)
   draft.edges = draft.edges.filter((edge) => !gone.has(edge.id))
 }
 
+/**
+ * 更新指定节点的配置对象。
+ *
+ * @param draft 目标图草稿
+ * @param id 目标节点 ID
+ * @param config 新的配置对象
+ */
 export function applyConfig(
   draft: ModelingGraph,
   id: string,
@@ -76,7 +103,13 @@ export function applyConfig(
   if (node !== undefined) node.config = config
 }
 
-/** 改一个节点的显示名。空串表示回到用算子名当标题。 */
+/**
+ * 更新指定节点的显示名称。
+ *
+ * @param draft 目标图草稿
+ * @param id 目标节点 ID
+ * @param alias 新显示名称，空串表示恢复默认名称
+ */
 export function applyAlias(
   draft: ModelingGraph,
   id: string,
@@ -86,6 +119,12 @@ export function applyAlias(
   if (node !== undefined) node.alias = alias
 }
 
+/**
+ * 批量更新节点与观察卡片的位置坐标。
+ *
+ * @param draft 目标图草稿
+ * @param moves 节点或观察 ID 到新坐标的映射
+ */
 export function applyMoves(
   draft: ModelingGraph,
   moves: ReadonlyMap<string, CanvasPoint>,
@@ -97,14 +136,13 @@ export function applyMoves(
 }
 
 /**
- * 把一批节点连同它们**内部**的边复制一份，回新节点的 id。
+ * 将一批节点及其内部连线和关联观察卡片按偏移复制到草稿中，返回新增 ID 列表。
  *
- * ⚠ 只搬两端都在这批里的边：一端在外的边跟过来会凭空多出一个入口占用，而那个
- * 入口上原本的线还在——图会变成一个用户没画过的样子。
- *
- * @param nodes 要复制的那批节点（可以来自别的流水线）
- * @param edges 候选边
- * @param offset 落点相对原位置的位移
+ * @param draft 目标图草稿
+ * @param nodes 待复制的节点列表
+ * @param edges 候选连线列表
+ * @param offset 新位置相对原位置的坐标偏移
+ * @param observations 待复制的观察定义列表
  */
 export function pasteInto(
   draft: ModelingGraph,
@@ -155,7 +193,13 @@ export function pasteInto(
   return [...remap.values(), ...added]
 }
 
-/** 在计算图之外保存观察定义；Args: draft, item, existingId。 */
+/**
+ * 在图草稿中新增或更新一条观察定义并返回其 ID。
+ *
+ * @param draft 目标图草稿
+ * @param item 观察定义内容
+ * @param existingId 待更新的观察 ID，省略时新建
+ */
 export function putObservation(
   draft: ModelingGraph,
   item: Omit<ModelingObservation, 'id'>,
@@ -177,18 +221,17 @@ export function putObservation(
   return id
 }
 
-/** 一个新节点。 */
+/**
+ * 创建带新 ID 的空配置节点对象。
+ *
+ * @param operator 算子编码
+ * @param at 节点放置坐标
+ */
 function newNode(operator: string, at: CanvasPoint): ModelingGraphNode {
   return { id: newNodeId(), operator, alias: '', config: {}, position: at }
 }
 
-/**
- * 一个新节点 id。
- *
- * ⚠ 不用 `crypto.randomUUID()`：它只在 secure context 里存在，纯 HTTP 部署下
- * 是 undefined，而那时报的错是「randomUUID is not a function」，看着像浏览器
- * 太老。`getRandomValues` 没有这个限制。
- */
+/** 生成新的十六进制节点 ID。 */
 function newNodeId(): string {
   const bytes = new Uint8Array(8)
   crypto.getRandomValues(bytes)

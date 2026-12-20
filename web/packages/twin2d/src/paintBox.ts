@@ -1,9 +1,4 @@
-/**
- * @fileoverview box 图元的绘制：排布六项、多层填充合成一条 `background`、四边可分关的
- * 边框、三形圆角、多条阴影合成一条 `box-shadow`，以及背景模糊、裁剪与光标。
- * 基类那几项一律取自 paintCommon 的 `paintBase`；口径见
- * docs/MODULE_TWIN_2D_DESIGN.md §4.2、§9.4。
- */
+/** @fileoverview 将 box 图元配置转换为内联渲染样式。 */
 import { twin2dImageUrl } from './assets'
 import { sanitizeCssValue } from './cssValue'
 import { isTwin2dImageRef, twin2dImageLayer } from './imageLayer'
@@ -25,33 +20,27 @@ import type {
   Twin2dShadow,
 } from './typesPrim'
 
-/** 未配色时的取色口径 */
-const INHERITED_COLOR = 'currentColor'
-/** 归一值转百分数 */
-const PERCENT = 100
-/** 百分数的量化分母 */
-const PCT_QUANT = 10000
-/** 药丸圆角的语义 token */
-const PILL_RADIUS = 'var(--radius-pill)'
-/** 一个合法 CSS 渐变的最少色标数 */
-const MIN_GRADIENT_STOPS = 2
-/** 逐层不透明度的混合底 */
-const TRANSPARENT = 'transparent'
+const INHERITED_COLOR = 'currentColor' // 缺省继承颜色值
+const PERCENT = 100 // 归一化比例转百分数的系数
+const PCT_QUANT = 10000 // 百分数量化精度系数
+const PILL_RADIUS = 'var(--radius-pill)' // 药丸圆角设计令牌
+const MIN_GRADIENT_STOPS = 2 // 合法渐变所需的最少色标数量
+const TRANSPARENT = 'transparent' // 透明颜色关键字
 
-/** 排流三档的 display */
+// 不同排流模式对应的容器显示方式
 const FLOW_DISPLAY: Readonly<Record<Twin2dFlow, string>> = Object.freeze({
   row: 'flex',
   col: 'flex',
   none: 'grid',
 })
 
-/** 两档 flex 排流的主轴 */
+// 弹性排流模式对应的主轴方向
 const FLEX_DIRECTION: Readonly<Record<'row' | 'col', string>> = Object.freeze({
   row: 'row',
   col: 'column',
 })
 
-/** 交叉轴对齐五档 */
+// 交叉轴对齐枚举到 CSS 取值的映射
 const ALIGN_ITEMS: Readonly<Record<Twin2dAlign, string>> = Object.freeze({
   start: 'flex-start',
   center: 'center',
@@ -60,7 +49,7 @@ const ALIGN_ITEMS: Readonly<Record<Twin2dAlign, string>> = Object.freeze({
   stretch: 'stretch',
 })
 
-/** 主轴分布五档 */
+// 主轴分布枚举到 CSS 取值的映射
 const JUSTIFY_CONTENT: Readonly<Record<Twin2dJustify, string>> = Object.freeze({
   start: 'flex-start',
   center: 'center',
@@ -69,24 +58,32 @@ const JUSTIFY_CONTENT: Readonly<Record<Twin2dJustify, string>> = Object.freeze({
   around: 'space-around',
 })
 
-/** 边框四边的文档序 */
-const BORDER_SIDES = ['top', 'right', 'bottom', 'left'] as const
+const BORDER_SIDES = ['top', 'right', 'bottom', 'left'] as const // 边框四边顺序
 
-// 归一值转百分数，量化掉浮点尾巴
+/**
+ * 将单位区间数值转换为百分比字符串。
+ * @param unit 归一化比例值
+ */
 function pct(unit: number): string {
   return `${Math.round(unit * PERCENT * PCT_QUANT) / PCT_QUANT}%`
 }
 
-// ⚠ 逐层的 opacity 折进颜色里：CSS 的 background 简写没有逐层不透明度，
-// 另开一条 `opacity` 会把整个盒连同子树一起变淡
+/**
+ * 按透明度处理填充颜色并消毒取值。
+ * @param color 原始颜色值
+ * @param opacity 图层不透明度
+ */
 function withOpacity(color: string, opacity: number): string {
   const safe = sanitizeCssValue(color, INHERITED_COLOR)
   if (opacity >= 1) return safe
   return `color-mix(in srgb, ${safe} ${pct(opacity)}, ${TRANSPARENT})`
 }
 
-// ⚠ 少于两个色标的渐变是非法 CSS：留着它会让整条 background 声明连同其余层一起报废，
-// 表现是「加了一层空渐变，整个盒的底色全没了」
+/**
+ * 将渐变色标列表转换为 CSS 渐变色标片段。
+ * @param stops 渐变色标数组
+ * @param opacity 整体不透明度
+ */
 function stopsCss(
   stops: readonly Twin2dGradientStop[],
   opacity: number,
@@ -97,17 +94,23 @@ function stopsCss(
     .join(', ')
 }
 
-// ⚠ 素材引用经素材解析槽换成地址，与画布底图同一条路；不是图片的那一串整层丢弃
+/**
+ * 将素材引用解析为背景图片层声明。
+ * @param ref 图片素材引用
+ * @param fit 图片填充方式
+ */
 function imageLayer(ref: string, fit: Twin2dBackgroundFit): string | null {
   if (!isTwin2dImageRef(ref)) return null
   return twin2dImageLayer(ref, fit, twin2dImageUrl)
 }
 
-// 一层填充的 CSS 值；表达不出来的层回 null 由调用方整层丢弃
+/**
+ * 生成单层填充对应的背景图层取值。
+ * @param fill 单层填充配置
+ */
 function fillLayer(fill: Twin2dFill): string | null {
   switch (fill.kind) {
     case 'solid': {
-      // ⚠ 纯色也写成渐变：background 简写里只有最后一层能是颜色，写成颜色的层一挪位就非法
       const color = withOpacity(fill.color, fill.opacity)
       return `linear-gradient(${color}, ${color})`
     }
@@ -120,7 +123,6 @@ function fillLayer(fill: Twin2dFill): string | null {
     case 'radial': {
       const stops = stopsCss(fill.stops, fill.opacity)
       if (stops === null) return null
-      // ⚠ 用 ellipse 双百分比而不是 circle：circle 的显式半径只能是长度，写百分比整条非法
       const size = `${pct(fill.r)} ${pct(fill.r)}`
       return `radial-gradient(ellipse ${size} at ${pct(fill.cx)} ${pct(fill.cy)}, ${stops})`
     }
@@ -130,13 +132,14 @@ function fillLayer(fill: Twin2dFill): string | null {
       return `repeating-linear-gradient(${fill.angle}deg, ${TRANSPARENT} 0 ${fill.gap}px, ${line})`
     }
     case 'image':
-      // ⚠ 这一档的 opacity 表达不出来（简写里图片层没有不透明度），要淡就在图上淡
       return imageLayer(fill.ref, fill.fit)
   }
 }
 
-// ⚠ 文档里的 fills 是**从下往上**，而 background 简写里先写的在上面：不反过来的表现是
-// 「底色盖住了图案」——每一层都对，只有叠序错
+/**
+ * 将多层填充按层叠顺序合成为背景样式。
+ * @param fills 填充层配置数组
+ */
 function fillsCss(fills: readonly Twin2dFill[]): Record<string, string> {
   const layers = [...fills]
     .reverse()
@@ -146,8 +149,8 @@ function fillsCss(fills: readonly Twin2dFill[]): Record<string, string> {
 }
 
 /**
- * 排布：display 与主轴、间隙、内边距，以及两档 flex 排流才有的对齐、分布与折行。
- * @param layout 已归一化的排布六项
+ * 将排布配置转换为布局样式声明。
+ * @param layout 排布配置
  */
 function layoutCss(layout: Twin2dLayout): Record<string, string> {
   const style: Record<string, string> = {
@@ -155,7 +158,6 @@ function layoutCss(layout: Twin2dLayout): Record<string, string> {
     gap: `${layout.gap}px`,
     padding: layout.pad.map((side) => `${side}px`).join(' '),
   }
-  // ⚠ `none` 一档是「只摆一个孩子并居中」的 grid，align/justify 在这一档没有意义
   if (layout.flow === 'none') {
     style['place-items'] = 'center'
     return style
@@ -168,10 +170,8 @@ function layoutCss(layout: Twin2dLayout): Record<string, string> {
 }
 
 /**
- * 边框：四边全开走一条简写，关掉的边**不产声明**。
- * ⚠ 关掉的边产 `border-top: none` 会把外层给的边框一起压掉，而那正是「配了一边、
- * 另外三边莫名其妙没了」的来源。
- * @param border 已归一化的边框
+ * 将边框配置转换为边框样式声明，仅输出启用边。
+ * @param border 边框配置
  */
 function borderCss(border: Twin2dBorder): Record<string, string> {
   if (border.style === 'none') return {}
@@ -184,51 +184,59 @@ function borderCss(border: Twin2dBorder): Record<string, string> {
   return style
 }
 
-// 圆角三形：一个数、药丸、或四角分别给（CSS 的角序正是 tl / tr / br / bl）
+/**
+ * 将圆角配置转换为 CSS 圆角取值。
+ * @param radius 圆角配置
+ */
 function radiusCss(radius: Twin2dRadius): string {
   if (radius === 'pill') return PILL_RADIUS
   if (typeof radius === 'number') return `${radius}px`
   return radius.map((corner) => `${corner}px`).join(' ')
 }
 
-// 一条阴影；inset 与外阴影只差一个前缀
+/**
+ * 将单条阴影配置转换为盒阴影取值片段。
+ * @param shadow 阴影配置
+ */
 function shadowCss(shadow: Twin2dShadow): string {
   const color = sanitizeCssValue(shadow.color, INHERITED_COLOR)
   const geom = `${shadow.x}px ${shadow.y}px ${shadow.blur}px ${shadow.spread}px`
   return shadow.inset ? `inset ${geom} ${color}` : `${geom} ${color}`
 }
 
-// 多条阴影按文档序合成一条；空数组不产声明，产空串会让浏览器丢掉整条规则
+/**
+ * 将阴影配置列表合成为盒阴影样式声明。
+ * @param shadows 阴影配置数组
+ */
 function shadowsCss(shadows: readonly Twin2dShadow[]): Record<string, string> {
   if (shadows.length === 0) return {}
   return { 'box-shadow': shadows.map((shadow) => shadowCss(shadow)).join(', ') }
 }
 
-// 背景模糊、裁剪与光标：三项都只在偏离缺省时才产声明
+/**
+ * 生成背景模糊、溢出裁剪与光标样式声明。
+ * @param prim 盒图元配置
+ */
 function effectsCss(prim: Twin2dBoxPrim): Record<string, string> {
   const style: Record<string, string> = {}
   if (prim.backdropBlur > 0) {
     style['backdrop-filter'] = `blur(${prim.backdropBlur}px)`
   }
   if (prim.clip) style['overflow'] = 'hidden'
-  // ⚠ `default` 一档不产声明：产了会把可点节点根上的 pointer 压回箭头，零报错
   if (prim.cursor !== 'default') style['cursor'] = prim.cursor
   return style
 }
 
 /**
- * 画一个 box：基类那几项 + 恒定三样 + 排布、填充、边框、圆角、阴影与三样效果。
- * ⚠ 恒定三样写在最前，让显式给了 `minWidth` 的图元盖得住这里的 `min-width: 0`——
- * 反过来写的表现是悬浮卡那 188px 下限静默失效（§9.4）。
- * @param prim 已归一化的 box 图元
- * @param ctx 节点实例、父级盒尺寸与实例前缀
+ * 生成 box 图元的完整渲染输出。
+ * @param prim 已归一化的盒图元配置
+ * @param ctx 绘制上下文信息
  */
 export function paintBox(
   prim: Twin2dBoxPrim,
   ctx: Twin2dPaintCtx,
 ): Twin2dPaintOut {
   const base = paintBase(prim, ctx)
-  // hidden 的枝由渲染层整枝摘掉，这里连样式都不产
   if (prim.hidden) return base
   return {
     style: {

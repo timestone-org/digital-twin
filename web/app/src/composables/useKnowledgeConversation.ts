@@ -1,13 +1,4 @@
-/**
- * @fileoverview 知识库对话的运行态：时间线，以及正在跑的那个回合。
- *
- * 与助手的 `useAiConversation` 同构，少了工作面与计划。时间线怎么长在
- * `features/ai/conversationLog.ts`，发话那几步的顺序在
- * `features/knowledgeChat/sender.ts`——那些规矩要能被单独测。
- *
- * ⚠ 掐回合与卸载都要把挂着的提问结掉（`features/ai/askQueue.ts`）。不结的话
- * 回合永远停在那次 await 上：界面既不动也不报错，输入框一直禁着。
- */
+/** @fileoverview 知识库对话运行态，维护消息时间线与当前回合控制。 */
 import { computed, onScopeDispose, ref, shallowRef, type Ref } from 'vue'
 import type {
   AssistantAskAnswer,
@@ -32,31 +23,32 @@ import {
 } from '@/features/knowledgeChat/sender'
 import type { KnowledgeAdvanceStream } from '@/features/knowledgeChat/turnRunner'
 
+/** 知识库对话状态与交互操作契约。 */
 export interface KnowledgeConversation {
   entries: Ref<readonly ChatEntry[]>
   isRunning: Ref<boolean>
-  /** 正等着用户回答。⚠ 这期间输入框上锁。 */
+  /** 是否正在等待用户回答提问。 */
   isAsking: Ref<boolean>
-  /** 发一句话，跑一个回合。 */
+  /** 发送消息并执行一个对话回合。 */
   send: (text: string, effort?: KnowledgeReasoningEffort) => Promise<void>
-  /** 掐掉正在跑的那个回合。 */
+  /** 终止当前进行中的回合。 */
   stop: () => void
-  /** 清空这一屏（不动库里的历史）。 */
+  /** 清空当前展示的消息时间线。 */
   clear: () => void
-  /** 用库里的历史整份替换时间线。⚠ 正在跑回合时不动。 */
+  /** 使用会话历史详情替换当前时间线；回合运行中时忽略。 */
   restore: (detail: KnowledgeChatSessionDetail) => void
-  /** 用户在提问卡片上点了。 */
+  /** 提交用户对提问卡片的回答。 */
   answerAsk: (id: string, answer: AssistantAskAnswer) => void
-  /** 往时间线上添一句界面自己的说明。 */
+  /** 向时间线追加一条界面提示消息。 */
   note: (text: string) => void
 }
 
 /**
- * 造一段对话。
- * @param sessionId 会话 id 的读取函数；还没选时给 null
- * @param advance 推进面；缺省打真接口，用例注假的进来
- * @param onTitled 服务端给这个会话自动起了标题；页面据它就地改清单那一行
- * @param onCompleted 收到首轮或后续回合的完成事件
+ * 创建知识库对话状态与控制方法。
+ * @param sessionId 当前会话标识读取函数
+ * @param advance 回合推进流函数
+ * @param onTitled 会话自动命名后的回调
+ * @param onCompleted 回合完成事件回调
  */
 export function useKnowledgeConversation(
   sessionId: () => string | null,
@@ -79,7 +71,6 @@ export function useKnowledgeConversation(
     isRunning,
     failedQuestion: shallowRef<ChatEntry | null>(null),
     edit,
-    // 掐掉回合的同时把挂着的提问结成取消：只掐一头的话回合还停在 await 上
     abort: () => {
       state.running?.abort()
       state.running = null
@@ -108,7 +99,11 @@ export function useKnowledgeConversation(
   }
 }
 
-/** 造出发话之外的那几个动作：停下、清空、回放、答一句、注一句。 */
+/**
+ * 构建回合停止、清空、历史回放、提问答复与提示追加动作。
+ * @param parts 对话发送器依赖集合
+ * @param asks 提问队列控制器
+ */
 function controlsOf(
   parts: KnowledgeSenderParts,
   asks: AskQueue,
@@ -117,7 +112,6 @@ function controlsOf(
   'stop' | 'clear' | 'restore' | 'answerAsk' | 'note'
 > {
   return {
-    // ⚠ 停下要在时间线上留一条：不留的话用户分不清「答完了」与「我掐了」
     stop: () => {
       const wasRunning = parts.state.running !== null
       parts.abort()
@@ -139,7 +133,11 @@ function controlsOf(
   }
 }
 
-/** 只把历史末尾的已标记用户提问记为可复用。 */
+/**
+ * 从会话详情重建消息时间线并记录末尾可复用的失败提问。
+ * @param parts 对话发送器依赖集合
+ * @param detail 会话详情数据
+ */
 function restoreLog(
   parts: KnowledgeSenderParts,
   detail: KnowledgeChatSessionDetail,

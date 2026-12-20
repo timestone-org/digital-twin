@@ -32,6 +32,7 @@ const feedback = ref('')
 const exporting = ref(false)
 const exportError = ref('')
 
+/** 导出当前场景画面为 PNG 图片。 */
 async function exportPng(): Promise<void> {
   if (exporting.value) return
   exporting.value = true
@@ -46,13 +47,14 @@ async function exportPng(): Promise<void> {
   }
 }
 
+// 剖切轴选项
 const AXIS_OPTIONS = [
   { value: 'none', label: '不剖切' },
   { value: 'x', label: 'X 轴' },
   { value: 'y', label: 'Y 轴' },
   { value: 'z', label: 'Z 轴' },
 ] as const
-const CLIP_RANGE = { min: 0, max: 1, step: 0.01 }
+const CLIP_RANGE = { min: 0, max: 1, step: 0.01 } // 剖切位置滑块范围
 
 const hidden = computed(() => total.value - hits.value.length)
 const measureText = computed(() => {
@@ -61,6 +63,10 @@ const measureText = computed(() => {
   return `直线距离 ${formatMeasureDistance(tools.measured.value)}，再点一次开始新测量`
 })
 
+/**
+ * 定位到选中的搜索结果并在失败时给出提示。
+ * @param hit 选中的搜索命中项
+ */
 function selectHit(hit: TwinSearchHit | undefined): void {
   if (hit === undefined) return
   if (locate(hit)) {
@@ -70,6 +76,10 @@ function selectHit(hit: TwinSearchHit | undefined): void {
   }
 }
 
+/**
+ * 更新当前剖切轴设置。
+ * @param value 目标剖切轴标识
+ */
 function onAxis(value: string): void {
   const axis = AXIS_OPTIONS.find((item) => item.value === value)
   if (axis !== undefined) clipAxis.value = axis.value

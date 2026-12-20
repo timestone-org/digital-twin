@@ -1,4 +1,4 @@
-"""异步引擎与会话工厂。事务边界由 service 层持有，crud 层不提交。"""
+"""提供异步数据库引擎与会话管理能力。"""
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -20,7 +20,10 @@ _logger = get_logger("lib.db")
 
 @dataclass(frozen=True)
 class PoolProfile:
-    """连接池容量与各级超时。默认值取自 runtime-resilience.md §3.1 的预算表。"""
+    """定义数据库连接池容量与超时配置。
+
+    规范见 docs/agents/runtime-resilience.md §3.1。
+    """
 
     pool_size: int = 10
     max_overflow: int = 5
@@ -29,11 +32,11 @@ class PoolProfile:
     lock_timeout_ms: int = 3000
 
 
-DEFAULT_POOL = PoolProfile()
+DEFAULT_POOL = PoolProfile()  # 默认连接池配置
 
 
 class Database:
-    """持有引擎与会话工厂。进程内单例，但只是无状态的连接池句柄。"""
+    """管理数据库引擎、会话生命周期与连通性检查。"""
 
     def __init__(
         self,
@@ -42,6 +45,10 @@ class Database:
         profile: PoolProfile = DEFAULT_POOL,
         search_path: str | None = None,
     ) -> None:
+        """初始化数据库连接池与会话工厂。
+
+        Args: dsn, profile, search_path。
+        """
         server_settings = {
             "statement_timeout": str(profile.statement_timeout_ms),
             "lock_timeout": str(profile.lock_timeout_ms),
@@ -64,15 +71,12 @@ class Database:
 
     @property
     def engine(self) -> AsyncEngine:
+        """返回底层异步数据库引擎实例。"""
         return self._engine
 
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[AsyncSession]:
-        """一次逻辑操作一个事务：正常出块提交，异常回滚。
-
-        提交成功之后才跑登记的副作用（`lib.db.hooks`）——回滚掉的事务不该在
-        外面留下「它成功了」的痕迹。
-        """
+        """提供带事务边界管理的异步数据库会话上下文。"""
         async with self._sessions() as session:
             try:
                 yield session
@@ -84,7 +88,7 @@ class Database:
                 await run_after_commit_hooks(session)
 
     async def ping(self) -> bool:
-        """连通性自检，供启动自检与就绪探针复用。"""
+        """检测数据库连通性。"""
         try:
             async with self._engine.connect() as connection:
                 await connection.execute(text("SELECT 1"))
@@ -94,5 +98,5 @@ class Database:
         return True
 
     async def dispose(self) -> None:
-        """关闭连接池。关停序列的最后一步。"""
+        """关闭并释放数据库连接池资源。"""
         await self._engine.dispose()

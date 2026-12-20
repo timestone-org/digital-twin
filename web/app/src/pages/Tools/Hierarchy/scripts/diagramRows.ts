@@ -4,6 +4,13 @@ import { GAP, MARGIN } from './diagramTypes'
 import { DomainError } from './graph'
 import { required } from './required'
 import type { GraphDocument, GraphNode } from './types'
+/**
+ * 按可用宽度将同一层级的节点拆分为若干折返展示行。
+ * @param nodes 同一层级的有序节点列表
+ * @param rank 节点所属层级编号
+ * @param metrics 各节点标注尺寸信息映射
+ * @param available 单行可用于排布节点的宽度
+ */
 function splitLevel(
   nodes: GraphNode[],
   rank: number,
@@ -31,6 +38,14 @@ function splitLevel(
   if (row.nodes.length) rows.push(row)
   return rows
 }
+/**
+ * 排序各层级计量节点并按图纸可用宽度折返为展示行。
+ * @param document 层级图文档
+ * @param depth 各节点层级深度映射
+ * @param metrics 各节点标注尺寸信息映射
+ * @param gutter 右侧走线通道预留宽度
+ * @param groups 连线组列表
+ */
 export function wrapRows(
   document: GraphDocument,
   depth: Map<string, number>,
@@ -47,6 +62,10 @@ export function wrapRows(
   const available = document.paper.width - MARGIN * 2 - gutter
   const order = new Map<string, number>()
   for (const [rank, nodes] of [...levels].sort(([a], [b]) => a - b)) {
+    /**
+     * 计算节点相对上游连线组源节点的排序权重。
+     * @param n 待排序的计量节点
+     */
     const upstream = (n: GraphNode) => {
       const parents = [
         ...new Set(

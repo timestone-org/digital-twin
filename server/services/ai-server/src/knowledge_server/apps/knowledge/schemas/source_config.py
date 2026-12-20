@@ -1,4 +1,4 @@
-"""来源配置在写入 JSONB 之前的形状与路径校验。"""
+"""知识来源配置的形状与路径校验。"""
 
 import posixpath
 import re
@@ -17,11 +17,12 @@ from pydantic import (
 
 from lib.errors import ValidationFailed
 
+# 游标分页记录接口路径模式
 _RECORDS_PATH = re.compile(r"/api/v1/platform/dataset-tables/[^/]+/records/?")
 
 
 class PlatformSourceConfig(BaseModel):
-    """平台来源只接受路径和字符串分页、显示字段配置。"""
+    """平台来源配置模型。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -34,20 +35,20 @@ class PlatformSourceConfig(BaseModel):
     @field_validator("path")
     @classmethod
     def validate_path(cls, given: str) -> str:
-        """拒绝完整 URL 与非路径。Args: given。"""
+        """校验来源路径为相对平台路径。Args: given。"""
         if not given.startswith("/") or given.startswith("//"):
             raise ValueError("来源只接受平台路径")
         return given
 
 
 class UploadSourceConfig(BaseModel):
-    """上传来源没有用户可配置字段。"""
+    """上传来源配置模型。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class PlatformSourcePreviewSample(BaseModel):
-    """试读样例的行标识、显示标题与标题回退状态。"""
+    """平台来源试读首行样例。"""
 
     id: str
     title: str
@@ -55,13 +56,13 @@ class PlatformSourcePreviewSample(BaseModel):
 
 
 class PlatformSourcePreview(BaseModel):
-    """试读的空结果与首行样例。"""
+    """平台来源试读结果模型。"""
 
     sample: PlatformSourcePreviewSample | None
 
 
 def check_platform_source_path(path: str) -> None:
-    """拒绝内部路径、路径穿越与已知游标分页接口。Args: path。"""
+    """校验平台来源路径合法性。Args: path。"""
     if not path.startswith("/") or path.startswith("//"):
         raise ValidationFailed("这一路来源的路径没配，或者不是一条平台路径")
     try:
@@ -86,10 +87,7 @@ def check_platform_source_path(path: str) -> None:
 
 
 def validate_source_config(kind: str, config: Mapping[str, Any]) -> None:
-    """拒绝没有接入的来源或无效配置，不让数据库 CHECK 代为报错。
-
-    Args: kind, config。
-    """
+    """按来源类型校验来源配置。Args: kind, config。"""
     models = {"platform": PlatformSourceConfig, "upload": UploadSourceConfig}
     model = models.get(kind)
     if model is None:

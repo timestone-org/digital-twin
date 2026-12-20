@@ -1,18 +1,4 @@
-"""地址空间节点的增删改查与值读写。
-
-⚠ **值不落库**（不变式 1、2）：写值只改运行时内存，`opcua_nodes.initial_value`
-是初值不是当前值。进程重启后所有节点回到初值，这是明确语义。
-
-⚠ **加/删节点与改 access_level 是热生效**（CONTEXT.md §6）：实例在跑就当场
-改地址空间，加完的节点即刻可被上位机读到、删掉的即刻读不到、改过可写位的
-即刻按新口径放行或拒绝，会话不断。为常规操作重启实例会踢掉全部上位机会话。
-
-⚠ **地址空间是外部 IO，绝不放进数据库事务**（database-standard）。因此两个
-方向的顺序是反的，都为了让失败留下可恢复的状态：
-
-- 加：先短事务落库，再改地址空间；地址空间失败则补偿删除那一行。
-- 删：先摘地址空间，再删库；库删失败时节点仍在库里，下次启动会重新建出来。
-"""
+"""提供 OPC UA 地址空间节点的增删改查、值读写与运行态同步服务。"""
 
 import asyncio
 import uuid
@@ -66,23 +52,20 @@ from opcua_server.apps.instance.services.presenter import (
 
 _logger = get_logger("opcua.nodes")
 
-# 并发建节点时「先查再插」漏掉的那一条，由唯一约束兜成 409
-_NODE_CONFLICTS = {
+_NODE_CONFLICTS = {  # 节点唯一约束对应的冲突异常映射
     "uq_opcua_nodes_instance_id_identifier": lambda: NodeIdentifierTaken(
         "该标识在本实例已被占用"
     ),
 }
 
-# 改了要重启才生效的节点字段。description 不参与地址空间构建。
+# 需重启生效的节点字段
 RESTART_FIELDS = frozenset({"browse_name", "data_type", "initial_value"})
-# 热生效档的字段：实例在跑就当场改运行中的地址空间（CONTEXT.md §6）
-HOT_FIELD_ACCESS_LEVEL = "access_level"
-# 方法节点要绑定服务端回调，本服务没有可绑定的用户代码（CONTEXT.md §3）
-NODE_CLASS_METHOD = "method"
+HOT_FIELD_ACCESS_LEVEL = "access_level"  # 可实时生效的访问级别字段
+NODE_CLASS_METHOD = "method"  # 不受支持的方法节点类别标识
 
 
 class NodeService:
-    """节点面的业务与事务边界。"""
+    """提供实例节点的管理与实时值读写服务。"""
 
     def __init__(
         self,
@@ -90,20 +73,14 @@ class NodeService:
         database: Database,
         supervisor: InstanceSupervisor,
     ) -> None:
-        """按数据库与实例管理器装配。
-
-        Args: database, supervisor。
-        """
+        """初始化节点服务。Args: database, supervisor。"""
         self._database = database
         self._supervisor = supervisor
         self._sync = NodeRuntimeSync(database=database, supervisor=supervisor)
         self._fallback_locks: dict[uuid.UUID, asyncio.Lock] = {}
 
     def _operation_lock(self, instance_id: uuid.UUID) -> asyncio.Lock:
-        """优先复用 supervisor 的实例操作锁，测试替身缺省时回退本地锁。
-
-        Args: instance_id。
-        """
+        """获取指定实例的操作互斥句柄。Args: instance_id。"""
         provider = getattr(self._supervisor, "operation_lock", None)
         if callable(provider):
             lock = provider(instance_id)
@@ -118,10 +95,7 @@ class NodeService:
         keyword: str | None,
         page: PageParams,
     ) -> NodePageOut:
-        """分页列出某实例的节点。
-
-        Args: instance_id, keyword, page。
-        """
+        """分页查询指定实例下的节点列表。Args: instance_id, keyword, page。"""
         async with self._database.session() as session:
             await session.connection(
                 execution_options={"isolation_level": "REPEATABLE READ"}
@@ -148,10 +122,7 @@ class NodeService:
     async def get_node(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
     ) -> NodeOut:
-        """取节点定义。
-
-        Args: instance_id, node_id。
-        """
+        """查询指定节点的定义信息。Args: instance_id, node_id。"""
         async with self._database.session() as session:
             return to_node_out(
                 await self._require_node(session, instance_id, node_id)
@@ -160,10 +131,7 @@ class NodeService:
     async def create_node(
         self, instance_id: uuid.UUID, payload: NodeCreateIn
     ) -> NodeMutationOut:
-        """建节点。实例在跑就当场加进地址空间，不必重启。
-
-        ⚠ `identifier` 冲突只报错，绝不自动改名（不变式 3）：上位系统的组态
-        硬编码着 NodeId，服务端替它换一个，现场所有组态一起废。
+        """创建节点并在实例运行时将其加入地址空间。
 
         Args: instance_id, payload。
         """
@@ -219,15 +187,10 @@ class NodeService:
         node_id: uuid.UUID,
         payload: NodeUpdateIn,
     ) -> NodeMutationOut:
-        """改节点定义。标识不可改——要换只能删了重建。
-
-        `access_level` 是热生效档：实例在跑就当场改运行中地址空间的可写位；
-        热改失败时保存不回滚，实例转待重启并把它计入 `pending_fields`。
+        """更新节点定义并同步可热生效字段。
 
         Args: instance_id, node_id, payload。
         """
-        # ⚠ 仅在涉及 access_level 热改时持有操作锁以串行运行时同步；
-        # 纯冷字段更新不触碰运行时，必须允许在实例重建期间保存并记为待重启
         lock = (
             self._operation_lock(instance_id)
             if payload.access_level is not None
@@ -262,7 +225,6 @@ class NodeService:
                 identifier = row.identifier
                 is_writable = bool(row.access_level & ACCESS_LEVEL_WRITE)
                 was_pending_restart = instance.has_pending_restart
-            # ⚠ 热改在事务之外，但在实例操作锁内：按提交序串行应用，防权限倒挂
             should_rewrite_access = HOT_FIELD_ACCESS_LEVEL in changed or (
                 payload.access_level is not None and was_pending_restart
             )
@@ -277,10 +239,7 @@ class NodeService:
             return NodeMutationOut(node=updated, pending_fields=pending)
 
     async def _reconcile_after_hot_update(self, instance_id: uuid.UUID) -> None:
-        """access_level 热改落定后复核待重启标记，解除残留提示。
-
-        Args: instance_id。
-        """
+        """在访问级别同步后更新实例待重启状态。Args: instance_id。"""
         async with self._database.session() as session:
             instance = await instance_crud.get(
                 session, instance_id, should_lock=True
@@ -293,11 +252,7 @@ class NodeService:
     async def delete_node(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
     ) -> list[str]:
-        """删节点。实例在跑就当场从地址空间摘掉，不必重启。
-
-        ⚠ 顺序与建节点相反：**先摘地址空间再删库**。反过来的话，库删成功而
-        地址空间摘失败，就成了「管理面没有、上位机还读得到」——那是最坏的
-        一种不一致，因为没有任何一侧的重启能自愈它。
+        """删除节点并在实例运行时将其从地址空间移除。
 
         Args: instance_id, node_id。
         """
@@ -323,10 +278,7 @@ class NodeService:
     async def read_value(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
     ) -> NodeValueOut:
-        """读节点当前值。
-
-        ⚠ 实例没在跑时读到的是**初值**而不是运行时的值，出参用 `is_live`
-        标注这一点——不标注的话调用方会把配置当成现场读数。
+        """读取节点当前实时值或未运行时的配置初值。
 
         Args: instance_id, node_id。
         """
@@ -357,10 +309,7 @@ class NodeService:
     async def write_value(
         self, instance_id: uuid.UUID, node_id: uuid.UUID, value: object
     ) -> NodeWriteOut:
-        """写节点值。**只改运行时内存，不写库。**
-
-        Args: instance_id, node_id, value。
-        """
+        """向运行中的实例节点写入新值。Args: instance_id, node_id, value。"""
         async with self._database.session() as session:
             row = await self._require_node(session, instance_id, node_id)
             identifier, node_id_text = row.identifier, node_id_of(row)
@@ -368,9 +317,6 @@ class NodeService:
         if running is None:
             raise InstanceNotRunning("实例未运行，无法写值")
         written = await running.write_value(identifier, value)
-        # ⚠ 这里**不**记值变化：地址空间上有一条内部订阅，管理面与上位机两条
-        # 写入路径都被它看见（runtime/valuewatch.py）。在这里再记一次，就有了
-        # 两个真源，将来新增写入路径时又会漏掉一个。
         return NodeWriteOut(
             identifier=identifier,
             node_id=node_id_text,
@@ -384,7 +330,7 @@ class NodeService:
         row: Node,
         changed: frozenset[str],
     ) -> list[str]:
-        """本次改动中尚未生效的字段。
+        """计算本次节点变更中尚未在运行态生效的字段。
 
         Args: session, instance, row, changed。
         """
@@ -409,10 +355,7 @@ class NodeService:
         instance_id: uuid.UUID,
         parent_id: uuid.UUID | None,
     ) -> str | None:
-        """把父节点的行 id 翻成它的标识；父节点不存在即抛。
-
-        ⚠ 不能默默当成「没有父节点」——那会把节点静默挂到 Objects 根下，
-        上位机按 BrowsePath 寻址时全部落空。
+        """查询父节点标识并校验其归属当前实例。
 
         Args: session, instance_id, parent_id。
         """
@@ -430,6 +373,10 @@ class NodeService:
         identifier: str,
         identifier_kind: str,
     ) -> None:
+        """校验节点标识在实例内未重复。
+
+        Args: session, instance_id, identifier, identifier_kind。
+        """
         existing = await node_crud.get_by_identifier(
             session, instance_id=instance_id, identifier=identifier
         )
@@ -451,6 +398,11 @@ class NodeService:
         node_class: str,
         exclude_id: uuid.UUID | None = None,
     ) -> None:
+        """校验同级属性节点浏览名不冲突。
+
+        Args: session, instance_id, parent_id, browse_name, node_class,
+            exclude_id。
+        """
         if await node_crud.has_property_browse_name_conflict(
             session,
             instance_id=instance_id,
@@ -468,6 +420,10 @@ class NodeService:
         *,
         should_lock: bool = False,
     ) -> Instance:
+        """获取指定实例记录，不存在时抛出异常。
+
+        Args: session, instance_id, should_lock。
+        """
         row = await instance_crud.get(
             session, instance_id, should_lock=should_lock
         )
@@ -479,6 +435,10 @@ class NodeService:
     async def _require_node(
         session: AsyncSession, instance_id: uuid.UUID, node_id: uuid.UUID
     ) -> Node:
+        """获取归属指定实例的节点记录，不存在时抛出异常。
+
+        Args: session, instance_id, node_id。
+        """
         row = await node_crud.get(session, node_id)
         if row is None or row.instance_id != instance_id:
             raise NodeNotFound("节点不存在于该实例")
@@ -488,7 +448,7 @@ class NodeService:
 async def reconcile_node_state(
     session: AsyncSession, instance: Instance, running: RunningInstance | None
 ) -> None:
-    """在父行被锁定时核对数据库与内存定义。
+    """核对实例已保存节点与运行态地址空间是否一致。
 
     Args: session, instance, running。
     """
@@ -502,10 +462,7 @@ async def reconcile_node_state(
 
 
 def _apply_node_update(row: Node, payload: NodeUpdateIn) -> frozenset[str]:
-    """把非空字段写进行，返回真正发生变化的字段名。
-
-    Args: row, payload。
-    """
+    """校验并应用节点更新字段，返回实际变更字段名。Args: row, payload。"""
     previous_initial = unwrap_value(row.initial_value)
     initial = payload.initial_value
     validate_initial_value(
@@ -519,7 +476,6 @@ def _apply_node_update(row: Node, payload: NodeUpdateIn) -> frozenset[str]:
         or type(initial) is not type(previous_initial)
     ):
         row.initial_value = wrap_value(initial)
-        # ⚠ JSONB 脏检查会把 1.0 与 1、0 与 false 视为相等。
         flag_modified(row, "initial_value")
         changed.add("initial_value")
     fields = payload.model_dump(exclude_unset=True, exclude={"initial_value"})
@@ -531,7 +487,7 @@ def _apply_node_update(row: Node, payload: NodeUpdateIn) -> frozenset[str]:
 
 
 def _validate_node_create(payload: NodeCreateIn) -> None:
-    """创建前校验可构建类别、标识与初值。Args: payload。"""
+    """校验节点创建请求的类别、标识与初值。Args: payload。"""
     if payload.node_class == NODE_CLASS_METHOD:
         raise ValidationFailed(
             "方法节点需要绑定服务端回调，本服务不提供可绑定的用户代码，"
@@ -544,19 +500,12 @@ def _validate_node_create(payload: NodeCreateIn) -> None:
 
 
 class NodeRuntimeSync:
-    """把落库的节点变更同步到运行中的地址空间。
-
-    单独成类不是为了拆行数：**库与地址空间之间的一致性**自成一件事，
-    它的两个方向顺序相反、失败处置也不同，混在增删改查里读不出这层意图。
-    """
+    """负责将节点变更同步至运行中的实例地址空间。"""
 
     def __init__(
         self, *, database: Database, supervisor: InstanceSupervisor
     ) -> None:
-        """按数据库与实例管理器装配。
-
-        Args: database, supervisor。
-        """
+        """初始化节点运行态同步器。Args: database, supervisor。"""
         self._database = database
         self._supervisor = supervisor
 
@@ -566,10 +515,7 @@ class NodeRuntimeSync:
         node_id: uuid.UUID,
         definition: NodeDefinition,
     ) -> None:
-        """把刚落库的节点加进运行中的地址空间；失败则补偿删除那一行。
-
-        ⚠ 不补偿就会留下「库里有、地址空间没有」的半成品：管理面列得出它，
-        上位机却读不到，而且要等到下次重启才会自愈。
+        """将新增节点同步至运行态地址空间。
 
         Args: instance_id, node_id, definition。
         """
@@ -583,10 +529,7 @@ class NodeRuntimeSync:
             raise
 
     async def discard(self, node_id: uuid.UUID) -> None:
-        """补偿删除。它自己失败也不能盖住原始异常，所以只记日志。
-
-        Args: node_id。
-        """
+        """移除未能同步至运行态的节点记录。Args: node_id。"""
         try:
             async with self._database.session() as session:
                 row = await node_crud.get(session, node_id)
@@ -604,13 +547,7 @@ class NodeRuntimeSync:
             )
 
     async def deactivate(self, instance_id: uuid.UUID, identifier: str) -> None:
-        """从运行中的地址空间摘掉节点。
-
-        ⚠ 运行时说它不在，就当作已达目的地继续删库：否则一次不一致会让这行
-        **永远删不掉**。但要记一条——不一致本身是要查的。
-
-        Args: instance_id, identifier。
-        """
+        """将节点从运行态地址空间中移除。Args: instance_id, identifier。"""
         running = self._supervisor.find(instance_id)
         if running is None:
             return
@@ -627,11 +564,7 @@ class NodeRuntimeSync:
     async def rewrite_access(
         self, instance_id: uuid.UUID, identifier: str, *, is_writable: bool
     ) -> bool:
-        """把新的可写位热改进运行中的地址空间；已生效或无需生效返回 True。
-
-        ⚠ 失败**不回滚**已落库的配置——值是合法的，错的只是「还没生效」。
-        降级方向显式：置实例待重启，由调用方把 access_level 计入
-        pending_fields，绝不静默假装已生效（CONTEXT.md §6）。
+        """同步更新运行态节点的可写访问权限。
 
         Args: instance_id, identifier, is_writable。
         """
@@ -653,10 +586,7 @@ class NodeRuntimeSync:
         return True
 
     async def _flag_restart(self, instance_id: uuid.UUID) -> None:
-        """把实例置成待重启。行已不在就算了——整台实例都删了。
-
-        Args: instance_id。
-        """
+        """将指定实例标记为存在待重启生效变更。Args: instance_id。"""
         async with self._database.session() as session:
             row = await instance_crud.get(session, instance_id)
             if row is not None:

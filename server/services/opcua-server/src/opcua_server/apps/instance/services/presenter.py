@@ -1,12 +1,4 @@
-"""把 ORM 行 + 运行时实况拼成对外模型。
-
-⚠ ORM 模型不直接返给 HTTP 层（code-style-python.md）。更重要的是：出参里
-一半字段来自库、一半来自运行时，只有在这里合流才说得清哪一半是哪一半。
-
-⚠ `pending_fields` **不落库**，而是拿库里的配置与运行中实例的 spec 现场比对。
-理由：没在跑的实例无所谓「未生效」——它下次起来读的就是库里的新值。
-把它存下来反而会长出第三份真相，与库和运行时都可能不一致。
-"""
+"""提供实例与节点的对外视图模型转换及运行时节点定义构建能力。"""
 
 from opcua_server.apps.instance.endpoint import endpoint_url
 from opcua_server.apps.instance.errors import NodeValueRejected
@@ -22,38 +14,25 @@ from opcua_server.apps.instance.schemas import (
     NodeOut,
 )
 
-# AccessLevel 的 CurrentWrite 位。OPC UA 用一个字节的位掩码表达访问级别。
-ACCESS_LEVEL_WRITE = 0x2
+ACCESS_LEVEL_WRITE = 0x2  # 访问级别的可写标志位
 
-# ⚠ `initial_value` 列是 JSONB 且模型标注为 `dict[str, object]`，而节点初值
-# 是标量。统一封装成 `{"value": <标量>}`：直接存裸标量会让列的类型标注与
-# 实际内容长期不符，读的人要靠猜。封装与拆封只在这里发生。
-_VALUE_KEY = "value"
+_VALUE_KEY = "value"  # 节点初值存储键名
 
 
 def wrap_value(value: object | None) -> dict[str, object] | None:
-    """标量 → JSONB 的存储形状。
-
-    Args: value。
-    """
+    """将节点初值包装为结构化存储对象。Args: value。"""
     return None if value is None else {_VALUE_KEY: value}
 
 
 def unwrap_value(stored: dict[str, object] | None) -> object | None:
-    """JSONB 的存储形状 → 标量。
-
-    Args: stored。
-    """
+    """从结构化存储对象中提取节点初值。Args: stored。"""
     return None if stored is None else stored.get(_VALUE_KEY)
 
 
 def endpoint_url_of(
     row: Instance, host: str, running: RunningInstance | None = None
 ) -> str:
-    """对外展示的 endpoint。host 由部署决定，不是实例配置的一部分。
-
-    Args: row, host, running。
-    """
+    """构建实例对外暴露的端点地址。Args: row, host, running。"""
     if running is not None:
         spec = running.spec
         return endpoint_url(host, spec.port, f"/{spec.endpoint_path}")
@@ -63,7 +42,7 @@ def endpoint_url_of(
 def pending_fields_of(
     row: Instance, running: RunningInstance | None
 ) -> list[str]:
-    """库里的配置与运行中的 spec 有哪些对不上。没在跑就是空表。
+    """计算实例已保存配置与运行态配置之间的差异字段。
 
     Args: row, running。
     """
@@ -85,10 +64,7 @@ def pending_fields_of(
 
 
 def node_id_of(node: Node) -> str:
-    """完整 NodeId。命名空间索引由系统钉死为 2（不变式 4）。
-
-    Args: node。
-    """
+    """格式化节点的完整 OPC UA NodeId 字符串。Args: node。"""
     try:
         return format_node_id(
             node.identifier, node.identifier_kind, is_canonical=False
@@ -99,10 +75,7 @@ def node_id_of(node: Node) -> str:
 
 
 def to_node_out(node: Node) -> NodeOut:
-    """节点行 → 对外模型。
-
-    Args: node。
-    """
+    """将节点记录转换为对外输出模型。Args: node。"""
     return NodeOut(
         id=node.id,
         instance_id=node.instance_id,
@@ -131,7 +104,7 @@ def to_instance_out(
     node_count: int,
     host: str,
 ) -> InstanceOut:
-    """实例行 + 运行时实况 → 对外模型。
+    """结合运行状态将实例记录转换为对外输出模型。
 
     Args: row, running, is_running, node_count, host。
     """
@@ -165,16 +138,11 @@ def to_instance_out(
 
 
 def definitions_of(nodes: list[Node]) -> tuple[NodeDefinition, ...]:
-    """节点行 → 运行时的节点定义，并把 `parent_id` 翻成父节点的**标识**。
-
-    ⚠ 库里用行 id 表达父子，运行时按标识寻址（标识才是上位机看得见的那个）。
-    翻译只在这里发生，缺了这一步父子关系会整棵丢失而不报错。
-
-    Args: nodes。
-    """
+    """将节点记录列表转换为运行态节点定义元组。Args: nodes。"""
     identifier_of = {node.id: node.identifier for node in nodes}
 
     def parent_of(node: Node) -> str | None:
+        """获取节点的父节点标识。Args: node。"""
         parent_id = node.parent_id
         return None if parent_id is None else identifier_of.get(parent_id)
 
@@ -182,7 +150,7 @@ def definitions_of(nodes: list[Node]) -> tuple[NodeDefinition, ...]:
 
 
 def definition_of(node: Node, parent_identifier: str | None) -> NodeDefinition:
-    """单行 → 定义。
+    """将单条节点记录转换为运行态节点定义。
 
     Args: node, parent_identifier。
     """

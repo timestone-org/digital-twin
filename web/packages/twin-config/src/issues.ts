@@ -1,7 +1,4 @@
-/**
- * @fileoverview 归一化吞不掉的那几类错：重复 id、悬空引用与画不出来的配置。
- * 归一化只管形状，这些必须响亮报出去——静默降级对人尚可忍受，对 Agent 是致命的（ADR-0012）。
- */
+/** @fileoverview 孪生配置的语义完整性诊断，检出重复标识、悬空引用与无效配置。 */
 import { MIN_ROAM_TOUR_STOPS } from './normalizeScene'
 import { partFocusView } from './cameraSelect'
 import { panelFieldSpan, panelKindUsesRange } from './panelGraph'
@@ -15,11 +12,10 @@ import {
 } from './partTree'
 import type { TwinConfig } from './types'
 
-/** 模型与漫游都是单例段，没有实体 id；诊断面板按它们跳到对应检查器。 */
-const ROAM_TOUR_ENTITY_ID = 'roamTour'
-const MODEL_ENTITY_ID = 'model'
+const ROAM_TOUR_ENTITY_ID = 'roamTour' // 漫游配置诊断实体标识
+const MODEL_ENTITY_ID = 'model' // 模型配置诊断实体标识
 
-/** 问题种类。 */
+// 孪生配置诊断问题类型集合
 export const TWIN_CONFIG_ISSUE_KINDS = [
   'duplicate-id',
   'duplicate-field-key',
@@ -45,9 +41,10 @@ export const TWIN_CONFIG_ISSUE_KINDS = [
   'model-effect-orphan-vars',
   'model-effect-duplicate-var',
 ] as const
+/** 孪生配置诊断问题类型。 */
 export type TwinConfigIssueKind = (typeof TWIN_CONFIG_ISSUE_KINDS)[number]
 
-/** 一条配置问题。`path` 是出问题的字段路径，如 `anchors[2].id`。 */
+/** 单条孪生配置诊断问题记录。 */
 export interface TwinConfigIssue {
   kind: TwinConfigIssueKind
   entityId: string
@@ -55,6 +52,11 @@ export interface TwinConfigIssue {
   detail: string
 }
 
+/**
+ * 检查实体列表中的重复标识。
+ * @param section 配置段名称
+ * @param items 含标识的实体列表
+ */
 function duplicateIds(
   section: string,
   items: readonly { id: string }[],
@@ -76,10 +78,10 @@ function duplicateIds(
 }
 
 /**
- * 一组字段里重复的 key；只报后出现的那个。
- * @param fields 一张牌或一份部件详情的字段
- * @param entityId 牌或部件的 id
- * @param path 这组字段在配置里的路径
+ * 检查单组字段中的重复字段键。
+ * @param fields 待检查字段列表
+ * @param entityId 所属实体标识
+ * @param path 字段组路径
  */
 function duplicateKeysIn(
   fields: readonly { key: string }[],
@@ -102,8 +104,8 @@ function duplicateKeysIn(
 }
 
 /**
- * 同一张牌、同一份部件详情里字段 key 重复。
- * ⚠ 实时值按「实体 id::字段 key」缝：重复时后一个盖掉前一个，界面上两行同一个数。
+ * 检查信息牌与部件详情中的重复字段键。
+ * @param config 归一化后的孪生配置
  */
 function duplicateFieldKeys(config: TwinConfig): TwinConfigIssue[] {
   return [
@@ -121,9 +123,8 @@ function duplicateFieldKeys(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 视点切换控件里列到的、但 `cameras` 里没有的 id。
- * ⚠ 渲染层对这种项是「直接不显示」——不报出来的话，用户看到的是一个少了
- * 两三个按钮的切换条，而配置里明明写着。
+ * 检查视点切换条中不存在的视点引用。
+ * @param config 归一化后的孪生配置
  */
 function danglingCameras(config: TwinConfig): TwinConfigIssue[] {
   const known = new Set(config.cameras.map((item) => item.id))
@@ -139,9 +140,9 @@ function danglingCameras(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 信息牌指到一个不存在的锚点。
- * ⚠ 渲染层对这种牌是「退回自己的坐标继续画」——不报出来的话，牌会安静地
- * 停在原点或某个旧位置，而配置里明明写着锚点名。
+ * 检查信息牌中不存在的锚点引用。
+ * @param config 归一化后的孪生配置
+ * @param known 存在的锚点标识集合
  */
 function danglingPanelAnchors(
   config: TwinConfig,
@@ -159,7 +160,10 @@ function danglingPanelAnchors(
     }))
 }
 
-/** 外观来源失配时保留引用并回退本部件配置。 */
+/**
+ * 检查部件详情外观来源引用的信息牌是否存在。
+ * @param config 归一化后的孪生配置
+ */
 function missingDetailStyles(config: TwinConfig): TwinConfigIssue[] {
   const panelIds = new Set(config.panels.map((panel) => panel.id))
   return config.parts.flatMap((part, index) =>
@@ -179,6 +183,10 @@ function missingDetailStyles(config: TwinConfig): TwinConfigIssue[] {
   )
 }
 
+/**
+ * 检查锚点关联的详情部件是否存在。
+ * @param config 归一化后的孪生配置
+ */
 function danglingAnchorDetails(config: TwinConfig): TwinConfigIssue[] {
   const parts = new Set(config.parts.map((part) => part.id))
   return config.anchors.flatMap((anchor, index) =>
@@ -195,7 +203,11 @@ function danglingAnchorDetails(config: TwinConfig): TwinConfigIssue[] {
   )
 }
 
-/** 能量流路径上指到一个不存在的锚点。那一段会被直接跳过。 */
+/**
+ * 检查能量流路径中不存在的锚点引用。
+ * @param config 归一化后的孪生配置
+ * @param known 存在的锚点标识集合
+ */
 function danglingFlowAnchors(
   config: TwinConfig,
   known: ReadonlySet<string>,
@@ -214,9 +226,9 @@ function danglingFlowAnchors(
 }
 
 /**
- * 能画出来的路径点数：只数解析得出的锚点，紧挨着的同一站只算一个。
- * @param path 路径上的锚点 id
- * @param known 存在的锚点 id
+ * 统计能量流路径中有效且连续去重的锚点数量。
+ * @param path 路径锚点标识序列
+ * @param known 存在的锚点标识集合
  */
 function drawableStops(
   path: readonly string[],
@@ -233,9 +245,9 @@ function drawableStops(
 }
 
 /**
- * 能量流可解析的点不足两个。
- * ⚠ 一条线至少要两点，渲染层对这种流是整条不画——不报出来的话，用户看到的是
- * 「配了一条流但画面上什么都没有」。
+ * 检查有效路径点不足两个的能量流。
+ * @param config 归一化后的孪生配置
+ * @param known 存在的锚点标识集合
  */
 function shortFlows(
   config: TwinConfig,
@@ -253,9 +265,9 @@ function shortFlows(
 }
 
 /**
- * 部件的点击取景指到一个不存在的预设视点。
- * ⚠ 渲染层对这种部件是「退回把它框进画面」——不报出来的话，用户看到的是
- * 「远距点它飞到的位置跟配的视点对不上」，而那与飞行没生效看起来一模一样。
+ * 检查部件点击取景中不存在的预设视点引用。
+ * @param config 归一化后的孪生配置
+ * @param known 存在的视点标识集合
  */
 function danglingPartCameras(
   config: TwinConfig,
@@ -275,9 +287,9 @@ function danglingPartCameras(
 }
 
 /**
- * 点击动作选了「飞到取景」，却既没有取景快照也没有预设视点。
- * ⚠ 渲染层这时退回 `approach`——不报出来的话，用户以为配好了一个机位，
- * 而现场飞到的是自动算出来的另一个位置。
+ * 检查启用取景跳转但缺少有效目标的部件点击配置。
+ * @param config 归一化后的孪生配置
+ * @param known 存在的视点标识集合
  */
 function partFocusWithoutTarget(
   config: TwinConfig,
@@ -304,9 +316,8 @@ function partFocusWithoutTarget(
 }
 
 /**
- * 配了远距取景，却没配远近分界：远档整个不存在，那个取景永远飞不到。
- * ⚠ 不报的话，用户看到的是「配好了机位，点了却还是原地」——而配置里两处
- * 分别看都挑不出毛病。
+ * 检查远距取景无法触发的部件配置。
+ * @param config 归一化后的孪生配置
  */
 function unreachablePartFarAction(config: TwinConfig): TwinConfigIssue[] {
   return config.parts
@@ -323,11 +334,8 @@ function unreachablePartFarAction(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 配了详情字段，自己不弹窗、也没有一个弹得出来的上级。
- * ⚠ 这些字段照样占绑定行——不报出来的话，用户绑完点位怎么点都看不到它们，
- * 而绑点面板上那几行看起来一切正常。
- * ⚠ 判定必须连**祖先**一起看：子件是从父件的装配栏里带出来看的，按「只看自己的
- * near」判会把每一个子件都报一遍，而那正是这次要显示的东西。
+ * 检查配置了详情字段但无法通过交互打开的部件。
+ * @param config 归一化后的孪生配置
  */
 function unreachablePartDetails(config: TwinConfig): TwinConfigIssue[] {
   const linked = new Set(
@@ -350,9 +358,8 @@ function unreachablePartDetails(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 近距点击要弹窗，详情却一个字段都没有：弹出来是一张空卡片。
- * ⚠ 后代里有取数的部件时不报：那是**纯容器父件**——机组自己不取数，四个子件
- * 各自取数，弹窗左栏正好把它们列出来。报了的话这个合法配法会一直挂着红点。
+ * 检查启用详情弹窗但自身及后代均无详情字段的部件。
+ * @param config 归一化后的孪生配置
  */
 function emptyPartDetails(config: TwinConfig): TwinConfigIssue[] {
   return config.parts
@@ -369,9 +376,8 @@ function emptyPartDetails(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 上级指到一个不存在的部件。
- * ⚠ 运行态对这种部件是「当顶层照常弹」——不报出来的话，它安静地从父件的装配栏里
- * 没了，而配置里明明写着上级。
+ * 检查部件配置中不存在的上级部件引用。
+ * @param config 归一化后的孪生配置
  */
 function danglingPartParents(config: TwinConfig): TwinConfigIssue[] {
   const known = new Set(config.parts.map((item) => item.id))
@@ -388,9 +394,8 @@ function danglingPartParents(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 沿上级往上走回到了自己（含直接指向自己）。
- * ⚠ 建树的那一支会断在重复那一环——不报出来的话，装配栏上安静地少几行，
- * 而没有任何迹象说明为什么少的是它们。
+ * 检查存在自指或循环引用的部件层级关系。
+ * @param config 归一化后的孪生配置
  */
 function partParentCycles(config: TwinConfig): TwinConfigIssue[] {
   return config.parts
@@ -408,9 +413,8 @@ function partParentCycles(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 装配压得太深。
- * ⚠ 这是可用性提醒不是错误：弹窗左栏每深一层缩进一格，压到第五层往后一行
- * 只剩两三个字的宽度。
+ * 检查超出建议层级深度的部件装配关系。
+ * @param config 归一化后的孪生配置
  */
 function deepPartParents(config: TwinConfig): TwinConfigIssue[] {
   return config.parts
@@ -429,9 +433,8 @@ function deepPartParents(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 开了分档染色，却一档都没配。
- * ⚠ 渲染层对这种规则是「永远走回落色」——不报出来的话，用户看到的是
- * 「绑了点位、值也在变，颜色却一动不动」，而那与点位没通表现完全一样。
+ * 检查启用分档染色但未配置任何档位的部件。
+ * @param config 归一化后的孪生配置
  */
 function tintWithoutStops(config: TwinConfig): TwinConfigIssue[] {
   return config.parts
@@ -447,9 +450,8 @@ function tintWithoutStops(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 区间档的上界不大于下界，这一档永远命中不了。
- * ⚠ 上界**不含**，所以 `from === to` 也是空区间——它看起来像「正好等于这个值」，
- * 实际一次都不会命中，而界面上两个数字并排摆着看不出问题。
+ * 检查染色区间上下界无效的空区间档位。
+ * @param config 归一化后的孪生配置
  */
 function emptyTintRanges(config: TwinConfig): TwinConfigIssue[] {
   return config.parts.flatMap((part, index) =>
@@ -468,9 +470,9 @@ function emptyTintRanges(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 漫游轨迹里列到的、但 `cameras` 里没有的 id。
- * ⚠ 运行态对这种项是「跳过这一站」——不报出来的话，用户看到的是轨迹莫名少飞
- * 两站，而配置里明明还写着。
+ * 检查漫游轨迹中不存在的视点引用。
+ * @param config 归一化后的孪生配置
+ * @param known 存在的视点标识集合
  */
 function danglingRoamCameras(
   config: TwinConfig,
@@ -488,13 +490,11 @@ function danglingRoamCameras(
 }
 
 /**
- * 开了漫游，可用的视点却不足两个。
- * ⚠ 一段都摊不出来时运行态整条不播——不报出来的话，用户看到的是「开关明明
- * 开着，镜头却一动不动」。
+ * 检查启用漫游但可用视点不足两个的配置。
+ * @param config 归一化后的孪生配置
  */
 function shortRoamTour(config: TwinConfig): TwinConfigIssue[] {
   const tour = config.roamTour
-  // ⚠ 与真正起播的轨迹同一份过滤：悬空的与解不出姿态的都不算一站
   const usable = roamTourStops(config.cameras, tour)
   if (!tour.enabled || usable.length >= MIN_ROAM_TOUR_STOPS) return []
   return [
@@ -508,9 +508,8 @@ function shortRoamTour(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 图形字段的量程上限不大于下限：进度条、仪表与趋势线都算不出「占几成」。
- * ⚠ 渲染层遇到这一档退回纯文本——图形安静地不见了，配置里却明明配着，
- * 不报出来用户只会以为是画法没生效。
+ * 检查信息牌图形字段的无效量程配置。
+ * @param config 归一化后的孪生配置
  */
 function emptyPanelRanges(config: TwinConfig): TwinConfigIssue[] {
   return config.panels.flatMap((panel, index) =>
@@ -527,7 +526,10 @@ function emptyPanelRanges(config: TwinConfig): TwinConfigIssue[] {
   )
 }
 
-/** 模型特效配置的完整性检查：未选方案、无模型残留、孤儿变量与重复变量 key。 */
+/**
+ * 检查模型特效配置的完整性与变量键唯一性。
+ * @param config 归一化后的孪生配置
+ */
 function modelEffectIssues(config: TwinConfig): TwinConfigIssue[] {
   const { asset, effect } = config.model
   const issues: TwinConfigIssue[] = []
@@ -575,9 +577,8 @@ function modelEffectIssues(config: TwinConfig): TwinConfigIssue[] {
 }
 
 /**
- * 收齐一份归一化配置里的全部问题，按重复 id → 悬空引用 → 画不出来的顺序；
- * 没有问题返回空数组。
- * @param config 归一化后的配置
+ * 收集归一化孪生配置中的全部语义问题，无问题时返回空数组。
+ * @param config 归一化后的孪生配置
  */
 export function collectTwinConfigIssues(config: TwinConfig): TwinConfigIssue[] {
   const anchorIds = new Set(config.anchors.map((item) => item.id))

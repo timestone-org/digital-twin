@@ -137,6 +137,10 @@ const toolbarItems = computed<DtToolbarItem[]>(() => {
   return items
 })
 
+/**
+ * 处理收纳在溢出菜单中的工具条操作。
+ * @param item 被选中的工具条项
+ */
 function onOverflowSelect(item: DtToolbarItem): void {
   const pipelineId = props.pipeline?.id
   if (item.id === 'runs' && pipelineId) {
@@ -162,7 +166,6 @@ function onOverflowSelect(item: DtToolbarItem): void {
     @select="onOverflowSelect"
   >
     <template #item-runs>
-      <!-- ⚠ custom：不然渲染成 <a> 里套 <button>，Tab 停两次、读屏读成「链接，按钮」 -->
       <RouterLink
         v-if="pipeline"
         v-slot="{ navigate }"

@@ -1,15 +1,4 @@
-/**
- * @fileoverview 信息牌的原生 DOM 外壳与字段画法。
- *
- * ⚠ 全部文本走 `textContent`——牌名、副标题、字段标签、单位与静态文案都是用户可控
- * 文本，拼进 `innerHTML` 就是一个注入点（code-style-typescript §10）。
- * ⚠ 绝不在这里内联 border / background / border-radius / padding：内联样式的优先级
- * 压过样式表里的任何选择器，八种变体会全部长成一个样。逐牌不同的取色、尺寸与占比
- * 一律走 CSS 变量，观感留给 `styles/panel.scss` 按变体分。
- * ⚠ 挂点是一个 0×0 的容器：CSS3D 把元素按 `translate(-50%,-50%)` 摆在世界坐标上，
- * 尺寸为零时那个点正落在锚点上，卡片再相对它偏出去——这样「牌在锚点上方、一条引线
- * 连回来」才画得出来。卡片自己当挂点的话，偏移会把锚点一起带走。
- */
+/** @fileoverview 信息牌原生 DOM 构建与字段渲染更新模块。 */
 import type {
   TwinPanel,
   TwinPanelField,
@@ -29,60 +18,59 @@ import {
 
 import { createMiniBars, createSparkline, type PanelChart } from './panelChart'
 
-/** 没有读数、也没有静态文案时的占位符 */
-export const NO_VALUE_TEXT = '—'
+export const NO_VALUE_TEXT = '—' // 无读数且无静态文案时的占位文本
 
-/** 陈旧读数的可读提示 */
-const STALE_HINT = '数据可能过期'
+const STALE_HINT = '数据可能过期' // 陈旧读数的提示文案
 
-/** 卡片基准字号，px；`fontScale` 乘在它上面。 */
-const BASE_FONT_PX = 11
+const BASE_FONT_PX = 11 // 信息牌基准字号（像素）
 
-/** 升降角标的三个字面量。 */
-const DELTA_MARKS = { up: '▲', down: '▼', flat: '—' } as const
+const DELTA_MARKS = { up: '▲', down: '▼', flat: '—' } as const // 升降角标符号映射
 
-/** 一个字段在牌上的落点：刷新时只改这几个节点。 */
+/** 信息牌单个字段对应的 DOM 节点与增量状态。 */
 export interface PanelFieldView {
   field: TwinPanelField
-  /** `<牌 id>::<字段 key>`，实时值按它索引。 */
+  /** 字段实时值索引键。 */
   valueKey: string
-  /** 整行的根，色档写在它的 `data-tone` 上。 */
+  /** 字段行根元素。 */
   row: HTMLElement
-  /** 读数文本的落点。 */
+  /** 字段值文本节点。 */
   valueEl: HTMLElement
-  /** 单位单独成节点的那两档（大字与仪表）；其余为 null，单位已拼进读数里。 */
+  /** 独立单位文本节点。 */
   unitEl: HTMLElement | null
-  /** 迷你图；不攒序列的画法为 null。 */
+  /** 迷你图表实例。 */
   chart: PanelChart | null
-  /** 升降角标；只有 `delta` 档有。 */
+  /** 升降角标节点。 */
   deltaEl: HTMLElement | null
-  /** 上一次的有限读数，`delta` 拿它比；没收到过是 null。 */
+  /** 上一次有效的数值读数。 */
   last: number | null
-  /** 上一次刷进序列与升降的原始读数；还没刷过是 `UNPAINTED`。 */
+  /** 上一次渲染的原始读数值。 */
   lastRaw: unknown
 }
 
-/** 还没刷过任何一轮读数的哨兵；与任何真实读数都不 `Object.is` 相等。 */
-const UNPAINTED: unique symbol = Symbol('unpainted')
+const UNPAINTED: unique symbol = Symbol('unpainted') // 尚未渲染过读数的哨兵标识
 
-/** 建好的一张牌。 */
+/** 已构建完成的信息牌节点集合。 */
 export interface PanelCard {
-  /** 挂给 CSS3D 的那个 0×0 容器。 */
+  /** 信息牌挂载根容器。 */
   mount: HTMLElement
-  /** 卡片本体。 */
+  /** 信息牌卡片本体元素。 */
   card: HTMLElement
+  /** 信息牌各字段视图列表。 */
   fields: PanelFieldView[]
 }
 
-/** 色规格 → 能写进 style 的字符串；token 要包一层 `var()`。 */
+/**
+ * 将颜色规格转换为可用于样式属性的值。
+ * @param spec CSS 变量名或颜色值字符串
+ */
 function cssColor(spec: string): string {
   return spec.startsWith('--') ? `var(${spec})` : spec
 }
 
 /**
- * 把这张牌的个性写成 CSS 变量与开关属性，挂在外层容器上让卡片与引线一起继承。
- * @param mount 挂点容器
- * @param panel 归一化后的信息牌
+ * 将信息牌外观配置写入挂载容器的样式变量与数据属性。
+ * @param mount 挂载根容器元素
+ * @param panel 归一化后的信息牌配置
  */
 function styleMount(mount: HTMLElement, panel: TwinPanel): void {
   const { style } = panel
@@ -106,18 +94,17 @@ function styleMount(mount: HTMLElement, panel: TwinPanel): void {
   if (style.animate) mount.dataset.animate = 'on'
 }
 
-/** 卡片自己的版式开关；观感全部由样式表按这两个属性分。 */
+/**
+ * 为卡片本体设置密度与列数属性。
+ * @param card 卡片本体元素
+ * @param style 信息牌样式配置
+ */
 function flagCard(card: HTMLElement, style: TwinPanelStyle): void {
   card.dataset.density = style.density
   card.dataset.columns = String(style.columns)
 }
 
-/**
- * 外壳层：背景、描边、切角与投影都画在它身上，卡片本体不带这些。
- * ⚠ 这是「四角括号在切角变体上不见了」的修法：`clip-path` 连**后代一起裁**，
- * 画在卡片上时把装饰层与内容一并切掉，而配置里明明开着。切角只裁这一层，
- * 装饰与内容就都逃得出来。
- */
+/** 构建信息牌背景外壳节点。 */
 function buildShell(): HTMLElement {
   const shell = span('twin-panel__shell')
   shell.setAttribute('aria-hidden', 'true')
@@ -125,9 +112,8 @@ function buildShell(): HTMLElement {
 }
 
 /**
- * 三层装饰各出一个自己的节点，不共用伪元素。
- * ⚠ 挤在 `::before` / `::after` 上时，「战术 HUD + 四角括号」这类组合会互相覆盖：
- * 后写的那条选择器赢，另一件装饰安静地不见了，而配置里明明两个都开着。
+ * 构建信息牌的装饰层节点列表。
+ * @param style 信息牌样式配置
  */
 function buildDecor(style: TwinPanelStyle): HTMLElement[] {
   const decor: HTMLElement[] = []
@@ -138,6 +124,11 @@ function buildDecor(style: TwinPanelStyle): HTMLElement[] {
   return decor
 }
 
+/**
+ * 创建带类名与可选文本的 `span` 元素。
+ * @param className CSS 类名
+ * @param text 可选文本内容
+ */
 function span(className: string, text = ''): HTMLElement {
   const el = document.createElement('span')
   el.className = className
@@ -148,13 +139,20 @@ function span(className: string, text = ''): HTMLElement {
   return el
 }
 
+/**
+ * 创建带类名的 `div` 元素。
+ * @param className CSS 类名
+ */
 function div(className: string): HTMLElement {
   const el = document.createElement('div')
   el.className = className
   return el
 }
 
-/** 页眉：副标题那行小字压在标题上；两个都空就不画。 */
+/**
+ * 构建信息牌页眉区域，标题与副标题均为空时返回 `null`。
+ * @param panel 归一化后的信息牌配置
+ */
 function buildHead(panel: TwinPanel): HTMLElement | null {
   if (panel.name === '' && panel.subtitle === '') return null
   const head = div('twin-panel__head')
@@ -169,7 +167,10 @@ function buildHead(panel: TwinPanel): HTMLElement | null {
   return head
 }
 
-/** 页脚：一行小字配三个指示块；文案空就不画。 */
+/**
+ * 构建信息牌页脚区域，脚注为空时返回 `null`。
+ * @param panel 归一化后的信息牌配置
+ */
 function buildFoot(panel: TwinPanel): HTMLElement | null {
   if (panel.footnote === '') return null
   const foot = div('twin-panel__foot')
@@ -182,13 +183,19 @@ function buildFoot(panel: TwinPanel): HTMLElement | null {
   return foot
 }
 
-/** 标签行左侧那段文字：大字与仪表两档把前缀提到标签里，读数只留数值。 */
+/**
+ * 生成字段的标签展示文本。
+ * @param field 信息牌字段配置
+ */
 function labelText(field: TwinPanelField): string {
   if (field.kind !== 'hero' && field.kind !== 'gauge') return field.label
   return [field.prefix, field.label].filter((part) => part !== '').join(' ')
 }
 
-/** 一行的头：左标签右读数。 */
+/**
+ * 构建常规字段的标签与读数行。
+ * @param field 信息牌字段配置
+ */
 function buildLine(field: TwinPanelField): {
   line: HTMLElement
   valueEl: HTMLElement
@@ -200,7 +207,10 @@ function buildLine(field: TwinPanelField): {
   return { line, valueEl }
 }
 
-/** 状态徽标与只读开关指示。 */
+/**
+ * 构建状态徽标类字段的节点结构。
+ * @param field 信息牌字段配置
+ */
 function buildState(field: TwinPanelField): {
   row: HTMLElement
   valueEl: HTMLElement
@@ -220,14 +230,17 @@ function buildState(field: TwinPanelField): {
   return { row, valueEl }
 }
 
-/** 数值与单位分开成节点的那两档共用的落点。 */
+/** 数值与单位分离展示的字段行结构。 */
 interface SplitRow {
   row: HTMLElement
   valueEl: HTMLElement
   unitEl: HTMLElement
 }
 
-/** 大字主指标：标签在上，数值与单位在下。 */
+/**
+ * 构建大字主指标字段的节点结构。
+ * @param field 信息牌字段配置
+ */
 function buildHero(field: TwinPanelField): SplitRow {
   const row = div('twin-panel__row')
   row.dataset.kind = 'hero'
@@ -240,7 +253,10 @@ function buildHero(field: TwinPanelField): SplitRow {
   return { row, valueEl, unitEl }
 }
 
-/** 环形仪表：圆环按占比填，数值压在圆心。 */
+/**
+ * 构建环形仪表字段的节点结构。
+ * @param field 信息牌字段配置
+ */
 function buildGauge(field: TwinPanelField): SplitRow {
   const row = div('twin-panel__row')
   row.dataset.kind = 'gauge'
@@ -254,7 +270,11 @@ function buildGauge(field: TwinPanelField): SplitRow {
   return { row, valueEl, unitEl }
 }
 
-/** 头一行加一件附属图形的那几档。 */
+/**
+ * 构建带可选附属图形的字段行节点。
+ * @param field 信息牌字段配置
+ * @param extra 可选附属图形元素
+ */
 function buildLined(
   field: TwinPanelField,
   extra: Element | null,
@@ -275,14 +295,17 @@ function buildLined(
   return { row, valueEl, deltaEl }
 }
 
-/** 进度条的槽；填多少由 `--tp-fill` 决定。 */
+/** 构建进度条轨道节点。 */
 function buildTrack(): HTMLElement {
   const track = div('twin-panel__track')
   track.append(document.createElement('i'))
   return track
 }
 
-/** 这一档要不要一件附属图形，以及它是不是一张攒序列的迷你图。 */
+/**
+ * 根据字段类型创建对应的附属图形与迷你图实例。
+ * @param field 信息牌字段配置
+ */
 function extraOf(field: TwinPanelField): {
   element: Element | null
   chart: PanelChart | null
@@ -299,6 +322,11 @@ function extraOf(field: TwinPanelField): {
   return { element: null, chart: null }
 }
 
+/**
+ * 构建单个字段的完整视图对象。
+ * @param panelId 所属信息牌标识
+ * @param field 信息牌字段配置
+ */
 function buildFieldView(
   panelId: string,
   field: TwinPanelField,
@@ -322,8 +350,8 @@ function buildFieldView(
 }
 
 /**
- * 建一张牌的全部 DOM。
- * @param panel 归一化后的信息牌
+ * 构建整张信息牌的原生 DOM 结构。
+ * @param panel 归一化后的信息牌配置
  */
 export function buildPanelCard(panel: TwinPanel): PanelCard {
   const mount = div('twin-panel-mount')
@@ -347,7 +375,6 @@ export function buildPanelCard(panel: TwinPanel): PanelCard {
   if (foot !== null) card.append(foot)
   card.append(...buildDecor(panel.style))
 
-  // 引线与锚点小环画在卡片之前，卡片才压在它们上面
   if (panel.style.orient !== 'center') {
     mount.append(div('twin-panel-lead'), div('twin-panel-anchor'))
   }
@@ -355,23 +382,29 @@ export function buildPanelCard(panel: TwinPanel): PanelCard {
   return { mount, card, fields }
 }
 
-/** 一路读数当前该显示什么。 */
+/** 字段当前待展示的读数信息。 */
 interface Reading {
-  /** 数值本体，或退回的静态文案 / 占位符。 */
+  /** 格式化后的数值文本或占位文案。 */
   num: string
-  /** `前缀 数值 单位` 三段拼好。 */
+  /** 拼接前缀与单位后的完整展示文本。 */
   text: string
   unit: string
-  /** 拿到实时读数了没有。 */
+  /** 是否存在有效实时读数。 */
   live: boolean
-  /** 实时读数原值；没有实时值时是 undefined。 */
+  /** 有效实时读数的原始值。 */
   raw: unknown
-  /** 已绑定槽的取数状态；未绑定时为 undefined。 */
+  /** 已绑定槽位的取数状态。 */
   slotState: TwinValueState | undefined
-  /** 读数来自过期缓存或已断连的实时通道。 */
+  /** 当前读数是否处于陈旧状态。 */
   isStale: boolean
 }
 
+/**
+ * 更新字段行上的槽位状态与陈旧标记属性。
+ * @param row 字段行元素
+ * @param slotState 槽位取数状态
+ * @param isStale 是否为陈旧读数
+ */
 function paintSlotFlags(
   row: HTMLElement,
   slotState: TwinValueState | undefined,
@@ -387,15 +420,9 @@ function paintSlotFlags(
 }
 
 /**
- * 一个字段当前的读数。
- *
- * ⚠ 「有没有实时值」看的是**数值本身拼不拼得出来**，不是拼完前缀单位之后的整串：
- * 按整串判的话，一个配了前缀的字段收到 NaN 会只显示前缀两个字，既不退回静态文案
- * 也看不出是取不到数。
- * ⚠ 已绑定槽（`live.state !== undefined`）无有效读数时绝不回退 `staticText`，
- * 防止静态文案在 pending/error 时伪装成实时读数。
- * ⚠ 没有读数时也要把前缀与单位拼上：编辑器里五路实时值恒空，只显示一个占位符的话，
- * 用户配了前缀和单位完全看不到反馈，只能保存后到大屏上去猜配对没配对。
+ * 解析字段在当前值映射下对应的展示读数。
+ * @param view 字段视图对象
+ * @param values 信息牌字段实时值映射
  */
 function readingOf(view: PanelFieldView, values: TwinPanelValues): Reading {
   const live = values[view.valueKey]
@@ -427,14 +454,22 @@ function readingOf(view: PanelFieldView, values: TwinPanelValues): Reading {
   }
 }
 
-/** 色档落在整行上；没命中就把属性摘掉，回到牌的主题色。 */
+/**
+ * 根据读数更新字段行的语义色档属性。
+ * @param view 字段视图对象
+ * @param reading 解析后的读数信息
+ */
 function paintTone(view: PanelFieldView, reading: Reading): void {
   const tone = reading.live ? panelFieldTone(view.field, reading.raw) : null
   if (tone === null) delete view.row.dataset.tone
   else view.row.dataset.tone = tone
 }
 
-/** 升降角标：与上一次的有限读数比。 */
+/**
+ * 根据当前读数与上次有限值更新升降角标。
+ * @param view 字段视图对象
+ * @param reading 解析后的读数信息
+ */
 function paintDelta(view: PanelFieldView, reading: Reading): void {
   if (view.deltaEl === null) return
   const now = reading.live ? toFiniteNumber(reading.raw) : null
@@ -452,7 +487,11 @@ function paintDelta(view: PanelFieldView, reading: Reading): void {
   if (now !== null) view.last = now
 }
 
-/** 状态值缺失或未匹配时清除上一轮的激活显示。 */
+/**
+ * 渲染状态类字段的徽标文本、语义属性与无障碍标签。
+ * @param view 字段视图对象
+ * @param values 信息牌字段实时值映射
+ */
 function paintState(view: PanelFieldView, values: TwinPanelValues): void {
   const live = values[view.valueKey]
   const unavailable = live?.state === 'pending' || live?.state === 'error'
@@ -478,9 +517,9 @@ function paintState(view: PanelFieldView, values: TwinPanelValues): void {
 }
 
 /**
- * 把一路读数刷到它那一行上：文本、色档、量程占比与迷你图。
- * @param view 这一行的落点
- * @param values 缝合后的信息牌字段值
+ * 使用最新值更新信息牌单个字段行的显示内容与视觉状态。
+ * @param view 字段视图对象
+ * @param values 信息牌字段实时值映射
  */
 export function paintPanelField(
   view: PanelFieldView,
@@ -501,20 +540,14 @@ export function paintPanelField(
     view.unitEl.textContent = reading.unit
   }
   paintTone(view, reading)
-  // ⚠ 「还没有读数」要落成一个属性：样式表按它把骨架显出来、把大字占位符缩回
-  //   正常字号（缘由见 `styles/panel.scss` 的骨架那一节）。
   if (reading.live) delete view.row.dataset.empty
   else view.row.dataset.empty = 'on'
-  // ⚠ 陈旧与异常标记必须在同值早退前更新：断连时读数数值不变但 isStale 翻转
   paintSlotFlags(view.row, reading.slotState, reading.isStale)
   const ratio = reading.live ? panelFieldRatio(view.field, reading.raw) : null
   if (ratio === null) view.row.style.removeProperty('--tp-fill')
   else view.row.style.setProperty('--tp-fill', ratio.toFixed(3))
-  // ⚠ 牌上任何一路刷新都会重推整份值，读数没变就不算新的一拍：否则走势按全局刷新
-  //   次数攒重复点，升降角标下一拍就被冲成「持平」。值不带时刻，同值重发同样被吞掉
   if (Object.is(view.lastRaw, reading.raw)) return
   view.lastRaw = reading.raw
-  // ⚠ 只有攒序列的那两档才推，否则每次刷新都会给别的画法白攒一份数组
   if (panelKindUsesSeries(view.field.kind)) view.chart?.push(ratio)
   paintDelta(view, reading)
 }

@@ -1,13 +1,4 @@
-"""内部端点：批量解析节点、批量写值。边缘对 `/internal/` 一律 deny。
-
-认证用服务级密钥而不是权限码——权限码挂在人身上，而这里的调用方是
-platform-server 的发布循环，它不是人，也不该拿着一个人的令牌
-（ADR-0005，docs/AC_PUBLISH_DESIGN.md §2）。
-
-⚠ 本服务仍然**不认识**模型、房间、组合是什么。它只认「把这个值写进这个
-节点」——`CONTEXT.md` 把「桥接内部点位」列为非目标，指的是不许反向依赖采集
-运行时；依赖方向在这里仍然是 platform-server → opcua-server。
-"""
+"""提供内部批量解析节点与批量写值 HTTP 路由。"""
 
 import uuid
 from dataclasses import replace
@@ -41,10 +32,7 @@ router = APIRouter(
 ContainerDep = Annotated[Container, Depends(get_container)]
 KeyDep = Annotated[str | None, Depends(get_idempotency_key)]
 
-# 幂等键的缓存按 `(端点, 键, 调用者)` 分桶，而内部端点的调用者是一个服务不是
-# 一个人。用全零 UUID 占住那一格：所有服务调用共用一个桶，键本身由调用方保证
-# 唯一（发布循环每一拍现生成一个）
-_SERVICE_CALLER = uuid.UUID(int=0)
+_SERVICE_CALLER = uuid.UUID(int=0)  # 内部服务幂等调用方标识
 
 
 @router.post(
@@ -55,10 +43,7 @@ _SERVICE_CALLER = uuid.UUID(int=0)
 async def resolve_nodes(
     payload: NodeResolveIn, container: ContainerDep
 ) -> ApiResponse[NodeResolveOut]:
-    """批量取一组节点的标识、NodeId 与数据类型，顺序与入参一致。
-
-    调用方拿它在**绑定的那一刻**校验类型，而不是等到每分钟写值时才发现
-    「这个点位是 boolean，塞不进分钟数」。
+    """批量解析节点标识、NodeId 与数据类型。
 
     Args: payload, container。
     """
@@ -70,15 +55,13 @@ async def resolve_nodes(
 async def _write_once(
     container: Container, key: str | None, payload: NodeBatchWriteIn
 ) -> NodeBatchWriteOut:
-    """按幂等键写一次。
+    """按幂等键执行批量节点写值。
 
     Args: container, key, payload。
     """
     write = partial(
         container.node_batch.write_many, payload.instance_id, payload.items
     )
-    # ⚠ 端点名带上目标实例：同一把键跨实例复用不许拿回前一个实例的回执；
-    # 写值开启全窗保护，结果未确认时保留占位（ADR-0063）。
     store = replace(container.idempotency, should_reserve_full_window=True)
     return await store.run_once(
         endpoint=f"write_nodes_batch:{payload.instance_id}",
@@ -97,10 +80,7 @@ async def _write_once(
 async def write_nodes(
     payload: NodeBatchWriteIn, container: ContainerDep, *, key: KeyDep
 ) -> ApiResponse[NodeBatchWriteOut]:
-    """向同一实例的一批节点写值，逐项回执。只改运行时内存，不落库。
-
-    ⚠ 幂等键与公开写值端点走**同一个**缓存面：内部调用方同样会因网络抖动而
-    重试，而重试一次批量写就是向上位机可见的地址空间写两遍（api-contract §7）。
+    """批量写入同一实例的节点值。
 
     Args: payload, container, key。
     """

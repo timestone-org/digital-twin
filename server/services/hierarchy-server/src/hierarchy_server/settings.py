@@ -5,10 +5,10 @@ from pydantic_settings import SettingsConfigDict
 
 from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
 
-SERVICE_NAME: str = "hierarchy-server"
-API_PREFIX: str = "/api/v1/hierarchy"
-DB_SCHEMA: str = "hierarchy"
-HTTP_PORT: int = 8010
+SERVICE_NAME: str = "hierarchy-server"  # 服务名称
+API_PREFIX: str = "/api/v1/hierarchy"  # 对外接口路由前缀
+DB_SCHEMA: str = "hierarchy"  # 数据库模式名
+HTTP_PORT: int = 8010  # 服务监听端口
 
 
 class MigrationSettings(PostgresSettings):
@@ -25,7 +25,7 @@ class MigrationSettings(PostgresSettings):
 
 
 class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
-    """冻结的进程配置。"""
+    """层级图服务进程配置。"""
 
     model_config = SettingsConfigDict(
         env_prefix="HIERARCHY_",

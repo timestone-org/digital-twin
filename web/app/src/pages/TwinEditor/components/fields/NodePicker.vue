@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 名字清单编辑：选择节点、也允许手填，逐条可删。
- * 部件的模型节点与模型动画的 clip 共用这一件——两者都是「本包看不见的外部名字」。
- *
- * ⚠ 候选里没有的名字必须标出来：模型换了或节点改了名，配置里那一条就静默地
- * 什么都不再命中，界面上不说的话，用户看到的只是「配了但没反应」。
- * ⚠ 候选为空不等于「都不存在」，那是「还不知道」（模型没加载），此时不判定缺失。
+ * @fileoverview 名称清单编辑组件，支持候选选择、手动输入、逐项移除与缺失名称提示。
  */
 import type { DtSelectOption } from '@dt/contracts'
 import {
@@ -33,8 +28,6 @@ const emit = defineEmits<{ 'update:modelValue': [string[]] }>()
 
 const draft = ref('')
 
-// ⚠ 缺省值走 computed 不走 withDefaults：exactOptionalPropertyTypes 下
-//   withDefaults 出来的仍是 `string | undefined`，往下传会在每个调用点报错
 const noun = computed(() => props.itemName ?? '节点')
 const inputPlaceholder = computed(
   () => props.placeholder ?? `输入${noun.value}名称`,
@@ -51,20 +44,30 @@ const options = computed(() =>
     .map((name) => ({ value: name, label: name })),
 )
 
-/** 这个名字在候选里找不到。 */
+/**
+ * 判断名称是否在非空候选列表中缺失。
+ * @param name 待检查的名称
+ */
 function isMissing(name: string): boolean {
   return props.candidates.length > 0 && !candidateSet.value.has(name)
 }
 
 const hasMissing = computed(() => props.modelValue.some(isMissing))
 
-/** 追加一个名字；空串与重复都不追加。 */
+/**
+ * 追加一个去重后的非空名称。
+ * @param name 待追加的名称
+ */
 function add(name: string): void {
   const trimmed = name.trim()
   if (trimmed === '' || chosenSet.value.has(trimmed)) return
   emit('update:modelValue', [...props.modelValue, trimmed])
 }
 
+/**
+ * 批量追加所有可用候选项的名称。
+ * @param options 待追加的候选项列表
+ */
 function addAll(options: readonly DtSelectOption[]): void {
   const names = options
     .filter((option) => option.disabled !== true)
@@ -73,11 +76,16 @@ function addAll(options: readonly DtSelectOption[]): void {
   if (next.length !== props.modelValue.length) emit('update:modelValue', next)
 }
 
+/** 将输入框中的名称加入已选列表并清空输入框。 */
 function addDraft(): void {
   add(draft.value)
   draft.value = ''
 }
 
+/**
+ * 从已选列表中移除指定名称。
+ * @param name 待移除的名称
+ */
 function remove(name: string): void {
   emit(
     'update:modelValue',

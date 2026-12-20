@@ -1,7 +1,14 @@
-/** @fileoverview 层级图 useCanvasPointer 的生命周期装配。 */
+/** @fileoverview 画布指针交互状态的组合式装配。 */
 import type { Ref } from 'vue'
 import { Controller, createState } from './canvasPointerState'
 import type { HierarchyEditor } from './useHierarchyDocument'
+
+/**
+ * 装配画布指针拖拽、连线与框选交互能力。
+ * @param editor 层级图文档编辑器实例
+ * @param frame 画布容器元素引用
+ * @param canEdit 返回当前是否允许编辑的函数
+ */
 export function useCanvasPointer(
   editor: Ref<HierarchyEditor>,
   frame: Ref<HTMLElement | null>,

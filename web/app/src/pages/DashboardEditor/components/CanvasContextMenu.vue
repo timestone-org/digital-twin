@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 画布右键菜单浮层：贴边翻转后固定在落点，方向键与 Tab 在项间循环，
- * Esc / 点菜单外 / 画布滚动都收起。条目与置灰由 `../contextMenuItems` 算好。
- * ⚠ window 监听用 AbortController 持有，收起与卸载都 abort：编辑器一开就是几天，
- * 漏一次就留下一副永远跟着鼠标走的监听。
- * ⚠ 键盘事件在捕获阶段拦下并停传：编辑器的全局快捷键也挂在 window 上，
- * 不停传的话 Esc 会在关菜单的同时把选中一并清掉。
+ * @fileoverview 画布右键上下文菜单浮层，展示重叠图层选择与节点操作项并支持键盘导航及自动收起。
  */
 import {
   computed,
@@ -45,7 +40,7 @@ const style = computed<Record<string, string>>(() => {
   return { left: `${at.x}px`, top: `${at.y}px` }
 })
 
-/** 可聚焦的菜单项；置灰项不进焦点环。 */
+/** 获取当前可聚焦的菜单项元素列表。 */
 function itemElements(): HTMLElement[] {
   const root = rootEl.value
   if (root === null) return []
@@ -54,6 +49,10 @@ function itemElements(): HTMLElement[] {
   ]
 }
 
+/**
+ * 按方向步进循环移动菜单项焦点。
+ * @param step 移动方向步长
+ */
 function focusBy(step: 1 | -1): void {
   const items = itemElements()
   if (items.length === 0) return
@@ -68,6 +67,10 @@ function focusBy(step: 1 | -1): void {
   items[next]?.focus()
 }
 
+/**
+ * 处理菜单打开期间的关闭与焦点切换按键。
+ * @param event 键盘事件
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     event.preventDefault()
@@ -85,6 +88,10 @@ function onKeydown(event: KeyboardEvent): void {
   focusBy(forward ? 1 : -1)
 }
 
+/**
+ * 点击菜单外部区域时触发关闭。
+ * @param event 指针按下事件
+ */
 function onPointerDown(event: Event): void {
   const root = rootEl.value
   if (
@@ -96,7 +103,7 @@ function onPointerDown(event: Event): void {
   emit('close')
 }
 
-/** 画布一滚，落点就不再对着原来的节点，直接收起。 */
+/** 视口滚动或尺寸变化时收起菜单。 */
 function onViewChange(): void {
   emit('close')
 }
@@ -105,18 +112,21 @@ const page = useWorkspacePage()
 const isActive = ref(true)
 let listeners: AbortController | null = null
 
+/** 停止外部交互监听并清除悬停预览状态。 */
 function stopListening(): void {
   listeners?.abort()
   listeners = null
   emit('hover-node', null)
 }
 
+/** 在页面失活时暂停监听并关闭已打开的菜单。 */
 function deactivate(): void {
   isActive.value = false
   stopListening()
   if (props.menu !== null) emit('close')
 }
 
+/** 开启菜单打开期间的全局交互监听。 */
 function startListening(): void {
   stopListening()
   const controller = new AbortController()

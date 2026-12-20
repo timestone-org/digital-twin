@@ -1,11 +1,5 @@
 /**
- * @fileoverview 守信息卡片整块的渲染：标题走共用面板、网格只由 `gridStyle` 一处下发、
- * 格与配置项按文档序一一缝合、逐格四档各自出（十格里坏一格不牵连另外九格）、
- * 联动值上抛，以及一格都没配时的空态。
- *
- * ⚠ 「排布自动」这一档要等格数出来才判得了：先读形态再算格的话，一格的卡片也会被
- * 摆成网格——屏上只是大字变小了，没人会把它当 bug 报上来。
- * ⚠ 逐格四档在 `values` 里长得一模一样（键都不存在），全靠 `meta.slots` 分开。
+ * @fileoverview 验证信息卡片组件的网格布局、逐格状态、百分比细轨、排布收敛与点击联动契约。
  */
 import type { ModuleSlotMeta } from '@dt/contracts'
 import { mount } from '@vue/test-utils'
@@ -19,10 +13,17 @@ import {
 import manifest from '../../../src/modules/info-card/manifest'
 import { configDefaults } from '../../../src/shared/config'
 
-const DEFAULTS = configDefaults(manifest.configSchema)
+const DEFAULTS = configDefaults(manifest.configSchema) // 信息卡片清单展开后的默认配置
 
+/** 槽位元数据映射类型。 */
 type Slots = Record<string, ModuleSlotMeta>
 
+/**
+ * 挂载信息卡片组件。
+ * @param config 覆盖默认值的配置对象
+ * @param values 绑定值对象
+ * @param slots 可选槽位元数据映射
+ */
 function render(
   config: Record<string, unknown> = {},
   values: Record<string, unknown> = {},
@@ -37,24 +38,36 @@ function render(
   })
 }
 
+/** 信息卡片测试挂载包装器类型。 */
 type Rendered = ReturnType<typeof render>
 
-/** 注入袋：逐格的主读数，按文档序。 */
+/**
+ * 构造按顺序排列的指标读数注入对象。
+ * @param values 各指标格对应的原始读数
+ */
 function readings(...values: unknown[]): Record<string, unknown> {
   return { [CARD_SLOT_KEY]: values.map((value) => ({ value })) }
 }
 
+/**
+ * 提取匹配指定选择器的全部节点文本。
+ * @param wrapper 组件挂载包装器
+ * @param selector 目标元素选择器
+ */
 function texts(wrapper: Rendered, selector: string): string[] {
   return wrapper.findAll(selector).map((node) => node.text())
 }
 
+// 三项气象指标测试样例
 const THREE = [
   { label: '温度', unit: '℃', precision: 1 },
   { label: '湿度', unit: '%', precision: 0 },
   { label: '气压', unit: 'hPa', precision: 0 },
 ]
 
+/** 校验信息卡片标题栏、网格样式与指标数据缝合。 */
 describe('信息卡片的骨架', () => {
+  /** 确认标题由共用面板渲染且空标题时不显示标题栏。 */
   it('标题交给共用面板，留空则整条标题栏不出', () => {
     const titled = render({ title: '气象观测' })
 
@@ -63,6 +76,7 @@ describe('信息卡片的骨架', () => {
     expect(render().find('.module-title-bar').exists()).toBe(false)
   })
 
+  /** 确认网格列模板、间距和内边距统一写入根节点样式。 */
   it('网格只由一处下发：列模板、格间距与整块内边距全在根的内联样式里', () => {
     const wrapper = render({
       items: THREE,
@@ -79,6 +93,7 @@ describe('信息卡片的骨架', () => {
     expect(style).toContain('padding: 4px 14px')
   })
 
+  /** 确认自动列数生成自适应列宽网格模板。 */
   it('列数自动那一档按最小列宽自适应铺满', () => {
     const style =
       render({ items: THREE }).get('.ic-card').attributes('style') ?? ''
@@ -88,6 +103,7 @@ describe('信息卡片的骨架', () => {
     )
   })
 
+  /** 确认指标配置项与注入读数按顺序一一对应渲染。 */
   it('格与配置项按文档序一一缝合，注入袋的第 N 项喂第 N 格', () => {
     const wrapper = render({ items: THREE }, readings(23.4, 61, 1013))
 
@@ -96,6 +112,7 @@ describe('信息卡片的骨架', () => {
     expect(texts(wrapper, '.ic-unit')).toEqual(['℃', '%', 'hPa'])
   })
 
+  /** 确认开关量指标按值切换文案与颜色变量。 */
   it('开关量格按真假值注入对应字体颜色变量', async () => {
     const items = [
       {
@@ -128,6 +145,7 @@ describe('信息卡片的骨架', () => {
     )
   })
 
+  /** 确认外观档位修饰类同步挂在卡片根与各指标格上。 */
   it('档位类一份挂在卡片根上，格自己也吃同一份', () => {
     const wrapper = render({ items: THREE, cellShell: 'card', hover: 'tint' })
     const card = wrapper.get('.ic-card')
@@ -138,10 +156,12 @@ describe('信息卡片的骨架', () => {
   })
 })
 
+/** 校验百分比指标细轨的显隐、截断与量程下限刻度计算。 */
 describe('百分比细轨', () => {
   const rail = '.ic-percent-rail'
   const items = [{ unit: '%' }]
 
+  /** 确认默认或关闭细轨开关时不渲染细轨元素。 */
   it('默认和关闭时不显示细轨', () => {
     expect(render({ items }, readings(56)).find(rail).exists()).toBe(false)
     expect(
@@ -151,6 +171,7 @@ describe('百分比细轨', () => {
     ).toBe(false)
   })
 
+  /** 确认细轨宽度截断至 0%–100% 且读数文本保留原值。 */
   it('按有效读数绘制，越界时只截断轨长，读屏沿用数字', async () => {
     const wrapper = render({ items, showPercentRail: true }, readings(98.4))
     expect(wrapper.find('.ic-percent-scale').exists()).toBe(false)
@@ -169,6 +190,7 @@ describe('百分比细轨', () => {
     }
   })
 
+  /** 确认自定义量程下限下细轨长度与刻度标签计算准确。 */
   it.each([
     [95, 98.4, 68],
     [95, 99.1, 82],
@@ -192,6 +214,7 @@ describe('百分比细轨', () => {
     expect(wrapper.get('.ic-value').text()).toBe(String(value))
   })
 
+  /** 确认零值或无效量程下限沿用 0%–100% 且不显示刻度。 */
   it.each([0, -2, Infinity, null])(
     '零或无效下限 %s 沿用完整量程且不增加刻度',
     (min) => {
@@ -206,6 +229,7 @@ describe('百分比细轨', () => {
     },
   )
 
+  /** 确认仅有效的数值型百分比指标渲染细轨与刻度。 */
   it('只为数值型百分比绘制，排除文本、布尔、非有限值与取数失败', () => {
     const items = [
       { unit: '％' },
@@ -234,7 +258,9 @@ describe('百分比细轨', () => {
   })
 })
 
+/** 校验自动与显式排布模式对布局类的选择规则。 */
 describe('排布自动那一档', () => {
+  /** 确认自动模式下单格渲染为单列大字布局。 */
   it('只有一格时走单格大字', () => {
     const wrapper = render({ items: [{ label: '总产热' }] })
 
@@ -244,12 +270,14 @@ describe('排布自动那一档', () => {
     )
   })
 
+  /** 确认自动模式下多格渲染为网格布局。 */
   it('多格时走网格', () => {
     expect(render({ items: THREE }).get('.ic-card').classes()).toContain(
       'ic--layout-grid',
     )
   })
 
+  /** 确认显式排布模式不受指标格数量影响。 */
   it('钉死了排布档就不再看格数', () => {
     const single = render({ items: THREE, layout: 'single' })
     const grid = render({ items: [{ label: '总产热' }], layout: 'grid' })
@@ -259,13 +287,16 @@ describe('排布自动那一档', () => {
   })
 })
 
+/** 校验各指标格独立呈现取数状态与错误原因。 */
 describe('逐格四档', () => {
+  /** 构造包含正常、失败与加载中三种状态的槽位元数据样例。 */
   const slots = (): Slots => ({
     [cardFieldKey(0, 'value')]: { state: 'ok' },
     [cardFieldKey(1, 'value')]: { state: 'error', message: '点位不存在' },
     [cardFieldKey(2, 'value')]: { state: 'pending' },
   })
 
+  /** 确认异常与加载中状态仅作用于对应指标格。 */
   it('坏掉的那一格自己交代，另外两格照常出读数', () => {
     const wrapper = render({ items: THREE }, readings(23.4), slots())
     const values = wrapper.findAll('.ic-value')
@@ -275,6 +306,7 @@ describe('逐格四档', () => {
     expect(values[2]?.classes()).toContain('ic-value--pending')
   })
 
+  /** 确认缺失读数的失败格显示占位符并将完整原因写入 title。 */
   it('没有值的那一格把完整原因挂 title，屏上只留一个占位符', () => {
     const wrapper = render({ items: THREE }, readings(23.4), slots())
     const broken = wrapper.findAll('.ic-value')[1]
@@ -283,6 +315,7 @@ describe('逐格四档', () => {
     expect(broken?.attributes('title')).toBe('读取失败：点位不存在')
   })
 
+  /** 确认缺少逐槽元数据时依据值存在性判断未绑定状态。 */
   it('没下发逐槽结论时只退回「有没有值」这一条判据', () => {
     const wrapper = render({ items: THREE }, readings(23.4))
     const values = wrapper.findAll('.ic-value')
@@ -292,7 +325,9 @@ describe('逐格四档', () => {
   })
 })
 
+/** 校验点击指标格时的联动事件上抛与冒泡行为。 */
 describe('点一格', () => {
+  /** 确认配置联动值的指标格点击时上抛对应联动事件。 */
   it('配了联动值的格上抛这一格的值', async () => {
     const wrapper = render(
       { items: [{ label: '一号机', emitValue: 'u1' }] },
@@ -305,6 +340,7 @@ describe('点一格', () => {
     ])
   })
 
+  /** 确认未配置联动值的指标格不上抛事件并放行点击冒泡。 */
   it('没配联动值的格点了不上抛，也不吞冒泡——整块可点由宿主兜底', async () => {
     const spy = vi.fn()
     document.body.addEventListener('click', spy)
@@ -324,7 +360,9 @@ describe('点一格', () => {
   })
 })
 
+/** 校验指标列表为空时的空态展示。 */
 describe('一格都没配', () => {
+  /** 确认无指标项时显示空态文案且不渲染网格容器。 */
   it('给一句话而不是留一整块空白，网格本身也不画', () => {
     const wrapper = render({ items: [] })
 

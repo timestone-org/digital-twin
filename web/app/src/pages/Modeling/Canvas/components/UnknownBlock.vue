@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 还没有专门画法的块的兜底：照实说明 + 折叠原文，永不白屏。
- *
- * ⚠ 兜底不是空态：块里的数是后端真算出来的，不给画法也要能看见原文，
- * 否则「这一块没画出来」与「这一步什么都没算」在界面上长得一模一样。
- */
+/** @fileoverview 未支持可视化类型的报告块兜底展示，呈现说明与原始数据。 */
 import { computed } from 'vue'
 import { DtDisclosure } from '@dt/ui'
 
@@ -13,10 +8,8 @@ import { isBlockKind } from '../scripts/reportBlocks'
 
 const props = defineProps<{ block: ReportBlock }>()
 
-// 两句话分开：一句是「还没画」，另一句是「不认识」，前者等下一批画法，
-// 后者说明这一侧的花名册落后于后端
-const NOT_DRAWN = '暂不支持此类结果的可视化展示，以下为原始内容。'
-const UNKNOWN_KIND = '无法识别结果类型，以下为原始内容。'
+const NOT_DRAWN = '暂不支持此类结果的可视化展示，以下为原始内容。' // 已知类型但未提供可视化时的提示
+const UNKNOWN_KIND = '无法识别结果类型，以下为原始内容。' // 未知报告块类型时的提示
 
 const note = computed(() =>
   isBlockKind(props.block.kind) ? NOT_DRAWN : UNKNOWN_KIND,

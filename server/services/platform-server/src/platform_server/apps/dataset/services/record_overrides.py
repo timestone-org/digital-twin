@@ -1,10 +1,4 @@
-"""人工修正的写、撤与按列批量清除。
-
-⚠ 只认 `source='point'` 的列：人工录入列该直接编辑原始值、公式列该改公式，
-两者都当场报错而不是静默忽略（§8.4）。
-⚠ 某一格提交为空 = **撤销**那一格的修正，不是「把它改成空」——回执必须把这
-两件事分开说，否则用户撤了一格却看到「已修正 1 格」。
-"""
+"""提供台账点位汇总列人工修正的写入、撤销与批量清除服务。"""
 
 import asyncio
 import uuid
@@ -61,11 +55,8 @@ async def write_overrides(
     locator: RecordLocator,
     payload: OverrideWriteIn,
 ) -> OverrideWriteOut:
-    """把一行里若干格改成人工判断的值。
+    """写入或撤销指定数据行的人工修正值并触发公式重算。
 
-    改的是 `overrides_json`，`values_json` 里的采集原值一个字都不动——于是
-    「原值是多少」与「谁在什么时候改成了什么」两笔账同时留着，聚合采集器重算
-    时也知道该绕开哪些格。
     Args: session, writer, locator, payload。
     """
     table, columns, scope = await writer.prepare(locator.table_id)
@@ -90,9 +81,8 @@ async def clear_overrides(
     locator: RecordLocator,
     payload: OverrideClearIn | None,
 ) -> OverrideWriteOut:
-    """撤销一行的人工修正。`keys` 缺省即整行全撤。
+    """撤销指定数据行的人工修正，未指定列名时清空整行修正。
 
-    撤掉之后这些格回落到 `values_json` 里的原值，公式随之重算。
     Args: session, writer, locator, payload。
     """
     table, _columns, scope = await writer.prepare(locator.table_id)
@@ -124,9 +114,8 @@ async def clear_overrides_in_range(
     table_id: uuid.UUID,
     payload: OverrideBulkClearIn,
 ) -> OverrideBulkClearOut:
-    """按列 + 时间范围批量撤销修正，随后重算受影响的区间。
+    """按列与时间范围批量撤销人工修正并重算受影响的公式列。
 
-    ⚠ 用到整表聚合时必须整表重算：`*_ALL` 一变，比被清区间更早的行也过期了。
     Args: session, writer, table_id, payload。
     """
     table, columns, scope = await writer.prepare(table_id)
@@ -151,22 +140,19 @@ async def clear_overrides_in_range(
 
 @dataclass
 class _Swept:
-    """一次批量撤销扫过之后的账。"""
+    """批量撤销人工修正的统计结果。"""
 
     rows: int = 0
     cells: int = 0
     is_truncated: bool = False
-    #: 最早被清掉修正的那一行的时刻——随后的重算从它开始
     earliest: datetime | None = None
 
 
 async def _sweep(
     session: AsyncSession, table_id: uuid.UUID, payload: OverrideBulkClearIn
 ) -> _Swept:
-    """把范围内这几列的修正逐行摘掉。
+    """扫描时间范围内指定列的人工修正并执行清除。
 
-    ⚠ 只扫真有修正的行（`has_overrides`），并按 ts 升序推进：随后的重算要从
-    最早被清的那一行开始。
     Args: session, table_id, payload。
     """
     fetched = await record_crud.scan_oldest(
@@ -184,15 +170,13 @@ async def _sweep(
     wanted = set(payload.column_keys)
     for position, record in enumerate(fetched[:MAX_RECOMPUTE_ROWS]):
         _strip(record, wanted, swept)
-        # ⚠ 纯内存的长循环要主动让出：几万行连着摘会把同进程的 /health 与
-        # 其余请求一起卡住几十秒
         if (position + 1) % YIELD_EVERY == 0:
             await asyncio.sleep(0)
     return swept
 
 
 def _strip(record: DatasetRecord, wanted: set[str], swept: _Swept) -> None:
-    """摘掉一行里点名的那几格修正。
+    """清除单条记录中指定列的人工修正并更新统计。
 
     Args: record, wanted, swept。
     """
@@ -216,7 +200,7 @@ def _entries_of(
     actor: Actor,
     reason: str | None,
 ) -> tuple[dict[str, Any], set[str]]:
-    """把提交的一批值翻成修正条目，顺带记下要撤销的那几列。
+    """校验并将输入值转换为待写入的修正条目与待撤销列名集合。
 
     Args: raw, columns, actor, reason。
     """
@@ -237,7 +221,7 @@ def _entries_of(
 
 
 def _writable(key: str, column: DatasetColumn | None) -> DatasetColumn:
-    """这一列收不收人工修正。
+    """校验指定列是否允许写入人工修正。
 
     Args: key, column。
     """
@@ -255,7 +239,7 @@ def _writable(key: str, column: DatasetColumn | None) -> DatasetColumn:
 def _merged(
     record: DatasetRecord, entries: dict[str, Any], dropped: set[str]
 ) -> dict[str, Any]:
-    """既有修正 + 本次提交：显式提交为空的删掉，其余保留。
+    """合并记录已有修正与本次写入及撤销结果。
 
     Args: record, entries, dropped。
     """
@@ -271,7 +255,7 @@ def _merged(
 def _require_known(
     keys: Sequence[str], columns: Sequence[DatasetColumn]
 ) -> None:
-    """点名的列必须都存在。
+    """校验目标列名均存在于台账列定义中。
 
     Args: keys, columns。
     """
@@ -287,7 +271,7 @@ async def _override_out(
     record: DatasetRecord,
     cleared: list[str],
 ) -> OverrideWriteOut:
-    """修正面的回执 = 写入回执 + 本次撤掉了哪几格。
+    """构造单行人工修正操作的响应对象。
 
     Args: session, scope, record, cleared。
     """
@@ -300,7 +284,7 @@ async def _override_out(
 
 
 def _bulk_out(swept: _Swept, outcome: RecomputeOutcome) -> OverrideBulkClearOut:
-    """批量撤销的回执。
+    """构造批量撤销人工修正的响应对象。
 
     Args: swept, outcome。
     """
@@ -321,6 +305,10 @@ def _log_write(
     written: list[str],
     cleared: list[str],
 ) -> None:
+    """记录单行人工修正写入日志。
+
+    Args: table_id, record, written, cleared。
+    """
     _logger.info(
         "dataset_overrides_written",
         "台账人工修正已写入",
@@ -334,6 +322,10 @@ def _log_write(
 def _log_bulk(
     table_id: uuid.UUID, swept: _Swept, outcome: RecomputeOutcome
 ) -> None:
+    """记录批量撤销人工修正日志。
+
+    Args: table_id, swept, outcome。
+    """
     _logger.info(
         "dataset_overrides_cleared",
         "台账人工修正已批量撤销",

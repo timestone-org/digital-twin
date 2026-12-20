@@ -1,4 +1,4 @@
-"""收敛清字节：没有节点行的半路断掉的运行也要进清理。"""
+"""验证流水线收敛清理会删除无节点记录的中断运行产物前缀。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -20,38 +20,46 @@ from platform_server.apps.modeling.services.sessions import Sessions
 
 
 class BareSessions:
-    """交出一个不被碰的会话。"""
+    """提供占位异步会话的测试替身。"""
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[object]:
+        """产出占位会话对象。"""
         yield object()
 
 
 @dataclass
 class RecordingStore:
-    """记下被整片删除的前缀。"""
+    """记录被删除对象存储前缀的测试替身。"""
 
     deleted: list[str] = field(default_factory=list[str])
 
     async def delete_prefix(self, prefix: str) -> None:
+        """记录待删除的对象存储前缀。Args: prefix。"""
         self.deleted.append(prefix)
 
 
 async def test_a_listed_run_without_node_rows_has_its_bytes_dropped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """名单上的运行一个节点行都没有时，字节照样删。"""
+    """验证清理名单中的运行即使无节点行也会删除对象存储产物。
+
+    Args: monkeypatch。
+    """
     run_id = uuid.uuid4()
     seen: dict[str, object] = {}
 
     async def deployed(*_args: object) -> frozenset[uuid.UUID]:
+        """返回空的已部署运行集合。Args: _args。"""
         return frozenset()
 
     async def listed(*_args: object, **kwargs: object) -> list[uuid.UUID]:
+        """记录查询参数并返回待清理运行标识列表。Args: _args, kwargs。"""
         seen.update(kwargs)
         return [run_id]
 
     async def no_rows(*_args: object) -> int:
+        """模拟节点运行记录删除数量为零。Args: _args。"""
         return 0
 
     monkeypatch.setattr(

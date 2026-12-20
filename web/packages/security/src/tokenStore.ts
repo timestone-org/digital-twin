@@ -1,16 +1,18 @@
 /**
- * @fileoverview 登录态的持久化读写。
- * ⚠ 所有访问都要容错：隐私模式与配额满时 localStorage 会抛，
- * 抛出去会让整个应用在启动的第一行就白屏。
+ * @fileoverview 登录态键值与结构化数据的持久化读写及跨标签变更订阅；存储不可用时静默容错。
  */
 
+// 登录态存储键名
 export const STORAGE_KEYS = {
   accessToken: 'dt.auth.access_token',
   refreshToken: 'dt.auth.refresh_token',
   user: 'dt.auth.user',
 } as const
 
-/** 读一个键；存储不可用时返回 null。 */
+/**
+ * 读取指定键对应的字符串值；键不存在或存储不可用时返回空值。
+ * @param key 存储键名
+ */
 export function readItem(key: string): string | null {
   try {
     return localStorage.getItem(key)
@@ -19,25 +21,30 @@ export function readItem(key: string): string | null {
   }
 }
 
-/** 写一个键；存储不可用时静默跳过（登录态退化成会话内有效）。 */
+/**
+ * 写入指定键的字符串值；存储不可用时静默忽略。
+ * @param key 存储键名
+ * @param value 待写入的字符串内容
+ */
 export function writeItem(key: string, value: string): void {
   try {
     localStorage.setItem(key, value)
-  } catch {
-    /* 隐私模式或配额满：本次会话内仍可用，只是不持久 */
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
-/** 删一个键。 */
+/**
+ * 删除指定键及其关联值；存储不可用时静默忽略。
+ * @param key 存储键名
+ */
 export function removeItem(key: string): void {
   try {
     localStorage.removeItem(key)
-  } catch {
-    /* 同上 */
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
-/** 登录态占用的键，跨标签同步只关心这几个。 */
+// 会话同步键列表
 const SESSION_KEYS: readonly string[] = [
   STORAGE_KEYS.accessToken,
   STORAGE_KEYS.refreshToken,
@@ -45,14 +52,15 @@ const SESSION_KEYS: readonly string[] = [
 ]
 
 /**
- * 订阅**别的标签**对登录态的改动，返回退订函数。
- * ⚠ `storage` 事件只在其他标签触发，自己写自己收不到；事件里的 `newValue` 可能
- * 已经过时，所以回调不带载荷——一律重新读存储。
- * @param handler 登录态可能变了的通知
+ * 订阅其他标签页对登录态的变更通知，返回取消订阅函数；回调不携带载荷，收到后需自行重新读取。
+ * @param handler 登录态发生变更时的回调
  */
 export function subscribeSessionChange(handler: () => void): () => void {
+  /**
+   * 过滤与登录态相关的变更事件并触发回调。
+   * @param event 存储变更事件对象
+   */
   const onStorage = (event: StorageEvent): void => {
-    // key 为 null 表示别的标签调了 clear()
     if (event.key !== null && !SESSION_KEYS.includes(event.key)) return
     handler()
   }
@@ -62,7 +70,10 @@ export function subscribeSessionChange(handler: () => void): () => void {
   }
 }
 
-/** 解析一个 JSON 值；内容损坏时返回 null 而不是抛。 */
+/**
+ * 读取并解析指定键对应的结构化数据；不存在或内容无效时返回空值。
+ * @param key 存储键名
+ */
 export function readJson<T>(key: string): T | null {
   const raw = readItem(key)
   if (raw === null) return null

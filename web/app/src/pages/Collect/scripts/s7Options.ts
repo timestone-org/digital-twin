@@ -1,9 +1,7 @@
-/**
- * @fileoverview 西门子 S7 数据源型号预设、端点与连接参数校验，与后端
- * `collectwire.s7` 保持逐字同口径。
- */
+/** @fileoverview 西门子 S7 数据源型号预设、端点与连接参数校验。 */
 import type { DtSelectOption } from '@dt/contracts'
 
+// 支持的 S7 PLC 型号列表
 export const S7_PLC_MODELS = [
   's7_1200',
   's7_1500',
@@ -12,14 +10,18 @@ export const S7_PLC_MODELS = [
   's7_200_smart',
   'custom',
 ] as const
+/** S7 PLC 型号键。 */
 export type S7PlcModel = (typeof S7_PLC_MODELS)[number]
 
-export const S7_CONNECTION_MODES = ['rack_slot', 'tsap'] as const
+export const S7_CONNECTION_MODES = ['rack_slot', 'tsap'] as const // 支持的连接模式列表
+/** S7 连接模式。 */
 export type S7ConnectionMode = (typeof S7_CONNECTION_MODES)[number]
 
-export const S7_CONNECTION_TYPES = ['op', 'pg', 's7_basic'] as const
+export const S7_CONNECTION_TYPES = ['op', 'pg', 's7_basic'] as const // 支持的连接类型列表
+/** S7 连接类型。 */
 export type S7ConnectionType = (typeof S7_CONNECTION_TYPES)[number]
 
+/** S7 PLC 型号默认连接预设。 */
 export interface S7ModelPreset {
   readonly value: S7PlcModel
   readonly label: string
@@ -33,6 +35,7 @@ export interface S7ModelPreset {
   readonly hint: string
 }
 
+// 各 S7 型号默认预设列表
 export const S7_MODEL_PRESETS: readonly S7ModelPreset[] = [
   {
     value: 's7_1200',
@@ -108,23 +111,27 @@ export const S7_MODEL_PRESETS: readonly S7ModelPreset[] = [
   },
 ] as const
 
+// PLC 型号下拉选项
 export const S7_PLC_MODEL_OPTIONS: readonly DtSelectOption[] =
   S7_MODEL_PRESETS.map((preset) => ({
     value: preset.value,
     label: preset.label,
   }))
 
+// 连接模式下拉选项
 export const S7_CONNECTION_MODE_OPTIONS: readonly DtSelectOption[] = [
   { value: 'rack_slot', label: '机架 / 槽号（Rack & Slot）' },
   { value: 'tsap', label: '自定义 TSAP（S7-200 Smart）' },
 ]
 
+// 连接类型下拉选项
 export const S7_CONNECTION_TYPE_OPTIONS: readonly DtSelectOption[] = [
   { value: 'op', label: 'OP 操作面板（推荐，0x02）' },
   { value: 'pg', label: 'PG 编程器（0x01）' },
   { value: 's7_basic', label: 'S7 Basic（0x03）' },
 ]
 
+// 整型连接参数的合法闭区间
 const INTEGER_OPTIONS: Readonly<Record<string, readonly [number, number]>> = {
   rack: [0, 7],
   slot: [0, 31],
@@ -133,6 +140,7 @@ const INTEGER_OPTIONS: Readonly<Record<string, readonly [number, number]>> = {
   max_requests_per_cycle: [1, 16],
 }
 
+// 允许的 S7 连接参数键集合
 const KNOWN_KEYS = new Set<string>([
   'plc_model',
   'connection_mode',
@@ -146,11 +154,15 @@ const KNOWN_KEYS = new Set<string>([
   'max_requests_per_cycle',
 ])
 
-const TSAP_PATTERN = /^[0-9a-fA-F]{4}$/
+const TSAP_PATTERN = /^[0-9a-fA-F]{4}$/ // 四位十六进制 TSAP 匹配模式
+// IPv4 地址格式匹配模式
 const IPV4_PATTERN =
   /^(?:(?:25[0-5]|2[0-4]\d|1?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|1?\d\d?)$/
 
-/** 按机型返回预设的 S7 options_json。@param model PLC 型号 */
+/**
+ * 按机型返回预设的 S7 连接参数字典。
+ * @param model PLC 型号键
+ */
 export function defaultS7Options(
   model: S7PlcModel = 's7_1200',
 ): Record<string, string> {
@@ -171,7 +183,10 @@ export function defaultS7Options(
   }
 }
 
-/** 查找型号预设说明。@param model 型号键 */
+/**
+ * 查找指定 PLC 型号的预设说明。
+ * @param model PLC 型号键
+ */
 export function s7ModelPreset(model: string | undefined): S7ModelPreset {
   const found = S7_MODEL_PRESETS.find((item) => item.value === model)
   if (found !== undefined) return found
@@ -189,7 +204,10 @@ export function s7ModelPreset(model: string | undefined): S7ModelPreset {
   }
 }
 
-/** 简要描述 S7 数据源的型号与握手参数，供详情头展示。@param options 数据源 options_json */
+/**
+ * 格式化 S7 数据源型号与连接参数摘要。
+ * @param options 数据源连接参数
+ */
 export function formatS7Summary(
   options: Readonly<Record<string, string>>,
 ): string {
@@ -206,7 +224,10 @@ export function formatS7Summary(
   return `${label} · Rack ${rack} / Slot ${slot}`
 }
 
-/** 判断主机串是否为明确 IP（与后端 ipaddress 同口径）。@param host 主机部分 */
+/**
+ * 判断主机字符串是否为明确的 IPv4 或 IPv6 地址。
+ * @param host 主机名或 IP 字符串
+ */
 function isExplicitIp(host: string): boolean {
   if (IPV4_PATTERN.test(host)) return true
   const bare =
@@ -214,7 +235,10 @@ function isExplicitIp(host: string): boolean {
   return bare.includes(':') && /^[0-9a-fA-F:]+$/.test(bare)
 }
 
-/** 校验 s7://IP:端口 端点。@param value 端点字符串 */
+/**
+ * 校验 S7 端点地址格式、端口与 IP 约束。
+ * @param value 待校验的端点字符串
+ */
 export function validateS7Endpoint(value: string): string | null {
   try {
     const parsed = new URL(value.trim())
@@ -240,6 +264,11 @@ export function validateS7Endpoint(value: string): string | null {
   }
 }
 
+/**
+ * 校验单个 S7 连接参数键值。
+ * @param key 参数键名
+ * @param rawValue 参数原始值
+ */
 function validateOneOption(key: string, rawValue: string): string | null {
   if (!KNOWN_KEYS.has(key)) return `不支持的 S7 连接参数 ${key}`
   const value = rawValue.trim()
@@ -268,7 +297,10 @@ function validateOneOption(key: string, rawValue: string): string | null {
     : `${key} 必须是 4 位十六进制数（如 0100）`
 }
 
-/** 校验全部 S7 连接参数。@param options 连接参数 */
+/**
+ * 校验全部 S7 连接参数并返回首个错误提示。
+ * @param options 待校验的连接参数字典
+ */
 export function validateS7Options(
   options: Readonly<Record<string, string>>,
 ): string | null {

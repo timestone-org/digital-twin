@@ -1,10 +1,4 @@
-"""闸 1 的服务端实现：边缘子请求打进来的鉴权端点。
-
-⚠ **口径是先认证、再查规则。**「查不到权限码」绝不等于「匿名放行」——
-空 `permission_codes` 的语义是「任意已登录用户放行」，匿名可达性由边缘的
-免认证 location 保证。把规则判定提到认证之前会让本端点变成可被任意路径
-匿名探测的 oracle，且 200 时不下发身份头会让上游拿到空身份。
-"""
+"""提供请求认证、路由权限校验与签名身份上下文头下发能力。"""
 
 import uuid
 from dataclasses import dataclass
@@ -62,7 +56,7 @@ _logger = get_logger("auth.verify")
 
 @dataclass(frozen=True)
 class AuthenticatedIdentity:
-    """已认证身份及其是否来自嵌入交换。"""
+    """表示已认证身份及是否来自嵌入会话。"""
 
     identity: Identity
     is_embed: bool
@@ -70,7 +64,7 @@ class AuthenticatedIdentity:
 
 @dataclass(frozen=True)
 class VerifyService:
-    """边缘鉴权。签名把「权限集合」从客户端可控输入变回服务端断言。"""
+    """执行请求鉴权并生成签名后的身份与权限响应头。"""
 
     tokens: TokenService
     api_keys: ApiKeyService
@@ -87,10 +81,7 @@ class VerifyService:
         path: str,
         method: str,
     ) -> dict[str, str]:
-        """认证 → 鉴权 → 下发签名身份头。任一步不过即抛。
-
-        ⚠ 凭据解析、Redis 缓存与 argon2 校验均在数据库连接之外完成，避免
-        `/verify` 慢路径拖垮连接池。
+        """校验请求凭据与路由权限并生成签名身份头。
 
         Args: sessions, authorization, path, method。
         """
@@ -128,7 +119,7 @@ class VerifyService:
             return self.build_headers(identity)
 
     def build_headers(self, identity: Identity) -> dict[str, str]:
-        """构造签名的身份与权限头。
+        """根据身份视图构造签名后的身份与权限请求头。
 
         Args: identity。
         """
@@ -155,6 +146,10 @@ class VerifyService:
     def _log_denied(
         identity: Identity, path: str, method: str, decision: Decision
     ) -> None:
+        """记录路由权限拒绝事件日志。
+
+        Args: identity, path, method, decision。
+        """
         _logger.info(
             "authorization_denied",
             "闸 1 拒绝",
@@ -167,6 +162,10 @@ class VerifyService:
 
 
 def _permission_header(permissions: str, user_id: str) -> dict[str, str]:
+    """按长度限制生成权限头或超限截断标记头。
+
+    Args: permissions, user_id。
+    """
     if len(permissions.encode("ascii")) > MAX_PERMISSION_HEADER_BYTES:
         _logger.warning(
             "permission_header_truncated",
@@ -179,6 +178,10 @@ def _permission_header(permissions: str, user_id: str) -> dict[str, str]:
 
 
 def _subject(raw: str) -> uuid.UUID:
+    """将令牌主体字符串解析为用户 UUID。
+
+    Args: raw。
+    """
     try:
         return uuid.UUID(raw)
     except ValueError as error:
@@ -186,6 +189,9 @@ def _subject(raw: str) -> uuid.UUID:
 
 
 def _is_auth_path(path: str) -> bool:
-    # ⚠ 与闸 1 同一口径解码：按原串判，`/api/v1/%61uth/…` 就漏过这道拦截
+    """判断请求路径是否位于认证服务管理前缀下。
+
+    Args: path。
+    """
     target = normalize_path(path)
     return target == API_PREFIX or target.startswith(f"{API_PREFIX}/")

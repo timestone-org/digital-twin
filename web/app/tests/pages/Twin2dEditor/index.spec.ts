@@ -1,19 +1,4 @@
-/**
- * @fileoverview 契约：页面骨架的接线。三栏与顶栏各就各位、取数三态挡在前面、
- * 顶栏五个动作各自落到文档态或页面状态上，以及两道未保存守卫。
- *
- * ⚠ 两道守卫缺一不可：站内跳转拦在 `onBeforeRouteLeave`，关标签页 / 刷新拦在
- * `useUnsavedGuard`。这一页的改动只在内存里，漏一道就是「改了半天，一走全没」。
- * ⚠ 取数与落库的行为归 `useTwin2dEditorPage.test.ts`；这里换成一份手搓的页面状态，
- * 为的是把「脏着」「冲突」「出错」这几种界面分支逐个摆出来。
- * ⚠ 画布层自己那些行为归 `EditorStage.test.ts`；这里只看两处接线：改动落不落进撤销栈、
- * 实体没了之后选中里还留不留着它。
- * ⚠ 键盘手势必须**让位表单**，判据是最近可交互祖先（含 `role=combobox` 这类）：只看
- * `tagName` 的话，用户用键盘翻下拉时画布上选中的节点会同时被 nudge 一格并压进撤销栈
- * ——不报错，只是图悄悄动了。下面「翻下拉时节点不动」那一条正是钉这件事的。
- * ⚠ 素材解析「没装配」是**装配**状态，诊断跑在配置上一辈子看不见它：不在这一页问一次
- * 的表现是整张图的图标与底图一起消失，而配置一字没错、控制台一声不吭。
- */
+/** @fileoverview Twin2dEditor 页面骨架单元测试，验证三栏布局、取数状态、顶栏动作、画布与检查器装配、诊断、守卫与助手工作面契约。 */
 import type {
   CollectPoint,
   DashboardNodePayload,
@@ -75,8 +60,6 @@ vi.mock('@/pages/Twin2dEditor/scripts/useTwin2dEditorPage', () => ({
   useTwin2dEditorPage: () => stub.page,
 }))
 
-// ⚠ 画中画那条取数会去建一条真的 WebSocket（模块级单例），不桩掉的话这一份用例每跑
-// 一次都往网上打一次，而失败与否取决于机器上有没有人在听那个端口
 vi.mock('@/composables/useRealtimeChannel', () => ({
   useRealtimeChannel: () => ({ subscribe: () => () => undefined }),
 }))
@@ -100,12 +83,13 @@ import { createTwin2dDoc } from '@/pages/Twin2dEditor/scripts/twin2dDoc'
 import type { Twin2dDoc } from '@/pages/Twin2dEditor/scripts/twin2dDoc'
 import type { Twin2dEditorPage } from '@/pages/Twin2dEditor/scripts/useTwin2dEditorPage'
 
-/** 一个节点引着不存在的样式，于是诊断里稳定地有一条。 */
+// 含悬空样式引用节点的示例配置
 const CONFIG: Twin2dConfig = normalizeTwin2dConfig({
   canvas: { width: 800, height: 600, grid: 20 },
   nodes: [{ id: 'a', styleId: 'nope' }],
 })
 
+/** 构造示例大屏节点载荷。 */
 function node(): DashboardNodePayload {
   return {
     id: 'n1',
@@ -126,6 +110,7 @@ function node(): DashboardNodePayload {
   }
 }
 
+/** 构造示例大屏载荷。 */
 function dashboard(): DashboardPayload {
   return {
     id: 'd1',
@@ -145,6 +130,7 @@ function dashboard(): DashboardPayload {
   }
 }
 
+/** 编辑器页面测试控制句柄接口。 */
 interface Controls {
   doc: Ref<Twin2dDoc | null>
   loading: Ref<boolean>
@@ -158,6 +144,7 @@ interface Controls {
   page: Twin2dEditorPage
 }
 
+/** 创建编辑器页面测试控制句柄。 */
 function makeControls(): Controls {
   const doc = shallowRef<Twin2dDoc | null>(
     createTwin2dDoc({ config: CONFIG, bindings: [] }),
@@ -200,10 +187,9 @@ function makeControls(): Controls {
 
 let controls = makeControls()
 
-// ⚠ `useUnsavedGuard` 把监听挂在全局 window 上，用例之间会互相串门：留一个脏着的
-// 页面没拆，后面每一条「干净时不拦关页」都会被它拦下
 const mounted: ReturnType<typeof mount>[] = []
 
+/** 挂载 Twin2dEditor 页面并登记用于用例结束后卸载。 */
 function mountPage() {
   const wrapper = mount(Twin2dEditor, {
     global: { stubs: { Teleport: true } },
@@ -213,10 +199,8 @@ function mountPage() {
 }
 
 /**
- * 取画布层拿到的那一份选中态。
- * ⚠ 过一手 `unknown` 再收：typescript-eslint 解析不出 `.vue` 的模块，props 在它眼里
- * 是「解析不出的类型」，真正的类型检查由 `vue-tsc` 做（同 EditorCanvas.test.ts 那条）。
- * @param wrapper 挂好的这一页
+ * 获取画布层接收到的选中态对象。
+ * @param wrapper 页面挂载封装
  */
 function selectionOf(
   wrapper: ReturnType<typeof mountPage>,
@@ -228,7 +212,10 @@ function selectionOf(
   return given as Twin2dEditorSelection
 }
 
-/** 改一笔配置，让文档脏起来。 */
+/**
+ * 提交一次画布尺寸修改使文档处于未保存状态。
+ * @param wrapper 页面挂载封装
+ */
 async function dirty(wrapper: ReturnType<typeof mountPage>): Promise<void> {
   const doc = controls.doc.value
   doc?.commit(normalizeTwin2dConfig({ canvas: { width: 900 } }))
@@ -236,15 +223,14 @@ async function dirty(wrapper: ReturnType<typeof mountPage>): Promise<void> {
   await wrapper.vm.$nextTick()
 }
 
-/** 真发一次关页事件，回答「浏览器这次会不会问」。 */
+/** 派发 beforeunload 事件并检查是否被阻止。 */
 function isBlocked(): boolean {
   const event = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(event)
   return event.defaultPrevented
 }
 
-/** 挑点弹窗一开就搜一次；不桩掉的话这一份用例会往网上打一次真请求。 */
-const NO_POINTS: Page<CollectPoint> = { items: [], total: 0, page: 1, size: 50 }
+const NO_POINTS: Page<CollectPoint> = { items: [], total: 0, page: 1, size: 50 } // 空点位分页夹具
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -267,11 +253,12 @@ beforeEach(() => {
 afterEach(async () => {
   while (mounted.length > 0) mounted.pop()?.unmount()
   vi.restoreAllMocks()
-  // 连续挂载只让出微任务时，worker 无法及时处理 Vitest 的结果上报回执。
   await flushPromises()
 })
 
+/** 验证大纲、画布与检查器三栏布局骨架。 */
 describe('三栏骨架', () => {
+  /** 验证分隔布局绑定记忆键、窗格规格与分隔条数量。 */
   it('大纲、画布和检查器接到独立记忆尺寸的分隔布局', () => {
     const wrapper = mountPage()
     const layout = wrapper.findComponent(DtResizableLayout)
@@ -285,6 +272,7 @@ describe('三栏骨架', () => {
     expect(wrapper.findAll('[role="separator"]')).toHaveLength(2)
   })
 
+  /** 验证大纲、画布与检查器三个区域均已渲染。 */
   it('大纲、画布、检查器三栏都在', () => {
     const wrapper = mountPage()
 
@@ -293,12 +281,14 @@ describe('三栏骨架', () => {
     expect(wrapper.find('[data-test="inspector"]').exists()).toBe(true)
   })
 
+  /** 验证大纲展示节点数量统计。 */
   it('大纲上写着四类实体各有几条', () => {
     const wrapper = mountPage()
 
     expect(wrapper.find('[data-test="outline"]').text()).toContain('节点 1')
   })
 
+  /** 验证画布区域展示画布坐标系尺寸与栅格步长。 */
   it('画布区写着这张图自己的坐标系', () => {
     const wrapper = mountPage()
 
@@ -307,7 +297,7 @@ describe('三栏骨架', () => {
     expect(text).toContain('栅格 20')
   })
 
-  // ⚠ 编辑区与大屏格子的宽高比不同的话，同一份配置两边取景不一样
+  /** 验证检查器展示在大屏中的占位尺寸。 */
   it('检查器写着这块图在大屏上的占位', () => {
     const wrapper = mountPage()
 
@@ -317,7 +307,9 @@ describe('三栏骨架', () => {
   })
 })
 
+/** 验证加载中、错误与空文档三种状态展示。 */
 describe('取数三态', () => {
+  /** 验证加载中隐藏三栏工作区。 */
   it('取数中先不画三栏', () => {
     controls.loading.value = true
 
@@ -326,6 +318,7 @@ describe('取数三态', () => {
     expect(wrapper.find('[data-test="canvas"]').exists()).toBe(false)
   })
 
+  /** 验证加载出错时展示错误信息并隐藏三栏。 */
   it('出错时把话摆出来', () => {
     controls.error.value = '当前大屏中未找到指定节点，该节点可能已被删除。'
 
@@ -335,6 +328,7 @@ describe('取数三态', () => {
     expect(wrapper.find('[data-test="canvas"]').exists()).toBe(false)
   })
 
+  /** 验证点击重试按钮触发重新加载。 */
   it('出错时点重试重新取一次', async () => {
     controls.error.value = '加载失败'
     const wrapper = mountPage()
@@ -347,6 +341,7 @@ describe('取数三态', () => {
     expect(controls.reload).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证文档为空时隐藏三栏工作区。 */
   it('文档还没读出来时也不画三栏', () => {
     controls.doc.value = null
 
@@ -356,7 +351,9 @@ describe('取数三态', () => {
   })
 })
 
+/** 验证顶栏保存、撤销、重做与适应画布动作。 */
 describe('顶栏动作', () => {
+  /** 验证保存成功后弹出成功提示。 */
   it('保存成功弹一句成功', async () => {
     const wrapper = mountPage()
     await dirty(wrapper)
@@ -368,6 +365,7 @@ describe('顶栏动作', () => {
     expect(toastSuccess).toHaveBeenCalledWith('2D 孪生已保存')
   })
 
+  /** 验证保存失败且无具体原因时弹出默认错误提示。 */
   it('保存失败弹一句可以照做的话', async () => {
     controls.save.mockResolvedValue(false)
     const wrapper = mountPage()
@@ -379,6 +377,7 @@ describe('顶栏动作', () => {
     expect(toastError).toHaveBeenCalledWith('保存失败，请重试')
   })
 
+  /** 验证保存失败时展示返回的具体原因并保留编辑界面。 */
   it('保存失败时把失败原因原样弹出来，编辑器留在原地', async () => {
     controls.save.mockImplementation(() => {
       controls.saveError.value = '服务暂时不可用'
@@ -394,7 +393,7 @@ describe('顶栏动作', () => {
     expect(wrapper.find('[data-test="canvas"]').exists()).toBe(true)
   })
 
-  // ⚠ 上一次还在路上时再按一次 ⌘S 是「忙」：报红的话人会以为没存上，而第一次随后就成了
+  /** 验证保存进行中重复按下保存快捷键不触发额外请求或错误提示。 */
   it('保存还没结束时再按 ⌘S 不报失败，也不再发一次', async () => {
     controls.saving.value = true
     const wrapper = mountPage()
@@ -409,6 +408,7 @@ describe('顶栏动作', () => {
     expect(toastError).not.toHaveBeenCalled()
   })
 
+  /** 验证版本冲突时展示冲突提示文案。 */
   it('版本撞了就把冲突那句话原样弹出来', async () => {
     controls.save.mockImplementation(() => {
       controls.conflict.value = '这张大屏在别处被改过'
@@ -423,6 +423,7 @@ describe('顶栏动作', () => {
     expect(toastError).toHaveBeenCalledWith('这张大屏在别处被改过')
   })
 
+  /** 验证点击撤销回退上一版配置。 */
   it('撤销把配置退回上一帧', async () => {
     const wrapper = mountPage()
     await dirty(wrapper)
@@ -432,6 +433,7 @@ describe('顶栏动作', () => {
     expect(controls.doc.value?.config.value.canvas.width).toBe(800)
   })
 
+  /** 验证点击重做恢复被撤销的配置。 */
   it('重做再把它推回去', async () => {
     const wrapper = mountPage()
     await dirty(wrapper)
@@ -442,7 +444,7 @@ describe('顶栏动作', () => {
     expect(controls.doc.value?.config.value.canvas.width).toBe(900)
   })
 
-  // 画布层订阅这个信号取一次景；骨架期它落在容器属性上
+  /** 验证点击适应按钮递增取景请求计数。 */
   it('点适应把取景信号加一', async () => {
     const wrapper = mountPage()
     const before = wrapper.find('[data-test="canvas"]').attributes()
@@ -456,7 +458,9 @@ describe('顶栏动作', () => {
   })
 })
 
+/** 验证画布区域与文档态及选中态的接线行为。 */
 describe('画布装配', () => {
+  /** 验证画布区域挂载了画布宿主组件。 */
   it('画布那一栏里装着画布层', () => {
     const wrapper = mountPage()
 
@@ -465,6 +469,7 @@ describe('画布装配', () => {
     ).toBe(true)
   })
 
+  /** 验证画布变更事件写入文档撤销栈。 */
   it('画布上抛的整份配置落一步撤销', async () => {
     const wrapper = mountPage()
 
@@ -477,7 +482,7 @@ describe('画布装配', () => {
     expect(controls.doc.value?.canUndo.value).toBe(true)
   })
 
-  // ⚠ 不摘的表现是右栏画着一个已经不存在的东西，改哪一项都写不回去且不报错
+  /** 验证选中实体被移除后自动清空选中态。 */
   it('实体没了之后选中里不再留着它', async () => {
     const wrapper = mountPage()
     const selection = selectionOf(wrapper)
@@ -492,7 +497,10 @@ describe('画布装配', () => {
   })
 })
 
-/** 右栏当前画的是哪一段。 */
+/**
+ * 获取右侧检查器当前展示的目标类型。
+ * @param wrapper 页面挂载封装
+ */
 function inspectorKind(wrapper: ReturnType<typeof mountPage>): string {
   const host = wrapper.find(
     '[data-test="inspector"] [data-test="twin2d-inspector"]',
@@ -501,8 +509,8 @@ function inspectorKind(wrapper: ReturnType<typeof mountPage>): string {
 }
 
 /**
- * 选中那个节点，等右栏换过去。
- * @param wrapper 挂好的这一页
+ * 选中测试节点并等待右侧检查器更新。
+ * @param wrapper 页面挂载封装
  */
 async function pickTheNode(
   wrapper: ReturnType<typeof mountPage>,
@@ -512,18 +520,21 @@ async function pickTheNode(
   await wrapper.vm.$nextTick()
 }
 
-/** 文档里那个节点当前的显示名。 */
+/** 读取当前文档中测试节点的显示名。 */
 function labelNow(): string {
   return controls.doc.value?.config.value.nodes[0]?.label ?? ''
 }
 
+/** 验证右侧检查器与文档撤销合并的接线行为。 */
 describe('检查器装配', () => {
+  /** 验证无选中项时默认展示画布检查器。 */
   it('没选中时右栏是画布检查器', () => {
     const wrapper = mountPage()
 
     expect(inspectorKind(wrapper)).toBe('canvas')
   })
 
+  /** 验证选中节点后切换为节点检查器。 */
   it('选中一个节点，右栏换成节点检查器', async () => {
     const wrapper = mountPage()
 
@@ -533,6 +544,7 @@ describe('检查器装配', () => {
     expect(wrapper.find('input[data-test="node-label"]').exists()).toBe(true)
   })
 
+  /** 验证检查器单步改动写入文档撤销栈。 */
   it('检查器上抛的一次性改动落一步撤销', async () => {
     const wrapper = mountPage()
 
@@ -542,7 +554,7 @@ describe('检查器装配', () => {
     expect(controls.doc.value?.canUndo.value).toBe(true)
   })
 
-  // ⚠ 每敲一个字母塞一帧进撤销栈，撤销键就等于废了：按二十下才退得回一个词
+  /** 验证连续输入合并为单帧撤销记录。 */
   it('显示名连敲五个字母，撤销栈只多一格', async () => {
     const wrapper = mountPage()
     await pickTheNode(wrapper)
@@ -558,6 +570,7 @@ describe('检查器装配', () => {
     expect(controls.doc.value?.canUndo.value).toBe(false)
   })
 
+  /** 验证失焦断开合并段落使后续输入单独记录。 */
   it('焦点离开输入框就断段，再敲另起一帧', async () => {
     const wrapper = mountPage()
     await pickTheNode(wrapper)
@@ -572,7 +585,9 @@ describe('检查器装配', () => {
   })
 })
 
+/** 验证诊断面板展开收起、计数、丢弃项提示与定位跳转。 */
 describe('诊断', () => {
+  /** 验证展开与收起诊断面板保持画布实例不变。 */
   it('展开诊断增加上下分隔条并保留同一个画布实例', async () => {
     const wrapper = mountPage()
     const stage = wrapper.findComponent(EditorStage).element
@@ -590,12 +605,14 @@ describe('诊断', () => {
     expect(wrapper.findComponent(EditorStage).element === stage).toBe(true)
   })
 
+  /** 验证顶栏按钮展示诊断问题总数。 */
   it('顶栏上写着问题条数', () => {
     const wrapper = mountPage()
 
     expect(wrapper.find('[data-test="issues"]').text()).toContain('1')
   })
 
+  /** 验证诊断面板默认折叠且点击后展开。 */
   it('默认收着，点一下才展开', async () => {
     const wrapper = mountPage()
     expect(wrapper.find('[data-test="diagnostics"]').exists()).toBe(false)
@@ -605,6 +622,7 @@ describe('诊断', () => {
     expect(wrapper.find('[data-test="diagnostics"]').text()).toContain('nope')
   })
 
+  /** 验证再次点击诊断按钮收起面板。 */
   it('再点一下收回去', async () => {
     const wrapper = mountPage()
     await wrapper.find('[data-test="issues"]').trigger('click')
@@ -614,6 +632,7 @@ describe('诊断', () => {
     expect(wrapper.find('[data-test="diagnostics"]').exists()).toBe(false)
   })
 
+  /** 验证诊断列表行数量与顶栏计数一致。 */
   it('清单条数与顶栏计数一致', async () => {
     const wrapper = mountPage()
 
@@ -626,8 +645,7 @@ describe('诊断', () => {
     ).toHaveLength(1)
   })
 
-  // ⚠ 编辑的是归一化之后那一份：拿它跑诊断，「载入时被整条丢掉了什么」那一族恒为空，
-  // 而第一次保存就把丢掉的东西永久写没，全程没有一句提示
+  /** 验证载入阶段丢弃的条目展示在诊断清单中并提示后果。 */
   it('库里那份配置载入时丢掉的条目也列出来，并说清保存后就没了', async () => {
     stub.page = {
       ...controls.page,
@@ -650,8 +668,7 @@ describe('诊断', () => {
     expect(dropped[0]?.text()).toContain('保存后')
   })
 
-  // ⚠ 跳过去才是这张清单的用处：只列不跳的话，「nodes[0].styleId」这种路径要人自己
-  // 回大纲上一个个数下标
+  /** 验证点击诊断条目跳转并选中对应实体。 */
   it('点一条就跳到出问题的那个实体', async () => {
     const wrapper = mountPage()
     await wrapper.find('[data-test="issues"]').trigger('click')
@@ -665,17 +682,18 @@ describe('诊断', () => {
   })
 })
 
+/** 验证素材解析未就绪时的诊断上报与计数行为。 */
 describe('素材解析没装配', () => {
   beforeEach(() => {
     __resetTwin2dAssets()
   })
 
-  // ⚠ 装回去必须走真正那一支：在这里手搓两条解析等于把「装配到底装了什么」抄第二遍
   afterEach(() => {
     __resetDashboardBootstrap()
     installDashboardModules()
   })
 
+  /** 验证未装配素材解析服务时在诊断中显示提示。 */
   it('诊断里点名，而不是让图标与底图悄悄消失', async () => {
     const wrapper = mountPage()
 
@@ -686,12 +704,14 @@ describe('素材解析没装配', () => {
     )
   })
 
+  /** 验证顶栏问题计数包含未装配素材解析提示。 */
   it('顶栏那个计数也算上它，否则没人会想到去展开诊断', () => {
     const wrapper = mountPage()
 
     expect(wrapper.find('[data-test="issues"]').text()).toContain('2')
   })
 
+  /** 验证装配完成后不展示素材解析异常提示。 */
   it('装配齐了就一条都不摆', async () => {
     __resetDashboardBootstrap()
     installDashboardModules()
@@ -703,7 +723,9 @@ describe('素材解析没装配', () => {
   })
 })
 
+/** 验证版本冲突提示与重新加载动作。 */
 describe('版本冲突出口', () => {
+  /** 验证出现版本冲突时展示重新加载入口。 */
   it('冲突时摆出重新加载入口', async () => {
     const wrapper = mountPage()
     expect(wrapper.find('[data-test="conflict"]').exists()).toBe(false)
@@ -716,6 +738,7 @@ describe('版本冲突出口', () => {
     )
   })
 
+  /** 验证点击重新加载触发重新拉取数据。 */
   it('点重新加载就整份重取', async () => {
     const wrapper = mountPage()
     controls.conflict.value = '这张大屏在别处被改过'
@@ -727,7 +750,9 @@ describe('版本冲突出口', () => {
   })
 })
 
+/** 验证站内路由与关闭标签页两道未保存守卫。 */
 describe('未保存守卫', () => {
+  /** 验证文档未修改时允许站内路由离开。 */
   it('干净时站内跳转直接放行', async () => {
     mountPage()
 
@@ -735,6 +760,7 @@ describe('未保存守卫', () => {
     expect(confirmAsk).not.toHaveBeenCalled()
   })
 
+  /** 验证文档脏状态下取消确认会阻止站内路由离开。 */
   it('脏着时站内跳转先问一句，用户点取消就留在这一页', async () => {
     const wrapper = mountPage()
     await dirty(wrapper)
@@ -745,7 +771,7 @@ describe('未保存守卫', () => {
     expect(allowed).toBe(false)
   })
 
-  // ⚠ 站内那道拦不住关标签页 / 刷新，这一页没有本地草稿可恢复
+  /** 验证文档脏状态下阻止关闭标签页。 */
   it('脏着时关标签页也被拦下', async () => {
     const wrapper = mountPage()
 
@@ -754,6 +780,7 @@ describe('未保存守卫', () => {
     expect(isBlocked()).toBe(true)
   })
 
+  /** 验证文档未修改时不阻止关闭标签页。 */
   it('干净时不拦关页，页面才进得了 bfcache', () => {
     mountPage()
 
@@ -762,10 +789,8 @@ describe('未保存守卫', () => {
 })
 
 /**
- * 造一个真的可交互祖先并把焦点放上去。
- * ⚠ 用真节点而不是桩：判据是 `activeElement.closest(...)`，桩掉它等于把这条契约
- * 换成「我以为它是怎么判的」。
- * @param attrs 这个元素上的属性
+ * 创建带指定属性的按钮并聚焦。
+ * @param attrs 需要附加的元素属性
  */
 function focusOn(attrs: Readonly<Record<string, string>>): HTMLElement {
   const host = document.createElement('button')
@@ -776,7 +801,7 @@ function focusOn(attrs: Readonly<Record<string, string>>): HTMLElement {
   return host
 }
 
-/** 真发一次方向键。 */
+/** 派发一次右方向键按键事件。 */
 function pressArrow(): void {
   window.dispatchEvent(
     new KeyboardEvent('keydown', {
@@ -787,14 +812,14 @@ function pressArrow(): void {
   )
 }
 
-/** 文档里那个节点当前的横坐标。 */
+/** 读取当前文档中测试节点的横坐标。 */
 function xNow(): number {
   return controls.doc.value?.config.value.nodes[0]?.x ?? -1
 }
 
 /**
- * 选中那个节点，等选中态生效。
- * @param wrapper 挂好的这一页
+ * 选中测试节点并等待选中态生效。
+ * @param wrapper 页面挂载封装
  */
 async function pickNodeA(wrapper: ReturnType<typeof mountPage>): Promise<void> {
   selectionOf(wrapper).select('nodes', 'a')
@@ -802,8 +827,8 @@ async function pickNodeA(wrapper: ReturnType<typeof mountPage>): Promise<void> {
 }
 
 /**
- * 真发一次删除键。
- * @param key 'Delete' 或 'Backspace'
+ * 派发一次删除键按键事件。
+ * @param key 按键名称
  */
 function pressKey(key: string): void {
   window.dispatchEvent(
@@ -812,10 +837,8 @@ function pressKey(key: string): void {
 }
 
 /**
- * 从样式库开出带预览的编辑面。
- * ⚠ 这一步会顺手把右栏焦点切过去，而 `focusStyle` 把抽屉关了——于是「抽屉开着」
- * 这条硬闸自己失效，编辑面必须自己顶上，否则画布手势一路穿透到文档上。
- * @param wrapper 挂好的这一页
+ * 从样式库打开带预览的样式编辑面。
+ * @param wrapper 页面挂载封装
  */
 async function openStyleWizard(
   wrapper: ReturnType<typeof mountPage>,
@@ -827,7 +850,9 @@ async function openStyleWizard(
   await nextTick()
 }
 
+/** 验证样式编辑面打开期间屏蔽画布键盘手势。 */
 describe('编辑面开着时画布手势整体让位', () => {
+  /** 验证编辑面打开时方向键不微调选中节点。 */
   it('编辑面开着，方向键不 nudge 画布上选中的节点', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -840,6 +865,7 @@ describe('编辑面开着时画布手势整体让位', () => {
     expect(xNow()).toBe(before)
   })
 
+  /** 验证编辑面打开时删除键不删除选中节点。 */
   it('编辑面开着，Delete 不删画布上选中的节点', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -852,6 +878,7 @@ describe('编辑面开着时画布手势整体让位', () => {
     expect(controls.doc.value?.config.value.nodes.length).toBe(before)
   })
 
+  /** 验证关闭编辑面后画布键盘手势恢复生效。 */
   it('编辑面关掉之后手势又回来', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -866,6 +893,7 @@ describe('编辑面开着时画布手势整体让位', () => {
     expect(xNow()).not.toBe(before)
   })
 
+  /** 验证从调色板进入全宽样式工作台并可关闭返回画布。 */
   it('页内全宽样式工作台可从调色板快速进入，且主画布卸载避免图标 sprite 重号', async () => {
     const wrapper = mountPage()
 
@@ -883,7 +911,9 @@ describe('编辑面开着时画布手势整体让位', () => {
   })
 })
 
+/** 验证焦点位于表单或弹窗元素时画布键盘手势让位。 */
 describe('键盘手势让位表单', () => {
+  /** 验证焦点位于下拉触发器时方向键不移动节点。 */
   it('焦点在下拉触发器上按方向键，节点一步不动', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -898,6 +928,7 @@ describe('键盘手势让位表单', () => {
     box.remove()
   })
 
+  /** 验证焦点位于输入框时方向键不移动节点。 */
   it('焦点在输入框里按方向键也一步不动', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -913,6 +944,7 @@ describe('键盘手势让位表单', () => {
     field.remove()
   })
 
+  /** 验证焦点位于弹窗内按钮时方向键不移动节点。 */
   it('焦点在弹窗里的普通按钮上也让位', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -931,6 +963,7 @@ describe('键盘手势让位表单', () => {
     dialog.remove()
   })
 
+  /** 验证焦点位于画布时方向键按栅格步长移动节点。 */
   it('焦点在画布上按方向键，节点真的动了', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -945,6 +978,7 @@ describe('键盘手势让位表单', () => {
     stage.remove()
   })
 
+  /** 验证页面卸载时移除全局键盘事件监听。 */
   it('走的时候把 window 上那道监听摘干净', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -957,7 +991,9 @@ describe('键盘手势让位表单', () => {
   })
 })
 
+/** 验证左侧大纲与节点调色板装配契约。 */
 describe('左栏装配', () => {
+  /** 验证左栏同时挂载大纲与节点调色板。 */
   it('大纲与调色板都在左栏里', () => {
     const wrapper = mountPage()
 
@@ -966,6 +1002,7 @@ describe('左栏装配', () => {
     expect(left.find('[data-test="node-palette"]').exists()).toBe(true)
   })
 
+  /** 验证点击调色板项在画布中央对齐网格添加新节点。 */
   it('点调色板上的一项就往画布中央加一个节点', async () => {
     const wrapper = mountPage()
     const item = wrapper.findAll('[data-test^="palette-item-"]')[0]
@@ -974,7 +1011,6 @@ describe('左栏装配', () => {
 
     const nodes = controls.doc.value?.config.value.nodes ?? []
     expect(nodes).toHaveLength(2)
-    // ⚠ x/y 是左上角：拿画布中心当 x/y 的话节点整个落在中心的右下方，还不在网格上
     const added = nodes[1]
     const size = TWIN_2D_BUILTIN_NODE_STYLE_MAP.get(added?.styleId ?? '')?.size
     if (added === undefined || size === undefined) throw new Error('没加上')
@@ -988,6 +1024,7 @@ describe('左栏装配', () => {
     expect([added.x % grid, added.y % grid]).toEqual([0, 0])
   })
 
+  /** 验证大纲触发的配置修改记入撤销栈。 */
   it('大纲改出来的整份配置落一步撤销', async () => {
     const wrapper = mountPage()
     await pickNodeA(wrapper)
@@ -999,7 +1036,9 @@ describe('左栏装配', () => {
   })
 })
 
+/** 验证样式库抽屉开合与样式焦点切换契约。 */
 describe('样式库抽屉', () => {
+  /** 验证样式库抽屉默认收起且点击后展开。 */
   it('默认收着，点一下才开', async () => {
     const wrapper = mountPage()
     expect(wrapper.find('[data-test="style-lib-rows"]').exists()).toBe(false)
@@ -1009,6 +1048,7 @@ describe('样式库抽屉', () => {
     expect(wrapper.find('[data-test="style-lib-rows"]').exists()).toBe(true)
   })
 
+  /** 验证从样式库选择样式后切换到样式检查面并收起抽屉。 */
   it('在库里点一份样式，右栏换成样式面、抽屉让开', async () => {
     const wrapper = mountPage()
     await wrapper.find('[data-test="open-style-library"]').trigger('click')
@@ -1020,6 +1060,7 @@ describe('样式库抽屉', () => {
     expect(wrapper.find('[data-test="style-lib-rows"]').exists()).toBe(false)
   })
 
+  /** 验证退出样式编辑后右栏回到画布检查器。 */
   it('退出样式编辑之后右栏回到画布那一段', async () => {
     const wrapper = mountPage()
     selectionOf(wrapper).focusStyle('styles', 'nope')
@@ -1030,8 +1071,7 @@ describe('样式库抽屉', () => {
     expect(inspectorKind(wrapper)).toBe('canvas')
   })
 
-  // ⚠ 没覆盖过的内置样式不在文档的 `styles` 里：按「文档里有没有」摘悬空选中的话，
-  // 挪一下节点、改一格字段，右栏正编着的那份内置样式就自己关掉了
+  /** 验证编辑未覆盖的内置样式时修改其他配置不关闭样式焦点。 */
   it('编着一份没覆盖过的内置样式时，改别处不把它关掉', async () => {
     const wrapper = mountPage()
     const selection = selectionOf(wrapper)
@@ -1044,8 +1084,7 @@ describe('样式库抽屉', () => {
     expect(selection.styleFocus.value).toEqual({ kind: 'styles', id: builtin })
   })
 
-  // ⚠ 图元 id 只在它自己那份样式里唯一：留着上一份的 id 会让右栏画出另一份样式里
-  // 同名的那一枚，而改哪一项都落在别人身上
+  /** 验证切换编辑的样式时清空当前图元选中态。 */
   it('换一份样式就把图元选中清掉', async () => {
     const wrapper = mountPage()
     const selection = selectionOf(wrapper)
@@ -1066,7 +1105,9 @@ describe('样式库抽屉', () => {
   })
 })
 
+/** 验证页面卸载时的资源清理行为。 */
 describe('卸载', () => {
+  /** 验证卸载时调用页面控制器的 dispose 方法。 */
   it('走的时候掐掉在途请求', () => {
     const wrapper = mountPage()
 
@@ -1077,9 +1118,9 @@ describe('卸载', () => {
 })
 
 /**
- * 切到右栏的某一页。
- * @param wrapper 挂好的这一页
- * @param label 页签上的文案
+ * 切换到右栏指定页签。
+ * @param wrapper 页面挂载封装
+ * @param label 页签文案
  */
 async function switchPane(
   wrapper: ReturnType<typeof mountPage>,
@@ -1093,11 +1134,9 @@ async function switchPane(
 }
 
 /**
- * 右栏那一页正画着没有。
- * ⚠ 按 `v-show` 落下的行内 `display` 判，不用 `isVisible()`：happy-dom 下后者对组件
- * 根节点恒回 true，于是「两页同时摆着」这种错法照样报绿。
- * @param wrapper 挂好的这一页
- * @param testId 那一页根节点上的测试钩子
+ * 判断右栏指定面板当前是否处于显示状态。
+ * @param wrapper 页面挂载封装
+ * @param testId 面板根元素的 data-test 标识
  */
 function isPaneShown(
   wrapper: ReturnType<typeof mountPage>,
@@ -1110,7 +1149,9 @@ function isPaneShown(
   return !style.includes('display: none')
 }
 
+/** 验证右栏属性页与绑定页切换及状态保持契约。 */
 describe('右栏两页', () => {
+  /** 验证右栏默认显示属性页并隐藏绑定页。 */
   it('缺省停在属性页，绑定页收着', () => {
     const wrapper = mountPage()
 
@@ -1118,6 +1159,7 @@ describe('右栏两页', () => {
     expect(isPaneShown(wrapper, 'twin2d-binding-pane')).toBe(false)
   })
 
+  /** 验证切换至绑定页后显示绑定页并隐藏属性页。 */
   it('切到绑定页，属性页让开', async () => {
     const wrapper = mountPage()
 
@@ -1127,7 +1169,7 @@ describe('右栏两页', () => {
     expect(isPaneShown(wrapper, 'twin2d-inspector')).toBe(false)
   })
 
-  // ⚠ 绑一串实体时每选一个都被踢回属性页，等于每绑一个点位都要多点一次
+  /** 验证切换画布选中实体时保持停留在绑定页。 */
   it('换选中不会把人从绑定页踢回属性页', async () => {
     const wrapper = mountPage()
     await switchPane(wrapper, '绑定')
@@ -1137,7 +1179,7 @@ describe('右栏两页', () => {
     expect(isPaneShown(wrapper, 'twin2d-binding-pane')).toBe(true)
   })
 
-  // ⚠ `v-if` 会在每次切回属性页时把「显示全部」悄悄按回默认，而用户以为自己还在看全部
+  /** 验证在属性页与绑定页间往返切换保留绑定页筛选状态。 */
   it('切回属性页再回来，绑定页上的取舍还在', async () => {
     const wrapper = mountPage()
     await pickTheNode(wrapper)
@@ -1150,6 +1192,7 @@ describe('右栏两页', () => {
     expect(wrapper.find('[data-test="binding-show-all"]').exists()).toBe(false)
   })
 
+  /** 验证绑定页与属性页共享同一当前选中实体。 */
   it('两页拿的是同一条选中', async () => {
     const wrapper = mountPage()
     await pickTheNode(wrapper)
@@ -1162,7 +1205,9 @@ describe('右栏两页', () => {
   })
 })
 
+/** 验证绑定面板与点位选择弹窗及文档态的接线契约。 */
 describe('绑定装配', () => {
+  /** 验证绑定页发起选点时打开点位选择弹窗并传入字段键。 */
   it('绑定页要求挑点位时把弹窗开起来', async () => {
     const wrapper = mountPage()
     await switchPane(wrapper, '绑定')
@@ -1177,6 +1222,7 @@ describe('绑定装配', () => {
     )
   })
 
+  /** 验证点位选择弹窗展示当前绑定行的实体名称。 */
   it('挑点弹窗的副标题是正在绑的那一行的名字', async () => {
     const wrapper = mountPage()
     await switchPane(wrapper, '绑定')
@@ -1189,8 +1235,7 @@ describe('绑定装配', () => {
     expect(wrapper.findComponent(PointPickerDialog).props('label')).toBe('a')
   })
 
-  // ⚠ 绑定与配置压在同一帧撤销里：只把配置进退的话，撤销一次会让行号回到旧配置、
-  // 绑定却停在新行号上
+  /** 验证绑定页新增绑定后写入文档态绑定列表。 */
   it('绑定页写出去的那一条落进文档态', async () => {
     const wrapper = mountPage()
     await switchPane(wrapper, '绑定')
@@ -1204,6 +1249,7 @@ describe('绑定装配', () => {
     )
   })
 
+  /** 验证绑定页接收包含未保存草稿在内的绑定列表。 */
   it('绑定页拿到的是含草稿的那一份，不是节点上存量的', async () => {
     const wrapper = mountPage()
     await switchPane(wrapper, '绑定')
@@ -1218,7 +1264,9 @@ describe('绑定装配', () => {
   })
 })
 
+/** 验证画中画运行时预览的外壳、草稿同步与实时数据接线。 */
 describe('画中画预览', () => {
+  /** 验证预览窗口同步所属大屏外观配置。 */
   it('打开预览后读取所属大屏外观，切换设置时即时更新', async () => {
     const doc = dashboard()
     controls.page.dashboard.value = {
@@ -1239,6 +1287,7 @@ describe('画中画预览', () => {
     )
   })
 
+  /** 验证预览触发入口挂载在画布容器内。 */
   it('钉在画布那一栏上，诊断展开时不会被它压住', () => {
     const wrapper = mountPage()
 
@@ -1247,8 +1296,7 @@ describe('画中画预览', () => {
     ).toBe(true)
   })
 
-  // ⚠ 预览画的必须是内存里的草稿：画存量配置的话，「上了大屏长什么样」问的是上一次
-  // 保存的那一份，而两边都不报错
+  /** 验证预览组件实时接收内存中的最新草稿配置。 */
   it('喂给预览的是内存里的草稿与这个节点', async () => {
     const wrapper = mountPage()
     const preview = wrapper.findComponent(Twin2dRuntimePreview)
@@ -1260,6 +1308,7 @@ describe('画中画预览', () => {
     expect(preview.props('config')).toBe(controls.doc.value?.config.value)
   })
 
+  /** 验证预览组件接收包含草稿的绑定列表。 */
   it('预览拿的是含草稿的那一份绑定', async () => {
     const wrapper = mountPage()
     await switchPane(wrapper, '绑定')
@@ -1274,32 +1323,30 @@ describe('画中画预览', () => {
   })
 })
 
+/** 验证 AI 助手工作面注册、工具清单与实时缓存共享。 */
 describe('助手工作面', () => {
-  // ⚠ 页面不登记工作面 = 助手在这一页什么都干不了，而界面上看不出区别：
-  //   它照样开得出来、照样能聊天
+  /** 验证页面挂载后注册 twin2d-editor 工作面。 */
   it('挂上就登记这一页的工作面', () => {
     mountPage()
 
     expect(activeSurface()?.kind).toBe('twin2d-editor')
   })
 
-  // ⚠ 2D 舞台是 SVG/DOM，截图那条链路只在大屏与 3D 替身上验过。摆一个没验过的
-  //   工具出来就是每次调都失败，而模型每轮都要先撞一次墙
+  /** 验证注册的工作面工具不包含截图工具。 */
   it('摆出来的工具里没有截图', () => {
     mountPage()
 
     expect(activeSurface()?.tools).not.toContain('dashboard.capture')
   })
 
-  // ⚠ 模板里的 prop 名与注册名写错，typecheck 与 lint 双双放行——只有挂起来看
+  /** 验证页面渲染助手浮层组件。 */
   it('助手浮层挂在页面上', () => {
     const wrapper = mountPage()
 
     expect(wrapper.findComponent(AiDock).exists()).toBe(true)
   })
 
-  // ⚠ 助手与画中画必须读同一份快照缓存：各订各的会出现「助手说有值、画面上是
-  //   占位符」，而两处单看都对
+  /** 验证画中画预览复用页面装配的实时快照读数对象。 */
   it('画中画拿到的实时读数是页面装配的那一份', () => {
     const wrapper = mountPage()
 
@@ -1311,7 +1358,10 @@ describe('助手工作面', () => {
   })
 })
 
-/** 图元树上每一行的 id，按树上从上到下。 */
+/**
+ * 提取图元树上各行的图元标识列表。
+ * @param wrapper 页面挂载封装
+ */
 function primIdsOn(wrapper: ReturnType<typeof mountPage>): string[] {
   return wrapper
     .findAll('[data-test^="prim-pick-"]')
@@ -1321,8 +1371,8 @@ function primIdsOn(wrapper: ReturnType<typeof mountPage>): string[] {
 }
 
 /**
- * 进到某一份内置样式的图元树上。
- * @param wrapper 挂好的这一页
+ * 打开样式库中的首个内置样式以展示其图元树。
+ * @param wrapper 页面挂载封装
  */
 async function openFirstStyle(
   wrapper: ReturnType<typeof mountPage>,
@@ -1333,13 +1383,13 @@ async function openFirstStyle(
     ?.trigger('click')
 }
 
+/** 验证样式图元复制粘贴交互契约。 */
 describe('图元剪贴板', () => {
   beforeEach(() => {
     localStorage.clear()
   })
 
-  // ⚠ 树上那两枚键与 ⌘C / ⌘V 是同一支：各写一份的话，键盘与鼠标会在同一份样式上粘出
-  // 两种结果，而两边都不报错
+  /** 验证复制粘贴图元后新增不重名副本。 */
   it('复制一枚再粘一份，树上多一枚且 id 不撞', async () => {
     const wrapper = mountPage()
     await openFirstStyle(wrapper)
@@ -1356,6 +1406,7 @@ describe('图元剪贴板', () => {
     expect(new Set(after).size).toBe(after.length)
   })
 
+  /** 验证粘贴图元后自动选中新生成的副本。 */
   it('粘完选中转到副本上，接着就能改它', async () => {
     const wrapper = mountPage()
     await openFirstStyle(wrapper)
@@ -1372,6 +1423,7 @@ describe('图元剪贴板', () => {
     expect(primIdsOn(wrapper)).toContain(picked)
   })
 
+  /** 验证未选中图元时禁用复制按钮。 */
   it('一枚都没选时复制那一枚键按不下去', async () => {
     const wrapper = mountPage()
 
@@ -1383,10 +1435,11 @@ describe('图元剪贴板', () => {
   })
 })
 
+/** 验证画布尺寸按大屏格子一比一对齐功能。 */
 describe('按大屏格子对齐', () => {
-  // 格子 640×360、留白缺省 4% ⇒ 1:1 的设计尺寸是 614×346
   const DESIGN = { width: 614, height: 346 }
 
+  /** 验证尺寸不一致时顶栏与画布读数均展示上屏倍率。 */
   it('对不上时顶栏与画布读数都照实写出上屏倍率', () => {
     const wrapper = mountPage()
 
@@ -1396,6 +1449,7 @@ describe('按大屏格子对齐', () => {
     )
   })
 
+  /** 验证点击对齐按钮将画布设为目标设计尺寸并记录撤销。 */
   it('点一下把画布设成 1:1 的设计尺寸，并落一步撤销', async () => {
     const wrapper = mountPage()
 
@@ -1406,8 +1460,7 @@ describe('按大屏格子对齐', () => {
     expect(controls.doc.value?.canUndo.value).toBe(true)
   })
 
-  // ⚠ 对齐改的是画布坐标系，节点坐标一个都不许动：跟着缩一遍的话，图与画布的相对
-  // 关系没变，用户按下去只看到「什么都没发生」，而撤销栈里多了一格
+  /** 验证对齐操作仅修改画布尺寸而不改变节点坐标。 */
   it('对齐只改画布尺寸，节点坐标一个都不动', async () => {
     const wrapper = mountPage()
     const before = controls.doc.value?.config.value.nodes[0]
@@ -1417,6 +1470,7 @@ describe('按大屏格子对齐', () => {
     expect(controls.doc.value?.config.value.nodes[0]).toEqual(before)
   })
 
+  /** 验证对齐完成后禁用按钮并显示一比一状态读数。 */
   it('对齐之后那一枚禁用，读数改口说 1:1', async () => {
     const wrapper = mountPage()
 

@@ -21,9 +21,17 @@ from ai_assistant.upstream import KnowledgeClient, PlatformClient
 async def test_listing_follows_next_page(
     name: str, path: str, key: str
 ) -> None:
+    """验证列表工具可沿下一页游标连续读取全部记录。
+
+    Args: name, path, key。
+    """
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """按页码与页大小返回模拟列表响应。
+
+        Args: request。
+        """
         requests.append(request)
         assert request.url.path.endswith(path)
         page = int(request.url.params.get("page", "1"))
@@ -73,12 +81,22 @@ async def test_listing_follows_next_page(
     ],
 )
 async def test_invalid_window_is_rejected(arguments: dict[str, object]) -> None:
+    """验证非法的页码或页大小参数会被拒绝。
+
+    Args: arguments。
+    """
     with pytest.raises(ValueError, match=r"page|limit"):
         await ServerTools().run("dashboards.list", arguments)
 
 
 async def test_assets_use_offset_and_lookahead_without_losing_records() -> None:
+    """验证资产检索按偏移分页且不会遗漏记录。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """按偏移量与请求上限返回模拟资产列表。
+
+        Args: request。
+        """
         assert request.url.params["q"] == "泵"
         assert request.url.params["kind"] == "model"
         offset = int(request.url.params["offset"])
@@ -109,6 +127,7 @@ async def test_assets_use_offset_and_lookahead_without_losing_records() -> None:
 
 
 async def test_columns_filter_before_paging() -> None:
+    """验证列读取会先按关键词筛选再执行分页。"""
     client = PlatformClient(base_url="http://platform.test", timeout_s=5)
     client.use_transport(
         httpx.MockTransport(
@@ -142,7 +161,13 @@ async def test_columns_filter_before_paging() -> None:
 
 
 async def test_knowledge_bases_follow_upstream_page_and_identity() -> None:
+    """验证知识库列表会透传页码与身份请求头。"""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """校验身份头与分页参数并返回末页知识库数据。
+
+        Args: request。
+        """
         assert request.headers["X-Auth-Sig"] == "test-signature"
         assert request.url.params["page"] == "2"
         assert request.url.params["size"] == "20"

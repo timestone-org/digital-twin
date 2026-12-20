@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 西门子 S7 PLC 型号预设、握手方式与通信负载预算配置字段。
- * 与 `HttpSourceFields.vue` 保持同一表单布局与控件规范。
- */
+/** @fileoverview 西门子 S7 PLC 型号预设、握手方式与通信负载预算配置字段。 */
 import { computed } from 'vue'
 import { DtField, DtInput, DtNotice, DtNumberInput, DtSelect } from '@dt/ui'
 import {
@@ -17,6 +14,11 @@ import {
 
 const options = defineModel<Record<string, string>>({ required: true })
 
+/**
+ * 创建去除首尾空白的字符串配置项双向绑定。
+ * @param key 配置键名
+ * @param fallback 默认值
+ */
 function textField(key: string, fallback: string) {
   return computed<string>({
     get: () => options.value[key] ?? fallback,
@@ -26,6 +28,11 @@ function textField(key: string, fallback: string) {
   })
 }
 
+/**
+ * 创建整数配置项双向绑定。
+ * @param key 配置键名
+ * @param fallback 默认值
+ */
 function intField(key: string, fallback: number) {
   return computed<number | undefined>({
     get: () => {

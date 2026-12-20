@@ -1,15 +1,17 @@
-/** @fileoverview 工作页签实例的增删、关闭确认与大屏版本失效。 */
+/** @fileoverview 管理工作页签实例的打开、更新、关闭确认与版本失效。 */
 import { computed, shallowRef, type ComputedRef, type Ref } from 'vue'
 import type { RouteLocationNormalized, Router } from 'vue-router'
 import type { Workspace, WorkspaceTab } from './context'
 import { isWorkspaceRoute, shouldCacheRoute, workspaceKey } from './routePolicy'
 
+/** 工作页签所需的启用开关、权限判定与错误提示依赖。 */
 export interface WorkspaceAccess {
   enabled: Readonly<Ref<boolean>>
   canAccess: (route: RouteLocationNormalized) => boolean
   reportError: (message: string) => void
 }
 
+/** 工作页签会话管理器，负责页签状态、关闭确认与失效清理。 */
 export class WorkspaceTabs implements Workspace {
   private readonly operation = shallowRef<{ kind: 'close' | 'logout' } | null>(
     null,
@@ -25,6 +27,11 @@ export class WorkspaceTabs implements Workspace {
   private readonly approvedClose = new Set<number>()
   private nextGeneration = 0
 
+  /**
+   * 初始化工作页签管理器。
+   * @param router 应用路由实例
+   * @param access 会话启用状态、权限判定与错误提示接口
+   */
   constructor(
     private readonly router: Router,
     private readonly access: WorkspaceAccess,
@@ -36,11 +43,19 @@ export class WorkspaceTabs implements Workspace {
     )
   }
 
+  /**
+   * 判断页签是否已确认关闭或已不在列表中。
+   * @param key 页签标识
+   */
   isClosing(key: string): boolean {
     const tab = this.tabs.value.find((entry) => entry.key === key)
     return tab === undefined || this.approvedClose.has(tab.generation)
   }
 
+  /**
+   * 判断导航至目标路由时是否允许保留当前缓存页签。
+   * @param to 目标路由对象
+   */
   canRetain(to: RouteLocationNormalized): boolean {
     return (
       this.access.enabled.value &&
@@ -48,6 +63,7 @@ export class WorkspaceTabs implements Workspace {
     )
   }
 
+  /** 根据当前路由打开或刷新对应工作页签。 */
   visit(): void {
     const route = this.router.currentRoute.value
     if (
@@ -77,6 +93,11 @@ export class WorkspaceTabs implements Workspace {
     ]
   }
 
+  /**
+   * 更新指定页签的标题或未保存状态。
+   * @param key 页签标识
+   * @param patch 待更新的页签字段
+   */
   update(
     key: string,
     patch: Partial<Pick<WorkspaceTab, 'title' | 'dirty'>>,
@@ -86,10 +107,15 @@ export class WorkspaceTabs implements Workspace {
     )
   }
 
+  /**
+   * 按关闭确认流程关闭单个页签。
+   * @param key 目标页签标识
+   */
   close(key: string): Promise<void> {
     return this.closeKeys([key])
   }
 
+  /** 按关闭确认流程关闭除首页与当前页签外的其他页签。 */
   closeOthers(): Promise<void> {
     const otherKeys = this.tabs.value
       .filter((tab) => tab.key !== '/' && tab.key !== this.activeKey.value)
@@ -97,6 +123,10 @@ export class WorkspaceTabs implements Workspace {
     return this.closeKeys(otherKeys, true)
   }
 
+  /**
+   * 强制移除匹配的失效页签，不触发未保存确认。
+   * @param matches 判定页签是否应被移除的条件函数
+   */
   evict(matches: (tab: WorkspaceTab) => boolean): void {
     const removed = this.tabs.value.filter(
       (tab) => tab.key !== '/' && matches(tab),
@@ -129,6 +159,7 @@ export class WorkspaceTabs implements Workspace {
     }
   }
 
+  /** 依次向所有已打开页签确认是否允许退出登录。 */
   confirmLogout(): Promise<boolean> {
     return this.runClosing('logout', async () => {
       const tabs = this.tabs.value
@@ -140,7 +171,6 @@ export class WorkspaceTabs implements Workspace {
         if (!tab || !(await this.approveClose(tab))) return false
         approved.push(tab)
       }
-      // 后续守卫可能等待保存，期间产生的新草稿还没有确认退出。
       return (
         approved.length === this.tabs.value.length &&
         this.tabs.value.every((tab, index) => {
@@ -154,6 +184,11 @@ export class WorkspaceTabs implements Workspace {
     })
   }
 
+  /**
+   * 为指定页签注册关闭或离开前的确认回调，并返回注销函数。
+   * @param key 页签标识
+   * @param guard 确认回调
+   */
   registerGuard(
     key: string,
     guard: () => boolean | Promise<boolean>,
@@ -164,6 +199,12 @@ export class WorkspaceTabs implements Workspace {
     }
   }
 
+  /**
+   * 记录大屏保存版本，并使同大屏下其他未修改的缓存页签失效。
+   * @param id 大屏标识
+   * @param version 最新保存版本
+   * @param origin 发起本次版本更新的页签标识
+   */
   recordDashboard(id: string, version: number, origin: string): void {
     const previous = this.dashboardVersions.get(id)
     if (previous !== undefined && previous >= version) return
@@ -177,11 +218,11 @@ export class WorkspaceTabs implements Workspace {
         tab.route.params['dashboardId'] !== id
       )
         return tab
-      // ⚠ 子编辑器推进整屏版本；干净的旧页须重读，脏草稿绝不覆盖。
       return { ...tab, generation: this.nextGeneration++ }
     })
   }
 
+  /** 清空全部页签状态与已注册守卫。 */
   reset(): void {
     this.operation.value = null
     this.tabs.value = []
@@ -190,6 +231,7 @@ export class WorkspaceTabs implements Workspace {
     this.dashboardVersions.clear()
   }
 
+  /** 移除当前账号已无权访问的页签并处理受限的当前路由。 */
   prune(): void {
     this.tabs.value = this.tabs.value.filter((tab) =>
       this.access.canAccess(tab.route),
@@ -204,6 +246,10 @@ export class WorkspaceTabs implements Workspace {
     }
   }
 
+  /**
+   * 执行页签守卫并确认页签实例仍有效。
+   * @param tab 待关闭的页签
+   */
   private async approveClose(tab: WorkspaceTab): Promise<boolean> {
     if ((await this.guards.get(tab.key)?.()) === false) return false
     return this.tabs.value.some(
@@ -211,6 +257,10 @@ export class WorkspaceTabs implements Workspace {
     )
   }
 
+  /**
+   * 在关闭当前页签前导航至相邻页签或首页。
+   * @param key 待离开的页签标识
+   */
   private async leaveCurrent(key: string): Promise<boolean> {
     const index = this.tabs.value.findIndex((entry) => entry.key === key)
     const neighbor = this.tabs.value[index - 1] ?? this.tabs.value[index + 1]
@@ -222,6 +272,11 @@ export class WorkspaceTabs implements Workspace {
     )
   }
 
+  /**
+   * 校验守卫并移除指定页签。
+   * @param key 目标页签标识
+   * @param preserveActive 是否保留当前激活页签不关闭
+   */
   private async remove(key: string, preserveActive: boolean): Promise<boolean> {
     const tab = this.tabs.value.find((entry) => entry.key === key)
     if (tab === undefined || key === '/') return true
@@ -243,6 +298,11 @@ export class WorkspaceTabs implements Workspace {
     return true
   }
 
+  /**
+   * 顺序关闭指定集合中的页签。
+   * @param keys 待关闭的页签标识列表
+   * @param preserveActive 是否跳过当前激活页签
+   */
   private async closeKeys(
     keys: readonly string[],
     preserveActive = false,
@@ -256,6 +316,11 @@ export class WorkspaceTabs implements Workspace {
     })
   }
 
+  /**
+   * 串行执行关闭或退出确认流程并统一上报错误。
+   * @param kind 操作类型
+   * @param action 待执行的异步确认任务
+   */
   private async runClosing(
     kind: 'close' | 'logout',
     action: () => Promise<boolean>,

@@ -1,4 +1,4 @@
-"""ORM 模型 → 对外模型。转换只在这一处发生，HTTP 层拿不到 ORM 对象。"""
+"""将采集配置与运行态模型转换为对外响应及采集计划结构。"""
 
 from __future__ import annotations
 
@@ -35,14 +35,7 @@ if TYPE_CHECKING:
 
 
 def to_source_out(source: CollectSource, *, point_count: int) -> SourceOut:
-    """一个数据源的对外形态。
-
-    ⚠ 凭据只回一个「配没配过」的布尔：密文与明文都不出这个函数。
-    ⚠ 运行态先按「还不知道」填：它来自另一个 schema 的只读连接，读它属于
-    外部 IO，不许在业务事务里做（database-standard §6）。真值由
-    `attach_runtime` 在事务外补上。
-    Args: source, point_count。
-    """
+    """将数据源模型转换为对外响应对象。Args: source, point_count。"""
     return SourceOut(
         id=source.id,
         name=source.name,
@@ -65,10 +58,7 @@ def to_source_out(source: CollectSource, *, point_count: int) -> SourceOut:
 
 
 def to_runtime_out(runtime: SourceRuntime) -> SourceRuntimeOut:
-    """采集运行态的对外形态。
-
-    Args: runtime。
-    """
+    """将采集运行态转换为对外响应对象。Args: runtime。"""
     return SourceRuntimeOut(
         state=runtime.state,
         point_count=runtime.point_count,
@@ -80,10 +70,7 @@ def to_runtime_out(runtime: SourceRuntime) -> SourceRuntimeOut:
 
 
 def to_point_out(point: CollectPoint) -> PointOut:
-    """一个点位的对外形态，带算好的 `node_key`。
-
-    Args: point。
-    """
+    """将点位模型转换为对外响应对象。Args: point。"""
     return PointOut(
         id=point.id,
         source_id=point.source_id,
@@ -105,10 +92,7 @@ def to_point_out(point: CollectPoint) -> PointOut:
 
 
 def to_browse_item_out(entry: BrowseEntry) -> BrowseItemOut:
-    """一条浏览结果的对外形态。
-
-    Args: entry。
-    """
+    """将浏览条目转换为对外响应对象。Args: entry。"""
     return BrowseItemOut(
         address=entry.address,
         name=entry.name,
@@ -119,10 +103,7 @@ def to_browse_item_out(entry: BrowseEntry) -> BrowseItemOut:
 
 
 def to_subtree_item_out(item: SubtreeEntry) -> SubtreeItemOut:
-    """一条子树结果的对外形态，带上它挂在谁下面。
-
-    Args: item。
-    """
+    """将子树条目转换为对外响应对象。Args: item。"""
     return SubtreeItemOut(
         parent=item.parent,
         address=item.entry.address,
@@ -139,10 +120,7 @@ def to_plan_source(
     points: Sequence[PlanPoint],
     password: str | None = None,
 ) -> PlanSource:
-    """一个数据源在采集计划里的形态。
-
-    Args: source, points, password（已解密的口令；只该来自计划构建那条内部路）。
-    """
+    """将数据源模型转换为采集计划对象。Args: source, points, password。"""
     return PlanSource(
         source_id=source.id,
         code=source.code,
@@ -158,7 +136,7 @@ def to_plan_source(
 
 
 def to_plan_point(row: PlanPointRow) -> PlanPoint:
-    """把当前游标中的点位投影为采集计划条目。Args: row。"""
+    """将点位记录转换为采集计划条目。Args: row。"""
     return PlanPoint(
         point_code=row.code,
         address=row.address,
@@ -171,10 +149,5 @@ def to_plan_point(row: PlanPointRow) -> PlanPoint:
 
 
 def _text_options(source: CollectSource) -> dict[str, str]:
-    """连接参数一律收成字符串键值。
-
-    ⚠ 库里是 jsonb，可能被人手工塞进数字或对象；驱动只认字符串，静默传过去
-    会在协议库里炸成一个与配置毫无关系的异常。
-    Args: source。
-    """
+    """将数据源连接参数统一转换为字符串映射。Args: source。"""
     return {str(key): str(value) for key, value in source.options_json.items()}

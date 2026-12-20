@@ -5,13 +5,16 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[3]  # 仓库根目录
 
 
 class ObservedComposeTests(unittest.TestCase):
+    """验证额外组合发布器的编排启动入口与持久化挂载契约。"""
+
     def test_recreate_uses_the_image_entrypoint_and_persistent_bindings(
         self,
     ) -> None:
+        """验证发布器使用镜像入口、自动重启及只读点位清单绑定挂载。"""
         path = ROOT / "docker/compose.hvac-observed.yml"
         service = yaml.safe_load(path.read_text())["services"][
             "hvac-observed-publisher"

@@ -1,20 +1,14 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtCard —— 面板外框：底色 + 描边 + 圆角，可选四角发光括号。
- *
- * 卡片长什么样只有这一处定义，取值全部来自 @dt/tokens 的 `--card-*` 复合层。
- * ⚠ 页面里不要再手写「边框 + 圆角 + 半透明底」那三行工具类：抄一遍就多一份
- * 会各自漂移的卡片，而这种参差要把两张卡摆在一起才看得出来。
- */
+/** @fileoverview 通用卡片容器组件，提供标题栏、操作区、页脚与可选四角角标。 */
 import DtIcon from '../DtIcon/DtIcon.vue'
 
 withDefaults(
   defineProps<{
     title?: string | undefined
     subtitle?: string | undefined
-    /** 标题前的图标名，需已在 DtIcon 注册表登记。 */
+    /** 标题前的图标名。 */
     icon?: string | undefined
-    /** 四角发光括号。密集列表里逐张都点会太吵，故默认关。 */
+    /** 是否显示四角角标。 */
     corners?: boolean | undefined
     padding?: 'none' | 'sm' | 'md' | undefined
   }>(),
@@ -81,14 +75,12 @@ withDefaults(
 
   &__hd {
     display: flex;
-    // 装不下时 actions 整组换到下一行，而不是把标题挤成一字一行
     flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 12px;
 
-    // 只有抬头、没有正文的卡片（主从页右区的那一条）不该在底下留半截空隙
     &:last-child {
       margin-bottom: 0;
     }
@@ -138,17 +130,12 @@ withDefaults(
     color: var(--text-disabled);
   }
 
-  // 四角发光角标：盒子自己一笔不画，只投一圈贴着轮廓的方形柔光。
-  // 用四个真实元素而不是伪元素：一个元素只有两个伪元素，凑四角就得让消费方额外塞一个
-  // 空 span 进来，那是漏在外面的实现细节。
   &__corner {
     position: absolute;
     display: var(--card-corner-display);
     box-sizing: border-box;
     width: 10px;
     height: 10px;
-    // ⚠ 辉光必须是 box-shadow：投影的形状取自盒子轮廓，这一圈方形柔光正是这么来的；
-    // 换成 drop-shadow 就是取渲染后的 alpha，而盒子一笔不画时它无光可投，四角会整个消失
     box-shadow: 0 0 var(--card-corner-glow) var(--card-corner-color);
     opacity: 0.9;
     pointer-events: none;

@@ -18,6 +18,10 @@ from cryptography.x509.oid import NameOID
 def certificate(
     directory: Path, hostnames: Sequence[str]
 ) -> tuple[ssl.SSLContext, Path]:
+    """为指定主机名生成测试用服务端 TLS 上下文与证书路径。
+
+    Args: directory, hostnames。
+    """
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostnames[0])])
     now = datetime.now(UTC)
@@ -53,6 +57,8 @@ def certificate(
 
 @dataclass
 class TlsEndpoint:
+    """提供可记录 SNI、请求路径与请求头的本地 HTTPS 测试端点。"""
+
     port: int = 0
     sni_names: list[str | None] = field(default_factory=list)
     requests: list[tuple[str, str]] = field(default_factory=list)
@@ -60,6 +66,10 @@ class TlsEndpoint:
     cookie_header: str | None = None
 
     def endpoint(self, hostname: str, path: str) -> str:
+        """构造指向当前测试端点的 HTTPS URL。
+
+        Args: hostname, path。
+        """
         return f"https://{hostname}:{self.port}{path}"
 
     def observe_sni(
@@ -68,11 +78,19 @@ class TlsEndpoint:
         server_name: str | None,
         _context: ssl.SSLContext,
     ) -> None:
+        """记录 TLS 握手携带的 SNI 主机名。
+
+        Args: _socket, server_name, _context。
+        """
         self.sni_names.append(server_name)
 
     async def serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        """持续处理单条连接上的 HTTPS 请求并返回响应。
+
+        Args: reader, writer。
+        """
         try:
             async with asyncio.timeout(5):
                 while True:
@@ -102,6 +120,10 @@ class TlsEndpoint:
 
 
 def _response(path: str, cookie_header: str | None = None) -> bytes:
+    """按请求路径构造测试用 HTTP 响应报文。
+
+    Args: path, cookie_header。
+    """
     body = (
         {"access_token": "test-token", "token_type": "Bearer"}
         if path == "/token"
@@ -127,6 +149,10 @@ def _response(path: str, cookie_header: str | None = None) -> bytes:
 async def local_tls(
     context: ssl.SSLContext, *, cookie_header: str | None = None
 ) -> AsyncIterator[TlsEndpoint]:
+    """启动受控本地 HTTPS 端点并在退出时回收所有连接任务。
+
+    Args: context, cookie_header。
+    """
     endpoint = TlsEndpoint(cookie_header=cookie_header)
     context.set_servername_callback(endpoint.observe_sni)
     tasks: set[asyncio.Task[None]] = set()
@@ -134,6 +160,10 @@ async def local_tls(
     def connected(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        """为新建立的连接登记异步处理任务。
+
+        Args: reader, writer。
+        """
         task = asyncio.create_task(endpoint.serve(reader, writer))
         tasks.add(task)
         task.add_done_callback(tasks.discard)

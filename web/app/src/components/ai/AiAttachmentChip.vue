@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 输入框里的一条待发附件：名字、概况、可展开的全文或缩略图、移除。
- * 点开是这条链的要点——用户发出去前能核对助手将要看到什么。
- *
- * ⚠ 图片走 `<img>` 而文本走 `<pre>`：图的 data URI 摊进 `<pre>` 是几兆字节的
- * 乱码，而那一条会把整个输入框撑爆。
- */
+/** @fileoverview 待发附件条目，展示文件名称、概况、展开预览与移除操作。 */
 import { computed } from 'vue'
 import { DtButton, DtIcon } from '@dt/ui'
 
@@ -13,7 +7,7 @@ import { isImage, type PendingAttachment } from '@/features/ai/attachment'
 
 const props = defineProps<{
   attachment: PendingAttachment
-  /** 全文此刻是不是摊开着。开合由外面记，同屏只摊开一条。 */
+  /** 预览内容当前是否展开。 */
   expanded: boolean
 }>()
 
@@ -148,7 +142,6 @@ const picture = computed(() => isImage(props.attachment))
   object-fit: contain;
 }
 
-/* 附件全文：用户发出去前能核对助手将要看到什么 */
 .ai-file__preview {
   max-height: 9rem;
   margin: 0.375rem 0 0;

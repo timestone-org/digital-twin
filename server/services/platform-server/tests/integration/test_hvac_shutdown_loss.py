@@ -22,7 +22,7 @@ from platform_server.apps.hvac.models import (
 )
 
 pytestmark = pytest.mark.requires_postgres
-AT = "2026-06-06T14:00:00+08:00"
+AT = "2026-06-06T14:00:00+08:00"  # 测试基准时刻
 
 
 def _samples(
@@ -46,6 +46,10 @@ def _samples(
 async def test_trial_uses_completed_events_of_the_exact_running_group(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证失标试算仅匹配精确机组组合并在已失标时立即返回。
+
+    Args: app_context, ac_source, sign。
+    """
     seeded = await seed_room(app_context.session)
     client = app_context.client
     model = await create_model(
@@ -89,6 +93,10 @@ async def test_trial_uses_completed_events_of_the_exact_running_group(
 async def test_as_of_trial_accepts_only_complete_measured_group(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证指定时刻试算校验机组完整度、输入合法性与权限。
+
+    Args: app_context, ac_source, sign。
+    """
     seeded = await seed_room(app_context.session)
     client = app_context.client
     model = await create_model(
@@ -121,6 +129,10 @@ async def test_as_of_trial_accepts_only_complete_measured_group(
 async def test_loss_reports_missing_inputs_before_loading_history(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证输入缺失、重复、配置缺口与未绑定时提前拒绝加载历史。
+
+    Args: app_context, ac_source, sign。
+    """
     client, session = app_context.client, app_context.session
     seeded = await seed_room(session)
     model = await create_model(
@@ -165,6 +177,10 @@ async def test_future_trials_require_readings_and_reject_extreme_dates(
     ac_source: FakeAcSource,
     sign: SignHeaders,
 ) -> None:
+    """验证未来时刻试算要求提供读数并拒绝极端日期。
+
+    Args: app_context, ac_source, sign。
+    """
     client = app_context.client
     seeded = await seed_room(app_context.session)
     model = await create_model(

@@ -1,5 +1,4 @@
-"""点位面。读用 `collect:view`，增删改用 `collect:manage`，
-下发写值用 `collect:operate` 且幂等键必填。"""
+"""采集点位 HTTP 路由，提供查询、维护、导入与写值下发接口。"""
 
 import uuid
 from typing import Annotated
@@ -57,7 +56,7 @@ ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
 WriteValueDep = Annotated[WriteContext, Depends(get_write_value_context)]
 QueryContextDep = Annotated[PointQueryContext, Depends(get_point_query_context)]
 
-REASON_POINT_CHANGED = "point_changed"
+REASON_POINT_CHANGED = "point_changed"  # 点位变更通知原因
 
 
 def list_filters(
@@ -68,7 +67,7 @@ def list_filters(
         str | None, Query(description="按点位编码区分大小写精确匹配")
     ] = None,
 ) -> PointFilters:
-    """点位列表的组合查询条件。Args: source_id, q, status, code。"""
+    """组合点位列表查询条件。Args: source_id, q, status, code。"""
     return PointFilters(
         source_id=source_id, keyword=q, code=code, status=status
     )
@@ -85,7 +84,7 @@ async def list_points(
     context: QueryContextDep,
     filters: FilterDep,
 ) -> ApiResponse[Page[PointOut]]:
-    """按名字、编码和全量运行状态筛选后分页列出点位。
+    """按筛选条件分页列出点位。
 
     Args: session, page, _viewer, context, filters。
     """
@@ -108,7 +107,7 @@ async def create_points(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[PointBatchOut]:
-    """批量建点，保存前先让现场校验寻址串。支持 `Idempotency-Key`。
+    """批量创建点位并支持幂等键。
 
     Args: payload, session, response, write。
     """
@@ -132,7 +131,7 @@ async def create_points(
 async def import_points(
     payload: PointImportIn, session: SessionDep, write: ManageDep
 ) -> ApiResponse[PointImportOut]:
-    """按编码导入，空白保留。Args: payload, session, write。"""
+    """按编码批量导入并更新点位。Args: payload, session, write。"""
     result = await write.run_once(
         endpoint="import_collect_points",
         model=PointImportOut,
@@ -155,7 +154,7 @@ async def update_point(
     session: SessionDep,
     write: ManageDep,
 ) -> ApiResponse[PointSavedOut]:
-    """改点位。改了寻址串就重新校验一次。
+    """更新指定点位配置。
 
     Args: point_id, payload, session, write。
     """
@@ -181,7 +180,7 @@ async def delete_point(
     write: ManageDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
-    """删点位。有大屏或台账列引用就 409；`force` 跳过引用检查。
+    """删除指定点位，可强制跳过引用检查。
 
     Args: point_id, session, write, is_forced。
     """
@@ -206,7 +205,7 @@ async def batch_delete_points(
     session: SessionDep,
     write: ManageDep,
 ) -> Response:
-    """批量删点。整批全删或全不删；被绑着就 409 并点名，`is_forced` 跳守卫。
+    """批量删除点位，可强制跳过引用检查。
 
     Args: payload, session, write。
     """
@@ -232,7 +231,7 @@ async def write_point(
     session: SessionDep,
     write: WriteValueDep,
 ) -> ApiResponse[WriteOut]:
-    """向现场下发一个写值。幂等键**必填**，超时按不可重试处理。
+    """向现场下发写值，要求携带幂等键。
 
     Args: point_id, payload, session, write。
     """
@@ -248,7 +247,7 @@ async def _write_once(
     payload: WriteIn,
     write: WriteContext,
 ) -> WriteOut:
-    """把设备写入接到已有幂等占位。Args: session, point_id, payload, write。"""
+    """在幂等控制下执行设备写值。Args: session, point_id, payload, write。"""
     return await write.run_once(
         endpoint=f"write_collect_point:{point_id}",
         model=WriteOut,
@@ -263,10 +262,8 @@ async def _write_once(
 
 
 def _set_location(response: Response, created: PointBatchOut) -> None:
-    """只建了一条时才给 Location。
+    """仅创建单条点位时写入 Location 响应头。
 
-    ⚠ 批量建的是一组资源，指不出「那一个新资源」；硬指第一条会让客户端以为
-    其余几条没建成。
     Args: response, created。
     """
     if len(created.items) == 1:

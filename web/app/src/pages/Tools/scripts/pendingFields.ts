@@ -1,11 +1,6 @@
-/**
- * @fileoverview 把后端回的 `pending_fields` 翻成人话。
- *
- * ⚠ 认不出的字段名**原样显示，不许丢**：吞掉一个就等于告诉用户「全都生效了」，
- * 而实际上位机读到的还是旧值——这正是「改动看起来成功了却没生效」那类
- * 最难排查的故障。后端加字段时这里没跟上，最坏也只是显示得不好看。
- */
+/** @fileoverview OPC UA 待重启生效字段的展示名称转换与提示文案拼接工具。 */
 
+// 字段名对应的中文展示文案
 const LABELS: Record<string, string> = {
   name: '实例名称',
   endpoint_path: '端点路径',
@@ -20,7 +15,7 @@ const LABELS: Record<string, string> = {
   description: '描述',
 }
 
-/** 实例上改完要重启才生效的字段，与后端 instance_service.RESTART_FIELDS 同口径。 */
+// 修改后需要重启实例才能生效的字段列表
 export const INSTANCE_RESTART_FIELDS: readonly string[] = [
   'name',
   'endpoint_path',
@@ -29,19 +24,25 @@ export const INSTANCE_RESTART_FIELDS: readonly string[] = [
   'is_anonymous_allowed',
 ]
 
-/** 单个字段名的展示文案；认不出就原样给回去。 */
+/**
+ * 将单个字段名转换为展示文案，未知字段保留原值。
+ * @param field 字段名
+ */
 export function pendingFieldLabel(field: string): string {
   return LABELS[field] ?? field
 }
 
-/** 一串字段名的展示文案。 */
+/**
+ * 将多个字段名转换为展示文案列表。
+ * @param fields 字段名列表
+ */
 export function pendingFieldLabels(fields: readonly string[]): string[] {
   return fields.map(pendingFieldLabel)
 }
 
 /**
- * 「待重启才生效」的整句话。
- * @param fields 后端回的字段名数组
+ * 生成待重启生效字段的汇总提示文案。
+ * @param fields 待重启生效的字段名列表
  */
 export function pendingSummary(fields: readonly string[]): string {
   if (fields.length === 0) return ''

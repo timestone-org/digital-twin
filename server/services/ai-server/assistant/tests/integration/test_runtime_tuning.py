@@ -7,12 +7,16 @@ import httpx
 import pytest
 
 pytestmark = pytest.mark.requires_postgres
-ROOT = "/api/v1/assistant/runtime-params"
+ROOT = "/api/v1/assistant/runtime-params"  # 运行参数接口根路径
 
 
 async def test_management_required(
     db_client: httpx.AsyncClient, sign: Callable[..., dict[str, str]]
 ) -> None:
+    """验证运行参数读取、覆盖、校验、重置与管理权限要求。
+
+    Args: db_client, sign。
+    """
     assert (await db_client.get(ROOT)).status_code == 403
     path = ROOT + "/assistant"
     headers = sign(("assistant:manage",))

@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一条绑定按来源种类要填的那几项。
- * ⚠ 常量的 `0` / `false` / `''` 都是合法取值：清空输入写的是 `null`（= 没配过），
- * 不许把 falsy 当成「没配」，否则一整屏的零值会消失。
- * ⚠ 五种来源**逐档显式列出**，末尾那一档是「没有认出的来源」而不是某一种来源：
- * 用 `v-else` 兜底的话，再加一种来源会安静地画成上一种的表单，
- * 用户填得完、也存得下，只是存的是另一种来源的字段。契约测试逐档钉死。
- * ⚠ 聚合间隔与聚合方式只适用于点位历史；台账时区仅用于自然日边界。
- * ⚠ 前两项的说法与趋势分析页逐字一致：同一件事在两个页面上长得不一样，用户
- * 会以为它们是两回事。
- */
+/** @fileoverview 数据绑定来源详情表单，按来源类型编辑实时点位、常量、派生运算、点位历史或台账配置。 */
 import type {
   ArchiveBindingDetail,
   BindingPayload,
@@ -45,7 +35,7 @@ import PointRefField from './PointRefField.vue'
 const props = defineProps<{
   spec: BindingSpec
   binding: BindingPayload
-  /** 同节点内其它槽的 fieldKey，派生绑定从中挑输入。 */
+  /** 同节点内其它槽的 fieldKey，供派生绑定选择输入。 */
   siblingKeys: readonly string[]
 }>()
 
@@ -54,12 +44,13 @@ const emit = defineEmits<{
   pick: []
 }>()
 
+// 派生运算下拉选项
 const OP_OPTIONS: readonly DtSelectOption[] = COMPUTE_OPS.map((op) => ({
   value: op,
   label: op,
 }))
 
-/** 各档折算的说法。⚠ 与 `COLLECT_AGGREGATES` 一一对应，少一条就是下拉里少一项。 */
+// 聚合方式显示名称映射
 const AGGREGATE_LABELS: Record<string, string> = {
   avg: '平均值',
   max: '最大值',
@@ -68,9 +59,9 @@ const AGGREGATE_LABELS: Record<string, string> = {
   count: '样本数',
 }
 
-/** 服务端的聚合缺省档（`schemas/history.py` 的 `aggregate` 默认值）。 */
-const DEFAULT_AGGREGATE = 'avg'
+const DEFAULT_AGGREGATE = 'avg' // 聚合方式默认值
 
+// 聚合方式下拉选项
 const AGGREGATE_OPTIONS: readonly DtSelectOption[] = [
   {
     value: '',
@@ -104,10 +95,19 @@ const selectableSiblingKeys = computed<readonly string[]>(() =>
 
 const window = computed(() => props.binding.detailJson?.range.lastWindow ?? '')
 
+/**
+ * 写回常量绑定值。
+ * @param value 常量值，为空时传 null
+ */
 function writeStatic(value: unknown): void {
   emit('write', { ...props.binding, staticValueJson: value })
 }
 
+/**
+ * 写回派生绑定的运算类型与输入字段列表。
+ * @param op 运算类型
+ * @param inputs 参与运算的字段键列表
+ */
 function writeCompute(op: ComputeOp, inputs: string[]): void {
   const precision = props.binding.computeJson?.precision
   emit('write', {
@@ -120,12 +120,21 @@ function writeCompute(op: ComputeOp, inputs: string[]): void {
   })
 }
 
+/**
+ * 更新派生绑定的运算类型。
+ * @param raw 下拉选中的运算类型标识
+ */
 function writeOp(raw: string): void {
   const op = COMPUTE_OPS.find((item) => item === raw)
   if (op === undefined) return
   writeCompute(op, [...computeInputs.value])
 }
 
+/**
+ * 切换指定字段是否参与派生运算。
+ * @param key 字段键
+ * @param on 是否选中
+ */
 function toggleInput(key: string, on: boolean): void {
   const next = on
     ? [...computeInputs.value, key]
@@ -134,19 +143,19 @@ function toggleInput(key: string, on: boolean): void {
   writeCompute(op, next)
 }
 
-/** 点位历史那一支的取数说明；这条绑定不是那一支时给 null。 */
+/** 点位历史绑定的详情配置；非该来源时为 null。 */
 const archiveDetail = computed<ArchiveBindingDetail | null>(() => {
   const detail = props.binding.detailJson
   return detail !== null && 'nodeKey' in detail ? detail : null
 })
 
-/** 点位历史那一支的点位身份；这条绑定不是那一支时给空串。 */
+/** 点位历史绑定对应的点位标识。 */
 const archiveNodeKey = computed(() => archiveDetail.value?.nodeKey ?? '')
 
-/** 点位历史分桶使用的 IANA 时区；空串表示跟随服务端缺省。 */
+/** 点位历史分桶使用的 IANA 时区。 */
 const archiveTimezone = computed(() => archiveDetail.value?.timezone ?? '')
 
-/** 分桶时区的即时校验；空串是有效的“跟随服务端缺省”。 */
+/** 点位历史分桶时区的校验错误信息。 */
 const archiveTimezoneError = computed<string | undefined>(() => {
   const timezone = archiveTimezone.value
   return timezone === '' || isValidIanaTimezone(timezone)
@@ -154,19 +163,12 @@ const archiveTimezoneError = computed<string | undefined>(() => {
     : '请输入有效的 IANA 时区'
 })
 
-/** 桶宽下拉当前选中的那一档；没配过就是自动档。 */
+/** 聚合间隔下拉当前选中的档位。 */
 const bucketValue = computed(
   () => archiveDetail.value?.interval ?? TREND_BUCKET_AUTO,
 )
 
-/**
- * 当前相对窗下的桶宽档位。
- * ⚠ 够不着的那几档禁掉而不是藏掉：藏掉会让人以为只看得到这么细，而实际上
- * 把相对窗缩小一点就选得上了。
- * ⚠ 判据是「取数要切几段」而不是「一次问得下几个桶」：长窗配细档是切段问的，
- * 按一次的桶数判会把一年窗的日桶也禁掉——而一年日历本来就是一格一天，退到
- * 两天一格之后有一半格子是空的，且空格与「那几天真停机」长得一模一样。
- */
+/** 当前相对时间范围下可选的聚合间隔档位。 */
 const bucketOptions = computed<DtSelectOption[]>(() => {
   const windowMs = windowToMs(window.value)
   return trendBucketChoices(windowMs).map((one) => ({
@@ -176,7 +178,7 @@ const bucketOptions = computed<DtSelectOption[]>(() => {
   }))
 })
 
-/** 聚合下拉当前选中的那一档；空串即没配过、跟服务端缺省走。 */
+/** 聚合方式下拉当前选中的档位。 */
 const aggregateValue = computed(() => archiveDetail.value?.aggregate ?? '')
 
 const datasetDetail = computed<DatasetBindingDetail | null>(() => {
@@ -184,7 +186,6 @@ const datasetDetail = computed<DatasetBindingDetail | null>(() => {
   return detail !== null && 'datasetKey' in detail ? detail : null
 })
 const datasetKey = computed(() => datasetDetail.value?.datasetKey ?? '')
-// 留空 = 跟缺省走；缺省只当占位符显示，不当值填回——否则一清空就被立刻填回去
 const datasetTimezone = computed(() => datasetDetail.value?.timezone ?? '')
 const datasetTimezoneError = computed(() =>
   datasetTimezone.value === '' || isValidIanaTimezone(datasetTimezone.value)
@@ -192,11 +193,12 @@ const datasetTimezoneError = computed(() =>
     : '请输入有效的 IANA 时区',
 )
 
+/**
+ * 更新当前来源绑定的相对时间范围。
+ * @param text 相对时间范围文本
+ */
 function writeWindow(text: string): void {
   const range = { lastWindow: text }
-  // ⚠ 按当前来源写回对应的那一支，绝不「保留原样只换 range」：换过来源之后
-  // 原来那一支的身份串还躺在 detailJson 里，原样带过去就是拿点位身份当台账
-  // 列身份用，取数永远落空而界面上什么都看不出来
   if (props.binding.sourceKind === 'dataset') {
     writeDataset(datasetKey.value, range, datasetDetail.value?.timezone)
     return
@@ -210,13 +212,11 @@ function writeWindow(text: string): void {
 }
 
 /**
- * 写回点位历史那一支。分桶口径逐项带上，缺席的键一个都不写。
- * ⚠ 换一项要把另外几项一起带回去：漏了的表现是「改一下相对窗，桶宽和聚合档
- * 自己变回默认」——存得下、没有报错，只是曲线安静地换了口径。
+ * 写回点位历史绑定的时间范围与聚合参数。
  * @param range 时间范围
- * @param interval 桶宽，自动档给 undefined
- * @param aggregate 聚合档位，跟服务端缺省走时给 undefined
- * @param timezone 日界对齐时区，跟服务端缺省走时给 undefined
+ * @param interval 聚合间隔，自动档传 undefined
+ * @param aggregate 聚合方式，使用默认档时传 undefined
+ * @param timezone 分桶时区，使用默认时区时传 undefined
  */
 function writeArchive(
   range: HistoryTimeRange,
@@ -236,10 +236,8 @@ function writeArchive(
 }
 
 /**
- * 换桶宽。
- * ⚠ 自动档写成「没有这个键」而不是存一个 `auto` 进去：档位口径以后变了，
- * 存下来的那个字面量会把这条绑定永久钉在旧口径上。
- * @param raw 下拉选中的档
+ * 更新点位历史绑定的聚合间隔。
+ * @param raw 下拉选中的档位标识
  */
 function writeInterval(raw: string): void {
   const detail = archiveDetail.value
@@ -253,8 +251,8 @@ function writeInterval(raw: string): void {
 }
 
 /**
- * 换聚合档位。认不出的取值按「跟服务端缺省走」处理，不硬喂给接口换一个 422。
- * @param raw 下拉选中的档
+ * 更新点位历史绑定的聚合方式；无法识别的值回退为默认档。
+ * @param raw 下拉选中的档位标识
  */
 function writeAggregate(raw: string): void {
   const detail = archiveDetail.value
@@ -267,7 +265,10 @@ function writeAggregate(raw: string): void {
   )
 }
 
-/** 更新点位历史分桶的时区；留空恢复服务端缺省。 */
+/**
+ * 更新点位历史绑定的分桶时区；留空恢复默认时区。
+ * @param raw 时区输入文本
+ */
 function writeTimezone(raw: string): void {
   const detail = archiveDetail.value
   const timezone = raw.trim()
@@ -279,7 +280,10 @@ function writeTimezone(raw: string): void {
   )
 }
 
-/** 挑好台账列之后写回身份串，时间窗保持不变。 */
+/**
+ * 更新台账绑定选中的列标识。
+ * @param key 台账列标识
+ */
 function writeDatasetKey(key: string): void {
   writeDataset(
     key,
@@ -288,10 +292,20 @@ function writeDatasetKey(key: string): void {
   )
 }
 
+/**
+ * 更新台账绑定的自然日时区。
+ * @param raw 时区输入文本
+ */
 function writeDatasetTimezone(raw: string): void {
   writeDataset(datasetKey.value, datasetDetail.value?.range ?? {}, raw.trim())
 }
 
+/**
+ * 写回台账绑定配置详情。
+ * @param datasetKey 台账列标识
+ * @param range 时间范围
+ * @param timezone 自然日时区
+ */
 function writeDataset(
   datasetKey: string,
   range: HistoryTimeRange,

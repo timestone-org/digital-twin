@@ -11,7 +11,12 @@ import { BizError } from '@/api/client'
 import * as modeling from '@/api/modeling'
 import ResultView from '@/pages/Modeling/Canvas/components/ResultView.vue'
 import RunResultsDialog from '@/pages/Modeling/Runs/components/RunResultsDialog.vue'
-const STAMP = '2026-11-03T01:00:00Z'
+const STAMP = '2026-11-03T01:00:00Z' // 默认时间戳夹具
+/**
+ * 构造历史训练运行详情测试数据。
+ * @param id 训练运行标识
+ * @param marker 节点配置中的区分标记
+ */
 function run(id: string, marker: string): ModelingRun {
   return {
     id,
@@ -54,6 +59,10 @@ function run(id: string, marker: string): ModelingRun {
     ],
   }
 }
+/**
+ * 构造带回归指标的节点运行详情。
+ * @param metric 评估指标值
+ */
 function node(metric: number): ModelingNodeRun {
   return {
     node_id: 'evaluation',
@@ -81,6 +90,7 @@ function node(metric: number): ModelingNodeRun {
   }
 }
 afterEach(() => vi.restoreAllMocks())
+/** 验证切换不同运行后仅展示各自指标与冻结图参数。 */
 it('旧run1与run2分别展示100和200，参数严格来自各自冻结图', async () => {
   const first = run('old-run-1', 'frozen-one')
   const second = run('old-run-2', 'frozen-two')
@@ -122,6 +132,12 @@ it('旧run1与run2分别展示100和200，参数严格来自各自冻结图', as
   wrapper.unmount()
 })
 
+/**
+ * 构造节点运行摘要条目。
+ * @param nodeId 节点标识
+ * @param ordinal 执行顺序编号
+ * @param hasPreview 是否存在摘要预览
+ */
 function summary(
   nodeId: string,
   ordinal: number,
@@ -138,6 +154,11 @@ function summary(
     error_text: null,
   }
 }
+/**
+ * 为历史运行对象替换节点摘要与对应的冻结图节点。
+ * @param history 基础历史运行对象
+ * @param nodes 目标节点摘要列表
+ */
 function withNodes(
   history: ModelingRun,
   nodes: ModelingRun['nodes'],
@@ -157,17 +178,26 @@ function withNodes(
     },
   }
 }
+/**
+ * 挂载历史训练结果弹窗组件。
+ * @param history 待展示的历史运行详情
+ */
 function open(history: ModelingRun) {
   return mount(RunResultsDialog, {
     props: { run: history, pipelineName: '能耗工作流' },
     global: { stubs: { teleport: true } },
   })
 }
+/**
+ * 预置运行详情、节点详情和算子目录的读取响应。
+ * @param history 预置的历史运行详情
+ */
 function mockReads(history: ModelingRun) {
   vi.spyOn(modeling, 'getModelingRun').mockResolvedValue(history)
   vi.spyOn(modeling, 'getModelingNodeRun').mockResolvedValue(node(100))
   vi.spyOn(modeling, 'listModelingOperators').mockResolvedValue([])
 }
+/** 验证节点重叠时仍按执行顺序选择最后有摘要的步骤。 */
 it('历史节点全部重合时仍按ordinal选择最后有摘要的评估步骤', async () => {
   const history = withNodes(run('overlap', 'original'), [
     summary('evaluation', 2),
@@ -196,6 +226,7 @@ it('历史节点全部重合时仍按ordinal选择最后有摘要的评估步骤
   expect(wrapper.text()).not.toContain('已清理')
   wrapper.unmount()
 })
+/** 验证算子目录加载失败不影响指标与冻结参数展示。 */
 it('算子目录失败只影响说明，历史指标与冻结参数仍可读取', async () => {
   const history = run('catalog-failure', 'frozen')
   mockReads(history)
@@ -211,6 +242,7 @@ it('算子目录失败只影响说明，历史指标与冻结参数仍可读取'
   })
   wrapper.unmount()
 })
+/** 验证缺失节点展示错误提示并支持重试。 */
 it('缺失节点明确显示404错误并允许重试，不推断结果已清理', async () => {
   const history = run('node-error', 'frozen')
   mockReads(history)
@@ -228,6 +260,7 @@ it('缺失节点明确显示404错误并允许重试，不推断结果已清理'
   expect(wrapper.get('.dt-ml-metrics__list').text()).toContain('100')
   wrapper.unmount()
 })
+/** 验证空节点训练展示提示且支持手动刷新。 */
 it('本次训练没有节点时说明事实且可手动刷新', async () => {
   const history = withNodes(run('empty', 'frozen'), [])
   mockReads(history)
@@ -241,6 +274,7 @@ it('本次训练没有节点时说明事实且可手动刷新', async () => {
   expect(modeling.getModelingRun).toHaveBeenCalledTimes(2)
   wrapper.unmount()
 })
+/** 验证无摘要的失败步骤仍读取并展示错误与空摘要说明。 */
 it('失败且has_preview=false的步骤也读取详情并呈现错误及空摘要', async () => {
   const failed = {
     ...summary('failure', 0, false),
@@ -274,6 +308,7 @@ it('失败且has_preview=false的步骤也读取详情并呈现错误及空摘�
   )
   wrapper.unmount()
 })
+/** 验证摘要为空但存在报告时正常展示报告内容。 */
 it('摘要为空但仍有报告时继续呈现报告', async () => {
   const history = run('report-only', 'frozen')
   mockReads(history)
@@ -302,6 +337,7 @@ it('摘要为空但仍有报告时继续呈现报告', async () => {
   expect(wrapper.text()).not.toContain('此步骤没有可展示')
   wrapper.unmount()
 })
+/** 验证切换步骤时可正确呈现数据表与模型摘要视图。 */
 it('步骤切换复用真实FrameView和ModelView，不要求已保存CSV', async () => {
   const history = withNodes(run('all-kinds', 'frozen'), [
     summary('source', 0),
@@ -386,6 +422,7 @@ it('步骤切换复用真实FrameView和ModelView，不要求已保存CSV', asyn
   wrapper.unmount()
 })
 
+/** 验证关键指标保留空值且按端口区分并透传报告。 */
 it('顶层关键指标保留null且按输出端口区分，原有报告仍完整传给ResultView', async () => {
   const history = run('metric-summary', 'frozen')
   mockReads(history)
@@ -439,6 +476,7 @@ it('顶层关键指标保留null且按输出端口区分，原有报告仍完整
   wrapper.unmount()
 })
 
+/** 构造回归评估算子目录条目测试数据。 */
 function catalogOperator(): ModelingOperator {
   return {
     code: 'regression_metrics',
@@ -465,6 +503,7 @@ function catalogOperator(): ModelingOperator {
   }
 }
 
+/** 验证点击关闭按钮向父层发出关闭事件。 */
 it('点击关闭按钮通知父层关闭当前结果面', async () => {
   const history = run('close-action', 'frozen')
   mockReads(history)
@@ -478,6 +517,7 @@ it('点击关闭按钮通知父层关闭当前结果面', async () => {
   wrapper.unmount()
 })
 
+/** 验证选择步骤后刷新能保留当前步骤并更新结果。 */
 it('实际选择步骤后刷新保留所选步骤并展示新读取结果', async () => {
   const history = withNodes(run('refresh-step', 'frozen'), [
     { ...summary('source', 0), alias: null },
@@ -527,6 +567,7 @@ it('实际选择步骤后刷新保留所选步骤并展示新读取结果', asyn
   wrapper.unmount()
 })
 
+/** 验证运行读取失败后点击重试会重新加载训练结果。 */
 it('运行读取失败时实际点击重试重新读取该次训练', async () => {
   const history = run('retry-run', 'frozen')
   mockReads(history)
@@ -550,6 +591,7 @@ it('运行读取失败时实际点击重试重新读取该次训练', async () =
   wrapper.unmount()
 })
 
+/** 验证算子目录重试后补齐说明且不影响既有指标与参数。 */
 it('实际重试算子目录后补齐说明，不改变本次训练参数或指标', async () => {
   const history = run('retry-catalog', 'frozen')
   mockReads(history)
@@ -572,6 +614,7 @@ it('实际重试算子目录后补齐说明，不改变本次训练参数或指�
   wrapper.unmount()
 })
 
+/** 验证空节点训练刷新后可读取后续生成的步骤结果。 */
 it('空节点的刷新入口能读取后续生成的步骤结果', async () => {
   const pending = {
     ...withNodes(run('pending-empty', 'frozen'), []),
@@ -593,6 +636,7 @@ it('空节点的刷新入口能读取后续生成的步骤结果', async () => {
   wrapper.unmount()
 })
 
+/** 验证空摘要步骤点击重试后重新请求节点结果。 */
 it('空摘要步骤的重试入口真正重新读取结果', async () => {
   const history = run('empty-step-retry', 'frozen')
   mockReads(history)
@@ -609,6 +653,7 @@ it('空摘要步骤的重试入口真正重新读取结果', async () => {
   wrapper.unmount()
 })
 
+/** 验证仅在取数截断标记为真时显示数据范围提示。 */
 it('只在本次训练真实标记取数截断时显示数据范围说明', async () => {
   const truncated = {
     ...run('truncated', 'frozen'),
@@ -630,6 +675,7 @@ it('只在本次训练真实标记取数截断时显示数据范围说明', asyn
   wrapper.unmount()
 })
 
+/** 验证训练与测试样本数来源准确且切换步骤时保持显示。 */
 it('从切分节点和实际评估范围显示样本数，切换步骤保留本次计数', async () => {
   const history = withNodes(run('room', 'active'), [
     { ...summary('groups', 0), operator: 'split_dataset' },

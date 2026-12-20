@@ -1,11 +1,6 @@
-"""推进一个回合 —— 对话面唯一的流式端点。
+"""提供知识库对话回合流式推进接口。
 
-⚠ **它不走统一信封。** 流一旦开始就没法再改状态码，所以这里的 HTTP 状态码
-只表达「这次请求受不受理」；回合内的失败走 `error` 事件（api-contract 的
-一条显式豁免，理由与边界写在 ADR-0023）。
-
-⚠ 边缘那条 location **必须关掉 `proxy_buffering` 并单独写全超时**
-（`nginx.conf.template` 里知识库那段照助手那段抄的）。
+本接口采用事件流响应，详见 ADR-0023。
 """
 
 import uuid
@@ -50,10 +45,9 @@ AdvanceDep = Annotated[advance_service.AdvanceDeps, Depends(get_advance_deps)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
 
-# ⚠ 关掉中间层缓冲。攒着一起吐的话，「一步步可见」退化成「最后一起出现」
+# 事件流响应头
 _STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-# 意料之外的失败给人看的那一句。⚠ 不带异常原文：原文里可能有连接串与内网地址
-_CRASHED = "这一轮没跑完，请重试"
+_CRASHED = "这一轮没跑完，请重试"  # 回合异常终止时的通用提示文案
 
 
 @router.post("/{session_id}:advance", summary="推进一个回合（事件流）")
@@ -64,7 +58,7 @@ async def advance_turn(
     deps: AdvanceDep,
     caller: UseDep,
 ) -> StreamingResponse:
-    """跑一个回合，每走完一步就推一帧。
+    """推进指定对话的一个回合。
 
     Args: session_id, payload, session, deps, caller。
     """
@@ -83,10 +77,7 @@ async def _frames(
     session_id: uuid.UUID,
     payload: ChatAdvanceIn,
 ) -> AsyncIterator[str]:
-    """逐帧吐。回合内的失败落成 `error` 事件而不是断流。
-
-    Args: deps, session_id, payload。
-    """
+    """输出回合推进的事件帧序列。Args: deps, session_id, payload。"""
     trace_id = current_log_context().trace_id or ""
     try:
         async with closing_iterator(
@@ -98,11 +89,9 @@ async def _frames(
                 yield _frame_of(item)
     except AppError as error:
         _logger.warning("kb_turn_failed", "回合失败", code=error.code)
-        # ⚠ 并发重复回执落败时已存在成功回合，不覆盖健康会话的 last_error
         if not isinstance(error, ChatToolResultMismatch):
             await _remembered(deps, session_id, str(error))
         yield events.error_frame(error.code, str(error), trace_id)
-    # ⚠ 只接 `Exception`：客户端断开时的取消要照常往上传
     except Exception as error:
         _logger.error("kb_turn_crashed", "回合异常终止", error=error)
         await _remembered(deps, session_id, _CRASHED)
@@ -112,13 +101,7 @@ async def _frames(
 async def _remembered(
     deps: advance_service.AdvanceDeps, session_id: uuid.UUID, reason: str
 ) -> None:
-    """把这一轮为什么失败记到会话上；记不下也不妨碍那一帧 error 发出去。
-
-    ⚠ 自己一个短事务：回合里那几个事务早已各自了结，而这一轮的问题没落库——
-    不记的话，重开这条对话既看不到问题、也看不到为什么失败。
-
-    Args: deps, session_id, reason。
-    """
+    """记录回合失败原因至会话。Args: deps, session_id, reason。"""
     try:
         async with deps.sessions() as session:
             await session_crud.record_error(session, session_id, reason)
@@ -129,14 +112,7 @@ async def _remembered(
 
 
 def _frame_of(item: TurnEvent | SessionTitled | CitationsFound) -> str:
-    """一件产出摊成一帧。分档必须穷尽。
-
-    ⚠ 新增的档要排在兜底那一行**之前**：兜底当的是 `TurnOutcome`，漏一档的
-    表现是那一帧被当成 outcome 序列化，而前端读到一个没有 reply 的结束帧——
-    回合看着结束了，答案没了。
-
-    Args: item。
-    """
+    """将回合产出事件序列化为流帧。Args: item。"""
     if isinstance(item, TurnDelta):
         return events.delta_frame(item)
     if isinstance(item, TurnStep):
@@ -147,13 +123,12 @@ def _frame_of(item: TurnEvent | SessionTitled | CitationsFound) -> str:
             {"title": item.title, "row_version": item.row_version},
         )
     if isinstance(item, CitationsFound):
-        # ⚠ 与落库那一列共用 `as_json`：各摊一遍的话，直播画得出来的引用回放
-        # 时会少一格，而两边单看都对
         return events.frame("citations", {"items": as_json(item.items)})
     return events.outcome_frame(item)
 
 
 def _to_input(payload: ChatAdvanceIn) -> advance_service.AdvanceInput:
+    """将请求载荷转换为回合推进输入。Args: payload。"""
     return advance_service.AdvanceInput(
         user_text=payload.user_text,
         reasoning_effort=payload.reasoning_effort,

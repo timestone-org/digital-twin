@@ -1,40 +1,35 @@
-/**
- * @fileoverview WebGL 画布的快照登记处：DOM 截图方按根元素找到活着的场景，
- * 让每个场景当场出一张能被 `toDataURL` 读走的 2D 替身。
- * `withGlSubstitutes` 是截图方的统一入口——截图期间用替身顶掉 WebGL canvas，
- * 截完恢复；助手截图与保存缩略图共用这一份。
- */
+/** @fileoverview WebGL 画布快照登记与替身管理，供页面截图与缩略图导出使用。 */
 import type { Camera, Object3D } from 'three'
 
-/**
- * 快照要用的那一小截内核形状。`SceneCore` 结构兼容它。
- * ⚠ 不 import sceneCore 的类型：sceneCore 在建内核时要 import 本模块登记，
- * 反向哪怕只有类型也会被依赖图闸判成环。
- */
+/** 支持生成画面快照的场景核心结构接口。 */
 export interface SnapshotableCore {
   readonly prepareSnapshot?: () => void
   readonly scene: Object3D
   readonly camera: Camera
   readonly renderer: {
     readonly domElement: HTMLCanvasElement
+    /**
+     * 执行单帧场景渲染。
+     * @param scene 待渲染场景对象
+     * @param camera 渲染相机
+     */
     render(scene: Object3D, camera: Camera): void
   }
 }
 
-/** 一处可快照的 WebGL 画布。 */
+/** 可注册的 WebGL 快照源接口。 */
 export interface GlSnapshotSource {
-  /** 被替身顶掉的那张 WebGL canvas；截图方按「在不在截图根下」筛它。 */
+  /** 对应的原始画布宿主元素。 */
   host: HTMLElement
-  /** 当场出一张同尺寸的 2D 快照；出不来（上下文丢了 / 被污染）给 null。 */
+  /** 生成同尺寸二维快照画布。 */
   snapshot: () => HTMLCanvasElement | null
 }
 
 const sources = new Set<GlSnapshotSource>()
 
 /**
- * 登记一处快照源。
- * @param source 要登记的画布与快照函数
- * @returns 注销函数；场景销毁时必须调，否则截图方会去碰一张已经没了的画布
+ * 登记一处 WebGL 快照源并返回注销函数。
+ * @param source 快照源对象
  */
 export function registerGlSnapshot(source: GlSnapshotSource): () => void {
   sources.add(source)
@@ -44,8 +39,8 @@ export function registerGlSnapshot(source: GlSnapshotSource): () => void {
 }
 
 /**
- * root 下面登记过的全部快照源。
- * @param root 截图的根元素
+ * 查询指定根元素下已登记的全部快照源。
+ * @param root 查询根元素
  */
 export function glSnapshotsWithin(
   root: HTMLElement,
@@ -53,17 +48,21 @@ export function glSnapshotsWithin(
   return [...sources].filter((one) => root.contains(one.host))
 }
 
-/** 一处已插进 DOM 的替身，恢复时要还的三样。 */
+/** 已挂载到页面的临时快照替身记录。 */
 interface PlacedSubstitute {
   host: HTMLElement
   substitute: HTMLCanvasElement
-  /** host 原来的内联 visibility；恢复时原样放回。 */
+  /** 原画布的内联可见性样式值。 */
   visibility: string
   users: number
 }
 
 const activeSubstitutes = new WeakMap<HTMLElement, PlacedSubstitute>()
 
+/**
+ * 为指定快照源创建或复用临时二维替身节点。
+ * @param source 快照源对象
+ */
 function acquire(source: GlSnapshotSource): PlacedSubstitute | null {
   const active = activeSubstitutes.get(source.host)
   if (active !== undefined) {
@@ -88,12 +87,9 @@ function acquire(source: GlSnapshotSource): PlacedSubstitute | null {
 }
 
 /**
- * 对 root 下每处登记过的 WebGL 画布取快照并插替身，跑完 run 再恢复原状。
- * 替身照抄 WebGL canvas 的内联样式（它们是 absolute + inset:0 铺满宿主），
- * 插成相邻兄弟；原 canvas 只临时隐藏，不动它的位置与内容。
- * 某一处快照失败（上下文丢了 / 被污染）就让那一块保持原状，不让整张截图失败。
- * @param root 截图的根元素
- * @param run 在替身就位期间要跑的截图动作
+ * 在根元素下临时使用二维快照替身执行异步截图任务并自动恢复。
+ * @param root 截图根元素
+ * @param run 替身就位期间执行的异步回调
  */
 export async function withGlSubstitutes<T>(
   root: HTMLElement,
@@ -117,10 +113,7 @@ export async function withGlSubstitutes<T>(
 }
 
 /**
- * 给一套场景内核出一张 2D 快照。
- * ⚠ 必须先画一帧再取：渲染器没开 `preserveDrawingBuffer`（那是拿每帧性能换
- * 一次截图，不换），WebGL 的后备缓冲在下一帧就被清了（同 `saveScreenshot`）。
- * 任何一步失败都给 null——截图里这一块宁可空白，也不能让整张截图失败。
+ * 为指定场景内核生成二维快照画布。
  * @param core 场景内核
  */
 export function snapshotSceneCore(
@@ -143,7 +136,7 @@ export function snapshotSceneCore(
   }
 }
 
-/** 快照导出选项（默认 640×360 16:9 WebP）。 */
+/** 快照 data URL 导出配置选项。 */
 export interface SnapshotDataUrlOptions {
   readonly width?: number
   readonly height?: number
@@ -151,13 +144,18 @@ export interface SnapshotDataUrlOptions {
   readonly quality?: number
 }
 
-const DEFAULT_SNAPSHOT_WIDTH = 640
-const DEFAULT_SNAPSHOT_HEIGHT = 360
-const DEFAULT_SNAPSHOT_QUALITY = 0.86
-const MAX_SNAPSHOT_DATA_URL_BYTES = 700 * 1024
-const SNAPSHOT_QUALITY_STEPS = [0.72, 0.56, 0.4] as const
-const SNAPSHOT_DIMENSION_SCALES = [1, 0.75, 0.5, 0.375] as const
+const DEFAULT_SNAPSHOT_WIDTH = 640 // 默认快照输出宽度
+const DEFAULT_SNAPSHOT_HEIGHT = 360 // 默认快照输出高度
+const DEFAULT_SNAPSHOT_QUALITY = 0.86 // 默认快照压缩质量
+const MAX_SNAPSHOT_DATA_URL_BYTES = 700 * 1024 // 快照 data URL 大小上限
+const SNAPSHOT_QUALITY_STEPS = [0.72, 0.56, 0.4] as const // 渐进降质档位列表
+const SNAPSHOT_DIMENSION_SCALES = [1, 0.75, 0.5, 0.375] as const // 渐进缩放比例档位列表
 
+/**
+ * 解析有效的正整数尺寸参数。
+ * @param value 输入数值
+ * @param fallback 缺省回退值
+ */
 function resolvePositiveInt(
   value: number | undefined,
   fallback: number,
@@ -167,6 +165,10 @@ function resolvePositiveInt(
     : fallback
 }
 
+/**
+ * 解析有效的快照压缩质量参数。
+ * @param value 输入质量值
+ */
 function resolveSnapshotQuality(value: number | undefined): number {
   return value !== undefined &&
     Number.isFinite(value) &&
@@ -176,6 +178,10 @@ function resolveSnapshotQuality(value: number | undefined): number {
     : DEFAULT_SNAPSHOT_QUALITY
 }
 
+/**
+ * 检查快照 data URL 格式与大小是否符合约束。
+ * @param url 待校验的 data URL 字符串
+ */
 function isAcceptedSnapshotDataUrl(url: string): boolean {
   return (
     (url.startsWith('data:image/webp;base64,') ||
@@ -184,6 +190,12 @@ function isAcceptedSnapshotDataUrl(url: string): boolean {
   )
 }
 
+/**
+ * 将源画布按 cover 模式裁剪缩放绘制到目标尺寸画布。
+ * @param source 源画布元素
+ * @param width 目标宽度
+ * @param height 目标高度
+ */
 function renderCoverCanvas(
   source: HTMLCanvasElement,
   width: number,
@@ -220,6 +232,12 @@ function renderCoverCanvas(
   }
 }
 
+/**
+ * 将画布编码为体积受控的图片 data URL。
+ * @param canvas 待编码画布
+ * @param mimeType 期望输出格式
+ * @param initialQuality 初始压缩质量
+ */
 function encodeSnapshotCanvas(
   canvas: HTMLCanvasElement,
   mimeType: 'image/webp' | 'image/png',
@@ -258,9 +276,9 @@ function encodeSnapshotCanvas(
 }
 
 /**
- * 截取场景内核画面并按 16:9 cover 裁剪缩放为体积受控的 data URL（严格小于 700 KiB）。
+ * 截取场景内核画面并导出为体积受控的 data URL。
  * @param core 场景内核
- * @param options 输出尺寸、格式与压缩质量选项
+ * @param options 导出尺寸、格式与质量选项
  */
 export function captureSnapshotDataUrl(
   core: SnapshotableCore,
@@ -291,11 +309,8 @@ export function captureSnapshotDataUrl(
 const coreUnregisters = new WeakMap<SnapshotableCore, () => void>()
 
 /**
- * 把一套场景内核登记成快照源。`createSceneCore` 建好即调——每个场景内核
- * 天然可截图，不需要各个宿主组件自己记着登记。重复登记同一内核给回同一个
- * 注销函数，不会出双份。
+ * 为场景内核登记快照源并返回注销函数。
  * @param core 场景内核
- * @returns 注销函数；`disposeScene` 会按 core 注销，通常不用自己攥着
  */
 export function registerCoreSnapshot(core: SnapshotableCore): () => void {
   const existing = coreUnregisters.get(core)
@@ -309,7 +324,7 @@ export function registerCoreSnapshot(core: SnapshotableCore): () => void {
 }
 
 /**
- * 按场景内核注销快照源；没登记过就什么都不做。
+ * 注销指定场景内核关联的快照源。
  * @param core 场景内核
  */
 export function unregisterCoreSnapshot(core: SnapshotableCore): void {
@@ -317,7 +332,7 @@ export function unregisterCoreSnapshot(core: SnapshotableCore): void {
   coreUnregisters.delete(core)
 }
 
-/** 只给测试用：清空登记表。 */
+/** 清空已登记的全部快照源（仅用于测试）。 */
 export function __resetGlSnapshots(): void {
   sources.clear()
 }

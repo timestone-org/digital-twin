@@ -1,19 +1,15 @@
 <script setup lang="ts">
 /**
- * @fileoverview 分隔线部件的画法：一道线，或只留一段空。
- * ⚠ 「只留空」那一档仍然渲染一个元素：它是排布出问题时唯一还看得见的参照物，
- * 而 `v-if` 掉的话「我加了间隔但没反应」查不出来自哪一件。
+ * @fileoverview 数据卡片分隔线部件的渲染组件，用于在区域间绘制分隔线或留白。
  */
 import { computed, type CSSProperties } from 'vue'
 
 import type { CardPartProps } from '../../../../cardParts/types'
 import { readEnum, readNumber, readText } from '../../../../shared/config'
 
-// ⚠ 三件套一个都不能少：没声明的那个会掉成透传属性，在 DOM 上留下
-//   `meta="[object Object]"` 这种脏东西，而两侧都不报错
 const props = defineProps<CardPartProps>()
 
-const LOOKS = ['line', 'dashed', 'blank'] as const
+const LOOKS = ['line', 'dashed', 'blank'] as const // 分隔线样式
 
 const look = computed(() => readEnum(props.part.look, LOOKS, 'line'))
 
@@ -23,7 +19,6 @@ const style = computed<CSSProperties>(() => {
   return {
     marginTop: gap,
     marginBottom: gap,
-    // 「没配 = 不写值」：写了就再也回落不到卡片边框色
     ...(color === '' ? {} : { borderColor: color }),
   }
 })

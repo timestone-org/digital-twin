@@ -1,4 +1,4 @@
-"""层级图闸 1 规则，与服务端逐路由契约验证。"""
+"""定义层级图接口的内置路由权限规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     HIERARCHY_MANAGE,
@@ -6,8 +6,8 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-PREFIX: str = "/api/v1/hierarchy"
-HIERARCHY_RULES: tuple[RouteRuleSpec, ...] = (
+PREFIX: str = "/api/v1/hierarchy"  # 层级图接口前缀
+HIERARCHY_RULES: tuple[RouteRuleSpec, ...] = (  # 层级图路由规则
     *(
         RouteRuleSpec(
             f"{PREFIX}/{path}",

@@ -1,4 +1,4 @@
-"""已经确认无业务引用的建模产物与下次认领时刻。"""
+"""待清理建模产物的记录模型。"""
 
 from datetime import datetime
 
@@ -10,6 +10,8 @@ from platform_server.apps.modeling.models.base import Base
 
 
 class ModelingArtifactCleanup(UuidPrimaryKeyMixin, TimestampMixin, Base):
+    """待清理的无引用建模产物记录。"""
+
     __tablename__ = "modeling_artifact_cleanup"
     __table_args__ = (
         Index(

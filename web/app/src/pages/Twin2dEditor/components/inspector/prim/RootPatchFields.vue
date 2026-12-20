@@ -1,18 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 变体作用在**节点根**上的覆盖：抬升、等比缩放、层号、边框色、强调色与
- * 外发光。每一格自己带一个「覆盖 / 不覆盖」开关。
- *
- * ⚠ 「不覆盖」与「覆盖成缺省值」是两回事，所以关掉一格写的是**删键**：写一个缺省值
- *   进去会把样式本来配好的那一格一起按回缺省。
- * ⚠ `lift` 与 `scale` 是同一条 transform 上的两段：hover 那一档两样都要给，只给
- *   `lift` 就是「抬起来了但没变大」。
- * ⚠ hover 一类的变体必须同时抬 `z`，否则那张悬浮卡会被右邻的节点整块盖住——而它
- *   看着像「卡片被裁掉了」。
- * ⚠ 阴影**空表等于不覆盖**（`normalizeRootPatch` 见到空数组就不写这个键）：要在这一
- *   档去掉外发光，给一条透明的阴影，别把表清空。
- * ⚠ 等比缩放不许落到 0：归一化会把 ≤0 的整键丢掉，用户看到的是「填了没生效」。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 变体根节点属性覆盖编辑表单，支持按项启停并编辑抬升、缩放、层级、边框色、强调色与外发光。
  */
 import type { Twin2dRootPatch, Twin2dShadow } from '@dt/twin2d'
 import { DtCheckbox, DtNumberInput } from '@dt/ui'
@@ -28,33 +16,27 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 与 `colorOr` 的兜底同一档。 */
-const INHERITED_COLOR = 'currentColor'
-
-/** 打开一格时给的初值：都取参考项目 hover 那一档的量。 */
-const SEED_LIFT = 3
-const SEED_SCALE = 1.025
-const SEED_Z = 30
-
-/** 等比缩放：≤0 的整键会被归一化丢掉。 */
-const SCALE_RANGE = { min: 0.01, step: 0.005 }
-
-/** 抬升与层号一格一步。 */
-const STEP_RANGE = { step: 1 }
-
-/** 阴影空表时的说明。 */
-const SHADOW_HINT = '留空时沿用原阴影。若需移除外发光，可设置透明阴影。'
+const INHERITED_COLOR = 'currentColor' // 默认继承前景色
+const SEED_LIFT = 3 // 启用抬升时的默认像素值
+const SEED_SCALE = 1.025 // 启用缩放时的默认倍数
+const SEED_Z = 30 // 启用层级时的默认值
+const SCALE_RANGE = { min: 0.01, step: 0.005 } // 等比缩放输入范围
+const STEP_RANGE = { step: 1 } // 抬升与层级输入步长
+const SHADOW_HINT = '留空时沿用原阴影。若需移除外发光，可设置透明阴影。' // 阴影空表提示文案
 
 const patch = computed(() => props.modelValue)
 
+/**
+ * 发出更新后的根节点覆盖对象。
+ * @param next 新的覆盖对象
+ */
 function write(next: Twin2dRootPatch): void {
   emit('update:modelValue', next)
 }
 
 /**
- * 撤掉一格覆盖。
- * ⚠ 删键而不是写一个缺省值进去：浅覆盖里「不覆盖」与「覆盖成缺省值」是两回事。
- * @param key 要撤掉的那一格
+ * 移除指定的根节点覆盖字段。
+ * @param key 需要移除的字段名
  */
 function clear(key: keyof Twin2dRootPatch): void {
   const next: Twin2dRootPatch = { ...patch.value }
@@ -62,36 +44,64 @@ function clear(key: keyof Twin2dRootPatch): void {
   write(next)
 }
 
+/**
+ * 切换抬升覆盖开关。
+ * @param on 是否启用覆盖
+ */
 function toggleLift(on: boolean): void {
   if (on) write({ ...patch.value, lift: SEED_LIFT })
   else clear('lift')
 }
 
+/**
+ * 切换等比缩放覆盖开关。
+ * @param on 是否启用覆盖
+ */
 function toggleScale(on: boolean): void {
   if (on) write({ ...patch.value, scale: SEED_SCALE })
   else clear('scale')
 }
 
+/**
+ * 切换层级覆盖开关。
+ * @param on 是否启用覆盖
+ */
 function toggleZ(on: boolean): void {
   if (on) write({ ...patch.value, z: SEED_Z })
   else clear('z')
 }
 
+/**
+ * 切换边框色覆盖开关。
+ * @param on 是否启用覆盖
+ */
 function toggleBorder(on: boolean): void {
   if (on) write({ ...patch.value, borderColor: INHERITED_COLOR })
   else clear('borderColor')
 }
 
+/**
+ * 切换强调色覆盖开关。
+ * @param on 是否启用覆盖
+ */
 function toggleAccent(on: boolean): void {
   if (on) write({ ...patch.value, accent: INHERITED_COLOR })
   else clear('accent')
 }
 
+/**
+ * 切换外发光阴影覆盖开关。
+ * @param on 是否启用覆盖
+ */
 function toggleShadows(on: boolean): void {
   if (on) write({ ...patch.value, shadows: [] })
   else clear('shadows')
 }
 
+/**
+ * 更新外发光阴影列表覆盖。
+ * @param shadows 新的阴影列表
+ */
 function writeShadows(shadows: readonly Twin2dShadow[]): void {
   write({ ...patch.value, shadows })
 }

@@ -1,7 +1,4 @@
-/**
- * @fileoverview 把生效中的主题写到文档根，让整个应用（含不套壳的登录页与错误页）
- * 跟着换肤。根上的内联变量覆盖 tokens.scss 的 :root 默认，级联到所有后代。
- */
+/** @fileoverview 将当前生效主题同步应用到文档根元素。 */
 
 import { watchEffect } from 'vue'
 import { applyTheme } from '@dt/tokens'
@@ -9,6 +6,7 @@ import { applyTheme } from '@dt/tokens'
 import { useThemePreference } from './useThemePreference'
 import { useEmbedContext } from '@/features/embed/context'
 
+/** 监听主题偏好与嵌入上下文并应用对应主题。 */
 export function useGlobalTheme(): void {
   const { resolvedId } = useThemePreference()
   const embed = useEmbedContext()

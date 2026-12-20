@@ -69,6 +69,7 @@ class _DummySessions:
 
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[AsyncSession, None]:
+        """提供占位会话上下文。"""
         yield cast(AsyncSession, object())
 
 
@@ -82,6 +83,11 @@ def _sample_plugin(
     latest_version: str = "1.0.0",
     thumbnail_path: str = "",
 ) -> EffectPlugin:
+    """构造测试用特效插件实体。
+
+    Args: plugin_id, slug, source, runtime, status, latest_version,
+    thumbnail_path。
+    """
     now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
     return EffectPlugin(
         id=plugin_id or uuid.UUID("0192f0aa-0000-7000-8000-000000000101"),
@@ -111,6 +117,11 @@ def _sample_version(
     entry_file: str = "shader.json",
     files_json: list[dict[str, Any]] | None = None,
 ) -> EffectPluginVersion:
+    """构造测试用插件版本实体。
+
+    Args: plugin_id, version_id, version, runtime, status, entry_file,
+    files_json。
+    """
     now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
     return EffectPluginVersion(
         id=version_id or uuid.UUID("0192f0aa-0000-7000-8000-000000000201"),
@@ -133,6 +144,7 @@ def _sample_version(
 
 
 def _sample_asset(asset_id: uuid.UUID, *, kind: str = "model") -> Asset:
+    """构造测试用资产实体。Args: asset_id, kind。"""
     now = datetime(2026, 12, 16, 0, 0, tzinfo=UTC)
     return Asset(
         id=asset_id,
@@ -148,6 +160,7 @@ def _sample_asset(asset_id: uuid.UUID, *, kind: str = "model") -> Asset:
 
 
 def test_effect_plugin_schema_validators_reject_invalid_specs() -> None:
+    """验证配置字段与架构校验器拒绝非法定义。"""
     with pytest.raises(ValidationError, match="options"):
         ConfigFieldSpec.model_validate(
             {"key": "mode", "label": "模式", "type": "select"}
@@ -211,6 +224,7 @@ def test_effect_plugin_schema_validators_reject_invalid_specs() -> None:
 
 
 def test_effect_plugin_manifest_rejects_duplicate_keys_and_bad_tags() -> None:
+    """验证插件清单校验拒绝重复标识与非法标签。"""
     base: dict[str, Any] = {
         "apiVersion": 1,
         "slug": "acme.demo",
@@ -247,6 +261,7 @@ def test_effect_plugin_manifest_rejects_duplicate_keys_and_bad_tags() -> None:
 
 
 def test_asset_keys_cover_all_prefixes_variants_revisions_and_plugins() -> None:
+    """验证资产与插件对象键构造及公开性判断。"""
     asset_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000010")
     revision_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000020")
     upload_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000030")
@@ -296,6 +311,7 @@ def test_asset_keys_cover_all_prefixes_variants_revisions_and_plugins() -> None:
 
 
 def test_presenter_covers_slash_public_url_thumbnails_and_latest_pick() -> None:
+    """验证展示转换器对路径斜杠、公开地址与缩略图的选择逻辑。"""
     assert with_slash("/oss/") == "/oss/"
     assert with_slash("/oss") == "/oss/"
 
@@ -368,6 +384,7 @@ def test_presenter_covers_slash_public_url_thumbnails_and_latest_pick() -> None:
 
 
 def test_model_effect_enrich_defensive_branches() -> None:
+    """验证模型特效插件元数据补全的容错分支。"""
     plugin = _sample_plugin(slug="acme.flow")
     version = _sample_version(
         plugin.id,
@@ -399,6 +416,7 @@ def test_model_effect_enrich_defensive_branches() -> None:
 async def test_model_effect_service_guards_and_metadata_patch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证模型特效服务的前置校验与元数据更新。Args: monkeypatch。"""
     store = FakeObjectStore()
     dummy_session = cast(AsyncSession, object())
     asset_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000601")
@@ -462,7 +480,6 @@ async def test_model_effect_service_guards_and_metadata_patch(
     )
     assert patched.name == "改名后"
 
-    # 更新第二步读取不到特效行时返回 404
     monkeypatch.setattr(
         crud.asset_effect,
         "get_for_asset",
@@ -479,6 +496,7 @@ async def test_model_effect_service_guards_and_metadata_patch(
 
 
 def _sample_bundle(slug: str) -> ValidatedPluginBundle:
+    """构造通过校验的示例插件包对象。Args: slug。"""
     manifest = EffectPluginManifestIn.model_validate(
         {
             "apiVersion": 1,
@@ -510,6 +528,7 @@ def _sample_bundle(slug: str) -> ValidatedPluginBundle:
 async def test_model_effect_service_oversize_store_errors_and_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证模型特效服务超限、写入失败与清理行为。Args: monkeypatch。"""
     store = FakeObjectStore()
     asset_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000603")
     effect_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000604")
@@ -571,6 +590,7 @@ async def test_model_effect_service_oversize_store_errors_and_cleanup(
 async def test_plugin_service_builtin_collision_copy_skip_and_races(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证内置插件保护及发布竞态时的处理行为。Args: monkeypatch。"""
     store = FakeObjectStore()
     plugin_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000401")
     env = PluginRuntimeEnv(
@@ -585,6 +605,7 @@ async def test_plugin_service_builtin_collision_copy_skip_and_races(
     bundle = _sample_bundle("acme.builtin-like")
 
     def _fake_validate(_raw: bytes) -> ValidatedPluginBundle:
+        """返回预设示例插件包。Args: _raw。"""
         return bundle
 
     monkeypatch.setattr(
@@ -628,6 +649,7 @@ async def test_plugin_service_builtin_collision_copy_skip_and_races(
 async def test_plugin_service_delete_cleanup_error_and_bad_bundle_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证版本删除清理失败容忍与非法文件路径拒绝。Args: monkeypatch。"""
     store = FakeObjectStore()
     plugin_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000501")
     plugin = _sample_plugin(plugin_id=plugin_id, status="draft")

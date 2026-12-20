@@ -9,11 +9,11 @@ from realtime_hub.settings import Settings
 
 from lib.auth.jwt import JwtCodec, TokenError
 
-# auth-server 的 app_http_port，compose 与 .env.example 都写这个值
-AUTH_SERVER_URL = "http://auth-server:8004"
+AUTH_SERVER_URL = "http://auth-server:8004"  # 默认认证服务地址
 
 
 def _make_settings() -> Settings:
+    """构造测试用实时中心配置实例。"""
     secret = SecretStr("x" * 32)
     return Settings(
         edge_signing_secret=secret,
@@ -28,6 +28,7 @@ def _make_settings() -> Settings:
 
 
 def test_the_default_auth_url_points_at_the_auth_port() -> None:
+    """验证默认认证服务地址指向约定地址。"""
     assert Settings.model_fields["auth_base_url"].default == AUTH_SERVER_URL
 
 
@@ -38,7 +39,7 @@ def test_the_default_auth_url_points_at_the_auth_port() -> None:
 def test_previous_secret_disabled_sentinels_normalize_to_none(
     monkeypatch: pytest.MonkeyPatch, sentinel: str
 ) -> None:
-    """空串与常见关闭占位值必须归为 None，不得成为 WS 验签密钥。"""
+    """验证关闭占位值归一化为空且不能用于验签。Args: monkeypatch, sentinel。"""
     monkeypatch.setenv("REALTIME_JWT_PREVIOUS_SECRET", sentinel)
     settings = _make_settings()
     assert settings.jwt_previous_secret is None
@@ -64,7 +65,7 @@ def test_previous_secret_disabled_sentinels_normalize_to_none(
 def test_previous_secret_rejects_short_values(
     monkeypatch: pytest.MonkeyPatch, weak: str
 ) -> None:
-    """非占位值且不足 32 字节的旧密钥必须在启动时拒绝。"""
+    """验证不足最小长度的旧密钥被拒绝。Args: monkeypatch, weak。"""
     monkeypatch.setenv("REALTIME_JWT_PREVIOUS_SECRET", weak)
     with pytest.raises(ValidationError, match="jwt_previous_secret"):
         _make_settings()
@@ -73,7 +74,7 @@ def test_previous_secret_rejects_short_values(
 def test_previous_secret_accepts_valid_32_byte_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """合法 32 字节以上旧密钥仍参与轮换验签。"""
+    """验证满足长度要求的旧密钥参与轮换验签。Args: monkeypatch。"""
     previous = "y" * 32
     monkeypatch.setenv("REALTIME_JWT_PREVIOUS_SECRET", previous)
     settings = _make_settings()

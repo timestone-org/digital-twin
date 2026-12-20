@@ -1,4 +1,4 @@
-"""P1 建模类型化在线服务与定时重训验证回归（BUG-128 / BUG-129）。"""
+"""建模类型化在线服务与定时重训验证契约测试。"""
 
 from __future__ import annotations
 
@@ -52,6 +52,10 @@ def _edge(
     to_node: str,
     to_port: str,
 ) -> GraphEdge:
+    """构造计算图边对象。
+
+    Args: edge_id, from_node, from_port, to_node, to_port。
+    """
     return GraphEdge(
         id=edge_id,
         from_node=from_node,
@@ -62,6 +66,7 @@ def _edge(
 
 
 def _records_of(outcome: Any) -> dict[str, NodeRecord]:
+    """提取执行结果中的节点记录映射。Args: outcome。"""
     return {
         node.node_id: NodeRecord(
             preview=dict(node.preview),
@@ -74,6 +79,7 @@ def _records_of(outcome: Any) -> dict[str, NodeRecord]:
 
 
 def _typed_frame(count: int = 120) -> Frame:
+    """构造包含文本、布尔与数值列的样本帧。Args: count。"""
     return Frame(
         columns=(
             FrameColumn(key="cat", name="cat", dtype=DTYPE_STRING),
@@ -97,6 +103,7 @@ def _typed_frame(count: int = 120) -> Frame:
 
 
 async def _publish_typed_regression() -> tuple[Any, Any, PipelineGraph, Frame]:
+    """执行并校验含类型转换的回归图以产出可发布结果。"""
     frame = _typed_frame(120)
     graph = PipelineGraph(
         nodes=[
@@ -134,6 +141,7 @@ async def _publish_typed_regression() -> tuple[Any, Any, PipelineGraph, Frame]:
 
 
 async def _publish_typed_anomaly() -> Any:
+    """执行并校验含类型转换的异常检测图以产出可发布结果。"""
     frame = Frame(
         columns=(
             FrameColumn(key="cat", name="cat", dtype=DTYPE_STRING),
@@ -182,13 +190,17 @@ async def _publish_typed_anomaly() -> Any:
 
 
 class _DirectInference:
+    """测试用直连推理适配器。"""
+
     async def predict(
         self, request: Any, _identity: object, _store: object
     ) -> list[float | None]:
+        """执行批量预测并返回结果列表。Args: request, _identity, _store。"""
         return compile_model(request.serving).predict_many(request.rows)
 
 
 def _resolved(verdict: Any, task: str, code: str) -> ResolvedCall:
+    """构造测试用已解析部署调用。Args: verdict, task, code。"""
     version = SimpleNamespace(
         task=task,
         version=1,
@@ -207,7 +219,7 @@ def _resolved(verdict: Any, task: str, code: str) -> ResolvedCall:
 
 
 async def test_open_predict_accepts_bool_and_rejects_mismatch() -> None:
-    """BUG-128: :predict 支持 2.3 布尔入口列（含 None），数值列仍拒绝布尔。"""
+    """验证预测接口支持布尔入口列并拒绝类型不匹配输入。"""
     verdict, _outcome, _graph, _frame = await _publish_typed_regression()
     resolved = _resolved(verdict, "regression", "typed-reg")
     deps = cast(
@@ -247,7 +259,7 @@ async def test_open_predict_accepts_bool_and_rejects_mismatch() -> None:
 
 
 async def test_open_detect_accepts_string_and_bool_columns() -> None:
-    """BUG-128: :detect 支持 2.3 文本/布尔入口列，并拒绝错类型与缺失。"""
+    """验证异常检测接口支持文本与布尔入口列并拒绝错类型输入。"""
     verdict = await _publish_typed_anomaly()
     resolved = _resolved(verdict, "anomaly_detection", "typed-anom")
     deps = cast(
@@ -278,7 +290,7 @@ async def test_open_detect_accepts_string_and_bool_columns() -> None:
 
 
 async def test_holdout_validation_preserves_string_and_bool_columns() -> None:
-    """BUG-129: 定时重训共同验证保留文本/布尔列并转换运行期 OperatorError。"""
+    """验证重训留出验证保留文本与布尔列并转译运行期推理异常。"""
     verdict, outcome, graph, raw = await _publish_typed_regression()
     holdout = promotion_validation.make_holdout(graph, outcome, raw)
     assert holdout is not None

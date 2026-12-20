@@ -53,24 +53,43 @@ from platform_server.settings import Settings
 
 
 class _FakeObjectStore:
+    """内存态对象存储桩。"""
+
     def __init__(self) -> None:
+        """初始化内存对象表。"""
         self.items: dict[str, tuple[bytes, str]] = {}
 
     async def put_bytes(
         self, key: str, data: bytes, *, content_type: str
     ) -> None:
+        """写入字节对象及其内容类型。
+
+        Args: key, data, content_type。
+        """
         self.items[key] = (data, content_type)
 
     async def get_bytes(self, key: str) -> bytes:
+        """按键读取字节对象，不存在时抛错。
+
+        Args: key。
+        """
         if key not in self.items:
             raise FileNotFoundError(key)
         return self.items[key][0]
 
     async def stat(self, key: str) -> object | None:
+        """查询对象元信息，不存在时返回空。
+
+        Args: key。
+        """
         return self.items.get(key)
 
 
 def _png_bytes(width: int = 4, height: int = 4) -> bytes:
+    """生成指定尺寸的测试 PNG 图片字节。
+
+    Args: width, height。
+    """
     buf = io.BytesIO()
     Image.new("RGB", (width, height), color=(20, 80, 140)).save(
         buf, format="PNG"
@@ -83,6 +102,10 @@ def _base_settings(
     report_http_allowed_origins: str = "",
     report_api_connections: list[ReportApiConnection] | None = None,
 ) -> Settings:
+    """构造测试用最小报告配置对象。
+
+    Args: report_http_allowed_origins, report_api_connections。
+    """
     return Settings.model_construct(
         collect_credential_secret=SecretStr(
             "unit-test-secret-key-for-fernet-32b"
@@ -96,6 +119,7 @@ def _base_settings(
 
 
 def test_connection_create_and_allowlist_validation() -> None:
+    """验证连接创建输入、URL 协议及来源白名单校验规则。"""
     created = ReportApiConnectionCreateIn(
         code="mes_api",
         name="工厂 MES",
@@ -128,6 +152,10 @@ def test_connection_create_and_allowlist_validation() -> None:
 async def test_resolve_runtime_connections_merges_db_and_env_priority(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证运行时连接合并时环境变量优先于数据库记录。
+
+    Args: monkeypatch。
+    """
     cipher = CredentialCipher("unit-test-secret-key-for-fernet-32b")
     db_row = ReportApiConnectionRecord(
         id=uuid.uuid4(),
@@ -154,6 +182,10 @@ async def test_resolve_runtime_connections_merges_db_and_env_priority(
         *,
         is_enabled_only: bool = False,
     ) -> Sequence[ReportApiConnectionRecord]:
+        """返回预设的启用连接记录。
+
+        Args: _session, is_enabled_only。
+        """
         assert is_enabled_only is True
         return [db_row, shadowed_row]
 
@@ -190,6 +222,10 @@ async def test_resolve_runtime_connections_merges_db_and_env_priority(
 async def test_probe_api_source_auto_detects_envelope_time_and_columns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证接口探针自动识别响应信封、时间字段与列类型。
+
+    Args: monkeypatch。
+    """
     payload = json.dumps(
         {
             "code": 0,
@@ -213,6 +249,10 @@ async def test_probe_api_source_auto_detects_envelope_time_and_columns(
     ).encode("utf-8")
 
     async def _fake_fetch(*_args: object, **_kwargs: object) -> ApiResponseMeta:
+        """返回预设的信封响应元数据。
+
+        Args: _args, _kwargs。
+        """
         return ApiResponseMeta(
             status_code=200,
             duration_ms=18,
@@ -249,6 +289,7 @@ async def test_probe_api_source_auto_detects_envelope_time_and_columns(
 
 @pytest.mark.asyncio
 async def test_report_asset_upload_read_and_validation() -> None:
+    """验证报告图片上传、读取以及损坏、超限与非法路径拦截。"""
     store = cast(ObjectStore, _FakeObjectStore())
     png = _png_bytes(16, 12)
     uploaded = await upload_image(store, png)
@@ -270,6 +311,7 @@ async def test_report_asset_upload_read_and_validation() -> None:
 
 
 def test_connection_auth_variants_and_schema_validation() -> None:
+    """验证多种鉴权模式的运行时请求头构造及参数校验。"""
     cipher = CredentialCipher("unit-test-secret-key-for-fernet-32b")
     api_key_row = ReportApiConnectionRecord(
         id=uuid.uuid4(),
@@ -340,9 +382,18 @@ def _patch_connection_crud(
     monkeypatch: pytest.MonkeyPatch,
     stored: dict[uuid.UUID, ReportApiConnectionRecord],
 ) -> None:
+    """将连接 CRUD 操作替换为基于内存字典的测试实现。
+
+    Args: monkeypatch, stored。
+    """
+
     async def _create(
         _session: object, record: ReportApiConnectionRecord
     ) -> ReportApiConnectionRecord:
+        """创建并保存内存连接记录。
+
+        Args: _session, record。
+        """
         record.id = uuid.uuid4()
         record.row_version = 1
         stored[record.id] = record
@@ -351,11 +402,19 @@ def _patch_connection_crud(
     async def _get_by_id(
         _session: object, cid: uuid.UUID
     ) -> ReportApiConnectionRecord | None:
+        """按标识读取内存连接记录。
+
+        Args: _session, cid。
+        """
         return stored.get(cid)
 
     async def _list_all(
         _session: object, *, is_enabled_only: bool = False
     ) -> list[ReportApiConnectionRecord]:
+        """按启用条件列出内存连接记录。
+
+        Args: _session, is_enabled_only。
+        """
         return [
             item
             for item in stored.values()
@@ -365,6 +424,10 @@ def _patch_connection_crud(
     async def _delete(
         _session: object, record: ReportApiConnectionRecord
     ) -> None:
+        """从内存存储移除连接记录。
+
+        Args: _session, record。
+        """
         stored.pop(record.id, None)
 
     monkeypatch.setattr(connection_service.connection_crud, "create", _create)
@@ -381,16 +444,21 @@ def _patch_connection_crud(
 async def test_connection_service_crud_and_merge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证连接增删改查、乐观锁冲突检测与去重合并。Args: monkeypatch。"""
     cipher = CredentialCipher("unit-test-secret-key-for-fernet-32b")
     settings = _base_settings()
     stored: dict[uuid.UUID, ReportApiConnectionRecord] = {}
 
     class _FakeSession:
+        """最小异步会话桩。"""
+
         def add(self, _item: object) -> None:
-            return None
+            """忽略添加操作。Args: _item。"""
+            return None  # noqa: RET501
 
         async def flush(self) -> None:
-            return None
+            """忽略刷新操作。"""
+            return None  # noqa: RET501
 
     _patch_connection_crud(monkeypatch, stored)
     session = cast(AsyncSession, _FakeSession())
@@ -455,9 +523,17 @@ async def test_connection_service_crud_and_merge(
 async def test_probe_api_source_single_list_and_missing_connection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证探针处理单行数组响应并拒绝缺失连接配置。
+
+    Args: monkeypatch。
+    """
     payload = json.dumps([12.5, "ok", True]).encode("utf-8")
 
     async def _fake_fetch(*_args: object, **_kwargs: object) -> ApiResponseMeta:
+        """返回预设的数组响应元数据。
+
+        Args: _args, _kwargs。
+        """
         return ApiResponseMeta(status_code=200, duration_ms=9, payload=payload)
 
     monkeypatch.setattr(

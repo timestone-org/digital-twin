@@ -1,11 +1,5 @@
 /**
- * @fileoverview 守构成环图整块的渲染：标题走共用面板、六片先接两片时只画那两片且
- * 分母只算它们、逐片状态落在图例与扇区数据两处（名字对不上那一条图例就不会被创建）、
- * 一片都画不出来与读数全是 0 各出各的空态、值变只替换 series/legend/title 三个键
- * （环心读数因此不会停在第一帧）、点某一片上抛它配置里的名称，以及卸载时实例真的被释放。
- *
- * ⚠ 逐片四档在注入袋里长得一模一样（键都不存在），全靠 `meta.slots` 分开。
- * ⚠ 在**本模块**上打桩，不去 mock echarts 包本身（testing-standard-typescript §5.2）。
+ * @fileoverview 验证构成环图组件的标题栏、空态反馈、逐片状态呈现、刷新更新策略、点击交互与资源释放行为。
  */
 import type { ModuleSlotMeta } from '@dt/contracts'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -36,30 +30,50 @@ vi.mock('../../../src/shared/chart/echarts', () => ({
   createChart: echarts.createChart,
 }))
 
-const DEFAULTS = configDefaults(manifest.configSchema)
+const DEFAULTS = configDefaults(manifest.configSchema) // 构成环图默认配置项
 
+/** 逐槽元信息映射类型。 */
 type Slots = Record<string, ModuleSlotMeta>
 
+// 测试用三片扇区配置
 const THREE = [
   { name: '光伏', unit: 'kWh' },
   { name: '市电', unit: 'kWh' },
   { name: '储能', unit: 'kWh' },
 ]
 
+/**
+ * 将未知值收敛为普通对象记录。
+ * @param value 待转换的输入值
+ */
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
 }
 
+/**
+ * 将未知值收敛为数组。
+ * @param value 待转换的输入值
+ */
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
+/**
+ * 构造逐片读数注入数据。
+ * @param numbers 按扇区顺序排列的读数列表
+ */
 function readings(...numbers: unknown[]): Record<string, unknown> {
   return { [SLICE_SLOT_KEY]: numbers.map((value) => ({ value })) }
 }
 
+/**
+ * 挂载构成环图组件并等待异步渲染完成。
+ * @param config 覆盖默认值的组件配置
+ * @param values 绑定的扇区读数
+ * @param slots 可选的逐槽状态元信息
+ */
 async function render(
   config: Record<string, unknown> = {},
   values: Record<string, unknown> = {},
@@ -77,18 +91,19 @@ async function render(
   return wrapper
 }
 
-/** 最后画的那一帧的 option。 */
+/** 获取最近一次渲染提交的图表配置。 */
 function lastOption(): Record<string, unknown> {
   const calls = echarts.handle.setOption.mock.calls
   return asRecord(calls[calls.length - 1]?.[0])
 }
 
-/** 最后画的那一帧的更新口径（全量重建还是只换那几个键）。 */
+/** 获取最近一次渲染提交的更新选项。 */
 function lastUpdate(): Record<string, unknown> {
   const calls = echarts.handle.setOption.mock.calls
   return asRecord(calls[calls.length - 1]?.[1])
 }
 
+/** 获取当前图表扇区序列中的名称列表。 */
 function sliceNames(): unknown[] {
   const series = asRecord(asArray(lastOption().series)[0])
   return asArray(series.data).map((item) => asRecord(item).name)
@@ -102,7 +117,9 @@ beforeEach(() => {
   echarts.handle.dispose.mockClear()
 })
 
+/** 组件基础结构、空态与无障碍摘要测试。 */
 describe('骨架', () => {
+  /** 校验标题展示及留空时隐藏标题栏。 */
   it('标题交给共用面板，留空则整条标题栏不出', async () => {
     const titled = await render({ title: '能源构成' }, readings(1))
 
@@ -115,6 +132,7 @@ describe('骨架', () => {
     bare.unmount()
   })
 
+  /** 校验无可用扇区时展示自定义空态文案。 */
   it('一片都画不出来时出空态，文案可换', async () => {
     const wrapper = await render(
       { [SLICE_ITEMS_KEY]: THREE, emptyText: '未接点位' },
@@ -130,6 +148,7 @@ describe('骨架', () => {
     wrapper.unmount()
   })
 
+  /** 校验空态文案为空白时回退至默认提示。 */
   it('空态文案被清空时回落一句现成的话，不留一条空白', async () => {
     const wrapper = await render(
       { [SLICE_ITEMS_KEY]: THREE, emptyText: '   ' },
@@ -140,6 +159,7 @@ describe('骨架', () => {
     wrapper.unmount()
   })
 
+  /** 校验部分扇区有效时不进入空态。 */
   it('接到一部分就不算空态', async () => {
     const wrapper = await render({ [SLICE_ITEMS_KEY]: THREE }, readings(1), {
       [sliceFieldKey(0)]: { state: 'ok' },
@@ -150,6 +170,7 @@ describe('骨架', () => {
     wrapper.unmount()
   })
 
+  /** 校验有数据时输出读屏摘要、无数据时省略该属性。 */
   it('图区挂着一段读屏摘要；画不出东西时连属性一起省掉', async () => {
     const drawn = await render({ [SLICE_ITEMS_KEY]: THREE }, readings(75, 25))
 
@@ -167,7 +188,9 @@ describe('骨架', () => {
   })
 })
 
+/** 部分绑定、异常状态、全零与负值扇区渲染测试。 */
 describe('六片先接两片', () => {
+  /** 校验占比分母仅统计已接通的有效扇区。 */
   it('只画接到的那两片，分母也只算它们', async () => {
     const wrapper = await render(
       { [SLICE_ITEMS_KEY]: THREE, showValueLabel: true },
@@ -189,6 +212,7 @@ describe('六片先接两片', () => {
     wrapper.unmount()
   })
 
+  /** 校验未绑定扇区不入图例而失败扇区保留状态说明。 */
   it('没配来源的那几片连图例都不列，配了没数的仍列着', async () => {
     const wrapper = await render(
       { [SLICE_ITEMS_KEY]: THREE, showLegend: true },
@@ -204,11 +228,11 @@ describe('六片先接两片', () => {
       '光伏',
       '市电（读取失败）',
     ])
-    // 图例条的名字在扇区数据里找不到就连图元都不会被创建，那一档状态因此静默消失
     expect(sliceNames()).toEqual(['光伏', '市电（读取失败）'])
     wrapper.unmount()
   })
 
+  /** 校验所有有效读数为零时展示全零专属空态文案。 */
   it('读数全是 0 时另说一句：占比没有分母，一片也画不出来', async () => {
     const wrapper = await render(
       { [SLICE_ITEMS_KEY]: THREE, emptyText: '未接点位' },
@@ -223,6 +247,7 @@ describe('六片先接两片', () => {
     wrapper.unmount()
   })
 
+  /** 校验负值扇区不参与绘图并在图例标注原因。 */
   it('负值那一片不进扇区，图例上说明原因', async () => {
     const wrapper = await render(
       { [SLICE_ITEMS_KEY]: THREE, showLegend: true },
@@ -239,7 +264,9 @@ describe('六片先接两片', () => {
   })
 })
 
+/** 数据更新与配置变更时的图表刷新策略测试。 */
 describe('刷新口径', () => {
+  /** 校验仅数据变化时采用局部替换更新策略。 */
   it('值变只替换 series / legend / title 三个键', async () => {
     const wrapper = await render({ [SLICE_ITEMS_KEY]: THREE }, readings(30, 10))
 
@@ -251,6 +278,7 @@ describe('刷新口径', () => {
     wrapper.unmount()
   })
 
+  /** 校验环心汇总值随绑定数据动态刷新。 */
   it('环心读数跟着值走，不停在第一帧上', async () => {
     const config = {
       [SLICE_ITEMS_KEY]: THREE,
@@ -269,6 +297,7 @@ describe('刷新口径', () => {
     wrapper.unmount()
   })
 
+  /** 校验配置变化时触发全量重绘。 */
   it('配置变走全量重建：换肤与轴、图例的颜色只能整图重算', async () => {
     const wrapper = await render({ [SLICE_ITEMS_KEY]: THREE }, readings(30, 10))
 
@@ -281,6 +310,7 @@ describe('刷新口径', () => {
     wrapper.unmount()
   })
 
+  /** 校验从有环心读数切换为空态时清理画布并在恢复后全量重绘。 */
   it('有环心读数切到全部失败或全零空态时清空画布，恢复后全量重绘', async () => {
     const config = {
       [SLICE_ITEMS_KEY]: THREE,
@@ -330,7 +360,9 @@ describe('刷新口径', () => {
   })
 })
 
+/** 扇区点击事件与卸载资源释放测试。 */
 describe('交互与释放', () => {
+  /** 校验点击扇区时上抛配置中的原始名称。 */
   it('点某一片上抛它配置里的名称，不是带后缀的图例名', async () => {
     const wrapper = await render(
       { [SLICE_ITEMS_KEY]: [{ name: '光伏' }, { name: '光伏' }] },
@@ -354,6 +386,7 @@ describe('交互与释放', () => {
     wrapper.unmount()
   })
 
+  /** 校验组件卸载时释放图表实例。 */
   it('卸载时实例真的被释放，大屏开几天才不会越用越卡', async () => {
     const wrapper = await render({ [SLICE_ITEMS_KEY]: THREE }, readings(30, 10))
 

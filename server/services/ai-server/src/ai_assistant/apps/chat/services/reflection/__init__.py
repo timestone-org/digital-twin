@@ -1,8 +1,4 @@
-"""层 6 反思反馈：一步做完之后，回答「这一步成没成」。
-
-⚠ 这一包对外只认这个再导出面。别的功能模块直接伸进子模块时结构闸**不会拦**
-（它只判跨功能 import 路径的第 4 段是不是 `services`），只能靠这份清单与评审守。
-"""
+"""导出聊天反思反馈子系统的检验接口、检验器与工作面撤销模型契约。"""
 
 from ai_assistant.apps.chat.services.reflection.hitl import (
     SURFACE_UNDO,

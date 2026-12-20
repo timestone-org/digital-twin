@@ -1,25 +1,20 @@
-/**
- * @fileoverview 从模型节点批量建部件：一个模型动辄几十个节点，逐个新建再逐个
- * 填节点名是这套编辑器里最费手的一段。
- * ⚠ 已被别的部件认领的节点要挡在外面——同一个节点挂两个部件时，显隐与点击
- * 两条规则会互相打架，而界面上看不出是哪两条在打。
- */
+/** @fileoverview 根据模型节点列表生成候选状态并批量创建孪生部件。 */
 import type { TwinConfig } from '@dt/twin-config'
 
 import { addEntity, updateEntity, type TwinIdFactory } from './entityOps'
 
-/** 一个候选节点在批量面板上的状态。 */
+/** 模型节点在批量创建面板中的候选状态。 */
 export interface BulkPartCandidate {
-  /** 模型里的节点名。 */
+  /** 模型节点名称。 */
   name: string
-  /** 已经被某个部件认领了；认领者的名字用来说明为什么不能再选。 */
+  /** 已绑定该节点的部件名称，未绑定时为 null。 */
   takenBy: string | null
 }
 
 /**
- * 把模型节点列成候选，标出谁已被认领。
- * @param config 当前配置
- * @param modelNodes 模型里的全部节点名
+ * 将模型节点列表转换为带占用标记的候选项。
+ * @param config 当前孪生配置
+ * @param modelNodes 模型中的全部节点名称
  */
 export function bulkPartCandidates(
   config: TwinConfig,
@@ -38,11 +33,10 @@ export function bulkPartCandidates(
 }
 
 /**
- * 按节点名批量建部件：一个节点一个部件，部件名就取节点名。
- * 已被认领的节点与重复项静默跳过——它们在面板上本就是不可选的。
- * @param config 当前配置
- * @param nodeNames 选中的节点名
- * @param makeId id 工厂，缺省随机
+ * 根据选中的模型节点批量创建部件，跳过空白、重复及已被占用的节点。
+ * @param config 当前孪生配置
+ * @param nodeNames 待创建部件的节点名称列表
+ * @param makeId 可选的实体标识生成函数
  */
 export function addPartsFromNodes(
   config: TwinConfig,

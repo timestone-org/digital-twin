@@ -16,18 +16,14 @@ from lib.db import TimestampMixin, UuidPrimaryKeyMixin
 from platform_server.apps.hvac.datasets import dataset_keys
 from platform_server.apps.hvac.models.base import Base
 
-# 视图名的长度上限，与外部库标识符的实际长度留足余量
-MAX_SOURCE_OBJECT_LENGTH = 128
+MAX_SOURCE_OBJECT_LENGTH = 128  # 外部源对象名称最大长度
 
+# 合法数据集取值列表
 _DATASET_VALUES = ", ".join(f"'{key}'" for key in sorted(dataset_keys()))
 
 
 class AcDataBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一条绑定。
-
-    `source_object` 是外部库里的视图名。它是人填的、且**必须拼进 SQL**（标识符
-    不能参数化），故写入前要过白名单正则与存在性校验，取用时再方括号引用。
-    """
+    """记录空调与外部数据集源对象的绑定关系。"""
 
     __tablename__ = "hvac_ac_data_bindings"
 
@@ -45,7 +41,6 @@ class AcDataBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
             "dataset",
             name="uq_hvac_ac_data_bindings_ac_unit_id_dataset",
         ),
-        # 数据集是字符串枚举 + CHECK，不用原生 ENUM——加一个取值不必改类型
         CheckConstraint(
             f"dataset IN ({_DATASET_VALUES})", name="dataset_known"
         ),

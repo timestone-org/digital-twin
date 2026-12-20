@@ -11,6 +11,10 @@ const options = [
   { value: 'high', label: '高' },
 ] as const
 
+/**
+ * 更新默认思考强度取值。
+ * @param value 选中的档位值
+ */
 function update(value: string): void {
   const selected = options.find((one) => one.value === value)
   if (selected)

@@ -1,4 +1,4 @@
-"""供 Agent 按位置定位节点的小型投影。"""
+"""定义供定位节点使用的大屏大纲投影模型。"""
 
 from uuid import UUID
 
@@ -8,6 +8,8 @@ from platform_server.apps.dashboard.schemas.common import OutputModel
 
 
 class OutlineNode(OutputModel):
+    """定义大纲视图中的单个节点摘要。"""
+
     id: UUID
     parent_id: UUID | None
     client_key: str | None
@@ -23,6 +25,8 @@ class OutlineNode(OutputModel):
 
 
 class DashboardOutline(OutputModel):
+    """定义大屏大纲投影出参。"""
+
     id: UUID
     row_version: int
     design_width: int

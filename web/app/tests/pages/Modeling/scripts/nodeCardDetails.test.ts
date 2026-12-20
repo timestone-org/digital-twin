@@ -1,4 +1,4 @@
-/** @fileoverview 用已登记的算子与真实运行结果验证卡片上的配置及数字。 */
+/** @fileoverview 验证算子卡片配置与运行结果的解析和呈现行为。 */
 import { describe, expect, it } from 'vitest'
 import {
   CARD_CONFIG_FIELDS,
@@ -10,7 +10,9 @@ import { cardResultsOf } from '@/pages/Modeling/Canvas/scripts/nodeCardResults'
 import { backendResults, freshCatalog } from '@/testing/modelingCatalogProbe'
 import { fieldsOf } from '@/features/modeling-config/scripts/schemaForm'
 
+/** 算子卡片呈现校验测试组。 */
 describe('算子卡片呈现', () => {
+  /** 验证全部算子的配置项和结果均可在目录数据上解析。 */
   it('59 个算子的配置项和结果都能在真实目录上解析', async () => {
     const catalog = await freshCatalog()
     expect(Object.keys(CARD_CONFIG_FIELDS).sort()).toEqual(
@@ -61,7 +63,12 @@ describe('算子卡片呈现', () => {
     }
   }, 90000)
 
+  /** 验证多端口输出按具名端口统计且不受字段顺序影响。 */
   it('按具名端口取分母和输出，不受 JSON 的键顺序影响', () => {
+    /**
+     * 构造指定行数的数据框摘要。
+     * @param rows 行数
+     */
     const frame = (rows: number) => ({
       kind: 'frame',
       shape: { rows, cols: 2 },
@@ -98,6 +105,7 @@ describe('算子卡片呈现', () => {
     ])
   })
 
+  /** 验证缺失维度时不伪造统计值并区分无定义与零值指标。 */
   it('旧摘要缺少大小时保持缺失，可区分无定义与恰好为零的指标', () => {
     expect(
       cardResultsOf(
@@ -129,12 +137,26 @@ describe('算子卡片呈现', () => {
   })
 })
 
+/** 验证未运行时仅从唯一训练切分上游推断目标列。 */
 it('未运行时按训练侧的唯一切分读取目标，混合两路时不给出猜测', () => {
+  /**
+   * 构造示例节点。
+   * @param id 节点标识
+   * @param operator 算子编码
+   * @param config 节点配置
+   */
   const node = (
     id: string,
     operator: string,
     config: Record<string, unknown> = {},
   ) => ({ id, operator, config, alias: '', position: { left: 0, top: 0 } })
+  /**
+   * 构造示例连线。
+   * @param from 源节点标识
+   * @param fromPort 源端口名
+   * @param to 目标节点标识
+   * @param toPort 目标端口名
+   */
   const edge = (
     from: string,
     fromPort: string,
@@ -169,6 +191,7 @@ it('未运行时按训练侧的唯一切分读取目标，混合两路时不给�
   expect(cardConfigOf(node('unknown', 'unknown'), undefined)).toEqual([])
 })
 
+/** 验证缺失值、常量列与截断提示文案及填充统计口径。 */
 it('对缺失、常量和截断保留可核对的文案，按报告列范围统计填充值', () => {
   const cells = {
     kind: 'cells',

@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 西门子 S7 DB 块批量建点弹窗：支持上传/粘贴 TIA Portal DB 源码或变量表
- * 自动推算偏移量，或按起始字节与步长快速生成连续偏移点位阵列。
- */
+/** @fileoverview 西门子 S7 DB 块批量建点弹窗，支持源码解析与连续偏移阵列生成。 */
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { COLLECT_MIN_INTERVAL_MS } from '@dt/contracts'
 import {
@@ -47,9 +44,10 @@ const emit = defineEmits<{
   imported: []
 }>()
 
-const DB_FILE_ACCEPT = '.db,.scl,.stl,.txt,.tsv,.csv,text/plain'
-const DB_NAME_PATTERN = /(?:^|[^a-z0-9])db(\d{1,5})(?:$|[^0-9])/i
+const DB_FILE_ACCEPT = '.db,.scl,.stl,.txt,.tsv,.csv,text/plain' // 允许上传的 DB 源文件类型
+const DB_NAME_PATTERN = /(?:^|[^a-z0-9])db(\d{1,5})(?:$|[^0-9])/i // 从文件名提取 DB 编号的匹配规则
 
+// 示例 DB 源码模板
 const SAMPLE_SCL = `DATA_BLOCK "DB_Line1"
 STRUCT
   OvenTemp : Real; // 炉膛温度
@@ -171,6 +169,7 @@ const seriesAreaValue = computed<string>({
   },
 })
 
+/** 返回数据类型对应的默认字节步长。 @param kind 数据类型 @param strLen 字符串长度 */
 function defaultStepFor(kind: S7ValueKind, strLen: number): number {
   const steps: Record<S7ValueKind, number> = {
     bool: 1,
@@ -203,11 +202,13 @@ watch(seriesStrLength, (next) => {
   seriesStepBytes.value = defaultStepFor(seriesKind.value, Math.round(next))
 })
 
+/** 填入示例 DB 源码并清空文件名。 */
 function fillSample(): void {
   sourceFileName.value = ''
   sourceText.value = SAMPLE_SCL
 }
 
+/** 读取并解析上传的 DB 源文件。 @param files 选中的文件列表 */
 async function onSourceFile(files: File[]): Promise<void> {
   const file = files[0]
   if (file === undefined) return
@@ -224,6 +225,7 @@ async function onSourceFile(files: File[]): Promise<void> {
   }
 }
 
+/** 解析当前 DB 源码文本并刷新预览列表。 */
 async function parseSource(): Promise<void> {
   const result = parseS7DbSource(
     Math.round(dbNumber.value ?? 10),
@@ -237,6 +239,7 @@ async function parseSource(): Promise<void> {
   state.outcome.value = null
 }
 
+/** 按阵列参数生成连续点位预览列表。 */
 function generateSeries(): void {
   const result = generateS7BatchDrafts({
     area: seriesArea.value,
@@ -256,6 +259,7 @@ function generateSeries(): void {
   state.outcome.value = null
 }
 
+/** 切换单条预览点位的选中状态。 @param id 预览行标识 @param enabled 是否选中 */
 function toggleRow(id: string, enabled: boolean): void {
   const next = new Set(selected.value)
   if (enabled) next.add(id)
@@ -263,20 +267,24 @@ function toggleRow(id: string, enabled: boolean): void {
   selected.value = next
 }
 
+/** 全选全部预览点位。 */
 function selectAllRows(): void {
   selected.value = new Set(rows.value.map((row) => row.id))
 }
 
+/** 清空当前选中的预览点位。 */
 function clearSelection(): void {
   selected.value = new Set()
 }
 
+/** 更新单条预览点位的名称或编码。 @param id 预览行标识 @param key 修改字段 @param value 新值 */
 function updateRow(id: string, key: 'name' | 'code', value: string): void {
   rows.value = rows.value.map((row) =>
     row.id === id ? { ...row, [key]: value } : row,
   )
 }
 
+/** 为冲突编码生成可用的唯一点位编码。 @param base 原始编码 @param used 已占用编码集合 */
 function nextUniqueCode(base: string, used: Set<string>): string {
   const clean =
     pointCodeProblem(base) === null
@@ -292,6 +300,7 @@ function nextUniqueCode(base: string, used: Set<string>): string {
   return clean
 }
 
+/** 对当前选中的冲突编码自动去重。 */
 function dedupeConflictingCodes(): void {
   const used = new Set(state.existing.value)
   rows.value = rows.value.map((row) => {
@@ -303,6 +312,7 @@ function dedupeConflictingCodes(): void {
   })
 }
 
+/** 提交已选点位并处理创建结果反馈。 */
 async function submit(): Promise<void> {
   if (!canSubmit.value) return
   if (chosen.value.some((row) => row.name.trim() === '')) {

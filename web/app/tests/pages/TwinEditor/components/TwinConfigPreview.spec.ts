@@ -1,4 +1,4 @@
-/** @fileoverview 预览随选中切换并传递隔离节点、机位和临时动画配置。 */
+/** @fileoverview 验证配置预览随选中状态切换、保持弹窗宿主并隔离临时预览命令。 */
 import { TwinScene } from '@dt/three-core'
 import { normalizeTwinConfig } from '@dt/twin-config'
 import type { TwinFocusView } from '@dt/twin-config'
@@ -37,6 +37,7 @@ const config = normalizeTwinConfig({
 
 beforeEach(() => localStorage.setItem('dt.twin-editor.preview', '1'))
 
+/** 验证首次进入仅加载主场景并在主动试播时打开预览。 */
 it('首次进入只加载主场景，主动试播时打开预览', async () => {
   localStorage.removeItem('dt.twin-editor.preview')
   const wrapper = mount(TwinConfigPreview, {
@@ -65,7 +66,7 @@ it('首次进入只加载主场景，主动试播时打开预览', async () => {
   wrapper.unmount()
 })
 
-// ⚠ 预览钉在视口右下角：一点大纲就弹回来的话，盖住的正是刚选中的那个东西
+/** 验证收起预览后切换选中或重开编辑器仍保持收起状态。 */
 it('收起后换选中不再弹回来，下次打开编辑器也还收着', async () => {
   const props = {
     node: null,
@@ -95,6 +96,7 @@ it('收起后换选中不再弹回来，下次打开编辑器也还收着', asyn
   again.unmount()
 })
 
+/** 验证关闭预览或切换整屏运行后清除上次点击验证结果。 */
 it.each(['关闭', '整屏运行'])(
   '%s 后不保留上一次点击验证的结果',
   async (action) => {
@@ -132,6 +134,7 @@ it.each(['关闭', '整屏运行'])(
   },
 )
 
+/** 验证切换预览模式时取消尚未结束的弹窗视角编辑命令。 */
 it.each(['model', 'click'])(
   '切换到 %s 预览时取消旧的弹窗视角编辑命令',
   async (mode) => {
@@ -165,6 +168,7 @@ it.each(['model', 'click'])(
   },
 )
 
+/** 验证重复聚焦同类型配置时保留当前正在编辑的详情弹窗。 */
 it('再次聚焦同一类配置不会关闭正在编辑的弹窗', async () => {
   const wrapper = mount(TwinConfigPreview, {
     props: {
@@ -191,6 +195,7 @@ it('再次聚焦同一类配置不会关闭正在编辑的弹窗', async () => {
   wrapper.unmount()
 })
 
+/** 验证独立视角编辑期间保持弹窗宿主并在关闭后清除请求。 */
 it('直接打开独立视角编辑，应用和恢复时保持弹窗宿主，关闭后清除请求', async () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -245,6 +250,7 @@ it('直接打开独立视角编辑，应用和恢复时保持弹窗宿主，关�
   wrapper.unmount()
 })
 
+/** 验证忽略不存在部件的编辑请求并在切换选中对象时清除编辑态。 */
 it('旧部件的编辑请求不打开当前部件，切换对象清除编辑请求', async () => {
   const wrapper = mount(TwinConfigPreview, {
     props: {
@@ -271,6 +277,7 @@ it('旧部件的编辑请求不打开当前部件，切换对象清除编辑请�
   wrapper.unmount()
 })
 
+/** 验证切换模拟数据与部件预览内容时复用已有场景实例。 */
 it('切换模拟数据与部件预览内容时复用已挂载的场景', async () => {
   const wrapper = mount(TwinConfigPreview, {
     props: {
@@ -304,6 +311,7 @@ it('切换模拟数据与部件预览内容时复用已挂载的场景', async (
   wrapper.unmount()
 })
 
+/** 验证详情预览使用独立视角并在恢复默认时重新取景。 */
 it('详情预览读取自己的视角，恢复默认时重新取景', async () => {
   const view = { position: [11, 2, 3], target: [10, 0, 0], fov: 50 }
   const config = normalizeTwinConfig({
@@ -343,6 +351,7 @@ it('详情预览读取自己的视角，恢复默认时重新取景', async () =
   expect(resetScene.element).toBe(scene.element)
   wrapper.unmount()
 })
+/** 验证预览跟随部件、视点与临时动画模式更新并支持重新打开。 */
 it('默认跟随配置，改变部件与视点后更新预览，关闭后选中对象再次打开', async () => {
   const dashboard = {
     themeJson: { __base: 'cockpit-glass' },
@@ -416,6 +425,7 @@ it('默认跟随配置，改变部件与视点后更新预览，关闭后选中�
   wrapper.unmount()
 })
 
+/** 验证详情卡片与模拟字段保持同步且切换对象时清除模拟覆盖。 */
 it('详情卡片和模拟字段同步，切换对象清除模拟覆盖', async () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -473,6 +483,7 @@ it('详情卡片和模拟字段同步，切换对象清除模拟覆盖', async (
   expect(config.parts[0]?.detail.fields[0]?.staticText).toBe('')
   wrapper.unmount()
 })
+/** 验证单段漫游按选中段预览并仅向预览场景下发控制命令。 */
 it('单段漫游使用选中段，右侧预览命令只交给预览场景', async () => {
   const config = normalizeTwinConfig({
     cameras: [

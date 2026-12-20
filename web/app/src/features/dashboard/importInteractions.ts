@@ -5,6 +5,7 @@ import { isRecord } from '@/api/dashboardWire'
 import { INTERACTIONS_CHROME_KEY } from './interactionRules'
 import { nodeLabelOf } from './nodeLabel'
 
+/** 导入包中联动引用的核对结果。 */
 export interface ImportInteractionReview {
   options: DtSelectOption[]
   references: { value: string; uses: string[] }[]
@@ -17,12 +18,16 @@ const visibilityRoles: ReadonlyMap<unknown, string> = new Map([
   ['toggle', '切换显隐目标'],
 ])
 
+/** 联动引用校验上下文。 */
 interface Inspection {
   check: (value: unknown, location: string) => void
   problems: Set<string>
 }
 
-/** Python UUID 接受省略或变位的连字符、URN、花括号以及十六进制整数写法。 */
+/**
+ * 判断字符串是否符合运行时 UUID 标识格式。
+ * @param value 待检查的标识字符串
+ */
 function isRuntimeId(value: string): boolean {
   const hex = value
     .replaceAll('urn:', '')
@@ -32,7 +37,10 @@ function isRuntimeId(value: string): boolean {
   return hex.length === 32 && /^(?:0x_?)?[a-f0-9]+(?:_[a-f0-9]+)*$/i.test(hex)
 }
 
-/** 包内唯一节点，展示编辑器别名和稳定键以区分同名节点。 */
+/**
+ * 生成导入包中唯一节点的下拉选项列表。
+ * @param payload 大屏导出载荷
+ */
 function nodeOptions(payload: DashboardExportPayload): DtSelectOption[] {
   const counts = new Map<string, number>()
   for (const { clientKey } of payload.nodes)
@@ -45,7 +53,12 @@ function nodeOptions(payload: DashboardExportPayload): DtSelectOption[] {
     }))
 }
 
-/** 目标列表的每个成员都是本屏的节点引用。 */
+/**
+ * 校验目标列表中的每个本屏节点引用。
+ * @param targets 待校验的目标列表
+ * @param label 当前引用位置的描述文本
+ * @param inspection 校验回调与问题集合
+ */
 function inspectTargets(
   targets: unknown,
   label: string,
@@ -58,7 +71,12 @@ function inspectTargets(
   for (const target of targets) inspection.check(target, label)
 }
 
-/** 遍历动作中明确属于本屏的字段。 */
+/**
+ * 校验联动动作中属于本屏节点的引用字段。
+ * @param action 联动动作对象
+ * @param rule 所属规则的描述文本
+ * @param inspection 校验回调与问题集合
+ */
 function inspectAction(
   action: Record<string, unknown>,
   rule: string,
@@ -85,6 +103,11 @@ function inspectAction(
   })
 }
 
+/**
+ * 校验整份联动规则列表中的节点引用。
+ * @param rules 待校验的联动规则数据
+ * @param inspection 校验回调与问题集合
+ */
 function inspectRules(rules: unknown, inspection: Inspection): void {
   if (!Array.isArray(rules)) {
     if (rules !== undefined) inspection.problems.add('联动规则必须是列表')
@@ -108,7 +131,10 @@ function inspectRules(rules: unknown, inspection: Inspection): void {
   })
 }
 
-/** 按旧引用汇总它在各规则中的用途，保持包中原始数据。 */
+/**
+ * 汇总导入包中需要确认的联动引用及其用途与格式问题。
+ * @param payload 大屏导出载荷
+ */
 export function inspectImportInteractions(
   payload: DashboardExportPayload,
 ): ImportInteractionReview {
@@ -116,6 +142,11 @@ export function inspectImportInteractions(
   const keys = new Set(options.map((item) => item.value))
   const uses = new Map<string, Set<string>>()
   const problems = new Set<string>()
+  /**
+   * 校验单个节点引用并记录待确认的外部或运行时引用。
+   * @param value 待校验的节点引用值
+   * @param location 引用所在位置的描述文本
+   */
   const check: Inspection['check'] = (value, location) => {
     if (typeof value === 'string') {
       if (keys.has(value) && !isRuntimeId(value)) return

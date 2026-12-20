@@ -1,4 +1,4 @@
-"""创建与重训各自产生独立工作流运行，成功版本供房间试算。"""
+"""验证模型创建、重训、换绑与试算对选定工作流版本的契约。"""
 
 import uuid
 
@@ -41,6 +41,10 @@ pytestmark = pytest.mark.requires_postgres
 
 
 async def _room_pipeline(context: AppContext) -> tuple[Seeded, str]:
+    """初始化房间样本并创建对应的开机训练工作流。
+
+    Args: context。
+    """
     seeded = await seed_room(context.session)
     await seed_training_episodes(context.session, seeded)
     await context.session.commit()
@@ -55,6 +59,10 @@ async def _room_pipeline(context: AppContext) -> tuple[Seeded, str]:
 async def test_room_workflow_creation_and_retraining(
     app_context: AppContext, sign: SignHeaders, training_stream: RedisStream
 ) -> None:
+    """验证创建与重训生成独立工作流运行并校验操作权限。
+
+    Args: app_context, sign, training_stream。
+    """
     context = app_context
     seeded, pipeline = await _room_pipeline(context)
     collection = f"{PREFIX}/ac-models"
@@ -104,7 +112,10 @@ async def test_room_workflow_creation_and_retraining(
 async def _failed_retry(
     context: AppContext, model_id: uuid.UUID, trainer: WorkflowTrainer
 ) -> None:
-    """工作流样本不足时保留前一个可用的绑定。"""
+    """验证重训失败时保留前一个可用工作流绑定。
+
+    Args: context, model_id, trainer。
+    """
     model_path = f"{PREFIX}/ac-models/{model_id}"
     before = data_of(
         await context.client.get(model_path + "/workflow-bindings")
@@ -146,6 +157,10 @@ async def _failed_retry(
 async def _consume_failed(
     context: AppContext, trainer: WorkflowTrainer, message: TrainMessage
 ) -> None:
+    """处理失败的训练消息并刷新模型状态。
+
+    Args: context, trainer, message。
+    """
     consumer = TrainingConsumer(
         database=context.sessions,
         stream=trainer.stream,
@@ -158,6 +173,10 @@ async def _consume_failed(
 async def test_same_room_keeps_each_workflows_own_evaluation(
     app_context: AppContext, training_stream: RedisStream
 ) -> None:
+    """验证同房间下不同工作流各自保留独立的评估指标。
+
+    Args: app_context, training_stream。
+    """
     context = app_context
     seeded, temperature_pipeline = await _room_pipeline(context)
     group_pipeline = await _count_pipeline(context, seeded.room_id)
@@ -202,6 +221,10 @@ async def test_same_room_keeps_each_workflows_own_evaluation(
 
 
 async def _count_pipeline(context: AppContext, room_id: uuid.UUID) -> str:
+    """为指定房间创建仅含运行台数的对比训练工作流。
+
+    Args: context, room_id。
+    """
     graph = PipelineGraph.model_validate(
         workflow_graph(room_id, None, "hvac_startup")
     )
@@ -220,6 +243,10 @@ async def test_loss_configuration_trains_and_serves_only_its_bound_workflow(
     ac_source: FakeAcSource,
     training_stream: RedisStream,
 ) -> None:
+    """验证关机损失模型仅使用已绑定的工作流版本提供预测。
+
+    Args: app_context, ac_source, training_stream。
+    """
     context = app_context
     seeded = await seed_room(context.session)
     ac_source.samples = _shutdown_rows()
@@ -262,6 +289,10 @@ async def test_loss_configuration_trains_and_serves_only_its_bound_workflow(
 async def _assert_loss_version(
     context: AppContext, path: str, seeded: Seeded, version: object
 ) -> None:
+    """断言关机损失试算在绑定存在与清空时的返回状态。
+
+    Args: context, path, seeded, version。
+    """
     trial = {
         "running_set": seeded.serials,
         "at": "2026-08-07T03:00:00Z",
@@ -293,6 +324,10 @@ async def test_rebinding_keeps_model_id_and_rejects_foreign_room(
     sign: SignHeaders,
     training_stream: RedisStream,
 ) -> None:
+    """验证换绑工作流保留模型标识与当前绑定且拒绝跨房间及越权操作。
+
+    Args: app_context, sign, training_stream。
+    """
     context = app_context
     seeded, first = await _room_pipeline(context)
     model = data_of(
@@ -338,6 +373,10 @@ async def test_rebinding_keeps_model_id_and_rejects_foreign_room(
 def _rebind_trainer(
     context: AppContext, training_stream: RedisStream
 ) -> WorkflowTrainer:
+    """构造用于换绑场景测试的工作流训练器。
+
+    Args: context, training_stream。
+    """
     return WorkflowTrainer(
         context.sessions,
         training_stream,
@@ -352,6 +391,10 @@ def _rebind_trainer(
 async def test_training_rejects_an_unserved_filtered_combination(
     app_context: AppContext,
 ) -> None:
+    """验证服务组合与工作流筛选条件不匹配时创建模型被拒绝。
+
+    Args: app_context。
+    """
     room = await seed_room(app_context.session)
     await app_context.session.commit()
     pipeline = await create_pipeline(

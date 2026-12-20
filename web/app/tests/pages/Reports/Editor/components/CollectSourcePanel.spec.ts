@@ -7,6 +7,7 @@ import type { ReportDocument, ReportMetric } from '@dt/contracts'
 import CollectSourcePanel from '@/pages/Reports/Editor/components/CollectSourcePanel.vue'
 import type { CollectSource } from '@/pages/Reports/Editor/scripts/collectSourceForm'
 
+// 已有采集数据来源测试夹具
 const EXISTING: CollectSource = {
   code: 'chiller_arc',
   name: '冷机归档',
@@ -18,7 +19,7 @@ const EXISTING: CollectSource = {
   points: [{ node_key: 's1:temp', key: 'temp', name: '供水温度', unit: '℃' }],
 }
 
-const EMPTY_DOC: ReportDocument = { type: 'doc', content: [] }
+const EMPTY_DOC: ReportDocument = { type: 'doc', content: [] } // 空报告文档
 
 const PointPickerStub = {
   name: 'PointPickerDialog',
@@ -30,6 +31,11 @@ const PointPickerStub = {
 
 afterEach(() => vi.restoreAllMocks())
 
+/**
+ * 挂载采集数据来源面板组件。
+ * @param sources 初始采集来源列表。
+ * @param metrics 初始指标列表。
+ */
 function mountPanel(
   sources: CollectSource[] = [EXISTING],
   metrics: ReportMetric[] = [],
@@ -50,6 +56,11 @@ function mountPanel(
   })
 }
 
+/**
+ * 点击包含指定文本的按钮组件。
+ * @param wrapper 组件测试包装器。
+ * @param text 按钮文本关键字。
+ */
 async function clickBtn(wrapper: VueWrapper, text: string): Promise<void> {
   const btn = wrapper
     .findAllComponents(DtButton)
@@ -58,6 +69,12 @@ async function clickBtn(wrapper: VueWrapper, text: string): Promise<void> {
   await flushPromises()
 }
 
+/**
+ * 向包含指定标签文本的输入框派发更新事件。
+ * @param wrapper 组件测试包装器。
+ * @param labelPart 标签关键字。
+ * @param val 要写入的值。
+ */
 function emitInput(wrapper: VueWrapper, labelPart: string, val: string): void {
   const input = wrapper.findAllComponents(DtInput).find((item) => {
     const label: unknown = item.props('label')
@@ -66,12 +83,18 @@ function emitInput(wrapper: VueWrapper, labelPart: string, val: string): void {
   input?.vm.$emit('update:modelValue', val)
 }
 
+/**
+ * 读取组件最近一次向外派发的采集来源列表。
+ * @param wrapper 组件测试包装器。
+ */
 function lastEmittedSources(wrapper: VueWrapper): CollectSource[] | undefined {
   return wrapper.emitted('update:modelValue')?.at(-1)?.[0] as
     CollectSource[] | undefined
 }
 
+/** 验证采集数据来源面板的新建、复制、指标生成与删除保护。 */
 describe('CollectSourcePanel', () => {
+  /** 验证新建采集来源、选点及未开启归档提示。 */
   it('新建采集来源、选点并提示未开启归档后保存', async () => {
     const wrapper = mountPanel([])
     await clickBtn(wrapper, '添加采集数据源')
@@ -96,6 +119,7 @@ describe('CollectSourcePanel', () => {
     wrapper.unmount()
   })
 
+  /** 验证复制来源、批量生成指标与引用删除保护。 */
   it('支持复制来源、批量生成指标、拦截在用来源删除并允许删除未用来源', async () => {
     const usedMetric: ReportMetric = {
       name: '冷机温度',
@@ -131,6 +155,7 @@ describe('CollectSourcePanel', () => {
     wrapper.unmount()
   })
 
+  /** 验证切换实时快照及重复点位、非法偏移与移除点位行为。 */
   it('编辑已有来源切换为实时快照，校验重复点位与非法偏移并支持移除点位', async () => {
     const existingCopy: CollectSource = {
       ...EXISTING,

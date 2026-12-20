@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 右栏「通用配置」页：每个模块都有的那几样——名字、几何、层序、
- * 初始可见，以及**模块级卡片外观**。
- * ⚠ 卡片外观这一段是两级里的下面一级：留空 = 不写键 = 继承画布的缺省，
- * 填了才盖过去。写死一份「当前看起来的样子」等于把此刻的画布缺省固化进这张大屏。
+ * @fileoverview 节点通用配置面板，管理名称、几何布局、层序、初始可见性与模块级卡片外观覆盖。
  */
 import type {
   CardChrome,
@@ -39,7 +36,7 @@ import CardStyleFields from '@/components/chrome/CardStyleFields.vue'
 const props = defineProps<{
   node: DashboardNodePayload
   manifest: ModuleManifest | undefined
-  /** 在同层兄弟里排第几，用来标出层序并把到头的那一头置灰。 */
+  /** 节点在同层兄弟中的层序位置。 */
   layer: LayerPosition | null
 }>()
 
@@ -51,7 +48,7 @@ const emit = defineEmits<{
   order: [kind: OrderKind]
 }>()
 
-/** 几何四项：键就是 `DashboardNodePayload` 上的字段名，模板里不再各写一遍。 */
+// 几何属性输入项配置
 const GEOMETRY_FIELDS: readonly { key: keyof NodeGeometry; label: string }[] = [
   { key: 'x', label: 'X (px)' },
   { key: 'y', label: 'Y (px)' },
@@ -59,6 +56,7 @@ const GEOMETRY_FIELDS: readonly { key: keyof NodeGeometry; label: string }[] = [
   { key: 'h', label: '高 (px)' },
 ]
 
+/** 层序与定位操作项定义。 */
 type OrderAction = {
   key: OrderKind
   label: string
@@ -66,7 +64,7 @@ type OrderAction = {
   hint?: string
 }
 
-// center 是「视口滚动定位到节点」，不动节点几何，文案与提示都按定位说
+// 层序与定位操作按钮配置
 const ORDER_ACTIONS: readonly OrderAction[] = [
   { key: 'front', label: '置顶', icon: 'arrow-up-to-line' },
   { key: 'forward', label: '上移一层', icon: 'arrow-up' },
@@ -75,17 +73,20 @@ const ORDER_ACTIONS: readonly OrderAction[] = [
   { key: 'center', label: '定位', icon: 'focus', hint: '定位到此节点' },
 ]
 
-/** 钉位节点（页头 / 页脚）横向锁死，只许改高；钉住的那条边由动作层重新算回去。 */
+/** 固定区域节点所属方位。 */
 const region = computed(() => props.manifest?.region)
 
-/** 层序位置：`index` 是 0 起的底层序，面板上按「第几层 / 共几层」读。 */
+/** 当前节点的层序文本说明。 */
 const layerText = computed(() =>
   props.layer === null || props.layer.index < 0
     ? ''
     : `第 ${props.layer.index + 1} / ${props.layer.total} 层`,
 )
 
-/** 已经在这一头时把对应的按钮置灰：点了不动更像坏了。 */
+/**
+ * 判断指定层序或定位操作是否禁用。
+ * @param kind 操作类型
+ */
 function isOrderDisabled(kind: OrderKind): boolean {
   if (kind === 'center') return region.value !== undefined
   const layer = props.layer
@@ -96,14 +97,13 @@ function isOrderDisabled(kind: OrderKind): boolean {
   return layer.index === 0
 }
 
-/** 缺省 true：只有显式关掉的装饰 / 控件类模块才退出外观配置。 */
+/** 当前模块是否支持卡片外观配置。 */
 const isChromeConfigurable = computed(
   () => props.manifest?.chromeConfigurable !== false,
 )
 
 const label = computed(() => nodeLabelOf(props.node, () => props.manifest))
 
-// DtInput 是受控件：不回写就会被拉回 prop，故名字走「草稿 + 提交」
 const nameDraft = ref(label.value)
 watch(
   () => [props.node.id, label.value] as const,
@@ -112,6 +112,7 @@ watch(
   },
 )
 
+/** 提交节点名称变更。 */
 function commitRename(): void {
   emit('rename', nameDraft.value)
   nameDraft.value = label.value
@@ -124,11 +125,19 @@ const geometry = computed<NodeGeometry>(() => ({
   h: props.node.h,
 }))
 
-/** 钉位节点的 x / 宽由排版算、y 由钉边与高度算出来，改了都会被夹回去，索性锁上。 */
+/**
+ * 判断指定几何字段是否锁定。
+ * @param key 几何字段名
+ */
 function isGeometryLocked(key: keyof NodeGeometry): boolean {
   return region.value !== undefined && key !== 'h'
 }
 
+/**
+ * 更新指定几何字段值。
+ * @param key 几何字段名
+ * @param next 新数值
+ */
 function writeGeometry(
   key: keyof NodeGeometry,
   next: number | undefined,
@@ -137,7 +146,7 @@ function writeGeometry(
   emit('geometry', { ...geometry.value, [key]: next }, true)
 }
 
-/** 模块级外观覆盖住在 `config_json.__cardStyle`；缺席给空袋。 */
+/** 模块级卡片外观覆盖配置。 */
 const cardStyle = computed<CardChrome>(() => {
   const raw = props.node.configJson.__cardStyle
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
@@ -147,7 +156,7 @@ const cardStyle = computed<CardChrome>(() => {
 
 const canvasCard = useCanvasCardDefault()
 
-/** 外观面板按模块能力适配的输入；开关判定用画布缺省 + 模块覆盖的有效值。 */
+/** 卡片外观编辑表单的上下文信息。 */
 const cardFieldContext = computed<CardFieldContext>(() => ({
   chrome: props.manifest?.chrome ?? 'card',
   unsupportedKeys: new Set(props.manifest?.unsupportedChromeKeys ?? []),
@@ -158,14 +167,12 @@ const cardFieldContext = computed<CardFieldContext>(() => ({
 }))
 
 /**
- * 整袋写回。**空袋要删键**：留一只 `{}` 在配置里，导出的 JSON 会多一段永远
- * 读不出差别的噪声，而且看上去像「配过了」。
- * @param next 面板给出的整袋新值
+ * 提交模块级卡片外观配置。
+ * @param next 新的卡片外观配置
  */
 function writeCardStyle(next: CardChrome): void {
   const cleaned: CardChrome = {}
   for (const [key, value] of chromeEntries(next)) {
-    // false 与 0 都是合法取值：前者是模块级压过画布级的显式关闭，后者是几何值
     if (value === undefined || value === null || value === '') continue
     cleaned[key] = value
   }

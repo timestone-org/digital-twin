@@ -1,43 +1,42 @@
-/**
- * @fileoverview 画布的排版：把节点树摊成一张「每个节点在设计坐标系里的绝对矩形」表。
- * 编辑器需要绝对矩形来做命中、拖拽与选中框，而运行时是逐层递归渲染的——
- * 两套算法共用同一批几何函数（`moduleRect` / `containerGeometry`），不各写一份。
- *
- * ⚠ 容器的内缩只在**定子层原点**时加一次：再把它加进子节点坐标就是加了两次，
- * 而加两次与漏加一样看不出是谁干的（`@dt/runtime` 的 NodeTree 同一条注意）。
- */
+/** @fileoverview 将大屏节点树展开为设计坐标系绝对矩形表与内容区尺寸的计算工具。 */
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 import { resolveContentInset } from '@dt/modules'
 import { containerGeometry, moduleRect, resolveModuleConfig } from '@dt/runtime'
 import type { GetModuleManifest } from '@dt/runtime'
 
-/** 一个节点在设计坐标系里的绝对位置。 */
+/** 节点在设计坐标系里的绝对矩形与可见性信息。 */
 export interface EditorFrame {
   id: string
   left: number
   top: number
   width: number
   height: number
-  /** 树深，顶层是 0。图层树与画布的层叠顺序都用它。 */
+  /** 节点树深度。 */
   depth: number
-  /** 自己与全部祖先都可见时才为真。 */
+  /** 节点自身及全部祖先是否均可见。 */
   isVisible: boolean
   zIndex: number
 }
 
+/** 画布绝对布局计算结果。 */
 export interface EditorLayout {
-  /** 按「父在子前」的先序排列，直接 v-for 即可保证子盖在父上。 */
+  /** 按先序排列的节点矩形列表。 */
   frames: readonly EditorFrame[]
-  /** `parentId` 指向不存在的节点：它们不画，由调用方提示。 */
+  /** 无法挂载到有效父节点树上的孤立节点标识列表。 */
   detachedIds: readonly string[]
 }
 
+/** 子层坐标原点。 */
 interface Origin {
   left: number
   top: number
 }
 
-/** 同层顺序 `(zIndex, id)`，与运行时一致。 */
+/**
+ * 比较两个同层节点的渲染顺序。
+ * @param left 左侧节点
+ * @param right 右侧节点
+ */
 function byLayerOrder(
   left: DashboardNodePayload,
   right: DashboardNodePayload,
@@ -45,6 +44,10 @@ function byLayerOrder(
   return left.zIndex - right.zIndex || left.id.localeCompare(right.id)
 }
 
+/**
+ * 按父节点标识对节点列表分组并排序。
+ * @param nodes 全量节点列表
+ */
 function groupByParent(
   nodes: readonly DashboardNodePayload[],
 ): Map<string | null, DashboardNodePayload[]> {
@@ -58,7 +61,12 @@ function groupByParent(
   return byParent
 }
 
-/** 容器的子层原点：容器矩形左上角加上内容区内缩。 */
+/**
+ * 计算节点的子层坐标原点。
+ * @param node 目标节点
+ * @param manifest 节点对应的模块清单
+ * @param frame 节点的绝对矩形信息
+ */
 function childOrigin(
   node: DashboardNodePayload,
   manifest: ModuleManifest | undefined,
@@ -74,7 +82,11 @@ function childOrigin(
   return { left: frame.left + inset.left, top: frame.top + inset.top }
 }
 
-/** 容器的内容区尺寸；非容器不裁剪子节点。 */
+/**
+ * 计算节点内容区的可用尺寸。
+ * @param node 目标节点
+ * @param manifest 节点对应的模块清单
+ */
 function childBounds(
   node: DashboardNodePayload,
   manifest: ModuleManifest | undefined,
@@ -93,9 +105,9 @@ function childBounds(
 }
 
 /**
- * 摊平成绝对矩形表。
- * @param nodes 一张大屏的全部节点
- * @param getManifest 注入式清单解析器；不传则一个容器都认不出来
+ * 将大屏节点树展开为设计坐标系绝对矩形表。
+ * @param nodes 大屏的全部节点
+ * @param getManifest 模块清单解析器
  */
 export function layoutFrames(
   nodes: readonly DashboardNodePayload[],
@@ -105,6 +117,13 @@ export function layoutFrames(
   const frames: EditorFrame[] = []
   const placed = new Set<string>()
 
+  /**
+   * 递归展开指定父节点下的子节点矩形。
+   * @param parentId 当前父节点标识
+   * @param origin 当前层坐标原点
+   * @param depth 当前树深度
+   * @param isParentVisible 父级链路的综合可见性
+   */
   const walk = (
     parentId: string | null,
     origin: Origin,
@@ -147,7 +166,11 @@ export function layoutFrames(
   }
 }
 
-/** 把容器的内容区尺寸交给调用方，用来夹住子节点的拖动范围。 */
+/**
+ * 获取容器节点的内容区可用尺寸。
+ * @param node 容器节点
+ * @param manifest 节点对应的模块清单
+ */
 export function contentSizeOf(
   node: DashboardNodePayload,
   manifest: ModuleManifest | undefined,

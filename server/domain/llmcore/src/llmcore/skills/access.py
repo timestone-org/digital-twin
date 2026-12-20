@@ -1,4 +1,4 @@
-"""技能正文与资源的按需读取，调用范围由本回合选择结果限定。"""
+"""提供本轮可见技能正文与包内文本资源的按需读取能力。"""
 
 import asyncio
 import json
@@ -7,13 +7,13 @@ from typing import Any
 from llmcore.skills import SkillManifest
 from llmcore.skills.loader import read_resource
 
-MAX_RESOURCE_CHARS = 12_000
+MAX_RESOURCE_CHARS = 12_000  # 单页资源默认最大字符数
 
 
 def selected_skill(
     skills: tuple[SkillManifest, ...], name: object
 ) -> SkillManifest:
-    """只返回本轮和账号可见的技能。Args: skills, name。"""
+    """获取当前回合可见且权限匹配的技能。Args: skills, name。"""
     skill = next((one for one in skills if one.name == name), None)
     if skill is None:
         available = ", ".join(one.name for one in skills) or "无"
@@ -22,7 +22,7 @@ def selected_skill(
 
 
 def load_skill(skill: SkillManifest) -> dict[str, object]:
-    """返回正文与资源索引，不展开资源正文。Args: skill。"""
+    """返回技能正文及资源索引信息。Args: skill。"""
     return {
         "ok": True,
         "name": skill.name,
@@ -43,7 +43,10 @@ async def resource_answer(
     *,
     max_output_chars: int = 0,
 ) -> dict[str, object]:
-    """在线程中读文本资源，返回可继续读取的完整行。Args: skills, arguments。"""
+    """按行分页读取技能包内的文本资源。
+
+    Args: skills, arguments, max_chars, max_output_chars。
+    """
     skill = selected_skill(skills, arguments.get("name"))
     relative = arguments.get("path")
     if not isinstance(relative, str):
@@ -85,6 +88,7 @@ async def resource_answer(
 def _resource_page(
     name: str, relative: str, selected: list[str], start: int, total: int
 ) -> dict[str, object]:
+    """构造资源分页读取结果。Args: name, relative, selected, start, total。"""
     end = start - 1 + len(selected)
     return {
         "name": name,
@@ -99,6 +103,7 @@ def _resource_page(
 
 
 def _line_number(value: object, name: str, maximum: int) -> int:
+    """校验并规范化分页行号参数。Args: value, name, maximum。"""
     if type(value) is not int or not 1 <= value <= maximum:
         raise ValueError(f"{name} 必须是 1 到 {maximum} 的整数")
     return value

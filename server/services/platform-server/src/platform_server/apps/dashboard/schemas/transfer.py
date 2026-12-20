@@ -1,8 +1,4 @@
-"""大屏复制、导出与导入的入参与出参。
-
-⚠ 导出包里不许出现任何 id（大屏/节点/绑定/项目），父子关系一律用 `client_key`
-表达：带 id 的包导回同一个库，会让「导入」变成悄悄改掉源屏。
-"""
+"""定义大屏复制、导出与导入相关的入参与出参模型。"""
 
 import uuid
 from typing import Annotated, Any
@@ -29,19 +25,18 @@ from platform_server.apps.dashboard.schemas.node import (
 )
 from platform_server.apps.dashboard.source_kinds import SourceKind
 
-# 旧运行时引用按原文与选择对齐，目标使用包中已有的稳定键。
+# 旧版运行时节点引用字段
 LegacyNodeRef = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 InteractionNodeMap = Annotated[
     dict[LegacyNodeRef, StableKey], Field(max_length=MAX_NODES_PER_DASHBOARD)
 ]
 
-MAX_DESCRIPTION_LENGTH = 1024
-# 复制出来的屏的缺省名后缀，项目内不去重
-COPY_NAME_SUFFIX = " 副本"
+MAX_DESCRIPTION_LENGTH = 1024  # 大屏描述最大长度
+COPY_NAME_SUFFIX = " 副本"  # 复制大屏默认名称后缀
 
 
 class ExportBindingIn(InputModel):
-    """导出包里的一条绑定。没有 id——id 属于源库，跟着包走就成了改源屏。"""
+    """定义导出文档中的单条数据绑定模型。"""
 
     field_key: FieldKey
     source_kind: SourceKind
@@ -53,17 +48,11 @@ class ExportBindingIn(InputModel):
 
 
 class ExportNodeIn(InputModel):
-    """导出包里的一个节点。
-
-    ⚠ `client_key` 在包里是必填且唯一的：它同时是这个节点的身份与父子引用的
-    落点，源库里为空的节点由导出侧补一个稳定值。
-    """
+    """定义导出文档中的单个画布节点模型。"""
 
     client_key: StableKey
     parent_key: StableKey | None = None
     module_type: ModuleType
-    # ⚠ 两个别名都要给：只给 serialization_alias 的话导出的包再导回来会因为
-    # 缺 `x_px` 而校验失败，而写成 `alias` 又会让 pyright 认不出按字段名构造
     x_px: int = Field(
         validation_alias="x",
         serialization_alias="x",
@@ -97,7 +86,7 @@ class ExportNodeIn(InputModel):
 
 
 class DashboardExportIn(InputModel):
-    """一份可移植的大屏文档，导入面按它收货。"""
+    """定义可移植的大屏导出文档输入模型。"""
 
     schema_version: int = Field(ge=1, le=2_147_483_647)
     name: Label
@@ -114,11 +103,11 @@ class DashboardExportIn(InputModel):
 
 
 class DashboardExportOut(DashboardExportIn):
-    """`:export` 的出参。与导入入参同形，导出的包可原样导回。"""
+    """定义大屏导出文档输出模型。"""
 
 
 class DashboardExportOptionsIn(InputModel):
-    """导出的点位绑定选项；未提供时保留绑定。"""
+    """定义导出大屏时的点位绑定筛选选项。"""
 
     should_include_point_bindings: bool = Field(
         default=True,
@@ -129,7 +118,7 @@ class DashboardExportOptionsIn(InputModel):
 
 
 class DuplicateDashboardIn(InputModel):
-    """复制一张大屏。缺省名 = 源名加后缀，缺省项目 = 源项目。"""
+    """定义复制大屏的请求参数。"""
 
     new_name: Label | None = None
     target_project_id: uuid.UUID | None = None
@@ -142,7 +131,7 @@ class DuplicateDashboardIn(InputModel):
 
 
 class DashboardImportIn(InputModel):
-    """导入一份大屏文档。给了 `target_dashboard_id` 就是覆盖既有屏。"""
+    """定义导入大屏文档的请求参数。"""
 
     project_id: uuid.UUID
     payload: DashboardExportIn
@@ -158,7 +147,7 @@ class DashboardImportIn(InputModel):
 
 
 class UnresolvedBindingOut(OutputModel):
-    """一条指向本部署不存在的点位的绑定。它照常入库，只是取不到数。"""
+    """定义导入时未解析到本部署点位的绑定信息。"""
 
     node_key: str
     field_key: str
@@ -167,7 +156,7 @@ class UnresolvedBindingOut(OutputModel):
 
 
 class ComputedBindingWarningOut(OutputModel):
-    """导入时保留的一条派生规格问题。"""
+    """定义导入时保留的派生绑定规格告警。"""
 
     node_client_key: str
     module_type: str
@@ -178,11 +167,7 @@ class ComputedBindingWarningOut(OutputModel):
 
 
 class DashboardImportOut(DashboardOut):
-    """导入结果。
-
-    ⚠ `unresolved_bindings` 非空表示这张屏打得开、但列出来的槽产不出数据；
-    静默丢掉它们会让用户以为导进来的是一张能用的屏。
-    """
+    """定义导入大屏后的结果出参。"""
 
     unresolved_bindings: list[UnresolvedBindingOut] = Field(
         default_factory=list[UnresolvedBindingOut]

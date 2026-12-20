@@ -1,8 +1,5 @@
 /**
- * @fileoverview 按钮的配置 → 形态：一次读完 config，收成一份 `ButtonSpec`
- * （文案、行为、类名、CSS 变量、外层排布）。纯函数，渲染组件只负责摆模板。
- * ⚠ 数值一律夹到清单声明的范围：`min` / `max` 只约束属性面板，脏配置里的
- * `-8` 会让整条 CSS 声明被浏览器丢掉，而 `0` 字号会让按钮彻底看不见。
+ * @fileoverview 按钮配置解析工具，将节点配置转换为按钮渲染规格与样式属性。
  */
 import type { CSSProperties } from 'vue'
 
@@ -29,27 +26,26 @@ import {
   type ToneColors,
 } from './options'
 
-/** 出厂文案：脱开运行时单独挂载时也该看到一个像样的按钮而不是空壳。 */
-export const BUTTON_TEXT_DEFAULT = '按钮'
+export const BUTTON_TEXT_DEFAULT = '按钮' // 按钮默认显示文案
 
-/** 胶囊档的圆角：比任何可能的高度都大，浏览器自己夹到半高。 */
-const PILL_RADIUS_PX = 999
+const PILL_RADIUS_PX = 999 // 胶囊形状圆角上限像素值
+const ICON_TO_FONT_RATIO = 1.2 // 默认图标尺寸相对字号倍率
 
-/** 图标字号的哨兵 0 = 跟着文字走，取字号的这个倍数。 */
-const ICON_TO_FONT_RATIO = 1.2
-
+// 水平对齐选项映射
 const JUSTIFY = {
   left: 'flex-start',
   center: 'center',
   right: 'flex-end',
 } as const
 
+// 垂直对齐选项映射
 const ALIGN_ITEMS = {
   top: 'flex-start',
   center: 'center',
   bottom: 'flex-end',
 } as const
 
+/** 按钮样式支持的 CSS 自定义属性名联合类型。 */
 type ButtonVarName =
   | '--btn-accent'
   | '--btn-on'
@@ -66,43 +62,49 @@ type ButtonVarName =
   | '--btn-glow'
   | '--btn-pulse'
 
-/** 按钮自己的一组 CSS 变量；样式表只认变量，不认配置键。 */
+/** 按钮样式变量集合类型。 */
 export type ButtonVars = CSSProperties & Partial<Record<ButtonVarName, string>>
 
-/** 一个按钮从配置里读出来的全部形态。 */
+/** 解析后的按钮完整渲染规格。 */
 export interface ButtonSpec {
   text: string
   subText: string
-  /** DtIcon 的注册名；空串 = 不画图标。 */
+  /** 图标注册名称。 */
   icon: string
   iconSize: number
-  /** 悬停提示，空串 = 不挂 title。 */
+  /** 悬停提示文本。 */
   hint: string
-  /** 无可见文案时给读屏的名字；有文案时是 undefined（可见文字就是名字）。 */
+  /** 无可见文案时的无障碍标签。 */
   ariaLabel: string | undefined
-  /** 点击上抛的联动值，空串 = 只抛一个不带值的点击。 */
+  /** 点击事件附带的联动值。 */
   linkValue: string
   isDisabled: boolean
-  /** 科技风才画四角刻线。 */
+  /** 外框轮廓形状与圆角参数。 */
   contour: ReturnType<typeof cornerOf> | null
   isHud: boolean
-  /** 扫光需要一层单独的动画元素，其余悬停档不需要。 */
+  /** 是否渲染悬停扫光层。 */
   hasSweep: boolean
-  /** 有没有可见文案；一个字都没有时按钮收成方形，只摆图标。 */
+  /** 是否存在可见文案。 */
   hasLabel: boolean
   classes: string[]
   vars: ButtonVars
-  /** 外层容器的排布：按内容尺寸时决定按钮落在模块矩形的哪一处。 */
+  /** 按钮外层容器对齐样式。 */
   hostStyle: CSSProperties
 }
 
+/**
+ * 将数值限制在指定闭区间内。
+ * @param value 原始数值
+ * @param low 最小值下限
+ * @param high 最大值上限
+ */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 
 /**
- * 主色与压在主色上的文字色。
- * ⚠ 自定义档推不出对比色：给深色底稿，看不清时由「文字色」显式覆盖。
+ * 解析按钮主色与前景文字色。
+ * @param config 按钮配置对象
  */
 function toneColors(config: Record<string, unknown>): ToneColors {
   const tone = readEnum(config.tone, BUTTON_TONE_VALUES, 'primary')
@@ -114,7 +116,10 @@ function toneColors(config: Record<string, unknown>): ToneColors {
   }
 }
 
-/** 圆角与切角是同一个旋钮的两种用法：形状档决定它落在哪一个上。 */
+/**
+ * 解析按钮形状及对应的圆角与切角参数。
+ * @param config 按钮配置对象
+ */
 function cornerOf(config: Record<string, unknown>): {
   shape: ButtonShape
   radius: number
@@ -128,17 +133,28 @@ function cornerOf(config: Record<string, unknown>): {
   return { shape, radius: size, cut: 0 }
 }
 
+/**
+ * 解析按钮文案字号像素值。
+ * @param config 按钮配置对象
+ */
 function fontSizeOf(config: Record<string, unknown>): number {
   return clamp(readNumber(config.fontSize, 16), 8, 64)
 }
 
-/** 配 0 = 跟着字号走：配一次字号，图标与文字一起缩放。 */
+/**
+ * 解析按钮图标像素尺寸。
+ * @param config 按钮配置对象
+ */
 function iconSizeOf(config: Record<string, unknown>): number {
   const configured = clamp(readNumber(config.iconSize, 0), 0, 64)
   if (configured > 0) return Math.round(configured)
   return Math.round(fontSizeOf(config) * ICON_TO_FONT_RATIO)
 }
 
+/**
+ * 构建按钮渲染所需的 CSS 自定义属性集合。
+ * @param config 按钮配置对象
+ */
 function cssVars(config: Record<string, unknown>): ButtonVars {
   const colors = toneColors(config)
   const corner = cornerOf(config)
@@ -156,7 +172,6 @@ function cssVars(config: Record<string, unknown>): ButtonVars {
     '--btn-px': `${clamp(readNumber(config.paddingX, 20), 0, 64)}px`,
     '--btn-py': `${clamp(readNumber(config.paddingY, 10), 0, 48)}px`,
   }
-  // 以下三项「没配 = 不注入」：注入了就再也回落不到各风格自己的缺省
   if (textColor !== '') vars['--btn-text'] = textColor
   if (readBoolean(config.glow)) {
     vars['--btn-glow'] = `${clamp(readNumber(config.glowRadius, 12), 0, 40)}px`
@@ -168,7 +183,10 @@ function cssVars(config: Record<string, unknown>): ButtonVars {
   return vars
 }
 
-/** 主副文案都空 = 图标按钮：横向内边距要收掉，否则一枚图标被撑成扁矩形。 */
+/**
+ * 判断按钮是否配置了可见的主文案或副文案。
+ * @param config 按钮配置对象
+ */
 function hasLabel(config: Record<string, unknown>): boolean {
   return (
     readText(config.text, BUTTON_TEXT_DEFAULT).trim() !== '' ||
@@ -176,6 +194,10 @@ function hasLabel(config: Record<string, unknown>): boolean {
   )
 }
 
+/**
+ * 生成按钮的状态与外观修饰类名列表。
+ * @param config 按钮配置对象
+ */
 function classesOf(config: Record<string, unknown>): string[] {
   const classes = [
     `dt-button--${readEnum(config.variant, BUTTON_VARIANT_VALUES, 'solid')}`,
@@ -194,9 +216,8 @@ function classesOf(config: Record<string, unknown>): string[] {
 }
 
 /**
- * 充满模块时不需要对齐——按钮就是那个矩形本身（宽高由 `--fill` 类给）。
- * ⚠ 横轴写 `flex-start` 而不是 `stretch`：flex 容器的 `justify-content` 没有
- * stretch 这一档，写了整条声明会被浏览器丢掉，读源码的人却以为它生效了。
+ * 计算按钮外层容器的排布对齐样式。
+ * @param config 按钮配置对象
  */
 function hostStyle(config: Record<string, unknown>): CSSProperties {
   if (readEnum(config.sizing, BUTTON_SIZING_VALUES, 'fill') === 'fill') {
@@ -211,12 +232,10 @@ function hostStyle(config: Record<string, unknown>): CSSProperties {
 }
 
 /**
- * 读屏用的名字：只有一个字都不显示时才给。
- * ⚠ 有可见文字时必须给 undefined——`aria-label` 会**盖掉**可见文案，
- * 两者不一致时读屏读到的与屏幕上写的就是两回事。
- * @param text 按钮上的可见文案
- * @param subText 按钮上的可见副文案
- * @param hint 悬停提示，图标按钮拿它当名字
+ * 在缺少可见文案时生成按钮无障碍标签。
+ * @param text 按钮主文案
+ * @param subText 按钮副文案
+ * @param hint 悬停提示文案
  */
 function ariaLabelOf(
   text: string,
@@ -228,8 +247,8 @@ function ariaLabelOf(
 }
 
 /**
- * 读一份按钮形态。
- * @param config 该节点落库的配置（已铺清单缺省）
+ * 根据按钮配置生成完整的按钮渲染规格。
+ * @param config 按钮配置对象
  */
 export function readButtonSpec(config: Record<string, unknown>): ButtonSpec {
   const text = readText(config.text, BUTTON_TEXT_DEFAULT)

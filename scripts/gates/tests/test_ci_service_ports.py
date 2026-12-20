@@ -6,6 +6,7 @@ from typing import TypedDict
 import pytest
 import yaml
 
+# 主干 CI 工作流路径
 WORKFLOW = Path(__file__).resolve().parents[3] / ".github/workflows/ci.yml"
 
 
@@ -38,6 +39,10 @@ class Workflow(TypedDict):
 def test_main_ci_lets_docker_assign_host_ports(
     job: str, service: str, container_port: int
 ) -> None:
+    """验证主干 CI 服务容器默认不绑定固定宿主端口。
+
+    Args: job, service, container_port。
+    """
     workflow: Workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     ports = workflow["jobs"][job]["services"][service]["ports"]
     default = ports[0].rsplit("||", maxsplit=1)[-1]

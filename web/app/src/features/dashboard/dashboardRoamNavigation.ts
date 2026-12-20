@@ -2,6 +2,7 @@
 import { DASHBOARD_ROAM_KEY, type DashboardRoamPort } from '@dt/twin-config'
 import { provide, watch } from 'vue'
 
+/** 跨屏漫游导航控制器所需的宿主选项。 */
 interface RoamNavigationOptions {
   routeHandle: () => string
   loadedHandle: () => string
@@ -9,6 +10,7 @@ interface RoamNavigationOptions {
   replace: (target: string) => Promise<unknown>
 }
 
+/** 待交接的跨屏漫游导航意图。 */
 interface RoamHandoff {
   target: string
   resume: boolean | undefined
@@ -21,8 +23,13 @@ export class DashboardRoamNavigation {
   private handoff: RoamHandoff | null = null
   private completing = false
 
+  /**
+   * 创建漫游导航控制器实例。
+   * @param options 宿主路由与当前文档状态访问器
+   */
   constructor(private readonly options: RoamNavigationOptions) {}
 
+  /** 判断当前路由是否对应已加载的大屏文档。 */
   private ownsCurrentDocument(): boolean {
     const address = this.options.routeHandle()
     return address !== '' && address === this.options.loadedHandle()
@@ -54,6 +61,10 @@ export class DashboardRoamNavigation {
     },
   }
 
+  /**
+   * 执行挂起的跨屏漫游跳转并在失败或目标未切换时清理交接态。
+   * @param intent 待执行的漫游交接意图
+   */
   private async finishNavigation(intent: RoamHandoff): Promise<void> {
     try {
       await (intent.automatic
@@ -67,6 +78,10 @@ export class DashboardRoamNavigation {
       this.handoff = null
   }
 
+  /**
+   * 发起向目标大屏的跨屏漫游导航。
+   * @param target 目标大屏句柄
+   */
   navigate(target: string): void {
     const address = this.options.routeHandle()
     if (target === '' || target === address || !this.ownsCurrentDocument())
@@ -80,17 +95,22 @@ export class DashboardRoamNavigation {
     void this.finishNavigation(this.handoff)
   }
 
+  /** 在路由变化后清理旧页面播放器状态与失效交接态。 */
   routeChanged(): void {
     this.players.clear()
     if (this.handoff?.target !== this.options.routeHandle()) this.handoff = null
   }
 
+  /** 清除当前的跨屏漫游交接状态。 */
   clearHandoff(): void {
     this.handoff = null
   }
 }
 
-/** 注入漫游续播接口，使用当前路由实例隔离挂载周期。 */
+/**
+ * 注入跨屏漫游续播接口并返回导航触发函数。
+ * @param options 宿主路由、当前文档状态与加载错误访问器
+ */
 export function useDashboardRoamNavigation(
   options: RoamNavigationOptions & { loadError: () => string | null },
 ): (target: string) => void {

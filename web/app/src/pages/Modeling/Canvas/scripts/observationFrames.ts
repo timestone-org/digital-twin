@@ -1,4 +1,4 @@
-/** @fileoverview 表帧的缺失率、打分散点与带 UTC 索引的时间序列。 */
+/** @fileoverview 构建表帧的缺失率、打分散点与时间序列图表数据。 */
 import { pairData } from './observationMetrics'
 import type {
   FigureData,
@@ -15,6 +15,10 @@ import {
   positions,
 } from './observationModel'
 
+/**
+ * 生成表帧各字段缺失率柱状图与明细数据。
+ * @param frame 表帧数据
+ */
 export function missingRates(frame: Frame): FigureData {
   if (!frame.rows) return blank('输出共 0 行，缺失率无定义')
   const bars = frame.columns
@@ -39,6 +43,10 @@ export function missingRates(frame: Frame): FigureData {
     rows: bars.map((b) => [b.label, percent(b.ratio), frame.rows]),
   }
 }
+/**
+ * 生成真实值与预测值配对散点图数据。
+ * @param frame 表帧数据
+ */
 export function scoredPairs(frame: Frame): FigureData {
   const indices = positions(frame, ['y_true', 'y_pred'])
   if (indices === null || frame.head === null) return clipped()
@@ -46,15 +54,28 @@ export function scoredPairs(frame: Frame): FigureData {
   return pairData(frame.head, indices, headScope(frame), unit)
 }
 
+/**
+ * 校验并返回有效的时间戳数值。
+ * @param x 原始时间索引值
+ */
 function timeOf(x: unknown): number | null {
   if (typeof x !== 'number' || !Number.isFinite(new Date(x).getTime()))
     return null
   return x
 }
+/**
+ * 判断所选列的单位是否兼容同图展示。
+ * @param columns 待校验列列表
+ */
 function compatibleUnits(columns: FrameColumn[]): boolean {
   const [first, second] = columns
   return !second || Boolean(first?.unit && first.unit === second.unit)
 }
+/**
+ * 校验并解析时间序列图表所需的数值列。
+ * @param frame 表帧数据
+ * @param keys 目标列键名列表
+ */
 function seriesColumns(
   frame: Frame,
   keys: readonly string[],
@@ -73,6 +94,13 @@ function seriesColumns(
   return result
 }
 
+/**
+ * 组装时间序列图表与表格展示数据。
+ * @param frame 表帧数据
+ * @param columns 展示列定义
+ * @param rows 时间序列数据行
+ * @param reordered 是否发生时间重排
+ */
 function seriesData(
   frame: Frame,
   columns: FrameColumn[],
@@ -104,6 +132,11 @@ function seriesData(
   }
 }
 
+/**
+ * 根据指定数值列从表帧提取时间序列图表数据。
+ * @param frame 表帧数据
+ * @param keys 目标数值列键名列表
+ */
 export function timeSeries(frame: Frame, keys: readonly string[]): FigureData {
   const columns = seriesColumns(frame, keys)
   if (typeof columns === 'string') return blank(columns)

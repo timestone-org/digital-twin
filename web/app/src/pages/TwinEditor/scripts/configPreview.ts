@@ -10,6 +10,12 @@ import {
 } from '@dt/twin-config'
 import type { TwinSelection } from './types'
 
+/**
+ * 生成供预览使用的孪生配置副本，支持隔离单个部件并关闭无关场景动效。
+ * @param config 当前孪生配置
+ * @param partId 隔离预览的部件标识，未隔离时为 null
+ * @param isolated 是否开启隔离预览
+ */
 function previewConfig(
   config: TwinConfig,
   partId: string | null,
@@ -43,7 +49,6 @@ function previewConfig(
             lightColumn: { ...effects.lightColumn, enabled: false },
           }
         : effects,
-      // ⚠ 单部件隔离预览时自动暂停整机模型特效，避免整机特效遮挡当前被隔离的部件
       effect: isolated
         ? { ...config.model.effect, enabled: false }
         : config.model.effect,
@@ -57,9 +62,19 @@ function previewConfig(
     roamTour: { ...config.roamTour, enabled: false, autoplay: false },
   }
 }
+/**
+ * 生成预览标题文本。
+ * @param kind 预览对象类别名称
+ * @param name 预览对象名称
+ */
 function titleOf(kind: string, name: string): string {
   return `${kind}预览 · ${name}`
 }
+/**
+ * 计算预览所使用的焦点视角。
+ * @param config 当前孪生配置
+ * @param camera 当前选中的视点配置
+ */
 function previewView(
   config: TwinConfig,
   camera: TwinCamera | undefined,
@@ -69,6 +84,11 @@ function previewView(
     ? null
     : { position: target.position, target: target.target, fov: target.fov }
 }
+/**
+ * 生成场景类选中项对应的预览标题。
+ * @param selection 当前选中项
+ * @param camera 当前选中的视点配置
+ */
 function sceneTitle(
   selection: TwinSelection,
   camera: TwinCamera | undefined,
@@ -76,6 +96,12 @@ function sceneTitle(
   if (camera !== undefined) return titleOf('视点', camera.name || camera.id)
   return selection.kind === 'roam' ? '漫游配置预览' : '场景配置预览'
 }
+/**
+ * 根据当前选中项和动画状态派生预览上下文。
+ * @param config 当前孪生配置
+ * @param selection 当前选中项
+ * @param animation 当前预览的模型动画条目
+ */
 export function configPreviewOf(
   config: TwinConfig,
   selection: TwinSelection,
@@ -117,6 +143,12 @@ export function configPreviewOf(
     title: sceneTitle(selection, camera),
   }
 }
+/**
+ * 生成用于单独测试指定动画剪辑的临时配置。
+ * @param config 当前孪生配置
+ * @param clip 动画剪辑名称
+ * @param mode 预览测试模式
+ */
 export function animationTestConfig(
   config: TwinConfig,
   clip: string | null,

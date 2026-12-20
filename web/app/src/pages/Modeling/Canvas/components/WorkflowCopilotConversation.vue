@@ -31,15 +31,17 @@ const emit = defineEmits<{
   reset: []
 }>()
 
-const MAX_PROMPT_LENGTH = 2000
-const BOTTOM_DISTANCE = 48
-const COPY_RESET_MS = 1800
+const MAX_PROMPT_LENGTH = 2000 // 单次提问最大字符数
+const BOTTOM_DISTANCE = 48 // 判定贴近底部跟随滚动的像素阈值
+const COPY_RESET_MS = 1800 // 复制成功提示的重置时长（毫秒）
+// 工作流助手各阶段的展示文案
 const PHASE_LABELS: Record<WorkflowCopilotPhase, string> = {
   submitting: '正在等待工作流助手…',
   reading_context: '正在读取工作流上下文…',
   waiting_for_model: '正在等待模型答复…',
   validating: '正在检查模型建议…',
 }
+// 对话空态下的默认起步问题
 const STARTERS = [
   {
     label: '从分析目标搭建',
@@ -50,6 +52,7 @@ const STARTERS = [
     text: '请检查当前工作流，指出算子参数、连线或评估顺序中需要补齐的地方。',
   },
 ]
+// 存在运行反馈时追加的起步问题
 const FEEDBACK_STARTER = {
   label: '结合运行反馈优化',
   text: '请结合所选运行的算子反馈找出最值得改的一步，说明依据和下一次运行的比较指标。',
@@ -96,16 +99,21 @@ function syncScroll(): void {
     area.scrollHeight - area.scrollTop - area.clientHeight <= BOTTOM_DISTANCE
 }
 
+/** 聚焦提问输入框。 */
 function focusComposer(): void {
   composer.value?.querySelector('textarea')?.focus()
 }
 
-/** 将起步问题填到输入框，留给用户改写。 */
+/**
+ * 将起步问题填入输入框供用户编辑。
+ * @param text 起步问题文本
+ */
 function prepare(text: string): void {
   draft.value = text
   void nextTick(focusComposer)
 }
 
+/** 清空草稿并重置对话状态。 */
 function reset(): void {
   draft.value = ''
   isFollowing.value = true
@@ -122,7 +130,10 @@ function submit(): void {
   void nextTick(focusComposer)
 }
 
-/** 组合输入期间保留输入法对 Enter 的处理。 */
+/**
+ * 处理发送快捷键，组合输入期间不抢占回车。
+ * @param event 键盘事件
+ */
 function submitShortcut(event: KeyboardEvent): void {
   if (event.isComposing || event.keyCode === 229) return
   if (event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey)) return
@@ -130,6 +141,11 @@ function submitShortcut(event: KeyboardEvent): void {
   submit()
 }
 
+/**
+ * 复制指定消息文本并短暂更新复制状态。
+ * @param id 消息标识
+ * @param text 消息文本
+ */
 async function copyMessage(id: string, text: string): Promise<void> {
   try {
     await navigator.clipboard?.writeText(text)
@@ -139,9 +155,8 @@ async function copyMessage(id: string, text: string): Promise<void> {
       copiedId.value = null
       copyTimer = null
     }, COPY_RESET_MS)
-  } catch {
-    // 宿主禁剪贴板时静默跳过
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
 onUnmounted(() => {

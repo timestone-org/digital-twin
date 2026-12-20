@@ -21,7 +21,9 @@ import {
   validateS7Options,
 } from '@/pages/Collect/scripts/s7Options'
 
+/** S7 规范寻址校验与西门子经典记法解析契约。 */
 describe('checkS7Address 与经典记法解析', () => {
+  /** 验证全部存储区与数据类型校验结果及经典对照记法。 */
   it('校验 DB/I/Q/M/V 与全部支持的数据类型并给出对照记法', () => {
     const f = checkS7Address('DB10:8:float32')
     expect(f.error).toBeNull()
@@ -48,6 +50,7 @@ describe('checkS7Address 与经典记法解析', () => {
     expect(c.parsed?.byteSize).toBe(16)
   })
 
+  /** 验证非法寻址串均被拦截并返回错误说明。 */
   it.each([
     'DB10:0',
     'DB0:0:int16',
@@ -62,6 +65,7 @@ describe('checkS7Address 与经典记法解析', () => {
     expect(checkS7Address(bad).error).not.toBeNull()
   })
 
+  /** 验证西门子经典记法可解析为结构化地址并支持格式化输出。 */
   it('将西门子经典记法解析回结构化字段', () => {
     const bit = parseClassicS7Notation('DB10.DBX0.3')
     expect(bit).toMatchObject({
@@ -105,7 +109,9 @@ describe('checkS7Address 与经典记法解析', () => {
   })
 })
 
+/** S7 机型预设参数、连接摘要与端点校验契约。 */
 describe('S7 连接参数与端点校验', () => {
+  /** 验证常用机型默认连接预设与参数摘要格式。 */
   it('为常用西门子机型提供正确默认预设并生成摘要', () => {
     const smart = defaultS7Options('s7_200_smart')
     expect(smart.connection_mode).toBe('tsap')
@@ -117,6 +123,7 @@ describe('S7 连接参数与端点校验', () => {
     expect(validateS7Options(smart)).toBeNull()
   })
 
+  /** 验证端点格式约束及非法连接参数拦截规则。 */
   it('校验 Endpoint 必须为 s7://IP:端口 且拦截非法参数', () => {
     expect(validateS7Endpoint('s7://192.168.10.20:102')).toBeNull()
     expect(validateS7Endpoint('s7://[::1]:1102')).toBeNull()
@@ -129,7 +136,9 @@ describe('S7 连接参数与端点校验', () => {
   })
 })
 
+/** DB 源码解析、连续阵列生成、CSV 预检与轮询周期校验契约。 */
 describe('DB 块源码解析、批量阵列生成与 CSV 预检', () => {
+  /** 验证按非优化 DB 对齐规则解析 SCL 源码变量定义。 */
   it('按非优化 DB 对齐规则解析 TIA Portal SCL 源码', () => {
     const scl = `DATA_BLOCK "DB10"
 STRUCT
@@ -153,6 +162,7 @@ END_STRUCT;`
     expect(parsed.rows[4]?.classic).toBe('DB10.DBB8 (22B)')
   })
 
+  /** 验证制表符变量表解析与连续偏移阵列点位生成。 */
   it('支持带显式偏移列的 Excel 制表符变量表与连续阵列生成', () => {
     const tsv = 'Temp\tReal\t12\t出口温度\nFlag\tBool\t16.3\t运行位'
     const parsed = parseS7DbSource(5, tsv)
@@ -184,6 +194,7 @@ END_STRUCT;`
     ])
   })
 
+  /** 验证 S7 CSV 模板通过预检且拦截类型或地址错误。 */
   it('S7 CSV 导入模板可被预检通过且拦截类型不匹配', () => {
     const { rows } = parsePointCsv(templateCsv('s7'))
     expect(rows).toHaveLength(2)
@@ -224,6 +235,7 @@ END_STRUCT;`
     ).toContain('DB 块编号')
   })
 
+  /** 验证轮询协议周期低于下限时被表单校验拦截。 */
   it.each([
     ['s7', 's7://192.168.10.20:102', '西门子 S7'],
     ['modbus_tcp', 'modbus.tcp://192.168.10.20:502', 'Modbus TCP'],

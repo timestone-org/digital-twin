@@ -22,18 +22,21 @@ from unit.anomaly_fakes import normal_frame, training_pair
 
 
 def trained():
+    """构建并返回已训练的距离异常检测算子。"""
     operator, _ = registry.build("anomaly_distance", {})
     operator.run(training_pair())
     return operator
 
 
 def probe(*rows: tuple[float | None, ...]) -> Frame:
+    """按标准特征列构造待评分样本帧。Args: rows。"""
     return Frame(columns=normal_frame().columns, rows=rows)
 
 
 def test_joint_distance_flags_combination_anomaly_within_marginal_ranges() -> (
     None
 ):
+    """验证联合距离可识别单维范围正常但组合异常的样本。"""
     operator = trained()
     normal, current, temperature, combination = operator.predict_rows(
         probe((33.65, 40, 71), (70, 40, 71), (33.65, 40, 150), (37, 33, 68))
@@ -46,6 +49,7 @@ def test_joint_distance_flags_combination_anomaly_within_marginal_ranges() -> (
 
 
 def test_json_parameters_round_trip_and_batch_order_is_stable() -> None:
+    """验证拟合参数 JSON 往返一致且批量评分顺序稳定。"""
     operator = trained()
     payload = operator.dump_fitted()
     assert payload is not None
@@ -60,6 +64,7 @@ def test_json_parameters_round_trip_and_batch_order_is_stable() -> None:
 
 
 def test_test_data_never_changes_fitted_parameters_or_calibration() -> None:
+    """验证测试集变化不影响拟合参数与校准结果。"""
     pair = training_pair()
     first, _ = registry.build("anomaly_distance", {})
     first.run(pair)
@@ -76,6 +81,7 @@ def test_test_data_never_changes_fitted_parameters_or_calibration() -> None:
 
 
 def test_untrained_detector_cannot_predict_or_claim_a_report() -> None:
+    """验证未训练检测器不产出报告且拒绝预测。"""
     operator, _ = registry.build("anomaly_distance", {})
     assert operator.report() == ()
     assert operator.dump_fitted() == {}
@@ -87,11 +93,13 @@ def test_untrained_detector_cannot_predict_or_claim_a_report() -> None:
 def test_bad_sensor_values_are_never_a_normal_score(
     value: float | None,
 ) -> None:
+    """验证异常传感器数值不会被评为正常分数。Args: value。"""
     with pytest.raises(OperatorError):
         trained().predict_rows(probe((value, 40, 71)))
 
 
 def test_constant_features_still_detect_a_change() -> None:
+    """验证常量特征在数值发生偏离时仍可被检出。"""
     source = normal_frame(100)
     flat = replace(
         source,
@@ -116,6 +124,7 @@ def test_constant_features_still_detect_a_change() -> None:
 def test_invalid_detector_parameters_are_rejected(
     config: dict[str, object],
 ) -> None:
+    """验证非法检测器超参数会被校验拒绝。Args: config。"""
     with pytest.raises(ValidationError):
         registry.build("anomaly_distance", config)
 
@@ -125,6 +134,7 @@ def test_invalid_detector_parameters_are_rejected(
     ["few", "overlap", "empty", "missing_time", "unsorted", "role", "columns"],
 )
 def test_invalid_training_layout_is_rejected(kind: str) -> None:
+    """验证非法训练数据布局会被拒绝。Args: kind。"""
     pair = training_pair()
     train = pair["train"]
     if kind == "few":
@@ -166,6 +176,7 @@ def test_invalid_training_layout_is_rejected(kind: str) -> None:
     ],
 )
 def test_corrupted_parameters_fail_closed(kind: str) -> None:
+    """验证损坏的拟合参数在加载时显式失败。Args: kind。"""
     data: dict[str, Any] = dict(trained().dump_fitted() or {})
     if kind == "missing":
         data["center"] = {}
@@ -186,6 +197,7 @@ def test_corrupted_parameters_fail_closed(kind: str) -> None:
 
 
 def test_exact_threshold_is_not_an_anomaly() -> None:
+    """验证恰处于阈值边界的样本不判为异常并拒绝无效输入。"""
     profile = DistanceProfile(
         feature_keys=("x",),
         center={"x": 0},
@@ -202,6 +214,7 @@ def test_exact_threshold_is_not_an_anomaly() -> None:
 
 
 def test_split_has_no_target_and_preserves_chronological_holdout() -> None:
+    """验证样本切分无目标列并保持时间顺序留出。"""
     operator, _ = registry.build("split_samples", {})
     result = operator.run({"frame": normal_frame(100)})
     assert result["train"].row_count == 80
@@ -211,11 +224,13 @@ def test_split_has_no_target_and_preserves_chronological_holdout() -> None:
 
 
 def test_split_refuses_an_insufficient_holdout() -> None:
+    """验证留出样本不足时拒绝切分。"""
     with pytest.raises(OperatorError, match="不足"):
         registry.build("split_samples", {})[0].run({"frame": normal_frame(90)})
 
 
 def test_feature_count_is_bounded() -> None:
+    """验证特征列数超出上限时拒绝训练。"""
     pair = training_pair()
     for port, frame in pair.items():
         pair[port] = replace(
@@ -233,6 +248,7 @@ def test_feature_count_is_bounded() -> None:
 
 
 def test_anomaly_report_items_have_readable_names() -> None:
+    """验证异常报告条目具备可读分类名称。"""
     step = trained().report()[0]
     assert [item.get("name") for item in step.payload["items"]] == [
         "未判异常",
@@ -241,6 +257,7 @@ def test_anomaly_report_items_have_readable_names() -> None:
 
 
 def test_anomaly_counts_use_a_renderable_categorical_chart() -> None:
+    """验证异常统计输出为主分类分布图。"""
     chart = trained().report()[1]
     assert chart.kind == "breakdown"
     assert chart.tier == 1

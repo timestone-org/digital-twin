@@ -35,7 +35,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** S7 数据源参数预设面板交互契约。 */
 describe('S7SourceFields 参数预设面板', () => {
+  /** 验证切换 PLC 型号时联动更新连接参数并支持编辑数值项。 */
   it('切换 PLC 型号时联动更新握手模式与默认参数，并允许编辑数值字段', async () => {
     const model = defaultS7Options('s7_1200')
     const wrapper = mount(S7SourceFields, {
@@ -72,7 +74,9 @@ describe('S7SourceFields 参数预设面板', () => {
   })
 })
 
+/** S7 寻址构造器组件联动与记法转换契约。 */
 describe('S7AddressBuilder 地址构造器', () => {
+  /** 验证经典记法转换为规范地址以及存储区与类型联动。 */
   it('支持经典记法转换以及存储区/类型/偏移联动', async () => {
     const wrapper = mount(S7AddressBuilder, {
       props: {
@@ -111,7 +115,9 @@ describe('S7AddressBuilder 地址构造器', () => {
   })
 })
 
+/** S7 批量建点入口权限控制与弹窗提交契约。 */
 describe('S7DbBatchButton 与 S7DbBatchDialog', () => {
+  /** 验证具备管理权限时渲染批量入口并派发打开事件。 */
   it('仅在具备 collect:manage 权限时渲染批量入口并透出 open 事件', async () => {
     const auth = useAuthStore()
     auth.user = {
@@ -135,6 +141,7 @@ describe('S7DbBatchButton 与 S7DbBatchDialog', () => {
     expect(wrapper.emitted('open')).toHaveLength(1)
   })
 
+  /** 验证 DB 源码解析与连续阵列生成预览及批次提交。 */
   it('解析 TIA DB 源码与连续偏移阵列并提交点位批次', async () => {
     vi.spyOn(collectApi, 'listPoints').mockResolvedValue({
       items: [],

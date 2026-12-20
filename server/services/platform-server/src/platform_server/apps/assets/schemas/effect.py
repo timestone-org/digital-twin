@@ -1,4 +1,4 @@
-"""模型特效包的入参校验、清单抽取与出参模型。"""
+"""定义模型特效包的请求校验、清单抽取与响应模型。"""
 
 import uuid
 from typing import Annotated, Any, Literal
@@ -13,12 +13,12 @@ from platform_server.apps.assets.schemas.common import (
     reject_non_finite_values,
 )
 
-EFFECT_SCHEMA_VERSION = 1
-MAX_EFFECT_BYTES = 2 * 1024 * 1024
-MAX_DESCRIPTION_LEN = 500
-MAX_KEY_LEN = 64
-MAX_LABEL_LEN = 64
-MAX_ITEMS_PER_SECTION = 64
+EFFECT_SCHEMA_VERSION = 1  # 默认特效包结构版本
+MAX_EFFECT_BYTES = 2 * 1024 * 1024  # 特效包最大字节数
+MAX_DESCRIPTION_LEN = 500  # 特效说明最大长度
+MAX_KEY_LEN = 64  # 标识字段最大长度
+MAX_LABEL_LEN = 64  # 显示标签最大长度
+MAX_ITEMS_PER_SECTION = 64  # 单个配置分区最大条目数
 
 EffectVarKind = Literal["number", "boolean", "enum"]
 EffectLayerKind = Literal["airflow", "thermal", "mechanics", "holoFloor"]
@@ -160,7 +160,7 @@ class ModelEffectCoordTransformIn(InputModel):
 
 
 class ModelEffectPluginInstanceIn(InputModel):
-    """schemaVersion=2 模型特效方案中的一个插件实例条目。"""
+    """表示模型特效方案中的一个插件实例条目。"""
 
     model_config = ConfigDict(
         extra="ignore",
@@ -189,7 +189,7 @@ class ModelEffectPluginInstanceIn(InputModel):
 
 
 class ModelEffectDefinitionIn(InputModel):
-    """上传的声明式模型特效包正文（支持 v1 存量声明包与 v2 插件组合方案）。"""
+    """表示声明式模型特效包的定义正文。"""
 
     model_config = ConfigDict(
         extra="allow",
@@ -235,6 +235,7 @@ class ModelEffectDefinitionIn(InputModel):
 
     @model_validator(mode="after")
     def _ensure_unique_keys(self) -> "ModelEffectDefinitionIn":
+        """校验定义内各分区标识唯一且不包含非有限数值。"""
         _check_unique([v.key for v in self.variables], "变量")
         _check_unique([t.key for t in self.themes], "主题")
         _check_unique([layer.key for layer in self.layers], "图层")
@@ -246,6 +247,10 @@ class ModelEffectDefinitionIn(InputModel):
 
 
 def _check_unique(keys: list[str], label: str) -> None:
+    """校验标识列表无重复项。
+
+    Args: keys, label。
+    """
     seen: set[str] = set()
     for item in keys:
         if item in seen:
@@ -365,6 +370,10 @@ class ModelEffectOut(OutputModel):
 def _extract_variables(
     definition: ModelEffectDefinitionIn,
 ) -> list[ModelEffectVariableOut]:
+    """从特效定义提取变量摘要列表。
+
+    Args: definition。
+    """
     return [
         ModelEffectVariableOut(
             key=v.key,
@@ -385,6 +394,10 @@ def _extract_variables(
 def _extract_scenarios(
     definition: ModelEffectDefinitionIn,
 ) -> list[ModelEffectScenarioOut]:
+    """从特效定义提取工况摘要列表。
+
+    Args: definition。
+    """
     return [
         ModelEffectScenarioOut(
             key=s.key,
@@ -400,7 +413,7 @@ def _extract_scenarios(
 def extract_manifest(
     definition: ModelEffectDefinitionIn,
 ) -> ModelEffectManifestOut:
-    """从校验过的特效包正文中抽出界面所需的精简清单。
+    """从特效定义提取精简清单摘要。
 
     Args: definition。
     """

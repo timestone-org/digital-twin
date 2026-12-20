@@ -1,8 +1,4 @@
-"""对外模型的共用基类与字段类型。
-
-时间一律 RFC3339 UTC 毫秒带 Z；入参一律 `extra="forbid"`——多带一个字段就拒绝，
-免得客户端以为某个拼错的字段生效了。
-"""
+"""模型供应商对外模型的共用基类与字段类型。"""
 
 from datetime import datetime
 from typing import Annotated
@@ -17,19 +13,18 @@ from pydantic import (
 
 from lib.utils.timeutils import format_rfc3339
 
-# ⚠ `WithJsonSchema` 不能省：PlainSerializer 会把 openapi 里的类型压成裸
-# `string`，前端由它生成的类型于是丢掉时间语义，而两侧都不会报错。
+# UTC RFC3339 时间字段类型
 Utc = Annotated[
     datetime,
     PlainSerializer(format_rfc3339, return_type=str),
     WithJsonSchema({"type": "string", "format": "date-time"}),
 ]
 
-# 供应商名可能是中文，故只限长度不限字符集
+# 供应商名称字段类型
 ProviderName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
 ]
-# 完整端点地址，协议按接入形态校验
+# 端点基础地址字段类型
 BaseUrl = Annotated[
     str,
     StringConstraints(
@@ -39,10 +34,11 @@ BaseUrl = Annotated[
         pattern=r"^(https?|wss?)://[^\s/]+",
     ),
 ]
-# 模型代号：供应商发版时会变，只限长度
+# 模型代号字段类型
 ModelName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)
 ]
+# 备注文本字段类型
 Notes = Annotated[str, StringConstraints(max_length=2_000)]
 
 

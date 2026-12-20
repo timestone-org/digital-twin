@@ -1,6 +1,4 @@
-/**
- * @fileoverview 素材库「特效」页签的状态管理：多维筛选、分页、URL 参数持久化与防竞态加载。
- */
+/** @fileoverview 特效插件目录的状态管理：筛选、分页、参数同步与加载。 */
 import {
   EFFECT_PLUGIN_CATEGORIES,
   EFFECT_PLUGIN_SOURCES,
@@ -24,9 +22,10 @@ import {
 import { listEffectPlugins, type EffectPluginQuery } from '@/api/effectPlugins'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 
-export const EFFECT_PLUGIN_DEFAULT_PAGE_SIZE = 12
-export const EFFECT_PLUGIN_PAGE_SIZE_OPTIONS: readonly number[] = [12, 24, 48]
+export const EFFECT_PLUGIN_DEFAULT_PAGE_SIZE = 12 // 特效插件目录默认每页条数
+export const EFFECT_PLUGIN_PAGE_SIZE_OPTIONS: readonly number[] = [12, 24, 48] // 特效插件目录可选每页条数
 
+// 特效插件目录同步至地址栏的查询参数键列表
 const EFFECT_QUERY_KEYS = [
   'effect_q',
   'effect_category',
@@ -36,6 +35,7 @@ const EFFECT_QUERY_KEYS = [
   'effect_size',
 ] as const
 
+/** 特效插件目录组合式函数对外暴露的状态与操作接口。 */
 export interface EffectPluginCatalogState {
   items: Ref<EffectPlugin[]>
   total: Ref<number>
@@ -58,6 +58,7 @@ export interface EffectPluginCatalogState {
   updateThumbnail: (pluginId: string, thumbnailUrl: string) => void
 }
 
+/** 特效插件目录内部响应式状态引用集合。 */
 interface CatalogRefs {
   items: Ref<EffectPlugin[]>
   total: Ref<number>
@@ -74,6 +75,7 @@ interface CatalogRefs {
   size: Ref<number>
 }
 
+/** 从路由参数解析出的目录筛选与分页条件。 */
 interface ParsedCatalogQuery {
   keyword: string
   category: EffectPluginCategory | ''
@@ -83,6 +85,7 @@ interface ParsedCatalogQuery {
   size: number
 }
 
+/** 读取路由参数值中的单个字符串。 @param value 路由查询参数值 */
 function queryScalar(
   value: LocationQueryValue | readonly LocationQueryValue[] | undefined,
 ): string {
@@ -91,12 +94,14 @@ function queryScalar(
   return ''
 }
 
+/** 将字符串解析为不小于 1 的正整数。 @param raw 原始文本 @param fallback 解析失败时的默认值 */
 function parsePositiveInt(raw: string, fallback: number): number {
   if (!/^\d+$/.test(raw)) return fallback
   const parsed = Number.parseInt(raw, 10)
   return parsed >= 1 ? parsed : fallback
 }
 
+/** 从路由查询对象解析目录筛选与分页条件。 @param query 路由查询参数 */
 function readCatalogQuery(
   query: LocationQuery | undefined,
 ): ParsedCatalogQuery {
@@ -120,6 +125,7 @@ function readCatalogQuery(
   }
 }
 
+/** 将目录筛选状态转换为地址栏参数映射。 @param refs 目录响应式引用集合 */
 function buildEffectQueryRecord(
   refs: CatalogRefs,
 ): Record<(typeof EFFECT_QUERY_KEYS)[number], string | undefined> {
@@ -138,6 +144,7 @@ function buildEffectQueryRecord(
   }
 }
 
+/** 构造特效插件列表查询参数。 @param refs 目录响应式引用集合 */
 function buildQuery(refs: CatalogRefs): EffectPluginQuery {
   return {
     q: refs.keyword.value || undefined,
@@ -150,6 +157,7 @@ function buildQuery(refs: CatalogRefs): EffectPluginQuery {
   }
 }
 
+/** 将目录筛选条件同步到路由地址栏。 @param route 当前路由 @param router 路由控制器 @param refs 目录响应式引用集合 */
 function syncCatalogQueryToUrl(
   route: RouteLocationNormalizedLoaded | null,
   router: Router | null,
@@ -173,6 +181,7 @@ function syncCatalogQueryToUrl(
   void router.replace({ query: merged })
 }
 
+/** 将解析后的查询条件应用到目录状态并判断是否变化。 @param refs 目录响应式引用集合 @param parsed 解析后的查询条件 */
 function applyParsedQuery(
   refs: CatalogRefs,
   parsed: ParsedCatalogQuery,
@@ -217,6 +226,7 @@ export function useEffectPluginCatalog(): EffectPluginCatalogState {
     size: ref(initial.size),
   }
 
+  /** 按当前条件重新加载特效插件列表。 */
   const reload = async (): Promise<void> => {
     syncCatalogQueryToUrl(route, router, refs)
     refs.loading.value = true
@@ -238,11 +248,13 @@ export function useEffectPluginCatalog(): EffectPluginCatalogState {
     })
   }
 
+  /** 重置到第一页并重新加载列表。 */
   const resetPageAndReload = (): Promise<void> => {
     refs.page.value = 1
     return reload()
   }
 
+  /** 切换当前页码并重新加载。 @param nextPage 目标页码 */
   const setPage = (nextPage: number): void => {
     const safePage =
       Number.isFinite(nextPage) && nextPage >= 1 ? Math.trunc(nextPage) : 1
@@ -251,6 +263,7 @@ export function useEffectPluginCatalog(): EffectPluginCatalogState {
     void reload()
   }
 
+  /** 调整每页条数并回到第一页重新加载。 @param nextSize 目标每页条数 */
   const setSize = (nextSize: number): void => {
     if (!EFFECT_PLUGIN_PAGE_SIZE_OPTIONS.includes(nextSize)) return
     if (nextSize === refs.size.value && refs.page.value === 1) return
@@ -259,6 +272,7 @@ export function useEffectPluginCatalog(): EffectPluginCatalogState {
     void reload()
   }
 
+  /** 清空全部筛选条件并回到第一页重新加载。 */
   const clearFilters = (): void => {
     refs.keyword.value = ''
     refs.category.value = ''
@@ -269,6 +283,7 @@ export function useEffectPluginCatalog(): EffectPluginCatalogState {
     void reload()
   }
 
+  /** 更新指定插件在当前列表中的封面地址。 @param pluginId 插件 ID @param thumbnailUrl 新封面地址 */
   const updateThumbnail = (pluginId: string, thumbnailUrl: string): void => {
     refs.items.value = refs.items.value.map((item) =>
       item.id === pluginId ? { ...item, thumbnailUrl } : item,

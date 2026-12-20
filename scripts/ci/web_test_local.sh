@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# 本地全量前端测试：与主干 web-test + web-coverage 保持同一覆盖率、棘轮与零跳过闸门。
+# 执行前端全量测试，并校验零跳过、覆盖率与增量覆盖率闸门。
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/../.." && pwd)
-report_dir=$(mktemp -d)
+root=$(cd "$(dirname "$0")/../.." && pwd) # 仓库根目录。
+report_dir=$(mktemp -d) # 测试报告临时目录。
+# 清理测试报告临时目录。
 cleanup() {
   rm -rf "$report_dir"
 }

@@ -1,9 +1,6 @@
 /**
- * @fileoverview 信息牌层守这几样：落点解析、取值键带牌 id、没有值时退回静态文案、
- * 变体落成 class、随模型体量缩放、三种朝向、DOM 清得干净。
- *
- * ⚠ 取值键不带牌 id 时，两张牌上同名的字段会互相覆盖——两个读数都在，
- * 只是其中一个显示的是另一张牌的值，界面上完全看不出来。
+ * @fileoverview 验证信息牌层的构建与清理、锚点落点、取值键隔离、变体与 CSS 变量、
+ * 模型体量缩放以及朝向控制契约。
  */
 import { TWIN_PANEL_VARIANTS } from '@dt/twin-config'
 import type { TwinAnchor, TwinPanel, TwinPanelField } from '@dt/twin-config'
@@ -13,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { PanelSurface } from '../src/panelSurface'
 import { PanelLayer } from '../src/panelLayer'
 
+// 默认可见性配置
 const VISIBLE = {
   visible: true,
   hideBelow: null,
@@ -20,6 +18,7 @@ const VISIBLE = {
   fade: null,
 } as const
 
+// 默认卡片样式配置
 const STYLE = {
   variant: 'card',
   orient: 'center',
@@ -38,6 +37,11 @@ const STYLE = {
   pulse: false,
 } as const
 
+/**
+ * 构造测试用信息牌字段配置。
+ * @param key 字段键名
+ * @param overrides 需要覆盖的字段配置项
+ */
 function field(key: string, overrides: Partial<TwinPanelField> = {}) {
   return {
     key,
@@ -54,6 +58,10 @@ function field(key: string, overrides: Partial<TwinPanelField> = {}) {
   } satisfies TwinPanelField
 }
 
+/**
+ * 构造测试用信息牌配置。
+ * @param overrides 需要覆盖的信息牌配置项
+ */
 function panel(overrides: Partial<TwinPanel> = {}): TwinPanel {
   return {
     id: 'p1',
@@ -72,6 +80,11 @@ function panel(overrides: Partial<TwinPanel> = {}): TwinPanel {
   }
 }
 
+/**
+ * 构造测试用锚点配置。
+ * @param id 锚点标识
+ * @param position 锚点世界坐标
+ */
 function anchor(id: string, position: [number, number, number]): TwinAnchor {
   return {
     id,
@@ -84,7 +97,10 @@ function anchor(id: string, position: [number, number, number]): TwinAnchor {
   }
 }
 
-/** CSS3D 挂的是 0×0 的挂点，卡片在它里面；逐牌的 CSS 变量写在挂点上。 */
+/**
+ * 获取信息牌层中的所有卡片挂点元素。
+ * @param layer 待检查的信息牌层
+ */
 function mounts(layer: PanelLayer): HTMLElement[] {
   return layer.group.children
     .filter(
@@ -94,6 +110,10 @@ function mounts(layer: PanelLayer): HTMLElement[] {
     .map((child) => child.element)
 }
 
+/**
+ * 获取信息牌层中的所有卡片主元素。
+ * @param layer 待检查的信息牌层
+ */
 function cards(layer: PanelLayer): HTMLElement[] {
   return mounts(layer).flatMap((mount) => {
     const card = mount.querySelector('.twin-panel')
@@ -101,6 +121,10 @@ function cards(layer: PanelLayer): HTMLElement[] {
   })
 }
 
+/**
+ * 提取信息牌层中各字段显示的读数文本。
+ * @param layer 待检查的信息牌层
+ */
 function valuesOf(layer: PanelLayer): string[] {
   return cards(layer).flatMap((card) =>
     [...card.querySelectorAll('.twin-panel__value, .twin-panel__num')].map(
@@ -109,6 +133,7 @@ function valuesOf(layer: PanelLayer): string[] {
   )
 }
 
+/** 验证优先显示牌面的定位、引线构建及重建时的资源释放行为。 */
 it('优先显示的牌面仍定位在设备旁，引线随牌移除并释放资源', () => {
   const layer = new PanelLayer(null)
   const cfg = panel({
@@ -140,7 +165,9 @@ it('优先显示的牌面仍定位在设备旁，引线随牌移除并释放资�
   layer.dispose()
 })
 
+/** 验证信息牌层的创建、隐藏过滤、重建替换与 DOM 清理。 */
 describe('建与清', () => {
+  /** 验证单张可见信息牌生成一张卡片。 */
   it('一张牌建一张卡片', () => {
     const layer = new PanelLayer()
     layer.build([panel()], [])
@@ -148,6 +175,7 @@ describe('建与清', () => {
     expect(cards(layer)).toHaveLength(1)
   })
 
+  /** 验证不可见信息牌不会生成卡片。 */
   it('看不见的牌不建卡片', () => {
     const layer = new PanelLayer()
     layer.build([panel({ visibility: { ...VISIBLE, visible: false } })], [])
@@ -155,6 +183,7 @@ describe('建与清', () => {
     expect(cards(layer)).toHaveLength(0)
   })
 
+  /** 验证重建会清空既有卡片而非叠加。 */
   it('重建先清旧的，不叠加', () => {
     const layer = new PanelLayer()
     layer.build([panel({ id: 'p1' }), panel({ id: 'p2' })], [])
@@ -163,7 +192,7 @@ describe('建与清', () => {
     expect(cards(layer)).toHaveLength(1)
   })
 
-  // ⚠ 从场景图上摘下 CSS2D 对象带不走它的 DOM，漏了卡片会留在页面上飘着
+  /** 验证释放信息牌层时从文档中移除已挂载的 DOM。 */
   it('清掉时把 DOM 从页面上摘掉', () => {
     const host = document.createElement('div')
     document.body.append(host)
@@ -180,7 +209,9 @@ describe('建与清', () => {
   })
 })
 
+/** 验证锚点坐标解析、自身坐标及锚点缺失回退规则。 */
 describe('落点', () => {
+  /** 验证存在锚点时以锚点位置叠加偏移作为落点。 */
   it('锚点优先，并叠上偏移', () => {
     const layer = new PanelLayer()
     layer.build(
@@ -191,6 +222,7 @@ describe('落点', () => {
     expect(layer.group.children[0]?.position.toArray()).toEqual([1, 3, 3])
   })
 
+  /** 验证未绑定锚点时使用信息牌自身坐标。 */
   it('没给锚点时用自己的坐标', () => {
     const layer = new PanelLayer()
     layer.build([panel({ position: [4, 5, 6] })], [])
@@ -198,8 +230,7 @@ describe('落点', () => {
     expect(layer.group.children[0]?.position.toArray()).toEqual([4, 5, 6])
   })
 
-  // ⚠ 退回而不是不画：一张配好字段的牌因为锚点被删就整个消失，
-  //   用户只会觉得「我的牌哪去了」
+  /** 验证引用锚点不存在时回退至信息牌自身坐标。 */
   it('锚点找不到时退回自己的坐标，牌不消失', () => {
     const layer = new PanelLayer()
     layer.build([panel({ anchorId: 'gone', position: [7, 0, 0] })], [])
@@ -209,7 +240,9 @@ describe('落点', () => {
   })
 })
 
+/** 验证实时读数键隔离、格式化与缺省回退规则。 */
 describe('取值', () => {
+  /** 验证不同信息牌的同名字段通过牌 ID 隔离取值。 */
   it('取值键带牌 id，同名字段不互相覆盖', () => {
     const layer = new PanelLayer()
     layer.build(
@@ -227,6 +260,7 @@ describe('取值', () => {
     expect(valuesOf(layer)).toEqual(['10', '20'])
   })
 
+  /** 验证读数按配置拼装前缀、小数位与单位。 */
   it('前缀、单位与小数位一起拼进去', () => {
     const layer = new PanelLayer()
     layer.build(
@@ -243,6 +277,7 @@ describe('取值', () => {
     expect(valuesOf(layer)).toEqual(['出口 25.5 ℃'])
   })
 
+  /** 验证缺乏实时值时回退显示静态文案。 */
   it('没有实时值时退回静态文案', () => {
     const layer = new PanelLayer()
     layer.build(
@@ -253,6 +288,7 @@ describe('取值', () => {
     expect(valuesOf(layer)).toEqual(['待接入'])
   })
 
+  /** 验证无实时值且无静态文案时显示占位符。 */
   it('两样都没有时说取不到，不留一块空白', () => {
     const layer = new PanelLayer()
     layer.build([panel({ name: '' })], [])
@@ -260,6 +296,7 @@ describe('取值', () => {
     expect(valuesOf(layer)).toEqual(['—'])
   })
 
+  /** 验证非有限数值回退显示静态文案。 */
   it('非有限数不上屏，退回静态文案', () => {
     const layer = new PanelLayer()
     layer.build(
@@ -272,8 +309,9 @@ describe('取值', () => {
   })
 })
 
+/** 验证用户可控文本的纯文本安全渲染。 */
 describe('文本安全', () => {
-  // ⚠ 牌名与字段标签都是用户可控文本，拼进 innerHTML 就是一个注入点
+  /** 验证名称等文本中的尖括号不会被解析为 HTML 标记。 */
   it('标签里的尖括号是文本，不是标记', () => {
     const layer = new PanelLayer()
     layer.build([panel({ name: '<img src=x onerror=alert(1)>' })], [])
@@ -284,8 +322,9 @@ describe('文本安全', () => {
   })
 })
 
+/** 验证卡片变体类名与挂点 CSS 变量映射。 */
 describe('变体', () => {
-  // ⚠ 五种变体之前全长一个样：观感被内联样式压死，样式表里的选择器一条都赢不了
+  /** 验证配置的变体名映射为卡片样式类。 */
   it('变体名落成 class，样式表才选得中', () => {
     const layer = new PanelLayer()
 
@@ -297,6 +336,7 @@ describe('变体', () => {
     layer.dispose()
   })
 
+  /** 验证全部变体均生成对应的独立样式类。 */
   it('八种变体各得各的 class', () => {
     for (const variant of TWIN_PANEL_VARIANTS) {
       const layer = new PanelLayer()
@@ -309,7 +349,7 @@ describe('变体', () => {
     }
   })
 
-  // ⚠ 内联优先级压过样式表：这几样只要被内联写死，变体就永远赢不了
+  /** 验证卡片不内联边框、背景、圆角与内边距样式。 */
   it('外观相关的属性一律不内联，只留 CSS 变量', () => {
     const layer = new PanelLayer()
 
@@ -323,8 +363,7 @@ describe('变体', () => {
     layer.dispose()
   })
 
-  // ⚠ 变量挂在挂点上、不挂在卡片上：引线与锚点小环是卡片的兄弟，
-  //   写到卡片上它们取不到主题色，会退回缺省的 accent
+  /** 验证逐牌配色、尺寸与字号通过挂点 CSS 变量传递。 */
   it('逐牌不同的取色、尺寸与字号走 CSS 变量挂在挂点上', () => {
     const layer = new PanelLayer()
 
@@ -351,6 +390,7 @@ describe('变体', () => {
     layer.dispose()
   })
 
+  /** 验证主题色 token 名称被包装为 CSS var() 引用。 */
   it('色规格是 token 时包成 var()', () => {
     const layer = new PanelLayer()
 
@@ -366,8 +406,9 @@ describe('变体', () => {
   })
 })
 
+/** 验证无实时读数时前缀与单位的拼装行为。 */
 describe('没有读数时的前缀与单位', () => {
-  // ⚠ 编辑器里五路实时值恒空：只显示占位符的话，用户配了前缀和单位完全看不到反馈
+  /** 验证缺失实时值时仍保留配置的前缀与单位。 */
   it('没有实时值时前缀与单位照样显示', () => {
     const layer = new PanelLayer()
 
@@ -380,6 +421,7 @@ describe('没有读数时的前缀与单位', () => {
     layer.dispose()
   })
 
+  /** 验证静态文案回退同样拼装前缀与单位。 */
   it('有静态文案时也拼上前缀与单位', () => {
     const layer = new PanelLayer()
 
@@ -398,6 +440,7 @@ describe('没有读数时的前缀与单位', () => {
     layer.dispose()
   })
 
+  /** 验证未配置前缀与单位时仅展示占位符。 */
   it('前缀与单位都没配时只有占位符，不留多余空格', () => {
     const layer = new PanelLayer()
 
@@ -408,13 +451,18 @@ describe('没有读数时的前缀与单位', () => {
   })
 })
 
+/** 验证信息牌随模型世界体量与缩放倍率的自适应行为。 */
 describe('随模型缩放', () => {
+  /**
+   * 读取信息牌层首个子对象的水平缩放比例。
+   * @param layer 待检查的信息牌层
+   */
   function scaleOf(layer: PanelLayer): number {
     const first = layer.group.children[0]
     return first?.scale.x ?? 0
   }
 
-  // ⚠ 牌在世界里有真实尺寸：模型换了体量却不跟着缩，小模型上牌能盖满全屏
+  /** 验证模型体量增大时信息牌缩放同步增大。 */
   it('模型体量大时牌跟着变大', () => {
     const layer = new PanelLayer()
     layer.build([panel()], [])
@@ -427,6 +475,7 @@ describe('随模型缩放', () => {
     layer.dispose()
   })
 
+  /** 验证极端体量输入会被限制在安全缩放区间内。 */
   it('畸形体量被兜底区间挡住，不产出爆炸或塌缩的缩放', () => {
     const layer = new PanelLayer()
     layer.build([panel()], [])
@@ -439,7 +488,7 @@ describe('随模型缩放', () => {
     layer.dispose()
   })
 
-  // ⚠ 早早封顶的话，模型越大牌的占比越小，大厂区上就成了一个看不清的小点
+  /** 验证大尺度模型下信息牌与模型的缩放比例保持稳定。 */
   it('大模型上不封顶：牌与模型的比例保持住', () => {
     const layer = new PanelLayer()
     layer.build([panel()], [])
@@ -448,11 +497,11 @@ describe('随模型缩放', () => {
     const atHundred = scaleOf(layer)
     layer.setWorldScale(1000)
 
-    // 体量翻十倍，缩放也该跟着翻十倍——封顶了的话这个比值会明显小于 10
     expect(scaleOf(layer) / atHundred).toBeCloseTo(10, 1)
     layer.dispose()
   })
 
+  /** 验证整体大小倍率叠乘在自动缩放比例之上。 */
   it('整体大小倍率乘在自动缩放之上', () => {
     const big = new PanelLayer()
     const normal = new PanelLayer()
@@ -467,6 +516,7 @@ describe('随模型缩放', () => {
     normal.dispose()
   })
 
+  /** 验证先前设定的缩放倍率对后续新建信息牌生效。 */
   it('倍率也落到后建的牌上', () => {
     const layer = new PanelLayer()
     layer.setWorldScale(100)
@@ -481,6 +531,7 @@ describe('随模型缩放', () => {
     one.dispose()
   })
 
+  /** 验证无效体量输入时仍输出正数缩放。 */
   it('体量取不到时按 1 算，不产出 0 或 NaN 缩放', () => {
     const layer = new PanelLayer()
     layer.build([panel()], [])
@@ -491,6 +542,7 @@ describe('随模型缩放', () => {
     layer.dispose()
   })
 
+  /** 验证先设置世界缩放再构建信息牌时尺寸正确。 */
   it('先设缩放再建牌，新建的牌也是对的大小', () => {
     const layer = new PanelLayer()
     layer.setWorldScale(400)
@@ -506,7 +558,14 @@ describe('随模型缩放', () => {
   })
 })
 
+/** 验证信息牌三种朝向模式的姿态行为。 */
 describe('三种朝向', () => {
+  /**
+   * 构造位于指定坐标并朝向原点的透视相机。
+   * @param x 相机 X 坐标
+   * @param y 相机 Y 坐标
+   * @param z 相机 Z 坐标
+   */
   function cameraAt(x: number, y: number, z: number): THREE.PerspectiveCamera {
     const camera = new THREE.PerspectiveCamera()
     camera.position.set(x, y, z)
@@ -515,10 +574,15 @@ describe('三种朝向', () => {
     return camera
   }
 
+  /**
+   * 读取信息牌层首个子对象的旋转四元数。
+   * @param layer 待检查的信息牌层
+   */
   function quatOf(layer: PanelLayer): THREE.Quaternion {
     return layer.group.children[0]?.quaternion ?? new THREE.Quaternion()
   }
 
+  /** 验证全向朝相机模式同步相机姿态。 */
   it('始终朝相机：抄相机的姿态', () => {
     const layer = new PanelLayer()
     layer.build([panel({ billboard: 'face' })], [])
@@ -530,7 +594,7 @@ describe('三种朝向', () => {
     layer.dispose()
   })
 
-  // ⚠ 钉死那一档一旦被误当成跟随，用户配的朝向就永远看不出效果
+  /** 验证固定朝向模式不随相机移动而变化。 */
   it('钉死朝向：相机怎么转都不动', () => {
     const layer = new PanelLayer()
     layer.build([panel({ billboard: 'fixed' })], [])
@@ -542,19 +606,19 @@ describe('三种朝向', () => {
     layer.dispose()
   })
 
+  /** 验证水平跟随模式保持牌面竖直不随相机俯仰倾斜。 */
   it('只水平跟随：牌保持竖直，不随俯仰躺下去', () => {
     const layer = new PanelLayer()
     layer.build([panel({ billboard: 'horizontal' })], [])
 
-    // 相机在高处斜看下来：face 档会跟着俯下去，horizontal 档不该
     layer.faceCamera(cameraAt(0, 50, 10))
 
-    // 牌的本地 +Y 转到世界后仍应几乎是竖直的
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quatOf(layer))
     expect(up.y).toBeCloseTo(1, 5)
     layer.dispose()
   })
 
+  /** 验证水平跟随模式绕竖轴转向相机方位。 */
   it('只水平跟随：绕竖轴转向相机', () => {
     const layer = new PanelLayer()
     layer.build([panel({ billboard: 'horizontal' })], [])
@@ -566,7 +630,7 @@ describe('三种朝向', () => {
     layer.dispose()
   })
 
-  // 相机正好在牌的正上方时水平分量是零，硬转会让牌在那一瞬间乱甩
+  /** 验证相机位于正上方时水平跟随模式维持既有朝向。 */
   it('相机正在正上方时保持上一帧朝向，不乱甩', () => {
     const layer = new PanelLayer()
     layer.build([panel({ billboard: 'horizontal' })], [])
@@ -579,7 +643,7 @@ describe('三种朝向', () => {
     layer.dispose()
   })
 
-  // ⚠ 旋转只在钉死档生效：另两档每帧被相机接管，配了也看不出效果
+  /** 验证固定朝向模式应用配置的欧拉角旋转。 */
   it('钉死朝向：配置的欧拉角落到牌上，转镜头也不动', () => {
     const layer = new PanelLayer()
     layer.build([panel({ billboard: 'fixed', rotation: [0, 90, 0] })], [])
@@ -593,6 +657,7 @@ describe('三种朝向', () => {
     layer.dispose()
   })
 
+  /** 验证跟随相机模式忽略静态欧拉角旋转。 */
   it('跟随相机那两档不吃配置的旋转，朝向仍归相机', () => {
     const layer = new PanelLayer()
     layer.build([panel({ billboard: 'face', rotation: [0, 90, 0] })], [])

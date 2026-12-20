@@ -1,4 +1,4 @@
-/** @fileoverview 大算子目录按分类与关键词组合查找，保留只读与新增交互。 */
+/** @fileoverview 验证算子与可视化目录的分类筛选、关键词检索、只读限制及拖放契约。 */
 import type { ModelingOperator } from '@dt/contracts'
 import { DtInput, DtSelect } from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -10,6 +10,12 @@ import {
   OBSERVER_LABELS,
 } from '@/pages/Modeling/Canvas/scripts/observerCatalog'
 
+/**
+ * 构造示例算子定义。
+ * @param code 算子编码
+ * @param name 算子名称
+ * @param category 算子分类
+ */
 function operator(
   code: string,
   name: string,
@@ -31,13 +37,16 @@ function operator(
     serving_channel: '',
   }
 }
+// 默认测试算子列表
 const operators = [
   operator('ledger_source', '台账取数', 'source'),
   operator('deduplicate', '去重', 'preprocess'),
   operator('numeric_transform', '数值变换', 'feature'),
 ]
 
+/** 算子目录分类与关键词筛选行为。 */
 describe('算子目录筛选', () => {
+  /** 验证分类与名称组合搜索、拖拽载荷及清空恢复行为。 */
   it('组合分类和名称搜索，清空后恢复全部算子', async () => {
     const wrapper = mount(OperatorPalette, {
       props: { operators, isReadonly: false },
@@ -70,6 +79,7 @@ describe('算子目录筛选', () => {
     expect(wrapper.findAll('.dt-ml-palette__item')).toHaveLength(3)
     wrapper.unmount()
   })
+  /** 验证后处理分类排序位于模型与评估之间。 */
   it('后处理排在模型之后、评估之前', () => {
     const wrapper = mount(OperatorPalette, {
       props: {
@@ -89,6 +99,7 @@ describe('算子目录筛选', () => {
     expect(names[2]).toContain('回归评估')
     wrapper.unmount()
   })
+  /** 验证未知分类保留展示且只读模式禁止添加和拖拽。 */
   it('目录保留新增分类，且只读时不能添加算子', () => {
     const wrapper = mount(OperatorPalette, {
       props: {
@@ -107,6 +118,7 @@ describe('算子目录筛选', () => {
   })
 })
 
+/** 验证按算法英文值或中文名检索时仍展示单个算子族入口。 */
 it('检索族内算法的英文值和中文名，目录只保留一个族入口', async () => {
   const family = operator('regression_model', '通用回归', 'model')
   family.config_schema = {
@@ -138,6 +150,7 @@ it('检索族内算法的英文值和中文名，目录只保留一个族入口'
   wrapper.unmount()
 })
 
+/** 验证按模型品牌名与缩写可同时定位回归和分类入口。 */
 it('品牌模型和英文缩写定位到两个任务入口', async () => {
   const schema = {
     properties: {
@@ -162,10 +175,19 @@ it('品牌模型和英文缩写定位到两个任务入口', async () => {
   wrapper.unmount()
 })
 
+/**
+ * 挂载算子目录组件。
+ * @param isReadonly 是否以只读模式挂载
+ */
 function palette(isReadonly = false) {
   return mount(OperatorPalette, { props: { operators, isReadonly } })
 }
 
+/**
+ * 切换目录左侧节点类别页签并断言激活态。
+ * @param wrapper 已挂载的目录组件包装器
+ * @param label 目标页签显示文本
+ */
 async function switchPane(
   wrapper: ReturnType<typeof palette>,
   label: string,
@@ -179,6 +201,7 @@ async function switchPane(
   expect(button.attributes('aria-pressed')).toBe('true')
 }
 
+/** 验证可视化页签列出全部八种图型且点击仅上报图型选择。 */
 it('左侧切换可视化后列出八种现有图，点击通知图型且不新增计算算子', async () => {
   const wrapper = palette()
   await switchPane(wrapper, '可视化（8）')
@@ -195,6 +218,7 @@ it('左侧切换可视化后列出八种现有图，点击通知图型且不新�
   wrapper.unmount()
 })
 
+/** 验证算子与可视化页签各自保留独立的检索条件。 */
 it('分别保留算子与图型的检索条件，图名、编码与来源用途均可查', async () => {
   const wrapper = palette()
   await wrapper.get('input').setValue('numeric')
@@ -216,6 +240,7 @@ it('分别保留算子与图型的检索条件，图名、编码与来源用途�
   wrapper.unmount()
 })
 
+/** 验证图型拖放载荷及只读模式下禁用创建与拖放的行为。 */
 it('拖动图型只传观察 MIME 和类型；只读仍可浏览并筛选但不接受创建和拖放', async () => {
   const wrapper = palette()
   await switchPane(wrapper, '可视化（8）')
@@ -242,6 +267,7 @@ it('拖动图型只传观察 MIME 和类型；只读仍可浏览并筛选但不�
   wrapper.unmount()
 })
 
+/** 验证计算算子拖放携带算子标识并在宽卡场景附加尺寸标记。 */
 it('计算算子的拖放继续使用原端口专用类型，宽卡另带尺寸标记', async () => {
   const spec = operator('split_dataset', '训练测试切分', 'model')
   spec.outputs = ['train', 'test'].map((name) => ({

@@ -1,8 +1,6 @@
 /**
- * @fileoverview 排布与剪贴板动作：对齐/分布/整理/层序/批量拖动/复制粘贴再制。
- * 复制粘贴同时搬两条轴：节点树在编辑器里，联动规则在大屏级 chromeJson 里。
- * 与 `editorActions.ts` 同构——改动全是纯函数，这里只翻译界面操作并定合并键。
- * ⚠ 对齐与分布只对**同父**选中集生效：跨父层坐标系不同，硬算出来的是错位。
+ * @fileoverview 编辑器排布与剪贴板动作集，提供对齐、分布、整理、层序调整、
+ * 批量几何更新、尺寸统一以及节点与联动规则的复制、粘贴与再制能力。
  */
 import type { InteractionRule } from '@dt/contracts'
 import type { DesignSize, GetModuleManifest } from '@dt/runtime'
@@ -48,6 +46,7 @@ export interface PastePoint {
   layer: DesignSize
 }
 
+/** 排布与剪贴板动作所需的外部依赖项。 */
 export interface ArrangeDeps {
   editor: DashboardEditor
   getManifest: GetModuleManifest
@@ -63,6 +62,7 @@ export interface ArrangeDeps {
   notify: (message: string, tone?: 'success' | 'warning') => void
 }
 
+/** 编辑器排布与剪贴板动作集合。 */
 export interface ArrangeActions {
   /** 选中集是否同父且 ≥2 / ≥3，工具栏据此亮灯。 */
   alignReady: () => boolean
@@ -104,12 +104,14 @@ export interface ArrangeActions {
   restoreEditorSection: (section: unknown) => void
 }
 
-/** 选中集里同父才能对齐；返回同父的选中节点，父不一致给 null。 */
+/**
+ * 返回同父且可参与排布的选中节点几何列表；无可用节点或跨父时返回 null。
+ * @param deps 排布动作依赖项
+ */
 function sameParentSelection(
   deps: ArrangeDeps,
 ): readonly { id: string; geometry: NodeGeometry }[] | null {
   const locked = lockedNodeIdsOf(deps.editor.nodes.value)
-  // 钉位与锁定节点排除在外：对齐一次就会把页头或锁定的底图挪走
   const nodes = deps.editor.selectedNodes.value.filter(
     (node) => !isRegionType(deps, node.moduleType) && !locked.has(node.id),
   )
@@ -122,6 +124,12 @@ function sameParentSelection(
   }))
 }
 
+/**
+ * 将一批矩形几何结果写入指定节点。
+ * @param editor 大屏编辑器实例
+ * @param ids 目标节点 id 列表
+ * @param rects 与节点顺序对应的新几何列表
+ */
 function applyRects(
   editor: DashboardEditor,
   ids: readonly string[],
@@ -135,7 +143,10 @@ function applyRects(
   editor.apply((nodes) => doc.setGeometryBatch(nodes, changes))
 }
 
-/** 粘贴/再制的目标层：选中的是容器就进它，否则顶层。 */
+/**
+ * 确定默认粘贴或再制的目标父容器与边界尺寸。
+ * @param deps 排布动作依赖项
+ */
 function pasteTarget(deps: ArrangeDeps): {
   parentId: string | null
   bounds: DesignSize
@@ -150,7 +161,11 @@ function pasteTarget(deps: ArrangeDeps): {
   return { parentId: null, bounds: deps.design() }
 }
 
-/** 落点粘贴的整组平移量：载荷里根节点的包围盒左上角对齐到落点，组内相对位置不变。 */
+/**
+ * 计算按指定落点粘贴时的整组坐标平移量。
+ * @param payload 剪贴板载荷
+ * @param at 目标粘贴落点
+ */
 function pasteShift(
   payload: clipboard.ClipboardPayload,
   at: PastePoint,
@@ -162,6 +177,13 @@ function pasteShift(
   return { dx: at.x - left, dy: at.y - top }
 }
 
+/**
+ * 将剪贴板载荷中的节点及关联联动规则粘贴到目标层并钳位在边界内。
+ * @param deps 排布动作依赖项
+ * @param payload 剪贴板载荷
+ * @param offset 默认粘贴偏移量
+ * @param at 可选的指定粘贴落点
+ */
 function pasteInto(
   deps: ArrangeDeps,
   payload: clipboard.ClipboardPayload,
@@ -188,7 +210,6 @@ function pasteInto(
     })
     pastedIds = result.pastedIds
     pastedRules = result.rules
-    // 根钳回目标层边界，免得反复粘贴把节点排到画布外找不回来
     const clamped = new Map<string, NodeGeometry>()
     for (const id of result.pastedIds) {
       const node = result.nodes.find((item) => item.id === id)
@@ -204,20 +225,25 @@ function pasteInto(
     return doc.setGeometryBatch(result.nodes, clamped)
   })
   if (pastedIds.length > 0) deps.editor.setSelection(pastedIds)
-  // ⚠ 规则走的是元数据轴，与节点各记各的撤销：撤销粘贴只退掉节点，规则留在表里
-  // 指向已不存在的节点——与「删掉一个被联动指向的节点」是同一种既有状态，不渲染也不报错
   if (pastedRules.length > 0) {
     deps.chrome.setInteractions([...deps.chrome.rules.value, ...pastedRules])
   }
   return pastedIds.length > 0
 }
 
-/** 钉位单例：整理、对齐、方向键与复制都要把它排除在外。 */
+/**
+ * 判断模块类型是否属于固定区域的钉位单例模块。
+ * @param deps 排布动作依赖项
+ * @param moduleType 模块类型标识
+ */
 function isRegionType(deps: ArrangeDeps, moduleType: string): boolean {
   return isPinnedRegion(deps.getManifest(moduleType))
 }
 
-/** 整理顶层布局：消重叠、钳回边界；子层、钉位区与锁定节点不动。 */
+/**
+ * 整理顶层未锁定且非钉位节点的布局以消除重叠并钳位在画布内。
+ * @param deps 排布动作依赖项
+ */
 function tidyTop(deps: ArrangeDeps): void {
   const steps = deps.steps()
   deps.editor.apply((nodes) => {
@@ -244,7 +270,10 @@ function tidyTop(deps: ArrangeDeps): void {
   })
 }
 
-/** 对齐、分布与整理：只对同父选中集生效。 */
+/**
+ * 创建对齐、分布与顶层整理动作集合。
+ * @param deps 排布动作依赖项
+ */
 function alignActions(
   deps: ArrangeDeps,
 ): Pick<
@@ -297,8 +326,10 @@ function alignActions(
 }
 
 /**
- * 方向键微调：只动选中集里的最上层节点，子树跟着根走，连按并成一笔。
- * ⚠ 钉位节点不跟着动——方向键是另一条能把页头从顶部挪走的路。
+ * 按指定偏移量微调选中集内最上层可移动节点。
+ * @param deps 排布动作依赖项
+ * @param dx 横向位移
+ * @param dy 纵向位移
  */
 function nudgeBy(deps: ArrangeDeps, dx: number, dy: number): void {
   const { editor } = deps
@@ -330,14 +361,17 @@ function nudgeBy(deps: ArrangeDeps, dx: number, dy: number): void {
 }
 
 /**
- * 逐层挪整个选中集。
- * ⚠ 先动挪向那一头最外侧的那个：反过来的话，同层的两个选中节点会在换位时
- * 互相顶掉一格，看起来像「按一下只动了一个」。
- * @param step 1 = 上移一层，-1 = 下移一层
+ * 将当前选中集内最上层节点按方向逐层移动一格。
+ * @param deps 排布动作依赖项
+ * @param step 移动方向（1 为上移一层，-1 为下移一层）
  */
 function stepSelected(deps: ArrangeDeps, step: 1 | -1): void {
   const { editor } = deps
   const nodes = editor.nodes.value
+  /**
+   * 读取节点在当前同层兄弟中的序号。
+   * @param id 目标节点 id
+   */
   const indexOf = (id: string): number =>
     doc.layerPositionOf(nodes, id)?.index ?? 0
   const ids = [...doc.topMostIds(nodes, editor.selectedIds.value)].sort(
@@ -355,7 +389,10 @@ function stepSelected(deps: ArrangeDeps, step: 1 | -1): void {
   )
 }
 
-/** 层序与换父。 */
+/**
+ * 创建层序调整与节点换父动作集合。
+ * @param deps 排布动作依赖项
+ */
 function orderActions(
   deps: ArrangeDeps,
 ): Pick<
@@ -393,7 +430,11 @@ function orderActions(
   }
 }
 
-/** 选中集统一到主选中尺寸的几何改动表；基准自己不动。 */
+/**
+ * 计算将选中未锁定节点统一到主选中尺寸的几何改动表。
+ * @param editor 大屏编辑器实例
+ * @param mode 统一尺寸模式
+ */
 function sizeMatchChanges(
   editor: DashboardEditor,
   mode: SizeMatchMode,
@@ -414,7 +455,10 @@ function sizeMatchChanges(
   return changes
 }
 
-/** 批量：方向键微调、拖动落笔、统一尺寸、整层选中与删除。 */
+/**
+ * 创建批量微调、批量改几何、尺寸统一、顶层全选与批量删除动作集合。
+ * @param deps 排布动作依赖项
+ */
 function batchActions(
   deps: ArrangeDeps,
 ): Pick<
@@ -461,7 +505,10 @@ function batchActions(
   }
 }
 
-/** 由当前选中集构建剪贴板草稿；没有可复制的根时给 null。 */
+/**
+ * 基于当前选中集构造剪贴板草稿；无可复制节点时返回 null。
+ * @param deps 排布动作依赖项
+ */
 function draftOf(deps: ArrangeDeps): clipboard.ClipboardDraft | null {
   return clipboard.buildClipboardPayload(
     deps.editor.nodes.value,
@@ -471,7 +518,10 @@ function draftOf(deps: ArrangeDeps): clipboard.ClipboardDraft | null {
   )
 }
 
-/** 复制的回执：带走了什么，以及有没有联动规则没跟过来。 */
+/**
+ * 生成复制成功后的提示文案。
+ * @param draft 剪贴板草稿
+ */
 function copyMessage(draft: clipboard.ClipboardDraft): string {
   const roots = draft.payload.nodes.filter(
     (item) => item.parentCk === null,
@@ -485,7 +535,10 @@ function copyMessage(draft: clipboard.ClipboardDraft): string {
   return `已复制 ${roots} 个模块${carried}，可切到其他大屏粘贴${dropped}`
 }
 
-/** 复制、粘贴与再制。 */
+/**
+ * 创建剪贴板复制、粘贴与再制动作集合。
+ * @param deps 排布动作依赖项
+ */
 function clipboardActions(
   deps: ArrangeDeps,
 ): Pick<
@@ -508,7 +561,6 @@ function clipboardActions(
     },
     pasteClipboard: (at) => {
       const payload = clipboard.readClipboard()
-      // 落点粘贴不吃序号偏移：包围盒左上角就该落在指的那个点上
       const pasted =
         payload !== null &&
         pasteInto(
@@ -521,13 +573,16 @@ function clipboardActions(
       return pasted
     },
     duplicateSelected: () => {
-      // 再制不动剪贴板：⌘C 复制的东西在 ⌘D 之后还应当粘得出来
       const draft = draftOf(deps)
       if (draft !== null) pasteInto(deps, draft.payload, 16)
     },
   }
 }
 
+/**
+ * 组装完整的编辑器排布与剪贴板动作集。
+ * @param deps 排布动作依赖项
+ */
 export function createArrangeActions(deps: ArrangeDeps): ArrangeActions {
   return {
     ...alignActions(deps),
@@ -539,7 +594,6 @@ export function createArrangeActions(deps: ArrangeDeps): ArrangeActions {
         typeof section === 'object' &&
         section !== null &&
         !Array.isArray(section)
-      // 段内深形状交给 normalizeSnapConfig / normalizeEditorGrid 兜底，这里只挡非对象
       const shape: {
         snap?: Partial<SnapConfig>
         grid?: Partial<EditorGridConfig>

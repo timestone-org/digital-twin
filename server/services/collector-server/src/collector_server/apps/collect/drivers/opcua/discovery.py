@@ -1,4 +1,4 @@
-"""保存前用 GetEndpoints 读取端点的公开证书。"""
+"""提供 OPC UA 端点公开证书探测能力。"""
 
 import asyncio
 import socket
@@ -20,11 +20,11 @@ from collectwire.opcua import (
     CertificateDiscoveryOut,
 )
 
-DISCOVERY_TIMEOUT_S = 3.5
-DER_SEQUENCE_TAG = 0x30
-DER_HEADER_BYTES = 2
-LONG_LENGTH = 0x80
-MAX_LENGTH_BYTES = 3
+DISCOVERY_TIMEOUT_S = 3.5  # 证书探测超时秒数
+DER_SEQUENCE_TAG = 0x30  # DER 序列起始标签
+DER_HEADER_BYTES = 2  # DER 基础头部字节数
+LONG_LENGTH = 0x80  # DER 长长度标志位
+MAX_LENGTH_BYTES = 3  # DER 长度字段最大字节数
 
 
 class CertificateDiscoveryFailed(CollectError):
@@ -34,8 +34,10 @@ class CertificateDiscoveryFailed(CollectError):
 
 
 class _DiscoveryClient(Client):
+    """提供经地址校验的端点探测客户端。"""
+
     async def connect_socket(self) -> None:
-        """拨号使用已校验的 IP，OPC UA 请求仍使用原 Endpoint。"""
+        """校验解析地址后建立底层连接。"""
         port = self.server_url.port
         if port is None:
             raise CertificateDiscoveryFailed("端点缺少端口")
@@ -51,6 +53,10 @@ class _DiscoveryClient(Client):
 
 
 def _leaf_certificate(chain: bytes) -> bytes:
+    """从证书链字节中提取首张叶证书。
+
+    Args: chain。
+    """
     if len(chain) < DER_HEADER_BYTES or chain[0] != DER_SEQUENCE_TAG:
         raise CertificateDiscoveryFailed("端点证书不是 DER 格式")
     size = chain[1]
@@ -69,6 +75,10 @@ def _leaf_certificate(chain: bytes) -> bytes:
 def _candidates(
     endpoints: list[ua.EndpointDescription],
 ) -> set[tuple[bytes, str]]:
+    """筛选支持签名加密与匿名认证的候选证书。
+
+    Args: endpoints。
+    """
     return {
         (
             _leaf_certificate(endpoint.ServerCertificate),

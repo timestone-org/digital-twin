@@ -20,18 +20,19 @@ from integration.test_modeling_anomaly_api import FIXTURE, NORMAL, seed_normal
 from lib.testing import InMemoryCache
 
 pytestmark = pytest.mark.requires_postgres
-ALGORITHMS = (
+ALGORITHMS = (  # 待验证的异常检测算法
     "isolation_forest",
     "local_outlier_factor",
     "one_class_svm",
     "elliptic_envelope",
 )
-VERSIONS = "/api/v1/platform/modeling-model-versions"
-DEPLOYMENTS = "/api/v1/platform/modeling-deployments"
-OPEN = "/api/v1/platform/open-models"
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
+DEPLOYMENTS = "/api/v1/platform/modeling-deployments"  # 部署管理接口路径
+OPEN = "/api/v1/platform/open-models"  # 开放推理接口路径
 
 
 def bind_call_fakes(context: AppContext) -> None:
+    """为测试应用绑定隔离的对象存储与缓存。Args: context。"""
     transport = context.client._transport
     if not isinstance(transport, httpx.ASGITransport) or not isinstance(
         transport.app, FastAPI
@@ -46,6 +47,7 @@ def bind_call_fakes(context: AppContext) -> None:
 
 
 async def served(context: AppContext, algorithm: str) -> dict[str, object]:
+    """训练、发布并部署指定算法的异常检测模型。Args: context, algorithm。"""
     bind_call_fakes(context)
     client = context.client
     code = await seed_normal(client, context.session)
@@ -95,6 +97,10 @@ async def served(context: AppContext, algorithm: str) -> dict[str, object]:
 async def test_binary_anomaly_version_serves_real_scores_and_strict_input(
     app_context: AppContext, algorithm: str
 ) -> None:
+    """验证异常检测模型输出稳定得分并拒绝缺字段输入。
+
+    Args: app_context, algorithm。
+    """
     deployment = await served(app_context, algorithm)
     url = f"{OPEN}/{deployment['code']}:detect"
     payload = {"rows": [NORMAL, {"电流": 100.0, "频率": 100.0, "温度": 150.0}]}

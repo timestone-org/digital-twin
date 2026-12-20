@@ -1,4 +1,4 @@
-/** @fileoverview 按列配置汇总方式的控件接线、缺列处理与只读行为。 */
+/** @fileoverview 按列汇总配置控件测试，覆盖候选筛选、默认恢复、缺列处理与只读行为。 */
 import { DtInput, DtSelect } from '@dt/ui'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -22,7 +22,9 @@ const props = {
   isReadonly: false,
 }
 
+/** 按列汇总配置控件行为测试。 */
 describe('按列汇总配置', () => {
+  /** 验证宽表默认仅展示已配置列并通过选择器按需新增列规则。 */
   it('宽表默认只展开已配置列，其他列通过选择器按需添加', () => {
     const columns = Array.from({ length: 200 }, (_, index) => ({
       key: `c${index}`,
@@ -43,6 +45,7 @@ describe('按列汇总配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证缺少显示名时仍可按列 key 搜索且无匹配项时不丢弃既有规则。 */
   it('没有列显示名时仍能搜索列 key，未匹配时不丢弃已存规则', async () => {
     const wrapper = mount(ColumnAggregations, {
       props: { ...props, columns: [{ key: '温度', name: '' }] },
@@ -57,6 +60,7 @@ describe('按列汇总配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证触发恢复默认操作后清空所有逐列覆盖配置。 */
   it('恢复默认清除逐列覆盖', async () => {
     const fields = fieldsOf({
       properties: {
@@ -86,6 +90,7 @@ describe('按列汇总配置', () => {
     expect(wrapper.emitted('change')).toEqual([['column_aggregations', {}]])
     wrapper.unmount()
   })
+  /** 验证仅为已配置列展示沿用默认选项与指定聚合方式列表。 */
   it('仅为已配置列提供默认口径和后端给定的聚合方式', () => {
     const wrapper = mount(ColumnAggregations, { props })
     const fields = wrapper
@@ -101,6 +106,7 @@ describe('按列汇总配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证单列修改不影响其他列且选回默认时移除对应覆盖且不修改入参。 */
   it('修改一列保持其余列，恢复默认时移除该覆盖', () => {
     const wrapper = mount(ColumnAggregations, { props })
     wrapper
@@ -118,6 +124,7 @@ describe('按列汇总配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证上游已移除但仍保留配置的列继续可见且允许清除。 */
   it('上游移除的配置仍然可见且可以清除', () => {
     const wrapper = mount(ColumnAggregations, {
       props: { ...props, columns: [] },
@@ -128,6 +135,7 @@ describe('按列汇总配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证只读态禁用修改且空候选列时展示原因提示。 */
   it('只读时不允许修改，空候选给出原因', () => {
     const wrapper = mount(ColumnAggregations, {
       props: { ...props, isReadonly: true },
@@ -143,6 +151,7 @@ describe('按列汇总配置', () => {
     empty.unmount()
   })
 
+  /** 验证搜索仅过滤展示列表并在清空后恢复候选集合。 */
   it('搜索只影响展示，清空搜索恢复候选', async () => {
     const wrapper = mount(ColumnAggregations, { props })
     wrapper.findComponent(DtInput).vm.$emit('update:modelValue', '温度')
@@ -154,6 +163,7 @@ describe('按列汇总配置', () => {
     wrapper.unmount()
   })
 
+  /** 验证配置表单将列汇总映射值与变更事件正确透传给控件。 */
   it('schema 表单把映射值和修改事件传给列汇总控件', () => {
     const fields = fieldsOf({
       properties: {

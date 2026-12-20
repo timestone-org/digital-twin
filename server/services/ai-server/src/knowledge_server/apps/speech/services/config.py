@@ -10,7 +10,7 @@ from llmcore.funasr import is_funasr_url
 def resolve_asr(
     settings: Settings, catalog: ModelCatalog
 ) -> FunAsrConfig | None:
-    """解析当前语音端点。Args: settings, catalog。"""
+    """解析当前语音识别服务配置。Args: settings, catalog。"""
     url = settings.asr_url if settings.asr_enabled else ""
     api_key = None
     if catalog.assigned(PURPOSE_ASR) is not None:

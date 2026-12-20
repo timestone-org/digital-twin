@@ -1,38 +1,39 @@
+/** @fileoverview 原始 JSON 值的清洗原语，涵盖数值、字符串、数组与颜色规格。 */
+
+const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i // 三位或六位十六进制颜色格式
+const CSS_VAR_RE = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i // CSS 变量包装格式
+const TOKEN_RE = /^--[a-z0-9-]+$/i // 裸主题变量名格式
+const SHORTHAND_HEX_LENGTH = 3 // 缩写十六进制颜色位数
+
+const EMPTY_ARRAY: readonly unknown[] = Object.freeze([]) // 共享空数组常量
+
 /**
- * @fileoverview 原始 JSON 值的清洗原语：非有限数、数字、字符串、颜色规格。
- * 归一化（types.ts）与渲染派生（twinMath.ts）共用同一套口径，两边各写一份必然漂。
+ * 判断值是否为普通键值对象。
+ * @param value 待判断值
  */
-
-/** 三位或六位十六进制色 */
-const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
-/** `var(--x)` 包装 */
-const CSS_VAR_RE = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i
-/** 裸 token 名 */
-const TOKEN_RE = /^--[a-z0-9-]+$/i
-/** 缩写 hex 的位数 */
-const SHORTHAND_HEX_LENGTH = 3
-
-const EMPTY_ARRAY: readonly unknown[] = Object.freeze([])
-
-/** 是不是一个普通对象（数组与 null 都不是）。 */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-// ⚠ 直接用 `Array.isArray` 会把 unknown 收窄成 any[]，取出来的元素绕过全部类型检查
+/**
+ * 判断值是否为只读未知元素数组。
+ * @param value 待判断值
+ */
 function isUnknownArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value)
 }
 
-/** 数组原样返回，非数组返回同一个冻结空数组。 */
+/**
+ * 将值规范化为只读数组；非数组返回共享空数组。
+ * @param value 原始值
+ */
 export function toArray(value: unknown): readonly unknown[] {
   return isUnknownArray(value) ? value : EMPTY_ARRAY
 }
 
 /**
- * 非有限数（NaN / ±Infinity）视同无值 → `undefined`；其余（含合法 0、null、字符串）原样。
- * ⚠ 任何值进格式化之前都要先过它：格式化对非数值走「原样上屏」分支，
- * NaN 会被逐字打印成锚点上的 "NaN"，全程没有任何报错。
+ * 过滤非有限数值为 undefined，其余值原样保留。
+ * @param value 原始值
  */
 export function finiteValue(value: unknown): unknown {
   return typeof value === 'number' && !Number.isFinite(value)
@@ -40,7 +41,10 @@ export function finiteValue(value: unknown): unknown {
     : value
 }
 
-/** 宽松转数（含数字字符串）；非数或非有限 → null，与显式 0 区分得开。 */
+/**
+ * 解析有限数值；无法解析或非有限时返回 null。
+ * @param value 原始值
+ */
 export function toFiniteNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value !== 'string') return null
@@ -50,28 +54,47 @@ export function toFiniteNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-/** 取有限数，取不到用 fallback 顶上。 */
+/**
+ * 解析有限数值，失败时返回缺省值。
+ * @param value 原始值
+ * @param fallback 缺省数值
+ */
 export function finiteOr(value: unknown, fallback: number): number {
   return toFiniteNumber(value) ?? fallback
 }
 
+/**
+ * 将数值限制在指定闭区间内。
+ * @param value 输入数值
+ * @param lo 区间下限
+ * @param hi 区间上限
+ */
 export function clamp(value: number, lo: number, hi: number): number {
   return value < lo ? lo : value > hi ? hi : value
 }
 
-/** 去空白的字符串；非字符串 → 空串。 */
+/**
+ * 返回去空白后的字符串；非字符串返回空串。
+ * @param value 原始值
+ */
 export function trimmedString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-/** 字符串数组：去空白、丢空串，保留次序与重复。 */
+/**
+ * 提取非空去空白字符串列表，保留原有顺序与重复项。
+ * @param value 原始数组值
+ */
 export function trimmedList(value: unknown): string[] {
   return toArray(value)
     .map(trimmedString)
     .filter((text) => text !== '')
 }
 
-/** 字符串数组：去空白、丢空串、按首次出现去重。 */
+/**
+ * 提取非空去空白并按首次出现去重的字符串列表。
+ * @param value 原始数组值
+ */
 export function stringList(value: unknown): string[] {
   const seen = new Set<string>()
   for (const item of toArray(value)) {
@@ -81,7 +104,10 @@ export function stringList(value: unknown): string[] {
   return [...seen]
 }
 
-/** 归一为小写 `#rrggbb`；非法 → null。 */
+/**
+ * 将十六进制颜色规范为小写六位格式；非法值返回 null。
+ * @param value 原始颜色值
+ */
 export function normalizeHexColor(value: unknown): string | null {
   const matched = HEX_COLOR_RE.exec(trimmedString(value))
   if (matched === null) return null
@@ -94,8 +120,8 @@ export function normalizeHexColor(value: unknown): string | null {
 }
 
 /**
- * 颜色规格：`#rrggbb` 或 `--token`（`var(--x)` 剥成 `--x`）；其余 → null。
- * ⚠ token 的取值要到有 CSS 级联的宿主里才解析得出来，本包只认形状不认值。
+ * 归一化颜色规格为小写六位十六进制或主题变量名；非法值返回 null。
+ * @param value 原始颜色规格
  */
 export function normalizeColorSpec(value: unknown): string | null {
   const text = trimmedString(value)

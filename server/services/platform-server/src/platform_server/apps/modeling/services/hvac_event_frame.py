@@ -1,4 +1,4 @@
-"""装配全部开机事件与审计字段；筛选由下游算子执行。"""
+"""装配全部空调开机事件特征与审计字段帧。"""
 
 import math
 from dataclasses import astuple, replace
@@ -46,7 +46,7 @@ from platform_server.apps.modeling.services.sessions import Sessions
 async def all_startup_events(
     sessions: Sessions, config: HvacEventSourceConfig, reader: AcSourceReader
 ) -> HvacFrame:
-    """按批次读取全部事件，保留真实空标签。Args: sessions, config, reader。"""
+    """按批次读取全部开机事件并构建特征帧。Args: sessions, config, reader。"""
     async with sessions.session() as session:
         data = await read_event_batch(
             session,
@@ -94,6 +94,7 @@ async def all_startup_events(
 
 
 def _features(units: list[RoomUnit]) -> tuple[FrameColumn, ...]:
+    """构建开机事件特征列定义。Args: units。"""
     raw = startup_raw_columns(units)
     return (
         *(FrameColumn(n, n, DTYPE_NUMBER) for n in feature_names(units)),
@@ -115,6 +116,7 @@ def _rows(
     data: EventBatch,
     columns: tuple[FrameColumn, ...],
 ) -> tuple[tuple[CellValue, ...], ...]:
+    """生成事件样本对应的特征与审计值行。Args: samples, data, columns。"""
     keys = tuple(c.key for c in columns)
     rows: list[tuple[CellValue, ...]] = []
     for conditions, duration in samples:
@@ -137,6 +139,7 @@ def _rows(
 def _source(
     data: EventBatch, config: HvacEventSourceConfig
 ) -> HvacSourceContract:
+    """生成事件源帧的来源契约描述。Args: data, config。"""
     batch = data.batch
     return HvacSourceContract(
         "hvac_startup",

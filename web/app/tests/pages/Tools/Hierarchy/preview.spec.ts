@@ -16,6 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** 验证独立节点提示初始收拢且支持展开查看全部条目。 */
 it('大量独立节点提示初始收拢，仍可展开查阅完整列表', async () => {
   const document = structuredClone(SAMPLE)
   document.edges = []
@@ -31,12 +32,17 @@ it('大量独立节点提示初始收拢，仍可展开查阅完整列表', asyn
   expect(details.text()).toContain('Z1-01 是独立根节点')
 })
 
+/** 验证适宽跟随、手动缩放比例保留及重新适应行为。 */
 it('适宽模式随面板变化，手动缩放保留比例，点击适应后恢复跟随', async () => {
   let resize: (width: number) => void = vi.fn()
   const disconnect = vi.fn()
   vi.stubGlobal(
     'ResizeObserver',
     class {
+      /**
+       * 注册尺寸变化回调。
+       * @param notify 尺寸变化通知函数。
+       */
       constructor(notify: (entries: { contentRect: DOMRect }[]) => void) {
         resize = (width) =>
           notify([{ contentRect: new DOMRect(0, 0, width, 400) }])
@@ -47,6 +53,7 @@ it('适宽模式随面板变化，手动缩放保留比例，点击适应后恢�
   )
   const drawing = generate(SAMPLE)
   const preview = mount(HierarchyPreview, { props: { drawing } })
+  /** 读取预览图片的当前宽度数值。 */
   const width = () =>
     parseFloat(preview.get<HTMLImageElement>('img').element.style.width)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(520)

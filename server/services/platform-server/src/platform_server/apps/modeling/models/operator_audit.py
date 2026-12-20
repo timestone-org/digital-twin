@@ -11,6 +11,8 @@ from platform_server.apps.modeling.models.base import Base, CreatedAtMixin
 
 
 class ModelingOperatorAudit(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
+    """平台账号与外部操作者的操作审计记录。"""
+
     __tablename__ = "modeling_operator_audits"
 
     account_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))

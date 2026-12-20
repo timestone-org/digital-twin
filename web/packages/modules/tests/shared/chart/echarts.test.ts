@@ -1,9 +1,4 @@
-/**
- * @fileoverview 守 echarts 装配点的契约：注册清单逐项对齐、多次建图只注册一次、
- * 建实例口径原样透给 init，以及实例面收窄成四件事且原样透传。
- * ⚠ 这是本包唯一允许 mock echarts 包本身的地方——被测的正是「怎么把它装起来」；
- * 其余用例一律在本模块上打桩，见 testing-standard-typescript §5.2。
- */
+/** @fileoverview 验证 ECharts 装配点的模块注册、单例初始化、实例方法透传与失败重试契约。 */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createChart } from '../../../src/shared/chart/echarts'
@@ -34,7 +29,6 @@ const echarts = vi.hoisted(() => {
   }
 })
 
-/** 假件只给真接口真的会返回的东西：装配点只用到 use / init 这两件。 */
 vi.mock('echarts/core', () => ({ use: echarts.use, init: echarts.init }))
 vi.mock('echarts/charts', () => ({
   BarChart: 'BarChart',
@@ -69,6 +63,7 @@ vi.mock('echarts/components', () => ({
 }))
 vi.mock('echarts/renderers', () => ({ CanvasRenderer: 'CanvasRenderer' }))
 
+// 预期注册的 ECharts 模块清单
 const REGISTERED = [
   'BarChart',
   'BoxplotChart',
@@ -108,7 +103,9 @@ beforeEach(() => {
   echarts.on.mockClear()
 })
 
+/** 验证图表创建与实例方法透传契约。 */
 describe('createChart', () => {
+  /** 验证注册模块清单完整且顺序一致。 */
   it('注册清单逐项对齐——漏一项的症状是运行时静默不渲染', async () => {
     await createChart(document.createElement('div'))
 
@@ -116,6 +113,7 @@ describe('createChart', () => {
     expect(echarts.use.mock.calls[0]?.[0]).toEqual(REGISTERED)
   })
 
+  /** 验证多次建图仅注册一次模块但各自创建实例。 */
   it('多次建图只注册一次，实例逐个新建', async () => {
     const first = document.createElement('div')
     const second = document.createElement('div')
@@ -129,6 +127,7 @@ describe('createChart', () => {
     expect(echarts.init.mock.calls[1]?.[0]).toBe(second)
   })
 
+  /** 验证分辨率倍率选项原样透传给初始化调用。 */
   it('分辨率倍率原样透给 init——echarts 只在这一刻读它', async () => {
     const host = document.createElement('div')
 
@@ -139,6 +138,7 @@ describe('createChart', () => {
     })
   })
 
+  /** 验证未传初始化选项时传递空对象。 */
   it('不给口径就一项都不摆布，走 echarts 自己的默认值', async () => {
     const host = document.createElement('div')
 
@@ -147,6 +147,7 @@ describe('createChart', () => {
     expect(echarts.init).toHaveBeenCalledWith(host, undefined, {})
   })
 
+  /** 验证 setOption 参数原样透传给图表实例。 */
   it('setOption 把口径原样交给实例', async () => {
     const handle = await createChart(document.createElement('div'))
 
@@ -158,6 +159,7 @@ describe('createChart', () => {
     )
   })
 
+  /** 验证 onClick 注册 click 事件监听。 */
   it('onClick 注册的是 click 事件', async () => {
     const handle = await createChart(document.createElement('div'))
     const handler = vi.fn()
@@ -167,6 +169,7 @@ describe('createChart', () => {
     expect(echarts.on).toHaveBeenCalledWith('click', handler)
   })
 
+  /** 验证 resize、clear 与 dispose 直接调用底层实例方法。 */
   it('resize、clear 与 dispose 直接透到实例上', async () => {
     const handle = await createChart(document.createElement('div'))
 
@@ -180,8 +183,9 @@ describe('createChart', () => {
   })
 })
 
+/** 验证图表模块装配失败后的恢复能力。 */
 describe('装配失败', () => {
-  // ⚠ 一次网络抖动或换版后旧标签页拉 chunk 失败，不许把整个标签页的图表钉死成空白
+  /** 验证模块注册失败不缓存且下次建图可重新装配。 */
   it('注册失败不缓存，下一次建图重新装配', async () => {
     vi.resetModules()
     const fresh = await import('../../../src/shared/chart/echarts')

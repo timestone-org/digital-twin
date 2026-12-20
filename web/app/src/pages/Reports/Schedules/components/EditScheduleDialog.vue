@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 以原规则的行版本更新名称和延迟，保留周期与启停状态。 */
+/** @fileoverview 定时生成规则名称与延迟小时数的编辑弹窗。 */
 import type { ReportSchedule, ReportTemplateSummary } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice, DtTag } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
@@ -45,9 +45,14 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 响应弹窗关闭请求，保存期间阻止关闭。
+ * @param open 目标开关状态
+ */
 function close(open: boolean): void {
   if (!isSaving.value) emit('update:modelValue', open)
 }
+/** 校验并保存当前定时规则的修改。 */
 async function save(): Promise<void> {
   const row = props.record
   if (!row || isSaving.value) return

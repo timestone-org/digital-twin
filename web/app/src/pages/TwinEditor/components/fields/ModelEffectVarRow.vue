@@ -44,6 +44,10 @@ const modeOptions = [
   { value: 'point', label: '点位联动（可调比例/回退）' },
 ]
 
+/**
+ * 将静态绑定值格式化为可读文本。
+ * @param raw 原始静态绑定值
+ */
 function formatStaticBinding(raw: unknown): string {
   if (raw === null || raw === undefined) return ''
   if (
@@ -120,15 +124,27 @@ const enumOptions = computed(() =>
   })),
 )
 
+/**
+ * 更新当前变量的控制配置。
+ * @param patch 需要合并的配置字段
+ */
 function write(patch: Partial<TwinModelEffectVarControl>): void {
   emit('update', { ...props.control, ...patch })
 }
 
+/**
+ * 切换变量的控制模式。
+ * @param raw 选中的控制模式标识
+ */
 function writeMode(raw: string): void {
   const mode = TWIN_MODEL_EFFECT_VAR_MODES.find((item) => item === raw)
   if (mode !== undefined) write({ mode })
 }
 
+/**
+ * 更新枚举类型变量的固定取值。
+ * @param raw 选中的选项值文本
+ */
 function writeEnumStatic(raw: string): void {
   const num = Number(raw)
   write({ staticValue: Number.isFinite(num) ? num : defaultNum.value })

@@ -1,20 +1,10 @@
-/**
- * @fileoverview 锁住公式库接口的 URL 形状、方法、载荷，以及**每一条都带
- * platform 前缀**、每个写动作都带幂等键。
- *
- * ⚠ 漏给 `baseUrl` 不会有任何编译期报错：请求会打到 `/api/v1/auth/...`，边缘按
- * 前缀反代，拿回来的是一个 404 信封——现象是「这个页面没数据」，与真实原因隔得极远。
- * ⚠ `/usages` 是**子资源**而不是动作端点：末段带 `:` 的路径必须是 POST，
- * 一次读操作写成 `GET …:usages` 会当场撞上契约闸（docs/DATASET_DESIGN.md §6）。
- */
+/** @fileoverview 台账公式库接口的路径、前缀、方法、载荷与幂等键契约测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
 import * as formulas from '@/api/datasetFormulas'
 import { PLATFORM_BASE_URL } from '@/config/app'
 
-// ⚠ 两个入口都要打桩：取数走 requestData（必须有 data），删除那条 204 走 request。
-// 只桩一个的话另一个会真的去发 fetch。
 let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 let requestDataMock: ReturnType<typeof vi.fn<typeof client.requestData>>
 
@@ -29,6 +19,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 获取指定请求模拟函数最近一次调用的路径与配置。
+ * @param mock 请求模拟函数
+ */
 function lastCall(
   mock: ReturnType<typeof vi.fn>,
 ): [string, Record<string, unknown>] {
@@ -36,6 +30,7 @@ function lastCall(
   return [args?.[0] as string, (args?.[1] ?? {}) as Record<string, unknown>]
 }
 
+// 示例公式草稿载荷
 const DRAFT = {
   code: '折标煤',
   name: '折标煤',
@@ -45,7 +40,9 @@ const DRAFT = {
   description: null,
 }
 
+/** 验证全部公式库接口均使用平台服务前缀。 */
 describe('每一条都打 platform 前缀', () => {
+  /** 验证指定公式库接口请求包含平台服务前缀。 */
   it.each([
     ['listDatasetFormulas', () => formulas.listDatasetFormulas()],
     ['listDatasetFormulaUsages', () => formulas.listDatasetFormulaUsages('f1')],
@@ -65,7 +62,9 @@ describe('每一条都打 platform 前缀', () => {
   })
 })
 
+/** 验证公式库增删改查与恢复接口契约。 */
 describe('公式库的读写', () => {
+  /** 验证公式列表路径且不携带分页参数。 */
   it('列表就是资源复数，且不带翻页参数——后端不分页', async () => {
     await formulas.listDatasetFormulas()
     const [path, options] = lastCall(requestDataMock)
@@ -73,6 +72,7 @@ describe('公式库的读写', () => {
     expect(options.query).toBeUndefined()
   })
 
+  /** 验证引用反查使用子资源 GET 路径。 */
   it('引用反查是子资源而不是动作端点', async () => {
     await formulas.listDatasetFormulaUsages('f1')
     const [path, options] = lastCall(requestDataMock)
@@ -80,6 +80,7 @@ describe('公式库的读写', () => {
     expect(options.method).toBeUndefined()
   })
 
+  /** 验证新建公式使用 POST 并携带指定幂等键。 */
   it('新建走 POST，带上标识与形参表，且带幂等键', async () => {
     await formulas.createDatasetFormula(DRAFT, 'key-1')
     const [path, options] = lastCall(requestDataMock)
@@ -89,6 +90,7 @@ describe('公式库的读写', () => {
     expect(options.headers).toEqual({ 'Idempotency-Key': 'key-1' })
   })
 
+  /** 验证更新公式使用 PATCH 且不提交编码字段。 */
   it('改一条走 PATCH，且**不带** code——它建后不可改', async () => {
     await formulas.updateDatasetFormula('f1', { name: '新名' }, 'key-2')
     const [path, options] = lastCall(requestDataMock)
@@ -98,12 +100,14 @@ describe('公式库的读写', () => {
     expect(options.headers).toEqual({ 'Idempotency-Key': 'key-2' })
   })
 
+  /** 验证停用公式通过 PATCH 提交启用状态字段。 */
   it('停用也是一次 PATCH：它与改口径共用同一个端点', async () => {
     await formulas.updateDatasetFormula('f1', { is_enabled: false })
     const [, options] = lastCall(requestDataMock)
     expect(options.body).toEqual({ is_enabled: false })
   })
 
+  /** 验证恢复默认口径调用 POST 动作端点。 */
   it('恢复出厂口径是动作端点，必须是 POST', async () => {
     await formulas.restoreDatasetFormula('f1', 'key-3')
     const [path, options] = lastCall(requestDataMock)
@@ -112,6 +116,7 @@ describe('公式库的读写', () => {
     expect(options.headers).toEqual({ 'Idempotency-Key': 'key-3' })
   })
 
+  /** 验证删除公式使用无响应体请求入口并携带幂等键。 */
   it('⚠ 删除走 request 而不是 requestData：它回 204，没有 data', async () => {
     await formulas.deleteDatasetFormula('f1', 'key-4')
     const [path, options] = lastCall(requestMock)
@@ -121,12 +126,14 @@ describe('公式库的读写', () => {
     expect(requestDataMock).not.toHaveBeenCalled()
   })
 
+  /** 验证删除公式不携带强制删除查询参数。 */
   it('⚠ 删除不给 force：后端没有这个出口，界面也不许造一个', async () => {
     await formulas.deleteDatasetFormula('f1')
     const [, options] = lastCall(requestMock)
     expect(options.query).toBeUndefined()
   })
 
+  /** 验证未提供幂等键时每次请求自动生成不同键。 */
   it('不传幂等键时自己生成一个，且两次不一样', async () => {
     await formulas.createDatasetFormula(DRAFT)
     const first = lastCall(requestDataMock)[1].headers

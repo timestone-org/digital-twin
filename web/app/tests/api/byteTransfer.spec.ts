@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** @fileoverview 文件下载在收到字节时重新计时，调用者可随时取消。 */
+/** @fileoverview 验证文件字节下载的空闲超时重置、取消处理与同会话续期重试行为。 */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { configureApiClient, requestBytes, TransportError } from '@/api/client'
 import { sameRequestOwner } from '@/api/requestOwner'
@@ -32,10 +32,18 @@ afterEach(() => {
   fetchMock.mockReset()
 })
 
+/**
+ * 构造可按需推送数据块并结束的模拟流式响应。
+ * @param status HTTP 响应状态码
+ */
 function responseStream(status = 200) {
   let body: ReadableStreamDefaultController<Uint8Array> | undefined
   fetchMock.mockImplementation((_input, init) => {
     const stream = new ReadableStream<Uint8Array>({
+      /**
+       * 保存流控制器并监听请求中止信号。
+       * @param controller 可读流控制器
+       */
       start(controller) {
         body = controller
         init?.signal?.addEventListener(
@@ -64,6 +72,7 @@ function responseStream(status = 200) {
   }
 }
 
+/** 验证持续接收数据块时下载可跨过单次空闲超时并正确交付文件内容。 */
 it('文件每 19 秒取得字节，整段跨过 20 秒仍交付正确 Blob 和 MIME', async () => {
   const stream = responseStream()
   const result = requestBytes('/file')
@@ -82,6 +91,7 @@ it('文件每 19 秒取得字节，整段跨过 20 秒仍交付正确 Blob 和 M
   expect(vi.getTimerCount()).toBe(0)
 })
 
+/** 验证空数据块不重置空闲计时器且超时后停止下载并保留状态码。 */
 it('空块不算下载进展，连续 20 秒无数据时停止传输并保留状态码', async () => {
   const stream = responseStream()
   const result = requestBytes('/file').catch((e: unknown) => e)
@@ -98,6 +108,7 @@ it('空块不算下载进展，连续 20 秒无数据时停止传输并保留状
   expect(fetchMock).toHaveBeenCalledTimes(1)
 })
 
+/** 模拟一直挂起直到中止信号触发的响应头等待。 */
 function pendingHeaders(): void {
   fetchMock.mockImplementation(
     (_url, init) =>
@@ -118,6 +129,7 @@ function pendingHeaders(): void {
   )
 }
 
+/** 验证等待响应头超过默认预算时触发超时错误。 */
 it('等待响应头超过 20 秒仍会超时', async () => {
   pendingHeaders()
   const result = requestBytes('/file').catch((e: unknown) => e)
@@ -128,6 +140,7 @@ it('等待响应头超过 20 秒仍会超时', async () => {
   expect(caught.status).toBe(0)
 })
 
+/** 验证传输期间取消会保留中止原因并清理定时器。 */
 it('调用者中止正在传输的文件，保留中止原因并释放计时器', async () => {
   const stream = responseStream()
   const caller = new AbortController()
@@ -142,7 +155,12 @@ it('调用者中止正在传输的文件，保留中止原因并释放计时器'
   expect(vi.getTimerCount()).toBe(0)
 })
 
+/** 验证等待续期期间取消不会发起重放或退出会话。 */
 it('取消等待共享续期的下载不会发起重放或注销，也不会阻止共享续期完成', async () => {
+  /**
+   * 结束模拟的共享续期流程。
+   * @param value 续期是否成功
+   */
   let finish: (value: boolean) => void = () => undefined
   const refresh = vi.fn(
     () =>
@@ -172,6 +190,7 @@ it('取消等待共享续期的下载不会发起重放或注销，也不会阻�
   expect(vi.getTimerCount()).toBe(0)
 })
 
+/** 验证错误状态响应体停滞时仍按空闲超时返回并保留原状态码。 */
 it('响应体停止发送后，正常错误状态也按文件空闲超时返回', async () => {
   const stream = responseStream(403)
   const result = requestBytes('/file', { timeoutMs: 500 }).catch(
@@ -187,6 +206,7 @@ it('响应体停止发送后，正常错误状态也按文件空闲超时返回'
   expect(error.message).toContain('超时')
 })
 
+/** 验证收到响应头前取消时保留调用方提供的中止原因。 */
 it('调用方在收到响应前取消，保留真实中止原因', async () => {
   pendingHeaders()
   const caller = new AbortController()
@@ -198,6 +218,7 @@ it('调用方在收到响应前取消，保留真实中止原因', async () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
+/** 验证仅同一会话主体在令牌续期后允许继续复用请求上下文。 */
 it('只允许原会话主体在续期后继续读取文件', () => {
   const original = { session: 'session-a', token: 'original' }
   expect(
@@ -221,6 +242,7 @@ it('只允许原会话主体在续期后继续读取文件', () => {
   ).toBe(false)
 })
 
+/** 验证同一会话主体刷新令牌后可自动完成文件下载重试。 */
 it('同一真实主体的令牌轮换一次后，文件读取恢复', async () => {
   let token = 'before'
   configureApiClient({

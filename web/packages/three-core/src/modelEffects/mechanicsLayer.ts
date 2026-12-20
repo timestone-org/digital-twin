@@ -1,7 +1,4 @@
-/**
- * @fileoverview 风机机械与信标图层：双皮带轮转速比旋转、电机微振、离心叶轮、皮带动能流、
- * 全息雷达遥测环、三色顶部信标塔、机箱前沿流水灯与阀门/风阀状态光晕。
- */
+/** @fileoverview 机械与状态信标图层，驱动转动部件、微振、叶轮、皮带脉冲、雷达环、信标塔与指示光晕。 */
 import * as THREE from 'three'
 
 import { createGlowSpriteTexture } from './textures'
@@ -18,6 +15,7 @@ import type {
   MechanicsVibratorSpec,
 } from './schema'
 
+// 脉冲光带顶点着色器
 const PULSE_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -26,6 +24,7 @@ void main() {
 }
 `
 
+// 脉冲光带片元着色器
 const PULSE_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uOpacity;
@@ -38,18 +37,21 @@ void main() {
 }
 `
 
+/** 旋转节点运行时记录。 */
 interface RotorRuntime {
   spec: MechanicsRotorSpec
   node: THREE.Object3D
   baseRotation: THREE.Euler
 }
 
+/** 振动节点运行时记录。 */
 interface VibratorRuntime {
   spec: MechanicsVibratorSpec
   node: THREE.Object3D
   basePos: THREE.Vector3
 }
 
+/** 离心叶轮运行时记录。 */
 interface ImpellerRuntime {
   spec: MechanicsImpellerSpec
   group: THREE.Group
@@ -57,6 +59,7 @@ interface ImpellerRuntime {
   materials: THREE.Material[]
 }
 
+/** 传动皮带脉冲运行时记录。 */
 interface BeltRuntime {
   spec: MechanicsBeltSpec
   geometries: THREE.TubeGeometry[]
@@ -64,6 +67,7 @@ interface BeltRuntime {
   uniforms: { uTime: { value: number }; uOpacity: { value: number } }
 }
 
+/** 雷达状态环运行时记录。 */
 interface RadarCollarRuntime {
   spec: MechanicsRadarCollarSpec
   group: THREE.Group
@@ -74,6 +78,7 @@ interface RadarCollarRuntime {
   geometries: THREE.BufferGeometry[]
 }
 
+/** 顶部三色信标塔运行时记录。 */
 interface BeaconRuntime {
   spec: MechanicsBeaconSpec
   tierMats: [
@@ -88,6 +93,7 @@ interface BeaconRuntime {
   extraMats: THREE.Material[]
 }
 
+/** 机箱边缘流水灯运行时记录。 */
 interface EdgeLedRuntime {
   spec: MechanicsEdgeLedSpec
   geometries: THREE.TubeGeometry[]
@@ -99,12 +105,18 @@ interface EdgeLedRuntime {
   }
 }
 
+/** 指示光晕运行时记录。 */
 interface HaloRuntime {
   spec: MechanicsIndicatorHaloSpec
   sprite: THREE.Sprite
   material: THREE.SpriteMaterial
 }
 
+/**
+ * 在节点子树中按名称查找首个匹配对象。
+ * @param root 搜索根节点
+ * @param name 目标节点名称
+ */
 function findNode(root: THREE.Object3D, name: string): THREE.Object3D | null {
   let found: THREE.Object3D | null = null
   root.traverse((obj) => {
@@ -113,6 +125,11 @@ function findNode(root: THREE.Object3D, name: string): THREE.Object3D | null {
   return found
 }
 
+/**
+ * 判断故障变量是否处于激活状态。
+ * @param readVar 变量读取函数
+ * @param faultVar 故障变量键名
+ */
 function isFaultActive(
   readVar: (key: string) => number,
   faultVar: string,
@@ -120,6 +137,12 @@ function isFaultActive(
   return faultVar !== '' && readVar(faultVar) > 0.5
 }
 
+/**
+ * 判断主备速度变量是否指示设备运行中。
+ * @param readVar 变量读取函数
+ * @param speedVar 主速度变量键名
+ * @param secondarySpeedVar 备用速度变量键名
+ */
 function isRunningActive(
   readVar: (key: string) => number,
   speedVar: string,
@@ -129,6 +152,13 @@ function isRunningActive(
   return secondarySpeedVar !== '' && readVar(secondarySpeedVar) > 1
 }
 
+/**
+ * 根据冷热与加湿变量状态选择运行态边灯颜色。
+ * @param cool 制冷值
+ * @param heat 制热值
+ * @param steam 蒸汽加湿值
+ * @param mist 喷雾加湿值
+ */
 function runningEdgeColor(
   cool: number,
   heat: number,
@@ -155,6 +185,13 @@ export class MechanicsLayer {
   private readonly halos: HaloRuntime[] = []
   private readonly colorTmp = new THREE.Color()
 
+  /**
+   * 绑定模型目标节点并构建机械与信标视觉元素。
+   * @param spec 机械图层配置
+   * @param modelRoot 模型根节点
+   * @param theme 主题控制器
+   * @param coordScale 坐标缩放系数
+   */
   constructor(
     spec: MechanicsLayerSpec,
     modelRoot: THREE.Object3D,
@@ -167,6 +204,11 @@ export class MechanicsLayer {
     this.buildVisuals(spec)
   }
 
+  /**
+   * 绑定模型中需要旋转与微振的目标节点。
+   * @param spec 机械图层配置
+   * @param root 模型根节点
+   */
   private bindTargets(spec: MechanicsLayerSpec, root: THREE.Object3D): void {
     for (const r of spec.rotors) {
       const node = findNode(root, r.nodeName)
@@ -180,6 +222,10 @@ export class MechanicsLayer {
     }
   }
 
+  /**
+   * 创建图层配置声明的全部机械与状态视觉元素。
+   * @param spec 机械图层配置
+   */
   private buildVisuals(spec: MechanicsLayerSpec): void {
     for (const imp of spec.impellers)
       this.impellers.push(this.buildImpeller(imp))
@@ -193,6 +239,10 @@ export class MechanicsLayer {
     for (const h of spec.indicatorHalos) this.halos.push(this.buildHalo(h))
   }
 
+  /**
+   * 构建单个离心叶轮视觉组件。
+   * @param spec 叶轮配置
+   */
   private buildImpeller(spec: MechanicsImpellerSpec): ImpellerRuntime {
     const group = new THREE.Group()
     group.position.set(...spec.center)
@@ -244,6 +294,10 @@ export class MechanicsLayer {
     return { spec, group, geometries, materials }
   }
 
+  /**
+   * 构建单个传动皮带脉冲视觉组件。
+   * @param spec 皮带配置
+   */
   private buildBelt(spec: MechanicsBeltSpec): BeltRuntime {
     const uniforms = {
       uTime: { value: 0 },
@@ -272,6 +326,11 @@ export class MechanicsLayer {
     return { spec, geometries, material, uniforms }
   }
 
+  /**
+   * 创建用于雷达环的叠加透明基础材质。
+   * @param hex 十六进制颜色值
+   * @param opacity 初始透明度
+   */
   private makeAdditiveRingMat(
     hex: string,
     opacity: number,
@@ -286,6 +345,10 @@ export class MechanicsLayer {
     })
   }
 
+  /**
+   * 构建单个雷达状态环组件。
+   * @param spec 雷达环配置
+   */
   private buildCollar(spec: MechanicsRadarCollarSpec): RadarCollarRuntime {
     const group = new THREE.Group()
     group.position.set(...spec.center)
@@ -324,6 +387,10 @@ export class MechanicsLayer {
     }
   }
 
+  /**
+   * 创建信标塔单层灯罩材质。
+   * @param hex 十六进制颜色值
+   */
   private makeTierMaterial(hex: string): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
       color: new THREE.Color(hex),
@@ -334,6 +401,10 @@ export class MechanicsLayer {
     })
   }
 
+  /**
+   * 构建信标塔顶部光晕与点光源组件。
+   * @param spec 信标塔配置
+   */
   private buildBeaconTop(spec: MechanicsBeaconSpec): {
     halo: THREE.Sprite
     haloMat: THREE.SpriteMaterial
@@ -360,6 +431,10 @@ export class MechanicsLayer {
     return { halo, haloMat, light }
   }
 
+  /**
+   * 构建三色状态信标塔视觉组件。
+   * @param spec 信标塔配置
+   */
   private buildBeacon(spec: MechanicsBeaconSpec): BeaconRuntime {
     const root = new THREE.Group()
     root.position.set(...spec.position)
@@ -411,6 +486,10 @@ export class MechanicsLayer {
     }
   }
 
+  /**
+   * 构建机箱前沿流水灯带组件。
+   * @param spec 边灯配置
+   */
   private buildEdgeLeds(spec: MechanicsEdgeLedSpec): EdgeLedRuntime {
     const uniforms = {
       uTime: { value: 0 },
@@ -439,6 +518,10 @@ export class MechanicsLayer {
     return { spec, geometries, material, uniforms }
   }
 
+  /**
+   * 构建单个状态指示光晕组件。
+   * @param spec 光晕配置
+   */
   private buildHalo(spec: MechanicsIndicatorHaloSpec): HaloRuntime {
     const material = new THREE.SpriteMaterial({
       map: this.glowTex,
@@ -456,7 +539,14 @@ export class MechanicsLayer {
     return { spec, sprite, material }
   }
 
-  /** 每帧驱动皮带轮/叶轮旋转、振动、信标塔、边灯与指示光晕。 */
+  /**
+   * 按当前帧状态驱动机械运动、信标塔、边灯与指示光晕。
+   * @param deltaS 帧间隔秒数
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param worldScale 世界缩放系数
+   * @param motionScale 动效速率系数
+   */
   update(
     deltaS: number,
     elapsedS: number,
@@ -477,6 +567,13 @@ export class MechanicsLayer {
     this.updateEdgeLedsAndHalos(elapsedS, readVar, motionScale)
   }
 
+  /**
+   * 更新旋转节点与微振节点的姿态。
+   * @param deltaS 帧间隔秒数
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param motionScale 动效速率系数
+   */
   private updateRotorsAndVibrators(
     deltaS: number,
     elapsedS: number,
@@ -509,6 +606,13 @@ export class MechanicsLayer {
     }
   }
 
+  /**
+   * 更新离心叶轮转速与皮带脉冲动画。
+   * @param deltaS 帧间隔秒数
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param motionScale 动效速率系数
+   */
   private updateImpellersAndBelts(
     deltaS: number,
     elapsedS: number,
@@ -533,6 +637,12 @@ export class MechanicsLayer {
     }
   }
 
+  /**
+   * 根据故障与运行状态从调色板选取对应颜色。
+   * @param fault 是否处于故障态
+   * @param running 是否处于运行态
+   * @param palette 状态配色表
+   */
   private pickStatusColor(
     fault: boolean,
     running: boolean,
@@ -542,6 +652,12 @@ export class MechanicsLayer {
     return running ? palette.run : palette.standby
   }
 
+  /**
+   * 同步关联叶片材质的颜色与自发光强度。
+   * @param name 材质名称
+   * @param hex 目标颜色值
+   * @param running 是否处于运行态
+   */
   private updateBladeMaterial(
     name: string,
     hex: string,
@@ -556,6 +672,14 @@ export class MechanicsLayer {
     }
   }
 
+  /**
+   * 更新所有雷达状态环与信标塔表现。
+   * @param deltaS 帧间隔秒数
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param worldScale 世界缩放系数
+   * @param motionScale 动效速率系数
+   */
   private updateCollarsAndBeacon(
     deltaS: number,
     elapsedS: number,
@@ -584,6 +708,12 @@ export class MechanicsLayer {
     this.updateBeacon(elapsedS, readVar, worldScale)
   }
 
+  /**
+   * 更新三色信标塔的激活层与发光状态。
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param worldScale 世界缩放系数
+   */
   private updateBeacon(
     elapsedS: number,
     readVar: (key: string) => number,
@@ -622,6 +752,12 @@ export class MechanicsLayer {
     b.light.intensity = pulse * 0.9
   }
 
+  /**
+   * 更新边缘流水灯与全部状态指示光晕。
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param motionScale 动效速率系数
+   */
   private updateEdgeLedsAndHalos(
     elapsedS: number,
     readVar: (key: string) => number,
@@ -632,6 +768,12 @@ export class MechanicsLayer {
       this.updateSingleHalo(h, elapsedS, readVar, motionScale)
   }
 
+  /**
+   * 计算边缘流水灯当前应显示的颜色。
+   * @param spec 边灯配置
+   * @param readVar 变量读取函数
+   * @param running 是否处于运行态
+   */
   private edgeLedColor(
     spec: MechanicsEdgeLedSpec,
     readVar: (key: string) => number,
@@ -647,6 +789,12 @@ export class MechanicsLayer {
     )
   }
 
+  /**
+   * 更新边缘流水灯的颜色、流速与透明度。
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param motionScale 动效速率系数
+   */
   private updateEdgeLeds(
     elapsedS: number,
     readVar: (key: string) => number,
@@ -667,6 +815,13 @@ export class MechanicsLayer {
     e.uniforms.uOpacity.value = fault ? faultOpacity : running ? 0.78 : 0.28
   }
 
+  /**
+   * 更新单个状态指示光晕及关联材质的呼吸闪烁。
+   * @param h 光晕运行时记录
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param motionScale 动效速率系数
+   */
   private updateSingleHalo(
     h: HaloRuntime,
     elapsedS: number,
@@ -685,6 +840,7 @@ export class MechanicsLayer {
     }
   }
 
+  /** 释放信标塔与边缘流水灯占用的资源。 */
   private disposeBeaconAndLeds(): void {
     if (this.beacon !== null) {
       for (const g of this.beacon.geometries) g.dispose()
@@ -700,6 +856,7 @@ export class MechanicsLayer {
     }
   }
 
+  /** 销毁图层资源并恢复目标节点的初始姿态。 */
   dispose(): void {
     this.group.removeFromParent()
     for (const r of this.rotors) r.node.rotation.copy(r.baseRotation)

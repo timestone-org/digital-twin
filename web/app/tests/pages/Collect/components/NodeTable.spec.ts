@@ -16,6 +16,7 @@ import { DtCheckbox, DtSwitch } from '@dt/ui'
 import * as collect from '@/api/collect'
 import { useAuthStore } from '@/stores/auth'
 
+// 测试用采集点位夹具
 const POINT: CollectPoint = {
   id: 'pt-1',
   source_id: 'src-1',
@@ -35,6 +36,7 @@ const POINT: CollectPoint = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+// 测试用 OPC UA 数据源夹具
 const SOURCE: CollectSource = {
   id: 'src-1',
   code: 'OPC01',
@@ -139,6 +141,7 @@ vi.mock('@/pages/Collect/scripts/useArchiveOps', () => ({
 
 import NodeTable from '@/pages/Collect/components/NodeTable.vue'
 
+// 测试用具备管理与操作权限的用户夹具
 const USER: AuthUser = {
   id: 'u-1',
   username: 'admin',
@@ -159,6 +162,11 @@ const USER: AuthUser = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+/**
+ * 生成供集成测试使用的子组件桩。
+ * @param name 桩标识名
+ * @param emits 需要声明的事件名称列表
+ */
 function makeStub(name: string, emits: string[] = []) {
   return defineComponent({ emits, template: `<div data-s="${name}" />` })
 }
@@ -194,7 +202,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** NodeTable 表格交互与外部接线测试。 */
 describe('NodeTable', () => {
+  /** 验证行操作、批量操作、工具栏回调、详情弹窗及 HTTP 映射入口。 */
   it('覆盖表格行动作、批量条、工具栏回调、详情弹窗、HTTP 映射与 reload 暴露', async () => {
     vi.spyOn(collect, 'deletePoint').mockResolvedValue(undefined)
     vi.spyOn(collect, 'deletePoints').mockResolvedValue(undefined)
@@ -218,7 +228,6 @@ describe('NodeTable', () => {
     })
     await flushPromises()
 
-    // 表格单元格事件：勾选、点名开详情、归档开关、写值/编辑/删除按钮
     wrapper.getComponent(DtCheckbox).vm.$emit('update:modelValue', false)
     expect(archiveStub.toggleSelect).toHaveBeenCalledWith('pt-1', false)
     wrapper.getComponent(DtSwitch).vm.$emit('update:modelValue', false)
@@ -240,7 +249,6 @@ describe('NodeTable', () => {
     expect(editingStub.openWrite).toHaveBeenCalledWith(POINT)
     expect(editingStub.openEdit).toHaveBeenCalledWith(POINT)
 
-    // 批量条 & 工具栏事件
     const batch = wrapper.getComponent(BatchBarStub)
     batch.vm.$emit('edit')
     await flushPromises()
@@ -260,7 +268,6 @@ describe('NodeTable', () => {
     wrapper.getComponent(ImportStub).vm.$emit('imported')
     await (wrapper.vm as unknown as { reload: () => Promise<void> }).reload()
 
-    // 切换到 http 源展示映射入口并触发 imported
     await wrapper.setProps({
       source: { ...SOURCE, id: 'src-2', protocol: 'http' },
     })

@@ -1,9 +1,4 @@
-"""长回合里的委托身份续签。
-
-⚠ 这一份守的是一个真出过的缺陷：边缘签的身份头只有几十秒，而推进一个回合能跑
-几分钟——模型想一次就可能吃掉整份预算。不续签的话，回合后半段每一次工具调用
-都撞 platform 的 401，界面上显示成「points.search 没跑成」，而 platform 是好的。
-"""
+"""验证长回合中委托身份头的转发、缓存复用、并发隔离与续签契约。"""
 
 import asyncio
 
@@ -22,15 +17,23 @@ from lib.auth import (
 )
 from lib.utils.timeutils import utcnow
 
-USER = "01a03634-71b9-7038-880a-ce129b09b7d1"
-OTHER = "01a03634-71b9-7038-880a-ce129b09b7d2"
+USER = "01a03634-71b9-7038-880a-ce129b09b7d1"  # 测试用户标识
+OTHER = "01a03634-71b9-7038-880a-ce129b09b7d2"  # 另一测试用户标识
 
 
 def _exp(in_s: int) -> str:
+    """生成相对当前时间偏移的过期时间戳字符串。
+
+    Args: in_s。
+    """
     return str(int(utcnow().timestamp()) + in_s)
 
 
 def _headers(user_id: str, left_s: int, sig: str = "old") -> dict[str, str]:
+    """构造带签名与剩余有效期的委托身份请求头。
+
+    Args: user_id, left_s, sig。
+    """
     return {
         "X-Auth-User-Id": user_id,
         "X-Auth-Permissions": "W10",
@@ -40,7 +43,16 @@ def _headers(user_id: str, left_s: int, sig: str = "old") -> dict[str, str]:
 
 
 def _auth(minted: dict[str, str], seen: list[str] | None = None) -> AuthClient:
+    """构造返回固定签发头的鉴权客户端替身。
+
+    Args: minted, seen。
+    """
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """记录请求路径并返回预设签发头。
+
+        Args: request。
+        """
         if seen is not None:
             seen.append(request.url.path)
         return httpx.Response(200, headers=minted)
@@ -55,7 +67,16 @@ def _auth(minted: dict[str, str], seen: list[str] | None = None) -> AuthClient:
 def _platform(
     identity: DelegatedIdentity, sent: list[httpx.Headers]
 ) -> PlatformClient:
+    """构造记录出站请求头的平台客户端替身。
+
+    Args: identity, sent。
+    """
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """收集请求头并返回空列表响应。
+
+        Args: request。
+        """
         sent.append(request.headers)
         return httpx.Response(
             200,
@@ -75,26 +96,27 @@ def _platform(
 
 
 async def test_headers_with_time_left_go_out_untouched() -> None:
+    """验证有效期充足的委托身份头会原样透传。"""
     identity = DelegatedIdentity(_auth(_headers(USER, 60, "new")))
     sent: list[httpx.Headers] = []
 
     await _platform(identity, sent).list_sources(_headers(USER, 300))
 
-    # 没到续签线就去签，等于每次调用多一趟往返
     assert sent[0]["x-auth-sig"] == "old"
 
 
 async def test_headers_near_expiry_are_swapped_before_the_call() -> None:
+    """验证临近过期的委托身份头会在调用前自动续签替换。"""
     identity = DelegatedIdentity(_auth(_headers(USER, 60, "new")))
     sent: list[httpx.Headers] = []
 
     await _platform(identity, sent).list_sources(_headers(USER, 3))
 
-    # 修复前这里发出去的还是那组快过期的头，platform 回 401
     assert sent[0]["x-auth-sig"] == "new"
 
 
 async def test_an_already_expired_set_is_swapped_too() -> None:
+    """验证已过期的委托身份头同样会在调用前续签替换。"""
     identity = DelegatedIdentity(_auth(_headers(USER, 60, "new")))
     sent: list[httpx.Headers] = []
 
@@ -104,6 +126,7 @@ async def test_an_already_expired_set_is_swapped_too() -> None:
 
 
 async def test_the_new_set_is_reused_across_calls() -> None:
+    """验证新签发的委托身份头会在后续调用中缓存复用。"""
     trips: list[str] = []
     identity = DelegatedIdentity(_auth(_headers(USER, 60, "new"), trips))
     sent: list[httpx.Headers] = []
@@ -113,12 +136,12 @@ async def test_the_new_set_is_reused_across_calls() -> None:
     for _ in range(3):
         await platform.list_sources(stale)
 
-    # 调用方手里那份永远是旧的，不缓存的话每次调用都要再签一趟
     assert len(trips) == 1
     assert [one["x-auth-sig"] for one in sent] == ["new", "new", "new"]
 
 
 async def test_two_users_never_share_a_minted_set() -> None:
+    """验证不同用户的委托身份缓存相互隔离。"""
     identity = DelegatedIdentity(_auth(_headers(USER, 60, "mine")))
     sent: list[httpx.Headers] = []
     platform = _platform(identity, sent)
@@ -126,25 +149,30 @@ async def test_two_users_never_share_a_minted_set() -> None:
     await platform.list_sources(_headers(USER, 1))
     await platform.list_sources(_headers(OTHER, 300))
 
-    # 合成一格缓存的话，第二个用户会借到第一个人的身份
     assert sent[1]["x-auth-user-id"] == OTHER
     assert sent[1]["x-auth-sig"] == "old"
 
 
 async def test_a_caller_without_a_user_id_is_not_signed_for() -> None:
+    """验证缺少用户标识的请求不会触发代签发。"""
     trips: list[str] = []
     identity = DelegatedIdentity(_auth(_headers(USER, 60, "new"), trips))
     sent: list[httpx.Headers] = []
 
     await _platform(identity, sent).list_sources({"X-Auth-Sig": "orphan"})
 
-    # 说不清是谁的调用，正确的结局是下游按「少了头」拒掉
     assert trips == []
     assert sent[0]["x-auth-sig"] == "orphan"
 
 
 async def test_auth_being_down_is_raised_not_swallowed() -> None:
+    """验证鉴权服务不可用时会抛出异常而不回退使用旧头。"""
+
     def handler(_request: httpx.Request) -> httpx.Response:
+        """返回服务不可用响应。
+
+        Args: _request。
+        """
         return httpx.Response(503)
 
     auth = AuthClient(
@@ -158,14 +186,18 @@ async def test_auth_being_down_is_raised_not_swallowed() -> None:
             _headers(USER, 1)
         )
 
-    # 悄悄用旧头发出去的话，现象会退回成一条说不清的 401
     assert sent == []
 
 
 async def test_the_service_key_goes_with_every_reissue() -> None:
+    """验证每次续签请求都会携带服务级密钥请求头。"""
     seen: dict[str, str] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """记录请求头并返回新签发身份头。
+
+        Args: request。
+        """
         seen.update(request.headers)
         return httpx.Response(200, headers=_headers(USER, 60, "new"))
 
@@ -176,15 +208,18 @@ async def test_the_service_key_goes_with_every_reissue() -> None:
 
     await DelegatedIdentity(auth).fresh(_headers(USER, 1))
 
-    # 少了它，签发面对这一跳一律 401，而现象与「身份过期」是同一句话
     assert seen["x-service-key"] == "k" * 32
 
 
 async def test_one_slow_renewal_does_not_hold_up_another_user() -> None:
-    """⚠ 锁内禁长 IO：一把全局锁会让一个人卡住的续签挡住所有人的调用。"""
+    """验证单个用户的慢续签不会阻塞其他用户的身份续签。"""
     release = asyncio.Event()
 
     async def handler(request: httpx.Request) -> httpx.Response:
+        """阻塞指定用户的续签并立即响应其他用户。
+
+        Args: request。
+        """
         if USER in request.url.path:
             await release.wait()
         return httpx.Response(200, headers=_headers(OTHER, 300, "new"))
@@ -208,6 +243,7 @@ async def test_one_slow_renewal_does_not_hold_up_another_user() -> None:
 
 
 async def test_forwarding_and_reissue_preserve_the_account_name_claim() -> None:
+    """验证转发与续签均完整保留账号名声明与签名头。"""
     context = SignedContext(USER, "reader", encode_permissions([]), 1999999999)
     name = encode_identity("合成账号")
     signed = {

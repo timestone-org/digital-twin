@@ -1,8 +1,4 @@
-"""会话、消息与步骤的数据访问。只读写，不提交。
-
-⚠ 本模块里 `session` 一律指数据库会话，聊天会话写全 `chat_session`：两个词
-撞在一处时读代码的人会看反。
-"""
+"""提供对话会话、消息与步骤的查询与写入能力，不负责提交事务。"""
 
 import uuid
 from collections.abc import Sequence
@@ -19,29 +15,29 @@ from knowledge_server.apps.chat.models import (
 from knowledge_server.apps.chat.models.message import FAILED_QUESTION_KEY
 from lib.db import CrudBase
 
-# ⚠ 末位必须是唯一列：只按 `updated_at` 排的话，同一毫秒更新的两行在两次翻页
-# 之间可以换位置，于是分页会静默重复某一行、同时漏掉另一行
+# 默认列表排序（末位保证顺序稳定）
 DEFAULT_ORDER = (ChatSession.updated_at.desc(), ChatSession.id.asc())
 
 
 def _for_context() -> ColumnElement[bool]:
-    """排除只供回放显示的失败提问。"""
+    """构造排除失败回放提问的上下文筛选条件。"""
     return ~ChatMessage.content_json.contains({FAILED_QUESTION_KEY: True})
 
 
 class SessionCrud(CrudBase[ChatSession]):
-    """`kb_chat_sessions` 与它下挂的消息、步骤的数据访问。"""
+    """管理对话会话及其消息、步骤的数据访问。"""
 
     def __init__(self) -> None:
+        """初始化对话会话数据访问对象。"""
         super().__init__(ChatSession)
 
     @staticmethod
     def build_query(
         *, owner_id: uuid.UUID, is_archived: bool | None
     ) -> Select[tuple[ChatSession]]:
-        """按归属与归档状态构造列表查询。
+        """按归属用户与归档状态构造会话列表查询。
 
-        Args: owner_id, is_archived（None = 不过滤）。
+        Args: owner_id, is_archived（为空时不过滤）。
         """
         has_messages = (
             select(ChatMessage.id)
@@ -58,7 +54,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def lock_session(
         self, session: AsyncSession, chat_session_id: uuid.UUID
     ) -> None:
-        """同一对话的消息序号分配串行化；不跨外部 IO 持锁。
+        """锁定指定对话会话以串行化写入。
 
         Args: session, chat_session_id。
         """
@@ -71,10 +67,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def touch_session(
         self, session: AsyncSession, chat_session_id: uuid.UUID
     ) -> None:
-        """有了新的一轮：把会话顶到列表最前、清掉上一次的失败原因，版本号不动。
-
-        ⚠ 不动 `row_version`：它守的是范围与标题的并发改写，跟着每一轮涨的话，
-        前端手里那份版本号下一次改范围必然撞 409。
+        """更新会话活跃时间并清除最近一次失败原因。
 
         Args: session, chat_session_id。
         """
@@ -87,9 +80,9 @@ class SessionCrud(CrudBase[ChatSession]):
     async def record_error(
         self, session: AsyncSession, chat_session_id: uuid.UUID, reason: str
     ) -> None:
-        """记下这次对话最近一次回合失败的原因；下一轮成功落库时清掉。
+        """记录会话最近一次回合失败原因。
 
-        Args: session, chat_session_id, reason（给人看的一句，不带上游细节）。
+        Args: session, chat_session_id, reason。
         """
         await session.execute(
             update(ChatSession)
@@ -100,7 +93,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def max_seq(
         self, session: AsyncSession, chat_session_id: uuid.UUID
     ) -> int:
-        """这次对话里最大的消息序号；还没有消息时是 0。
+        """查询会话当前最大消息序号，无消息时为零。
 
         Args: session, chat_session_id。
         """
@@ -114,7 +107,10 @@ class SessionCrud(CrudBase[ChatSession]):
     async def last_message(
         self, session: AsyncSession, chat_session_id: uuid.UUID
     ) -> ChatMessage | None:
-        """读取物理末尾消息。调用方持有会话行锁。"""
+        """查询会话末尾消息。
+
+        Args: session, chat_session_id。
+        """
         return await session.scalar(
             select(ChatMessage)
             .where(ChatMessage.session_id == chat_session_id)
@@ -125,7 +121,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def last_context_message_id(
         self, session: AsyncSession, chat_session_id: uuid.UUID
     ) -> uuid.UUID | None:
-        """用于继续回合的最后一条消息的 id。
+        """查询用于续跑回合的最后一条消息标识。
 
         Args: session, chat_session_id。
         """
@@ -144,9 +140,9 @@ class SessionCrud(CrudBase[ChatSession]):
         *,
         is_context_read: bool = False,
     ) -> list[ChatMessage]:
-        """一次对话的消息，按会话内序号升序。
+        """按序号升序查询会话的全部消息。
 
-        Args: session, chat_session_id, is_context_read（是否用于模型和待续）。
+        Args: session, chat_session_id, is_context_read（是否仅读上下文）。
         """
         statement = select(ChatMessage).where(
             ChatMessage.session_id == chat_session_id
@@ -159,7 +155,7 @@ class SessionCrud(CrudBase[ChatSession]):
     async def steps_of(
         self, session: AsyncSession, message_ids: Sequence[uuid.UUID]
     ) -> dict[uuid.UUID, list[ChatStep]]:
-        """按消息批量取步骤，避免详情页 N+1。
+        """按消息标识批量查询关联步骤并分组。
 
         Args: session, message_ids。
         """

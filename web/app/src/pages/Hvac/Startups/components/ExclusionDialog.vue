@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 人工排除的填写弹窗：一次开机 + 一条原因。
- * ⚠ 排除不是删除——事件仍然留在列表里置灰显示，原因也一并显示出来。
- */
+/** @fileoverview 填写人工排除原因并提交排除开机事件的弹窗。 */
 import { computed, ref, watch } from 'vue'
 import { STARTUP_EXCLUSION_REASON_MAX } from '@dt/contracts'
 import { DtButton, DtModal, DtNotice, DtTextarea } from '@dt/ui'
@@ -26,7 +23,6 @@ const canSubmit = computed(
     reason.value.trim().length <= STARTUP_EXCLUSION_REASON_MAX,
 )
 
-// immediate 兼作初值：组件在「已经是打开态」时被挂载时，只监听变化的 watch 一次都不跑
 watch(
   () => props.modelValue,
   (open) => {

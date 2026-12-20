@@ -14,6 +14,7 @@ from knowledge_server.apps.knowledge.services.docx_preview import (
 )
 from knowledge_server.apps.knowledge.services.parsing import RawItem
 
+# 带红色图形的最小 Word 段落 XML
 _SHAPE_PARAGRAPH = """<w:p
  xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
  xmlns:v="urn:schemas-microsoft-com:vml"><w:r><w:pict><v:rect id="shape1"
@@ -23,14 +24,12 @@ _SHAPE_PARAGRAPH = """<w:p
 
 
 def _shape_docx() -> bytes:
-    """造一份有效、带红色 Word 图形的 DOCX。"""
+    """构造包含 Word 图形的最小 DOCX 字节内容。"""
     document = Document()
     body = cast(
         CT_Body,
-        # python-docx 的 stub 漏了 XMLchemy 动态生成的 body 描述符
         document.element.body,  # pyright: ignore[reportUnknownMemberType]
     )
-    # python-docx 的 CT_Body stub 继承未标注的 lxml insert
     body.insert(  # pyright: ignore[reportUnknownMemberType]
         len(body) - 1, parse_xml(_SHAPE_PARAGRAPH)
     )
@@ -40,7 +39,7 @@ def _shape_docx() -> bytes:
 
 
 async def _render() -> bytes:
-    """走生产派生器并校验基础 PDF 形状。"""
+    """调用生产派生器渲染样件并校验 PDF 文件头。"""
     made = await LibreOfficeDocxPreviewer(
         executable="soffice", timeout_s=30
     ).render(
@@ -52,7 +51,7 @@ async def _render() -> bytes:
 
 
 def main() -> None:
-    """只把 PDF 字节写到 stdout，供宿主的 Poppler 做像素断言。"""
+    """将生成的 PDF 字节写入标准输出。"""
     sys.stdout.buffer.write(asyncio.run(_render()))
 
 

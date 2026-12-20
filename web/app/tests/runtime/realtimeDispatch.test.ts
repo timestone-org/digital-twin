@@ -9,6 +9,10 @@ import {
 } from '@/runtime/realtimeDispatch'
 import { createTopicRegistry, type TopicHandler } from '@/runtime/topicRegistry'
 
+/**
+ * 构造用于测试帧分发的端口依赖与观测桩。
+ * @param overrides 需要覆盖的端口配置
+ */
 function setup(overrides: Partial<DispatchPorts> = {}) {
   const topics = createTopicRegistry()
   const onError = vi.fn()
@@ -46,6 +50,12 @@ function setup(overrides: Partial<DispatchPorts> = {}) {
   }
 }
 
+/**
+ * 构造序列化的 data 帧字符串。
+ * @param payload 帧载荷
+ * @param seq 帧序号
+ * @param topic 所属主题
+ */
 function dataFrame(payload: unknown, seq = 1, topic = 't1'): string {
   return JSON.stringify({
     type: 'data',
@@ -56,13 +66,16 @@ function dataFrame(payload: unknown, seq = 1, topic = 't1'): string {
   })
 }
 
+/** 验证单帧分发函数的载荷校验行为。 */
 describe('dispatchFrame', () => {
+  /** 验证对象载荷被转发给对应主题订阅者。 */
   it('对象载荷交给订阅者', () => {
     const { handler, ports } = setup()
     dispatchFrame(dataFrame({ a: 1 }), ports)
     expect(handler).toHaveBeenCalledWith({ a: 1 })
   })
 
+  /** 验证数组载荷不会被当作对象分发。 */
   it('数组载荷不当成对象分发', () => {
     const { handler, ports } = setup()
     dispatchFrame(dataFrame([1, 2]), ports)
@@ -70,7 +83,9 @@ describe('dispatchFrame', () => {
   })
 })
 
+/** 验证帧分发器的序号治理、换票合并与错误透传行为。 */
 describe('createFrameDispatcher', () => {
+  /** 验证序号基线建立、乱序重复丢弃与节流快照补偿。 */
   it('首帧建立基线，重复和倒退序号丢弃，缺口触发节流快照补偿', () => {
     const { handler, ports, requestSnapshot, setClock } = setup({
       snapshotThrottleMs: 5_000,
@@ -84,23 +99,21 @@ describe('createFrameDispatcher', () => {
     expect(handler.mock.calls).toEqual([[{ v: 10 }], [{ v: 11 }]])
     expect(requestSnapshot).not.toHaveBeenCalled()
 
-    // 11 -> 14 存在缺口：先触发补偿，并交付较新载荷
     dispatcher.dispatch(dataFrame({ v: 14 }, 14))
     expect(handler).toHaveBeenLastCalledWith({ v: 14 })
     expect(requestSnapshot).toHaveBeenCalledTimes(1)
     expect(requestSnapshot).toHaveBeenCalledWith('t1')
 
-    // 节流窗口内再次缺口不重复请求
     setClock(5_999)
     dispatcher.dispatch(dataFrame({ v: 18 }, 18))
     expect(requestSnapshot).toHaveBeenCalledTimes(1)
 
-    // 超过节流窗口后再次缺口重新触发补偿
     setClock(6_000)
     dispatcher.dispatch(dataFrame({ v: 22 }, 22))
     expect(requestSnapshot).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证退订、撤回订阅或重置连接时清理序号基线。 */
   it('退订、服务端撤回或重置连接时清理序号基线', () => {
     const { handler, ports, topics } = setup()
     const dispatcher = createFrameDispatcher(ports)
@@ -127,6 +140,7 @@ describe('createFrameDispatcher', () => {
     expect(handler).toHaveBeenLastCalledWith({ v: 4 })
   })
 
+  /** 验证没有订阅者的主题不会记录序号基线。 */
   it('无订阅者的主题不记录序号基线', () => {
     const { topics, ports } = setup()
     const dispatcher = createFrameDispatcher(ports)
@@ -138,7 +152,9 @@ describe('createFrameDispatcher', () => {
     expect(late).toHaveBeenCalledWith({ v: 2 })
   })
 
+  /** 验证并发 reauth_required 合并为单次刷新并回发新令牌。 */
   it('登录态并发 reauth_required 合并为一次异步刷新并发送新鲜令牌', async () => {
+    /** 占位回调，用于后续手动结算令牌刷新 Promise。 */
     let finish: (token: string | null) => void = () => undefined
     const refreshToken = vi.fn(
       () =>
@@ -168,7 +184,9 @@ describe('createFrameDispatcher', () => {
     })
   })
 
+  /** 验证连接重置后忽略在途刷新结果且刷新异常不导致未捕获拒绝。 */
   it('换票在途时连接重置会丢弃迟到的刷新结果，刷新抛错也不产生未捕获异常', async () => {
+    /** 占位回调，用于后续手动结算令牌刷新 Promise。 */
     let finish: (token: string | null) => void = () => undefined
     const refreshToken = vi
       .fn<() => Promise<string | null>>()
@@ -194,6 +212,7 @@ describe('createFrameDispatcher', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  /** 验证公开票据模式下收到 reauth_required 时直接复用原票据。 */
   it('公开票据模式收到 reauth_required 时直接复用原票据，不触发登录态刷新', () => {
     const refreshToken = vi.fn(() => Promise.resolve('should-not-use'))
     const { send, ports } = setup({
@@ -215,6 +234,7 @@ describe('createFrameDispatcher', () => {
     })
   })
 
+  /** 验证 ack 触发清理回调且 error 帧按请求标识透传。 */
   it('ack 帧触发清理回调，error 帧按 req_id 透传到主题与通道监听方', () => {
     const { onAck, onError, onChannelError, ports } = setup({
       topicOfRequest: (reqId) => (reqId === 'req-sub' ? 't1' : undefined),

@@ -33,6 +33,10 @@ async def switch_deployment(
     payload: DeploymentSwitchIn,
     actor: Actor,
 ) -> ModelDeploymentOut:
+    """将部署切换至目标模型版本并返回最新部署信息。
+
+    Args: session, identity, payload, actor。
+    """
     deployment = await deployment_service.lock_deployment(session, identity)
     await change_version(session, deployment, payload, actor)
     await session.flush()
@@ -45,6 +49,10 @@ async def rollback_deployment(
     payload: DeploymentRollbackIn,
     actor: Actor,
 ) -> ModelDeploymentOut:
+    """将部署回滚至指定切换记录的来源版本。
+
+    Args: session, identity, payload, actor。
+    """
     deployment = await deployment_service.lock_deployment(session, identity)
     previous = await switches.get_switch(session, payload.switch_id)
     if previous is None or previous.deployment_id != identity:
@@ -65,6 +73,10 @@ async def rollback_deployment(
 async def list_switches(
     session: AsyncSession, identity: uuid.UUID, query: ManagementListQuery
 ) -> CursorPage[DeploymentSwitchOut]:
+    """按游标分页查询部署的版本切换历史。
+
+    Args: session, identity, query。
+    """
     await deployment_service.get_deployment(session, identity)
     query = query.model_copy(update={"pagination": "cursor"})
     resource = f"deployment-switches:{identity}"

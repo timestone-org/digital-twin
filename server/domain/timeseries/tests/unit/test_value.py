@@ -1,4 +1,4 @@
-"""锁住归档两列的编解码：布尔量进数值列、其余进 JSON 文本列、0.0 不当空值。"""
+"""验证归档数值列与文本列的拆分编码、读取解码及边界行为。"""
 
 from datetime import UTC, datetime
 
@@ -21,10 +21,15 @@ from timeseries.value import read_value, split_value
 def test_split_puts_numbers_and_booleans_in_the_numeric_column(
     value: object, expected: tuple[float | None, str | None]
 ) -> None:
+    """验证数值与布尔值被拆分到数值列。
+
+    Args: value, expected。
+    """
     assert split_value(value) == expected
 
 
 def test_split_leaves_both_columns_empty_for_a_missing_reading() -> None:
+    """验证空值拆分后两列均为空。"""
     assert split_value(None) == (None, None)
 
 
@@ -43,33 +48,41 @@ def test_split_leaves_both_columns_empty_for_a_missing_reading() -> None:
 def test_split_encodes_everything_else_as_json_text(
     value: object, expected_text: str
 ) -> None:
+    """验证非数值类输入被拆分并序列化至文本列。
+
+    Args: value, expected_text。
+    """
     assert split_value(value) == (None, expected_text)
 
 
 def test_split_keeps_non_ascii_text_unescaped() -> None:
+    """验证非 ASCII 文本在文本列中保持原样不转义。"""
     assert split_value("出口温度") == (None, '"出口温度"')
 
 
 def test_split_sends_an_over_range_integer_to_the_text_column() -> None:
-    # ⚠ 溢出若抛出去，归档流会卡在同一条目上重试不休，整个数据源不再落库
+    """验证超出浮点表示范围的大整数写入文本列。"""
     assert split_value(10**400) == (None, "1" + "0" * 400)
 
 
 def test_split_falls_back_to_the_string_form_of_an_alien_object() -> None:
+    """验证非常规对象按其字符串形式写入文本列。"""
     moment = datetime(2026, 8, 14, 8, 0, tzinfo=UTC)
     assert split_value(moment) == (None, '"2026-08-14 08:00:00+00:00"')
 
 
 def test_read_prefers_the_numeric_column() -> None:
+    """验证两列同时存在时读取优先取数值列。"""
     assert read_value(3.5, '"stale"') == 3.5
 
 
 def test_read_keeps_zero_as_a_reading() -> None:
-    # ⚠ 判真假会让 0.0 掉进文本分支，读出一个陈旧的字符串
+    """验证数值零被视为有效读数而非空值。"""
     assert read_value(0.0, '"stale"') == 0.0
 
 
 def test_read_yields_none_when_both_columns_are_empty() -> None:
+    """验证两列均为空时读取结果为空。"""
     assert read_value(None, None) is None
 
 
@@ -87,6 +100,10 @@ def test_read_yields_none_when_both_columns_are_empty() -> None:
 def test_read_decodes_the_text_column_as_json(
     value_text: str, expected: object
 ) -> None:
+    """验证文本列可被还原为对应的标量或容器值。
+
+    Args: value_text, expected。
+    """
     assert read_value(None, value_text) == expected
 
 
@@ -96,6 +113,10 @@ def test_read_decodes_the_text_column_as_json(
     ids=["空串", "散文", "半截 JSON"],
 )
 def test_read_returns_undecodable_text_verbatim(value_text: str) -> None:
+    """验证无法解析的文本列内容原样返回。
+
+    Args: value_text。
+    """
     assert read_value(None, value_text) == value_text
 
 
@@ -105,8 +126,10 @@ def test_read_returns_undecodable_text_verbatim(value_text: str) -> None:
     ids=["NaN", "正无穷", "负无穷"],
 )
 def test_split_treats_a_non_finite_number_as_no_value(value: float) -> None:
-    # 读侧的 JSON 序列化是 allow_nan=False：这一行进了 value_num，
-    # 凡窗口内含它的历史请求就整个 500
+    """验证非有限浮点数被视作空值丢弃。
+
+    Args: value。
+    """
     assert split_value(value) == (None, None)
 
 
@@ -118,19 +141,21 @@ def test_split_treats_a_non_finite_number_as_no_value(value: float) -> None:
 def test_a_non_finite_number_does_not_land_in_the_text_column(
     value: float,
 ) -> None:
-    # ⚠ 只把它从数值列拿掉是不够的：落文本列会写出 NaN 字面量，
-    # 读回来还是 nan，问题只是换了个列
+    """验证非有限浮点数不会写入文本列。
+
+    Args: value。
+    """
     _, value_text = split_value(value)
     assert value_text is None
 
 
 def test_split_drops_a_container_holding_a_non_finite_number() -> None:
-    # json 会把它写成 `Infinity`，那不是合法 JSON——Python 自己读得回来，
-    # SQL 的 ::jsonb 与任何非 Python 读者都会炸
+    """验证包含非有限浮点数的容器被视作空值丢弃。"""
     assert split_value([1.0, float("inf")]) == (None, None)
 
 
 def test_split_keeps_a_container_of_finite_numbers() -> None:
+    """验证仅含有限浮点数的容器可正常写入文本列。"""
     assert split_value([1.0, 2.5]) == (None, "[1.0, 2.5]")
 
 
@@ -147,6 +172,10 @@ def test_split_keeps_a_container_of_finite_numbers() -> None:
 def test_split_keeps_exact_range_integers_and_large_floats_in_numeric_column(
     value: int | float, expected: tuple[float | None, str | None]
 ) -> None:
+    """验证精确范围内的整数和大浮点数写入数值列。
+
+    Args: value, expected。
+    """
     assert split_value(value) == expected
 
 
@@ -164,14 +193,20 @@ def test_split_keeps_exact_range_integers_and_large_floats_in_numeric_column(
 def test_split_routes_integers_beyond_float64_precision_to_text_column(
     value: int, expected_text: str
 ) -> None:
+    """验证超出数值列精确范围的整数写入文本列。
+
+    Args: value, expected_text。
+    """
     assert split_value(value) == (None, expected_text)
 
 
 def test_split_drops_an_integer_exceeding_json_digit_limit() -> None:
+    """验证超过序列化位数上限的超大整数被视作空值丢弃。"""
     assert split_value(10**5000) == (None, None)
 
 
 def test_split_drops_a_dict_with_unserializable_keys() -> None:
+    """验证包含不可序列化键的字典被视作空值丢弃。"""
     assert split_value({(1, 2): "x"}) == (None, None)
 
 
@@ -197,6 +232,10 @@ def test_split_drops_a_dict_with_unserializable_keys() -> None:
 def test_split_sanitizes_lone_surrogates_into_valid_utf8_json(
     value: object, expected_text: str
 ) -> None:
+    """验证孤立代理码点被替换为合法 UTF-8 字符后写入文本列。
+
+    Args: value, expected_text。
+    """
     value_num, value_text = split_value(value)
     assert value_num is None
     assert value_text == expected_text
@@ -204,8 +243,13 @@ def test_split_sanitizes_lone_surrogates_into_valid_utf8_json(
 
 
 def test_split_sanitizes_surrogates_from_alien_object_string_form() -> None:
+    """验证非常规对象字符串表示中的孤立代理码点被替换清理。"""
+
     class SurrogateObject:
+        """字符串表示包含孤立代理码点的测试对象。"""
+
         def __str__(self) -> str:
+            """返回包含孤立代理码点的文本。"""
             return f"err:{chr(0xD800)}"
 
     value_num, value_text = split_value(SurrogateObject())
@@ -227,4 +271,8 @@ def test_split_sanitizes_surrogates_from_alien_object_string_form() -> None:
 def test_split_preserves_valid_unicode_around_surrogate_range(
     value: str, expected_text: str
 ) -> None:
+    """验证代理区边界附近的合法字符和字面转义被原样保留。
+
+    Args: value, expected_text。
+    """
     assert split_value(value) == (None, expected_text)

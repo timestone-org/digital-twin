@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 三维空间类型配置字段渲染器：支持 `vec3`、`path3d` 与 `bbox3d`。
+ * @fileoverview 三维空间类型配置字段渲染器，支持 vec3、path3d 与 bbox3d。
  */
 import type { EffectPluginConfigField } from '@dt/contracts'
 import { DtButton, DtHelpTip, DtIconButton, DtNumberInput } from '@dt/ui'
@@ -35,6 +35,11 @@ const pathPoints = computed<readonly (readonly [number, number, number])[]>(
   },
 )
 
+/**
+ * 将未知输入规整为三维数值元组，无效时回退至默认值。
+ * @param val 原始输入值
+ * @param fb 默认三维元组
+ */
 function tripleOf(
   val: unknown,
   fb: readonly [number, number, number],
@@ -59,12 +64,23 @@ const bboxVal = computed(() => {
   }
 })
 
+/**
+ * 更新 vec3 字段指定坐标轴的值并向外发出变更。
+ * @param axis 坐标轴索引
+ * @param val 新坐标值
+ */
 function updateVec3(axis: 0 | 1 | 2, val: number | undefined): void {
   const next: [number, number, number] = [...vec3Val.value]
   next[axis] = val ?? 0
   emit('update:modelValue', next)
 }
 
+/**
+ * 更新路径中指定顶点某一坐标轴的值并向外发出变更。
+ * @param idx 路径点索引
+ * @param axis 坐标轴索引
+ * @param val 新坐标值
+ */
 function updatePathPoint(
   idx: number,
   axis: 0 | 1 | 2,
@@ -95,6 +111,7 @@ watch(
 
 const minPathPoints = computed(() => props.field.minPoints ?? 2)
 
+/** 在路径末尾追加一个新路径点。 */
 function addPathPoint(): void {
   const last = pathPoints.value[pathPoints.value.length - 1] ?? [0, 1, 0]
   pathRowIds.value.push(nextPathRowId++)
@@ -104,6 +121,10 @@ function addPathPoint(): void {
   ])
 }
 
+/**
+ * 移除指定索引处的路径点。
+ * @param idx 路径点索引
+ */
 function removePathPoint(idx: number): void {
   pathRowIds.value.splice(idx, 1)
   emit(
@@ -112,6 +133,12 @@ function removePathPoint(idx: number): void {
   )
 }
 
+/**
+ * 更新包围盒最小或最大角点某一坐标轴的值。
+ * @param bound 角点边界
+ * @param axis 坐标轴索引
+ * @param val 新坐标值
+ */
 function updateBbox(
   bound: 'min' | 'max',
   axis: 0 | 1 | 2,

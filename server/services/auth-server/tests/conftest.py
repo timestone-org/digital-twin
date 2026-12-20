@@ -1,9 +1,4 @@
-"""全局 fixture。
-
-L2/L3 打真实 Postgres（SQLite 上全绿的迁移可以在生产直接失败），
-每条用例包在一个回滚事务里，互不残留；Redis 用进程内假件，
-真实过期时序由单独的集成用例覆盖。
-"""
+"""提供 auth-server 测试套件的全局 fixture。"""
 
 import os
 import socket
@@ -24,6 +19,10 @@ from lib.testing import InMemoryCache
 
 
 def _reachable(host: str, port: int) -> bool:
+    """检测目标主机与端口是否可建立网络连接。
+
+    Args: host, port。
+    """
     try:
         with socket.create_connection((host, port), timeout=2):
             return True
@@ -33,7 +32,7 @@ def _reachable(host: str, port: int) -> bool:
 
 @pytest.fixture(scope="session")
 def settings() -> Settings:
-    """从 .env / 环境变量装载配置；缺配置直接跳过依赖真库的层。"""
+    """装载测试配置，配置不完整时跳过依赖数据库的用例。"""
     try:
         return load_settings(Settings)
     except Exception as error:
@@ -42,6 +41,7 @@ def settings() -> Settings:
 
 @pytest.fixture(scope="session", autouse=True)
 def _logging() -> None:
+    """初始化测试环境的日志输出配置。"""
     configure_logging(
         service="auth-server",
         role="test",
@@ -53,7 +53,10 @@ def _logging() -> None:
 
 @pytest.fixture(scope="session")
 def postgres_available(settings: Settings) -> bool:
-    """本机能否连到测试用的 Postgres。"""
+    """判断测试数据库是否可用。
+
+    Args: settings。
+    """
     if os.getenv("AUTH_TEST_SKIP_DB") == "true":
         return False
     return _reachable(settings.postgres_host, settings.postgres_port)
@@ -61,14 +64,20 @@ def postgres_available(settings: Settings) -> bool:
 
 @pytest.fixture
 def _database_required(postgres_available: bool) -> None:
-    """真实事务用例需要测试数据库。Args: postgres_available。"""
+    """在数据库不可用时跳过依赖真实数据库的用例。
+
+    Args: postgres_available。
+    """
     if not postgres_available:
         pytest.skip("本机连不到测试 Postgres")
 
 
 @pytest.fixture
 async def container(settings: Settings) -> AsyncIterator[Container]:
-    """真库 + 假缓存的容器。"""
+    """构造并回收测试用的服务依赖容器。
+
+    Args: settings。
+    """
     built = build_container(settings)
     patched = Container(
         settings=built.settings,
@@ -92,7 +101,10 @@ async def app_client(
     _database_required: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[httpx.AsyncClient]:
-    """整装应用的客户端。每条用例一个回滚事务，用完不留痕。"""
+    """提供单用例事务隔离的异步测试客户端。
+
+    Args: settings, _database_required, monkeypatch。
+    """
     application = build_app(settings)
     built: Container = application.state.container
     swapped = _with_test_doubles(built)
@@ -100,8 +112,6 @@ async def app_client(
 
     connection = await swapped.database.engine.connect()
     transaction = await connection.begin()
-    # join_transaction_mode="create_savepoint"：请求内的 commit 只落到保存点，
-    # 外层事务最后整体回滚，跨请求可见但不留痕
     maker = async_sessionmaker(
         bind=connection,
         expire_on_commit=False,
@@ -110,6 +120,7 @@ async def app_client(
 
     @asynccontextmanager
     async def scoped_session() -> AsyncIterator[AsyncSession]:
+        """提供单次请求作用域的异步数据库会话。"""
         async with maker() as session:
             try:
                 yield session
@@ -137,6 +148,10 @@ async def app_client(
 
 
 def _with_test_doubles(built: Container) -> Container:
+    """构造使用测试缓存替身的服务依赖容器。
+
+    Args: built。
+    """
     cache = InMemoryCache()
     tokens = built.tokens.__class__(
         codec=built.tokens.codec,
@@ -184,6 +199,10 @@ def _with_test_doubles(built: Container) -> Container:
 
 
 def _relimit(limiter: object, cache: InMemoryCache) -> object:
+    """返回绑定新缓存实例的限流器副本。
+
+    Args: limiter, cache。
+    """
     return limiter.__class__(
         cache=cache,
         namespace=limiter.namespace,

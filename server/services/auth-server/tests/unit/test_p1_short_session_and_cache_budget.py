@@ -1,4 +1,4 @@
-"""P1 认证短事务与 API 密钥缓存超时预算回归（BUG-015）。"""
+"""验证认证短事务边界与 API 密钥缓存超时预算契约。"""
 
 from __future__ import annotations
 
@@ -68,19 +68,21 @@ from lib.ratelimit import FixedWindowLimiter
 from lib.testing import FrozenClock, InMemoryCache
 from lib.utils.timeutils import utcnow
 
-NOW = datetime(2026, 12, 18, 8, 0, tzinfo=UTC)
-HASHER = PasswordHasher()
+NOW = datetime(2026, 12, 18, 8, 0, tzinfo=UTC)  # 固定测试基准时间
+HASHER = PasswordHasher()  # 共享口令散列器
 
 
 class _TrackedSessions:
-    """记录任一时刻是否仍持有未释放的数据库会话。"""
+    """记录任一时刻活跃数据库会话数量的测试工厂。"""
 
     def __init__(self) -> None:
+        """初始化会话计数。"""
         self.open_count = 0
         self.opened_total = 0
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """提供计数的异步会话上下文。"""
         self.open_count += 1
         self.opened_total += 1
         try:
@@ -90,25 +92,40 @@ class _TrackedSessions:
 
 
 class _DummySession:
+    """提供最小会话接口的测试替身。"""
+
     def add(self, item: object) -> None:
+        """为新增的密钥实体补全主键与创建时间。
+
+        Args: item。
+        """
         if isinstance(item, ApiKey):
             item.id = item.id or uuid.uuid4()
             item.created_at = item.created_at or NOW
 
     async def flush(self) -> None:
-        return None
+        """模拟异步刷盘操作。"""
+        return None  # noqa: RET501
 
 
 class _StallingCache:
-    """模拟 Redis 黑洞挂死：读写都超过 Nginx 500ms 预算。"""
+    """模拟读写超时的测试缓存。"""
 
     def __init__(self, *, delay_s: float = 0.4) -> None:
+        """初始化模拟延迟与调用计数。
+
+        Args: delay_s。
+        """
         self.delay_s = delay_s
         self.get_calls = 0
         self.set_calls = 0
         self.delete_calls = 0
 
     async def get_json(self, key: str) -> object:
+        """模拟带延迟的缓存读取。
+
+        Args: key。
+        """
         del key
         self.get_calls += 1
         await asyncio.sleep(self.delay_s)
@@ -117,11 +134,19 @@ class _StallingCache:
     async def set_json(
         self, key: str, value: object, *, ttl_s: int | None = None
     ) -> None:
+        """模拟带延迟的缓存写入。
+
+        Args: key, value, ttl_s。
+        """
         del key, value, ttl_s
         self.set_calls += 1
         await asyncio.sleep(self.delay_s)
 
     async def delete(self, *keys: str) -> int:
+        """模拟带延迟的缓存删除。
+
+        Args: keys。
+        """
         del keys
         self.delete_calls += 1
         await asyncio.sleep(self.delay_s)
@@ -129,23 +154,41 @@ class _StallingCache:
 
 
 class _FastTrackingCache(InMemoryCache):
+    """记录缓存读写期间活跃数据库会话数的内存缓存。"""
+
     def __init__(self, tracker: _TrackedSessions) -> None:
+        """初始化会话跟踪器与观测记录列表。
+
+        Args: tracker。
+        """
         super().__init__()
         self.tracker = tracker
         self.open_during_io: list[int] = []
 
     async def get_json(self, key: str) -> object:
+        """记录读缓存时的会话数并返回缓存值。
+
+        Args: key。
+        """
         self.open_during_io.append(self.tracker.open_count)
         return await super().get_json(key)
 
     async def set_json(
         self, key: str, value: object, *, ttl_s: int | None = None
     ) -> None:
+        """记录写缓存时的会话数并存储缓存值。
+
+        Args: key, value, ttl_s。
+        """
         self.open_during_io.append(self.tracker.open_count)
         await super().set_json(key, value, ttl_s=ttl_s)
 
 
 def _uses_request_transaction(dependant: object) -> bool:
+    """判断依赖树中是否包含请求级数据库事务依赖。
+
+    Args: dependant。
+    """
     stack = [dependant]
     while stack:
         current = stack.pop()
@@ -156,6 +199,7 @@ def _uses_request_transaction(dependant: object) -> bool:
 
 
 def _token_service() -> TokenService:
+    """构造测试用令牌服务。"""
     return TokenService(
         codec=JwtCodec(
             signing_key="a" * 32,
@@ -169,6 +213,7 @@ def _token_service() -> TokenService:
 
 
 def _make_actor() -> tuple[Role, User, Identity, Operation]:
+    """构造测试用角色、操作者账号、身份与操作上下文。"""
     role = Role(id=uuid.uuid4(), name="viewer", description="", is_builtin=True)
     actor = User(
         id=uuid.uuid4(),
@@ -201,18 +246,39 @@ def _stub_write_crud(
     actor: User,
     actor_identity: Identity,
 ) -> None:
+    """替换写路径依赖的数据库查询与锁操作。
+
+    Args: monkeypatch, role, actor, actor_identity。
+    """
+
     async def lock_op(
         _s: AsyncSession, _uid: uuid.UUID, *_codes: str
     ) -> Identity:
+        """返回预设操作者身份。
+
+        Args: _s, _uid, _codes。
+        """
         return actor_identity
 
     async def get_role(_s: AsyncSession, _rid: object) -> Role:
+        """返回预设角色。
+
+        Args: _s, _rid。
+        """
         return role
 
     async def role_codes(_s: AsyncSession, _rid: uuid.UUID) -> frozenset[str]:
+        """返回空权限码集合。
+
+        Args: _s, _rid。
+        """
         return frozenset()
 
     async def load_id(_s: AsyncSession, user: User) -> Identity:
+        """补全用户字段并返回空权限身份。
+
+        Args: _s, user。
+        """
         user.id = user.id or uuid.uuid4()
         user.role = role
         user.created_at = NOW
@@ -220,12 +286,24 @@ def _stub_write_crud(
         return Identity(user, frozenset(), frozenset(), frozenset())
 
     async def load_by_id(_s: AsyncSession, _uid: uuid.UUID) -> Identity:
+        """返回预设操作者身份。
+
+        Args: _s, _uid。
+        """
         return actor_identity
 
     async def get_user(_s: AsyncSession, _uid: uuid.UUID) -> User:
+        """返回预设用户。
+
+        Args: _s, _uid。
+        """
         return actor
 
     async def rotate(_s: AsyncSession, _user: User, _hashed: str) -> bool:
+        """模拟口令更新成功。
+
+        Args: _s, _user, _hashed。
+        """
         return True
 
     monkeypatch.setattr(user_service, "lock_operator_for_write", lock_op)
@@ -242,7 +320,7 @@ def _stub_write_crud(
 
 
 def test_argon2_and_verify_routes_do_not_pin_request_transaction() -> None:
-    """BUG-015: 7 个含 argon2/Redis 热路径端点均不得绑定请求级数据库事务。"""
+    """验证热路径端点均未绑定请求级数据库事务依赖。"""
     targets = {
         "verify",
         "create_session_from_api_key",
@@ -274,7 +352,7 @@ def test_argon2_and_verify_routes_do_not_pin_request_transaction() -> None:
 async def test_api_key_cache_stall_bounds_timeout_and_skips_second_stall() -> (
     None
 ):
-    """BUG-015: Redis 挂死时在 0.05s 内降级，且跳过 _remember 避免二次阻塞。"""
+    """验证缓存超时时限内降级且跳过二次写入。"""
     cache = _StallingCache(delay_s=0.4)
     service = ApiKeyService(
         hasher=BoundedHasher(HASHER, max_concurrency=2, name="test"),
@@ -318,16 +396,37 @@ def _verify_service_for_test(
     key_row: ApiKey,
     identity: Identity,
 ) -> VerifyService:
+    """构造测试用鉴权校验服务。
+
+    Args: monkeypatch, cache, key_row, identity。
+    """
+
     async def get_by_prefix(_s: AsyncSession, _prefix: str) -> ApiKey:
+        """返回预设 API 密钥行。
+
+        Args: _s, _prefix。
+        """
         return key_row
 
     async def get_by_id(_s: AsyncSession, _key_id: uuid.UUID) -> ApiKey:
+        """返回预设 API 密钥行。
+
+        Args: _s, _key_id。
+        """
         return key_row
 
     async def load_id(_s: AsyncSession, _uid: uuid.UUID) -> Identity:
+        """返回预设调用者身份。
+
+        Args: _s, _uid。
+        """
         return identity
 
     async def rules_of(_s: AsyncSession) -> tuple[RuleView, ...]:
+        """返回预设路由规则元组。
+
+        Args: _s。
+        """
         return (
             RuleView(
                 path_pattern="/api/v1/platform/*",
@@ -363,7 +462,10 @@ def _verify_service_for_test(
 async def test_verify_releases_session_before_redis_and_argon2(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-015: /verify API Key 路径在 Redis 与 argon2 期间不持有数据库会话。"""
+    """验证密钥校验在缓存与散列期间不持有数据库会话。
+
+    Args: monkeypatch。
+    """
     tracker = _TrackedSessions()
     cache = _FastTrackingCache(tracker)
     minted = mint_key()
@@ -382,6 +484,10 @@ async def test_verify_releases_session_before_redis_and_argon2(
     async def tracked_verify(
         self: BoundedHasher, plain: str, hashed: str
     ) -> bool:
+        """记录校验期间的活跃会话数并委托真实校验。
+
+        Args: plain, hashed。
+        """
         open_during_verify.append(tracker.open_count)
         return await real_verify(self, plain, hashed)
 
@@ -422,16 +528,28 @@ async def test_verify_releases_session_before_redis_and_argon2(
 def _track_argon2(
     monkeypatch: pytest.MonkeyPatch, tracker: _TrackedSessions
 ) -> list[int]:
+    """拦截散列操作并记录调用时的活跃会话数。
+
+    Args: monkeypatch, tracker。
+    """
     open_during_argon2: list[int] = []
     real_hash, real_verify = BoundedHasher.hash, BoundedHasher.verify
 
     async def tracked_hash(self: BoundedHasher, plain: str) -> str:
+        """记录散列期间的活跃会话数。
+
+        Args: plain。
+        """
         open_during_argon2.append(tracker.open_count)
         return await real_hash(self, plain)
 
     async def tracked_verify(
         self: BoundedHasher, plain: str, hashed: str
     ) -> bool:
+        """记录校验期间的活跃会话数。
+
+        Args: plain, hashed。
+        """
         open_during_argon2.append(tracker.open_count)
         return await real_verify(self, plain, hashed)
 
@@ -443,7 +561,10 @@ def _track_argon2(
 async def test_user_and_api_key_writes_hash_outside_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-015: 建号、重置密码与签发密钥在 argon2 期间均不持会话。"""
+    """验证创建用户、重置密码与签发密钥在散列期间不持有数据库会话。
+
+    Args: monkeypatch。
+    """
     tracker = _TrackedSessions()
     hasher = BoundedHasher(HASHER, max_concurrency=2, name="pwd")
     open_during_argon2 = _track_argon2(monkeypatch, tracker)
@@ -490,7 +611,10 @@ async def test_user_and_api_key_writes_hash_outside_session(
 async def test_register_and_change_password_hash_outside_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-015: 自助注册与自助改密在 argon2 期间均不持会话。"""
+    """验证自助注册与改密在散列期间不持有数据库会话。
+
+    Args: monkeypatch。
+    """
     tracker = _TrackedSessions()
     hasher = BoundedHasher(HASHER, max_concurrency=2, name="pwd")
     open_during_argon2 = _track_argon2(monkeypatch, tracker)
@@ -547,7 +671,6 @@ async def test_register_and_change_password_hash_outside_session(
                 new_password="BrandNewPassword123!",
             ),
         )
-    # 并发场景：库里散列已在校验后变化
     stale_hash = actor.hashed_password
     actor.hashed_password = HASHER.hash("OtherPass123!")
     with pytest.raises(CurrentPasswordIncorrect):
@@ -567,7 +690,10 @@ async def test_register_and_change_password_hash_outside_session(
 async def test_detached_deps_release_session_immediately(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-015: detached 身份/操作/权限依赖在读取完毕后立即释放会话。"""
+    """验证分离式身份与权限依赖在读取后立即释放会话。
+
+    Args: monkeypatch。
+    """
     tracker = _TrackedSessions()
     _role, actor, identity, _op = _make_actor()
     tokens = _token_service()
@@ -583,6 +709,10 @@ async def test_detached_deps_release_session_immediately(
     )
 
     async def load_id(_s: AsyncSession, _uid: uuid.UUID) -> Identity:
+        """返回预设操作者身份。
+
+        Args: _s, _uid。
+        """
         return identity
 
     monkeypatch.setattr(

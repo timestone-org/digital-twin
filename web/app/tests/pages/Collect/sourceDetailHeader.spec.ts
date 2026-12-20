@@ -22,6 +22,7 @@ beforeEach(() => {
   auth.accessToken = 'token'
 })
 
+// 测试用数据源对象
 const SOURCE: CollectSource = {
   id: 's1',
   name: '一号车间 PLC',
@@ -49,6 +50,11 @@ const SOURCE: CollectSource = {
   updated_at: '2026-08-01T00:00:00.000Z',
 }
 
+/**
+ * 按文本或无障碍标签查找头部按钮。
+ * @param wrapper 已挂载的组件包装器
+ * @param text 按钮文本或 aria-label
+ */
 function button(wrapper: ReturnType<typeof mount>, text: string) {
   const found = wrapper
     .findAll('button')
@@ -57,6 +63,7 @@ function button(wrapper: ReturnType<typeof mount>, text: string) {
   return found
 }
 
+/** 验证执行连通性测试时仅该按钮显示加载态且断开按钮禁用。 */
 it('连通性测试在跑时只有它转圈，断开按钮只是暂不可点', () => {
   const wrapper = mount(SourceDetailHeader, {
     props: { source: SOURCE, busy: 'test', refreshing: false },
@@ -66,6 +73,7 @@ it('连通性测试在跑时只有它转圈，断开按钮只是暂不可点', (
   expect(button(wrapper, '断开').attributes('disabled')).toBeDefined()
 })
 
+/** 验证删除数据源按钮使用危险语义样式。 */
 it('删除数据源按钮用危险色', () => {
   const wrapper = mount(SourceDetailHeader, {
     props: { source: SOURCE, busy: null, refreshing: false },

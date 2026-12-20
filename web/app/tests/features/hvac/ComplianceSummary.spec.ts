@@ -1,8 +1,9 @@
-/** @fileoverview 逐台季节和实际达标范围的可见契约。 */
+/** @fileoverview 达标范围摘要组件的季节展示、空态与分组聚合单元测试。 */
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import ComplianceSummary from '@/features/hvac/ComplianceSummary.vue'
 
+/** 验证同房间不同季节并存以及单边不限范围的展示格式。 */
 it('同一房间可以同时显示冬季和非冬季，单边不限不会变成零', () => {
   const wrapper = mount(ComplianceSummary, {
     props: {
@@ -43,6 +44,7 @@ it('同一房间可以同时显示冬季和非冬季，单边不限不会变成�
   expect(wrapper.text()).toContain('K02 · 非冬季 · 温度 不限～28 ℃')
 })
 
+/** 验证无快照与未限制范围两种状态的不同展示。 */
 it('未配置范围与没有快照是两种不同的展示', () => {
   const empty = mount(ComplianceSummary, { props: { items: [] } })
   expect(empty.text()).toBe('')
@@ -52,6 +54,7 @@ it('未配置范围与没有快照是两种不同的展示', () => {
   expect(unrestricted.text()).toContain('未限制范围')
 })
 
+/** 验证仅合并季节与范围一致的机组并保留全部序号。 */
 it('只合并季节和范围相同的机组，保留所有空调序号', () => {
   const wrapper = mount(ComplianceSummary, {
     props: {

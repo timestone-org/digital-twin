@@ -1,9 +1,6 @@
-"""Python 的 `bucket_start` 与真库的 `time_bucket` 必须逐格相同。
+"""时间桶边界对齐集成测试。
 
-⚠ 这是台账里最容易静默写歪的一处（docs/DATASET_DESIGN.md §4.5.1）：SQL 按一种
-边界分桶、Python 按另一种算水位时，行会成批落进**隔壁那一格**，而数值本身合法，
-没有任何一处会报错。故这条对着真库逐格比对，不用假件——假件等于把要验的东西
-自己再实现一遍。
+验证分桶起点计算、增量跨桶语义与回看边界在多时区和夏令时场景下与数据库一致。
 """
 
 from collections.abc import Mapping
@@ -34,7 +31,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_archive_connection_uses_the_history_budget(
     archive: ArchiveWriter, settings: Settings
 ) -> None:
-    """归档查询沿用生产历史连接的完整超时预算。"""
+    """验证归档查询沿用历史连接的完整超时预算。Args: archive, settings。"""
     async with archive.database.session() as session:
         applied = await session.scalar(
             text(
@@ -45,10 +42,7 @@ async def test_archive_connection_uses_the_history_budget(
     assert applied == settings.collect_history_statement_timeout_ms
 
 
-# 覆盖三类桶宽：整除一天的、不整除一天的、以及不整除「两个原点之差」的。
-# ⚠ 中间那一类是关键——1s/1min/1h/1d 在 2000-01-01 与 2000-01-03 两个原点下
-# 算出来一模一样，只用它们测等于没测
-WIDTHS = (
+WIDTHS = (  # 待核验的桶宽样本集合
     timedelta(seconds=1),
     timedelta(seconds=7),
     timedelta(seconds=11),
@@ -60,10 +54,9 @@ WIDTHS = (
     timedelta(hours=7),
     timedelta(days=1),
 )
-# 含夏令时的两个时区：本仓出厂值不跨夏令时，但时区是配置项
+# 覆盖常规与夏令时时区
 ZONES = ("Asia/Shanghai", "UTC", "America/New_York", "Europe/Berlin")
-# 含一个春季前跳日与一个秋季回拨日
-MOMENTS = (
+MOMENTS = (  # 覆盖常规时刻与夏令时切换日
     datetime(2026, 8, 24, 3, 17, 43, 512_000, tzinfo=UTC),
     datetime(1999, 5, 5, 20, 1, 2, tzinfo=UTC),
     datetime(2026, 3, 8, 9, 30, tzinfo=UTC),
@@ -78,13 +71,12 @@ async def bucket_in_sql(
     width: timedelta,
     zone: str,
 ) -> datetime:
-    """问真库：这一刻的桶起点是哪一刻。
+    """查询指定时刻在给定桶宽与时区下的桶起点。
 
     Args: history_source, moment, width, zone。
     """
     rows = await history_source.fetch_all(
-        # SQL 表达式来自生产常量；时刻、桶宽与时区全部绑定。
-        "SELECT "  # noqa: S608
+        "SELECT "  # noqa: S608  # 表达式来自固定定义，查询参数均已绑定
         + build_bucket_expression()
         + " AS bucket_start FROM (SELECT CAST(:moment AS timestamptz) AS ts)"
         " AS sample",
@@ -99,6 +91,10 @@ async def bucket_in_sql(
 async def test_every_width_and_moment_lands_where_postgres_puts_it(
     history_source: ReadOnlyHistorySource, zone: str
 ) -> None:
+    """验证各桶宽与时刻组合的分桶起点与数据库结果一致。
+
+    Args: history_source, zone。
+    """
     mismatched: list[str] = []
     for width in WIDTHS:
         for moment in MOMENTS:
@@ -117,11 +113,7 @@ async def test_every_width_and_moment_lands_where_postgres_puts_it(
 async def test_the_seven_minute_width_would_catch_a_wrong_origin(
     history_source: ReadOnlyHistorySource,
 ) -> None:
-    """这条是上面那张表的守门人：它保证矩阵里有一个能分辨原点的宽度。
-
-    ⚠ 两个候选原点（2000-01-01 与 2000-01-03）差 172800 秒。整除它的桶宽在两种
-    取法下算出来完全相同，全用那类宽度的话，原点写错也一路全绿。
-    """
+    """验证七分钟桶宽能够区分错误的分桶原点。Args: history_source。"""
     width = timedelta(minutes=7)
     assert 172_800 % int(width.total_seconds()) != 0
     moment = datetime(2026, 8, 24, 3, 17, 43, tzinfo=UTC)
@@ -172,6 +164,10 @@ async def test_the_production_query_keeps_postgres_wall_clock_bucket_identity(
     archive: ArchiveWriter,
     case: tuple[datetime, timedelta, datetime],
 ) -> None:
+    """验证夏令时切换时刻的桶归属与数据库本地时钟规则一致。
+
+    Args: history_source, archive, case。
+    """
     moment, width, expected = case
     zone = "America/New_York"
     point_code = "dst_temperature"
@@ -202,7 +198,10 @@ async def test_delta_uses_the_previous_nonempty_identity_in_real_history(
     archive: ArchiveWriter,
     case: str,
 ) -> None:
-    """前驱身份的末值可能晚于目标的最早样本，稀疏请求仍须经过中间桶。"""
+    """验证增量汇总按前驱非空桶计算跨桶差值。
+
+    Args: history_source, archive, case。
+    """
     samples, starts, width = delta_case(case)
     point_code = "dst_counter"
     await archive.write(point_code, samples)
@@ -228,7 +227,7 @@ async def test_delta_uses_the_previous_nonempty_identity_in_real_history(
 def delta_case(
     case: str,
 ) -> tuple[list[Sample], tuple[datetime, ...], timedelta]:
-    """独立字面量输入，不用生产分桶函数生成期望。
+    """返回增量汇总测试场景的样本、目标桶起点与桶宽。
 
     Args: case。
     """
@@ -261,13 +260,14 @@ def delta_case(
 
 @dataclass(frozen=True)
 class TransactionHistory:
-    """同一只读事务里执行生产查询，验证 session 时区不会改变回看边界。"""
+    """在指定只读会话中执行历史查询的适配器。"""
 
     session: AsyncSession
 
     async def fetch_all(
         self, sql: str, params: Mapping[str, object]
     ) -> list[dict[str, object]]:
+        """执行参数化查询并返回行映射列表。Args: sql, params。"""
         result = await self.session.execute(text(sql), params)
         return [dict(row) for row in result.mappings()]
 
@@ -279,6 +279,10 @@ class TransactionHistory:
 async def test_delta_lookback_is_absolute_in_each_database_session_timezone(
     archive: ArchiveWriter, session_timezone: str, case: str
 ) -> None:
+    """验证增量回看上限不受数据库会话时区影响。
+
+    Args: archive, session_timezone, case。
+    """
     samples, starts, width, expected = lookback_case(case)
     point_code = "dst_lookback"
     await archive.write(point_code, samples)
@@ -309,7 +313,7 @@ async def test_delta_lookback_is_absolute_in_each_database_session_timezone(
 def lookback_case(
     case: str,
 ) -> tuple[list[Sample], tuple[datetime, ...], timedelta, float | None]:
-    """24/48 小时的字面量前驱；秋季超时前驱即使 context 读到也不可接力。
+    """返回不同夏令时跨度下的增量回看测试输入与期望结果。
 
     Args: case。
     """

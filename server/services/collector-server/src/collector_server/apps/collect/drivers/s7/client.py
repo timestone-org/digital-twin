@@ -1,8 +1,4 @@
-"""西门子 S7 异步客户端窄适配器：将第三方 `s7` 依赖与异常收口在此。
-
-未来扩展受控写值时，可在本文件的 `S7Client` 与 `Snap7AsyncAdapter` 中
-对称增补 `write_area`，其余会话与管线代码无需调整。
-"""
+"""定义西门子 S7 异步客户端协议与适配器。"""
 
 from typing import Protocol
 
@@ -18,7 +14,7 @@ from snap7.type import Area, Parameter
 
 from collectwire.s7 import S7Options, S7ProtocolArea
 
-_AREA_MAP: dict[S7ProtocolArea, Area] = {
+_AREA_MAP: dict[S7ProtocolArea, Area] = {  # 协议存储区到客户端枚举的映射
     "db": Area.DB,
     "i": Area.PE,
     "q": Area.PA,
@@ -27,39 +23,49 @@ _AREA_MAP: dict[S7ProtocolArea, Area] = {
 
 
 class S7TransportFailure(ConnectionError):
-    """连接中断、握手失败或网络超时，需由会话心跳触发重连。"""
+    """表示 S7 连接中断、握手失败或网络超时。"""
 
 
 class S7AuthRejected(PermissionError):
-    """PLC 拒绝认证或 PUT/GET 访问权限。"""
+    """表示 PLC 拒绝认证或访问权限。"""
 
 
 class S7AreaAccessRejected(ValueError):
-    """单个存储区或 DB 块读取被 PLC 拒绝，不拆整机连接。"""
+    """表示单个存储区或 DB 块读取被 PLC 拒绝。"""
 
 
 class S7Client(Protocol):
-    """S7 驱动消费的最小异步客户端接口（只读一期，可对称扩展写接口）。"""
+    """定义 S7 驱动依赖的最小异步客户端接口。"""
 
-    async def connect(self) -> None: ...
+    async def connect(self) -> None:
+        """建立与 PLC 的异步连接。"""
+        ...
 
-    async def disconnect(self) -> None: ...
+    async def disconnect(self) -> None:
+        """断开与 PLC 的异步连接。"""
+        ...
 
-    def is_connected(self) -> bool: ...
+    def is_connected(self) -> bool:
+        """返回当前是否处于已连接状态。"""
+        ...
 
-    def pdu_length(self) -> int: ...
+    def pdu_length(self) -> int:
+        """返回当前协商的 PDU 字节长度。"""
+        ...
 
     async def read_area(
         self, area: S7ProtocolArea, db_number: int, start: int, size: int
-    ) -> bytes: ...
+    ) -> bytes:
+        """读取指定存储区范围内的原始字节。
+
+        Args: area, db_number, start, size。
+        """
+        ...
 
 
 def _tsap_to_rack_slot(remote_tsap: int) -> tuple[int, int, int]:
-    """将 16 位远端 TSAP 无损拆解为 `(connection_type, rack, slot)`。
+    """将 16 位远端 TSAP 拆解为连接类型、机架号与槽号三元组。
 
-    python-snap7 v3 的 `AsyncClient.connect` 内部按
-    `(connection_type << 8) | (rack << 5) | slot` 重算 `remote_tsap`，
-    反向拆解可完全通过公开接口精确传递任意 TSAP。
     Args: remote_tsap。
     """
     return (
@@ -70,7 +76,7 @@ def _tsap_to_rack_slot(remote_tsap: int) -> tuple[int, int, int]:
 
 
 class Snap7AsyncAdapter:
-    """`python-snap7` v3 `AsyncClient` 的类型安全薄封装。"""
+    """封装西门子 S7 异步连接与存储区读取客户端。"""
 
     def __init__(
         self,
@@ -80,6 +86,10 @@ class Snap7AsyncAdapter:
         options: S7Options,
         request_timeout_s: float,
     ) -> None:
+        """初始化 S7 异步客户端适配器配置。
+
+        Args: host, port, options, request_timeout_s。
+        """
         self._host = host
         self._port = port
         self._options = options
@@ -87,6 +97,7 @@ class Snap7AsyncAdapter:
         self._client = Snap7AsyncClient()
 
     async def connect(self) -> None:
+        """按连接配置建立与 PLC 的异步连接。"""
         self._client.set_param(Parameter.RecvTimeout, self._request_timeout_ms)
         self._client.set_param(
             Parameter.PDURequest, self._options.max_pdu_bytes
@@ -121,20 +132,27 @@ class Snap7AsyncAdapter:
             raise S7TransportFailure("S7 连接建立失败") from error
 
     async def disconnect(self) -> None:
+        """断开与 PLC 的异步连接并忽略断开异常。"""
         try:
             await self._client.disconnect()
         except (S7Error, OSError):
             return
 
     def is_connected(self) -> bool:
+        """返回客户端当前是否已连接。"""
         return bool(self._client.get_connected())
 
     def pdu_length(self) -> int:
+        """返回当前协商的 PDU 字节长度。"""
         return int(self._client.get_pdu_length())
 
     async def read_area(
         self, area: S7ProtocolArea, db_number: int, start: int, size: int
     ) -> bytes:
+        """读取指定存储区与偏移范围的原始字节数据。
+
+        Args: area, db_number, start, size。
+        """
         try:
             raw = await self._client.read_area(
                 _AREA_MAP[area], db_number, start, size

@@ -1,10 +1,19 @@
-/** @fileoverview 层级图的纯文档编辑操作。 */
+/** @fileoverview 层级图文档的纯编辑与内容摘要操作。 */
 import { validate } from './graph'
 import type { GraphDocument, GraphNode, NodeKind } from './types'
 
+/**
+ * 深拷贝层级图文档。
+ * @param document 待拷贝的层级图文档
+ */
 export function clone(document: GraphDocument): GraphDocument {
   return structuredClone(document)
 }
+
+/**
+ * 创建空白层级图文档。
+ * @param title 文档标题
+ */
 export function blank(title: string): GraphDocument {
   return {
     schemaVersion: 1,
@@ -16,6 +25,14 @@ export function blank(title: string): GraphDocument {
     viewport: { x: 50, y: 40, zoom: 1 },
   }
 }
+
+/**
+ * 在指定位置插入新节点并返回校验后的文档。
+ * @param document 当前层级图文档
+ * @param kind 节点类型
+ * @param position 期望放置位置
+ * @param id 新节点标识
+ */
 export function insertNode(
   document: GraphDocument,
   kind: NodeKind,
@@ -58,6 +75,13 @@ export function insertNode(
   })
   return validate(result)
 }
+/**
+ * 在两个节点间添加连线并返回校验后的文档。
+ * @param document 当前层级图文档
+ * @param source 起始节点标识
+ * @param target 目标节点标识
+ * @param id 新连线标识
+ */
 export function connectNodes(
   document: GraphDocument,
   source: string,
@@ -69,6 +93,13 @@ export function connectNodes(
     edges: [...document.edges, { id, source, target }],
   })
 }
+
+/**
+ * 删除选中的节点、相关连线及指定连线。
+ * @param document 当前层级图文档
+ * @param ids 待删除节点标识列表
+ * @param edgeId 待删除连线标识
+ */
 export function removeSelection(
   document: GraphDocument,
   ids: readonly string[],
@@ -86,6 +117,12 @@ export function removeSelection(
     ),
   }
 }
+
+/**
+ * 批量更新节点位置并返回校验后的文档。
+ * @param document 当前层级图文档
+ * @param positions 节点标识与新位置列表
+ */
 export function moveNodes(
   document: GraphDocument,
   positions: readonly Pick<GraphNode, 'id' | 'position'>[],
@@ -100,7 +137,10 @@ export function moveNodes(
   })
 }
 
-/** 判断内容是否变化的签名；视口只随下一次内容修改一并保存，单独平移缩放不算修改。 */
+/**
+ * 计算用于判断内容是否变化的文档签名（忽略视口变化）。
+ * @param document 待计算签名的层级图文档
+ */
 export function signature(document: GraphDocument | null): string {
   if (!document) return ''
   return JSON.stringify([
@@ -122,6 +162,10 @@ export function signature(document: GraphDocument | null): string {
   ])
 }
 
+/**
+ * 计算用于判断绘图内容是否变化的文档签名。
+ * @param document 待计算签名的层级图文档
+ */
 export function drawingSignature(document: GraphDocument | null): string {
   if (!document) return ''
   return JSON.stringify([

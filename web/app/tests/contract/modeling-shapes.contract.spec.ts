@@ -1,11 +1,4 @@
-/**
- * @fileoverview 把分析建模的线形钉在 platform-server 的 openapi.json 上。
- *
- * 手写的类型比真接口**宽松**时，typecheck、lint 与单测全绿——编译器无从知道
- * 后端把那个字段叫什么。做法：每个类型用 `Record<keyof T, true>` 在**类型层**
- * 枚举一遍键（漏一个或多一个都过不了 typecheck），再和 openapi 的 properties
- * 比对，两头都锁住。
- */
+/** @fileoverview 验证分析建模前端契约类型与 platform-server OpenAPI 规范的字段及枚举一致性。 */
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -71,12 +64,13 @@ import type {
   OpenModelWarning,
 } from '@dt/contracts'
 
+/** OpenAPI 模型定义精简结构。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
   enum?: string[]
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// platform-server OpenAPI 规范文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -90,8 +84,10 @@ const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
   components: { schemas: Record<string, OpenApiSchema> }
 }
 
+/** 对象属性键集合的类型映射。 */
 type Keys<T> = Record<keyof T, true>
 
+// BDM 目录项字段集合
 const BDM_ITEM = {
   identifier: true,
   code: true,
@@ -101,10 +97,12 @@ const BDM_ITEM = {
   table_type: true,
   unit: true,
 } satisfies Keys<ModelingBdmCatalogItem>
+// BDM 系统列表字段集合
 const BDM_SYSTEMS = {
   items: true,
   system_filter_available: true,
 } satisfies Keys<ModelingBdmSystems>
+// BDM 目录分页响应字段集合
 const BDM_CATALOG = {
   kind: true,
   total: true,
@@ -113,6 +111,7 @@ const BDM_CATALOG = {
   system_filter_available: true,
   items: true,
 } satisfies Keys<ModelingBdmCatalog>
+// BDM 能力配置字段集合
 const BDM_CAPABILITIES = {
   is_configured: true,
   timezone: true,
@@ -122,6 +121,7 @@ const BDM_CAPABILITIES = {
   max_rows: true,
   load_timeout_s: true,
 } satisfies Keys<ModelingBdmCapabilities>
+// BDM 指标来源字段集合
 const BDM_INDICATOR_SOURCE = {
   source_type: true,
   source_id: true,
@@ -130,6 +130,7 @@ const BDM_INDICATOR_SOURCE = {
   unit: true,
   is_selectable: true,
 } satisfies Keys<ModelingBdmIndicatorSource>
+// BDM 指标定义字段集合
 const BDM_INDICATOR = {
   id: true,
   code: true,
@@ -137,6 +138,7 @@ const BDM_INDICATOR = {
   unit: true,
   sources: true,
 } satisfies Keys<ModelingBdmIndicator>
+// BDM 指标列表响应字段集合
 const BDM_INDICATORS = {
   total: true,
   page: true,
@@ -144,6 +146,7 @@ const BDM_INDICATORS = {
   items: true,
 } satisfies Keys<ModelingBdmIndicators>
 
+// 算子端口定义字段集合
 const PORT = {
   name: true,
   contract: true,
@@ -152,6 +155,7 @@ const PORT = {
   description: true,
 } satisfies Keys<ModelingPort>
 
+// 画布算子定义字段集合
 const OPERATOR = {
   code: true,
   name: true,
@@ -169,11 +173,13 @@ const OPERATOR = {
   observation_kinds: true,
 } satisfies Keys<ModelingOperator>
 
+// 节点画布坐标字段集合
 const NODE_POSITION = {
   left: true,
   top: true,
 } satisfies Keys<ModelingNodePosition>
 
+// 计算图节点字段集合
 const GRAPH_NODE = {
   id: true,
   operator: true,
@@ -182,6 +188,7 @@ const GRAPH_NODE = {
   position: true,
 } satisfies Keys<ModelingGraphNode>
 
+// 计算图连线字段集合
 const GRAPH_EDGE = {
   id: true,
   from_node: true,
@@ -190,6 +197,7 @@ const GRAPH_EDGE = {
   to_port: true,
 } satisfies Keys<ModelingGraphEdge>
 
+// 观测节点定义字段集合
 const OBSERVATION = {
   id: true,
   kind: true,
@@ -198,20 +206,24 @@ const OBSERVATION = {
   columns: true,
   position: true,
 } satisfies Keys<ModelingObservation>
+// 观测列元信息字段集合
 const OBSERVED_COLUMN = {
   key: true,
   dtype: true,
   unit: true,
 } satisfies Keys<ModelingObservationColumn>
+// 观测输出结构字段集合
 const OBSERVED_OUTPUT = {
   columns: true,
   has_time_index: true,
 } satisfies Keys<ModelingObservationOutput>
+// 观测校验问题字段集合
 const OBSERVATION_ISSUE = {
   observation_id: true,
   message: true,
 } satisfies Keys<ModelingObservationIssue>
 
+// 流水线计算图字段集合
 const GRAPH = {
   observations: true,
   format_version: true,
@@ -219,12 +231,14 @@ const GRAPH = {
   edges: true,
 } satisfies Keys<ModelingGraph>
 
+// 计算图校验问题字段集合
 const GRAPH_ISSUE = {
   message: true,
   node_id: true,
   edge_id: true,
 } satisfies Keys<ModelingGraphIssue>
 
+// 计算图校验结果字段集合
 const GRAPH_CHECK = {
   computation_key: true,
   observation_outputs: true,
@@ -235,6 +249,7 @@ const GRAPH_CHECK = {
   known_columns: true,
 } satisfies Keys<ModelingGraphCheck>
 
+// 流水线摘要字段集合
 const PIPELINE_SUMMARY = {
   id: true,
   code: true,
@@ -248,6 +263,7 @@ const PIPELINE_SUMMARY = {
   updated_at: true,
 } satisfies Keys<ModelingPipelineSummary>
 
+// 流水线目录字段集合
 const PIPELINE_FOLDER = {
   id: true,
   name: true,
@@ -257,10 +273,12 @@ const PIPELINE_FOLDER = {
   updated_at: true,
 } satisfies Keys<ModelingPipelineFolder>
 
+// 流水线移动结果字段集合
 const PIPELINE_MOVE = {
   moved_count: true,
 } satisfies Keys<ModelingPipelineMoveResult>
 
+// 流水线详情字段集合
 const PIPELINE = {
   computation_key: true,
   graph_revision: true,
@@ -268,6 +286,7 @@ const PIPELINE = {
   graph: true,
 } satisfies Keys<ModelingPipeline>
 
+// 节点运行摘要字段集合
 const NODE_RUN_SUMMARY = {
   node_id: true,
   operator: true,
@@ -279,6 +298,7 @@ const NODE_RUN_SUMMARY = {
   error_text: true,
 } satisfies Keys<ModelingNodeRunSummary>
 
+// 节点运行详情字段集合
 const NODE_RUN = {
   ...NODE_RUN_SUMMARY,
   preview: true,
@@ -288,6 +308,7 @@ const NODE_RUN = {
   fitted: true,
 } satisfies Keys<ModelingNodeRun>
 
+// 内置模板摘要字段集合
 const BUILTIN_TEMPLATE = {
   key: true,
   label: true,
@@ -295,6 +316,7 @@ const BUILTIN_TEMPLATE = {
   category: true,
 } satisfies Keys<ModelingBuiltinTemplate>
 
+// 流水线运行摘要字段集合
 const RUN_SUMMARY = {
   id: true,
   pipeline_id: true,
@@ -318,6 +340,7 @@ const RUN_SUMMARY = {
   created_at: true,
 } satisfies Keys<ModelingRunSummary>
 
+// 流水线运行详情字段集合
 const RUN = {
   computation_key: true,
   ...RUN_SUMMARY,
@@ -325,6 +348,7 @@ const RUN = {
   nodes: true,
 } satisfies Keys<ModelingRun>
 
+// 模型版本摘要字段集合
 const VERSION_SUMMARY = {
   id: true,
   pipeline_id: true,
@@ -347,6 +371,7 @@ const VERSION_SUMMARY = {
   folder_id: true,
 } satisfies Keys<ModelingVersionSummary>
 
+// 模型版本详情字段集合
 const VERSION = {
   ...VERSION_SUMMARY,
   signature: true,
@@ -356,16 +381,19 @@ const VERSION = {
   description: true,
 } satisfies Keys<ModelingVersion>
 
+// 参数与特征映射字段集合
 const PARAM_MAP = {
   param: true,
   feature: true,
 } satisfies Keys<ModelingParamMap>
 
+// 模型绑定引用位置字段集合
 const BINDING_USAGE = {
   table_code: true,
   column_key: true,
 } satisfies Keys<ModelingBindingUsage>
 
+// 模型绑定记录字段集合
 const BINDING = {
   id: true,
   fx_code: true,
@@ -380,11 +408,13 @@ const BINDING = {
   updated_at: true,
 } satisfies Keys<ModelingBinding>
 
+// 模型绑定影响范围字段集合
 const BINDING_IMPACT = {
   ...BINDING,
   usages: true,
 } satisfies Keys<ModelingBindingImpact>
 
+// 模型部署详情字段集合
 const DEPLOYMENT = {
   id: true,
   code: true,
@@ -408,7 +438,7 @@ const DEPLOYMENT = {
   updated_at: true,
 } satisfies Keys<ModelDeployment>
 
-// ⚠ 没有 `plaintext`：明文只在铸出来那一次的回执里出现
+// 模型 API 密钥字段集合
 const API_KEY = {
   id: true,
   deployment_id: true,
@@ -421,22 +451,26 @@ const API_KEY = {
   created_at: true,
 } satisfies Keys<ModelApiKey>
 
+// 新签发模型 API 密钥字段集合
 const API_KEY_MINTED = {
   ...API_KEY,
   plaintext: true,
 } satisfies Keys<ModelApiKeyMinted>
 
+// 模型调用统计字段集合
 const CALL_STAT = {
   day: true,
   total: true,
   failed: true,
 } satisfies Keys<ModelCallStat>
 
+// 开放模型基础信息字段集合
 const OPEN_MODEL_INFO = {
   code: true,
   version: true,
 } satisfies Keys<OpenModelInfo>
 
+// 开放模型警告条目字段集合
 const OPEN_MODEL_WARNING = {
   row: true,
   column: true,
@@ -444,16 +478,19 @@ const OPEN_MODEL_WARNING = {
   message: true,
 } satisfies Keys<OpenModelWarning>
 
+// 开放模型预测结果字段集合
 const OPEN_MODEL_PREDICT = {
   model: true,
   predictions: true,
   warnings: true,
 } satisfies Keys<OpenModelPredict>
 
+// 开放模型缺失值策略字段集合
 const OPEN_MODEL_MISSING_POLICY = {
   on_missing: true,
   on_null: true,
 } satisfies Keys<OpenModelMissingPolicy>
+// 开放模型输入特征字段集合
 const OPEN_MODEL_INPUT = {
   key: true,
   label: true,
@@ -463,11 +500,13 @@ const OPEN_MODEL_INPUT = {
   default_on_missing: true,
   missing_policy: true,
 } satisfies Keys<OpenModelInput>
+// 开放模型派生特征字段集合
 const OPEN_MODEL_DERIVED = {
   key: true,
   by: true,
   label: true,
 } satisfies Keys<OpenModelDerived>
+// 开放模型输出字段集合
 const OPEN_MODEL_OUTPUT = {
   key: true,
   label: true,
@@ -475,6 +514,7 @@ const OPEN_MODEL_OUTPUT = {
   dtype: true,
   task: true,
 } satisfies Keys<OpenModelOutput>
+// 开放模型签名字段集合
 const OPEN_MODEL_SIGNATURE = {
   task: true,
   invoke_url: true,
@@ -486,6 +526,7 @@ const OPEN_MODEL_SIGNATURE = {
   derived: true,
   output: true,
 } satisfies Keys<OpenModelSignature>
+// 开放模型数据周期字段集合
 const OPEN_MODEL_DATA_PERIOD = {
   kind: true,
   interval_ms: true,
@@ -493,41 +534,49 @@ const OPEN_MODEL_DATA_PERIOD = {
   timezone: true,
 } satisfies Keys<OpenModelFixedDataPeriod> & Keys<OpenModelCalendarDataPeriod>
 
+// 模型公式注册信息字段集合
 const FORMULA_REGISTRATION = {
   formula: true,
   binding: true,
 } satisfies Keys<ModelFormulaRegistration>
 
+// 异常检测判定结果字段集合
 const ANOMALY_DECISION = {
   row: true,
   is_anomaly: true,
   score: true,
   threshold: true,
 } satisfies Keys<AnomalyDecision>
+// 开放模型异常检测响应字段集合
 const OPEN_MODEL_DETECT = {
   model: true,
   results: true,
   warnings: true,
 } satisfies Keys<OpenModelDetect>
 
+// 开放模型规则计算响应字段集合
 const OPEN_MODEL_CALCULATE = {
   model: true,
   results: true,
 } satisfies Keys<OpenModelCalculate>
+// 开放模型规则计算入参字段集合
 const OPEN_MODEL_CALCULATE_REQUEST = {
   rows: true,
 } satisfies Keys<OpenModelCalculateRequest>
+// 模型版本更新入参字段集合
 const VERSION_UPDATE = {
   name: true,
   description: true,
   folder_id: true,
 } satisfies Keys<ModelingVersionUpdateInput>
 
+// 模型版本目录字段集合
 const VERSION_FOLDER = {
   id: true,
   name: true,
 } satisfies Keys<ModelingVersionFolder>
 
+// 待比对的规范名称与前端字段集合配对列表
 const PAIRS: ReadonlyArray<readonly [string, Record<string, true>]> = [
   ['BuiltinModelingTemplateOut', BUILTIN_TEMPLATE],
   ['PortOut', PORT],
@@ -592,7 +641,9 @@ const PAIRS: ReadonlyArray<readonly [string, Record<string, true>]> = [
   ['BdmIndicatorsOut', BDM_INDICATORS],
 ]
 
+/** 校验分析建模前端线形与 OpenAPI 规范一致。 */
 describe('分析建模线形与 openapi 一致', () => {
+  /** 校验固定周期结构的字段类型与必填约束。 */
   it('固定周期的字段类型与必填性由 OpenAPI 生成', () => {
     expectTypeOf<OpenModelFixedDataPeriod>().toEqualTypeOf<{
       kind: 'fixed'
@@ -612,6 +663,7 @@ describe('分析建模线形与 openapi 一致', () => {
       },
     })
   })
+  /** 校验日历周期保留单位和时区且签名中周期字段可选。 */
   it('日历周期保留单位和时区，签名允许未知周期', () => {
     expectTypeOf<OpenModelCalendarDataPeriod>().toEqualTypeOf<{
       kind: 'calendar'
@@ -649,6 +701,7 @@ describe('分析建模线形与 openapi 一致', () => {
       required: expect.arrayContaining(['data_period']),
     })
   })
+  /** 校验部署出参声明与模型版本一致的任务类型枚举。 */
   it('部署必需声明与模型版本一致的任务类型', () => {
     expect(spec.components.schemas['ModelDeploymentOut']).toMatchObject({
       required: expect.arrayContaining(['task']),
@@ -658,6 +711,7 @@ describe('分析建模线形与 openapi 一致', () => {
     })
   })
 
+  /** 校验 BDM 数据类别枚举与生成类型一致。 */
   it('BDM 数据类别与生成类型一致', () => {
     const kinds = [
       'point',
@@ -666,6 +720,7 @@ describe('分析建模线形与 openapi 一致', () => {
     ] satisfies ModelingBdmCatalog['kind'][]
     expect(spec.components.schemas['BdmKind']?.enum).toEqual(kinds)
   })
+  /** 校验内置模板分类枚举与生成类型一致。 */
   it('内置模板用途与生成类型一致', () => {
     const categories = {
       prediction: true,
@@ -677,6 +732,7 @@ describe('分析建模线形与 openapi 一致', () => {
       Object.keys(categories),
     )
   })
+  /** 校验各分析建模线形的键集合与规范一致。 */
   it.each(PAIRS)('%s 的键与线形逐字相等', (name, wire) => {
     const schema = spec.components.schemas[name]
     expect(schema).toBeDefined()
@@ -684,6 +740,7 @@ describe('分析建模线形与 openapi 一致', () => {
     expect(Object.keys(wire).sort()).toEqual(declared)
   })
 
+  /** 校验异常检测、规则计算与版本元数据生成类型与规范一致。 */
   it('异常检测、规则计算和版本元数据的生成类型与 OpenAPI 逐字一致', async () => {
     const execute = promisify(execFile)
     await expect(

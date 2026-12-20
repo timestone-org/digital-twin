@@ -18,6 +18,7 @@ from platform_server.settings import Settings
 
 
 def source_body() -> TemplateBody:
+    """构造带 API 数据源的示例模板主体。"""
     return TemplateBody.model_validate(
         {
             "name": "API 能耗月报",
@@ -42,6 +43,7 @@ def source_body() -> TemplateBody:
 
 
 def test_saved_template_preserves_api_sources_and_legacy_defaults() -> None:
+    """验证已保存模板保留 API 数据源且存量模板默认为空列表。"""
     body = source_body()
     stamp = datetime(2026, 10, 30, tzinfo=UTC)
     row = ReportTemplate(
@@ -61,6 +63,7 @@ def test_saved_template_preserves_api_sources_and_legacy_defaults() -> None:
 
 
 def test_connection_codes_are_unique_at_startup() -> None:
+    """验证启动配置校验拒绝重复的 API 连接编码。"""
     connection = {"code": "ems", "name": "能管", "base_url": "https://ems.test"}
     fields = build_settings().model_dump()
     fields["report_api_connections"] = [connection, connection]
@@ -71,6 +74,7 @@ def test_connection_codes_are_unique_at_startup() -> None:
 async def test_runtime_catalog_never_exposes_connection_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证运行时连接目录不暴露地址与请求头凭据。Args: monkeypatch。"""
     fields = build_settings().model_dump()
     fields["report_api_connections"] = [
         {
@@ -83,6 +87,7 @@ async def test_runtime_catalog_never_exposes_connection_secrets(
     settings = Settings(_env_file=None, **fields)
 
     async def fake_enabled(_session: object, is_enabled: bool) -> bool:
+        """原样返回报告启用状态。Args: _session, is_enabled。"""
         return is_enabled
 
     monkeypatch.setattr(param_service, "report_enabled", fake_enabled)
@@ -97,6 +102,7 @@ async def test_runtime_catalog_never_exposes_connection_secrets(
 
 
 def bdm_settings(*declared: ReportApiConnection):
+    """构造启用 BDM 且可选包含显式连接的配置。Args: declared。"""
     return build_settings().model_copy(
         update={
             "bdm_enabled": True,
@@ -108,6 +114,7 @@ def bdm_settings(*declared: ReportApiConnection):
 
 
 def test_enabled_bdm_is_offered_as_report_connection():
+    """验证启用 BDM 时自动生成默认报告 API 连接。"""
     found = bdm_settings().report_connections
 
     assert [(item.code, item.name) for item in found] == [("bdm", "能管系统")]
@@ -116,10 +123,12 @@ def test_enabled_bdm_is_offered_as_report_connection():
 
 
 def test_disabled_bdm_adds_no_report_connection():
+    """验证未启用 BDM 时不追加默认报告 API 连接。"""
     assert build_settings().report_connections == ()
 
 
 def test_declared_connection_wins_over_derived_bdm():
+    """验证显式声明的同名连接覆盖派生的 BDM 连接。"""
     declared = ReportApiConnection(
         code="bdm", name="能管报表", base_url="http://10.0.0.1"
     )

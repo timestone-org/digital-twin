@@ -1,7 +1,5 @@
 /**
- * @fileoverview 契约：闭合集合与「按名字查表」的两张表必须与实现一一对齐。
- * ⚠ 漏登记一种来源或一个运算符，typecheck 与 lint 双双放行，表现只是那种绑定
- * 永远没数据——只有这份用例拦得住。
+ * @fileoverview 内置数据源 provider、运算符表与错误码集合的一致性契约测试。
  */
 import type { BindingSourceKind, DataSourceProvider } from '@dt/contracts'
 import { BINDING_SOURCE_KINDS, COMPUTE_OPS } from '@dt/contracts'
@@ -21,6 +19,7 @@ import {
 } from '../src/registry'
 import { createStaticProvider } from '../src/static/provider'
 
+// 错误码类型成员对照表
 const ERROR_CODE_MEMBERS: Record<DataSourceErrorCode, true> = {
   'unknown-source-kind': true,
   'unsupported-subscribe': true,
@@ -30,6 +29,7 @@ const ERROR_CODE_MEMBERS: Record<DataSourceErrorCode, true> = {
   'fetch-failed': true,
 }
 
+/** 构造全部内置数据源 provider 列表。 */
 function builtinProviders(): DataSourceProvider[] {
   return [
     createRealtimeProvider({ subscribe: () => () => undefined }),
@@ -50,13 +50,16 @@ beforeEach(() => {
   __resetProviders()
 })
 
+/** 验证内置 provider 与来源种类集合一一对齐。 */
 describe('内置 provider 与来源种类', () => {
+  /** 验证每种来源都有且仅有一个内置实现。 */
   it('五种来源各有且只有一个内置实现', () => {
     const kinds = builtinProviders().map((provider) => provider.kind)
 
     expect([...kinds].sort()).toEqual([...BINDING_SOURCE_KINDS].sort())
   })
 
+  /** 验证全部登记后每种来源均可查询到。 */
   it('全部登记后每种来源都取得到', () => {
     for (const provider of builtinProviders()) registerProvider(provider)
 
@@ -67,6 +70,7 @@ describe('内置 provider 与来源种类', () => {
     expect(listProviders()).toHaveLength(BINDING_SOURCE_KINDS.length)
   })
 
+  /** 验证所有内置 provider 均实现订阅与历史读取接口。 */
   it('每个 provider 都实现了订阅与读历史两件事', () => {
     for (const provider of builtinProviders()) {
       expect(typeof provider.subscribe).toBe('function')
@@ -75,7 +79,9 @@ describe('内置 provider 与来源种类', () => {
   })
 })
 
+/** 验证运算符集合均有对应求值实现。 */
 describe('运算符实现表', () => {
+  /** 验证所有运算符均能对合法输入求出结果。 */
   it('每个运算符都算得出值', () => {
     const values = { a: 6, b: 3 }
 
@@ -85,7 +91,9 @@ describe('运算符实现表', () => {
   })
 })
 
+/** 验证错误码类型与运行时常量一致。 */
 describe('取数错误码', () => {
+  /** 验证类型成员键集合与运行时错误码数组相等。 */
   it('类型成员与运行时常量对齐', () => {
     expect(Object.keys(ERROR_CODE_MEMBERS).sort()).toEqual(
       [...DATA_SOURCE_ERROR_CODES].sort(),

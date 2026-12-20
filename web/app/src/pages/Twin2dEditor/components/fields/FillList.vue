@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 多层填充的编辑面：每层一档 kind（纯色 / 线性 / 径向 / 条纹 / 图片），
- * 渐变那两档带色标子表，可增删与调序。多层从下往上叠。
- *
- * ⚠ 新层与新色标给的都是**看得见**的初值，不是归一化缺省：缺省的渐变一个色标都没有、
- *   条纹缝隙是 0，加一层等于什么都没发生，用户只会以为按钮坏了。
- * ⚠ 图片层没有素材引用就会被归一化整层丢掉，所以引用为空时这一格直接标红说明——
- *   不标的话，用户配好一层图片、存一次再读回来，那一层凭空消失且零报错。
- * ⚠ 每层与每个色标的 `id` 是 `v-for` 的 key 也是去重依据，不许补也不许重。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
+ * @fileoverview 多层填充列表编辑器，支持纯色、线性渐变、径向渐变、条纹与图片五类填充及层序调整。
  */
 import { TWIN_2D_BACKGROUND_FITS, TWIN_2D_FILL_KINDS } from '@dt/twin2d'
 import type {
@@ -40,28 +32,29 @@ const emit = defineEmits<{
   blur: []
 }>()
 
+/** 线性渐变填充类型。 */
 type LinearFill = Extract<Twin2dFill, { kind: 'linear' }>
+/** 径向渐变填充类型。 */
 type RadialFill = Extract<Twin2dFill, { kind: 'radial' }>
+/** 条纹填充类型。 */
 type RepeatFill = Extract<Twin2dFill, { kind: 'repeat' }>
+/** 图片填充类型。 */
 type ImageFill = Extract<Twin2dFill, { kind: 'image' }>
+/** 纯色填充类型。 */
 type SolidFill = Extract<Twin2dFill, { kind: 'solid' }>
 
-/** 填充层 id 的前缀。 */
-const ROW_PREFIX = 'fill'
-/** 色标 id 的前缀。 */
-const STOP_PREFIX = 'stop'
+const ROW_PREFIX = 'fill' // 填充层 id 前缀
+const STOP_PREFIX = 'stop' // 渐变色标 id 前缀
 
-/** 与 `colorOr` 的兜底同一档。 */
-const INHERITED_COLOR = 'currentColor'
-/** 渐变收尾那一档：透到底。 */
-const FADE_COLOR = 'transparent'
+const INHERITED_COLOR = 'currentColor' // 默认继承前景色
+const FADE_COLOR = 'transparent' // 渐变默认透明色标
 
-/** 图片层缺了引用的说明。 */
-const REF_REQUIRED = '必填：没有引用的图片层会在存盘时被整层丢掉'
+const REF_REQUIRED = '必填：没有引用的图片层会在存盘时被整层丢掉' // 图片层缺少引用提示
 
-const ANGLE_RANGE = { min: 0, max: 360, step: 15 }
-const PX_RANGE = { min: 0.5, step: 1 }
+const ANGLE_RANGE = { min: 0, max: 360, step: 15 } // 角度输入范围（度）
+const PX_RANGE = { min: 0.5, step: 1 } // 像素尺寸输入范围
 
+// 填充类型名称映射
 const KIND_LABELS: Readonly<Record<Twin2dFillKind, string>> = {
   solid: '纯色',
   linear: '线性渐变',
@@ -70,6 +63,7 @@ const KIND_LABELS: Readonly<Record<Twin2dFillKind, string>> = {
   image: '图片',
 }
 
+// 图片铺法名称映射
 const FIT_LABELS: Readonly<Record<Twin2dBackgroundFit, string>> = {
   cover: '铺满裁切',
   contain: '完整放入',
@@ -77,29 +71,46 @@ const FIT_LABELS: Readonly<Record<Twin2dBackgroundFit, string>> = {
   tile: '平铺',
 }
 
+// 填充类型下拉选项
 const KIND_OPTIONS = TWIN_2D_FILL_KINDS.map((value) => ({
   value,
   label: KIND_LABELS[value],
 }))
 
+// 图片铺法下拉选项
 const FIT_OPTIONS = TWIN_2D_BACKGROUND_FITS.map((value) => ({
   value,
   label: FIT_LABELS[value],
 }))
 
+/**
+ * 向上发出更新后的填充列表。
+ * @param next 新填充列表
+ */
 function write(next: readonly Twin2dFill[]): void {
   emit('update:modelValue', next)
 }
 
+/**
+ * 按 id 查找填充层。
+ * @param id 填充层 id
+ */
 function rowOf(id: string): Twin2dFill | undefined {
   return props.modelValue.find((row) => row.id === id)
 }
 
+/**
+ * 替换指定 id 对应的填充层。
+ * @param next 更新后的填充层
+ */
 function writeFill(next: Twin2dFill): void {
   write(props.modelValue.map((row) => (row.id === next.id ? next : row)))
 }
 
-/** 两档色标：从本色渐到透明，落地就看得见。 */
+/**
+ * 生成渐变填充的默认双色标。
+ * @param id 填充层 id
+ */
 function blankStops(id: string): Twin2dGradientStop[] {
   return [
     { id: `${id}-a`, color: INHERITED_COLOR, at: 0 },
@@ -107,7 +118,12 @@ function blankStops(id: string): Twin2dGradientStop[] {
   ]
 }
 
-/** 一档新填充；取值是看得见的初值，不是归一化缺省。 */
+/**
+ * 按类型生成默认填充层配置。
+ * @param kind 填充类型
+ * @param id 填充层 id
+ * @param opacity 不透明度
+ */
 function blankFill(
   kind: Twin2dFillKind,
   id: string,
@@ -143,21 +159,35 @@ function blankFill(
   }
 }
 
+/** 新增一层默认纯色填充。 */
 function addRow(): void {
   const taken = new Set(props.modelValue.map((row) => row.id))
   const id = freshTwin2dId(ROW_PREFIX, taken)
   write([...props.modelValue, blankFill('solid', id, 1)])
 }
 
+/**
+ * 删除指定填充层。
+ * @param id 填充层 id
+ */
 function removeRow(id: string): void {
   write(props.modelValue.filter((row) => row.id !== id))
 }
 
-/** 往表头挪（压在下面）或往表尾挪（盖在别层上头）。 */
+/**
+ * 上移或下移指定填充层。
+ * @param id 填充层 id
+ * @param up 是否向上一层移动
+ */
 function moveRow(id: string, up: boolean): void {
   write(orderList(props.modelValue, [id], up ? 'backward' : 'forward'))
 }
 
+/**
+ * 切换指定填充层的绘制类型。
+ * @param id 填充层 id
+ * @param next 目标填充类型字符串
+ */
 function writeKind(id: string, next: string): void {
   const kind = TWIN_2D_FILL_KINDS.find((item) => item === next)
   const row = rowOf(id)
@@ -165,47 +195,91 @@ function writeKind(id: string, next: string): void {
   writeFill(blankFill(kind, id, row.opacity))
 }
 
+/**
+ * 更新指定填充层的不透明度。
+ * @param id 填充层 id
+ * @param opacity 不透明度值
+ */
 function patchOpacity(id: string, opacity: number): void {
   const row = rowOf(id)
   if (row !== undefined) writeFill({ ...row, opacity })
 }
 
+/**
+ * 局部更新纯色填充层属性。
+ * @param id 填充层 id
+ * @param patch 要更新的字段
+ */
 function patchSolid(id: string, patch: Partial<SolidFill>): void {
   const row = rowOf(id)
   if (row?.kind === 'solid') writeFill({ ...row, ...patch })
 }
 
+/**
+ * 局部更新线性渐变填充层属性。
+ * @param id 填充层 id
+ * @param patch 要更新的字段
+ */
 function patchLinear(id: string, patch: Partial<LinearFill>): void {
   const row = rowOf(id)
   if (row?.kind === 'linear') writeFill({ ...row, ...patch })
 }
 
+/**
+ * 局部更新径向渐变填充层属性。
+ * @param id 填充层 id
+ * @param patch 要更新的字段
+ */
 function patchRadial(id: string, patch: Partial<RadialFill>): void {
   const row = rowOf(id)
   if (row?.kind === 'radial') writeFill({ ...row, ...patch })
 }
 
+/**
+ * 局部更新条纹填充层属性。
+ * @param id 填充层 id
+ * @param patch 要更新的字段
+ */
 function patchRepeat(id: string, patch: Partial<RepeatFill>): void {
   const row = rowOf(id)
   if (row?.kind === 'repeat') writeFill({ ...row, ...patch })
 }
 
+/**
+ * 局部更新图片填充层属性。
+ * @param id 填充层 id
+ * @param patch 要更新的字段
+ */
 function patchImage(id: string, patch: Partial<ImageFill>): void {
   const row = rowOf(id)
   if (row?.kind === 'image') writeFill({ ...row, ...patch })
 }
 
+/**
+ * 更新渐变填充层的色标列表。
+ * @param id 填充层 id
+ * @param stops 新色标列表
+ */
 function writeStops(id: string, stops: readonly Twin2dGradientStop[]): void {
   const row = rowOf(id)
   if (row?.kind === 'linear') writeFill({ ...row, stops })
   if (row?.kind === 'radial') writeFill({ ...row, stops })
 }
 
-/** 这一层的色标；不是渐变档就是空表。 */
+/**
+ * 获取填充层的色标列表，非渐变填充返回空列表。
+ * @param row 填充层对象
+ */
 function stopsOf(row: Twin2dFill): readonly Twin2dGradientStop[] {
   return row.kind === 'linear' || row.kind === 'radial' ? row.stops : []
 }
 
+/**
+ * 局部更新指定渐变色标。
+ * @param id 填充层 id
+ * @param stopId 色标 id
+ * @param patch 要更新的色标字段
+ */
 function patchStop(
   id: string,
   stopId: string,
@@ -221,6 +295,10 @@ function patchStop(
   )
 }
 
+/**
+ * 为指定渐变填充层追加新色标。
+ * @param id 填充层 id
+ */
 function addStop(id: string): void {
   const row = rowOf(id)
   if (row === undefined) return
@@ -232,6 +310,11 @@ function addStop(id: string): void {
   ])
 }
 
+/**
+ * 删除指定渐变填充层中的色标。
+ * @param id 填充层 id
+ * @param stopId 色标 id
+ */
 function removeStop(id: string, stopId: string): void {
   const row = rowOf(id)
   if (row === undefined) return
@@ -241,6 +324,11 @@ function removeStop(id: string, stopId: string): void {
   )
 }
 
+/**
+ * 更新图片填充层的铺放方式。
+ * @param id 填充层 id
+ * @param next 铺放方式字符串
+ */
 function writeFit(id: string, next: string): void {
   const fit = TWIN_2D_BACKGROUND_FITS.find((item) => item === next)
   if (fit !== undefined) patchImage(id, { fit })

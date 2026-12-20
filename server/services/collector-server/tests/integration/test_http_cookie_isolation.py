@@ -16,6 +16,10 @@ from integration.http_tls_helpers import TlsEndpoint, certificate, local_tls
 
 
 def _driver(endpoint: TlsEndpoint) -> HttpDriver:
+    """构造同时配置令牌域与数据域的 HTTP 采集驱动。
+
+    Args: endpoint。
+    """
     driver = HttpDriver(
         connection=DriverConnection(
             endpoint=endpoint.endpoint("data.test", "/data"),
@@ -40,12 +44,20 @@ def _driver(endpoint: TlsEndpoint) -> HttpDriver:
 async def test_oauth_secure_cookie_never_crosses_original_https_origins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证共用 IP 的不同 HTTPS 源站之间不会串送 OAuth Cookie。
+
+    Args: tmp_path, monkeypatch。
+    """
     context, certificate_path = certificate(
         tmp_path, ("token.test", "data.test")
     )
     monkeypatch.setattr(certifi, "where", lambda: str(certificate_path))
 
     async def addresses(_host: object, port: int, **_: object):
+        """将测试域名解析至本机回环地址。
+
+        Args: _host, port, _。
+        """
         return [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))
         ]

@@ -1,10 +1,6 @@
-"""预测下发的配置面：绑点位、看绑成了什么样、解绑。
+"""提供空调预测结果下发的配置查询、整份保存、解绑与立即下发接口。
 
-读 `ac:view`，写 `ac:manage`。口径见 docs/AC_PUBLISH_DESIGN.md §8。
-
-⚠ 保存是 `PUT` 整份不是 `PATCH` 逐字段：绑定是一组必须同时成立的东西——换了
-实例，底下每一个节点 id 都得跟着换。逐字段改会让中间态出现「节点属于旧实例」，
-而那个中间态每分钟往现场写一次。
+口径见 docs/AC_PUBLISH_DESIGN.md §8。
 """
 
 import uuid
@@ -63,11 +59,15 @@ class PublishDeps:
     """写权限与分析制品推理。"""
 
     def __init__(self, gate: GateDep, inference: InferenceDep) -> None:
+        """初始化下发操作所需的权限闸门与推理依赖。
+
+        Args: gate, inference。
+        """
         self.gate = gate
         self.inference = inference
 
 
-_PUBLICATION = "/ac-models/{model_id}/publication"
+_PUBLICATION = "/ac-models/{model_id}/publication"  # 预测下发路径
 
 
 @router.get(
@@ -78,7 +78,7 @@ _PUBLICATION = "/ac-models/{model_id}/publication"
 async def read_publication(
     model_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[PublicationOut]:
-    """这个模型往哪台实例、哪些点位下发，以及上一拍的去向。
+    """查询模型的预测下发配置及最近下发状态。
 
     Args: model_id, session, _viewer。
     """
@@ -98,7 +98,7 @@ async def put_publication(
     nodes: NodesDep,
     _manager: ManageDep,
 ) -> ApiResponse[PublicationOut]:
-    """整份保存。保存前会问一遍 opcua-server：节点还在不在、类型对不对。
+    """整份保存模型的预测下发配置并校验目标点位。
 
     Args: model_id, payload, sessions, nodes, _manager。
     """
@@ -119,9 +119,7 @@ async def put_publication(
 async def delete_publication(
     model_id: uuid.UUID, session: SessionDep, _manager: ManageDep
 ) -> Response:
-    """解绑。没配过也算成功——DELETE 必须幂等。
-
-    ⚠ 只删配置，**不动点位上此刻的值**：现场读到的还是最后一次写进去的那个数。
+    """幂等解绑模型的预测下发配置。
 
     Args: model_id, session, _manager。
     """
@@ -141,7 +139,8 @@ async def publish_now(
     nodes: NodesDep,
     deps: Annotated[PublishDeps, Depends()],
 ) -> ApiResponse[PublishOut]:
-    """幂等下发当前预测，与定时任务共用写值路径。
+    """幂等触发一次当前预测结果下发。
+
     Args: model_id, sessions, reader, nodes, deps。
     """
     out = await deps.gate.run_once(
@@ -162,9 +161,9 @@ async def _publish(
     model_id: uuid.UUID,
     inference: WorkflowInference,
 ) -> PublishOut:
-    """下发一次并给出对外结论。
+    """执行单次预测下发并返回对外结果。
 
-    Args: sessions, reader, nodes, model_id。
+    Args: sessions, reader, nodes, model_id, inference。
     """
     outcome = await ac_publish_service.publish_once(
         sessions, reader, nodes, model_id=model_id, inference=inference
@@ -173,7 +172,7 @@ async def _publish(
 
 
 def _published(outcome: ac_publish_service.PublishOutcome) -> PublishOut:
-    """一次下发的结论 → 对外模型。
+    """将下发结果转换为对外响应模型。
 
     Args: outcome。
     """
@@ -198,7 +197,7 @@ def _published(outcome: ac_publish_service.PublishOutcome) -> PublishOut:
 
 
 def _present(view: PublicationView) -> PublicationOut:
-    """发布配置 → 对外模型。
+    """将下发配置视图转换为对外响应模型。
 
     Args: view。
     """

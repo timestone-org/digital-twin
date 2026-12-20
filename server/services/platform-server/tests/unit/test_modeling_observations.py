@@ -41,6 +41,7 @@ def attached(
     port: str = "metrics",
     kind: ObservationKind = "residual_histogram",
 ) -> PipelineGraph:
+    """构造挂载观察节点的计算图。Args: source, port, kind。"""
     graph = linear_graph()
     graph.format_version = "1.1"
     graph.observations = [
@@ -52,6 +53,7 @@ def attached(
 
 
 def test_legacy_wire_format_and_complete_frozen_snapshot() -> None:
+    """验证旧版序列化格式兼容性与冻结快照完整性。"""
     assert "observations" not in linear_graph().model_dump()
     graph = attached()
     frozen = frozen_graph(graph)
@@ -75,6 +77,7 @@ def test_legacy_wire_format_and_complete_frozen_snapshot() -> None:
 def test_incompatible_format_cannot_be_silently_edited(
     raw: dict[str, object],
 ) -> None:
+    """验证不兼容的格式版本被拒绝解析。Args: raw。"""
     with pytest.raises(ValidationError):
         PipelineGraph.model_validate(raw)
     with pytest.raises(GraphInvalid):
@@ -82,6 +85,7 @@ def test_incompatible_format_cannot_be_silently_edited(
 
 
 def test_stale_clients_cannot_erase_observers() -> None:
+    """验证过期版本校验会阻止误删观察节点。"""
     old = linear_graph()
     chart = attached()
     old_key = revision_of(old.model_dump())
@@ -105,6 +109,7 @@ def test_stale_clients_cannot_erase_observers() -> None:
 def test_calculation_key_ignores_layout_but_freezes_split_and_defaults() -> (
     None
 ):
+    """验证计算键忽略布局字段但随计算配置变化。"""
     graph = attached()
     before = check_result(graph).computation_key
     graph.nodes.reverse()
@@ -132,6 +137,7 @@ def test_calculation_key_ignores_layout_but_freezes_split_and_defaults() -> (
 def test_valid_source_ports(
     source: str, port: str, kind: ObservationKind
 ) -> None:
+    """验证合法源端口支持挂载对应观察类型。Args: source, port, kind。"""
     assert not observation_issues(attached(source, port, kind))
 
 
@@ -148,6 +154,7 @@ def test_valid_source_ports(
 def test_invalid_attachment_identifies_the_observation(
     source: str, port: str, kind: ObservationKind
 ) -> None:
+    """验证非法挂载报错并定位观察节点标识。Args: source, port, kind。"""
     graph = attached(source, port, kind)
     result = check_result(graph)
     assert not result.is_valid
@@ -158,6 +165,7 @@ def test_invalid_attachment_identifies_the_observation(
 
 
 def test_evaluation_checks_original_scoring_task() -> None:
+    """验证评估观察节点按上游打分任务校验兼容性。"""
     graph = attached()
     graph.node_by_id()["m"].operator = "classification_model"
     assert observation_issues(graph)
@@ -178,6 +186,7 @@ def test_evaluation_checks_original_scoring_task() -> None:
 
 
 def test_time_columns_require_known_numeric_types_and_available_index() -> None:
+    """验证时序观察要求时间索引可用且选中列为已知数值列。"""
     graph = attached("p", "train", "time_series")
     assert graph.observations
     item = graph.observations[0]
@@ -211,6 +220,7 @@ def test_time_columns_require_known_numeric_types_and_available_index() -> None:
 def test_chart_catalog_handles_different_metrics_and_aggregated_frames() -> (
     None
 ):
+    """验证观察目录覆盖不同指标与聚合帧并校验标识唯一性。"""
     for code, kind in (
         ("anomaly_distance", "anomaly_rate"),
         ("anomaly_model", "anomaly_rate"),

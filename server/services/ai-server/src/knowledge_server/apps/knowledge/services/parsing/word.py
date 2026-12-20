@@ -1,19 +1,4 @@
-"""Word 文档（.docx）：按文档序穿过段落与表格。
-
-⚠ 段落与表格必须按**文档序**走：`Document.paragraphs` 与 `Document.tables`
-是两份平行清单，各走各的会把全部表格堆到文末，而它们的标题路径于是取自最后
-一个标题——第一章的表被引用成末章的。`iter_inner_content()` 才给真实先后。
-
-⚠ 取**文本、结构与嵌入的图片**；不跑宏、不跟外部引用。图按它所在的那一段
-定位（`§P3`），所以引用面上「这句话旁边配的是哪张图」是准的。
-
-⚠ 三件事各有决定，见 ADR-0043：页眉页脚**每节收一次**（文件号与版本常常只
-写在那儿，而它们在文件里本来就只存一份）；脚注尾注**够不着**（python-docx
-1.2 没有公开面，钻 footnotes part 等于把库的内部结构写进这里）；批注**刻意
-不收**——它是审阅过程的对话，收进来会让检索答出一份还没定稿的说法。
-
-⚠ 解析是**纯 CPU 且阻塞**的，调用方必须扔进进程池。
-"""
+"""Word 文档（.docx）解析器，提取正文、表格、插图、页眉页脚与文本框。"""
 
 import re
 from collections.abc import Sequence
@@ -47,24 +32,15 @@ from knowledge_server.apps.knowledge.services.parsing.structure import (
     pushed,
 )
 
-# 与纯文本那一路同一个上限，理由也同源
-MAX_BLOCKS = 20_000
-# 一份文档最多收几张图。⚠ 要有上限：图跟着正文一起进内存，一份塞了几千张
-# 小图的文件会变成几千次对象存储写
-MAX_FIGURES = 500
-# 没有图注的图拿这句占位。⚠ 块的正文不许为空（`text_present` 那条 CHECK），
-# 而一张没有图注的插图仍然值得在引用面上摆出来
-NO_CAPTION = "（图，无图注）"
-# 图注那一段的开头：「图 1」「表 2-1」「Figure 3」。⚠ 只认这几个词打头**且**
-# 后面跟着编号的——认宽了会把图后面那一整段正文挂成图注，而错的图注比没有
-# 图注更难发现
-_CAPTION_HEAD = re.compile(
+MAX_BLOCKS = 20_000  # 单文档最大解析块数
+MAX_FIGURES = 500  # 单文档最大提取图片数
+NO_CAPTION = "（图，无图注）"  # 无图注插图的占位文本
+_CAPTION_HEAD = re.compile(  # 图注或表注段落开头匹配规则
     r"^(图|表|附图|Figure|Fig\.?|Table)\s*[0-9０-９一二三四五六七八九十]"
 )
 
-_DOCX_SUFFIXES = (".docx",)
-# 列表项的样式名前缀。⚠ 中英各一套：现场的模板多半是中文版 Word 存的
-_LIST_STYLES = (
+_DOCX_SUFFIXES = (".docx",)  # 支持的 Word 文档后缀
+_LIST_STYLES = (  # 列表项样式名前缀集合
     "List Paragraph",
     "List Bullet",
     "List Number",
@@ -75,10 +51,7 @@ _LIST_STYLES = (
 
 
 def _heading_level(style_name: str) -> int:
-    """样式名 → 标题层级；不是标题给 0。
-
-    ⚠ 认 `Heading N` 也认中文的「标题 N」：现场的模板多半是中文版 Word 存的，
-    只认英文的话整份文档一个标题都解不出来，而那正是切块质量的主要来源。
+    """根据样式名判断标题层级，非标题返回 0。
 
     Args: style_name。
     """
@@ -91,7 +64,7 @@ def _heading_level(style_name: str) -> int:
 
 
 def _style_name(paragraph: Paragraph) -> str:
-    """这一段挂的样式名；没挂给空串。
+    """获取段落样式名，未设置时返回空串。
 
     Args: paragraph。
     """
@@ -100,11 +73,7 @@ def _style_name(paragraph: Paragraph) -> str:
 
 
 def _list_level(style_name: str) -> int:
-    """列表项的嵌套深度，从 1 起；不是列表项给 0。
-
-    ⚠ 深度只认样式名的尾数（`List Bullet 2`）。真正记着层级的是
-    `w:numPr/w:ilvl`，而 python-docx 没有公开面够得着它——套着「列表段落」
-    样式的多级列表因此一律算第 1 层，宁可少说也不硬猜一个层级出来。
+    """根据样式名判断列表项嵌套深度，非列表返回 0。
 
     Args: style_name。
     """
@@ -115,12 +84,9 @@ def _list_level(style_name: str) -> int:
 
 
 def _merged(pairs: list[tuple[str, int]]) -> list[str]:
-    """把横向合并的单元格折成一格。
+    """合并横向跨列单元格并规范化文本。
 
-    ⚠ `row.cells` 按**网格列**给：一个跨 3 列的单元格会连着出现 3 次。照单
-    全收的话，一行合并表头变成「甲 | 甲 | 甲」，而它会折进后面的每一行。
-
-    Args: pairs（每格的文本与它横跨几列）。
+    Args: pairs（单元格文本与跨列数）。
     """
     out: list[str] = []
     skip = 0
@@ -135,44 +101,33 @@ def _merged(pairs: list[tuple[str, int]]) -> list[str]:
 
 @dataclass
 class _Walk:
-    """扫一遍文档时攒着的那几样。"""
+    """遍历文档内容时维护的结构与图片状态。"""
 
     made: list[Block] = field(default_factory=list[Block])
-    # 标题栈：层级 + 文本
+    # 标题层级与文本栈
     stack: list[tuple[int, str]] = field(default_factory=list[tuple[int, str]])
-    # 已经摊过几张表，用来给 locator 编号
+    # 已处理表格计数
     tables: int = 0
-    # 收到的图，按出现序
+    # 已收集图片列表
     figures: list[Figure] = field(default_factory=list[Figure])
-    # Word 的关系 id → 这一份产出里的 `ref`
+    # 图片关系标识到输出引用的映射
     refs: dict[str, str] = field(default_factory=dict[str, str])
 
 
 def _body_items(document: DocxDocument) -> list[CT_P | CT_Tbl]:
-    """正文里的段落与表格元素，按文档序。
-
-    ⚠ `inner_content_elements` 在 python-docx 1.2 里没有类型标注，`Any` 在
-    这一处**一次收敛**（code-style-python）：往外带的话每个取值点都要再判
-    一次，而漏判的那一处会在运行期才炸。
+    """按文档顺序提取正文中的段落与表格节点。
 
     Args: document。
     """
     raw = cast(
         list[object],
-        document.element.body.inner_content_elements,  # pyright: ignore[reportUnknownMemberType]
+        document.element.body.inner_content_elements,  # pyright: ignore[reportUnknownMemberType]  # 第三方库缺少成员类型标注
     )
     return [one for one in raw if isinstance(one, CT_P | CT_Tbl)]
 
 
 def _embedded(element: CT_P) -> list[str]:
-    """这一段里挂着的图，按出现序给它们的关系 id。
-
-    ⚠ 走 `a:blip/@r:embed` 而不是 `Document.inline_shapes`：后者是一份拍平的
-    清单，取得到图却取不到它在正文的哪一段，而「图在哪一段」正是引用要指的
-    那个位置。
-
-    ⚠ `xpath` 回的是 `Any`，所以在这个函数里一次收敛成字符串，不往外带——与
-    `_textbox_texts` 同源，python-docx 没有够得着图的公开面。
+    """提取段落内嵌入图片的关系标识列表。
 
     Args: element。
     """
@@ -183,17 +138,7 @@ def _embedded(element: CT_P) -> list[str]:
 def _caption_at(
     document: DocxDocument, elements: Sequence[CT_P | CT_Tbl], index: int
 ) -> str:
-    """紧挨着的下一段如果是图注就拿来，不是给空串。
-
-    ⚠ 只看**下一段**且只认「图 1」「表 2-1」这种打头的：Word 的惯例是把图注
-    单独写成图下面的一段，而它在正文里就是一段普通文字。认宽了会把图后面那
-    一整段正文挂成图注，而错的图注比没有图注更难发现。
-
-    ⚠ 图自己那一段的文字**不当图注**：它已经是一个正文块了，再当图注会让同
-    一句话在引用卡片上出现两遍。
-
-    ⚠ 收走了就要**跳过那一段**，见 `parse`：不跳的话「图 1 …」在检索到的原文
-    里印两遍——一遍是图那一块的正文，一遍是它自己那一段。实测出来的。
+    """读取紧邻下一段的图注或表注文本，不匹配时返回空串。
 
     Args: document, elements, index。
     """
@@ -207,14 +152,7 @@ def _caption_at(
 def _figure_into(
     walk: _Walk, document: DocxDocument, rid: str, caption: str
 ) -> None:
-    """一张图：收字节、去重，并出一个 `figure` 块指向它。
-
-    ⚠ 同一个关系 id 在文里出现两次只收一份字节，两个块指同一个 `ref`：Word
-    复用同一张图是常事，而重复上传的那一份到了对象存储那一步本来也会被内容
-    哈希合掉。
-
-    ⚠ 关系拿不到、字节是空的、或者根本不是图片的一律**跳过而不是整份失败**：
-    一张坏图不该让一份两百页的手册摄不进来。
+    """收集去重后的嵌入图片并记录对应图片块。
 
     Args: walk, document, rid, caption。
     """
@@ -248,10 +186,7 @@ def _paragraph_into(
     element: CT_P,
     caption: str,
 ) -> None:
-    """一个段落成一块：标题压栈，列表项带上嵌套深度；段里挂的图另出块。
-
-    ⚠ 先出正文块再出图块：图注多半写在图**后面**那一段，而块序就是引用面上
-    那几处的先后。
+    """记录段落文本块并收集段内嵌入图片。
 
     Args: walk, document, element, caption。
     """
@@ -262,7 +197,7 @@ def _paragraph_into(
 
 
 def _text_into(walk: _Walk, paragraph: Paragraph) -> None:
-    """段落的文字成一块；空段落不收。
+    """将非空段落记录为标题、列表项或正文块。
 
     Args: walk, paragraph。
     """
@@ -294,7 +229,7 @@ def _text_into(walk: _Walk, paragraph: Paragraph) -> None:
 
 
 def _table_into(walk: _Walk, table: Table) -> None:
-    """一张表摊成行块，表头折进后面的每一行。
+    """将表格转换为关联表头的行块序列。
 
     Args: walk, table。
     """
@@ -320,7 +255,7 @@ def _table_into(walk: _Walk, table: Table) -> None:
 
 
 def _part_text(paragraphs: list[Paragraph]) -> str:
-    """页眉或页脚里的几行拼成一句。
+    """拼接页眉或页脚中的非空段落文本。
 
     Args: paragraphs。
     """
@@ -328,14 +263,7 @@ def _part_text(paragraphs: list[Paragraph]) -> str:
 
 
 def _section_blocks(document: DocxDocument) -> list[Block]:
-    """每一节的页眉页脚各收一次。
-
-    ⚠ 只收一次而不是每页一次：它们在文件里本来就只存一份，Word 的重复是渲染
-    时的事。按页收的话，一份 80 页的手册会多出 160 个几乎相同的块，把正文挤出
-    召回名单。
-
-    ⚠ 跳过「同前一节」的：那几节的页眉就是上一节那一份，收了就是重复；没定义
-    页眉的文档也走这一支，于是不会多出一堆空块。
+    """提取各节独立的页眉与页脚说明块。
 
     Args: document。
     """
@@ -360,13 +288,7 @@ def _section_blocks(document: DocxDocument) -> list[Block]:
 
 
 def _textbox_texts(document: DocxDocument) -> list[str]:
-    """文档里所有文本框的文字，按出现序去重。
-
-    ⚠ 必须去重：Word 把同一个文本框在 `mc:Choice` 与 `mc:Fallback` 里各存
-    一份，照单全收会让每一句都出现两遍。
-
-    ⚠ `xpath` 回的是 `Any`，所以在这个函数里一次收敛成字符串，不往外带：
-    python-docx 没有文本框的公开面，这是唯一够得着它的路。
+    """提取文档中去重后的文本框内容。
 
     Args: document。
     """
@@ -382,13 +304,7 @@ def _textbox_texts(document: DocxDocument) -> list[str]:
 
 
 def _textbox_blocks(document: DocxDocument, made_so_far: int) -> list[Block]:
-    """文本框里的文字，收在正文之后。
-
-    ⚠ 现场的 Word 模板常把限值与注意事项放在文本框里，而文本框不在段落清单
-    里——不捞的话那些内容一个字都进不来。
-
-    ⚠ 收在末尾且**不带标题路径**：文本框是浮动对象，python-docx 没有公开面能
-    把它定位到正文的哪一段，硬猜一个路径会让引用指错地方。
+    """将文本框内容转换为段落块序列。
 
     Args: document, made_so_far。
     """
@@ -408,7 +324,7 @@ def _textbox_blocks(document: DocxDocument, made_so_far: int) -> list[Block]:
 
 @dataclass(frozen=True)
 class DocxParser:
-    """Word 文档：按文档序走段落与表格，另收页眉页脚与文本框。"""
+    """Word 文档本地解析器。"""
 
     name: str = "docx"
     suffixes: tuple[str, ...] = _DOCX_SUFFIXES
@@ -418,11 +334,7 @@ class DocxParser:
     )
 
     def parse(self, raw: RawItem) -> ParsedDocument:
-        """页眉页脚 → 正文（段落、表格与插图按文档序）→ 文本框。
-
-        ⚠ 走的是 `body.inner_content_elements` 而不是 `iter_inner_content()`：
-        两者给的是同一串东西同一个次序，但前者连 XML 元素一起给——图挂在
-        `w:drawing` 上，只拿 `Paragraph` 够不着它。
+        """校验并解析文档的页眉页脚、正文、表格、插图与文本框。
 
         Args: raw。
         """
@@ -431,8 +343,6 @@ class DocxParser:
         walk = _Walk()
         walk.made.extend(_section_blocks(document))
         elements = _body_items(document)
-        # 已经被上一段的图当图注收走的那一段。⚠ 跳过它，否则「图 1 …」在检索
-        # 到的原文里印两遍——一遍是图那一块的正文，一遍是它自己那一段
         taken = -1
         for index, element in enumerate(elements):
             if len(walk.made) >= MAX_BLOCKS:

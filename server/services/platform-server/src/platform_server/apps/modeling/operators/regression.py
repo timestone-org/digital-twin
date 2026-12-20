@@ -1,8 +1,4 @@
-"""系数型线性模型：线性回归与二分类逻辑回归。
-
-两个算子共用同一副拟合参数形状（按列 key 建键的 `coef` + `intercept`）与同一条
-上线通道（通道 A / JSON），因此放在一起；切分与打分帧的公共口径在 `model.py`。
-"""
+"""提供线性回归与二分类逻辑回归两类系数型模型算子。"""
 
 import math
 from dataclasses import replace
@@ -53,18 +49,13 @@ from platform_server.apps.modeling.operators.payloads import ModelPayload
 from platform_server.apps.modeling.operators.registry import register_operator
 from platform_server.apps.modeling.operators.reporting import ReportBlock
 
-# 判成正类的概率门槛的出厂值。⚠ 它同时是**存量已发布版本的回落值**：那些版本
-# 的可服务表示里没有这个键，读不到时必须照旧按它判，否则同一份模型上线前后
-# 算出来的类目不同，而没有任何一处会报错（§13.5 R-37）
-_DECISION_THRESHOLD = 0.5
-# 逻辑回归的惩罚项：sklearn 的默认，本仓没有把它做成参数
-LOGIT_PENALTY = "l2"
-# 两类模型的类目个数
-_TWO_CLASSES = 2
+_DECISION_THRESHOLD = 0.5  # 正类判定概率默认阈值
+LOGIT_PENALTY = "l2"  # 逻辑回归默认惩罚项
+_TWO_CLASSES = 2  # 二分类模型类别数
 
 
 class LinearRegressionConfig(OperatorConfig):
-    """线性回归的参数。"""
+    """线性回归算子配置。"""
 
     use_intercept: bool = Field(
         default=True,
@@ -89,20 +80,20 @@ class LinearRegressionConfig(OperatorConfig):
 
 @register_operator
 class LinearRegressionOperator(OperatorBase):
-    """最小二乘线性回归。拟合参数是纯数，因此可以直接上线（通道 A）。"""
+    """拟合线性回归模型并对测试数据生成打分结果。"""
 
-    CODE = "linear_regression"
-    MODEL_TASK = TASK_REGRESSION
-    NAME = "线性回归"
-    DESCRIPTION = "在训练集上拟合一条线性关系，并在测试集上打分"
-    CATEGORY = "model"
-    ICON = "chart-line"
-    CONFIG_MODEL = LinearRegressionConfig
-    INPUTS = (
+    CODE = "linear_regression"  # 算子编码
+    MODEL_TASK = TASK_REGRESSION  # 模型任务类型
+    NAME = "线性回归"  # 算子显示名称
+    DESCRIPTION = "在训练集上拟合一条线性关系，并在测试集上打分"  # 算子说明
+    CATEGORY = "model"  # 算子分类
+    ICON = "chart-line"  # 算子图标名
+    CONFIG_MODEL = LinearRegressionConfig  # 算子配置模型
+    INPUTS = (  # 输入端口定义
         PortSpec(name="train", contract=CONTRACT_FRAME, label="训练集"),
         PortSpec(name="test", contract=CONTRACT_FRAME, label="测试集"),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口定义
         PortSpec(name="model", contract=CONTRACT_MODEL, label="模型"),
         PortSpec(
             name="scored",
@@ -111,20 +102,18 @@ class LinearRegressionOperator(OperatorBase):
             description="测试集上的真实值与预测值，供评估算子算指标",
         ),
     )
-    REQUIRES_FIT = True
-    SERVING_CHANNEL = "json"
+    REQUIRES_FIT = True  # 需要拟合阶段
+    SERVING_CHANNEL = "json"  # 可服务通道标识
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化线性回归算子状态。Args: config。"""
         super().__init__(config)
         self._coef: dict[str, float] = {}
         self._intercept = 0.0
         self._seen: Trained | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """在训练集上拟合，在测试集上打分。
-
-        Args: inputs。
-        """
+        """在训练集上拟合并返回模型描述与测试集打分帧。Args: inputs。"""
         train = frame_input(inputs, "train")
         test = frame_input(inputs, "test")
         feature_keys = train.keys_by_role(ROLE_FEATURE)
@@ -151,7 +140,7 @@ class LinearRegressionOperator(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """拟合概况与共线性、系数与可比贡献、训练分与测试分。"""
+        """生成线性回归拟合结果报告块。"""
         seen = self._seen
         return () if seen is None else linear_blocks(seen)
 
@@ -162,10 +151,7 @@ class LinearRegressionOperator(OperatorBase):
         target_key: str,
         predicted: list[float],
     ) -> Trained:
-        """这一步实际拟合出了什么，讲解照它讲。
-
-        Args: train, test, target_key, predicted。
-        """
+        """构建线性回归报告上下文。Args: train, test, target_key, predicted。"""
         config = _linear_config(self.config)
         return Trained(
             train=train,
@@ -183,22 +169,12 @@ class LinearRegressionOperator(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
-        """打分帧是**新造**的两列，与两个输入的列集无关。
-
-        ⚠ 默认的恒等实现在这里是错的：它会把训练集那一堆特征列当成打分帧的列，
-        于是下游评估节点的列候选里出现一串根本不存在的名字。
-        Args: config, inputs。
-        """
+        """声明打分输出端口的固定列名。Args: config, inputs。"""
         del config, inputs
         return {"scored": (SCORED_TRUE, SCORED_PRED)}
 
     def predict_rows(self, frame: Frame) -> list[float]:
-        """按拟合参数给每一行算一个预测值。
-
-        ⚠ 训练期给测试集打分与推理期单行预测走的是**这同一个方法**：各写一份
-        的话，线上与离线会算出不同的数而两边看着都对。
-        Args: frame。
-        """
+        """按已拟合参数计算每行回归预测值。Args: frame。"""
         if not self._coef:
             raise OperatorError("模型还没有拟合参数")
         keys = tuple(self._coef)
@@ -213,14 +189,11 @@ class LinearRegressionOperator(OperatorBase):
         ]
 
     def dump_fitted(self) -> dict[str, Any] | None:
-        """按列 key 建键的系数与截距。"""
+        """导出各列回归系数与截距。"""
         return {"coef": dict(self._coef), "intercept": self._intercept}
 
     def load_fitted(self, params: dict[str, Any]) -> None:
-        """回灌系数与截距。
-
-        Args: params。
-        """
+        """加载已拟合的回归系数与截距。Args: params。"""
         self.validate_fitted(params)
         coef = cast("dict[str, object]", params["coef"])
         self._coef = {key: float(str(value)) for key, value in coef.items()}
@@ -228,10 +201,7 @@ class LinearRegressionOperator(OperatorBase):
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
-        """系数必须按列 key 建键，且都是有限数。
-
-        Args: params。
-        """
+        """校验回归系数按列名建键且与截距均为有限数值。Args: params。"""
         raw: object = params.get("coef")
         if not isinstance(raw, dict) or not raw:
             raise OperatorError("模型缺少系数")
@@ -247,6 +217,10 @@ class LinearRegressionOperator(OperatorBase):
     def _fit(
         self, train: Frame, feature_keys: tuple[str, ...], target_key: str
     ) -> None:
+        """在训练集上拟合线性回归参数。
+
+        Args: train, feature_keys, target_key。
+        """
         target = numbers_of(train, target_key)
         if any(value is None for value in target):
             raise OperatorError("训练集的目标列里有空值，请先补上或去掉这些行")
@@ -265,10 +239,7 @@ class LinearRegressionOperator(OperatorBase):
 
 
 def _hyper_params_of(config: LinearRegressionConfig) -> dict[str, Any]:
-    """落进模型版本、供模型卡展示的超参。
-
-    Args: config。
-    """
+    """提取线性回归的模型超参字典。Args: config。"""
     return {
         "use_intercept": config.use_intercept,
         "regularization": config.regularization,
@@ -277,20 +248,21 @@ def _hyper_params_of(config: LinearRegressionConfig) -> dict[str, Any]:
 
 
 def _is_finite(value: Any) -> bool:
+    """判断值是否为有限数值且非布尔型。Args: value。"""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     return math.isfinite(float(value))
 
 
 def _linear_config(config: OperatorConfig) -> LinearRegressionConfig:
-    # pragma 理由 —— 参数由注册表按算子造，型别不会错
-    if not isinstance(config, LinearRegressionConfig):  # pragma: no cover
+    """将通用配置收窄为线性回归配置。Args: config。"""
+    if not isinstance(config, LinearRegressionConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
         raise OperatorError("线性回归拿到了不匹配的参数")
     return config
 
 
 class LogisticRegressionConfig(OperatorConfig):
-    """逻辑回归的参数。"""
+    """逻辑回归算子配置。"""
 
     use_intercept: bool = Field(
         default=True,
@@ -314,24 +286,20 @@ class LogisticRegressionConfig(OperatorConfig):
 
 @register_operator
 class LogisticRegressionOperator(OperatorBase):
-    """二分类逻辑回归。拟合参数是纯数，可以直接上线（通道 A）。
+    """拟合二分类逻辑回归模型并对测试数据生成打分结果。"""
 
-    ⚠ 目标列必须是**数值**的两类（比如 0 / 1）：切分算子只认数值目标列。
-    文本类目先用「类型归一」转成数值。
-    """
-
-    CODE = "logistic_regression"
-    MODEL_TASK = TASK_CLASSIFICATION
-    NAME = "逻辑回归"
-    DESCRIPTION = "在训练集上拟合一个两类判别模型，并在测试集上打分"
-    CATEGORY = "model"
-    ICON = "chart-pie"
-    CONFIG_MODEL = LogisticRegressionConfig
-    INPUTS = (
+    CODE = "logistic_regression"  # 算子编码
+    MODEL_TASK = TASK_CLASSIFICATION  # 模型任务类型
+    NAME = "逻辑回归"  # 算子显示名称
+    DESCRIPTION = "在训练集上拟合一个两类判别模型，并在测试集上打分"  # 算子说明
+    CATEGORY = "model"  # 算子分类
+    ICON = "chart-pie"  # 算子图标名
+    CONFIG_MODEL = LogisticRegressionConfig  # 算子配置模型
+    INPUTS = (  # 输入端口定义
         PortSpec(name="train", contract=CONTRACT_FRAME, label="训练集"),
         PortSpec(name="test", contract=CONTRACT_FRAME, label="测试集"),
     )
-    OUTPUTS = (
+    OUTPUTS = (  # 输出端口定义
         PortSpec(name="model", contract=CONTRACT_MODEL, label="模型"),
         PortSpec(
             name="scored",
@@ -340,10 +308,11 @@ class LogisticRegressionOperator(OperatorBase):
             description="测试集上的真实类目与预测类目，供评估算子算指标",
         ),
     )
-    REQUIRES_FIT = True
-    SERVING_CHANNEL = "json"
+    REQUIRES_FIT = True  # 需要拟合阶段
+    SERVING_CHANNEL = "json"  # 可服务通道标识
 
     def __init__(self, config: OperatorConfig) -> None:
+        """初始化逻辑回归算子状态。Args: config。"""
         super().__init__(config)
         self._coef: dict[str, float] = {}
         self._intercept = 0.0
@@ -355,20 +324,12 @@ class LogisticRegressionOperator(OperatorBase):
     def describe_columns(
         cls, config: OperatorConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
-        """打分帧是新造的三列，与两个输入的列集无关。
-
-        ⚠ 概率那一列必须在这里一并声明：声明与实测不一致时发布会被拒
-        （docs/MODELING_PLATFORM_DESIGN.md D3）。
-        Args: config, inputs。
-        """
+        """声明打分输出端口的固定列名。Args: config, inputs。"""
         del config, inputs
         return {"scored": (SCORED_TRUE, SCORED_PRED, SCORED_PROBA)}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        """在训练集上拟合，在测试集上打分。
-
-        Args: inputs。
-        """
+        """在训练集上拟合并返回模型描述与测试集打分帧。Args: inputs。"""
         train = frame_input(inputs, "train")
         test = frame_input(inputs, "test")
         feature_keys = train.keys_by_role(ROLE_FEATURE)
@@ -403,24 +364,16 @@ class LogisticRegressionOperator(OperatorBase):
         }
 
     def report(self) -> tuple[ReportBlock, ...]:
-        """判别口径与收敛、系数与几率比、训练集类目占比。"""
+        """生成逻辑回归拟合结果报告块。"""
         seen = self._seen
         return () if seen is None else logit_blocks(seen)
 
     def predict_rows(self, frame: Frame) -> list[float]:
-        """按拟合参数给每一行判一个**类目**。
-
-        ⚠ 给的是类目不是概率：台账那一格与第三方接口拿到的都是「判成哪一类」。
-        每行的概率在打分帧的 `y_proba` 那一列上。
-        Args: frame。
-        """
+        """按已拟合参数与判定阈值输出每行预测类别。Args: frame。"""
         return self._labels_of(self.predict_proba(frame))
 
     def predict_proba(self, frame: Frame) -> list[float]:
-        """每一行落在正类上的概率。
-
-        Args: frame。
-        """
+        """计算每行样本属于正类的概率。Args: frame。"""
         if not self._coef:
             raise OperatorError("模型还没有拟合参数")
         keys = tuple(self._coef)
@@ -431,12 +384,7 @@ class LogisticRegressionOperator(OperatorBase):
         ]
 
     def _labels_of(self, probabilities: list[float]) -> list[float]:
-        """按阈值把概率折成类目。**全算子唯一的一处比较**。
-
-        ⚠ 概率列与硬标签必须在同一个数上翻面：各算一遍的话，阈值附近会出现
-        「概率 0.62、标签却是负类」这种自相矛盾且不报错的行。
-        Args: probabilities。
-        """
+        """按配置阈值将概率转换为类别标签。Args: probabilities。"""
         threshold = _logit_config(self.config).positive_threshold
         return [
             self._classes[1 if value >= threshold else 0]
@@ -444,7 +392,7 @@ class LogisticRegressionOperator(OperatorBase):
         ]
 
     def dump_fitted(self) -> dict[str, Any] | None:
-        """按列 key 建键的系数、截距与两个类目。"""
+        """导出各列系数、截距与类别列表。"""
         return {
             "coef": dict(self._coef),
             "intercept": self._intercept,
@@ -452,10 +400,7 @@ class LogisticRegressionOperator(OperatorBase):
         }
 
     def load_fitted(self, params: dict[str, Any]) -> None:
-        """回灌系数、截距与类目。
-
-        Args: params。
-        """
+        """加载已拟合的系数、截距与类别列表。Args: params。"""
         self.validate_fitted(params)
         coef = cast("dict[str, object]", params["coef"])
         self._coef = {key: float(str(value)) for key, value in coef.items()}
@@ -466,10 +411,7 @@ class LogisticRegressionOperator(OperatorBase):
 
     @classmethod
     def validate_fitted(cls, params: dict[str, Any]) -> None:
-        """系数按列 key 建键、都是有限数，且恰好带两个类目。
-
-        Args: params。
-        """
+        """校验系数、截距均为有限数值且包含两个类别。Args: params。"""
         raw: object = params.get("coef")
         if not isinstance(raw, dict) or not raw:
             raise OperatorError("模型缺少系数")
@@ -490,10 +432,8 @@ class LogisticRegressionOperator(OperatorBase):
     def _fit(
         self, train: Frame, feature_keys: tuple[str, ...], target_key: str
     ) -> None:
-        """拟合，并把「迭代了几轮 / 上限是多少」一并记下来。
+        """在训练集上拟合逻辑回归参数。
 
-        ⚠ 这两个数只有拟合那一刻拿得到：估计器用完即弃，事后再问就没有了，而
-        撞上上限意味着这组系数还没收敛。
         Args: train, feature_keys, target_key。
         """
         config = _logit_config(self.config)
@@ -520,10 +460,7 @@ class LogisticRegressionOperator(OperatorBase):
         target_key: str,
         predicted: list[float],
     ) -> LogitTrained:
-        """这一步实际拟合出了什么，讲解照它讲。
-
-        Args: train, test, target_key, predicted。
-        """
+        """构建逻辑回归报告上下文。Args: train, test, target_key, predicted。"""
         config = _logit_config(self.config)
         return LogitTrained(
             fit=Trained(
@@ -545,17 +482,14 @@ class LogisticRegressionOperator(OperatorBase):
 
 
 def _logit_config(config: OperatorConfig) -> LogisticRegressionConfig:
-    # pragma 理由 —— 参数由注册表按算子造，型别不会错
-    if not isinstance(config, LogisticRegressionConfig):  # pragma: no cover
+    """将通用配置收窄为逻辑回归配置。Args: config。"""
+    if not isinstance(config, LogisticRegressionConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
         raise OperatorError("逻辑回归拿到了不匹配的参数")
     return config
 
 
 def _logit_hyper_params(config: LogisticRegressionConfig) -> dict[str, Any]:
-    """落进模型描述里的超参，界面上照它显示。
-
-    Args: config。
-    """
+    """提取逻辑回归的模型超参字典。Args: config。"""
     return {
         "use_intercept": config.use_intercept,
         "regularization_strength": config.regularization_strength,
@@ -566,10 +500,7 @@ def _logit_hyper_params(config: LogisticRegressionConfig) -> dict[str, Any]:
 def _with_proba(
     scored: Frame, probabilities: list[float], classes: list[float]
 ) -> Frame:
-    """在打分帧右边接上正类概率那一列。
-
-    Args: scored, probabilities, classes。
-    """
+    """在打分帧末尾追加正类概率列。Args: scored, probabilities, classes。"""
     column = FrameColumn(
         key=SCORED_PROBA,
         name="正类概率",

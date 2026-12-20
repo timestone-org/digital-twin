@@ -1,4 +1,4 @@
-"""公开票据限定的台账最新值投影，不提供目录、原始行或历史查询。"""
+"""提供公开票据限定的台账绑定最新值查询能力。"""
 
 from collections import defaultdict
 from collections.abc import Sequence
@@ -23,16 +23,16 @@ from platform_server.apps.dashboard.services.state import load_state
 from platform_server.apps.dataset.services import record_read
 
 _logger = get_logger("platform.dashboard.public_dataset")
-UNAVAILABLE_MESSAGE = "台账绑定暂不可用"
-REFRESH_TOLERANCE_MS = 60_000
-DATASET_KEY_PARTS = 3
-DISABLED_DEADLINE = datetime(1970, 1, 1, tzinfo=UTC)
+UNAVAILABLE_MESSAGE = "台账绑定暂不可用"  # 台账不可用默认提示
+REFRESH_TOLERANCE_MS = 60_000  # 刷新陈旧容差毫秒数
+DATASET_KEY_PARTS = 3  # 台账键标准分段数
+DISABLED_DEADLINE = datetime(1970, 1, 1, tzinfo=UTC)  # 禁用态陈旧截止时刻
 
 
 async def read_public_dataset_latest(
     session: AsyncSession, *, public_token: str
 ) -> PublicDatasetLatestOut:
-    """按公开票据读取本屏台账绑定最新值。Args: session, public_token。"""
+    """按公开票据读取本屏台账绑定的最新值。Args: session, public_token。"""
     dashboard = await find_by_public_token(session, public_token)
     if dashboard is None:
         raise DashboardNotPublished("公开链接无效或已被撤回")
@@ -56,7 +56,7 @@ async def read_public_dataset_latest(
 
 
 def _dataset_keys(bindings: Sequence[DashboardBinding]) -> list[str]:
-    """提取本屏台账列身份并去重。Args: bindings。"""
+    """提取本屏台账绑定的唯一键列表。Args: bindings。"""
     keys: set[str] = set()
     for binding in bindings:
         if binding.source_kind != "dataset":
@@ -70,9 +70,11 @@ def _dataset_keys(bindings: Sequence[DashboardBinding]) -> list[str]:
 async def _read_table(
     session: AsyncSession, *, code: str, wanted: list[tuple[str, str]]
 ) -> list[PublicDatasetLatestItemOut]:
-    """按表隔离失败并限制返回列。Args: session, code, wanted。"""
+    """读取单张台账表的目标列最新值并隔离单表故障。
+
+    Args: session, code, wanted。
+    """
     try:
-        # ⚠ 查询失败后先回滚保存点，避免一张表的失败毒死其余表的事务。
         async with session.begin_nested():
             latest = await record_read.read_latest_by_code(session, code=code)
             return [
@@ -91,7 +93,7 @@ async def _read_table(
 def _value_of(
     key: str, *, column: str, latest: record_read.LatestByCode | None
 ) -> PublicDatasetLatestItemOut:
-    """投影一个绑定列并保留时效边界。Args: key, column, latest。"""
+    """将台账最新记录的指定列投影为公开响应条目。Args: key, column, latest。"""
     if latest is None or column not in latest.column_keys:
         return _failure(key)
     if latest.ts is None:
@@ -112,7 +114,7 @@ def _value_of(
 
 
 def _stale_at(latest: record_read.LatestByCode) -> datetime | None:
-    """沿用台账标量读取的陈旧判定截止时刻。Args: latest。"""
+    """计算台账最新值的陈旧判定截止时刻。Args: latest。"""
     if latest.ts is None or latest.collect_mode != "aggregate":
         return None
     if not latest.is_enabled:
@@ -123,6 +125,10 @@ def _stale_at(latest: record_read.LatestByCode) -> datetime | None:
 
 
 def _failure(key: str) -> PublicDatasetLatestItemOut:
+    """构造表示台账绑定暂不可用的失败条目。
+
+    Args: key。
+    """
     return PublicDatasetLatestItemOut(
         dataset_key=key, status="error", message=UNAVAILABLE_MESSAGE
     )

@@ -1,4 +1,4 @@
-/** @fileoverview AI 对三维孪生各配置节的按需读取、深合并修改与诊断。 */
+/** @fileoverview AI 对三维孪生各配置节的按需读取、合并修改与问题诊断。 */
 import {
   collectTwinConfigIssues,
   normalizeTwinConfig,
@@ -14,6 +14,7 @@ import { pageItems } from './aiToolPage'
 import type { TwinSurfaceDeps } from './aiSurfaceTypes'
 import type { TwinEntityKind } from './types'
 
+// 孪生配置工具名称列表
 export const TWIN_CONFIG_TOOLS = [
   'twin.read_config',
   'twin.list_folders',
@@ -23,7 +24,8 @@ export const TWIN_CONFIG_TOOLS = [
   'twin.diagnose',
 ] as const
 
-const TWIN_TOOL_SCHEMA_VERSION = 2
+const TWIN_TOOL_SCHEMA_VERSION = 2 // 配置工具返回结构版本号
+// 可按实体逐项读写的配置节列表
 const ENTITY_SECTIONS = [
   'parts',
   'anchors',
@@ -33,9 +35,14 @@ const ENTITY_SECTIONS = [
   'flows',
 ] as const
 
+/** 支持读写的孪生配置节名称。 */
 type TwinConfigSection = 'model' | 'viewpoints' | 'roam' | TwinEntityKind
 
-/** 执行一条孪生配置工具；不属于本组时返回 null。 */
+/**
+ * 执行一条孪生配置工具，不属于本组时返回 null。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用请求
+ */
 export function runTwinConfigTool(
   deps: TwinSurfaceDeps,
   call: AssistantToolCall,
@@ -49,12 +56,21 @@ export function runTwinConfigTool(
   return null
 }
 
+/**
+ * 获取当前已加载的孪生配置，未就绪时抛错。
+ * @param deps 工作面依赖句柄
+ */
 function requireConfig(deps: TwinSurfaceDeps): TwinConfig {
   const config = deps.config()
   if (config === null) throw new Error('孪生配置还没读出来')
   return config
 }
 
+/**
+ * 按配置节、实体或文件夹读取孪生配置。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用请求
+ */
 function readConfig(
   deps: TwinSurfaceDeps,
   call: AssistantToolCall,
@@ -99,6 +115,11 @@ function readConfig(
   }
 }
 
+/**
+ * 分页列出孪生配置中的大纲文件夹。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用请求
+ */
 function listFolders(
   deps: TwinSurfaceDeps,
   call: AssistantToolCall,
@@ -123,6 +144,11 @@ function listFolders(
   }
 }
 
+/**
+ * 按实体节和可选文件夹分页列出实体摘要。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用请求
+ */
 function listEntities(
   deps: TwinSurfaceDeps,
   call: AssistantToolCall,
@@ -149,6 +175,11 @@ function listEntities(
   }
 }
 
+/**
+ * 读取单个实体的完整配置与所属文件夹信息。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用请求
+ */
 function readEntity(
   deps: TwinSurfaceDeps,
   call: AssistantToolCall,
@@ -166,6 +197,11 @@ function readEntity(
   }
 }
 
+/**
+ * 筛选属于指定实体节的文件夹列表。
+ * @param config 归一化后的孪生配置
+ * @param section 实体集合名
+ */
 function foldersOf(
   config: TwinConfig,
   section: TwinEntityKind,
@@ -173,6 +209,12 @@ function foldersOf(
   return config.folders.filter((folder) => folder.kind === section)
 }
 
+/**
+ * 在候选文件夹中查找指定标识，不存在时抛错。
+ * @param folders 候选文件夹列表
+ * @param section 实体集合名
+ * @param folderId 目标文件夹标识
+ */
 function selectFolder(
   folders: readonly TwinOutlineFolder[],
   section: TwinEntityKind,
@@ -187,6 +229,10 @@ function selectFolder(
   return folder
 }
 
+/**
+ * 提取文件夹的简化摘要。
+ * @param folder 文件夹配置
+ */
 function folderBriefOf(folder: TwinOutlineFolder): {
   id: string
   name: string
@@ -194,6 +240,11 @@ function folderBriefOf(folder: TwinOutlineFolder): {
   return { id: folder.id, name: folder.name }
 }
 
+/**
+ * 查找包含指定实体的文件夹简化摘要。
+ * @param folders 候选文件夹列表
+ * @param itemId 实体标识
+ */
 function folderOf(
   folders: readonly TwinOutlineFolder[],
   itemId: string,
@@ -202,6 +253,10 @@ function folderOf(
   return folder === undefined ? null : folderBriefOf(folder)
 }
 
+/**
+ * 提取包含所属配置节的文件夹标识信息。
+ * @param folder 文件夹配置
+ */
 function folderIdentityOf(folder: TwinOutlineFolder): {
   section: TwinEntityKind
   folder_id: string
@@ -214,6 +269,11 @@ function folderIdentityOf(folder: TwinOutlineFolder): {
   }
 }
 
+/**
+ * 查找包含指定实体的文件夹标识信息。
+ * @param folders 候选文件夹列表
+ * @param itemId 实体标识
+ */
 function folderIdentityFor(
   folders: readonly TwinOutlineFolder[],
   itemId: string,
@@ -222,6 +282,11 @@ function folderIdentityFor(
   return folder === undefined ? null : folderIdentityOf(folder)
 }
 
+/**
+ * 对指定配置节或实体应用局部修改并提交归一化结果。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用请求
+ */
 function patchConfig(
   deps: TwinSurfaceDeps,
   call: AssistantToolCall,
@@ -247,11 +312,21 @@ function patchConfig(
   }
 }
 
+/**
+ * 收集当前孪生配置的问题诊断结果。
+ * @param deps 工作面依赖句柄
+ */
 function diagnose(deps: TwinSurfaceDeps): SurfaceSnapshot {
   const issues = collectTwinConfigIssues(requireConfig(deps))
   return { issue_count: issues.length, issues }
 }
 
+/**
+ * 定位待读取或修改的目标配置对象。
+ * @param config 归一化后的孪生配置
+ * @param section 配置节名称
+ * @param id 可选实体标识
+ */
 function targetOf(
   config: TwinConfig,
   section: TwinConfigSection,
@@ -265,6 +340,11 @@ function targetOf(
   return recordOf(entityOf(config, section, id))
 }
 
+/**
+ * 获取指定单例配置节的值。
+ * @param config 归一化后的孪生配置
+ * @param section 单例配置节名称
+ */
 function singletonOf(
   config: TwinConfig,
   section: Exclude<TwinConfigSection, TwinEntityKind>,
@@ -274,6 +354,12 @@ function singletonOf(
   return config.roamTour
 }
 
+/**
+ * 在指定实体节中查找实体配置，不存在时抛错。
+ * @param config 归一化后的孪生配置
+ * @param section 实体集合名
+ * @param id 实体标识
+ */
 function entityOf(
   config: TwinConfig,
   section: TwinEntityKind,
@@ -284,6 +370,13 @@ function entityOf(
   return found
 }
 
+/**
+ * 构造替换目标配置节或实体后的新配置对象。
+ * @param config 原孪生配置
+ * @param section 配置节名称
+ * @param id 可选实体标识
+ * @param merged 合并后的目标对象
+ */
 function replaced(
   config: TwinConfig,
   section: TwinConfigSection,
@@ -299,6 +392,12 @@ function replaced(
   }
 }
 
+/**
+ * 构造替换单例配置节后的新配置对象。
+ * @param config 原孪生配置
+ * @param section 单例配置节名称
+ * @param merged 合并后的目标对象
+ */
 function replaceSingleton(
   config: TwinConfig,
   section: Exclude<TwinConfigSection, TwinEntityKind>,
@@ -309,12 +408,19 @@ function replaceSingleton(
   return { ...config, roamTour: merged }
 }
 
-const FORBIDDEN_PATCH_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+const FORBIDDEN_PATCH_KEYS = new Set(['__proto__', 'prototype', 'constructor']) // 禁止修改的原型保留键名
+// 允许按动态键增删改的配置路径集合
 const DYNAMIC_RECORD_PATHS = new Set([
   'patch.effect.layerOverrides',
   'patch.segmentSettings',
 ])
 
+/**
+ * 合并允许动态键增删改的配置字典。
+ * @param current 当前字典对象
+ * @param patch 待应用的局部补丁
+ * @param path 当前字段路径
+ */
 function mergeDynamicRecord(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -342,6 +448,12 @@ function mergeDynamicRecord(
   return next
 }
 
+/**
+ * 校验并递归合并配置对象补丁。
+ * @param current 当前配置对象
+ * @param patch 待应用的局部补丁
+ * @param path 当前字段路径
+ */
 function deepMerge(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -370,6 +482,10 @@ function deepMerge(
   return next
 }
 
+/**
+ * 解析并校验工具参数中的配置节名称。
+ * @param call 工具调用请求
+ */
 function sectionArg(call: AssistantToolCall): TwinConfigSection {
   const value = call.arguments['section']
   if (
@@ -382,16 +498,29 @@ function sectionArg(call: AssistantToolCall): TwinConfigSection {
   throw new Error(`${call.name} 的 section 无效`)
 }
 
+/**
+ * 解析并校验工具参数中的实体配置节名称。
+ * @param call 工具调用请求
+ */
 function entitySectionArg(call: AssistantToolCall): TwinEntityKind {
   const value = call.arguments['section']
   if (isEntitySection(value)) return value
   throw new Error(`${call.name} 的 section 必须是六类实体之一`)
 }
 
+/**
+ * 判断给定值是否为受支持的实体配置节名称。
+ * @param value 待判断的值
+ */
 function isEntitySection(value: unknown): value is TwinEntityKind {
   return ENTITY_SECTIONS.some((section) => section === value)
 }
 
+/**
+ * 读取可选的非空文本参数。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function optionalText(
   call: AssistantToolCall,
   name: string,
@@ -403,18 +532,32 @@ function optionalText(
   return value
 }
 
+/**
+ * 读取可选的文件夹筛选标识，空值视为不筛选。
+ * @param call 工具调用请求
+ */
 function folderFilterArg(call: AssistantToolCall): string | undefined {
   const value = call.arguments['folder_id']
   if (value === null || value === '') return undefined
   return optionalText(call, 'folder_id')
 }
 
+/**
+ * 读取必填的非空文本参数，缺失时抛错。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function requiredText(call: AssistantToolCall, name: string): string {
   const value = optionalText(call, name)
   if (value === undefined) throw new Error(`${call.name} 少了参数 ${name}`)
   return value
 }
 
+/**
+ * 读取必填的普通对象参数。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function recordArg(
   call: AssistantToolCall,
   name: string,
@@ -424,10 +567,18 @@ function recordArg(
   return value
 }
 
+/**
+ * 将对象转换为键值对记录。
+ * @param value 源对象
+ */
 function recordOf(value: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value))
 }
 
+/**
+ * 判断给定值是否为非数组普通对象。
+ * @param value 待判断的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

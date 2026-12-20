@@ -1,4 +1,4 @@
-/** @fileoverview 二维孪生草稿的分页读取、校验修改与诊断，写入复用文档撤销栈。 */
+/** @fileoverview 2D 孪生配置的分页读取、校验补丁与诊断工具。 */
 import type { AssistantToolCall } from '@dt/contracts'
 import type { Twin2dConfig, Twin2dIssue } from '@dt/twin2d'
 
@@ -7,12 +7,14 @@ import type { SurfaceSnapshot } from '@/features/ai/surfaces'
 import type { Twin2dSurfaceDeps } from './aiSurfaceTypes'
 import { twin2dScan } from './twin2dIssues'
 
+// 二维孪生配置工具名称列表
 export const TWIN_2D_CONFIG_TOOLS = [
   'twin2d.read_config',
   'twin2d.patch_config',
   'twin2d.diagnose',
 ] as const
 
+// 可按实体标识访问的配置分区名称列表
 const ENTITY_SECTIONS = [
   'nodes',
   'edges',
@@ -20,11 +22,17 @@ const ENTITY_SECTIONS = [
   'styles',
   'edgeStyles',
 ] as const
+/** 实体类配置分区键。 */
 type EntitySection = (typeof ENTITY_SECTIONS)[number]
+/** 支持读写查询的配置分区键。 */
 type Section = 'canvas' | EntitySection
-const MAX_ITEMS = 20
+const MAX_ITEMS = 20 // 单页最大返回条目数
 
-/** 执行二维配置工具，不属于本组时返回 null。 */
+/**
+ * 执行二维配置工具，不属于本组时返回 null。
+ * @param deps 工作面依赖句柄
+ * @param call 工具调用描述
+ */
 export function runTwin2dConfigTool(
   deps: Twin2dSurfaceDeps,
   call: AssistantToolCall,
@@ -39,6 +47,11 @@ export function runTwin2dConfigTool(
   return { issue_count: issues.length, issues }
 }
 
+/**
+ * 读取指定配置分区或单条实体详情。
+ * @param config 当前 2D 孪生配置
+ * @param call 工具调用描述
+ */
 function readConfig(
   config: Twin2dConfig,
   call: AssistantToolCall,
@@ -77,6 +90,12 @@ function readConfig(
   }
 }
 
+/**
+ * 校验并将局部补丁应用到配置草稿。
+ * @param deps 工作面依赖句柄
+ * @param config 当前 2D 孪生配置
+ * @param call 工具调用描述
+ */
 function patchConfig(
   deps: Twin2dSurfaceDeps,
   config: Twin2dConfig,
@@ -116,6 +135,11 @@ function patchConfig(
   }
 }
 
+/**
+ * 校验候选配置是否引入新的严重问题。
+ * @param config 修改前的配置
+ * @param candidate 修改后的候选配置
+ */
 function validatedScan(config: Twin2dConfig, candidate: unknown) {
   const scanned = twin2dScan(candidate)
   const existing = new Set(twin2dScan(config).issues.map(issueKey))
@@ -134,6 +158,12 @@ function validatedScan(config: Twin2dConfig, candidate: unknown) {
   return scanned
 }
 
+/**
+ * 获取配置分区或指定实体的字段映射。
+ * @param config 当前 2D 孪生配置
+ * @param section 目标分区
+ * @param id 实体标识
+ */
 function targetOf(
   config: Twin2dConfig,
   section: Section,
@@ -149,6 +179,10 @@ function targetOf(
   return Object.fromEntries(Object.entries(found))
 }
 
+/**
+ * 提取配置条目的可读显示名称。
+ * @param item 配置条目对象
+ */
 function nameOf(item: object): string {
   const body: Record<string, unknown> = Object.fromEntries(Object.entries(item))
   for (const key of ['name', 'label', 'text', 'id']) {
@@ -158,8 +192,9 @@ function nameOf(item: object): string {
   return ''
 }
 
-const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
-const OPEN_MAP_KEYS = new Set(['tags', 'patch', 'enumMap'])
+const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']) // 禁止写入的原型危险键
+const OPEN_MAP_KEYS = new Set(['tags', 'patch', 'enumMap']) // 允许自由增删键的映射字段
+// 字体配置允许的字段集合
 const FONT_KEYS = new Set([
   'family',
   'size',
@@ -167,6 +202,7 @@ const FONT_KEYS = new Set([
   'letterSpacing',
   'color',
 ])
+// 允许设为 null 的可空字段集合
 const NULLABLE_KEYS = new Set([
   't',
   'box',
@@ -178,6 +214,11 @@ const NULLABLE_KEYS = new Set([
   'outline',
 ])
 
+/**
+ * 校验补丁值是否安全且数字有限。
+ * @param value 待校验的值
+ * @param path 当前字段路径
+ */
 function assertSafeValue(value: unknown, path: string): void {
   if (typeof value === 'number' && !Number.isFinite(value))
     throw new Error(`${path} 必须是有限数字`)
@@ -193,6 +234,12 @@ function assertSafeValue(value: unknown, path: string): void {
   }
 }
 
+/**
+ * 合并开放键值映射补丁并删除置空键。
+ * @param current 当前映射对象
+ * @param patch 补丁映射对象
+ * @param path 当前字段路径
+ */
 function mergeOpenMap(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -215,6 +262,12 @@ function mergeOpenMap(
   return next
 }
 
+/**
+ * 校验并合并字体配置补丁。
+ * @param current 当前字体配置
+ * @param patch 字体补丁对象
+ * @param path 当前字段路径
+ */
 function mergeFont(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -242,6 +295,11 @@ function mergeFont(
   return next
 }
 
+/**
+ * 判断补丁是否切换了可辨识联合分支。
+ * @param before 原始值
+ * @param value 补丁值
+ */
 function isDiscriminatedSwitch(before: unknown, value: unknown): boolean {
   return (
     isRecord(before) &&
@@ -252,6 +310,12 @@ function isDiscriminatedSwitch(before: unknown, value: unknown): boolean {
   )
 }
 
+/**
+ * 校验并深度合并配置对象补丁。
+ * @param current 当前配置对象
+ * @param patch 待合并补丁对象
+ * @param path 当前字段路径
+ */
 function deepMerge(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -287,6 +351,11 @@ function deepMerge(
   return next
 }
 
+/**
+ * 检查值是否符合指定字段允许的联合类型。
+ * @param key 字段名称
+ * @param value 待校验的值
+ */
 function matchesUnionType(key: string, value: unknown): boolean {
   if (key === 'radius')
     return typeof value === 'number' || value === 'pill' || Array.isArray(value)
@@ -303,6 +372,13 @@ function matchesUnionType(key: string, value: unknown): boolean {
   return false
 }
 
+/**
+ * 校验补丁值类型与原字段形状是否兼容。
+ * @param before 原始值
+ * @param value 补丁值
+ * @param path 当前字段路径
+ * @param key 字段名称
+ */
 function requireValueType(
   before: unknown,
   value: unknown,
@@ -326,6 +402,11 @@ function requireValueType(
   if (!sameShape) throw new Error(`${path} 的值类型不符`)
 }
 
+/**
+ * 判断归一化结果是否保留预期值。
+ * @param actual 实际归一化值
+ * @param expected 预期补丁值
+ */
 function matchesNormalized(actual: unknown, expected: unknown): boolean {
   if (actual === expected) return true
   if (Array.isArray(expected)) {
@@ -343,6 +424,13 @@ function matchesNormalized(actual: unknown, expected: unknown): boolean {
   return false
 }
 
+/**
+ * 确认补丁中的每个值在归一化后未被静默改写。
+ * @param normalized 归一化后的配置对象
+ * @param patch 原始补丁对象
+ * @param path 当前字段路径
+ * @param parentKey 父级字段键名
+ */
 function requirePreservedValues(
   normalized: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -363,6 +451,10 @@ function requirePreservedValues(
   }
 }
 
+/**
+ * 解析并校验必填的配置分区参数。
+ * @param call 工具调用描述
+ */
 function sectionArg(call: AssistantToolCall): Section {
   const given = call.arguments['section']
   if (given === 'canvas') return given
@@ -372,6 +464,11 @@ function sectionArg(call: AssistantToolCall): Section {
   return section
 }
 
+/**
+ * 读取可选的非空文本参数。
+ * @param call 工具调用描述
+ * @param key 参数键名
+ */
 function optionalText(
   call: AssistantToolCall,
   key: string,
@@ -383,6 +480,13 @@ function optionalText(
   return value
 }
 
+/**
+ * 读取并校验指定范围内的正整数参数。
+ * @param call 工具调用描述
+ * @param key 参数键名
+ * @param fallback 缺省值
+ * @param maximum 允许的最大值
+ */
 function integerArg(
   call: AssistantToolCall,
   key: string,
@@ -400,10 +504,18 @@ function integerArg(
   return value
 }
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param value 待判断的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/**
+ * 生成诊断问题的唯一去重键。
+ * @param issue 诊断问题条目
+ */
 function issueKey(issue: Twin2dIssue): string {
   return `${issue.code}:${issue.at}:${issue.message}`
 }

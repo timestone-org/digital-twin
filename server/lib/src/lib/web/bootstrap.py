@@ -1,4 +1,4 @@
-"""`create_app()` 工厂：中间件顺序、异常映射、响应包装、探针由此单点保证。"""
+"""提供统一装配中间件、异常处理器、探针与生命周期的应用工厂。"""
 
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
@@ -16,23 +16,30 @@ from lib.web.middleware import RequestContextMiddleware
 
 _logger = get_logger("lib.web.bootstrap")
 
-# 单项就绪探针的上限。冷连接池首次建连要走完整握手，1s 在跨网段部署下会误判
-READINESS_PROBE_TIMEOUT_S = 3.0
+READINESS_PROBE_TIMEOUT_S = 3.0  # 单项就绪探针超时秒数
 
 
 @dataclass(frozen=True)
 class ReadinessProbe:
-    """就绪探针的一项依赖检查。返回 False 或抛异常均视为未就绪。"""
+    """描述就绪探针中的单项依赖检查。"""
 
     name: str
     check: Callable[[], Awaitable[bool]]
 
 
 def _health_paths(prefix: str) -> frozenset[str]:
+    """生成指定前缀下的存活与就绪探针路径集合。
+
+    Args: prefix。
+    """
     return frozenset({f"{prefix}/health", f"{prefix}/ready"})
 
 
 async def _probe_all(probes: Sequence[ReadinessProbe]) -> list[str]:
+    """执行全部就绪探针并返回未通过项的名称列表。
+
+    Args: probes。
+    """
     failed: list[str] = []
     for probe in probes:
         try:
@@ -58,11 +65,17 @@ def _mount_probes(
     gate: ReadinessGate,
     probes: Sequence[ReadinessProbe],
 ) -> None:
+    """向应用注册存活与就绪探针路由。
+
+    Args: app, prefix, gate, probes。
+    """
+
     async def health() -> JSONResponse:
-        # ⚠ liveness 绝不查依赖：依赖抖动会引发全副本重启风暴
+        """响应服务存活探针请求。"""
         return JSONResponse(status_code=200, content={"status": "alive"})
 
     async def ready() -> JSONResponse:
+        """检查门控状态与依赖探针并响应服务就绪状态。"""
         failed = await _probe_all(probes) if gate.is_ready else []
         if not gate.is_ready:
             return JSONResponse(
@@ -84,19 +97,19 @@ def _mount_probes(
 
 @dataclass(frozen=True)
 class Runtime:
-    """进程生命周期相关的装配项：启动钩子、就绪探针、drain 上限。"""
+    """描述进程生命周期相关的启动钩子、就绪探针与排空时限。"""
 
     lifespan_hooks: Sequence[LifespanHook] = ()
     readiness_probes: Sequence[ReadinessProbe] = ()
     drain_timeout_s: float = 20.0
 
 
-DEFAULT_RUNTIME = Runtime()
+DEFAULT_RUNTIME = Runtime()  # 默认进程运行时配置
 
 
 @dataclass(frozen=True)
 class ApiSurface:
-    """一组独立发布的路由、OpenAPI 和就绪探针。"""
+    """描述一组独立发布的路由、接口文档与探针集合。"""
 
     title: str
     prefix: str
@@ -108,6 +121,10 @@ class ApiSurface:
 def _new_app(
     *, title: str, prefix: str | None, lifespan: Lifespan[FastAPI] | None = None
 ) -> FastAPI:
+    """创建按前缀配置文档路径与生命周期的应用实例。
+
+    Args: title, prefix, lifespan。
+    """
     return FastAPI(
         title=title,
         docs_url=f"{prefix}/docs" if prefix is not None else None,
@@ -120,7 +137,10 @@ def _new_app(
 def _include_surface(
     app: FastAPI, surface: ApiSurface, gate: ReadinessGate
 ) -> None:
-    # 只合并路由，文档继续由各自的路由集合生成。
+    """将独立发布路由集合挂载到主应用。
+
+    Args: app, surface, gate。
+    """
     contract = _new_app(title=surface.title, prefix=surface.prefix)
     _mount_probes(
         contract,
@@ -141,7 +161,7 @@ def create_app(
     runtime: Runtime = DEFAULT_RUNTIME,
     surfaces: Sequence[ApiSurface] = (),
 ) -> FastAPI:
-    """按统一约定装配 FastAPI 实例。
+    """按统一约定装配并返回应用实例。
 
     Args: title, prefix（主路径前缀）, routers, runtime, surfaces（独立契约）。
     """
@@ -155,6 +175,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+        """管理应用的启动与关停生命周期。
+
+        Args: _app。
+        """
         await runner.startup()
         try:
             yield

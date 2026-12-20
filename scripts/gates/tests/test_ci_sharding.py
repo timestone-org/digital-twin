@@ -17,6 +17,7 @@ from ci.verify_reports import verify_backend, write_timings
 
 
 def test_backend_plan_fits_the_two_workflow_budgets() -> None:
+    """验证后端分片计划符合两档工作流并发配额。"""
     expected = {
         "18": {"platform": 6, "opcua": 1, "rest": 2},
         "20": {"platform": 7, "opcua": 2, "rest": 2},
@@ -35,6 +36,7 @@ def test_backend_plan_fits_the_two_workflow_budgets() -> None:
 
 
 def test_dynamic_backend_plan_uses_idle_slots_on_scoped_runs() -> None:
+    """验证选测运行会利用空闲槽位动态分配后端分片。"""
     platform_jobs = {
         "server-static",
         "server-test",
@@ -61,6 +63,7 @@ def test_dynamic_backend_plan_uses_idle_slots_on_scoped_runs() -> None:
 
 
 def test_split_rest_suites_balances_heavy_suites_across_two_shards() -> None:
+    """验证其余套件拆分时可将重型套件均衡分到两个分片。"""
     groups = split_rest_suites(
         {
             "knowledge",
@@ -87,6 +90,10 @@ def test_split_rest_suites_balances_heavy_suites_across_two_shards() -> None:
 def test_verify_backend_checks_every_split_rest_shard_folder(
     tmp_path: Path,
 ) -> None:
+    """验证后端汇总校验覆盖所有拆分后的 rest 分片目录。
+
+    Args: tmp_path。
+    """
     jobs = {"server-static", "server-test", "server-coverage", "contracts"}
     suites = {"assistant", "knowledge"}
     first = tmp_path / "backend-1-rest-1"
@@ -104,6 +111,7 @@ def test_verify_backend_checks_every_split_rest_shard_folder(
 
 
 def test_mutmut_shard_covers_every_opcua_runtime_module_once() -> None:
+    """验证变异测试分片不重不漏覆盖全部 OPC UA 运行时模块。"""
     src_root = Path(__file__).resolve().parents[3] / (
         "server/services/opcua-server/src"
     )
@@ -119,6 +127,7 @@ def test_mutmut_shard_covers_every_opcua_runtime_module_once() -> None:
 
 
 def test_files_stay_together_and_historical_cost_balances_the_shards() -> None:
+    """验证测试分片按文件聚合且依据历史耗时均衡且结果确定。"""
     nodes = [
         "tests/slow.py::a",
         "tests/slow.py::b",
@@ -137,6 +146,10 @@ def test_files_stay_together_and_historical_cost_balances_the_shards() -> None:
 def test_incomplete_or_overlapping_partition_fails(
     selected: list[list[str]],
 ) -> None:
+    """验证遗漏或重叠的测试分片划分会被拒绝。
+
+    Args: selected。
+    """
     with pytest.raises(ValueError, match="测试分片"):
         verify_partition(["one", "two"], selected)
 
@@ -144,6 +157,10 @@ def test_incomplete_or_overlapping_partition_fails(
 def test_coverage_aggregation_rejects_a_missing_artifact(
     tmp_path: Path,
 ) -> None:
+    """验证覆盖率汇总检测到缺失分片产物时会失败。
+
+    Args: tmp_path。
+    """
     (tmp_path / "backend-1-rest-1").mkdir()
     with pytest.raises(ValueError, match="产物不齐全"):
         verify_backend(tmp_path, "1", "18")
@@ -155,6 +172,10 @@ def test_coverage_aggregation_rejects_a_missing_artifact(
 def test_single_rest_download_exposes_reports_to_coverage_merge(
     tmp_path: Path, suites: set[str]
 ) -> None:
+    """验证单 rest 分片扁平下载的报告会归整至覆盖率合并目录。
+
+    Args: tmp_path, suites。
+    """
     for suite in suites:
         (tmp_path / f"{suite}-coverage.xml").write_text(suite)
 
@@ -177,6 +198,10 @@ def test_single_rest_download_exposes_reports_to_coverage_merge(
 def test_flat_download_cannot_hide_missing_or_unexpected_reports(
     tmp_path: Path, suites: set[str], report: str
 ) -> None:
+    """验证扁平下载不能掩盖缺失或预期外的覆盖率报告。
+
+    Args: tmp_path, suites, report。
+    """
     path = tmp_path / f"{report or 'collector'}-coverage.xml"
     path.write_text(report)
     with pytest.raises(ValueError, match="产物不齐全"):
@@ -187,6 +212,10 @@ def test_flat_download_cannot_hide_missing_or_unexpected_reports(
 def test_flat_and_nested_copies_of_the_same_report_are_rejected(
     tmp_path: Path,
 ) -> None:
+    """验证同时存在扁平与嵌套副本的报告会被判定为异常。
+
+    Args: tmp_path。
+    """
     folder = tmp_path / "backend-1-rest-1"
     folder.mkdir()
     for root in (tmp_path, folder):
@@ -198,6 +227,10 @@ def test_flat_and_nested_copies_of_the_same_report_are_rejected(
 def test_per_suite_timing_directory_updates_each_suite_independently(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证按套件存放的耗时目录可独立更新并合并输出。
+
+    Args: tmp_path, monkeypatch。
+    """
     timings_dir = tmp_path / ".ci-test-timings"
     write_timings(timings_dir, {"platform": {"tests/a.py": 4.2}})
     write_timings(timings_dir, {"opcua": {"tests/b.py": 1.5}})
@@ -216,6 +249,10 @@ def test_per_suite_timing_directory_updates_each_suite_independently(
 def test_single_sharded_suite_flat_download_is_normalized(
     tmp_path: Path, suite: str
 ) -> None:
+    """验证单分片套件的扁平产物下载会被规范化并提取耗时。
+
+    Args: tmp_path, suite。
+    """
     (tmp_path / "coverage.data").write_text("data", encoding="utf-8")
     (tmp_path / "manifest.json").write_text(
         json.dumps(
@@ -242,6 +279,10 @@ def test_single_sharded_suite_flat_download_is_normalized(
 def test_single_sharded_suite_rejects_incomplete_flat_download(
     tmp_path: Path,
 ) -> None:
+    """验证单分片套件的扁平产物不完整时会报错。
+
+    Args: tmp_path。
+    """
     (tmp_path / "coverage.data").write_text("data", encoding="utf-8")
     with pytest.raises(ValueError, match="产物不齐全"):
         verify_backend(tmp_path, "1", "local", {"platform"})

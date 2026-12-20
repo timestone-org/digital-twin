@@ -1,4 +1,4 @@
-"""同名、同端点的不同模型供应商独立，已停用的旧模型不能再调用。"""
+"""验证同名同端点不同供应商的向量空间隔离与停用拦截契约。"""
 
 from dataclasses import replace
 
@@ -20,9 +20,17 @@ from llmcore.catalog import Assignment, ModelCatalog, ModelSpec, ProviderSpec
 
 
 def configured(active: str, *, is_old_enabled: bool) -> ModelCatalog:
+    """构造包含新旧供应商配置的模型目录。
+
+    Args: active, is_old_enabled。
+    """
     model = ModelSpec("equal", "embedding", dimensions=4)
 
     def provider(name: str, is_enabled: bool) -> ProviderSpec:
+        """构造指定名称与启用状态的供应商描述。
+
+        Args: name, is_enabled。
+        """
         return ProviderSpec(
             name,
             name,
@@ -40,21 +48,34 @@ def configured(active: str, *, is_old_enabled: bool) -> ModelCatalog:
 
 
 class Directory:
+    """提供可替换模型目录快照的测试替身。"""
+
     def __init__(self) -> None:
+        """初始化为启用旧供应商的模型目录。"""
         self.value = configured("old", is_old_enabled=True)
 
     def snapshot(self) -> ModelCatalog:
+        """返回当前模型目录快照。"""
         return self.value
 
     async def refresh(self, *, is_forced: bool = False) -> ModelCatalog:
+        """返回当前模型目录快照以模拟刷新。
+
+        Args: is_forced。
+        """
         del is_forced
         return self.value
 
 
 async def test_registered_old_model_remains_queryable_until_disabled() -> None:
+    """验证已绑定旧模型在停用前仍可调用、停用后被拒绝。"""
     directory = Directory()
 
     async def reply(request: httpx.Request) -> httpx.Response:
+        """按鉴权头返回可区分的模拟向量响应。
+
+        Args: request。
+        """
         values = (
             [1.0, 0.0, 0.0, 0.0]
             if request.headers["authorization"] == "Bearer old"
@@ -100,6 +121,7 @@ async def test_registered_old_model_remains_queryable_until_disabled() -> None:
 
 
 async def test_projection_changes_the_space_and_verifies_source_width() -> None:
+    """验证投影配置变更会切换空间标识并校验源维度后归一化输出。"""
     directory = Directory()
     transport = CatalogTransport(
         directory,

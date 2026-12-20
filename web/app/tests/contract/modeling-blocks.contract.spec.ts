@@ -1,11 +1,4 @@
-/**
- * @fileoverview 契约：块的种类与分区花名册，与后端 `reporting.py` 双向对齐。
- *
- * `report` 的内部形状**没有 openapi 保护**：键名写错时 typecheck、lint 与线形
- * 契约全绿，而那一块会一声不吭地不出现——`labels`/`matrix` 被无声丢掉一年正是
- * 这个机制。所以两个方向都遍历：后端每种块在前端都要有画法，前端每种块后端都
- * 要产得出。分区顺序一并钉住，否则 24 个算子会长出 24 张脸。
- */
+/** @fileoverview 校验建模报告块的种类与分区顺序与后端定义双向对齐。 */
 import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,7 +9,7 @@ import type { ReportBlock } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 import { BLOCK_KINDS } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 import { ZONE_ORDER } from '@/pages/Modeling/Canvas/scripts/zones'
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 后端报告块定义文件路径
 const REPORTING_PY = join(
   process.cwd(),
   '..',
@@ -31,7 +24,11 @@ const REPORTING_PY = join(
   'reporting.py',
 )
 
-/** `BlockKind = Literal["rows", …]` / `Zone = Literal[…]` 里列的那几个名字。 */
+/**
+ * 读取后端报告模块中指定字面量类型的取值列表。
+ *
+ * @param name 后端类型别名名称。
+ */
 function literalsOf(name: string): string[] {
   const source = readFileSync(REPORTING_PY, 'utf8')
   const found = new RegExp(`^${name}\\s*=\\s*Literal\\[([^\\]]*)\\]`, 'm').exec(
@@ -41,6 +38,11 @@ function literalsOf(name: string): string[] {
   return [...body.matchAll(/"([a-z_]+)"/g)].map((match) => match[1] ?? '')
 }
 
+/**
+ * 构造用于验证渲染的示例报告块。
+ *
+ * @param kind 报告块种类。
+ */
 function blockOf(kind: string): ReportBlock {
   return {
     kind,
@@ -53,11 +55,14 @@ function blockOf(kind: string): ReportBlock {
   }
 }
 
+/** 校验前后端报告块种类一致。 */
 describe('块的种类两侧对齐', () => {
+  /** 验证前端支持的报告块种类与后端定义一致。 */
   it('后端那八种，前端一种不少', () => {
     expect([...BLOCK_KINDS]).toEqual(literalsOf('BlockKind'))
   })
 
+  /** 验证后端每种报告块在前端均能正常渲染。 */
   it('后端每一种块，前端都查得到画法', () => {
     for (const kind of literalsOf('BlockKind')) {
       const wrapper = mount(ReportBlocks, {
@@ -68,14 +73,14 @@ describe('块的种类两侧对齐', () => {
     }
   })
 
+  /** 验证前端声明的每种报告块均存在于后端定义中。 */
   it('前端每一种块，后端都产得出', () => {
     const backend = new Set(literalsOf('BlockKind'))
 
     for (const kind of BLOCK_KINDS) expect(backend.has(kind)).toBe(true)
   })
 
-  // ⚠ 认不出的种类要落到兜底画法上：静默丢掉的话，「这一块没画」与「这一步
-  // 什么都没算」在界面上长得一模一样
+  /** 验证未识别的报告块种类会渲染兜底提示。 */
   it('花名册外的种类走兜底，不是消失', () => {
     const wrapper = mount(ReportBlocks, {
       props: { blocks: [blockOf('将来某种')] },
@@ -86,12 +91,14 @@ describe('块的种类两侧对齐', () => {
   })
 })
 
+/** 校验报告分区顺序一致。 */
 describe('分区顺序两侧对齐', () => {
+  /** 验证前端分区顺序与后端定义完全一致。 */
   it('后端的分区花名册与前端逐字同序', () => {
     expect([...ZONE_ORDER]).toEqual(literalsOf('Zone'))
   })
 
-  // ⚠ 顺序由常量表定、不看数组顺序：24 个算子分批写，各自定序就会长出 24 张脸
+  /** 验证倒序输入的报告块仍按约定分区顺序展示。 */
   it('块按倒序给进来，仍按 ZONE_ORDER 摆', () => {
     const blocks = [...ZONE_ORDER].reverse().map((zone) => ({
       ...blockOf('rows'),

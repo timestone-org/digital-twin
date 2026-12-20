@@ -1,15 +1,12 @@
-/**
- * @fileoverview 复制到剪贴板的两条路。
- *
- * ⚠ 退路那条是给现场用的：本平台按内网 IP 走纯 HTTP，那里
- * `navigator.clipboard` 是 undefined。开发机（localhost 是安全上下文）
- * 永远走不到它——没有这几条用例，退路坏了也没人知道。
- */
+/** @fileoverview 剪贴板复制在安全上下文与降级路径下的行为测试。 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { copyText } from '@/utils/clipboard'
 
-/** 装一个假的 clipboard，返回还原函数。传 undefined 模拟非安全上下文。 */
+/**
+ * 临时替换全局剪贴板接口并返回还原句柄。
+ * @param api 替代的剪贴板对象，传 undefined 表示不可用
+ */
 function stubClipboard(api: { writeText: () => Promise<void> } | undefined): {
   restore: () => void
 } {
@@ -34,7 +31,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证安全上下文中的剪贴板复制行为。 */
 describe('安全上下文里', () => {
+  /** 验证优先调用原生剪贴板接口并返回成功。 */
   it('走 navigator.clipboard 并报成功', async () => {
     const writeText = vi.fn<() => Promise<void>>().mockResolvedValue()
     const stub = stubClipboard({ writeText })
@@ -46,6 +45,7 @@ describe('安全上下文里', () => {
     }
   })
 
+  /** 验证剪贴板写入被拒绝时自动切换至降级方案。 */
   it('用户拒绝授权时落到退路，而不是直接报失败', async () => {
     const stub = stubClipboard({
       writeText: () => Promise.reject(new Error('denied')),
@@ -64,7 +64,9 @@ describe('安全上下文里', () => {
   })
 })
 
+/** 验证无原生剪贴板接口时的降级复制与清理行为。 */
 describe('⚠ 纯 HTTP 的现场（navigator.clipboard 不存在）', () => {
+  /** 验证使用临时输入框和文档复制命令完成文本复制。 */
   it('用离屏 textarea + execCommand 完成复制', async () => {
     const stub = stubClipboard(undefined)
     let seen: string | null = null
@@ -85,6 +87,7 @@ describe('⚠ 纯 HTTP 的现场（navigator.clipboard 不存在）', () => {
     }
   })
 
+  /** 验证复制结束后移除临时输入框节点。 */
   it('复制完把 textarea 收走，不在页面上留残渣', async () => {
     const stub = stubClipboard(undefined)
     Object.defineProperty(document, 'execCommand', {
@@ -99,6 +102,7 @@ describe('⚠ 纯 HTTP 的现场（navigator.clipboard 不存在）', () => {
     }
   })
 
+  /** 验证降级复制抛异常时返回失败并仍清理临时输入框。 */
   it('execCommand 抛异常时报失败，让调用方提示手动复制', async () => {
     const stub = stubClipboard(undefined)
     Object.defineProperty(document, 'execCommand', {
@@ -109,13 +113,13 @@ describe('⚠ 纯 HTTP 的现场（navigator.clipboard 不存在）', () => {
     })
     try {
       expect(await copyText('x')).toBe(false)
-      // 抛了也要收走
       expect(document.body.querySelector('textarea')).toBeNull()
     } finally {
       stub.restore()
     }
   })
 
+  /** 验证降级复制返回失败标志时如实返回 false。 */
   it('execCommand 返回 false 时如实报失败，不谎报已复制', async () => {
     const stub = stubClipboard(undefined)
     Object.defineProperty(document, 'execCommand', {

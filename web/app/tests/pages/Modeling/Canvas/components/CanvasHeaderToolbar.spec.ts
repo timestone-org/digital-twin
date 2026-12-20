@@ -1,6 +1,5 @@
 /**
- * @fileoverview 建模画布顶栏工具条契约：跳转不嵌套 <a><button>、权限门禁、
- * 训练/发布/取消事件、与低分辨率溢出收纳。
+ * @fileoverview 建模画布顶栏工具条测试，覆盖纯按钮跳转、权限门禁、训练与发布事件以及窄屏溢出收纳。
  */
 import type { ModelingPipeline } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -12,8 +11,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import CanvasHeaderToolbar from '@/pages/Modeling/Canvas/components/CanvasHeaderToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
 
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 测试用固定时间戳
 
+// 测试用空建模流水线
 const PIPELINE: ModelingPipeline = {
   id: 'p1',
   code: 'energy_fit',
@@ -27,6 +27,7 @@ const PIPELINE: ModelingPipeline = {
   graph: { format_version: '1', nodes: [], edges: [] },
 }
 
+// 工具条默认挂载属性
 const BASE_PROPS = {
   pipeline: PIPELINE,
   run: null,
@@ -41,6 +42,10 @@ const BASE_PROPS = {
   isKeepingFrames: false,
 }
 
+/**
+ * 挂载画布顶栏工具条并返回组件包装器与路由实例。
+ * @param over 需要覆盖的默认属性
+ */
 async function mountToolbar(over: Record<string, unknown> = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -64,7 +69,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 建模画布顶栏工具条交互与权限契约测试。 */
 describe('CanvasHeaderToolbar', () => {
+  /** 验证训练记录与训练模型采用纯按钮跳转且不嵌套链接与按钮。 */
   it('训练记录与训练模型是纯按钮跳转，不在 <a> 里套 <button>', async () => {
     vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
     const { wrapper, router } = await mountToolbar()
@@ -78,6 +85,7 @@ describe('CanvasHeaderToolbar', () => {
     wrapper.unmount()
   })
 
+  /** 验证训练并发布触发独立事件，普通训练与取消训练随运行状态切换。 */
   it('训练并发布发出独立意图，普通训练与取消训练按状态切换', async () => {
     vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
     const { wrapper } = await mountToolbar()
@@ -105,6 +113,7 @@ describe('CanvasHeaderToolbar', () => {
     wrapper.unmount()
   })
 
+  /** 验证缺少发布权限时隐藏训练并发布，窄屏下核心操作常驻且次要项收纳进溢出面板。 */
   it('没有发布权限时隐藏训练并发布，窄屏下保存与开始训练常驻而次要项进入溢出面板', async () => {
     vi.spyOn(useAuthStore(), 'can').mockImplementation(
       (codes) => !codes.includes(PERMISSION_CODES.modelingPublish),
@@ -131,6 +140,7 @@ describe('CanvasHeaderToolbar', () => {
     wrapper.unmount()
   })
 
+  /** 验证溢出面板内的跳转、定时训练、训练并发布与回放退出动作可正常触发。 */
   it('溢出面板内可执行跳转、定时训练、训练并发布以及回放退出动作', async () => {
     vi.spyOn(useAuthStore(), 'can').mockReturnValue(true)
     const { wrapper, router } = await mountToolbar({

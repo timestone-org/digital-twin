@@ -7,14 +7,14 @@ from fastapi import FastAPI
 
 from ai_server.apps.llm_providers.api import ROUTERS
 
-OUTPUT = (
+OUTPUT = (  # 模型管理契约导出路径
     Path(__file__).resolve().parents[3]
     / "platform-server/src/platform_server/apps/ai_gateway/management.json"
 )
 
 
 def render() -> str:
-    """只发布业务路由和引用的定义。"""
+    """生成仅包含业务路由及引用定义的契约文本。"""
     app = FastAPI()
     for router in ROUTERS:
         app.include_router(router)

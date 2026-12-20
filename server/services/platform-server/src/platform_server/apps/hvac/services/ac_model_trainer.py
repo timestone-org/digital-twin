@@ -10,10 +10,7 @@ from platform_server.apps.hvac.services.sessions import Sessions
 
 
 def metrics_to_json(metrics: ModelMetrics) -> dict[str, object]:
-    """评估 → JSONB 形状；PATCH 改服务组合后就地重汇总也走它。
-
-    Args: metrics。
-    """
+    """将模型评估结果序列化为可持久化结构。Args: metrics。"""
     return {
         "overall": asdict(metrics.overall),
         "by_set": {
@@ -30,7 +27,10 @@ async def mark_failed(
     dispatch_id: uuid.UUID | None,
     reason: str,
 ) -> None:
-    """仅更新仍属于本次运行的配置与计划；保留先前启用的版本。"""
+    """记录指定训练派发的失败结果并保留先前已启用版本。
+
+    Args: database, model_id, dispatch_id, reason。
+    """
     async with database.session() as session:
         model = await ac_model_crud.lock(session, model_id)
         if model is None or model.training_dispatch_id != dispatch_id:

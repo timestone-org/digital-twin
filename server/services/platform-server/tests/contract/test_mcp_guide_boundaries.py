@@ -26,11 +26,12 @@ from platform_server.apps.runtime_params.api import (
     ROUTERS as RUNTIME_PARAM_ROUTERS,
 )
 
-SCHEMA = Path(__file__).resolve().parents[2] / "openapi.json"
+SCHEMA = Path(__file__).resolve().parents[2] / "openapi.json"  # 接口规范路径
 
 
 @pytest.fixture(scope="module")
 def catalog() -> Catalog:
+    """构建包含各业务路由与接口规范的操作目录。"""
     app = FastAPI()
     for group in (
         HVAC_ROUTERS,
@@ -62,6 +63,7 @@ def catalog() -> Catalog:
 def test_handbook_reports_permissions_from_its_business_route(
     catalog: Catalog, name: str, code: str
 ) -> None:
+    """验证操作手册如实报告对应业务路由权限。Args: catalog, name, code。"""
     assert catalog.describe(name)["authorization"]["serviceGuards"] == [
         {"codes": [code], "mode": "all"}
     ]
@@ -70,6 +72,7 @@ def test_handbook_reports_permissions_from_its_business_route(
 def test_every_registered_operation_declares_service_guards(
     catalog: Catalog,
 ) -> None:
+    """验证全部已注册操作均声明服务层权限。Args: catalog。"""
     for name in catalog.operations:
         guards = catalog.describe(name)["authorization"]["serviceGuards"]
         assert guards, f"操作 {name} 缺少服务层权限声明"
@@ -78,6 +81,7 @@ def test_every_registered_operation_declares_service_guards(
 def test_field_pages_report_actual_array_values_and_inherited_appearance(
     catalog: Catalog,
 ) -> None:
+    """验证字段手册页准确展示数组配置值与未设置状态。Args: catalog。"""
     modules = load_module_catalog()
     spec = modules.find("category-combo-chart").model_dump(by_alias=True)
     spec["chrome_keys"] = [item.model_dump() for item in modules.chrome_keys]
@@ -87,6 +91,7 @@ def test_field_pages_report_actual_array_values_and_inherited_appearance(
     }
 
     def field(path: str):
+        """查询指定配置路径的字段手册内容。Args: path。"""
         return module_manual(
             spec, node, Describe(module_type=spec["type"], field=path), catalog
         )
@@ -124,7 +129,13 @@ async def test_forwarded_create_preserves_key_and_response(
     content_type: str,
     expected: object,
 ) -> None:
+    """验证转发创建请求透传幂等键并返回预期响应。
+
+    Args: catalog, status, body, content_type, expected。
+    """
+
     def edge(request: httpx.Request) -> httpx.Response:
+        """校验转发请求内容并返回模拟网关响应。Args: request。"""
         assert request.method == "POST"
         assert request.url.path == "/api/v1/platform/dashboard-projects"
         assert request.headers["Idempotency-Key"] == "one-command"

@@ -1,4 +1,4 @@
-"""Redis 订阅中断后的投递恢复、全量重同步与关停。"""
+"""验证订阅中断后的投递恢复、重同步关闭与慢连接淘汰契约。"""
 
 import asyncio
 import json
@@ -20,7 +20,10 @@ from lib.errors import DependencyUnavailable
 
 
 class RecoveringPubSub(PubSub):
+    """按队列输出消息或故障以模拟恢复过程的订阅替身。"""
+
     def __init__(self) -> None:
+        """初始化消息队列与状态同步事件。"""
         self.messages: asyncio.Queue[dict[str, object] | Exception] = (
             asyncio.Queue()
         )
@@ -32,6 +35,7 @@ class RecoveringPubSub(PubSub):
     async def listen(
         self, channels: Sequence[str]
     ) -> AsyncIterator[tuple[str, dict[str, object]]]:
+        """按队列内容依次产出消息或抛出模拟异常。Args: channels。"""
         assert channels == ["ch"]
         self.attempts.put_nowait(None)
         try:
@@ -48,6 +52,7 @@ class RecoveringPubSub(PubSub):
 
 @pytest.fixture
 def fast_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    """缩短重连退避间隔以加速恢复测试。Args: monkeypatch。"""
     monkeypatch.setattr(fanout, "RECONNECT_BASE_S", 0.001)
     monkeypatch.setattr(fanout, "RECONNECT_MAX_S", 0.002)
 
@@ -55,10 +60,14 @@ def fast_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
 def make_connection(
     received: list[dict[str, object]], arrived: asyncio.Event
 ) -> Connection:
+    """创建记录收包并触发到达事件的测试连接。Args: received, arrived。"""
+
     async def send(message: dict[str, object]) -> None:
+        """记录发送的字典消息。Args: message。"""
         received.append(message)
 
     async def send_frame(frame: str) -> None:
+        """解析文本帧并置位到达事件。Args: frame。"""
         received.append(json.loads(frame))
         arrived.set()
 
@@ -77,6 +86,7 @@ def make_connection(
 async def test_listener_delivers_after_redis_subscription_recovers(
     is_midstream: bool,
 ) -> None:
+    """验证订阅中断恢复后仍能正常投递后续消息。Args: is_midstream。"""
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
     received: list[dict[str, object]] = []
@@ -107,6 +117,7 @@ async def test_listener_delivers_after_redis_subscription_recovers(
 
 @pytest.mark.usefixtures("fast_reconnect")
 async def test_recovery_reconnects_clients_that_missed_initial_values() -> None:
+    """验证恢复期间会要求可能漏收初值的连接重连。"""
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
     before_outage = make_connection([], asyncio.Event())
@@ -142,6 +153,7 @@ async def test_recovery_reconnects_clients_that_missed_initial_values() -> None:
 
 @pytest.mark.usefixtures("fast_reconnect")
 async def test_persistent_outage_closes_clients_only_at_transitions() -> None:
+    """验证持续故障期间仅在状态切换点关闭客户端连接。"""
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
     arrived = asyncio.Event()
@@ -194,6 +206,7 @@ async def test_persistent_outage_closes_clients_only_at_transitions() -> None:
 async def test_stopping_during_backoff_does_not_reconnect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证退避等待期间停止监听不会触发再次重连。Args: monkeypatch。"""
     monkeypatch.setattr(fanout, "RECONNECT_BASE_S", 60)
     pubsub = RecoveringPubSub()
     pubsub.messages.put_nowait(DependencyUnavailable("离线"))
@@ -211,12 +224,14 @@ async def test_stopping_during_backoff_does_not_reconnect(
 async def test_resync_removes_connection_when_close_times_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证重同步关闭超时后仍会移除连接并标记凭据变化。Args: monkeypatch。"""
     monkeypatch.setattr(fanout, "CLOSE_TIMEOUT_S", 0.05)
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
     hung = make_connection([], asyncio.Event())
 
     async def never_closes(_code: int) -> None:
+        """模拟永不完成的关闭调用。Args: _code。"""
         await asyncio.Event().wait()
 
     hung.close = never_closes
@@ -242,6 +257,7 @@ async def test_resync_removes_connection_when_close_times_out(
 async def test_resync_terminates_active_writer_task_when_close_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证重同步关闭失败时会终止活跃写入任务并移除连接。Args: monkeypatch。"""
     monkeypatch.setattr(fanout, "CLOSE_TIMEOUT_S", 0.05)
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
@@ -250,6 +266,7 @@ async def test_resync_terminates_active_writer_task_when_close_fails(
     connection = make_connection(received, arrived)
 
     async def failing_close(_code: int) -> None:
+        """模拟关闭连接时抛出断开异常。Args: _code。"""
         raise ConnectionResetError("连接已断开")
 
     connection.close = failing_close
@@ -281,7 +298,7 @@ async def test_resync_terminates_active_writer_task_when_close_fails(
 async def test_resync_signals_credential_changed_only_after_close_frame() -> (
     None
 ):
-    """重同步关闭必须等 1013 关闭帧发出后再唤醒凭据驱动退出。"""
+    """验证重同步在关闭操作完成后才发出凭据变化信号。"""
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
     connection = make_connection([], asyncio.Event())
@@ -290,6 +307,7 @@ async def test_resync_signals_credential_changed_only_after_close_frame() -> (
     observed_during_close: list[bool] = []
 
     async def controlled_close(_code: int) -> None:
+        """记录关闭期间的信号状态并等待放行。Args: _code。"""
         observed_during_close.append(connection.credential_changed.is_set())
         close_entered.set()
         await allow_close_finish.wait()
@@ -321,7 +339,7 @@ async def test_resync_signals_credential_changed_only_after_close_frame() -> (
 async def test_slow_eviction_waits_for_close_frame_before_signaling_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """慢连接淘汰必须等 1013 关闭帧送完再唤醒凭据驱动，避免 ASGI 先断开。"""
+    """验证慢连接淘汰在关闭完成后才发出凭据变化信号。Args: monkeypatch。"""
     monkeypatch.setattr(fanout, "SEND_TIMEOUT_S", 5.0)
     monkeypatch.setattr(fanout, "MAX_PENDING_FRAMES", 1)
     pubsub = RecoveringPubSub()
@@ -332,9 +350,11 @@ async def test_slow_eviction_waits_for_close_frame_before_signaling_deadline(
     observed_during_close: list[bool] = []
 
     async def never_drains(_frame: str) -> None:
+        """模拟阻塞不消费的发送调用。Args: _frame。"""
         await asyncio.Event().wait()
 
     async def slow_close(_code: int) -> None:
+        """记录关闭期间的信号状态并等待放行。Args: _code。"""
         observed_during_close.append(slow.credential_changed.is_set())
         close_entered.set()
         await allow_close_finish.wait()
@@ -366,7 +386,7 @@ async def test_slow_eviction_waits_for_close_frame_before_signaling_deadline(
 async def test_stopping_during_slow_close_still_signals_credential_changed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """关停取消后台慢关闭时，finally 仍须唤醒凭据驱动避免协程悬挂。"""
+    """验证关停取消慢连接关闭时仍会发出凭据变化信号。Args: monkeypatch。"""
     monkeypatch.setattr(fanout, "SEND_TIMEOUT_S", 0.05)
     pubsub = RecoveringPubSub()
     connections = ConnectionRegistry()
@@ -374,9 +394,11 @@ async def test_stopping_during_slow_close_still_signals_credential_changed(
     close_entered = asyncio.Event()
 
     async def never_drains(_frame: str) -> None:
+        """模拟阻塞不消费的发送调用。Args: _frame。"""
         await asyncio.Event().wait()
 
     async def never_closes(_code: int) -> None:
+        """模拟进入后永不返回的关闭调用。Args: _code。"""
         close_entered.set()
         await asyncio.Event().wait()
 

@@ -1,4 +1,4 @@
-/** @fileoverview 新建工作流时默认从能管取数的内置模板；见 docs/MODELING_DESIGN.md。 */
+/** @fileoverview 新建工作流时默认从能管取数的内置模板集合。 */
 import type { PipelineTemplate } from './templateGraph'
 import { chain } from './templateGraph'
 import { MODEL_FAMILY_TEMPLATES } from './familyTemplates'
@@ -10,6 +10,7 @@ import { HVAC_TEMPLATES } from './hvacTemplates'
 import { shortTermLoadGraph } from './loadTemplates'
 import { ENERGY_RULE_TEMPLATES } from './ruleTemplates'
 
+// 新建工作流可选的内置模板集合
 export const PIPELINE_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'blank',

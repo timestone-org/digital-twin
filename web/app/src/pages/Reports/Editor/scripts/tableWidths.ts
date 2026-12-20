@@ -1,18 +1,17 @@
 /**
- * @fileoverview 报告表格列宽权重与拥挤度计算，算法与服务端 `table_layout.py` 逐项一致，
- * 保证编辑器占位骨架、正文试算表格与 Word 成品列宽比例完全对齐。
+ * @fileoverview 报告表格列宽比例估算、紧凑样式档位与窄布局判定。
  */
 
-const MIN_COL_RATIO = 0.08
-const MAX_COL_RATIO = 0.45
-const WIDE_TABLE_COLS = 7
-const ULTRA_WIDE_TABLE_COLS = 10
-const SAMPLE_LIMIT = 120
-const ASCII_MAX = 127
-const NARROW_ASCII = new Set(['i', 'l', 'I', '1', '.', ',', ':', ';', '|', '!'])
+const MIN_COL_RATIO = 0.08 // 单列最小宽度比例
+const MAX_COL_RATIO = 0.45 // 单列最大宽度比例
+const WIDE_TABLE_COLS = 7 // 紧凑字号档位触发列数
+const ULTRA_WIDE_TABLE_COLS = 10 // 超紧凑字号档位触发列数
+const SAMPLE_LIMIT = 120 // 列宽估算采样行数上限
+const ASCII_MAX = 127 // ASCII 字符码上限
+const NARROW_ASCII = new Set(['i', 'l', 'I', '1', '.', ',', ':', ';', '|', '!']) // 窄宽度 ASCII 字符集合
 
 /**
- * 估算文本视觉宽度（全角/中文计 2，窄 ASCII 计 0.65，其余 ASCII 计 1）。
+ * 估算文本的显示宽度权重。
  * @param text 待估算文本
  */
 export function visualWidth(text: string): number {
@@ -27,7 +26,7 @@ export function visualWidth(text: string): number {
 }
 
 /**
- * 将正权重数组归一化并施加最小/最大列宽保护。
+ * 将正权重数组归一化并限制在最小与最大列宽比例内。
  * @param weights 原始权重列表
  */
 export function normalizeRatios(weights: readonly number[]): number[] {
@@ -49,10 +48,10 @@ export function normalizeRatios(weights: readonly number[]): number[] {
 }
 
 /**
- * 按表头与前 120 行数据的 P90 视觉宽度计算列宽比例（和为 1）。
+ * 根据表头与数据内容计算各列宽度比例。
  * @param headers 表头文案列表
  * @param rows 表格数据行
- * @param colCount 显式列数（缺省取表头长度）
+ * @param colCount 显式列数
  */
 export function computeColumnWeights(
   headers: readonly string[],
@@ -79,14 +78,13 @@ export function computeColumnWeights(
             Math.min(widths.length - 1, Math.floor(widths.length * 0.9))
           ] ?? headerWidth)
         : headerWidth
-    // 与服务端 table_layout.py 同口径：表头留 1.15 余量，数据宽上限 42
     rawWeights.push(Math.max(4, headerWidth * 1.15, Math.min(p90, 42)))
   }
   return normalizeRatios(rawWeights)
 }
 
 /**
- * 按列数返回与 Word 一致的紧凑字号档位。
+ * 按列数返回表格紧凑样式档位。
  * @param colCount 表格列数
  */
 export function tableDensityClass(

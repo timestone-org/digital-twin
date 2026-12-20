@@ -1,14 +1,15 @@
-/** @fileoverview 匿名对象行的本地身份，配合不可变编辑与调序。 */
+/** @fileoverview 为无稳定标识的对象列表行维护组件内本地身份键。 */
 import { shallowRef, toRaw, watch } from 'vue'
 
+/** 携带本地身份键的列表行项。 */
 interface KeyedRow<T> {
   item: T
   key: symbol
 }
 
 /**
- * 以原始对象为行身份，替换时显式继承键。标识仅存于组件。
- * @param source 当前列表
+ * 为对象列表维护稳定的本地行身份键并支持替换与移除。
+ * @param source 当前对象列表读取函数
  */
 export function useKeyedObjectRows<T extends object>(
   source: () => readonly T[],
@@ -27,7 +28,6 @@ export function useKeyedObjectRows<T extends object>(
         occurrences.set(raw, occurrence + 1)
         const group = keys.get(raw) ?? []
         const previous = group[occurrence]
-        // 同一行的旧值和新值同时出现时，各自占用一个键。
         const key =
           previous === undefined || activeKeys.has(previous)
             ? Symbol()
@@ -41,11 +41,14 @@ export function useKeyedObjectRows<T extends object>(
     { immediate: true },
   )
 
+  /**
+   * 移除指定位置行对应的本地身份键记录。
+   * @param order 目标行下标
+   */
   function removeKey(order: number): void {
     const row = rows.value[order]
     if (row === undefined) return
     const group = keys.get(toRaw(row.item))
-    // 同一个对象被多个条目引用时，明确移除所选条目的键。
     if (group !== undefined && group.length > 1) {
       keys.set(
         toRaw(row.item),
@@ -54,6 +57,11 @@ export function useKeyedObjectRows<T extends object>(
     }
   }
 
+  /**
+   * 将指定位置行的身份键迁移到替换对象上。
+   * @param order 目标行下标
+   * @param replacement 替换后的对象
+   */
   function keepKey(order: number, replacement: T): T {
     const row = rows.value[order]
     if (row !== undefined && toRaw(row.item) !== toRaw(replacement)) {

@@ -1,11 +1,6 @@
 /**
- * @fileoverview 节点样式工作台的纯几何与直操算子：轮廓 SVG 路径、引脚落点与沿轮廓
- * 拖拽、模式感知的图元拖拽/缩放/吸附，以及图元摘要文案。
- *
- * ⚠ 轮廓与周长换算一律转手给 `@dt/twin2d` 的几何真源（`perimeterPoint` /
- *   `projectToPerimT` / `twin2dOutlinePoint` / `resolveSide`），不在这里重写一份公式。
- * ⚠ `flow` 摆位的子图元拖拽一律原样返回，不擅自改成 `abs` 破坏预置流式布局；
- *   转换必须由用户显式触发 `convertPrimToAbs`。
+ * @fileoverview 节点样式工作台的几何与直操计算函数，涵盖轮廓路径、引脚定位与创建、
+ * 图元拖拽/缩放/微调及样式树更新。
  */
 import {
   clamp,
@@ -39,7 +34,7 @@ import type { Twin2dGuideLine } from './snapping'
 
 export { primDisplaySummary }
 
-/** 样式工作台三栏配置：左侧结构、中央直操画布、右侧上下文属性。 */
+// 样式工作台三栏布局配置
 export const TWIN_2D_STYLE_STUDIO_PANES: readonly ResizablePane[] = [
   { id: 'structure', label: '结构', size: 23, minSize: 244, maxSize: 420 },
   { id: 'canvas', label: '样式画布', size: 50, minSize: 360 },
@@ -81,27 +76,19 @@ export interface Twin2dPrimDragResult {
   guides: readonly Twin2dGuideLine[]
 }
 
-/** 吸附磁力阈值（设计像素）。 */
-const SNAP_PX = 4
-/** 尺寸拖动步进（设计像素）。 */
-const SIZE_SNAP_PX = 4
-/** 图元最小边长（设计像素）。 */
-const MIN_PRIM_PX = 4
-/** 节点样式最小边长（设计像素）。 */
-const MIN_NODE_PX = 8
-/** 周长磁吸阈值（归一周长）。 */
-const PERIM_SNAP_EPS = 0.02
-/** 盒内坐标磁吸阈值（0..1）。 */
-const XY_SNAP_EPS = 0.03
-/** 百分比基数。 */
-const PERCENT = 100
-/** 周长四边中点与四角磁吸点。 */
+const SNAP_PX = 4 // 吸附磁力阈值（设计像素）
+const SIZE_SNAP_PX = 4 // 尺寸拖动步进（设计像素）
+const MIN_PRIM_PX = 4 // 图元最小边长（设计像素）
+const MIN_NODE_PX = 8 // 节点样式最小边长（设计像素）
+const PERIM_SNAP_EPS = 0.02 // 周长磁吸阈值
+const XY_SNAP_EPS = 0.03 // 盒内坐标磁吸阈值
+const PERCENT = 100 // 百分比换算基数
+// 周长四边中点与四角磁吸刻度
 const PERIM_LANDMARKS: readonly number[] = [
   0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875,
 ]
-/** 盒内归一坐标磁吸刻度。 */
-const XY_LANDMARKS: readonly number[] = [0, 0.25, 0.5, 0.75, 1]
-/** 九宫锚点在节点盒上的快捷定位点（0..1 归一坐标）。 */
+const XY_LANDMARKS: readonly number[] = [0, 0.25, 0.5, 0.75, 1] // 盒内归一坐标磁吸刻度
+// 九宫锚点在节点盒上的快捷定位点
 export const STUDIO_ANCHOR_SPOTS: readonly {
   anchor: Twin2dAnchor9
   label: string
@@ -119,19 +106,28 @@ export const STUDIO_ANCHOR_SPOTS: readonly {
   { anchor: 'br', label: '右下', rx: 1, ry: 1 },
 ]
 
-/** 节点本地中心盒。 */
+/**
+ * 根据节点尺寸构造局部中心坐标系矩形盒。
+ * @param size 节点尺寸
+ */
 function localBoxOf(size: Twin2dNodeSize): Box {
   const w = Math.max(1, size.w)
   const h = Math.max(1, size.h)
   return { x: w / 2, y: h / 2, w, h }
 }
 
-/** 保留三位小数。 */
+/**
+ * 将数值四舍五入至三位小数。
+ * @param value 目标数值
+ */
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000
 }
 
-/** 保留两位小数。 */
+/**
+ * 将数值四舍五入至两位小数。
+ * @param value 目标数值
+ */
 function round2(value: number): number {
   return Math.round(value * 100) / 100
 }
@@ -299,6 +295,10 @@ export function resizeStyleNodeSize(
   snap: boolean,
 ): Twin2dNodeSize {
   const step = snap ? SIZE_SNAP_PX : 1
+  /**
+   * 将单轴尺寸按步进对齐并限制在最小边长以上。
+   * @param value 目标尺寸值
+   */
   const snapAxis = (value: number): number =>
     Math.max(MIN_NODE_PX, Math.round(value / step) * step)
   const w = handle === 's' ? base.w : snapAxis(base.w + delta.x)
@@ -401,7 +401,7 @@ function dragAbsPrim(
 }
 
 /**
- * 模式感知拖动一枚图元；`flow` 与 `fill` 不擅自破坏原摆位语义。
+ * 模式感知拖动一枚图元，保持非自由摆位语义不被擅自改变。
  * @param prim 起手时的图元
  * @param parent 父级尺寸
  * @param startRect 起手时的本地可视矩形
@@ -487,6 +487,10 @@ export function resizePrimBy(
 ): Twin2dPrim {
   if (prim.at.kind === 'fill') return prim
   const step = snap ? 2 : 1
+  /**
+   * 将单轴尺寸按步进对齐并限制在图元最小边长以上。
+   * @param value 目标尺寸值
+   */
   const roundAxis = (value: number): number =>
     Math.max(MIN_PRIM_PX, Math.round(value / step) * step)
   const baseW = typeof prim.size.w === 'number' ? prim.size.w : startRect.w
@@ -558,7 +562,7 @@ export function nudgePrimBy(
   return prim
 }
 
-/** 四边中点的引脚快捷位置。 */
+// 四边中点的引脚快捷位置预设
 export const STUDIO_PORT_PRESETS: readonly {
   side: Twin2dSide
   label: string
@@ -570,7 +574,7 @@ export const STUDIO_PORT_PRESETS: readonly {
   { side: 'left', label: '左中', t: 0.875 },
 ]
 
-/** 画布底部工具栏新增图元的缺省宽高，用来把新图元落在节点正中。 */
+// 底部工具栏新增图元的缺省宽高
 const DOCK_PRIM_BOX: Readonly<Record<Twin2dPrimKind, Twin2dNodeSize>> = {
   box: { w: 40, h: 24 },
   vec: { w: 24, h: 24 },
@@ -579,8 +583,7 @@ const DOCK_PRIM_BOX: Readonly<Record<Twin2dPrimKind, Twin2dNodeSize>> = {
 }
 
 /**
- * 画布底部快捷栏新增一枚图元的种子：落在排流容器内走 `flow`，落在根层走居中 `abs`
- * 以便用户落手即可直接拖动。
+ * 生成画布底部快捷栏新增图元的初始种子配置。
  * @param kind 图元种类
  * @param nodeSize 当前节点样式的默认尺寸
  * @param inFlowBox 目标父容器是否处于排流模式
@@ -616,6 +619,10 @@ export function replacePrimInStyle(
   style: Twin2dNodeStyle,
   nextPrim: Twin2dPrim,
 ): Twin2dNodeStyle {
+  /**
+   * 在图元树中替换匹配 ID 的图元。
+   * @param list 当前层级的图元列表
+   */
   const walk = (list: readonly Twin2dPrim[]): readonly Twin2dPrim[] => {
     let changed = false
     const out = list.map((item) => {

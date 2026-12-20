@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview OPC UA 服务端实例列表。
- *
- * ⚠ 停止与重启会**断开该实例上全部上位机会话**，所以这两个动作一律二次确认
- * 并把后果写进确认文案里——现场的 SCADA 掉线不是一句「操作成功」能交代的。
- */
+/** @fileoverview OPC UA 服务端实例列表页面，支持查询、新建、编辑、启停、删除与复制端点地址。 */
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { DtDataColumn, OpcuaInstance } from '@dt/contracts'
@@ -29,8 +24,8 @@ import InstanceFormDialog from './components/InstanceFormDialog.vue'
 import InstanceStatusTag from '../components/InstanceStatusTag.vue'
 import { useInstanceOps } from './scripts/useInstanceOps'
 
+// 列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
-  // ⚠ 名称必须给宽：不给的话端点那一串会把它挤到一百像素，实例名折成五行
   { key: 'name', label: '名称', width: '13rem', card: 'title' },
   { key: 'endpoint', label: '端点' },
   { key: 'port', label: '端口', width: '6rem', card: 'meta' },
@@ -47,8 +42,6 @@ const COLUMNS: readonly DtDataColumn[] = [
 
 const keyword = ref('')
 
-// ⚠ 搜不到与「一台都没建过」是两回事：合成一种的话，关键词打错一个字，
-// 界面就在劝人再建一个实例（见 utils/listEmpty）
 const emptyState = computed(() =>
   listEmptyState({
     isFiltered: keyword.value.trim() !== '',
@@ -73,6 +66,10 @@ const pendingCount = computed(
   () => list.items.value.filter((item) => item.has_pending_restart).length,
 )
 
+/**
+ * 复制实例端点地址到剪贴板并提示结果。
+ * @param endpointUrl 要复制的端点地址
+ */
 async function copyEndpoint(endpointUrl: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(endpointUrl)
@@ -172,8 +169,6 @@ onMounted(() => {
           </p>
         </template>
 
-        <!-- ⚠ 端点单行截断、完整值挂 title（与点位表寻址串同一口径）：它没有空格，
-             auto 布局下它的最小宽度会把名称列挤到一百像素，换行又只能按字符断 -->
         <template #cell-endpoint="{ row }">
           <div class="flex min-w-0 items-center gap-1">
             <span

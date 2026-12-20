@@ -34,6 +34,10 @@ async def test_repeated_start_and_cancel_keep_one_job_and_one_audit(
     db_stack: DbStack,
     db_dimensions: int,
 ) -> None:
+    """验证重复启动与取消重嵌任务均保持单一任务与唯一审计记录。
+
+    Args: db_stack, db_dimensions。
+    """
     space = local_space(db_dimensions)
     async with db_stack.sessions() as db_session:
         base = KnowledgeBase(name="合成空库", owner_id="qa")
@@ -73,6 +77,10 @@ async def test_repeated_start_and_cancel_keep_one_job_and_one_audit(
 async def test_preexisting_job_with_wrong_physical_width_keeps_the_active_index(
     db_sessions: Sessions, db_dimensions: int
 ) -> None:
+    """验证维度不匹配的存量重嵌任务失败且保留原激活索引。
+
+    Args: db_sessions, db_dimensions。
+    """
     base, _, _ = await corpus(db_sessions)
     job = await start_job(
         db_sessions, base, uuid.uuid4(), local_space(db_dimensions)

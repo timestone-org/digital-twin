@@ -21,12 +21,17 @@ from ci import run_structure_gates
 
 from _report import GateError, Violation, parse
 
-ROOT = Path(__file__).resolve().parents[3]
-CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+ROOT = Path(__file__).resolve().parents[3]  # 仓库根目录
+CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"  # 主干 CI 工作流
+# 夜间 CI 工作流
 NIGHTLY_WORKFLOW = ROOT / ".github" / "workflows" / "nightly.yml"
 
 
 def _workflow_steps(job_name: str) -> list[dict[str, Any]]:
+    """读取主干 CI 中指定作业的步骤列表。
+
+    Args: job_name。
+    """
     data: dict[str, Any] = yaml.safe_load(
         CI_WORKFLOW.read_text(encoding="utf-8")
     )
@@ -35,6 +40,7 @@ def _workflow_steps(job_name: str) -> list[dict[str, Any]]:
 
 
 def test_contracts_job_checks_openapi_for_every_exporter() -> None:
+    """验证契约检查覆盖所有服务的 OpenAPI 导出脚本。"""
     exporters = sorted(
         path.parent.parent.relative_to(ROOT).as_posix()
         for path in (ROOT / "server" / "services").rglob(
@@ -49,6 +55,7 @@ def test_contracts_job_checks_openapi_for_every_exporter() -> None:
 
 
 def test_contracts_job_checks_migration_reversibility_for_every_owner() -> None:
+    """验证契约作业检查所有迁移归属服务的可回滚性。"""
     owners = sorted(
         path.parent.relative_to(ROOT).as_posix()
         for path in (ROOT / "server" / "services").rglob("alembic.ini")
@@ -62,6 +69,7 @@ def test_contracts_job_checks_migration_reversibility_for_every_owner() -> None:
 
 
 def test_web_static_checks_point_search_and_generated_types() -> None:
+    """验证生成类型检查覆盖点位检索及其他导出脚本。"""
     parsed = check_generated_types.configured_steps()
     joined = "\n".join(" ".join(command) for _, command in parsed)
     for script in (
@@ -74,6 +82,7 @@ def test_web_static_checks_point_search_and_generated_types() -> None:
 
 
 def test_generated_types_gate_separates_drift_from_tool_failure() -> None:
+    """验证生成类型门禁区分契约漂移与执行工具异常。"""
     step = [(ROOT, ["uv", "run", "python", "export.py", "--check"])]
     drifted = subprocess.CompletedProcess(
         step[0][1], 1, "", "点位检索契约与 OpenAPI 不一致\n"
@@ -101,6 +110,7 @@ def test_generated_types_gate_separates_drift_from_tool_failure() -> None:
 
 
 def test_typecheck_scope_includes_deploy_sources_and_excludes_tests() -> None:
+    """验证类型检查范围包含部署源码且排除测试文件。"""
     expected = {
         path.relative_to(ROOT).as_posix()
         for path in check_typecheck_scope.expected_sources()
@@ -110,6 +120,7 @@ def test_typecheck_scope_includes_deploy_sources_and_excludes_tests() -> None:
 
 
 def test_web_lint_and_typecheck_cover_e2e_sources() -> None:
+    """验证前端 lint 与类型检查覆盖 E2E 测试源码。"""
     manifest: dict[str, Any] = json.loads(
         (ROOT / "web" / "package.json").read_text(encoding="utf-8")
     )
@@ -126,6 +137,7 @@ def test_web_lint_and_typecheck_cover_e2e_sources() -> None:
 def test_web_static_avoids_duplicate_vue_tsc_and_redundant_setup_gates() -> (
     None
 ):
+    """验证前端静态作业使用独立构建命令且无冗余门禁初始化。"""
     steps = _workflow_steps("web-static")
     assert not any(
         step.get("uses") == "./.github/actions/setup-gates" for step in steps
@@ -146,6 +158,7 @@ def test_web_static_avoids_duplicate_vue_tsc_and_redundant_setup_gates() -> (
 
 
 def test_setup_gates_action_does_not_restore_uv_lock_cache() -> None:
+    """验证门禁初始化复合动作不恢复 uv 锁缓存。"""
     action_path = ROOT / ".github" / "actions" / "setup-gates" / "action.yml"
     data: dict[str, Any] = yaml.safe_load(
         action_path.read_text(encoding="utf-8")
@@ -163,6 +176,7 @@ def test_setup_gates_action_does_not_restore_uv_lock_cache() -> None:
 def test_server_coverage_saves_platform_and_opcua_timings_independently() -> (
     None
 ):
+    """验证后端覆盖率作业独立保存 platform 与 opcua 耗时缓存。"""
     save_steps = [
         step
         for step in _workflow_steps("server-coverage")
@@ -182,6 +196,10 @@ def test_server_coverage_saves_platform_and_opcua_timings_independently() -> (
 def test_structure_runner_propagates_failure_and_is_used_by_ci(
     tmp_path: Path,
 ) -> None:
+    """验证结构门禁运行器与本地脚本一致并正确传播失败状态。
+
+    Args: tmp_path。
+    """
     structure_steps = _workflow_steps("structure")
     assert any(
         "scripts/ci/run_structure_gates.py" in str(step.get("run", ""))
@@ -219,6 +237,10 @@ def test_structure_runner_propagates_failure_and_is_used_by_ci(
 def test_report_parse_reflects_updated_content_at_same_path(
     tmp_path: Path,
 ) -> None:
+    """验证同路径文件更新后解析结果能反映最新内容。
+
+    Args: tmp_path。
+    """
     sample = tmp_path / "sample.py"
     sample.write_text("first_name = 1\n", encoding="utf-8")
     first_tree = parse(sample)
@@ -235,6 +257,10 @@ def test_report_parse_reflects_updated_content_at_same_path(
 def test_web_lint_script_passes_concurrency_and_supports_single_worker(
     tmp_path: Path,
 ) -> None:
+    """验证前端 lint 脚本透传并发度并在单 worker 时省略参数。
+
+    Args: tmp_path。
+    """
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     pnpm = fake_bin / "pnpm"
@@ -268,9 +294,17 @@ def test_web_lint_script_passes_concurrency_and_supports_single_worker(
 def test_service_deps_parallel_check_preserves_order_and_errors(
     tmp_path: Path,
 ) -> None:
+    """验证服务依赖并行检查保持服务顺序并完整返回错误。
+
+    Args: tmp_path。
+    """
     services = [tmp_path / "a-service", tmp_path / "b-service"]
 
     def fake_check(service: Path) -> list[Violation]:
+        """返回指定服务的模拟依赖缺失违规。
+
+        Args: service。
+        """
         return [Violation("rule", service.name, "missing")]
 
     with (
@@ -285,6 +319,7 @@ def test_service_deps_parallel_check_preserves_order_and_errors(
 
 
 def test_nightly_workflow_shards_opcua_mutation_and_reports_all_jobs() -> None:
+    """验证夜间工作流分片执行 OPC UA 变异测试并汇总全部作业。"""
     data: dict[str, Any] = yaml.safe_load(
         NIGHTLY_WORKFLOW.read_text(encoding="utf-8")
     )
@@ -300,6 +335,7 @@ def test_nightly_workflow_shards_opcua_mutation_and_reports_all_jobs() -> None:
 
 
 def test_secrets_gate_and_local_act_stay_aligned_with_ci() -> None:
+    """验证机密扫描版本及本地执行脚本与主干 CI 保持对齐。"""
     version = check_secrets.configured_version()
     secrets_steps = _workflow_steps("secrets")
     assert any(
@@ -320,6 +356,10 @@ def test_secrets_gate_and_local_act_stay_aligned_with_ci() -> None:
 def test_web_focused_runs_global_contracts_for_page_only_changes(
     tmp_path: Path,
 ) -> None:
+    """验证仅页面改动时聚焦前端测试仍包含全局契约用例。
+
+    Args: tmp_path。
+    """
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     pnpm = fake_bin / "pnpm"
@@ -349,6 +389,10 @@ def test_web_focused_runs_global_contracts_for_page_only_changes(
 
 
 def test_web_lint_includes_e2e_when_pages_are_scoped(tmp_path: Path) -> None:
+    """验证按页面收窄前端 lint 范围时仍包含 E2E 目录。
+
+    Args: tmp_path。
+    """
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     pnpm = fake_bin / "pnpm"
@@ -376,6 +420,7 @@ def test_web_lint_includes_e2e_when_pages_are_scoped(tmp_path: Path) -> None:
 
 
 def test_supply_chain_job_audits_platform_nodetools() -> None:
+    """验证供应链审计作业检查 platform nodetools 的生产依赖。"""
     steps = _workflow_steps("supply-chain")
     assert any(
         step.get("working-directory")
@@ -389,6 +434,10 @@ def test_supply_chain_job_audits_platform_nodetools() -> None:
 def test_web_lint_caps_default_concurrency_and_worker_heap_for_ci(
     tmp_path: Path,
 ) -> None:
+    """验证 CI 环境下前端 lint 限制默认并发度与工作进程堆上限。
+
+    Args: tmp_path。
+    """
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     nproc = fake_bin / "nproc"

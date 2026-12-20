@@ -1,11 +1,6 @@
-"""下发一次预测：取实时读数 → 推荐 → 写点位 → 记心跳。
+"""单次预测结果下发服务：读取实时条件、计算预测、写入点位并记录结果。
 
-`:publish` 端点与每分钟的发布循环走的是**同一个** `publish_once`——「点一下
-试试」与「自动跑」必须是同一段代码，否则页面上试通了、循环里还是不通。
-
-降级口径见 docs/AC_PUBLISH_DESIGN.md §4.3：算不出数时数字点位写 `-1`、
-字符串点位写以「无预测：」开头的人话原因。⚠ 绝不用 0 表示「算不出来」——
-0 是合法预测值（一开机就已达标，现网占 48.7%）。
+口径见 docs/AC_PUBLISH_DESIGN.md §4.3。
 """
 
 import asyncio
@@ -117,12 +112,9 @@ async def publish_once(
     model_id: uuid.UUID,
     inference: WorkflowInference | None = None,
 ) -> PublishOutcome:
-    """下发一次。绑定没绑齐就拒绝——没绑齐不该悄悄跳过。
+    """执行一次完整的预测结果下发流程。
 
-    ⚠ 每一段各开一个短事务，不是一个横跨外库与 opcua-server 的长事务：
-    事务内禁止做外部 IO（database-standard）。
-
-    Args: database, reader, nodes, model_id。
+    Args: database, reader, nodes, model_id, inference。
     """
     async with database.session() as session:
         view = await ac_publication_service.get_view(session, model_id)
@@ -138,6 +130,7 @@ async def publish_once(
 
 
 def _binding_identity(view: PublicationView) -> tuple[object, ...]:
+    """提取发布配置绑定的身份摘要用于一致性核对。Args: view。"""
     row = view.publication
     return (
         row.opcua_instance_id,
@@ -152,7 +145,7 @@ def _binding_identity(view: PublicationView) -> tuple[object, ...]:
 async def _claim_current(
     database: Sessions, view: PublicationView
 ) -> datetime | None:
-    """取数后在模型锁内核对绑定，提交短期占用后再访问 OPC UA。"""
+    """核对当前绑定未变化并登记短期写入占用。Args: database, view。"""
     model_id = view.publication.model_id
     async with database.session() as session:
         if await ac_model_crud.lock(session, model_id) is None:
@@ -167,13 +160,7 @@ async def _claim_current(
 
 
 def _require_fully_bound(view: PublicationView) -> None:
-    """没绑齐就不发布，且要说出差在哪。
-
-    ⚠ 后端静默跳过是最糟的处置：页面上开关是开的、点位是空的，而没有任何
-    地方说过「它其实没在发」。
-
-    Args: view。
-    """
+    """校验发布配置所需的全部点位均已绑定。Args: view。"""
     if view.is_fully_bound:
         return
     if view.publication.recommendation_node_id is None:
@@ -191,11 +178,9 @@ async def _plan(
     view: PublicationView,
     inference: WorkflowInference | None,
 ) -> tuple[PlanItem, ...]:
-    """算出这一拍要写的每个点位的值。
+    """计算本次下发的各点位目标值计划。
 
-    ⚠ 取数在事务之外：它打的是厂商的外库。读配置与推理各开一个短事务。
-
-    Args: database, reader, view。
+    Args: database, reader, view, inference。
     """
     try:
         async with database.session() as session:
@@ -268,12 +253,7 @@ async def _startup_plan(
 
 
 def live_conditions(live: LiveReadingsOut) -> RecommendIn | None:
-    """房间实时读数 → 推荐入参。
-
-    ⚠ 缺测的字段**整个省略**而不是填 None 或 0：省略在特征层记 NaN，
-    填 0 会把「传感器坏了」伪装成「零度」。五项全缺的那台整台不进字典——
-    空对象与「没有这台」对模型是两回事。
-    房间温湿度都缺测时，不能把只由外部条件或时间推断的结果作为实时预测下发。
+    """将房间实时读数转换为推荐输入条件，缺少温湿度时返回空值。
 
     Args: live。
     """
@@ -312,10 +292,7 @@ _conditions = live_conditions
 def _normal(
     view: PublicationView, result: RecommendResult
 ) -> tuple[PlanItem, ...]:
-    """正常的一拍：区域点位写第一名，各组合点位写各自的 p50。
-
-    ⚠ 推荐里没答出来的组合（含工件不认识的机组）写哨兵值而不是跳过：
-    跳过会让那个点位停在上一拍的数，而上位机分辨不出它是旧的。
+    """按正常预测结果生成区域推荐及各组合点位写入计划。
 
     Args: view, result。
     """
@@ -371,8 +348,6 @@ def _region_item(view: PublicationView, value: str) -> PlanItem:
     Args: view, value。
     """
     row = view.publication
-    # `_require_fully_bound` 已经挡在前面；这里再判一次只为让类型收敛，
-    # 而它同时是一道真闸——将来有人绕过那道校验直接拼计划时会在这里响亮失败
     if row.recommendation_node_id is None:
         raise PublicationBindingInvalid("区域推荐点位还没绑，无法下发")
     return PlanItem(
@@ -399,9 +374,9 @@ async def _write(
     plan: Sequence[PlanItem],
     claim: datetime,
 ) -> PublishOutcome:
-    """把这一拍写出去并记心跳。
+    """执行点位写入并记录本轮发布结果。
 
-    Args: database, nodes, view, plan。
+    Args: database, nodes, view, plan, claim。
     """
     published_at = utcnow()
     row = view.publication
@@ -413,8 +388,6 @@ async def _write(
             ],
             idempotency_key=f"ac-publish:{row.model_id}:{uuid7()}",
         )
-    # opcua-server 不可达：一个字节都没写进去，点位停在旧值。⚠ 这是唯一
-    # 一处无法「把降级写进去」的情形，只能落在心跳上由页面报出来
     except OpcuaCallFailed as error:
         outcome = _all_failed(row.model_id, published_at, plan, str(error))
         await _remember(database, outcome, claim)
@@ -430,10 +403,7 @@ def _outcome(
     plan: Sequence[PlanItem],
     written: Sequence[WriteResult],
 ) -> PublishOutcome:
-    """逐项回执 + 计划 → 这一拍的结论。
-
-    ⚠ **写失败优先于降级**：写不进去比写进去一个哨兵值严重得多——后者上位机
-    读得到并会走自己的兜底，前者读到的还是旧值。
+    """结合写入计划与回执汇总本次发布结论。
 
     Args: model_id, published_at, plan, written。
     """
@@ -527,14 +497,7 @@ def _all_failed(
 async def _remember(
     database: Sessions, outcome: PublishOutcome, claim: datetime
 ) -> None:
-    """把这一拍的去向记回发布配置——这是这个功能唯一的心跳。
-
-    ⚠ 记不下来也不许把这一拍算失败：值已经写进现场了，改写心跳失败只是让
-    页面上的时间旧了一拍。但它必须**记一条日志**，否则「心跳永远不更新」在
-    日志里与「一次都没发过」长得一模一样。
-
-    Args: database, outcome。
-    """
+    """将本次下发结论写回发布配置记录。Args: database, outcome, claim。"""
     try:
         async with database.session() as session:
             row = await ac_model_publication_crud.find(

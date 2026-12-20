@@ -11,7 +11,10 @@ from llmcore import DynamicEmbeddingAdapter
 async def test_assistant_shutdown_hooks_close_dynamic_embedder(
     settings: Settings,
 ) -> None:
-    """动态嵌入适配器在服务停机时通过 lifespan 钩子关闭底层客户端。"""
+    """验证动态嵌入适配器停机钩子绑定与关闭顺序。
+
+    Args: settings。
+    """
     container = build_container(settings)
     hooks = {one.name: one for one in _hooks(container)}
     assert "embedder" in hooks

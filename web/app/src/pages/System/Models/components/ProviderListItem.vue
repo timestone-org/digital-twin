@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏里的单个供应商条目：图标、名称、接入形态与启停状态，选中时左侧亮一道竖条。
- */
+/** @fileoverview 供应商列表项，展示名称、接入形态、启停状态及选中态。 */
 import type { LlmProvider } from '@dt/contracts'
 import { DtIcon, DtTag } from '@dt/ui'
 

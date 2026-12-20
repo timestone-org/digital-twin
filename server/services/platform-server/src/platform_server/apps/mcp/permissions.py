@@ -28,6 +28,7 @@ def route_guards(routes: Sequence[BaseRoute]) -> GuardIndex:
 
 
 def _guards(route: APIRoute) -> list[dict[str, object]]:
+    """提取单条路由声明的权限码与匹配模式。Args: route。"""
     declared: list[dict[str, object]] = []
     pending = list(route.dependant.dependencies)
     while pending:

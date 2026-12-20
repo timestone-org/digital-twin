@@ -19,6 +19,11 @@ import * as clipboard from '@/utils/clipboard'
 import * as downloadMod from '@/utils/downloadJson'
 import { createAssetsActions } from '@/pages/Assets/scripts/assetsActions'
 
+/**
+ * 构造测试用素材对象。
+ * @param id 素材标识
+ * @param name 素材名称
+ */
 function makeAsset(id = 'a-1', name = '冷机模型'): Asset {
   return {
     id,
@@ -41,7 +46,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证素材库动作集合的业务契约。 */
 describe('createAssetsActions', () => {
+  /** 创建素材库动作测试上下文。 */
   function setup() {
     const asset = makeAsset()
     const assets = ref<Asset[]>([asset, makeAsset('a-2', '水泵')])
@@ -61,6 +68,7 @@ describe('createAssetsActions', () => {
     return { asset, assets, error, rename, remove, recompress, detail, actions }
   }
 
+  /** 验证复制、下载、公告与替换会按预期更新详情与列表。 */
   it('复制、下载、公告与替换行为按契约更新详情与列表', async () => {
     const ctx = setup()
     vi.spyOn(clipboard, 'copyText')
@@ -87,6 +95,7 @@ describe('createAssetsActions', () => {
     expect(ctx.assets.value[0]).toEqual(replaced)
   })
 
+  /** 验证改名、删除与重压覆盖成功、取消、失败及空详情分支。 */
   it('改名、删除和重压覆盖成功、取消、失败与并发防重入路径', async () => {
     const ctx = setup()
 
@@ -98,7 +107,6 @@ describe('createAssetsActions', () => {
     await ctx.actions.rename('重复名')
     expect(ctx.actions.detailError.value).toBe('名称重复')
 
-    // 重压成功与失败
     ctx.actions.recompressDetail()
     await Promise.resolve()
     await Promise.resolve()
@@ -111,7 +119,6 @@ describe('createAssetsActions', () => {
     await Promise.resolve()
     expect(ctx.actions.detailError.value).toBe('队列满')
 
-    // 删除取消 / 失败 / 成功
     confirm.ask.mockResolvedValueOnce(false)
     await ctx.actions.remove(ctx.asset)
     expect(ctx.remove).not.toHaveBeenCalled()
@@ -126,7 +133,6 @@ describe('createAssetsActions', () => {
     await ctx.actions.remove(ctx.asset)
     expect(ctx.detail.value).toBeNull()
 
-    // detail 为 null 时 rename 与无参详情动作均不执行
     await ctx.actions.rename('noop')
     ctx.actions.copyDetail()
     ctx.actions.removeDetail()

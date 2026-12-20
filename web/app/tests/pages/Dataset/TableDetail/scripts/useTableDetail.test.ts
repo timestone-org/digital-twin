@@ -1,5 +1,5 @@
 /**
- * @fileoverview 详情页状态：写完列后重取列失败只报在列那一侧，不许把整页换成「加载失败」。
+ * @fileoverview 详情页状态在重取列失败与整页重取成功时的错误隔离与清理契约测试。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DatasetTable } from '@dt/contracts'
@@ -11,6 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 构造测试用台账详情对象。 */
 function table(): DatasetTable {
   return {
     id: 't1',
@@ -29,7 +30,9 @@ function table(): DatasetTable {
   }
 }
 
+/** 验证重取列失败与后续恢复时的错误状态行为。 */
 describe('重取列失败', () => {
+  /** 验证重取列失败仅记录列错误且保留整页数据，下次成功时清除。 */
   it('⚠ 不动整页的 error，另记一份列错误；下次成功清掉', async () => {
     vi.spyOn(dataset, 'getDatasetTable').mockResolvedValue(table())
     const list = vi
@@ -47,6 +50,7 @@ describe('重取列失败', () => {
     expect(list).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证整页重新加载成功后同步清除既有列错误。 */
   it('整页重取成功后列清单已是新的，那条列错误一并清掉', async () => {
     vi.spyOn(dataset, 'getDatasetTable').mockResolvedValue(table())
     vi.spyOn(dataset, 'listDatasetColumns').mockRejectedValue(new Error('boom'))

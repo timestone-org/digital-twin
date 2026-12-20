@@ -1,15 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 样式库抽屉：预置库与文档里那两张表并成一列，带真实缩略图预览与分类筛选，
- * 新建 / 复制 / 删除 / 恢复内置各一枚键，外加整包样式的导出与导入。
- *
- * ⚠ 「恢复内置」= 删掉文档里那条同 id 的覆盖，让它落回预置库（`styleOps` 的
- *   `restoreBuiltin*`），**不是**把预置数据写进文档。
- * ⚠ 导入 id 撞了的三档摆在面上，缺省**改名并存**。
- * ⚠ 导出只带走**文档里**那两张表，预置库那些不带。
- * ⚠ 本层自己不碰文档：一切改动走 `styleOps` / `stylePackage` 算出整份新配置再上抛。
- * ⚠ 本层不挂 `Twin2dIconSprite`：画布壳或样式工作台已挂唯一宿主，两处同挂会让 SVG symbol 重号。
- * ⚠ 新建 / 复制 / 「可视化编辑」三条节点样式入口直接收起抽屉并请求页面打开全宽 `Twin2dStyleStudio`。
+ * @fileoverview 样式库管理抽屉，支持节点与连线样式的浏览、筛选、增删复制、恢复内置及导入导出。
  */
 import { Twin2dNodeBox, normalizeNodes } from '@dt/twin2d'
 import type {
@@ -72,8 +63,10 @@ import type {
 } from '../scripts/stylePackage'
 import { twin2dPreviewFit } from '../scripts/stylePreview'
 
+/** 样式库列表筛选类型。 */
 type LibFilter = 'all' | 'styles' | 'edgeStyles' | 'custom'
 
+/** 节点样式缩略图渲染数据。 */
 interface StyleThumb {
   node: Twin2dNode
   style: Twin2dNodeStyle
@@ -82,11 +75,11 @@ interface StyleThumb {
 
 const props = withDefaults(
   defineProps<{
-    /** 抽屉开着没有。 */
+    /** 抽屉是否处于打开状态。 */
     open: boolean
-    /** 整份配置；本层只读，改动一律整份上抛。 */
+    /** 当前完整的 2D 孪生配置。 */
     config: Twin2dConfig
-    /** 导出文件名（不含扩展名）。 */
+    /** 导出样式包文件名（不含扩展名）。 */
     fileName?: string
   }>(),
   { fileName: 'twin2d-styles' },
@@ -94,19 +87,20 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:open': [open: boolean]
-  /** 一次动作改出来的整份新配置，落一步撤销。 */
+  /** 提交样式变更后的完整配置。 */
   change: [config: Twin2dConfig]
-  /** 请求把右栏切到这份样式上。 */
+  /** 请求选中并聚焦指定样式。 */
   focus: [kind: Twin2dStyleKind, id: string]
-  /** 请求页面进入全宽节点样式工作台。 */
+  /** 请求打开节点样式可视化工作台。 */
   openStudio: [id: string]
-  /** 请求页面进入全宽连线样式工作台。 */
+  /** 请求打开连线样式可视化工作台。 */
   openEdgeStudio: [id: string]
 }>()
 
-const THUMB_BOX: Twin2dNodeSize = { w: 52, h: 34 }
-const THUMB_MAX_ZOOM = 1.6
+const THUMB_BOX: Twin2dNodeSize = { w: 52, h: 34 } // 缩略图容器尺寸
+const THUMB_MAX_ZOOM = 1.6 // 缩略图最大放大倍率
 
+// 样式库筛选标签选项
 const FILTER_OPTIONS = [
   { value: 'all', label: '全部' },
   { value: 'styles', label: '节点样式' },
@@ -114,12 +108,14 @@ const FILTER_OPTIONS = [
   { value: 'custom', label: '已自定义' },
 ] as const
 
+// 导入冲突处理模式文案映射
 const MODE_LABELS: Readonly<Record<Twin2dImportMode, string>> = {
   rename: '重命名后导入（推荐）',
   overwrite: '覆盖已有样式',
   skip: '跳过冲突样式',
 }
 
+// 导入冲突处理下拉选项
 const MODE_OPTIONS = TWIN_2D_IMPORT_MODES.map((value) => ({
   value,
   label: MODE_LABELS[value],
@@ -143,6 +139,7 @@ const rows = computed<readonly Twin2dStyleLibRow[]>(() => {
   return twin2dStyleLibFilter(byCategory, keyword.value)
 })
 
+/** 附带缩略图数据的样式库列表行。 */
 interface LibRowItem {
   row: Twin2dStyleLibRow
   thumb: StyleThumb | null
@@ -176,27 +173,48 @@ const rowItems = computed<readonly LibRowItem[]>(() =>
   }),
 )
 
+/**
+ * 切换样式库分类筛选条件。
+ * @param value 选中的筛选值
+ */
 function onFilter(value: string): void {
   const found = FILTER_OPTIONS.find((item) => item.value === value)
   if (found !== undefined) filter.value = found.value
 }
 
+/**
+ * 若配置发生变化则向上抛出新配置。
+ * @param next 更新后的配置
+ */
 function push(next: Twin2dConfig): void {
   if (next !== props.config) emit('change', next)
 }
 
+/**
+ * 聚焦指定节点样式并关闭抽屉进入工作台。
+ * @param id 节点样式 ID
+ */
 function openStudioFor(id: string): void {
   emit('focus', 'styles', id)
   emit('openStudio', id)
   emit('update:open', false)
 }
 
+/**
+ * 聚焦指定连线样式并关闭抽屉进入工作台。
+ * @param id 连线样式 ID
+ */
 function openEdgeStudioFor(id: string): void {
   emit('focus', 'edgeStyles', id)
   emit('openEdgeStudio', id)
   emit('update:open', false)
 }
 
+/**
+ * 处理样式新增或复制完成后的配置提交与导航。
+ * @param kind 样式类型
+ * @param added 新增操作结果
+ */
 function landed(kind: Twin2dStyleKind, added: Twin2dAdded): void {
   push(added.config)
   if (added.id === null) return
@@ -204,14 +222,20 @@ function landed(kind: Twin2dStyleKind, added: Twin2dAdded): void {
   emit('focus', kind, added.id)
 }
 
+/** 新建节点样式并打开节点样式工作台。 */
 function onAddNodeStyle(): void {
   landed('styles', addNodeStyle(props.config, { name: '新样式' }))
 }
 
+/** 新建连线样式并聚焦该样式。 */
 function onAddEdgeStyle(): void {
   landed('edgeStyles', addEdgeStyle(props.config, { name: '新连线样式' }))
 }
 
+/**
+ * 复制指定样式行对应的样式定义。
+ * @param row 目标样式行
+ */
 function onDuplicate(row: Twin2dStyleLibRow): void {
   if (row.kind === 'styles') {
     const source = twin2dNodeStyleOf(props.config, row.id)
@@ -226,6 +250,10 @@ function onDuplicate(row: Twin2dStyleLibRow): void {
   }
 }
 
+/**
+ * 恢复指定自定义覆盖样式对应的内置默认定义。
+ * @param row 目标样式行
+ */
 function onRestore(row: Twin2dStyleLibRow): void {
   push(
     row.kind === 'styles'
@@ -234,6 +262,10 @@ function onRestore(row: Twin2dStyleLibRow): void {
   )
 }
 
+/**
+ * 删除指定自定义样式并在存在悬空引用时提示用户。
+ * @param row 目标样式行
+ */
 function onRemove(row: Twin2dStyleLibRow): void {
   const removal: Twin2dStyleRemoval =
     row.kind === 'styles'
@@ -247,6 +279,7 @@ function onRemove(row: Twin2dStyleLibRow): void {
   }
 }
 
+/** 导出当前文档中的自定义样式包文件。 */
 function onExport(): void {
   const pkg = exportTwin2dStylePackage(
     props.config.styles,
@@ -259,6 +292,11 @@ function onExport(): void {
   downloadText(twin2dStylePackageText(pkg), props.fileName)
 }
 
+/**
+ * 格式化单类样式的导入结果摘要文本。
+ * @param what 样式类别名称
+ * @param report 导入结果统计
+ */
 function reportText(what: string, report: Twin2dImportReport): string {
   const parts = [`新增 ${report.added.length}`]
   if (report.renamed.length > 0) parts.push(`改名 ${report.renamed.length}`)
@@ -269,6 +307,10 @@ function reportText(what: string, report: Twin2dImportReport): string {
   return `${what} ${parts.join(' · ')}`
 }
 
+/**
+ * 读取并按当前冲突策略导入样式包文件。
+ * @param file 待导入的样式包文件
+ */
 async function importFrom(file: File): Promise<void> {
   const text = await twin2dFileText(file)
   if (text === null) {
@@ -292,11 +334,16 @@ async function importFrom(file: File): Promise<void> {
   )
 }
 
+/**
+ * 处理文件选择结果并导入首个样式包文件。
+ * @param files 用户选择的文件列表
+ */
 function onPickFile(files: readonly File[]): void {
   const first = files[0]
   if (first !== undefined) void importFrom(first)
 }
 
+/** 关闭样式库抽屉。 */
 function close(): void {
   emit('update:open', false)
 }

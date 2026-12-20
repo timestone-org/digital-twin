@@ -1,4 +1,4 @@
-"""桶网格使用的纯日期边界保护与 UTC 时区偏移分段。"""
+"""提供日期边界保护与时区偏移分段查询能力。"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -8,14 +8,13 @@ from zoneinfo import ZoneInfo
 
 from lib.utils.timeutils import to_utc
 
-_EPSILON = timedelta(microseconds=1)
-# IANA 相邻时区跳变之间超过半天，探测后精确二分到微秒边界。
-_PROBE = timedelta(hours=12)
+_EPSILON = timedelta(microseconds=1)  # 最小时间精度
+_PROBE = timedelta(hours=12)  # 时区跳变探测步长
 
 
 @dataclass(frozen=True)
 class OffsetSegment:
-    """一段真实 UTC 时刻使用的当地偏移。"""
+    """表示使用同一当地时区偏移的连续时间段。"""
 
     since: datetime
     until: datetime
@@ -23,13 +22,17 @@ class OffsetSegment:
 
 
 def datetime_boundary[**P, R](function: Callable[P, R]) -> Callable[P, R]:
-    """把无法表示的日期或完整 preimage 边界转成校验错误。
+    """装饰函数并将日期溢出错误转换为校验错误。
 
     Args: function。
     """
 
     @wraps(function)
     def checked(*args: P.args, **kwargs: P.kwargs) -> R:
+        """执行被包装函数并转换日期溢出异常。
+
+        Args: args, kwargs。
+        """
         try:
             return function(*args, **kwargs)
         except OverflowError as exc:
@@ -41,7 +44,7 @@ def datetime_boundary[**P, R](function: Callable[P, R]) -> Callable[P, R]:
 def offset_segments(
     since: datetime, until: datetime, zone: ZoneInfo
 ) -> tuple[OffsetSegment, ...]:
-    """按真实 UTC 偏移拆分区间。
+    """按时区偏移变化拆分指定时间区间。
 
     Args: since, until, zone。
     """
@@ -62,7 +65,7 @@ def offset_segments(
 
 
 def _offset(moment: datetime, zone: ZoneInfo) -> timedelta:
-    """一个真实 UTC 时刻的当地偏移。
+    """计算指定时刻在目标时区下的偏移量。
 
     Args: moment, zone。
     """
@@ -73,7 +76,7 @@ def _offset(moment: datetime, zone: ZoneInfo) -> timedelta:
 
 
 def _transition(left: datetime, right: datetime, zone: ZoneInfo) -> datetime:
-    """在偏移不同的两端之间定位跳变右开界。
+    """定位偏移变化两端之间的跳变右开界。
 
     Args: left, right, zone。
     """

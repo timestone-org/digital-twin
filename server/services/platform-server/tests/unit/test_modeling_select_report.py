@@ -1,9 +1,4 @@
-"""特征筛选的结果面：打分排行、保留与淘汰、以及静默退化那条告警。
-
-⚠ 这一份反复验的是退化的**方向**：真条件是下游切分的个数不是恰好一个，沿上游
-判会在没退化时乱报、在真退化时抓不到（docs/MODELING_RESULT_VIEW_DESIGN.md §11
-的 R-12）。
-"""
+"""特征筛选结果报告的打分排行、列变更与退化告警测试。"""
 
 from typing import Any
 
@@ -31,10 +26,9 @@ from platform_server.apps.modeling.services import report_budget
 from platform_server.apps.modeling.services.preview import REPORT_MAX_BYTES
 from unit.modeling_fakes import alerts_of, hints_of
 
-OTHER = "负荷"
-# 最坏负载：60 列宽帧 × 366 天逐时
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366 * 24
+OTHER = "负荷"  # 目标列名称
+WIDE_COLUMNS = 60  # 压测帧列数
+YEAR_ROWS = 366 * 24  # 压测帧行数
 
 
 def frame_of(columns: dict[str, list[float | None]]) -> Frame:
@@ -181,6 +175,7 @@ def test_the_degradation_flag_is_on_when_no_split_plan_arrived() -> None:
 
 
 def test_the_column_reason_counts_the_actual_selected_candidates() -> None:
+    """验证列变更说明统计实际参与筛选的候选列数。"""
     frame = frame_of({"甲": [1.0, 2.0], "乙": [2.0, 4.0]})
     produced, blocks = run_of(frame, top_k=5)
     assert len(produced.columns) == 2

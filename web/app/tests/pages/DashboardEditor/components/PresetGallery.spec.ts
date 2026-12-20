@@ -31,7 +31,9 @@ const presets = [
   { id: 'two', label: '第二款', config: { design: 'two' } },
 ]
 
+/** 外观预设缩略图预览与选择行为。 */
 describe('外观预设缩略图', () => {
+  /** 验证缩略图复用已配颜色并仅在点击按钮时发出选择事件。 */
   it('复用已配颜色、独立预览每款，仅点击时发出选择事件', async () => {
     const gallery = mount(PresetGallery, {
       props: {

@@ -1,11 +1,4 @@
-"""Word 解析。用 python-docx 现造样件，不放二进制夹具进仓。
-
-⚠ 现造而不是放夹具文件：一份 .docx 是一个 zip，改一个字都看不出 diff，
-而「夹具是怎么来的」半年后没人说得清。现造的代价是每条用例慢几毫秒。
-
-⚠ 文本框那一份必须手拼 XML：python-docx 造不出文本框，而现场的 Word 模板
-常把关键信息放在里面。
-"""
+"""验证 Word 文档解析的标题路径、表格展开、特殊元素提取与图片处理契约。"""
 
 from io import BytesIO
 
@@ -25,23 +18,18 @@ from knowledge_server.apps.knowledge.services.parsing.word import (
     DocxParser,
 )
 
-# 一张 1×1 的透明 PNG。⚠ 现造而不是放夹具文件，与这一份里别的样件同源
-_PNG = bytes.fromhex(
+_PNG = bytes.fromhex(  # 测试用占位图片字节
     "89504e470d0a1a0a0000000d4948445200000001000000010806"
     "0000001f15c4890000000d4944415478da63fcffff3f03000500"
     "01ff8a5dbe7f0000000049454e44ae426082"
 )
-# 另一张 1×1 的 PNG，字节与上面那张不同。⚠ 要不同：一样的话 Word 会复用同一个
-# 关系 id，于是「收满上限」那条用例其实只塞了一张图
-_OTHER_PNG = bytes.fromhex(
+_OTHER_PNG = bytes.fromhex(  # 另一张测试占位图片
     "89504e470d0a1a0a0000000d4948445200000001000000010806"
     "0000001f15c4890000000d4944415478da6364f8cfc000000202"
     "01003b0d1b0f0000000049454e44ae426082"
 )
 
-# 一个带 mc:AlternateContent 的文本框：Word 把同一段文字在 Choice 与 Fallback
-# 里各存一份，两份都收就会重复
-_TEXTBOX_RUN = (
+_TEXTBOX_RUN = (  # 测试用文本框 XML 模板
     '<w:r %s xmlns:mc="http://schemas.openxmlformats.org/'
     'markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/'
     'office/word/2010/wordprocessingShape" '
@@ -58,21 +46,25 @@ _TEXTBOX_RUN = (
 
 
 def _raw(name: str, body: bytes) -> RawItem:
+    """构造测试用原件。Args: name, body。"""
     return RawItem(filename=name, media_type="", content=body)
 
 
 def _saved(document: DocxDocument) -> bytes:
+    """将 Word 文档序列化为字节。Args: document。"""
     buffer = BytesIO()
     document.save(buffer)
     return buffer.getvalue()
 
 
 def _parsed(document: DocxDocument) -> list[tuple[str, str]]:
+    """解析测试文档并返回块类型与文本列表。Args: document。"""
     made = DocxParser().parse(_raw("a.docx", _saved(document)))
     return [(one.kind, one.text) for one in made.blocks]
 
 
 def test_docx_headings_build_a_path() -> None:
+    """验证英文标题样式构建层级定位路径。"""
     document = Document()
     document.add_paragraph("第一章", style="Heading 1")
     document.add_paragraph("1.1 冷却水", style="Heading 2")
@@ -84,8 +76,7 @@ def test_docx_headings_build_a_path() -> None:
 
 
 def test_chinese_style_names_are_headings_too() -> None:
-    """⚠ 现场的模板多半是中文版 Word 存的，只认 `Heading N` 的话整份文档
-    一个标题都解不出来——而那正是切块质量的主要来源。"""
+    """验证中文标题样式同样被识别为层级标题。"""
     document = Document()
     document.styles.add_style("标题 1", WD_STYLE_TYPE.PARAGRAPH).base_style = (
         document.styles["Heading 1"]
@@ -98,6 +89,7 @@ def test_chinese_style_names_are_headings_too() -> None:
 
 
 def test_empty_paragraphs_are_dropped() -> None:
+    """验证空白段落会被过滤。"""
     document = Document()
     for text in ("甲", "   ", "乙"):
         document.add_paragraph(text)
@@ -105,6 +97,7 @@ def test_empty_paragraphs_are_dropped() -> None:
 
 
 def _with_table(document: DocxDocument) -> Table:
+    """在文档末尾添加两行两列测试表格。Args: document。"""
     table = document.add_table(rows=2, cols=2)
     table.cell(0, 0).text = "点位"
     table.cell(0, 1).text = "上限"
@@ -114,8 +107,7 @@ def _with_table(document: DocxDocument) -> Table:
 
 
 def test_a_table_keeps_its_place_in_the_document() -> None:
-    """⚠ `paragraphs` 与 `tables` 是两份平行清单，各走各的会把全部表格堆到
-    文末——于是「表后正文」跑到了表格前面，引用的先后全反了。"""
+    """验证表格保持在文档正文中的原始顺序。"""
     document = Document()
     document.add_paragraph("表前正文")
     _with_table(document)
@@ -130,8 +122,7 @@ def test_a_table_keeps_its_place_in_the_document() -> None:
 
 
 def test_table_rows_inherit_the_heading_above_them() -> None:
-    """⚠ 表格堆到文末的话，它们的标题路径取自**最后一个**标题——于是第一章
-    的表被引用成第二章的。"""
+    """验证表格行继承其前方的章节标题路径。"""
     document = Document()
     document.add_paragraph("第一章", style="Heading 1")
     _with_table(document)
@@ -142,8 +133,7 @@ def test_table_rows_inherit_the_heading_above_them() -> None:
 
 
 def test_the_table_header_is_folded_into_every_row() -> None:
-    """⚠ 与工作簿那一路同一条规矩：只存 `出口温度 | 65` 的话，检索到这一行
-    读不出 65 是什么——列名在表头那一行，而那一行是另一个块。"""
+    """验证表格数据行携带表头列名。"""
     document = Document()
     _with_table(document)
     made = DocxParser().parse(_raw("a.docx", _saved(document)))
@@ -154,8 +144,7 @@ def test_the_table_header_is_folded_into_every_row() -> None:
 
 
 def test_merged_cells_are_not_repeated() -> None:
-    """⚠ `row.cells` 按网格列给：一个跨 3 列的表头会连着出现 3 次，照单全收
-    的话一行合并表头变成「甲 | 甲 | 甲」，而它会折进后面每一行。"""
+    """验证合并单元格文本在行输出中不重复出现。"""
     document = Document()
     table = document.add_table(rows=2, cols=3)
     table.cell(0, 0).merge(table.cell(0, 1))
@@ -170,6 +159,7 @@ def test_merged_cells_are_not_repeated() -> None:
 
 
 def test_blank_table_rows_are_dropped() -> None:
+    """验证表格空白行会被过滤。"""
     document = Document()
     table = document.add_table(rows=2, cols=2)
     table.cell(0, 0).text = "列"
@@ -178,6 +168,7 @@ def test_blank_table_rows_are_dropped() -> None:
 
 
 def test_two_tables_get_distinct_locators() -> None:
+    """验证同文档多张表格获得不同定位名。"""
     document = Document()
     _with_table(document)
     document.add_paragraph("中间")
@@ -190,7 +181,7 @@ def test_two_tables_get_distinct_locators() -> None:
 
 
 def test_list_paragraphs_keep_their_own_kind() -> None:
-    """⚠ 列表项与普通段落混成一种的话，切块层看不出这几行是并列的几条。"""
+    """验证列表段落保留为独立的列表项块类型。"""
     document = Document()
     document.add_paragraph("甲", style="List Bullet")
     document.add_paragraph("乙", style="List Number")
@@ -203,6 +194,7 @@ def test_list_paragraphs_keep_their_own_kind() -> None:
 
 
 def test_a_nested_list_style_reports_its_depth() -> None:
+    """验证嵌套列表样式输出对应层级深度。"""
     document = Document()
     document.add_paragraph("甲", style="List Bullet")
     document.add_paragraph("甲一", style="List Bullet 2")
@@ -211,9 +203,7 @@ def test_a_nested_list_style_reports_its_depth() -> None:
 
 
 def test_hyperlink_text_stays_in_the_paragraph() -> None:
-    """⚠ 超链接的文字在 `w:hyperlink` 里而不在 `w:r` 里。这一条钉的是
-    python-docx ≥ 1.1 把它算进 `Paragraph.text`——降级到更老的版本会让整段
-    只剩链接前面那几个字，而没有任何一处报错。"""
+    """验证段落超链接文本被完整保留。"""
     document = Document()
     paragraph = document.add_paragraph("详见 ")
     link = parse_xml(
@@ -225,11 +215,7 @@ def test_hyperlink_text_stays_in_the_paragraph() -> None:
 
 
 def test_textbox_text_is_collected_exactly_once() -> None:
-    """⚠ 现场的 Word 模板常把限值与注意事项放在文本框里，而文本框不在段落
-    清单里——不捞的话那些内容一个字都进不来。
-
-    ⚠ 而 Word 把同一个文本框在 `mc:Choice` 与 `mc:Fallback` 里各存一份，
-    照单全收会让每一句都出现两遍。"""
+    """验证文本框正文被提取且仅保留一次。"""
     document = Document()
     paragraph = document.add_paragraph("锚点段落")
     text = "出口温度上限 65 ℃"
@@ -239,8 +225,7 @@ def test_textbox_text_is_collected_exactly_once() -> None:
 
 
 def test_the_header_and_footer_are_collected_once_per_section() -> None:
-    """⚠ 文件号与版本常常只写在页眉里，不收就再也检索不到；而它们在文件里
-    本来就只存一份，收多了会在检索里制造几十份几乎相同的块。"""
+    """验证每节页眉与页脚各提取一次。"""
     document = Document()
     section = document.sections[0]
     section.header.paragraphs[0].text = "文件号 Q-01"
@@ -252,16 +237,14 @@ def test_the_header_and_footer_are_collected_once_per_section() -> None:
 
 
 def test_a_document_without_a_header_gets_no_caption() -> None:
-    """⚠ 没定义页眉时 python-docx 给的是「继承上一节」的空壳，收进来就是一堆
-    空块。"""
+    """验证未设置页眉页脚的文档不生成额外说明块。"""
     document = Document()
     document.add_paragraph("正文")
     assert _parsed(document) == [("paragraph", "正文")]
 
 
 def test_comments_are_deliberately_left_out() -> None:
-    """⚠ 批注是审阅过程的对话（「这里要改」「同意」），收进来会让检索答出一份
-    还没定稿的说法。python-docx 1.2 够得着它，所以这是选择不是限制。"""
+    """验证文档批注不会混入解析正文。"""
     document = Document()
     paragraph = document.add_paragraph("正文")
     document.add_comment(paragraph.runs, "这一条要改成 70", author="审阅人")
@@ -269,7 +252,7 @@ def test_comments_are_deliberately_left_out() -> None:
 
 
 def test_truncation_is_reported() -> None:
-    """⚠ 悄悄截断的话，后面会把「我看到的就是全部」当成事实。"""
+    """验证超出块数上限时显式标记截断。"""
     document = Document()
     for index in range(MAX_BLOCKS + 5):
         document.add_paragraph(f"第 {index} 行")
@@ -279,18 +262,14 @@ def test_truncation_is_reported() -> None:
 
 
 def _with_picture(document: DocxDocument, width: int = 1) -> None:
-    """在当前文档末尾插一张 1×1 的 PNG。
-
-    Args: document, width（英寸）。
-    """
+    """在文档末尾插入测试图片。Args: document, width。"""
     document.paragraphs[-1].add_run().add_picture(
         BytesIO(_PNG), width=Inches(width)
     )
 
 
 def test_a_picture_becomes_a_figure_block_where_it_sits() -> None:
-    """⚠ 图要落在它在正文里的**那个位置**：拍平成文末一串的话，引用面上
-    「这句话旁边配的是哪张图」就成了瞎猜。"""
+    """验证图片在原位置生成图片块并关联图注与标题路径。"""
     document = Document()
     document.add_paragraph("第一章", style="Heading 1")
     document.add_paragraph("正文一。")
@@ -299,7 +278,6 @@ def test_a_picture_becomes_a_figure_block_where_it_sits() -> None:
     document.add_paragraph("图 1 冷却水回路示意图")
     made = DocxParser().parse(_raw("a.docx", _saved(document)))
     kinds = [one.kind for one in made.blocks]
-    # ⚠ 图注那一段被图收走了，不再单独出一块——见「图注不印两遍」那一条
     assert kinds == ["heading", "paragraph", "figure"]
     figure = made.blocks[2]
     assert figure.text == "图 1 冷却水回路示意图"
@@ -308,7 +286,7 @@ def test_a_picture_becomes_a_figure_block_where_it_sits() -> None:
 
 
 def test_the_bytes_come_out_with_the_blocks() -> None:
-    """⚠ 字节跟着产出一起交：让调用方拿 `ref` 再去问一次等于再解析一遍。"""
+    """验证解析结果同步返回图片原始字节与媒体类型。"""
     document = Document()
     document.add_paragraph("")
     _with_picture(document)
@@ -321,8 +299,7 @@ def test_the_bytes_come_out_with_the_blocks() -> None:
 
 
 def test_the_same_picture_used_twice_is_stored_once() -> None:
-    """⚠ Word 复用同一个关系 id 是常事；两份一样的字节到了对象存储那一步本来
-    也会被内容哈希合掉，这里先合能省一次上传。"""
+    """验证重复引用的同一图片仅保留一份字节数据。"""
     document = Document()
     document.add_paragraph("")
     _with_picture(document)
@@ -336,8 +313,7 @@ def test_the_same_picture_used_twice_is_stored_once() -> None:
 
 
 def test_a_picture_without_a_caption_still_gets_a_block() -> None:
-    """⚠ 块的正文不许为空（`text_present` 那条 CHECK），而一张没有图注的图
-    仍然值得在引用面上摆出来。"""
+    """验证无图注图片仍生成使用默认占位的图片块。"""
     document = Document()
     document.add_paragraph("")
     _with_picture(document)
@@ -347,8 +323,7 @@ def test_a_picture_without_a_caption_still_gets_a_block() -> None:
 
 
 def test_the_paragraph_that_holds_the_picture_keeps_its_own_text() -> None:
-    """⚠ 图自己那一段的文字不当图注：它已经是一个正文块了，再当图注会让同
-    一句话在引用卡片上出现两遍。"""
+    """验证包含图片的段落自身文本不作为图注重复使用。"""
     document = Document()
     document.add_paragraph("图前有字。")
     _with_picture(document)
@@ -360,8 +335,7 @@ def test_the_paragraph_that_holds_the_picture_keeps_its_own_text() -> None:
 
 
 def test_a_document_without_pictures_reports_none() -> None:
-    """⚠ 没图的文档要给空元组而不是一个占位：`figures` 非空会让摄取那一段
-    白跑一趟对象存储。"""
+    """验证无图文档返回空图片集合。"""
     document = Document()
     document.add_paragraph("正文。")
     assert DocxParser().parse(_raw("a.docx", _saved(document))).figures == ()
@@ -370,8 +344,7 @@ def test_a_document_without_pictures_reports_none() -> None:
 def test_a_reference_that_points_at_nothing_is_skipped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 拿不到字节的引用跳过而不是整份失败：一张坏图不该让一份两百页的
-    手册摄不进来。文档里别的内容照旧解出来。"""
+    """验证无效图片引用被跳过且不影响正文提取。Args: monkeypatch。"""
     document = Document()
     document.add_paragraph("正文。")
     document.add_paragraph("")
@@ -387,8 +360,7 @@ def test_a_reference_that_points_at_nothing_is_skipped(
 def test_a_document_stuffed_with_pictures_stops_at_the_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """⚠ 有上限：图跟着正文一起进内存，一份塞了几千张小图的文件会变成几千次
-    对象存储写。到顶之后不再收图，正文照旧解。"""
+    """验证图片提取数量受上限约束。Args: monkeypatch。"""
     monkeypatch.setattr(word, "MAX_FIGURES", 1)
     document = Document()
     for at in range(3):
@@ -401,11 +373,7 @@ def test_a_document_stuffed_with_pictures_stops_at_the_cap(
 
 
 def test_the_caption_paragraph_is_not_also_a_block_of_its_own() -> None:
-    """⚠ 图注被图那一块收走之后，它自己那一段就不该再出一块：出的话「图 1 …」
-    在检索到的原文里出现两遍，而引用卡片上也会跟着重复一行。
-
-    实测出来的：真跑一份带图的 docx，块正文里那句图注确实印了两遍。
-    """
+    """验证已被图片吸收的图注段落不再重复输出为正文块。"""
     document = Document()
     document.add_paragraph("第一章", style="Heading 1")
     document.add_paragraph("正文一。")
@@ -426,8 +394,7 @@ def test_the_caption_paragraph_is_not_also_a_block_of_its_own() -> None:
 def test_a_caption_like_line_with_no_figure_above_it_stays_a_paragraph() -> (
     None
 ):
-    """⚠ 只有**真被图收走**的那一段才跳过：一份没有图的文档里「图 1 …」这种
-    行是正文，跳掉就是把内容吞了。"""
+    """验证上方无图的图注样式文本仍作为普通段落保留。"""
     document = Document()
     document.add_paragraph("图 1 这一行上面没有图")
     made = DocxParser().parse(_raw("a.docx", _saved(document)))

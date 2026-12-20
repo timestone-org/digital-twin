@@ -23,6 +23,7 @@ pytestmark = pytest.mark.requires_postgres
 async def libraries(
     db_stack: DbStack, db_dimensions: int
 ) -> tuple[uuid.UUID, uuid.UUID]:
+    """创建验收与隔离用两个测试知识库。Args: db_stack, db_dimensions。"""
     db_stack.app.dependency_overrides[reembeddings.target] = (
         lambda: local_space(db_dimensions)
     )
@@ -39,6 +40,10 @@ async def test_manage_api_binds_approval_and_reports_conflicts(
     db_client: httpx.AsyncClient,
     sign: HeaderFactory,
 ) -> None:
+    """验证重嵌管理接口校验权限、绑定预检审批并报告幂等与版本冲突。
+
+    Args: libraries, db_client, sign。
+    """
     path = f"{API_PREFIX}/knowledge-bases/{libraries[0]}/reembeddings"
     reader = sign(["knowledge:use"])
     manager = sign(["knowledge:manage"])
@@ -82,6 +87,10 @@ async def test_job_details_cancellation_and_audit_are_scoped_to_the_library(
     sign: HeaderFactory,
     db_dimensions: int,
 ) -> None:
+    """验证重嵌任务详情、取消与审计记录严格按知识库隔离。
+
+    Args: libraries, db_stack, sign, db_dimensions。
+    """
     base_id, other_id = libraries
     db_client = db_stack.client
     reader = sign(["knowledge:use"])
@@ -124,6 +133,10 @@ async def test_job_details_cancellation_and_audit_are_scoped_to_the_library(
 
 
 async def _assert_actor(db_stack: DbStack, job: str, actor: str) -> None:
+    """断言任务审计事件记录了预期的操作者与追踪信息。
+
+    Args: db_stack, job, actor。
+    """
     async with db_stack.sessions() as session:
         events = (
             await session.scalars(
@@ -144,6 +157,10 @@ async def test_physical_index_width_controls_preview_and_start(
     db_stack: DbStack,
     db_dimensions: int,
 ) -> None:
+    """验证物理索引维度限制重嵌预检与任务启动。
+
+    Args: libraries, db_stack, db_dimensions。
+    """
     wrong = EmbeddingSpace("b" * 64, "其他维数", db_dimensions + 1)
     db_stack.app.dependency_overrides[reembeddings.target] = lambda: wrong
     path = f"{API_PREFIX}/knowledge-bases/{libraries[0]}/reembeddings"

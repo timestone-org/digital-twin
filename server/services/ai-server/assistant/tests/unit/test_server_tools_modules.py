@@ -1,14 +1,4 @@
-"""模块清单工具的两半：整表给名片，点名给全表。
-
-守的是「读得到才配得对」。整份清单六万多字符，一次给不得，所以分两步：
-名片认模块、展开配字段。而**展开那一步不是原样透传**——上游的详情里带着整套
-预设（一个模块能有一万多字符），收窄成「字段全表 + 图例 + 预设索引」，
-要某一套预设的值再带 `preset` 调一次。
-
-⚠ 这一组里几乎每一条守的都是静默故障：图例漏了，模型只能猜每一格该写什么
-形状的值；预设值全塞进去，技能正文与工具结果被挤出上下文；子编辑器那一段
-不点名，模型照猜着往里写，而写进去既不报错也不渲染。
-"""
+"""验证模块清单工具的列表摘要、详情展开与预设查询契约。"""
 
 from collections.abc import Callable
 
@@ -19,17 +9,30 @@ from ai_assistant.upstream import PlatformClient
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
-HEADERS = {"X-Auth-User-Id": "u1", "X-Auth-Sig": "s1"}
+HEADERS = {"X-Auth-User-Id": "u1", "X-Auth-Sig": "s1"}  # 测试用鉴权请求头
 
 
 def _tools(handler: Handler) -> ServerTools:
+    """构造绑定模拟传输层的服务端工具调用器。
+
+    Args: handler。
+    """
     client = PlatformClient(base_url="http://platform.test", timeout_s=5)
     client.use_transport(httpx.MockTransport(handler))
     return ServerTools(platform=client, headers=dict(HEADERS))
 
 
 def _catalog(modules: list[dict[str, object]]) -> Handler:
+    """构造返回模块目录列表的模拟处理器。
+
+    Args: modules。
+    """
+
     def handler(_request: httpx.Request) -> httpx.Response:
+        """返回包含版本与模块列表的模拟响应。
+
+        Args: _request。
+        """
         return httpx.Response(
             200,
             json={
@@ -44,6 +47,10 @@ def _catalog(modules: list[dict[str, object]]) -> Handler:
 
 
 def _module(module_type: str, name: str) -> dict[str, object]:
+    """构造单个模块目录项样本。
+
+    Args: module_type, name。
+    """
     return {
         "type": module_type,
         "display_name": name,
@@ -68,8 +75,7 @@ def _module(module_type: str, name: str) -> dict[str, object]:
     }
 
 
-# 展开一个模块时上游会把这两张图例一起给回来（ModuleTypeDetailOut）
-_LEGENDS: dict[str, object] = {
+_LEGENDS: dict[str, object] = {  # 模拟模块详情返回的类型图例
     "field_types": [
         {"type": "enum", "doc": "下拉单选，值必须逐字等于 options[].value。"},
         {"type": "boolean", "doc": "开关，只认真正的 true / false。"},
@@ -81,7 +87,10 @@ _LEGENDS: dict[str, object] = {
 
 
 def _detail(module_type: str, name: str) -> dict[str, object]:
-    """上游详情端点的作答：模块本体 + 预设 + 两张图例。"""
+    """构造模块详情响应样本。
+
+    Args: module_type, name。
+    """
     module = _module(module_type, name)
     module["config_presets"] = [
         {
@@ -101,7 +110,16 @@ def _detail(module_type: str, name: str) -> dict[str, object]:
 
 
 def _detail_handler(module_type: str, name: str) -> Handler:
+    """构造返回指定模块详情的模拟处理器。
+
+    Args: module_type, name。
+    """
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """校验模块路径并返回对应详情响应。
+
+        Args: request。
+        """
         assert request.url.path.endswith(f"/{module_type}")
         return httpx.Response(
             200,
@@ -117,31 +135,24 @@ def _detail_handler(module_type: str, name: str) -> Handler:
 
 
 async def test_the_module_list_gives_cards_not_config_fields() -> None:
+    """验证模块列表返回摘要名片与槽位结构而不展开完整配置表。"""
     tools = _tools(_catalog([_module("info-card", "信息卡片")]))
     got = await tools("modules.catalog", {})
     assert isinstance(got, dict)
     modules = got["modules"]
     assert isinstance(modules, list)
     card = modules[0]
-    # 整份清单六万多字符，塞进去会把技能正文与工具结果一起挤出上下文
     assert "config_schema" not in card
     assert card["config_field_count"] == 2
-    # 子槽写成 `键:类型`：一个槽里 value 收数值、time 收字符串是常态，
-    # 只给键名的话模型只能按父槽的类型去理解每一个子槽
     assert [
         (one["key"], one["data_type"])
         for one in card["slots"][0]["array_fields"]
     ] == [("value", "number"), ("time", "string")]
-    # 行钉在配置项上还是由绑定条数决定，是两种完全不同的写法
     assert card["slots"][0]["is_entity_pinned"] is True
 
 
 async def test_the_card_says_whether_it_holds_children() -> None:
-    """装不装得下子节点要在名片上。
-
-    ⚠ 缺了它模型只能挑一个试、被编辑器拒、再换一个——三次往返换一个
-    本可以不发生的错误。
-    """
+    """验证模块名片会标明是否支持容纳子节点。"""
     holder = _module("container", "容器")
     holder["is_container"] = True
     holder["region"] = None
@@ -155,6 +166,7 @@ async def test_the_card_says_whether_it_holds_children() -> None:
 
 
 async def test_a_pinned_module_says_which_region_it_lives_in() -> None:
+    """验证固定区域模块会在名片中标明所属区域。"""
     header = _module("header", "页头")
     header["region"] = "header"
     tools = _tools(_catalog([header]))
@@ -163,11 +175,11 @@ async def test_a_pinned_module_says_which_region_it_lives_in() -> None:
     assert isinstance(got, dict)
     modules = got["modules"]
     assert isinstance(modules, list)
-    # 页头页脚每屏只有一个、且横向铺满——摆之前就该知道
     assert modules[0]["region"] == "header"
 
 
 async def test_naming_a_module_type_pulls_its_full_schema() -> None:
+    """验证指定模块类型后会返回其完整配置字段定义。"""
     got = await _tools(_detail_handler("info-card", "信息卡片"))(
         "modules.catalog", {"module_type": "info-card"}
     )
@@ -176,12 +188,7 @@ async def test_naming_a_module_type_pulls_its_full_schema() -> None:
 
 
 async def test_the_expansion_carries_the_type_legends() -> None:
-    """展开时把「每一档 type 该写什么形状的值」一起给。
-
-    ⚠ 模型没有属性面板可看：`type: "enum"` 那一格该写 options 里的哪一个、
-    `type: "image"` 接不接 CSS 渐变，只有图例说得出来。少了它，模型写进去的
-    值形状不对，而值存得下去、也不报错，画面上表现为「配了没反应」。
-    """
+    """验证模块详情展开时会附带字段类型与绑定类型图例。"""
     got = await _tools(_detail_handler("info-card", "信息卡片"))(
         "modules.catalog", {"module_type": "info-card"}
     )
@@ -192,7 +199,7 @@ async def test_the_expansion_carries_the_type_legends() -> None:
 
 
 async def test_the_expansion_lists_presets_without_their_values() -> None:
-    """预设只给目录页：八套预设一万多字符，而模型多半只用其中一套。"""
+    """验证模块详情默认仅列出预设索引而不展开预设配置体。"""
     got = await _tools(_detail_handler("info-card", "信息卡片"))(
         "modules.catalog", {"module_type": "info-card"}
     )
@@ -205,6 +212,7 @@ async def test_the_expansion_lists_presets_without_their_values() -> None:
 
 
 async def test_naming_a_preset_pulls_that_one_whole_config() -> None:
+    """验证指定预设标识后会返回该预设的完整配置及说明。"""
     got = await _tools(_detail_handler("info-card", "信息卡片"))(
         "modules.catalog", {"module_type": "info-card", "preset": "compact"}
     )
@@ -212,16 +220,12 @@ async def test_naming_a_preset_pulls_that_one_whole_config() -> None:
     preset = got["preset"]
     assert isinstance(preset, dict)
     assert preset["config"]["unit"] == "kW"
-    # 外观那一段也在预设里，写它的路径不一样，note 得说清
     assert "__cardStyle" in preset["config"]
     assert "浅合并" in got["note"]
 
 
 async def test_an_unknown_preset_id_answers_with_the_menu() -> None:
-    """记岔了 id 时给可选清单，不给空表。
-
-    ⚠ 回一张空表，模型就以为这个模块没有预设，转头去逐个字段凑那套观感。
-    """
+    """验证指定不存在的预设标识时返回空预设并附带可选清单。"""
     got = await _tools(_detail_handler("info-card", "信息卡片"))(
         "modules.catalog", {"module_type": "info-card", "preset": "没有这个"}
     )
@@ -231,11 +235,7 @@ async def test_an_unknown_preset_id_answers_with_the_menu() -> None:
 
 
 async def test_the_expansion_flags_the_segment_a_sub_editor_owns() -> None:
-    """子编辑器接管的那一段要点名。
-
-    ⚠ 那一段的形状不在清单里：模型照猜着往里写，值存得下去、也不报错，
-    画面上一点变化都没有。
-    """
+    """验证模块详情会标注由子编辑器托管的配置段。"""
     got = await _tools(_detail_handler("twin-view", "数字孪生"))(
         "modules.catalog", {"module_type": "twin-view"}
     )
@@ -245,7 +245,7 @@ async def test_the_expansion_flags_the_segment_a_sub_editor_owns() -> None:
 
 
 async def test_the_expansion_carries_the_seeded_factory_config() -> None:
-    """出厂就落库的那几个键要给：它与字段的 default 不是一回事。"""
+    """验证模块详情会包含默认出厂配置字段。"""
     got = await _tools(_detail_handler("info-card", "信息卡片"))(
         "modules.catalog", {"module_type": "info-card"}
     )
@@ -254,6 +254,7 @@ async def test_the_expansion_carries_the_seeded_factory_config() -> None:
 
 
 async def test_the_keyword_filters_by_chinese_name_and_alias() -> None:
+    """验证关键词可按模块中文名与别名筛选结果。"""
     tools = _tools(
         _catalog(
             [
@@ -270,7 +271,7 @@ async def test_the_keyword_filters_by_chinese_name_and_alias() -> None:
 
 
 async def test_a_keyword_that_matches_nothing_still_lists_everything() -> None:
-    # 给空表模型就以为没有这个模块；而用户说的叫法与清单对不上是常事
+    """验证关键词无匹配时仍回退返回全部模块名片。"""
     tools = _tools(_catalog([_module("info-card", "信息卡片")]))
     got = await tools("modules.catalog", {"keyword": "毫不相干"})
     assert isinstance(got, dict)
@@ -278,13 +279,17 @@ async def test_a_keyword_that_matches_nothing_still_lists_everything() -> None:
 
 
 def _described(module_type: str, name: str, said: str) -> dict[str, object]:
+    """构造附带用途说明的模块样本。
+
+    Args: module_type, name, said。
+    """
     body = _module(module_type, name)
     body["description"] = said
     return body
 
 
 async def test_a_narrowed_card_says_what_the_module_is_for() -> None:
-    """模型分不清 info-card 与 info-card，靠的就是这一段。"""
+    """验证按关键词筛选后的模块名片会附带用途说明。"""
     tools = _tools(
         _catalog(
             [
@@ -302,7 +307,7 @@ async def test_a_narrowed_card_says_what_the_module_is_for() -> None:
 
 
 async def test_the_whole_table_stays_lean_and_says_where_to_get_more() -> None:
-    """说明每条 3–6 句，整表带上就把技能正文与工具结果挤出去了。"""
+    """验证全量模块列表不附带用途说明并提示可用关键词缩小范围。"""
     tools = _tools(
         _catalog(
             [
@@ -321,6 +326,7 @@ async def test_the_whole_table_stays_lean_and_says_where_to_get_more() -> None:
 
 
 async def test_a_module_without_keywords_is_still_searchable_by_name() -> None:
+    """验证缺失别名关键词列表的模块仍可按名称检索。"""
     bare = _module("info-card", "信息卡片")
     bare["keywords"] = None
     tools = _tools(_catalog([bare]))
@@ -333,7 +339,7 @@ async def test_a_module_without_keywords_is_still_searchable_by_name() -> None:
 
 
 async def test_a_module_without_a_description_gets_none_invented() -> None:
-    """编出来的说明会被当成事实，照着它去配一个并不存在的槽。"""
+    """验证缺失说明的模块不会被补造默认描述字段。"""
     tools = _tools(_catalog([_module("info-card", "信息卡片")]))
 
     got = await tools("modules.catalog", {"keyword": "信息卡片"})
@@ -346,13 +352,7 @@ async def test_a_module_without_a_description_gets_none_invented() -> None:
 async def test_a_card_carries_every_flag_that_changes_how_a_slot_is_fed() -> (
     None
 ):
-    """必绑、时序、枚举映射这三格出现在名片上。
-
-    ⚠ 三格各自漏掉的表现都不一样，且都不报错：漏了 `is_required`，模型不知道
-    这个槽不绑整块就是 unbound；漏了 `is_time_series`，它不知道这个槽还能拿到
-    历史序列（而只有 opcua / archive 有真实历史）；漏了 `enum_map`，它会照着
-    数值去理解一个早已被换成文案的值。
-    """
+    """验证模块名片会保留必绑、时序与枚举映射等槽位标记。"""
     module = _module("info-list", "信息列表")
     module["bindings"] = [
         {
@@ -377,17 +377,12 @@ async def test_a_card_carries_every_flag_that_changes_how_a_slot_is_fed() -> (
 
     assert trend["is_required"] is True
     assert trend["is_time_series"] is True
-    # 标量槽没有行，`is_entity_pinned` 对它没有意义，不摆出来占地方
     assert "is_entity_pinned" not in trend
     assert state["enum_map"] == {"0": "离线", "1": "运行"}
 
 
 async def test_a_sub_slot_without_a_type_is_listed_by_key_alone() -> None:
-    """上游没给子槽类型时只给键名。
-
-    ⚠ 不许写一个 `None` 上去：那一串会被模型当成「这个子槽的类型叫 None」，
-    照着它去猜值的形状。
-    """
+    """验证缺失子槽类型时保留键名并将类型置空。"""
     module = _module("info-card", "信息卡片")
     module["bindings"] = [
         {

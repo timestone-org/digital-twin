@@ -2,7 +2,7 @@
   "components": {
     "schemas": {
       "AccessTokenOut": {
-        "description": "一枚短期访问令牌，不带刷新能力。",
+        "description": "表示短期访问令牌响应。",
         "properties": {
           "access_token": {
             "title": "Access Token",
@@ -27,7 +27,7 @@
       },
       "ApiKeyCreateIn": {
         "additionalProperties": false,
-        "description": "签发一枚密钥。\n\n⚠ `expires_in_days` 没有默认值，`null` 要显式写出来：一枚永不过期的密钥\n必须是有人主动选的，不能是漏填字段的结果。",
+        "description": "创建 API 密钥的请求载荷。",
         "properties": {
           "expires_in_days": {
             "anyOf": [
@@ -63,7 +63,7 @@
         "type": "object"
       },
       "ApiKeyOut": {
-        "description": "一枚密钥的元信息。`is_active` = 未吊销且未过期。",
+        "description": "API 密钥的元信息响应。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -141,7 +141,7 @@
         "type": "object"
       },
       "ApiKeySecretOut": {
-        "description": "签发结果。`secret` 是明文，**只此一次**。",
+        "description": "签发 API 密钥时包含明文的响应。",
         "properties": {
           "api_key": {
             "$ref": "#/components/schemas/ApiKeyOut"
@@ -700,7 +700,7 @@
       },
       "AssignRoleIn": {
         "additionalProperties": false,
-        "description": "改派角色。",
+        "description": "表示为用户指派角色的请求参数。",
         "properties": {
           "role_id": {
             "format": "uuid",
@@ -716,7 +716,7 @@
       },
       "ChangePasswordIn": {
         "additionalProperties": false,
-        "description": "改自己的密码，必须验旧密码。",
+        "description": "表示修改自身口令的请求参数。",
         "properties": {
           "current_password": {
             "maxLength": 128,
@@ -739,7 +739,7 @@
         "type": "object"
       },
       "EmbedSessionOut": {
-        "description": "API 密钥换出的嵌入会话：短期访问令牌 + 当前用户。",
+        "description": "表示嵌入会话的短期令牌与用户信息响应。",
         "properties": {
           "token": {
             "$ref": "#/components/schemas/AccessTokenOut"
@@ -756,7 +756,7 @@
         "type": "object"
       },
       "FieldErrorOut": {
-        "description": "字段级校验错误的对外形状。",
+        "description": "表示字段级校验错误的对外响应结构。",
         "properties": {
           "code": {
             "title": "Code",
@@ -794,7 +794,7 @@
       },
       "LoginIn": {
         "additionalProperties": false,
-        "description": "账号口令登录。",
+        "description": "表示账号口令登录的请求参数。",
         "properties": {
           "password": {
             "maxLength": 128,
@@ -818,7 +818,7 @@
       },
       "MeUpdateIn": {
         "additionalProperties": false,
-        "description": "改自己的资料。改不了启停、角色与权限，因此不要求权限码。",
+        "description": "表示当前用户更新自身资料的请求参数。",
         "properties": {
           "avatar_url": {
             "anyOf": [
@@ -997,7 +997,7 @@
         "type": "object"
       },
       "PermissionCatalogOut": {
-        "description": "权限目录：扁平表与分组视图各给一份，前端按场景取用。",
+        "description": "表示权限目录的扁平列表与分组视图。",
         "properties": {
           "groups": {
             "items": {
@@ -1022,7 +1022,7 @@
         "type": "object"
       },
       "PermissionGroupOut": {
-        "description": "界面上的一个权限分组。",
+        "description": "表示权限目录中的一个分组。",
         "properties": {
           "code": {
             "title": "Code",
@@ -1049,7 +1049,7 @@
         "type": "object"
       },
       "PermissionOut": {
-        "description": "一条权限码。分组五列全部来自 DB，前端不再维护映射表。",
+        "description": "表示单条权限码及其分组信息。",
         "properties": {
           "code": {
             "title": "Code",
@@ -1117,7 +1117,7 @@
       },
       "RefreshIn": {
         "additionalProperties": false,
-        "description": "用刷新令牌换一对新令牌。",
+        "description": "表示令牌刷新的请求参数。",
         "properties": {
           "refresh_token": {
             "maxLength": 4096,
@@ -1134,7 +1134,7 @@
       },
       "RegistrationIn": {
         "additionalProperties": false,
-        "description": "自助注册。角色由服务端按配置指派，请求方无从选择。",
+        "description": "表示用户自助注册的请求参数。",
         "properties": {
           "email": {
             "format": "email",
@@ -1177,7 +1177,7 @@
       },
       "ResetPasswordIn": {
         "additionalProperties": false,
-        "description": "管理员重置他人密码。",
+        "description": "表示管理员重置用户口令的请求参数。",
         "properties": {
           "new_password": {
             "maxLength": 128,
@@ -1194,7 +1194,7 @@
       },
       "RoleCreateIn": {
         "additionalProperties": false,
-        "description": "建角色，可同时给一组权限码。",
+        "description": "表示创建角色的请求参数。",
         "properties": {
           "codes": {
             "items": {
@@ -1231,7 +1231,7 @@
         "type": "object"
       },
       "RoleOut": {
-        "description": "角色详情。`permissions` 是该角色持有的权限码。",
+        "description": "表示角色详情及关联权限码和用户数。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -1293,7 +1293,7 @@
       },
       "RolePermissionsIn": {
         "additionalProperties": false,
-        "description": "覆盖式设置角色权限。",
+        "description": "表示覆盖设置角色权限的请求参数。",
         "properties": {
           "codes": {
             "items": {
@@ -1308,7 +1308,7 @@
         "type": "object"
       },
       "RoleRef": {
-        "description": "角色的引用形态（列表里不展开权限集）。",
+        "description": "表示角色的基础引用信息。",
         "properties": {
           "description": {
             "anyOf": [
@@ -1345,7 +1345,7 @@
       },
       "RoleUpdateIn": {
         "additionalProperties": false,
-        "description": "改角色。内置角色只允许改描述。",
+        "description": "表示更新角色的请求参数。",
         "properties": {
           "description": {
             "anyOf": [
@@ -1379,7 +1379,7 @@
       },
       "RouteRuleCreateIn": {
         "additionalProperties": false,
-        "description": "新增规则。⚠ 空 `permission_codes` = 任意已登录用户放行，不是匿名放行。",
+        "description": "表示新增路由鉴权规则的请求参数。",
         "properties": {
           "description": {
             "anyOf": [
@@ -1452,7 +1452,7 @@
         "type": "object"
       },
       "RouteRuleOut": {
-        "description": "一条鉴权矩阵规则。",
+        "description": "表示单条路由鉴权规则。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -1543,7 +1543,7 @@
       },
       "RouteRuleUpdateIn": {
         "additionalProperties": false,
-        "description": "改规则。缺省的字段表示本次不涉及。",
+        "description": "表示更新路由鉴权规则的请求参数。",
         "properties": {
           "description": {
             "anyOf": [
@@ -1651,7 +1651,7 @@
         "type": "object"
       },
       "SessionOut": {
-        "description": "登录结果：令牌 + 当前用户（含权限码，省去前端再拉一次）。",
+        "description": "表示登录后的令牌与用户信息响应。",
         "properties": {
           "token": {
             "$ref": "#/components/schemas/TokenPairOut"
@@ -1669,7 +1669,7 @@
       },
       "SetPermissionsIn": {
         "additionalProperties": false,
-        "description": "覆盖式写直权：给什么就是什么，不做增量合并。",
+        "description": "表示覆盖设置用户直接权限的请求参数。",
         "properties": {
           "codes": {
             "items": {
@@ -1684,7 +1684,7 @@
         "type": "object"
       },
       "TokenPairOut": {
-        "description": "一对令牌。`expires_in_s` 是 access token 的剩余秒数。",
+        "description": "表示访问令牌与刷新令牌组合响应。",
         "properties": {
           "access_token": {
             "title": "Access Token",
@@ -1714,7 +1714,7 @@
       },
       "UserCreateIn": {
         "additionalProperties": false,
-        "description": "管理员建号。",
+        "description": "表示管理员创建用户的请求参数。",
         "properties": {
           "email": {
             "format": "email",
@@ -1779,7 +1779,7 @@
         "type": "object"
       },
       "UserDetailOut": {
-        "description": "用户详情：角色权限与直权分开返回，`permissions` 是两者的并集。",
+        "description": "表示包含角色权限、直接权限与并集权限的用户详情。",
         "properties": {
           "avatar_url": {
             "anyOf": [
@@ -1894,7 +1894,7 @@
         "type": "object"
       },
       "UserListItemOut": {
-        "description": "用户列表项：直权只给条数，不展开码。\n\n⚠ 列表刻意不展开权限集：那要对每一行再查角色权限与直权，一页 200 行就是\n几百次额外查询，而列表页真正要看的只是「这个人有没有额外授权」。\n完整的三组码只在详情端点给。**改这里要同步改 `@dt/contracts` 的\n`UserListItem`**，形状差异由前后端两侧的契约测试各钉一遍。",
+        "description": "表示用户列表项及直接权限数量。",
         "properties": {
           "avatar_url": {
             "anyOf": [
@@ -1991,7 +1991,7 @@
       },
       "UserUpdateIn": {
         "additionalProperties": false,
-        "description": "管理员改他人资料。缺省的字段表示本次不涉及。",
+        "description": "表示管理员更新用户资料的请求参数。",
         "properties": {
           "avatar_url": {
             "anyOf": [
@@ -2095,7 +2095,7 @@
   "paths": {
     "/api/v1/auth/api-keys": {
       "get": {
-        "description": "分页列出密钥。只出前缀，明文不在这里。\n\nArgs: session, container, page, filters, _viewer。",
+        "description": "分页查询 API 密钥列表（仅返回前缀）。\n\nArgs: session, container, page, filters, _viewer。",
         "operationId": "list_api_keys_api_v1_auth_api_keys_get",
         "parameters": [
           {
@@ -2194,7 +2194,7 @@
         ]
       },
       "post": {
-        "description": "签发。目标账号权限高于自己时拒绝。\n\nArgs: payload, container, operation, _manager。",
+        "description": "签发 API 密钥，目标账号权限高于操作者时拒绝。\n\nArgs: payload, container, operation, _manager。",
         "operationId": "issue_api_key_api_v1_auth_api_keys_post",
         "parameters": [
           {
@@ -2254,7 +2254,7 @@
     },
     "/api/v1/auth/api-keys/{key_id}:revoke": {
       "post": {
-        "description": "吊销后立即失效，重复吊销无副作用。\n\nArgs: key_id, session, container, operation。",
+        "description": "吊销指定 API 密钥，重复吊销保持幂等。\n\nArgs: key_id, session, container, operation。",
         "operationId": "revoke_api_key_api_v1_auth_api_keys__key_id__revoke_post",
         "parameters": [
           {
@@ -2314,6 +2314,7 @@
     },
     "/api/v1/auth/health": {
       "get": {
+        "description": "响应服务存活探针请求。",
         "operationId": "health_api_v1_auth_health_get",
         "responses": {
           "200": {
@@ -2383,6 +2384,7 @@
     },
     "/api/v1/auth/ready": {
       "get": {
+        "description": "检查门控状态与依赖探针并响应服务就绪状态。",
         "operationId": "ready_api_v1_auth_ready_get",
         "responses": {
           "200": {
@@ -2402,7 +2404,7 @@
     },
     "/api/v1/auth/registrations": {
       "post": {
-        "description": "自助注册。未开放时返回 403。\n\nArgs: payload, container, source_ip。",
+        "description": "自助注册新用户账号，未开放时拒绝请求。\n\nArgs: payload, container, source_ip。",
         "operationId": "register_api_v1_auth_registrations_post",
         "requestBody": {
           "content": {
@@ -2548,7 +2550,7 @@
         ]
       },
       "post": {
-        "description": "建角色，可同时授予一组权限码。\n\nArgs: payload, session, operation。",
+        "description": "创建角色并可同时授予权限码。\n\nArgs: payload, session, operation。",
         "operationId": "create_role_api_v1_auth_roles_post",
         "parameters": [
           {
@@ -2608,7 +2610,7 @@
     },
     "/api/v1/auth/roles/{role_id}": {
       "delete": {
-        "description": "内置角色不可删；角色下还有用户时先改派。\n\nArgs: role_id, session, operation。",
+        "description": "删除角色，内置角色或仍有关联用户的角色不可删。\n\nArgs: role_id, session, operation。",
         "operationId": "delete_role_api_v1_auth_roles__role_id__delete",
         "parameters": [
           {
@@ -2659,7 +2661,7 @@
         ]
       },
       "get": {
-        "description": "角色详情，允许 `user:view` 或 `role:manage`。\n\nArgs: role_id, session, _viewer。",
+        "description": "查询角色详情，允许 `user:view` 或 `role:manage`。\n\nArgs: role_id, session, _viewer。",
         "operationId": "read_role_api_v1_auth_roles__role_id__get",
         "parameters": [
           {
@@ -2717,7 +2719,7 @@
         ]
       },
       "patch": {
-        "description": "内置角色只允许改描述。\n\nArgs: role_id, payload, session, operation。",
+        "description": "更新角色信息，内置角色仅允许修改描述。\n\nArgs: role_id, payload, session, operation。",
         "operationId": "update_role_api_v1_auth_roles__role_id__patch",
         "parameters": [
           {
@@ -2787,7 +2789,7 @@
     },
     "/api/v1/auth/roles/{role_id}/permissions": {
       "put": {
-        "description": "提权入口，受「授予不超过自身」与「角色不高于自身」两条约束。\n\nArgs: role_id, payload, session, operation。",
+        "description": "覆盖式设置角色权限，受授予不超过自身与角色不高于自身约束。\n\nArgs: role_id, payload, session, operation。",
         "operationId": "set_role_permissions_api_v1_auth_roles__role_id__permissions_put",
         "parameters": [
           {
@@ -2857,7 +2859,7 @@
     },
     "/api/v1/auth/route-rules": {
       "get": {
-        "description": "默认按判定顺序排列。\n\nArgs: session, page, _viewer, q, is_enabled, sort。",
+        "description": "分页查询路由权限规则，默认按判定顺序排列。\n\nArgs: session, page, _viewer, q, is_enabled, sort。",
         "operationId": "list_rules_api_v1_auth_route_rules_get",
         "parameters": [
           {
@@ -2977,7 +2979,7 @@
         ]
       },
       "post": {
-        "description": "新增规则。引用未登记的权限码直接 400。\n\nArgs: payload, session, container, operation, _manager。",
+        "description": "新增路由权限规则，拒绝未登记的权限码。\n\nArgs: payload, session, container, operation, _manager。",
         "operationId": "create_rule_api_v1_auth_route_rules_post",
         "parameters": [
           {
@@ -3037,7 +3039,7 @@
     },
     "/api/v1/auth/route-rules/{rule_id}": {
       "delete": {
-        "description": "删除规则。\n\nArgs: rule_id, session, container, operation, _manager。",
+        "description": "删除路由权限规则。\n\nArgs: rule_id, session, container, operation, _manager。",
         "operationId": "delete_rule_api_v1_auth_route_rules__rule_id__delete",
         "parameters": [
           {
@@ -3088,7 +3090,7 @@
         ]
       },
       "get": {
-        "description": "规则详情。\n\nArgs: rule_id, session, _viewer。",
+        "description": "获取路由权限规则详情。\n\nArgs: rule_id, session, _viewer。",
         "operationId": "read_rule_api_v1_auth_route_rules__rule_id__get",
         "parameters": [
           {
@@ -3146,7 +3148,7 @@
         ]
       },
       "patch": {
-        "description": "修改规则。\n\nArgs: rule_id, payload, session, container, operation, _manager。",
+        "description": "更新路由权限规则。\n\nArgs: rule_id, payload, session, container, operation, _manager。",
         "operationId": "update_rule_api_v1_auth_route_rules__rule_id__patch",
         "parameters": [
           {
@@ -3216,7 +3218,7 @@
     },
     "/api/v1/auth/sessions": {
       "post": {
-        "description": "账号口令登录。\n\nArgs: payload, container。",
+        "description": "使用账号与口令登录并创建会话。\n\nArgs: payload, container。",
         "operationId": "create_session_api_v1_auth_sessions_post",
         "requestBody": {
           "content": {
@@ -3258,7 +3260,7 @@
     },
     "/api/v1/auth/sessions:from-api-key": {
       "post": {
-        "description": "API 密钥换短期 access token，不签发 refresh token。\n\nArgs: container, authorization。",
+        "description": "使用 API 密钥换取短期嵌入访问令牌。\n\nArgs: container, authorization。",
         "operationId": "create_session_from_api_key_api_v1_auth_sessions_from_api_key_post",
         "parameters": [
           {
@@ -3308,7 +3310,7 @@
     },
     "/api/v1/auth/sessions:refresh": {
       "post": {
-        "description": "用刷新令牌换一对新令牌，旧刷新令牌立即失效。\n\nArgs: payload, session, container。",
+        "description": "使用刷新令牌轮换新令牌对并使旧刷新令牌失效。\n\nArgs: payload, session, container。",
         "operationId": "refresh_session_api_v1_auth_sessions_refresh_post",
         "requestBody": {
           "content": {
@@ -3350,7 +3352,7 @@
     },
     "/api/v1/auth/sessions:revoke": {
       "post": {
-        "description": "吊销刷新令牌。重复调用无副作用。\n\nArgs: payload, container。",
+        "description": "吊销刷新令牌以完成登出。\n\nArgs: payload, container。",
         "operationId": "revoke_session_api_v1_auth_sessions_revoke_post",
         "requestBody": {
           "content": {
@@ -3385,7 +3387,7 @@
     },
     "/api/v1/auth/users": {
       "get": {
-        "description": "分页列出用户。\n\nArgs: session, page, _viewer, filters, sort。",
+        "description": "分页查询用户列表。\n\nArgs: session, page, filters, _viewer, sort。",
         "operationId": "list_users_api_v1_auth_users_get",
         "parameters": [
           {
@@ -3522,7 +3524,7 @@
         ]
       },
       "post": {
-        "description": "建号并授予初始角色，需要 `user:manage` 和 `user:grant`。\n\nArgs: payload, container, operation, _creator。",
+        "description": "创建用户账号并授予初始角色。\n\nArgs: payload, container, operation, _creator。",
         "operationId": "create_user_api_v1_auth_users_post",
         "parameters": [
           {
@@ -3582,7 +3584,7 @@
     },
     "/api/v1/auth/users/me": {
       "get": {
-        "description": "自服务端点，任意登录用户可访问，不要求权限码。\n\nArgs: identity。",
+        "description": "获取当前登录用户的资料与权限码。\n\nArgs: identity。",
         "operationId": "read_me_api_v1_auth_users_me_get",
         "parameters": [
           {
@@ -3630,7 +3632,7 @@
         ]
       },
       "patch": {
-        "description": "只能改自己，且改不了启停、角色与权限。\n\nArgs: payload, session, container, identity。",
+        "description": "更新当前登录用户的个人资料。\n\nArgs: payload, session, container, identity。",
         "operationId": "update_me_api_v1_auth_users_me_patch",
         "parameters": [
           {
@@ -3690,7 +3692,7 @@
     },
     "/api/v1/auth/users/me:change-password": {
       "post": {
-        "description": "必须验旧密码。\n\nArgs: payload, container, identity。",
+        "description": "校验旧密码后修改当前登录用户的密码。\n\nArgs: payload, container, identity。",
         "operationId": "change_my_password_api_v1_auth_users_me_change_password_post",
         "parameters": [
           {
@@ -3743,7 +3745,7 @@
     },
     "/api/v1/auth/users/{user_id}": {
       "delete": {
-        "description": "删已删的返回 404；不可删自己与最后一个全权账号。\n\nArgs: user_id, session, operation。",
+        "description": "删除指定用户账号。\n\nArgs: user_id, session, operation。",
         "operationId": "delete_user_api_v1_auth_users__user_id__delete",
         "parameters": [
           {
@@ -3794,7 +3796,7 @@
         ]
       },
       "get": {
-        "description": "不存在与无权看见都返回 404。\n\nArgs: user_id, session, _viewer。",
+        "description": "获取指定用户详情。\n\nArgs: user_id, session, _viewer。",
         "operationId": "read_user_api_v1_auth_users__user_id__get",
         "parameters": [
           {
@@ -3852,7 +3854,7 @@
         ]
       },
       "patch": {
-        "description": "改他人资料。\n\nArgs: user_id, payload, session, operation。",
+        "description": "更新指定用户的资料。\n\nArgs: user_id, payload, session, operation。",
         "operationId": "update_user_api_v1_auth_users__user_id__patch",
         "parameters": [
           {
@@ -3922,7 +3924,7 @@
     },
     "/api/v1/auth/users/{user_id}/permissions": {
       "put": {
-        "description": "给什么就是什么，不做增量合并。\n\nArgs: user_id, payload, session, operation。",
+        "description": "覆盖式设置指定用户的直接权限。\n\nArgs: user_id, payload, session, operation。",
         "operationId": "set_permissions_api_v1_auth_users__user_id__permissions_put",
         "parameters": [
           {
@@ -3992,7 +3994,7 @@
     },
     "/api/v1/auth/users/{user_id}:activate": {
       "post": {
-        "description": "启用账号。\n\nArgs: user_id, session, operation。",
+        "description": "启用指定用户账号。\n\nArgs: user_id, session, operation。",
         "operationId": "activate_user_api_v1_auth_users__user_id__activate_post",
         "parameters": [
           {
@@ -4052,7 +4054,7 @@
     },
     "/api/v1/auth/users/{user_id}:assign-role": {
       "post": {
-        "description": "提权入口，受四条授权不变式约束。\n\nArgs: user_id, payload, session, operation。",
+        "description": "为指定用户改派角色。\n\nArgs: user_id, payload, session, operation。",
         "operationId": "assign_role_api_v1_auth_users__user_id__assign_role_post",
         "parameters": [
           {
@@ -4122,7 +4124,7 @@
     },
     "/api/v1/auth/users/{user_id}:deactivate": {
       "post": {
-        "description": "停用账号。\n\nArgs: user_id, session, operation。",
+        "description": "停用指定用户账号。\n\nArgs: user_id, session, operation。",
         "operationId": "deactivate_user_api_v1_auth_users__user_id__deactivate_post",
         "parameters": [
           {
@@ -4182,7 +4184,7 @@
     },
     "/api/v1/auth/users/{user_id}:reset-password": {
       "post": {
-        "description": "重置他人密码。目标权限高于自己时拒绝。\n\nArgs: user_id, payload, container, operation, _manager。",
+        "description": "重置指定用户的密码。\n\nArgs: user_id, payload, container, operation, _manager。",
         "operationId": "reset_password_api_v1_auth_users__user_id__reset_password_post",
         "parameters": [
           {

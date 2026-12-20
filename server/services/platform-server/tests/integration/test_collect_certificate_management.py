@@ -17,11 +17,11 @@ from integration.test_collect_client_certificate_api import _public_der
 from platform_server.apps.collect.services import client_certificate
 
 pytestmark = pytest.mark.requires_postgres
-CREATE = f"{SOURCES}:create-client-certificate"
-REPLACE = f"{SOURCES}:replace-client-certificate"
-HEADERS = {"Idempotency-Key": "certificate-issue-case"}
-CONFIRMED = {"expected_sha256": "a" * 64, "confirmed": True}
-SECURE = {
+CREATE = f"{SOURCES}:create-client-certificate"  # 创建客户端证书路径
+REPLACE = f"{SOURCES}:replace-client-certificate"  # 轮换客户端证书路径
+HEADERS = {"Idempotency-Key": "certificate-issue-case"}  # 幂等请求头
+CONFIRMED = {"expected_sha256": "a" * 64, "confirmed": True}  # 确认轮换载荷
+SECURE = {  # 加密数据源选项
     "security_mode": "SignAndEncrypt",
     "security_policy": "Basic256Sha256",
     "server_certificate_sha256": "a" * 64,
@@ -38,6 +38,10 @@ async def test_signing_requires_a_manager_and_a_key(
     url: str,
     body: dict[str, object] | None,
 ) -> None:
+    """验证签发或轮换证书必须具备管理权限且提供幂等键。
+
+    Args: app_client, collect_fakes, sign, url, body。
+    """
     denied = await app_client.post(
         url,
         json=body,
@@ -63,6 +67,10 @@ async def test_replacement_requires_explicit_confirmation_and_fingerprint(
     collect_fakes: CollectFakes,
     body: dict[str, object],
 ) -> None:
+    """验证轮换证书必须携带显式确认标志与有效指纹。
+
+    Args: app_client, collect_fakes, body。
+    """
     response = await app_client.post(REPLACE, json=body, headers=HEADERS)
     assert response.status_code == 400
     assert not collect_fakes.bus.sent
@@ -77,6 +85,10 @@ async def test_sign_only_once_and_return_public_identity(
     url: str,
     body: dict[str, object] | None,
 ) -> None:
+    """验证同幂等键仅签发一次并返回公开证书指纹信息。
+
+    Args: app_client, collect_fakes, url, body。
+    """
     raw = _public_der("urn:test:collector")
     collect_fakes.bus.replies[ACTION_ISSUE_CLIENT_CERTIFICATE] = {
         "status": "ok",
@@ -115,6 +127,10 @@ async def test_signing_failures_do_not_report_success(
     reason: str,
     status: int,
 ) -> None:
+    """验证签发失败原因正确映射为对应错误状态码且数据为空。
+
+    Args: app_client, collect_fakes, reason, status。
+    """
     collect_fakes.bus.replies[ACTION_ISSUE_CLIENT_CERTIFICATE] = {
         "status": "error",
         "reason": reason,
@@ -127,6 +143,10 @@ async def test_signing_failures_do_not_report_success(
 async def test_unconfirmed_rotation_cannot_be_repeated(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证未确认结果的轮换请求不会以相同幂等键重发。
+
+    Args: app_client, collect_fakes。
+    """
     response = await app_client.post(REPLACE, json=CONFIRMED, headers=HEADERS)
     assert response.status_code == 503
     assert (
@@ -139,6 +159,10 @@ async def test_unconfirmed_rotation_cannot_be_repeated(
 async def test_rotation_requires_a_different_certificate_in_reply(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes, is_missing: bool
 ) -> None:
+    """验证轮换响应缺失或返回相同证书时提示重新读取。
+
+    Args: app_client, collect_fakes, is_missing。
+    """
     raw = _public_der("urn:test:collector")
     collect_fakes.bus.replies[ACTION_ISSUE_CLIENT_CERTIFICATE] = {
         "status": "ok",
@@ -160,6 +184,10 @@ async def test_expired_certificate_blocks_encrypted_connections(
     collect_fakes: CollectFakes,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证客户端证书过期时禁止创建加密数据源。
+
+    Args: app_client, collect_fakes, monkeypatch。
+    """
     monkeypatch.setattr(
         client_certificate, "utcnow", lambda: datetime(2100, 1, 1, tzinfo=UTC)
     )
@@ -179,6 +207,10 @@ async def test_expired_certificate_blocks_encrypted_connections(
 async def test_missing_certificate_blocks_encrypted_create_and_enable(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证缺少客户端证书时禁止创建或启用加密数据源。
+
+    Args: app_client, collect_fakes。
+    """
     collect_fakes.bus.replies[ACTION_READ_CLIENT_CERTIFICATE] = {
         "status": "ok",
         "data": {"certificate_der": None},
@@ -202,6 +234,10 @@ async def test_missing_certificate_blocks_encrypted_create_and_enable(
 async def test_switch_to_encryption_checks_identity_and_allows_disable(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证切换加密配置时校验客户端证书且允许直接停用。
+
+    Args: app_client, collect_fakes。
+    """
     source = await create_source(app_client)
     url = f"{SOURCES}/{source['id']}"
     assert not collect_fakes.bus.sent

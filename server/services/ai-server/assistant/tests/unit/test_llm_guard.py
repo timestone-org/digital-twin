@@ -1,10 +1,4 @@
-"""模型调用外壳的失败分档。
-
-**这个文件守的是本模块最要紧的一条判断**：哪一档失败该让断路器打开。
-超时、连不上、限流、5xx 是「下游此刻不行」，该打开；401 与 400 是「我们自己
-配错了或发错了」，绝不能打开——断路器一开，真正的原因就被盖成「暂时不可用」，
-而那会让人去查网络。
-"""
+"""验证模型调用外壳的失败分档、断路器隔离、流式输出与工具名改写契约。"""
 
 import httpx
 import pytest
@@ -32,17 +26,20 @@ from lib.testing.clock import FrozenClock
 from llmcore.guard import usage_of
 from llmcore.testing import ScriptedChat, StreamingChat, asks
 
-THRESHOLD = 2
-# 目录里那一路订阅账号的档位名就是它的 id
-CODEX_ID = "8f0c1e3a-0000-7000-8000-000000000001"
+THRESHOLD = 2  # 断路器触发阈值
+CODEX_ID = "8f0c1e3a-0000-7000-8000-000000000001"  # 订阅账号测试档位标识
 
 
-RESET_AFTER_S = 30.0
+RESET_AFTER_S = 30.0  # 断路器恢复窗口秒数
 
 
 def _guarded(
     model: BaseChatModel, clock: FrozenClock | None = None
 ) -> tuple[GuardedModel, CircuitBreaker]:
+    """构造挂载断路器的受保护模型实例。
+
+    Args: model, clock。
+    """
     breaker = CircuitBreaker(
         name="model",
         failure_threshold=THRESHOLD,
@@ -51,14 +48,16 @@ def _guarded(
     )
 
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """返回测试指定的模型实例。
+
+        Args: _choice。
+        """
         return model
 
     return (
         GuardedModel(
             source=source,
             breaker=breaker,
-            # ⚠ 「是不是订阅账号那一路」问的是注册表，不是一个写死的档位名：
-            # 目录里那几路的档位名是 uuid
             rewire=CodexRewire(is_codex=lambda one: one == CODEX_ID),
         ),
         breaker,
@@ -66,6 +65,10 @@ def _guarded(
 
 
 async def _respond(guarded: GuardedModel) -> AIMessage:
+    """发起一次默认参数的非流式模型调用。
+
+    Args: guarded。
+    """
     return await guarded.respond(
         choice=ModelChoice(),
         messages=[HumanMessage(content="你好")],
@@ -74,14 +77,20 @@ async def _respond(guarded: GuardedModel) -> AIMessage:
 
 
 def _request() -> httpx.Request:
+    """构造测试用 HTTP 请求对象。"""
     return httpx.Request("POST", "http://model.test/v1/chat/completions")
 
 
 def _response(status: int) -> httpx.Response:
+    """构造指定状态码的测试用 HTTP 响应对象。
+
+    Args: status。
+    """
     return httpx.Response(status_code=status, request=_request())
 
 
 async def test_a_normal_reply_comes_back_and_keeps_the_breaker_closed() -> None:
+    """验证正常响应返回内容且断路器保持闭合。"""
     guarded, breaker = _guarded(ScriptedChat(reply=AIMessage(content="好")))
     reply = await _respond(guarded)
     assert reply.content == "好"
@@ -89,12 +98,14 @@ async def test_a_normal_reply_comes_back_and_keeps_the_breaker_closed() -> None:
 
 
 async def test_a_timeout_is_reported_as_unavailable() -> None:
+    """验证超时异常被映射为模型不可用错误。"""
     guarded, _ = _guarded(ScriptedChat(error=APITimeoutError(_request())))
     with pytest.raises(ModelUnavailable):
         await _respond(guarded)
 
 
 async def test_repeated_timeouts_open_the_breaker() -> None:
+    """验证连续超时达到阈值后打开断路器。"""
     guarded, breaker = _guarded(ScriptedChat(error=APITimeoutError(_request())))
     for _ in range(THRESHOLD):
         with pytest.raises(ModelUnavailable):
@@ -103,6 +114,7 @@ async def test_repeated_timeouts_open_the_breaker() -> None:
 
 
 async def test_a_connection_failure_counts_toward_the_breaker() -> None:
+    """验证连接失败计入断路器并在达到阈值后打开。"""
     guarded, breaker = _guarded(
         ScriptedChat(error=APIConnectionError(request=_request()))
     )
@@ -113,6 +125,7 @@ async def test_a_connection_failure_counts_toward_the_breaker() -> None:
 
 
 async def test_rate_limiting_counts_toward_the_breaker() -> None:
+    """验证限流错误计入断路器并在达到阈值后打开。"""
     error = RateLimitError("慢一点", response=_response(429), body=None)
     guarded, breaker = _guarded(ScriptedChat(error=error))
     for _ in range(THRESHOLD):
@@ -122,16 +135,17 @@ async def test_rate_limiting_counts_toward_the_breaker() -> None:
 
 
 async def test_bad_credentials_never_open_the_breaker() -> None:
+    """验证鉴权失败被拒绝且不触发断路器打开。"""
     error = AuthenticationError("凭据不对", response=_response(401), body=None)
     guarded, breaker = _guarded(ScriptedChat(error=error))
     for _ in range(THRESHOLD + 2):
         with pytest.raises(ModelRejected):
             await _respond(guarded)
-    # 断路器一开，「密钥配错了」就被盖成「暂时不可用」，而那会让人去查网络
     assert breaker.state == "closed"
 
 
 async def test_a_malformed_request_never_opens_the_breaker() -> None:
+    """验证参数错误被拒绝且不触发断路器打开。"""
     error = BadRequestError("参数不对", response=_response(400), body=None)
     guarded, breaker = _guarded(ScriptedChat(error=error))
     for _ in range(THRESHOLD + 2):
@@ -143,6 +157,7 @@ async def test_a_malformed_request_never_opens_the_breaker() -> None:
 async def test_an_open_breaker_short_circuits_without_calling_the_model() -> (
     None
 ):
+    """验证断路器打开后直接短路且不再调用底层模型。"""
     model = ScriptedChat(error=APITimeoutError(_request()))
     guarded, _ = _guarded(model)
     for _ in range(THRESHOLD):
@@ -151,11 +166,11 @@ async def test_an_open_breaker_short_circuits_without_calling_the_model() -> (
     calls_before = model.calls
     with pytest.raises(ModelUnavailable):
         await _respond(guarded)
-    # 短路的意义就是不再打下游，多一次调用就等于这条闸没起作用
     assert model.calls == calls_before
 
 
 async def test_a_recovery_closes_the_breaker_again() -> None:
+    """验证恢复窗口过后请求成功会重新闭合断路器。"""
     clock = FrozenClock()
     model = ScriptedChat(error=APITimeoutError(_request()))
     guarded, breaker = _guarded(model, clock)
@@ -176,6 +191,7 @@ async def test_a_recovery_closes_the_breaker_again() -> None:
 async def test_a_forbidden_call_is_rejected_without_opening_the_breaker() -> (
     None
 ):
+    """验证权限拒绝错误被拒绝且不打开断路器。"""
     error = PermissionDeniedError("不允许", response=_response(403), body=None)
     guarded, breaker = _guarded(ScriptedChat(error=error))
     with pytest.raises(ModelRejected):
@@ -184,8 +200,7 @@ async def test_a_forbidden_call_is_rejected_without_opening_the_breaker() -> (
 
 
 async def test_a_reply_that_is_not_an_assistant_message_is_refused() -> None:
-    # 造一个空的往下走，会让编排层以为模型「什么都没说」，于是回合正常结束、
-    # 界面上是一条空气泡——那比响亮失败难查得多
+    """验证非助手消息类型的返回值被判定为不可用。"""
     guarded, _ = _guarded(
         ScriptedChat(reply=HumanMessage(content="我不是助手"))
     )
@@ -194,7 +209,7 @@ async def test_a_reply_that_is_not_an_assistant_message_is_refused() -> None:
 
 
 async def test_an_unclassified_failure_still_reads_as_unavailable() -> None:
-    # 归因表认不出的那一档也要有话说：空原因会在界面上显示成一条没有内容的错
+    """验证未分类异常被映射为带原因的不可用错误且不打开断路器。"""
     guarded, breaker = _guarded(ScriptedChat(error=OpenAIError("说不清")))
     with pytest.raises(ModelUnavailable) as error:
         await _respond(guarded)
@@ -205,6 +220,10 @@ async def test_an_unclassified_failure_still_reads_as_unavailable() -> None:
 async def _stream(
     guarded: GuardedModel, sink: list[tuple[str, str]]
 ) -> AIMessage:
+    """发起流式调用并收集增量输出片段。
+
+    Args: guarded, sink。
+    """
     return await guarded.respond(
         choice=ModelChoice(),
         messages=[HumanMessage(content="你好")],
@@ -214,17 +233,13 @@ async def _stream(
 
 
 async def test_streaming_hands_every_block_to_the_sink() -> None:
-    """模型说的每一小块都要当场交出去。
-
-    ⚠ 攒完再一次给的话，用户在模型作答的十几秒里看到的是一片空白。
-    """
+    """验证流式输出按顺序将思考与正文增量交给回调。"""
     guarded, _ = _guarded(
         StreamingChat(parts=[("好的", "先查点位"), ("，我来绑", "")])
     )
     seen: list[tuple[str, str]] = []
     reply = await _stream(guarded, seen)
 
-    # 思考排在正文前面：同一块里两路都有时，先想后说才是它们发生的顺序
     assert seen == [
         ("reasoning", "先查点位"),
         ("text", "好的"),
@@ -234,11 +249,7 @@ async def test_streaming_hands_every_block_to_the_sink() -> None:
 
 
 async def test_streaming_still_assembles_the_tool_calls() -> None:
-    """工具调用在流里是逐段来的，攒的必须是**块的加法**。
-
-    ⚠ 自己拼字符串只拼得出正文，工具调用会整批丢掉——表现是
-    「模型只会说话不会动手」。
-    """
+    """验证流式调用完整聚合分片工具调用。"""
     guarded, _ = _guarded(
         StreamingChat(
             parts=[("", "")],
@@ -258,10 +269,7 @@ async def test_streaming_still_assembles_the_tool_calls() -> None:
 
 
 async def test_turning_streaming_off_ignores_the_sink() -> None:
-    """部署把流式关掉时，`on_delta` 被忽略而不是报错。
-
-    ⚠ 调用方不必为了「这套部署关了流式」再写一条分支。
-    """
+    """验证关闭流式时忽略增量回调并正常返回完整响应。"""
     model = StreamingChat(parts=[("好的", "先查点位")])
     breaker = CircuitBreaker(
         name="model",
@@ -271,6 +279,10 @@ async def test_turning_streaming_off_ignores_the_sink() -> None:
     )
 
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """返回预设的流式模型替身。
+
+        Args: _choice。
+        """
         return model
 
     guarded = GuardedModel(source=source, breaker=breaker, is_streaming=False)
@@ -282,7 +294,7 @@ async def test_turning_streaming_off_ignores_the_sink() -> None:
 
 
 async def test_a_stream_that_fails_is_still_classified() -> None:
-    """流式路上的失败与非流式同档，断路器照样计数。"""
+    """验证流式调用失败按同类规则计入断路器。"""
     guarded, breaker = _guarded(
         StreamingChat(parts=[], error=APIConnectionError(request=_request()))
     )
@@ -295,10 +307,7 @@ async def test_a_stream_that_fails_is_still_classified() -> None:
 
 
 async def test_a_stream_that_says_nothing_is_not_an_empty_bubble() -> None:
-    """一块都没吐就是模型没答上来，不是「它说了句空话」。
-
-    ⚠ 造一条空消息交出去的话，回合会正常结束，界面上是一条空气泡。
-    """
+    """验证空流响应被判定为模型不可用错误。"""
     guarded, _ = _guarded(StreamingChat(parts=[]))
 
     with pytest.raises(ModelUnavailable):
@@ -306,11 +315,7 @@ async def test_a_stream_that_says_nothing_is_not_an_empty_bubble() -> None:
 
 
 def test_usage_reads_the_cache_hit_off_a_reply() -> None:
-    """缓存命中数要能从回包里读出来。
-
-    ⚠ 读不出来时它是 0，而 0 与「真的一次都没命中」长得一模一样——上下文工程
-    的全部效果都靠这一格来验，所以键名在这里钉死。
-    """
+    """验证用量解析能正确提取缓存命中令牌数。"""
     reply = AIMessage(
         content="好的",
         usage_metadata={
@@ -325,18 +330,12 @@ def test_usage_reads_the_cache_hit_off_a_reply() -> None:
 
 
 def test_a_reply_without_usage_is_not_a_failure() -> None:
-    # 端点不回用量是常有的事，那时该少一条日志，而不是掉一次作答
+    """验证缺少用量元数据的响应解析结果为 None。"""
     assert usage_of(AIMessage(content="好的")) is None
 
 
 async def test_the_subscription_route_swaps_the_dots_out_and_back() -> None:
-    """点号出去换成 `__`，回来换回去。
-
-    ⚠ 那个端点只认 `^[a-zA-Z0-9_-]+$`：不换是每一次带工具的对话都撞一条 400，
-    而那条 400 里既没有工具名也没提到点号。只换出去不换回来则是另一半——
-    编排层按名字派发时一个都对不上，现象是「模型说它调了工具，然后什么都
-    没发生」。
-    """
+    """验证订阅路线对工具名点号执行双向编码与还原。"""
     model = ScriptedChat(reply=asks("points__search", "c1"))
     guarded, _ = _guarded(model)
 
@@ -356,7 +355,7 @@ async def test_the_subscription_route_swaps_the_dots_out_and_back() -> None:
 
 
 async def test_the_pay_per_token_route_keeps_the_names_as_they_are() -> None:
-    # 那一路收点号，换了反而对不上
+    """验证按量计费路线保留工具名中的点号不做替换。"""
     model = ScriptedChat(reply=asks("points.search", "c1"))
     guarded, _ = _guarded(model)
 
@@ -376,7 +375,7 @@ _Breakers = dict[tuple[str, str], CircuitBreaker]
 
 
 def _two_kind_guard() -> tuple[GuardedModel, _Breakers]:
-    """同一路的两档各配一份断路器。"""
+    """构造为对话与视觉用途分别配置断路器的受保护模型。"""
     breakers = {
         ("default", kind): CircuitBreaker(
             name=f"model:default:{kind}",
@@ -387,13 +386,16 @@ def _two_kind_guard() -> tuple[GuardedModel, _Breakers]:
         for kind in ("chat", "vision")
     }
 
-    # 挂的是**端点**，所以失败要从模型调用里出来，不是从取模型那一步
     broken = ScriptedChat(
         reply=AIMessage(content=""),
         error=APIConnectionError(request=httpx.Request("POST", "http://x")),
     )
 
     async def source(_choice: ModelChoice) -> BaseChatModel:
+        """返回模拟故障的模型实例。
+
+        Args: _choice。
+        """
         return broken
 
     guarded = GuardedModel(
@@ -404,12 +406,10 @@ def _two_kind_guard() -> tuple[GuardedModel, _Breakers]:
     return guarded, breakers
 
 
+# fmt: off
 async def test_a_broken_vision_endpoint_does_not_short_circuit_the_chat_one(
-    # 看图那一档可以配成另一家端点（ASSISTANT_VISION_BASE_URL）。断路器只按
-    # 档位分的话，它连挂几次会把同一路的对话一起短路掉，
-    # 而用户看到的是「助手整个不能说话了」
 ) -> None:
-    """⚠ 断路器的键是 (档位, 用途) 两维，少一维就是跨档误伤。"""
+    """验证视觉用途断路器打开不影响同一路线的对话用途。"""
     guarded, breakers = _two_kind_guard()
 
     for _ in range(THRESHOLD):
@@ -422,3 +422,4 @@ async def test_a_broken_vision_endpoint_does_not_short_circuit_the_chat_one(
 
     assert breakers[("default", "vision")].state == "open"
     assert breakers[("default", "chat")].state == "closed"
+# fmt: on

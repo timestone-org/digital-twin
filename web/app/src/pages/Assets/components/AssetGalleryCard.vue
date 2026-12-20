@@ -165,7 +165,6 @@ const iconMetaTitle = computed(
     pointer-events: none;
   }
 
-  // ⚠ 角标盖在任意明暗素材上，用高不透明度的 --surface-overlay 保证深浅主题可读性
   &__badge {
     border-color: var(--border-default);
     background: var(--surface-overlay);

@@ -1,4 +1,4 @@
-"""数据源数据访问。"""
+"""提供数据源表的数据访问能力。"""
 
 import uuid
 
@@ -8,24 +8,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import CrudBase
 from platform_server.apps.collect.models import CollectPoint, CollectSource
 
-SORTABLE = {
+SORTABLE = {  # 允许排序的字段映射
     "code": CollectSource.code,
     "name": CollectSource.name,
     "created_at": CollectSource.created_at,
 }
+# 默认排序规则
 DEFAULT_ORDER = (CollectSource.code.asc(), CollectSource.id.asc())
 
 
 class SourceCrud(CrudBase[CollectSource]):
-    """`collect_sources` 的数据访问。"""
+    """封装数据源表的数据访问操作。"""
 
     def __init__(self) -> None:
+        """初始化数据源数据访问对象。"""
         super().__init__(CollectSource)
 
     async def get_for_update(
         self, session: AsyncSession, source_id: uuid.UUID
     ) -> CollectSource | None:
-        """读取最新来源配置并锁定该行。Args: session, source_id。"""
+        """读取并锁定指定数据源的最新配置。Args: session, source_id。"""
         return await session.get(
             CollectSource,
             source_id,
@@ -36,7 +38,7 @@ class SourceCrud(CrudBase[CollectSource]):
     async def get_by_code(
         self, session: AsyncSession, code: str
     ) -> CollectSource | None:
-        """按编码取一行。
+        """按编码查询单个数据源。
 
         Args: session, code。
         """
@@ -48,7 +50,7 @@ class SourceCrud(CrudBase[CollectSource]):
     async def list_all(
         self, session: AsyncSession, *, is_enabled: bool | None = None
     ) -> list[CollectSource]:
-        """按列表顺序读取数据源，可按启用状态过滤。
+        """按默认顺序查询数据源列表，支持按启用状态过滤。
 
         Args: session, is_enabled。
         """
@@ -61,7 +63,7 @@ class SourceCrud(CrudBase[CollectSource]):
     async def point_counts(
         self, session: AsyncSession, source_ids: frozenset[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
-        """批量取每个数据源下的点位数，避免列表页 N+1。
+        """批量统计各数据源关联的点位数量。
 
         Args: session, source_ids。
         """
@@ -81,7 +83,7 @@ class SourceCrud(CrudBase[CollectSource]):
     def build_query(
         *, keyword: str | None, protocol: str | None, is_enabled: bool | None
     ) -> Select[tuple[CollectSource]]:
-        """按过滤条件构造列表查询。
+        """按过滤条件构造数据源列表查询。
 
         Args: keyword, protocol, is_enabled。
         """

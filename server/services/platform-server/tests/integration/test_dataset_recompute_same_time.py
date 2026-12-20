@@ -22,9 +22,9 @@ from platform_server.apps.dataset.services.effective import effective_values
 from platform_server.apps.dataset.services.record_history import RowTarget
 
 pytestmark = pytest.mark.requires_postgres
-FIRST = "2026-01-01T16:00:00Z"
-TIED = "2026-01-01T16:10:00Z"
-LAST = "2026-01-01T16:20:00Z"
+FIRST = "2026-01-01T16:00:00Z"  # 序列首条记录时刻
+TIED = "2026-01-01T16:10:00Z"  # 同刻并列记录时刻
+LAST = "2026-01-01T16:20:00Z"  # 序列末条记录时刻
 
 
 async def _table(context: AppContext) -> str:
@@ -68,6 +68,7 @@ async def _seed(
 
 
 async def _record(context: AppContext, table_id: str, row_id: str, ts: str):
+    """按主键与时刻读取单条记录。Args: context, table_id, row_id, ts。"""
     item = await record_crud.get_one(
         context.session,
         table_id=UUID(table_id),
@@ -79,6 +80,7 @@ async def _record(context: AppContext, table_id: str, row_id: str, ts: str):
 
 
 async def _stored_results(context: AppContext, table_id: str):
+    """查询台账各行的已存计算结果映射。Args: context, table_id。"""
     response = await context.client.get(records_url(table_id))
     assert response.status_code == 200, response.text
     return {
@@ -94,6 +96,10 @@ def _row_calculations(values: Mapping[str, object]) -> dict[str, object]:
 async def test_same_time_reads_effective_inputs_and_batch_start_formula_cache(
     app_context: AppContext,
 ) -> None:
+    """验证同刻记录在单行与批量重算中使用一致的有效输入与缓存口径。
+
+    Args: app_context。
+    """
     table_id = await _table(app_context)
     first, lower_id, higher_id, following = await _seed(
         app_context, table_id, [(FIRST, 10), (TIED, 30), (TIED, 50), (LAST, 90)]
@@ -143,6 +149,10 @@ async def test_same_time_reads_effective_inputs_and_batch_start_formula_cache(
 async def test_recompute_cut_inside_a_timestamp_keeps_all_other_peers(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证重算行数截断落在同刻分组内时保留其余并列记录结果。
+
+    Args: app_context, monkeypatch。
+    """
     table_id = await _table(app_context)
     _, target, peer, later_peer, _ = await _seed(
         app_context,

@@ -39,12 +39,17 @@ const deletion = useRacedFetch()
 const isDeleting = ref(false)
 let confirmationAnchor: HTMLElement | null = null
 
+/** 按当前关键词重新查询模板列表。 */
 async function search(): Promise<void> {
   if (isDeleting.value) return
   appliedKeyword.value = keyword.value.trim()
   await list.reloadFromFirstPage()
 }
 
+/**
+ * 选中指定已启用的模板并通知父组件。
+ * @param template 待选中的模板记录
+ */
 function select(template: ModelingTemplate): void {
   if (isDeleting.value || list.loading.value || !template.is_enabled) return
   emit('select', {
@@ -53,12 +58,18 @@ function select(template: ModelingTemplate): void {
   })
 }
 
+/** 取消当前组件发起的删除确认弹窗。 */
 function cancelConfirmation(): void {
   if (confirmationAnchor && confirmation.anchor.value === confirmationAnchor)
     confirmation.resolve(false)
   confirmationAnchor = null
 }
 
+/**
+ * 确认并删除指定的已保存模板。
+ * @param template 待删除的模板记录
+ * @param event 触发删除确认的点击事件
+ */
 async function remove(
   template: ModelingTemplate,
   event: MouseEvent,

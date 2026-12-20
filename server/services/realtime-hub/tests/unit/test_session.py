@@ -1,8 +1,4 @@
-"""WS 会话语义的单元用例。
-
-⚠ 这一层能存在，正是因为 `SessionService` 不认识 WebSocket：动作字典进、
-信封字典出，传输由调用方注入。真实连接那条路径另有契约用例守。
-"""
+"""验证 WebSocket 会话握手、订阅授权、换票与断连清理契约。"""
 
 import asyncio
 import json
@@ -42,22 +38,25 @@ from lib.auth import JwtCodec
 from lib.errors import DependencyUnavailable
 from lib.utils.timeutils import utcnow
 
-SECRET = "unit-test-secret-0123456789abcdef"
-USER = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+SECRET = "unit-test-secret-0123456789abcdef"  # 测试签名密钥
+USER = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 测试用户标识
 
 
 class FakeJournal:
-    """只记在内存里的订阅账——单元层不碰库。"""
+    """将订阅记录保存在内存中的假账本。"""
 
     def __init__(self) -> None:
+        """初始化内存订阅记录。"""
         self.recorded: list[tuple[str, str]] = []
         self.users: list[str] = []
 
     async def record(self, *, connection_id, user_id, topic) -> None:
+        """记录一条订阅关系。Args: connection_id, user_id, topic。"""
         self.recorded.append((str(connection_id), topic))
         self.users.append(str(user_id))
 
     async def forget(self, *, connection_id, topic) -> None:
+        """移除指定连接的单条订阅记录。Args: connection_id, topic。"""
         self.recorded = [
             item
             for item in self.recorded
@@ -65,20 +64,23 @@ class FakeJournal:
         ]
 
     async def forget_all(self, connection_id) -> None:
+        """移除指定连接的全部订阅记录。Args: connection_id。"""
         self.recorded = [
             item for item in self.recorded if item[0] != str(connection_id)
         ]
 
 
 class FakeRegistry:
-    """只认一个主题、只认一个码的假主题表。"""
+    """仅认可单一主题与权限码的假主题注册表。"""
 
     def __init__(self, *, topic: str = "opcua:1", code: str = "opcua:view"):
+        """初始化允许的主题与权限码。Args: topic, code。"""
         self.topic = topic
         self.code = code
         self.denied_calls = 0
 
     async def authorize(self, *, topic: str, codes: frozenset[str]) -> str:
+        """校验给定权限码是否允许订阅指定主题。Args: topic, codes。"""
         if topic != self.topic:
             raise SubscriptionDenied("未登记")
         if self.code not in codes:
@@ -88,6 +90,7 @@ class FakeRegistry:
     async def denied_topics(
         self, *, topics: frozenset[str], codes: frozenset[str]
     ) -> frozenset[str]:
+        """返回给定主题集合中无权订阅的主题。Args: topics, codes。"""
         self.denied_calls += 1
         if self.code in codes:
             return frozenset(topic for topic in topics if topic != self.topic)
@@ -95,15 +98,18 @@ class FakeRegistry:
 
 
 class FakeGrants:
-    """按票据回主题的假授权表。`resolve` 认不出就是「没有授权」。"""
+    """按票据映射主题的假公开授权表。"""
 
     def __init__(self, granted: dict[str, str] | None = None) -> None:
+        """初始化票据到主题的授权映射。Args: granted。"""
         self.granted = granted or {}
 
     async def resolve(self, ticket: str) -> str | None:
+        """查询票据对应的授权主题。Args: ticket。"""
         return self.granted.get(ticket)
 
     async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
+        """返回仍有效的票据指纹及其主题。Args: ticket_hashes。"""
         return {
             ticket_fingerprint(ticket): topic
             for ticket, topic in self.granted.items()
@@ -112,23 +118,24 @@ class FakeGrants:
 
 
 def _codec() -> JwtCodec:
+    """构造测试用令牌编解码器。"""
     return JwtCodec(
         signing_key=SECRET, verification_keys=(SECRET,), issuer="auth-server"
     )
 
 
-# 「auth-server 说某个用户持有哪些码」。⚠ 由 `_token` 在签票时写入：真实链路
-# 里码不在令牌载荷里，假件跟着从票里读的话，这条授权路径就只有测试自己验证自己
-_GRANTED: dict[str, frozenset[str]] = {}
+_GRANTED: dict[str, frozenset[str]] = {}  # 模拟认证服务授予用户的权限码映射
 
 
 class FakeUserCodes:
-    """按用户回权限码的假件。`error` 一设就模拟 auth-server 不可达。"""
+    """按用户返回预设权限码或抛出异常的假数据源。"""
 
     def __init__(self) -> None:
+        """初始化可注入的异常状态。"""
         self.error: Exception | None = None
 
     async def codes_of(self, user_id: object) -> frozenset[str]:
+        """返回指定用户的权限码集合或抛出预设异常。Args: user_id。"""
         if self.error is not None:
             raise self.error
         return _GRANTED.get(str(user_id), frozenset())
@@ -140,6 +147,7 @@ def _service(
     grants: FakeGrants | None = None,
     quota: AnonymousQuota | None = None,
 ) -> tuple[SessionService, ConnectionRegistry]:
+    """构造测试用会话服务与连接注册表。Args: registry, codes, grants, quota。"""
     connections = ConnectionRegistry()
     service = SessionService(
         SessionDeps(
@@ -163,6 +171,7 @@ def _token(
     ttl_s: int = 900,
     subject: str = USER,
 ) -> str:
+    """签发测试访问令牌并登记模拟授权。Args: codes, ttl_s, subject。"""
     raw, _claims = _codec().issue(
         subject=subject, token_type="access", ttl_s=ttl_s
     )
@@ -173,12 +182,15 @@ def _token(
 async def _open(
     service: SessionService,
 ) -> tuple[Connection, list[dict[str, object]]]:
+    """完成认证并打开测试会话连接。Args: service。"""
     sent: list[dict[str, object]] = []
 
     async def send(message: dict[str, object]) -> None:
+        """记录下行 JSON 消息。Args: message。"""
         sent.append(message)
 
     async def send_frame(frame: str) -> None:
+        """解析并记录下行文本帧。Args: frame。"""
         sent.append(json.loads(frame))
 
     handshake = await service.authenticate(_token())
@@ -187,6 +199,7 @@ async def _open(
 
 
 async def test_handshake_yields_the_subject_and_its_codes() -> None:
+    """验证握手认证返回主体标识与对应权限码。"""
     service, _connections = _service()
     handshake = await service.authenticate(_token(codes=("opcua:view", "a:b")))
     assert str(handshake.user_id) == USER
@@ -194,7 +207,7 @@ async def test_handshake_yields_the_subject_and_its_codes() -> None:
 
 
 async def test_open_announces_when_the_client_must_reauth() -> None:
-    # ⚠ 明确告知，客户端不必自己解 token 猜
+    """验证打开连接会推送含换票截止时间的连接事件。"""
     service, _connections = _service()
     _connection, sent = await _open(service)
     assert sent[0]["type"] == TYPE_SYSTEM
@@ -203,6 +216,7 @@ async def test_open_announces_when_the_client_must_reauth() -> None:
 
 
 async def test_subscribe_binds_the_connection_and_acks() -> None:
+    """验证合法订阅会绑定连接并返回确认消息。"""
     service, connections = _service()
     connection, sent = await _open(service)
     await service.dispatch(
@@ -213,7 +227,7 @@ async def test_subscribe_binds_the_connection_and_acks() -> None:
 
 
 async def test_a_denied_subscribe_only_returns_an_error_frame() -> None:
-    # ⚠ 不关连接：一次订阅失败不该断掉用户正在看的其它主题
+    """验证订阅被拒时仅返回错误消息且不绑定连接。"""
     service, connections = _service()
     connection, sent = await _open(service)
     await service.dispatch(
@@ -224,16 +238,17 @@ async def test_a_denied_subscribe_only_returns_an_error_frame() -> None:
 
 
 class BrokenRegistry(FakeRegistry):
-    """判权那一步撞上库抖动的假主题表。"""
+    """鉴权时模拟数据库故障的假主题注册表。"""
 
     async def authorize(self, **_kwargs: object) -> str:
+        """抛出数据库操作异常。Args: _kwargs。"""
         raise OperationalError("SELECT 1", {}, ConnectionError("pg gone"))
 
 
 async def test_a_db_blip_on_subscribe_is_an_error_frame_not_a_disconnect() -> (
     None
 ):
-    # ⚠ 一次订阅撞上库抖动不该把这条连接上的其它主题一起断掉（CONTEXT §6）
+    """验证订阅阶段依赖故障仅返回错误消息。"""
     service, connections = _service(registry=BrokenRegistry())
     connection, sent = await _open(service)
 
@@ -250,11 +265,12 @@ async def test_a_db_blip_on_subscribe_is_an_error_frame_not_a_disconnect() -> (
 
 
 async def test_a_failed_journal_write_leaves_no_live_subscription() -> None:
-    # ⚠ 回了 error 帧却照样收数据，客户端与服务端对「订没订上」各说各话
+    """验证订阅记录失败时不会保留有效订阅。"""
     service, connections = _service()
     connection, sent = await _open(service)
 
     async def broken_record(**_kwargs: object) -> None:
+        """模拟订阅记账失败。Args: _kwargs。"""
         raise OperationalError("INSERT", {}, ConnectionError("pg gone"))
 
     service._journal.record = broken_record  # type: ignore[method-assign]  # 测试注入
@@ -270,6 +286,7 @@ async def test_a_failed_journal_write_leaves_no_live_subscription() -> None:
 
 
 async def test_an_unknown_action_is_a_client_error_not_a_disconnect() -> None:
+    """验证未知动作返回错误消息而不断开连接。"""
     service, _connections = _service()
     connection, sent = await _open(service)
     await service.dispatch(connection, {"action": "explode"})
@@ -277,6 +294,7 @@ async def test_an_unknown_action_is_a_client_error_not_a_disconnect() -> None:
 
 
 async def test_subscribe_without_a_topic_is_rejected() -> None:
+    """验证缺少主题的订阅请求被拒绝。"""
     service, _connections = _service()
     connection, sent = await _open(service)
     await service.dispatch(connection, {"action": "subscribe"})
@@ -284,6 +302,7 @@ async def test_subscribe_without_a_topic_is_rejected() -> None:
 
 
 async def test_unsubscribe_is_idempotent() -> None:
+    """验证退订未订阅主题保持幂等并返回确认。"""
     service, connections = _service()
     connection, sent = await _open(service)
     await service.dispatch(
@@ -294,6 +313,7 @@ async def test_unsubscribe_is_idempotent() -> None:
 
 
 async def test_reauth_replaces_the_codes_and_the_deadline() -> None:
+    """验证换票成功后更新连接权限码与有效期。"""
     service, _connections = _service()
     connection, sent = await _open(service)
     before = connection.expires_at
@@ -308,7 +328,7 @@ async def test_reauth_replaces_the_codes_and_the_deadline() -> None:
 
 
 async def test_reauth_drops_subscriptions_that_no_longer_qualify() -> None:
-    # ⚠ 降权的用户不该靠着一条老连接继续收数据
+    """验证换票降权后移除不再具备权限的订阅并通知客户端。"""
     service, connections = _service()
     connection, sent = await _open(service)
     await service.dispatch(
@@ -324,8 +344,7 @@ async def test_reauth_drops_subscriptions_that_no_longer_qualify() -> None:
 
 
 async def test_a_peer_leaving_mid_action_stays_a_clean_disconnect() -> None:
-    # ⚠ 对端在动作中途断开时，再回一帧 error 会撞上 starlette 的「已关闭」
-    # RuntimeError，收发循环认不出它，干净的断开就成了一条未处理异常
+    """验证动作执行中途对端断开时保留断开异常语义。"""
     service, _connections = _service()
     connection, _sent = await _open(service)
     await service.dispatch(
@@ -334,6 +353,7 @@ async def test_a_peer_leaving_mid_action_stays_a_clean_disconnect() -> None:
     is_gone: list[bool] = []
 
     async def send(_message: dict[str, object]) -> None:
+        """首次抛出断开异常、后续抛出已关闭异常。Args: _message。"""
         if is_gone:
             raise RuntimeError(
                 'Cannot call "send" once a close message has been sent.'
@@ -351,6 +371,7 @@ async def test_a_peer_leaving_mid_action_stays_a_clean_disconnect() -> None:
 
 
 async def test_reauth_rechecks_all_topics_in_one_registry_call() -> None:
+    """验证换票复核只发起一次批量主题鉴权查询。"""
     registry = FakeRegistry()
     service, _connections = _service(registry=registry)
     connection, _sent = await _open(service)
@@ -364,7 +385,7 @@ async def test_reauth_rechecks_all_topics_in_one_registry_call() -> None:
 
 
 async def test_reauth_with_another_users_token_is_rejected() -> None:
-    # ⚠ 换主体等于把订阅关系挂在了别人身上
+    """验证使用其他用户令牌换票被拒绝。"""
     service, _connections = _service()
     connection, sent = await _open(service)
     other, _claims = _codec().issue(
@@ -375,6 +396,7 @@ async def test_reauth_with_another_users_token_is_rejected() -> None:
 
 
 async def test_reauth_without_a_token_is_rejected() -> None:
+    """验证缺少令牌的换票请求被拒绝。"""
     service, _connections = _service()
     connection, sent = await _open(service)
     await service.dispatch(connection, {"action": "reauth"})
@@ -382,9 +404,7 @@ async def test_reauth_without_a_token_is_rejected() -> None:
 
 
 async def test_permissions_come_from_auth_not_from_the_token() -> None:
-    # ⚠ 码只认 auth-server 的回查，令牌载荷里塞什么都不作数：签发方压根不往
-    # 载荷里放权限，读它等于每条连接都拿着空码集合——而空码的表现是每一次订阅
-    # 都被拒 42005、HTTP 面却完全正常
+    """验证握手权限码仅取自认证服务而不信任令牌载荷。"""
     service, _connections = _service()
     raw, _claims = _codec().issue(
         subject=USER,
@@ -400,6 +420,7 @@ async def test_permissions_come_from_auth_not_from_the_token() -> None:
 
 
 async def test_embed_access_uses_auth_codes_and_300_second_expiry() -> None:
+    """验证嵌入会话令牌沿用认证权限码并保留短有效期。"""
     service, _connections = _service()
     issued_at = utcnow().replace(microsecond=0)
     raw, _claims = _codec().issue(
@@ -427,7 +448,7 @@ async def test_embed_access_uses_auth_codes_and_300_second_expiry() -> None:
 
 
 async def test_a_user_auth_grants_nothing_to_gets_an_empty_set() -> None:
-    # ⚠ 空集意味着什么都订不了——安全的方向
+    """验证无授权用户握手后得到空权限集合。"""
     service, _connections = _service()
     stranger = "3fa85f64-5717-4562-b3fc-2c963f66af00"
     _GRANTED.pop(stranger, None)
@@ -438,8 +459,7 @@ async def test_a_user_auth_grants_nothing_to_gets_an_empty_set() -> None:
 
 
 async def test_auth_being_unreachable_fails_the_handshake_closed() -> None:
-    # ⚠ 绝不能退化成空码放行：空码在授权那一步长得跟「你没权限」一模一样，
-    # 客户端会据此不再重连，于是 auth 恢复了通道也不会自己回来
+    """验证认证服务不可达时握手抛出不可用异常。"""
     codes = FakeUserCodes()
     codes.error = UserCodesUnavailable("auth 不可达")
     service, _connections = _service(codes=codes)
@@ -449,7 +469,7 @@ async def test_auth_being_unreachable_fails_the_handshake_closed() -> None:
 
 
 async def test_a_deactivated_account_fails_the_handshake_as_rejected() -> None:
-    # ⚠ 停用不是「auth 不可达」：归成后者，客户端会按 1013 无休止地重连
+    """验证停用账号握手抛出认证拒绝异常。"""
     codes = FakeUserCodes()
     codes.error = AccountUnusable("账号已停用")
     service, _connections = _service(codes=codes)
@@ -459,7 +479,7 @@ async def test_a_deactivated_account_fails_the_handshake_as_rejected() -> None:
 
 
 async def test_reauth_for_a_deactivated_account_drops_all_topics() -> None:
-    # ⚠ 换票被拒还留着老码的话，停用的人能在这条连接上一直收到令牌到期为止
+    """验证换票检测到账号停用时清空权限码并解绑全部主题。"""
     codes = FakeUserCodes()
     service, connections = _service(codes=codes)
     connection, sent = await _open(service)
@@ -478,7 +498,7 @@ async def test_reauth_for_a_deactivated_account_drops_all_topics() -> None:
 
 
 async def test_reauth_does_not_extend_expiry_when_revoke_fails() -> None:
-    """退订越权主题失败时，不得提前延长连接有效期或通知期限更新。"""
+    """验证退订越权主题失败时不延长连接有效期。"""
     registry = FakeRegistry()
     service, connections = _service(registry=registry)
     connection, sent = await _open(service)
@@ -489,6 +509,7 @@ async def test_reauth_does_not_extend_expiry_when_revoke_fails() -> None:
     connection.credential_changed.clear()
 
     async def broken_denied(**_kwargs: object) -> frozenset[str]:
+        """模拟批量主题校验失败。Args: _kwargs。"""
         raise OperationalError("SELECT", {}, ConnectionError("pg gone"))
 
     registry.denied_topics = broken_denied  # type: ignore[method-assign]  # 测试注入
@@ -511,10 +532,13 @@ async def test_reauth_does_not_extend_expiry_when_revoke_fails() -> None:
 
 
 async def test_reauth_foreign_deactivated_token_keeps_current_session() -> None:
-    """传入其他已停用用户的合法令牌时，必须直接拒绝且不清空当前连接订阅。"""
+    """验证传入他人停用令牌时仅拒绝请求且保留当前会话订阅。"""
 
     class SelectiveUserCodes(FakeUserCodes):
+        """对非当前测试用户模拟账号停用的假权限源。"""
+
         async def codes_of(self, user_id: uuid.UUID) -> frozenset[str]:
+            """非当前用户抛出停用异常，其余委托父类。Args: user_id。"""
             if str(user_id) != USER:
                 raise AccountUnusable("他人账号已停用")
             return await super().codes_of(user_id)
@@ -541,7 +565,7 @@ async def test_reauth_foreign_deactivated_token_keeps_current_session() -> None:
 
 
 async def test_short_ttl_access_token_scales_reauth_lead_below_ttl() -> None:
-    """短 TTL 令牌（<= 60s）的换票提前量必须小于有效期，避免建连即触发风暴。"""
+    """验证短有效期令牌的换票提前量小于有效期。"""
     service, _connections = _service()
     issued_at = utcnow().replace(microsecond=0)
     raw, _claims = _codec().issue(
@@ -552,7 +576,8 @@ async def test_short_ttl_access_token_scales_reauth_lead_below_ttl() -> None:
     handshake = await service.authenticate(raw)
 
     async def discard(_message: dict[str, object]) -> None:
-        return None
+        """丢弃待发送的 JSON 消息。Args: _message。"""
+        return None  # noqa: RET501
 
     connection = await service.open(
         handshake, send=discard, send_frame=_discard_frame
@@ -564,14 +589,17 @@ async def test_short_ttl_access_token_scales_reauth_lead_below_ttl() -> None:
 
 
 def test_expiry_and_reauth_windows() -> None:
+    """验证连接到期与换票窗口判定逻辑。"""
     _service_unused, _connections = _service()
     now = utcnow()
 
     async def send(_message: dict[str, object]) -> None:
-        return None
+        """丢弃待发送的 JSON 消息。Args: _message。"""
+        return None  # noqa: RET501
 
     async def send_frame(_frame: str) -> None:
-        return None
+        """丢弃待发送的文本帧。Args: _frame。"""
+        return None  # noqa: RET501
 
     connection = Connection(
         id=uuid.uuid4(),
@@ -587,6 +615,7 @@ def test_expiry_and_reauth_windows() -> None:
 
 
 async def test_a_forged_token_is_rejected() -> None:
+    """验证伪造签名的令牌无法通过认证。"""
     service, _connections = _service()
     forged = JwtCodec(
         signing_key="another-secret-0123456789abcdefgh",
@@ -599,6 +628,7 @@ async def test_a_forged_token_is_rejected() -> None:
 
 
 def _handshake() -> Handshake:
+    """构造测试用握手结果对象。"""
     return Handshake(
         user_id=uuid.UUID(USER),
         codes=frozenset(),
@@ -607,15 +637,16 @@ def _handshake() -> Handshake:
 
 
 async def _discard_frame(_frame: str) -> None:
-    return None
+    """丢弃待发送的文本帧。Args: _frame。"""
+    return None  # noqa: RET501
 
 
 async def test_a_failed_connected_frame_leaves_nothing_registered() -> None:
-    # ⚠ 对端在 accept 后立刻断开时，发 connected 那一帧就抛。此时收发循环的
-    # finally 还没进去，登记只能由 open 自己收回，否则永远占着匿名名额
+    """验证连接建立帧发送失败时不残留已注册连接。"""
     service, connections = _service()
 
     async def send(_message: dict[str, object]) -> None:
+        """模拟发送连接确认帧失败。Args: _message。"""
         raise ConnectionError("peer gone")
 
     with pytest.raises(ConnectionError):
@@ -624,15 +655,17 @@ async def test_a_failed_connected_frame_leaves_nothing_registered() -> None:
 
 
 async def test_a_cancelled_connected_frame_is_still_rolled_back() -> None:
-    # ⚠ 取消域在每个挂起点重新送达：表锁被占着时，没有屏蔽的摘除断在抢锁上
+    """验证连接建立帧被取消时仍能回滚注册记录。"""
     service, connections = _service()
     is_sending = asyncio.Event()
 
     async def send(_message: dict[str, object]) -> None:
+        """标记进入发送并保持挂起。Args: _message。"""
         is_sending.set()
         await asyncio.Event().wait()
 
     async def open_until_cancelled() -> None:
+        """尝试打开连接并在超时后取消。"""
         with anyio.move_on_after(0.02):
             await service.open(
                 _handshake(), send=send, send_frame=_discard_frame

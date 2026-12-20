@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 运行态场景控制坞里的轻量模型特效快捷面板：切换材质主题、外壳透视与特效图层，
- * 支持安全区避让、内部滚动、点击外部/Esc 收起及一键恢复自动控制。
- */
+/** @fileoverview 运行态模型特效快捷控制面板，提供材质主题、外壳透视与特效图层切换。 */
 import { DtButton, DtIcon, DtSwitch } from '@dt/ui'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
@@ -16,6 +13,10 @@ defineProps<{
 const open = ref(false)
 const rootEl = ref<HTMLElement | null>(null)
 
+/**
+ * 点击面板外部时收起特效控制面板。
+ * @param event 指针按下事件
+ */
 function onDocumentPointerDown(event: PointerEvent): void {
   if (!open.value) return
   const host = rootEl.value
@@ -23,6 +24,10 @@ function onDocumentPointerDown(event: PointerEvent): void {
   if (!host.contains(event.target)) open.value = false
 }
 
+/**
+ * 按下 Esc 键时收起特效控制面板。
+ * @param event 键盘按下事件
+ */
 function onDocumentKeydown(event: KeyboardEvent): void {
   if (open.value && event.key === 'Escape') open.value = false
 }

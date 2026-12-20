@@ -1,15 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 点位绑定页签：往哪台实例、哪些点位下发。
- *
- * ⚠ 版面上只有**一张绑定表**：区域推荐点位与各组合的时间点位是同一件事
- * （一个目标 → 一个点位），差别只在数据类型。拆成两块的话，同一件事在页面上
- * 有两种排布，眼睛得来回换一次坐标系。
- * ⚠ **「没绑齐就不发布」必须在这里说出来**：后端确实会跳过，但页面上开关是
- * 开的、点位是空的，没有任何地方讲过它其实没在发。
- * ⚠ 节点选择器只列类型对得上、且可写的那些：让用户点了保存才被拒，等于让他
- * 猜哪个点位能用。
- */
+/** @fileoverview 模型点位绑定与发布配置面板，用于选择 OPC UA 实例、管理点位绑定并触发下发。 */
 import { computed } from 'vue'
 import type {
   AcModelPredictionMode,
@@ -42,9 +32,8 @@ import { formatSince } from '@/utils/datetime'
 import PublishResultList from './PublishResultList.vue'
 import type { PublicationController } from '../scripts/usePublication'
 
-/** 区域推荐那一行的行键。⚠ 与任何 set_key 都不会撞：组合键里没有空格。 */
-const REGION_ROW = ' region '
-const LOSS_ROW = ' shutdown loss '
+const REGION_ROW = ' region ' // 区域推荐行标识
+const LOSS_ROW = ' shutdown loss ' // 全停至失标行标识
 
 const props = defineProps<{
   publication: PublicationController
@@ -61,7 +50,7 @@ const instanceOptions = computed<DtSelectOption[]>(() =>
   })),
 )
 
-/** 一行绑定：绑什么、只能绑什么类型、现在绑到了哪个点位。 */
+/** 单条点位绑定行配置。 */
 interface BindingRow {
   key: string
   target: string
@@ -136,6 +125,12 @@ const selectedLabels = computed(
       ...state.value.nodeLabels.value,
     ]),
 )
+/**
+ * 分页查询当前实例下的可选点位。
+ * @param q 搜索关键词
+ * @param page 页码
+ * @param signal 请求取消信号
+ */
 function readNodes(q: string, page: number, signal: AbortSignal) {
   return listNodes(
     state.value.draft.value.instanceId,
@@ -143,6 +138,11 @@ function readNodes(q: string, page: number, signal: AbortSignal) {
     signal,
   )
 }
+/**
+ * 缓存已选点位的展示标签。
+ * @param node 选中的点位
+ * @param label 点位展示标签
+ */
 function rememberNode(node: OpcuaNode, label: string): void {
   state.value.nodeLabels.value = new Map(state.value.nodeLabels.value).set(
     node.id,
@@ -163,7 +163,6 @@ const lastSince = computed(() => {
   const at = state.value.saved.value?.last_published_at
   return at ? formatSince(at) : '尚未下发'
 })
-/** 选中实例此刻在不在跑——不在跑时写值会整条失败。 */
 const isInstanceStopped = computed(() => {
   const chosen = state.value.instances.value.find(
     (instance) => instance.id === state.value.draft.value.instanceId,
@@ -171,6 +170,11 @@ const isInstanceStopped = computed(() => {
   return chosen !== undefined && !chosen.is_running
 })
 
+/**
+ * 更新指定绑定行的点位选择。
+ * @param key 绑定行标识
+ * @param nodeId 选中的点位 ID
+ */
 function pick(key: string, nodeId: string): void {
   if (key === REGION_ROW)
     state.value.selectModelNode('recommendationNodeId', nodeId)
@@ -179,12 +183,14 @@ function pick(key: string, nodeId: string): void {
   else state.value.selectSetNode(key, nodeId)
 }
 
+/** 保存当前点位绑定配置。 */
 async function save(): Promise<void> {
   if (await state.value.save()) emit('saved')
 }
 
 const confirm = useConfirm()
 
+/** 确认并解除当前点位绑定。 */
 async function unbind(): Promise<void> {
   if (state.value.isSaving.value || state.value.isPublishing.value) return
   const agreed = await confirm.ask({
@@ -197,6 +203,7 @@ async function unbind(): Promise<void> {
   if (await state.value.unbind()) emit('unbound')
 }
 
+/** 立即执行一次预测结果下发。 */
 async function publishNow(): Promise<void> {
   if (await state.value.publishNow()) emit('published')
 }
@@ -204,8 +211,6 @@ async function publishNow(): Promise<void> {
 
 <template>
   <div class="flex w-full min-w-0 max-w-6xl flex-col gap-4">
-    <!-- ⚠ 没训练成功过的模型照样能存绑定并自动下发，写进点位的却是「无预测」
-         占位值与 -1；必须说在前面 -->
     <DtNotice
       v-if="hasStartup(mode) && !state.hasArtifact.value"
       intent="warning"
@@ -229,7 +234,6 @@ async function publishNow(): Promise<void> {
       {{ state.error.value }}
     </DtNotice>
 
-    <!-- 下发目标：实例、开关与心跳收在一条里，它们回答的是同一个问题 -->
     <section
       class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border-subtle bg-surface-raised p-4"
     >
@@ -270,8 +274,6 @@ async function publishNow(): Promise<void> {
       {{ state.saved.value.last_error }}
     </DtNotice>
 
-    <!-- 绑定表。⚠ 三列用 grid 而不是每行各自 flex：只有共享列宽，
-         目标、类型与选择器在行与行之间才对得齐 -->
     <section
       v-if="state.draft.value.instanceId"
       class="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-raised p-4"

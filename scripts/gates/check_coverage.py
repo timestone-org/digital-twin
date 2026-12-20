@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""覆盖率棘轮闸：testing-standard-python.md §4.2 与 TS 侧同款口径。
-
-整体覆盖率**不允许下降**，哪怕仍在阈值之上——这条防的是「大量新代码
-稀释旧的高覆盖」。基线在比对时按 CEILING 封顶：覆盖一度冲到 99% 不会
-把之后每个 PR 的门槛也锁死在 99%。阈值本身写在各自的 pyproject /
-vitest.config 里，这里只管「不许比封顶后的基线低」。
-
-用法：
-    check_coverage.py <名字> <coverage.xml|lcov.info> [--update]
-"""
+"""校验当前覆盖率不低于封顶基线，并支持刷新基线记录。"""
 
 from __future__ import annotations
 
@@ -20,25 +11,35 @@ from xml.etree import ElementTree
 
 from _report import Violation, main, read
 
+# 覆盖率基线记录文件路径
 BASELINE = Path(__file__).resolve().parent / "coverage-baseline.json"
-# 名字 + 报告文件，两个必填参数
-REQUIRED_ARGS = 3
-# 浮点抖动与用例顺序会带来极小的波动，低于这个幅度不算下降
-TOLERANCE = 0.1
-# 棘轮封顶：防稀释守的是水位线，不是历史最高点
-CEILING = {"lines": 90.0, "branches": 80.0}
+REQUIRED_ARGS = 3  # 最少命令行参数个数
+TOLERANCE = 0.1  # 覆盖率比对容许误差
+CEILING = {"lines": 90.0, "branches": 80.0}  # 棘轮基线封顶值
 
+# LCOV 行总数记录匹配模式
 LCOV_LINES_FOUND = re.compile(r"^LF:(?P<count>\d+)$", re.MULTILINE)
+# LCOV 行命中记录匹配模式
 LCOV_LINES_HIT = re.compile(r"^LH:(?P<count>\d+)$", re.MULTILINE)
+# LCOV 分支总数记录匹配模式
 LCOV_BRANCHES_FOUND = re.compile(r"^BRF:(?P<count>\d+)$", re.MULTILINE)
+# LCOV 分支命中记录匹配模式
 LCOV_BRANCHES_HIT = re.compile(r"^BRH:(?P<count>\d+)$", re.MULTILINE)
 
 
 def _percent(hit: int, found: int) -> float:
+    """计算命中率百分比，总数为零时返回满分。
+
+    Args: hit, found。
+    """
     return round(hit * 100 / found, 2) if found else 100.0
 
 
 def _from_cobertura(path: Path) -> dict[str, float]:
+    """从 Cobertura XML 报告提取行与分支覆盖率。
+
+    Args: path。
+    """
     root = ElementTree.parse(path).getroot()
     return {
         "lines": round(float(root.get("line-rate", "0")) * 100, 2),
@@ -47,10 +48,18 @@ def _from_cobertura(path: Path) -> dict[str, float]:
 
 
 def _sum(pattern: re.Pattern[str], text: str) -> int:
+    """汇总文本中所有匹配记录的计数值。
+
+    Args: pattern, text。
+    """
     return sum(int(match.group("count")) for match in pattern.finditer(text))
 
 
 def _from_lcov(path: Path) -> dict[str, float]:
+    """从 LCOV 报告提取行与分支覆盖率。
+
+    Args: path。
+    """
     text = read(path)
     return {
         "lines": _percent(
@@ -63,12 +72,17 @@ def _from_lcov(path: Path) -> dict[str, float]:
 
 
 def _measure(path: Path) -> dict[str, float]:
+    """按报告格式读取行与分支覆盖率。
+
+    Args: path。
+    """
     if path.suffix == ".xml":
         return _from_cobertura(path)
     return _from_lcov(path)
 
 
 def _baseline() -> dict[str, dict[str, float]]:
+    """加载已记录的各套件覆盖率基线。"""
     if not BASELINE.is_file():
         return {}
     loaded: dict[str, dict[str, float]] = json.loads(read(BASELINE))
@@ -76,6 +90,10 @@ def _baseline() -> dict[str, dict[str, float]]:
 
 
 def _write(name: str, current: dict[str, float]) -> None:
+    """写入或更新指定套件的覆盖率基线记录。
+
+    Args: name, current。
+    """
     data = _baseline()
     data[name] = current
     BASELINE.write_text(
@@ -86,7 +104,7 @@ def _write(name: str, current: dict[str, float]) -> None:
 
 
 def run() -> int:
-    """比对当前覆盖率与基线；`--update` 时把基线抬到当前水位。"""
+    """执行覆盖率棘轮校验或更新基线记录。"""
     if len(sys.argv) < REQUIRED_ARGS:
         sys.stderr.write(
             "用法：check_coverage.py <名字> <报告文件> [--update]\n"
@@ -105,6 +123,10 @@ def run() -> int:
 
 
 def _compare(name: str, current: dict[str, float]) -> list[Violation]:
+    """比较当前覆盖率与封顶后的基线并输出违规项。
+
+    Args: name, current。
+    """
     recorded = _baseline().get(name)
     sys.stdout.write(
         f"{name}：行 {current['lines']}%、分支 {current['branches']}%"

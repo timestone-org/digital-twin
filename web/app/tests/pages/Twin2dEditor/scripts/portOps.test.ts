@@ -1,12 +1,5 @@
 /**
- * @fileoverview 契约：端口点的世界坐标与朝向跟着节点的位姿走、四档旋转吸到最近的
- * 一档、一次拖动只有主选中吸附而整批加同一个差值，且原地没挪时原样返回入参那个引用。
- *
- * ⚠ 端口坐标另算一份在对称符号上肉眼看不出差别，在二极管上就是极性反了——图画得
- * 挺好，接线是错的，所以这里逐档钉死朝向。
- * ⚠ 转过 90 / 270 的节点在画布上占的是换过来的宽高：按原尺寸吸会吸到一条画面上
- * 根本没有的边上，而它看起来像「吸附差了几个像素」。
- * ⚠ 原地没挪时换了引用不会报错，只会在撤销栈上留下一格什么都没变的空步。
+ * @fileoverview 验证节点端口点坐标与朝向换算、四档旋转吸附、旋转手势及多选拖动落位契约。
  */
 import { portWorldPos } from '@dt/twin2d'
 import type {
@@ -29,9 +22,9 @@ import {
 import { TWIN_2D_DEFAULT_SNAP } from '@/pages/Twin2dEditor/scripts/snapping'
 import type { Twin2dSnapOptions } from '@/pages/Twin2dEditor/scripts/snapping'
 
-/** 一枚二极管的设计尺寸：非对称符号，两个引脚分居左右 */
-const SIZE = { w: 40, h: 20 }
+const SIZE = { w: 40, h: 20 } // 非对称测试节点设计尺寸
 
+// 默认测试节点基线数据
 const BASE_NODE: Twin2dNode = {
   id: 'n1',
   styleId: 's1',
@@ -56,6 +49,12 @@ const BASE_NODE: Twin2dNode = {
   ports: [],
 }
 
+/**
+ * 构造测试端口定义。
+ * @param id 端口 ID
+ * @param at 端口锚点位置
+ * @param side 端口默认朝向
+ */
 function makePort(
   id: string,
   at: Twin2dPortAt,
@@ -72,12 +71,16 @@ function makePort(
   }
 }
 
-/** 阳极贴左边、阴极贴右边 */
+// 左右分布的测试样式端口列表
 const STYLE_PORTS: readonly Twin2dPort[] = [
   makePort('a', { kind: 'xy', x: 0, y: 0.5 }, 'left'),
   makePort('k', { kind: 'xy', x: 1, y: 0.5 }, 'right'),
 ]
 
+/**
+ * 构造测试节点样式。
+ * @param over 需要覆盖的样式字段
+ */
 function makeStyle(over: Partial<Twin2dNodeStyle> = {}): Twin2dNodeStyle {
   return {
     id: 's1',
@@ -95,24 +98,37 @@ function makeStyle(over: Partial<Twin2dNodeStyle> = {}): Twin2dNodeStyle {
   }
 }
 
+/**
+ * 构造测试节点。
+ * @param over 需要覆盖的节点字段
+ */
 function makeNode(over: Partial<Twin2dNode> = {}): Twin2dNode {
   return { ...BASE_NODE, ...over }
 }
 
+/**
+ * 将样式列表构建为按 ID 索引的只读映射。
+ * @param styles 节点样式列表
+ */
 function styleMap(
   ...styles: readonly Twin2dNodeStyle[]
 ): ReadonlyMap<string, Twin2dNodeStyle> {
   return new Map(styles.map((style) => [style.id, style]))
 }
 
+/**
+ * 基于默认吸附选项构造覆盖配置。
+ * @param over 需要覆盖的吸附字段
+ */
 function snapWith(over: Partial<Twin2dSnapOptions> = {}): Twin2dSnapOptions {
   return { ...TWIN_2D_DEFAULT_SNAP, ...over }
 }
 
-/** 关掉吸附的那一档：位移原样落地 */
-const FREE = snapWith({ enabled: false })
+const FREE = snapWith({ enabled: false }) // 关闭吸附的测试配置
 
+/** 验证节点端口点坐标、键值与朝向计算。 */
 describe('端口点', () => {
+  /** 验证端口点坐标与 portWorldPos 计算结果一致。 */
   it('两个引脚各出一个点，坐标与 portWorldPos 同源', () => {
     const node = makeNode()
     const style = makeStyle()
@@ -128,6 +144,7 @@ describe('端口点', () => {
     expect(dots[1]?.at).toEqual({ x: 140, y: 60 })
   })
 
+  /** 验证不同节点的同名端口具有唯一键值。 */
   it('键带上节点 id，两个节点的同名引脚不重号', () => {
     const style = makeStyle()
 
@@ -138,10 +155,12 @@ describe('端口点', () => {
     expect(keys.size).toBe(4)
   })
 
+  /** 验证端口显示名称原样透传。 */
   it('引脚名原样带出来，供点上的 title 用', () => {
     expect(nodePortDots(makeNode(), makeStyle())[0]?.name).toBe('A')
   })
 
+  /** 验证节点级同 ID 端口覆盖样式级端口。 */
   it('节点上的同 id 端口覆盖样式里的那一个', () => {
     const node = makeNode({
       ports: [makePort('a', { kind: 'xy', x: 0.5, y: 0 }, 'top')],
@@ -156,6 +175,7 @@ describe('端口点', () => {
     expect(dots).toHaveLength(2)
   })
 
+  /** 验证节点追加的端口也会输出端口点。 */
   it('节点追加的端口也出点', () => {
     const node = makeNode({
       ports: [makePort('g', { kind: 'xy', x: 0.5, y: 1 }, 'bottom')],
@@ -168,6 +188,7 @@ describe('端口点', () => {
     ])
   })
 
+  /** 验证空 ID 端口会被忽略。 */
   it('没有身份的端口整条丢掉', () => {
     const style = makeStyle({
       ports: [...STYLE_PORTS, makePort('', { kind: 'xy', x: 0.5, y: 0.5 })],
@@ -176,7 +197,7 @@ describe('端口点', () => {
     expect(nodePortDots(makeNode(), style)).toHaveLength(2)
   })
 
-  // ⚠ 朝向不跟着转的表现是正交首段朝着符号内部走，而图上看着只是「线绕了一下」
+  /** 验证旋转 90 度后端口位置与朝向同步旋转。 */
   it('转过 90° 的节点，贴左边的引脚朝上、坐标也跟着转', () => {
     const dots = nodePortDots(makeNode({ rotate: 90 }), makeStyle())
 
@@ -184,6 +205,7 @@ describe('端口点', () => {
     expect(dots[1]).toMatchObject({ side: 'bottom', at: { x: 120, y: 80 } })
   })
 
+  /** 验证水平镜像后左右端口位置与朝向互换。 */
   it('镜像过的节点，左右两个引脚对调', () => {
     const dots = nodePortDots(makeNode({ flipX: true }), makeStyle())
 
@@ -191,6 +213,7 @@ describe('端口点', () => {
     expect(dots[1]).toMatchObject({ side: 'left', at: { x: 100, y: 60 } })
   })
 
+  /** 验证周长参数端口沿用同一世界坐标换算契约。 */
   it('周长参数那一档也走同一条换算', () => {
     const style = makeStyle({
       ports: [makePort('t', { kind: 'perim', t: 0.25 }, 'top')],
@@ -203,7 +226,13 @@ describe('端口点', () => {
   })
 })
 
+/** 验证角度向四档直角旋转值吸附。 */
 describe('四档旋转', () => {
+  /**
+   * 验证任意角度吸附到最近直角档位。
+   * @param deg 输入角度
+   * @param turn 预期档位
+   */
   it.each<[number, Twin2dNodeRotation]>([
     [0, 0],
     [44, 0],
@@ -220,49 +249,58 @@ describe('四档旋转', () => {
     expect(snapRotation(deg)).toBe(turn)
   })
 
+  /** 验证负角度与超一整圈角度会先归一化。 */
   it('负角与超过一整圈的角都先绕回来', () => {
     expect(snapRotation(-90)).toBe(270)
     expect(snapRotation(-450)).toBe(270)
     expect(snapRotation(810)).toBe(90)
   })
 
+  /** 验证非有限角度值回退到 0 度档。 */
   it('非有限值回 0 档，绝不产出 NaN', () => {
     expect(snapRotation(Number.NaN)).toBe(0)
     expect(snapRotation(Number.POSITIVE_INFINITY)).toBe(0)
   })
 })
 
+/** 验证指针旋转手势到目标档位的换算。 */
 describe('旋转手势', () => {
   const CENTER = { x: 0, y: 0 }
 
+  /** 验证顺时针旋转 90 度进入下一档。 */
   it('顺时针扫过一个直角就进下一档', () => {
     expect(rotationOf(0, CENTER, { x: 10, y: 0 }, { x: 0, y: 10 })).toBe(90)
   })
 
+  /** 验证逆时针从 0 度退至 270 度档。 */
   it('逆时针扫回去，从 0 档退到 270', () => {
     expect(rotationOf(0, CENTER, { x: 10, y: 0 }, { x: 0, y: -10 })).toBe(270)
   })
 
+  /** 验证旋转一整圈回到起始档位。 */
   it('扫过一整圈回到起手那一档', () => {
     expect(rotationOf(180, CENTER, { x: 10, y: 0 }, { x: 10, y: 0 })).toBe(180)
   })
 
+  /** 验证从 270 度顺时针旋转 90 度回绕至 0 度档。 */
   it('从 270 再顺时针一个直角绕回 0', () => {
     expect(rotationOf(270, CENTER, { x: 10, y: 0 }, { x: 0, y: 10 })).toBe(0)
   })
 
-  // ⚠ 手柄跟着节点转，所以吃的是「扫过多少」而不是「指向哪」：起手不动就该是原档
+  /** 验证起始位置无偏移时保持原旋转档位。 */
   it('起手那一下不动，档位不变', () => {
     expect(rotationOf(90, CENTER, { x: 0, y: -30 }, { x: 0, y: -30 })).toBe(90)
   })
 })
 
+/** 验证更新节点旋转档位操作。 */
 describe('换档', () => {
   const nodes: readonly Twin2dNode[] = [
     makeNode({ id: 'n1' }),
     makeNode({ id: 'n2' }),
   ]
 
+  /** 验证修改旋转档位时仅替换目标节点引用。 */
   it('换了档出一份新表，其余节点原样带着', () => {
     const next = withNodeRotation(nodes, 'n1', 180)
 
@@ -270,16 +308,20 @@ describe('换档', () => {
     expect(next[1]).toBe(nodes[1])
   })
 
+  /** 验证档位未变化时返回原数组引用。 */
   it('档位没变就原样返回入参那个引用', () => {
     expect(withNodeRotation(nodes, 'n1', 0)).toBe(nodes)
   })
 
+  /** 验证目标节点不存在时返回原数组引用。 */
   it('节点不在表里也原样返回', () => {
     expect(withNodeRotation(nodes, 'missing', 90)).toBe(nodes)
   })
 })
 
+/** 验证节点拖动吸附与落位规则。 */
 describe('拖动落位', () => {
+  /** 验证关闭吸附时按原始位移移动且不产生参考线。 */
   it('关掉吸附时位移原样落地', () => {
     const nodes = [makeNode()]
 
@@ -294,6 +336,7 @@ describe('拖动落位', () => {
     expect(move.guides).toEqual([])
   })
 
+  /** 验证仅开启网格吸附时对齐最近网格线。 */
   it('开着吸附时落到最近的一格网格线上', () => {
     const move = snapDragNodes(
       [makeNode()],
@@ -305,6 +348,7 @@ describe('拖动落位', () => {
     expect(move.nodes[0]).toMatchObject({ x: 100, y: 40 })
   })
 
+  /** 验证同级节点边线吸附优先于网格并返回参考线。 */
   it('同级节点的边线压过网格，并交出这一帧的参考线', () => {
     const nodes = [makeNode(), makeNode({ id: 'n2', x: 300, y: 47 })]
 
@@ -319,7 +363,7 @@ describe('拖动落位', () => {
     expect(move.guides).toEqual([{ axis: 'y', at: 47 }])
   })
 
-  // ⚠ 逐个各吸各的会让一批节点在拖动中散开
+  /** 验证多选拖动时所有节点统一应用主选中节点的吸附位移。 */
   it('多选时其余节点原样加主选中那个差值', () => {
     const nodes = [makeNode(), makeNode({ id: 'n2', x: 220, y: 130 })]
 
@@ -334,7 +378,7 @@ describe('拖动落位', () => {
     expect(move.nodes[1]).toMatchObject({ x: 220, y: 120 })
   })
 
-  // ⚠ 正在拖的那批留在可吸线里的表现是「怎么拖都不动」
+  /** 验证拖动中的节点集合不与自身边线吸附。 */
   it('正在拖的节点不吸自己那条线', () => {
     const nodes = [makeNode(), makeNode({ id: 'n2' })]
 
@@ -349,6 +393,7 @@ describe('拖动落位', () => {
     expect(move.nodes[1]).toMatchObject({ x: 103 })
   })
 
+  /** 验证未参与拖动的节点保持原对象引用。 */
   it('没被拖的节点原样带着，连引用都不换', () => {
     const nodes = [makeNode(), makeNode({ id: 'n2', x: 220, y: 130 })]
 
@@ -362,7 +407,7 @@ describe('拖动落位', () => {
     expect(move.nodes[1]).toBe(nodes[1])
   })
 
-  // ⚠ 按原尺寸吸会吸到一条画面上根本没有的边上
+  /** 验证旋转 90 度的节点按交换后的宽高计算吸附边线。 */
   it('转过 90° 的节点按换过来的宽高吸边', () => {
     const nodes = [
       makeNode({ rotate: 90 }),
@@ -379,6 +424,7 @@ describe('拖动落位', () => {
     expect(move.nodes[0]).toMatchObject({ x: 105 })
   })
 
+  /** 验证零位移时返回原数组引用。 */
   it('一步都没挪时原样返回入参那个引用', () => {
     const nodes = [makeNode()]
 
@@ -392,6 +438,7 @@ describe('拖动落位', () => {
     expect(move.nodes).toBe(nodes)
   })
 
+  /** 验证非有限位移按无移动处理。 */
   it('位移不是有限数时按没挪算', () => {
     const nodes = [makeNode()]
 
@@ -405,6 +452,7 @@ describe('拖动落位', () => {
     expect(move.nodes).toBe(nodes)
   })
 
+  /** 验证主选中节点样式缺失时不移动任何节点。 */
   it('主选中的样式悬空时整批不动', () => {
     const nodes = [makeNode({ styleId: 'gone' })]
 
@@ -419,6 +467,7 @@ describe('拖动落位', () => {
     expect(move.guides).toEqual([])
   })
 
+  /** 验证主选中节点不在列表中时不移动任何节点。 */
   it('主选中不在表里时整批不动', () => {
     const nodes = [makeNode()]
 
@@ -432,6 +481,7 @@ describe('拖动落位', () => {
     expect(move.nodes).toBe(nodes)
   })
 
+  /** 验证样式缺失的同级节点不参与吸附参考线计算。 */
   it('样式悬空的同级节点不进可吸线', () => {
     const nodes = [makeNode(), makeNode({ id: 'n2', styleId: 'gone', x: 105 })]
 

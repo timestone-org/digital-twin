@@ -693,7 +693,7 @@
         "type": "object"
       },
       "CertificateOut": {
-        "description": "证书的可展示部分。⚠ 私钥不在这里，也不在库里——它只在挂载卷上。",
+        "description": "表示可对外展示的实例证书信息。",
         "properties": {
           "expires_at": {
             "anyOf": [
@@ -740,7 +740,7 @@
       },
       "CredentialCreateIn": {
         "additionalProperties": false,
-        "description": "建实例凭据。不填口令则由服务端生成一个高强度随机口令。",
+        "description": "定义创建实例凭据的请求参数；未提供口令时自动生成。",
         "properties": {
           "password": {
             "anyOf": [
@@ -770,7 +770,7 @@
         "type": "object"
       },
       "CredentialCreatedOut": {
-        "description": "刚建成的凭据。`password` 是**唯一一次**能拿到明文的地方。\n\n⚠ 丢了只能重建，不能找回：库里存的是散列。",
+        "description": "表示新建实例凭据的结果，仅此时返回一次明文口令。",
         "properties": {
           "credential": {
             "$ref": "#/components/schemas/CredentialOut"
@@ -788,7 +788,7 @@
         "type": "object"
       },
       "CredentialOut": {
-        "description": "实例凭据。⚠ 明文口令永远不在这里——它只在创建时返回一次。",
+        "description": "表示实例凭据摘要，不包含明文口令。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -820,7 +820,7 @@
         "type": "object"
       },
       "FieldErrorOut": {
-        "description": "字段级校验错误的对外形状。",
+        "description": "表示字段级校验错误的对外响应结构。",
         "properties": {
           "code": {
             "title": "Code",
@@ -857,7 +857,7 @@
         "type": "object"
       },
       "InstanceActionOut": {
-        "description": "起停结果。以实况为准，不回显期望值。",
+        "description": "表示实例启停操作的结果响应。",
         "properties": {
           "desired_state": {
             "title": "Desired State",
@@ -888,7 +888,7 @@
       },
       "InstanceCreateIn": {
         "additionalProperties": false,
-        "description": "建实例。\n\n`port` 可以点名，也可以留空由服务从池里挑。⚠ 点名的端口必须在部署期\n声明的池内——池外的端口没有容器映射，上位机连不上，而实例状态会显示\n「运行中」。所以池外一律拒绝，不静默改成别的端口。",
+        "description": "表示创建实例的请求参数。",
         "properties": {
           "description": {
             "anyOf": [
@@ -973,7 +973,7 @@
         "type": "object"
       },
       "InstanceOut": {
-        "description": "实例详情。",
+        "description": "表示实例详情响应。",
         "properties": {
           "certificate": {
             "$ref": "#/components/schemas/CertificateOut"
@@ -1091,7 +1091,7 @@
       },
       "InstanceUpdateIn": {
         "additionalProperties": false,
-        "description": "改实例配置。缺省的字段表示本次不涉及。\n\n⚠ 除 `description` 与 `is_autostart` 外，其余每一项都要重启才生效。\n响应里的 `pending_fields` 会逐项列出，接口不会假装已经生效。",
+        "description": "表示更新实例配置的请求参数。",
         "properties": {
           "description": {
             "anyOf": [
@@ -1198,7 +1198,7 @@
       },
       "NodeCreateIn": {
         "additionalProperties": false,
-        "description": "建节点。\n\n⚠ `identifier` 由人指定且**永不自动改写**（不变式 3）：上位系统的组态\n硬编码着 NodeId，服务端替它换一个，现场所有组态一起废。冲突只报错。",
+        "description": "表示创建节点的请求参数。",
         "properties": {
           "access_level": {
             "default": 1,
@@ -1333,7 +1333,7 @@
         "type": "object"
       },
       "NodeMutationOut": {
-        "description": "节点增删改的结果，并回答本次哪些改动尚未生效。",
+        "description": "表示节点变更结果及待生效字段。",
         "properties": {
           "node": {
             "$ref": "#/components/schemas/NodeOut"
@@ -1353,7 +1353,7 @@
         "type": "object"
       },
       "NodeOut": {
-        "description": "节点定义。",
+        "description": "表示节点定义响应。",
         "properties": {
           "access_level": {
             "title": "Access Level",
@@ -1478,7 +1478,7 @@
         "type": "object"
       },
       "NodePageOut": {
-        "description": "同一数据库快照中的节点页与地址空间版本。",
+        "description": "表示节点分页列表与当前版本号。",
         "properties": {
           "items": {
             "items": {
@@ -1516,7 +1516,7 @@
       },
       "NodeUpdateIn": {
         "additionalProperties": false,
-        "description": "改节点定义。\n\n⚠ 这里没有 `identifier`——它不可改（不变式 3）。要换标识只能删了重建，\n而那是一个现场必须同步改组态的动作，不该伪装成一次改名。\n⚠ `browse_name` 与 `data_type` 属于待重启档：保存成功但要重启才生效。\n⚠ `access_level` 是热生效档：实例在跑就当场改运行中地址空间的可写位；\n热改失败时转待重启，并计入出参的 `pending_fields`。",
+        "description": "表示更新节点定义的请求参数。",
         "properties": {
           "access_level": {
             "anyOf": [
@@ -1598,7 +1598,7 @@
         "type": "object"
       },
       "NodeValueOut": {
-        "description": "节点的当前值。\n\n⚠ `is_live` 为假表示实例没在跑，此时读到的是**初值**而不是运行时的值。\n`data_type` 与 `value` 使用同一份配置，已保存的类型在重启后随当前值生效。",
+        "description": "表示节点的当前值与在线状态。",
         "properties": {
           "data_type": {
             "anyOf": [
@@ -1643,7 +1643,7 @@
       },
       "NodeWriteIn": {
         "additionalProperties": false,
-        "description": "向节点写值。\n\n⚠ 只改运行时内存，**不写库**。重启后回到初值，这是明确语义。",
+        "description": "表示写入节点值的请求参数。",
         "properties": {
           "value": {
             "title": "Value"
@@ -1656,7 +1656,7 @@
         "type": "object"
       },
       "NodeWriteOut": {
-        "description": "写值结果。`value` 是按数据类型收敛之后的实际值。",
+        "description": "表示节点写值操作的结果响应。",
         "properties": {
           "identifier": {
             "title": "Identifier",
@@ -1715,7 +1715,7 @@
         "type": "object"
       },
       "PortPoolOut": {
-        "description": "端口池的占用情况。池满时创建实例被拒绝，不会挑池外端口顶上。",
+        "description": "表示可用端口池的占用概况。",
         "properties": {
           "available": {
             "title": "Available",
@@ -1757,7 +1757,7 @@
         "type": "object"
       },
       "PublishParamOut": {
-        "description": "单项推送参数对外形态（与前端 RuntimeParamItemWire 对齐）。",
+        "description": "表示单项值推送参数的对外信息。",
         "properties": {
           "danger": {
             "title": "Danger",
@@ -1899,7 +1899,7 @@
       },
       "PublishPatch": {
         "additionalProperties": false,
-        "description": "值推送参数修改请求体。",
+        "description": "表示值推送参数的修改请求。",
         "properties": {
           "values": {
             "additionalProperties": {
@@ -1918,7 +1918,7 @@
         "type": "object"
       },
       "SessionOut": {
-        "description": "一条在线的上位机会话。",
+        "description": "表示一条在线的上位机会话信息。",
         "properties": {
           "connected_at": {
             "format": "date-time",
@@ -1955,7 +1955,7 @@
       },
       "TrustedCertificateCreateIn": {
         "additionalProperties": false,
-        "description": "登记客户端证书。\n\n⚠ 只收 PEM 公钥。带私钥的输入一律拒绝——库里出现私钥意味着它会随\n数据库备份跑到任何存备份的地方（不变式 7）。",
+        "description": "定义登记受信任客户端证书的请求参数，仅接受公钥。",
         "properties": {
           "certificate_pem": {
             "title": "Certificate Pem",
@@ -1969,7 +1969,7 @@
         "type": "object"
       },
       "TrustedCertificateOut": {
-        "description": "一张被信任的客户端证书。公钥不是秘密，故可入库。",
+        "description": "表示已登记的受信任客户端证书信息。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -2067,6 +2067,7 @@
   "paths": {
     "/api/v1/opcua/health": {
       "get": {
+        "description": "响应服务存活探针请求。",
         "operationId": "health_api_v1_opcua_health_get",
         "responses": {
           "200": {
@@ -2086,7 +2087,7 @@
     },
     "/api/v1/opcua/instances": {
       "get": {
-        "description": "分页列出实例。\n\nArgs: container, page, _viewer, q。",
+        "description": "分页查询实例列表。\n\nArgs: container, page, _viewer, q。",
         "operationId": "list_instances_api_v1_opcua_instances_get",
         "parameters": [
           {
@@ -2158,7 +2159,7 @@
         ]
       },
       "post": {
-        "description": "建实例并从池里分配端口。支持 `Idempotency-Key`。\n\nArgs: payload, container, key, manager。",
+        "description": "创建实例并分配端口。\n\nArgs: payload, container, key, manager。",
         "operationId": "create_instance_api_v1_opcua_instances_post",
         "parameters": [
           {
@@ -2218,7 +2219,7 @@
     },
     "/api/v1/opcua/instances/port-pool": {
       "get": {
-        "description": "端口池的容量与占用。池满时创建实例会被拒绝。\n\nArgs: container, _viewer。",
+        "description": "查询端口池容量与占用情况。\n\nArgs: container, _viewer。",
         "operationId": "get_port_pool_api_v1_opcua_instances_port_pool_get",
         "responses": {
           "200": {
@@ -2240,7 +2241,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}": {
       "delete": {
-        "description": "删实例。在跑就先停。实例不存在返回 404。\n\nArgs: instance_id, container, _manager。",
+        "description": "删除指定实例。\n\nArgs: instance_id, container, _manager。",
         "operationId": "delete_instance_api_v1_opcua_instances__instance_id__delete",
         "parameters": [
           {
@@ -2275,7 +2276,7 @@
         ]
       },
       "get": {
-        "description": "取实例详情。`is_running` 来自本地端口实况，不是期望状态。\n\nArgs: instance_id, container, _viewer。",
+        "description": "查询单个实例详情。\n\nArgs: instance_id, container, _viewer。",
         "operationId": "get_instance_api_v1_opcua_instances__instance_id__get",
         "parameters": [
           {
@@ -2317,7 +2318,7 @@
         ]
       },
       "put": {
-        "description": "改实例配置。出参的 `pending_fields` 列出尚未生效的项。\n\nArgs: instance_id, payload, container, _manager。",
+        "description": "更新实例配置。\n\nArgs: instance_id, payload, container, _manager。",
         "operationId": "update_instance_api_v1_opcua_instances__instance_id__put",
         "parameters": [
           {
@@ -2371,7 +2372,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/credentials": {
       "get": {
-        "description": "列出上位机账号。散列不出现在出参里。\n\nArgs: instance_id, container, _manager。",
+        "description": "查询实例凭据列表。\n\nArgs: instance_id, container, _manager。",
         "operationId": "list_credentials_api_v1_opcua_instances__instance_id__credentials_get",
         "parameters": [
           {
@@ -2413,7 +2414,7 @@
         ]
       },
       "post": {
-        "description": "建上位机账号。⚠ 明文口令**只在这次响应里出现一次**，丢了只能重建。\n\nArgs: instance_id, payload, container, _manager。",
+        "description": "创建实例凭据。\n\nArgs: instance_id, payload, container, _manager。",
         "operationId": "create_credential_api_v1_opcua_instances__instance_id__credentials_post",
         "parameters": [
           {
@@ -2467,7 +2468,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/credentials/{credential_id}": {
       "delete": {
-        "description": "删上位机账号。\n\nArgs: instance_id, credential_id, container, _manager。",
+        "description": "删除指定实例凭据。\n\nArgs: instance_id, credential_id, container, _manager。",
         "operationId": "delete_credential_api_v1_opcua_instances__instance_id__credentials__credential_id__delete",
         "parameters": [
           {
@@ -2514,7 +2515,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/nodes": {
       "get": {
-        "description": "分页列出某实例的节点。\n\nArgs: instance_id, container, page, _viewer, q。",
+        "description": "分页查询实例下的节点列表。\n\nArgs: instance_id, container, page, _viewer, q。",
         "operationId": "list_nodes_api_v1_opcua_instances__instance_id__nodes_get",
         "parameters": [
           {
@@ -2596,7 +2597,7 @@
         ]
       },
       "post": {
-        "description": "建节点。标识冲突只报错，绝不自动改名。支持 `Idempotency-Key`。\n\nArgs: instance_id, payload, container, key, manager。",
+        "description": "创建实例节点。\n\nArgs: instance_id, payload, container, key, manager。",
         "operationId": "create_node_api_v1_opcua_instances__instance_id__nodes_post",
         "parameters": [
           {
@@ -2666,7 +2667,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/nodes/{node_id}": {
       "delete": {
-        "description": "删节点。\n\nArgs: instance_id, node_id, container, _manager。",
+        "description": "删除指定节点。\n\nArgs: instance_id, node_id, container, _manager。",
         "operationId": "delete_node_api_v1_opcua_instances__instance_id__nodes__node_id__delete",
         "parameters": [
           {
@@ -2711,7 +2712,7 @@
         ]
       },
       "get": {
-        "description": "取节点定义。\n\nArgs: instance_id, node_id, container, _viewer。",
+        "description": "查询单个节点定义。\n\nArgs: instance_id, node_id, container, _viewer。",
         "operationId": "get_node_api_v1_opcua_instances__instance_id__nodes__node_id__get",
         "parameters": [
           {
@@ -2763,7 +2764,7 @@
         ]
       },
       "put": {
-        "description": "改节点定义。标识不可改——要换只能删了重建。\n\nArgs: instance_id, node_id, payload, container, _manager。",
+        "description": "更新指定节点定义。\n\nArgs: instance_id, node_id, payload, container, _manager。",
         "operationId": "update_node_api_v1_opcua_instances__instance_id__nodes__node_id__put",
         "parameters": [
           {
@@ -2827,7 +2828,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/nodes/{node_id}/value": {
       "get": {
-        "description": "读当前值。⚠ 实例没在跑时 `is_live` 为假，读到的是初值。\n\nArgs: instance_id, node_id, container, _viewer。",
+        "description": "读取节点当前值。\n\nArgs: instance_id, node_id, container, _viewer。",
         "operationId": "read_node_value_api_v1_opcua_instances__instance_id__nodes__node_id__value_get",
         "parameters": [
           {
@@ -2881,7 +2882,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/nodes/{node_id}:write": {
       "post": {
-        "description": "写值。只改运行时内存，不落库；重启回初值。\n\nArgs: instance_id, node_id, payload, container, key, operator。",
+        "description": "写入指定节点值。\n\nArgs: instance_id, node_id, payload, container, key, operator。",
         "operationId": "write_node_value_api_v1_opcua_instances__instance_id__nodes__node_id__write_post",
         "parameters": [
           {
@@ -2961,7 +2962,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/server-certificates/current": {
       "get": {
-        "description": "下载与登记指纹一致的 DER 证书。Args: instance_id, container, _viewer。",
+        "description": "下载当前公开服务器证书。Args: instance_id, container, _viewer。",
         "operationId": "read_server_certificate_api_v1_opcua_instances__instance_id__server_certificates_current_get",
         "parameters": [
           {
@@ -3012,7 +3013,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/sessions": {
       "get": {
-        "description": "列出连上来的上位机。⚠ 实例没在跑时是空数组，不是错误。\n\nArgs: instance_id, container, _viewer。",
+        "description": "查询实例当前在线会话列表。\n\nArgs: instance_id, container, _viewer。",
         "operationId": "list_sessions_api_v1_opcua_instances__instance_id__sessions_get",
         "parameters": [
           {
@@ -3056,7 +3057,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/trusted-certificates": {
       "get": {
-        "description": "列出被信任的客户端证书。\n\nArgs: instance_id, container, _manager。",
+        "description": "查询实例信任证书列表。\n\nArgs: instance_id, container, _manager。",
         "operationId": "list_certificates_api_v1_opcua_instances__instance_id__trusted_certificates_get",
         "parameters": [
           {
@@ -3098,7 +3099,7 @@
         ]
       },
       "post": {
-        "description": "按指纹登记客户端证书。⚠ 带私钥的输入一律拒绝。\n\nArgs: instance_id, payload, container, _manager。",
+        "description": "登记实例信任证书。\n\nArgs: instance_id, payload, container, _manager。",
         "operationId": "add_certificate_api_v1_opcua_instances__instance_id__trusted_certificates_post",
         "parameters": [
           {
@@ -3152,7 +3153,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}/trusted-certificates/{certificate_id}": {
       "delete": {
-        "description": "撤销一张信任证书。\n\nArgs: instance_id, certificate_id, container, _manager。",
+        "description": "撤销指定信任证书。\n\nArgs: instance_id, certificate_id, container, _manager。",
         "operationId": "delete_certificate_api_v1_opcua_instances__instance_id__trusted_certificates__certificate_id__delete",
         "parameters": [
           {
@@ -3199,7 +3200,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}:restart": {
       "post": {
-        "description": "重启实例，让待重启的配置生效。\n\nArgs: instance_id, container, _operator。",
+        "description": "重启指定实例。\n\nArgs: instance_id, container, _operator。",
         "operationId": "restart_instance_api_v1_opcua_instances__instance_id__restart_post",
         "parameters": [
           {
@@ -3243,7 +3244,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}:start": {
       "post": {
-        "description": "起实例。返回的 `is_running` 是真的连过一次端口的结果。\n\nArgs: instance_id, container, _operator。",
+        "description": "启动指定实例。\n\nArgs: instance_id, container, _operator。",
         "operationId": "start_instance_api_v1_opcua_instances__instance_id__start_post",
         "parameters": [
           {
@@ -3287,7 +3288,7 @@
     },
     "/api/v1/opcua/instances/{instance_id}:stop": {
       "post": {
-        "description": "停实例。\n\nArgs: instance_id, container, _operator。",
+        "description": "停止指定实例。\n\nArgs: instance_id, container, _operator。",
         "operationId": "stop_instance_api_v1_opcua_instances__instance_id__stop_post",
         "parameters": [
           {
@@ -3331,6 +3332,7 @@
     },
     "/api/v1/opcua/ready": {
       "get": {
+        "description": "检查门控状态与依赖探针并响应服务就绪状态。",
         "operationId": "ready_api_v1_opcua_ready_get",
         "responses": {
           "200": {
@@ -3350,7 +3352,7 @@
     },
     "/api/v1/opcua/runtime-params": {
       "get": {
-        "description": "读取 OPC UA 推送参数与当前覆盖状态。",
+        "description": "读取 OPC UA 推送参数与当前覆盖状态。\n\nArgs: container, _viewer。",
         "operationId": "read_params_api_v1_opcua_runtime_params_get",
         "responses": {
           "200": {
@@ -3372,7 +3374,7 @@
     },
     "/api/v1/opcua/runtime-params/opcua": {
       "put": {
-        "description": "修改 OPC UA 推送参数，提交后立即作用于下一次推送。",
+        "description": "修改 OPC UA 推送参数。\n\nArgs: container, caller, payload。",
         "operationId": "write_params_api_v1_opcua_runtime_params_opcua_put",
         "requestBody": {
           "content": {
@@ -3414,7 +3416,7 @@
     },
     "/api/v1/opcua/runtime-params/opcua:reset": {
       "post": {
-        "description": "恢复 OPC UA 推送参数为部署环境默认值。",
+        "description": "恢复 OPC UA 推送参数为默认值。\n\nArgs: container, caller。",
         "operationId": "reset_params_api_v1_opcua_runtime_params_opcua_reset_post",
         "responses": {
           "200": {

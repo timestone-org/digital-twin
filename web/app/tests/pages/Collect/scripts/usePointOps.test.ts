@@ -23,6 +23,7 @@ import * as collect from '@/api/collect'
 import * as downloadMod from '@/utils/downloadJson'
 import { usePointOps } from '@/pages/Collect/scripts/usePointOps'
 
+// 测试用采集点位数据
 const POINT: CollectPoint = {
   id: 'pt-1',
   source_id: 'src-1',
@@ -42,6 +43,7 @@ const POINT: CollectPoint = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+// 测试用点位创建输入
 const ITEM_INPUT: CollectPointItemInput = {
   code: 'T01',
   name: '供水温度',
@@ -57,7 +59,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证点位操作组合式函数的告警、确认、写值与导出行为。 */
 describe('usePointOps', () => {
+  /** 验证创建与更新遇到未校验寻址串时发出告警，失败时提示错误。 */
   it('创建与更新遇到 unverified 寻址串发出告警，失败时报错误提示', async () => {
     const ops = usePointOps(() => 'src-1')
 
@@ -97,6 +101,7 @@ describe('usePointOps', () => {
     expect(toast.error).toHaveBeenCalledWith('保存失败')
   })
 
+  /** 验证删除操作遵循二次确认，写值操作区分确认与未确认且不自动重试。 */
   it('删除先确认、取消不发请求，下发写值区分确认与未确认且不重试', async () => {
     const ops = usePointOps(() => 'src-1')
     const deleteSpy = vi.spyOn(collect, 'deletePoint').mockResolvedValue()
@@ -140,6 +145,7 @@ describe('usePointOps', () => {
     expect(writeSpy).toHaveBeenCalledTimes(3)
   })
 
+  /** 验证导出与全量拉取可获取点位并在请求失败时提示错误。 */
   it('exportCsv 和 fetchAll 拉取全部点位并在异常时给出提示', async () => {
     const ops = usePointOps(() => 'src-1')
     const listSpy = vi.spyOn(collect, 'listPoints').mockResolvedValueOnce({

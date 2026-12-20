@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 游戏操作模式的按键提示：不吃指针事件，点击照常落到画布上。
- */
+/** @fileoverview 游戏操作模式按键提示浮层，展示常用操作键位且不拦截画布点击。 */
 </script>
 
 <template>

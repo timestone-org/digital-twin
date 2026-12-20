@@ -67,6 +67,10 @@ def test_today_window_with_period_anchor_spans_final_calendar_day(
     expected_since: str,
     expected_until: str,
 ) -> None:
+    """验证报告期锚点下 today 窗口覆盖报告期最后一个自然日。
+
+    Args: granularity, period, expected_since, expected_until。
+    """
     zone = ZoneInfo("Asia/Shanghai")
     since, until = resolve_window(
         period,
@@ -80,6 +84,7 @@ def test_today_window_with_period_anchor_spans_final_calendar_day(
 
 
 def test_today_window_with_latest_anchor_preserves_midnight_row() -> None:
+    """验证最新锚点位于零点时 today 窗口仍保留该行数据。"""
     zone = ZoneInfo("Asia/Shanghai")
     midnight = datetime(2026, 3, 10, 0, 0, tzinfo=zone)
     since, until = resolve_window(
@@ -93,6 +98,7 @@ def test_today_window_with_latest_anchor_preserves_midnight_row() -> None:
 
 
 def test_build_docx_sanitizes_xml_illegal_control_characters() -> None:
+    """验证 Word 导出清理各处 XML 非法控制字符。"""
     chart_node = NodeValue(
         kind="bar",
         title="能\x0b耗",
@@ -150,18 +156,36 @@ def test_build_docx_sanitizes_xml_illegal_control_characters() -> None:
 class _StyleAdder(Protocol):
     """收敛 python-docx 动态样式注册方法。"""
 
-    def add_style(self, name: str, style_type: WD_STYLE_TYPE) -> object: ...
+    def add_style(self, name: str, style_type: WD_STYLE_TYPE) -> object:
+        """按名称和类型注册段落样式。
+
+        Args: name, style_type。
+        """
+        ...
 
 
 def test_draw_chart_falls_back_to_raster_on_xml_syntax_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证原生图表生成遇语法错误时回退到光栅渲染并记录警告。
+
+    Args: monkeypatch。
+    """
+
     def raise_xml_error(*_args: object, **_kwargs: object) -> None:
+        """模拟原生图表 XML 语法错误。
+
+        Args: _args, _kwargs。
+        """
         raise SyntaxError("bad xml")
 
     fallback_called: list[str] = []
 
     def fake_render_chart(*_args: object, **_kwargs: object) -> bytes:
+        """记录光栅回退调用并模拟渲染失败。
+
+        Args: _args, _kwargs。
+        """
         fallback_called.append("raster")
         raise RuntimeError("font unavailable")
 
@@ -195,6 +219,7 @@ def test_draw_chart_falls_back_to_raster_on_xml_syntax_error(
 
 
 def test_docx_import_parses_heading_numbers_and_fits_margin_sum() -> None:
+    """验证 Word 导入正确约束标题级别并将页边距调整至合法范围。"""
     document = Document()
     document.sections[0].page_width = Cm(10)
     document.sections[0].page_height = Cm(12)

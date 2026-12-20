@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview button 的渲染：一个原生 `<button>`，点击上抛联动事件。
- * 用原生按钮而不是 div：键盘 Enter/Space、焦点环、禁用语义与读屏角色全是白拿的，
- * 自己拼一套永远会漏掉其中一样。
- * ⚠ 形态全部收敛在 `look.ts`，本文件只摆模板——外观旋钮三十个，
- * 写在组件里会把它撑过单文件组件的行数闸门。
+ * @fileoverview 操作按钮模块渲染组件，依据配置展示按钮并在点击时派发联动事件。
  */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
 import { DtIcon } from '@dt/ui'
@@ -23,11 +19,7 @@ const emit = defineEmits<{ interaction: [event: InteractionEvent] }>()
 
 const spec = computed(() => readButtonSpec(props.config))
 
-/**
- * 上抛一次点击。配了联动值就带上它（`按值跳转` / `按值互斥切换` 用得上），
- * 没配就抛一个不带值的点击——那是显隐与弹窗类动作要的形状。
- * ⚠ 禁用档在这里也拦一道：`disabled` 属性挡得住真实点击，挡不住程序派发的事件。
- */
+/** 在按钮可用时触发点击联动事件。 */
 function onClick(): void {
   if (spec.value.isDisabled) return
   const value = spec.value.linkValue
@@ -76,7 +68,6 @@ function onClick(): void {
 <style scoped lang="scss">
 @use './variants';
 
-// 外层只做排布：按钮按内容尺寸时落在模块矩形的哪一处由它决定
 .dt-button-host {
   display: flex;
   width: 100%;
@@ -102,7 +93,6 @@ function onClick(): void {
   gap: var(--btn-gap);
   letter-spacing: var(--btn-tracking);
   line-height: 1.2;
-  // 扫光与四角刻线都是绝对定位的子层，越界的部分一律裁在按钮轮廓内
   overflow: hidden;
   transition:
     background-color 0.18s ease,
@@ -119,7 +109,6 @@ function onClick(): void {
   height: 100%;
 }
 
-// 一枚图标撑不起横向内边距，四边取同一个值收成方形
 .dt-button--icon-only {
   padding: var(--btn-py);
 }
@@ -129,7 +118,6 @@ function onClick(): void {
   outline-offset: 2px;
 }
 
-// 禁用是「现在点不了」而不是「坏了」：压暗并换指针，形状与文案原样留着
 .dt-button:disabled {
   cursor: not-allowed;
   filter: grayscale(0.4);
@@ -152,7 +140,6 @@ function onClick(): void {
   white-space: nowrap;
 }
 
-// 副文案不另开字号旋钮：跟着主文案按比例走，改一个字号两行一起动
 .dt-button__sub {
   font-size: 0.72em;
   font-weight: 400;

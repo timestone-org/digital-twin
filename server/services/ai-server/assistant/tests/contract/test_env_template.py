@@ -17,6 +17,10 @@ from ai_assistant.settings import Settings
 def test_windows_template_uses_positive_numeric_timeouts(
     none_marker: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证配置模板中的视觉与嵌入超时为正数值。
+
+    Args: none_marker, monkeypatch。
+    """
     for name in tuple(os.environ):
         if name.startswith("ASSISTANT_"):
             monkeypatch.delenv(name)

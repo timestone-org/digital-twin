@@ -1,12 +1,5 @@
 /**
- * @fileoverview 样式库抽屉的行推导：预置库 ∪ 文档里那两张表合成一列，每一行画什么
- * （名字、来路、几处在用、给哪几枚键），以及关键字过滤。纯读，不改文档也不改选中。
- *
- * ⚠ 来路四档决定给哪枚键：只有 `override` 那一档给「恢复内置」（= 删掉文档里那条
- * 覆盖，§13.4），`custom` 那一档给「删除」，`builtin` 那一档两枚都不给——预置库
- * 里那一份本来就不在文档里，删它是一步什么都不做的空动作，而按钮看着能按。
- * ⚠ 合并次序走 `styleOps` 那一支（`twin2dMerged*Styles`），不在这里另合一遍：
- * 抽屉与调色板对同一份样式排出两种位置时，两处单看都对。
+ * @fileoverview 样式库抽屉行推导与过滤工具，负责汇总内置与文档样式并生成展示元数据。
  */
 import type { Twin2dConfig } from '@dt/twin2d'
 
@@ -22,7 +15,7 @@ import {
 import type { Twin2dStyleOrigin } from './styleOps'
 import { TWIN_2D_ENTITY_LABELS } from './types'
 
-/** 四档来路各自的徽标；`missing` 那一档在库里列不出来，所以是空串。 */
+// 样式来源对应的徽标文本
 export const TWIN_2D_STYLE_ORIGIN_LABELS: Readonly<
   Record<Twin2dStyleOrigin, string>
 > = {
@@ -32,32 +25,36 @@ export const TWIN_2D_STYLE_ORIGIN_LABELS: Readonly<
   missing: '',
 }
 
-/** 样式库里的一行。 */
+/** 样式库列表中的单行展示模型。 */
 export interface Twin2dStyleLibRow {
-  /** 列表键，也是这一行的测试钩子；两类同 id 并存，所以键带类别。 */
+  /** 行列表键。 */
   key: string
+  /** 样式类别。 */
   kind: Twin2dStyleKind
+  /** 样式 id。 */
   id: string
-  /** 显示名；样式没起名就退到 id，免得一行只剩几枚按钮。 */
+  /** 样式显示名。 */
   name: string
-  /** 类别名加 id，画在主名下面。 */
+  /** 类别与 id 摘要。 */
   note: string
+  /** 样式来源类型。 */
   origin: Twin2dStyleOrigin
+  /** 样式来源徽标文本。 */
   originLabel: string
-  /** 还有几个实体在用它。 */
+  /** 引用该样式的实体数量。 */
   usedBy: number
-  /** 给不给「恢复内置」：文档里压着一份同 id 的覆盖时才给。 */
+  /** 是否允许恢复内置。 */
   canRestore: boolean
-  /** 给不给「删除」：用户自建的那一档才给。 */
+  /** 是否允许删除。 */
   canRemove: boolean
 }
 
 /**
- * 一行落成什么样。
- * @param kind 哪条样式轴
- * @param style 这一份样式的身份与名字
- * @param origin 它的来路
- * @param usedBy 还有几个实体在用它
+ * 构建单个样式库展示行。
+ * @param kind 样式类别
+ * @param style 样式标识与名称
+ * @param origin 样式来源
+ * @param usedBy 引用数量
  */
 function rowOf(
   kind: Twin2dStyleKind,
@@ -80,7 +77,7 @@ function rowOf(
 }
 
 /**
- * 整座样式库摊成一列：节点样式在前，连线样式在后。
+ * 生成包含全部节点样式与连线样式的展示行列表。
  * @param config 当前配置
  */
 export function twin2dStyleLibRows(
@@ -106,11 +103,9 @@ export function twin2dStyleLibRows(
 }
 
 /**
- * 关键字过滤：名字与 id 都算，大小写不敏感。
- * ⚠ id 也算：库里几十条时用户记得住的常常只有 id（`boiler`、`pipe-hot`），
- * 只按名字过滤会让他确信这份样式已经不在了。
- * @param rows 整座样式库
- * @param keyword 关键字；空白串即不过滤
+ * 按名称与标识不区分大小写过滤样式库展示行。
+ * @param rows 样式库行列表
+ * @param keyword 搜索关键字
  */
 export function twin2dStyleLibFilter(
   rows: readonly Twin2dStyleLibRow[],

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 使用通用图表宿主绘制可编辑类目组合图。 */
+/** @fileoverview 可编辑类目组合图展示组件。 */
 import { ref, computed } from 'vue'
 import { readNumber } from '../../shared/config'
 import type { ModuleComponentProps } from '@dt/contracts'

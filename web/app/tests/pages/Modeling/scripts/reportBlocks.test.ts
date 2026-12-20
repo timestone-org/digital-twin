@@ -1,8 +1,5 @@
 /**
- * @fileoverview 讲解的读取器：读不出来的照实退化，不猜也不补 0。
- *
- * ⚠ 块的内部形状没有 openapi 保护，后端改个键名这边只会静默少一块，
- * 所以每种块的缺字段与坏字段都要有一条。
+ * @fileoverview 验证建模报告整包与各类报告块的解析及缺省降级行为。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -20,12 +17,15 @@ import {
   structureOf,
 } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
+/** 整包报告解析测试组。 */
 describe('整包讲解', () => {
+  /** 验证空报告值安全解析为空块集合。 */
   it('没记讲解的运行读成零个块，不是抛错', () => {
     expect(reportOf(null)).toEqual({ blocks: [], dropped: [], note: '' })
     expect(reportOf(undefined).blocks).toEqual([])
   })
 
+  /** 验证报告块字段与降档留痕信息正确解析。 */
   it('块的七个字段照读，降档留痕也读出来', () => {
     const report = reportOf({
       blocks: [
@@ -55,8 +55,7 @@ describe('整包讲解', () => {
     expect(report.note).toBe('讲解太长')
   })
 
-  // ⚠ 「没标」与「标了不是主体」要分得开：折成同一个值之后，后端漏标一张图与
-  // 明写它是辅图在前端就再也查不出区别，而规格 §4.3 的缺省恰恰不是 true
+  /** 验证主次标记缺失时保留为空值并与显式 false 区分。 */
   it('主次没标时是 null，标了 false 时就是 false', () => {
     const marks = reportOf({
       blocks: [
@@ -69,7 +68,7 @@ describe('整包讲解', () => {
     expect(marks).toEqual([null, false, true])
   })
 
-  // ⚠ 认不出的种类留成原样交给兜底画法：改写成 unknown 就没法照实说是哪一种
+  /** 验证未知分区归入默认区并保留原始块类型名称。 */
   it('认不出的分区摆进第一区，种类原样留着', () => {
     const block = reportOf({
       blocks: [{ kind: '将来某种', zone: '将来某区' }],
@@ -80,18 +79,22 @@ describe('整包讲解', () => {
     expect(block?.payload).toEqual({})
   })
 
+  /** 验证非对象整包数据安全降级为空报告。 */
   it('整包不是对象时读成零个块', () => {
     expect(reportOf(recordOf('坏了')).blocks).toEqual([])
     expect(recordOf([1, 2])).toEqual({})
   })
 
+  /** 验证报告块类型守卫正确区分合法与非法值。 */
   it('八种种类认得出，别的认不出', () => {
     expect(isBlockKind('structure')).toBe(true)
     expect(isBlockKind('structures')).toBe(false)
   })
 })
 
+/** 行数变化账单块解析测试组。 */
 describe('行数账', () => {
+  /** 验证缺失计数补零而缺失比例保留为空值。 */
   it('缺字段的记成 0，比例缺了记成 null 不是 0', () => {
     const counts = rowsOf({ before: 12 })
 
@@ -101,6 +104,7 @@ describe('行数账', () => {
     expect(counts.funnel).toEqual([])
   })
 
+  /** 验证配置比例与实际达成比例独立解析。 */
   it('配的比例与实际达成的比例分开读', () => {
     const counts = rowsOf({
       ratio_configured: 0.2,
@@ -118,7 +122,9 @@ describe('行数账', () => {
   })
 })
 
+/** 列变化块解析测试组。 */
 describe('列的去向', () => {
+  /** 验证新增列、移除列与原因文案正确解析。 */
   it('多出来的与少掉的分开读，理由照抄', () => {
     const change = columnsOf({
       added: ['pc1', 'pc2'],
@@ -135,12 +141,15 @@ describe('列的去向', () => {
     expect(change.reason).toBe('空值率超阈值')
   })
 
+  /** 验证非字符串列名降级为空串而不丢弃整块。 */
   it('列名不是字符串时读成空串，不把整块丢掉', () => {
     expect(columnsOf({ added: [1] }).added).toEqual([''])
   })
 })
 
+/** 单元格修改块解析测试组。 */
 describe('改过的格', () => {
+  /** 验证原值样例保留数值和文本并将其他类型转为空值。 */
   it('原值样例里数与文本都留着，别的记成 null', () => {
     const changes = cellsOf({
       by_column: [
@@ -153,13 +162,15 @@ describe('改过的格', () => {
     expect(changes[0]?.low).toBe(-1)
   })
 
+  /** 验证缺少上下界时保留为空值而不补零。 */
   it('没有上下界时留 null，不写成 0', () => {
     expect(cellsOf({ by_column: [{ key: 'a' }] })[0]?.high).toBeNull()
   })
 })
 
+/** 拟合参数块解析测试组。 */
 describe('拟合出来的东西', () => {
-  // ⚠ 训练行数与总行数不一样才是对的：统计量只在将来会进训练集的行上学
+  /** 验证训练行数与总行数分开解析。 */
   it('训练行数与总行数分开读', () => {
     const fits = fitsOf({
       method: 'zscore',
@@ -175,7 +186,9 @@ describe('拟合出来的东西', () => {
   })
 })
 
+/** 分布直方图块解析测试组。 */
 describe('分布与参考线', () => {
+  /** 验证过滤桶高度中的非数值项。 */
   it('桶高里读不出来的那几个丢掉', () => {
     const bins = binsOf({
       by_column: [{ key: 'temp', bins: [1, 'x', 3, null] }],
@@ -184,7 +197,7 @@ describe('分布与参考线', () => {
     expect(bins[0]?.bins).toEqual([1, 3])
   })
 
-  // ⚠ 位置读不出来的参考线丢掉：画在 0 处会被读成「阈值就是 0」
+  /** 验证丢弃缺少位置的参考线并保留合法参考线意图。 */
   it('没有位置的参考线丢掉，有位置的连意图一起留', () => {
     const bins = binsOf({
       by_column: [
@@ -201,7 +214,7 @@ describe('分布与参考线', () => {
     expect(bins[0]?.marks).toEqual([{ at: 3, label: '上界', intent: 'danger' }])
   })
 
-  // ⚠ 半条曲线画不出来：只有均值没有 σ 时，那条钟形线连宽度都定不下来
+  /** 验证参考曲线参数不完整时解析为空值。 */
   it('正态参考曲线缺一个参数就整条不画', () => {
     const columns = binsOf({
       by_column: [
@@ -216,6 +229,7 @@ describe('分布与参考线', () => {
     expect(columns[2]?.curve).toBeNull()
   })
 
+  /** 验证逐桶丢弃计数解析为数值数组。 */
   it('逐桶的丢弃段读成数组，没有就是空的一份', () => {
     const columns = binsOf({
       by_column: [
@@ -228,6 +242,7 @@ describe('分布与参考线', () => {
     expect(columns[1]?.dropped).toEqual([])
   })
 
+  /** 验证缺失轴外统计时返回空值而非零计数。 */
   it('落在轴外的那一撮没有就是 null，不是 0 根', () => {
     expect(binsOf({ by_column: [{ key: 'a' }] })[0]?.offAxis).toBeNull()
     expect(
@@ -237,8 +252,9 @@ describe('分布与参考线', () => {
   })
 })
 
+/** 时间轴块解析测试组。 */
 describe('时间轴', () => {
-  // ⚠ 实际起止不是请求起止：触顶时两者差得很远
+  /** 验证实际起止时间正确解析且空字符串视为空值。 */
   it('实际起止读出来，空串当没有', () => {
     const axis = axisOf({
       bucket_ms: 60000,
@@ -257,10 +273,12 @@ describe('时间轴', () => {
     expect(axis.gaps).toHaveLength(1)
   })
 
+  /** 验证缺少桶宽时解析为空值。 */
   it('没有桶宽就是 null——那一步没有按时间聚过', () => {
     expect(axisOf({}).bucketMs).toBeNull()
   })
 
+  /** 验证起止时间均为空串时均解析为空值。 */
   it('起止都是空串时两头都当没有', () => {
     const axis = axisOf({ actual_since: '', actual_until: '' })
 
@@ -268,6 +286,7 @@ describe('时间轴', () => {
     expect(axis.actualUntil).toBeNull()
   })
 
+  /** 验证起止时间均存在时原样保留。 */
   it('两头都有时原样留着', () => {
     const axis = axisOf({
       actual_since: '2026-08-12T03:00:00Z',
@@ -278,8 +297,9 @@ describe('时间轴', () => {
   })
 })
 
+/** 分项指标块解析测试组。 */
 describe('按项的一组数', () => {
-  // ⚠ 算不出来的那一项显示成 0 是假数
+  /** 验证无定义分项值保留为空值并读取基线信息。 */
   it('算不出来的项留 null，口径与基线照读', () => {
     const breakdown = breakdownOf({
       label: '置换重要性',
@@ -299,7 +319,7 @@ describe('按项的一组数', () => {
       spread: null,
     })
   })
-  // ⚠ 监督模型概况与时间平移那几块按 `label` 发名字；只认 `name` 的话卡片标签成了「0:」「1:」
+  /** 验证分项名称支持从 label 字段回退读取。 */
   it('项名写在 label 上时也认得', () => {
     const breakdown = breakdownOf({
       label: '随机森林回归',
@@ -310,7 +330,9 @@ describe('按项的一组数', () => {
   })
 })
 
+/** 模型内部结构块解析测试组。 */
 describe('模型内部', () => {
+  /** 验证缺省的模型内部字段安全初始化为空。 */
   it('六样各自可缺，缺的那几样是空的不是坏的', () => {
     const structure = structureOf({})
 
@@ -319,7 +341,7 @@ describe('模型内部', () => {
     expect(structure.loadings).toEqual([])
   })
 
-  // ⚠ 缺一个坐标的点丢掉：补 0 会在曲线上多出一个不存在的拐点
+  /** 验证部分依赖曲线丢弃缺坐标点并过滤非法载荷项。 */
   it('部分依赖曲线里缺坐标的点丢掉', () => {
     const structure = structureOf({
       pdp: [{ key: 'temp', points: [[1, 2], [3], [4, 5]] }],

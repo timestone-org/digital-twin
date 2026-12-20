@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 「模型内部长什么样」这一块的画法：解释方差与载荷（主成分）、
- * 重要性 / 部分依赖 / 训练取值区间 / 代表树（树模型）。六样各自可缺，有哪样画哪样。
- *
- * ⚠ 部分依赖一条曲线一张小图，不并进同一张：每条曲线的横轴是**它自己那一列**的
- * 取值，温度 0–40 与负荷 0–2000 共用一根轴之后，两条曲线都读不出东西。
- * ⚠ 散点也是一张一块：残差图与真值图的横轴是同一个数，摆进同一张之后两片点会
- * 叠在一起，而两者要答的是两回事。
+ * @fileoverview 模型结构说明块，按需展示解释方差、载荷、散点图、特征重要性、部分依赖曲线、训练取值区间与代表树。
  */
 import { DtEmpty, DtHelpTip } from '@dt/ui'
 import { computed } from 'vue'
@@ -49,7 +43,7 @@ const clouds = computed(() => cloudPanels(payload.value))
 const tree = computed(() => treeView(payload.value))
 const notes = computed(() => blockNotes(payload.value))
 
-/** 累计解释方差那条折线连它的「够用了」横线。 */
+/** 累计解释方差折线数据。 */
 const cumulative = computed<ScatterSeries[]>(() => [
   { name: '累计解释方差比', points: explained.value.curve, draw: 'both' },
 ])
@@ -58,7 +52,7 @@ const enoughRules = computed<ScatterRule[]>(() => [
   { at: explained.value.enoughRule, label: '80% 参考线', intent: 'reference' },
 ])
 
-/** 一条曲线一张小图，每张自带一路序列。 */
+/** 各特征的部分依赖曲线小图配置。 */
 const curves = computed(() =>
   panels.value.map((one) => ({
     key: one.key,
@@ -75,7 +69,7 @@ const summaries = computed(() => ({
   ranges: rangeSummary(ranges.value),
 }))
 
-/** 顶到上限的那几句实话，各说各的（规格 §2-P5）。 */
+/** 各项模型结构数据达到展示上限时的提示文案。 */
 const cuts = computed(() => ({
   explained: capNote(explained.value.rows.length, MAX_EXPLAINED, '解释方差'),
   importances: capNote(importances.value.length, MAX_IMPORTANCES, '重要性'),
@@ -83,7 +77,7 @@ const cuts = computed(() => ({
   ranges: capNote(ranges.value.length, MAX_RANGES, '训练取值区间'),
 }))
 
-/** 六样一样都没有：这一块是空的，不是画法漏了（规格 §2-P4）。 */
+/** 是否没有任何可展示的模型结构数据。 */
 const isEmpty = computed(
   () =>
     explained.value.isBlank &&
@@ -232,8 +226,6 @@ const isEmpty = computed(
     gap: 0.375rem;
   }
 
-  // 辅图网格：列宽下限与主体图同档，摆得下两张 44rem 的图才排两列（规格 §3.2）。
-  // ⚠ 下限写小了，viewBox 会把 7px 的刻度字按「渲染宽 ÷ 360」一起缩到读不动
   &__panels {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(44rem, 100%), 44rem));
@@ -277,7 +269,6 @@ const isEmpty = computed(
     color: var(--text-secondary);
   }
 
-  // 会让人读出错误结论的那一句整条摆出来，不收进小问号（规格 §11 的 R-24）
   &__note--alert {
     padding: 0.375rem 0.5rem;
     border: 1px solid var(--state-warning);

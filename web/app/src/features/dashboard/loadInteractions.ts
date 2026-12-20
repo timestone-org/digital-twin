@@ -8,12 +8,19 @@ import {
 } from '@dt/runtime'
 import { parseInteractionRules } from './interactionRules'
 
+/** 装载联动规则所需的节点字段子集。 */
 type SourceNode = Pick<
   DashboardNodePayload,
   'id' | 'isVisible' | 'moduleType' | 'configJson'
 >
 
-/** 装载运行、公开或预览文档；进场只重放选择类控件的互斥规则。 */
+/**
+ * 向联动运行时装载规则、节点初始显隐状态及选择类控件的初始激活项。
+ * @param runtime 联动运行时实例
+ * @param chrome 大屏配置对象
+ * @param nodes 参与联动的节点列表
+ * @param getManifest 模块清单查询函数
+ */
 export function loadInteractions(
   runtime: InteractionRuntime,
   chrome: Record<string, unknown>,

@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一个距离阈值加它的参考系，可整条不配；带一颗「量当前距离」。
- *
- * ⚠ 「没配」与「配了个零」是两回事，界面上必须能表达前者：`null` 是不做这项限制，
- * `{ ref: 'orbit', value: 0 }` 是「距离小于 0 时生效」——后者永不成立，看起来
- * 却和没配一模一样。所以这里用一个开关切换两种状态，而不是让 0 兼职表示「关」。
- * ⚠ 量出来的数按**当前参考系**算：同一个位置在三种参考系下是三个数，
- * 换了参考系之后填进去的旧数就不再是那个位置了。
- */
+/** @fileoverview 距离阈值与参考系字段编辑器，支持启用开关与当前距离测量。 */
 import {
   TWIN_DISTANCE_REFS,
   measuredThreshold,
@@ -30,7 +22,7 @@ const props = defineProps<{
   modelValue: TwinDistanceRule | null
   label: string
   required?: boolean
-  /** 打开开关时给的初值，缺省 10。 */
+  /** 启用开关时的默认阈值。 */
   fallback?: number
 }>()
 
@@ -39,14 +31,14 @@ const emit = defineEmits<{ 'update:modelValue': [TwinDistanceRule | null] }>()
 const toast = useToast()
 const measure = useTwinMeasure()
 
-/** 参考系的说法必须跟着阈值一起给：同一个数在三种参考系下是三个位置。 */
+// 距离参考系显示文案
 const REF_LABELS: Readonly<Record<TwinDistanceRef, string>> = {
   orbit: '到轨道中心',
   self: '到本元素',
   'part-center': '到部件中心',
 }
 
-/** 量不出来时，各参考系各有各的原因，笼统说一句「量不出」等于没说。 */
+// 各参考系测量失败提示文案
 const REF_REASONS: Readonly<Record<TwinDistanceRef, string>> = {
   orbit: '模型尚未加载完成',
   self: '无法确定元素位置，请检查锚点引用及能量流路径',
@@ -60,6 +52,10 @@ const options = TWIN_DISTANCE_REFS.map((value) => ({
 
 const enabled = computed(() => props.modelValue !== null)
 
+/**
+ * 切换距离限制的启用状态。
+ * @param on 是否启用距离限制
+ */
 function toggle(on: boolean): void {
   emit(
     'update:modelValue',
@@ -67,11 +63,19 @@ function toggle(on: boolean): void {
   )
 }
 
+/**
+ * 更新距离阈值数值。
+ * @param next 新的距离阈值
+ */
 function writeValue(next: number | undefined): void {
   if (props.modelValue === null) return
   emit('update:modelValue', { ...props.modelValue, value: next ?? 0 })
 }
 
+/**
+ * 更新距离参考系。
+ * @param next 目标参考系
+ */
 function writeRef(next: string): void {
   if (props.modelValue === null) return
   const ref = TWIN_DISTANCE_REFS.find((item) => item === next)
@@ -79,7 +83,7 @@ function writeRef(next: string): void {
   emit('update:modelValue', { ...props.modelValue, ref })
 }
 
-/** 把镜头现在这个位置量成阈值填进来；量不出时说清是哪一档量不出。 */
+/** 测量当前相机距离并填入阈值。 */
 function fillMeasured(): void {
   const rule = props.modelValue
   if (rule === null) return

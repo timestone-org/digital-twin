@@ -1,4 +1,4 @@
-"""台账面。读用 `dataset:view`，增删改用 `dataset:manage`。"""
+"""提供台账的列表查询、创建、详情查询、更新与删除接口。"""
 
 import uuid
 from typing import Annotated
@@ -43,7 +43,7 @@ async def list_tables(
     _viewer: ViewDep,
     q: str | None = None,
 ) -> ApiResponse[Page[TableSummaryOut]]:
-    """分页列出台账。`q` 按名称与编码模糊搜。
+    """分页查询台账列表，支持按关键词筛选。
 
     Args: session, page, _viewer, q。
     """
@@ -66,7 +66,7 @@ async def create_table(
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[TableOut]:
-    """建台账。支持 `Idempotency-Key`。
+    """创建一张新台账。
 
     Args: payload, session, response, write。
     """
@@ -85,7 +85,7 @@ async def create_table(
 async def read_table(
     table_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[TableOut]:
-    """台账详情，连列定义一起给。
+    """查询指定台账的详情及其列定义。
 
     Args: table_id, session, _viewer。
     """
@@ -101,7 +101,7 @@ async def update_table(
     session: SessionDep,
     _write: ManageDep,
 ) -> ApiResponse[TableOut]:
-    """改台账。`code` 不可改，故不在入参里。
+    """更新指定台账的基本信息。
 
     Args: table_id, payload, session, _write。
     """
@@ -122,7 +122,7 @@ async def delete_table(
     _write: ManageDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
-    """删除台账。409 列出历史数据和其他台账的公式引用。确认后用 `force` 删除。
+    """删除指定台账，存在历史数据或公式引用时需强制删除。
 
     Args: table_id, session, _write, is_forced。
     """

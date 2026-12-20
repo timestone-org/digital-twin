@@ -19,6 +19,7 @@ const loading = ref(false)
 const queried = ref('')
 const request = useRacedFetch()
 
+/** 重新查询当前点位最近一条原始归档记录。 */
 async function reload(): Promise<void> {
   loading.value = true
   error.value = ''

@@ -33,6 +33,7 @@ const emit = defineEmits<{
   dedupeCodes: []
 }>()
 
+// 预览表格列定义
 const COLUMNS: readonly DtTableColumn[] = [
   { key: 'select', label: '', width: '2.75rem' },
   { key: 'address', label: '规范寻址串', width: '11rem' },
@@ -42,7 +43,7 @@ const COLUMNS: readonly DtTableColumn[] = [
   { key: 'type', label: '类型', width: '4.5rem' },
 ]
 
-const PAGE_SIZES = [10, 20, 50, 100] as const
+const PAGE_SIZES = [10, 20, 50, 100] as const // 分页大小选项
 
 const keyword = ref('')
 const page = ref(1)
@@ -83,6 +84,7 @@ watch(keyword, () => {
   page.value = 1
 })
 
+/** 清空筛选并跳转到首个存在编码问题的点位所在页。 */
 function jumpToFirstProblem(): void {
   keyword.value = ''
   const index = props.rows.findIndex(

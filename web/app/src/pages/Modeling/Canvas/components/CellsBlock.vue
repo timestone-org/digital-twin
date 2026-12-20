@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 格子的账：这一步默默改了多少个数（规格 §4.3 的 `cells` 块）。
- *
- * ⚠ 这一类最容易被略过：行数一行没变、列也一列没动，变的只是格子里的数——
- * `cast_type` 抹掉的、`fill_missing` 填上的、`clip_outlier` 削掉的都在这里。
- * ⚠ 原值样例是这一块唯一买不回来的东西：只报个数的话，用户分不出坏的是 `--`
- * 这类占位符，还是整列都填错了单位。
- */
+/** @fileoverview 展示步骤中单元格值的变更统计、变化范围与原值样例明细。 */
 import { DtNotice, DtTooltip } from '@dt/ui'
 import { computed } from 'vue'
 
@@ -34,6 +27,7 @@ const items = computed<BarListItem[]>(() =>
   cells.value.map((cell) => ({ name: cell.key, value: cell.changed })),
 )
 
+/** 单元格变更明细行的展示结构。 */
 interface CellRow {
   readonly key: string
   readonly changed: string
@@ -52,7 +46,6 @@ const rows = computed<CellRow[]>(() => {
       key: `${keys[seat] ?? cell.key}:${place}`,
       text: sampleText(value),
     })),
-    // ⚠ 只说「列到上限」不说「共 M 个」：payload 不带原始个数，M 只能编
     cut:
       cell.samples.length >= LEDGER_LIMITS.samples
         ? `样例已经列到上限 ${LEDGER_LIMITS.samples} 个`
@@ -163,9 +156,6 @@ const columnCut = computed(() =>
     color: var(--text-title);
   }
 
-  // 长中文列名与超长原值统一口径：12rem 省略号，全名走 DtTooltip（规格 §7 末）
-  // ⚠ 省略号必须落在里面这层：DtTooltip 的根是 inline-flex，文字在它上面是匿名
-  // 弹性项，`text-overflow` 管不着
   &__name {
     max-width: 12rem;
     min-width: 0;
@@ -189,7 +179,6 @@ const columnCut = computed(() =>
     font-size: var(--ctl-hint-fs-sm);
   }
 
-  // 图下那一行结论是给所有人的，不是 sr-only（规格 §2-P6）
   &__read {
     margin: 0;
     color: var(--text-primary);

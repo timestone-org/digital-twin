@@ -1,11 +1,11 @@
-"""知识库对话工具的结果与恢复说明，输入形状取实际规格。"""
+"""提供知识库对话工具的结果字段说明与恢复提示。"""
 
 from dataclasses import replace
 
 from llmcore.tools.execution import describe_tool as describe_contract
 from llmcore.tools.shapes import ToolSpec
 
-RESULTS = (
+RESULTS = (  # 各工具返回字段与说明映射
     (
         "kb.list_bases",
         "bases（含文档预览）、total、note。",
@@ -43,12 +43,20 @@ RESULTS = (
 
 
 def output_of(name: str) -> str:
+    """获取指定工具的结果输出说明文本。
+
+    Args: name。
+    """
     return next(
         (text for key, text in RESULTS if key == name), "以实际工具回执为准"
     )
 
 
 def describe_tool(specs: tuple[ToolSpec, ...], name: str) -> dict[str, object]:
+    """生成包含输出、副作用与失败处理说明的工具描述。
+
+    Args: specs, name。
+    """
     return {
         **describe_contract(specs, name),
         "output": output_of(name),
@@ -61,6 +69,10 @@ def describe_tool(specs: tuple[ToolSpec, ...], name: str) -> dict[str, object]:
 
 
 def with_guides(spec: ToolSpec) -> ToolSpec:
+    """为工具规格补充结果输出说明。
+
+    Args: spec。
+    """
     return replace(
         spec, description=f"{spec.description}\n输出：{output_of(spec.name)}"
     )

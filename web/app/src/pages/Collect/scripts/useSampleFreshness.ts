@@ -1,15 +1,18 @@
-/** @fileoverview 按接收心跳判断点位有效性，不把数值未变化误判为断线。 */
+/** @fileoverview 依据接收时间跟踪点位样本的新鲜度与超时集合。 */
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 
-const STREAM_TIMEOUT_MS = 45_000
+const STREAM_TIMEOUT_MS = 45_000 // 点位数据超时判定毫秒数
 
+/**
+ * 跟踪各点位样本是否超时。
+ * @param isConnected 实时通道连接状态引用
+ */
 export function useSampleFreshness(isConnected: Ref<boolean>) {
   const received = ref(new Map<string, number>())
   const now = ref(Date.now())
   const timer = setInterval(() => {
     now.value = Date.now()
   }, 1000)
-  // ⚠ 成员没变就交回上一个集合：每秒换一个新对象，点位表里读它的每一格都要重渲
   let last = new Set<string>()
   const staleKeys = computed(() => {
     const next = new Set(

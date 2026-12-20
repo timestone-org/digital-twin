@@ -34,9 +34,11 @@ watch(
   },
   { immediate: true },
 )
+/** 将当前工作流保存为新的不可变模板版本。 */
 async function publish(): Promise<void> {
   if (!props.pipeline || busy.value || !name.value.trim()) return
   const targetId = props.pipeline.id
+  /** 判断弹窗是否仍对应本次发布目标且未卸载。 */
   const isCurrent = () => !isDisposed && props.pipeline?.id === targetId
   busy.value = true
   error.value = ''

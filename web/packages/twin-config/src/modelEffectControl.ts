@@ -1,6 +1,4 @@
-/**
- * @fileoverview 模型特效配置的归一化、数组绑定缝合与单变量求值。
- */
+/** @fileoverview 模型特效配置的归一化、绑定值映射与变量求值。 */
 import { modelEffectRowFieldKey } from './constants'
 import { isLiveScalarSlot } from './liveSlot'
 import { isRecord, toFiniteNumber, trimmedString } from './sanitize'
@@ -13,10 +11,10 @@ import {
   type TwinSceneValueMeta,
 } from './types'
 
-const DEFAULT_SCALE = 1
-const DEFAULT_OFFSET = 0
+const DEFAULT_SCALE = 1 // 特效变量默认缩放系数
+const DEFAULT_OFFSET = 0 // 特效变量默认偏移量
 
-/** 默认关闭的模型特效配置，兼容所有既有大屏。 */
+// 默认关闭的模型特效配置
 export const DEFAULT_MODEL_EFFECT: TwinModelEffect = {
   enabled: false,
   effectId: '',
@@ -27,6 +25,10 @@ export const DEFAULT_MODEL_EFFECT: TwinModelEffect = {
   variables: [],
 }
 
+/**
+ * 归一化模型特效图层显隐覆盖表。
+ * @param raw 原始覆盖表数据
+ */
 function normalizeLayerOverrides(raw: unknown): Record<string, boolean> {
   if (!isRecord(raw)) return {}
   const out: Record<string, boolean> = {}
@@ -37,7 +39,10 @@ function normalizeLayerOverrides(raw: unknown): Record<string, boolean> {
   return out
 }
 
-/** 归一化模型特效变量控制清单，按变量 key 去重并保序。 */
+/**
+ * 归一化模型特效变量控制清单，按变量键去重并保留顺序。
+ * @param raw 原始变量控制清单
+ */
 export function normalizeModelEffectVariables(
   raw: unknown,
 ): TwinModelEffectVarControl[] {
@@ -65,7 +70,10 @@ export function normalizeModelEffectVariables(
   return out
 }
 
-/** 归一化挂在模型上的特效配置。 */
+/**
+ * 归一化挂在模型上的特效配置。
+ * @param raw 原始特效配置
+ */
 export function normalizeModelEffect(raw: unknown): TwinModelEffect {
   if (!isRecord(raw)) {
     return {
@@ -85,7 +93,12 @@ export function normalizeModelEffect(raw: unknown): TwinModelEffect {
   }
 }
 
-/** 把数组槽 `modelEffectValues` 按变量控制顺序缝成按变量 key 索引的实时值袋。 */
+/**
+ * 按变量控制顺序提取并映射各变量的实时值。
+ * @param controls 归一化后的变量控制清单
+ * @param raw 模型特效绑定槽读数
+ * @param meta 运行态槽位状态与连接态
+ */
 export function modelEffectValuesOf(
   controls: readonly TwinModelEffectVarControl[],
   raw: unknown,
@@ -103,17 +116,20 @@ export function modelEffectValuesOf(
   return out
 }
 
-/** 把点位原始值（数字、布尔或数值字符串）转成有限数；无效给 null。 */
+/**
+ * 将原始标量值解析为有限数值，无效时返回 null。
+ * @param raw 原始读数
+ */
 export function parseEffectScalar(raw: unknown): number | null {
   if (typeof raw === 'boolean') return raw ? 1 : 0
   return toFiniteNumber(raw)
 }
 
 /**
- * 结合单变量控制规则、实时值与特效包默认值算出最终数值。
- * @param control 变量控制规则；未配置时走默认值
- * @param rawLive 来自点位或模拟覆盖的原始值
- * @param defaultValue 特效包里声明的默认值
+ * 结合控制规则、实时值与默认值计算特效变量最终数值。
+ * @param control 变量控制规则
+ * @param rawLive 实时原始读数
+ * @param defaultValue 特效声明的默认值
  */
 export function resolveModelEffectScalar(
   control: TwinModelEffectVarControl | undefined,

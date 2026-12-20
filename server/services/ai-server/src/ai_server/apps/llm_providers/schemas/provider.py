@@ -1,8 +1,4 @@
-"""模型供应商面的入参与出参。ORM 模型绝不直接返给 HTTP 层。
-
-⚠ 密钥**一个字都不出这道门**：出参里只有尾巴几位。把 api_key 交给浏览器等于
-把整套部署的额度交出去，而它此后会躺在每一个人的 devtools 里。
-"""
+"""模型供应商管理与探测接口的入参与出参模型。"""
 
 import uuid
 from typing import Annotated, Any, Literal
@@ -38,23 +34,17 @@ from ai_server.apps.llm_providers.schemas.common import (
     Utc,
 )
 
-# 一路供应商最多登记几个模型。⚠ 有上限：清单是要摊进内部目录、每次刷新
-# 都下发的，几百个模型的清单会让每次刷新都拖着一大段没人用的东西
-MAX_MODELS_PER_PROVIDER = 64
+MAX_MODELS_PER_PROVIDER = 64  # 单供应商允许登记的模型数量上限
 
 
 def _known_kind(value: str) -> str:
-    """未登记的模型种类一律拒。
-
-    Args: value。
-    """
+    """校验模型种类是否已登记。Args: value。"""
     if value not in MODEL_KINDS:
         raise ValueError(f"未登记的模型种类：{value}")
     return value
 
 
-# ⚠ `WithJsonSchema` 里必须摊出取值：闭合集合只写在校验器里的话，openapi 里
-# 它就是裸 `string`，前端由它生成的类型于是允许任意字符串
+# 模型种类枚举字段类型
 ModelKind = Annotated[
     str,
     AfterValidator(_known_kind),
@@ -63,10 +53,7 @@ ModelKind = Annotated[
 
 
 def _known_provider_kind(value: str) -> str:
-    """未登记的接入形态一律拒。
-
-    Args: value。
-    """
+    """校验供应商接入形态是否已登记。Args: value。"""
     if value not in PROVIDER_KIND_CODES:
         raise ValueError(f"未登记的供应商形态：{value}")
     return value
@@ -89,13 +76,13 @@ class LlmModelIn(InputModel):
     kind: ModelKind
     knowledge_reasoning_effort: KnowledgeEffort | None = None
     has_vision: bool = False
-    # 嵌入模型的向量维数。⚠ 落库前拿它核对端点回来的长度：换了模型而维数
-    # 变了的话，旧条目与新条目算不出有意义的余弦
-    dimensions: int | None = Field(default=None, gt=0, le=65_536)
+    dimensions: int | None = Field(
+        default=None, gt=0, le=65_536
+    )  # 嵌入模型向量维数
 
     @model_validator(mode="after")
     def _embedding_needs_dimensions(self) -> "LlmModelIn":
-        """嵌入模型必须带维数，对话模型不许带。"""
+        """校验模型属性与模型种类的匹配关系。"""
         if self.knowledge_reasoning_effort is not None and self.kind != "chat":
             raise ValueError("只有对话模型可设置知识库默认思考强度")
         if self.kind == MODEL_KIND_PARSER and (
@@ -114,10 +101,7 @@ class LlmModelIn(InputModel):
 
 
 def _unique_names(models: list[LlmModelIn]) -> list[LlmModelIn]:
-    """同一路上的模型名不许重复：重复了分配时不知道指的是哪一个。
-
-    Args: models。
-    """
+    """校验同一供应商下的模型名不重复。Args: models。"""
     names = [one.name for one in models]
     if len(names) != len(set(names)):
         raise ValueError("模型名在同一路供应商上不许重复")
@@ -129,20 +113,15 @@ Models = Annotated[
     Field(max_length=MAX_MODELS_PER_PROVIDER),
     AfterValidator(_unique_names),
 ]
-# 透传给端点的额外请求体，一段 JSON 对象
-ExtraBody = dict[str, Any] | None
-# 这一形态自己的那几格配置。⚠ 认得的键由形态说了算，见 `rules.options_mismatch`
-ProviderOptions = dict[str, Any] | None
+ExtraBody = dict[str, Any] | None  # 透传给端点的额外请求体
+ProviderOptions = dict[str, Any] | None  # 供应商形态专属配置
 
 
 class LlmProviderIn(InputModel):
-    """新建一路供应商。要配哪几格由 `kind` 说了算。"""
+    """新建供应商的请求体。"""
 
     name: ProviderName
-    # ⚠ 缺省是端点那一形态：这一格是后加的，不带它的客户端建的正是那一种
-    kind: ProviderKind = PROVIDER_KIND_OPENAI_COMPAT
-    # ⚠ 只有端点那一形态填这两格；靠登录的那些形态带了就拒，
-    # 而不是存下来当没看见
+    kind: ProviderKind = PROVIDER_KIND_OPENAI_COMPAT  # 默认端点兼容形态
     base_url: BaseUrl | None = None
     api_key: SecretStr | None = Field(
         default=None, min_length=1, max_length=512
@@ -155,10 +134,9 @@ class LlmProviderIn(InputModel):
 
     @model_validator(mode="after")
     def _fields_match_the_kind(self) -> "LlmProviderIn":
-        """配的那几格与形态对不对得上。"""
+        """校验字段组合是否符合供应商接入形态。"""
         spec = provider_kind_of(self.kind)
-        # pragma 理由：形态码在上面那个校验器里已经拦过一遍
-        if spec is None:  # pragma: no cover
+        if spec is None:  # pragma: no cover  # 形态码已由 ProviderKind 校验
             raise ValueError("未登记的供应商形态")
         rejected = shape_mismatch(
             spec,
@@ -174,11 +152,7 @@ class LlmProviderIn(InputModel):
 
 
 class LlmProviderUpdateIn(InputModel):
-    """改一路供应商。缺省的字段不动；`api_key` 不给即沿用旧的。
-
-    ⚠ 没有 `kind`：改形态等于换一路接法，密钥、登录态与模型清单全部作废——
-    那是「删了重建」，不是「改一格」。
-    """
+    """更新供应商的请求体，仅修改传入字段。"""
 
     name: ProviderName | None = None
     base_url: BaseUrl | None = None
@@ -186,15 +160,14 @@ class LlmProviderUpdateIn(InputModel):
         default=None, min_length=1, max_length=512
     )
     is_enabled: bool | None = None
-    # ⚠ 与「不动」分开：要清空方言体就传 `null`，而缺省是「不动」
-    extra_body: ExtraBody | None = None
+    extra_body: ExtraBody | None = None  # 传入 null 清空，缺省保持不变
     options: ProviderOptions | None = None
     models: Models | None = None
     notes: Notes | None = None
 
 
 class LlmProviderPresetOut(OutputModel):
-    """建一路时能一键填上的一套取值。"""
+    """供应商快捷预设选项。"""
 
     code: str
     label: str
@@ -202,7 +175,7 @@ class LlmProviderPresetOut(OutputModel):
 
 
 class LlmRerankDialectOut(OutputModel):
-    """一套重排线形。重排不在 OpenAI 兼容口径里，各家的路径与请求体不同。"""
+    """重排接口协议方言选项。"""
 
     code: str
     label: str
@@ -210,11 +183,7 @@ class LlmRerankDialectOut(OutputModel):
 
 
 class LlmProviderKindOut(OutputModel):
-    """一种接入形态：界面按它决定摆哪几格、后端按它校验。
-
-    ⚠ 由后端下发而不是前端写死：两份漂开的表现是「表单里填了、保存时 422」，
-    而报出来的那句话指不回是哪一格多余。
-    """
+    """供应商接入形态定义响应模型。"""
 
     code: str
     label: str
@@ -224,14 +193,12 @@ class LlmProviderKindOut(OutputModel):
     model_kinds: list[str]
     consumers: list[str]
     efforts: list[str]
-    # 这一形态配得出哪几套重排线形；空表示它登记不了重排模型。
-    # ⚠ 第一个是默认那一路：没配这一格的供应商按它解
-    rerank_dialects: list[LlmRerankDialectOut]
+    rerank_dialects: list[LlmRerankDialectOut]  # 可选重排协议，首项为默认
     presets: list[LlmProviderPresetOut]
 
 
 class LlmProbeIn(InputModel):
-    """保存前先探一次端点通不通。"""
+    """供应商端点探测请求体。"""
 
     kind: ProviderKind = PROVIDER_KIND_OPENAI_COMPAT
 
@@ -242,10 +209,9 @@ class LlmProbeIn(InputModel):
 
     @model_validator(mode="after")
     def _endpoint_matches_kind(self) -> "LlmProbeIn":
-        """按供应商形态校验握手入参。"""
+        """校验探测参数是否符合供应商接入形态。"""
         spec = provider_kind_of(self.kind)
-        # pragma 理由：形态码已由 ProviderKind 校验
-        if spec is None:  # pragma: no cover
+        if spec is None:  # pragma: no cover  # 形态码已由 ProviderKind 校验
             raise ValueError("未登记的供应商形态")
         rejected = endpoint_mismatch(
             spec, base_url=self.base_url, has_api_key=self.api_key is not None
@@ -256,7 +222,7 @@ class LlmProbeIn(InputModel):
 
 
 class LlmModelOut(OutputModel):
-    """一路供应商上登记的一个模型。"""
+    """供应商模型响应模型。"""
 
     name: str
     kind: str
@@ -266,46 +232,43 @@ class LlmModelOut(OutputModel):
 
 
 class LlmProviderOut(OutputModel):
-    """一路供应商。密钥只露尾巴。"""
+    """供应商响应模型，密钥仅返回脱敏尾号。"""
 
     id: uuid.UUID
     name: str
     kind: str
-    # 靠登录的那些形态没有端点，这一格是空串
-    base_url: str
-    # 密钥尾巴几位，形如 `…a1b2`。只回答「填的是不是那一把」
-    api_key_hint: str
+    base_url: str  # 无端点形态为空串
+    api_key_hint: str  # 密钥脱敏尾号
     is_enabled: bool
     extra_body: dict[str, Any] | None
     options: dict[str, Any] | None
     models: list[LlmModelOut]
     notes: str
-    # 此刻指着这一路的用途码；删之前界面要把它们摆出来
-    assigned_purposes: list[str] = Field(default_factory=list[str])
+    assigned_purposes: list[str] = Field(
+        default_factory=list[str]
+    )  # 当前关联用途码
     updated_by: str | None
     created_at: Utc
     updated_at: Utc
 
 
 class LlmProbeOut(OutputModel):
-    """探一次端点的结果。"""
+    """端点探测结果响应模型。"""
 
     is_ok: bool
-    # 给人看的一句话；失败时是原因，不含端点地址与密钥
-    message: str
-    # 端点自报的模型代号，界面拿它做「一键登记」
-    model_names: list[str] = Field(default_factory=list[str])
+    message: str  # 探测结果说明
+    model_names: list[str] = Field(default_factory=list[str])  # 端点自报模型名
 
 
 class LlmAssignmentIn(InputModel):
-    """把一个用途指到一路供应商上的一个模型。"""
+    """用途分配请求体。"""
 
     provider_id: uuid.UUID
     model_name: ModelName
 
 
 class LlmPurposeOut(OutputModel):
-    """一个用途，以及它此刻指向哪里。没分配时后四格都是 null。"""
+    """模型用途及其当前分配响应模型。"""
 
     purpose: str
     label: str
@@ -313,8 +276,7 @@ class LlmPurposeOut(OutputModel):
     kind: str
     consumer: str
     is_vision_required: bool
-    # 没分配时那一侧还有没有环境变量那一档兜底。⚠ 为假即「不分配就是不启用」
-    has_env_default: bool
+    has_env_default: bool  # 未分配时是否存在默认配置
     provider_id: uuid.UUID | None
     provider_name: str | None
     model_name: str | None

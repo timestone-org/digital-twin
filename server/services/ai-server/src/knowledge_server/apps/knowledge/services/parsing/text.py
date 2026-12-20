@@ -1,13 +1,4 @@
-"""纯文本那一路：md / txt / html / json。
-
-⚠ 四种后缀在这里**按后缀分流**，不共用一种读法：markdown 走 CommonMark
-（`markdown.py`），而 `.txt` / `.log` 走逐行读。把日志当 markdown 解的话，
-一行 `# 注意` 会变成标题、`- 甲` 会变成列表项，于是整份日志被切成一棵假的
-标题树；反过来（把 markdown 当纯文本）只是少了层级，代价小得多。
-
-⚠ html **只剥标签取文本，绝不执行任何脚本**，也不跟外链。解析一份从别人系统
-拉回来的 html 时，那里面可以有任何东西。
-"""
+"""Markdown、纯文本、HTML 与 JSON 文件的本地解析器。"""
 
 import json
 from dataclasses import dataclass
@@ -28,22 +19,18 @@ from knowledge_server.apps.knowledge.services.parsing.structure import (
     pushed,
 )
 
-# `h1`–`h6` 这种标签名的长度
-_HEADING_TAG_LENGTH = 2
-# 一份原件最多解出多少块。⚠ 有上限：一份几十万行的日志会把内存与后面每一层
-# 一起拖垮，而它只表现为「这份文档传上去之后就没动静了」
-MAX_BLOCKS = 20_000
-# JSON 里一条路径最深展开到第几层
-MAX_JSON_DEPTH = 8
+_HEADING_TAG_LENGTH = 2  # 标题标签名称长度
+MAX_BLOCKS = 20_000  # 单文档最大解析块数
+MAX_JSON_DEPTH = 8  # 结构化文本展开最大深度
 
-_MARKDOWN_SUFFIXES = (".md", ".markdown")
-_PLAIN_SUFFIXES = (".txt", ".text", ".log")
-_HTML_SUFFIXES = (".html", ".htm")
-_JSON_SUFFIXES = (".json",)
+_MARKDOWN_SUFFIXES = (".md", ".markdown")  # Markdown 文件后缀
+_PLAIN_SUFFIXES = (".txt", ".text", ".log")  # 纯文本文件后缀
+_HTML_SUFFIXES = (".html", ".htm")  # HTML 文件后缀
+_JSON_SUFFIXES = (".json",)  # JSON 文件后缀
 
 
 def _is_heading_tag(tag: str) -> bool:
-    """`h1`–`h6` 才算标题标签。
+    """判断标签名是否为标题标签。
 
     Args: tag。
     """
@@ -53,9 +40,10 @@ def _is_heading_tag(tag: str) -> bool:
 
 
 class _TextOnly(HTMLParser):
-    """只收文本与标题层级，别的一律丢掉。"""
+    """提取 HTML 文本与标题层级，忽略脚本、样式与无关属性。"""
 
     def __init__(self) -> None:
+        """初始化 HTML 文本提取状态。"""
         super().__init__(convert_charrefs=True)
         self.rows: list[tuple[int, str]] = []
         self._level = 0
@@ -64,37 +52,33 @@ class _TextOnly(HTMLParser):
     def handle_starttag(
         self,
         tag: str,
-        attrs: list[tuple[str, str | None]],  # noqa: ARG002
+        attrs: list[tuple[str, str | None]],  # noqa: ARG002  # 回调接口要求
     ) -> None:
-        """开标签。⚠ 属性一个都不看：href 与 src 是外链，跟过去就等于让一份
-        别人系统里的 html 决定我们去打哪个地址。
+        """记录标题层级并跳过脚本或样式内容。
 
-        Args: tag, attrs（协议要求的形参，本实现刻意不看）。
+        Args: tag, attrs。
         """
-        # ⚠ script 与 style 里的内容是代码不是正文：收进来的话，一段
-        # minified js 会占满整个块，而它读起来像乱码
         if tag in ("script", "style"):
             self._skipping = True
         if _is_heading_tag(tag):
             self._level = int(tag[1])
 
     def handle_endtag(self, tag: str) -> None:
+        """结束标题层级或脚本样式跳过状态。Args: tag。"""
         if tag in ("script", "style"):
             self._skipping = False
         if _is_heading_tag(tag):
             self._level = 0
 
     def handle_data(self, data: str) -> None:
+        """收集非跳过区域内的有效文本。Args: data。"""
         text = data.strip()
         if text and not self._skipping:
             self.rows.append((self._level, text))
 
 
 def _decoded(raw: RawItem) -> str:
-    """把字节按 utf-8 读出来，读不动的字符原样替换掉。
-
-    ⚠ 用 `replace` 而不是抛：现场的文本文件常带一两个非法字节（从别的编码
-    转过来的残留），为一个字符让整份文档摄取失败不值得。
+    """将原件字节解码为文本。
 
     Args: raw。
     """
@@ -102,11 +86,7 @@ def _decoded(raw: RawItem) -> str:
 
 
 def _plain_blocks(text: str) -> list[Block]:
-    """逐行读的纯文本：一行一块，任何记号都不当记号。
-
-    ⚠ 这一路刻意**不认标题与列表**：日志与说明文本里的 `#` 与 `-` 是内容，
-    不是结构；认了的话一份日志会被切成一棵假的标题树，而那棵树会一路带进
-    每一条引用。
+    """按行提取纯文本段落块。
 
     Args: text。
     """
@@ -121,7 +101,7 @@ def _plain_blocks(text: str) -> list[Block]:
 
 
 def _html_blocks(text: str) -> list[Block]:
-    """剥掉标签只留文本，`h1`–`h6` 当标题。
+    """提取 HTML 文档中的标题与段落块。
 
     Args: text。
     """
@@ -144,18 +124,13 @@ def _html_blocks(text: str) -> list[Block]:
 
 
 def _json_rows(node: object, path: tuple[str, ...], out: list[Block]) -> None:
-    """把一棵 JSON 摊成「路径 = 值」的行。
-
-    ⚠ 深度有上限：一份自引用或者极深的结构会把栈用光，而那是一次进程崩溃
-    而不是一条错误。
+    """将 JSON 节点展平为带路径的段落块。
 
     Args: node, path, out。
     """
     if len(out) >= MAX_BLOCKS or len(path) > MAX_JSON_DEPTH:
         return
     if isinstance(node, dict):
-        # ⚠ 收窄一次而不是原样遍历：`isinstance` 从 `object` narrow 出来的是
-        # `dict[Unknown, Unknown]`，直接用会把未知类型一路带下去
         for key, value in cast("dict[object, object]", node).items():
             _json_rows(value, (*path, str(key)), out)
         return
@@ -173,10 +148,7 @@ def _json_rows(node: object, path: tuple[str, ...], out: list[Block]) -> None:
 
 
 def _json_blocks(text: str) -> list[Block]:
-    """一份 JSON 摊成行；解不动就按纯文本逐行读。
-
-    ⚠ 解不动就退纯文本而不是抛：一份后缀写错的文本仍然值得摄取。退的是
-    **纯文本**不是 markdown——一份不是 json 的东西更不会是 markdown。
+    """解析 JSON 文本并生成带路径的块序列，无效时按纯文本处理。
 
     Args: text。
     """
@@ -190,11 +162,7 @@ def _json_blocks(text: str) -> list[Block]:
 
 
 def _blocks_for(filename: str, text: str) -> list[Block]:
-    """按后缀挑一种读法。
-
-    ⚠ 认不出后缀时按**纯文本**读，不按 markdown：走到这里的一定是靠 media
-    type 选中的条目（外部系统拉回来的常常没有像样的文件名），而它们多半就是
-    纯文本。
+    """根据文件名后缀选择对应文本解析方式。
 
     Args: filename, text。
     """
@@ -210,7 +178,7 @@ def _blocks_for(filename: str, text: str) -> list[Block]:
 
 @dataclass(frozen=True)
 class TextParser:
-    """纯文本族的解析器。"""
+    """支持 Markdown、纯文本、HTML 与 JSON 的本地解析器。"""
 
     name: str = "text"
     suffixes: tuple[str, ...] = (
@@ -227,7 +195,7 @@ class TextParser:
     )
 
     def parse(self, raw: RawItem) -> ParsedDocument:
-        """按后缀挑一种读法，产出保结构的块序列。
+        """按文件后缀解析原件为保结构的文档对象。
 
         Args: raw。
         """

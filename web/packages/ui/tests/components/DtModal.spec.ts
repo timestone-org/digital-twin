@@ -1,16 +1,14 @@
-/**
- * @fileoverview 契约：弹窗怎么关得掉，以及**填了一半时怎么关不掉**。
- *
- * ⚠ 误关一次就是十几个字段全没了。点弹窗外面纯属误触，一律不关；Esc 可能只是
- * 习惯性动作，所以第一次只提示、再按一次才真的丢。「关闭」按钮不在此列——
- * 那是瞄准了才点得中的目标。
- */
+/** @fileoverview DtModal 的关闭拦截、焦点管理、缓存隐藏与过渡动效契约测试。 */
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, KeepAlive, nextTick, ref } from 'vue'
 
 import DtModal from '../../src/components/DtModal/DtModal.vue'
 
+/**
+ * 挂载打开状态的弹窗组件。
+ * @param dirty 是否存在未提交更改
+ */
 function mountModal(dirty = false) {
   return mount(DtModal, {
     props: { modelValue: true, title: '编辑数据源', dirty },
@@ -18,12 +16,14 @@ function mountModal(dirty = false) {
   })
 }
 
+/** 获取弹窗遮罩层元素。 */
 function backdrop(): HTMLElement {
   const found = document.body.querySelector<HTMLElement>('.dt-modal__backdrop')
   if (found === null) throw new Error('弹窗没有遮罩')
   return found
 }
 
+/** 在弹窗根节点派发 Escape 键按下事件。 */
 function pressEscape(): void {
   document.body
     .querySelector('.dt-modal')
@@ -32,10 +32,15 @@ function pressEscape(): void {
     )
 }
 
+/**
+ * 统计弹窗触发关闭事件的次数。
+ * @param wrapper 已挂载的弹窗测试包装器
+ */
 function closedTimes(wrapper: ReturnType<typeof mountModal>): number {
   return (wrapper.emitted('update:modelValue') ?? []).length
 }
 
+/** 验证缓存页面停用时隐藏弹窗并在重新激活时保留输入。 */
 it('缓存页停用时隐藏弹窗，再次激活保留输入内容', async () => {
   const visible = ref(true)
   const page = defineComponent({
@@ -69,7 +74,9 @@ it('缓存页停用时隐藏弹窗，再次激活保留输入内容', async () =
   wrapper.unmount()
 })
 
+/** 验证无未提交更改时的弹窗关闭行为。 */
 describe('干净的弹窗', () => {
+  /** 验证点击遮罩层直接关闭弹窗。 */
   it('点外面就关', () => {
     const wrapper = mountModal()
 
@@ -79,6 +86,7 @@ describe('干净的弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证输入法组词期间按 Escape 不关闭弹窗。 */
   it.each([
     ['isComposing', { isComposing: true }],
     ['keyCode 229', { keyCode: 229 }],
@@ -96,6 +104,7 @@ describe('干净的弹窗', () => {
     expect(emitted).toBeUndefined()
   })
 
+  /** 验证按 Escape 键直接关闭干净弹窗。 */
   it('按 Esc 就关', () => {
     const wrapper = mountModal()
 
@@ -106,7 +115,9 @@ describe('干净的弹窗', () => {
   })
 })
 
+/** 验证存在未提交更改时的弹窗关闭拦截行为。 */
 describe('填了一半的弹窗', () => {
+  /** 验证点击遮罩层不关闭脏弹窗并给出提示。 */
   it('点外面不关，只提示——这条路径没有一次是故意的', async () => {
     const wrapper = mountModal(true)
 
@@ -118,6 +129,7 @@ describe('填了一半的弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证多次点击遮罩层仍不关闭脏弹窗。 */
   it('点第二次、第三次照样不关', async () => {
     const wrapper = mountModal(true)
 
@@ -130,6 +142,7 @@ describe('填了一半的弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证首次按 Escape 仅提示而不关闭脏弹窗。 */
   it('第一次 Esc 只提示', async () => {
     const wrapper = mountModal(true)
 
@@ -141,6 +154,7 @@ describe('填了一半的弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证提示显示后再次按 Escape 关闭脏弹窗。 */
   it('提示挂着之后再按一次 Esc 才真的关', async () => {
     const wrapper = mountModal(true)
 
@@ -152,6 +166,7 @@ describe('填了一半的弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证点击关闭按钮直接关闭脏弹窗。 */
   it('「关闭」按钮照常一下就关：那是瞄准了才点得中的目标', () => {
     const wrapper = mountModal(true)
 
@@ -163,6 +178,7 @@ describe('填了一半的弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证弹窗重新打开后重置二次确认拦截状态。 */
   it('重开一次要重新拦一次，不许把上一次的「再按就丢」带过来', async () => {
     const wrapper = mountModal(true)
     pressEscape()
@@ -173,14 +189,18 @@ describe('填了一半的弹窗', () => {
     pressEscape()
     await nextTick()
 
-    // 关一次是上面 setProps 自己造的，这里只看 Esc 有没有再关一次
     expect(closedTimes(wrapper)).toBe(0)
     expect(document.body.textContent).toContain('存在未提交的更改')
     wrapper.unmount()
   })
 })
 
+/** 验证初始打开态挂载时的焦点移入与归还行为。 */
 describe('以打开态挂载的弹窗', () => {
+  /**
+   * 聚焦触发元素后挂载打开态弹窗。
+   * @param trigger 打开前的聚焦元素
+   */
   function mountOpenFrom(trigger: HTMLElement) {
     trigger.focus()
     return mount(DtModal, {
@@ -190,12 +210,14 @@ describe('以打开态挂载的弹窗', () => {
     })
   }
 
+  /** 创建并挂载背景测试按钮。 */
   function backgroundButton(): HTMLButtonElement {
     const button = document.createElement('button')
     document.body.appendChild(button)
     return button
   }
 
+  /** 验证打开后焦点进入弹窗面板内部。 */
   it('焦点进入弹窗，键盘事件才落得到 Esc 与焦点陷阱上', async () => {
     const button = backgroundButton()
     const wrapper = mountOpenFrom(button)
@@ -206,6 +228,7 @@ describe('以打开态挂载的弹窗', () => {
     button.remove()
   })
 
+  /** 验证父级卸载弹窗后焦点归还触发元素。 */
   it('由父级卸载时焦点归还给打开前的元素', async () => {
     const button = backgroundButton()
     const wrapper = mountOpenFrom(button)
@@ -216,21 +239,22 @@ describe('以打开态挂载的弹窗', () => {
   })
 })
 
+/** 验证弹窗入场、离场过渡与缓存停用隐藏行为。 */
 describe('出现与离开的动效', () => {
-  // ⚠ VTU 默认把 Transition 桩掉，不关掉的话这里断言的类名永远不存在
   const realTransition = { stubs: { transition: false } }
 
-  // 离场中的节点在卸载后还会留一帧，不清掉下一条用例会查到它
   afterEach(() => {
     document.body.innerHTML = ''
   })
 
+  /** 获取当前挂载的弹窗根节点元素。 */
   function root(): HTMLElement {
     const found = document.body.querySelector<HTMLElement>('.dt-modal')
     if (found === null) throw new Error('弹窗不在页面上')
     return found
   }
 
+  /** 验证初始打开态挂载时触发入场过渡类。 */
   it('挂载时就开着的弹窗也播入场，否则 v-if 包着的弹窗全部直出', () => {
     const wrapper = mount(DtModal, {
       props: { modelValue: true, title: '编辑' },
@@ -241,6 +265,7 @@ describe('出现与离开的动效', () => {
     wrapper.unmount()
   })
 
+  /** 验证关闭弹窗时触发离场过渡类。 */
   it('关闭时走离场，而不是立刻摘掉节点', async () => {
     const wrapper = mount(DtModal, {
       props: { modelValue: true, title: '编辑' },
@@ -252,6 +277,7 @@ describe('出现与离开的动效', () => {
     wrapper.unmount()
   })
 
+  /** 验证缓存页停用时直接隐藏而不播放离场动效。 */
   it('页面被 KeepAlive 收起时不播离场，弹窗不许留在下一个页面上', async () => {
     const visible = ref(true)
     const page = defineComponent({
@@ -272,7 +298,9 @@ describe('出现与离开的动效', () => {
   })
 })
 
+/** 验证焦点落回 body 时顶层弹窗的键盘接管契约。 */
 describe('焦点掉到 body 上的弹窗', () => {
+  /** 挂载包含输入字段的测试弹窗。 */
   function mountWithField() {
     return mount(DtModal, {
       props: { modelValue: true, title: '新建空调' },
@@ -281,7 +309,7 @@ describe('焦点掉到 body 上的弹窗', () => {
     })
   }
 
-  /** 保存键变成 disabled 时焦点会落回 body：模拟那一刻。 */
+  /** 使当前聚焦元素失焦以模拟焦点落回 body。 */
   async function dropFocus(): Promise<void> {
     await nextTick()
     const active = document.activeElement
@@ -289,6 +317,11 @@ describe('焦点掉到 body 上的弹窗', () => {
     expect(document.activeElement).toBe(document.body)
   }
 
+  /**
+   * 在 body 上派发指定按键事件。
+   * @param key 按键名称
+   * @param shiftKey 是否同时按下 Shift 键
+   */
   function pressOnBody(key: string, shiftKey = false): KeyboardEvent {
     const event = new KeyboardEvent('keydown', {
       key,
@@ -300,6 +333,7 @@ describe('焦点掉到 body 上的弹窗', () => {
     return event
   }
 
+  /** 验证焦点在 body 上时 Escape 仍能关闭弹窗。 */
   it('Esc 照样关', async () => {
     const wrapper = mountWithField()
     await dropFocus()
@@ -310,6 +344,7 @@ describe('焦点掉到 body 上的弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证焦点在 body 上时 Tab 将焦点拉回弹窗内部。 */
   it('Tab 把焦点拉回弹窗，而不是跑到背后的页面上', async () => {
     const wrapper = mountWithField()
     await dropFocus()
@@ -322,6 +357,7 @@ describe('焦点掉到 body 上的弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证多层弹窗叠加时仅顶层响应 Escape 键。 */
   it('叠着两层时只有最上面那层接 Esc', async () => {
     const lower = mountWithField()
     const upper = mount(DtModal, {
@@ -338,6 +374,7 @@ describe('焦点掉到 body 上的弹窗', () => {
     lower.unmount()
   })
 
+  /** 验证关闭后不再响应 body 上派发的按键事件。 */
   it('关掉以后不再接 body 上的按键', async () => {
     const wrapper = mountWithField()
     await wrapper.setProps({ modelValue: false })

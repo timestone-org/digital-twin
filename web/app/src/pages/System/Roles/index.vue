@@ -1,12 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 角色管理：列表、建改删、覆盖式设置角色权限。
- *
- * ⚠ 内置角色的**名称与权限集不可改**（描述仍可改），由后端拦。界面不因此
- * 抽掉入口——权限入口对所有角色都在，只是内置角色打开的是只读视图，并给出
- * 「以此为模板新建」这条出路；判定一律据 `is_builtin` 而不是硬编码角色名。
- *
- * 默认卡片视图：角色数量少、每个都带一串权限码，铺开比挤在单元格里好读。
+ * @fileoverview 角色管理页面，提供角色列表展示以及新建、编辑、克隆、删除和权限配置入口。
  */
 import { computed, onMounted, ref } from 'vue'
 import type { DtDataColumn, RoleSummary } from '@dt/contracts'
@@ -29,6 +23,7 @@ import RoleFormDialog from './components/RoleFormDialog.vue'
 import RolePermissionsDialog from './components/RolePermissionsDialog.vue'
 import RoleRowActions from './components/RoleRowActions.vue'
 
+// 角色列表表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '角色', width: '12rem', card: 'title' },
   { key: 'description', label: '描述', card: 'meta' },
@@ -55,7 +50,6 @@ const codesFor = ref<RoleSummary | null>(null)
 
 const existingNames = computed(() => list.items.value.map((row) => row.name))
 
-/** 导航级闸，与 PermGuard 同一口径；能不能授予永远由后端说了算。 */
 const codesEditable = computed(
   () =>
     codesFor.value !== null &&
@@ -63,15 +57,23 @@ const codesEditable = computed(
     auth.can([PERMISSION_CODES.roleManage]),
 )
 
+/** 打开新建角色表单。 */
 function openCreate(): void {
   formTask.value = { mode: 'create', name: '', description: '', codes: [] }
 }
 
+/**
+ * 打开指定角色的编辑表单。
+ * @param role 待编辑的角色
+ */
 function openEdit(role: RoleSummary): void {
   formTask.value = { mode: 'edit', role }
 }
 
-/** 克隆 = 带种子的新建，不是第三种表单形态。 */
+/**
+ * 以指定角色为模板打开新建角色表单。
+ * @param role 作为模板的角色
+ */
 function openClone(role: RoleSummary): void {
   formTask.value = {
     mode: 'create',
@@ -82,13 +84,20 @@ function openClone(role: RoleSummary): void {
   }
 }
 
+/**
+ * 提示操作结果并刷新角色列表。
+ * @param message 操作成功提示语
+ */
 async function afterWrite(message: string): Promise<void> {
   toast.success(message)
   await list.reload()
 }
 
+/**
+ * 确认并删除指定角色。
+ * @param role 待删除的角色
+ */
 async function removeRole(role: RoleSummary): Promise<void> {
-  // ⚠ 删不成就别问：一个注定被拒的请求换不来任何信息，只换来一条报错
   if (role.user_count > 0) {
     toast.warning(
       `角色「${role.name}」仍关联 ${role.user_count} 个账号。` +
@@ -132,7 +141,6 @@ onMounted(() => {
       </PermGuard>
     </template>
 
-    <!-- h-full + min-h-0 见 AppShell 的契约：main 不滚，高度由页面自己吃满 -->
     <div class="flex h-full min-h-0 flex-col gap-4">
       <DtDataView
         v-model:view="view"

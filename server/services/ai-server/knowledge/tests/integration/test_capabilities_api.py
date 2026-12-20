@@ -1,25 +1,23 @@
-"""能力面：没配任何模型档时也必须答得出来，而不是 5xx。"""
+"""验证能力查询接口在未配置模型时的响应契约与鉴权要求。"""
 
 import httpx
 
 from knowledge_server.app import build_app
 from knowledge_server.settings import API_PREFIX
 
-PATH = f"{API_PREFIX}/capabilities"
+PATH = f"{API_PREFIX}/capabilities"  # 能力查询接口路径
 
 
 async def test_capabilities_answers_without_any_model(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 前端靠它决定摆不摆知识库入口，一个 5xx 会被读成「后端坏了」，
-    于是本该干净缺席的场合变成了一条红色告警。"""
+    """验证未配置任何模型时仍正常返回禁用状态及重排原因。Args: app_client。"""
     response = await app_client.get(PATH)
     assert response.status_code == httpx.codes.OK
     body = response.json()
     assert body["code"] == 0
     assert body["data"]["is_embedding_enabled"] is False
     assert body["data"]["is_model_enabled"] is False
-    # ⚠ 没接重排时如实说「没接」并说得出为什么，而不是干脆不提这一路
     assert body["data"]["rerank"]["is_enabled"] is False
     assert body["data"]["rerank"]["reason"]
 
@@ -27,9 +25,7 @@ async def test_capabilities_answers_without_any_model(
 async def test_capabilities_names_the_two_lanes(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """⚠ 两路都没有回退档了（ADR-0045），但界面仍要说得出检索是怎么做的：
-    这两格恒为 pgvector 与 trgm，而没接嵌入档时也不改口——改口的话，
-    「这套部署的检索是怎么做的」与「此刻能不能用」会被混成一句话。"""
+    """验证能力响应始终标明双路检索名称。Args: app_client。"""
     response = await app_client.get(PATH)
     index = response.json()["data"]["index"]
     assert index["vector"] == "pgvector"
@@ -38,7 +34,7 @@ async def test_capabilities_names_the_two_lanes(
 
 
 async def test_anonymous_is_rejected(settings: object) -> None:
-    """⚠ 能力面同样要认人：它泄露的是「这套部署接了什么」。"""
+    """验证匿名请求访问能力接口会被拒绝。Args: settings。"""
     transport = httpx.ASGITransport(
         app=build_app(settings)  # pyright: ignore[reportArgumentType]
     )

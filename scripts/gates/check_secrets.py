@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""机密扫描闸：复用 ci.yml 的 gitleaks 钉死版本与 .gitleaks.toml 规则。
+"""机密扫描闸。
 
-本地同时扫描 Git 历史（与主干 `1·机密扫描` 逐项一致）与尚未提交的工作树改动，
-避免密钥或误报规则直到合入 main 才暴露。
+使用主干工作流指定的扫描器版本与规则配置，扫描提交历史与工作树改动。
 """
 
 from __future__ import annotations
@@ -20,20 +19,22 @@ from pathlib import Path
 
 from _report import ROOT, GateError, Violation, main, read, run_git
 
-WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
-CONFIG = ROOT / ".gitleaks.toml"
+WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"  # 主干工作流配置路径。
+CONFIG = ROOT / ".gitleaks.toml"  # 机密扫描规则配置文件路径。
+# 扫描器官方发布包下载地址前缀。
 RELEASE_BASE = "https://github.com/gitleaks/gitleaks/releases/download"
-DOWNLOAD_TIMEOUT_S = 60
-SCAN_TIMEOUT_S = 180
-DETAIL_LIMIT = 400
-BINARY_MODE = 0o755
-CHECKSUM_COLUMNS = 2
+DOWNLOAD_TIMEOUT_S = 60  # 下载扫描器超时秒数。
+SCAN_TIMEOUT_S = 180  # 单次机密扫描超时秒数。
+DETAIL_LIMIT = 400  # 违规诊断详情字符上限。
+BINARY_MODE = 0o755  # 缓存可执行文件权限位。
+CHECKSUM_COLUMNS = 2  # 校验和文件有效列数。
 
-_STEP_HEAD = re.compile(r"^\s*- name:\s*gitleaks\s*$")
-_NEXT_STEP = re.compile(r"^\s*- (?:name|uses):")
+_STEP_HEAD = re.compile(r"^\s*- name:\s*gitleaks\s*$")  # 工作流扫描步骤起始行。
+_NEXT_STEP = re.compile(r"^\s*- (?:name|uses):")  # 工作流下一步骤边界行。
+# 工作流中扫描器版本号声明行。
 _VERSION_LINE = re.compile(r"^\s*version=(?P<version>\d+\.\d+\.\d+)\s*$")
 
-_PLATFORM_ASSETS = {
+_PLATFORM_ASSETS = {  # 平台与架构对应的官方压缩包后缀映射。
     ("darwin", "arm64"): "darwin_arm64",
     ("darwin", "x86_64"): "darwin_x64",
     ("linux", "x86_64"): "linux_x64",
@@ -44,7 +45,7 @@ _PLATFORM_ASSETS = {
 
 
 def configured_version() -> str:
-    """从 `ci.yml` 读取 `gitleaks` 钉死版本号，避免本地与主干漂移。"""
+    """从主干工作流配置读取指定的扫描器版本号。"""
     lines = read(WORKFLOW).splitlines()
     for start, line in enumerate(lines):
         if not _STEP_HEAD.match(line):
@@ -59,14 +60,20 @@ def configured_version() -> str:
 
 
 def _cache_binary(version: str) -> Path:
-    """本地缓存的钉死版本 gitleaks 路径。Args: version。"""
+    """获取指定版本扫描器的本地缓存路径。
+
+    Args: version。
+    """
     cache_home = os.environ.get("XDG_CACHE_HOME")
     base = Path(cache_home) if cache_home else Path.home() / ".cache"
     return base / "digitaltwin" / f"gitleaks-{version}" / "gitleaks"
 
 
 def _asset_name(version: str) -> str:
-    """按当前操作系统与架构拼出官方发布压缩包名。Args: version。"""
+    """生成当前平台与架构对应的扫描器压缩包文件名。
+
+    Args: version。
+    """
     key = (sys.platform, platform.machine().lower())
     suffix = _PLATFORM_ASSETS.get(key)
     if suffix is None:
@@ -78,7 +85,10 @@ def _asset_name(version: str) -> str:
 
 
 def _download_file(url: str, destination: Path) -> None:
-    """通过 curl 下载固定发布文件。Args: url, destination。"""
+    """下载远程文件到目标路径。
+
+    Args: url, destination。
+    """
     try:
         completed = subprocess.run(
             [
@@ -110,7 +120,7 @@ def _download_file(url: str, destination: Path) -> None:
 
 
 def _expected_sha256(checksums_text: str, filename: str) -> str:
-    """从官方 checksums.txt 读取目标压缩包的 SHA-256。
+    """从校验和文本中提取目标文件的摘要值。
 
     Args: checksums_text, filename。
     """
@@ -124,7 +134,7 @@ def _expected_sha256(checksums_text: str, filename: str) -> str:
 
 
 def _extract_binary(archive: Path, destination: Path) -> None:
-    """从压缩包仅提取 gitleaks 可执行文件并原子落盘。
+    """从压缩包提取扫描器可执行文件并写入目标路径。
 
     Args: archive, destination。
     """
@@ -157,7 +167,10 @@ def _extract_binary(archive: Path, destination: Path) -> None:
 
 
 def _install_cached_binary(version: str, target: Path) -> Path:
-    """下载、校验证书摘要并缓存钉死版本的 gitleaks。Args: version, target。"""
+    """下载并校验指定版本扫描器后写入缓存路径。
+
+    Args: version, target。
+    """
     asset = _asset_name(version)
     checksums_name = f"gitleaks_{version}_checksums.txt"
     with tempfile.TemporaryDirectory() as workspace:
@@ -180,7 +193,7 @@ def _install_cached_binary(version: str, target: Path) -> Path:
 
 
 def resolve_binary() -> Path:
-    """按环境变量、PATH、本地缓存顺序解析 gitleaks 可执行文件。"""
+    """解析可用的扫描器可执行文件路径。"""
     override = os.environ.get("GITLEAKS_BIN", "").strip()
     if override:
         candidate = Path(override)
@@ -198,7 +211,10 @@ def resolve_binary() -> Path:
 
 
 def _run_gitleaks(command: list[str], cwd: Path) -> tuple[int, str]:
-    """执行 gitleaks 并归并诊断输出。Args: command, cwd。"""
+    """在指定目录执行扫描命令并返回退出码与合并输出。
+
+    Args: command, cwd。
+    """
     try:
         completed = subprocess.run(
             command,
@@ -219,7 +235,10 @@ def _run_gitleaks(command: list[str], cwd: Path) -> tuple[int, str]:
 
 
 def _format_detail(output: str) -> str:
-    """截取脱敏后的关键诊断信息。Args: output。"""
+    """提取脱敏后的关键机密扫描诊断信息。
+
+    Args: output。
+    """
     highlights = [
         line.strip()
         for line in output.splitlines()
@@ -240,7 +259,7 @@ def _format_detail(output: str) -> str:
 
 
 def _working_tree_paths() -> list[str]:
-    """收集工作区未提交、已暂存与未跟踪的相对路径。"""
+    """收集工作区中未提交、已暂存与未跟踪的普通文件相对路径。"""
     raw = run_git("diff", "--name-only", "-z", "HEAD", "--")
     raw += run_git("diff", "--cached", "--name-only", "-z", "HEAD", "--")
     raw += run_git("ls-files", "--others", "--exclude-standard", "-z")
@@ -252,7 +271,7 @@ def _working_tree_paths() -> list[str]:
 
 
 def check_git_history_secrets() -> list[Violation]:
-    """扫描完整 Git 历史，与 ci.yml 的 `1·机密扫描` 使用同一参数。"""
+    """扫描完整提交历史中的疑似机密。"""
     binary = resolve_binary()
     code, output = _run_gitleaks(
         [
@@ -282,7 +301,7 @@ def check_git_history_secrets() -> list[Violation]:
 
 
 def check_working_tree_secrets() -> list[Violation]:
-    """扫描尚未提交的工作树改动，提交前提前暴露泄露或规则误报。"""
+    """扫描当前工作树中未提交改动里的疑似机密。"""
     dirty = _working_tree_paths()
     if not dirty:
         return []
@@ -323,7 +342,7 @@ def check_working_tree_secrets() -> list[Violation]:
     raise GateError(f"gitleaks 工作树扫描异常退出（{code}）：{output[-300:]}")
 
 
-CHECKS = (
+CHECKS = (  # 本闸执行的全部检查项。
     check_git_history_secrets,
     check_working_tree_secrets,
 )

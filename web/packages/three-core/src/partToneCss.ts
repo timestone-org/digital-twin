@@ -1,24 +1,19 @@
-/**
- * @fileoverview 部件这一刻的状态色 → 一段能写进 style 的 CSS 颜色。
- * 装配栏的连接轨用它上色。
- *
- * ⚠ 没配状态染色的部件给**空串**，由调用方退回发丝色：给一个「正常绿」等于替一个
- * 从来没取过数的部件宣布它一切正常。
- * ⚠ 渐变档在 CSS 里混而不是在这里算出 hex：两端都可能是 `--token`，而 token 的
- * 取值只有在有 CSS 级联的宿主里才解析得出来（本文件无 DOM）。
- */
+/** @fileoverview 部件实时状态色到 CSS 颜色字符串的转换工具。 */
 import { partTintColor } from '@dt/twin-config'
 import type { TwinPart, TwinPartValues } from '@dt/twin-config'
 
-/** 颜色规格 → 能写进 style 的字符串；token 要包一层 `var()`。 */
+/**
+ * 将颜色规格转换为可用于样式属性的字符串。
+ * @param spec 颜色字面量或 CSS 变量名
+ */
 function cssColor(spec: string): string {
   return spec.startsWith('--') ? `var(${spec})` : spec
 }
 
 /**
- * 一个部件此刻该显示成什么颜色；不取数或一档都没命中时给空串。
- * @param part 归一化后的部件
- * @param values 部件状态染色那一路实时值，按部件 id 索引
+ * 计算部件当前的 CSS 状态颜色；未配置染色或无有效读数时返回空串。
+ * @param part 归一化后的部件配置
+ * @param values 按部件 ID 索引的实时状态值
  */
 export function partToneCss(part: TwinPart, values: TwinPartValues): string {
   if (part.tint === null) return ''

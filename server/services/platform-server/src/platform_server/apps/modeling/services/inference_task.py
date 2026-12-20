@@ -1,4 +1,4 @@
-"""在推理工作进程内核验、缓存及运行已发布模型。"""
+"""提供已发布模型制品的核验、复用与批量预测任务函数。"""
 
 import json
 from dataclasses import dataclass
@@ -25,7 +25,7 @@ type Prediction = list[float | None]
 
 @dataclass(frozen=True)
 class ArtifactIdentity:
-    """版本固定的制品引用与校验参数。"""
+    """模型制品标识与完整性校验参数。"""
 
     key: str
     digest: str
@@ -33,7 +33,7 @@ class ArtifactIdentity:
     runtime: dict[str, str]
 
     def cache_key(self) -> str:
-        """为相同摘要和运行时约束生成稳定键。"""
+        """根据摘要、版本与运行时信息生成稳定键。"""
         return json.dumps(
             [self.digest, self.version, self.runtime], sort_keys=True
         )
@@ -41,7 +41,7 @@ class ArtifactIdentity:
 
 @dataclass(frozen=True)
 class ScoreRows:
-    """无需数据库连接或网络凭据的预测批次。"""
+    """用于离线执行的批量预测输入数据。"""
 
     serving: dict[str, object]
     rows: list[PredictionRow]
@@ -49,19 +49,19 @@ class ScoreRows:
 
 @dataclass(frozen=True)
 class RequiredArtifact:
-    """工作进程的缓存尚未装入该版本。"""
+    """表示目标模型制品尚未加载。"""
 
 
 @dataclass(frozen=True)
 class ArtifactLoadRejected:
-    """工作进程拒绝加载该二进制制品。"""
+    """表示模型制品校验未通过。"""
 
     reason: str
 
 
 @lru_cache(maxsize=1)
 def _models() -> ArtifactCache:
-    """每个工作进程只持有一份有界模型缓存。"""
+    """返回当前执行上下文复用的有界模型缓存。"""
     return ArtifactCache()
 
 
@@ -69,7 +69,7 @@ def verify_artifact(
     identity: ArtifactIdentity,
     payload: bytes | None = None,
 ) -> RequiredArtifact | ArtifactLoadRejected | None:
-    """在推理工作进程内校验并缓存二进制制品。Args: identity, payload。"""
+    """核验并加载指定模型制品。Args: identity, payload。"""
     key = identity.cache_key()
     if _models().get(key) is not None:
         return None
@@ -93,7 +93,7 @@ def score(
     identity: ArtifactIdentity | None,
     payload: bytes | None = None,
 ) -> Prediction | RequiredArtifact | AppError:
-    """对一批输入运行冻结模型。Args: rows, identity, payload。"""
+    """对输入样本批次执行冻结模型预测。Args: rows, identity, payload。"""
     try:
         estimator: object | None = None
         if identity is not None:

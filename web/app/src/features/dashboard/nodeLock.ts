@@ -1,23 +1,28 @@
-/**
- * @fileoverview 节点锁定状态：存 `configJson.__locked`（双下划线 = schema 外私有键，
- * 随保存、撤销与导入导出自动透传）。祖先锁定时后代同步受保护，画布点击直接透传。
- */
+/** @fileoverview 节点及其后代的有效锁定状态查询与锁定配置更新。 */
 import type { DashboardNodePayload } from '@dt/contracts'
 
-/** 节点锁定标记在 configJson 里的私有键。 */
-export const NODE_LOCKED_KEY = '__locked'
+export const NODE_LOCKED_KEY = '__locked' // 节点锁定标记在 configJson 中的私有键
 
-const MAX_WALK = 64 // 祖先链遍历护栏，脏数据成环时不死循环
+const MAX_WALK = 64 // 祖先链遍历层数上限
 
+/** 可读写锁定标记的节点配置子集。 */
 type Lockable = Pick<DashboardNodePayload, 'configJson'>
+/** 用于判断有效锁定状态的节点关系子集。 */
 type LockNode = Pick<DashboardNodePayload, 'id' | 'parentId' | 'configJson'>
 
-/** 节点自身是否显式锁定。 */
+/**
+ * 判断节点自身是否已显式锁定。
+ * @param node 目标节点
+ */
 export function isNodeLocked(node: Lockable): boolean {
   return node.configJson[NODE_LOCKED_KEY] === true
 }
 
-/** 节点自身或任意祖先锁定即视为有效锁定，画布交互应跳过它。 */
+/**
+ * 判断节点自身或任意祖先是否处于锁定状态。
+ * @param nodeId 目标节点 ID
+ * @param nodes 节点集合
+ */
 export function isEffectivelyLocked(
   nodeId: string,
   nodes: readonly LockNode[],
@@ -31,7 +36,10 @@ export function isEffectivelyLocked(
   return false
 }
 
-/** 一次算出全部有效锁定节点的 id 集合（含被锁定容器的后代）。 */
+/**
+ * 计算节点列表中所有处于有效锁定状态的节点 ID 集合。
+ * @param nodes 节点集合
+ */
 export function lockedNodeIdsOf(
   nodes: readonly LockNode[],
 ): ReadonlySet<string> {
@@ -51,8 +59,9 @@ export function lockedNodeIdsOf(
 }
 
 /**
- * 切换锁定后的新配置；解锁时删键避免 JSON 留 `false` 噪声。
- * 状态无变化返回 null，调用方据此跳过，避免向撤销栈压空步骤。
+ * 返回更新节点锁定状态后的新配置；解锁时移除标记键，无变化时返回 null。
+ * @param node 目标节点
+ * @param locked 目标锁定状态
  */
 export function configWithLocked(
   node: Lockable,

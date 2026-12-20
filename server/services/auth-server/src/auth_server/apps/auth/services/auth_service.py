@@ -1,4 +1,4 @@
-"""会话与个人资料自服务：登录、刷新、登出、注册、改自己的资料与密码。"""
+"""提供登录、令牌刷新、登出、注册、嵌入会话与个人资料维护服务。"""
 
 import uuid
 from collections.abc import Callable
@@ -50,15 +50,14 @@ _logger = get_logger("auth.session")
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
-# 用户不存在时也走一次散列校验，让「账号存在与否」不能由响应耗时推断
-_TIMING_DECOY = (
+_TIMING_DECOY = (  # 不存在账号时用于平衡校验耗时的占位值
     "$argon2id$v=19$m=65536,t=3,p=4$"
     "AAAAAAAAAAAAAAAAAAAAAA$0000000000000000000000000000000"
 )
 
 
 async def _take_login_attempt(limiter: FixedWindowLimiter, key: str) -> None:
-    """记一次登录尝试，保持登录面专属错误码。Args: limiter, key。"""
+    """记录一次登录尝试并在超限时抛出登录限流错误。Args: limiter, key。"""
     try:
         await limiter.hit(key)
     except RateLimited as error:
@@ -69,7 +68,7 @@ async def _take_login_attempt(limiter: FixedWindowLimiter, key: str) -> None:
 
 @dataclass(frozen=True)
 class AuthService:
-    """会话面的业务逻辑。事务边界在这一层。"""
+    """提供账号认证、会话管理与自助资料维护服务。"""
 
     tokens: TokenService
     api_keys: ApiKeyService
@@ -84,9 +83,9 @@ class AuthService:
     async def login(
         self, sessions: SessionFactory, *, login: str, password: str
     ) -> SessionOut:
-        """账号口令登录，按登录标识及稳定账号分别计数。
+        """校验账号口令并创建登录会话。
 
-        Args: sessions, login（用户名或邮箱）, password。
+        Args: sessions, login, password。
         """
         login_key = login.strip().lower()
         await _take_login_attempt(self.login_limiter, login_key)
@@ -119,7 +118,7 @@ class AuthService:
     async def refresh(
         self, session: AsyncSession, *, refresh_token: str
     ) -> SessionOut:
-        """轮换令牌。旧刷新令牌立即失效，重复使用视为重放。
+        """使用刷新令牌轮换并签发新的会话令牌。
 
         Args: session, refresh_token。
         """
@@ -137,7 +136,7 @@ class AuthService:
     async def create_embed_session(
         self, sessions: SessionFactory, *, api_key: str
     ) -> EmbedSessionOut:
-        """用 API 密钥创建无刷新能力的短期嵌入会话。
+        """使用 API 密钥创建短期嵌入会话。
 
         Args: sessions, api_key。
         """
@@ -164,7 +163,7 @@ class AuthService:
         )
 
     async def logout(self, *, refresh_token: str) -> None:
-        """登出。重复调用无副作用。
+        """吊销刷新令牌以结束会话。
 
         Args: refresh_token。
         """
@@ -177,14 +176,12 @@ class AuthService:
         payload: RegistrationIn,
         source_ip: str | None = None,
     ) -> UserDetailOut:
-        """自助注册。角色由服务端按配置指派；先按来源 IP 限流并离线散列再落库。
+        """办理用户自助注册并返回新用户详情。
 
         Args: sessions, payload, source_ip。
         """
         if not self.signup_enabled:
             raise SignupDisabled("本系统未开放自助注册")
-        # ⚠ 按可信来源 IP 限流而非用户名：用户名本来全局唯一，按用户名计数
-        # 可通过换不同用户名彻底绕过注册限额
         limiter_key = (
             f"ip:{source_ip}" if source_ip else payload.username.lower()
         )
@@ -219,7 +216,7 @@ class AuthService:
         user: User,
         payload: MeUpdateIn,
     ) -> UserDetailOut:
-        """改自己的资料。改不了启停、角色与权限。
+        """更新当前用户的个人资料。
 
         Args: session, user, payload。
         """
@@ -232,7 +229,6 @@ class AuthService:
         try:
             await session.flush()
         except IntegrityError as error:
-            # 预检之后仍可能被并发请求抢先，唯一约束才是最后一道
             raise Conflict("该邮箱已被占用") from error
         return to_user_detail(await load_identity(session, user))
 
@@ -244,7 +240,7 @@ class AuthService:
         current_hashed_password: str,
         payload: ChangePasswordIn,
     ) -> None:
-        """在连接池之外完成旧口令核对与新口令散列，再以短事务原子轮换。
+        """通过会话工厂校验旧口令并更新当前用户口令。
 
         Args: sessions, user_id, current_hashed_password, payload。
         """
@@ -269,7 +265,7 @@ class AuthService:
         user: User,
         payload: ChangePasswordIn,
     ) -> None:
-        """改自己的密码，必须验旧密码。
+        """校验旧口令并更新当前用户口令。
 
         Args: session, user, payload。
         """
@@ -293,10 +289,13 @@ class AuthService:
         *,
         attempt_limiter: FixedWindowLimiter | None = None,
     ) -> None:
+        """核验登录口令及账号可用状态。
+
+        Args: credentials, password, attempt_limiter。
+        """
         verified = await self.hasher.verify(
             password, credentials.hashed_password
         )
-        # 同一次登录的并发重散列校验沿用首次计数。
         if attempt_limiter is not None:
             await _take_login_attempt(attempt_limiter, str(credentials.user_id))
         if not verified:
@@ -313,6 +312,10 @@ class AuthService:
         credentials: LoginCredentials,
         upgraded_hash: str | None,
     ) -> Identity | None:
+        """记录登录结果并返回用户身份。
+
+        Args: sessions, credentials, upgraded_hash。
+        """
         async with sessions() as session:
             user = await user_crud.record_verified_login(
                 session, credentials, self.clock(), upgraded_hash
@@ -327,6 +330,10 @@ class AuthService:
         credentials: LoginCredentials,
         password: str,
     ) -> Identity:
+        """在凭据变更冲突时重新核验并确认登录身份。
+
+        Args: sessions, credentials, password。
+        """
         async with sessions() as session:
             user = await user_crud.get(session, credentials.user_id)
             current = LoginCredentials.from_user(user) if user else None
@@ -335,7 +342,6 @@ class AuthService:
             or current.refresh_generation != credentials.refresh_generation
         ):
             raise InvalidCredentials("用户名或密码错误")
-        # 同一口令的并发重散列不改变刷新代次，须重新验证散列再确认。
         if not current.is_active:
             raise AccountDisabled("账号已停用，请联系管理员")
         if not await self.hasher.verify(password, current.hashed_password):
@@ -346,6 +352,10 @@ class AuthService:
         return identity
 
     def _session_out(self, identity: Identity) -> SessionOut:
+        """为已认证身份签发令牌对并构造会话响应。
+
+        Args: identity。
+        """
         pair = self.tokens.issue_pair(
             identity.user.id,
             generation=identity.user.refresh_generation,
@@ -357,22 +367,30 @@ class AuthService:
 
     @staticmethod
     async def _insert_user(session: AsyncSession, user: User) -> None:
+        """写入新用户记录并在唯一冲突时抛出冲突错误。
+
+        Args: session, user。
+        """
         session.add(user)
         try:
             await session.flush()
         except IntegrityError as error:
-            # 唯一约束才是并发下唯一可靠的手段，「先查再插」不是
             raise Conflict("用户名或邮箱已被占用") from error
 
     @staticmethod
     async def _email_taken(
         session: AsyncSession, email: str, current_id: uuid.UUID
     ) -> bool:
+        """判断指定邮箱是否已被其他用户占用。
+
+        Args: session, email, current_id。
+        """
         owner = await user_crud.get_by_login(session, email)
         return owner is not None and owner.id != current_id
 
 
 def _to_token_out(pair: TokenPair) -> TokenPairOut:
+    """将令牌对转换为对外响应模型。Args: pair。"""
     return TokenPairOut(
         access_token=pair.access_token,
         refresh_token=pair.refresh_token,

@@ -26,7 +26,7 @@ from platform_server.apps.modeling.services.open_model_service import (
 )
 from platform_server.apps.modeling.services.serving import compile_model
 
-DECIMAL_PATTERN = re.compile(
+DECIMAL_PATTERN = re.compile(  # 十进制数值校验正则
     r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$"
 )
 

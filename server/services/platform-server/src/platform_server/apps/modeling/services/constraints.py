@@ -1,13 +1,9 @@
-"""认出一次完整性错误撞的是哪条约束，只有编码唯一约束才算「已占用」。"""
+"""识别数据库完整性错误命中的约束名称。"""
 
 from sqlalchemy.exc import IntegrityError
 
 
 def violates(error: IntegrityError, constraint: str) -> bool:
-    """这次错误是不是撞了指定约束。
-
-    ⚠ 约束名在驱动异常上，SQLAlchemy 的适配层把它挂在 `orig.__cause__`。
-    Args: error, constraint。
-    """
+    """判断完整性错误是否命中指定约束名。Args: error, constraint。"""
     cause = getattr(error.orig, "__cause__", None)
     return getattr(cause, "constraint_name", None) == constraint

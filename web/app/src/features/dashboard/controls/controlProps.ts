@@ -1,31 +1,24 @@
-/**
- * @fileoverview 配置控件的统一契约：每个控件收同一组 props、抛同一个事件。
- * ⚠ 名字写错时 typecheck 与 lint 双双放行（Vue 的模板检查够不到 prop 名），
- * 所以名字只在这里定义一次，控件与派发器都从这里取类型，另有契约测试兜底。
- */
+/** @fileoverview 配置控件共用的 props 与事件类型契约。 */
 import type { ConfigField } from '@dt/contracts'
 
-/** 一个配置控件收到的全部 props。 */
+/** 配置控件接收的 props 契约。 */
 export interface ConfigControlProps {
-  /** 这个字段的清单声明。 */
+  /** 字段的清单声明。 */
   field: ConfigField
-  /** 当前值，可能没配过。 */
+  /** 字段当前值。 */
   value: unknown
-  /** 递归深度，顶层是 0。 */
+  /** 控件嵌套深度。 */
   depth?: number | undefined
-  /** 当前字段标签关联的主输入。 */
+  /** 关联标签的主输入元素标识。 */
   controlId?: string | undefined
+  /** 是否禁用控件。 */
   disabled?: boolean | undefined
-  /** 批量编辑时，用子路径独立提交字体或样式的单个覆盖项。 */
+  /** 提交单个子键覆盖值的回调。 */
   updateSubkey?:
     ((key: string, value: unknown, continuous: boolean) => void) | undefined
 }
 
-/**
- * 一个配置控件抛出的事件。
- * `isContinuous` 为真表示这是一次**连续输入**（打字、拖滑杆、拖取色器），
- * 撤销栈据它把同一个字段的连续几笔并成一笔。
- */
+/** 配置控件抛出的事件契约。 */
 export interface ConfigControlEmits {
   update: [value: unknown, isContinuous: boolean]
 }

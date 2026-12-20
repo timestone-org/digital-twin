@@ -1,8 +1,4 @@
-"""大屏缩略图表：一张屏一行，存客户端截图的 data URL。
-
-⚠ 独立成表而不是给 `dashboards` 加一列：缩略图是几十 KB 的 base64，而列表
-查询每次都会把整行读出来——挂在主表上会让「列出 60 张屏」变成拖几 MB。
-"""
+"""定义大屏缩略图的数据表模型。"""
 
 import uuid
 
@@ -13,13 +9,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from lib.db import TimestampMixin
 from platform_server.apps.dashboard.models.base import Base
 
-# data URL 的长度上限，超了直接拒。1.5 MiB 的 base64 ≈ 1.1 MiB 原图，
-# 够一张 JPEG 缩略图用，也拦得住「把原尺寸 PNG 整张塞进来」
-MAX_THUMBNAIL_CHARS = 1_572_864
+MAX_THUMBNAIL_CHARS = 1_572_864  # 缩略图数据长度上限
 
 
 class DashboardThumbnail(TimestampMixin, Base):
-    """一张大屏的缩略图。主键即 `dashboard_id`，一屏一张。"""
+    """表示一张大屏对应的缩略图记录。"""
 
     __tablename__ = "dashboard_thumbnails"
 

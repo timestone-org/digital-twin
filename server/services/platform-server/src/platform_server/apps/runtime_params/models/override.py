@@ -1,11 +1,4 @@
-"""运行参数覆盖表：一项一行，且**只存被改过的项**。
-
-删掉一行即恢复默认，此后该项重新跟随环境变量。稀疏存储换来的是「新增配置项
-零迁移」——参数目录是代码里的一张表，加一项不该动数据库。
-
-⚠ 环境变量是永久默认值而不是一次性播种：这张表里没有的项，每次读都回落到
-当时的环境变量，而不是启动时抄一份存进来。
-"""
+"""运行参数覆盖项 ORM 模型定义。"""
 
 from datetime import datetime
 from typing import Any
@@ -18,15 +11,15 @@ from platform_server.apps.runtime_params.models.base import Base
 
 
 class RuntimeParamOverride(Base):
-    """某个运行参数的覆盖值。`(section, key)` 复合主键。"""
+    """运行参数覆盖值记录模型。"""
 
     __tablename__ = "runtime_param_overrides"
 
     section: Mapped[str] = mapped_column(Text, primary_key=True)
-    # 配置模型上的字段名，不带服务前缀
+    # 参数键名
     key: Mapped[str] = mapped_column(Text, primary_key=True)
     value_json: Mapped[Any] = mapped_column(JSONB, nullable=False)
-    # 本项此前的有效值，供复盘定位「从多少改到多少」；首次覆盖时是当时的默认值
+    # 变更前的有效值快照
     previous_value_json: Mapped[Any] = mapped_column(JSONB, nullable=True)
     updated_by: Mapped[str] = mapped_column(
         Text, nullable=False, server_default=""

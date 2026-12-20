@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 输入框上方的检索范围选择器：默认「全部知识库」，可勾选几个库
- * （ADR-0044）。改了对这个会话后续都生效。
- *
- * ⚠ 「全部」只能由那一项**显式**选出来。取消最后一个勾不算全部——那样的话，
- * 用户清空了选择，检索却悄悄扩到了他刚排除掉的那些库，所以最后一个勾禁掉。
- *
- * ⚠ 已经被删掉的库照样列出来并标一句：从范围里抹掉等于替用户把边界改宽，
- * 而他从界面上看不出来。
- */
+/** @fileoverview 对话检索范围选择器，默认不限范围，支持勾选特定知识库。 */
 import { computed, ref } from 'vue'
 import type { KnowledgeChatScopeBase } from '@dt/contracts'
 import { DtCheckbox, DtIcon, DtPagination, DtPopover, DtTag } from '@dt/ui'
@@ -17,18 +8,18 @@ import type { KnowledgeBase } from '@/api/knowledge'
 import { idsOf, scopeLabel, toggled } from '../scripts/chatScope'
 
 const props = defineProps<{
-  /** 这个人看得见的库。取不到时只剩「全部」一项。 */
+  /** 可选的知识库列表。 */
   bases: readonly KnowledgeBase[]
-  /** 此刻的范围；null = 全部知识库。 */
+  /** 当前检索范围，null 表示全部知识库。 */
   scope: readonly KnowledgeChatScopeBase[] | null
-  /** 回合正跑着时不许改：改了这一轮已经发出去的工具还按旧范围跑。 */
+  /** 是否禁用范围修改。 */
   disabled: boolean
 }>()
 
 const emit = defineEmits<{ change: [ids: string[] | null] }>()
 
 const page = ref(1)
-const PAGE_SIZE = 20
+const PAGE_SIZE = 20 // 单页展示的知识库数量
 const hasPages = computed(() => props.bases.length > PAGE_SIZE)
 const visibleBases = computed(() => {
   const current = Math.max(
@@ -40,17 +31,25 @@ const visibleBases = computed(() => {
 
 const label = computed(() => scopeLabel(props.scope))
 const picked = computed(() => idsOf(props.scope))
-/** 范围里那几个已经不在了的库，单独列在下面。 */
+/** 当前范围中已不存在的知识库。 */
 const missing = computed(() =>
   (props.scope ?? []).filter((one) => one.is_missing),
 )
-/** 只剩最后一个勾时不许再取消：不限库走「全部知识库」那一项。 */
+/** 是否仅剩最后一个已选知识库。 */
 const isLast = computed(() => picked.value?.length === 1)
 
+/**
+ * 判断指定知识库当前是否处于选中状态。
+ * @param baseId 知识库标识
+ */
 function isPicked(baseId: string): boolean {
   return picked.value === null || picked.value.includes(baseId)
 }
 
+/**
+ * 切换指定知识库的选中状态并通知外层更新范围。
+ * @param baseId 知识库标识
+ */
 function toggle(baseId: string): void {
   if (props.disabled) return
   emit('change', toggled(props.scope, baseId, props.bases))
@@ -195,7 +194,6 @@ function toggle(baseId: string): void {
   flex-direction: column;
   gap: 0.5rem;
   min-width: 14rem;
-  /* 库多了也不许把面板顶穿视口，列表自己滚 */
   max-height: 18rem;
   overflow-y: auto;
 }

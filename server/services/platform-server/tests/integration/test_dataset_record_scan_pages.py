@@ -1,9 +1,4 @@
-"""台账取行对着真库跑：整行扫描分页取、序列只搬点名的列。
-
-⚠ `statement_timeout` 把结果传回客户端的时间也算在内：一行带着三列 JSON 能有
-十几 KB，一条语句整搬一天的行，跨网就是好几秒，而库里执行只要几毫秒——现象是
-重算与趋势一律「服务暂时不可用」。这一类只有真库上数语句条数才逮得到。
-"""
+"""验证台账记录分页扫描无漏无重、尊重调用锚点并仅保留指定键。"""
 
 import uuid
 from collections.abc import Iterator
@@ -29,26 +24,23 @@ from platform_server.apps.dataset.services.effective import merge_effective
 
 pytestmark = pytest.mark.requires_postgres
 
-START = datetime(2026, 11, 9, 0, 0, tzinfo=UTC)
-# 一页两行：七个时刻 + 同一时刻上的第二行，翻页必然跨过那对同 ts 的行
-PAGE_ROWS = 2
+START = datetime(2026, 11, 9, 0, 0, tzinfo=UTC)  # 测试时间序列起点
+PAGE_ROWS = 2  # 每页扫描行数上限
+# 连续测试时刻列表
 MOMENTS = [START + timedelta(minutes=minute) for minute in range(7)]
-SHARED_TS = MOMENTS[3]
-EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
-FOREVER = datetime(2100, 1, 1, tzinfo=UTC)
+SHARED_TS = MOMENTS[3]  # 同刻重复行时刻
+EPOCH = datetime(2000, 1, 1, tzinfo=UTC)  # 查询窗口下界
+FOREVER = datetime(2100, 1, 1, tzinfo=UTC)  # 查询窗口上界
 
 
 @contextmanager
 def counted_scans(session: AsyncSession) -> Iterator[list[str]]:
-    """数这条连接上发出了几条取台账行的 SELECT。
-
-    Args: session。
-    """
+    """统计指定会话发出的台账记录查询语句。Args: session。"""
     issued: list[str] = []
-    # 回滚夹具里会话绑的是那一条共用连接；连接与引擎都能挂这个事件
     engine = session.sync_session.get_bind()
 
     def on_execute(*args: Any) -> None:
+        """收集针对台账记录表的查询语句。Args: args。"""
         statement = str(args[2])
         if statement.lstrip().startswith("SELECT") and (
             "dataset_records" in statement
@@ -87,7 +79,7 @@ async def seed(
 
 @pytest.fixture
 def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
-    """把一页压到两行，让八行的扫描必须翻页。"""
+    """将单页扫描行数调小以覆盖多页翻页路径。Args: monkeypatch。"""
     monkeypatch.setattr(
         record_module, "SCAN_PAGE_ROWS", PAGE_ROWS, raising=False
     )
@@ -97,6 +89,7 @@ def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_the_oldest_first_scan_pages_without_gaps_or_repeats(
     app_context: AppContext,
 ) -> None:
+    """验证正序分页扫描完整返回所有记录且无缺失重复。Args: app_context。"""
     table_id, keys = await seed(app_context)
     window = RecordWindow(table_id=table_id, since=EPOCH, until=FOREVER)
 
@@ -107,7 +100,6 @@ async def test_the_oldest_first_scan_pages_without_gaps_or_repeats(
             )
 
     assert [(row.ts, row.row_id) for row in rows] == keys
-    # 八行 + 判触顶多查的一行，按两行一页至少五条语句
     assert len(issued) >= len(keys) // PAGE_ROWS + 1
 
 
@@ -115,6 +107,7 @@ async def test_the_oldest_first_scan_pages_without_gaps_or_repeats(
 async def test_the_newest_first_scan_keeps_the_newest_batch_when_truncated(
     app_context: AppContext,
 ) -> None:
+    """验证倒序分页扫描截断时保留最新一批记录。Args: app_context。"""
     table_id, keys = await seed(app_context)
     window = RecordWindow(table_id=table_id, since=EPOCH, until=FOREVER)
     limit = 4
@@ -125,7 +118,6 @@ async def test_the_newest_first_scan_keeps_the_newest_batch_when_truncated(
                 session, window=window, limit=limit
             )
 
-    # 多取的那一行只用来判触顶：回的是最新 limit + 1 行，倒序
     assert [(row.ts, row.row_id) for row in rows] == keys[::-1][: limit + 1]
     assert len(issued) == len(rows) // PAGE_ROWS + 1
 
@@ -134,7 +126,7 @@ async def test_the_newest_first_scan_keeps_the_newest_batch_when_truncated(
 async def test_paging_respects_the_callers_own_anchor(
     app_context: AppContext,
 ) -> None:
-    # 记录列表自己就是键集翻页：它的锚点与扫描内部的分页锚点不许互相覆盖
+    """验证内部分页不会覆盖调用方传入的游标锚点。Args: app_context。"""
     table_id, keys = await seed(app_context)
     anchor = keys[5]
     window = RecordWindow(
@@ -152,8 +144,7 @@ async def test_paging_respects_the_callers_own_anchor(
 async def test_the_picked_scan_keeps_only_the_named_keys_with_presence(
     app_context: AppContext,
 ) -> None:
-    # ⚠ 公式列「算出空也算数」：computed 里的 null 必须原样在场，丢了就会让
-    # values 里的旧值借尸还魂；可空列里的 JSON null 也不许让整条语句报错
+    """验证按列裁剪扫描仅保留指定键并保留空值存在性。Args: app_context。"""
     table = await create_table(
         app_context.client, code=f"pick_{uuid7().hex[:8]}"
     )

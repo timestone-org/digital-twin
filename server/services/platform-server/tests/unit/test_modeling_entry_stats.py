@@ -1,7 +1,4 @@
-"""入口列的训练期统计：摘要里没有的统计不冒充成 0。
-
-⚠ 冒充成 `min=max=0` 的话，每一次带非零值的预测都会报「超出训练区间」。
-"""
+"""入口列训练期统计保留与缺失值不置零测试。"""
 
 from platform_server.apps.modeling.services.entry_contract import _entry_column
 from platform_server.apps.modeling.services.open_model_service import (
@@ -10,12 +7,14 @@ from platform_server.apps.modeling.services.open_model_service import (
 
 
 def test_a_column_without_stats_freezes_no_range() -> None:
+    """验证无统计摘要的入口列不冻结数值范围。"""
     column = _entry_column("温度", {})
     assert column.stats == {}
     assert not _is_outside(5.0, dict(column.stats))
 
 
 def test_an_all_null_column_keeps_only_the_stats_it_has() -> None:
+    """验证全空列仅保留实际存在的统计项。"""
     column = _entry_column(
         "温度", {"温度": {"min": None, "max": None, "null_ratio": 1.0}}
     )
@@ -23,6 +22,7 @@ def test_an_all_null_column_keeps_only_the_stats_it_has() -> None:
 
 
 def test_real_stats_are_kept() -> None:
+    """验证已有统计项会被完整保留并参与区间判定。"""
     column = _entry_column(
         "温度", {"温度": {"min": 1, "max": 9.5, "p50": 4.0, "null_ratio": 0}}
     )

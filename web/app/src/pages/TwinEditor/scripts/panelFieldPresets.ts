@@ -1,22 +1,17 @@
-/**
- * @fileoverview 信息牌上的常用测点：加一个字段本来要填标签、单位、小数位、画法与
- * 量程五处，而现场牌子上写的多半就是这十来种量。
- * ⚠ 只预填展示口径，**不碰取数**——点位仍要自己绑，预设猜不出该接哪个点。
- * ⚠ 量程是**行业常见档**不是真实量程：现场的表跨度差得远，配完要按本项目改。
- */
+/** @fileoverview 信息牌常用测点字段的展示口径预设定义。 */
 import {
   DEFAULT_PANEL_STATE,
   type TwinPanelFieldKind,
   type TwinPanelState,
 } from '@dt/twin-config'
 
-/** 一种常用测点的展示口径。 */
+/** 常用测点字段的展示口径预设。 */
 export interface PanelFieldPreset {
-  /** 稳定 id，用作菜单项键与测试断言。 */
+  /** 预设稳定标识。 */
   id: string
   label: string
   unit: string
-  /** 小数位；null = 原样上屏，不做四舍五入。 */
+  /** 显示小数位；为空时保持原始值。 */
   decimals: number | null
   kind: TwinPanelFieldKind
   min: number
@@ -24,10 +19,7 @@ export interface PanelFieldPreset {
   state?: TwinPanelState
 }
 
-/**
- * 工业现场牌面上最常出现的量。顺序按出现频次，不按字母序——
- * 菜单是拿来点的，不是拿来查字典的。
- */
+// 常用测点展示口径预设列表
 export const PANEL_FIELD_PRESETS: readonly PanelFieldPreset[] = [
   {
     id: 'temperature',

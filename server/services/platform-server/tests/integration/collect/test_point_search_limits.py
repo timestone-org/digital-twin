@@ -1,4 +1,4 @@
-"""真实 PostgreSQL 守点位候选扩容、精确优先与数据源隔离。"""
+"""验证点位检索候选数量上限、精确匹配优先与数据源隔离。"""
 
 import uuid
 
@@ -17,8 +17,8 @@ from platform_server.apps.collect.services.point_embedding import (
 from platform_server.apps.collect.services.point_search import PointSearch
 
 pytestmark = pytest.mark.requires_postgres
-MATCHES = "/api/v1/platform/collect-point-matches"
-PROFILE = PointEmbeddingProfile(
+MATCHES = "/api/v1/platform/collect-point-matches"  # 点位检索接口路径
+PROFILE = PointEmbeddingProfile(  # 测试嵌入配置
     AiClient("http://ai.test", SecretStr("test")),
     "point-search-limits",
 )
@@ -28,16 +28,17 @@ PROFILE = PointEmbeddingProfile(
 def same_connection_search(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """让搜索短事务复用用例保存点。Args: app_context, monkeypatch。"""
+    """为检索服务注入当前测试会话工厂。Args: app_context, monkeypatch。"""
 
     def build_search(_database: object, _cipher: object) -> PointSearch:
+        """构造复用测试会话的检索服务实例。Args: _database, _cipher。"""
         return PointSearch(app_context.sessions, None)
 
     monkeypatch.setattr(point_matches, "PointSearch", build_search)
 
 
 async def seed_points(context: AppContext) -> str:
-    """创建超出单路候选预算的点位。Args: context。"""
+    """创建超出默认候选数量的点位数据集。Args: context。"""
     source = await create_source(context.client)
     await create_points(
         context.client,
@@ -49,17 +50,17 @@ async def seed_points(context: AppContext) -> str:
 
 
 async def profile(_client: object) -> PointEmbeddingProfile:
-    """读取固定测试嵌入档。Args: _client。"""
+    """返回固定测试嵌入配置。Args: _client。"""
     return PROFILE
 
 
 async def embedded(_profile: object, texts: list[str]) -> list[list[float]]:
-    """返回固定向量且不发外部请求。Args: _profile, texts。"""
+    """返回固定测试向量列表。Args: _profile, texts。"""
     return [[1.0, 0.0] for _ in texts]
 
 
 async def index_points(context: AppContext) -> None:
-    """分批写入有效向量。Args: context。"""
+    """为待索引点位分批写入测试向量。Args: context。"""
     while items := await point_semantic.pending(
         context.session, PROFILE.signature
     ):
@@ -75,6 +76,10 @@ async def index_points(context: AppContext) -> None:
 async def test_search_accepts_bounded_candidate_counts(
     app_context: AppContext, limit: int
 ) -> None:
+    """验证检索接口支持指定范围内的候选数量上限。
+
+    Args: app_context, limit。
+    """
     source = await seed_points(app_context)
     response = await app_context.client.get(
         MATCHES,
@@ -90,6 +95,7 @@ async def test_search_accepts_bounded_candidate_counts(
 async def test_search_keeps_default_candidate_count(
     app_context: AppContext,
 ) -> None:
+    """验证未指定数量上限时返回默认候选数量。Args: app_context。"""
     source = await seed_points(app_context)
     response = await app_context.client.get(
         MATCHES, params={"q": "temperature", "source_id": source}
@@ -101,6 +107,10 @@ async def test_search_keeps_default_candidate_count(
 async def test_keyword_lane_returns_one_hundred_distinct_filtered_candidates(
     app_context: AppContext,
 ) -> None:
+    """验证关键词检索返回百条去重且按数据源过滤的候选点位。
+
+    Args: app_context。
+    """
     source = await seed_points(app_context)
     other = await create_source(app_context.client, code="other-source")
     await create_points(
@@ -127,6 +137,10 @@ async def test_keyword_lane_returns_one_hundred_distinct_filtered_candidates(
 async def test_semantic_lane_returns_one_hundred_filtered_candidates(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证混合检索返回百条按数据源过滤的候选点位。
+
+    Args: app_context, monkeypatch。
+    """
     source = await seed_points(app_context)
     other = await create_source(app_context.client, code="other-source")
     await create_points(

@@ -1,12 +1,4 @@
-"""按拓扑序跑完一张图，逐节点留下状态、耗时与结果摘要。
-
-失败即停：任一节点抛错，该节点落 `failed` + traceback，其余未执行的节点**显式**
-落 `skipped`——留空的话界面分不清「没跑」与「记录丢了」
-（docs/MODELING_DESIGN.md D18）。
-
-⚠ 引擎本身不认识 Redis 也不认识进程池：算子怎么跑、取消从哪读、节点记录往哪
-写，都是调用方注入的三件协作件。于是单测给一个进程内的假跑法就能验完状态机。
-"""
+"""按拓扑序执行建模计算图并汇总逐节点状态与结果摘要。"""
 
 import time
 import traceback
@@ -42,21 +34,21 @@ from platform_server.apps.modeling.services.post_split_fit import (
     plan_fit_reuse,
 )
 
-# 错误文本落库前的截断长度，与节点记录那一列一致
-MAX_ERROR_TEXT = 8 * 1024
-# 超时被掐断时给用户看的那句话
-TIMEOUT_REASON = "这一步超过了单节点时限被掐断"
+MAX_ERROR_TEXT = 8 * 1024  # 节点错误文本截断长度上限
+TIMEOUT_REASON = "这一步超过了单节点时限被掐断"  # 单节点超时提示语
 
 
 class NodeRunner(Protocol):
-    """把一个算子跑起来的那只手。真实现是进程池，测试用进程内假件。"""
+    """定义单个算子节点的异步执行器契约。"""
 
-    async def run(self, payload: NodePayload) -> NodeResult: ...
+    async def run(self, payload: NodePayload) -> NodeResult:
+        """执行单个算子节点任务。Args: payload。"""
+        ...
 
 
 @dataclass(frozen=True)
 class NodeOutcome:
-    """一个节点跑完之后要落库的全部东西。"""
+    """单个节点执行完成后生成的持久化结果。"""
 
     node_id: str
     operator: str
@@ -69,19 +61,12 @@ class NodeOutcome:
         default_factory=dict[str, dict[str, Any]]
     )
     is_preview_truncated: bool = False
-    # ⚠ 与 `preview` 分家：摘要有字节预算、会被削、有保留期，而这两样是发布件
-    # 的原料（docs/MODELING_PLATFORM_DESIGN.md D1 / D3）
     fitted: dict[str, Any] | None = None
     io: dict[str, dict[str, list[str]]] = field(
         default_factory=dict[str, dict[str, list[str]]]
     )
-    #: 走二进制通道那一步的封存件。⚠ 不落库：它只是一串字节，落进对象存储
     artifact: SealedArtifact | None = None
-    #: 结果面上要讲的块，已压进字节预算。⚠ 与 `preview` 分家：讲解走独立那一列，
-    #: 不必与帧摘要抢同一份预算（docs/MODELING_RESULT_VIEW_DESIGN.md §4.2）
     report: dict[str, Any] | None = None
-    #: 这一步每个输出端口的**全量**帧。⚠ 不落库：它只是 `context` 里那几张帧的
-    #: 引用，开了「保留全量产物」时由落库那一层写成 CSV 进对象存储（D12）
     frames: dict[str, Frame] = field(default_factory=dict[str, Frame])
 
 
@@ -106,15 +91,12 @@ class Sources:
 
 @dataclass(frozen=True)
 class Execution:
-    """跑一次运行要的全部协作件。打成一包是因为形参上限是 5。"""
+    """单次计算图执行所需的协作对象与参数。"""
 
     sources: Sources
     tz_offset_minutes: int
     runner: NodeRunner
-    #: 每个节点边界问一次「用户点取消了吗」
     should_cancel: Callable[[], Awaitable[bool]]
-    #: 每个节点落一次库。⚠ 必须逐节点落而不是攒到最后：跑到一半的进度要对
-    #: 别的副本可见，前端轮询读的就是这些行
     on_node_finished: Callable[[NodeOutcome], Awaitable[None]]
     business_timezone: str | None = None
 
@@ -137,12 +119,7 @@ class _Context:
 async def execute_graph(
     graph: PipelineGraph, *, execution: Execution
 ) -> RunOutcome:
-    """跑完一张图。
-
-    ⚠ 上下文键一律是 `(节点 id, 端口名)`，**不用别名**：别名没有唯一约束，
-    拿它当键时两个同名节点会静默互相覆盖输出（设计文档 D5）。
-    Args: graph, execution。
-    """
+    """按拓扑序执行整张计算图并返回运行结果。Args: graph, execution。"""
     nodes = graph.node_by_id()
     reuse = plan_fit_reuse(graph)
     order = topological_order(graph, precedes=reuse.sources)
@@ -176,12 +153,7 @@ async def execute_graph(
 async def _persist_all(
     execution: Execution, outcomes: list[NodeOutcome]
 ) -> None:
-    """把一批节点记录落库。
-
-    ⚠ 跳过的节点也要落：留空的话界面分不清「没跑」与「记录丢了」，而取消掉的
-    运行整片空白看着像执行器坏了。
-    Args: execution, outcomes。
-    """
+    """逐条持久化一批节点执行结果。Args: execution, outcomes。"""
     for item in outcomes:
         await execution.on_node_finished(item)
 
@@ -204,6 +176,10 @@ def _setting_of(
     execution: Execution,
     fit_reuse: FitReuse,
 ) -> _Setting:
+    """构造单节点执行所需的上下文配置。
+
+    Args: graph, nodes, ordinal, execution, fit_reuse。
+    """
     return _Setting(
         graph=graph,
         nodes=nodes,
@@ -213,30 +189,21 @@ def _setting_of(
     )
 
 
-# 运行级预算用光也不换桩的摘要种类
+# 超预算时不降级为占位桩的摘要类型
 _UNBUDGETED_KINDS = (preview_service.KIND_MODEL, preview_service.KIND_METRICS)
 
 
 class _Budget:
-    """一次运行里全部摘要合计的字节预算。用光之后的节点只留统计。
-
-    ⚠ 按**实际字节**记账，不是每个端口一律记满单份摘要的上限：那样记的话
-    第 33 路端口起一律只剩桩，而绝大多数图的每份摘要都远不到那个上限。装不下
-    的那一路才换成桩，于是合计**不会**超出预算。
-    ⚠ 模型与评估摘要不换桩（只记账）：发布读的就是它们，各自已被单份上限封顶，
-    换成桩的话训练好的运行发布不了，拒绝理由还指向算法。
-    """
+    """维护单次运行中全部预览摘要的累计字节预算。"""
 
     def __init__(self) -> None:
+        """初始化运行级摘要预算计数器。"""
         self._used = 0
 
     def take(
         self, previews: dict[str, preview_service.PreparedPreview]
     ) -> tuple[dict[str, dict[str, Any]], bool]:
-        """把一组摘要压进预算，回 `(摘要, 是否被截断)`。
-
-        Args: previews。
-        """
+        """扣减节点各端口摘要预算并返回保留摘要与截断标记。Args: previews。"""
         kept: dict[str, dict[str, Any]] = {}
         truncated = False
         for port, prepared in previews.items():
@@ -262,10 +229,7 @@ class _Budget:
 
 @dataclass(frozen=True)
 class _Budgets:
-    """一次运行的两本字节账：摘要一本、结果面讲解一本。
-
-    ⚠ 各记各的：讲解被削不该让摘要跟着少行，反过来也一样。
-    """
+    """汇总单次运行中摘要与报告两项独立字节预算。"""
 
     previews: _Budget
     reports: report_budget.RunReportBudget
@@ -277,7 +241,7 @@ async def _run_one(
     context: _Context,
     budgets: "_Budgets",
 ) -> NodeOutcome:
-    """跑一个节点：装参数、注入运行期上下文、拼输入、算、出摘要与讲解。
+    """执行单个节点并汇总结果、摘要与报告。
 
     Args: node, setting, context, budgets。
     """
@@ -319,7 +283,7 @@ async def _run_one(
 def _remember_result(
     node_id: str, result: NodeResult, context: _Context
 ) -> None:
-    """公共端口与内部封存件分别记录；Args: node_id, result, context。"""
+    """记录节点输出、封存工件与拟合参数。Args: node_id, result, context。"""
     for port, payload in result.outputs.items():
         context.ports[(node_id, port)] = payload
     if result.artifact is not None:
@@ -333,10 +297,7 @@ async def _run_node(
     setting: _Setting,
     context: _Context,
 ) -> NodeResult:
-    """把一个算子实例交给注入的跑法。
-
-    Args: node, setting, context。
-    """
+    """调用注入的节点执行器运行指定算子。Args: node, setting, context。"""
     registry.get(node.operator)
     execution = setting.execution
     return await execution.runner.run(
@@ -358,7 +319,7 @@ async def _run_node(
 def _training_fit(
     source: str | None, context: _Context
 ) -> dict[str, Any] | None:
-    """取训练节点实际产出的拟合参数。Args: source, context。"""
+    """读取待复用的上游训练节点拟合参数。Args: source, context。"""
     if source is None:
         return None
     fitted = context.fitted.get(source)
@@ -370,7 +331,7 @@ def _training_fit(
 def _input_artifact(
     node: GraphNode, setting: _Setting, context: _Context
 ) -> SealedArtifact | None:
-    """按模型输入边传递上游封存件；Args: node, setting, context。"""
+    """获取节点上游模型输入边对应的封存工件。Args: node, setting, context。"""
     operator = registry.get(node.operator)
     if not operator.REQUIRES_MODEL_ARTIFACT:
         return None
@@ -388,10 +349,7 @@ def _inputs_of(
     setting: _Setting,
     context: _Context,
 ) -> dict[str, Any]:
-    """按边把上游的输出摆到自己的输入端口上。
-
-    Args: node, setting, context。
-    """
+    """按图连线收集指定节点的输入端口数据。Args: node, setting, context。"""
     inputs: dict[str, Any] = {}
     prefetched = setting.execution.sources.frames.get(node.id)
     if prefetched is not None:
@@ -409,6 +367,7 @@ def _inputs_of(
 def _node_failed(
     node: GraphNode, setting: _Setting, started: float, text: str
 ) -> NodeOutcome:
+    """构造失败状态的节点执行结果。Args: node, setting, started, text。"""
     return NodeOutcome(
         node_id=node.id,
         operator=node.operator,
@@ -423,12 +382,7 @@ def _node_failed(
 def _skipped(
     remaining: list[str], nodes: dict[str, GraphNode], first: int
 ) -> list[NodeOutcome]:
-    """没跑的那些节点，显式落 `skipped`。
-
-    ⚠ 序号要接着往下排：从 0 重新数的话，界面按序号排出来的顺序会与拓扑序对
-    不上，而两组序号各自看着都正常。
-    Args: remaining, nodes, first。
-    """
+    """为未执行的后续节点生成跳过结果列表。Args: remaining, nodes, first。"""
     return [
         NodeOutcome(
             node_id=node_id,
@@ -446,6 +400,7 @@ def _failed(
     failure: NodeOutcome,
     context: _Context,
 ) -> RunOutcome:
+    """构造失败状态的运行结果。Args: outcomes, failure, context。"""
     return RunOutcome(
         status="failed",
         nodes=tuple(outcomes),
@@ -455,12 +410,14 @@ def _failed(
 
 
 def _cancelled(outcomes: list[NodeOutcome], context: _Context) -> RunOutcome:
+    """构造已取消状态的运行结果。Args: outcomes, context。"""
     return RunOutcome(
         status="cancelled", nodes=tuple(outcomes), **_source_facts(context)
     )
 
 
 def _succeeded(outcomes: list[NodeOutcome], context: _Context) -> RunOutcome:
+    """构造成功状态的运行结果。Args: outcomes, context。"""
     return RunOutcome(
         status="succeeded",
         nodes=tuple(outcomes),
@@ -469,11 +426,7 @@ def _succeeded(outcomes: list[NodeOutcome], context: _Context) -> RunOutcome:
 
 
 def _source_facts(context: _Context) -> dict[str, Any]:
-    """取数那一步的两个第一手事实：取了多少行、有没有触顶。
-
-    ⚠ 触顶必须如实往上传：不说的话，用户会拿一段被截过的数据当整段来解释模型。
-    Args: context。
-    """
+    """汇总来源数据帧的最大行数与截断标记。Args: context。"""
     frames = [
         value
         for value in context.ports.values()
@@ -494,4 +447,5 @@ def _source_facts(context: _Context) -> dict[str, Any]:
 
 
 def _elapsed(started: float) -> int:
+    """计算自起始单调时间以来经过的毫秒数。Args: started。"""
     return int((time.monotonic() - started) * 1000)

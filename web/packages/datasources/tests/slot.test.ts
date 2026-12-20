@@ -1,13 +1,14 @@
 /**
- * @fileoverview 契约：取数结果只有 ok 与 error 两档，取不到就说取不到。
- * ⚠ 失败绝不退化成空序列——空序列会被读成「这段时间没数据」，那是另一个事实。
+ * @fileoverview 数据源取数结果信封构造函数的单元测试。
  */
 import { describe, expect, it } from 'vitest'
 
 import { DataSourceError } from '../src/errors'
 import { errorSlot, okSlot } from '../src/slot'
 
+/** 验证 okSlot 与 errorSlot 的结果信封构造行为。 */
 describe('槽结果', () => {
+  /** 验证 okSlot 携带结果值且 errorSlot 携带错误对象。 */
   it('ok 槽带值，error 槽带原因', () => {
     const error = new DataSourceError('invalid-query', '缺点位')
 

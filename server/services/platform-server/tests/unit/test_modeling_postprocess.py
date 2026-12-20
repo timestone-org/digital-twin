@@ -30,9 +30,8 @@ from unit.modeling_fakes import (
     node,
 )
 
-# 模型在这一行上算出的数远小于 0：两个斜率都是正的
-NEGATIVE_ROW = [-1000.0, -1000.0]
-WRONG_SOURCE = "后处理只能接在回归模型"
+NEGATIVE_ROW = [-1000.0, -1000.0]  # 原始预测为负值的测试输入行
+WRONG_SOURCE = "后处理只能接在回归模型"  # 后处理接线错误提示片段
 
 
 def adjusted(
@@ -48,6 +47,7 @@ def adjusted(
 
 
 def scored_frame() -> Frame:
+    """构造测试用打分帧。"""
     return Frame(
         columns=(
             FrameColumn(key="y_true", name="真实值", dtype="number"),
@@ -70,6 +70,7 @@ def scored_frame() -> Frame:
 def test_clamp_keeps_a_prediction_inside_its_bounds(
     config: dict[str, object], value: float, expected: float
 ) -> None:
+    """验证限幅后处理将预测值裁剪到设定区间。Args: config, value, expected。"""
     assert adjusted("clamp_prediction", config, value) == expected
 
 
@@ -80,6 +81,7 @@ def test_clamp_keeps_a_prediction_inside_its_bounds(
 def test_clamp_refuses_bounds_that_mean_nothing(
     config: dict[str, object],
 ) -> None:
+    """验证限幅后处理拒绝无意义上下界配置。Args: config。"""
     with pytest.raises(ValidationError):
         registry.build("clamp_prediction", config)
 
@@ -99,6 +101,7 @@ def test_clamp_refuses_bounds_that_mean_nothing(
 def test_replace_only_fires_when_the_condition_holds(
     op: str, value: float, expected: float
 ) -> None:
+    """验证替换后处理仅在条件成立时生效。Args: op, value, expected。"""
     config = {"op": op, "threshold": 5.0, "value": -1.0}
     assert adjusted("replace_prediction", config, value) == expected
 
@@ -116,6 +119,7 @@ def test_replace_only_fires_when_the_condition_holds(
 def test_round_uses_decimal_rounding(
     config: dict[str, object], value: float, expected: float
 ) -> None:
+    """验证取整后处理按十进制舍入规则执行。Args: config, value, expected。"""
     assert adjusted("round_prediction", config, value) == expected
 
 
@@ -123,12 +127,14 @@ def test_round_uses_decimal_rounding(
     "code", ["clamp_prediction", "replace_prediction", "round_prediction"]
 )
 def test_an_uncomputable_prediction_is_not_dressed_up(code: str) -> None:
+    """验证后处理保留 NaN 预测值不作改写。Args: code。"""
     got = adjusted(code, {}, math.nan)
     assert got is not None
     assert math.isnan(got)
 
 
 def test_only_the_prediction_column_changes() -> None:
+    """验证后处理仅修改预测列并保留其他列与索引。"""
     operator, _ = registry.build("clamp_prediction", {})
     made = operator.run({"scored": scored_frame()})["scored"]
     assert made.rows == ((1.0, 0.0), (2.0, 3.0), (3.0, None))
@@ -136,6 +142,7 @@ def test_only_the_prediction_column_changes() -> None:
 
 
 def test_the_report_counts_the_values_it_changed() -> None:
+    """验证后处理报告统计被修改的预测值与示例。"""
     operator, _ = registry.build("clamp_prediction", {})
     operator.run({"scored": scored_frame()})
     block = operator.report()[0]
@@ -144,12 +151,14 @@ def test_the_report_counts_the_values_it_changed() -> None:
 
 
 def test_nothing_changed_is_said_out_loud() -> None:
+    """验证无数值被改写时报告给出明确提示。"""
     operator, _ = registry.build("clamp_prediction", {"lower": -5.0})
     operator.run({"scored": scored_frame()})
     assert operator.report()[0].payload["notes"][0]["text"] == UNTOUCHED_NOTE
 
 
 def test_a_report_before_running_or_without_numbers_stays_quiet() -> None:
+    """验证运行前为空报告且无数值时仅输出步骤区。"""
     operator, _ = registry.build("clamp_prediction", {})
     assert operator.report() == ()
     empty = Frame(columns=scored_frame().columns, rows=((1.0, None),))
@@ -176,17 +185,20 @@ def graph_after(
 
 
 def test_a_linear_model_accepts_a_postprocess_chain() -> None:
+    """验证回归模型允许串联后处理链。"""
     graph = chained_graph()
     assert check_graph(graph) == []
 
 
 def test_a_classifier_cannot_take_a_postprocess() -> None:
+    """验证分类模型不允许挂载预测后处理。"""
     graph = graph_after("logistic_regression", ("c", "clamp_prediction"))
     messages = [issue.message for issue in check_graph(graph)]
     assert any(WRONG_SOURCE in message for message in messages)
 
 
 def test_a_postprocess_cannot_sit_on_a_plain_frame() -> None:
+    """验证普通数据帧端口不能直接挂载后处理。"""
     base = linear_graph()
     graph = PipelineGraph(
         nodes=[*base.nodes, node("c", "clamp_prediction")],
@@ -207,6 +219,7 @@ def test_one_scored_port_cannot_fork_into_two_chains() -> None:
 
 
 def test_a_cycle_of_postprocess_nodes_does_not_hang_the_check() -> None:
+    """验证后处理节点成环时图校验可正常报错退出。"""
     base = linear_graph()
     graph = PipelineGraph(
         nodes=[
@@ -260,10 +273,7 @@ async def published(
 
 
 async def test_a_published_model_postprocesses_its_prediction_online() -> None:
-    """同一行：不带后处理是负数，带上之后是 0，单行与整批一致。
-
-    ⚠ 先算一遍不带后处理的：夹具的预测值本来就不小于 0 的话这条恒绿。
-    """
+    """验证发布模型的单行与批量推理均执行后处理且结果一致。"""
     raw, _ = await published(linear_graph())
     assert raw.is_servable is True, raw.reason
     raw_value = compile_model(raw.serving).predict(NEGATIVE_ROW)
@@ -278,6 +288,7 @@ async def test_a_published_model_postprocesses_its_prediction_online() -> None:
 
 
 async def test_the_upper_bound_and_rounding_both_run_in_order() -> None:
+    """验证多个后处理步骤按串联顺序依次生效。"""
     verdict, _ = await published(chained_graph())
     assert compile_model(verdict.serving).predict([1000.0, 1000.0]) == 500.0
     operators = [step["operator"] for step in verdict.serving["steps"]]
@@ -289,6 +300,7 @@ async def test_the_upper_bound_and_rounding_both_run_in_order() -> None:
 
 
 async def test_the_signature_tells_people_about_the_postprocess() -> None:
+    """验证发布签名记录后处理算子清单。"""
     verdict, _ = await published(chained_graph())
     assert [item["operator"] for item in verdict.signature["postprocess"]] == [
         "clamp_prediction",
@@ -307,6 +319,7 @@ async def test_evaluation_downstream_scores_the_processed_prediction() -> None:
 
 
 def test_startup_zero_uses_unfilled_observation_at_matching_event() -> None:
+    """验证达标归零后处理按事件索引匹配未填充观测值。"""
     operator, _ = registry.build("hvac_compliance_zero", {})
     facts = Frame(
         (FrameColumn("instant_compliance", "达标", "number"),),
@@ -318,6 +331,7 @@ def test_startup_zero_uses_unfilled_observation_at_matching_event() -> None:
 
 
 def test_frozen_zero_uses_actual_input_before_median_fill() -> None:
+    """验证推理期达标归零基于填充前原始输入判断。"""
     key = "instant_compliance"
     model = compile_model(
         {

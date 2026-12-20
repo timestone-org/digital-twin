@@ -23,6 +23,7 @@ defineProps<{
 const view = defineModel<DtDataViewMode>('view', { required: true })
 const emit = defineEmits<{ select: [ids: string[]] }>()
 
+// 工作流列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '工作流', card: 'title' },
   { key: 'code', label: '编码', width: '13.5rem', card: 'meta' },

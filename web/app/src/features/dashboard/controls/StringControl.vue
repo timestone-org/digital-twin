@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'string'` 的控件。打字是连续输入，撤销栈按 (节点,字段) 并成一笔。
- */
+/** @fileoverview 文本类型配置项控件，支持连续文本输入。 */
 import { readText } from '@dt/modules'
 import { DtInput } from '@dt/ui'
 import { computed } from 'vue'

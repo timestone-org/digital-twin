@@ -1,4 +1,4 @@
-"""层级图项目创建幂等键冲突校验与空键拒绝回归（BUG-034 / BUG-049）。"""
+"""验证层级图项目创建幂等键冲突校验与空键拒绝契约。"""
 
 from __future__ import annotations
 
@@ -25,30 +25,41 @@ from lib.errors import ValidationFailed
 from lib.idempotency import IdempotencyStore
 from lib.testing import InMemoryCache
 
+# 示例图文档夹具路径
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "sample.json"
 
 
 def _doc(title: str) -> HierarchyDocument:
+    """按指定标题构造示例层级图文档。
+
+    Args: title。
+    """
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
     payload["title"] = title
     return HierarchyDocument.model_validate(payload)
 
 
 class _FakeDatabase:
+    """提供测试用的占位异步数据库对象。"""
+
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """提供占位异步数据库会话上下文。"""
         yield cast("AsyncSession", object())
 
 
 @pytest.mark.parametrize("raw", ["", "   ", "\t\n"])
 def test_get_idempotency_key_rejects_empty_and_whitespace(raw: str) -> None:
-    """BUG-049: 空串或纯空白 Idempotency-Key 必须被拒绝。"""
+    """验证空串与纯空白幂等键会被拒绝。
+
+    Args: raw。
+    """
     with pytest.raises(ValidationFailed, match="Idempotency-Key"):
         get_idempotency_key(raw)
 
 
 def test_get_idempotency_key_preserves_none_and_trims_valid_key() -> None:
-    """BUG-049: 缺失返回 None，合法值去除首尾空白。"""
+    """验证缺失幂等键返回空值且合法值去除首尾空白。"""
     assert get_idempotency_key(None) is None
     assert get_idempotency_key("  key-123  ") == "key-123"
 
@@ -56,7 +67,7 @@ def test_get_idempotency_key_preserves_none_and_trims_valid_key() -> None:
 async def test_create_warm_cache_rejects_different_document_on_same_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-034: Redis 24h 热缓存命中时仍须核对文档摘要，不同内容抛 409。"""
+    """验证幂等键重放时不同文档仍触发冲突且空键被拒绝。Args: monkeypatch。"""
     owner = uuid4()
     stored: dict[UUID, Any] = {}
     insert_calls = 0
@@ -64,6 +75,7 @@ async def test_create_warm_cache_rejects_different_document_on_same_key(
     async def insert_project(
         _session: AsyncSession, values: dict[str, Any]
     ) -> bool:
+        """记录新建项目并返回是否插入成功。Args: _session, values。"""
         nonlocal insert_calls
         insert_calls += 1
         pid = values["id"]
@@ -84,10 +96,12 @@ async def test_create_warm_cache_rejects_different_document_on_same_key(
     async def require_project(
         _session: AsyncSession, _owner: UUID, project_id: UUID
     ) -> Any:
+        """返回已记录的测试项目对象。Args: _session, _owner, project_id。"""
         return stored[project_id]
 
     async def append_version(_session: AsyncSession, _project: Any) -> None:
-        return None
+        """占位追加版本记录调用。Args: _session, _project。"""
+        return None  # noqa: RET501
 
     monkeypatch.setattr(crud, "insert_project", insert_project)
     monkeypatch.setattr(projects_module, "require_project", require_project)
@@ -105,17 +119,14 @@ async def test_create_warm_cache_rejects_different_document_on_same_key(
     assert first.title == "Project A"
     assert insert_calls == 1
 
-    # 同键同内容命中热缓存，不重复落库
     replay = await service.create(owner, doc_a, "idem-key-1")
     assert replay.id == first.id
     assert insert_calls == 1
 
-    # 同键不同内容即使命中 Redis 热缓存也必须报 409 冲突
     with pytest.raises(
         RevisionConflict, match="同一个幂等键不能用于不同的项目内容"
     ):
         await service.create(owner, doc_b, "idem-key-1")
 
-    # 直接调服务层传空/空白幂等键也必须被拒绝
     with pytest.raises(ValidationFailed, match="Idempotency-Key"):
         await service.create(owner, doc_a, "   ")

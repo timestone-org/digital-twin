@@ -6,17 +6,21 @@ import type { IconName } from '@dt/ui'
 
 import { PLATFORM_BASE_URL } from '@/config/app'
 
+/** 封面地址加载通道分类。 */
 export type ThumbnailUrlKind = 'none' | 'public' | 'protected'
 
+/** 内置特效专属封面视觉类型。 */
 export type BuiltinCoverKind =
   'airflow' | 'thermal' | 'mechanics' | 'holo-floor' | 'xray'
 
+/** 特效分类兜底封面的图标与强调色配置。 */
 export interface CategoryCoverMeta {
   icon: IconName
   accentVar: string
   accentRgbVar: string
 }
 
+// 内置特效标识到专属封面视觉键的映射
 const BUILTIN_COVER_BY_SLUG: Readonly<Record<string, BuiltinCoverKind>> = {
   'builtin.airflow': 'airflow',
   'builtin.thermal': 'thermal',
@@ -25,6 +29,7 @@ const BUILTIN_COVER_BY_SLUG: Readonly<Record<string, BuiltinCoverKind>> = {
   'builtin.material-theme-xray': 'xray',
 }
 
+// 各特效分类的封面图标与配色配置
 export const CATEGORY_COVER_META: Readonly<
   Record<EffectPluginCategory, CategoryCoverMeta>
 > = {
@@ -71,8 +76,8 @@ export const CATEGORY_COVER_META: Readonly<
 }
 
 /**
- * 判定封面地址的加载通道：公开 URL 直出 `<img>`，平台受保护路径走鉴权拉取。
- * @param rawUrl 插件 `thumbnailUrl`
+ * 判定封面地址的加载通道类型。
+ * @param rawUrl 插件封面地址
  */
 export function classifyThumbnailUrl(rawUrl: string): ThumbnailUrlKind {
   const url = rawUrl.trim()
@@ -97,7 +102,10 @@ export function classifyThumbnailUrl(rawUrl: string): ThumbnailUrlKind {
   return 'none'
 }
 
-/** 按内置特效 slug 返回对应的专属 SVG 视觉键；非内置返回 null。 */
+/**
+ * 按内置特效 slug 返回对应的专属封面视觉键；非内置返回 null。
+ * @param slug 特效插件标识
+ */
 export function resolveBuiltinCoverKind(slug: string): BuiltinCoverKind | null {
   return BUILTIN_COVER_BY_SLUG[slug] ?? null
 }

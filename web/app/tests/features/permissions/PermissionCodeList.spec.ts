@@ -1,12 +1,11 @@
-/**
- * @fileoverview 只读权限清单：只列持有的码、空组不出现、落单码不许被吞。
- */
+/** @fileoverview 验证只读权限清单的过滤、分组与落单码展示行为。 */
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { PermissionGroup } from '@dt/contracts'
 
 import PermissionCodeList from '@/features/permissions/PermissionCodeList.vue'
 
+// 测试用权限分组目录样例。
 const GROUPS: readonly PermissionGroup[] = [
   {
     code: 'user',
@@ -66,11 +65,17 @@ const GROUPS: readonly PermissionGroup[] = [
   },
 ]
 
+/**
+ * 挂载只读权限清单组件。
+ * @param codes 待展示的权限码列表
+ */
 function render(codes: readonly string[]) {
   return mount(PermissionCodeList, { props: { codes, groups: GROUPS } })
 }
 
+/** 验证只读权限清单组件的渲染契约。 */
 describe('PermissionCodeList', () => {
+  /** 验证仅展示已持有的权限码。 */
   it('只列出持有的码，没持有的一个都不出现', () => {
     const wrapper = render(['user:view'])
     expect(wrapper.text()).toContain('查看用户与角色')
@@ -78,12 +83,14 @@ describe('PermissionCodeList', () => {
     expect(wrapper.text()).not.toContain('管理用户')
   })
 
+  /** 验证未命中权限码的分组不会被渲染。 */
   it('命中数为 0 的分组整组不渲染', () => {
     const wrapper = render(['user:view'])
     expect(wrapper.text()).toContain('用户与角色')
     expect(wrapper.text()).not.toContain('路由规则')
   })
 
+  /** 验证未收录在目录中的权限码归入其他分组展示。 */
   it('目录里查不到的落单码归入「其他」，一个都不许少', () => {
     const codes = ['user:view', 'legacy:thing', 'dropped:code']
     const wrapper = render(codes)
@@ -93,6 +100,7 @@ describe('PermissionCodeList', () => {
     expect(wrapper.findAll('code')).toHaveLength(codes.length)
   })
 
+  /** 验证仅操作类与管理类风险权限显示风险标签。 */
   it('operate 与 admin 打风险标，view 与 manage 不打', () => {
     const wrapper = render([
       'user:view',
@@ -104,6 +112,7 @@ describe('PermissionCodeList', () => {
     expect(tags).toEqual(['高危', '操作'])
   })
 
+  /** 验证空权限集合展示明确说明文案。 */
   it('空集合给一句话，不是一片留白', () => {
     const wrapper = render([])
     expect(wrapper.text()).toContain('仅可访问无需权限码的路由')

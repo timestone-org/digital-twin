@@ -67,9 +67,14 @@ const tab = computed(
     (auth.can([PERMISSION_CODES.modelingView]) ? 'workflows' : 'assessment'),
 )
 const polling = useBusyPolling(loadModels, 5000)
+/**
+ * 更新当前路由查询参数以切换房间或工作区视图。
+ * @param query 待合并的查询参数
+ */
 function filter(query: Record<string, string>): void {
   void router.replace({ query: { ...route.query, ...query } })
 }
+/** 加载全部可用房间目录。 */
 function loadRooms(): void {
   roomError.value = ''
   loadingRooms.value = true
@@ -85,6 +90,7 @@ function loadRooms(): void {
     },
   })
 }
+/** 加载预测配置列表并同步忙碌状态轮询。 */
 async function loadModels(): Promise<void> {
   await readModels.run(() => listAcModels(), {
     ok: (result) => {
@@ -101,6 +107,11 @@ async function loadModels(): Promise<void> {
     },
   })
 }
+/**
+ * 处理工作流创建完成后的页面跳转或绑定衔接。
+ * @param id 新建工作流标识
+ * @param trained 是否继续进入绑定与训练流程
+ */
 function workflowDone(id: string, trained: boolean): void {
   creating.value = false
   if (trained) {
@@ -109,10 +120,18 @@ function workflowDone(id: string, trained: boolean): void {
     filter({ view: 'workflows' })
   } else void router.push('/modeling/pipelines/' + id)
 }
+/**
+ * 在训练启动后切换到对应配置的评估视图并刷新列表。
+ * @param id 预测配置标识
+ */
 function trainingStarted(id: string): void {
   filter({ view: 'assessment', model: id })
   void loadModels()
 }
+/**
+ * 在配置创建后跳转至其发布配置页。
+ * @param id 预测配置标识
+ */
 function serviceCreated(id: string): void {
   void router.push({
     path: '/hvac/models/' + id,

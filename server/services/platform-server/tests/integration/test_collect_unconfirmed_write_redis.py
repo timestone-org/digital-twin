@@ -25,8 +25,8 @@ from platform_server.apps.collect.services.command_transport import (
 )
 
 pytestmark = pytest.mark.requires_postgres
-KEY = {"Idempotency-Key": "same-operation"}
-VALUE = {"value": 31.25}
+KEY = {"Idempotency-Key": "same-operation"}  # 测试固定幂等键请求头
+VALUE = {"value": 31.25}  # 测试写入的目标点位值
 
 
 class _WriteCache(Cache):
@@ -36,6 +36,7 @@ class _WriteCache(Cache):
     should_fail_renew = False
 
     async def set_json(self, key: str, value: Any, *, ttl_s: int) -> None:
+        """按开关模拟结果缓存写入失败或透传。Args: key, value, ttl_s。"""
         if self.should_fail_result:
             raise DependencyUnavailable("QA 回执缓存不可用")
         await super().set_json(key, value, ttl_s=ttl_s)
@@ -48,6 +49,10 @@ class _WriteCache(Cache):
         ttl_s: int,
         replacement: str | None = None,
     ) -> bool:
+        """按开关模拟占位续期失败或透传。
+
+        Args: key, value, ttl_s, replacement。
+        """
         if self.should_fail_renew:
             raise DependencyUnavailable("QA 无法更新占位")
         return await super().renew_if_owner(
@@ -81,6 +86,7 @@ class _WriteRig:
         return command["value"]
 
     async def reservation_ttl(self) -> int:
+        """读取当前唯一幂等占位的剩余有效期秒数。"""
         keys = [
             key
             async for key in self.client.scan_iter(
@@ -98,7 +104,10 @@ async def rig(
     redis_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[_WriteRig]:
-    """真实 Redis 占位和命令队列，数据库继续使用既有隔离夹具。"""
+    """提供隔离的幂等占位与写命令队列夹具。
+
+    Args: app_context, collect_fakes, redis_url, monkeypatch。
+    """
     source = await create_source(app_context.client)
     points = await create_points(app_context.client, source["id"])
     path = f"{POINTS}/{points['items'][0]['id']}:write"
@@ -121,6 +130,10 @@ async def rig(
         async def send(
             envelope: Mapping[str, Any], *, request_id: str, timeout_s: float
         ) -> dict[str, Any] | None:
+            """经隔离命令队列发送写值请求并应用测试超时。
+
+            Args: envelope, request_id, timeout_s。
+            """
             return await redis_transport.call(
                 envelope,
                 request_id=request_id,
@@ -141,6 +154,7 @@ async def rig(
 async def test_same_key_after_lost_reply_never_enters_the_queue_again(
     app_client: httpx.AsyncClient, rig: _WriteRig
 ) -> None:
+    """验证回执丢失后重放相同幂等键不会重复入队。Args: app_client, rig。"""
     device = asyncio.create_task(rig.receive())
     try:
         first = await app_client.post(rig.path, json=VALUE, headers=KEY)
@@ -157,6 +171,7 @@ async def test_same_key_after_lost_reply_never_enters_the_queue_again(
 async def test_cancelled_request_keeps_full_window_after_enqueue(
     app_client: httpx.AsyncClient, rig: _WriteRig
 ) -> None:
+    """验证命令入队后请求取消仍保留完整幂等保护窗口。Args: app_client, rig。"""
     rig.command_timeout_s = 2
     waiting = asyncio.create_task(
         app_client.post(rig.path, json=VALUE, headers=KEY)
@@ -182,6 +197,10 @@ async def test_cancelled_request_keeps_full_window_after_enqueue(
 async def test_cache_write_failure_preserves_protection_window(
     app_client: httpx.AsyncClient, rig: _WriteRig, should_confirm: bool
 ) -> None:
+    """验证缓存写入或续期失败时仍保留幂等保护窗口。
+
+    Args: app_client, rig, should_confirm。
+    """
     rig.cache.should_fail_result = should_confirm
     rig.cache.should_fail_renew = not should_confirm
     device = asyncio.create_task(rig.receive(should_confirm=should_confirm))

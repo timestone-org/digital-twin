@@ -1,11 +1,4 @@
-"""连真库的 fixture：整装应用包在一条回滚事务里。
-
-L2 打真实 Postgres——SQLite 上全绿的迁移可以在生产直接失败。缺配置或连不上就
-跳过，本机因此不必常备一套助手的库。
-
-⚠ fixture 名一律带 `db_` 前缀：同目录下不连库的用例吃的是根 conftest 那份占位
-配置，同名覆盖会把它们一起拖进「必须有真库」。
-"""
+"""提供基于真实数据库与事务回滚的助手集成测试 fixture。"""
 
 import socket
 from collections.abc import AsyncIterator, Callable
@@ -35,11 +28,12 @@ from lib.testing import InMemoryCache
 HeaderFactory = Callable[..., dict[str, str]]
 SessionMaker = async_sessionmaker[AsyncSession]
 
-CONNECT_PROBE_TIMEOUT_S = 2
-REQUEST_TIMEOUT_S = 30
+CONNECT_PROBE_TIMEOUT_S = 2  # 数据库连通性探测超时秒数
+REQUEST_TIMEOUT_S = 30  # 测试 HTTP 请求超时秒数
 
 
 def _reachable(host: str, port: int) -> bool:
+    """探测目标主机端口是否可连通。Args: host, port。"""
     try:
         with socket.create_connection(
             (host, port), timeout=CONNECT_PROBE_TIMEOUT_S
@@ -52,12 +46,10 @@ def _reachable(host: str, port: int) -> bool:
 def _session_override(
     maker: SessionMaker,
 ) -> Callable[[], AsyncIterator[AsyncSession]]:
-    """每个请求一个会话，与生产同构：失败即回滚到保存点。
-
-    Args: maker。
-    """
+    """构造请求级数据库会话依赖覆盖函数。Args: maker。"""
 
     async def override() -> AsyncIterator[AsyncSession]:
+        """提供带提交与回滚语义的请求级会话。"""
         async with maker() as opened:
             try:
                 yield opened
@@ -74,11 +66,8 @@ def _session_override(
 def _wire(
     application: FastAPI, connection: AsyncConnection
 ) -> async_sessionmaker[AsyncSession]:
-    """把事务件换成用例那条连接，幂等键换成进程内替身。
+    """将应用数据库会话与幂等缓存替换为测试替身。
 
-    ⚠ `join_transaction_mode="create_savepoint"`：请求内的 commit 只落到保存
-    点，外层事务最后整体回滚，跨请求可见但不留痕。
-    ⚠ 幂等键不走 Redis：用例不许打网络，而这一层的 CI 里没有 Redis。
     Args: application, connection。
     """
     built: Container = application.state.container
@@ -97,10 +86,7 @@ def _wire(
 
 @pytest.fixture
 def db_settings(settings: Settings) -> Settings:
-    """真库配置。边缘密钥沿用不连库那份，`sign` 造的头对两个应用都有效。
-
-    Args: settings。
-    """
+    """加载用于真实数据库测试的应用配置。Args: settings。"""
     try:
         loaded = load_settings(Settings)
     except Exception as error:
@@ -115,11 +101,7 @@ def db_settings(settings: Settings) -> Settings:
 
 @dataclass(frozen=True)
 class DbStack:
-    """一条用例手上的整装应用与它的客户端。
-
-    ⚠ 把应用也交出去，是因为有些用例还要往容器里换件（比如把模型换成假的）。
-    只给客户端的话，那种用例只能去掏 transport 的私有字段。
-    """
+    """封装集成测试中的整装应用、客户端与会话工厂。"""
 
     client: httpx.AsyncClient
     app: FastAPI
@@ -130,7 +112,7 @@ class DbStack:
 async def db_stack(
     db_settings: Settings, sign: HeaderFactory
 ) -> AsyncIterator[DbStack]:
-    """整装应用 + 客户端，每条用例一个回滚事务，用完不留痕。
+    """提供运行于独立回滚事务中的测试应用与客户端。
 
     Args: db_settings, sign。
     """
@@ -159,10 +141,7 @@ async def db_stack(
 
 @pytest.fixture
 async def db_client(db_stack: DbStack) -> httpx.AsyncClient:
-    """整装应用的客户端。
-
-    Args: db_stack。
-    """
+    """返回集成测试应用的 HTTP 客户端。Args: db_stack。"""
     return db_stack.client
 
 
@@ -170,7 +149,7 @@ async def db_client(db_stack: DbStack) -> httpx.AsyncClient:
 async def app_context(
     db_settings: Settings, sign: HeaderFactory
 ) -> AsyncIterator[AppContext]:
-    """在统一 HTTP 入口验证目录读写，每例回滚。Args: db_settings, sign。"""
+    """提供统一入口模型目录集成测试上下文。Args: db_settings, sign。"""
     app = unified.build_app(
         AISettings(knowledge_enabled=False, llm_provider_secret=None),
         assistant=db_settings,

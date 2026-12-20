@@ -1,14 +1,12 @@
-/**
- * @fileoverview DtButton 的 prop / 插槽契约。
- * ⚠ prop 名与插槽名写错时 typecheck 与 lint 双双放行，组件只是静默不生效，
- * 所以每个 prop 与具名插槽都要有一条断言它生效的用例。
- */
+/** @fileoverview DtButton 的属性、插槽、开关语义与微型档位契约测试。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
 import DtButton from '../../src/components/DtButton/DtButton.vue'
 
+/** 验证 DtButton 的基础属性、状态与插槽行为。 */
 describe('DtButton', () => {
+  /** 验证默认渲染的按钮类型、样式档位与文本内容。 */
   it('默认渲染 solid / primary / sm 的 button', () => {
     const wrapper = mount(DtButton, { slots: { default: '确定' } })
     const button = wrapper.find('button')
@@ -18,6 +16,7 @@ describe('DtButton', () => {
     expect(button.text()).toBe('确定')
   })
 
+  /** 验证各 variant 属性生成对应的修饰类。 */
   it.each(['solid', 'soft', 'ghost', 'outline'] as const)(
     'variant=%s 落到修饰类上',
     (variant) => {
@@ -26,11 +25,13 @@ describe('DtButton', () => {
     },
   )
 
+  /** 验证各 size 属性生成对应的尺寸类。 */
   it.each(['sm', 'md', 'lg'] as const)('size=%s 落到档位类上', (size) => {
     const wrapper = mount(DtButton, { props: { size } })
     expect(wrapper.find('button').classes()).toContain(`dt-btn--${size}`)
   })
 
+  /** 验证 intent 属性切换局部强调色变量。 */
   it('intent 换掉局部强调色变量', () => {
     const wrapper = mount(DtButton, { props: { intent: 'danger' } })
     expect(wrapper.find('button').attributes('style')).toContain(
@@ -38,6 +39,7 @@ describe('DtButton', () => {
     )
   })
 
+  /** 验证危险语义绑定独立的实心底色与文字颜色变量。 */
   it('危险按钮分别绑定实心底、实心底文字和表面文字', () => {
     const wrapper = mount(DtButton, { props: { intent: 'danger' } })
     const { style } = wrapper.get('button').element
@@ -48,9 +50,7 @@ describe('DtButton', () => {
     )
   })
 
-  // ⚠ neutral 的强调色是纯白（浅色主题里是纯墨），而 outline 档的描边与底色都由
-  // --_tint-rgb 调出来：这一档一旦改回自身的中性三元组，满屏主题色描边里就多出唯一
-  // 一处白边——typecheck、lint 与其余用例一律放行，只有人眼盯着那一处才看得见。
+  /** 验证 neutral 与彩色语义的染色三元组绑定规则。 */
   it('neutral 的染色三元组取主题强调色，彩色 intent 取自身强调色', () => {
     const neutral = mount(DtButton, {
       props: { variant: 'outline', intent: 'neutral' },
@@ -67,16 +67,19 @@ describe('DtButton', () => {
     )
   })
 
+  /** 验证 type 属性透传至原生按钮元素。 */
   it('type=submit 透到原生属性上', () => {
     const wrapper = mount(DtButton, { props: { type: 'submit' } })
     expect(wrapper.find('button').attributes('type')).toBe('submit')
   })
 
+  /** 验证 block 属性添加满宽样式类。 */
   it('block 加满宽类', () => {
     const wrapper = mount(DtButton, { props: { block: true } })
     expect(wrapper.find('button').classes()).toContain('dt-btn--block')
   })
 
+  /** 验证禁用状态阻断点击事件触发。 */
   it('disabled 时禁用且不 emit click', async () => {
     const wrapper = mount(DtButton, { props: { disabled: true } })
     await wrapper.find('button').trigger('click')
@@ -84,6 +87,7 @@ describe('DtButton', () => {
     expect(wrapper.emitted('click')).toBeUndefined()
   })
 
+  /** 验证加载状态禁用交互、显示指示器并标记 aria-busy。 */
   it('loading 时自动禁用、出 spinner、标 aria-busy', async () => {
     const wrapper = mount(DtButton, { props: { loading: true } })
     await wrapper.find('button').trigger('click')
@@ -92,12 +96,14 @@ describe('DtButton', () => {
     expect(wrapper.emitted('click')).toBeUndefined()
   })
 
+  /** 验证可用状态下点击触发 click 事件。 */
   it('可用时点击会 emit click', async () => {
     const wrapper = mount(DtButton)
     await wrapper.find('button').trigger('click')
     expect(wrapper.emitted('click')).toHaveLength(1)
   })
 
+  /** 验证前后置图标属性各自渲染对应图标。 */
   it('icon 与 iconRight 各渲染一个图标', () => {
     const wrapper = mount(DtButton, {
       props: { icon: 'user', iconRight: 'arrow-right' },
@@ -106,6 +112,7 @@ describe('DtButton', () => {
     expect(wrapper.findAll('svg')).toHaveLength(2)
   })
 
+  /** 验证 leading 插槽覆盖 icon 属性。 */
   it('leading 槽存在时压过 icon prop，不出现两个前置元素', () => {
     const wrapper = mount(DtButton, {
       props: { icon: 'user' },
@@ -115,6 +122,7 @@ describe('DtButton', () => {
     expect(wrapper.findAll('svg')).toHaveLength(0)
   })
 
+  /** 验证 trailing 插槽内容正常渲染。 */
   it('trailing 槽渲染在末尾', () => {
     const wrapper = mount(DtButton, {
       slots: { default: '走', trailing: '<i class="tail" />' },
@@ -122,11 +130,13 @@ describe('DtButton', () => {
     expect(wrapper.find('.tail').exists()).toBe(true)
   })
 
+  /** 验证纯图标按钮启用正方形图标模式类名。 */
   it('无文字内容时压成正方形图标键', () => {
     const wrapper = mount(DtButton, { props: { icon: 'user' } })
     expect(wrapper.find('button').classes()).toContain('dt-btn--icon-only')
   })
 
+  /** 验证 aria-label 属性透传至按钮元素。 */
   it('aria-label 经 attrs 透传到根 button，图标键才有可访问名称', () => {
     const wrapper = mount(DtButton, {
       props: { icon: 'user' },
@@ -135,6 +145,7 @@ describe('DtButton', () => {
     expect(wrapper.find('button').attributes('aria-label')).toBe('当前用户')
   })
 
+  /** 验证加载状态隐藏前后置图标。 */
   it('loading 时不渲染前后置图标，避免与 spinner 并排', () => {
     const wrapper = mount(DtButton, {
       props: { icon: 'user', iconRight: 'arrow-right', loading: true },
@@ -143,7 +154,9 @@ describe('DtButton', () => {
   })
 })
 
+/** 验证按钮开关语义 pressed 的外观与无障碍契约。 */
 describe('开关语义（pressed）', () => {
+  /** 验证 pressed 为 true 时呈现按下态样式与属性。 */
   it('pressed=true 是按下态：soft 外观 + primary 强调 + aria-pressed=true', () => {
     const wrapper = mount(DtButton, { props: { pressed: true } })
     const button = wrapper.find('button')
@@ -152,6 +165,7 @@ describe('开关语义（pressed）', () => {
     expect(button.attributes('aria-pressed')).toBe('true')
   })
 
+  /** 验证 pressed 为 false 时呈现弹起态样式与属性。 */
   it('pressed=false 是弹起态：ghost 外观 + neutral 强调 + aria-pressed=false', () => {
     const wrapper = mount(DtButton, { props: { pressed: false } })
     const button = wrapper.find('button')
@@ -160,6 +174,7 @@ describe('开关语义（pressed）', () => {
     expect(button.attributes('aria-pressed')).toBe('false')
   })
 
+  /** 验证指定 pressed 时忽略显式 variant 与 intent 属性。 */
   it('pressed 存在时显式传入的 variant 与 intent 被完全忽略', () => {
     const on = mount(DtButton, {
       props: { pressed: true, variant: 'outline', intent: 'danger' },
@@ -178,8 +193,7 @@ describe('开关语义（pressed）', () => {
     expect(off.attributes('style')).not.toContain('--state-danger')
   })
 
-  // ⚠ Boolean prop 缺省会被 Vue 强转成 false，undefined 分支必须显式守住：
-  //   缺省一旦变 false，全仓普通按钮都会退化成 ghost 并被读屏当成开关
+  /** 验证未传 pressed 时不设置 aria-pressed 且保留外观配置。 */
   it('不传 pressed 时不落 aria-pressed，外观仍由 variant/intent 决定', () => {
     const button = mount(DtButton, {
       props: { variant: 'outline', intent: 'danger' },
@@ -189,6 +203,7 @@ describe('开关语义（pressed）', () => {
     expect(button.attributes('style')).toContain('--state-danger')
   })
 
+  /** 验证开关态按钮点击仍正常触发 click 事件。 */
   it('pressed 态点击照常 emit click，交给上层翻转状态', async () => {
     const wrapper = mount(DtButton, { props: { pressed: true } })
     await wrapper.find('button').trigger('click')
@@ -196,7 +211,9 @@ describe('开关语义（pressed）', () => {
   })
 })
 
+/** 验证微型 xs 档位按钮的样式、交互与键盘可达性。 */
 describe('xs 档', () => {
+  /** 验证 xs 档位同时保留基类与档位修饰类。 */
   it('size=xs 落 dt-btn--xs 且保留 dt-btn 基类（焦点环挂在基类上）', () => {
     const button = mount(DtButton, {
       props: { size: 'xs', icon: 'trash' },
@@ -205,6 +222,7 @@ describe('xs 档', () => {
     expect(button.classes()).toContain('dt-btn--xs')
   })
 
+  /** 验证 xs 档位内嵌图标尺寸为 12px。 */
   it('xs 的内嵌图标压到 12px', () => {
     const svg = mount(DtButton, { props: { size: 'xs', icon: 'trash' } }).find(
       'svg',
@@ -213,6 +231,7 @@ describe('xs 档', () => {
     expect(svg.attributes('height')).toBe('12')
   })
 
+  /** 验证无文字的 xs 按钮标记为纯图标模式。 */
   it('无文字时压成正方形图标键', () => {
     const button = mount(DtButton, {
       props: { size: 'xs', icon: 'trash' },
@@ -220,9 +239,7 @@ describe('xs 档', () => {
     expect(button.classes()).toContain('dt-btn--icon-only')
   })
 
-  // ⚠ 带标签的 xs 曾被无条件压成 20px 宽，文字裁成两个字加一个省略号；typecheck、
-  // lint 与全部单测一律放行，只有人眼盯着那一处才看得见。宽度归 CSS，这里守的是
-  // 「不认作 icon-only」——正方形那条规则正是挂在这个类上的
+  /** 验证带文字的 xs 按钮不标记为纯图标模式。 */
   it('带文字时不认作 icon-only，宽度让给文字', () => {
     const button = mount(DtButton, {
       props: { size: 'xs', icon: 'trash' },
@@ -234,6 +251,7 @@ describe('xs 档', () => {
     expect(button.text()).toBe('反转方向')
   })
 
+  /** 验证 xs 档位在禁用状态下阻断点击事件。 */
   it('xs 也吃 disabled：禁用且不 emit click', async () => {
     const wrapper = mount(DtButton, {
       props: { size: 'xs', icon: 'trash', disabled: true },
@@ -243,6 +261,7 @@ describe('xs 档', () => {
     expect(wrapper.emitted('click')).toBeUndefined()
   })
 
+  /** 验证 xs 档位按钮支持键盘聚焦且无负 tabindex。 */
   it('xs 键键盘可达：原生 button 不带负 tabindex，focus 拿得到焦点', () => {
     const wrapper = mount(DtButton, {
       props: { size: 'xs', icon: 'trash' },
@@ -255,6 +274,7 @@ describe('xs 档', () => {
     wrapper.unmount()
   })
 
+  /** 验证 xs 与 pressed 组合可正确表达按压态。 */
   it('xs 与 pressed 组合：微型键也能表达按压态', () => {
     const button = mount(DtButton, {
       props: { size: 'xs', icon: 'eye', pressed: true },

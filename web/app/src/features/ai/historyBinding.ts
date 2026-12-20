@@ -1,4 +1,4 @@
-/** @fileoverview 助手历史来源参数转为绑定契约，拒绝无效或互相冲突的范围。 */
+/** @fileoverview 将助手历史来源参数转换为绑定详情契约并校验时间范围。 */
 import { COLLECT_AGGREGATES, parseDatasetBindingKey } from '@dt/contracts'
 import type {
   ArchiveBindingDetail,
@@ -8,11 +8,19 @@ import type {
 } from '@dt/contracts'
 import { resolveTrendBucket } from '@/features/trend/trendBucket'
 
+/**
+ * 判断值是否为非空普通对象。
+ * @param value 待检查的值
+ */
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 读取非空字符串参数。 */
+/**
+ * 读取并校验非空字符串参数。
+ * @param call 工具调用载荷
+ * @param key 参数键名
+ */
 export function bindingText(call: AssistantToolCall, key: string): string {
   const value = call.arguments[key]
   if (typeof value !== 'string' || value.trim() === '')
@@ -20,7 +28,10 @@ export function bindingText(call: AssistantToolCall, key: string): string {
   return value.trim()
 }
 
-/** 按首个冒号分隔的数据源与点位身份。 */
+/**
+ * 读取并校验点位绑定键格式。
+ * @param call 工具调用载荷
+ */
 export function pointKey(call: AssistantToolCall): string {
   const key = bindingText(call, 'node_key')
   if (key.indexOf(':') <= 0 || key.endsWith(':'))
@@ -28,7 +39,10 @@ export function pointKey(call: AssistantToolCall): string {
   return key
 }
 
-/** 相对窗与绝对窗二选一；不依赖隐含的一小时回退。 */
+/**
+ * 解析并校验历史查询时间范围。
+ * @param value 原始范围参数
+ */
 function rangeOf(value: unknown): HistoryTimeRange {
   if (!record(value)) throw new Error('历史数据来源必须指定时间范围（range）。')
   if (
@@ -46,6 +60,10 @@ function rangeOf(value: unknown): HistoryTimeRange {
   return range
 }
 
+/**
+ * 解析并校验相对时间窗口范围。
+ * @param value 范围对象
+ */
 function relativeRange(value: Record<string, unknown>): HistoryTimeRange {
   if (
     typeof value.last_window !== 'string' ||
@@ -59,6 +77,10 @@ function relativeRange(value: Record<string, unknown>): HistoryTimeRange {
   return { lastWindow: value.last_window }
 }
 
+/**
+ * 解析并校验绝对起止时间戳范围。
+ * @param value 范围对象
+ */
 function absoluteRange(value: Record<string, unknown>): HistoryTimeRange {
   if (
     !validTimestamp(value.from_ms) ||
@@ -71,6 +93,10 @@ function absoluteRange(value: Record<string, unknown>): HistoryTimeRange {
   return { fromMs: value.from_ms, toMs: value.to_ms }
 }
 
+/**
+ * 校验值是否为有效的安全整数时间戳。
+ * @param value 待检查的值
+ */
 function validTimestamp(value: unknown): value is number {
   return (
     typeof value === 'number' &&
@@ -79,7 +105,11 @@ function validTimestamp(value: unknown): value is number {
   )
 }
 
-/** 完整的归档或台账取数说明，转换后没有裸 JSON 断言。 */
+/**
+ * 构造归档或台账来源的历史绑定详情。
+ * @param call 工具调用载荷
+ * @param kind 历史来源类别
+ */
 export function historyDetail(
   call: AssistantToolCall,
   kind: 'archive' | 'dataset',
@@ -100,6 +130,11 @@ export function historyDetail(
   return archiveDetail(call, range)
 }
 
+/**
+ * 构造归档来源的绑定详情并校验可选分桶与时区参数。
+ * @param call 工具调用载荷
+ * @param range 已校验的时间范围
+ */
 function archiveDetail(
   call: AssistantToolCall,
   range: HistoryTimeRange,

@@ -1,10 +1,4 @@
-/**
- * @fileoverview 编辑视口的拾取件：给锚点、信息牌、箭头、能量流各挂一枚可射线命中的
- * 小标记，外加「客户端坐标 → NDC」「命中对象 → 部件」这两处判定。
- *
- * ⚠ 标记与运行态渲染层（`SceneLayers`）是两套对象：渲染层的小球尺寸跟模型体量走，
- * 大模型上小到点不中；标记只服务拾取与选中反馈，故按屏幕像素单独换算尺寸。
- */
+/** @fileoverview 编辑视口拾取标记层与坐标、节点命中判定工具。 */
 import type {
   TwinAnchor,
   TwinConfig,
@@ -17,32 +11,28 @@ import * as THREE from 'three'
 import { flowMidpointOf, panelPositionOf } from './distanceBasis'
 import { ACCENT_COLOR_TOKEN, resolveColorSpec } from './themeColor'
 
-/**
- * `TwinConfig` 上六个可增删实体集合的名字。
- * ⚠ 本包看不见编辑器页面，这里与页面侧的 `TwinSelection` 是**结构性对齐**的两份声明。
- * 对不上不会静默：视口组件把两者直接接在一起，差一个成员就是编译期错误。
- */
+/** 场景配置中可增删的实体集合名称。 */
 export type TwinSceneEntityKind =
   'parts' | 'anchors' | 'cameras' | 'panels' | 'arrows' | 'flows'
 
-/** 编辑视口认得的选中；`model` / `viewpoints` / `roam` 是单例段，没有 id。 */
+/** 编辑视口支持的选中对象联合类型。 */
 export type TwinSceneSelection =
   | { kind: 'model' }
   | { kind: 'viewpoints' }
   | { kind: 'roam' }
   | { kind: TwinSceneEntityKind; id: string }
 
-/** 视口里能直接点中的四类实体。部件靠模型网格命中，视点没有实体。 */
+/** 可通过拾取标记直接点选的四类实体类型。 */
 export type TwinPickableKind = 'anchors' | 'panels' | 'arrows' | 'flows'
 
-/** 一个可点选实体在世界坐标里的落点。 */
+/** 可点选实体在世界坐标下的位置描述。 */
 export interface TwinPickPoint {
   kind: TwinPickableKind
   id: string
   position: Vec3
 }
 
-/** 画布在客户端坐标下的矩形，`DOMRect` 的结构性子集。 */
+/** 画布在客户端坐标系下的矩形范围。 */
 export interface ViewportRect {
   left: number
   top: number
@@ -50,24 +40,19 @@ export interface ViewportRect {
   height: number
 }
 
-/** token 取不出时的装饰色兜底，只影响标记外观、不影响任何读数 */
-const ACCENT_FALLBACK = '#00cefc'
-const SPHERE_SEGMENTS_H = 12
-const SPHERE_SEGMENTS_V = 8
-/** 常态标记直径，屏幕像素 */
-const MARKER_DIAMETER_PX = 16
-/** 选中标记直径，屏幕像素 */
-const SELECTED_DIAMETER_PX = 26
-const IDLE_OPACITY = 0.18
-const SELECTED_OPACITY = 0.85
-/** 标记压在模型与覆盖层之上 */
-const MARKER_RENDER_ORDER = 980
-const SELECTED_RENDER_ORDER = 990
-/** 还没按相机换算过时的缩放，避免第一帧是个半径 1 的巨球 */
-const INITIAL_MARKER_SCALE = 0.05
-/** 相机与标记重合时的距离下限，除零会让缩放变 Infinity */
-const MIN_CAMERA_DISTANCE = 0.001
+const ACCENT_FALLBACK = '#00cefc' // 主题强调色不可用时的回退色
+const SPHERE_SEGMENTS_H = 12 // 拾取标记球体水平分段数
+const SPHERE_SEGMENTS_V = 8 // 拾取标记球体垂直分段数
+const MARKER_DIAMETER_PX = 16 // 常态拾取标记直径（像素）
+const SELECTED_DIAMETER_PX = 26 // 选中拾取标记直径（像素）
+const IDLE_OPACITY = 0.18 // 常态拾取标记不透明度
+const SELECTED_OPACITY = 0.85 // 选中拾取标记不透明度
+const MARKER_RENDER_ORDER = 980 // 常态拾取标记渲染顺序
+const SELECTED_RENDER_ORDER = 990 // 选中拾取标记渲染顺序
+const INITIAL_MARKER_SCALE = 0.05 // 拾取标记初始缩放系数
+const MIN_CAMERA_DISTANCE = 0.001 // 相机到标记的距离下限
 
+/** 单个拾取标记及其选中标识与渲染对象。 */
 interface PickEntry {
   selection: TwinSceneSelection
   mesh: THREE.Mesh
@@ -75,9 +60,9 @@ interface PickEntry {
 }
 
 /**
- * 两个选中是不是同一个。⚠ 选中态是对象，`===` 比不出来。
- * @param left 一个选中
- * @param right 另一个选中
+ * 判断两个场景选中对象是否指向同一目标。
+ * @param left 左侧选中对象
+ * @param right 右侧选中对象
  */
 export function isSameSceneSelection(
   left: TwinSceneSelection | null,
@@ -90,11 +75,10 @@ export function isSameSceneSelection(
   return leftId === rightId
 }
 
-/** 能量流的落点集合，路径解析不出的整条跳过。 */
 /**
- * ⚠ 落点取画出来的那条曲线的中点，与管子、距离基准同一份算法：
- * 自己求平均的话，拐弯的流标记会浮在管子外面。
- * 途经点不足两个时那条流画不出线，不给标记。
+ * 提取所有可见且路径有效的能量流拾取点位。
+ * @param flows 能量流配置列表
+ * @param anchors 锚点配置列表
  */
 function flowPickPoints(
   flows: readonly TwinFlowLink[],
@@ -115,9 +99,8 @@ function flowPickPoints(
 }
 
 /**
- * 配置里全部可点选实体的落点，按「锚点 → 信息牌 → 箭头 → 能量流」的文档序。
- * ⚠ 只收 `visibility.visible` 为真的：画都没画出来的东西点得中，会让人以为它还在场上。
- * @param config 归一化后的孪生配置
+ * 收集配置中全部可见可点选实体的世界坐标点位。
+ * @param config 归一化后的场景配置
  */
 export function entityPickPoints(config: TwinConfig): TwinPickPoint[] {
   return [
@@ -147,12 +130,10 @@ export function entityPickPoints(config: TwinConfig): TwinPickPoint[] {
 }
 
 /**
- * 客户端坐标 → three 的归一化设备坐标；矩形塌成零宽高时返回 null。
- * ⚠ 不判零宽高的话除法会得到 ±Infinity 或 NaN，射线方向整条变 NaN 而一声不吭，
- * 表现为「点哪都选不中」。
- * @param rect 画布在客户端坐标下的矩形
- * @param clientX 指针横坐标
- * @param clientY 指针纵坐标
+ * 将客户端坐标转换为归一化设备坐标；矩形无效时返回 null。
+ * @param rect 画布在客户端坐标系下的矩形
+ * @param clientX 指针客户端横坐标
+ * @param clientY 指针客户端纵坐标
  */
 export function ndcFromClient(
   rect: ViewportRect,
@@ -167,10 +148,8 @@ export function ndcFromClient(
 }
 
 /**
- * 对象是不是真的可见——要上溯整条祖先链。
- * ⚠ 只看 `object.visible` 会把「自己可见但父级被隐藏」的对象当成可见，
- * 于是隐藏部件照样点得中；而 three 的射线本身根本不看可见性。
- * @param object 命中的对象
+ * 判断对象及其全部祖先节点是否均可见。
+ * @param object 待检查的场景对象
  */
 export function isVisibleInTree(object: THREE.Object3D): boolean {
   let node: THREE.Object3D | null = object
@@ -182,10 +161,8 @@ export function isVisibleInTree(object: THREE.Object3D): boolean {
 }
 
 /**
- * 沿祖先链找最近的有名字的节点名，整条都没有名字返回空串。
- * ⚠ glTF 里网格常常挂在一个匿名节点下，直接取 `hit.object.name` 会得到空串，
- * 表现是「点了模型没反应」。
- * @param object 命中的对象
+ * 沿祖先链查找最近非空节点名称，未找到时返回空串。
+ * @param object 起始场景对象
  */
 export function nearestNamedName(object: THREE.Object3D | null): string {
   let node = object
@@ -198,9 +175,9 @@ export function nearestNamedName(object: THREE.Object3D | null): string {
 }
 
 /**
- * 命中的对象属于哪个部件；沿祖先链找第一个被部件引用的节点名，找不到返回空串。
- * @param object 命中的对象
- * @param parts 归一化后的部件
+ * 沿祖先链查找命中对象所属的部件 ID，未匹配时返回空串。
+ * @param object 起始场景对象
+ * @param parts 归一化后的部件配置列表
  */
 export function partIdOfObject(
   object: THREE.Object3D | null,
@@ -218,10 +195,10 @@ export function partIdOfObject(
 }
 
 /**
- * 一个屏幕像素在给定世界点处折合多少世界单位，用来让标记保持固定的屏幕尺寸。
+ * 计算指定世界坐标处每个屏幕像素对应的世界单位长度。
  * @param camera 透视相机
- * @param worldPosition 标记所在的世界坐标
- * @param viewportHeight 视口高度，像素
+ * @param worldPosition 目标世界坐标
+ * @param viewportHeight 视口像素高度
  */
 export function worldUnitsPerPixel(
   camera: THREE.PerspectiveCamera,
@@ -237,24 +214,27 @@ export function worldUnitsPerPixel(
   return (2 * Math.tan(halfFov) * distance) / height
 }
 
-/** 一层拾取标记。宿主挂载时建一份，卸载时 `dispose`。 */
+/** 编辑视口拾取标记图层，管理实体的拾取球体与选中反馈。 */
 export class PickTargets {
   readonly group = new THREE.Group()
 
-  /** 读 CSS 变量级联的宿主元素。 */
   private readonly host: HTMLElement | null
   private entries: PickEntry[] = []
   private geometry: THREE.SphereGeometry | null = null
   private selected: TwinSceneSelection | null = null
 
+  /**
+   * 创建拾取标记图层实例。
+   * @param host 用于解析主题色变量的宿主元素
+   */
   constructor(host: HTMLElement | null) {
     this.host = host
     this.group.name = 'twin-pick-targets'
   }
 
   /**
-   * 按配置重建全部标记。
-   * @param config 归一化后的孪生配置
+   * 按场景配置重建全部拾取标记。
+   * @param config 归一化后的场景配置
    */
   build(config: TwinConfig): void {
     this.clear()
@@ -276,8 +256,8 @@ export class PickTargets {
   }
 
   /**
-   * 换选中态：选中的那枚放大加亮。
-   * @param selection 当前选中，null = 没有
+   * 更新当前选中实体并刷新标记高亮样式。
+   * @param selection 当前选中对象，null 表示取消选中
    */
   setSelected(selection: TwinSceneSelection | null): void {
     this.selected = selection
@@ -285,9 +265,9 @@ export class PickTargets {
   }
 
   /**
-   * 按相机距离换算世界缩放，让标记保持稳定的屏幕尺寸。
+   * 按相机距离更新全部标记缩放以维持固定屏幕尺寸。
    * @param camera 透视相机
-   * @param viewportHeight 视口高度，像素
+   * @param viewportHeight 视口像素高度
    */
   updateForCamera(
     camera: THREE.PerspectiveCamera,
@@ -307,12 +287,10 @@ export class PickTargets {
   }
 
   /**
-   * 射线命中的实体，没命中返回 null。
-   * @param raycaster 已 `setFromCamera` 的射线
+   * 对拾取标记执行射线检测并返回命中的实体选中标识。
+   * @param raycaster 已配置方向的射线投射器
    */
   raycast(raycaster: THREE.Raycaster): TwinSceneSelection | null {
-    // ⚠ 射线读的是 matrixWorld：不先刷一遍，配置刚改完那一拍的标记还停在旧位置上，
-    // 表现是「刚拖走的锚点在原地还能点中」
     this.group.updateMatrixWorld(true)
     const hit = raycaster.intersectObjects(
       this.entries.map((entry) => entry.mesh),
@@ -324,14 +302,25 @@ export class PickTargets {
     )
   }
 
+  /** 释放全部拾取标记及其共享几何体资源。 */
   dispose(): void {
     this.clear()
   }
 
+  /**
+   * 判断标记条目是否处于当前选中状态。
+   * @param entry 拾取标记条目
+   */
   private isSelected(entry: PickEntry): boolean {
     return isSameSceneSelection(this.selected, entry.selection)
   }
 
+  /**
+   * 为单个可点选实体创建拾取标记条目并加入图层组。
+   * @param point 实体世界坐标点位
+   * @param geometry 共享球体几何体
+   * @param color 标记基础颜色
+   */
   private createEntry(
     point: TwinPickPoint,
     geometry: THREE.SphereGeometry,
@@ -352,6 +341,7 @@ export class PickTargets {
     return { selection: { kind: point.kind, id: point.id }, mesh, material }
   }
 
+  /** 按当前选中状态更新全部标记的不透明度与渲染顺序。 */
   private applySelectionStyle(): void {
     for (const entry of this.entries) {
       const selected = this.isSelected(entry)
@@ -362,7 +352,7 @@ export class PickTargets {
     }
   }
 
-  // ⚠ 不清 `selected`：配置改一次就把选中丢掉的话，右栏检查器与视口会各说各的
+  /** 移除并释放全部拾取标记及其共享几何体。 */
   private clear(): void {
     for (const entry of this.entries) {
       this.group.remove(entry.mesh)

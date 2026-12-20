@@ -13,6 +13,7 @@ import type {
 } from '@dt/contracts'
 import { expect, it } from 'vitest'
 
+// platform-server OpenAPI 规范文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -22,6 +23,7 @@ const SPEC_PATH = join(
   'openapi.json',
 )
 const spec: unknown = JSON.parse(readFileSync(SPEC_PATH, 'utf8'))
+// 待核对的迁移模型字段契约映射
 const SHAPES = {
   PipelineTransferDocument: {
     format_version: true,
@@ -61,15 +63,25 @@ const SHAPES = {
   } satisfies Record<keyof ModelingTransferIssue, true>,
 }
 
+/**
+ * 将值断言为非数组对象并返回。
+ * @param value 待转换的规范节点
+ */
 function object(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new Error('缺少OpenAPI对象')
   return value as Record<string, unknown>
 }
+/**
+ * 按键路径逐层读取对象属性。
+ * @param value 根对象
+ * @param keys 属性路径键列表
+ */
 function at(value: unknown, keys: string[]): unknown {
   return keys.reduce((current: unknown, key) => object(current)[key], value)
 }
 
+/** 校验各迁移模型的字段集合与规范一致。 */
 it.each(Object.entries(SHAPES))(
   '%s 的字段来自当前 platform OpenAPI',
   (name, fields) => {
@@ -81,6 +93,7 @@ it.each(Object.entries(SHAPES))(
   },
 )
 
+/** 校验迁移类型可重复生成且文档格式版本必填。 */
 it('迁移类型可重复生成且格式版本必填', async () => {
   const execute = promisify(execFile)
   await expect(
@@ -112,6 +125,7 @@ it('迁移类型可重复生成且格式版本必填', async () => {
   ).toBe('1.0')
 }, 60_000)
 
+/** 校验流水线导入导出端点的状态码与响应信封一致。 */
 it.each([
   [
     '/api/v1/platform/modeling-pipelines:inspect-import',

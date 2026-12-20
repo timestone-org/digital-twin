@@ -1,10 +1,6 @@
-"""API 密钥面：第三方系统的常驻凭据。
+"""提供 API 密钥的查询、签发与吊销接口。
 
-⚠ 明文只在 `POST /api-keys` 的响应里出现一次，之后任何读面都拿不回来——
-库里只有 argon2id 散列。丢了只能吊销重发，这是刻意的。
-
-⚠ 没有 DELETE，只有 `:revoke`。删掉一行等于把这枚密钥的存在本身从审计里
-抹掉，而密钥的价值有一半在于事后能查清是谁在用。
+明文密钥仅在签发响应中返回一次，不提供物理删除接口，统一通过吊销保留审计记录。
 """
 
 import uuid
@@ -49,7 +45,7 @@ RevokeOperationDep = Annotated[
 def api_key_filters(
     user_id: uuid.UUID | None = None, should_include_revoked: bool = False
 ) -> ApiKeyFilters:
-    """列表过滤条件依赖。
+    """构建 API 密钥列表过滤条件。
 
     Args: user_id, should_include_revoked。
     """
@@ -71,7 +67,7 @@ async def list_api_keys(
     filters: FiltersDep,
     _viewer: ViewDep,
 ) -> ApiResponse[Page[ApiKeyOut]]:
-    """分页列出密钥。只出前缀，明文不在这里。
+    """分页查询 API 密钥列表（仅返回前缀）。
 
     Args: session, container, page, filters, _viewer。
     """
@@ -96,7 +92,7 @@ async def issue_api_key(
     operation: DetachedOperationDep,
     _manager: DetachedManageDep,
 ) -> ApiResponse[ApiKeySecretOut]:
-    """签发。目标账号权限高于自己时拒绝。
+    """签发 API 密钥，目标账号权限高于操作者时拒绝。
 
     Args: payload, container, operation, _manager。
     """
@@ -117,7 +113,7 @@ async def revoke_api_key(
     container: ContainerDep,
     operation: RevokeOperationDep,
 ) -> ApiResponse[ApiKeyOut]:
-    """吊销后立即失效，重复吊销无副作用。
+    """吊销指定 API 密钥，重复吊销保持幂等。
 
     Args: key_id, session, container, operation。
     """

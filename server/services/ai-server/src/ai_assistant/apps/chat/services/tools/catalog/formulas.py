@@ -1,11 +1,10 @@
-"""公式目录按分区渐进披露，求值规则始终保留。"""
+"""提供公式目录的按分区筛选、分页及条目裁剪能力。"""
 
 from typing import Any, cast
 
 from ai_assistant.apps.chat.services.tools.pagination import ToolPage
 
-# 这几格无论如何都原样带上：它们是「这张台账能引用什么」与「怎么算」的全部
-_PASS_THROUGH = (
+_PASS_THROUGH = (  # 每次响应均保留的目录元数据字段
     "categories",
     "operators",
     "window_units",
@@ -16,7 +15,10 @@ _PASS_THROUGH = (
 def catalog_of(
     body: object, keyword: str | None, arguments: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """按分区和分类分页读公式目录；Args: body, keyword, arguments。"""
+    """按分区、分类与关键字分页返回公式目录内容。
+
+    Args: body, keyword, arguments。
+    """
     given = arguments or {}
     window = ToolPage.parse(given)
     page = _as_body(body)
@@ -57,7 +59,7 @@ def catalog_of(
 
 
 def _brief_of(function: dict[str, object]) -> dict[str, Any]:
-    """名字、签名、一句话。够挑出该用哪一个。
+    """提取公式函数的摘要字段。
 
     Args: function。
     """
@@ -70,7 +72,7 @@ def _brief_of(function: dict[str, object]) -> dict[str, Any]:
 
 
 def _full_of(function: dict[str, object]) -> dict[str, Any]:
-    """再加上样例与参数名。写的时候才要。
+    """提取公式函数的完整说明与参数字段。
 
     Args: function。
     """
@@ -84,14 +86,20 @@ def _full_of(function: dict[str, object]) -> dict[str, Any]:
 
 
 def _as_body(given: object) -> dict[str, object]:
+    """将输入值规整为字典对象。
+
+    Args: given。
+    """
     if not isinstance(given, dict):
         return {}
-    # ⚠ 收窄一次而不是遍历重建：`isinstance` 从 `object` narrow 出来的是
-    # `dict[Unknown, Unknown]`，遍历它的键值同样是未知的
     return cast("dict[str, object]", given)
 
 
 def _list_of(given: object) -> list[object]:
+    """将输入值规整为列表对象。
+
+    Args: given。
+    """
     if not isinstance(given, list):
         return []
     return cast("list[object]", given)

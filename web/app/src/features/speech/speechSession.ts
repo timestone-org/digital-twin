@@ -1,11 +1,5 @@
 /**
- * @fileoverview 一句语音输入的状态机：连线、攒帧、转写、收口，全部写成对着一个
- * `SpeechSession` 状态包的自由函数（同 `pages/KnowledgeChat/scripts` 的写法）；
- * 组合式函数 `useSpeechInput` 只负责把它绑到作用域上（ADR-0038）。
- *
- * ⚠ 不重连：一句话的连接断了就是断了，重连上去在 FunASR 那边是一段新语境，
- * 前半句永远回不来；如实报错让用户再按一次。
- * ⚠ 开麦与连线并行，ready 之前的帧攒在内存里：浏览器开麦比中继连 FunASR 快是常态。
+ * @fileoverview 单句语音输入会话状态机，负责连接管理、音频缓冲发送、转写更新与结束/取消清理；断线不自动重连。
  */
 import type { Ref } from 'vue'
 import {
@@ -24,43 +18,43 @@ import {
   SPEECH_WS_PATH,
 } from './protocol'
 
+/** 语音会话生命周期状态。 */
 export type SpeechStatus =
   'idle' | 'connecting' | 'listening' | 'finishing' | 'error'
 
-/** 一句话从开麦到收口手上的全部东西。 */
+/** 单句语音输入会话的状态与资源集合。 */
 export interface SpeechSession {
   status: Ref<SpeechStatus>
-  /** 到目前为止的整段转写；每帧整体替换，不在这里拼。 */
+  /** 当前累计的整段转写文本。 */
   transcript: Ref<string>
-  /** 一句给人看的失败原因；空串 = 没出错。 */
+  /** 失败原因提示；空串表示无错误。 */
   error: Ref<string>
   queue: FrameQueue
   socket: WebSocket | null
   capture: PcmCapture | null
   activity: SpeechActivity | null
   isReady: boolean
-  /** ready 还没到就按了 stop：等攒的帧送完再说 stop。 */
+  /** 就绪前已请求停止的标记。 */
   stopWanted: boolean
   finishTimer: ReturnType<typeof setTimeout> | null
   connectTimer: ReturnType<typeof setTimeout> | null
 }
 
-/** ready 之前最多攒 5 s：16000 × 2 × 5。 */
-const QUEUE_MAX_BYTES = 160_000
-/** stop 之后等终稿的兜底；服务端自己的终稿超时是 5 s，这里要比它宽。 */
-const FINISH_TIMEOUT_MS = 8_000
-const LOGIN_EXPIRED = '登录态失效，重新登录后再试'
+const QUEUE_MAX_BYTES = 160_000 // 待发送音频缓冲上限（字节）
+const FINISH_TIMEOUT_MS = 8_000 // 停止后等待终稿的超时（毫秒）
+const LOGIN_EXPIRED = '登录态失效，重新登录后再试' // 登录态失效提示文案
 
+// 已知关闭码对应的错误提示
 const CLOSE_MESSAGES: Record<number, string> = {
   [REALTIME_HANDSHAKE_REJECTED_CLOSE_CODE]: LOGIN_EXPIRED,
   [SPEECH_UNAVAILABLE_CLOSE_CODE]: '当前语音识别服务不可用',
 }
 
 /**
- * 造一个空闲的状态包。
- * @param status 状态
- * @param transcript 转写
- * @param error 失败原因
+ * 创建空闲态的语音会话对象。
+ * @param status 会话状态引用
+ * @param transcript 转写文本引用
+ * @param error 错误信息引用
  */
 export function createSession(
   status: Ref<SpeechStatus>,
@@ -82,22 +76,36 @@ export function createSession(
   }
 }
 
+/** 生成当前站点对应的语音 WebSocket 地址。 */
 function speechUrl(): string {
   const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${scheme}//${window.location.host}${SPEECH_WS_PATH}`
 }
 
+/**
+ * 提取可展示的错误提示文案。
+ * @param cause 捕获到的异常值
+ */
 function messageOf(cause: unknown): string {
   return cause instanceof Error && cause.message !== ''
     ? cause.message
     : '开不了麦克风'
 }
 
+/**
+ * 向已打开的会话连接发送控制动作。
+ * @param session 会话对象
+ * @param action 控制动作名
+ */
 function sendAction(session: SpeechSession, action: string): void {
   if (session.socket?.readyState !== WebSocket.OPEN) return
   session.socket.send(JSON.stringify({ action }))
 }
 
+/**
+ * 停止语音监测与麦克风采集并清空引用。
+ * @param session 会话对象
+ */
 function releaseMicrophone(session: SpeechSession): void {
   session.activity?.dispose()
   session.activity = null
@@ -106,6 +114,10 @@ function releaseMicrophone(session: SpeechSession): void {
   void mic?.stop()
 }
 
+/**
+ * 释放会话定时器、缓冲、连接与麦克风资源。
+ * @param session 会话对象
+ */
 function release(session: SpeechSession): void {
   if (session.connectTimer !== null) clearTimeout(session.connectTimer)
   session.connectTimer = null
@@ -114,24 +126,37 @@ function release(session: SpeechSession): void {
   session.isReady = false
   session.stopWanted = false
   session.queue.clear()
-  // 先把引用摘掉再关：关闭事件回来时按引用认得出这是自己关的
   const open = session.socket
   session.socket = null
   open?.close()
   releaseMicrophone(session)
 }
 
+/**
+ * 释放会话资源并进入错误状态。
+ * @param session 会话对象
+ * @param message 错误提示文案
+ */
 function fail(session: SpeechSession, message: string): void {
   release(session)
   session.error.value = message
   session.status.value = 'error'
 }
 
+/**
+ * 释放会话资源并回到空闲状态。
+ * @param session 会话对象
+ */
 function finish(session: SpeechSession): void {
   release(session)
   session.status.value = 'idle'
 }
 
+/**
+ * 处理采集到的音频帧，在就绪后发送或暂存缓冲。
+ * @param session 会话对象
+ * @param frame 音频帧数据
+ */
 function onFrame(session: SpeechSession, frame: ArrayBuffer): void {
   if (
     session.status.value !== 'connecting' &&
@@ -150,6 +175,10 @@ function onFrame(session: SpeechSession, frame: ArrayBuffer): void {
   }
 }
 
+/**
+ * 处理服务端就绪事件，发送积压音频并推进会话状态。
+ * @param session 会话对象
+ */
 function onReady(session: SpeechSession): void {
   if (session.connectTimer !== null) clearTimeout(session.connectTimer)
   session.connectTimer = null
@@ -161,6 +190,11 @@ function onReady(session: SpeechSession): void {
   }
 }
 
+/**
+ * 分发处理服务端文本消息。
+ * @param session 会话对象
+ * @param raw 文本消息原文
+ */
 function onMessage(session: SpeechSession, raw: string): void {
   const frame = parseServerFrame(raw)
   if (frame === null) return
@@ -170,6 +204,12 @@ function onMessage(session: SpeechSession, raw: string): void {
   else fail(session, frame.message)
 }
 
+/**
+ * 处理会话连接关闭事件并更新状态。
+ * @param session 会话对象
+ * @param closed 发生关闭的连接实例
+ * @param code 关闭状态码
+ */
 function onClose(
   session: SpeechSession,
   closed: WebSocket,
@@ -180,6 +220,11 @@ function onClose(
   else fail(session, CLOSE_MESSAGES[code] ?? '语音识别连接断了')
 }
 
+/**
+ * 建立语音会话连接并注册超时与消息监听。
+ * @param session 会话对象
+ * @param token 访问令牌
+ */
 function connect(session: SpeechSession, token: string): WebSocket {
   const opened = new WebSocket(speechUrl(), [REALTIME_AUTH_SUBPROTOCOL, token])
   session.socket = opened
@@ -196,16 +241,21 @@ function connect(session: SpeechSession, token: string): WebSocket {
   return opened
 }
 
+/**
+ * 请求麦克风采集并绑定活动监测。
+ * @param session 会话对象
+ * @param socket 当前会话连接
+ */
 async function openMicrophone(
   session: SpeechSession,
   socket: WebSocket,
 ): Promise<void> {
+  /** 判断当前回调是否仍属于本次会话连接。 */
   const isCurrent = () => session.socket === socket
   try {
     const opened = await startPcmCapture((frame) => {
       if (isCurrent()) onFrame(session, frame)
     })
-    // ⚠ 授权迟到时必须认连接身份，不能把旧麦克风挂到下一次录音。
     if (!isCurrent() || session.status.value === 'finishing') void opened.stop()
     else {
       session.capture = opened
@@ -223,9 +273,9 @@ async function openMicrophone(
 }
 
 /**
- * 开始听：连线与开麦并行。
- * @param session 状态包
- * @param accessToken 此刻的登录态；null 直接报登录态失效
+ * 开始单句语音输入并并行建立连接与麦克风采集。
+ * @param session 会话对象
+ * @param accessToken 当前登录访问令牌
  */
 export async function startSession(
   session: SpeechSession,
@@ -249,13 +299,12 @@ export async function startSession(
 }
 
 /**
- * 这一句说完了：送 stop、停麦、等终稿。
- * @param session 状态包
+ * 结束本次录音并进入等待终稿状态。
+ * @param session 会话对象
  */
 export function stopSession(session: SpeechSession): void {
   const { status } = session
   if (status.value !== 'connecting' && status.value !== 'listening') return
-  // ready 还没到就先记下：到了先把攒的帧送完再说 stop，否则开头的字全丢
   if (session.isReady) sendAction(session, ACTION_STOP)
   else session.stopWanted = true
   releaseMicrophone(session)
@@ -264,8 +313,8 @@ export function stopSession(session: SpeechSession): void {
 }
 
 /**
- * 作废：送 cancel、全部清理、转写清空。
- * @param session 状态包
+ * 取消当前语音会话并清空转写内容。
+ * @param session 会话对象
  */
 export function cancelSession(session: SpeechSession): void {
   if (session.status.value === 'idle') return

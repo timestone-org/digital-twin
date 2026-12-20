@@ -1,11 +1,4 @@
-/**
- * @fileoverview 采集/归档运行参数弹窗的行为契约。
- *
- * ⚠ 三条口径最要紧：
- * 1. 危险方向（关总开关、调小容量）要求原样输入确认词，安全方向不弹。
- * 2. 非即时档保存成功后要如实说「还没生效」。
- * 3. 只提交改过的项——整份回写会把别人刚改的项一起覆盖掉。
- */
+/** @fileoverview 运行参数编辑弹窗的渲染展示、危险确认、生效档位提示、权限控制与恢复默认测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -32,6 +25,11 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+/**
+ * 构造运行参数测试项。
+ *
+ * @param over 需要覆盖的参数字段。
+ */
 function item(over: Partial<RuntimeParamItem> = {}): RuntimeParamItem {
   return {
     section: 'archive',
@@ -57,6 +55,11 @@ function item(over: Partial<RuntimeParamItem> = {}): RuntimeParamItem {
   }
 }
 
+/**
+ * 设置当前登录账号的权限码集合。
+ *
+ * @param permissions 账号持有的权限码列表。
+ */
 function signIn(permissions: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -69,6 +72,11 @@ function signIn(permissions: string[]): void {
   auth.accessToken = 'token'
 }
 
+/**
+ * 模拟参数列表并挂载运行参数编辑弹窗。
+ *
+ * @param rows 模拟返回的参数项列表。
+ */
 async function render(rows: RuntimeParamItem[]): Promise<VueWrapper> {
   vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue(rows)
   const wrapper = mount(RuntimeParamsDialog, {
@@ -85,6 +93,12 @@ async function render(rows: RuntimeParamItem[]): Promise<VueWrapper> {
   return wrapper
 }
 
+/**
+ * 按参数键查找对应的开关控件包装器。
+ *
+ * @param wrapper 弹窗挂载包装器。
+ * @param key 参数键名。
+ */
 function fieldSwitch(wrapper: VueWrapper, key: string) {
   const found = wrapper.find(`[data-test="field-${key}"]`)
   if (!found.exists()) throw new Error(`没有 field-${key}`)
@@ -105,7 +119,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 运行参数弹窗读取与渲染测试。 */
 describe('读与渲染', () => {
+  /** 验证打开弹窗即拉取当前分组并展示档位徽标与环境变量名。 */
   it('打开就取当前分组，逐项带档位徽标与环境变量名', async () => {
     const wrapper = await render([
       item(),
@@ -131,6 +147,7 @@ describe('读与渲染', () => {
     expect(wrapper.text()).toContain('即时生效')
   })
 
+  /** 验证缺少修改人名称的历史覆盖项显示未知修改者而非账号标识。 */
   it('历史项显示普通缺省与旧值，不显示账号 ID', async () => {
     const actorId = '0196c034-7042-7123-b10a-1b96ed0ff612'
     const wrapper = await render([
@@ -140,6 +157,7 @@ describe('读与渲染', () => {
     expect(wrapper.text()).not.toContain(actorId)
   })
 
+  /** 验证已覆盖参数展示徽标、修改人名称与旧值。 */
   it('已覆盖的项亮徽标并写清改动人与旧值', async () => {
     const wrapper = await render([
       item({
@@ -154,7 +172,9 @@ describe('读与渲染', () => {
   })
 })
 
+/** 运行参数弹窗危险变更确认测试。 */
 describe('危险方向确认', () => {
+  /** 验证关闭总开关前必须原样输入确认词才能提交保存。 */
   it('⚠ 关总开关要求原样输入确认词，随手点不出去', async () => {
     const save = vi
       .spyOn(runtimeApi, 'saveRuntimeParams')
@@ -165,7 +185,6 @@ describe('危险方向确认', () => {
     await wrapper.find('[data-test="runtime-params-save"]').trigger('click')
     await flushPromises()
 
-    // 没输确认词之前不许提交
     expect(save).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="danger-confirm"]').exists()).toBe(true)
     const okButton = wrapper.find('[data-test="danger-confirm-ok"]')
@@ -180,6 +199,7 @@ describe('危险方向确认', () => {
     expect(save).toHaveBeenCalledWith('archive', { enabled: false })
   })
 
+  /** 验证安全方向变更无需二次确认直接保存。 */
   it('安全方向（由关改开）不弹确认，直接保存', async () => {
     const save = vi
       .spyOn(runtimeApi, 'saveRuntimeParams')
@@ -195,10 +215,10 @@ describe('危险方向确认', () => {
   })
 })
 
+/** 运行参数生效档位提示测试。 */
 describe('生效档位提示', () => {
+  /** 验证修改下次重连档位参数后展示未即时生效提示。 */
   it('⚠ 改了下次重连档的项，保存后要说「还没生效」', async () => {
-    // 用开关型编一个重连档项：数字控件在 happy-dom 里摸不到内层 input，
-    // 而这条口径考的是「档位提示」，不是控件本身
     const reconnect = item({
       section: 'collect',
       key: 'fast_probe',
@@ -221,7 +241,9 @@ describe('生效档位提示', () => {
   })
 })
 
+/** 运行参数弹窗权限控制测试。 */
 describe('权限', () => {
+  /** 验证只读账号可查看参数值但隐藏保存与恢复默认按钮。 */
   it('只读账号看得到取值，但没有保存与恢复默认', async () => {
     signIn(['collect:view'])
     const wrapper = await render([item()])
@@ -232,7 +254,9 @@ describe('权限', () => {
   })
 })
 
+/** 运行参数文本编辑、定位聚焦与重启档恢复默认测试。 */
 describe('文本输入、定位聚焦与重启档恢复默认', () => {
+  /** 验证文本项编辑保存、定位项置顶高亮及草稿恢复默认值。 */
   it('文本项通过输入框编辑，focusKey 置顶并高亮，可一键恢复草稿默认值', async () => {
     const save = vi.spyOn(runtimeApi, 'saveRuntimeParams').mockResolvedValue([
       item({
@@ -319,6 +343,7 @@ describe('文本输入、定位聚焦与重启档恢复默认', () => {
     ).toBe('')
   })
 
+  /** 验证恢复默认已覆盖的重启档位参数后展示需重启提示。 */
   it('恢复默认已覆盖的重启档项后会提示需重启生效', async () => {
     const restartItem = item({
       section: 'knowledge',

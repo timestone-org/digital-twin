@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 大纲页签体内顶部的 sticky 搜索框：前置放大镜、有词时尾部出「×」，
- * 框内 Esc = 清词。
+ * @fileoverview 大纲顶部的搜索输入框，支持关键词筛选、清空按钮及按键清空。
  */
 import { DtIcon, DtInput } from '@dt/ui'
 
@@ -13,7 +12,10 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
-/** 框内 Esc = 清词。⚠ 拦下冒泡：页面还挂着自己的 Esc（取消拾取），清词不该连带触发它。 */
+/**
+ * 响应搜索框按键并清空当前搜索词。
+ * @param event 键盘事件对象
+ */
 function onKeystate(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || props.modelValue === '') return
   event.stopPropagation()

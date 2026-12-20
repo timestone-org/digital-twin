@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 在线上位机会话。
- *
- * ⚠ 契约里**没有令牌类型**字段（匿名 / 用户名 / 证书），所以这里不展示它——
- * 编一个显示出来比不显示更糟。要展示得先扩 opcua-server 的 SessionOut。
- * ⚠ 会话数会变，所以这一页也轮询；卸载必须清掉定时器。
- *
- * 列表用 `DtDataView` 而不是裸 `DtTable`：与系统管理各页同一套工具条、
- * 空态与表格/卡片切换，两处长得不一样才是需要解释的那个。
- */
+/** @fileoverview 定时展示当前实例的在线上位机会话列表。 */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { DtDataColumn, OpcuaInstance, OpcuaSession } from '@dt/contracts'
@@ -23,8 +14,9 @@ import { formatTimestampMs } from '@/utils/datetime'
 
 const props = defineProps<{ instance: OpcuaInstance }>()
 
-const SESSION_POLL_MS = 5000
+const SESSION_POLL_MS = 5000 // 会话列表轮询间隔毫秒数
 
+// 在线会话表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'peer', label: '对端地址', card: 'title' },
   { key: 'username', label: '用户名', card: 'meta' },
@@ -39,6 +31,7 @@ const view = useViewMode('tools-opcua-sessions')
 const raced = useRacedFetch()
 let timer: ReturnType<typeof setInterval> | null = null
 
+/** 加载当前实例的在线会话列表。 */
 async function load(): Promise<void> {
   loading.value = true
   await raced.run(() => opcua.listSessions(props.instance.id), {
@@ -47,7 +40,6 @@ async function load(): Promise<void> {
       error.value = null
       now.value = Date.now()
     },
-    // ⚠ 已有数据时一次失败不清表：留着上一份、标明是哪一刻的，空表比陈旧数据更误导
     fail: (caught) => {
       error.value = describeError(caught)
     },
@@ -55,7 +47,10 @@ async function load(): Promise<void> {
   })
 }
 
-/** 连接时长。不足一分钟按秒显示，否则按分钟。 */
+/**
+ * 将连接起始时间格式化为持续时长文本。
+ * @param connectedAt 会话建立时间字符串
+ */
 function since(connectedAt: string): string {
   const started = Date.parse(connectedAt)
   if (Number.isNaN(started)) return '—'
@@ -66,7 +61,6 @@ function since(connectedAt: string): string {
   return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分钟`
 }
 
-/** 上一份成功数据的时刻，失败时告诉人表里是哪一刻的。 */
 const fetchedAt = computed(() => formatTimestampMs(now.value))
 
 const rows = computed(() =>
@@ -87,7 +81,6 @@ onMounted(() => {
   timer = setInterval(() => void load(), SESSION_POLL_MS)
 })
 
-// ⚠ 一个都不许漏：这一页在运维屏上会一直开着
 onBeforeUnmount(() => {
   if (timer !== null) clearInterval(timer)
   timer = null

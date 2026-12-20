@@ -34,8 +34,9 @@ const apiViews = computed(() =>
   })),
 )
 
-const METRIC_DECIMALS = 2
+const METRIC_DECIMALS = 2 // 数值指标默认小数位
 
+/** 格式化试算指标值为展示文本。 @param metric 试算指标结果 */
 function metricText(metric: ReportPreview['metrics'][number]): string {
   if (metric.value === null) return '—'
   if (typeof metric.value === 'string' && metric.value.trim() === '') return '—'
@@ -45,7 +46,7 @@ function metricText(metric: ReportPreview['metrics'][number]): string {
   return Number.isFinite(value) ? value.toFixed(METRIC_DECIMALS) : metric.value
 }
 
-const DATA_NODE_KINDS = new Set(['line', 'bar', 'pie', 'dsChart', 'dsTable'])
+const DATA_NODE_KINDS = new Set(['line', 'bar', 'pie', 'dsChart', 'dsTable']) // 数据型正文节点类型集合
 const nodeViews = computed(() =>
   Object.entries(props.preview.nodes).map(([path, node]) => {
     const hasChart = hasChartData(node)

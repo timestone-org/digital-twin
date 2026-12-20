@@ -38,11 +38,15 @@ from lib.web import ReadinessProbe
 from llmcore.catalog import EMPTY_CATALOG
 from llmcore.catalog_client import CatalogClient
 
-SERVICE_DIR = Path(__file__).resolve().parents[3]
+SERVICE_DIR = Path(__file__).resolve().parents[3]  # 服务根目录
 
 
 @pytest.fixture
 def knowledge_settings(settings: AssistantSettings) -> KnowledgeSettings:
+    """构造复用助手测试凭据的知识库测试配置。
+
+    Args: settings。
+    """
     return KnowledgeSettings(
         postgres_host=settings.postgres_host,
         postgres_user=settings.postgres_user,
@@ -66,6 +70,10 @@ def knowledge_settings(settings: AssistantSettings) -> KnowledgeSettings:
 def application(
     settings: AssistantSettings, knowledge_settings: KnowledgeSettings
 ) -> FastAPI:
+    """构造包含助手与知识库功能的测试应用。
+
+    Args: settings, knowledge_settings。
+    """
     return build_app(
         Settings(), assistant=settings, knowledge=knowledge_settings
     )
@@ -75,6 +83,10 @@ def application(
 def test_each_public_contract_matches_its_baseline(
     application: FastAPI, feature: str
 ) -> None:
+    """验证各功能对外契约及文档入口与基线文件一致。
+
+    Args: application, feature。
+    """
     client = TestClient(application)
     base = f"/api/v1/{feature}"
     expected = json.loads(
@@ -95,6 +107,10 @@ def test_each_feature_keeps_its_permission_codes(
     feature: str,
     unrelated_permission: str,
 ) -> None:
+    """验证各功能仅接受各自独立的权限码。
+
+    Args: application, sign, feature, unrelated_permission。
+    """
     client = TestClient(application)
     response = client.get(
         f"/api/v1/{feature}/capabilities",
@@ -108,6 +124,10 @@ def test_readiness_is_scoped_until_the_shared_withdrawal(
     knowledge_settings: KnowledgeSettings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证就绪探针按功能隔离且摘流时统一转为未就绪。
+
+    Args: settings, knowledge_settings, monkeypatch。
+    """
     monkeypatch.setattr(
         assistant_app,
         "_probes",
@@ -164,6 +184,10 @@ def test_speech_resolves_knowledge_context_before_websocket_accept(
     permissions: tuple[str, ...],
     close_code: int,
 ) -> None:
+    """验证语音 WebSocket 在建连前完成知识库鉴权与可用性校验。
+
+    Args: application, sign, monkeypatch, permissions, close_code。
+    """
     monkeypatch.setattr(
         CatalogClient, "fetch", AsyncMock(return_value=EMPTY_CATALOG)
     )
@@ -187,6 +211,10 @@ def test_entrypoint_constructs_only_the_enabled_api(
     knowledge_settings: KnowledgeSettings,
     feature: str,
 ) -> None:
+    """验证服务入口仅装配已启用的 API 功能模块。
+
+    Args: monkeypatch, settings, knowledge_settings, feature。
+    """
     monkeypatch.setenv("AI_APP_ROLE", "api")
     monkeypatch.delenv("AI_APP_HTTP_PORT", raising=False)
     monkeypatch.setenv("AI_ASSISTANT_ENABLED", str(feature == "assistant"))
@@ -199,12 +227,14 @@ def test_entrypoint_constructs_only_the_enabled_api(
     ).model_copy(update={"app_role": "worker"})
 
     def load(factory: type[object]) -> object:
+        """按配置类型返回预设配置对象。Args: factory。"""
         if factory is Settings:
             return Settings()
         assert factory is type(selected)
         return selected
 
     def serve(app: FastAPI, supplied: Settings) -> None:
+        """校验启动应用端口与已启用功能的挂载状态。Args: app, supplied。"""
         assert supplied.app_http_port == 8009
         assert (
             getattr(app.state, f"{feature}_container").settings.app_role
@@ -226,10 +256,15 @@ def test_entrypoint_constructs_only_the_enabled_api(
 def test_worker_uses_the_same_entrypoint_without_loading_assistant(
     monkeypatch: pytest.MonkeyPatch, knowledge_settings: KnowledgeSettings
 ) -> None:
+    """验证 worker 角色复用统一入口且不加载助手模块。
+
+    Args: monkeypatch, knowledge_settings。
+    """
     worker = AsyncMock()
     runtime = Settings(app_role="worker", app_instance="test-worker")
 
     def load(factory: type[object]) -> object:
+        """按配置类型返回预设配置对象。Args: factory。"""
         if factory is Settings:
             return runtime
         assert factory is KnowledgeSettings
@@ -257,6 +292,10 @@ def test_worker_uses_the_same_entrypoint_without_loading_assistant(
 def test_incompatible_role_and_feature_combinations_are_rejected(
     role: str, is_assistant_enabled: bool, is_knowledge_enabled: bool
 ) -> None:
+    """验证不兼容的运行角色与功能开关组合会被配置校验拒绝。
+
+    Args: role, is_assistant_enabled, is_knowledge_enabled。
+    """
     with pytest.raises(ValidationError):
         Settings(
             app_role=role,
@@ -268,6 +307,10 @@ def test_incompatible_role_and_feature_combinations_are_rejected(
 def test_management_uses_the_original_url_and_permissions_in_one_application(
     application: FastAPI, sign: HeaderFactory
 ) -> None:
+    """验证管理接口在统一应用中保持原有路径与权限约束。
+
+    Args: application, sign。
+    """
     client = TestClient(application)
     path = "/api/v1/platform/llm-provider-kinds"
     assert client.get(path, headers=sign((ASSISTANT_USE,))).status_code == 403
@@ -282,6 +325,10 @@ def test_management_uses_the_original_url_and_permissions_in_one_application(
 def test_point_inference_is_internal_and_checks_signature_before_io(
     application: FastAPI, sign: HeaderFactory, settings: AssistantSettings
 ) -> None:
+    """验证点位推理接口仅对内部开放并先校验请求约束。
+
+    Args: application, sign, settings。
+    """
     client = TestClient(application)
     path = "/internal/v1/ai/point-embeddings"
     assert client.get(path, headers=sign(("llm:manage",))).status_code == 401
@@ -298,7 +345,10 @@ def test_point_inference_is_internal_and_checks_signature_before_io(
 def test_all_public_ai_operations_are_blocked_by_no_ai_gateway(
     application: FastAPI,
 ) -> None:
-    """新增 AI 地址必须落入网关的禁用范围。Args: application。"""
+    """验证所有公开 AI 路由均被禁用 AI 的网关规则拦截。
+
+    Args: application。
+    """
     policy = SERVICE_DIR.parents[2] / "docker/nginx/disable-ai.conf"
     patterns = re.findall(
         r'if\s*\(\$uri\s*~\s*"([^"]+)"\)\s*\{\s*return 418;\s*\}',
@@ -319,7 +369,10 @@ def test_all_public_ai_operations_are_blocked_by_no_ai_gateway(
 def test_assistant_timeout_follow_and_explicit_pinning(
     settings: AssistantSettings,
 ) -> None:
-    """视觉/嵌入时限以 0 表示跟随对话时限，显式设置原默认值不被静默丢弃。"""
+    """验证视觉与嵌入超时支持跟随默认值或显式固定。
+
+    Args: settings。
+    """
     high_default = settings.model_copy(update={"model_timeout_s": 900.0})
     items = {
         item.key: item for item in runtime_services.describe(high_default, {})
@@ -359,7 +412,10 @@ def test_assistant_timeout_follow_and_explicit_pinning(
 def test_runtime_params_validation_actor_guard_and_rfc3339(
     settings: AssistantSettings, knowledge_settings: KnowledgeSettings
 ) -> None:
-    """v1 签名不把 UUID 当用户名、非法取值带字段错误、时间序列化为 .000Z。"""
+    """验证运行参数校验、操作者识别与时间序列化契约。
+
+    Args: settings, knowledge_settings。
+    """
     uid = uuid.uuid4()
     v1 = CallerContext(
         user_id=uid, username=str(uid), role="admin", permissions=frozenset()

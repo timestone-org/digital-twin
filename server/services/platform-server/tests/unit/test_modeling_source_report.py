@@ -1,8 +1,4 @@
-"""台账取数的结果面：取数漏斗、丢空列、时间覆盖、各列空值率与转坏格数。
-
-⚠ 三处「拿不到」必须留成 None 并说清为什么：台账当前几列、窗口命中几行、以及
-触顶时的实际起点——拿手里这一份的数去顶替，界面上的账就成了假账（规格 §2-P4）。
-"""
+"""台账取数结果报告的漏斗、时间覆盖与空值统计测试。"""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -26,12 +22,11 @@ from platform_server.apps.modeling.services.preview import (
     summarize,
 )
 
-HOUR_MS = 3_600_000
-SINCE = datetime(2026, 1, 1, tzinfo=UTC)
-UNTIL = datetime(2026, 2, 1, tzinfo=UTC)
-# 最坏负载：60 列宽帧 × 366 天逐时
-WIDE_COLUMNS = 60
-YEAR_ROWS = 366 * 24
+HOUR_MS = 3_600_000  # 一小时毫秒数
+SINCE = datetime(2026, 1, 1, tzinfo=UTC)  # 请求起始时刻
+UNTIL = datetime(2026, 2, 1, tzinfo=UTC)  # 请求结束时刻
+WIDE_COLUMNS = 60  # 压测帧列数
+YEAR_ROWS = 366 * 24  # 压测帧行数
 
 
 def frame_of(
@@ -125,7 +120,7 @@ def test_the_ledger_column_count_is_known_only_when_all_columns_are_taken() -> (
 
 
 def test_picking_columns_leaves_the_ledger_column_count_unknown() -> None:
-    """⚠ 点名取了几列时，台账当前一共几列没跟着交进来——留 None 并说清。"""
+    """验证指定列取数时台账总列数保持未知并给出说明。"""
     stages = funnel_of(
         small_frame(), table_code="energy_h", columns=["温度", "负荷"]
     )
@@ -142,7 +137,7 @@ def test_the_funnel_counts_the_rows_down_in_three_steps() -> None:
 
 
 def test_a_truncated_window_cannot_say_how_many_rows_it_matched() -> None:
-    """⚠ 触顶时窗口里究竟命中多少行没跟着交进来——留 None，不拿实取顶替。"""
+    """验证触顶截断时窗口命中行数保持未知并给出说明。"""
     stages = funnel_of(small_frame(is_truncated=True), table_code="energy_h")
     assert stages["窗口命中"]["value"] is None
     assert "触顶" in stages["窗口命中"]["note"]
@@ -168,11 +163,7 @@ def test_an_empty_column_that_was_kept_is_still_called_out() -> None:
 
 
 def test_the_axis_prints_the_real_ends_beside_the_requested_ones() -> None:
-    """⚠ 实际取到的那一段与请求的那一段并排给（规格 D-7）。
-
-    触顶时留下的是最新那批，实际起点比请求起点晚得多；只印一个的话出处那行字
-    是假的，用户照它缩时间范围会缩错一头。
-    """
+    """验证时间轴同时返回实际区间与请求区间。"""
     axis = report_of(small_frame(is_truncated=True), table_code="energy_h")[
         "axis"
     ][0].payload
@@ -207,10 +198,7 @@ def test_a_frame_without_moments_draws_no_time_axis() -> None:
 
 
 def test_blank_cells_and_unconvertible_ones_are_counted_apart() -> None:
-    """⚠ 空的格与转坏的格分开数。
-
-    合成一个空值率之后，用户会去查采集为什么没上来，而真因是这一列的类型配错了。
-    """
+    """验证空值格与转换失败格分开统计。"""
     frame = frame_of(
         ("温度",),
         ((None,), (None,), (None,), (1.0,)),
@@ -223,11 +211,7 @@ def test_blank_cells_and_unconvertible_ones_are_counted_apart() -> None:
 
 
 def test_the_blank_share_is_laid_out_on_a_nought_to_one_axis() -> None:
-    """⚠ 两端是 0 与 1，不是 0 与总行数。
-
-    铺在行数轴上的话，界面把这两撮当成一条分布画直方图：刻度、箱数与那条参考线
-    量的都不是它们，而每个数看着都完全正常。
-    """
+    """验证空值占比使用零到一范围的坐标轴。"""
     frame = frame_of(("温度",), ((None,), (1.0,), (2.0,), (3.0,)))
     column = report_of(frame, table_code="energy_h")["bins"][0].payload[
         "by_column"
@@ -236,10 +220,7 @@ def test_the_blank_share_is_laid_out_on_a_nought_to_one_axis() -> None:
 
 
 def test_the_blank_cells_are_not_counted_a_second_time_off_the_axis() -> None:
-    """⚠ 空的格已经是条子本身，再挂一笔离轴的就是同一撮数了两遍。
-
-    图注会印成「共 1255 行；空的格 1255 行（不在这条轴上）」，读者相加得 2510。
-    """
+    """验证空值占比块不重复记录离轴计数。"""
     frame = frame_of(("温度",), ((None,), (1.0,)))
     column = report_of(frame, table_code="energy_h")["bins"][0].payload[
         "by_column"
@@ -248,11 +229,7 @@ def test_the_blank_cells_are_not_counted_a_second_time_off_the_axis() -> None:
 
 
 def test_the_blank_block_draws_no_reference_line() -> None:
-    """⚠ 取数这一步没有阈值可比，一条线都不画。
-
-    两根柱铺在 `[0, 总行数]` 上时箱宽恒是总行数的一半，画在那儿的线永远贴着两柱
-    交界，对任何一列、任何空值率都长得一模一样——一比特信息都没有。
-    """
+    """验证空值占比块不包含参考线。"""
     frame = frame_of(("温度",), ((None,), (1.0,)))
     column = report_of(frame, table_code="energy_h")["bins"][0].payload[
         "by_column"
@@ -261,10 +238,7 @@ def test_the_blank_block_draws_no_reference_line() -> None:
 
 
 def test_the_unconvertible_count_cannot_outgrow_the_blank_one() -> None:
-    """⚠ 转坏格数是取数那一刻记下的，行少了它不跟着少——夹回空格数以内。
-
-    不夹的话那根条的第一段是负数，界面上是一根反着长的柱子。
-    """
+    """验证转换失败计数不超过空值总数。"""
     frame = frame_of(
         ("温度",), ((None,), (1.0,), (2.0,), (3.0,)), coerce_failed=(5,)
     )
@@ -293,11 +267,7 @@ def clean_frame() -> Frame:
 
 
 def test_a_frame_without_a_single_blank_draws_no_histogram_at_all() -> None:
-    """⚠ 一格空值都没有时那一块整个不发。
-
-    照发的话每列两段 0 长的条，界面照实画成一排零长的条，几百像素的版面说的是
-    零，图注还写着「最高的一列是 0%」。
-    """
+    """验证无空值时不生成空值直方图块。"""
     assert "bins" not in report_of(clean_frame(), table_code="energy_h")
 
 
@@ -309,10 +279,7 @@ def test_the_clean_news_lands_as_one_line_on_the_funnel() -> None:
 
 
 def test_a_window_that_matched_no_row_says_so_in_its_own_words() -> None:
-    """⚠ 「一行都没取到」与「真的一格空值都没有」不是同一件事（规格 §2-P5）。
-
-    两句合成一句会把「这段窗口是空的」读成「这段数据很干净」。
-    """
+    """验证空窗口与无空值使用不同的提示语。"""
     empty = frame_of(("温度", "负荷"), ())
     assert notes_of(empty, table_code="energy_h") == [NOTE_NO_ROWS]
     assert "bins" not in report_of(empty, table_code="energy_h")
@@ -375,7 +342,7 @@ def test_the_worst_load_still_fits_the_report_budget() -> None:
 
 
 def test_the_column_stat_finally_carries_the_unconvertible_cell_count() -> None:
-    """⚠ `coerce_failed` 从上线到现在全仓零读取，列统计不带它就没人看得见。"""
+    """验证列统计摘要包含转换失败单元格计数。"""
     frame = frame_of(("温度",), ((None,), (1.0,)), coerce_failed=(1,))
     stat = summarize(frame)["columns"][0]
     assert stat["coerce_failed"] == 1

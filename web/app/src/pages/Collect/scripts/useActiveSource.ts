@@ -1,40 +1,27 @@
-/**
- * @fileoverview 「此刻在看哪个数据源」这件事同步进地址栏。
- *
- * ⚠ 不放进 URL 就拿不到三件事：刷新之后回到原来那个源、把链接发给同事打开的
- * 是同一个源、浏览器前进后退按预期走。这一页是配置动作最密集的地方，配到一半
- * 刷一下就得从头再找一遍。
- * ⚠ 用 `replace` 不用 `push`：选中是页面内的视图状态，不是一次导航。用 push
- * 的话，点过五个源之后要按五次返回才离得开这一页。
- * ⚠ 渲染读的是 ref、地址栏是它的镜像，两个方向都同步：真源换成地址栏的话，
- * 一次被守卫拦下的导航会让点击「看起来没反应」。
- */
+/** @fileoverview 维护当前选中数据源与页面地址栏查询参数的双向同步。 */
 import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-/** 选中的数据源在地址栏里的参数名。 */
-export const SOURCE_QUERY_KEY = 'source'
+export const SOURCE_QUERY_KEY = 'source' // 选中数据源在地址栏中的查询参数名
 
+/** 当前选中数据源的状态与操作接口。 */
 export interface ActiveSource {
-  /** 此刻选中的源；没选中为 null。 */
+  /** 当前选中的数据源 ID；未选中时为 null。 */
   activeId: Ref<string | null>
   select: (id: string) => void
-  /** 列表到货后对一次账：地址栏指的源不在列表里就落到第一个。 */
+  /** 根据最新数据源 ID 列表校验并修正当前选中项。 */
   reconcile: (ids: readonly string[]) => void
 }
 
 /**
- * 把地址栏上的取值读成一个源 id。
- *
- * ⚠ 同名参数出现两次时 vue-router 给的是数组：这种地址是手拼出来的，按「没给」
- * 处理，不去猜用户想要哪一个。
- * @param raw 地址栏上的原始取值
+ * 从地址栏原始查询值中读取有效的数据源 ID。
+ * @param raw 地址栏查询参数原始值
  */
 function readId(raw: unknown): string | null {
   return typeof raw === 'string' && raw !== '' ? raw : null
 }
 
-/** 装上「选中态 ↔ 地址栏」的双向同步。 */
+/** 建立选中数据源状态与地址栏查询参数的双向同步。 */
 export function useActiveSource(): ActiveSource {
   const route = useRoute()
   const router = useRouter()
@@ -45,10 +32,15 @@ export function useActiveSource(): ActiveSource {
   })
   const activeId = ref<string | null>(readId(route.query[SOURCE_QUERY_KEY]))
 
+  /** 判断当前路由是否仍停留在挂载页面。 */
   function isCurrentPage(): boolean {
     return pageRecord !== undefined && route.matched.includes(pageRecord)
   }
 
+  /**
+   * 将选中的数据源 ID 同步写入地址栏查询参数。
+   * @param id 数据源 ID 或 null
+   */
   function write(id: string | null): void {
     if (!isCurrentPage()) return
     if (readId(route.query[SOURCE_QUERY_KEY]) === id) return
@@ -58,18 +50,25 @@ export function useActiveSource(): ActiveSource {
     void router.replace({ query })
   }
 
+  /**
+   * 更新当前选中的数据源 ID 并同步至地址栏。
+   * @param id 数据源 ID 或 null
+   */
   function select(id: string | null): void {
     if (!isAlive) return
     activeId.value = id
     write(id)
   }
 
+  /**
+   * 若当前选中项不在可用列表中则切换至首项。
+   * @param ids 可用的数据源 ID 列表
+   */
   function reconcile(ids: readonly string[]): void {
     if (activeId.value !== null && ids.includes(activeId.value)) return
     select(ids[0] ?? null)
   }
 
-  // 地址栏变了就跟过去：粘贴一条链接进来、前进后退，都走这一条
   watch(
     () => route.query[SOURCE_QUERY_KEY],
     (raw) => {

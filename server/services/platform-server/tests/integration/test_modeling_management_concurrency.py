@@ -49,6 +49,7 @@ from platform_server.settings import Settings
 async def seed_models(
     database: Database, pipeline: uuid.UUID
 ) -> tuple[uuid.UUID, list[uuid.UUID]]:
+    """预置部署与多个模型版本用于并发切换测试。Args: database, pipeline。"""
     runs = await _seed_runs(database, pipeline)
     async with database.session() as session:
         models = [
@@ -79,6 +80,10 @@ async def rival_switch(
     target: uuid.UUID,
     entered: asyncio.Event,
 ) -> None:
+    """在独立会话中并发发起部署版本切换。
+
+    Args: database, identity, target, entered。
+    """
     async with database.session() as session:
         entered.set()
         await switch_deployment(
@@ -92,6 +97,7 @@ async def rival_switch(
 async def test_simultaneous_switches_only_one_expected_revision_succeeds(
     settings: Settings, app_context: AppContext
 ) -> None:
+    """验证同一期望修订并发切换仅允许一方成功。Args: settings, app_context。"""
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     pipeline = uuid7()
@@ -142,6 +148,10 @@ async def test_retirement_preserves_cursor_lookahead(
     app_context: AppContext,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证版本并发删除不破坏游标后续翻页。
+
+    Args: settings, app_context, monkeypatch。
+    """
     del app_context
     database = Database(dsn=settings.dsn(), search_path="platform")
     pipeline = uuid7()
@@ -180,6 +190,7 @@ async def test_retirement_preserves_cursor_lookahead(
 async def seed_three_versions(
     database: Database, pipeline: uuid.UUID
 ) -> list[uuid.UUID]:
+    """预置三个按时间递增的模型版本。Args: database, pipeline。"""
     runs = await _seed_runs(database, pipeline)
     async with database.session() as session:
         third = ModelingRun(
@@ -208,6 +219,8 @@ async def seed_three_versions(
 
 @dataclass
 class RetiringReader:
+    """在首次读取前并发删除指定版本的查询包装器。"""
+
     database: Database
     victim: uuid.UUID
     original: Callable[
@@ -219,6 +232,10 @@ class RetiringReader:
     async def __call__(
         self, session: AsyncSession, selected: Subquery, query: VersionListQuery
     ) -> list[ModelVersion]:
+        """首次调用先移除目标版本再委托原查询。
+
+        Args: session, selected, query。
+        """
         if not self.is_removed:
             self.is_removed = True
             async with self.database.session() as rival:

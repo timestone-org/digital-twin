@@ -1,4 +1,4 @@
-"""将短期确认绑定到属主、调用、入参、当前本地政策与工具目录。"""
+"""提供 MCP 写操作确认票据的快照、绑定校验与目标解析能力。"""
 
 import hashlib
 import hmac
@@ -17,7 +17,7 @@ from lib.errors import Conflict, ValidationFailed
 
 @dataclass(frozen=True)
 class PendingWrite:
-    """事务外验证所需的不可变调用快照。"""
+    """待确认 MCP 写操作的调用快照。"""
 
     session_id: uuid.UUID
     owner_id: uuid.UUID
@@ -28,9 +28,10 @@ class PendingWrite:
 def snapshot(
     step: ChatStep, session_id: uuid.UUID, owner_id: uuid.UUID
 ) -> PendingWrite:
-    """只从已存步骤读取名称与入参。
+    """从已保存的步骤构建待确认写操作快照。
 
-    Args: step, session_id, owner_id。"""
+    Args: step, session_id, owner_id。
+    """
     source = step.input_json or {}
     call = StoredCall.model_validate(
         {
@@ -44,9 +45,10 @@ def snapshot(
 
 
 def canonical(value: object) -> str:
-    """稳定 JSON，拒绝非 JSON 和 NaN。
+    """将值序列化为规范 JSON 字符串。
 
-    Args: value。"""
+    Args: value。
+    """
     try:
         return json.dumps(
             value,
@@ -62,9 +64,10 @@ def canonical(value: object) -> str:
 def binding(
     pending: PendingWrite, policy: McpWritePolicy, tool: McpToolInfo
 ) -> str:
-    """政策或工具 schema/分类改变时，已有同意作废。
+    """计算写操作与当前政策及工具信息的绑定摘要。
 
-    Args: pending, policy, tool。"""
+    Args: pending, policy, tool。
+    """
     body = {
         "owner": str(pending.owner_id),
         "session": str(pending.session_id),
@@ -87,18 +90,20 @@ def binding(
 
 
 def digest(ticket: str) -> str:
-    """原始票据不落库。
+    """计算确认票据的摘要值。
 
-    Args: ticket。"""
+    Args: ticket。
+    """
     return hashlib.sha256(ticket.encode()).hexdigest()
 
 
 def check_ticket(
     grant: dict[str, Any], ticket: str, expected: str, now: datetime
 ) -> None:
-    """已领取、过期、改参或不同票据均拒绝。
+    """校验确认票据的有效性、时效与绑定一致性。
 
-    Args: grant, ticket, expected, now。"""
+    Args: grant, ticket, expected, now。
+    """
     stored, bound, expiry = (
         grant.get(key) for key in ("sha256", "binding", "expires_at")
     )
@@ -119,9 +124,10 @@ def check_ticket(
 
 
 def target_of(pending: PendingWrite, policy: McpWritePolicy) -> uuid.UUID:
-    """政策指定的顶级参数必须是实际资源 UUID。
+    """提取并校验写操作策略指定的目标资源标识。
 
-    Args: pending, policy。"""
+    Args: pending, policy。
+    """
     target = pending.call.arguments.get(policy.target_parameter)
     if not isinstance(target, str):
         raise ValidationFailed("写操作缺少可验证的目标资源")

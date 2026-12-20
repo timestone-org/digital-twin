@@ -1,4 +1,4 @@
-"""在建点、修改和导入时核对协议寻址以及点位的值类型。"""
+"""核对协议寻址语法与点位数据类型的一致性。"""
 
 from collectwire.datatypes import DataType
 from collectwire.modbus import AddressInvalid, parse_address
@@ -13,7 +13,7 @@ from platform_server.apps.collect.services.http_profile import (
 
 
 def _modbus_type(address: str, declared: str | None, prefix: str) -> DataType:
-    """核对 Modbus 地址的解码类型。Args: address, declared, prefix。"""
+    """校验 Modbus 地址并推导其数据类型。Args: address, declared, prefix。"""
     try:
         derived = parse_address(address).data_type
     except AddressInvalid as error:
@@ -43,7 +43,7 @@ def _modbus_type(address: str, declared: str | None, prefix: str) -> DataType:
 
 
 def _s7_type(address: str, declared: str | None, prefix: str) -> DataType:
-    """核对西门子 S7 地址的解码类型。Args: address, declared, prefix。"""
+    """校验 S7 地址并推导其数据类型。Args: address, declared, prefix。"""
     try:
         derived = parse_s7_address(address).data_type
     except S7AddressInvalid as error:
@@ -75,7 +75,10 @@ def _s7_type(address: str, declared: str | None, prefix: str) -> DataType:
 def checked_item(
     protocol: str, item: PointItemIn, position: int
 ) -> PointItemIn:
-    """新建时验证地址，并为未指定数据类型的 PLC 点位推导解码类型。"""
+    """校验新增点位地址并补齐协议推导数据类型。
+
+    Args: protocol, item, position。
+    """
     prefix = f"items[{position}]."
     validate_http_address(protocol, item.address, field=f"{prefix}address")
     if protocol not in ("modbus_tcp", "s7"):
@@ -96,7 +99,10 @@ def check_modbus_update(
     *,
     prefix: str = "",
 ) -> None:
-    """以最新锁定行补齐未提交字段，再核对更新后的地址与类型。"""
+    """校验点位更新后的协议地址与数据类型一致性。
+
+    Args: protocol, point, patch, prefix。
+    """
     if patch.address is None and patch.data_type is None:
         return
     effective_address = patch.address or point.address

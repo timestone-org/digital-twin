@@ -22,6 +22,10 @@ from collectwire.opcua import (
 def test_certificate_discovery_retains_the_explicit_target(
     given: str, expected: str
 ) -> None:
+    """验证证书发现请求保留并规范化显式目标端点。
+
+    Args: given, expected。
+    """
     assert CertificateDiscoveryIn(endpoint=given).endpoint == expected
 
 
@@ -41,11 +45,16 @@ def test_certificate_discovery_retains_the_explicit_target(
     ],
 )
 def test_discovery_rejects_an_invalid_target(endpoint: str) -> None:
+    """验证证书发现请求拒绝非法端点。
+
+    Args: endpoint。
+    """
     with pytest.raises(ValidationError):
         CertificateDiscoveryIn(endpoint=endpoint)
 
 
 def test_a_preview_keeps_the_wire_fields() -> None:
+    """验证证书预览响应保留全部线形字段。"""
     preview = {
         "sha256": "a" * 64,
         "certificate_der": "dGVzdA==",
@@ -65,6 +74,10 @@ def test_a_preview_keeps_the_wire_fields() -> None:
     ],
 )
 def test_a_preview_rejects_invalid_fields(key: str, value: str) -> None:
+    """验证证书预览响应拒绝非法字段取值。
+
+    Args: key, value。
+    """
     preview = {
         "sha256": "a" * 64,
         "certificate_der": "dGVzdA==",
@@ -76,6 +89,7 @@ def test_a_preview_rejects_invalid_fields(key: str, value: str) -> None:
 
 
 def test_client_certificate_must_explicitly_report_absence() -> None:
+    """验证客户端证书响应必须显式表达证书缺失状态。"""
     empty = ClientCertificateReply(certificate_der=None)
     assert empty.model_dump(exclude_unset=True) == {"certificate_der": None}
     assert not empty.can_replace
@@ -91,6 +105,10 @@ def test_client_certificate_must_explicitly_report_absence() -> None:
 def test_issue_distinguishes_creation_from_confirmed_rotation(
     fingerprint: str | None, confirmation: object
 ) -> None:
+    """验证签发请求拒绝指纹与确认标记不一致的组合。
+
+    Args: fingerprint, confirmation。
+    """
     with pytest.raises(ValidationError):
         ClientCertificateIssue.model_validate(
             {
@@ -105,6 +123,10 @@ def test_issue_distinguishes_creation_from_confirmed_rotation(
 def test_creation_and_confirmed_rotation_are_distinct(
     expected: str | None,
 ) -> None:
+    """验证新建证书与确认轮换证书请求可区分且通过校验。
+
+    Args: expected。
+    """
     request = ClientCertificateIssue.model_validate(
         {
             "actor_id": "0192f000-0000-7000-8000-000000000001",

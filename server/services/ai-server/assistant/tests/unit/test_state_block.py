@@ -1,10 +1,4 @@
-"""每轮重建的状态块：在最后一条、不落库。
-
-守的是上下文分层的另一半。快照与计划每一轮都变，它们一旦离开末尾往前挪，
-前面十几 k 字符的常驻提示词与工具声明就跟着一起丢掉端点的前缀缓存——而这件事
-没有任何运行期迹象。另守它不进落库那一摞：落进去的话，一个会话每重放一次就把
-几十份过期快照再喂一遍，而模型分不出哪一份是此刻的。
-"""
+"""验证每轮重建的状态块位置、不落库约束与工具回执对齐规则。"""
 
 import uuid
 from typing import Any
@@ -28,18 +22,23 @@ from ai_assistant.settings import MAX_TOOL_RESULT_CHARS
 from lib.errors import ValidationFailed
 from llmcore.memory import HistoryRow
 
-SURFACE = "dashboard-editor"
+SURFACE = "dashboard-editor"  # 测试用工作面标识
 
-PLAN: dict[str, Any] = {
+PLAN: dict[str, Any] = {  # 测试用活动计划样本
     "title": "绑完整屏",
     "state": "active",
     "items": [{"title": "绑温度槽", "status": "in_progress", "note": ""}],
 }
 
+# 测试用页面快照样本
 SHOT: dict[str, Any] = {"node_count": 1, "selected_id": "n7"}
 
 
 def _rows(count: int) -> list[ChatMessage]:
+    """构造指定数量的用户消息历史记录。
+
+    Args: count。
+    """
     return [
         ChatMessage(
             session_id=uuid.uuid4(),
@@ -52,12 +51,17 @@ def _rows(count: int) -> list[ChatMessage]:
 
 
 def _speaks(text: str) -> AdvanceInput:
+    """构造用户发言形态的推进输入样本。
+
+    Args: text。
+    """
     return AdvanceInput(
         surface_kind=SURFACE, user_text=text, surface_context=SHOT
     )
 
 
 def _reports() -> AdvanceInput:
+    """构造客户端工具回执形态的推进输入样本。"""
     return AdvanceInput(
         surface_kind=SURFACE,
         tool_results=[ClientToolResult(call_id="c1", output="绑好了")],
@@ -66,27 +70,31 @@ def _reports() -> AdvanceInput:
 
 
 def test_the_block_carries_the_snapshot_and_the_plan() -> None:
+    """验证渲染后的状态块包含页面快照与当前活动计划项。"""
     body = state_block.render(SHOT, PLAN)
     assert "n7" in body
     assert "你正在做第 1 项：**绑温度槽**" in body
 
 
 def test_the_block_says_it_is_not_the_user_talking() -> None:
-    # 不说的话，模型会把这一大段 JSON 当成用户刚敲进去的东西
+    """验证状态块正文明确声明其内容并非用户输入。"""
     assert "不是用户说的话" in state_block.render(SHOT, PLAN)
 
 
 def test_nothing_to_report_takes_no_space() -> None:
+    """验证无快照且无计划时状态块为空且不生成消息。"""
     assert state_block.render(None, None) == ""
     assert state_block.messages_of(None, None) == []
 
 
 def test_a_finished_plan_leaves_only_the_snapshot() -> None:
+    """验证计划已完成时状态块仅保留快照而省略计划段落。"""
     done = {**PLAN, "state": "done"}
     assert "当前计划" not in state_block.render(SHOT, done)
 
 
 def test_the_block_is_the_last_message_when_the_user_speaks() -> None:
+    """验证用户发言回合组装出的消息序列以状态块结尾。"""
     messages = assemble(payload=_speaks("改标题"), rows=_rows(4), plan=PLAN)
 
     assert isinstance(messages[0], SystemMessage)
@@ -95,11 +103,7 @@ def test_the_block_is_the_last_message_when_the_user_speaks() -> None:
 
 
 def test_the_block_is_the_last_message_when_tools_report_back() -> None:
-    """工具回填那一路也在最后。
-
-    ⚠ 中间插不得：那一批工具消息与它们的调用必须相邻，拆开之后端点直接判
-    请求不合法，报出来的 400 与真实原因毫无关系。
-    """
+    """验证工具回执回合组装出的消息序列同样以状态块结尾。"""
     messages = assemble(payload=_reports(), rows=_orphan_rows(), plan=PLAN)
 
     assert "<当前状态" in str(messages[-1].content)
@@ -107,6 +111,7 @@ def test_the_block_is_the_last_message_when_tools_report_back() -> None:
 
 
 def test_tool_continuation_keeps_request_outside_message_window() -> None:
+    """验证工具续跑时仍保留滑出消息窗口的原始用户请求。"""
     request = "只处理设备 A17，单位用摄氏度；保持只读，禁止保存。"
     rows = [HistoryRow(role="user", seq=1, content_json={"text": request})]
     for index in range(22):
@@ -143,6 +148,7 @@ def test_tool_continuation_keeps_request_outside_message_window() -> None:
 
 
 def test_structured_client_results_are_bounded_readable_text() -> None:
+    """验证结构化客户端回执会序列化为长度受限的可读文本。"""
     result = ClientToolResult(
         call_id="c1",
         output={"name": "冷站设备", "active": True},
@@ -158,11 +164,7 @@ def test_structured_client_results_are_bounded_readable_text() -> None:
 
 
 def test_the_block_never_lands_in_the_database() -> None:
-    """落库那一摞里不许有它。
-
-    ⚠ `_persist` 落的正是 `incoming_messages` 的产出加上本回合新增的几条，
-    所以这一条断言就是「它不会被写进去」的全部依据。
-    """
+    """验证待落库的输入消息集合不包含瞬时状态块与快照内容。"""
     payload = _speaks("改标题")
     written = "\n".join(str(one.content) for one in incoming_messages(payload))
 
@@ -171,10 +173,7 @@ def test_the_block_never_lands_in_the_database() -> None:
 
 
 def _orphan_rows() -> list[ChatMessage]:
-    """一段以「三个调用只回来一个」结尾的历史。
-
-    上一轮被掐掉、页面被关掉、回执整批被判 400，留下的都是这个形状。
-    """
+    """构造仅回填部分工具调用结果的历史消息样本。"""
     session = uuid.uuid4()
     bodies: list[tuple[str, dict[str, Any]]] = [
         ("user", {"text": "把这几个框对齐"}),
@@ -197,7 +196,7 @@ def _orphan_rows() -> list[ChatMessage]:
 
 
 def test_calls_left_without_an_answer_get_one_before_the_next_turn() -> None:
-    """无回执项只在模型视图中补未知占位，不能伪造失败或触发重试。"""
+    """验证无回执的工具调用会在下一轮用户发言前补齐未知占位消息。"""
     said = assemble(payload=_speaks("继续"), rows=_orphan_rows(), plan=None)
 
     filled = [
@@ -206,7 +205,6 @@ def test_calls_left_without_an_answer_get_one_before_the_next_turn() -> None:
         if isinstance(one, ToolMessage) and "执行状态未知" in str(one.content)
     ]
     assert [one.tool_call_id for one in filled] == ["c1", "c3"]
-    # 补的那两条要排在这一次的发话**前面**：夹在后面等于调用与回应被隔开
     positions = [said.index(one) for one in filled]
     saying = next(
         index
@@ -217,7 +215,7 @@ def test_calls_left_without_an_answer_get_one_before_the_next_turn() -> None:
 
 
 def test_the_answers_carried_by_this_very_request_are_not_orphans() -> None:
-    # 这一轮带回来的回执要先认，不然同一个调用会收到两条回应
+    """验证本轮请求携带的工具回执不会被重复补齐为未知占位。"""
     payload = AdvanceInput(
         surface_kind=SURFACE,
         tool_results=[
@@ -237,6 +235,7 @@ def test_the_answers_carried_by_this_very_request_are_not_orphans() -> None:
 
 
 def test_late_receipts_follow_the_original_call_in_model_history() -> None:
+    """验证延迟到达的工具回执在模型视图中紧随原工具调用排列。"""
     rows = [
         HistoryRow(role="user", seq=1, content_json={"text": "旧要求"}),
         HistoryRow(
@@ -277,6 +276,10 @@ def test_late_receipts_follow_the_original_call_in_model_history() -> None:
 def test_window_excludes_receipts_whose_call_is_no_longer_in_view(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证原调用已滑出窗口时对应的延迟回执不再进入模型视图。
+
+    Args: monkeypatch。
+    """
     monkeypatch.setattr(
         "ai_assistant.apps.chat.services.advance_service.MAX_HISTORY_MESSAGES",
         2,
@@ -313,6 +316,10 @@ def test_window_excludes_receipts_whose_call_is_no_longer_in_view(
 def test_ambiguous_call_ownership_cannot_replay_a_receipt(
     ids: tuple[str, ...],
 ) -> None:
+    """验证调用标识为空或重复时组装过程会拒绝重放回执。
+
+    Args: ids。
+    """
     rows = [
         HistoryRow(
             role="assistant",
@@ -337,6 +344,7 @@ def test_ambiguous_call_ownership_cannot_replay_a_receipt(
 
 
 def test_multiple_batches_attach_incoming_results_to_their_own_call() -> None:
+    """验证跨多批工具调用时历史与本轮回执均归位到各自原调用后。"""
     rows = [
         HistoryRow(
             role="assistant",

@@ -3,7 +3,7 @@
     "schemas": {
       "AdvanceIn": {
         "additionalProperties": false,
-        "description": "推进一个回合。",
+        "description": "推进一个对话回合的请求载荷。",
         "properties": {
           "client_tools": {
             "anyOf": [
@@ -546,7 +546,7 @@
       },
       "AttachmentParseIn": {
         "additionalProperties": false,
-        "description": "要解析的那个文件。",
+        "description": "待解析参考附件的请求载荷。",
         "properties": {
           "content_base64": {
             "maxLength": 2800000,
@@ -569,7 +569,7 @@
         "type": "object"
       },
       "AttachmentParseOut": {
-        "description": "读出来的内容。\n\n⚠ 只回摊平后的正文与一句概况，不再回 columns/rows：界面唯一用它们的地方\n是拼「几列几行」那句话，而那句话现在由服务端跟正文一起算（`summary_of`）。\n各算一份的话，用户看到的口径会与真正喂给模型的那一份漂开。\n\n⚠ 这条端点**不收图**。图是几兆字节，上去再原样下来纯属浪费——浏览器手里\n本来就有那份字节。它随 `:advance` 的 `user_images` 走，白名单在那条路上判。",
+        "description": "参考附件解析后的文本内容与摘要结果。",
         "properties": {
           "is_truncated": {
             "title": "Is Truncated",
@@ -593,7 +593,7 @@
         "type": "object"
       },
       "CapabilityOut": {
-        "description": "助手能力。\n\n⚠ 前端把「取不到这份」当作「助手不存在」而不是「暂时故障」：某些现场\n根本不部署本服务，那时边缘直接 502，入口就该干净地不出现。",
+        "description": "当前部署的助手整体能力描述。",
         "properties": {
           "attachment_suffixes": {
             "items": {
@@ -640,7 +640,7 @@
       },
       "Changes": {
         "additionalProperties": false,
-        "description": "运行参数写请求体。",
+        "description": "表示运行参数更新请求体。",
         "properties": {
           "values": {
             "additionalProperties": {
@@ -672,7 +672,7 @@
         "type": "object"
       },
       "FieldErrorOut": {
-        "description": "字段级校验错误的对外形状。",
+        "description": "表示字段级校验错误的对外响应结构。",
         "properties": {
           "code": {
             "title": "Code",
@@ -709,7 +709,7 @@
         "type": "object"
       },
       "Item": {
-        "description": "单项运行参数对外形态（与前端 RuntimeParamItemWire 对齐）。",
+        "description": "表示对外返回的单项运行参数视图。",
         "properties": {
           "danger": {
             "title": "Danger",
@@ -894,7 +894,7 @@
       "JsonValue": {},
       "McpWriteDecisionIn": {
         "additionalProperties": false,
-        "description": "确认或取消同一张票据；不允许客户端改变调用。",
+        "description": "提交对写操作票据的确认或取消决定。",
         "properties": {
           "confirm": {
             "title": "Confirm",
@@ -916,13 +916,13 @@
       },
       "McpWritePrepareIn": {
         "additionalProperties": false,
-        "description": "允许空请求体；任何工具名或入参字段都会被拒绝。",
+        "description": "创建写操作确认票据的空请求体。",
         "properties": {},
         "title": "McpWritePrepareIn",
         "type": "object"
       },
       "McpWritePrepareOut": {
-        "description": "服务端准备的真实操作摘要及短期、单次确认票据。",
+        "description": "服务端准备的写操作摘要与单次确认票据。",
         "properties": {
           "arguments": {
             "additionalProperties": true,
@@ -968,7 +968,7 @@
         "type": "object"
       },
       "McpWriteResultOut": {
-        "description": "实际派发结果或取消回执，供模型续跑使用。",
+        "description": "写操作实际执行结果或取消回执。",
         "properties": {
           "call_id": {
             "title": "Call Id",
@@ -996,7 +996,7 @@
         "type": "object"
       },
       "MessageOut": {
-        "description": "一条消息，连着它走过的那几步。",
+        "description": "会话消息及其关联步骤。",
         "properties": {
           "content_json": {
             "additionalProperties": true,
@@ -1059,7 +1059,7 @@
         "type": "object"
       },
       "ModelProfileOut": {
-        "description": "能选的一路模型。",
+        "description": "可供选择的一路模型配置摘要。",
         "properties": {
           "efforts": {
             "items": {
@@ -1171,7 +1171,7 @@
       },
       "SessionCreateIn": {
         "additionalProperties": false,
-        "description": "建会话。\n\n⚠ 入参里没有 `user_id`：归属钉在调用者身上。开一个字段让客户端指定归属，\n就是一条替别人建会话的越权入口。",
+        "description": "创建会话入参；归属由调用者身份确定。",
         "properties": {
           "surface_kind": {
             "enum": [
@@ -1213,7 +1213,7 @@
         "type": "object"
       },
       "SessionDetailOut": {
-        "description": "会话详情：连着全部消息与步骤，两级都按 `seq` 升序。",
+        "description": "会话详情，包含按序号升序排列的消息与步骤。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -1331,7 +1331,7 @@
         "type": "object"
       },
       "SessionOut": {
-        "description": "一次对话。`row_version` 让前端判断手上那份旧没旧。",
+        "description": "会话摘要信息及乐观锁版本号。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -1431,7 +1431,7 @@
       },
       "SessionUpdateIn": {
         "additionalProperties": false,
-        "description": "改会话。缺省的字段表示本次不涉及。",
+        "description": "更新会话入参；缺省字段表示本次不修改。",
         "properties": {
           "is_archived": {
             "anyOf": [
@@ -1491,7 +1491,7 @@
         "type": "object"
       },
       "SkillOut": {
-        "description": "一个技能在清单上的样子。正文（指令）不出这道门。",
+        "description": "能力清单中的单个技能元数据。",
         "properties": {
           "name": {
             "title": "Name",
@@ -1530,7 +1530,7 @@
         "type": "object"
       },
       "StepOut": {
-        "description": "回合里的一步：一次模型调用或一次工具执行。",
+        "description": "回合内的单个执行步骤。",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -1642,7 +1642,7 @@
       },
       "ToolResultIn": {
         "additionalProperties": false,
-        "description": "浏览器跑完一个客户端工具之后带回来的东西。",
+        "description": "单个客户端工具执行结果的回填载荷。",
         "properties": {
           "call_id": {
             "maxLength": 128,
@@ -1995,7 +1995,7 @@
   "paths": {
     "/api/v1/assistant/attachments:parse": {
       "post": {
-        "description": "读一份 xlsx / csv / 纯文本：表格摊成竖线表，文本原样截取。\n\nArgs: payload, _caller, container。",
+        "description": "解析上传的附件并返回文本摘要与内容。\n\nArgs: payload, _caller, container。",
         "operationId": "parse_attachment_api_v1_assistant_attachments_parse_post",
         "requestBody": {
           "content": {
@@ -2037,7 +2037,7 @@
     },
     "/api/v1/assistant/capabilities": {
       "get": {
-        "description": "模型是否可用，以及本部署装了哪些技能。\n\nArgs: container, _caller。",
+        "description": "查询助手当前可用模型、默认配置与已安装技能。\n\nArgs: container, _caller。",
         "operationId": "read_capabilities_api_v1_assistant_capabilities_get",
         "responses": {
           "200": {
@@ -2059,6 +2059,7 @@
     },
     "/api/v1/assistant/health": {
       "get": {
+        "description": "响应服务存活探针请求。",
         "operationId": "health_api_v1_assistant_health_get",
         "responses": {
           "200": {
@@ -2078,6 +2079,7 @@
     },
     "/api/v1/assistant/ready": {
       "get": {
+        "description": "检查门控状态与依赖探针并响应服务就绪状态。",
         "operationId": "ready_api_v1_assistant_ready_get",
         "responses": {
           "200": {
@@ -2097,7 +2099,7 @@
     },
     "/api/v1/assistant/runtime-params": {
       "get": {
-        "description": "读取助手运行参数目录与当前覆盖。",
+        "description": "读取助手运行参数列表。Args: session, defaults, _actor。",
         "operationId": "read_assistant_params_api_v1_assistant_runtime_params_get",
         "responses": {
           "200": {
@@ -2119,7 +2121,7 @@
     },
     "/api/v1/assistant/runtime-params/assistant": {
       "put": {
-        "description": "修改助手运行参数。",
+        "description": "更新助手运行参数配置。Args: session, defaults, actor, payload。",
         "operationId": "write_assistant_params_api_v1_assistant_runtime_params_assistant_put",
         "requestBody": {
           "content": {
@@ -2161,7 +2163,7 @@
     },
     "/api/v1/assistant/runtime-params/assistant:reset": {
       "post": {
-        "description": "恢复助手运行参数默认。",
+        "description": "恢复助手运行参数默认。Args: session, defaults, actor。",
         "operationId": "reset_assistant_params_api_v1_assistant_runtime_params_assistant_reset_post",
         "responses": {
           "200": {
@@ -2183,7 +2185,7 @@
     },
     "/api/v1/assistant/sessions": {
       "get": {
-        "description": "分页列出调用者看得见的会话。\n\nArgs: session, page, caller, filters。",
+        "description": "分页列出调用者可见的会话。\n\nArgs: session, page, caller, filters。",
         "operationId": "list_sessions_api_v1_assistant_sessions_get",
         "parameters": [
           {
@@ -2280,7 +2282,7 @@
         ]
       },
       "post": {
-        "description": "建会话；支持 `Idempotency-Key`。建出来就带着此刻默认的那一路模型。\n\nArgs: payload, session, response, write, defaults。",
+        "description": "创建新会话，支持幂等键重放。\n\nArgs: payload, session, response, write, defaults。",
         "operationId": "create_session_api_v1_assistant_sessions_post",
         "parameters": [
           {
@@ -2340,7 +2342,7 @@
     },
     "/api/v1/assistant/sessions/{session_id}": {
       "delete": {
-        "description": "删会话。消息与步骤跟着走。\n\nArgs: session_id, session, caller。",
+        "description": "删除指定会话及其关联消息与步骤。\n\nArgs: session_id, session, caller。",
         "operationId": "delete_session_api_v1_assistant_sessions__session_id__delete",
         "parameters": [
           {
@@ -2375,7 +2377,7 @@
         ]
       },
       "get": {
-        "description": "会话详情，连着全部消息与步骤。\n\nArgs: session_id, session, caller。",
+        "description": "获取指定会话的详情及其消息与步骤。\n\nArgs: session_id, session, caller。",
         "operationId": "read_session_api_v1_assistant_sessions__session_id__get",
         "parameters": [
           {
@@ -2417,7 +2419,7 @@
         ]
       },
       "patch": {
-        "description": "改标题、归档，或换一路模型。归档只是不再默认列出，历史一条都不删。\n\nArgs: session_id, payload, session, caller, profiles。",
+        "description": "更新会话标题、归档状态或选用模型。\n\nArgs: session_id, payload, session, caller, profiles。",
         "operationId": "update_session_api_v1_assistant_sessions__session_id__patch",
         "parameters": [
           {
@@ -2471,7 +2473,7 @@
     },
     "/api/v1/assistant/sessions/{session_id}/mcp-writes/{call_id}:decide": {
       "post": {
-        "description": "服务端派发并记录实际回执。\n\nArgs: session_id, call_id, payload, service, caller。",
+        "description": "确认或取消指定的 MCP 写调用并返回执行回执。\n\nArgs: session_id, call_id, payload, service, caller。",
         "operationId": "decide_mcp_write_api_v1_assistant_sessions__session_id__mcp_writes__call_id__decide_post",
         "parameters": [
           {
@@ -2534,7 +2536,7 @@
     },
     "/api/v1/assistant/sessions/{session_id}/mcp-writes/{call_id}:prepare": {
       "post": {
-        "description": "摘要只从已存调用读取。\n\nArgs: session_id, call_id, service, caller, payload。",
+        "description": "准备指定 MCP 写调用的确认摘要。\n\nArgs: session_id, call_id, service, caller, payload。",
         "operationId": "prepare_mcp_write_api_v1_assistant_sessions__session_id__mcp_writes__call_id__prepare_post",
         "parameters": [
           {
@@ -2604,7 +2606,7 @@
     },
     "/api/v1/assistant/sessions/{session_id}:advance": {
       "post": {
-        "description": "跑一个回合，每走完一步就推一帧。\n\nArgs: session_id, payload, session, deps, caller。",
+        "description": "推进指定回合并以事件流逐帧输出。\n\nArgs: session_id, payload, session, deps, caller。",
         "operationId": "advance_turn_api_v1_assistant_sessions__session_id__advance_post",
         "parameters": [
           {
@@ -2656,7 +2658,7 @@
     },
     "/api/v1/assistant/sessions/{session_id}:receipts": {
       "post": {
-        "description": "只结算调用者已有调用。Args: session_id, payload, session, caller。",
+        "description": "记录指定会话下已存在调用的客户端执行回执。\n\nArgs: session_id, payload, session, caller。",
         "operationId": "save_receipts_api_v1_assistant_sessions__session_id__receipts_post",
         "parameters": [
           {

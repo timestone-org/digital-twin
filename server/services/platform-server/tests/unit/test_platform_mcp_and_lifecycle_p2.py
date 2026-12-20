@@ -1,4 +1,4 @@
-"""BUG-091/092/093/094 回归单测：MCP 网关限额、直传指南与容器回收。"""
+"""验证 MCP 网关请求体限额、直传指南、角色停机释放与预览进程回收。"""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from unit.wiring_fakes import (
     build_settings,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[5]
+REPO_ROOT = Path(__file__).resolve().parents[5]  # 仓库根目录路径
 
 
 @pytest.mark.parametrize(
@@ -40,7 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parents[5]
 def test_bug091_nginx_allows_8m_body_for_platform_mcp(
     config_path: str,
 ) -> None:
-    """BUG-091: Docker 与 Windows 边缘网关均为 /api/v1/platform/mcp 放行 8m。"""
+    """验证网关配置为平台 MCP 路由放行 8m 请求体。Args: config_path。"""
     text = (REPO_ROOT / config_path).read_text(encoding="utf-8")
     match = re.search(
         r"location\s+=\s+/api/v1/platform/mcp\s*\{(?P<body>[^}]*)\}",
@@ -59,7 +59,7 @@ def test_bug091_nginx_allows_8m_body_for_platform_mcp(
 
 
 def test_bug092_mcp_upload_guides_match_s3_presigned_post_contract() -> None:
-    """BUG-092: MCP 素材与 Word 导入指南全部对齐 S3 Presigned POST 契约。"""
+    """验证 MCP 素材与报告上传指南对齐预签名 POST 契约。"""
     for operation in (
         "assets.presign",
         "assets.presign_replacement",
@@ -93,7 +93,7 @@ def test_bug092_mcp_upload_guides_match_s3_presigned_post_contract() -> None:
 
 
 async def test_bug093_all_roles_close_full_container() -> None:
-    """BUG-093: 三种角色退出时均关闭 ai、history_database 与全部租约。"""
+    """验证各运行角色退出时均关闭依赖连接与全部租约。"""
     ledger: list[str] = []
     container = replace(
         build_container(ledger, settings=build_settings()),
@@ -140,7 +140,7 @@ async def test_bug093_all_roles_close_full_container() -> None:
 async def test_bug094_preview_suppresses_process_lookup_and_preserves_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-094: killpg 遇 ProcessLookupError 不跳过 wait 且保留原超时异常。"""
+    """验证预览超时清理遇进程消失仍等待回收并保留超时。Args: monkeypatch。"""
     process = MagicMock()
     process.pid = 999999
     process.returncode = None
@@ -148,6 +148,7 @@ async def test_bug094_preview_suppresses_process_lookup_and_preserves_timeout(
     process.kill = MagicMock(side_effect=ProcessLookupError(3, "gone"))
 
     async def slow_communicate(_payload: bytes) -> tuple[bytes, bytes]:
+        """模拟长时间未返回的预览子进程通信。Args: _payload。"""
         await asyncio.sleep(10)
         return (b"", b"")
 
@@ -182,7 +183,7 @@ async def test_bug094_preview_suppresses_process_lookup_and_preserves_timeout(
 async def test_bug094_preview_preserves_cancellation_on_process_lookup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-094: 取消时 killpg 遇 ProcessLookupError 仍 wait 且保留取消。"""
+    """验证预览取消清理遇进程消失仍等待回收并保留取消。Args: monkeypatch。"""
     process = MagicMock()
     process.pid = 999998
     process.returncode = None
@@ -190,6 +191,7 @@ async def test_bug094_preview_preserves_cancellation_on_process_lookup(
     process.kill = MagicMock(side_effect=ProcessLookupError(3, "gone"))
 
     async def cancel_communicate(_payload: bytes) -> tuple[bytes, bytes]:
+        """模拟通信过程中被取消。Args: _payload。"""
         raise asyncio.CancelledError
 
     process.communicate = cancel_communicate
@@ -214,16 +216,18 @@ async def test_bug094_preview_preserves_cancellation_on_process_lookup(
 async def test_bug331_preview_bounds_wait_and_suppresses_permission_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-331: killpg 遇 PermissionError 且 wait 超时时不覆盖超时异常。"""
+    """验证预览清理遇权限错误且等待超时不覆盖超时异常。Args: monkeypatch。"""
     process = MagicMock()
     process.pid = 999997
     process.returncode = None
 
     async def stuck_wait() -> int:
+        """模拟子进程等待长期挂起。"""
         await asyncio.sleep(10)
         return 0
 
     async def slow_communicate(_payload: bytes) -> tuple[bytes, bytes]:
+        """模拟长时间未返回的预览子进程通信。Args: _payload。"""
         await asyncio.sleep(10)
         return (b"", b"")
 

@@ -1,12 +1,5 @@
 /**
- * @fileoverview 浏览器这一侧的回合循环。
- *
- * **守的是 ADR-0023 的落地**：服务端跑到客户端工具就把流结束，待办交给我们，
- * 我们在当前工作面上执行、再带着结果发下一次推进。少了回填那一步，助手会在
- * 第一次动手之后就「卡住」，而两侧的日志都显示一切正常。
- *
- * 另守一条容易写漏的：工具失败也要把结果送回去。不送的话服务端那次调用永远
- * 没有答复，下一轮请求会被端点判成不合法。
+ * @fileoverview 校验前端回合运行器的流式推进、工作面工具执行、计划续推与提问批次契约。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -30,10 +23,16 @@ import { __resetSurfaces, setSurface } from '@/features/ai/surfaces'
 import AiToolCard from '@/components/ai/AiToolCard.vue'
 import { outputPreview } from '@/features/ai/stepPreview'
 
+/**
+ * 编码单条 SSE 事件帧文本。
+ * @param name 事件名称
+ * @param body 事件载荷对象
+ */
 function frame(name: string, body: unknown): string {
   return `event: ${name}\ndata: ${JSON.stringify(body)}\n\n`
 }
 
+// 预置的模型步骤成功事件帧
 const STEP = frame('step', {
   kind: 'model',
   name: 'model',
@@ -42,6 +41,7 @@ const STEP = frame('step', {
   error: null,
 })
 
+/** 测试中收集的回合输出事件记录。 */
 interface Recorded {
   steps: RunnerStep[]
   replies: string[]
@@ -53,6 +53,7 @@ interface Recorded {
   notes: string[]
 }
 
+/** 创建记录所有回合事件的模拟接收器与观测对象。 */
 function sinkOf(): { sink: RunnerSink; seen: Recorded } {
   const seen: Recorded = {
     steps: [],
@@ -79,23 +80,27 @@ function sinkOf(): { sink: RunnerSink; seen: Recorded } {
   }
 }
 
-/** 一个按脚本作答的推进面，并记下每一次收到的请求体。 */
+/**
+ * 创建按预设脚本逐轮输出事件帧的模拟推进函数并记录请求体。
+ * @param script 每轮推进对应的分块帧序列
+ */
 function advanceOf(script: string[][]): {
   advance: (sessionId: string, body: AdvanceBody) => AsyncGenerator<string>
   bodies: AdvanceBody[]
 } {
   const bodies: AdvanceBody[] = []
+  /**
+   * 模拟单轮异步事件流推进。
+   * @param _sessionId 会话标识
+   * @param body 本轮请求体
+   */
   async function* advance(
     _sessionId: string,
     body: AdvanceBody,
   ): AsyncGenerator<string> {
-    // ⚠ 回合序号按「第几次请求」数，不在生成器尾部自增：收流方读到
-    // `turn.done` 会提前撂下生成器，尾部那一行永远跑不到，脚本于是被重放
     const round = bodies.length
     bodies.push(body)
     for (const chunk of script[round] ?? []) {
-      // 让出一次事件循环：真实的流是一块一块到的，同步吐完会让「边收边处理」
-      // 这件事在用例里根本没发生过
       await Promise.resolve()
       yield chunk
     }
@@ -103,6 +108,10 @@ function advanceOf(script: string[][]): {
   return { advance, bodies }
 }
 
+/**
+ * 构造回合运行器的基础输入参数。
+ * @param advance 模拟推进函数
+ */
 function inputOf(advance: ReturnType<typeof advanceOf>['advance']) {
   return {
     advance,
@@ -119,6 +128,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
+/** 验证上下文用量帧交给订阅者且不干扰正常完成。 */
 it('上下文帧交给订阅者且不改变正常回合完成', async () => {
   const usage = {
     used_tokens: 8192,
@@ -138,6 +148,7 @@ it('上下文帧交给订阅者且不改变正常回合完成', async () => {
   expect(seen.replies).toEqual(['完成'])
 })
 
+/** 验证格式异常的上下文帧被忽略且不中断答复。 */
 it('畸形上下文帧不会伪造用量或中断答复', async () => {
   const { advance } = advanceOf([
     [frame('context', { percent: 99 }), frame('turn.done', { reply: '完成' })],
@@ -149,6 +160,7 @@ it('畸形上下文帧不会伪造用量或中断答复', async () => {
   expect(seen.replies).toEqual(['完成'])
 })
 
+/** 验证每轮请求上报去除查询参数与片段后的页面路径。 */
 it('每轮上报当前路径且不包含查询参数和片段', async () => {
   window.history.replaceState(
     null,
@@ -166,6 +178,7 @@ it('每轮上报当前路径且不包含查询参数和片段', async () => {
   expect(JSON.stringify(bodies[0])).not.toContain('private')
 })
 
+/** 验证页面切换后旧面板发起的请求不会获取新页面工具。 */
 it('旧面板在切页后发送请求时不会取得新页面工具', async () => {
   const originSurface = {
     kind: 'dashboard-editor' as const,
@@ -185,9 +198,14 @@ it('旧面板在切页后发送请求时不会取得新页面工具', async () =
   expect(bodies).toEqual([])
 })
 
+/** 验证同类页面切换后旧回合工具不会在新工作面上执行。 */
 it('切换同类页面后不会把旧回合工具执行到新工作面', async () => {
   const oldRun = vi.fn().mockResolvedValue({ ok: true })
   const newRun = vi.fn().mockResolvedValue({ ok: true })
+  /**
+   * 构造带指定执行回调的模拟编辑器工作面。
+   * @param run 工具执行回调
+   */
   const makeSurface = (run: typeof oldRun) => ({
     kind: 'dashboard-editor' as const,
     label: '大屏编辑器',
@@ -196,6 +214,7 @@ it('切换同类页面后不会把旧回合工具执行到新工作面', async (
     run,
   })
   setSurface(makeSurface(oldRun))
+  /** 模拟推进过程中切换工作面并返回工具请求帧。 */
   async function* advance(): AsyncGenerator<string> {
     await Promise.resolve()
     setSurface(makeSurface(newRun))
@@ -209,7 +228,7 @@ it('切换同类页面后不会把旧回合工具执行到新工作面', async (
   expect(oldRun).not.toHaveBeenCalled()
 })
 
-/** 一次提问的入参，两个选项。 */
+// 预置的提问工具调用参数
 const ASK_ARGS = {
   question: '要覆盖这 12 条绑定吗？',
   options: [
@@ -218,11 +237,18 @@ const ASK_ARGS = {
   ],
 }
 
+/**
+ * 构造测试用的提问工具调用对象。
+ * @param callId 调用标识
+ */
 function askCall(callId = 'q1'): Record<string, unknown> {
   return { call_id: callId, name: ASSISTANT_ASK_TOOL, arguments: ASK_ARGS }
 }
 
-/** 一个会写东西的工作面，用来演「ask 与写动作混在同一批」。 */
+/**
+ * 注册支持写绑定工具的模拟大屏工作面。
+ * @param run 工具执行回调
+ */
 function writingSurface(run = vi.fn().mockResolvedValue({ ok: true })) {
   setSurface({
     kind: 'dashboard-editor',
@@ -234,7 +260,9 @@ function writingSurface(run = vi.fn().mockResolvedValue({ ok: true })) {
   return run
 }
 
+/** 测试回合循环的推进、工具回填、错误处理与轮数上限。 */
 describe('回合循环', () => {
+  /** 验证每次推进请求均声明可信 MCP 写确认能力。 */
   it('每次推进都声明可信MCP写确认能力', async () => {
     const { advance, bodies } = advanceOf([
       [frame('turn.done', { reply: '好了' })],
@@ -244,6 +272,7 @@ describe('回合循环', () => {
     expect(bodies[0]?.client_tools).toContain('mcp.confirm_write')
   })
 
+  /** 验证单轮问答正常交付步骤与最终答复。 */
   it('一问一答就结束', async () => {
     const { advance } = advanceOf([
       [STEP, frame('turn.done', { reply: '好了' })],
@@ -255,6 +284,7 @@ describe('回合循环', () => {
     expect(seen.replies).toEqual(['好了'])
   })
 
+  /** 验证跨分块切分的事件帧仍能完整处理。 */
   it('被切碎的帧也一步不少', async () => {
     const whole = STEP + frame('turn.done', { reply: '好了' })
     const { advance } = advanceOf([[...whole]])
@@ -265,6 +295,7 @@ describe('回合循环', () => {
     expect(seen.replies).toEqual(['好了'])
   })
 
+  /** 验证客户端工具在当前工作面执行并将结果回填至下一轮。 */
   it('客户端工具在当前工作面上跑，结果回填给下一轮', async () => {
     const run = vi.fn().mockResolvedValue({ ok: true })
     setSurface({
@@ -299,8 +330,8 @@ describe('回合循环', () => {
     expect(seen.replies).toEqual(['绑好了'])
   })
 
+  /** 验证客户端工具步骤记录完整的入参与产出预览。 */
   it('客户端工具那一步带上它的入参与产出', async () => {
-    // 这几步服务端看不见（它们跑在浏览器里），不在这里留就永远只有一句「做完了」
     setSurface({
       kind: 'dashboard-editor',
       label: '大屏编辑器',
@@ -329,6 +360,7 @@ describe('回合循环', () => {
     expect(seen.ran[0]?.output).toBe('{"ok":true}')
   })
 
+  /** 验证完整客户端列表生成可读展示且回执与原始预览保持不变。 */
   it('完整客户端列表先生成可读展示，回执与原始预览分别保持不变', async () => {
     const raw = {
       items: Array.from({ length: 20 }, (_, at) => ({
@@ -389,8 +421,8 @@ describe('回合循环', () => {
     ])
   })
 
+  /** 验证图片产出归入 image 字段而不混入文本产出。 */
   it('截图进 image 那一格，不混进文本产出', async () => {
-    // 混进去的话，展开看到的是几十万字符的 base64 而不是一张图
     const shot = 'data:image/png;base64,iVBORw0KGgo='
     setSurface({
       kind: 'dashboard-editor',
@@ -414,6 +446,7 @@ describe('回合循环', () => {
     expect(seen.ran[0]?.output).toBeUndefined()
   })
 
+  /** 验证服务端步骤事件中的入参与产出完整传递至接收器。 */
   it('服务端那一步的入参与产出照单读出来', async () => {
     const { advance } = advanceOf([
       [
@@ -436,6 +469,7 @@ describe('回合循环', () => {
     expect(seen.steps[0]?.output).toBe('命中 3 条')
   })
 
+  /** 验证首轮推进携带用户输入而工具回填轮不重复携带。 */
   it('第一次带发话，回填那次不带', async () => {
     setSurface({
       kind: 'dashboard-editor',
@@ -457,11 +491,11 @@ describe('回合循环', () => {
     const { sink } = sinkOf()
     await runTurn(inputOf(advance), sink)
 
-    // 两样同时给的话，模型会把「一句新要求」与「上一轮的结果」揉成一件事做
     expect(bodies[0]?.user_text).toBe('帮我绑点')
     expect(bodies[1]?.user_text).toBeUndefined()
   })
 
+  /** 验证客户端工具执行失败时仍将错误信息回填给下一轮。 */
   it('工具失败也把结果送回去，并说清失败了', async () => {
     setSurface({
       kind: 'dashboard-editor',
@@ -483,12 +517,12 @@ describe('回合循环', () => {
     const { sink } = sinkOf()
     await runTurn(inputOf(advance), sink)
 
-    // 不送的话服务端那次调用永远没有答复，下一轮会被端点判成不合法
     expect(bodies[1]?.tool_results).toEqual([
       { call_id: 'w1', error: '这个槽不存在' },
     ])
   })
 
+  /** 验证未实现工具作为错误回填而非直接抛出异常。 */
   it('这一页没实现的工具也回一条失败，不是把异常抛给调用方', async () => {
     setSurface({
       kind: 'dashboard-editor',
@@ -516,6 +550,7 @@ describe('回合循环', () => {
     expect(seen.errors).toEqual([])
   })
 
+  /** 验证回合错误帧记录错误信息并立即终止循环。 */
   it('回合内失败落成一条错，并且就此停住', async () => {
     const { advance, bodies } = advanceOf([
       [frame('error', { code: 52202, message: '模型暂时不可用' })],
@@ -528,6 +563,7 @@ describe('回合循环', () => {
     expect(bodies).toHaveLength(1)
   })
 
+  /** 验证超过最大轮数时停止循环并报告上限错误。 */
   it('来回不完就停下并说出来', async () => {
     setSurface({
       kind: 'dashboard-editor',
@@ -549,11 +585,11 @@ describe('回合循环', () => {
     const { sink, seen } = sinkOf()
     await runTurn(inputOf(advance), sink)
 
-    // 模型绕进死循环时每一步都合理，只有总轮数拦得住它
     expect(seen.errors).toHaveLength(1)
     expect(seen.errors[0]).toContain(String(MAX_ROUNDS))
   })
 
+  /** 验证格式非法的工具调用条目被忽略。 */
   it('形状不对的待办直接跳过，不当成一次调用', async () => {
     const { advance } = advanceOf([
       [
@@ -570,6 +606,7 @@ describe('回合循环', () => {
     expect(seen.replies).toEqual(['没事了'])
   })
 
+  /** 验证思考内容与正文增量按各自通道分别回调。 */
   it('模型的话与它想的过程分两路交出去', async () => {
     const { advance } = advanceOf([
       [
@@ -582,11 +619,11 @@ describe('回合循环', () => {
     const { sink, seen } = sinkOf()
     await runTurn(inputOf(advance), sink)
 
-    // 混成一路的话，界面只能把自言自语和结论一起铺出来
     expect(seen.thought).toEqual(['先查点位'])
     expect(seen.said.join('')).toBe('好的，我来绑')
   })
 
+  /** 验证每轮推进均携带最新工作面上下文快照。 */
   it('每一轮都带上这一屏此刻的样子', async () => {
     let selected = 'n1'
     setSurface({
@@ -612,7 +649,6 @@ describe('回合循环', () => {
     const { sink } = sinkOf()
     await runTurn(inputOf(advance), sink)
 
-    // 只在第一轮带的话，助手动过两下之后读到的是一屏过期的画布
     expect(bodies[0]?.surface_context).toMatchObject({
       selected_id: 'n1',
       page: { path: '/', label: '大屏编辑器' },
@@ -623,6 +659,7 @@ describe('回合循环', () => {
     })
   })
 
+  /** 验证客户端工具执行结果被记录为区分成败的步骤。 */
   it('客户端工具跑完记成步骤，成败分得开', async () => {
     setSurface({
       kind: 'dashboard-editor',
@@ -644,13 +681,13 @@ describe('回合循环', () => {
     const { sink, seen } = sinkOf()
     await runTurn(inputOf(advance), sink)
 
-    // 服务端看不见客户端工具——不记的话，一次绑二十个点在界面上是一片空白
     expect(seen.ran).toHaveLength(1)
     expect(seen.ran[0]?.state).toBe('failed')
     expect(seen.ran[0]?.error).toBe('这个槽不存在')
   })
 })
 
+/** 测试计划帧解析、自动继续催促与客户端能力上报。 */
 describe('计划', () => {
   const activePlan = {
     title: '绑完整屏',
@@ -666,6 +703,7 @@ describe('计划', () => {
     items: [{ title: '读画布', status: 'done', note: '' }],
   }
 
+  /** 验证合法的计划帧完整传递给接收器。 */
   it('plan 帧整份交给 sink', async () => {
     const { advance } = advanceOf([
       [
@@ -684,6 +722,7 @@ describe('计划', () => {
     ])
   })
 
+  /** 验证回合结束而计划未完成时自动发起续推催促。 */
   it('回合结束而计划未完时代用户催一句', async () => {
     const { advance, bodies } = advanceOf([
       [
@@ -703,6 +742,7 @@ describe('计划', () => {
     expect(seen.notes).toEqual(['计划中仍有未完成的步骤，正在继续执行。'])
   })
 
+  /** 验证自动继续达上限后停止并说明剩余未完成项。 */
   it('催有上限，到顶就停并报告剩余项与继续方式', async () => {
     const stall = [
       frame('plan', {
@@ -724,13 +764,13 @@ describe('计划', () => {
     const { sink, seen } = sinkOf()
     await runTurn(inputOf(advance), sink)
 
-    // 首轮 + 最多 MAX_PLAN_NUDGES 次催，之后交还给人
     expect(bodies).toHaveLength(1 + MAX_PLAN_NUDGES)
     expect(seen.notes.at(-1)).toBe(
       '自动继续已达 3 次上限，任务尚未完成，已停下。剩余：绑温度槽、核对绑定。说一句「继续」可接着处理。',
     )
   })
 
+  /** 验证计划已完成时不再自动催促。 */
   it('计划完结时不催', async () => {
     const { advance, bodies } = advanceOf([
       [
@@ -745,6 +785,7 @@ describe('计划', () => {
     expect(seen.notes).toEqual([])
   })
 
+  /** 验证格式异常的计划帧被跳过。 */
   it('坏形状的 plan 帧被跳过而不是渲染成空清单', async () => {
     const { advance } = advanceOf([
       [
@@ -758,6 +799,7 @@ describe('计划', () => {
     expect(seen.plans).toEqual([])
   })
 
+  /** 验证每轮推进均上报当前页面支持的客户端工具清单。 */
   it('每一轮都自报这一页实现了哪些工具', async () => {
     setSurface({
       kind: 'dashboard-editor',
@@ -779,6 +821,7 @@ describe('计划', () => {
     ])
   })
 
+  /** 验证页面声明的能力标记随客户端工具清单一同上报。 */
   it('上报页面明确支持的返回格式，能力标记不能作为客户端工具执行', async () => {
     const capability = 'capability.dashboard.read_values.v2'
     setSurface({
@@ -797,8 +840,8 @@ describe('计划', () => {
     expect(bodies[0]?.client_tools).toContain(capability)
   })
 
+  /** 验证未注册工作面时仍上报内建提问与写确认工具。 */
   it('没有工作面时也照样报提问：它不归任何一页', async () => {
-    // 报空的话，一个工作面都没登记的页面里助手只会闷头改，从不问
     const { advance, bodies } = advanceOf([
       [frame('turn.done', { reply: '好' })],
     ])
@@ -812,7 +855,9 @@ describe('计划', () => {
   })
 })
 
+/** 测试内建提问工具的派发与取消回执契约。 */
 describe('提问这个内建工具', () => {
+  /** 验证无工作面时仍可派发提问并将回答回填给下一轮。 */
   it('没有工作面也派发得出去，答案回填给下一轮', async () => {
     setAskHandler(() =>
       Promise.resolve({
@@ -834,13 +879,12 @@ describe('提问这个内建工具', () => {
         output: { picked: ['yes'], free_text: null, is_cancelled: false },
       },
     ])
-    // 问题与答案已经在时间线的卡片上，再记一行「做完了」是同一件事说两遍
     expect(seen.ran).toEqual([])
     expect(seen.replies).toEqual(['那就覆盖'])
   })
 
+  /** 验证用户取消提问按正常回执返回而非错误。 */
   it('取消是正常回执，不是失败', async () => {
-    // 送成 error 的话模型会去排查「工具坏了」，而实情只是用户想自己说
     setAskHandler(() =>
       Promise.resolve({ picked: [], free_text: null, is_cancelled: true }),
     )
@@ -857,10 +901,10 @@ describe('提问这个内建工具', () => {
   })
 })
 
+/** 测试提问工具与其他调用混批时的拦截契约。 */
 describe('提问必须单独成一批', () => {
+  /** 验证提问工具与其他调用同批时拒绝执行同批其余调用。 */
   it('混在同一批里时，别的调用一个都不跑', async () => {
-    // 按顺序跑的话，用户点了「取消」而覆盖照样发生了——而「哪个选项算取消」
-    // 是模型的语义、前端读不出来，只能从批次这一层拦
     const run = writingSurface()
     setAskHandler(() =>
       Promise.resolve({ picked: ['no'], free_text: null, is_cancelled: false }),
@@ -899,6 +943,7 @@ describe('提问必须单独成一批', () => {
     ])
   })
 
+  /** 验证提问工具位于批次末尾时同样拦截前置调用。 */
   it('ask 排在后面时同样拦得住', async () => {
     const run = writingSurface()
     setAskHandler(() =>
@@ -927,10 +972,10 @@ describe('提问必须单独成一批', () => {
       call_id: 'w1',
       error: ASK_MUST_BE_ALONE,
     })
-    // 被拦下的那几个照样记成步骤：静默跳过的话，用户看不出为什么什么都没变
     expect(seen.ran.map((one) => one.state)).toEqual(['failed'])
   })
 
+  /** 验证不含提问工具的批次正常执行全部调用。 */
   it('没有 ask 的一批照旧全跑', async () => {
     const run = writingSurface()
     const { advance } = advanceOf([

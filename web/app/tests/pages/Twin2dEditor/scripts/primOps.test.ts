@@ -1,11 +1,5 @@
 /**
- * @fileoverview 契约：图元树的增删改、同级层序与跨级搬家全是纯函数，改完再归一化不变形。
- *
- * ⚠ 复制一棵子树要**逐枚**重新发号：只换根那一枚的话，同 id 的两枚会被归一化按同层
- * 去重丢掉一枚，而节点级覆盖与变体补丁又都按 id 寻址。
- * ⚠ 超深与「拖进自己的子树」必须在动手之前拦住：交给归一化去截断的话，用户看到的是
- * 保存之后子树没了。
- * ⚠ 什么都没改时必须原样返回入参那个引用：文档态按引用判要不要压一帧撤销。
+ * @fileoverview 验证图元树查找、深度与成环校验、增删改、复制、同级层序及跨级移动的纯函数契约。
  */
 import { TWIN_2D_MAX_PRIM_DEPTH, normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dNodeStyle, Twin2dPrim } from '@dt/twin2d'
@@ -27,7 +21,7 @@ import {
 } from '@/pages/Twin2dEditor/scripts/primOps'
 import type { Twin2dPrimSeed } from '@/pages/Twin2dEditor/scripts/primOps'
 
-/** 造 id 的桩：按调用次序发号且带上真实前缀。 */
+/** 创建按调用顺序递增并保留前缀的 ID 工厂。 */
 function idSeq(): Twin2dIdFactory {
   let seq = 0
   return (prefix) => {
@@ -37,14 +31,15 @@ function idSeq(): Twin2dIdFactory {
 }
 
 /**
- * 一串嵌 `levels` 层的盒（高 `levels - 1`）；`levels` 为 1 时就是一枚没有子树的盒。
- * @param levels 层数
+ * 构造指定层数的嵌套盒图元种子。
+ * @param levels 嵌套层数
  */
 function tower(levels: number): Twin2dPrimSeed {
   const children = levels > 1 ? [tower(levels - 1)] : []
   return { id: `t${levels}`, kind: 'box', children }
 }
 
+/** 构造包含多层图元树与变体补丁的测试配置。 */
 function configOf(): Twin2dConfig {
   return normalizeTwin2dConfig({
     styles: [
@@ -77,7 +72,7 @@ function configOf(): Twin2dConfig {
   })
 }
 
-/** 头一个节点带两枚追加图元的配置。 */
+/** 构造首个节点带追加图元的测试配置。 */
 function withLayers(): Twin2dConfig {
   return normalizeTwin2dConfig({
     nodes: [
@@ -93,29 +88,45 @@ function withLayers(): Twin2dConfig {
   })
 }
 
-/** 配置里那份样式；取不到就让用例当场红。 */
+/**
+ * 提取配置中的首个节点样式，缺失时抛出错误。
+ * @param config 画布配置
+ */
 function styleOf(config: Twin2dConfig): Twin2dNodeStyle {
   const style = config.styles.at(0)
   if (style === undefined) throw new Error('样式不在')
   return style
 }
 
-/** 一棵树摊平之后的 id，深度优先。 */
+/**
+ * 按深度优先顺序展平图元树的 ID 列表。
+ * @param prims 图元列表
+ */
 function idsOf(prims: readonly Twin2dPrim[]): string[] {
   return prims.flatMap((prim) =>
     prim.kind === 'box' ? [prim.id, ...idsOf(prim.children)] : [prim.id],
   )
 }
 
+/**
+ * 获取配置中首个样式的图元列表。
+ * @param config 画布配置
+ */
 function primsOf(config: Twin2dConfig): readonly Twin2dPrim[] {
   return styleOf(config).prims
 }
 
+/**
+ * 获取配置中首个节点的追加图元列表。
+ * @param config 画布配置
+ */
 function layersOf(config: Twin2dConfig): readonly Twin2dPrim[] {
   return config.nodes.at(0)?.layers ?? []
 }
 
+/** 验证图元树定位与子树高度计算。 */
 describe('在树上定位', () => {
+  /** 验证根层图元返回深度 0 与空父 ID。 */
   it('根层那一枚的层深是 0', () => {
     const at = findTwin2dPrim(primsOf(configOf()), 'b')
 
@@ -124,6 +135,7 @@ describe('在树上定位', () => {
     expect(at?.index).toBe(1)
   })
 
+  /** 验证深层图元返回正确的深度、父 ID 与索引。 */
   it('深层那一枚连父与下标一起交出来', () => {
     const at = findTwin2dPrim(primsOf(configOf()), 'a2x')
 
@@ -132,10 +144,12 @@ describe('在树上定位', () => {
     expect(at?.index).toBe(0)
   })
 
+  /** 验证目标图元不存在时返回 null。 */
   it('不在就给 null', () => {
     expect(findTwin2dPrim(primsOf(configOf()), '没有这个')).toBeNull()
   })
 
+  /** 验证叶子节点高度为 0 且嵌套盒返回正确子树高度。 */
   it('叶子高 0，套两层的高 2', () => {
     const prims = primsOf(configOf())
     const box = findTwin2dPrim(prims, 'a')?.prim
@@ -146,7 +160,9 @@ describe('在树上定位', () => {
   })
 })
 
+/** 验证图元插入落点合法性检查。 */
 describe('落点收不收得下', () => {
+  /** 验证根层可接受叶子图元插入。 */
   it('根层放一枚叶子放得下', () => {
     const block = twin2dPrimSpotBlock(
       styleOf(configOf()),
@@ -157,6 +173,7 @@ describe('落点收不收得下', () => {
     expect(block).toBe('none')
   })
 
+  /** 验证父级不是盒或不存在时返回 missing。 */
   it('父不是盒、或压根不在，都是落点没了', () => {
     const style = styleOf(configOf())
 
@@ -168,6 +185,7 @@ describe('落点收不收得下', () => {
     ).toBe('missing')
   })
 
+  /** 验证嵌套深度恰好达到上限时放行而超出时拒绝。 */
   it('深度按上限算：正好占满收得下，多一层就拦住', () => {
     const style = styleOf(configOf())
     const room = TWIN_2D_MAX_PRIM_DEPTH - 1 - 2
@@ -180,6 +198,7 @@ describe('落点收不收得下', () => {
     ).toBe('depth')
   })
 
+  /** 验证根层插入同样受最大树深度限制。 */
   it('根层也拦：一棵占满整个上限的树放得下，再高一层不行', () => {
     const style = styleOf(configOf())
     const room = TWIN_2D_MAX_PRIM_DEPTH - 1
@@ -193,7 +212,9 @@ describe('落点收不收得下', () => {
   })
 })
 
+/** 验证图元跨级移动拦截规则。 */
 describe('搬家拦不拦得住', () => {
+  /** 验证移动到自身或其子树内时返回 cycle。 */
   it('拖进自己的子树里要拦住', () => {
     const style = styleOf(configOf())
 
@@ -205,6 +226,7 @@ describe('搬家拦不拦得住', () => {
     )
   })
 
+  /** 验证移动不存在的图元时返回 missing。 */
   it('图元不在就说不在', () => {
     const style = styleOf(configOf())
 
@@ -213,6 +235,7 @@ describe('搬家拦不拦得住', () => {
     ).toBe('missing')
   })
 
+  /** 验证叶子图元允许移入容器盒内。 */
   it('叶子往盒里挪放行', () => {
     const style = styleOf(configOf())
 
@@ -221,6 +244,7 @@ describe('搬家拦不拦得住', () => {
     )
   })
 
+  /** 验证移动高子树时按子树整体高度校验深度上限。 */
   it('把一棵高子树往深处挪要按整棵树的高度拦', () => {
     const added = addPrim(
       configOf(),
@@ -237,7 +261,9 @@ describe('搬家拦不拦得住', () => {
   })
 })
 
+/** 验证新增图元操作。 */
 describe('新增图元', () => {
+  /** 验证插入索引越界时追加至目标层末尾。 */
   it('下标越界就落到那一层的末尾', () => {
     const config = configOf()
     const added = addPrim(
@@ -259,6 +285,7 @@ describe('新增图元', () => {
     ])
   })
 
+  /** 验证新增图元可插入到容器盒的指定位置。 */
   it('落在一个盒里的指定位置', () => {
     const config = configOf()
     const added = addPrim(
@@ -279,6 +306,7 @@ describe('新增图元', () => {
     ])
   })
 
+  /** 验证落点非法时不修改配置并返回空 ID。 */
   it('落点收不下时一步都不动，也不交出指不到实处的 id', () => {
     const config = configOf()
     const tooDeep = addPrim(
@@ -302,6 +330,7 @@ describe('新增图元', () => {
     expect(notABox.config).toBe(config)
   })
 
+  /** 验证缺失字段由归一化补全且结果归一化幂等。 */
   it('缺省交给归一化补，加完再归一化不变形', () => {
     const config = configOf()
     const added = addPrim(
@@ -319,7 +348,9 @@ describe('新增图元', () => {
   })
 })
 
+/** 验证复制图元及其子树操作。 */
 describe('复制图元', () => {
+  /** 验证副本插入原图元之后且子树中所有图元均获得新 ID。 */
   it('副本插在原件后面，子树里每一枚都重新发号', () => {
     const config = configOf()
     const copied = duplicatePrim(config, styleOf(config), 'a', idSeq())
@@ -338,6 +369,7 @@ describe('复制图元', () => {
     ])
   })
 
+  /** 验证复制后的整棵图元树无重复 ID 且归一化幂等。 */
   it('副本里一个 id 都不与原件重名', () => {
     const config = configOf()
     const copied = duplicatePrim(config, styleOf(config), 'a', idSeq())
@@ -347,6 +379,7 @@ describe('复制图元', () => {
     expect(normalizeTwin2dConfig(copied.config)).toEqual(copied.config)
   })
 
+  /** 验证复制叶子图元仅分配一个新 ID。 */
   it('复制一枚叶子只发一个号', () => {
     const config = configOf()
     const copied = duplicatePrim(config, styleOf(config), 'b', idSeq())
@@ -361,6 +394,7 @@ describe('复制图元', () => {
     ])
   })
 
+  /** 验证复制不存在的图元时返回原配置引用与空 ID。 */
   it('图元不在就原样返回入参那份配置', () => {
     const config = configOf()
     const copied = duplicatePrim(config, styleOf(config), '没有这个', idSeq())
@@ -370,7 +404,9 @@ describe('复制图元', () => {
   })
 })
 
+/** 验证更新与删除图元操作。 */
 describe('改与删', () => {
+  /** 验证更新深层图元时保留无关分支引用。 */
   it('换掉深层的一枚，别的枝原样带回', () => {
     const config = configOf()
     const target = findTwin2dPrim(primsOf(config), 'a2x')?.prim
@@ -385,6 +421,7 @@ describe('改与删', () => {
     )
   })
 
+  /** 验证更新根层图元时保留同层其余图元引用。 */
   it('换掉根层的一枚，同层别的那些连引用都不换', () => {
     const config = configOf()
     const target = findTwin2dPrim(primsOf(config), 'b')?.prim
@@ -397,6 +434,7 @@ describe('改与删', () => {
     expect(primsOf(next).at(0)).toBe(primsOf(config).at(0))
   })
 
+  /** 验证修改不存在的 ID 时返回原配置引用。 */
   it('换过 id 的那一枚只会被当成不在，配置原样返回', () => {
     const config = configOf()
     const target = findTwin2dPrim(primsOf(config), 'a1')?.prim
@@ -408,6 +446,7 @@ describe('改与删', () => {
     expect(next).toBe(config)
   })
 
+  /** 验证删除容器盒时同步移除其子树。 */
   it('删一枚盒把它的子树一起带走', () => {
     const config = configOf()
     const next = removePrim(config, styleOf(config), 'a2')
@@ -415,12 +454,14 @@ describe('改与删', () => {
     expect(idsOf(primsOf(next))).toEqual(['a', 'a1', 'b'])
   })
 
+  /** 验证删除不存在的图元时返回原配置引用。 */
   it('删不存在的原样返回入参那份配置', () => {
     const config = configOf()
 
     expect(removePrim(config, styleOf(config), '没有这个')).toBe(config)
   })
 
+  /** 验证删除图元时不自动清理引用它的变体补丁。 */
   it('指着它的变体补丁不跟着删，交给诊断去报', () => {
     const config = configOf()
     const next = removePrim(config, styleOf(config), 'a1')
@@ -431,7 +472,9 @@ describe('改与删', () => {
   })
 })
 
+/** 验证同级图元层序调整操作。 */
 describe('同级层序', () => {
+  /** 验证容器内图元上移仅与相邻兄弟交换顺序。 */
   it('盒里的一枚下移一层只与相邻的那个对调', () => {
     const config = configOf()
     const next = orderPrims(config, styleOf(config), 'a1', 'forward')
@@ -439,6 +482,7 @@ describe('同级层序', () => {
     expect(idsOf(primsOf(next))).toEqual(['a', 'a2', 'a2x', 'a1', 'b'])
   })
 
+  /** 验证已在层序边界继续移动时返回原配置引用。 */
   it('已经到顶再上移就原样返回入参那份配置', () => {
     const config = configOf()
 
@@ -446,6 +490,7 @@ describe('同级层序', () => {
     expect(orderPrims(config, styleOf(config), 'b', 'front')).toBe(config)
   })
 
+  /** 验证目标图元不存在时返回原配置引用。 */
   it('图元不在就原样返回入参那份配置', () => {
     const config = configOf()
 
@@ -454,6 +499,7 @@ describe('同级层序', () => {
     )
   })
 
+  /** 验证置底将根层图元移至开头。 */
   it('置底把根层那一枚挪到表头', () => {
     const config = configOf()
     const next = orderPrims(config, styleOf(config), 'b', 'back')
@@ -462,7 +508,9 @@ describe('同级层序', () => {
   })
 })
 
+/** 验证结构共享语义。 */
 describe('别的枝原样带回', () => {
+  /** 验证修改右侧分支时保留左侧兄弟盒引用。 */
   it('不含目标的兄弟盒连引用都不换', () => {
     const config = normalizeTwin2dConfig({
       styles: [
@@ -495,7 +543,9 @@ describe('别的枝原样带回', () => {
   })
 })
 
+/** 验证跨级移动图元操作。 */
 describe('跨级搬家', () => {
+  /** 验证根层图元可移入深层容器盒。 */
   it('根层的一枚挪进深处的盒里', () => {
     const config = configOf()
     const next = movePrim(config, styleOf(config), 'b', {
@@ -506,6 +556,7 @@ describe('跨级搬家', () => {
     expect(idsOf(primsOf(next))).toEqual(['a', 'a1', 'a2', 'b', 'a2x'])
   })
 
+  /** 验证嵌套图元可移回根层。 */
   it('盒里的一枚挪回根层', () => {
     const config = configOf()
     const next = movePrim(config, styleOf(config), 'a2', {
@@ -516,6 +567,7 @@ describe('跨级搬家', () => {
     expect(idsOf(primsOf(next))).toEqual(['a2', 'a2x', 'a', 'a1', 'b'])
   })
 
+  /** 验证同级后移按移动前的下标定位。 */
   it('同级往后拖时下标按动之前那张表数，不必自己减一', () => {
     const config = configOf()
     const next = movePrim(config, styleOf(config), 'a', {
@@ -526,6 +578,7 @@ describe('跨级搬家', () => {
     expect(idsOf(primsOf(next))).toEqual(['b', 'a', 'a1', 'a2', 'a2x'])
   })
 
+  /** 验证非法或目标缺失的移动返回原配置引用。 */
   it('拦住的那几档一步都不动', () => {
     const config = configOf()
     const cycle = movePrim(config, styleOf(config), 'a', {
@@ -541,6 +594,7 @@ describe('跨级搬家', () => {
     expect(missing).toBe(config)
   })
 
+  /** 验证移动到当前位置或紧邻其后时返回原配置引用。 */
   it('拖起来又放回原处就一步不动', () => {
     const config = configOf()
     const onto = movePrim(config, styleOf(config), 'a', {
@@ -556,6 +610,7 @@ describe('跨级搬家', () => {
     expect(after).toBe(config)
   })
 
+  /** 验证跨级移动结果再次归一化保持幂等。 */
   it('搬完再归一化不变形', () => {
     const config = configOf()
     const next = movePrim(config, styleOf(config), 'b', {
@@ -567,7 +622,9 @@ describe('跨级搬家', () => {
   })
 })
 
+/** 验证节点级追加图元更新操作。 */
 describe('节点级追加图元', () => {
+  /** 验证更新单个追加图元时保留其余图元和节点引用且缺失 ID 无副作用。 */
   it('换掉一枚追加图元；同层别的那些与别的节点都不动', () => {
     const added = { config: withLayers() }
     const layer = layersOf(added.config).at(1)

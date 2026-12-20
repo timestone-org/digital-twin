@@ -17,6 +17,7 @@ from platform_server.apps.report.services.worker import WordPool
 
 
 def valid_task():
+    """构造可正常渲染的最小 Word 任务。"""
     return WordTask(
         template=TemplateBody(name="报告"),
         preview=PreviewOut(
@@ -31,6 +32,7 @@ def valid_task():
 
 
 async def test_queue_publish_only_after_commit_and_keeps_trace():
+    """验证入队仅在提交后发布并保留链路追踪信息。"""
     stream = InMemoryStream()
     render_id = uuid.uuid4()
     trace = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
@@ -48,6 +50,7 @@ async def test_queue_publish_only_after_commit_and_keeps_trace():
 
 
 async def test_pool_timeout_does_not_block_next_report():
+    """验证进程池单次超时不会阻塞后续任务。"""
     pool = WordPool()
     try:
         with pytest.raises(TimeoutError):
@@ -60,12 +63,14 @@ async def test_pool_timeout_does_not_block_next_report():
 
 
 def test_synchronous_task_produces_real_document():
+    """验证同步任务可生成有效 Word 文档。"""
     result = run_task(valid_task())
     assert result.payload is not None
     assert result.payload.startswith(b"PK")
 
 
 async def test_a_rejected_import_keeps_the_warm_process_pool():
+    """验证非法导入被拒绝后进程池仍可复用。"""
     pool = WordPool()
     try:
         before = pool._pool

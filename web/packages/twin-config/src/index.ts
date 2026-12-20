@@ -1,3 +1,4 @@
+/** @fileoverview 孪生配置包的统一对外导出入口。 */
 export {
   ANIMATION_OPERATORS,
   animationCondition,

@@ -4,12 +4,16 @@ import { mergeCardChrome } from '@dt/runtime'
 import { computed, ref } from 'vue'
 import { useDashboardTheme } from './useDashboardTheme'
 
+/** 子编辑器可继承的大屏外观字段。 */
 export type SubEditorAppearance = Pick<
   DashboardPayload,
   'themeJson' | 'chromeJson'
 >
 
-/** 将大屏外观应用到预览舞台，节点覆盖仍由 ModuleRenderer 合并。 */
+/**
+ * 将大屏外观应用到预览舞台。
+ * @param source 返回当前大屏外观数据的函数
+ */
 export function useSubEditorAppearance(
   source: () => SubEditorAppearance | null | undefined,
 ) {

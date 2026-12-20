@@ -9,7 +9,9 @@ const panes: readonly ResizablePane[] = [
   { id: 'canvas', label: '画布', size: 3, minSize: 200 },
 ]
 
+/** 验证 DtResizableLayout 的公开插槽与分隔条语义契约。 */
 describe('DtResizableLayout 公开接口', () => {
+  /** 验证各区块按 id 挂载具名插槽且分隔条具备无障碍属性。 */
   it('通过 id 挂载所有具名区块，并给分隔条提供键盘与读屏信息', () => {
     const wrapper = mount(DtResizableLayout, {
       props: { panes, label: '编辑器', storageKey: 'contract-layout' },
@@ -30,6 +32,7 @@ describe('DtResizableLayout 公开接口', () => {
     wrapper.unmount()
   })
 
+  /** 验证区块未提供标签时分隔条名称回退到区块 id。 */
   it('未指定区块标签时以稳定 id 标记分隔条', () => {
     const wrapper = mount(DtResizableLayout, {
       props: { panes: [{ id: 'one' }, { id: 'two' }] },
@@ -39,6 +42,7 @@ describe('DtResizableLayout 公开接口', () => {
     )
     wrapper.unmount()
   })
+  /** 验证纵向布局使用水平分隔条且单区块不渲染分隔条。 */
   it('纵向布局提供水平分隔条，单一区块无需分隔条', async () => {
     const wrapper = mount(DtResizableLayout, {
       props: { panes, direction: 'vertical' },

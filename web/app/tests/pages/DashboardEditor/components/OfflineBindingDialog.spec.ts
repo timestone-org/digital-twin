@@ -1,4 +1,7 @@
-/** @fileoverview 离线绑定模版入口和预览确认契约。 */
+/**
+ * @fileoverview 验证离线绑定弹窗的模板导出入口、文件选择预览、
+ * 变更核对展示、确认门控、状态提示与分页关闭回调契约。
+ */
 import { mount } from '@vue/test-utils'
 import { DtFilePicker, DtModal, DtPagination } from '@dt/ui'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import OfflineBindingDialog from '@/pages/DashboardEditor/components/OfflineBindingDialog.vue'
 import type { OfflineBindingPlan } from '@/pages/DashboardEditor/scripts/offlineBindingTypes'
 
+// 测试用离线绑定变更计划数据
 const PLAN: OfflineBindingPlan = {
   changeCount: 1,
   errorCount: 0,
@@ -23,6 +27,7 @@ const PLAN: OfflineBindingPlan = {
   ],
 }
 
+/** 挂载处于打开状态的离线绑定弹窗组件。 */
 function openDialog() {
   return mount(OfflineBindingDialog, {
     props: {
@@ -37,6 +42,11 @@ function openDialog() {
   })
 }
 
+/**
+ * 按按钮文本查找并触发点击事件。
+ * @param wrapper 弹窗组件包装器
+ * @param label 目标按钮文本
+ */
 async function press(wrapper: ReturnType<typeof openDialog>, label: string) {
   const button = wrapper
     .findAll('button')
@@ -45,7 +55,9 @@ async function press(wrapper: ReturnType<typeof openDialog>, label: string) {
   await button?.trigger('click')
 }
 
+/** 验证离线绑定弹窗的导出、预览、校验提示与分页交互。 */
 describe('离线绑定弹窗', () => {
+  /** 验证提供两种格式导出入口且选择文件仅触发预览。 */
   it('两种格式均有模板出口，选文件只进入预览', async () => {
     const wrapper = openDialog()
     try {
@@ -63,6 +75,7 @@ describe('离线绑定弹窗', () => {
     }
   })
 
+  /** 验证预览展示前后绑定信息且仅校验通过后允许确认。 */
   it('预览展示原点位和目标点位，校验通过才可确认', async () => {
     const wrapper = openDialog()
     try {
@@ -82,6 +95,7 @@ describe('离线绑定弹窗', () => {
     }
   })
 
+  /** 验证空文件忽略、错误阻塞状态、零变更提示、分页与关闭事件。 */
   it('支持空文件忽略、错误/阻塞/预览中/零变更/分页与关闭回调', async () => {
     const wrapper = openDialog()
     try {

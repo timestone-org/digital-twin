@@ -1,11 +1,4 @@
-/**
- * @fileoverview AI 助手的接口封装。组件不直接发请求，一律经这里。
- *
- * ⚠ 这一组打的是 ai-server，每个请求都要给 `baseUrl`：漏了会静默打到
- * auth-server 上，现象是「助手永远说不出话」而不是一个报错。
- * ⚠ 能力探测**取不到就当作助手不存在**，不是「暂时故障」：某些现场根本不部署
- * 这套服务，那时边缘直接 502，入口就该干净地不出现。
- */
+/** @fileoverview AI 助手的会话、回合推进、附件解析与写操作确认接口封装。 */
 import type {
   AssistantCapability,
   AssistantMcpWritePrepare,
@@ -24,18 +17,17 @@ import { ASSISTANT_BASE_URL } from '@/config/app'
 import { openStream, request, requestData, type RequestOptions } from './client'
 import { newIdempotencyKey } from './idempotency'
 
+/**
+ * 为请求补充助手服务地址选项。
+ * @param options 原始请求选项
+ */
 function onAssistant(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: ASSISTANT_BASE_URL }
 }
 
-/** 覆盖服务端权限校验与外部执行预算，仍小于网关 60 秒超时。 */
-const MCP_WRITE_TIMEOUT_MS = 45_000
+const MCP_WRITE_TIMEOUT_MS = 45_000 // 写操作确认与执行请求超时毫秒数
 
-/**
- * 探一次助手能力。
- * ⚠ 任何失败都收成 `null` 交出去：调用方据此决定摆不摆入口，而「服务没部署」
- * 与「服务坏了」在界面上是同一件事——都该是安静地没有助手。
- */
+/** 探测助手能力；探测失败时返回空值。 */
 export async function probeCapability(): Promise<AssistantCapability | null> {
   try {
     return await requestData<AssistantCapability>(
@@ -47,7 +39,11 @@ export async function probeCapability(): Promise<AssistantCapability | null> {
   }
 }
 
-/** 列出自己的会话。 */
+/**
+ * 列出指定界面的会话分页。
+ * @param surfaceKind 助手所在界面类型
+ * @param signal 请求中止信号
+ */
 export async function listSessions(
   surfaceKind: AssistantSurfaceKind,
   signal?: AbortSignal,
@@ -58,7 +54,12 @@ export async function listSessions(
   )
 }
 
-/** 建一个会话。 */
+/**
+ * 创建新的助手会话。
+ * @param surfaceKind 助手所在界面类型
+ * @param surfaceRef 关联业务对象标识
+ * @param key 请求幂等键
+ */
 export async function createSession(
   surfaceKind: AssistantSurfaceKind,
   surfaceRef: string | null,
@@ -74,7 +75,11 @@ export async function createSession(
   )
 }
 
-/** 读一个会话，含全部消息与步骤。 */
+/**
+ * 读取指定会话的详情及消息步骤。
+ * @param sessionId 会话标识
+ * @param signal 请求中止信号
+ */
 export async function readSession(
   sessionId: string,
   signal?: AbortSignal,
@@ -86,11 +91,9 @@ export async function readSession(
 }
 
 /**
- * 改会话：标题、归档，或换一路模型。
- * ⚠ 换模型落在**会话**上而不是每次推进带：工具回填那几次是循环自己发的，
- * 那时界面手上没有用户的选择。
- * @param sessionId 会话 id
- * @param patch 只带要改的那几格
+ * 更新会话标题、归档状态或模型配置。
+ * @param sessionId 会话标识
+ * @param patch 需要更新的字段
  */
 export async function patchSession(
   sessionId: string,
@@ -107,7 +110,10 @@ export async function patchSession(
   )
 }
 
-/** 归档一个会话。 */
+/**
+ * 归档指定会话。
+ * @param sessionId 会话标识
+ */
 export async function archiveSession(
   sessionId: string,
 ): Promise<AssistantSession | null> {
@@ -117,38 +123,22 @@ export async function archiveSession(
   )
 }
 
-/** 一次推进要交上去的东西。发话与工具回填**二选一**。 */
+/** 单次推进回合的请求载荷。 */
 export interface AdvanceBody {
   surface_kind: AssistantSurfaceKind
   surface_label?: string
-  /**
-   * 这一屏此刻的摘要，进提示词。
-   * ⚠ **每次推进都带**：提示词一轮一拼，只在用户发话那次带的话，助手动了
-   * 两下之后读到的是一屏过期的画布。
-   */
   surface_context?: Record<string, unknown>
-  /**
-   * 这一页实现了哪些客户端工具，每轮自报；没实现的模型看不见。
-   * ⚠ 空数组与不带是两回事：空数组 = 这一页明说一个客户端工具都没有。
-   */
   client_tools?: string[]
   user_text?: string
-  /**
-   * 用户随这句话贴的图，完整的 data URI。
-   * ⚠ 只跟 `user_text` 一起发：那一批工具消息与它们的调用必须相邻，
-   * 中间插一条带图的用户消息会把它们拆开。
-   */
   user_images?: string[]
   tool_results?: AssistantToolResult[]
 }
 
 /**
- * 推进一个回合，把事件流逐块交出来。
- * ⚠ 调用方**必须在卸载时 abort**：不 abort 的话组件没了而读取还在，
- * 一路写进已经销毁的状态；服务端那边的回合也会一直跑到自己结束。
- * @param sessionId 会话 id
- * @param body 发话或工具回填
- * @param signal 中止信号
+ * 推进会话回合并返回事件流。
+ * @param sessionId 会话标识
+ * @param body 用户发言或工具回执载荷
+ * @param signal 请求中止信号
  */
 export function advanceTurn(
   sessionId: string,
@@ -163,11 +153,9 @@ export function advanceTurn(
 }
 
 /**
- * 把一份参考文件（点表或纯文本）交给服务端解析。
- * ⚠ 内容走 base64 放在 JSON 里，不用 multipart——本仓一个 multipart 端点都没有
- * （素材的字节是直传对象存储的），引一个解析库就是为一个端点多一个依赖。
- * @param filename 原文件名，服务端按后缀选解析方式
- * @param contentBase64 文件内容
+ * 提交附件供服务端解析。
+ * @param filename 原始文件名
+ * @param contentBase64 编码后的文件内容
  */
 export async function parseAttachment(
   filename: string,
@@ -182,7 +170,11 @@ export async function parseAttachment(
   )
 }
 
-/** 保存实际回执；不用回合的 abort 信号，停止时也必须能记录已执行结果。 */
+/**
+ * 保存客户端工具的实际执行回执，并核验全部调用均已确认。
+ * @param sessionId 会话标识
+ * @param results 工具执行结果列表
+ */
 export async function saveToolReceipts(
   sessionId: string,
   results: readonly AssistantToolResult[],
@@ -197,7 +189,11 @@ export async function saveToolReceipts(
   }
 }
 
-/** 获取已保存调用的可信确认内容；停止时仍须拿到票据并拒绝它。 */
+/**
+ * 获取已保存写操作调用的确认票据与展示内容。
+ * @param sessionId 会话标识
+ * @param callId 工具调用标识
+ */
 export async function prepareMcpWrite(
   sessionId: string,
   callId: string,
@@ -208,7 +204,12 @@ export async function prepareMcpWrite(
   )
 }
 
-/** 提交一次用户决定；不绑定回合中止信号，以保留真实执行结果。 */
+/**
+ * 提交用户对写操作调用的确认或拒绝决定。
+ * @param sessionId 会话标识
+ * @param callId 工具调用标识
+ * @param decision 确认票据与用户决定
+ */
 export async function decideMcpWrite(
   sessionId: string,
   callId: string,
@@ -224,6 +225,12 @@ export async function decideMcpWrite(
   )
 }
 
+/**
+ * 构造写操作确认或决策的请求路径。
+ * @param sessionId 会话标识
+ * @param callId 工具调用标识
+ * @param action 动作类型
+ */
 function mcpWritePath(
   sessionId: string,
   callId: string,

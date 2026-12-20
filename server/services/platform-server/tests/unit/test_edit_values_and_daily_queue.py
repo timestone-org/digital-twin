@@ -33,28 +33,35 @@ from platform_server.apps.hvac.services.ac_daily_queue import (
     publish_daily,
 )
 
-NODE_ID = uuid.UUID("00000000-0000-4000-8000-000000000101")
+NODE_ID = uuid.UUID("00000000-0000-4000-8000-000000000101")  # 测试节点标识
 
 
 class _StubCatalog:
+    """提供固定模块清单的目录测试桩。"""
+
     def __init__(self, manifest: ModuleTypeOut | None) -> None:
+        """初始化目录桩并保存模块清单。Args: manifest。"""
         self._manifest = manifest
 
     def find(self, _module: str) -> ModuleTypeOut | None:
+        """返回预设模块清单。Args: _module。"""
         return self._manifest
 
     @staticmethod
     def chrome_key_names() -> set[str]:
+        """返回支持的外框样式键集合。"""
         return {"borderRadius", "padding"}
 
     @staticmethod
     def chrome_key(key: str) -> ChromeKeyOut | None:
+        """返回指定外框样式键的定义。Args: key。"""
         if key in {"borderRadius", "padding"}:
             return ChromeKeyOut(key=key, type="number")
         return None
 
 
 def _manifest() -> ModuleTypeOut:
+    """构造覆盖多种字段类型的测试模块清单。"""
     return ModuleTypeOut(
         type="kpi-card",
         display_name="指标卡",
@@ -96,12 +103,14 @@ def _manifest() -> ModuleTypeOut:
 
 
 def _edit(set_config: dict[str, Any]) -> NodeEdit:
+    """构造仅含整包配置更新的节点编辑对象。Args: set_config。"""
     return NodeEdit(node_id=NODE_ID, set_config=set_config)
 
 
 def test_check_edit_accepts_valid_payload_and_rejects_missing_manifest() -> (
     None
 ):
+    """验证配置校验接受合法载荷并拒绝缺失模块清单。"""
     catalog = cast(ModuleCatalog, _StubCatalog(_manifest()))
     check_edit(
         _edit(
@@ -151,12 +160,14 @@ def test_check_edit_accepts_valid_payload_and_rejects_missing_manifest() -> (
 def test_check_edit_rejects_contract_violations(
     bad_config: dict[str, Any],
 ) -> None:
+    """验证配置校验拒绝各类契约违规字段。Args: bad_config。"""
     catalog = cast(ModuleCatalog, _StubCatalog(_manifest()))
     with pytest.raises(ValidationFailed):
         check_edit(_edit(bad_config), "kpi-card", catalog)
 
 
 def test_apply_config_edit_patches_nested_and_array_paths() -> None:
+    """验证局部配置编辑正确更新嵌套字段、数组项与外框样式。"""
     catalog = cast(ModuleCatalog, _StubCatalog(_manifest()))
     original: dict[str, Any] = {
         "__label": "保留标签",
@@ -206,6 +217,7 @@ def test_apply_config_edit_patches_nested_and_array_paths() -> None:
 
 
 def test_apply_config_edit_patches_info_card_item_fields() -> None:
+    """验证信息卡配置编辑仅更新目标条目字段。"""
     catalog = load_module_catalog()
     original: dict[str, Any] = {
         "__label": "1号空压机",
@@ -270,6 +282,7 @@ def test_apply_config_edit_patches_info_card_item_fields() -> None:
 def test_apply_config_edit_rejects_invalid_patch_paths_and_targets(
     current: dict[str, Any], bad_patch: dict[str, Any]
 ) -> None:
+    """验证局部编辑拒绝非法路径与不匹配目标。Args: current, bad_patch。"""
     catalog = cast(ModuleCatalog, _StubCatalog(_manifest()))
     edit = NodeEdit(node_id=NODE_ID, patch_config=bad_patch)
     with pytest.raises(ValidationFailed):
@@ -277,6 +290,7 @@ def test_apply_config_edit_rejects_invalid_patch_paths_and_targets(
 
 
 async def test_ac_daily_queue_build_decode_and_publish() -> None:
+    """验证空调日增量队列消息构建、解码校验与发布行为。"""
     room_id = uuid.uuid4()
     day = date(2026, 4, 15)
     msg = build(room_id, day)
@@ -293,7 +307,10 @@ async def test_ac_daily_queue_build_decode_and_publish() -> None:
     published: list[tuple[str, dict[str, str]]] = []
 
     class _FakeStream:
+        """记录发布消息并返回递增编号的流测试桩。"""
+
         async def publish(self, stream: str, payload: dict[str, str]) -> str:
+            """记录待发布消息并返回模拟标识。Args: stream, payload。"""
             published.append((stream, payload))
             return f"id-{len(published)}"
 

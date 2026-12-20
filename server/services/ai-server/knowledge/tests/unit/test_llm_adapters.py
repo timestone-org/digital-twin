@@ -1,11 +1,4 @@
-"""知识库这一侧接得了哪几种接入形态（ADR-0041）。
-
-守的是四件只在现场才看得见的事：目录里配的是订阅账号时，装出来的**真的是**
-订阅账号那一路的适配器（装成端点那一路的话，报出来的是一条连不上的网络错）；
-用的是**分配指的那个**模型；接不了的形态如实缺席而不是静默改走环境变量那一档
-（后者的差异只出现在账单上）；以及这一路要改工具名的线形——本服务的工具名是
-`kb.search` 这样的，而那个端点不认点号，不改是每一次带工具的对话都撞一条 400。
-"""
+"""验证知识库模型适配器装配、能力判定与工具名转换契约（ADR-0041）。"""
 
 import re
 from dataclasses import replace
@@ -36,46 +29,51 @@ from llmcore import (
 from llmcore.codex import wire_names
 from llmcore.reasoning import ReasoningChatOpenAI
 
-SECRET = SecretStr("s" * 32)
-CODEX_ID = "8f0c1e3a-0000-7000-8000-000000000004"
-ENDPOINT_ID = "8f0c1e3a-0000-7000-8000-000000000005"
-# 端点认的名字长什么样（实测出来的那条正则）
-ENDPOINT_PATTERN = re.compile(r"^[a-zA-Z0-9_-]+$")
+SECRET = SecretStr("s" * 32)  # 测试签名密钥
+CODEX_ID = "8f0c1e3a-0000-7000-8000-000000000004"  # 订阅供应商标识
+ENDPOINT_ID = "8f0c1e3a-0000-7000-8000-000000000005"  # 端点供应商标识
+ENDPOINT_PATTERN = re.compile(r"^[a-zA-Z0-9_-]+$")  # 工具名格式正则
 
 
 class _Token:
-    """令牌来源回的那一份。"""
+    """测试用令牌对象。"""
 
     access_token = "at-1"
     account_id: str | None = "acc-1"
 
 
 class _Tokens:
-    """令牌来源的替身：记下问过哪几路。"""
+    """记录令牌申请轨迹的测试替身。"""
 
     def __init__(self) -> None:
+        """初始化令牌申请记录。"""
         self.asked: list[str] = []
 
     async def usable(self, provider: str) -> _Token:
+        """返回测试令牌并记录供应商标识。Args: provider。"""
         self.asked.append(provider)
         return _Token()
 
 
 class _Catalog:
-    """目录源的替身。"""
+    """提供固定快照的模型目录替身。"""
 
     def __init__(self, catalog: ModelCatalog) -> None:
+        """绑定测试用模型目录。Args: catalog。"""
         self.catalog = catalog
 
     def snapshot(self) -> ModelCatalog:
+        """返回当前模型目录快照。"""
         return self.catalog
 
     async def refresh(self, *, is_forced: bool = False) -> ModelCatalog:
+        """返回当前模型目录。Args: is_forced。"""
         del is_forced
         return self.catalog
 
 
 def _settings(**overrides: object) -> Settings:
+    """构造测试用服务配置。Args: overrides。"""
     base: dict[str, object] = {
         "postgres_host": "x",
         "postgres_user": "x",
@@ -96,6 +94,7 @@ def _settings(**overrides: object) -> Settings:
 
 
 def _with_env() -> Settings:
+    """构造启用环境变量模型的测试配置。"""
     return _settings(
         model_enabled=True,
         model_base_url="https://env/v1",
@@ -105,6 +104,7 @@ def _with_env() -> Settings:
 
 
 def _codex_provider(*, options: dict[str, Any] | None = None) -> ProviderSpec:
+    """构造订阅形态供应商配置。Args: options。"""
     return ProviderSpec(
         id=CODEX_ID,
         name="我的 Codex",
@@ -121,6 +121,7 @@ def _codex_provider(*, options: dict[str, Any] | None = None) -> ProviderSpec:
 
 
 def _endpoint_provider() -> ProviderSpec:
+    """构造兼容端点供应商配置。"""
     return ProviderSpec(
         id=ENDPOINT_ID,
         name="百炼",
@@ -138,6 +139,7 @@ def _adapter(
     settings: Settings | None = None,
     tokens: _Tokens | None = None,
 ) -> CatalogChatAdapter:
+    """构造测试用目录对话适配器。Args: catalog, settings, tokens。"""
     return CatalogChatAdapter(
         deps=AdapterDeps(
             settings=settings or _settings(),
@@ -148,6 +150,7 @@ def _adapter(
 
 
 def _assigned(provider: ProviderSpec, model: str) -> ModelCatalog:
+    """构造将对话用途绑定到指定模型的目录。Args: provider, model。"""
     return ModelCatalog(
         providers=(provider,),
         assignments=(Assignment("knowledge.chat", provider.id, model),),
@@ -156,29 +159,31 @@ def _assigned(provider: ProviderSpec, model: str) -> ModelCatalog:
 
 
 def test_this_side_takes_both_shipped_kinds() -> None:
-    """⚠ 这张表就是「知识库接得了哪几种供应商」的全部答案：平台那边放行了
-    一种而这里没有，表现是「界面上分配了、这一侧一句话都说不出来」。"""
+    """验证知识库支持全部已发布的供应商接入形态。"""
     assert set(KIND_BUILDERS) == {"openai_compat", "codex_oauth"}
 
 
 def test_a_codex_assignment_builds_the_codex_adapter() -> None:
+    """验证订阅分配会装配订阅适配器。"""
     made = _adapter(_assigned(_codex_provider(), "gpt-5-codex")).current()
     assert isinstance(made, CodexOAuthAdapter)
 
 
 def test_an_endpoint_assignment_builds_the_endpoint_adapter() -> None:
+    """验证端点分配会装配兼容端点适配器。"""
     made = _adapter(_assigned(_endpoint_provider(), "qwen-plus")).current()
     assert isinstance(made, OpenAiCompatAdapter)
 
 
 def test_the_assigned_model_is_the_one_that_goes_out() -> None:
-    # 挑本路第一个的话，界面上改了分配、这一侧还在打老那一个
+    """验证装配结果使用分配指定的模型。"""
     made = _adapter(_assigned(_codex_provider(), "another-codex")).current()
     assert isinstance(made, CodexOAuthAdapter)
     assert made.models == ("another-codex",)
 
 
 def test_the_effort_configured_on_that_row_is_the_one_used() -> None:
+    """验证装配结果保留供应商配置的默认推理强度。"""
     catalog = _assigned(
         _codex_provider(options={"default_effort": "high"}), "gpt-5-codex"
     )
@@ -188,6 +193,7 @@ def test_the_effort_configured_on_that_row_is_the_one_used() -> None:
 
 
 async def test_building_leases_a_token_for_that_row() -> None:
+    """验证构建订阅适配器时按供应商标识申请令牌。"""
     tokens = _Tokens()
     adapter = _adapter(
         _assigned(_codex_provider(), "gpt-5-codex"), tokens=tokens
@@ -197,6 +203,7 @@ async def test_building_leases_a_token_for_that_row() -> None:
 
 
 def test_a_codex_lane_takes_chat_and_summary_but_not_vision() -> None:
+    """验证订阅通道仅声明支持对话与摘要能力。"""
     adapter = _adapter(_assigned(_codex_provider(), "gpt-5-codex"))
     assert adapter.supports("chat") is True
     assert adapter.supports("summary") is True
@@ -204,7 +211,7 @@ def test_a_codex_lane_takes_chat_and_summary_but_not_vision() -> None:
 
 
 def test_a_codex_lane_without_a_token_source_is_absent() -> None:
-    """没接令牌来源时那一路不出现：令牌无处可领。"""
+    """验证缺少令牌来源时订阅通道不可用。"""
     adapter = CatalogChatAdapter(
         deps=AdapterDeps(
             settings=_settings(),
@@ -216,6 +223,7 @@ def test_a_codex_lane_without_a_token_source_is_absent() -> None:
 
 
 def test_an_unassigned_purpose_falls_back_to_the_environment_lane() -> None:
+    """验证未分配用途时回退至环境变量通道。"""
     adapter = _adapter(EMPTY_CATALOG, settings=_with_env())
     made = adapter.current()
     assert isinstance(made, OpenAiCompatAdapter)
@@ -223,12 +231,12 @@ def test_an_unassigned_purpose_falls_back_to_the_environment_lane() -> None:
 
 
 def test_a_deployment_with_neither_says_it_cannot_answer() -> None:
+    """验证目录与环境变量均未配置时不支持对话。"""
     assert _adapter(EMPTY_CATALOG).supports("chat") is False
 
 
-def test_a_kind_this_side_cannot_build_is_absent_not_silently_metered(
-    # 静默改走环境变量那一档的话，差异只出现在账单上
-) -> None:
+def test_a_kind_this_side_cannot_build_is_absent_not_silently_metered() -> None:
+    """验证不支持的供应商形态不会回退到环境变量通道。"""
     strange = ProviderSpec(
         id="p9",
         name="将来某一家",
@@ -255,15 +263,12 @@ def test_a_kind_this_side_cannot_build_is_absent_not_silently_metered(
 def test_only_the_codex_lane_asks_for_the_wire_rename(
     catalog: ModelCatalog, is_codex: bool
 ) -> None:
-    """⚠ 问的是适配器自己：这一侧只有一个档位（`default`），按档位名比的话，
-    配了订阅账号之后每一次带工具的对话都撞一条 400，而那条 400 里既不说是
-    哪个工具、也不说问题出在点号上。"""
+    """验证仅订阅通道要求转换工具名。Args: catalog, is_codex。"""
     assert _adapter(catalog, settings=_with_env()).is_codex_now() is is_codex
 
 
 def test_every_tool_this_service_declares_survives_the_wire_rename() -> None:
-    # ⚠ 换回来是按 `__` 反着切：规范名里出现 `__` 就分不开了，
-    # 现象是「模型说它调了工具，然后什么都没发生」
+    """验证本服务全部工具名可满足端点约束并无损还原。"""
     for spec in KNOWLEDGE_SPECS:
         wired = wire_names.to_wire(spec.name)
         assert ENDPOINT_PATTERN.fullmatch(wired)
@@ -271,6 +276,7 @@ def test_every_tool_this_service_declares_survives_the_wire_rename() -> None:
 
 
 async def test_model_and_turn_efforts_reach_the_endpoint() -> None:
+    """验证模型级与轮次级推理强度均会传入端点配置。"""
     provider = replace(
         _endpoint_provider(),
         models=(

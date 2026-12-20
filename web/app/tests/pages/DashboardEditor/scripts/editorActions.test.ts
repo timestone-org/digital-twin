@@ -1,14 +1,11 @@
-/**
- * @fileoverview 契约：一次界面操作翻成一次文档改动 + 一个合并键——
- * 结构性改动各成一笔，连续输入按 (节点, 字段) 并成一笔，
- * 数组槽加一行会把这一行的全部子槽一次建出来（否则保存时按「索引不连续」整批被拒）。
- */
+/** @fileoverview 验证编辑器动作层的节点增删、几何与配置合并、批量编辑、绑定维护及钉位约束行为。 */
 import { describe, expect, it } from 'vitest'
 import type { DashboardNodePayload, ModuleManifest } from '@dt/contracts'
 
 import { useDashboardEditor } from '@/composables/useDashboardEditor'
 import { createEditorActions } from '@/pages/DashboardEditor/scripts/editorActions'
 
+// 普通演示叶子模块清单
 const LEAF: ModuleManifest = {
   type: 'demo-leaf',
   displayName: '演示',
@@ -31,6 +28,7 @@ const LEAF: ModuleManifest = {
   component: () => Promise.resolve({ default: {} }),
 }
 
+// 演示容器模块清单
 const BOX: ModuleManifest = {
   ...LEAF,
   type: 'demo-box',
@@ -38,12 +36,21 @@ const BOX: ModuleManifest = {
   bindings: [],
 }
 
+/**
+ * 按类型查找演示模块清单。
+ * @param moduleType 目标模块类型标识
+ */
 function getManifest(moduleType: string): ModuleManifest | undefined {
   if (moduleType === LEAF.type) return LEAF
   if (moduleType === BOX.type) return BOX
   return undefined
 }
 
+/**
+ * 构造测试用大屏节点载荷。
+ * @param id 节点标识
+ * @param over 需要覆盖的节点字段
+ */
 function node(
   id: string,
   over: Partial<DashboardNodePayload> = {},
@@ -68,6 +75,10 @@ function node(
   }
 }
 
+/**
+ * 初始化编辑器实例与动作集合。
+ * @param nodes 初始节点列表
+ */
 function setup(nodes: DashboardNodePayload[] = []) {
   const editor = useDashboardEditor(getManifest)
   editor.reset(nodes)
@@ -80,7 +91,9 @@ function setup(nodes: DashboardNodePayload[] = []) {
   return { editor, actions }
 }
 
+/** 验证添加模块时的目标父层选择与前置校验。 */
 describe('加模块', () => {
+  /** 验证未选中节点时新模块添加到顶层。 */
   it('没选中时落到顶层', () => {
     const { editor, actions } = setup()
 
@@ -91,6 +104,7 @@ describe('加模块', () => {
     expect(editor.selectedId.value).toBe(editor.nodes.value[0]?.id)
   })
 
+  /** 验证选中容器节点时新模块添加到该容器内。 */
   it('选中的是容器时落进它，判据是清单上的 isContainer', () => {
     const { editor, actions } = setup([node('box', { moduleType: BOX.type })])
     editor.select('box')
@@ -102,6 +116,7 @@ describe('加模块', () => {
     )
   })
 
+  /** 验证选中非容器节点时新模块仍添加到顶层。 */
   it('选中的不是容器时仍落到顶层', () => {
     const { editor, actions } = setup([node('leaf')])
     editor.select('leaf')
@@ -113,6 +128,7 @@ describe('加模块', () => {
     ).toBeNull()
   })
 
+  /** 验证大屏未加载时不创建新节点。 */
   it('还没加载出大屏时不加节点', () => {
     const editor = useDashboardEditor(getManifest)
     editor.reset([])
@@ -129,7 +145,9 @@ describe('加模块', () => {
   })
 })
 
+/** 验证删除节点时的子树清理与选中状态维护。 */
 describe('删节点', () => {
+  /** 验证删除容器节点会连同子树移除并清空选中。 */
   it('连子树一起删，并清掉选中', () => {
     const { editor, actions } = setup([
       node('box', { moduleType: BOX.type }),
@@ -143,6 +161,7 @@ describe('删节点', () => {
     expect(editor.selectedId.value).toBeNull()
   })
 
+  /** 验证删除非选中节点时当前选中保持不变。 */
   it('删的不是当前选中项时选中不变', () => {
     const { editor, actions } = setup([node('a'), node('b')])
     editor.select('a')
@@ -153,7 +172,9 @@ describe('删节点', () => {
   })
 })
 
+/** 验证几何调整与配置编辑的历史合并规则。 */
 describe('几何与配置的合并', () => {
+  /** 验证同一次拖动中的连续几何更新合并为一步撤销。 */
   it('拖动过程中的几笔并成一笔，一次撤销回到拖动之前', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -166,17 +187,18 @@ describe('几何与配置的合并', () => {
     expect(editor.nodes.value[0]?.x).toBe(0)
   })
 
+  /** 验证无位移的单击收尾不标记脏状态也不产生撤销记录。 */
   it('按下即抬起（只是点了一下节点）不置脏、不记一笔', () => {
     const { editor, actions } = setup([node('a', { x: 5, y: 6, w: 10, h: 10 })])
     editor.reset(editor.nodes.value)
 
-    // 画布上的单击也走完整条拖动路径：位移为 0 的那一次收尾回调
     actions.changeGeometry('a', { x: 5, y: 6, w: 10, h: 10 }, false)
 
     expect(editor.isDirty.value).toBe(false)
     expect(editor.canUndo.value).toBe(false)
   })
 
+  /** 验证写入节点的浮点几何值会取整为整数。 */
   it('拖出来的小数落到节点上时已经取整，整树替换才不会被整批拒掉', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -187,6 +209,7 @@ describe('几何与配置的合并', () => {
     expect(editor.nodes.value[0]?.w).toBe(11)
   })
 
+  /** 验证结束拖动后会关闭合并窗口，使后续拖动独立成步。 */
   it('松手那一下关掉合并窗口，下一次拖动另起一步', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -197,6 +220,7 @@ describe('几何与配置的合并', () => {
     expect(editor.nodes.value[0]?.x).toBe(1)
   })
 
+  /** 验证同一节点同一配置字段的连续输入合并为一步撤销。 */
   it('配置的连续输入按 (节点, 字段) 合并', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -208,6 +232,7 @@ describe('几何与配置的合并', () => {
     expect(editor.nodes.value[0]?.configJson.title).toBeUndefined()
   })
 
+  /** 验证切换编辑配置字段时会新建撤销步骤。 */
   it('换一个字段就另起一步', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -219,6 +244,7 @@ describe('几何与配置的合并', () => {
     expect(editor.nodes.value[0]?.configJson).toEqual({ title: '甲' })
   })
 
+  /** 验证未选中节点时修改配置不产生副作用。 */
   it('没选中节点时改配置什么也不做', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -227,6 +253,7 @@ describe('几何与配置的合并', () => {
     expect(editor.isDirty.value).toBe(false)
   })
 
+  /** 验证切换显隐独立记录一步撤销。 */
   it('改显隐是结构性改动，各成一笔', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -237,7 +264,9 @@ describe('几何与配置的合并', () => {
   })
 })
 
+/** 验证按几何维度拆分合并键时的撤销粒度。 */
 describe('几何合并键按维度细分', () => {
+  /** 验证依次修改不同几何维度会分别记为独立撤销步骤。 */
   it('面板改 X 再改 W 各成一笔：第一次撤销只退 W', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -251,6 +280,7 @@ describe('几何合并键按维度细分', () => {
     expect(editor.nodes.value[0]).toMatchObject({ x: 0, w: 10 })
   })
 
+  /** 验证同一几何维度的连续修改仍合并为一步。 */
   it('同一维的连续输入仍并成一笔', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -261,6 +291,7 @@ describe('几何合并键按维度细分', () => {
     expect(editor.nodes.value[0]?.x).toBe(0)
   })
 
+  /** 验证未指定维度与指定维度的几何修改互不合并。 */
   it('拖拽路径不传维度用整体键，与面板的维度键互不并笔', () => {
     const { editor, actions } = setup([node('a')])
 
@@ -272,7 +303,9 @@ describe('几何合并键按维度细分', () => {
   })
 })
 
+/** 验证多选节点的批量配置与显隐更新行为。 */
 describe('批量改配置', () => {
+  /** 验证批量连续编辑嵌套叶子字段可合并撤销且保留各节点相邻字段。 */
   it('多级叶子连续编辑合并一步，撤销和重做保留各节点独立的相邻字段', () => {
     const original = [
       node('a', { configJson: { title: { text: '甲', size: 14 } } }),
@@ -295,6 +328,7 @@ describe('批量改配置', () => {
     expect(editor.nodes.value.map((item) => item.configJson)).toEqual(edited)
   })
 
+  /** 验证同类型多选时批量修改作用于全部选中节点。 */
   it('多选且全同类型：一次写到全部选中节点', () => {
     const { editor, actions } = setup([node('a'), node('b')])
     editor.setSelection(['a', 'b'])
@@ -305,6 +339,7 @@ describe('批量改配置', () => {
     expect(editor.nodes.value[1]?.configJson.title).toBe('批')
   })
 
+  /** 验证批量配置修改可通过一步撤销整体回退。 */
   it('批量写是一次 apply 一步撤销：撤销后全体退回', () => {
     const { editor, actions } = setup([
       node('a', { configJson: { title: '甲' } }),
@@ -319,6 +354,7 @@ describe('批量改配置', () => {
     expect(editor.nodes.value[1]?.configJson.title).toBe('乙')
   })
 
+  /** 验证混合类型多选时仅更新主选中节点。 */
   it('混合类型多选只写主选中（选中集末位）', () => {
     const { editor, actions } = setup([
       node('a'),
@@ -334,6 +370,7 @@ describe('批量改配置', () => {
     ).toBe('主')
   })
 
+  /** 验证批量连续输入会合并为同一撤销步骤。 */
   it('批量的连续输入按 multi:路径 并成一笔', () => {
     const { editor, actions } = setup([node('a'), node('b')])
     editor.setSelection(['a', 'b'])
@@ -346,6 +383,7 @@ describe('批量改配置', () => {
     expect(editor.nodes.value[1]?.configJson.title).toBeUndefined()
   })
 
+  /** 验证变更选中集合后新的批量输入会另起撤销步骤。 */
   it('选中集一变合并窗口就关：换选中后的输入另起一步', () => {
     const { editor, actions } = setup([node('a'), node('b')])
     editor.setSelection(['a', 'b'])
@@ -358,6 +396,7 @@ describe('批量改配置', () => {
     expect(editor.nodes.value[0]?.configJson.title).toBe('一')
   })
 
+  /** 验证批量修改显隐可一步撤销回退全部节点。 */
   it('批量改显隐一次落一笔，撤销一步全体退回', () => {
     const { editor, actions } = setup([node('a'), node('b')])
 
@@ -368,6 +407,7 @@ describe('批量改配置', () => {
     expect(editor.nodes.value.every((n) => n.isVisible)).toBe(true)
   })
 
+  /** 验证目标显隐值无变化时不置脏也不记撤销。 */
   it('全体已是目标值时不置脏也不记撤销', () => {
     const { editor, actions } = setup([node('a'), node('b')])
 
@@ -378,7 +418,9 @@ describe('批量改配置', () => {
   })
 })
 
+/** 验证绑定槽的新增、删除、数组行操作与点位写入。 */
 describe('绑定', () => {
+  /** 验证绑定单个槽会生成对应的常量绑定记录。 */
   it('绑一个槽会建出一条常量绑定', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -389,6 +431,7 @@ describe('绑定', () => {
     expect(editor.nodes.value[0]?.bindings[0]?.fieldKey).toBe('title')
   })
 
+  /** 验证解绑仅移除目标槽的绑定。 */
   it('解绑只删那个槽', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -399,6 +442,7 @@ describe('绑定', () => {
     expect(editor.nodes.value[0]?.bindings).toEqual([])
   })
 
+  /** 验证数组槽新增一行会创建该行的全部子槽绑定。 */
   it('数组槽加一行会把这一行的全部子槽一次建出来', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -410,6 +454,7 @@ describe('绑定', () => {
     ).toEqual(['rows[0].status', 'rows[0].value'])
   })
 
+  /** 验证追加数组槽行时索引依次递增。 */
   it('再加一行时行号紧接现有行', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -422,6 +467,7 @@ describe('绑定', () => {
     ).toContain('rows[1].value')
   })
 
+  /** 验证删除数组槽前序行后剩余行重新连续编号。 */
   it('删中间一行时其后整体前移，行号仍从 0 起且连续', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -435,6 +481,7 @@ describe('绑定', () => {
     ).toEqual(['rows[0].status', 'rows[0].value'])
   })
 
+  /** 验证针对不存在的数组槽新增行时不发生改动。 */
   it('清单里没有这个数组槽时什么也不做', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -444,6 +491,7 @@ describe('绑定', () => {
     expect(editor.nodes.value[0]?.bindings).toEqual([])
   })
 
+  /** 验证实时绑定挑选点位时更新点位键并保留原绑定标识。 */
   it('挑到的点位写进实时绑定的 nodeKey，且沿用原 id', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -459,6 +507,7 @@ describe('绑定', () => {
     expect(editor.nodes.value[0]?.bindings[0]?.id).toBe(originalId)
   })
 
+  /** 验证历史绑定挑选点位时更新目标键并保留现有时间窗。 */
   it('历史绑定挑点写进 detailJson，并保留已配的时间窗', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -479,6 +528,7 @@ describe('绑定', () => {
     })
   })
 
+  /** 验证槽位尚未绑定时挑选点位不创建记录。 */
   it('槽上还没有绑定时挑点什么也不做', () => {
     const { editor, actions } = setup([node('a')])
     editor.select('a')
@@ -489,6 +539,7 @@ describe('绑定', () => {
   })
 })
 
+/** 验证固定区域钉位约束与指定落点添加行为。 */
 describe('钉位与落点', () => {
   const PINNED: ModuleManifest = {
     ...LEAF,
@@ -502,12 +553,20 @@ describe('钉位与落点', () => {
     region: 'footer',
     bindings: [],
   }
+  /**
+   * 解析含钉位演示模块在内的清单。
+   * @param moduleType 目标模块类型标识
+   */
   const resolve = (moduleType: string): ModuleManifest | undefined => {
     if (moduleType === PINNED.type) return PINNED
     if (moduleType === FOOT.type) return FOOT
     return getManifest(moduleType)
   }
 
+  /**
+   * 初始化支持钉位模块的编辑器与动作集合。
+   * @param nodes 初始节点列表
+   */
   function setupPinned(nodes: DashboardNodePayload[] = []) {
     const editor = useDashboardEditor(resolve)
     editor.reset(nodes)
@@ -520,6 +579,7 @@ describe('钉位与落点', () => {
     return { editor, actions }
   }
 
+  /** 验证顶部钉位模块添加后自动贴顶并铺满画布宽度。 */
   it('钉位模块横向铺满钉在顶上', () => {
     const { editor, actions } = setupPinned()
 
@@ -532,6 +592,7 @@ describe('钉位与落点', () => {
     expect(added?.h).toBe(60)
   })
 
+  /** 验证同一固定区域重复添加钉位模块会被拒绝。 */
   it('同区域第二个被拒并返回 false', () => {
     const { editor, actions } = setupPinned([
       node('h', { moduleType: 'demo-header' }),
@@ -541,6 +602,7 @@ describe('钉位与落点', () => {
     expect(editor.nodes.value).toHaveLength(1)
   })
 
+  /** 验证页脚钉位模块自动贴合画布底边。 */
   it('页脚落在底边上', () => {
     const { editor, actions } = setupPinned()
 
@@ -554,7 +616,7 @@ describe('钉位与落点', () => {
     })
   })
 
-  // 面板里只有「高」能改，y 得跟着算——只写 h 的话页脚是向下长的，下沿掉出画布
+  /** 验证调整钉位模块高度时保持所钉边缘位置不变。 */
   it('改高时钉住的那条边不动：页头压着顶、页脚贴着底', () => {
     const { editor, actions } = setupPinned([
       node('h', { moduleType: 'demo-header', x: 0, y: 0, w: 1920, h: 100 }),
@@ -564,13 +626,17 @@ describe('钉位与落点', () => {
     actions.changeGeometry('h', { x: 0, y: 0, w: 1920, h: 160 }, false, 'h')
     actions.changeGeometry('f', { x: 0, y: 1020, w: 1920, h: 200 }, false, 'h')
 
+    /**
+     * 按标识查找当前节点。
+     * @param id 节点标识
+     */
     const byId = (id: string) =>
       editor.nodes.value.find((item) => item.id === id)
     expect(byId('h')).toMatchObject({ y: 0, h: 160 })
     expect(byId('f')).toMatchObject({ y: 880, h: 200 })
   })
 
-  // 面板锁着这几格，助手的 set_geometry 却给得进来
+  /** 验证钉位模块忽略外部传入的横纵坐标与宽度改动。 */
   it('钉位节点的 x / y / 宽给了也不作数', () => {
     const { editor, actions } = setupPinned([
       node('h', { moduleType: 'demo-header', x: 0, y: 0, w: 1920, h: 100 }),
@@ -586,6 +652,7 @@ describe('钉位与落点', () => {
     })
   })
 
+  /** 验证按指定落点添加节点时正确应用父层与坐标。 */
   it('落点添加落在指定位置与指定父层', () => {
     const { editor, actions } = setupPinned([
       node('box', { moduleType: BOX.type }),

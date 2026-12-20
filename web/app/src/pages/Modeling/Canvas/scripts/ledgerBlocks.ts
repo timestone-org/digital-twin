@@ -1,25 +1,13 @@
-/**
- * @fileoverview 三种「账」（rows / columns / cells）的算料：把块的 payload 折成
- * 能直接画的漏斗、归因条与那一行文字结论。
- *
- * ⚠ 一个数都不猜：payload 里没有的量（例如「这一列一共多少格」）宁可不印，也不
- * 拿手边的数去顶替（规格 §2-P4）。
- * ⚠ 漏斗按单位分组再画：`ledger_source` 的六级里前三级数的是列、后三级数的是行，
- * 3 与 50,000 挤在同一条轴上时，前三级会缩成一条看不见的丝。
- */
+/** @fileoverview 报告账本块的数据解析、分组与汇总文案生成。 */
 import { notesOf } from './blockNotes'
 import { grouped, niceNumber, percentText } from './numbers'
 import type { CellChange, ColumnChange, RowCounts } from './reportBlocks'
 import { recordOf } from './reportBlocks'
 
+/** 通用账本条目记录。 */
 type Item = Record<string, unknown>
 
-/**
- * 后端逐块的硬上限，与 `operators/reporting.py` 的 `MAX_*` 逐个对齐。
- *
- * ⚠ 没有原始总数时，条数正好等于上限不能判定是否截断；带总数的漏斗和列名单
- * 按原始总数判断，不把展示数量说成完整数量。
- */
+// 各账本区块的默认展示数量上限
 export const LEDGER_LIMITS = {
   funnel: 6,
   blame: 12,
@@ -29,7 +17,7 @@ export const LEDGER_LIMITS = {
   samples: 3,
 } as const
 
-/** 漏斗的一级。⚠ `value` 为 null = 这一级的数拿不到，不是 0。 */
+/** 漏斗单级数据。 */
 export interface FunnelStage {
   readonly name: string
   readonly value: number | null
@@ -37,49 +25,53 @@ export interface FunnelStage {
   readonly note: string
 }
 
-/** 同一个单位的那几级。 */
+/** 同一单位下的漏斗阶段分组。 */
 export interface FunnelGroup {
   readonly unit: string
   readonly stages: readonly FunnelStage[]
 }
 
-/** 按列的归因。`ratio` 的分母由产它的算子定，故这里只搬不解释。 */
+/** 按列归因统计项。 */
 export interface BlameItem {
   readonly key: string
   readonly count: number
   readonly ratio: number | null
 }
 
-/** 一列的类型前后对照。 */
+/** 单列数据类型变更对照。 */
 export interface DtypeChange {
   readonly key: string
   readonly before: string
   readonly after: string
-  /** 「前 → 后」拼好的那一格。 */
+  /** 格式化后的类型变化文本。 */
   readonly cast: string
 }
 
-/** 块上挂着的两档话：`alerts` 会让人读出错误结论，故整条摆出来。 */
+/** 报告块包含的提示与告警文案。 */
 export interface BlockNotices {
   readonly notes: readonly string[]
   readonly alerts: readonly string[]
 }
 
+/**
+ * 将未知值归一化为字符串。
+ * @param value 原始值
+ */
 function asText(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 将未知值归一化为有限数值或空。
+ * @param value 原始值
+ */
 function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 /**
- * 块上挂的口径说明与告警，两档由 `blockNotes` 一处读出。
- *
- * ⚠ 后端把两档并进了同一个 `notes` 键、逐句带 `level`（规格 §4.3）：这里再照
- * 「两个键」读的话，两档会双双读成空，而界面上「这一块没有话要说」与「话被
- * 读丢了」长得一模一样。
- * Args: payload。
+ * 从块载荷提取提示与告警列表。
+ * @param payload 块载荷数据
  */
 export function noticesOf(payload: Item): BlockNotices {
   const all = notesOf(payload)
@@ -90,18 +82,16 @@ export function noticesOf(payload: Item): BlockNotices {
 }
 
 /**
- * 「这一步静默退化了」的那句话；没退化就是空串。
- *
- * ⚠ 判断由后端做：真条件是下游切分的个数，前端沿着上游找会在没退化时乱报。
- * Args: payload。
+ * 读取步骤降级原因文案；未降级时返回空串。
+ * @param payload 块载荷数据
  */
 export function degradedReasonOf(payload: Item): string {
   return payload['degraded'] === true ? asText(payload['degraded_reason']) : ''
 }
 
 /**
- * 漏斗逐级。名字都读不出来的那一级丢掉：一条没有名字的条读不成账。
- * Args: funnel。
+ * 解析有效的漏斗阶段列表。
+ * @param funnel 原始漏斗项列表
  */
 export function stagesOf(funnel: readonly Item[]): FunnelStage[] {
   const kept: FunnelStage[] = []
@@ -120,8 +110,8 @@ export function stagesOf(funnel: readonly Item[]): FunnelStage[] {
 }
 
 /**
- * 按单位把漏斗分组，组序按各单位第一次出现的先后。
- * Args: stages。
+ * 按单位对漏斗阶段分组并保持首次出现顺序。
+ * @param stages 漏斗阶段列表
  */
 export function groupStages(stages: readonly FunnelStage[]): FunnelGroup[] {
   const seats = new Map<string, FunnelStage[]>()
@@ -134,8 +124,8 @@ export function groupStages(stages: readonly FunnelStage[]): FunnelGroup[] {
 }
 
 /**
- * 按列的归因。列名读不出来的那一项丢掉：无名的条挂不上账。
- * Args: byColumn。
+ * 解析有效的按列归因统计项。
+ * @param byColumn 原始列归因列表
  */
 export function blameOf(byColumn: readonly Item[]): BlameItem[] {
   const kept: BlameItem[] = []
@@ -153,8 +143,8 @@ export function blameOf(byColumn: readonly Item[]): BlameItem[] {
 }
 
 /**
- * 类型对照。三样有一样读不出来就整行丢掉：半行对照读不出换了什么。
- * Args: dtypeBefore。
+ * 解析完整的数据类型变更对照列表。
+ * @param dtypeBefore 原始类型变更列表
  */
 export function dtypesOf(dtypeBefore: readonly Item[]): DtypeChange[] {
   const kept: DtypeChange[] = []
@@ -169,18 +159,29 @@ export function dtypesOf(dtypeBefore: readonly Item[]): DtypeChange[] {
   return kept
 }
 
-/** 占比；分母为零是「算不出来」，给 null 不给 0（规格 §2-P4）。 */
+/**
+ * 计算部分占整体的百分比；整体非正时返回空。
+ * @param part 部分数值
+ * @param whole 整体数值
+ */
 function share(part: number, whole: number): number | null {
   return whole > 0 ? (part / whole) * 100 : null
 }
 
-/** 括号里的占比；算不出来时连括号一起不写。 */
+/**
+ * 生成带括号的占比文案。
+ * @param part 部分数值
+ * @param whole 整体数值
+ */
 function shareTail(part: number, whole: number): string {
   const found = share(part, whole)
   return found === null ? '' : `（${percentText(found)}）`
 }
 
-/** 行数怎么变的那一句。 */
+/**
+ * 生成行数变化描述。
+ * @param counts 行数统计
+ */
 function movedText(counts: RowCounts): string {
   if (counts.dropped > 0) {
     const tail = shareTail(counts.dropped, counts.before)
@@ -191,14 +192,21 @@ function movedText(counts: RowCounts): string {
     : '行数变了，但这一步没有丢行'
 }
 
-/** 因空值丢掉的那一句；`dropped_blank` 与总 `dropped` 不是一回事，分开印。 */
+/**
+ * 生成因空值丢行的补充说明。
+ * @param counts 行数统计
+ */
 function blankText(counts: RowCounts): string {
   if (counts.droppedBlank <= 0) return ''
   const tail = shareTail(counts.droppedBlank, counts.dropped)
   return `其中 ${grouped(counts.droppedBlank)} 行是因为有空值${tail}`
 }
 
-/** 摊上最多的那一列；一列都没归因就不说。 */
+/**
+ * 生成首列归因说明文案。
+ * @param counts 行数统计
+ * @param blame 按列归因列表
+ */
 function blameText(counts: RowCounts, blame: readonly BlameItem[]): string {
   const [top] = blame
   if (top === undefined) return ''
@@ -209,8 +217,9 @@ function blameText(counts: RowCounts, blame: readonly BlameItem[]): string {
 }
 
 /**
- * 图下那一行文字结论：进来多少、出去多少、丢了多少、谁的锅（规格 §2-P6）。
- * Args: counts, blame。
+ * 生成行变更汇总文案。
+ * @param counts 行数统计
+ * @param blame 按列归因列表
  */
 export function rowsSummary(
   counts: RowCounts,
@@ -221,17 +230,17 @@ export function rowsSummary(
   return [head, ...rest.filter((text) => text !== '')].join('，')
 }
 
-/** 配的比例与实际达成的比例。两者不等在切分算子上是常事，故一律两个都印。 */
+/** 配置比例与实际比例对照数据。 */
 export interface RatioPair {
   readonly configured: string
   readonly actual: string
-  /** 两个数都在且不相等：那正是用户要追的那一处。 */
+  /** 配置比例与实际比例是否同时存在且不一致。 */
   readonly isApart: boolean
 }
 
 /**
- * 比例这一对；两个都没有就整行不出现。
- * Args: counts。
+ * 提取配置比例与实际比例对照；两者均缺失时返回空。
+ * @param counts 行数统计
  */
 export function ratioPairOf(counts: RowCounts): RatioPair | null {
   const { ratioConfigured: configured, ratioActual: actual } = counts
@@ -244,8 +253,9 @@ export function ratioPairOf(counts: RowCounts): RatioPair | null {
 }
 
 /**
- * 列的账那一行结论。
- * Args: change, dtypes。
+ * 生成列变更汇总文案。
+ * @param change 列变更统计
+ * @param dtypes 类型变更明细列表
  */
 export function columnsSummary(
   change: ColumnChange,
@@ -270,7 +280,12 @@ export function columnsSummary(
     : `${head}：${moved.join('、')}`
 }
 
-/** 有总数就用总数；历史名单达到上限时只知道下界。Args: total, shown, limit。 */
+/**
+ * 格式化列数量文案，未知总数且达上限时显示下界。
+ * @param total 原始总数
+ * @param shown 展示条数
+ * @param limit 展示上限
+ */
 export function columnCountText(
   total: number | null,
   shown: number,
@@ -281,7 +296,12 @@ export function columnCountText(
     : grouped(total ?? shown)
 }
 
-/** 名单的展示范围，保留已知总数与未知总数的区别。Args: total, shown, limit。 */
+/**
+ * 生成列名单截断说明文案；未截断时返回空串。
+ * @param total 原始总数
+ * @param shown 展示条数
+ * @param limit 展示上限
+ */
 export function columnListCut(
   total: number | null,
   shown: number,
@@ -297,9 +317,8 @@ export function columnListCut(
 }
 
 /**
- * 格子的账那一行结论。⚠ 行数一行没变正是这一类块的意思，要说出来——否则「改了
- * 2 格」会被读成「丢了 2 行」。
- * Args: cells。
+ * 生成单元格修改汇总文案。
+ * @param cells 列级单元格修改列表
  */
 export function cellsSummary(cells: readonly CellChange[]): string {
   if (cells.length === 0) return '一个格子都没有被改，行数也没变'
@@ -316,10 +335,8 @@ export function cellsSummary(cells: readonly CellChange[]): string {
 }
 
 /**
- * 逐行的稳定键。同一个列名被讲两遍时按出现次数排号。
- *
- * ⚠ 不许拿数组下标当键：删掉中间一项会让其余整体错位，每行自己的展开状态跟着串行。
- * Args: names。
+ * 为名称列表生成稳定唯一的键。
+ * @param names 名称列表
  */
 export function keyedNames(names: readonly string[]): string[] {
   const seen = new Map<string, number>()
@@ -331,8 +348,9 @@ export function keyedNames(names: readonly string[]): string[] {
 }
 
 /**
- * 取值区间；两端都没有就说清为什么没有。
- * Args: low, high。
+ * 格式化数值取值区间文案。
+ * @param low 下界
+ * @param high 上界
  */
 export function rangeText(low: number | null, high: number | null): string {
   if (low === null && high === null) return '非数值列无取值区间'
@@ -340,13 +358,8 @@ export function rangeText(low: number | null, high: number | null): string {
 }
 
 /**
- * 原值样例里的一个值。
- *
- * ⚠ null 是「这一格原本就是空」，不是读不出来：印成空字符串的话，一排样例里
- * 会凭空少一个，用户数不出到底带回了几个原值。
- * ⚠ 数走 `niceNumber` 而文本原样印：文本样例正是 `--`、`n/a` 这类占位符，改写
- * 一个字都会让用户对不上自己的台账。
- * Args: value。
+ * 格式化原值样例文本。
+ * @param value 样例值
  */
 export function sampleText(value: string | number | null): string {
   if (value === null) return '（空）'

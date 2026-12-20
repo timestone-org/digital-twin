@@ -1,4 +1,4 @@
-/** @fileoverview 热力矩阵与按 UTC 时间排序的可断线序列。 */
+/** @fileoverview 生成热力矩阵与时间序列观察图的矢量图元。 */
 import type { Drawing, Mark } from './observationGeometry'
 import {
   finiteAxis,
@@ -11,8 +11,16 @@ import {
 } from './observationGeometry'
 import type { HeatCell, Plot, SeriesRow } from './observationModel'
 
+/** 热力矩阵绘图数据。 */
 type Heat = Extract<Plot, { type: 'heat' }>
+/** 时间序列绘图数据。 */
 type Series = Extract<Plot, { type: 'series' }>
+/**
+ * 计算热力单元格的填充样式与透明度。
+ * @param c 单元格数据
+ * @param diverging 是否使用双向发散配色
+ * @param peak 归一化峰值
+ */
 function heatFill(
   c: HeatCell,
   diverging: boolean,
@@ -25,6 +33,13 @@ function heatFill(
     opacity: 0.15 + 0.85 * Math.min(1, Math.abs(c.value) / peak),
   }
 }
+/**
+ * 生成热力矩阵单行的标签与单元格图元。
+ * @param p 热力矩阵窗口数据
+ * @param i 行索引
+ * @param step 单元格边长
+ * @param peak 归一化峰值
+ */
 function heatRow(
   p: Heat & { rowLabels: string[] },
   i: number,
@@ -51,10 +66,21 @@ function heatRow(
   })
   return [...labels, ...cells]
 }
-export const HEAT_PAGE_SIZE = 8
+export const HEAT_PAGE_SIZE = 8 // 热力矩阵单页展示的最大行列数
+/**
+ * 校验并规范化窗口起始偏移。
+ * @param offset 请求的起始偏移
+ * @param length 总长度
+ */
 function windowStart(offset: number, length: number): number {
   return offset >= 0 && offset < length ? offset : 0
 }
+/**
+ * 生成分页热力矩阵矢量图。
+ * @param p 热力矩阵数据
+ * @param xOffset 列起始偏移
+ * @param yOffset 行起始偏移
+ */
 export function heatPlot(p: Heat, xOffset = 0, yOffset = 0): Drawing {
   const limit = Math.min(HEAT_PAGE_SIZE, p.labels.length)
   const step = Math.min(52, 238 / limit)
@@ -84,6 +110,13 @@ export function heatPlot(p: Heat, xOffset = 0, yOffset = 0): Drawing {
     ],
   }
 }
+/**
+ * 生成单路时间序列的折线与数据点图元。
+ * @param rows 序列行数据
+ * @param i 序列索引
+ * @param x 横轴映射函数
+ * @param y 纵轴映射函数
+ */
 function trace(
   rows: SeriesRow[],
   i: number,
@@ -125,6 +158,10 @@ function trace(
     ...points,
   ]
 }
+/**
+ * 生成时间序列观察图矢量图元。
+ * @param p 时间序列数据
+ */
 export function timePlot(p: Series): Drawing {
   const values = p.rows.flatMap((r) =>
     r.values.filter((v): v is number => v !== null),
@@ -139,6 +176,10 @@ export function timePlot(p: Series): Drawing {
   ])
   const start = p.rows[0],
     end = p.rows.at(-1)
+  /**
+   * 将时间戳格式化为简短 UTC 时间文案。
+   * @param t 毫秒时间戳
+   */
   const clock = (t: number) =>
     new Date(t).toISOString().slice(5, 19).replace('T', ' ')
   const times = start ? [label(44, 123, clock(start.time))] : []

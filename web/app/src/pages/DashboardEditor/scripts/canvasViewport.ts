@@ -1,7 +1,5 @@
 /**
- * @fileoverview 画布视口的样式与手势装配：舞台样式、指针→设计坐标换算、
- * 空格/中键平移与空格键态的 window 监听。
- * ⚠ 屏幕坐标换设计坐标一律除「生效倍率」，除错一处就是「拖 1cm 跳 2cm」。
+ * @fileoverview 画布视口的样式计算、坐标换算、缩放锚定与平移/空格键态管理。
  */
 import { nextTick, type ComputedRef, type CSSProperties, type Ref } from 'vue'
 
@@ -25,6 +23,7 @@ export interface ClientPoint {
   clientY: number
 }
 
+/** 画布视口控制器的配置选项。 */
 export interface CanvasViewportOptions {
   design: () => DesignSize
   zoom: () => CanvasZoom
@@ -32,6 +31,7 @@ export interface CanvasViewportOptions {
   onZoom: (zoom: number) => void
 }
 
+/** 画布视口控制器暴露的响应式状态与操作接口。 */
 export interface CanvasViewportView {
   viewportRef: Ref<HTMLElement | null>
   stageRef: Ref<HTMLElement | null>
@@ -51,7 +51,11 @@ export interface CanvasViewportView {
   stop: () => void
 }
 
-/** 舞台本体：设计尺寸原样铺开，整块一次缩放。 */
+/**
+ * 生成舞台本体的缩放定位样式。
+ * @param design 画布设计尺寸
+ * @param scale 生效缩放倍率
+ */
 export function stageStyleOf(design: DesignSize, scale: number): CSSProperties {
   return {
     width: `${design.width}px`,
@@ -60,7 +64,11 @@ export function stageStyleOf(design: DesignSize, scale: number): CSSProperties {
   }
 }
 
-/** 舞台的占位框：缩放后的实际尺寸，超出视口即由视口自己滚动。 */
+/**
+ * 生成舞台外层占位框的尺寸样式。
+ * @param design 画布设计尺寸
+ * @param scale 生效缩放倍率
+ */
 export function wrapStyleOf(design: DesignSize, scale: number): CSSProperties {
   return {
     width: `${design.width * scale}px`,
@@ -68,7 +76,10 @@ export function wrapStyleOf(design: DesignSize, scale: number): CSSProperties {
   }
 }
 
-/** 绝对定位一个设计坐标系里的矩形；给 null 就是一个零尺寸的框。 */
+/**
+ * 生成设计坐标系内矩形的绝对定位样式；传入 null 时返回零尺寸。
+ * @param rect 目标矩形或 null
+ */
 export function rectStyleOf(rect: ModuleRect | null): CSSProperties {
   return {
     left: `${rect?.left ?? 0}px`,
@@ -78,14 +89,14 @@ export function rectStyleOf(rect: ModuleRect | null): CSSProperties {
   }
 }
 
-/** 栅格导引线的最小周期（设计像素）：再密就是一片噪点，不如不画。 */
-const GRID_MIN_PERIOD_PX = 4
+const GRID_MIN_PERIOD_PX = 4 // 栅格导引线最小周期（设计像素）
 
 /**
- * 吸附导引背景：两道 repeating-gradient 画出栅格线，色值走 token。
- * ⚠ 线宽按屏幕像素折算：舞台整体缩放，1 设计像素的线在 1/3 倍率下只剩 0.33
- * 屏幕像素，有的列整条消失、有的叠成两条。
- * @param scale 舞台此刻的生效倍率
+ * 生成按当前缩放倍率折算线宽的栅格导引背景样式。
+ * @param design 画布设计尺寸
+ * @param grid 编辑器栅格配置
+ * @param snap 吸附配置
+ * @param scale 舞台生效缩放倍率
  */
 export function gridBackgroundStyle(
   design: DesignSize,
@@ -112,7 +123,12 @@ export function gridBackgroundStyle(
   }
 }
 
-/** 指针的设计坐标（相对舞台原点）。 */
+/**
+ * 将屏幕指针坐标换算为相对舞台原点的设计坐标。
+ * @param stage 舞台左上角屏幕坐标
+ * @param client 指针屏幕坐标
+ * @param scale 生效缩放倍率
+ */
 export function designPointAt(
   stage: { left: number; top: number },
   client: ClientPoint,
@@ -156,9 +172,11 @@ export function scrollAnchored(input: {
 }
 
 /**
- * 平移：按下那一刻的滚动位置加上指针的反向位移。
- * @param controller 持有这次平移的三个 window 监听
- * @param onDone 收尾回调
+ * 启动随指针拖拽滚动的视口平移过程。
+ * @param element 可滚动视口元素
+ * @param event 起始指针事件
+ * @param controller 平移监听的中止控制器
+ * @param onDone 平移结束后的回调
  */
 export function panWithPointer(
   element: HTMLElement,
@@ -181,6 +199,7 @@ export function panWithPointer(
     },
     { signal },
   )
+  /** 结束当前平移并释放监听。 */
   const end = (): void => {
     controller.abort()
     onDone()
@@ -190,11 +209,10 @@ export function panWithPointer(
 }
 
 /**
- * 空格键态挂在 window 上：指针可能停在画布外才按下空格再移回来。
- * ⚠ 失焦一律复位——切到别的窗口时收不到 keyup，回来会卡在平移态。
- * ⚠ 平移用的空格要吞掉默认动作：刚点过的工具条按钮还握着焦点，松开空格会再「点」
- * 它一次（撤销、重新加载），焦点在页面上时还会滚动视口。
- * @param onChange 空格按下为真、松开或失焦为假
+ * 监听全局空格键按住状态，失焦或页面失活时自动复位。
+ * @param controller 监听生命周期的中止控制器
+ * @param onChange 空格按住状态变化回调
+ * @param isActive 可选的页面激活态判断函数
  */
 export function listenSpaceKey(
   controller: AbortController,
@@ -203,6 +221,7 @@ export function listenSpaceKey(
 ): void {
   const { signal } = controller
   let isHeld = false
+  /** 复位空格按住状态并通知外部。 */
   const release = (): void => {
     isHeld = false
     onChange(false)
@@ -253,7 +272,11 @@ export interface ViewportRuntime {
   isActive?: () => boolean
 }
 
-/** 指针的设计坐标；舞台还没挂上时算不出来。 */
+/**
+ * 获取指针在画布设计坐标系中的位置；舞台未挂载时返回 null。
+ * @param runtime 视口运行态
+ * @param at 指针屏幕坐标
+ */
 export function pointerDesignOf(
   runtime: ViewportRuntime,
   at: ClientPoint,
@@ -267,6 +290,12 @@ export function pointerDesignOf(
   )
 }
 
+/**
+ * 将指定设计坐标对齐到目标屏幕位置。
+ * @param runtime 视口运行态
+ * @param at 需锚定的设计坐标
+ * @param to 目标屏幕坐标
+ */
 function anchorViewport(
   runtime: ViewportRuntime,
   at: { x: number; y: number },
@@ -280,8 +309,9 @@ function anchorViewport(
 }
 
 /**
- * ⌘/Ctrl 滚轮以指针为锚缩放：先上抛倍率，等父层回传新 zoom 重排后再回推滚动，
- * 指针底下的设计坐标才不动。不带修饰键的滚轮留给视口自己滚（= 平移）。
+ * 处理带修饰键的滚轮缩放并保持指针所指设计坐标稳定。
+ * @param runtime 视口运行态
+ * @param event 滚轮事件
  */
 export function wheelZoomAt(runtime: ViewportRuntime, event: WheelEvent): void {
   if (!event.ctrlKey && !event.metaKey) return
@@ -293,7 +323,11 @@ export function wheelZoomAt(runtime: ViewportRuntime, event: WheelEvent): void {
   void nextTick(() => anchorViewport(runtime, at, { clientX, clientY }))
 }
 
-/** 空格按住或中键按下才接管指针去平移。 */
+/**
+ * 在按住空格或中键按下时接管指针开始平移视口。
+ * @param runtime 视口运行态
+ * @param event 指针按下事件
+ */
 export function startPanning(
   runtime: ViewportRuntime,
   event: PointerEvent,
@@ -310,7 +344,11 @@ export function startPanning(
   return true
 }
 
-/** 把一个设计坐标系里的矩形滚到视口中央。 */
+/**
+ * 将指定设计矩形滚动至视口中央。
+ * @param runtime 视口运行态
+ * @param rect 目标设计矩形
+ */
 export function centerViewport(
   runtime: ViewportRuntime,
   rect: ModuleRect,
@@ -329,12 +367,16 @@ export function centerViewport(
 }
 
 /**
- * 扣除工作区外围留白后的视口内容尺寸，与 ResizeObserver 的 contentRect 口径一致。
+ * 计算扣除内边距后的视口内容区尺寸。
  * @param element 画布视口元素
  */
 export function viewportContentSize(element: HTMLElement): DesignSize {
   const style =
     typeof window === 'undefined' ? null : window.getComputedStyle(element)
+  /**
+   * 将像素字符串解析为有限数值，异常时返回 0。
+   * @param value CSS 像素值字符串
+   */
   const px = (value: string | undefined): number => {
     const parsed = Number.parseFloat(value ?? '')
     return Number.isFinite(parsed) ? parsed : 0
@@ -347,7 +389,10 @@ export function viewportContentSize(element: HTMLElement): DesignSize {
   }
 }
 
-/** 挂上视口尺寸观察与空格键态。 */
+/**
+ * 初始化视口尺寸监听与空格键状态跟踪。
+ * @param runtime 视口运行态
+ */
 export function mountViewport(runtime: ViewportRuntime): void {
   const keys = new AbortController()
   runtime.keys = keys
@@ -371,7 +416,10 @@ export function mountViewport(runtime: ViewportRuntime): void {
   runtime.size.value = viewportContentSize(element)
 }
 
-/** 卸载时把观察器与两副 window 监听一起收掉。 */
+/**
+ * 卸载并清理视口尺寸观察与全部手势监听。
+ * @param runtime 视口运行态
+ */
 export function stopViewport(runtime: ViewportRuntime): void {
   runtime.observer?.disconnect()
   runtime.observer = null

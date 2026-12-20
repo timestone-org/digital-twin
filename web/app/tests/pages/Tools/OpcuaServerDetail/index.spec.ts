@@ -1,9 +1,4 @@
-/**
- * @fileoverview 实例详情页的行为契约。
- *
- * ⚠ 最要紧的一条：`pending_fields` 必须**照实列出来**。吞掉它，用户会以为
- * 改动已经生效，而上位机读到的还是旧值——界面上一切正常，故障却在现场。
- */
+/** @fileoverview OPC UA 实例详情页的字段展示、待重启提示、起停确认与错误重试验证。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -15,8 +10,6 @@ import DetailPage from '@/pages/Tools/OpcuaServerDetail/index.vue'
 import { useAuthStore } from '@/stores/auth'
 import type * as RealtimeChannel from '@/composables/useRealtimeChannel'
 
-// ⚠ 通道必须打桩：不桩的话挂载就真的开一条 WebSocket，它排下的重连定时器
-// 会在测试环境拆掉之后到点，整轮 vitest 因此报一条未处理异常（见 testing/realtimeChannel）
 vi.mock('@/composables/useRealtimeChannel', async () => {
   const actual = await vi.importActual<typeof RealtimeChannel>(
     '@/composables/useRealtimeChannel',
@@ -49,6 +42,7 @@ vi.mock('vue-router', () => {
   }
 })
 
+/** 确认弹窗请求参数。 */
 interface ConfirmAsk {
   title: string
   message: string
@@ -65,6 +59,10 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+/**
+ * 构造测试用 OPC UA 实例数据。
+ * @param over 覆盖默认字段的取值。
+ */
 function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   return {
     id: 'i1',
@@ -94,6 +92,10 @@ function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   }
 }
 
+/**
+ * 挂载实例详情页并预设接口响应。
+ * @param over 覆盖默认实例字段的取值。
+ */
 async function render(over: Partial<OpcuaInstance> = {}): Promise<VueWrapper> {
   vi.spyOn(opcuaApi, 'getInstance').mockResolvedValue(instance(over))
   vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
@@ -105,7 +107,6 @@ async function render(over: Partial<OpcuaInstance> = {}): Promise<VueWrapper> {
   const wrapper = mount(DetailPage, {
     global: {
       stubs: {
-        // 保留 href：分区页签是不是真链接，就靠它验
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
     },
@@ -134,7 +135,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证详情页基础信息、待重启字段、匿名与证书状态展示。 */
 describe('详情页', () => {
+  /** 验证页面展示实例名称、端点与安全策略。 */
   it('铺出名称、端点与安全策略', async () => {
     const text = (await render()).text()
     expect(text).toContain('plant')
@@ -142,6 +145,7 @@ describe('详情页', () => {
     expect(text).toContain('Basic256Sha256_SignAndEncrypt')
   })
 
+  /** 验证待重启生效的字段逐项列出。 */
   it('⚠ 未生效的字段逐个列出来，不许只说一句「有改动」', async () => {
     const text = (
       await render({
@@ -156,6 +160,7 @@ describe('详情页', () => {
     expect(text).toContain('重启')
   })
 
+  /** 验证节点配置变更后刷新实例并显示未生效提示。 */
   it('更新节点配置后刷新实例，即使没有待重启的实例字段也显示提示', async () => {
     const wrapper = await render({ is_running: true, desired_state: 'running' })
     vi.mocked(opcuaApi.getInstance).mockResolvedValue(
@@ -167,15 +172,18 @@ describe('详情页', () => {
     expect(wrapper.text()).toContain('配置已保存但尚未生效')
   })
 
+  /** 验证无待重启字段时不显示未生效提示。 */
   it('没有未生效字段时不出那条提示', async () => {
     expect((await render()).text()).not.toContain('尚未生效')
   })
 
+  /** 验证允许匿名访问时给出明确标注。 */
   it('允许匿名时明确标出来——那是个安全相关的取值', async () => {
     const text = (await render({ is_anonymous_allowed: true })).text()
     expect(text).toContain('允许匿名')
   })
 
+  /** 验证缺少证书时提示自签机制及私钥不入库。 */
   it('还没有证书时提示会自签，并说明私钥不入库', async () => {
     const text = (
       await render({
@@ -187,7 +195,9 @@ describe('详情页', () => {
   })
 })
 
+/** 验证实例启动、停止与重启交互及确认策略。 */
 describe('起停', () => {
+  /** 验证起停后保留子路由内容并原地刷新实例数据。 */
   it('起停之后分区内容原地刷新，不整块卸载重挂', async () => {
     vi.spyOn(opcuaApi, 'actOnInstance').mockResolvedValue({} as never)
     const wrapper = await render({ is_running: true, desired_state: 'running' })
@@ -201,6 +211,7 @@ describe('起停', () => {
     expect(wrapper.find('[data-test="router-view"]').element).toBe(before)
   })
 
+  /** 验证确认文案包含实例名称且在途点击不重复下发。 */
   it('确认文案点名实例；请求在途时再点不重复下发', async () => {
     const act = vi
       .spyOn(opcuaApi, 'actOnInstance')
@@ -214,6 +225,7 @@ describe('起停', () => {
     expect(act).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证停止前弹确认并显示当前会话数量。 */
   it('停止先确认并报出会话数', async () => {
     const act = vi
       .spyOn(opcuaApi, 'actOnInstance')
@@ -232,6 +244,7 @@ describe('起停', () => {
     expect(act).toHaveBeenCalledWith('i1', 'stop')
   })
 
+  /** 验证重启前弹确认并提示将断开现有会话。 */
   it('重启同样要确认——它一样会断开全部会话', async () => {
     vi.spyOn(opcuaApi, 'actOnInstance').mockResolvedValue({} as never)
     const wrapper = await render({ is_running: true, desired_state: 'running' })
@@ -244,6 +257,7 @@ describe('起停', () => {
     expect(confirmSpy.mock.calls[0]?.[0]?.message).toContain('断开')
   })
 
+  /** 验证启动操作无需确认直接下发。 */
   it('启动不弹确认', async () => {
     const act = vi
       .spyOn(opcuaApi, 'actOnInstance')
@@ -259,7 +273,9 @@ describe('起停', () => {
   })
 })
 
+/** 验证实例加载失败时的错误展示。 */
 describe('取实例失败', () => {
+  /** 验证请求失败时显示重试入口。 */
   it('给出错误与重试入口，而不是空白页', async () => {
     vi.spyOn(opcuaApi, 'getInstance').mockRejectedValue(new Error('boom'))
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
@@ -271,7 +287,6 @@ describe('取实例失败', () => {
     const wrapper = mount(DetailPage, {
       global: {
         stubs: {
-          // 保留 href：分区页签是不是真链接，就靠它验
           RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         },
       },

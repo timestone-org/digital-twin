@@ -1,9 +1,4 @@
-"""S3 实现的错误收敛、翻页与直传条件。用假 boto 客户端，不碰网络。
-
-⚠ 这里守的是三件「不报错但错」的事：缺失被当成通用故障（调用方于是把
-「没上传成功」当成「存储挂了」）、列前缀不翻页（超过一页的前缀被静默半删）、
-大小闸没签进 policy（绕过页面就能传任意大的文件）。
-"""
+"""验证 S3 对象存储实现的错误收敛、分页遍历、客户端隔离与直传条件契约。"""
 
 from io import BytesIO
 from pathlib import Path
@@ -33,19 +28,19 @@ from lib.objectstore.base import (
 from lib.objectstore.s3 import S3ObjectStore, create_object_store
 from lib.objectstore.settings import ObjectStoreSettings
 
-BUCKET = "probe-bucket"
-LIMITS = UploadLimits(min_bytes=1, max_bytes=1024)
+BUCKET = "probe-bucket"  # 测试用对象桶名称
+LIMITS = UploadLimits(min_bytes=1, max_bytes=1024)  # 测试用上传大小限制
 
 
 def missing_error() -> ClientError:
-    """存储回的「键不存在」。"""
+    """构造表示对象不存在的上游错误。"""
     return ClientError(
         {"Error": {"Code": "NoSuchKey"}, "ResponseMetadata": {}}, "GetObject"
     )
 
 
 def denied_error() -> ClientError:
-    """存储回的「拒绝」，不是缺失。"""
+    """构造表示访问被拒绝的上游错误。"""
     return ClientError(
         {"Error": {"Code": "AccessDenied"}, "ResponseMetadata": {}},
         "GetObject",
@@ -53,9 +48,10 @@ def denied_error() -> ClientError:
 
 
 class FakeClient:
-    """记账用的假 boto 客户端；每个方法的行为由测试逐个设定。"""
+    """记录调用参数并按需注入故障或响应的测试客户端替身。"""
 
     def __init__(self) -> None:
+        """初始化调用记录与默认响应状态。"""
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.pages: list[dict[str, Any]] = []
         self.raises: Exception | None = None
@@ -63,15 +59,18 @@ class FakeClient:
         self.body: Any = _Body(b"bytes")
 
     def _record(self, name: str, kwargs: dict[str, Any]) -> None:
+        """记录操作调用并在配置异常时抛出。Args: name, kwargs。"""
         self.calls.append((name, kwargs))
         if self.raises is not None:
             raise self.raises
 
     def get_object(self, **kwargs: Any) -> dict[str, Any]:
+        """模拟读取对象内容。Args: kwargs。"""
         self._record("get_object", kwargs)
         return {"Body": self.body}
 
     def head_object(self, **kwargs: Any) -> dict[str, Any]:
+        """模拟获取对象元信息。Args: kwargs。"""
         self._record("head_object", kwargs)
         return {
             "ContentLength": 5,
@@ -80,51 +79,65 @@ class FakeClient:
         }
 
     def put_object(self, **kwargs: Any) -> dict[str, Any]:
+        """模拟写入对象。Args: kwargs。"""
         self._record("put_object", kwargs)
         return {}
 
     def copy_object(self, **kwargs: Any) -> dict[str, Any]:
+        """模拟拷贝对象。Args: kwargs。"""
         self._record("copy_object", kwargs)
         return {}
 
     def delete_object(self, **kwargs: Any) -> dict[str, Any]:
+        """模拟删除对象并记录被删键名。Args: kwargs。"""
         self._record("delete_object", kwargs)
         self.deleted.append(str(kwargs["Key"]))
         return {}
 
     def list_objects_v2(self, **kwargs: Any) -> dict[str, Any]:
+        """模拟分页列举对象。Args: kwargs。"""
         self._record("list_objects_v2", kwargs)
         return self.pages.pop(0)
 
     def download_file(self, **kwargs: Any) -> None:
+        """模拟流式下载对象到目标文件。Args: kwargs。"""
         self._record("download_file", kwargs)
         Path(str(kwargs["Filename"])).write_bytes(b"streamed")
 
     def upload_file(self, **kwargs: Any) -> None:
+        """模拟从本地文件流式上传对象。Args: kwargs。"""
         self._record("upload_file", kwargs)
 
     def generate_presigned_post(self, **kwargs: Any) -> dict[str, Any]:
+        """模拟生成预签名表单上传凭证。Args: kwargs。"""
         self._record("generate_presigned_post", kwargs)
         return {"url": "http://store/probe-bucket", "fields": {"key": "k"}}
 
 
 class _Body:
+    """可记录关闭状态的字节流替身。"""
+
     def __init__(self, data: bytes) -> None:
+        """保存响应字节数据并初始化关闭标记。Args: data。"""
         self._data = data
         self.closed = False
 
     def read(self) -> bytes:
+        """返回预设字节内容。"""
         return self._data
 
     def close(self) -> None:
+        """将流标记为已关闭。"""
         self.closed = True
 
 
 def store(client: FakeClient) -> S3ObjectStore:
+    """构造绑定测试客户端与测试桶的对象存储实例。Args: client。"""
     return S3ObjectStore(client, BUCKET)
 
 
 async def test_a_missing_key_is_its_own_error() -> None:
+    """验证缺失对象会映射为 ObjectNotFound 异常。"""
     client = FakeClient()
     client.raises = missing_error()
     with pytest.raises(ObjectNotFound):
@@ -132,6 +145,7 @@ async def test_a_missing_key_is_its_own_error() -> None:
 
 
 async def test_a_refusal_is_not_reported_as_missing() -> None:
+    """验证拒绝访问错误不会被误报为对象不存在。"""
     client = FakeClient()
     client.raises = denied_error()
     with pytest.raises(ObjectStoreError) as caught:
@@ -140,6 +154,7 @@ async def test_a_refusal_is_not_reported_as_missing() -> None:
 
 
 async def test_an_unreachable_store_is_its_own_error() -> None:
+    """验证存储连接失败会收敛为 ObjectStoreError 异常。"""
     client = FakeClient()
     client.raises = EndpointConnectionError(endpoint_url="http://store")
     with pytest.raises(ObjectStoreError):
@@ -147,18 +162,21 @@ async def test_an_unreachable_store_is_its_own_error() -> None:
 
 
 async def test_stat_gives_none_for_a_missing_key() -> None:
+    """验证查询不存在对象的元信息时返回 None。"""
     client = FakeClient()
     client.raises = missing_error()
     assert await store(client).stat("k") is None
 
 
 async def test_stat_strips_the_quotes_around_the_etag() -> None:
+    """验证对象元信息会去除 ETag 外层引号。"""
     stat = await store(FakeClient()).stat("k")
     assert stat is not None
     assert stat.etag == "abc"
 
 
 async def test_prefix_read_limits_and_closes_the_body() -> None:
+    """验证前缀读取会传递字节范围与版本条件并关闭响应流。"""
     client = FakeClient()
     body = BytesIO(b"longer document")
     client.body = body
@@ -182,6 +200,7 @@ async def test_prefix_read_limits_and_closes_the_body() -> None:
 
 
 async def test_copy_guards_the_version_of_its_source() -> None:
+    """验证拷贝对象时会校验源对象版本。"""
     client = FakeClient()
     await store(client).copy("source", "target", expected_etag="abc")
     assert client.calls == [
@@ -198,6 +217,7 @@ async def test_copy_guards_the_version_of_its_source() -> None:
 
 
 async def test_put_if_absent_uses_a_create_only_condition() -> None:
+    """验证仅不存在时写入操作会携带防覆盖条件并返回写入结果。"""
     client = FakeClient()
     service = store(client)
     assert await service.put_if_absent(
@@ -220,6 +240,7 @@ async def test_put_if_absent_uses_a_create_only_condition() -> None:
 
 
 async def test_prefix_requires_a_positive_limit() -> None:
+    """验证前缀读取要求最大字节数为正整数。"""
     client = FakeClient()
     with pytest.raises(ValueError, match="长度"):
         await store(client).read_prefix("k", max_bytes=0, expected_etag="abc")
@@ -227,6 +248,7 @@ async def test_prefix_requires_a_positive_limit() -> None:
 
 
 async def test_a_version_mismatch_is_not_retryable() -> None:
+    """验证版本冲突异常标记为不可重试。"""
     client = FakeClient()
     client.raises = _upstream_error("PreconditionFailed", 412)
     with pytest.raises(ObjectChanged) as caught:
@@ -235,14 +257,15 @@ async def test_a_version_mismatch_is_not_retryable() -> None:
 
 
 async def test_delete_on_a_missing_key_is_not_an_error() -> None:
+    """验证删除接口遇到不存在错误码时映射为通用存储错误。"""
     client = FakeClient()
     client.raises = missing_error()
     with pytest.raises(ObjectStoreError):
-        # delete 不传 key，故缺失也走通用分支——语义是「删不存在的键不报缺失」
         await store(client).delete("k")
 
 
 async def test_listing_a_prefix_walks_every_page() -> None:
+    """验证按前缀列举对象时会遍历所有分页并排序返回。"""
     client = FakeClient()
     client.pages = [
         {"Contents": [{"Key": "p/b"}], "NextContinuationToken": "t1"},
@@ -252,6 +275,7 @@ async def test_listing_a_prefix_walks_every_page() -> None:
 
 
 async def test_deleting_a_prefix_removes_every_page_of_it() -> None:
+    """验证按前缀删除对象时会清除所有分页中的对象。"""
     client = FakeClient()
     client.pages = [
         {"Contents": [{"Key": "p/a"}], "NextContinuationToken": "t1"},
@@ -262,6 +286,7 @@ async def test_deleting_a_prefix_removes_every_page_of_it() -> None:
 
 
 async def test_the_upload_ticket_signs_the_size_range_into_the_policy() -> None:
+    """验证预签名上传凭证会将文件大小范围与类型写入策略条件。"""
     client = FakeClient()
     await store(client).presign_post(
         "staging/model/1",
@@ -276,6 +301,7 @@ async def test_the_upload_ticket_signs_the_size_range_into_the_policy() -> None:
 
 
 async def test_the_upload_ticket_carries_the_key_back() -> None:
+    """验证预签名上传凭证原样返回目标键名与有效期。"""
     ticket = await store(FakeClient()).presign_post(
         "staging/model/1",
         content_type="model/gltf-binary",
@@ -287,6 +313,7 @@ async def test_the_upload_ticket_carries_the_key_back() -> None:
 
 
 def settings() -> ObjectStoreSettings:
+    """构造测试用对象存储配置。"""
     return ObjectStoreSettings(
         objectstore_endpoint="http://minio:9000",
         objectstore_bucket=BUCKET,
@@ -296,19 +323,19 @@ def settings() -> ObjectStoreSettings:
 
 
 def test_the_client_is_built_for_path_style_addressing() -> None:
-    # ⚠ 自建实现只支持 path-style：默认的 virtual-host 风格会把桶名拼成子域名，
-    # 容器里解析不到，而报出来的是连接超时
+    """验证客户端默认配置为路径风格寻址。"""
     built = create_object_store(settings())
     assert built._client.meta.config.s3["addressing_style"] == "path"
 
 
 def test_the_client_signs_with_v4() -> None:
+    """验证客户端使用 S3 v4 签名版本。"""
     built = create_object_store(settings())
     assert built._client.meta.config.signature_version == "s3v4"
 
 
 def test_read_write_copy_clients_enforce_retry_and_timeout_budgets() -> None:
-    """BUG-018: 读客户端精确重试，写/拷贝禁重试且拷贝超时不低于 60s。"""
+    """验证读、写、拷贝客户端各自满足重试次数与超时预算。"""
     built = create_object_store(settings())
     read_cfg = built._client.meta.config
     write_cfg = built._write_client.meta.config
@@ -324,7 +351,7 @@ def test_read_write_copy_clients_enforce_retry_and_timeout_budgets() -> None:
 async def test_operations_route_to_dedicated_read_write_and_copy_clients(
     tmp_path: Path,
 ) -> None:
-    """读、写、拷贝分别走各自隔离的客户端实例。"""
+    """验证读、写、拷贝操作分别路由到专用客户端。Args: tmp_path。"""
     read_client, write_client, copy_client = (
         FakeClient(),
         FakeClient(),
@@ -358,6 +385,7 @@ async def test_operations_route_to_dedicated_read_write_and_copy_clients(
 
 
 def _upstream_error(code: str, status: int | None = None) -> ClientError:
+    """按错误码和可选状态码构造上游客户端异常。Args: code, status。"""
     metadata = {} if status is None else {"HTTPStatusCode": status}
     return ClientError(
         {"Error": {"Code": code}, "ResponseMetadata": metadata}, "GetObject"
@@ -380,6 +408,7 @@ def _upstream_error(code: str, status: int | None = None) -> ClientError:
 async def test_permanent_or_unknown_read_errors_are_not_retryable(
     code: str, status: int | None
 ) -> None:
+    """验证永久性或未知读取错误不可重试且不泄露键名。Args: code, status。"""
     client = FakeClient()
     client.raises = _upstream_error(code, status)
     with pytest.raises(ObjectStoreError) as caught:
@@ -396,6 +425,7 @@ async def test_permanent_or_unknown_read_errors_are_not_retryable(
 async def test_known_temporary_read_failures_are_retryable(
     operation: str, code: str, status: int | None
 ) -> None:
+    """验证已知临时读取错误标记为可重试。Args: operation, code, status。"""
     client = FakeClient()
     client.raises = _upstream_error(code, status)
     with pytest.raises(ObjectStoreError) as caught:
@@ -408,6 +438,7 @@ async def test_known_temporary_read_failures_are_retryable(
 async def test_write_failures_are_never_marked_retryable(
     operation: str, fault: str
 ) -> None:
+    """验证写类操作故障始终标记为不可重试。Args: operation, fault。"""
     client = FakeClient()
     client.raises = _fault(fault)
     with pytest.raises(ObjectStoreError) as caught:
@@ -421,6 +452,7 @@ async def test_write_failures_are_never_marked_retryable(
 async def test_sdk_read_failures_carry_explicit_retryability(
     fault: str,
 ) -> None:
+    """验证 SDK 层读取异常携带明确的重试标识且脱敏键名。Args: fault。"""
     client = FakeClient()
     client.raises = _fault(fault)
     with pytest.raises(ObjectStoreError) as caught:
@@ -432,6 +464,7 @@ async def test_sdk_read_failures_carry_explicit_retryability(
 
 
 def _fault(fault: str) -> Exception:
+    """按故障类型构造对应客户端异常。Args: fault。"""
     if fault == "timeout":
         return ReadTimeoutError(endpoint_url="private-endpoint")
     if fault == "unavailable":
@@ -448,6 +481,7 @@ def _fault(fault: str) -> Exception:
 
 
 async def _operation(storage: S3ObjectStore, operation: str) -> None:
+    """执行指定名称的对象存储操作。Args: storage, operation。"""
     if operation == "get":
         await storage.get_bytes("k")
         return
@@ -472,9 +506,10 @@ async def _operation(storage: S3ObjectStore, operation: str) -> None:
 
 
 class _TimeoutStream(BytesIO):
-    """真实 StreamingBody 下方产生读取超时的流替身。"""
+    """模拟读取超时的底层流替身。"""
 
     def read(self, size: int | None = -1) -> bytes:
+        """抛出流读取超时异常。Args: size。"""
         del size
         raise StreamReadTimeout(
             HTTPConnectionPool("test-pool"),
@@ -484,6 +519,7 @@ class _TimeoutStream(BytesIO):
 
 
 async def test_streaming_body_timeout_is_wrapped_as_retryable() -> None:
+    """验证响应体流读取超时会包装为可重试且脱敏的存储异常。"""
     client = FakeClient()
     client.body = StreamingBody(_TimeoutStream(), 5)
     with pytest.raises(ObjectStoreError) as caught:
@@ -493,9 +529,10 @@ async def test_streaming_body_timeout_is_wrapped_as_retryable() -> None:
 
 
 class _ResetStream(BytesIO):
-    """真实 StreamingBody 下方发生连接重置的流替身。"""
+    """模拟连接重置的底层流替身。"""
 
     def read(self, size: int | None = -1) -> bytes:
+        """抛出连接重置异常。Args: size。"""
         del size
         raise StreamProtocolError(
             "private-reset", ConnectionResetError("private-reset")
@@ -503,6 +540,7 @@ class _ResetStream(BytesIO):
 
 
 async def test_streaming_body_reset_is_wrapped_as_retryable() -> None:
+    """验证响应体流连接重置会包装为可重试且脱敏的存储异常。"""
     client = FakeClient()
     client.body = StreamingBody(_ResetStream(), 5)
     with pytest.raises(ObjectStoreError) as caught:
@@ -512,20 +550,28 @@ async def test_streaming_body_reset_is_wrapped_as_retryable() -> None:
 
 
 async def test_get_bytes_preserves_the_body_bytes() -> None:
+    """验证读取字节内容后会完整返回数据并关闭响应流。"""
     client = FakeClient()
     assert await store(client).get_bytes("k") == b"bytes"
     assert client.body.closed is True
 
 
 async def test_get_bytes_closes_body_when_stream_read_fails() -> None:
+    """验证流读取失败时仍会关闭响应流并包装为可重试异常。"""
+
     class _FailingBody:
+        """模拟读取失败并记录关闭状态的响应流替身。"""
+
         def __init__(self) -> None:
+            """初始化未关闭状态。"""
             self.closed = False
 
         def read(self) -> bytes:
+            """抛出读取超时异常。"""
             raise ReadTimeoutError(endpoint_url="private-endpoint")
 
         def close(self) -> None:
+            """将流标记为已关闭。"""
             self.closed = True
 
     client = FakeClient()
@@ -538,6 +584,7 @@ async def test_get_bytes_closes_body_when_stream_read_fails() -> None:
 
 
 async def test_prefix_read_returns_empty_bytes_on_invalid_range_416() -> None:
+    """验证前缀读取遇到 416 范围无效时返回空字节串。"""
     client = FakeClient()
     client.raises = _upstream_error("InvalidRange", 416)
     assert (
@@ -549,6 +596,7 @@ async def test_prefix_read_returns_empty_bytes_on_invalid_range_416() -> None:
 
 
 async def test_prefix_read_propagates_non_416_client_errors() -> None:
+    """验证前缀读取会传播非 416 客户端错误。"""
     client = FakeClient()
     client.raises = _upstream_error("PreconditionFailed", 412)
     with pytest.raises(ObjectChanged):
@@ -556,11 +604,13 @@ async def test_prefix_read_propagates_non_416_client_errors() -> None:
 
 
 def test_unknown_objectstore_errors_default_to_not_retryable() -> None:
+    """验证未显式指定重试标识的存储异常默认不可重试。"""
     assert getattr(ObjectStoreError("unknown"), "is_retryable", None) is False
     assert getattr(ObjectNotFound("missing"), "is_retryable", None) is False
 
 
 async def test_download_streams_straight_into_the_file(tmp_path: Path) -> None:
+    """验证下载操作将对象流式写入目标文件。Args: tmp_path。"""
     client = FakeClient()
     target = tmp_path / "original.glb"
     await store(client).download_to("models/x/original", target)
@@ -577,7 +627,7 @@ async def test_download_streams_straight_into_the_file(tmp_path: Path) -> None:
 async def test_the_managed_download_adds_no_retries_of_its_own(
     tmp_path: Path,
 ) -> None:
-    # 托管传输默认把每次 get_object 再包 5 次重试，与客户端自己的重试相乘
+    """验证托管下载不会叠加额外重试次数。Args: tmp_path。"""
     client = FakeClient()
     await store(client).download_to("k", tmp_path / "out")
     ((_, kwargs),) = client.calls
@@ -587,8 +637,8 @@ async def test_the_managed_download_adds_no_retries_of_its_own(
 async def test_a_download_of_a_missing_key_is_its_own_error(
     tmp_path: Path,
 ) -> None:
+    """验证下载不存在对象时映射为 ObjectNotFound 异常。Args: tmp_path。"""
     client = FakeClient()
-    # 托管传输先 HEAD 一次，缺失回的是 404 而不是 NoSuchKey
     client.raises = _upstream_error("404", 404)
     with pytest.raises(ObjectNotFound):
         await store(client).download_to("k", tmp_path / "out")
@@ -597,6 +647,7 @@ async def test_a_download_of_a_missing_key_is_its_own_error(
 async def test_a_download_that_ran_out_of_retries_is_retryable(
     tmp_path: Path,
 ) -> None:
+    """验证下载耗尽重试后抛出可重试的存储异常。Args: tmp_path。"""
     client = FakeClient()
     client.raises = RetriesExceededError(ReadTimeoutError(endpoint_url="e"))
     with pytest.raises(ObjectStoreError) as caught:
@@ -607,6 +658,7 @@ async def test_a_download_that_ran_out_of_retries_is_retryable(
 async def test_upload_streams_from_the_file_with_its_type(
     tmp_path: Path,
 ) -> None:
+    """验证上传操作从本地文件流式上传并透传内容类型。Args: tmp_path。"""
     client = FakeClient()
     source = tmp_path / "low.glb"
     source.write_bytes(b"x")
@@ -627,6 +679,7 @@ async def test_upload_streams_from_the_file_with_its_type(
 
 
 async def test_a_failed_upload_is_never_retryable(tmp_path: Path) -> None:
+    """验证上传失败始终标记为不可重试且脱敏错误信息。Args: tmp_path。"""
     client = FakeClient()
     client.raises = S3UploadFailedError("private-reason")
     source = tmp_path / "low.glb"

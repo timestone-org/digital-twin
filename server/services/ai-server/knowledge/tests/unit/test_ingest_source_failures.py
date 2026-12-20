@@ -1,4 +1,4 @@
-"""来源失败经过真实摄取管线后，永久失败确认、临时失败留待认领。"""
+"""验证来源与存储故障经摄取管线后的终态分类与消息确认契约。"""
 
 import uuid
 from collections.abc import AsyncGenerator, Callable, Mapping
@@ -56,28 +56,42 @@ from lib.stream import StreamEntry, StreamGroup, StreamLike
 if TYPE_CHECKING:
     from mypy_boto3_s3.client import S3Client
 
+# 测试消费组
 TARGET = StreamGroup(stream="test-ingest", group="test", consumer="one")
 
 
 class _Result:
-    """数据库边界返回的单行及受影响行数。"""
+    """模拟数据库查询单行结果的替身。"""
 
     rowcount = 1
 
     def __init__(self, row: KnowledgeDocument | SourceRow | None) -> None:
+        """初始化返回行。
+
+        Args: row。
+        """
         self.row = row
 
     def scalar_one_or_none(self) -> KnowledgeDocument | SourceRow | None:
+        """返回存储的单行结果或空值。"""
         return self.row
 
 
 class _Session:
-    """仅模拟取来源、认领与写失败三个数据库操作。"""
+    """模拟来源查询与文档状态更新的数据库会话替身。"""
 
     def __init__(self, database: "_Database") -> None:
+        """绑定所属测试数据库。
+
+        Args: database。
+        """
         self.database = database
 
     async def execute(self, statement: Executable) -> _Result:
+        """按语句类型更新文档状态或返回来源行。
+
+        Args: statement。
+        """
         if isinstance(statement, Update):
             values = statement.compile().params
             self.database.document.status = str(values["status"])
@@ -89,9 +103,13 @@ class _Session:
 
 
 class _Database:
-    """记录真实 CRUD 发出的终态，连接边界由内存行替代。"""
+    """维护测试来源与文档终态的数据库替身。"""
 
     def __init__(self, kind: str = "fixture") -> None:
+        """初始化测试来源与待处理文档。
+
+        Args: kind。
+        """
         self.source = SourceRow(
             id=uuid.uuid4(), kind=kind, config_json={}, name="来源"
         )
@@ -107,51 +125,76 @@ class _Database:
 
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[AsyncSession]:
-        # 只替代数据库连接面，CRUD 与摄取控制流使用真实实现。
+        """提供绑定内存数据库的会话上下文。"""
         yield cast("AsyncSession", _Session(self))
 
 
 @dataclass(frozen=True)
 class _Source:
-    """来源端口透传适配器实际产生的异常。"""
+    """按配置抛出指定应用异常的来源替身。"""
 
     error: AppError
     kind: str = "fixture"
 
     def config_schema(self) -> Mapping[str, Any]:
+        """返回空配置结构。"""
         return {}
 
     async def discover(
         self, config: Mapping[str, Any], cursor: str | None
     ) -> DiscoveredPage:
+        """模拟发现阶段抛出预设异常。
+
+        Args: config, cursor。
+        """
         del config, cursor
         raise self.error
 
     async def fetch(self, config: Mapping[str, Any], ref: str) -> RawItem:
+        """模拟拉取阶段抛出预设异常。
+
+        Args: config, ref。
+        """
         del config, ref
         raise self.error
 
 
 class _Stream:
-    """只记录已确认的消息，所有权始终归当前消费者。"""
+    """记录已确认消息并支持单条停止的消息流替身。"""
 
     def __init__(self, entry: StreamEntry) -> None:
+        """初始化待投递消息条目。
+
+        Args: entry。
+        """
         self.acked: list[str] = []
         self.entry = entry
         self.stop: Callable[[], None] | None = None
 
     async def ensure_group(self, target: StreamGroup) -> None:
+        """占位初始化消费组。
+
+        Args: target。
+        """
         del target
 
     async def claim_stale(
         self, target: StreamGroup, *, min_idle_ms: int, count: int
     ) -> list[StreamEntry]:
+        """占位认领过期消息。
+
+        Args: target, min_idle_ms, count。
+        """
         del target, min_idle_ms, count
         return []
 
     async def read_group(
         self, target: StreamGroup, *, count: int, block_ms: int
     ) -> list[StreamEntry]:
+        """返回测试消息并触发停止信号。
+
+        Args: target, count, block_ms。
+        """
         del target, count, block_ms
         if self.stop is None:
             raise AssertionError("用例必须在运行前接好停止信号")
@@ -159,25 +202,46 @@ class _Stream:
         return [self.entry]
 
     async def touch(self, target: StreamGroup, entry_id: str) -> bool:
+        """占位续期消息租约。
+
+        Args: target, entry_id。
+        """
         del target, entry_id
         return True
 
     async def ack_if_owned(self, target: StreamGroup, entry_id: str) -> bool:
+        """记录已确认的消息标识。
+
+        Args: target, entry_id。
+        """
         del target
         self.acked.append(entry_id)
         return True
 
 
 class _Store:
-    """取对象时发生临时存储错误的外部替身。"""
+    """在读取元信息时模拟临时不可用的对象存储替身。"""
 
     async def stat(self, key: str) -> ObjectStat | None:
+        """模拟对象元信息查询临时失败。
+
+        Args: key。
+        """
         del key
         raise ObjectStoreUnavailable("private-store-details")
 
 
 async def _error(mode: str) -> AppError:
+    """触发指定失败模式并返回来源产生的异常。
+
+    Args: mode。
+    """
+
     def handler(request: httpx.Request) -> httpx.Response:
+        """按故障模式构造响应或抛出超时异常。
+
+        Args: request。
+        """
         if mode == "timeout":
             raise httpx.ReadTimeout("private-timeout-details", request=request)
         return httpx.Response(int(mode), text="private-upstream-body")
@@ -194,6 +258,10 @@ async def _error(mode: str) -> AppError:
 
 
 async def _read_failing_source(source: PlatformSource, mode: str) -> None:
+    """按指定模式调用来源读取接口。
+
+    Args: source, mode。
+    """
     if mode == "configuration":
         await source.discover({"path": "private-invalid-path"}, None)
         return
@@ -201,7 +269,6 @@ async def _read_failing_source(source: PlatformSource, mode: str) -> None:
         await source.fetch({}, "private-item-ref")
         return
     if mode == "store":
-        # 替身仅实现这条失败路径会用到的对象存储边界。
         await UploadSource(store=cast("ObjectStore", _Store())).fetch(
             {}, "private-object-key"
         )
@@ -223,6 +290,10 @@ async def test_a_permanent_source_failure_keeps_its_reason_and_is_acked(
     mode: str,
     reason: str,
 ) -> None:
+    """验证永久来源失败记录脱敏原因并确认消息。
+
+    Args: mode, reason。
+    """
     database, stream = await _run(mode)
     assert database.document.status == "failed"
     assert database.document.failure_reason == reason
@@ -232,26 +303,36 @@ async def test_a_permanent_source_failure_keeps_its_reason_and_is_acked(
 
 @pytest.mark.parametrize("mode", ["timeout", "503", "store"])
 async def test_a_temporary_source_failure_is_left_unacked(mode: str) -> None:
+    """验证临时来源失败回退待处理且不确认消息。
+
+    Args: mode。
+    """
     database, stream = await _run(mode)
-    # ⚠ 退回 pending 并写明在等什么：停在 parsing 的话「重新解析」一直被拒
     assert database.document.status == "pending"
     assert database.document.failure_reason == DEFERRED_REASON
     assert stream.acked == []
 
 
 async def _run(mode: str) -> tuple[_Database, _Stream]:
+    """按故障模式执行一次来源摄取流程。
+
+    Args: mode。
+    """
     return await _run_source(_Source(error=await _error(mode)), "fixture")
 
 
 async def _run_source(
     source: KnowledgeSource, kind: str
 ) -> tuple[_Database, _Stream]:
+    """使用指定来源与类型执行一次摄取消费。
+
+    Args: source, kind。
+    """
     database = _Database(kind)
     message = ingest_queue.new_message(database.document.id, uuid.uuid4(), None)
     stream = _Stream(StreamEntry(entry_id="1-0", fields=message.to_fields()))
     with ThreadPoolExecutor(max_workers=1) as pool:
         consumer = IngestConsumer(
-            # 只替代数据库与队列的进程外边界。
             database=cast("Database", database),
             stream=cast("StreamLike", stream),
             deps=IngestDeps(
@@ -270,9 +351,13 @@ async def _run_source(
 
 
 class _TimeoutStream(BytesIO):
-    """真实 SDK 流读取超时的底层替身。"""
+    """模拟读取超时的响应流替身。"""
 
     def read(self, size: int | None = -1) -> bytes:
+        """抛出读取超时异常。
+
+        Args: size。
+        """
         del size
         raise StreamReadTimeout(
             HTTPConnectionPool("test-pool"),
@@ -282,18 +367,30 @@ class _TimeoutStream(BytesIO):
 
 
 class _StorageClient:
-    """只替代 SDK 客户端；异常仍经过真实适配器与来源端口。"""
+    """模拟各类对象存储故障的客户端替身。"""
 
     def __init__(self, fault: str) -> None:
+        """记录要模拟的故障类型。
+
+        Args: fault。
+        """
         self.fault = fault
 
     def head_object(self, **kwargs: Any) -> dict[str, object]:
+        """返回对象元信息或抛出预设故障。
+
+        Args: kwargs。
+        """
         del kwargs
         if self.fault in ("denied", "503", "unknown", "missing"):
             raise _storage_error(self.fault)
         return {"ContentLength": 5, "ContentType": "text/markdown"}
 
     def get_object(self, **kwargs: Any) -> dict[str, object]:
+        """返回故障响应流或抛出预设故障。
+
+        Args: kwargs。
+        """
         del kwargs
         if self.fault not in ("stream-timeout", "stream-reset"):
             raise _storage_error(self.fault)
@@ -304,9 +401,13 @@ class _StorageClient:
 
 
 class _ResetStream(BytesIO):
-    """真实 SDK 流读取被连接重置打断的底层替身。"""
+    """模拟连接重置的响应流替身。"""
 
     def read(self, size: int | None = -1) -> bytes:
+        """抛出连接重置异常。
+
+        Args: size。
+        """
         del size
         raise StreamProtocolError(
             "private-reset", ConnectionResetError("private-reset")
@@ -314,6 +415,10 @@ class _ResetStream(BytesIO):
 
 
 def _storage_error(fault: str) -> Exception:
+    """构造与故障类型对应的存储异常。
+
+    Args: fault。
+    """
     if fault == "read-timeout":
         return ReadTimeoutError(endpoint_url="private-endpoint")
     if fault == "unknown":
@@ -354,7 +459,10 @@ def _storage_error(fault: str) -> Exception:
 async def test_storage_faults_cross_the_real_adapter_source_pipeline_and_worker(
     kind: str, fault: str
 ) -> None:
-    # SDK 客户端是进程外边界，存储适配器、来源与消费循环均为真实实现。
+    """验证对象存储故障经真实管线后按可恢复性分类处理。
+
+    Args: kind, fault。
+    """
     storage = S3ObjectStore(
         cast("S3Client", _StorageClient(fault)), "test-bucket"
     )

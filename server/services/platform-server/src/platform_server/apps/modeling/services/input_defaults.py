@@ -1,4 +1,4 @@
-"""从推理链头部的冻结填充值推导入口缺省规则。"""
+"""从推理链头部冻结的填充步骤推导模型入口缺省规则。"""
 
 import math
 from collections.abc import Iterator, Mapping, Sequence
@@ -16,7 +16,7 @@ from platform_server.apps.modeling.services.jsonshape import as_dict, as_text
 
 @dataclass(frozen=True)
 class FrozenInputDefault:
-    """入口实际采用的缺省值及可核实的填充方式。"""
+    """入口列实际采用的缺省值及其填充策略。"""
 
     value: float
     strategy: FillStrategy | None
@@ -25,7 +25,7 @@ class FrozenInputDefault:
 def leading_input_defaults(
     steps: Sequence[Mapping[str, object]],
 ) -> dict[str, float]:
-    """只取首次非填充步骤之前的有效拟合值；Args: steps。"""
+    """提取推理链头部连续填充步骤的有效缺省值映射。Args: steps。"""
     defaults: dict[str, float] = {}
     for key, value, _ in _leading_defaults(steps):
         defaults.setdefault(key, value)
@@ -35,7 +35,7 @@ def leading_input_defaults(
 def leading_frozen_defaults(
     steps: Sequence[Mapping[str, object]],
 ) -> dict[str, FrozenInputDefault]:
-    """保留首个有效缺省值及其冻结配置；Args: steps。"""
+    """提取推理链头部连续填充步骤的缺省值与策略映射。Args: steps。"""
     defaults: dict[str, FrozenInputDefault] = {}
     for key, value, step in _leading_defaults(steps):
         if key not in defaults:
@@ -46,7 +46,7 @@ def leading_frozen_defaults(
 def _leading_defaults(
     steps: Sequence[Mapping[str, object]],
 ) -> Iterator[tuple[str, float, Mapping[str, object]]]:
-    """按推理顺序产出有效的入口填充值；Args: steps。"""
+    """按顺序产出推理链头部有效的填充缺省项。Args: steps。"""
     for step in steps:
         if not registry.get(as_text(step.get("operator"))).FILLS_MISSING:
             break
@@ -62,7 +62,7 @@ def _leading_defaults(
 def _strategy_of(
     step: Mapping[str, object], value: float
 ) -> FillStrategy | None:
-    """用冻结的参数确认填充方式；Args: step, value。"""
+    """校验并返回填充步骤对应的策略类型。Args: step, value。"""
     config = step.get("config")
     if step.get("operator") != FillMissing.CODE or not isinstance(config, dict):
         return None

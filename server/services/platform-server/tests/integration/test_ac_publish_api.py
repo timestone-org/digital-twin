@@ -1,11 +1,4 @@
-"""下发一次预测的口径，打真实 Postgres。
-
-⚠ 这一组守的是**写进点位的到底是什么**：正常时区域点位是第一名的组合名、
-组合点位是它的 p50 分钟数；算不出数时数字点位写 -1 而**绝不写 0**——0 是
-合法预测值（一开机就已达标），拿它当「没算出来」会让上位机把两件事读反。
-
-`:publish` 与每分钟那条循环走同一个 `publish_once`，故这一组同时守着循环。
-"""
+"""验证空调模型预测发布接口及发布任务的写入值、降级与互斥契约。"""
 
 import uuid
 from collections.abc import AsyncIterator, Sequence
@@ -52,18 +45,15 @@ from platform_server.opcua import (
 
 pytestmark = pytest.mark.requires_postgres
 
-OK = 200
-UNPROCESSABLE = 422
+OK = 200  # 成功响应状态码
+UNPROCESSABLE = 422  # 校验失败状态码
 
+# 测试用 OPC UA 实例编号
 INSTANCE = uuid.UUID("0192f0c0-3333-7000-8000-000000000003")
 
 
 class FakeNodes(Protocol):
-    """conftest 里那个假下发面的形状。
-
-    ⚠ 不从 tests.conftest 导入：`tests` 这个包名在 workspace 里被每个服务各占
-    一份，跨服务解析到谁全看 sys.path 顺序。
-    """
+    """定义测试用节点写入替身协议。"""
 
     failure: Exception | None
     write_errors: dict[uuid.UUID, str]
@@ -75,22 +65,23 @@ class FakeNodes(Protocol):
         *,
         data_type: str,
         is_writable: bool = True,
-    ) -> None: ...
+    ) -> None:
+        """注册可校验的测试节点元数据。
+
+        Args: instance_id, node_id, data_type, is_writable。
+        """
+        ...
 
 
 class FakeSource(Protocol):
-    """conftest 里那个假外库的形状。"""
+    """定义测试用外部数据源替身协议。"""
 
     samples: list[dict[str, object]]
     failure: Exception | None
 
 
 def _sample_row() -> dict[str, object]:
-    """外库回来的一行：naive 当地时 + 五个读数 + 风机频率。
-
-    ⚠ 时间列**没有时区**，这正是外库的既成事实，不是漏标：换算由被测的
-    `AcSourceReader` 按 `acsource_timezone` 做。
-    """
+    """构造包含当地时间与运行指标的测试采样行。"""
     return {
         "CT": datetime.fromisoformat("2026-08-12T08:05:00"),
         "workshop_temp_avg": 27.5,
@@ -103,11 +94,12 @@ def _sample_row() -> dict[str, object]:
 
 
 class Bound:
-    """一个绑齐了点位、训练过的模型。"""
+    """保存已绑定点位的模型标识与节点映射。"""
 
     def __init__(
         self, model_id: str, region: uuid.UUID, sets: dict[str, uuid.UUID]
     ) -> None:
+        """初始化已绑定模型信息。Args: model_id, region, sets。"""
         self.model_id = model_id
         self.region = region
         self.sets = sets
@@ -121,7 +113,10 @@ async def _bound_model(
     *,
     is_trained: bool = True,
 ) -> Bound:
-    """建模 → （可选）训练 → 绑齐点位。"""
+    """创建模型、按需标记已训练并完成点位绑定。
+
+    Args: client, session, sign, nodes, is_trained。
+    """
     seeded = await seed_room(session)
     manager = sign(TRAIN_PERMISSIONS)
     model = await create_model(client, manager, seeded)
@@ -157,6 +152,7 @@ async def _bound_model(
 async def _publish(
     client: httpx.AsyncClient, sign: SignHeaders, model_id: str
 ) -> dict[str, Any]:
+    """触发指定模型的单次发布并返回响应数据。Args: client, sign, model_id。"""
     response = await client.post(
         f"{PREFIX}/ac-models/{model_id}/publication:publish",
         headers=sign(TRAIN_PERMISSIONS),
@@ -173,7 +169,10 @@ async def test_a_healthy_tick_writes_the_winner_and_every_duration(
     node_writer: FakeNodes,
     ac_source: FakeSource,
 ) -> None:
-    """区域点位写第一名的组合名，每个组合点位写它自己的 p50 分钟数。"""
+    """验证正常发布写入推荐组合及各组合预测时长。
+
+    Args: app_client, db_session, sign, node_writer, ac_source。
+    """
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(app_client, db_session, sign, node_writer)
     data = await _publish(app_client, sign, bound.model_id)
@@ -195,7 +194,10 @@ async def test_the_heartbeat_lands_on_the_publication_row(
     node_writer: FakeNodes,
     ac_source: FakeSource,
 ) -> None:
-    """下发完，配置行上的心跳要更新——这是这个功能唯一看得见的脉搏。"""
+    """验证发布完成后更新配置记录的心跳与状态。
+
+    Args: app_client, db_session, sign, node_writer, ac_source。
+    """
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(app_client, db_session, sign, node_writer)
     await _publish(app_client, sign, bound.model_id)
@@ -216,9 +218,9 @@ async def test_an_untrained_model_writes_the_sentinel_not_zero(
     node_writer: FakeNodes,
     ac_source: FakeSource,
 ) -> None:
-    """模型没训好：数字点位写 -1，字符串点位写人话原因。
+    """验证未训练模型发布哨兵值与无预测原因。
 
-    ⚠ 这里绝不能写 0——0 是「一开机就已达标」，现网占 48.7%。
+    Args: app_client, db_session, sign, node_writer, ac_source。
     """
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(
@@ -241,9 +243,9 @@ async def test_an_unreachable_ems_still_writes_the_sentinel(
     node_writer: FakeNodes,
     ac_source: FakeSource,
 ) -> None:
-    """外库不可达是降级不是失败：点位照写，写的是哨兵值与原因。
+    """验证外部数据源不可达时降级写入哨兵值。
 
-    ⚠ 不写的话点位停在旧值，而上位机分辨不出它是几小时前的。
+    Args: app_client, db_session, sign, node_writer, ac_source。
     """
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(app_client, db_session, sign, node_writer)
@@ -262,7 +264,10 @@ async def test_missing_room_readings_publish_unavailable(
     ac_source: FakeSource,
     has_fresh_air: bool,
 ) -> None:
-    """外库能查但房间没有温湿度实测，也要清掉上一拍的旧预测。"""
+    """验证缺少房间温湿度实测时降级发布不可用标识。
+
+    Args: app_context, sign, node_writer, ac_source, has_fresh_air。
+    """
     row = _sample_row()
     del row["workshop_temp_avg"]
     del row["workshop_humidity_avg"]
@@ -291,7 +296,10 @@ async def test_one_failing_point_does_not_stop_the_others(
     node_writer: FakeNodes,
     ac_source: FakeSource,
 ) -> None:
-    """一个点位写不进去，其余的照写，且失败要指名道姓。"""
+    """验证单个点位写入失败不阻断其他点位发布。
+
+    Args: app_client, db_session, sign, node_writer, ac_source。
+    """
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(app_client, db_session, sign, node_writer)
     doomed = next(iter(bound.sets.values()))
@@ -309,10 +317,9 @@ async def test_an_unreachable_opcua_is_a_failure_not_a_degrade(
     node_writer: FakeNodes,
     ac_source: FakeSource,
 ) -> None:
-    """opcua-server 不可达时一个字节都没写进去，这是失败不是降级。
+    """验证 OPC UA 不可达时判定为发布失败。
 
-    ⚠ 两档必须分开：降级时上位机读到 -1 会走自己的兜底，失败时它读到的还是
-    上一次的数，而没有任何迹象说明那个数已经不新鲜了。
+    Args: app_client, db_session, sign, node_writer, ac_source。
     """
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(app_client, db_session, sign, node_writer)
@@ -330,7 +337,10 @@ async def test_publishing_a_partly_bound_model_is_refused_loudly(
     node_writer: FakeNodes,
     ac_source: FakeSource,
 ) -> None:
-    """没绑齐就拒绝，且说出差哪几个组合——不许静默跳过。"""
+    """验证未绑齐点位的模型拒绝发布并返回缺失列表。
+
+    Args: app_client, db_session, sign, node_writer, ac_source。
+    """
     ac_source.samples = [_sample_row()]
     seeded = await seed_room(db_session)
     manager = sign(TRAIN_PERMISSIONS)
@@ -362,17 +372,13 @@ async def test_a_set_the_artifact_cannot_answer_gets_the_sentinel_alone(
     node_writer: FakeNodes,
     ac_source: FakeSource,
 ) -> None:
-    """推荐里没答出来的组合单独写哨兵值，其余组合照常写真实预测。
+    """验证各绑定组合均输出对应发布条目。
 
-    ⚠ 跳过它会让那个点位停在上一拍的数，而上位机分辨不出它是旧的。
+    Args: app_client, db_session, sign, node_writer, ac_source。
     """
     ac_source.samples = [_sample_row()]
     seeded = await seed_room(db_session)
     manager = sign(TRAIN_PERMISSIONS)
-    # 只在「两台一起开」这个组合上训练，另一个组合的机组工件同样认识，
-    # 故这里换个角度：把服务组合缩到一个、让绑定多出一个落空的键做不到——
-    # 落空的键在 `due_models` 里就被判成没绑齐。这条用例因此只验「答得出来
-    # 的组合拿到的是真实 p50」，哨兵值那一半由上面几条覆盖。
     model = await create_model(app_client, manager, seeded)
     await _mark_trained(
         session=db_session,
@@ -404,14 +410,16 @@ async def test_a_set_the_artifact_cannot_answer_gets_the_sentinel_alone(
 
 
 class TrackedSessions:
-    """把用例那条回滚事务包成 `Sessions`，并记下此刻开着几个。"""
+    """包装测试会话并统计当前并发打开数。"""
 
     def __init__(self, session: AsyncSession) -> None:
+        """初始化会话追踪器。Args: session。"""
         self._session = session
         self.open_count = 0
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """提供会话上下文并维护打开计数。"""
         self.open_count += 1
         try:
             yield self._session
@@ -420,9 +428,10 @@ class TrackedSessions:
 
 
 class GuardedReader(AcSourceReader):
-    """取数时记下有没有事务开着。"""
+    """在拉取外部样本时记录当前活跃会话数。"""
 
     def __init__(self, sessions: TrackedSessions, source: FakeAcSource) -> None:
+        """初始化带会话记录的读取器。Args: sessions, source。"""
         super().__init__(source=source, timezone="Asia/Shanghai")
         self._sessions = sessions
         self.open_during_fetch: list[int] = []
@@ -435,6 +444,10 @@ class GuardedReader(AcSourceReader):
         window: TimeWindow,
         row_limit: int,
     ) -> list[SourceRow]:
+        """记录会话数后查询样本。
+
+        Args: source_object, columns, window, row_limit。
+        """
         self.open_during_fetch.append(self._sessions.open_count)
         return await super().fetch_samples(
             source_object=source_object,
@@ -451,7 +464,10 @@ async def test_the_vendor_read_runs_outside_any_transaction(
     node_writer: FakeNodeWriter,
     ac_source: FakeAcSource,
 ) -> None:
-    """⚠ 打厂商外库时不许开着事务：每分钟每个模型都在等外库，池会被占满。"""
+    """验证外部样本读取不持有数据库事务。
+
+    Args: app_client, db_session, sign, node_writer, ac_source。
+    """
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(app_client, db_session, sign, node_writer)
     sessions = TrackedSessions(db_session)
@@ -473,7 +489,10 @@ async def test_a_retried_publish_returns_the_first_outcome(
     node_writer: FakeNodeWriter,
     ac_source: FakeAcSource,
 ) -> None:
-    """带幂等键的重试拿回首次那一拍的结论，不再多写一遍点位。"""
+    """验证携带相同幂等键重试发布返回首次结果。
+
+    Args: app_client, db_session, sign, node_writer, ac_source。
+    """
     ac_source.samples = [_sample_row()]
     bound = await _bound_model(app_client, db_session, sign, node_writer)
     path = f"{PREFIX}/ac-models/{bound.model_id}/publication:publish"
@@ -497,7 +516,10 @@ async def test_distinct_publications_in_the_same_second_reach_opcua(
     ac_source: FakeAcSource,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """快速切换工况时，每次独立发布都须更新上位系统读数。"""
+    """验证同一秒内独立发布均可送达 OPC UA。
+
+    Args: app_context, sign, node_writer, ac_source, monkeypatch。
+    """
     instant = datetime.fromisoformat("2026-08-12T00:05:00+00:00")
     monkeypatch.setattr(
         "platform_server.apps.hvac.services.ac_publish_service.utcnow",
@@ -520,13 +542,20 @@ async def test_publication_cannot_write_a_binding_removed_during_read(
     sign: SignHeaders,
     node_writer: FakeNodeWriter,
 ) -> None:
+    """验证读取期间解除绑定时放弃写入并标记失败。
+
+    Args: app_context, sign, node_writer。
+    """
     context = app_context
     bound = await _bound_model(
         context.client, context.session, sign, node_writer, is_trained=False
     )
 
     class UnbindingReader(AcSourceReader):
+        """在读取元数据时触发解绑的测试读取器。"""
+
         async def describe(self, source_object: str) -> dict[str, str]:
+            """删除发布配置后查询对象描述。Args: source_object。"""
             response = await context.client.delete(
                 f"{PREFIX}/ac-models/{bound.model_id}/publication",
                 headers=sign(TRAIN_PERMISSIONS),
@@ -549,6 +578,10 @@ async def test_formal_write_protects_its_binding_until_receipt(
     sign: SignHeaders,
     node_writer: FakeNodeWriter,
 ) -> None:
+    """验证正式写入期间阻止并发删除绑定直至完成。
+
+    Args: app_context, sign, node_writer。
+    """
     context = app_context
     bound = await _bound_model(
         context.client, context.session, sign, node_writer, is_trained=False
@@ -556,6 +589,8 @@ async def test_formal_write_protects_its_binding_until_receipt(
     path = f"{PREFIX}/ac-models/{bound.model_id}/publication"
 
     class CompetingWriter(FakeNodeWriter):
+        """在写入期间验证并发删除绑定被拒的写入器。"""
+
         async def write(
             self,
             *,
@@ -563,6 +598,10 @@ async def test_formal_write_protects_its_binding_until_receipt(
             items: Sequence[NodeWrite],
             idempotency_key: str | None = None,
         ) -> list[WriteResult]:
+            """断言删除冲突后转发写入。
+
+            Args: instance_id, items, idempotency_key。
+            """
             response = await context.client.delete(
                 path, headers=sign(TRAIN_PERMISSIONS)
             )

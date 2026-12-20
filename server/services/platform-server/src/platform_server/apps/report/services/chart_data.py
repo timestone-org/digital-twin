@@ -1,8 +1,4 @@
-"""图表节点折算：时间、分类与字段三种横轴共用一份类目与对齐取值。
-
-Word 原生图表、位图后备与编辑器正文都只读这份产物，横轴文字由服务端格式化，
-三处才能逐字一致，见 docs/REPORT_TEMPLATE_DESIGN.md「编辑与成品一致」。
-"""
+"""图表节点数据折算，统一时间、分类与字段三种横轴输出。"""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -31,14 +27,14 @@ from platform_server.apps.report.services.metrics import (
 from platform_server.apps.report.services.source import SourceData
 from platform_server.apps.report.services.table import bucket_start
 
-EMPTY_CATEGORY = "（空）"
-_TIME_FORMATS = {
+EMPTY_CATEGORY = "（空）"  # 空分类占位文案
+_TIME_FORMATS = {  # 指定时间格式模板
     "datetime": "%Y-%m-%d %H:%M",
     "date": "%Y-%m-%d",
     "time": "%H:%M",
     "month": "%Y-%m",
 }
-_AUTO_FORMATS = {
+_AUTO_FORMATS = {  # 按时间桶自动选择的格式模板
     "none": "%m-%d %H:%M",
     "hour": "%m-%d %H:00",
     "day": "%m-%d",
@@ -103,6 +99,7 @@ async def _load_series(
     spec: DataNodeSpec,
     item: SeriesSpec,
 ) -> LoadedSeries:
+    """读取并校验单条图表序列数据。Args: session, context, spec, item。"""
     metric = MetricDef(
         name="图表",
         table=item.table,
@@ -127,6 +124,7 @@ async def _load_series(
 def _frame(
     loaded: list[LoadedSeries], spec: DataNodeSpec, timezone: str
 ) -> ChartFrame:
+    """按横轴模式生成对齐后的图表帧。Args: loaded, spec, timezone。"""
     if spec.x_axis == "field":
         return _field_frame(loaded, spec)
     if spec.x_axis == "category":
@@ -135,6 +133,7 @@ def _frame(
 
 
 def _series_name(item: LoadedSeries) -> str:
+    """确定序列展示名称。Args: item。"""
     return item.spec.name or item.column.name or item.spec.key
 
 
@@ -220,6 +219,7 @@ def _time_frame(
 def _time_values(
     item: LoadedSeries, spec: DataNodeSpec, zone: ZoneInfo
 ) -> dict[datetime, object]:
+    """按时间桶归并单条序列的取值。Args: item, spec, zone。"""
     grouped: dict[datetime, list[object]] = {}
     for row in item.found.rows:
         stamp = (
@@ -253,6 +253,7 @@ def chart_time_label(
 
 
 def _series(name: str, values: list[object], frame: ChartFrame) -> ChartSeries:
+    """组装单条图表序列输出对象。Args: name, values, frame。"""
     numbers = [_chart_number(value) for value in values]
     return ChartSeries(
         name=name,
@@ -265,6 +266,7 @@ def _series(name: str, values: list[object], frame: ChartFrame) -> ChartSeries:
 
 
 def _chart_number(value: object) -> str | None:
+    """将数值转为图表字符串表示。Args: value。"""
     resolved = wire_value(value)
     if isinstance(resolved, bool):
         return str(int(resolved))

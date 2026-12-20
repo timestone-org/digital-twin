@@ -1,4 +1,4 @@
-/** @fileoverview 素材上传窗口的选取、预检和入队契约。 */
+/** @fileoverview 素材上传弹窗测试用例，覆盖文件选取、预检校验、依赖配对、拖放与分类切换。 */
 import { DtFilePicker, DtSegmented, useConfirm } from '@dt/ui'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it } from 'vitest'
@@ -9,6 +9,7 @@ import AssetUploadDialog from '@/pages/Assets/components/AssetUploadDialog.vue'
 
 enableAutoUnmount(afterEach)
 
+// 测试用三维模型上传规格
 const SPEC: AssetKindSpec = {
   kind: 'model',
   label: '三维模型',
@@ -20,6 +21,10 @@ const SPEC: AssetKindSpec = {
   maxBytes: 8,
 }
 
+/**
+ * 挂载素材上传弹窗组件。
+ * @param spec 素材上传规格，缺省时使用默认模型规格
+ */
 function render(spec: AssetKindSpec | null = SPEC) {
   return mount(AssetUploadDialog, {
     props: {
@@ -33,12 +38,18 @@ function render(spec: AssetKindSpec | null = SPEC) {
   })
 }
 
+/**
+ * 在已挂载弹窗中按文案查找按钮组件。
+ * @param wrapper 已挂载的组件包装器
+ * @param label 目标按钮文案
+ */
 function buttonNamed(wrapper: ReturnType<typeof render>, label: string) {
   const button = wrapper.findAll('button').find((item) => item.text() === label)
   if (button === undefined) throw new Error(`缺少按钮：${label}`)
   return button
 }
 
+/** 验证弹窗展示上传约束并仅提交通过预检的文件。 */
 it('显示服务端的类型与上限，保留每个不合格文件并只提交可上传的文件', async () => {
   const wrapper = render()
   const choice = wrapper.getComponent(DtFilePicker)
@@ -66,6 +77,7 @@ it('显示服务端的类型与上限，保留每个不合格文件并只提交�
   expect(wrapper.text()).not.toContain('模型.glb')
 })
 
+/** 验证允许扩展名的通用 MIME 补齐与不匹配类型拒绝逻辑。 */
 it('按已允许扩展名补齐通用 MIME，拒绝显式不匹配的类型', async () => {
   const wrapper = render({ ...SPEC, maxBytes: 1024 })
   const choice = wrapper.getComponent(DtFilePicker)
@@ -101,12 +113,18 @@ it('按已允许扩展名补齐通用 MIME，拒绝显式不匹配的类型', as
   expect(wrapper.text()).toContain('其他.gltf')
 })
 
+/**
+ * 构造带相对目录路径的文件对象。
+ * @param path 文件相对路径
+ * @param parts 文件内容分片
+ */
 function folderFile(path: string, parts: BlobPart[]): File {
   const file = new File(parts, path.split('/').at(-1) ?? path)
   Object.defineProperty(file, 'webkitRelativePath', { value: path })
   return file
 }
 
+/** 验证缺件时不单独上传依赖，补齐后仅上传打包结果。 */
 it('在缺件时不单独上传已选的任意文件名依赖，补齐后只上传 GLB', async () => {
   const wrapper = render({ ...SPEC, maxBytes: 4096 })
   const choice = wrapper.getComponent(DtFilePicker)
@@ -152,6 +170,7 @@ it('在缺件时不单独上传已选的任意文件名依赖，补齐后只上�
   expect(choice.props('accept')).toBe('')
 })
 
+/** 验证模型依赖识别不因前置引用缺件而误判缓冲文件。 */
 it('按模型路径识别看似独立 GLB 的缓冲文件，即使前面的引用缺件', async () => {
   const wrapper = render({ ...SPEC, maxBytes: 4096 })
   const choice = wrapper.getComponent(DtFilePicker)
@@ -196,8 +215,14 @@ it('按模型路径识别看似独立 GLB 的缓冲文件，即使前面的引�
   ])
 })
 
+/** 验证部分模型上传成功后重试剩余模型不会误提交旧依赖。 */
 it('部分模型成功后，重试剩余模型也不会单独上传旧依赖', async () => {
   const wrapper = render({ ...SPEC, maxBytes: 4096 })
+  /**
+   * 构造引用指定缓冲文件的 glTF 文件对象。
+   * @param name 模型文件名
+   * @param uri 依赖缓冲文件 URI
+   */
   const model = (name: string, uri: string) =>
     new File(
       [
@@ -230,6 +255,7 @@ it('部分模型成功后，重试剩余模型也不会单独上传旧依赖', a
   expect(wrapper.emitted('upload')).toHaveLength(1)
 })
 
+/** 验证分次选择的同名独立图片全部保留并入队。 */
 it('分次选择的同名独立图片都保留并入队', async () => {
   const wrapper = render({
     kind: 'image',
@@ -253,6 +279,7 @@ it('分次选择的同名独立图片都保留并入队', async () => {
   expect(choice.props('accept')).toBe('.png,image/png')
 })
 
+/** 验证重选同一文件夹时不保留新目录已移除的旧依赖。 */
 it('重新选择同一文件夹时不沿用新目录中已删除的依赖', async () => {
   const wrapper = render({ ...SPEC, maxBytes: 2048 })
   const directory = wrapper
@@ -280,6 +307,7 @@ it('重新选择同一文件夹时不沿用新目录中已删除的依赖', asyn
   expect(wrapper.text()).toContain('缺少资源：泵房/网格/旧缓冲.bin')
 })
 
+/** 验证大型自包含 glTF 仅在用户确认后按原文件上传。 */
 it('仅在用户确认单独选择的大型自包含 glTF 后原样上传', async () => {
   const wrapper = render({ ...SPEC, maxBytes: 64 * 1024 * 1024 })
   const bufferBytes = 24 * 1024 * 1024
@@ -319,6 +347,7 @@ it('仅在用户确认单独选择的大型自包含 glTF 后原样上传', asyn
   expect(uploaded !== undefined && toRaw(uploaded) === large).toBe(true)
 })
 
+/** 验证缺失本地缓冲时保留源模型并在补齐文件夹后提交打包结果。 */
 it('缺少本地缓冲时保留源模型，补选文件夹后只提交自包含 GLB', async () => {
   const wrapper = render({ ...SPEC, maxBytes: 2048 })
   const directory = wrapper
@@ -365,6 +394,7 @@ it('缺少本地缓冲时保留源模型，补选文件夹后只提交自包含 
   expect(wrapper.text()).not.toContain('buffer.bin')
 })
 
+/** 验证拖放文件经过相同预检且支持逐项移除。 */
 it('拖放经过相同预检，且可逐项移除文件', async () => {
   const wrapper = render()
   const file = new File(['x'], '说明.txt', { type: 'text/plain' })
@@ -380,6 +410,7 @@ it('拖放经过相同预检，且可逐项移除文件', async () => {
   expect(wrapper.emitted('upload')).toBeUndefined()
 })
 
+/** 验证缺少上传规格说明时提示原因并禁用上传。 */
 it('目录缺失时说明原因并禁用上传', () => {
   const wrapper = render(null)
   expect(wrapper.text()).toContain('暂未获取此类型的上传要求')
@@ -392,6 +423,7 @@ it('目录缺失时说明原因并禁用上传', () => {
   ).toBeDefined()
 })
 
+/** 验证上传进行中收起弹窗不会取消上传队列。 */
 it('上传期间收起对话框不会取消队列', async () => {
   const wrapper = render()
   await wrapper.setProps({
@@ -416,6 +448,7 @@ it('上传期间收起对话框不会取消队列', async () => {
   expect(wrapper.emitted('cancel')).toBeUndefined()
 })
 
+/** 验证关闭包含未提交文件的弹窗前弹出确认提示。 */
 it('关闭未提交的选择前先确认', async () => {
   const wrapper = render()
   const confirm = useConfirm()
@@ -435,6 +468,7 @@ it('关闭未提交的选择前先确认', async () => {
   expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
 })
 
+/** 验证弹窗内支持切换素材分类并向外派发事件。 */
 it('支持在上传弹窗内直接切换素材分类', async () => {
   const wrapper = mount(AssetUploadDialog, {
     props: {

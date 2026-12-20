@@ -7,23 +7,37 @@ import { numberAt, textAt } from './formulaArgs'
 import { recordOf, reportOf } from './reportBlocks'
 import type { ReportBlock } from './reportBlocks'
 
+/** 通用键值记录类型。 */
 type Item = Record<string, unknown>
+/** 节点卡片结果提取所需的运行明细子集。 */
 type Detail = Pick<
   ModelingNodeRun,
   'preview' | 'report' | 'is_preview_truncated' | 'operator'
 >
+/** 节点卡片上展示的运行结果摘要。 */
 export interface CardResults {
   facts: CardFact[]
   note: string
   trainShare: number | null
 }
 
+/**
+ * 读取指定输出端口表格预览的行数。
+ * @param preview 节点输出预览对象
+ * @param port 输出端口名
+ */
 function rowsAt(preview: Item, port: string): number | null {
   const item = recordOf(preview[port])
   return item['kind'] === 'frame'
     ? numberAt(recordOf(item['shape']), 'rows')
     : null
 }
+/**
+ * 将数值构建为带单位的卡片事实项数组。
+ * @param label 事实标签
+ * @param amount 数值；为空时不生成
+ * @param unit 显示单位
+ */
 function countFact(
   label: string,
   amount: number | null,
@@ -31,10 +45,15 @@ function countFact(
 ): CardFact[] {
   return amount === null ? [] : [{ label, value: `${grouped(amount)} ${unit}` }]
 }
+/**
+ * 将未知数组规范化为记录对象数组。
+ * @param value 待转换的原始值
+ */
 function itemsOf(value: unknown): Item[] {
   return Array.isArray(value) ? value.map(recordOf) : []
 }
 
+// 各算子在卡片上优先展示的指标键与标签。
 const METRICS: Readonly<Record<string, readonly [string, string][]>> = {
   regression_metrics: [
     ['r2', 'R²'],
@@ -65,6 +84,7 @@ const METRICS: Readonly<Record<string, readonly [string, string][]>> = {
     ['test_rows', '测试行数'],
   ],
 }
+// 单元格改动类算子在卡片上的统计标签。
 const CELL_LABELS: Readonly<Record<string, string>> = {
   cast_type: '转换失败',
   fill_missing: '填补',
@@ -76,6 +96,11 @@ const CELL_LABELS: Readonly<Record<string, string>> = {
   round_prediction: '修改预测',
 }
 
+/**
+ * 从指标对象提取指定算子的卡片事实。
+ * @param code 算子代码
+ * @param metrics 指标记录对象
+ */
 function metricsFacts(code: string, metrics: Item): CardFact[] {
   const fields = METRICS[code] ?? []
   return fields.flatMap(([key, label]) => {
@@ -92,6 +117,10 @@ function metricsFacts(code: string, metrics: Item): CardFact[] {
   })
 }
 
+/**
+ * 提取输出数据帧的行列维度事实。
+ * @param preview 数据帧预览对象
+ */
 function fieldsOfFrame(preview: Item): CardFact[] {
   const shape = recordOf(preview['shape'])
   const rows = numberAt(shape, 'rows'),
@@ -100,6 +129,11 @@ function fieldsOfFrame(preview: Item): CardFact[] {
   return [{ label: '输出', value: `${grouped(rows)} 行 × ${grouped(cols)} 列` }]
 }
 
+/**
+ * 汇总单元格改动报告中的修改格数事实。
+ * @param code 算子代码
+ * @param block 单元格报告块
+ */
 function cellFacts(code: string, block: ReportBlock | undefined): CardFact[] {
   if (!block || !CELL_LABELS[code]) return []
   const cells = itemsOf(block.payload['by_column'])
@@ -107,7 +141,6 @@ function cellFacts(code: string, block: ReportBlock | undefined): CardFact[] {
   const values = cells.map((cell) => numberAt(cell, 'changed'))
   if (values.some((value) => value === null)) return []
   const sum = values.reduce<number>((total, value) => total + (value ?? 0), 0)
-  // cells.by_column 可被限列，只汇总报告中确实存在的列。
   return [
     {
       label: CELL_LABELS[code] ?? '修改',
@@ -116,6 +149,10 @@ function cellFacts(code: string, block: ReportBlock | undefined): CardFact[] {
   ]
 }
 
+/**
+ * 从主分解报告块提取首要特征事实。
+ * @param blocks 节点报告块列表
+ */
 function metricLeader(blocks: ReportBlock[]): CardFact[] {
   const ranked = blocks.find(
     (block) => block.kind === 'breakdown' && block.isPrimary,
@@ -136,6 +173,10 @@ function metricLeader(blocks: ReportBlock[]): CardFact[] {
     : []
 }
 
+/**
+ * 从时间轴报告块提取实际数据时段事实。
+ * @param block 时间轴报告块
+ */
 function sourceSpan(block: ReportBlock | undefined): CardFact[] {
   const since = textAt(block?.payload ?? {}, 'actual_since')
   const until = textAt(block?.payload ?? {}, 'actual_until')
@@ -153,6 +194,11 @@ function sourceSpan(block: ReportBlock | undefined): CardFact[] {
     : []
 }
 
+/**
+ * 提取主成分分析的成分数量与累计解释方差事实。
+ * @param added 新增主成分列数
+ * @param blocks 节点报告块列表
+ */
 function pcaFacts(added: number | null, blocks: ReportBlock[]): CardFact[] {
   const structure = blocks.find((block) => block.kind === 'structure')?.payload
   const cumulative = structure?.['cumulative']
@@ -168,6 +214,11 @@ function pcaFacts(added: number | null, blocks: ReportBlock[]): CardFact[] {
   ]
 }
 
+/**
+ * 根据新增列信息生成卡片事实。
+ * @param added 新增列总数
+ * @param columns 列变化报告载荷
+ */
 function columnFacts(added: number | null, columns: Item): CardFact[] {
   if (added === null || added === 0) return []
   const names = columns['added']
@@ -180,12 +231,20 @@ function columnFacts(added: number | null, columns: Item): CardFact[] {
   ]
 }
 
+// 统计表类算子对应的输出项数标签。
 const TABLE_MEASURES: Readonly<Record<string, string>> = {
   correlation: '列对',
   describe_stats: '统计字段',
   group_aggregate: '分组',
 }
 
+/**
+ * 提取表格行列增删与匹配类事实。
+ * @param code 算子代码
+ * @param rows 行变化报告载荷
+ * @param columns 列变化报告载荷
+ * @param blocks 节点报告块列表
+ */
 function frameChanges(
   code: string,
   rows: Item,
@@ -214,6 +273,12 @@ function frameChanges(
     : sourceSpan(blocks.find((block) => block.kind === 'axis'))
 }
 
+/**
+ * 提取窗口与滞后特征算子的新增列与首部缺失事实。
+ * @param code 算子代码
+ * @param rows 行变化报告载荷
+ * @param columns 列变化报告载荷
+ */
 function windowFacts(code: string, rows: Item, columns: Item): CardFact[] {
   const sample = itemsOf(rows['by_column'])[0] ?? {}
   const column = textAt(sample, 'key')
@@ -224,6 +289,11 @@ function windowFacts(code: string, rows: Item, columns: Item): CardFact[] {
   ]
 }
 
+/**
+ * 提取指定数值列在预览中的值域范围事实。
+ * @param frame 数据帧预览对象
+ * @param key 目标列名
+ */
 function valueRange(frame: Item, key: string): CardFact[] {
   const col = itemsOf(frame['columns']).find((item) => item['key'] === key)
   if (!col || col['dtype'] !== 'number') return []
@@ -243,6 +313,13 @@ function valueRange(frame: Item, key: string): CardFact[] {
   ]
 }
 
+/**
+ * 提取数值变换类算子输出列的值域事实。
+ * @param code 算子代码
+ * @param frame 数据帧预览对象
+ * @param columns 列变化报告载荷
+ * @param config 节点配置
+ */
 function transformationRange(
   code: string,
   frame: Item,
@@ -268,9 +345,20 @@ function transformationRange(
   return typeof key === 'string' ? valueRange(frame, key) : []
 }
 
+/**
+ * 查找指定类型报告块的载荷对象。
+ * @param blocks 节点报告块列表
+ * @param kind 目标报告块类型
+ */
 function blockPayload(blocks: ReportBlock[], kind: string): Item {
   return blocks.find((block) => block.kind === kind)?.payload ?? {}
 }
+/**
+ * 提取数据帧处理类算子的卡片事实。
+ * @param detail 节点运行明细
+ * @param blocks 节点报告块列表
+ * @param config 节点配置
+ */
 function frameFacts(
   detail: Detail,
   blocks: ReportBlock[],
@@ -301,6 +389,12 @@ function frameFacts(
   return [...output, ...frameChanges(operator, rows, columns, blocks)]
 }
 
+/**
+ * 提取训练、评估或规则类算子的卡片事实。
+ * @param detail 节点运行明细
+ * @param blocks 节点报告块列表
+ * @param config 节点配置
+ */
 function trainingFacts(
   detail: Detail,
   blocks: ReportBlock[],
@@ -329,6 +423,13 @@ function trainingFacts(
   return frameFacts(detail, blocks, config)
 }
 
+/**
+ * 提取数据集切分节点的训练/测试行数与占比结果。
+ * @param preview 节点输出预览对象
+ * @param blocks 节点报告块列表
+ * @param config 节点配置
+ * @param note 已有提示信息
+ */
 function splitResults(
   preview: Item,
   blocks: ReportBlock[],
@@ -360,7 +461,11 @@ function splitResults(
         : note,
   }
 }
-/** 当前运行中本节点已记录的配置外事实。 */
+/**
+ * 提取当前节点运行记录中用于卡片展示的事实、提示与训练占比。
+ * @param detail 节点运行明细
+ * @param config 节点配置
+ */
 export function cardResultsOf(
   detail: Detail | undefined,
   config: Readonly<Item>,

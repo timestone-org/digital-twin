@@ -1,7 +1,4 @@
-"""装配本服务的 FastAPI 实例。
-
-中间件、异常映射、探针由 `lib.web.create_app` 统一给。
-"""
+"""装配知识库服务的 FastAPI 应用实例与运行生命周期。"""
 
 from collections.abc import Awaitable, Callable
 from functools import partial
@@ -25,10 +22,7 @@ from lib.web import ApiSurface, ReadinessProbe, Runtime, create_app
 
 
 def build_app(settings: Settings) -> FastAPI:
-    """按配置造出应用。测试可传入自造的 Settings。
-
-    Args: settings。
-    """
+    """按配置构建并装配知识库应用实例。Args: settings。"""
     configure_logging(
         service=settings.app_name,
         role=settings.app_role,
@@ -64,10 +58,8 @@ def api_surface(container: Container) -> ApiSurface:
 
 
 def _hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """先停止组件再关闭仍为在途工作提供存储的连接。Args: container。"""
+    """构建知识库服务的启停钩子及关停顺序。Args: container。"""
     return (
-        # ⚠ 向量列的维数先读一次再接流量：读不到只是让维数对不上时那句话说得
-        # 不那么准，所以它不阻塞启动，也不进就绪探针
         LifespanHook(
             name="embedding-http",
             shutdown=partial(close_embedding, container.embedder),
@@ -83,9 +75,6 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
             startup=_read_schema_facts(container),
             startup_order=20,
         ),
-        # ⚠ 目录先拉一次再接流量：不拉的话第一批检索与摄取读到的是空目录，
-        # 全部退回环境变量那一档——而那一档可能根本没配。拉不到不阻塞启动：
-        # 目录缓存自己吞掉失败、沿用空的那一份，随后每次调用按 TTL 再试
         LifespanHook(
             name="llm-catalog",
             startup=_prefetch_catalog(container),
@@ -93,12 +82,9 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
         ),
         LifespanHook(
             name="platform",
-            # ⚠ 停在存储之前：在途的同步还可能正等它答复，而那之后才轮到
-            # 把结果写回来源行
             shutdown=container.platform.aclose,
             shutdown_order=50,
         ),
-        # ⚠ 停在平台之后、缓存之前：在途的登记还要在提交之后往队列里投摄取任务
         LifespanHook(
             name="stream",
             shutdown=container.stream.close,
@@ -118,12 +104,10 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _read_schema_facts(container: Container) -> Callable[[], Awaitable[None]]:
-    """把「启动时问一次库上向量列的维数」包成启动动作。读不到也不抛。
-
-    Args: container。
-    """
+    """构建启动时读取向量库结构信息的生命周期钩子。Args: container。"""
 
     async def read() -> None:
+        """读取数据库向量列结构信息。"""
         await read_schema_facts(
             container.database,
             container.schema,
@@ -134,29 +118,17 @@ def _read_schema_facts(container: Container) -> Callable[[], Awaitable[None]]:
 
 
 def _prefetch_catalog(container: Container) -> Callable[[], Awaitable[None]]:
-    """把「启动时拉一次目录」包成启动动作。拉不到也不抛。
-
-    Args: container。
-    """
+    """构建启动时预热模型目录的生命周期钩子。Args: container。"""
 
     async def prefetch() -> None:
+        """刷新模型目录缓存。"""
         await container.catalog.refresh()
 
     return prefetch
 
 
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
-    """就绪探针。
-
-    ⚠ 嵌入端点与对话端点**不进探针**：它们是外部依赖，抖一下就让整组副本被
-    摘掉，而知识库在模型不可达时仍要能列文档、看块。接没接由 `/capabilities`
-    如实回答，不由就绪状态代表。
-
-    ⚠ 对象存储也不进：上传那一路用它，而读侧完全不需要——它挂了不该让检索
-    跟着不可用。
-
-    Args: container。
-    """
+    """构建知识库服务的就绪探针集合。Args: container。"""
     return (
         ReadinessProbe(name="postgres", check=container.database.ping),
         ReadinessProbe(name="redis", check=container.cache.ping),

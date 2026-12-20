@@ -1,4 +1,4 @@
-"""OPC UA 加密通道的证书装配；信任边界见 collector ADR-0001。"""
+"""提供 OPC UA 加密通道证书校验与安全会话装配能力。"""
 
 import asyncio
 import os
@@ -50,7 +50,7 @@ from collectwire.opcua import (
     MAX_CERTIFICATE_DER_BYTES,
 )
 
-FINGERPRINT_OPTION = "server_certificate_sha256"
+FINGERPRINT_OPTION = "server_certificate_sha256"  # 服务端证书指纹配置项
 
 
 @dataclass(frozen=True)
@@ -103,7 +103,6 @@ def validate_pki_directory(directory: Path) -> None:
     """启动时核验现有身份或首次签发所需的目录权限。Args: directory。"""
     existing = existing_identity_directory(directory)
     if existing is not None:
-        # ⚠ 过期的自签身份仍须允许进入管理页面换证，建连始终校验有效期。
         _read_identity(existing, should_check_dates=existing == directory)
     elif not os.access(directory, os.W_OK | os.X_OK):
         raise UnsupportedSecurity(
@@ -153,6 +152,10 @@ def _read_identity(
 
 
 def _read(path: Path, description: str) -> bytes:
+    """读取证书或私钥文件内容。
+
+    Args: path, description。
+    """
     try:
         return path.read_bytes()
     except OSError:
@@ -164,6 +167,10 @@ def _read(path: Path, description: str) -> bytes:
 def _certificate(
     data: bytes, description: str, *, should_check_dates: bool = True
 ) -> x509.Certificate:
+    """解析并校验单张应用证书。
+
+    Args: data, description, should_check_dates。
+    """
     try:
         certificate = x509.load_der_x509_certificate(data)
     except ValueError:
@@ -180,6 +187,10 @@ def _certificate(
 
 
 def _san(certificate: x509.Certificate) -> x509.SubjectAlternativeName:
+    """提取证书的主题备用名称扩展。
+
+    Args: certificate。
+    """
     try:
         return certificate.extensions.get_extension_for_class(
             x509.SubjectAlternativeName
@@ -196,6 +207,10 @@ def _server_certificate(
     hostname: str,
     certificate_der: str | None,
 ) -> tuple[bytes, str]:
+    """加载并校验可信服务端证书及应用 URI。
+
+    Args: directory, fingerprint, hostname, certificate_der。
+    """
     if certificate_der is None:
         if directory is None:
             raise UnsupportedSecurity(
@@ -216,6 +231,10 @@ def _server_certificate(
 
 
 def _decode_certificate(encoded: str) -> bytes:
+    """解码并校验服务端证书字节长度。
+
+    Args: encoded。
+    """
     if len(encoded) > MAX_CERTIFICATE_BASE64_CHARS:
         raise UnsupportedSecurity("已确认的服务端证书超过大小上限")
     try:
@@ -256,9 +275,13 @@ def validate_server_certificate(
 
 
 class _SessionClient(Protocol):
+    """定义创建会话的最小客户端协议。"""
+
     async def create_session(
         self, parameters: ua.CreateSessionParameters
-    ) -> ua.CreateSessionResult: ...
+    ) -> ua.CreateSessionResult:
+        """发起会话创建请求。Args: parameters。"""
+        ...
 
 
 def _use_server_uri(client: Client, server_uri: str) -> None:
@@ -269,10 +292,10 @@ def _use_server_uri(client: Client, server_uri: str) -> None:
     async def create_with_uri(
         parameters: ua.CreateSessionParameters,
     ) -> ua.CreateSessionResult:
+        """覆盖请求中的服务端应用 URI。Args: parameters。"""
         parameters.ServerUri = ua.String(server_uri)
         return await create_session(parameters)
 
-    # asyncua 1.1.8 根据 Endpoint 拼 ServerUri，严格服务端会拒绝。
     session.create_session = create_with_uri
 
 
@@ -329,7 +352,6 @@ async def configure_security(
         CertificateValidatorOptions.BASIC_VALIDATION
         | CertificateValidatorOptions.PEER_SERVER
     )
-    # ⚠ 显式给出可信叶证书，避免 asyncua 走未加密的端点发现。
     await client.set_security(
         SecurityPolicyBasic256Sha256,
         identity.certificate,

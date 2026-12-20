@@ -1,7 +1,4 @@
-"""模块清单面 —— Agent 的地图。
-
-没有它，Agent 要生成一张大屏就得先去读前端源码（ADR-0012 五）。
-"""
+"""提供大屏模块类型清单与详情查询接口（见 ADR-0012）。"""
 
 from typing import Annotated
 
@@ -33,7 +30,7 @@ ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
 async def list_module_types(
     container: ContainerDep, _viewer: ViewDep
 ) -> ApiResponse[ModuleCatalogOut]:
-    """全部模块类型及其配置字段与绑定槽。
+    """列出全部模块类型及其配置字段与绑定槽定义。
 
     Args: container, _viewer。
     """
@@ -57,10 +54,7 @@ async def list_module_types(
 async def read_module_type(
     module_type: str, container: ContainerDep, _viewer: ViewDep
 ) -> ApiResponse[ModuleTypeDetailOut]:
-    """单个模块类型的配置字段、绑定槽、预设，外加三张读它要用的图例。
-
-    ⚠ 图例跟着详情一起给：Agent 要摆一个模块时只拉这一个，拉不到图例就只能
-    猜每一格 `type` 是什么形状的值——而写错形状的值存得下去、也不报错。
+    """获取单个模块类型的配置字段、绑定槽、预设及配套图例。
 
     Args: module_type, container, _viewer。
     """
@@ -73,7 +67,7 @@ async def read_module_type(
 def _with_legends(
     catalog: ModuleCatalog, module: ModuleTypeOut
 ) -> ModuleTypeDetailOut:
-    """给一个模块清单配上三张图例。
+    """为模块类型补齐配套图例信息。
 
     Args: catalog, module。
     """

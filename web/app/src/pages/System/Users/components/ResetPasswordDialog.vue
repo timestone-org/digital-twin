@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 重置他人密码。后端会挡「目标权限高于自己」——
- * 没有那条约束，持 user:manage 的账号可以直接接管全权管理员。
- */
+/** @fileoverview 重置他人账号密码弹窗。 */
 import { ref, watch } from 'vue'
 import type { UserBase } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice } from '@dt/ui'
@@ -23,11 +20,10 @@ watch(
     password.value = ''
     error.value = null
   },
-  // ⚠ immediate：组件在「已经是打开态」时被挂载（深链、或标记与挂载同一 tick）
-  // 时，只监听变化的 watch 一次都不会跑，表单会是空的。
   { immediate: true },
 )
 
+/** 提交新密码以重置目标用户密码。 */
 async function onSubmit(): Promise<void> {
   if (busy.value) return
   const user = props.user

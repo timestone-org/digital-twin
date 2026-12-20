@@ -1,7 +1,6 @@
-"""数据集目录、数据源绑定与达标范围。读用 `ac:view`，写用 `ac:manage`。
+"""提供数据集目录、数据源绑定、原始读数与达标范围接口。
 
-绑定与达标范围都是**覆盖式**的 `PUT`：同一台空调的同一个数据集只有一条绑定，
-同一个指标只有一条达标范围，重复调用是覆盖而不是新增。
+绑定与达标范围采用覆盖式 PUT 语义，读需 ac:view，写需 ac:manage。
 """
 
 import uuid
@@ -53,9 +52,8 @@ def time_window(
     range_from: Annotated[datetime, Query(alias="from")],
     range_to: Annotated[datetime, Query(alias="to")],
 ) -> TimeWindow:
-    """把区间两端收成一个值对象。
+    """将起止时间查询参数封装为时间窗口对象。
 
-    ⚠ 形参不能叫 `from`，那是 Python 关键字；对外的参数名靠 alias 保持契约。
     Args: range_from, range_to。
     """
     return TimeWindow(start=range_from, end=range_to)
@@ -67,9 +65,9 @@ def series_options(
         int, Query(ge=MIN_SERIES_POINTS, le=MAX_SERIES_POINTS)
     ] = DEFAULT_SERIES_POINTS,
 ) -> SeriesOptions:
-    """把折线图的两个 query 参数收成一个选项对象。
+    """将折线图查询参数封装为序列选项对象。
 
-    Args: metrics（逗号分隔）, max_points。
+    Args: metrics, max_points。
     """
     return SeriesOptions(metrics=metrics, max_points=max_points)
 
@@ -90,7 +88,7 @@ ManageDep = Annotated[CallerContext, Depends(require(AC_MANAGE))]
     summary="数据集目录",
 )
 async def list_datasets(_viewer: ViewDep) -> ApiResponse[DatasetsOut]:
-    """可看的数据集与它们的指标。加数据集时前端不用改。
+    """查询可用数据集目录及其指标定义。
 
     Args: _viewer。
     """
@@ -105,7 +103,7 @@ async def list_datasets(_viewer: ViewDep) -> ApiResponse[DatasetsOut]:
 async def list_source_objects(
     dataset: str, reader: ReaderDep, _manager: ManageDep
 ) -> ApiResponse[SourceObjectsOut]:
-    """外库里列形状符合该数据集的对象。要 `ac:manage`——它暴露外库的结构。
+    """查询符合指定数据集结构的可绑定外部数据源对象。
 
     Args: dataset, reader, _manager。
     """
@@ -127,7 +125,7 @@ async def list_raw_samples(
     cursor: CursorDep,
     _viewer: ViewDep,
 ) -> ApiResponse[CursorPage[RawSampleOut]]:
-    """区间内的逐行原始数据，游标翻页。
+    """按时间窗口游标分页查询空调原始数据明细。
 
     Args: ac_unit_id, sessions, reader, window, cursor, _viewer。
     """
@@ -150,7 +148,7 @@ async def list_raw_series(
     options: SeriesDep,
     _viewer: ViewDep,
 ) -> ApiResponse[RawSeriesOut]:
-    """按分钟桶聚合的折线图数据，桶宽在响应里回显。
+    """按时间窗口查询空调原始数据的聚合时序。
 
     Args: ac_unit_id, sessions, reader, window, options, _viewer。
     """
@@ -171,7 +169,7 @@ async def read_live_readings(
     reader: ReaderDep,
     _viewer: ViewDep,
 ) -> ApiResponse[LiveReadingsOut]:
-    """房间里每台绑了原始数据的机组在回看窗内的最后一条可用读数。
+    """查询房间内已绑定空调的最新可用读数。
 
     Args: room_id, sessions, reader, _viewer。
     """
@@ -188,7 +186,7 @@ async def read_live_readings(
 async def list_bindings(
     ac_unit_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[AcDataBindingsOut]:
-    """一台空调绑了哪些数据源。
+    """查询指定空调已配置的数据源绑定列表。
 
     Args: ac_unit_id, session, _viewer。
     """
@@ -210,7 +208,7 @@ async def put_binding(
     reader: ReaderDep,
     _manager: ManageDep,
 ) -> ApiResponse[AcDataBindingOut]:
-    """把这台空调的这个数据集指向外部库里的一个对象。
+    """设置或覆盖空调指定数据集的数据源绑定。
 
     Args: ac_unit_id, dataset, payload, sessions, reader, _manager。
     """
@@ -235,7 +233,7 @@ async def delete_binding(
     session: SessionDep,
     _manager: ManageDep,
 ) -> Response:
-    """解除绑定。没绑过也返回 204——DELETE 必须幂等。
+    """幂等解除空调指定数据集的数据源绑定。
 
     Args: ac_unit_id, dataset, session, _manager。
     """
@@ -253,7 +251,7 @@ async def delete_binding(
 async def list_metric_limits(
     ac_unit_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[MetricLimitsOut]:
-    """一台空调各指标的上下限。
+    """查询指定空调各指标的达标上下限配置。
 
     Args: ac_unit_id, session, _viewer。
     """
@@ -273,7 +271,7 @@ async def put_metric_limits(
     session: SessionDep,
     _manager: ManageDep,
 ) -> ApiResponse[MetricLimitsOut]:
-    """覆盖式设置达标范围。请求里没出现的指标视为清除。
+    """覆盖式设置空调各指标的达标上下限配置。
 
     Args: ac_unit_id, payload, session, _manager。
     """

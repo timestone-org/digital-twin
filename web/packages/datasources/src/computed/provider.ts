@@ -1,8 +1,4 @@
-/**
- * @fileoverview 计算（`computed`）来源的 provider：同一个节点内其它槽的运算。
- * ⚠ 诚实的 null：任一输入不是有限数就整体算不出来，绝不做部分聚合——
- * 少了一台机组的平均值看上去完全正常，但它是错的。
- */
+/** @fileoverview 计算（`computed`）数据源提供者及派生槽求值函数。 */
 import type {
   ComputeOp,
   ComputeSpec,
@@ -12,36 +8,42 @@ import type {
 
 import { refuseHistory, refuseSubscribe } from '../capability'
 
-const KIND = 'computed'
+const KIND = 'computed' // 计算数据源标识
 
-/** `toFixed` 认的小数位范围，超出这个范围视为没配。 */
-const MAX_PRECISION = 20
+const MAX_PRECISION = 20 // 支持的最大小数位数
 
-/** 上游输入槽报错但未附带原因文本时的默认说明。 */
-const DEFAULT_INPUT_ERROR = '派生输入槽取数失败'
+const DEFAULT_INPUT_ERROR = '派生输入槽取数失败' // 输入槽未提供错误原因时的默认文案
 
-/** 上游输入槽的状态摘要，与 `@dt/contracts` 的 `ModuleSlotMeta` 同形。 */
+/** 上游输入槽的状态摘要。 */
 export type ComputedInputSlot = Pick<
   ModuleSlotMeta,
   'state' | 'message' | 'isStale'
 >
 
-/** 派生槽的求值结论：保留上游失败、等首帧与陈旧状态，不伪装成 `ok`。 */
+/** 派生槽的求值结果。 */
 export type ComputedSlot =
   | { state: 'ok'; value: number | null; isStale?: true }
   | { state: 'pending' }
   | { state: 'error'; message: string }
 
-/** 参与运算的都是有限数，算不出来给 null。 */
+/** 数值归约函数类型。 */
 type Reducer = (values: readonly number[]) => number | null
 
+/**
+ * 累加两个数值。
+ * @param total 当前累加值
+ * @param value 当前输入值
+ */
 const add = (total: number, value: number): number => total + value
-const multiply = (total: number, value: number): number => total * value
 
 /**
- * ⚠ 按 `ComputeOp` 逐个登记：漏一个的话那种绑定永远算不出值且不报错，
- * 由契约测试守住每个运算符都在这张表里。
+ * 累乘两个数值。
+ * @param total 当前累乘值
+ * @param value 当前输入值
  */
+const multiply = (total: number, value: number): number => total * value
+
+// 各计算运算符对应的归约函数表
 const REDUCERS: Record<ComputeOp, Reducer> = {
   sum: (values) => values.reduce(add, 0),
   avg: (values) => values.reduce(add, 0) / values.length,
@@ -57,15 +59,14 @@ const REDUCERS: Record<ComputeOp, Reducer> = {
     const [numerator, denominator] = values
     if (numerator === undefined || denominator === undefined) return null
     if (values.length !== 2) return null
-    // ⚠ 除零给 null 而不是 Infinity：Infinity 会被格式化成一个看起来像数的东西
     return denominator === 0 ? null : numerator / denominator
   },
 }
 
 /**
- * 按规格算出派生值；算不出来返回 null。
- * @param spec 运算符、参与的槽键与小数位
- * @param values 同一节点内已求值的槽，键是 `BindingSpec.key`
+ * 根据计算规格对输入值求值，无法计算时返回 null。
+ * @param spec 计算规格
+ * @param values 同一节点内各槽位的值映射
  */
 export function computeValue(
   spec: ComputeSpec,
@@ -80,11 +81,10 @@ export function computeValue(
 }
 
 /**
- * 按规格与上游输入槽状态求值：上游任一输入报错或等首帧时直接透传状态，
- * 仅在输入全部就绪后执行数值运算并继承陈旧标记。
- * @param spec 运算符、参与的槽键与小数位
- * @param values 同一节点内已求值的槽，键是 `BindingSpec.key`
- * @param inputSlots 同一节点内各输入槽的取数状态；缺席时只按 `values` 求值
+ * 根据计算规格与输入槽状态求值并透传错误、等待或陈旧状态。
+ * @param spec 计算规格
+ * @param values 同一节点内各槽位的值映射
+ * @param inputSlots 同一节点内各输入槽的状态映射
  */
 export function resolveComputedSlot(
   spec: ComputeSpec,
@@ -99,6 +99,11 @@ export function resolveComputedSlot(
   return { state: 'ok', value, ...(isStale ? { isStale: true } : {}) }
 }
 
+/**
+ * 检查上游输入槽是否处于错误或等待状态并返回待透传的状态结果。
+ * @param inputs 输入槽键列表
+ * @param inputSlots 输入槽状态映射
+ */
 function propagateInputState(
   inputs: readonly string[],
   inputSlots: Readonly<Record<string, ComputedInputSlot>> | undefined,
@@ -121,6 +126,11 @@ function propagateInputState(
   return hasPending ? { state: 'pending' } : null
 }
 
+/**
+ * 判断输入槽中是否存在陈旧数据标记。
+ * @param inputs 输入槽键列表
+ * @param inputSlots 输入槽状态映射
+ */
 function hasStaleInput(
   inputs: readonly string[],
   inputSlots: Readonly<Record<string, ComputedInputSlot>> | undefined,
@@ -129,7 +139,11 @@ function hasStaleInput(
   return inputs.some((key) => inputSlots[key]?.isStale === true)
 }
 
-/** 全部输入都是有限数才给数组，任一个不是就整体判不可算。 */
+/**
+ * 提取所有输入槽对应的有限数值，存在非有限数值时返回 null。
+ * @param inputs 输入槽键列表
+ * @param values 槽位值映射
+ */
 function toFiniteNumbers(
   inputs: readonly string[],
   values: Readonly<Record<string, unknown>>,
@@ -137,13 +151,17 @@ function toFiniteNumbers(
   const numbers: number[] = []
   for (const key of inputs) {
     const value = values[key]
-    // ⚠ 只认真正的 number：精确小数从后端是字符串，Number(v) 之后再算是有损的
     if (typeof value !== 'number' || !Number.isFinite(value)) return null
     numbers.push(value)
   }
   return numbers
 }
 
+/**
+ * 按指定小数位对数值进行四舍五入。
+ * @param value 原始数值
+ * @param precision 保留的小数位数
+ */
 function round(value: number, precision: number | null | undefined): number {
   if (precision === null || precision === undefined) return value
   if (!Number.isInteger(precision)) return value
@@ -151,7 +169,7 @@ function round(value: number, precision: number | null | undefined): number {
   return Number(value.toFixed(precision))
 }
 
-/** 造一个计算 provider。 */
+/** 创建计算数据源提供者。 */
 export function createComputedProvider(): DataSourceProvider {
   return {
     kind: KIND,

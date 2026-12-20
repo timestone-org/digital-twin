@@ -1,14 +1,4 @@
-/**
- * @fileoverview 把 `@dt/contracts` 的助手类型钉在 ai-server 的
- * openapi.json 上。
- *
- * 做法与 `collect-shapes.contract.spec.ts` 同源，理由也同源：手写的类型比真接口
- * 宽松时，页面对着不存在的字段取值会拿到 undefined 并崩在渲染里，而 typecheck、
- * lint、单测全绿——编译器无从知道后端把字段叫什么。
- *
- * ⚠ 还钉一件事：工作面这个闭合集合两侧必须逐字一致。漂开的表现是「助手在某一页
- * 上一个技能都没有」，而两边代码单看都对。
- */
+/** @fileoverview 校验助手共享类型、枚举、事件名及提问工具参数与后端契约一致。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -42,11 +32,12 @@ import {
   ASSISTANT_SURFACE_KINDS,
 } from '@dt/contracts'
 
+/** 接口模型定义中的属性字段结构。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 助手服务接口契约文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -62,6 +53,7 @@ const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
 }
 const schemas = spec.components.schemas
 
+// 助手对话枚举定义文件路径
 const ENUMS_PATH = join(
   process.cwd(),
   '..',
@@ -75,7 +67,7 @@ const ENUMS_PATH = join(
   'enums.py',
 )
 
-// 事件集合的真源。⚠ openapi 描述不了 SSE 的载荷，所以只能对着这份源码比
+// 模型输出事件定义文件路径
 const EVENTS_PATH = join(
   process.cwd(),
   '..',
@@ -88,9 +80,7 @@ const EVENTS_PATH = join(
   'events.py',
 )
 
-// 客户端工具规格的真源。⚠ 客户端工具的入参 openapi 里没有（它们在浏览器里
-// 执行，服务端只下发形状），所以只能对着那份源码比——漂开的表现是「模型看得见
-// 这个工具、调用却每次都失败」，而失败的样子与「这一页没实现它」一模一样
+// 客户端工具核心规格文件路径
 const CLIENT_SPECS_PATH = join(
   process.cwd(),
   '..',
@@ -108,8 +98,10 @@ const CLIENT_SPECS_PATH = join(
   'core.py',
 )
 
+/** 将对象类型键映射为真值标记的辅助类型。 */
 type Keys<T> = Record<keyof T, true>
 
+// 待核对契约字段的助手模型映射
 const SHAPES: Record<string, Record<string, true>> = {
   McpWritePrepareOut: {
     call_id: true,
@@ -220,7 +212,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<AssistantStep>,
 }
 
+/** 校验助手共享类型与后端接口模型字段一致。 */
 describe('@dt/contracts 的助手类型与 openapi.json 的字段一致', () => {
+  /** 验证单个助手模型与后端接口定义的字段完全一致。 */
   it.each(Object.keys(SHAPES))('%s', (schemaName) => {
     const schema = schemas[schemaName]
     expect(schema, `openapi.json 里没有 ${schemaName}`).toBeDefined()
@@ -230,21 +224,21 @@ describe('@dt/contracts 的助手类型与 openapi.json 的字段一致', () => 
   })
 })
 
+/** 校验工作面枚举集合在前后端完全一致。 */
 describe('工作面的闭合集合两侧一致', () => {
-  // 后端的真源在 enums.py 的 SURFACE_KINDS（迁移的 CHECK 约束抄的也是它）。
-  // openapi 里眼下还没有哪个端点收这个枚举，所以直接对着那份源码比——
-  // 漂开的表现是「助手在某一页上一个技能都没有」，而两边代码单看都对。
-
+  /** 读取后端声明的工作面标识集合。 */
   function backendSurfaceKinds(): string[] {
     const source = readFileSync(ENUMS_PATH, 'utf8')
     const block = /SURFACE_KINDS = \(([\s\S]*?)\)/.exec(source)?.[1] ?? ''
     return [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1] ?? '')
   }
 
+  /** 验证已成功读取后端工作面枚举清单。 */
   it('确实读到了后端那份清单（读不到就等于这条闸没跑）', () => {
     expect(backendSurfaceKinds().length).toBeGreaterThan(0)
   })
 
+  /** 验证前后端工作面枚举值完全一致。 */
   it('两侧逐字相同', () => {
     expect([...ASSISTANT_SURFACE_KINDS].sort()).toEqual(
       backendSurfaceKinds().sort(),
@@ -252,8 +246,12 @@ describe('工作面的闭合集合两侧一致', () => {
   })
 })
 
+/** 校验消息角色、步骤种类与状态枚举在前后端一致。 */
 describe('三个闭合集合与后端 enums.py 里的那一份逐字相同', () => {
-  // 与工作面同源：漂开时前端会把一个合法状态渲染成「未知」，而两边代码单看都对
+  /**
+   * 读取后端枚举模块中的指定字符串元组集合。
+   * @param name 枚举常量名
+   */
   function backendTuple(name: string): string[] {
     const source = readFileSync(ENUMS_PATH, 'utf8')
     const block = new RegExp(`${name} = \\(([\\s\\S]*?)\\)`).exec(source)?.[1]
@@ -262,18 +260,21 @@ describe('三个闭合集合与后端 enums.py 里的那一份逐字相同', () 
     )
   }
 
+  /** 验证消息角色枚举在前后端一致。 */
   it('消息角色', () => {
     expect([...ASSISTANT_MESSAGE_ROLES].sort()).toEqual(
       backendTuple('MESSAGE_ROLES').sort(),
     )
   })
 
+  /** 验证步骤种类枚举在前后端一致。 */
   it('步骤种类', () => {
     expect([...ASSISTANT_STEP_KINDS].sort()).toEqual(
       backendTuple('STEP_KINDS').sort(),
     )
   })
 
+  /** 验证步骤状态枚举在前后端一致。 */
   it('步骤状态', () => {
     expect([...ASSISTANT_STEP_STATES].sort()).toEqual(
       backendTuple('STEP_STATES').sort(),
@@ -281,7 +282,9 @@ describe('三个闭合集合与后端 enums.py 里的那一份逐字相同', () 
   })
 })
 
+/** 校验事件流事件名、增量通道与上下文载荷字段一致。 */
 describe('事件流的事件名两侧逐字相同', () => {
+  /** 验证上下文用量载荷字段与后端定义一致。 */
   it('上下文事件的六个字段与后端 ContextPayload 逐字一致', () => {
     const source = readFileSync(
       join(
@@ -313,13 +316,9 @@ describe('事件流的事件名两侧逐字相同', () => {
     expect(fields.sort()).toEqual(Object.keys(declared).sort())
   })
 
-  // ⚠ SSE 的载荷 openapi 描述不了，所以这是一份「没有生成物兜底」的契约。
-  // 漂开的表现是「助手做了一步但界面上没有」——前端遇到没见过的事件名只能
-  // 静默丢弃，而两边代码单看都对。
+  /** 读取后端声明的全部输出事件名称。 */
   function backendEventNames(): string[] {
     const source = readFileSync(EVENTS_PATH, 'utf8')
-    // ⚠ 认的是 `EVENT_SPECS` 那张声明表，不是 `EVENT_NAMES`：后者现在由前者
-    // 推导，扫推导式只会扫到一个 `EVENT_SPECS`，六个名字一个都取不到
     const block = /EVENT_SPECS: [\s\S]*?\n\)/.exec(source)?.[0] ?? ''
     const constants = [...block.matchAll(/name=(EVENT_[A-Z_]+)/g)].map(
       (match) => match[1] ?? '',
@@ -330,21 +329,20 @@ describe('事件流的事件名两侧逐字相同', () => {
     })
   }
 
+  /** 验证已成功读取后端事件名清单。 */
   it('确实读到了后端那份清单（读不到就等于这条闸没跑）', () => {
     expect(backendEventNames().length).toBeGreaterThan(0)
   })
 
+  /** 验证前后端事件名称集合完全一致。 */
   it('两侧逐字相同', () => {
     expect([...ASSISTANT_EVENT_NAMES].sort()).toEqual(
       backendEventNames().sort(),
     )
   })
 
+  /** 验证增量通道枚举与后端定义一致。 */
   it('增量的两路与后端的字面量一致', () => {
-    // 混成一路或多出一路，界面会把模型的自言自语当成结论铺出来
-    // ⚠ 真源在 `server/domain/llmcore/`，不在助手服务里：这两路增量是**所有**
-    // 接模型的服务共用的一份（ADR-0032），跟着助手走会让第二个服务改到时这条
-    // 闸看不见
     const source = readFileSync(
       join(
         process.cwd(),
@@ -366,8 +364,8 @@ describe('事件流的事件名两侧逐字相同', () => {
   })
 })
 
+/** 校验提问工具入参及回执字段与后端规格一致。 */
 describe('user.ask 的入参两侧逐字一致', () => {
-  // JSON Schema 自己的词，不是这个工具的参数名
   const VOCABULARY = new Set([
     'type',
     'description',
@@ -377,7 +375,7 @@ describe('user.ask 的入参两侧逐字一致', () => {
     'additionalProperties',
   ])
 
-  /** 后端那份规格里 `user.ask` 那一段。 */
+  /** 读取后端规格中的提问工具定义片段。 */
   function askBlock(): string {
     const source = readFileSync(CLIENT_SPECS_PATH, 'utf8')
     const from = source.indexOf(`name="${ASSISTANT_ASK_TOOL}"`)
@@ -385,7 +383,7 @@ describe('user.ask 的入参两侧逐字一致', () => {
     return from < 0 || to < 0 ? '' : source.slice(from, to)
   }
 
-  /** 那一段里出现的参数名（连选项自己的那三格）。 */
+  /** 提取提问工具定义中的参数与选项字段名。 */
   function backendKeys(): string[] {
     return [...askBlock().matchAll(/"(\w+)":/g)]
       .map((match) => match[1] ?? '')
@@ -393,11 +391,13 @@ describe('user.ask 的入参两侧逐字一致', () => {
       .sort()
   }
 
+  /** 验证已成功读取后端提问工具规格片段及字段。 */
   it('确实读到了后端那一段（读不到就等于这条闸没跑）', () => {
     expect(askBlock().length).toBeGreaterThan(0)
     expect(backendKeys().length).toBeGreaterThan(0)
   })
 
+  /** 验证提问工具参数与选项字段与前端类型完全一致。 */
   it('参数名一个不多一个不少', () => {
     const declared: Record<string, true> = {
       question: true,
@@ -416,12 +416,13 @@ describe('user.ask 的入参两侧逐字一致', () => {
     )
   })
 
+  /** 验证提问工具规格将问题与选项标记为必填。 */
   it('问题与选项两格是必给的', () => {
-    // ⚠ options 做成可选的话，模型会一路退回「不给选项的自由提问」
     const required = /\[\s*"question",\s*"options",?\s*\]/
     expect(required.test(askBlock())).toBe(true)
   })
 
+  /** 验证提问工具规格包含回执所需的全部字段名。 */
   it('回执那三格在规格里说清了', () => {
     const answer: Record<string, true> = {
       picked: true,

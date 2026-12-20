@@ -25,6 +25,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+// 含指标引用、数据表格与图表的示例报告文档。
 const DOC = {
   type: 'doc',
   content: [
@@ -40,6 +41,10 @@ const DOC = {
   ],
 }
 
+/**
+ * 挂载包含业务节点扩展与试算结果存储的测试编辑器。
+ * @param store 试算结果存储实例。
+ */
 function mountEditor(store = createPreviewStore()) {
   const host = document.createElement('div')
   document.body.appendChild(host)
@@ -62,10 +67,15 @@ function mountEditor(store = createPreviewStore()) {
   return { host, editor, store }
 }
 
+/**
+ * 读取编辑器当前文档对象。
+ * @param editor 编辑器实例。
+ */
 function current(editor: Editor): ReportDocument {
   return documentFrom(editor.getJSON())
 }
 
+/** 验证试算签名路径仅采集业务节点并与后端节点路径规则一致。 */
 it('路径与后端 walk_nodes 同口径，只收业务节点', () => {
   const { editor } = mountEditor()
   expect(Object.keys(previewSignatures(current(editor)))).toEqual([
@@ -75,6 +85,7 @@ it('路径与后端 walk_nodes 同口径，只收业务节点', () => {
   ])
 })
 
+/** 验证节点指纹不受属性顺序影响且属性变更后不再命中旧试算值。 */
 it('指纹不受属性书写顺序影响，属性一改就取不到旧值', () => {
   const preview = {
     period: '2026-09',
@@ -94,6 +105,10 @@ it('指纹不受属性书写顺序影响，属性一改就取不到旧值', () =
   expect(previewValue(null, 'content.1', '')).toBeNull()
 })
 
+/**
+ * 断言试算结果按 Word 版式渲染数值、表格与图表。
+ * @param host 编辑器挂载容器元素。
+ */
 function expectWordLayout(host: HTMLElement): void {
   const value = host.querySelector('[data-report-node="metricRef"]')
   expect(value?.textContent).toBe('123.45 kWh')
@@ -109,6 +124,7 @@ function expectWordLayout(host: HTMLElement): void {
   )
 }
 
+/** 验证试算后正文按 Word 版式展示结果并在修改配置后回退为占位骨架。 */
 it('试算后正文按 Word 版式显示数值、表格和图表，改配置后回到高保真骨架占位', async () => {
   const { host, editor, store } = mountEditor()
   expect(host.textContent).toContain('{能耗}kWh')
@@ -146,13 +162,13 @@ it('试算后正文按 Word 版式显示数值、表格和图表，改配置后�
     }),
   )
   const table = host.querySelector('[data-report-node="dsTable"]')
-  // 改过配置后回到高保真表格占位骨架（带实际列头与列宽比例，而非旧版空白条）
   expect(
     table?.querySelector('table.report-paper-table--skeleton'),
   ).not.toBeNull()
   expect(table?.textContent).toContain('点击配置')
 })
 
+/** 验证前方插入段落导致路径偏移后，无固定标识的节点不会误用旧位置试算值。 */
 it('前面插入段落后路径变化，无 node_id 的节点不会错拿别处的值', async () => {
   const { host, editor, store } = mountEditor()
   store.set({

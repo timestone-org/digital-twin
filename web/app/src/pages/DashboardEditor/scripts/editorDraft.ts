@@ -1,25 +1,21 @@
 /**
- * @fileoverview 编辑器的本地自动草稿：脏着的布局与元数据（名称/设计尺寸/chromeJson
- * 整包，含联动规则）每 10 秒落一次 localStorage，崩溃或误关标签页后能捡回来。
- * ⚠ 服务器版本更新（updatedAt 变了）的草稿静默丢弃：那说明这张屏在别处又被
- * 保存过，旧草稿盖上去等于把别人的改动退回去。
+ * @fileoverview 编辑器本地自动草稿的读写与清理工具，用于在异常退出后恢复未保存的布局与元数据，
+ * 并在服务端版本更新后自动失效旧草稿。
  */
 import type { DashboardNodePayload } from '@dt/contracts'
 
 import type { EditorMetaDraft } from './useEditorMeta'
 
-const PREFIX = 'dt.editor.draft.'
+const PREFIX = 'dt.editor.draft.' // 草稿存储键前缀
+const DRAFT_VERSION = 2 // 草稿结构版本号
+export const DRAFT_INTERVAL_MS = 10_000 // 自动落盘时间间隔（毫秒）
 
-/** 草稿结构版本：不兼容变更才递增，可选字段保持旧草稿可读。 */
-const DRAFT_VERSION = 2
-
-/** 自动落盘间隔。 */
-export const DRAFT_INTERVAL_MS = 10_000
-
+/** 可持久化保存的编辑器元数据草稿类型。 */
 export type StoredEditorMeta = Omit<EditorMetaDraft, 'themeJson'> & {
   themeJson?: Record<string, unknown>
 }
 
+/** 编辑器本地自动草稿数据结构。 */
 export interface EditorDraft {
   version: typeof DRAFT_VERSION
   /** 草稿基于的服务端版本时刻；与当前载荷不一致即失效。 */
@@ -29,11 +25,21 @@ export interface EditorDraft {
   meta: StoredEditorMeta | null
 }
 
+/**
+ * 生成指定大屏对应的草稿存储键。
+ * @param dashboardId 大屏 id
+ */
 function keyOf(dashboardId: string): string {
   return `${PREFIX}${dashboardId}`
 }
 
-/** 写草稿；localStorage 不可用（无痕/配额满）时静默放弃。 */
+/**
+ * 写入指定大屏的本地自动草稿；写入失败时静默忽略。
+ * @param dashboardId 大屏 id
+ * @param basedOnUpdatedAt 草稿所基于的服务端更新时间
+ * @param nodes 节点列表快照
+ * @param meta 元数据草稿或 null
+ */
 export function writeDraft(
   dashboardId: string,
   basedOnUpdatedAt: string,
@@ -50,19 +56,24 @@ export function writeDraft(
         meta,
       } satisfies EditorDraft),
     )
-  } catch {
-    /* 丢一次自动草稿不该打断编辑 */
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
+/**
+ * 判断未知值是否为普通对象字典。
+ * @param value 待校验值
+ */
 function isJsonBag(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 元数据载荷的形状校验；缺失主题字段的旧草稿沿用已加载主题。 */
+/**
+ * 校验未知值是否符合可存储的元数据草稿结构。
+ * @param value 待校验值
+ */
 function isDraftMeta(value: unknown): value is StoredEditorMeta {
   if (typeof value !== 'object' || value === null) return false
-  // Partial 断言只用于逐字段验型，验过才放行
   const shape = value as Partial<StoredEditorMeta>
   return (
     typeof shape.name === 'string' &&
@@ -74,10 +85,12 @@ function isDraftMeta(value: unknown): value is StoredEditorMeta {
   )
 }
 
-/** 草稿形状校验：版本不符（含旧版无版本号的草稿）一律不认。 */
+/**
+ * 校验未知值是否符合当前版本的编辑器草稿结构。
+ * @param value 待校验值
+ */
 function isDraft(value: unknown): value is EditorDraft {
   if (typeof value !== 'object' || value === null) return false
-  // Partial 断言只用于逐字段验型；节点深结构不复验——草稿只回灌本人刚编辑的数据
   const shape = value as Partial<EditorDraft>
   return (
     shape.version === DRAFT_VERSION &&
@@ -88,8 +101,9 @@ function isDraft(value: unknown): value is EditorDraft {
 }
 
 /**
- * 读草稿；形状或版本不对、或基于的版本已过期（服务端 updatedAt 不同）都给 null
- * 并顺手清掉。
+ * 读取指定大屏的有效草稿；结构不符、版本不匹配或已过期时清理并返回 null。
+ * @param dashboardId 大屏 id
+ * @param currentUpdatedAt 当前服务端更新时间
  */
 export function readDraft(
   dashboardId: string,
@@ -105,17 +119,18 @@ export function readDraft(
     }
     return parsed
   } catch {
-    // 坏 JSON 与坏形状同口径清掉，否则损坏条目每次进屏都重复 parse 失败
     clearDraft(dashboardId)
     return null
   }
 }
 
-/** 清掉草稿：保存成功后与失效时用。 */
+/**
+ * 清除指定大屏的本地自动草稿。
+ * @param dashboardId 大屏 id
+ */
 export function clearDraft(dashboardId: string): void {
   try {
     localStorage.removeItem(keyOf(dashboardId))
-  } catch {
-    /* 同上 */
-  }
+    // eslint-disable-next-line no-empty
+  } catch {}
 }

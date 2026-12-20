@@ -1,4 +1,4 @@
-/** @fileoverview 台账列表与草稿预览的数学结构、原文复制和长公式边界。 */
+/** @fileoverview 台账公式展示组件的排版渲染、原文复制与边界行为单元测试。 */
 import '@/testing/katexDom'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, it, expect, vi } from 'vitest'
@@ -10,12 +10,17 @@ vi.mock('@/utils/clipboard', () => ({ copyText: vi.fn() }))
 enableAutoUnmount(afterEach)
 afterEach(() => vi.resetAllMocks())
 
+/**
+ * 挂载 FormulaDisplay 组件用于测试。
+ * @param source 公式原文
+ */
 function render(source: string) {
   return mount(FormulaDisplay, {
     props: { source },
     global: { stubs: { teleport: true } },
   })
 }
+/** 验证各类合法公式保留预期的二维数学排版结构。 */
 it.each([
   ['({本期} - PREV({本期}, 1)) / PREV({本期}, 1) * 100', 'mfrac'],
   ["AVG_OVER({值}, '1h')", 'munder'],
@@ -35,6 +40,7 @@ it.each([
   ).toBe(true)
 })
 
+/** 验证未闭合或超限公式不转换排版并保留原文。 */
 it.each([
   '',
   '  ',
@@ -50,11 +56,13 @@ it.each([
   expect(sourceLatex(source)).toBeNull()
   expect(render(source).get('code').element.textContent).toBe(source)
 })
+/** 验证整除、求余和右结合连幂不会误排为真除法或左结合幂。 */
 it('整除、求余和连幂不误排为真除法或左结合幂', () => {
   const wrapper = render('{x} // 3 + {y} % 2 + 2 ** 3 ** 4')
   expect(wrapper.get('.katex-html').text()).toContain('整除')
   expect(wrapper.find('mfrac,msup').exists()).toBe(false)
 })
+/** 验证列名和引号内文本不被解释为运算符、宏或 HTML。 */
 it('列名和引号内的内容不得解释为运算符、宏或 HTML', () => {
   const source = String.raw`IF({A-B}>0, 'x,y/z', '<img src=x onerror=1>\href{javascript:1}{x}')`
   const wrapper = render(source)
@@ -62,6 +70,7 @@ it('列名和引号内的内容不得解释为运算符、宏或 HTML', () => {
   expect(wrapper.find('img,a,script,mfrac').exists()).toBe(false)
   expect(wrapper.findAll('math mtr')).toHaveLength(2)
 })
+/** 验证长变量切换编号展示时去重且复制操作保留原式。 */
 it('过长的变量可切为编号，同一个变量只出现一次，复制仍为原式', async () => {
   const key = '循环冷却水进水温度_1'
   const source = `{${key}}/({校准值}+{${key}})`
@@ -83,6 +92,7 @@ it('过长的变量可切为编号，同一个变量只出现一次，复制仍�
   await action.trigger('click')
   expect(wrapper.find('.ledger-variables').exists()).toBe(false)
 })
+/** 验证 2000 字符公式按原序完整保留全部变量。 */
 it('2000 字符的公式按原序保留全部 285 个变量', () => {
   const variables = Array.from(
     { length: 285 },

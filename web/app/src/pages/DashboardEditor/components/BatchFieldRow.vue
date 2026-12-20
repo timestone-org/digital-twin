@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 批量表单的一行：注册表派发的通用控件 + 「混合」徽标。
- * 用户一改即「统一为此值」，由上层写到全部选中节点。
+ * @fileoverview 批量配置表单单行字段，渲染配置控件并在值不一致时标记混合状态。
  */
 import { DtField, DtTag } from '@dt/ui'
 import { computed } from 'vue'
@@ -20,7 +19,6 @@ const emit = defineEmits<{
   config: [path: ConfigPath, value: unknown, isContinuous: boolean]
 }>()
 
-// 混合的开关、选项与多属性控件显示主选中的值。
 const controlValue = computed(() => {
   if (!props.state.isMixed) return props.state.value
   const type = props.state.field.type
@@ -29,10 +27,20 @@ const controlValue = computed(() => {
     : undefined
 })
 
+/**
+ * 向上发送当前字段的配置变更。
+ * @param value 新的字段值
+ * @param isContinuous 是否为连续调整中的中间值
+ */
 function onUpdate(value: unknown, isContinuous: boolean): void {
   emit('config', path.value, value, isContinuous)
 }
-/** 字体和样式控件包含多个独立覆盖项，清空子键即恢复继承。 */
+/**
+ * 向上发送复合字段子项的配置变更。
+ * @param key 子配置项键名
+ * @param value 新的子项值
+ * @param isContinuous 是否为连续调整中的中间值
+ */
 function updateSubkey(
   key: string,
   value: unknown,

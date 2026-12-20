@@ -1,13 +1,9 @@
-/**
- * @fileoverview 从视点清单里挑机位。纯选择逻辑，与归一化分开放——
- * 归一化只负责把外来 JSON 修成合法形状，挑哪个机位是运行态的决策。
- */
+/** @fileoverview 从视点清单选择默认机位与部件点击取景的纯逻辑。 */
 import type { TwinCamera, TwinFocusView, TwinPart } from './types'
 
 /**
- * 打开大屏时用的机位；一个都没标默认就用文档序第一个，一个视点都没有给 null。
- * ⚠ 多个都标了只认第一个：让「最后一个赢」会让人在列表里改顺序时莫名换镜头。
- * @param cameras 归一化后的视点
+ * 选择默认启动机位，无可用视点时返回 null。
+ * @param cameras 归一化后的视点列表
  */
 export function defaultCameraOf(
   cameras: readonly TwinCamera[],
@@ -17,12 +13,8 @@ export function defaultCameraOf(
 }
 
 /**
- * 这个视点站得住吗——机位与注视点必须分得开。
- *
- * ⚠ 两者重合时相机在看自己：`lookAt` 的方向向量是零向量，姿态解不出来，
- * 画面要么全黑要么乱转，而配置本身完全合法（一个刚新建、还没「取当前机位」
- * 的视点，两个坐标就都是原点）。这时候该退回自动取景，而不是飞过去。
- * @param camera 归一化后的视点
+ * 判断相机位置与注视点是否构成有效姿态。
+ * @param camera 待校验的机位姿态
  */
 export function isUsablePose(
   camera: Pick<TwinFocusView, 'position' | 'target'>,
@@ -32,13 +24,12 @@ export function isUsablePose(
   return Math.hypot(px - tx, py - ty, pz - tz) > MIN_POSE_SPAN
 }
 
-/** 机位与注视点至少要差这么远才算两个点。 */
-const MIN_POSE_SPAN = 1e-6
+const MIN_POSE_SPAN = 1e-6 // 机位与注视点的最小有效间距
 
 /**
- * 按所选来源解析部件点击取景，目标不可用时给 null。
- * @param part 归一化后的部件
- * @param cameras 归一化后的视点
+ * 按所选来源解析部件点击取景，目标不可用时返回 null。
+ * @param part 归一化后的部件配置
+ * @param cameras 归一化后的视点列表
  */
 export function partFocusView(
   part: Pick<TwinPart, 'click'>,

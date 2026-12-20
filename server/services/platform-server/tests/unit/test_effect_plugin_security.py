@@ -32,12 +32,13 @@ from platform_server.apps.assets.services.plugin_security import (
     validate_plugin_archive,
 )
 
-VALID_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
-VALID_JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 16
-VALID_WEBP = b"RIFF\x24\x00\x00\x00WEBP" + b"\x00" * 16
+VALID_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16  # 合法 PNG 魔数测试字节
+VALID_JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 16  # 合法 JPEG 魔数测试字节
+VALID_WEBP = b"RIFF\x24\x00\x00\x00WEBP" + b"\x00" * 16  # 合法 WEBP 测试字节
+# 合法顶点着色器
 VALID_VERT = "void main() { gl_Position = vec4(position, 1.0); }"
-VALID_FRAG = "void main() { gl_FragColor = vec4(1.0); }"
-VALID_ESM = (
+VALID_FRAG = "void main() { gl_FragColor = vec4(1.0); }"  # 合法片元着色器
+VALID_ESM = (  # 合法 ESM 插件入口示例
     "export default function createEffectPlugin() {\n"
     "  return { mount() {}, update() {}, dispose() {} }\n"
     "}\n"
@@ -49,6 +50,7 @@ def _make_zip(
     *,
     directories: tuple[str, ...] = (),
 ) -> bytes:
+    """打包内存中的压缩插件包字节串。Args: files, directories。"""
     buffer = io.BytesIO()
     with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
         for directory in directories:
@@ -68,6 +70,7 @@ def _base_manifest(
     entry: str = "shader.json",
     thumbnail: str = "",
 ) -> dict[str, object]:
+    """构造测试用基础插件清单字典。Args: slug, runtime, entry, thumbnail。"""
     return {
         "apiVersion": 1,
         "slug": slug,
@@ -93,6 +96,7 @@ def _base_manifest(
 
 
 def _valid_shader_spec() -> dict[str, object]:
+    """构造合法的着色器插件规格字典。"""
     return {
         "geometry": {"kind": "cylinder", "radiusTop": 1, "height": 2},
         "material": {
@@ -106,6 +110,7 @@ def _valid_shader_spec() -> dict[str, object]:
 
 
 def test_builtin_effect_plugin_manifests_all_validate() -> None:
+    """验证内置特效插件清单全部通过校验且标识生成稳定。"""
     manifests = load_builtin_effect_plugin_manifests()
     assert len(manifests) == 5
     slugs: set[str] = set()
@@ -130,6 +135,10 @@ def test_builtin_effect_plugin_manifests_all_validate() -> None:
 def test_builtin_catalog_loader_rejects_non_list_and_skips_non_dicts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证内置目录加载器拒绝非数组并跳过非对象项。
+
+    Args: tmp_path, monkeypatch。
+    """
     bad_catalog = tmp_path / "bad.json"
     bad_catalog.write_text('{"not": "a-list"}', encoding="utf-8")
     monkeypatch.setattr(builtin_plugins, "_CATALOG_PATH", bad_catalog)
@@ -146,6 +155,7 @@ def test_builtin_catalog_loader_rejects_non_list_and_skips_non_dicts(
 
 
 def test_valid_shader_plugin_archive_with_images_and_dirs_passes() -> None:
+    """验证含图片资源与目录项的合法着色器插件包通过安检。"""
     archive = _make_zip(
         {
             "plugin.json": json.dumps(_base_manifest(thumbnail="thumb.png")),
@@ -167,6 +177,7 @@ def test_valid_shader_plugin_archive_with_images_and_dirs_passes() -> None:
 
 
 def test_valid_declarative_and_builtin_prefix_override_pass() -> None:
+    """验证声明式插件包及允许内置前缀覆写时通过安检。"""
     archive = _make_zip(
         {
             "plugin.json": json.dumps(
@@ -185,6 +196,7 @@ def test_valid_declarative_and_builtin_prefix_override_pass() -> None:
 
 
 def test_valid_esm_plugin_strips_comments_before_scanning() -> None:
+    """验证 ESM 插件安检忽略注释中的敏感词。"""
     archive = _make_zip(
         {
             "plugin.json": json.dumps(
@@ -258,6 +270,7 @@ def test_valid_esm_plugin_strips_comments_before_scanning() -> None:
     ],
 )
 def test_esm_security_scanner_rejects_forbidden_apis(bad_code: str) -> None:
+    """验证 ESM 插件安检拦截禁用接口与危险语法。Args: bad_code。"""
     archive = _make_zip(
         {
             "plugin.json": json.dumps(
@@ -271,6 +284,7 @@ def test_esm_security_scanner_rejects_forbidden_apis(bad_code: str) -> None:
 
 
 def test_esm_scanner_rejects_oversized_and_non_utf8_entry() -> None:
+    """验证 ESM 插件安检拒绝超限及非 UTF-8 入口文件。"""
     oversized = _make_zip(
         {
             "plugin.json": json.dumps(
@@ -297,6 +311,7 @@ def test_esm_scanner_rejects_oversized_and_non_utf8_entry() -> None:
 
 
 def test_archive_rejects_empty_oversized_and_corrupt_zip() -> None:
+    """验证插件包安检拒绝空包、超限包与损坏压缩包。"""
     with pytest.raises(EffectPluginArchiveInvalid, match="插件包为空"):
         validate_plugin_archive(b"")
 
@@ -333,6 +348,7 @@ def test_archive_rejects_empty_oversized_and_corrupt_zip() -> None:
     ],
 )
 def test_archive_rejects_unsafe_member_paths(bad_path: str) -> None:
+    """验证插件包安检拒绝各类不安全成员路径。Args: bad_path。"""
     archive = _make_zip(
         {
             "plugin.json": json.dumps(_base_manifest()),
@@ -344,6 +360,7 @@ def test_archive_rejects_unsafe_member_paths(bad_path: str) -> None:
 
 
 def test_archive_rejects_symlink_duplicate_path_and_bad_extension() -> None:
+    """验证插件包安检拒绝符号链接、重复路径与非法扩展名。"""
     buffer = io.BytesIO()
     with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
         link_info = ZipInfo("link.json")
@@ -372,6 +389,7 @@ def test_archive_rejects_symlink_duplicate_path_and_bad_extension() -> None:
 def test_archive_rejects_file_count_single_size_and_total_uncompressed() -> (
     None
 ):
+    """验证插件包安检拒绝文件数、单文件体积及总大小超限。"""
     too_many = _make_zip(
         {f"f{index}.md": "x" for index in range(MAX_FILE_COUNT + 1)}
     )
@@ -412,6 +430,10 @@ def test_archive_rejects_file_count_single_size_and_total_uncompressed() -> (
 def test_archive_rejects_spoofed_image_headers(
     filename: str, payload: bytes, expected_msg: str
 ) -> None:
+    """验证插件包安检拒绝伪造文件头的图片。
+
+    Args: filename, payload, expected_msg。
+    """
     archive = _make_zip(
         {
             "plugin.json": json.dumps(_base_manifest()),
@@ -423,6 +445,7 @@ def test_archive_rejects_spoofed_image_headers(
 
 
 def test_manifest_validation_errors_cover_missing_json_and_schema() -> None:
+    """验证清单校验覆盖缺失、格式错误、非法字段与保留前缀。"""
     missing_manifest = _make_zip({"README.md": "hi"})
     with pytest.raises(EffectPluginManifestInvalid, match="缺少必需文件"):
         validate_plugin_archive(missing_manifest)
@@ -463,6 +486,7 @@ def test_manifest_validation_errors_cover_missing_json_and_schema() -> None:
 
 
 def test_runtime_files_reject_missing_entry_and_missing_thumbnail() -> None:
+    """验证运行时文件校验拒绝空入口、缺失入口及缺失封面图。"""
     empty_entry = _make_zip(
         {"plugin.json": json.dumps(_base_manifest(entry=""))}
     )
@@ -529,6 +553,7 @@ def test_runtime_files_reject_missing_entry_and_missing_thumbnail() -> None:
 def test_shader_runtime_rejects_malformed_shader_spec(
     shader_spec: object, expected_msg: str
 ) -> None:
+    """验证着色器运行时拒绝异常规格定义。Args: shader_spec, expected_msg。"""
     archive = _make_zip(
         {
             "plugin.json": json.dumps(_base_manifest()),
@@ -542,6 +567,7 @@ def test_shader_runtime_rejects_malformed_shader_spec(
 
 
 def test_declarative_runtime_rejects_invalid_templates() -> None:
+    """验证声明式运行时拒绝非法模板结构与未知目标类型。"""
     array_template = _make_zip(
         {
             "plugin.json": json.dumps(
@@ -566,6 +592,7 @@ def test_declarative_runtime_rejects_invalid_templates() -> None:
 
 
 def test_shader_rejects_bad_glsl_and_smuggled_mjs() -> None:
+    """验证着色器安检拒绝危险着色器代码及夹带脚本文件。"""
     shader_json = {
         "geometry": {"kind": "box"},
         "material": {"vertexShader": "v.glsl", "fragmentShader": "f.glsl"},
@@ -603,7 +630,7 @@ def test_shader_rejects_bad_glsl_and_smuggled_mjs() -> None:
 
 
 def test_esm_scanner_blocks_comment_string_and_syntax_bypasses() -> None:
-    """字符串里的伪注释、大写 .MJS、次级 .mjs 与语法变形都不得绕过安检。"""
+    """验证伪注释、大小写脚本后缀及语法变形无法绕过安检。"""
     bypasses = [
         'const a = "/*"; fetch("https://evil.example"); const b = "*/";\n'
         + VALID_ESM,
@@ -651,7 +678,7 @@ def test_esm_scanner_blocks_comment_string_and_syntax_bypasses() -> None:
 
 
 def test_example_plugins_pass_hardened_security_scan() -> None:
-    """仓库自带示例特效插件在加固静态安检后必须全部继续通过。"""
+    """验证仓库内置示例特效插件全部通过安全扫描。"""
     repo_root = Path(__file__).resolve().parents[5]
     examples_root = repo_root / "examples" / "effect-plugins"
     for plugin_dir in sorted(examples_root.iterdir()):
@@ -667,7 +694,7 @@ def test_example_plugins_pass_hardened_security_scan() -> None:
 
 
 def test_zip_bomb_is_rejected_with_bounded_memory() -> None:
-    """高压缩比炸弹必须在流式读取阶段即被拒绝，不得先把整份解压进内存。"""
+    """验证高压缩比插件包在读取阶段被体积上限拒绝。"""
     buf = io.BytesIO()
     with ZipFile(buf, "w", compression=ZIP_DEFLATED, compresslevel=9) as zf:
         zf.writestr("bomb.md", b"\x00" * (20 * 1024 * 1024))

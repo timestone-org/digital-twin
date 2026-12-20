@@ -1,8 +1,4 @@
-"""模型接入与调用外壳。
-
-⚠ 这一包对外只认这个再导出面：适配器与注册表的内部形状可以随时改，
-而 `planning/turn.py` 与 `advance_service.py` 只该认 `ModelChoice`。
-"""
+"""模型接入与调用接口再导出模块。"""
 
 from ai_assistant.llm.adapters import (
     AdapterDeps,

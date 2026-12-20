@@ -1,8 +1,6 @@
-"""归档缓冲：心跳补发 + 有界缓冲 + 定期落 Redis Stream。
+"""归档缓冲模块：负责订阅心跳补发、待归档读数暂存与定期写入归档流。
 
-数据流见 COLLECT_DESIGN.md §4.3 的 ③⑥；准入判定在 admission.py，从 Stream
-到库的那一段在 writer.py。
-⚠ 本模块只认四元组 `(point_code, value, ts_ms, quality)`，不认识任何驱动。
+数据流见 docs/COLLECT_DESIGN.md §4.3 的 ③⑥。
 """
 
 import asyncio
@@ -31,28 +29,31 @@ from timeseries import Quality
 
 _logger = get_logger("collect.archive.buffer")
 
-# 一次 flush 之间的最小间隔下限，防止把配置写成 0 之后空转打满 CPU
-MIN_FLUSH_INTERVAL_MS = 50
-# 心跳补发的扫描周期。⚠ 不跟 flush 走：flush 默认 300ms，两万个点位每拍扫一遍
-# 是白烧 CPU，而心跳本身是秒级以上的粒度，一秒扫一遍绰绰有余
-HEARTBEAT_SWEEP_INTERVAL_MS = 1_000
+MIN_FLUSH_INTERVAL_MS = 50  # 最小刷写间隔毫秒数
+HEARTBEAT_SWEEP_INTERVAL_MS = 1_000  # 心跳扫描周期毫秒数
 
 
 class SourceLiveness(Protocol):
-    """数据源此刻连着没有、是不是靠订阅取数。真实现是 supervisor，测试用假件。
+    """数据源在线状态与订阅模式查询协议。"""
 
-    ⚠ 两问都要：只有**在线且订阅**的数据源需要补心跳（订阅只在值变了才回调），
-    而**掉线**的数据源要把「见过」的读数忘掉；轮询着的数据源两样都不做。
-    """
+    def is_online(self, source_id: UUID) -> bool:
+        """判断指定数据源当前是否在线。
 
-    def is_online(self, source_id: UUID) -> bool: ...
+        Args: source_id。
+        """
+        ...
 
-    def is_subscribing(self, source_id: UUID) -> bool: ...
+    def is_subscribing(self, source_id: UUID) -> bool:
+        """判断指定数据源当前是否处于订阅模式。
+
+        Args: source_id。
+        """
+        ...
 
 
 @dataclass(frozen=True)
 class ArchiveRow:
-    """一条待落库的历史。`source_id` 在流键里，不在行里重复。"""
+    """单条待归档历史读数记录。"""
 
     point_code: str
     value: object
@@ -60,10 +61,7 @@ class ArchiveRow:
     quality: Quality
 
     def to_payload(self) -> dict[str, object]:
-        """编成 Stream 条目里的一行。
-
-        ⚠ 字段名是 buffer 与 writer 之间的契约，改它要先改契约测试。
-        """
+        """将记录序列化为归档流条目载荷。"""
         return {
             "point_code": self.point_code,
             "value": self.value,
@@ -74,18 +72,17 @@ class ArchiveRow:
 
 @dataclass(frozen=True)
 class ArchiveOptions:
-    """缓冲的容量与节奏（环境变量给的默认值；计划里的运行参数覆盖它们）。"""
+    """归档缓冲容量、批大小与刷写节奏配置。"""
 
     flush_interval_ms: int
     max_rows: int
     batch_rows: int
     stream_maxlen: int
-    # 归档总开关的环境变量默认值。⚠ 关掉之后完全没有报错，只是从此不再归档
     is_enabled: bool = True
 
 
 class ArchiveBuffer:
-    """全部数据源的归档缓冲，加一条定期落 Stream 的循环。"""
+    """管理全部数据源的归档缓冲并定期写入归档流。"""
 
     def __init__(
         self,
@@ -95,7 +92,7 @@ class ArchiveBuffer:
         options: ArchiveOptions,
         clock: Clock = utc_now_ms,
     ) -> None:
-        """按流、计划面与容量初始化，构造时不起任何任务。
+        """初始化归档缓冲及其配置。
 
         Args: stream, plan, options, clock。
         """
@@ -106,60 +103,50 @@ class ArchiveBuffer:
         self._interval_s = (
             max(options.flush_interval_ms, MIN_FLUSH_INTERVAL_MS) / 1000
         )
-        # ⚠ 有界队列：满了 append 会挤掉最旧的一条。参考实现这里是无界 list，
-        # 落库一卡就无限涨——这是它最难查的那类问题
         self._rows: deque[tuple[UUID, ArchiveRow]] = deque(
             maxlen=options.max_rows
         )
         self._gate = AdmissionGate(clock=clock)
         self._policies: dict[PointKey, ArchivePolicy] = {}
         self._plan_version: str | None = None
-        # 数据源在线状态的口。⚠ 晚绑（见 `bind_liveness`），没绑之前不补心跳
         self._liveness: SourceLiveness | None = None
         self._swept_at_ms = 0
         self._heartbeats = 0
         self._stopped = asyncio.Event()
-        # ⚠ 强引用：事件循环只持有任务的弱引用，丢了引用的任务可能随时消失
         self._task: asyncio.Task[None] | None = None
         self._dropped = 0
-        # 其中因缓冲满被挤掉的那部分。两个原因分开记：把写不出去算成「缓冲
-        # 满了」，会让人去调上限，而真正的原因是 Redis 不可达
         self._overflowed = 0
         self._reported_overflows = 0
 
     @property
     def dropped(self) -> int:
-        """被挤掉或写不出去而丢掉的行数。静默丢弃最难查，所以要能读出来。"""
+        """返回累计丢弃的归档行数。"""
         return self._dropped
 
     @property
     def overflowed(self) -> int:
-        """其中因缓冲满被挤掉的行数。"""
+        """返回因缓冲容量满而丢弃的归档行数。"""
         return self._overflowed
 
     @property
     def pending(self) -> int:
-        """此刻缓冲里的行数。"""
+        """返回当前缓冲中待写入的归档行数。"""
         return len(self._rows)
 
     @property
     def heartbeats(self) -> int:
-        """累计补发的心跳行数。"""
+        """返回累计补发的心跳归档行数。"""
         return self._heartbeats
 
     def bind_liveness(self, liveness: SourceLiveness) -> None:
-        """挂上「数据源在线状态」的口。
-
-        ⚠ 构造之后才挂而不是构造时传：真实现是 supervisor，而 supervisor 的
-        会话工厂又要拿本缓冲的 sink——两头互相持有，只能有一头晚绑。没挂之前
-        不补任何心跳：宁可少写，也不拿一份不知道在不在线的基线造行。
+        """绑定数据源在线状态与订阅模式查询对象。
 
         Args: liveness。
         """
         self._liveness = liveness
 
     def sink_for(self, source_id: UUID) -> ValueSink:
-        """取一个数据源的归档支线，与快照支线并联挂在同一个 `ValueSink` 上。
+        """为指定数据源创建归档读数接收回调。
 
         Args: source_id。
         """
@@ -167,6 +154,10 @@ class ArchiveBuffer:
         def record(
             point_code: str, value: object, ts_ms: int, quality: Quality
         ) -> None:
+            """转发指定数据源的单条采样读数至归档缓冲。
+
+            Args: point_code, value, ts_ms, quality。
+            """
             self.record(source_id, point_code, value, ts_ms, quality)
 
         return record
@@ -179,10 +170,7 @@ class ArchiveBuffer:
         ts_ms: int,
         quality: Quality,
     ) -> None:
-        """按准入规则收一条读数。
-
-        ⚠ **纯同步、零 await**：它跑在协议库的回调里（COLLECT_DESIGN.md §4.1）。
-        也正因为零 await，`_swap()` 不会在换到一半时被打断，不需要锁。
+        """按准入规则接收并暂存单条采样读数。
 
         Args: source_id, point_code, value, ts_ms, quality。
         """
@@ -206,11 +194,14 @@ class ArchiveBuffer:
             self._push(source_id, ArchiveRow(point_code, *sample))
 
     def invalidate_point(self, source_id: UUID, point_code: str) -> None:
-        """废弃已失效点位的观测与准入基线。Args: source_id, point_code。"""
+        """清除指定点位的观测记录与归档准入基线。
+
+        Args: source_id, point_code。
+        """
         self._gate.invalidate((source_id, point_code))
 
     def _push(self, source_id: UUID, row: ArchiveRow) -> None:
-        """把一行排进缓冲；满了就挤掉最旧的并记账。
+        """将单条待归档记录写入缓冲并在满载时丢弃最旧记录。
 
         Args: source_id, row。
         """
@@ -220,17 +211,13 @@ class ArchiveBuffer:
         self._rows.append((source_id, row))
 
     async def start(self) -> None:
-        """起 flush 循环。"""
+        """启动定期刷写任务。"""
         self._stopped.clear()
         self._refresh_policies()
         self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
-        """停循环并把**尾帧**推进流里。
-
-        ⚠ 尾帧不能丢：collector 是链路末端，退出时缓冲里的行没有第二个来源。
-        writer 排在本组件之后停，就是为了把这一帧排干（runtime-resilience §8）。
-        """
+        """停止刷写任务并刷出缓冲中的剩余记录。"""
         self._stopped.set()
         task, self._task = self._task, None
         if task is not None:
@@ -238,7 +225,7 @@ class ArchiveBuffer:
         await self.flush_once()
 
     async def flush_once(self) -> None:
-        """先补心跳，再把这一窗的行按数据源分组推进各自的流。"""
+        """执行一次心跳补发并将当前窗口记录按数据源写入归档流。"""
         self._refresh_policies()
         self._heartbeat()
         pending = self._swap()
@@ -247,14 +234,7 @@ class ArchiveBuffer:
         self._report_overflow()
 
     def _heartbeat(self) -> None:
-        """给在线订阅着、却很久没变的点位补心跳行（COLLECT_DESIGN.md §4.3 ③'）。
-
-        ⚠ 订阅只在值变了才回调：稳定的点位在 `record` 里永远等不到「心跳到期」
-        那条准入，库里就是几个月一行，台账按桶折算的每一档都取不到它。轮询
-        不在此列——每一轮都把读数送进准入，那条准入自己会收。
-        ⚠ 掉线的数据源不补，且忘掉它「见过」的读数：重连之前谁也不知道现场
-        的值还是不是这个；重连后订阅会把初值重新推一遍，从那一条起再补。
-        """
+        """为在线订阅点位补发到期心跳并清理离线数据源观测记录。"""
         liveness = self._liveness
         if liveness is None:
             return
@@ -279,7 +259,7 @@ class ArchiveBuffer:
                 self._heartbeat_one(key, now_ms)
 
     def _heartbeat_one(self, key: PointKey, now_ms: int) -> None:
-        """一个点位到期就补一行。
+        """尝试为单个点位生成并入队到期心跳记录。
 
         Args: key, now_ms。
         """
@@ -297,16 +277,13 @@ class ArchiveBuffer:
         )
 
     def _swap(self) -> list[tuple[UUID, ArchiveRow]]:
-        """取走这一窗的全部行，并换上一个空队列。
-
-        容量在这里现取：运行参数把上限改了，下一窗就按新上限走。
-        """
+        """取出当前窗口全部待写记录并重置缓冲容量。"""
         pending = list(self._rows)
         self._rows = deque(maxlen=self._max_rows_now())
         return pending
 
     def _enabled_now(self) -> bool:
-        """此刻归档总开关：计划覆盖值优先，环境变量兜底。"""
+        """返回当前生效的归档总开关状态。"""
         override = tuning.bool_param(
             self._plan.current,
             tuning.SECTION_ARCHIVE,
@@ -315,7 +292,7 @@ class ArchiveBuffer:
         return override if override is not None else self._options.is_enabled
 
     def _max_rows_now(self) -> int:
-        """此刻的缓冲行数上限。"""
+        """返回当前生效的缓冲最大行数上限。"""
         override = tuning.int_param(
             self._plan.current,
             tuning.SECTION_ARCHIVE,
@@ -324,14 +301,14 @@ class ArchiveBuffer:
         return override if override is not None else self._options.max_rows
 
     def _batch_rows_now(self) -> int:
-        """此刻的单批行数。"""
+        """返回当前生效的单批写入行数。"""
         override = tuning.int_param(
             self._plan.current, tuning.SECTION_ARCHIVE, tuning.KEY_BATCH_ROWS
         )
         return override if override is not None else self._options.batch_rows
 
     def _stream_maxlen_now(self) -> int:
-        """此刻的流上限。"""
+        """返回当前生效的归档流长度上限。"""
         override = tuning.int_param(
             self._plan.current,
             tuning.SECTION_ARCHIVE,
@@ -342,15 +319,7 @@ class ArchiveBuffer:
     async def _append(
         self, source_id: UUID, rows: Sequence[ArchiveRow]
     ) -> None:
-        """把一个数据源的行按批推进流。
-
-        ⚠ 写失败**绝不许抛回采集热路径**：采集断了是事故，归档断了是降级
-        （COLLECT_DESIGN.md §4.3）。
-        ⚠ 一批失败就整个数据源不再往下写，且**剩下的批一并计入丢弃**：只数
-        当前这批，账面上就会少掉后面那些谁也没写出去的行。
-        ⚠ 收的是 `Exception` 不是 `AppError`：Redis 客户端不只抛 RedisError，
-        而漏网的那一类会顺着 flush 逃出去带走整条循环——归档就此永久停摆，
-        而进程还活着、探针还绿着。
+        """将指定数据源的待归档记录分批追加至归档流。
 
         Args: source_id, rows。
         """
@@ -380,7 +349,7 @@ class ArchiveBuffer:
     def _warn_if_full(
         self, source_id: UUID, length: int, *, maxlen: int
     ) -> None:
-        """流顶到上限就等于在丢最旧的历史，必须响亮。
+        """当归档流达到容量上限时记录告警日志。
 
         Args: source_id, length, maxlen。
         """
@@ -395,7 +364,7 @@ class ArchiveBuffer:
         )
 
     def _report_overflow(self) -> None:
-        """这一窗新挤掉了行就报一次，不是每挤掉一行报一次。"""
+        """当本窗口发生缓冲溢出丢弃时记录错误日志。"""
         if self._overflowed == self._reported_overflows:
             return
         _logger.error(
@@ -408,7 +377,7 @@ class ArchiveBuffer:
         self._reported_overflows = self._overflowed
 
     def _refresh_policies(self) -> None:
-        """计划版本变了才重建索引与基线。没变就是一次比较。"""
+        """在采集计划版本变化时刷新点位归档策略与保留集合。"""
         plan = self._plan.current
         if plan is None or plan.version == self._plan_version:
             return
@@ -426,7 +395,7 @@ class ArchiveBuffer:
         self._gate.retain(frozenset(self._policies), archive_keys=archive_keys)
 
     async def _loop(self) -> None:
-        """按周期 flush，直到被叫停。"""
+        """按配置周期持续执行刷写直至收到停止信号。"""
         while not self._stopped.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
@@ -438,7 +407,7 @@ class ArchiveBuffer:
 def _by_source(
     pending: Sequence[tuple[UUID, ArchiveRow]],
 ) -> list[tuple[UUID, list[ArchiveRow]]]:
-    """按数据源分组，组内保持时间顺序。
+    """按数据源对缓冲记录分组并保持组内原有顺序。
 
     Args: pending。
     """
@@ -451,7 +420,7 @@ def _by_source(
 def _batched(
     rows: Sequence[ArchiveRow], size: int
 ) -> Iterator[Sequence[ArchiveRow]]:
-    """按上限切批。
+    """按指定批大小切分待归档记录序列。
 
     Args: rows, size。
     """
@@ -460,7 +429,7 @@ def _batched(
 
 
 def encode_rows(rows: Sequence[ArchiveRow]) -> list[Mapping[str, object]]:
-    """把一批行编成 Stream 载荷。契约测试与 writer 共用这一份。
+    """将一组归档记录序列化为归档流载荷列表。
 
     Args: rows。
     """

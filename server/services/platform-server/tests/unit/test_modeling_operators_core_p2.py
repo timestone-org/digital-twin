@@ -1,4 +1,4 @@
-"""建模算子核心 P2 回归测试：相关性、漂移乱序、窗列去重、浮点类目与重复列。"""
+"""建模算子相关性、漂移、窗列去重、浮点类目与重复列校验测试。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -34,6 +34,7 @@ from platform_server.apps.modeling.services.frame_source import SourceRequest
 
 
 def test_select_feature_correlation_uses_target_role_after_split() -> None:
+    """验证切分后特征选择按目标角色计算相关性。"""
     rows = tuple(
         (1000.0 if i % 2 == 0 else -1000.0, float(i) * 0.001, float(i) * 2.0)
         for i in range(20)
@@ -69,6 +70,7 @@ def test_select_feature_correlation_uses_target_role_after_split() -> None:
 
 
 def test_drift_items_handles_descending_and_unsorted_timestamps() -> None:
+    """验证漂移统计正确处理降序与乱序时间戳。"""
     descending = tuple(1700000000000 + (9 - i) * 3600000 for i in range(10))
     items = drift_items(scored_of([1.0] * 10, [0.0] * 10, descending))
     assert items
@@ -88,6 +90,7 @@ def test_drift_items_handles_descending_and_unsorted_timestamps() -> None:
 def test_lag_and_rolling_deduplicate_columns_without_duplicate_frame_keys() -> (
     None
 ):
+    """验证滞后与滚动特征算子对重复输入列去重。"""
     frame = Frame(
         columns=(
             FrameColumn(key="x", name="x", dtype="number", role=ROLE_FEATURE),
@@ -119,6 +122,7 @@ def test_lag_and_rolling_deduplicate_columns_without_duplicate_frame_keys() -> (
 
 
 def test_binary_logit_fits_non_integer_float_targets() -> None:
+    """验证二分类逻辑回归支持非整数浮点目标值。"""
     frame = Frame(
         columns=(
             FrameColumn(key="x", name="x", dtype="number", role=ROLE_FEATURE),
@@ -146,6 +150,7 @@ def test_binary_logit_fits_non_integer_float_targets() -> None:
 async def test_select_feature_pca_and_ledger_source_reject_duplicate_columns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证特征选择、主成分与数据源拒绝重复列名。Args: monkeypatch。"""
     with pytest.raises(ValidationError, match="不能重复"):
         SelectFeatureConfig(columns=["x1", "x1", "x2"], top_k=2)
     with pytest.raises(ValidationError, match="不能重复"):

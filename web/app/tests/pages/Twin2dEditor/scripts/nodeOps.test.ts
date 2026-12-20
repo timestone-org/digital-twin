@@ -1,10 +1,5 @@
 /**
- * @fileoverview 契约：节点的增删改、复制、层序与对齐分布全是纯函数，改完再归一化不变形；
- * 删节点必须把挂在它上头的连线一起报出来。
- *
- * ⚠ 什么都没改时必须原样返回入参那个引用——文档态按引用判要不要压一帧撤销，
- * 换了新引用却什么都没改，撤销键上就多出一格按了没反应的空步。
- * ⚠ 改值那一支不过归一化：过了的话文本框逐键写回时会把用户刚敲下的空格 trim 掉。
+ * @fileoverview 验证节点新增、改值、复制、删除、层序、对齐与分布操作的纯函数契约。
  */
 import { normalizeNodeStyles, normalizeTwin2dConfig } from '@dt/twin2d'
 import type { Twin2dConfig, Twin2dNodeStyle } from '@dt/twin2d'
@@ -25,7 +20,7 @@ import {
   updateNode,
 } from '@/pages/Twin2dEditor/scripts/nodeOps'
 
-/** 一只 40×20 的样式盒，算对齐时的宽高就取它。 */
+// 对齐测试使用的节点样式映射
 const STYLES: ReadonlyMap<string, Twin2dNodeStyle> = new Map(
   normalizeNodeStyles([{ id: 'sty', size: { w: 40, h: 20 } }]).map((style) => [
     style.id,
@@ -33,7 +28,10 @@ const STYLES: ReadonlyMap<string, Twin2dNodeStyle> = new Map(
   ]),
 )
 
-/** 造 id 的桩：按调用次序发号，用例才断言得出具体的 id。 */
+/**
+ * 创建按调用顺序递增发号的 ID 生成器。
+ * @param prefix ID 前缀
+ */
 function idSeries(prefix: string): () => string {
   let seq = 0
   return () => {
@@ -42,6 +40,7 @@ function idSeries(prefix: string): () => string {
   }
 }
 
+/** 构造包含样式、节点和连线的测试画布配置。 */
 function configOf(): Twin2dConfig {
   return normalizeTwin2dConfig({
     styles: [{ id: 'sty', size: { w: 40, h: 20 } }],
@@ -67,11 +66,17 @@ function configOf(): Twin2dConfig {
   })
 }
 
+/**
+ * 提取配置中所有节点的 ID 列表。
+ * @param config 画布配置
+ */
 function idsOf(config: Twin2dConfig): string[] {
   return config.nodes.map((node) => node.id)
 }
 
+/** 验证节点 ID 生成与去重行为。 */
 describe('id 工厂', () => {
+  /** 验证生成的随机 ID 包含前缀且长度固定。 */
   it('随机 id 带前缀且长度稳定', () => {
     const id = newTwin2dId('node')
 
@@ -79,13 +84,14 @@ describe('id 工厂', () => {
     expect(id).toHaveLength('node-'.length + 6)
   })
 
+  /** 验证生成 ID 时会跳过已被占用的值。 */
   it('避开已占用的 id', () => {
     const taken = new Set(['x-1', 'x-2'])
 
     expect(freshTwin2dId('x', taken, idSeries('x-'))).toBe('x-3')
   })
 
-  // ⚠ 注入的工厂只发一个固定值时不许死循环，也不许交出重名的 id
+  /** 验证自定义工厂持续返回重名值时会回退到序号生成。 */
   it('工厂只会给重名时改走序号', () => {
     const taken = new Set(['x-0', 'x-1'])
 
@@ -93,7 +99,9 @@ describe('id 工厂', () => {
   })
 })
 
+/** 验证新增节点操作。 */
 describe('新增', () => {
+  /** 验证新节点追加在末尾并返回其 ID。 */
   it('追加在末尾并交出新 id', () => {
     const next = addNode(configOf(), { styleId: 'sty', x: 8, y: 9 }, () => 'n9')
 
@@ -102,6 +110,7 @@ describe('新增', () => {
     expect(next.config.nodes.at(-1)?.x).toBe(8)
   })
 
+  /** 验证缺失字段由归一化补全默认属性。 */
   it('缺省交给归一化补，不在这里抄一份', () => {
     const next = addNode(configOf(), { styleId: 'sty' }, () => 'n9')
 
@@ -109,6 +118,7 @@ describe('新增', () => {
     expect(next.config.nodes.at(-1)?.rotate).toBe(0)
   })
 
+  /** 验证新增结果再次归一化保持幂等。 */
   it('改完再归一化不变形', () => {
     const next = addNode(configOf(), { styleId: 'sty' }, () => 'n9').config
 
@@ -116,7 +126,9 @@ describe('新增', () => {
   })
 })
 
+/** 验证更新节点属性操作。 */
 describe('改值', () => {
+  /** 验证仅替换目标节点引用并保留其余节点引用。 */
   it('只换被点名的那一个，没动的那些连引用都不换', () => {
     const config = configOf()
 
@@ -127,19 +139,21 @@ describe('改值', () => {
     expect(next.nodes[0]).toBe(config.nodes[0])
   })
 
+  /** 验证目标节点不存在时返回原配置引用。 */
   it('节点不在就原样返回入参那个引用', () => {
     const config = configOf()
 
     expect(updateNode(config, 'nope', { label: 'x' })).toBe(config)
   })
 
-  // ⚠ 逐键写回时归一化会把刚敲下的空格 trim 掉，那个空格就永远打不出来
+  /** 验证改值保留用户输入中的尾随空格。 */
   it('改值不过归一化，用户敲的空格留得住', () => {
     const next = updateNode(configOf(), 'a', { label: '一号 ' })
 
     expect(next.nodes[0]?.label).toBe('一号 ')
   })
 
+  /** 验证合法改值结果再次归一化保持幂等。 */
   it('取值干净时改完再归一化不变形', () => {
     const next = updateNode(configOf(), 'a', { label: '一号' })
 
@@ -147,7 +161,9 @@ describe('改值', () => {
   })
 })
 
+/** 验证复制节点操作。 */
 describe('复制', () => {
+  /** 验证副本插入原节点之后并应用位移偏移。 */
   it('每份副本插在原件后面并带上位移', () => {
     const next = duplicateNodes(
       configOf(),
@@ -162,19 +178,21 @@ describe('复制', () => {
     expect(next.config.nodes[1]?.y).toBe(20)
   })
 
-  // ⚠ 跟着复制就得替用户决定副本连谁，而那不是按下这个键时想的事
+  /** 验证复制节点时不复制关联连线。 */
   it('挂在原节点上的连线不跟着复制', () => {
     const next = duplicateNodes(configOf(), ['a'], { x: 0, y: 0 })
 
     expect(next.config.edges).toHaveLength(2)
   })
 
+  /** 验证未命中任何节点时返回原配置引用。 */
   it('一个都没点中时原样返回入参那个引用', () => {
     const config = configOf()
 
     expect(duplicateNodes(config, ['nope'], { x: 1, y: 1 }).config).toBe(config)
   })
 
+  /** 验证复制结果再次归一化保持幂等。 */
   it('改完再归一化不变形', () => {
     const next = duplicateNodes(configOf(), ['b'], { x: 4, y: 4 }).config
 
@@ -182,8 +200,9 @@ describe('复制', () => {
   })
 })
 
+/** 验证删除节点操作。 */
 describe('删除', () => {
-  // ⚠ 只报被点名的那几个，选中态就会停在一条已经不存在的连线上
+  /** 验证删除节点时同时报告被级联删除的连线。 */
   it('删节点把跟着没的连线一起报出来', () => {
     const next = removeNodes(configOf(), ['b'])
 
@@ -193,6 +212,7 @@ describe('删除', () => {
     expect(next.removed.marks).toEqual([])
   })
 
+  /** 验证未命中任何节点时返回原配置引用。 */
   it('一个都没点中时原样返回入参那个引用', () => {
     const config = configOf()
     const next = removeNodes(config, ['nope'])
@@ -201,6 +221,7 @@ describe('删除', () => {
     expect(next.removed.nodes).toEqual([])
   })
 
+  /** 验证删除结果再次归一化保持幂等。 */
   it('改完再归一化不变形', () => {
     const next = removeNodes(configOf(), ['c']).config
 
@@ -208,7 +229,9 @@ describe('删除', () => {
   })
 })
 
+/** 验证节点层序调整操作。 */
 describe('层序', () => {
+  /** 验证置顶将选中节点移至末尾并维持相对顺序。 */
   it('置顶把一批挪到末尾并保持批内次序', () => {
     expect(idsOf(orderNodes(configOf(), ['a', 'b'], 'front'))).toEqual([
       'c',
@@ -217,6 +240,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证置底将选中节点移至列表开头。 */
   it('置底把一批挪到表头', () => {
     expect(idsOf(orderNodes(configOf(), ['c'], 'back'))).toEqual([
       'c',
@@ -225,6 +249,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证上移一层仅与后一项交换位置。 */
   it('上移一层只与相邻的那个对调', () => {
     expect(idsOf(orderNodes(configOf(), ['a'], 'forward'))).toEqual([
       'b',
@@ -233,6 +258,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证下移一层仅与前一项交换位置。 */
   it('下移一层只与相邻的那个对调', () => {
     expect(idsOf(orderNodes(configOf(), ['c'], 'backward'))).toEqual([
       'a',
@@ -241,6 +267,7 @@ describe('层序', () => {
     ])
   })
 
+  /** 验证已在边界继续移动时返回原配置引用。 */
   it('已经到顶再上移就原样返回入参那个引用', () => {
     const config = configOf()
 
@@ -248,7 +275,7 @@ describe('层序', () => {
     expect(orderNodes(config, ['a'], 'backward')).toBe(config)
   })
 
-  // ⚠ 一批一起动时批内相对次序不许乱：乱了等于把绑定行也对调了
+  /** 验证批量上移时保持选中项之间的相对顺序。 */
   it('整批上移时批内次序不变', () => {
     const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
 
@@ -260,7 +287,9 @@ describe('层序', () => {
   })
 })
 
+/** 验证节点对齐操作。 */
 describe('对齐', () => {
+  /** 验证六种对齐方向相对于外接框计算位移。 */
   it('六档各自对到这一批自己的外接盒上', () => {
     const boxes = [
       { x: 0, y: 0, w: 40, h: 20 },
@@ -293,17 +322,19 @@ describe('对齐', () => {
     ])
   })
 
+  /** 验证空输入返回空位移数组。 */
   it('一个盒都没有时一条位移都不出', () => {
     expect(alignDeltas([], 'left')).toEqual([])
   })
 
+  /** 验证仅对齐选中节点并保持其余节点不变。 */
   it('节点按左边对齐，没点中的不动', () => {
     const next = alignNodes(configOf(), ['a', 'b'], STYLES, 'left')
 
     expect(next.nodes.map((node) => node.x)).toEqual([0, 0, 300])
   })
 
-  // ⚠ 样式悬空的节点在画面上没有盒，算进外接范围会把整批对到看不见的边上
+  /** 验证缺少样式定义的节点不参与对齐计算。 */
   it('样式寻不到的节点不参与对齐', () => {
     const config = updateNode(configOf(), 'b', { styleId: 'gone' })
     const next = alignNodes(config, ['a', 'b'], STYLES, 'left')
@@ -311,6 +342,7 @@ describe('对齐', () => {
     expect(next).toBe(config)
   })
 
+  /** 验证无需位移时返回原配置引用。 */
   it('一步都不用挪时原样返回入参那个引用', () => {
     const config = configOf()
 
@@ -318,7 +350,9 @@ describe('对齐', () => {
   })
 })
 
+/** 验证节点等距分布操作。 */
 describe('分布', () => {
+  /** 验证两端节点固定且中间节点等距排布。 */
   it('两端不动，中间的按缝一样宽摆', () => {
     const boxes = [
       { x: 0, y: 0, w: 10, h: 10 },
@@ -333,6 +367,7 @@ describe('分布', () => {
     ])
   })
 
+  /** 验证分布结果与输入节点顺序无关。 */
   it('按位置排序后再分，输入序不影响结果', () => {
     const boxes = [
       { x: 100, y: 0, w: 10, h: 10 },
@@ -347,7 +382,7 @@ describe('分布', () => {
     ])
   })
 
-  // ⚠ 两只之间没有「中间」可分
+  /** 验证节点少于三个时所有位移均为零。 */
   it('少于三只时一步都不挪', () => {
     const boxes = [
       { x: 0, y: 0, w: 10, h: 10 },
@@ -361,6 +396,7 @@ describe('分布', () => {
     expect(distributeDeltas([], 'y')).toEqual([])
   })
 
+  /** 验证沿纵轴执行等距分布。 */
   it('节点沿纵轴分布', () => {
     const config = normalizeTwin2dConfig({
       styles: [{ id: 'sty', size: { w: 40, h: 20 } }],

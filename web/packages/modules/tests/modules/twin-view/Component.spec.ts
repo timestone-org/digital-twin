@@ -1,7 +1,6 @@
 /**
- * @fileoverview 守孪生模块的渲染契约：配置归一后按引用交给 3D 宿主、数组绑定按
- * **文档序**缝回锚点、标题浮层钉在配置的那个角、取不到数时把原因说出来。
- * ⚠ 数组行错位一格既不报错也不空白：每条曲线都有值，只是全都接错了对象。
+ * @fileoverview 验证 3D 孪生模块的渲染契约，包括场景配置装配、数组绑定缝合、
+ * 标题浮层位置与尺寸、异常提示与局部绑定说明、多类实体槽位状态与断连处理。
  */
 import { TWIN_CONFIG_KEY } from '@dt/twin-config'
 import { DtHelpTip } from '@dt/ui'
@@ -26,6 +25,7 @@ const scene = vi.hoisted(() => ({
 
 vi.mock('@dt/three-core', () => scene)
 
+// 基础孪生场景测试配置
 const TWIN = {
   model: { asset: 'asset:0192f0aa-0000-7000-8000-000000000001' },
   anchors: [
@@ -34,6 +34,7 @@ const TWIN = {
   ],
 }
 
+/** 验证漫游自然完播事件转发为大屏联动事件。 */
 it('将场景的自然完播转给大屏联动', async () => {
   const wrapper = mount(Component, { props: { config: {}, values: {} } })
   try {
@@ -49,7 +50,9 @@ it('将场景的自然完播转给大屏联动', async () => {
   }
 })
 
+/** 验证部件特效绑定值的独立输入与断连失效语义。 */
 describe('部件状态效果的独立输入', () => {
+  /** 验证不依赖实时通道的新鲜台账值在断连时继续生效。 */
   it('新鲜台账效果带采样时间但不依赖实时通道', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -76,6 +79,7 @@ describe('部件状态效果的独立输入', () => {
       },
     )
   })
+  /** 验证实时连接断开时失效实时采样值并保留常量值。 */
   it('实时连接断开时失效采样值，保留明确的常量值', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -106,6 +110,7 @@ describe('部件状态效果的独立输入', () => {
     )
   })
 
+  /** 验证陈旧或错误槽位不触发效果且不影响正常槽位。 */
   it('陈旧或失败的槽不会继续触发效果，相邻有效槽保持正常', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -138,6 +143,11 @@ describe('部件状态效果的独立输入', () => {
   })
 })
 
+/**
+ * 挂载 3D 孪生组件并等待异步渲染完成。
+ * @param config 组件配置对象
+ * @param values 绑定槽位值映射
+ */
 async function render(
   config: Record<string, unknown>,
   values: Record<string, unknown> = {},
@@ -147,7 +157,9 @@ async function render(
   return wrapper
 }
 
+/** 验证 3D 场景配置归一化与工具栏、导航模式透传。 */
 describe('孪生场景的装配', () => {
+  /** 验证传递给 3D 宿主的场景配置已完成归一化。 */
   it('3D 宿主拿到的是归一化后的配置', async () => {
     const wrapper = await render({ [TWIN_CONFIG_KEY]: TWIN })
 
@@ -156,6 +168,7 @@ describe('孪生场景的装配', () => {
     )
   })
 
+  /** 验证缺省配置时仍向宿主提供合法空场景。 */
   it('没配孪生场景时也交出一份合法的空配置', async () => {
     const wrapper = await render({})
 
@@ -164,12 +177,14 @@ describe('孪生场景的装配', () => {
     )
   })
 
+  /** 验证场景组件在挂载后完成异步加载。 */
   it('three 到挂载时才加载，模块自己不静态依赖它', async () => {
     const wrapper = await render({})
 
     expect(wrapper.find('.scene-stub').exists()).toBe(true)
   })
 
+  /** 验证仅将明确开启的底部与居中工具栏选项传给宿主。 */
   it.each([
     { config: { controlsAtBottom: true }, expected: { bottom: true } },
     {
@@ -192,6 +207,7 @@ describe('孪生场景的装配', () => {
     }
   })
 
+  /** 验证导航模式按模块配置传递给宿主。 */
   it('预览操作模式独立按模块配置传给 3D 宿主', async () => {
     const wrapper = await render({ navigationMode: 'game' })
 
@@ -200,6 +216,7 @@ describe('孪生场景的装配', () => {
     )
   })
 
+  /** 验证缺失或无效导航模式回落为轨道模式。 */
   it('缺少或写错预览操作模式时回落到现有的轨道操作', async () => {
     const missing = await render({})
     const invalid = await render({ navigationMode: 'fly' })
@@ -213,7 +230,9 @@ describe('孪生场景的装配', () => {
   })
 })
 
+/** 验证数组绑定按配置文档顺序映射回实体。 */
 describe('数组绑定按文档序缝合', () => {
+  /** 验证锚点绑定值按文档下标对应到锚点标识。 */
   it('锚点行第 i 行对上文档序第 i 个锚点', async () => {
     const wrapper = await render(
       { [TWIN_CONFIG_KEY]: TWIN },
@@ -225,6 +244,7 @@ describe('数组绑定按文档序缝合', () => {
     )
   })
 
+  /** 验证缺少绑定值时传递空映射。 */
   it('没有绑定值时交出空映射而不是编造的行', async () => {
     const wrapper = await render({ [TWIN_CONFIG_KEY]: TWIN })
 
@@ -234,13 +254,16 @@ describe('数组绑定按文档序缝合', () => {
   })
 })
 
+/** 验证画布标题浮层的显示与隐藏。 */
 describe('画布上的浮层', () => {
+  /** 验证未配置标题时不渲染标题浮层。 */
   it('缺 title 时不叠标题', async () => {
     const wrapper = await render({ [TWIN_CONFIG_KEY]: TWIN })
 
     expect(wrapper.find('.dt-twin__title').exists()).toBe(false)
   })
 
+  /** 验证配置标题后展示标题浮层文本。 */
   it('填了 title 就叠在画布上', async () => {
     const wrapper = await render({ title: '厂区总览' })
 
@@ -248,12 +271,18 @@ describe('画布上的浮层', () => {
   })
 })
 
+/** 验证标题浮层的角落定位、控件避让与字号夹取。 */
 describe('浮层的落点与尺寸', () => {
+  /**
+   * 挂载带标题的孪生组件并返回标题浮层内联样式。
+   * @param config 标题相关配置覆盖项
+   */
   async function titleStyle(config: Record<string, unknown>): Promise<string> {
     const wrapper = await render({ title: '厂区总览', ...config })
     return wrapper.get('.dt-twin__title').attributes('style') ?? ''
   }
 
+  /** 验证默认标题位于左上角且字号为 16px。 */
   it('缺省钉在左上角、16px 字号，与写死那版逐字相同', async () => {
     const style = await titleStyle({})
 
@@ -262,6 +291,7 @@ describe('浮层的落点与尺寸', () => {
     expect(style).toContain('font-size: 16px')
   })
 
+  /** 验证切换角落后仅保留对应方向的定位偏移。 */
   it('标题换一个角就换一对边距，不留下上一个角的偏移', async () => {
     const style = await titleStyle({ titlePosition: 'bottom-right' })
 
@@ -271,10 +301,12 @@ describe('浮层的落点与尺寸', () => {
     expect(style).not.toContain('left:')
   })
 
+  /** 验证非法角落配置回落为左上角。 */
   it('清单里没有的角回落左上，不让脏值把标题甩出画布', async () => {
     expect(await titleStyle({ titlePosition: 'middle' })).toContain('top: 12px')
   })
 
+  /** 验证四角标题均为同侧控件预留避让高度。 */
   it.each(['top-left', 'top-right', 'bottom-left', 'bottom-right'])(
     '标题位于 %s 时，两个同侧控件为标题留出完整一行',
     async (corner) => {
@@ -293,6 +325,7 @@ describe('浮层的落点与尺寸', () => {
     },
   )
 
+  /** 验证标题字号按配置生效并夹取到合法区间。 */
   it('标题字号按配置上屏，越界先夹回区间', async () => {
     expect(await titleStyle({ titleFontSize: 28 })).toContain('font-size: 28px')
     expect(await titleStyle({ titleFontSize: 999 })).toContain(
@@ -302,7 +335,9 @@ describe('浮层的落点与尺寸', () => {
   })
 })
 
+/** 验证数据读取失败与局部绑定异常的提示呈现。 */
 describe('取不到就说取不到', () => {
+  /** 验证全局读取失败时显示错误信息。 */
   it('取数失败时把原因写在画布上', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -316,6 +351,7 @@ describe('取不到就说取不到', () => {
     expect(wrapper.get('.dt-twin__error').text()).toBe('点位不存在')
   })
 
+  /** 验证缺少错误详情时展示默认失败提示。 */
   it('失败但没给原因时也不留白', async () => {
     const wrapper = mount(Component, {
       props: { config: {}, values: {}, meta: { status: 'error' } },
@@ -325,6 +361,7 @@ describe('取不到就说取不到', () => {
     expect(wrapper.get('.dt-twin__error').text()).toBe('孪生数据读取失败')
   })
 
+  /** 验证连接正常时不显示错误提示条。 */
   it('状态正常时不画提示条', async () => {
     const wrapper = mount(Component, {
       props: { config: {}, values: {}, meta: { status: 'connected' } },
@@ -334,6 +371,7 @@ describe('取不到就说取不到', () => {
     expect(wrapper.find('.dt-twin__error').exists()).toBe(false)
   })
 
+  /** 验证局部绑定失败时保留场景并在提示中指明实体。 */
   it('局部绑定失败时保留场景，并在说明中指明实体', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -360,6 +398,7 @@ describe('取不到就说取不到', () => {
     )
   })
 
+  /** 验证局部绑定等待首帧时提示对应实体。 */
   it('局部绑定等待首帧时指明正在等待的实体', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -379,6 +418,7 @@ describe('取不到就说取不到', () => {
     expect(wrapper.getComponent(DtHelpTip).props('text')).toContain('出口')
   })
 
+  /** 验证能量流活跃子槽失败时可定位到所属能量流实体。 */
   it('能量流的活跃子槽失败时仍能回查到实体', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -408,6 +448,7 @@ describe('取不到就说取不到', () => {
   })
 })
 
+/** 验证六类实体的槽位状态透传与实时通道断连语义。 */
 describe('六类实体透传槽位状态与通道断连', () => {
   const FULL_SCENE = {
     model: {
@@ -456,6 +497,7 @@ describe('六类实体透传槽位状态与通道断连', () => {
     flows: [{ id: 'f1', name: '冷水' }],
   }
 
+  /** 验证六类实体透传等待、错误与陈旧状态并省略未绑定项。 */
   it('六类实体透传 pending/error/isStale，未绑定元素不产出条目', async () => {
     const wrapper = mount(Component, {
       props: {
@@ -505,6 +547,7 @@ describe('六类实体透传槽位状态与通道断连', () => {
     }
   })
 
+  /** 验证通道断连时保留六类实时槽末值并标记为陈旧。 */
   it('实时通道断连时六类实时槽保留最后值并标陈旧，同时保持模型特效与动画过滤语义', async () => {
     const wrapper = mount(Component, {
       props: {

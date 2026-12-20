@@ -8,6 +8,7 @@ import {
   rowSample,
   applyPreviewData,
 } from '@/pages/TwinEditor/scripts/previewData'
+/** 验证部件效果模拟值与染色及详情字段读数相互独立。 */
 it('部件效果模拟与染色、详情读数保持独立', () => {
   const config = normalizeTwinConfig({
     parts: [
@@ -35,6 +36,7 @@ it('部件效果模拟与染色、详情读数保持独立', () => {
   if (effectRow === undefined) throw new Error('缺少效果模拟行')
   expect(rowSample(values, effectRow)).toBe(false)
 })
+/** 验证模拟信息牌字段时不影响其他对象及原始实时值。 */
 it('只覆盖当前信息牌字段，不改变其他对象或实时值', () => {
   const config = normalizeTwinConfig({
     panels: [
@@ -54,6 +56,7 @@ it('只覆盖当前信息牌字段，不改变其他对象或实时值', () => {
   })
   expect(values.panels['a::temp']?.value).toBe(10)
 })
+/** 验证模拟空值时保留 null 且不混淆详情与染色数据。 */
 it('无数据模拟保留null，部件详情与染色分开', () => {
   const config = normalizeTwinConfig({
     parts: [{ id: 'p', detail: { fields: [{ key: 't' }] } }],
@@ -64,6 +67,7 @@ it('无数据模拟保留null，部件详情与染色分开', () => {
   })
   expect(output.partFields['p::t']).toEqual({ value: null })
 })
+/** 验证模拟动画与能量流数据时不影响其他通道的数据。 */
 it('模拟动画与能量流不会覆盖其他路数据', () => {
   const config = normalizeTwinConfig({
     model: { animations: { controls: [{ clip: 'spin', mode: 'point' }] } },
@@ -81,6 +85,7 @@ it('模拟动画与能量流不会覆盖其他路数据', () => {
     f: { intensity: 0, active: true },
   })
 })
+/** 验证输入解析与读取保留布尔、文本及无数据语义。 */
 it('输入值保留布尔、文本与无数据语义', () => {
   expect(previewSample('0')).toBe(0)
   expect(previewSample('true')).toBe(true)

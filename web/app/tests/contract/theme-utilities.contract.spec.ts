@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { compile } from 'tailwindcss'
 import { expect, it } from 'vitest'
 
+/** 校验强调与状态语义的文字、背景及边框工具类映射到对应主题变量。 */
 it('使用表面前景绘制强调与状态文字，保留背景和边框的填充色', async () => {
   const style = readFileSync(
     join(process.cwd(), 'app', 'src', 'styles', 'tailwind.css'),

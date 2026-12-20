@@ -1,4 +1,4 @@
-"""BUG-096/113 回归单测：采集死区非有限数与全平台 INT4 入参边界及版本自增。"""
+"""验证采集死区有限性校验、INT4 入参边界与报表版本自增更新。"""
 
 from __future__ import annotations
 
@@ -44,9 +44,9 @@ from platform_server.apps.report.crud import templates as template_crud
 from platform_server.apps.report.schemas.jobs import ScheduleUpdateIn
 from platform_server.apps.report.schemas.template import TemplateUpdateIn
 
-INT4_OVER = 2**31
-INT4_UNDER = -(2**31) - 1
-INT4_MAX = 2**31 - 1
+INT4_OVER = 2**31  # 超出 INT4 上界的测试值
+INT4_UNDER = -(2**31) - 1  # 低于 INT4 下界的测试值
+INT4_MAX = 2**31 - 1  # INT4 最大合法值
 
 
 @pytest.mark.parametrize(
@@ -56,7 +56,7 @@ INT4_MAX = 2**31 - 1
 def test_bug096_collect_deadband_rejects_non_finite_floats(
     raw_deadband: str,
 ) -> None:
-    """BUG-096: PointItemIn/PointUpdateIn/PointImportItemIn 拒绝非有限死区。"""
+    """验证采集死区入参拒绝非有限浮点值。Args: raw_deadband。"""
     item_json = (
         f'{{"code":"P1","name":"T","address":"a","deadband":{raw_deadband}}}'
     )
@@ -193,17 +193,20 @@ def test_bug096_collect_deadband_rejects_non_finite_floats(
 def test_bug113_int4_schema_fields_reject_out_of_range(
     model: type[BaseModel], payload: dict[str, Any]
 ) -> None:
-    """BUG-113: 全平台对应 INT4 列的入参字段拒绝越界整型。"""
+    """验证对应 INT4 列的入参模型拒绝越界整型。Args: model, payload。"""
     with pytest.raises(ValidationError):
         model.model_validate(payload)
 
 
 async def test_bug113_report_save_version_uses_sql_increment() -> None:
-    """BUG-113: report 更新用 SQL 列自增，2^31-1 不触发 INT4 参数溢出。"""
+    """验证报表版本更新通过列自增避免 INT4 参数溢出。"""
     statements: list[Any] = []
 
     class _CapturingSession:
+        """捕获待执行语句的假会话。"""
+
         async def execute(self, statement: Any) -> Any:
+            """记录语句并返回空结果桩。Args: statement。"""
             statements.append(statement)
             result = MagicMock()
             result.scalar_one_or_none.return_value = None

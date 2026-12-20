@@ -1,4 +1,4 @@
-"""HTTP 每源单飞、全局并发预算、取消和租约撤销的顺序约束。"""
+"""验证 HTTP 驱动的每源单飞、全局并发预算、取消与撤销顺序契约。"""
 
 import asyncio
 
@@ -19,6 +19,7 @@ from unit.http_driver_fakes import (
 
 
 async def test_simultaneous_reads_of_one_source_remain_single_flight() -> None:
+    """验证同源并发读取串行执行且不重叠发送请求。"""
     handler = GatedHandler()
     driver = driver_for(handler)
     await driver.connect()
@@ -34,6 +35,7 @@ async def test_simultaneous_reads_of_one_source_remain_single_flight() -> None:
 
 
 async def test_sources_share_a_bounded_global_request_budget() -> None:
+    """验证多源共享受限的全局并发请求配额。"""
     handler = GatedHandler()
     limiter = TrackingLimiter(2)
     drivers = [
@@ -60,6 +62,7 @@ async def test_sources_share_a_bounded_global_request_budget() -> None:
 
 
 async def test_queued_read_is_stopped_before_network_after_revocation() -> None:
+    """验证排队中的读取在驱动撤销后不会发起网络请求。"""
     handler = GatedHandler()
     limiter = TrackingLimiter()
     await limiter.acquire()
@@ -84,6 +87,7 @@ async def test_queued_read_is_stopped_before_network_after_revocation() -> None:
 async def test_waiting_for_a_global_slot_has_the_request_total_timeout() -> (
     None
 ):
+    """验证等待全局配额同样受请求总超时限制约束。"""
     handler = GatedHandler()
     limiter = TrackingLimiter()
     await limiter.acquire()
@@ -103,6 +107,7 @@ async def test_waiting_for_a_global_slot_has_the_request_total_timeout() -> (
 
 
 async def test_single_flight_queue_cannot_multiply_the_timeout_budget() -> None:
+    """验证单飞排队不会叠加放大请求超时预算。"""
     handler = GatedHandler()
     driver = driver_for(handler, HttpSetup(options={"timeout_s": "0.02"}))
     await driver.connect()
@@ -121,6 +126,7 @@ async def test_single_flight_queue_cannot_multiply_the_timeout_budget() -> None:
 
 
 async def test_cancellation_does_not_release_an_unowned_slot() -> None:
+    """验证排队期间被取消不会误释放未持有的并发配额。"""
     handler = GatedHandler()
     limiter = TrackingLimiter()
     await limiter.acquire()
@@ -141,6 +147,7 @@ async def test_cancellation_does_not_release_an_unowned_slot() -> None:
 
 
 async def test_revoke_cancels_an_active_request_and_releases_its_slot() -> None:
+    """验证撤销驱动时取消在途请求并归还并发配额。"""
     handler = GatedHandler()
     limiter = TrackingLimiter()
     driver = driver_for(handler, HttpSetup(limiter=limiter))
@@ -159,6 +166,7 @@ async def test_revoke_cancels_an_active_request_and_releases_its_slot() -> None:
 
 
 async def test_revoke_cancels_oauth_before_the_data_request() -> None:
+    """验证撤销驱动在 OAuth2 令牌请求阶段即终止后续数据请求。"""
     handler = GatedHandler()
     driver = driver_for(
         handler,

@@ -1,4 +1,4 @@
-"""采集计划失败恢复、变更通知与在途工作的续约。"""
+"""验证采集计划失败恢复、变更通知与在途工作续约契约。"""
 
 import asyncio
 from collections.abc import Callable
@@ -31,14 +31,19 @@ from unit.test_runtime_supervisor import (
 
 
 class BlockingFetcher(FakeFetcher):
-    """把第二次拉取停在平台应答之前，用事件控制恢复。"""
+    """在第二次拉取时阻塞直至外部事件放行的拉取器替身。"""
 
     def __init__(self, plans: list[Any]) -> None:
+        """初始化阻塞拉取器与同步事件。
+
+        Args: plans。
+        """
         super().__init__(plans)
         self.entered = asyncio.Event()
         self.resume = asyncio.Event()
 
     async def fetch(self) -> Any:
+        """返回计划并在第二次调用时阻塞等待放行。"""
         plan = await super().fetch()
         if self.calls == 2:
             self.entered.set()
@@ -50,6 +55,10 @@ class BlockingFetcher(FakeFetcher):
 async def test_failed_point_update_rebuilds_only_its_source(
     build_plan: Any, build_source: Any, build_point: Any, is_reverted: bool
 ) -> None:
+    """验证点位增量更新失败时仅重建受影响的数据源会话。
+
+    Args: build_plan, build_source, build_point, is_reverted。
+    """
     old = build_source()
     other = build_source(source_id=uuid4())
     initial = build_plan(sources=(old, other))
@@ -62,6 +71,10 @@ async def test_failed_point_update_rebuilds_only_its_source(
     session, unaffected = built
 
     async def temporarily_unavailable(source: Any) -> None:
+        """记录待应用数据源并模拟超时异常。
+
+        Args: source。
+        """
         session.applied.append(source)
         raise TimeoutError("后一组订阅请求响应超时")
 
@@ -83,6 +96,10 @@ async def test_failed_point_update_rebuilds_only_its_source(
 async def test_plan_fetch_failure_stops_sampling_until_a_plan_is_available(
     build_plan: Any,
 ) -> None:
+    """验证计划拉取失败会停止采样并在恢复后重建会话。
+
+    Args: build_plan。
+    """
     plan = build_plan()
     supervisor, built = _supervisor(
         FakeLease(), FakeFetcher([plan, PlanUnavailable("平台不可达"), plan])
@@ -108,6 +125,10 @@ async def test_plan_fetch_failure_stops_sampling_until_a_plan_is_available(
 async def test_taking_over_validates_the_startup_plan_again(
     build_plan: Any,
 ) -> None:
+    """验证接管主节点时会重新校验启动计划可用性。
+
+    Args: build_plan。
+    """
     startup_plan = build_plan()
     store = PlanStore(
         fetcher=FakeFetcher([startup_plan, PlanUnavailable("平台不可达")])
@@ -130,6 +151,10 @@ async def test_taking_over_validates_the_startup_plan_again(
 async def test_request_during_fetch_wakes_the_next_refresh(
     build_plan: Any, build_source: Any
 ) -> None:
+    """验证拉取途中收到的刷新请求会在结束后立即触发下一轮拉取。
+
+    Args: build_plan, build_source。
+    """
     startup = build_plan(sources=())
     source = build_source()
     updated = build_plan(version="v2", sources=(source,))
@@ -158,6 +183,10 @@ async def test_request_during_fetch_wakes_the_next_refresh(
 async def test_losing_a_lease_during_plan_fetch_stops_sampling(
     build_plan: Any,
 ) -> None:
+    """验证拉取计划途中失主会停止现有采样会话。
+
+    Args: build_plan。
+    """
     plan = build_plan()
     lease = FakeLease()
     fetcher = BlockingFetcher([plan, plan])
@@ -178,6 +207,10 @@ async def test_losing_a_lease_during_plan_fetch_stops_sampling(
 async def test_losing_lease_during_plan_fetch_cancels_inflight_work_promptly(
     build_plan: Any,
 ) -> None:
+    """验证拉取计划途中失主会立即取消在途任务并完成退让。
+
+    Args: build_plan。
+    """
     plan = build_plan()
     lease = FakeLease()
     fetcher = BlockingFetcher([plan, plan])
@@ -188,7 +221,6 @@ async def test_losing_lease_during_plan_fetch_cancels_inflight_work_promptly(
     try:
         await asyncio.wait_for(fetcher.entered.wait(), timeout=1)
         lease.answers = [False]
-        # 不释放 fetcher.resume：丢主后必须立即取消在途拉取并完成 stand_down
         await asyncio.wait_for(ticking, timeout=0.25)
         assert not supervisor.is_leader
         assert supervisor.session_of(source_id) is None
@@ -206,6 +238,10 @@ async def test_losing_lease_during_plan_fetch_cancels_inflight_work_promptly(
 async def test_losing_lease_during_shutdown_cancels_hung_drain_promptly(
     build_plan: Any,
 ) -> None:
+    """验证关停排空途中失主会立即取消挂起的会话关闭且不释放租约。
+
+    Args: build_plan。
+    """
     lease = FakeLease()
     supervisor, built = _supervisor(
         lease, FakeFetcher([build_plan()]), renew_interval_s=0.01
@@ -232,6 +268,10 @@ async def test_losing_lease_during_shutdown_cancels_hung_drain_promptly(
 async def test_shutdown_renews_lease_until_the_connections_are_closed(
     build_plan: Any,
 ) -> None:
+    """验证关停期间持续续期租约直至所有会话关闭后才释放。
+
+    Args: build_plan。
+    """
     lease = FakeLease()
     supervisor, built = _supervisor(
         lease, FakeFetcher([build_plan()]), renew_interval_s=0.01
@@ -253,6 +293,10 @@ async def test_shutdown_renews_lease_until_the_connections_are_closed(
 async def test_losing_lease_while_removing_old_connection_does_not_rebuild_it(
     build_plan: Any, build_source: Any
 ) -> None:
+    """验证移除旧连接期间失主后不会重建新连接。
+
+    Args: build_plan, build_source。
+    """
     lease = FakeLease()
     old = build_source()
     replacement = build_source(endpoint="opc.tcp://10.0.0.9:4840/line-1")
@@ -281,11 +325,21 @@ async def test_losing_lease_while_removing_old_connection_does_not_rebuild_it(
 async def test_revocation_during_connecting_status_prevents_driver_open(
     build_source: Any, driver: Any
 ) -> None:
+    """验证连接中状态上报期间被撤销后不再打开底层驱动。
+
+    Args: build_source, driver。
+    """
     entered = asyncio.Event()
     release = asyncio.Event()
 
     class WaitingReporter:
+        """在连接中状态上报处阻塞等待放行的上报器替身。"""
+
         async def report(self, status: SourceStatus) -> None:
+            """在连接中状态阻塞等待放行。
+
+            Args: status。
+            """
             if status.state == STATE_CONNECTING:
                 entered.set()
                 await release.wait()
@@ -306,15 +360,26 @@ async def test_revocation_during_connecting_status_prevents_driver_open(
 def _record_native_clients(
     clients: list[FakeClient], reporter: Any
 ) -> Callable[[PlanSource], SourceSession]:
-    """仅在首次连接模拟慢组订阅应答丢失。"""
+    """构造记录客户端并在首次连接模拟慢组订阅超时的会话工厂。
+
+    Args: clients, reporter。
+    """
 
     def prepare(client: FakeClient) -> None:
+        """记录客户端并为首个客户端注入慢组订阅超时。
+
+        Args: client。
+        """
         clients.append(client)
         if len(clients) > 1:
             return
         subscribe = client.subscription.subscribe_data_change
 
         async def fail_one_group(*args: Any, **options: Any) -> Any:
+            """对慢组采样周期抛出超时其余透传。
+
+            Args: args, options。
+            """
             if options["sampling_interval"] == 2000:
                 raise TimeoutError("慢组的 OPC UA 应答丢失")
             return await subscribe(*args, **options)
@@ -322,6 +387,10 @@ def _record_native_clients(
         client.subscription.subscribe_data_change = fail_one_group
 
     def create(source: PlanSource) -> SourceSession:
+        """为数据源创建带模拟驱动的测试会话。
+
+        Args: source。
+        """
         driver, _ = make_driver(prepare=prepare)
         return _session(source, driver, reporter)
 
@@ -331,6 +400,10 @@ def _record_native_clients(
 async def test_native_partial_subscription_is_replaced_once(
     build_plan: Any, build_source: Any, build_point: Any, reporter: Any
 ) -> None:
+    """验证原生部分订阅失败后仅重建一次完整订阅会话。
+
+    Args: build_plan, build_source, build_point, reporter。
+    """
     initial = build_source()
     updated = initial.model_copy(
         update={

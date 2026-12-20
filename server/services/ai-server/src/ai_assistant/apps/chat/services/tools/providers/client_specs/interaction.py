@@ -1,12 +1,4 @@
-"""联动那一批客户端工具的规格：读规则表、写一条、删一条、改初始显隐。
-
-⚠ 与同目录的 `core.py` 同一口径——只有形状，实现在浏览器里；名字必须与
-前端工作面的 `tools` 数组逐字相同。对不上时模型看得见那个工具、
-调用却每次都失败，而失败的样子与「这一页没实现它」一模一样。
-
-单独一个模块而不是接着往那一份里加：规格文件已经四百多行，而工具还会一直加，
-挤在一起的那一天最省事的改法是把新工具塞进别的段落里——名字与实现于是开始漂。
-"""
+"""定义大屏联动规则与初始显隐相关的客户端工具规格。"""
 
 from llmcore.tools.shapes import (
     ToolSpec,
@@ -14,7 +6,7 @@ from llmcore.tools.shapes import (
     string_schema,
 )
 
-INTERACTION_SPECS: tuple[ToolSpec, ...] = (
+INTERACTION_SPECS: tuple[ToolSpec, ...] = (  # 联动客户端工具规格集合
     ToolSpec(
         name="dashboard.read_interactions",
         description=(

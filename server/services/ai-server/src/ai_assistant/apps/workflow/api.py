@@ -27,12 +27,12 @@ from lib.logging import current_log_context, get_logger
 from lib.web import ApiResponse, ClosingStreamingResponse, ok
 from llmcore.output import events
 
-MODELING_VIEW = "modeling:view"
-MODELING_MANAGE = "modeling:manage"
+MODELING_VIEW = "modeling:view"  # 建模查看权限
+MODELING_MANAGE = "modeling:manage"  # 建模管理权限
 router = APIRouter(prefix=API_PREFIX, tags=["workflow-proposal"])
 _logger = get_logger("assistant.api.workflow")
-_EVENT_STREAM = "text/event-stream"
-_STREAM_HEADERS = {
+_EVENT_STREAM = "text/event-stream"  # 事件流媒体类型
+_STREAM_HEADERS = {  # 事件流响应头
     "Cache-Control": "no-cache",
     "Vary": "Accept",
     "X-Accel-Buffering": "no",
@@ -74,6 +74,7 @@ async def suggest_workflow(
 
 
 def _accepts_events(request: Request) -> bool:
+    """判断请求是否接受事件流响应。Args: request。"""
     return any(
         item.strip().lower() == _EVENT_STREAM
         for item in request.headers.get("Accept", "").split(",")
@@ -86,6 +87,10 @@ async def _proposal_frames(
     body: WorkflowProposalIn,
     instructions: str,
 ) -> AsyncIterator[str]:
+    """生成工作流建议的事件流帧。
+
+    Args: container, headers, body, instructions。
+    """
     trace_id = current_log_context().trace_id or ""
     try:
         async with aclosing(
@@ -115,6 +120,7 @@ async def _proposal_frames(
 
 
 async def _watch_disconnect(request: Request) -> None:
+    """等待客户端断开连接事件。Args: request。"""
     while (await request.receive())["type"] != "http.disconnect":
         pass
 
@@ -122,7 +128,7 @@ async def _watch_disconnect(request: Request) -> None:
 async def until_disconnected(
     request: Request, work: Coroutine[object, object, WorkflowProposalOut]
 ) -> WorkflowProposalOut:
-    """浏览器停止时取消仍在途的工作。Args: request, work。"""
+    """执行任务并在请求断开时取消。Args: request, work。"""
     operation = asyncio.create_task(work)
     disconnect = asyncio.create_task(_watch_disconnect(request))
     try:

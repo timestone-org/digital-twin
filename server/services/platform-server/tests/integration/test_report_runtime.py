@@ -37,17 +37,24 @@ from platform_server.apps.report.services.worker import (
 )
 
 pytestmark = pytest.mark.requires_postgres
-PREFIX = "/api/v1/platform"
+PREFIX = "/api/v1/platform"  # 平台接口路径前缀。
 
 
 def assert_named_after_the_template(headers, render_id):
-    """⚠ 只有 UUID 的文件名下载下来认不出是哪份报告；中文名走 RFC 5987。"""
+    """断言下载响应头同时包含回退文件名与中文文件名。
+
+    Args: headers, render_id。
+    """
     disposition = headers["Content-Disposition"]
     assert f'filename="report-{render_id}.docx"' in disposition
     assert "filename*=UTF-8''" + quote("可下载报告-2026-08.docx") in disposition
 
 
 async def test_worker_generates_downloadable_word(app_context, stream, sign):
+    """验证报告工作进程生成可下载文档并遵守查看权限。
+
+    Args: app_context, stream, sign。
+    """
     client = app_context.client
     created = await client.post(
         f"{PREFIX}/report-templates",
@@ -100,6 +107,10 @@ async def test_worker_generates_downloadable_word(app_context, stream, sign):
 
 
 async def test_scheduler_generates_once_per_period(app_context, stream):
+    """验证定时调度在启停开关控制下每个周期仅生成一次任务。
+
+    Args: app_context, stream。
+    """
     client = app_context.client
     created = await client.post(
         f"{PREFIX}/report-templates",
@@ -137,6 +148,7 @@ async def test_scheduler_generates_once_per_period(app_context, stream):
 async def test_import_runs_in_worker_and_preserves_loss_report(
     app_context, stream
 ):
+    """验证文档导入由工作进程执行并校验归属路径。Args: app_context, stream。"""
     client = app_context.client
     ticket_response = await client.post(
         f"{PREFIX}/report-templates:upload-ticket", json={"size_bytes": 100000}
@@ -187,6 +199,7 @@ async def test_import_runs_in_worker_and_preserves_loss_report(
 async def test_worker_loop_acknowledges_terminal_and_invalid_messages(
     app_context,
 ):
+    """验证工作进程消费循环会确认终态及非法消息。Args: app_context。"""
     stream = AcknowledgingStream()
     pool = WordPool()
     worker = ReportWorker(
@@ -210,14 +223,18 @@ async def test_worker_loop_acknowledges_terminal_and_invalid_messages(
 
 
 class AcknowledgingStream(InMemoryStream):
+    """支持在确认消息时触发回调的内存流。"""
+
     on_ack: Callable[[], None] = lambda: None
 
     async def ack(self, target, entry_id):
+        """确认消息并触发回调。Args: target, entry_id。"""
         await super().ack(target, entry_id)
         self.on_ack()
 
 
 async def test_concurrent_idempotent_submissions_share_one_job(settings):
+    """验证并发幂等提交仅创建一条任务并只投递一次。Args: settings。"""
     database = Database(dsn=settings.dsn(), search_path="platform")
     actor = str(uuid.uuid4())
     stream = InMemoryStream()
@@ -235,6 +252,7 @@ async def test_concurrent_idempotent_submissions_share_one_job(settings):
     )
 
     async def submit():
+        """在独立会话中提交一次幂等渲染请求。"""
         async with database.session() as session:
             return await start_render(session, payload, context)
 
@@ -257,6 +275,10 @@ async def test_concurrent_idempotent_submissions_share_one_job(settings):
 
 
 async def test_report_drain_timeout_does_not_abort_worker_shutdown(app_context):
+    """验证排空超时不会异常中断工作进程关停且不提前确认消息。
+
+    Args: app_context。
+    """
     client = app_context.client
     created = data_of(
         await client.post(
@@ -303,10 +325,14 @@ async def test_report_drain_timeout_does_not_abort_worker_shutdown(app_context):
 
 
 class WaitingWordRunner:
+    """进入执行后持续挂起的文档生成执行器桩。"""
+
     def __init__(self):
+        """初始化执行启动事件。"""
         self.started = asyncio.Event()
 
     async def run(self, _task, _timeout_s):
+        """标记已启动并等待外部取消。Args: _task, _timeout_s。"""
         self.started.set()
         await asyncio.Event().wait()
         raise AssertionError("测试应在生成完成前取消")

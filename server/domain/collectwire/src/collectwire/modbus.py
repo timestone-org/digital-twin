@@ -10,9 +10,9 @@ ValueKind = Literal[
     "bool", "float32", "float64", "int16", "int32", "uint16", "uint32"
 ]
 
-BIT_AREAS = frozenset({"coil", "discrete"})
-REGISTER_AREAS = frozenset({"holding", "input"})
-KINDS: dict[str, tuple[int, DataType]] = {
+BIT_AREAS = frozenset({"coil", "discrete"})  # 位寻址区域集合
+REGISTER_AREAS = frozenset({"holding", "input"})  # 寄存器寻址区域集合
+KINDS: dict[str, tuple[int, DataType]] = {  # 值类型对应的宽度与平台类型
     "bool": (1, "bool"),
     "int16": (1, "int"),
     "uint16": (1, "int"),
@@ -21,8 +21,8 @@ KINDS: dict[str, tuple[int, DataType]] = {
     "float32": (2, "float"),
     "float64": (4, "float"),
 }
-ADDRESS_PARTS = 3
-ADDRESS_SPACE_SIZE = 65536
+ADDRESS_PARTS = 3  # 地址串分隔段数
+ADDRESS_SPACE_SIZE = 65536  # 单个区域地址空间大小
 
 
 class AddressInvalid(ValueError):

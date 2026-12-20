@@ -1,16 +1,4 @@
-"""发布一拍：活跃大屏 → 绑定计划 → 快照取值 → 合并批推。
-
-四条口径：
-
-- **只推有人在看的大屏**，活跃集合由 hub 的订阅关系推导（`viewers.py`）。
-- **新观看者来了推一次全量**，运行态零 HTTP，首帧初值也走 WS
-  （DASHBOARD_DESIGN §6.1）。绑定计划变了同样推全量：新绑上的点位不该等到
-  它下一次变化才第一次出现。
-- **绑定计划按 `row_version` 判断要不要重读**：结构变更必推进它，比每拍重读
-  整棵节点树便宜得多。
-- **一条链路只有一层负责重试**：推失败就丢这一批并记日志，客户端据 `seq`
-  的缺口自己发现。这里重推会与下一拍抢顺序。
-"""
+"""提供面向活跃观看者的大屏实时数据帧发布能力。"""
 
 import asyncio
 import uuid
@@ -42,19 +30,19 @@ from platform_server.apps.dashboard.services.viewers import SubscriptionViewers
 from platform_server.realtime import FramePublisher
 
 _logger = get_logger("platform.dashboard.publish")
-_CONCURRENT_DASHBOARDS = 3
+_CONCURRENT_DASHBOARDS = 3  # 并发发布大屏上限
 
 
 @dataclass(frozen=True)
 class PublishOptions:
-    """一拍的节流参数。窗口本身归调用方的循环。"""
+    """定义单次大屏发布的批量大小配置。"""
 
     max_items: int
 
 
 @dataclass(frozen=True)
 class PublishReport:
-    """一拍推了多少。给日志与用例看。"""
+    """汇总单次大屏发布覆盖的大屏数量与条目总数。"""
 
     dashboards: int
     items: int
@@ -62,7 +50,7 @@ class PublishReport:
 
 @dataclass
 class DashboardPublisher:
-    """按活跃集合推大屏实时值。一个进程一份，只在持租约时被调用。"""
+    """按活跃观看集合向大屏主题发布实时数据帧。"""
 
     plans: PlanSource
     viewers: SubscriptionViewers
@@ -70,7 +58,6 @@ class DashboardPublisher:
     realtime: FramePublisher
     options: PublishOptions
     states: SourceStateSource
-    # 截断时也保留轮询位置，下次从还没轮到的屏开始。
     _last_started: uuid.UUID | None = field(default=None, init=False)
     _watchers: dict[uuid.UUID, frozenset[uuid.UUID]] = field(
         default_factory=dict[uuid.UUID, frozenset[uuid.UUID]], init=False
@@ -78,21 +65,14 @@ class DashboardPublisher:
     _plans: dict[uuid.UUID, DashboardPlan] = field(
         default_factory=dict[uuid.UUID, DashboardPlan], init=False
     )
-    # 上一次推出去的条目，按大屏 → 点位身份索引。增量帧靠它比对
     _sent: dict[uuid.UUID, dict[str, Item]] = field(
         default_factory=dict[uuid.UUID, dict[str, Item]], init=False
     )
 
     async def publish_once(self) -> PublishReport:
-        """跑一拍：把每张有人在看的大屏推一批。
-
-        ⚠ 读订阅关系失败时整拍放弃并抛给循环：此刻我们不知道谁在看，而
-        「按上一拍的名单继续推」等于拿一份可能已经过期的活跃集合当真。
-        """
+        """执行一轮发布，向当前存在观看者的大屏发送实时数据。"""
         watchers = await self.viewers.active()
         self._forget_gone(watchers)
-        # ⚠ 整批问一次计划：按屏逐个问的话，在看的屏有多少张，每一拍就有多少
-        # 个只读会话与多少次 BEGIN/COMMIT
         lookups = await self.plans.load_many(tuple(watchers), self._plans)
         source_ids = {
             source_id
@@ -129,7 +109,10 @@ class DashboardPublisher:
         lookups: Mapping[uuid.UUID, PlanLookup],
         online_sources: frozenset[uuid.UUID],
     ) -> int:
-        """逐个取屏并发送。Args: pending, watchers, lookups, online_sources。"""
+        """逐个处理待发布大屏并返回累计发送条目数。
+
+        Args: pending, watchers, lookups, online_sources。
+        """
         total = 0
         for dashboard_id in pending:
             self._last_started = dashboard_id
@@ -145,7 +128,7 @@ class DashboardPublisher:
         return total
 
     def forget_all(self) -> None:
-        """丢掉发布缓存，下次重新推全量帧。"""
+        """清空已记录的观看者与发布状态以在下次触发全量发送。"""
         self._watchers.clear()
         self._plans.clear()
         self._sent.clear()
@@ -158,7 +141,7 @@ class DashboardPublisher:
         *,
         is_full: bool,
     ) -> int:
-        """推一张大屏，返回真正推出去的条目数。
+        """向单张大屏发送全量或增量实时数据帧。
 
         Args: dashboard_id, lookup, online_sources, is_full。
         """
@@ -175,7 +158,6 @@ class DashboardPublisher:
         if not outgoing:
             return 0
         if is_full_frame:
-            # 全量帧覆盖全屏点位，顺手把计划里已经没有的键清掉
             self._sent[dashboard_id] = {}
         return await self._send(dashboard_id, outgoing)
 
@@ -185,7 +167,7 @@ class DashboardPublisher:
         dashboard_id: uuid.UUID,
         online_sources: frozenset[uuid.UUID],
     ) -> list[Item]:
-        """取一屏的值并装成条目。快照读不到就整批标成取不到。
+        """获取大屏绑定点位的当前实时条目，快照不可用时返回错误条目。
 
         Args: plan, dashboard_id, online_sources。
         """
@@ -202,10 +184,8 @@ class DashboardPublisher:
         return build_items(plan.node_keys, readings, online_sources)
 
     async def _send(self, dashboard_id: uuid.UUID, outgoing: list[Item]) -> int:
-        """分片推给 hub，返回推成功的条目数。
+        """分片发送大屏实时条目并返回成功发送的数量。
 
-        ⚠ 只把**真的推出去**的那几片记进已发送表：记多了会让下一拍误以为客户
-        端已经有这些值，那批数据就永远补不回来。
         Args: dashboard_id, outgoing。
         """
         topic = topic_of(dashboard_id)
@@ -231,12 +211,11 @@ class DashboardPublisher:
     def _plan_of(
         self, dashboard_id: uuid.UUID, lookup: PlanLookup | None
     ) -> tuple[DashboardPlan | None, bool]:
-        """认一张大屏这一拍的计划，返回 (计划, 这一拍是否重读过)。
+        """解析单张大屏本轮的发布计划及其是否重载。
 
-        Args: dashboard_id, lookup（查不到这一条就当这张大屏已经没了）。
+        Args: dashboard_id, lookup。
         """
         if lookup is None or lookup.plan is None:
-            # 大屏没了：主题对账那一支会把它的主题注销掉
             self._forget(dashboard_id)
             return None, False
         self._plans[dashboard_id] = lookup.plan
@@ -245,12 +224,8 @@ class DashboardPublisher:
     def _is_new_audience(
         self, dashboard_id: uuid.UUID, subscriptions: frozenset[uuid.UUID]
     ) -> bool:
-        """这一拍有没有新观看者。有就推全量。
+        """判断大屏本轮是否存在新增观看订阅。
 
-        ⚠ 比的是**订阅行 id** 的集合，不是人数也不是连接 id：人数不变的换人、
-        以及同一条连接退订又重订（SPA 切页面，本地快照已清空），都是一位
-        新观看者，而后者在连接 id 上看不出来——他的画面在下一次值变化之前
-        会一直空着。
         Args: dashboard_id, subscriptions。
         """
         return bool(
@@ -260,7 +235,7 @@ class DashboardPublisher:
     def _forget_gone(
         self, watchers: Mapping[uuid.UUID, frozenset[uuid.UUID]]
     ) -> None:
-        """没人看了的大屏一律清缓存，进程内状态不随大屏数无限涨。
+        """清理已无观看者的大屏对应状态。
 
         Args: watchers。
         """
@@ -269,6 +244,10 @@ class DashboardPublisher:
                 self._forget(dashboard_id)
 
     def _forget(self, dashboard_id: uuid.UUID) -> None:
+        """移除指定大屏关联的全部发布状态。
+
+        Args: dashboard_id。
+        """
         self._watchers.pop(dashboard_id, None)
         self._plans.pop(dashboard_id, None)
         self._sent.pop(dashboard_id, None)

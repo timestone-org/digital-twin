@@ -1,4 +1,4 @@
-"""三维特效插件业务层：导入安检、版本发布生命周期与包文件读取。"""
+"""提供三维特效插件导入、发布、状态管理与文件读取业务能力。"""
 
 import asyncio
 import base64
@@ -50,9 +50,10 @@ from platform_server.apps.assets.services.plugin_security import (
 from platform_server.apps.assets.services.replacement import Sessions
 
 _logger = get_logger("platform.assets.effect_plugins")
-MAX_THUMBNAIL_BYTES = 700 * 1024
-_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-_WEBP_HEADER_BYTES = 12
+MAX_THUMBNAIL_BYTES = 700 * 1024  # 插件封面字节上限
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"  # PNG 文件魔数
+_WEBP_HEADER_BYTES = 12  # WebP 文件头字节数
+# 封面 Data URL 正则
 _THUMBNAIL_DATA_URL_RE = re.compile(
     r"^data:image/(png|webp);base64,([A-Za-z0-9+/=\s]+)$"
 )
@@ -95,7 +96,7 @@ async def list_effect_plugins(
     public_base: str,
     esm_enabled: bool,
 ) -> EffectPluginListOut:
-    """分页列出全局特效插件目录。"""
+    """分页列出特效插件目录。Args: session, query, public_base, esm_enabled。"""
     rows, total = await plugin_crud.list_plugins(session, query)
     versions = await plugin_crud.list_versions_for_plugins(
         session, [row.id for row in rows]
@@ -130,7 +131,7 @@ async def get_effect_plugin(
     *,
     public_base: str,
 ) -> EffectPluginDetailOut:
-    """读取单个特效插件详情及全部版本。"""
+    """读取插件详情及版本。Args: session, plugin_id, public_base。"""
     plugin = await plugin_crud.get_plugin(session, plugin_id)
     if plugin is None:
         raise EffectPluginNotFound("找不到该特效插件")
@@ -174,6 +175,7 @@ async def list_effect_plugin_references(
 
 
 def _parse_thumbnail_data_url(data_url: str) -> tuple[str, str, bytes]:
+    """解析并校验封面图 Data URL。Args: data_url。"""
     match = _THUMBNAIL_DATA_URL_RE.fullmatch(data_url.strip())
     if match is None:
         raise EffectPluginArchiveInvalid(
@@ -204,6 +206,7 @@ def _parse_thumbnail_data_url(data_url: str) -> tuple[str, str, bytes]:
 
 
 async def _cleanup_object(store: ObjectStore, key: str) -> None:
+    """删除单个对象存储文件。Args: store, key。"""
     try:
         await store.delete(key)
     except ObjectStoreError:
@@ -217,7 +220,7 @@ async def upload_effect_plugin_thumbnail(
     *,
     actor: str,
 ) -> EffectPluginOut:
-    """校验并保存插件捕获封面图（对象存储 IO 在事务外执行）。"""
+    """校验并保存插件封面。Args: env, plugin_id, data_url, actor。"""
     ext, content_type, raw_bytes = _parse_thumbnail_data_url(data_url)
     async with env.sessions.session() as session:
         plugin = await plugin_crud.get_plugin(session, plugin_id)
@@ -272,6 +275,10 @@ async def _upload_bundle_files(
     *,
     should_publish_public: bool,
 ) -> None:
+    """上传插件包文件。
+
+    Args: store, plugin_id, bundle, should_publish_public。
+    """
     version = bundle.manifest.version
     key_fn = (
         keys.effect_plugin_public_key
@@ -290,6 +297,7 @@ async def _upload_bundle_files(
 
 
 async def _cleanup_prefix(store: ObjectStore, prefix: str) -> None:
+    """按前缀清理对象存储文件。Args: store, prefix。"""
     try:
         await store.delete_prefix(prefix)
     except ObjectStoreError:
@@ -297,6 +305,7 @@ async def _cleanup_prefix(store: ObjectStore, prefix: str) -> None:
 
 
 def _files_manifest(bundle: ValidatedPluginBundle) -> list[dict[str, Any]]:
+    """生成插件包文件清单列表。Args: bundle。"""
     return [
         {
             "path": item.path,
@@ -313,10 +322,7 @@ async def _reserve_import_slot(
     bundle: ValidatedPluginBundle,
     request: PluginImportRequest,
 ) -> tuple[uuid.UUID, uuid.UUID, bool]:
-    """在事务内先抢占插件与版本唯一键，避免并发重复导入互相清理对象存储。
-
-    Args: sessions, bundle, request。
-    """
+    """预占插件与版本导入记录。Args: sessions, bundle, request。"""
     manifest = bundle.manifest
     try:
         async with sessions.session() as session:
@@ -389,7 +395,7 @@ async def _rollback_reserved_import(
     *,
     is_new_plugin: bool,
 ) -> None:
-    """上传失败时补偿删除占位的草稿版本行；若主表由本次新建且无余留版本一并删除。
+    """清理预占的导入记录。
 
     Args: sessions, plugin_id, version_id, is_new_plugin。
     """
@@ -417,7 +423,7 @@ async def _finalize_imported_plugin(
     request: PluginImportRequest,
     public_base: str,
 ) -> tuple[EffectPluginOut, EffectPluginVersionOut]:
-    """对象存储落盘后再更新插件元数据并按需切为已发布。
+    """完成导入后的插件元数据更新。
 
     Args: session, plugin_id, bundle, request, public_base。
     """
@@ -505,6 +511,7 @@ async def _copy_staging_to_public(
     version: str,
     files: list[dict[str, Any]],
 ) -> None:
+    """复制草稿文件至公开区。Args: store, plugin_id, version, files。"""
     try:
         for item in files:
             rel = str(item["path"])
@@ -519,6 +526,7 @@ async def _copy_staging_to_public(
 async def _read_publish_plan(
     env: PluginRuntimeEnv, plugin_id: uuid.UUID, version: str
 ) -> tuple[bool, list[dict[str, Any]]]:
+    """读取版本发布前待同步信息。Args: env, plugin_id, version。"""
     async with env.sessions.session() as session:
         plugin = await plugin_crud.get_plugin(session, plugin_id)
         if plugin is None:
@@ -539,7 +547,7 @@ async def publish_plugin_version(
     *,
     actor: str,
 ) -> EffectPluginVersionOut:
-    """发布草稿版本到公开前缀，允许模型与大屏引用。"""
+    """发布指定插件版本。Args: env, plugin_id, version, actor。"""
     need_copy, files = await _read_publish_plan(env, plugin_id, version)
     if need_copy:
         await _copy_staging_to_public(env.store, plugin_id, version, files)
@@ -582,7 +590,7 @@ async def change_plugin_version_status(
     *,
     public_base: str,
 ) -> EffectPluginVersionOut:
-    """将插件版本切换为 deprecated 或 disabled。"""
+    """变更插件版本状态。Args: session, change, public_base。"""
     plugin = await plugin_crud.get_plugin(session, change.plugin_id)
     if plugin is None:
         raise EffectPluginNotFound("找不到该特效插件")
@@ -624,7 +632,7 @@ async def delete_plugin_version(
     *,
     actor: str,
 ) -> None:
-    """删除无引用的非内置插件版本；先提交库删除再清对象存储，避免并发误删。"""
+    """删除无引用的非内置插件版本。Args: env, plugin_id, version, actor。"""
     is_plugin_removed = False
     try:
         async with env.sessions.session() as session:
@@ -678,7 +686,7 @@ async def delete_effect_plugin(
     *,
     actor: str,
 ) -> None:
-    """删除无引用的非内置特效插件；先提交库删除再清理对象存储字节。"""
+    """删除无引用的非内置特效插件。Args: env, plugin_id, actor。"""
     try:
         async with env.sessions.session() as session:
             plugin = await plugin_crud.get_plugin(session, plugin_id)
@@ -728,7 +736,10 @@ async def read_plugin_bundle_file(
     version: str,
     relative_path: str,
 ) -> tuple[bytes, str]:
-    """受保护读取插件包内单个文件（供草稿试演或校验预览）。"""
+    """读取插件包内单个文件。
+
+    Args: session, store, plugin_id, version, relative_path。
+    """
     clean = posixpath.normpath(relative_path.lstrip("/"))
     if clean in ("", ".") or clean.startswith("../") or "\\" in clean:
         raise EffectPluginArchiveInvalid("非法插件文件路径")

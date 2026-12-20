@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 配置点位选择弹窗：自然语言检索、数据源筛选与绑定回填。 */
+/** @fileoverview 采集点位选择弹窗，支持关键词与智能检索、数据源筛选及结果回填。 */
 import {
   DtButton,
   DtEmpty,
@@ -26,13 +26,9 @@ const props = withDefaults(
   defineProps<{
     modelValue: boolean
     fieldKey: string | null
-    /** 给人看的行名（如「余热源A · 输入能量」）；不给才退回字段键作副标题。 */
+    /** 展示给用户的字段名称；未提供时回退显示字段键。 */
     label?: string | undefined
-    /**
-     * 叠放层级，原样交给 DtModal。
-     * ⚠ 从另一个弹窗里打开这个面板时必须给 `confirm`：同层的两个弹窗 z-index
-     * 相同，谁在上只由 body 里的先后决定，表现是「挑点位点了没反应」。
-     */
+    /** 弹窗叠放层级。 */
     layer?: 'modal' | 'confirm'
   }>(),
   { layer: 'modal', label: undefined },
@@ -60,15 +56,21 @@ watch(
   },
 )
 
-// ⚠ 组件卸载时也要掐：弹窗开着的时候切走大屏，在途那次回来会写一个已经不在的状态
 onUnmounted(picker.dispose)
 
-/** 换数据源即重搜：筛选条件留在界面上却不生效，比没有筛选更误导。 */
+/**
+ * 切换筛选数据源并重新检索点位。
+ * @param value 目标数据源标识
+ */
 function onSource(value: string): void {
   picker.sourceId.value = value
   void picker.search()
 }
 
+/**
+ * 解析所选点位并回传后关闭弹窗。
+ * @param point 用户选中的点位记录
+ */
 async function choose(point: CollectPoint | PointMatchOut): Promise<void> {
   const selected = await picker.resolve(point)
   if (selected === null) return

@@ -1,11 +1,4 @@
-/**
- * @fileoverview 模块 `values` 袋 → 场景五路实时值的那一次缝合。
- *
- * ⚠ 全仓只有这一处知道「哪个槽键喂哪一层、按什么顺序对齐」。运行态渲染器与
- * 编辑视口各写一份的话，两边迟早会在「信息牌按扁平化后的字段序对齐」这类细节上
- * 漂开——漂开之后两边都有值、都不报错，只是编辑器里核对过的对应关系到了大屏上
- * 全是错的（见 `bindingRows.ts` 的文件头）。
- */
+/** @fileoverview 模块实时值袋到场景多路实体实时值的统一缝合。 */
 import { animationValuesOf, type TwinAnimationValues } from './animationControl'
 import { modelEffectValuesOf } from './modelEffectControl'
 import {
@@ -60,10 +53,10 @@ export interface TwinSceneValues {
 }
 
 /**
- * 把一袋模块 `values` 缝成场景六路实时值。
- * @param config **归一化后**的孪生配置；喂原始配置会因为脏条目被丢弃而整体错位一格
- * @param values 模块 values 袋，键是绑定槽键
- * @param meta 运行态逐槽状态与通道连接态；缺席时按无元数据的设计态处理
+ * 将模块实时值袋按槽位配置缝合为场景多路实时值。
+ * @param config 归一化后的孪生场景配置
+ * @param values 模块实时值袋
+ * @param meta 可选的逐槽位运行态与连接元数据
  */
 export function twinSceneValues(
   config: TwinConfig,
@@ -89,8 +82,6 @@ export function twinSceneValues(
           ),
         }
       : {}),
-    // ⚠ 喂全部部件、由 `stitchPartValues` 自己过滤：先在这里过滤一遍会多出
-    //   一处口径，而两处口径不一致就是「每一行都接错部件」
     parts: stitchPartValues(config.parts, values[TWIN_PART_BINDING_KEY], meta),
     effectParts: stitchPartEffectValues(
       config.parts,
@@ -107,14 +98,12 @@ export function twinSceneValues(
       values[TWIN_ARROW_BINDING_KEY],
       meta,
     ),
-    // ⚠ 必须喂扁平化后的字段序：按「第 i 张牌」对齐会让多字段的牌之后整体错位
     panels: stitchPanelValues(
       flattenPanelFields(config.panels),
       values[TWIN_PANEL_BINDING_KEY],
       meta,
     ),
     flows: stitchFlowValues(config.flows, values[TWIN_FLOW_BINDING_KEY], meta),
-    // ⚠ 同理：按「第 i 个部件」对齐会让多字段的部件之后整体错位
     partFields: stitchPartFieldValues(
       flattenPartFields(config.parts),
       values[TWIN_PART_FIELD_BINDING_KEY],

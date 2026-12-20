@@ -1,4 +1,4 @@
-"""索引 worker 的真实事务、失败冷却与短事务搜索。"""
+"""验证点位语义索引任务构建、失败冷却、模型切换重建与接口权限契约。"""
 
 import uuid
 
@@ -26,9 +26,9 @@ from platform_server.apps.collect.services.point_index_worker import (
 from platform_server.apps.collect.services.point_search import PointSearch
 
 pytestmark = pytest.mark.requires_postgres
-SIG_A = "a" * 64
-SIG_B = "b" * 64
-PROFILE = PointEmbeddingProfile(
+SIG_A = "a" * 64  # 模型 A 的标识签名
+SIG_B = "b" * 64  # 模型 B 的标识签名
+PROFILE = PointEmbeddingProfile(  # 测试嵌入配置 A
     AiClient("http://ai.test", SecretStr("test")),
     SIG_A,
     purpose="platform.embedding",
@@ -37,7 +37,7 @@ PROFILE = PointEmbeddingProfile(
     dimensions=2,
     is_fallback=False,
 )
-PROFILE_B = PointEmbeddingProfile(
+PROFILE_B = PointEmbeddingProfile(  # 测试嵌入配置 B
     AiClient("http://ai.test", SecretStr("test")),
     SIG_B,
     purpose="platform.embedding",
@@ -49,24 +49,29 @@ PROFILE_B = PointEmbeddingProfile(
 
 
 async def profile(_client: object) -> PointEmbeddingProfile:
+    """返回测试嵌入配置 A。Args: _client。"""
     return PROFILE
 
 
 async def profile_b(_client: object) -> PointEmbeddingProfile:
+    """返回测试嵌入配置 B。Args: _client。"""
     return PROFILE_B
 
 
 async def embedded(_profile: object, texts: list[str]) -> list[list[float]]:
+    """返回固定长度的测试向量列表。Args: _profile, texts。"""
     return [[1.0, 0.0] for _ in texts]
 
 
 async def failed(_profile: object, _texts: list[str]) -> list[list[float]]:
+    """模拟向量生成不可用错误。Args: _profile, _texts。"""
     raise RuntimeError("fake embedding unavailable")
 
 
 async def test_worker_builds_index_and_search_reads_it(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证索引任务构建后可供混合检索读取。Args: app_context, monkeypatch。"""
     source = await create_source(app_context.client)
     await create_points(
         app_context.client, source["id"], point_item(description="送风测温")
@@ -90,6 +95,10 @@ async def test_worker_builds_index_and_search_reads_it(
 async def test_embedding_failure_is_cooled_down_and_search_declares_degradation(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证向量化失败后进入冷却并使检索降级为关键词模式。
+
+    Args: app_context, monkeypatch。
+    """
     source = await create_source(app_context.client)
     await create_points(app_context.client, source["id"])
     monkeypatch.setattr(worker_module, "load_profile", profile)
@@ -115,6 +124,10 @@ async def test_embedding_failure_is_cooled_down_and_search_declares_degradation(
 async def test_unindexed_points_are_reported_even_when_semantic_query_succeeds(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证语义检索成功时仍会报告待索引点位数量。
+
+    Args: app_context, monkeypatch。
+    """
     source = await create_source(app_context.client)
     await create_points(app_context.client, source["id"])
     monkeypatch.setattr(search_module, "load_profile", profile)
@@ -131,12 +144,17 @@ async def test_unindexed_points_are_reported_even_when_semantic_query_succeeds(
 async def test_missing_profile_does_not_block_worker(
     app_context: AppContext,
 ) -> None:
+    """验证缺少嵌入配置时索引任务不会阻塞。Args: app_context。"""
     assert await PointIndexWorker(app_context.sessions, None).run_once() == 0
 
 
 async def test_model_switch_pauses_worker_until_manual_rebuild(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证切换嵌入模型后暂停自动更新直至手动触发重建。
+
+    Args: app_context, monkeypatch。
+    """
     source = await create_source(app_context.client)
     await create_points(
         app_context.client, source["id"], point_item(description="循环水箱液位")
@@ -157,7 +175,6 @@ async def test_model_switch_pauses_worker_until_manual_rebuild(
     assert ready.active is not None
     assert ready.active.model_name == "embed-a"
 
-    # 切换模型后，worker 暂停自动重算，状态标记待重建，检索降级为关键词
     monkeypatch.setattr(worker_module, "load_profile", profile_b)
     monkeypatch.setattr(state_module, "load_profile", profile_b)
     monkeypatch.setattr(search_module, "load_profile", profile_b)
@@ -181,7 +198,6 @@ async def test_model_switch_pauses_worker_until_manual_rebuild(
     assert degraded.note is not None
     assert "重新生成向量" in degraded.note
 
-    # 手动点击重新生成向量后，worker 立即开始按新模型重建
     rebuilt = await state_module.trigger_rebuild(
         app_context.sessions, fake_ai, actor="admin-1"
     )
@@ -204,7 +220,6 @@ async def test_model_switch_pauses_worker_until_manual_rebuild(
     assert hybrid.pending_count == 0
     assert len(hybrid.items) == 1
 
-    # 同模型再次强制重新生成向量：递增代次，点位重新进入待处理并可重算
     forced = await state_module.trigger_rebuild(
         app_context.sessions, fake_ai, actor="admin-1"
     )
@@ -218,6 +233,10 @@ async def test_model_switch_pauses_worker_until_manual_rebuild(
 async def test_retry_failed_mode_clears_cooldown_immediately(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证失败重试模式会立即解除冷却并重新处理点位。
+
+    Args: app_context, monkeypatch。
+    """
     source = await create_source(app_context.client)
     await create_points(app_context.client, source["id"])
     fake_ai = PROFILE.client
@@ -232,7 +251,6 @@ async def test_retry_failed_mode_clears_cooldown_immediately(
     assert status.failed_points == 1
 
     monkeypatch.setattr(worker_module, "embed_texts", embedded)
-    # 冷却期内 worker 不会重复取失败点位
     assert await worker.run_once() == 0
     await state_module.trigger_rebuild(
         app_context.sessions, fake_ai, actor="admin-1", mode="retry_failed"
@@ -248,6 +266,10 @@ async def test_point_embedding_api_enforces_llm_permissions_and_idempotency(
     sign: SignHeaders,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证点位向量接口的权限控制、幂等性与未配置模型冲突。
+
+    Args: app_context, sign, monkeypatch。
+    """
     source = await create_source(app_context.client)
     await create_points(app_context.client, source["id"])
     monkeypatch.setattr(
@@ -282,9 +304,9 @@ async def test_point_embedding_api_enforces_llm_permissions_and_idempotency(
     assert replayed.status_code == 202
     assert replayed.json()["data"]["rebuild_epoch"] == 1
 
-    # 未配置嵌入模型时返回 409
     async def none_profile(_client: object) -> None:
-        return None
+        """模拟未配置嵌入模型的返回值。Args: _client。"""
+        return None  # noqa: RET501  # 空桩函数返回 None
 
     monkeypatch.setattr(state_module, "load_profile", none_profile)
     unconfigured = await app_context.client.post(

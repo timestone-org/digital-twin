@@ -27,6 +27,10 @@ pytestmark = pytest.mark.requires_postgres
 
 
 def _effect_body(name: str = "AHU-01 特效") -> dict[str, object]:
+    """构造测试用模型特效请求载荷。
+
+    Args: name。
+    """
     return {
         "name": name,
         "description": "流体与热力学特效包",
@@ -73,6 +77,10 @@ async def test_model_effect_create_get_and_storage(
     app_client: httpx.AsyncClient,
     object_store: FakeObjectStore,
 ) -> None:
+    """验证模型特效的创建、列表、详情读取及持久化内容。
+
+    Args: app_client, object_store。
+    """
     asset = await make_asset(app_client, object_store, name="空调1.glb")
     asset_id = uuid.UUID(asset["id"])
 
@@ -107,6 +115,10 @@ async def test_model_effect_patch_and_idempotent_delete(
     app_client: httpx.AsyncClient,
     object_store: FakeObjectStore,
 ) -> None:
+    """验证模型特效更新及幂等删除行为。
+
+    Args: app_client, object_store。
+    """
     asset = await make_asset(app_client, object_store, name="空调1b.glb")
     asset_id = uuid.UUID(asset["id"])
     effect = data_of(
@@ -152,6 +164,10 @@ async def test_non_model_asset_rejects_model_effects(
     app_client: httpx.AsyncClient,
     object_store: FakeObjectStore,
 ) -> None:
+    """验证非模型资产创建特效时被拒绝。
+
+    Args: app_client, object_store。
+    """
     ticket = data_of(
         await presign(
             app_client,
@@ -181,6 +197,10 @@ async def test_deleting_model_cleans_up_effects_rows_and_bytes(
     app_client: httpx.AsyncClient,
     object_store: FakeObjectStore,
 ) -> None:
+    """验证删除模型资产时同步清理关联特效数据。
+
+    Args: app_client, object_store。
+    """
     asset = await make_asset(app_client, object_store, name="空调1.glb")
     asset_id = uuid.UUID(asset["id"])
     created = await app_client.post(
@@ -200,6 +220,10 @@ async def test_store_failure_returns_503_without_leaving_row(
     object_store: FakeObjectStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证存储写入失败时返回 503 且不保留特效记录。
+
+    Args: app_client, object_store, monkeypatch。
+    """
     asset = await make_asset(app_client, object_store, name="空调1.glb")
     monkeypatch.setattr(
         object_store,
@@ -219,6 +243,10 @@ async def test_missing_asset_and_effect_return_404_and_patch_metadata_only(
     app_client: httpx.AsyncClient,
     object_store: FakeObjectStore,
 ) -> None:
+    """验证缺失资源返回 404 及仅更新元信息时保持校验和不变。
+
+    Args: app_client, object_store。
+    """
     missing_id = uuid.uuid4()
     listed = await app_client.get(f"{ASSETS_URL}/{missing_id}/effects")
     assert listed.status_code == 404
@@ -261,6 +289,10 @@ async def test_delete_store_failure_and_insert_failure_cleanup(
     object_store: FakeObjectStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证删除存储失败返回 503 以及落库失败时清理对象。
+
+    Args: app_client, object_store, monkeypatch。
+    """
     asset = await make_asset(app_client, object_store, name="空调1d.glb")
     asset_id = uuid.UUID(asset["id"])
     effect = data_of(
@@ -299,6 +331,7 @@ async def test_asset_list_and_read_report_effect_count_and_v2_xray(
     db_session: AsyncSession,
     object_store: FakeObjectStore,
 ) -> None:
+    """验证特效计数与 v2 透视。Args: app_client, db_session, object_store。"""
     await seed_builtin_effect_plugins(db_session)
     await db_session.commit()
     model_a = await make_asset(app_client, object_store, name="冷机A.glb")

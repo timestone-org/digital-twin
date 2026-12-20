@@ -1,11 +1,4 @@
-/**
- * @fileoverview 批量导入弹窗的预检与提交。
- *
- * ⚠ 三类问题必须分开讲，混成一句「导入失败」用户就只能一行行试：
- * 读不了的行（改文件）、文件内撞码（改文件）、库里已存（可以跳过）。
- * ⚠ 已有编码要**全量**扫：只比对当前页，第二页往后的冲突要到提交时才以 409
- * 冒出来，而那时整批已经被拒了。
- */
+/** @fileoverview 批量点位导入弹窗的预检、冲突识别、提交与模板导出交互测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
@@ -17,8 +10,12 @@ import * as downloadUtil from '@/utils/downloadJson'
 import ImportPointsDialog from '@/pages/Collect/components/ImportPointsDialog.vue'
 import { buildPointTemplateWorkbook } from '@/pages/Collect/scripts/pointWorkbook'
 
-const HEADER = '点位编码,名称,寻址串'
+const HEADER = '点位编码,名称,寻址串' // 测试 CSV 默认表头
 
+/**
+ * 构造测试用采集点位夹具。
+ * @param code 点位编码
+ */
 function point(code: string): CollectPoint {
   return {
     id: code,
@@ -39,11 +36,18 @@ function point(code: string): CollectPoint {
   }
 }
 
-/** 造一个只认 `text()` 的 File 假件：happy-dom 的 File 不带 text()。 */
+/**
+ * 构造仅包含文本读取能力的 CSV 文件对象。
+ * @param body CSV 文件文本内容
+ */
 function csvFile(body: string): File {
   return { name: 'points.csv', text: () => Promise.resolve(body) } as File
 }
 
+/**
+ * 将点位列表包装为单页查询结果。
+ * @param items 点位列表
+ */
 function listing(items: CollectPoint[]): {
   items: CollectPoint[]
   page: number
@@ -53,6 +57,11 @@ function listing(items: CollectPoint[]): {
   return { items, page: 1, size: 100, total: items.length }
 }
 
+/**
+ * 挂载批量导入弹窗并触发打开态以完成初始加载。
+ * @param existing 已有点位夹具列表
+ * @param protocol 数据源协议
+ */
 async function render(
   existing: CollectPoint[] = [],
   protocol: CollectProtocol = 'opcua',
@@ -62,22 +71,25 @@ async function render(
     props: { modelValue: false, source: { id: 's1', protocol } },
     attachTo: document.body,
   })
-  // 弹窗在「打开」的那一刻才扫已有编码，故先合后开
   await wrapper.setProps({ modelValue: true })
   await flushPromises()
   return wrapper
 }
 
 /**
- * 选一份 CSV 进去。
- * ⚠ 按组件本体找而不是按名字找：名字是字符串，写错了 `findComponent` 会回一个
- * 空壳而不是报错，用例于是「什么都没选」却照样绿。
+ * 向导入弹窗提交指定内容的 CSV 文件并等待解析完成。
+ * @param wrapper 组件挂载包装器
+ * @param body CSV 文件文本内容
  */
 async function select(wrapper: VueWrapper, body: string): Promise<void> {
   wrapper.findComponent(DtFilePicker).vm.$emit('select', [csvFile(body)])
   await flushPromises()
 }
 
+/**
+ * 按文本前缀查找文档中的按钮元素。
+ * @param prefix 按钮文本前缀
+ */
 function bodyButton(prefix: string): HTMLButtonElement | undefined {
   return [...document.body.querySelectorAll('button')].find((one) =>
     (one.textContent ?? '').trim().startsWith(prefix),
@@ -94,7 +106,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 导入预检校验与编码扫描测试。 */
 describe('预检', () => {
+  /** 验证 Modbus 预检按完整地址和已有类型判定冲突并派生类型。 */
   it('Modbus 预检按完整地址和已有类型识别冲突，新点留空类型可派生', async () => {
     const wrapper = await render(
       [{ ...point('old'), address: 'holding:0:uint16', data_type: 'int' }],
@@ -125,6 +139,7 @@ describe('预检', () => {
     ])
   })
 
+  /** 验证展示通过字段校验的行数。 */
   it('显示通过字段校验的行数', async () => {
     const wrapper = await render()
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1\nt2,压力,ns=2;s=P1`)
@@ -132,6 +147,7 @@ describe('预检', () => {
     expect(document.body.textContent).toContain('2 行通过字段校验')
   })
 
+  /** 验证未通过校验的行单独统计并展示行号与原因。 */
   it('未通过字段校验的行单独计数，并列出行号与原因', async () => {
     const wrapper = await render()
     await select(wrapper, `${HEADER}\n,缺编码,ns=2;s=T1\nt2,压力,ns=2;s=P1`)
@@ -142,6 +158,7 @@ describe('预检', () => {
     expect(text).toContain('点位编码不能为空')
   })
 
+  /** 验证文件内重复编码会阻止导入并区分统计口径。 */
   it('文件内编码重复时区分字段校验与提交资格，并禁用导入按钮', async () => {
     const wrapper = await render()
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1\nt1,温度二,ns=2;s=T2`)
@@ -152,6 +169,7 @@ describe('预检', () => {
     expect(bodyButton('导入')?.disabled).toBe(true)
   })
 
+  /** 验证缺少必填列时整表拒绝导入。 */
   it('缺必填列时整表拒绝', async () => {
     const wrapper = await render()
     await select(wrapper, '名称\n温度')
@@ -159,6 +177,7 @@ describe('预检', () => {
     expect(document.body.textContent).toContain('表头缺少必填列')
   })
 
+  /** 验证已存编码默认更新且支持切换为跳过。 */
   it('库里已存的编码默认更新，也可选择跳过', async () => {
     const wrapper = await render([point('t1')])
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1\nt2,压力,ns=2;s=P1`)
@@ -172,6 +191,7 @@ describe('预检', () => {
     expect(bodyButton('导入 1 个点位')).toBeDefined()
   })
 
+  /** 验证编码预检会遍历全部已有分页。 */
   it('已有编码是全量扫出来的，不只看第一页', async () => {
     const list = vi.spyOn(collectApi, 'listPoints')
     list.mockResolvedValueOnce({
@@ -198,6 +218,7 @@ describe('预检', () => {
     expect(document.body.textContent).toContain('已有点位编码 1 个')
   })
 
+  /** 验证已有编码加载失败时明确提示并禁用提交。 */
   it('已有编码取不到时如实说，不假装预检过了', async () => {
     vi.spyOn(collectApi, 'listPoints').mockRejectedValue(new Error('库挂了'))
     const wrapper = mount(ImportPointsDialog, {
@@ -212,7 +233,9 @@ describe('预检', () => {
     expect(bodyButton('导入')?.disabled).toBe(true)
   })
 
+  /** 验证切换数据源后过期查询结果不覆盖新源预检。 */
   it('切换数据源后，旧查询不能覆盖新源的编码匹配结果', async () => {
+    /** 触发旧数据源点位查询完成的回调。 */
     let finishOld: (value: ReturnType<typeof listing>) => void = () => undefined
     const pending = new Promise<ReturnType<typeof listing>>((resolve) => {
       finishOld = resolve
@@ -236,6 +259,7 @@ describe('预检', () => {
     expect(document.body.textContent).not.toContain('新增点位的名称')
   })
 
+  /** 验证读取文件失败时提示错误并阻止提交旧文件。 */
   it('读文件失败时显示原因且不能提交旧内容', async () => {
     const wrapper = await render()
     await select(wrapper, `${HEADER}\nt1,温度,ns=2;s=T1`)
@@ -250,6 +274,7 @@ describe('预检', () => {
     expect(bodyButton('导入')?.disabled).toBe(true)
   })
 
+  /** 验证同数据源引用刷新时保留已选文件与预检状态。 */
   it('同一数据源对象引用刷新时不清空已选文件与预检结果，也不重复扫描已有点位', async () => {
     const list = vi
       .spyOn(collectApi, 'listPoints')
@@ -267,7 +292,6 @@ describe('预检', () => {
     expect(document.body.textContent).toContain('1 行通过字段校验')
     expect(bodyButton('导入 1 个点位')?.disabled).toBe(false)
 
-    // 模拟采集页每 10 秒轮询返回同一数据源的新对象引用
     await wrapper.setProps({ source: { id: 's1', protocol: 'opcua' } })
     await flushPromises()
 
@@ -278,7 +302,9 @@ describe('预检', () => {
   })
 })
 
+/** 导入提交、错误处理与模板导出测试。 */
 describe('提交', () => {
+  /** 验证更新已有点位时忽略空白字段并触发刷新事件。 */
   it('只更新已有点位也会刷新，空白字段不进入请求', async () => {
     const imported = vi.spyOn(collectApi, 'importPoints').mockResolvedValue({
       items: [point('t1')],
@@ -313,6 +339,7 @@ describe('提交', () => {
     expect(document.body.textContent).toContain('更新 1 个')
   })
 
+  /** 验证仅提供编码的已有点位可导入而新点位缺少必填项会报错。 */
   it('只有编码的已有点位可以导入，新点位缺少必填项单独报错', async () => {
     const wrapper = await render([point('t1')])
     await select(wrapper, '点位编码\nt1\nnew')
@@ -323,6 +350,7 @@ describe('提交', () => {
     expect(bodyButton('导入 1 个点位')).toBeDefined()
   })
 
+  /** 验证含井号的现场编码可通过预检并原样提交。 */
   it('包含 # 的现场点位预检通过，导入时保留编码和寻址串', async () => {
     const code = 'RS_HYGS_DLZX_1#PRESSUREPUMP_FREQ'
     const createdPoint = point(code)
@@ -358,6 +386,7 @@ describe('提交', () => {
     expect(wrapper.emitted('imported')).toHaveLength(1)
   })
 
+  /** 验证导入请求按批执行并在完成后通知外部刷新。 */
   it('按批调后端，并在完成后通知外面刷新', async () => {
     const create = vi.spyOn(collectApi, 'importPoints').mockResolvedValue({
       created_count: 1,
@@ -378,6 +407,7 @@ describe('提交', () => {
     expect(document.body.textContent).toContain('已新增 1 个点位')
   })
 
+  /** 验证未经现场确认的寻址串结果单独提示。 */
   it('⚠ 没到现场确认过的寻址串要说出来，不混进「成功」里', async () => {
     vi.spyOn(collectApi, 'importPoints').mockResolvedValue({
       created_count: 1,
@@ -396,6 +426,7 @@ describe('提交', () => {
     expect(document.body.textContent).toContain('未能完成现场验证')
   })
 
+  /** 验证整批导入失败时展示批次号和受影响编码。 */
   it('⚠ 整批被拒时列出这一批的编码，用户才回得去文件里找', async () => {
     vi.spyOn(collectApi, 'importPoints').mockRejectedValue(
       new Error('编码已存在'),
@@ -411,6 +442,7 @@ describe('提交', () => {
     expect(wrapper.emitted('imported')).toBeUndefined()
   })
 
+  /** 验证导入完成后同数据源引用刷新时保留结果摘要。 */
   it('导入完成后同一数据源对象引用刷新时保留提交结果', async () => {
     vi.spyOn(collectApi, 'importPoints').mockResolvedValue({
       created_count: 1,
@@ -432,7 +464,9 @@ describe('提交', () => {
     expect(document.body.textContent).toContain('已新增 1 个点位')
   })
 
+  /** 验证未提交文件保护、导入中禁用关闭及完成后可关闭。 */
   it('已选未提交文件时点击遮罩保留文件不关窗，导入进行中禁止关闭，完成后可正常关闭', async () => {
+    /** 结束在途导入请求的回调。 */
     let finishImport: (value: {
       created_count: number
       updated_count: number
@@ -499,6 +533,7 @@ describe('提交', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
   })
 
+  /** 验证支持导入新版 Excel 模板并拒绝旧版格式。 */
   it('支持直接上传 Excel（.xlsx）模板文件、筛选预览明细并拒绝旧版 .xls', async () => {
     const bytes = await buildPointTemplateWorkbook('s7')
     const copy = new Uint8Array(bytes.byteLength)
@@ -538,6 +573,7 @@ describe('提交', () => {
     expect(document.body.textContent).toContain('暂不支持旧版 .xls')
   })
 
+  /** 验证模板下载、现有点位导出与异常行 CSV 导出。 */
   it('模板下载、现有点位导出与异常行 CSV 导出均可触发真实文件下载', async () => {
     const csvSpy = vi
       .spyOn(downloadUtil, 'downloadCsv')

@@ -1,21 +1,24 @@
 /**
- * @fileoverview 三个数组槽的绑定在配置改动之后跟不跟得住实体。
- *
- * ⚠ 这一层守的是整套 2D 孪生绑定里最安静的那个错：行号是文档序，实体本身不在
- * fieldKey 里露面——删掉一个实体、或改样式改掉了行数之后，它后面每一行都改喂前一个
- * 实体。绑定还在、读数照常刷新，只是全接错了对象，界面上一点异常都看不出来。
+ * @fileoverview 测试 2D 孪生数组槽绑定在配置变更后的重映射与清理行为。
  */
 import { describe, expect, it } from 'vitest'
 
 import { remapTwin2dBindings } from '../src/bindingRemap'
 import { normalizeTwin2dConfig } from '../src/normalize'
 
-/** 一枚引用某个槽键的文本图元：槽位要被静态引用到才算有效槽位（§14.2）。 */
+/**
+ * 构造引用指定槽键的文本图元。
+ * @param slot 槽位键
+ */
 function txt(slot: string) {
   return { id: `t-${slot}`, kind: 'txt', src: { kind: 'slot', slot } }
 }
 
-/** 一个样式：每个槽位都配一枚引用它的文本图元，于是每个槽位都占一行。 */
+/**
+ * 构造包含给定槽位和文本图元的测试样式。
+ * @param slots 声明的槽位键列表
+ * @param shown 图元引用的槽位键列表
+ */
 function style(slots: readonly string[], shown: readonly string[] = slots) {
   return {
     id: 's1',
@@ -24,7 +27,7 @@ function style(slots: readonly string[], shown: readonly string[] = slots) {
   }
 }
 
-/** 一份配置要哪几个槽位、哪几个节点、哪几条连线。 */
+/** 测试配置规格。 */
 interface DocSpec {
   slots?: readonly string[]
   shown?: readonly string[]
@@ -33,9 +36,8 @@ interface DocSpec {
 }
 
 /**
- * 一份归一化好的配置：一个样式带给定槽位，节点全用它，连线一律从头一个节点连到
- * 第二个。
- * @param spec 要哪几个槽位、节点与连线
+ * 构造用于绑定重映射测试的归一化配置。
+ * @param spec 配置规格
  */
 function doc(spec: DocSpec) {
   const slots = spec.slots ?? ['temp', 'flow']
@@ -51,18 +53,25 @@ function doc(spec: DocSpec) {
   })
 }
 
-/** 一条绑定：`nodeKey` 记着它原本在哪一行，搬完拿它核对接的还是不是同一个实体。 */
+/**
+ * 构造记录初始键值的测试绑定项。
+ * @param fieldKey 绑定字段键
+ */
 function binding(fieldKey: string) {
   return { fieldKey, nodeKey: fieldKey }
 }
 
-/** 搬完之后「新行号 → 它原本在哪一行」。 */
+/**
+ * 将重映射结果整理为新字段键到原字段键的映射表。
+ * @param moved 重映射后的绑定列表
+ */
 function movedBy(moved: readonly { fieldKey: string; nodeKey: string }[]) {
   return new Map(moved.map((one) => [one.fieldKey, one.nodeKey]))
 }
 
+/** 验证样式槽位变化引起行数变更时的绑定重映射。 */
 describe('改样式改掉了行数', () => {
-  // ⚠ 这一条是整份文件存在的理由：行数由「节点 × 有效槽位」决定，改样式就会改行数
+  /** 验证插入新槽位后原有绑定会随行号后移。 */
   it('给样式插一个新槽位，其后每一行的绑定跟着后移，接的还是原来那个节点与槽位', () => {
     const before = doc({ slots: ['temp', 'flow'], nodes: ['n1', 'n2'] })
     const after = doc({ slots: ['power', 'temp', 'flow'], nodes: ['n1', 'n2'] })
@@ -74,12 +83,12 @@ describe('改样式改掉了行数', () => {
       ]),
     )
 
-    // n1 · temp 从第 0 行挪到第 1 行，n2 · flow 从第 3 行挪到第 5 行
     expect(moved.get('nodeValues[1].value')).toBe('nodeValues[0].value')
     expect(moved.get('nodeValues[5].value')).toBe('nodeValues[3].value')
     expect(moved.size).toBe(2)
   })
 
+  /** 验证移除引用图元后对应槽位绑定被丢弃且后续绑定前移。 */
   it('删掉引用某个槽位的那枚图元，这个槽退出行，它的绑定丢弃、其后前移', () => {
     const before = doc({ slots: ['temp', 'flow'], nodes: ['n1', 'n2'] })
     const after = doc({
@@ -95,11 +104,11 @@ describe('改样式改掉了行数', () => {
       ]),
     )
 
-    // n1 · flow 没有行了整条丢掉；n2 · temp 从第 2 行挪到第 1 行
     expect(moved.get('nodeValues[1].value')).toBe('nodeValues[2].value')
     expect(moved.size).toBe(1)
   })
 
+  /** 验证同一节点下重排槽位时绑定各自跟随对应槽位。 */
   it('同一个节点上的两个槽位各搬各的，不互相串行', () => {
     const before = doc({ slots: ['temp', 'flow'], nodes: ['n1'] })
     const after = doc({ slots: ['flow', 'temp'], nodes: ['n1'] })
@@ -116,7 +125,9 @@ describe('改样式改掉了行数', () => {
   })
 })
 
+/** 验证实体增删与重排时的绑定重映射。 */
 describe('实体增删与重排', () => {
+  /** 验证删除中间节点后后续绑定整体前移。 */
   it('删掉中间一个节点，其后的绑定整体前移，仍然喂原来那个节点', () => {
     const before = doc({ slots: ['temp'], nodes: ['n1', 'n2', 'n3'] })
     const after = doc({ slots: ['temp'], nodes: ['n1', 'n3'] })
@@ -132,6 +143,7 @@ describe('实体增删与重排', () => {
     expect(moved.get('nodeValues[1].value')).toBe('nodeValues[2].value')
   })
 
+  /** 验证被删节点的绑定会被移除。 */
   it('被删节点自己那条整条丢掉，不留着占一个行号', () => {
     const before = doc({ slots: ['temp'], nodes: ['n1', 'n2'] })
     const after = doc({ slots: ['temp'], nodes: ['n2'] })
@@ -145,6 +157,7 @@ describe('实体增删与重排', () => {
     expect(moved[0]?.nodeKey).toBe('nodeValues[1].value')
   })
 
+  /** 验证重排节点后绑定跟随节点标识迁移。 */
   it('重排节点，绑定跟着节点走而不是跟着行号走', () => {
     const before = doc({ slots: ['temp'], nodes: ['n1', 'n2', 'n3'] })
     const after = doc({ slots: ['temp'], nodes: ['n3', 'n1', 'n2'] })
@@ -160,6 +173,7 @@ describe('实体增删与重排', () => {
     expect(moved.get('nodeValues[0].value')).toBe('nodeValues[2].value')
   })
 
+  /** 验证新增节点不影响既有绑定及其引用。 */
   it('新增节点不动任何既有绑定，连对象都还是原来那个', () => {
     const before = doc({ slots: ['temp'], nodes: ['n1'] })
     const after = doc({ slots: ['temp'], nodes: ['n1', 'n2'] })
@@ -171,6 +185,7 @@ describe('实体增删与重排', () => {
     expect(moved[0]).toBe(bindings[0])
   })
 
+  /** 验证配置未变化时绑定保持原样。 */
   it('配置一个字都没改时一条绑定都不动', () => {
     const config = doc({ slots: ['temp', 'flow'], nodes: ['n1', 'n2'] })
     const bindings = [
@@ -182,7 +197,9 @@ describe('实体增删与重排', () => {
   })
 })
 
+/** 验证三类数组槽位各自按稳定键重映射。 */
 describe('三个槽各自的稳定键', () => {
+  /** 验证删除节点后状态槽绑定跟随节点前移。 */
   it('状态行按节点对齐，删一个节点之后其后的状态绑定跟着前移', () => {
     const before = doc({ slots: ['temp'], nodes: ['n1', 'n2', 'n3'] })
     const after = doc({ slots: ['temp'], nodes: ['n1', 'n3'] })
@@ -198,8 +215,7 @@ describe('三个槽各自的稳定键', () => {
     expect(moved.size).toBe(1)
   })
 
-  // ⚠ 一条连线只占一行、行名挂在 active 上，另外两个子槽没有自己的行——只搬 active
-  //   会把流向与标签读数留在旧行号上，从此喂给另一条连线
+  /** 验证连线的三个子槽绑定随连线同步迁移。 */
   it('连线的三个子槽一起搬，不只搬行名挂着的那一个', () => {
     const before = doc({ nodes: ['n1', 'n2'], edges: ['e1', 'e2'] })
     const after = doc({ nodes: ['n1', 'n2'], edges: ['e2'] })
@@ -217,6 +233,7 @@ describe('三个槽各自的稳定键', () => {
     ])
   })
 
+  /** 验证删除连线后其子槽绑定全部丢弃。 */
   it('删掉的连线，它三个子槽的绑定一起丢', () => {
     const before = doc({ nodes: ['n1', 'n2'], edges: ['e1'] })
     const after = doc({ nodes: ['n1', 'n2'], edges: [] })
@@ -229,6 +246,7 @@ describe('三个槽各自的稳定键', () => {
     ).toEqual([])
   })
 
+  /** 验证节点槽与连线槽的重映射互不干扰。 */
   it('节点与连线的行号互不干扰：同号不同槽各搬各的', () => {
     const before = doc({ slots: ['temp'], nodes: ['n1', 'n2'], edges: ['e1'] })
     const after = doc({ slots: ['temp'], nodes: ['n2', 'n1'], edges: ['e1'] })
@@ -245,15 +263,18 @@ describe('三个槽各自的稳定键', () => {
   })
 })
 
+/** 验证非托管绑定、孤行与计算绑定的处理。 */
 describe('不归它管的那些绑定', () => {
   const CONFIG = doc({ slots: ['temp'], nodes: ['n1'] })
 
+  /** 验证未知格式的字段键被原样保留。 */
   it('形状不认识的 fieldKey 原样留着，不误删别人的数据', () => {
     const moved = remapTwin2dBindings(CONFIG, CONFIG, [binding('title')])
 
     expect(moved.map((one) => one.fieldKey)).toEqual(['title'])
   })
 
+  /** 验证相似前缀的其他槽位绑定不受影响。 */
   it('别的槽即使前缀一样也不动', () => {
     const moved = remapTwin2dBindings(CONFIG, CONFIG, [
       binding('nodeValues2[0].value'),
@@ -262,7 +283,7 @@ describe('不归它管的那些绑定', () => {
     expect(moved.map((one) => one.fieldKey)).toEqual(['nodeValues2[0].value'])
   })
 
-  // 行数钉在实体上，超出的那些行在绑点面板上摆成孤行；实体那头本来就没有它
+  /** 验证行号越界的绑定会被丢弃。 */
   it('行号超出的孤行整条丢掉', () => {
     const moved = remapTwin2dBindings(CONFIG, CONFIG, [
       binding('nodeValues[9].value'),
@@ -273,10 +294,12 @@ describe('不归它管的那些绑定', () => {
     expect(moved).toEqual([])
   })
 
+  /** 验证空绑定列表返回空数组。 */
   it('一条绑定都没有时给一张空表', () => {
     expect(remapTwin2dBindings(CONFIG, CONFIG, [])).toEqual([])
   })
 
+  /** 验证节点删改时计算绑定的输入引用同步重映射与清理。 */
   it('2D 节点删除或重排时同步更新并清理计算绑定的 computeJson.inputs', () => {
     const before = doc({ slots: ['temp'], nodes: ['n1', 'n2', 'n3'] })
     const after = doc({ slots: ['temp'], nodes: ['n3', 'n2'] })

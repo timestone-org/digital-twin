@@ -1,4 +1,4 @@
-"""从边缘签名头核验权限与操作者。旧格式用已核验的 UUID 表示账号。"""
+"""核验边缘签名请求头并还原调用者身份结论。"""
 
 import uuid
 from collections.abc import Mapping
@@ -14,16 +14,16 @@ from lib.auth.header_codec import (
     verify_named_context,
 )
 
-HEADER_USER_ID = "X-Auth-User-Id"
-HEADER_USERNAME = "X-Auth-Username"
-HEADER_ROLE = "X-Auth-Role"
-HEADER_PERMISSIONS = "X-Auth-Permissions"
-HEADER_TRUNCATED = "X-Auth-Permissions-Truncated"
-HEADER_EXPIRES = "X-Auth-Exp"
-HEADER_SIGNATURE = "X-Auth-Sig"
-HEADER_NAMED_SIGNATURE = "X-Auth-Sig-V2"
+HEADER_USER_ID = "X-Auth-User-Id"  # 调用者主体标识头
+HEADER_USERNAME = "X-Auth-Username"  # 调用者账号名头
+HEADER_ROLE = "X-Auth-Role"  # 调用者角色头
+HEADER_PERMISSIONS = "X-Auth-Permissions"  # 调用者权限集头
+HEADER_TRUNCATED = "X-Auth-Permissions-Truncated"  # 权限集截断标记头
+HEADER_EXPIRES = "X-Auth-Exp"  # 签名过期时间头
+HEADER_SIGNATURE = "X-Auth-Sig"  # 基础身份签名头
+HEADER_NAMED_SIGNATURE = "X-Auth-Sig-V2"  # 带账号名身份签名头
 
-IDENTITY_HEADERS = (
+IDENTITY_HEADERS = (  # 全部身份透传请求头
     HEADER_USER_ID,
     HEADER_USERNAME,
     HEADER_ROLE,
@@ -34,18 +34,16 @@ IDENTITY_HEADERS = (
     HEADER_NAMED_SIGNATURE,
 )
 
-# 判不可信的原因，稳定字面量。调用方据它决定给用户看哪句话——五种情况的处置
-# 完全不同（重登录 / 走网关 / 联系管理员），合成一句话等于让现场自己猜
-REASON_TRUNCATED = "permissions_truncated"
-REASON_MISSING = "missing_headers"
-REASON_BAD_EXPIRY = "expiry_not_an_integer"
-REASON_BAD_SIGNATURE = "signature_mismatch"
-REASON_BAD_SUBJECT = "subject_not_a_uuid"
+REASON_TRUNCATED = "permissions_truncated"  # 权限集已截断
+REASON_MISSING = "missing_headers"  # 缺少必要签名头
+REASON_BAD_EXPIRY = "expiry_not_an_integer"  # 过期时间格式无效
+REASON_BAD_SIGNATURE = "signature_mismatch"  # 签名校验不通过
+REASON_BAD_SUBJECT = "subject_not_a_uuid"  # 主体标识格式无效
 
 
 @dataclass(frozen=True)
 class IdentityOutcome:
-    """一次解身份的结论。`caller` 为 None 时 `reason` 说明卡在哪一步。"""
+    """表示一次身份核验的结果及失败原因。"""
 
     caller: CallerContext | None
     reason: str
@@ -54,12 +52,10 @@ class IdentityOutcome:
 def decode_caller(
     headers: Mapping[str, str], *, signing_secret: str, now: datetime
 ) -> IdentityOutcome:
-    """验签并解出调用者。不可信一律给出 caller=None 与一条原因。
+    """核验签名请求头并解析调用者身份结果。
 
     Args: headers（大小写不敏感的请求头映射）, signing_secret, now。
     """
-    # ⚠ 权限集超长时边缘只发降级标记，签名覆盖的却是完整权限串，此时无法验签。
-    # 正解是回查认证服务的权限端点；在那之前一律判不可信
     if headers.get(HEADER_TRUNCATED):
         return IdentityOutcome(None, REASON_TRUNCATED)
     expires_at = _as_int(headers.get(HEADER_EXPIRES))
@@ -82,7 +78,10 @@ def decode_caller(
 def _verified_caller(
     headers: Mapping[str, str], signed: SignedContext, secret: str
 ) -> IdentityOutcome:
-    """从已验证的基础声明解出操作者。Args: headers, signed, secret。"""
+    """根据已验签声明构建调用者身份结果。
+
+    Args: headers, signed, secret。
+    """
     subject = _as_uuid(signed.user_id)
     if subject is None:
         return IdentityOutcome(None, REASON_BAD_SUBJECT)
@@ -103,10 +102,8 @@ def _verified_caller(
 def _signed_context(
     headers: Mapping[str, str], user_id: str, expires_at: int
 ) -> SignedContext:
-    """按边缘下发的原样取被签名的四个字段。
+    """从请求头提取待验签的基础身份字段。
 
-    ⚠ 取的必须是头里的**原始字符串**：把主体解析成 UUID 再转回字符串会做一次
-    归一化，与签名时的输入不再逐字相同，验签会莫名其妙地失败。
     Args: headers, user_id, expires_at。
     """
     return SignedContext(
@@ -123,7 +120,7 @@ def _account_name(
     secret: str,
     subject: uuid.UUID,
 ) -> str | None:
-    """核验名字或使用已认证的账号 UUID。
+    """解析并核验调用者账号名，缺省时返回主体标识。
 
     Args: headers, signed, secret, subject。
     """
@@ -137,6 +134,10 @@ def _account_name(
 
 
 def _as_int(raw: str | None) -> int | None:
+    """将可选文本解析为整数，失败时返回空。
+
+    Args: raw。
+    """
     if raw is None:
         return None
     try:
@@ -146,6 +147,10 @@ def _as_int(raw: str | None) -> int | None:
 
 
 def _as_uuid(raw: str) -> uuid.UUID | None:
+    """将文本解析为 UUID，失败时返回空。
+
+    Args: raw。
+    """
     try:
         return uuid.UUID(raw)
     except ValueError:

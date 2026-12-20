@@ -29,6 +29,11 @@ const fields = fieldsOf({
 const field = fields[0]
 if (field === undefined) throw new Error('Missing identifiers schema')
 
+/**
+ * 构造单页 BDM 目录响应。
+ * @param kind 目录类别
+ * @param name 目录项显示名称
+ */
 function page(
   kind: ModelingBdmCatalog['kind'] = 'point',
   name = '温度',
@@ -59,7 +64,9 @@ beforeEach(() => {
   })
 })
 
+/** BDM 目录选择、检索、筛选与并发控制测试组。 */
 describe('BDM 取数参数', () => {
+  /** 验证各目录类别已选超过十项后仍支持继续勾选与粘贴标识。 */
   it.each(['point', 'raw', 'formula'] as const)(
     '%s 已选超过十项时仍可继续勾选和粘贴标识',
     async (kind) => {
@@ -85,6 +92,7 @@ describe('BDM 取数参数', () => {
     },
   )
 
+  /** 验证点位支持按完整编码精确查询且不附带名称条件。 */
   it('点位可以按完整编码精确搜索，不同时发送名称条件', async () => {
     const request = vi
       .spyOn(modeling, 'listModelingBdmCatalog')
@@ -111,6 +119,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证跨页已选项展示名称并支持单独移除，手填入口默认折叠。 */
   it('跨页选中的名称可读并能单独移除，手填入口默认折叠', async () => {
     vi.spyOn(modeling, 'listModelingBdmCatalog')
       .mockResolvedValueOnce(page())
@@ -131,6 +140,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证上游不支持系统筛选时提示原因且仍支持按名称查询。 */
   it('上游不支持系统筛选时提示原因且仍能搜索名称', async () => {
     const request = vi
       .spyOn(modeling, 'listModelingBdmCatalog')
@@ -159,6 +169,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证点位系统筛选使用接口返回的分类并与名称条件一并提交。 */
   it('点位系统采用接口的实际分类，与名称条件一起提交', async () => {
     vi.mocked(modeling.listModelingBdmSystems).mockResolvedValue({
       items: ['空压系统'],
@@ -194,6 +205,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证属性系统精确筛选在查询时重置回首页并在翻页时保留已提交条件。 */
   it('属性系统精确筛选在查询时回到首页，翻页保持已提交条件', async () => {
     const request = vi
       .spyOn(modeling, 'listModelingBdmCatalog')
@@ -238,6 +250,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证系统分类加载失败支持独立重试且不阻断目录展示。 */
   it('系统分类失败可以独立重试且不阻断目录', async () => {
     vi.mocked(modeling.listModelingBdmSystems).mockRejectedValueOnce(
       new Error('offline'),
@@ -259,6 +272,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证空搜索结果展示零项空态并支持刷新，不误判为接口错误。 */
   it('空搜索结果显示零项并可刷新，不当作接口失败', async () => {
     const request = vi
       .spyOn(modeling, 'listModelingBdmCatalog')
@@ -285,6 +299,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证同名条目按真实标识区分并显示所属系统与单位。 */
   it('同名项通过真实标识区分，并展示单位与系统', async () => {
     const base = page('raw')
     const item = base.items[0]
@@ -321,6 +336,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证不可查询的点位禁止新增勾选但允许移除已有选择。 */
   it('不可查询点位不能新增选择，但允许移除已有选择', async () => {
     const base = page()
     vi.spyOn(modeling, 'listModelingBdmCatalog').mockResolvedValue({
@@ -349,7 +365,9 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证快速切换类别后旧系统分类响应不会覆盖新选项。 */
   it('快速往返类别后旧系统分类不得覆盖新选项', async () => {
+    /** 占位回调，用于手动完成旧系统分类请求。 */
     let resolveOld: (value: ModelingBdmSystems) => void = () => undefined
     const old = new Promise<ModelingBdmSystems>((resolve) => {
       resolveOld = resolve
@@ -384,6 +402,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证卸载面板时取消进行中的目录与系统分类请求。 */
   it('关闭面板取消目录和系统分类请求', () => {
     const request = vi
       .spyOn(modeling, 'listModelingBdmCatalog')
@@ -403,6 +422,7 @@ describe('BDM 取数参数', () => {
     expect(systemsSignal?.aborted).toBe(true)
   })
 
+  /** 验证属性和公式目录均提供搜索输入与查询按钮。 */
   it.each(['raw', 'formula'] as const)('%s 目录提供搜索入口', async (kind) => {
     vi.spyOn(modeling, 'listModelingBdmCatalog').mockResolvedValue(page(kind))
     const wrapper = mount(BdmIdentifierPicker, {
@@ -416,10 +436,12 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证新建节点的取数标识默认值为空数组。 */
   it('新建节点的标识初值是数组', () => {
     expect(defaultsOf(fields)).toEqual({ identifiers: [] })
   })
 
+  /** 验证属性和公式名称搜索仅读取过滤后的单页并保留已选标识。 */
   it.each(['raw', 'formula'] as const)(
     '%s 名称搜索只读取过滤后的单页并保留已选标识',
     async (kind) => {
@@ -473,6 +495,7 @@ describe('BDM 取数参数', () => {
     },
   )
 
+  /** 验证支持从目录勾选项选择并允许手填多个标识。 */
   it('从真实目录标识选择并支持手填多个值', async () => {
     const request = vi
       .spyOn(modeling, 'listModelingBdmCatalog')
@@ -497,6 +520,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证翻页保留已选标识且只读模式下禁止修改。 */
   it('翻页保留已选标识且只读时不能修改', async () => {
     const request = vi
       .spyOn(modeling, 'listModelingBdmCatalog')
@@ -519,7 +543,9 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证快速切换类别后旧目录响应不会覆盖新目录内容。 */
   it('快速换类别后旧目录不得覆盖新目录', async () => {
+    /** 占位回调，用于手动完成旧目录请求。 */
     let resolveOld: (value: ModelingBdmCatalog) => void = () => undefined
     const old = new Promise<ModelingBdmCatalog>((resolve) => {
       resolveOld = resolve
@@ -539,6 +565,7 @@ describe('BDM 取数参数', () => {
     wrapper.unmount()
   })
 
+  /** 验证目录加载失败时展示错误提示与重试入口。 */
   it('目录请求失败显示错误与重试入口', async () => {
     vi.spyOn(modeling, 'listModelingBdmCatalog').mockRejectedValue(
       new BizError(51401, '目录不可用', 503, 'test-trace'),

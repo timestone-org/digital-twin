@@ -1,14 +1,5 @@
 /**
- * @fileoverview 联动那一半的客户端工具：读整份规则表、写一条、删一条，外加改
- * 节点的初始显隐——弹窗与显隐类规则要的正是后面那半。
- *
- * ⚠ 规则住在**元数据轴**（大屏级 `chromeJson.interactions`），那条轴没有撤销栈：
- * 节点树上的每一笔用户按一次 Ctrl+Z 都退得回来，这一批退不回来。所以删一条时
- * 把整条原样交还，用户反悔时照着再写一次就是撤销。
- *
- * ⚠ 校验从严。规则是一只自由 JSON：源节点根本不发那个事件、目标节点已经被删、
- * 跳转目标填成画布节点 id——三样都存得下去、都不报错，画面上一律表现成
- * 「点了没反应」。模型看不见右栏，它只有回执，所以每一类都要翻成一句能读的错。
+ * @fileoverview 大屏编辑器助手工作面的联动工具，支持读取、写入、删除联动规则及设置节点初始显隐。
  */
 import type {
   AssistantToolCall,
@@ -31,7 +22,7 @@ import {
 } from './interactionOptions'
 import type { MetaSurfaceDeps } from './aiSurfaceTypes'
 
-/** 这一半实现了哪些工具。⚠ 与技能清单里声明的名字逐字相同。 */
+// 联动工具名清单
 export const INTERACTION_TOOLS = [
   'dashboard.read_interactions',
   'dashboard.write_interaction',
@@ -39,10 +30,13 @@ export const INTERACTION_TOOLS = [
   'dashboard.set_visible',
 ] as const
 
-/** 每条写回执都要带的那一句：这条轴退不回来。 */
-const NO_UNDO = '联动规则不在撤销栈上，用户按 Ctrl+Z 退不回这一步；改完说给他听'
+const NO_UNDO = '联动规则不在撤销栈上，用户按 Ctrl+Z 退不回这一步；改完说给他听' // 联动变更不可撤销提示
 
-/** 跑一个联动工具；认不出名字给 null，由调用方接着往下问。 */
+/**
+ * 执行联动相关工具调用，未识别工具名时返回 null。
+ * @param deps 元数据面工具依赖
+ * @param call 工具调用请求
+ */
 export function runInteraction(
   deps: MetaSurfaceDeps,
   call: AssistantToolCall,
@@ -55,9 +49,8 @@ export function runInteraction(
 }
 
 /**
- * 整份规则表，外加「谁能当触发源、各自发得出什么事件」。
- * ⚠ 能当源的那一份必须给：`hostClickable` 与 `emitsInteractions` 两个标记都不在
- * 服务端的模块目录里，模型只凭模块名猜不出一块纯装饰的图片配了规则也不会触发。
+ * 读取当前联动规则列表与可作为触发源的节点清单。
+ * @param deps 元数据面工具依赖
  */
 function readRules(deps: MetaSurfaceDeps): SurfaceSnapshot {
   const labelOf = labelReader(deps)
@@ -85,8 +78,9 @@ function readRules(deps: MetaSurfaceDeps): SurfaceSnapshot {
 }
 
 /**
- * 新增或改一条规则：给了 `rule_id` 就改那一条，不给就新建。
- * ⚠ 先选中源节点——右栏的联动页按选中项过滤，用户得看见助手在动哪一条。
+ * 新增或更新一条联动规则。
+ * @param deps 元数据面工具依赖
+ * @param call 工具调用请求
  */
 function writeRule(
   deps: MetaSurfaceDeps,
@@ -121,7 +115,11 @@ function writeRule(
   }
 }
 
-/** 删一条规则。⚠ 整条原样交还：这条轴没有撤销栈，交还的这份就是回退的依据。 */
+/**
+ * 删除指定联动规则并返回被删除的规则内容。
+ * @param deps 元数据面工具依赖
+ * @param call 工具调用请求
+ */
 function dropRule(
   deps: MetaSurfaceDeps,
   call: AssistantToolCall,
@@ -145,7 +143,11 @@ function dropRule(
   }
 }
 
-/** 改一个画布节点保存下来的初始显隐。 */
+/**
+ * 设置画布节点的初始显隐状态。
+ * @param deps 元数据面工具依赖
+ * @param call 工具调用请求
+ */
 function setVisible(
   deps: MetaSurfaceDeps,
   call: AssistantToolCall,
@@ -159,12 +161,15 @@ function setVisible(
     ok: true,
     node_id: node.id,
     is_visible: isVisible,
-    // 显隐走的是节点树那条轴，与规则不同——这一步撤得回来，别把两者说成一样
     note: '这一步在撤销栈上；联动只改运行时显隐，落库的初始值仍是这一格',
   }
 }
 
-/** 一条存量规则此刻哪里是哑的；空表 = 这条能触发。 */
+/**
+ * 检查单条联动规则中存在的失效问题列表。
+ * @param deps 元数据面工具依赖
+ * @param rule 待检查的联动规则
+ */
 function problemsOf(
   deps: MetaSurfaceDeps,
   rule: InteractionRule,
@@ -188,7 +193,11 @@ function problemsOf(
   return found
 }
 
-/** 动作点名了、但画布上已经没有的那几个节点。 */
+/**
+ * 返回动作引用但当前画布中已不存在的节点 ID 列表。
+ * @param deps 元数据面工具依赖
+ * @param action 联动动作定义
+ */
 function missingTargets(
   deps: MetaSurfaceDeps,
   action: InteractionAction,
@@ -198,9 +207,8 @@ function missingTargets(
 }
 
 /**
- * 这个动作点名了哪些**画布节点**。
- * ⚠ 两档跳转的 target 是**大屏**不是节点，一律不算进来——按节点校验它，
- * 每一条跨屏跳转都会被判成「目标已被删」。
+ * 提取联动动作所引用的画布节点 ID 列表。
+ * @param action 联动动作定义
  */
 function nodeTargetsOf(action: InteractionAction): readonly string[] {
   if (action.type === 'openModal') return [action.target]
@@ -217,14 +225,17 @@ function nodeTargetsOf(action: InteractionAction): readonly string[] {
   return []
 }
 
-/** 落不成错、但多半不是用户要的那几件事。 */
+/**
+ * 生成针对联动动作的非阻断提醒列表。
+ * @param deps 元数据面工具依赖
+ * @param action 联动动作定义
+ */
 function warningsOf(
   deps: MetaSurfaceDeps,
   action: InteractionAction,
 ): readonly string[] {
   if (action.type !== 'openModal') return []
   const target = deps.editor.nodes.value.find((one) => one.id === action.target)
-  // 弹窗内容的真源是画布上那个节点，它同时还留在屏上的话，两处各画一份
   if (target === undefined || target.isVisible === false) return []
   return [
     `弹窗内容节点「${nodeLabelOf(target, deps.getManifest)}」此刻在屏上可见，` +
@@ -232,7 +243,12 @@ function warningsOf(
   ]
 }
 
-/** 认领事件名：源模块发不出的一律拒收，配了也永远不触发。 */
+/**
+ * 解析并校验触发源支持的交互事件名称。
+ * @param deps 元数据面工具依赖
+ * @param call 工具调用请求
+ * @param source 触发源画布节点
+ */
 function eventOf(
   deps: MetaSurfaceDeps,
   call: AssistantToolCall,
@@ -260,7 +276,11 @@ function eventOf(
   return raw
 }
 
-/** 认领动作：形状先过渲染侧那份解析器，再逐档查它点名的东西在不在。 */
+/**
+ * 解析并校验联动动作定义及其引用目标。
+ * @param deps 元数据面工具依赖
+ * @param call 工具调用请求
+ */
 function actionOf(
   deps: MetaSurfaceDeps,
   call: AssistantToolCall,
@@ -277,7 +297,11 @@ function actionOf(
   return parsed
 }
 
-/** 逐档校验。`closeModal` 不指名任何东西，没什么可查。 */
+/**
+ * 校验不同类型联动动作的字段完整性与目标有效性。
+ * @param deps 元数据面工具依赖
+ * @param action 待校验的联动动作
+ */
 function checkAction(deps: MetaSurfaceDeps, action: InteractionAction): void {
   if (action.type === 'closeModal') return
   if (action.type === 'openModal') {
@@ -313,7 +337,11 @@ function checkAction(deps: MetaSurfaceDeps, action: InteractionAction): void {
   checkNodes(deps, action.targets)
 }
 
-/** 目标节点必须在这一屏上。 */
+/**
+ * 校验指定目标节点 ID 集合均存在于当前画布。
+ * @param deps 元数据面工具依赖
+ * @param targets 待校验的目标节点 ID 列表
+ */
 function checkNodes(deps: MetaSurfaceDeps, targets: readonly string[]): void {
   const known = new Set(deps.editor.nodes.value.map((one) => one.id))
   const missing = targets.filter((id) => !known.has(id))
@@ -323,9 +351,9 @@ function checkNodes(deps: MetaSurfaceDeps, targets: readonly string[]): void {
 }
 
 /**
- * 按值分派的那两档：值不能空，也不能重。
- * ⚠ 空值那条**永远不命中**——运行期把不带值的事件一律挡掉了，正是为了防止
- * 整块可点的模块随手一点就换屏。重复值只有第一条生效，后面那条是死配置。
+ * 校验按值分派规则的取值列表非空且无重复。
+ * @param values 待校验的匹配值列表
+ * @param what 用于错误提示的配置项名称
  */
 function checkValues(values: readonly string[], what: string): void {
   if (values.length === 0) throw new Error(`${what}一条都没有，配了不会有效果`)
@@ -349,9 +377,9 @@ function checkValues(values: readonly string[], what: string): void {
 }
 
 /**
- * 跳转目标是**大屏句柄**，不是画布节点。
- * ⚠ 单拎出来拦一次：填成节点 id 是这一档最常见的错，而它存得下去、也不报错，
- * 点下去只会跳到一张不存在的大屏。目标 id 从 `dashboards.list` 取。
+ * 校验跨屏跳转目标是否为合法的非画布节点句柄。
+ * @param deps 元数据面工具依赖
+ * @param handle 目标大屏句柄
  */
 function checkHandle(deps: MetaSurfaceDeps, handle: string): void {
   if (handle === '') {
@@ -365,7 +393,10 @@ function checkHandle(deps: MetaSurfaceDeps, handle: string): void {
   }
 }
 
-/** 规则摘要里的显示名；节点已删时回落 id，否则那条悬空规则没法辨认。 */
+/**
+ * 创建按节点 ID 获取显示标签的查询函数。
+ * @param deps 元数据面工具依赖
+ */
 function labelReader(deps: MetaSurfaceDeps): (nodeId: string) => string {
   return (nodeId) => {
     const node = deps.editor.nodes.value.find((one) => one.id === nodeId)
@@ -373,12 +404,22 @@ function labelReader(deps: MetaSurfaceDeps): (nodeId: string) => string {
   }
 }
 
+/**
+ * 按节点 ID 查找当前画布中的节点。
+ * @param deps 元数据面工具依赖
+ * @param nodeId 目标节点 ID
+ */
 function nodeOf(deps: MetaSurfaceDeps, nodeId: string): DashboardNodePayload {
   const node = deps.editor.nodes.value.find((one) => one.id === nodeId)
   if (node === undefined) throw new Error(`画布上没有 ${nodeId} 这个节点`)
   return node
 }
 
+/**
+ * 读取必填的布尔参数。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function boolArg(call: AssistantToolCall, name: string): boolean {
   const given = call.arguments[name]
   if (typeof given !== 'boolean') {
@@ -387,6 +428,11 @@ function boolArg(call: AssistantToolCall, name: string): boolean {
   return given
 }
 
+/**
+ * 读取必填的非空字符串参数。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function textArg(call: AssistantToolCall, name: string): string {
   const given = call.arguments[name]
   if (typeof given !== 'string' || given === '') {
@@ -395,6 +441,11 @@ function textArg(call: AssistantToolCall, name: string): string {
   return given
 }
 
+/**
+ * 读取可选的非空字符串参数，缺失或空串时返回 null。
+ * @param call 工具调用请求
+ * @param name 参数名称
+ */
 function optionalText(call: AssistantToolCall, name: string): string | null {
   const given = call.arguments[name]
   return typeof given === 'string' && given !== '' ? given : null

@@ -1,14 +1,10 @@
-"""模型把工具调用写成正文时的捡回。
-
-⚠ 这一层的每一条都在守同一件事：捡得**够**（现场那几路小模型真会这么写），
-但绝不**多捡**（正文里提一句工具名不是调用）。
-"""
+"""验证从模型正文文本中提取工具调用并清理标签的契约。"""
 
 from llmcore.textcalls import MAX_SALVAGED, salvage
 
-KNOWN = frozenset({"kb.read_chunk", "kb.search"})
+KNOWN = frozenset({"kb.read_chunk", "kb.search"})  # 允许提取的工具名集合
 
-# 现场实录的那一段：模型先说了句人话，然后把调用打进了正文
+# 测试用工具调用文本
 REAL = """根据检索结果，第一条①是核心规程，但内容太简略，需要看更多原文。
 
 <tool_call>
@@ -21,7 +17,7 @@ REAL = """根据检索结果，第一条①是核心规程，但内容太简略�
 
 
 def test_the_xml_shaped_call_comes_back_as_a_real_call() -> None:
-    """⚠ 不捡的表现是双重失败：那一步没人执行，而这坨尖括号成了给用户的答案。"""
+    """验证 XML 形态的工具调用文本可提取为结构化调用。"""
     made = salvage(REAL, KNOWN)
 
     assert len(made.calls) == 1
@@ -32,7 +28,7 @@ def test_the_xml_shaped_call_comes_back_as_a_real_call() -> None:
 
 
 def test_the_block_is_taken_out_of_the_text() -> None:
-    """剩下的正文里一个尖括号都不许有：它会落库、进标题、进下一轮上下文。"""
+    """验证已提取的工具调用块会从剩余正文中移除。"""
     made = salvage(REAL, KNOWN)
 
     assert "<tool_call>" not in made.text
@@ -41,7 +37,7 @@ def test_the_block_is_taken_out_of_the_text() -> None:
 
 
 def test_an_unclosed_block_is_taken_out_too() -> None:
-    """⚠ 流被截断时留下的是半截尖括号，它同样会落库。"""
+    """验证未闭合的工具调用标签片段也会从正文中移除。"""
     made = salvage(f"{REAL}\n\n<tool_call>\n<function=kb.search>", KNOWN)
 
     assert "<tool_call>" not in made.text
@@ -49,7 +45,7 @@ def test_an_unclosed_block_is_taken_out_too() -> None:
 
 
 def test_the_json_shaped_block_is_understood_as_well() -> None:
-    """另一种常见写法：块里直接是一段 JSON。"""
+    """验证 JSON 形态的工具调用块也可正确提取。"""
     body = (
         '<tool_call>{"name": "kb.search", '
         '"arguments": {"query": "冷却水"}}</tool_call>'
@@ -62,8 +58,7 @@ def test_the_json_shaped_block_is_understood_as_well() -> None:
 
 
 def test_numbers_keep_being_numbers() -> None:
-    """⚠ `limit` 收到字符串 "5" 时，工具那一侧的 isinstance 会判假然后悄悄
-    退回缺省值——现象是「我明明让它查 5 条」。"""
+    """验证提取出的数值型工具参数保持数字类型。"""
     body = (
         "<tool_call><function=kb.search>"
         "<parameter=query>冷却水</parameter>"
@@ -77,7 +72,7 @@ def test_numbers_keep_being_numbers() -> None:
 
 
 def test_a_name_that_was_never_offered_is_not_salvaged() -> None:
-    """⚠ 「像调用就当调用」的话，模型在正文里讨论一个工具会被当成真调用执行。"""
+    """验证不在允许集合内的工具名不会被提取且保留原文。"""
     body = (
         "<tool_call><function=shell.run>"
         "<parameter=cmd>rm -rf /</parameter>"
@@ -87,16 +82,16 @@ def test_a_name_that_was_never_offered_is_not_salvaged() -> None:
     made = salvage(body, KNOWN)
 
     assert made.calls == ()
-    # 一个都没捡到时正文逐字不动：摘掉的话，用户连模型说了什么都看不见
     assert made.text == body
 
 
 def test_no_tools_were_offered_means_nothing_is_salvaged() -> None:
-    """没发工具的那几轮里出现 `<tool_call>` 一定是模型在复读。"""
+    """验证允许集合为空时不提取任何工具调用。"""
     assert salvage(REAL, frozenset()).calls == ()
 
 
 def test_plain_prose_is_left_alone() -> None:
+    """验证普通文本中提及工具名时不会被误提取且保持原文。"""
     made = salvage("我本来想调 kb.search，但资料里已经有了。", KNOWN)
 
     assert made.calls == ()
@@ -104,6 +99,7 @@ def test_plain_prose_is_left_alone() -> None:
 
 
 def test_several_blocks_all_come_back_in_order() -> None:
+    """验证多个工具调用块按出现顺序提取并保留中间正文。"""
     body = (
         "<tool_call><function=kb.search>"
         "<parameter=query>甲</parameter></function></tool_call>"
@@ -119,7 +115,7 @@ def test_several_blocks_all_come_back_in_order() -> None:
 
 
 def test_a_runaway_repeat_is_capped() -> None:
-    """⚠ 有上限：正文里一段跑飞的重复能写出几十个调用，而每一个都要真去执行。"""
+    """验证重复出现的工具调用提取数量受上限约束。"""
     one = (
         "<tool_call><function=kb.search>"
         "<parameter=query>甲</parameter></function></tool_call>"

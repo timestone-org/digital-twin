@@ -1,4 +1,4 @@
-"""模型供应商更新冲突、探测端点与空用途幂等清理的集成契约。"""
+"""验证模型供应商更新冲突、端点探测与空用途幂等清理契约。"""
 
 from dataclasses import replace
 from typing import Any
@@ -14,16 +14,18 @@ from lib.crypto import SecretCipher
 
 pytestmark = pytest.mark.requires_postgres
 
-PROVIDERS = "/api/v1/platform/llm-providers"
-PURPOSES = "/api/v1/platform/llm-purposes"
-SECRET = "llm-provider-secret-0123456789abcdef"
+PROVIDERS = "/api/v1/platform/llm-providers"  # 供应商管理接口前缀
+PURPOSES = "/api/v1/platform/llm-purposes"  # 模型用途接口前缀
+SECRET = "llm-provider-secret-0123456789abcdef"  # 测试用加密主密钥
 
 
 def _data(response: httpx.Response) -> Any:
+    """提取响应信封中的 data 字段。Args: response。"""
     return response.json()["data"]
 
 
 def _body(name: str = "百炼") -> dict[str, object]:
+    """构造供应商创建请求体样本。Args: name。"""
     return {
         "name": name,
         "base_url": "https://endpoint/compatible-mode/v1/",
@@ -34,6 +36,7 @@ def _body(name: str = "百炼") -> dict[str, object]:
 
 @pytest.fixture
 def llm_context(app_context: AppContext) -> AppContext:
+    """为测试容器注入加密器与测试密钥配置。Args: app_context。"""
     application = app_context.app
     container = application.state.catalog_container
     application.state.catalog_container = replace(
@@ -47,6 +50,7 @@ def llm_context(app_context: AppContext) -> AppContext:
 
 
 async def _create(client: httpx.AsyncClient, name: str = "百炼") -> Any:
+    """创建测试供应商并返回响应数据。Args: client, name。"""
     response = await client.post(PROVIDERS, json=_body(name))
     assert response.status_code == 201, response.text
     return _data(response)
@@ -55,6 +59,7 @@ async def _create(client: httpx.AsyncClient, name: str = "百炼") -> Any:
 async def test_updating_key_flags_notes_and_duplicate_name_conflict(
     llm_context: AppContext,
 ) -> None:
+    """验证轮换密钥、启停标记、备注更新及重名冲突。Args: llm_context。"""
     first = await _create(llm_context.client, name="一路")
     second = await _create(llm_context.client, name="二路")
     updated = await llm_context.client.patch(
@@ -80,6 +85,7 @@ async def test_updating_key_flags_notes_and_duplicate_name_conflict(
 async def test_clearing_unassigned_purpose_and_unknown_provider_assignment(
     llm_context: AppContext,
 ) -> None:
+    """验证清理未分配用途幂等且分配未知供应商返回 404。Args: llm_context。"""
     idempotent = await llm_context.client.delete(f"{PURPOSES}/assistant.chat")
     assert idempotent.status_code == 204
     missing = await llm_context.client.put(
@@ -95,7 +101,13 @@ async def test_clearing_unassigned_purpose_and_unknown_provider_assignment(
 async def test_probe_draft_and_stored_provider_endpoints(
     llm_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证草稿与已存供应商的连通性探测端点。
+
+    Args: llm_context, monkeypatch。
+    """
+
     async def fake_probe(**_kwargs: object) -> ProbeResult:
+        """返回预设成功的模拟探测结果。Args: _kwargs。"""
         return ProbeResult(is_ok=True, message="端点可用", model_names=["m1"])
 
     monkeypatch.setattr(api_mod, "probe_endpoint", fake_probe)

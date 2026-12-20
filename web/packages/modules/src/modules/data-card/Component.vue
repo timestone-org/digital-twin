@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 可组合卡片：这一层只做**格的网格排布**，格里画什么由部件列表定。
- *
- * ⚠ 这里没有一行针对某个部件的代码——加一种部件不必碰它，也碰不到它
- * （docs/MODULE_DATA_CARD_DESIGN.md §4）。
+ * @fileoverview 可组合卡片主组件，负责数据格排布、分组切换与告警状态分发。
  */
 import type {
   InteractionEvent,
@@ -57,15 +54,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{ interaction: [event: InteractionEvent] }>()
 
-/** 空值不上抛由它兜着；吞不吞冒泡由 `Cell` 按这一格有没有联动值分开决定。 */
 const onPick = rowClickEmitter(emit)
 
-const COLUMNS = ['auto', '1', '2', '3', '4'] as const
-const ALIGNS = ['start', 'center', 'end'] as const
-const SHELLS = ['plain', 'card', 'accent'] as const
-
-/** 自适应列的最小列宽；比它更窄时读数会先塌，不如换行。 */
-const MIN_COLUMN = 120
+const COLUMNS = ['auto', '1', '2', '3', '4'] as const // 可选列数模式
+const ALIGNS = ['start', 'center', 'end'] as const // 格内对齐选项
+const SHELLS = ['plain', 'card', 'accent'] as const // 格外壳样式选项
+const MIN_COLUMN = 120 // 自适应列最小宽度（px）
 
 const cells = computed<CardCell[]>(() =>
   readCells(props.config[DATA_CARD_CELLS_KEY]),
@@ -78,6 +72,11 @@ const formatDefaults = computed(() => ({
   fixedDecimals: readBoolean(props.config.fixedDecimals, false),
 }))
 
+/**
+ * 读取指定数据格与子槽位的元数据。
+ * @param index 数据格下标
+ * @param key 子槽位键名
+ */
 function slotMetaAt(
   index: number,
   key: CardSlotKey,
@@ -85,7 +84,11 @@ function slotMetaAt(
   return props.meta?.slots?.[`${DATA_CARD_SLOT_KEY}[${String(index)}].${key}`]
 }
 
-/** pending/error 槽可能仍携带最后值；展示与派生只读取可信的 ok 值。 */
+/**
+ * 读取指定数据格与子槽位的可信取值。
+ * @param index 数据格下标
+ * @param key 子槽位键名
+ */
 function trustedSlotValue(index: number, key: CardSlotKey): unknown {
   const raw = readRecord(readArray(props.values[DATA_CARD_SLOT_KEY])[index])[
     key
@@ -94,7 +97,10 @@ function trustedSlotValue(index: number, key: CardSlotKey): unknown {
   return meta !== undefined && meta.state !== 'ok' ? undefined : raw
 }
 
-/** 第 i 格的逐子槽取值。⚠ 取不到的键**不放进去**，部件据「键在不在」分得开没接与取不到。 */
+/**
+ * 汇总指定数据格的所有有效子槽位取值。
+ * @param index 数据格下标
+ */
 function slotValues(index: number): CardCellView['values'] {
   const out: Partial<Record<CardSlotKey, unknown>> = {}
   for (const key of CARD_SLOT_KEYS) {
@@ -104,7 +110,10 @@ function slotValues(index: number): CardCellView['values'] {
   return out
 }
 
-/** 第 i 格逐子槽的取数结论，键是绑定的 `fieldKey`。 */
+/**
+ * 汇总指定数据格的各子槽位元数据。
+ * @param index 数据格下标
+ */
 function slotMeta(index: number): CardPartMeta {
   const table = props.meta?.slots
   const out: Partial<Record<CardSlotKey, ModuleSlotMeta>> = {}
@@ -116,11 +125,6 @@ function slotMeta(index: number): CardPartMeta {
   return { slots: out, hasSlots: true }
 }
 
-/**
- * 全卡各子槽的合计，「占全卡之比」那一档用它。
- * ⚠ 一个数都取不到的槽**不进表**：留个 0 会让占比算成除零，画出来是 Infinity%。
- * ⚠ 负数照常计入：现场的负值（回馈电量、逆流）是真实的，替用户抹掉它就是在改数。
- */
 const slotTotals = computed<CardCellView['totals']>(() => {
   const rows = readArray(props.values[DATA_CARD_SLOT_KEY])
   const out: Partial<Record<CardSlotKey, number>> = {}
@@ -138,7 +142,6 @@ const slotTotals = computed<CardCellView['totals']>(() => {
   return out
 })
 
-/** 逐格摊平成模板要的那几样，一次算完——模板里不判档位。 */
 const rendered = computed(() =>
   cells.value.map((cell, index) => ({
     key: `cell-${String(index)}`,
@@ -169,7 +172,6 @@ const gridStyle = computed<CSSProperties>(() => {
   }
 })
 
-/** 下发给格的那几个变量，格与部件按它们排版。 */
 const cellVars = computed<CSSProperties>(() => ({
   '--dc-cell-px': `${String(readNumber(props.config.cellPadX, 12))}px`,
   '--dc-cell-py': `${String(readNumber(props.config.cellPadY, 8))}px`,
@@ -190,14 +192,12 @@ const groups = computed(() =>
     : toCardGroups(cells.value.map((cell) => cell.group)),
 )
 
-/** 页签档：用户点过之后由它说了算，没点过跟着配置里的初始分组。 */
 const picked = ref('')
 
 const activeGroup = computed(() =>
   pickGroup(groups.value, picked.value || readText(props.config.defaultGroup)),
 )
 
-/** 规则判的是哪一个槽。 */
 const alarmSlot = computed<CardSlotKey>(() =>
   readEnum(props.config.alarmOn, CARD_SLOT_KEYS, 'value'),
 )
@@ -209,12 +209,8 @@ const alarms = computed(() =>
   ),
 )
 
-const UNGROUPED_SECTION = Symbol()
+const UNGROUPED_SECTION = Symbol() // 未分组段落唯一标识
 
-/**
- * 摆出来的那几段：不分组时一段无名的，分段档每组一段，页签档只摆选中的那一段。
- * ⚠ 页签的计数用**全量格数**：切到某一页再看计数会变，是第一眼就当成 bug 的不一致。
- */
 const sections = computed(() => {
   if (grouping.value === 'none') {
     return [{ key: UNGROUPED_SECTION, name: '', cells: rendered.value }]
@@ -233,13 +229,10 @@ const sections = computed(() => {
   }))
 })
 
-/** 摆出来的格数；页签档只数选中那一组，滚一圈的时长按它算。 */
 const shownCount = computed(() =>
   sections.value.reduce((n, part) => n + part.cells.length, 0),
 )
 
-// ⚠ 两个滚动键要在这里字面读一遍：`shared/scroll.ts` 写的是 `config?.autoScroll`，
-//   可选链绕过了「死字段」闸的正则，那道闸会把这两个键判成声明了没人读
 const scroll = computed(() =>
   readScrollSettings({
     autoScroll: props.config.autoScroll,
@@ -250,7 +243,6 @@ const scroll = computed(() =>
 
 <template>
   <ModulePanel :title="title">
-    <!-- ⚠ 两种空各说各的：一个格都没有 vs 一个部件都没加，排查方向完全不同 -->
     <p v-if="rendered.length === 0" class="dc-empty">暂无数据格</p>
     <p v-else-if="parts.length === 0" class="dc-empty">暂无显示部件</p>
     <template v-else>
@@ -300,7 +292,6 @@ const scroll = computed(() =>
 </template>
 
 <style scoped lang="scss">
-/* 页签条：贴在内容之上，横向可滚，组多时不挤压卡片本体 */
 .dc-tabs {
   display: flex;
   flex: none;
@@ -328,7 +319,6 @@ const scroll = computed(() =>
   color: var(--accent-primary);
 }
 
-/* ⚠ 计数用全量格数，不随选中的页签变 */
 .dc-tabs__n {
   color: var(--text-disabled);
   font-size: 11px;

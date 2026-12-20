@@ -1,4 +1,4 @@
-"""打上游服务的瘦客户端。"""
+"""导出上游服务客户端与身份头透传工具。"""
 
 from ai_assistant.upstream.auth import AuthClient, AuthUnavailable
 from ai_assistant.upstream.identity import (

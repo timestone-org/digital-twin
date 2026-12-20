@@ -1,11 +1,4 @@
-/**
- * @fileoverview 两屏评估视图的版式：回归的主体图 / 辅图两档，分类的三块共用一
- * 条右缘（结果展示规格 §3.2）。
- *
- * ⚠ 版式在挂载测试里量不出来（happy-dom 不排版），而它坏起来是无声的：三张图
- * 被 flex 挤成同一档时，图上的刻度字跟着 viewBox 一起缩到 6px 上下，截图上一个
- * 数都读不出来，代码却一行都不红。故这里一半钉 DOM 的分区、一半读样式的取值。
- */
+/** @fileoverview 验证回归评估主辅图分区与分类评估右缘对齐布局契约。 */
 import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import ResultView from '@/pages/Modeling/Canvas/components/ResultView.vue'
 import ScatterPlot from '@/pages/Modeling/Canvas/components/ScatterPlot.vue'
 
-// ⚠ vitest 的 cwd 就是 web/，不要再往上退一层
+// 画布组件源码目录
 const DIR = join(
   process.cwd(),
   'app',
@@ -25,12 +18,15 @@ const DIR = join(
   'components',
 )
 
-/** 可被区覆盖的那个上限；三个图元件共用一个名字。 */
-const KNOB = '--dt-ml-chart-max'
+const KNOB = '--dt-ml-chart-max' // 图表最大宽度自定义属性名
 
+// 样式注释匹配模式列表
 const COMMENTS = [/\/\*[\s\S]*?\*\//g, /(^|[^:])\/\/[^\n]*/g]
 
-/** 剥掉注释再扫：注释里写着这些取值的来历，那是在讲它不是在设它。 */
+/**
+ * 读取指定组件的样式区块源码并去除注释。
+ * @param name 组件文件名（不含扩展名）
+ */
 function styleOf(name: string): string {
   const source = readFileSync(join(DIR, `${name}.vue`), 'utf8')
   const block = /<style scoped lang="scss">([\s\S]*?)<\/style>/.exec(source)
@@ -44,17 +40,26 @@ function styleOf(name: string): string {
   )
 }
 
-/** 某一条 CSS 块里给这个旋钮设的值。没设就是空串。 */
+/**
+ * 提取指定选择器块内的图表最大宽度取值。
+ * @param style 去除注释后的样式文本
+ * @param selector 目标 CSS 选择器文本
+ */
 function knobOf(style: string, selector: string): string {
   const block = new RegExp(`${selector}\\s*\\{([^}]*)\\}`).exec(style)
   const found = new RegExp(`${KNOB}\\s*:\\s*([^;]+)`).exec(block?.[1] ?? '')
   return found?.[1]?.trim() ?? ''
 }
 
+/**
+ * 将指标载荷包装为端口字典结构。
+ * @param body 评估指标载荷主体
+ */
 function payloadOf(body: Record<string, unknown>): Record<string, unknown> {
   return { metrics: { kind: 'metrics', ...body } }
 }
 
+// 回归评估示例载荷
 const REGRESSION = payloadOf({
   task: 'regression',
   metrics: { r2: 0.87, residual_mean: 0.1, residual_std: 1.8 },
@@ -69,9 +74,9 @@ const REGRESSION = payloadOf({
   ],
 })
 
+/** 回归评估视图的主体图与辅图分区契约。 */
 describe('回归这一屏分主体图与辅图', () => {
-  // ⚠ 主体图是残差对预测值那张：它答的是「错在哪」。真值预测散点答的「准不
-  // 准」，指标卡上的 R² 已经说过一遍了
+  /** 验证主体区仅展示残差对预测值散点图。 */
   it('主体区摆的是残差对预测值那张，且只有它一张', () => {
     const wrapper = mount(ResultView, { props: { payload: REGRESSION } })
     const lead = wrapper.find('.dt-ml-regress__lead')
@@ -83,6 +88,7 @@ describe('回归这一屏分主体图与辅图', () => {
     )
   })
 
+  /** 验证真值预测散点图与残差直方图归入辅图区。 */
   it('另外两张都在辅图那一格里', () => {
     const wrapper = mount(ResultView, { props: { payload: REGRESSION } })
     const aux = wrapper
@@ -94,8 +100,7 @@ describe('回归这一屏分主体图与辅图', () => {
     expect(aux[1]).toContain('残差分布')
   })
 
-  // ⚠ 三张图挤在一个 flex-wrap 里时，宽度由图注那行字的长短决定：改一个字，
-  // 版式就变一档。分区之后主体图独占一行，辅图各占一格
+  /** 验证主体区与辅图区作为独立容器存在。 */
   it('两个区各自是一块，图不再被同一排挤扁', () => {
     const wrapper = mount(ResultView, { props: { payload: REGRESSION } })
 
@@ -103,6 +108,7 @@ describe('回归这一屏分主体图与辅图', () => {
     expect(wrapper.findAll('.dt-ml-regress__aux')).toHaveLength(1)
   })
 
+  /** 验证缺少散点数据时不渲染主体区容器。 */
   it('没有散点时主体区整个不摆，不留一道空缝', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -118,7 +124,7 @@ describe('回归这一屏分主体图与辅图', () => {
     expect(wrapper.findAll('.dt-ml-regress__aux figcaption')).toHaveLength(1)
   })
 
-  // ⚠ 上限焊在图元件里时这两档推不动它，会被静默截回同一个数
+  /** 验证主体区与辅图区各自设定不同的宽度上限。 */
   it('两档上限由这两个区各自给，且不是同一档', () => {
     const style = styleOf('RegressionMetricsView')
     const lead = knobOf(style, '&__lead')
@@ -130,6 +136,7 @@ describe('回归这一屏分主体图与辅图', () => {
   })
 })
 
+/** 分类评估视图的对齐布局契约。 */
 describe('分类这一屏三块共用一条右缘', () => {
   const CLASSIFY = payloadOf({
     task: 'classification',
@@ -141,6 +148,7 @@ describe('分类这一屏三块共用一条右缘', () => {
     ],
   })
 
+  /** 验证矩阵、占比条与逐类明细位于同一对齐容器内。 */
   it('矩阵、占比条、逐类总账摞在同一块里', () => {
     const wrapper = mount(ResultView, { props: { payload: CLASSIFY } })
     const stack = wrapper.find('.dt-ml-clf__stack')
@@ -150,7 +158,7 @@ describe('分类这一屏三块共用一条右缘', () => {
     expect(stack.find('.dt-ml-clf__ledger').exists()).toBe(true)
   })
 
-  // ⚠ 热力表按列宽自然排布，另两块若各自铺满整屏，右边缘会从矩阵旁探出一大截
+  /** 验证对齐容器宽度贴合内容且不超过父级上限。 */
   it('那一块的宽度跟着矩阵走，不铺满整屏', () => {
     const style = styleOf('ClassificationMetricsView')
     const block = /&__stack\s*\{([^}]*)\}/.exec(style)
@@ -159,8 +167,7 @@ describe('分类这一屏三块共用一条右缘', () => {
     expect(block?.[1]).toContain('max-width: 100%')
   })
 
-  // ⚠ 长长的告警与图注不进这一块：它们的最大内容宽度是一整行字，会把这一块
-  // 撑回整屏宽，右缘就又对不齐了
+  /** 验证告警与说明文本位于对齐容器之外。 */
   it('告警与那行小字摆在这一块外面', () => {
     const wrapper = mount(ResultView, { props: { payload: CLASSIFY } })
     const stack = wrapper.find('.dt-ml-clf__stack')

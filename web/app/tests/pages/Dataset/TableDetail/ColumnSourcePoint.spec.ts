@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：台账的点位列从选点面板里挑，不手打。
- *
- * ⚠ 身份串 `{数据源id}:{点位编码}` 的前半截是 UUID，手打错一个字符就是一列
- * 永远汇总不出数的台账，而界面上一切正常——这条用例守的就是「这一格不再是
- * 一只自由输入框」。
+ * @fileoverview 点位来源配置组件的功能契约测试，覆盖仅支持选择点位、弹窗层级、标签关联、错误展示与聚合口径切换。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -12,6 +8,7 @@ import type { CollectPoint, CollectSource, Page } from '@dt/contracts'
 import * as collectApi from '@/api/collect'
 import ColumnSourcePoint from '@/pages/Dataset/TableDetail/components/ColumnSourcePoint.vue'
 
+/** 构造采集点位测试数据。 */
 function point(): CollectPoint {
   return {
     id: 'p1',
@@ -32,6 +29,7 @@ function point(): CollectPoint {
   }
 }
 
+/** 构造采集数据源测试数据。 */
 function source(): CollectSource {
   return {
     id: 's1',
@@ -61,10 +59,19 @@ function source(): CollectSource {
   }
 }
 
+/**
+ * 将列表包装为分页响应结构。
+ * @param items 当前页记录列表
+ */
 function page<T>(items: T[]): Page<T> {
   return { items, total: items.length, page: 1, size: 50 }
 }
 
+/**
+ * 挂载点位来源配置组件。
+ * @param nodeKey 初始绑定的点位标识
+ * @param nodeKeyError 点位字段校验错误文案
+ */
 function render(nodeKey = '', nodeKeyError = '') {
   return mount(ColumnSourcePoint, {
     props: { nodeKey, agg: 'avg', nodeKeyError, columnKey: 'kwh' },
@@ -72,7 +79,10 @@ function render(nodeKey = '', nodeKeyError = '') {
   })
 }
 
-/** 按下「挑点位」，把面板那两次取数跑完。 */
+/**
+ * 打开选点面板并等待列表数据加载完成。
+ * @param wrapper 组件包装器
+ */
 async function openPicker(wrapper: ReturnType<typeof render>): Promise<void> {
   await wrapper
     .findAll('button')
@@ -84,7 +94,6 @@ async function openPicker(wrapper: ReturnType<typeof render>): Promise<void> {
 beforeEach(() => {
   vi.spyOn(collectApi, 'listPoints').mockResolvedValue(page([point()]))
   vi.spyOn(collectApi, 'listSources').mockResolvedValue(page([source()]))
-  // 已绑的点位行会去查数据源名，不桩就是一条真实网络请求
   vi.spyOn(collectApi, 'getSource').mockResolvedValue(source())
 })
 
@@ -94,7 +103,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 校验点位来源字段的选择交互与可访问性。 */
 describe('这一格只能挑', () => {
+  /** 验证未选择点位时仅提供选点按钮与占位文案。 */
   it('没有任何可以敲身份串的输入框，只有一个挑点位的按钮', () => {
     const wrapper = render()
 
@@ -102,12 +113,14 @@ describe('这一格只能挑', () => {
     expect(wrapper.text()).toContain('尚未选择点位')
   })
 
+  /** 验证已绑定的点位信息能够直接回显。 */
   it('已经绑过的原样摆出来，编辑时看得见自己绑的是谁', () => {
     const wrapper = render('s1:meter.kwh')
 
     expect(wrapper.text()).toContain('meter.kwh')
   })
 
+  /** 验证选中点位后向外抛出对应的点位标识。 */
   it('挑完把点位身份写回，写的就是后端认的那一串', async () => {
     const wrapper = render()
 
@@ -117,8 +130,7 @@ describe('这一格只能挑', () => {
     expect(wrapper.emitted('update:nodeKey')?.at(-1)).toEqual(['s1:meter.kwh'])
   })
 
-  // ⚠ 这个面板是从「新增/编辑列」那个弹窗里开出来的：同层的两个弹窗 z-index
-  // 相同，谁在上只由挂载先后决定，压中了就是「挑点位点了没反应」
+  /** 验证选点面板渲染在上层模态层中避免被表单弹窗遮挡。 */
   it('选点面板叠在列表单之上，而不是与它同层', async () => {
     const wrapper = render()
 
@@ -127,14 +139,14 @@ describe('这一格只能挑', () => {
     expect(wrapper.find('.dt-modal--confirm').exists()).toBe(true)
   })
 
+  /** 验证打开选点面板前不提前查询点位列表。 */
   it('挑之前面板不去取数：没人按按钮时不该有请求', () => {
     render()
 
     expect(collectApi.listPoints).not.toHaveBeenCalled()
   })
 
-  // ⚠ 这一格的控件是按钮不是输入框：不把 DtField 的 id 接到按钮上，
-  // 标签的 for 就指向一个不存在的元素，读屏念不出这一行叫什么
+  /** 验证表单标签正确关联到选点按钮。 */
   it('「点位」这个标签指到挑点按钮上', () => {
     const wrapper = render()
     const label = wrapper.get('label')
@@ -145,6 +157,7 @@ describe('这一格只能挑', () => {
     )
   })
 
+  /** 验证字段错误提示直接展示在点位配置项附近。 */
   it('错误文案落在这一格上，而不是弹成一句通用失败', () => {
     const wrapper = render('', '请选择点位')
 
@@ -152,7 +165,9 @@ describe('这一格只能挑', () => {
   })
 })
 
+/** 校验聚合口径下拉切换行为。 */
 describe('聚合口径', () => {
+  /** 验证切换聚合口径后向外抛出更新值。 */
   it('换一档就抛出去，且抛的是窄化后的取值', async () => {
     const wrapper = render('s1:meter.kwh')
 

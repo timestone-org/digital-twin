@@ -38,6 +38,10 @@ afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
   vi.restoreAllMocks()
 })
+/**
+ * 挂载线上试算组件并等待初始状态就绪。
+ * @param over 需要覆盖的部署字段
+ */
 async function open(
   over: Partial<typeof deployment> = {},
 ): Promise<VueWrapper> {
@@ -48,8 +52,13 @@ async function open(
   await flushPromises()
   return wrapper
 }
+/**
+ * 获取试算提交按钮。
+ * @param wrapper 试算组件包装器
+ */
 const run = (wrapper: VueWrapper) => wrapper.get('button')
 
+/** 验证按签名声明的任务类型调用对应接口并展示字段提示与试算结果。 */
 it.each([
   ['regression', 'predict'],
   ['classification', 'predict'],
@@ -81,6 +90,7 @@ it.each([
   },
 )
 
+/** 验证无效 JSON 或不合规输入结构禁止发起试算并提示原因。 */
 it.each([
   ['{', 'JSON 格式不完整'],
   ['[]', 'rows'],
@@ -97,6 +107,7 @@ it.each([
   expect(api.callOpenModel).not.toHaveBeenCalled()
 })
 
+/** 验证试算行数上限随当前部署配额生效。 */
 it('行数上限来自当前部署配额', async () => {
   const wrapper = await open({ max_rows_per_call: 1 })
   await wrapper.get('textarea').setValue('{"rows":[{},{}]}')
@@ -104,6 +115,7 @@ it('行数上限来自当前部署配额', async () => {
   expect(run(wrapper).attributes('disabled')).toBeDefined()
 })
 
+/** 验证停用或不可用部署不会加载签名也不允许提交试算。 */
 it.each([{ is_enabled: false }, { is_servable: false }])(
   '不可调用部署 %o 不读取签名、不提交试算',
   async (over) => {
@@ -114,6 +126,7 @@ it.each([{ is_enabled: false }, { is_servable: false }])(
   },
 )
 
+/** 验证无法识别的任务签名不会误按默认任务发起调用。 */
 it('无法识别的签名不能按默认任务误调接口', async () => {
   vi.mocked(api.getOpenModelSignature).mockResolvedValue({
     ...signature,
@@ -126,6 +139,7 @@ it('无法识别的签名不能按默认任务误调接口', async () => {
   expect(api.callOpenModel).not.toHaveBeenCalled()
 })
 
+/** 验证签名加载失败支持重试，试算业务失败时保留输入并展示原因。 */
 it('签名加载失败可重试，试算业务失败保留输入并展示原因', async () => {
   vi.mocked(api.getOpenModelSignature).mockRejectedValueOnce(
     new Error('签名暂不可用'),
@@ -150,6 +164,7 @@ it('签名加载失败可重试，试算业务失败保留输入并展示原因'
   expect(run(wrapper).attributes('disabled')).toBeUndefined()
 })
 
+/** 验证切换部署时丢弃旧部署签名的迟到响应。 */
 it('切换部署时丢弃旧签名的迟到响应', async () => {
   let finish: ((value: OpenModelSignature) => void) | undefined
   vi.mocked(api.getOpenModelSignature).mockImplementationOnce(
@@ -177,6 +192,7 @@ it('切换部署时丢弃旧签名的迟到响应', async () => {
   expect(wrapper.text()).toContain('next-model:predict')
 })
 
+/** 验证切换部署后旧试算结果不会覆盖新部署视图。 */
 it('切换部署后旧试算结果不能覆盖新部署', async () => {
   let finish: ((value: OpenModelPredict) => void) | undefined
   vi.mocked(api.callOpenModel).mockImplementationOnce(
@@ -199,6 +215,7 @@ it('切换部署后旧试算结果不能覆盖新部署', async () => {
   expect(run(wrapper).attributes('disabled')).toBeUndefined()
 })
 
+/** 验证组件卸载时取消进行中的签名与试算请求。 */
 it('卸载时取消签名与试算，完成的请求不再更新页面', async () => {
   let finish: ((value: OpenModelPredict) => void) | undefined
   vi.mocked(api.callOpenModel).mockImplementationOnce(
@@ -217,6 +234,7 @@ it('卸载时取消签名与试算，完成的请求不再更新页面', async (
   expect(signal?.aborted).toBe(true)
 })
 
+/** 验证试算完成后通知外部刷新调用量，并按从 1 开始的行号展示告警且切换版本时清空。 */
 it('试算跑完通知外面刷新调用量，告警按第 N 行（从 1 数）列出来', async () => {
   vi.mocked(api.callOpenModel).mockResolvedValueOnce({
     ...answer,
@@ -236,7 +254,6 @@ it('试算跑完通知外面刷新调用量，告警按第 N 行（从 1 数）�
     '第 2 行 · temperature：缺值已补',
   )
 
-  // 切换部署版本后旧试算告警必须清空
   await wrapper.setProps({
     deployment: { ...deployment, model_version_id: 'version-next' },
   })
@@ -244,6 +261,7 @@ it('试算跑完通知外面刷新调用量，告警按第 N 行（从 1 数）�
   expect(wrapper.find('[aria-label="试算告警"]').exists()).toBe(false)
 })
 
+/** 验证布尔类型字段支持结构化填表并同步至 JSON 试算。 */
 it('支持布尔字段的结构化填表与 JSON 试算', async () => {
   vi.mocked(api.getOpenModelSignature).mockResolvedValue({
     ...signature,

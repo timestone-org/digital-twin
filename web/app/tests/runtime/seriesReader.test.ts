@@ -1,12 +1,4 @@
-/**
- * @fileoverview 契约：时序槽的取数分派按取数说明**自己的字段**认支路——点位归档
- * 走点位那条批量聚合，台账列走台账那条 `:series`，两支都认不出的说出为什么。
- *
- * ⚠ 按字段而不是按来源串判别：`sourceKind` 到不了这一层。摸错字段拿到的是
- * `undefined`，它会一路流成一次「没配点位」，两条支路于是各画各的空图。
- * ⚠ 这一支这一轮没有要取的就不发请求：空批次问后端换回来的也是空结论，
- * 而它与「这一屏根本没有台账绑定」在网络面板上长得一样。
- */
+/** @fileoverview 时序槽取数的来源分派与台账单条查询契约测试。 */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BindingDetail, SeriesOutcome } from '@dt/contracts'
 import { isDataSourceError } from '@dt/datasources'
@@ -21,23 +13,25 @@ const { readDatasetSeries } = await import('@/api/datasetSeries')
 const { fetchDatasetSeries, readDashboardSeries } =
   await import('@/runtime/seriesReader')
 
+// 点位归档取数说明
 const ARCHIVE: BindingDetail = {
   nodeKey: 's-1:温度',
   range: { lastWindow: '1h' },
 }
 
+// 台账列取数说明
 const DATASET: BindingDetail = {
   datasetKey: 'ds:能耗:电量',
   range: { lastWindow: '7d' },
 }
 
-/** 既没有点位身份也没有台账列身份的一条说明；线上真会存下这种。 */
+// 缺失来源身份的异常取数说明
 const BROKEN = { range: { lastWindow: '1h' } } as unknown as BindingDetail
 
 /**
- * 一条取到了的结论。
- * @param points 这条序列的点
- * @param isTruncated 窗内还有更多点没取回来
+ * 构造成功的时序读取结果。
+ * @param points 时序数据点列表
+ * @param isTruncated 时间窗口内是否存在被截断的数据
  */
 function ok(
   points: readonly { t: number; v: unknown }[],
@@ -46,14 +40,17 @@ function ok(
   return { state: 'ok', points, isTruncated, isStale: false }
 }
 
-/** 把一批结论摆成适配器该回的那张表。 */
+/**
+ * 将条目数组转为字段键到读取结果的映射表。
+ * @param entries 字段键与读取结果的二元组列表
+ */
 function table(
   entries: readonly [string, SeriesFetchOutcome][],
 ): ReadonlyMap<string, SeriesFetchOutcome> {
   return new Map(entries)
 }
 
-const EMPTY: ReadonlyMap<string, SeriesFetchOutcome> = new Map()
+const EMPTY: ReadonlyMap<string, SeriesFetchOutcome> = new Map() // 空读取结果映射表
 
 beforeEach(() => {
   vi.mocked(readPointSeries).mockReset()
@@ -62,7 +59,9 @@ beforeEach(() => {
   vi.mocked(readDatasetSeries).mockResolvedValue(EMPTY)
 })
 
+/** 验证批量时序读取按来源字段分派。 */
 describe('来源分派', () => {
+  /** 验证包含点位身份的项分派至点位时序接口。 */
   it('带点位身份的走点位那条批量聚合', async () => {
     vi.mocked(readPointSeries).mockResolvedValue(
       table([['seriesValues[0].series', ok([{ t: 1, v: 2 }])]]),
@@ -82,6 +81,7 @@ describe('来源分派', () => {
     expect(found.get('seriesValues[0].series')).toEqual(ok([{ t: 1, v: 2 }]))
   })
 
+  /** 验证包含台账列身份的项分派至台账时序接口。 */
   it('带台账列身份的走台账那条 :series', async () => {
     vi.mocked(readDatasetSeries).mockResolvedValue(
       table([['dayValues[0].series', ok([{ t: 9, v: 8 }])]]),
@@ -101,6 +101,7 @@ describe('来源分派', () => {
     expect(found.get('dayValues[0].series')).toEqual(ok([{ t: 9, v: 8 }]))
   })
 
+  /** 验证混合来源批量请求分别分派并合并结果。 */
   it('两支混在一批里各发各的，结论并成一张表', async () => {
     vi.mocked(readPointSeries).mockResolvedValue(
       table([['a', ok([{ t: 1, v: 1 }])]]),
@@ -126,8 +127,7 @@ describe('来源分派', () => {
     expect([...found.keys()].sort()).toEqual(['a', 'b'])
   })
 
-  // ⚠ 认不出的落 error 而不是当成台账：当成台账去问，换回来的是一句
-  // 「不是台账列身份」，而真正的毛病是这条绑定两支字段都没有
+  /** 验证缺少来源身份的项直接返回错误且不发起请求。 */
   it('两支都认不出的当场落 error，且一次请求都不发', async () => {
     const found = await readDashboardSeries(
       [{ fieldKey: 'x', detail: BROKEN }],
@@ -143,7 +143,7 @@ describe('来源分派', () => {
     expect(readDatasetSeries).not.toHaveBeenCalled()
   })
 
-  // ⚠ 两个身份字段都在、但值是 null：绑定面里挑了来源又没挑东西就会存成这样
+  /** 验证来源字段存在但非字符串的项同样返回错误且不发请求。 */
   it('身份字段在而值不是串的，同样认不出', async () => {
     const blank = {
       nodeKey: null,
@@ -161,6 +161,7 @@ describe('来源分派', () => {
     expect(readDatasetSeries).not.toHaveBeenCalled()
   })
 
+  /** 验证空批次不发起任何时序查询请求。 */
   it('一批全空时两支都不问', async () => {
     const found = await readDashboardSeries([], new AbortController().signal)
 
@@ -170,7 +171,9 @@ describe('来源分派', () => {
   })
 })
 
+/** 验证台账单条时序查询适配器的结果映射与错误处理。 */
 describe('台账 provider 的单条口', () => {
+  /** 验证单条查询转换为批量调用并正确映射返回数据。 */
   it('折成一批一条，取到了就翻成历史读侧的结果', async () => {
     vi.mocked(readDatasetSeries).mockResolvedValue(
       table([['one', ok([{ t: 3, v: 4 }], true)]]),
@@ -194,7 +197,7 @@ describe('台账 provider 的单条口', () => {
     })
   })
 
-  // ⚠ 取不到必须抛：回一条空 points 会被读成「这段时间确实没数据」
+  /** 验证查询失败时抛出包含原始错误原因的数据源异常。 */
   it('取不到就抛，且把原因原样带上', async () => {
     vi.mocked(readDatasetSeries).mockResolvedValue(
       table([['one', { state: 'error', message: '找不到台账编码 能耗' }]]),
@@ -209,6 +212,7 @@ describe('台账 provider 的单条口', () => {
     expect(String(failure)).toContain('找不到台账编码 能耗')
   })
 
+  /** 验证批量响应缺失目标条目时抛出数据源异常。 */
   it('这一批压根没回这一条也算取不到', async () => {
     vi.mocked(readDatasetSeries).mockResolvedValue(EMPTY)
 

@@ -1,4 +1,4 @@
-"""模型输入投影专用标记及供应商边界的清理。"""
+"""模型输入投影内部标记及发送前清理。"""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ if TYPE_CHECKING:
 
     from langchain_core.messages import BaseMessage
 
-STATE_SLOT: Final[str] = "assistant_state_snapshot"
-IMAGE_CALL_ID: Final[str] = "assistant_image_call_id"
-CURRENT_REQUEST_SLOT: Final[str] = "assistant_current_request"
-_PROJECTION_TAGS: Final[tuple[str, ...]] = (
+STATE_SLOT: Final[str] = "assistant_state_snapshot"  # 状态快照消息标记
+IMAGE_CALL_ID: Final[str] = "assistant_image_call_id"  # 图片关联调用标记
+CURRENT_REQUEST_SLOT: Final[str] = "assistant_current_request"  # 当前请求标记
+_PROJECTION_TAGS: Final[tuple[str, ...]] = (  # 需清理的内部标记集合
     STATE_SLOT,
     IMAGE_CALL_ID,
     CURRENT_REQUEST_SLOT,
@@ -20,7 +20,7 @@ _PROJECTION_TAGS: Final[tuple[str, ...]] = (
 
 
 def model_messages(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
-    """在发送之前去除本服务的投影标记。Args: messages。"""
+    """发送前移除消息中的内部投影标记。Args: messages。"""
     return [
         (
             message.model_copy(

@@ -1,9 +1,6 @@
 /**
- * @fileoverview 节点样式工作台的变体录制模式纯算子：预置变体模板、人类可读标签、
- * 预览态联动、基准图元与变体补丁的合并/最小差集回写，保证录制绝不污染基准样式。
- *
- * ⚠ 补丁合并一律转手 `@dt/twin2d` 的 `applyVariants`，不在这里另写一份浅合并；
- *   差异提取严格限定在 `Twin2dPrimPatch` 允许的键集（不含 `id` / `kind` / `children`）。
+ * @fileoverview 节点样式工作台的变体录制纯算子，提供预置模板、条件标签、
+ * 预览态联动以及基准图元与变体补丁的合并与最小差集计算。
  */
 import { TWIN_2D_STATUSES, applyVariants } from '@dt/twin2d'
 import type {
@@ -35,7 +32,7 @@ export interface Twin2dVariantPreviewSync {
   states: readonly Twin2dState[]
 }
 
-/** 常用状态/交互态变体快捷模板。 */
+// 常用状态与交互态变体快捷模板
 export const STUDIO_VARIANT_PRESETS: readonly Twin2dVariantPreset[] =
   Object.freeze([
     {
@@ -65,6 +62,7 @@ export const STUDIO_VARIANT_PRESETS: readonly Twin2dVariantPreset[] =
     },
   ])
 
+// 节点运行状态简短中文映射
 const STATUS_SHORT: Readonly<Record<Twin2dStatus, string>> = {
   online: '在线',
   offline: '离线',
@@ -72,6 +70,7 @@ const STATUS_SHORT: Readonly<Record<Twin2dStatus, string>> = {
   alarm: '报警',
 }
 
+// 节点交互态简短中文映射
 const STATE_SHORT: Readonly<Record<Twin2dState, string>> = {
   hover: '悬停',
   selected: '选中',
@@ -80,6 +79,7 @@ const STATE_SHORT: Readonly<Record<Twin2dState, string>> = {
   flipped: '镜像',
 }
 
+// 阈值比较运算符简短标签映射
 const OP_SHORT: Readonly<Record<Twin2dThresholdOp, string>> = {
   lt: '<',
   lte: '≤',
@@ -91,12 +91,14 @@ const OP_SHORT: Readonly<Record<Twin2dThresholdOp, string>> = {
   neq: '≠',
 }
 
+// 节点字段中文名称映射
 const FIELD_SHORT: Readonly<Record<Twin2dNodeField, string>> = {
   labelPos: '名称',
   badge: '角标',
   badgeShape: '角标形',
 }
 
+// 节点字段枚举值简短中文映射
 const FIELD_VALUE_SHORT: Readonly<Record<string, string>> = {
   top: '上',
   bottom: '下',
@@ -109,12 +111,13 @@ const FIELD_VALUE_SHORT: Readonly<Record<string, string>> = {
   square: '方形',
 }
 
-/** 恒为真的合成条件（预览节点无此内部 tag），用于录制期在画布上强制生效 rootPatch。 */
+// 录制期强制命中的合成条件
 const RECORDING_ALWAYS_MATCH: Twin2dCondition = {
   kind: 'not',
   of: { kind: 'tag', key: '__studio_rec__', in: ['1'] },
 }
 
+// 录制补丁合并时使用的空变体上下文
 const EMPTY_VARIANT_CTX: Twin2dVariantCtx = {
   states: new Set(),
   status: null,
@@ -123,7 +126,7 @@ const EMPTY_VARIANT_CTX: Twin2dVariantCtx = {
   fields: new Map(),
 }
 
-/** 四种图元共有的可补丁键，顺序与 `@dt/twin2d` 的 `variants.ts` 保持一致。 */
+// 所有图元共有的可补丁键
 const BASE_PATCH_KEYS = [
   'at',
   'size',
@@ -142,6 +145,7 @@ const BASE_PATCH_KEYS = [
   'keepUpright',
 ] as const
 
+// 盒图元专属可补丁键
 const BOX_PATCH_KEYS = [
   'layout',
   'fills',
@@ -153,6 +157,7 @@ const BOX_PATCH_KEYS = [
   'cursor',
 ] as const
 
+// 矢量图元专属可补丁键
 const VEC_PATCH_KEYS = [
   'coord',
   'shape',
@@ -162,8 +167,9 @@ const VEC_PATCH_KEYS = [
   'stretch',
 ] as const
 
-const ICO_PATCH_KEYS = ['color', 'src'] as const
+const ICO_PATCH_KEYS = ['color', 'src'] as const // 图标图元专属可补丁键
 
+// 文本图元专属可补丁键
 const TXT_PATCH_KEYS = [
   'src',
   'font',
@@ -213,7 +219,7 @@ export function variantDisplayLabel(variant: Twin2dVariant): string {
 }
 
 /**
- * 推导进入录制时应同步到模拟条的状态与交互态，让 `--t2-status` 等实时语义色即时生效。
+ * 推导进入录制时应同步到预览条的状态与交互态。
  * @param variant 当前录制的变体
  */
 export function previewForVariant(
@@ -235,7 +241,7 @@ export function previewForVariant(
 }
 
 /**
- * 把单条录制变体的 `patch` 浅合并进基准图元树，返回画布与检查器所见的实时生效图元树。
+ * 将录制变体的补丁应用到基准图元树，得到预览生效的图元树。
  * @param prims 基准图元树
  * @param variant 正在录制的变体
  */
@@ -248,8 +254,7 @@ export function applyRecordingVariantPrims(
 }
 
 /**
- * 构造录制态喂给画布的临时样式：图元树已叠入录制变体的 `patch`，`variants` 仅保留
- * 恒命中的 `rootPatch`，使任何条件类型（含 slot/tag/field）的变体都能所见即所得直操。
+ * 构造录制态画布使用的临时样式，使当前变体在画布上持续生效。
  * @param base 基准节点样式
  * @param variant 正在录制的变体
  */
@@ -290,11 +295,19 @@ export function effectivePrimForVariant(
   return applyVariants([base], [synthetic], EMPTY_VARIANT_CTX).prims[0] ?? base
 }
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param value 待判断的值
+ */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 深度比较 JSON 风格纯值，确保未真实改动的字段不落入最小补丁。 */
+/**
+ * 深度比较两个值是否相等。
+ * @param a 左侧比较值
+ * @param b 右侧比较值
+ */
 function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -311,6 +324,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   )
 }
 
+/**
+ * 提取两个对象在指定键集合内发生变化的属性。
+ * @param base 基准对象
+ * @param edited 编辑后对象
+ * @param keys 参与比较的键列表
+ */
 function diffKeys<
   K extends keyof Twin2dPrimPatch,
   T extends { readonly [P in K]: Twin2dPrimPatch[P] },
@@ -325,10 +344,9 @@ function diffKeys<
 }
 
 /**
- * 对比基准图元与录制态编辑后的图元，产出最小浅覆盖补丁（不含 `id`/`kind`/`children`）；
- * 若与基准完全一致，返回空对象 `{}`。
+ * 对比基准图元与编辑后图元，产出最小差异补丁。
  * @param base 基准图元
- * @param edited 录制态改完后的图元
+ * @param edited 录制态编辑后的图元
  */
 export function diffPrimToPatch(
   base: Twin2dPrim,
@@ -376,6 +394,11 @@ export function withVariantPrimPatch(
   }
 }
 
+/**
+ * 收集图元树中所有图元的标识映射。
+ * @param prims 图元树列表
+ * @param out 输出映射表
+ */
 function collectPrimMap(
   prims: readonly Twin2dPrim[],
   out: Map<string, Twin2dPrim>,

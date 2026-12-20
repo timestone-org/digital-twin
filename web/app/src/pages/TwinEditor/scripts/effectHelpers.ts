@@ -1,6 +1,4 @@
-/**
- * @fileoverview 模型特效检查器的纯逻辑辅助：变量控制列表对账、推荐视点坐标变换与默认值解析。
- */
+/** @fileoverview 模型特效检查器的纯逻辑辅助，包含变量默认值解析、控制规则对齐与推荐视点坐标换算。 */
 import type {
   ModelEffectCameraPreset,
   ModelEffectVariable,
@@ -12,7 +10,10 @@ import type {
   Vec3,
 } from '@dt/twin-config'
 
-/** 将特效包变量默认值规范成数值，用于固定值与回退值初值。 */
+/**
+ * 将特效包变量默认值规范为数值。
+ * @param spec 特效包变量声明
+ */
 export function defaultScalarOf(spec: ModelEffectVariable): number {
   if (typeof spec.defaultValue === 'boolean') return spec.defaultValue ? 1 : 0
   if (
@@ -25,8 +26,9 @@ export function defaultScalarOf(spec: ModelEffectVariable): number {
 }
 
 /**
- * 选中特效包后，将清单声明的变量与现有变量控制规则对齐：
- * 保留已有同名变量的绑定方式与映射参数，为新变量补齐默认项。
+ * 将特效包声明的变量与现有控制规则对齐，保留已有配置并为新变量补齐默认值。
+ * @param manifestVars 特效包清单中的变量列表
+ * @param existing 当前已有的变量控制规则
  */
 export function syncEffectVariableControls(
   manifestVars: readonly ModelEffectVariable[],
@@ -55,6 +57,11 @@ export function syncEffectVariableControls(
   })
 }
 
+/**
+ * 按 XYZ 欧拉角旋转三维点坐标。
+ * @param point 待旋转的三维点
+ * @param deg 各轴旋转角度
+ */
 function rotateEulerXYZ(point: Vec3, deg: Vec3): Vec3 {
   const [rx, ry, rz] = deg.map((d) => (d * Math.PI) / 180) as Vec3
   let [x, y, z] = point
@@ -70,6 +77,11 @@ function rotateEulerXYZ(point: Vec3, deg: Vec3): Vec3 {
   return [x, y, z]
 }
 
+/**
+ * 将模型局部坐标转换为世界坐标。
+ * @param local 局部坐标点
+ * @param model 模型变换参数
+ */
 function toWorldPoint(
   local: readonly [number, number, number],
   model: TwinModelRef,
@@ -87,7 +99,12 @@ function toWorldPoint(
   ]
 }
 
-/** 将特效包自带的局部观察视点换算为世界坐标 `TwinCamera[]`，跳过同名既有视点。 */
+/**
+ * 将特效包提供的局部推荐视点转换为世界坐标视点列表，跳过同名既有视点。
+ * @param presets 特效包推荐视点预设
+ * @param model 模型变换参数
+ * @param existing 现有视点列表
+ */
 export function buildCamerasFromPresets(
   presets: readonly ModelEffectCameraPreset[],
   model: TwinModelRef,

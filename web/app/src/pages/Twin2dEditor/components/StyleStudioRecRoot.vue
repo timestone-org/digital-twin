@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 变体录制态下聚焦样式根时的右侧属性面板：直接编辑当前录制变体的命中条件、
- * 节点根覆盖（抬升/缩放/发光/边框色/强调色），并汇总已覆盖图元支持一键跳转或重置。
+ * @fileoverview 变体录制态下聚焦样式根时的属性面板，提供触发条件编辑、节点整体效果覆盖、
+ * 已覆盖图元汇总跳转与重置功能。
  */
 import type {
   Twin2dCondition,
@@ -44,14 +44,26 @@ const patchedRows = computed(() =>
     })),
 )
 
+/**
+ * 更新当前录制变体的触发条件。
+ * @param when 新的触发条件
+ */
 function writeWhen(when: Twin2dCondition | null): void {
   if (when !== null) emit('update', { ...props.variant, when })
 }
 
+/**
+ * 更新当前录制变体的节点整体效果覆盖。
+ * @param rootPatch 节点根效果覆盖配置
+ */
 function writeRoot(rootPatch: Twin2dRootPatch): void {
   emit('update', { ...props.variant, rootPatch })
 }
 
+/**
+ * 清除指定图元在当前录制变体中的属性覆盖。
+ * @param primId 图元标识
+ */
 function resetPrim(primId: string): void {
   emit('update', withVariantPrimPatch(props.variant, primId, {}))
 }

@@ -1,13 +1,12 @@
 /**
- * @fileoverview 右栏选中路径的纯逻辑：沿 `parentId` 往上回溯容器链，
- * 产出「画布 › 父容器 › 当前节点」的面包屑节点清单。
+ * @fileoverview 计算右栏选中节点的层级面包屑路径，按自顶向下顺序返回祖先容器与当前节点。
  */
 import type { DashboardNodePayload } from '@dt/contracts'
 import type { GetModuleManifest } from '@dt/runtime'
 
 import { nodeLabelOf } from '@/features/dashboard/nodeLabel'
 
-const MAX_WALK = 64 // 祖先链遍历护栏，脏数据成环时不死循环
+const MAX_WALK = 64 // 层级回溯最大步数上限
 
 /** 选中路径上的一个节点项。 */
 export interface SelectionCrumb {
@@ -16,7 +15,7 @@ export interface SelectionCrumb {
 }
 
 /**
- * 算出当前节点自顶向下（不含画布根）的完整路径：祖先容器在前，当前节点在末。
+ * 计算当前节点自顶向下的完整路径，不含画布根节点。
  * @param nodes 全量节点列表
  * @param selected 当前选中的节点
  * @param getManifest 模块清单解析器

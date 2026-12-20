@@ -1,9 +1,5 @@
 /**
- * @fileoverview 契约：素材库的三条防护——列表加载防竞态、上传可中止、
- * 改名只换那一行。
- * ⚠ 都是「不报错的错」：竞态输了只表现为「点了图标却出模型」；中止漏了只表现为
- * 关掉弹窗之后还在偷偷传，传完往一个已经没人看的界面写状态；改名后重拉整页则会
- * 把「加载更多」取回来的后几页悄悄丢掉。
+ * @fileoverview 校验素材库组合式函数的防竞态加载、上传管理、删除、改名、搜索与分页契约。
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,6 +22,7 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/api/assets', () => api)
 
+// 预置的素材类型规格清单
 const KINDS: AssetKindSpec[] = [
   {
     kind: 'model',
@@ -35,6 +32,11 @@ const KINDS: AssetKindSpec[] = [
   },
 ]
 
+/**
+ * 构造测试用的素材对象。
+ * @param id 素材标识
+ * @param name 素材名称
+ */
 function asset(id: string, name = id): Asset {
   return {
     id,
@@ -50,8 +52,9 @@ function asset(id: string, name = id): Asset {
   }
 }
 
-/** 一个能手动决定何时完成的 promise。 */
+/** 创建可手动控制决议时机的延迟承诺对象。 */
 function deferred<T>() {
+  /** 手动决议延迟承诺的回调。 */
   let settle: (value: T) => void = () => undefined
   const promise = new Promise<T>((resolve) => {
     settle = resolve
@@ -59,9 +62,11 @@ function deferred<T>() {
   return { promise, settle }
 }
 
+/** 挂载使用默认模式的素材库测试宿主组件。 */
 function mountLibrary(): { library: AssetLibrary; unmount: () => void } {
   const captured: AssetLibrary[] = []
   const Host = defineComponent({
+    /** 初始化并捕获素材库组合式状态。 */
     setup() {
       captured.push(useAssetLibrary())
       return () => h('div')
@@ -79,7 +84,9 @@ beforeEach(() => {
   api.listAssets.mockResolvedValue([])
 })
 
+/** 测试素材列表加载的竞态丢弃行为。 */
 describe('列表加载防竞态', () => {
+  /** 验证晚返回的历史列表请求结果会被丢弃。 */
   it('慢的那次后返回时整个丢弃', async () => {
     const slow = deferred<Asset[]>()
     const fast = deferred<Asset[]>()
@@ -99,6 +106,7 @@ describe('列表加载防竞态', () => {
     expect(library.assets.value.map((item) => item.id)).toEqual(['new'])
   })
 
+  /** 验证晚返回的历史请求失败不会污染当前列表错误状态。 */
   it('慢的那次失败也不许把新一次的列表清成错误态', async () => {
     const slow = deferred<Asset[]>()
     api.listAssets.mockReturnValueOnce(slow.promise)
@@ -114,6 +122,7 @@ describe('列表加载防竞态', () => {
     expect(library.assets.value.map((item) => item.id)).toEqual(['new'])
   })
 
+  /** 验证类型目录延迟返回时仅按最新筛选条件请求列表。 */
   it('第一次的类型目录慢到时，只按当前地址的筛选取列表', async () => {
     const slow = deferred<AssetKindSpec[]>()
     api.listAssetKinds.mockReturnValueOnce(slow.promise)
@@ -136,7 +145,9 @@ describe('列表加载防竞态', () => {
   })
 })
 
+/** 测试素材类型目录加载与当前类型规格切换。 */
 describe('类型目录', () => {
+  /** 验证类型目录只请求一次并复用结果。 */
   it('只取一次：它是代码里的常量表', async () => {
     const { library } = mountLibrary()
     await library.reload('model')
@@ -145,6 +156,7 @@ describe('类型目录', () => {
     expect(api.listAssetKinds).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证切换类型时当前登记规格随之更新。 */
   it('当前类型的登记信息跟着切', async () => {
     const { library } = mountLibrary()
     await library.reload('model')
@@ -155,10 +167,12 @@ describe('类型目录', () => {
   })
 })
 
+/** 测试素材上传队列的串行执行、取消、中止与错误提示行为。 */
 describe('上传', () => {
   const file = new File(['x'], 'a.glb', { type: 'model/gltf-binary' })
   const other = new File(['y'], 'b.glb', { type: 'model/gltf-binary' })
 
+  /** 验证上传完成后新素材置顶插入且不重拉列表。 */
   it('传完把新素材放在最前，不重拉列表', async () => {
     api.listAssets.mockResolvedValue([asset('old')])
     api.uploadAsset.mockResolvedValue(asset('fresh'))
@@ -174,6 +188,7 @@ describe('上传', () => {
     expect(api.listAssets).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证多文件上传按队列顺序逐个执行。 */
   it('一批文件一个接一个传，不并发', async () => {
     const order: string[] = []
     api.uploadAsset.mockImplementation(async (_kind: string, one: File) => {
@@ -187,8 +202,6 @@ describe('上传', () => {
 
     await library.upload('model', [file, other])
 
-    // ⚠ 串行不是洁癖：并发传几个几百 MB 的模型会把上行带宽分光，
-    // 表现是每条进度都在爬而没有一条传得完
     expect(order).toEqual([
       'start:a.glb',
       'end:a.glb',
@@ -197,6 +210,7 @@ describe('上传', () => {
     ])
   })
 
+  /** 验证单个文件失败不影响其余文件且记录失败原因。 */
   it('一条失败不拖垮整队，其余照传且失败那条留下原因', async () => {
     api.uploadAsset.mockImplementation((_kind: string, one: File) =>
       one.name === 'a.glb'
@@ -213,6 +227,7 @@ describe('上传', () => {
     expect(failed?.error).toBe('太大了')
   })
 
+  /** 验证确认阶段取消上传不会丢失已返回的确认结果。 */
   it('字节已传后显示校验，确认期间取消不会丢失确认结果', async () => {
     const pending = deferred<Asset>()
     api.uploadAsset.mockImplementation(
@@ -235,6 +250,7 @@ describe('上传', () => {
     unmount()
   })
 
+  /** 验证取消上传保留已确认项并将剩余项标记为已取消。 */
   it('取消保留已确认的结果并标记上传中与排队的文件', async () => {
     const waiting = deferred<Asset>()
     api.uploadAsset
@@ -264,6 +280,7 @@ describe('上传', () => {
     unmount()
   })
 
+  /** 验证确认入库遭遇不同网络或业务错误时给出对应提示。 */
   it.each([
     ['请求超时', new TransportError(0, '请求超时'), '入库结果待确认'],
     ['成功响应损坏', new TransportError(200, '响应格式异常'), '入库结果待确认'],
@@ -300,6 +317,7 @@ describe('上传', () => {
     unmount()
   })
 
+  /** 验证中止上传后清空队列且不写入列表或错误状态。 */
   it('中止之后既不写状态也不报错', async () => {
     const pending = deferred<Asset>()
     api.uploadAsset.mockImplementation(
@@ -321,10 +339,10 @@ describe('上传', () => {
     expect(await running).toEqual([])
     expect(library.assets.value).toEqual([])
     expect(library.error.value).toBe('')
-    // 中止是用户自己按的，队列整个清掉而不是留一行红字
     expect(library.uploads.value).toEqual([])
   })
 
+  /** 验证组件卸载时自动中止上传且不再变更状态。 */
   it('卸载即中止：不许往一个已经没人看的界面写状态', async () => {
     const pending = deferred<Asset>()
     api.uploadAsset.mockReturnValue(pending.promise)
@@ -337,6 +355,7 @@ describe('上传', () => {
     expect(library.isUploading.value).toBe(false)
   })
 
+  /** 验证上传其他类型素材时不会插入当前类型列表。 */
   it('传到别的类型上时不插进当前这一页', async () => {
     api.listAssets.mockResolvedValue([asset('old')])
     api.uploadAsset.mockResolvedValue({ ...asset('pic'), kind: 'image' })
@@ -345,12 +364,13 @@ describe('上传', () => {
 
     await library.upload('image', [file])
 
-    // 插进去的话，这一行会在「三维模型」页里一直显示到下次刷新
     expect(library.assets.value.map((item) => item.id)).toEqual(['old'])
   })
 })
 
+/** 测试素材删除及后续分页偏移调整行为。 */
 describe('删除', () => {
+  /** 验证删除成功后立即从当前列表中移除对应项。 */
   it('删成功即从列表里去掉', async () => {
     api.listAssets.mockResolvedValue([asset('a'), asset('b')])
     api.deleteAsset.mockResolvedValue(undefined)
@@ -362,6 +382,7 @@ describe('删除', () => {
     expect(library.assets.value.map((item) => item.id)).toEqual(['b'])
   })
 
+  /** 验证删除条目后继续加载更多时偏移量相应减一。 */
   it('删掉一条后接着往下取，偏移少一格，不跳过服务端前移上来的那条', async () => {
     api.listAssets.mockResolvedValue(
       Array.from({ length: 50 }, (_unused, index) => asset(`a${index}`)),
@@ -379,6 +400,7 @@ describe('删除', () => {
     )
   })
 
+  /** 验证删除失败时保持原列表并记录错误信息。 */
   it('删失败时列表原样留着，只报错', async () => {
     api.listAssets.mockResolvedValue([asset('a')])
     api.deleteAsset.mockRejectedValue(new Error('删不掉'))
@@ -392,7 +414,9 @@ describe('删除', () => {
   })
 })
 
+/** 测试素材就地改名与失败保留行为。 */
 describe('改名', () => {
+  /** 验证改名成功后仅更新目标条目而不重拉整页。 */
   it('只换那一行，不重拉整页', async () => {
     api.listAssets.mockResolvedValue([asset('a', '旧名'), asset('b')])
     api.renameAsset.mockResolvedValue(asset('a', '新名'))
@@ -402,10 +426,10 @@ describe('改名', () => {
     expect(await library.rename('a', '新名')).toBe(true)
 
     expect(library.assets.value.map((item) => item.name)).toEqual(['新名', 'b'])
-    // 重拉会把「加载更多」取回来的后几页一起丢掉
     expect(api.listAssets).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证改名失败时保留原列表并记录错误信息。 */
   it('失败时列表原样留着，只报错', async () => {
     api.listAssets.mockResolvedValue([asset('a', '旧名')])
     api.renameAsset.mockRejectedValue(new Error('名字重了'))
@@ -419,7 +443,9 @@ describe('改名', () => {
   })
 })
 
+/** 测试素材搜索关键字过滤与分页延续行为。 */
 describe('搜索', () => {
+  /** 验证更换关键字时去除首尾空白并从首屏重新请求。 */
   it('换关键词从第一页重来，并把它带给服务端', async () => {
     api.listAssets.mockResolvedValue([asset('a')])
     const { library } = mountLibrary()
@@ -427,7 +453,6 @@ describe('搜索', () => {
 
     await library.search('  机组  ')
 
-    // 前后空白在这里收掉：`" "` 与「没搜」是同一个意思
     expect(api.listAssets).toHaveBeenLastCalledWith('model', {
       limit: 50,
       offset: 0,
@@ -436,6 +461,7 @@ describe('搜索', () => {
     expect(library.keyword.value).toBe('机组')
   })
 
+  /** 验证加载更多时继续携带当前搜索关键字。 */
   it('接着往下取时仍然带着关键词', async () => {
     api.listAssets.mockResolvedValue(
       Array.from({ length: 50 }, (_unused, index) => asset(`a${index}`)),
@@ -446,7 +472,6 @@ describe('搜索', () => {
 
     await library.loadMore()
 
-    // ⚠ 丢了关键词的话，第二页会是「全部素材」的第 51～100 条，与第一页毫无关系
     expect(api.listAssets).toHaveBeenLastCalledWith('model', {
       limit: 50,
       offset: 50,
@@ -455,13 +480,19 @@ describe('搜索', () => {
   })
 })
 
+/** 测试素材库分页模式的翻页、条数切换与删空回退行为。 */
 describe('分页模式（paginationMode: page）', () => {
+  /**
+   * 挂载启用分页模式的素材库测试宿主组件。
+   * @param pageSize 初始每页条数
+   */
   function mountPagedLibrary(pageSize = 20): {
     library: AssetLibrary
     unmount: () => void
   } {
     const captured: AssetLibrary[] = []
     const Host = defineComponent({
+      /** 初始化并捕获分页模式素材库组合式状态。 */
       setup() {
         captured.push(useAssetLibrary({ paginationMode: 'page', pageSize }))
         return () => h('div')
@@ -473,6 +504,7 @@ describe('分页模式（paginationMode: page）', () => {
     return { library, unmount: () => wrapper.unmount() }
   }
 
+  /** 验证通过多取一条记录判断是否存在下一页并截断展示。 */
   it('通过 limit = size + 1 精确判断下一页并截断为当前页条数', async () => {
     api.listAssets.mockResolvedValueOnce(
       Array.from({ length: 20 }, (_unused, idx) => asset(`exact-${idx}`)),
@@ -496,6 +528,7 @@ describe('分页模式（paginationMode: page）', () => {
     unmount()
   })
 
+  /** 验证翻页、调整每页条数及删空末页后自动退回上一页。 */
   it('支持翻页、切换每页条数以及删空末页后自动退回上一页', async () => {
     api.listAssets.mockResolvedValueOnce(
       Array.from({ length: 11 }, (_unused, idx) => asset(`p1-${idx}`)),
@@ -512,7 +545,6 @@ describe('分页模式（paginationMode: page）', () => {
       q: '',
     })
 
-    // 删掉第 2 页最后一条，自动退回第 1 页
     api.deleteAsset.mockResolvedValueOnce(undefined)
     api.listAssets.mockResolvedValueOnce([asset('p1-0')])
     await library.remove('p2-only')
@@ -523,7 +555,6 @@ describe('分页模式（paginationMode: page）', () => {
       q: '',
     })
 
-    // 修改每页条数并回到第 1 页
     api.listAssets.mockResolvedValueOnce([asset('p1-0')])
     await library.setSize(50)
     expect(library.size.value).toBe(50)
@@ -534,7 +565,6 @@ describe('分页模式（paginationMode: page）', () => {
       q: '',
     })
 
-    // 按类型重拉时可同步切换每页条数并重置页码
     api.listAssets.mockResolvedValueOnce([asset('icon-0')])
     await library.reload('icon', '', 60)
     expect(library.size.value).toBe(60)

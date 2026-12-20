@@ -16,6 +16,10 @@ from platform_server.apps.report.models import (
 async def page(
     session: AsyncSession, offset: int, limit: int, keyword: str = ""
 ) -> tuple[list[ReportTemplate], int]:
+    """按关键字分页查询报告模板及总数。
+
+    Args: session, offset, limit, keyword。
+    """
     query = select(ReportTemplate).order_by(
         ReportTemplate.created_at.desc(), ReportTemplate.id.desc()
     )
@@ -42,6 +46,7 @@ async def page(
 async def get(
     session: AsyncSession, template_id: uuid.UUID
 ) -> ReportTemplate | None:
+    """按主键查询报告模板。Args: session, template_id。"""
     return await session.get(ReportTemplate, template_id)
 
 
@@ -60,6 +65,10 @@ async def save_version(
     version: int,
     changes: dict[str, object],
 ) -> bool:
+    """按乐观版本更新报告模板。
+
+    Args: session, template_id, version, changes。
+    """
     result = await session.execute(
         update(ReportTemplate)
         .where(
@@ -73,6 +82,10 @@ async def save_version(
 
 
 async def has_children(session: AsyncSession, template_id: uuid.UUID) -> bool:
+    """检查报告模板是否关联定时规则或生成记录。
+
+    Args: session, template_id。
+    """
     rules = await session.scalar(
         select(ReportSchedule.id)
         .where(ReportSchedule.template_id == template_id)
@@ -87,15 +100,18 @@ async def has_children(session: AsyncSession, template_id: uuid.UUID) -> bool:
 
 
 async def add(session: AsyncSession, row: ReportTemplate) -> ReportTemplate:
+    """新增报告模板记录。Args: session, row。"""
     session.add(row)
     await session.flush()
     return row
 
 
 async def delete(session: AsyncSession, row: ReportTemplate) -> None:
+    """删除报告模板记录。Args: session, row。"""
     await session.delete(row)
     await session.flush()
 
 
 def audit(session: AsyncSession, row: ReportAudit) -> None:
+    """记录一条报告操作审计条目。Args: session, row。"""
     session.add(row)

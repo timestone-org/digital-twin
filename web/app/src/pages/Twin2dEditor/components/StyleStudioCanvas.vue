@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点样式工作台的交互直操画布壳：挂载 `Twin2dNodeBox` 与 `Twin2dIconSprite`，
- * 视口与拖拽逻辑由 `useStyleStudioCanvas` 编排，叠加层与底部模拟条各司其职。
+ * @fileoverview 节点样式工作台的交互直操画布，提供节点缩放、平移、元素选取拖拽、
+ * 轮廓叠加与预览模拟控制功能。
  */
 import { TWIN_2D_STATUSES, Twin2dIconSprite, Twin2dNodeBox } from '@dt/twin2d'
 import type {
@@ -70,8 +70,8 @@ const emit = defineEmits<{
   endVecPick: []
 }>()
 
-const DEFAULT_ZOOM = 1.75
-const ZOOM_STEP = 0.25
+const DEFAULT_ZOOM = 1.75 // 默认画布缩放倍率
+const ZOOM_STEP = 0.25 // 单次缩放步长
 
 const nodeHostEl = ref<HTMLElement | null>(null)
 const zoom = ref(DEFAULT_ZOOM)
@@ -152,33 +152,49 @@ const stageTransform = computed<CSSProperties>(() => ({
   '--t2ss-inv': String(1 / zoom.value),
 }))
 
+/**
+ * 调整画布缩放倍率并限制在合法范围内。
+ * @param next 目标缩放倍率
+ */
 function adjustZoom(next: number): void {
   zoom.value = clampStudioZoom(next)
 }
 
+/** 重置画布缩放倍率与平移偏移。 */
 function resetView(): void {
   zoom.value = DEFAULT_ZOOM
   pan.value = { x: 0, y: 0 }
 }
 
+/** 按单步倍率放大画布。 */
 function zoomIn(): void {
   adjustZoom(zoom.value + ZOOM_STEP)
 }
 
+/** 按单步倍率缩小画布。 */
 function zoomOut(): void {
   adjustZoom(zoom.value - ZOOM_STEP)
 }
 
+/** 获取当前选中图元的局部矩形区域。 */
 function selectedPrimRect(): Twin2dLocalRect | null {
   return canvas.selectedRect.value
 }
 
 defineExpose({ zoomIn, zoomOut, resetView, selectedPrimRect })
 
+/**
+ * 响应鼠标滚轮缩放画布。
+ * @param event 滚轮事件对象
+ */
 function onWheel(event: WheelEvent): void {
   adjustZoom(zoom.value + (event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP))
 }
 
+/**
+ * 切换指定预览交互态的启用状态。
+ * @param item 交互态标识
+ */
 function toggleState(item: Twin2dState): void {
   states.value = states.value.includes(item)
     ? states.value.filter((cur) => cur !== item)

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 点位表的批量操作条：勾选后出现，批量开关记录历史与批量删除。
- *
- * ⚠ 删除排在最右并与前两个动作隔开：它和「开关记录历史」不是一类后果，
- * 挨着摆会被顺手点到，而删掉的点位找不回来。
- */
+/** @fileoverview 点位表批量操作条，提供批量编辑、记录历史开关、删除与取消选择入口。 */
 import { DtButton } from '@dt/ui'
 
 defineProps<{

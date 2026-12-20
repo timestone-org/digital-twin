@@ -1,6 +1,5 @@
 /**
- * @fileoverview 验证常规业务页与弹窗中危修复：详情面板切换实体重载、
- * InstanceFormDialog 异步端口池预填不误标脏、ImportDialog 创建在途禁用放弃按钮。
+ * @fileoverview 验证详情面板切换实例重载、实例表单异步预填与导入弹窗提交态禁用行为。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +14,10 @@ import SecurityPanel from '@/pages/Tools/OpcuaServerDetail/components/SecurityPa
 import SessionsPanel from '@/pages/Tools/OpcuaServerDetail/components/SessionsPanel.vue'
 import InstanceFormDialog from '@/pages/Tools/OpcuaServers/components/InstanceFormDialog.vue'
 
+/**
+ * 构造用于测试的 OPC UA 实例对象。
+ * @param id 实例唯一标识
+ */
 function makeInstance(id: string): OpcuaInstance {
   return {
     id,
@@ -53,7 +56,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证 OPC UA 详情面板切换实例时自动重新加载数据。 */
 describe('OPC UA 详情面板切换 instance.id 自动重载', () => {
+  /** 验证安全面板切换实例时重新获取凭据与证书。 */
   it('SecurityPanel 切换实例时重新拉取目标实例凭据与证书', async () => {
     const listCreds = vi
       .spyOn(opcuaApi, 'listCredentials')
@@ -76,6 +81,7 @@ describe('OPC UA 详情面板切换 instance.id 自动重载', () => {
     wrapper.unmount()
   })
 
+  /** 验证会话面板切换实例时重新获取新实例会话。 */
   it('SessionsPanel 切换实例时立刻清空旧会话并拉取新实例会话', async () => {
     const listSessions = vi
       .spyOn(opcuaApi, 'listSessions')
@@ -94,7 +100,9 @@ describe('OPC UA 详情面板切换 instance.id 自动重载', () => {
   })
 })
 
+/** 验证实例表单异步预填端口池时保持未修改状态。 */
 describe('InstanceFormDialog 异步端口池预填保持未修改干净状态', () => {
+  /** 验证端口池异步返回后未编辑的新建表单仍处于干净状态。 */
   it('新建实例打开后端口池异步返回不会把未改动表单标脏', async () => {
     vi.spyOn(opcuaApi, 'getPortPool').mockResolvedValue({
       total: 11,
@@ -117,7 +125,9 @@ describe('InstanceFormDialog 异步端口池预填保持未修改干净状态', 
   })
 })
 
+/** 验证导入弹窗提交创建请求期间禁用放弃操作。 */
 describe('ImportDialog 创建模板在途禁用放弃按钮', () => {
+  /** 验证创建模板请求未结束时放弃导入按钮不可点击。 */
   it('createReport 请求在途时放弃此次导入按钮处于禁用态', async () => {
     const captured: { release: (() => void) | null } = { release: null }
     vi.spyOn(reportsApi, 'importReport').mockResolvedValue({

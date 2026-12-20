@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** @fileoverview 大屏属性面板的报告模板选择器：加载目录、保留目录外编码与失败降级手填。 */
+/** @fileoverview 验证大屏属性面板报告模板选择器的目录加载、外编码保留与失败回退行为。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DtInput, DtSelect } from '@dt/ui'
@@ -7,6 +7,7 @@ import type { ConfigField } from '@dt/contracts'
 import * as api from '@/api/reports'
 import ReportTemplateControl from '@/features/dashboard/controls/ReportTemplateControl.vue'
 
+// 测试用报告模板字段定义
 const FIELD: ConfigField = {
   key: 'templateCode',
   label: '报告模板',
@@ -16,6 +17,7 @@ const FIELD: ConfigField = {
 
 afterEach(() => vi.restoreAllMocks())
 
+/** 验证目录加载后填充下拉选项并保留目录外已选编码。 */
 it('从报告模板目录填充下拉并保留已选目录外编码', async () => {
   vi.spyOn(api, 'listReportChoices').mockResolvedValue([
     {
@@ -51,6 +53,7 @@ it('从报告模板目录填充下拉并保留已选目录外编码', async () =
   wrapper.unmount()
 })
 
+/** 验证目录加载失败时切换为手动输入框并提示错误。 */
 it('目录加载失败时退回手动输入框并给出提示', async () => {
   vi.spyOn(api, 'listReportChoices').mockRejectedValue(new Error('无权限'))
   const wrapper = mount(ReportTemplateControl, {

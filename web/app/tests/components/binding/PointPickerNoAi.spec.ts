@@ -1,4 +1,4 @@
-/** @fileoverview 无 AI 页面保留点位关键词检索、扩展与绑定。 */
+/** @fileoverview 无 AI 环境下点位选择弹窗的关键词检索、结果扩展与绑定契约测试。 */
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { PointMatchOut } from '@dt/contracts'
@@ -14,6 +14,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 构造单条点位检索候选测试数据。
+ * @param id 点位标识
+ */
 function match(id: string): PointMatchOut {
   return {
     id,
@@ -31,6 +35,7 @@ function match(id: string): PointMatchOut {
   }
 }
 
+/** 验证无 AI 时隐藏智能选项并仅使用关键词检索完成绑定。 */
 it('不出现智能选项，仅向平台请求关键词候选并按稳定身份回填', async () => {
   const matches = Array.from({ length: 20 }, (_, i) =>
     match('item-' + String(i)),

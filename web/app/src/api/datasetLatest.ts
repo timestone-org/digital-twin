@@ -12,22 +12,27 @@ import { PLATFORM_BASE_URL } from '@/config/app'
 
 import { BizError, requestData, TransportError } from './client'
 
-const TABLE_PAGE_SIZE = 200
-const REFRESH_TOLERANCE_MS = 60_000
-const HTTP_TOO_MANY_REQUESTS = 429
+const TABLE_PAGE_SIZE = 200 // 台账目录分页大小
+const REFRESH_TOLERANCE_MS = 60_000 // 聚合桶过期容差毫秒数
+const HTTP_TOO_MANY_REQUESTS = 429 // 限流状态码
 
+/** 单条台账列最新值的读数及陈旧控制信息。 */
 export interface DatasetLatestValue {
   slot: BindingSlot
   staleAtMs?: number
   canRetain?: boolean
 }
 
+/** 按绑定键批量读取台账最新值的函数类型。 */
 export type DatasetLatestReader = (
   keys: readonly string[],
   signal: AbortSignal,
 ) => Promise<ReadonlyMap<string, DatasetLatestValue>>
 
-/** 只有网络中断、限流或服务端暂态错误才允许保留陈旧值。 */
+/**
+ * 判断读取失败后是否允许保留上次的陈旧值。
+ * @param caught 捕获的异常对象
+ */
 export function canRetainDatasetLatest(caught: unknown): boolean {
   if (caught instanceof BizError)
     return caught.status >= 500 || caught.status === HTTP_TOO_MANY_REQUESTS
@@ -37,7 +42,11 @@ export function canRetainDatasetLatest(caught: unknown): boolean {
   )
 }
 
-/** 按台账列身份取最新值；一张表失败不影响其它表。 */
+/**
+ * 按台账列身份批量读取最新值。
+ * @param keys 待读取的绑定键列表
+ * @param signal 请求取消信号
+ */
 export async function readDatasetLatest(
   keys: readonly string[],
   signal: AbortSignal,
@@ -71,7 +80,10 @@ export async function readDatasetLatest(
   return found
 }
 
-/** 翻完目录，避免将第二页之后的表误报为不存在。 */
+/**
+ * 读取全部台账摘要并按编码建立映射。
+ * @param signal 请求取消信号
+ */
 async function readTables(
   signal: AbortSignal,
 ): Promise<Map<string, DatasetTableSummary>> {
@@ -93,6 +105,11 @@ async function readTables(
   }
 }
 
+/**
+ * 读取指定台账全部列的编码集合。
+ * @param tableId 台账标识
+ * @param signal 请求取消信号
+ */
 async function readColumnKeys(
   tableId: string,
   signal: AbortSignal,
@@ -107,7 +124,13 @@ async function readColumnKeys(
   return new Set(columns.map((column) => column.key))
 }
 
-/** 同表所有列共享一次 latest；仅在空表或稀疏缺键时按表拉一次列定义核验列是否存在。 */
+/**
+ * 读取单张台账的最新行并写入结果映射。
+ * @param table 台账摘要
+ * @param keys 属于该台账的绑定键列表
+ * @param found 结果写入映射
+ * @param signal 请求取消信号
+ */
 async function readTable(
   table: DatasetTableSummary,
   keys: readonly string[],
@@ -148,7 +171,14 @@ async function readTable(
   }
 }
 
-/** latest 的 values 已含人工修正，公式结果独立放在 computed。 */
+/**
+ * 提取单个绑定键对应的最新值与陈旧时间信息。
+ * @param table 台账摘要
+ * @param latest 最新行响应
+ * @param values 合并后的列值映射
+ * @param declaredColumns 已核验的列编码集合
+ * @param key 目标绑定键
+ */
 function valueOf(
   table: DatasetTableSummary,
   latest: DatasetLatest,
@@ -186,6 +216,10 @@ function valueOf(
   }
 }
 
+/**
+ * 构造错误状态的最新值结果。
+ * @param message 错误说明
+ */
 function failure(message: string): DatasetLatestValue {
   return { slot: { state: 'error', message } }
 }

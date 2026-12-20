@@ -1,4 +1,4 @@
-"""西门子 S7 只读直连驱动。第三方协议栈隔离在本目录内。"""
+"""提供西门子 S7 只读直连采集驱动导出入口。"""
 
 from collector_server.apps.collect.drivers.s7.driver import S7Driver
 

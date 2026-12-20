@@ -1,30 +1,19 @@
-/**
- * @fileoverview 正态 QQ 那一块的取料：把后端给的分位点折成散点元件 qq 态要的
- * 一路点，并把「点偏离对角线偏成什么样」读成一句给所有人看的话。
- *
- * ⚠ 这一档必须画成点对对角线：横条只印得出每个分位上的残差值，而 QQ 要回答的
- * 是「实测分位比正态分位远多少」——两个数之差在一排横条上根本不出现
- * （MODELING_RESULT_VIEW_DESIGN §5-22）。
- * ⚠ 结论按**尺度比**下，不按偏离的绝对值：残差的量纲随目标列走，同一个「偏了
- * 0.3」在温度上无关紧要、在功率因数上是整条分布错位。
- * ⚠ 话说得死不死要看行数，而块里量得到行数的地方只有阶梯的抖动：后端不论几行
- * 都折出同样多的分位点，60 行的重尾与 3000 行的正态在这里点数一样多，判据却只
- * 在行数够时才准（实测：3000 行五种分布全判对，60 行的 t(3) 有一半被判成正态）。
- */
+/** @fileoverview 正态 QQ 分位点解析模块，将分位点数据转换为散点序列与残差分布形态结论。 */
 import { grouped } from './numbers'
 import { recordOf } from './reportBlocks'
 import type { ScatterSeries } from './scatterGeometry'
 
+/** 通用键值记录类型。 */
 type Item = Record<string, unknown>
 
-/** 一个分位点：正态给的那个数、实测的那个数、它在分布上的位置。 */
+/** 单个 QQ 分位点数据。 */
 interface QqPoint {
   expected: number
   value: number
   ratio: number
 }
 
-/** 折好的一张图：一路点 + 两根轴的名字 + 图下那句结论。 */
+/** 正态 QQ 图渲染视图模型。 */
 export interface QqView {
   series: readonly ScatterSeries[]
   xLabel: string
@@ -32,60 +21,66 @@ export interface QqView {
   note: string
 }
 
-const X_LABEL = '正态分位（同均值同方差）'
-const Y_LABEL = '实测残差分位'
-const SERIES_NAME = '残差分位'
+const X_LABEL = '正态分位（同均值同方差）' // 横轴标签
+const Y_LABEL = '实测残差分位' // 纵轴标签
+const SERIES_NAME = '残差分位' // 散点序列名称
 
-/** 中段取这两个分位之间那一截。 */
-const LOW_QUARTILE = 0.25
-const HALF = 0.5
-const HIGH_QUARTILE = 0.75
-/** 两端比中段撑开或收紧超过这个比例才算肉眼看得出来。 */
-const FATTER = 0.3
-/** 上下半段长度差占整段的这个比例才算偏。 */
-const LEANING = 0.3
-/** 少于这么多个点就不画：一个点连不成一条趋势。 */
-const MIN_POINTS = 2
-/** 抖动量只量这一段分位：两头点稀，正态那一侧的密度差会顶成假抖动。 */
-const STEADY_LOW = 0.1
-const STEADY_HIGH = 0.9
-/** 阶梯抖过这个数就不敢把话说死（实测：3000 行全在门槛内、1000 行约七成、200 行以下一条都进不来）。 */
-const STEADY_STEP = 0.2
-/** 少于这么多个分位点就别量抖动：那时抖动量自己比它要量的东西还抖。 */
-const MIN_STEADY_POINTS = 12
-/** 量抖动前剪掉最大的那两成台阶差：单独一行的离谱值顶出的尖刺不是行数的事。 */
-const KEPT_STEPS = 0.8
+const LOW_QUARTILE = 0.25 // 下四分位位置
+const HALF = 0.5 // 中位数位置
+const HIGH_QUARTILE = 0.75 // 上四分位位置
+const FATTER = 0.3 // 厚尾或薄尾判定比例阈值
+const LEANING = 0.3 // 左偏或右偏判定比例阈值
+const MIN_POINTS = 2 // 绘图的最小有效点数
+const STEADY_LOW = 0.1 // 稳定性评估分位下界
+const STEADY_HIGH = 0.9 // 稳定性评估分位上界
+const STEADY_STEP = 0.2 // 稳定性评估允许的斜率波动阈值
+const MIN_STEADY_POINTS = 12 // 稳定性评估最小分位点数
+const KEPT_STEPS = 0.8 // 稳定性评估保留的较小波动比例
 
+// 接近正态分布时的结论提示。
 const NEAR_LINE = '分位点接近对角线，残差分布与正态分布较为接近。'
-/** ⚠ 量不出形状时不许退成「接近正态」：那是一句凭空替读者下的结论。 */
+// 无法判断分布形态时的结论提示。
 const UNREADABLE = '实测分位数缺少变化，无法判断残差分布形态。'
+// 厚尾分布结论提示。
 const HEAVY_TAILS =
   '两端向对角线外侧偏离，中部接近对角线。残差分布呈厚尾特征，可能存在少数误差较大的样本。'
+// 薄尾分布结论提示。
 const LIGHT_TAILS =
   '两端向对角线内侧收缩，残差分布呈薄尾特征，极端误差相对较少。'
+// 右偏分布结论提示。
 const SKEW_HIGH =
   '分位点整体向上弯曲，残差呈右偏特征。预测偏低时的极端误差相对较大。'
+// 左偏分布结论提示。
 const SKEW_LOW =
   '分位点整体向下弯曲，残差呈左偏特征。预测偏高时的极端误差相对较大。'
-/** ⚠ 行数撑不住时同样不许退成「接近正态」：贴着对角线也可能只是分位插不出尾巴。 */
+// 样本波动过大时的保守结论提示。
 const TOO_SHAKY =
   '分位点未明显偏离对角线，但样本波动较大，尚不足以判断残差分布形态。'
-/** 形状看得出、行数却撑不住时，那句话只当苗头说。 */
-const HEDGE_HEAD = '初步判断，'
-const HEDGE_TAIL = '样本分位数波动较大，此结论仅供参考。'
+const HEDGE_HEAD = '初步判断，' // 保守结论前缀
+const HEDGE_TAIL = '样本分位数波动较大，此结论仅供参考。' // 保守结论后缀
 
-/** 逐项那一串；读不成数组就是一项都没有。Args: value。 */
+/**
+ * 将未知值规范化为记录对象数组。
+ * @param value 待转换的原始值
+ */
 function itemsOf(value: unknown): Item[] {
   return (Array.isArray(value) ? value : []).map((one) => recordOf(one))
 }
 
-/** 一项上的一个数；读不出来给 null。Args: item, key。 */
+/**
+ * 从记录对象中读取有限数值字段。
+ * @param item 源记录对象
+ * @param key 字段名
+ */
 function numberOf(item: Item, key: string): number | null {
   const value = item[key]
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
-/** 三个数都读得出来才算一个点；读不出来的那一项不画，也不折成 0。Args: items。 */
+/**
+ * 提取有效分位点并按分位位置升序排列。
+ * @param items 原始条目列表
+ */
 function pointsOf(items: readonly Item[]): QqPoint[] {
   const kept: QqPoint[] = []
   for (const item of items) {
@@ -99,11 +94,8 @@ function pointsOf(items: readonly Item[]): QqPoint[] {
 }
 
 /**
- * 这一块是不是正态 QQ。
- *
- * ⚠ 认的是逐项带的键而不是标题：标题是给人读的一句话，改一个字就换一张画法的
- * 话，这条接线早晚会哑掉，而哑掉的样子是几十个分位点摊成几十根横条。
- * Args: payload。
+ * 判断报告块载荷是否为正态 QQ 分位点数据。
+ * @param payload 报告块载荷
  */
 export function isQq(payload: Item): boolean {
   const [first] = itemsOf(payload['items'])
@@ -111,7 +103,12 @@ export function isQq(payload: Item): boolean {
   return 'expected' in first && 'ratio' in first && 'value' in first
 }
 
-/** 离某个分位最近的那个点。Args: points, ratio, fallback。 */
+/**
+ * 查找离目标分位位置最近的分位点。
+ * @param points 分位点列表
+ * @param ratio 目标分位位置
+ * @param fallback 默认回退点
+ */
 function nearest(
   points: readonly QqPoint[],
   ratio: number,
@@ -124,22 +121,19 @@ function nearest(
   )
 }
 
-/** 这条点列的形状：中段与两端各自的尺度，以及上下半段谁更长。 */
+/** 分位点曲线的相对尺度与偏斜度描述。 */
 interface Shape {
-  /** 中段实测跨度 ÷ 正态在同一段上的跨度；1 就是与正态同尺。 */
+  /** 中段相对尺度比。 */
   centre: number
-  /** 两端实测跨度 ÷ 正态在两端上的跨度。 */
+  /** 两端相对尺度比。 */
   tail: number
-  /** 上半段比下半段长出整段的几成；正数是上半段更长。 */
+  /** 上下半段长度偏移比例。 */
   lean: number
 }
 
 /**
- * 量出这条点列的形状；量不出来时给 null。
- *
- * ⚠ 用比值而不是差值：正态那一侧的分位由这份残差自己的离散度定，两侧同乘一个
- * 单位换算之后比值不变，而差值会跟着量纲一起变。
- * Args: points。
+ * 计算分位点曲线的形状特征。
+ * @param points 分位点列表
  */
 function shapeOf(points: readonly QqPoint[]): Shape | null {
   const first = points[0]
@@ -159,7 +153,10 @@ function shapeOf(points: readonly QqPoint[]): Shape | null {
   }
 }
 
-/** 一串数的中位数；一个数都没有时给 null。Args: values。 */
+/**
+ * 计算数值序列的中位数。
+ * @param values 输入数值序列
+ */
 function medianOf(values: readonly number[]): number | null {
   if (values.length === 0) return null
   const sorted = [...values].sort((one, other) => one - other)
@@ -170,7 +167,10 @@ function medianOf(values: readonly number[]): number | null {
   return before === undefined ? middle : (before + middle) / 2
 }
 
-/** 中段每两个相邻分位点之间的斜率；量不出来就一个都不给。Args: points。 */
+/**
+ * 计算评估区间内相邻分位点之间的斜率序列。
+ * @param points 分位点列表
+ */
 function slopesOf(points: readonly QqPoint[]): number[] {
   const band = points.filter(
     (one) => one.ratio >= STEADY_LOW && one.ratio <= STEADY_HIGH,
@@ -189,12 +189,8 @@ function slopesOf(points: readonly QqPoint[]): number[] {
 }
 
 /**
- * 这条分位阶梯自己抖得有多厉害：相邻斜率的落差 ÷ 斜率本身；量不出来给 null。
- *
- * ⚠ 这是这张图上唯一摸得到样本量的地方——分位点数由后端定死，抖动却跟着行数走
- * （实测中位数：60 行 ≈ 0.54、400 行 ≈ 0.27、3000 行 ≈ 0.11，约合 √(51/行数)）。
- * ⚠ 阶梯上全是平段（残差只有几档取值）时给 null 而不是 0：不抖不等于行数够。
- * Args: points。
+ * 评估分位点曲线斜率的相对波动程度。
+ * @param points 分位点列表
  */
 function shakinessOf(points: readonly QqPoint[]): number | null {
   const slopes = slopesOf(points)
@@ -214,12 +210,19 @@ function shakinessOf(points: readonly QqPoint[]): number | null {
   return step > 0 ? step / base : null
 }
 
-/** 说得死还是留余地：阶梯稳才敢把话说死。Args: core, steady。 */
+/**
+ * 根据稳定性标记为结论文本添加保守修饰。
+ * @param core 核心结论文本
+ * @param steady 是否满足稳定性条件
+ */
 function worded(core: string, steady: boolean): string {
   return steady ? core : `${HEDGE_HEAD}${core}${HEDGE_TAIL}`
 }
 
-/** 点偏离对角线偏成了什么样，一句话。Args: points。 */
+/**
+ * 生成分位点偏离形态的自然语言结论。
+ * @param points 分位点列表
+ */
 function verdictOf(points: readonly QqPoint[]): string {
   const shape = shapeOf(points)
   if (shape === null || !(shape.centre > 0) || !(shape.tail > 0)) {
@@ -236,11 +239,8 @@ function verdictOf(points: readonly QqPoint[]): string {
 }
 
 /**
- * 把一块分位点折成一路散点。
- *
- * ⚠ 点不够两个时给 null：一个点连不成趋势，而画出来与「这一步本来就没有这张
- * 图」在屏幕上长得一模一样。
- * Args: payload。
+ * 将正态 QQ 报告块载荷构建为散点视图数据。
+ * @param payload 报告块载荷
  */
 export function buildQq(payload: Item): QqView | null {
   const points = pointsOf(itemsOf(payload['items']))

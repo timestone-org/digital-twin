@@ -1,9 +1,4 @@
-/**
- * @fileoverview 剩下的失败路径与边角分支。
- *
- * 单独成文件是因为它们共享一件事：**出错时必须让用户看见**。
- * 一个 catch 忘了给反馈，界面就停在「像是成功了」的样子上。
- */
+/** @fileoverview OPC UA 管理各页面与面板的失败反馈、取消保护与边界分支测试。 */
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -19,8 +14,6 @@ import OpcuaServersPage from '@/pages/Tools/OpcuaServers/index.vue'
 import { useAuthStore } from '@/stores/auth'
 import type * as RealtimeChannel from '@/composables/useRealtimeChannel'
 
-// ⚠ 通道必须打桩：不桩的话挂载就真的开一条 WebSocket，它排下的重连定时器
-// 会在测试环境拆掉之后到点，整轮 vitest 因此报一条未处理异常（见 testing/realtimeChannel）
 vi.mock('@/composables/useRealtimeChannel', async () => {
   const actual = await vi.importActual<typeof RealtimeChannel>(
     '@/composables/useRealtimeChannel',
@@ -38,7 +31,6 @@ vi.mock('vue-router', () => ({
     query: {},
   }),
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
-  // 分区是子路由，详情页只留一个出口；出口里放什么由各分区自己的用例去验
   RouterView: { template: '<div data-test="router-view" />' },
 }))
 
@@ -58,6 +50,10 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+/**
+ * 构造测试用 OPC UA 实例对象。
+ * @param over 需要覆盖的实例字段
+ */
 function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   return {
     id: 'i1',
@@ -83,6 +79,10 @@ function instance(over: Partial<OpcuaInstance> = {}): OpcuaInstance {
   }
 }
 
+/**
+ * 构造测试用 OPC UA 节点对象。
+ * @param over 需要覆盖的节点字段
+ */
 function node(over: Partial<OpcuaNode> = {}): OpcuaNode {
   return {
     id: 'n1',
@@ -105,10 +105,10 @@ function node(over: Partial<OpcuaNode> = {}): OpcuaNode {
   }
 }
 
+// 通用测试组件挂载桩配置
 const STUBS = {
   global: {
     stubs: {
-      // 保留 href：分区页签是不是真链接，就靠它验
       RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
     },
   },
@@ -138,7 +138,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** 验证实例状态标签在运行态与期望态组合下的文案。 */
 describe('状态标签的四种组合', () => {
+  /** 验证四种状态组合分别渲染对应标签文本。 */
   it.each([
     [true, 'running', '运行中'],
     [false, 'stopped', '已停止'],
@@ -152,7 +154,12 @@ describe('状态标签的四种组合', () => {
   })
 })
 
+/** 验证实例列表页的失败提示、取消保护与描述展示。 */
 describe('列表页的失败反馈', () => {
+  /**
+   * 挂载实例列表页并预置列表响应。
+   * @param rows 模拟接口返回的实例列表
+   */
   async function page(rows: OpcuaInstance[]) {
     vi.spyOn(opcuaApi, 'listInstances').mockResolvedValue({
       items: rows,
@@ -168,6 +175,7 @@ describe('列表页的失败反馈', () => {
     return wrapper
   }
 
+  /** 验证新建实例请求失败时展示错误提示。 */
   it('新建失败时报错', async () => {
     vi.spyOn(opcuaApi, 'getPortPool').mockResolvedValue({
       total: 2,
@@ -208,6 +216,7 @@ describe('列表页的失败反馈', () => {
     expect(errorToast).toHaveBeenCalled()
   })
 
+  /** 验证编辑实例请求失败时展示错误提示。 */
   it('编辑失败时报错', async () => {
     vi.spyOn(opcuaApi, 'updateInstance').mockRejectedValue(new Error('boom'))
     const wrapper = await page([instance()])
@@ -224,6 +233,7 @@ describe('列表页的失败反馈', () => {
     expect(errorToast).toHaveBeenCalled()
   })
 
+  /** 验证取消删除确认时不发送删除请求。 */
   it('删除被取消时不发请求', async () => {
     confirmSpy.mockResolvedValue(false)
     const remove = vi.spyOn(opcuaApi, 'deleteInstance').mockResolvedValue()
@@ -236,13 +246,19 @@ describe('列表页的失败反馈', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  /** 验证实例存在描述时在列表中展示该描述。 */
   it('实例带描述时列表里显示描述', async () => {
     const wrapper = await page([instance({ description: '一号产线' })])
     expect(wrapper.text()).toContain('一号产线')
   })
 })
 
+/** 验证实例详情页的失败反馈、取消保护与子路由分区渲染。 */
 describe('详情页的失败反馈与分区', () => {
+  /**
+   * 挂载实例详情页并预置关联查询响应。
+   * @param over 需要覆盖的实例字段
+   */
   async function detail(over: Partial<OpcuaInstance> = {}) {
     vi.spyOn(opcuaApi, 'getInstance').mockResolvedValue(instance(over))
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
@@ -259,6 +275,7 @@ describe('详情页的失败反馈与分区', () => {
     return wrapper
   }
 
+  /** 验证详情页起停请求失败时展示错误提示。 */
   it('起停失败时报错', async () => {
     vi.spyOn(opcuaApi, 'actOnInstance').mockRejectedValue(new Error('boom'))
     const wrapper = await detail()
@@ -270,6 +287,7 @@ describe('详情页的失败反馈与分区', () => {
     expect(errorToast).toHaveBeenCalled()
   })
 
+  /** 验证取消停止确认时不发送停止请求。 */
   it('停止被取消时不发请求', async () => {
     confirmSpy.mockResolvedValue(false)
     const act = vi
@@ -284,7 +302,7 @@ describe('详情页的失败反馈与分区', () => {
     expect(act).not.toHaveBeenCalled()
   })
 
-  // 分区已是子路由，切换由路由完成；这里只验出口与链接，分区内容各自有用例
+  /** 验证三个分区导航项均渲染为对应子路由链接。 */
   it('三个分区都给出可收藏的链接，而不是页内状态', async () => {
     const wrapper = await detail()
     const hrefs = wrapper.findAll('a').map((a) => a.attributes('href'))
@@ -293,11 +311,13 @@ describe('详情页的失败反馈与分区', () => {
     expect(hrefs).toContain('/tools/opcua-servers/i1/security')
   })
 
+  /** 验证实例加载完成后渲染子路由出口。 */
   it('分区出口在实例取到之后才渲染', async () => {
     const wrapper = await detail()
     expect(wrapper.find('[data-test="router-view"]').exists()).toBe(true)
   })
 
+  /** 验证会话分区面板可独立渲染。 */
   it('会话分区能独立渲染', async () => {
     vi.spyOn(opcuaApi, 'listSessions').mockResolvedValue([])
     const wrapper = mount(SessionsPanel, { props: { instance: instance() } })
@@ -305,6 +325,7 @@ describe('详情页的失败反馈与分区', () => {
     expect(wrapper.text()).toContain('共 0 个会话')
   })
 
+  /** 验证安全分区面板可独立渲染。 */
   it('安全分区能独立渲染', async () => {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([])
     vi.spyOn(opcuaApi, 'listTrustedCertificates').mockResolvedValue([])
@@ -314,7 +335,9 @@ describe('详情页的失败反馈与分区', () => {
   })
 })
 
+/** 验证地址空间创建节点、取消删除与对象节点展示行为。 */
 describe('地址空间的成功路径', () => {
+  /** 验证创建节点无待生效字段时提示立即生效。 */
   it('建节点成功时提示上位机当前即可浏览到', async () => {
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
       items: [node()],
@@ -365,6 +388,7 @@ describe('地址空间的成功路径', () => {
     )
   })
 
+  /** 验证创建节点含待生效字段时提示需重启后生效。 */
   it('⚠ 建节点回执带未生效字段时，提示改说重启后生效', async () => {
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
       items: [node()],
@@ -413,6 +437,7 @@ describe('地址空间的成功路径', () => {
     expect(successToast).toHaveBeenCalledWith(expect.stringContaining('重启'))
   })
 
+  /** 验证取消删除节点时不发送删除请求。 */
   it('删节点被取消时不发请求', async () => {
     confirmSpy.mockResolvedValue(false)
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
@@ -439,6 +464,7 @@ describe('地址空间的成功路径', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  /** 验证对象节点及无数据类型节点正常渲染占位与类别文案。 */
   it('对象节点用另一个图标，且值面板对无数据类型的节点显示占位', async () => {
     vi.spyOn(opcuaApi, 'listNodes').mockResolvedValue({
       items: [node({ node_class: 'object', data_type: null })],
@@ -459,7 +485,9 @@ describe('地址空间的成功路径', () => {
   })
 })
 
+/** 验证安全面板凭据与受信任证书操作的失败提示及取消保护。 */
 describe('安全面板的失败反馈', () => {
+  /** 挂载安全面板并预置凭据与证书列表。 */
   async function panel() {
     vi.spyOn(opcuaApi, 'listCredentials').mockResolvedValue([
       {
@@ -487,6 +515,7 @@ describe('安全面板的失败反馈', () => {
     return wrapper
   }
 
+  /** 验证新建凭据失败时展示错误提示。 */
   it('建凭据失败时报错', async () => {
     vi.spyOn(opcuaApi, 'createCredential').mockRejectedValue(new Error('boom'))
     const wrapper = await panel()
@@ -509,6 +538,7 @@ describe('安全面板的失败反馈', () => {
     expect(errorToast).toHaveBeenCalled()
   })
 
+  /** 验证删除凭据失败时展示错误提示。 */
   it('删凭据失败时报错', async () => {
     vi.spyOn(opcuaApi, 'deleteCredential').mockRejectedValue(new Error('boom'))
     const wrapper = await panel()
@@ -520,6 +550,7 @@ describe('安全面板的失败反馈', () => {
     expect(errorToast).toHaveBeenCalled()
   })
 
+  /** 验证取消删除凭据时不发送删除请求。 */
   it('删凭据被取消时不发请求', async () => {
     confirmSpy.mockResolvedValue(false)
     const remove = vi.spyOn(opcuaApi, 'deleteCredential').mockResolvedValue()
@@ -532,6 +563,7 @@ describe('安全面板的失败反馈', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  /** 验证添加证书失败时展示错误提示。 */
   it('加证书失败时报错', async () => {
     vi.spyOn(opcuaApi, 'addTrustedCertificate').mockRejectedValue(
       new Error('boom'),
@@ -556,6 +588,7 @@ describe('安全面板的失败反馈', () => {
     expect(errorToast).toHaveBeenCalled()
   })
 
+  /** 验证移除证书失败时展示错误提示。 */
   it('移除证书失败时报错', async () => {
     vi.spyOn(opcuaApi, 'deleteTrustedCertificate').mockRejectedValue(
       new Error('boom'),
@@ -569,6 +602,7 @@ describe('安全面板的失败反馈', () => {
     expect(errorToast).toHaveBeenCalled()
   })
 
+  /** 验证取消移除证书时不发送删除请求。 */
   it('移除证书被取消时不发请求', async () => {
     confirmSpy.mockResolvedValue(false)
     const remove = vi

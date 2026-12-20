@@ -1,14 +1,11 @@
-/**
- * @fileoverview 契约：有弹窗开着时消息改挂到右上角，不盖弹窗右下角的提交键。
- * ⚠ 消息层刻意压在确认框之上（见 DtModal.contract.spec.ts），所以挂在右下角时
- * 正好盖住高弹窗底栏里的「保存」；happy-dom 不排版，故编译样式检查声明。
- */
+/** @fileoverview 验证消息提示容器在弹窗显示与隐藏时的定位切换契约。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { compileString } from 'sass-embedded'
 import { describe, expect, it } from 'vitest'
 
+// 消息提示宿主组件文件路径
 const COMPONENT = join(
   process.cwd(),
   'packages',
@@ -18,19 +15,24 @@ const COMPONENT = join(
   'DtToastHost',
   'DtToastHost.vue',
 )
-const SOURCE = readFileSync(COMPONENT, 'utf8')
+const SOURCE = readFileSync(COMPONENT, 'utf8') // 组件源码文本
+// 提取的组件样式源码
 const STYLE = /<style scoped lang="scss">([\s\S]*?)<\/style>/.exec(SOURCE)?.[1]
 if (!STYLE) throw new Error('DtToastHost 的 scoped SCSS 块没了')
+// 编译后的组件样式表
 const CSS = compileString(STYLE, {
   url: pathToFileURL(COMPONENT),
   loadPaths: [join(process.cwd(), 'packages', 'ui', 'src', 'styles')],
 }).css
 
-/** 页签被 KeepAlive 收起时弹窗只是 v-show 藏起，节点还在 body 里。 */
+// 可见弹窗开启时的消息容器选择器
 const OPEN_MODAL_SELECTOR =
   'body:has(.dt-modal:not([style*="display: none"])) .dt-toasts'
 
-/** 取一条选择器的声明块；没有这条规则时返回空串。 */
+/**
+ * 提取指定选择器对应的样式声明块。
+ * @param selector 目标样式选择器。
+ */
 function ruleBody(selector: string): string {
   const start = CSS.indexOf(`${selector} {`)
   if (start < 0) return ''
@@ -38,17 +40,21 @@ function ruleBody(selector: string): string {
   return CSS.slice(open + 1, CSS.indexOf('}', open))
 }
 
+/** 校验消息提示容器在有无可见弹窗时的定位规则。 */
 describe('消息的位置', () => {
+  /** 验证无弹窗时消息容器定位在右下角。 */
   it('没有弹窗时挂在右下角', () => {
     expect(ruleBody('.dt-toasts')).toMatch(/bottom:\s*20px/)
   })
 
+  /** 验证有可见弹窗时消息容器切换至右上角。 */
   it('有弹窗开着时改挂右上角', () => {
     const body = ruleBody(OPEN_MODAL_SELECTOR)
     expect(body).toMatch(/top:\s*20px/)
     expect(body).toMatch(/bottom:\s*auto/)
   })
 
+  /** 验证隐藏状态的弹窗不触发消息容器换位。 */
   it('被收起的页签里挂着的弹窗（v-show 藏起）不算开着', () => {
     expect(CSS).not.toContain('body:has(.dt-modal) .dt-toasts')
     expect(ruleBody(OPEN_MODAL_SELECTOR)).not.toBe('')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 来源管理弹窗；不增加权限，创建与人工同步沿用原权限码。 */
+/** @fileoverview 知识库来源配置弹窗，提供来源列表查看、编辑、解绑与同步入口。 */
 import { ref, shallowRef, watch } from 'vue'
 import { PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtModal, DtNotice, useConfirm } from '@dt/ui'
@@ -28,7 +28,6 @@ const formKey = ref(0)
 const isDirty = ref(false)
 const editing = shallowRef<KnowledgeSource>()
 const confirm = useConfirm()
-// ⚠ 多源写法逐项比较：轮询刷新计数会换掉 base 的对象身份，getter 返回新数组会误触发重置
 watch(
   [() => props.modelValue, () => props.base?.id],
   () => {
@@ -41,16 +40,25 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 请求切换弹窗开关状态，忙时不响应关闭。
+ * @param open 目标开关状态
+ */
 function close(open: boolean): void {
   if (!page.isBusy.value) emit('update:modelValue', open)
 }
 
+/** 重置来源编辑表单与脏状态。 */
 function resetForm(): void {
   editing.value = undefined
   isDirty.value = false
   formKey.value += 1
 }
 
+/**
+ * 选中待编辑来源，存在未保存改动时先二次确认。
+ * @param source 目标知识来源
+ */
 async function choose(source: KnowledgeSource): Promise<void> {
   if (
     isDirty.value &&
@@ -67,6 +75,11 @@ async function choose(source: KnowledgeSource): Promise<void> {
   formKey.value += 1
 }
 
+/**
+ * 保存来源配置，按编辑态新增或更新来源。
+ * @param name 来源名称
+ * @param config 平台来源配置
+ */
 async function save(name: string, config: PlatformSourceConfig): Promise<void> {
   const source = editing.value
   if (source) {
@@ -76,11 +89,19 @@ async function save(name: string, config: PlatformSourceConfig): Promise<void> {
   } else if (await page.add(name, config)) resetForm()
 }
 
+/**
+ * 解绑指定来源并在命中当前编辑项时重置表单。
+ * @param source 待解绑的知识来源
+ */
 async function detach(source: KnowledgeSource): Promise<void> {
   if ((await page.detach(source)) && editing.value?.id === source.id)
     resetForm()
 }
 
+/**
+ * 手动触发来源同步并在成功后通知外层刷新。
+ * @param source 待同步的知识来源
+ */
 async function sync(source: KnowledgeSource): Promise<void> {
   if (await page.sync(source)) emit('synced')
 }

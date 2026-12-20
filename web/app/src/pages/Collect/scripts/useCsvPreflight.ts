@@ -1,4 +1,4 @@
-/** @fileoverview 点位文件（Excel .xlsx / CSV）预检：全量比对编码、检查新增缺项与文件重复。 */
+/** @fileoverview 管理点位导入文件的解析、全量编码比对与预检结果。 */
 import {
   computed,
   onScopeDispose,
@@ -26,7 +26,7 @@ import { checkCsvRow } from './pointCsvRow'
 import { listAllPoints } from './listAllPoints'
 import { parsePointWorkbook } from './pointWorkbook'
 
-/** 表格里的一条「读不了」。`id` 只是给表格做键。 */
+/** 预检错误行信息。 */
 export interface ErrorRow {
   id: string
   line: number
@@ -36,10 +36,11 @@ export interface ErrorRow {
   error: string
 }
 
+/** 预检预览行状态。 */
 export type ImportPreviewStatus =
   'new' | 'update' | 'skip' | 'error' | 'duplicate'
 
-/** 预检表格里的统一预览行，覆盖新增、更新、跳过、冲突与校验异常。 */
+/** 点位导入预检的统一预览行。 */
 export interface ImportPreviewRow {
   id: string
   line: number
@@ -52,11 +53,11 @@ export interface ImportPreviewRow {
   error: string | null
 }
 
+/** 点位文件预检对外暴露的状态与操作。 */
 export interface CsvPreflight {
   fileName: Ref<string>
   parsed: ShallowRef<ParseResult | null>
-  /** 取不到已有点位时的原因；取到了就是 null。 */
-  scanError: Ref<string | null>
+  scanError: Ref<string | null> // 读取已有点位失败原因
   isSkippingExisting: Ref<boolean>
   isScanning: Ref<boolean>
   isReading: Ref<boolean>
@@ -70,19 +71,15 @@ export interface CsvPreflight {
   errorRows: ComputedRef<ErrorRow[]>
   duplicated: ComputedRef<string[]>
   conflicting: ComputedRef<string[]>
-  /** 真正会提交的那些。跳过已存在时把冲突行滤掉。 */
-  submittable: ComputedRef<CollectPointImportItemInput[]>
-  /** 文件内撞码只能改文件：跳过开关救不了它。 */
-  isBlocked: ComputedRef<boolean>
-  /** 重置并重新扫一遍库里已有的编码。弹窗打开时调。 */
-  reset: (sourceId: string) => Promise<void>
-  /** 清除当前已选文件，保留已扫描的库内编码。 */
-  clearFile: () => void
-  /** 收下一份文件（支持 .xlsx 与 .csv）。 */
-  take: (file: File) => Promise<void>
+  submittable: ComputedRef<CollectPointImportItemInput[]> // 过滤后可提交项
+  isBlocked: ComputedRef<boolean> // 是否因文件内重复阻断
+  reset: (sourceId: string) => Promise<void> // 重置并加载已有点位
+  clearFile: () => void // 清除当前已选文件
+  take: (file: File) => Promise<void> // 读取并预检文件
   cancel: () => void
 }
 
+/** 预检派生的只读计算状态集合。 */
 type Derived = Pick<
   CsvPreflight,
   | 'existingList'
@@ -99,6 +96,7 @@ type Derived = Pick<
   | 'isBlocked'
 >
 
+/** 计算预检行状态。 @param hasError 是否有错误 @param isDuplicated 是否重复 @param isExisting 是否已存在 @param isSkipping 是否跳过已有 */
 function rowStatus(
   hasError: boolean,
   isDuplicated: boolean,
@@ -111,6 +109,7 @@ function rowStatus(
   return 'new'
 }
 
+/** 返回首个非空字符串。 @param values 候选文本列表 */
 function firstNonEmpty(
   ...values: readonly (string | null | undefined)[]
 ): string {
@@ -120,6 +119,7 @@ function firstNonEmpty(
   return ''
 }
 
+/** 提取预览行展示字段。 @param row 解析行 @param stored 已有点位记录 */
 function previewFields(
   row: ParsedRow,
   stored: CollectPoint | undefined,
@@ -134,6 +134,7 @@ function previewFields(
   }
 }
 
+/** 构建统一预检预览行。 @param row 解析行 @param index 行序号 @param existing 已有编码映射 @param duplicatedSet 重复编码集合 @param isSkipping 是否跳过已有 */
 function buildPreviewRow(
   row: ParsedRow,
   index: number,
@@ -161,6 +162,7 @@ function buildPreviewRow(
   }
 }
 
+/** 派生预检统计与预览数据。 @param parsed 解析结果 @param existing 已有编码映射 @param protocol 获取协议 @param isSkipping 是否跳过已有 */
 function derive(
   parsed: ShallowRef<ParseResult | null>,
   existing: ShallowRef<Map<string, CollectPoint>>,
@@ -231,6 +233,7 @@ function derive(
   }
 }
 
+/** 管理点位导入文件预检流程。 @param protocol 获取当前数据源协议 */
 export function useCsvPreflight(
   protocol: () => CollectProtocol | undefined,
 ): CsvPreflight {
@@ -244,6 +247,7 @@ export function useCsvPreflight(
   const scan = useRacedFetch()
   const fileRead = useRacedFetch()
 
+  /** 取消预检相关在途请求。 */
   function cancel(): void {
     scan.cancel()
     fileRead.cancel()
@@ -252,6 +256,7 @@ export function useCsvPreflight(
   }
   onScopeDispose(cancel)
 
+  /** 清除当前已选文件及读取状态。 */
   function clearFile(): void {
     fileRead.cancel()
     fileName.value = ''
@@ -259,6 +264,7 @@ export function useCsvPreflight(
     isReading.value = false
   }
 
+  /** 重置预检并加载指定数据源已有点位。 @param sourceId 数据源 ID */
   async function reset(sourceId: string): Promise<void> {
     clearFile()
     scanError.value = null
@@ -293,6 +299,7 @@ export function useCsvPreflight(
   }
 }
 
+/** 解析用户选择的点位文件。 @param file 待解析文件 */
 async function parseSelectedFile(file: File): Promise<ParseResult> {
   const lower = file.name.toLowerCase()
   if (lower.endsWith('.xls')) {
@@ -306,6 +313,7 @@ async function parseSelectedFile(file: File): Promise<ParseResult> {
   return parsePointCsv(await file.text())
 }
 
+/** 读取并解析点位文件。 @param file 待读取文件 @param state 文件读取状态 @param reader 读取控制器 */
 async function readPointFile(
   file: File,
   state: Pick<CsvPreflight, 'fileName' | 'parsed' | 'isReading'>,
@@ -327,7 +335,7 @@ async function readPointFile(
   })
 }
 
-/** 翻完这个数据源下的全部点位编码。 */
+/** 加载数据源全部已有点位编码映射。 @param sourceId 数据源 ID @param signal 取消信号 */
 async function scanExisting(
   sourceId: string,
   signal: AbortSignal,

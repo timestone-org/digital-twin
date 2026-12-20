@@ -1,8 +1,4 @@
-"""训练管线：组合专属模型与房间共用兜底，使用前向验证评估。
-
-CPU 密集，调用方必须放进进程池跑（docs/AC_MODEL_DESIGN.md §4）；
-本模块只保证「喂纯数据、吐纯数据」，两头都可 pickle。
-"""
+"""提供组合专属模型与房间共用模型的训练及前向验证评估能力。"""
 
 import math
 from collections.abc import Sequence
@@ -40,18 +36,18 @@ from platform_server.apps.hvac.modeling.folds import time_fold_ids
 from platform_server.apps.hvac.modeling.weights import decay_weights
 from platform_server.apps.hvac.rooms import RoomUnit
 
-# 可用样本少于这个数直接拒训；一个组合攒到这个数才配得上专属子模型。
-# 训一个看起来能用的坏模型比不训危险
-MIN_SAMPLES = 30
-
-# 折外评估的折数
-FOLD_COUNT = 5
+MIN_SAMPLES = 30  # 可用样本最小训练阈值
+FOLD_COUNT = 5  # 前向验证折数
 
 
 class InsufficientSamples(Exception):
-    """样本不够，拒绝训练。异常信息就是给人看的原因。"""
+    """表示可用样本不足以执行训练的异常。"""
 
     def __init__(self, got: int, overlong_episode_count: int = 0) -> None:
+        """初始化样本不足异常及其统计信息。
+
+        Args: got, overlong_episode_count。
+        """
         excluded = (
             f"（已按 {MAX_NORMAL_DURATION_MINUTES} 分钟正常工况上限排除"
             f" {overlong_episode_count} 条长时长事件）"
@@ -66,13 +62,7 @@ class InsufficientSamples(Exception):
         self.overlong_episode_count = overlong_episode_count
 
     def __reduce__(self) -> tuple[type["InsufficientSamples"], tuple[int, int]]:
-        """跨进程搬运时按条数重建，而不是拿整句话再当条数走一遍 `__init__`。
-
-        ⚠ 拟合跑在进程池里，异常回到父进程要过一次 pickle：默认口径是拿
-        `args`（这里是那句已经拼好的话）重新调 `__init__`，于是操作员看到的
-        原因是「可用事件只有 可用事件只有 21 条…… 条……」，`got` 也从条数
-        变成了一句话。
-        """
+        """支持按原始样本计数重建异常对象。"""
         return (InsufficientSamples, (self.got, self.overlong_episode_count))
 
 
@@ -90,15 +80,11 @@ class _Prepared:
 
 @dataclass(frozen=True)
 class TrainedModel:
-    """一次训练的产物：封存工件 + 全部折外预测。
-
-    `sample_count` 是**真正参与拟合**的条数，甄别剔除的不算在内。
-    """
+    """描述单次训练产出的封存模型及前向验证结果。"""
 
     artifact: SealedArtifact
     oof: tuple[OofPrediction, ...]
     sample_count: int
-    # 甄别数出来的两个方向，口径见 `modeling/curation.py`
     contradictory_count: int
     unexplained_zero_count: int
     overlong_episode_count: int
@@ -112,10 +98,9 @@ def train(
     half_life_days: float,
     serving_sets: Sequence[Sequence[str]] = (),
 ) -> TrainedModel:
-    """筛选正常工况后训练组合专属模型与共用模型，附前向验证结果。
+    """筛选正常工况样本并训练组合专属与共用模型，返回前向验证结果。
 
-    Args: samples, units（serial 升序）, timezone, half_life_days,
-        serving_sets。
+    Args: samples, units, timezone, half_life_days, serving_sets。
     """
     curated = curate(samples, units=units, timezone=timezone)
     if len(curated.kept) < MIN_SAMPLES:
@@ -173,7 +158,6 @@ def _prepare(
         )
         for sample in ordered
     ]
-    # 自动下发没有可用的全停时长。试算显式提供时仍可使用它。
     validation = [
         replace(
             sample, conditions=replace(sample.conditions, idle_minutes=None)
@@ -220,10 +204,8 @@ def _rows_by_set(
 
 
 def _fit_pair(prepared: "_Prepared", rows: Sequence[int]) -> StagePair:
-    """在指定行上拟合两段：瞬时达标分类器 + 时长森林。
+    """构建按指定样本行拟合的零膨胀与时长预测模型对。
 
-    ⚠ 实测近半开机「一开机就已达标」（时长 0）：直接回归会把非零场景全
-    稀释成 0，页面上试算永远给 0 分钟——两段混合是零膨胀目标的正解。
     Args: prepared, rows。
     """
     inputs = _neutralize_blind_columns(
@@ -262,12 +244,9 @@ def _fit_duration(
 def _neutralize_blind_columns(
     rows: list[list[float]],
 ) -> list[list[float]]:
-    """整列全 NaN 的特征改成常量 0——没有信息的列怎么改都不影响拟合。
+    """将完全缺失的特征列替换为零值以便完成拟合。
 
-    ⚠ sklearn 在全 NaN 列上的行为不可依赖（直方分箱直接抛错），而「没有
-    一台机组绑某个测点」在真实房间里完全可能。只在拟合入口中和；预测路径
-    的 NaN 由森林原生路由，不用管。
-    Args: rows（行副本，就地改）。
+    Args: rows。
     """
     if not rows:
         return rows
@@ -320,7 +299,6 @@ def _fold_predictions(
         )
         groups.setdefault(key if dedicated else None, []).append(row)
     predicted: dict[int, MixturePrediction] = {}
-    # ⚠ 同一套模型的行成批预测：逐行调用时每行都是 300 次逐棵树的调用
     for key, rows in groups.items():
         pair = pooled if key is None else pairs[key]
         batch = predict_mixture_many(

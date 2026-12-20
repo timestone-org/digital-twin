@@ -1,11 +1,4 @@
-/**
- * @fileoverview 把 `@dt/contracts` 的空调与空间类型钉在 platform-server 的
- * openapi.json 上。做法与 auth 那份一致：`Record<keyof T, true>` 在**类型层**
- * 枚举一遍键（漏一个或多一个都过不了 typecheck），再与 openapi 的 properties 比对。
- *
- * ⚠ 手写类型比真接口宽松时编译器无从发现：页面照着读一个后端并不返回的字段，
- * 运行时取到 undefined，崩在渲染里而不是取数处。
- */
+/** @fileoverview 校验空调与空间领域前端契约类型、取值集合及端点响应与平台 OpenAPI 契约一致。 */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -72,12 +65,13 @@ import {
   STARTUP_OUTCOMES,
 } from '@dt/contracts'
 
+/** OpenAPI Schema 字段与枚举定义。 */
 interface OpenApiSchema {
   properties?: Record<string, unknown>
   enum?: string[]
 }
 
-// ⚠ 用 process.cwd()（= web/）而不是 import.meta.url：happy-dom 下后者不是 file URL
+// 平台服务 OpenAPI 契约文件路径
 const SPEC_PATH = join(
   process.cwd(),
   '..',
@@ -87,7 +81,7 @@ const SPEC_PATH = join(
   'openapi.json',
 )
 
-// 分组的闭集只存在于后端的常量表里，openapi 只说它是 string
+// 后端指标目录源码文件路径
 const CATALOG_PATH = join(
   process.cwd(),
   '..',
@@ -107,6 +101,7 @@ const schemas = (
   }
 ).components.schemas
 
+/** OpenAPI 属性约束描述。 */
 interface OpenApiProperty {
   format?: string
   maxItems?: number
@@ -114,12 +109,13 @@ interface OpenApiProperty {
   anyOf?: { type?: string }[]
 }
 
+/** OpenAPI 对象结构与必填字段描述。 */
 interface OpenApiShape {
   required?: string[]
   properties?: Record<string, OpenApiProperty | undefined>
 }
 
-/** 触发重算那条端点的响应码表。 */
+/** 获取开机批次重算端点的响应码映射表。 */
 function rebuildResponses(): Record<string, unknown> | undefined {
   const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
     paths: Record<
@@ -131,7 +127,7 @@ function rebuildResponses(): Record<string, unknown> | undefined {
     ?.post?.responses
 }
 
-/** 同一份 spec 的细粒度视图：键集之外还要看类型、格式与上限。 */
+/** 获取契约模型的详细属性约束视图。 */
 function detailed(): Record<string, OpenApiShape | undefined> {
   return (
     JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
@@ -140,9 +136,10 @@ function detailed(): Record<string, OpenApiShape | undefined> {
   ).components.schemas
 }
 
-/** 键集的类型层枚举。少写一个键、或写了接口上没有的键，vue-tsc 直接红。 */
+/** 类型键集完整性校验辅助类型。 */
 type Keys<T> = Record<keyof T, true>
 
+// 契约名与前端类型键集映射表
 const SHAPES: Record<string, Record<string, true>> = {
   WorkshopRef: {
     id: true,
@@ -650,7 +647,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   } satisfies Keys<ModelPublishItem>,
 }
 
+/** 验证空调领域前端类型与平台 OpenAPI 契约字段一致。 */
 describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
+  /** 验证单个契约模型的字段键集完全匹配。 */
   it.each(Object.keys(SHAPES))('%s', (schemaName) => {
     const schema = schemas[schemaName]
     expect(schema, `openapi.json 里没有 ${schemaName}`).toBeDefined()
@@ -659,24 +658,28 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     expect(actual).toEqual(declared)
   })
 
+  /** 验证空调输出结构包含所属房间与车间信息。 */
   it('空调的所属位置逐级展开，列表页不必再为每台空调回查一次', () => {
     const keys = Object.keys(schemas.AcUnitOut?.properties ?? {})
     expect(keys).toContain('room')
     expect(keys).toContain('workshop')
   })
 
+  /** 验证空调时间字段均声明为日期时间格式。 */
   it('时刻字段声明成 date-time，前端由此保住时间语义', () => {
     const properties = detailed().AcUnitOut?.properties ?? {}
     expect(properties.created_at?.format).toBe('date-time')
     expect(properties.updated_at?.format).toBe('date-time')
   })
 
+  /** 验证数据绑定时间字段均声明为日期时间格式。 */
   it('绑定的两个时刻同样是 date-time', () => {
     const properties = detailed().AcDataBindingOut?.properties ?? {}
     expect(properties.created_at?.format).toBe('date-time')
     expect(properties.updated_at?.format).toBe('date-time')
   })
 
+  /** 验证首次失标状态与发布点位用途枚举与契约一致。 */
   it('首次失标状态及发布点位用途与接口一致', () => {
     const states = {
       predicted: true,
@@ -699,6 +702,7 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     })
   })
 
+  /** 验证空调工作流用途枚举与契约一致。 */
   it('空调工作流用途与接口枚举逐项一致', () => {
     const kinds = {
       hvac_startup: true,
@@ -710,6 +714,7 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     )
   })
 
+  /** 验证模型创建预测用途枚举及默认值与契约一致。 */
   it('新建房间模型可选择的预测用途与创建契约一致', () => {
     expect([...(schemas['PredictionMode']?.enum ?? [])].sort()).toEqual(
       PREDICTION_MODES.map(({ value }) => value).sort(),
@@ -722,6 +727,7 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
     })
   })
 
+  /** 验证工作流运行组合字段为有界字符串数组。 */
   it('空调工作流的精确组合为有界数组', () => {
     expect(schemas['WorkflowRunningSet']).toMatchObject({
       type: 'array',
@@ -732,7 +738,9 @@ describe('@dt/contracts 与 platform openapi.json 的字段一致', () => {
   })
 })
 
+/** 验证可空数值与状态字段在契约中显式允许 null。 */
 describe('缺席不是零', () => {
+  /** 验证决定系数指标为必填且允许为 null。 */
   it('R² 可以是 null——老评估没算过，或热行没有离散度，都不是 0', () => {
     const property = detailed().ErrorStatsOut?.properties?.r2
     expect(property?.anyOf?.map((item) => item.type)).toEqual([
@@ -742,6 +750,7 @@ describe('缺席不是零', () => {
     expect(detailed().ErrorStatsOut?.required ?? []).toContain('r2')
   })
 
+  /** 验证实时原始读数各字段均允许为 null。 */
   it('实时原始读数全部可空，null = 窗内没读到', () => {
     const properties = detailed().LiveReadingValuesOut?.properties ?? {}
     const entries = Object.entries(properties)
@@ -754,6 +763,7 @@ describe('缺席不是零', () => {
     }
   })
 
+  /** 验证运行状态字段支持三态取值。 */
   it('is_running 是三态：null 不等于停机', () => {
     const property = detailed().LiveUnitReadingOut?.properties?.is_running
     expect(property?.anyOf?.map((item) => item.type)).toEqual([
@@ -763,7 +773,9 @@ describe('缺席不是零', () => {
   })
 })
 
+/** 验证达标范围上下限采用精确字符串表示。 */
 describe('达标范围的上下限是精确小数', () => {
+  /** 验证上下限字段在契约中声明为可空字符串。 */
   it.each(['lower_limit', 'upper_limit'])(
     '%s 后端按 string 传，不是 JSON number',
     (field) => {
@@ -775,6 +787,7 @@ describe('达标范围的上下限是精确小数', () => {
     },
   )
 
+  /** 验证前端达标范围上下限类型为可空字符串。 */
   it('前端类型也是 string | null——写成 number 会把 20.15 读成 20.149999999999999', () => {
     const limit: AcMetricLimit = {
       metric: 'workshop_temp_avg',
@@ -786,27 +799,31 @@ describe('达标范围的上下限是精确小数', () => {
   })
 })
 
+/** 验证空调相关写接口入参结构与约束。 */
 describe('入参形状', () => {
+  /** 验证数据绑定请求体仅包含源对象字段。 */
   it('设绑定只送对象名，数据集在路径上', () => {
     const keys = Object.keys(schemas.AcDataBindingPutIn?.properties ?? {})
     expect(keys).toEqual(['source_object'])
   })
 
+  /** 验证达标范围写入请求体仅包含条目列表字段。 */
   it('写达标范围是覆盖式的整包，只有 items 一个键', () => {
     const keys = Object.keys(schemas.MetricLimitsPutIn?.properties ?? {})
     expect(keys).toEqual(['items'])
   })
 
+  /** 验证达标范围条数上限与前端常量一致。 */
   it('条数上限与后端同值', () => {
     const items = detailed().MetricLimitsPutIn?.properties?.items
     expect(items?.maxItems).toBe(AC_METRIC_LIMITS_MAX)
   })
 })
 
+/** 验证采样行字段与指标目录保持一一对应。 */
 describe('表格一行与指标目录逐一对应', () => {
+  /** 验证采样行字段集合等于时刻字段加全部指标键。 */
   it('RawSampleOut 的字段就是「时刻 + 目录里的每一个指标」，不多不少', () => {
-    // ⚠ 表格的列由目录生成：后端某个指标改了 key 而这里没跟上，那一列会静静
-    // 渲染成占位符，页面看着完全正常
     const source = readFileSync(CATALOG_PATH, 'utf8')
     const catalogKeys = [...source.matchAll(/^\s+key="([a-z0-9_]+)",$/gm)].map(
       (match) => match[1],
@@ -816,6 +833,7 @@ describe('表格一行与指标目录逐一对应', () => {
     expect([...shape].sort()).toEqual([...catalogKeys, 'ts'].sort())
   })
 
+  /** 验证采样行中全部测点字段均声明为可空数值。 */
   it('每个测点都是 number | null——null 是断档，不许折成 0', () => {
     const properties = detailed().RawSampleOut?.properties ?? {}
     const readings = Object.entries(properties).filter(([key]) => key !== 'ts')
@@ -829,10 +847,10 @@ describe('表格一行与指标目录逐一对应', () => {
   })
 })
 
+/** 验证指标分组集合与后端目录常量一致。 */
 describe('指标分组的闭集与后端目录一致', () => {
+  /** 验证前端指标分组常量与后端分组声明完全一致。 */
   it('AC_METRIC_GROUPS 与 datasets.py 的 GROUP_* 常量逐项对上', () => {
-    // ⚠ openapi 把 group 声明成自由 string，闭集在后端的常量表里，
-    // 只能从那份源码取——后端加一个分组而前端没跟上，穷尽分支会静默漏掉它
     const source = readFileSync(CATALOG_PATH, 'utf8')
     const declared = [
       ...source.matchAll(/^GROUP_[A-Z_]+ = "([a-z_]+)"$/gm),
@@ -842,8 +860,8 @@ describe('指标分组的闭集与后端目录一致', () => {
   })
 })
 
+/** 验证开机事件结局与批次状态集合及接口约束。 */
 describe('开机事件的可读闭集与后端常量一致', () => {
-  // ⚠ openapi 把 outcome 与 status 都声明成自由 string，闭集只在后端的常量表里
   const STARTUP_SOURCE = join(
     process.cwd(),
     '..',
@@ -857,12 +875,12 @@ describe('开机事件的可读闭集与后端常量一致', () => {
     'startups.py',
   )
 
+  /** 验证结局与批次状态常量集合与前端联合类型一致。 */
   it.each([
     ['OUTCOME', STARTUP_OUTCOMES],
     ['BATCH_STATUS', STARTUP_BATCH_STATUSES],
   ])('%s_* 与前端的联合类型逐项对上', (prefix, declared) => {
     const source = readFileSync(STARTUP_SOURCE, 'utf8')
-    // 读端先接受新结局，抽取稍后写入；两阶段都严格对照可读全集。
     const acceptedPrefix =
       prefix === 'OUTCOME' ? '(?:OUTCOME|READ_ONLY_OUTCOME)' : prefix
     const found = [
@@ -874,11 +892,13 @@ describe('开机事件的可读闭集与后端常量一致', () => {
     expect([...found].sort()).toEqual([...declared].sort())
   })
 
+  /** 验证排除原因最大长度与前端常量一致。 */
   it('排除原因的长度上限与后端同值', () => {
     const property = detailed().StartupExclusionIn?.properties?.reason
     expect(property?.maxLength).toBe(STARTUP_EXCLUSION_REASON_MAX)
   })
 
+  /** 验证达标时长字段声明为可空整数。 */
   it('达标时长可以为 null，也可以是 0——0 是「一起来就达标」，不是没有值', () => {
     const property = detailed().StartupEpisodeOut?.properties?.duration_minutes
     expect(property?.anyOf?.map((item) => item.type)).toEqual([
@@ -887,6 +907,7 @@ describe('开机事件的可读闭集与后端常量一致', () => {
     ])
   })
 
+  /** 验证重算区间起止字段均可省略或传入 null。 */
   it('抽取区间两端都可省——空请求体就是全部可用历史', () => {
     const shape = detailed().StartupRebuildIn
     expect(shape?.required ?? []).toEqual([])
@@ -898,6 +919,7 @@ describe('开机事件的可读闭集与后端常量一致', () => {
     }
   })
 
+  /** 验证触发重算接口返回异步入队状态码。 */
   it('触发重算只入队：202 而不是 200', () => {
     const responses = Object.keys(rebuildResponses() ?? {})
     expect(responses).toContain('202')

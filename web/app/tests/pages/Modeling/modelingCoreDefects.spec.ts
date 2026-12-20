@@ -1,4 +1,4 @@
-/** @fileoverview 建模配置表单、列候选、结果视图与图卡展示的缺陷守卫用例。 */
+/** @fileoverview 建模配置表单、列候选补充、结果视图状态隔离与图卡细节渲染验证。 */
 import '@/testing/katexDom'
 import type {
   ModelingGraph,
@@ -33,6 +33,7 @@ import {
 import { useConfigPanel } from '@/pages/Modeling/Canvas/scripts/useConfigPanel'
 import RunResultsDialog from '@/pages/Modeling/Runs/components/RunResultsDialog.vue'
 
+// 配置表单基础选项夹具
 const BASE_OPTIONS: FormOptions = {
   tables: [],
   tablesState: 'ready',
@@ -41,7 +42,9 @@ const BASE_OPTIONS: FormOptions = {
   columnsNote: '暂无列候选',
 }
 
+/** 验证可空数值参数清空行为与列候选补充逻辑。 */
 describe('可空数值参数清空与列候选兜底', () => {
+  /** 验证可空数值字段清空时发出空值而不回退至默认值。 */
   it('可空数值字段清空时发出 null 而不弹回非空默认值', async () => {
     const schema = {
       properties: {
@@ -74,6 +77,7 @@ describe('可空数值参数清空与列候选兜底', () => {
     ])
   })
 
+  /** 验证列选择器支持手动添加动态派生列名称。 */
   it('列选择器支持手动补充上游动态派生列', async () => {
     const wrapper = mount(ColumnPicker, {
       props: {
@@ -94,6 +98,7 @@ describe('可空数值参数清空与列候选兜底', () => {
     ])
   })
 
+  /** 验证缺乏推导列时从上游最近运行摘要提取观测列候选。 */
   it('后端未推导出列时从上游最近运行摘要补充真实观测列', () => {
     const graph = ref<ModelingGraph>({
       format_version: '1.0',
@@ -200,7 +205,9 @@ describe('可空数值参数清空与列候选兜底', () => {
   })
 })
 
+/** 验证拟合参数表、双柱对比图与异常检测指标中文标签。 */
 describe('拟合表、双柱对比与异常检测指标标签', () => {
+  /** 验证扁平结构的拟合参数项正确渲染均值与标准差列。 */
   it('历史扁平结构的拟合参数项也能渲染出标准差与均值列', () => {
     const block: ReportBlock = {
       kind: 'fits',
@@ -224,6 +231,7 @@ describe('拟合表、双柱对比与异常检测指标标签', () => {
     expect(cells).toEqual(['功率', '50', '4.5'])
   })
 
+  /** 验证含前后对比值的分项统计按双柱对比模式渲染。 */
   it('带 before/after 的分项统计按双柱对比模式渲染', () => {
     const block: ReportBlock = {
       kind: 'breakdown',
@@ -263,6 +271,7 @@ describe('拟合表、双柱对比与异常检测指标标签', () => {
     expect(wrapper.text()).toContain('0.7 → 0.65')
   })
 
+  /** 验证异常检测专属指标键映射至对应中文显示名。 */
   it('异常检测专属指标均具备中文名', () => {
     expect(labelOf('fit_rows')).toBe('拟合样本数')
     expect(labelOf('calibration_rows')).toBe('校准样本数')
@@ -272,6 +281,7 @@ describe('拟合表、双柱对比与异常检测指标标签', () => {
   })
 })
 
+/** 验证结果视图状态隔离、端口锚点作用域、帧视图与载荷图细节。 */
 describe('结果面状态隔离、锚点作用域与可视化细节', () => {
   const FRAME_A = {
     kind: 'frame',
@@ -299,7 +309,12 @@ describe('结果面状态隔离、锚点作用域与可视化细节', () => {
     cols_truncated: false,
   }
 
+  /** 验证切换节点与公式规格时重置结果弹窗锚点与公式展开状态。 */
   it('切换节点时 ResultDialog 重建 ResultView，ResultView 与 FormulaBlock 重置交互状态', async () => {
+    /**
+     * 按节点标识构造带双端口报告块的节点运行详情。
+     * @param nodeId 节点唯一标识
+     */
     const detail = (nodeId: string): ModelingNodeRun => ({
       node_id: nodeId,
       operator: 'split_dataset',
@@ -351,7 +366,6 @@ describe('结果面状态隔离、锚点作用域与可视化细节', () => {
     const initialAnchors = dialog
       .findAll('.dt-ml-result__anchor')
       .map((el) => el.text())
-    // train 端口没有 charts 块，锚点不应包含「对比图」
     expect(initialAnchors).not.toContain('对比图')
     expect(initialAnchors).toEqual(['步骤概览', '计算公式', '完整数据'])
 
@@ -399,6 +413,7 @@ describe('结果面状态隔离、锚点作用域与可视化细节', () => {
     expect(formula.text()).not.toContain('2')
   })
 
+  /** 验证无端口专属报告块时指标页签默认展开展示内容。 */
   it('无端口专属块的 metrics 页签默认展开，不再呈现空白折起态', async () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -433,6 +448,7 @@ describe('结果面状态隔离、锚点作用域与可视化细节', () => {
     expect(wrapper.text()).toContain('0.62')
   })
 
+  /** 验证帧视图显示转型失败计数、截断超长单元格并提供悬停完整值。 */
   it('帧视图展示转型失败数、截断超长单元格并提供悬停完整值，且不写死 52rem', () => {
     const parsed = previewOf(FRAME_A)
     if (parsed.kind !== 'frame') throw new Error('预期帧摘要')
@@ -446,6 +462,7 @@ describe('结果面状态隔离、锚点作用域与可视化细节', () => {
     expect(wrapper.html()).not.toContain('min-width: 52rem')
   })
 
+  /** 验证模型空值超参显示破折号且载荷图视图框保留足够右侧余量。 */
   it('模型超参 null 渲染为破折号，载荷图 viewBox 为右上旋转列名留足右侧余量', () => {
     const parsed = previewOf({
       kind: 'model',
@@ -467,7 +484,6 @@ describe('结果面状态隔离、锚点作用域与可视化细节', () => {
       loading_columns: ['特征甲', '超长特征列名称'],
     })
     const width = Number(grid.viewBox.split(' ')[2])
-    // 68 (LABEL_WIDTH) + 2 * 16 (cells) = 100; 旋转 -45° 列名需至少 36+ 右边距
     expect(width).toBeGreaterThanOrEqual(136)
 
     expect(
@@ -475,6 +491,7 @@ describe('结果面状态隔离、锚点作用域与可视化细节', () => {
     ).toEqual([{ name: '备用名', value: 0.4, tone: 'primary' }])
   })
 
+  /** 验证运行结果弹窗宽度按视口宽度自适应限制。 */
   it('历史运行结果弹窗宽度按视口自适应收窄', () => {
     const wrapper = mount(RunResultsDialog, {
       props: { run: null, pipelineName: '测试' },

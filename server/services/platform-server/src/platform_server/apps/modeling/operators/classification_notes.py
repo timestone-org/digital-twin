@@ -1,4 +1,4 @@
-"""指定类与分类汇总的结果说明，不把平均名称当作类别。"""
+"""提供分类评估指标口径与曲线缺失原因的说明文本。"""
 
 from collections.abc import Sequence
 
@@ -10,7 +10,7 @@ from platform_server.apps.modeling.operators.evalcurves import (
 
 
 def positive_note(labels: Sequence[str], positive: str, average: str) -> str:
-    """说明P/R/F1的计算对象；Args: labels, positive, average。"""
+    """生成分类指标计算对象的说明文本。Args: labels, positive, average。"""
     if average != "binary":
         return f"{positive}；未定义项不参与均值，F1按各类计数直接计算"
     if positive in labels:
@@ -24,7 +24,10 @@ def positive_note(labels: Sequence[str], positive: str, average: str) -> str:
 def missing_curves_note(
     class_count: int, has_probabilities: bool, average: str
 ) -> str:
-    """说明曲线缺席原因；Args: class_count, has_probabilities, average。"""
+    """生成概率曲线缺失原因的说明文本。
+
+    Args: class_count, has_probabilities, average。
+    """
     if average != "binary":
         return "当前使用多类汇总，不对应单一正类，因此不展示单类概率曲线。"
     if class_count > BINARY_CLASSES:

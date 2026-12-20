@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** @fileoverview 节点的配置和运行读数；日期起止分行，长字段在本行可用宽度内换行。 */
+/** @fileoverview 节点卡片的配置项与运行指标读数展示。 */
 import type { CardFact } from '../scripts/nodeCardConfig'
 defineProps<{ facts: readonly CardFact[]; mode: 'settings' | 'facts' }>()
 </script>

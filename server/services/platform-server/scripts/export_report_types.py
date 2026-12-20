@@ -8,10 +8,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-ROOT = Path(__file__).resolve().parents[4]
-SPEC = ROOT / "server/services/platform-server/openapi.json"
-OUTPUT = ROOT / "web/packages/contracts/src/report.ts"
-ROOTS = (
+ROOT = Path(__file__).resolve().parents[4]  # 仓库根目录
+SPEC = ROOT / "server/services/platform-server/openapi.json"  # 源契约文件
+OUTPUT = ROOT / "web/packages/contracts/src/report.ts"  # 输出契约文件
+ROOTS = (  # 报告契约根 schema 名称
     "ReportTemplateCreateIn",
     "TemplateUpdateIn",
     "ReportTemplateOut",
@@ -44,7 +44,7 @@ ROOTS = (
     "LatestRenderOut",
     "ReportAssetUploadOut",
 )
-ALIASES = (
+ALIASES = (  # 导出的类型别名映射
     ("ReportTemplate", "ReportTemplateOut"),
     ("ReportTemplateSummary", "ReportTemplateSummaryOut"),
     ("ReportTemplateCreate", "ReportTemplateCreateIn"),
@@ -91,14 +91,22 @@ class Schema(BaseModel):
 
 
 class Components(BaseModel):
+    """OpenAPI 文档中的组件定义集合。"""
+
     schemas: dict[str, Schema]
 
 
 class OpenApi(BaseModel):
+    """用于契约导出的 OpenAPI 文档模型。"""
+
     components: Components
 
 
 def dependencies(schema: Schema) -> list[Schema]:
+    """提取给定 schema 节点下的直接子 schema。
+
+    Args: schema。
+    """
     children = [*schema.properties.values(), *schema.any_of, *schema.all_of]
     if schema.items:
         children.append(schema.items)
@@ -108,6 +116,10 @@ def dependencies(schema: Schema) -> list[Schema]:
 
 
 def referenced(schemas: dict[str, Schema]) -> set[str]:
+    """收集从根 schema 出发可达的全部 schema 名称。
+
+    Args: schemas。
+    """
     found: set[str] = set(ROOTS)
     pending = [schemas[name] for name in ROOTS]
     while pending:
@@ -122,6 +134,10 @@ def referenced(schemas: dict[str, Schema]) -> set[str]:
 
 
 def type_of(schema: Schema) -> str:
+    """将 JSON Schema 节点转换为 TypeScript 类型表达式。
+
+    Args: schema。
+    """
     if schema.ref:
         return f"ReportSchemas[{json.dumps(schema.ref.rsplit('/', 1)[-1])}]"
     if "const" in schema.model_fields_set:
@@ -136,6 +152,10 @@ def type_of(schema: Schema) -> str:
 
 
 def structural_type(schema: Schema) -> str:
+    """将基础或复合结构 schema 转换为 TypeScript 类型。
+
+    Args: schema。
+    """
     if schema.type == "array":
         return f"({type_of(schema.items or Schema())})[]"
     if schema.type == "object":
@@ -151,6 +171,10 @@ def structural_type(schema: Schema) -> str:
 
 
 def object_type(schema: Schema) -> str:
+    """将对象 schema 转换为 TypeScript 对象或字典类型。
+
+    Args: schema。
+    """
     if schema.properties:
         fields = [
             f"{json.dumps(name)}{'' if name in schema.required else '?'}: "
@@ -167,6 +191,10 @@ def object_type(schema: Schema) -> str:
 
 
 def render(schemas: dict[str, Schema]) -> str:
+    """根据 schema 字典生成格式化后的报告契约文本。
+
+    Args: schemas。
+    """
     fields = [
         f"{json.dumps(name)}: {type_of(schemas[name])};"
         for name in sorted(referenced(schemas))
@@ -186,7 +214,6 @@ def render(schemas: dict[str, Schema]) -> str:
     pnpm = shutil.which("pnpm")
     if pnpm is None:
         raise RuntimeError("请先将 pnpm 加入 PATH")
-    # 固定本地 pnpm 与 formatter 参数，无外部命令输入。
     result = subprocess.run(  # noqa: S603
         [pnpm, "--silent", "exec", "prettier", "--parser", "typescript"],
         input=source,
@@ -200,6 +227,7 @@ def render(schemas: dict[str, Schema]) -> str:
 
 
 def main() -> None:
+    """校验或写出报告 TypeScript 契约文件。"""
     content = render(
         OpenApi.model_validate_json(SPEC.read_text()).components.schemas
     )

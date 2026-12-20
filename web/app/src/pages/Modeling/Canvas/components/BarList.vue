@@ -1,12 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 横条：一个件服务规格 §5 里 18 处横条用法——排行(single)、
- * 前后对比(pairs)、三分占比(stacked)、区间(range)。
- *
- * ⚠ 用 HTML 不用 SVG：名称要跟条子对齐、要能 `text-overflow` 省略、右侧要挂
- * 读数，这三样 SVG 都做不好（设计规格 §7）。取数在 `scripts/barList.ts`。
- * ⚠ 参考几何一律走文字色不走 `--border-strong`：后者压在浅色面板底上只有
- * 1.38:1，远不到 WCAG 1.4.11 对非文本图形的 3:1（口径与实测见 §7 的配色表）。
+ * @fileoverview 通用横条列表组件，支持单值排行、前后对比、分段堆叠与区间展示，
+ * 并附带参考线、阈值线、图例与截断提示。
  */
 import { DtEmpty, DtTooltip } from '@dt/ui'
 import { computed } from 'vue'
@@ -55,7 +50,6 @@ const view = computed(() =>
   }),
 )
 
-/** 截断必须标注，且要说清截了多少（规格 §2-P5）。 */
 const moreText = computed(
   () =>
     `项数超过上限：只画了前 ${view.value.shown} 项，另有 ${view.value.hidden} 项没画（共 ${props.items.length} 项）`,
@@ -154,10 +148,6 @@ const moreText = computed(
     font-size: var(--ctl-hint-fs-sm);
   }
 
-  // ⚠ 三列必须由整张表定宽，不是每行各自收缩：名字与读数逐行长短不一时，
-  // 每行的轨道起点与终点会各差几十像素，条长就没法横着比了
-  // ⚠ 每格还要各自写死列号：标签那一栏只占中间一列，光靠自动落位会把它后面
-  // 所有格子挨个推后一格，整张表错位
   &__rows {
     display: grid;
     grid-template-columns: fit-content(12rem) minmax(0, 1fr) max-content;
@@ -179,15 +169,12 @@ const moreText = computed(
     display: contents;
   }
 
-  // 竖线的名字站在自己那条线的正上方：搁在左上角图例里的话，读者得横跨大半张
-  // 图才能把字与线对上，而参考线与阈值线两个色块本来就长得差不多（规格 §7）
   &__ruler {
     position: relative;
     height: 1.05rem;
     grid-column: 2;
   }
 
-  // 两条标签挨得太近时错开一行摆，这一栏跟着长高
   &__ruler--tall {
     height: 2.1rem;
   }
@@ -199,7 +186,6 @@ const moreText = computed(
     width: 0;
     color: var(--text-secondary);
 
-    // 引线：从这块字的底下接到轨道上，跨过网格那道缝
     &::after {
       position: absolute;
       top: 100%;
@@ -215,9 +201,6 @@ const moreText = computed(
     height: 1.3rem;
   }
 
-  // 阈值线的引线跟着阈值线走：更粗一档的文字色。
-  // ⚠ 不许回到 --state-warning——它压在浅色面板底上最低只有 2.08:1，远不到 WCAG
-  // 1.4.11 对非文本图形的 3:1。哪条线是阈值靠线宽与这块字自己的名字认
   &__mark--threshold::after {
     border-left-width: 2px;
     border-left-color: var(--text-secondary);
@@ -235,7 +218,6 @@ const moreText = computed(
     bottom: 1.05rem;
   }
 
-  // 落在轨道正中的居中摆，贴着两端的改成单边对齐，免得写到轨道外面去
   &__mark--mid &__mark-text {
     transform: translateX(-50%);
   }
@@ -249,9 +231,6 @@ const moreText = computed(
     transform: translateX(-100%);
   }
 
-  // 长中文列名统一口径：12rem 省略号，全名走 DtTooltip（规格 §7 末）
-  // ⚠ 省略号必须落在里面这层：DtTooltip 的根是 inline-flex，文字在它上面是匿名
-  // 弹性项，`text-overflow` 管不着，名字会顶开整行而不是收成省略号
   &__name {
     min-width: 0;
     grid-column: 1;
@@ -299,13 +278,11 @@ const moreText = computed(
     background-color: rgba(var(--accent-primary-rgb), 0.75);
   }
 
-  // 空心描边无填充时，两个色相在全部内置预设下的对比关系不稳定
   &__swatch--before,
   &__piece--before {
     border: 1px dashed var(--text-disabled);
   }
 
-  // 丢弃/被改写：警示色**并且**斜纹，颜色不作唯一编码
   &__swatch--dropped,
   &__piece--dropped {
     background-color: rgba(var(--state-warning-rgb), 0.5);
@@ -316,7 +293,6 @@ const moreText = computed(
     );
   }
 
-  // 越界：危险色**并且**一圈边框
   &__swatch--danger,
   &__piece--danger {
     border: 1px solid var(--state-danger);
@@ -328,8 +304,6 @@ const moreText = computed(
     background-color: rgba(var(--neutral-fg-rgb), 0.25);
   }
 
-  // ⚠ 竖线往左挪半像素：落在 0% 或 100% 上时，描边整条落在轨道外被裁掉，
-  // 而「阈值恰好是最大值」「全是负数」这两种情形一点都不罕见
   &__rule,
   &__tick {
     position: absolute;
@@ -345,8 +319,6 @@ const moreText = computed(
     width: 0;
   }
 
-  // ⚠ 参考几何一律走文字色不走 --border-strong：后者压在浅色面板底上只有
-  // 1.38:1，零线与参考线在浅色预设里根本找不到（六套实测见 §7 的配色表）
   &__swatch--zero,
   &__swatch--reference,
   &__swatch--threshold,
@@ -354,14 +326,12 @@ const moreText = computed(
     border-left: 1px dashed var(--text-disabled);
   }
 
-  // 零线是这张图的基准：实线，走高对比度文字色
   &__swatch--zero,
   &__rule--zero {
     border-left-style: solid;
     border-left-color: var(--text-secondary);
   }
 
-  // 阈值线：更粗一档，配它自己那块字
   &__swatch--threshold,
   &__rule--threshold {
     border-left-width: 2px;

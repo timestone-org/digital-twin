@@ -1,10 +1,4 @@
-"""订阅账号登录态打真库：登录、看状态、退出，以及内部面下发短时令牌。
-
-守的是这一族最要紧的四件事：令牌**只以密文落库**且对外一个字都不回；登录态
-只挂得上要登录的那一形态（挂在填端点的那一路上就永远没有人读）；内部面只认
-服务级密钥；还有**续期只在这一侧做**——快过期时那一跳由平台自己发出去，
-下发的是换好的那一份。
-"""
+"""验证订阅账号登录态管理、加密存储、退出及内部令牌下发契约。"""
 
 import datetime as dt
 from dataclasses import replace
@@ -31,33 +25,33 @@ from lib.testing import InMemoryCache
 
 pytestmark = pytest.mark.requires_postgres
 
-PROVIDERS = "/api/v1/platform/llm-providers"
-LEASE = "/internal/v1/platform/llm-credentials/{id}:token"
-SECRET = "llm-provider-secret-0123456789abcdef"
-HTTP_CREATED = 201
-HTTP_NO_CONTENT = 204
-HTTP_BAD_REQUEST = 400
-HTTP_UNAUTHORIZED = 401
-HTTP_FORBIDDEN = 403
-HTTP_NOT_FOUND = 404
-HTTP_CONFLICT = 409
+PROVIDERS = "/api/v1/platform/llm-providers"  # 供应商管理接口前缀
+LEASE = "/internal/v1/platform/llm-credentials/{id}:token"  # 内部令牌下发路径
+SECRET = "llm-provider-secret-0123456789abcdef"  # 测试用加密主密钥
+HTTP_CREATED = 201  # 创建成功状态码
+HTTP_NO_CONTENT = 204  # 无内容状态码
+HTTP_BAD_REQUEST = 400  # 错误请求状态码
+HTTP_UNAUTHORIZED = 401  # 未认证状态码
+HTTP_FORBIDDEN = 403  # 无权限状态码
+HTTP_NOT_FOUND = 404  # 未找到状态码
+HTTP_CONFLICT = 409  # 资源冲突状态码
 
-START_BODY = {
+START_BODY = {  # 设备码登录启动响应样本
     "device_auth_id": "deviceauth_secret",
     "user_code": "ABCD-1234",
     "interval": "5",
     "expires_at": "2099-01-01T00:00:00+00:00",
 }
-GRANT_BODY = {
+GRANT_BODY = {  # 设备码授权响应样本
     "authorization_code": "code-1",
     "code_verifier": "ver-from-server",
 }
-TOKEN_BODY = {
+TOKEN_BODY = {  # 初始令牌响应样本
     "access_token": "at-first",
     "refresh_token": "rt-first",
     "expires_in": 3600,
 }
-REFRESHED_BODY = {
+REFRESHED_BODY = {  # 刷新后令牌响应样本
     "access_token": "at-second",
     "refresh_token": "rt-second",
     "expires_in": 3600,
@@ -65,41 +59,42 @@ REFRESHED_BODY = {
 
 
 def data_of(response: httpx.Response) -> Any:
-    """取信封里的 data。"""
+    """提取响应信封中的 data 字段。Args: response。"""
     return response.json()["data"]
 
 
 class _Upstream:
-    """假上游：按预置的应答序列回，并记下发过几跳。"""
+    """按预设序列返回应答并计数的模拟上游服务。"""
 
     def __init__(self) -> None:
+        """初始化应答队列与请求计数器。"""
         self.answers: list[tuple[int, dict[str, Any]]] = []
         self.sent = 0
 
     def queue(self, *answers: tuple[int, dict[str, Any]]) -> None:
+        """追加待返回的模拟上游应答。Args: answers。"""
         self.answers.extend(answers)
 
     def handle(self, _request: httpx.Request) -> httpx.Response:
+        """返回队首预设应答并累计请求次数。Args: _request。"""
         self.sent += 1
         status, body = self.answers.pop(0)
         return httpx.Response(status, json=body)
 
     def client(self) -> httpx.AsyncClient:
+        """构造绑定当前模拟处理器的异步 HTTP 客户端。"""
         return httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
 
 
 @pytest.fixture
 def upstream() -> _Upstream:
-    """这条用例里上游会怎么答。"""
+    """提供用例级模拟上游客户端夹具。"""
     return _Upstream()
 
 
 @pytest.fixture
 def login_context(app_context: AppContext, upstream: _Upstream) -> AppContext:
-    """把加解密器、登录态读写与设备码登录一起装进容器。
-
-    ⚠ 会话工厂用的是用例那条回滚事务的：另开一条连接的话，登录写进去的那一行
-    在 HTTP 那侧根本看不见，而现象是「登录成功了、状态却说没登录」。
+    """装配包含加密器、凭据存储与设备码登录的测试容器。
 
     Args: app_context, upstream。
     """
@@ -130,7 +125,7 @@ def login_context(app_context: AppContext, upstream: _Upstream) -> AppContext:
 
 
 async def _codex_provider(client: httpx.AsyncClient) -> str:
-    """建一路订阅账号形态的供应商，回它的 id。"""
+    """创建订阅账号形态的测试供应商并返回其 ID。Args: client。"""
     response = await client.post(
         PROVIDERS,
         json={
@@ -144,7 +139,7 @@ async def _codex_provider(client: httpx.AsyncClient) -> str:
 
 
 async def _endpoint_provider(client: httpx.AsyncClient) -> str:
-    """建一路填端点的供应商，回它的 id。"""
+    """创建端点形态的测试供应商并返回其 ID。Args: client。"""
     response = await client.post(
         PROVIDERS,
         json={
@@ -161,7 +156,7 @@ async def _endpoint_provider(client: httpx.AsyncClient) -> str:
 async def _logged_in(
     context: AppContext, upstream: _Upstream, provider_id: str
 ) -> None:
-    """走完一次设备码登录。"""
+    """完成一次设备码登录流程。Args: context, upstream, provider_id。"""
     upstream.queue(
         (200, START_BODY), (200, GRANT_BODY), (200, dict(TOKEN_BODY))
     )
@@ -180,6 +175,7 @@ async def _logged_in(
 async def test_a_fresh_lane_reports_that_it_is_not_connected(
     login_context: AppContext,
 ) -> None:
+    """验证未登录供应商状态接口返回未连接。Args: login_context。"""
     provider_id = await _codex_provider(login_context.client)
     response = await login_context.client.get(
         f"{PROVIDERS}/{provider_id}/credential"
@@ -191,13 +187,13 @@ async def test_a_fresh_lane_reports_that_it_is_not_connected(
 async def test_a_finished_login_lands_encrypted_and_never_comes_back_out(
     login_context: AppContext, upstream: _Upstream
 ) -> None:
+    """验证登录后令牌密文落库且对外不泄露。Args: login_context, upstream。"""
     provider_id = await _codex_provider(login_context.client)
     await _logged_in(login_context, upstream, provider_id)
     read = await login_context.client.get(
         f"{PROVIDERS}/{provider_id}/credential"
     )
     body = read.text
-    # ⚠ 令牌一个字都不出对外这道门：出去过一次就永远躺在别人的 devtools 里
     assert "at-first" not in body
     assert "rt-first" not in body
     assert data_of(read)["is_connected"] is True
@@ -209,6 +205,10 @@ async def test_a_finished_login_lands_encrypted_and_never_comes_back_out(
 async def test_the_internal_face_leases_a_short_lived_token(
     login_context: AppContext, upstream: _Upstream, settings: Any
 ) -> None:
+    """验证内部接口可下发短期访问令牌。
+
+    Args: login_context, upstream, settings。
+    """
     provider_id = await _codex_provider(login_context.client)
     await _logged_in(login_context, upstream, provider_id)
     response = await login_context.client.post(
@@ -224,6 +224,7 @@ async def test_the_internal_face_leases_a_short_lived_token(
 async def test_the_internal_face_refuses_without_the_service_key(
     login_context: AppContext,
 ) -> None:
+    """验证缺少服务密钥时内部下发接口返回 401。Args: login_context。"""
     provider_id = await _codex_provider(login_context.client)
     response = await login_context.client.post(LEASE.format(id=provider_id))
     assert response.status_code == HTTP_UNAUTHORIZED
@@ -232,7 +233,7 @@ async def test_the_internal_face_refuses_without_the_service_key(
 async def test_leasing_a_lane_that_never_logged_in_is_a_404(
     login_context: AppContext, settings: Any
 ) -> None:
-    # ⚠ 与「暂时不可用」分开：消费方据它说「去登录一次」而不是「等一等」
+    """验证未登录供应商下发令牌返回 404。Args: login_context, settings。"""
     provider_id = await _codex_provider(login_context.client)
     response = await login_context.client.post(
         LEASE.format(id=provider_id),
@@ -244,8 +245,10 @@ async def test_leasing_a_lane_that_never_logged_in_is_a_404(
 async def test_a_stale_token_is_refreshed_on_this_side_before_it_goes_out(
     login_context: AppContext, upstream: _Upstream, settings: Any
 ) -> None:
-    """⚠ 续期只在平台这一侧做：两个消费方各自去刷同一个 refresh_token 会互相
-    把对方的令牌作废，而现象是「用着用着就掉登录」。"""
+    """验证即将过期令牌在下发前自动刷新。
+
+    Args: login_context, upstream, settings。
+    """
     provider_id = await _codex_provider(login_context.client)
     await _logged_in(login_context, upstream, provider_id)
     await _make_stale(login_context)
@@ -257,16 +260,16 @@ async def test_a_stale_token_is_refreshed_on_this_side_before_it_goes_out(
     )
     assert response.status_code == httpx.codes.OK, response.text
     assert data_of(response)["access_token"] == "at-second"
-    # 换那一跳是平台自己发的
     assert upstream.sent == before + 1
 
 
 async def test_a_refresh_that_upstream_rejects_reads_as_reconnect_needed(
     login_context: AppContext, upstream: _Upstream, settings: Any
 ) -> None:
-    """⚠ 与「还没登录过」（404）和「暂时不可用」（503）都分开：这一档的处置是
-    「重新登录一次」。混进 503 的话人会去查网络；而**不删行**是刻意的——删了
-    界面上就成了「从来没登录过」，那句话与真实情况对不上。"""
+    """验证上游拒绝刷新时返回 409 并保留错误状态。
+
+    Args: login_context, upstream, settings。
+    """
     provider_id = await _codex_provider(login_context.client)
     await _logged_in(login_context, upstream, provider_id)
     await _make_stale(login_context)
@@ -286,8 +289,10 @@ async def test_a_refresh_that_upstream_rejects_reads_as_reconnect_needed(
 async def test_a_lane_that_someone_else_is_refreshing_does_not_queue_up(
     login_context: AppContext, upstream: _Upstream, settings: Any
 ) -> None:
-    """⚠ 等锁的人不排队：拿不到锁就去读库，读不到新的就拿手上这份去试。
-    最坏情况是一次多余的 401，而不是一串挂住的请求。"""
+    """验证刷新锁被占用时不排队等待并直接返回现存令牌。
+
+    Args: login_context, upstream, settings。
+    """
     provider_id = await _codex_provider(login_context.client)
     await _logged_in(login_context, upstream, provider_id)
     await _make_stale(login_context)
@@ -298,16 +303,12 @@ async def test_a_lane_that_someone_else_is_refreshing_does_not_queue_up(
         headers={"X-Service-Key": settings.edge_service_key.get_secret_value()},
     )
     assert response.status_code == httpx.codes.OK, response.text
-    # 手上那份陈旧的照样下发；换那一跳一次都没发
     assert data_of(response)["access_token"] == "at-first"
     assert upstream.sent == before
 
 
 async def _hold_the_refresh_lock(context: AppContext, provider_id: str) -> None:
-    """假装另一个副本正拿着那把续期锁。
-
-    Args: context, provider_id。
-    """
+    """预占指定供应商的令牌刷新锁。Args: context, provider_id。"""
     application = context.app
     store = application.state.catalog_container.llm.credentials
     cache = (
@@ -321,7 +322,7 @@ async def _hold_the_refresh_lock(context: AppContext, provider_id: str) -> None:
 async def test_a_login_only_hangs_on_a_lane_that_actually_logs_in(
     login_context: AppContext,
 ) -> None:
-    # 挂在填端点的那一路上，那一行永远没有人读，而界面上显示「登录成功」
+    """验证端点形态供应商拒绝发起设备码登录。Args: login_context。"""
     provider_id = await _endpoint_provider(login_context.client)
     response = await login_context.client.post(
         f"{PROVIDERS}/{provider_id}/credential:start-login"
@@ -332,6 +333,7 @@ async def test_a_login_only_hangs_on_a_lane_that_actually_logs_in(
 async def test_an_unknown_provider_is_a_404(
     login_context: AppContext,
 ) -> None:
+    """验证查询不存在的供应商登录态返回 404。Args: login_context。"""
     response = await login_context.client.get(
         f"{PROVIDERS}/00000000-0000-0000-0000-000000000001/credential"
     )
@@ -341,6 +343,10 @@ async def test_an_unknown_provider_is_a_404(
 async def test_signing_out_removes_the_row_and_says_so_only_once(
     login_context: AppContext, upstream: _Upstream
 ) -> None:
+    """验证退出登录删除凭据且重复退出返回 404。
+
+    Args: login_context, upstream。
+    """
     provider_id = await _codex_provider(login_context.client)
     await _logged_in(login_context, upstream, provider_id)
     gone = await login_context.client.delete(
@@ -356,7 +362,7 @@ async def test_signing_out_removes_the_row_and_says_so_only_once(
 async def test_deleting_the_provider_takes_its_login_with_it(
     login_context: AppContext, upstream: _Upstream
 ) -> None:
-    """⚠ 留着的话，下一个建出来的供应商可能撞上一行没人认领的登录态。"""
+    """验证删除供应商会级联清理登录态。Args: login_context, upstream。"""
     provider_id = await _codex_provider(login_context.client)
     await _logged_in(login_context, upstream, provider_id)
     gone = await login_context.client.delete(f"{PROVIDERS}/{provider_id}")
@@ -368,9 +374,7 @@ async def test_deleting_the_provider_takes_its_login_with_it(
 async def test_a_viewer_can_see_the_login_but_cannot_change_it(
     login_context: AppContext, sign: SignHeaders
 ) -> None:
-    """⚠ 读要 view、写要 manage，与边缘那两条规则逐字一致：把读也收成 manage
-    的话，只读用户在边缘处放行、在端点上 403，而两边代码单看都对。
-    这一份凭据是整套部署共用的，换掉它等于替所有消费方换了说话的账号。"""
+    """验证只读权限可查看登录态但不能变更。Args: login_context, sign。"""
     provider_id = await _codex_provider(login_context.client)
     viewer = sign((LLM_VIEW,))
     read = await login_context.client.get(
@@ -384,13 +388,7 @@ async def test_a_viewer_can_see_the_login_but_cannot_change_it(
 
 
 async def _make_stale(context: AppContext) -> None:
-    """把库里那一行改成「快过期了」，逼下一次下发先去换一份。
-
-    ⚠ 改的是密文里那一格而不是行上的 `expires_at`：判「该不该换」读的是解开
-    之后的那一份，只改行上那一格的话这条用例会绿在一个不存在的判据上。
-
-    Args: context。
-    """
+    """将已存凭据密文内的过期时间改为临期。Args: context。"""
     rows = await context.session.execute(select(LlmProviderCredential))
     row = rows.scalars().one()
     cipher = SecretCipher(SECRET, label="test")

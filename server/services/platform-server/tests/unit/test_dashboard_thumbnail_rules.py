@@ -1,8 +1,4 @@
-"""缩略图的体积闸与形态闸。
-
-⚠ 体积超限必须是 413 而不是 422：客户端要据此**改小截图重发**，而 422 的语义
-是「字段写错了」，客户端只会把同一张图再发一遍。
-"""
+"""校验大屏缩略图的体积限制与 data URL 格式校验契约。"""
 
 import pytest
 from pydantic import ValidationError
@@ -19,12 +15,12 @@ from platform_server.apps.dashboard.services.thumbnail_service import (
     require_within_limit,
 )
 
-SAMPLE = f"{DATA_URL_PREFIX}png;base64,AAAA"
-_PNG_PREFIX = f"{DATA_URL_PREFIX}png;base64,"
+SAMPLE = f"{DATA_URL_PREFIX}png;base64,AAAA"  # 示例缩略图 data URL
+_PNG_PREFIX = f"{DATA_URL_PREFIX}png;base64,"  # PNG data URL 前缀
 
 
 def data_url_of(total_chars: int) -> str:
-    """造一个总长恰为 `total_chars` 的 data URL。
+    """构造指定总长度的 PNG data URL。
 
     Args: total_chars。
     """
@@ -32,41 +28,48 @@ def data_url_of(total_chars: int) -> str:
 
 
 def test_a_thumbnail_at_the_limit_is_accepted() -> None:
+    """验证恰好达到长度上限的缩略图可通过校验。"""
     exact = data_url_of(MAX_THUMBNAIL_CHARS)
     require_within_limit(exact)
     assert ThumbnailPutIn(data=exact).data == exact
 
 
 def test_a_thumbnail_one_character_over_the_limit_is_refused() -> None:
+    """验证超出长度上限的缩略图会被拒绝。"""
     with pytest.raises(ThumbnailTooLarge):
         require_within_limit(data_url_of(MAX_THUMBNAIL_CHARS + 1))
 
 
 def test_the_refusal_maps_to_payload_too_large() -> None:
+    """验证缩略图超限异常映射为 HTTP 413 状态码。"""
     assert ThumbnailTooLarge.http_status == 413
 
 
 def test_a_data_url_is_accepted() -> None:
+    """验证合法图片 data URL 可通过输入模型校验。"""
     assert ThumbnailPutIn(data=SAMPLE).data == SAMPLE
 
 
 def test_a_remote_address_is_refused() -> None:
-    # ⚠ 放行 http(s) 等于让一张屏的封面去打第三方地址，而页面上看不出来
+    """验证远程 HTTP URL 缩略图会被拒绝。"""
     with pytest.raises(ValidationError):
         ThumbnailPutIn(data="https://example.invalid/shot.png")
 
 
 def test_a_non_image_data_url_is_refused() -> None:
+    """验证非图片类型的 data URL 会被拒绝。"""
     with pytest.raises(ValidationError):
         ThumbnailPutIn(data="data:text/html;base64,AAAA")
 
 
 def test_an_empty_payload_is_refused() -> None:
+    """验证空字符串缩略图会被拒绝。"""
     with pytest.raises(ValidationError):
         ThumbnailPutIn(data="")
 
 
 def test_an_unknown_field_is_refused() -> None:
+    """验证包含未知字段的缩略图输入会被拒绝。"""
     with pytest.raises(ValidationError):
         ThumbnailPutIn.model_validate({"data": SAMPLE, "width": 320})
 
@@ -81,7 +84,10 @@ def test_an_unknown_field_is_refused() -> None:
     ],
 )
 def test_svg_and_malformed_image_data_urls_are_refused(bad_data: str) -> None:
-    """缩略图只接受 PNG/JPEG/WEBP 的 base64 位图，拒绝 SVG 与畸形串。"""
+    """验证拒绝 SVG 与畸形图片 data URL。
+
+    Args: bad_data。
+    """
     with pytest.raises(ValidationError):
         ThumbnailPutIn(data=bad_data)
 
@@ -95,5 +101,8 @@ def test_svg_and_malformed_image_data_urls_are_refused(bad_data: str) -> None:
     ],
 )
 def test_raster_base64_thumbnails_are_accepted(good_data: str) -> None:
-    """既有 PNG/JPEG/WEBP 位图缩略图保持兼容。"""
+    """验证支持 PNG、JPEG、WEBP 位图 base64 缩略图。
+
+    Args: good_data。
+    """
     assert ThumbnailPutIn(data=good_data).data == good_data

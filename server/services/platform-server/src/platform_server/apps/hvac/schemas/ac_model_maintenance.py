@@ -57,9 +57,8 @@ class AcTrainingScheduleOut(OutputModel):
     candidate_mae: float | None = None
 
 
-# 给 SQL Server datetime 的下界及 RFC3339 上界留出回看、时区和预测跨度。
-_MIN_TRIAL_YEAR = 1754
-_MAX_TRIAL_YEAR = 9998
+_MIN_TRIAL_YEAR = 1754  # 试算关机时刻允许的最小年份
+_MAX_TRIAL_YEAR = 9998  # 试算关机时刻允许的最大年份
 
 
 class ShutdownLossPredictIn(InputModel):

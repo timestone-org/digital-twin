@@ -1,12 +1,4 @@
-"""把几道收窄按序跑一遍。
-
-⚠ 每一道**只许收窄**。放宽的那一道会把前面几道的判断一笔勾销，而顺序一换
-结果就变——那时「为什么这个工具有时在有时不在」没人答得上来。这条由各家自己的
-契约测试对每一道逐个验。
-
-⚠ `gates` **必给**，这里不设缺省：给了缺省就等于在 domain 层写死「这套部署有
-哪几道」，而那正是各家不同的部分。
-"""
+"""提供按顺序执行多条可见性收窄规则的入口函数。"""
 
 from llmcore.intent.ports import Allowed, Gate, TurnContext
 
@@ -14,9 +6,9 @@ from llmcore.intent.ports import Allowed, Gate, TurnContext
 def narrow_all(
     context: TurnContext, allowed: Allowed, gates: tuple[Gate, ...]
 ) -> Allowed:
-    """按注册序依次收窄。
+    """按注册顺序依次执行可见性收窄规则。
 
-    Args: context, allowed（起手的全集）, gates（这套部署接了哪几道）。
+    Args: context, allowed, gates。
     """
     for gate in gates:
         allowed = gate.narrow(context, allowed)

@@ -52,21 +52,26 @@ from platform_server.apps.assets.services.plugin_security import (
     validate_plugin_archive,
 )
 
-VALID_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+VALID_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16  # 最小合法 PNG 字节
 
 
 class _DummySessions:
+    """异步会话工厂替身。"""
+
     def __init__(self, session: AsyncSession | None = None) -> None:
+        """初始化会话工厂替身。Args: session。"""
         self._session = session or AsyncMock(spec=AsyncSession)
 
     @asynccontextmanager
     async def session(self) -> AsyncGenerator[AsyncSession, None]:
+        """产出预置异步会话。"""
         yield self._session
 
 
 def _make_zip(
     manifest: dict[str, Any], extra_files: dict[str, str | bytes]
 ) -> bytes:
+    """打包插件归档字节。Args: manifest, extra_files。"""
     buf = io.BytesIO()
     with ZipFile(buf, "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr("plugin.json", json.dumps(manifest))
@@ -85,6 +90,10 @@ def _make_plugin(
     latest_version: str = "1.0.0",
     thumbnail_path: str = "thumb_v1.png",
 ) -> EffectPlugin:
+    """构造测试用插件主记录。
+
+    Args: plugin_id, runtime, status, latest_version, thumbnail_path。
+    """
     now = datetime(2026, 12, 18, 0, 0, tzinfo=UTC)
     return EffectPlugin(
         id=plugin_id,
@@ -114,6 +123,10 @@ def _make_version(
     category: str = "fluid",
     thumbnail: str = "",
 ) -> EffectPluginVersion:
+    """构造测试用插件版本记录。
+
+    Args: plugin_id, version, runtime, status, name, category, thumbnail。
+    """
     now = datetime(2026, 12, 18, 0, 0, tzinfo=UTC)
     return EffectPluginVersion(
         id=uuid.uuid4(),
@@ -146,7 +159,7 @@ def _make_version(
 async def test_bug088_draft_import_does_not_clobber_published_summary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-088 Path 1: 已发布插件导入草稿 v2 不覆写主表 runtime/封面/名称。"""
+    """已发布插件导入草稿新版时不覆写主表摘要。Args: monkeypatch。"""
     pid = uuid.uuid4()
     plugin = _make_plugin(pid)
     ver1 = _make_version(
@@ -219,7 +232,10 @@ async def test_bug088_draft_import_does_not_clobber_published_summary(
 async def test_bug088_autopublish_without_thumb_clears_stale_and_keeps_cover(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-088 Path 2: 自动发布无封面新版时清旧相对封面并保留捕获封面。"""
+    """自动发布无封面新版时清除旧相对封面并保留自定义封面。
+
+    Args: monkeypatch。
+    """
     pid = uuid.uuid4()
     plugin = _make_plugin(pid, thumbnail_path="thumb_v1.png")
     ver1 = _make_version(
@@ -275,7 +291,6 @@ async def test_bug088_autopublish_without_thumb_clears_stale_and_keeps_cover(
     assert plugin_out.latest_version == "2.0.0"
     assert plugin_out.thumbnail_url == ""
 
-    # 自定义上传封面必须跨版本保留
     custom_key = keys.effect_plugin_thumbnail_key(pid, "webp")
     plugin.thumbnail_path = custom_key
     sync_plugin_summary(plugin, [ver2, ver1])
@@ -285,7 +300,7 @@ async def test_bug088_autopublish_without_thumb_clears_stale_and_keeps_cover(
 async def test_bug088_publish_and_delete_version_recompute_full_summary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-088 Path 3: 发布草稿与删除唯一发布版均重算 status/runtime/封面。"""
+    """删除唯一发布版后重算插件主表摘要。Args: monkeypatch。"""
     pid = uuid.uuid4()
     plugin = _make_plugin(
         pid,
@@ -341,7 +356,7 @@ async def test_bug088_publish_and_delete_version_recompute_full_summary(
 async def test_bug088_publish_version_refreshes_summary_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-088: 推广草稿版本为发布版时刷新主表 runtime、名称与封面。"""
+    """发布草稿版本时刷新主表摘要字段。Args: monkeypatch。"""
     pid = uuid.uuid4()
     plugin = _make_plugin(
         pid,
@@ -397,6 +412,7 @@ async def test_bug088_publish_version_refreshes_summary_fields(
 def _sample_effect_row(
     asset_id: uuid.UUID, effect_id: uuid.UUID, *, checksum: str = "old_sha"
 ) -> AssetModelEffect:
+    """构造测试用模型特效记录。Args: asset_id, effect_id, checksum。"""
     now = datetime(2026, 12, 18, 0, 0, tzinfo=UTC)
     return AssetModelEffect(
         id=effect_id,
@@ -417,7 +433,7 @@ def _sample_effect_row(
 async def test_bug089_update_model_effect_keeps_live_s3_on_tx2_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-089: Tx 2 失败、并发删行或外键冲突时线上 S3 不变并清暂存。"""
+    """更新事务失败或并发冲突时保留线上对象并清理暂存。Args: monkeypatch。"""
     aid, eid = uuid.uuid4(), uuid.uuid4()
     obj_key = keys.model_effect_key(aid, eid)
     old_payload = b'{"schemaVersion":1,"name":"OLD_V1"}'
@@ -452,7 +468,6 @@ async def test_bug089_update_model_effect_keeps_live_s3_on_tx2_errors(
     assert await store.get_bytes(obj_key) == old_payload
     assert await store.list_prefix("staging/model-effects/") == []
 
-    # 并发删除：Tx 2 找不到行时返回 404 且不复活公开对象
     await store.delete(obj_key)
     monkeypatch.setattr(
         crud.asset_effect,
@@ -466,7 +481,6 @@ async def test_bug089_update_model_effect_keeps_live_s3_on_tx2_errors(
     assert await store.stat(obj_key) is None
     assert await store.list_prefix("staging/model-effects/") == []
 
-    # 并发删插件导致外键冲突：转为 400 ModelEffectInvalid 且线上对象不动
     await store.put_bytes(obj_key, old_payload, content_type="application/json")
     monkeypatch.setattr(
         crud.asset_effect, "get_for_asset", AsyncMock(return_value=existing)
@@ -490,7 +504,7 @@ async def test_bug089_update_model_effect_keeps_live_s3_on_tx2_errors(
 async def test_bug089_update_model_effect_compensates_db_when_publish_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """BUG-089: 暂存复制到公开键失败时补偿回滚数据库与插件引用并清暂存。"""
+    """公开对象发布失败时回滚特效与插件引用并清理暂存。Args: monkeypatch。"""
     aid, eid = uuid.uuid4(), uuid.uuid4()
     obj_key = keys.model_effect_key(aid, eid)
     old_payload = b'{"schemaVersion":1,"name":"OLD_V1"}'
@@ -510,6 +524,7 @@ async def test_bug089_update_model_effect_compensates_db_when_publish_fails(
         row: AssetModelEffect,
         patch: crud.asset_effect.ModelEffectPatch,
     ) -> AssetModelEffect:
+        """按补丁更新特效行字段。Args: _session, row, patch。"""
         if patch.name is not None:
             row.name = patch.name
         if patch.schema_version is not None:
@@ -560,12 +575,13 @@ async def test_bug089_update_model_effect_compensates_db_when_publish_fails(
 def test_bug090_model_effect_rejects_non_finite_floats_with_400(
     raw_json: bytes,
 ) -> None:
-    """BUG-090: 模型特效中的裸/字符串 NaN/Infinity 一律返回 400 而非 500。"""
+    """模型特效请求包含非有限浮点时返回 400。Args: raw_json。"""
     app = FastAPI()
     register_exception_handlers(app)
 
     @app.post("/test")
     async def endpoint(body: ModelEffectCreateIn) -> object:
+        """校验并序列化特效定义请求。Args: body。"""
         model_effect._serialize_definition(
             body.definition
         )  # pyright: ignore[reportPrivateUsage]
@@ -590,7 +606,7 @@ def test_bug090_model_effect_rejects_non_finite_floats_with_400(
 def test_bug090_plugin_archive_rejects_non_finite_floats(
     manifest_json: str,
 ) -> None:
-    """BUG-090: 插件清单中的裸/字符串 NaN/Infinity 在归档校验阶段即被拒绝。"""
+    """插件清单包含非有限浮点时拒绝归档。Args: manifest_json。"""
     buf = io.BytesIO()
     with ZipFile(buf, "w", compression=ZIP_DEFLATED) as archive:
         archive.writestr("plugin.json", manifest_json)

@@ -1,8 +1,4 @@
-/**
- * @fileoverview 孪生编辑器里「现在选中的是什么」，以及六类实体集合的名字。
- * 大纲树、视口拾取、检查器分派三处共用同一套，各写各的会在「树里选中了 A、
- * 检查器画的是 B」这种地方对不上。
- */
+/** @fileoverview 孪生编辑器共享的选中目标与实体集合类型定义。 */
 import type {
   TwinAnchor,
   TwinArrow,
@@ -12,11 +8,7 @@ import type {
   TwinPart,
 } from '@dt/twin-config'
 
-/**
- * 六类可增删的实体集合。键就是 `TwinConfig` 上的数组字段名。
- * ⚠ 这里的键名与 `TwinConfig` 的字段名必须逐字相同：实体操作按它索引数组，
- * 对不上是编译期错误（`TwinEntityLists` 的约束），不会拖到运行期。
- */
+/** 六类可编辑实体集合的键与元素类型映射。 */
 export interface TwinEntityLists {
   parts: TwinPart
   anchors: TwinAnchor
@@ -26,13 +18,13 @@ export interface TwinEntityLists {
   flows: TwinFlowLink
 }
 
-/** 实体集合名。 */
+/** 实体集合类型名。 */
 export type TwinEntityKind = keyof TwinEntityLists
 
-/** 新建时先由视口拾取位置的实体。 */
+/** 新建时需先拾取位置的实体类型。 */
 export type TwinPlaceableKind = 'anchors' | 'panels'
 
-/** 六类实体的显示名，用于按钮文案与删除确认。 */
+// 实体集合显示名称映射
 export const TWIN_ENTITY_LABELS: Readonly<Record<TwinEntityKind, string>> = {
   parts: '部件',
   anchors: '锚点',
@@ -42,23 +34,22 @@ export const TWIN_ENTITY_LABELS: Readonly<Record<TwinEntityKind, string>> = {
   flows: '能量流',
 }
 
-/**
- * 当前选中。
- * `model` / `viewpoints` / `roam` 是单例段（模型摆放、视点切换控件、自动漫游），
- * 没有 id。
- */
+/** 当前选中的单例段或具体实体目标。 */
 export type TwinSelection =
   | { kind: 'model' }
   | { kind: 'viewpoints' }
   | { kind: 'roam' }
   | { kind: TwinEntityKind; id: string }
 
-/** 单例段的选中值，供大纲树与检查器共用。 */
-export const TWIN_SELECT_MODEL: TwinSelection = { kind: 'model' }
-export const TWIN_SELECT_VIEWPOINTS: TwinSelection = { kind: 'viewpoints' }
-export const TWIN_SELECT_ROAM: TwinSelection = { kind: 'roam' }
+export const TWIN_SELECT_MODEL: TwinSelection = { kind: 'model' } // 模型单例段选中值
+export const TWIN_SELECT_VIEWPOINTS: TwinSelection = { kind: 'viewpoints' } // 视点控件单例段选中值
+export const TWIN_SELECT_ROAM: TwinSelection = { kind: 'roam' } // 自动漫游单例段选中值
 
-/** 两个选中是不是同一个。⚠ 选中态是对象，`===` 比不出来。 */
+/**
+ * 判断两个选中目标是否指向同一项。
+ * @param left 左侧选中目标
+ * @param right 右侧选中目标
+ */
 export function isSameSelection(
   left: TwinSelection | null,
   right: TwinSelection | null,

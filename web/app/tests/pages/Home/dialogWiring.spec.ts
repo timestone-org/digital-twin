@@ -1,7 +1,5 @@
 /**
- * @fileoverview 八个入口分别开哪一个弹窗。
- * ⚠ 弹窗名是普通字符串，接错一个不会报错、只会点开另一个弹窗，
- * 所以每个入口都要有一条「点它、开的是哪个」的断言。
+ * @fileoverview 工作台首页各操作入口与对应弹窗打开指令的映射契约测试。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
@@ -36,6 +34,7 @@ vi.mock(import('@/api/dashboardThumbnail'), async (importOriginal) => ({
   getDashboardThumbnail: vi.fn().mockResolvedValue(null),
 }))
 
+// 测试用项目摘要数据
 const PROJECT: ProjectSummary = {
   id: 'p-1',
   name: '一号厂区',
@@ -47,6 +46,7 @@ const PROJECT: ProjectSummary = {
   updatedAt: '2026-08-01T00:00:00Z',
 }
 
+// 测试用大屏摘要数据
 const DASHBOARD: DashboardSummary = {
   id: 'd-1',
   projectId: 'p-1',
@@ -62,6 +62,7 @@ const DASHBOARD: DashboardSummary = {
   updatedAt: '2026-08-01T00:00:00Z',
 }
 
+/** 注入测试用户的登录状态与管理权限。 */
 function signIn(): void {
   const auth = useAuthStore()
   const permissions = [
@@ -79,6 +80,10 @@ function signIn(): void {
   auth.accessToken = 'token'
 }
 
+/**
+ * 挂载工作台首页并等待初始数据加载完成。
+ * @param projects 模拟返回的项目列表
+ */
 async function render(projects: ProjectSummary[] = [PROJECT]) {
   vi.spyOn(dashboardApi, 'listProjects').mockResolvedValue({
     items: projects,
@@ -97,6 +102,11 @@ async function render(projects: ProjectSummary[] = [PROJECT]) {
   return wrapper
 }
 
+/**
+ * 打开大屏卡片菜单并点击指定菜单项。
+ * @param wrapper 页面挂载包装器
+ * @param label 目标菜单项文本
+ */
 async function pickCardMenu(wrapper: VueWrapper, label: string): Promise<void> {
   const trigger = wrapper
     .get('[data-test="dashboard-card"]')
@@ -122,6 +132,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证顶栏与工具条入口对应的目标弹窗。 */
 describe('顶栏与工具条入口', () => {
   const CASES = [
     ['open-template-library', 'template-library'],
@@ -131,6 +142,7 @@ describe('顶栏与工具条入口', () => {
   ] as const
 
   for (const [hook, dialog] of CASES) {
+    /** 验证入口触发对应的目标弹窗。 */
     it(`${hook} 开的是 ${dialog}`, async () => {
       const wrapper = await render()
       await wrapper.get(`[data-test="${hook}"]`).trigger('click')
@@ -140,7 +152,9 @@ describe('顶栏与工具条入口', () => {
   }
 })
 
+/** 验证项目侧栏与空态中的新建项目入口。 */
 describe('项目栏与空态入口', () => {
+  /** 验证有项目时头部新建入口打开新建项目弹窗。 */
   it('有项目时项目栏头部新建入口开 new-project', async () => {
     const wrapper = await render()
     await wrapper.get('[data-test="sidebar-create-project"]').trigger('click')
@@ -151,6 +165,7 @@ describe('项目栏与空态入口', () => {
     wrapper.unmount()
   })
 
+  /** 验证无项目时侧栏引导与空态按钮均打开新建项目弹窗。 */
   it('没有项目时侧栏引导与空态里的按钮同样开 new-project', async () => {
     const wrapper = await render([])
     await wrapper
@@ -163,6 +178,7 @@ describe('项目栏与空态入口', () => {
   })
 })
 
+/** 验证大屏卡片菜单动作对应的目标弹窗与目标数据。 */
 describe('卡片上要弹窗的三个动作', () => {
   const CASES = [
     ['发布与分享', 'share'],
@@ -171,6 +187,7 @@ describe('卡片上要弹窗的三个动作', () => {
   ] as const
 
   for (const [label, dialog] of CASES) {
+    /** 验证卡片菜单动作携带当前大屏并打开目标弹窗。 */
     it(`「${label}」开 ${dialog}，并带上这张屏`, async () => {
       const wrapper = await render()
       await pickCardMenu(wrapper, label)

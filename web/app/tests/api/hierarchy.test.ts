@@ -1,6 +1,4 @@
-/**
- * @fileoverview 契约：层级图 API 封装使用独立前缀、幂等键、编码路径与取消信号。
- */
+/** @fileoverview 层级图服务接口的契约测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HierarchyDocument } from '@dt/contracts'
 
@@ -8,6 +6,7 @@ import * as client from '@/api/client'
 import * as hierarchy from '@/api/hierarchy'
 import { HIERARCHY_BASE_URL } from '@/config/app'
 
+// 示例层级图文档数据
 const DOC: HierarchyDocument = {
   schemaVersion: 1,
   templateId: 'case-v1',
@@ -32,7 +31,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 层级图服务接口契约测试。 */
 describe('层级图服务 API 契约', () => {
+  /** 验证能力探测与项目查询的前缀、参数及取消信号。 */
   it('能力探测和项目查询携带层级图前缀与中止信号', async () => {
     const controller = new AbortController()
     await hierarchy.capabilities(controller.signal)
@@ -68,6 +69,7 @@ describe('层级图服务 API 契约', () => {
     )
   })
 
+  /** 验证项目创建、保存、删除与恢复的请求契约。 */
   it('创建、保存、删除与恢复按契约提交方法、幂等键与版本字段', async () => {
     await hierarchy.createProject(DOC, 'idem-1')
     expect(requestDataMock).toHaveBeenLastCalledWith('/projects', {

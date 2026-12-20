@@ -1,4 +1,4 @@
-"""旧 owner 释放回填锁后，接任任务的取消标志仍然生效。"""
+"""验证旧持有者释放回填锁后接任任务的取消标志仍有效。"""
 
 import asyncio
 import uuid
@@ -8,7 +8,10 @@ from platform_server.apps.dataset.services.backfill_jobs import BackfillJobs
 
 
 class _InterleavedCache(InMemoryCache):
+    """在旧持有者释放锁时暂停清理的测试缓存。"""
+
     def __init__(self) -> None:
+        """初始化并发交错控制事件。"""
         super().__init__()
         self.released = asyncio.Event()
         self.resume_cleanup = asyncio.Event()
@@ -16,6 +19,10 @@ class _InterleavedCache(InMemoryCache):
     async def delete_if_owner(
         self, key: str, value: str, *, related_key: str | None = None
     ) -> bool:
+        """按持有者删除键，并在指定持有者删除后等待恢复信号。
+
+        Args: key, value, related_key。
+        """
         if related_key is None:
             deleted = await super().delete_if_owner(key, value)
         else:
@@ -29,6 +36,7 @@ class _InterleavedCache(InMemoryCache):
 
 
 async def test_old_release_preserves_the_next_owners_cancel_request() -> None:
+    """验证旧持有者延迟收尾不会清除新持有者的取消请求。"""
     cache = _InterleavedCache()
     jobs = BackfillJobs(store=cache)
     table_id = uuid.UUID("00000000-0000-7000-8000-000000000001")

@@ -1,4 +1,4 @@
-"""公式库面的入参与出参。ORM 模型绝不直接返给 HTTP 层。"""
+"""定义台账公式库的请求与响应数据模型。"""
 
 import uuid
 from typing import Any, Literal
@@ -21,33 +21,26 @@ from platform_server.apps.dataset.schemas.common import (
     Utc,
 )
 
-# 形参种类。⚠ 两档差在**实参能是什么**：`column` 只收裸列引用，因为
-# `PREV` / `*_OVER` / `*_ALL` 要知道是哪一列；`value` 收任意表达式
+# 公式形参种类
 FormulaParamKind = Literal["column", "value"]
-# 形参的显示名与提示语长度
-MAX_PARAM_LABEL = 64
-MAX_PARAM_HINT = 128
+MAX_PARAM_LABEL = 64  # 形参显示名最大长度
+MAX_PARAM_HINT = 128  # 形参提示语最大长度
 
 
 class FormulaParamIn(InputModel):
-    """一个形参（入参）。多带一个字段就拒绝：拼错的 `knd` 被忽略的话，
-    存下去的是另一条公式。"""
+    """公式形参请求模型。"""
 
     name: ColumnKey
     kind: FormulaParamKind = "column"
-    # 报错与模板里显示的名字，空则退回 `name`
+    # 形参显示名称
     label: str = Field(default="", max_length=MAX_PARAM_LABEL)
     hint: str = Field(default="", max_length=MAX_PARAM_HINT)
-    # ⚠ `value` 形参的默认值不是界面预填：它是「这个位置该放什么」的唯一声明。
-    # 落在只收字面量的位置（时间窗、PREV 的期数）而没有默认值，校验必然失败
+    # 形参默认值
     default: Any = None
 
 
 class FormulaParamSpec(FormulaParamIn):
-    """一个形参（出参），字段与入参完全相同。
-
-    ⚠ 继承入参是为了服务内部能拿出参实例直接构造入参；出参口径不拒多余字段。
-    """
+    """公式形参响应模型。"""
 
     model_config = ConfigDict(
         extra="ignore", from_attributes=True, populate_by_name=True
@@ -55,7 +48,7 @@ class FormulaParamSpec(FormulaParamIn):
 
 
 class FormulaDefOut(OutputModel):
-    """一条库公式。"""
+    """库公式详情响应模型。"""
 
     id: uuid.UUID
     code: str
@@ -64,19 +57,18 @@ class FormulaDefOut(OutputModel):
     expression: str
     params: list[FormulaParamSpec]
     description: str | None
-    # 出厂预设：删不得（只能停用），改坏了能恢复出厂口径
+    # 是否为内置预设公式
     is_builtin: bool
-    # ⚠ 停用不是「藏起来」：引用它的台账列会在解析期报错，那张表的录入、导入、
-    # 修正与重算一起失败（docs/DATASET_DESIGN.md §5.11）
+    # 是否处于启用状态
     is_enabled: bool
-    # `@标识(形参1, 形参2)`，界面直接展示
+    # 对外展示的公式签名文本
     signature: str
     created_at: Utc
     updated_at: Utc
 
 
 class FormulaUsageOut(OutputModel):
-    """一处引用：哪张台账的哪一列在用这条公式。"""
+    """库公式被台账列引用的明细模型。"""
 
     table_id: uuid.UUID
     table_code: str
@@ -85,25 +77,19 @@ class FormulaUsageOut(OutputModel):
     column_key: str
     column_name: str
     formula: str
-    # 直接写了 `@标识(`；假表示是被别的库公式间接带进来的
+    # 是否为直接引用
     is_direct: bool
 
 
 class FormulaDefWithUsagesOut(FormulaDefOut):
-    """改完一条公式的回执：连引用面一起给。
-
-    ⚠ 改动**即刻**对全部引用方生效，但历史行要等重算才跟上——界面据此提示去
-    重算，不提示的话用户会以为改完就完了。
-    """
+    """库公式更新响应模型，附带受影响的引用列表。"""
 
     usages: list[FormulaUsageOut]
 
 
 class FormulaCreateIn(InputModel):
-    """新建一条库公式。"""
+    """新建库公式请求模型。"""
 
-    # ⚠ `code` 建后不可改：它就是调用点上的那个字面量，改一次等于让每一处
-    # `@旧标识(…)` 当场解析失败
     code: ColumnKey
     name: Label
     category: str = Field(
@@ -118,9 +104,9 @@ class FormulaCreateIn(InputModel):
 
 
 class FormulaUpdateIn(UpdateModel):
-    """改一条库公式。缺省的字段不动。`code` 不在这里。"""
+    """更新库公式请求模型，未提供的字段保持不变。"""
 
-    NON_NULLABLE = frozenset(
+    NON_NULLABLE = frozenset(  # 不允许置空的字段名
         {"name", "category", "expression", "params", "is_enabled"}
     )
 

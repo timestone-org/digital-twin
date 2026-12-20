@@ -1,8 +1,4 @@
-/**
- * @fileoverview 编辑器草稿的五个变异动作：应用一次文档改动、三种改选中、换基线。
- * 拆在组合式外面，`useDashboardEditor` 只做装配；怎么改节点仍由 `editorDoc.ts`
- * 的纯函数决定，这里只管把改动记进历史并让选中集跟着收敛。
- */
+/** @fileoverview 编辑器草稿的文档变更、选中控制与基线重置动作工厂。 */
 import type { ShallowRef } from 'vue'
 import type { DashboardNodePayload } from '@dt/contracts'
 
@@ -28,23 +24,28 @@ export interface EditorDraftRefs {
   selection: ShallowRef<readonly string[]>
 }
 
+/** 编辑器草稿的五个状态变异动作契约。 */
 export interface EditorMutations {
   /**
-   * 应用一次改动。
-   * @param change 纯函数改动
-   * @param mergeKey 连续输入的合并键（`节点:字段`），结构性改动不传
+   * 应用一次文档改动并更新历史与选中集。
+   * @param change 节点表变更函数
+   * @param mergeKey 可选的连续输入合并键
    */
   apply: (change: NodeChange, mergeKey?: string | null) => void
-  /** 单选（清掉其余选中）；null 即清空。 */
+  /** 单选指定节点，传入 null 时清空选中集。 */
   select: (nodeId: string | null) => void
-  /** Shift 点击的累积多选：在集合里就移出，不在就追加为主选中。 */
+  /** 切换指定节点的选中状态。 */
   toggleSelect: (nodeId: string) => void
-  /** 整体换选中集（框选、全选用）；不存在的 id 被静默剔除。 */
+  /** 整体替换选中集并剔除无效节点标识。 */
   setSelection: (nodeIds: readonly string[]) => void
-  /** 换一份基线：加载完与保存完各一次，历史与脏标记一起归零。 */
+  /** 重置基线节点列表与编辑历史。 */
   reset: (nodes: readonly DashboardNodePayload[]) => void
 }
 
+/**
+ * 创建绑定到草稿状态引用的编辑器变异动作集合。
+ * @param refs 编辑器历史、基线与选中集引用
+ */
 export function editorMutations(refs: EditorDraftRefs): EditorMutations {
   const { history, baseline, selection } = refs
 
@@ -52,16 +53,11 @@ export function editorMutations(refs: EditorDraftRefs): EditorMutations {
     apply: (change, mergeKey = null) => {
       const current = history.present.value
       const next = sortNodes(change(current))
-      // ⚠ 逐项比引用而不是无脑记一笔：不比的话「点了但没改动」也会置脏，
-      // 于是离开时永远弹一次「有未保存的改动」，用户很快就学会无视它
       if (isSameNodeList(next, current)) return
       history.commit(next, mergeKey)
-      // 改动可能删掉了选中的节点，选中集跟着收敛
       selection.value = prunedSelection(selection.value, next)
     },
     select: (nodeId) => {
-      // ⚠ 换选中项要关合并窗口：否则在 A 上输入、切到 B 再输入会并成一笔，
-      // 一次撤销把两个节点的改动一起撤掉
       history.flush()
       selection.value = nodeId === null ? [] : [nodeId]
     },

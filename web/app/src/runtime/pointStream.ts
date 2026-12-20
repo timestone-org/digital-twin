@@ -8,25 +8,29 @@ import type {
 import { decodePointItems } from './pointFrames'
 import type { TopicHandler } from './topicRegistry'
 
-/** 应用壳的 WS 通道里本函数用得到的那一小块。 */
+/** 实时点位订阅所需的最小通道接口。 */
 export interface PointChannel {
   subscribe: (topic: string, handler: TopicHandler) => () => void
   requestSnapshot?: (topic: string) => void
 }
 
+/** 单个主题的订阅计数与点位快照状态。 */
 interface TopicSamples {
   users: number
   samples: Map<string, PointSample>
   isSnapshotRequested: boolean
 }
 
-// ⚠ 通道对象每次取用都会新建，底层 subscribe 函数才是共享连接的稳定身份。
+// 按订阅函数引用索引各主题的点位快照
 const channelSamples = new WeakMap<
   PointChannel['subscribe'],
   Map<string, TopicSamples>
 >()
 
-/** 清除连接失效前的快照，保留仍在等待重连的订阅。 */
+/**
+ * 清空指定通道已缓存的点位快照，保留现有订阅计数。
+ * @param subscribe 通道的订阅函数引用
+ */
 export function clearPointSnapshots(
   subscribe: PointChannel['subscribe'],
 ): void {
@@ -36,7 +40,10 @@ export function clearPointSnapshots(
   }
 }
 
-/** 会话关闭时连同订阅计数一起释放，下一条连接从空表开始。 */
+/**
+ * 释放指定通道的全部点位快照与订阅记录。
+ * @param subscribe 通道的订阅函数引用
+ */
 export function resetPointSnapshots(
   subscribe: PointChannel['subscribe'],
 ): void {
@@ -44,6 +51,11 @@ export function resetPointSnapshots(
   channelSamples.delete(subscribe)
 }
 
+/**
+ * 获取或创建指定主题的快照容器并递增订阅计数。
+ * @param channel 实时通道接口
+ * @param topic 订阅主题名
+ */
 function topicSamples(channel: PointChannel, topic: string): TopicSamples {
   let topics = channelSamples.get(channel.subscribe)
   if (topics === undefined) {
@@ -59,6 +71,12 @@ function topicSamples(channel: PointChannel, topic: string): TopicSamples {
   return current
 }
 
+/**
+ * 创建更新主题快照并向订阅者分发点位读数的处理器。
+ * @param current 主题快照容器
+ * @param wanted 当前订阅关心的点位集合
+ * @param onValue 点位读数回调
+ */
 function pointHandler(
   current: TopicSamples,
   wanted: ReadonlySet<string>,
@@ -73,6 +91,10 @@ function pointHandler(
       current.isSnapshotRequested = false
     },
     {
+      /**
+       * 在主题不可用时清空快照并向订阅点位广播错误状态。
+       * @param message 错误说明
+       */
       onUnavailable(message: string) {
         current.samples.clear()
         current.isSnapshotRequested = false
@@ -83,6 +105,14 @@ function pointHandler(
   )
 }
 
+/**
+ * 为新订阅推送已知初值，并在缺失时按需请求主题快照。
+ * @param channel 实时通道接口
+ * @param topic 订阅主题名
+ * @param current 主题快照容器
+ * @param wanted 当前订阅关心的点位集合
+ * @param onValue 点位读数回调
+ */
 function readInitialSamples(
   channel: PointChannel,
   topic: string,
@@ -101,16 +131,16 @@ function readInitialSamples(
   channel.requestSnapshot?.(topic)
 }
 
-/** 订阅一批点位，返回退订。 */
+/** 批量订阅点位读数并返回退订函数。 */
 export type SubscribePoints = (
   nodeKeys: readonly string[],
   onValue: PointValueListener,
 ) => Unsubscribe
 
 /**
- * 造订阅函数。
- * @param channel 应用壳的 WS 通道
- * @param topicOf 当前该订哪个主题；返回 null 表示还没打开任何大屏
+ * 创建绑定到指定实时通道与主题来源的点位订阅函数。
+ * @param channel 实时通道接口
+ * @param topicOf 返回当前订阅主题的函数，返回 null 表示暂无主题
  */
 export function createPointSubscribe(
   channel: PointChannel,

@@ -1,25 +1,22 @@
-"""开机事件的取值目录 —— 批次状态与事件结果的唯一真源。
+"""开机事件批次状态与结果取值目录。"""
 
-它是常量表不是数据库表：建表的 CHECK、抽取引擎的产出与对外契约都从这里取。
-口径见 docs/AC_STARTUP_DESIGN.md §4。
-"""
-
+# 抽取批次进行中状态
 BATCH_STATUS_RUNNING = "running"
+# 抽取批次已完成状态
 BATCH_STATUS_READY = "ready"
+# 抽取批次失败状态
 BATCH_STATUS_FAILED = "failed"
 
-BATCH_STATUSES: frozenset[str] = frozenset(
+BATCH_STATUSES: frozenset[str] = frozenset(  # 合法抽取批次状态集合
     {BATCH_STATUS_RUNNING, BATCH_STATUS_READY, BATCH_STATUS_FAILED}
 )
 
-SHARD_STATUS_PENDING = "pending"
-SHARD_STATUS_DONE = "done"
-SHARD_STATUS_FAILED = "failed"
-# 批次已经不在跑了，这一片不再抽取。⚠ 它是终态而不是「还没跑」：分片行停在
-# pending 时，看进度的人与 claim_stale 都会以为它还在路上
-SHARD_STATUS_SKIPPED = "skipped"
+SHARD_STATUS_PENDING = "pending"  # 分片待处理状态
+SHARD_STATUS_DONE = "done"  # 分片处理完成状态
+SHARD_STATUS_FAILED = "failed"  # 分片处理失败状态
+SHARD_STATUS_SKIPPED = "skipped"  # 分片已跳过终态
 
-SHARD_STATUSES: frozenset[str] = frozenset(
+SHARD_STATUSES: frozenset[str] = frozenset(  # 合法分片状态集合
     {
         SHARD_STATUS_PENDING,
         SHARD_STATUS_DONE,
@@ -28,18 +25,18 @@ SHARD_STATUSES: frozenset[str] = frozenset(
     }
 )
 
-# 房间达标了，这条可以进训练
+# 可用于训练的达标结果
 OUTCOME_USABLE = "usable"
-# 窗口关闭后运行组合变过，记录但不训练
+# 运行组合变更结果
 OUTCOME_SET_CHANGED = "set_changed"
-# 到上限仍未达标
+# 达到上限仍未达标结果
 OUTCOME_TIMEOUT = "timeout"
-# 窗口内出现了连续超限的缺失 / NULL / 清零
+# 存在数据缺失超限结果
 OUTCOME_DATA_GAP = "data_gap"
-# 冷启动时没有达标范围，保留事实但不进训练。
+# 无达标范围未评估结果
 OUTCOME_UNASSESSED = "unassessed"
 
-OUTCOMES: frozenset[str] = frozenset(
+OUTCOMES: frozenset[str] = frozenset(  # 合法开机事件结果集合
     {
         OUTCOME_USABLE,
         OUTCOME_SET_CHANGED,
@@ -49,13 +46,9 @@ OUTCOMES: frozenset[str] = frozenset(
     }
 )
 
-# 每个房间保留最近几个批次，更老的清理（§4.1）
-BATCH_RETENTION = 3
+BATCH_RETENTION = 3  # 每个房间保留的最近批次数
 
 
 def sql_values(names: frozenset[str]) -> str:
-    """把一组字面量摊成 CHECK 约束里的 `'a', 'b'`，顺序固定。
-
-    Args: names。
-    """
+    """将字面量集合格式化为固定顺序的 SQL 取值列表。Args: names。"""
     return ", ".join(f"'{name}'" for name in sorted(names))

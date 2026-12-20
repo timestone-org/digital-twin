@@ -1,8 +1,6 @@
 /**
- * @fileoverview 节点与连线样式工作台专属快捷键：视图缩放（+ / - / 0）、图层调序（[ / ]）、
- * 显隐切换（H）、网格/轮廓开关（G / O）、工具切换（V / P）、取点确认（Enter）与速查弹窗（?）。
- *
- * ⚠ 表单/弹窗获焦时自动让位（复用 `isTwin2dFormFocused`），卸载时通过 `AbortController` 摘除监听。
+ * @fileoverview 节点与连线样式工作台的专属快捷键判定与全局监听挂载，
+ * 支持缩放、图层调序、显隐切换、辅助视图开关、工具切换及速查弹窗。
  */
 import { onMounted, onUnmounted } from 'vue'
 
@@ -25,7 +23,7 @@ export type Twin2dStudioHotkey =
   | 'finishPick'
   | 'toggleHelp'
 
-/** 单键映射表（不含修饰键，大小写归一化后匹配）。 */
+// 单键快捷键映射表
 const PLAIN_HOTKEYS: Readonly<Record<string, Twin2dStudioHotkey>> =
   Object.freeze({
     '+': 'zoomIn',
@@ -43,9 +41,9 @@ const PLAIN_HOTKEYS: Readonly<Record<string, Twin2dStudioHotkey>> =
   })
 
 /**
- * 判定一次按键是否命中工作台专属快捷键；表单获焦或带 Ctrl/Meta/Alt 修饰时一律放行。
+ * 判定按键事件是否触发工作台专属快捷键。
  * @param event 键盘事件
- * @param formFocused 焦点是否落在表单/弹窗内
+ * @param formFocused 焦点是否位于表单或弹窗内
  */
 export function studioHotkeyOf(
   event: KeyboardEvent,
@@ -56,6 +54,7 @@ export function studioHotkeyOf(
   return PLAIN_HOTKEYS[event.key.toLowerCase()] ?? null
 }
 
+/** 样式工作台快捷键回调集合。 */
 export interface StyleStudioHotkeyHandlers {
   suspended?: () => boolean
   onZoomIn?: () => void
@@ -72,6 +71,11 @@ export interface StyleStudioHotkeyHandlers {
   onToggleHelp?: () => void
 }
 
+/**
+ * 分发并执行指定的工作台快捷键回调。
+ * @param action 快捷键动作
+ * @param handlers 快捷键回调集合
+ */
 function dispatchHotkey(
   action: Twin2dStudioHotkey,
   handlers: StyleStudioHotkeyHandlers,
@@ -107,6 +111,10 @@ export function useStyleStudioHotkeys(
   const page = useWorkspacePage()
   let controller: AbortController | null = null
 
+  /**
+   * 处理窗口按键事件并触发对应工作台快捷键。
+   * @param event 键盘事件
+   */
   function onKeyDown(event: KeyboardEvent): void {
     if (page?.active.value === false) return
     if (handlers.suspended?.() === true) {

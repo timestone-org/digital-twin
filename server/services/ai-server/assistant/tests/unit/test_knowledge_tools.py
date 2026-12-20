@@ -1,4 +1,4 @@
-"""知识库那一路工具：只读、转发身份头、note 原样带出来。"""
+"""验证知识库工具的只读契约、参数校验、身份头转发与响应摘要处理。"""
 
 from typing import Any
 
@@ -13,19 +13,24 @@ from llmcore.tools.ports import UnknownTool
 
 
 class _Client:
+    """记录调用参数并返回预设响应的模拟知识库客户端。"""
+
     def __init__(self, answer: object) -> None:
+        """初始化模拟客户端并保存预设响应。Args: answer。"""
         self._answer = answer
         self.seen: list[tuple[str, dict[str, str], object]] = []
 
     async def list_bases(
         self, headers: dict[str, str], *, page: int = 1, size: int = 20
     ) -> object:
+        """记录查询知识库列表请求并返回预设响应。Args: headers, page, size。"""
         self.seen.append(("list", headers, (page, size)))
         return self._answer
 
     async def search(
         self, headers: dict[str, str], base_id: str, body: dict[str, Any]
     ) -> object:
+        """记录检索请求并返回预设响应。Args: headers, base_id, body。"""
         self.seen.append(("search", headers, (base_id, body)))
         return self._answer
 
@@ -33,6 +38,7 @@ class _Client:
 def _tools(
     answer: object, headers: dict[str, str] | None = None
 ) -> KnowledgeTools:
+    """构造注入模拟客户端的知识库工具实例。Args: answer, headers。"""
     return KnowledgeTools(
         client=_Client(answer),  # pyright: ignore[reportArgumentType]
         headers=headers or {},
@@ -40,17 +46,19 @@ def _tools(
 
 
 async def test_no_knowledge_deployment_raises_by_name() -> None:
-    """⚠ 规格照样进表（不然两份清单会漂开），而调用时要报一句点得出名字的错。"""
+    """验证未接入知识库时调用工具会明确报错。"""
     with pytest.raises(UnknownTool, match="没有接知识库"):
         await KnowledgeTools().run("knowledge.list_bases", {})
 
 
 async def test_an_unknown_tool_name_raises() -> None:
+    """验证调用未知工具名时抛出未知工具异常。"""
     with pytest.raises(UnknownTool):
         await _tools({}).run("knowledge.delete_everything", {})
 
 
 async def test_listing_bases_keeps_only_what_the_model_needs() -> None:
+    """验证知识库列表返回结果仅保留模型所需字段。"""
     made = await _tools({"items": [{"id": "1", "name": "手册库"}]}).run(
         "knowledge.list_bases", {}
     )
@@ -65,7 +73,7 @@ async def test_listing_bases_keeps_only_what_the_model_needs() -> None:
 
 
 async def test_the_identity_headers_go_upstream() -> None:
-    """⚠ 不转发的话上游按匿名判权限，而助手就成了越权通道。"""
+    """验证工具调用将身份头原样转发至上游客户端。"""
     tools = _tools({"items": []}, {"X-Auth-Sig": "abc"})
     await tools.run("knowledge.list_bases", {})
     client = tools.client
@@ -76,6 +84,7 @@ async def test_the_identity_headers_go_upstream() -> None:
 
 
 async def test_search_passes_the_query_through() -> None:
+    """验证检索工具将查询参数与默认策略透传至上游客户端。"""
     tools = _tools({"hits": [], "strategy": "hybrid", "note": ""})
     await tools.run(
         "knowledge.search",
@@ -97,13 +106,13 @@ async def test_search_passes_the_query_through() -> None:
 
 
 async def test_a_missing_argument_raises_instead_of_guessing() -> None:
+    """验证检索缺少必填参数时明确报错。"""
     with pytest.raises(UnknownTool, match="base_id"):
         await _tools({}).run("knowledge.search", {"query": "甲"})
 
 
 async def test_the_note_reaches_the_model() -> None:
-    """⚠ 「这套部署没接嵌入档，本次只走了关键词那一路」这类话必须传到模型眼前，
-    否则它会把一次退化的召回当成全部事实。"""
+    """验证上游返回的提示说明会被原样透传。"""
     made = await _tools(
         {"hits": [], "strategy": "hybrid", "note": "只走了关键词那一路"}
     ).run(
@@ -114,8 +123,7 @@ async def test_the_note_reaches_the_model() -> None:
 
 
 async def test_a_long_snippet_is_trimmed() -> None:
-    """⚠ 一次检索十条整块正文能把工作面快照与技能正文整个挤出上下文，
-    而挤掉了哪一段从外面完全看不出来。"""
+    """验证过长的检索片段会被截断至长度上限并保留定位信息。"""
     made = await _tools(
         {
             "hits": [
@@ -136,7 +144,7 @@ async def test_a_long_snippet_is_trimmed() -> None:
 
 
 async def test_an_unreadable_answer_never_looks_like_no_results() -> None:
-    """⚠ 把「读不懂的回包」读成「没有结果」，助手会当着用户的面说库里没有。"""
+    """验证上游返回无法解析的结果时给出说明而非伪装为空结果。"""
     made = await _tools("这不是一个对象").run(
         "knowledge.search",
         {"base_id": "0190a000-0000-7000-8000-000000000b01", "query": "甲"},
@@ -146,7 +154,7 @@ async def test_an_unreadable_answer_never_looks_like_no_results() -> None:
 
 
 def test_every_spec_is_read_only_and_runs_on_the_server() -> None:
-    """⚠ 助手能动的东西越少，它被当成越权通道的可能就越小。"""
+    """验证所有知识库工具规格均为服务端只读工具。"""
     assert {spec.runs_on for spec in KNOWLEDGE_SPECS} == {"server"}
     assert {spec.name for spec in KNOWLEDGE_SPECS} == {
         "knowledge.list_bases",
@@ -158,6 +166,7 @@ def test_every_spec_is_read_only_and_runs_on_the_server() -> None:
 async def test_search_keeps_incomplete_status_and_a_chunk_continuation() -> (
     None
 ):
+    """验证检索结果保留未完成状态、轮次与知识块续读信息。"""
     made = await _tools(
         {
             "hits": [

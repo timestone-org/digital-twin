@@ -1,4 +1,4 @@
-/** @fileoverview 配置挑点状态：关键词列表与助手同源的语义候选，统一防竞态。 */
+/** @fileoverview 点位选择状态管理，整合数据源列表、关键词与语义候选搜索及选中解析。 */
 import { computed, ref, type Ref } from 'vue'
 import type {
   CollectPoint,
@@ -14,14 +14,16 @@ import { usePointPickerSearch } from '@/composables/usePointPickerSearch'
 import { protocolLabel } from '@/features/collect/protocols'
 
 export { POINT_PICKER_PAGE_SIZE } from '@/composables/usePointPickerSearch'
-const SOURCE_PAGE_SIZE = 200
-export const ANY_SOURCE = ''
+const SOURCE_PAGE_SIZE = 200 // 数据源列表单页条数
+export const ANY_SOURCE = '' // 全部数据源筛选值
+/** 点位选择器返回的状态与操作集合类型。 */
 export type PointPicker = ReturnType<typeof usePointPicker>
 
-/** 数据源筛选与名称；清单失败不阻断点位搜索。 */
+/** 管理数据源选项列表与名称查询。 */
 function useSourceList() {
   const sources = ref<readonly CollectSource[]>([])
   const sourceError = ref<string | null>(null)
+  /** 加载可选数据源列表。 */
   async function loadSources(): Promise<void> {
     sourceError.value = null
     try {
@@ -46,10 +48,17 @@ function useSourceList() {
   }
 }
 
-/** 选中候选时读取真实配置；关闭或重搜后不再回填。 */
+/**
+ * 管理选中候选点位的配置解析状态。
+ * @param error 错误信息状态引用
+ */
 function usePointSelection(error: Ref<string | null>) {
   const selecting = ref(false)
   const raced = useRacedFetch()
+  /**
+   * 解析所选候选对应的完整点位配置。
+   * @param point 点位或候选匹配项
+   */
   async function resolve(
     point: CollectPoint | PointMatchOut,
   ): Promise<CollectPoint | null> {
@@ -80,6 +89,10 @@ function usePointSelection(error: Ref<string | null>) {
   }
 }
 
+/**
+ * 创建点位选择器的完整搜索与选择状态。
+ * @param initiallyRanked 初始是否启用相关性排序
+ */
 export function usePointPicker(initiallyRanked = false) {
   const state = usePointPickerSearch(initiallyRanked)
   const selection = usePointSelection(state.error)

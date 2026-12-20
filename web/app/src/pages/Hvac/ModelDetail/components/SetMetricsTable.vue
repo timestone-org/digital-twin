@@ -1,17 +1,11 @@
 <script setup lang="ts">
-/**
- * @fileoverview 按服务组合的评估表。点一行 = 把折外总览与逐条表筛到该组合。
- *
- * ⚠ 没样本的组合照样列出来并标「无样本」——藏起来的话，用户不知道自己勾的
- * 组合根本没攒到可用事件，推荐给出的宽区间也就无从解释。
- * ⚠ 行点击写回折外总览那一个筛选器，不另开第二个：两个控件各记各的，界面
- * 就会出现「表已筛过、下拉却显示全部」。
- */
+/** @fileoverview 按服务组合汇总的评估指标表，支持点击行筛选折外预测。 */
 import type { DtDataColumn } from '@dt/contracts'
 import { DtDataView, DtTag } from '@dt/ui'
 
 import type { SetMetricsRow } from '@/features/hvac/modelView'
 
+// 组合指标表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'set', label: '组合', width: '14rem', card: 'title' },
   { key: 'count', label: '样本数', width: '10rem', align: 'right' },
@@ -27,13 +21,16 @@ const COLUMNS: readonly DtDataColumn[] = [
 
 const props = defineProps<{
   rows: readonly SetMetricsRow[]
-  /** 当前选中的组合键；空串 = 全部。 */
+  /** 当前选中的组合键，空串表示全部。 */
   selected: string
 }>()
 
 const emit = defineEmits<{ select: [value: string] }>()
 
-/** 再点一次选中的那行就回到「全部组合」。 */
+/**
+ * 切换指定组合的选中筛选状态。
+ * @param key 目标组合键
+ */
 function toggle(key: string): void {
   emit('select', props.selected === key ? '' : key)
 }

@@ -4,6 +4,7 @@ import { moveEntity } from './entityOps'
 import { moveIntoFolder, removeFromFolder } from './folderOps'
 import type { TwinEntityKind } from './types'
 
+/** 大纲实体重排与归属调整的目标位置描述。 */
 export interface OutlinePlacement {
   kind: TwinEntityKind
   id: string
@@ -11,7 +12,11 @@ export interface OutlinePlacement {
   position: 'before' | 'after'
 }
 
-/** 将实体放到同类目标前后，并随目标归入文件夹。 */
+/**
+ * 将实体移动到同类目标前后，并同步其文件夹归属。
+ * @param config 当前孪生配置
+ * @param placement 目标排序与位置描述
+ */
 export function placeOutlineEntity(
   config: TwinConfig,
   placement: OutlinePlacement,

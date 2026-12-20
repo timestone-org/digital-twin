@@ -1,4 +1,4 @@
-"""来源记录版本切换与失败/停滞版本重排单元测试。"""
+"""验证来源记录版本切换与失败或停滞版本重排行为。"""
 
 from __future__ import annotations
 
@@ -13,14 +13,16 @@ from knowledge_server.apps.knowledge import crud
 from knowledge_server.apps.knowledge.services import source_versions
 from lib.utils.timeutils import utcnow
 
-BASE_ID = uuid.UUID("00000000-0000-7000-8000-000000000101")
-SOURCE_ID = uuid.UUID("00000000-0000-7000-8000-000000000102")
-UPLOAD_SOURCE_ID = uuid.UUID("00000000-0000-7000-8000-000000000103")
-GRACE = timedelta(minutes=10)
+BASE_ID = uuid.UUID("00000000-0000-7000-8000-000000000101")  # 示例知识库标识
+SOURCE_ID = uuid.UUID("00000000-0000-7000-8000-000000000102")  # 示例来源标识
+UPLOAD_SOURCE_ID = uuid.UUID("00000000-0000-7000-8000-000000000103")  # 上传来源
+GRACE = timedelta(minutes=10)  # 待处理宽限时长
 
 
 @dataclass
 class _DocumentStub:
+    """文档状态测试替身。"""
+
     id: uuid.UUID
     base_id: uuid.UUID
     source_id: uuid.UUID
@@ -35,6 +37,8 @@ class _DocumentStub:
 
 @dataclass
 class _RecordStub:
+    """来源记录测试替身。"""
+
     source_id: uuid.UUID
     record_key: str
     current_document_id: uuid.UUID | None = None
@@ -42,18 +46,24 @@ class _RecordStub:
 
 
 class _FakeSession:
+    """记录刷新与同步次数的会话替身。"""
+
     def __init__(self) -> None:
+        """初始化会话调用记录。"""
         self.flushed = 0
         self.refreshed: list[object] = []
 
     async def flush(self) -> None:
+        """累加刷新计数。"""
         self.flushed += 1
 
     async def refresh(self, instance: object) -> None:
+        """记录被刷新对象。Args: instance。"""
         self.refreshed.append(instance)
 
 
 def _item(record_key: str, content_hash: str) -> source_versions.SourceItem:
+    """构造测试用来源条目。Args: record_key, content_hash。"""
     return source_versions.SourceItem(
         record_key=record_key,
         write=crud.document.DocumentWrite(
@@ -76,30 +86,38 @@ def _patch_records(
     documents: dict[str, _DocumentStub],
     requeued: list[tuple[uuid.UUID, uuid.UUID | None]],
 ) -> None:
+    """替换记录持久化依赖。Args: monkeypatch, record, documents, requeued。"""
+
     async def _claim(
         _session: Any, _source: uuid.UUID, _record_key: str
     ) -> _RecordStub:
+        """返回预置来源记录。Args: _session, _source, _record_key。"""
         return record
 
     async def _by_hash(
         _session: Any, _base: uuid.UUID, digest: str
     ) -> _DocumentStub | None:
+        """按内容摘要查找文档替身。Args: _session, _base, digest。"""
         return documents.get(digest)
 
     async def _lock(_session: Any, _ids: Any) -> bool:
+        """模拟加锁成功。Args: _session, _ids。"""
         return True
 
     async def _refresh(_session: Any, _ids: Any) -> None:
-        return None
+        """模拟刷新可见状态。Args: _session, _ids。"""
+        return None  # noqa: RET501
 
     async def _publish(
         _session: Any, _base: uuid.UUID, _doc_id: uuid.UUID
     ) -> bool:
+        """模拟发布就绪版本。Args: _session, _base, _doc_id。"""
         return True
 
     async def _mark_requeued(
         _session: Any, doc_id: uuid.UUID, generation: uuid.UUID | None
     ) -> int:
+        """记录并重置待重排文档状态。Args: _session, doc_id, generation。"""
         requeued.append((doc_id, generation))
         for doc in documents.values():
             if doc.id == doc_id:
@@ -123,7 +141,7 @@ def _patch_records(
 async def test_revert_to_historical_failed_document_requeues_candidate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """回退到历史 failed 快照时保留当前 ready 版本并将失败快照重置入队。"""
+    """验证回退历史失败版本时保留当前版本并重排候选。Args: monkeypatch。"""
     failed_doc = _DocumentStub(
         id=uuid.uuid4(),
         base_id=BASE_ID,
@@ -173,7 +191,7 @@ async def test_revert_to_historical_failed_document_requeues_candidate(
 async def test_new_record_matching_failed_platform_doc_requeues_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """新记录命中已有 failed 平台文档时，必须将其重排入队。"""
+    """验证新记录命中失败平台文档时将其重排入队。Args: monkeypatch。"""
     failed_doc = _DocumentStub(
         id=uuid.uuid4(),
         base_id=BASE_ID,
@@ -209,7 +227,7 @@ async def test_new_record_matching_failed_platform_doc_requeues_it(
 async def test_record_matching_failed_manual_upload_requeues_repeatedly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """来源记录命中失败的手动上传文档时，首次与重复同步均可重排且不改写上传可见态。"""
+    """验证命中失败上传文档时可重复重排且保持可见态。Args: monkeypatch。"""
     upload_doc = _DocumentStub(
         id=uuid.uuid4(),
         base_id=BASE_ID,
@@ -238,7 +256,6 @@ async def test_record_matching_failed_manual_upload_requeues_repeatedly(
     assert upload_doc.status == "pending"
     assert record.current_document_id == upload_doc.id
 
-    # 若再次失败，第二次同步走 _resume_pending 同样应当重排入队
     upload_doc.status = "failed"
     upload_doc.failure_reason = "再次失败"
     second = await source_versions.observe(
@@ -256,7 +273,7 @@ async def test_record_matching_failed_manual_upload_requeues_repeatedly(
 async def test_fresh_pending_legacy_doc_is_not_requeued_prematurely(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """未超时的 pending 文档被匹配时不重复入队，超过 grace 后才重排。"""
+    """验证未超时待处理文档仅在宽限期后重排。Args: monkeypatch。"""
     fresh_doc = _DocumentStub(
         id=uuid.uuid4(),
         base_id=BASE_ID,

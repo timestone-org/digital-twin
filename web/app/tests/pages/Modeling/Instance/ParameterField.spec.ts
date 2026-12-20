@@ -3,7 +3,9 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ParameterField from '@/pages/Modeling/Instance/components/ParameterField.vue'
 
+/** 校验复杂参数字段编辑过程中的草稿保护与重排行为。 */
 describe('复杂参数编辑', () => {
+  /** 校验同值新引用不会清空尚未完成的 JSON 草稿。 */
   it('同值新对象不能清掉尚未完成的 JSON 草稿', async () => {
     const wrapper = mount(ParameterField, {
       props: {
@@ -29,7 +31,7 @@ describe('复杂参数编辑', () => {
     expect(wrapper.text()).not.toContain('JSON 格式不完整')
   })
 
-  // ⚠ 每敲一个合法字符都会回传一次值；照着值重排文本的话光标会跳到末尾
+  /** 校验合法 JSON 回传时保留用户当前书写格式。 */
   it('敲出一份合法 JSON 后值回传回来，不把用户的写法重排', async () => {
     const wrapper = mount(ParameterField, {
       props: {
@@ -51,6 +53,7 @@ describe('复杂参数编辑', () => {
     expect(wrapper.get('textarea').element.value).toBe('[1]')
   })
 
+  /** 校验外部传入不同值时按新值格式化展示。 */
   it('外部换了一份不同的值时照常重排成新值', async () => {
     const wrapper = mount(ParameterField, {
       props: {

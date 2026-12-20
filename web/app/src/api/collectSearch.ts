@@ -1,4 +1,4 @@
-/** @fileoverview 按部署能力选择点位关键词或混合搜索。 */
+/** @fileoverview 采集点位匹配搜索与完整配置解析接口。 */
 import type {
   CollectPoint,
   PointMatchOut,
@@ -8,6 +8,13 @@ import { AI_ENABLED, PLATFORM_BASE_URL } from '@/config/app'
 import { BizError, requestData } from './client'
 import { listPoints } from './collect'
 
+/**
+ * 搜索匹配的采集点位候选列表。
+ * @param query 搜索关键词
+ * @param sourceId 可选数据源标识筛选
+ * @param signal 请求取消信号
+ * @param limit 返回数量上限
+ */
 export function searchCollectPoints(
   query: string,
   sourceId?: string,
@@ -26,7 +33,11 @@ export function searchCollectPoints(
   })
 }
 
-/** 按候选的稳定身份读取完整配置，避免将相似编码写入绑定。 */
+/**
+ * 根据匹配候选标识解析对应的完整点位配置。
+ * @param match 点位匹配候选信息
+ * @param signal 请求取消信号
+ */
 export async function resolveCollectPoint(
   match: Pick<PointMatchOut, 'id' | 'source_id' | 'code' | 'node_key'>,
   signal: AbortSignal,

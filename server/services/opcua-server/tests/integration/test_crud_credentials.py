@@ -1,7 +1,4 @@
-"""打真库验凭据、信任证书与自定义类型的数据访问。
-
-守的是身份边界：账号池按实例隔离、库里只有散列、私钥进不来。
-"""
+"""验证凭据、信任证书与自定义类型的数据访问与约束契约。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -30,10 +27,15 @@ from opcua_server.settings import Settings
 
 pytestmark = pytest.mark.requires_postgres
 
+# 测试用口令散列器
 HASHER = PasswordHasher(time_cost=1, memory_cost_kib=8192, parallelism=1)
 
 
 def _instance(*, name: str, port: int) -> Instance:
+    """构造测试实例模型。
+
+    Args: name, port。
+    """
     return Instance(
         name=name,
         port=port,
@@ -43,18 +45,22 @@ def _instance(*, name: str, port: int) -> Instance:
 
 
 def _expiry() -> datetime:
+    """生成一年后到期的 UTC 时间。"""
     return datetime.now(UTC) + timedelta(days=365)
 
 
 @pytest.fixture(scope="module")
 def settings() -> Settings:
-    """本服务的配置。环境不全时直接失败——能力由 CI 的服务容器保证。"""
+    """加载当前服务配置。"""
     return load_settings(Settings)
 
 
 @pytest.fixture
 async def session(settings: Settings) -> AsyncIterator[AsyncSession]:
-    """每条用例包在一个回滚事务里，互不残留。"""
+    """提供隔离的测试数据库会话。
+
+    Args: settings。
+    """
     database = Database(
         dsn=settings.dsn(), search_path=settings.postgres_schema
     )
@@ -74,7 +80,10 @@ async def session(settings: Settings) -> AsyncIterator[AsyncSession]:
 
 @pytest.fixture
 async def owner(session: AsyncSession) -> Instance:
-    """一台已落库的实例，供各用例挂凭据与证书。"""
+    """创建并 flush 一个供用例挂载子资源的实例。
+
+    Args: session。
+    """
     created = instance_crud.add(session, _instance(name="alpha", port=4840))
     await session.flush()
     return created
@@ -83,7 +92,10 @@ async def owner(session: AsyncSession) -> Instance:
 async def test_credential_username_is_unique_within_one_instance(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """同一实例内不许两个同名账号，否则认证时无从判定用哪条。"""
+    """验证同一实例内凭据用户名唯一。
+
+    Args: session, owner。
+    """
     credential_crud.add(
         session,
         Credential(
@@ -108,7 +120,10 @@ async def test_credential_username_is_unique_within_one_instance(
 async def test_same_username_is_allowed_in_another_instance(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """账号池按实例隔离——两台服务器各有一个 scada 是正常的。"""
+    """验证不同实例允许存在相同用户名。
+
+    Args: session, owner。
+    """
     other = instance_crud.add(session, _instance(name="beta", port=4841))
     await session.flush()
     for instance_id in (owner.id, other.id):
@@ -128,7 +143,10 @@ async def test_same_username_is_allowed_in_another_instance(
 async def test_stored_credential_never_holds_the_plaintext(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """明文只在创建时返回一次，库里从来只有散列。"""
+    """验证数据库仅保存口令散列而不包含明文。
+
+    Args: session, owner。
+    """
     secret = "s3cret-value"
     credential_crud.add(
         session,
@@ -150,7 +168,10 @@ async def test_stored_credential_never_holds_the_plaintext(
 async def test_deleting_an_instance_takes_its_credentials_with_it(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """实例没了，它的账号不该留下来成为无主凭据。"""
+    """验证删除实例会级联删除其关联凭据。
+
+    Args: session, owner。
+    """
     credential_crud.add(
         session,
         Credential(
@@ -168,7 +189,10 @@ async def test_deleting_an_instance_takes_its_credentials_with_it(
 async def test_trusted_certificate_fingerprint_is_unique_per_instance(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """指纹就是证书的身份，实例内重复即白名单自相矛盾。"""
+    """验证同一实例内信任证书指纹唯一。
+
+    Args: session, owner。
+    """
     for _ in range(2):
         trusted_certificate_crud.add(
             session,
@@ -186,7 +210,10 @@ async def test_trusted_certificate_fingerprint_is_unique_per_instance(
 async def test_pasting_a_private_key_into_the_public_field_is_rejected(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """私钥绝不进库——它会随数据库备份跑到任何存备份的地方。"""
+    """验证公钥字段写入私钥内容会被数据库约束拒绝。
+
+    Args: session, owner。
+    """
     trusted_certificate_crud.add(
         session,
         TrustedCertificate(
@@ -194,9 +221,6 @@ async def test_pasting_a_private_key_into_the_public_field_is_rejected(
             fingerprint="cd" * 32,
             subject="CN=scada",
             expires_at=_expiry(),
-            # ⚠ 拼出来而不是写成完整字面量：机密扫描按 BEGIN 头匹配，
-            # 一段完整的私钥 PEM 会被判成真泄漏。约束看的是 `PRIVATE KEY`
-            # 这几个字，拼接后的值与字面量对数据库完全等价。
             public_key_pem="-----BEGIN " + "PRIVATE KEY" + "-----\nMIIE\n",
         ),
     )
@@ -207,7 +231,10 @@ async def test_pasting_a_private_key_into_the_public_field_is_rejected(
 async def test_public_key_is_accepted(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """公钥不是秘密，可以进库省得启动时再去卷上找散落的文件。"""
+    """验证合法公钥 PEM 可以正常入库并按指纹查回。
+
+    Args: session, owner。
+    """
     trusted_certificate_crud.add(
         session,
         TrustedCertificate(
@@ -228,7 +255,10 @@ async def test_public_key_is_accepted(
 async def test_certificate_expiry_keeps_its_timezone(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """时刻一律带时区——落库丢了口径就再也说不清是哪个时区的。"""
+    """验证信任证书过期时间保留时区信息。
+
+    Args: session, owner。
+    """
     trusted_certificate_crud.add(
         session,
         TrustedCertificate(
@@ -249,7 +279,10 @@ async def test_certificate_expiry_keeps_its_timezone(
 async def test_type_identifier_is_unique_within_one_instance(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """类型与节点共用标识空间的唯一口径。"""
+    """验证同一实例内自定义类型标识唯一。
+
+    Args: session, owner。
+    """
     for _ in range(2):
         type_definition_crud.add(
             session,
@@ -267,7 +300,10 @@ async def test_type_identifier_is_unique_within_one_instance(
 async def test_unknown_type_kind_is_rejected(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """类型种类只有三档，写错要在入库时就拦住。"""
+    """验证非法类型种类会被数据库约束拒绝。
+
+    Args: session, owner。
+    """
     type_definition_crud.add(
         session,
         TypeDefinition(
@@ -284,7 +320,10 @@ async def test_unknown_type_kind_is_rejected(
 async def test_type_definition_defaults_to_an_empty_object(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """没写形状的类型是空对象，不是 NULL——省掉一处到处判空。"""
+    """验证未指定定义时类型定义默认为空对象。
+
+    Args: session, owner。
+    """
     created = type_definition_crud.add(
         session,
         TypeDefinition(
@@ -302,7 +341,10 @@ async def test_type_definition_defaults_to_an_empty_object(
 async def test_types_load_in_creation_order(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """类型必须先于引用它的类型注册，故按创建顺序取。"""
+    """验证实例自定义类型列表按创建顺序返回。
+
+    Args: session, owner。
+    """
     for name in ("BaseType", "DerivedType"):
         type_definition_crud.add(
             session,
@@ -324,7 +366,10 @@ async def test_types_load_in_creation_order(
 async def test_credential_lookup_is_scoped_to_its_instance(
     session: AsyncSession, owner: Instance
 ) -> None:
-    """按用户名取凭据必须带实例，否则会拿到另一台服务器的账号。"""
+    """验证按用户名查询凭据严格限定在指定实例内。
+
+    Args: session, owner。
+    """
     other = instance_crud.add(session, _instance(name="beta", port=4841))
     await session.flush()
     credential_crud.add(
@@ -343,7 +388,7 @@ async def test_credential_lookup_is_scoped_to_its_instance(
 
 
 def test_instance_identifier_is_a_uuid() -> None:
-    """主键是 UUIDv7：多副本并发写不需要中心化取号。"""
+    """验证实例主键标识为 UUID 类型。"""
     created = _instance(name="alpha", port=4840)
     created.id = uuid.uuid4()
     assert isinstance(created.id, uuid.UUID)

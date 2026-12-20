@@ -1,8 +1,5 @@
 /**
- * @fileoverview 模型详情页：评估口径、折外预测概览、按组合过滤联动、逐条对比。
- *
- * ⚠ 训练中必须继续显示上一次的评估（半份/空数据比旧数据危险），
- * 到终态那一刻折外预测（全量与分页两处）要跟着刷新——训练把它整体换掉了。
+ * @fileoverview 空调模型详情页的评估展示、折外预测、组合过滤、轮询与操作契约测试。
  */
 import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -36,6 +33,10 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
+/**
+ * 设置当前登录用户及权限列表。
+ * @param codes 授权权限码集合
+ */
 function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -82,7 +83,6 @@ beforeEach(() => {
         p50: 30,
         p90: 40,
       }),
-      // 零行（开机即达标且判对）：散点上要淡化显示
       prediction({
         started_at: '2026-08-10T02:00:00.000Z',
         actual_minutes: 0,
@@ -101,13 +101,16 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** 挂载模型详情页并等待初始请求完成。 */
 async function open() {
   const wrapper = mount(DetailPage, { attachTo: document.body })
   await flushPromises()
   return wrapper
 }
 
+/** 模型维护与自动重训周期配置测试。 */
 describe('模型维护', () => {
+  /** 验证读取并保存默认重训周期且展示验证误差。 */
   it('读取并保存默认周期，展示共同验证误差', async () => {
     vi.spyOn(hvac, 'getAcTrainingSchedule').mockResolvedValue({
       is_enabled: false,
@@ -152,7 +155,7 @@ describe('模型维护', () => {
   })
 })
 
-/** 确认框 Teleport 到 body：在弹层范围内点确认钮，避开行里的同名按钮。 */
+/** 点击删除确认弹层中的确认按钮。 */
 async function clickConfirm(): Promise<void> {
   const dialog = document.querySelector('[role="dialog"]') ?? document.body
   const buttons = [...dialog.querySelectorAll('button')]
@@ -161,17 +164,19 @@ async function clickConfirm(): Promise<void> {
   await flushPromises()
 }
 
+/** 模型评估指标与来源信息展示测试。 */
 describe('评估呈现', () => {
+  /** 验证评估卡片主口径展示非零时长指标及样本拆分。 */
   it('⚠ 评估卡的主口径是热行：MAE/覆盖率取 hot，样本按热/零拆开', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('4.2 分钟')
     expect(wrapper.text()).toContain('82%')
     expect(wrapper.text()).toContain('非零时长 80 / 零时长 40')
-    // 判零 / 判出
     expect(wrapper.text()).toContain('97%')
     expect(wrapper.text()).toContain('95%')
   })
 
+  /** 验证摘要和组合表均展示包含零时长样本的 R² 与 MSE。 */
   it('摘要和组合表各用本组含零行的 R² 与 MSE', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('R²（全部样本）')
@@ -183,6 +188,7 @@ describe('评估呈现', () => {
     expect(wrapper.text()).not.toContain('0.64')
   })
 
+  /** 验证出处栏汇总数据窗口、样本、半衰期与特征版本。 */
   it('出处条把窗口、样本、半衰期与特征版本收进一行', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('数据窗口')
@@ -191,6 +197,7 @@ describe('评估呈现', () => {
     expect(wrapper.text()).toContain('训练于')
   })
 
+  /** 验证出处信息缺失时展示占位符与未训练文案。 */
   it('⚠ 出处条缺什么写破折号，从没训过就写「尚未训练」，不编数', async () => {
     vi.mocked(hvac.getAcModel).mockResolvedValue(
       model({
@@ -207,6 +214,7 @@ describe('评估呈现', () => {
     expect(wrapper.text()).toContain('尚未训练')
   })
 
+  /** 验证负 R² 与低覆盖率分别展示对应状态样式。 */
   it('⚠ R² 为负数照实显示并标危险色；覆盖率跌破 0.7 标警示', async () => {
     const base = model()
     if (base.metrics === null) throw new Error('夹具里应有评估')
@@ -230,20 +238,22 @@ describe('评估呈现', () => {
     expect(wrapper.text()).toContain('50%')
   })
 
+  /** 验证无样本组合显示无样本提示而非零误差。 */
   it('⚠ 没样本的组合标「无样本」，不显示成零误差', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('无样本')
     expect(wrapper.text()).toContain('K11+K12')
   })
 
+  /** 验证逐条对比表高亮未覆盖实际值的行并显示折号。 */
   it('逐条对比里区间没盖住实际值的行标出来，并给出折号', async () => {
     const wrapper = await open()
-    // 第二条：实际 60 在 [20,40] 之外
     expect(wrapper.find('.text-state-warning').exists()).toBe(true)
     const headers = wrapper.findAll('th').map((node) => node.text())
     expect(headers).toContain('折')
   })
 
+  /** 验证散点图中零时长样本以淡化样式呈现。 */
   it('⚠ 散点上零行淡化：它们堆在原点，不许压住热行的真实表现', async () => {
     const wrapper = await open()
     const paints = wrapper
@@ -254,6 +264,7 @@ describe('评估呈现', () => {
     expect(paints).toContain('fill-accent-primary/70')
   })
 
+  /** 验证失败状态模型展示失败原因并保留上次评估。 */
   it('失败的模型把人话原因亮出来，同时保留上一次的评估', async () => {
     vi.mocked(hvac.getAcModel).mockResolvedValue(
       model({ status: 'failed', error: '训练超过 600 秒被掐断' }),
@@ -263,6 +274,7 @@ describe('评估呈现', () => {
     expect(wrapper.text()).toContain('4.2 分钟')
   })
 
+  /** 验证无成功训练记录时隐藏折外区并禁用推荐入口。 */
   it('从未训练成功时不渲染折外区，实时测试也点不动', async () => {
     vi.mocked(hvac.getAcModel).mockResolvedValue(
       model({ metrics: null, trained_at: null, status: 'failed', error: 'x' }),
@@ -277,13 +289,16 @@ describe('评估呈现', () => {
   })
 })
 
+/** 折外预测概览图表与加载恢复测试。 */
 describe('折外预测概览', () => {
+  /** 验证散点图例说明与实际着色分类一致。 */
   it('⚠ 图例照着实际着色说：灰的是判零的零行，蓝的是命中，不只限热行', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('零时长（预测为零）')
     expect(wrapper.text()).not.toContain('热行命中')
   })
 
+  /** 验证全量绘图与分页表格分别取数并显示样本数脚注。 */
   it('全量取数与分页表各走各的，脚注说清画了多少条', async () => {
     const wrapper = await open()
     expect(hvac.listModelPredictions).toHaveBeenCalledWith('m1', {
@@ -297,6 +312,7 @@ describe('折外预测概览', () => {
     expect(wrapper.text()).toContain('共 3 条折外预测，图表显示 3 条')
   })
 
+  /** 验证概览区完整展示图例、误差分布、各折稳定性与最大误差项。 */
   it('图例、误差分布与按折稳定性都在', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('漏盖')
@@ -305,11 +321,13 @@ describe('折外预测概览', () => {
     expect(wrapper.text()).toContain('误差最大的 5 次')
   })
 
+  /** 验证有符号误差明确提示偏差方向。 */
   it('⚠ 有符号误差要说出偏差方向，不只说误差大', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain('预测偏短')
   })
 
+  /** 验证散点图下方文本摘要展示未覆盖比例。 */
   it('散点下方的可见文字摘要给出漏盖比例', async () => {
     const wrapper = await open()
     expect(wrapper.text()).toContain(
@@ -317,6 +335,7 @@ describe('折外预测概览', () => {
     )
   })
 
+  /** 验证切换坐标刻度不会重新发起折外预测查询。 */
   it('切坐标刻度不重新取数', async () => {
     const wrapper = await open()
     const before = vi.mocked(hvac.listModelPredictions).mock.calls.length
@@ -328,6 +347,7 @@ describe('折外预测概览', () => {
     expect(hvac.listModelPredictions).toHaveBeenCalledTimes(before)
   })
 
+  /** 验证折外预测读取失败时展示错误提示并提供重试入口。 */
   it('取不回折外时整块换成错误提示并可重试', async () => {
     vi.mocked(hvac.listModelPredictions).mockRejectedValue(new Error('boom'))
     const wrapper = await open()
@@ -341,7 +361,9 @@ describe('折外预测概览', () => {
   })
 })
 
+/** 运行组合过滤联动测试。 */
 describe('组合过滤', () => {
+  /** 验证点击组合表行会同步过滤器并重置逐条表页码。 */
   it('⚠ 点按组合表的行写回同一个过滤器，逐条表跟着回第一页重取', async () => {
     const wrapper = await open()
     const row = wrapper.findAll('button').find((item) => item.text() === 'K11')
@@ -352,10 +374,10 @@ describe('组合过滤', () => {
       size: 20,
       running_set: 'K11',
     })
-    // 下拉与表的选中态同源
     expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(true)
   })
 
+  /** 验证无样本组合保持禁用不可选。 */
   it('⚠ 无样本的组合不可点：藏起来等于说「这个组合没问题」', async () => {
     const wrapper = await open()
     const empty = wrapper
@@ -364,6 +386,7 @@ describe('组合过滤', () => {
     expect(empty?.attributes('disabled')).toBeDefined()
   })
 
+  /** 验证通过下拉筛选切换组合同样回到第一页并序列化组合键。 */
   it('从下拉换组合同样回第一页，组合键转成逗号分隔', async () => {
     await open()
     const trigger = document.body.querySelector<HTMLButtonElement>(
@@ -384,7 +407,9 @@ describe('组合过滤', () => {
   })
 })
 
+/** 逐条折外预测分页表格测试。 */
 describe('逐条表', () => {
+  /** 验证翻页与修改每页条数分别重新请求且改条数重置到第一页。 */
   it('翻页与改每页条数各自重取，改条数回第一页', async () => {
     vi.mocked(hvac.listModelPredictions).mockResolvedValue({
       items: [prediction()],
@@ -414,13 +439,13 @@ describe('逐条表', () => {
     }
   })
 
+  /** 验证逐条表格读取失败时可独立重试不影响概览区。 */
   it('逐条取数失败时可就地重试，图与表各有各的重试键', async () => {
     vi.mocked(hvac.listModelPredictions).mockRejectedValue(new Error('boom'))
     const wrapper = await open()
     const retries = wrapper
       .findAll('button')
       .filter((item) => item.text() === '重试')
-    // ④ 折外预测概览一颗、⑥ 逐条表一颗
     expect(retries.length).toBe(2)
     vi.mocked(hvac.listModelPredictions).mockResolvedValue(
       predictionPage([prediction()]),
@@ -431,12 +456,13 @@ describe('逐条表', () => {
     expect(
       vi.mocked(hvac.listModelPredictions).mock.calls.length,
     ).toBeGreaterThan(before)
-    // 表恢复了；④ 那块仍旧红着，两处各自重试互不牵连
     expect(wrapper.findAll('tbody tr').length).toBeGreaterThan(0)
   })
 })
 
+/** 训练中状态轮询与异常容错测试。 */
 describe('训练中', () => {
+  /** 验证轮询到达终态后停止并刷新折外预测数据。 */
   it('轮询到终态即停，并刷新折外的两处取数', async () => {
     vi.useFakeTimers()
     vi.mocked(hvac.getAcModel)
@@ -445,21 +471,21 @@ describe('训练中', () => {
     mount(DetailPage, { attachTo: document.body })
     await vi.advanceTimersByTimeAsync(0)
     expect(hvac.getAcModel).toHaveBeenCalledTimes(1)
-    // 挂载时全量与分页各取一次
     expect(hvac.listModelPredictions).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(5000)
     expect(hvac.getAcModel).toHaveBeenCalledTimes(2)
-    // 到终态：折外预测已被训练整体换掉，两处都跟着刷新
     expect(hvac.listModelPredictions).toHaveBeenCalledTimes(4)
     await vi.advanceTimersByTimeAsync(15000)
     expect(hvac.getAcModel).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证慢响应期间跳过重复轮询并在返回后正常更新视图。 */
   it('响应慢于轮询间隔时跳过新一拍，慢响应照样落地', async () => {
     vi.useFakeTimers()
     vi.mocked(hvac.getAcModel).mockResolvedValueOnce(
       model({ status: 'training' }),
     )
+    /** 解析挂起的模型详情请求。 */
     let answer: (found: ReturnType<typeof model>) => void = () => undefined
     vi.mocked(hvac.getAcModel).mockImplementationOnce(
       () =>
@@ -478,6 +504,7 @@ describe('训练中', () => {
     expect(wrapper.text()).toContain('慢响应带来的结论')
   })
 
+  /** 验证模型返回 404 后立即停止轮询。 */
   it('模型被删后 404 就停表，不再一直请求', async () => {
     vi.useFakeTimers()
     vi.mocked(hvac.getAcModel)
@@ -492,6 +519,7 @@ describe('训练中', () => {
     expect(hvac.getAcModel).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证临时网络错误不会中断后续轮询。 */
   it('暂时取数失败不停表，下一拍继续', async () => {
     vi.useFakeTimers()
     vi.mocked(hvac.getAcModel)
@@ -508,12 +536,15 @@ describe('训练中', () => {
   })
 })
 
+/** 组件卸载后的异步响应清理测试。 */
 describe('卸载', () => {
+  /** 验证卸载后返回轮询响应不会重新启动轮询。 */
   it('在途的轮询响应在卸载后回来，不再拉起定时器', async () => {
     vi.useFakeTimers()
     vi.mocked(hvac.getAcModel).mockResolvedValueOnce(
       model({ status: 'training' }),
     )
+    /** 解析挂起的模型详情请求。 */
     let answer: (found: ReturnType<typeof model>) => void = () => undefined
     vi.mocked(hvac.getAcModel).mockImplementationOnce(
       () =>
@@ -532,9 +563,11 @@ describe('卸载', () => {
     expect(hvac.getAcModel).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证卸载后返回重训响应不会继续刷新或轮询。 */
   it('重训响应在卸载后才回来，不再取数也不再起表', async () => {
     vi.useFakeTimers()
     vi.mocked(hvac.getAcModel).mockResolvedValue(model({ status: 'training' }))
+    /** 解析挂起的重训请求。 */
     let answer: (found: ReturnType<typeof model>) => void = () => undefined
     vi.spyOn(hvac, 'retrainAcModel').mockImplementation(
       () =>
@@ -556,7 +589,9 @@ describe('卸载', () => {
   })
 })
 
+/** 模型详情页操作与权限控制测试。 */
 describe('操作', () => {
+  /** 验证触发重训后提交请求并刷新模型详情。 */
   it('重训入队后提示并刷新详情', async () => {
     vi.spyOn(hvac, 'retrainAcModel').mockResolvedValue(
       model({ status: 'queued' }),
@@ -574,6 +609,7 @@ describe('操作', () => {
     expect(hvac.getAcModel).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证确认删除模型后调用删除接口并跳转回工作室列表。 */
   it('删除过确认后跳回列表', async () => {
     vi.spyOn(hvac, 'deleteAcModel').mockResolvedValue(undefined)
     const wrapper = mount(
@@ -596,12 +632,14 @@ describe('操作', () => {
     )
   })
 
+  /** 验证读取模型失败时展示错误提示。 */
   it('取模型失败时把原因亮出来', async () => {
     vi.mocked(hvac.getAcModel).mockRejectedValue(new Error('boom'))
     const wrapper = await open()
     expect(wrapper.text()).toContain('请求失败')
   })
 
+  /** 验证特征口径过期时提示用户重训。 */
   it('特征口径过期时提示重训', async () => {
     vi.mocked(hvac.getAcModel).mockResolvedValue(
       model({ is_feature_stale: true }),
@@ -610,6 +648,7 @@ describe('操作', () => {
     expect(wrapper.text()).toContain('特征口径已更新')
   })
 
+  /** 验证只读账号隐藏修改操作但保留开机组合推荐入口。 */
   it('⚠ 只读账号看不到重训与删除，但实时测试保留（纯计算读操作）', async () => {
     setActivePinia(createPinia())
     signIn(['ac:view'])
@@ -622,6 +661,7 @@ describe('操作', () => {
   })
 })
 
+/** 验证不同预测模式仅展示对应操作页签与数据请求。 */
 it.each([
   {
     mode: 'startup' as const,
@@ -655,7 +695,9 @@ it.each([
   }
 })
 
+/** 验证切换到仅关机模型后忽略旧模型的迟到响应。 */
 it('进入仅关机模型后，先前模型迟到的响应不能恢复开机训练数据', async () => {
+  /** 解析挂起的旧模型详情请求。 */
   let finish: (value: ReturnType<typeof model>) => void = () => undefined
   vi.mocked(hvac.getAcModel)
     .mockImplementationOnce(
@@ -685,6 +727,7 @@ it('进入仅关机模型后，先前模型迟到的响应不能恢复开机训�
   expect(hvac.listModelPredictions).not.toHaveBeenCalled()
 })
 
+/** 验证删除确认期间路由切换时会取消原删除操作。 */
 it('删除确认期间路由切到其他模型时放弃删除，不误删当前路由模型', async () => {
   const deleteSpy = vi.spyOn(hvac, 'deleteAcModel').mockResolvedValue(undefined)
   vi.mocked(hvac.getAcModel).mockImplementation((id) =>

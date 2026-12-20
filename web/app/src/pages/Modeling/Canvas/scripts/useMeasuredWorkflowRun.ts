@@ -1,4 +1,4 @@
-/** @fileoverview 随同一训练记录的节点活动读取逐算子摘要。 */
+/** @fileoverview 随当前训练记录变化加载运行详情与逐算子实测证据。 */
 import type {
   ModelingRun,
   ModelingRunSummary,
@@ -11,20 +11,34 @@ import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { feedbackRun, type WorkflowCopilotHost } from './workflowCopilotHost'
 
+/** 配套关联的工作流运行详情与实测证据。 */
 export interface MeasuredWorkflowRun {
   run: ModelingRun
   evidence: WorkflowRunEvidence
 }
 
+/**
+ * 判断运行状态是否已进入终态。
+ * @param status 运行状态
+ */
 export function terminalRun(status: ModelingRunSummary['status']): boolean {
   return status === 'succeeded' || status === 'failed' || status === 'cancelled'
 }
 
+/**
+ * 解析当前工作流用于展示与取证的目标运行记录。
+ * @param host 工作流助手宿主上下文
+ */
 function visibleRun(host: WorkflowCopilotHost): ModelingRunSummary | undefined {
   const live = host.page.runner.run.value
   return live?.pipeline_id === host.pipelineId ? live : feedbackRun(host)
 }
 
+/**
+ * 生成用于识别运行状态与节点活动变化的修订标识。
+ * @param host 工作流助手宿主上下文
+ * @param run 目标运行摘要
+ */
 function revisionOf(
   host: WorkflowCopilotHost,
   run: ModelingRunSummary,
@@ -42,6 +56,12 @@ function revisionOf(
   ])
 }
 
+/**
+ * 并行获取并核对指定运行记录的详情与逐算子证据。
+ * @param run 目标运行摘要
+ * @param live 当前页面实时运行记录或空值
+ * @param signal 请求取消信号
+ */
 async function measure(
   run: ModelingRunSummary,
   live: ModelingRun | null,
@@ -62,6 +82,11 @@ async function measure(
   return { run: frozen, evidence }
 }
 
+/**
+ * 随当前可见运行记录变化自动加载并暴露实测证据状态。
+ * @param source 读取工作流助手宿主上下文的函数
+ * @param isOpen 读取面板是否打开的函数
+ */
 export function useMeasuredWorkflowRun(
   source: () => WorkflowCopilotHost,
   isOpen: () => boolean,
@@ -75,12 +100,14 @@ export function useMeasuredWorkflowRun(
     loaded.value?.run.id === selected.value?.id ? loaded.value : null,
   )
 
+  /** 取消在途证据请求并重置加载状态。 */
   function cancel(): void {
     request.cancel()
     isLoading.value = false
   }
   onBeforeUnmount(cancel)
 
+  /** 重新加载当前目标运行的详情与实测证据。 */
   async function reload(): Promise<void> {
     const run = selected.value
     if (!isOpen() || run === undefined) return

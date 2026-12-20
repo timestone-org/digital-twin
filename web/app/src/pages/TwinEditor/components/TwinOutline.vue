@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏大纲树：搜索框 + 置顶「场景」区 + 七个实体分组（夹视图与
- * 散行）。管搜索、折叠、选中、增删复制重排与文件夹；它自己不改文档，只抛
- * 事件，改配置一律由页面交给 `entityOps` / `folderOps`。
- * ⚠ 行上标的序号就是文档序，而文档序决定数组绑定的对齐（`anchorValues[2]`
- * 喂第 3 个锚点）——上移下移会连带改变相邻两行的取值来源，进出文件夹则不会。
- */
+/** @fileoverview 左栏大纲树，管理场景入口、实体分组、文件夹与排序操作事件。 */
 import type { BindingPayload } from '@dt/contracts'
 import {
   scopeOutline,
@@ -45,11 +39,9 @@ const props = withDefaults(
     status?: OutlineStatus
     bindings?: readonly BindingPayload[]
     selection: TwinSelection | null
-    /** 有诊断问题的实体 id 集合，树上打红点。 */
+    /** 有诊断问题的实体 id 集合。 */
     flaggedIds: ReadonlySet<string>
-    // ⚠ 显式 `| undefined`：exactOptionalPropertyTypes 下上游原样转发自己的
-    // 可选 prop 时必然带着 undefined，不接就整条 typecheck 红（同 DtButton.size）
-    /** 刚建出来的夹 id：上层置它，这里立刻进入就地重命名。 */
+    /** 待进入就地重命名状态的文件夹 id。 */
     renamingFolderId?: string | null | undefined
   }>(),
   { renamingFolderId: null, kind: 'all', status: 'all', bindings: () => [] },
@@ -61,19 +53,19 @@ const emit = defineEmits<{
   add: [TwinEntityKind]
   addInFolder: [{ kind: TwinEntityKind; folderId: string }]
   place: [OutlinePlacement]
-  /** 从模型节点批量建部件。 */
+  /** 从模型节点批量创建部件。 */
   bulkAdd: []
   remove: [{ kind: TwinEntityKind; id: string }]
   duplicate: [{ kind: TwinEntityKind; id: string }]
   move: [{ kind: TwinEntityKind; id: string; delta: number }]
-  /** 只切编辑视口显隐，不改右栏「初始可见」。 */
+  /** 切换实体在编辑视口中的显隐状态。 */
   toggleEditorVisible: [{ kind: TwinEntityKind; id: string }]
   addFolder: [TwinEntityKind]
   renameFolder: [{ id: string; name: string }]
   removeFolder: [string]
   moveIntoFolder: [{ folderId: string; id: string }]
   removeFromFolder: [string]
-  /** 新建夹并把这一行移进去（一笔撤销）。 */
+  /** 新建文件夹并将当前项移入其中。 */
   createFolderWithItem: [{ kind: TwinEntityKind; id: string }]
 }>()
 
@@ -82,9 +74,9 @@ const scrollPositions = new Map<string, number>()
 const revealCount = ref(0)
 const query = ref('')
 const collapsed = ref<ReadonlySet<string>>(new Set())
-/** 正在等二次确认的那一行；同一时刻只有一行。 */
+/** 等待二次确认删除的行键。 */
 const pendingRemoveKey = ref<string | null>(null)
-/** 正在就地重命名的夹。 */
+/** 正在就地重命名的文件夹 id。 */
 const renamingId = ref<string | null>(null)
 
 const view = computed(() =>
@@ -102,10 +94,16 @@ const view = computed(() =>
   ),
 )
 
+/**
+ * 记录指定滚动区域的纵向位置。
+ * @param key 滚动区域键
+ * @param event 滚动事件
+ */
 function rememberScroll(key: string, event: Event): void {
   if (query.value !== '' || !(event.target instanceof HTMLElement)) return
   scrollPositions.set(key, event.target.scrollTop)
 }
+/** 恢复各分组与文件夹已记录的滚动位置。 */
 function restoreScroll(): void {
   if (query.value !== '') return
   for (const element of root.value?.querySelectorAll<HTMLElement>(
@@ -115,6 +113,10 @@ function restoreScroll(): void {
       scrollPositions.get(element.dataset.scrollKey ?? '') ?? 0
 }
 watch([() => props.kind, query], restoreScroll, { flush: 'post' })
+/**
+ * 展开选中对象所在的分组与文件夹。
+ * @param selection 当前选中对象
+ */
 function expandSelection(selection: TwinSelection | null): void {
   if (selection === null || !('id' in selection)) return
   const section = buildTwinOutline(props.config, props.flaggedIds).find(
@@ -163,10 +165,12 @@ watch(
   },
   { flush: 'post' },
 )
+/** 清空搜索词并通知外层重置筛选。 */
 function clearFilters(): void {
   query.value = ''
   emit('resetFilters')
 }
+/** 清空筛选、展开所属分组并定位当前选中项。 */
 function revealSelected(): void {
   query.value = ''
   emit('resetFilters')
@@ -187,41 +191,71 @@ watch(
   },
 )
 
-/** 搜索态一律按展开算、不写折叠集：清词后用户自己的折叠状态原样回来。 */
+/**
+ * 判断分组或文件夹当前是否处于折叠状态。
+ * @param key 分组或文件夹键
+ */
 function isCollapsed(key: string): boolean {
   return view.value.active ? false : collapsed.value.has(key)
 }
 
+/**
+ * 切换指定分组或文件夹的折叠状态。
+ * @param key 分组或文件夹键
+ */
 function toggleCollapse(key: string): void {
   const next = new Set(collapsed.value)
   if (!next.delete(key)) next.add(key)
   collapsed.value = next
 }
 
+/**
+ * 判断大纲行是否为当前选中项。
+ * @param row 大纲行数据
+ */
 function isRowSelected(row: TwinOutlineRow): boolean {
   return isSameSelection(props.selection, { kind: row.kind, id: row.id })
 }
 
+/**
+ * 格式化分组标题上的数量文本。
+ * @param sectionView 分组视图数据
+ */
 function sectionCount(sectionView: TwinOutlineSectionView): string {
   const total = sectionView.section.count
   return view.value.active ? `${sectionView.hitCount}/${total}` : `${total}`
 }
 
+/**
+ * 格式化文件夹标题上的数量文本。
+ * @param folderView 文件夹视图数据
+ */
 function folderCount(folderView: TwinOutlineFolderRowView): string {
   const total = folderView.folder.rows.length
   if (view.value.active) return `${folderView.rows.length}/${total}`
   return total === 0 ? '空' : `${total}`
 }
 
+/**
+ * 获取删除该行时产生的影响提示文本。
+ * @param row 大纲行数据
+ */
 function removeImpact(row: TwinOutlineRow): string {
   return twinRemoveImpactText(props.config, row.kind, row.id)
 }
 
+/**
+ * 获取行级二次删除确认文案。
+ * @param row 大纲行数据
+ */
 function confirmTextFor(row: TwinOutlineRow): string | null {
   return pendingRemoveKey.value === row.key ? removeImpact(row) : null
 }
 
-/** 有连带影响才就地二次确认；没有就直接删，靠撤销兜底。 */
+/**
+ * 发起删除请求，存在连带影响时进入确认态。
+ * @param row 大纲行数据
+ */
 function requestRemove(row: TwinOutlineRow): void {
   if (removeImpact(row) === '') {
     emit('remove', { kind: row.kind, id: row.id })
@@ -230,6 +264,11 @@ function requestRemove(row: TwinOutlineRow): void {
   pendingRemoveKey.value = row.key
 }
 
+/**
+ * 分发大纲行的各类交互操作。
+ * @param row 大纲行数据
+ * @param action 行操作指令
+ */
 function onRowAct(row: TwinOutlineRow, action: OutlineRowAction): void {
   const target = { kind: row.kind, id: row.id }
   if (action.type === 'select') emit('select', target)
@@ -240,6 +279,11 @@ function onRowAct(row: TwinOutlineRow, action: OutlineRowAction): void {
   else onRowRemoveOrFolder(row, action)
 }
 
+/**
+ * 处理大纲行的删除与文件夹归属操作。
+ * @param row 大纲行数据
+ * @param action 删除或文件夹操作指令
+ */
 function onRowRemoveOrFolder(
   row: TwinOutlineRow,
   action: OutlineRowAction,
@@ -256,6 +300,10 @@ function onRowRemoveOrFolder(
     emit('createFolderWithItem', { kind: row.kind, id: row.id })
 }
 
+/**
+ * 展开目标文件夹并触发在其中新增对象。
+ * @param folder 目标文件夹视图
+ */
 function addInFolder(folder: TwinOutlineFolderRowView): void {
   const next = new Set(collapsed.value)
   next.delete(folder.folder.key)
@@ -264,6 +312,10 @@ function addInFolder(folder: TwinOutlineFolderRowView): void {
   emit('addInFolder', { kind: folder.folder.kind, folderId: folder.folder.id })
 }
 
+/**
+ * 计算拖拽悬停时的插入指示样式。
+ * @param row 大纲行数据
+ */
 function rowDropStyle(row: TwinOutlineRow): Record<string, string> {
   const target = drag.rowTarget.value
   if (target?.id !== row.id) return {}
@@ -272,6 +324,11 @@ function rowDropStyle(row: TwinOutlineRow): Record<string, string> {
   }
 }
 
+/**
+ * 提交文件夹重命名并退出编辑态。
+ * @param id 文件夹 id
+ * @param name 新文件夹名称
+ */
 function commitRename(id: string, name: string): void {
   renamingId.value = null
   emit('renameFolder', { id, name })

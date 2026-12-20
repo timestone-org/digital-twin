@@ -1,8 +1,4 @@
-"""守 OPC UA 驱动的装配口径：解析、分组、句柄合并、读数逐位对齐、浏览成树。
-
-⚠ 这些是「值离开驱动之前」的最后一道加工，配错位不会报错，只会把值写到
-别的点位上（COLLECT_DESIGN.md §4.1）。
-"""
+"""验证 OPC UA 驱动的点位解析、分组、句柄合并、读数对齐与浏览成树契约。"""
 
 import asyncio
 
@@ -38,6 +34,7 @@ from unit.opcua_driver_fakes import (
 
 
 def test_unparsable_address_is_rejected_alone() -> None:
+    """验证无法解析的地址仅拒绝自身而不影响合法点位。"""
     resolved, rejected = opcua_driver.resolve_points(
         [
             make_spec("good"),
@@ -51,6 +48,7 @@ def test_unparsable_address_is_rejected_alone() -> None:
 
 
 def test_points_are_grouped_by_sampling_interval() -> None:
+    """验证已解析点位按采样周期分组。"""
     resolved, _ = opcua_driver.resolve_points(
         [
             make_spec("fast", 200),
@@ -66,6 +64,7 @@ def test_points_are_grouped_by_sampling_interval() -> None:
 
 
 def test_publish_interval_never_goes_below_the_floor() -> None:
+    """验证计算出的发布周期不低于最小下限。"""
     resolved, _ = opcua_driver.resolve_points([make_spec("fast", 50)])
     assert (
         opcua_driver.publish_interval_ms(resolved)
@@ -74,6 +73,7 @@ def test_publish_interval_never_goes_below_the_floor() -> None:
 
 
 def test_status_code_in_the_handle_table_counts_as_rejected() -> None:
+    """验证句柄表中返回状态码的点位被计为拒绝。"""
     resolved, _ = opcua_driver.resolve_points([make_spec("a"), make_spec("b")])
     accepted, rejected = opcua_driver.merge_handles(
         resolved, [7, ua.StatusCode(0x80340000)]
@@ -83,6 +83,7 @@ def test_status_code_in_the_handle_table_counts_as_rejected() -> None:
 
 
 def test_missing_handle_counts_as_rejected() -> None:
+    """验证缺少对应句柄的点位被计为拒绝并标记原因。"""
     resolved, _ = opcua_driver.resolve_points([make_spec("a"), make_spec("b")])
     accepted, rejected = opcua_driver.merge_handles(resolved, [7])
     assert accepted == {"a": 7}
@@ -90,6 +91,7 @@ def test_missing_handle_counts_as_rejected() -> None:
 
 
 def test_samples_keep_the_requested_order() -> None:
+    """验证对齐后的采样列表保持请求点位的原始顺序。"""
     values = [
         ua.DataValue(Value=ua.Variant(1.5)),
         ua.DataValue(Value=ua.Variant(2.5)),
@@ -105,6 +107,7 @@ def test_samples_keep_the_requested_order() -> None:
 
 
 def test_variable_nodes_are_leaves_in_the_browse_tree() -> None:
+    """验证浏览结果中变量节点为叶子节点且对象节点存在子节点。"""
     variable = ua.ReferenceDescription(
         NodeId=ua.ExpandedNodeId(Identifier="Temp1", NamespaceIndex=2),
         BrowseName=ua.QualifiedName("Temp1", 2),
@@ -125,17 +128,20 @@ def test_variable_nodes_are_leaves_in_the_browse_tree() -> None:
 
 
 def test_capabilities_declare_all_three_abilities() -> None:
+    """验证驱动声明订阅、浏览与写值三项能力。"""
     made, _ = make_driver()
     assert made.capabilities == opcua_driver.CAPABILITIES
 
 
 async def test_reading_before_connecting_is_refused() -> None:
+    """验证未连接状态下执行读取被拒绝。"""
     made, _ = make_driver()
     with pytest.raises(DriverNotConnected):
         await made.read_many(["a"])
 
 
 async def test_writing_an_unregistered_point_is_refused() -> None:
+    """验证向未加载点位执行写值被拒绝。"""
     made, _ = make_driver()
     await made.connect()
     with pytest.raises(PointNotLoaded):
@@ -148,7 +154,16 @@ async def test_writing_an_unregistered_point_is_refused() -> None:
 async def test_protocol_write_refusal_reports_a_confirmed_rejection(
     refusal: type[Exception], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证协议明确拒绝写值时抛出确认拒绝错误。
+
+    Args: refusal, monkeypatch。
+    """
+
     async def rejected(_node: FakeNode, _value: object) -> None:
+        """抛出指定的协议写值拒绝异常。
+
+        Args: _node, _value。
+        """
         raise refusal()
 
     monkeypatch.setattr(FakeNode, "write_value", rejected)
@@ -177,7 +192,16 @@ async def test_protocol_write_refusal_reports_a_confirmed_rejection(
 async def test_unconfirmed_native_write_errors_remain_unconfirmed(
     failure: type[Exception], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证无法确认结果的底层写异常原样向上抛出。
+
+    Args: failure, monkeypatch。
+    """
+
     async def lost_reply(node: FakeNode, value: object) -> None:
+        """记录写入值后抛出指定的未确认异常。
+
+        Args: node, value。
+        """
         node.written.append(value)
         raise failure()
 
@@ -194,6 +218,7 @@ async def test_unconfirmed_native_write_errors_remain_unconfirmed(
 
 
 async def test_write_with_no_connection_has_no_native_client() -> None:
+    """验证未连接时写值会拒绝且不会创建底层客户端。"""
     made, built = make_driver()
     made.load_points([make_spec("outlet_temp")])
     with pytest.raises(DriverNotConnected):
@@ -202,6 +227,7 @@ async def test_write_with_no_connection_has_no_native_client() -> None:
 
 
 async def test_write_reaches_the_node_of_the_registered_address() -> None:
+    """验证写值请求送达点位已注册地址对应的节点。"""
     made, built = make_driver()
     await made.connect()
     made.load_points([make_spec("outlet_temp")])
@@ -211,6 +237,7 @@ async def test_write_reaches_the_node_of_the_registered_address() -> None:
 
 
 async def test_heartbeat_asks_the_connection() -> None:
+    """验证健康检查会调用底层连接探活。"""
     made, built = make_driver()
     await made.connect()
     await made.healthcheck()
@@ -218,6 +245,7 @@ async def test_heartbeat_asks_the_connection() -> None:
 
 
 async def test_heartbeat_detects_subscription_expiry() -> None:
+    """验证健康检查能识别订阅状态异常并判定断连。"""
     made, built = make_driver()
     await made.connect()
     await made.subscribe([make_spec("stable")], lambda *_: None)
@@ -230,6 +258,7 @@ async def test_heartbeat_detects_subscription_expiry() -> None:
 
 
 async def test_heartbeat_preserves_a_subscription_with_good_status() -> None:
+    """验证订阅状态正常时健康检查保持通过。"""
     made, built = make_driver()
     await made.connect()
     await made.subscribe([make_spec("stable")], lambda *_: None)
@@ -240,6 +269,7 @@ async def test_heartbeat_preserves_a_subscription_with_good_status() -> None:
 
 
 async def test_a_connect_timeout_closes_the_half_open_socket() -> None:
+    """验证连接超时后关闭半开套接字。"""
     made, built = make_driver(connect_s=0.01, is_connect_hung=True)
     with pytest.raises(TimeoutError):
         await made.connect()
@@ -247,6 +277,7 @@ async def test_a_connect_timeout_closes_the_half_open_socket() -> None:
 
 
 async def test_a_timeout_with_a_server_session_disconnects_properly() -> None:
+    """验证已建立服务端会话后超时会发起正式断开。"""
     made, built = make_driver(
         connect_s=0.01, is_connect_hung=True, prepare=grant_server_session
     )
@@ -256,6 +287,7 @@ async def test_a_timeout_with_a_server_session_disconnects_properly() -> None:
 
 
 async def test_a_timeout_before_any_session_only_closes_the_socket() -> None:
+    """验证未建立服务端会话前超时仅关闭套接字而不发断开请求。"""
     made, built = make_driver(connect_s=0.01, is_connect_hung=True)
     with pytest.raises(TimeoutError):
         await made.connect()
@@ -263,7 +295,13 @@ async def test_a_timeout_before_any_session_only_closes_the_socket() -> None:
 
 
 async def test_a_hung_teardown_after_a_connect_timeout_is_bounded() -> None:
+    """验证连接超时后的断开清理受时长限制并最终关闭套接字。"""
+
     def stuck_teardown(client: FakeClient) -> None:
+        """构造会话建立后断开过程挂起的模拟客户端。
+
+        Args: client。
+        """
         grant_server_session(client)
         client.is_disconnect_hung = True
 
@@ -280,6 +318,7 @@ async def test_a_hung_teardown_after_a_connect_timeout_is_bounded() -> None:
 
 
 async def test_a_cancelled_connect_closes_the_half_open_socket() -> None:
+    """验证连接任务被取消后关闭半开套接字。"""
     made, built = make_driver(is_connect_hung=True)
     connecting = asyncio.create_task(made.connect())
     await asyncio.sleep(0)
@@ -290,12 +329,14 @@ async def test_a_cancelled_connect_closes_the_half_open_socket() -> None:
 
 
 async def test_a_successful_connect_keeps_its_socket() -> None:
+    """验证连接成功后保持套接字处于打开状态。"""
     made, built = make_driver()
     await made.connect()
     assert built[0].is_socket_closed is False
 
 
 async def test_disconnect_clears_the_session() -> None:
+    """验证断开连接后清除会话状态并拒绝后续请求。"""
     made, built = make_driver()
     await made.connect()
     await made.disconnect()
@@ -305,6 +346,7 @@ async def test_disconnect_clears_the_session() -> None:
 
 
 async def test_subscribe_splits_batches_per_sampling_interval() -> None:
+    """验证订阅按不同采样周期拆分批次。"""
     made, built = make_driver()
     await made.connect()
     result = await made.subscribe(
@@ -317,7 +359,7 @@ async def test_subscribe_splits_batches_per_sampling_interval() -> None:
 async def test_subscribe_and_unsubscribe_chunk_monitored_items_by_limit() -> (
     None
 ):
-    """BUG-036: 同周期大批量订阅与退订按 MAX_NODES_PER_READ 分片发送。"""
+    """验证同周期大批量订阅与退订按单次节点上限分片发送。"""
     made, built = make_driver()
     await made.connect()
     count = MAX_NODES * 2 + 5
@@ -340,6 +382,10 @@ async def test_subscribe_and_unsubscribe_chunk_monitored_items_by_limit() -> (
 async def test_out_of_range_node_id_does_not_block_other_points(
     address: str,
 ) -> None:
+    """验证越界 NodeId 仅被单独拒绝且不影响其他合法点位。
+
+    Args: address。
+    """
     made, built = make_driver()
     await made.connect()
     points = [PointSpec("broken", address, 1000), make_spec("ok")]
@@ -357,6 +403,7 @@ async def test_out_of_range_node_id_does_not_block_other_points(
 
 
 async def test_subscribe_reads_a_stable_point_without_notifications() -> None:
+    """验证无主动变更通知的稳定点位在订阅时获得初值回调。"""
     made, built = make_driver()
     await made.connect()
     built[0].values = {"ns=2;s=stable": ua.DataValue(Value=ua.Variant(21.5))}
@@ -369,6 +416,7 @@ async def test_subscribe_reads_a_stable_point_without_notifications() -> None:
 
 
 async def test_subscribe_keeps_points_outside_this_batch_registered() -> None:
+    """验证增量订阅不会覆盖此前已注册的其他点位。"""
     made, built = make_driver()
     await made.connect()
     made.load_points([make_spec("kept"), make_spec("added")])
@@ -378,6 +426,7 @@ async def test_subscribe_keeps_points_outside_this_batch_registered() -> None:
 
 
 async def test_unsubscribe_returns_how_many_were_really_dropped() -> None:
+    """验证退订返回实际移除的点位数量。"""
     made, built = make_driver()
     await made.connect()
     await made.subscribe([make_spec("a"), make_spec("b")], lambda *_: None)
@@ -387,7 +436,7 @@ async def test_unsubscribe_returns_how_many_were_really_dropped() -> None:
 
 
 async def test_a_failed_unsubscribe_still_stops_routing_the_points() -> None:
-    # 退订回包丢了也不许让删掉的点位继续进快照与归档
+    """验证退订调用失败后仍停止向回调路由已退订点位。"""
     made, built = make_driver()
     await made.connect()
     seen: list[tuple[object, ...]] = []
@@ -405,6 +454,7 @@ async def test_a_failed_unsubscribe_still_stops_routing_the_points() -> None:
 
 
 async def test_read_many_returns_one_entry_per_requested_point() -> None:
+    """验证批量读取为每个请求点位返回一条对应样本。"""
     made, built = make_driver()
     await made.connect()
     made.load_points([make_spec("a")])
@@ -414,6 +464,7 @@ async def test_read_many_returns_one_entry_per_requested_point() -> None:
 
 
 async def test_read_many_without_any_known_point_asks_nobody() -> None:
+    """验证无已注册点位时批量读取不向服务端发起查询。"""
     made, built = make_driver()
     await made.connect()
     samples = await made.read_many(["ghost"])
@@ -422,7 +473,7 @@ async def test_read_many_without_any_known_point_asks_nobody() -> None:
 
 
 async def test_read_many_splits_batches_at_max_nodes_per_read() -> None:
-    """⚠ 超 MaxNodesPerRead 是整批被拒，现象是这一轮**一个值都没有**。"""
+    """验证批量读取按单次最大节点数拆分请求并完整返回全部样本。"""
     made, built = make_driver()
     await made.connect()
     codes = [f"p{index}" for index in range(MAX_NODES + 1)]
@@ -436,7 +487,7 @@ async def test_read_many_splits_batches_at_max_nodes_per_read() -> None:
 
 
 async def test_read_many_keeps_the_order_across_the_batch_seam() -> None:
-    """⚠ 各批的回包按位置拼回请求顺序：拼错是把值配到别的点位上，不报错。"""
+    """验证批量读取跨分片边界保持请求与响应的顺序一致。"""
     made, built = make_driver()
     await made.connect()
     codes = [f"p{index}" for index in range(MAX_NODES + 2)]
@@ -451,6 +502,10 @@ async def test_read_many_keeps_the_order_across_the_batch_seam() -> None:
 async def test_read_many_discards_misaligned_batch_only(
     response_size: int,
 ) -> None:
+    """验证仅丢弃响应长度错位的批次而不影响其他正常批次。
+
+    Args: response_size。
+    """
     made, built = make_driver()
     await made.connect()
     codes = [f"p{index}" for index in range(MAX_NODES + 2)]
@@ -468,6 +523,7 @@ async def test_read_many_discards_misaligned_batch_only(
 
 
 async def test_browse_from_the_root_uses_the_objects_folder() -> None:
+    """验证从根节点浏览时以 Objects 目录作为起点。"""
     made, built = make_driver()
     await made.connect()
     built[0].nodes.objects.children = [
@@ -482,6 +538,7 @@ async def test_browse_from_the_root_uses_the_objects_folder() -> None:
 
 
 async def test_browse_asks_the_field_what_type_each_variable_is() -> None:
+    """验证浏览结果查询并填充各变量节点的数据类型。"""
     made, built = make_driver()
     await made.connect()
     built[0].nodes.objects.children = [
@@ -502,7 +559,7 @@ async def test_browse_asks_the_field_what_type_each_variable_is() -> None:
 
 
 async def test_browse_only_asks_about_the_variables() -> None:
-    """⚠ 对象节点当不了点位，问它的类型是白花一次设备往返。"""
+    """验证浏览过程仅对变量节点查询数据类型。"""
     made, built = make_driver()
     await made.connect()
     built[0].nodes.objects.children = [
@@ -514,6 +571,7 @@ async def test_browse_only_asks_about_the_variables() -> None:
 
 
 async def test_a_layer_without_variables_costs_no_extra_round_trip() -> None:
+    """验证不含变量节点的层级浏览不会发起数据类型查询。"""
     made, built = make_driver()
     await made.connect()
     built[0].nodes.objects.children = [make_child("Dev", is_variable=False)]
@@ -522,7 +580,7 @@ async def test_a_layer_without_variables_costs_no_extra_round_trip() -> None:
 
 
 async def test_the_type_read_is_split_into_batches() -> None:
-    """⚠ 服务端的 MaxNodesPerRead 一超就是整批被拒，不是截断。"""
+    """验证数据类型批量查询按单次节点上限拆分批次。"""
     made, built = make_driver()
     await made.connect()
     count = MAX_NODES + 1
@@ -537,7 +595,7 @@ async def test_the_type_read_is_split_into_batches() -> None:
 
 
 async def test_the_tree_still_comes_back_when_types_cannot_be_read() -> None:
-    """⚠ 类型只是建点位时的预选值：为它让整棵地址空间浏览不出来是本末倒置。"""
+    """验证数据类型查询失败时仍返回浏览树且类型留空。"""
     made, built = make_driver()
     await made.connect()
     built[0].nodes.objects.children = [make_child("Temp", is_variable=True)]
@@ -549,6 +607,7 @@ async def test_the_tree_still_comes_back_when_types_cannot_be_read() -> None:
 
 
 async def test_browse_from_a_parent_addresses_that_node() -> None:
+    """验证指定父节点浏览时以对应节点作为起点。"""
     made, built = make_driver()
     await made.connect()
     items = await made.browse("ns=2;s=Dev")
@@ -557,24 +616,21 @@ async def test_browse_from_a_parent_addresses_that_node() -> None:
 
 
 async def test_subscribe_updates_publish_interval_for_faster_points() -> None:
-    """新增更快的采样点位时须调用 ModifySubscription 缩短发布周期。"""
+    """验证订阅周期变化时发布周期按最快活跃点位同步收敛。"""
     made, built = make_driver()
     await made.connect()
     await made.subscribe([make_spec("slow", 60_000)], lambda *_: None)
     assert built[0].subscription.period == 60_000
     assert built[0].subscription.updated == []
 
-    # 新增更快点位时必须下发 ModifySubscription 缩短发布周期
     await made.subscribe([make_spec("fast", 200)], lambda *_: None)
     assert len(built[0].subscription.updated) == 1
     assert built[0].subscription.updated[0].RequestedPublishingInterval == 200.0
     assert built[0].subscription.period == 200.0
 
-    # 已有更快点位时再追加慢点位，不重复更新发布周期
     await made.subscribe([make_spec("other_slow", 10_000)], lambda *_: None)
     assert len(built[0].subscription.updated) == 1
 
-    # 退订快点位并把慢点位调快到 500ms，发布周期同步收敛到 500ms
     await made.unsubscribe(["fast", "slow"])
     await made.subscribe([make_spec("slow", 500)], lambda *_: None)
     assert len(built[0].subscription.updated) == 2

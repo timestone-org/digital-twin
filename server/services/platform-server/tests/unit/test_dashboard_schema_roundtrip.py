@@ -1,20 +1,15 @@
-"""出参模型经 JSON 往返之后还得validate 得回来。
-
-⚠ 幂等缓存存的是 `model_dump(mode="json", by_alias=True)`、取的是
-`model_validate`（见 `services/idempotency.py`）。只给 `serialization_alias`
-的字段会让这条路断掉：dump 出的是别名、validate 只认字段名，于是**带幂等键的
-重放请求 500**，而首次请求完全正常——测不到、也看不出来。
-"""
+"""校验节点出参模型经过 JSON 序列化往返后的字段别名与反序列化契约。"""
 
 import uuid
 from datetime import UTC, datetime
 
 from platform_server.apps.dashboard.schemas import NodeOut
 
-GEOMETRY_ALIASES = ("x", "y", "w", "h")
+GEOMETRY_ALIASES = ("x", "y", "w", "h")  # 节点几何短别名
 
 
 def _node() -> NodeOut:
+    """构造测试用节点出参对象。"""
     now = datetime.now(UTC)
     return NodeOut(
         id=uuid.uuid4(),
@@ -35,13 +30,14 @@ def _node() -> NodeOut:
 
 
 def test_geometry_serializes_under_the_short_names() -> None:
+    """验证节点几何字段序列化时输出短别名。"""
     dumped = NodeOut.model_dump(_node(), mode="json", by_alias=True)
 
     assert all(alias in dumped for alias in GEOMETRY_ALIASES)
 
 
 def test_a_node_survives_the_idempotency_cache_round_trip() -> None:
-    # 这一条正是缓存重放走的那条路：dump 进缓存，validate 取回
+    """验证节点出参经 JSON 别名序列化后可正确反序列化还原。"""
     original = _node()
 
     restored = NodeOut.model_validate(
@@ -57,6 +53,5 @@ def test_a_node_survives_the_idempotency_cache_round_trip() -> None:
 
 
 def test_construction_by_field_name_still_works() -> None:
-    # presenter 一律按字段名构造；只给 alias（而非 validation_alias）会把合成
-    # __init__ 的形参名换成别名，那样 pyright 会把每一处 presenter 判红
+    """验证节点出参模型仍支持按 Python 字段名构造。"""
     assert _node().width_px == 400

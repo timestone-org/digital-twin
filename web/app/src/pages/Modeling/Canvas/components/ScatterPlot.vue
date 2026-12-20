@@ -1,14 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 散点五态：真值对预测（pairs）、残差诊断（residual）、按行序或
- * 时间的序列（series）、正态 QQ、比率曲线（curve）。十个算子（两种回归、树、
- * 残差分析、两种评估、重采样、滞后、滚动、主成分）共用这一张画法，规格 §7
- * 「同一个语义永远同一个外形」。
- *
- * ⚠ 颜色不作唯一编码：「之前」那一路除了灰还空心，多路序列除了色相还有各自的
- * 标记形状与线型，参考线与阈值线的线型也不同。
- * ⚠ 参考几何一律走文字色不走 `--border-strong`：后者压在浅色面板底上只有
- * 1.38:1，远不到 WCAG 1.4.11 对非文本图形的 3:1（口径与实测见 §7 的配色表）。
+ * @fileoverview 通用散点与曲线图组件，支持真值对比、残差诊断、序列、QQ 与比率曲线等展示模式。
  */
 import { computed } from 'vue'
 
@@ -31,7 +23,7 @@ const props = withDefaults(
     band?: ScatterBand | null
     isTruncated?: boolean
     note?: string
-    /** curve 态画不画那条对角线；ROC 与校准要，PR 的基准是另一条横线。 */
+    /** 在曲线模式下是否绘制对角参考线。 */
     diagonal?: boolean
   }>(),
   {
@@ -202,8 +194,6 @@ const view = computed(() =>
 
 <style scoped lang="scss">
 .dt-ml-scatter {
-  // 上限归摆放它的那一区给，44rem 只是兜底（规格 §3.2 的主体图宽度）：viewBox
-  // 会把 7px 的刻度字连同线宽一起等比放大，没有上限的宽容器里字就成了三四倍
   max-width: var(--dt-ml-chart-max, 44rem);
   margin: 0;
 
@@ -244,18 +234,15 @@ const view = computed(() =>
     text-anchor: start;
   }
 
-  // 坐标轴与刻度字同一档：全部内置预设里最低 4.61:1
   &__axis {
     stroke: var(--text-disabled);
   }
 
-  // 理想对角线是 pairs 态的基准，走高对比度文字色
   &__ideal {
     stroke: var(--text-secondary);
     stroke-dasharray: 4 3;
   }
 
-  // ±σ 带：淡底之外还有两条虚边与一个文字标签
   &__band {
     text-anchor: end;
 
@@ -269,9 +256,6 @@ const view = computed(() =>
   &__rule {
     stroke-dasharray: 4 3;
 
-    // 两条都走文字色，靠线宽与虚线疏密分：阈值线更粗更疏，且各自带文字标签。
-    // ⚠ 阈值线不再走 --state-warning——它在浅色预设下最低只有 2.08:1，而零残差线
-    // 这类基准一旦看不见，整张残差图就没有参照物了
     &--reference {
       stroke: var(--text-secondary);
     }
@@ -283,21 +267,15 @@ const view = computed(() =>
     }
   }
 
-  // 空心那几个走文字色描边、不跟着序列色：它们说的是「这一档样本不足，别照它
-  // 下结论」，跟着色轮走反倒像是另一路数据
   &__hollow {
     fill: none;
     stroke: var(--text-secondary);
     stroke-width: 1;
   }
 
-  // ⚠ 系列色顺序：主 → 警示 → 危险 → 成功 → 次强调 → 静默。第二档不能是
-  // --state-success——它与 --accent-primary 在翡翠绿下色相只差 10.7°，两路序列
-  // 会塌成同一片绿；换成 --state-warning 之后六套里最小差 46.9°（§7 的配色表）
   &__dots {
     stroke-width: 1;
 
-    // 「之前」那一路：空心描边、无填充
     &--before {
       fill: none;
       stroke: var(--text-disabled);

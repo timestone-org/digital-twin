@@ -7,9 +7,8 @@ import { computed, ref, watch } from 'vue'
 import { useFormDirty } from '@/composables/useFormDirty'
 import DeploymentVersionPicker from './DeploymentVersionPicker.vue'
 
-// 配额的两个上限，与库上的 CHECK 同一份口径
-const MAX_ROWS = 1000
-const MAX_RATE = 6000
+const MAX_ROWS = 1000 // 单次请求最大行数上限
+const MAX_RATE = 6000 // 每分钟最大调用次数上限
 const props = defineProps<{
   deployment: ModelDeployment
   isBusy: boolean
@@ -27,6 +26,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
+/** 模型服务编辑表单数据。 */
 interface DeploymentForm {
   name: string
   versionId: string
@@ -43,6 +43,11 @@ const form = ref<DeploymentForm>({
 
 const versionReady = ref(false)
 
+/**
+ * 判断配额数值是否为允许范围内的正整数。
+ * @param value 待校验的配额数值
+ * @param max 允许的最大值
+ */
 function isValidQuota(value: number | undefined, max: number): value is number {
   return (
     value !== undefined && Number.isInteger(value) && value >= 1 && value <= max
@@ -70,10 +75,12 @@ const canSubmit = computed(
     isValidQuota(form.value.rateLimit, MAX_RATE),
 )
 
-// ⚠ 这个弹窗有五个输入，关掉前必须问一句：直接关等于把刚填的一整屏悄悄丢掉
 const dirty = useFormDirty(() => form.value)
 
-/** 按部署当前版本与配额回填。 */
+/**
+ * 按部署当前配置生成表单初始值。
+ * @param row 待回填的模型服务记录
+ */
 function refill(row: ModelDeployment): DeploymentForm {
   return {
     name: row.name,
@@ -92,6 +99,7 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
+/** 校验表单并提交编辑结果。 */
 function submit(): void {
   const { maxRows, rateLimit } = form.value
   if (
@@ -134,8 +142,6 @@ function submit(): void {
         :disabled="isBusy"
         @ready="versionReady = $event"
       />
-      <!-- ⚠ 数值用 DtNumberInput 不是 DtInput：后者的 modelValue 是 string，
-           `v-model.number` 会把一个 number 塞进 string 里 -->
       <DtNumberInput
         v-model="form.maxRows"
         label="单次请求行数上限"

@@ -1,13 +1,4 @@
-/**
- * @fileoverview 把 publisher 推来的条目解成 `PointSample`。
- * 条目形状由 platform-server 的 `apps/collect/services/point_frames.py` 定：
- * `{nodeKey, state, value, timestampMs, quality}`，**`error` 档不带 value**。
- *
- * ⚠ 逐字段窄化，不写 `as`：推送方与前端各改各的时，断言会让错形状一路流进
- * 渲染层，最后崩在某个深层组件里，而不是在这里说「这条条目形状不对」。
- * ⚠ 认不出来的条目直接丢，但**丢也要丢得干净**——绝不退化成一个 value 为
- * undefined 的 `ok`，那与「现场报了空值」长得一模一样。
- */
+/** @fileoverview 解码实时点位推送帧条目并生成大屏、公开大屏及采集源订阅主题。 */
 import type {
   PointQuality,
   PointReadingSample,
@@ -15,23 +6,33 @@ import type {
 } from '@dt/contracts'
 import { POINT_QUALITIES } from '@dt/contracts'
 
-/** 解出来的一条：点位身份 + 读数。 */
+/** 解码后的点位标识与读数样本。 */
 export interface DecodedPoint {
   nodeKey: string
   sample: PointSample
 }
 
+/**
+ * 判断未知值是否为普通键值对象。
+ * @param value 待检查的值
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * 将原始质量值规范化为已知质量等级，无法识别时回退为不确定。
+ * @param raw 原始质量字段值
+ */
 function toQuality(raw: unknown): PointQuality {
-  // ⚠ 认不出的质量位按 uncertain：按 good 处理等于替现场担保，按 bad 又会把
-  // 一批本来可用的读数全打成不可用
   return POINT_QUALITIES.find((quality) => quality === raw) ?? 'uncertain'
 }
 
-/** 解码带最后值或当前值的读数。 */
+/**
+ * 解码包含有效值或最后已知值的点位读数条目。
+ * @param item 原始推送条目对象
+ * @param state 读数状态
+ */
 function decodeReading(
   item: Record<string, unknown>,
   state: PointReadingSample['state'],
@@ -55,8 +56,8 @@ function decodeReading(
 }
 
 /**
- * 解一条条目。
- * @param item 推送条目
+ * 解码单条点位推送条目；形状不合法时返回 null。
+ * @param item 原始推送条目
  */
 export function decodePointItem(item: unknown): DecodedPoint | null {
   if (!isRecord(item)) return null
@@ -82,8 +83,8 @@ export function decodePointItem(item: unknown): DecodedPoint | null {
 }
 
 /**
- * 解一整帧的 `payload`：`{ items: [...] }`。
- * @param payload data 帧的载荷
+ * 解码整帧点位载荷中的所有合法条目。
+ * @param payload 推送帧载荷
  */
 export function decodePointItems(payload: unknown): DecodedPoint[] {
   if (!isRecord(payload)) return []
@@ -98,30 +99,24 @@ export function decodePointItems(payload: unknown): DecodedPoint[] {
 }
 
 /**
- * 一张大屏的推送主题。
- * @param dashboardId 大屏 id
+ * 生成指定大屏的实时推送主题名。
+ * @param dashboardId 大屏标识
  */
 export function dashboardTopic(dashboardId: string): string {
   return `dashboard:${dashboardId}`
 }
 
 /**
- * 一张**公开**大屏的推送主题：拿公开令牌换来的那个别名。
- * ⚠ 它不是 `dashboard:{id}`：公开面拿不到大屏 id（ADR-0014），服务端按票据
- * 把真主题换成这个别名，帧发出来时也用它（ADR-0021）。写成真主题的话订阅会
- * 被拒，而页面只表现为「永远没有值」。
- * @param publicToken 公开令牌，就是地址里的那一段
+ * 生成公开大屏的实时推送主题名。
+ * @param publicToken 公开访问令牌
  */
 export function publicTopic(publicToken: string): string {
   return `public:${publicToken}`
 }
 
 /**
- * 一个采集数据源的推送主题，与 platform-server 的 `apps/collect/services/
- * topics.py` 同形。
- * ⚠ 与 `dashboardTopic` 是两个前缀、两个推送方：写串了 hub 会以「主题未登记」
- * 拒订，而页面只表现为「永远没有值」。
- * @param sourceId 数据源 id
+ * 生成采集数据源的实时推送主题名。
+ * @param sourceId 数据源标识
  */
 export function collectTopic(sourceId: string): string {
   return `collect:${sourceId}`

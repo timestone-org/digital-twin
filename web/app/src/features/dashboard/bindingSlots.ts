@@ -1,10 +1,4 @@
-/**
- * @fileoverview 绑定槽在面板上摊成几行：普通槽一行，数组槽 N 行 × 每行若干子槽。
- * 落库形状 `rows[0].value` 见 docs/DASHBOARD_DESIGN.md §4.2。
- *
- * ⚠ 行号必须**连续且从 0 起**，服务端会校验。所以「删中间一行」是把它后面的
- * 整体前移一格，不是留个洞——留洞的话保存时整批被拒，而拒的原因看着与这次操作无关。
- */
+/** @fileoverview 绑定槽行与分组的纯转换逻辑，支持普通槽展开、数组槽行维护与点位写入。 */
 import {
   remapComputeBindings,
   type BindingPayload,
@@ -13,15 +7,20 @@ import {
 
 /** 面板上的一个可绑位置。 */
 export interface BindingSlotRow {
-  /** 落库的 `fieldKey`。 */
+  /** 落库使用的字段键。 */
   fieldKey: string
-  /** 这个位置的槽声明（数组槽落到行内子槽上）。 */
+  /** 该位置的槽位声明。 */
   spec: BindingSpec
-  /** 数组槽的行号，普通槽没有。 */
+  /** 数组槽的行号，普通槽为空。 */
   rowIndex?: number
 }
 
-/** 数组槽第 index 行、子槽 sub 的 fieldKey。 */
+/**
+ * 拼装数组槽指定行与子槽的字段键。
+ * @param slotKey 数组槽键
+ * @param index 行号
+ * @param sub 子槽键
+ */
 export function rowFieldKey(
   slotKey: string,
   index: number,
@@ -31,9 +30,9 @@ export function rowFieldKey(
 }
 
 /**
- * 按槽声明的 `arrayFields` 把实体级行表展开到每个可绑子槽；单子槽或无声明原样保留。
- * ⚠ 保留底层行表「每实体一行」的不变量（计数/重排/界面标题依赖它），只在需要逐子槽
- * 读写、校验或照抄的入口显式展开。
+ * 将实体级行表按槽声明展开为逐子槽行列表，单子槽或无声明时原样保留。
+ * @param rows 原始行表
+ * @param specs 槽声明列表
  */
 export function expandSubSlotRows<
   T extends { slotKey: string; index: number; fieldKey: string },
@@ -56,7 +55,11 @@ export function expandSubSlotRows<
   })
 }
 
-/** 一个数组槽当前有几行：按已有绑定里出现过的最大行号 + 1。 */
+/**
+ * 计算指定数组槽当前已占用的行数。
+ * @param bindings 该节点全部绑定
+ * @param slotKey 数组槽键
+ */
 export function arrayRowCount(
   bindings: readonly BindingPayload[],
   slotKey: string,
@@ -98,7 +101,7 @@ export function slotRows(
 }
 
 /**
- * 删掉数组槽的第 index 行，其后各行整体前移一格。
+ * 删除数组槽指定行并将后续行号连续前移。
  * @param bindings 该节点全部绑定
  * @param slotKey 数组槽键
  * @param index 要删的行号
@@ -109,6 +112,10 @@ export function withRowRemoved(
   index: number,
 ): BindingPayload[] {
   const prefix = `${slotKey}[`
+  /**
+   * 映射删除行后的新字段键，待删除行返回 null。
+   * @param fieldKey 原始字段键
+   */
   const mapKey = (fieldKey: string): string | null => {
     if (!fieldKey.startsWith(prefix)) return fieldKey
     const closing = fieldKey.indexOf(']', prefix.length)
@@ -116,8 +123,6 @@ export function withRowRemoved(
     const at = Number(fieldKey.slice(prefix.length, closing))
     if (at === index) return null
     if (at < index) return fieldKey
-    // ⚠ 从 `]` 开始接回去：从 `closing + 1` 接会把右括号一起吃掉，
-    // 拼出来的 `rows[0.value` 在服务端是一条谁也匹配不上的槽键
     return `${prefix}${at - 1}${fieldKey.slice(closing)}`
   }
   const kept: BindingPayload[] = []
@@ -134,10 +139,9 @@ export function withRowRemoved(
 }
 
 /**
- * 把挑到的点位写进一条绑定：历史序列写 `detailJson.nodeKey` 并保留分桶口径
- * （`interval` / `aggregate` / `timezone`），其余来源写 `nodeKey`。
+ * 将选中的点位写入绑定记录，历史来源同时保留已有分桶口径。
  * @param current 当前绑定
- * @param pointKey 点位在设备上的身份
+ * @param pointKey 点位标识
  */
 export function withPickedPoint(
   current: BindingPayload,

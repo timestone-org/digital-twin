@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 批量导入预检明细区：状态筛选、关键字检索、异常行 CSV 导出与分页预览。
- */
+/** @fileoverview 批量导入预检明细区，支持状态筛选、检索、异常行导出与分页预览。 */
 import { computed, ref, watch } from 'vue'
 import type { DtTableColumn } from '@dt/contracts'
 import {
@@ -21,6 +19,7 @@ import type {
   ImportPreviewStatus,
 } from '../scripts/useCsvPreflight'
 
+/** 预检明细筛选分类。 */
 type FilterKey = 'all' | 'new' | 'update' | 'skip' | 'issue'
 
 const props = defineProps<{
@@ -36,6 +35,7 @@ const emit = defineEmits<{
   exportErrors: []
 }>()
 
+// 预检明细表列定义
 const PREVIEW_COLUMNS: readonly DtTableColumn[] = [
   { key: 'line', label: '行', width: '4.5rem' },
   { key: 'status', label: '状态', width: '4.75rem' },
@@ -45,8 +45,9 @@ const PREVIEW_COLUMNS: readonly DtTableColumn[] = [
   { key: 'detail', label: '预检说明' },
 ]
 
-const PAGE_SIZES = [10, 20, 50, 100] as const
+const PAGE_SIZES = [10, 20, 50, 100] as const // 分页可选条数
 
+// 各预检状态的标签与说明
 const STATUS_META: Record<
   ImportPreviewStatus,
   {
@@ -136,10 +137,18 @@ watch([activeFilter, keyword], () => {
   page.value = 1
 })
 
+/**
+ * 切换当前预检明细筛选分类。
+ * @param next 目标筛选分类
+ */
 function setFilter(next: FilterKey): void {
   activeFilter.value = next
 }
 
+/**
+ * 获取预检状态对应的展示元数据。
+ * @param status 预检行状态
+ */
 function statusMeta(status: ImportPreviewStatus) {
   return STATUS_META[status]
 }

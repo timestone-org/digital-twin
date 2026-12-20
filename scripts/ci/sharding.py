@@ -20,7 +20,7 @@ JOB_SLOTS: Mapping[str, int] = {
     "contracts": 1,
     "supply-chain": 1,
 }
-DEFAULT_OTHER_SLOTS = 9
+DEFAULT_OTHER_SLOTS = 9  # 未指定作业列表时预留的并发槽位数
 # 轻量后端套件的参考耗时（秒），用于决定是否拆片与均衡分配。
 REST_WEIGHTS: Mapping[str, int] = {
     "knowledge": 180,
@@ -35,14 +35,18 @@ REST_WEIGHTS: Mapping[str, int] = {
     "timeseries": 5,
     "collectwire": 5,
 }
-DEFAULT_REST_WEIGHT = 30
-REST_SPLIT_MIN_WEIGHT = 200
+DEFAULT_REST_WEIGHT = 30  # 未登记轻量套件的默认参考耗时（秒）
+REST_SPLIT_MIN_WEIGHT = 200  # 触发轻量套件拆分的最小总耗时（秒）
+# 核心套件参考负载
 SUITE_LOADS: Mapping[str, int] = {"platform": 2600, "opcua": 470}
+# 各套件分片上限
 MAX_SHARDS: Mapping[str, int] = {"platform": 10, "opcua": 4, "rest": 2}
 
 
 @dataclass(frozen=True)
 class Shard:
+    """单个后端测试分片的计划信息。"""
+
     suite: str
     index: int
     count: int
@@ -50,6 +54,8 @@ class Shard:
 
 
 class Manifest(TypedDict):
+    """分片运行记录的收集全集与实跑用例清单。"""
+
     collected: list[str]
     selected: list[str]
 
@@ -72,12 +78,14 @@ def split_rest_suites(suites: Iterable[str], count: int) -> list[list[str]]:
 
 
 def _rest_suites(selected: set[str] | None) -> list[str]:
+    """筛选除核心套件外的轻量后端套件列表。Args: selected。"""
     if selected is None:
         return sorted(REST_WEIGHTS)
     return sorted(selected - {"platform", "opcua"})
 
 
 def _other_slots(jobs: set[str] | None) -> int:
+    """计算同期其他作业占用的并发槽位总数。Args: jobs。"""
     if jobs is None:
         return DEFAULT_OTHER_SLOTS
     return sum(JOB_SLOTS.get(job, 0) for job in jobs)
@@ -86,7 +94,7 @@ def _other_slots(jobs: set[str] | None) -> int:
 def _allocate_counts(
     budget: int, loads: Mapping[str, int], caps: Mapping[str, int]
 ) -> dict[str, int]:
-    """在总并发预算内贪心把槽位分给当前最重的套件。
+    """在总并发预算内将槽位分配给负载更高的套件。
 
     Args: budget, loads, caps。
     """
@@ -105,6 +113,7 @@ def _allocate_counts(
 def _active_loads(
     selected: set[str] | None, rest: list[str]
 ) -> tuple[dict[str, int], dict[str, int]]:
+    """计算当前选测套件的参考负载与分片上限。Args: selected, rest。"""
     loads: dict[str, int] = {}
     caps: dict[str, int] = {}
     for suite in ("platform", "opcua"):
@@ -167,7 +176,6 @@ def split_tests(
         files[node.split("::", 1)[0]].append(node)
     if not 1 <= count <= len(files):
         raise ValueError("分片数量必须在 1 和文件数之间")
-    # 首轮按文件用例数估重。已知文件的每用例成本给新增文件作参考。
     known = {name: weights[name] for name in files if weights.get(name, 0) > 0}
     measured = sum(len(files[name]) for name in known)
     per_test = sum(known.values()) / measured if measured else 1.0
@@ -231,6 +239,7 @@ def _load_timings(path: Path) -> dict[str, dict[str, float]]:
 
 
 def _planned_jobs() -> set[str] | None:
+    """从环境变量读取本轮计划执行的作业名集合。"""
     raw = os.environ.get("CI_JOBS", "").strip()
     if not raw:
         return None
@@ -241,7 +250,6 @@ def _planned_jobs() -> set[str] | None:
 def write_plan(profile: str, path: Path, output: Path) -> None:
     """固定一轮流水线使用的矩阵和耗时快照。Args: profile, path, output。"""
     timings = _load_timings(path)
-    # act 串行执行，单独选测时避免多次装依赖和建库。
     if os.environ.get("ACT") and os.environ.get("CI_LOCAL_TEST") == "1":
         profile = "local"
     matrix = {

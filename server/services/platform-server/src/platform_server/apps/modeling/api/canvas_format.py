@@ -18,7 +18,7 @@ from platform_server.apps.modeling.services.graph_revision import (
     revision_of,
 )
 
-CANVAS_HEADER = "X-Modeling-Canvas"
+CANVAS_HEADER = "X-Modeling-Canvas"  # 画布协议格式请求头
 
 
 async def negotiate_canvas(
@@ -31,7 +31,7 @@ async def negotiate_canvas(
 
 
 def canvas_ok[T: (PipelineOut, RunOut)](record: T) -> ApiResponse[T]:
-    """为当前请求重放同一次写入的回执。Args: record。"""
+    """校验画布格式并封装响应结果。Args: record。"""
     require_canvas(record.graph.format_version)
     if not omit_canvas_field(None) and not record.computation_key:
         if isinstance(record, PipelineOut):

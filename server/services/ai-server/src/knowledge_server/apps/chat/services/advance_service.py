@@ -97,42 +97,36 @@ from llmcore.turn import (
     stream_turn,
 )
 
-# 开一个数据库会话。⚠ 留成可注入的：流式响应的生成器跑在路由函数返回之后，
-# 拿请求作用域那个会话会碰上一个已经收摊的依赖；而用例要把它换成自己那条
-# 回滚连接，否则跑一遍回合就在库里留下真数据
+# 创建数据库会话的工厂类型
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
-# 按这次对话的范围造一份工具注册表。⚠ 收工厂而不是收一份现成的：范围钉在会话
-# 上，而依赖是按请求装的——装配那一刻还不知道这一次要推进的是哪个会话
+# 按当前对话范围与引用账本构造工具注册表的工厂类型
 ToolFactory = Callable[[BaseScope, Ledger], ToolRegistry]
 
 
 @dataclass(frozen=True)
 class AdvanceDeps:
-    """推进一个回合要的那几样。"""
+    """封装推进单回合对话所需的依赖与预算配置。"""
 
     sessions: SessionFactory
     model: Responder
     tools: ToolFactory
     summarizer: Summarizer
-    # 一次工具产出最多占多少字。⚠ 按对话档模型的窗口折算（`budget`）：窗口小的
-    # 模型上，一次检索回执就能把上下文顶穿，而端点回的 400 与长度毫无关系
+    # 单次工具产出最大字符数
     tool_result_chars: int = DEFAULT_MAX_TOOL_RESULT_CHARS
-    # 回放进来的历史最多占多少字；0 = 不知道窗口，按条数窗口那一份走
+    # 历史回放最大字符数，0 表示不限
     history_chars: int = 0
-    # 整段上下文的字数预算；0 = 不知道窗口。⚠ 与上面两格是三条判据：一条管
-    # 单次产出、一条管历史、这一条管「这一轮加起来」
+    # 整段上下文总字符预算，0 表示不限
     context_chars: int = 0
     skills: SkillCatalog | None = None
     codes: frozenset[str] | None = None
 
 
 def deps_of(container: Container, caller: CallerContext) -> AdvanceDeps:
-    """从容器取出这几样；没接对话档就抛。
+    """从容器装配推进回合所需的依赖，未配置对话档时抛出异常。
 
-    Args: container, caller（只用来确认已认证；工具在进程内直调，不转发头）。
+    Args: container, caller。
     """
-    # ⚠ 问的是**此刻**：对话档的端点来自运行期可改的目录，装配了不等于能用
     if not container.answerer.can_answer:
         raise ChatUnavailable("这套部署没有接对话档，知识库对话用不了")
     lanes = strategies(lanes_of(container))
@@ -141,8 +135,6 @@ def deps_of(container: Container, caller: CallerContext) -> AdvanceDeps:
     return AdvanceDeps(
         sessions=container.database.session,
         model=container.responder,
-        # ⚠ 走注册表而不是直接造 `KnowledgeTools`：客户端那一路的名字也在
-        # 表里，于是「本该交给浏览器的工具走到了服务端」会得到一句说得清的错
         tools=lambda chosen, ledger: build_registry(
             ToolDeps(
                 sessions=container.database.session,
@@ -188,29 +180,23 @@ class ClientToolResult:
 
 @dataclass(frozen=True)
 class AdvanceInput:
-    """推进一次要的输入。用户发话与工具回填**二选一**。"""
+    """推进回合的输入，用户发话与工具回填二选一。"""
 
     user_text: str | None = None
     tool_results: list[ClientToolResult] = field(
         default_factory=list[ClientToolResult]
     )
-    # 这一页实现了哪些客户端工具（前端自报）。没报的模型看不见
+    # 前端声明可用的客户端工具名称列表
     client_tools: tuple[str, ...] = ()
     reasoning_effort: str | None = None
 
 
-# 一条客户端回执最多占多少字；窗口折出来的预算更窄时取更窄的那个
-MAX_CLIENT_RESULT_CHARS = 8000
-
-
-# 窗口宽于此阈值时放宽点位搜索回执预算，避免并行查词误删候选
-WIDE_CONTEXT_THRESHOLD_CHARS = 16_000
+MAX_CLIENT_RESULT_CHARS = 8000  # 单条客户端工具回执最大字符数
+WIDE_CONTEXT_THRESHOLD_CHARS = 16_000  # 放宽搜索回执预算的上下文阈值
 
 
 def client_result_chars(deps: AdvanceDeps) -> int:
-    """这一轮一条客户端回执最多占多少字。
-
-    ⚠ 落库那一份与喂给模型那一份必须用同一个数，否则回放与直播看到的不一样。
+    """计算本回合单条客户端回执允许的最大字符数。
 
     Args: deps。
     """
@@ -218,7 +204,7 @@ def client_result_chars(deps: AdvanceDeps) -> int:
 
 
 def search_receipt_chars(deps: AdvanceDeps) -> int:
-    """这一轮一批点位搜索回执共用多少字；小窗口保持紧凑，大窗口保留完整候选。
+    """计算本回合点位搜索回执共用的字符预算。
 
     Args: deps。
     """
@@ -235,12 +221,9 @@ def incoming_messages(
     max_chars: int = MAX_CLIENT_RESULT_CHARS,
     search_chars: int = SEARCH_RECEIPTS_MAX_CHARS,
 ) -> list[BaseMessage]:
-    """把这一次的输入摊成模型认的消息。
+    """将本次输入转换为模型可消费的消息列表。
 
-    ⚠ 工具回填必须逐条带回 `call_id`：对不上的话，模型看到的是「我问了 A，
-    回来的是 B 的答案」。
-
-    Args: payload, max_chars（一条回执最多多少字）, search_chars（搜索批预算）。
+    Args: payload, max_chars, search_chars。
     """
     if payload.user_text is not None:
         return [HumanMessage(content=payload.user_text)]
@@ -259,23 +242,20 @@ def incoming_messages(
 
 @dataclass(frozen=True)
 class LoadedContext:
-    """一次读库拿到的原料。折叠与拼装都在事务之外用它。"""
+    """封装从数据库读取的会话历史、摘要、范围与待续角标。"""
 
     rows: list[HistoryRow]
     summary: Summary | None
-    # 这个会话此刻的检索范围。⚠ 每一轮现读：用户可能在两轮之间刚改过它
+    # 当前会话的检索范围
     scope: BaseScope
-    # 上一次停在等浏览器时已发的角标；没停过就是空的
+    # 暂停等待客户端前已发出的角标
     carried: tuple[Cited, ...] = ()
 
 
 async def load_context(
     session: AsyncSession, *, chat_session_id: uuid.UUID, is_resuming: bool
 ) -> LoadedContext:
-    """读出这个会话的历史、已有摘要与检索范围。
-
-    ⚠ 只读不拼：拼装要等折叠的结果，而折叠是一次模型调用，不能在这个事务里跑
-    （database-standard：事务里禁止外部 IO）。
+    """读取指定会话的历史消息、摘要、检索范围与待续角标。
 
     Args: session, chat_session_id, is_resuming。
     """
@@ -299,11 +279,13 @@ async def load_context(
     )
 
 
-MAX_SKILL_RESTORE_CHARS = 4000
+MAX_SKILL_RESTORE_CHARS = 4000  # 技能上下文恢复最大字符数
 
 
 @dataclass(frozen=True)
 class ContextOptions:
+    """定义回合上下文组装时的预算与技能选项。"""
+
     history_chars: int = 0
     skills: tuple[SkillManifest, ...] | None = None
     restore_chars: int = MAX_SKILL_RESTORE_CHARS
@@ -319,7 +301,10 @@ def assemble(
     scope: BaseScope,
     options: ContextOptions | None = None,
 ) -> list[BaseMessage]:
-    """稳定规则、范围、摘要、历史、技能恢复按序组装。"""
+    """按序组装系统规则、范围、摘要、历史、当前输入与技能恢复内容。
+
+    Args: payload, rows, summary, scope, options。
+    """
     options = options or ContextOptions()
     selected = (
         options.skills
@@ -368,10 +353,12 @@ async def advance(
     chat_session_id: uuid.UUID,
     payload: AdvanceInput,
 ) -> AsyncIterator[TurnEvent | title_service.SessionTitled | CitationsFound]:
-    """推进、持久化并依次返回引用、标题和回合终态。"""
+    """推进单回合对话、持久化结果并依次产出引用、标题与回合终态。
+
+    Args: deps, chat_session_id, payload。
+    """
     selected = (deps.skills or default_catalog()).select(codes=deps.codes)
     loaded, messages = await _opened(deps, chat_session_id, payload, selected)
-    # ⚠ 注册表按这一轮读到的范围现造：范围改了下一轮就跟着改，不留隔夜的那份
     ledger = Ledger()
     if payload.tool_results:
         ledger.seed(loaded.carried)
@@ -412,7 +399,10 @@ def _turn_deps(
     registry: ToolRegistry,
     payload: AdvanceInput,
 ) -> TurnDeps:
-    """把业务范围、当次工具预算和模型输入投影装配在同一个回合。"""
+    """装配单回合执行所需的模型、工具预算与上下文投影配置。
+
+    Args: deps, loaded, selected, registry, payload。
+    """
     specs = _turn_specs(registry.specs, payload.client_tools)
     scoped = ScopedTurn(registry, deps.model)
     return TurnDeps(
@@ -450,13 +440,9 @@ async def _stored(
     made: tuple[TurnOutcome, list[TurnStep]],
     ledger: Ledger,
 ) -> list[Cited]:
-    """解出这一轮用到的依据，连同消息与步骤一起落库，回那几条。
+    """解析本回合引用依据并与消息及步骤一并持久化。
 
-    ⚠ 引用要在落库**之前**算出来：它跟着那条助手消息一起落，落完再算就得再写
-    一次库。不落的表现是回放时整块依据凭空消失——而依据里挂着的正是文档解析出来
-    的那几张图。
-
-    Args: deps, chat_session_id, payload, made（这一轮的结果与步骤）, ledger。
+    Args: deps, chat_session_id, payload, made, ledger。
     """
     outcome, produced = made
     cited = await with_figures(
@@ -485,14 +471,9 @@ async def _closing(
     cited: list[Cited],
     outcome: TurnOutcome,
 ) -> AsyncIterator[TurnEvent | title_service.SessionTitled | CitationsFound]:
-    """落库之后收尾的那几帧，次序是有讲究的。
+    """按顺序产出引用依据、自动标题与回合终态事件。
 
-    ⚠ 引用排在 outcome **之前**：前端拿到 outcome 就把回合标成结束了，之后
-    再来的帧要么被丢掉、要么显得像「答完了又冒出来一块」。
-
-    ⚠ 标题必须先于 outcome：前端收到 turn.done 后会立即关闭流。
-
-    Args: deps, chat_session_id, payload, cited（已落库的那几条）, outcome。
+    Args: deps, chat_session_id, payload, cited, outcome。
     """
     if cited:
         yield CitationsFound(items=tuple(cited))
@@ -508,10 +489,7 @@ async def _named(
     payload: AdvanceInput,
     outcome: TurnOutcome,
 ) -> title_service.SessionTitled | None:
-    """这一轮之后，会话还没有标题就给它起一个。
-
-    首轮进入客户端工具时也按用户问题命名，工具回填不重复起名。
-    待续时不把工具执行前的说明当作答案。
+    """在会话尚无标题时根据本轮问答自动生成标题。
 
     Args: deps, chat_session_id, payload, outcome。
     """
@@ -528,10 +506,7 @@ async def _named(
 def _offered(
     specs: tuple[ToolSpec, ...], client_tools: tuple[str, ...]
 ) -> tuple[ToolSpec, ...]:
-    """这一轮模型看得见哪些工具：服务端的全给，客户端的只给页面自报的。
-
-    ⚠ 页面没报 `user.ask` 就不下发它：下发了模型会调，而那一页渲染不出选项，
-    用户看到的是一个永远转圈的回合。
+    """筛选本回合对模型可见的服务端工具与已声明客户端工具。
 
     Args: specs, client_tools。
     """
@@ -550,9 +525,9 @@ async def _opened(
     payload: AdvanceInput,
     selected: tuple[SkillManifest, ...],
 ) -> tuple[LoadedContext, list[BaseMessage]]:
-    """读原料 → 折叠 → 拼上下文。折叠在事务之外。
+    """读取会话上下文、更新摘要并组装模型输入消息。
 
-    Args: deps, chat_session_id, payload。
+    Args: deps, chat_session_id, payload, selected。
     """
     async with deps.sessions() as session:
         loaded = await load_context(
@@ -579,7 +554,7 @@ async def _opened(
 async def _summary_of(
     deps: AdvanceDeps, chat_session_id: uuid.UUID, loaded: LoadedContext
 ) -> Summary | None:
-    """这一轮该挂哪一段摘要：同台阶复用，跨台阶重折；折不出来退回上一段。
+    """复用或重新生成超出历史窗口的会话摘要。
 
     Args: deps, chat_session_id, loaded。
     """
@@ -608,6 +583,10 @@ async def _summary_of(
 def _turn_specs(
     specs: tuple[ToolSpec, ...], client_tools: tuple[str, ...]
 ) -> tuple[ToolSpec, ...]:
+    """构建附加使用指南后的本回合可见工具声明列表。
+
+    Args: specs, client_tools。
+    """
     return tuple(
         with_guides(one)
         for one in (*_offered(specs, client_tools), *METADATA_SPECS)
@@ -615,6 +594,10 @@ def _turn_specs(
 
 
 def _restore_budget(deps: AdvanceDeps) -> int:
+    """计算技能恢复内容允许占用的字符预算。
+
+    Args: deps。
+    """
     return (
         min(MAX_SKILL_RESTORE_CHARS, deps.context_chars // 8)
         if deps.context_chars > 0

@@ -1,6 +1,4 @@
-/**
- * @fileoverview 回归测试：EffectWorkspaceDialog 统一使用 requestClose 确认守卫，不叠加 DtModal :dirty 双重拦截（BUG-314）。
- */
+/** @fileoverview 特效工作台弹窗关闭守卫测试用例，验证未保存状态下统一执行关闭确认并禁用遮罩关闭。 */
 import { mount } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
@@ -53,7 +51,9 @@ vi.mock('@/pages/Assets/scripts/useEffectWorkspace', () => ({
 
 import EffectWorkspaceDialog from '@/pages/Assets/components/EffectWorkspaceDialog.vue'
 
+/** 验证特效工作台弹窗的脏态关闭确认契约。 */
 describe('EffectWorkspaceDialog 脏态关闭契约', () => {
+  /** 验证未保存状态下禁用遮罩关闭并统一委托关闭确认处理。 */
   it('不启用 DtModal :dirty 双重守卫，脏态禁用遮罩关闭并统一委托 requestClose', async () => {
     requestCloseMock.mockClear()
     const wrapper = mount(EffectWorkspaceDialog, {

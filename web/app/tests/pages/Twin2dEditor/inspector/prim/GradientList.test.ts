@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：局部渐变的增删、两档互换与色标子表；渐变 id 是身份，改不得。
- *
- * ⚠ 坐标恒是包围盒的 0..1，与 vec 的坐标口径无关——跟着乘一遍盒尺寸会让渐变整个跑到
- * 形状外面去，画面上只剩纯色。
- * ⚠ 新条目照归一化缺省来的话一个色标都没有，加一条等于什么都没发生。
- */
+/** @fileoverview 局部渐变列表编辑组件契约测试，覆盖增删、引用高亮、类型切换、坐标编辑、色标管理与失焦事件。 */
 import type { Twin2dGradient, Twin2dGradientStop } from '@dt/twin2d'
 import { DtSelect } from '@dt/ui'
 import { mount } from '@vue/test-utils'
@@ -12,9 +6,15 @@ import { describe, expect, it } from 'vitest'
 
 import GradientList from '@/pages/Twin2dEditor/components/inspector/prim/GradientList.vue'
 
+/** 线性渐变类型别名。 */
 type LinearGradient = Extract<Twin2dGradient, { kind: 'linear' }>
+/** 径向渐变类型别名。 */
 type RadialGradient = Extract<Twin2dGradient, { kind: 'radial' }>
 
+/**
+ * 构造用于测试的线性渐变数据。
+ * @param over 覆盖默认字段的属性对象
+ */
 function linear(
   over: Partial<Omit<LinearGradient, 'kind'>> = {},
 ): LinearGradient {
@@ -30,6 +30,10 @@ function linear(
   }
 }
 
+/**
+ * 构造用于测试的径向渐变数据。
+ * @param stops 渐变色标列表
+ */
 function radial(stops: readonly Twin2dGradientStop[] = []): RadialGradient {
   return {
     kind: 'radial',
@@ -43,21 +47,35 @@ function radial(stops: readonly Twin2dGradientStop[] = []): RadialGradient {
   }
 }
 
+/**
+ * 挂载局部渐变列表编辑组件。
+ * @param rows 初始渐变列表
+ * @param usedId 当前正被引用的渐变标识
+ */
 function mountList(rows: readonly Twin2dGradient[] = [linear()], usedId = '') {
   return mount(GradientList, {
     props: { modelValue: rows, usedId, hint: '还没有渐变' },
   })
 }
 
+/** 组件挂载包装器类型。 */
 type Wrapper = ReturnType<typeof mountList>
 
+/**
+ * 获取组件最近一次向外写回的渐变列表。
+ * @param wrapper 组件挂载包装器
+ */
 function lastWrite(wrapper: Wrapper): readonly Twin2dGradient[] {
   const events = wrapper.emitted('update:modelValue')
   if (!events?.length) throw new Error('没有写回渐变表')
   return events[events.length - 1]?.[0] as readonly Twin2dGradient[]
 }
 
-/** 按 data-test 取那一个下拉。 */
+/**
+ * 按 data-test 查找下拉选择器组件。
+ * @param wrapper 组件挂载包装器
+ * @param test 目标 data-test 标识
+ */
 function selectAt(wrapper: Wrapper, test: string) {
   const found = wrapper
     .findAllComponents(DtSelect)
@@ -66,7 +84,9 @@ function selectAt(wrapper: Wrapper, test: string) {
   return found
 }
 
+/** 验证局部渐变条目增删与引用提示契约。 */
 describe('增删', () => {
+  /** 验证空表时展示空状态说明与新增按钮。 */
   it('空表时给说明与新增键', () => {
     const wrapper = mountList([])
 
@@ -74,7 +94,7 @@ describe('增删', () => {
     expect(wrapper.find('[data-test="grad-add"]').exists()).toBe(true)
   })
 
-  // ⚠ 一个色标都没有的渐变加了等于没加
+  /** 验证新增渐变条目默认包含多个色标。 */
   it('新增一条落地就有两个色标', async () => {
     const wrapper = mountList([])
 
@@ -85,6 +105,7 @@ describe('增删', () => {
     expect(rows[0]?.stops.length).toBeGreaterThan(1)
   })
 
+  /** 验证新增渐变条目的标识不与已有标识冲突。 */
   it('新条目的 id 不与已有的重名', async () => {
     const wrapper = mountList([linear({ id: 'grad-aaaaaa' })])
 
@@ -93,6 +114,7 @@ describe('增删', () => {
     expect(lastWrite(wrapper)[1]?.id).not.toBe('grad-aaaaaa')
   })
 
+  /** 验证删除操作仅移除目标渐变条目。 */
   it('删除只删被点名的那一条', async () => {
     const wrapper = mountList([linear(), linear({ id: 'g2' })])
 
@@ -101,6 +123,7 @@ describe('增删', () => {
     expect(lastWrite(wrapper).map((row) => row.id)).toEqual(['g2'])
   })
 
+  /** 验证正被填充引用的渐变条目展示引用提示。 */
   it('正被填充引着的那一条先标出来', () => {
     expect(mountList([linear()], 'g1').text()).toContain(
       '当前填充正在引用此渐变',
@@ -109,8 +132,9 @@ describe('增删', () => {
   })
 })
 
+/** 验证线性与径向渐变切换及坐标编辑契约。 */
 describe('两档互换', () => {
-  // ⚠ 换一下就把色标清空的话，重配两个色标是最没必要的一次返工
+  /** 验证切换至径向渐变时保留原有色标。 */
   it('换径向时色标跟着过去', () => {
     const wrapper = mountList()
 
@@ -121,6 +145,7 @@ describe('两档互换', () => {
     expect(row?.stops).toHaveLength(1)
   })
 
+  /** 验证重复选择当前类型或非法类型时不触发写回。 */
   it('换成本来那一档与认不出的档位都不写回', () => {
     const wrapper = mountList()
 
@@ -130,6 +155,7 @@ describe('两档互换', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证线性与径向渐变各自展示对应的坐标输入项。 */
   it('线性四格与径向五格各摆各的', () => {
     const one = mountList()
     const other = mountList([radial()])
@@ -140,6 +166,7 @@ describe('两档互换', () => {
     expect(other.find('[data-test="grad-x1-g1"]').exists()).toBe(false)
   })
 
+  /** 验证线性渐变坐标修改可正确写回。 */
   it('线性坐标写得进去', async () => {
     const wrapper = mountList()
 
@@ -148,6 +175,7 @@ describe('两档互换', () => {
     expect(lastWrite(wrapper)[0]).toMatchObject({ kind: 'linear', y2: 1 })
   })
 
+  /** 验证径向渐变坐标修改可正确写回。 */
   it('径向坐标写得进去', async () => {
     const wrapper = mountList([radial()])
 
@@ -157,7 +185,9 @@ describe('两档互换', () => {
   })
 })
 
+/** 验证渐变色标增删与取值校验契约。 */
 describe('色标', () => {
+  /** 验证新增色标会追加到色标列表末尾。 */
   it('加一个色标落在末尾', async () => {
     const wrapper = mountList()
 
@@ -166,6 +196,7 @@ describe('色标', () => {
     expect(lastWrite(wrapper)[0]?.stops).toHaveLength(2)
   })
 
+  /** 验证删除色标仅移除被点击的那一项。 */
   it('删一个色标只删那一个', async () => {
     const wrapper = mountList([
       linear({
@@ -181,6 +212,7 @@ describe('色标', () => {
     expect(lastWrite(wrapper)[0]?.stops.map((one) => one.id)).toEqual(['s2'])
   })
 
+  /** 验证色标位置会被钳制在 0 到 1 区间。 */
   it('色标位置夹在 0 到 1', async () => {
     const wrapper = mountList()
 
@@ -189,6 +221,7 @@ describe('色标', () => {
     expect(lastWrite(wrapper)[0]?.stops[0]?.at).toBe(1)
   })
 
+  /** 验证非法的色标颜色会被回落为安全颜色。 */
   it('色标颜色经消毒', async () => {
     const wrapper = mountList()
 
@@ -200,7 +233,9 @@ describe('色标', () => {
   })
 })
 
+/** 验证编辑失焦事件的透传契约。 */
 describe('合并撤销的出口', () => {
+  /** 验证色标输入失焦会向外发出一次 blur 事件。 */
   it('失焦转出一次 blur', async () => {
     const wrapper = mountList()
 

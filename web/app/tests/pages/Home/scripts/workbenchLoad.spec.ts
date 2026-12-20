@@ -1,6 +1,5 @@
 /**
- * @fileoverview 两条取数路径的边界：没权限不发请求、失败要留下能读的错误、
- * 以及切项目时慢的那次不许盖掉快的那次。
+ * @fileoverview 验证项目与大屏列表加载的权限门禁、失败错误状态、总数保留及竞态防护。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
@@ -15,6 +14,11 @@ import {
   type WorkbenchState,
 } from '@/pages/Home/scripts/workbenchLoad'
 
+/**
+ * 构造工作台加载状态对象。
+ * @param canView 是否具有查看权限
+ * @param selected 当前选中项目标识
+ */
 function stateOf(canView: boolean, selected: string | null): WorkbenchState {
   return {
     canView: computed(() => canView),
@@ -27,6 +31,10 @@ function stateOf(canView: boolean, selected: string | null): WorkbenchState {
   }
 }
 
+/**
+ * 构造大屏摘要数据。
+ * @param id 大屏标识
+ */
 function dashboard(id: string): DashboardSummary {
   return {
     id,
@@ -44,6 +52,11 @@ function dashboard(id: string): DashboardSummary {
   }
 }
 
+/**
+ * 构造大屏分页响应。
+ * @param items 当前页大屏条目
+ * @param total 总条数
+ */
 function pageOf(
   items: DashboardSummary[],
   total = items.length,
@@ -55,13 +68,16 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 项目列表加载契约。 */
 describe('拉项目', () => {
+  /** 验证缺少查看权限时不发起项目列表请求。 */
   it('没有查看权限时一个请求都不发', async () => {
     const list = vi.spyOn(dashboardApi, 'listProjects')
     await loadProjects(stateOf(false, null))
     expect(list).not.toHaveBeenCalled()
   })
 
+  /** 验证项目列表加载失败时清空列表并记录错误提示。 */
   it('失败时清空列表并留下能读的错误', async () => {
     vi.spyOn(dashboardApi, 'listProjects').mockRejectedValue(
       new Error('后端挂了'),
@@ -73,7 +89,9 @@ describe('拉项目', () => {
   })
 })
 
+/** 当前项目大屏列表加载契约。 */
 describe('拉当前项目的大屏', () => {
+  /** 验证未选中项目时清空列表与总数且不发起请求。 */
   it('没选项目时清空列表且不发请求', async () => {
     const list = vi.spyOn(dashboardApi, 'listDashboards')
     const state = stateOf(true, null)
@@ -85,6 +103,7 @@ describe('拉当前项目的大屏', () => {
     expect(state.dashboardTotal.value).toBe(0)
   })
 
+  /** 验证加载失败时清空列表、归零总数并记录错误。 */
   it('失败时清空列表、归零总数并留下错误', async () => {
     vi.spyOn(dashboardApi, 'listDashboards').mockRejectedValue(
       new Error('超时'),
@@ -97,6 +116,7 @@ describe('拉当前项目的大屏', () => {
     expect(state.isLoading.value).toBe(false)
   })
 
+  /** 验证接口返回的总条数原样写入状态。 */
   it('总数原样带出来——列表被截断时页面要靠它说话', async () => {
     vi.spyOn(dashboardApi, 'listDashboards').mockResolvedValue(
       pageOf([dashboard('d-1')], 200),
@@ -106,6 +126,7 @@ describe('拉当前项目的大屏', () => {
     expect(state.dashboardTotal.value).toBe(200)
   })
 
+  /** 验证过期响应晚到时不覆盖较新的大屏列表。 */
   it('慢的那次后返回时既不写列表也不关掉加载态', async () => {
     const settlers: Array<(page: Page<DashboardSummary>) => void> = []
     vi.spyOn(dashboardApi, 'listDashboards').mockImplementation(

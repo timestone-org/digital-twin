@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview DtDropdownMenu —— 动作菜单，浮层与定位复用 DtPopover。
- * ⚠ 它装的是**动作**，不是取值：选一个值请用 DtSelect，两者的读屏语义不一样。
- */
+/** @fileoverview 操作菜单组件，用于展示并触发动作列表。 */
 import { computed, ref } from 'vue'
 import type { DtMenuItem, DtSize } from '@dt/contracts'
 import type { DtOverlayAlign } from '../../overlay/placement'
@@ -13,7 +10,7 @@ import DtPopover from '../DtPopover/DtPopover.vue'
 const props = withDefaults(
   defineProps<{
     items: readonly DtMenuItem[]
-    /** 缺省触发按钮的文案；给了默认插槽就由插槽接管。 */
+    /** 缺省触发按钮文案。 */
     label?: string
     align?: DtOverlayAlign
     size?: DtSize | undefined
@@ -30,13 +27,18 @@ const enabled = computed(() =>
   props.items.filter((item) => item.disabled !== true),
 )
 
+/** 获取菜单内全部菜单项元素。 */
 function itemElements(): HTMLElement[] {
   const root = menuEl.value
   if (root === null) return []
   return [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')]
 }
 
-/** 从 from 沿 step 找下一个可用项（环绕）；全禁用返回 -1。 */
+/**
+ * 从指定位置按步长查找下一个可用菜单项索引，无可用项时返回 -1。
+ * @param from 起始索引
+ * @param step 查找步长
+ */
 function nextEnabled(from: number, step: 1 | -1): number {
   const total = props.items.length
   if (enabled.value.length === 0) return -1
@@ -48,12 +50,22 @@ function nextEnabled(from: number, step: 1 | -1): number {
   return -1
 }
 
+/**
+ * 触发可用菜单项的选中事件并关闭菜单。
+ * @param item 被选中的菜单项
+ * @param close 关闭菜单的回调
+ */
 function pick(item: DtMenuItem, close: () => void): void {
   if (item.disabled === true) return
   emit('select', item)
   close()
 }
 
+/**
+ * 处理菜单键盘导航与切换焦点时的关闭操作。
+ * @param event 键盘事件
+ * @param close 关闭菜单的回调
+ */
 function onKeydown(event: KeyboardEvent, close: () => void): void {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()

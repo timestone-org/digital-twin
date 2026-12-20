@@ -25,6 +25,7 @@ import MomentInput from './MomentInput.vue'
 import StructuredConfigInput from './StructuredConfigInput.vue'
 import ConfigResetButton from './ConfigResetButton.vue'
 
+// 行内显示恢复默认按钮的控件类型
 const INLINE_RESET_WIDGETS: readonly FieldWidget[] = [
   'text',
   'number',
@@ -44,7 +45,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   change: [key: string, value: unknown]
-  /** 台账清单拉失败了，用户按了「重试」。 */
+  /** 请求重新加载台账列表。 */
   reloadTables: []
   status: [value: ConfigStatus]
 }>()
@@ -79,6 +80,11 @@ const status = computed<ConfigStatus>(() => {
 })
 watch(status, (value) => emit('status', value), { immediate: true })
 
+/**
+ * 变更指定配置项的值；会隐藏错误或未应用草稿时阻止切换并提示。
+ * @param key 字段键名
+ * @param value 新配置值
+ */
 function changeValue(key: string, value: unknown): void {
   if (props.isReadonly) return
   const blocked = hiddenInvalidField(props.fields, props.config, drafts.value, {
@@ -93,42 +99,68 @@ function changeValue(key: string, value: unknown): void {
   emit('change', key, value)
 }
 
+/**
+ * 变更数值型配置项，可空字段清空时写为 null。
+ * @param field 字段定义
+ * @param value 输入数值
+ */
 function changeNumber(field: FormField, value: number | undefined): void {
   changeValue(field.key, value === undefined && field.isNullable ? null : value)
 }
 
+/**
+ * 记录子编辑器的草稿与校验状态。
+ * @param key 字段键名
+ * @param value 编辑状态
+ */
 function setDraft(key: string, value: ConfigStatus): void {
   drafts.value = { ...drafts.value, [key]: value }
 }
 
-/** 台账下拉总带搜索框：台账靠编码认，只有一张也要能敲编码定位。 */
+// 台账下拉框的搜索与占位配置
 const TABLE_DISPLAY = {
   searchable: true,
   placeholder: '请选择台账',
   searchPlaceholder: '按名称或编码搜索',
 }
 
-/** 单值列引用的下拉。宽表上没有搜索就只能一路滚。 */
+// 列选择下拉框的搜索与占位配置
 const COLUMN_DISPLAY = {
   searchable: true,
   placeholder: '请选择列',
   searchPlaceholder: '按列名搜索',
 }
 
+/**
+ * 读取字段的字符串值，非字符串时返回空串。
+ * @param field 字段定义
+ */
 function textOf(field: FormField): string {
   const value = fieldValue(field, props.config)
   return typeof value === 'string' ? value : ''
 }
 
+/**
+ * 读取字段的数值，非数值时返回 undefined。
+ * @param field 字段定义
+ */
 function numberOf(field: FormField): number | undefined {
   const value = fieldValue(field, props.config)
   return typeof value === 'number' ? value : undefined
 }
 
+/**
+ * 读取字段的布尔值。
+ * @param field 字段定义
+ */
 function boolOf(field: FormField): boolean {
   return fieldValue(field, props.config) === true
 }
 
+/**
+ * 读取字段的字符串列表值。
+ * @param field 字段定义
+ */
 function listOf(field: FormField): readonly string[] {
   const value = fieldValue(field, props.config)
   if (!Array.isArray(value)) return []
@@ -136,11 +168,8 @@ function listOf(field: FormField): readonly string[] {
 }
 
 /**
- * 台账下拉的选项：清单里的每一张，外加图里存着却不在清单里的那一个。
- * 编码即值，名字用来认，两者都能搜。
- *
- * ⚠ 存着的编码不在清单里时不能空着显示「请选择」：台账可能被删了、清单可能
- * 没拉全，用户得先看见自己配的是哪一个，才谈得上换不换。
+ * 构造台账下拉选项，并保留当前配置中不在列表内的编码。
+ * @param field 字段定义
  */
 function tableOptions(field: FormField): readonly DtSelectOption[] {
   const listed = props.options.tables.map((item) => ({
@@ -154,7 +183,10 @@ function tableOptions(field: FormField): readonly DtSelectOption[] {
   return [{ value: current, label: missingLabel(current) }, ...listed]
 }
 
-/** 清单还没回来之前先别说「没有这张」——那句话要等清单到了才算数。 */
+/**
+ * 返回未出现在台账列表中的编码显示文本。
+ * @param code 台账编码
+ */
 function missingLabel(code: string): string {
   return props.options.tablesState === 'loading'
     ? code
@@ -162,10 +194,8 @@ function missingLabel(code: string): string {
 }
 
 /**
- * 单值列引用的选项：上游那份候选，外加图里存着却已经不在候选里的那一列。
- *
- * ⚠ 存着的列不在候选里时不能空着显示「请选择」：上游取数一改窄，用户会看到
- * 这一栏莫名其妙地空了，而保存与运行仍被后端拦下。
+ * 构造单值列下拉选项，并保留当前配置中不在候选内的列名。
+ * @param field 字段定义
  */
 function columnOptions(field: FormField): readonly DtSelectOption[] {
   const listed = props.options.columns.map((item) => ({
@@ -179,12 +209,19 @@ function columnOptions(field: FormField): readonly DtSelectOption[] {
   return [{ value: current, label: `${current}（上游未提供此列）` }, ...listed]
 }
 
-/** 这一项现在偏离默认值了吗——偏离了才给「恢复默认」。 */
+/**
+ * 判断字段当前是否允许恢复为默认值。
+ * @param field 字段定义
+ */
 function canReset(field: FormField): boolean {
   if (props.isReadonly || field.fallback === undefined) return false
   return !isDefault(field, props.config[field.key])
 }
 
+/**
+ * 计算字段当前配置值的校验错误信息。
+ * @param field 字段定义
+ */
 function errorOf(field: FormField): string {
   return configError(field, fieldValue(field, props.config))
 }
@@ -321,8 +358,6 @@ function errorOf(field: FormField): string {
             />
           </template>
         </DtInput>
-        <!-- ⚠ 这句必须**总是**看得见：空下拉读起来是「一张台账都没建」，
-             而真相往往是「你看不到」，两者的处置完全不同 -->
         <p class="dt-ml-form__note">{{ props.options.tablesNote }}</p>
       </DtField>
       <div v-else-if="field.widget === 'table'" class="dt-ml-form__stack">

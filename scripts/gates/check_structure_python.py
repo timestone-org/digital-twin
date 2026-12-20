@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""后端结构闸：把 project-structure-python.md §7 的八条铁律做成红灯。
+"""后端目录结构与依赖边界检查闸。
 
-这些规则靠评审记忆守不住——违反了不会报错、不会有类型错误、CI 全绿，
-几个月后就变成「几份互不相同、没人知道哪份正确」的代码。
+校验基础库纯洁性、分层依赖方向、服务隔离、迁移单模式边界与必备文档完整性。
 """
 
 from __future__ import annotations
@@ -26,35 +25,42 @@ from _report import (
     strip_python_comments,
 )
 
-LIB_SRC = SERVER / "lib" / "src"
-DOMAIN = SERVER / "domain"
+LIB_SRC = SERVER / "lib" / "src"  # 基础设施库源码目录。
+DOMAIN = SERVER / "domain"  # 领域共享包根目录。
 
-# lib 内出现即失败。判据不是「只有本项目在用」，而是
-# 「把它整个目录拷到一个完全无关的新项目里，还成不成立」。
+# 基础库中禁止出现的项目专属名词匹配模式。
 PROJECT_NOUNS = re.compile(
     r"数字孪生|孪生|digitaltwin|大屏|看板|dashboard|opcua|点位|台账"
     r"|dataset|归档|报表|modeling|auth-server|platform-server"
-    # ⚠ acknowledge 里含 knowledge，队列确认语义在 lib 里是正当用词
     r"|助手|知识库|assistant|(?<!ac)knowledge",
     re.IGNORECASE,
 )
+# 服务根包下禁止出现的历史杂项目录名。
 FORBIDDEN_SERVICE_PACKAGES = frozenset({"core", "config", "utils"})
-# domain 含了这些就等于两个服务共享数据库写路径，ADR-0003 的写独占会静默失效
+# 领域包中禁止出现的持久化与接口框架标记。
 PERSISTENCE_MARKERS = re.compile(
     r"\bDeclarativeBase\b|\bmapped_column\b|\bMapped\[|\bDepends\s*\(|\bAPIRouter\b"
 )
+# 每个服务目录必备的文档与配置清单文件。
 REQUIRED_SERVICE_FILES = ("README.md", "CONTEXT.md", "pyproject.toml")
-# `<pkg>.apps.<feature>.<layer>` —— 判定越界至少要看到这四段
-FEATURE_PATH_DEPTH = 4
+FEATURE_PATH_DEPTH = 4  # 功能模块内部导入路径的最小分段深度。
 
 
 def _python(root: Path) -> list[Path]:
+    """列出指定目录下的全部 Python 文件。
+
+    Args: root。
+    """
     return list(iter_files(root, PY))
 
 
 def _imports(
     path: Path, *, is_member_expansion_enabled: bool = False
 ) -> set[str]:
+    """提取指定 Python 文件中的所有导入模块名。
+
+    Args: path, is_member_expansion_enabled。
+    """
     tree = parse(path)
     if tree is None:
         return set()
@@ -72,7 +78,7 @@ def _imports(
 
 
 def check_lib_has_no_project_nouns() -> list[Violation]:
-    """lib 里不允许出现任何与本项目相关的名词。不是「尽量少」，是零。"""
+    """检查基础库源码中是否包含项目专属名词。"""
     found: list[Violation] = []
     for path in _python(LIB_SRC):
         for number, line in enumerate(read(path).splitlines(), start=1):
@@ -89,6 +95,7 @@ def check_lib_has_no_project_nouns() -> list[Violation]:
 
 
 def _service_packages() -> dict[str, Path]:
+    """映射各服务顶层包名与其源码目录路径。"""
     packages: dict[str, Path] = {}
     for service in service_dirs():
         src = service / "src"
@@ -101,6 +108,7 @@ def _service_packages() -> dict[str, Path]:
 
 
 def _domain_packages() -> dict[str, Path]:
+    """映射各领域共享包名与其目录路径。"""
     if not DOMAIN.is_dir():
         return {}
     return {
@@ -109,7 +117,7 @@ def _domain_packages() -> dict[str, Path]:
 
 
 def check_lib_imports_nothing_above() -> list[Violation]:
-    """lib 不许 import 任何 domain 或 services——反向依赖是环的起点。"""
+    """检查基础库是否反向依赖领域包或业务服务。"""
     upstream = set(_service_packages()) | set(_domain_packages()) | {"domain"}
     return [
         Violation("lib 不许 import domain 或 services", at(path), module)
@@ -120,7 +128,7 @@ def check_lib_imports_nothing_above() -> list[Violation]:
 
 
 def check_lib_utils_is_a_leaf() -> list[Violation]:
-    """lib.utils 是叶子，不许 import lib 的其它子包。"""
+    """检查基础库工具子包是否保持为无内部反向依赖的叶子包。"""
     return [
         Violation("lib.utils 不许 import lib 的其它子包", at(path), module)
         for path in _python(LIB_SRC / "lib" / "utils")
@@ -130,7 +138,7 @@ def check_lib_utils_is_a_leaf() -> list[Violation]:
 
 
 def check_services_do_not_import_each_other() -> list[Violation]:
-    """跨服务只走 HTTP / WebSocket / 消息通道 / 只读 SQL。"""
+    """检查不同服务之间是否存在直接代码导入。"""
     packages = _service_packages()
     return [
         Violation("服务之间不许互相 import", at(path), module)
@@ -143,7 +151,7 @@ def check_services_do_not_import_each_other() -> list[Violation]:
 
 
 def check_feature_modules_use_public_face() -> list[Violation]:
-    """`apps/<A>` 只走 `apps/<B>` 的 services 公开面，不许伸进它的内部。"""
+    """检查功能模块间调用是否仅通过对方公开服务层。"""
     found: list[Violation] = []
     for package in _service_packages().values():
         apps = package / "apps"
@@ -155,7 +163,7 @@ def check_feature_modules_use_public_face() -> list[Violation]:
 
 
 def check_ai_features_do_not_share_persistence() -> list[Violation]:
-    """助手与知识库分别写入所属 schema。"""
+    """检查助手与知识库功能是否互相访问对方持久化层。"""
     packages = _service_packages()
     return [
         Violation("AI 功能不许共享持久化实现", at(path), module)
@@ -172,6 +180,10 @@ def check_ai_features_do_not_share_persistence() -> list[Violation]:
 
 
 def _cross_feature(package: Path, apps: Path, feature: Path) -> list[Violation]:
+    """检查单个功能模块是否绕过其他模块的公开服务层。
+
+    Args: package, apps, feature。
+    """
     others = {
         path.name
         for path in apps.iterdir()
@@ -186,7 +198,7 @@ def _cross_feature(package: Path, apps: Path, feature: Path) -> list[Violation]:
 
 
 def _reaches_inside(module: str, package: str, others: set[str]) -> bool:
-    """伸进了别的功能模块的内部（而不是它的 services 公开面）。
+    """判断导入路径是否直接引用其他功能模块的内部层。
 
     Args: module, package, others。
     """
@@ -199,7 +211,7 @@ def _reaches_inside(module: str, package: str, others: set[str]) -> bool:
 
 
 def check_no_core_config_utils_packages() -> list[Violation]:
-    """服务下不再有 core/、config/、utils/。出现即为回归。"""
+    """检查服务顶层包下是否包含禁止的杂项子包。"""
     return [
         Violation(
             "服务下不许出现 core/ config/ utils/ 顶层包",
@@ -213,7 +225,7 @@ def check_no_core_config_utils_packages() -> list[Violation]:
 
 
 def check_domain_stays_flat() -> list[Violation]:
-    """domain/* 不许 import services，也不许互相 import。"""
+    """检查领域共享包是否依赖业务服务或其他领域共享包。"""
     packages = _domain_packages()
     services = set(_service_packages())
     found: list[Violation] = []
@@ -229,7 +241,7 @@ def check_domain_stays_flat() -> list[Violation]:
 
 
 def check_domain_has_no_persistence() -> list[Violation]:
-    """⚠ domain 里出现 ORM 模型或依赖注入件，写独占就会静默失效。"""
+    """检查领域共享包是否混入持久化或接口框架代码。"""
     found: list[Violation] = []
     for package in _domain_packages().values():
         found.extend(
@@ -245,7 +257,7 @@ def check_domain_has_no_persistence() -> list[Violation]:
 
 
 def check_apps_do_not_import_scripts() -> list[Violation]:
-    """脚本不许进生产路径。"""
+    """检查业务功能代码是否导入脚本目录模块。"""
     found: list[Violation] = []
     for package in _service_packages().values():
         apps = package / "apps"
@@ -261,7 +273,7 @@ def check_apps_do_not_import_scripts() -> list[Violation]:
 
 
 def check_production_code_avoids_testing_package() -> list[Violation]:
-    """lib.testing 是测试设施，生产代码引用它会把假件带进产物。"""
+    """检查生产代码是否引用测试辅助库。"""
     roots = [
         LIB_SRC,
         *_service_packages().values(),
@@ -278,10 +290,7 @@ def check_production_code_avoids_testing_package() -> list[Violation]:
 
 
 def _own_schema(service: Path) -> str:
-    """服务目录名 → 它自己那个 schema 的名字。
-
-    ⚠ 对不上的服务要逐个登记。漏一个的表现是**冤枉它**：它动自己的 schema
-    也算越界，而报出来的那句话说的是「不许动别的 schema」。
+    """解析指定服务所属的数据库模式名。
 
     Args: service。
     """
@@ -294,7 +303,7 @@ def _own_schema(service: Path) -> str:
 
 
 def check_migrations_touch_one_schema_only() -> list[Violation]:
-    """⚠ 一个服务的迁移里出现另一个 schema 的名字，即为写权限越界。"""
+    """检查各服务数据库迁移是否越权引用其他服务的模式。"""
     known = {
         "auth",
         "platform",
@@ -322,13 +331,17 @@ def check_migrations_touch_one_schema_only() -> list[Violation]:
 
 
 def _mentions_schema(text: str, schema: str) -> bool:
+    """判断迁移源码文本是否引用指定数据库模式名。
+
+    Args: text, schema。
+    """
     qualified = rf"""(?<![\w'])"?{schema}"?\s*\."""
     named = rf"""\b(?:db_)?schema\s*=\s*['"]{schema}['"]"""
     return re.search(f"{qualified}|{named}", text, re.IGNORECASE) is not None
 
 
 def check_services_are_documented() -> list[Violation]:
-    """每个服务各出一份 README 与 CONTEXT，上下文地图才对得上。"""
+    """检查每个服务目录是否包含必备文档与配置清单。"""
     return [
         Violation("服务缺必备文件", at(service), name)
         for service in service_dirs()
@@ -338,7 +351,7 @@ def check_services_are_documented() -> list[Violation]:
 
 
 def check_context_map_is_complete() -> list[Violation]:
-    """CONTEXT-MAP.md 必须提到每个已建成的服务。"""
+    """检查根上下文地图是否登记了全部现有服务。"""
     context_map = ROOT / "CONTEXT-MAP.md"
     if not context_map.is_file():
         return [Violation("缺 CONTEXT-MAP.md", at(ROOT), "上下文地图是入口")]
@@ -350,7 +363,7 @@ def check_context_map_is_complete() -> list[Violation]:
     ]
 
 
-CHECKS = (
+CHECKS = (  # 本闸执行的全部检查项。
     check_lib_has_no_project_nouns,
     check_lib_imports_nothing_above,
     check_lib_utils_is_a_leaf,

@@ -1,4 +1,4 @@
-"""模型重新上传：私有暂存、独立内容版本与原身份上的原子切换。"""
+"""提供三维模型重新上传、版本切换与模型文件解析能力。"""
 
 import uuid
 from contextlib import AbstractAsyncContextManager
@@ -57,6 +57,10 @@ class Sessions(Protocol):
 
 
 async def _model(sessions: Sessions, asset_id: uuid.UUID) -> AssetOut:
+    """读取并确认目标素材为三维模型。
+
+    Args: sessions, asset_id。
+    """
     async with sessions.session() as session:
         asset = await read_asset(session, asset_id)
     if asset.kind != "model":
@@ -100,6 +104,10 @@ async def presign_replacement(
 
 
 async def _read_stage(store: ObjectStore, key: str) -> ObjectStat | None:
+    """读取暂存对象的元数据信息。
+
+    Args: store, key。
+    """
     try:
         return await store.stat(key)
     except ObjectStoreError as error:
@@ -112,6 +120,10 @@ async def _prepare(
     upload_id: uuid.UUID,
     stat: ObjectStat,
 ) -> ContentWrite:
+    """校验并准备待切换的新模型内容版本。
+
+    Args: store, asset_id, upload_id, stat。
+    """
     revision = uuid7()
     try:
         checked_upload_spec("model", stat.content_type, stat.size_bytes)
@@ -145,6 +157,10 @@ async def _replay(
     *,
     checksum: str | None = None,
 ) -> AssetOut | None:
+    """查询指定上传是否已完成替换并返回当前素材。
+
+    Args: session, asset_id, upload_id, checksum。
+    """
     current = await crud.get(session, asset_id)
     if current is None or current.content_upload_id != upload_id:
         return None
@@ -159,6 +175,10 @@ async def _prepare_or_replay(
     asset_id: uuid.UUID,
     upload_id: uuid.UUID,
 ) -> ContentWrite | AssetOut:
+    """准备新内容版本或复用同一上传的已完成结果。
+
+    Args: sessions, store, asset_id, upload_id。
+    """
     key = keys.replacement_key(asset_id, upload_id)
     stat = await _read_stage(store, key)
     try:
@@ -168,7 +188,6 @@ async def _prepare_or_replay(
     except AssetUploadMissing as error:
         if stat is not None and not isinstance(error.__cause__, ObjectNotFound):
             raise
-        # 并发确认可能已提交并删除暂存件。若已读过暂存元数据，还须核对同一版本。
         async with sessions.session() as session:
             saved = await _replay(
                 session,

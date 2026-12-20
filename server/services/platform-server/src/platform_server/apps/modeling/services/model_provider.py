@@ -1,11 +1,4 @@
-"""台账那个抽象的建模实现：按公式标识把模型版本编译成可调用对象。
-
-⚠ 依赖方向：本模块编译期认识 `apps/dataset`，反过来永远不认识。装配点在
-`app.py` 与 `worker.py` **两处**——注册表是进程内的，而重算可能落到任意 API
-副本、也可能跑在 worker 上（docs/MODELING_DESIGN.md §3.2）。
-⚠ 查库与下载分两段：库在一个会话里查完就关，对象存储的下载与反序列化在会话
-之外做——在会话里下载会把池连接一直占到下载完（事务内禁外部 IO）。
-"""
+"""提供建模领域对应的台账分析模型加载与编译能力。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -60,26 +53,29 @@ from platform_server.apps.modeling.services.serving import (
     validate_serving_shape,
 )
 
-PROVIDER_CODE = "modeling"
+PROVIDER_CODE = "modeling"  # 建模分析提供者标识
 
 
 @dataclass(frozen=True)
 class _FormulaModel:
-    """公式求值边界：透传类型与批量能力，将 OperatorError 转为 FormulaError。"""
+    """适配同步编译模型至台账公式求值接口。"""
 
     compiled: CompiledModel
 
     @property
     def should_batch(self) -> bool:
+        """指示模型是否支持批量求值。"""
         return self.compiled.should_batch
 
     @property
     def entry_dtypes(self) -> tuple[str, ...]:
+        """返回模型入口列的数据类型序列。"""
         return self.compiled.entry_dtypes
 
     def predict(
         self, args: Sequence[PredictArg], at: datetime | None = None
     ) -> float | None:
+        """执行单行公式求值。Args: args, at。"""
         try:
             return self.compiled.predict(args, at)
         except OperatorError as error:
@@ -88,6 +84,7 @@ class _FormulaModel:
     def predict_many(
         self, rows: Sequence[tuple[Sequence[PredictArg], datetime | None]]
     ) -> list[float | None]:
+        """执行多行批量公式求值。Args: rows。"""
         try:
             return self.compiled.predict_many(rows)
         except OperatorError as error:
@@ -96,7 +93,7 @@ class _FormulaModel:
 
 @dataclass(frozen=True)
 class _AsyncFormulaModel:
-    """通道 B 二进制模型的公式适配器：全部反序列化与推理在进程池内完成。"""
+    """适配二进制模型至台账异步公式求值接口。"""
 
     serving: dict[str, Any]
     identity: ArtifactIdentity
@@ -106,23 +103,27 @@ class _AsyncFormulaModel:
 
     @property
     def should_batch(self) -> bool:
+        """指示模型是否支持批量求值。"""
         return True
 
     def predict(
         self, args: Sequence[PredictArg], at: datetime | None = None
     ) -> float | None:
+        """拒绝同步求值调用，要求使用异步求值路径。Args: args, at。"""
         del args, at
         raise FormulaError("二进制模型需在异步求值路径中运行")
 
     async def predict_async(
         self, args: Sequence[PredictArg], at: datetime | None = None
     ) -> float | None:
+        """执行单行异步公式求值。Args: args, at。"""
         answers = await self.predict_many_async([(args, at)])
         return answers[0]
 
     async def predict_many_async(
         self, rows: Sequence[tuple[Sequence[PredictArg], datetime | None]]
     ) -> list[float | None]:
+        """执行多行异步批量公式求值。Args: rows。"""
         score_rows: list[PredictionRow] = [
             (list(args), at) for args, at in rows
         ]
@@ -149,53 +150,49 @@ def compile_for_formula(
 
 @dataclass(frozen=True)
 class _Plan:
-    """会话里查好的一个版本：可服务表示，外加通道 B 要下载的产物元信息。"""
+    """描述单个模型版本加载所需的服务定义与产物元信息。"""
 
     serving: dict[str, Any]
-    #: 通道 A 为 None
+    #: 可选的二进制产物元信息
     artifact: dict[str, Any] | None
 
 
 @dataclass(frozen=True)
 class ModelingAnalysisProvider(AnalysisProvider):
-    """把公式库条目标识翻成一个能算数的模型。
-
-    ⚠ 装配点给不给 `store` 决定通道 B 的模型能不能用：给不了的时候那些绑定
-    一律给一句「没配对象存储」，而不是悄悄算不出数。
-    """
+    """将公式库条目标识解析为可执行的分析模型。"""
 
     store: ObjectStore | None = None
-    #: 进程内的模型本体缓存。⚠ 挂在实例上而不是模块上：模块级可变状态会让
-    #: 两次测试之间互相看见对方装过的模型
+    #: 已加载模型产物缓存
     cache: artifact_io.ArtifactCache = field(
         default_factory=artifact_io.ArtifactCache
     )
-    #: 通道 B 推理进程池；传入后反序列化与推理均离开事件循环（ADR-0048）
+    #: 二进制模型推理执行器
     inference: InferencePool | None = None
 
     @property
     def code(self) -> str:
-        """提供者标识。"""
+        """返回提供者标识。"""
         return PROVIDER_CODE
 
     async def load(
         self, sessions: Sessions, codes: frozenset[str]
     ) -> LoadedModels:
-        """一次装一批。先在一个会话里查完库，关掉会话再下载与编译。
-
-        Args: sessions, codes。
-        """
+        """批量加载并编译指定公式标识对应的模型。Args: sessions, codes。"""
         return await self._load(sessions, codes, is_preview=False)
 
     async def load_preview(
         self, sessions: Sessions, codes: frozenset[str]
     ) -> LoadedModels:
-        """只编译 JSON 模型，不读取或解码二进制产物。Args: sessions, codes。"""
+        """批量加载仅用于预览的 JSON 模型。Args: sessions, codes。"""
         return await self._load(sessions, codes, is_preview=True)
 
     async def _load(
         self, sessions: Sessions, codes: frozenset[str], *, is_preview: bool
     ) -> LoadedModels:
+        """按指定模式批量查询并编译模型。
+
+        Args: sessions, codes, is_preview。
+        """
         planned: dict[str, _Plan | AnalysisUnavailable] = {}
         async with sessions.session() as session:
             bindings = await binding_crud.list_by_codes(
@@ -220,7 +217,7 @@ class ModelingAnalysisProvider(AnalysisProvider):
         *,
         is_preview: bool,
     ) -> _Plan | AnalysisUnavailable:
-        """一条绑定在库里查得到的全部东西，或一句用不了的原因。
+        """解析单条公式绑定对应的版本配置或不可用原因。
 
         Args: session, binding, is_preview。
         """
@@ -247,11 +244,7 @@ class ModelingAnalysisProvider(AnalysisProvider):
     async def _compiled(
         self, plan: _Plan
     ) -> AnalysisModel | AnalysisUnavailable:
-        """编译一个版本。通道 B 在独立工作进程校验与推理，避免阻塞事件循环。
-
-        ⚠ 加载放在**取数相位**：编译出来的东西在求值期不碰对象存储（D20）。
-        Args: plan。
-        """
+        """编译单个已解析的模型版本计划。Args: plan。"""
         if (
             plan.artifact is not None
             and self.store is not None
@@ -281,7 +274,7 @@ class ModelingAnalysisProvider(AnalysisProvider):
         store: ObjectStore,
         inference: InferencePool,
     ) -> AnalysisModel | AnalysisUnavailable:
-        """把通道 B 模型的校验与预测委托给进程池。
+        """构造二进制模型对应的异步公式适配器。
 
         Args: serving, artifact, store, inference。
         """
@@ -304,10 +297,7 @@ class ModelingAnalysisProvider(AnalysisProvider):
     async def _artifact(
         self, session: AsyncSession, version: ModelVersion
     ) -> dict[str, Any] | None:
-        """通道 B 要下载的产物元信息；通道 A 给 `None`。
-
-        Args: session, version。
-        """
+        """读取二进制模型版本对应的产物元信息。Args: session, version。"""
         if version.serving_channel != CHANNEL_BINARY:
             return None
         if self.store is None:
@@ -324,7 +314,7 @@ class ModelingAnalysisProvider(AnalysisProvider):
 
 
 def _identity_of(meta: dict[str, Any]) -> ArtifactIdentity:
-    """从产物元信息构造工作进程校验所需的制品标识。Args: meta。"""
+    """从产物元信息构造制品标识。Args: meta。"""
     raw_version = meta.get("format_version")
     version = (
         raw_version
@@ -345,10 +335,7 @@ def _identity_of(meta: dict[str, Any]) -> ArtifactIdentity:
 def _refusal_of(
     version: ModelVersion, *, is_preview: bool
 ) -> AnalysisUnavailable | None:
-    """这个版本用不了的原因；用得了给 None。
-
-    Args: version, is_preview。
-    """
+    """判断模型版本是否不可用并返回原因。Args: version, is_preview。"""
     if not version.servable:
         return AnalysisUnavailable(
             reason=version.unservable_reason or "这个模型版本不可上线"

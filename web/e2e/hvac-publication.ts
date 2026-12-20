@@ -4,9 +4,13 @@ import type { Page, TestInfo } from '@playwright/test'
 import type { OpcuaInstance, OpcuaNode } from '@dt/contracts'
 import { previewOrigin } from './routes'
 
-const FIXED_WHEN = '2026-12-05T00:00:00Z'
-const LOSS_FIELD = '全停至失标（分钟） 的点位'
+const FIXED_WHEN = '2026-12-05T00:00:00Z' // 合成夹具固定时间戳
+const LOSS_FIELD = '全停至失标（分钟） 的点位' // 失标时长点位选择框名称
 
+/**
+ * 构造用于验收的 OPC UA 实例数据。
+ * @param instanceId 实例标识
+ */
 function buildInstance(instanceId: string): OpcuaInstance {
   return {
     id: instanceId,
@@ -31,6 +35,11 @@ function buildInstance(instanceId: string): OpcuaInstance {
   }
 }
 
+/**
+ * 构造用于验收的 OPC UA 变量节点列表。
+ * @param instanceId 所属实例标识
+ * @param nodeId 失标时长节点标识
+ */
 function buildNodes(instanceId: string, nodeId: string): OpcuaNode[] {
   const loss: OpcuaNode = {
     id: nodeId,
@@ -61,6 +70,12 @@ function buildNodes(instanceId: string, nodeId: string): OpcuaNode[] {
   return [loss, region]
 }
 
+/**
+ * 拦截 OPC UA 目录接口并返回合成实例与节点。
+ * @param page 浏览器页面对象
+ * @param instanceId 实例标识
+ * @param nodeId 节点标识
+ */
 async function stubOpcuaCatalog(
   page: Page,
   instanceId: string,
@@ -90,6 +105,12 @@ async function stubOpcuaCatalog(
   )
 }
 
+/**
+ * 在指定下拉框中选择匹配名称的选项。
+ * @param page 浏览器页面对象
+ * @param field 下拉框可访问名称
+ * @param choice 目标选项匹配正则
+ */
 async function pickOption(
   page: Page,
   field: string,
@@ -99,6 +120,10 @@ async function pickOption(
   await page.getByRole('option', { name: choice }).click()
 }
 
+/**
+ * 校验点位绑定保存及刷新页面后的持久化状态。
+ * @param page 浏览器页面对象
+ */
 async function verifyBindingPersistence(page: Page): Promise<void> {
   const tab = page.getByRole('button', { name: '点位绑定', exact: true })
   const save = page.getByRole('button', { name: '保存绑定', exact: true })
@@ -118,6 +143,11 @@ async function verifyBindingPersistence(page: Page): Promise<void> {
   await expect(save).toBeDisabled()
 }
 
+/**
+ * 校验点位草稿保留、手动下发及解绑流程。
+ * @param page 浏览器页面对象
+ * @param info 测试运行信息
+ */
 async function verifyPublishAndUnbind(
   page: Page,
   info: TestInfo,
@@ -158,6 +188,13 @@ async function verifyPublishAndUnbind(
   )
 }
 
+/**
+ * 执行完整的点位绑定、发布下发与解绑浏览器验收。
+ * @param page 浏览器页面对象
+ * @param info 测试运行信息
+ * @param instanceId OPC UA 实例标识
+ * @param nodeId 失标时长节点标识
+ */
 export async function verifyPublication(
   page: Page,
   info: TestInfo,

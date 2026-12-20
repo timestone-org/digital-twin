@@ -33,24 +33,30 @@ from llmcore.tools.shapes import openai_schema
 from llmcore.turn import TurnDeps, run_turn
 from llmcore.turn.loop import ServerToolRunner
 
+# 测试用客户端工具名列表
 CLIENTS = ("user.ask", "collect.search_points", "collect.watch_point")
 
 
 @dataclass
 class Model:
+    """按预置列表依次回复的模型替身。"""
+
     replies: list[AIMessage]
     seen: list[dict[str, Any]] = field(default_factory=list)
 
     async def respond(self, **kwargs: Any) -> AIMessage:
+        """记录请求参数并返回下一条预置回复。Args: kwargs。"""
         self.seen.append(kwargs)
         return self.replies.pop(0)
 
 
 async def _unused(_name: str, _arguments: dict[str, Any]) -> object:
+    """拒绝服务端执行业务工具的占位回调。Args: _name, _arguments。"""
     raise AssertionError("Only metadata may execute on the server")
 
 
 def _rows(messages: list[BaseMessage]) -> list[HistoryRow]:
+    """将消息列表转换为历史记录行。Args: messages。"""
     return [
         HistoryRow(role=role, content_json=content, seq=index)
         for index, message in enumerate(messages)
@@ -64,6 +70,7 @@ async def _run(
     rows: list[HistoryRow],
     runner: ServerToolRunner = _unused,
 ):
+    """在受限上下文预算下执行单轮对话。Args: model, payload, rows, runner。"""
     skills = default_catalog().select()
     specs = svc._turn_specs(
         (*KNOWLEDGE_SPECS, ASK_SPEC, *COLLECT_SPECS), CLIENTS
@@ -109,6 +116,7 @@ async def _run(
 async def test_skill_load_resource_read_keeps_tools_and_truthful_paging() -> (
     None
 ):
+    """验证加载技能与读取资源保留工具集且不发生误截断。"""
     model = Model(
         [
             asks("skills.load", "load", name="knowledge-live-data"),
@@ -140,6 +148,7 @@ async def test_skill_load_resource_read_keeps_tools_and_truthful_paging() -> (
 
 
 def _point_items() -> list[dict[str, str]]:
+    """构造示例点位候选列表。"""
     return [
         {
             "node_key": (
@@ -154,6 +163,7 @@ def _point_items() -> list[dict[str, str]]:
 
 
 def _search_receipt(items: list[dict[str, str]]) -> dict[str, Any]:
+    """将点位候选封装为搜索回执。Args: items。"""
     return {
         "items": [
             {**one, "source_id": one["node_key"].partition(":")[0]}
@@ -167,6 +177,7 @@ def _search_receipt(items: list[dict[str, str]]) -> dict[str, Any]:
 async def _searched_history(
     question: str = "show the water tank temperature",
 ) -> list[HistoryRow]:
+    """生成已完成技能加载与点位搜索的历史记录。Args: question。"""
     model = Model(
         [
             asks("skills.load", "load", name="knowledge-live-data"),
@@ -186,6 +197,7 @@ async def _searched_history(
 
 
 def _assert_paired(model: Model) -> None:
+    """断言每次调用的工具回执均匹配前置调用。Args: model。"""
     for call in model.seen:
         ids = {
             str(tool["id"])
@@ -201,6 +213,7 @@ def _assert_paired(model: Model) -> None:
 
 
 def _watch_model(keys: list[str]) -> Model:
+    """构造批量订阅指定点位的模型替身。Args: keys。"""
     return Model(
         [
             AIMessage(
@@ -219,6 +232,7 @@ def _watch_model(keys: list[str]) -> Model:
 
 
 async def test_small_window_completes_live_data_workflow() -> None:
+    """验证小窗口下可完成实时数据选择与订阅流程。"""
     rows = await _searched_history()
     items = _point_items()
     choose = Model(
@@ -267,6 +281,7 @@ async def test_small_window_completes_live_data_workflow() -> None:
 
 
 def test_projection_recomputes_skill_restoration_after_history_drops() -> None:
+    """验证历史裁剪后投影会恢复已加载技能指令。"""
     skill = replace(default_catalog().skills[0], body="约束" * 400)
     load = asks("skills.load", "load", name=skill.name)
     receipt = ToolMessage(
@@ -295,6 +310,7 @@ def test_projection_recomputes_skill_restoration_after_history_drops() -> None:
 async def test_continuation_keeps_skill_and_receipt_with_long_question() -> (
     None
 ):
+    """验证长问题续推时仍保留技能说明与搜索回执。"""
     question = "请查询水箱当前温度，确认编码后只打开一张只读实时卡片。" * 9
     rows = await _searched_history(question)
     items = _point_items()
@@ -320,6 +336,7 @@ async def test_continuation_keeps_skill_and_receipt_with_long_question() -> (
 
 
 async def test_card_completion_keeps_search_evidence_until_answer() -> None:
+    """验证卡片打开回执后直至回复前仍保留检索证据。"""
     question = "请查询水箱当前温度，确认编码后只打开一张只读实时卡片。" * 9
     rows = await _searched_history(question)
     items = _point_items()
@@ -361,7 +378,10 @@ async def test_card_completion_keeps_search_evidence_until_answer() -> None:
 
 
 async def test_business_results_leave_room_for_loaded_skill_and_tools() -> None:
+    """验证业务结果裁剪为已加载技能和工具调用留出预算。"""
+
     async def search(_name: str, _arguments: dict[str, Any]) -> object:
+        """返回超长文档证据模拟检索结果。Args: _name, _arguments。"""
         return {"document_title": "能耗报告", "text": "资料证据\n" * 3000}
 
     model = Model(
@@ -390,6 +410,7 @@ async def test_business_results_leave_room_for_loaded_skill_and_tools() -> None:
 
 
 def test_projection_preserves_a_multi_tool_batch_and_current_question() -> None:
+    """验证投影保留完整的多工具调用批次与当前问题。"""
     calls = AIMessage(
         content="",
         tool_calls=[
@@ -416,11 +437,13 @@ def test_projection_preserves_a_multi_tool_batch_and_current_question() -> None:
 
 
 def test_unknown_budget_keeps_existing_messages() -> None:
+    """验证预算未知时原样保留现有消息。"""
     messages = [HumanMessage(content="保留原窗口")]
     assert ContextProjection(0, 0, (), [])(messages) == messages
 
 
 def test_tool_window_keeps_the_original_user_request() -> None:
+    """验证多轮工具交互后仍保留原始用户请求。"""
     request = "只查二月报告，重点看异常能耗，实时点位保持只读。"
     messages: list[BaseMessage] = [HumanMessage(content=request)]
     for index in range(22):
@@ -441,6 +464,7 @@ def test_tool_window_keeps_the_original_user_request() -> None:
 
 
 def test_oversized_current_request_has_an_actionable_failure() -> None:
+    """验证当前请求超出预算时抛出可操作提示错误。"""
     with pytest.raises(ChatContextTooLarge, match="缩小查询范围"):
         ContextProjection(900, 500, (), [])([HumanMessage(content="问" * 1000)])
 
@@ -449,6 +473,7 @@ def test_oversized_current_request_has_an_actionable_failure() -> None:
 def test_interrupted_old_call_keeps_its_late_filler_with_the_call(
     limit: int,
 ) -> None:
+    """验证中断调用的补齐消息与原调用保持成对。Args: limit。"""
     cancelled = asks("user.ask", "cancelled", question="旧选择", options=[])
     cancelled.content = "旧说明" * 200
     filler = history.fillers(("cancelled",))[0]

@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 素材挑选弹窗：按类型浏览、搜索、翻页，持 asset:manage 时可上传；
- * 选中回一个 `asset:` 引用。删除只在素材库页做：这里手一滑删掉的是所有大屏共用的那份字节。
- * ⚠ 回的是引用不是 URL：URL 在下一次部署就可能 404，而存进大屏配置之后没有
- * 任何一处会报错——表现只是那张屏上的模型不见了。
- */
+/** @fileoverview 素材选择弹窗组件，支持按类型浏览、搜索、分页与上传，选中后返回素材引用标识。 */
 import type { AssetKind } from '@dt/contracts'
 import { assetUrl, PERMISSION_CODES } from '@dt/contracts'
 import {
@@ -31,10 +26,10 @@ import { formatSize } from '@/utils/filesize'
 
 const props = defineProps<{
   modelValue: boolean
-  /** 只挑这一类。⚠ 不给「全部」：挑模型的地方选到一张图片是配错而不是自由 */
+  /** 限制可选的素材类型。 */
   kind: AssetKind
   title?: string
-  /** 当前已选的 `asset:` 引用；打开时预选它，原样点「选用」就是不改。 */
+  /** 当前已选中的素材引用标识，用于打开时预选。 */
   current?: string | undefined
 }>()
 
@@ -43,13 +38,11 @@ const emit = defineEmits<{
   pick: [ref: string, asset: Asset]
 }>()
 
-/** 敲字停下多久才搜。 */
-const SEARCH_DEBOUNCE_MS = 300
+const SEARCH_DEBOUNCE_MS = 300 // 搜索防抖时长（毫秒）
 
 const library = useAssetLibrary()
 const selectedId = ref('')
 const draftKeyword = ref('')
-// 没有 pinia（嵌在只测挑选的宿主里）时按无权处理：只藏写入口，不影响挑选
 const canManage = computed(
   () =>
     getActivePinia() !== undefined &&
@@ -57,12 +50,16 @@ const canManage = computed(
 )
 let debounce: ReturnType<typeof setTimeout> | null = null
 
+/** 取消待执行的搜索防抖任务。 */
 function stopDebounce(): void {
   if (debounce !== null) clearTimeout(debounce)
   debounce = null
 }
 
-// ⚠ 只列第一页的话，超过 50 条时最旧的那几条在这里永远挑不到
+/**
+ * 更新搜索关键词并防抖触发素材检索。
+ * @param text 用户输入的关键词
+ */
 function typeKeyword(text: string): void {
   draftKeyword.value = text
   stopDebounce()
@@ -96,12 +93,13 @@ const selected = computed<Asset | null>(() =>
     : null,
 )
 
+/** 中止未完成的上传并关闭弹窗。 */
 function close(): void {
-  // 关窗即中止在途上传：不中止的话它会传完再往一个已经关掉的界面写状态
   library.abort()
   emit('update:modelValue', false)
 }
 
+/** 确认选用当前高亮素材并关闭弹窗。 */
 function pickSelected(): void {
   const asset = selected.value
   if (asset === null) return
@@ -109,13 +107,11 @@ function pickSelected(): void {
   close()
 }
 
-// 读不出来的缩略图换回占位图标：碎图看着像页面坏了
 const brokenThumbs = ref<ReadonlySet<string>>(new Set())
 
 /**
- * 列表行的缩略图地址；模型不给。
- * ⚠ 模型不在列表里开 WebGL：一行一个上下文，五十行就把浏览器的上下文配额用光。
- * @param asset 一条素材
+ * 获取素材列表行的缩略图地址；模型或加载失败的素材返回空串。
+ * @param asset 素材条目
  */
 function thumbOf(asset: Asset): string {
   return asset.kind === 'model' || brokenThumbs.value.has(asset.id)
@@ -123,24 +119,35 @@ function thumbOf(asset: Asset): string {
     : assetUrl(ASSET_BASE_URL, asset.kind, asset.ref)
 }
 
+/**
+ * 将加载失败的素材标记为缩略图不可用。
+ * @param id 素材标识
+ */
 function markBroken(id: string): void {
   brokenThumbs.value = new Set([...brokenThumbs.value, id])
 }
 
+/**
+ * 立即选中并确认指定素材。
+ * @param asset 目标素材条目
+ */
 function pickNow(asset: Asset): void {
   selectedId.value = asset.id
   pickSelected()
 }
 
+/**
+ * 上传选中的首个素材文件并在成功后自动选中。
+ * @param files 用户选择的文件列表
+ */
 async function onFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (file === undefined) return
   const [saved] = await library.upload(props.kind, [file])
-  // 传完即选中：用户刚挑的文件就是他要用的那个，再让他去列表里找一遍是白费
   if (saved !== undefined) selectedId.value = saved.id
 }
 
-/** 列表到了再预选当前引用；用户已经点了别的就不抢。 */
+/** 在列表就绪且未手动选择时预选当前引用对应的素材。 */
 function preselect(): void {
   if (
     !props.modelValue ||
@@ -169,7 +176,6 @@ watch(
     brokenThumbs.value = new Set()
     library.clearFinishedUploads()
     stopDebounce()
-    // ⚠ 关键词跟着搜索框一起清：只清框的话，上一次的词还在库里筛着列表
     library.keyword.value = ''
     void library.reload(kind).then(preselect)
   },
@@ -251,7 +257,6 @@ watch(
             @dblclick="pickNow(asset)"
           >
             <span class="dt-assets__thumb">
-              <!-- alt 留空：名字就在同一行，读屏再念一遍只是噪音 -->
               <img
                 v-if="thumbOf(asset) !== ''"
                 :src="thumbOf(asset)"
@@ -259,7 +264,6 @@ watch(
                 loading="lazy"
                 @error="markBroken(asset.id)"
               />
-              <!-- 模型没有缩略图与图片读不出来是两回事，不共用一个图标 -->
               <DtIcon
                 v-else
                 :name="asset.kind === 'model' ? 'layers' : 'alert-circle'"

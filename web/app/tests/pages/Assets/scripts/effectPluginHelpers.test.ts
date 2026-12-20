@@ -47,6 +47,10 @@ vi.mock('@/api/effectPlugins', async (importOriginal) => {
   }
 })
 
+/**
+ * 构造测试用特效插件变量定义。
+ * @param overrides 需要覆盖的变量字段
+ */
 function makeVariable(
   overrides: Partial<ModelEffectVariable> = {},
 ): ModelEffectVariable {
@@ -65,6 +69,10 @@ function makeVariable(
   }
 }
 
+/**
+ * 构造测试用特效插件定义。
+ * @param overrides 需要覆盖的插件字段
+ */
 function makePlugin(overrides: Partial<EffectPlugin> = {}): EffectPlugin {
   return {
     id: '0192f0aa-0000-7000-8000-000000000001',
@@ -96,6 +104,10 @@ function makePlugin(overrides: Partial<EffectPlugin> = {}): EffectPlugin {
   }
 }
 
+/**
+ * 构造测试用特效插件版本对象。
+ * @param overrides 需要覆盖的版本字段
+ */
 function makeVersion(
   overrides: Partial<EffectPluginVersion> = {},
 ): EffectPluginVersion {
@@ -152,7 +164,9 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+/** 验证特效插件辅助函数的默认值、显隐条件与打包契约。 */
 describe('effectPluginHelpers', () => {
+  /** 验证配置值深拷贝及未定义值原样保留。 */
   it('深度拷贝配置值并在 undefined 时保持 undefined', () => {
     expect(cloneConfigValue(undefined)).toBeUndefined()
     const nested = { a: [1, 2], b: { c: 'x' } }
@@ -161,6 +175,7 @@ describe('effectPluginHelpers', () => {
     expect(cloned).not.toBe(nested)
   })
 
+  /** 验证各字段类型的缺省值、列表项构造与空清单兜底。 */
   it('覆盖全部字段类型的缺省值工厂、列表条目构造与空清单兜底', () => {
     const fields: EffectPluginConfigField[] = [
       { key: 'numMin', label: '下限数', type: 'number', min: 10 },
@@ -222,6 +237,7 @@ describe('effectPluginHelpers', () => {
     ).toBe(0)
   })
 
+  /** 验证字段显隐条件在各类操作符与作用域下的求值结果。 */
   it('正确求值 eq、neq、in 与 self/root 作用域的 when 条件', () => {
     const noWhen: EffectPluginConfigField = {
       key: 'a',
@@ -270,6 +286,7 @@ describe('effectPluginHelpers', () => {
     expect(isFieldVisible(nonArrayIn, { kind: 'a' }, {})).toBe(false)
   })
 
+  /** 验证各类变量默认模拟初值的归一化结果。 */
   it('归一化数值、布尔、非有限与字符串变量的模拟初值', () => {
     expect(buildDefaultPluginVars(undefined)).toEqual({})
     const vars = buildDefaultPluginVars([
@@ -282,6 +299,7 @@ describe('effectPluginHelpers', () => {
     expect(vars).toEqual({ level: 72, on: 1, off: 0, nanVar: 0, strVar: 0 })
   })
 
+  /** 验证插件实例前缀随来源与版本状态按规则注入。 */
   it('按来源与版本状态决定是否为运行时实例注入受保护文件前缀', () => {
     const uploaded = makePlugin({ source: 'uploaded' })
     const draftVer = makeVersion({ status: 'draft' })
@@ -321,6 +339,7 @@ describe('effectPluginHelpers', () => {
     ).toBeUndefined()
   })
 
+  /** 验证单个插件打包为 v2 定义时的坐标变换与缺省回退。 */
   it('将试演台当前插件打包为 v2 特效定义并覆盖坐标变换与缺省回退', () => {
     const plugin = makePlugin()
     const version = makeVersion()
@@ -359,7 +378,9 @@ describe('effectPluginHelpers', () => {
   })
 })
 
+/** 验证多插件特效组合编排的槽位创建、解析与变量收集契约。 */
 describe('modelEffectComposer', () => {
+  /** 验证槽位创建自动去重并处理空标识回退。 */
   it('创建去重插件槽位并处理空 slug 回退', () => {
     const plugin = makePlugin()
     const slot1 = createPluginSlot(plugin, [])
@@ -373,6 +394,7 @@ describe('modelEffectComposer', () => {
     expect(emptySlugSlot.key).toBe('plugin')
   })
 
+  /** 验证 v2 定义往返解析、损坏槽位过滤与变量去重收集。 */
   it('往返解析 v2 定义并过滤损坏槽位与异常坐标变换', () => {
     const plugin = makePlugin({
       latestManifest: {
@@ -413,7 +435,6 @@ describe('modelEffectComposer', () => {
     expect(parsed.coordTransform.scale).toBe(2)
     expect(parsed.slots).toHaveLength(3)
 
-    // 边界：非数组 plugins、缺失/畸形槽位字段与异常 coordTransform
     const broken = parseV2Draft({
       plugins: [
         null,
@@ -453,7 +474,6 @@ describe('modelEffectComposer', () => {
     expect(emptyParsed.slots).toEqual([])
     expect(emptyParsed.coordTransform).toEqual(defaultCoordTransform())
 
-    // collectVariablesForSlots 按 key 去重并兼容缺变量的插件
     const noVarPlugin = makePlugin({
       slug: 'no.vars',
       latestManifest: {},
@@ -473,13 +493,16 @@ describe('modelEffectComposer', () => {
   })
 })
 
+/** 验证特效插件目录 composable 的筛选、错误与竞态控制。 */
 describe('useEffectPluginCatalog', () => {
+  /** 挂载目录状态测试宿主并返回控制句柄。 */
   function mountCatalog(): {
     state: EffectPluginCatalogState
     unmount: () => void
   } {
     let captured: EffectPluginCatalogState | null = null
     const Host = defineComponent({
+      /** 初始化并捕获目录状态控制器。 */
       setup() {
         captured = useEffectPluginCatalog()
         return () => null
@@ -490,6 +513,7 @@ describe('useEffectPluginCatalog', () => {
     return { state: captured, unmount: () => wrapper.unmount() }
   }
 
+  /** 验证筛选、分页、每页条数与清空筛选后的重新拉取行为。 */
   it('按筛选条件加载目录并在 clearFilters 时重置后重新拉取', async () => {
     const sample = makePlugin()
     apiMocks.listEffectPlugins.mockResolvedValue({
@@ -563,6 +587,7 @@ describe('useEffectPluginCatalog', () => {
     unmount()
   })
 
+  /** 验证加载失败与非 Error 异常时的错误文案处理。 */
   it('请求失败时写入错误文案，非 Error 异常使用兜底提示', async () => {
     const { state, unmount } = mountCatalog()
     apiMocks.listEffectPlugins.mockRejectedValueOnce(new Error('平台超时'))
@@ -576,8 +601,17 @@ describe('useEffectPluginCatalog', () => {
     unmount()
   })
 
+  /** 验证连续刷新与卸载时中止旧请求并忽略乱序响应。 */
   it('快速连续刷新时中止旧请求，乱序返回的旧结果或旧异常不会覆盖最新状态', async () => {
+    /**
+     * 兑现首个挂起的目录请求。
+     * @param val 目录响应列表
+     */
     let resolveFirst: (val: EffectPluginList) => void = () => undefined
+    /**
+     * 拒绝第二个挂起的目录请求。
+     * @param err 失败原因
+     */
     let rejectSecond: (err: unknown) => void = () => undefined
     const signals: (AbortSignal | undefined)[] = []
 
@@ -619,7 +653,6 @@ describe('useEffectPluginCatalog', () => {
     await p3
     expect(state.items.value[0]?.id).toBe('latest-plugin')
 
-    // 乱序延迟返回的第 1 次响应与第 2 次异常均被丢弃
     resolveFirst({
       items: [makePlugin({ id: 'stale-plugin' })],
       page: 1,
@@ -635,7 +668,6 @@ describe('useEffectPluginCatalog', () => {
     expect(state.error.value).toBe('')
     expect(state.loading.value).toBe(false)
 
-    // 卸载时自动中止在途请求
     let unmountSignal: AbortSignal | undefined
     apiMocks.listEffectPlugins.mockImplementationOnce(
       (_q, signal) =>

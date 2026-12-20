@@ -1,7 +1,4 @@
-/**
- * @fileoverview 折线图 option 的组装：`axis` 分组分轴、断档留空、配色取自
- * `@dt/tokens` 的 CSS 变量（换肤时跟着变）。
- */
+/** @fileoverview 折线图配置组装，负责按分组配置坐标轴、保留数据断档并应用主题令牌配色。 */
 import { readToken } from '@dt/tokens'
 
 import { axisGroups, toChartData, unitOfAxis } from './series'
@@ -9,7 +6,7 @@ import type { DtChartDatum, DtChartSeries } from './series'
 import { createTooltipFormatter } from './tooltip'
 import type { DtTooltipParam } from './tooltip'
 
-// 系列配色按序取用、用完循环；取值全部来自 token，没有一处写死
+// 系列配色令牌列表
 const SERIES_COLOR_TOKENS = [
   '--accent-primary',
   '--state-success',
@@ -20,10 +17,11 @@ const SERIES_COLOR_TOKENS = [
 ] as const
 
 const AXIS_OFFSET_PX = 56 // 同侧第二条 Y 轴的外移量
-const LINE_WIDTH_PX = 1.5
-// 绘图区四边留白：左右各让出一条 Y 轴的刻度文字，下方让出时间轴
+const LINE_WIDTH_PX = 1.5 // 折线描边宽度
+// 绘图区四边留白像素
 const GRID_INSET_PX = { left: 56, right: 56, top: 36, bottom: 28 }
 
+/** 折线图使用的主题配色集合。 */
 interface ChartTheme {
   palette: string[]
   axis: string | undefined
@@ -34,11 +32,13 @@ interface ChartTheme {
   text: string | undefined
 }
 
+/** 折线与坐标轴线条样式。 */
 interface ChartLineStyle {
   color?: string | undefined
   width?: number | undefined
 }
 
+/** 折线图坐标轴配置。 */
 interface ChartAxis {
   type: 'time' | 'value'
   show?: boolean
@@ -52,21 +52,21 @@ interface ChartAxis {
   splitLine: { show: boolean; lineStyle: ChartLineStyle }
 }
 
+/** 折线图单条系列配置。 */
 interface ChartLineSeries {
   id: string
   name: string
   type: 'line'
   yAxisIndex: number
   showSymbol: boolean
-  /** ⚠ 恒为 false：NULL 是数据断档不是 0，连起来会把一次缺失读成停机 + 开机。 */
+  /** 缺失数据点保持断档，不连线跨越。 */
   connectNulls: false
   lineStyle: ChartLineStyle
   data: DtChartDatum[]
 }
 
+/** 折线图完整渲染配置。 */
 export type DtChartOption = {
-  // ⚠ 不写 `| undefined`：echarts 的 color 在 exactOptionalPropertyTypes 下
-  // 不收 undefined，取不到 token 时这个键必须整个不出现
   color?: string[]
   textStyle?: { fontFamily: string }
   grid: { left: number; right: number; top: number; bottom: number }
@@ -87,12 +87,16 @@ export type DtChartOption = {
   series: ChartLineSeries[]
 }
 
-/** 变量缺席（样式表还没挂上）时不给取值，让 echarts 用自己的默认。 */
+/**
+ * 读取主题令牌值，缺省时返回 undefined。
+ * @param name 主题令牌名称
+ */
 function tokenValue(name: string): string | undefined {
   const value = readToken(name, '')
   return value === '' ? undefined : value
 }
 
+/** 汇总折线图所需的当前主题配色。 */
 function chartTheme(): ChartTheme {
   return {
     palette: SERIES_COLOR_TOKENS.map(tokenValue).filter(
@@ -108,16 +112,15 @@ function chartTheme(): ChartTheme {
 }
 
 /**
- * 每个分组一条 Y 轴：偶数条挂左、奇数条挂右，同侧第二条起往外让。
+ * 为每个坐标轴分组构建对应的 Y 轴配置。
  * @param series 全部系列
- * @param theme 取自 token 的配色
+ * @param theme 主题配色集合
  */
 function buildYAxes(
   series: readonly DtChartSeries[],
   theme: ChartTheme,
 ): ChartAxis[] {
   const groups = axisGroups(series)
-  // ⚠ ECharts 的笛卡尔坐标系即使没有数据也需要成对坐标轴。
   return (groups.length > 0 ? groups : ['']).map((axis, index) => ({
     type: 'value' as const,
     show: series.length > 0,
@@ -125,7 +128,6 @@ function buildYAxes(
     nameTextStyle: { color: theme.label },
     position: index % 2 === 0 ? ('left' as const) : ('right' as const),
     offset: Math.floor(index / 2) * AXIS_OFFSET_PX,
-    // 不强行把 0 纳进量程：室温这类量全挤在顶端就看不出波动了
     scale: true,
     axisLine: { show: true, lineStyle: { color: theme.axis } },
     axisLabel: { color: theme.label },
@@ -133,6 +135,11 @@ function buildYAxes(
   }))
 }
 
+/**
+ * 将业务时序系列映射为折线图系列配置。
+ * @param series 全部系列
+ * @param groups 坐标轴分组键列表
+ */
 function buildSeries(
   series: readonly DtChartSeries[],
   groups: readonly string[],
@@ -150,7 +157,7 @@ function buildSeries(
 }
 
 /**
- * 组装整份 option。
+ * 组装折线图完整配置。
  * @param series 全部系列，顺序即图例顺序
  */
 export function buildLineOption(

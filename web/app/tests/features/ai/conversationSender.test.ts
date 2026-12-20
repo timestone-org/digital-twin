@@ -15,7 +15,9 @@ afterEach(() => {
   __resetAiPorts()
 })
 
+/** 回合发送器竞态隔离测试。 */
 describe('createSender 回合竞态隔离', () => {
+  /** 验证旧回合被清屏或取代后迟到事件不会污染当前时间线与状态。 */
   it('旧回合被清屏或新回合取代后，迟到的工具回执与错误不污染时间线', async () => {
     const captured: {
       sink: Parameters<typeof turnRunner.runTurn>[1] | null
@@ -68,13 +70,11 @@ describe('createSender 回合竞态隔离', () => {
     const first = send('第一轮')
     expect(captured.sink).not.toBeNull()
 
-    // 模拟清屏并开启第二轮
     state.running?.abort()
     state.running = null
     log.value = emptyLog()
     await send('第二轮')
 
-    // 旧回合工具回执和错误晚到，应全部被忽略
     captured.sink?.onToolsRun([
       {
         kind: 'tool',

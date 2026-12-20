@@ -1,4 +1,4 @@
-"""按原件挑解析器：先看后缀，再看 media type，都认不出就当场抛。"""
+"""验证本地解析器分派、格式校验、受支持后缀列表与定位标签契约。"""
 
 import pytest
 
@@ -16,6 +16,7 @@ from knowledge_server.apps.knowledge.services.parsing.text import TextParser
 
 
 def _raw(name: str, media_type: str = "") -> RawItem:
+    """构造测试用原件。Args: name, media_type。"""
     return RawItem(filename=name, media_type=media_type, content=b"body")
 
 
@@ -32,13 +33,12 @@ def _raw(name: str, media_type: str = "") -> RawItem:
     ],
 )
 def test_the_suffix_picks_the_parser(name: str, expected: str) -> None:
+    """验证按文件后缀选择对应解析器。Args: name, expected。"""
     assert parser_for(_raw(name)).name == expected
 
 
 def test_media_type_is_only_the_fallback() -> None:
-    """⚠ 先按后缀：现场从别人系统拉回来的条目常带一个
-    `application/octet-stream`，而文件名是对的。反过来先信 media type 的话，
-    那一批全都解不了。"""
+    """验证解析器分派仅在无后缀时回退匹配媒体类型。"""
     docx_type = (
         "application/vnd.openxmlformats-officedocument"
         ".wordprocessingml.document"
@@ -48,32 +48,30 @@ def test_media_type_is_only_the_fallback() -> None:
 
 
 def test_an_unknown_format_raises_by_name() -> None:
-    """⚠ 静默给空的表现是「传上去了、状态 ready、检索却查不到」——
-    那与「这份文档里确实没这句话」长得一模一样。"""
+    """验证未知格式抛出包含文件名的不支持错误。"""
     with pytest.raises(UnsupportedRawItem, match=r"图纸\.pdf"):
         parser_for(_raw("图纸.pdf"))
 
 
 def test_the_error_lists_what_is_accepted() -> None:
-    """认不出的时候要顺手告诉人这套部署收什么，否则只能去翻代码。"""
+    """验证格式不支持错误会列出受支持后缀。"""
     with pytest.raises(UnsupportedRawItem, match=r"\.docx"):
         parser_for(_raw("a.pdf"))
 
 
 def test_pdf_needs_an_external_backend_to_show_up() -> None:
-    """⚠ 一期不收 PDF 是拍过板的。加它就是加一个文件 + 注册表一行，
-    不动任何调用方——这条用例是那句话的凭证，改了要连着文档一起改。"""
+    """验证无外部后端时受支持后缀不包含 PDF。"""
     assert ".pdf" not in accepted_suffixes(())
 
 
 def test_accepted_suffixes_has_no_duplicates() -> None:
-    """⚠ 重了的话「先到先得」就成了实际规则，而那条规则没人记得。"""
+    """验证受支持后缀列表不含重复项。"""
     names = accepted_suffixes(())
     assert len(names) == len(set(names))
 
 
 def test_every_suffix_is_lowercase_with_a_dot() -> None:
-    """名单直接下发给界面当 accept，形状写歪一个就选不中那类文件。"""
+    """验证受支持后缀均为带点的小写格式。"""
     assert all(
         one.startswith(".") and one == one.lower()
         for one in accepted_suffixes(())
@@ -81,8 +79,7 @@ def test_every_suffix_is_lowercase_with_a_dot() -> None:
 
 
 def test_registry_order_decides_who_wins() -> None:
-    """⚠ 靠注册序而不是「最长后缀优先」这类隐式规则——那种规则在加第五路时
-    没人记得。"""
+    """验证多解析器命中同一格式时按注册顺序选取。"""
 
     greedy = TextParser(name="greedy")
     assert parser_for(_raw("a.md"), (greedy, TextParser())).name == "greedy"
@@ -90,6 +87,7 @@ def test_registry_order_decides_who_wins() -> None:
 
 
 def test_parse_goes_through_the_same_dispatch() -> None:
+    """验证本地解析入口复用统一分派逻辑。"""
     made = parse_local(
         RawItem(filename="a.md", media_type="", content=b"# title")
     )
@@ -98,6 +96,7 @@ def test_parse_goes_through_the_same_dispatch() -> None:
 
 
 def test_every_registered_parser_has_a_distinct_name() -> None:
+    """验证已注册解析器名称彼此唯一。"""
     names = [one.name for one in PARSERS]
     assert len(names) == len(set(names))
 
@@ -118,6 +117,5 @@ def test_every_registered_parser_has_a_distinct_name() -> None:
 def test_the_locator_reads_as_one_human_sentence(
     locator: Locator, expected: str
 ) -> None:
-    """⚠ 这句话会跟着每一条引用上界面：指不出出处的答案，用户没法核对，
-    也就不敢用。"""
+    """验证定位信息格式化为可读出处文本。Args: locator, expected。"""
     assert locator.label() == expected

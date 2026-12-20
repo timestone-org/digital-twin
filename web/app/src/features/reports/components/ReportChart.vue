@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 报告图表视图：纸面模式用印刷色与 Word 同尺寸，
- * 并补偿大屏 4K 舞台 CSS scale 缩放下的位图 DPR，避免高清大屏发糊。
- */
+/** @fileoverview 报告图表组件，支持纸面印刷模式与常规主题模式渲染。 */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type * as EChartsModule from 'echarts'
 import type { ECharts, EChartsOption } from 'echarts'
@@ -14,7 +11,7 @@ import {
   reportChartOption,
 } from '@/features/reports/scripts/reportChartTheme'
 
-const DPR_REBUILD_RATIO = 0.25
+const DPR_REBUILD_RATIO = 0.25 // 触发图表重建的像素比变化阈值
 
 const props = withDefaults(
   defineProps<{
@@ -35,6 +32,7 @@ let detachTheme: (() => void) | null = null
 const textColor = ref('')
 const gridColor = ref('')
 
+/** 在非纸面模式下读取当前主题文字与网格颜色。 */
 function readColors(): void {
   if (!host.value || props.paper) return
   const fallback = getComputedStyle(host.value).color
@@ -42,7 +40,10 @@ function readColors(): void {
   gridColor.value = readToken('--border-subtle', fallback, host.value)
 }
 
-/** 补偿祖先 transform: scale() 导致的位图倍率漂移，确保 4K 大屏图表锐利。 */
+/**
+ * 计算元素当前显示倍率对应的有效像素比。
+ * @param el 图表宿主元素
+ */
 function effectiveDpr(el: HTMLElement): number {
   const base = window.devicePixelRatio || 1
   const layoutWidth = el.offsetWidth
@@ -66,6 +67,7 @@ const style = computed(() =>
   props.paper ? { height: `${REPORT_CHART_HEIGHT_CM}cm` } : undefined,
 )
 
+/** 初始化并绘制当前图表。 */
 function mountChart(): void {
   if (disposed || !host.value || !echartsLib) return
   chart?.dispose()

@@ -1,4 +1,4 @@
-"""项目表：一组大屏的容器，持有主题与品牌。"""
+"""定义大屏项目及其主题、品牌配置的数据表模型。"""
 
 from typing import Any
 
@@ -15,7 +15,7 @@ from platform_server.apps.dashboard.models.base import (
 
 
 class DashboardProject(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一个大屏项目。项目名不唯一：同名的两期工程是现场常态。"""
+    """表示一组大屏所属的项目，承载项目级主题与品牌配置。"""
 
     __tablename__ = "dashboard_projects"
 
@@ -27,10 +27,6 @@ class DashboardProject(UuidPrimaryKeyMixin, TimestampMixin, Base):
     brand_json: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
     )
-    # 项目自定义主题数组 `{id,name,mode,tokens}[]`。
-    # ⚠ 存成 JSONB 数组而不是单开一张表：主题永远整组读、整组写（改一个 token
-    # 也要连着 base 一起解析），拆表只会让「读一个项目的主题」多一次 JOIN，
-    # 却换不来任何单行更新的好处。删主题时引用它的大屏 resolve 回退，不报错。
     custom_themes_json: Mapped[list[Any]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=EMPTY_JSON_ARRAY
     )

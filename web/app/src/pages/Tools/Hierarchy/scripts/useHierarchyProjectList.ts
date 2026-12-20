@@ -1,10 +1,15 @@
-/** @fileoverview 层级图项目列表、搜索与分页。 */
+/** @fileoverview 层级图项目分页列表、搜索与摘要同步。 */
 import { listProjects } from '@/api/hierarchy'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import type { HierarchyProject, HierarchySummary } from '@dt/contracts'
 import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 
-/** 读取分页列表，并在当前项目保存后更新摘要。 */
+/**
+ * 管理层级图项目分页列表，并在当前项目保存后同步对应摘要。
+ * @param savedProject 当前已保存项目的响应式引用
+ * @param fail 列表加载失败时的处理回调
+ * @param clearError 列表加载成功时清除错误的回调
+ */
 export function useHierarchyProjectList(
   savedProject: Readonly<Ref<HierarchyProject | null>>,
   fail: (error: unknown) => void,
@@ -17,6 +22,10 @@ export function useHierarchyProjectList(
         item.id === project.id ? project : item,
       )
   })
+  /**
+   * 跳转到指定页码并重新加载列表。
+   * @param page 目标页码
+   */
   async function goToPage(page: number): Promise<void> {
     list.page.value = page
     await list.refresh()
@@ -31,6 +40,11 @@ export function useHierarchyProjectList(
   }
 }
 
+/**
+ * 维护项目分页列表状态并提供刷新请求能力。
+ * @param fail 列表加载失败时的处理回调
+ * @param clearError 列表加载成功时清除错误的回调
+ */
 function useProjectPage(
   fail: (error: unknown) => void,
   clearError: () => void,
@@ -48,6 +62,7 @@ function useProjectPage(
     request.cancel()
   })
 
+  /** 按当前筛选条件与页码刷新项目列表。 */
   async function refresh(): Promise<void> {
     if (!alive) return
     listLoading.value = true

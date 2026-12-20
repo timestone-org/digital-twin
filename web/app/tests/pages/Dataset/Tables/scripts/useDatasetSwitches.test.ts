@@ -12,6 +12,11 @@ import {
   type DatasetSwitches,
 } from '@/pages/Dataset/Tables/scripts/useDatasetSwitches'
 
+/**
+ * 构造采集与清理总开关参数列表。
+ * @param collect 采集总开关值
+ * @param retention 清理总开关值
+ */
 function switches(collect: boolean, retention = false): RuntimeParamItem[] {
   const base = {
     section: 'dataset' as const,
@@ -38,9 +43,11 @@ function switches(collect: boolean, retention = false): RuntimeParamItem[] {
   ]
 }
 
+/** 挂载运行开关测试宿主并返回状态与卸载方法。 */
 function mountHost(): { switches: DatasetSwitches; unmount: () => void } {
   let exposed: DatasetSwitches | undefined
   const Host = defineComponent({
+    /** 初始化运行开关状态并返回空渲染结果。 */
     setup() {
       exposed = useDatasetSwitches()
       return () => null
@@ -57,7 +64,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证运行开关状态在重读失败与请求并发时的行为契约。 */
 describe('useDatasetSwitches', () => {
+  /** 验证重新读取失败后清空旧开关值并记录错误。 */
   it('曾读取成功但重新读取失败后清空旧值，不能继续显示旧关闭状态', async () => {
     const listSpy = vi
       .spyOn(runtimeApi, 'listRuntimeParams')
@@ -75,6 +84,7 @@ describe('useDatasetSwitches', () => {
     expect(state.error.value).toBe('重新读取失败')
   })
 
+  /** 验证发起新请求时中止旧请求且忽略过期响应结果。 */
   it('重新读取时中止前一次在途请求，迟到旧结果不覆盖最新开关', async () => {
     let resolveSlow: ((rows: RuntimeParamItem[]) => void) | undefined
     const pending = new Promise<RuntimeParamItem[]>((resolve) => {

@@ -53,6 +53,10 @@ const items = computed<readonly DtMenuItem[]>(() => {
   }
   return actions
 })
+/**
+ * 根据选中的菜单项触发对应的训练记录操作事件。
+ * @param item 被选中的菜单项
+ */
 function select(item: DtMenuItem): void {
   if (item.value === 'publish') emit('publish', props.run)
   if (item.value === 'cancel') emit('cancel', props.run)

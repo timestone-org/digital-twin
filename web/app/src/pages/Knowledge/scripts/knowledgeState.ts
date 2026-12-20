@@ -1,10 +1,4 @@
-/**
- * @fileoverview 知识库页的状态与两个公共动作：出错怎么说、文档怎么重取。
- *
- * ⚠ 每一次切库都要**防竞态**：用户点得快时，先发的那次请求可能后回来，
- * 于是右边显示的是上一个库的文档，而两边看着都正常。防护走统一的
- * `useRacedFetch`——手搓一份序号的话，漏掉某条路径不会有任何报错。
- */
+/** @fileoverview 知识库页面的响应式状态与公共数据刷新操作。 */
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue'
 import type { Ref } from 'vue'
 
@@ -18,13 +12,13 @@ import type {
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import type { RacedFetch } from '@/composables/useRacedFetch'
 
-/** 一次上传的进度（0–1）。总字节为 0 时浏览器给不出长度。 */
+/** 单个文件的上传进度状态。 */
 export interface UploadState {
   name: string
   ratio: number
 }
 
-/** 页面手上的全部状态。 */
+/** 创建知识库页面的完整状态对象。 */
 export function createState() {
   const bases = shallowRef<KnowledgeBase[]>([])
   const documents = shallowRef<KnowledgeDocument[]>([])
@@ -48,7 +42,6 @@ export function createState() {
     (capability.value?.acceptedSuffixes ?? []).join(','),
   )
   const indexHint = computed(() => capability.value?.index.reason ?? '')
-  // 没取到能力面时不下结论；取到了且没接嵌入，传上去的每一份都会摄取失败
   const isEmbeddingMissing = computed(
     () => capability.value?.isEmbeddingEnabled === false,
   )
@@ -75,6 +68,10 @@ export function createState() {
   }
 }
 
+/**
+ * 创建页面各类异步请求的取消与结果管理集合。
+ * @param isDisposed 页面销毁标记
+ */
 function createRaces(isDisposed: Ref<boolean>) {
   const races = {
     documentsRace: useRacedFetch(),
@@ -86,6 +83,11 @@ function createRaces(isDisposed: Ref<boolean>) {
   return races
 }
 
+/**
+ * 在作用域销毁时标记失效并取消全部进行中的请求。
+ * @param isDisposed 页面销毁标记
+ * @param races 需取消的竞态控制器列表
+ */
 function cancelOnDispose(
   isDisposed: Ref<boolean>,
   races: readonly RacedFetch[],
@@ -97,9 +99,13 @@ function cancelOnDispose(
   })
 }
 
-/** 页面状态的类型。 */
+/** 知识库页面状态类型。 */
 export type KnowledgeState = ReturnType<typeof createState>
 
+/**
+ * 取消进行中的检索并重置检索结果与状态。
+ * @param state 页面状态
+ */
 export function cancelSearch(state: KnowledgeState): void {
   state.searchesRace.cancel()
   state.result.value = null
@@ -108,12 +114,9 @@ export function cancelSearch(state: KnowledgeState): void {
 }
 
 /**
- * 跑一个动作，出错时把**后端那句原话**显示出来；跑完没炸才回 true。
- *
- * ⚠ 换成一句笼统的「操作失败」等于把唯一有用的信息扔掉：后端那句是写给最终
- * 用户的（「这份内容已经在这个库里了」「这个库还没建索引」）。
+ * 执行异步操作并将异常信息写入页面错误状态，返回是否成功。
  * @param state 页面状态
- * @param run 要跑的动作
+ * @param run 待执行的异步操作
  */
 export async function guarded(
   state: KnowledgeState,
@@ -130,8 +133,8 @@ export async function guarded(
 }
 
 /**
- * 一个异常里有没有一句能给人看的话。
- * @param cause 抓到的东西
+ * 提取异常的可展示文案，缺省时返回通用失败提示。
+ * @param cause 捕获到的异常
  */
 export function messageOf(cause: unknown): string {
   return cause instanceof Error && cause.message !== ''
@@ -140,9 +143,9 @@ export function messageOf(cause: unknown): string {
 }
 
 /**
- * 重取当前库的文档。
+ * 重新获取当前选中知识库的文档列表。
  * @param state 页面状态
- * @param isQuiet 后台轮询用：不转顶栏的刷新圈
+ * @param isQuiet 是否静默刷新而不切换刷新指示
  */
 export async function refreshDocuments(
   state: KnowledgeState,
@@ -156,8 +159,6 @@ export async function refreshDocuments(
     return
   }
   if (!isQuiet) state.isRefreshing.value = true
-  // ⚠ 慢回来的那一次由 `useRacedFetch` 丢掉：不丢的话，右边显示的是上一个库
-  // 的文档，而两边看着都正常
   await state.documentsRace.run((signal) => listDocuments(baseId, signal), {
     ok: (rows) => {
       state.documents.value = rows
@@ -171,7 +172,11 @@ export async function refreshDocuments(
   })
 }
 
-/** 重取文档与库详情，保留选库及新建、删除后的本地清单。 */
+/**
+ * 并行刷新当前文档列表与相关知识库详情。
+ * @param state 页面状态
+ * @param changedIds 需同步刷新的额外知识库标识
+ */
 export async function refreshLibrary(
   state: KnowledgeState,
   changedIds: readonly string[] = [],
@@ -185,6 +190,11 @@ export async function refreshLibrary(
   ])
 }
 
+/**
+ * 按标识刷新知识库详情并合入现有列表。
+ * @param state 页面状态
+ * @param changedIds 需额外刷新的知识库标识
+ */
 async function refreshBaseDetails(
   state: KnowledgeState,
   changedIds: readonly string[],
@@ -207,6 +217,11 @@ async function refreshBaseDetails(
   })
 }
 
+/**
+ * 按标识逐个读取知识库详情。
+ * @param ids 知识库标识列表
+ * @param signal 请求取消信号
+ */
 async function readBaseDetails(
   ids: readonly string[],
   signal: AbortSignal,
@@ -219,7 +234,10 @@ async function readBaseDetails(
   return rows
 }
 
-/** 整体重载与文档写后统计共用竞态守卫，旧清单不能覆盖新计数。 */
+/**
+ * 刷新知识库列表并保留当前选中库的可见状态。
+ * @param state 页面状态
+ */
 export async function refreshBases(state: KnowledgeState): Promise<void> {
   const selectedId = state.selectedId.value
   await readBases(state, selectedId === '' ? [] : [selectedId], (rows) => {
@@ -233,6 +251,12 @@ export async function refreshBases(state: KnowledgeState): Promise<void> {
   })
 }
 
+/**
+ * 读取知识库列表并交由回调处理结果。
+ * @param state 页面状态
+ * @param requiredIds 必须包含的知识库标识
+ * @param accept 接收新列表的回调
+ */
 async function readBases(
   state: KnowledgeState,
   requiredIds: readonly string[],
@@ -251,7 +275,11 @@ async function readBases(
   )
 }
 
-/** 列表页外只补读已显示的有限ID；同一次取消中止余下串行请求。 */
+/**
+ * 读取可见知识库列表，并补读指定且不在列表中的知识库详情。
+ * @param requiredIds 必须包含的知识库标识
+ * @param signal 请求取消信号
+ */
 async function readVisibleBases(
   requiredIds: readonly string[],
   signal: AbortSignal,

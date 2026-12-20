@@ -1,4 +1,4 @@
-"""角色管理面。内置角色的名称与权限集由种子维护，只允许改描述。"""
+"""提供角色查询、创建、更新、权限设置与删除管理能力。"""
 
 import uuid
 
@@ -28,7 +28,7 @@ from auth_server.apps.auth.services.presenters import to_role_out
 from lib.errors import Conflict, NotFound
 from lib.web import Page, PageParams
 
-TARGET_TYPE = "role"
+TARGET_TYPE = "role"  # 审计目标类型
 
 
 async def list_roles(
@@ -38,7 +38,7 @@ async def list_roles(
     page: PageParams,
     sort: str | None,
 ) -> Page[RoleOut]:
-    """角色列表。权限码与用户数批量查，不逐行发查询。
+    """分页查询角色列表及其权限与用户数量。
 
     Args: session, keyword, page, sort。
     """
@@ -70,7 +70,7 @@ async def list_roles(
 
 
 async def get_role(session: AsyncSession, role_id: uuid.UUID) -> RoleOut:
-    """角色详情。
+    """查询指定角色的详情。
 
     Args: session, role_id。
     """
@@ -84,7 +84,7 @@ async def create_role(
     *,
     payload: RoleCreateIn,
 ) -> RoleOut:
-    """建角色，可同时授予一组权限码。
+    """创建角色并可选授予初始权限码。
 
     Args: session, operation, payload。
     """
@@ -121,7 +121,7 @@ async def update_role(
     role_id: uuid.UUID,
     payload: RoleUpdateIn,
 ) -> RoleOut:
-    """改角色。
+    """更新指定角色的基础信息。
 
     Args: session, operation, role_id, payload。
     """
@@ -156,7 +156,7 @@ async def set_role_permissions(
     role_id: uuid.UUID,
     payload: RolePermissionsIn,
 ) -> RoleOut:
-    """覆盖式设置角色权限。
+    """覆盖式设置指定角色的权限码集合。
 
     Args: session, operation, role_id, payload。
     """
@@ -181,7 +181,6 @@ async def set_role_permissions(
         session, role_id=role.id, permission_ids=frozenset(ids.values())
     )
     await session.flush()
-    # 持有者是谁、各带多少直权都会影响结果，故写完在同一事务里重数一次
     if supers_before >= 1 and await count_super_admins(session) == 0:
         raise SelfLockout(
             "这会让系统失去最后一个全权账号，不能这样改该角色的权限"
@@ -199,6 +198,10 @@ async def set_role_permissions(
 def _assert_keeps_own_admin_capability(
     operation: Operation, role: Role, requested: frozenset[str]
 ) -> None:
+    """校验变更当前角色权限后操作者仍保留必需的管理权限码。
+
+    Args: operation, role, requested。
+    """
     operator = operation.operator
     if operator.user.role_id != role.id:
         return
@@ -216,7 +219,7 @@ async def delete_role(
     *,
     role_id: uuid.UUID,
 ) -> None:
-    """删角色。内置角色不可删；角色上还挂着人时先改派。
+    """删除未被用户占用的非内置角色。
 
     Args: session, operation, role_id。
     """
@@ -246,6 +249,10 @@ async def delete_role(
 async def _assert_role_reachable(
     session: AsyncSession, operation: Operation, role: Role
 ) -> None:
+    """校验操作者有权修改目标角色。
+
+    Args: session, operation, role。
+    """
     guards.assert_role_not_higher(
         operator_codes=operation.operator.codes,
         role_codes=await role_crud.codes_of(session, role.id),
@@ -254,6 +261,10 @@ async def _assert_role_reachable(
 
 
 async def _require_role(session: AsyncSession, role_id: uuid.UUID) -> Role:
+    """按 ID 获取角色，不存在时报错。
+
+    Args: session, role_id。
+    """
     role = await role_crud.get(session, role_id)
     if role is None:
         raise NotFound("角色不存在")
@@ -261,6 +272,10 @@ async def _require_role(session: AsyncSession, role_id: uuid.UUID) -> Role:
 
 
 async def _present(session: AsyncSession, role: Role) -> RoleOut:
+    """将角色实体装配为对外详情模型。
+
+    Args: session, role。
+    """
     return to_role_out(
         role,
         codes=await role_crud.codes_of(session, role.id),
@@ -275,6 +290,10 @@ def _audit(
     role: Role,
     change: audit.Change = audit.NO_CHANGE,
 ) -> None:
+    """记录角色管理操作的审计日志。
+
+    Args: session, operation, action, role, change。
+    """
     audit.record(
         session,
         audit.Entry(
@@ -289,6 +308,10 @@ def _audit(
 
 
 async def _flush(session: AsyncSession) -> None:
+    """刷新会话并将角色名冲突转换为业务冲突错误。
+
+    Args: session。
+    """
     try:
         await session.flush()
     except IntegrityError as error:

@@ -14,9 +14,10 @@ import pytest
 
 
 class PackEffectPluginTests(unittest.TestCase):
-    """验证 BUG-332：时间戳不影响 ZIP/SHA-256，且文件与目录符号链接均被拒绝。"""
+    """验证时间戳不影响打包摘要且拒绝文件与目录符号链接。"""
 
     def test_pack_directory_is_byte_deterministic_across_mtimes(self) -> None:
+        """验证不同文件修改时间下生成的压缩包字节与摘要完全一致。"""
         with tempfile.TemporaryDirectory() as directory:
             plugin_dir = Path(directory) / "plugin"
             (plugin_dir / "assets").mkdir(parents=True)
@@ -24,7 +25,6 @@ class PackEffectPluginTests(unittest.TestCase):
             shader = plugin_dir / "assets" / "effect.glsl"
             manifest.write_text('{"slug":"demo"}\n', encoding="utf-8")
             shader.write_text("void main() {}\n", encoding="utf-8")
-            # 隐藏文件与 __MACOSX 目录会被忽略
             (plugin_dir / ".DS_Store").write_bytes(b"junk")
             (plugin_dir / "__MACOSX").mkdir()
             (plugin_dir / "__MACOSX" / "x").write_bytes(b"junk")
@@ -53,6 +53,7 @@ class PackEffectPluginTests(unittest.TestCase):
                     assert info.date_time == (1980, 1, 1, 0, 0, 0)
 
     def test_pack_directory_rejects_file_and_dir_symlinks(self) -> None:
+        """验证插件目录包含文件或目录符号链接时拒绝打包。"""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             secret = root / "secret.txt"

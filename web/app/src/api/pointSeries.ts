@@ -1,17 +1,4 @@
-/**
- * @fileoverview 点位历史序列的批量取数：把若干条 `archive` 取数说明折成尽可能
- * 少的 `POST /point-histories:aggregate`，再按槽键把结论发回去。
- *
- * ⚠ 走分桶而不是逐条原值：1 秒采样的点位配 1 小时窗有 3600 条读数，逐条读只
- * 画得到开头那十几分钟，而 x 轴照样横跨整个窗口——看的人读成「后面设备停了」
- * （docs/DASHBOARD_CHART_MODULES_DESIGN.md §5.1）。
- * ⚠ 同窗同档的点位并成一次请求：一屏三块图各 6 条系列逐条取数是每分钟 90 次
- * 串行往返，而一次聚合收得下 50 个点位。
- * ⚠ 取不到与「取到了但窗内 0 点」是两码事：前者落 `error`，后者是 `ok` 加一条
- * 空 `points`。拿空序列冒充取不到，画出来是一张看不出问题的空图。
- * ⚠ 长窗配细档按桶网格切成几段并发问，段数有硬上限：超了就整窗降到自动档，
- * 并在结论上如实标出来——静默降档等于给累积量画一条压扁的假线。
- */
+/** @fileoverview 点位历史序列批量读取接口，按查询条件分组执行分桶聚合并按槽键返回结果与状态。 */
 import type {
   ArchiveBindingDetail,
   CollectHistoryAggregate,
@@ -27,91 +14,54 @@ import {
 
 import { fetchPointAggregate, resolveWindow } from './pointHistories'
 
-/** 一次聚合最多问多少个点位，与后端 `MAX_NODE_KEYS` 同值。 */
-const NODE_KEYS_PER_CALL = 50
+const NODE_KEYS_PER_CALL = 50 // 单次聚合请求的点位数量上限
+const BUCKETS_PER_CALL = 190 // 单次聚合请求每点位桶数上限
+const LADDER_PROBE_MS = 1 // 校验桶宽档位时使用的探针窗口长度（毫秒）
+const SEGMENTS_PER_READ_CAP = 8 // 单条序列一次读取允许切分的最大段数
+const DEFAULT_AGGREGATE = 'avg' // 未配置聚合档位时的默认值
 
-/**
- * 一次聚合每个点位最多问多少个桶。
- * ⚠ 刻意低于后端每点位 `MAX_PAGE_SIZE`（200）：桶起点按业务时区对齐，窗口两端
- * 各会多出半格，正好卡在上限上会溢出一两行、换回一条被截了尾的曲线。切了段之后
- * 再触顶，缺的那一截是在中间而不是末尾，那就更看不出来了。
- */
-const BUCKETS_PER_CALL = 190
-
-/** 探档位表用的窗口长度：短到任何一档都不算太细。 */
-const LADDER_PROBE_MS = 1
-
-/**
- * 一条序列一次取数最多切多少段。
- * ⚠ 必须有上限：一年窗配 1 秒一格切得出十六万段，每段一次请求，这一屏就再也
- * 跑不完了（运行态每一跳作废重来、编辑器连作废都没有，会一直压着后端）。段数
- * 同时是并发请求数，故上限也是这一组的并发预算。
- */
-const SEGMENTS_PER_READ_CAP = 8
-
-/** 没配聚合档位时跟后端 `AggregateIn.aggregate` 的缺省走。 */
-const DEFAULT_AGGREGATE = 'avg'
-
-/** 触顶砍掉的是哪一头。 */
+/** 序列截断发生在时间窗口的哪一侧。 */
 export type TruncatedSide = 'early' | 'late'
 
-/**
- * 一条序列取数的结论。
- * ⚠ `state: 'ok'` 且 `points: []` 是「取到了，窗内确实没数据」；取不到一律
- * `error`，两者在图上必须长得不一样。
- */
+/** 单条点位序列的读取结论，区分成功（含空数据）与失败。 */
 export type SeriesFetchOutcome =
   | {
       state: 'ok'
-      /** 按时刻升序。 */
       points: readonly HistoryPoint[]
-      /** 窗内还有更多点，只取回了上限那批。 */
       isTruncated: boolean
-      /** 触顶砍掉的是哪一头；文案据此写，不许写一句通用的「数据被截断」。 */
       truncatedSide?: TruncatedSide
-      /**
-       * 实际用的桶宽写法，只有降过档时才有：配的那一档切出的段数超了上限，
-       * 整窗改用自动档。
-       * ⚠ 降档一并算进 `isTruncated`：那是今天唯一一路带得到图例上的透传路，
-       * 不这么写，用户看到的就是一条被压扁的曲线加零个提示。方向不写——两头
-       * 都没被砍，缺的是分辨率。
-       */
       coarsenedTo?: string
-      /** 值来自降级路径。陈旧必须标注为陈旧。 */
       isStale: boolean
     }
   | { state: 'error'; message: string }
 
-/** 一条待取的点位序列绑定。 */
+/** 单条待读取的点位序列绑定请求。 */
 export interface PointSeriesRequest {
-  /** 槽键，回填时按它对号入座。 */
   fieldKey: string
   detail: ArchiveBindingDetail
 }
 
-/** 一组并成同一次请求的绑定：窗口、桶宽与聚合档位都相同。 */
+/** 可合并为同一批请求的点位序列分组。 */
 interface PointGroup {
   timezone?: string
   fromMs: number
   toMs: number
   bucket: TrendBucket
   aggregate: string
-  /** 点位身份 → 要它的那些槽键。 */
   slots: Map<string, string[]>
 }
 
-/** 一段要单独问一次的窗口。 */
+/** 单个时间分段窗口。 */
 interface Segment {
   fromMs: number
   toMs: number
 }
 
 /**
- * 取一批点位序列，按槽键回填结论。
- * ⚠ 一条失败不拖垮整批：分组各自成败，取不到的那几个槽落 `error`，其余照常出数。
- * @param requests 要取的那些绑定
- * @param signal 取消信号
- * @param nowMs 当前时刻，测试注入
+ * 批量读取点位历史序列并按槽键返回各自的读取结果，单条失败不影响其余分组。
+ * @param requests 待读取的序列绑定请求列表
+ * @param signal 请求取消信号
+ * @param nowMs 当前时刻毫秒时间戳
  */
 export async function readPointSeries(
   requests: readonly PointSeriesRequest[],
@@ -140,7 +90,12 @@ export async function readPointSeries(
   return found
 }
 
-/** 把一条绑定并进它该在的那一组。 */
+/**
+ * 将单条序列绑定归并至匹配的查询分组中。
+ * @param groups 既有分组映射表
+ * @param request 待归并的序列绑定请求
+ * @param nowMs 当前时刻毫秒时间戳
+ */
 function absorbRequest(
   groups: Map<string, PointGroup>,
   request: PointSeriesRequest,
@@ -169,13 +124,9 @@ function absorbRequest(
 }
 
 /**
- * 这一组配的是哪一档桶宽。
- * ⚠ 用户明确选的那一档不因为窗口太长就降档，长窗先改成切段：一年 365 个日桶
- * 降成 2 天一格之后，日历上每一格就不是一天了。故这里先拿一段极短的窗口问档位表
- * 「认不认得这个写法」——认得就照它切段，认不得的才按整窗选自动档。切出的段数
- * 超上限那一步才降档，那一步在 `planRead`。
- * @param spanMs 整段窗口长度，只在回落自动档时用得上
- * @param interval 配的那一档，没配给 undefined
+ * 解析查询分组应使用的桶宽档位，未指定或无法识别时选用自动档。
+ * @param spanMs 窗口总长度（毫秒）
+ * @param interval 配置的桶宽档位
  */
 function bucketOf(spanMs: number, interval: string | undefined): TrendBucket {
   const picked =
@@ -187,12 +138,9 @@ function bucketOf(spanMs: number, interval: string | undefined): TrendBucket {
 }
 
 /**
- * 这一档在这段窗口下够不够得着：切出的段数超过上限就够不着，取数时会被降档。
- * ⚠ 界面上的禁用判据就是它，跟取数用的是同一个上限：两边各写一套的话，选得动
- * 的档取数时被降档，而屏上只剩一条粗了的曲线。
- * ⚠ 按最坏情况算——段起点要吸附到桶网格，最多把窗口撑长一格。
+ * 判断指定桶宽档位在目标时间窗口下是否超出允许的分段上限。
  * @param windowMs 窗口长度（毫秒）
- * @param interval 档位写法，`auto` 即跟着窗口走
+ * @param interval 桶宽档位写法
  */
 export function isBucketOutOfReach(
   windowMs: number,
@@ -208,13 +156,10 @@ export function isBucketOutOfReach(
 }
 
 /**
- * 把窗口切成每段最多 `BUCKETS_PER_CALL` 个桶。
- * 自动档算出来的桶宽本来就装得下整窗，故只有用户自己选了细档的长窗切得出多段。
- * ⚠ 段起点先吸附到桶网格：库里的分桶是全局对齐的，而窗口左端是「此刻减去相对
- * 窗」这样一个任意毫秒。起点落在格子中间时，边界那一格被切成两半、两段各回半格，
- * 拼接时只留得下前一段那半格——sum / count 档就这么少一截，而曲线完全合法。
- * @param bounds 整段窗口
- * @param bucket 这一组用的桶宽
+ * 将时间窗口按对齐后的桶网格切分为若干不超过单次桶数上限的分段。
+ * @param bounds 待切分的起止窗口
+ * @param bucket 桶宽规格
+ * @param timezone 桶对齐使用的 IANA 时区
  */
 function splitWindow(
   bounds: Segment,
@@ -236,7 +181,12 @@ function splitWindow(
   return found
 }
 
-/** 按绑定时区对齐桶网格；未配置时保留浏览器本地语义。 */
+/**
+ * 将时间戳向下对齐至指定时区与桶宽对应的网格起点。
+ * @param atMs 原始毫秒时间戳
+ * @param bucketMs 桶宽（毫秒）
+ * @param timezone 目标 IANA 时区
+ */
 function floorToBucket(
   atMs: number,
   bucketMs: number,
@@ -245,12 +195,16 @@ function floorToBucket(
   const wall =
     Math.floor((atMs + offsetAt(atMs, timezone)) / bucketMs) * bucketMs
   let candidate = wall - offsetAt(atMs, timezone)
-  // 日桶所在午夜的偏移可能不同于采样时刻（夏令时切换日）。
   for (let pass = 0; pass < 2; pass += 1)
     candidate = wall - offsetAt(candidate, timezone)
   return candidate
 }
 
+/**
+ * 计算指定时刻在目标时区下相对 UTC 的偏移毫秒数。
+ * @param atMs 目标毫秒时间戳
+ * @param timezone 目标 IANA 时区
+ */
 function offsetAt(atMs: number, timezone: string | undefined): number {
   if (timezone === undefined)
     return -new Date(atMs).getTimezoneOffset() * 60_000
@@ -269,19 +223,16 @@ function offsetAt(atMs: number, timezone: string | undefined): number {
   )
 }
 
-/** 这一组实际怎么取：桶宽、切好的段，以及有没有降过档。 */
+/** 分组读取的执行计划，包含最终桶宽、分段列表及可选降档目标。 */
 interface ReadPlan {
   bucket: TrendBucket
   segments: readonly Segment[]
-  /** 降过档时是降到了哪一档；没降就是 undefined。 */
   coarsenedTo?: string
 }
 
 /**
- * 这一组切成几段、用哪一档桶宽。
- * ⚠ 切超上限时整窗降到自动档，而不是把多出来的那些段丢掉：丢段是在曲线中间
- * 挖一个洞，而洞与「那几天真停机」在屏上长得一模一样。
- * @param group 这一组的窗口与桶宽
+ * 为查询分组生成读取计划，分段超限时整窗回退至自动档并记录降档目标。
+ * @param group 待规划的查询分组
  */
 function planRead(group: PointGroup): ReadPlan {
   const segments = splitWindow(group, group.bucket, group.timezone)
@@ -296,7 +247,11 @@ function planRead(group: PointGroup): ReadPlan {
   }
 }
 
-/** 这一组要发的那几次请求：逐段、每段再按点位数切。 */
+/**
+ * 将读取计划展开为按分段与点位批次划分的请求列表。
+ * @param group 查询分组
+ * @param plan 对应的读取计划
+ */
 function callsOf(
   group: PointGroup,
   plan: ReadPlan,
@@ -314,7 +269,11 @@ function callsOf(
   return found
 }
 
-/** 取一组，成败都落在这一组自己头上。 */
+/**
+ * 执行单个查询分组的聚合读取，并汇总各槽键的成功或失败结果。
+ * @param group 查询分组
+ * @param signal 请求取消信号
+ */
 async function readGroup(
   group: PointGroup,
   signal?: AbortSignal,
@@ -324,8 +283,6 @@ async function readGroup(
   let isTruncated = false
   let results: CollectHistoryAggregate[]
   try {
-    // ⚠ 几段一起发而不是一段等一段：切出来的段之间互不相干，串行等于把一屏的
-    // 首帧拖成段数乘以一次往返，而刷新节拍到点就把没跑完的那一轮整个作废
     results = await Promise.all(
       callsOf(group, plan).map(
         async (call) =>
@@ -354,7 +311,11 @@ async function readGroup(
   return okGroup(group.slots, readings, isTruncated, plan.coarsenedTo)
 }
 
-/** 把一批桶按点位摊进读数表。 */
+/**
+ * 将聚合响应桶列表按点位归入读数映射表。
+ * @param readings 点位读数累积表
+ * @param items 聚合响应桶列表
+ */
 function absorbBuckets(
   readings: Map<string, HistoryPoint[]>,
   items: readonly CollectHistoryBucket[],
@@ -368,9 +329,9 @@ function absorbBuckets(
 }
 
 /**
- * 追加一个点。
- * ⚠ 段与段的边界那一格两边都会回，重复的丢掉后来那一次；桶起点是升序的，
- * 故「不比上一个晚」就是重复。
+ * 向升序读数列表追加数据点，跳过时间戳重复或回退的点。
+ * @param into 目标读数列表
+ * @param point 待追加的数据点
  */
 function append(into: HistoryPoint[], point: HistoryPoint): void {
   const last = into.at(-1)
@@ -378,7 +339,11 @@ function append(into: HistoryPoint[], point: HistoryPoint): void {
   into.push(point)
 }
 
-/** 取这个点位的读数数组，没有就现开一个。 */
+/**
+ * 获取指定点位的读数数组，不存在时初始化并登记。
+ * @param readings 点位读数映射表
+ * @param nodeKey 点位标识
+ */
 function pointsOf(
   readings: Map<string, HistoryPoint[]>,
   nodeKey: string,
@@ -390,7 +355,13 @@ function pointsOf(
   return fresh
 }
 
-/** 整组取到了：逐槽发回各自那条序列。 */
+/**
+ * 组装成功分组中每个槽键的序列读取结果。
+ * @param slots 点位到槽键列表的映射
+ * @param readings 各点位汇总的读数映射表
+ * @param isTruncated 是否发生数据截断
+ * @param coarsenedTo 降档后的桶宽写法
+ */
 function okGroup(
   slots: ReadonlyMap<string, string[]>,
   readings: Map<string, HistoryPoint[]>,
@@ -405,8 +376,6 @@ function okGroup(
         state: 'ok',
         points,
         isTruncated: isTruncated || coarsenedTo !== undefined,
-        // ⚠ 聚合按桶起点升序取，触顶时留下的是最早那批、缺的是更晚那一段；
-        //   降档没有砍掉任何一头，故这时不写方向
         ...(isTruncated ? { truncatedSide: 'late' as const } : {}),
         ...(coarsenedTo === undefined ? {} : { coarsenedTo }),
         isStale: false,
@@ -416,7 +385,11 @@ function okGroup(
   return found
 }
 
-/** 整组没取到：这一组的每个槽都说同一句为什么。 */
+/**
+ * 为失败分组中的全部槽键生成统一的错误结果。
+ * @param slots 点位到槽键列表的映射
+ * @param message 错误说明文案
+ */
 function failGroup(
   slots: ReadonlyMap<string, string[]>,
   message: string,
@@ -429,7 +402,10 @@ function failGroup(
   return found
 }
 
-/** 取不到时说给人看的那句。 */
+/**
+ * 将捕获的异常对象转换为可展示的错误文本。
+ * @param caught 捕获的异常值
+ */
 function failureText(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught)
 }

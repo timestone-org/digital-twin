@@ -28,6 +28,10 @@ from unit.supervised_fakes import samples
 def test_all_supervised_algorithms_fit_and_replay_the_same_predictions(
     code: str, algorithm: str
 ) -> None:
+    """验证全部监督算法可拟合、封存回放并保持预测一致。
+
+    Args: code, algorithm。
+    """
     is_classification = code == "classification_model"
     train, test = samples(is_classification=is_classification)
     config: dict[str, object] = {
@@ -76,6 +80,10 @@ def test_all_supervised_algorithms_fit_and_replay_the_same_predictions(
 def test_binary_models_only_emit_real_positive_class_probabilities(
     algorithm: str,
 ) -> None:
+    """验证二分类模型仅对支持概率的算法输出合法正类概率。
+
+    Args: algorithm。
+    """
     train, test = samples(is_classification=True, classes=2)
     model, _ = registry.build(
         "classification_model",
@@ -101,6 +109,7 @@ def test_binary_models_only_emit_real_positive_class_probabilities(
 
 
 def test_model_standardization_is_fitted_only_on_training_rows() -> None:
+    """验证模型标准化参数仅在训练集上拟合。"""
     train, test = samples(is_classification=False)
     model, _ = registry.build("regression_model", {"algorithm": "ridge"})
     model.run({"train": train, "test": test})
@@ -113,6 +122,7 @@ def test_model_standardization_is_fitted_only_on_training_rows() -> None:
 
 
 def test_mlp_iteration_limit_is_visible_in_report() -> None:
+    """验证多层感知机未收敛提示出现在运行报告中。"""
     train, test = samples(is_classification=False)
     model, _ = registry.build(
         "regression_model",
@@ -133,6 +143,10 @@ def test_mlp_iteration_limit_is_visible_in_report() -> None:
 def test_missing_and_nonfinite_values_are_rejected(
     code: str, field: str, value: float | None
 ) -> None:
+    """验证缺失值与非有限值会触发算子错误。
+
+    Args: code, field, value。
+    """
     train, test = samples(is_classification=code == "classification_model")
     position = train.position_of(field)
     rows = list(train.rows)
@@ -145,6 +159,7 @@ def test_missing_and_nonfinite_values_are_rejected(
 
 
 def test_classification_checks_classes_and_neighbor_count() -> None:
+    """验证分类模型校验类别数量与近邻数量约束。"""
     train, test = samples(is_classification=True)
     one_class = replace(
         train, rows=tuple((*row[:2], 1.5) for row in train.rows)
@@ -176,11 +191,16 @@ def test_classification_checks_classes_and_neighbor_count() -> None:
 def test_supervised_schema_bounds_are_enforced(
     code: str, config: dict[str, object]
 ) -> None:
+    """验证监督模型配置参数边界校验生效。
+
+    Args: code, config。
+    """
     with pytest.raises(ValidationError):
         registry.build(code, config)
 
 
 def test_metadata_refuses_mismatched_algorithms_and_artifacts() -> None:
+    """验证模型元数据与估计器挂载拒绝算法或任务不匹配。"""
     train, test = samples(is_classification=True)
     model, _ = registry.build(
         "classification_model", {"algorithm": "decision_tree"}

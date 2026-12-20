@@ -1,4 +1,4 @@
-"""空调模型的提前关机分析和定时训练配置。"""
+"""提供空调模型的定时训练、预测工作流绑定与提前关机分析接口。"""
 
 import uuid
 from typing import Annotated
@@ -55,7 +55,7 @@ TimezoneDep = Annotated[str, Depends(get_hvac_timezone)]
 InferenceDep = Annotated[
     ac_workflow.WorkflowInference, Depends(get_workflow_inference)
 ]
-_WORKFLOWS = "/ac-models/{model_id}/workflow-bindings"
+_WORKFLOWS = "/ac-models/{model_id}/workflow-bindings"  # 工作流绑定路径
 
 
 @router.get(
@@ -66,6 +66,10 @@ _WORKFLOWS = "/ac-models/{model_id}/workflow-bindings"
 async def get_training_schedule(
     model_id: uuid.UUID, session: SessionDep, _viewer: ViewDep
 ) -> ApiResponse[AcTrainingScheduleOut]:
+    """查询空调模型的自学习周期配置与最近结果。
+
+    Args: model_id, session, _viewer。
+    """
     return ok(await ac_training_schedule.get_schedule(session, model_id))
 
 
@@ -80,6 +84,10 @@ async def put_training_schedule(
     session: SessionDep,
     manager: ManageDep,
 ) -> ApiResponse[AcTrainingScheduleOut]:
+    """保存空调模型的自学习周期配置。
+
+    Args: model_id, payload, session, manager。
+    """
     if (
         payload.is_enabled
         and (await get_model(session, model_id)).training_pipeline_id
@@ -101,6 +109,10 @@ async def get_workflow_bindings(
     viewer: ViewDep,
     timezone: TimezoneDep,
 ) -> ApiResponse[list[AcWorkflowBindingOut]]:
+    """查询空调模型的预测工作流绑定列表。
+
+    Args: model_id, session, viewer, timezone。
+    """
     return ok(
         await ac_workflow.list_bindings(
             session,
@@ -124,6 +136,10 @@ async def put_workflow_bindings(
     manager: ManageDep,
     timezone: TimezoneDep,
 ) -> ApiResponse[list[AcWorkflowBindingOut]]:
+    """保存空调模型的预测工作流绑定配置。
+
+    Args: model_id, payload, session, manager, timezone。
+    """
     return ok(
         await ac_workflow.save_bindings(
             session,
@@ -147,6 +163,10 @@ async def get_workflow_candidates(
     _viewer: ViewDep,
     timezone: TimezoneDep,
 ) -> ApiResponse[list[AcWorkflowCandidateOut]]:
+    """查询空调模型可用的预测工作流候选版本。
+
+    Args: model_id, session, _viewer, timezone。
+    """
     return ok(await ac_workflow.list_candidates(session, model_id, timezone))
 
 
@@ -163,6 +183,10 @@ async def predict_shutdown_loss(
     reader: ReaderDep,
     inference: InferenceDep,
 ) -> ApiResponse[ShutdownLossPredictOut]:
+    """预测房间全停后到首次失标的提前关机时长。
+
+    Args: model_id, payload, sessions, reader, inference。
+    """
     return ok(
         await ac_shutdown_loss.predict(
             sessions, reader, model_id, payload, inference

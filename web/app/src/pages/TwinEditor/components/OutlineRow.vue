@@ -1,8 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 大纲树的一行：文档序号 + 名字 + 红点，附加信息通过悬停提示展示，行内「眼睛 + ⋯」。
- * 所有动作归成一个 `act` 事件抛给上层；删除的二次确认条也画在这里
- * （上层只在有连带影响时才把 `confirmText` 递进来）。
+ * @fileoverview 大纲条目行，展示序号、名称、问题标记及显隐、更多操作与就地删除确认。
  */
 import type { DtMenuItem } from '@dt/contracts'
 import { DtButton, DtDropdownMenu } from '@dt/ui'
@@ -17,15 +15,15 @@ import type { TwinOutlineRow } from '../scripts/outlineNodes'
 const props = defineProps<{
   row: TwinOutlineRow
   selected: boolean
-  /** 搜索态：菜单里的上移/下移禁用。 */
+  /** 是否处于搜索状态。 */
   searching: boolean
-  /** 名字的高亮切片；null = 名字没命中（可能按 id 命中或整段放行）。 */
+  /** 名称的高亮匹配切片。 */
   slices: TwinTextSlices | null
-  /** 同段全部夹，「移入」菜单项逐夹生成。 */
+  /** 同类别下的全部文件夹选项。 */
   folders: readonly { id: string; label: string }[]
-  /** 行当前所在夹；null = 散行。 */
+  /** 条目所属文件夹标识。 */
   folderId: string | null
-  /** 非 null = 正在等二次确认，值是连带影响文案。 */
+  /** 删除二次确认提示文案。 */
   confirmText: string | null
 }>()
 
@@ -49,12 +47,16 @@ const menu = computed(() =>
   }),
 )
 
-/** 夹内行比散行多缩一档；散行自己缩进 12px。 */
+/** 当前条目行的左侧缩进值。 */
 const indentPx = computed(() => (props.folderId === null ? '12px' : '24px'))
 
-/** 选中行的动作键常驻；其余静息隐藏、悬停 / 焦点现身。 */
+/** 未选中条目行操作按钮的显隐样式。 */
 const hiddenClass = computed(() => (props.selected ? '' : OUTLINE_ACT_HIDDEN))
 
+/**
+ * 分发条目更多操作菜单选择。
+ * @param item 选中的菜单项
+ */
 function onMenu(item: DtMenuItem): void {
   const value = item.value
   if (value === 'move-up') emit('act', { type: 'move', delta: -1 })
@@ -91,7 +93,6 @@ function onMenu(item: DtMenuItem): void {
       data-test="row-select"
       @click="emit('act', { type: 'select' })"
     >
-      <!-- 序号不是装饰：数组绑定按这个位次对齐 -->
       <span
         class="w-4 shrink-0 text-right text-3xs tabular-nums text-text-disabled"
         title="文档序号，数组绑定按它对齐"
@@ -115,7 +116,6 @@ function onMenu(item: DtMenuItem): void {
         data-test="row-flag"
       />
     </button>
-    <!-- 已隐藏时 eye-off 用警示色常驻：这个键是编辑视口状态的唯一提示 -->
     <DtButton
       v-if="row.visible !== null"
       size="xs"
@@ -149,7 +149,6 @@ function onMenu(item: DtMenuItem): void {
       </template>
     </DtDropdownMenu>
   </div>
-  <!-- 二次确认就地展开：连带影响写在这里，弹窗会把它挪出用户的视线 -->
   <div
     v-if="confirmText !== null"
     class="flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] bg-surface-raised px-2 py-1 text-3xs text-text-secondary"

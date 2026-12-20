@@ -1,9 +1,4 @@
-/**
- * @fileoverview 结果面的六区骨架：分区、页签、折叠、四档截断与老运行的退化。
- *
- * ⚠ 四档「没有」一档都不许合并（规格 §2-P5），而「没有讲解的老运行」必须
- * 一个字不多地退回升级前的样子（§4.7）——这两条一旦破，界面上看着都很正常。
- */
+/** @fileoverview 验证结果视图的分区骨架、页签切换、折叠行为、四类截断提示及公式区布局。 */
 import '@/testing/katexDom'
 import type { ModelingNodeRun } from '@dt/contracts'
 import { DtModal } from '@dt/ui'
@@ -18,6 +13,7 @@ import ResultView from '@/pages/Modeling/Canvas/components/ResultView.vue'
 import TruncationNotice from '@/pages/Modeling/Canvas/components/TruncationNotice.vue'
 import UnknownView from '@/pages/Modeling/Canvas/components/UnknownView.vue'
 
+// 示例数据帧主体载荷
 const FRAME_BODY = {
   kind: 'frame',
   shape: { rows: 500, cols: 2 },
@@ -49,8 +45,13 @@ const FRAME_BODY = {
   },
 }
 
+// 封装在端口键下的示例数据帧结果
 const FRAME = { frame: FRAME_BODY }
 
+/**
+ * 构造示例报告块对象。
+ * @param over 需要覆盖的块属性
+ */
 function blockOf(over: Record<string, unknown> = {}) {
   return {
     kind: 'rows',
@@ -63,16 +64,26 @@ function blockOf(over: Record<string, unknown> = {}) {
   }
 }
 
-/** 一段话里某个记号出现了几次。 */
+/**
+ * 统计指定标记在文本中出现的次数。
+ * @param text 待检索的完整文本
+ * @param mark 目标子串标记
+ */
 function countOf(text: string, mark: string): number {
   return text.split(mark).length - 1
 }
 
+/**
+ * 包装报告块列表为完整报告对象。
+ * @param blocks 报告块列表
+ */
 function reportOf(blocks: Record<string, unknown>[]) {
   return { blocks, dropped: [], note: '' }
 }
 
+/** 四类截断提示文案的区分契约。 */
 describe('四档截断各说各的', () => {
+  /** 验证取数上限提示明确指出保留最新并舍弃更早数据。 */
   it('取数触顶说的是「更早的没进来」，方向不指反', () => {
     const text = mount(TruncationNotice, {
       props: { kind: 'source' },
@@ -82,6 +93,7 @@ describe('四档截断各说各的', () => {
     expect(text).toContain('更早')
   })
 
+  /** 验证容量预算截断提示按标题列出被省略的报告块。 */
   it('字节预算那一档把丢掉的块照标题点名', () => {
     const text = mount(TruncationNotice, {
       props: { kind: 'budget', dropped: ['载荷热力', '前后叠图'] },
@@ -91,8 +103,7 @@ describe('四档截断各说各的', () => {
     expect(text).toContain('前后叠图')
   })
 
-  // ⚠ 这一档说的是「摘要装不下、块被削掉了」：数据是全的，缺的只是讲解。
-  // 换成一句笼统的「数据不全」，用户会跑去改取数范围或重跑这一步
+  /** 验证容量预算截断提示说明仅影响说明保存而不影响计算结果。 */
   it('字节预算那一档说的是摘要装不下，不是数据没进来', () => {
     const text = mount(TruncationNotice, { props: { kind: 'budget' } }).text()
 
@@ -102,6 +113,7 @@ describe('四档截断各说各的', () => {
     expect(text).not.toContain('重新运行')
   })
 
+  /** 验证上游截断与当前步骤预算截断使用不同提示文案。 */
   it('上游被削与这一屏被削不是同一句话', () => {
     const upstream = mount(TruncationNotice, { props: { kind: 'upstream' } })
     const budget = mount(TruncationNotice, { props: { kind: 'budget' } })
@@ -110,6 +122,7 @@ describe('四档截断各说各的', () => {
     expect(upstream.text()).not.toBe(budget.text())
   })
 
+  /** 验证缺少截断标记的历史运行提示重新运行。 */
   it('老运行没记这一项，说的是重跑而不是数据不全', () => {
     const text = mount(TruncationNotice, { props: { kind: 'missing' } }).text()
 
@@ -118,7 +131,9 @@ describe('四档截断各说各的', () => {
   })
 })
 
+/** 缺少报告对象时的兼容展示契约。 */
 describe('没有讲解的运行退回升级前的样子', () => {
+  /** 验证无报告数据时不渲染锚点导航与数据折叠条。 */
   it('report 为 null 时不摆锚点条、不折叠完整数据', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: null },
@@ -129,6 +144,7 @@ describe('没有讲解的运行退回升级前的样子', () => {
     expect(wrapper.text()).toContain('空值率')
   })
 
+  /** 验证无报告数据时不渲染独立来源栏与额外截断说明。 */
   it('report 为 null 时不摆出处行，也不多说一句截断', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: null },
@@ -138,7 +154,7 @@ describe('没有讲解的运行退回升级前的样子', () => {
     expect(wrapper.text()).not.toContain('结果摘要达到容量上限')
   })
 
-  // ⚠ 那时没有 ⑥ 区，表自己那行就是这一屏唯一的出处，删不得
+  /** 验证无报告数据时仍由表格自身展示数据来源。 */
   it('report 为 null 时出处由那张表自己印', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: null },
@@ -147,7 +163,7 @@ describe('没有讲解的运行退回升级前的样子', () => {
     expect(countOf(wrapper.text(), '台账 energy_log')).toBe(1)
   })
 
-  // ⚠ 空区摆空态的话，老运行的弹窗上会凭空多出一片白块
+  /** 验证空报告块列表不渲染任何分区或空态占位。 */
   it('一个块都没有的区整个不渲染，不摆空态', () => {
     const wrapper = mount(ReportBlocks, { props: { blocks: [] } })
 
@@ -156,12 +172,14 @@ describe('没有讲解的运行退回升级前的样子', () => {
   })
 })
 
+/** 包含报告数据时的分区布局与交互契约。 */
 describe('有讲解时铺成六区', () => {
   const REPORT = reportOf([
     blockOf(),
     blockOf({ kind: 'bins', zone: 'charts', title: '空值率分布' }),
   ])
 
+  /** 验证锚点导航按分区顺序排列且末项为完整数据。 */
   it('锚点条按分区顺序摆，末位是完整数据', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: REPORT },
@@ -173,6 +191,7 @@ describe('有讲解时铺成六区', () => {
     expect(names).toEqual(['步骤概览', '对比图', '完整数据'])
   })
 
+  /** 验证完整数据默认折叠并在标题上显示行列数。 */
   it('完整数据默认折叠，标题上写着点开有多少', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: REPORT },
@@ -181,12 +200,12 @@ describe('有讲解时铺成六区', () => {
     expect(wrapper.find('.dt-ml-result__toggle').text()).toContain(
       '完整数据（500 行 × 2 列）',
     )
-    // ⚠ 折的只是那张表：图那一块在上面，收表不该把它一起收走
     expect(wrapper.text()).toContain('空值率分布')
     expect(wrapper.text()).not.toContain('中位')
     expect(wrapper.find('.dt-ml-result__scroll').exists()).toBe(false)
   })
 
+  /** 验证展开折叠条后渲染内滚数据表。 */
   it('点开才渲染那张表，且套在内滚里', async () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: REPORT },
@@ -198,7 +217,7 @@ describe('有讲解时铺成六区', () => {
     expect(wrapper.text()).toContain('中位')
   })
 
-  // ⚠ 折叠条自己就叫「完整数据」，点开后里面那一区再印一遍区名就成了两个同样的标题
+  /** 验证展开数据区后不重复渲染同名标题并带展开图标。 */
   it('点开之后「完整数据」只出现一个标题，折叠条带着展开指示', async () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -222,8 +241,7 @@ describe('有讲解时铺成六区', () => {
     ).toHaveLength(0)
   })
 
-  // ⚠ ⑥ 区那行比表自己那句更全（请求区间与实际取到的区间分两段），两处一起印
-  // 就是同一句灰字在同一个折叠区里说两遍。收起来的那一档看不见这个重复
+  /** 验证展开数据区后来源信息仅展示一次。 */
   it('点开之后出处只印一行，不是同一句话说两遍', async () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: REPORT },
@@ -235,7 +253,7 @@ describe('有讲解时铺成六区', () => {
     expect(wrapper.findComponent(ProvenanceBar).exists()).toBe(true)
   })
 
-  // ⚠ 摘要被预算削过这件事后端一直在传，界面上一个字都没读过（规格 §1.4）
+  /** 验证摘要达到容量上限时在顶部展示预算截断提示。 */
   it('摘要被字节预算削过时在顶上说一句', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: REPORT, isPreviewTruncated: true },
@@ -247,6 +265,7 @@ describe('有讲解时铺成六区', () => {
     expect(kinds).toContain('budget')
   })
 
+  /** 验证被省略的报告块按标题展示。 */
   it('降档丢掉的块照标题点名，不笼统说少了几块', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -258,8 +277,7 @@ describe('有讲解时铺成六区', () => {
     expect(wrapper.text()).toContain('载荷热力')
   })
 
-  // ⚠ 摆回整屏顶上就成了「这一屏有点不全」这种笼统话；摆进块流里，那个位置
-  // 自己就答得上「这里本来还有东西」（规格 §2-P5）
+  /** 验证被省略的报告块在块流留痕区内列出。 */
   it('丢掉的块摆进块流里，不是笼统在顶上说一句', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -271,7 +289,7 @@ describe('有讲解时铺成六区', () => {
     expect(wrapper.find('.dt-ml-blocks__gone').text()).toContain('载荷热力')
   })
 
-  // ⚠ 后端降到最后一档才写这句话，前端过去一个字都没读过
+  /** 验证存在降档说明文案时在界面中展示。 */
   it('降到最后一档时后端那句说明也印出来', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -286,7 +304,7 @@ describe('有讲解时铺成六区', () => {
     expect(wrapper.text()).toContain('只留下了每一步都有的那几行')
   })
 
-  // ⚠ 规格 §3.3 的骨架图把每一路画成一张卡；裸 section 摆两路时两段账糊成一片
+  /** 验证存在报告数据时各输出单元使用卡片容器包裹。 */
   it('有讲解时每一路套一张卡', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: REPORT },
@@ -295,7 +313,7 @@ describe('有讲解时铺成六区', () => {
     expect(wrapper.find('.dt-ml-result__unit').classes()).toContain('dt-card')
   })
 
-  // ⚠ 老运行要一个字不多地退回升级前的样子（§4.7）：凭空多一圈边框也算多说
+  /** 验证无报告数据时输出单元不额外包裹卡片边框。 */
   it('没有讲解的老运行不套卡片', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: null },
@@ -306,6 +324,7 @@ describe('有讲解时铺成六区', () => {
     )
   })
 
+  /** 验证点击锚点项滚动至对应分区。 */
   it('点锚点滚到那一区', async () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: REPORT },
@@ -321,7 +340,7 @@ describe('有讲解时铺成六区', () => {
     wrapper.unmount()
   })
 
-  // ⚠ `provenance.since` 是请求起点，实际起点只有时间轴块里那一个（D-7）
+  /** 验证时间轴块中的实际区间显示在来源信息栏。 */
   it('时间轴块里的实际区间印在出处行上', () => {
     const wrapper = mount(ResultView, {
       props: {
@@ -340,6 +359,7 @@ describe('有讲解时铺成六区', () => {
     expect(wrapper.findComponent(ProvenanceBar).text()).toContain('实际取到')
   })
 
+  /** 验证数据表折叠时顶部仍显示取数触顶告警。 */
   it('取数触顶在顶上说一次——那条表被折起来时也看得见', () => {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, report: REPORT },
@@ -349,6 +369,7 @@ describe('有讲解时铺成六区', () => {
   })
 })
 
+/** 多端口输出的页签切换与共享来源展示契约。 */
 describe('多路输出摆成页签', () => {
   const PORTS = { train: FRAME_BODY, test: FRAME_BODY }
   const LABELS = { train: '训练集', test: '测试集' }
@@ -357,6 +378,7 @@ describe('多路输出摆成页签', () => {
     blockOf({ port: 'test', title: '测试段行数' }),
   ])
 
+  /** 验证多路输出每次仅展示当前激活端口的内容。 */
   it('一次只渲染一路，不把同一份账印两遍', () => {
     const wrapper = mount(ResultView, {
       props: { payload: PORTS, labels: LABELS, report: REPORT },
@@ -367,6 +389,7 @@ describe('多路输出摆成页签', () => {
     expect(wrapper.text()).not.toContain('测试段行数')
   })
 
+  /** 验证切换页签后展示对应端口的报告块。 */
   it('切到另一路就换成那一路的块', async () => {
     const wrapper = mount(ResultView, {
       props: { payload: PORTS, labels: LABELS, report: REPORT },
@@ -378,6 +401,7 @@ describe('多路输出摆成页签', () => {
     expect(wrapper.text()).not.toContain('训练段行数')
   })
 
+  /** 验证多路来源一致时仅展示一份来源栏并附共享说明。 */
   it('两路出处一字不差时补一句说明，不把同一句话印两遍', () => {
     const wrapper = mount(ResultView, {
       props: { payload: PORTS, labels: LABELS, report: REPORT },
@@ -388,7 +412,9 @@ describe('多路输出摆成页签', () => {
   })
 })
 
+/** 详情加载中的骨架占位契约。 */
 describe('详情还没拉回时占住位置', () => {
+  /** 验证加载骨架按分区渲染固定占位高度。 */
   it('骨架高度按区固定，回来之后不跳版', () => {
     const wrapper = mount(ReportBlocks, { props: { pending: true } })
     const holds = wrapper
@@ -399,8 +425,9 @@ describe('详情还没拉回时占住位置', () => {
   })
 })
 
+/** 来源信息栏与全量下载入口的展示契约。 */
 describe('出处那一行', () => {
-  // ⚠ `provenance.since` 存的是**请求**起点，触顶时实际起点比它晚得多（D-7）
+  /** 验证存在实际区间时并排展示请求区间与实际取到区间。 */
   it('触顶时请求区间与实际区间并排两行', () => {
     const text = mount(ProvenanceBar, {
       props: {
@@ -418,6 +445,7 @@ describe('出处那一行', () => {
     expect(text).toContain('2026/8/12')
   })
 
+  /** 验证无实际区间时仅展示请求区间。 */
   it('没有实际区间时只印请求那一行，不编一个出来', () => {
     const text = mount(ProvenanceBar, {
       props: {
@@ -434,7 +462,7 @@ describe('出处那一行', () => {
     expect(text).toContain('energy_log')
   })
 
-  // 出处不一定有台账：模型与评估那两路只有时间区间
+  /** 验证缺失台账来源时仅展示时间区间而不留空标签。 */
   it('取不到台账来源时只印时间区间，不留一个空标签', () => {
     const bare = {
       tableCodes: [],
@@ -456,7 +484,7 @@ describe('出处那一行', () => {
     expect(truncated.text()).toContain('实际取到')
   })
 
-  // ⚠ 屏上那份摘要有 200 行硬上限：想把处理好的数据拿走只能走这个链接
+  /** 验证存在导出目标时渲染下载全量结果按钮。 */
   it('留了全量结果时给认证下载按钮', () => {
     const link = mount(ProvenanceBar, {
       props: {
@@ -473,6 +501,7 @@ describe('出处那一行', () => {
     expect(link.text()).toBe('下载全量结果')
   })
 
+  /** 验证无导出目标时不渲染下载入口。 */
   it('这次运行没留全量结果时不摆链接，不给一个点了没用的入口', () => {
     const wrapper = mount(ProvenanceBar, {
       props: {
@@ -489,6 +518,7 @@ describe('出处那一行', () => {
     expect(wrapper.text()).not.toContain('下载全量结果')
   })
 
+  /** 验证仅导出清单中包含的端口才透传下载目标。 */
   it('只有 exported_ports 里点了名的那一路才拿得到下载地址', () => {
     const shared = {
       payload: FRAME,
@@ -510,7 +540,9 @@ describe('出处那一行', () => {
   })
 })
 
+/** 未知输出格式的兜底视图契约。 */
 describe('认不出的那一路', () => {
+  /** 验证未知输出展示说明文本及折叠原文内容。 */
   it('照实说明加折叠原文，不是一片空白', () => {
     const wrapper = mount(UnknownView, {
       props: {
@@ -523,6 +555,7 @@ describe('认不出的那一路', () => {
     expect(wrapper.find('pre').text()).toContain('将来某种')
   })
 
+  /** 验证缺少说明文本时展示默认格式识别失败提示。 */
   it('后端一句说明都没给时也给一句照实的话', () => {
     const wrapper = mount(UnknownView, { props: { note: '', raw: {} } })
 
@@ -530,6 +563,7 @@ describe('认不出的那一路', () => {
   })
 })
 
+/** 结果弹窗的加载态、错误重试、结果展示与宽度契约。 */
 describe('结果弹窗', () => {
   const DETAIL: ModelingNodeRun = {
     node_id: 'n1',
@@ -547,6 +581,11 @@ describe('结果弹窗', () => {
     fitted: null,
   }
 
+  /**
+   * 挂载结果弹窗组件。
+   * @param detail 节点运行详情对象
+   * @param error 加载错误提示文本
+   */
   function open(detail: ModelingNodeRun | null, error = '') {
     return mount(ResultDialog, {
       props: {
@@ -561,6 +600,7 @@ describe('结果弹窗', () => {
     })
   }
 
+  /** 验证详情加载失败时展示错误原因并触发重试事件。 */
   it('详情拉取失败时说出原因并给重试，不让骨架一直转', async () => {
     const wrapper = open(null, '没有查看权限')
 
@@ -575,7 +615,7 @@ describe('结果弹窗', () => {
     wrapper.unmount()
   })
 
-  // ⚠ 占位高度按区固定：详情回来之后各区落在原处，不跳版
+  /** 验证详情未就绪时展示固定数量的骨架占位。 */
   it('详情还没拉回来时摆骨架，不是一片空白', () => {
     const wrapper = open(null)
 
@@ -585,6 +625,7 @@ describe('结果弹窗', () => {
     wrapper.unmount()
   })
 
+  /** 验证详情就绪后切换为结果视图并移除骨架。 */
   it('详情回来了就换成结果面', () => {
     const wrapper = open(DETAIL)
 
@@ -593,8 +634,7 @@ describe('结果弹窗', () => {
     wrapper.unmount()
   })
 
-  // ⚠ FrameView 的两张表写死 52rem 最小宽，56rem 的弹窗里今天就在横向滚。
-  // 断言的是传给 DtModal 的取值：happy-dom 解析不了 `min()`，行内样式会整条作废
+  /** 验证结果弹窗配置响应式宽屏尺寸。 */
   it('弹窗宽度给到 72rem，窄屏按视口收', () => {
     const wrapper = open(DETAIL)
 
@@ -605,8 +645,8 @@ describe('结果弹窗', () => {
   })
 })
 
+/** 公式区的渲染、代入态与快照配置契约。 */
 describe('④ 区的公式', () => {
-  /** 后端实测：线性回归 model 那一路的摘要，系数就是造数时的两个斜率。 */
   const MODEL = {
     model: {
       kind: 'model',
@@ -620,6 +660,10 @@ describe('④ 区的公式', () => {
     },
   }
 
+  /**
+   * 挂载带模型与报告数据的结果视图组件。
+   * @param over 需要覆盖的组件属性
+   */
   function opened(over: Record<string, unknown> = {}) {
     return mount(ResultView, {
       props: {
@@ -632,14 +676,14 @@ describe('④ 区的公式', () => {
     })
   }
 
-  // ⚠ 这条是整个 ④ 区的入口：公式目录写好了却没有一处调它的话，两侧用例、
-  // 契约闸与 typecheck 全绿，而屏幕上一条公式都没有
+  /** 验证线性拟合模型展示代入实际系数后的公式。 */
   it('线性拟合摆得出代入了系数的那一行整式', () => {
     const row = opened().get('.dt-fx__row')
     expect(row.get('math mover').text()).toBe('y^')
     expect(row.get('.katex-html').text()).toContain('=5+2⋅温度+3⋅负荷')
   })
 
+  /** 验证公式块默认展开代入态。 */
   it('代入态默认就是展开的，不用点一下才看得到', () => {
     const spec = opened().findComponent(FormulaBlock).props('spec')
 
@@ -647,10 +691,12 @@ describe('④ 区的公式', () => {
     expect(spec?.isOpen).toBe(true)
   })
 
+  /** 验证符号表达式与代入表达式同时展示。 */
   it('符号态那一行也在，且与代入态不是同一串', () => {
     expect(opened().get('.dt-fx__legend msub').text()).toBe('β0')
   })
 
+  /** 验证计算公式渲染在公式分区内且不重复生成分区。 */
   it('公式摆在 ④ 区里，不另起一个同名分区', () => {
     const zones = opened()
       .findAll('[data-zone]')
@@ -660,6 +706,7 @@ describe('④ 区的公式', () => {
     expect(countOf(opened().text(), '计算公式')).toBe(2)
   })
 
+  /** 验证锚点导航包含计算公式入口。 */
   it('锚点条上多出「计算公式」这一格', () => {
     const anchors = opened()
       .findAll('.dt-ml-result__anchor')
@@ -668,8 +715,7 @@ describe('④ 区的公式', () => {
     expect(anchors).toContain('计算公式')
   })
 
-  // ⚠ 参数取的是**运行时冻结的那份**：拿画布上现在那份的话，改过参数再回看
-  // 历史会印出一串看着完全正常的假账
+  /** 验证公式代入使用运行快照中的阈值配置。 */
   it('阈值这类只在 config 里的参数照那份快照代进去', () => {
     const text = opened({
       payload: {
@@ -687,12 +733,14 @@ describe('④ 区的公式', () => {
     expect(text).not.toContain('p(x) ≥ 0.5')
   })
 
+  /** 验证无报告数据时不展示公式块。 */
   it('没有讲解的老运行一条公式都不摆', () => {
     expect(opened({ report: null }).findComponent(FormulaBlock).exists()).toBe(
       false,
     )
   })
 
+  /** 验证未配置公式的算子不渲染空的公式分区。 */
   it('没登记公式的算子照旧不摆 ④ 区，不留一格空标题', () => {
     const zones = opened({ code: '还没登记进公式表的算子' })
       .findAll('[data-zone]')
@@ -702,11 +750,10 @@ describe('④ 区的公式', () => {
   })
 })
 
+/** 公式区随有效块流定位与分区排序契约。 */
 describe('④ 区跟着有块的那一段块流走', () => {
-  // 分区座次，与 scripts/zones.ts 的 `ZONE_ORDER` 逐字对齐
   const SEATS = ['step', 'stats', 'charts', 'formula', 'table']
 
-  /** 后端实测：pca 把主成分那条算式当块出，摆的也是 ④ 区。 */
   const PCA_FORMULA = {
     kind: 'fits',
     zone: 'formula',
@@ -734,8 +781,6 @@ describe('④ 区跟着有块的那一段块流走', () => {
     },
   }
 
-  // ⚠ 四类算子各走一条不同的路：24 个算子里只有 4 个出节点级块，端口级那 21 个
-  // 走另一条路，这张表逐个钉住
   const CASES: readonly {
     label: string
     props: Record<string, unknown>
@@ -801,7 +846,10 @@ describe('④ 区跟着有块的那一段块流走', () => {
     },
   ]
 
-  /** 屏幕上从上到下的分区序列。 */
+  /**
+   * 挂载结果视图并提取自上而下的分区标识序列。
+   * @param props 传给结果视图的属性集合
+   */
   function zonesOf(props: Record<string, unknown>): string[] {
     const wrapper = mount(ResultView, {
       props: { payload: FRAME, config: {}, ...props },
@@ -813,14 +861,14 @@ describe('④ 区跟着有块的那一段块流走', () => {
     return found
   }
 
+  /** 验证各类算子的分区顺序符合预期列表。 */
   it('四类算子的分区序列都照 ZONE_ORDER 排', () => {
     for (const one of CASES) {
       expect([one.label, zonesOf(one.props)]).toEqual([one.label, one.zones])
     }
   })
 
-  // ⚠ 这条钉的是规格 §2-P1「同一种信息永远在同一位置」：④ 区一旦挂到空的那段
-  // 块流上，公式会铺在整屏最前，读者按锚点条找东西时第一块就是「计算公式」
+  /** 验证分区索引单调递增，公式区不会前置到顶部。 */
   it('分区座次一路单调不减，④ 区不会被顶到整屏最上面', () => {
     for (const one of CASES) {
       const seats = zonesOf(one.props).map((zone) => SEATS.indexOf(zone))
@@ -832,6 +880,7 @@ describe('④ 区跟着有块的那一段块流走', () => {
     }
   })
 
+  /** 验证同一视图仅出现一个公式分区。 */
   it('同一屏只出现一个「计算公式」', () => {
     for (const one of CASES) {
       const seats = zonesOf(one.props).filter((zone) => zone === 'formula')

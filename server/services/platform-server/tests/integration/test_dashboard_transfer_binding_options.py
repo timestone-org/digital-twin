@@ -65,6 +65,10 @@ def mixed_bindings() -> list[dict[str, Any]]:
 async def test_export_selects_point_bindings_without_changing_the_source(
     app_client: httpx.AsyncClient, should_include: bool
 ) -> None:
+    """验证导出支持选择保留或忽略点位绑定且不修改源屏。
+
+    Args: app_client, should_include。
+    """
     dashboard = await filled_screen(app_client)
     before = await export_of(app_client, str(dashboard["id"]))
     response = await app_client.post(
@@ -86,6 +90,10 @@ async def test_export_selects_point_bindings_without_changing_the_source(
 async def test_duplicate_selects_point_bindings_without_changing_the_source(
     app_client: httpx.AsyncClient, should_include: bool
 ) -> None:
+    """验证复制支持选择保留或忽略点位绑定且不修改源屏。
+
+    Args: app_client, should_include。
+    """
     dashboard = await filled_screen(app_client)
     before = await export_of(app_client, str(dashboard["id"]))
     response = await app_client.post(
@@ -109,6 +117,10 @@ async def test_duplicate_selects_point_bindings_without_changing_the_source(
 async def test_import_can_ignore_missing_points_without_unresolved_warnings(
     app_client: httpx.AsyncClient, should_overwrite: bool
 ) -> None:
+    """验证导入忽略点位绑定时不产生未解析告警且不修改源屏。
+
+    Args: app_client, should_overwrite。
+    """
     source = await filled_screen(app_client)
     before = await export_of(app_client, str(source["id"]))
     package = deepcopy(before)
@@ -133,6 +145,10 @@ async def test_import_can_ignore_missing_points_without_unresolved_warnings(
 async def test_import_ignores_points_and_their_dependent_computations_only(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证导入忽略点位时仅移除点位及其依赖计算绑定。
+
+    Args: app_client。
+    """
     source = await filled_screen(app_client)
     package = await export_of(app_client, str(source["id"]))
     package["nodes"][1]["bindings"] = mixed_bindings()

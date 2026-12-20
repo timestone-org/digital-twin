@@ -25,6 +25,7 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--text-secondary')
 })
 
+/** 验证报告图表随主题文本颜色更新并在卸载后释放观察器与实例。 */
 it('使用当前主题文本颜色且不固定为深色图表', async () => {
   document.documentElement.style.setProperty(
     '--text-secondary',

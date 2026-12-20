@@ -25,23 +25,18 @@ const props = withDefaults(
     code?: string | undefined
     positiveLabel?: number | null | undefined
     classificationAverage?: string | undefined
-    /**
-     * 这一路还带回了讲解块。
-     *
-     * ⚠ 「没有产出任何指标」要 metrics 与 blocks **双空**才成立（规格 §4.3）：
-     * 重要性与基线分早已搬进块里，只看 metrics 的话，那句话会印在一整屏数的
-     * 正下方。
-     */
+    /** 是否同时存在可展示的结果块内容。 */
     hasBlocks?: boolean
   }>(),
   { hasBlocks: false, code: '', positiveLabel: null },
 )
 
+/** 评估指标展示视图类型。 */
 type MetricsShape =
   'folds' | 'importance' | 'classification' | 'regression' | 'plain'
 
-// 交叉验证的四个标量一起来一起走（`diagnostics._summary`），认一个就够
-const FOLD_KEY = 'score_mean'
+const FOLD_KEY = 'score_mean' // 交叉验证标识指标键名
+// 算子编码到视图类型的映射
 const SHAPES_BY_CODE: Readonly<Record<string, MetricsShape>> = {
   feature_importance: 'importance',
   cross_validate: 'folds',
@@ -52,14 +47,12 @@ const SHAPES_BY_CODE: Readonly<Record<string, MetricsShape>> = {
 
 const keys = computed(() => props.preview.metrics.map(([key]) => key))
 
-/** 键是指标名还是列名。列名按原样显示（规格 R-34）。 */
 const space = computed(() => {
   if (props.code === 'feature_importance') return 'column'
   if (props.code !== '') return 'metric'
   return metricSpaceOf(keys.value)
 })
 
-/** 四种「有没有东西可看」的判据都不成立时，这份摘要里没有可画的。 */
 const isBlank = computed(() => {
   const preview = props.preview
   return (
@@ -71,20 +64,8 @@ const isBlank = computed(() => {
   )
 })
 
-/**
- * 真的一个数都没有：摘要与块双空（规格 §4.3）。
- *
- * ⚠ 只看摘要的话，这句话会印在一整屏块里的数正下方——重要性与基线分早就搬进
- * 块里了，`metrics` 空着是常态。
- */
 const isSilent = computed(() => isBlank.value && !props.hasBlocks)
 
-/**
- * 这份摘要该画成哪一屏。
- *
- * ⚠ 折数那一档要排在分类前面：交叉验证在分类模型上跑出来的 `task` 也是
- * `classification`，按 task 先判会把四个标量画成一张空混淆矩阵。
- */
 const isPlainShape = computed(
   () => isBlank.value || props.code === 'clustering_analysis',
 )
@@ -102,6 +83,7 @@ const shape = computed<MetricsShape>(() => {
   return hasPlots || preview.task === 'regression' ? 'regression' : 'plain'
 })
 
+// 聚类分析可选指标集合
 const OPTIONAL_CLUSTERING_METRICS = new Set([
   'inertia',
   'aic',
@@ -110,7 +92,6 @@ const OPTIONAL_CLUSTERING_METRICS = new Set([
   'noise_ratio',
 ])
 
-/** 指标卡只在键是指标名时摆：列名建的键摆成一排灰标签正是这次要治的病。 */
 const cards = computed(() =>
   space.value === 'column'
     ? []

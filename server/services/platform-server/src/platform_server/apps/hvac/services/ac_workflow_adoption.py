@@ -1,4 +1,4 @@
-"""从房间工作流的冻结版本建立预测配置。"""
+"""为模型应用或切换工作流冻结版本的服务。"""
 
 import uuid
 
@@ -26,6 +26,10 @@ async def apply_versions(
     payload: AcModelCreateIn,
     timezone: str,
 ) -> None:
+    """按创建入参为模型应用初始工作流版本。
+
+    Args: session, model, payload, timezone。
+    """
     pairs = [
         (version, expected)
         for version, expected in (
@@ -58,7 +62,10 @@ async def update_version(
     timezone: str,
     actor: str,
 ) -> None:
-    """保留预测配置、其他作用范围和点位，采用目标版本。"""
+    """为既有模型切换至目标工作流版本并保留其余配置。
+
+    Args: session, model_id, version_id, timezone, actor。
+    """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")

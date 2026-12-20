@@ -12,8 +12,8 @@ from integration.modeling_helpers import data_of
 from integration.test_modeling_open_api import DEPLOYMENTS, _served
 
 pytestmark = pytest.mark.requires_postgres
-VERSIONS = "/api/v1/platform/modeling-model-versions"
-FOLDERS = f"{VERSIONS}/folders"
+VERSIONS = "/api/v1/platform/modeling-model-versions"  # 模型版本接口路径
+FOLDERS = f"{VERSIONS}/folders"  # 模型版本文件夹接口路径
 
 
 async def test_move_and_unfile_keep_deployment_attached(
@@ -21,6 +21,10 @@ async def test_move_and_unfile_keep_deployment_attached(
     db_session: AsyncSession,
     worker_sessions: MakerSessions,
 ) -> None:
+    """验证移入移出文件夹不影响已关联部署。
+
+    Args: app_client, db_session, worker_sessions。
+    """
     deployment, _key = await _served(
         app_client, db_session, worker_sessions, "folder-unfile"
     )
@@ -54,6 +58,7 @@ async def test_move_and_unfile_keep_deployment_attached(
 async def test_folder_actions_check_permissions_and_resolve_conflicts(
     app_client: httpx.AsyncClient, sign: SignHeaders
 ) -> None:
+    """验证文件夹操作权限、重名冲突与无效筛选校验。Args: app_client, sign。"""
     viewer = sign(("modeling:view",))
     assert (await app_client.get(FOLDERS, headers=viewer)).status_code == 200
     denied = await app_client.post(

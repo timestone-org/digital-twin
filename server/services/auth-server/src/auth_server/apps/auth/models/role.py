@@ -1,4 +1,4 @@
-"""角色表：一个用户一个角色，角色持有一组权限码。"""
+"""定义认证模块的角色数据模型。"""
 
 from typing import TYPE_CHECKING
 
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 class Role(UuidPrimaryKeyMixin, TimestampMixin, Base):
-    """一个岗位。内置角色由种子全量覆盖，不可删、名称与权限集不可改。"""
+    """表示一个权限角色记录。"""
 
     __tablename__ = "auth_roles"
 

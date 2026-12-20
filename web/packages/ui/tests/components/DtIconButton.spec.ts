@@ -1,11 +1,16 @@
-/** @fileoverview 图标按钮的名称、提示、状态与事件转发契约。 */
+/** @fileoverview DtIconButton 的名称、提示、状态与事件转发契约测试。 */
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import DtIconButton from '../../src/components/DtIconButton/DtIconButton.vue'
 
+/** 图标按钮组件属性类型。 */
 type Props = InstanceType<typeof DtIconButton>['$props']
 const wrappers: ReturnType<typeof mountIconButton>[] = []
 
+/**
+ * 挂载图标按钮组件。
+ * @param props 覆盖默认属性的选项
+ */
 function mountIconButton(props: Partial<Props> = {}) {
   const wrapper = mount(DtIconButton, {
     props: { icon: 'undo', label: '撤销', ...props },
@@ -21,7 +26,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证图标按钮的渲染、提示、状态与事件契约。 */
 describe('DtIconButton', () => {
+  /** 验证原生按钮具备中文名称、图标、尺寸与透传属性。 */
   it('原生按钮保留中文名称、真实图标和 32px 尺寸档', () => {
     const wrapper = mountIconButton()
     wrappers.push(wrapper)
@@ -37,6 +44,7 @@ describe('DtIconButton', () => {
     expect(button.attributes('aria-keyshortcuts')).toBe('Control+z')
   })
 
+  /** 验证悬停与聚焦提示展示且 Escape 可关闭提示。 */
   it('悬停和键盘聚焦都有中文提示，Escape 关闭提示', async () => {
     const wrapper = mountIconButton()
     wrappers.push(wrapper)
@@ -50,12 +58,12 @@ describe('DtIconButton', () => {
         '撤销',
       )
     })
-    // 提示与名称同文时不再挂描述，否则读屏会把「撤销」念两遍
     expect(wrapper.get('button').attributes('aria-describedby')).toBeUndefined()
     await wrapper.get('button').trigger('keydown', { key: 'Escape' })
     expect(document.querySelector('[role="tooltip"]')).toBeNull()
   })
 
+  /** 验证提示文案与名称不同时通过 aria-describedby 关联。 */
   it('提示比名称多说了东西时才经 aria-describedby 关联', async () => {
     const wrapper = mountIconButton({ tooltip: '撤销上一步' })
     wrappers.push(wrapper)
@@ -70,6 +78,7 @@ describe('DtIconButton', () => {
     )
   })
 
+  /** 验证禁用与加载状态阻止点击但保留悬停提示。 */
   it.each([{ disabled: true }, { loading: true }])(
     '不可用状态 %j 阻止点击但仍可悬停查看说明',
     async (state) => {
@@ -89,6 +98,7 @@ describe('DtIconButton', () => {
     },
   )
 
+  /** 验证点击仅转发一次且按压状态正确同步。 */
   it('点击只转发一次，焦点可达，按压状态原样呈现', async () => {
     const wrapper = mountIconButton({ pressed: true })
     wrappers.push(wrapper)
@@ -102,6 +112,7 @@ describe('DtIconButton', () => {
     expect(button.attributes('aria-pressed')).toBe('false')
   })
 
+  /** 验证提示文案动态更新且按纯文本安全渲染。 */
   it('额外说明可更新，用户内容按纯文字渲染', async () => {
     const wrapper = mountIconButton({ tooltip: '撤销（⌘Z）' })
     wrappers.push(wrapper)
@@ -120,6 +131,7 @@ describe('DtIconButton', () => {
     expect(document.querySelector('[role="tooltip"] img')).toBeNull()
   })
 
+  /** 验证支持主色实心与指定尺寸档位渲染。 */
   it('允许保存使用主色实心并按父级尺寸渲染', () => {
     const wrapper = mountIconButton({
       icon: 'save',

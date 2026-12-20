@@ -1,9 +1,4 @@
-"""产物与对象存储之间那一段：取回来、搬过去、缓一份。
-
-⚠ 这一组盯的是**失败路径**：字节没了、体积超了、库版本换了——三种都必须给一句
-人话原因，因为那句话会原样落到「这个模型版本为什么用不了」上
-（docs/MODELING_PLATFORM_DESIGN.md D10）。
-"""
+"""验证模型产物读取、晋升、缓存淘汰及失败提示契约。"""
 
 import pytest
 
@@ -18,13 +13,13 @@ from platform_server.apps.modeling.services.artifact_store import (
     seal,
 )
 
-RUN_ID = "0198f0c0-0000-7000-8000-000000000001"
-VERSION_ID = "0198f0c0-0000-7000-8000-000000000002"
-NODE_ID = "m"
+RUN_ID = "0198f0c0-0000-7000-8000-000000000001"  # 测试运行标识
+VERSION_ID = "0198f0c0-0000-7000-8000-000000000002"  # 测试模型版本标识
+NODE_ID = "m"  # 测试节点标识
 
 
 async def _stored() -> tuple[FakeObjectStore, dict[str, object]]:
-    """存好一份产物，回存储与它的元信息。"""
+    """构造含单份已封存产物的存储与元信息。"""
     store = FakeObjectStore()
     sealed = seal({"kind": "tree", "leaves": [1.0, 2.0]})
     key = run_key(RUN_ID, NODE_ID)
@@ -33,7 +28,7 @@ async def _stored() -> tuple[FakeObjectStore, dict[str, object]]:
 
 
 async def test_a_stored_artifact_comes_back_as_the_same_object() -> None:
-    """存进去什么，取回来还是什么。"""
+    """验证已存储产物读取后与原对象一致。"""
     store, meta = await _stored()
     assert await artifact_io.fetch(store, meta) == {
         "kind": "tree",
@@ -42,7 +37,7 @@ async def test_a_stored_artifact_comes_back_as_the_same_object() -> None:
 
 
 async def test_a_vanished_artifact_gives_a_reason_not_a_crash() -> None:
-    """对象没了时给一句人话，不是一个存储层的异常。"""
+    """验证产物缺失时返回明确拒绝原因。"""
     store, meta = await _stored()
     await store.delete(run_key(RUN_ID, NODE_ID))
     with pytest.raises(ArtifactRejected, match="不在存储里"):
@@ -50,10 +45,7 @@ async def test_a_vanished_artifact_gives_a_reason_not_a_crash() -> None:
 
 
 async def test_an_oversized_artifact_is_refused_before_unpickling() -> None:
-    """超过体积上限的产物在反序列化**之前**就拒掉。
-
-    ⚠ 顺序不能反：反序列化那一次停顿是同步的，字节越多事件循环被占得越久。
-    """
+    """验证超出体积上限的产物在反序列化前被拒绝。"""
     store = FakeObjectStore()
     key = run_key(RUN_ID, NODE_ID)
     payload = b"x" * (artifact_io.MAX_ARTIFACT_BYTES + 1)
@@ -71,7 +63,7 @@ async def test_an_oversized_artifact_is_refused_before_unpickling() -> None:
 
 
 async def test_a_version_without_a_key_says_so() -> None:
-    """元信息里没记键时说清楚，而不是去读一个空键。"""
+    """验证缺少对象键元信息时返回明确拒绝原因。"""
     store, _ = await _stored()
     with pytest.raises(ArtifactRejected, match="没有记下产物的位置"):
         await artifact_io.fetch(
@@ -86,11 +78,7 @@ async def test_a_version_without_a_key_says_so() -> None:
 
 
 async def test_promoting_moves_it_under_the_version_key() -> None:
-    """搬完之后，版本自己的键下有一份一模一样的字节。
-
-    ⚠ 必须搬：运行记录到期整片删掉之后，指着运行期那个键的版本会一起变成
-    算不出数的版本。
-    """
+    """验证晋升操作将产物复制到版本对象键下。"""
     store, meta = await _stored()
     target = model_key(VERSION_ID)
     promoted = await artifact_io.promote(store, meta, target)
@@ -101,7 +89,7 @@ async def test_promoting_moves_it_under_the_version_key() -> None:
 
 
 async def test_promoting_a_vanished_artifact_gives_a_reason() -> None:
-    """源没了时给一句人话。"""
+    """验证源产物缺失时晋升返回明确拒绝原因。"""
     store, meta = await _stored()
     await store.delete(run_key(RUN_ID, NODE_ID))
     with pytest.raises(ArtifactRejected, match="不在存储里"):
@@ -109,10 +97,7 @@ async def test_promoting_a_vanished_artifact_gives_a_reason() -> None:
 
 
 async def test_the_cache_serves_the_second_read_without_the_store() -> None:
-    """第二次要同一份时不再碰存储。
-
-    ⚠ 这不是省一次网络：省的是**反序列化那一次同步停顿**，它才是大头。
-    """
+    """验证缓存命中时重复读取直接返回同一对象。"""
     store, meta = await _stored()
     cache = artifact_io.ArtifactCache()
     first = await artifact_io.fetch(store, meta, cache)
@@ -121,7 +106,7 @@ async def test_the_cache_serves_the_second_read_without_the_store() -> None:
 
 
 def test_the_cache_evicts_the_least_recently_used() -> None:
-    """满了先淘汰最久没用的那一份，而不是最先放进去的。"""
+    """验证缓存满载时优先淘汰最久未使用条目。"""
     cache = artifact_io.ArtifactCache(capacity=2)
     cache.put("a" * 64, "第一份")
     cache.put("b" * 64, "第二份")

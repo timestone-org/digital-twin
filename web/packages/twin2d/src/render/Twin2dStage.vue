@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 舞台：按容器尺寸把画布以五档 `fitMode` 贴进模块矩形、钉死六层
- * 的层序、铺底图与图案底、一个节点都没有时出空态，并把 sprite 宿主在每个 DOM 文档里
- * 挂一次。口径见 docs/MODULE_TWIN_2D_DESIGN.md §9.1、§7.10。
- *
- * ⚠ 底两层的取值走 `canvasBackdropStyles`、标注的形状走 `Twin2dMarkShape`：编辑画布调的
- * 是同一份，各写各的表现是「编辑器里画一个样、大屏上画另一个样」，而两边单看都对。
+ * @fileoverview 2D 孪生舞台组件，按适配模式缩放画布并组织背景、标注、连线、节点图层及空态展示。
  */
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 
@@ -34,12 +29,10 @@ import type {
   Twin2dNodeStyle,
 } from '../types'
 
-/** 空态文案：这张图上一个节点、一条标注都没有时的那一行 */
-const EMPTY_TEXT = '这张 2D 孪生还没有画任何节点'
-/** 空读数表共用一份：每次求值都换一个新 Map 等于告诉子组件「数据变了」。 */
-const EMPTY_SLOTS: Twin2dSlotValues = new Map<string, unknown>()
+const EMPTY_TEXT = '这张 2D 孪生还没有画任何节点' // 画布空态提示文案
+const EMPTY_SLOTS: Twin2dSlotValues = new Map<string, unknown>() // 共享空槽读数映射
 
-/** 舞台与流动动画那四个顶层配置键；模块壳读了递进来，包里一处都不读配置（§3.2）。 */
+/** 舞台适配与流动动画配置。 */
 interface Twin2dStageView {
   fitMode: Twin2dFitMode
   fitPadding: number
@@ -47,27 +40,19 @@ interface Twin2dStageView {
   flowSpeed: number
 }
 
-/** 运行态注入的那一份；缺哪一项就按「这一项没有数据」渲染。 */
+/** 舞台运行态注入数据。 */
 interface Twin2dStageLive {
-  /** 按节点 id 的状态覆盖；`null` = 不覆盖配置里的静态状态（§10.1）。 */
+  /** 按节点 id 覆盖运行状态；null 表示不覆盖静态状态。 */
   status?: Readonly<Record<string, Twin2dStatus | null>>
-  /** 按节点 id 的槽读数。 */
+  /** 按节点 id 提供的槽位读数映射。 */
   slots?: Readonly<Record<string, Twin2dSlotValues>>
-  /**
-   * 按节点 id 与槽键取口径、读数与这一格的取数档位。
-   * ⚠ 逐槽状态就走这一条，**不另开一条**：档位与读数分两条路各查各的时，某一格的文字
-   * 与它的颜色会来自不同的一帧，而那种错在图上完全看不出来（§9.6）。
-   */
+  /** 按节点 id 与槽键读取槽位定义与实时读数的回调。 */
   readSlot?: (nodeId: string, key: string) => Twin2dSlotRead | null
-  /** 按连线 id 的运行态。 */
+  /** 按连线 id 提供的连线运行态。 */
   edges?: Readonly<Record<string, Twin2dEdgeState>>
-  /**
-   * 图元 `ico.src` 的 `asset:<uuid>` → 可直接用的地址。
-   * ⚠ 与底图那一条**分开**：`assetUrl` 的 `kind` 对图标是 `'icon'`、对底图是
-   * `'image'`，一条服务两种的表现是图标 404（碎图或空白），零报错（§11.4）。
-   */
+  /** 图标素材地址解析函数。 */
   resolveIcon?: Twin2dIconResolver
-  /** `canvas.background` 的 `asset:<uuid>` → 可直接用的地址。 */
+  /** 背景图片素材地址解析函数。 */
   resolveImage?: Twin2dIconResolver
 }
 
@@ -85,7 +70,7 @@ interface Twin2dStageFit {
   dy: number
 }
 
-/** 一个节点渲染要的那一份：实例、样式与它自己那份运行态（含逐槽档位）。 */
+/** 单个节点的渲染视图数据。 */
 interface Twin2dNodeView {
   node: Twin2dNode
   style: Twin2dNodeStyle
@@ -97,28 +82,26 @@ interface Twin2dNodeView {
 const stageId = useId()
 const props = withDefaults(
   defineProps<{
-    /** 画布：自己的坐标系、底图与图案底。 */
+    /** 画布配置。 */
     canvas: Twin2dCanvas
-    /** 节点实例，文档序即绘制序。 */
+    /** 节点实例列表。 */
     nodes: readonly Twin2dNode[]
-    /** 连线实例。 */
+    /** 连线实例列表。 */
     edges: readonly Twin2dEdge[]
-    /** 标注：舞台按 `zOrder` 分成上下两层，各交给一层 `Twin2dMarkLayer`。 */
+    /** 标注实例列表。 */
     marks: readonly Twin2dMark[]
-    /** 节点样式（文档 ∪ 预置库，调用方合并好）。 */
+    /** 节点样式列表。 */
     nodeStyles: readonly Twin2dNodeStyle[]
-    /** 连线样式（文档 ∪ 预置库，调用方合并好）。 */
+    /** 连线样式列表。 */
     edgeStyles: readonly Twin2dEdgeStyle[]
-    /** 舞台那四个顶层配置键。 */
+    /** 舞台视图配置。 */
     view?: Twin2dStageView
-    /** 运行态注入的状态、读数与素材解析。 */
+    /** 运行态注入的状态、读数与素材解析配置。 */
     live?: Twin2dStageLive
-    /** 容器尺寸；给了就以它为准，`ResizeObserver` 量出来的那份随之不用。 */
+    /** 容器尺寸，未指定时自动测量宿主容器尺寸。 */
     containerSize?: Twin2dStageBox | null
   }>(),
   {
-    // ⚠ 缺省对象只能就地写：`defineProps` 会被提到 setup 之外，引用本文件里声明的
-    // 变量在编译期就被打回（那一条 vue-tsc 拦不住）
     view: () => ({
       fitMode: 'contain',
       fitPadding: TWIN_2D_DEFAULT_FIT_PADDING,
@@ -130,28 +113,18 @@ const props = withDefaults(
   },
 )
 
-/**
- * ⚠ 模板里读 `props.view` 会被 `vue-tsc` 判成可能为 undefined（缺省值在它眼里不作数），
- * 所以四个键统一从这里过一手，不在模板上撒 `?.`。
- */
 const stageView = computed<Twin2dStageView>(() => props.view)
 
 const host = ref<HTMLElement | null>(null)
 const measured = ref<Twin2dStageBox>({ w: 0, h: 0 })
 let observer: ResizeObserver | null = null
 
-// ⚠ 所有者卸载时必须转交；否则其他已挂载舞台的 `<use>` 会全部失去目标。
 const spriteClaim = claimTwin2dSprite(document)
 const ownsSprite = spriteClaim.isOwner
 
 /**
- * 量一次宿主。
- * ⚠ 量的是**排版盒**（`offsetWidth/Height`），绝不能用 `getBoundingClientRect`：后者
- * 返回被祖先 `transform: scale` 缩过的**视觉**盒，而大屏编辑器正是把整个设计坐标系整块
- * 缩放的。拿视觉盒去贴合的表现是「编辑器里这块图只占了格子的一角」——缩放几成就画成
- * 几成，且缩放越小缩得越狠，运行态与预览上却一切正常。
- * ⚠ 单测抓不到：happy-dom 没有排版引擎，两个取法都恒回 0。
- * @param el 宿主元素
+ * 读取并记录宿主元素的布局宽高。
+ * @param el 宿主容器元素
  */
 function measure(el: HTMLElement): void {
   measured.value = { w: el.offsetWidth, h: el.offsetHeight }
@@ -173,23 +146,14 @@ onBeforeUnmount(() => {
   spriteClaim.release()
 })
 
-/**
- * ⚠ 首帧或被隐藏时容器宽高是 0，这时整个贴合结果是 `null`：少了这条保护，
- * `translate(NaN, NaN)` 会让整块空白，而 devtools 里看什么都正常（§9.1）。
- */
 const fit = computed<Twin2dStageFit | null>(() => {
   const box = props.containerSize ?? measured.value
   if (box.w <= 0 || box.h <= 0) return null
   const view = props.view
-  // ⚠ 倍率只有 `twin2dFitScales` 一份：编辑器的「1:1」按它的反函数算画布尺寸，
-  // 在这里另写一份的表现是「编辑器说 1:1、上了大屏还是缩了一点」
   const [sx, sy] = twin2dFitScales(view, props.canvas, {
     width: box.w,
     height: box.h,
   })
-  // 只有 contain 居中，`width` 顶端对齐、`height` 左对齐、`stretch` 两轴都填满
-  // ⚠ `none` 与 `contain` 一样居中：不居中的话原尺寸那一档会死死钉在左上角，格子比
-  // 画布大时右下角空一大片，而用户想要的是「摆正中、不缩放」
   const centered = view.fitMode === 'contain' || view.fitMode === 'none'
   return {
     sx,
@@ -214,16 +178,10 @@ const viewportStyle = computed<Record<string, string>>(() => {
   return style
 })
 
-/** 没显式递解析槽就走应用壳注入的那一条；两处都没有时 ico 的 `asset` 一档整枝不画。 */
 const iconResolver = computed<Twin2dIconResolver>(
   () => props.live.resolveIcon ?? twin2dIconUrl,
 )
 
-/**
- * 画布底两层：取值与消毒全在 `canvasBackdropStyles` 里，本文件只把它贴上去。
- * ⚠ 底图吃的是**图片**那一条解析，不是图标那一条：两者共用一条时其中一档必然
- * 拼错前缀，而拼错的表现只是那一档 404，零报错（§11.4）。
- */
 const backdrop = computed(() =>
   canvasBackdropStyles(props.canvas, props.live.resolveImage ?? twin2dImageUrl),
 )
@@ -238,21 +196,14 @@ const marksAbove = computed(() =>
 
 const emptyEdgeStates: Record<string, Twin2dEdgeState> = {}
 Object.setPrototypeOf(emptyEdgeStates, null)
+// 共享空连线运行态映射
 const EMPTY_EDGE_STATES: Readonly<Record<string, Twin2dEdgeState>> =
   Object.freeze(emptyEdgeStates)
 
-/** 连线运行态：缺席时按缺省（活跃、不反向、无标签）画。 */
 const edgeStates = computed<Readonly<Record<string, Twin2dEdgeState>>>(
   () => props.live.edges ?? EMPTY_EDGE_STATES,
 )
 
-/**
- * 逐节点的渲染输入。
- * ⚠ 样式悬空的节点整个不画：造一个空壳出来会在图上留一块吃指针的透明区；这件事
- * 由诊断 `dangling-style` 报出来（§7 #45）。
- * ⚠ 运行态按节点 id 取而不按下标：`nodes` 与运行态两个 props 各自变化时下标会错位，
- * 表现是「状态点串到隔壁节点上」，零报错。
- */
 const nodeViews = computed<Twin2dNodeView[]>(() => {
   const styles = new Map(props.nodeStyles.map((style) => [style.id, style]))
   const live = props.live
@@ -277,7 +228,6 @@ const nodeViews = computed<Twin2dNodeView[]>(() => {
   return views
 })
 
-/** 空态：一个节点、一条标注都没有才算空——只有标注的纯图框是合法用法。 */
 const empty = computed(
   () => props.nodes.length === 0 && props.marks.length === 0,
 )

@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 个人资料自服务：我是谁、我有什么权限、改资料与改密码。
- * 后两个动作都不要求任何权限码——它们只作用于自己。
- *
- * 权限一览放在这里而不是工作台：工作台是项目与大屏的操作面，
- * 「这个账号能做什么」属于账号自己的页，两者同框只会互相稀释。
+ * @fileoverview 个人资料自服务页面，提供身份权限展示、资料编辑与密码修改。
  */
 import { computed, onMounted, ref, watch, type Ref } from 'vue'
 import { ERROR_CODES } from '@dt/contracts'
@@ -28,12 +24,14 @@ const permissionStats = computed(() => [
   { key: 'direct', label: '单独授予', value: directCodes.value.length },
 ])
 
+/** 个人资料编辑表单数据。 */
 interface ProfileDraft {
   full_name: string
   email: string
   phone: string
 }
 
+/** 生成当前用户的初始资料草稿。 */
 function seedProfile(): ProfileDraft {
   return {
     full_name: auth.user?.full_name ?? '',
@@ -45,7 +43,7 @@ function seedProfile(): ProfileDraft {
 let lastSeed = seedProfile()
 const profile = ref<ProfileDraft>({ ...lastSeed })
 
-/** 表单没被动过才用最新的用户资料回填，免得把缓存里的旧值整份写回服务端。 */
+/** 仅在表单未修改时用最新用户资料刷新草稿。 */
 function reseedIfPristine(): void {
   const current = profile.value
   const pristine =
@@ -56,17 +54,13 @@ function reseedIfPristine(): void {
   if (pristine) profile.value = { ...lastSeed }
 }
 
-// 资料与权限可能在别处被改过，进页面时对齐一次；失败静默，不阻断渲染
 onMounted(async () => {
   await auth.syncMe()
   reseedIfPristine()
 })
 const passwords = ref({ current: '', next: '', confirm: '' })
 
-/**
- * ⚠ `ok` 不能省：成功与失败共用同一行文字时，两者只有措辞不同、颜色一样，
- * 「保存失败」看着和「已保存」一个样。
- */
+/** 表单提交状态与提示信息。 */
 interface FormState {
   busy: boolean
   note: string | null
@@ -77,9 +71,9 @@ const profileState = ref<FormState>({ busy: false, note: null, ok: true })
 const passwordState = ref<FormState>({ busy: false, note: null, ok: true })
 
 /**
- * 一动表单就收掉上一次的成功提示：「已保存」一直挂着会让人以为改了一半的也存上了。
- * ⚠ 比的是「出结果那一刻」的表单快照：成功后程序自己清空/回填表单也会触发侦听，
- * 不比快照的话结果一出来就被自己抹掉。
+ * 表单内容变化后清除上一次的成功提示。
+ * @param form 待监听的表单响应式引用
+ * @param state 对应的表单状态引用
  */
 function clearNoteOnEdit<T>(form: Ref<T>, state: Ref<FormState>): void {
   let shown = ''
@@ -90,7 +84,6 @@ function clearNoteOnEdit<T>(form: Ref<T>, state: Ref<FormState>): void {
         shown = now
         return
       }
-      // 只收成功提示；失败原因留到下一次提交，免得一回填就把错因抹了
       if (note !== null && state.value.ok && now !== shown) {
         state.value.note = null
       }
@@ -101,6 +94,11 @@ function clearNoteOnEdit<T>(form: Ref<T>, state: Ref<FormState>): void {
 clearNoteOnEdit(profile, profileState)
 clearNoteOnEdit(passwords, passwordState)
 
+/**
+ * 将请求异常转换为用户可读的中文提示。
+ * @param caught 捕获到的异常对象
+ * @param fallback 默认兜底文案
+ */
 function describe(caught: unknown, fallback: string): string {
   if (caught instanceof BizError) {
     if (caught.code === ERROR_CODES.invalidCredentials) return '当前密码不正确'
@@ -113,6 +111,7 @@ function describe(caught: unknown, fallback: string): string {
   return fallback
 }
 
+/** 提交个人资料修改并刷新本地用户信息。 */
 async function onSaveProfile(): Promise<void> {
   profileState.value = { busy: true, note: null, ok: true }
   const submitted: ProfileDraft = {
@@ -122,7 +121,6 @@ async function onSaveProfile(): Promise<void> {
   }
   try {
     await authApi.updateMe(submitted)
-    // ⚠ 用提交前拍下的快照作为基准：保存途中用户若继续编辑，syncMe 不会把新草稿覆盖掉
     lastSeed = submitted
     await auth.syncMe()
     reseedIfPristine()
@@ -136,7 +134,7 @@ async function onSaveProfile(): Promise<void> {
   }
 }
 
-/** 提交前在本地就能判的两条：两次新密码一致、新旧不同。 */
+/** 校验两次新密码一致且与当前密码不同。 */
 function passwordProblem(): string | null {
   const { current, next, confirm } = passwords.value
   if (next !== confirm) return '两次输入的新密码不一致'
@@ -144,6 +142,7 @@ function passwordProblem(): string | null {
   return null
 }
 
+/** 校验并提交当前用户的密码修改请求。 */
 async function onChangePassword(): Promise<void> {
   const problem = passwordProblem()
   if (problem !== null) {
@@ -174,13 +173,11 @@ async function onChangePassword(): Promise<void> {
 
 <template>
   <AppShell title="个人资料" subtitle="身份、权限与账号设置">
-    <!-- main 不滚了，这一页自己吃满高度并在内部滚 -->
     <div class="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1">
       <IdentityCard :user="auth.user" />
 
       <div class="grid gap-4 lg:grid-cols-2">
         <DtCard title="编辑资料" icon="user" class="flex min-w-0 flex-col">
-          <!-- novalidate：邮箱格式交给服务端判，回中文原因；浏览器自带的英文气泡不一致 -->
           <form
             class="flex flex-1 flex-col gap-4"
             novalidate

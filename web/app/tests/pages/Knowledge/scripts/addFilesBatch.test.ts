@@ -1,4 +1,6 @@
-/** @fileoverview 一批上传：重复的那份记作跳过，不拦后面的文件，最后说清是哪几份。 */
+/**
+ * @fileoverview 知识库批量上传文档时的重复跳过与汇总提示测试。
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '@/api/knowledge'
@@ -6,6 +8,10 @@ import { BizError } from '@/api/client'
 import type { KnowledgeDocument } from '@/api/knowledge'
 import { useKnowledgePage } from '@/pages/Knowledge/scripts/useKnowledgePage'
 
+/**
+ * 构造测试用知识库文档对象。
+ * @param id 文档标识
+ */
 function documentOf(id: string): KnowledgeDocument {
   return {
     id,
@@ -29,7 +35,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 批量上传文档相关测试。 */
 describe('addFiles 一批', () => {
+  /** 验证遇到重复文件时跳过并继续上传其余文件且给出汇总提示。 */
   it('第一份重复时照传后面的，汇总里点名跳过的那份', async () => {
     const upload = vi
       .spyOn(api, 'uploadDocument')

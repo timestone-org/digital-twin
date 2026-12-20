@@ -1,4 +1,4 @@
-/** @fileoverview 流水线迁移请求使用平台前缀、真实POST形状和导入幂等键。 */
+/** @fileoverview 建模流水线迁移接口契约测试。 */
 import type {
   ModelingImportInspection,
   ModelingPipeline,
@@ -47,6 +47,7 @@ afterEach(() => {
   configureApiClient({ getToken: () => null })
 })
 
+/** 验证预检和导出接口携带取消信号与身份凭证并解析响应信封。 */
 it('预检和导出复用统一信封，保留取消信号和账号身份', async () => {
   const fetch = vi
     .fn<typeof globalThis.fetch>()
@@ -93,6 +94,7 @@ it('预检和导出复用统一信封，保留取消信号和账号身份', asyn
   ).toBe('Bearer access-token')
 })
 
+/** 验证导入接口使用独立写端点、幂等键与目标流水线参数。 */
 it('导入用独立写端点和幂等键，提交目标编码与名称', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
     new Response(

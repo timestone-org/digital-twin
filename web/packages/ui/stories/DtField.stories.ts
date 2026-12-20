@@ -1,6 +1,5 @@
 /**
- * @fileoverview DtField 的展示：表单字段的外壳（标签 / 按需帮助 / 提示 / 错误）。
- * 库里的输入类组件都套着它，这里单独摆出来是给「库里没有的控件」当模板用。
+ * @fileoverview 字段外壳组件（DtField）的展示场景，涵盖标签、按需帮助、提示、错误状态、尺寸、无标签及行内操作。
  */
 import { DT_SIZES } from '@dt/contracts'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
@@ -39,9 +38,10 @@ const meta = {
 } satisfies Meta<typeof DtField>
 
 export default meta
+/** 字段外壳组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
-/** 默认插槽里放什么都行，这里放一个原生 `<input>` 演示三个插槽参数怎么用。 */
+/** 默认插槽演示：使用原生输入框绑定插槽提供的无障碍属性。 */
 export const 演练场: Story = {
   render: (args) => ({
     components: { DtField },

@@ -1,23 +1,25 @@
-/**
- * @fileoverview 浮层展开期间的窗口跟踪：滚动/缩放重算位置、点外面收起。
- * 抽出来是因为这三条监听必须成对摘干净，散在组件里最容易漏掉其中一条。
- */
+/** @fileoverview 浮层展开期间的视口变更跟踪与外部点击监听控制。 */
 import { onBeforeUnmount, onDeactivated } from 'vue'
 
-// 嵌套浮层挂在 body 或弹窗面板上，不在外层浮层子树里，靠根节点这个属性认出来
-const NESTED_OVERLAY_SELECTOR = '[data-dt-nested-overlay]'
+const NESTED_OVERLAY_SELECTOR = '[data-dt-nested-overlay]' // 嵌套浮层根节点选择器
 
+/** 浮层跟踪控制器。 */
 export interface OverlayTracking {
-  /** 开始跟踪。`insides` 每次事件重新求值——浮层是 teleport 的，节点会换。 */
+  /** 开始监听并指定视为浮层内部的元素读取函数。 */
   start: (insides: () => readonly (HTMLElement | null)[]) => void
   stop: () => void
 }
 
+/** 浮层跟踪配置项。 */
 export interface OverlayTrackingOptions {
   reposition: () => void
   onOutside: () => void
 }
 
+/**
+ * 判断目标节点是否位于嵌套浮层内。
+ * @param target 事件目标节点
+ */
 function isInNestedOverlay(target: Node): boolean {
   return (
     target instanceof Element &&
@@ -25,11 +27,20 @@ function isInNestedOverlay(target: Node): boolean {
   )
 }
 
+/**
+ * 创建浮层展开期间的滚动、缩放与外部点击跟踪器，并在组件卸载或失活时清理监听。
+ * @param options 重定位与外部点击回调
+ */
 export function useOverlayTracking(
   options: OverlayTrackingOptions,
 ): OverlayTracking {
+  /** 获取当前视为浮层内部的元素列表。 */
   let insides: () => readonly (HTMLElement | null)[] = () => []
 
+  /**
+   * 判定指针按下位置是否落在浮层外部并触发外部点击回调。
+   * @param event 指针按下事件
+   */
   function onPointerDown(event: PointerEvent): void {
     const target = event.target
     if (!(target instanceof Node)) return
@@ -38,23 +49,24 @@ export function useOverlayTracking(
     options.onOutside()
   }
 
+  /**
+   * 开始跟踪视口变更与外部点击。
+   * @param next 返回浮层内部元素的读取函数
+   */
   function start(next: () => readonly (HTMLElement | null)[]): void {
     insides = next
-    // fixed 定位不跟随祖先滚动，必须逐帧重算
     window.addEventListener('scroll', options.reposition, true)
     window.addEventListener('resize', options.reposition)
     document.addEventListener('pointerdown', onPointerDown)
   }
 
+  /** 停止跟踪并移除相关事件监听。 */
   function stop(): void {
-    // ⚠ capture 传 true 才收得到内层滚动容器的事件；移除时也必须带同一个
-    // true，否则移除的是另一个监听器，浮层关掉了监听还留着。
     window.removeEventListener('scroll', options.reposition, true)
     window.removeEventListener('resize', options.reposition)
     document.removeEventListener('pointerdown', onPointerDown)
   }
 
-  // ⚠ 浮层开着时路由跳走或 KeepAlive 失活都要摘干净，否则监听会留在 window 上持续累积
   onBeforeUnmount(stop)
   onDeactivated(stop)
 

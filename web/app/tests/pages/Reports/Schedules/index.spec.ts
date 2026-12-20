@@ -20,7 +20,9 @@ vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
 }))
 
-const STAMP = '2026-08-01T00:00:00.000Z'
+const STAMP = '2026-08-01T00:00:00.000Z' // 测试用固定时间戳
+
+/** 构造测试用定时规则记录。 */
 function rule(): ReportSchedule {
   return {
     id: 's1',
@@ -35,6 +37,7 @@ function rule(): ReportSchedule {
     updated_at: STAMP,
   }
 }
+/** 构造测试用报告模板摘要。 */
 function template(): ReportTemplateSummary {
   return {
     id: 'r1',
@@ -48,6 +51,10 @@ function template(): ReportTemplateSummary {
     updated_at: STAMP,
   }
 }
+/**
+ * 设置当前登录用户与权限列表。
+ * @param permissions 赋予用户的权限标识列表。
+ */
 function signIn(permissions: string[]): void {
   const user: AuthUser = {
     id: 'u1',
@@ -69,12 +76,19 @@ function signIn(permissions: string[]): void {
   useAuthStore().accessToken = 'test-token'
 }
 const mounted: { unmount: () => void }[] = []
+/** 挂载定时规则页面并等待初始请求完成。 */
 async function open() {
   const wrapper = mount(Schedules, { global: { stubs: { teleport: true } } })
   mounted.push(wrapper)
   await flushPromises()
   return wrapper
 }
+/**
+ * 按文案查找页面中的按钮组件。
+ * @param wrapper 已挂载的页面包装器。
+ * @param label 按钮显示文案。
+ * @param index 同文案按钮的序号。
+ */
 function button(
   wrapper: Awaited<ReturnType<typeof open>>,
   label: string,
@@ -86,6 +100,11 @@ function button(
   if (!found) throw new Error(`缺少按钮：${label}`)
   return found
 }
+/**
+ * 按标题查找页面中的弹窗组件。
+ * @param wrapper 已挂载的页面包装器。
+ * @param title 弹窗标题文案。
+ */
 function modal(wrapper: Awaited<ReturnType<typeof open>>, title: string) {
   const found = wrapper
     .findAllComponents(DtModal)
@@ -93,6 +112,12 @@ function modal(wrapper: Awaited<ReturnType<typeof open>>, title: string) {
   if (!found) throw new Error(`缺少弹窗：${title}`)
   return found
 }
+/**
+ * 在弹窗内按标签填写输入字段。
+ * @param dialog 目标弹窗包装器。
+ * @param label 字段标签文案。
+ * @param value 待设置的字段值。
+ */
 async function setField(
   dialog: ReturnType<typeof modal>,
   label: string,
@@ -105,12 +130,14 @@ async function setField(
   field.vm.$emit('update:modelValue', value)
   await flushPromises()
 }
+/** 打开页面并进入编辑定时规则弹窗。 */
 async function openEdit() {
   const wrapper = await open()
   await button(wrapper, '编辑').trigger('click')
   await flushPromises()
   return { wrapper, dialog: modal(wrapper, '编辑定时规则') }
 }
+/** 打开页面并进入新建定时规则弹窗，预填名称与模板。 */
 async function openCreate() {
   const wrapper = await open()
   await button(wrapper, '新建规则').trigger('click')
@@ -148,7 +175,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 定时规则行级动作测试集。 */
 describe('定时规则行级动作', () => {
+  /** 验证启停等待期间同记录操作互斥且不影响其他记录。 */
   it('启停等待期间同记录动作互斥，其他记录可以继续操作，成功后解锁', async () => {
     vi.mocked(api.listReportSchedules).mockResolvedValue({
       items: [rule(), { ...rule(), id: 's2' }],
@@ -185,6 +214,7 @@ describe('定时规则行级动作', () => {
     expect(button(wrapper, '启用').props('disabled')).toBe(false)
   })
 
+  /** 验证启停失败时展示错误原因并恢复操作。 */
   it('启停失败显示原因并解锁，可再次操作', async () => {
     vi.mocked(api.saveReportSchedule).mockRejectedValueOnce(
       new BizError(41302, '启停失败', 409, 'trace'),
@@ -200,6 +230,7 @@ describe('定时规则行级动作', () => {
     expect(wrapper.text()).not.toContain('启停失败')
   })
 
+  /** 验证删除确认期间锁定同记录且取消后解锁。 */
   it('删除确认等待期间锁住同记录，重复点击不替换确认；取消后解锁', async () => {
     const wrapper = await open()
     button(wrapper, '删除').vm.$emit('click')
@@ -216,6 +247,7 @@ describe('定时规则行级动作', () => {
     expect(button(wrapper, '删除').props('disabled')).toBe(false)
   })
 
+  /** 验证删除请求无论成功或失败仅发起一次并在结束后解锁。 */
   it.each([false, true])(
     '删除响应失败=%s 时仍只发一次，结束后解锁',
     async (isFailed) => {
@@ -249,7 +281,9 @@ describe('定时规则行级动作', () => {
   )
 })
 
+/** 定时规则编辑测试集。 */
 describe('定时规则编辑', () => {
+  /** 验证编辑弹窗回填并在保存时保留模板、周期、启停与版本。 */
   it('编辑回填名称和延迟；保存保持原模板、周期、启停和预期版本', async () => {
     const { wrapper, dialog } = await openEdit()
     expect(
@@ -286,6 +320,7 @@ describe('定时规则编辑', () => {
     expect(api.listReportSchedules).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证取消编辑不提交修改并保留原值回填。 */
   it('取消不保存，再次编辑回填原记录', async () => {
     const { wrapper, dialog } = await openEdit()
     await setField(dialog, '规则名称', '取消的草稿')
@@ -301,6 +336,7 @@ describe('定时规则编辑', () => {
     ).toBe('季报规则')
   })
 
+  /** 验证保存进行中防重复提交并禁用关闭与输入。 */
   it('保存中重复点击只发一次，忙碌时不可关闭或改字段', async () => {
     let finish: ((row: ReportSchedule) => void) | undefined
     vi.mocked(api.saveReportSchedule).mockImplementation(
@@ -325,6 +361,7 @@ describe('定时规则编辑', () => {
     expect(dialog.props('modelValue')).toBe(false)
   })
 
+  /** 验证版本冲突时展示错误、保留草稿且不自动重试。 */
   it('版本冲突在弹窗内可见，保留草稿和旧版本；不会自动重试', async () => {
     vi.mocked(api.saveReportSchedule).mockRejectedValue(
       new BizError(41302, '规则已被其他人修改，请重新加载', 409, 'trace'),
@@ -366,6 +403,7 @@ describe('定时规则编辑', () => {
     expect(dialog.props('modelValue')).toBe(false)
   })
 
+  /** 验证模板目录缺失时仍可编辑原规则并保留原关联。 */
   it('模板目录缺失时仍可编辑原规则，不把模板替换为目录首项', async () => {
     vi.mocked(api.listReportChoices).mockResolvedValue([])
     const { wrapper, dialog } = await openEdit()
@@ -384,6 +422,7 @@ describe('定时规则编辑', () => {
     )
   })
 
+  /** 验证缺少调度权限时不渲染新建与编辑入口。 */
   it.each([
     { permissions: ['report:view'] },
     { permissions: ['report:view', 'report:manage'] },
@@ -397,7 +436,9 @@ describe('定时规则编辑', () => {
   })
 })
 
+/** 定时规则字段校验测试集。 */
 describe('定时规则字段校验', () => {
+  /** 验证创建时非法延迟小时数被就地拦截且不发请求。 */
   it.each(['', ' ', '-1', '721', '2.5', 'Infinity', 'NaN', '1e309', '0x10'])(
     '创建延迟 %j 被就地拒绝，不发请求',
     async (delay) => {
@@ -410,6 +451,7 @@ describe('定时规则字段校验', () => {
     },
   )
 
+  /** 验证创建时非法规则名称被就地拦截。 */
   it.each([
     ['   ', '规则名称不能为空'],
     ['字'.repeat(129), '最多 128 个字符'],
@@ -422,6 +464,7 @@ describe('定时规则字段校验', () => {
     expect(api.createReportSchedule).not.toHaveBeenCalled()
   })
 
+  /** 验证创建时接受合法延迟边界值并裁剪名称首尾空白。 */
   it.each(['0', '720'])(
     '创建接受延迟边界 %s 并去除名称首尾空白',
     async (delay) => {
@@ -440,6 +483,7 @@ describe('定时规则字段校验', () => {
     },
   )
 
+  /** 验证编辑时执行相同的字段边界校验。 */
   it('编辑也执行相同边界校验，纠正字段后可保存', async () => {
     const { wrapper, dialog } = await openEdit()
     await setField(dialog, '规则名称', '   ')

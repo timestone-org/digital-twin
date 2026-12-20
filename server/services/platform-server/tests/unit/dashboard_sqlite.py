@@ -1,8 +1,4 @@
-"""大屏写路径用例的 SQLite 底座：外键与唯一约束照真，语句可按 PG 方言核对。
-
-⚠ 只验写入顺序与约束：SQLite 的外键同样逐条语句立即生效，撞不撞键与生产一致。
-真实行锁的互斥不在这里验，见 `integration/test_dashboard_write_lock.py`。
-"""
+"""大屏写路径测试使用的 SQLite 内存库与语句记录工具。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -47,10 +43,11 @@ from platform_server.apps.dashboard.services.validation import (
 )
 from platform_server.settings import DB_SCHEMA
 
+# 大屏配置校验上下文
 CONTEXT = ValidationContext(
     catalog=load_module_catalog(), points=StaticPointCatalog()
 )
-_TABLES: tuple[Table, ...] = tuple(
+_TABLES: tuple[Table, ...] = tuple(  # 需复制到内存库的大屏表集合
     Dashboard.metadata.tables[f"{DB_SCHEMA}.{name}"]
     for name in (
         "dashboard_projects",
@@ -65,7 +62,10 @@ _TABLES: tuple[Table, ...] = tuple(
 def jsonb_on_sqlite(
     _element: JSONB, _compiler: TypeCompiler, **_kwargs: Any
 ) -> str:
-    """让 PG 专属列类型在 SQLite 上建得出来。"""
+    """在 SQLite 上将 JSONB 列编译为 JSON 类型。
+
+    Args: _element, _compiler, _kwargs。
+    """
     return "JSON"
 
 
@@ -93,6 +93,7 @@ async def open_engine() -> AsyncIterator[AsyncEngine]:
     )
 
     def enforce_foreign_keys(connection: Any, _record: Any) -> None:
+        """为新连接启用外键约束。Args: connection, _record。"""
         connection.execute("PRAGMA foreign_keys=ON")
 
     event.listen(engine.sync_engine, "connect", enforce_foreign_keys)
@@ -112,6 +113,7 @@ class StatementLog:
         """挂到会话上。Args: session。"""
 
         def record(state: ORMExecuteState) -> None:
+            """记录编译后的 ORM 查询语句。Args: state。"""
             statement = cast("ClauseElement", state.statement)
             compiled = statement.compile(dialect=postgresql.dialect())
             self.statements.append(str(compiled))

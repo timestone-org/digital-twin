@@ -1,9 +1,4 @@
-/**
- * @fileoverview 契约：一袋模块 values 缝成场景五路实时值。
- * ⚠ 运行态渲染器与编辑视口共用这一支，所以这里钉死的对齐顺序就是两边看到的
- * 同一个结果——信息牌与部件详情都按**扁平化后的字段序**对齐，按「第 i 张牌」
- * 对齐会让多字段的牌之后整条错位，而两边都不报错。
- */
+/** @fileoverview 场景各通道实时值缝合顺序、槽位状态与陈旧标记透传测试。 */
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -16,7 +11,7 @@ import {
 import { normalizeTwinConfig } from '../src/normalize'
 import { twinSceneValues } from '../src/sceneValues'
 
-/** 两张牌：第一张两个字段，第二张一个——足以暴露「按牌对齐」的错法。 */
+// 包含多字段信息牌与部件详情的场景测试配置
 const CONFIG = normalizeTwinConfig({
   anchors: [{ id: 'a1' }, { id: 'a2' }],
   panels: [
@@ -45,11 +40,18 @@ const CONFIG = normalizeTwinConfig({
   ],
 })
 
+/**
+ * 将数值数组转换为标准值对象列表。
+ *
+ * @param values 数值列表。
+ */
 function rowsOf(values: readonly number[]): { value: number }[] {
   return values.map((value) => ({ value }))
 }
 
+/** 场景多通道实时值缝合测试。 */
 describe('缝合六路', () => {
+  /** 验证锚点与箭头按文档顺序对齐实体标识。 */
   it('锚点、箭头按文档序对齐到实体 id', () => {
     const live = twinSceneValues(CONFIG, {
       [TWIN_ANCHOR_BINDING_KEY]: rowsOf([1, 2]),
@@ -60,6 +62,7 @@ describe('缝合六路', () => {
     expect(live.arrows).toEqual({ ar1: { value: 7 } })
   })
 
+  /** 验证信息牌读值按扁平化字段顺序对齐。 */
   it('信息牌按扁平化后的字段序对齐，第三行落在第二张牌上', () => {
     const live = twinSceneValues(CONFIG, {
       [TWIN_PANEL_BINDING_KEY]: rowsOf([10, 20, 30]),
@@ -72,6 +75,7 @@ describe('缝合六路', () => {
     })
   })
 
+  /** 验证部件详情读值按扁平化字段顺序对齐。 */
   it('部件详情字段同理，也按扁平化后的字段序对齐', () => {
     const live = twinSceneValues(CONFIG, {
       [TWIN_PART_FIELD_BINDING_KEY]: rowsOf([1, 2, 3]),
@@ -84,6 +88,7 @@ describe('缝合六路', () => {
     })
   })
 
+  /** 验证能量流任意子槽有值即生成对应条目。 */
   it('能量流的两个子槽只要有一个有值就产出条目', () => {
     const live = twinSceneValues(CONFIG, {
       [TWIN_FLOW_BINDING_KEY]: [{ intensity: 0.5 }],
@@ -92,6 +97,7 @@ describe('缝合六路', () => {
     expect(live.flows.f1?.intensity).toBe(0.5)
   })
 
+  /** 验证无输入时各通道均返回空映射表。 */
   it('一个槽都没喂时六路都是空表，不是一堆 undefined 条目', () => {
     const live = twinSceneValues(CONFIG, {})
 
@@ -106,6 +112,7 @@ describe('缝合六路', () => {
     })
   })
 
+  /** 验证超出配置数量的多余行被忽略。 */
   it('喂多出来的行不会凭空造出实体', () => {
     const live = twinSceneValues(CONFIG, {
       [TWIN_ANCHOR_BINDING_KEY]: rowsOf([1, 2, 3, 4]),
@@ -115,6 +122,7 @@ describe('缝合六路', () => {
   })
 })
 
+/** 槽位状态与陈旧标记透传测试。 */
 describe('运行态槽位状态与陈旧透传', () => {
   const WITH_TINT = normalizeTwinConfig({
     parts: [
@@ -143,6 +151,7 @@ describe('运行态槽位状态与陈旧透传', () => {
     flows: [{ id: 'f1' }, { id: 'f2' }],
   })
 
+  /** 验证等待或错误槽位保留状态条目且未绑定项缺席。 */
   it('已绑定但 pending 或 error 的槽保留条目与状态，未绑定元素保持缺席', () => {
     const live = twinSceneValues(
       WITH_TINT,
@@ -188,6 +197,7 @@ describe('运行态槽位状态与陈旧透传', () => {
     expect(live.partFields['pt1::staticInfo']).toBeUndefined()
   })
 
+  /** 验证断线或陈旧槽位透传陈旧标记且非实时值不受断线影响。 */
   it('槽位陈旧或实时通道断开时保留最后已知值并标 isStale，常量与非实时台账不受断线影响', () => {
     const live = twinSceneValues(
       WITH_TINT,
@@ -266,6 +276,7 @@ describe('运行态槽位状态与陈旧透传', () => {
     })
   })
 
+  /** 验证空值正常槽位保留条目及断线直传值标为陈旧。 */
   it('已绑定的 ok 槽位收到空值或非有限数时仍保留条目，无 slots 但断连时直传值也标陈旧', () => {
     const boundEmpty = twinSceneValues(
       WITH_TINT,
@@ -306,6 +317,7 @@ describe('运行态槽位状态与陈旧透传', () => {
     })
   })
 
+  /** 验证能量流子槽错误优先级与陈旧聚合语义。 */
   it('能量流任一子槽错误压过等待与正常，单子槽陈旧标记整条流陈旧', () => {
     const live = twinSceneValues(
       WITH_TINT,

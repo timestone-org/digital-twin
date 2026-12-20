@@ -17,6 +17,7 @@ from unit.modeling_fakes import linear_graph, node
 
 
 def document(graph: PipelineGraph | None = None) -> PipelineTransferDocument:
+    """构造测试用流水线迁移文档。Args: graph。"""
     graph = graph or PipelineGraph(
         nodes=[node("s", "ledger_source", table_code="energy")]
     )
@@ -33,6 +34,7 @@ def document(graph: PipelineGraph | None = None) -> PipelineTransferDocument:
 
 
 def test_valid_document_preserves_graph_and_reports_sources() -> None:
+    """验证合法迁移文档可导入并保留图结构与来源表。"""
     source = document()
     checked = inspect_document(source)
     assert checked.can_import is True
@@ -45,6 +47,10 @@ def test_valid_document_preserves_graph_and_reports_sources() -> None:
 
 @pytest.mark.parametrize("kind", ["missing", "duplicate", "extra", "unknown"])
 def test_invalid_operator_manifests_block_import(kind: str) -> None:
+    """验证缺失、重复、多余或未知算子清单阻断导入。
+
+    Args: kind。
+    """
     source = document()
     if kind == "missing":
         source.operators = []
@@ -65,6 +71,7 @@ def test_invalid_operator_manifests_block_import(kind: str) -> None:
 
 
 def test_version_difference_is_visible_and_does_not_prevent_import() -> None:
+    """验证算子契约版本差异给出告警但不阻断导入。"""
     source = document()
     source.operators[0].spec_version = "0.1"
     checked = inspect_document(source)
@@ -74,6 +81,7 @@ def test_version_difference_is_visible_and_does_not_prevent_import() -> None:
 
 
 def test_incomplete_parameters_remain_a_visible_draft() -> None:
+    """验证缺失必填参数的文档作为可见草稿允许导入。"""
     source = document()
     source.pipeline.graph.nodes[0].config = {}
     checked = inspect_document(source)
@@ -85,6 +93,7 @@ def test_incomplete_parameters_remain_a_visible_draft() -> None:
 
 
 def test_unknown_configuration_parameters_block_import() -> None:
+    """验证包含未知配置参数的迁移文档会被阻断导入。"""
     source = document()
     source.pipeline.graph.nodes[0].config["api_key"] = "not-exportable"
     checked = inspect_document(source)
@@ -96,6 +105,7 @@ def test_unknown_configuration_parameters_block_import() -> None:
 
 
 def test_nested_object_cannot_be_used_as_a_scalar_parameter() -> None:
+    """验证标量配置字段拒绝嵌套对象取值。"""
     source = document()
     source.pipeline.graph.nodes[0].config["table_code"] = {
         "url": "example",
@@ -109,6 +119,7 @@ def test_nested_object_cannot_be_used_as_a_scalar_parameter() -> None:
 def test_empty_graph_is_a_portable_draft_but_dangling_edges_are_rejected() -> (
     None
 ):
+    """验证空图可作为草稿导入而悬空连线会被拒绝。"""
     source = document()
     source.pipeline.graph = PipelineGraph()
     source.operators = []
@@ -132,6 +143,7 @@ def test_empty_graph_is_a_portable_draft_but_dangling_edges_are_rejected() -> (
     ["dangling", "port", "cycle", "duplicate_edge", "unwired", "graph_version"],
 )
 def test_invalid_graph_structure_blocks_import(kind: str) -> None:
+    """验证非法图结构会阻断迁移文档导入。Args: kind。"""
     source = document(linear_graph())
     graph = source.pipeline.graph
     if kind == "dangling":
@@ -160,6 +172,7 @@ def test_invalid_graph_structure_blocks_import(kind: str) -> None:
 
 
 def test_fit_row_changes_before_split_block_import() -> None:
+    """验证拆分前改变拟合行集合的图结构被阻断导入。"""
     graph = linear_graph()
     graph.nodes.append(node("drop", "drop_missing"))
     incoming = next(edge for edge in graph.edges if edge.to_node == "p")
@@ -186,6 +199,10 @@ def test_fit_row_changes_before_split_block_import() -> None:
 def test_unknown_document_version_and_metadata_are_rejected(
     patch: dict[str, object],
 ) -> None:
+    """验证未知文档版本与多余元数据被校验拒绝。
+
+    Args: patch。
+    """
     with pytest.raises(ValidationError):
         PipelineTransferDocument.model_validate(
             {**document().model_dump(), **patch}
@@ -193,6 +210,7 @@ def test_unknown_document_version_and_metadata_are_rejected(
 
 
 def test_large_json_configuration_is_rejected() -> None:
+    """验证超过体积上限的迁移文档配置被拒绝。"""
     source = document().model_dump()
     source["pipeline"]["graph"]["nodes"][0]["config"]["large"] = "x" * (
         2 * 1024 * 1024

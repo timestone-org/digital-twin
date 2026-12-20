@@ -1,21 +1,18 @@
-/**
- * @fileoverview 模型部件索引：节点名 → 对象、部件 → 网格与显隐。
- * ⚠ 部件按**模型文件里的对象名**寻址，模型里改了名字这个部件就什么都不再命中；
- * `unmatchedNodeNames` 把这件事说出来，不静默留空（DASHBOARD_DESIGN §4.3）。
- */
+/** @fileoverview 模型节点索引与部件查找工具，提供节点映射、网格筛选、显隐应用与缺失节点检测。 */
 import type { TwinPart } from '@dt/twin-config'
 import * as THREE from 'three'
 
+/** 模型命名节点索引结构。 */
 export interface NodeIndex {
-  /** 模型里出现过的命名节点，去重后按字典序。 */
+  /** 模型内去重并按字典序排列的命名节点列表。 */
   readonly namedNodes: readonly string[]
-  /** 节点名 → 同名对象；glTF 允许重名，故是一对多。 */
+  /** 节点名称到同名对象列表的映射。 */
   readonly byName: ReadonlyMap<string, readonly THREE.Object3D[]>
-  /** 建索引时每个命名对象的原始显隐基线；删除隐藏部件后用于复原。 */
+  /** 建索引时记录的各命名对象初始显隐状态。 */
   readonly initialVisible: ReadonlyMap<THREE.Object3D, boolean>
 }
 
-/** 模型未加载时的稳定空索引，避免下游到处判 null。 */
+// 模型未加载时的空节点索引
 export const EMPTY_NODE_INDEX: NodeIndex = Object.freeze({
   namedNodes: Object.freeze([]),
   byName: new Map<string, readonly THREE.Object3D[]>(),
@@ -23,7 +20,7 @@ export const EMPTY_NODE_INDEX: NodeIndex = Object.freeze({
 })
 
 /**
- * 遍历模型建索引。
+ * 遍历模型根对象并构建节点名称索引。
  * @param root 模型根对象
  */
 export function buildNodeIndex(root: THREE.Object3D): NodeIndex {
@@ -41,9 +38,9 @@ export function buildNodeIndex(root: THREE.Object3D): NodeIndex {
 }
 
 /**
- * 一组节点名命中的对象，同名节点全取。
+ * 根据节点名称列表收集全部匹配的场景对象。
  * @param index 节点索引
- * @param names 节点名
+ * @param names 目标节点名称列表
  */
 export function objectsOfNames(
   index: NodeIndex,
@@ -56,16 +53,18 @@ export function objectsOfNames(
   return found
 }
 
-// ⚠ 必须显式标返回类型：`instanceof` 就地收窄出来的是 `Mesh<any, any, any>`，
-// 三个 any 会一路漏到调用方，把材质与几何的类型检查全部关掉
+/**
+ * 判断场景对象是否为网格实例。
+ * @param object 待判断的场景对象
+ */
 function isMesh(object: THREE.Object3D): object is THREE.Mesh {
   return object instanceof THREE.Mesh
 }
 
 /**
- * 一组节点名子树下的全部网格，按对象去重。
+ * 收集指定节点名称对应子树中的全部去重网格。
  * @param index 节点索引
- * @param names 节点名
+ * @param names 目标节点名称列表
  */
 export function meshesOfNames(
   index: NodeIndex,
@@ -81,10 +80,9 @@ export function meshesOfNames(
 }
 
 /**
- * 按部件的 `visible` 设置模型显隐；先恢复模型初始基线再套用当前部件，
- * 避免删除隐藏部件或移除节点后对象永久保持不可见。
+ * 按部件配置同步模型节点的显隐状态。
  * @param index 节点索引
- * @param parts 归一化后的部件
+ * @param parts 归一化后的部件配置列表
  */
 export function applyPartVisibility(
   index: NodeIndex,
@@ -101,9 +99,9 @@ export function applyPartVisibility(
 }
 
 /**
- * 配置里引用了、模型里却没有的节点名，去重后按字典序。
+ * 查找部件配置中引用但模型节点索引内不存在的名称列表。
  * @param index 节点索引
- * @param parts 归一化后的部件
+ * @param parts 归一化后的部件配置列表
  */
 export function unmatchedNodeNames(
   index: NodeIndex,

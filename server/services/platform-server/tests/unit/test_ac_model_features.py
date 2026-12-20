@@ -1,7 +1,4 @@
-"""特征构建的用例 —— 训练与试算共用的那条路径，逐列钉死。
-
-特征算错不报错，只会让模型学到错的物理；NaN 的语义（缺测≠零）在这里锁死。
-"""
+"""特征构建与瞬时达标判定口径的单元测试。"""
 
 import math
 from datetime import UTC, datetime
@@ -22,13 +19,12 @@ from platform_server.apps.hvac.rooms import (
     RoomUnit,
 )
 
-# 2026-06-15 04:00 UTC = 当地（Asia/Shanghai）12:00，工作时段正中
-NOON_UTC = datetime(2026, 6, 15, 4, 0, tzinfo=UTC)
-TZ = "Asia/Shanghai"
+NOON_UTC = datetime(2026, 6, 15, 4, 0, tzinfo=UTC)  # 对应当地正午的基准时刻
+TZ = "Asia/Shanghai"  # 测试房间时区
 
 
 def unit(serial: str, *, upper: float | None = 26.0) -> RoomUnit:
-    """一台带温度上限（可选）与湿度上限 60 的机组。
+    """构造带湿度上限及可选温度上限的测试机组。
 
     Args: serial, upper。
     """
@@ -42,7 +38,7 @@ def unit(serial: str, *, upper: float | None = 26.0) -> RoomUnit:
     return RoomUnit(serial=serial, bands=bands)
 
 
-UNITS = (unit("K11"), unit("K12"))
+UNITS = (unit("K11"), unit("K12"))  # 测试房间默认机组列表
 
 
 def conditions(
@@ -51,7 +47,7 @@ def conditions(
     running: tuple[str, ...] = ("K11",),
     idle: int | None = 120,
 ) -> StartConditions:
-    """一份起始条件。
+    """构造用于特征构建测试的开机起始条件。
 
     Args: readings, running, idle。
     """
@@ -64,7 +60,7 @@ def conditions(
 
 
 def by_name(row: list[float]) -> dict[str, float]:
-    """列名 → 值，断言不必数下标。
+    """将特征行向量按列名映射为字典。
 
     Args: row。
     """
@@ -72,14 +68,14 @@ def by_name(row: list[float]) -> dict[str, float]:
 
 
 def test_feature_names_scale_with_the_room() -> None:
-    """组合指示列随房间机组数变，其余列固定。"""
+    """验证特征列数量和运行指示列顺序随房间机组配置生成。"""
     names = feature_names(UNITS)
     assert names.index("run_K11") < names.index("run_K12")
     assert len(names) == 6 + len(UNITS) + 1 + 1 + 5 + 3 + 7 + 4 + len(UNITS)
 
 
 def test_room_conditions_average_over_all_units() -> None:
-    """初始条件按全房间算：探头都在房间里，与谁在运行无关。"""
+    """验证车间初始条件特征基于全房间机组汇总。"""
     row = by_name(
         build_row(
             conditions(
@@ -98,7 +94,7 @@ def test_room_conditions_average_over_all_units() -> None:
 
 
 def test_the_worst_unit_is_seen_not_averaged_away() -> None:
-    """⚠ 达标由最不利那台决定：一台已在带内、一台超 6 度，均值只超 1 度。"""
+    """验证最不利机组的超限程度会被独立保留而不被均值掩盖。"""
     row = by_name(
         build_row(
             conditions(
@@ -116,7 +112,7 @@ def test_the_worst_unit_is_seen_not_averaged_away() -> None:
 
 
 def test_margin_is_negative_when_every_unit_is_inside_the_band() -> None:
-    """带内余量给负数：模型要能区分「刚进带」与「富余很大」。"""
+    """验证全部机组达标时余量为负且超限量为零。"""
     row = by_name(
         build_row(
             conditions(
@@ -134,7 +130,7 @@ def test_margin_is_negative_when_every_unit_is_inside_the_band() -> None:
 
 
 def test_missing_readings_become_nan_not_zero() -> None:
-    """⚠ 缺测是 NaN 不是 0：0 度的车间温度是一个真实且极端的值。"""
+    """验证缺失读数在特征中保留为缺失值而非零。"""
     row = by_name(build_row(conditions({}), units=UNITS, timezone=TZ))
     assert math.isnan(row["mean_temp"])
     assert math.isnan(row["worst_temp_over"])
@@ -142,7 +138,7 @@ def test_missing_readings_become_nan_not_zero() -> None:
 
 
 def test_unknown_idle_is_nan_not_zero() -> None:
-    """⚠ 旧批次没有全停时长：NaN 表示不知道，0 表示「刚停就开」。"""
+    """验证未知停机时长在特征中保留为缺失值而非零。"""
     row = by_name(
         build_row(conditions({}, idle=None), units=UNITS, timezone=TZ)
     )
@@ -150,7 +146,7 @@ def test_unknown_idle_is_nan_not_zero() -> None:
 
 
 def test_combination_indicators_follow_the_running_set() -> None:
-    """组合编码成每台一个 0/1 加台数。"""
+    """验证运行组合指示列和运行台数与开启集合一致。"""
     row = by_name(
         build_row(conditions({}, running=("K12",)), units=UNITS, timezone=TZ)
     )
@@ -160,7 +156,7 @@ def test_combination_indicators_follow_the_running_set() -> None:
 
 
 def test_auxiliary_readings_average_over_running_units_only() -> None:
-    """外部条件只看在跑的机组：停着的那台的新风温度与这次开机无关。"""
+    """验证外部辅助读数仅对运行机组汇总。"""
     row = by_name(
         build_row(
             conditions(
@@ -178,7 +174,7 @@ def test_auxiliary_readings_average_over_running_units_only() -> None:
 
 
 def test_clock_features_use_the_room_local_time() -> None:
-    """⚠ 时段按当地时折算：UTC 04:00 在上海是正午，不是凌晨。"""
+    """验证时间特征按房间本地时区计算。"""
     row = by_name(build_row(conditions({}), units=UNITS, timezone=TZ))
     assert row["is_work_hours"] == 1.0
     assert row["hour_sin"] == 0.0 or abs(row["hour_sin"]) < 1e-9
@@ -186,7 +182,7 @@ def test_clock_features_use_the_room_local_time() -> None:
 
 
 def test_a_unit_without_bands_does_not_fake_a_zero_exceedance() -> None:
-    """没配范围的指标不参与超限量：不限制 ≠ 恰好压线。"""
+    """验证未配置范围的指标不会产生虚假零超限量。"""
     units = (unit("K11", upper=None), unit("K12", upper=None))
     row = dict(
         zip(
@@ -203,7 +199,7 @@ def test_a_unit_without_bands_does_not_fake_a_zero_exceedance() -> None:
 
 
 def test_the_matrix_keeps_the_sample_order() -> None:
-    """矩阵行序与样本一致——折外预测靠下标对回样本。"""
+    """验证特征矩阵保持输入样本顺序。"""
     samples = [
         EpisodeSample(conditions=conditions({}, idle=idle), duration_minutes=1)
         for idle in (10, 20)
@@ -215,7 +211,7 @@ def test_the_matrix_keeps_the_sample_order() -> None:
 
 
 def test_setpoint_gap_needs_both_readings() -> None:
-    """设定值距离要当前值与设定值都在场；只有一半就是缺测。"""
+    """验证设定值偏差仅在当前值与设定值同时存在时计算。"""
     row = by_name(
         build_row(
             conditions(
@@ -235,7 +231,7 @@ def test_setpoint_gap_needs_both_readings() -> None:
 
 
 def test_spread_measures_the_room_gradient() -> None:
-    """极差量的是房间没混匀的程度：一台 24 一台 30 就是 6。"""
+    """验证温湿度极差反映房间机组间读数跨度。"""
     row = by_name(
         build_row(
             conditions(
@@ -256,6 +252,10 @@ def test_spread_measures_the_room_gradient() -> None:
 def test_partial_readings_do_not_prove_instant_compliance(
     missing: float | None,
 ) -> None:
+    """验证受限指标缺失或非有限值时瞬时达标结果为未知。
+
+    Args: missing。
+    """
     values = conditions(
         {
             "K11": {
@@ -269,15 +269,18 @@ def test_partial_readings_do_not_prove_instant_compliance(
 
 
 def test_known_violation_dominates_missing_readings() -> None:
+    """验证存在已知越界读数时即使其他读数缺失仍判定为未达标。"""
     values = conditions({"K11": {"workshop_temp_avg": 27.0}})
     assert instant_compliance(values, units=UNITS, timezone=TZ) == 0.0
 
 
 def test_no_units_leave_instant_compliance_unknown() -> None:
+    """验证无机组配置时瞬时达标结果为未知。"""
     assert instant_compliance(conditions({}), units=(), timezone=TZ) is None
 
 
 def test_unconstrained_metrics_do_not_require_readings_for_compliance() -> None:
+    """验证未受限指标缺测不影响瞬时达标判定。"""
     units = (unit("K11", upper=None),)
     values = conditions({"K11": {"workshop_humidity_avg": 55.0}})
     assert instant_compliance(values, units=units, timezone=TZ) == 1.0

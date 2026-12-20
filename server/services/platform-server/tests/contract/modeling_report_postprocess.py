@@ -1,4 +1,4 @@
-"""预测后处理算子的全目录最坏负载。"""
+"""预测后处理算子的报告契约负载夹具。"""
 
 from typing import Any
 
@@ -13,7 +13,7 @@ from platform_server.apps.modeling.operators import (
 def scored_row(
     row: int, *, classes: int, has_proba: bool
 ) -> tuple[CellValue, ...]:
-    """打分帧的一行。概率那一路把 1000 个不同的概率值都摆出来。
+    """生成单行打分测试数据，按参数构造分类、概率或回归输出。
 
     Args: row, classes, has_proba。
     """
@@ -26,7 +26,7 @@ def scored_row(
 
 
 def compliance_inputs(scored: Frame) -> dict[str, Frame]:
-    """为每个打分时刻配一条开机前达标记录。Args: scored。"""
+    """为打分帧构造配套的达标事实输入帧。Args: scored。"""
     column = FrameColumn("instant_compliance", "开机前已达标", "number")
     facts = Frame(
         columns=(column,),
@@ -39,7 +39,7 @@ def compliance_inputs(scored: Frame) -> dict[str, Frame]:
 def postprocess_loads(
     pool: dict[str, Frame],
 ) -> dict[str, tuple[tuple[dict[str, Any], dict[str, Any]], ...]]:
-    """从共享帧中为各后处理算子补齐所需的输入端口。Args: pool。"""
+    """为各后处理算子组装所需的输入端口配置。Args: pool。"""
     loads: dict[str, tuple[tuple[dict[str, Any], dict[str, Any]], ...]] = {}
     for code in registry.codes():
         if registry.get(code).CATEGORY != "postprocess":

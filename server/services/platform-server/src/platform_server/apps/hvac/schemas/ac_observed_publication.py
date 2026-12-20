@@ -10,6 +10,8 @@ from platform_server.apps.hvac.modeling.evaluation import set_key
 
 
 class ObservedNode(BaseModel, frozen=True):
+    """表示单个额外组合对应的发布点位映射。"""
+
     id: UUID
     group: str
     identifier: str = Field(min_length=1)
@@ -28,6 +30,8 @@ class ObservedNode(BaseModel, frozen=True):
 
 
 class ObservedRoom(BaseModel, frozen=True):
+    """表示单个房间的额外组合发布点位配置。"""
+
     name: str = Field(min_length=1)
     room: UUID
     model: UUID
@@ -53,6 +57,8 @@ def load_observed_rooms(path: Path) -> tuple[ObservedRoom, ...]:
 
 @dataclass(frozen=True)
 class ObservedReceipt:
+    """表示单个房间的额外组合发布回执。"""
+
     room: str
     model_id: str
     minutes: dict[str, float] = field(default_factory=dict[str, float])

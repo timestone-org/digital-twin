@@ -1,14 +1,4 @@
-/**
- * @fileoverview 公式表单的纯逻辑：草稿状态、形参默认值的读写、校验与出参组装。
- *
- * 抽出来是为了能单测：每一条都对应后端 `FormulaCreateIn` 的一条约束，
- * 前端漏一条的表现是「点保存没反应」或一个指不到字段上的 422。
- *
- * ⚠ 后端**没有**库公式的校验端点：一条公式体离开形参无法单独解析，
- * 单独解析时值形参必然报「必须是字面量」（docs/DATASET_DESIGN.md §5.11）。
- * 所以这里只做**填没填、字符集对不对**这类本地判断，公式写不写得通由保存
- * 那一次的 400 说了算——保存键因此**不许**吊在某个校验结论上。
- */
+/** @fileoverview 公式表单的草稿状态、形参默认值转换、本地校验与提交载荷构造。 */
 
 import type { DatasetFormulaDef, DatasetFormulaParam } from '@dt/contracts'
 import { DATASET_FORMULA_PARAM_KINDS } from '@dt/contracts'
@@ -21,25 +11,20 @@ import type {
 import { KEY_CHARSET_HINT, KEY_PATTERN } from '../../scripts/datasetKey'
 import { DEFAULT_CATEGORY } from './formulaView'
 
-export const CODE_MAX = 64
-export const NAME_MAX = 64
-export const DESCRIPTION_MAX = 256
-/** 与后端 `MAX_FORMULA_LENGTH` 同界。 */
-export const EXPRESSION_MAX = 2000
-/** 与后端 `MAX_FX_PARAMS` 同界。 */
-export const PARAMS_MAX = 8
-export const PARAM_LABEL_MAX = 64
-export const PARAM_HINT_MAX = 128
+export const CODE_MAX = 64 // 调用标识最大长度
+export const NAME_MAX = 64 // 公式名称最大长度
+export const DESCRIPTION_MAX = 256 // 公式说明最大长度
+export const EXPRESSION_MAX = 2000 // 公式体最大长度
+export const PARAMS_MAX = 8 // 形参数量上限
+export const PARAM_LABEL_MAX = 64 // 形参显示名最大长度
+export const PARAM_HINT_MAX = 128 // 形参填写提示最大长度
 
-/**
- * 表单里的一项形参。
- * ⚠ 多一个 `rowId`：形参没有 id，而 `v-for` 用索引做 key 是闸门错误——
- * 删中间一行会让其余行整体错位，正在输入的那一格连内容带焦点一起串位。
- */
+/** 表单中的单个形参草稿项。 */
 export interface ParamDraft extends DatasetFormulaParam {
   rowId: string
 }
 
+/** 公式表单的完整草稿状态。 */
 export interface FormulaFormState {
   code: string
   name: string
@@ -49,15 +34,15 @@ export interface FormulaFormState {
   params: ParamDraft[]
 }
 
+/** 公式表单各字段的本地校验错误消息。 */
 export interface FormulaFormErrors {
   code: string
   name: string
   expression: string
-  /** 形参表整体的问题（重名、字符集、超量），落在表头下面。 */
   params: string
 }
 
-/** 新建时的空白草稿。 */
+/** 生成新建公式时的空白表单草稿。 */
 function blankState(): FormulaFormState {
   return {
     code: '',
@@ -70,9 +55,9 @@ function blankState(): FormulaFormState {
 }
 
 /**
- * 打开弹窗时的初值。`null` 即新建。
- * @param formula 正在改的那一条
- * @param nextRowId 发一个本次会话内唯一的行号
+ * 根据公式定义构造打开弹窗时的初始表单状态。
+ * @param formula 待编辑的公式定义，新建时为 null
+ * @param nextRowId 生成唯一形参行标识的函数
  */
 export function formStateOf(
   formula: DatasetFormulaDef | null,
@@ -85,8 +70,6 @@ export function formStateOf(
     category: formula.category,
     expression: formula.expression,
     description: formula.description ?? '',
-    // ⚠ 逐项复制：直接用回参那个数组，表单里改一格就改到了列表上那一行，
-    // 取消也退不回去
     params: formula.params.map((param) => ({
       ...param,
       rowId: nextRowId(),
@@ -94,12 +77,18 @@ export function formStateOf(
   }
 }
 
-/** 加一个形参时的空白行。 */
+/**
+ * 创建一个空白形参草稿行。
+ * @param rowId 形参行唯一标识
+ */
 export function blankParam(rowId: string): ParamDraft {
   return { rowId, name: '', kind: 'column', label: '', hint: '', default: null }
 }
 
-/** 下拉抛的是 string，用窄化收口而不是 `as` 断言。 */
+/**
+ * 将字符串收窄为合法的形参类型。
+ * @param value 待转换的类型字符串
+ */
 export function toParamKind(
   value: string,
 ): DatasetFormulaParam['kind'] | undefined {
@@ -107,14 +96,8 @@ export function toParamKind(
 }
 
 /**
- * 默认值那一格：文本 → 落库形态。
- *
- * ⚠ 一律当字符串收会让**数字型默认值永远存不下来**：后端拼样例调用时走
- * `repr(default)`，字符串 `'12'` 渲成 `PREV({x}, '12')`，而 PREV 的期数只收
- * 整数字面量，于是保存永远失败，且报错指向 PREV 而不是这一格。
- * ⚠ 时间窗**不要**自己加引号（写 `24h` 不是 `'24h'`）：引号由后端补，
- * 手动再加一层会渲成 `"'24h'"`，窗口解析认不出来。
- * @param text 用户在那一格里打的字
+ * 将默认值输入文本解析为存储值。
+ * @param text 用户输入的默认值文本
  */
 export function parseParamDefault(text: string): unknown {
   const trimmed = text.trim()
@@ -124,7 +107,10 @@ export function parseParamDefault(text: string): unknown {
   return Number.isFinite(Number(unquoted)) ? Number(unquoted) : unquoted
 }
 
-/** 落库形态 → 那一格里显示的文本。 */
+/**
+ * 将形参默认值格式化为输入框展示文本。
+ * @param value 形参默认值
+ */
 export function paramDefaultText(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'number' || typeof value === 'boolean') {
@@ -134,17 +120,18 @@ export function paramDefaultText(value: unknown): string {
 }
 
 /**
- * 这个值形参有没有默认值。
- * ⚠ `value` 形参的默认值**不是界面预填**，它是「这个位置该放什么」的唯一
- * 声明：落在只收字面量的位置（时间窗、`PREV` 的期数）而没有默认值，后端报的
- * 是「时间窗必须是字符串字面量」——那句话说的是校验用的**样例调用**，而要改的
- * 是这一格（docs/DATASET_DESIGN.md §5.11）。
- * @param param 一项形参
+ * 判断取值型形参是否缺少默认值。
+ * @param param 形参定义
  */
 export function lacksDefault(param: DatasetFormulaParam): boolean {
   return param.kind === 'value' && paramDefaultText(param.default) === ''
 }
 
+/**
+ * 校验调用标识字段。
+ * @param code 调用标识输入值
+ * @param isEdit 是否处于编辑模式
+ */
 function codeError(code: string, isEdit: boolean): string {
   if (isEdit) return ''
   const trimmed = code.trim()
@@ -153,6 +140,10 @@ function codeError(code: string, isEdit: boolean): string {
   return KEY_PATTERN.test(trimmed) ? '' : KEY_CHARSET_HINT
 }
 
+/**
+ * 校验形参列表的长度、名称合法性与唯一性。
+ * @param params 形参列表
+ */
 function paramsError(params: readonly DatasetFormulaParam[]): string {
   if (params.length > PARAMS_MAX) return `形参最多 ${PARAMS_MAX} 个`
   const names = params.map((param) => param.name.trim())
@@ -164,6 +155,10 @@ function paramsError(params: readonly DatasetFormulaParam[]): string {
   return ''
 }
 
+/**
+ * 校验公式体字段的非空与长度限制。
+ * @param expression 公式体输入值
+ */
 function expressionError(expression: string): string {
   const trimmed = expression.trim()
   if (trimmed === '') return '请填写公式体'
@@ -173,9 +168,9 @@ function expressionError(expression: string): string {
 }
 
 /**
- * 本地能判的那几条。判不了的（公式写不写得通）交给保存那一次。
- * @param state 当前草稿
- * @param isEdit 改一条已有的——标识不可改，故不校验
+ * 执行公式表单的本地字段校验。
+ * @param state 当前表单草稿
+ * @param isEdit 是否处于编辑模式
  */
 export function validateFormulaForm(
   state: FormulaFormState,
@@ -189,11 +184,18 @@ export function validateFormulaForm(
   }
 }
 
+/**
+ * 判断表单错误对象中是否存在任一校验错误。
+ * @param errors 表单错误对象
+ */
 export function hasError(errors: FormulaFormErrors): boolean {
   return Object.values(errors).some((message) => message !== '')
 }
 
-/** 形参表整理成落库形态：去掉两头空白，`label` / `hint` 空着就是空串。 */
+/**
+ * 规整形参列表字段用于提交。
+ * @param params 原始形参列表
+ */
 function cleanParams(
   params: readonly DatasetFormulaParam[],
 ): DatasetFormulaParam[] {
@@ -206,6 +208,10 @@ function cleanParams(
   }))
 }
 
+/**
+ * 将表单草稿转换为创建公式的请求体。
+ * @param state 当前表单草稿
+ */
 export function toCreateInput(
   state: FormulaFormState,
 ): DatasetFormulaCreateInput {
@@ -221,11 +227,8 @@ export function toCreateInput(
 }
 
 /**
- * 改一条。
- * ⚠ 启用开关**不在这里**：停用是一次可能被后端 409 拦下的独立动作，
- * 混进这张表单会让「改个名字」被一句「还有 3 个台账列在用它」挡下来
- * （docs/DATASET_DESIGN.md §5.11）。
- * @param state 当前草稿
+ * 将表单草稿转换为更新公式的请求体。
+ * @param state 当前表单草稿
  */
 export function toPatchInput(
   state: FormulaFormState,
@@ -241,9 +244,9 @@ export function toPatchInput(
 }
 
 /**
- * 这次改动动没动**口径**。只有它为真才该提「去重算」。
- * @param before 改之前的那一条
- * @param state 当前草稿
+ * 判断表单草稿相对原公式是否变更了公式体或形参口径。
+ * @param before 修改前的公式定义
+ * @param state 当前表单草稿
  */
 export function isSemanticChange(
   before: DatasetFormulaDef,

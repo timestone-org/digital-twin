@@ -1,15 +1,4 @@
-/**
- * @fileoverview 数据台账（`dataset`）来源的 provider：走应用壳注入的取数函数
- * （它要读登录态与超时口径，那在应用壳里）。
- *
- * ⚠ **台账没有可订阅的现值，故 `subscribe` 一律拒绝。** 台账的行是采集器按
- * 周期写出来的，不是一条推流；前端自己起一个轮询会是**假的推送**——它既复制了
- * 后端已有的脏信号机制（写入侧 SADD、发布器取走，见 docs/DATASET_DESIGN.md
- * §16），又按「每个看大屏的人一份」放大：十个人看同一张大屏就是十条轮询。
- * 要现值的模块该绑点位；台账列的实时化等发布器那条推送接通，不在这一层伪造。
- * ⚠ 取数失败一律拒绝并说明原因，绝不返回空 `points` 冒充「这段时间没数据」
- * （docs/DASHBOARD_DESIGN.md §4.3）。
- */
+/** @fileoverview 数据台账（`dataset`）数据源提供者，负责序列查询与请求校验。 */
 import type {
   DataSourceProvider,
   HistoryQuery,
@@ -21,17 +10,17 @@ import { refuseSubscribe } from '../capability'
 import { assertRange } from '../range'
 import { DataSourceError, describeError, isDataSourceError } from '../errors'
 
-const KIND = 'dataset'
+const KIND = 'dataset' // 数据台账来源标识
 
-/** 应用壳注入的口子。 */
+/** 数据台账数据源依赖的外部取数接口。 */
 export interface DatasetPorts {
-  /** 真去后端取一段台账序列；失败必须抛，不许拿空序列兜底。 */
+  /** 获取指定查询条件的数据台账序列。 */
   fetchSeries: (query: HistoryQuery) => Promise<HistoryResult>
 }
 
 /**
- * 造一个台账序列 provider。
- * @param ports 应用壳注入的取数函数
+ * 创建数据台账数据源提供者。
+ * @param ports 外部取数接口
  */
 export function createDatasetProvider(ports: DatasetPorts): DataSourceProvider {
   return {
@@ -41,6 +30,11 @@ export function createDatasetProvider(ports: DatasetPorts): DataSourceProvider {
   }
 }
 
+/**
+ * 执行台账序列查询并将未知异常包装为统一数据源错误。
+ * @param ports 外部取数接口
+ * @param query 历史序列查询条件
+ */
 async function readHistory(
   ports: DatasetPorts,
   query: HistoryQuery,
@@ -58,10 +52,11 @@ async function readHistory(
   }
 }
 
-/** 自相矛盾的取数条件当场说破，别拿它去问后端再收一份空结果。 */
+/**
+ * 校验台账列身份键与时间范围参数。
+ * @param query 历史序列查询条件
+ */
 function assertQuery(query: HistoryQuery): void {
-  // ⚠ 就地校验身份而不是等后端 404：形状不对时后端只知道「没这张表」，
-  // 说不出「这个串压根不是台账列的写法」
   if (parseDatasetBindingKey(query.nodeKey) === null) {
     throw new DataSourceError(
       'invalid-query',

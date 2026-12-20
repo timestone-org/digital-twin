@@ -1,7 +1,4 @@
-"""进程内的假 FunASR：按真服务的握手与帧形状回话，把收到的一切记下来。
-
-剧本驱动：每收到 `every` 帧音频回一段在线增量，收口时回整句。
-"""
+"""提供用于测试语音识别协议的模拟 FunASR 服务端。"""
 
 import asyncio
 import json
@@ -15,14 +12,14 @@ from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 from websockets.typing import Subprotocol
 
-BINARY = Subprotocol("binary")
-ONLINE = "2pass-online"
-OFFLINE = "2pass-offline"
-START_TIMEOUT_S = 5.0
+BINARY = Subprotocol("binary")  # 音频传输子协议
+ONLINE = "2pass-online"  # 在线增量识别模式名
+OFFLINE = "2pass-offline"  # 离线终稿识别模式名
+START_TIMEOUT_S = 5.0  # 服务启动与停止等待超时
 
 
 def frame(mode: str, text: str, *, is_final: bool) -> str:
-    """一帧 FunASR 形状的回话。
+    """构造 FunASR 响应帧文本。
 
     Args: mode, text, is_final。
     """
@@ -33,21 +30,18 @@ def frame(mode: str, text: str, *, is_final: bool) -> str:
 
 @dataclass(frozen=True)
 class Script:
-    """假服务的剧本。"""
+    """定义模拟 FunASR 服务端的应答与断连剧本。"""
 
-    # 每收到 `every` 帧音频回一段在线增量，按序取，取完就不再回
     online: tuple[str, ...] = ()
     every: int = 1
-    # 收口时回的整句；`has_final` 为假就装作没有终稿
     offline: str = ""
     has_final: bool = True
-    # 收到第 N 帧音频后主动断开，用来演「中途断」
     drop_after: int | None = None
 
 
 @dataclass
 class FakeFunAsr:
-    """一台假 FunASR。`messages` 按到达顺序记下收到的每一帧。"""
+    """模拟 FunASR 识别服务并记录收到的消息与握手信息。"""
 
     script: Script = field(default_factory=Script)
     messages: list[bytes | str] = field(default_factory=list)
@@ -56,14 +50,16 @@ class FakeFunAsr:
     path: str | None = None
 
     def init(self) -> dict[str, object]:
+        """解析并返回首条初始化文本消息。"""
         first = next(one for one in self.messages if isinstance(one, str))
         return cast("dict[str, object]", json.loads(first))
 
     def audio(self) -> list[bytes]:
+        """返回已收到的全部二进制音频帧。"""
         return [one for one in self.messages if isinstance(one, bytes)]
 
     async def handle(self, connection: ServerConnection) -> None:
-        """一条连接的剧本。
+        """处理单条 WebSocket 连接并按剧本应答。
 
         Args: connection。
         """
@@ -90,17 +86,29 @@ class FakeFunAsr:
             return
 
     def _should_drop(self, count: int) -> bool:
+        """判断是否需要在当前音频帧数处断开连接。
+
+        Args: count。
+        """
         limit = self.script.drop_after
         return limit is not None and count >= limit
 
     @staticmethod
     def _is_end(message: str) -> bool:
+        """判断文本消息是否表示语音输入结束。
+
+        Args: message。
+        """
         parsed = cast("dict[str, object]", json.loads(message))
         return parsed.get("is_speaking") is False
 
     async def _reply_online(
         self, connection: ServerConnection, count: int
     ) -> None:
+        """按剧本间隔发送在线增量识别结果。
+
+        Args: connection, count。
+        """
         script = self.script
         if count % script.every:
             return
@@ -112,7 +120,7 @@ class FakeFunAsr:
 
     @asynccontextmanager
     async def serving(self) -> AsyncIterator[str]:
-        """在当前事件循环里起服务，给出它的 ws:// 地址。"""
+        """启动异步模拟服务并返回访问地址。"""
         async with serve(
             self.handle, "127.0.0.1", 0, subprotocols=[BINARY]
         ) as server:
@@ -120,15 +128,13 @@ class FakeFunAsr:
 
     @contextmanager
     def threaded(self) -> Iterator[str]:
-        """在自己的线程与事件循环里跑：给同步的 TestClient 用例用。
-
-        ⚠ TestClient 是阻塞调用，与它同一个循环里的假服务永远轮不到回话。
-        """
+        """在独立上下文中运行模拟服务供同步客户端使用。"""
         ready = threading.Event()
         stopping = threading.Event()
         urls: list[str] = []
 
         def run() -> None:
+            """运行模拟服务的独立入口。"""
             asyncio.run(self._serve_until(stopping, ready, urls))
 
         worker = threading.Thread(target=run, daemon=True)
@@ -147,6 +153,10 @@ class FakeFunAsr:
         ready: threading.Event,
         urls: list[str],
     ) -> None:
+        """托管模拟服务直至收到停止信号。
+
+        Args: stopping, ready, urls。
+        """
         async with serve(
             self.handle, "127.0.0.1", 0, subprotocols=[BINARY]
         ) as server:
@@ -158,5 +168,9 @@ class FakeFunAsr:
 
 
 def _url_of(server: Server) -> str:
+    """获取已启动服务的本地 WebSocket 地址。
+
+    Args: server。
+    """
     port = server.sockets[0].getsockname()[1]
     return f"ws://127.0.0.1:{port}"

@@ -1,4 +1,4 @@
-"""通道 B 二进制产物的反序列化与推理离开事件循环（ADR-0048）。"""
+"""验证通道 B 二进制产物的加载与推理调度隔离契约（ADR-0048）。"""
 
 import uuid
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -54,24 +54,28 @@ from platform_server.apps.modeling.services.inference_task import (
 from platform_server.apps.modeling.services.pipeline_service import Actor
 from platform_server.apps.modeling.services.publish_service import Publishable
 
+# 测试模型版本标识
 VERSION_ID = uuid.UUID("01900000-0000-7000-8000-000000000142")
 
 
 class _StubInferencePool:
-    """记录进程池调度调用，用于断言事件循环未直接反序列化或预测。"""
+    """记录推理池调度调用的测试替身。"""
 
     def __init__(self) -> None:
+        """初始化调度调用记录列表。"""
         self.calculated: list[Callable[[], Any]] = []
         self.ensured: list[ArtifactIdentity] = []
         self.predicted: list[tuple[ScoreRows, ArtifactIdentity | None]] = []
 
     async def calculate(self, work: Callable[[], Any]) -> Any:
+        """执行传入任务并记录调用。Args: work。"""
         self.calculated.append(work)
         return work()
 
     async def ensure_artifact(
         self, identity: ArtifactIdentity, store: ObjectStore
     ) -> None:
+        """记录待加载的产物标识。Args: identity, store。"""
         del store
         self.ensured.append(identity)
 
@@ -81,6 +85,7 @@ class _StubInferencePool:
         identity: ArtifactIdentity | None,
         store: ObjectStore | None,
     ) -> list[float | None]:
+        """记录批量预测请求并返回倍增结果。Args: rows, identity, store。"""
         del store
         self.predicted.append((rows, identity))
         answers: list[float | None] = []
@@ -92,12 +97,16 @@ class _StubInferencePool:
 
 
 class _TrackedSessions:
+    """提供占位异步会话的测试替身。"""
+
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """产出占位异步数据库会话。"""
         yield cast(AsyncSession, object())
 
 
 def _tree_payload() -> tuple[bytes, dict[str, Any]]:
+    """构造树模型测试产物字节与元信息。"""
     tree = RandomForestRegressor(n_estimators=2, max_depth=2, random_state=0)
     tree.fit([[1.0], [2.0], [3.0]], [10.0, 20.0, 30.0])
     sealed = artifact_store.seal(tree)
@@ -112,6 +121,7 @@ def _tree_payload() -> tuple[bytes, dict[str, Any]]:
 
 
 def _tree_serving() -> dict[str, Any]:
+    """构造树模型测试可服务定义。"""
     return {
         "format_version": "2.1",
         "task": "regression",
@@ -128,6 +138,7 @@ def _tree_serving() -> dict[str, Any]:
 
 
 def _binary_source(meta: dict[str, Any]) -> model_service.VersionSource:
+    """构造包含二进制产物的版本发布输入快照。Args: meta。"""
     graph = PipelineGraph(
         nodes=[
             GraphNode(id="src", operator="ledger_source", config={}),
@@ -176,6 +187,7 @@ def _binary_source(meta: dict[str, Any]) -> model_service.VersionSource:
 async def test_prepare_version_offloads_binary_load_and_smoke_to_inference_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证版本发布通过推理池完成二进制产物校验。Args: monkeypatch。"""
     payload, meta = _tree_payload()
     store = FakeObjectStore()
     await store.put_bytes(
@@ -185,6 +197,7 @@ async def test_prepare_version_offloads_binary_load_and_smoke_to_inference_pool(
     stub_pool = _StubInferencePool()
 
     async def _forbid_fetch(*_args: object, **_kwargs: object) -> object:
+        """禁止发布路径直接拉取产物。Args: _args, _kwargs。"""
         raise AssertionError("publish path must not call artifact_io.fetch")
 
     monkeypatch.setattr(artifact_io, "fetch", _forbid_fetch)
@@ -218,6 +231,7 @@ async def test_prepare_version_offloads_binary_load_and_smoke_to_inference_pool(
 async def test_prepare_version_skips_promote_when_binary_digest_rejected() -> (
     None
 ):
+    """验证摘要校验失败时版本标记为不可服务且不晋升产物。"""
     payload, meta = _tree_payload()
     meta["digest"] = "0" * 64
     store = FakeObjectStore()
@@ -242,6 +256,7 @@ async def test_prepare_version_skips_promote_when_binary_digest_rejected() -> (
 async def test_modeling_provider_offloads_binary_to_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证模型提供方通过推理池加载并执行二进制模型。Args: monkeypatch。"""
     payload, meta = _tree_payload()
     store = FakeObjectStore()
     await store.put_bytes(
@@ -265,15 +280,19 @@ async def test_modeling_provider_offloads_binary_to_pool(
     )
 
     async def _bindings(*_args: object) -> list[object]:
+        """返回预设的绑定记录列表。Args: _args。"""
         return [binding]
 
     async def _version(*_args: object) -> object:
+        """返回预设的模型版本记录。Args: _args。"""
         return version
 
     async def _artifact(*_args: object) -> object:
+        """返回预设的模型产物记录。Args: _args。"""
         return artifact
 
     async def _forbid_fetch(*_args: object, **_kwargs: object) -> object:
+        """禁止启用推理池时直接拉取产物。Args: _args, _kwargs。"""
         raise AssertionError(
             "provider with pool must not call artifact_io.fetch"
         )
@@ -302,21 +321,28 @@ async def test_modeling_provider_offloads_binary_to_pool(
 
 
 async def test_collect_row_predictions_handles_chains_and_errors() -> None:
+    """验证异步行预测收集支持链式依赖并保留单行错误。"""
+
     class _AsyncTestModel:
+        """支持异步批量预测的测试模型。"""
+
         should_batch = True
 
         def __init__(self) -> None:
+            """初始化批量调用计数。"""
             self.batch_calls = 0
 
         def predict(
             self, args: Sequence[PredictArg], at: datetime | None = None
         ) -> float | None:
+            """禁止对异步模型调用同步预测。Args: args, at。"""
             del args, at
             raise AssertionError("sync predict must never run for async model")
 
         async def predict_async(
             self, args: Sequence[PredictArg], at: datetime | None = None
         ) -> float | None:
+            """执行单行异步预测并校验输入。Args: args, at。"""
             del at
             value = args[0]
             if not isinstance(value, (int, float)) or isinstance(value, bool):
@@ -329,6 +355,7 @@ async def test_collect_row_predictions_handles_chains_and_errors() -> None:
             self,
             rows: Sequence[tuple[Sequence[PredictArg], datetime | None]],
         ) -> list[float | None]:
+            """执行批量异步预测并累计调用次数。Args: rows。"""
             self.batch_calls += 1
             return [await self.predict_async(args, at) for args, at in rows]
 
@@ -364,18 +391,24 @@ async def test_collect_row_predictions_handles_chains_and_errors() -> None:
 
 
 async def test_answer_async_records_per_row_error_without_dropping() -> None:
+    """验证异步求值记录单行错误且不影响其余结果。"""
+
     class _PartialFailAsyncModel:
+        """对负值输入报错的异步批量测试模型。"""
+
         should_batch = True
 
         def predict(
             self, args: Sequence[PredictArg], at: datetime | None = None
         ) -> float | None:
+            """禁止调用同步预测入口。Args: args, at。"""
             del args, at
             raise AssertionError("sync predict must never run")
 
         async def predict_async(
             self, args: Sequence[PredictArg], at: datetime | None = None
         ) -> float | None:
+            """执行单行异步预测并在负值时报错。Args: args, at。"""
             del at
             value = args[0]
             if not isinstance(value, (int, float)) or isinstance(value, bool):
@@ -388,6 +421,7 @@ async def test_answer_async_records_per_row_error_without_dropping() -> None:
             self,
             rows: Sequence[tuple[Sequence[PredictArg], datetime | None]],
         ) -> list[float | None]:
+            """执行批量异步预测。Args: rows。"""
             return [await self.predict_async(args, at) for args, at in rows]
 
     ts = datetime(2026, 6, 1, tzinfo=UTC)
@@ -401,6 +435,7 @@ async def test_answer_async_records_per_row_error_without_dropping() -> None:
 
 
 async def test_inference_pool_ensure_and_predict_in_worker() -> None:
+    """验证推理池可加载产物并完成批量预测。"""
     payload, meta = _tree_payload()
     store = FakeObjectStore()
     await store.put_bytes(
@@ -429,6 +464,7 @@ async def test_inference_pool_ensure_and_predict_in_worker() -> None:
 
 
 def test_verify_artifact_in_process_branches() -> None:
+    """验证进程内产物校验覆盖缺失、损坏与通过分支。"""
     payload, meta = _tree_payload()
     identity = ArtifactIdentity(
         key=f"inproc/{uuid.uuid4()}",
@@ -444,6 +480,7 @@ def test_verify_artifact_in_process_branches() -> None:
 
 
 async def test_inference_pool_ensure_artifact_rejection_paths() -> None:
+    """验证推理池加载损坏产物时抛出拒绝异常。"""
     payload, meta = _tree_payload()
     store = FakeObjectStore()
     key = f"bad/{uuid.uuid4()}"

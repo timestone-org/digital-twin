@@ -1,8 +1,4 @@
-"""数据源管理面。事务边界在这一层：crud 不提交，api 不写业务。
-
-⚠ 采集运行态一律在**事务外**补：它来自 collect schema 的另一条只读连接，
-在业务事务里读它就是「事务内做外部 IO」（database-standard §6）。
-"""
+"""提供采集数据源的查询、创建、更新、删除及运行态装配能力。"""
 
 import uuid
 from collections.abc import Mapping, Sequence
@@ -65,13 +61,13 @@ from platform_server.apps.collect.services.transactions import (
 from platform_server.realtime import TopicRegistrar
 
 _logger = get_logger("platform.collect.source")
-MIN_MODBUS_POLL_INTERVAL_MS = 1000
-SOURCE_CODE_CONSTRAINT = "uq_collect_sources_code"
+MIN_MODBUS_POLL_INTERVAL_MS = 1000  # Modbus 最小轮询周期毫秒
+SOURCE_CODE_CONSTRAINT = "uq_collect_sources_code"  # 数据源编码唯一约束
 
 
 @dataclass(frozen=True)
 class SourceContext:
-    """数据源面的旁路依赖：运行态读侧与口令加解密器。"""
+    """数据源管理操作所需的外部依赖上下文。"""
 
     states: SourceStateSource
     cipher: CredentialCipher
@@ -87,9 +83,9 @@ async def list_sources(
     page: PageParams,
     sort: str | None,
 ) -> Page[SourceOut]:
-    """数据源列表。点位计数批量查，不逐行发查询。
+    """分页查询数据源列表并装配运行态。
 
-    Args: session, context, filters（关键字、协议、启用态）, page, sort。
+    Args: session, context, filters, page, sort。
     """
     keyword, protocol, is_enabled = filters
     statement = source_crud.order_by_whitelist(
@@ -125,10 +121,7 @@ async def list_sources(
 async def get_source(
     session: AsyncSession, context: SourceContext, source_id: uuid.UUID
 ) -> SourceOut:
-    """数据源详情。
-
-    Args: session, context, source_id。
-    """
+    """查询单个数据源详情并装配运行态。Args: session, context, source_id。"""
     source = await require_source(session, source_id)
     presented = await _present(session, source)
     await release_read_transaction(session)
@@ -138,11 +131,7 @@ async def get_source(
 async def attach_runtime(
     states: SourceStateSource, items: Sequence[SourceOut]
 ) -> list[SourceOut]:
-    """把采集运行态贴到一批出参上。读不到的一律「还不知道」。
-
-    ⚠ 只在事务外调用：它打的是 collect schema 的另一条连接。
-    Args: states, items。
-    """
+    """为数据源响应列表批量装配采集运行态。Args: states, items。"""
     if not items:
         return []
     found = await states.read([item.id for item in items])
@@ -161,10 +150,7 @@ async def create_source(
     payload: SourceCreateIn,
     actor: audit.AuditActor,
 ) -> SourceOut:
-    """建数据源。编码撞了就 409，不静默改名。
-
-    Args: session, context, payload, actor。
-    """
+    """校验并创建新数据源。Args: session, context, payload, actor。"""
     if _encrypted_connection(
         payload.protocol, payload.options_json, payload.is_enabled
     ):
@@ -208,10 +194,7 @@ async def create_source(
 
 
 async def _flush_new_source(session: AsyncSession, code: str) -> None:
-    """落新数据源。并发撞上同编码按 409 收敛：查重那一步挡不住同时到的请求。
-
-    Args: session, code。
-    """
+    """刷新新数据源记录并处理编码冲突。Args: session, code。"""
     try:
         await session.flush()
     except IntegrityError as error:
@@ -223,6 +206,7 @@ async def _flush_new_source(session: AsyncSession, code: str) -> None:
 def _encrypted_connection(
     protocol: str, options: Mapping[str, object], is_enabled: bool
 ) -> bool:
+    """判断配置是否启用签名加密连接。Args: protocol, options, is_enabled。"""
     return (
         is_enabled
         and protocol == "opcua"
@@ -236,7 +220,7 @@ async def _source_for_update(
     source_id: uuid.UUID,
     payload: SourceUpdateIn,
 ) -> CollectSource:
-    """检查客户端证书前释放行锁。
+    """获取待更新数据源并按需完成证书校验。
 
     Args: session, bus, source_id, payload。
     """
@@ -268,7 +252,7 @@ async def update_source(
     payload: SourceUpdateIn,
     actor: audit.AuditActor,
 ) -> SourceOut:
-    """改数据源。缺省的字段不动。
+    """校验并更新指定数据源配置。
 
     Args: session, context, source_id, payload, actor。
     """
@@ -308,12 +292,8 @@ async def delete_source(
     actor: audit.AuditActor,
     is_forced: bool = False,
 ) -> None:
-    """删数据源。下面还有点位时拒绝；`is_forced` 连点位一起删。
+    """删除指定数据源及其可选的级联点位。
 
-    ⚠ 默认不级联删点位：点位一走，绑着它的大屏就悄悄失去数据源，而删除操作
-    本身看起来完全成功。点位要一条条删，每条都过绑定检查。
-    ⚠ `is_forced` 是显式跳过这道守卫：点位随外键 CASCADE 一起删，仍绑着它们
-    的大屏引用就此失效——界面要在二次确认里把这句话说出来。
     Args: session, source_id, actor, is_forced。
     """
     source = await require_source(session, source_id, should_lock=True)
@@ -339,7 +319,7 @@ async def delete_source(
 async def _audit_cascaded_points(
     session: AsyncSession, actor: audit.AuditActor, source_id: uuid.UUID
 ) -> None:
-    """按主键分页记录待级联删除的点位。Args: session, actor, source_id。"""
+    """记录随数据源级联删除的点位审计日志。Args: session, actor, source_id。"""
     after = None
     while points := await point_crud.lock_source_page(
         session, source_id, after
@@ -355,7 +335,7 @@ async def _audit_cascaded_points(
 async def require_source(
     session: AsyncSession, source_id: uuid.UUID, *, should_lock: bool = False
 ) -> CollectSource:
-    """取数据源，取不到即 404。
+    """获取指定数据源，不存在时抛出未找到错误。
 
     Args: session, source_id, should_lock。
     """
@@ -378,7 +358,7 @@ def _validate_plc_profile(
     username: str | None,
     has_credential: bool,
 ) -> None:
-    """拒绝会误导现场或超过 PLC 安全下限的配置。
+    """校验 PLC 类协议数据源的安全配置约束。
 
     Args: protocol, endpoint, options, read_mode, poll_interval_ms,
         username, has_credential。
@@ -411,7 +391,7 @@ def _validate_s7_profile(
     username: str | None,
     has_credential: bool,
 ) -> None:
-    """校验西门子 S7 数据源的安全轮询下限、端点和参数。
+    """校验西门子 S7 数据源的轮询、端点与参数约束。
 
     Args: endpoint, options, read_mode, poll_interval_ms,
         username, has_credential。
@@ -452,27 +432,19 @@ def _validate_s7_profile(
 
 
 async def _commit(session: AsyncSession) -> None:
-    """就地提交。
-
-    ⚠ 不能等依赖退出时再提交：计划变更通知紧跟在路由函数里发出，而 FastAPI 把
-    「发响应」放在 yield 依赖的退出栈**里面**——不就地提交，collector 收到通知
-    时重拉到的还是旧配置，而它不会再拉第二次。
-    Args: session。
-    """
+    """提交当前数据源变更事务。Args: session。"""
     await commit_before_receipt(session)
 
 
 def _encrypted(cipher: CredentialCipher, credential: object) -> str | None:
-    """口令入库前加密；没给或清空就是 None。
-
-    Args: cipher, credential（`SecretStr` 或 None）。
-    """
+    """对传入凭据执行加密处理。Args: cipher, credential。"""
     if not isinstance(credential, SecretStr):
         return None
     return cipher.encrypt(credential.get_secret_value())
 
 
 async def _present(session: AsyncSession, source: CollectSource) -> SourceOut:
+    """装配数据源统计信息并转换为对外响应对象。Args: session, source。"""
     counts = await source_crud.point_counts(session, frozenset({source.id}))
     return to_source_out(
         source,

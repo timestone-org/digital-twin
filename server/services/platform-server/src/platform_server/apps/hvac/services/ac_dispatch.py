@@ -1,4 +1,4 @@
-"""恢复发布 HVAC 任务，并让重复的队列条目共享同一消费凭据。"""
+"""提供暖通后台任务的持久投递调度与幂等消费协调能力。"""
 
 import asyncio
 import uuid
@@ -15,14 +15,14 @@ from platform_server.apps.hvac.crud import ac_dispatch
 from platform_server.apps.hvac.models import AcDispatch
 from platform_server.apps.hvac.services.sessions import Sessions
 
-TRAINING = "training"
-SHARD = "shard"
-PUBLISH_LEASE_S = 30
-PUBLISH_BUDGET_S = 5
-POLL_INTERVAL_S = 5
-POLL_BUDGET_S = 20
-POLL_LIMIT = 20
-EXECUTION_GRACE_S = 30
+TRAINING = "training"  # 训练任务类型
+SHARD = "shard"  # 分片抽取任务类型
+PUBLISH_LEASE_S = 30  # 投递认领租约时长（秒）
+PUBLISH_BUDGET_S = 5  # 单条投递超时预算（秒）
+POLL_INTERVAL_S = 5  # 轮询间隔（秒）
+POLL_BUDGET_S = 20  # 单轮投递超时预算（秒）
+POLL_LIMIT = 20  # 单轮最大投递条数
+EXECUTION_GRACE_S = 30  # 执行租约宽限时长（秒）
 
 _logger = get_logger("platform.hvac.dispatch")
 
@@ -33,7 +33,7 @@ def stage_dispatch(
     kind: str,
     fields: dict[str, str],
 ) -> None:
-    """与业务行同事务保存完整消息。Args: session, dispatch_id, kind, fields。"""
+    """暂存待投递的暖通任务消息。Args: session, dispatch_id, kind, fields。"""
     session.add(AcDispatch(id=dispatch_id, kind=kind, fields=fields))
 
 
@@ -43,7 +43,10 @@ async def _publish_one(
     targets: Mapping[str, str],
     requested: tuple[uuid.UUID, ...] | None,
 ) -> bool:
-    """短事务认领、事务外发布。Args: database, stream, targets, requested。"""
+    """认领并发布单条待投递任务。
+
+    Args: database, stream, targets, requested。
+    """
     async with asyncio.timeout(PUBLISH_BUDGET_S):
         async with database.session() as session:
             attempt = await ac_dispatch.claim_dispatch(
@@ -69,7 +72,7 @@ async def publish_waiting(
     requested: tuple[uuid.UUID, ...] | None = None,
     should_stop: Callable[[], bool] = lambda: False,
 ) -> int:
-    """发布一批持久信封。
+    """批量发布待投递任务并返回成功数。
 
     Args: database, stream, targets, requested, should_stop。
     """
@@ -90,11 +93,12 @@ async def publish_waiting(
 
 
 class AcDispatchWorker:
-    """定期投递已落库的 HVAC 任务，使用与正常后台投递相同的租约。"""
+    """定期投递已暂存暖通任务的后台调度器。"""
 
     def __init__(
         self, database: Sessions, stream: StreamLike, targets: Mapping[str, str]
     ) -> None:
+        """初始化任务投递调度器。Args: database, stream, targets。"""
         self.database = database
         self.stream = stream
         self.targets = targets
@@ -103,7 +107,7 @@ class AcDispatchWorker:
         self._idle.set()
 
     async def run(self) -> None:
-        """执行有界投递，等待下一轮或停止。"""
+        """周期性投递待处理任务并清理已完成记录。"""
         while not self._stop.is_set():
             self._idle.clear()
             try:
@@ -123,6 +127,7 @@ class AcDispatchWorker:
                 continue
 
     async def _prune(self) -> None:
+        """清理已完成的任务投递记录。"""
         try:
             async with (
                 asyncio.timeout(PUBLISH_BUDGET_S),
@@ -135,11 +140,11 @@ class AcDispatchWorker:
             )
 
     def stop(self) -> None:
-        """停止领取新的投递。"""
+        """停止领取新的投递周期。"""
         self._stop.set()
 
     async def drain(self, timeout_s: float) -> None:
-        """等待正在投递的批次。Args: timeout_s。"""
+        """等待当前投递批次完成。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -151,7 +156,7 @@ class AcDispatchWorker:
 
 @dataclass(frozen=True)
 class ConsumerDelivery:
-    """Redis 条目及其持久任务身份。"""
+    """队列条目及其关联的持久任务身份信息。"""
 
     dispatch_id: uuid.UUID | None
     entry_id: str
@@ -166,7 +171,7 @@ async def process_delivery(
     can_run: Callable[[AsyncSession], Awaitable[bool]],
     action: Callable[[], Awaitable[None]],
 ) -> bool:
-    """认领消息并处理，返回是否可确认队列条目。
+    """协调单条任务消息的幂等执行并返回是否允许确认。
 
     Args: database, delivery, can_run, action。
     """
@@ -190,7 +195,7 @@ async def _claim_execution(
     delivery: ConsumerDelivery,
     can_run: Callable[[AsyncSession], Awaitable[bool]],
 ) -> tuple[uuid.UUID | None, bool]:
-    """不同流条目的同一任务只接收一个。
+    """校验并认领指定任务的执行资格。
 
     Args: session, dispatch_id, delivery, can_run。
     """

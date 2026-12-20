@@ -1,6 +1,4 @@
-/**
- * @fileoverview 热力学与加湿图层：表冷/加热舱 FBM 幕帘、冷霜/热焰粒子、发光管路脉冲、超声雾锥与盘管自发光。
- */
+/** @fileoverview 热力学与加湿图层，展示舱体能量幕帘、漂移粒子、管路脉冲、雾锥与自发光联动。 */
 import * as THREE from 'three'
 
 import { createSoftMistTexture } from './textures'
@@ -12,6 +10,7 @@ import type {
   ThermalPipeSpec,
 } from './schema'
 
+// 幕帘顶点着色器
 const SHIMMER_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -20,6 +19,7 @@ void main() {
 }
 `
 
+// 幕帘片元着色器
 const SHIMMER_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uIntensity;
@@ -63,6 +63,7 @@ void main() {
 }
 `
 
+// 管路流光顶点着色器
 const PIPE_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -71,6 +72,7 @@ void main() {
 }
 `
 
+// 管路流光片元着色器
 const PIPE_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uIntensity;
@@ -85,6 +87,7 @@ void main() {
 }
 `
 
+// 漂移粒子顶点着色器
 const DRIFT_VERT = /* glsl */ `
 attribute float aSize;
 uniform float uWorldScale;
@@ -95,6 +98,7 @@ void main() {
 }
 `
 
+// 漂移粒子片元着色器
 const DRIFT_FRAG = /* glsl */ `
 uniform sampler2D uMap;
 uniform vec3 uColor;
@@ -106,6 +110,7 @@ void main() {
 }
 `
 
+/** 热力腔体粒子系统运行时记录。 */
 interface ChamberParticlesRuntime {
   spec: NonNullable<ThermalChamberSpec['particles']>
   geo: THREE.BufferGeometry
@@ -115,6 +120,7 @@ interface ChamberParticlesRuntime {
   speeds: Float32Array
 }
 
+/** 单个热力腔体运行时记录。 */
 interface ChamberRuntime {
   spec: ThermalChamberSpec
   light: THREE.PointLight
@@ -124,6 +130,7 @@ interface ChamberRuntime {
   particles: ChamberParticlesRuntime | null
 }
 
+/** 热力管路流光运行时记录。 */
 interface PipeRuntime {
   spec: ThermalPipeSpec
   geometries: THREE.TubeGeometry[]
@@ -131,6 +138,7 @@ interface PipeRuntime {
   uniforms: { uTime: { value: number }; uIntensity: { value: number } }
 }
 
+/** 喷雾加湿效果运行时记录。 */
 interface MistRuntime {
   spec: ThermalMistSpec
   cones: THREE.Mesh[]
@@ -146,12 +154,16 @@ interface MistRuntime {
   velocities: Float32Array
 }
 
+/**
+ * 基于种子状态生成可复现伪随机数。
+ * @param seed 随机数状态引用
+ */
 function nextRand(seed: { v: number }): number {
   seed.v = (seed.v * 1664525 + 1013904223) % 4294967296
   return seed.v / 4294967296
 }
 
-/** 渲染表冷/加热舱体热力学、管路脉冲、超声加湿雾锥与盘管动态自发光。 */
+/** 渲染舱体热力学特效、管路脉冲、加湿雾锥与关联材质自发光。 */
 export class ThermalLayer {
   readonly group = new THREE.Group()
   private readonly mistTex: THREE.Texture
@@ -160,6 +172,11 @@ export class ThermalLayer {
   private mist: MistRuntime | null = null
   private readonly tmpColor = new THREE.Color()
 
+  /**
+   * 根据热力图层配置初始化舱体、管路与加湿雾效。
+   * @param spec 热力图层配置
+   * @param theme 主题控制器
+   */
   constructor(
     spec: ThermalLayerSpec,
     private readonly theme: ModelThemeController,
@@ -171,6 +188,10 @@ export class ThermalLayer {
     if (spec.mist !== null) this.mist = this.buildMist(spec.mist)
   }
 
+  /**
+   * 为指定热力腔体创建能量幕帘平面。
+   * @param spec 热力腔体配置
+   */
   private buildChamberCurtains(spec: ThermalChamberSpec): {
     curtainGeos: THREE.PlaneGeometry[]
     curtainMats: THREE.ShaderMaterial[]
@@ -215,6 +236,12 @@ export class ThermalLayer {
     return { curtainGeos, curtainMats, curtainUniforms }
   }
 
+  /**
+   * 根据位置、尺寸与颜色创建柔光粒子点群。
+   * @param positions 粒子位置缓冲
+   * @param sizes 粒子尺寸缓冲
+   * @param color 粒子颜色值
+   */
   private createParticlePoints(
     positions: Float32Array,
     sizes: Float32Array,
@@ -248,6 +275,10 @@ export class ThermalLayer {
     return { geo, mat, uniforms }
   }
 
+  /**
+   * 为指定热力腔体创建漂移粒子系统。
+   * @param spec 热力腔体配置
+   */
   private buildChamberParticles(
     spec: ThermalChamberSpec,
   ): ChamberParticlesRuntime | null {
@@ -280,6 +311,10 @@ export class ThermalLayer {
     return { spec: pSpec, ...cloud, positions, speeds }
   }
 
+  /**
+   * 构建单个热力腔体的灯光、幕帘与粒子组件。
+   * @param spec 热力腔体配置
+   */
   private buildChamber(spec: ThermalChamberSpec): ChamberRuntime {
     const light = new THREE.PointLight(
       new THREE.Color(spec.color),
@@ -297,6 +332,10 @@ export class ThermalLayer {
     }
   }
 
+  /**
+   * 构建单条热力管路流光组件。
+   * @param spec 热力管路配置
+   */
   private buildPipe(spec: ThermalPipeSpec): PipeRuntime {
     const uniforms = {
       uTime: { value: 0 },
@@ -325,6 +364,10 @@ export class ThermalLayer {
     return { spec, geometries, material, uniforms }
   }
 
+  /**
+   * 构建喷雾加湿喷嘴阵列的雾锥网格集合。
+   * @param spec 加湿雾效配置
+   */
   private buildMistCones(spec: ThermalMistSpec): {
     cones: THREE.Mesh[]
     coneGeo: THREE.ConeGeometry
@@ -367,6 +410,10 @@ export class ThermalLayer {
     return { cones, coneGeo, coneMat }
   }
 
+  /**
+   * 构建喷雾加湿的雾锥与雾滴粒子系统。
+   * @param spec 加湿雾效配置
+   */
   private buildMist(spec: ThermalMistSpec): MistRuntime {
     const { cones, coneGeo, coneMat } = this.buildMistCones(spec)
     const seed = { v: 4242 }
@@ -409,7 +456,14 @@ export class ThermalLayer {
     }
   }
 
-  /** 每帧驱动各舱体热力学、管路流动与加湿雾效。 */
+  /**
+   * 按当前帧变量推进各舱体热力学、管路脉冲与加湿雾效。
+   * @param deltaS 帧间隔秒数
+   * @param elapsedS 累计运行秒数
+   * @param readVar 变量读取函数
+   * @param worldScale 世界缩放系数
+   * @param motionScale 动效速率系数
+   */
   update(
     deltaS: number,
     elapsedS: number,
@@ -434,6 +488,14 @@ export class ThermalLayer {
     if (this.mist !== null) this.updateMist(this.mist, ctx)
   }
 
+  /**
+   * 更新热力腔体关联材质的脉冲自发光强度。
+   * @param c 腔体运行时记录
+   * @param active 是否达到激活阈值
+   * @param ratio 归一化强度比例
+   * @param elapsedS 累计运行秒数
+   * @param motionScale 动效速率系数
+   */
   private updateChamberEmissive(
     c: ChamberRuntime,
     active: boolean,
@@ -455,11 +517,23 @@ export class ThermalLayer {
     }
   }
 
+  /**
+   * 将数值在上下界之间循环回绕。
+   * @param value 当前数值
+   * @param low 下界
+   * @param high 上界
+   */
   private wrapRange(value: number, low: number, high: number): number {
     if (value > high) return low
     return value < low ? high : value
   }
 
+  /**
+   * 推进热力腔体漂移粒子的位置与可见度。
+   * @param c 腔体运行时记录
+   * @param ratio 归一化强度比例
+   * @param ctx 帧更新参数上下文
+   */
   private updateChamberParticles(
     c: ChamberRuntime,
     ratio: number,
@@ -494,6 +568,11 @@ export class ThermalLayer {
     if (attr instanceof THREE.BufferAttribute) attr.needsUpdate = true
   }
 
+  /**
+   * 更新单个热力腔体的灯光、幕帘、自发光与粒子状态。
+   * @param c 腔体运行时记录
+   * @param ctx 帧更新参数上下文
+   */
   private updateChamber(
     c: ChamberRuntime,
     ctx: {
@@ -527,10 +606,22 @@ export class ThermalLayer {
     this.updateChamberParticles(c, ratio, ctx)
   }
 
+  /**
+   * 数值越界时将其重置到区间中点。
+   * @param value 当前数值
+   * @param low 下界
+   * @param high 上界
+   */
   private clampCenter(value: number, low: number, high: number): number {
     return value < low || value > high ? (low + high) * 0.5 : value
   }
 
+  /**
+   * 推进加湿雾滴粒子的位置更新。
+   * @param m 加湿运行时记录
+   * @param ratio 归一化强度比例
+   * @param ctx 帧更新参数上下文
+   */
   private stepMistDroplets(
     m: MistRuntime,
     ratio: number,
@@ -557,6 +648,11 @@ export class ThermalLayer {
     if (attr instanceof THREE.BufferAttribute) attr.needsUpdate = true
   }
 
+  /**
+   * 更新喷雾雾锥呼吸动画与雾滴粒子系统。
+   * @param m 加湿运行时记录
+   * @param ctx 帧更新参数上下文
+   */
   private updateMist(
     m: MistRuntime,
     ctx: {
@@ -582,6 +678,7 @@ export class ThermalLayer {
     if (active) this.stepMistDroplets(m, ratio, ctx)
   }
 
+  /** 销毁图层全部资源并从父节点移除。 */
   dispose(): void {
     this.group.removeFromParent()
     for (const c of this.chambers) {

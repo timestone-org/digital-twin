@@ -1,18 +1,11 @@
-"""整屏外观缺省那两个客户端工具的规格：读大屏级卡片外观、整袋写它。
-
-⚠ 与同目录的 `core.py` 同一口径——只有形状，实现在浏览器里；名字必须与
-前端工作面的 `tools` 数组逐字相同。
-
-单节点的外观归 `dashboard.set_config` 与 `dashboard.apply_style`；这两个改的是
-**整屏的底**，每个节点自己的那一段盖在它上面。
-"""
+"""整屏卡片外观缺省读取与写入的客户端工具规格。"""
 
 from llmcore.tools.shapes import (
     ToolSpec,
     object_schema,
 )
 
-LOOK_SPECS: tuple[ToolSpec, ...] = (
+LOOK_SPECS: tuple[ToolSpec, ...] = (  # 整屏外观缺省工具规格
     ToolSpec(
         name="dashboard.read_page_style",
         description=(

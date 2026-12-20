@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 自定义卡片：右键画布上的一张卡片进来，整页改它——左栏结构、
- * 中栏边配边看、右栏字段。改的是**这一个节点**的 `configJson`，回画布立刻看得见。
- *
- * ⚠ 与两个孪生编辑器同构：由清单的 `subEditor` 声明跳进来，路由参数只有
- * `dashboardId` + `nodeId`。落库走大屏整树替换（见 `useCardEditorPage`）。
- */
+/** @fileoverview 自定义卡片编辑页，提供结构管理、预览与字段编辑功能以修改指定大屏节点的卡片配置。 */
 import type { ConfigField } from '@dt/contracts'
 import { getCardPart, getModule, readText } from '@dt/modules'
 import { resolveModuleConfig, type GetModuleManifest } from '@dt/runtime'
@@ -44,8 +38,6 @@ import {
 } from './scripts/cardDraft'
 import { useCardEditorPage } from './scripts/useCardEditorPage'
 
-// ⚠ 子编辑器也要装：直接刷新到这条路由时大屏那几页一个都没跑过，
-// 不装的话中栏渲染的是「未知模块类型」，且没有报错
 installDashboardModules()
 
 const route = useRoute()
@@ -60,10 +52,14 @@ const page = useCardEditorPage(
   () => nodeId.value,
 )
 
-/** 选中的是哪一项，形如 `part:0` / `cell:2`。 */
+/** 当前选中项标识。 */
 const activeKey = ref('part:0')
 const backdrop = ref('screen')
 
+/**
+ * 按模块类型获取模块清单。
+ * @param moduleType 模块类型
+ */
 const getManifest: GetModuleManifest = (moduleType: string) =>
   getModule(moduleType)
 
@@ -79,12 +75,7 @@ provide(
     configs: [resolved.value],
   })),
 )
-/**
- * 这一页改的配置：落库那份，缺了部件表或格表时补上清单缺省。
- * ⚠ 刚拖上来的卡片只存了外壳样式，画布上那两件部件与一格全来自缺省：照落库读
- * 左栏是空表，加一件就写出只有一件的表、把缺省那两件顶掉。只补这两张表，
- * 其余键仍留给渲染时铺缺省——全量写回会把缺省钉死在存量节点上。
- */
+/** 当前编辑的卡片配置，缺失部件或数据格列表时补齐默认值。 */
 const config = computed<Record<string, unknown>>(() => {
   const stored = page.node.value?.configJson ?? {}
   return {
@@ -99,7 +90,10 @@ const size = computed(() => ({
   height: page.node.value?.h ?? manifest.value?.defaultSize.height ?? 220,
 }))
 
-/** 那两张表在清单里的行字段声明。 */
+/**
+ * 获取指定配置表的行字段声明。
+ * @param key 配置表键名
+ */
 function itemSchemaOf(key: string): readonly ConfigField[] {
   return (
     manifest.value?.configSchema.find((field) => field.key === key)
@@ -131,7 +125,7 @@ const cellRows = computed<StructureRow[]>(() =>
   })),
 )
 
-/** 选中项拆成「哪张表 + 第几行」。 */
+/** 当前选中项对应的配置表键名与行下标。 */
 const active = computed(() => {
   const [head, at] = activeKey.value.split(':')
   const index = Number(at)
@@ -148,11 +142,7 @@ const activeRow = computed<Record<string, unknown>>(() => {
   return rows[hit.index] ?? {}
 })
 
-/**
- * 右栏摆哪几个字段。
- * ⚠ 选中部件时把并集整份交给表单——别档的键由 `when: { key: 'kind' }` 自己滤掉，
- * 这里再筛一遍等于把那条机制抄第二份。
- */
+/** 当前选中项对应的表单字段声明。 */
 const activeSchema = computed<readonly ConfigField[]>(() =>
   active.value === null ? [] : itemSchemaOf(active.value.key),
 )
@@ -172,40 +162,62 @@ const activeHelp = computed(() => {
   return getCardPart(kind)?.hint ?? ''
 })
 
+/**
+ * 更新当前卡片的配置草稿。
+ * @param next 新配置对象
+ */
 function write(next: Record<string, unknown>): void {
   page.setConfig(next)
 }
 
+/**
+ * 更新当前选中项的单个字段值。
+ * @param field 字段键名
+ * @param value 新字段值
+ */
 function onUpdate(field: string, value: unknown): void {
   const hit = active.value
   if (hit === null) return
   write(setRowField(config.value, hit.key, hit.index, field, value))
 }
 
+/** 在部件列表末尾新增默认部件并选中。 */
 function onAddPart(): void {
   const kinds = itemSchemaOf(PARTS_KEY).find((one) => one.key === 'kind')
   const first = readText(kinds?.options?.[0]?.value)
   if (first === '') return
   write(addPart(config.value, first))
-  // 新的那一件落在末尾，写完之后表长已经加一，下标是表长减一
   activeKey.value = `part:${String(partsOf(config.value).length - 1)}`
 }
 
+/**
+ * 删除指定位置的部件并重置选中项。
+ * @param index 部件下标
+ */
 function onRemovePart(index: number): void {
   write(removePart(config.value, index))
   activeKey.value = 'part:0'
 }
 
+/**
+ * 按偏移量移动指定部件并保持选中。
+ * @param index 部件下标
+ * @param delta 移动偏移量
+ */
 function onMovePart(index: number, delta: number): void {
   write(movePart(config.value, index, delta))
   activeKey.value = `part:${String(index + delta)}`
 }
 
+/** 在数据格列表末尾新增一个数据格。 */
 function onAddCell(): void {
   write(addCell(config.value))
 }
 
-/** ⚠ 删中间一格之后，它之后每一格的绑定都会改喂前一格——必须先说清再删。 */
+/**
+ * 确认后删除指定数据格并提示绑定前移影响。
+ * @param index 数据格下标
+ */
 async function onRemoveCell(index: number): Promise<void> {
   const ok = await confirm.ask({
     title: '删除当前单元格',
@@ -219,11 +231,12 @@ async function onRemoveCell(index: number): Promise<void> {
   activeKey.value = 'cell:0'
 }
 
+/** 保存当前卡片配置并提示结果。 */
 async function save(): Promise<void> {
   if (await page.save()) toast.success('已保存')
 }
 
-/** 冲突之后的出路：丢掉本地改动、重取库里的那份；脏着先问一句。 */
+/** 重新加载服务端配置，存在未保存修改时先请求确认。 */
 async function reload(): Promise<void> {
   if (page.isDirty.value) {
     const ok = await confirm.ask({

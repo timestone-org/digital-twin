@@ -1,4 +1,4 @@
-"""采集配置页用分批游标读取全部点位身份，顺序按编码固定。"""
+"""验证实时发布计划与数据源索引按编码顺序完整返回点位身份。"""
 
 import uuid
 
@@ -33,13 +33,17 @@ from platform_server.apps.collect.services.watchers import SubscriptionWatchers
 
 pytestmark = pytest.mark.requires_postgres
 
-BATCH_SIZE = 10
-NOW_MS = 1_700_000_000_000
+BATCH_SIZE = 10  # 默认读取批大小
+NOW_MS = 1_700_000_000_000  # 测试固定时间戳毫秒值
 
 
 async def test_the_points_come_back_as_node_keys(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证实时计划将点位返回为标准点位键列表。
+
+    Args: app_client, db_session。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"], point_item("outlet_temp"))
     plans = DatabaseLivePlanSource(database=SessionDatabase(db_session))
@@ -53,6 +57,10 @@ async def test_the_points_come_back_as_node_keys(
 async def test_the_order_is_by_code_and_does_not_wobble(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证实时计划返回的点位按编码稳定升序排列。
+
+    Args: app_client, db_session。
+    """
     source = await create_source(app_client)
     await create_points(
         app_client,
@@ -76,6 +84,10 @@ async def test_the_order_is_by_code_and_does_not_wobble(
 async def test_a_source_exactly_matching_the_batch_size_is_complete(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证点位数量恰好等于批大小时完整返回。
+
+    Args: app_client, db_session。
+    """
     source = await create_source(app_client)
     await create_points(app_client, source["id"], point_item("a"))
     plans = DatabaseLivePlanSource(database=SessionDatabase(db_session))
@@ -89,6 +101,10 @@ async def test_a_source_exactly_matching_the_batch_size_is_complete(
 async def test_a_batch_size_does_not_truncate_the_point_list(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证较小的批大小不会截断数据源下的完整点位列表。
+
+    Args: app_client, db_session。
+    """
     source = await create_source(app_client)
     await create_points(
         app_client, source["id"], point_item("a"), point_item("b")
@@ -104,6 +120,10 @@ async def test_a_batch_size_does_not_truncate_the_point_list(
 async def test_a_source_without_points_yields_an_empty_plan(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证无点位数据源返回空点位集合的计划。
+
+    Args: app_client, db_session。
+    """
     source = await create_source(app_client)
     plans = DatabaseLivePlanSource(database=SessionDatabase(db_session))
 
@@ -116,7 +136,10 @@ async def test_a_source_without_points_yields_an_empty_plan(
 async def test_a_missing_source_yields_no_plan_at_all(
     db_session: AsyncSession,
 ) -> None:
-    # 数据源没了与「它下面没有点位」是两件事：前者要连主题一起注销
+    """验证不存在的数据源返回空计划而非空点位列表。
+
+    Args: db_session。
+    """
     plans = DatabaseLivePlanSource(database=SessionDatabase(db_session))
 
     assert await plans.load(uuid.uuid4(), batch_size=BATCH_SIZE) is None
@@ -125,8 +148,10 @@ async def test_a_missing_source_yields_no_plan_at_all(
 async def test_every_source_is_in_the_reconcile_index(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    # ⚠ 不按 is_enabled 过滤：停用的源照样要能打开配置页看它「为什么没有值」，
-    # 而主题未登记时 hub 一律拒订
+    """验证对账索引同时包含启用和停用的全部数据源。
+
+    Args: app_client, db_session。
+    """
     enabled = await create_source(app_client)
     disabled = await create_source(app_client, code="line-2", is_enabled=False)
     index = DatabaseSourceIndex(database=SessionDatabase(db_session))
@@ -139,7 +164,7 @@ async def test_every_source_is_in_the_reconcile_index(
 async def seed_large_source(
     session: AsyncSession, source_id: uuid.UUID
 ) -> tuple[str, ...]:
-    """给回滚事务种下 1119 个点位，返回编码升序的身份。
+    """写入大规模测试点位并返回按编码升序排列的点位键。
 
     Args: session, source_id。
     """
@@ -168,6 +193,10 @@ def _live_publisher(
     snapshots: FakeSnapshotSource,
     realtime: FakeRealtime,
 ) -> SourceLivePublisher:
+    """构造用于测试分批发布的实时发布器。
+
+    Args: session, source_id, snapshots, realtime。
+    """
     viewers = FakeViewerSource(
         rows=[
             subscription_row(
@@ -193,6 +222,10 @@ def _live_publisher(
 async def test_a_large_source_is_fully_published_in_bounded_batches(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证大规模点位数据源按有界批次完整发布并仅推送变更项。
+
+    Args: app_client, db_session。
+    """
     source_id = uuid.UUID((await create_source(app_client))["id"])
     node_keys = await seed_large_source(db_session, source_id)
     snapshots = FakeSnapshotSource(
@@ -230,6 +263,10 @@ async def test_a_large_source_is_fully_published_in_bounded_batches(
 async def test_read_batches_must_have_a_positive_size(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证实时计划读取拒绝非正数的批大小参数。
+
+    Args: app_client, db_session。
+    """
     source = await create_source(app_client)
     plans = DatabaseLivePlanSource(database=SessionDatabase(db_session))
 

@@ -36,9 +36,14 @@ const options = [
   { value: 'preserve', label: '保留已有设置，仅为未配置的工作流使用下方设置' },
   { value: 'replace', label: '统一使用下方设置' },
 ]
+/**
+ * 更新已有定时配置的处理策略。
+ * @param value 所选策略标识
+ */
 function selectStrategy(value: string): void {
   if (value === 'preserve' || value === 'replace') strategy.value = value
 }
+/** 校验当前批量定时配置并提交。 */
 function submit(): void {
   if (
     !isValid.value ||

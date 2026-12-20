@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 检索试验台：输一句话，看这个库召回什么。
- *
- * ⚠ `note` 必须显示出来：「这套部署没接嵌入档，本次只走了关键词那一路」这句话
- * 不显示的话，用户会把一次退化的召回当成「库里就这些」。
- * ⚠ 接没接重排也摆出来（ADR-0042）：没接时召回按融合名次给出，而「质量跟
- * 别处不一样」是查不动的——除非有人先说过这一路在哪一档上。
+ * @fileoverview 知识库检索测试面板：输入检索词并展示重排状态、提示信息与召回结果。
  */
 import {
   DtButton,
@@ -27,11 +22,11 @@ import KnowledgeHitCard from './KnowledgeHitCard.vue'
 
 const props = defineProps<{
   query: string
-  /** 上一次真正发出去的那句；高亮按它算，不按输入框里正在改的那句。 */
+  /** 上一次已提交的检索词，用于结果高亮。 */
   searched: string
   result: KnowledgeSearchResult | null
   isSearching: boolean
-  /** 重排那一路此刻接没接；目录还没拉到时是 null。 */
+  /** 当前重排通道状态，未获取时为空。 */
   rerank: KnowledgeRerankLane | null
 }>()
 
@@ -97,7 +92,6 @@ const emit = defineEmits<{
         {{ props.result.note }}
       </DtNotice>
 
-      <!-- 下限一截：叠放时它会被压到零高，结果明明回来了却一条都看不见 -->
       <div class="relative min-h-40 flex-1">
         <div class="absolute inset-0 overflow-y-auto">
           <div

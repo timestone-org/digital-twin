@@ -1,16 +1,5 @@
 /**
- * @fileoverview 把 `buildRadarOption` 出的那份 option 交给**真的 echarts** 跑一遍
- * SSR（`renderer: 'svg'` + `ssr: true` + `renderToSVGString()`），断言画出来的 SVG 里
- * 真有那几行字、那几个形状。
- *
- * ⚠ 这一条抓的是别处抓不到的一类缺陷：组件用例把 echarts 整包打了桩，断言的是
- * option 对象的形状，而错的是「这份合法的 option 交给真 echarts 之后画不出来」。
- * 图例只认「名字等于某条 series 的 `name`」这一条认领路径，认领不到的那一条
- * `_createItem` 根本不会被调用——图例项**不存在**，dev 下只刷一句 warn，
- * 生产构建下连这个都没有。
- * ⚠ 这里自己 `use()` 一套 SVG 渲染器：`shared/chart/echarts.ts` 只注册了
- * CanvasRenderer（canvas 在 happy-dom 里画不出可断言的东西）。注册是全局一次性的，
- * 多注册一个渲染器不影响那份清单，也不用改它。
+ * @fileoverview 验证多维雷达在真实图表渲染下的轴名、图例状态说明、异常轴剔除、顶点标签与共用量程表现。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -28,10 +17,10 @@ import { buildRadarOption } from '../../../src/modules/radar-chart/option'
 import type { ECOption } from '../../../src/shared/chart/echarts'
 import type { ChartTheme } from '../../../src/shared/chart/theme'
 
-const WIDTH = 520
-const HEIGHT = 420
+const WIDTH = 520 // 渲染画布宽度
+const HEIGHT = 420 // 渲染画布高度
 
-/** SSR 只要能出字与路径就够，颜色用主题里那几个可辨认的记号串。 */
+// 渲染测试用图表主题令牌
 const THEME: ChartTheme = {
   palette: ['#3b82f6', '#f59e0b', '#10b981'],
   text: '#111827',
@@ -44,11 +33,15 @@ const THEME: ChartTheme = {
   tooltipBorder: '#d1d5db',
 }
 
+/** 返回空色值字符串作为默认变量解析器。 */
 function resolve(): string {
   return ''
 }
 
-/** 拿真 echarts 把一份 option 画成 SVG 字符串。 */
+/**
+ * 将图表配置渲染为 SVG 字符串。
+ * @param option 雷达图渲染配置对象
+ */
 async function renderToSvg(option: ECOption): Promise<string> {
   const core = await import('echarts/core')
   const charts = await import('echarts/charts')
@@ -71,8 +64,10 @@ async function renderToSvg(option: ECOption): Promise<string> {
   return chart.renderToSVGString()
 }
 
+/** 指标轴子槽状态枚举类型。 */
 type State = 'ok' | 'pending' | 'error'
 
+// 测试用五维指标配置
 const FIVE = [
   { name: '能效', min: 0, max: 100, unit: '分' },
   { name: '达标率', min: 0, max: 100, unit: '分' },
@@ -81,6 +76,12 @@ const FIVE = [
   { name: '稳定性', min: 0, max: 100, unit: '分' },
 ]
 
+/**
+ * 构建带指定读数与状态的指标轴视图列表。
+ * @param config 雷达图配置对象
+ * @param own 本组逐轴读数
+ * @param opts 对比组读数及各组逐轴状态选项
+ */
 function viewsOf(
   config: Record<string, unknown>,
   own: readonly unknown[],
@@ -112,9 +113,8 @@ function viewsOf(
 }
 
 /**
- * SVG 里那几条封闭形状的顶点串。
- * ⚠ 认的是 `<polyline>` 上 echarts 自己打的 `ecmeta_ssr_type="chart"`：网格、轴线与
- * 图元符号都是 `<path>`，按 `d` 去筛会把网格一起筛进来（轴数一变筛法就失准）。
+ * 提取渲染结果中各组数据折线的顶点属性列表。
+ * @param svg 渲染得到的 SVG 字符串
  */
 function shapes(svg: string): string[] {
   return (svg.match(/<polyline[^>]*ecmeta_ssr_type="chart"[^>]*>/g) ?? []).map(
@@ -122,6 +122,11 @@ function shapes(svg: string): string[] {
   )
 }
 
+/**
+ * 根据配置与视图生成 SVG 渲染结果。
+ * @param config 雷达图配置对象
+ * @param views 指标轴视图列表
+ */
 async function svgOf(
   config: Record<string, unknown>,
   views: readonly AxisView[],
@@ -129,9 +134,11 @@ async function svgOf(
   return renderToSvg(buildRadarOption(config, views, THEME, resolve))
 }
 
-const BASE = { [AXIS_ITEMS_KEY]: FIVE, showLegend: true, precision: 0 }
+const BASE = { [AXIS_ITEMS_KEY]: FIVE, showLegend: true, precision: 0 } // 基础五维雷达测试配置
 
+/** 多维雷达真实渲染契约测试。 */
 describe('真 echarts 画得出来', () => {
+  /** 校验正常五维数据下轴名、图例名与双组图形均正确输出。 */
   it('五根轴全好时轴名、两组的图例名与两个形状都在 SVG 里', async () => {
     const views = viewsOf(BASE, [82, 91, 64, 78, 86], {
       compare: [70, 88, 76, 61, 80],
@@ -143,22 +150,22 @@ describe('真 echarts 画得出来', () => {
     }
     expect(svg).toContain('本组')
     expect(svg).toContain('对比组')
-    // 两组各画一条封闭形状
     expect(shapes(svg).length).toBe(2)
   })
 
+  /** 校验异常轴名称及原因在图例中正确渲染。 */
   it('画不出来的那几根轴的名字与原因真的出现在图例里', async () => {
     const views = viewsOf(BASE, [82, 91, 64, 78, 86], {
       states: ['ok', 'error', 'pending', 'ok', 'ok'],
     })
     const svg = await svgOf(BASE, views)
 
-    // 这几行字只能靠「一条同名的空 series」被图例认领；认领不到就一个字都没有
     expect(svg).toContain(`达标率（${AXIS_NOTES.error}）`)
     expect(svg).toContain(`健康度（${AXIS_NOTES.pending}）`)
     expect(svg).toContain('本组')
   })
 
+  /** 校验对比组异常时图例显示原因且仅绘制本组图形。 */
   it('对比组画不全时那条带原因的图例名也真的画得出来', async () => {
     const views = viewsOf(BASE, [82, 91, 64, 78, 86], {
       compare: [70, 88, 76, 61, 80],
@@ -167,10 +174,10 @@ describe('真 echarts 画得出来', () => {
     const svg = await svgOf(BASE, views)
 
     expect(svg).toContain(`对比组（${COMPARE_NOTES.error}）`)
-    // 只有本组那一条形状；对比组是一条没有数据的空 series
     expect(shapes(svg).length).toBe(1)
   })
 
+  /** 校验异常轴仅出现在图例说明中而不出现在坐标系轴位。 */
   it('被剔掉的那根轴不在轮子上：它的名字只出现在图例里，不出现在轴位上', async () => {
     const good = await svgOf(BASE, viewsOf(BASE, [82, 91, 64, 78, 86]))
     const broken = await svgOf(
@@ -180,8 +187,10 @@ describe('真 echarts 画得出来', () => {
       }),
     )
 
-    // ⚠ 数的是**光秃秃的那个轴名**（`>达标率<`）：带后缀的那条在图例上，
-    //   按 `>达标率` 去数会把图例那条一起数进来，两种情形都得 1、断言当场失去意义
+    /**
+     * 统计坐标系轴位中独立出现的目标轴名次数。
+     * @param raw 渲染得到的 SVG 字符串
+     */
     const onWheel = (raw: string): number =>
       (raw.match(/>达标率</g) ?? []).length
 
@@ -190,6 +199,7 @@ describe('真 echarts 画得出来', () => {
     expect(broken).toContain(`达标率（${AXIS_NOTES.error}）`)
   })
 
+  /** 校验剔除异常轴后的图形区别于将该维度置零的图形。 */
   it('剔掉一根轴的形状与「把那一维喂成 0」画出来的形状不是同一个', async () => {
     const dropped = await svgOf(
       BASE,
@@ -199,10 +209,10 @@ describe('真 echarts 画得出来', () => {
     )
     const zeroed = await svgOf(BASE, viewsOf(BASE, [82, 91, 0, 78, 86]))
 
-    // ⚠ 这一条钉的正是「留空 ≠ 夹成 0」：喂 0 会在轮子上留下一个真实的凹陷
     expect(shapes(dropped)[0]).not.toBe(shapes(zeroed)[0])
   })
 
+  /** 校验有效轴不足三根时不输出图形与轴名。 */
   it('画得出来的轴不足三根时一张图都不画，空态文案因此不会压在一条线段上', async () => {
     const config = {
       [AXIS_ITEMS_KEY]: [
@@ -217,16 +227,17 @@ describe('真 echarts 画得出来', () => {
     expect(svg).not.toContain('能效')
   })
 
+  /** 校验开启顶点标签时各轴读数文本均成功渲染。 */
   it('开了顶点标签时逐轴读数真的画在图元旁边', async () => {
     const config = { ...BASE, showValueLabel: true }
     const svg = await svgOf(config, viewsOf(config, [82, 91, 64, 78, 86]))
 
-    // ⚠ 标签只挂在图元上：symbol 关掉这几个数会整片静默消失
     for (const text of ['82分', '91分', '64分', '78分', '86分']) {
       expect(svg).toContain(text)
     }
   })
 
+  /** 校验超出量程的读数绘制顶点钳制到最大量程边界。 */
   it('超出量程的读数被夹在最外圈之内，不会画到轴名上去', async () => {
     const inside = await svgOf(BASE, viewsOf(BASE, [100, 91, 64, 78, 86]))
     const over = await svgOf(BASE, viewsOf(BASE, [400, 91, 64, 78, 86]))
@@ -234,6 +245,7 @@ describe('真 echarts 画得出来', () => {
     expect(shapes(over)[0]).toBe(shapes(inside)[0])
   })
 
+  /** 校验两组相同比例读数在共用量程下绘制形状一致。 */
   it('两组共用一套逐轴量程：同一个数在两组里落在同一个半径上', async () => {
     const config = {
       [AXIS_ITEMS_KEY]: [

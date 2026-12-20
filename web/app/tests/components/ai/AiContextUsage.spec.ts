@@ -1,4 +1,4 @@
-/** @fileoverview 上下文使用率明确展示未知、估算及压缩前后状态。 */
+/** @fileoverview 上下文使用率组件测试：验证未知、估算、压缩前后与高危阈值状态展示。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import type { AssistantContextUsage } from '@dt/contracts'
@@ -15,13 +15,16 @@ const usage: AssistantContextUsage = {
   compression_count: 0,
 }
 
+/** 验证上下文进度条在不同用量与状态下的显示。 */
 describe('上下文进度', () => {
+  /** 验证缺少用量数据时展示占位符且不渲染进度条。 */
   it('未收到数据时不显示虚假的 0%', () => {
     const wrapper = mount(AiContextUsage, { props: { usage: null } })
     expect(wrapper.text()).toContain('上下文 —')
     expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
   })
 
+  /** 验证估算值、精确值及压缩前后进度与次数标注。 */
   it('显示百分比与估算标记，压缩后进度下降且标注次数', async () => {
     const wrapper = mount(AiContextUsage, { props: { usage } })
     expect(wrapper.text()).toContain('上下文约 85%')
@@ -48,6 +51,7 @@ describe('上下文进度', () => {
     expect(wrapper.attributes('title')).toContain('模型报告用量')
   })
 
+  /** 验证使用率超过阈值时切换为危险态进度条。 */
   it('超过 92% 时切换为危险态进度条提醒', () => {
     const wrapper = mount(AiContextUsage, {
       props: { usage: { ...usage, percent: 95, state: 'ready' } },

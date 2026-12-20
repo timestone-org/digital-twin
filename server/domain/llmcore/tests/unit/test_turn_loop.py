@@ -1,8 +1,4 @@
-"""回合循环：模型 ↔ 工具，直到给出答复或停下来等浏览器。
-
-这里验的是**与产品无关**的那几条：客户端工具不在服务端跑、工具失败不炸回合、
-超大产出要截断且说出来、上限可配。助手那边另有一条把熔断也串进来的用例。
-"""
+"""验证回合循环与产品无关的工具分派、错误隔离、预算收紧及上限契约。"""
 
 import json
 from dataclasses import replace
@@ -24,13 +20,13 @@ from llmcore.turn import (
 )
 from llmcore.turn.exclusive import isolate_exclusive_call
 
-SERVER_TOOL = ToolSpec(
+SERVER_TOOL = ToolSpec(  # 测试用服务端检索工具声明
     name="kb.search",
     description="检索",
     parameters={"type": "object", "properties": {}},
     runs_on="server",
 )
-CLIENT_TOOL = ToolSpec(
+CLIENT_TOOL = ToolSpec(  # 测试用客户端反问工具声明
     name="user.ask",
     description="反问",
     parameters={"type": "object", "properties": {}},
@@ -39,6 +35,7 @@ CLIENT_TOOL = ToolSpec(
 
 
 async def test_model_receives_compact_page_with_exact_continuation() -> None:
+    """验证模型收到紧凑分页结果且保留完整续查标记。"""
     output = {
         "items": [
             {"node_key": f"temperature.{index}", "display_name": "工房温度"}
@@ -56,6 +53,10 @@ async def test_model_receives_compact_page_with_exact_continuation() -> None:
     )
 
     async def run_tool(name: str, arguments: dict[str, Any]) -> object:
+        """返回预设分页结果。
+
+        Args: name, arguments。
+        """
         del name, arguments
         return output
 
@@ -72,10 +73,12 @@ async def test_model_receives_compact_page_with_exact_continuation() -> None:
 
 
 def test_tools_are_nonexclusive_by_default() -> None:
+    """验证工具声明默认非独占。"""
     assert SERVER_TOOL.is_exclusive is False
 
 
 def test_one_exclusive_call_also_drops_invalid_calls() -> None:
+    """验证存在独占调用时会同时丢弃无效工具调用。"""
     reply = AIMessage(
         content="",
         invalid_tool_calls=[{"name": "broken", "args": "{", "id": "bad"}],
@@ -88,6 +91,10 @@ def test_one_exclusive_call_also_drops_invalid_calls() -> None:
 
 
 async def _noop(name: str, arguments: dict[str, Any]) -> object:
+    """返回固定成功响应的空操作工具执行器。
+
+    Args: name, arguments。
+    """
     del name, arguments
     return {"ok": True}
 
@@ -98,6 +105,10 @@ def _deps(
     max_steps: int = DEFAULT_MAX_STEPS,
     max_tool_result_chars: int = DEFAULT_MAX_TOOL_RESULT_CHARS,
 ) -> TurnDeps:
+    """构造回合执行依赖配置。
+
+    Args: responder, run_tool, max_steps, max_tool_result_chars。
+    """
     return TurnDeps(
         model=responder,
         specs=(SERVER_TOOL, CLIENT_TOOL),
@@ -108,6 +119,7 @@ def _deps(
 
 
 async def test_a_plain_answer_finishes_in_one_step() -> None:
+    """验证纯文本答复单步结束且无待执行客户端调用。"""
     responder = ScriptedResponder([AIMessage(content="就这些")])
 
     got = await run_turn(_deps(responder), [])
@@ -117,6 +129,7 @@ async def test_a_plain_answer_finishes_in_one_step() -> None:
 
 
 async def test_a_server_tool_runs_here_and_the_model_sees_its_output() -> None:
+    """验证服务端工具在本地执行且结果回传给模型。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -129,6 +142,10 @@ async def test_a_server_tool_runs_here_and_the_model_sees_its_output() -> None:
     seen: list[tuple[str, dict[str, object]]] = []
 
     async def run_tool(name: str, arguments: dict[str, Any]) -> object:
+        """记录调用参数并返回模拟命中数。
+
+        Args: name, arguments。
+        """
         seen.append((name, arguments))
         return {"hits": 1}
 
@@ -141,6 +158,7 @@ async def test_a_server_tool_runs_here_and_the_model_sees_its_output() -> None:
 async def test_a_unique_single_underscore_alias_routes_to_the_client_tool() -> (
     None
 ):
+    """验证唯一的下划线别名可路由到对应客户端工具。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -158,6 +176,7 @@ async def test_a_unique_single_underscore_alias_routes_to_the_client_tool() -> (
 
 
 async def test_an_exclusive_tool_is_the_only_call_kept_from_its_batch() -> None:
+    """验证同一批调用中仅保留并执行独占工具。"""
     exclusive = ToolSpec(
         name="skills.load",
         description="取技能正文",
@@ -188,6 +207,10 @@ async def test_an_exclusive_tool_is_the_only_call_kept_from_its_batch() -> None:
     seen: list[tuple[str, dict[str, object]]] = []
 
     async def run_tool(name: str, arguments: dict[str, Any]) -> object:
+        """记录调用参数并返回模拟技能指令。
+
+        Args: name, arguments。
+        """
         seen.append((name, arguments))
         return {"instructions": "完整指令"}
 
@@ -210,7 +233,7 @@ async def test_an_exclusive_tool_is_the_only_call_kept_from_its_batch() -> None:
 
 
 async def test_a_client_tool_stops_the_turn_instead_of_running_here() -> None:
-    """⚠ 客户端工具没有服务端实现，在这边跑等于每次都失败。"""
+    """验证客户端工具调用暂停回合而不由服务端执行。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -224,6 +247,10 @@ async def test_a_client_tool_stops_the_turn_instead_of_running_here() -> None:
     ran: list[str] = []
 
     async def run_tool(name: str, arguments: dict[str, Any]) -> object:
+        """记录意外执行的服务端工具名。
+
+        Args: name, arguments。
+        """
         del arguments
         ran.append(name)
         return None
@@ -235,7 +262,7 @@ async def test_a_client_tool_stops_the_turn_instead_of_running_here() -> None:
 
 
 async def test_a_failing_tool_never_takes_the_whole_turn_down() -> None:
-    """⚠ 一个工具坏掉不该炸掉整个回合：模型拿到「失败了」往往能换条路走。"""
+    """验证单个工具异常会被记录为失败步骤而不中断整轮对话。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -246,6 +273,10 @@ async def test_a_failing_tool_never_takes_the_whole_turn_down() -> None:
     )
 
     async def boom(name: str, arguments: dict[str, Any]) -> object:
+        """始终抛出运行时错误以模拟工具故障。
+
+        Args: name, arguments。
+        """
         del name, arguments
         raise RuntimeError("上游 503")
 
@@ -258,7 +289,7 @@ async def test_a_failing_tool_never_takes_the_whole_turn_down() -> None:
 
 
 async def test_an_oversized_tool_result_is_clamped_and_says_so() -> None:
-    """⚠ 静默截断会让模型把半份结果当成全部。"""
+    """验证超长工具结果被截断并附带显式截断说明。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -269,6 +300,10 @@ async def test_an_oversized_tool_result_is_clamped_and_says_so() -> None:
     )
 
     async def huge(name: str, arguments: dict[str, Any]) -> object:
+        """返回超出预算的超长文本结果。
+
+        Args: name, arguments。
+        """
         del name, arguments
         return {"body": "长" * 5_000}
 
@@ -281,7 +316,7 @@ async def test_an_oversized_tool_result_is_clamped_and_says_so() -> None:
 
 
 async def test_the_step_ceiling_is_configurable() -> None:
-    """⚠ 没有上限时，模型与工具可以互相喂到把上下文填满，而每一步都在花钱。"""
+    """验证超过可配置步数上限时抛出步数超限错误。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -291,20 +326,12 @@ async def test_the_step_ceiling_is_configurable() -> None:
         ]
     )
 
-    # ⚠ 必须是 AppError：裸的 GraphRecursionError 两边的 `:advance` 都接不住，
-    # 表现是流突然断掉、界面上没有任何错
     with pytest.raises(TurnStepLimitReached):
         await run_turn(_deps(responder, max_steps=2), [])
 
 
 async def test_a_reply_split_into_content_blocks_is_still_a_reply() -> None:
-    """⚠ 带思考摘要的那几路（Responses 方言）把摘要与正文分别放进
-    `reasoning` 与 `text` 块里，`content` 于是是**一串块**而不是一个字符串。
-
-    当成字符串取的表现极难认：回合看着答完了，答案也确实流到了界面上（增量
-    是另一条路），只有**依赖 `reply` 的东西**静默失灵——知识库那边靠它扫角标
-    出引用，于是引用一条都不出，而日志里没有任何异常。
-    """
+    """验证分块答复中仅提取文本块作为最终回复。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -327,8 +354,7 @@ async def test_a_reply_split_into_content_blocks_is_still_a_reply() -> None:
 
 
 async def test_a_block_that_is_not_text_never_reaches_the_reply() -> None:
-    """⚠ 认不出的块当没有，而不是 `str()` 它：那会把一段 Python 字面量摆进
-    用户的对话框，而且会让扫角标的正则在里面撞出假角标。"""
+    """验证非文本内容块不会混入最终回复正文。"""
     responder = ScriptedResponder(
         [
             AIMessage(
@@ -346,8 +372,7 @@ async def test_a_block_that_is_not_text_never_reaches_the_reply() -> None:
 
 
 async def test_a_tool_call_written_as_prose_is_actually_run() -> None:
-    """⚠ 小模型（与某些兼容网关）会把调用照训练时的写法打进正文。不捡的表现是
-    双重失败：那一步没人执行，而那坨尖括号原样成了给用户的答案。"""
+    """验证模型在正文中书写的工具调用会被解析并执行。"""
     written = AIMessage(
         content=(
             "先看看原文。\n\n<tool_call>\n<function=kb.search>\n"
@@ -358,6 +383,10 @@ async def test_a_tool_call_written_as_prose_is_actually_run() -> None:
     seen: list[dict[str, Any]] = []
 
     async def spy(name: str, arguments: dict[str, Any]) -> object:
+        """记录被调用参数并返回空命中结果。
+
+        Args: name, arguments。
+        """
         del name
         seen.append(arguments)
         return {"hits": []}
@@ -369,7 +398,7 @@ async def test_a_tool_call_written_as_prose_is_actually_run() -> None:
 
 
 async def test_the_salvaged_block_never_reaches_the_stored_message() -> None:
-    """摘不掉的话它会落库、进标题、进下一轮的上下文，而用户看到的是一坨 XML。"""
+    """验证从正文提取的工具调用标记不会保留在存储消息中。"""
     written = AIMessage(
         content=(
             "先看看原文。<tool_call><function=kb.search>"
@@ -386,7 +415,7 @@ async def test_the_salvaged_block_never_reaches_the_stored_message() -> None:
 
 
 async def test_a_real_tool_call_is_never_second_guessed() -> None:
-    """⚠ 有原生调用还去翻正文的话，模型复述自己刚发的那次调用会被执行两遍。"""
+    """验证存在原生工具调用时不会重复执行正文中的调用文本。"""
     both = AIMessage(
         content=(
             "我调了 <tool_call><function=kb.search>"
@@ -398,6 +427,10 @@ async def test_a_real_tool_call_is_never_second_guessed() -> None:
     seen: list[dict[str, Any]] = []
 
     async def spy(name: str, arguments: dict[str, Any]) -> object:
+        """记录被调用参数并返回空字典。
+
+        Args: name, arguments。
+        """
         del name
         seen.append(arguments)
         return {}
@@ -408,9 +441,7 @@ async def test_a_real_tool_call_is_never_second_guessed() -> None:
 
 
 async def test_the_second_tool_result_gets_only_the_room_that_is_left() -> None:
-    """⚠ 一个回合里连查三次是常事，而每一次都在单次上限之内——顶穿窗口的是
-    它们加起来。按剩余地方逐次收紧之后，模型据此收手，而不是整个回合以一句
-    「模型端点认为请求不合法」告终。"""
+    """验证配置上下文预算后后续工具结果按剩余空间逐次收紧。"""
     calls = [
         AIMessage(content="", tool_calls=[tool_call("kb.search", {}, "c1")]),
         AIMessage(content="", tool_calls=[tool_call("kb.search", {}, "c2")]),
@@ -419,6 +450,10 @@ async def test_the_second_tool_result_gets_only_the_room_that_is_left() -> None:
     responder = ScriptedResponder(calls)
 
     async def fat(name: str, arguments: dict[str, Any]) -> object:
+        """返回较大的测试正文以消耗上下文预算。
+
+        Args: name, arguments。
+        """
         del name, arguments
         return {"body": "甲" * 3000}
 
@@ -439,8 +474,7 @@ async def test_the_second_tool_result_gets_only_the_room_that_is_left() -> None:
 
 
 async def test_without_a_context_budget_nothing_shrinks() -> None:
-    """⚠ 不知道窗口时一格都不收紧：收紧了的表现是大窗口的模型也只拿得到
-    半份资料，而那与「工具本来就只回了这些」分辨不出来。"""
+    """验证未配置上下文预算时不会额外收紧后续工具结果。"""
     calls = [
         AIMessage(content="", tool_calls=[tool_call("kb.search", {}, "c1")]),
         AIMessage(content="", tool_calls=[tool_call("kb.search", {}, "c2")]),
@@ -448,6 +482,10 @@ async def test_without_a_context_budget_nothing_shrinks() -> None:
     ]
 
     async def fat(name: str, arguments: dict[str, Any]) -> object:
+        """返回较大的测试正文以比较多次结果长度。
+
+        Args: name, arguments。
+        """
         del name, arguments
         return {"body": "甲" * 3000}
 
@@ -464,9 +502,10 @@ async def test_without_a_context_budget_nothing_shrinks() -> None:
 async def test_a_turn_that_says_nothing_is_reported_not_swallowed(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """⚠ 回合正常结束、每一步都成功，而模型一个字都没说——实测小模型会把话全
-    说进思考那一路然后收嘴。不记的话，这一类「问完之后什么也没发生」在日志里
-    查不出任何异常。"""
+    """验证回合正常结束但回复为空时会记录告警事件。
+
+    Args: caplog。
+    """
     responder = ScriptedResponder([AIMessage(content="")])
 
     with caplog.at_level("WARNING"):
@@ -480,9 +519,7 @@ async def test_a_turn_that_says_nothing_is_reported_not_swallowed(
 
 
 async def test_the_tools_stop_being_offered_once_the_room_is_gone() -> None:
-    """⚠ 没地方了还接着下发工具的表现是：模型接着查、每次只拿得到几百字、
-    上下文仍在往上飘，最后整个回合以一句「模型端点认为请求不合法」告终，
-    用户一个字都拿不到。少答几条总比不答好。"""
+    """验证上下文预算耗尽后后续请求不再下发工具声明。"""
     calls = [
         AIMessage(content="", tool_calls=[tool_call("kb.search", {}, "c1")]),
         AIMessage(content="就这些"),
@@ -490,6 +527,10 @@ async def test_the_tools_stop_being_offered_once_the_room_is_gone() -> None:
     responder = ScriptedResponder(calls)
 
     async def fat(name: str, arguments: dict[str, Any]) -> object:
+        """返回较大的测试正文以耗尽剩余预算。
+
+        Args: name, arguments。
+        """
         del name, arguments
         return {"body": "甲" * 3000}
 
@@ -500,13 +541,11 @@ async def test_the_tools_stop_being_offered_once_the_room_is_gone() -> None:
     )
     await run_turn(deps, [])
 
-    # 第一次问带着工具声明，塞不下之后那一次一个都不带
     assert responder.tools_seen == [2, 0]
 
 
 async def test_a_written_call_is_not_salvaged_once_the_room_is_gone() -> None:
-    """⚠ 捡回来的调用照样会跑：地方用完之后还捡的话，「收手」那条闸被绕开，
-    上下文接着飘，而这一轮本来就是靠收手才答得出来的。"""
+    """验证预算耗尽后不再提取或执行正文中的工具调用文本。"""
     written = AIMessage(
         content=(
             "还得再查。<tool_call><function=kb.search>"
@@ -518,12 +557,12 @@ async def test_a_written_call_is_not_salvaged_once_the_room_is_gone() -> None:
 
     got = await run_turn(deps, [])
 
-    # 没跑任何工具，且那一段原样留着——它此刻是模型说的话，不是一次调用
     assert not [one for one in got.steps if one.kind == "server_tool"]
     assert "<tool_call>" in got.reply
 
 
 async def test_salvaged_client_calls_across_turns_have_distinct_ids() -> None:
+    """验证跨回合提取的客户端工具调用具备唯一调用标识。"""
     written = AIMessage(
         content=(
             "<tool_call><function=user.ask><parameter=question>继续吗？</parameter>"

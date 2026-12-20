@@ -1,21 +1,10 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型想的过程：默认摊开着让人看见它在动，想完自动折起来。
- *
- * ⚠ 想完**自动折起**是刻意的：思考动辄比结论长几倍，一直摊着的话用户每次
- * 都要往下翻很久才找得到那句结论。但**用户手动动过之后就不再自动折**——
- * 他既然点开了，就是要读它。
- *
- * ⚠ 这一段**不落库**。重开会话时它不在，所以它只是「此刻看得见」的东西，
- * 不是对话记录的一部分。
- */
+/** @fileoverview 模型思考过程折叠块；输出期间默认展开，结束后未手动操作则自动收起。 */
 import { ref, watch } from 'vue'
 import { DtIcon, DtMarkdown, DtSpinner } from '@dt/ui'
 
 const props = defineProps<{ text: string; streaming?: boolean }>()
 
-// ⚠ 初值走 watch 的 immediate 而不是在这里读 props：根作用域里读一次
-// 就把响应性丢了，而这一格是父组件流式期间一直在改的
 const isOpen = ref(false)
 const touched = ref(false)
 
@@ -28,6 +17,7 @@ watch(
   { immediate: true },
 )
 
+/** 切换思考过程内容的展开与收起状态。 */
 function toggle(): void {
   touched.value = true
   isOpen.value = !isOpen.value

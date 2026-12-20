@@ -1,10 +1,12 @@
-/**
- * @fileoverview 散点块的算料：认得出画法、坏点不进图、认不出的整张不画。
- */
+/** @fileoverview 验证散点面板数据解析、模式识别、无效点过滤与键名去重。 */
 import { describe, expect, it } from 'vitest'
 
 import { cloudPanels } from '@/pages/Modeling/Canvas/scripts/fitClouds'
 
+/**
+ * 构造测试用散点面板载荷对象。
+ * @param over 需要覆盖的散点面板字段
+ */
 function payloadOf(over: Record<string, unknown> = {}) {
   return {
     clouds: [
@@ -24,7 +26,9 @@ function payloadOf(over: Record<string, unknown> = {}) {
   }
 }
 
+/** 验证散点面板数据转换与容错行为。 */
 describe('散点块的算料', () => {
+  /** 验证单张散点图正确转换为序列并保留坐标轴标题。 */
   it('一张图折成一路序列，两根轴的名字照原样带过来', () => {
     const [panel] = cloudPanels(payloadOf())
 
@@ -37,18 +41,18 @@ describe('散点块的算料', () => {
     ])
   })
 
-  // ⚠ 认不出的画法整张不画：退回默认那一档会给残差图配上一条「理想线」，
-  // 而残差图上根本没有这条线的意思
+  /** 验证未知散点模式被整体跳过而不回退默认模式。 */
   it('认不出的画法整张不画，不退回默认那一档', () => {
     expect(cloudPanels(payloadOf({ mode: 'series' }))).toEqual([])
     expect(cloudPanels(payloadOf({ mode: '' }))).toEqual([])
   })
 
+  /** 验证成对同尺模式可被正确识别。 */
   it('两轴同尺那一档认得出来', () => {
     expect(cloudPanels(payloadOf({ mode: 'pairs' }))[0]?.mode).toBe('pairs')
   })
 
-  // ⚠ 缺一个坐标的点整点丢掉：补 0 会在轴上落一个本来不存在的点
+  /** 验证含非有限数值或缺失坐标的散点被过滤。 */
   it('坐标不是有限数的点整点丢掉，别的点照画', () => {
     const [panel] = cloudPanels(
       payloadOf({
@@ -62,16 +66,19 @@ describe('散点块的算料', () => {
     ])
   })
 
+  /** 验证无有效点时省略对应散点面板。 */
   it('一个点都不剩时这一张整个不出现', () => {
     expect(cloudPanels(payloadOf({ points: [] }))).toEqual([])
   })
 
+  /** 验证异常载荷结构返回空数组且不抛出异常。 */
   it('整包读不出来时给空数组，不抛错', () => {
     expect(cloudPanels({})).toEqual([])
     expect(cloudPanels({ clouds: '不是数组' })).toEqual([])
     expect(cloudPanels({ clouds: [null] })).toEqual([])
   })
 
+  /** 验证重复散点面板生成唯一键名。 */
   it('同一块上的两张图各有各的键，不撞在一起', () => {
     const payload = payloadOf()
     const clouds = payload.clouds

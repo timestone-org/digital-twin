@@ -1,6 +1,4 @@
-"""锁住启停编排：关停顺序由显式声明决定，**不是**启动顺序的逆序；
-单个组件停不下来不阻断其余组件让位与 flush。
-"""
+"""验证服务启停编排、就绪闸门与退出信号等待契约。"""
 
 import asyncio
 import contextlib
@@ -18,10 +16,14 @@ from lib.lifespan import (
 
 
 def recorder() -> tuple[list[str], object]:
+    """创建事件记录列表及对应的异步钩子工厂。"""
     log: list[str] = []
 
     def make(name: str):
+        """构造记录指定名称的异步钩子。Args: name。"""
+
         async def action() -> None:
+            """追加当前步骤名称到记录列表。"""
             log.append(name)
 
         return action
@@ -30,6 +32,7 @@ def recorder() -> tuple[list[str], object]:
 
 
 async def test_startup_follows_declared_order() -> None:
+    """验证组件启动严格遵循声明的启动顺序。"""
     log, make = recorder()
     runner = LifespanRunner(
         hooks=(
@@ -42,8 +45,8 @@ async def test_startup_follows_declared_order() -> None:
 
 
 async def test_shutdown_order_is_not_the_reverse_of_startup() -> None:
+    """验证组件关停遵循显式关停顺序而非启动顺序逆序。"""
     log, make = recorder()
-    # 归档器启动最早但必须最后停：它要接住其它组件 teardown 时补交的尾批
     runner = LifespanRunner(
         hooks=(
             LifespanHook(
@@ -69,6 +72,7 @@ async def test_shutdown_order_is_not_the_reverse_of_startup() -> None:
 
 
 async def test_readiness_opens_after_startup_and_closes_on_shutdown() -> None:
+    """验证就绪闸门在启动后开启并在关停时关闭。"""
     runner = LifespanRunner(hooks=())
     assert not runner.gate.is_ready
     await runner.startup()
@@ -79,9 +83,11 @@ async def test_readiness_opens_after_startup_and_closes_on_shutdown() -> None:
 
 
 async def test_a_failing_component_does_not_block_the_others() -> None:
+    """验证单个组件关停失败不会阻断其余组件执行关停。"""
     log, make = recorder()
 
     async def explode() -> None:
+        """模拟抛出异常的关停钩子。"""
         raise RuntimeError("stuck")
 
     runner = LifespanRunner(
@@ -95,9 +101,11 @@ async def test_a_failing_component_does_not_block_the_others() -> None:
 
 
 async def test_a_hanging_component_is_bounded_by_the_drain_timeout() -> None:
+    """验证关停阶段挂起的组件会受排空超时限制。"""
     log, make = recorder()
 
     async def hang() -> None:
+        """模拟长时间阻塞的关停钩子。"""
         await asyncio.sleep(5)
 
     runner = LifespanRunner(
@@ -112,7 +120,10 @@ async def test_a_hanging_component_is_bounded_by_the_drain_timeout() -> None:
 
 
 async def test_startup_failure_propagates_and_leaves_gate_closed() -> None:
+    """验证启动失败会向上传播且保持就绪闸门关闭。"""
+
     async def explode() -> None:
+        """模拟抛出异常的启动钩子。"""
         raise RuntimeError("cannot start")
 
     runner = LifespanRunner(hooks=(LifespanHook("bad", startup=explode),))
@@ -122,6 +133,7 @@ async def test_startup_failure_propagates_and_leaves_gate_closed() -> None:
 
 
 def test_gate_reports_the_reason_it_was_closed() -> None:
+    """验证就绪闸门会记录关闭原因。"""
     gate = ReadinessGate()
     gate.open()
     gate.close("draining")
@@ -129,18 +141,16 @@ def test_gate_reports_the_reason_it_was_closed() -> None:
 
 
 async def test_termination_wait_survives_loops_without_signal_support() -> None:
-    """⚠ Windows 的事件循环 `add_signal_handler` 直接抛 NotImplementedError。
-
-    不接住的话 worker / publisher 这类不监听端口的角色一起来就崩在这一行，
-    而走 uvicorn 的 api 角色毫发无伤，故容器里怎么跑都验不出来。
-    """
+    """验证事件循环不支持信号监听时仍能退回标准信号注册。"""
     loop = asyncio.get_running_loop()
     installed: list[int] = []
 
     def refuse(number: int, handler: object) -> None:
+        """模拟不支持事件循环信号注册的环境。Args: number, handler。"""
         raise NotImplementedError
 
     def record(number: int, _handler: object) -> None:
+        """记录被注册的信号编号。Args: number, _handler。"""
         installed.append(number)
 
     with (
@@ -156,13 +166,16 @@ async def test_termination_wait_survives_loops_without_signal_support() -> None:
 
 
 async def test_termination_wait_returns_once_the_signal_arrives() -> None:
+    """验证收到终止信号后等待函数会正常返回。"""
     loop = asyncio.get_running_loop()
     handlers: dict[int, object] = {}
 
     def refuse(number: int, handler: object) -> None:
+        """模拟不支持事件循环信号注册的环境。Args: number, handler。"""
         raise NotImplementedError
 
     def record(number: int, handler: object) -> None:
+        """保存信号对应的回调函数。Args: number, handler。"""
         handlers[number] = handler
 
     with (
@@ -173,18 +186,17 @@ async def test_termination_wait_returns_once_the_signal_arrives() -> None:
         await asyncio.sleep(0)
         handle = handlers[signal.SIGTERM]
         assert callable(handle)
-        # 同步 handler 不在事件循环里跑，故它只能把置位排进循环
         handle(int(signal.SIGTERM), None)
         async with asyncio.timeout(1):
             await waiting
 
 
 async def test_the_drain_timeout_bounds_the_whole_shutdown() -> None:
-    """⚠ 预算按钩子各给一份的话，N 个慢钩子要 N 倍时长，排在最后的 flush 与
-    让租约会被编排器的 SIGKILL 截掉。"""
+    """验证排空超时限制整个关停流程的总时长。"""
     log, make = recorder()
 
     async def hang() -> None:
+        """模拟长时间阻塞的关停钩子。"""
         await asyncio.sleep(5)
 
     runner = LifespanRunner(
@@ -203,15 +215,16 @@ async def test_the_drain_timeout_bounds_the_whole_shutdown() -> None:
     loop = asyncio.get_running_loop()
     started = loop.time()
     await runner.shutdown()
-    # ⚠ 按钩子各给一份时这里要 5 × 0.2 = 1.0s；留足余量免得慢机器上抖红
     assert loop.time() - started < 0.7
     assert log == ["lease"]
 
 
 async def test_a_failed_startup_stops_the_components_already_started() -> None:
+    """验证启动中途失败时仅回滚已成功启动的组件。"""
     log, make = recorder()
 
     async def explode() -> None:
+        """模拟抛出异常的启动钩子。"""
         raise RuntimeError("cannot start")
 
     runner = LifespanRunner(
@@ -245,13 +258,16 @@ async def test_a_failed_startup_stops_the_components_already_started() -> None:
 async def test_expired_shared_deadline_still_grants_floor_to_async_hooks() -> (
     None
 ):
+    """验证共享关停截止时间已过时仍为异步钩子保留保底执行窗口。"""
     completed: list[str] = []
 
     async def flush() -> None:
+        """模拟短耗时的刷盘关停钩子。"""
         await asyncio.sleep(0.005)
         completed.append("flush")
 
     async def release() -> None:
+        """模拟短耗时的释放关停钩子。"""
         await asyncio.sleep(0.005)
         completed.append("release")
 
@@ -269,10 +285,11 @@ async def test_expired_shared_deadline_still_grants_floor_to_async_hooks() -> (
 
 
 async def test_startup_failure_runs_shutdown_only_hooks_once_in_order() -> None:
-    """仅声明 shutdown 的容器资源钩子在启动失败时也须按序回滚，且不重复执行。"""
+    """验证启动失败时仅声明关停的钩子也按序执行一次回滚。"""
     log, make = recorder()
 
     async def explode() -> None:
+        """模拟启动阶段抛出异常的钩子。"""
         raise RuntimeError("publish_settings failed")
 
     runner = LifespanRunner(

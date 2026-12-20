@@ -1,10 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 页内全宽连线样式可视化工作台：顶栏上下文与视图开关 + 左侧实时交互
- * 走线画布（可拖动演示两端点、切换拓扑与模拟流动/非活跃态）+ 右侧连线样式检查器。
- *
- * ⚠ 本层自己不持有第二份配置草稿：一切写入经 `change` / `merge` / `endMerge`
- *   回到页面同一条 `Twin2dDoc` 撤销栈，退出工作台即与主画布完全同步。
+ * @fileoverview 连线样式可视化工作台，提供顶部视图开关与恢复内置操作、
+ * 交互走线预览舞台及右侧连线样式属性检查器。
  */
 import type { Twin2dConfig, Twin2dEdgeStyle } from '@dt/twin2d'
 import { DtButton, DtEmpty, DtResizableLayout, DtTag } from '@dt/ui'
@@ -39,6 +36,7 @@ const emit = defineEmits<{
   save: []
 }>()
 
+/** 连线预览画布对外暴露的视图控制句柄。 */
 interface EdgeCanvasHandle {
   zoomIn: () => void
   zoomOut: () => void
@@ -62,6 +60,7 @@ const usedBy = computed(
   () => twin2dEdgeStyleUsage(props.config, props.styleId).length,
 )
 
+/** 将当前连线样式恢复为内置定义。 */
 function onRestore(): void {
   const next = restoreBuiltinEdgeStyle(props.config, props.styleId)
   if (next !== props.config) emit('change', next)

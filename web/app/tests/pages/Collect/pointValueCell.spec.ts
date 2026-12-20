@@ -7,6 +7,10 @@ import PointValueCell from '@/pages/Collect/components/PointValueCell.vue'
 
 enableAutoUnmount(afterEach)
 
+/**
+ * 构造指定文本读数的正常采样数据。
+ * @param value 采样字符串值
+ */
 function sample(value: string): PointSample {
   return {
     state: 'ok',
@@ -16,6 +20,7 @@ function sample(value: string): PointSample {
   }
 }
 
+/** 验证超长读数截断显示并在悬停提示中展示最新完整值。 */
 it('长读数在列宽内省略，悬停显示完整且随推送更新的读数', async () => {
   const value = 'K11+K12+K13+K14+K15+K16'
   const wrapper = mount(PointValueCell, {
@@ -36,6 +41,7 @@ it('长读数在列宽内省略，悬停显示完整且随推送更新的读数'
   expect(document.querySelector('[role="tooltip"]')).toBeNull()
 })
 
+/** 验证读数失效后清除提示并在报错时仍展示失败原因。 */
 it('读数失效后不残留上一个值的提示，取不到时仍能查看原因', async () => {
   const wrapper = mount(PointValueCell, {
     props: { sample: sample('K11+K12+K13+K14+K15+K16'), unit: null },
@@ -59,6 +65,7 @@ it('读数失效后不残留上一个值的提示，取不到时仍能查看原�
   )
 })
 
+/** 验证空读数显示占位符且坏质量标签呈危险级别。 */
 it('null 读数显示为占位符「—」，bad 质量标签以 danger 级别呈现', () => {
   const wrapper = mount(PointValueCell, {
     props: {

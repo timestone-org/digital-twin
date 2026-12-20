@@ -22,7 +22,9 @@ const source: ApiSource = {
   columns: [{ key: 'value', name: '用电量', pointer: '/value' }],
   offset: 0,
 }
+/** 验证 API 来源表单的参数校验、指针解析与引用保护。 */
 describe('API 来源表单', () => {
+  /** 验证解析保留报告期占位符并拒绝非法 JSON 与非字符串查询参数。 */
   it('保留报告期占位符并拒绝非法 JSON', () => {
     expect(queryObject('{"start":"{{start}}"}')).toEqual({ start: '{{start}}' })
     expect(jsonObject('{"value":10}', '请求体')).toEqual({ value: 10 })
@@ -30,6 +32,7 @@ describe('API 来源表单', () => {
     expect(() => jsonObject('[]', '请求体')).toThrow('JSON 对象')
     expect(() => queryObject('{"count":10}')).toThrow('字符串')
   })
+  /** 验证来源校验仅放行合法相对路径、编码、偏移与字段映射。 */
   it('只允许有效的相对路径和字段映射', () => {
     expect(() => validateSource(source)).not.toThrow()
     for (const path of [
@@ -67,11 +70,13 @@ describe('API 来源表单', () => {
       }),
     ).toThrow('JSON Pointer')
   })
+  /** 验证 JSON Pointer 校验支持根路径与合法转义序列。 */
   it('JSON Pointer 支持根值和合法转义', () => {
     expect(validPointer('')).toBe(true)
     expect(validPointer('/a~1b/~0key')).toBe(true)
     expect(validPointer('/a~')).toBe(false)
   })
+  /** 验证指标和多序列正文存在引用时均标记数据源不可删除。 */
   it('指标与多序列正文引用都会阻止删除数据源', () => {
     expect(
       sourceIsUsed(
@@ -99,13 +104,16 @@ describe('API 来源表单', () => {
   })
 })
 
+/** 验证能管列表接口的日期占位符、样例解析、一键指标与节点属性生成。 */
 describe('能管列表接口配置', () => {
+  /** 验证日期占位符按周期、偏移与格式拼出对应语法。 */
   it('日期变量按偏移与格式拼出后端语法', () => {
     expect(dateToken('year', 0, '')).toBe('{{year}}')
     expect(dateToken('year', -1, '')).toBe('{{year-1}}')
     expect(dateToken('month', -1, 'YYYY-MM')).toBe('{{month-1:YYYY-MM}}')
     expect(dateToken('day', 2, 'YYYYMMDD')).toBe('{{day+2:YYYYMMDD}}')
   })
+  /** 验证样例列表会逐项生成字段并按值推断数据类型。 */
   it('样例列表逐项生成字段并按值推断类型', () => {
     const columns = columnsFromSample(
       '["1.2", "2026年11月", "增长", 5, true]',
@@ -127,22 +135,30 @@ describe('能管列表接口配置', () => {
     ])
     expect(columns[0]).toMatchObject({ key: 'item_1', name: '第1项' })
   })
+  /** 验证重新解析样例时保留同位置已有字段的编码与名称。 */
   it('重新解析样例保留同位置字段的编码与名称', () => {
     const [first] = columnsFromSample('["1.2"]', [
       { key: 'power', name: '用电量', pointer: '/0' },
     ])
     expect(first).toMatchObject({ key: 'power', name: '用电量' })
   })
+  /** 验证样例解析支持上限项数并在超出上限时报错。 */
   it('样例最多 300 项，超出给出上限', () => {
+    /**
+     * 生成包含指定数量项的 JSON 数组字符串。
+     * @param count 数组项数量。
+     */
     const sample = (count: number): string =>
       JSON.stringify(Array.from({ length: count }, (_, index) => index))
     expect(MAX_API_COLUMNS).toBe(300)
     expect(columnsFromSample(sample(300), [])).toHaveLength(300)
     expect(() => columnsFromSample(sample(301), [])).toThrow('1～300 项')
   })
+  /** 验证拒绝格式无效或结构不符合要求的样例输入。 */
   it.each(['{', '{"a":1}', '[]', '[{"a":1}]'])('拒绝样例 %s', (text) => {
     expect(() => columnsFromSample(text, [])).toThrow()
   })
+  /** 验证一键生成指标时会跳过已映射字段及重名项。 */
   it('一键指标跳过已映射字段与重名', () => {
     const list: ApiSource = {
       ...source,
@@ -166,6 +182,7 @@ describe('能管列表接口配置', () => {
       },
     ])
   })
+  /** 验证单行列表来源指标按原值插入，其余指标默认保留两位小数。 */
   it('列表来源的指标按原值插入，其余保留两位小数', () => {
     const list: ApiSource = { ...source, row_shape: 'single' }
     const metrics = [
@@ -176,6 +193,7 @@ describe('能管列表接口配置', () => {
     expect(metricRefAttrs('{台账值}', metrics, [list]).precision).toBe(2)
     expect(metricRefAttrs('{列表值}', metrics, [source]).precision).toBe(2)
   })
+  /** 验证插入指标数字节点时透传已配置的单位属性。 */
   it('⚠ 指标配了单位时插入的数字节点带上它，否则正文与 Word 里只剩裸数', () => {
     const metrics = [
       { name: '本期平均温度', table: 'ledger', key: 'temp', unit: '℃' },

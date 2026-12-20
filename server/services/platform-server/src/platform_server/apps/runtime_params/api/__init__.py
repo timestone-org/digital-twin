@@ -1,11 +1,11 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""运行参数模块的 HTTP 路由汇总。"""
 
 from fastapi import APIRouter
 
 from platform_server.apps.runtime_params.api import runtime_params
 from platform_server.apps.runtime_params.catalog import MODULE_ROUTES
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # 运行参数相关路由器列表
     runtime_params.router,
     *(
         runtime_params.module_router(name, *route)

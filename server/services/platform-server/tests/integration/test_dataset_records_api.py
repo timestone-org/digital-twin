@@ -1,9 +1,4 @@
-"""数据行的录入、编辑、删除与翻页。
-
-⚠ 这条链上有四处「不报错但错」：出参里的 `values` 忘了叠修正（前端会再叠一遍
-而叠出双份）、编辑时整体覆盖两份 JSONB（采集原值凭空消失）、改数据时间时就地
-UPDATE（`ts` 是分区键，改不动）、以及写完不报脏（大屏静默不更新）。
-"""
+"""验证台账数据行的录入、编辑、删除、分页与脏标记契约。"""
 
 from datetime import datetime
 from typing import Any
@@ -36,18 +31,19 @@ from platform_server.apps.dataset.models import DatasetRecord
 
 pytestmark = pytest.mark.requires_postgres
 
-RECORD_NOT_FOUND = 41207
-RECORD_INVALID = 41213
-RECORD_AMBIGUOUS = 41214
+RECORD_NOT_FOUND = 41207  # 记录未找到错误码
+RECORD_INVALID = 41213  # 记录校验失败错误码
+RECORD_AMBIGUOUS = 41214  # 记录定位歧义错误码
+# 测试用点位节点键
 NODE_KEY = "0192f0c0-0000-7000-8000-00000000abcd:outlet_temp"
-FIRST_MOMENT = "2026-08-23T10:00:00.000Z"
-SECOND_MOMENT = "2026-08-23T11:00:00.000Z"
-LEGACY_STAMP = "2026-08-23T10:00:00.123Z"
-MICROSECOND_STAMP = "2026-08-23T10:00:00.123456Z"
+FIRST_MOMENT = "2026-08-23T10:00:00.000Z"  # 首条测试记录时刻
+SECOND_MOMENT = "2026-08-23T11:00:00.000Z"  # 第二条测试记录时刻
+LEGACY_STAMP = "2026-08-23T10:00:00.123Z"  # 毫秒精度兼容时间戳
+MICROSECOND_STAMP = "2026-08-23T10:00:00.123456Z"  # 微秒精度时间戳
 
 
 async def seed_table(client: httpx.AsyncClient, **column: Any) -> str:
-    """建一张带一列的台账，回它的 id。"""
+    """创建带有一列的测试台账并返回其标识。Args: client, column。"""
     table = await create_table(client)
     await create_column(client, table["id"], **column)
     return str(table["id"])
@@ -56,6 +52,7 @@ async def seed_table(client: httpx.AsyncClient, **column: Any) -> str:
 async def test_a_new_record_carries_a_location_header(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证新建记录成功并返回资源定位响应头。Args: app_client。"""
     table_id = await seed_table(app_client)
 
     response = await app_client.post(
@@ -72,6 +69,7 @@ async def test_a_new_record_carries_a_location_header(
 async def test_a_manual_value_lands_in_the_row(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证人工录入值正确写入记录并标记来源。Args: app_client。"""
     table_id = await seed_table(app_client)
 
     created = await create_record(
@@ -88,6 +86,7 @@ async def test_millisecond_timestamp_can_locate_microsecond_record(
     app_client: httpx.AsyncClient,
     method: str,
 ) -> None:
+    """验证毫秒时间戳可兼容定位微秒精度记录。Args: app_client, method。"""
     table_id = await seed_table(app_client)
     receipt = await create_record(
         app_client, table_id, ts=MICROSECOND_STAMP, values={"产量": 7}
@@ -117,6 +116,10 @@ async def test_millisecond_timestamp_can_locate_microsecond_record(
 async def test_exact_locator_distinguishes_rows_in_one_millisecond(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证精确时间定位符可区分同一毫秒内的多条记录。
+
+    Args: app_client, db_session。
+    """
     table_id = await seed_table(app_client)
     receipt = await create_record(
         app_client, table_id, ts=LEGACY_STAMP, values={"产量": 7}
@@ -159,8 +162,7 @@ async def test_exact_locator_distinguishes_rows_in_one_millisecond(
 async def test_a_point_column_value_is_recorded_as_a_correction(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 点位汇总列的值不由人写、只由人「改」：落进 values_json 的话，下一轮
-    # 采集会把它覆盖掉，而用户以为自己填的数还在
+    """验证录入点位汇总列值时记录为人工修正。Args: app_client。"""
     table_id = await seed_table(
         app_client, key="温度", source="point", node_key=NODE_KEY
     )
@@ -178,6 +180,7 @@ async def test_a_point_column_value_is_recorded_as_a_correction(
 async def test_a_formula_column_cannot_be_written_by_hand(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证人工提交的公式列值会被忽略并按公式计算。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(
@@ -202,6 +205,7 @@ async def test_a_formula_column_cannot_be_written_by_hand(
 async def test_a_required_column_left_empty_is_a_client_error(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证必填列缺失时返回校验错误。Args: app_client。"""
     table_id = await seed_table(app_client, key="产量", is_required=True)
 
     response = await app_client.post(
@@ -215,7 +219,7 @@ async def test_a_required_column_left_empty_is_a_client_error(
 async def test_a_row_without_a_single_value_is_a_client_error(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # 一格都没填的行存下去就是一行永远解释不清的空记录
+    """验证未填写任何有效值的空记录会被拒绝。Args: app_client。"""
     table_id = await seed_table(app_client)
 
     response = await app_client.post(
@@ -229,6 +233,7 @@ async def test_a_row_without_a_single_value_is_a_client_error(
 async def test_a_default_value_is_enough_to_make_a_row(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证列默认值足以生成有效记录。Args: app_client。"""
     table_id = await seed_table(app_client, default_value=3)
 
     created = await create_record(
@@ -241,7 +246,7 @@ async def test_a_default_value_is_enough_to_make_a_row(
 async def test_editing_one_column_keeps_the_collected_value(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 合并写而不是整体覆盖：整体覆盖会把点位汇总列的修正与采集原值一起抹掉
+    """验证编辑单列时保留其他列的现有值与修正信息。Args: app_client。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     await create_column(
@@ -268,6 +273,7 @@ async def test_editing_one_column_keeps_the_collected_value(
 async def test_partial_edit_keeps_omitted_required_manual_values(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证局部编辑保留未提交的必填列值并允许清空非必填列。Args: app_client。"""
     table = await create_table(app_client)
     table_id = str(table["id"])
     await create_column(app_client, table_id, key="产量", is_required=True)
@@ -289,6 +295,7 @@ async def test_partial_edit_keeps_omitted_required_manual_values(
 async def test_explicit_null_cannot_clear_a_required_manual_value(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证显式传入空值无法清空必填人工列。Args: app_client。"""
     table_id = await seed_table(app_client, key="产量", is_required=True)
     before = await create_record(
         app_client, table_id, ts=FIRST_MOMENT, values={"产量": 30}
@@ -304,8 +311,7 @@ async def test_explicit_null_cannot_clear_a_required_manual_value(
 async def test_changing_the_data_time_keeps_the_row_identity(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ `ts` 是分区键，改它必须先删后插；`row_id` 与录入署名要原样带过去，
-    # 否则前端持有的引用当场失效、而「谁录的」这笔账也换了人
+    """验证修改记录数据时间时保留行标识与录入署名。Args: app_client。"""
     table_id = await seed_table(app_client)
     created = await create_record(
         app_client, table_id, ts=FIRST_MOMENT, values={"产量": 3}
@@ -327,6 +333,7 @@ async def test_changing_the_data_time_keeps_the_row_identity(
 async def test_the_row_is_gone_from_its_old_partition_after_a_move(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证修改数据时间后列表中不再保留旧时刻记录。Args: app_client。"""
     table_id = await seed_table(app_client)
     created = await create_record(
         app_client, table_id, ts=FIRST_MOMENT, values={"产量": 3}
@@ -345,6 +352,7 @@ async def test_the_row_is_gone_from_its_old_partition_after_a_move(
 async def test_a_missing_row_is_a_not_found(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证编辑不存在的记录返回未找到错误码。Args: app_client。"""
     table_id = await seed_table(app_client)
 
     response = await app_client.patch(
@@ -358,6 +366,7 @@ async def test_a_missing_row_is_a_not_found(
 async def test_deleting_a_row_reports_the_deleted_identity(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证删除记录后返回被删除的行标识。Args: app_client。"""
     table_id = await seed_table(app_client)
     created = await create_record(
         app_client, table_id, ts=FIRST_MOMENT, values={"产量": 3}
@@ -374,6 +383,7 @@ async def test_deleting_a_row_reports_the_deleted_identity(
 async def test_records_come_back_newest_first(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证记录列表默认按数据时间倒序返回。Args: app_client。"""
     table_id = await seed_table(app_client)
     await create_record(
         app_client, table_id, ts=FIRST_MOMENT, values={"产量": 1}
@@ -393,8 +403,7 @@ async def test_records_come_back_newest_first(
 async def test_the_cursor_walks_the_whole_table_without_repeats(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 游标而不是页码：`dataset_records` 是持续写入的时序集合，页码分页会在
-    # 翻页之间静默重复与漏行
+    """验证游标分页可无重复无遗漏地遍历全部记录。Args: app_client。"""
     table_id = await seed_table(app_client)
     moments = [f"2026-08-23T1{hour}:00:00.000Z" for hour in range(5)]
     for moment in moments:
@@ -419,6 +428,7 @@ async def test_the_cursor_walks_the_whole_table_without_repeats(
 async def test_the_cursor_does_not_lose_a_row_of_the_same_millisecond(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证游标翻页不会遗漏同一毫秒内的微秒差异记录。Args: app_client。"""
     table_id = await seed_table(app_client)
     moments = ["2026-08-23T10:00:00.000100Z", "2026-08-23T10:00:00.000900Z"]
     for moment in moments:
@@ -438,8 +448,7 @@ async def test_the_cursor_does_not_lose_a_row_of_the_same_millisecond(
 async def test_exactly_one_page_of_rows_is_not_reported_as_more(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 触顶判定多查一行：恰好只有 limit 行时数据是完整的，拿
-    # `len(rows) == limit` 猜会把它误报成还有下一页
+    """验证记录数恰好等于分页上限时不误报还有下一页。Args: app_client。"""
     table_id = await seed_table(app_client)
     for moment in (FIRST_MOMENT, SECOND_MOMENT):
         await create_record(app_client, table_id, ts=moment, values={"产量": 1})
@@ -453,6 +462,7 @@ async def test_exactly_one_page_of_rows_is_not_reported_as_more(
 async def test_a_time_filter_narrows_the_listing(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证起始时间筛选参数正确收窄列表结果。Args: app_client。"""
     table_id = await seed_table(app_client)
     for moment in (FIRST_MOMENT, SECOND_MOMENT):
         await create_record(app_client, table_id, ts=moment, values={"产量": 1})
@@ -467,8 +477,7 @@ async def test_a_time_filter_narrows_the_listing(
 async def test_a_malformed_time_filter_is_rejected_not_ignored(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 当成没给的话，一个写错格式的时间范围会静默退化成「不限」，而用户以为
-    # 自己筛过了
+    """验证非法时间筛选参数返回请求错误而非被忽略。Args: app_client。"""
     table_id = await seed_table(app_client)
 
     response = await app_client.get(f"{records_url(table_id)}?since=昨天")
@@ -479,8 +488,7 @@ async def test_a_malformed_time_filter_is_rejected_not_ignored(
 async def test_writing_a_record_marks_the_table_dirty_after_it_commits(
     app_client: httpx.AsyncClient, dirty_marks: FakeSetSink
 ) -> None:
-    # ⚠ 报脏走提交后钩子：提交前报，发布器抢先读到的是旧值，然后把它当新值
-    # 推出去（docs/DATASET_DESIGN.md §16）
+    """验证记录写入成功后将所属台账标记为脏。Args: app_client, dirty_marks。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"], key="产量")
     assert dirty_marks.members(DIRTY_KEY) == set()
@@ -495,7 +503,7 @@ async def test_writing_a_record_marks_the_table_dirty_after_it_commits(
 async def test_a_rejected_write_never_marks_the_table_dirty(
     app_context: AppContext, dirty_marks: FakeSetSink
 ) -> None:
-    # ⚠ 回滚掉的事务不该在外面留下「它成功了」的痕迹
+    """验证被拒绝的记录写入不会留下脏标记。Args: app_context, dirty_marks。"""
     client = app_context.client
     table = await create_table(client)
     await create_column(client, table["id"], key="产量", is_required=True)

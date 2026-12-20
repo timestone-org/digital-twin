@@ -1,4 +1,4 @@
-"""读取空调模块持有的固定分析版本引用。"""
+"""提供空调模块固定分析版本引用的查询能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -15,7 +15,7 @@ from platform_server.apps.hvac.models.workflow_binding import (
 async def has_workflow_version_bindings(
     session: AsyncSession, version_ids: Sequence[uuid.UUID]
 ) -> bool:
-    """检查固定版本是否关联空调预测。Args: session, version_ids。"""
+    """检查指定固定版本是否被空调模型引用。Args: session, version_ids。"""
     if not version_ids:
         return False
     existing = select(AcWorkflowBinding.model_version_id).where(

@@ -1,16 +1,6 @@
-"""函数名与元数。**元数的唯一真源**（docs/DATASET_DESIGN.md §5.3）。
+"""定义公式函数名与参数元数契约（docs/DATASET_DESIGN.md §5.3）。"""
 
-三张名单必须一致：本模块的 `SCALAR_FUNCS`（元数）、`functions` 的
-`SCALAR_IMPL ∪ LAZY_IMPL`（实现）、`catalog.FUNCTIONS`（喂给前端的目录）。
-⚠ 三者漂移不会自报家门——目录多一个，面板里点一下报「未知函数」；白名单多
-一个，求值期抛 KeyError；实现多一个，是一段看起来可用的死代码。三种症状看着
-都像别处坏了，故由契约测试锁死，不靠评审记忆。
-"""
-
-# 标量函数 → (最少参数, 最多参数)；`None` = 不限。
-# ⚠ 常量写成零参函数 `PI()` / `E()`：裸标识符一律判「未知标识符」是白名单
-# 安全的地基，不为常量开口子（docs/DATASET_DESIGN.md §5.3）
-SCALAR_FUNCS: dict[str, tuple[int, int | None]] = {
+SCALAR_FUNCS: dict[str, tuple[int, int | None]] = {  # 标量函数元数范围
     "ABS": (1, 1),
     "ROUND": (1, 2),
     "CEIL": (1, 1),
@@ -58,8 +48,7 @@ SCALAR_FUNCS: dict[str, tuple[int, int | None]] = {
     "OR": (2, None),
 }
 
-# 时间窗族；完整采样合计额外声明步长。
-WINDOW_FUNCS: tuple[str, ...] = (
+WINDOW_FUNCS: tuple[str, ...] = (  # 时间窗聚合函数名
     "SUM_OVER",
     "SUM_COMPLETE_OVER",
     "AVG_OVER",
@@ -71,8 +60,7 @@ WINDOW_FUNCS: tuple[str, ...] = (
     "ALL_ZERO_OVER",
 )
 
-# 整列族。签名固定 `FN_ALL({列})`，元数恒 (1, 1)
-ALL_FUNCS: tuple[str, ...] = (
+ALL_FUNCS: tuple[str, ...] = (  # 整列聚合函数名
     "MIN_ALL",
     "MAX_ALL",
     "AVG_ALL",
@@ -80,21 +68,13 @@ ALL_FUNCS: tuple[str, ...] = (
     "COUNT_ALL",
 )
 
-# 模型族只有一个成员。`PREDICT('模型标识', 实参…)`
-# ⚠ 第一个实参必须是**字符串字面量**：模型标识要在解析期就拿得到，才建得出
-# 预取键。实参个数不限，够不够由绑定说了算（docs/MODELING_DESIGN.md §7.4）
-PREDICT_FUNC = "PREDICT"
+PREDICT_FUNC = "PREDICT"  # 模型预测函数名
 
-# 跨行族只有一个成员
-PREV_FUNC = "PREV"
-# `PREV({列}, n)` 的 n 上限
-MAX_PREV_N = 100
-# 一次模型调用最多几个实参（含模型标识那一个）。⚠ 有上限不是省空间：
-# 它是个无界的入参列表
-MAX_PREDICT_ARGS = 33
+PREV_FUNC = "PREV"  # 跨行前值函数名
+MAX_PREV_N = 100  # 跨行前值最大回溯步数
+MAX_PREDICT_ARGS = 33  # 模型预测调用最大实参数
 
-# 三族的固定元数，给目录注入用；标量族的从 `SCALAR_FUNCS` 取
-FIXED_ARITY: dict[str, tuple[int, int]] = {
+FIXED_ARITY: dict[str, tuple[int, int]] = {  # 非标量函数固定元数
     PREV_FUNC: (1, 2),
     PREDICT_FUNC: (2, MAX_PREDICT_ARGS),
     **dict.fromkeys(WINDOW_FUNCS, (2, 2)),
@@ -104,5 +84,5 @@ FIXED_ARITY: dict[str, tuple[int, int]] = {
 
 
 def all_function_names() -> frozenset[str]:
-    """引擎认识的全部函数名（五族并集）。"""
+    """返回引擎支持的全部函数名集合。"""
     return frozenset(SCALAR_FUNCS) | frozenset(FIXED_ARITY)

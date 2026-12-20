@@ -1,10 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 大屏缩略图，进视口才去取图；取不到时画一张按 id 确定性生成的占位。
- *
- * ⚠ 一个项目下几十张卡片同时挂载，不懒加载就是几十个并发请求外加几十份
- * data URL 常驻内存。observer 在卸载与命中之后都要 disconnect。
- */
+/** @fileoverview 展示大屏缩略图，未获取或不可用时显示占位图。 */
+
 import { inject, computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { DtIcon } from '@dt/ui'
 
@@ -12,20 +8,17 @@ import { getDashboardThumbnail } from '@/api/dashboardThumbnail'
 import { CARD_IMAGE } from '../scripts/thumbnailCache'
 import { placeholderBlocks } from '../scripts/thumbnailPlaceholder'
 
-// ⚠ 缺省必须显式给 true：可选的布尔 prop 不传时会被强转成 false，于是所有
-// 没传这一项的地方都不再取图
 const props = withDefaults(
   defineProps<{
     dashboardId: string
     version?: string
-    /** 列表报的有没有存过图；false 时直接画占位不去取。缺省 = 不知道，照常取。 */
+    /** 是否存在已保存的缩略图。 */
     hasThumbnail?: boolean
   }>(),
   { hasThumbnail: true },
 )
 
-/** 提前一屏开始取图，滚动到位时图已经在了。 */
-const PRELOAD_MARGIN = '160px'
+const PRELOAD_MARGIN = '160px' // 视口外提前加载边距
 
 const cached = inject(CARD_IMAGE, null)
 const rootEl = ref<HTMLElement | null>(null)
@@ -37,6 +30,7 @@ let isAlive = true
 
 const blocks = computed(() => placeholderBlocks(props.dashboardId))
 
+/** 加载大屏缩略图数据。 */
 async function load(): Promise<void> {
   if (hasStarted) return
   hasStarted = true
@@ -44,16 +38,15 @@ async function load(): Promise<void> {
     const data = cached
       ? await cached(props.dashboardId, props.version ?? '')
       : (await getDashboardThumbnail(props.dashboardId))?.data
-    // ⚠ await 之后组件可能已经卸载：再写响应式状态会在死实例上触发更新
     if (isAlive) imageUrl.value = data ?? null
   } catch {
-    // 取不到图不是错误态，画占位就行——错误在这里弹一排 toast 才是灾难
     if (isAlive) imageUrl.value = null
   } finally {
     if (isAlive) isLoading.value = false
   }
 }
 
+/** 停止监听元素可见性。 */
 function stopObserving(): void {
   observer?.disconnect()
   observer = null

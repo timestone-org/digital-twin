@@ -7,9 +7,9 @@ from pathlib import Path
 
 from scripts.export_report_types import OpenApi, type_of
 
-ROOT = Path(__file__).resolve().parents[4]
-OUTPUT = ROOT / "web/packages/contracts/src/hvacCompliance.ts"
-NAMES = (
+ROOT = Path(__file__).resolve().parents[4]  # 仓库根目录
+OUTPUT = ROOT / "web/packages/contracts/src/hvacCompliance.ts"  # 输出契约文件
+NAMES = (  # 待导出的模型契约名称
     "SourceRangeOut",
     "StartupSourceCheckOut",
     "PredictionMode",
@@ -33,7 +33,7 @@ NAMES = (
     "AcWorkflowBindingsIn",
     "AcWorkflowCandidateOut",
 )
-ALIASES = (
+ALIASES = (  # 导出的类型别名映射
     ("StartupSourceCheck", "StartupSourceCheckOut"),
     ("AcModelPredictionMode", "PredictionMode"),
     ("AcModelCreateInput", "AcModelCreateIn"),
@@ -54,6 +54,7 @@ ALIASES = (
 
 
 def render() -> str:
+    """读取 OpenAPI 并生成空调达标 TypeScript 契约内容。"""
     schema = OpenApi.model_validate_json(
         (ROOT / "server/services/platform-server/openapi.json").read_text()
     )
@@ -86,6 +87,7 @@ def render() -> str:
 
 
 def main() -> None:
+    """校验或写出空调达标 TypeScript 契约文件。"""
     made = render()
     if "--check" in sys.argv:
         if OUTPUT.read_text() != made:

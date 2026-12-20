@@ -1,9 +1,4 @@
-"""来源面：跑一次同步。
-
-⚠ 来源挂在**顶层**而不是 `/knowledge-bases/{id}/sources/{id}:sync`：嵌套超过
-两层之后这条动作端点就没地方放了（api-contract §1）。列来源仍然挂在库下面——
-那是「一个库有哪些来源」，本来就是两层。
-"""
+"""提供平台来源的编辑、解绑与同步接口。"""
 
 import uuid
 from datetime import timedelta
@@ -41,7 +36,6 @@ ManageDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_MANAGE))]
 SessionsDep = Annotated[sync_service.Sessions, Depends(get_sync_sessions)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 WriteDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_WRITE))]
-# ⚠ 按请求造：来源集里握着这一次要转发的签名身份头
 SourcesDep = Annotated[tuple[KnowledgeSource, ...], Depends(request_sources)]
 
 
@@ -87,12 +81,7 @@ async def sync(
     source_id: uuid.UUID,
     sources: SourcesDep,
 ) -> ApiResponse[SyncOut]:
-    """把这一路来源里的新条目摄进来。
-
-    ⚠ **用调用者自己的身份**去打上游，不存任何凭据：存了的话，一次配置泄露
-    等于把那个人的权限交出去，而无人值守的 worker 会拿着它不停地读。
-
-    ⚠ 一次调用有页数上限；到顶就把游标存好并如实回 `has_more`。
+    """触发指定来源的一次增量同步。
 
     Args: sessions, container, _actor, source_id, sources。
     """
@@ -104,7 +93,7 @@ async def sync(
 def _deps(
     container: Container, sources: tuple[KnowledgeSource, ...]
 ) -> sync_service.SyncDeps:
-    """跑一次同步要的那几样。
+    """构造来源同步所需的依赖集合。
 
     Args: container, sources。
     """

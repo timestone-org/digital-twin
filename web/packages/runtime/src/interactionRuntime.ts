@@ -1,16 +1,5 @@
 /**
- * @fileoverview 节点联动的运行时引擎：显隐/互斥切换/节点弹窗/跨屏跳转。
- *
- * ⚠ 跳转本身**不在这里实现**：引擎只算出目标句柄，交给宿主传进来的导航口
- * （`InteractionPorts.navigate`）。引擎不认识路由、不认识登录态与公开态，
- * 也不判目标存不存在——认了任何一样，公开态与设计态就要在这里分叉。
- *
- * 铁律：运行时态与持久态严格分离——
- * 持久初始显隐是 `isVisible`（入库），联动产生的显隐是易失覆盖态（永不入库），
- * 最终可见性 = 覆盖态 ?? 持久态；弹窗同属易失态，换大屏或重新 init 即关闭。
- *
- * 宿主页面创建实例并 provide；渲染层 inject 后把控件的 `interaction` 事件转发
- * `dispatch`。没有 provider（编辑器画布、独立渲染）就是静默 no-op。
+ * @fileoverview 节点交互联动运行时，管理显隐切换、互斥激活、节点弹窗状态及跨屏导航事件的规则匹配与分发。
  */
 import { reactive, shallowRef, type InjectionKey, type ShallowRef } from 'vue'
 import type {
@@ -24,85 +13,89 @@ import type {
   InteractionShowAction,
 } from '@dt/contracts'
 
-/**
- * 宿主给引擎的口子。
- * ⚠ 缺席即静默 no-op：设计态画布、独立渲染与测试都不该跳走，而它们本来就
- * 不下发这个口——不给缺省实现，就不会有人靠「跳到哪去了」才发现忘了接。
- */
+/** 宿主向联动运行时提供的外部能力端口。 */
 export interface InteractionPorts {
-  /** 跳到某张大屏。句柄的含义由宿主自己解释（`DashboardHandle`）。 */
+  /** 跳转到指定大屏句柄。 */
   navigate?: (handle: DashboardHandle) => void
-  /**
-   * 当前这张屏的句柄，与 `navigate` 收的是同一套句柄（登录态是大屏 id，
-   * 公开态是公开令牌），同样由宿主解释——引擎只拿它跟规则里的目标比字符串。
-   * ⚠ 缺席即「推不出当前在哪一格」，选择类控件退回各自配置里的静态下标。
-   */
+  /** 获取当前大屏句柄。 */
   currentHandle?: () => DashboardHandle
 }
 
-/** 参与联动的一个节点：id 与它的持久初始显隐。 */
+/** 参与联动的节点及其初始可见性。 */
 export interface InteractionNode {
   nodeId: string
   isVisible: boolean
 }
 
-/** 进场时要重放的初始选中（分段切换的当前值），让互斥组一开屏就成立。 */
+/** 初始选中的节点值配置。 */
 export interface InitialSelection {
   nodeId: string
   value: string
 }
 
-/** 当前浮起的节点弹窗。 */
+/** 当前打开的节点弹窗信息。 */
 export interface ActiveModal {
-  /** 弹窗内容根节点 id，连同整棵子树一起渲染。 */
+  /** 弹窗展示的目标根节点标识。 */
   nodeId: string
-  /** 空串 = 不渲染标题栏。 */
+  /** 弹窗标题，为空时不显示标题栏。 */
   title: string
 }
 
-/** 装载规则后才能按本屏导航句柄确定页签初值。 */
+/** 初始选中列表或其延迟计算函数。 */
 type InitialSelections =
   readonly InitialSelection[] | (() => readonly InitialSelection[])
 
+/** 节点交互联动运行时实例接口。 */
 export interface InteractionRuntime {
-  /** 正在换文档时，保持当前文档对应的选中值。 */
+  /** 切换文档期间是否保持当前选中值。 */
   readonly holdActiveValue?: boolean
-  /** 重新装载规则与节点；易失显隐态与弹窗一并清零。 */
+  /**
+   * 重新装载规则、节点与初始选中状态并重置临时显隐与弹窗。
+   * @param rules 联动规则列表
+   * @param nodes 参与联动的节点列表
+   * @param initialSelections 初始选中状态或其提供函数
+   */
   init(
     rules: readonly InteractionRule[],
     nodes: readonly InteractionNode[],
     initialSelections?: InitialSelections,
   ): void
-  /** 控件上抛事件 → 命中规则 → 改运行时显隐 / 开关弹窗。 */
+  /**
+   * 分发指定源节点触发的联动事件。
+   * @param sourceNodeId 触发事件的节点标识
+   * @param event 联动事件对象
+   */
   dispatch(sourceNodeId: string, event: InteractionEvent): void
-  /** 节点当前可见性：易失覆盖优先，回退持久初始态；不认识的节点算可见。 */
+  /**
+   * 查询指定节点当前的可见性。
+   * @param nodeId 目标节点标识
+   */
   isVisible(nodeId: string): boolean
-  /** 当前浮起的弹窗；null = 无。 */
+  /** 当前打开的弹窗状态。 */
   readonly activeModal: ShallowRef<ActiveModal | null>
-  /** 关闭当前弹窗，幂等。 */
+  /** 关闭当前打开的弹窗。 */
   closeModal(): void
   /**
-   * 该节点是否真配了以它为 source 的规则（可按事件名过滤）。
-   * 渲染层据此推导 `meta.interactive`——配了规则才摆出可点击外观，
-   * 避免「模块可点但没配规则 → 点了没反应」。
+   * 判断指定源节点是否配置了联动规则。
+   * @param sourceNodeId 源节点标识
+   * @param event 可选的事件名过滤条件
    */
   hasRules(sourceNodeId: string, event?: InteractionEventName): boolean
   /**
-   * 这个源节点此刻该选中的值：它的按值跳转规则里，目标就是当前这张屏的
-   * 那一条路由的值。渲染层据此下发 `meta.activeValue`。
-   * 空串 = 推不出（宿主没给当前句柄 / 没有一条路由指向本屏）。
+   * 获取源节点在按值跳转规则中对应当前大屏的选中值。
+   * @param sourceNodeId 源节点标识
    */
   activeValueOf(sourceNodeId: string): string
 }
 
+// 联动运行时依赖注入键
 export const INTERACTION_KEY: InjectionKey<InteractionRuntime> =
   Symbol('dt-interaction')
 
 /**
- * 丢弃 setActive 规则里 value 已不在源控件选项集内的陈旧组。
- * ⚠ 不清的话：分段切换删掉某选项后，互斥语义会拿「当前值 ≠ 陈旧组值」
- * 把那组目标错误隐藏。保存前与运行时 init 前各 reconcile 一次。
- * @param itemsOf 源节点当前的选项键；不是分段切换或找不到时给 null（规则不动）
+ * 过滤互斥切换规则中已不存在于源控件选项内的失效分组。
+ * @param rules 待清理的联动规则列表
+ * @param itemsOf 查询指定源节点当前选项键的函数
  */
 export function reconcileSetActiveGroups(
   rules: readonly InteractionRule[],
@@ -123,36 +116,50 @@ export function reconcileSetActiveGroups(
   })
 }
 
-/** 一个联动实例的全部状态。 */
+/** 联动运行时内部状态容器。 */
 interface RuntimeState {
-  /** 易失显隐覆盖：nodeId → 布尔；缺席回退持久态。 */
+  /** 临时显隐覆盖映射。 */
   overrides: Record<string, boolean>
-  /** 规则表响应式：hasRules 在渲染期被读，init 换表后可点击外观要跟着重算。 */
+  /** 当前生效的联动规则列表。 */
   rules: ShallowRef<readonly InteractionRule[]>
   activeModal: ShallowRef<ActiveModal | null>
-  /** 节点表响应式：isVisible 在无覆盖时回退持久态，init 换节点后须触发重算。 */
+  /** 当前参与联动的节点列表。 */
   nodes: ShallowRef<readonly InteractionNode[]>
   ports: InteractionPorts
 }
 
+/**
+ * 查询节点的持久初始可见性，未知节点默认可见。
+ * @param state 联动运行时状态
+ * @param nodeId 目标节点标识
+ */
 function persistedVisible(state: RuntimeState, nodeId: string): boolean {
   return (
     state.nodes.value.find((node) => node.nodeId === nodeId)?.isVisible ?? true
   )
 }
 
+/**
+ * 查询节点当前的有效可见性。
+ * @param state 联动运行时状态
+ * @param nodeId 目标节点标识
+ */
 function currentVisible(state: RuntimeState, nodeId: string): boolean {
   return state.overrides[nodeId] ?? persistedVisible(state, nodeId)
 }
 
+/**
+ * 判断节点是否存在于当前联动节点列表中。
+ * @param state 联动运行时状态
+ * @param nodeId 目标节点标识
+ */
 function knows(state: RuntimeState, nodeId: string): boolean {
   return state.nodes.value.some((node) => node.nodeId === nodeId)
 }
 
 /**
- * 事件携带值收成互斥比对用的键。
- * ⚠ 只有原始值有意义（选项键就是字符串）：空值与对象一律收成空串，
- * 比不中任何配了值的组，也就是整组隐藏。
+ * 将事件值规范化为用于匹配分组或路由的字符串键。
+ * @param value 事件携带的原始值
  */
 function selectedKey(value: unknown): string {
   if (typeof value === 'string') return value
@@ -162,7 +169,12 @@ function selectedKey(value: unknown): string {
   return ''
 }
 
-/** 互斥切换：命中组的目标显示，其余组的目标隐藏。 */
+/**
+ * 执行互斥激活切换动作，仅显示命中分组的目标节点。
+ * @param state 联动运行时状态
+ * @param action 互斥切换动作配置
+ * @param event 触发动作的联动事件
+ */
 function applySetActive(
   state: RuntimeState,
   action: InteractionSetActiveAction,
@@ -183,7 +195,11 @@ function applySetActive(
   }
 }
 
-/** show / hide / toggle：逐个目标改易失显隐。 */
+/**
+ * 执行目标节点的显示、隐藏或切换可见性动作。
+ * @param state 联动运行时状态
+ * @param action 显隐切换动作配置
+ */
 function applyVisibility(
   state: RuntimeState,
   action: InteractionShowAction,
@@ -197,36 +213,44 @@ function applyVisibility(
 }
 
 /**
- * navigate：把句柄原样交给宿主。
- * ⚠ 空句柄是「还没挑目标」而不是一个能跳的地方，直接不叫宿主——
- * 叫了的话宿主要么跳去一个 404，要么自己再判一次空，判漏就是「点了没反应」。
+ * 通过宿主导航端口跳转到非空目标大屏句柄。
+ * @param state 联动运行时状态
+ * @param target 目标大屏句柄
  */
 function applyNavigate(state: RuntimeState, target: DashboardHandle): void {
   if (target === '') return
   state.ports.navigate?.(target)
 }
 
-/** navigateByValue：按事件携带值挑一条路由，比不中就不跳。 */
+/**
+ * 根据事件值匹配跳转路由并触发导航。
+ * @param state 联动运行时状态
+ * @param action 按值跳转动作配置
+ * @param event 触发动作的联动事件
+ */
 function applyNavigateByValue(
   state: RuntimeState,
   action: InteractionNavigateByValueAction,
   event: InteractionEvent,
 ): void {
   const selected = selectedKey(event.value)
-  // ⚠ 没带值的事件一律不跳：整块可点（`hostClickable`）上抛的 click 没有 value，
-  // 不挡的话它会命中「值留空」的那条路由，表现成随手点一下就换屏
   if (selected === '') return
   const hit = action.routes.find((route) => route.value === selected)
   if (hit !== undefined) applyNavigate(state, hit.target)
 }
 
+/**
+ * 按动作类型分发并执行单条联动动作。
+ * @param state 联动运行时状态
+ * @param action 联动动作配置
+ * @param event 触发动作的联动事件
+ */
 function applyAction(
   state: RuntimeState,
   action: InteractionAction,
   event: InteractionEvent,
 ): void {
   if (action.type === 'openModal') {
-    // 目标已删或规则脏了就不开：一个空白浮层比「点了没反应」更糟
     if (knows(state, action.target)) {
       state.activeModal.value = {
         nodeId: action.target,
@@ -254,7 +278,11 @@ function applyAction(
   applyVisibility(state, action)
 }
 
-/** 进场重放：只重放 select 事件上的互斥组，让分段切换一开屏就成立。 */
+/**
+ * 重放初始选中值对应的互斥切换规则。
+ * @param state 联动运行时状态
+ * @param initialSelections 初始选中列表
+ */
 function applyInitialSelections(
   state: RuntimeState,
   initialSelections: readonly InitialSelection[],
@@ -272,6 +300,13 @@ function applyInitialSelections(
   }
 }
 
+/**
+ * 初始化联动运行时的规则、节点与初始选中状态。
+ * @param state 联动运行时状态
+ * @param nextRules 新的联动规则列表
+ * @param nextNodes 新的节点列表
+ * @param initialSelections 初始选中状态或其提供函数
+ */
 function initIn(
   state: RuntimeState,
   nextRules: readonly InteractionRule[],
@@ -280,7 +315,6 @@ function initIn(
 ): void {
   state.rules.value = nextRules
   state.nodes.value = nextNodes
-  // 清键但保留对象引用，维持既有的响应式订阅
   for (const key of Object.keys(state.overrides)) delete state.overrides[key]
   state.activeModal.value = null
   applyInitialSelections(
@@ -291,6 +325,12 @@ function initIn(
   )
 }
 
+/**
+ * 匹配并执行指定源节点事件命中的所有联动规则。
+ * @param state 联动运行时状态
+ * @param sourceNodeId 触发事件的源节点标识
+ * @param event 联动事件对象
+ */
 function dispatchIn(
   state: RuntimeState,
   sourceNodeId: string,
@@ -304,10 +344,9 @@ function dispatchIn(
 }
 
 /**
- * 指向当前这张屏的那条路由的值。
- * ⚠ 只认按值跳转：单目标跳转不带值，拿它推「当前哪一格」只会指到一格
- * 与它毫无关系的页签上。
- * @param sourceNodeId 事件源节点
+ * 查找源节点按值跳转规则中指向当前大屏句柄的路由值。
+ * @param state 联动运行时状态
+ * @param sourceNodeId 源节点标识
  */
 function activeValueIn(state: RuntimeState, sourceNodeId: string): string {
   const handle = state.ports.currentHandle?.() ?? ''
@@ -323,6 +362,12 @@ function activeValueIn(state: RuntimeState, sourceNodeId: string): string {
   return ''
 }
 
+/**
+ * 判断源节点是否存在匹配的联动规则。
+ * @param state 联动运行时状态
+ * @param sourceNodeId 源节点标识
+ * @param event 可选的事件名过滤条件
+ */
 function hasRulesIn(
   state: RuntimeState,
   sourceNodeId: string,
@@ -336,8 +381,8 @@ function hasRulesIn(
 }
 
 /**
- * 创建一个联动运行时实例；覆盖态与弹窗态只存内存。
- * @param ports 宿主的口子；不给就是「跳转这一档静默不生效」
+ * 创建一个仅存内存态的节点交互联动运行时实例。
+ * @param ports 宿主提供的外部导航与句柄端口
  */
 export function createInteractionRuntime(
   ports: InteractionPorts = {},

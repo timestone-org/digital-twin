@@ -17,6 +17,7 @@ from integration.modeling_helpers import (
 async def test_old_open_editor_cannot_replace_an_attached_chart(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证旧编辑器无法覆盖观察图且修订号保护生效。Args: app_client。"""
     old_graph = linear_graph("energy")
     created = await create_pipeline(app_client, "observe-conflict", old_graph)
     url = f"{PIPELINES}/{created['id']}"
@@ -68,6 +69,10 @@ async def test_old_open_editor_cannot_replace_an_attached_chart(
 async def _check_legacy_reads(
     app_client: httpx.AsyncClient, url: str, old_graph: dict[str, Any]
 ) -> None:
+    """校验旧版读取与校验响应不包含观察图新字段。
+
+    Args: app_client, url, old_graph。
+    """
     legacy = data_of(await app_client.get(url))
     assert "graph_revision" not in legacy
     assert "computation_key" not in legacy

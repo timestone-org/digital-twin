@@ -1,8 +1,4 @@
-"""空调面自己的依赖注入件。
-
-组合根、事务与闸 2 是服务级公共件，在 `platform_server.deps` 里；本模块只补
-空调面自己的分片投递、外库读侧、会话表与写值口。
-"""
+"""空调业务模块的依赖注入与装配入口。"""
 
 from dataclasses import dataclass
 from typing import Annotated
@@ -59,11 +55,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class Dispatcher:
-    """把分片任务交出去的那只手。
-
-    请求事务在发送响应前完成，后台投递用独立会话读取已提交的批次。
-    `ac_startup_service.request_rebuild` 管理自身的重建事务。
-    """
+    """封装提交后的分片与训练任务后台投递能力。"""
 
     stream: StreamLike
     target: StreamGroup
@@ -72,7 +64,7 @@ class Dispatcher:
     tasks: BackgroundTasks
 
     def after_commit(self, plan: ShardDispatch) -> None:
-        """排一次提交后的分片投递。
+        """注册提交后的分片任务投递。
 
         Args: plan。
         """
@@ -85,7 +77,7 @@ class Dispatcher:
         )
 
     def after_commit_training(self, message: TrainMessage) -> None:
-        """排一次提交后的训练投递。
+        """注册提交后的训练任务投递。
 
         Args: message。
         """
@@ -101,9 +93,7 @@ class Dispatcher:
 def get_sessions(
     container: Annotated[Container, Depends(get_container)],
 ) -> Sessions:
-    """开短事务的那一面。预测下发要开三个互不相干的短事务，不能借请求那条。
-
-    ⚠ 测试用 `dependency_overrides` 换成用例那条回滚事务。
+    """获取短事务会话工厂。
 
     Args: container。
     """
@@ -115,7 +105,7 @@ def get_dispatcher(
     tasks: BackgroundTasks,
     sessions: Annotated[Sessions, Depends(get_sessions)],
 ) -> Dispatcher:
-    """装出提交后投递用的那只手。测试用 `dependency_overrides` 换成假件。
+    """创建提交后的任务投递器。
 
     Args: container, tasks, sessions。
     """
@@ -140,7 +130,7 @@ def get_dispatcher(
 def get_ac_source_reader(
     container: Annotated[Container, Depends(get_container)],
 ) -> AcSourceReader:
-    """外部只读库的读取面。测试用 `dependency_overrides` 换成假件。
+    """获取外部只读数据源读取器。
 
     Args: container。
     """
@@ -155,20 +145,27 @@ def get_workflow_inference(
     store: Annotated[ObjectStore, Depends(get_object_store)],
     reader: Annotated[AcSourceReader, Depends(get_ac_source_reader)],
 ) -> WorkflowInference:
-    """复用数据分析推理池和制品存储。"""
+    """获取工作流推理服务。
+
+    Args: container, store, reader。
+    """
     return WorkflowInference(container.model_inference, store, reader)
 
 
 def get_hvac_timezone(
     container: Annotated[Container, Depends(get_container)],
 ) -> str:
+    """获取空调数据源时区配置。
+
+    Args: container。
+    """
     return container.settings.acsource_timezone
 
 
 def get_node_writer(
     container: Annotated[Container, Depends(get_container)],
 ) -> NodeWriter:
-    """opcua-server 的下发面。测试用 `dependency_overrides` 换成假件。
+    """获取设备点位下发器。
 
     Args: container。
     """
@@ -181,7 +178,7 @@ def get_manage_gate(
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteGate:
-    """长任务入口用的写上下文：`ac:manage` 身份 + 可选的幂等键。
+    """构造管理类长任务写操作上下文。
 
     Args: container, caller, idempotency_key, session。
     """
@@ -194,7 +191,10 @@ def get_manage_gate(
 
 
 def build_ac_dispatcher(container: Container) -> AcDispatchWorker:
-    """装配 HVAC 待投递任务的补投循环。Args: container。"""
+    """装配空调待投递任务的补投工作器。
+
+    Args: container。
+    """
     settings = container.settings
     return AcDispatchWorker(
         container.database,

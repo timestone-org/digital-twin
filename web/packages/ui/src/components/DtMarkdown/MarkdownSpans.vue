@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 行内片段的渲染：粗体、斜体、删除线、行内代码、链接。
- *
- * ⚠ 一律渲染成**文本节点**，一处 `v-html` 都没有。正文里随时可能出现一个裸
- * `<`，或者一整段复读回来的 HTML——走 `v-html` 的话那就是一个直通的
- * XSS 落点。
- *
- * ⚠ 外链一律 `rel="noopener noreferrer"`：不带的话新开的那一页能通过
- * `window.opener` 把本页导航走。
- */
+/** @fileoverview Markdown 行内片段渲染组件，支持粗体、斜体、删除线、行内代码与链接。 */
 import { computed } from 'vue'
 
 import type { MdSpan } from './inline'
@@ -46,7 +37,6 @@ const rendered = computed(() => markdownRows(props.spans))
 
 <style scoped lang="scss">
 .md-spans {
-  /* ⚠ 必须是 inline：块级会让「粗体」独占一行 */
   display: inline;
 }
 

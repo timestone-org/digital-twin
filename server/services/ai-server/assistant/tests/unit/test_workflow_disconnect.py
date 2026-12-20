@@ -12,9 +12,11 @@ from ai_assistant.apps.workflow.schemas import WorkflowProposalOut
 
 
 async def test_disconnected_request_cancels_the_active_proposal() -> None:
+    """验证客户端断开连接时会取消正在执行的建议任务。"""
     started, finished = asyncio.Event(), asyncio.Event()
 
     async def work() -> WorkflowProposalOut:
+        """模拟挂起直至被取消的建议生成任务。"""
         started.set()
         try:
             await asyncio.Future()
@@ -23,6 +25,7 @@ async def test_disconnected_request_cancels_the_active_proposal() -> None:
         raise AssertionError("the work should be cancelled")
 
     async def receive() -> Message:
+        """在任务启动后发送断开连接消息。"""
         await started.wait()
         return {"type": "http.disconnect"}
 

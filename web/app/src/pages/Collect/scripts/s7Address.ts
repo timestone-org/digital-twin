@@ -1,12 +1,11 @@
-/**
- * @fileoverview 西门子 S7 点位寻址串校验、可视化构造、西门子经典记法解析与
- * 读包合包估算，与后端 `collectwire.s7` 逐字同口径。
- */
+/** @fileoverview 西门子 S7 点位寻址串的构造、校验与经典记法解析。 */
 import type { CollectDataType, DtSelectOption } from '@dt/contracts'
 
-export const S7_AREAS = ['db', 'm', 'i', 'q', 'v'] as const
+export const S7_AREAS = ['db', 'm', 'i', 'q', 'v'] as const // 支持的 S7 存储区列表
+/** S7 存储区类型。 */
 export type S7Area = (typeof S7_AREAS)[number]
 
+// 支持的 S7 解码类型列表
 export const S7_VALUE_KINDS = [
   'bool',
   'int8',
@@ -21,8 +20,10 @@ export const S7_VALUE_KINDS = [
   'string',
   'char',
 ] as const
+/** S7 解码类型。 */
 export type S7ValueKind = (typeof S7_VALUE_KINDS)[number]
 
+/** 已解析的规范 S7 寻址信息。 */
 export interface ParsedS7Address {
   readonly area: S7Area
   readonly dbNumber: number
@@ -35,10 +36,12 @@ export interface ParsedS7Address {
   readonly canonical: string
 }
 
+/** S7 寻址串校验结果。 */
 export type S7AddressCheck =
   | { dataType: CollectDataType; parsed: ParsedS7Address; error: null }
   | { dataType: null; parsed: null; error: string }
 
+/** 西门子经典地址记法的解析结果。 */
 export interface S7ClassicParseResult {
   readonly area: S7Area
   readonly dbNumber: number
@@ -49,6 +52,7 @@ export interface S7ClassicParseResult {
   readonly ambiguousNote: string | null
 }
 
+// 存储区下拉选项
 export const S7_AREA_OPTIONS: readonly DtSelectOption[] = [
   { value: 'db', label: 'DB 数据块（DB1..DB65535）' },
   { value: 'm', label: 'M 标志存储区（Merker）' },
@@ -57,6 +61,7 @@ export const S7_AREA_OPTIONS: readonly DtSelectOption[] = [
   { value: 'v', label: 'V 变量存储区（S7-200 Smart）' },
 ]
 
+// 解码类型下拉选项
 export const S7_VALUE_KIND_OPTIONS: readonly DtSelectOption[] = [
   { value: 'bool', label: 'BOOL · 位值（1 bit）' },
   { value: 'int16', label: 'INT · 有符号 16 位（int16 · 2B）' },
@@ -72,6 +77,7 @@ export const S7_VALUE_KIND_OPTIONS: readonly DtSelectOption[] = [
   { value: 'char', label: 'CHAR[N] · 定长字符数组（N 字节）' },
 ]
 
+// 固定字节宽度的解码类型映射
 const FIXED_KINDS = new Map<
   S7ValueKind,
   { readonly width: number; readonly type: CollectDataType }
@@ -88,17 +94,24 @@ const FIXED_KINDS = new Map<
   ['time', { width: 4, type: 'int' }],
 ])
 
-const ADDRESS_SPACE_SIZE = 65_536
-const MAX_STRING_LENGTH = 200
-const DB_PATTERN = /^db([1-9]\d*)$/
-const STR_KIND_PATTERN = /^(string|char)\[([1-9]\d*)\]$/
-const INT_PATTERN = /^\d+$/
+const ADDRESS_SPACE_SIZE = 65_536 // 单区地址空间字节上限
+const MAX_STRING_LENGTH = 200 // 字符串类型最大字节长度
+const DB_PATTERN = /^db([1-9]\d*)$/ // DB 存储区格式匹配模式
+const STR_KIND_PATTERN = /^(string|char)\[([1-9]\d*)\]$/ // 字符串类型格式匹配模式
+const INT_PATTERN = /^\d+$/ // 非负整数偏移匹配模式
 
+/**
+ * 构造校验失败结果。
+ * @param error 错误说明
+ */
 function invalid(error: string): S7AddressCheck {
   return { dataType: null, parsed: null, error }
 }
 
-/** 构造规范 S7 寻址串。@param parts 寻址各段 */
+/**
+ * 构造规范 S7 寻址串。
+ * @param parts 寻址各段参数
+ */
 export function formatS7Address(parts: {
   area: S7Area
   dbNumber: number
@@ -120,7 +133,10 @@ export function formatS7Address(parts: {
   return `${areaToken}:${offsetToken}:${kindToken}`
 }
 
-/** 给出对应的西门子经典记法，便于对照 TIA Portal 偏移表。@param parsed 已解析地址 */
+/**
+ * 生成对应的西门子经典地址记法。
+ * @param parsed 已解析的 S7 地址
+ */
 export function classicS7Label(parsed: ParsedS7Address): string {
   const prefix =
     parsed.area === 'db' ? `DB${parsed.dbNumber}.DB` : parsed.area.toUpperCase()
@@ -136,7 +152,10 @@ export function classicS7Label(parsed: ParsedS7Address): string {
   return `${prefix}B${parsed.byteOffset} (${parsed.byteSize}B)`
 }
 
-/** 解析并校验规范 S7 寻址串。@param address 寻址串 */
+/**
+ * 解析并校验规范 S7 寻址串。
+ * @param address 待校验的寻址串
+ */
 export function checkS7Address(address: string): S7AddressCheck {
   const parts = address.trim().toLowerCase().split(':')
   if (parts.length !== 3)
@@ -173,6 +192,10 @@ export function checkS7Address(address: string): S7AddressCheck {
   return { dataType: parsed.dataType, parsed, error: null }
 }
 
+/**
+ * 解析存储区标识及 DB 编号。
+ * @param raw 原始存储区文本
+ */
 function parseArea(raw: string): { area: S7Area; dbNumber: number } | string {
   if (raw === 'i' || raw === 'q' || raw === 'm' || raw === 'v')
     return { area: raw, dbNumber: 0 }
@@ -183,6 +206,10 @@ function parseArea(raw: string): { area: S7Area; dbNumber: number } | string {
   return { area: 'db', dbNumber }
 }
 
+/**
+ * 解析解码类型及其字节宽度与平台数据类型。
+ * @param raw 原始类型文本
+ */
 function parseKind(raw: string):
   | {
       kind: S7ValueKind
@@ -215,6 +242,11 @@ function parseKind(raw: string):
   }
 }
 
+/**
+ * 解析字节偏移及可选的位偏移。
+ * @param raw 原始偏移文本
+ * @param isBool 是否为布尔位地址
+ */
 function parseOffset(
   raw: string,
   isBool: boolean,
@@ -241,15 +273,14 @@ function parseOffset(
   return { byteOffset, bitOffset: null }
 }
 
-const CLASSIC_DB_BIT = /^db([1-9]\d*)\.dbx(\d+)\.([0-7])$/i
-const CLASSIC_DB_NUM = /^db([1-9]\d*)\.db([bwd])(\d+)$/i
-const CLASSIC_AREA_BIT = /^([iqmv])(\d+)\.([0-7])$/i
-const CLASSIC_AREA_NUM = /^([iqmv])([bwd])(\d+)$/i
+const CLASSIC_DB_BIT = /^db([1-9]\d*)\.dbx(\d+)\.([0-7])$/i // DB 位地址经典记法匹配模式
+const CLASSIC_DB_NUM = /^db([1-9]\d*)\.db([bwd])(\d+)$/i // DB 数值地址经典记法匹配模式
+const CLASSIC_AREA_BIT = /^([iqmv])(\d+)\.([0-7])$/i // 非 DB 位地址经典记法匹配模式
+const CLASSIC_AREA_NUM = /^([iqmv])([bwd])(\d+)$/i // 非 DB 数值地址经典记法匹配模式
 
 /**
- * 识别常见西门子经典写法（如 `DB10.DBX0.3`、`DB10.DBD8`、`VW100`、`M0.0`），
- * 方便工程师从 TIA Portal / Step7 直接粘贴后自动拆分进构造器。
- * @param input 用户粘贴的原始文本
+ * 识别常见西门子经典地址记法并拆分为结构化字段。
+ * @param input 原始地址文本
  */
 export function parseClassicS7Notation(
   input: string,
@@ -301,6 +332,10 @@ export function parseClassicS7Notation(
   return null
 }
 
+/**
+ * 将单字母存储区标识规范化为 S7Area。
+ * @param raw 原始存储区字符
+ */
 function toArea(raw: string): S7Area {
   const lower = raw.toLowerCase()
   if (lower === 'i' || lower === 'q' || lower === 'm' || lower === 'v')
@@ -308,6 +343,13 @@ function toArea(raw: string): S7Area {
   return 'm'
 }
 
+/**
+ * 根据经典地址宽度字符构造默认数值型解析结果。
+ * @param area 存储区类型
+ * @param dbNumber DB 块编号
+ * @param widthCode 宽度标识（b/w/d）
+ * @param byteOffset 字节偏移量
+ */
 function numericClassic(
   area: S7Area,
   dbNumber: number,

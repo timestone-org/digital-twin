@@ -1,10 +1,4 @@
-/**
- * @fileoverview 锁住建模接口的 URL 形状、方法、载荷，以及**每一条都带 platform
- * 前缀**、每个不可重放的写动作都带幂等键。
- *
- * ⚠ 漏给 `baseUrl` 不会有任何编译期报错：请求会打到 `/api/v1/auth/...`，边缘按
- * 前缀反代，拿回来的是一个 404 信封——现象是「这个页面没数据」，与真实原因隔得极远。
- */
+/** @fileoverview 建模接口的请求路径、前缀、参数与幂等键契约测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ModelingBinding, ModelingGraph } from '@dt/contracts'
@@ -13,13 +7,12 @@ import * as client from '@/api/client'
 import * as modeling from '@/api/modeling'
 import { PLATFORM_BASE_URL } from '@/config/app'
 
-const EMPTY_GRAPH: ModelingGraph = { format_version: '1', nodes: [], edges: [] }
-const STAMP = '2026-01-01T00:00:00.000Z'
+const EMPTY_GRAPH: ModelingGraph = { format_version: '1', nodes: [], edges: [] } // 示例空建模图
+const STAMP = '2026-01-01T00:00:00.000Z' // 示例时间戳
 
 let requestMock: ReturnType<typeof vi.fn<typeof client.request>>
 
 beforeEach(() => {
-  // ⚠ 两个入口都要桩：取数走 requestData，204 的删除走 request
   requestMock = vi
     .fn<typeof client.request>()
     .mockResolvedValue({ items: [], page: 1, size: 200, total: 0 })
@@ -31,15 +24,21 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 读取最近一次请求调用的路径与选项。 */
 function call(): [string, Record<string, unknown>] {
   const args = requestMock.mock.calls.at(-1)
   return [args?.[0] as string, (args?.[1] ?? {}) as Record<string, unknown>]
 }
 
+/**
+ * 读取请求选项中的请求头映射。
+ * @param options 请求选项对象
+ */
 function headersOf(options: Record<string, unknown>): Record<string, string> {
   return (options['headers'] ?? {}) as Record<string, string>
 }
 
+/** 验证读取部署详情透传或省略取消信号。 */
 it('部署详情补取修订号时透传取消信号', async () => {
   const controller = new AbortController()
   await modeling.getModelDeployment('deployment-1', controller.signal)
@@ -51,6 +50,7 @@ it('部署详情补取修订号时透传取消信号', async () => {
   expect(call()[1]['signal']).toBeUndefined()
 })
 
+/** 验证更新部署启停状态携带预期修订号。 */
 it('部署启停保留各自expected_revision作为并发保护', async () => {
   await modeling.updateModelDeployment('deployment-1', {
     is_enabled: false,
@@ -66,6 +66,7 @@ it('部署启停保留各自expected_revision作为并发保护', async () => {
   ])
 })
 
+/** 验证切换固定版本时每次确认生成独立幂等键。 */
 it('选择固定版本时，每个不同确认请求有自己的命令键', async () => {
   const body = { model_version_id: 'v2', expected_revision: 7 }
   await modeling.updateModelDeployment('deployment-1', body)
@@ -80,6 +81,7 @@ it('选择固定版本时，每个不同确认请求有自己的命令键', asyn
   expect(first).not.toEqual(second)
 })
 
+/** 验证目录查询请求使用平台前缀并透传取消信号。 */
 it('BDM 目录走平台代理并传递取消信号', async () => {
   const controller = new AbortController()
   await modeling.listModelingBdmCatalog(
@@ -96,11 +98,13 @@ it('BDM 目录走平台代理并传递取消信号', async () => {
   ])
 })
 
+/** 验证目录查询支持指定每页条数。 */
 it('BDM 单页目录支持指定每页条数', async () => {
   await modeling.listModelingBdmCatalog({ kind: 'formula', page: 2, size: 200 })
   expect(call()[1]['query']).toEqual({ kind: 'formula', page: 2, size: 200 })
 })
 
+/** 验证能管配置能力查询与取消信号透传。 */
 it('能管配置能力经平台读取并传递取消信号', async () => {
   await modeling.getModelingBdmCapabilities()
   expect(call()).toEqual([
@@ -112,6 +116,7 @@ it('能管配置能力经平台读取并传递取消信号', async () => {
   expect(call()[1]['signal']).toBe(controller.signal)
 })
 
+/** 验证指标查询参数与取消信号透传。 */
 it('指标绑定仅向平台代理传递编码和分页，保留取消信号', async () => {
   const controller = new AbortController()
   const query = { code: 'energy.intensity', page: 2, size: 50 }
@@ -124,6 +129,7 @@ it('指标绑定仅向平台代理传递编码和分页，保留取消信号', a
   expect(call()[1]['signal']).toBeUndefined()
 })
 
+/** 验证点位编码与不可查询参数透传。 */
 it('点位完整编码与不可查询开关按接口字段传递', async () => {
   await modeling.listModelingBdmCatalog({
     kind: 'point',
@@ -140,6 +146,7 @@ it('点位完整编码与不可查询开关按接口字段传递', async () => {
   })
 })
 
+/** 验证不同类型目录查询均传递名称筛选条件。 */
 it.each(['point', 'raw', 'formula'] as const)(
   '%s 目录按名称向平台代理传递过滤',
   async (kind) => {
@@ -153,6 +160,7 @@ it.each(['point', 'raw', 'formula'] as const)(
   },
 )
 
+/** 验证属性名称与系统筛选条件同时传递。 */
 it('属性名称和系统条件同时传递', async () => {
   await modeling.listModelingBdmCatalog({
     kind: 'raw',
@@ -169,6 +177,7 @@ it('属性名称和系统条件同时传递', async () => {
   })
 })
 
+/** 验证系统目录查询与取消信号透传。 */
 it('系统目录经平台鉴权并支持取消', async () => {
   const controller = new AbortController()
   await modeling.listModelingBdmSystems(controller.signal)
@@ -183,6 +192,7 @@ it('系统目录经平台鉴权并支持取消', async () => {
   ])
 })
 
+// 建模接口调用样例清单
 const CALLS: [string, () => Promise<unknown>][] = [
   ['listModelingOperators', () => modeling.listModelingOperators()],
   ['listModelingPipelines', () => modeling.listModelingPipelines()],
@@ -234,7 +244,9 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ['deleteModelingBinding', () => modeling.deleteModelingBinding('b1')],
 ]
 
+/** 平台前缀校验测试。 */
 describe('每一条都打 platform 前缀', () => {
+  /** 验证各建模接口均使用平台前缀。 */
   it.each(CALLS)('%s', async (_name, run) => {
     await run()
 
@@ -243,9 +255,7 @@ describe('每一条都打 platform 前缀', () => {
     expect(path.startsWith('/modeling-')).toBe(true)
   })
 
-  // ⚠ 前缀由 `baseUrl` 给，路径里**不能再写一遍**：客户端是 `${baseUrl}${path}`
-  // 直接拼，写全了会拼成 /api/v1/platform/api/v1/platform/… 一律 404，而
-  // typecheck、lint 与打了桩的单测全都拦不住
+  /** 验证各接口相对路径不重复包含平台前缀。 */
   it.each(CALLS)('%s 的路径不重复带前缀', async (_name, run) => {
     await run()
 
@@ -253,7 +263,9 @@ describe('每一条都打 platform 前缀', () => {
   })
 })
 
+/** 请求路径与方法测试。 */
 describe('URL 与方法', () => {
+  /** 验证绑定列表直接返回服务端分页结果。 */
   it('绑定直接请求后端分页，空结果仍保留真实总数和页码', async () => {
     const response = { items: [], page: 4, size: 20, total: 60 }
     requestMock.mockResolvedValueOnce(response)
@@ -263,6 +275,7 @@ describe('URL 与方法', () => {
     expect(call()[1]['query']).toEqual({ page: 4, size: 20 })
   })
 
+  /** 验证绑定列表检索参数与取消信号透传。 */
   it('绑定分页与检索由后端完成，不再次slice服务端返回的当前页', async () => {
     const rows: ModelingBinding[] = ['b1', 'b2', 'b3'].map((id) => ({
       id,
@@ -293,6 +306,7 @@ describe('URL 与方法', () => {
     expect(call()[1]['signal']).toBe(controller.signal)
   })
 
+  /** 验证绑定列表遇到数组响应时抛出传输异常。 */
   it('旧服务端返回数组不能被当成已分页结果或再次前端切分', async () => {
     requestMock.mockResolvedValueOnce([])
     await expect(modeling.listModelingBindings()).rejects.toBeInstanceOf(
@@ -300,6 +314,7 @@ describe('URL 与方法', () => {
     )
   })
 
+  /** 验证部署列表筛选参数与取消信号透传。 */
   it('部署管理按后端页读取，保留false精确筛选及取消信号', async () => {
     const controller = new AbortController()
     const response = { items: [], page: 2, size: 10, total: 15 }
@@ -320,6 +335,7 @@ describe('URL 与方法', () => {
     ])
   })
 
+  /** 验证工作流列表忽略空白检索词并透传取消信号。 */
   it('工作流检索透传后端q和signal，不发送空白检索', async () => {
     const controller = new AbortController()
     await modeling.listModelingPipelines(
@@ -334,6 +350,7 @@ describe('URL 与方法', () => {
     expect(call()[1]['query']).not.toHaveProperty('q')
   })
 
+  /** 验证训练历史查询携带游标、筛选参数与取消信号。 */
   it('训练历史使用不透明游标，查询和状态交给后端', async () => {
     const controller = new AbortController()
     requestMock.mockResolvedValueOnce({
@@ -363,6 +380,7 @@ describe('URL 与方法', () => {
     ])
   })
 
+  /** 验证算子目录读取请求路径。 */
   it('算子目录是一条读', async () => {
     await modeling.listModelingOperators()
 
@@ -371,6 +389,7 @@ describe('URL 与方法', () => {
     expect(options['method']).toBeUndefined()
   })
 
+  /** 验证校验图与发起运行的动作端点路径。 */
   it('校验与发起运行都是动作端点，冒号在路径末尾', async () => {
     await modeling.validateModelingGraph('p1', EMPTY_GRAPH)
     expect(call()[0]).toBe('/modeling-pipelines/p1:validate')
@@ -379,24 +398,28 @@ describe('URL 与方法', () => {
     expect(call()[0]).toBe('/modeling-pipelines/p1:run')
   })
 
+  /** 验证取消运行请求路径。 */
   it('取消运行打在运行自己身上，不是打在流水线上', async () => {
     await modeling.cancelModelingRun('r1')
 
     expect(call()[0]).toBe('/modeling-runs/r1:cancel')
   })
 
+  /** 验证版本归档请求路径。 */
   it('下线打在服务端真有的归档动作端点上', async () => {
     await modeling.archiveModelingVersion('v1')
 
     expect(call()[0]).toBe('/modeling-model-versions/v1:archive')
   })
 
+  /** 验证节点运行结果请求路径。 */
   it('节点结果是运行下面的一条子路径', async () => {
     await modeling.getModelingNodeRun('r1', 'n1')
 
     expect(call()[0]).toBe('/modeling-runs/r1/nodes/n1')
   })
 
+  /** 验证运行列表按流水线与分页参数查询。 */
   it('运行列表按流水线过滤，翻页参数原样带上', async () => {
     await modeling.listModelingRuns('p1', { page: 2, size: 20 })
 
@@ -409,6 +432,7 @@ describe('URL 与方法', () => {
     })
   })
 
+  /** 验证版本列表按流水线标识字段筛选。 */
   it('版本列表按流水线过滤时用 pipeline_id 这个线上名字', async () => {
     await modeling.listModelingVersions({ pipelineId: 'p1' })
 
@@ -419,6 +443,7 @@ describe('URL 与方法', () => {
     })
   })
 
+  /** 验证更新流水线使用部分更新请求。 */
   it('改流水线是 PATCH，缺省字段不动', async () => {
     await modeling.updateModelingPipeline('p1', { name: '新名' })
 
@@ -428,6 +453,7 @@ describe('URL 与方法', () => {
     expect(options['body']).toEqual({ name: '新名' })
   })
 
+  /** 验证读取运行详情透传取消信号。 */
   it('取运行详情可以带取消信号——换一条运行看时要能把上一轮掐掉', async () => {
     const controller = new AbortController()
 
@@ -436,6 +462,7 @@ describe('URL 与方法', () => {
     expect(call()[1]['signal']).toBe(controller.signal)
   })
 
+  /** 验证未提供取消信号时不写入该选项。 */
   it('不给信号时不往选项里塞一个 undefined', async () => {
     await modeling.getModelingRun('r1')
 
@@ -443,7 +470,9 @@ describe('URL 与方法', () => {
   })
 })
 
+/** 幂等键测试。 */
 describe('幂等键', () => {
+  /** 验证写操作与动作端点携带幂等键。 */
   it.each([
     [
       'createModelingPipeline',
@@ -472,6 +501,7 @@ describe('幂等键', () => {
     expect(headersOf(call()[1])['Idempotency-Key']).toBeTruthy()
   })
 
+  /** 验证重复发起运行时生成不同的幂等键。 */
   it('两次调用的键不一样，不然第二次会被当成重放丢掉', async () => {
     await modeling.startModelingRun('p1')
     const first = headersOf(call()[1])['Idempotency-Key']
@@ -480,6 +510,7 @@ describe('幂等键', () => {
     expect(headersOf(call()[1])['Idempotency-Key']).not.toBe(first)
   })
 
+  /** 验证部分更新与校验请求不携带幂等键。 */
   it.each([
     [
       'updateModelingPipeline',
@@ -503,7 +534,9 @@ describe('幂等键', () => {
   )
 })
 
+/** 无响应体删除接口测试。 */
 describe('204 的那两条走 request 而不是 requestData', () => {
+  /** 验证删除流水线与删除绑定使用无响应体请求入口。 */
   it.each([
     ['deleteModelingPipeline', () => modeling.deleteModelingPipeline('p1')],
     ['deleteModelingBinding', () => modeling.deleteModelingBinding('b1')],
@@ -516,6 +549,7 @@ describe('204 的那两条走 request 而不是 requestData', () => {
   })
 })
 
+/** 读取请求取消信号测试。 */
 describe('读取取消信号', () => {
   const reads: [string, (signal: AbortSignal) => Promise<unknown>][] = [
     ['算子目录', (signal) => modeling.listModelingOperators(signal)],
@@ -523,6 +557,7 @@ describe('读取取消信号', () => {
     ['运行历史', (signal) => modeling.listModelingRuns('p1', {}, signal)],
     ['节点预览', (signal) => modeling.getModelingNodeRun('r1', 'n1', signal)],
   ]
+  /** 验证各读取接口透传取消信号。 */
   it.each(reads)('%s传递相同信号到统一请求层', async (_name, read) => {
     const controller = new AbortController()
     await read(controller.signal)
@@ -531,7 +566,9 @@ describe('读取取消信号', () => {
   })
 })
 
+/** 工作流文件夹接口测试。 */
 describe('工作流文件夹接口', () => {
+  /** 验证文件夹分页读取与取消信号透传。 */
   it('分页读取文件夹并保留取消信号', async () => {
     const { signal } = new AbortController()
     await modeling.listModelingPipelineFolders({ page: 2, size: 20 }, signal)
@@ -541,6 +578,7 @@ describe('工作流文件夹接口', () => {
     ])
   })
 
+  /** 验证文件夹创建、重命名、移动与删除均携带幂等键。 */
   it('创建、重命名、移动和删除均保留各自幂等键', async () => {
     await modeling.createModelingPipelineFolder('开机', 'root', 'create')
     expect(call()).toEqual([

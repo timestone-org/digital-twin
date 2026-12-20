@@ -1,7 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 左栏里的单个业务模块项：图标、名称与摘要，选中时左侧亮一道竖条。
- */
+/** @fileoverview 业务模块侧栏条目，展示分组图标、名称、摘要与选中态。 */
 import { DtIcon } from '@dt/ui'
 
 import type { RuntimeGroup } from '@/config/runtimeGroups'

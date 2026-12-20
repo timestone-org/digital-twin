@@ -13,6 +13,10 @@ from lib.testing import InMemoryCache
 async def owner_cache(
     request: pytest.FixtureRequest, redis_url: str
 ) -> AsyncIterator[CacheLike]:
+    """按参数分别提供真实 Redis 缓存或内存缓存实例。
+
+    Args: request, redis_url。
+    """
     cache = (
         Cache(url=redis_url) if request.param == "redis" else InMemoryCache()
     )
@@ -26,6 +30,10 @@ async def owner_cache(
 async def test_owner_delete_removes_only_matching_owner_keys(
     owner_cache: CacheLike, has_related: bool
 ) -> None:
+    """验证条件删除仅在持有者匹配时清理主键及其关联键。
+
+    Args: owner_cache, has_related。
+    """
     key = f"owner-delete-test:{uuid.uuid4()}"
     related = f"{key}:related" if has_related else None
     try:
@@ -56,6 +64,10 @@ async def test_owner_delete_removes_only_matching_owner_keys(
 async def test_owner_can_replace_and_renew_only_the_matching_reservation(
     owner_cache: CacheLike,
 ) -> None:
+    """验证仅匹配持有者可以续期并替换预留键值。
+
+    Args: owner_cache。
+    """
     key = f"owner-replace-test:{uuid.uuid4()}"
     try:
         assert await owner_cache.set_if_absent(key, "owner", ttl_s=30)

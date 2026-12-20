@@ -1,4 +1,4 @@
-"""持久摘要的容量切点与短事务写入，模型调用位于事务外。"""
+"""持久会话摘要的切分、复用与更新。"""
 
 from __future__ import annotations
 
@@ -28,16 +28,7 @@ if TYPE_CHECKING:
 async def summary_of(
     deps: AdvanceDeps, chat_session_id: uuid.UUID, loaded: LoadedContext
 ) -> Summary | None:
-    """这一轮该挂哪一段摘要：同台阶复用，跨台阶重折。
-
-    ⚠ **同一个台阶内必须原样复用**，不许重折。重折出来的字句一定与上一轮不同，
-    而它排在历史区前面——那就是一个新的前缀断点，后面整段历史跟着作废。
-
-    ⚠ 换了模型也要重折：两截摘要由不同模型折出来时口径可以差很远，
-    而拼在一起看不出接缝。
-
-    ⚠ 折不出来时退回**上一段**（可能是 `None`）：那一段仍然逐字稳定，
-    比没有强，也比抛出去让整个回合发不出去强。
+    """获取或生成本轮适用的会话摘要。
 
     Args: deps, chat_session_id, loaded。
     """
@@ -76,7 +67,10 @@ async def summary_of(
 def summary_partition(
     rows: Sequence[HistoryRow], context_tokens: int
 ) -> tuple[list[HistoryRow], list[HistoryRow]]:
-    """条数与容量共同决定持久摘要切点；Args: rows, context_tokens。"""
+    """按消息条数与容量预算划分可摘要部分与保留部分。
+
+    Args: rows, context_tokens。
+    """
     limit = MAX_HISTORY_MESSAGES
     dropped, kept = history.split(rows, limit)
     while (
@@ -91,9 +85,7 @@ def summary_partition(
 async def _save_summary(
     deps: AdvanceDeps, chat_session_id: uuid.UUID, summary: Summary
 ) -> None:
-    """把折出来的那段落库。
-
-    ⚠ 单开一次短事务：折叠那次模型调用已经跑完了，这里只写一行。
+    """持久化新生成的会话摘要。
 
     Args: deps, chat_session_id, summary。
     """

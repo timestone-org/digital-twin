@@ -1,4 +1,4 @@
-"""异常检测的调用记录与真实结果一致：自己的校验失败要记，判不出来不记成成功。"""
+"""验证异常检测调用日志准确记录请求校验失败与缺失分数异常。"""
 
 import uuid
 from types import SimpleNamespace
@@ -20,7 +20,7 @@ from platform_server.apps.modeling.services.open_model_service import (
 
 
 def _resolved(task: str) -> ResolvedCall:
-    """Args: task。"""
+    """构造指定任务类型的已解析调用上下文。Args: task。"""
     version = SimpleNamespace(
         task=task, signature_json={"inputs": [{"key": "温度"}]}, version=1
     )
@@ -33,12 +33,13 @@ def _resolved(task: str) -> ResolvedCall:
 
 @pytest.fixture
 def recorded(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """记下每一条调用记录的状态码。"""
+    """捕获调用日志记录的 HTTP 状态码列表。Args: monkeypatch。"""
     statuses: list[int] = []
 
     async def record(
         deps: Any, resolved: Any, started: float, status: int, code: Any
     ) -> None:
+        """记录单次调用状态码。Args: deps, resolved, started, status, code。"""
         del deps, resolved, started, code
         statuses.append(status)
 
@@ -47,7 +48,7 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 
 async def _detect(resolved: ResolvedCall, value: object) -> None:
-    """Args: resolved, value。"""
+    """以单行输入执行异常检测调用。Args: resolved, value。"""
     await detection.detect(
         deps=cast("OpenModelDeps", object()),
         resolved=resolved,
@@ -56,6 +57,7 @@ async def _detect(resolved: ResolvedCall, value: object) -> None:
 
 
 async def test_a_rejected_row_is_recorded(recorded: list[int]) -> None:
+    """验证请求行校验失败会被记录为 400 状态码。Args: recorded。"""
     with pytest.raises(PredictRequestInvalid):
         await _detect(_resolved(TASK_ANOMALY), "热")
     assert recorded == [400]
@@ -64,7 +66,13 @@ async def test_a_rejected_row_is_recorded(recorded: list[int]) -> None:
 async def test_a_missing_score_is_not_recorded_as_success(
     recorded: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证缺失检测分数时抛出不可服务异常并记录 410 状态码。
+
+    Args: recorded, monkeypatch。
+    """
+
     async def predicted(*args: Any, **kwargs: Any) -> object:
+        """模拟返回空预测分数的推理结果。Args: args, kwargs。"""
         del args, kwargs
         return SimpleNamespace(model=None, predictions=[None], warnings=[])
 

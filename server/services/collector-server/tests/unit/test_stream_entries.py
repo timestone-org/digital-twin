@@ -1,8 +1,4 @@
-"""守条目的解码：坏条目一律降级成「跳过」，绝不抛。
-
-⚠ 一条解不开的条目若把落库循环带崩，这条流之后就再也排不出去，这个数据源的
-历史会**全部**停在那一刻（COLLECT_DESIGN.md §4.3 ⑦）。
-"""
+"""验证归档流条目的容错解码、信封清洗、发现与活跃集合清理契约。"""
 
 import json
 import sys
@@ -22,7 +18,7 @@ from collector_server.stream import (
     stream_key,
 )
 
-ROW = {
+ROW = {  # 测试用单条采集记录
     "point_code": "outlet_temp",
     "value": 21.5,
     "ts_ms": 1,
@@ -31,7 +27,7 @@ ROW = {
 
 
 def entry(body: object) -> tuple[str, dict[str, object]]:
-    """造一项 XRANGE 回包。
+    """构造单条流响应条目。
 
     Args: body。
     """
@@ -39,40 +35,48 @@ def entry(body: object) -> tuple[str, dict[str, object]]:
 
 
 def test_a_well_formed_entry_yields_its_rows() -> None:
+    """验证合法条目可解码出包含的数据行。"""
     decoded = decode_entry(entry(json.dumps([ROW])))
     assert decoded is not None
     assert decoded.rows == (ROW,)
 
 
 def test_the_entry_id_is_kept_for_the_delete_that_follows() -> None:
+    """验证解码结果保留原始条目编号供后续删除。"""
     decoded = decode_entry(entry(json.dumps([ROW])))
     assert decoded is not None
     assert decoded.entry_id == "1-0"
 
 
 def test_an_item_that_is_not_a_pair_is_skipped() -> None:
+    """验证非二元组结构的条目会被跳过。"""
     assert decode_entry("not-a-pair") is None
 
 
 def test_an_empty_item_is_skipped() -> None:
+    """验证空条目会被跳过。"""
     assert decode_entry(()) is None
 
 
 def test_an_entry_without_fields_is_skipped() -> None:
+    """验证缺少字段字典的条目会被跳过。"""
     assert decode_entry(("1-0",)) is None
 
 
 def test_an_entry_whose_id_is_not_text_is_skipped() -> None:
+    """验证条目编号非文本时会被跳过。"""
     assert decode_entry((1, {ROWS_FIELD: "[]"})) is None
 
 
 def test_an_entry_without_the_rows_field_can_still_be_deleted() -> None:
+    """验证缺少数据行字段的条目仍保留编号以便删除。"""
     decoded = decode_entry(("1-0", {"invented_later": "[]"}))
     assert decoded is not None
     assert (decoded.entry_id, decoded.rows) == ("1-0", ())
 
 
 def test_an_entry_whose_body_is_not_json_yields_no_rows() -> None:
+    """验证内容不是合法 JSON 时返回空行集。"""
     decoded = decode_entry(entry("not-json"))
     assert decoded is not None
     assert decoded.rows == ()
@@ -89,24 +93,31 @@ def test_an_entry_whose_body_is_not_json_yields_no_rows() -> None:
 def test_a_payload_beyond_json_decoder_limits_can_still_be_deleted(
     body: str,
 ) -> None:
+    """验证超出 JSON 解码限制的条目仍返回可删除的空行集。
+
+    Args: body。
+    """
     decoded = decode_entry(entry(body))
     assert decoded is not None
     assert (decoded.entry_id, decoded.rows) == ("1-0", ())
 
 
 def test_an_entry_whose_body_is_not_a_list_yields_no_rows() -> None:
+    """验证 JSON 顶层不是列表时返回空行集。"""
     decoded = decode_entry(entry(json.dumps({"point_code": "outlet_temp"})))
     assert decoded is not None
     assert decoded.rows == ()
 
 
 def test_a_row_that_is_not_an_object_is_dropped_from_the_batch() -> None:
+    """验证列表中非对象元素会被过滤丢弃。"""
     decoded = decode_entry(entry(json.dumps([ROW, "junk"])))
     assert decoded is not None
     assert decoded.rows == (ROW,)
 
 
 def test_envelope_normalizes_non_finite_floats_and_preserves_int64() -> None:
+    """验证信封编码规范化非有限浮点并保留 64 位整数。"""
     int64_max = (1 << 63) - 1
     uint64_max = (1 << 64) - 1
     rows = [
@@ -137,6 +148,7 @@ def test_envelope_normalizes_non_finite_floats_and_preserves_int64() -> None:
 
 
 def test_envelope_replaces_lone_surrogates_preserving_valid_unicode() -> None:
+    """验证信封编码替换孤立代理项并保留合法 Unicode。"""
     rows = [
         {
             "point_code": "bad\ud800code",
@@ -151,7 +163,6 @@ def test_envelope_replaces_lone_surrogates_preserving_valid_unicode() -> None:
     ]
     envelope = envelope_with_traceparent(rows)
     raw_body = envelope[ROWS_FIELD]
-    # 必须可按严格 UTF-8 编码，避免 redis-py 报错
     raw_body.encode("utf-8")
     decoded = json.loads(raw_body)
     assert decoded[0]["point_code"] == "bad\ufffdcode"
@@ -160,33 +171,58 @@ def test_envelope_replaces_lone_surrogates_preserving_valid_unicode() -> None:
 
 
 class _FakePipeline:
-    """支持 MULTI/EXEC 语义的轻量 Redis 管道假件。"""
+    """模拟批量执行命令的轻量管道替身。"""
 
     def __init__(self, client: "_FakeRedisClient") -> None:
+        """初始化管道替身。
+
+        Args: client。
+        """
         self._client = client
         self._ops: list[tuple[str, tuple[object, ...], dict[str, object]]] = []
 
     def xadd(self, *args: object, **kwargs: object) -> "_FakePipeline":
+        """记录流追加操作。
+
+        Args: args, kwargs。
+        """
         self._ops.append(("xadd", args, kwargs))
         return self
 
     def sadd(self, *args: object, **kwargs: object) -> "_FakePipeline":
+        """记录集合添加操作。
+
+        Args: args, kwargs。
+        """
         self._ops.append(("sadd", args, kwargs))
         return self
 
     def xlen(self, *args: object, **kwargs: object) -> "_FakePipeline":
+        """记录流长度查询操作。
+
+        Args: args, kwargs。
+        """
         self._ops.append(("xlen", args, kwargs))
         return self
 
     def xdel(self, *args: object, **kwargs: object) -> "_FakePipeline":
+        """记录流条目删除操作。
+
+        Args: args, kwargs。
+        """
         self._ops.append(("xdel", args, kwargs))
         return self
 
     def eval(self, *args: object, **kwargs: object) -> "_FakePipeline":
+        """记录脚本执行操作。
+
+        Args: args, kwargs。
+        """
         self._ops.append(("eval", args, kwargs))
         return self
 
     async def execute(self) -> list[object]:
+        """按顺序执行已记录的管道操作并返回结果列表。"""
         results: list[object] = []
         for name, args, kwargs in self._ops:
             method = getattr(self._client, name)
@@ -196,9 +232,13 @@ class _FakePipeline:
 
 
 class _FakeRedisClient:
-    """模拟超大键空间 SCAN 分页、Stream 与活跃集合的假 Redis 客户端。"""
+    """模拟键扫描分页、流存储与活跃集合的假客户端。"""
 
     def __init__(self, scan_pages: list[list[str]]) -> None:
+        """初始化假客户端状态。
+
+        Args: scan_pages。
+        """
         self.scan_pages = scan_pages
         self.scan_cursors: list[int] = []
         self.streams: dict[str, list[tuple[str, dict[str, str]]]] = {}
@@ -206,6 +246,7 @@ class _FakeRedisClient:
         self._next_id = 0
 
     def pipeline(self) -> _FakePipeline:
+        """创建并返回一个新的管道替身。"""
         return _FakePipeline(self)
 
     async def xadd(
@@ -214,29 +255,53 @@ class _FakeRedisClient:
         fields: dict[str, str],
         **_kwargs: object,
     ) -> str:
+        """向指定流追加一条记录。
+
+        Args: key, fields, _kwargs。
+        """
         self._next_id += 1
         entry_id = f"{self._next_id}-0"
         self.streams.setdefault(key, []).append((entry_id, dict(fields)))
         return entry_id
 
     async def sadd(self, key: str, *members: str) -> int:
+        """向指定集合添加成员并返回新增数量。
+
+        Args: key, members。
+        """
         bucket = self.sets.setdefault(key, set())
         before = len(bucket)
         bucket.update(members)
         return len(bucket) - before
 
     async def smembers(self, key: str) -> set[str]:
+        """返回指定集合的全部成员副本。
+
+        Args: key。
+        """
         return set(self.sets.get(key, set()))
 
     async def xlen(self, key: str) -> int:
+        """返回指定流当前条目数量。
+
+        Args: key。
+        """
         return len(self.streams.get(key, []))
 
     async def xrange(
         self, key: str, *, count: int = 100
     ) -> list[tuple[str, dict[str, str]]]:
+        """按数量上限读取指定流条目。
+
+        Args: key, count。
+        """
         return list(self.streams.get(key, [])[:count])
 
     async def xdel(self, key: str, *entry_ids: str) -> int:
+        """从指定流删除目标条目并返回删除数量。
+
+        Args: key, entry_ids。
+        """
         entries = self.streams.get(key, [])
         targets = set(entry_ids)
         kept = [item for item in entries if item[0] not in targets]
@@ -250,6 +315,10 @@ class _FakeRedisClient:
         numkeys: int,
         *keys_and_args: str,
     ) -> int:
+        """模拟空流原子移出活跃集合的脚本执行。
+
+        Args: _script, numkeys, keys_and_args。
+        """
         assert numkeys == 2
         stream_name, active_name, member = keys_and_args
         if len(self.streams.get(stream_name, [])) == 0:
@@ -262,6 +331,10 @@ class _FakeRedisClient:
     async def scan(
         self, *, cursor: int = 0, match: str = "*", count: int = 100
     ) -> tuple[int, list[str]]:
+        """按游标返回一页扫描结果。
+
+        Args: cursor, match, count。
+        """
         del match, count
         self.scan_cursors.append(cursor)
         if not self.scan_pages:
@@ -271,10 +344,15 @@ class _FakeRedisClient:
         return next_cursor, list(page)
 
     async def aclose(self) -> None:
-        return None
+        """关闭假客户端连接。"""
+        return None  # noqa: RET501
 
 
 def _fake_stream(fake_client: _FakeRedisClient) -> RedisArchiveStream:
+    """构造绑定假客户端的归档流实例。
+
+    Args: fake_client。
+    """
     stream = RedisArchiveStream(url="redis://localhost:6379/0")
     stream._client = cast(Redis, fake_client)
     return stream
@@ -283,9 +361,9 @@ def _fake_stream(fake_client: _FakeRedisClient) -> RedisArchiveStream:
 async def test_appended_stream_is_discovered_immediately_beyond_scan_cap() -> (
     None
 ):
+    """验证超过扫描页数上限时新追加的流仍能立即被发现。"""
     source_id = UUID("0192f000-0000-7000-8000-000000000010")
     key = stream_key(source_id)
-    # 超过 MAX_SCAN_ROUNDS 的空页模拟超大键空间，高位槽里藏着目标流
     pages: list[list[str]] = [[] for _ in range(MAX_SCAN_ROUNDS + 5)]
     pages[-1] = [key]
     fake = _FakeRedisClient(pages)
@@ -300,9 +378,9 @@ async def test_appended_stream_is_discovered_immediately_beyond_scan_cap() -> (
 async def test_stateful_scan_cursor_reaches_preexisting_orphan_beyond_cap() -> (
     None
 ):
+    """验证跨轮次游标可扫描到超过单轮上限的存量孤儿流并在完成后归零。"""
     orphan_id = UUID("0192f000-0000-7000-8000-000000000011")
     orphan_key = stream_key(orphan_id)
-    # 模拟升级前存量孤儿流（不在 active 集合中）落在第 MAX_SCAN_ROUNDS + 3 页
     pages: list[list[str]] = [[] for _ in range(MAX_SCAN_ROUNDS + 4)]
     pages[0] = [f"{KEY_PREFIX}:active"]
     pages[-1] = [orphan_key]
@@ -315,7 +393,6 @@ async def test_stateful_scan_cursor_reaches_preexisting_orphan_beyond_cap() -> (
 
     second = await stream.keys()
     assert orphan_key in second
-    # 扫完一圈后游标应回到 0
     assert fake.scan_cursors[MAX_SCAN_ROUNDS] == MAX_SCAN_ROUNDS
     third = await stream.keys()
     assert third == []
@@ -323,6 +400,7 @@ async def test_stateful_scan_cursor_reaches_preexisting_orphan_beyond_cap() -> (
 
 
 async def test_delete_and_empty_read_atomically_prune_active_set() -> None:
+    """验证删空与空读会原子清理活跃集合中的流键。"""
     source_id = UUID("0192f000-0000-7000-8000-000000000012")
     key = stream_key(source_id)
     fake = _FakeRedisClient([])
@@ -333,17 +411,13 @@ async def test_delete_and_empty_read_atomically_prune_active_set() -> None:
     entries = await stream.read(key, count=10)
     assert len(entries) == 2
 
-    # 仅删第一条时流未空，仍保留在活跃集合中
     await stream.delete(key, [entries[0].entry_id])
     assert key in await stream.keys()
 
-    # 删光最后一条后流空，自动移出活跃集合
     await stream.delete(key, [entries[1].entry_id])
     assert key not in await stream.keys()
 
-    # 若外部删空了流但活跃集合残留，空 read 应自愈清理
     fake.sets.setdefault(f"{KEY_PREFIX}:active", set()).add(key)
     assert await stream.read(key, count=10) == []
     assert key not in await stream.keys()
-    # 显式使用 Any 避免未使用导入告警
     _: Any = None

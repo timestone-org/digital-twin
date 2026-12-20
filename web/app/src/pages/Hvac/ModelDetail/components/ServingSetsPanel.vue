@@ -22,6 +22,7 @@ const changed = computed(
     JSON.stringify(groups.value) !== JSON.stringify(props.model.serving_sets),
 )
 
+/** 进入服务组合编辑模式。 */
 function start(): void {
   groups.value = props.model.serving_sets.map((group) => [...group])
   error.value = ''
@@ -29,16 +30,22 @@ function start(): void {
   emit('editing', true)
 }
 
+/** 退出服务组合编辑模式。 */
 function close(): void {
   editing.value = false
   emit('editing', false)
 }
 
+/**
+ * 向待保存列表添加不重复的服务组合。
+ * @param group 待添加的机组组合
+ */
 function add(group: string[]): void {
   if (!groups.value.some((item) => formatSet(item) === formatSet(group)))
     groups.value.push(group)
 }
 
+/** 保存更新后的服务组合列表。 */
 async function save(): Promise<void> {
   if (saving.value || !changed.value || !groups.value.length) return
   saving.value = true

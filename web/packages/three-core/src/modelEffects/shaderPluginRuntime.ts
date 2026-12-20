@@ -1,8 +1,4 @@
-/**
- * @fileoverview 受限 GLSL 着色器插件运行时（runtime="shader"）。
- * 无需执行任何 JS：按 `shader.json` 组装白名单几何体与自定义 GLSL ShaderMaterial，
- * 并把 `$config.*` 与 `$var.*` 自动绑定到 uniforms。
- */
+/** @fileoverview 受限着色器插件运行时，按配置组装几何体、着色器材质与参数绑定。 */
 import * as THREE from 'three'
 
 import type {
@@ -11,8 +7,10 @@ import type {
   EffectPluginRuntimeInstance,
 } from './pluginTypes'
 
+/** 通用键值记录对象类型。 */
 type Rec = Record<string, unknown>
 
+/** 单个着色器统一变量绑定定义。 */
 interface ShaderUniformBinding {
   readonly name: string
   readonly type: 'float' | 'int' | 'vec2' | 'vec3' | 'color' | 'bool'
@@ -23,6 +21,7 @@ interface ShaderUniformBinding {
   readonly normalize?: boolean
 }
 
+/** 解析后的着色器插件配置规格。 */
 interface ParsedShaderSpec {
   readonly geometryKind: string
   readonly geometryRaw: Rec
@@ -36,10 +35,19 @@ interface ParsedShaderSpec {
   readonly uniforms: readonly ShaderUniformBinding[]
 }
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param v 待检测值
+ */
 function isRec(v: unknown): v is Rec {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+/**
+ * 解析配置占位符引用，非引用值原样返回。
+ * @param val 待解析值
+ * @param config 当前配置对象
+ */
 function resolveToken(
   val: unknown,
   config: Readonly<Record<string, unknown>>,
@@ -50,6 +58,12 @@ function resolveToken(
   return val
 }
 
+/**
+ * 从值或配置引用中读取有限数值。
+ * @param val 原始值或引用
+ * @param config 当前配置对象
+ * @param fallback 默认数值
+ */
 function readNum(
   val: unknown,
   config: Readonly<Record<string, unknown>>,
@@ -61,6 +75,12 @@ function readNum(
     : fallback
 }
 
+/**
+ * 从值或配置引用中读取三维数值元组。
+ * @param val 原始值或引用
+ * @param config 当前配置对象
+ * @param fallback 默认三维元组
+ */
 function readVec3(
   val: unknown,
   config: Readonly<Record<string, unknown>>,
@@ -77,16 +97,28 @@ function readVec3(
   ]
 }
 
+/**
+ * 解析材质混合模式。
+ * @param raw 原始混合模式标识
+ */
 function parseBlending(raw: unknown): THREE.Blending {
   return raw === 'additive' ? THREE.AdditiveBlending : THREE.NormalBlending
 }
 
+/**
+ * 解析材质渲染面设置。
+ * @param raw 原始面朝向标识
+ */
 function parseSide(raw: unknown): THREE.Side {
   if (raw === 'front') return THREE.FrontSide
   if (raw === 'back') return THREE.BackSide
   return THREE.DoubleSide
 }
 
+/**
+ * 解析统一变量数据类型。
+ * @param raw 原始类型标识
+ */
 function parseUniformType(raw: unknown): ShaderUniformBinding['type'] {
   if (
     raw === 'int' ||
@@ -100,6 +132,10 @@ function parseUniformType(raw: unknown): ShaderUniformBinding['type'] {
   return 'float'
 }
 
+/**
+ * 解析着色器统一变量绑定列表。
+ * @param raw 原始绑定映射对象
+ */
 function parseUniformBindings(raw: unknown): readonly ShaderUniformBinding[] {
   if (!isRec(raw)) return []
   const uniforms: ShaderUniformBinding[] = []
@@ -126,6 +162,10 @@ function parseUniformBindings(raw: unknown): readonly ShaderUniformBinding[] {
   return uniforms
 }
 
+/**
+ * 解析并校验着色器插件配置文件。
+ * @param raw 原始配置对象
+ */
 function parseShaderSpec(raw: unknown): ParsedShaderSpec {
   if (!isRec(raw)) throw new Error('shader.json 必须是 JSON 对象')
   const geom = isRec(raw.geometry) ? raw.geometry : {}
@@ -152,6 +192,7 @@ function parseShaderSpec(raw: unknown): ParsedShaderSpec {
   }
 }
 
+/** 几何体构建器函数类型。 */
 type GeomBuilder = (
   g: Rec,
   cfg: Readonly<Record<string, unknown>>,
@@ -159,6 +200,7 @@ type GeomBuilder = (
   seg: number,
 ) => THREE.BufferGeometry
 
+// 支持的白名单几何体构建器映射表
 const GEOMETRY_BUILDERS: Readonly<Record<string, GeomBuilder>> = {
   box: (_g, _cfg, size) => new THREE.BoxGeometry(size[0], size[1], size[2]),
   cylinder: (g, cfg, size, seg) =>
@@ -201,6 +243,11 @@ const GEOMETRY_BUILDERS: Readonly<Record<string, GeomBuilder>> = {
     ),
 }
 
+/**
+ * 根据着色器插件配置创建对应几何体。
+ * @param spec 着色器配置规格
+ * @param cfg 当前配置对象
+ */
 function buildGeometry(
   spec: ParsedShaderSpec,
   cfg: Readonly<Record<string, unknown>>,
@@ -217,6 +264,11 @@ function buildGeometry(
     : new THREE.BoxGeometry(size[0], size[1], size[2])
 }
 
+/**
+ * 解析管状几何体的三维路径点列表。
+ * @param raw 原始点列表或配置引用
+ * @param cfg 当前配置对象
+ */
 function buildTubePoints(
   raw: unknown,
   cfg: Readonly<Record<string, unknown>>,
@@ -231,6 +283,11 @@ function buildTubePoints(
   return [new THREE.Vector3(-1, 1, 0), new THREE.Vector3(1, 1, 0)]
 }
 
+/**
+ * 解析统一变量绑定引用的运行时变量键名。
+ * @param token 变量令牌
+ * @param config 当前配置对象
+ */
 function resolveVarKey(
   token: string,
   config: Readonly<Record<string, unknown>>,
@@ -247,6 +304,12 @@ function resolveVarKey(
     : token
 }
 
+/**
+ * 计算单个统一变量绑定在当前帧的源值。
+ * @param binding 变量绑定定义
+ * @param config 当前配置对象
+ * @param readVar 变量读取函数
+ */
 function resolveUniformSource(
   binding: ShaderUniformBinding,
   config: Readonly<Record<string, unknown>>,
@@ -263,6 +326,10 @@ function resolveUniformSource(
   return binding.defaultValue
 }
 
+/**
+ * 根据绑定类型创建统一变量的初始值对象。
+ * @param binding 变量绑定定义
+ */
 function createInitialUniformValue(binding: ShaderUniformBinding): unknown {
   if (binding.type === 'color') return new THREE.Color('#00d2ff')
   if (binding.type === 'vec2') return new THREE.Vector2(0, 0)
@@ -271,11 +338,20 @@ function createInitialUniformValue(binding: ShaderUniformBinding): unknown {
   return 0
 }
 
+/**
+ * 将任意值转换为有限浮点数，无效时返回零。
+ * @param value 待转换值
+ */
 function safeFloat(value: unknown): number {
   const n = Number(value)
   return Number.isFinite(n) ? n : 0
 }
 
+/**
+ * 将数组值写入二维或三维向量统一变量。
+ * @param target 目标向量对象
+ * @param value 输入数值数组
+ */
 function assignVectorUniform(target: unknown, value: unknown): void {
   if (!Array.isArray(value)) return
   if (target instanceof THREE.Vector2 && value.length >= 2) {
@@ -285,6 +361,11 @@ function assignVectorUniform(target: unknown, value: unknown): void {
   }
 }
 
+/**
+ * 按绑定范围对数值型统一变量执行归一化或限幅。
+ * @param raw 原始数值
+ * @param binding 变量绑定定义
+ */
 function scaleNumericUniform(
   raw: number,
   binding: ShaderUniformBinding,
@@ -302,6 +383,12 @@ function scaleNumericUniform(
   return n
 }
 
+/**
+ * 将解析后的源值写入着色器统一变量对象。
+ * @param uniform 目标统一变量条目
+ * @param binding 变量绑定定义
+ * @param value 最新源值
+ */
 function assignUniform(
   uniform: THREE.IUniform<unknown>,
   binding: ShaderUniformBinding,
@@ -324,6 +411,12 @@ function assignUniform(
   uniform.value = binding.type === 'int' ? Math.round(scaled) : scaled
 }
 
+/**
+ * 将配置中的位移、旋转与缩放应用到网格对象。
+ * @param mesh 目标网格对象
+ * @param spec 着色器配置规格
+ * @param cfg 当前配置对象
+ */
 function applyMeshTransform(
   mesh: THREE.Mesh,
   spec: ParsedShaderSpec,
@@ -353,12 +446,19 @@ function applyMeshTransform(
   mesh.scale.set(scale[0], scale[1], scale[2])
 }
 
+/** 受限着色器插件的运行时实例实现。 */
 class ShaderPluginInstance implements EffectPluginRuntimeInstance {
   private readonly uniforms: Record<string, THREE.IUniform<unknown>>
   private mesh: THREE.Mesh | null = null
   private material: THREE.ShaderMaterial | null = null
   private activeConfig: Readonly<Record<string, unknown>> = {}
 
+  /**
+   * 根据规格与着色器源码初始化插件实例。
+   * @param spec 着色器配置规格
+   * @param vertSrc 顶点着色器源码
+   * @param fragSrc 片元着色器源码
+   */
   constructor(
     private readonly spec: ParsedShaderSpec,
     private readonly vertSrc: string,
@@ -375,6 +475,10 @@ class ShaderPluginInstance implements EffectPluginRuntimeInstance {
     }
   }
 
+  /**
+   * 同步全部绑定统一变量的最新数值。
+   * @param readVar 变量读取函数
+   */
   private syncUniforms(readVar: (key: string) => number): void {
     for (const item of this.spec.uniforms) {
       const target = this.uniforms[item.name]
@@ -388,6 +492,11 @@ class ShaderPluginInstance implements EffectPluginRuntimeInstance {
     }
   }
 
+  /**
+   * 按最新配置重建几何体并同步网格变换与参数。
+   * @param ctx 插件运行上下文
+   * @param nextConfig 最新配置对象
+   */
   private rebuild(
     ctx: EffectPluginContext,
     nextConfig: Readonly<Record<string, unknown>>,
@@ -422,10 +531,19 @@ class ShaderPluginInstance implements EffectPluginRuntimeInstance {
     this.syncUniforms(ctx.readVar)
   }
 
+  /**
+   * 挂载着色器插件并构建初始网格。
+   * @param ctx 插件运行上下文
+   */
   mount(ctx: EffectPluginContext): void {
     this.rebuild(ctx, ctx.config)
   }
 
+  /**
+   * 热更新插件配置并重建几何与参数。
+   * @param ctx 插件运行上下文
+   * @param nextConfig 最新配置对象
+   */
   applyConfig(
     ctx: EffectPluginContext,
     nextConfig: Readonly<Record<string, unknown>>,
@@ -433,6 +551,11 @@ class ShaderPluginInstance implements EffectPluginRuntimeInstance {
     this.rebuild(ctx, nextConfig)
   }
 
+  /**
+   * 更新内置时间与缩放统一变量并同步业务绑定值。
+   * @param _ctx 插件运行上下文
+   * @param frame 帧状态快照
+   */
   update(_ctx: EffectPluginContext, frame: EffectFrameState): void {
     if (this.uniforms.uTime !== undefined)
       this.uniforms.uTime.value = frame.elapsed
@@ -445,6 +568,7 @@ class ShaderPluginInstance implements EffectPluginRuntimeInstance {
     this.syncUniforms(frame.readVar)
   }
 
+  /** 销毁插件网格与着色器材质。 */
   dispose(): void {
     if (this.mesh !== null) {
       this.mesh.removeFromParent()
@@ -456,7 +580,11 @@ class ShaderPluginInstance implements EffectPluginRuntimeInstance {
   }
 }
 
-/** 加载并创建 `runtime="shader"` 插件的运行时实例。 */
+/**
+ * 加载着色器插件配置与源码并返回运行时实例。
+ * @param ctx 插件运行上下文
+ * @param entryFile 插件入口配置文件路径
+ */
 export async function loadShaderPlugin(
   ctx: EffectPluginContext,
   entryFile: string,

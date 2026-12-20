@@ -1,12 +1,4 @@
-/**
- * @fileoverview 部件外观的派生：配置 + 这一刻的实时值 → 该染什么色、多透明。
- * 无 Vue、无 three、无 DOM——运行态渲染器与编辑视口共用同一份，各写一份必漂。
- *
- * ⚠ 档位**自上而下取第一个命中的**：区间重叠时靠顺序定胜负。这里绝不重排、
- * 也不合并重叠档，重排会让用户在界面上调好的优先级在渲染时变成另一个结果。
- * ⚠ 取不到数时一律走 `fallback`，不留在上一次命中的颜色上：留着的话点位掉线
- * 后部件仍是那个颜色，而屏幕上没有任何迹象说明它已经是陈旧的。
- */
+/** @fileoverview 部件外观派生，依据配置与实时值计算部件染色与透明度。 */
 import { clamp, finiteValue, toFiniteNumber, trimmedString } from './sanitize'
 import type {
   TwinPart,
@@ -16,38 +8,35 @@ import type {
   TwinTintStop,
 } from './types'
 
-/** 不染色。共用一个冻结实例，下游按引用比对时不会每帧都判成「变了」。 */
-const NO_COLOR: TwinPartColor = Object.freeze({ kind: 'none' })
+const NO_COLOR: TwinPartColor = Object.freeze({ kind: 'none' }) // 无额外染色的共享常量
 
 /**
- * 配了状态染色的部件，按文档序。
- * ⚠ 派生绑定行与缝合读值都必须走这一支：一边按 `config.parts`、另一边按过滤后的
- * 序号时，给中间某个部件关掉染色会让它之后的每一行改喂前一个部件——读数照常刷新，
- * 只是全都接错了对象。
- * @param parts 归一化后的部件
+ * 按文档顺序筛选配置了状态染色规则的部件。
+ * @param parts 归一化后的部件列表
  */
 export function tintedParts(parts: readonly TwinPart[]): TwinPart[] {
   return parts.filter((part) => part.tint !== null)
 }
 
-/** 颜色规格 → 取色结果；空串即「不额外染色」。 */
+/**
+ * 将颜色规格转换为取色结果；空串表示不染色。
+ * @param spec 颜色规格
+ */
 function solid(spec: string): TwinPartColor {
   return spec === '' ? NO_COLOR : { kind: 'solid', spec }
 }
 
 /**
- * 读数当数用；布尔按 1 / 0，与信息牌状态、动画、部件效果同一口径。
- * ⚠ 布尔点位（运行信号）最常见：不按 1 / 0 算的话，档位里填的 "1" 永远命中不了。
+ * 将实时读数转为数值；布尔值映射为 1 或 0。
+ * @param value 实时读数
  */
 function numericReading(value: unknown): number | null {
   return typeof value === 'boolean' ? Number(value) : toFiniteNumber(value)
 }
 
 /**
- * 两个值相等吗。
- * ⚠ 两边都能当数时按数比：点位下发的 `1` 与配置里填的 `"1"` 不按数比就永远对不上，
- * 而界面上两者看起来一模一样。比不了数时按去空白、不分大小写的字符串比。
- * @param expected 配置里的期望文本
+ * 比较配置期望值与实时读数是否相等。
+ * @param expected 配置中的期望文本
  * @param value 点位实时读数
  */
 export function sameTwinValue(expected: string, value: unknown): boolean {
@@ -67,7 +56,11 @@ export function sameTwinValue(expected: string, value: unknown): boolean {
   return text.toLowerCase() === expected.trim().toLowerCase()
 }
 
-/** 落在 [from, to) 里吗；两端为 null 即那一侧不设限。 */
+/**
+ * 判断读数是否落在档位左闭右开区间内。
+ * @param stop 染色档位配置
+ * @param value 实时读数
+ */
 function inRange(stop: TwinTintStop, value: unknown): boolean {
   const parsed = numericReading(value)
   if (parsed === null) return false
@@ -75,21 +68,31 @@ function inRange(stop: TwinTintStop, value: unknown): boolean {
   return stop.to === null || parsed < stop.to
 }
 
+/**
+ * 判断读数是否命中指定染色档位。
+ * @param stop 染色档位配置
+ * @param value 实时读数
+ */
 function hits(stop: TwinTintStop, value: unknown): boolean {
   return stop.match === 'equals'
     ? sameTwinValue(stop.equals, value)
     : inRange(stop, value)
 }
 
-/** 渐变：值在区间里的位置 [0,1]。⚠ 上下端相等时给 0，不做除零。 */
+/**
+ * 计算数值在渐变区间内的归一化位置。
+ * @param min 区间下限
+ * @param max 区间上限
+ * @param value 实时数值
+ */
 function gradientPosition(min: number, max: number, value: number): number {
   return max === min ? 0 : clamp((value - min) / (max - min), 0, 1)
 }
 
 /**
- * 一条染色规则在这一刻的取色。
+ * 根据染色规则与实时读数计算部件取色结果。
  * @param tint 归一化后的染色规则
- * @param value 这个部件的实时值；`undefined` = 取不到数
+ * @param value 部件实时读数
  */
 export function partTintColor(
   tint: TwinPartTint,
@@ -108,9 +111,9 @@ export function partTintColor(
 }
 
 /**
- * 一个部件这一刻的完整外观：状态染色命中就用它的色，否则退回常态色。
+ * 计算部件当前的完整外观，命中状态染色时覆盖常态色。
  * @param part 归一化后的部件
- * @param value 这个部件的实时值；`undefined` = 取不到数
+ * @param value 部件实时读数
  */
 export function partAppearance(
   part: TwinPart,
@@ -127,10 +130,8 @@ export function partAppearance(
 }
 
 /**
- * 一档在图例上显示的文字：配了说明就用说明，否则按条件拼一句。
- * ⚠ 拼出来的那句是给人核对用的，条件要与 `hits` 一致；区间档「下界含、上界不含」
- * 这一点由编辑器的档位说明交代，`a ~ b` 本身看不出来。
- * @param stop 归一化后的档位
+ * 生成染色档位在图例中的说明文案。
+ * @param stop 归一化后的档位配置
  */
 export function tintStopText(stop: TwinTintStop): string {
   const label = trimmedString(stop.label)

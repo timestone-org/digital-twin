@@ -32,7 +32,7 @@ from llmcore.catalog_client import CatalogUnavailable
 router = APIRouter(
     prefix=f"{API_PREFIX}/knowledge-bases", tags=["knowledge-reembedding"]
 )
-BASE = "/{base_id}/reembeddings"
+BASE = "/{base_id}/reembeddings"  # 整库重嵌子路由前缀
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 ManageDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_MANAGE))]
@@ -114,7 +114,7 @@ async def start(
     response: Response,
     container: ContainerDep,
 ) -> ApiResponse[ReembeddingJobOut]:
-    """先提交可恢复任务，再返回任务位置。
+    """提交整库重嵌任务并返回任务位置。
 
     Args: request, session, selection, response, container。
     """

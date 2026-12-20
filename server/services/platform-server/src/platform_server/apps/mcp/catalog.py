@@ -27,11 +27,12 @@ from platform_server.apps.mcp.registry import (
 from platform_server.apps.mcp.topics import TOPIC_SUMMARIES
 from platform_server.settings import API_PREFIX
 
-_GROUPS = GROUPS
+_GROUPS = GROUPS  # 已登记的功能组路由映射
 
 
 @lru_cache(maxsize=1)
 def _authoring() -> dict[str, Any]:
+    """读取模块创作与外观配置说明文档。"""
     directory = Path(__file__).parent
     docs: dict[str, Any] = json.loads(
         (directory / "authoring_specs.json").read_text(encoding="utf-8")
@@ -53,10 +54,12 @@ class Operation:
 
     @property
     def is_read_only(self) -> bool:
+        """判断该操作是否为只读操作。"""
         return self.method == "get" or self.name in READ_POST_OPERATIONS
 
     @property
     def keyed(self) -> bool:
+        """判断该操作是否采用幂等键恢复模式。"""
         return mode(self.name, is_read_only=self.is_read_only) in KEYED_MODES
 
     @property
@@ -78,9 +81,11 @@ class Operation:
 
     @property
     def summary_text(self) -> str:
+        """返回操作的摘要说明文本。"""
         return OPERATION_SUMMARIES.get(self.name, str(self.spec["summary"]))
 
     def summary(self) -> dict[str, object]:
+        """返回用于目录检索的操作摘要字典。"""
         return {
             "operation": self.name,
             "summary": self.summary_text,
@@ -94,6 +99,7 @@ class Catalog:
     def __init__(
         self, schema: Mapping[str, Any], guards: GuardIndex | None = None
     ) -> None:
+        """根据 OpenAPI 契约与路由守卫初始化操作目录。Args: schema, guards。"""
         self.authoring = _authoring()
         self.modules: list[dict[str, Any]] = []
         self.guards = guards or {}
@@ -174,6 +180,7 @@ class Catalog:
         return {"operations": items, **extras(search, group, self.modules)}
 
     def lookup(self, name: str) -> Operation:
+        """按操作名查找已登记操作。Args: name。"""
         if name not in self.operations:
             raise ValueError("未登记的操作，请先使用 platform_discover")
         return self.operations[name]
@@ -213,6 +220,7 @@ class Catalog:
         return {**detail, "components": {"schemas": self._references(detail)}}
 
     def _references(self, detail: dict[str, object]) -> dict[str, object]:
+        """收集详情中引用的全部 schema 定义。Args: detail。"""
         schemas: dict[str, object] = {}
         pending = [json.dumps(detail)]
         while pending:
@@ -225,7 +233,7 @@ class Catalog:
         return schemas
 
 
-_MODULE_CONSUMERS = frozenset(
+_MODULE_CONSUMERS = frozenset(  # 消费模块契约的操作集合
     {
         "design.create_node",
         "design.apply_node_edits",
@@ -236,13 +244,13 @@ _MODULE_CONSUMERS = frozenset(
         "bindings.update_binding",
     }
 )
-_DASHBOARD_APPEARANCE_OPS = frozenset(
+_DASHBOARD_APPEARANCE_OPS = frozenset(  # 涉及大屏外观契约的操作集合
     {
         "design.create_dashboard",
         "design.update_dashboard",
     }
 )
-_EFFECT_GUIDE_OPS = frozenset(
+_EFFECT_GUIDE_OPS = frozenset(  # 涉及模型特效手册的操作集合
     {
         "effects.list_plugins",
         "effects.get_plugin",
@@ -252,7 +260,7 @@ _EFFECT_GUIDE_OPS = frozenset(
         "effects.get_model_effect_definition",
     }
 )
-_BINDING_GUIDE_OPS = frozenset(
+_BINDING_GUIDE_OPS = frozenset(  # 涉及绑定线协议契约的操作集合
     {
         "bindings.create_binding",
         "bindings.update_binding",
@@ -261,6 +269,7 @@ _BINDING_GUIDE_OPS = frozenset(
 
 
 def _attach_operation_guides(detail: dict[str, object], name: str) -> None:
+    """为操作详情附加相关专题契约与调用指引。Args: detail, name。"""
     if name in {
         "design.read_node_outline",
         "design.read_dashboard",
@@ -336,6 +345,7 @@ def _call_shape(op: Operation, body: object) -> dict[str, object]:
 
 
 def _module_contract() -> dict[str, object]:
+    """返回大屏模块契约的指引结构。"""
     return {
         "manual": {
             "name": "platform_describe",
@@ -369,6 +379,7 @@ def _module_contract() -> dict[str, object]:
 
 
 def _result_shape(name: str) -> str:
+    """返回指定操作的响应结构说明。Args: name。"""
     if name == "design.list_module_types":
         return "模块摘要数组，每项含 type、display_name、category。"
     if name == "design.read_node_outline":

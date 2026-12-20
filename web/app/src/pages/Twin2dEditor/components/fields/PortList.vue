@@ -1,22 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 端口（引脚）表的编辑面：落点两形、方向四档、出线朝向五档，外加引脚
- * 符号（几何 + 多遍描边 + 填充 + 伸出长度）。
- *
- * ⚠ `id` 是**寻址键**：连线两端挂的就是它，改 id 等于换一个引脚，挂在旧 id 上的线
- *   当场落空。所以 id 走草稿、失焦时才落，并把「现在有几条线挂着」摆在旁边。
- * ⚠ id 逐键写回还有第二层坏处：它同时是 `v-for` 的 key，每敲一个字这一行就整行重建
- *   一次，焦点当场丢掉——键盘上根本改不完一个 id。
- * ⚠ 同 id 只会留下最先那一条（`normalizePorts` 按 id 去重），所以改重名时不写回并
- *   当场说明；不说明的话另一个引脚会在存盘那一刻凭空消失。
- * ⚠ 引脚符号只给形状是不够的：线宽决定它与导线接不接得上，而线宽不对既不报错也不像
- *   bug，只像「画得难看」。一遍描边都不给时落盘会补一遍 2px 的缺省。
- * ⚠ 引脚符号的几何恒按 `unit` 画（`buildPinViews` 拿 `marker.length` 当盒边长），
- *   所以这里的几何控件不摆坐标口径那一档；渐变那一档同理禁掉——引脚没有局部渐变表。
- * ⚠ 落点两档换来换去取的是**归一化缺省**，与 `normalizePortAt` 逐字相同：抄一份不
- *   一致的，换档之后存一次再读回来就会悄悄变样。
- * ⚠ 控件自己不碰文档，只 emit；合并撤销的时机由检查器定（见 `blur`）。
- */
+/** @fileoverview 端口列表编辑表单，支持端口增删、标识编辑、方向与落点设置及引脚符号配置。 */
 import {
   TWIN_2D_PORT_AT_KINDS,
   TWIN_2D_PORT_DIRS,
@@ -49,14 +32,11 @@ import PinMarkerField from './PinMarkerField.vue'
 
 const props = defineProps<{
   modelValue: readonly Twin2dPort[]
-  /**
-   * 每个引脚 id 现在被多少条连线挂着；不给就只给一句通用提示。
-   * ⚠ 空表与「不给」是两回事：前者说得出「这个引脚还没接线，改 id 是安全的」。
-   */
+  /** 各引脚 ID 当前被连线引用的数量。 */
   usage?: Readonly<Record<string, number>>
-  /** 同一样式里其它已占用的引脚 id（单条聚焦编辑时防重名）。 */
+  /** 其它已占用的引脚 ID，用于重名校验。 */
   reservedIds?: readonly string[]
-  /** 隐藏底部新增按钮（单条聚焦编辑时由左栏新增）。 */
+  /** 是否隐藏底部新增按钮。 */
   hideAdd?: boolean
 }>()
 
@@ -65,18 +45,15 @@ const emit = defineEmits<{
   blur: []
 }>()
 
-/** 新引脚 id 的前缀。 */
-const PORT_PREFIX = 'port'
+const PORT_PREFIX = 'port' // 新建引脚 ID 前缀
 
-/** 与 `colorOr` 的兜底同一档。 */
-const INHERITED_COLOR = 'currentColor'
+const INHERITED_COLOR = 'currentColor' // 默认继承当前前景色
 
-/** 引脚短横线伸出多长，与 `normalizePinMarker` 的缺省逐字相同。 */
-const PIN_LENGTH = 8
+const PIN_LENGTH = 8 // 新建引脚符号默认长度
 
-/** 换到盒内坐标那一档时的缺省，与 `normalizePortAt` 逐字相同。 */
-const XY_DEFAULT = { x: 0.5, y: 0.5 }
+const XY_DEFAULT = { x: 0.5, y: 0.5 } // 盒内坐标默认落点
 
+// 引脚方向显示文案
 const DIR_LABELS: Readonly<Record<Twin2dPortDir, string>> = {
   in: '入线',
   out: '出线',
@@ -84,6 +61,7 @@ const DIR_LABELS: Readonly<Record<Twin2dPortDir, string>> = {
   passive: '无向',
 }
 
+// 出线朝向显示文案
 const SIDE_LABELS: Readonly<Record<Twin2dPortSide, string>> = {
   top: '朝上',
   right: '朝右',
@@ -92,43 +70,44 @@ const SIDE_LABELS: Readonly<Record<Twin2dPortSide, string>> = {
   auto: '自动（按落点解析）',
 }
 
+// 落点类型显示文案
 const AT_LABELS: Readonly<Record<Twin2dPortAtKind, string>> = {
   perim: '沿周长',
   xy: '盒内坐标',
 }
 
+// 引脚方向下拉选项
 const DIR_OPTIONS = TWIN_2D_PORT_DIRS.map((value) => ({
   value,
   label: DIR_LABELS[value],
 }))
 
+// 出线朝向下拉选项
 const SIDE_OPTIONS = TWIN_2D_PORT_SIDES.map((value) => ({
   value,
   label: SIDE_LABELS[value],
 }))
 
+// 落点类型下拉选项
 const AT_OPTIONS = TWIN_2D_PORT_AT_KINDS.map((value) => ({
   value,
   label: AT_LABELS[value],
 }))
 
-/** 面板上的一行：一条端口，加上落点与引脚符号里已经解出来的取值。 */
+/** 端口列表项视图数据。 */
 interface Twin2dPortRow {
   port: Twin2dPort
-  /** 沿周长那一档的位置；不是这一档时为 null。 */
   perim: number | null
-  /** 盒内坐标那一档的位置；不是这一档时为 null。 */
   xy: { x: number; y: number } | null
   marker: Twin2dPinMarker | null
 }
 
-/** 改名落不下去时的两句说明。 */
+// 引脚 ID 校验失败提示
 const ID_MESSAGES = {
   empty: '引脚 id 不能为空：没有 id 的引脚挂不上连线',
   taken: '引脚 ID 已被占用。若存在重复 ID，仅保留首个引脚。',
 }
 
-/** 焦点还在本控件里；在里面时不拿文档里的值去盖用户正敲着的那半截。 */
 const focused = ref(false)
 
 const drafts = useKeyDrafts(
@@ -139,8 +118,6 @@ const drafts = useKeyDrafts(
   ID_MESSAGES,
 )
 
-// ⚠ 落点那一档的联合类型在 script 里解开，不靠模板里的 v-if 收窄：模板收窄失手时
-//   typecheck 与 lint 双双放行，只在运行期读到 undefined
 const rows = computed<readonly Twin2dPortRow[]>(() =>
   props.modelValue.map((port) => ({
     port,
@@ -157,23 +134,29 @@ watch(
   },
 )
 
+/** 标记控件进入聚焦编辑状态。 */
 function onFocusIn(): void {
   focused.value = true
 }
 
+/** 结束聚焦编辑状态并触发失焦事件。 */
 function onFocusOut(): void {
   focused.value = false
   emit('blur')
 }
 
+/**
+ * 输出更新后的端口列表。
+ * @param next 新端口列表
+ */
 function write(next: readonly Twin2dPort[]): void {
   emit('update:modelValue', next)
 }
 
 /**
- * 改一条端口的若干字段。
- * @param id 这一条的 id
- * @param patch 要覆盖的字段
+ * 更新指定端口的字段。
+ * @param id 端口 ID
+ * @param patch 待更新的端口字段
  */
 function patchPort(id: string, patch: Partial<Omit<Twin2dPort, 'id'>>): void {
   write(
@@ -184,8 +167,8 @@ function patchPort(id: string, patch: Partial<Omit<Twin2dPort, 'id'>>): void {
 }
 
 /**
- * 改 id 会影响什么。
- * @param id 这一条的 id
+ * 获取修改端口 ID 的影响提示文案。
+ * @param id 端口 ID
  */
 function idHint(id: string): string {
   const count = props.usage?.[id]
@@ -195,8 +178,8 @@ function idHint(id: string): string {
 }
 
 /**
- * 落定一次改名；改不动时草稿自己清掉、框拨回文档里的 id。
- * @param id 这一条现在的 id
+ * 提交指定端口的 ID 重命名。
+ * @param id 原端口 ID
  */
 function commitId(id: string): void {
   const next = drafts.commit(id)
@@ -208,27 +191,42 @@ function commitId(id: string): void {
   )
 }
 
+/**
+ * 更新指定端口的方向。
+ * @param id 端口 ID
+ * @param next 目标方向
+ */
 function writeDir(id: string, next: string): void {
   const dir = TWIN_2D_PORT_DIRS.find((item) => item === next)
   if (dir !== undefined) patchPort(id, { dir })
 }
 
+/**
+ * 更新指定端口的出线朝向。
+ * @param id 端口 ID
+ * @param next 目标朝向
+ */
 function writeSide(id: string, next: string): void {
   const side = TWIN_2D_PORT_SIDES.find((item) => item === next)
   if (side !== undefined) patchPort(id, { side })
 }
 
+/**
+ * 切换指定端口的落点类型。
+ * @param id 端口 ID
+ * @param next 目标落点类型
+ */
 function writeAtKind(id: string, next: string): void {
   if (next === 'xy') patchPort(id, { at: { kind: 'xy', ...XY_DEFAULT } })
   else if (next === 'perim') patchPort(id, { at: { kind: 'perim', t: 0 } })
 }
 
 /**
- * 挪盒内坐标那一档的落点；另一轴原样带着。
- * @param id 这一条的 id
- * @param at 这一档现在落在哪
- * @param axis 动的是哪一轴
- * @param value 新值
+ * 更新盒内坐标落点的单轴取值。
+ * @param id 端口 ID
+ * @param at 当前盒内坐标
+ * @param axis 目标坐标轴
+ * @param value 新坐标值
  */
 function writeXy(
   id: string,
@@ -245,7 +243,7 @@ function writeXy(
   })
 }
 
-/** 一枚新引脚符号：一道 2px 的短横线，落地就看得见。 */
+/** 创建默认引脚符号配置。 */
 function newMarker(): Twin2dPinMarker {
   const stroke: Twin2dStrokePass = {
     id: 'stroke-0',
@@ -266,10 +264,16 @@ function newMarker(): Twin2dPinMarker {
   }
 }
 
+/**
+ * 开关指定端口的引脚符号。
+ * @param id 端口 ID
+ * @param on 是否启用引脚符号
+ */
 function toggleMarker(id: string, on: boolean): void {
   patchPort(id, { marker: on ? newMarker() : null })
 }
 
+/** 新增一个默认端口。 */
 function addPort(): void {
   const taken = new Set(props.modelValue.map((port) => port.id))
   write([
@@ -286,6 +290,10 @@ function addPort(): void {
   ])
 }
 
+/**
+ * 删除指定端口。
+ * @param id 端口 ID
+ */
 function removePort(id: string): void {
   write(props.modelValue.filter((port) => port.id !== id))
 }

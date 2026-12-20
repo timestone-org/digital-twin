@@ -1,4 +1,4 @@
-"""单机预测按此前九十天的同工况误差选用已核对的候选。"""
+"""提供按历史同工况误差选择单机预测模型的判定工具。"""
 
 import uuid
 from dataclasses import dataclass
@@ -9,11 +9,13 @@ from platform_server.apps.hvac.models import AcSelectionPolicy
 from platform_server.apps.hvac.schemas.ac_model import PredictReadingsIn
 from platform_server.apps.hvac.services.sessions import Sessions
 
-_MIN_PAIRS = 12
+_MIN_PAIRS = 12  # 最少配对样本数
 
 
 @dataclass(frozen=True)
 class Selection:
+    """封装单次预测的模型选择策略与判定结果。"""
+
     policy: AcSelectionPolicy
     is_acute: bool
     should_use_recent: bool
@@ -21,6 +23,7 @@ class Selection:
 
     @property
     def model_id(self) -> uuid.UUID:
+        """返回本次判定选中的模型标识。"""
         return (
             self.policy.recent_id
             if self.should_use_recent
@@ -29,7 +32,7 @@ class Selection:
 
 
 def prefer_recent(pairs: list[ac_selection.Comparison]) -> bool:
-    """近期方案须同时降低 MAE 且不增加 MSE。
+    """依据配对误差判断是否优先采用近期模型。
 
     Args: pairs。
     """
@@ -50,7 +53,7 @@ async def decide(
     at: datetime,
     readings: dict[str, PredictReadingsIn],
 ) -> Selection | None:
-    """一次预测使用同一策略和已完成的配对记录。
+    """针对给定时刻与读数决定采用的预测模型。
 
     Args: sessions, model_id, at, readings。
     """

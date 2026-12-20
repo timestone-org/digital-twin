@@ -18,12 +18,12 @@ type EnergyRuleKind = Literal[
     "supply_diagnosis",
 ]
 
-TASK_RULES = "rule_calculation"
-MAX_RULE_ITEMS = 32
-MAX_TRACE_NODES = 32
-MAX_TRACE_PATHS = 256
-MAX_FIELD_MAPPINGS = 16
-MAX_FIELD_NAME_LENGTH = 128
+TASK_RULES = "rule_calculation"  # 能源规则任务类型标识
+MAX_RULE_ITEMS = 32  # 计量项与拓扑边最大数量
+MAX_TRACE_NODES = 32  # 能流拓扑最大节点数
+MAX_TRACE_PATHS = 256  # 能流拓扑最大展开路径数
+MAX_FIELD_MAPPINGS = 16  # 业务列映射最大项数
+MAX_FIELD_NAME_LENGTH = 128  # 业务列名最大字符数
 
 
 class EnergyRuleParameters(OperatorConfig):
@@ -296,6 +296,7 @@ def validate_topology(edges: list[EnergyFlowEdge]) -> None:
 def _check_path_count(
     edges: tuple[EnergyFlowEdge, ...], order: tuple[str, ...]
 ) -> None:
+    """校验拓扑源汇路径总数未超出上限。Args: edges, order。"""
     paths: dict[str, int] = {}
     for node in order:
         parents = [edge.source for edge in edges if edge.target == node]

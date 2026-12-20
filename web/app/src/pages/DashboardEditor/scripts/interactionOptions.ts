@@ -1,6 +1,5 @@
 /**
- * @fileoverview 联动编辑面的纯数据：事件与动作的中文名与下拉项、换动作类型时的
- * 缺省形状、规则摘要文案，以及「哪些节点能当事件源」的判定。
+ * @fileoverview 提供联动编辑所需的事件与动作选项、规则摘要、事件源判定及动作类型切换默认值。
  */
 import type {
   ConfigField,
@@ -16,14 +15,10 @@ import type { GetModuleManifest } from '@dt/runtime'
 
 import { nodeLabelOf } from '@/features/dashboard/nodeLabel'
 
-/** 动作的判别键，取值来自契约里 `InteractionAction` 的六个 type。 */
+/** 联动动作类型判别键。 */
 export type InteractionActionType = InteractionAction['type']
 
-/**
- * 跳转目标那一格借的是属性面板那套控件，故要给它一份字段声明。
- * ⚠ 只能是 `dashboard-ref`（从本项目的大屏里挑），不是一个能填任意地址的框：
- * 能配 URL 的大屏等于一个站内跳板（开放重定向）。
- */
+// 跳转目标大屏选择器字段声明
 export const NAVIGATE_TARGET_FIELD: ConfigField = {
   key: 'target',
   label: '目标大屏',
@@ -31,6 +26,7 @@ export const NAVIGATE_TARGET_FIELD: ConfigField = {
   placeholder: '目标大屏 id',
 }
 
+// 交互事件中文名称映射
 const EVENT_LABELS: Record<InteractionEventName, string> = {
   click: '点击',
   change: '变化',
@@ -38,6 +34,7 @@ const EVENT_LABELS: Record<InteractionEventName, string> = {
   roamComplete: '漫游结束',
 }
 
+// 联动动作中文名称映射
 const ACTION_LABELS: Record<InteractionActionType, string> = {
   show: '显示目标',
   hide: '隐藏目标',
@@ -49,8 +46,7 @@ const ACTION_LABELS: Record<InteractionActionType, string> = {
   navigateByValue: '按值跳转大屏',
 }
 
-// 显隐三档排在前面：它们是最常配的，互斥切换与弹窗要多填字段。
-// 两档跳转排在最后：它们是唯一会**离开本屏**的，与前面几档不是一类事
+// 联动动作下拉展示顺序
 const ACTION_TYPES = [
   'show',
   'hide',
@@ -62,13 +58,11 @@ const ACTION_TYPES = [
   'navigateByValue',
 ] as const satisfies readonly InteractionActionType[]
 
-/** 清单没声明 `interactionEvents` 时的缺省：全仓内置模块实际只上抛 click。 */
-const DEFAULT_INTERACTION_EVENTS: readonly InteractionEventName[] = ['click']
+const DEFAULT_INTERACTION_EVENTS: readonly InteractionEventName[] = ['click'] // 未声明时默认支持的事件
 
 /**
- * 这个模块真发得出的事件。
- * ⚠ 助手那条路也读它：另写一份缺省会让面板与助手对同一个模块给出两套答案。
- * @param manifest 源节点的模块清单；节点已删 / 类型未注册时给 undefined
+ * 获取模块支持的交互事件列表。
+ * @param manifest 源节点模块清单，缺省时返回默认事件
  */
 export function supportedEventsOf(
   manifest: ModuleManifest | undefined,
@@ -77,10 +71,9 @@ export function supportedEventsOf(
 }
 
 /**
- * 源节点的「触发事件」下拉项：按源模块清单声明的 `interactionEvents` 过滤。
- * 存量规则引用了源发不出的事件时**保留该项并标注**，不许静默吞掉存量配置。
- * @param manifest 源节点的模块清单；节点已删 / 类型未注册时给 undefined
- * @param currentEvent 规则当前引用的事件
+ * 生成源节点触发事件的下拉选项，并保留当前引用的不支持事件并标注提示。
+ * @param manifest 源节点模块清单
+ * @param currentEvent 规则当前引用的事件名
  */
 export function eventOptionsFor(
   manifest: ModuleManifest | undefined,
@@ -97,23 +90,31 @@ export function eventOptionsFor(
   }))
 }
 
+// 联动动作下拉选项
 export const ACTION_OPTIONS: readonly DtSelectOption[] = ACTION_TYPES.map(
   (type) => ({ value: type, label: ACTION_LABELS[type] }),
 )
 
-/** 下拉回来的字符串是不是合法事件名。 */
+/**
+ * 判断字符串是否为合法的交互事件名。
+ * @param raw 待校验字符串
+ */
 export function isEventName(raw: string): raw is InteractionEventName {
   return (INTERACTION_EVENTS as readonly string[]).includes(raw)
 }
 
-/** 下拉回来的字符串是不是合法动作类型。 */
+/**
+ * 判断字符串是否为合法的联动动作类型。
+ * @param raw 待校验字符串
+ */
 export function isActionType(raw: string): raw is InteractionActionType {
   return (ACTION_TYPES as readonly string[]).includes(raw)
 }
 
 /**
- * 能当事件源的节点：清单声明整块可点，或模块自己上抛交互事件。
- * 两个标记正交、任一为真即可，都没有的模块（纯装饰）配了也永远不会触发。
+ * 判断节点是否可作为联动事件源。
+ * @param node 节点模块信息
+ * @param getManifest 模块清单读取函数
  */
 export function isInteractiveSource(
   node: Pick<DashboardNodePayload, 'moduleType'>,
@@ -124,13 +125,16 @@ export function isInteractiveSource(
   return manifest.hostClickable === true || manifest.emitsInteractions === true
 }
 
-/** 节点下拉项：显示名走 `nodeLabelOf`，值一律是 nodeId。 */
+/**
+ * 生成节点下拉选项列表，同名节点附带坐标以作区分。
+ * @param nodes 候选节点列表
+ * @param getManifest 模块清单读取函数
+ */
 export function nodeOptionsOf(
   nodes: readonly DashboardNodePayload[],
   getManifest: GetModuleManifest,
 ): DtSelectOption[] {
   const labels = nodes.map((node) => nodeLabelOf(node, getManifest))
-  // ⚠ 同类节点都没起名时下拉里是几行一模一样的字：重名的带上位置区分开
   return nodes.map((node, at) => {
     const label = labels[at] ?? ''
     const isShared = labels.filter((one) => one === label).length > 1
@@ -143,13 +147,16 @@ export function nodeOptionsOf(
   })
 }
 
+/**
+ * 生成联动动作的简短摘要文本。
+ * @param action 联动动作配置
+ * @param labelOf 节点显示名称查询函数
+ */
 function actionSummary(
   action: InteractionAction,
   labelOf: (nodeId: string) => string,
 ): string {
   if (action.type === 'closeModal') return ACTION_LABELS.closeModal
-  // ⚠ 摘要里不解析目标大屏的名字：这里是同步的纯数据，而大屏清单要现拉。
-  // 只说清「这条会走人」与「挑没挑目标」，名字由下面的选择器负责显示
   if (action.type === 'navigate') {
     return action.target === ''
       ? `${ACTION_LABELS.navigate}（未挑目标）`
@@ -167,7 +174,11 @@ function actionSummary(
   return `${ACTION_LABELS[action.type]}（${action.targets.length} 个）`
 }
 
-/** 一条规则的摘要：源节点名 · 事件 → 动作。 */
+/**
+ * 生成单条联动规则的摘要文案。
+ * @param rule 联动规则
+ * @param labelOf 节点显示名称查询函数
+ */
 export function ruleSummary(
   rule: InteractionRule,
   labelOf: (nodeId: string) => string,
@@ -177,9 +188,8 @@ export function ruleSummary(
 }
 
 /**
- * 这个动作会作用到哪些**节点**上。`closeModal` 不指名任何节点，故给空表。
- * ⚠ 两档跳转的 target 是**大屏**不是节点，同样给空表：混进来的话，
- * 选中某个节点时的联动页会因为 id 撞上而列出一条跟它毫无关系的规则。
+ * 提取联动动作所作用的节点标识列表。
+ * @param action 联动动作配置
  */
 function actionTargets(action: InteractionAction): readonly string[] {
   if (action.type === 'closeModal') return []
@@ -192,10 +202,9 @@ function actionTargets(action: InteractionAction): readonly string[] {
 }
 
 /**
- * 这条规则跟这个节点有没有关系——它当触发源，或者它是被控制的一方。
- * 选中某个模块时的联动页只列出这些，整屏几十条规则里翻自己那几条翻不动。
- * @param rule 一条规则
- * @param nodeId 当前选中的节点
+ * 判断联动规则是否涉及指定节点（作为源节点或目标节点）。
+ * @param rule 联动规则
+ * @param nodeId 目标节点标识
  */
 export function ruleTouchesNode(
   rule: InteractionRule,
@@ -207,8 +216,8 @@ export function ruleTouchesNode(
 }
 
 /**
- * 两档跳转之间互换时保住已挑的大屏；从别的动作换过来一律空着。
- * ⚠ 绝不拿 `fallbackTarget` 兜底——那是个**节点** id，塞进来就是一条跳去 404 的规则。
+ * 基于当前动作构造单目标大屏跳转动作，兼容已有跳转目标。
+ * @param current 当前联动动作
  */
 function navigateFrom(current: InteractionAction): InteractionAction {
   if (current.type === 'navigate') return current
@@ -219,9 +228,8 @@ function navigateFrom(current: InteractionAction): InteractionAction {
 }
 
 /**
- * 换成按值分流。
- * ⚠ 单目标换过来时把目标搬进第一条路由（值留空，由编辑面标成「永不命中」）：
- * 直接丢掉的话，用户刚挑好的目标会不声不响地没了。
+ * 基于当前动作构造按值跳转动作，保留已有单目标大屏配置。
+ * @param current 当前联动动作
  */
 function navigateByValueFrom(current: InteractionAction): InteractionAction {
   if (current.type === 'navigateByValue') return current
@@ -234,7 +242,11 @@ function navigateByValueFrom(current: InteractionAction): InteractionAction {
   return { type: 'navigateByValue', routes: [] }
 }
 
-/** 显隐三档共用一张目标表。 */
+/**
+ * 构造显隐类联动动作并尽量复用已有目标节点列表。
+ * @param type 目标显隐动作类型
+ * @param current 当前联动动作
+ */
 function visibilityFrom(
   type: 'show' | 'hide' | 'toggle',
   current: InteractionAction,
@@ -243,9 +255,10 @@ function visibilityFrom(
 }
 
 /**
- * 换动作类型后的新动作：同族能沿用的沿用（显隐三档共用一张目标表，
- * 互斥切换换来换去保住已配的组，两档跳转保住已挑的大屏），其余给空。
- * @param fallbackTarget 弹窗缺省落在哪个节点上；没有节点时给空串
+ * 切换动作类型时生成新的联动动作并尽可能保留同族配置。
+ * @param type 新动作类型
+ * @param current 当前联动动作
+ * @param fallbackTarget 切换为弹窗动作时的默认目标节点标识
  */
 export function actionForType(
   type: InteractionActionType,

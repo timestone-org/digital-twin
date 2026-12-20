@@ -7,6 +7,7 @@ import {
 
 beforeEach(() => window.sessionStorage.clear())
 afterEach(() => vi.restoreAllMocks())
+/** 验证恢复记录仅保留任务与模板身份并按账号隔离读写与清除。 */
 it('只保存任务身份和名称编码，按账号隔离并支持清除', () => {
   expect(
     writeImportRecovery('a', { jobId: 'job-1', name: '月报', code: 'month' }),
@@ -22,6 +23,7 @@ it('只保存任务身份和名称编码，按账号隔离并支持清除', () =
   expect(writeImportRecovery(null, null)).toBe(false)
   expect(readImportRecovery(null)).toBeNull()
 })
+/** 验证损坏或超长的恢复记录不会被读取。 */
 it('损坏或超长记录不进入恢复流程', () => {
   window.sessionStorage.setItem('dt.report-import:a', '{')
   expect(readImportRecovery('a')).toBeNull()
@@ -37,6 +39,7 @@ it('损坏或超长记录不进入恢复流程', () => {
     expect(readImportRecovery('a')).toBeNull()
   }
 })
+/** 验证存储读写异常时恢复流程优雅降级不中断业务。 */
 it('存储读取和写入异常不会中断导入功能', () => {
   vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
     throw new Error('disabled')

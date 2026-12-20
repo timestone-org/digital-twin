@@ -18,6 +18,7 @@ pytestmark = pytest.mark.requires_postgres
 async def test_transfer_actions_require_design_permission(
     app_client: httpx.AsyncClient, sign: Callable[..., dict[str, str]]
 ) -> None:
+    """验证导入预检、导入与导出接口均要求设计权限。Args: app_client, sign。"""
     document = await exported(app_client)
     app_client.headers.update(sign(codes=["modeling:view"]))
     for suffix, payload in (
@@ -32,6 +33,7 @@ async def test_transfer_actions_require_design_permission(
 def graph(
     operator: str = "ledger_source", **config: object
 ) -> dict[str, object]:
+    """构造仅含单个源节点的测试流程图。Args: operator, config。"""
     return {
         "format_version": "1.0",
         "nodes": [node("source", operator, **config)],
@@ -40,6 +42,7 @@ def graph(
 
 
 async def exported(client: httpx.AsyncClient) -> dict[str, object]:
+    """创建流水线并导出其传输文档。Args: client。"""
     created = await create_pipeline(
         client,
         "portable",
@@ -53,6 +56,7 @@ async def exported(client: httpx.AsyncClient) -> dict[str, object]:
 async def test_transfer_roundtrip_creates_independent_definition(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证导出预检与幂等导入可生成独立流水线定义。Args: app_client。"""
     document = await exported(app_client)
     assert set(document) == {"format_version", "pipeline", "operators"}
     assert document["operators"] == [
@@ -93,6 +97,7 @@ async def test_transfer_roundtrip_creates_independent_definition(
 async def test_blank_saved_graph_roundtrips_as_a_configuration_draft(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空图流水线可带告警导出并导入为配置草稿。Args: app_client。"""
     created = await create_pipeline(
         app_client, "blank", {"format_version": "1.0", "nodes": [], "edges": []}
     )
@@ -115,6 +120,7 @@ async def test_blank_saved_graph_roundtrips_as_a_configuration_draft(
 async def test_import_key_rejects_changed_parameters_and_recovers_receipt(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证相同幂等键拒绝变更参数并可查询导入回执。Args: app_client。"""
     document = await exported(app_client)
     payload = {
         "document": document,
@@ -167,6 +173,10 @@ async def test_import_key_rejects_changed_parameters_and_recovers_receipt(
 async def test_unknown_saved_operator_or_parameters_cannot_be_silently_exported(
     app_client: httpx.AsyncClient, operator: str, config: dict[str, object]
 ) -> None:
+    """验证含未知算子或参数时拒绝导出且不泄露内容。
+
+    Args: app_client, operator, config。
+    """
     created = await create_pipeline(
         app_client, "unknown_saved", graph(operator, **config)
     )
@@ -178,6 +188,7 @@ async def test_unknown_saved_operator_or_parameters_cannot_be_silently_exported(
 async def test_invalid_topology_never_creates_a_pipeline(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证拓扑非法的导入文档被预检与导入拒绝。Args: app_client。"""
     document = await exported(app_client)
     document["pipeline"]["graph"]["edges"] = [
         {
@@ -209,6 +220,7 @@ async def test_invalid_topology_never_creates_a_pipeline(
 async def test_invalid_document_envelope_is_rejected(
     app_client: httpx.AsyncClient, field: str, value: object
 ) -> None:
+    """验证非法的传输文档信封字段被拒绝。Args: app_client, field, value。"""
     document = await exported(app_client)
     document[field] = value
     response = await app_client.post(

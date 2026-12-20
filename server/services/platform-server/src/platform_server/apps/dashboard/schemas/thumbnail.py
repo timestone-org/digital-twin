@@ -1,4 +1,4 @@
-"""缩略图的入参与出参。"""
+"""定义大屏缩略图相关的入参与出参模型。"""
 
 import uuid
 
@@ -10,18 +10,15 @@ from platform_server.apps.dashboard.schemas.common import (
     Utc,
 )
 
-# 只收内联位图。⚠ 不收远程地址与 SVG：缩略图会被渲染进工作台卡片，
-# 限定 PNG/JPEG/WEBP 的 base64 编码位图，避免主动内容与畸形串落库
-DATA_URL_PREFIX = "data:image/"
-_RASTER_DATA_URL_PATTERN = (
+DATA_URL_PREFIX = "data:image/"  # 图片 Data URL 前缀
+_RASTER_DATA_URL_PATTERN = (  # 允许的位图 Data URL 校验正则
     r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$"
 )
-# 至少要有最短合法位图前缀加有效编码
-_MIN_DATA_CHARS = len("data:image/png;base64,") + 1
+_MIN_DATA_CHARS = len("data:image/png;base64,") + 1  # 合法位图最小字符数
 
 
 class ThumbnailOut(OutputModel):
-    """一张大屏的缩略图。"""
+    """定义大屏缩略图出参。"""
 
     dashboard_id: uuid.UUID
     data: str
@@ -29,11 +26,7 @@ class ThumbnailOut(OutputModel):
 
 
 class ThumbnailPutIn(InputModel):
-    """整张替换缩略图。
-
-    ⚠ 这里**不**限上限长度：超限的口径是 413，而 pydantic 的 `max_length`
-    回的是 422。体积闸因此在 service 层，见 `thumbnail_service`。
-    """
+    """定义替换大屏缩略图的请求参数。"""
 
     data: str = Field(
         min_length=_MIN_DATA_CHARS, pattern=_RASTER_DATA_URL_PATTERN

@@ -1,8 +1,4 @@
-"""素材域的异常（错误码领域号 15，见 docs/agents/api-contract.md §4.1）。
-
-每个异常自带错误码与 HTTP 状态，处理器不做 `isinstance` 长链分派。
-message 面向最终用户，不含桶名、对象键、内网地址等内部信息。
-"""
+"""定义素材域业务异常及其错误码与 HTTP 状态（领域号 15）。"""
 
 from lib.errors import AppError
 
@@ -36,22 +32,14 @@ class AssetNotFound(AppError):
 
 
 class AssetUploadMissing(AppError):
-    """凭证签发了，但没等到上传的字节。
-
-    ⚠ 与「素材不存在」分开：这一条的处置是「重传一次」，而那一条是
-    「换一个 id」。合成一个码会让调用方无从判断该重试还是该放弃。
-    """
+    """已签发上传凭证但未找到上传对象。"""
 
     code = 41505
     http_status = 409
 
 
 class AssetNotCompressible(AppError):
-    """这类素材没有压缩档。
-
-    ⚠ 与「素材不存在」分开：这一条的处置是「别按那个按钮」，而那一条是
-    「换一个 id」。合成一个码会让调用方无从判断。
-    """
+    """该素材类型不支持生成压缩档。"""
 
     code = 41506
     http_status = 400
@@ -100,14 +88,14 @@ class EffectPluginManifestInvalid(AppError):
 
 
 class EffectPluginSecurityRejected(AppError):
-    """特效插件包未通过服务端静态安全扫描。"""
+    """特效插件包未通过安全扫描。"""
 
     code = 41512
     http_status = 400
 
 
 class EffectPluginEsmDisabled(AppError):
-    """当前部署未开启 ESM 脚本类特效插件导入与发布。"""
+    """当前部署未启用 ESM 脚本类特效插件。"""
 
     code = 41513
     http_status = 403
@@ -121,7 +109,7 @@ class EffectPluginNotFound(AppError):
 
 
 class EffectPluginConflict(AppError):
-    """插件标识或版本号已存在，不可覆盖已存在版本。"""
+    """插件标识或版本号已存在。"""
 
     code = 41515
     http_status = 409

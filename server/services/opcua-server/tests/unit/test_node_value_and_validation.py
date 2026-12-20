@@ -75,12 +75,15 @@ def test_json_safe_value_handles_non_utf8_bytes_and_containers() -> None:
 async def test_read_value_serializes_non_utf8_byte_string(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """管理面读取上位机写入的非 UTF-8 byte_string 返回可 JSON 序列化的响应。"""
+    """管理面读取非 UTF-8 字节串时返回可 JSON 序列化响应。Args: monkeypatch。"""
     session = AsyncMock(spec=AsyncSession)
 
     class _FakeDb:
+        """提供预设会话的数据库测试替身。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """提供模拟异步数据库会话上下文。"""
             yield session
 
     running = SimpleNamespace(
@@ -114,7 +117,7 @@ async def test_read_value_serializes_non_utf8_byte_string(
 async def test_batch_write_returns_json_safe_bytes_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """批量写值返回 byte_string 时转换为文本，避免 JSON 序列化失败。"""
+    """批量写值返回字节串时转换为 JSON 安全文本。Args: monkeypatch。"""
     instance_id, node_id = uuid4(), uuid4()
     running = SimpleNamespace(write_value=AsyncMock(return_value=b"\x80\xff"))
     supervisor = cast(
@@ -144,12 +147,18 @@ async def test_batch_write_returns_json_safe_bytes_value(
 async def test_create_and_update_reject_duplicate_property_browse_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """同级 property BrowseName 重复在新建与更新时均返回 409。"""
+    """同级 property BrowseName 重复在新建与更新时均返回冲突。
+
+    Args: monkeypatch。
+    """
     session = AsyncMock(spec=AsyncSession)
 
     class _FakeDb:
+        """提供预设会话的数据库测试替身。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """提供模拟异步数据库会话上下文。"""
             yield session
 
     supervisor = cast(
@@ -299,12 +308,15 @@ def test_node_definition_matches_effective_type_and_object_writable() -> None:
 async def test_update_node_reconciles_pending_restart_after_hot_access_sync(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """access_level 热改成功落定后须复核并清除残留的 has_pending_restart。"""
+    """access_level 热改完成后复核并清除残留待重启标记。Args: monkeypatch。"""
     session = AsyncMock(spec=AsyncSession)
 
     class _FakeDb:
+        """提供预设会话的数据库测试替身。"""
+
         @asynccontextmanager
         async def session(self) -> AsyncIterator[AsyncSession]:
+            """提供模拟异步数据库会话上下文。"""
             yield session
 
     instance_id, node_id = uuid4(), uuid4()
@@ -382,7 +394,7 @@ async def test_update_node_reconciles_pending_restart_after_hot_access_sync(
 def test_node_create_rejects_out_of_range_rank_and_dimensions(
     kwargs: dict[str, object],
 ) -> None:
-    """越界 32 位整数与负维度/超长数组维度在 Pydantic 入口即返回校验失败。"""
+    """越界秩及负维度或超长数组维度在输入校验时被拒绝。Args: kwargs。"""
     with pytest.raises(ValidationError):
         NodeCreateIn(
             identifier="n1",
@@ -392,6 +404,7 @@ def test_node_create_rejects_out_of_range_rank_and_dimensions(
 
 
 def test_node_create_accepts_valid_int32_rank_and_dimensions() -> None:
+    """验证合法 32 位整数秩与数组维度可通过输入校验。"""
     model = NodeCreateIn(
         identifier="n1",
         browse_name="N1",

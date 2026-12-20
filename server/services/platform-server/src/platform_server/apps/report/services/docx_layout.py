@@ -1,4 +1,4 @@
-"""将真实编辑器的段落属性写回 Word，单位在边界统一换算。"""
+"""提供编辑器段落排版属性与 CSS 颜色到 Word 格式的转换能力。"""
 
 import math
 import re
@@ -9,17 +9,19 @@ from pydantic import JsonValue
 
 from platform_server.apps.report.schemas.document import DocumentNode
 
-PIXELS_TO_POINTS = 0.75
-DEFAULT_FONT_POINTS = 12
-INDENT_SIZE = 2
+PIXELS_TO_POINTS = 0.75  # 像素到磅换算系数
+DEFAULT_FONT_POINTS = 12  # 默认字号（磅）
+INDENT_SIZE = 2  # 单级缩进字符数
+# 长度值与单位匹配模式
 _LENGTH = re.compile(r"^(-?\d+(?:\.\d+)?)(pt|px|cm|mm)?$", re.IGNORECASE)
+# 长度单位到磅换算系数
 _UNIT_POINTS = {"pt": 1.0, "px": 0.75, "cm": 72 / 2.54, "mm": 72 / 25.4}
-MAX_COLOR_CHANNEL = 255
-_RGB = re.compile(
+MAX_COLOR_CHANNEL = 255  # RGB 颜色通道最大值
+_RGB = re.compile(  # RGB/RGBA 颜色匹配模式
     r"^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(1(?:\.0+)?))?\s*\)$",
     re.IGNORECASE,
 )
-_NAMED_COLORS: dict[str, str] = {
+_NAMED_COLORS: dict[str, str] = {  # 常见 CSS 颜色名到十六进制映射
     "black": "000000",
     "white": "FFFFFF",
     "red": "FF0000",
@@ -37,7 +39,7 @@ _NAMED_COLORS: dict[str, str] = {
 
 
 def normalize_text_color(value: str) -> str | None:
-    """收敛浏览器产生的安全不透明 CSS 颜色。Args: value。"""
+    """将不透明 CSS 颜色规范化为六位大写十六进制。Args: value。"""
     color = value.strip()
     lower = color.casefold()
     if not color or lower in ("transparent", "inherit", "initial"):
@@ -52,6 +54,7 @@ def normalize_text_color(value: str) -> str | None:
 
 
 def _rgb_to_hex(color: str) -> str | None:
+    """将不透明 RGB/RGBA 颜色字符串转换为十六进制。Args: color。"""
     match = _RGB.fullmatch(color)
     if match is None or (
         color.lower().startswith("rgba") and match.group(4) is None
@@ -64,12 +67,14 @@ def _rgb_to_hex(color: str) -> str | None:
 
 
 def _number(value: JsonValue) -> float | None:
+    """校验并转换有限数值。Args: value。"""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value) if math.isfinite(value) else None
     return None
 
 
 def _spacing_points(value: JsonValue) -> float | None:
+    """将间距值换算为非负磅值。Args: value。"""
     numeric = _number(value)
     if numeric is not None:
         return max(0.0, numeric * PIXELS_TO_POINTS)
@@ -86,7 +91,7 @@ def _spacing_points(value: JsonValue) -> float | None:
 
 
 def apply_paragraph_layout(paragraph: Paragraph, node: DocumentNode) -> None:
-    """写入精确缩进、段间距与行距。Args: paragraph, node。"""
+    """向段落应用缩进、段间距与行距设置。Args: paragraph, node。"""
     formatting = paragraph.paragraph_format
     for name, target in (
         ("leftIndentPt", "left_indent"),
@@ -111,6 +116,7 @@ def apply_paragraph_layout(paragraph: Paragraph, node: DocumentNode) -> None:
 
 
 def _native_indent(paragraph: Paragraph, node: DocumentNode) -> None:
+    """根据缩进级别设置段落首行缩进。Args: paragraph, node。"""
     level = _number(node.attrs.get("indent"))
     unit = node.attrs.get("indentUnit") or "em"
     if level is None or not isinstance(unit, str):
@@ -129,6 +135,7 @@ def _native_indent(paragraph: Paragraph, node: DocumentNode) -> None:
 
 
 def _line_height(paragraph: Paragraph, value: JsonValue) -> None:
+    """解析并设置段落行高。Args: paragraph, value。"""
     multiple = _number(value)
     if multiple is not None and multiple > 0:
         paragraph.paragraph_format.line_spacing = multiple

@@ -1,4 +1,4 @@
-"""Word 原件直传与导入提交，不让文件字节穿过 API。"""
+"""提供 Word 导入原件的上传凭证签发与归属校验。"""
 
 import re
 import uuid
@@ -28,7 +28,7 @@ async def upload_ticket(
 
 
 async def validate_source(store: ObjectStore, actor: str, key: str) -> None:
-    """只允许使用本人前缀内的有界原件。Args: store, actor, key。"""
+    """校验导入原件的归属前缀、存在性与大小上限。Args: store, actor, key。"""
     if not re.fullmatch(
         rf"reports/imports/{re.escape(actor)}/[0-9a-f-]{{36}}\.docx", key
     ):

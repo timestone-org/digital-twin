@@ -1,4 +1,4 @@
-/** @fileoverview 新模块在助手中的配置、绑定与撤销回归。 */
+/** @fileoverview 验证内置模块在编辑器助手中的配置校验、绑定读写与撤销行为。 */
 import { computed } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { getModule, registerBuiltinModules } from '@dt/modules'
@@ -9,6 +9,10 @@ import { createArrangeActions } from '@/pages/DashboardEditor/scripts/editorArra
 import { createEditorSurface } from '@/pages/DashboardEditor/scripts/aiSurface'
 import configPathFixture from '../../../../../../server/services/ai-server/assistant/tests/fixtures/config_path.json'
 
+/**
+ * 初始化指定内置模块及其编辑器助手操作表面。
+ * @param type 内置模块类型标识
+ */
 function setup(type: string) {
   registerBuiltinModules()
   const manifest = getModule(type)
@@ -63,7 +67,9 @@ function setup(type: string) {
   }
 }
 
+/** 验证内置模块真实清单下的助手配置与绑定约束。 */
 describe('新模块实际清单', () => {
+  /** 验证雷达图默认轴读取、追加轴与局部字段修改行为。 */
   it('雷达默认三轴可读，追加后四轴，修改第一轴保留其余默认项', async () => {
     const { editor, run } = setup('radar-chart')
     expect(await run('read_bindings')).toMatchObject({
@@ -86,6 +92,7 @@ describe('新模块实际清单', () => {
     expect(editor.nodes.value[0]?.configJson.indicators).toHaveLength(3)
   })
 
+  /** 验证非法的数组下标会被拒绝且不修改节点状态。 */
   it.each([-1, 0.5, true, Number.MAX_SAFE_INTEGER + 1])(
     '拒绝非负安全整数之外的数组下标 %s',
     async (index) => {
@@ -101,6 +108,7 @@ describe('新模块实际清单', () => {
     },
   )
 
+  /** 验证存在中间轴绑定时拒绝引起索引移位的修改操作。 */
   it.each(['remove_config_item', 'set_config'])(
     '已有中间轴绑定时 %s 不允许静默移位',
     async (tool) => {
@@ -131,6 +139,7 @@ describe('新模块实际清单', () => {
     },
   )
 
+  /** 验证历史槽仅接受历史类数据源并完整保留范围配置。 */
   it.each([
     ['trend-chart', 'seriesValues[0].series'],
     ['calendar-heat', 'dayValues[0].series'],
@@ -179,6 +188,7 @@ describe('新模块实际清单', () => {
     expect(editor.nodes.value[0]?.bindings[0]?.sourceKind).toBe('archive')
   })
 
+  /** 验证数据表格槽位键名及普通槽拒绝历史来源的行为。 */
   it('数据表格实际返回 c1 槽，普通数值槽拒绝历史来源', async () => {
     const { run } = setup('data-table')
     const report = await run('read_bindings')
@@ -194,6 +204,7 @@ describe('新模块实际清单', () => {
     ).rejects.toThrow(/不接收历史/)
   })
 
+  /** 验证非法枚举值与子字段被拦截且空值可清除覆盖项。 */
   it('错误枚举和数组子字段在修改前被拒绝，null 真正删除覆盖', async () => {
     const { editor, run } = setup('radar-chart')
     await expect(
@@ -212,6 +223,7 @@ describe('新模块实际清单', () => {
   })
 })
 
+/** 验证删除末尾未绑定轴不影响前序绑定且支持撤销恢复。 */
 it('删除末尾未绑定轴不影响前面已绑定轴，撤销恢复全部配置', async () => {
   const { editor, run } = setup('radar-chart')
   await run('add_config_item', {
@@ -233,6 +245,7 @@ it('删除末尾未绑定轴不影响前面已绑定轴，撤销恢复全部配�
   })
 })
 
+/** 验证历史绑定拒绝指向不存在的配置系列行。 */
 it('历史槽不能绑定到尚不存在的系列行', async () => {
   const { run } = setup('calendar-heat')
   await expect(
@@ -245,6 +258,7 @@ it('历史槽不能绑定到尚不存在的系列行', async () => {
   ).rejects.toThrow(/配置实体/)
 })
 
+/** 验证雷达量程上下界冲突时拒绝写入并允许整项更新。 */
 it('雷达量程上下界冲突时拒绝写入，可整项提交一致量程', async () => {
   const { editor, run } = setup('radar-chart')
   await expect(

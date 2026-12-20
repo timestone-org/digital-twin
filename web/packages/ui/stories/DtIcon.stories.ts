@@ -1,11 +1,10 @@
 /**
- * @fileoverview DtIcon 的展示：注册表里的全部图标，以及边长 / 描边 / 旋转三个开关。
- * ⚠ 未登记的名字什么都不渲染、也不报错，这条单独占一个 story 摆出来。
+ * @fileoverview DtIcon 的展示：注册表里的全部图标，以及尺寸、描边、旋转与未登记名称表现。
  */
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { DtIcon, ICONS } from '../src'
 
-const ICON_NAMES = Object.keys(ICONS)
+const ICON_NAMES = Object.keys(ICONS) // 已登记的图标名称列表
 
 const meta = {
   title: '通用/DtIcon 图标',
@@ -35,11 +34,12 @@ const meta = {
 } satisfies Meta<typeof DtIcon>
 
 export default meta
+/** 当前组件故事类型定义。 */
 type Story = StoryObj<typeof meta>
 
 export const 演练场: Story = {}
 
-/** 注册表全集。要用的名字先在这里找，没有就先往 `registry.ts` 里加。 */
+/** 展示全部已登记图标。 */
 export const 全部图标: Story = {
   render: (args) => ({
     components: { DtIcon },
@@ -57,7 +57,7 @@ export const 全部图标: Story = {
   }),
 }
 
-/** 边长是纯数字（px）。非有限值与负数会回落到 18，不会画出非法的 width。 */
+/** 展示不同图标尺寸。 */
 export const 尺寸: Story = {
   render: (args) => ({
     components: { DtIcon },
@@ -73,7 +73,7 @@ export const 尺寸: Story = {
   }),
 }
 
-/** 描边粗细。图标是 stroke 绘制，粗细变化比尺寸更影响观感。 */
+/** 展示不同描边粗细。 */
 export const 描边粗细: Story = {
   render: (args) => ({
     components: { DtIcon },
@@ -105,7 +105,7 @@ export const 旋转: Story = {
   }),
 }
 
-/** 颜色继承 currentColor：外层文字什么色，图标就什么色。 */
+/** 图标颜色随外层文字颜色变化。 */
 export const 跟随文字颜色: Story = {
   render: (args) => ({
     components: { DtIcon },
@@ -136,7 +136,7 @@ export const 跟随文字颜色: Story = {
   }),
 }
 
-/** ⚠ 未登记的名字：位置空着，控制台一声不吭。左边是对照组。 */
+/** 未登记的图标名称与已登记名称的对比展示。 */
 export const 未登记的名字: Story = {
   render: (args) => ({
     components: { DtIcon },

@@ -19,6 +19,7 @@ from unit.wiring_fakes import build_settings
 
 
 def test_missed_occurrences_preserve_anchor_and_do_not_catch_up() -> None:
+    """验证错过的调度周期保持锚点且不追赶补跑。"""
     anchor = datetime(2026, 1, 1, tzinfo=UTC)
     assert following_occurrence(
         anchor, anchor + timedelta(days=10, minutes=2), 5
@@ -30,6 +31,7 @@ def test_missed_occurrences_preserve_anchor_and_do_not_catch_up() -> None:
 
 @pytest.mark.parametrize("interval_minutes", [0, 4, 525601])
 def test_interval_is_bounded(interval_minutes: int) -> None:
+    """验证调度间隔超出允许范围时校验失败。Args: interval_minutes。"""
     with pytest.raises(ValidationError):
         ModelingScheduleIn(
             is_enabled=True,
@@ -39,6 +41,7 @@ def test_interval_is_bounded(interval_minutes: int) -> None:
 
 
 def test_first_occurrence_requires_timezone() -> None:
+    """验证首次执行时间缺少时区时校验失败。"""
     with pytest.raises(ValidationError):
         ModelingScheduleIn.model_validate(
             {
@@ -50,11 +53,15 @@ def test_first_occurrence_requires_timezone() -> None:
 
 
 class UnusedSessions:
+    """禁止已停止调度器开启事务的会话工厂假件。"""
+
     def session(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """断言不会开启数据库会话。"""
         raise AssertionError("stopped worker must not open a transaction")
 
 
 async def test_worker_shutdown_drains_after_tick_failure(monkeypatch):
+    """验证单次调度失败并停止后仍可正常排空。Args: monkeypatch。"""
     worker = ModelingScheduler(
         ScheduleWorkerOptions(
             UnusedSessions(),
@@ -65,6 +72,7 @@ async def test_worker_shutdown_drains_after_tick_failure(monkeypatch):
     visited = []
 
     async def failed_tick():
+        """触发停止并抛出调度异常。"""
         visited.append(True)
         worker.stop()
         raise RuntimeError("tick unavailable")
@@ -76,6 +84,7 @@ async def test_worker_shutdown_drains_after_tick_failure(monkeypatch):
 
 
 async def test_worker_configuration_and_drain_timeout():
+    """验证调度器配置加载、排空超时与停止后空转。"""
     settings = build_settings()
     worker = ModelingScheduler.from_settings(
         UnusedSessions(), InMemoryStream(), settings

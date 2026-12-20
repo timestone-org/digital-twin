@@ -19,12 +19,16 @@ from platform_server.apps.hvac.models import AcModel
 from platform_server.apps.hvac.services import ac_model_query, ac_model_service
 
 pytestmark = pytest.mark.requires_postgres
-MODELS = f"{PREFIX}/ac-models"
+MODELS = f"{PREFIX}/ac-models"  # 空调模型接口前缀
 
 
 async def test_shutdown_queries_stay_available_without_startup_batch_reads(
     app_context: AppContext, sign: SignHeaders, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证停机模式创建与查询不依赖开机训练数据。
+
+    Args: app_context, sign, monkeypatch。
+    """
     client = app_context.client
     room = await seed_room(app_context.session, has_startup_batch=False)
     unavailable = AsyncMock(side_effect=AssertionError("意外查询开机训练数据"))
@@ -54,6 +58,7 @@ async def test_shutdown_queries_stay_available_without_startup_batch_reads(
 async def test_unbound_creation_rejects_both_prediction_kinds(
     app_context: AppContext,
 ) -> None:
+    """验证未绑定训练工作流时拒绝创建各模式模型。Args: app_context。"""
     room = await seed_room(app_context.session)
     for mode in ("startup", "shutdown", "both"):
         body = create_body(room, prediction_mode=mode)
@@ -67,6 +72,10 @@ async def test_unbound_creation_rejects_both_prediction_kinds(
 async def test_startup_creation_queues_training_and_reports_legacy_mode(
     app_context: AppContext, sign: SignHeaders, mode: str | None
 ) -> None:
+    """验证开机模式创建会触发训练入队并兼容历史模式展示。
+
+    Args: app_context, sign, mode。
+    """
     client, session = app_context.client, app_context.session
     room = await seed_room(session)
     body = create_body(room)
@@ -94,6 +103,10 @@ async def test_startup_creation_queues_training_and_reports_legacy_mode(
 async def test_startup_requires_a_serving_set_and_a_startup_batch(
     app_context: AppContext, sign: SignHeaders, mode: str
 ) -> None:
+    """验证开机模式创建必须具备服务组合与开机批次。
+
+    Args: app_context, sign, mode。
+    """
     client, room = (
         app_context.client,
         await seed_room(app_context.session, has_startup_batch=False),

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtTextarea —— 多行文本输入（v-model:string），外壳复用 DtField。
- * rows / placeholder / readonly 等原生属性经 `$attrs` 直落 textarea，不重复声明。
+ * @fileoverview DtTextarea 多行文本输入组件，封装字段外壳、字数统计与高度自适应。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { DT_CONTROL_DEFAULT_SIZE } from '@dt/contracts'
@@ -11,7 +10,6 @@ import DtField from '../DtField/DtField.vue'
 
 defineOptions({ inheritAttrs: false })
 
-// class / style 归外壳、其余原生属性归里面的原生元素；混作一处的后果见 useHostAttrs
 const { hostClass, hostStyle, nativeAttrs } = useHostAttrs()
 
 const props = withDefaults(
@@ -24,9 +22,9 @@ const props = withDefaults(
     disabled?: boolean
     required?: boolean
     maxlength?: number
-    /** 高度随内容长，去掉手动拖拽把手。 */
+    /** 是否随内容自动调整高度。 */
     autosize?: boolean
-    /** 等宽字体，用于 JSON / 表达式这类要对齐缩进的内容。 */
+    /** 是否使用等宽字体展示内容。 */
     mono?: boolean
   }>(),
   {
@@ -41,13 +39,12 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
-// 剩余字数进入这个区间才播报，否则每敲一个字都要朗读一个数字
-const ANNOUNCE_REMAINING_AT = 10
+const ANNOUNCE_REMAINING_AT = 10 // 触发剩余字数播报的阈值
 
 const textareaEl = ref<HTMLTextAreaElement | null>(null)
 let isComposing = false
 
-/** ⚠ 必须先置 auto 再读 scrollHeight：留着旧高度时它只会变大，永远收不回去。 */
+/** 根据当前文本内容同步文本框高度。 */
 function resize(): void {
   const node = textareaEl.value
   if (node === null) return
@@ -55,17 +52,24 @@ function resize(): void {
   node.style.height = `${node.scrollHeight}px`
 }
 
-/** IME 组合输入期间不 emit，否则拼音的半成品会写进 v-model。 */
+/** 标记输入法组合输入开始。 */
 function onCompositionStart(): void {
   isComposing = true
 }
 
+/**
+ * 结束输入法组合输入并向外同步最终文本。
+ * @param event 组合输入结束事件
+ */
 function onCompositionEnd(event: Event): void {
   isComposing = false
   emit('update:modelValue', (event.target as HTMLTextAreaElement).value)
 }
 
-// 原生 input 事件在 DOM 值已经更新之后才发，这里直接量就是新高度
+/**
+ * 响应输入事件，按需同步文本值并刷新自适应高度。
+ * @param event 原生输入事件
+ */
 function onInput(event: Event): void {
   if (!isComposing) {
     emit('update:modelValue', (event.target as HTMLTextAreaElement).value)
@@ -73,7 +77,6 @@ function onInput(event: Event): void {
   if (props.autosize) resize()
 }
 
-// flush: 'post' —— 要读的是渲染之后的 scrollHeight，默认的 pre 读到的是上一帧
 watch(
   () => props.modelValue,
   () => {
@@ -89,7 +92,6 @@ watch(
       resize()
       return
     }
-    // 关掉时要清掉 resize 留下的行内高度，否则 rows 再也说了不算
     if (textareaEl.value !== null) textareaEl.value.style.height = ''
   },
   { flush: 'post' },
@@ -99,13 +101,13 @@ onMounted(() => {
   if (props.autosize) resize()
 })
 
-/** 非有限的 maxlength（NaN / Infinity）视为没有上限。 */
+/** 有效字符上限；未限制时为空。 */
 const limit = computed<number | null>(() => {
   const max = props.maxlength
   return max === undefined || !Number.isFinite(max) ? null : max
 })
 
-/** 剩余字数；超长时截到 0，不露负数。 */
+/** 剩余可输入字符数。 */
 const remaining = computed<number | null>(() =>
   limit.value === null
     ? null
@@ -238,8 +240,6 @@ defineExpose({ textareaEl })
     line-height: 1.6;
   }
 
-  // 计数是给看得见的人的余光用的，读屏走 live 区，别读两遍；
-  // 排在框外：框内右下角正是原生拖拽把手
   &__count {
     align-self: flex-end;
     margin-top: -2px;

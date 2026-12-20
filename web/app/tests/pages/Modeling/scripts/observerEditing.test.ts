@@ -1,4 +1,4 @@
-/** @fileoverview 观察卡编辑、反向布线、显示状态与过期校验。 */
+/** @fileoverview 验证观察卡编辑、反向布线、显示状态与过期校验行为。 */
 import type {
   ModelingGraph,
   ModelingGraphCheck,
@@ -35,6 +35,7 @@ import { useCanvasPage } from '@/pages/Modeling/Canvas/scripts/useCanvasPage'
 import { useCanvasObservers } from '@/pages/Modeling/Canvas/scripts/useCanvasObservers'
 import { useModelingGraph } from '@/pages/Modeling/Canvas/scripts/useModelingGraph'
 
+// 示例源台账节点
 const source = {
   id: 's',
   operator: 'ledger_source',
@@ -42,6 +43,7 @@ const source = {
   config: {},
   position: { left: 20, top: 50 },
 }
+// 示例数据集切分节点
 const split = {
   id: 'p',
   operator: 'split_dataset',
@@ -49,6 +51,7 @@ const split = {
   config: { target_column: 'y', test_ratio: 0.2 },
   position: { left: 420, top: 350 },
 }
+// 示例节点连线
 const link = {
   id: 'sp',
   from_node: 's',
@@ -56,6 +59,7 @@ const link = {
   to_node: 'p',
   to_port: 'frame',
 }
+// 示例观察卡配置
 const item: ModelingObservation = {
   id: 'chart',
   kind: 'missing_rate',
@@ -64,6 +68,10 @@ const item: ModelingObservation = {
   columns: [],
   position: { left: 100, top: 600 },
 }
+/**
+ * 构造包含观察卡的示例建模图。
+ * @param obs 观察卡列表
+ */
 function graph(obs: ModelingObservation[] = [item]): ModelingGraph {
   return structuredClone({
     format_version: '1.1',
@@ -72,6 +80,7 @@ function graph(obs: ModelingObservation[] = [item]): ModelingGraph {
     observations: obs,
   })
 }
+// 示例图校验结果
 const checked: ModelingGraphCheck = {
   is_valid: true,
   issues: [],
@@ -81,6 +90,7 @@ const checked: ModelingGraphCheck = {
     p: { train: ['missing_rate'], test: ['missing_rate'] },
   },
 }
+// 示例数值输出列元数据
 const numeric: ModelingObservationOutput = {
   columns: [
     { key: 'x', dtype: 'number', unit: 'cm' },
@@ -88,6 +98,10 @@ const numeric: ModelingObservationOutput = {
   ],
   has_time_index: true,
 }
+/**
+ * 构造示例节点运行详情。
+ * @param frame 覆盖数据框摘要的字段
+ */
 function detail(frame: Record<string, unknown>): ModelingNodeRun {
   return {
     node_id: 's',
@@ -107,11 +121,16 @@ function detail(frame: Record<string, unknown>): ModelingNodeRun {
     fitted: null,
   }
 }
-const cleanups: Array<() => void> = []
+const cleanups: Array<() => void> = [] // 待卸载的测试宿主清理回调列表
+/**
+ * 在测试宿主组件中创建并挂载组合式状态。
+ * @param build 构造待测状态的工厂函数
+ */
 function setup<T>(build: () => T): T {
   const values: T[] = []
   const host = mount(
     defineComponent({
+      /** 初始化测试宿主并收集返回值。 */
       setup() {
         values.push(build())
         return () => h('div')
@@ -129,6 +148,7 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
+/** 验证删除源节点及其关联观察卡支持单次撤销与重做。 */
 it('删源与所有附图为一次撤销，重做不影响其他来源和边', () => {
   const state = useModelingGraph()
   const other = { ...item, id: 'other', source_node: 's', source_port: 'frame' }
@@ -143,6 +163,7 @@ it('删源与所有附图为一次撤销，重做不影响其他来源和边', (
   expect(state.nodeIds.value).toEqual(['s', 'other'])
 })
 
+/** 验证跨工作流复制粘贴仅包含共同选中的来源与观察卡并重映射标识。 */
 it('跨工作流仅复制共同选中的来源和观察，重新映射并撤销一整组', () => {
   const g = graph()
   expect(clipOf(g.nodes, g.edges, ['chart'], g.observations)).toBeNull()
@@ -171,6 +192,7 @@ it('跨工作流仅复制共同选中的来源和观察，重新映射并撤销�
   expect(state.graph.value.format_version).toBe('1.0')
 })
 
+/** 验证观察卡达到上限时拒绝新增但保留移动与重连能力。 */
 it('32 张达到上限时批量添加原子失败，移动与重连既有卡仍然可用', () => {
   const state = useModelingGraph()
   state.reset(
@@ -187,6 +209,12 @@ it('32 张达到上限时批量添加原子失败，移动与重连既有卡仍�
   expect(state.graph.value.nodes).toHaveLength(2)
 })
 
+/**
+ * 构造带有节点与端口标识属性的 DOM 元素。
+ * @param id 节点标识
+ * @param port 可选端口名称
+ * @param side 端口方向
+ */
 function host(id: string, port?: string, side = 'out'): HTMLElement {
   const outer = document.createElement('div')
   outer.dataset.nodeId = id
@@ -197,6 +225,7 @@ function host(id: string, port?: string, side = 'out'): HTMLElement {
   }
   return outer
 }
+/** 验证观察卡反向连线的端口选择及非法连接错误提示。 */
 it('从观察回连到切分卡身须选择端口，错误方向和观察互连给出原因', () => {
   const g = graph()
   const from = { node: 'chart', port: 'observe', side: 'in' } as const
@@ -226,6 +255,7 @@ it('从观察回连到切分卡身须选择端口，错误方向和观察互连�
   expect(observerWire(g, sources, output, host('s'))).toBeNull()
 })
 
+/** 验证计算图同一性忽略布局与名称但识别配置变更。 */
 it('fallback 图同一性忽略顺序和编辑布局，但识别下游切分的真实配置变化', () => {
   const a = graph(),
     b = graph([])
@@ -239,6 +269,7 @@ it('fallback 图同一性忽略顺序和编辑布局，但识别下游切分的�
   p.config['test_ratio'] = 0.5
   expect(computationShape(a)).not.toBe(computationShape(b))
 })
+/** 验证时序候选列读取当前端口并优先采用显式时间索引状态。 */
 it('时序候选读取当前端口；显式无时间索引优先于静态默认', () => {
   const known = timeColumns(numeric, undefined, 'frame')
   expect(known.hasIndex).toBe(true)
@@ -258,6 +289,7 @@ it('时序候选读取当前端口；显式无时间索引优先于静态默认'
   })
 })
 
+/** 验证拖动、框选、端口锚点与新卡避让位置计算涵盖观察卡。 */
 it('拖动、框选和端口锚点的坐标都包含观察卡', () => {
   const g = graph()
   const view = setup(() =>
@@ -293,6 +325,7 @@ it('拖动、框选和端口锚点的坐标都包含观察卡', () => {
   ).toBeGreaterThan(250)
 })
 
+/** 验证观察卡状态文案覆盖失败、跳过、过期与权限等场景。 */
 it('卡片分别说明源失败、跳过、预算、过期与权限状态', () => {
   const state: ObserverCanvasState = {
     runLabel: '本次',
@@ -339,6 +372,7 @@ it('卡片分别说明源失败、跳过、预算、过期与权限状态', () =
   ).toBe('源台账')
 })
 
+/** 验证重连后丢弃旧校验问题且旧图校验结果不可用于新图。 */
 it('重连后丢弃旧观察错误，迟到的旧计算图不能授权新图挂载', () => {
   let readonly = false
   const { page, observers } = setup(() => {
@@ -377,6 +411,7 @@ it('重连后丢弃旧观察错误，迟到的旧计算图不能授权新图挂�
   expect(observers.target.value).toBeNull()
 })
 
+/** 验证超出预取缓存后可见观察卡仍按需读取且同源仅请求一次。 */
 it('已预取24份后，可见观察仍读取第25个来源，同源两图只读一次', async () => {
   const { page, observers } = setup(() => {
     const page = useCanvasPage()
@@ -430,6 +465,7 @@ it('已预取24份后，可见观察仍读取第25个来源，同源两图只读
   expect(read).toHaveBeenCalledTimes(1)
 })
 
+/** 验证从面板选图仅允许绑定校验通过的具名端口并保留落点。 */
 it('从左侧选择图型只可绑定当前校验允许的具名端口，保留空白处的落点', () => {
   const { page, observers } = setup(() => {
     const page = useCanvasPage()
@@ -470,6 +506,7 @@ it('从左侧选择图型只可绑定当前校验允许的具名端口，保留�
   expect(page.graph.graph.value.observations).toEqual([])
 })
 
+/** 验证多选步骤或拖放至不兼容端口时保留显式来源选择。 */
 it('选中多个步骤或拖到不兼容的具名口时保留显式来源选择', () => {
   const { page, observers } = setup(() => {
     const page = useCanvasPage()
@@ -497,6 +534,7 @@ it('选中多个步骤或拖到不兼容的具名口时保留显式来源选择'
   expect(page.graph.isDirty.value).toBe(false)
 })
 
+/** 验证图校验返回后才预选先前选中的兼容来源端口。 */
 it('校验抵达后才预选先前选中的兼容来源', async () => {
   const { page, observers } = setup(() => {
     const page = useCanvasPage()

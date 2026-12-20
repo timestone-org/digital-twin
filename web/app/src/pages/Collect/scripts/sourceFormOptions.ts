@@ -1,17 +1,16 @@
-/**
- * @fileoverview 数据源表单的选项常量与 options_json 的拆合。
- */
+/** @fileoverview 数据源表单选项定义与连接参数的拆分合并。 */
 import type { DtSelectOption } from '@dt/contracts'
 
+// 数据源读取模式选项
 export const READ_MODES: readonly DtSelectOption[] = [
   { value: 'subscribe', label: '订阅（推荐）' },
   { value: 'poll', label: '轮询' },
 ]
 
-/** 与 OPC UA 规范对齐的安全选项；取值原样进 options_json。 */
-export const SECURE_MODE = 'SignAndEncrypt'
-export const SECURE_POLICY = 'Basic256Sha256'
+export const SECURE_MODE = 'SignAndEncrypt' // 支持的安全通信模式值
+export const SECURE_POLICY = 'Basic256Sha256' // 支持的安全通信策略值
 
+// OPC UA 安全模式选项
 export const SECURITY_MODES: readonly DtSelectOption[] = [
   'None',
   'Sign',
@@ -22,6 +21,7 @@ export const SECURITY_MODES: readonly DtSelectOption[] = [
   disabled: value === 'Sign',
 }))
 
+// OPC UA 安全策略选项
 export const SECURITY_POLICIES: readonly DtSelectOption[] = [
   'None',
   'Basic128Rsa15',
@@ -38,9 +38,9 @@ export const SECURITY_POLICIES: readonly DtSelectOption[] = [
   disabled: value !== 'None' && value !== SECURE_POLICY,
 }))
 
-/** 由表单专用控件接管的连接参数。 */
-const FINGERPRINT_KEY = 'server_certificate_sha256'
-const CERTIFICATE_KEY = 'server_certificate_der'
+const FINGERPRINT_KEY = 'server_certificate_sha256' // 服务端证书指纹键名
+const CERTIFICATE_KEY = 'server_certificate_der' // 服务端公开证书键名
+// 由表单专用控件接管的连接参数键名
 const MANAGED_OPTION_KEYS = [
   'security_mode',
   'security_policy',
@@ -48,6 +48,7 @@ const MANAGED_OPTION_KEYS = [
   CERTIFICATE_KEY,
 ] as const
 
+/** 拆分后的安全连接参数与其余扩展参数。 */
 export interface SplitOptions {
   mode: string
   policy: string
@@ -57,8 +58,8 @@ export interface SplitOptions {
 }
 
 /**
- * 拆出表单专用控件所用的连接参数。
- * @param all 库里的完整 options_json
+ * 从完整连接参数中拆出表单专用控件接管的字段。
+ * @param all 数据源完整连接参数
  */
 export function splitOptions(all: Record<string, string>): SplitOptions {
   const rest: Record<string, string> = {}
@@ -77,12 +78,12 @@ export function splitOptions(all: Record<string, string>): SplitOptions {
 }
 
 /**
- * 合并回完整的 options_json。
- * @param rest 其余键值
+ * 将安全控件字段与扩展参数合并为完整连接参数对象。
+ * @param rest 其余扩展参数
  * @param mode 安全模式
  * @param policy 安全策略
  * @param fingerprint 服务端证书指纹
- * @param certificateDer 已核验的公开证书
+ * @param certificateDer 可选的服务端公开证书
  */
 export function mergeOptions(
   rest: Record<string, string>,
@@ -107,7 +108,10 @@ export function mergeOptions(
   return options
 }
 
-/** 去除证书查看工具添加的冒号分隔符。@param value 证书指纹 */
+/**
+ * 规范化证书指纹文本。
+ * @param value 原始指纹字符串
+ */
 export function normalizeFingerprint(value: string): string {
   return value.trim().replaceAll(':', '').toLowerCase()
 }

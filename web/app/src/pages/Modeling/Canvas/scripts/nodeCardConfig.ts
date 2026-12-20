@@ -1,4 +1,4 @@
-/** @fileoverview 按算子选择卡片上的关键参数；标签、枚举文案和默认值来自配置表单契约。 */
+/** @fileoverview 按算子生成画布节点卡片的关键参数摘要。 */
 import type {
   ModelingGraph,
   ModelingGraphNode,
@@ -15,13 +15,14 @@ import { formatDateTime } from '@/utils/datetime'
 import { percentText } from './numbers'
 import { recordOf } from './reportBlocks'
 
+/** 节点卡片上展示的单条配置摘要。 */
 export interface CardFact {
   label: string
   value: string
   period?: { since: string; until: string }
 }
 
-// 每一组是一行。同行参数共同描述一个计算选择，如过滤条件的列、比较符和值。
+// 各算子在卡片上展示的参数分组
 export const CARD_CONFIG_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ledger_source: ['table_code', 'since until'],
   bdm_source: ['identifiers', 'granularity interval_minutes'],
@@ -91,7 +92,12 @@ export const CARD_CONFIG_FIELDS: Readonly<Record<string, readonly string[]>> = {
   cross_validate: ['method', 'folds'],
 }
 
-/** 卡片各入口所接上游的名称。 */
+/**
+ * 获取节点各输入端口所连接上游节点的名称。
+ * @param id 目标节点标识
+ * @param graph 建模图数据
+ * @param operators 算子定义映射
+ */
 export function inputLabelsFor(
   id: string,
   graph: ModelingGraph,
@@ -108,7 +114,11 @@ export function inputLabelsFor(
   return labels
 }
 
-/** 已连接训练侧的监督目标；遇到多来源或循环时保留未知。 */
+/**
+ * 解析节点训练侧上游指定的监督目标列名。
+ * @param id 目标节点标识
+ * @param graph 建模图数据
+ */
 export function modelTargetFor(id: string, graph: ModelingGraph): string {
   const supported = [
     'linear_regression',
@@ -137,6 +147,10 @@ export function modelTargetFor(id: string, graph: ModelingGraph): string {
   }
   return ''
 }
+/**
+ * 将数组配置值格式化为简短文本。
+ * @param value 数组配置值
+ */
 function listValue(value: unknown[]): string {
   const labels = value
     .map((item: unknown) => {
@@ -156,16 +170,30 @@ function listValue(value: unknown[]): string {
     : labels.join('、')
 }
 
+/**
+ * 返回字段值为空时的占位文本。
+ * @param field 表单字段定义
+ */
 function blankText(field: FormField): string {
   if (field.widget === 'moment') return field.key === 'until' ? '此刻' : '最早'
   return field.isRequired ? '待配置' : '未指定'
 }
+/**
+ * 格式化字符串类型的配置值。
+ * @param field 表单字段定义
+ * @param value 字符串配置值
+ */
 function stringValue(field: FormField, value: string): string {
   if (!value) return blankText(field)
   if (field.widget === 'moment')
     return isRelative(value) ? value : formatDateTime(value)
   return field.options.find((option) => option.value === value)?.label ?? value
 }
+/**
+ * 格式化数组或对象类型的配置值。
+ * @param field 表单字段定义
+ * @param value 集合配置值
+ */
 function collectionValue(field: FormField, value: unknown): string {
   if (Array.isArray(value)) {
     if (!value.length && field.key === 'columns')
@@ -178,6 +206,11 @@ function collectionValue(field: FormField, value: unknown): string {
       .join('、') || blankText(field)
   )
 }
+/**
+ * 按字段定义将配置值格式化为可读文本。
+ * @param field 表单字段定义
+ * @param value 原始配置值
+ */
 function fieldText(field: FormField, value: unknown): string {
   if (typeof value === 'string') return stringValue(field, value)
   if (typeof value === 'number')
@@ -188,6 +221,7 @@ function fieldText(field: FormField, value: unknown): string {
   return collectionValue(field, value)
 }
 
+// 组合参数分组的显示标签映射
 const JOINED_LABELS: Readonly<Record<string, string>> = {
   'since until': '取数时段',
   'room_id serial running_set': '房间 / 机组',
@@ -200,6 +234,12 @@ const JOINED_LABELS: Readonly<Record<string, string>> = {
   'left_column method right_column constant': '运算',
 }
 
+/**
+ * 将单组配置键转换为卡片摘要项。
+ * @param group 空格分隔的参数键分组
+ * @param fields 可见表单字段映射
+ * @param config 合并默认值后的节点配置
+ */
 function lineOf(
   group: string,
   fields: ReadonlyMap<string, FormField>,
@@ -229,7 +269,6 @@ function lineOf(
       value: first.value + ' – ' + second.value,
       period: { since: first.value, until: second.value },
     }
-  // 模型只展示当前算法的一个调参项。
   if (group.startsWith('n_estimators ')) return shown[0] ?? null
   return {
     label:
@@ -238,7 +277,11 @@ function lineOf(
   }
 }
 
-/** 当前节点最值得核对的两行配置。 */
+/**
+ * 生成节点卡片展示的关键配置摘要列表。
+ * @param node 画布节点
+ * @param spec 算子定义
+ */
 export function cardConfigOf(
   node: ModelingGraphNode,
   spec: ModelingOperator | undefined,

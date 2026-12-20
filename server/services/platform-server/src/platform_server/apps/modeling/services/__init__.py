@@ -1,7 +1,4 @@
-"""建模的服务面。跨功能模块只走这里，不许深链到内部文件。
-
-事务边界在这一层：crud 不提交，api 不写业务。
-"""
+"""导出建模模块对外提供的业务服务接口与核心类型。"""
 
 from platform_server.apps.modeling.services import (
     artifact_io,

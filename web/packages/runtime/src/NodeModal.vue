@@ -1,11 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点弹窗浮层：联动 `openModal` 的渲染端。内容 = 目标节点连同
- * 整棵子树，复用 NodeTree，面板尺寸即该节点在画布上的原始宽高。
- * 渲染在舞台内部而不用 DtModal——后者恒 Teleport 到 body，会丢掉注在舞台元素上
- * 的主题变量，也不跟着舞台的等比缩放走。
- * ⚠ 遮罩吞指针但**不**点击关闭：大屏常配触摸屏值班台，误触关掉明细很烦人，
- * 退路只有右上角关闭键与 Esc。
+ * @fileoverview 节点弹窗浮层，在舞台内以弹窗形式展示指定节点及其子树，支持关闭按钮、Esc 退出与键盘焦点约束。
  */
 import { computed, ref, useId } from 'vue'
 import type { CardChrome, DashboardNodeView } from '@dt/contracts'
@@ -17,25 +12,23 @@ import { useFocusTrap } from './useFocusTrap'
 import type { DesignSize } from './dashboardGeometry'
 
 const props = defineProps<{
-  /** 整张节点表，本组件自行裁出目标子树。 */
+  /** 大屏全部节点列表。 */
   nodes: readonly DashboardNodeView[]
-  /** 弹窗内容根节点 id。 */
+  /** 弹窗展示的目标根节点标识。 */
   rootId: string
-  /** 留空 = 不渲染标题栏。 */
+  /** 弹窗标题，为空时不显示标题栏。 */
   title?: string
-  /** 舞台设计尺寸，把面板钳在舞台内。 */
+  /** 舞台设计尺寸。 */
   design: DesignSize
   getManifest: GetModuleManifest
-  /** 大屏级卡片外观缺省，原样透传给弹窗里的 NodeTree——弹窗与舞台同一副观感。 */
+  /** 大屏级默认卡片外观。 */
   cardChrome?: CardChrome | undefined
 }>()
 
 const emit = defineEmits<{ close: [] }>()
 
-/** 面板四周至少留出的舞台边距（设计像素）。 */
-const STAGE_MARGIN = 48
-/** 标题栏高度，用于扣减内容区可用高。 */
-const TITLE_H = 40
+const STAGE_MARGIN = 48 // 弹窗与舞台边缘的最小留白像素
+const TITLE_H = 40 // 弹窗标题栏高度像素
 
 const autoId = useId()
 const titleId = computed(() => `dt-node-modal-${autoId}-title`)
@@ -46,8 +39,6 @@ const subtree = computed(() =>
 const root = computed(() => subtree.value[0] ?? null)
 const hasTitle = computed(() => (props.title ?? '') !== '')
 
-// 内容区 = 内容节点自身宽高钳到舞台可用区；钳小时超出部分在内容区里滚动，
-// 绝不把面板顶出舞台
 const contentStyle = computed(() => {
   const box = root.value?.box
   if (box === undefined) {
@@ -73,7 +64,10 @@ const contentDesign = computed<DesignSize>(() => ({
 const panelRef = ref<HTMLElement | null>(null)
 const { trapTab } = useFocusTrap(panelRef)
 
-/** Esc 关闭；Tab 圈焦点，键盘到不了背后的大屏。 */
+/**
+ * 处理弹窗按键事件，支持 Esc 关闭与 Tab 焦点约束。
+ * @param event 键盘事件对象
+ */
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     event.stopPropagation()
@@ -94,7 +88,6 @@ function onKeydown(event: KeyboardEvent): void {
     :aria-label="hasTitle ? undefined : '详情'"
     @keydown="onKeydown"
   >
-    <!-- ⚠ 按下不许夺焦：焦点掉到 body 后，根节点的 Esc 与 Tab 圈养都收不到键 -->
     <div
       class="dt-node-modal__backdrop"
       aria-hidden="true"
@@ -112,7 +105,6 @@ function onKeydown(event: KeyboardEvent): void {
         aria-label="关闭"
         @click="emit('close')"
       >
-        <!-- ⚠ 名字必须在 DtIcon 注册表里：未登记名静默不画，这里注册的是 close 不是 x -->
         <DtIcon name="close" :size="12" />
       </button>
 
@@ -131,7 +123,6 @@ function onKeydown(event: KeyboardEvent): void {
 
 <style scoped lang="scss">
 @use '@dt/ui/mixins/dashboard-dialog' as dashboard;
-/* 浮层铺满舞台（舞台是定位上下文）；z-index 只需压过节点的 zIndex 量级 */
 .dt-node-modal {
   position: absolute;
   inset: 0;
@@ -141,8 +132,6 @@ function onKeydown(event: KeyboardEvent): void {
   justify-content: center;
 }
 
-/* 遮罩：虚化 + 压暗，让背后的大屏明确退到不可操作的一层。
-   没有 @click——吞掉指针事件正是它的职责 */
 .dt-node-modal__backdrop {
   position: absolute;
   inset: 0;
@@ -151,7 +140,6 @@ function onKeydown(event: KeyboardEvent): void {
   animation: dt-node-modal-fade var(--motion-enter) linear both;
 }
 
-/* 不支持 backdrop-filter 的环境靠加厚底色达到同样的隔离观感 */
 @supports not (backdrop-filter: blur(1px)) {
   .dt-node-modal__backdrop {
     background: color-mix(in srgb, var(--surface-base) 88%, transparent);
@@ -206,7 +194,6 @@ function onKeydown(event: KeyboardEvent): void {
     background 0.15s ease;
 }
 
-/* 无标题栏时关闭键浮在内容上，垫一层底免得压在深浅不一的内容上看不清 */
 .dt-node-modal__close--bare {
   background: color-mix(in srgb, var(--surface-panel) 82%, transparent);
 }
@@ -221,7 +208,6 @@ function onKeydown(event: KeyboardEvent): void {
   outline-offset: 1px;
 }
 
-/* 内容区是 NodeTree 的定位基准；溢出方式随钳制走内联样式，绝不顶出舞台 */
 .dt-node-modal__body {
   position: relative;
   border-radius: 0 0 var(--radius-md) var(--radius-md);

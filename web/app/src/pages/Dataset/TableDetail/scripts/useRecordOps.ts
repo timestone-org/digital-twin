@@ -1,11 +1,4 @@
-/**
- * @fileoverview 数据分区的写动作：录入 / 编辑弹窗、删行、撤销单格修正、重算。
- *
- * ⚠ 每一次写回执都带 `has_stale_downstream`，一律要**接住并立起横幅**：改动或
- * 删掉一条历史行之后，它之后那些行的 `PREV` / 时间窗 / 整表公式结果仍是按旧
- * 数据算出来的。后端只上报、不做级联重算（docs/DATASET_DESIGN.md §5.10），
- * 界面不说这一句的话，那批数就一直是错的且看不出来。
- */
+/** @fileoverview 台账数据行的新增、编辑、删除、撤销修正、重算触发与下游过期状态更新。 */
 
 import { ref, type Ref } from 'vue'
 import type { DatasetRecord } from '@dt/contracts'
@@ -18,17 +11,15 @@ import { recordRowRef, revokeCellMessage } from './recordView'
 import type { RecordsView } from './useRecords'
 import { reportRecompute, useRecompute } from './useRecompute'
 
+/** 台账数据行操作状态与动作集合。 */
 export interface RecordOps {
-  /** 正在改的那一行；`null` 即录入新行。 */
+  /** 当前编辑中的记录，新建时为 null。 */
   editing: Ref<DatasetRecord | null>
   isFormOpen: Ref<boolean>
   isBulkOpen: Ref<boolean>
-  /** 有一次写在飞：行内动作跟着禁用，免得连点发出第二次。 */
+  /** 是否存在进行中的行写入或撤销操作。 */
   busy: Ref<boolean>
-  /**
-   * 有一个重算任务在后台跑。⚠ 期间写动作一并禁用：重算按开跑那一刻的数据算，
-   * 中途改的行会被它算完的结果盖回旧口径。
-   */
+  /** 当前是否存在运行中的后台重算任务。 */
   recomputing: Ref<boolean>
   openCreate: () => void
   openEdit: (row: RecordRow) => void
@@ -36,12 +27,13 @@ export interface RecordOps {
   removeRecord: (row: RecordRow) => Promise<void>
   revokeCell: (target: RevokeTarget) => Promise<void>
   recompute: () => Promise<void>
-  /** 弹窗保存成功后：报一句、接住脏信号、原地重取当前页。 */
+  /** 表单保存成功后提示消息、记录过期状态并刷新当前页。 */
   afterSaved: (message: string, hasStale: boolean) => Promise<void>
-  /** 批量撤销之后：原地重取当前页。修正撤掉了，取值会跟着变。 */
+  /** 批量撤销完成后刷新当前页数据。 */
   afterBulk: () => Promise<void>
 }
 
+/** 数据行写操作依赖集合。 */
 interface OpsDeps {
   tableId: () => string
   records: RecordsView
@@ -51,9 +43,9 @@ interface OpsDeps {
 }
 
 /**
- * 删一行。二次确认里要说清删掉的是哪一刻的数据——行与行之间只差一个时刻。
- * @param deps 依赖
- * @param row 那一行
+ * 确认后删除指定数据行并刷新列表。
+ * @param deps 操作依赖
+ * @param row 待删除的数据行
  */
 async function removeRecord(deps: OpsDeps, row: RecordRow): Promise<void> {
   const agreed = await deps.confirm.ask({
@@ -79,11 +71,9 @@ async function removeRecord(deps: OpsDeps, row: RecordRow): Promise<void> {
 }
 
 /**
- * 撤销一格人工修正。
- * ⚠ 回执的 `cleared` 为空**不是失败**：那一格早就没有修正了（别人先撤过、
- * 或手上这一页已经旧了）。报成失败会让人一遍遍重试一件已经完成的事。
- * @param deps 依赖
- * @param target 那一格
+ * 确认后撤销指定单元格的人工修正并刷新列表。
+ * @param deps 操作依赖
+ * @param target 待撤销的目标单元格
  */
 async function revokeCell(deps: OpsDeps, target: RevokeTarget): Promise<void> {
   const agreed = await deps.confirm.ask({
@@ -114,19 +104,18 @@ async function revokeCell(deps: OpsDeps, target: RevokeTarget): Promise<void> {
 }
 
 /**
- * 接住一次写回执里的脏信号。
- * ⚠ 只置真不置假：另一次写留下的过期不会因为这一次写干净了就消失。
- * @param deps 依赖
- * @param hasStale 回执里的 `has_stale_downstream`
+ * 根据写操作结果标记下游公式过期状态。
+ * @param deps 操作依赖
+ * @param hasStale 是否存在过期下游数据
  */
 function noteStale(deps: OpsDeps, hasStale: boolean): void {
   if (hasStale) deps.records.isStale.value = true
 }
 
 /**
- * 装上数据分区的写动作。
- * @param tableId 取台账 id
- * @param records 分区那份状态：写完要原地重取，脏信号也落在它上面
+ * 创建台账数据分区的写操作集合。
+ * @param tableId 获取目标台账 ID 的函数
+ * @param records 数据列表视图状态
  */
 export function useRecordOps(
   tableId: () => string,

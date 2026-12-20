@@ -11,9 +11,10 @@ from realtime_hub.apps.channel.models import PublicGrant
 
 
 class PublicGrantCrud(CrudBase[PublicGrant]):
-    """`public_grant` 的数据访问。"""
+    """管理匿名授权记录的持久化访问。"""
 
     def __init__(self) -> None:
+        """初始化匿名授权数据访问对象。"""
         super().__init__(PublicGrant)
 
     async def upsert(
@@ -24,10 +25,7 @@ class PublicGrantCrud(CrudBase[PublicGrant]):
         topic: str,
         publisher: str,
     ) -> None:
-        """登记一条授权。重复登记是幂等的。
-
-        ⚠ 走 `ON CONFLICT DO UPDATE` 而不是「先查再插」：对账每 5 秒重放一次
-        全集，先查再插在并发下会撞唯一约束，而那次 500 会让整轮对账中断。
+        """幂等登记或更新匿名授权记录。
 
         Args: session, ticket_hash, topic, publisher。
         """
@@ -44,7 +42,7 @@ class PublicGrantCrud(CrudBase[PublicGrant]):
     async def topic_of(
         self, session: AsyncSession, ticket_hash: str
     ) -> str | None:
-        """一枚票据指纹当前授权的主题；没有授权给 None。
+        """查询票据指纹当前授权的主题。
 
         Args: session, ticket_hash。
         """
@@ -58,10 +56,7 @@ class PublicGrantCrud(CrudBase[PublicGrant]):
     async def alive(
         self, session: AsyncSession, ticket_hashes: Sequence[str]
     ) -> dict[str, str]:
-        """一批指纹里还有效的那些，映射到它们现在授权的主题。
-
-        ⚠ 一次查一批而不是逐条查：复核跑在定时任务里，逐条查会让匿名连接数
-        直接变成每轮的查询数。
+        """批量查询有效票据指纹对应的主题映射。
 
         Args: session, ticket_hashes。
         """
@@ -77,7 +72,7 @@ class PublicGrantCrud(CrudBase[PublicGrant]):
     async def list_by_publisher(
         self, session: AsyncSession, publisher: str
     ) -> list[str]:
-        """某个推送方名下的全部票据指纹，按指纹升序。
+        """查询指定推送方名下的全部票据指纹。
 
         Args: session, publisher。
         """
@@ -91,10 +86,7 @@ class PublicGrantCrud(CrudBase[PublicGrant]):
     async def delete_by_hash(
         self, session: AsyncSession, ticket_hash: str
     ) -> bool:
-        """注销一条授权，返回是否真的删掉了一行。
-
-        ⚠ 先数再删：异步 `session.execute()` 返回 `Result`，`rowcount` 只在
-        `CursorResult` 上，取它要一次类型断言（与 `SubscriptionCrud` 同口径）。
+        """删除指定票据指纹的授权记录并返回是否存在。
 
         Args: session, ticket_hash。
         """

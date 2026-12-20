@@ -20,7 +20,7 @@ from platform_server.apps.hvac.models.base import Base
 
 
 class AcModelPrediction(UuidPrimaryKeyMixin, Base):
-    """一条折外预测。派生数据：重训在同一事务里整体换掉，不打时间戳。"""
+    """记录单个模型对可用事件的折外预测分位值与实际时长对比。"""
 
     __tablename__ = "hvac_ac_model_predictions"
 
@@ -32,7 +32,6 @@ class AcModelPrediction(UuidPrimaryKeyMixin, Base):
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    # 空调 serial 升序，与事件表同口径
     running_set: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
     actual_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     p10: Mapped[float] = mapped_column(Float, nullable=False)
@@ -46,12 +45,10 @@ class AcModelPrediction(UuidPrimaryKeyMixin, Base):
             "started_at",
             name="uq_hvac_ac_model_predictions_model_id_started_at",
         ),
-        # 训练出口已排序压非负；库里再守一道，坏一行就坏一页对比
         CheckConstraint(
             "p10 >= 0 AND p10 <= p50 AND p50 <= p90",
             name="quantiles_ordered",
         ),
         CheckConstraint("actual_minutes >= 0", name="actual_nonnegative"),
         CheckConstraint("fold >= 0", name="fold_nonnegative"),
-        # model_id 的外键索引由唯一约束以前缀列兼任；逐条对比页也按它取数
     )

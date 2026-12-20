@@ -1,12 +1,4 @@
-/**
- * @fileoverview 派发表接线：八种块各自落到自己的画法上，对比图再分主体位与辅图格。
- *
- * ⚠ 夹具照抄后端 24 个算子真跑出来的 payload（`tests/contract/
- * test_modeling_report_coverage.py` 那份最小输入），不是手编的形状：手编的与真
- * 块一漂，用例全绿而界面全错。
- * ⚠ 「掉回兜底画法」不会报错也不会白屏，只会变成一堵折叠 JSON 的墙——只有点名
- * 问「是不是这个件」才拦得住。
- */
+/** @fileoverview 验证八类报告块的组件派发、主辅图分区、告警提示与降档留痕展示。 */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
@@ -23,12 +15,15 @@ import UnknownBlock from '@/pages/Modeling/Canvas/components/UnknownBlock.vue'
 import type { ReportBlock } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 import { reportOf } from '@/pages/Modeling/Canvas/scripts/reportBlocks'
 
-/** 一份讲解走一遍真读取器：`is_primary` 是在那里读成块上字段的。 */
+/**
+ * 将原始报告块列表解析为组件可用的块对象。
+ * @param raw 原始报告块数组
+ */
 function blocksOf(raw: Record<string, unknown>[]): ReportBlock[] {
   return reportOf({ blocks: raw }).blocks
 }
 
-// `drop_missing` 真实产出
+// 行数漏斗示例报告块
 const ROWS = {
   kind: 'rows',
   zone: 'step',
@@ -56,7 +51,7 @@ const ROWS = {
   },
 }
 
-// `time_feature` 真实产出
+// 列变化示例报告块
 const COLUMNS = {
   kind: 'columns',
   zone: 'step',
@@ -72,7 +67,7 @@ const COLUMNS = {
   },
 }
 
-// `standardize` 真实产出：口径说明挂在 `cells` 块上
+// 单元格变化示例报告块
 const CELLS = {
   kind: 'cells',
   zone: 'step',
@@ -98,7 +93,7 @@ const CELLS = {
   },
 }
 
-// `standardize` 真实产出
+// 拟合参数示例报告块
 const FITS = {
   kind: 'fits',
   zone: 'table',
@@ -119,7 +114,7 @@ const FITS = {
   },
 }
 
-// `drop_missing` 真实产出：这一族的两端恰是 0 与 1，画的是空值率
+// 分箱分布示例报告块
 const BINS = {
   kind: 'bins',
   zone: 'charts',
@@ -142,7 +137,7 @@ const BINS = {
   },
 }
 
-// `time_feature` 真实产出：这一句是 alert 档，整条摆出来
+// 步骤区时间轴告警示例报告块
 const AXIS_STEP = {
   kind: 'axis',
   zone: 'step',
@@ -166,7 +161,7 @@ const AXIS_STEP = {
   },
 }
 
-// `cross_validate` 真实产出：图区两张，逐折分是主体、折布局是辅图
+// 分项指标示例报告块
 const BREAKDOWN = {
   kind: 'breakdown',
   zone: 'charts',
@@ -186,6 +181,7 @@ const BREAKDOWN = {
   },
 }
 
+// 辅图区时间轴示例报告块
 const AXIS_AUX = {
   kind: 'axis',
   zone: 'charts',
@@ -214,7 +210,7 @@ const AXIS_AUX = {
   },
 }
 
-// `pca` 真实产出
+// 模型结构示例报告块
 const STRUCTURE = {
   kind: 'structure',
   zone: 'charts',
@@ -239,6 +235,7 @@ const STRUCTURE = {
   },
 }
 
+// 全部示例报告块集合
 const ALL = [
   ROWS,
   COLUMNS,
@@ -251,6 +248,7 @@ const ALL = [
   STRUCTURE,
 ]
 
+// 报告块类型与目标组件的映射表
 const VIEWS = [
   ['rows', RowsBlock],
   ['columns', ColumnsBlock],
@@ -262,29 +260,34 @@ const VIEWS = [
   ['structure', StructureBlock],
 ] as const
 
+/** 八类报告块到专用视图组件的派发契约。 */
 describe('八种块各自落到自己的画法上', () => {
   const wrapper = mount(ReportBlocks, { props: { blocks: blocksOf(ALL) } })
 
+  /** 验证每类报告块均派发到对应的专用组件。 */
   it.each(VIEWS)('%s 那一块交给它自己的件', (_kind, view) => {
     expect(wrapper.findComponent(view).exists()).toBe(true)
   })
 
-  // ⚠ 兜底画法一出现就是一堵折叠 JSON 的墙，而它既不报错也不白屏
+  /** 验证所有已知类型块均未落入未知块兜底组件。 */
   it('一块都没有掉回兜底的折叠原文', () => {
     expect(wrapper.findComponent(UnknownBlock).exists()).toBe(false)
     expect(wrapper.text()).not.toContain('还没有专门的画法')
   })
 
+  /** 验证传入的全部报告块均被完整渲染。 */
   it('九块真 payload 全摆出来，一块都没被静默丢掉', () => {
     expect(wrapper.findAll('[data-lane] > *')).toHaveLength(ALL.length)
   })
 })
 
+/** 图区主体位与辅图格的分配契约。 */
 describe('对比图分主体位与辅图格', () => {
   const wrapper = mount(ReportBlocks, {
     props: { blocks: blocksOf([BREAKDOWN, AXIS_AUX, BINS, STRUCTURE]) },
   })
 
+  /** 验证标记为主体的图表落入主体位。 */
   it('明写了是主体图的三张独占主体那一排', () => {
     const lead = wrapper.findAll('[data-lane="lead"] > *')
 
@@ -292,6 +295,7 @@ describe('对比图分主体位与辅图格', () => {
     expect(wrapper.find('[data-lane="lead"]').text()).toContain('逐折分数')
   })
 
+  /** 验证显式标记为非主体的图表落入辅图格。 */
   it('标了不是主体的那一张落进辅图格', () => {
     const aux = wrapper.find('[data-lane="aux"]')
 
@@ -299,8 +303,7 @@ describe('对比图分主体位与辅图格', () => {
     expect(aux.text()).toContain('折布局')
   })
 
-  // ⚠ 缺省不是「是主体」：把没标的一律顶上去，同一条降档梯子在不同算子上会摆
-  // 出不同的版面（规格 §4.3）
+  /** 验证未声明主体标识的图表默认落入辅图格。 */
   it('一个字没标的图不顶到主体位，落进辅图格', () => {
     const bare = { ...BINS, payload: { by_column: [] } }
     const one = mount(ReportBlocks, { props: { blocks: blocksOf([bare]) } })
@@ -309,6 +312,7 @@ describe('对比图分主体位与辅图格', () => {
     expect(one.find('[data-lane="aux"]').exists()).toBe(true)
   })
 
+  /** 验证非图表区报告块使用单排布局。 */
   it('别的区不分两排，一排摆完', () => {
     const one = mount(ReportBlocks, { props: { blocks: blocksOf([ROWS]) } })
 
@@ -317,8 +321,9 @@ describe('对比图分主体位与辅图格', () => {
   })
 })
 
+/** 报告块附带告警与口径提示的展示契约。 */
 describe('块上挂的那几句话', () => {
-  // ⚠ 这一句是 alert 档：读错了时区，那几列整体偏几个小时而每个数都在正常范围里
+  /** 验证时间轴报告块的告警文案完整展示。 */
   it('时间轴块上的告警整条摆出来', () => {
     const wrapper = mount(ReportBlocks, {
       props: { blocks: blocksOf([AXIS_STEP]) },
@@ -327,6 +332,7 @@ describe('块上挂的那几句话', () => {
     expect(wrapper.text()).toContain('按业务时区 UTC+08:00 算，不按 UTC')
   })
 
+  /** 验证分布报告块的口径提示文案正常展示。 */
   it('分布块上的口径说明也摆出来', () => {
     const wrapper = mount(ReportBlocks, { props: { blocks: blocksOf([BINS]) } })
 
@@ -334,7 +340,9 @@ describe('块上挂的那几句话', () => {
   })
 })
 
+/** 降档省略与补充说明的展示契约。 */
 describe('降档留痕摆在块流里', () => {
+  /** 验证被省略的报告块按标题在块流末尾列出。 */
   it('丢掉的块照标题点名，摆在块之后而不是整屏顶上', () => {
     const wrapper = mount(ReportBlocks, {
       props: { blocks: blocksOf([ROWS]), dropped: ['载荷热力', '前后叠图'] },
@@ -347,6 +355,7 @@ describe('降档留痕摆在块流里', () => {
     expect(marks[1]?.text()).toContain('部分结果未随摘要保存')
   })
 
+  /** 验证存在降档说明时展示完整说明文本。 */
   it('降到最后一档时后端那句说明也印出来', () => {
     const wrapper = mount(ReportBlocks, {
       props: {
@@ -358,6 +367,7 @@ describe('降档留痕摆在块流里', () => {
     expect(wrapper.text()).toContain('只留下了每一步都有的那几行')
   })
 
+  /** 验证无省略与说明时不渲染占位留痕区。 */
   it('没有留痕时那一格整个不摆，不留一个空框', () => {
     const wrapper = mount(ReportBlocks, { props: { blocks: blocksOf([ROWS]) } })
 

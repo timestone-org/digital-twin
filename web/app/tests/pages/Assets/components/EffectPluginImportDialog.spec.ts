@@ -1,6 +1,4 @@
-/**
- * @fileoverview 特效插件导入弹窗单测：覆盖拖拽、大小校验、模板下载、自动发布与安全警告汇总流转。
- */
+/** @fileoverview 特效插件导入弹窗测试用例，覆盖拖拽校验、模板下载、自动发布与安全提示流转。 */
 import type {
   EffectPlugin,
   EffectPluginImportResult,
@@ -36,6 +34,10 @@ vi.mock('@/api/effectPlugins', async (importOriginal) => ({
   importEffectPlugin: mocks.importEffectPlugin,
 }))
 
+/**
+ * 构造示例特效插件记录。
+ * @param overrides 需要覆盖的插件字段
+ */
 function makePlugin(overrides: Partial<EffectPlugin> = {}): EffectPlugin {
   return {
     id: 'p-1',
@@ -58,6 +60,10 @@ function makePlugin(overrides: Partial<EffectPlugin> = {}): EffectPlugin {
   }
 }
 
+/**
+ * 构造示例特效插件版本记录。
+ * @param overrides 需要覆盖的版本字段
+ */
 function makeVersion(
   overrides: Partial<EffectPluginVersion> = {},
 ): EffectPluginVersion {
@@ -89,7 +95,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证特效插件导入弹窗的校验、模板下载与安全警告流转。 */
 describe('EffectPluginImportDialog', () => {
+  /** 验证拖拽、大小校验、清除文件、模板下载与安全提示确认流程。 */
   it('支持拖拽、大小校验、清除已选文件、模板清单下载与安全提示确认流转', async () => {
     const createUrlSpy = vi
       .spyOn(URL, 'createObjectURL')
@@ -111,7 +119,6 @@ describe('EffectPluginImportDialog', () => {
     expect(wrapper.text()).not.toContain('pack_effect_plugin.py')
     expect(wrapper.findComponent(DtSwitch).props('modelValue')).toBe(true)
 
-    // 下载示例包模板 (plugin.json) 并校验 apiVersion === 1
     expect(wrapper.text()).toContain('apiVersion（当前为 1）')
     const templateBtn = wrapper
       .findAllComponents(DtButton)
@@ -129,10 +136,10 @@ describe('EffectPluginImportDialog', () => {
     }
     expect(clickSpy).toHaveBeenCalledTimes(1)
 
-    // 校验空文件数组与超限体积
     const picker = wrapper.findComponent(DtFilePicker)
     picker.vm.$emit('select', [])
     await flushPromises()
+    /** 查找导入提交按钮组件。 */
     const submitBtn = () =>
       wrapper
         .findAllComponents(DtButton)
@@ -148,7 +155,6 @@ describe('EffectPluginImportDialog', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('超出 5 MiB 上限')
     expect(submitBtn()?.props('disabled')).toBe(true)
 
-    // 真实拖拽与清除已选文件
     const valid = new File(['PK\x03\x04'], 'tank.dtefx.zip', {
       type: 'application/zip',
     })
@@ -166,7 +172,6 @@ describe('EffectPluginImportDialog', () => {
     await flushPromises()
     expect(submitBtn()?.props('disabled')).toBe(true)
 
-    // 提交失败分支
     wrapper.findComponent(DtFilePicker).vm.$emit('select', [valid])
     wrapper.findComponent(DtInput).vm.$emit('update:modelValue', '首发说明')
     await flushPromises()
@@ -180,7 +185,6 @@ describe('EffectPluginImportDialog', () => {
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('导入特效包失败')
 
-    // 成功导入且含安全提示：停留在汇总界面展示全部警告，点击进入调试台才关闭并透传警告
     const warnResult: EffectPluginImportResult = {
       plugin: makePlugin(),
       version: makeVersion(),
@@ -215,7 +219,6 @@ describe('EffectPluginImportDialog', () => {
     ])
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
 
-    // 无安全提示时直接关闭弹窗
     await wrapper.setProps({ modelValue: false })
     await wrapper.setProps({ modelValue: true, esmEnabled: true })
     await flushPromises()

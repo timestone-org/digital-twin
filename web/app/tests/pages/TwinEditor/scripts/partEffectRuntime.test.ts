@@ -1,4 +1,4 @@
-/** @fileoverview 真实派生求值的采样元数据让设备效果在断线时停止，常量效果仍可预览。 */
+/** @fileoverview 验证实时与常量派生设备效果在连接状态切换时的取值行为。 */
 import { registerBuiltinModules, getModule } from '@dt/modules'
 import { computeValue } from '@dt/datasources'
 import { computeModuleValues, type BindingValueReader } from '@dt/runtime'
@@ -15,10 +15,16 @@ const scene = vi.hoisted(() => ({
 }))
 vi.mock('@dt/three-core', () => scene)
 
+/** 验证断线后实时派生效果停止输出，而纯常量派生效果保持原值。 */
 it('实时派生效果断线停止，纯常量派生效果保持原值', async () => {
   registerBuiltinModules()
   const manifest = getModule('twin-view')
   if (manifest === undefined) throw new Error('孪生模块未登记')
+  /**
+   * 读取绑定当前的模拟取值与采样元数据。
+   * @param binding 待求值的绑定项
+   * @param siblings 同组其他绑定的当前值
+   */
   const read: BindingValueReader = (binding, siblings) => {
     if (binding.computeJson !== null)
       return { state: 'ok', value: computeValue(binding.computeJson, siblings) }

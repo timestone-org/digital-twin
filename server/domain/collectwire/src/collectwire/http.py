@@ -1,4 +1,4 @@
-"""HTTP 请求配置的共享线形及静态校验，零网络 IO（ADR-0057）。"""
+"""提供 HTTP 请求配置的共享契约与静态校验能力（ADR-0057）。"""
 
 import ipaddress
 import math
@@ -17,16 +17,16 @@ from pydantic import (
     model_validator,
 )
 
-MAX_CONFIG_BYTES = 65_536
-MAX_POINTER_LENGTH = 1024
-MAX_POINTER_DEPTH = 64
-MAX_REQUEST_FIELDS = 64
-MAX_JSON_DEPTH = 64
-MAX_RESPONSE_BYTES = 4_194_304
-MAX_ENDPOINT_LENGTH = 2048
-MIN_HEADER_CHARACTER = 32
-MAX_HEADER_CHARACTER = 126
-SENSITIVE_NAMES = frozenset(
+MAX_CONFIG_BYTES = 65_536  # 单项配置 JSON 最大字节数
+MAX_POINTER_LENGTH = 1024  # JSON Pointer 最大长度
+MAX_POINTER_DEPTH = 64  # JSON Pointer 最大层级深度
+MAX_REQUEST_FIELDS = 64  # 请求头或查询参数最大字段数
+MAX_JSON_DEPTH = 64  # 请求体 JSON 最大嵌套深度
+MAX_RESPONSE_BYTES = 4_194_304  # 响应体最大字节数上限
+MAX_ENDPOINT_LENGTH = 2048  # HTTP 端点最大字符长度
+MIN_HEADER_CHARACTER = 32  # 请求头值允许的最小字符码
+MAX_HEADER_CHARACTER = 126  # 请求头值允许的最大字符码
+SENSITIVE_NAMES = frozenset(  # 禁止明文出现的敏感字段名集合
     {
         "authorization",
         "proxy-authorization",
@@ -45,12 +45,13 @@ SENSITIVE_NAMES = frozenset(
         "key",
     }
 )
+# 合法请求头名称规则
 _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9a-zA-Z-]+$")
-_BAD_ESCAPE = re.compile(r"~(?![01])")
-_SENSITIVE_CANONICAL = frozenset(
+_BAD_ESCAPE = re.compile(r"~(?![01])")  # 非法 JSON Pointer 转义规则
+_SENSITIVE_CANONICAL = frozenset(  # 归一化后的敏感字段名集合
     re.sub(r"[^a-z0-9]", "", name) for name in SENSITIVE_NAMES
 )
-_CLOUD_METADATA_ADDRESSES = frozenset(
+_CLOUD_METADATA_ADDRESSES = frozenset(  # 禁止访问的云元数据地址集合
     {
         ipaddress.ip_address("100.100.100.200"),
         ipaddress.ip_address("fd00:ec2::254"),
@@ -59,6 +60,10 @@ _CLOUD_METADATA_ADDRESSES = frozenset(
 
 
 def _is_sensitive(name: str) -> bool:
+    """判断字段名是否属于敏感凭据名称。
+
+    Args: name。
+    """
     normalized = re.sub(r"[^a-z0-9]", "", name.casefold())
     return normalized in _SENSITIVE_CANONICAL or normalized.endswith(
         ("token", "password", "secret", "apikey")
@@ -157,6 +162,10 @@ def read_string_map(value: str) -> dict[str, str]:
 
 
 def _validate_public_json(value: JsonValue, depth: int = 0) -> None:
+    """校验公开 JSON 配置不含敏感字段、非有限数或超深嵌套。
+
+    Args: value, depth。
+    """
     if depth > MAX_JSON_DEPTH:
         raise ValueError("HTTP 请求 JSON 超过深度上限")
     if isinstance(value, dict):
@@ -208,12 +217,15 @@ class HttpOptions(BaseModel):
             raise ValueError("HTTP 请求配置不合法") from error
 
     def headers(self) -> dict[str, str]:
+        """解析并返回自定义请求头映射。"""
         return read_string_map(self.headers_json)
 
     def query(self) -> dict[str, str]:
+        """解析并返回查询参数映射。"""
         return read_string_map(self.query_json)
 
     def body(self) -> JsonValue:
+        """解析并返回请求体 JSON 值。"""
         if self.body_json is None:
             return None
         if len(self.body_json.encode()) > MAX_CONFIG_BYTES:
@@ -223,6 +235,7 @@ class HttpOptions(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self) -> Self:
+        """校验请求方法、鉴权配置、请求头、查询参数与请求体约束。"""
         if not _HEADER_NAME.fullmatch(self.auth_header):
             raise ValueError("HTTP API Key 头名称不合法")
         if self.auth_header.casefold() in (
@@ -249,6 +262,7 @@ class HttpOptions(BaseModel):
         return self
 
     def _validate_headers(self) -> None:
+        """校验自定义请求头名称、字符范围及敏感头限制。"""
         headers = self.headers()
         if len({name.casefold() for name in headers}) != len(headers):
             raise ValueError("HTTP 请求头不能重复")

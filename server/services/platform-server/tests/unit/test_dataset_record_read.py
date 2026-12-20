@@ -1,8 +1,4 @@
-"""窗口扫描的截断口径：留最新那批，触顶靠多查一行而不是靠猜。
-
-⚠ 猜法（`len(rows) == limit`）会把一次恰好取满的完整查询误报成截断，用户于是
-被劝去缩小一个根本不需要缩的时间范围（docs/DATASET_DESIGN.md §6.2）。
-"""
+"""验证台账记录窗口扫描截断口径、时间过滤解析与游标锚点契约。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -15,27 +11,21 @@ from platform_server.apps.dataset.crud import RecordWindow
 from platform_server.apps.dataset.models import DatasetRecord
 from platform_server.apps.dataset.services import record_read
 
-TABLE_ID = uuid.uuid4()
+TABLE_ID = uuid.uuid4()  # 示例台账标识
 
 
 class StubCrud:
     """按固定行数应答的取数替身。"""
 
     def __init__(self, total: int) -> None:
-        """库里一共有这么多行。
-
-        Args: total。
-        """
+        """初始化模拟总行数。Args: total。"""
         self.total = total
         self.asked = 0
 
     async def scan_newest(
         self, session: Any, *, window: RecordWindow, limit: int
     ) -> list[DatasetRecord]:
-        """按 `limit + 1` 的口径回行。
-
-        Args: session（用不上，但签名要与真件一致）, window, limit。
-        """
+        """按上限加一的口径返回模拟记录列表。Args: session, window, limit。"""
         assert session is None
         self.asked = limit
         count = min(self.total, limit + 1)
@@ -53,13 +43,14 @@ class StubCrud:
 
 @pytest.fixture
 def window() -> RecordWindow:
-    """一个只按台账收窄的扫描边界。"""
+    """构造仅限定台账标识的扫描窗口。"""
     return RecordWindow(table_id=TABLE_ID)
 
 
 async def test_exactly_the_limit_is_complete_not_truncated(
     window: RecordWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证结果数恰好等于上限时标记为未截断。Args: window, monkeypatch。"""
     stub = StubCrud(total=3)
     monkeypatch.setattr(record_read, "record_crud", stub)
 
@@ -72,6 +63,7 @@ async def test_exactly_the_limit_is_complete_not_truncated(
 async def test_one_row_past_the_limit_is_a_truncation(
     window: RecordWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证结果数超出上限一行时标记为截断。Args: window, monkeypatch。"""
     stub = StubCrud(total=4)
     monkeypatch.setattr(record_read, "record_crud", stub)
 
@@ -84,8 +76,7 @@ async def test_one_row_past_the_limit_is_a_truncation(
 async def test_the_rows_that_survive_a_truncation_are_the_newest(
     window: RecordWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # ⚠ 反扫是截断口径的一部分而不是实现细节：两个同形接口若一个给最新、
-    # 一个给最早，合进同一个趋势页共用渲染时就会画出两种曲线
+    """验证截断后保留最新的一批记录。Args: window, monkeypatch。"""
     stub = StubCrud(total=10)
     monkeypatch.setattr(record_read, "record_crud", stub)
 
@@ -95,24 +86,27 @@ async def test_the_rows_that_survive_a_truncation_are_the_newest(
 
 
 def test_a_malformed_moment_is_rejected_instead_of_ignored() -> None:
-    # ⚠ 当成没给的话，一个写错格式的时间范围会静默退化成「不限」
+    """验证非法时间过滤参数被拒绝。"""
     with pytest.raises(ValidationFailed):
         record_read.parse_filters(since="昨天", until=None)
 
 
 def test_a_missing_moment_means_no_bound() -> None:
+    """验证未提供时间范围时表示不限边界。"""
     assert record_read.parse_filters(since=None, until=None) == (
         record_read.RecordFilters()
     )
 
 
 def test_a_naive_moment_is_read_as_utc() -> None:
+    """验证无时区时间过滤字符串按 UTC 解析。"""
     filters = record_read.parse_filters(since="2026-08-23T10:00:00", until=None)
 
     assert filters.since == datetime(2026, 8, 23, 10, tzinfo=UTC)
 
 
 def test_a_page_anchor_keeps_the_microseconds_of_the_last_row() -> None:
+    """验证分页游标完整保留末行时间微秒精度。"""
     last = DatasetRecord(
         table_id=TABLE_ID,
         ts=datetime(2026, 8, 23, 1, 2, 3, 123456, tzinfo=UTC),
@@ -128,6 +122,7 @@ def test_a_page_anchor_keeps_the_microseconds_of_the_last_row() -> None:
 
 
 def test_the_empty_keys_hint_names_the_repeated_parameter() -> None:
+    """验证空白列键列表错误提示包含参数名说明。"""
     with pytest.raises(ValidationFailed) as caught:
         record_read._require_keys([" "])
     assert caught.value.details[0].message == "用重复的 keys 参数点名要取的列"

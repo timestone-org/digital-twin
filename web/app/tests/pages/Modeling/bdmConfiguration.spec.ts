@@ -108,6 +108,11 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
+/**
+ * 挂载能管数据源配置表单。
+ * @param config 覆盖默认值的节点配置
+ * @param isReadonly 是否处于只读模式
+ */
 function form(config: Record<string, unknown>, isReadonly = false) {
   return mount(BdmSourceConfigForm, {
     props: {
@@ -119,7 +124,9 @@ function form(config: Record<string, unknown>, isReadonly = false) {
   })
 }
 
+/** 能管数据源配置表单交互与参数联动测试组。 */
 describe('能管配置分区', () => {
+  /** 验证已选标识超过十项后仍可继续导入指标属性并支持清空。 */
   it('已选超过十项仍可导入指标属性，并可清空', async () => {
     const selected = Array.from({ length: 12 }, (_, index) => `id-${index}`)
     const wrapper = form({ kind: 'raw', identifiers: selected })
@@ -149,6 +156,7 @@ describe('能管配置分区', () => {
     wrapper.unmount()
   })
 
+  /** 验证公式粒度、周期边界及起止时刻的变更均向外派发。 */
   it('公式粒度、严格边界及两个时刻的修改均传到节点配置', async () => {
     const wrapper = form({ kind: 'formula', granularity: 'hour' })
     await flushPromises()
@@ -175,6 +183,7 @@ describe('能管配置分区', () => {
     wrapper.unmount()
   })
 
+  /** 验证点位与属性模式隐藏公式专属参数并显示业务时区与输出口径。 */
   it('点位与属性隐藏公式参数，展示业务时区和输出口径', async () => {
     const wrapper = form({ kind: 'point' })
     await flushPromises()
@@ -199,6 +208,7 @@ describe('能管配置分区', () => {
     wrapper.unmount()
   })
 
+  /** 验证分钟间隔保存为整数值且切换为小时或月粒度时隐藏对应字段。 */
   it('分钟选项保存为整数，切换小时后不展示可变间隔', async () => {
     const wrapper = form({ kind: 'formula', granularity: 'minute' })
     await flushPromises()
@@ -234,6 +244,7 @@ describe('能管配置分区', () => {
     wrapper.unmount()
   })
 
+  /** 验证缺失起始时刻或格式非法时在运行前给出状态提示。 */
   it('必填起点和错误时间在运行前提示', async () => {
     const wrapper = form({ since: '' })
     await flushPromises()
@@ -245,6 +256,7 @@ describe('能管配置分区', () => {
     wrapper.unmount()
   })
 
+  /** 验证未配置连接时仍允许编辑且能力接口失败支持重试。 */
   it('未配置连接仍可编辑；能力请求失败可以重试', async () => {
     vi.mocked(api.getModelingBdmCapabilities)
       .mockRejectedValueOnce(new Error('offline'))
@@ -265,6 +277,7 @@ describe('能管配置分区', () => {
     wrapper.unmount()
   })
 
+  /** 验证卸载时取消未完成的能力请求且只读模式禁止修改参数。 */
   it('关闭会取消能力请求，只读状态不发出参数修改', () => {
     vi.mocked(api.getModelingBdmCapabilities).mockReturnValue(
       new Promise(() => undefined),
@@ -278,7 +291,9 @@ describe('能管配置分区', () => {
   })
 })
 
+/** 能管配置参数变更与时间、间隔校验规则测试组。 */
 describe('参数与时间边界', () => {
+  /** 验证切换取数类别时清空标识与间隔，切换粒度时保留标识。 */
   it('换类别原子清空标识和间隔，换粒度保留标识', () => {
     const config = {
       kind: 'formula',
@@ -304,18 +319,21 @@ describe('参数与时间边界', () => {
     })
     expect(changeBdmConfig(config, 'granularity', 'minute')).toEqual(config)
   })
+  /** 验证约定的相对时间写法通过校验。 */
   it.each(['-30m', '-12h', '-7d', '-4w', '-365d'])(
     '支持已约定的相对时间 %s',
     (since) => {
       expect(bdmTimeError({ since })).toBe('')
     },
   )
+  /** 验证不支持的时间表达式返回校验错误。 */
   it.each(['-1y', '-1mo', '-2s', '2026-10-01', 'invalid'])(
     '错误写法就地反馈 %s',
     (since) => {
       expect(bdmTimeError({ since })).not.toBe('')
     },
   )
+  /** 验证带时区的绝对时间合法且起点必须早于终点。 */
   it('绝对时间有时区且起点必须早于终点', () => {
     expect(
       bdmTimeError({
@@ -326,6 +344,7 @@ describe('参数与时间边界', () => {
     expect(bdmTimeError({ since: '-1h', until: '-2h' })).toContain('早于')
     expect(bdmTimeError({ since: '-1d', until: '-1d' })).toContain('早于')
   })
+  /** 验证公式分钟与小时间隔规则并提示无效或残留间隔。 */
   it('支持默认一分钟和固定六十分钟；无效或残留间隔必须提示', () => {
     expect(bdmIntervalError({ kind: 'formula', granularity: 'minute' })).toBe(
       '',
@@ -354,7 +373,9 @@ describe('参数与时间边界', () => {
   })
 })
 
+/** 指标来源选择器检索、导入与只读控制测试组。 */
 describe('指标来源选择', () => {
+  /** 验证指标目录加载失败时显示错误并支持重试恢复。 */
   it('指标请求错误显示提示，重试成功后恢复来源列表', async () => {
     vi.mocked(api.listModelingBdmIndicators)
       .mockRejectedValueOnce(new Error('offline'))
@@ -373,6 +394,7 @@ describe('指标来源选择', () => {
     expect(wrapper.text()).not.toContain('请求失败')
     wrapper.unmount()
   })
+  /** 验证仅允许导入可查询的真实属性并保留来源单位。 */
   it('只导入可查询的真实属性，保留来源单位，不使用指标单位', async () => {
     const wrapper = mount(BdmIndicatorPicker, {
       props: { selected: [], isReadonly: false },
@@ -396,6 +418,7 @@ describe('指标来源选择', () => {
     ).toBe(false)
     wrapper.unmount()
   })
+  /** 验证搜索重置到首页、翻页保留条件且卸载时取消请求。 */
   it('搜索回到首页，翻页保留已提交的编码，卸载取消请求', async () => {
     const wrapper = mount(BdmIndicatorPicker, {
       props: { selected: [], isReadonly: false },
@@ -418,11 +441,13 @@ describe('指标来源选择', () => {
     wrapper.unmount()
     expect(signal?.aborted).toBe(true)
   })
+  /** 验证只读模式下禁用添加属性操作。 */
   it('只读时禁用添加', async () => {
     const wrapper = mount(BdmIndicatorPicker, {
       props: { selected: [], isReadonly: true },
     })
     await flushPromises()
+    /** 查找指标来源列表中的添加属性按钮。 */
     const add = () =>
       wrapper.findAll('button').find((item) => item.text() === '添加属性')
     expect(add()?.attributes('disabled')).toBeDefined()

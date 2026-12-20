@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 折线视图：指标勾选 + 一张 DtLineChart。
- *
- * ⚠ 本期不在图上画达标范围带——这一轮只存范围，不做判定。
- * ⚠ 桶宽要显示出来：它是服务端按点数上限挑的，不说的话图上的疏密无从解释。
- */
+/** @fileoverview 空调原始数据折线视图，支持选择指标并展示趋势曲线及聚合粒度提示。 */
 import { computed } from 'vue'
 import type { AcMetric } from '@dt/contracts'
 import { DtCheckbox, DtLineChart, DtNotice, DtPageState } from '@dt/ui'
@@ -18,7 +13,6 @@ const props = defineProps<{
   series: readonly DtChartSeries[]
   intervalMinutes: number
   loading: boolean
-  /** 取序列失败的那一句；有它就不画空图，免得看着像「这段没数据」。 */
   error?: string | null
 }>()
 

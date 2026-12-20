@@ -1,10 +1,6 @@
 <script setup lang="ts">
 /**
- * @fileoverview DtNotice —— 行内提示条（操作反馈、失败原因）。
- *
- * ⚠ role 跟着 intent 走，不给调用方选：`danger` 是 alert（读屏立刻打断），
- * 其余是 status（读屏等当前朗读结束）。让每个页面自己填 role 的结果是
- * 一半的成功提示也用 alert 去打断用户。
+ * @fileoverview 行内提示条组件，用于展示操作反馈与错误原因并按语义自动选择无障碍角色。
  */
 import { computed } from 'vue'
 import type { DtIntent } from '@dt/contracts'

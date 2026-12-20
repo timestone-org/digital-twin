@@ -1,4 +1,4 @@
-"""用对象存储的条件创建选定首次确认的不可变副本。"""
+"""提供首次确认上传内容的不可变副本认领与发布能力。"""
 
 import uuid
 from dataclasses import replace
@@ -22,7 +22,7 @@ from platform_server.apps.assets.errors import (
 from platform_server.apps.assets.kinds import kinds
 
 _logger = get_logger("platform.assets.publication")
-CLAIM_BYTES = 4096
+CLAIM_BYTES = 4096  # 确认记录读取字节上限
 
 
 class PublicationClaim(BaseModel):
@@ -96,7 +96,6 @@ async def publish_original(
     try:
         return await _copy_version(store, claim.candidate, target)
     except AssetUploadMissing:
-        # 并行确认可能已完成并回收了私有副本。
         copied = await _read_stat(store, target)
         if copied is None or not _same_object(copied, claim.candidate):
             raise

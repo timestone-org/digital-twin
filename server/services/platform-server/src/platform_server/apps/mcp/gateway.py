@@ -13,17 +13,21 @@ from lib.logging import current_traceparent
 from platform_server.apps.mcp.catalog import Operation
 from platform_server.apps.mcp.feedback import InputIssue
 
-MAX_RESULT_BYTES = 4 * 1024 * 1024
-EDGE_BUDGET = 18
-_SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._:+-]{0,127}")
-_JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
+MAX_RESULT_BYTES = 4 * 1024 * 1024  # 单次响应体字节上限
+EDGE_BUDGET = 18  # 边缘网关请求超时秒数
+_SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._:+-]{0,127}")  # 路径段正则
+_JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)  # JSON 校验适配器
 
 
 class Arguments(BaseModel):
+    """所有 MCP 工具参数模型的严格基类。"""
+
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class WriteExecute(Arguments):
+    """表示写操作的通用调用参数。"""
+
     operation: str = Field(
         description=(
             "已登记的平台操作名（形如 group.action），"
@@ -61,6 +65,8 @@ class WriteExecute(Arguments):
 
 
 class Execute(WriteExecute):
+    """表示支持大纲过滤的只读操作调用参数。"""
+
     view: Literal["full", "outline"] = Field(
         default="full",
         description=(
@@ -92,16 +98,20 @@ class Execute(WriteExecute):
 
 @dataclass(frozen=True)
 class Outcome:
+    """封装边缘网关单次调用的状态码与结果。"""
+
     status: int
     value: JsonValue
     command_id: str | None = None
 
     @property
     def has_failed(self) -> bool:
+        """判断下游 HTTP 状态码是否表示失败。"""
         return not httpx.codes.is_success(self.status)
 
 
 def _path(op: Operation, args: WriteExecute) -> str:
+    """校验并填充操作路径模板参数。Args: op, args。"""
     names = set(re.findall(r"{(\w+)}", op.path))
     for field in sorted(names - args.path.keys()):
         raise InputIssue(f"path.{field}", f"缺少路径参数 {field}", "missing")
@@ -114,6 +124,7 @@ def _path(op: Operation, args: WriteExecute) -> str:
 
 
 def _check(op: Operation, args: WriteExecute) -> None:
+    """校验查询参数、请求体与幂等键契约。Args: op, args。"""
     params = op.spec.get("parameters", [])
     allowed = {p["name"] for p in params if p["in"] == "query"}
     if args.query.keys() - allowed:
@@ -178,6 +189,7 @@ async def request_operation(
 
 
 def _decode(response: httpx.Response, body: bytearray) -> JsonValue:
+    """解析并校验边缘网关返回的 JSON 响应体。Args: response, body。"""
     if not body:
         return None
     if "application/json" not in response.headers.get("content-type", ""):

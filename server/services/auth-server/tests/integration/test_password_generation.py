@@ -1,4 +1,4 @@
-"""登录和修改口令的数据库事务与刷新代次。"""
+"""验证登录与修改口令时的并发隔离、连接释放与刷新代次契约。"""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -29,13 +29,17 @@ pytestmark = [
     pytest.mark.requires_postgres,
     pytest.mark.usefixtures("_database_required"),
 ]
-INITIAL = "InitialTestPass902"
-CHANGED = "ChangedTestPass902"
-LATE = "LaterTestPass902"
+INITIAL = "InitialTestPass902"  # 初始测试口令
+CHANGED = "ChangedTestPass902"  # 首次变更口令
+LATE = "LaterTestPass902"  # 并发滞后口令
 
 
 @pytest.fixture
 async def account(container: Container) -> AsyncIterator[UUID]:
+    """创建并在用例结束后清理临时测试账号。
+
+    Args: container。
+    """
     name = f"generation-{uuid4().hex[:12]}"
     encoded = await container.hasher.hash(INITIAL)
     async with container.database.session() as session:
@@ -60,6 +64,10 @@ async def account(container: Container) -> AsyncIterator[UUID]:
 async def test_already_verified_password_cannot_replace_a_concurrent_reset(
     container: Container, account: UUID
 ) -> None:
+    """验证并发重置口令后旧会话不能再用旧口令完成修改。
+
+    Args: container, account。
+    """
     async with container.database.session() as older:
         old = await older.get(User, account)
         assert old is not None
@@ -86,6 +94,10 @@ async def test_already_verified_password_cannot_replace_a_concurrent_reset(
 async def test_rehash_preserves_the_refresh_generation(
     container: Container, account: UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证登录触发口令重散列后原有刷新代次保持有效。
+
+    Args: container, account, monkeypatch。
+    """
     async with container.database.session() as session:
         user = await session.get(User, account)
         assert user is not None
@@ -114,7 +126,10 @@ async def test_rehash_preserves_the_refresh_generation(
 async def _concurrent_update(
     container: Container, account: UUID, name: str, update: str
 ) -> None:
-    """提交与登录凭据核对交错的操作。Args: container, account, name, update。"""
+    """提交与登录凭据核对交错的操作。
+
+    Args: container, account, name, update。
+    """
     if update == "concurrent_rehash":
         await container.auth.login(
             container.database.session, login=name, password=INITIAL
@@ -145,12 +160,20 @@ async def test_login_rechecks_concurrent_credential_updates(
     monkeypatch: pytest.MonkeyPatch,
     update: str,
 ) -> None:
+    """验证登录在并发凭据变更后能正确放行或拒绝。
+
+    Args: container, account, monkeypatch, update。
+    """
     checked, resume = asyncio.Event(), asyncio.Event()
     verify = BoundedHasher.verify
 
     async def delayed(
         hasher: BoundedHasher, password: str, encoded: str
     ) -> bool:
+        """在校验成功后暂停以模拟并发操作交错。
+
+        Args: hasher, password, encoded。
+        """
         valid = await verify(hasher, password, encoded)
         if valid and password == INITIAL and not checked.is_set():
             checked.set()
@@ -169,6 +192,7 @@ async def test_login_rechecks_concurrent_credential_updates(
         name = user.username
 
     async def login() -> None:
+        """执行待测账号登录流程。"""
         await container.auth.login(
             container.database.session, login=name, password=INITIAL
         )
@@ -191,6 +215,10 @@ async def test_login_releases_the_connection_for_hashes_and_cache(
     account: UUID,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证登录在执行散列与限流重置时不占用数据库连接。
+
+    Args: container, account, monkeypatch。
+    """
     async with container.database.session() as session:
         user = await session.get(User, account)
         assert user is not None
@@ -204,14 +232,26 @@ async def test_login_releases_the_connection_for_hashes_and_cache(
     async def verify(
         hasher: BoundedHasher, password: str, encoded: str
     ) -> bool:
+        """记录口令校验时的连接池借出数量。
+
+        Args: hasher, password, encoded。
+        """
         observed.append(("verify", pool.checkedout()))
         return await original_verify(hasher, password, encoded)
 
     async def rehash(hasher: BoundedHasher, password: str) -> str:
+        """记录口令重散列时的连接池借出数量。
+
+        Args: hasher, password。
+        """
         observed.append(("hash", pool.checkedout()))
         return await original_hash(hasher, password)
 
     async def reset(limiter: FixedWindowLimiter, key: str) -> None:
+        """记录限流重置时的连接池借出数量。
+
+        Args: limiter, key。
+        """
         observed.append(("reset", pool.checkedout()))
         await original_reset(limiter, key)
 
@@ -238,6 +278,10 @@ async def test_login_releases_the_connection_for_hashes_and_cache(
 async def test_account_attempt_uses_the_released_database_pool(
     container: Container, account: UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证登录限流计数在数据库连接释放后执行。
+
+    Args: container, account, monkeypatch。
+    """
     async with container.database.session() as session:
         user = await session.get(User, account)
         assert user is not None
@@ -248,6 +292,10 @@ async def test_account_attempt_uses_the_released_database_pool(
     hit_attempt = FixedWindowLimiter.hit
 
     async def hit(limiter: FixedWindowLimiter, key: str) -> int:
+        """记录限流计数时的连接池借出数量。
+
+        Args: limiter, key。
+        """
         observed.append((limiter.namespace, key, pool.checkedout()))
         return await hit_attempt(limiter, key)
 
@@ -268,6 +316,10 @@ async def test_login_requires_a_committed_success_record(
     account: UUID,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证登录成功记录提交失败时返回错误且不清除限流计数。
+
+    Args: container, account, monkeypatch。
+    """
     open_session = container.database.session
     async with open_session() as session:
         user = await session.get(User, account)
@@ -277,12 +329,17 @@ async def test_login_requires_a_committed_success_record(
     reset_keys: list[str] = []
 
     async def reset(_limiter: FixedWindowLimiter, key: str) -> None:
+        """记录被触发重置的限流键。
+
+        Args: _limiter, key。
+        """
         reset_keys.append(key)
 
     reads_remaining = 1
 
     @asynccontextmanager
     async def fail_record_commit() -> AsyncIterator[AsyncSession]:
+        """使后续写事务在提交阶段失败以验证回滚契约。"""
         nonlocal reads_remaining
         factory = (
             open_session

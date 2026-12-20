@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 房间容器里的一台空调。整块是个按钮：点它就是选中/取消选中，
- * 选中的那些可以一起改派到别的房间。
- * ⚠ 用 `<button>` 而不是带 click 的 div：键盘要能 Tab 到、空格能按下，
- * 读屏也要知道这是可切换的（aria-pressed）。
- */
+/** @fileoverview 房间内单台空调的可选择项，支持点击切换选中状态。 */
 import type { AcUnit } from '@dt/contracts'
 import { DtIcon } from '@dt/ui'
 

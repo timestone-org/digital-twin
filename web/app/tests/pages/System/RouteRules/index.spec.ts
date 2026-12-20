@@ -15,6 +15,11 @@ vi.mock('vue-router', () => ({
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
 }))
 
+/**
+ * 构造路由规则测试数据。
+ *
+ * @param over 需要覆盖的规则字段。
+ */
 function rule(over: Partial<RouteRule> = {}): RouteRule {
   return {
     id: 'r1',
@@ -32,6 +37,7 @@ function rule(over: Partial<RouteRule> = {}): RouteRule {
   }
 }
 
+// 路由规则筛选测试数据
 const RULES: RouteRule[] = [
   rule({
     id: 'r1',
@@ -67,7 +73,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 路由规则页快捷筛选测试。 */
 describe('RouteRules 快捷筛选', () => {
+  /** 验证启停状态服务端筛选、HTTP 方法与来源页内筛选及重置恢复。 */
   it('支持按启停状态服务端筛选、按 HTTP 方法与来源页内筛选及一键重置', async () => {
     const listSpy = vi.spyOn(admin, 'listRouteRules').mockResolvedValue({
       items: RULES,
@@ -97,21 +105,18 @@ describe('RouteRules 快捷筛选', () => {
     expect(methodSelect).toBeDefined()
     expect(originSelect).toBeDefined()
 
-    // 启停状态发往服务端
     statusSelect?.vm.$emit('update:modelValue', 'enabled')
     await flushPromises()
     expect(listSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({ is_enabled: true }),
     )
 
-    // HTTP 方法页内筛选
     methodSelect?.vm.$emit('update:modelValue', 'POST')
     await flushPromises()
     expect(wrapper.text()).toContain('/api/v1/custom-hooks')
     expect(wrapper.text()).not.toContain('/api/v1/dashboards')
     expect(wrapper.text()).toContain('本页匹配 1 / 2 条')
 
-    // 来源页内筛选：自定义规则保留 POST 项，内置规则匹配 0 条
     originSelect?.vm.$emit('update:modelValue', 'custom')
     await flushPromises()
     expect(wrapper.text()).toContain('本页匹配 1 / 2 条')
@@ -120,7 +125,6 @@ describe('RouteRules 快捷筛选', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('本页匹配 0 / 2 条')
 
-    // 重置筛选恢复全量
     await wrapper.get('[data-test="route-rules-reset"]').trigger('click')
     await flushPromises()
     expect(listSpy).toHaveBeenLastCalledWith(

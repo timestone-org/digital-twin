@@ -1,11 +1,5 @@
 /**
- * @fileoverview 知识库页的行为契约。
- *
- * ⚠ 最要紧的三条：走回退档时必须**如实说出来**（悄悄退化的表现只是「检索有点
- * 慢、有点不准」，而没有人会去查一件没人说过的事，ADR-0034 决策五）；摄取是
- * 异步的，界面上必须给得出刷新入口且有处理中的行就自己轮询（不然用户只会一直
- * 盯着一个不动的「待处理」）；写权限的入口按权限码收起来——收不住的话，用户
- * 点了才在后端撞 403。
+ * @fileoverview 知识库页面的布局、权限控制、文档管理、轮询、检索与来源配置测试。
  */
 import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -74,6 +68,7 @@ vi.mock('@dt/ui', async () => {
   }
 })
 
+// 测试用已就绪的知识库能力配置
 const READY: KnowledgeCapability = {
   isEmbeddingEnabled: true,
   isModelEnabled: true,
@@ -90,6 +85,7 @@ const READY: KnowledgeCapability = {
   },
 }
 
+// 测试用默认知识库对象
 const BASE: KnowledgeBase = {
   id: 'b1',
   name: '运维手册',
@@ -101,6 +97,10 @@ const BASE: KnowledgeBase = {
   createdAt: '2026-09-01T00:00:00.000Z',
 }
 
+/**
+ * 构造测试用知识库文档对象。
+ * @param patch 需要覆盖的文档字段
+ */
 function documentOf(patch: Partial<KnowledgeDocument>): KnowledgeDocument {
   return {
     id: 'd1',
@@ -116,8 +116,9 @@ function documentOf(patch: Partial<KnowledgeDocument>): KnowledgeDocument {
   }
 }
 
-/** 一个能按名字放行的迟到者。 */
+/** 创建一个可手动完成的异步期约对象。 */
 function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
+  /** 完成挂起的异步期约。 */
   let settle: (value: T) => void = () => undefined
   const promise = new Promise<T>((resolve) => {
     settle = resolve
@@ -125,6 +126,10 @@ function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
   return { promise, settle }
 }
 
+/**
+ * 设置当前测试账号的登录状态与权限列表。
+ * @param codes 账号持有的权限码列表
+ */
 function signIn(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -159,8 +164,12 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const ALL_CODES = ['knowledge:use', 'knowledge:write', 'knowledge:manage']
+const ALL_CODES = ['knowledge:use', 'knowledge:write', 'knowledge:manage'] // 测试用完整知识库权限码列表
 
+/**
+ * 挂载知识库主页面并等待初始请求收敛。
+ * @param codes 测试账号持有的权限码列表
+ */
 async function render(codes: string[] = ALL_CODES) {
   signIn(codes)
   const wrapper = mount(KnowledgePage, { attachTo: document.body })
@@ -168,6 +177,7 @@ async function render(codes: string[] = ALL_CODES) {
   return wrapper
 }
 
+/** 验证非管理账号可查看向量状态与文档但不显示重嵌管理入口。 */
 it.each([
   { codes: ['knowledge:use'] },
   { codes: ['knowledge:use', 'knowledge:write'] },
@@ -189,6 +199,7 @@ it.each([
   },
 )
 
+/** 验证刷新状态后按最新索引更新模型与维数信息。 */
 it('刷新状态后按已发布的索引更新模型和维数', async () => {
   api.listBases.mockResolvedValue([{ ...BASE, vectorStatus: 'space_mismatch' }])
   api.readBase.mockResolvedValue({
@@ -205,6 +216,7 @@ it('刷新状态后按已发布的索引更新模型和维数', async () => {
   expect(wrapper.text()).not.toContain('向量空间已变更')
 })
 
+/** 验证管理账号可针对选中知识库发起整库重嵌预检。 */
 it('具有管理权限的账号可从已选知识库预检整库重嵌', async () => {
   const tasks = vi
     .spyOn(reembedding, 'latestReembedding')
@@ -220,6 +232,7 @@ it('具有管理权限的账号可从已选知识库预检整库重嵌', async (
   )
 })
 
+/** 验证缺少向量状态字段时保留原模型展示且不调用管理接口。 */
 it('旧服务没有向量状态时保留原模型且不请求管理接口', async () => {
   const tasks = vi
     .spyOn(reembedding, 'latestReembedding')
@@ -230,6 +243,7 @@ it('旧服务没有向量状态时保留原模型且不请求管理接口', asyn
   expect(tasks).not.toHaveBeenCalled()
 })
 
+/** 验证预检期间丧失管理权限会中止操作并保留文档展示。 */
 it('预检期间失去管理权限会关闭操作而保留文档', async () => {
   const base = { ...BASE, vectorStatus: 'space_mismatch' }
   api.listBases.mockResolvedValue([base])
@@ -258,11 +272,19 @@ it('预检期间失去管理权限会关闭操作而保留文档', async () => {
   expect(start).not.toHaveBeenCalled()
 })
 
+/**
+ * 查找指定精确文案的按钮。
+ * @param wrapper 已挂载的组件包装器
+ * @param label 目标按钮文案
+ */
 function buttonOf(wrapper: VueWrapper, label: string) {
   return wrapper.findAll('button').find((one) => one.text() === label)
 }
 
-/** 弹窗 Teleport 到 body，wrapper 里找不到，只能从 body 找。 */
+/**
+ * 查找已打开弹窗内指定文案的按钮。
+ * @param label 目标按钮文案
+ */
 function modalButton(label: string): HTMLButtonElement {
   const found = [...document.body.querySelectorAll('.dt-modal button')].find(
     (one) => one.textContent?.trim() === label,
@@ -273,6 +295,10 @@ function modalButton(label: string): HTMLButtonElement {
   return found
 }
 
+/**
+ * 查找已打开弹窗内指定选择器的输入控件。
+ * @param selector 目标控件选择器
+ */
 function modalField(selector: string): HTMLInputElement | HTMLTextAreaElement {
   const found = document.body.querySelector(`.dt-modal ${selector}`)
   if (
@@ -284,18 +310,30 @@ function modalField(selector: string): HTMLInputElement | HTMLTextAreaElement {
   return found
 }
 
+/**
+ * 向指定输入控件写入值并派发输入事件。
+ * @param field 目标输入控件
+ * @param value 待输入的文本内容
+ */
 function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
   field.value = value
   field.dispatchEvent(new Event('input'))
 }
 
+/**
+ * 在检索框输入关键词并触发检索操作。
+ * @param wrapper 已挂载的组件包装器
+ * @param query 检索关键词
+ */
 async function search(wrapper: VueWrapper, query: string): Promise<void> {
   await wrapper.find('input[type="search"]').setValue(query)
   await buttonOf(wrapper, '检索')?.trigger('click')
   await flushPromises()
 }
 
+/** 知识库页面首屏布局与初始状态相关测试。 */
 describe('首屏', () => {
+  /** 验证知识库、文档与检索区域采用嵌套可调整布局。 */
   it('知识库、文档和检索区块使用嵌套的可调整布局', async () => {
     const wrapper = await render()
     const layouts = wrapper.findAllComponents(DtResizableLayout)
@@ -318,6 +356,7 @@ describe('首屏', () => {
     expect(wrapper.find('input[type="search"]').exists()).toBe(true)
   })
 
+  /** 验证首屏加载能力与知识库列表并默认展示首个知识库文档。 */
   it('取能力与库清单，选中第一个并列出它的文档', async () => {
     const wrapper = await render()
 
@@ -329,6 +368,7 @@ describe('首屏', () => {
     expect(wrapper.text()).toContain('共 1 份 · 1 份已就绪')
   })
 
+  /** 验证无知识库时左右两栏均展示空状态。 */
   it('一个库都没有时左右都是空态，不是一张空表', async () => {
     api.listBases.mockResolvedValue([])
 
@@ -338,8 +378,8 @@ describe('首屏', () => {
     expect(wrapper.text()).toContain('选择一个知识库')
   })
 
+  /** 验证左栏区分展示已绑定嵌入模型与未建索引状态。 */
   it('左栏的未建索引与嵌入档分开说', async () => {
-    // ⚠ 不说的话，用户会对着一个永远搜不到东西的库反复上传
     api.listBases.mockResolvedValue([
       BASE,
       { ...BASE, id: 'b2', name: '新库', embeddingModel: null },
@@ -351,6 +391,7 @@ describe('首屏', () => {
     expect(wrapper.text()).toContain('未建索引')
   })
 
+  /** 验证当前选中的知识库项标有当前态无障碍属性。 */
   it('选中的那一行标 aria-current，读屏才知道当前在哪个库', async () => {
     api.listBases.mockResolvedValue([BASE, { ...BASE, id: 'b2', name: '乙' }])
 
@@ -361,6 +402,7 @@ describe('首屏', () => {
     expect(current[0]?.text()).toContain('运维手册')
   })
 
+  /** 验证详情头部展示策略、嵌入配置与向量维数。 */
   it('详情头摆出策略、嵌入档与向量维数', async () => {
     const wrapper = await render()
 
@@ -370,7 +412,9 @@ describe('首屏', () => {
   })
 })
 
+/** 索引异常提示相关测试。 */
 describe('如实报索引的毛病', () => {
+  /** 验证向量维数不匹配时在页面展示具体原因。 */
   it('维数对不上时把原因摆在页面上', async () => {
     api.readCapability.mockResolvedValue({
       ...READY,
@@ -392,16 +436,17 @@ describe('如实报索引的毛病', () => {
     expect(wrapper.text()).toContain('1024 维')
   })
 
+  /** 验证索引状态正常时不展示维数异常提示。 */
   it('一切正常时不摆这条提示', async () => {
-    // ⚠ 断言挑的是提示里独有的那半句：页面别处本来就写着「向量维数 1536」，
-    // 拿「维数」去断言的话，这条用例永远红着而提示其实没出现
     const wrapper = await render()
 
     expect(wrapper.text()).not.toContain('1024 维')
   })
 })
 
+/** 未配置嵌入模型时的引导与禁用相关测试。 */
 describe('没接嵌入模型', () => {
+  /** 验证未配置嵌入模型时提示去模型管理并禁用上传入口。 */
   it('先说清楚并指去模型管理，上传文档不可点', async () => {
     api.readCapability.mockResolvedValue({
       ...READY,
@@ -417,6 +462,7 @@ describe('没接嵌入模型', () => {
     expect(picker?.attributes('disabled')).toBeDefined()
   })
 
+  /** 验证管理员可跳转配置嵌入模型并在重新检查后恢复上传。 */
   it('管理员可从阻塞提示直达嵌入用途，重读服务能力后才恢复上传', async () => {
     const returnBase = { ...BASE, id: 'b2', name: '巡检记录' }
     Object.assign(useRoute().query, { baseId: returnBase.id })
@@ -444,6 +490,7 @@ describe('没接嵌入模型', () => {
     expect(wrapper.getComponent(DtFilePicker).props('disabled')).toBe(false)
   })
 
+  /** 验证无模型管理权限时提示联系管理员且隐藏直达链接。 */
   it('缺少分配权限时显示需要告知管理员的用途', async () => {
     api.readCapability.mockResolvedValue({
       ...READY,
@@ -458,6 +505,7 @@ describe('没接嵌入模型', () => {
     ).toBe(false)
   })
 
+  /** 验证已配置嵌入模型时不展示未配置提示。 */
   it('接好了就不摆这条', async () => {
     const wrapper = await render()
 
@@ -465,7 +513,9 @@ describe('没接嵌入模型', () => {
   })
 })
 
+/** 文档列表与操作相关测试。 */
 describe('文档表', () => {
+  /** 验证当前库不在首页时上传文档仍更新左栏真实文档计数。 */
   it('已选库落出第一页后上传，左栏仍显示真实计数', async () => {
     const firstPage = Array.from({ length: 100 }, (_, i) => ({
       ...BASE,
@@ -492,6 +542,7 @@ describe('文档表', () => {
     expect(api.readBase).toHaveBeenCalledWith(BASE.id, expect.any(AbortSignal))
   })
 
+  /** 验证上传成功后左栏同步显示更新后的文档数量。 */
   it('上传成功后左栏立即显示服务端文档数', async () => {
     api.readBase.mockResolvedValue({ ...BASE, documentCount: 1 })
     api.listBases
@@ -513,6 +564,7 @@ describe('文档表', () => {
     )
   })
 
+  /** 验证删除成功后左栏同步显示减少后的文档数量。 */
   it('删除成功后左栏显示减少的文档数', async () => {
     api.readBase.mockResolvedValue({ ...BASE, documentCount: 1 })
     confirmSpy.mockResolvedValue(true)
@@ -530,8 +582,8 @@ describe('文档表', () => {
     )
   })
 
+  /** 验证失败文档在列表行内直接展示失败原因。 */
   it('失败原因直接显示在行里', async () => {
-    // ⚠ 藏进详情的话，用户只看得到一个红色的「失败」
     api.listDocuments.mockResolvedValue([
       documentOf({
         status: 'failed',
@@ -546,6 +598,7 @@ describe('文档表', () => {
     expect(wrapper.text()).toContain('认不出 .pdf 是什么格式')
   })
 
+  /** 验证解析、嵌入与建索引等中间状态展示各自文案。 */
   it('中间状态各有各的说法，不都叫处理中', async () => {
     api.listDocuments.mockResolvedValue([
       documentOf({ id: 'd1', status: 'parsing' }),
@@ -560,6 +613,7 @@ describe('文档表', () => {
     expect(wrapper.text()).toContain('建索引中')
   })
 
+  /** 验证提供手动刷新入口以获取最新摄取状态。 */
   it('摄取是异步的，所以给得出刷新入口', async () => {
     const wrapper = await render()
     const refresh = wrapper.find('button[aria-label="刷新状态"]')
@@ -571,6 +625,7 @@ describe('文档表', () => {
     expect(api.listDocuments).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证重新解析调用对应接口并弹出已排队提示。 */
   it('重新解析打对端点并提示已排队', async () => {
     api.reparseDocument.mockResolvedValue(documentOf({}))
     const wrapper = await render()
@@ -582,6 +637,7 @@ describe('文档表', () => {
     expect(toastSuccess).toHaveBeenCalledWith('已重新排队解析')
   })
 
+  /** 验证文档处理中禁用重新解析操作。 */
   it('处理中不能开启另一个摄取期次', async () => {
     api.listDocuments.mockResolvedValue([
       documentOf({ id: 'd1', status: 'parsing' }),
@@ -595,6 +651,7 @@ describe('文档表', () => {
     expect(api.reparseDocument).not.toHaveBeenCalled()
   })
 
+  /** 验证删除文档前弹出确认框且取消后不发送请求。 */
   it('删除先问一句，取消就一个接口都不打', async () => {
     confirmSpy.mockResolvedValue(false)
     const wrapper = await render()
@@ -608,6 +665,7 @@ describe('文档表', () => {
     expect(api.deleteDocument).not.toHaveBeenCalled()
   })
 
+  /** 验证确认删除后调用删除接口并刷新文档列表。 */
   it('确认后才删，删完重取一次', async () => {
     confirmSpy.mockResolvedValue(true)
     api.deleteDocument.mockResolvedValue(undefined)
@@ -622,7 +680,9 @@ describe('文档表', () => {
   })
 })
 
+/** 摄取状态自动轮询相关测试。 */
 describe('摄取轮询', () => {
+  /** 验证存在处理中文档时定期刷新并在全部进入终态后停止。 */
   it('有处理中的行就每 5 秒重取，全部到终态即停', async () => {
     vi.useFakeTimers()
     api.listDocuments
@@ -636,11 +696,11 @@ describe('摄取轮询', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(api.listDocuments).toHaveBeenCalledTimes(2)
 
-    // 已到终态：再走几个周期也不该有新请求
     await vi.advanceTimersByTimeAsync(15000)
     expect(api.listDocuments).toHaveBeenCalledTimes(2)
   })
 
+  /** 验证全部文档处于终态时不发起定时轮询请求。 */
   it('全是终态就一次都不轮', async () => {
     vi.useFakeTimers()
     signIn(ALL_CODES)
@@ -652,6 +712,7 @@ describe('摄取轮询', () => {
     expect(api.listDocuments).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证离开页面后停止后续轮询请求。 */
   it('离开页面就停，不对着一个没人看的状态打接口', async () => {
     vi.useFakeTimers()
     api.listDocuments.mockResolvedValue([documentOf({ status: 'parsing' })])
@@ -667,7 +728,9 @@ describe('摄取轮询', () => {
   })
 })
 
+/** 文档上传交互相关测试。 */
 describe('上传', () => {
+  /** 验证上传过程显示当前文件名且完成后提示上传份数。 */
   it('进度条上写着正在传哪一份，传完提示份数', async () => {
     const slow = deferred<KnowledgeDocument>()
     api.uploadDocument.mockReturnValue(slow.promise)
@@ -686,6 +749,7 @@ describe('上传', () => {
     expect(toastSuccess).toHaveBeenCalledWith('已传 1 份文档，后台正在处理')
   })
 
+  /** 验证上传失败时不提示成功并在页面展示错误原因。 */
   it('传炸了不弹成功提示，错误留在页面上', async () => {
     api.uploadDocument.mockRejectedValue(new Error('存储满了'))
     const wrapper = await render()
@@ -700,9 +764,10 @@ describe('上传', () => {
   })
 })
 
+/** 检索试验台相关测试。 */
 describe('检索试验台', () => {
+  /** 验证召回结果展示序号、出处、命中说明、正文与高亮词。 */
   it('召回带出处，序号、命中词与正文对得上', async () => {
-    // ⚠ 指不出出处的召回，用户没法核对，也就判断不了这个库配得对不对
     api.searchBase.mockResolvedValue({
       hits: [
         {
@@ -737,6 +802,7 @@ describe('检索试验台', () => {
     expect(wrapper.find('mark').text()).toBe('主蒸汽压力')
   })
 
+  /** 验证结果高亮基于已提交检索词而不随输入框改动变化。 */
   it('高亮按发出去的那句算，输入框里再改也不跟着跑', async () => {
     api.searchBase.mockResolvedValue({
       hits: [
@@ -761,6 +827,7 @@ describe('检索试验台', () => {
     expect(wrapper.find('mark').text()).toBe('给水')
   })
 
+  /** 验证检索降级时如实展示降级说明与未命中空态。 */
   it('退化的那一路要说出来，不能让人当成库里就这些', async () => {
     api.searchBase.mockResolvedValue({
       hits: [],
@@ -776,8 +843,8 @@ describe('检索试验台', () => {
     expect(wrapper.find('mark').exists()).toBe(false)
   })
 
+  /** 验证检索接口返回错误时原样展示错误提示。 */
   it('后端说检索不了时，把那句话原样摆出来', async () => {
-    // ⚠ 换成一句「操作失败」的话，用户查不到该去配什么
     api.searchBase.mockRejectedValue(
       new Error('这个库还没建过索引，先传几份文档等它就绪'),
     )
@@ -789,7 +856,9 @@ describe('检索试验台', () => {
   })
 })
 
+/** 新建知识库流程相关测试。 */
 describe('建库', () => {
+  /** 验证通过新建弹窗创建知识库后置于列表首位并自动选中。 */
   it('顶栏的新建走弹窗，建成后排到最前并切过去', async () => {
     api.createBase.mockResolvedValue({ ...BASE, id: 'b9', name: '新规程' })
     const wrapper = await render()
@@ -812,6 +881,7 @@ describe('建库', () => {
     expect(api.listDocuments).toHaveBeenLastCalledWith('b9', expect.anything())
   })
 
+  /** 验证知识库名称为空时禁用创建按钮。 */
   it('名字空着时创建键按不下去', async () => {
     const wrapper = await render()
 
@@ -822,6 +892,7 @@ describe('建库', () => {
     expect(api.createBase).not.toHaveBeenCalled()
   })
 
+  /** 验证创建失败时错误信息仅在弹窗内展示且保持弹窗打开。 */
   it('建库炸了那句话显示在弹窗里，弹窗不关', async () => {
     api.createBase.mockRejectedValue(new Error('同名的库已经有了'))
     const wrapper = await render()
@@ -836,11 +907,11 @@ describe('建库', () => {
     const modal = document.body.querySelector('.dt-modal')
     expect(modal).not.toBeNull()
     expect(modal?.textContent).toContain('同名的库已经有了')
-    // 只在弹窗里说一遍：页面顶上那条错误不该同时冒出来、关窗后还挂着
     const outside = wrapper.text().replace(modal?.textContent ?? '', '')
     expect(outside).not.toContain('同名的库已经有了')
   })
 
+  /** 验证无知识库时左栏空态同时提供新建入口。 */
   it('左栏空态里也有新建入口', async () => {
     api.listBases.mockResolvedValue([])
     const wrapper = await render()
@@ -853,7 +924,9 @@ describe('建库', () => {
   })
 })
 
+/** 编辑知识库元数据相关测试。 */
 describe('编辑知识库', () => {
+  /** 验证缺少编辑能力标志时仍可正常浏览并刷新知识库。 */
   it('旧服务缺编辑能力标志时仍能读取和刷新', async () => {
     api.readCapability.mockResolvedValue({ ...READY })
     const wrapper = await render()
@@ -862,6 +935,7 @@ describe('编辑知识库', () => {
     expect(wrapper.text()).toContain(BASE.name)
   })
 
+  /** 验证编辑弹窗回填原信息并仅提交发生变更的字段。 */
   it('填入现有元数据，只保存改过的描述并保留选库', async () => {
     const wrapper = await render()
     api.updateBaseMetadata.mockResolvedValue({ ...BASE, description: '新描述' })
@@ -880,6 +954,7 @@ describe('编辑知识库', () => {
     expect(document.body.querySelector('.dt-modal')).toBeNull()
   })
 
+  /** 验证保存失败时保留表单输入并展示失败原因。 */
   it('保存失败保留原输入并显示原因', async () => {
     const wrapper = await render()
     api.updateBaseMetadata.mockRejectedValue(new Error('库暂时无法保存'))
@@ -895,6 +970,7 @@ describe('编辑知识库', () => {
     )
     expect(wrapper.get('h2[title]').text()).toBe(BASE.name)
   })
+  /** 验证前序知识库保存的迟到响应不会污染当前知识库编辑弹窗。 */
   it('先前库的迟到回执不能改动新库的编辑弹窗', async () => {
     const other = { ...BASE, id: 'b2', name: '乙库' }
     api.listBases.mockResolvedValue([BASE, other])
@@ -921,7 +997,9 @@ describe('编辑知识库', () => {
   })
 })
 
+/** 删除知识库流程相关测试。 */
 describe('删除知识库', () => {
+  /** 验证删除知识库前需确认且取消后不发送请求。 */
   it('先问一句，取消就不打接口', async () => {
     confirmSpy.mockResolvedValue(false)
     const wrapper = await render()
@@ -936,6 +1014,7 @@ describe('删除知识库', () => {
     expect(wrapper.text()).toContain('运维手册')
   })
 
+  /** 验证确认删除后移除知识库并恢复空状态。 */
   it('确认后删掉，左右一起回到空态', async () => {
     confirmSpy.mockResolvedValue(true)
     api.deleteBase.mockResolvedValue(undefined)
@@ -951,7 +1030,9 @@ describe('删除知识库', () => {
   })
 })
 
+/** 文档原件预览入口与交互相关测试。 */
 describe('原件预览', () => {
+  /** 验证点击文档标题可打开原件预览并加载内容。 */
   it('点文档名就打开预览，并去取那一份的字节', async () => {
     api.readDocumentRaw.mockResolvedValue(new Blob(['# 标题']))
     const wrapper = await render()
@@ -963,6 +1044,7 @@ describe('原件预览', () => {
     expect(document.body.textContent).toContain('下载原件')
   })
 
+  /** 验证点击预览图标同样可打开原件预览弹窗。 */
   it('右边那个眼睛图标是同一个入口', async () => {
     api.readDocumentRaw.mockResolvedValue(new Blob(['# 标题']))
     const wrapper = await render()
@@ -976,6 +1058,7 @@ describe('原件预览', () => {
     expect(api.readDocumentRaw).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证关闭预览弹窗后再次点击同一文档仍可正常打开。 */
   it('⚠ 关掉之后再点同一份还能打开：关的时候要把选中的那份也放掉', async () => {
     api.readDocumentRaw.mockResolvedValue(new Blob(['# 标题']))
     const wrapper = await render()
@@ -993,6 +1076,7 @@ describe('原件预览', () => {
     expect(document.body.textContent).toContain('下载原件')
   })
 
+  /** 验证无原件记录的文档不展示预览入口。 */
   it('没有原件的那一行不摆预览入口', async () => {
     api.listDocuments.mockResolvedValue([
       documentOf({ id: 'd9', title: '外部系统的一条记录', hasRaw: false }),
@@ -1007,6 +1091,7 @@ describe('原件预览', () => {
     ).toBe(false)
   })
 
+  /** 验证只读权限账号仍可预览文档原件。 */
   it('只读账号照样看得了原件——看原件不是写操作', async () => {
     api.readDocumentRaw.mockResolvedValue(new Blob(['# 标题']))
     const wrapper = await render(['knowledge:use'])
@@ -1022,9 +1107,10 @@ describe('原件预览', () => {
   })
 })
 
+/** 知识库操作权限与重排提示相关测试。 */
 describe('权限', () => {
+  /** 验证仅持有使用权限时不显示建库、上传与文档写操作入口。 */
   it('只有 use 时看不到建库、上传文档与改文档的入口', async () => {
-    // ⚠ 收不住的话，用户点了才在后端撞 403，而那时他已经选完文件了
     const wrapper = await render(['knowledge:use'])
 
     const labels = wrapper.findAll('button').map((one) => one.text())
@@ -1036,6 +1122,7 @@ describe('权限', () => {
     expect(wrapper.text()).not.toContain('上传文档')
   })
 
+  /** 验证仅持有写权限而无管理权限时不可建库、编辑或删库。 */
   it('有 write 但没有 manage 时，能改文档不能建库删库', async () => {
     const wrapper = await render(['knowledge:use', 'knowledge:write'])
 
@@ -1046,16 +1133,17 @@ describe('权限', () => {
     expect(wrapper.find('button[aria-label="删除知识库"]').exists()).toBe(false)
   })
 
+  /** 验证检索试验台如实展示重排模型启用状态与原因。 */
   it('试验台上把重排接没接如实说出来', async () => {
-    // ⚠ 没接时召回按融合名次给出：谁都没说过这一路在哪一档上的话，
-    // 「质量跟别处不一样」是查不动的
     const wrapper = await render()
     expect(wrapper.text()).toContain('未启用重排')
     expect(wrapper.text()).toContain('还没给「知识库重排」分配模型')
   })
 })
 
+/** 知识来源配置入口与权限相关测试。 */
 describe('知识来源入口', () => {
+  /** 验证提供来源配置入口并说明同步资料的可见范围。 */
   it('提供来源配置入口并解释同步后的资料可见范围', async () => {
     const wrapper = await render()
     const entry = buttonOf(wrapper, '来源配置')
@@ -1067,6 +1155,7 @@ describe('知识来源入口', () => {
     expect(document.body.textContent).toContain('不保存凭据')
   })
 
+  /** 验证编辑来源时锁定已有导入字段并仅提交修改项。 */
   it('管理员只提交来源的实际更改，已有导入的路径与记录字段只读', async () => {
     const src = {
       id: 's1',
@@ -1111,6 +1200,7 @@ describe('知识来源入口', () => {
     expect(document.body.textContent).toContain('导入资料')
   })
 
+  /** 验证解绑来源前需二次确认且解绑不删除已有文档。 */
   it('确认解绑之前保留来源，确认后只移除来源', async () => {
     api.listSources.mockResolvedValue([
       {
@@ -1141,6 +1231,7 @@ describe('知识来源入口', () => {
     expect(api.deleteDocument).not.toHaveBeenCalled()
   })
 
+  /** 验证只读权限账号可查看来源但无添加与同步操作入口。 */
   it('只读账号可查看来源但没有添加和同步入口', async () => {
     api.listSources.mockResolvedValue([
       {
@@ -1163,6 +1254,7 @@ describe('知识来源入口', () => {
     ).toBeNull()
   })
 
+  /** 验证未选中知识库时禁用来源配置入口。 */
   it('未选库不能配置来源，避免把来源挂错库', async () => {
     api.listBases.mockResolvedValue([])
     const wrapper = await render()
@@ -1170,6 +1262,7 @@ describe('知识来源入口', () => {
   })
 })
 
+/** 验证超过百个知识库时可翻页选择并刷新保持选中项。 */
 it('101库清单提供最早库的选择按钮，刷新后仍选中', async () => {
   api.listBases.mockResolvedValue([
     ...Array.from({ length: 100 }, (_, id) => ({
@@ -1202,7 +1295,9 @@ it('101库清单提供最早库的选择按钮，刷新后仍选中', async () =
   await flushPromises()
   expect(wrapper.text()).toContain('最早库')
 })
+/** 切换知识库失败时的页面状态隔离相关测试。 */
 describe('切库失败的整页业务隔离', () => {
+  /** 构造并触发从甲库切换至乙库失败后的页面状态。 */
   async function failedSwitch() {
     api.listBases.mockResolvedValue([BASE, { ...BASE, id: 'b2', name: 'B库' }])
     api.listDocuments
@@ -1219,6 +1314,7 @@ describe('切库失败的整页业务隔离', () => {
     await flushPromises()
     return wrapper
   }
+  /** 验证切库失败后不再保留上一知识库的文档与操作按钮。 */
   it('B库读取失败后表格不再显示A库文档与其操作', async () => {
     const wrapper = await failedSwitch()
     expect(wrapper.find('[aria-current="true"]').text()).toContain('B库')
@@ -1226,6 +1322,7 @@ describe('切库失败的整页业务隔离', () => {
     expect(wrapper.text()).not.toContain('A库独有文档.md')
     expect(wrapper.find('button[aria-label="删除文档"]').exists()).toBe(false)
   })
+  /** 验证切库失败后禁止对上一知识库文档触发重新解析。 */
   it('B库加载失败时旧A库文档不允许误触重新解析', async () => {
     const wrapper = await failedSwitch()
     api.reparseDocument.mockResolvedValue(undefined)

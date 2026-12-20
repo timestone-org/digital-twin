@@ -15,6 +15,10 @@ export function createReplayer(chat: AiConversation): {
 } {
   const raced = useRacedFetch()
 
+  /**
+   * 读取并恢复指定会话的历史记录。
+   * @param sessionId 会话标识
+   */
   async function replay(sessionId: string): Promise<void> {
     if (chat.entries.value.length > 0 || chat.isRunning.value) return
     await raced.run((signal) => readSession(sessionId, signal), {

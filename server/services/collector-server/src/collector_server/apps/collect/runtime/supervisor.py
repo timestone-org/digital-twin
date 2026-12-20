@@ -1,7 +1,4 @@
-"""选主 + 计划比对 + 收敛：决定哪些会话该活着。
-
-单活与计划的口径见 COLLECT_DESIGN.md §4.4，关停顺序见 §4.5。
-"""
+"""协调采集租约选主、计划比对与数据源会话生命周期收敛。"""
 
 import asyncio
 import contextlib
@@ -20,27 +17,20 @@ from lib.logging import get_logger
 
 _logger = get_logger("collect.supervisor")
 
-# 单活租约的键。⚠ 全系统只有这一个采集主，键名写死在这里而不是配置里：
-# 让它可配等于让两套配置各选一个主
-LEASE_KEY = COLLECT_LEASE_KEY
-# 租约存活期与续期周期。⚠ 续期必须远快于 TTL：一次网络抖动不该丢主，
-# 而丢主意味着现场设备上要重建一整轮会话
-LEASE_TTL_S = 15
-LEASE_RENEW_INTERVAL_S = 5.0
-# 拆一条会话最多等多久，过了就取消它的任务。⚠ 一条卡在握手或心跳上的会话
-# 不许把收敛与关停一起挂住
-DROP_GRACE_S = 10.0
-# 计划里覆盖刷新周期时的下限，与 platform 参数目录的最小值同值
-MIN_PLAN_REFRESH_S = 5.0
+LEASE_KEY = COLLECT_LEASE_KEY  # 单活采集租约键名
+LEASE_TTL_S = 15  # 采集租约存活秒数
+LEASE_RENEW_INTERVAL_S = 5.0  # 采集租约续期周期秒数
+DROP_GRACE_S = 10.0  # 单条会话拆除等待宽限秒数
+MIN_PLAN_REFRESH_S = 5.0  # 计划刷新周期下限秒数
 
-MS_PER_S = 1000
+MS_PER_S = 1000  # 秒到毫秒换算系数
 
 SessionBuilder = Callable[[PlanSource], SourceSession]
 
 
 @dataclass(frozen=True)
 class SnapshotLifecycle:
-    """采集租约丢失与正常关停时的快照收尾。"""
+    """定义租约丢失与正常关停时的快照收尾回调。"""
 
     discard: Callable[[], None]
     flush: Callable[[], Awaitable[None]]
@@ -48,7 +38,7 @@ class SnapshotLifecycle:
 
 @dataclass(frozen=True)
 class SupervisorOptions:
-    """主循环的节奏。"""
+    """定义采集总控主循环的周期与快照收尾配置。"""
 
     plan_refresh_interval_s: float
     lease_renew_interval_s: float = LEASE_RENEW_INTERVAL_S
@@ -56,7 +46,7 @@ class SupervisorOptions:
 
 
 class CollectSupervisor:
-    """采集运行时的总控。一个进程一份。"""
+    """协调采集租约、计划同步与数据源会话集合的总控。"""
 
     def __init__(
         self,
@@ -67,7 +57,7 @@ class CollectSupervisor:
         options: SupervisorOptions,
         clock: Clock = utc_now_ms,
     ) -> None:
-        """按租约、计划与会话工厂初始化，构造时不做 IO。
+        """初始化采集总控配置与运行时状态。
 
         Args: lease, plan, builder, options, clock。
         """
@@ -78,7 +68,6 @@ class CollectSupervisor:
         self._clock = clock
         self._sessions: dict[UUID, SourceSession] = {}
         self._applied: dict[UUID, PlanSource] = {}
-        # ⚠ 强引用：事件循环只持有任务的弱引用，丢了引用的任务可能随时消失
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
         self._loop_task: asyncio.Task[None] | None = None
         self._stopped = asyncio.Event()
@@ -90,28 +79,28 @@ class CollectSupervisor:
 
     @property
     def is_leader(self) -> bool:
-        """此刻是否持有租约。"""
+        """返回当前实例是否持有采集租约。"""
         return self._is_leader
 
     @property
     def has_released_for_shutdown(self) -> bool:
-        """本次是否是在正常关停排空后主动让出的租约。"""
+        """返回是否已在正常关停排空后主动让出租约。"""
         return self._has_released_for_shutdown
 
     @property
     def plan(self) -> PlanStore:
-        """当前的计划仓。启动自检要靠它拉第一份计划。"""
+        """返回当前绑定的采集计划存储。"""
         return self._plan
 
     def session_of(self, source_id: UUID) -> SourceSession | None:
-        """取一个数据源活着的会话。命令总线要靠它执行浏览与读写。
+        """获取指定数据源当前活跃的会话。
 
         Args: source_id。
         """
         return self._sessions.get(source_id)
 
     def is_online(self, source_id: UUID) -> bool:
-        """一个数据源此刻是否连着。没有会话（含丢主拆掉之后）就是没连。
+        """判断指定数据源当前是否在线。
 
         Args: source_id。
         """
@@ -119,9 +108,7 @@ class CollectSupervisor:
         return session is not None and session.is_online
 
     def is_subscribing(self, source_id: UUID) -> bool:
-        """一个数据源此刻是否连着且靠订阅取数。归档缓冲补心跳前要问这一句。
-
-        ⚠ 丢主之后必须答否：会话已经拆掉，再补心跳就是一个非 leader 在造行。
+        """判断指定数据源当前是否在线且处于订阅取数状态。
 
         Args: source_id。
         """
@@ -129,29 +116,22 @@ class CollectSupervisor:
         return session is not None and session.is_subscribing
 
     async def start(self) -> None:
-        """起主循环。"""
+        """启动总控主循环。"""
         self._stopped.clear()
         self._loop_task = asyncio.create_task(self.run())
 
     def request_plan_refresh(self) -> None:
-        """唤醒主循环以便拉取最新采集计划。"""
+        """唤醒主循环以立即刷新采集计划。"""
         self._wakeup.set()
 
     async def stop(self) -> None:
-        """关停：心跳停 → 拆订阅/轮询 → 让租约。
-
-        ⚠ 让租约排在**拆会话之后**，与 runtime-resilience §8 的通例相反：先
-        让位会让热备在我们还握着现场会话时连上去，而重复会话击穿设备的会话
-        上限正是本服务的头号故障（ARCHITECTURE §1）。多等的那一小会儿远比
-        双份会话便宜。
-        """
+        """停止主循环、拆除活跃会话、冲刷尾窗并让出租约。"""
         self._stopped.set()
         self._wakeup.set()
         await self._stop_loop()
         if not self._is_leader:
             await self._stand_down(is_reported=False)
             return
-        # ⚠ 排空前先续一次租约，确保整个拆会话与冲尾窗拥有完整 TTL 预算
         if not await self._hold_lease():
             await self._stand_down(is_reported=False)
             return
@@ -163,18 +143,14 @@ class CollectSupervisor:
             _logger.info("lease_released", "已让出采集租约")
 
     async def _drain(self) -> None:
-        """收完会话的尾窗再让租约。"""
+        """在持有租约期间拆除全部会话并冲刷快照尾窗。"""
         await self._stand_down(is_reported=True)
         snapshot = self._options.snapshot
         if self._is_leader and snapshot is not None:
             await snapshot.flush()
 
     async def run(self) -> None:
-        """主循环：续约 → 比对计划 → 收敛。
-
-        ⚠ 一拍出错不许带走整个循环：带走了就再也不续租约、也不再收敛，而进程
-        还活着、探针还绿着——这是最难察觉的一种停摆。
-        """
+        """持续执行总控主循环直至收到停止信号。"""
         while not self._stopped.is_set():
             try:
                 await self.tick()
@@ -187,7 +163,7 @@ class CollectSupervisor:
             await self._pause(self._options.lease_renew_interval_s)
 
     async def tick(self) -> None:
-        """跑一拍。"""
+        """执行单拍租约维护、计划刷新与会话收敛。"""
         is_requested = self._wakeup.is_set()
         self._wakeup.clear()
         was_leader = self._is_leader
@@ -201,7 +177,10 @@ class CollectSupervisor:
             )
 
     async def _refresh_and_converge(self, *, is_new_leader: bool) -> None:
-        """拉取计划，对齐仍由当前副本持有的会话。Args: is_new_leader。"""
+        """拉取采集计划并在需要时收敛数据源会话。
+
+        Args: is_new_leader。
+        """
         is_changed = await self._plan.refresh()
         if is_changed or is_new_leader:
             self._needs_convergence = True
@@ -211,10 +190,8 @@ class CollectSupervisor:
     async def _work_under_lease(
         self, work: Coroutine[object, object, None]
     ) -> None:
-        """拉计划、收敛和关停期间照常续约。
+        """在持续续约保护下执行异步工作，失主时中止并清理会话。
 
-        ⚠ 只在两拍之间续约，热备可能在旧主还握着现场会话时接手。
-        续不上先同步撤销读数出口，立刻取消在途工作再拆除会话，不阻塞等待。
         Args: work。
         """
         task = asyncio.create_task(work)
@@ -236,7 +213,7 @@ class CollectSupervisor:
                 await self._stand_down(is_reported=False)
 
     async def converge(self) -> bool:
-        """让活着的会话与计划一致，返回是否全部完成。"""
+        """使活跃会话集合与当前采集计划保持一致，返回是否全部收敛完成。"""
         plan = self._plan.current
         if plan is None:
             await self._stand_down(is_reported=True)
@@ -264,7 +241,7 @@ class CollectSupervisor:
         return is_complete
 
     async def _ensure(self, source: PlanSource) -> None:
-        """按计划里的一个数据源收敛出一条会话。
+        """确保单个数据源的活跃会话与计划配置一致。
 
         Args: source。
         """
@@ -277,7 +254,6 @@ class CollectSupervisor:
             applied
         ) != without_points(source)
         if is_rebuilt:
-            # 连接参数变了：整条重建，光换点位救不回来
             running.invalidate_points(
                 point.point_code for point in (applied or source).points
             )
@@ -288,7 +264,6 @@ class CollectSupervisor:
             try:
                 await running.apply(source)
             except Exception:
-                # 原生订阅可能已部分成功，继续在旧会话重试会重复创建监视项。
                 running.invalidate_points(
                     point.point_code for point in source.points
                 )
@@ -297,7 +272,7 @@ class CollectSupervisor:
             self._applied[source.source_id] = source
 
     async def _launch(self, source: PlanSource) -> None:
-        """起一条会话。
+        """按计划配置创建并启动单个数据源会话。
 
         Args: source。
         """
@@ -316,10 +291,9 @@ class CollectSupervisor:
         )
 
     async def _drop(self, source_id: UUID, *, is_reported: bool) -> None:
-        """拆一条会话，等满宽限还没拆完就取消它的任务。
+        """拆除指定数据源会话并在仍持有租约时可选补报离线状态。
 
-        Args: source_id, is_reported（拆完是否补报离线；丢主时那一行归新
-            leader，不许再写）。
+        Args: source_id, is_reported。
         """
         session = self._sessions.pop(source_id, None)
         task = self._tasks.pop(source_id, None)
@@ -343,7 +317,6 @@ class CollectSupervisor:
                 session.revoke()
             await _cancel(task)
             raise
-        # ⚠ 拆的途中丢了主，这一行就归新 leader 了
         if session is not None and is_reported and self._is_leader:
             await _report_stopped(session)
         _logger.info(
@@ -353,9 +326,9 @@ class CollectSupervisor:
         )
 
     async def _stand_down(self, *, is_reported: bool) -> None:
-        """拆掉全部会话。丢主与关停都走这里。
+        """撤销并拆除全部活跃会话。
 
-        Args: is_reported（拆完是否补报离线）。
+        Args: is_reported。
         """
         for session in self._sessions.values():
             session.revoke()
@@ -363,11 +336,7 @@ class CollectSupervisor:
             await self._drop(source_id, is_reported=is_reported)
 
     async def _hold_lease(self) -> bool:
-        """续或抢租约，返回此刻是不是 leader。
-
-        ⚠ renew-or-die：续不上立刻判非 leader 并停手，把脑裂窗口压在一个 TTL
-        之内。Redis 不可达时 `Lease` 一律返回 False，方向同此。
-        """
+        """续期或争抢采集租约，返回当前实例是否为租约持有者。"""
         self._has_released_for_shutdown = False
         if self._is_leader:
             if await self._lease.renew():
@@ -385,7 +354,10 @@ class CollectSupervisor:
         return acquired
 
     def _is_plan_due(self, *, is_forced: bool = False) -> bool:
-        """按刷新周期判断是否重拉计划。Args: is_forced。"""
+        """判断当前是否到达采集计划刷新时机。
+
+        Args: is_forced。
+        """
         now_ms = self._clock()
         due_ms = int(self._refresh_interval_s() * MS_PER_S)
         if not is_forced and now_ms - self._planned_at_ms < due_ms:
@@ -394,7 +366,7 @@ class CollectSupervisor:
         return True
 
     def _refresh_interval_s(self) -> float:
-        """计划刷新周期：计划里的覆盖值优先，环境变量兜底。"""
+        """返回当前生效的采集计划刷新周期秒数。"""
         override = tuning.float_param(
             self._plan.current,
             tuning.SECTION_COLLECT,
@@ -405,14 +377,14 @@ class CollectSupervisor:
         return max(override, MIN_PLAN_REFRESH_S)
 
     async def _stop_loop(self) -> None:
-        """停主循环并等它退出。"""
+        """停止总控主循环并等待其结束。"""
         task, self._loop_task = self._loop_task, None
         if task is not None:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
     async def _pause(self, delay_s: float) -> None:
-        """等一拍，被叫停就提前醒。
+        """等待一个周期或在收到唤醒信号时提前返回。
 
         Args: delay_s。
         """
@@ -421,7 +393,7 @@ class CollectSupervisor:
 
 
 async def _cancel(task: asyncio.Task[None] | None) -> None:
-    """取消一条会话任务并等它退出。
+    """取消指定任务并等待其退出。
 
     Args: task。
     """
@@ -433,7 +405,7 @@ async def _cancel(task: asyncio.Task[None] | None) -> None:
 
 
 async def _report_stopped(session: SourceSession) -> None:
-    """补报一条会话已拆。报不上只记日志：拆会话不能因为写运行态失败而中断。
+    """在会话拆除后补报离线运行状态并忽略上报异常。
 
     Args: session。
     """

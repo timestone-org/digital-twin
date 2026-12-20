@@ -1,9 +1,4 @@
-"""上游客户端的装配。
-
-⚠ 守一件在用例里看不见的事：`PlatformClient` 必须**装着续签件**。不装它，
-一切照常跑得通——用例里的身份头是现造的、永远新鲜——只有真部署里跑过一分钟
-的回合才会露出来，而现象是「points.search 没跑成」，指不回装配。
-"""
+"""验证上游客户端装配的续签身份共享、单例与超时预算契约。"""
 
 from pydantic import SecretStr
 
@@ -11,14 +6,11 @@ from ai_assistant.container import build_container
 from ai_assistant.settings import Settings
 from ai_assistant.upstream import DelegatedIdentity
 
-PLACEHOLDER = "assistant-test"
+PLACEHOLDER = "assistant-test"  # 测试用占位配置值
 
 
 def _settings(**overrides: object) -> Settings:
-    """占位配置。
-
-    Args: overrides。
-    """
+    """构造用于装配测试的占位配置。Args: overrides。"""
     base: dict[str, object] = {
         "postgres_host": PLACEHOLDER,
         "postgres_user": PLACEHOLDER,
@@ -35,35 +27,33 @@ def _settings(**overrides: object) -> Settings:
 
 
 def test_the_platform_client_is_wired_with_a_renewing_identity() -> None:
+    """验证平台客户端装配了可续签的委托身份对象。"""
     container = build_container(_settings())
 
-    # 私有字段：这条口径没有别的观察点，而漏装它是静默的
     identity = getattr(container.platform, "_identity", None)
     assert isinstance(identity, DelegatedIdentity)
 
 
 def test_the_auth_client_is_one_per_process() -> None:
+    """验证容器装配进程级认证客户端实例。"""
     container = build_container(_settings())
 
-    # 每请求现造一个的话，签好的头缓存不下来，每次调用都要再签一趟
     assert container.auth is not None
 
 
 def test_the_reissue_hop_is_budgeted_under_the_platform_call() -> None:
+    """验证认证续签超时预算小于平台调用超时预算。"""
     settings = _settings()
 
-    # 续签是 platform 调用**之前**的一跳；下游之和必须小于上游，
-    # 否则边缘先掐断，而现象是「助手转了半天什么都没发生」
     assert settings.auth_timeout_s < settings.platform_timeout_s
 
 
 def test_platform_and_knowledge_share_one_renewing_identity() -> None:
-    """各造一份的话同一个人要各签一趟，两份缓存还各自过期。"""
+    """验证平台与知识库客户端共享同一委托身份实例。"""
     container = build_container(
         _settings(knowledge_base_url="http://knowledge.test")
     )
 
-    # 私有字段：这条口径没有别的观察点
     platform = getattr(container.platform, "_identity", None)
     knowledge = getattr(container.knowledge, "_identity", None)
     assert isinstance(platform, DelegatedIdentity)

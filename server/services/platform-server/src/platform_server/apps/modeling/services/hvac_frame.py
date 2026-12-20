@@ -1,4 +1,4 @@
-"""把已核对的空调观测装配成时序建模特征帧。"""
+"""提供空调观测数据到时序建模特征帧的预取与装配能力。"""
 
 import math
 from collections import Counter
@@ -80,8 +80,7 @@ from platform_server.apps.modeling.services.hvac_event_frame import (
 from platform_server.apps.modeling.services.run_executor import Sources
 from platform_server.apps.modeling.services.sessions import Sessions
 
-# 既有派生列的范围；完整开机特征另含逐机原值
-_UNAVAILABLE = frozenset(
+_UNAVAILABLE = frozenset(  # 推理时不可用的派生特征列集合
     {
         "idle_minutes",
         "setpoint_temp_gap",
@@ -94,10 +93,10 @@ _UNAVAILABLE = frozenset(
         "supply_return_temp_gap",
     }
 )
-_SHUTDOWN_METRICS = tuple(
+_SHUTDOWN_METRICS = tuple(  # 停机观测读取所需的测点列表
     dict.fromkeys((*DECISION_METRICS, *PREDICTION_READING_METRICS))
 )
-_ROOM_FEATURES = frozenset(
+_ROOM_FEATURES = frozenset(  # 房间级特征子集列名
     {
         "mean_temp",
         "mean_humidity",
@@ -112,7 +111,7 @@ _ROOM_FEATURES = frozenset(
         "workshop_enthalpy",
     }
 )
-_TARGETS = {
+_TARGETS = {  # 空调观测源类型到目标列名的映射
     "hvac_startup": STARTUP_TARGET,
     "hvac_shutdown": SHUTDOWN_TARGET,
     "hvac_shutdown_loss": LOSS_TARGET,
@@ -127,7 +126,7 @@ async def prefetch(
     *,
     reader: AcSourceReader | None,
 ) -> Sources:
-    """对 HVAC 源准备帧。Args: sessions, graph, now, reader, timezone。"""
+    """为图中的空调观测源节点预取特征帧。Args: sessions, graph, now, reader。"""
     result = Sources(frames={})
     for node in graph.nodes:
         if node.operator not in HVAC_SOURCES:
@@ -155,6 +154,7 @@ async def prefetch(
 async def _legacy_startup_frame(
     sessions: Sessions, config: OperatorConfig, reader: AcSourceReader
 ) -> HvacFrame:
+    """校验配置并装配旧版开机观测帧。Args: sessions, config, reader。"""
     if not isinstance(config, HvacStartupSourceConfig):
         raise OperatorError("无法识别空调观测源配置")
     return await _startup(sessions, config, reader)
@@ -163,7 +163,7 @@ async def _legacy_startup_frame(
 async def _startup(
     sessions: Sessions, config: HvacStartupSourceConfig, reader: AcSourceReader
 ) -> HvacFrame:
-    """沿用冷启动有效事件口径。Args: sessions, config, reader。"""
+    """装配开机有效事件的特征帧。Args: sessions, config, reader。"""
     timezone = reader.timezone
     async with sessions.session() as session:
         inputs = await load_training_inputs(
@@ -213,7 +213,10 @@ async def _shutdown(
     reader: AcSourceReader,
     now: datetime,
 ) -> HvacFrame:
-    """观测全停后的连续达标时长。Args: sessions, config, reader, now。"""
+    """装配全停后达标或失标时长的观测帧。
+
+    Args: sessions, config, reader, now。
+    """
     window = _shutdown_window(config, now)
     async with sessions.session() as session:
         configuration = await load_configuration(
@@ -247,7 +250,7 @@ async def _shutdown(
 def _shutdown_window(
     config: HvacShutdownSourceConfig, now: datetime
 ) -> TimeWindow:
-    """按指定历史截止时刻或训练时刻生成回看区间。Args: config, now。"""
+    """根据截止时刻与回看天数生成时间窗口。Args: config, now。"""
     try:
         end = (config.until or now).astimezone(UTC)
         start = end - timedelta(days=config.lookback_days)
@@ -258,7 +261,7 @@ def _shutdown_window(
     return TimeWindow(start=start, end=end)
 
 
-_READ_WINDOW = timedelta(days=14)
+_READ_WINDOW = timedelta(days=14)  # 停机观测分窗读取跨度
 type _Trends = dict[datetime, tuple[float, float] | None]
 
 
@@ -268,6 +271,10 @@ async def _read_shutdown_samples(
     config: HvacShutdownSourceConfig,
     window: TimeWindow,
 ) -> list[_Sample]:
+    """按窗口读取并提取停机样本。
+
+    Args: reader, configuration, config, window。
+    """
     units = [entry.unit for entry in configuration.units]
     observer = ShutdownObserver(units, reader.timezone)
     trends: _Trends = {}
@@ -304,6 +311,10 @@ def _capture_trends(
     units: Sequence[RoomUnit],
     timezone: str,
 ) -> None:
+    """计算并记录各停机观测的停前趋势。
+
+    Args: trends, frames, observations, units, timezone。
+    """
     positions = {frame.ts: index for index, frame in enumerate(frames)}
     for observed in observations:
         prior = observed.preceding
@@ -321,7 +332,7 @@ def _shutdown_samples(
     config: HvacShutdownSourceConfig,
     trends: _Trends,
 ) -> list[_Sample]:
-    """按已观察标签生成训练行。Args: observations, config, trends。"""
+    """依据停机观测与趋势生成样本列表。Args: observations, config, trends。"""
     samples: list[_Sample] = []
     for observed in observations:
         minutes = (
@@ -354,7 +365,7 @@ def _make_frame(
     config: HvacSourceConfig,
     source: HvacSourceContract,
 ) -> HvacFrame:
-    """输出与在线预测同口径的有限时序样本。
+    """装配与在线预测同口径的空调建模帧。
 
     Args: samples, configuration, config, source。
     """
@@ -404,7 +415,7 @@ def _frame_columns(
     raw: dict[str, tuple[str, MetricSpec]],
     source: HvacSourceContract,
 ) -> tuple[FrameColumn, ...]:
-    """组织派生列、带单位的原始测点及标签。Args: derived, raw, source。"""
+    """构建包含派生列、原始测点与目标列的列定义。Args: derived, raw, source。"""
     names = (
         (*derived, *TREND_COLUMNS)
         if source.input_mode == "trend_5m"
@@ -440,6 +451,7 @@ def _frame_columns(
 def _with_coverage(
     source: HvacSourceContract, retained: Sequence[_Sample]
 ) -> HvacSourceContract:
+    """为开机源契约补充样本组合覆盖计数。Args: source, retained。"""
     if source.kind == "hvac_startup":
         counts = Counter(
             "+".join(sorted(row.running_set)) for row, _ in retained
@@ -451,7 +463,7 @@ def _with_coverage(
 def _feature_positions(
     names: Sequence[str], config: HvacSourceConfig
 ) -> tuple[int, ...]:
-    """保留可在推理时取得的所选特征。Args: names, config。"""
+    """筛选所选特征集对应的列下标。Args: names, config。"""
     if config.feature_set == "room":
         return tuple(
             at
@@ -468,7 +480,7 @@ def _select_samples(
     units: Sequence[RoomUnit],
     running_set: tuple[str, ...] | None,
 ) -> list[_Sample]:
-    """匹配精确组合并保留观测时间顺序。Args: samples, units, running_set。"""
+    """按指定空调组合筛选并排序样本。Args: samples, units, running_set。"""
     if running_set is not None:
         missing = set(running_set).difference(unit.serial for unit in units)
         if missing:
@@ -496,7 +508,10 @@ def _row(
     positions: tuple[int, ...],
     raw: Sequence[tuple[str, MetricSpec]],
 ) -> tuple[float | None, ...]:
-    """列序与现有空调特征向量一致。Args: sample, units, timezone, positions。"""
+    """构建单条样本的特征与目标值行。
+
+    Args: sample, units, timezone, positions, raw。
+    """
     conditions, minutes = sample
     values = build_row(
         (

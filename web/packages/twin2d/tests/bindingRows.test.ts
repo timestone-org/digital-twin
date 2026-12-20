@@ -1,9 +1,5 @@
 /**
- * @fileoverview 绑定行 ⇄ 2D 孪生实体的对应，以及一个节点的「有效槽位」怎么筛。
- *
- * ⚠ 这一层守的是整套绑定里最安静的那个错：行号是文档序、实体本身不在 fieldKey 里
- * 露面——少扫一处引用位置、或让运行期状态参与筛选，每一行照样有值、读数照常刷新，
- * 只是全都接错了对象，界面上一点异常都看不出来。
+ * @fileoverview 测试 2D 孪生有效槽位筛选与绑定行清单、标签、计数生成。
  */
 import { describe, expect, it } from 'vitest'
 
@@ -18,13 +14,17 @@ import { normalizeTwin2dConfig } from '../src/normalize'
 import { TWIN_2D_BUILTIN_NODE_STYLE_MAP } from '../src/presets/nodes'
 import type { Twin2dConfig } from '../src/types'
 
-/** 两个 live 槽：每条用例只在一处引用 `b`，于是有效槽位该只剩 `b`。 */
+// 双实时槽测试基准定义
 const TWO_SLOTS = [
   { key: 'a', label: '甲' },
   { key: 'b', label: '乙' },
 ]
 
-/** 一份文档：一个样式加一个用它的节点，其余键由归一化铺缺省。 */
+/**
+ * 构造包含单个样式与单个节点的归一化配置。
+ * @param style 样式覆盖字段
+ * @param node 节点覆盖字段
+ */
 function docOf(
   style: Record<string, unknown>,
   node: Record<string, unknown> = {},
@@ -35,26 +35,38 @@ function docOf(
   })
 }
 
-/** 一个节点的有效槽位键。 */
+/**
+ * 提取指定节点的有效槽位键列表。
+ * @param config 归一化后的 2D 配置
+ * @param nodeId 目标节点 id
+ */
 function slotKeys(config: Twin2dConfig, nodeId = 'n1'): string[] {
   return effectiveSlotsOf(config, nodeId).map((slot) => slot.key)
 }
 
-/** 一个槽的全部行 fieldKey。 */
+/**
+ * 提取指定槽位类别的全部绑定字段键。
+ * @param config 归一化后的 2D 配置
+ * @param slotKey 槽位类别键
+ */
 function fieldKeysOf(config: Twin2dConfig, slotKey: string): string[] {
   return twin2dBindingRows(config)
     .filter((row) => row.slotKey === slotKey)
     .map((row) => row.fieldKey)
 }
 
-/** 一个槽的全部行喂的实体 id。 */
+/**
+ * 提取指定槽位类别的全部关联实体 id。
+ * @param config 归一化后的 2D 配置
+ * @param slotKey 槽位类别键
+ */
 function entityIdsOf(config: Twin2dConfig, slotKey: string): string[] {
   return twin2dBindingRows(config)
     .filter((row) => row.slotKey === slotKey)
     .map((row) => row.entityId)
 }
 
-/** 两个节点一条连线：n1 有两个有效槽位、n2 有一个。 */
+// 双节点单连线测试基准配置
 const TWO_NODE_DOC = normalizeTwin2dConfig({
   styles: [
     {
@@ -81,8 +93,9 @@ const TWO_NODE_DOC = normalizeTwin2dConfig({
   edges: [{ id: 'e1', from: { nodeId: 'n1' }, to: { nodeId: 'n2' } }],
 })
 
-// 少扫一处，那个槽就永远绑不上，且零报错
+/** 验证有效槽位对静态引用位置的完整收集。 */
 describe('有效槽位：静态可达的七处引用', () => {
+  /** 验证文本图元及其嵌套子树中的槽位引用会被计入。 */
   it('`txt` 图元的槽来源算一处，藏在 box 子树里也算', () => {
     const config = docOf({
       prims: [
@@ -99,6 +112,7 @@ describe('有效槽位：静态可达的七处引用', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证图元显示条件中的槽位引用会被计入。 */
   it('图元 `when` 条件里的槽算一处', () => {
     const config = docOf({
       prims: [
@@ -113,6 +127,7 @@ describe('有效槽位：静态可达的七处引用', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证变体条件中嵌套的槽位引用会被计入。 */
   it('变体条件里的槽算一处，裹在 `not` 里的 `has` 也要扫进去', () => {
     const config = docOf({
       prims: [{ id: 'v1', kind: 'vec' }],
@@ -130,6 +145,7 @@ describe('有效槽位：静态可达的七处引用', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证变体补丁引入的槽位来源会被计入。 */
   it('变体补丁把文本换成槽来源，那个槽算一处', () => {
     const config = docOf({
       prims: [{ id: 't1', kind: 'txt', src: { kind: 'lit', text: '—' } }],
@@ -145,6 +161,7 @@ describe('有效槽位：静态可达的七处引用', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证派生槽表达式引用的槽位会被计入。 */
   it('派生槽算式里引到的槽算一处', () => {
     const config = docOf({
       slots: [
@@ -162,6 +179,7 @@ describe('有效槽位：静态可达的七处引用', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证节点追加图元中的槽位引用会被计入。 */
   it('节点级 `layers` 追加图元里的引用算一处', () => {
     const config = docOf(
       { prims: [] },
@@ -171,6 +189,7 @@ describe('有效槽位：静态可达的七处引用', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证节点补丁条件中的槽位引用会被计入。 */
   it('节点级 `patch` 补出来的显示条件里的槽算一处', () => {
     const config = docOf(
       { prims: [{ id: 't1', kind: 'txt', src: { kind: 'lit', text: '—' } }] },
@@ -180,6 +199,7 @@ describe('有效槽位：静态可达的七处引用', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证改为字面量的补丁不产生新槽引用且不影响原图元引用。 */
   it('补丁把来源换成字面量的那一条不引槽，原图元引的照旧算数', () => {
     const config = docOf({
       prims: [{ id: 't1', kind: 'txt', src: { kind: 'slot', slot: 'b' } }],
@@ -196,8 +216,9 @@ describe('有效槽位：静态可达的七处引用', () => {
   })
 })
 
-// 行号是与服务端的静态契约：让运行期状态影响行数，等于「墙上的值一变，绑定就全体错位」
+/** 验证运行期状态不影响有效槽位筛选。 */
 describe('有效槽位：运行期状态一律不参与筛选', () => {
+  /** 验证隐藏图元引用的槽位仍计入有效槽位。 */
   it('`hidden` 的图元引到的槽照样成行', () => {
     const config = docOf({
       prims: [
@@ -213,6 +234,7 @@ describe('有效槽位：运行期状态一律不参与筛选', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证当前未满足显示条件的图元槽位仍计入有效槽位。 */
   it('`when` 当前不满足的图元引到的槽照样成行', () => {
     const config = docOf({
       prims: [
@@ -228,6 +250,7 @@ describe('有效槽位：运行期状态一律不参与筛选', () => {
     expect(slotKeys(config)).toEqual(['b'])
   })
 
+  /** 验证未命中变体引用的槽位仍计入有效槽位。 */
   it('当前没命中的变体里引到的槽照样成行', () => {
     const config = docOf({
       prims: [{ id: 't1', kind: 'txt', src: { kind: 'lit', text: '—' } }],
@@ -244,8 +267,9 @@ describe('有效槽位：运行期状态一律不参与筛选', () => {
   })
 })
 
+/** 验证有效槽位的取舍规则与排序顺序。 */
 describe('有效槽位的取舍与顺序', () => {
-  // 派生槽没有数据来源，给它一行是让用户绑一个永远喂不进去的点位
+  /** 验证派生槽本身不成行而其引用的实时槽成行。 */
   it('派生槽自己不成行，它算式里引到的槽成行', () => {
     const config = docOf({
       slots: [
@@ -270,6 +294,7 @@ describe('有效槽位的取舍与顺序', () => {
     expect(slotKeys(config)).toEqual(['a'])
   })
 
+  /** 验证样式槽优先于节点追加槽且同键去重。 */
   it('样式槽在前、节点追加槽在后，同键只留最先一条', () => {
     const config = docOf(
       {
@@ -293,16 +318,20 @@ describe('有效槽位的取舍与顺序', () => {
     ])
   })
 
+  /** 验证未被静态引用的槽位不成行。 */
   it('一处引用都没有的槽位不成行', () => {
     expect(slotKeys(docOf({ prims: [] }))).toEqual([])
   })
 
+  /** 验证查询不存在节点时返回空列表。 */
   it('取不到这个节点时给空表', () => {
     expect(effectiveSlotsOf(TWO_NODE_DOC, 'no-such-node')).toEqual([])
   })
 })
 
+/** 验证三类绑定行的生成顺序与字段结构。 */
 describe('三个槽的行', () => {
+  /** 验证三类绑定行按文档顺序展开。 */
   it('三个槽各按自己的文档序摊开', () => {
     expect(twin2dBindingRows(TWO_NODE_DOC).map((row) => row.fieldKey)).toEqual([
       'nodeValues[0].value',
@@ -314,6 +343,7 @@ describe('三个槽的行', () => {
     ])
   })
 
+  /** 验证节点读数行携带对应的实体 id 与槽位键。 */
   it('节点读数是「节点 × 有效槽位」扁平，每一行都带着它喂的那个槽位键', () => {
     const rows = twin2dBindingRows(TWO_NODE_DOC).filter(
       (row) => row.slotKey === 'nodeValues',
@@ -326,6 +356,7 @@ describe('三个槽的行', () => {
     ])
   })
 
+  /** 验证节点读数行的槽位顺序与有效槽位列表一致。 */
   it('行的槽位序列与 effectiveSlotsOf 逐个相同', () => {
     const rows = twin2dBindingRows(TWO_NODE_DOC).filter(
       (row) => row.slotKey === 'nodeValues' && row.entityId === 'n1',
@@ -336,19 +367,20 @@ describe('三个槽的行', () => {
     )
   })
 
+  /** 验证节点状态与连线各自按实体占一行。 */
   it('状态一个节点一行，连线一条一行', () => {
     expect(entityIdsOf(TWO_NODE_DOC, 'nodeStatus')).toEqual(['n1', 'n2'])
     expect(entityIdsOf(TWO_NODE_DOC, 'edgeValues')).toEqual(['e1'])
   })
 
-  // ⚠ 组的键是这一组第一个子槽的 fieldKey（`BindingPanel` 的 labelOf）：挂到 value
-  //   上的话三个子槽都摆在那儿、组标题却退回「第 N 行」
+  /** 验证连线行挂在 active 子槽上。 */
   it('连线的行挂在第一个子槽 active 上，不按三个子槽翻成三行', () => {
     expect(fieldKeysOf(TWO_NODE_DOC, 'edgeValues')).toEqual([
       'edgeValues[0].active',
     ])
   })
 
+  /** 验证非读数行的槽位键为空字符串。 */
   it('只有节点读数行带槽位键，状态行与连线行给空串', () => {
     const rows = twin2dBindingRows(TWO_NODE_DOC).filter(
       (row) => row.slotKey !== 'nodeValues',
@@ -358,7 +390,9 @@ describe('三个槽的行', () => {
   })
 })
 
+/** 验证绑定行显示标签的生成规则。 */
 describe('行标签', () => {
+  /** 验证节点读数行与状态行的标签格式。 */
   it('节点读数的行名是「节点名 · 槽位名」，状态行只有节点名', () => {
     const labels = twin2dRowLabels(TWO_NODE_DOC)
 
@@ -372,6 +406,7 @@ describe('行标签', () => {
     })
   })
 
+  /** 验证连线行标签展示两端节点名称。 */
   it('连线的行名是两端的节点名', () => {
     expect(twin2dRowLabels(TWO_NODE_DOC)['edgeValues[0].active']).toEqual({
       title: '锅炉房 → 换热站',
@@ -379,7 +414,7 @@ describe('行标签', () => {
     })
   })
 
-  // ⚠ 一行没有任何标识时用户只能数第几行，而数错了不会有任何提示
+  /** 验证未命名节点和槽位回退到各自标识。 */
   it('没起名的节点与没起名的槽位各自退回它的 id 与键', () => {
     const config = docOf(
       {
@@ -395,7 +430,7 @@ describe('行标签', () => {
     })
   })
 
-  // 编辑器内存里的草稿：节点刚删掉、还没重派绑定，这一刻两端未必都在册
+  /** 验证连线端点节点缺失时回退显示节点 id。 */
   it('一端的节点已经不在册时退回它的 id，不留半段空名字', () => {
     const draft: Twin2dConfig = {
       ...TWO_NODE_DOC,
@@ -409,23 +444,26 @@ describe('行标签', () => {
   })
 })
 
+/** 验证各槽位绑定行计数的返回值。 */
 describe('每个槽应有几行', () => {
   const EMPTY = normalizeTwin2dConfig({})
 
-  // ⚠ 下面三条断的都是「键在表里且为 0」：漏掉的键会被绑点面板当成「行数由用户手工
-  //   增删」，于是摆出一个加了也喂不到任何东西的「新增一行」
+  /** 验证无节点时节点读数行计数显式为 0。 */
   it('一个节点都没有时 nodeValues 是 0 而不是缺席', () => {
     expect(twin2dRowCounts(EMPTY).nodeValues).toBe(0)
   })
 
+  /** 验证无节点时节点状态行计数显式为 0。 */
   it('一个节点都没有时 nodeStatus 是 0 而不是缺席', () => {
     expect(twin2dRowCounts(EMPTY).nodeStatus).toBe(0)
   })
 
+  /** 验证无连线时连线行计数显式为 0。 */
   it('一条连线都没有时 edgeValues 是 0 而不是缺席', () => {
     expect(twin2dRowCounts(EMPTY).edgeValues).toBe(0)
   })
 
+  /** 验证有实体时各槽位行计数准确汇总。 */
   it('按实体数给：节点读数按有效槽位总数，其余两个槽按实体数', () => {
     expect(twin2dRowCounts(TWO_NODE_DOC)).toEqual({
       nodeValues: 3,
@@ -435,8 +473,12 @@ describe('每个槽应有几行', () => {
   })
 })
 
+/** 验证实体增删后绑定行号的变化。 */
 describe('实体增删之后的行号', () => {
-  /** 每个节点一个有效槽位，于是行号与节点序一一对应。 */
+  /**
+   * 构造每个节点带单一有效槽位的测试配置。
+   * @param ids 节点 id 列表
+   */
   function docOfNodes(ids: readonly string[]): Twin2dConfig {
     return normalizeTwin2dConfig({
       styles: [
@@ -452,6 +494,7 @@ describe('实体增删之后的行号', () => {
     })
   }
 
+  /** 验证删除中间节点后其后续行号前移。 */
   it('删掉中间一个节点，它之后的行号整体前移', () => {
     const before = docOfNodes(['n1', 'n2', 'n3'])
     const after = docOfNodes(['n1', 'n3'])
@@ -459,13 +502,13 @@ describe('实体增删之后的行号', () => {
     expect(entityIdsOf(before, 'nodeValues')).toEqual(['n1', 'n2', 'n3'])
     expect(entityIdsOf(after, 'nodeValues')).toEqual(['n1', 'n3'])
     expect(entityIdsOf(after, 'nodeStatus')).toEqual(['n1', 'n3'])
-    // 原来第 2 行喂 n3，删掉中间那个之后 n3 成了第 1 行
     expect(twin2dRowLabels(after)['nodeValues[1].value']).toEqual({
       title: 'n3 · 压力',
       id: 'n3',
     })
   })
 
+  /** 验证无有效槽位节点不产生读数行但保留状态行。 */
   it('一个有效槽位都没有的节点不产读数行，也不产一行空的', () => {
     const config = normalizeTwin2dConfig({
       styles: [
@@ -486,10 +529,10 @@ describe('实体增删之后的行号', () => {
 
     expect(entityIdsOf(config, 'nodeValues')).toEqual(['n2'])
     expect(fieldKeysOf(config, 'nodeValues')).toEqual(['nodeValues[0].value'])
-    // 状态是一条独立的数据线，读数一行都没有的节点照样占一条状态行
     expect(entityIdsOf(config, 'nodeStatus')).toEqual(['n1', 'n2'])
   })
 
+  /** 验证悬空连线不占用连线绑定行。 */
   it('指向已删节点的连线归一化时就丢了，行里不占位', () => {
     const config = normalizeTwin2dConfig({
       nodes: [{ id: 'n1' }, { id: 'n2' }],
@@ -504,26 +547,31 @@ describe('实体增删之后的行号', () => {
   })
 })
 
+/** 验证按实体过滤绑定行时保留全局行号。 */
 describe('某个实体占了哪几行', () => {
-  // ⚠ 给的是全局行号，过滤之后不许重编：fieldKey 是「槽[行号].子键」
+  /** 验证节点查询返回其读数行与状态行并保留原行号。 */
   it('一个节点给它的读数行加那一条状态行，行号照旧', () => {
     expect(
       twin2dRowsOfEntity(TWO_NODE_DOC, 'n2').map((row) => row.fieldKey),
     ).toEqual(['nodeValues[2].value', 'nodeStatus[1].status'])
   })
 
+  /** 验证连线查询返回对应连线行。 */
   it('一条连线只给它自己那一行', () => {
     expect(
       twin2dRowsOfEntity(TWO_NODE_DOC, 'e1').map((row) => row.fieldKey),
     ).toEqual(['edgeValues[0].active'])
   })
 
+  /** 验证查询未知实体返回空数组。 */
   it('认不出的 id 给空表', () => {
     expect(twin2dRowsOfEntity(TWO_NODE_DOC, 'no-such-id')).toEqual([])
   })
 })
 
+/** 验证样式回退到内置预置库时的绑定行生成。 */
 describe('样式落回预置库', () => {
+  /** 验证引用内置样式的节点生成非派生有效槽位绑定行。 */
   it('节点引的是预置样式时照样产行，且派生槽一个都不占行', () => {
     const config = normalizeTwin2dConfig({
       nodes: [{ id: 'n1', styleId: 'water-tank', label: '蓄热水箱' }],
@@ -543,6 +591,7 @@ describe('样式落回预置库', () => {
     ).toEqual([])
   })
 
+  /** 验证文档内同名样式覆盖预置样式。 */
   it('文档里的同 id 样式盖过预置库', () => {
     const config = normalizeTwin2dConfig({
       styles: [
@@ -560,6 +609,7 @@ describe('样式落回预置库', () => {
     expect(slotKeys(config)).toEqual(['only'])
   })
 
+  /** 验证样式缺失的节点不产生读数行但保留状态行。 */
   it('样式既不在文档里也不在预置库里的节点不产读数行，状态行还在', () => {
     const config = normalizeTwin2dConfig({
       nodes: [{ id: 'n1', styleId: 'no-such-style', label: '孤儿' }],

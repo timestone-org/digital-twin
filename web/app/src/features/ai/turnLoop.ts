@@ -1,22 +1,4 @@
-/**
- * @fileoverview 浏览器这一侧回合循环的**内核**：收流 → 派发客户端工具 → 把结果送回去。
- *
- * 与产品无关的那一半在这里；「每一轮信封里带什么」「认不出的帧归谁」「模型收嘴之后
- * 要不要代用户催一句」由门面决定（助手：`turnRunner.ts`；知识库对话：
- * `features/knowledgeChat/turnRunner.ts`）。两个门面共用这一份——各抄一份的话，
- * 「工具失败也要把结果送回去」这种规矩一定会有一边漏掉。
- *
- * 服务端跑到客户端工具那一步就把流结束了，待办交给我们；我们执行它们，再带着
- * 结果发下一次推进。一个回合因此可能是好几次 HTTP 往返（ADR-0023）。
- *
- * ⚠ 往返有上限。模型绕进「调一个工具 → 看结果 → 再调同一个」的循环时，
- * 每一步看起来都合理，只有总轮数拦得住它。
- *
- * ⚠ 工具失败**照样要把结果送回去**，而且要说清失败了。不送的话服务端那次
- * 调用永远没有答复，模型下一轮会被端点判成请求不合法。
- *
- * ⚠ `user.ask` 必须**单独成一批**，理由见 `ASK_MUST_BE_ALONE`。
- */
+/** @fileoverview 浏览器端回合循环核心：消费事件流、执行客户端工具并回填结果。 */
 import type {
   AssistantDeltaChannel,
   AssistantToolCall,
@@ -39,115 +21,98 @@ import {
   ToolReceiptUnavailableError,
 } from './toolReceipts'
 
-/**
- * 一批里混了 `user.ask` 与别的调用时，退给那几个的失败话术。
- *
- * ⚠ 这条守卫拦的是确认：模型很容易发出 `user.ask("要覆盖这 12 条绑定吗？")
- * + write_binding × 12` 这样一批，按顺序跑的话用户点了「取消」而覆盖照样
- * 发生了。而「哪个选项算取消」是模型的语义、前端读不出来，所以只能从批次
- * 这一层拦（AI_ASSISTANT_ASK_DESIGN §1）。
- */
+// 提问工具与其他调用混批时返回给其他调用的错误说明
 export const ASK_MUST_BE_ALONE =
   'user.ask 必须单独发：要先拿到用户的回答才能动手'
 
-/** 界面要渲染的一步。 */
+/** 回合中展示给界面的执行步骤。 */
 export interface RunnerStep {
   kind: string
   name: string
   state: string
   title: string
   error: string | null
-  /** 入参，已摊成键值表。 */
+  /** 已格式化的输入参数键值表。 */
   input?: Record<string, string>
-  /** 产出摘要。 */
+  /** 产出内容摘要。 */
   output?: string
-  /** 从完整回执生成的有界展示正文。 */
+  /** 用于展示的有界回执正文。 */
   displayOutput?: string
-  /** 从完整回执生成的折叠概要。 */
+  /** 回执折叠概要。 */
   displaySummary?: string
-  /**
-   * 这一步截到的图（`data:image/…`）。
-   * ⚠ 只有最近几步留着原图，更早的会被丢掉换成 `isImageDropped` —— 一张截图
-   * 几百 KB，一个截了几十次的会话会把这个标签页拖垮。
-   */
+  /** 步骤关联的截图数据 URI。 */
   image?: string
-  /** 这一步有过图，但为省内存没留下。 */
+  /** 是否因内存限制丢弃了原有截图。 */
   isImageDropped?: true
 }
 
-/** 循环把发生的事交给谁。 */
+/** 回合循环向调用方上报事件的回调集合。 */
 export interface LoopSink {
-  /** 模型又吐了一小块：`text` 是它说的话，`reasoning` 是它想的过程。 */
+  /** 收到一段模型文本或推理增量。 */
   onDelta: (channel: AssistantDeltaChannel, text: string) => void
   onStep: (step: RunnerStep) => void
-  /** 一批客户端工具跑完了，附带它们各自成没成。 */
+  /** 一批客户端工具执行完成。 */
   onToolsRun: (steps: readonly RunnerStep[]) => void
   onDone: (reply: string) => void
   onError: (message: string) => void
-  /** 循环自己说的一句话（「计划未完，自动继续」这类），不是模型说的。 */
+  /** 收到循环产生的系统提示。 */
   onNote: (text: string) => void
 }
 
-/** 一次回填的一条结果。 */
+/** 单条工具执行回执。 */
 export type ToolResult = AssistantToolResult
 
-/** 任何门面的请求体都至少有这三格：发话、随话的图、回填。 */
+/** 单次推进请求的通用字段约束。 */
 export interface LoopBody {
   user_text?: string | null
   user_images?: string[]
   tool_results?: ToolResult[]
 }
 
-/** 模型收嘴之后门面要代用户催的那一句：时间线上注一句、再发一句。 */
+/** 自动续推时附加的提示与待发送文本。 */
 export interface Nudge {
   note: string
   text: string
 }
 
+/** 启动回合循环所需的回调与上下文参数。 */
 export interface LoopInput<Body extends LoopBody> {
   advance: (
     sessionId: string,
     body: Body,
     signal?: AbortSignal,
   ) => AsyncGenerator<string>
-  /** 单独保存已执行回执，不续推模型；缺席时沿用旧协议。 */
+  /** 单独持久化工具回执的可选回调。 */
   saveReceipts?:
     | ((sessionId: string, results: readonly ToolResult[]) => Promise<void>)
     | undefined
   sessionId: string
-  /**
-   * 每一轮都要带的那几格（在哪一页、自报了哪些工具……），不含发话与回填。
-   * ⚠ 每一轮都重新问一次：攒一份在第一轮用的话，助手自己动过两下之后，
-   * 它读到的还是动手之前那一屏。
-   */
+  /** 生成每轮推进请求公共字段的函数。 */
   envelope: () => Body
   userText: string
-  /** 用户随这句话贴的图；只在**第一帧**带，后续回填帧不带。 */
+  /** 首轮随消息发送的图片列表。 */
   userImages?: string[] | undefined
   signal?: AbortSignal | undefined
-  /** 跑一个客户端工具。抛出即失败，失败照样回填。 */
+  /** 执行单个客户端工具的回调。 */
   dispatch: (call: AssistantToolCall) => Promise<unknown>
-  /** 内核认不出的帧（如助手的 `plan`）交给门面。 */
+  /** 处理核心未识别帧的可选回调。 */
   onFrame?: (name: string, data: Record<string, unknown>) => void
-  /** 模型收了嘴：门面觉得活没干完就给一句要代发的话，觉得完了给 null。 */
+  /** 回合收尾后决定是否自动续推的可选回调。 */
   nudge?: () => Nudge | null
-  /** 往返上限，到顶就停下并如实告诉用户。 */
+  /** 单回合允许的最大交互轮数。 */
   maxRounds: number
 }
 
 /**
- * 跑完一个回合，中途把每一步交给 `sink`。
- * ⚠ 调用方要在卸载时 abort `signal`：不 abort 的话组件没了而循环还在，
- * 一路写进已经销毁的状态。
- * @param input 从哪推进、信封里带什么、怎么派发
- * @param sink 事件交给谁
+ * 执行完整回合循环并将过程事件通知接收方。
+ * @param input 回合循环配置与回调
+ * @param sink 事件接收方
  */
 export async function runLoop<Body extends LoopBody>(
   input: LoopInput<Body>,
   sink: LoopSink,
 ): Promise<void> {
   if (isCancelled(input.signal)) return
-  // ⚠ 图只随第一帧走：后面每一帧都是工具回填，而回填不许夹带图
   let body = firstBody(input)
   const guarded = clientFailureGuard(
     input.dispatch,
@@ -181,6 +146,12 @@ export async function runLoop<Body extends LoopBody>(
   )
 }
 
+/**
+ * 在配置了回执保存回调时持久化本批工具执行结果。
+ * @param input 回合循环配置
+ * @param results 本批工具执行回执
+ * @param sink 错误通知接收方
+ */
 async function saveActualReceipts<Body extends LoopBody>(
   input: LoopInput<Body>,
   results: readonly ToolResult[],
@@ -196,6 +167,13 @@ async function saveActualReceipts<Body extends LoopBody>(
   }
 }
 
+/**
+ * 判断本批工具执行后是否应终止回合循环。
+ * @param hasUnknown 是否存在执行状态未确认的工具调用
+ * @param repeated 是否检测到重复失败的工具调用
+ * @param sink 错误通知接收方
+ * @param signal 外部中止信号
+ */
 function shouldStopBatch(
   hasUnknown: boolean,
   repeated: boolean,
@@ -207,10 +185,18 @@ function shouldStopBatch(
   return repeated || hasUnknown || isCancelled(signal)
 }
 
+/**
+ * 检查中止信号是否已触发。
+ * @param signal 外部中止信号
+ */
 function isCancelled(signal?: AbortSignal): boolean {
   return signal?.aborted === true
 }
 
+/**
+ * 构造首轮推进请求体。
+ * @param input 回合循环配置
+ */
 function firstBody<Body extends LoopBody>(input: LoopInput<Body>): Body {
   return {
     ...input.envelope(),
@@ -219,6 +205,11 @@ function firstBody<Body extends LoopBody>(input: LoopInput<Body>): Body {
   }
 }
 
+/**
+ * 根据续推策略构造下一轮请求体；无需续推时返回 null。
+ * @param input 回合循环配置
+ * @param sink 提示消息接收方
+ */
 function nudgeBody<Body extends LoopBody>(
   input: LoopInput<Body>,
   sink: LoopSink,
@@ -229,6 +220,12 @@ function nudgeBody<Body extends LoopBody>(
   return { ...input.envelope(), user_text: nudge.text }
 }
 
+/**
+ * 消费单轮事件流，并在已取消时收敛异常为错误终态。
+ * @param input 回合循环配置
+ * @param body 本轮请求体
+ * @param sink 事件接收方
+ */
 async function pumpUnlessCancelled<Body extends LoopBody>(
   input: LoopInput<Body>,
   body: Body,
@@ -242,13 +239,18 @@ async function pumpUnlessCancelled<Body extends LoopBody>(
   }
 }
 
-/** 一次收流的结果。 */
+/** 单轮事件流消费结束时的状态。 */
 type PumpOutcome =
   | { kind: 'pending'; calls: readonly AssistantToolCall[] }
   | { kind: 'done' }
   | { kind: 'error' }
 
-/** 收一次流：跑完 / 出错 / 停在一批客户端工具上。 */
+/**
+ * 消费单轮事件流并返回结束状态及待执行工具调用。
+ * @param input 回合循环配置
+ * @param body 本轮请求体
+ * @param sink 事件接收方
+ */
 async function pump<Body extends LoopBody>(
   input: LoopInput<Body>,
   body: Body,
@@ -269,6 +271,13 @@ async function pump<Body extends LoopBody>(
   return flushPump(input, reader, sink, pending)
 }
 
+/**
+ * 处理事件流结束后的剩余事件帧并判定最终状态。
+ * @param input 回合循环配置
+ * @param reader 帧解析器
+ * @param sink 事件接收方
+ * @param pending 已收集的待执行工具调用
+ */
 function flushPump<Body extends LoopBody>(
   input: LoopInput<Body>,
   reader: FrameReader,
@@ -283,7 +292,6 @@ function flushPump<Body extends LoopBody>(
     if (frame.name === 'error') return { kind: 'error' }
   }
   if (isCancelled(input.signal)) return { kind: 'error' }
-  // 空批只来自认不出的工具调用，handle 已经报过错；拿它续推只会撞服务端 422
   if (calls !== null && calls.length === 0) return { kind: 'error' }
   if (calls !== null) return { kind: 'pending', calls }
   sink.onError(
@@ -292,6 +300,13 @@ function flushPump<Body extends LoopBody>(
   return { kind: 'error' }
 }
 
+/**
+ * 分发单个事件帧并返回其中携带的待执行工具调用。
+ * @param name 帧名称
+ * @param data 帧数据
+ * @param sink 事件接收方
+ * @param input 回合循环配置
+ */
 function handle<Body extends LoopBody>(
   name: string,
   data: Record<string, unknown>,
@@ -325,11 +340,11 @@ function handle<Body extends LoopBody>(
 }
 
 /**
- * 把一批待办跑完，成败都收成结果。
- * ⚠ 每一个都顺手记成一步交给界面：这几步是助手唯一真正改动东西的地方，
- * 而服务端看不见它们——不记的话，一次绑二十个点在界面上是二十秒的空白。
- * ⚠ 提问不记步：问题与答案已经就在时间线的那张卡片上，再记一行
- * 「user.ask 做完了」只是同一件事说两遍。
+ * 按序执行一批客户端工具并汇总回执与界面步骤。
+ * @param calls 待执行的工具调用列表
+ * @param guard 客户端失败保护包装器
+ * @param sink 事件接收方
+ * @param signal 外部中止信号
  */
 async function runAll(
   calls: readonly AssistantToolCall[],
@@ -342,7 +357,6 @@ async function runAll(
   let hasUnknown = false
   const isMixedBatch = calls.some(isAsk) && calls.length > 1
   for (const call of calls) {
-    // ⚠ 取消无法撤回已执行工具，但必须拦住后续工具并保留实际回执。
     if (guard.stopsBefore(call, signal)) break
     if (isMixedBatch && !isAsk(call)) {
       results.push({ call_id: call.call_id, error: ASK_MUST_BE_ALONE })
@@ -379,19 +393,28 @@ async function runAll(
   return { results, hasUnknown }
 }
 
+/**
+ * 从工具回执对象中提取实际输出结果。
+ * @param receipt 工具执行返回值或取消回执
+ */
 function actualOutput(receipt: unknown): unknown {
   return receipt instanceof CancelledToolReceipt ? receipt.output : receipt
 }
 
+/**
+ * 判断工具调用是否为用户提问工具。
+ * @param call 待判断的工具调用
+ */
 function isAsk(call: AssistantToolCall): boolean {
   return call.name === ASSISTANT_ASK_TOOL
 }
 
 /**
- * 一次客户端工具执行记成一步。标题是给人看的一句话，不是工具名。
- * ⚠ 入参与产出就地留下：这几步**服务端看不见**（它们跑在浏览器里），
- * 不在这里留，界面上就永远只有一句「做完了」。
- * ⚠ 截图单拎一格：混进产出的话，展开看到的是几十万字符的 base64。
+ * 根据单次工具调用结果构建界面执行步骤。
+ * @param call 工具调用描述
+ * @param output 工具输出结果
+ * @param error 失败原因；成功时为 null
+ * @param isAborted 是否在执行后被标记为中止
  */
 function stepOf(
   call: AssistantToolCall,
@@ -415,6 +438,10 @@ function stepOf(
   }
 }
 
+/**
+ * 从事件帧数据中解析界面执行步骤。
+ * @param data 帧数据
+ */
 function readStep(data: Record<string, unknown>): RunnerStep {
   const input = inputPreview(data.input)
   const output = readText(data.output)
@@ -429,21 +456,25 @@ function readStep(data: Record<string, unknown>): RunnerStep {
   }
 }
 
-/** 认不出的路一律当正文：宁可多显示一段，也不要把模型说的话丢掉。 */
+/**
+ * 规范化增量消息通道，未知值归入正文通道。
+ * @param given 原始通道值
+ */
 function readChannel(given: unknown): AssistantDeltaChannel {
   return given === 'reasoning' ? 'reasoning' : 'text'
 }
 
-/** 认不出工具调用时的说法。 */
+// 工具调用格式无法识别时的错误提示
 const MALFORMED_CALLS_TEXT =
   '助手下发的工具调用无法识别，已停下；请刷新页面后说一句「继续」。'
 
-/** 读一批工具调用；不是数组、为空或有任何一项认不出时给 null——残缺的批会让服务端永远等不齐回执。 */
+/**
+ * 从事件帧数据中解析工具调用批次；结构不合法时返回 null。
+ * @param data 帧数据
+ */
 function readCalls(data: Record<string, unknown>): AssistantToolCall[] | null {
   const given: unknown = data.calls
   if (!Array.isArray(given) || given.length === 0) return null
-  // ⚠ 收成 `unknown[]` 再逐项判：`Array.isArray` 把 `unknown` narrow 成
-  // `any[]`，直接展开每一项就把 any 放进了业务层
   const items: unknown[] = given
   const calls = items.flatMap((item) => {
     if (typeof item !== 'object' || item === null) return []
@@ -456,7 +487,10 @@ function readCalls(data: Record<string, unknown>): AssistantToolCall[] | null {
   return calls.length === items.length ? calls : null
 }
 
-/** 把一个不确定的东西读成对象；不是对象给空表。 */
+/**
+ * 将未知值安全读取为普通对象；非对象时返回空对象。
+ * @param given 待读取值
+ */
 export function readObject(given: unknown): Record<string, unknown> {
   if (typeof given !== 'object' || given === null || Array.isArray(given)) {
     return {}
@@ -464,11 +498,18 @@ export function readObject(given: unknown): Record<string, unknown> {
   return { ...given }
 }
 
-/** 把一个不确定的东西读成字符串；不是字符串给空串。 */
+/**
+ * 将未知值安全读取为字符串；非字符串时返回空串。
+ * @param given 待读取值
+ */
 export function readText(given: unknown): string {
   return typeof given === 'string' ? given : ''
 }
 
+/**
+ * 将未知异常转换为可读的错误文案。
+ * @param error 捕获到的异常
+ */
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : '执行失败'
 }

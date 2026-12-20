@@ -1,6 +1,6 @@
-"""抽取批次的生命周期：入队、跑一片、全部跑完后原子切换。
+"""开机事件抽取批次生命周期服务，负责重算入队、收尾切换与人工排除管理。
 
-事务边界在这一层，crud 不提交。运行时口径见 docs/AC_STARTUP_DESIGN.md §5。
+运行时口径见 docs/AC_STARTUP_DESIGN.md §5。
 """
 
 import uuid
@@ -72,33 +72,24 @@ from platform_server.apps.hvac.startups import (
 
 _logger = get_logger("platform.hvac.ac_startup")
 
-# 与分片表的 CHECK 同口径
-_MAX_REASON = 500
+_MAX_REASON = 500  # 分片失败原因最大长度
 
 
 @dataclass(frozen=True)
 class RebuildPlan:
-    """一次重算的入队计划。
-
-    ⚠ 消息**必须等事务提交之后再投**：提交前投出去，消费者可能先于提交读到
-    批次行还不存在，而那是一个取决于调度时机的间歇性缺陷。落盘由
-    `request_rebuild` 在返回前自己做掉，不指望调用方所处的框架。
-    """
+    """一次重算批次创建的入队计划。"""
 
     batch: AcStartupBatch
     messages: tuple[ShardMessage, ...]
 
     def dispatch(self) -> "ShardDispatch":
-        """摘出投递要用的那点东西。
-
-        ⚠ 与 ORM 实体解耦：投递发生在事务提交之后，那时实体已经脱离会话。
-        """
+        """生成与持久化实体解耦的分片投递载荷。"""
         return ShardDispatch(batch_id=self.batch.id, messages=self.messages)
 
 
 @dataclass(frozen=True)
 class ShardDispatch:
-    """要投出去的一批分片任务，不含任何 ORM 实体。"""
+    """待投递的一批分片任务载荷。"""
 
     batch_id: uuid.UUID
     messages: tuple[ShardMessage, ...]
@@ -106,7 +97,7 @@ class ShardDispatch:
 
 @dataclass(frozen=True)
 class ResolvedWindow:
-    """定下来的抽取区间，以及它是不是被数据范围裁过。"""
+    """经数据源可用范围裁剪后的抽取时间窗。"""
 
     window: TimeWindow
     is_clamped: bool
@@ -120,11 +111,9 @@ async def resolve_window(
     room_id: uuid.UUID,
     asked: StartupRebuildIn,
 ) -> ResolvedWindow:
-    """把入参的区间补齐并裁进数据范围。
+    """解析并裁剪房间重算请求的时间区间。
 
-    ⚠ 省掉的那一端按数据源里的实际范围算，不写死任何日期：今天的起点是 2023
-    年只是当下的事实，现场会继续产出数据，也可能补录更早的。
-    Args: session, reader, room_id, asked。
+    Args: sessions, reader, room_id, asked。
     """
     async with sessions.session() as read:
         await _require_room(read, room_id)
@@ -157,10 +146,7 @@ async def resolve_window(
 def _is_clamped(
     asked: StartupRebuildIn, start: datetime, end: datetime
 ) -> bool:
-    """要的那一段有没有被数据范围裁掉一截。省掉的一端不算被裁。
-
-    Args: asked, start, end。
-    """
+    """判断请求的时间区间是否被数据源范围裁剪。Args: asked, start, end。"""
     trimmed_start = (
         asked.window_start is not None and asked.window_start < start
     )
@@ -169,10 +155,7 @@ def _is_clamped(
 
 
 def _require_ordered(start: datetime, end: datetime) -> None:
-    """区间左端必须早于右端。
-
-    Args: start, end。
-    """
+    """校验时间区间起点早于终点。Args: start, end。"""
     if start >= end:
         raise TimeRangeInvalid("区间左端必须早于右端")
 
@@ -185,14 +168,11 @@ async def request_rebuild(
     rules: ExtractionRules,
     timezone: str,
 ) -> RebuildPlan:
-    """建一个新批次并登记它的分片。只入队，不在这里抽取。
+    """创建重算批次并登记待执行分片任务。
 
-    ⚠ 新批次的 `is_current` 是假：先算、校验通过再原子切换，重算期间页面显示
-    的仍然是上一批次的完整数据。
-    Args: session, room_id, window, rules。
+    Args: session, room_id, window, rules, timezone。
     """
     await _require_room(session, room_id)
-    # ⚠ 先锁房间再查「有没有在跑的」：不锁的话连点两下会双双通过检查
     await room_crud.lock_configuration(session, frozenset({room_id}))
     await _require_no_running_batch(session, room_id)
     configuration = await load_configuration(
@@ -208,8 +188,6 @@ async def request_rebuild(
         window = window.window
     months = plan_months(window.start, window.end)
     if not months:
-        # ⚠ 空区间会切出零片，而零片的批次在收尾时「全都跑完了」当场成立：
-        # 它会带着 0 条事件被切成当前批次，把这个房间的数据从页面上抹掉
         raise TimeRangeInvalid("抽取区间为空，无法切出任何分片")
     batch = _new_batch(room_id, window=window, rules=rules, shards=len(months))
     batch.configuration_snapshot = configuration.snapshot()
@@ -232,7 +210,7 @@ async def request_rebuild(
 def _stage_shards(
     session: AsyncSession, batch: AcStartupBatch, months: list[str]
 ) -> tuple[ShardMessage, ...]:
-    """把所有分片投递写入同一事务。Args: session, batch, months。"""
+    """为批次各月份生成并暂存分片投递记录。Args: session, batch, months。"""
     traceparent = current_traceparent()
     messages: list[ShardMessage] = []
     for month in months:
@@ -254,10 +232,7 @@ def _new_batch(
     rules: ExtractionRules,
     shards: int,
 ) -> AcStartupBatch:
-    """造一个待跑的批次行。
-
-    Args: room_id, window, rules, shards。
-    """
+    """构造初始运行中的抽取批次实体。Args: room_id, window, rules, shards。"""
     return AcStartupBatch(
         room_id=room_id,
         params_fingerprint=rules.fingerprint(),
@@ -274,19 +249,12 @@ def _new_batch(
 async def finalize_if_complete(
     session: AsyncSession, batch_id: uuid.UUID
 ) -> AcStartupBatch | None:
-    """全部分片跑完就收尾：校验、套用人工排除、原子切换、清理。
-
-    ⚠ 先锁批次行：最后两片可能由两个 worker 同时跑完，两边都会看到「全都完成
-    了」，不加锁就会各自收尾一次。
-    Args: session, batch_id。
-    """
+    """在全部分片完成后收尾并切换当前批次。Args: session, batch_id。"""
     batch = await ac_startup_batch_crud.lock(session, batch_id)
     if batch is None or batch.status != BATCH_STATUS_RUNNING:
         return None
     counts = await ac_startup_shard_crud.count_by_status(session, batch_id)
     batch.shard_done = counts.get(SHARD_STATUS_DONE, 0)
-    # 事件数随分片跑完一路更新，不等到切换那一刻才算：页面上「跑中」的批次
-    # 也该看得见已经攒了多少条
     episodes = await ac_startup_episode_crud.count_by_outcome(session, batch.id)
     batch.episode_count = sum(episodes.values())
     if counts.get(SHARD_STATUS_FAILED, 0):
@@ -299,13 +267,7 @@ async def finalize_if_complete(
 
 
 def _is_complete(batch: AcStartupBatch, counts: dict[str, int]) -> bool:
-    """全部分片都跑完了没有。
-
-    ⚠ 光数 done 不够，分片行的总数也要对上 `shard_total`：只比「done 够不够
-    多」的话，多出来的一行 done 就能替一片没跑的顶上，而 §5 的约定是「不完整
-    的批次绝不许成为当前批次」。跳过与待跑都算没跑完。
-    Args: batch, counts。
-    """
+    """判断批次全部分片是否均已完成。Args: batch, counts。"""
     return (
         batch.shard_done == batch.shard_total
         and sum(counts.values()) == batch.shard_total
@@ -313,11 +275,7 @@ def _is_complete(batch: AcStartupBatch, counts: dict[str, int]) -> bool:
 
 
 async def _fail(session: AsyncSession, batch: AcStartupBatch) -> AcStartupBatch:
-    """把批次判成失败。
-
-    ⚠ 上一批次一动不动：它仍然是当前批次，页面继续显示完整的旧数据。
-    Args: session, batch。
-    """
+    """将抽取批次标记为失败状态。Args: session, batch。"""
     batch.status = BATCH_STATUS_FAILED
     await session.flush()
     _logger.error(
@@ -332,10 +290,7 @@ async def _fail(session: AsyncSession, batch: AcStartupBatch) -> AcStartupBatch:
 async def _fail_stale(
     session: AsyncSession, batch: AcStartupBatch
 ) -> AcStartupBatch:
-    """抽取期间房间配置变了：批次作废。是人的操作，只报 WARNING。
-
-    Args: session, batch。
-    """
+    """因房间配置变更而作废并标记批次失败。Args: session, batch。"""
     batch.status = BATCH_STATUS_FAILED
     await session.flush()
     _logger.warning(
@@ -350,12 +305,7 @@ async def _fail_stale(
 async def _publish(
     session: AsyncSession, batch: AcStartupBatch
 ) -> AcStartupBatch:
-    """校验通过后把新批次切换成当前批次，并清理更老的。
-
-    ⚠ 只由 `finalize_if_complete` 在全部分片跑完之后调用：`episode_count` 与
-    `shard_done` 都是它刚数出来的。
-    Args: session, batch。
-    """
+    """将已完成批次切换为当前批次并清理历史批次。Args: session, batch。"""
     batch.unmatched_exclusion_count = (
         await ac_startup_exclusion_crud.count_unmatched(
             session, room_id=batch.room_id, batch_id=batch.id
@@ -381,12 +331,7 @@ async def _publish(
 async def fail_shard(
     session: AsyncSession, message: ShardMessage, *, reason: str
 ) -> None:
-    """把一片记成失败，并让整批止步于失败。
-
-    ⚠ 不重试：这条链路上没有任何一层在重试，逐层重试会相乘成雪崩。失败要看得
-    见——批次判失败、上一批次照常服务，人看到了再重新触发。
-    Args: session, message, reason。
-    """
+    """记录指定分片失败状态。Args: session, message, reason。"""
     batch = await ac_startup_batch_crud.lock(session, message.batch_id)
     if batch is None:
         return
@@ -398,7 +343,6 @@ async def fail_shard(
             error="批次已停止抽取",
         )
         return
-    # ⚠ 空原因会撞上分片表的 CHECK，失败本身就落不了库
     text = reason.strip()[:_MAX_REASON] or "未说明原因"
     settled = await ac_startup_shard_crud.settle_pending(
         session,
@@ -418,6 +362,7 @@ async def fail_shard(
 
 
 async def _require_room(session: AsyncSession, room_id: uuid.UUID) -> None:
+    """校验房间存在，不存在时抛出未找到异常。Args: session, room_id。"""
     if await room_crud.get(session, room_id) is None:
         raise RoomNotFound("房间不存在")
 
@@ -425,12 +370,7 @@ async def _require_room(session: AsyncSession, room_id: uuid.UUID) -> None:
 async def _require_no_running_batch(
     session: AsyncSession, room_id: uuid.UUID
 ) -> None:
-    """同一个房间同时只允许一次抽取在跑。
-
-    ⚠ 不拦的话，连点几次按钮就是几份分片同时读同一段外库数据，最后只有一份
-    能切成当前批次，其余全是白算——而外库是厂商的，白算的代价落在别人身上。
-    Args: session, room_id。
-    """
+    """校验房间当前没有正在运行的抽取批次。Args: session, room_id。"""
     if await ac_startup_batch_crud.find_running(session, room_id) is not None:
         raise StartupRebuildInProgress("这个房间已经有一次抽取在跑，请稍候")
 
@@ -442,12 +382,7 @@ async def dispatch_shards(
     target: StreamGroup,
     plan: ShardDispatch,
 ) -> None:
-    """把分片任务投进队列。**必须在事务提交之后跑**。
-
-    ⚠ 投递失败就把批次判失败：否则批次会永远停在「跑中」，进度停在 0/N，而
-    没有任何一条消息在路上——页面看起来还在算，其实永远算不完。
-    Args: stream, database, target, plan。
-    """
+    """将计划中的分片任务投递到任务流。Args: stream, database, target, plan。"""
     dispatch_ids = tuple(
         message.dispatch_id
         for message in plan.messages
@@ -462,7 +397,6 @@ async def dispatch_shards(
         await publish_shards(
             stream, target=target, messages=list(plan.messages)
         )
-    # 队列不可达时不重试：这条链路上没有任何一层在重试，失败要看得见
     except Exception as error:
         _logger.error(
             "ac_startup_dispatch_failed",
@@ -476,12 +410,7 @@ async def dispatch_shards(
 async def fail_batch(
     session: AsyncSession, batch_id: uuid.UUID
 ) -> AcStartupBatch | None:
-    """把还在跑的批次判失败；已经不在跑就什么都不做。
-
-    ⚠ 先锁行再判状态：收尾与判失败可能同时发生，不锁就会把一个刚切换成功的
-    批次改回失败。
-    Args: session, batch_id。
-    """
+    """将运行中的批次标记为失败，非运行中则忽略。Args: session, batch_id。"""
     batch = await ac_startup_batch_crud.lock(session, batch_id)
     if batch is None or batch.status != BATCH_STATUS_RUNNING:
         return None
@@ -489,14 +418,10 @@ async def fail_batch(
 
 
 async def _open_and_fail(database: Sessions, batch_id: uuid.UUID) -> None:
-    """另开一个事务把批次判失败——原来那个事务早已提交。
-
-    Args: database, batch_id。
-    """
+    """在新会话中将批次标记为失败。Args: database, batch_id。"""
     try:
         async with database.session() as session:
             await fail_batch(session, batch_id)
-    # 连失败都记不下来时只剩日志
     except Exception as error:  # pragma: no cover - 依赖库同时不可用
         _logger.error(
             "ac_startup_batch_failure_unrecorded",
@@ -514,10 +439,8 @@ async def put_exclusion(
     payload: StartupExclusionIn,
     excluded_by: str,
 ) -> AcStartupExclusion:
-    """按自然键写一条人工排除，重复调用是覆盖。
+    """写入或更新指定开机时刻的人工排除记录。
 
-    ⚠ 不校验「这个时刻确实有一条事件」：排除挂在自然键上，重算后某些事件的
-    起始时刻会平移，落空的那些由批次摘要里的计数报出来，而不是在这里拦下。
     Args: session, room_id, started_at, payload, excluded_by。
     """
     await _require_room(session, room_id)
@@ -548,10 +471,7 @@ async def put_exclusion(
 async def delete_exclusion(
     session: AsyncSession, *, room_id: uuid.UUID, started_at: datetime
 ) -> None:
-    """取消一条人工排除。没排除过也算成功——DELETE 必须幂等。
-
-    Args: session, room_id, started_at。
-    """
+    """删除指定开机时刻的人工排除记录。Args: session, room_id, started_at。"""
     await _require_room(session, room_id)
     removed = await ac_startup_exclusion_crud.delete_by_key(
         session, room_id, started_at
@@ -568,6 +488,7 @@ async def delete_exclusion(
 async def _configuration_current(
     session: AsyncSession, batch: AcStartupBatch
 ) -> bool:
+    """校验房间当前配置指纹与批次快照是否一致。Args: session, batch。"""
     if batch.configuration_snapshot is None:
         return False
     saved = restore_configuration(batch.configuration_snapshot)

@@ -23,7 +23,9 @@ const Form = defineComponent({
   </div>`,
 })
 
+/** 校验字段容器的行内操作插槽透传、校验关联与默认结构。 */
 describe('字段的行内操作', () => {
+  /** 验证文本、下拉与数字控件均透传行内操作按钮。 */
   it('文本、下拉和数字控件均透传操作按钮', () => {
     const wrapper = mount(Form)
     expect(
@@ -32,6 +34,7 @@ describe('字段的行内操作', () => {
     wrapper.unmount()
   })
 
+  /** 验证切换错误状态后保留操作交互与错误描述关联。 */
   it('校验提示变化后仍保留按钮交互和输入的错误关联', async () => {
     const wrapper = mount(Form)
     await wrapper.setProps({ invalid: true })
@@ -44,6 +47,7 @@ describe('字段的行内操作', () => {
     wrapper.unmount()
   })
 
+  /** 验证未提供操作插槽时保持普通字段结构。 */
   it('未提供操作时保留普通字段结构', () => {
     const wrapper = mount(DtInput, { props: { label: '名称', modelValue: '' } })
     expect(wrapper.find('.dt-field__actions').exists()).toBe(false)

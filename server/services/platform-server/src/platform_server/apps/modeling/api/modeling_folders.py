@@ -42,6 +42,7 @@ PublishDep = Annotated[DurableModelingGate, Depends(get_publish_context)]
 async def list_folders(
     session: SessionDep, page: PageDep, _viewer: ViewDep
 ) -> ApiResponse[Page[ModelVersionFolderOut]]:
+    """分页查询模型版本文件夹列表。Args: session, page, _viewer。"""
     return ok(await model_folder.list_folders(session, page))
 
 
@@ -54,6 +55,7 @@ async def list_folders(
 async def create_folder(
     payload: ModelVersionFolderIn, session: SessionDep, write: PublishDep
 ) -> ApiResponse[ModelVersionFolderOut]:
+    """创建模型版本文件夹。Args: payload, session, write。"""
     return ok(
         await write.run_once(
             endpoint="modeling.create_model_folder",
@@ -74,6 +76,7 @@ async def rename_folder(
     session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelVersionFolderOut]:
+    """重命名模型版本文件夹。Args: folder_id, payload, session, write。"""
     return ok(
         await write.run_once(
             endpoint=f"modeling.rename_model_folder.{folder_id}",

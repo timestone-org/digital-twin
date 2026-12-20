@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 锚点检查器：名字、世界坐标、读数的前缀/单位/小数位与显隐。
- *
- * ⚠ 小数位有「不定位数」这一档（`null`），它与「定 0 位」不是一回事：前者按原值
- * 上屏，后者会把 0.4 显示成 0。所以用一个开关切换两种状态，不让 0 兼职表示「不定」。
- */
+/** @fileoverview 锚点检查器，用于配置名称、位置、读数格式、交互与显隐规则。 */
 import type { TwinAnchor, TwinVisibilityRule } from '@dt/twin-config'
 import { DtButton, DtInput, DtNumberInput, DtSelect, DtSwitch } from '@dt/ui'
 
@@ -16,9 +11,9 @@ import VisibilityFields from '../fields/VisibilityFields.vue'
 const props = defineProps<{
   parts?: readonly { id: string; name: string }[]
   modelValue: TwinAnchor
-  /** 坐标基准：这几个坐标框显示的是它下面的读数。 */
+  /** 当前坐标基准视图。 */
   frame: TwinFrameView
-  /** 视口正处在「点模型拾取位置」模式。 */
+  /** 是否处于视口位置拾取模式。 */
   picking: boolean
 }>()
 
@@ -28,26 +23,42 @@ const emit = defineEmits<{
   cancelPick: []
 }>()
 
-/** 与归一化一致：0–10 位，四舍五入。 */
+// 小数位允许范围
 const DECIMALS_RANGE = { min: 0, max: 10, step: 1 } as const
 
+/**
+ * 更新锚点配置字段。
+ * @param patch 待更新的锚点字段
+ */
 function write(patch: Partial<TwinAnchor>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 更新锚点显隐规则。
+ * @param visibility 新的显隐规则
+ */
 function writeVisibility(visibility: TwinVisibilityRule): void {
   write({ visibility })
 }
 
-/** 打开 = 定位数（缺省 1 位），关掉 = 不定位数。 */
+/**
+ * 切换是否固定小数位数。
+ * @param fixed 是否固定小数位数
+ */
 function toggleDecimals(fixed: boolean): void {
   write({ decimals: fixed ? 1 : null })
 }
 
+/**
+ * 更新固定小数位数。
+ * @param next 新的小数位数
+ */
 function writeDecimals(next: number | undefined): void {
   write({ decimals: next ?? 0 })
 }
 
+/** 切换视口位置拾取状态。 */
 function togglePick(): void {
   if (props.picking) emit('cancelPick')
   else emit('requestPickPosition')

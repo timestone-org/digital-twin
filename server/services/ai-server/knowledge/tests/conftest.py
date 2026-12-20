@@ -1,11 +1,4 @@
-"""全局 fixture。
-
-本服务的能力面不碰数据库，故这一层的用例不需要真库；碰库的用例自己挂
-`requires_postgres`。
-
-⚠ 用例里不要 `from tests.conftest import ...`：workspace 里每个服务都有一个
-顶层 `tests` 包，那条 import 会解析到别的服务的 conftest。
-"""
+"""提供知识服务测试共用的全局 fixture。"""
 
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterable
@@ -30,17 +23,16 @@ from lib.auth import (
 from lib.logging import configure_logging
 from lib.utils.timeutils import utcnow
 
-# 身份头的存活时长，取值本身不参与断言
-HEADER_TTL_S = 900
-FULL_CODES = (KNOWLEDGE_USE, KNOWLEDGE_WRITE, KNOWLEDGE_MANAGE)
-# 占位取值：本层用例一个都不连
-PLACEHOLDER = "knowledge-test"
+HEADER_TTL_S = 900  # 测试身份头有效时长
+FULL_CODES = (KNOWLEDGE_USE, KNOWLEDGE_WRITE, KNOWLEDGE_MANAGE)  # 全量权限码
+PLACEHOLDER = "knowledge-test"  # 占位配置取值
 
 HeaderFactory = Callable[..., dict[str, str]]
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _logging() -> None:
+    """初始化测试会话日志配置。"""
     configure_logging(
         service="ai-server",
         role="test",
@@ -51,7 +43,7 @@ def _logging() -> None:
 
 @pytest.fixture
 def settings() -> Settings:
-    """一份不连任何依赖的配置。嵌入档与对话档默认都关着。"""
+    """提供不依赖外部服务的默认测试配置。"""
     return Settings(
         postgres_host=PLACEHOLDER,
         postgres_user=PLACEHOLDER,
@@ -69,7 +61,7 @@ def settings() -> Settings:
 
 @pytest.fixture
 def sign(settings: Settings) -> HeaderFactory:
-    """造一组边缘签名身份头。
+    """生成用于造出边缘签名身份头的工厂。
 
     Args: settings。
     """
@@ -81,6 +73,10 @@ def sign(settings: Settings) -> HeaderFactory:
         lifetime_s: int = HEADER_TTL_S,
         role: str = "admin",
     ) -> dict[str, str]:
+        """按指定权限与角色生成签名身份头。
+
+        Args: codes, lifetime_s, role。
+        """
         user_id = str(uuid.uuid4())
         encoded_role = encode_identity(role)
         permissions = encode_permissions(codes)
@@ -107,7 +103,7 @@ def sign(settings: Settings) -> HeaderFactory:
 async def app_client(
     settings: Settings, sign: HeaderFactory
 ) -> AsyncIterator[httpx.AsyncClient]:
-    """整装应用的客户端，默认带全权身份头。
+    """提供预置全权身份头的应用测试客户端。
 
     Args: settings, sign。
     """

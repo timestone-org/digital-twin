@@ -1,14 +1,4 @@
-"""建模的两层清理：节点明细按次数收敛，运行记录按天数过期。
-
-两层分开是因为成本差着量级：一次运行的中间结果是 MB 级，运行行是几百字节。
-删了明细的老运行**仍然在历史列表里看得见**，只是点不开中间结果。
-⚠ 二进制产物跟着运行明细一起清，且**先删库行、再删对象**：反过来的话，一次
-数据库回滚会留下一批指着不存在的键的行，而那要到有人点开时才发现。
-⚠ 已发布过模型版本的运行**既不删、也不占保留名额**——让它们参与计数会把还想
-留着的那 20 次实验提前挤出去（docs/MODELING_DESIGN.md §6.5）。
-⚠ 夜间清理循环必须持有单活租约（renew-or-die），按有界小批提交并仅在数据库
-事务提交之后清理对象存储，避免多副本并发抢删与 2s 主池语句超时中断。
-"""
+"""管理建模运行记录与节点明细的保留期清理及失联运行回收。"""
 
 import asyncio
 import contextlib
@@ -40,18 +30,13 @@ from platform_server.lease import Lease
 
 _logger = get_logger("platform.modeling.retention")
 
-# 一趟最多收多少条，防一次扫死一张表
-SWEEP_MAX_RUNS = 2000
-# 单批事务处理上限：保持短事务，避免长持锁与主池语句超时
-SWEEP_BATCH_SIZE = 100
-# PostgreSQL 维护批删语句超时（毫秒）；与热路径 2s 池默认分离
-RETENTION_STATEMENT_TIMEOUT_MS = 30_000
-# 单轮清理总墙钟预算（秒），避免拖过租约或阻塞停机窗口
-DEFAULT_SWEEP_BUDGET_S = 300.0
-# 对象存储单前缀删除超时（秒）与并发上限
-ARTIFACT_DELETE_TIMEOUT_S = 10.0
-ARTIFACT_DELETE_CONCURRENCY = 8
-# 只有编排半路断掉的运行会留下没有节点行的字节
+SWEEP_MAX_RUNS = 2000  # 单轮清理最大处理运行数
+SWEEP_BATCH_SIZE = 100  # 单批清理事务记录上限
+RETENTION_STATEMENT_TIMEOUT_MS = 30_000  # 维护语句超时毫秒
+DEFAULT_SWEEP_BUDGET_S = 300.0  # 单轮清理默认预算秒
+ARTIFACT_DELETE_TIMEOUT_S = 10.0  # 单前缀删除超时秒
+ARTIFACT_DELETE_CONCURRENCY = 8  # 产物删除并发上限
+# 可能残留孤立产物的失败原因
 LEFTOVER_REASONS = frozenset({INTERRUPTED_REASON, ORCHESTRATION_REASON})
 
 ContinueGuard = Callable[[], Awaitable[bool]]
@@ -70,7 +55,7 @@ class RetentionOptions:
 
 
 def _dialect_name(session: object) -> str | None:
-    """读取会话底层方言名；测试替身无绑定时返回 None。Args: session。"""
+    """读取会话方言名称，缺失时返回空。Args: session。"""
     get_bind = getattr(session, "get_bind", None)
     bind = get_bind() if callable(get_bind) else getattr(session, "bind", None)
     dialect = getattr(bind, "dialect", None)
@@ -81,10 +66,7 @@ def _dialect_name(session: object) -> str | None:
 async def _apply_statement_timeout(
     session: AsyncSession, timeout_ms: int
 ) -> None:
-    """仅在 PostgreSQL 当前事务内放宽语句超时，兼容 SQLite L1 单测。
-
-    Args: session, timeout_ms。
-    """
+    """设置当前清理事务的语句超时阈值。Args: session, timeout_ms。"""
     if _dialect_name(session) != "postgresql":
         return
     bounded_ms = max(1, int(timeout_ms))
@@ -94,6 +76,7 @@ async def _apply_statement_timeout(
 
 
 def _is_past_deadline(deadline_s: float | None) -> bool:
+    """判断是否已到达本轮清理的截止时间。Args: deadline_s。"""
     return (
         deadline_s is not None
         and asyncio.get_running_loop().time() >= deadline_s
@@ -103,6 +86,7 @@ def _is_past_deadline(deadline_s: float | None) -> bool:
 async def _can_proceed(
     deadline_s: float | None, should_continue: ContinueGuard | None
 ) -> bool:
+    """检查是否允许继续执行下一批清理。Args: deadline_s, should_continue。"""
     if _is_past_deadline(deadline_s):
         return False
     if should_continue is not None:
@@ -117,10 +101,8 @@ async def converge_pipeline(
     keep: int,
     store: ObjectStore | None = None,
 ) -> int:
-    """把一条流水线的节点级明细收敛到最近 `keep` 次运行，回删了几条。
+    """将指定工作流的节点明细收敛至最近保留次数。
 
-    ⚠ 每次运行结束时调一次就够，不必另起定时任务：删的永远是「这条流水线的
-    老运行」，范围有界。
     Args: sessions, pipeline_id, keep, store。
     """
     async with sessions.session() as session:
@@ -150,7 +132,7 @@ async def sweep_expired(
     deadline_s: float | None = None,
     should_continue: ContinueGuard | None = None,
 ) -> int:
-    """分小批删掉过期未封存运行，并回收过期已封存运行的节点明细与临时产物。
+    """分批清理过期运行记录及已封存运行的节点明细。
 
     Args: sessions, options, store, deadline_s, should_continue。
     """
@@ -185,7 +167,7 @@ async def _sweep_expired_runs(
     deadline_s: float | None,
     should_continue: ContinueGuard | None,
 ) -> int:
-    """按有界小批删除过期运行，每批提交后在事务外清理对应对象前缀。
+    """分批删除过期未封存运行并回收其对象产物。
 
     Args: sessions, before, batch_size, store, deadline_s, should_continue。
     """
@@ -228,7 +210,7 @@ async def _sweep_expired_details(
     deadline_s: float | None,
     should_continue: ContinueGuard | None,
 ) -> None:
-    """按有界小批删除已封存过期运行的节点明细，并在事务提交后清对象前缀。
+    """分批删除过期已封存运行的节点明细与临时产物。
 
     Args: sessions, before, batch_size, store, deadline_s, should_continue。
     """
@@ -268,14 +250,7 @@ async def _drop_artifacts(
     *,
     deadline_s: float | None = None,
 ) -> bool:
-    """按并发上限与单前缀超时删除运行产物；预算耗尽返回 False。
-
-    ⚠ 删不掉只记一条日志、不让整趟清理失败：库行已经没了，留下的字节是垃圾而
-    不是错误；为它把清理循环停掉的代价大得多。
-    ⚠ 已发布的运行不会走到这里——它们被 `published` 排除在外，而它们的产物
-    发布时已经搬到版本自己的键下了。
-    Args: store, run_ids, deadline_s。
-    """
+    """按并发与时限清理指定运行的存储产物。Args: store, run_ids, deadline_s。"""
     if store is None or not run_ids:
         return True
     for chunk in batched(run_ids, ARTIFACT_DELETE_CONCURRENCY):
@@ -288,7 +263,7 @@ async def _drop_artifacts(
 
 
 async def _drop_one_prefix(store: ObjectStore, run_id: uuid.UUID) -> None:
-    """删除单次运行的对象存储前缀，带显式超时。Args: store, run_id。"""
+    """删除单次运行对应的对象存储前缀。Args: store, run_id。"""
     try:
         async with asyncio.timeout(ARTIFACT_DELETE_TIMEOUT_S):
             await store.delete_prefix(run_prefix(str(run_id)))
@@ -308,11 +283,8 @@ async def reap_stale(
     deadline_s: float | None = None,
     should_continue: ContinueGuard | None = None,
 ) -> int:
-    """把心跳陈旧、状态却还在途的运行分小批落成终态，回处理了几条。
+    """回收心跳陈旧的在途运行并置为中断终态。
 
-    ⚠ 不落终态的话，那条部分唯一索引会把这条流水线**永久**锁在「已有运行在途」
-    上——用户再也发不起第二次，而界面上那次运行看起来一直在跑。
-    ⚠ 按小批加行锁重读：取名单之后才落定、或刚续上心跳的运行不能被改回 failed。
     Args: sessions, options, deadline_s, should_continue。
     """
     before = datetime.now(UTC) - timedelta(minutes=options.stale_minutes)
@@ -343,10 +315,7 @@ async def reap_stale(
 
 
 def _is_still_stale(run: ModelingRun, before: datetime) -> bool:
-    """行锁内再判一次：还在途且心跳仍然陈旧。
-
-    Args: run, before。
-    """
+    """判断运行记录是否仍处于在途且心跳超时状态。Args: run, before。"""
     return (
         run.status in ACTIVE_RUN_STATUSES
         and run.heartbeat_at is not None
@@ -355,10 +324,7 @@ def _is_still_stale(run: ModelingRun, before: datetime) -> bool:
 
 
 def _mark_interrupted(run: ModelingRun) -> None:
-    """落成「上一次执行中断」的终态，连同时长与待发布的那一笔。
-
-    Args: run。
-    """
+    """将运行记录标记为执行中断终态。Args: run。"""
     finished = datetime.now(UTC)
     run.status = "failed"
     run.finished_at = finished
@@ -373,7 +339,7 @@ def _mark_interrupted(run: ModelingRun) -> None:
 
 
 class ModelingRetention:
-    """夜间清理循环：持单活租约，按小批收敛陈旧运行与过期记录。"""
+    """周期性回收失联运行并清理过期建模记录。"""
 
     def __init__(
         self,
@@ -383,6 +349,7 @@ class ModelingRetention:
         lease: Lease,
         store: ObjectStore | None = None,
     ) -> None:
+        """初始化建模保留期清理任务。Args: sessions, options, lease, store。"""
         self._database = sessions
         self._options = options
         self._lease = lease
@@ -402,10 +369,7 @@ class ModelingRetention:
         self._stopped.set()
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上那趟走完。
-
-        Args: timeout_s。
-        """
+        """等待当前正在执行的清理轮次结束。Args: timeout_s。"""
         try:
             async with asyncio.timeout(timeout_s):
                 await self._idle.wait()
@@ -415,7 +379,7 @@ class ModelingRetention:
             )
 
     async def release(self) -> None:
-        """让租约。持有才让，且让完就不再是 leader。"""
+        """释放持有的清理任务租约。"""
         if not self._is_leader:
             return
         self._is_leader = False
@@ -423,13 +387,13 @@ class ModelingRetention:
         _logger.info("modeling_retention_lease_released", "已让出建模清理租约")
 
     async def run(self) -> None:
-        """常驻循环。⚠ 偶发错误记录后继续，否则一次抖动会让清理永久停止。"""
+        """持续运行保留期清理调度循环。"""
         while not self._stopped.is_set():
             await self.tick()
             await self._pause(self._options.interval_s)
 
     async def tick(self) -> None:
-        """跑一趟：续或抢租约 → 在时长预算内分批清理。"""
+        """执行单轮保留期清理任务。"""
         self._idle.clear()
         try:
             if not await self._hold_lease():
@@ -443,6 +407,7 @@ class ModelingRetention:
             self._idle.set()
 
     async def _sweep(self) -> None:
+        """在时间预算内依次执行失联回收与过期清理。"""
         deadline_s = (
             asyncio.get_running_loop().time() + self._options.sweep_budget_s
         )
@@ -476,13 +441,13 @@ class ModelingRetention:
         )
 
     async def _can_continue(self) -> bool:
-        """批间守卫：未叫停且租约续期成功才继续下一批（renew-or-die）。"""
+        """判定是否允许继续执行下一批清理。"""
         if self._stopped.is_set():
             return False
         return await self._hold_lease()
 
     async def _hold_lease(self) -> bool:
-        """续或抢租约，返回此刻是不是 leader（Redis 不可达一律判否）。"""
+        """尝试获取或续期清理任务租约。"""
         if self._is_leader:
             if await self._lease.renew():
                 return True

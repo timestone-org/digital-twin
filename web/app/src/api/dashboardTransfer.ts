@@ -1,9 +1,4 @@
-/**
- * @fileoverview 大屏的复制、导出与导入。
- *
- * ⚠ 存盘的导出文件用 `fromExportPackage` 的产出（线形 snake_case），不是内存里
- * 的 camelCase 载荷：包要能与后端直接导出的那份互换。
- */
+/** @fileoverview 大屏的复制、导出与导入接口封装。 */
 import type {
   DashboardExportPayload,
   DashboardImportResult,
@@ -22,28 +17,24 @@ import type { DashboardWire } from './dashboardWire'
 import { toDashboard } from './dashboardWire'
 import { newIdempotencyKey } from './idempotency'
 
-/**
- * 导入包形状不对（领域 10）。
- * ⚠ 按码分支，不按 message：文案会改、会翻译。
- */
-export const EXPORT_PAYLOAD_INVALID_CODE = 41013
+export const EXPORT_PAYLOAD_INVALID_CODE = 41013 // 导入包格式无效业务码
 
-/** 覆盖目标不在给定项目下。 */
-export const IMPORT_TARGET_MISMATCH_CODE = 41014
+export const IMPORT_TARGET_MISMATCH_CODE = 41014 // 覆盖目标与项目不匹配业务码
 
+/** 复制大屏的可选参数。 */
 export interface DashboardDuplicateInput {
-  /** 缺省保留实时、历史点位绑定及相关计算。 */
+  /** 是否保留点位绑定与相关计算。 */
   includePointBindings?: boolean | undefined
-  /** 缺省是源名加「副本」；项目内大屏名不唯一，重名不去重。 */
+  /** 副本名称，缺省由服务端生成。 */
   newName?: string | undefined
-  /** 缺省复制到源屏所在的项目。 */
+  /** 目标项目标识，缺省为源大屏所在项目。 */
   targetProjectId?: string | undefined
 }
 
 /**
- * 复制一张屏。
- * @param dashboardId 源屏 id
- * @param input 新名与目标项目
+ * 复制一张大屏。
+ * @param dashboardId 源大屏标识
+ * @param input 副本选项
  * @param key 幂等键
  */
 export async function duplicateDashboard(
@@ -66,7 +57,11 @@ export async function duplicateDashboard(
   return toDashboard(wire)
 }
 
-/** 导出一张屏。只读，故不带幂等键。 */
+/**
+ * 导出一张大屏的配置包。
+ * @param dashboardId 大屏标识
+ * @param input 导出选项
+ */
 export async function exportDashboard(
   dashboardId: string,
   input: { includePointBindings?: boolean } = {},
@@ -82,22 +77,21 @@ export async function exportDashboard(
   return parseExportPackage(raw)
 }
 
+/** 导入大屏配置包的请求参数。 */
 export interface DashboardImportInput {
   interactionNodeMap?: Record<string, string> | undefined
   includePointBindings?: boolean | undefined
   projectId: string
   payload: DashboardExportPayload
-  /** 只在新建时生效。 */
+  /** 新建大屏时使用的名称。 */
   newName?: string | undefined
-  /** 给了就是覆盖既有屏：保留它的 id 与名字，只换配置。 */
+  /** 要覆盖的目标大屏标识。 */
   targetDashboardId?: string | undefined
 }
 
 /**
- * 导入一份整包。
- * ⚠ 出参里的 `unresolvedBindings` 必须真的展示出来：指向本部署不存在的点位的
- * 绑定在选择保留时照常入库，不列出来用户会以为导进来的是一张能用的屏。
- * @param input 目标项目、整包与覆盖目标
+ * 导入一份大屏配置包并返回结果及告警清单。
+ * @param input 目标项目、配置包与导入选项
  * @param key 幂等键
  */
 export async function importDashboard(

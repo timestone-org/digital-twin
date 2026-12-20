@@ -1,4 +1,4 @@
-"""在返回重嵌回执前提交，并由持久任务核对失去的应答。"""
+"""确认重嵌任务与审计持久化后再返回回执。"""
 
 import asyncio
 from collections.abc import Callable
@@ -17,14 +17,14 @@ from lib.db import run_after_commit_hooks
 from lib.logging import get_logger
 
 type Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
-CHECK_SECONDS = 5.0
+CHECK_SECONDS = 5.0  # 提交结果核对超时时间（秒）
 _logger = get_logger("knowledge.reembedding")
 
 
 async def _read_committed(
     session: AsyncSession, reopen: Sessions, expected: ReembeddingJobOut
 ) -> ReembeddingJobOut | None:
-    """等待原事务释放库锁，再由独立连接读取其结果。
+    """在独立事务中核对原操作是否已持久化。
 
     Args: session, reopen, expected。
     """
@@ -50,7 +50,7 @@ async def commit_job(
     *,
     is_cancel: bool = False,
 ) -> ReembeddingJobOut:
-    """确认任务和审计已经提交，再给出回执。
+    """提交事务并在应答异常时核对持久化结果后返回回执。
 
     Args: session, reopen, expected, is_cancel。
     """

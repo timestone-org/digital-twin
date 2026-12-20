@@ -1,9 +1,5 @@
 /**
- * @fileoverview 卡片的两张表怎么归一：**格**（数据与格级口径）与**部件**（观感）。
- *
- * ⚠ 部件表是**卡片级**的，所有格共用一份。逐格的话，配十个格就要配十份部件列表；
- * 而族里每个卡片模块都是「一套观感 + N 行数据」，逐格会让这一个与兄弟们的心智
- * 模型分叉（MODULE_DATA_CARD_DESIGN §1）。
+ * @fileoverview 可组合卡片数据格与部件配置的归一化工具及类型定义。
  */
 import { resolveImageValue } from '../../shared/assetImage'
 import type { CardCellFormat } from '../../cardParts/types'
@@ -14,42 +10,29 @@ import {
   readText,
 } from '../../shared/config'
 
-/** 格表落在这个配置键上。 */
-export const DATA_CARD_CELLS_KEY = 'cells'
-/** 部件表落在这个配置键上。 */
-export const DATA_CARD_PARTS_KEY = 'parts'
-/** 数组绑定槽的键；行钉在格上。 */
-export const DATA_CARD_SLOT_KEY = 'cellValues'
+export const DATA_CARD_CELLS_KEY = 'cells' // 数据格配置键名
+export const DATA_CARD_PARTS_KEY = 'parts' // 部件配置键名
+export const DATA_CARD_SLOT_KEY = 'cellValues' // 数组绑定槽键名
 
-/** 归一后的一个格。 */
+/** 归一化后的单个数据格配置。 */
 export interface CardCell {
   label: string
-  /** 已解析成可直接用的图标地址；空串 = 没配。 */
   icon: string
-  /** 分组名，分段与页签按它归堆；空串 = 没起名字。 */
   group: string
-  /**
-   * 这一格的基色，只填 `var(--…)` 引用。空串 = 跟随卡片。
-   * ⚠ 它是**格**的属性不是部件的：一列里逐格换色是列表族最常见的做法，
-   * 而部件是卡片级的，配在部件上会让十个格同一个颜色。
-   */
   color: string
   unit: string
   precision: number
-  /** 点这一格时上抛的值，空串 = 这一格点了不上抛。 */
   emitValue: string
 }
 
-/** 归一后的一条部件。⚠ 除 `kind` 外原样保留——各档自己的键由部件去前缀后读。 */
+/** 归一化后的单条部件配置。 */
 export interface CardPartRow extends Record<string, unknown> {
   kind: string
 }
 
 /**
- * 读格表。
- * ⚠ 一个格都没有时返回空表而不是补一个：补出来的那个格在绑点面板上会多出一行，
- * 而那一行永远喂不到任何东西。
- * @param raw 配置里的那个数组
+ * 归一化数据格配置列表。
+ * @param raw 原始数据格配置数组
  */
 export function readCells(raw: unknown): CardCell[] {
   return readArray(raw).map((one) => {
@@ -67,9 +50,8 @@ export function readCells(raw: unknown): CardCell[] {
 }
 
 /**
- * 读部件表。**认不出 `kind` 的行直接丢掉**——留着它会让装配点画一排占位，
- * 而用户并没有加过那一件。
- * @param raw 配置里的那个数组
+ * 归一化部件配置列表，忽略缺少部件类型的记录。
+ * @param raw 原始部件配置数组
  */
 export function readParts(raw: unknown): CardPartRow[] {
   return readArray(raw).flatMap((one) => {
@@ -79,7 +61,7 @@ export function readParts(raw: unknown): CardPartRow[] {
   })
 }
 
-/** 卡片级的三项格式口径，逐格与格自己的单位、小数位合成一份。 */
+/** 卡片级默认格式配置。 */
 export interface CardFormatDefaults {
   emptyText: string
   thousands: boolean
@@ -87,9 +69,9 @@ export interface CardFormatDefaults {
 }
 
 /**
- * 一个格的格式口径。
- * @param cell 归一后的格
- * @param card 卡片级的三项
+ * 合并数据格与卡片级的格式配置。
+ * @param cell 归一化后的数据格
+ * @param card 卡片级默认格式配置
  */
 export function cellFormat(
   cell: CardCell,

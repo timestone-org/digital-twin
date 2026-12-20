@@ -1,10 +1,4 @@
-"""滞后与滚动那两步的结果面算料：新增列、空出来的行、窗口示意与分母。
-
-两个都只加列不改行，讲的话因此同构；两个也都让整条流水线不可上线，那句话必须
-在结果面上就说出来（docs/MODELING_RESULT_VIEW_DESIGN.md §5-14、§5-15）。
-⚠ `alerts` 与 `notes` 是两档：会导致**错误结论**的那几条走 `alerts`，界面整条
-摆出来；其余口径说明走 `notes`，收在小问号里（规格 §11 的 R-24）。
-"""
+"""生成滞后与滚动统计步骤的新增列、空行、样本数与窗口示意报告块。"""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -37,88 +31,74 @@ from platform_server.apps.modeling.operators.steps import (
     spread_of,
 )
 
-# 两个算子各只有一路输出，讲解全挂在它上面
-PORT = "frame"
+PORT = "frame"  # 输出端口名
 
-# 这两个算子推理时拿不到历史行
-SERVING_ALERT = (
+SERVING_ALERT = (  # 推理期不可服务告警文案
     "这一步让整条流水线不可上线：推理时只有一行，"
     "算不出「前几期的值」与「近几期的统计量」，发布那一步会拦下来"
 )
-# 滚动统计的分母逐行不同——规格 §11 的 R-24 点名的那一条
-DENOMINATOR_ALERT = (
+DENOMINATOR_ALERT = (  # 有效样本数不一致告警文案
     "窗口里的空值先被滤掉再折，所以分母逐行不同："
     "「{key}」有 {partial} 行的窗口没填满（最少的一行只用了 {fewest} 个点），"
     "它们与用满 {window} 个点算出来的结果在图上长得一模一样"
 )
-# 行序不是时刻
-ORDER_NOTE = (
+ORDER_NOTE = (  # 按行序计算提示文案
     "按帧的行序往前数，不按时刻：中间插了会改行序的算子（排序、随机切分）"
     "之后这几列整片是错的，图校验也拦不住这一条"
 )
-# 帧的时刻索引有倒退时，按行序数出来的就不是「前几期」
-OUT_OF_ORDER_ALERT = (
+OUT_OF_ORDER_ALERT = (  # 输入乱序告警文案
     "这份数据的行序不是时间顺序（上游排过序或拼接过），"
     "按行序往前数出来的这几列整片是错的——请先按时刻排序再接这一步"
 )
-# 开头那几行的空值不许当 0 读
-ZERO_FILL_NOTE = (
+ZERO_FILL_NOTE = (  # 头部空值说明文案
     "开头那几行是空值不是 0：填 0 会把「还没有历史」说成「历史上是 0」，"
     "而模型学到的是后者"
 )
-# 窗口含不含当前行是最容易记反的一条
-WINDOW_NOTE = (
+WINDOW_NOTE = (  # 窗口边界说明文案
     "窗口连当前行一起数：窗口 {window} 就是「当前行 + 前 {before} 行」"
 )
-# 前几行本来就没有输出，不该混进分布里
-FULL_WINDOW_NOTE = (
+FULL_WINDOW_NOTE = (  # 有效样本数统计范围说明文案
     "只数了窗口已满的那些行：开头 {head} 行本来就给空值，不进这张图"
 )
-# 档位太多时示意图只画得下前几条
-CUT_NOTE = "档位太多，示意图只画得下前 {kept} 个"
+CUT_NOTE = "档位太多，示意图只画得下前 {kept} 个"  # 示意图截断提示文案
 
 
 @dataclass(frozen=True)
 class LagRun:
-    """滞后特征这一步实际做了什么，`lag_blocks` 照它讲。"""
+    """滞后特征步骤的执行摘要。"""
 
-    #: 造出来的每一列与它滞后几期
+    #: 生成的列名与对应滞后期数
     made: tuple[tuple[str, int], ...]
     sources: tuple[str, ...]
-    #: 去重排序之后真正用上的档位
+    #: 实际生效的滞后档位
     lags: tuple[int, ...]
-    #: 参数里写了几个档位（含重复）。与 `lags` 对不上时讲解要说出来
+    #: 配置中声明的档位数量
     configured: int
     kept: int
     rows: int
-    #: 时刻索引有没有倒退
+    #: 时间索引是否存在乱序
     is_out_of_order: bool = False
 
 
 @dataclass(frozen=True)
 class RollingRun:
-    """滚动统计这一步实际做了什么，`rolling_blocks` 照它讲。"""
+    """滚动统计步骤的执行摘要。"""
 
-    #: 造出来的每一列与它的原列
+    #: 生成的列名与对应源列名
     made: tuple[tuple[str, str], ...]
     sources: tuple[str, ...]
     stats: tuple[str, ...]
     window: int
     kept: int
     rows: int
-    #: 每个原列逐行的有效样本数，只数窗口已满的那些行
+    #: 各源列在满窗口行上的有效样本数
     counts: Mapping[str, Sequence[int]]
-    #: 时刻索引有没有倒退
+    #: 时间索引是否存在乱序
     is_out_of_order: bool = False
 
 
 def valid_counts(values: Sequence[float | None], window: int) -> list[int]:
-    """逐行的有效样本数 m_i，只数窗口已满的那些行。
-
-    ⚠ 滚动统计的分母就是它，而它逐行不同：窗口里的空值先被滤掉再折
-    （规格 §11 的 R-24）。
-    Args: values, window。
-    """
+    """计算各满窗口行内的有效样本数。Args: values, window。"""
     made: list[int] = []
     present = 0
     for seat, value in enumerate(values):
@@ -133,10 +113,7 @@ def valid_counts(values: Sequence[float | None], window: int) -> list[int]:
 
 
 def lag_blocks(run: LagRun) -> tuple[ReportBlock, ...]:
-    """滞后特征的三块：新增列与实际档位、头部空行、窗口示意。
-
-    Args: run。
-    """
+    """生成滞后特征步骤的结果报告块。Args: run。"""
     return (
         _order_alerted(_lag_columns(run), run.is_out_of_order),
         _lag_rows(run),
@@ -145,10 +122,7 @@ def lag_blocks(run: LagRun) -> tuple[ReportBlock, ...]:
 
 
 def rolling_blocks(run: RollingRun) -> tuple[ReportBlock, ...]:
-    """滚动统计的四块：新增列、空出来的行、逐行有效样本数、窗口示意。
-
-    Args: run。
-    """
+    """生成滚动统计步骤的结果报告块。Args: run。"""
     return (
         _order_alerted(_rolling_columns(run), run.is_out_of_order),
         _rolling_rows(run),
@@ -158,10 +132,7 @@ def rolling_blocks(run: RollingRun) -> tuple[ReportBlock, ...]:
 
 
 def _lag_columns(run: LagRun) -> ReportBlock:
-    """造了哪几列、实际用上了哪几个档位。
-
-    Args: run。
-    """
+    """生成滞后新增列与档位报告块。Args: run。"""
     listed = "、".join(str(lag) for lag in run.lags)
     block = columns_block(
         BlockAt(
@@ -181,10 +152,7 @@ def _lag_columns(run: LagRun) -> ReportBlock:
 
 
 def _lag_rows(run: LagRun) -> ReportBlock:
-    """每一列开头有多少行是空的——那是没有历史可搬的那几行。
-
-    Args: run。
-    """
+    """生成滞后头部空行统计报告块。Args: run。"""
     ranked = sorted(
         (
             {
@@ -205,10 +173,7 @@ def _lag_rows(run: LagRun) -> ReportBlock:
 
 
 def _lag_axis(run: LagRun) -> ReportBlock:
-    """窗口示意：每个档位各去第几行取的值。
-
-    Args: run。
-    """
+    """生成滞后窗口偏移示意报告块。Args: run。"""
     kept = run.lags[: MAX_SEGMENTS - 1]
     latest = max(kept) if kept else 0
     segments: list[Item] = [
@@ -247,10 +212,7 @@ def _lag_axis(run: LagRun) -> ReportBlock:
 
 
 def _rolling_columns(run: RollingRun) -> ReportBlock:
-    """造了哪几列、窗口多宽。
-
-    Args: run。
-    """
+    """生成滚动统计新增列报告块。Args: run。"""
     block = columns_block(
         BlockAt(zone="step", title="新增列", port=PORT, tier=TIER_SMALL),
         ColumnChange(
@@ -273,10 +235,7 @@ def _rolling_columns(run: RollingRun) -> ReportBlock:
 
 
 def _rolling_rows(run: RollingRun) -> ReportBlock:
-    """每一列空掉多少行：窗口没满的那几行，加上窗口里一个数都没有的那些行。
-
-    Args: run。
-    """
+    """生成滚动统计空行统计报告块。Args: run。"""
     head = min(run.window - 1, run.rows)
     ranked = sorted(
         (_rolling_row(run, key, source, head) for key, source in run.made),
@@ -291,12 +250,7 @@ def _rolling_rows(run: RollingRun) -> ReportBlock:
 
 
 def _rolling_row(run: RollingRun, key: str, source: str, head: int) -> Item:
-    """一列在空行账里的那一行。
-
-    ⚠ 两笔分开记：窗口没满是「这一步必然的头部空档」，窗口里全空是「上游那一段
-    压根没有数」，两者要用户做的事完全不同。
-    Args: run, key, source, head。
-    """
+    """构造单列的空行统计条目。Args: run, key, source, head。"""
     empty = sum(1 for count in run.counts.get(source, ()) if count == 0)
     return {
         "key": key,
@@ -308,10 +262,7 @@ def _rolling_row(run: RollingRun, key: str, source: str, head: int) -> Item:
 
 
 def _denominator(run: RollingRun) -> tuple[str, ...]:
-    """分母逐行不同那条告警；这一趟没有一行是半满窗口时一个字都不说。
-
-    Args: run。
-    """
+    """生成窗口未满的有效样本数告警提示。Args: run。"""
     worst = ""
     partial = 0
     for source in run.sources:
@@ -332,10 +283,7 @@ def _denominator(run: RollingRun) -> tuple[str, ...]:
 
 
 def _rolling_bins(run: RollingRun) -> ReportBlock:
-    """逐行有效样本数的分布，满窗口那一处画一条线。
-
-    Args: run。
-    """
+    """生成逐行有效样本数分布报告块。Args: run。"""
     head = min(run.window - 1, run.rows)
     block = bins_block(
         BlockAt(
@@ -369,10 +317,7 @@ def _rolling_bins(run: RollingRun) -> ReportBlock:
 
 
 def _rolling_axis(run: RollingRun) -> ReportBlock:
-    """窗口示意：这一格算的是哪几行。
-
-    Args: run。
-    """
+    """生成滚动窗口范围示意报告块。Args: run。"""
     segments: list[Item] = [
         {
             "label": f"窗口 {run.window} 行",
@@ -408,42 +353,27 @@ def _rolling_axis(run: RollingRun) -> ReportBlock:
 
 
 def _indexed(block: ReportBlock) -> ReportBlock:
-    """标成按**行序**量的一条轴，不是按时刻。
-
-    ⚠ 不标的话界面会把 0、1、2 当毫秒时刻去印，画出来是 1970 年的那一瞬间。
-    Args: block。
-    """
+    """将报告块时间轴标记为行序号刻度。Args: block。"""
     return replace(block, payload={**block.payload, "scale": "index"})
 
 
 def _hinted(block: ReportBlock, notes: Sequence[str]) -> ReportBlock:
-    """给一块挂上几句口径说明，收在小问号里。
-
-    Args: block, notes。
-    """
+    """为报告块附加提示说明。Args: block, notes。"""
     return annotated(block, NOTE_HINT, notes)
 
 
 def is_out_of_order(index: Sequence[int] | None) -> bool:
-    """时刻索引有没有往回走的地方。同一时刻的重复行不算。
-
-    Args: index。
-    """
+    """判断时间索引是否存在逆序位置。Args: index。"""
     return index is not None and any(
         right < left for left, right in pairwise(index)
     )
 
 
 def _order_alerted(block: ReportBlock, is_disordered: bool) -> ReportBlock:
-    """行序不是时序时挂上那条告警。Args: block, is_disordered。"""
+    """在输入乱序时为报告块附加告警。Args: block, is_disordered。"""
     return _alerted(block, (OUT_OF_ORDER_ALERT,)) if is_disordered else block
 
 
 def _alerted(block: ReportBlock, alerts: Sequence[str]) -> ReportBlock:
-    """给一块挂上必须整条摆出来的告警。
-
-    ⚠ 这一档说的是会让人**读出错误结论**的事，收进小问号里等于没说
-    （规格 §11 的 R-24）。
-    Args: block, alerts。
-    """
+    """为报告块附加告警提示。Args: block, alerts。"""
     return annotated(block, NOTE_ALERT, alerts)

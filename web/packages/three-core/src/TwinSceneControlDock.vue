@@ -230,7 +230,6 @@ const isCentered = computed(
     inset: auto auto calc(100% + 6px) 50%;
     box-sizing: border-box;
     width: min(16.75rem, calc(100cqw - 24px));
-    // 100% 是整个操作栏的高度，换行也计入实际占用。
     max-height: min(
       60vh,
       26rem,

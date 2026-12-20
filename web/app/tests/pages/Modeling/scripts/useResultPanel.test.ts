@@ -1,9 +1,4 @@
-/**
- * @fileoverview 结果弹窗那一摊：开在哪个节点、详情从哪来、每一路叫什么。
- *
- * ⚠ 详情整份往下传：结果面还要讲解、拟合参数、留没留全量结果与摘要削没削过，
- * 一样一样拆开传就会漏掉其中一样，而漏了的表现是那一块安静地不出现。
- */
+/** @fileoverview 结果面板的节点选中、详情透传、端口标签与冻结参数读取测试。 */
 import type {
   ModelingGraph,
   ModelingNodeRun,
@@ -14,6 +9,7 @@ import { computed, ref } from 'vue'
 
 import { useResultPanel } from '@/pages/Modeling/Canvas/scripts/useResultPanel'
 
+// 画布上的节点图测试样本
 const GRAPH: ModelingGraph = {
   format_version: '1',
   nodes: [
@@ -28,12 +24,13 @@ const GRAPH: ModelingGraph = {
   edges: [],
 }
 
-/** 运行时冻结的那份图：同一个节点上的参数与画布上那份**不一样**。 */
+// 与画布参数不同的运行冻结图测试样本
 const FROZEN: ModelingGraph = {
   ...GRAPH,
   nodes: GRAPH.nodes.map((one) => ({ ...one, config: { test_ratio: 0.2 } })),
 }
 
+// 数据集切分算子定义测试样本
 const SPLIT: ModelingOperator = {
   code: 'split_dataset',
   name: '切分',
@@ -58,6 +55,7 @@ const SPLIT: ModelingOperator = {
   serving_channel: 'json',
 }
 
+// 节点运行详情测试样本
 const DETAIL: ModelingNodeRun = {
   node_id: 'n1',
   operator: 'split_dataset',
@@ -74,6 +72,12 @@ const DETAIL: ModelingNodeRun = {
   fitted: { coef: {} },
 }
 
+/**
+ * 创建绑定测试数据的结果面板实例及加载记录列表。
+ * @param detail 节点运行详情样本
+ * @param runGraph 运行时冻结的工作流图
+ * @param errors 按节点 ID 映射的预览错误文本
+ */
 function panelOf(
   detail: ModelingNodeRun | undefined,
   runGraph: ModelingGraph | null = FROZEN,
@@ -94,7 +98,9 @@ function panelOf(
   return { panel, loaded }
 }
 
+/** 验证结果面板的节点切换、详情透传、端口标签与错误处理。 */
 describe('结果弹窗那一摊', () => {
+  /** 验证未打开任何节点时节点 ID 与详情均为空。 */
   it('没开在任何节点上时详情是空的', () => {
     const { panel } = panelOf(DETAIL)
 
@@ -102,6 +108,7 @@ describe('结果弹窗那一摊', () => {
     expect(panel.detail.value).toBeNull()
   })
 
+  /** 验证打开节点时会触发详情加载并同步返回详情。 */
   it('开一个节点会去拉它的详情', async () => {
     const { panel, loaded } = panelOf(DETAIL)
 
@@ -111,7 +118,7 @@ describe('结果弹窗那一摊', () => {
     expect(panel.detail.value).toBe(DETAIL)
   })
 
-  // ⚠ 讲解、拟合参数、留没留全量、摘要削没削，一样都不能在这一层丢掉
+  /** 验证面板完整暴露报告、拟合参数、导出端口与截断标记。 */
   it('详情整份交出去，不是只交摘要', async () => {
     const { panel } = panelOf(DETAIL)
 
@@ -123,6 +130,7 @@ describe('结果弹窗那一摊', () => {
     expect(panel.detail.value?.is_preview_truncated).toBe(true)
   })
 
+  /** 验证详情尚未返回时保持为 null。 */
   it('还没拉回来时是 null，不是一份空详情', async () => {
     const { panel } = panelOf(undefined)
 
@@ -131,7 +139,7 @@ describe('结果弹窗那一摊', () => {
     expect(panel.detail.value).toBeNull()
   })
 
-  // ⚠ 印裸端口名的话，「train」「scored」读不出那是什么
+  /** 验证端口显示标签取自算子声明的中文名称。 */
   it('端口标签取算子声明的中文名', async () => {
     const { panel } = panelOf(DETAIL)
 
@@ -140,6 +148,7 @@ describe('结果弹窗那一摊', () => {
     expect(panel.labels.value).toEqual({ train: '训练集' })
   })
 
+  /** 验证加载失败时将错误信息暴露给结果面板。 */
   it('没拉回来的原因交给弹窗，不让骨架一直转', async () => {
     const { panel } = panelOf(undefined, FROZEN, new Map([['n1', '没权限']]))
 
@@ -148,6 +157,7 @@ describe('结果弹窗那一摊', () => {
     expect(panel.error.value).toBe('没权限')
   })
 
+  /** 验证关闭面板后清空当前节点 ID 与端口标签。 */
   it('关掉之后不再指着任何节点', async () => {
     const { panel } = panelOf(DETAIL)
 
@@ -159,9 +169,9 @@ describe('结果弹窗那一摊', () => {
   })
 })
 
+/** 验证公式参数取自运行冻结图并在缺失场景下返回空对象。 */
 describe('公式代实参用的那份参数', () => {
-  // ⚠ 取的是运行时冻结的那张图：拿画布上现在这份的话，改过参数再回看历史，
-  // 公式会照新参数印出一串看着完全正常的假账（规格 §6）
+  /** 验证打开节点时读取运行冻结图中的参数而非当前画布参数。 */
   it('取的是这次运行冻结的那份，不是画布上现在那份', async () => {
     const { panel } = panelOf(DETAIL)
     await panel.open('n1')
@@ -169,10 +179,12 @@ describe('公式代实参用的那份参数', () => {
     expect(panel.config.value).toEqual({ test_ratio: 0.2 })
   })
 
+  /** 验证未打开节点时返回空参数对象。 */
   it('没开在任何节点上时是空的', () => {
     expect(panelOf(DETAIL).panel.config.value).toEqual({})
   })
 
+  /** 验证缺少冻结图时返回空参数对象。 */
   it('还没跑过（没有冻结图）时是空的，不退回画布那份', async () => {
     const { panel } = panelOf(DETAIL, null)
     await panel.open('n1')
@@ -180,6 +192,7 @@ describe('公式代实参用的那份参数', () => {
     expect(panel.config.value).toEqual({})
   })
 
+  /** 验证冻结图不含目标节点时返回空参数对象。 */
   it('冻结图里没有这个节点时是空的', async () => {
     const { panel } = panelOf(DETAIL)
     await panel.open('n2')

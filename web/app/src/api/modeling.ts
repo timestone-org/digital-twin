@@ -1,12 +1,4 @@
-/**
- * @fileoverview 分析建模（`modeling`）的接口封装：算子目录、流水线、运行、
- * 模型版本与公式绑定。
- *
- * ⚠ 这一组打的是 platform-server，每个函数都要给 `baseUrl`；漏给会打到
- * auth-server 上，拿回来的是一个 404 信封（同 `dataset.ts`）。
- * ⚠ 写动作一律带 `Idempotency-Key`：发起运行、发布版本这两条重放一次的代价
- * 分别是一轮白跑的训练与一个多出来的版本号（MODELING_DESIGN §7.5）。
- */
+/** @fileoverview 分析建模的算子目录、流水线、运行、模型版本、公式绑定与服务部署接口封装。 */
 
 import type {
   CursorPage,
@@ -54,15 +46,23 @@ import { onModelingCanvas } from './modelingCanvasProtocol'
 import { newIdempotencyKey } from './idempotency'
 import { confirmModelingDeletion } from './modelingWorkflow'
 
+/**
+ * 为请求补充平台服务地址选项。
+ * @param options 原始请求选项
+ */
 function onPlatform(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: PLATFORM_BASE_URL }
 }
 
+/**
+ * 构造包含幂等键的请求头对象。
+ * @param key 请求幂等键
+ */
 function idempotent(key: string): Record<'Idempotency-Key', string> {
   return { 'Idempotency-Key': key }
 }
 
-/** 翻页参数。后端 `size` 上限 200。 */
+/** 建模列表通用分页查询参数。 */
 export interface ModelingPageQuery {
   page?: number | undefined
   size?: number | undefined
@@ -70,12 +70,14 @@ export interface ModelingPageQuery {
   includeInstances?: boolean | undefined
 }
 
+/** 流水线列表分页查询参数。 */
 export interface ModelingPipelinePageQuery extends ModelingPageQuery {
   hvacStartupRoomId?: string
   hvacRoomId?: string
   folderId?: string | undefined
 }
 
+/** 模型版本列表分页查询参数。 */
 export interface ModelingVersionPageQuery extends ModelingPageQuery {
   pipelineId?: string | undefined
   isServable?: boolean | undefined
@@ -85,6 +87,7 @@ export interface ModelingVersionPageQuery extends ModelingPageQuery {
   isUnfiled?: boolean | undefined
 }
 
+/** 运行历史游标分页查询参数。 */
 export interface ModelingRunHistoryQuery {
   after?: string | undefined
   limit?: number | undefined
@@ -92,6 +95,7 @@ export interface ModelingRunHistoryQuery {
   status?: ModelingRunStatus | undefined
 }
 
+/** 模型部署列表分页查询参数。 */
 export interface ModelingDeploymentPageQuery extends ModelingPageQuery {
   isEnabled?: boolean | undefined
   modelVersionId?: string | undefined
@@ -99,11 +103,21 @@ export interface ModelingDeploymentPageQuery extends ModelingPageQuery {
   code?: string | undefined
 }
 
+/**
+ * 提取去除首尾空白后的关键词查询参数。
+ * @param q 搜索关键词
+ */
 function keywordQuery(q: string | undefined): { q?: string } {
   const keyword = q?.trim()
   return keyword ? { q: keyword } : {}
 }
 
+/**
+ * 请求管理列表的分页结果并校验响应为分页结构。
+ * @param path 请求路径
+ * @param query 查询参数
+ * @param signal 请求中止信号
+ */
 async function readManagementPage<TRow>(
   path: string,
   query: NonNullable<RequestOptions['query']>,
@@ -121,8 +135,8 @@ async function readManagementPage<TRow>(
   return result
 }
 
+/** 创建流水线的请求载荷。 */
 export interface ModelingPipelineCreateInput {
-  /** ASCII 标识，全局唯一，**建后不可改**。 */
   code: string
   name: string
   description?: string | null | undefined
@@ -130,7 +144,7 @@ export interface ModelingPipelineCreateInput {
   folder_id?: string | null | undefined
 }
 
-/** 改流水线。缺省的字段不动；`description` 给 `null` 是清空。 */
+/** 更新流水线的请求载荷。 */
 export interface ModelingPipelinePatchInput {
   expected_graph_revision?: string | undefined
   name?: string | undefined
@@ -138,7 +152,10 @@ export interface ModelingPipelinePatchInput {
   graph?: ModelingGraph | undefined
 }
 
-/** 算子目录。前端的算子面板与参数表单都由它驱动。 */
+/**
+ * 获取建模算子目录。
+ * @param signal 请求中止信号
+ */
 export async function listModelingOperators(
   signal?: AbortSignal,
 ): Promise<ModelingOperator[]> {
@@ -148,7 +165,11 @@ export async function listModelingOperators(
   )
 }
 
-/** 服务端代理的单页 BDM 目录，外部 Key 不进入浏览器。 */
+/**
+ * 分页查询能管数据目录。
+ * @param query 目录筛选与分页参数
+ * @param signal 请求中止信号
+ */
 export async function listModelingBdmCatalog(
   query: {
     kind: ModelingBdmCatalog['kind']
@@ -171,7 +192,10 @@ export async function listModelingBdmCatalog(
   )
 }
 
-/** 点位系统的实际分类与筛选能力。 */
+/**
+ * 获取点位系统的分类与筛选能力。
+ * @param signal 请求中止信号
+ */
 export async function listModelingBdmSystems(
   signal?: AbortSignal,
 ): Promise<ModelingBdmSystems> {
@@ -181,7 +205,10 @@ export async function listModelingBdmSystems(
   )
 }
 
-/** 能管连接的配置状态及取数边界。 */
+/**
+ * 获取能管连接配置状态与取数边界。
+ * @param signal 请求中止信号
+ */
 export async function getModelingBdmCapabilities(
   signal?: AbortSignal,
 ): Promise<ModelingBdmCapabilities> {
@@ -191,7 +218,11 @@ export async function getModelingBdmCapabilities(
   )
 }
 
-/** 指标来源绑定目录，编码精确匹配。 */
+/**
+ * 按编码精确查询指标来源绑定目录。
+ * @param query 指标分页与编码查询参数
+ * @param signal 请求中止信号
+ */
 export async function listModelingBdmIndicators(
   query: { page: number; code: string; size?: number },
   signal?: AbortSignal,
@@ -202,7 +233,11 @@ export async function listModelingBdmIndicators(
   )
 }
 
-/** 一页流水线。列表项是摘要，**不带图**。 */
+/**
+ * 分页列出建模流水线摘要。
+ * @param query 筛选与分页参数
+ * @param signal 请求中止信号
+ */
 export async function listModelingPipelines(
   query: ModelingPipelinePageQuery = {},
   signal?: AbortSignal,
@@ -228,8 +263,13 @@ export async function listModelingPipelines(
   )
 }
 
-const PIPELINE_FOLDERS_PATH = '/modeling-pipeline-folders'
+const PIPELINE_FOLDERS_PATH = '/modeling-pipeline-folders' // 流水线文件夹资源路径前缀
 
+/**
+ * 分页列出流水线文件夹。
+ * @param query 分页参数
+ * @param signal 请求中止信号
+ */
 export function listModelingPipelineFolders(
   query: Pick<ModelingPageQuery, 'page' | 'size'>,
   signal?: AbortSignal,
@@ -243,6 +283,12 @@ export function listModelingPipelineFolders(
   )
 }
 
+/**
+ * 创建流水线文件夹。
+ * @param name 文件夹名称
+ * @param parentId 父文件夹标识
+ * @param key 请求幂等键
+ */
 export function createModelingPipelineFolder(
   name: string,
   parentId: string | null,
@@ -258,6 +304,12 @@ export function createModelingPipelineFolder(
   )
 }
 
+/**
+ * 重命名指定流水线文件夹。
+ * @param folderId 文件夹标识
+ * @param name 新名称
+ * @param key 请求幂等键
+ */
 export function renameModelingPipelineFolder(
   folderId: string,
   name: string,
@@ -269,6 +321,11 @@ export function renameModelingPipelineFolder(
   )
 }
 
+/**
+ * 删除指定流水线文件夹。
+ * @param folderId 文件夹标识
+ * @param key 请求幂等键
+ */
 export async function deleteModelingPipelineFolder(
   folderId: string,
   key: string,
@@ -279,6 +336,12 @@ export async function deleteModelingPipelineFolder(
   )
 }
 
+/**
+ * 批量移动流水线到指定文件夹。
+ * @param pipelineIds 流水线标识列表
+ * @param folderId 目标文件夹标识
+ * @param key 请求幂等键
+ */
 export function moveModelingPipelines(
   pipelineIds: readonly string[],
   folderId: string | null,
@@ -294,6 +357,11 @@ export function moveModelingPipelines(
   )
 }
 
+/**
+ * 读取指定流水线详情及图定义。
+ * @param pipelineId 流水线标识
+ * @param signal 请求中止信号
+ */
 export async function getModelingPipeline(
   pipelineId: string,
   signal?: AbortSignal,
@@ -304,6 +372,10 @@ export async function getModelingPipeline(
   )
 }
 
+/**
+ * 创建新的建模流水线。
+ * @param input 流水线创建参数
+ */
 export async function createModelingPipeline(
   input: ModelingPipelineCreateInput,
 ): Promise<ModelingPipeline> {
@@ -317,6 +389,11 @@ export async function createModelingPipeline(
   )
 }
 
+/**
+ * 更新指定建模流水线。
+ * @param pipelineId 流水线标识
+ * @param input 流水线更新参数
+ */
 export async function updateModelingPipeline(
   pipelineId: string,
   input: ModelingPipelinePatchInput,
@@ -327,13 +404,17 @@ export async function updateModelingPipeline(
   )
 }
 
+/**
+ * 删除指定流水线，提供确认令牌时执行二次确认删除。
+ * @param pipelineId 流水线标识
+ * @param confirmationToken 删除确认令牌
+ */
 export async function deleteModelingPipeline(
   pipelineId: string,
   confirmationToken?: string,
 ): Promise<void> {
   if (confirmationToken !== undefined)
     return confirmModelingDeletion('pipeline', pipelineId, confirmationToken)
-  // ⚠ 走 request 不走 requestData：这条返回 204，没有 data
   await request<null>(
     `/modeling-pipelines/${pipelineId}`,
     onPlatform({ method: 'DELETE', headers: idempotent(newIdempotencyKey()) }),
@@ -341,9 +422,10 @@ export async function deleteModelingPipeline(
 }
 
 /**
- * 静态检查一张图。**不落库、不排队**，画布上随时可以按。
- * @param graph 当前画布上那张图，可以是还没保存的
- * @param signal 边改边校验用；下一次发起时要能把上一次作废
+ * 静态校验流水线图定义合法性。
+ * @param pipelineId 流水线标识
+ * @param graph 待校验的图定义
+ * @param signal 请求中止信号
  */
 export async function validateModelingGraph(
   pipelineId: string,
@@ -360,7 +442,13 @@ export async function validateModelingGraph(
   )
 }
 
-/** 发起一次运行。同一条流水线同时只允许一轮在跑，撞上会拿到 409。 */
+/**
+ * 发起指定流水线的一次运行。
+ * @param pipelineId 流水线标识
+ * @param trigger 触发来源类型
+ * @param isKeepingFrames 是否保留中间帧数据
+ * @param autoPublish 成功后是否自动发布模型版本
+ */
 export async function startModelingRun(
   pipelineId: string,
   trigger: ModelingTrigger = 'manual',
@@ -381,13 +469,18 @@ export async function startModelingRun(
   )
 }
 
+/** 运行节点输出帧的定位参数。 */
 export interface ModelingFrameTarget {
   readonly runId: string
   readonly nodeId: string
   readonly port: string
 }
 
-/** 取回受保护的全量帧文件；Args: target, signal。 */
+/**
+ * 读取受保护的全量输出帧文件。
+ * @param target 运行节点输出端口定位参数
+ * @param signal 请求中止信号
+ */
 export async function readModelingFrame(
   target: ModelingFrameTarget,
   signal?: AbortSignal,
@@ -399,10 +492,10 @@ export async function readModelingFrame(
 }
 
 /**
- * 一页运行记录。给流水线 id 就只看这一条流水线的；给 `null` 就是全部。
- *
- * ⚠ 跨流水线那一档不是「顺手加的」：一次训练跑在 worker 上，用户离开画布之后
- * 就再也找不到它了——运行面存在的理由就是这个。
+ * 分页列出指定流水线或全局的运行记录。
+ * @param pipelineId 流水线标识，为空时查询全部
+ * @param query 分页与搜索参数
+ * @param signal 请求中止信号
  */
 export async function listModelingRuns(
   pipelineId: string | null,
@@ -423,7 +516,12 @@ export async function listModelingRuns(
   )
 }
 
-/** 训练记录按游标取一页，游标只原样传递。 */
+/**
+ * 按游标分页查询训练运行历史。
+ * @param pipelineId 流水线标识，为空时查询全部
+ * @param query 游标与筛选参数
+ * @param signal 请求中止信号
+ */
 export async function listModelingRunHistory(
   pipelineId: string | null,
   query: ModelingRunHistoryQuery = {},
@@ -446,8 +544,9 @@ export async function listModelingRunHistory(
 }
 
 /**
- * 一次运行的详情：状态、节点清单，外加**当时那份图**。
- * @param signal 轮询用；换页或离开时要能取消
+ * 获取指定运行的详情、节点状态及当时图快照。
+ * @param runId 运行标识
+ * @param signal 请求中止信号
  */
 export async function getModelingRun(
   runId: string,
@@ -459,7 +558,12 @@ export async function getModelingRun(
   )
 }
 
-/** 单个节点的结果摘要。按需拉，**不随轮询一起拉**。 */
+/**
+ * 获取单个运行节点的结果摘要。
+ * @param runId 运行标识
+ * @param nodeId 节点标识
+ * @param signal 请求中止信号
+ */
 export async function getModelingNodeRun(
   runId: string,
   nodeId: string,
@@ -471,7 +575,10 @@ export async function getModelingNodeRun(
   )
 }
 
-/** 请求取消。回执是「已受理」，真正停下来要等当前这一步跑完。 */
+/**
+ * 请求取消指定运行任务。
+ * @param runId 运行标识
+ */
 export async function cancelModelingRun(runId: string): Promise<ModelingRun> {
   return await requestData<ModelingRun>(
     `/modeling-runs/${runId}:cancel`,
@@ -482,7 +589,11 @@ export async function cancelModelingRun(runId: string): Promise<ModelingRun> {
   )
 }
 
-/** 一页模型版本。给流水线 id 就只看这一条流水线产出的。 */
+/**
+ * 分页列出模型版本摘要。
+ * @param query 筛选与分页参数
+ * @param signal 请求中止信号
+ */
 export async function listModelingVersions(
   query: ModelingVersionPageQuery = {},
   signal?: AbortSignal,
@@ -508,7 +619,11 @@ export async function listModelingVersions(
   )
 }
 
-/** 分页读取模型版本文件夹。 */
+/**
+ * 分页读取模型版本文件夹。
+ * @param query 分页参数
+ * @param signal 请求中止信号
+ */
 export async function listModelingVersionFolders(
   query: ModelingPageQuery,
   signal: AbortSignal,
@@ -519,6 +634,11 @@ export async function listModelingVersionFolders(
   )
 }
 
+/**
+ * 新建或重命名模型版本文件夹。
+ * @param name 文件夹名称
+ * @param folderId 待修改文件夹标识
+ */
 export async function saveModelingVersionFolder(
   name: string,
   folderId?: string,
@@ -534,7 +654,10 @@ export async function saveModelingVersionFolder(
   )
 }
 
-/** 把一次成功的运行发布成一个模型版本。版本号由后端递增。 */
+/**
+ * 将成功运行发布为新的模型版本。
+ * @param input 发布参数
+ */
 export async function publishModelingVersion(input: {
   run_id: string
   name: string
@@ -550,6 +673,11 @@ export async function publishModelingVersion(input: {
   )
 }
 
+/**
+ * 获取指定模型版本详情。
+ * @param versionId 模型版本标识
+ * @param signal 请求中止信号
+ */
 export async function getModelingVersion(
   versionId: string,
   signal?: AbortSignal,
@@ -560,7 +688,11 @@ export async function getModelingVersion(
   )
 }
 
-/** 修改版本展示名称与说明。 */
+/**
+ * 更新模型版本的展示名称、说明或所属文件夹。
+ * @param versionId 模型版本标识
+ * @param input 更新字段
+ */
 export async function updateModelingVersion(
   versionId: string,
   input: ModelingVersionUpdateInput,
@@ -577,7 +709,10 @@ export async function updateModelingVersion(
   )
 }
 
-/** 下线（归档）一个版本。仍有部署或公式绑定时服务端回 409；可恢复。 */
+/**
+ * 归档下线指定模型版本。
+ * @param versionId 模型版本标识
+ */
 export async function archiveModelingVersion(
   versionId: string,
 ): Promise<ModelingVersion> {
@@ -587,7 +722,11 @@ export async function archiveModelingVersion(
   )
 }
 
-/** 全部公式绑定。`is_orphaned` 是每次列表时现算的。 */
+/**
+ * 分页列出模型与公式的绑定关系。
+ * @param query 分页与搜索参数
+ * @param signal 请求中止信号
+ */
 export async function listModelingBindings(
   query: ModelingPageQuery = {},
   signal?: AbortSignal,
@@ -603,7 +742,10 @@ export async function listModelingBindings(
   )
 }
 
-/** 把一个版本绑到一条公式条目上。回执带受影响的台账列。 */
+/**
+ * 创建模型版本与公式条目的绑定。
+ * @param input 公式编码与模型版本标识
+ */
 export async function createModelingBinding(input: {
   fx_code: string
   model_version_id: string
@@ -618,7 +760,11 @@ export async function createModelingBinding(input: {
   )
 }
 
-/** 换版本或启停。回执同样带受影响的台账列。 */
+/**
+ * 更新公式绑定的目标模型版本或启用状态。
+ * @param bindingId 绑定标识
+ * @param input 更新字段
+ */
 export async function updateModelingBinding(
   bindingId: string,
   input: {
@@ -633,6 +779,10 @@ export async function updateModelingBinding(
   )
 }
 
+/**
+ * 删除指定公式绑定。
+ * @param bindingId 绑定标识
+ */
 export async function deleteModelingBinding(bindingId: string): Promise<void> {
   await request<null>(
     `/modeling-bindings/${bindingId}`,
@@ -641,10 +791,9 @@ export async function deleteModelingBinding(bindingId: string): Promise<void> {
 }
 
 /**
- * 一键把一个版本注册成库公式并绑上。
- *
- * ⚠ 要**同时**有 `modeling:publish` 与 `dataset:manage`：绝不能让发布权顺带
- * 获得往公式库写的能力。没有后者时按钮要禁用并说明原因。
+ * 将指定模型版本注册为库公式并完成绑定。
+ * @param versionId 模型版本标识
+ * @param fxCode 目标公式编码
  */
 export async function registerModelingFormula(
   versionId: string,
@@ -660,7 +809,11 @@ export async function registerModelingFormula(
   )
 }
 
-/** 管理列表显式请求后端页，不把兼容数组冒充已分页结果。 */
+/**
+ * 分页列出模型部署服务。
+ * @param query 筛选与分页参数
+ * @param signal 请求中止信号
+ */
 export async function listModelDeploymentsPage(
   query: ModelingDeploymentPageQuery = {},
   signal?: AbortSignal,
@@ -682,6 +835,11 @@ export async function listModelDeploymentsPage(
   )
 }
 
+/**
+ * 获取指定模型部署服务详情。
+ * @param deploymentId 部署标识
+ * @param signal 请求中止信号
+ */
 export function getModelDeployment(
   deploymentId: string,
   signal?: AbortSignal,
@@ -692,7 +850,11 @@ export function getModelDeployment(
   )
 }
 
-/** 换版本、改配额、启停。`code` 不可改——第三方的代码里写着它。 */
+/**
+ * 更新模型部署的版本、配额、说明或启用状态。
+ * @param deploymentId 部署标识
+ * @param input 更新字段
+ */
 export async function updateModelDeployment(
   deploymentId: string,
   input: {
@@ -718,6 +880,10 @@ export async function updateModelDeployment(
   )
 }
 
+/**
+ * 删除指定模型部署服务。
+ * @param deploymentId 部署标识
+ */
 export async function deleteModelDeployment(
   deploymentId: string,
 ): Promise<void> {
@@ -727,7 +893,10 @@ export async function deleteModelDeployment(
   )
 }
 
-/** 一个服务下的全部密钥。⚠ 回执里没有明文。 */
+/**
+ * 列出指定模型部署服务下的 API 密钥摘要。
+ * @param deploymentId 部署标识
+ */
 export async function listModelApiKeys(
   deploymentId: string,
 ): Promise<ModelApiKey[]> {
@@ -738,10 +907,9 @@ export async function listModelApiKeys(
 }
 
 /**
- * 铸一把新钥匙。
- *
- * ⚠ 回执里的 `plaintext` 是**唯一**一次拿得到明文的机会，之后任何接口都取不
- * 回来。界面上必须当场说清楚并给「复制」。
+ * 为指定模型部署服务创建新的 API 密钥。
+ * @param deploymentId 部署标识
+ * @param input 密钥名称与过期时间
  */
 export async function createModelApiKey(
   deploymentId: string,
@@ -757,7 +925,11 @@ export async function createModelApiKey(
   )
 }
 
-/** 近一个月按天的调用量与出错量。 */
+/**
+ * 查询指定模型部署服务近一个月的按天调用统计。
+ * @param deploymentId 部署标识
+ * @param signal 请求中止信号
+ */
 export async function listModelCallStats(
   deploymentId: string,
   signal?: AbortSignal,

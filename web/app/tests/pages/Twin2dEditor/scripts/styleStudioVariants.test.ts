@@ -1,6 +1,5 @@
 /**
- * @fileoverview 样式工作台变体录制纯算子 `styleStudioVariants` 单测：覆盖可读标签、
- * 预览态联动、基准/补丁合并、四类图元最小差集提取、空补丁自动清理及整树 diff 回写。
+ * @fileoverview 样式工作台变体录制纯算子的单元测试，覆盖标签、预览联动、补丁合成与差集提取。
  */
 import { normalizeNodeStyles } from '@dt/twin2d'
 import type { Twin2dNodeStyle, Twin2dVariant } from '@dt/twin2d'
@@ -21,6 +20,7 @@ import {
   withVariantPrimPatch,
 } from '@/pages/Twin2dEditor/scripts/styleStudioVariants'
 
+/** 构造包含多类图元与示例变体的测试节点样式。 */
 function makeStyle(): Twin2dNodeStyle {
   const one = normalizeNodeStyles([
     {
@@ -75,7 +75,9 @@ function makeStyle(): Twin2dNodeStyle {
   return one
 }
 
+/** 验证变体录制纯算子的标签生成、预览同步与补丁计算契约。 */
 describe('styleStudioVariants 变体录制纯算子', () => {
+  /** 验证预置变体与各类条件均生成可读标签。 */
   it('预置变体模板与七类条件均产出可读标签', () => {
     expect(STUDIO_VARIANT_PRESETS.length).toBeGreaterThanOrEqual(5)
     expect(
@@ -124,6 +126,7 @@ describe('styleStudioVariants 变体录制纯算子', () => {
     ).toBe('非(离线)')
   })
 
+  /** 验证变体条件到预览状态与交互态的映射行为。 */
   it('previewForVariant 按变体条件自动同步模拟状态与交互态', () => {
     const base: Twin2dVariant = {
       id: 'v',
@@ -150,6 +153,7 @@ describe('styleStudioVariants 变体录制纯算子', () => {
     ).toEqual({ status: '', states: [] })
   })
 
+  /** 验证变体补丁合成临时画布样式时保持基准样式不变。 */
   it('recordingCanvasStyle 与 effectivePrimForVariant 按变体补丁合成画布临时样式且不改基准', () => {
     const style = makeStyle()
     const variant = style.variants[0]
@@ -173,6 +177,7 @@ describe('styleStudioVariants 变体录制纯算子', () => {
     })
   })
 
+  /** 验证四类图元补丁差集仅输出发生变化的字段。 */
   it('diffPrimToPatch 覆盖 box/vec/ico/txt 四类图元并只输出真实差异键', () => {
     const style = makeStyle()
     const box = style.prims[0]
@@ -191,11 +196,8 @@ describe('styleStudioVariants 变体录制纯算子', () => {
     const txt = box.children[0]
     if (txt === undefined || txt.kind !== 'txt') throw new Error('txt 缺失')
 
-    // 相同值（深拷贝）应产出空补丁
     expect(diffPrimToPatch(box, { ...box, fills: [...box.fills] })).toEqual({})
-    // 跨 kind 保护
     expect(diffPrimToPatch(box, vec)).toEqual({})
-    // box 差异（不含 children）
     expect(
       diffPrimToPatch(box, {
         ...box,
@@ -204,11 +206,9 @@ describe('styleStudioVariants 变体录制纯算子', () => {
         children: [],
       }),
     ).toEqual({ opacity: 0.5, clip: !box.clip })
-    // vec 差异
     expect(diffPrimToPatch(vec, { ...vec, stretch: !vec.stretch })).toEqual({
       stretch: !vec.stretch,
     })
-    // ico 差异
     expect(
       diffPrimToPatch(ico, {
         ...ico,
@@ -219,7 +219,6 @@ describe('styleStudioVariants 变体录制纯算子', () => {
       color: 'var(--state-danger)',
       src: { kind: 'name', name: 'moon' },
     })
-    // txt 差异
     expect(
       diffPrimToPatch(txt, {
         ...txt,
@@ -232,6 +231,7 @@ describe('styleStudioVariants 变体录制纯算子', () => {
     })
   })
 
+  /** 验证补丁写入、空补丁移除与整树回写均保持基准图元不变。 */
   it('withVariantPrimPatch 与 diffPrimsToVariant 写出最小补丁并在还原后自动删键', () => {
     const style = makeStyle()
     const variant = style.variants[0]
@@ -242,12 +242,10 @@ describe('styleStudioVariants 变体录制纯算子', () => {
     expect(patchedPrimIds(null).size).toBe(0)
     expect([...patchedPrimIds(variant)]).toEqual(['box1'])
 
-    // 还原到与基准一致时自动删除 patch 条目
     const cleared = withVariantPrimPatch(variant, 'box1', {})
     expect('box1' in cleared.patch).toBe(false)
     expect(withVariantPrimPatch(cleared, 'box1', {})).toBe(cleared)
 
-    // 整树 diff（含子树 txt1 与顶层 box1）
     const canvasStyle = recordingCanvasStyle(style, variant)
     const editedBox = canvasStyle.prims[0]
     if (editedBox === undefined || editedBox.kind !== 'box') {
@@ -278,7 +276,6 @@ describe('styleStudioVariants 变体录制纯算子', () => {
     expect(nextVariant.patch.txt1).toEqual({
       src: { kind: 'lit', text: '告急' },
     })
-    // 基准图元保持零变动
     expect(style.prims[0]?.at).toMatchObject({ kind: 'abs', left: 10, top: 10 })
   })
 })

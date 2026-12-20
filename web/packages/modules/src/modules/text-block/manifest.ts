@@ -1,7 +1,4 @@
-/**
- * @fileoverview text-block —— 装饰文本块：多行文字加一整套排版旋钮，不取任何数。
- * 大屏上的说明、单位、副标题这类固定文案都由它出。
- */
+/** @fileoverview 装饰文本块模块清单定义，提供无数据绑定的多行文字与排版配置。 */
 import { defineModule } from '../../registry'
 
 export default defineModule({
@@ -92,9 +89,6 @@ export default defineModule({
       max: 40,
       step: 0.5,
       span: 'half',
-      // ⚠ 0 是哨兵不是零：它表示沿用样式表里的 0.02em（16px 字号下约 0.32px）。
-      //   改成「0 = 真的 0」会把每一张没配过字距的存量大屏一起改窄，而两者的差
-      //   小到看不出来——真正够不着的是负字距，那条路留给日后单开一个字段
       help: '0 表示沿用内置字间距（约为字号的 2%）；正数表示使用指定像素值。',
     },
     {
@@ -128,7 +122,6 @@ export default defineModule({
       label: '颜色',
       type: 'color',
       group: '文本',
-      // 先看画布的「正文字色」，画布也没配才走主题色
       default: 'var(--card-text, var(--text-primary))',
       span: 'half',
     },
@@ -179,8 +172,6 @@ export default defineModule({
       max: 1,
       step: 0.05,
       span: 'half',
-      // ⚠ 量纲是 0–1，与图片块同名字段的 0–100 不是一回事：两边各自锁死，
-      //   改任何一边的取值范围都会改存量大屏的渲染
       help: '取值 0–1，1 表示完全不透明；次要信息可适当降低。',
     },
     {
@@ -229,7 +220,6 @@ export default defineModule({
       help: '设置辉光扩散半径；0 表示仅贴合文字轮廓。',
     },
   ],
-  // 装饰文本不取数：要显示读数请用读数类模块，那边才有单位与阈值
   bindings: [],
   preview: { config: { text: '示例文本\n第二行' } },
   component: () => import('./Component.vue'),

@@ -1,7 +1,4 @@
-/**
- * @fileoverview 契约：绑定槽摊成面板行、数组槽的行号连续且从 0 起，
- * 删中间一行是把其后整体前移而不是留个洞（DASHBOARD_DESIGN §4.2）。
- */
+/** @fileoverview 校验绑定槽键生成、数组槽行数统计、行展开与删行前移及计算绑定清理。 */
 import { describe, expect, it } from 'vitest'
 import type { BindingPayload, BindingSpec } from '@dt/contracts'
 
@@ -14,8 +11,9 @@ import {
   withRowRemoved,
 } from '@/features/dashboard/bindingSlots'
 
-const PLAIN: BindingSpec = { key: 'value', label: '数值', dataType: 'number' }
+const PLAIN: BindingSpec = { key: 'value', label: '数值', dataType: 'number' } // 普通单值绑定槽
 
+// 多子槽数组绑定声明
 const ARRAY: BindingSpec = {
   key: 'rows',
   label: '多行',
@@ -27,6 +25,11 @@ const ARRAY: BindingSpec = {
   ],
 }
 
+/**
+ * 构造测试用绑定记录。
+ * @param fieldKey 绑定目标字段键
+ * @param id 绑定记录标识
+ */
 function binding(fieldKey: string, id = fieldKey): BindingPayload {
   return {
     id,
@@ -43,33 +46,42 @@ function binding(fieldKey: string, id = fieldKey): BindingPayload {
   }
 }
 
+/** 槽键生成测试。 */
 describe('槽键', () => {
+  /** 验证数组行绑定键按槽名、行号与子槽名拼接。 */
   it('数组行的键是 `槽[行].子槽`', () => {
     expect(rowFieldKey('rows', 2, 'value')).toBe('rows[2].value')
   })
 })
 
+/** 数组槽行数统计测试。 */
 describe('数组槽的行数', () => {
+  /** 验证行数取已有绑定中最大行号加一。 */
   it('按已有绑定里出现过的最大行号加一', () => {
     const bindings = [binding('rows[0].value'), binding('rows[2].status')]
 
     expect(arrayRowCount(bindings, 'rows')).toBe(3)
   })
 
+  /** 验证不存在匹配绑定时行数为零。 */
   it('一条都没有时是 0', () => {
     expect(arrayRowCount([binding('other')], 'rows')).toBe(0)
   })
 
+  /** 验证非数组格式但前缀相同的键不计入行数。 */
   it('前缀相同但不是数组形状的键不算数', () => {
     expect(arrayRowCount([binding('rowsX')], 'rows')).toBe(0)
   })
 })
 
+/** 面板行展开测试。 */
 describe('摊成面板行', () => {
+  /** 验证普通槽仅展开为自身单行。 */
   it('普通槽只有一行，键就是槽键', () => {
     expect(slotRows(PLAIN, 3)).toEqual([{ fieldKey: 'value', spec: PLAIN }])
   })
 
+  /** 验证数组槽按行展开全部子槽。 */
   it('数组槽每行摊出全部子槽', () => {
     expect(slotRows(ARRAY, 2).map((row) => row.fieldKey)).toEqual([
       'rows[0].value',
@@ -79,6 +91,7 @@ describe('摊成面板行', () => {
     ])
   })
 
+  /** 验证数组槽分组时每行独立成组并携带行号。 */
   it('数组槽分组时每行一组，组里带行号', () => {
     const groups = slotGroups(ARRAY, 2)
 
@@ -90,6 +103,7 @@ describe('摊成面板行', () => {
     ])
   })
 
+  /** 验证普通槽仅生成无行号、无标题的单组。 */
   it('普通槽只有一组且没有行号', () => {
     const groups = slotGroups(PLAIN, 0)
 
@@ -98,6 +112,7 @@ describe('摊成面板行', () => {
     expect(groups[0]?.title).toBeNull()
   })
 
+  /** 验证多子槽数组按声明展开，单子槽与无声明槽保持原样。 */
   it('按槽声明展开多子槽行表，单子槽与无声明槽原样保留', () => {
     const rows = [
       { slotKey: 'rows', index: 0, fieldKey: 'rows[0].value', label: 'A' },
@@ -122,7 +137,9 @@ describe('摊成面板行', () => {
   })
 })
 
+/** 删除数组行测试。 */
 describe('删一行', () => {
+  /** 验证删行后后续行号连续前移且不影响其他槽绑定。 */
   it('其后各行整体前移，行号仍连续且从 0 起', () => {
     const bindings = [
       binding('rows[0].value'),
@@ -136,6 +153,7 @@ describe('删一行', () => {
     ).toEqual(['rows[0].value', 'rows[1].value', 'other'])
   })
 
+  /** 验证行前移时保留原绑定记录标识。 */
   it('前移不改 id——绑定 id 一经创建永不改变', () => {
     const bindings = [
       binding('rows[0].value', 'b0'),
@@ -147,6 +165,7 @@ describe('删一行', () => {
     ])
   })
 
+  /** 验证删除末行时其余绑定保持不变。 */
   it('删最后一行时其余不动', () => {
     const bindings = [binding('rows[0].value'), binding('rows[1].value')]
 
@@ -155,7 +174,14 @@ describe('删一行', () => {
     ).toEqual(['rows[0].value'])
   })
 
+  /** 验证删行时同步前移计算绑定输入引用并清理失效计算项。 */
   it('删行时同步前移并清理计算绑定的 computeJson.inputs，防止断链与自引用', () => {
+    /**
+     * 构造测试用计算绑定记录。
+     * @param fieldKey 绑定目标字段键
+     * @param op 计算操作类型
+     * @param inputs 引用的输入字段键列表
+     */
     const computed = (
       fieldKey: string,
       op: 'sum' | 'diff' | 'ratio',
@@ -170,17 +196,13 @@ describe('删一行', () => {
       binding('rows[0].value', 'b0'),
       binding('rows[1].value', 'b1'),
       binding('rows[2].value', 'b2'),
-      // 引用被删行 rows[0] 和前移行 rows[1]、rows[2]：删掉 rows[0] 后应保留 ['rows[0].value', 'rows[1].value']
       computed('summary', 'sum', [
         'rows[0].value',
         'rows[1].value',
         'rows[2].value',
       ]),
-      // 仅引用被删行 rows[0]：输入清空后应整条清理
       computed('onlyDeleted', 'sum', ['rows[0].value']),
-      // ratio 依赖 rows[0] 与 rows[1]：删掉 rows[0] 后不足 2 个输入，应整条清理
       computed('brokenRatio', 'ratio', ['rows[0].value', 'rows[1].value']),
-      // 未引用被删行、仅引用后移的两行：保持 diff 顺序前移
       computed('keptDiff', 'diff', ['rows[2].value', 'rows[1].value']),
     ]
 

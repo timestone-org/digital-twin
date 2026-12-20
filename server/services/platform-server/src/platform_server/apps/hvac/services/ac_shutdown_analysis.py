@@ -25,10 +25,10 @@ from platform_server.apps.hvac.services.ac_startup_rules import (
     Frame,
 )
 
-_MINUTE = timedelta(minutes=1)
-_MIN_SAMPLES = 3
-_SOURCE_BUDGET_S = 10
-_MAX_ADVANCE_MINUTES = 180
+_MINUTE = timedelta(minutes=1)  # 单分钟时间间隔
+_MIN_SAMPLES = 3  # 分析所需最少样本数
+_SOURCE_BUDGET_S = 10  # 历史数据读取超时预算（秒）
+_MAX_ADVANCE_MINUTES = 180  # 最大提前关机分钟数上限
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,7 @@ class ShutdownObserver:
         timezone: str,
         expected: Sequence[RoomUnit] | None = None,
     ) -> None:
+        """初始化全停观测器。Args: units, timezone, expected。"""
         self.units = units
         self.timezone = timezone
         self.expected = expected
@@ -70,6 +71,7 @@ class ShutdownObserver:
             self.previous = frame
 
     def _observe(self, previous: Frame, frame: Frame) -> None:
+        """根据相邻帧推进当前全停观测状态。Args: previous, frame。"""
         if not _is_contiguous_stop(previous, frame):
             self.active = None
             return
@@ -139,6 +141,7 @@ def _is_contiguous_stop(previous: Frame, current: Frame) -> bool:
 
 
 def _has_observations(frame: Frame) -> bool:
+    """判断帧内全部机组的必要观测值是否有效。Args: frame。"""
     return frame.is_valid and all(
         _in_observed_range(values.get(METRIC_FAN_FREQUENCY))
         and _in_observed_range(
@@ -151,6 +154,7 @@ def _has_observations(frame: Frame) -> bool:
 def _in_observed_range(
     value: float | None, *, maximum: int | None = None
 ) -> bool:
+    """判断观测数值是否有限且处于合理范围。Args: value, maximum。"""
     return (
         value is not None
         and math.isfinite(value)
@@ -165,6 +169,10 @@ def _is_comparable(
     at: datetime,
     timezone: str,
 ) -> bool:
+    """校验指定时刻的机组配置是否与预期一致。
+
+    Args: units, expected, at, timezone。
+    """
     return all(
         unit.at(at, timezone) == fixed
         for unit, fixed in zip(units, expected, strict=True)

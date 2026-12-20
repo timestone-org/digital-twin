@@ -1,11 +1,4 @@
-/**
- * @fileoverview 「选车间 → 选房间」的两条不变式：选中的房间必须属于当前车间；
- * 铺表单时给的车间与房间要一起活下来。
- *
- * ⚠ 这两条会互相打架：清房间清早了，编辑弹窗一打开就把刚铺进去的房间清掉；
- * 清晚了或不清，换车间后会拿着上一个车间的房间去筛，筛出来是空的而界面看着
- * 一切正常。所以两条一起钉。
- */
+/** @fileoverview 车间与房间级联选择组合式函数的状态联动与错误处理单元测试。 */
 import { defineComponent, nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +10,11 @@ import {
   type LocationPicker,
 } from '@/features/hvac/useLocationPicker'
 
+/**
+ * 构造测试用车间数据。
+ * @param id 车间标识
+ * @param name 车间名称
+ */
 function workshop(id: string, name: string): Workshop {
   return {
     id,
@@ -28,6 +26,11 @@ function workshop(id: string, name: string): Workshop {
   }
 }
 
+/**
+ * 构造测试用房间数据。
+ * @param id 房间标识
+ * @param workshopId 所属车间标识
+ */
 function room(id: string, workshopId: string): Room {
   return {
     id,
@@ -39,14 +42,22 @@ function room(id: string, workshopId: string): Room {
   }
 }
 
+/**
+ * 将列表包装为单页响应结构。
+ * @param items 当前页数据项
+ */
 function onePage<T>(items: T[]): Page<T> {
   return { items, page: 1, size: 200, total: items.length }
 }
 
-/** 组合式函数要在组件里才有生命周期，挂一个空壳把它取出来。 */
+/**
+ * 在宿主组件中挂载并返回位置选择器实例。
+ * @param placeholder 下拉选项的占位文案
+ */
 function mountPicker(placeholder?: string): LocationPicker {
   let picker: LocationPicker | null = null
   const Host = defineComponent({
+    /** 初始化并暴露待测位置选择器实例。 */
     setup() {
       picker = useLocationPicker(placeholder)
       return () => null
@@ -76,7 +87,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证 useLocationPicker 的级联加载、状态同步与异常边界。 */
 describe('useLocationPicker', () => {
+  /** 验证选定车间后才加载对应房间列表。 */
   it('选了车间才去拉它的房间', async () => {
     const picker = mountPicker()
     await picker.loadWorkshops()
@@ -89,6 +102,7 @@ describe('useLocationPicker', () => {
     expect(picker.rooms.value.map((item) => item.id)).toEqual(['r1', 'r2'])
   })
 
+  /** 验证切换车间时清除不属于新车间的已选房间。 */
   it('换车间会作废不属于新车间的房间', async () => {
     const picker = mountPicker()
     picker.select('w1', 'r1')
@@ -102,9 +116,8 @@ describe('useLocationPicker', () => {
     expect(picker.roomId.value).toBe('')
   })
 
+  /** 验证初始化同时指定车间与房间时两者均保留。 */
   it('铺表单时给的车间与房间一起活下来', async () => {
-    // ⚠ 这条钉的是「清房间不能清在房间列表回来之前」：清早了，编辑弹窗打开
-    // 时房间就是空的，而车间显示得好好的
     const picker = mountPicker()
     picker.select('w1', 'r2')
     await nextTick()
@@ -113,6 +126,7 @@ describe('useLocationPicker', () => {
     expect(picker.roomId.value).toBe('r2')
   })
 
+  /** 验证清空车间时同步清空房间列表与已选房间。 */
   it('把车间清空时房间跟着清空', async () => {
     const picker = mountPicker()
     picker.select('w1', 'r1')
@@ -126,6 +140,7 @@ describe('useLocationPicker', () => {
     expect(picker.rooms.value).toEqual([])
   })
 
+  /** 验证传入占位文案时选择器头部追加全部选项。 */
   it('给了占位文案就在两个选择器前各多一项「全部」', async () => {
     const picker = mountPicker('全部')
     await picker.loadWorkshops()
@@ -135,6 +150,7 @@ describe('useLocationPicker', () => {
     })
   })
 
+  /** 验证车间列表加载失败时记录可读错误并保持列表为空。 */
   it('车间取回失败时留一句能给用户看的话', async () => {
     vi.mocked(hvac.listWorkshops).mockRejectedValue(new Error('boom'))
     const picker = mountPicker()
@@ -143,8 +159,8 @@ describe('useLocationPicker', () => {
     expect(picker.workshops.value).toEqual([])
   })
 
+  /** 验证房间列表加载失败时清空列表、重置选中项并记录错误。 */
   it('房间取回失败时清空列表并作废已选房间', async () => {
-    // 留着一个查不到归属的房间 id，筛出来是空的而界面看着一切正常
     const picker = mountPicker()
     picker.select('w1', 'r1')
     await nextTick()
@@ -159,6 +175,7 @@ describe('useLocationPicker', () => {
     expect(picker.error.value).not.toBeNull()
   })
 
+  /** 验证车间总数超过单页上限时设置部分加载标记。 */
   it('车间数超出单次取回上限时标记出来', async () => {
     vi.mocked(hvac.listWorkshops).mockResolvedValue({
       items: [workshop('w1', '一车间')],

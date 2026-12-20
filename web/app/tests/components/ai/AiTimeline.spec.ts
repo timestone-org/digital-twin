@@ -1,11 +1,5 @@
 /**
- * @fileoverview 时间线契约：工具调用块不上屏、助手回答支持一键复制清洗后的正文、
- * 向上回看历史时露出回到底部按钮。
- *
- * ⚠ 这一条必须**真挂载**：过滤是在模板里接上去的，而模板里 prop 名写错、
- * 或者干脆忘了接，typecheck 与 lint 双双放行（见 [[vue-props-slots-unchecked]]）。
- * 纯函数那一层已经在 `features/ai/toolCallText.test.ts` 里守着了，这里守的是
- * 「它真的被接上了」。
+ * @fileoverview 助手时间线组件测试：验证工具调用标记过滤、回答正文复制与回到底部交互。
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import AiTimeline from '@/components/ai/AiTimeline.vue'
 import type { ChatEntry } from '@/features/ai/conversationLog'
 
+// 含工具调用标记的测试文本
 const WRITTEN = [
   '先看看原文。',
   '<tool_call>',
@@ -22,6 +17,10 @@ const WRITTEN = [
   '</tool_call>',
 ].join('\n')
 
+/**
+ * 挂载展示指定条目列表的时间线组件。
+ * @param entries 对话条目列表
+ */
 function timelineOf(entries: ChatEntry[]) {
   return mount(AiTimeline, { props: { entries } })
 }
@@ -31,7 +30,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证工具调用标记不会直接展示在时间线中。 */
 describe('工具调用块不上屏', () => {
+  /** 验证助手回复只保留正文并过滤工具调用标记。 */
   it('助手那一条只留人话', () => {
     const wrapper = timelineOf([{ id: 'e1', role: 'assistant', text: WRITTEN }])
 
@@ -40,12 +41,14 @@ describe('工具调用块不上屏', () => {
     expect(wrapper.text()).not.toContain('kb.read_chunk')
   })
 
+  /** 验证思考条目同样过滤工具调用标记。 */
   it('思考那一路也一样——服务端从不捡它，只能在这里挡', () => {
     const wrapper = timelineOf([{ id: 'e1', role: 'reasoning', text: WRITTEN }])
 
     expect(wrapper.text()).not.toContain('<tool_call>')
   })
 
+  /** 验证条目仅包含工具调用标记时不渲染空气泡。 */
   it('整条都是块时不占一个空气泡', () => {
     const wrapper = timelineOf([
       { id: 'e1', role: 'assistant', text: '<tool_call>x</tool_call>' },
@@ -54,6 +57,7 @@ describe('工具调用块不上屏', () => {
     expect(wrapper.find('.ai-said').exists()).toBe(false)
   })
 
+  /** 验证普通回复内容完整保留不被修改。 */
   it('正常那一条一个字都不动', () => {
     const wrapper = timelineOf([
       { id: 'e1', role: 'assistant', text: '上限是 65 ℃。' },
@@ -63,7 +67,9 @@ describe('工具调用块不上屏', () => {
   })
 })
 
+/** 验证时间线的复制与滚动定位交互。 */
 describe('阅读交互增强', () => {
+  /** 验证完成后的回答支持复制清洗正文并在定时后恢复按钮状态。 */
   it('助手完成回答后可一键复制清洗正文，并在定时后复位', async () => {
     vi.useFakeTimers()
     const writeText = vi.fn(() => Promise.resolve())
@@ -88,6 +94,7 @@ describe('阅读交互增强', () => {
     wrapper.unmount()
   })
 
+  /** 验证流式生成过程中不显示复制按钮。 */
   it('流式输出期间不渲染复制按钮', () => {
     const wrapper = timelineOf([
       { id: 'e1', role: 'assistant', text: '生成中', isStreaming: true },
@@ -95,6 +102,7 @@ describe('阅读交互增强', () => {
     expect(wrapper.find('button[aria-label="复制回答"]').exists()).toBe(false)
   })
 
+  /** 验证离开底部后显示回到底部按钮且点击可滚动到底。 */
   it('向上滚动离开底部后出现回到底部按钮，点击滚回最底', async () => {
     const wrapper = timelineOf([
       { id: 'e1', role: 'user', text: '问一句' },

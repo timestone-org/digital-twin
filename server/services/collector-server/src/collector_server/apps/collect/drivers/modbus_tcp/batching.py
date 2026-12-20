@@ -1,4 +1,4 @@
-"""把连续 Modbus 地址合成有上限的只读请求。"""
+"""提供连续 Modbus 地址的只读分批合并能力。"""
 
 from dataclasses import dataclass
 
@@ -11,7 +11,7 @@ from collectwire.modbus import BIT_AREAS
 
 @dataclass(frozen=True)
 class ReadBatch:
-    """一个协议读请求及其覆盖点位。"""
+    """表示单次 Modbus 读请求及其覆盖的点位集合。"""
 
     area: str
     offset: int
@@ -22,7 +22,7 @@ class ReadBatch:
 def build_batches(
     points: list[ModbusPoint], *, max_registers: int, max_bits: int
 ) -> tuple[ReadBatch, ...]:
-    """只合并相邻或重叠地址，不跨未批准的间隙。
+    """按上限将相邻或重叠地址合并为读批次。
 
     Args: points, max_registers, max_bits。
     """
@@ -49,6 +49,10 @@ def build_batches(
 
 
 def _fits(first: ModbusPoint, point: ModbusPoint, end: int, limit: int) -> bool:
+    """判断点位是否可并入当前读批次。
+
+    Args: first, point, end, limit。
+    """
     return (
         first.area == point.area
         and point.offset <= end
@@ -57,6 +61,10 @@ def _fits(first: ModbusPoint, point: ModbusPoint, end: int, limit: int) -> bool:
 
 
 def _batch(points: list[ModbusPoint], end: int) -> ReadBatch:
+    """根据当前点位列表与结束偏移构建读批次。
+
+    Args: points, end。
+    """
     start = points[0].offset
     return ReadBatch(
         area=points[0].area,

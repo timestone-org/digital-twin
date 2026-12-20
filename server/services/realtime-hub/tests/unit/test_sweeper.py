@@ -1,9 +1,4 @@
-"""匿名连接的授权复核。
-
-⚠ 守的是「撤回必须是真的」：一条已经连上的匿名连接手里握着握手那一刻解出来
-的授权，此后没有任何一处会重判它——公开大屏一开就是几天，少了这一支，撤回
-对已连上的人从未发生（ADR-0014 §二 / ADR-0021）。
-"""
+"""验证匿名连接授权复核的保留、撤回、过期关闭与异常处理契约。"""
 
 import asyncio
 import uuid
@@ -32,17 +27,19 @@ from realtime_hub.container import Container
 
 from lib.utils.timeutils import utcnow
 
-TICKET = "public-ticket-1"
-TOPIC = "dashboard:2b0f0e0e-0000-4000-8000-000000000001"
+TICKET = "public-ticket-1"  # 测试公开访问票据
+TOPIC = "dashboard:2b0f0e0e-0000-4000-8000-000000000001"  # 测试大屏主题
 
 
 class FakeGrants:
-    """只回「这些指纹还活着」的假授权表。"""
+    """按固定映射返回存活授权票据的假授权表。"""
 
     def __init__(self, granted: dict[str, str]) -> None:
+        """初始化存活授权映射。Args: granted。"""
         self.granted = granted
 
     async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
+        """筛选给定票据指纹中仍存活的授权。Args: ticket_hashes。"""
         return {
             item: topic
             for item, topic in self.granted.items()
@@ -53,19 +50,19 @@ class FakeGrants:
 def _anonymous(
     *, ttl_s: int = 3600, ticket: str = TICKET
 ) -> tuple[Connection, list[int]]:
-    """造一条匿名连接，连同「它被用什么码关过」的记录一起回。
-
-    Args: ttl_s, ticket。
-    """
+    """构造匿名连接并返回其关闭状态码记录列表。Args: ttl_s, ticket。"""
     closed: list[int] = []
 
     async def send(_message: dict[str, object]) -> None:
-        return None
+        """丢弃待发送的 JSON 消息。Args: _message。"""
+        return None  # noqa: RET501
 
     async def send_frame(_frame: str) -> None:
-        return None
+        """丢弃待发送的文本帧。Args: _frame。"""
+        return None  # noqa: RET501
 
     async def close(code: int) -> None:
+        """记录连接关闭状态码。Args: code。"""
         closed.append(code)
 
     now = utcnow()
@@ -87,13 +84,18 @@ def _anonymous(
 
 
 def _logged_in() -> Connection:
+    """构造用于验证不受复核影响的已登录连接。"""
+
     async def send(_message: dict[str, object]) -> None:
-        return None
+        """丢弃待发送的 JSON 消息。Args: _message。"""
+        return None  # noqa: RET501
 
     async def send_frame(_frame: str) -> None:
-        return None
+        """丢弃待发送的文本帧。Args: _frame。"""
+        return None  # noqa: RET501
 
     async def close(_code: int) -> None:
+        """断言登录态连接不会被授权复核关闭。Args: _code。"""
         raise AssertionError("登录态连接不该被授权复核关掉")
 
     now = utcnow()
@@ -101,7 +103,6 @@ def _logged_in() -> Connection:
         id=uuid.uuid4(),
         user_id=uuid.uuid4(),
         codes=frozenset({"dashboard:view"}),
-        # 已经过期也不关：登录态的到期由收发循环与换票那条路负责
         expires_at=now - timedelta(seconds=1),
         send=send,
         send_frame=send_frame,
@@ -112,6 +113,7 @@ def _logged_in() -> Connection:
 def _sweeper(
     connections: ConnectionRegistry, granted: dict[str, str]
 ) -> PublicConnectionSweeper:
+    """构造使用假授权表的匿名连接复核器。Args: connections, granted。"""
     return PublicConnectionSweeper(
         connections=connections,
         grants=FakeGrants(granted),  # type: ignore[arg-type]  # 结构相同的假件
@@ -120,6 +122,7 @@ def _sweeper(
 
 
 async def test_a_live_grant_keeps_the_connection() -> None:
+    """验证授权仍有效时保留匿名连接。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
     await connections.add(connection)
@@ -130,40 +133,40 @@ async def test_a_live_grant_keeps_the_connection() -> None:
 
 
 async def test_a_revoked_grant_closes_the_connection() -> None:
+    """验证授权撤回时以约定关闭码断开匿名连接。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
     await connections.add(connection)
     sweeper = _sweeper(connections, {})
 
     assert await sweeper.sweep_once() == 1
-    # ⚠ 用可重试的那一档而不是 1008：撤回与「推送方还没对账到这枚新票据」在
-    # 客户端看来一样，后者只要等一轮对账
     assert closed == [CLOSE_PUBLIC_GRANT_REVOKED]
 
 
 async def test_a_grant_pointing_elsewhere_closes_the_connection() -> None:
+    """验证授权改指其他主题时断开旧匿名连接。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
     await connections.add(connection)
     sweeper = _sweeper(connections, {ticket_fingerprint(TICKET): "别的主题"})
 
     assert await sweeper.sweep_once() == 1
-    # 同一枚票据改指另一张屏，说明推送方那边换了口径，而这条连接还订在旧主题上
     assert closed == [CLOSE_PUBLIC_GRANT_REVOKED]
 
 
 async def test_an_expired_connection_is_closed_with_the_reauth_code() -> None:
+    """验证过期的匿名连接以换票重连码关闭。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous(ttl_s=-1)
     await connections.add(connection)
     sweeper = _sweeper(connections, {ticket_fingerprint(TICKET): TOPIC})
 
     assert await sweeper.sweep_once() == 1
-    # 4001 的语义是「换票重连」，客户端拿同一枚票据重连即可
     assert closed == [CLOSE_TOKEN_EXPIRED]
 
 
 async def test_logged_in_connections_are_left_alone() -> None:
+    """验证复核过程忽略已登录连接。"""
     connections = ConnectionRegistry()
     await connections.add(_logged_in())
     sweeper = _sweeper(connections, {})
@@ -172,8 +175,13 @@ async def test_logged_in_connections_are_left_alone() -> None:
 
 
 async def test_no_anonymous_connection_means_no_query() -> None:
+    """验证无匿名连接时不发起授权查询。"""
+
     class Exploding:
+        """若被调用即断言失败的假授权表。"""
+
         async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
+            """拒绝意外的授权查询。Args: ticket_hashes。"""
             raise AssertionError(f"没有匿名连接时不该打库：{ticket_hashes}")
 
     connections = ConnectionRegistry()
@@ -188,6 +196,7 @@ async def test_no_anonymous_connection_means_no_query() -> None:
 
 
 async def test_the_loop_sweeps_until_it_is_stopped() -> None:
+    """验证复核循环启动幂等并持续执行至停止。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
     await connections.add(connection)
@@ -198,32 +207,35 @@ async def test_the_loop_sweeps_until_it_is_stopped() -> None:
     )
 
     await sweeper.start()
-    # 起两次是幂等的：重复起会让同一轮复核跑两遍
     await sweeper.start()
     await asyncio.sleep(0.05)
     await sweeper.stop()
 
-    # ⚠ 只断言「关过」：真实链路里关掉 socket 会让收发循环把连接摘掉，而这里
-    # 的假件不摘，于是每一轮都会再关一次——那不是被测的行为
     assert closed[0] == CLOSE_PUBLIC_GRANT_REVOKED
 
 
 async def test_stopping_a_sweeper_that_never_started_is_safe() -> None:
+    """验证停止未启动的复核器不会报错。"""
     connections = ConnectionRegistry()
     sweeper = _sweeper(connections, {})
 
-    # 关停路径不该依赖启动是否发生过
     await sweeper.stop()
 
     assert await sweeper.sweep_once() == 0
 
 
 async def test_one_bad_round_does_not_stop_the_loop() -> None:
+    """验证单轮查询失败不会终止后续周期复核。"""
+
     class Flaky:
+        """首轮抛出异常、后续正常返回的假授权表。"""
+
         def __init__(self) -> None:
+            """初始化轮次计数器。"""
             self.rounds = 0
 
         async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
+            """首轮失败其余轮次返回全部存活。Args: ticket_hashes。"""
             self.rounds += 1
             if self.rounds == 1:
                 raise RuntimeError("库抖了一下")
@@ -243,19 +255,23 @@ async def test_one_bad_round_does_not_stop_the_loop() -> None:
     await asyncio.sleep(0.06)
     await sweeper.stop()
 
-    # ⚠ 单轮失败只记日志：库抖一下不该让复核这条支线永久停摆，而那种停摆是静默的
     assert grants.rounds > 1
     assert closed == []
 
 
 async def test_a_connection_that_cannot_be_closed_is_skipped() -> None:
+    """验证关闭抛错的连接会被跳过而不中断本轮复核。"""
+
     async def send(_message: dict[str, object]) -> None:
-        return None
+        """丢弃待发送的 JSON 消息。Args: _message。"""
+        return None  # noqa: RET501
 
     async def send_frame(_frame: str) -> None:
-        return None
+        """丢弃待发送的文本帧。Args: _frame。"""
+        return None  # noqa: RET501
 
     async def close(_code: int) -> None:
+        """模拟连接已断开导致的关闭错误。Args: _code。"""
         raise ConnectionResetError("socket 已死")
 
     now = utcnow()
@@ -278,16 +294,19 @@ async def test_a_connection_that_cannot_be_closed_is_skipped() -> None:
     )
     sweeper = _sweeper(connections, {})
 
-    # 对端可能已经走了；摘除由收发循环的 finally 负责，这里不该抛
     assert await sweeper.sweep_once() == 0
 
 
 async def test_a_connection_without_a_close_port_is_skipped() -> None:
+    """验证缺少关闭回调的连接会被安全跳过。"""
+
     async def send(_message: dict[str, object]) -> None:
-        return None
+        """丢弃待发送的 JSON 消息。Args: _message。"""
+        return None  # noqa: RET501
 
     async def send_frame(_frame: str) -> None:
-        return None
+        """丢弃待发送的文本帧。Args: _frame。"""
+        return None  # noqa: RET501
 
     now = utcnow()
     connections = ConnectionRegistry()
@@ -314,14 +333,14 @@ async def test_a_connection_without_a_close_port_is_skipped() -> None:
 async def test_a_stuck_close_neither_stalls_the_sweep_nor_keeps_the_feed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ⚠ 对端在 TCP 层不读时 close 会一直挂着：不限时，一轮复核能拖到几分钟，
-    # 本副本其它票据的撤回一起延后；关不掉也要先摘索引，撤回才算数
+    """验证关闭卡住不阻塞其他连接且仍摘除原连接。Args: monkeypatch。"""
     monkeypatch.setattr(sweeper_module, "CLOSE_TIMEOUT_S", 0.05)
     connections = ConnectionRegistry()
     stuck, _stuck_closed = _anonymous()
     other, other_closed = _anonymous()
 
     async def never_closes(_code: int) -> None:
+        """模拟永久挂起的关闭操作。Args: _code。"""
         await asyncio.Event().wait()
 
     stuck.close = never_closes
@@ -340,21 +359,22 @@ async def test_a_stuck_close_neither_stalls_the_sweep_nor_keeps_the_feed(
 
 
 class _SilentSocket:
-    """不收帧、关闭也卡住的 socket：对端在 TCP 层停读的样子。"""
+    """接收与关闭均保持挂起的假连接。"""
 
     async def receive(self) -> dict[str, object]:
+        """保持等待模拟对端无入站消息。"""
         await asyncio.Event().wait()
         raise AssertionError("静默连接不会收到入站帧")
 
     async def close(self, _code: int) -> None:
+        """保持等待模拟关闭挂起。Args: _code。"""
         await asyncio.Event().wait()
 
 
 async def test_a_stuck_close_still_ends_that_connections_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ⚠ 摘了索引但收发循环还在，就是一条不再收数据、也没被告知撤回的僵尸：
-    # 屏上停在旧值直到票据到期（默认一小时），对端恢复了也不会重连
+    """验证关闭卡住时被摘除连接的收发循环仍能结束。Args: monkeypatch。"""
     monkeypatch.setattr(sweeper_module, "CLOSE_TIMEOUT_S", 0.05)
     connections = ConnectionRegistry()
     stuck, _closed = _anonymous()
@@ -380,12 +400,13 @@ async def test_a_stuck_close_still_ends_that_connections_loop(
 
 
 async def test_sweeper_removes_connection_before_calling_close() -> None:
-    """复核关连接前必须先摘除索引，防止扇出与收发循环撞上已关闭的 socket。"""
+    """验证复核器在调用关闭前已将连接从注册表移除。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
     seen_in_registry_during_close: list[bool] = []
 
     async def recording_close(code: int) -> None:
+        """记录关闭回调执行时连接是否仍在注册表。Args: code。"""
         seen_in_registry_during_close.append(
             await connections.get(connection.id) is not None
         )

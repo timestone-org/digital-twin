@@ -1,10 +1,4 @@
-"""项目自定义主题的增删改查。事务边界在这一层：crud 不提交，api 不写业务。
-
-主题整组存在 `dashboard_projects.custom_themes_json` 这一个 JSONB 数组里，
-故每一次增删改都是「整组读 → 改一项 → 整组写回」。⚠ 这三步必须锁着项目行
-在**同一个事务**里做，否则两个人同时加主题会各自读到同一份旧数组、各自写回
-自己那一份，后写的把先写的整个盖掉——两边都收到 200，谁也不知道丢了一套。
-"""
+"""提供项目自定义主题的查询、创建、更新与删除功能。"""
 
 import uuid
 from collections.abc import Sequence
@@ -39,7 +33,7 @@ _logger = get_logger("platform.dashboard.theme")
 async def list_themes(
     session: AsyncSession, *, project_id: uuid.UUID
 ) -> list[ThemeOut]:
-    """列出项目下全部自定义主题，顺序即存储顺序。
+    """列出指定项目下的全部自定义主题。
 
     Args: session, project_id。
     """
@@ -50,7 +44,7 @@ async def list_themes(
 async def create_theme(
     session: AsyncSession, *, project_id: uuid.UUID, payload: ThemeCreateIn
 ) -> ThemeOut:
-    """新建一套自定义主题，追加在数组末尾。
+    """为指定项目新增一套自定义主题。
 
     Args: session, project_id, payload。
     """
@@ -80,7 +74,7 @@ async def update_theme(
     theme_id: uuid.UUID,
     payload: ThemeUpdateIn,
 ) -> ThemeOut:
-    """改一套自定义主题。缺省的字段不动。
+    """更新指定项目的自定义主题。
 
     Args: session, project_id, theme_id, payload。
     """
@@ -103,10 +97,8 @@ async def update_theme(
 async def delete_theme(
     session: AsyncSession, *, project_id: uuid.UUID, theme_id: uuid.UUID
 ) -> None:
-    """删一套自定义主题。
+    """删除指定项目的自定义主题。
 
-    ⚠ 引用这套主题的大屏一张都不动：它们 resolve 时自然回退到项目默认或内置
-    主题。联动改屏才是危险的——删一套配色不该悄悄改写别人正在展播的画面。
     Args: session, project_id, theme_id。
     """
     project = await locked_project(session, project_id)
@@ -125,11 +117,8 @@ async def delete_theme(
 async def locked_project(
     session: AsyncSession, project_id: uuid.UUID
 ) -> DashboardProject:
-    """取项目并锁住这一行，直到本事务结束。取不到即 404。
+    """获取指定项目用于更新主题，不存在或冲突时抛出异常。
 
-    ⚠ `populate_existing` 不能省：同一事务里若别处已经加载过这个项目，
-    SQLAlchemy 会把身份映射里那份**加锁之前**的属性原样交回来，锁是拿到了，
-    读到的数组却还是旧的，于是照样覆盖。
     Args: session, project_id。
     """
     try:
@@ -152,20 +141,16 @@ async def locked_project(
 
 
 def decode_themes(raw: Sequence[Any]) -> list[ThemeOut]:
-    """把 JSONB 数组收敛成主题列表。
+    """将原始主题集合校验并转换为主题对象列表。
 
-    ⚠ `Any` 只在这一处：JSONB 出来就是无类型的，故进门第一件事就是逐项过
-    模型，后面的代码再也拿不到裸 JSON。
     Args: raw。
     """
     return [ThemeOut.model_validate(item) for item in raw]
 
 
 def store_themes(project: DashboardProject, themes: Sequence[ThemeOut]) -> None:
-    """整组写回项目。
+    """将主题列表整体写回项目对象。
 
-    ⚠ 必须整个换一个新列表：JSONB 列上没有变更跟踪，就地 `append` 或改元素
-    SQLAlchemy 一律看不见，flush 时一条 UPDATE 都不发，接口却照样回 200。
     Args: project, themes。
     """
     project.custom_themes_json = [
@@ -174,7 +159,7 @@ def store_themes(project: DashboardProject, themes: Sequence[ThemeOut]) -> None:
 
 
 def index_of(themes: Sequence[ThemeOut], theme_id: uuid.UUID) -> int:
-    """主题在数组里的下标，找不到即 404。
+    """查找指定主题在列表中的位置，不存在时抛出未找到异常。
 
     Args: themes, theme_id。
     """

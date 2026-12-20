@@ -1,4 +1,4 @@
-"""订阅模型流式工具调用在完整回执处保留参数、身份与执行次数。"""
+"""验证订阅模型流式工具调用的参数完整性、身份一致性与用量保留契约。"""
 
 import json
 from collections.abc import Sequence
@@ -21,12 +21,20 @@ from llmcore.guard import GuardedModel, usage_of
 
 @dataclass(frozen=True)
 class _Token:
+    """提供测试用的令牌数据结构。"""
+
     access_token: str = "mock-access-token"
     account_id: str | None = "mock-account"
 
 
 class _TokenSource:
+    """提供测试用的固定令牌来源。"""
+
     async def usable(self, provider: str) -> _Token:
+        """返回指定提供方的测试令牌。
+
+        Args: provider。
+        """
         assert provider == "mock-provider"
         return _Token()
 
@@ -50,10 +58,12 @@ def _items(count: int) -> list[dict[str, object]]:
 
 
 def _event(kind: str, **payload: object) -> dict[str, object]:
+    """构造指定类型的事件字典。Args: kind, payload。"""
     return {"type": kind, **payload}
 
 
 def _added(index: int, item: dict[str, object]) -> dict[str, object]:
+    """构造工具输出项新增事件。Args: index, item。"""
     return _event(
         "response.output_item.added",
         output_index=index,
@@ -103,7 +113,7 @@ def _response(
 
 
 def _sse(events: Sequence[dict[str, object]]) -> bytes:
-    """把事件编码为 SDK 实际读取的 SSE。Args: events。"""
+    """把事件序列编码为服务端事件流字节。Args: events。"""
     parts: list[str] = []
     for index, event in enumerate(events):
         payload = json.dumps(
@@ -117,8 +127,7 @@ def _model(
     api_client: AsyncOpenAI,
     output_version: Literal["v0", "responses/v1"] | None,
 ) -> ChatOpenAI:
-    """构造真实订阅模型并注入 HTTP 假件。Args: api_client, output_version。"""
-    # ⚠ 生产构造器返回的模型属于 ChatOpenAI，HTTP 客户端是公开注入字段。
+    """构造注入模拟传输客户端的订阅模型。Args: api_client, output_version。"""
     model = cast(
         "ChatOpenAI",
         build_codex_model(
@@ -137,9 +146,10 @@ def _model(
 
 
 def _guarded(model: BaseChatModel, is_streaming: bool) -> GuardedModel:
-    """装配真实模型调用外壳。Args: model, is_streaming。"""
+    """装配带熔断保护的测试模型调用器。Args: model, is_streaming。"""
 
     async def source(choice: ModelChoice) -> BaseChatModel:
+        """返回测试用的对话模型实例。Args: choice。"""
         assert choice.kind == "chat"
         return model
 
@@ -159,9 +169,13 @@ async def _respond(
     seen: list[tuple[DeltaChannel, str]] | None = None,
     output_version: Literal["v0", "responses/v1"] | None = None,
 ) -> AIMessage:
-    """读 SSE。Args: events, is_streaming, seen, output_version。"""
+    """通过模拟流式响应执行一次模型调用。
+
+    Args: events, is_streaming, seen, output_version。
+    """
 
     def handle(request: httpx2.Request) -> httpx2.Response:
+        """返回预置事件流响应。Args: request。"""
         assert request.url.path == "/responses"
         return httpx2.Response(
             200,
@@ -182,6 +196,7 @@ async def _respond(
     ):
 
         def on_delta(channel: DeltaChannel, text: str) -> None:
+            """收集流式增量输出。Args: channel, text。"""
             if seen is not None:
                 seen.append((channel, text))
 
@@ -222,6 +237,7 @@ def _assert_calls(reply: AIMessage, count: int) -> None:
 async def test_done_only_calls_preserve_all_arguments(
     count: int, is_streaming: bool
 ) -> None:
+    """验证仅含完成回执的工具调用保留全部参数。Args: count, is_streaming。"""
     items = _items(count)
     events: list[dict[str, object]] = []
     for index, item in enumerate(items):
@@ -237,6 +253,7 @@ async def test_done_only_calls_preserve_all_arguments(
 
 
 async def test_interleaved_parallel_deltas_keep_their_call_identity() -> None:
+    """验证交错到达的并行工具增量保持各自调用身份。"""
     items = _items(3)
     events = [_added(index, item) for index, item in enumerate(items)]
     for part in range(2):
@@ -272,6 +289,7 @@ async def test_interleaved_parallel_deltas_keep_their_call_identity() -> None:
 async def test_incomplete_responses_cannot_execute_tools(
     is_streaming: bool,
 ) -> None:
+    """验证未完成的响应拒绝输出可执行工具调用。Args: is_streaming。"""
     items = _items(3)
     events = [_added(index, item) for index, item in enumerate(items)]
     events.append(
@@ -288,6 +306,7 @@ async def test_incomplete_responses_cannot_execute_tools(
 async def test_a_stream_without_completed_cannot_execute_tools(
     is_streaming: bool,
 ) -> None:
+    """验证缺少完成事件的流式响应拒绝输出工具调用。Args: is_streaming。"""
     items = _items(3)
     events: list[dict[str, object]] = []
     for index, item in enumerate(items):
@@ -305,6 +324,7 @@ async def test_a_stream_without_completed_cannot_execute_tools(
 async def test_final_arguments_must_be_complete_json_objects(
     arguments: str, is_streaming: bool
 ) -> None:
+    """验证终态工具参数必须为完整 JSON 对象。Args: arguments, is_streaming。"""
     items = [{**_items(1)[0], "arguments": arguments}]
     events = [
         _added(0, items[0]),
@@ -321,6 +341,7 @@ async def test_final_arguments_must_be_complete_json_objects(
 async def test_duplicate_call_ids_cannot_execute_tools(
     is_streaming: bool,
 ) -> None:
+    """验证包含重复调用标识的响应拒绝输出工具调用。Args: is_streaming。"""
     items = _items(3)
     items[1] = {**items[1], "call_id": "call-0"}
     events = [
@@ -348,6 +369,10 @@ async def test_duplicate_call_ids_cannot_execute_tools(
 async def test_terminal_tools_require_identity_and_completed_items(
     field: str, value: object, is_streaming: bool
 ) -> None:
+    """验证终态工具项必须具备身份与完成状态。
+
+    Args: field, value, is_streaming。
+    """
     items = [{**_items(1)[0], field: value}]
     events = [
         _event("response.completed", response=_response(items, "completed"))
@@ -363,6 +388,7 @@ async def test_terminal_tools_require_identity_and_completed_items(
 async def test_completed_output_alone_preserves_the_full_tool_batch(
     is_streaming: bool,
 ) -> None:
+    """验证仅靠完成事件输出也能保留整批工具调用。Args: is_streaming。"""
     events = [
         _event("response.completed", response=_response(_items(3), "completed"))
     ]
@@ -378,6 +404,7 @@ async def test_completed_output_alone_preserves_the_full_tool_batch(
 async def test_repeated_completed_events_emit_each_tool_call_once(
     is_streaming: bool,
 ) -> None:
+    """验证重复完成事件下每个工具调用只产出一次。Args: is_streaming。"""
     items = _items(3)
     completed = _event(
         "response.completed", response=_response(items, "completed")
@@ -450,6 +477,7 @@ def _non_tool_events() -> (
 async def test_text_reasoning_and_usage_survive_tool_collection(
     is_streaming: bool,
 ) -> None:
+    """验证收集工具调用时保留正文、推理摘要与用量。Args: is_streaming。"""
     events, outputs = _non_tool_events()
     item = _items(1)[0]
     events.append(_added(2, item))
@@ -486,6 +514,7 @@ async def test_text_reasoning_and_usage_survive_tool_collection(
 async def test_v0_preserves_text_reasoning_and_complete_tool_arguments(
     is_streaming: bool,
 ) -> None:
+    """验证旧版输出格式保留正文、推理摘要与完整工具参数。Args: is_streaming。"""
     events, outputs = _non_tool_events()
     item = _items(1)[0]
     events.append(_added(2, item))
@@ -520,6 +549,7 @@ async def test_v0_preserves_text_reasoning_and_complete_tool_arguments(
 async def test_incomplete_pure_text_still_preserves_the_partial_answer(
     is_streaming: bool,
 ) -> None:
+    """验证未完成的纯文本响应保留已输出的部分内容。Args: is_streaming。"""
     events, outputs = _non_tool_events()
     events.append(
         _event("response.incomplete", response=_response(outputs, "incomplete"))
@@ -533,6 +563,7 @@ async def test_incomplete_pure_text_still_preserves_the_partial_answer(
 
 
 async def test_deltas_and_done_receipts_emit_each_call_once() -> None:
+    """验证同时存在增量与完成回执时每个工具调用只产出一次。"""
     items = _items(3)
     events: list[dict[str, object]] = []
     for index, item in enumerate(items):

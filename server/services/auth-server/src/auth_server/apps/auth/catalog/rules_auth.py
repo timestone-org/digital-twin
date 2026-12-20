@@ -1,7 +1,4 @@
-"""闸 1 对 `/api/v1/auth` 的规则。
-
-⚠ 本段**故意不设 catch-all**：未枚举的路径落到「受管前缀无规则 = 拒绝」。
-"""
+"""定义认证与授权管理接口的内置路由权限规则。"""
 
 from auth_server.apps.auth.catalog.permissions import (
     ROLE_MANAGE,
@@ -14,9 +11,9 @@ from auth_server.apps.auth.catalog.permissions import (
 )
 from auth_server.apps.auth.catalog.specs import RouteRuleSpec
 
-_P = "/api/v1/auth"
+_P = "/api/v1/auth"  # 认证接口前缀
 
-AUTH_RULES: tuple[RouteRuleSpec, ...] = (
+AUTH_RULES: tuple[RouteRuleSpec, ...] = (  # 认证服务路由规则
     RouteRuleSpec(f"{_P}/health", "GET", priority=999, description="存活探针"),
     RouteRuleSpec(f"{_P}/ready", "GET", priority=999, description="就绪探针"),
     RouteRuleSpec(f"{_P}/docs", "GET", priority=998, description="文档"),

@@ -1,8 +1,4 @@
-"""空调台账面。读用 `ac:view`，写用 `ac:manage`。
-
-批量改派是动作端点（`:relocate`）而不是子资源：它不是「创建一个 relocate」，
-把动词标出来能让路由表、日志与权限规则一眼看出这是一次批量写。
-"""
+"""提供空调台账的查询、建档、更新、删除与批量改派接口。"""
 
 import uuid
 from typing import Annotated
@@ -25,8 +21,7 @@ from platform_server.apps.hvac.schemas import (
 from platform_server.apps.hvac.services import ac_unit_service
 from platform_server.settings import API_PREFIX
 
-# ⚠ 前缀取到服务段为止：集合级动作端点 `/ac-units:relocate` 与集合本身同级，
-# 挂在 `/ac-units` 前缀下就只能写成不合法的空路径。
+# 集合级动作端点与 /ac-units 同级，故前缀停在服务段
 router = APIRouter(prefix=API_PREFIX, tags=["ac-unit"])
 
 
@@ -35,7 +30,7 @@ def ac_unit_filters(
     room_id: uuid.UUID | None = None,
     workshop_id: uuid.UUID | None = None,
 ) -> AcUnitFilters:
-    """把三个 query 参数收成一个过滤条件对象。
+    """将查询参数封装为空调过滤条件对象。
 
     Args: q, room_id, workshop_id。
     """

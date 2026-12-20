@@ -28,6 +28,7 @@ pytestmark = pytest.mark.requires_postgres
 
 
 def _data_url(mime: str, raw: bytes) -> str:
+    """将二进制内容编码为 data URL 字符串。Args: mime, raw。"""
     return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 
@@ -36,7 +37,10 @@ async def test_effect_plugin_references_endpoint(
     object_store: FakeObjectStore,
     sign: SignHeaders,
 ) -> None:
-    """插件引用反查返回有序模型与方案摘要，缺插件返回 404，读权限可访问。"""
+    """验证插件引用反查结果、缺失 404 与读权限访问控制。
+
+    Args: app_client, object_store, sign。
+    """
     missing = await app_client.get(f"{PLUGINS_URL}/{uuid.uuid4()}/references")
     assert (missing.status_code, missing.json()["code"]) == (404, 41514)
 
@@ -106,7 +110,10 @@ async def test_effect_plugin_thumbnail_validation_and_replace(
     object_store: FakeObjectStore,
     sign: SignHeaders,
 ) -> None:
-    """封面上传校验格式、魔数、权限与体积，并在切换扩展名时清理旧对象。"""
+    """验证封面上传的格式、魔数、权限、体积校验与旧文件替换。
+
+    Args: app_client, object_store, sign。
+    """
     missing = await app_client.post(
         f"{PLUGINS_URL}/{uuid.uuid4()}:thumbnail",
         json={"data_url": _data_url("image/png", PNG)},
@@ -171,7 +178,10 @@ async def test_effect_plugin_captured_cover_preserved_across_import_and_seed(
     db_session: AsyncSession,
     object_store: FakeObjectStore,
 ) -> None:
-    """导入含清单封面的新版本或重复播种内置插件时保留已捕获封面。"""
+    """验证导入新版本或重复播种内置插件时保留已捕获封面。
+
+    Args: app_client, db_session, object_store。
+    """
     slug = "custom.cover-preserve"
     draft = await _import_shader(app_client, slug=slug, version="1.0.0")
     plugin_id = draft["plugin"]["id"]

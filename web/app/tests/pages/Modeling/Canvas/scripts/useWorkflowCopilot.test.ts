@@ -1,4 +1,4 @@
-/** @fileoverview 工作流提案的校验、确认、反馈与请求作废契约。 */
+/** @fileoverview 工作流助手组合式逻辑测试，覆盖提案校验、应用撤销、草稿防覆盖与请求取消。 */
 import type {
   ModelingGraph,
   ModelingGraphCheck,
@@ -51,6 +51,7 @@ const valid: ModelingGraphCheck = {
   known_columns: {},
 }
 
+/** 挂载测试宿主组件并返回工作流助手实例与图状态。 */
 function setupCopilot() {
   const graph = useModelingGraph()
   const applied = vi.fn((next: ModelingGraph) =>
@@ -62,6 +63,7 @@ function setupCopilot() {
   let captured: ReturnType<typeof useWorkflowCopilot> | undefined
   const wrapper = mount(
     defineComponent({
+      /** 初始化并捕获工作流助手组合式实例。 */
       setup() {
         captured = useWorkflowCopilot(
           () => ({
@@ -81,6 +83,7 @@ function setupCopilot() {
   return { copilot: captured, graph, applied, wrapper }
 }
 
+/** 工作流助手独立草稿与提案状态测试。 */
 describe('工作流助手的独立草稿', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -88,6 +91,7 @@ describe('工作流助手的独立草稿', () => {
     vi.mocked(validateModelingGraph).mockResolvedValue(valid)
   })
 
+  /** 验证提案校验完成后仅展示建议，经确认才应用并支持一步撤销。 */
   it('校验完成仅展示因果建议，确认才提交并支持一步撤销', async () => {
     const { copilot, graph, applied, wrapper } = setupCopilot()
     await copilot.submit('读取现有台账')
@@ -107,6 +111,7 @@ describe('工作流助手的独立草稿', () => {
     wrapper.unmount()
   })
 
+  /** 验证图校验返回错误时展示问题列表并拒绝应用提案。 */
   it('显示平台返回的图错误并拒绝应用', async () => {
     vi.mocked(validateModelingGraph).mockResolvedValue({
       is_valid: false,
@@ -122,6 +127,7 @@ describe('工作流助手的独立草稿', () => {
     wrapper.unmount()
   })
 
+  /** 验证提案生成后画布发生修改时阻止覆盖用户草稿。 */
   it('画布在提案生成后被编辑时禁止覆盖用户草稿', async () => {
     const { copilot, graph, applied, wrapper } = setupCopilot()
     await copilot.submit('读取数据')
@@ -140,7 +146,12 @@ describe('工作流助手的独立草稿', () => {
     wrapper.unmount()
   })
 
+  /** 验证取消旧请求后其迟到结果不会覆盖新一轮对话与提案。 */
   it('取消后的旧结果不会覆盖下一轮对话', async () => {
+    /**
+     * 结束被取消的旧提案请求。
+     * @param value 旧提案响应结果
+     */
     let resolveOld: (value: WorkflowProposalResponse) => void = () => undefined
     vi.mocked(requestWorkflowProposal).mockImplementationOnce(
       () =>

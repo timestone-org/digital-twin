@@ -1,14 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 形参表：调用点按这里的顺序填实参，公式体里写作 `{形参名}`。
- *
- * ⚠ 两档形参差在**实参能是什么**：`column` 只收裸列引用（`PREV` / `*_OVER` /
- * `*_ALL` 要知道是哪一列），`value` 收任意表达式。
- * ⚠ **`value` 形参的默认值不是界面预填**：它是「这个位置该放什么」的唯一声明。
- * 落在只收字面量的位置（时间窗、`PREV` 的期数）而没有默认值，保存必然失败，
- * 且后端报的是「时间窗必须是字符串字面量」——那句话说的是校验用的样例调用，
- * 而要改的是这一格（docs/DATASET_DESIGN.md §5.11）。所以提示写在这里。
- */
+/** @fileoverview 公式形参编辑列表，支持增删形参并维护名称、类型、显示名及默认值或提示。 */
 import type { DtSelectOption } from '@dt/contracts'
 import {
   DtButton,
@@ -30,6 +21,7 @@ import {
   type ParamDraft,
 } from '../scripts/formulaForm'
 
+// 可选的形参类型选项
 const KINDS: readonly DtSelectOption[] = [
   { value: 'column', label: '列引用' },
   { value: 'value', label: '取值' },
@@ -37,18 +29,20 @@ const KINDS: readonly DtSelectOption[] = [
 
 const props = defineProps<{
   params: readonly ParamDraft[]
-  /** 形参表整体的问题（重名、字符集、超量）。 */
   error: string
   disabled: boolean
 }>()
 
 const emit = defineEmits<{
   update: [params: ParamDraft[]]
-  /** 加一行。行号由弹窗那边发——计数器归它，不归这里 */
   add: []
 }>()
 
-/** 改一格：整表换成新数组，不就地改 prop。 */
+/**
+ * 更新指定形参行的字段并向外派发新列表。
+ * @param rowId 目标形参行标识
+ * @param change 待更新的字段集合
+ */
 function patch(rowId: string, change: Partial<ParamDraft>): void {
   emit(
     'update',
@@ -58,11 +52,20 @@ function patch(rowId: string, change: Partial<ParamDraft>): void {
   )
 }
 
+/**
+ * 切换指定形参行的参数类型。
+ * @param rowId 目标形参行标识
+ * @param value 选择的参数类型值
+ */
 function onKind(rowId: string, value: string): void {
   const kind = toParamKind(value)
   if (kind !== undefined) patch(rowId, { kind })
 }
 
+/**
+ * 删除指定形参行。
+ * @param rowId 目标形参行标识
+ */
 function remove(rowId: string): void {
   emit(
     'update',

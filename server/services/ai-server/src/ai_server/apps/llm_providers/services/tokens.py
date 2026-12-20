@@ -1,8 +1,4 @@
-"""一份订阅账号的令牌包，以及它与库里那一行密文之间的换算。
-
-⚠ 这是本模块自己的形状，不是上游库那个私有 dataclass：私有 API 的接触面收在
-`oauth_client` 与消费方那一层，上游改名时红的是那几处，而不是整条链路。
-"""
+"""订阅账号令牌包的表示及加密序列化转换。"""
 
 import datetime as dt
 import json
@@ -11,16 +7,12 @@ from typing import Any, Self, cast
 
 from lib.crypto import SecretCipher
 
-# id_token 里那几格自定义声明挂在这个命名空间下
-CLAIMS_NAMESPACE = "https://api.openai.com/auth"
+CLAIMS_NAMESPACE = "https://api.openai.com/auth"  # 身份令牌声明命名空间
 
 
 @dataclass(frozen=True)
 class TokenBundle:
-    """一次登录换回来的全部东西。
-
-    ⚠ 三个令牌都是**口令等价物**：不进日志、不进响应、不进错误信息。
-    """
+    """订阅账号登录获得的令牌包。"""
 
     access_token: str
     refresh_token: str
@@ -30,21 +22,12 @@ class TokenBundle:
     plan_type: str | None = None
 
     def is_stale(self, *, skew_s: int) -> bool:
-        """过期了，或者快过期了。
-
-        Args: skew_s（提前多少秒就算该换了）。
-        """
+        """判断令牌是否已过期或临期。Args: skew_s。"""
         now = dt.datetime.now(dt.UTC)
         return now >= self.expires_at - dt.timedelta(seconds=skew_s)
 
     def preserving_identity(self, previous: "TokenBundle") -> "TokenBundle":
-        """续期响应未携带新 id_token 时保留原 id_token 与账号声明。
-
-        ⚠ OIDC Core §12.2 允许 refresh_token 响应省略 id_token；直接覆盖会
-        清空 account_id，导致后续 Codex 请求丢失 ChatGPT-Account-Id 头。
-
-        Args: previous。
-        """
+        """在缺少新身份令牌时保留原有身份声明。Args: previous。"""
         if self.id_token is not None:
             return self
         return TokenBundle(
@@ -57,10 +40,7 @@ class TokenBundle:
         )
 
     def to_cipher_text(self, cipher: SecretCipher) -> str:
-        """整包加密成一段密文。
-
-        Args: cipher。
-        """
+        """将令牌包加密为密文字符串。Args: cipher。"""
         body = {
             "access_token": self.access_token,
             "refresh_token": self.refresh_token,
@@ -75,14 +55,7 @@ class TokenBundle:
     def from_cipher_text(
         cls, token_enc: str, cipher: SecretCipher
     ) -> Self | None:
-        """密文解回一份令牌包；解不开或缺字段给 `None`。
-
-        ⚠ 解不开不是异常：换过加密密钥的部署会走到这里，而那时正确的行为是
-        「就当没登录过」，由界面提示重新登录——抛出去的话，一行解不开的旧数据
-        会让整条读路径 500。
-
-        Args: token_enc, cipher。
-        """
+        """将密文解密还原为令牌包，失败时返回 None。Args: token_enc, cipher。"""
         plain = cipher.decrypt(token_enc)
         if plain is None:
             return None
@@ -94,6 +67,7 @@ class TokenBundle:
 
     @classmethod
     def _from_body(cls, body: object) -> Self | None:
+        """从反序列化字典构建令牌包。Args: body。"""
         if not isinstance(body, dict):
             return None
         fields = cast("dict[str, Any]", body)
@@ -117,4 +91,5 @@ class TokenBundle:
 
 
 def _text_or_none(given: object) -> str | None:
+    """规范化非空字符串，否则返回 None。Args: given。"""
     return given if isinstance(given, str) and given else None

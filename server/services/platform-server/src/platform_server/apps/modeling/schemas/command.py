@@ -43,16 +43,22 @@ CommandState = Literal["pending", "unknown", "succeeded", "failed"]
 
 
 class CommandFailureOut(BaseModel):
+    """表示建模命令执行失败时的错误信息与字段明细。"""
+
     code: int
     message: str
     details: list[FieldErrorOut]
 
 
 class CommandResourceOut(BaseModel):
+    """表示建模命令关联的资源标识。"""
+
     id: uuid.UUID
 
 
 class ModelingCommandOut(BaseModel):
+    """表示建模持久命令的状态与执行回执。"""
+
     id: uuid.UUID
     operation: CommandOperation
     resource_id: uuid.UUID | None

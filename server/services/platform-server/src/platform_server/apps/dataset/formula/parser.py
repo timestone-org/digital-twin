@@ -1,9 +1,4 @@
-"""解析一条公式：两趟替换 → `ast.parse` → 展开库公式 → 白名单遍历 + 抽依赖。
-
-公式**不执行**。第 3 步借的是 CPython 自己的表达式语法，第 5 步逐节点、逐运算符
-过白名单，凡不在名单上的写法（下标、属性访问、lambda、推导式、f-string、`is`、
-`in`、位运算、海象）一律拒绝（docs/DATASET_DESIGN.md §5.1）。
-"""
+"""解析并校验公式表达式，提取列引用与外部依赖信息。"""
 
 import ast
 from typing import Any
@@ -42,7 +37,7 @@ from platform_server.apps.dataset.formula.windows import (
     parse_window,
 )
 
-_ALLOWED_NODES = (
+_ALLOWED_NODES = (  # 允许的表达式节点类型
     ast.Expression,
     ast.BinOp,
     ast.UnaryOp,
@@ -54,7 +49,7 @@ _ALLOWED_NODES = (
     ast.Name,
     ast.Load,
 )
-_ALLOWED_OPS = (
+_ALLOWED_OPS = (  # 允许的运算符节点类型
     ast.Add,
     ast.Sub,
     ast.Mult,
@@ -74,22 +69,17 @@ _ALLOWED_OPS = (
     ast.Gt,
     ast.GtE,
 )
-_LITERAL_TYPES = (int, float, str, bool, type(None))
-# `PREDICT` 至少要有模型标识 + 一个实参
-_MIN_PREDICT_ARGS = 2
-# 标量聚合 → 对应的整列聚合，用于把「MIN({列})」这类写法拦下来并指出该用哪个
-_SCALAR_TO_ALL = {
+_LITERAL_TYPES = (int, float, str, bool, type(None))  # 允许的字面量类型
+_MIN_PREDICT_ARGS = 2  # PREDICT 最少实参个数
+_SCALAR_TO_ALL = {  # 标量聚合到整列聚合函数的对应关系
     "MIN": "MIN_ALL",
     "MAX": "MAX_ALL",
     "SUM": "SUM_ALL",
     "AVG": "AVG_ALL",
 }
-# 同一个陷阱，但这几个没有整列变体，只能改口说「多给几个值」
-_MULTI_VALUE_AGGS = ("MEDIAN", "STDEV", "VAR", "VARP")
-# `IF(条件, 真值, 假值)` 的实参个数，也是 `IFS` 的下限（一档 + 兜底）
-_IF_ARGS = 3
-# `PREV({列}, n)` 与 `FN_OVER({列}, '窗口')` 写满时的实参个数
-_TWO_ARGS = 2
+_MULTI_VALUE_AGGS = ("MEDIAN", "STDEV", "VAR", "VARP")  # 需多值的统计函数名
+_IF_ARGS = 3  # IF 实参个数与 IFS 实参下限
+_TWO_ARGS = 2  # 双参形式函数的实参个数
 
 
 def parse_formula(
@@ -98,10 +88,9 @@ def parse_formula(
     *,
     library: FormulaLibrary = EMPTY_LIBRARY,
 ) -> ParsedFormula:
-    """解析并校验一条公式；任何不合法都抛 `FormulaError`。
+    """解析并校验单条公式表达式。
 
-    Args: source（表达式原文，列引用写作 `{列key}`）, known_keys（表内已知列
-        集合，给了就校验引用的列存不存在）, library（公式库快照）。
+    Args: source, known_keys, library。
     """
     if not source or not source.strip():
         raise FormulaError("公式不能为空")
@@ -126,7 +115,7 @@ def parse_formula(
 
 
 def call_name(node: ast.Call) -> str:
-    """取调用的函数名（`parse_formula` 保证 `func` 是 `ast.Name`）。
+    """返回函数调用节点的函数名。
 
     Args: node。
     """
@@ -136,7 +125,7 @@ def call_name(node: ast.Call) -> str:
 
 
 def name_ref(node: ast.expr) -> str:
-    """取列引用实参的占位符名（`parse_formula` 保证是 `ast.Name`）。
+    """返回列引用实参的占位符标识。
 
     Args: node。
     """
@@ -146,7 +135,7 @@ def name_ref(node: ast.expr) -> str:
 
 
 def const_value(node: ast.expr) -> Any:
-    """取字面量实参的值（`parse_formula` 保证是 `ast.Constant`）。
+    """返回字面量实参节点的值。
 
     Args: node。
     """
@@ -158,15 +147,9 @@ def const_value(node: ast.expr) -> Any:
 def collect_arms(
     node: ast.expr, arms: list[tuple[ast.expr, ast.expr]]
 ) -> ast.expr:
-    """摘出一层层分支，返回最末一档「否则」的节点。
+    """收集连续条件分支并返回兜底表达式节点。
 
-    `IF` / `IFS` / 三元式一视同仁，嵌在**否则位**上的会被摊平成并列的几档。
-    ⚠ 只摊否则位：`IF(a, IF(b,1,2), 3)` 摊成三档并列会把该算 2 的算成 3。
-    ⚠ **不设档数上限。** 上限属于将来的分段编辑面，不属于这里：渲染要画的是
-    真正参与计算的那个式子，在这里截断会画出一条与落库公式不一样的算式。而且
-    截断时本函数原样退回入参节点，调用方继续递归就会在同一个节点上原地打转
-    → `RecursionError` → 详情页永久 500（docs/DATASET_DESIGN.md §5.9）。
-    Args: node, arms（就地累加，调用方传一个空 list）。
+    Args: node, arms。
     """
     if isinstance(node, ast.IfExp):
         arms.append((node.test, node.body))
@@ -187,10 +170,10 @@ def collect_arms(
 
 
 class _Walker:
-    """白名单遍历 + 依赖抽取。"""
+    """执行公式语法树白名单校验并抽取依赖。"""
 
     def __init__(self, placeholders: dict[str, str], deps: FormulaDeps) -> None:
-        """绑定这一次遍历的占位表与要填的依赖集合。
+        """初始化遍历器的占位映射与依赖收集器。
 
         Args: placeholders, deps。
         """
@@ -198,7 +181,7 @@ class _Walker:
         self._deps = deps
 
     def walk(self, node: ast.AST) -> None:
-        """深度遍历一个节点。
+        """遍历并校验单个语法节点。
 
         Args: node。
         """
@@ -219,7 +202,7 @@ class _Walker:
         self._children(node)
 
     def _children(self, node: ast.AST) -> None:
-        """校验挂在节点上的运算符，再递归子节点。
+        """校验节点运算符并遍历其子节点。
 
         Args: node。
         """
@@ -236,7 +219,7 @@ class _Walker:
             self.walk(child)
 
     def _reference(self, node: ast.Name) -> None:
-        """一个占位标识符：进 same_row，或进 external。
+        """校验并记录本表或跨表列引用依赖。
 
         Args: node。
         """
@@ -250,14 +233,12 @@ class _Walker:
         if external is None:
             self._deps.same_row.add(ref)
             return
-        # ⚠ 跨表引用不进 same_row：它取的是另一张表的行，与本表的求值顺序、
-        # 环检测都无关
         self._deps.external.add(
             ExternalRef(table_code=external[0], key=external[1])
         )
 
     def _call(self, node: ast.Call) -> None:
-        """函数调用：校验函数名与元数，抽 prev / window / whole 依赖。
+        """校验函数调用并分发抽取对应依赖。
 
         Args: node。
         """
@@ -266,8 +247,6 @@ class _Walker:
         if not isinstance(node.func, ast.Name):
             raise FormulaError("只能调用内置函数，不支持属性调用")
         name = node.func.id
-        # ⚠ 按族查表而不是长 elif 链：加一族只加一行，链子长了会顶穿嵌套上限，
-        # 而那时被迫做的拆分与「哪一族归谁管」这件事毫无关系
         if name == PREV_FUNC:
             self._prev(node)
             return
@@ -285,9 +264,8 @@ class _Walker:
         self._scalar(name, node)
 
     def _prev(self, node: ast.Call) -> None:
-        """`PREV({列})` / `PREV({列}, n)`。
+        """校验跨行引用函数调用并记录依赖。
 
-        ⚠ 列实参**只收本表**：「上一条」要先确定站在对方表的哪一行上。
         Args: node。
         """
         if not 1 <= len(node.args) <= _TWO_ARGS:
@@ -301,11 +279,8 @@ class _Walker:
         self._deps.prev.add(PrevRef(key=key, steps=steps))
 
     def _predict(self, node: ast.Call) -> None:
-        """`PREDICT('模型标识', 实参…)`。
+        """校验模型预测函数调用并记录依赖。
 
-        ⚠ 第一个实参必须是**字符串字面量**：模型标识要在解析期就拿得到，
-        才建得出预取键。其余实参照常走白名单遍历——它们可以是任意表达式，
-        含公式列，因为模型是在**行内**求值的。
         Args: node。
         """
         self._deps.model.add(ModelRef(code=_predict_code_of(node)))
@@ -313,7 +288,7 @@ class _Walker:
             self.walk(argument)
 
     def _window(self, name: str, node: ast.Call) -> None:
-        """`FN_OVER({列}, '窗口')`。
+        """校验时间窗聚合调用并记录依赖。
 
         Args: name, node。
         """
@@ -327,7 +302,10 @@ class _Walker:
         self._deps.window.add(WindowRef(func=name, key=key, spec=spec))
 
     def _complete_window(self, node: ast.Call) -> None:
-        """提取完整自然日合计依赖。Args: node。"""
+        """校验完整自然日合计调用并记录依赖。
+
+        Args: node。
+        """
         if len(node.args) != _TWO_ARGS + 1:
             raise FormulaError(
                 "SUM_COMPLETE_OVER 用法：SUM_COMPLETE_OVER({列}, 'today', 300)"
@@ -343,7 +321,7 @@ class _Walker:
         )
 
     def _whole(self, name: str, node: ast.Call) -> None:
-        """`FN_ALL({列})`。
+        """校验整列聚合调用并记录依赖。
 
         Args: name, node。
         """
@@ -353,11 +331,8 @@ class _Walker:
         self._deps.whole.add(WholeRef(func=name, key=key))
 
     def _scalar(self, name: str, node: ast.Call) -> None:
-        """标量函数：元数校验之后照常递归实参。
+        """校验标量函数调用并递归校验其实参。
 
-        ⚠ 实参在这里**照常递归**，而 PREV / *_OVER / *_ALL 的列实参被上面几个
-        方法直接摘走、不递归——正是这一点让 `SUM_OVER({自己}, '1y')` 不会被判
-        成自环（docs/DATASET_DESIGN.md §5.8）。
         Args: name, node。
         """
         self._reject_single_column(name, node)
@@ -366,11 +341,8 @@ class _Walker:
             self.walk(arg)
 
     def _reject_single_column(self, name: str, node: ast.Call) -> None:
-        """`MIN({列})` 这类写法当场报错，并指出该用哪个函数。
+        """拒绝将单列引用误传入多值标量聚合函数的调用。
 
-        ⚠ 放行的话，极差标准化写成 `({值}-MIN({值}))/(MAX({值})-MIN({值}))`
-        会退化成 `0/0`——按「除零得空」整列算空且不报错，是最难查的一种失败
-        （docs/DATASET_DESIGN.md §5.5）。
         Args: name, node。
         """
         if len(node.args) != 1 or not isinstance(node.args[0], ast.Name):
@@ -392,7 +364,7 @@ class _Walker:
             )
 
     def _column_ref_of(self, node: ast.expr, *, allow_external: bool) -> str:
-        """把「必须是列引用」的实参取成引用原文。
+        """提取列引用实参对应的引用标识。
 
         Args: node, allow_external。
         """
@@ -409,7 +381,7 @@ class _Walker:
 
 
 def _iter_ops(node: ast.AST) -> list[ast.AST]:
-    """取出挂在节点上的运算符。
+    """提取挂载在语法节点上的运算符对象列表。
 
     Args: node。
     """
@@ -421,10 +393,8 @@ def _iter_ops(node: ast.AST) -> list[ast.AST]:
 
 
 def _check_arity(name: str, given: int) -> None:
-    """标量函数的元数。
+    """校验标量函数的实参个数合法性。
 
-    ⚠ `IFS` 单列一条：元数表只有上下界，表达不了「必须成对再加一个兜底」。
-    缺了兜底的 IFS 在所有条件都不成立时该给什么值没有答案。
     Args: name, given。
     """
     low, high = SCALAR_FUNCS[name]
@@ -439,7 +409,7 @@ def _check_arity(name: str, given: int) -> None:
 
 
 def _const_str_of(node: ast.expr) -> str:
-    """把「必须是字符串字面量」的实参取出来。
+    """提取字符串字面量实参的值。
 
     Args: node。
     """
@@ -449,10 +419,8 @@ def _const_str_of(node: ast.expr) -> str:
 
 
 def _const_steps_of(node: ast.expr) -> int:
-    """把 `PREV` 的第 2 个实参取成正整数。
+    """提取跨行引用函数的步长整数字面量。
 
-    ⚠ `bool` 明确排除：`PREV({x}, True)` 在 Python 里是 `PREV({x}, 1)`，
-    而用户写的是一句根本没有意义的话。
     Args: node。
     """
     if (
@@ -465,7 +433,7 @@ def _const_steps_of(node: ast.expr) -> int:
 
 
 def _predict_code_of(node: ast.Call) -> str:
-    """`PREDICT` 的模型标识。必须是字符串字面量且形状合法。
+    """校验并提取模型预测函数的模型标识。
 
     Args: node。
     """
@@ -481,7 +449,7 @@ def _predict_code_of(node: ast.Call) -> str:
 
 
 def _unknown_function(name: str) -> str:
-    """未知函数的报错文案，把可用的名字全列出来。
+    """构造未知函数名称的错误提示信息。
 
     Args: name。
     """
@@ -493,7 +461,7 @@ def _unknown_function(name: str) -> str:
 
 
 def _require_known(deps: FormulaDeps, known_keys: set[str]) -> None:
-    """引用的本表列必须都存在。
+    """校验公式引用的本表列是否均已存在。
 
     Args: deps, known_keys。
     """
@@ -505,7 +473,7 @@ def _require_known(deps: FormulaDeps, known_keys: set[str]) -> None:
 def _external_placeholders(
     placeholders: dict[str, str],
 ) -> dict[str, ExternalRef]:
-    """占位表里跨表的那些，预先拆好供求值与渲染直接用。
+    """筛选并解析占位映射中的跨表列引用。
 
     Args: placeholders。
     """

@@ -1,7 +1,4 @@
-/**
- * @fileoverview 场景工具的运行态：搜索定位、截图、剖切、两点测量的状态与动作。
- * 纯算的那一半在 `@dt/twin-config/sceneTools`，这里只做与 three 和 DOM 的绑定。
- */
+/** @fileoverview 运行态场景工具状态管理，提供搜索定位、截图、剖切、图例与两点测量。 */
 import type {
   TwinConfig,
   TwinLegendEntry,
@@ -33,64 +30,62 @@ import {
 } from './sceneToolOps'
 import type { SceneCore } from './sceneCore'
 
-/**
- * 工具条从宿主取这套状态。
- * ⚠ 走 provide 而不是 prop：里面几个 ref 是**给人改的**（搜索词、剖切轴），
- * 当成 prop 传下去，改它长得跟改 prop 一模一样，人和 lint 都分不出来。
- */
+/** 场景工具状态注入键。 */
 export const SCENE_TOOLS_KEY: InjectionKey<SceneTools> = Symbol('twin:tools')
 
-/** 搜索结果最多列这么多条；超出的部分如实告知，不静默砍。 */
-const SEARCH_LIMIT = 12
+const SEARCH_LIMIT = 12 // 搜索结果最大返回条数
 
+/** 场景工具初始化选项。 */
 export interface SceneToolsOptions {
   core: () => SceneCore | null
-  /** 视口元素，射线拾取要拿它换算屏幕坐标。 */
+  /** 视口根元素获取器。 */
   element: () => HTMLElement | null
   config: () => TwinConfig
-  /** 当前模型的节点索引，搜索取材与定位都要它。 */
+  /** 当前模型节点索引获取器。 */
   nodeIndex: () => NodeIndex
-  /** 截图文件名用的标题。 */
+  /** 导出截图使用的标题获取器。 */
   title: () => string
-  /** 手动定位，交给宿主接管正在运行的镜头。 */
+  /** 定位包围盒时的镜头聚焦回调。 */
   focusBox: (core: SceneCore, box: Box3) => void
-  /** 运行态补充图例条目（如模型特效工况与主题配色）。 */
+  /** 运行态额外图例条目获取器。 */
   extraLegend?: () => readonly TwinLegendEntry[]
 }
 
+/** 场景工具对外状态与动作契约。 */
 export interface SceneTools {
   query: Ref<string>
-  /** 搜索命中，已截断。 */
+  /** 截断后的搜索命中列表。 */
   hits: ComputedRef<readonly TwinSearchHit[]>
-  /** 命中总数；大于 `hits.length` 时界面上要说还有多少条没显示。 */
+  /** 搜索命中总数。 */
   total: ComputedRef<number>
   legend: ComputedRef<ReturnType<typeof collectSceneLegend>>
   clipAxis: Ref<TwinClipAxis>
-  /** 沿轴的归一化位置 [0,1]。 */
+  /** 沿剖切轴的归一化位置。 */
   clipRatio: Ref<number>
   measuring: Ref<boolean>
-  /** 图例浮层开着没有。 */
+  /** 图例浮层展开状态。 */
   legendOpen: Ref<boolean>
-  /** 两点测量的结果距离；还没测满两点时是 NaN。 */
+  /** 两点测距结果，不足两点时为 NaN。 */
   measured: ComputedRef<number>
   pointCount: ComputedRef<number>
-  /** 把镜头飞到这条命中的几何上。 */
+  /** 定位镜头到指定搜索命中对象。 */
   locate: (hit: TwinSearchHit) => boolean
-  /** 模型或摆放变了：按当前轴与位置重算剖切面；没开剖切时什么都不做。 */
+  /** 按当前剖切参数重新应用剖切面。 */
   reapplyClipping: () => void
-  /** 导出当前画面为 PNG。 */
+  /** 导出当前场景截图。 */
   screenshot: () => Promise<void>
   toggleMeasure: () => void
-  /**
-   * 测量模式下把这一下收成一个测点，并告诉宿主「这一下我截走了」。
-   * ⚠ 没打中模型也算截获：测量开着时点空白处不该顺手触发部件联动。
-   */
+  /** 在测量模式下拦截点击并记录测点。 */
   interceptClick: (event: PointerEvent) => boolean
 }
 
+/** 三维空间测点坐标元组。 */
 type Point = [number, number, number]
 
-/** 场景里的颜色语义：能流、部件染色与运行态模型特效图例。 */
+/**
+ * 汇总当前场景配置与运行态补充的图例条目。
+ * @param options 场景工具依赖选项
+ */
 function legendOf(options: SceneToolsOptions): TwinLegendEntry[] {
   const config = options.config()
   return collectSceneLegend(
@@ -100,16 +95,19 @@ function legendOf(options: SceneToolsOptions): TwinLegendEntry[] {
   )
 }
 
-/** 剖切的状态与重算。 */
+/**
+ * 管理剖切轴向、位置状态及重算逻辑。
+ * @param options 场景工具依赖选项
+ */
 function useClipping(
   options: SceneToolsOptions,
 ): Pick<SceneTools, 'clipAxis' | 'clipRatio' | 'reapplyClipping'> {
   const clipAxis = ref<TwinClipAxis>('none')
   const clipRatio = ref(0.5)
+  /** 将当前剖切参数应用到场景。 */
   const clip = (): void =>
     applyClipping(options.core(), clipAxis.value, clipRatio.value)
 
-  // ⚠ 轴或位置一改就重算：交给宿主去调的话，漏一处的表现是「拖了滑块没反应」
   watch([clipAxis, clipRatio], clip)
 
   return {
@@ -121,7 +119,10 @@ function useClipping(
   }
 }
 
-/** 跟踪当前测点并同步到场景。 */
+/**
+ * 管理两点测量状态、测点拾取与场景标注同步。
+ * @param options 场景工具依赖选项
+ */
 function useMeasurement(options: SceneToolsOptions) {
   const measuring = ref(false)
   const points = ref<readonly Point[]>([])
@@ -138,7 +139,6 @@ function useMeasurement(options: SceneToolsOptions) {
     pointCount: computed(() => points.value.length),
     toggleMeasure: () => {
       measuring.value = !measuring.value
-      // 关掉测量就清点：留着上一次的两点，下次打开会看到一条来历不明的距离
       points.value = []
     },
 
@@ -147,7 +147,6 @@ function useMeasurement(options: SceneToolsOptions) {
       const element = options.element()
       if (!measuring.value || core === null || element === null) return false
       const hit = pickIntersection(event, element, core.camera, core.modelRoot)
-      // 已经有两点了就从头开始量，而不是往后堆
       if (hit !== null) {
         const next: Point = [hit.point.x, hit.point.y, hit.point.z]
         points.value =
@@ -159,8 +158,8 @@ function useMeasurement(options: SceneToolsOptions) {
 }
 
 /**
- * 装上场景工具。
- * @param options 场景内核、配置、节点索引与标题
+ * 创建运行态场景工具控制器。
+ * @param options 场景核心、配置、节点索引与标题依赖
  */
 export function useSceneTools(options: SceneToolsOptions): SceneTools {
   const query = ref('')
@@ -185,7 +184,11 @@ export function useSceneTools(options: SceneToolsOptions): SceneTools {
   }
 }
 
-/** 按当前取材搜一遍；取材含模型索引里的节点名，那一路断了就搜不到未登记的几何。 */
+/**
+ * 按关键字检索场景部件与命名节点。
+ * @param options 场景工具依赖选项
+ * @param query 搜索关键字
+ */
 function search(
   options: SceneToolsOptions,
   query: string,

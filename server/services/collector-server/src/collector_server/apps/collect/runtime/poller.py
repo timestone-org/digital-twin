@@ -1,8 +1,4 @@
-"""通用轮询循环：驱动不支持订阅时的降级路径。
-
-⚠ 轮询**只写这一遍**，不由每个驱动各写一份——各写一份必然在批大小、
-失败处置与时刻口径上微妙地不一致，而不一致不会报错（ADR-0011）。
-"""
+"""提供面向单个数据源的周期性点位轮询循环。"""
 
 import asyncio
 import contextlib
@@ -21,13 +17,12 @@ from lib.logging import get_logger
 
 _logger = get_logger("collect.poller")
 
-# 轮询周期下限：比它更密只会在工控网上堆包
-MIN_POLL_INTERVAL_MS = 50
+MIN_POLL_INTERVAL_MS = 50  # 轮询周期下限（毫秒）
 
 
 @dataclass(frozen=True)
 class PollOptions:
-    """轮询什么、多久一轮。"""
+    """定义轮询点位集合与周期配置。"""
 
     point_codes: tuple[str, ...]
     interval_ms: int
@@ -35,7 +30,7 @@ class PollOptions:
 
 
 class PollLoop:
-    """一个数据源的轮询循环。"""
+    """管理单个数据源的周期性轮询读取。"""
 
     def __init__(
         self,
@@ -45,9 +40,9 @@ class PollLoop:
         options: PollOptions,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """按驱动与点位表初始化，构造时不起任务。
+        """初始化轮询循环及其周期配置。
 
-        Args: driver, sink, options。
+        Args: driver, sink, options, clock。
         """
         self._driver = driver
         self._sink = sink
@@ -64,12 +59,7 @@ class PollLoop:
         self._stopped = asyncio.Event()
 
     async def run(self) -> None:
-        """一直轮到被叫停。
-
-        ⚠ 开头不许 `clear()`：`create_task` 之后这个任务不一定已经跑起来，
-        叫停要是落在这之前就会被抹掉，于是循环永远转下去，而 `_stop_polling`
-        正等着它退出——一条会话拆不掉，整个收敛循环跟着卡住。
-        """
+        """持续执行轮询直至被停止。"""
         deadlines = dict.fromkeys(self._codes, self._clock())
         while not self._stopped.is_set():
             now = self._clock()
@@ -94,18 +84,18 @@ class PollLoop:
                 await asyncio.wait_for(self._stopped.wait(), timeout=wait_s)
 
     def stop(self) -> None:
-        """叫停。下一拍之前就会退出，不必等满一个周期。"""
+        """请求停止轮询循环。"""
         self._stopped.set()
 
     async def tick(self) -> None:
-        """读一轮并喂给 sink。
-
-        ⚠ 单轮失败只记日志不退出：判断线是心跳的活（session.py）。一次读超时
-        就把会话拆掉，会让一次抖动变成一整轮重连。
-        """
+        """执行一轮全量点位读取并投递读数。"""
         await self._read(self._codes)
 
     async def _read(self, codes: Sequence[str]) -> frozenset[str]:
+        """批量读取指定点位并处理结果对齐与异常。
+
+        Args: codes。
+        """
         if not codes:
             return frozenset()
         try:
@@ -137,9 +127,7 @@ class PollLoop:
     def _feed(
         self, codes: Sequence[str], samples: Sequence[Sample | None]
     ) -> frozenset[str]:
-        """把逐位对齐的读数喂给 sink；因预算顺延的 None 跳过并返回其编码集合。
-
-        ⚠ 靠位置对齐：驱动保证返回值与入参等长，短了就配错点位。
+        """将对齐后的读数投递给输出回调，返回需顺延的点位编码集合。
 
         Args: codes, samples。
         """
@@ -156,7 +144,7 @@ class PollLoop:
 def next_deadline(
     previous_s: float, period_s: float, completed_s: float
 ) -> float:
-    """按固定节拍跳过错过的时隙，绝不追补突发轮询。
+    """计算跳过已错过时隙后的下一次轮询截止时刻。
 
     Args: previous_s, period_s, completed_s。
     """

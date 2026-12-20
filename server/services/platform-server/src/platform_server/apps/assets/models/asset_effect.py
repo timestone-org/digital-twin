@@ -1,4 +1,4 @@
-"""模型特效表：一个模型素材可挂载多份声明式特效包，正文在对象存储。"""
+"""定义模型特效元信息 ORM 模型。"""
 
 import uuid
 from typing import Any
@@ -12,12 +12,7 @@ from platform_server.apps.assets.models.base import Base
 
 
 class AssetModelEffect(TimestampMixin, Base):
-    """一个挂在三维模型素材下的特效文件记录。
-
-    ⚠ 正文 JSON 字节落在对象存储 `models/{asset_id}/effects/{id}.json`，
-    这里存校验后的身份、摘要与清单（变量/主题/图层/视点列表），列表与编辑器
-    不需拉取整份特效 JSON 即可展示可绑变量。
-    """
+    """挂在三维模型素材下的特效元信息记录。"""
 
     __tablename__ = "asset_model_effects"
 

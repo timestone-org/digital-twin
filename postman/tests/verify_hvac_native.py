@@ -39,7 +39,7 @@ class PredictionPoint:
 
 @asynccontextmanager
 async def new_point(admin: httpx.AsyncClient) -> AsyncIterator[PredictionPoint]:
-    """在指定测试服务创建一次性实例与浮点节点，退出时释放。"""
+    """在指定测试服务创建一次性实例与浮点节点，退出时释放。Args: admin。"""
     name = f"hvac-loss-{uuid.uuid4().hex[:12]}"
     namespace = f"urn:{name}"
     path = "/api/v1/opcua/instances"
@@ -82,7 +82,10 @@ async def new_point(admin: httpx.AsyncClient) -> AsyncIterator[PredictionPoint]:
 
 
 async def bind_workflow(context: AppContext, source: FakeAcSource) -> str:
-    """经平台训练、封存并绑定一个已知为五分钟的失标模型。"""
+    """经平台训练、封存并绑定一个已知为五分钟的失标模型。
+
+    Args: context, source。
+    """
     room = await seed_room(context.session)
     model = await create_model(
         context.client, dict(context.client.headers), room
@@ -109,7 +112,10 @@ async def bind_workflow(context: AppContext, source: FakeAcSource) -> str:
 async def verify_reads(
     context: AppContext, source: FakeAcSource, path: str, point: PredictionPoint
 ) -> None:
-    """连续发布四种工况并从独立上位客户端核对实际数字。"""
+    """连续发布四种工况并从独立上位客户端核对实际数字。
+
+    Args: context, source, path, point。
+    """
     saved = await context.client.put(
         f"{path}/publication",
         json={
@@ -154,7 +160,10 @@ async def test_prediction_over_native_opcua(
     node_writer: FakeNodeWriter,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """平台处理真实 HTTP 契约；客户端读取临时实例的真实地址空间。"""
+    """平台处理真实 HTTP 契约；客户端读取临时实例的真实地址空间。
+
+    Args: app_context, sign, ac_source, node_writer, monkeypatch。
+    """
     base = os.environ["HVAC_TEST_OPCUA_URL"]
     writer = OpcuaClient(
         base_url=base,

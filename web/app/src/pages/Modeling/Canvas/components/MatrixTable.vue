@@ -1,17 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 混淆矩阵：n×n 热力格，右侧一列挂每类的召回率与支持度，底部两行
- * 挂每类的精确率与判成数，右下角是总行数与准确率（设计规格 §5-21）。
- *
- * ⚠ 热力格必须坐在一层不透明实底上：面板与弹窗底色都是半透明、背后还压着一张
- * 会动的画布，直叠半透明色会把 3% 与 12% 的格子糊成一片（规格 §7）。透明度档
- * 与列宽在 `scripts/matrixPaint.ts`。
- * ⚠ 颜色不作唯一编码：判对的格子数字加粗，判错的格子另加斜纹。
- * ⚠ 两半各一把尺子：对角格铺这一行的召回率，判错格铺与最深错格的行数比，图例
- * 与图注要把两句口径都写出来。判对色用 `--state-success`、判错用
- * `--state-danger`——全部内置预设里只有这一对色相角差处处 ≥120°（规格 §5-21）。
- * ⚠ 格线不是装饰：相邻两个深浅相近的错格没有格线就会连成一整片斜纹区。
- */
+/** @fileoverview 混淆矩阵视图，展示分类热力格、每类召回率与精确率、支持度、预测数及总准确率。 */
 import type { DtTableColumn } from '@dt/contracts'
 import { DtEmpty, DtTable, DtTooltip } from '@dt/ui'
 import { computed, type CSSProperties } from 'vue'
@@ -50,13 +38,13 @@ const props = withDefaults(
   },
 )
 
-// 行头那一列
-const TRUTH_KEY = 'truth'
-// 右侧边栏的两列
-const RECALL_KEY = 'recall'
-const SUPPORT_KEY = 'support'
+const TRUTH_KEY = 'truth' // 实际类别列键名
+const RECALL_KEY = 'recall' // 召回率列键名
+const SUPPORT_KEY = 'support' // 支持度列键名
+/** 混淆矩阵单元格分类。 */
 type CellKind = 'hit' | 'miss' | 'edge'
 
+/** 混淆矩阵单个单元格展示模型。 */
 interface CellView {
   readonly kind: CellKind
   readonly text: string
@@ -66,6 +54,7 @@ interface CellView {
   readonly paint: CSSProperties | undefined
 }
 
+/** 混淆矩阵表格行数据。 */
 interface MatrixRow {
   readonly id: string
   readonly name: string
@@ -73,10 +62,12 @@ interface MatrixRow {
   readonly cells: Readonly<Record<string, CellView>>
 }
 
+/** 混淆矩阵表格列配置。 */
 interface MatrixColumn extends DtTableColumn {
   readonly slot: string
 }
 
+// 空单元格默认视图
 const BLANK: CellView = {
   kind: 'edge',
   text: '',
@@ -88,6 +79,12 @@ const BLANK: CellView = {
 
 const stats = computed(() => buildMatrixStats(props.labels, props.matrix))
 
+/**
+ * 构造分类热力单元格的展示数据。
+ * @param cell 矩阵单元格统计数据
+ * @param truth 实际类别名称
+ * @param guess 预测类别名称
+ */
 function heatCell(cell: MatrixCell, truth: string, guess: string): CellView {
   const alpha = alphaOf(cell.heat, cell.isHit)
   return {
@@ -100,11 +97,21 @@ function heatCell(cell: MatrixCell, truth: string, guess: string): CellView {
   }
 }
 
+/**
+ * 构造汇总边栏单元格的展示数据。
+ * @param text 展示文本
+ * @param hint 悬停说明文本
+ */
 function edgeCell(text: string, hint: string): CellView {
   return { ...BLANK, text, hint }
 }
 
-/** 一行热力格，按列建键。 */
+/**
+ * 构造单行分类热力单元格映射。
+ * @param row 当前行的单元格统计列表
+ * @param truth 当前行对应的实际类别名称
+ * @param labels 全部类别名称列表
+ */
 function heatCells(
   row: readonly MatrixCell[],
   truth: string,
@@ -117,7 +124,13 @@ function heatCells(
   return cells
 }
 
-/** 一个真实类目的一行：热力格 + 右侧的召回率与支持度。 */
+/**
+ * 构造单个实际类别的矩阵行。
+ * @param stat 当前类别统计信息
+ * @param index 类别行索引
+ * @param row 当前行的单元格统计列表
+ * @param labels 全部类别名称列表
+ */
 function classRow(
   stat: ClassStat,
   index: number,
@@ -142,7 +155,11 @@ function classRow(
   }
 }
 
-/** 底部第一行：每类的精确率，右下角落总准确率。 */
+/**
+ * 构造各类别精确率与总体准确率汇总行。
+ * @param classes 各类别统计信息列表
+ * @param accuracy 总体准确率
+ */
 function precisionRow(
   classes: readonly ClassStat[],
   accuracy: number | null,
@@ -163,7 +180,11 @@ function precisionRow(
   }
 }
 
-/** 底部第二行：每类被判到的行数，右下角落总行数。 */
+/**
+ * 构造各类别预测样本数与总样本数汇总行。
+ * @param classes 各类别统计信息列表
+ * @param total 总样本数
+ */
 function predictedRow(classes: readonly ClassStat[], total: number): MatrixRow {
   const cells: Record<string, CellView> = {}
   for (const [column, stat] of classes.entries()) {
@@ -227,7 +248,6 @@ const rows = computed<MatrixRow[]>(() => {
   ]
 })
 
-/** 超过上限就不画热力表了：格子细到读不出数，硬画反而更误导。 */
 const isOverflow = computed(() => stats.value.labels.length > props.maxClasses)
 const isEmpty = computed(() => stats.value.labels.length === 0)
 const hasGrid = computed(
@@ -239,20 +259,23 @@ const overflowText = computed(
     `类别数为 ${stats.value.labels.length}，超过 ${props.maxClasses} 类的显示上限，无法绘制混淆矩阵。`,
 )
 
-/** 错格那半张图的尺子刻在图例上：不写清楚，「越深」就没有口径。 */
 const missKey = computed(() => {
   const { missPeak } = stats.value
   if (missPeak === 0) return '本次分类无误。斜纹用于标识误分类样本。'
   return `斜纹表示误分类，颜色越深表示误分类样本越多。单个单元格最多为 ${grouped(missPeak)} 个样本。`
 })
 
-/** 图下那行给所有人看的结论（规格 §2-P6）。 */
 const summary = computed(() => {
   const { total, correct, accuracy } = stats.value
   if (total === 0) return '测试集为空，准确率无定义。'
   return `共 ${grouped(total)} 个样本，正确分类 ${grouped(correct)} 个，准确率 ${rate(accuracy)}`
 })
 
+/**
+ * 读取指定行与列对应的单元格展示数据，缺失时返回默认空单元格。
+ * @param row 矩阵行数据
+ * @param key 列键名
+ */
 function cellOf(row: MatrixRow, key: string): CellView {
   return row.cells[key] ?? BLANK
 }
@@ -286,8 +309,6 @@ function cellOf(row: MatrixRow, key: string): CellView {
       min-width="0"
       fixed-layout
     >
-      <!-- ⚠ 插槽参数必须显式标类型：动态插槽名下 `row` 会退化成 any，
-           写错字段名 typecheck 一声不吭 -->
       <template
         v-for="column in columns"
         :key="column.key"
@@ -355,7 +376,6 @@ function cellOf(row: MatrixRow, key: string): CellView {
     background-color: rgba(var(--state-success-rgb), 0.6);
   }
 
-  // 判错：危险色**并且**斜纹，颜色不作唯一编码
   &__swatch--miss {
     background-color: rgba(var(--state-danger-rgb), 0.5);
     background-image: repeating-linear-gradient(
@@ -365,9 +385,6 @@ function cellOf(row: MatrixRow, key: string): CellView {
     );
   }
 
-  // ⚠ 热力格坐在这一层不透明实底上：面板与弹窗底色都是半透明、背后还压着一张
-  // 会动的画布，半透明色直接叠上去时 3% 与 12% 的格子会糊成一片
-  // ⚠ 实底要跟着表格收边：铺满整行时表格右边会拖着一大块与面板不同色的死区
   &__board {
     width: fit-content;
     max-width: 100%;
@@ -377,31 +394,21 @@ function cellOf(row: MatrixRow, key: string): CellView {
     background: var(--surface-base);
   }
 
-  // ⚠ 按列宽之和定宽：铺满 100% 会把两个类目的矩阵拉成巨幅色块，写 auto 则
-  // `table-layout: fixed` 整个失效（口径见 `matrixPaint.boardWidthRem`）
   &__board :deep(table.dt-table) {
     width: var(--matrix-width);
   }
 
-  // 格子要铺满整格才读得出深浅，内边距挪到格子自己身上
-  // ⚠ 选择器要比 DtTable 自己那条更具体：`.dt-table td` 编译出来与本组件的
-  // `[data-v] td` 同分，同分时谁赢取决于样式表顺序
-  // ⚠ `height: 1px` 是让格子撑满整行的老办法：不写它，百分比高度无从解析，
-  // 没有字的那两个角上会浮出一块矮半截的色块
   &__board :deep(.dt-table td) {
     height: 1px;
     padding: 0;
     border-bottom: 0;
   }
 
-  // 列名的收口由列宽本身管：DtTable 的 th 自带省略号，列宽落实它就收得住
   &__board :deep(.dt-table th) {
     padding: 6px;
     background: var(--surface-panel);
   }
 
-  // ⚠ 每格右下角各一道格线：没有它，相邻两个深浅相近的错格会连成一整片斜纹
-  // 区，读者只能靠数字猜这个数属于哪一格。inset 投影不占位，不顶开列宽
   &__cell {
     display: block;
     box-sizing: border-box;
@@ -417,7 +424,6 @@ function cellOf(row: MatrixRow, key: string): CellView {
     overflow: hidden;
   }
 
-  // 边栏：与热力格区分开，不参与深浅
   &__cell--edge {
     background-color: rgba(var(--text-title-rgb), 0.1);
     color: var(--text-title);
@@ -432,7 +438,6 @@ function cellOf(row: MatrixRow, key: string): CellView {
     );
   }
 
-  // 判对：成功色，数字加粗
   &__cell--hit {
     --cell-hue: var(--state-success);
 
@@ -440,16 +445,12 @@ function cellOf(row: MatrixRow, key: string): CellView {
     font-weight: 600;
   }
 
-  // ⚠ 字用满强度的 --text-primary：格底铺到半程就落进中明度带，七成不透明度
-  // 的 --text-secondary 只剩 2.4:1
   &__cell--miss {
     --cell-hue: var(--state-danger);
 
     color: var(--text-primary);
   }
 
-  // ⚠ 斜纹只占两成面宽：铺满四成时深浅这条顺序色阶被它按 0.72 整体压扁，相邻
-  // 两档就差进一个 JND 以内。线细了照旧认得出「这是判错的格」
   &__cell.is-striped {
     background-image: repeating-linear-gradient(
       45deg,
@@ -458,14 +459,10 @@ function cellOf(row: MatrixRow, key: string): CellView {
     );
   }
 
-  // 深底上白字只剩 1.8:1，得换成深墨色
   &__cell.is-deep {
     color: var(--text-on-emphasis);
   }
 
-  // 长类名统一口径：8rem 省略号，全名走 DtTooltip（规格 §7 末）
-  // ⚠ 省略号必须落在里面这层：DtTooltip 的根是 inline-flex，文字在它上面是匿名
-  // 弹性项，`text-overflow` 管不着
   &__name {
     max-width: 8rem;
     min-width: 0;

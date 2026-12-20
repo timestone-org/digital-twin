@@ -9,6 +9,7 @@ from ai_assistant.apps.chat.services.tools.providers.client_specs.core import (
 
 
 def test_binding_report_declares_filters_and_continuation() -> None:
+    """验证绑定清单工具声明筛选参数与有界续读契约。"""
     spec = next(s for s in CLIENT_SPECS if s.name == "dashboard.read_bindings")
     properties = spec.parameters["properties"]
     assert set(properties) == {
@@ -45,6 +46,10 @@ def test_binding_report_declares_filters_and_continuation() -> None:
 def test_binding_report_accepts_supported_filters(
     arguments: dict[str, object],
 ) -> None:
+    """验证绑定清单工具接受支持的筛选与分页参数。
+
+    Args: arguments。
+    """
     spec = next(s for s in CLIENT_SPECS if s.name == "dashboard.read_bindings")
     assert Draft202012Validator(spec.parameters).is_valid(arguments)
 
@@ -68,6 +73,10 @@ def test_binding_report_accepts_supported_filters(
 def test_binding_report_rejects_invalid_window(
     arguments: dict[str, object],
 ) -> None:
+    """验证绑定清单工具拒绝越界或类型错误的筛选分页参数。
+
+    Args: arguments。
+    """
     spec = next(s for s in CLIENT_SPECS if s.name == "dashboard.read_bindings")
     assert not Draft202012Validator(spec.parameters).is_valid(
         {"node_id": "n1", **arguments}

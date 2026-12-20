@@ -13,10 +13,11 @@ from pydantic import (
     model_validator,
 )
 
-CERTIFICATE_DER_OPTION = "server_certificate_der"
-MAX_CERTIFICATE_DER_BYTES = 16 * 1024
+CERTIFICATE_DER_OPTION = "server_certificate_der"  # 服务端证书 DER 选项键名
+MAX_CERTIFICATE_DER_BYTES = 16 * 1024  # 证书 DER 最大字节数
+# 证书 Base64 最大字符数
 MAX_CERTIFICATE_BASE64_CHARS = ((MAX_CERTIFICATE_DER_BYTES + 2) // 3) * 4
-MAX_ENDPOINT_LENGTH = 512
+MAX_ENDPOINT_LENGTH = 512  # OPC UA 端点最大字符长度
 
 
 class CertificateDiscoveryIn(BaseModel):
@@ -29,6 +30,10 @@ class CertificateDiscoveryIn(BaseModel):
     @field_validator("endpoint")
     @classmethod
     def validate_endpoint(cls, value: str) -> str:
+        """校验 OPC UA 端点格式并归一化输出。
+
+        Args: value。
+        """
         endpoint = urlsplit(value.strip())
         port = endpoint.port
         if (
@@ -70,6 +75,7 @@ class ClientCertificateIssue(BaseModel):
 
     @model_validator(mode="after")
     def check_confirmation(self) -> Self:
+        """校验更换客户端证书时的确认标记与指纹一致性。"""
         if self.confirmed != (self.expected_sha256 is not None):
             raise ValueError("更换客户端证书需要二次确认并指定当前指纹")
         return self

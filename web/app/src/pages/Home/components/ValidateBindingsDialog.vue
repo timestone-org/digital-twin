@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 大屏自检结果：把服务端报告的悬空引用逐条摆出来。
- * 报告由父页面调 `validateDashboard` 拿到，这里只负责呈现三态（在查 / 全绿 / 有问题）。
- */
+/** @fileoverview 大屏绑定自检弹窗，展示自检状态、结果摘要及无法解析的引用明细。 */
 import { DtButton, DtModal, DtNotice, DtSpinner, DtTag } from '@dt/ui'
 
 import type { ValidationReport } from '@/api/dashboard'

@@ -25,6 +25,7 @@ pytestmark = pytest.mark.requires_postgres
 
 
 def _response() -> httpx.Response:
+    """构造单条平台记录的成功响应。"""
     return httpx.Response(200, json={"data": {"items": [{"row_id": "one"}]}})
 
 
@@ -34,6 +35,10 @@ def _wire(
     store: ObjectStore,
     stream: StreamLike,
 ) -> None:
+    """替换容器中的上游客户端、对象存储与消息流。
+
+    Args: stack, upstream, store, stream。
+    """
     stack.app.state.container = replace(
         stack.app.state.container,
         platform=upstream,
@@ -43,27 +48,36 @@ def _wire(
 
 
 class _CheckedStore(_SyncStore):
+    """断言对象存储操作不在数据库事务内执行的桩实现。"""
+
     def __init__(self, opened: list[AsyncSession]) -> None:
+        """记录待检查的会话列表。Args: opened。"""
         super().__init__()
         self.opened = opened
 
     async def put_bytes(
         self, key: str, content: bytes, *, content_type: str
     ) -> None:
+        """校验不在事务中后写入对象。Args: key, content, content_type。"""
         assert all(not session.in_transaction() for session in self.opened)
         await super().put_bytes(key, content, content_type=content_type)
 
     async def delete(self, key: str) -> None:
+        """校验不在事务中后删除对象。Args: key。"""
         assert all(not session.in_transaction() for session in self.opened)
         await super().delete(key)
 
 
 class _CheckedStream(_NoStream):
+    """断言消息流发布不在数据库事务内执行的桩实现。"""
+
     def __init__(self, opened: list[AsyncSession]) -> None:
+        """记录待检查的会话列表。Args: opened。"""
         super().__init__()
         self.opened = opened
 
     async def publish(self, stream: str, fields: dict[str, str]) -> str:
+        """校验不在事务中后发布消息。Args: stream, fields。"""
         assert all(not session.in_transaction() for session in self.opened)
         return await super().publish(stream, fields)
 
@@ -71,16 +85,19 @@ class _CheckedStream(_NoStream):
 async def test_http_storage_and_publish_run_outside_transactions(
     db_stack: DbStack,
 ) -> None:
+    """验证上游请求、存储读写与消息发布均在事务外执行。Args: db_stack。"""
     _base_id, source_id = await _create(db_stack.client)
     opened: list[AsyncSession] = []
 
     @asynccontextmanager
     async def sessions() -> AsyncIterator[AsyncSession]:
+        """打开数据库会话并记录引用以便断言事务状态。"""
         async with CommittingSession(db_stack.sessions) as session:
             opened.append(session)
             yield session
 
     def respond(_request: httpx.Request) -> httpx.Response:
+        """校验请求发生在事务外并返回预设记录。Args: _request。"""
         assert all(not session.in_transaction() for session in opened)
         return _response()
 
@@ -107,9 +124,12 @@ async def test_http_storage_and_publish_run_outside_transactions(
 
 
 class _CommitThenFailSession(AsyncSession):
+    """在提交完成后按开关模拟回执未知异常的会话。"""
+
     should_fail_commit: bool = False
 
     async def commit(self) -> None:
+        """先执行提交再按开关抛出异常。"""
         await super().commit()
         if self.should_fail_commit:
             raise RuntimeError("private-commit-result-unknown")
@@ -118,6 +138,7 @@ class _CommitThenFailSession(AsyncSession):
 async def test_unknown_commit_keeps_the_committed_document_snapshot(
     db_stack: DbStack,
 ) -> None:
+    """验证提交结果未知时保留已提交文档对应快照。Args: db_stack。"""
     base_id, source_id = await _create(db_stack.client)
     store, scope_count = _SyncStore(), 0
     maker = async_sessionmaker(
@@ -129,6 +150,7 @@ async def test_unknown_commit_keeps_the_committed_document_snapshot(
 
     @asynccontextmanager
     async def sessions() -> AsyncIterator[AsyncSession]:
+        """在第二个事务作用域注入提交后异常。"""
         nonlocal scope_count
         scope_count += 1
         async with CommittingSession(maker) as session:
@@ -163,6 +185,7 @@ async def test_unknown_commit_keeps_the_committed_document_snapshot(
 async def test_repeated_cancellation_does_not_interrupt_snapshot_cleanup(
     db_stack: DbStack,
 ) -> None:
+    """验证重复取消不会中断已上传快照的清理流程。Args: db_stack。"""
     base_id, source_id = await _create(db_stack.client)
     uploaded, deleting, resume_delete = (
         asyncio.Event(),
@@ -171,14 +194,18 @@ async def test_repeated_cancellation_does_not_interrupt_snapshot_cleanup(
     )
 
     class InterruptedStore(_SyncStore):
+        """在上传后挂起并在删除阶段等待恢复信号的存储桩。"""
+
         async def put_bytes(
             self, key: str, content: bytes, *, content_type: str
         ) -> None:
+            """写入后通知并挂起以触发取消。Args: key, content, content_type。"""
             await super().put_bytes(key, content, content_type=content_type)
             uploaded.set()
             await asyncio.Event().wait()
 
         async def delete(self, key: str) -> None:
+            """通知进入清理阶段并等待放行后删除。Args: key。"""
             deleting.set()
             await resume_delete.wait()
             await super().delete(key)

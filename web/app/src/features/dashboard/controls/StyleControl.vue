@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview `type: 'style'` 的控件：前景 / 背景 / 边框 / 圆角 / 阴影 / 内边距 / 不透明度七键。
- * ⚠ 没设置的键**不写进配置**：缺席即「用主题的那一份」，物化成空键会把主题覆盖掉。
- */
+/** @fileoverview `style` 类型配置控件，编辑前景色、背景、边框、圆角、阴影、内边距与不透明度。 */
 import { readRecord } from '@dt/modules'
 import { DtColorInput, DtInput, DtNumberInput } from '@dt/ui'
 import { computed } from 'vue'
@@ -13,8 +10,7 @@ import type { ConfigControlEmits, ConfigControlProps } from './controlProps'
 const props = defineProps<ConfigControlProps>()
 const emit = defineEmits<ConfigControlEmits>()
 
-/** 不透明度是 0–1 的比例，不是百分数。 */
-const OPACITY_RANGE = { min: 0, max: 1, step: 0.05 }
+const OPACITY_RANGE = { min: 0, max: 1, step: 0.05 } // 不透明度比例范围（0–1）
 
 const slot = computed(() => readRecord(props.value))
 const color = computed(() => subText(slot.value, 'color'))
@@ -25,6 +21,12 @@ const padding = computed(() => subText(slot.value, 'padding'))
 const borderRadius = computed(() => subNumber(slot.value, 'borderRadius'))
 const opacity = computed(() => subNumber(slot.value, 'opacity'))
 
+/**
+ * 更新样式对象中的单个子键。
+ * @param key 样式子键名
+ * @param next 新的子键值
+ * @param isContinuous 是否属于连续输入
+ */
 function patch(key: string, next: unknown, isContinuous: boolean): void {
   const patched = patchKey(slot.value, key, next)
   if (props.updateSubkey) props.updateSubkey(key, patched[key], isContinuous)

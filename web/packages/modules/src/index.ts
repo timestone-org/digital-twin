@@ -1,3 +1,6 @@
+/**
+ * @fileoverview `@dt/modules` 包公共导出入口，聚合模块注册、卡片部件、配置控件与共享工具。
+ */
 export {
   __resetModules,
   defineModule,

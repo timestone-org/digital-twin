@@ -1,10 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 信息流里的一条：级别圆点 ｜ 级别文字 ｜ 正文 ｜ 时刻，四件都按「有没有内容」
- * 决定画不画，档位名一概不进模板（MODULE_INFO_CARD_DESIGN §4.3）。
- * ⚠ 圆点与级别文字是同一件事的两种编码：色觉障碍、大屏远看与读屏都读不出色相，
- * 关掉级别文字就只剩色相在表达级别。
- */
+/** @fileoverview 信息流单条渲染组件，按内容显示状态标记、级别标识、正文与时间并支持点击联动。 */
 import { DtTooltip } from '@dt/ui'
 import { computed } from 'vue'
 
@@ -20,27 +15,19 @@ const props = defineProps<{
 
 const emit = defineEmits<{ pick: [value: string] }>()
 
-/** 未识别级别不编造文字，关了级别文字也不画。 */
 const showLevel = computed(
   () => props.look.show.level && props.row.label !== '',
 )
 
-/** 时刻是后端直通文本，这一条没推时刻就不占位。 */
 const showTime = computed(() => props.look.show.time && props.row.time !== '')
 
-/**
- * 正文的完整文本，挂 `title` 给被截断的长句用。
- * ⚠ 没有正文的那一条不挂：浮出来一个「—」是纯噪音。
- */
 const fullText = computed(() =>
   props.row.pickValue === '' ? undefined : props.row.text,
 )
 
 /**
- * 点这一条。
- * ⚠ 吞冒泡是**有条件**的：有正文才吞（否则同一次点击会再被「整块可点」兜底抛一个
- * 没有 value 的 click，toggle 类动作当场自我抵消）；没正文就放它上去。
- * @param event 原生点击事件
+ * 处理条目点击并在包含正文值时上抛联动事件。
+ * @param event 点击事件
  */
 function onPick(event: MouseEvent): void {
   if (props.row.pickValue === '') return

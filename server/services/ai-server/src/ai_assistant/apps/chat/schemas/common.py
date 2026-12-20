@@ -1,8 +1,4 @@
-"""对外模型的共用基类与字段类型。
-
-时间一律 RFC3339 UTC 毫秒带 Z；入参一律 `extra="forbid"`——多带一个字段就拒绝，
-免得客户端以为某个拼错的字段生效了。
-"""
+"""定义会话域对外模型的共用基类与时间字段类型。"""
 
 from datetime import datetime
 from typing import Annotated, ClassVar, Self
@@ -17,8 +13,6 @@ from pydantic import (
 
 from lib.utils.timeutils import format_rfc3339
 
-# ⚠ `WithJsonSchema` 不能省：PlainSerializer 会把 openapi 里的类型压成裸
-# `string`，前端由它生成的类型于是丢掉时间语义，而两侧都不会报错。
 Utc = Annotated[
     datetime,
     PlainSerializer(format_rfc3339, return_type=str),
@@ -27,24 +21,19 @@ Utc = Annotated[
 
 
 class InputModel(BaseModel):
-    """全部请求体的基类。"""
+    """会话域全部请求体模型的基类。"""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
 class UpdateModel(InputModel):
-    """PATCH 入参的基类。
+    """会话域 PATCH 更新请求体基类，拒绝非空字段的显式 null。"""
 
-    ⚠ `null` 与「字段缺省」语义不同（api-contract §6）：缺省 = 本次不涉及，
-    `null` = 清空。清空只对可空列成立，故非空列上的显式 `null` 一律拒绝——
-    不拦的话它会一路走到 NOT NULL 违例，而返回给用户的是一句毫不相干的冲突。
-    """
-
-    NON_NULLABLE: ClassVar[frozenset[str]] = frozenset()
+    NON_NULLABLE: ClassVar[frozenset[str]] = frozenset()  # 不允许置空的字段集合
 
     @model_validator(mode="after")
     def check_nulls_target_nullable_fields(self) -> Self:
-        """非空列上给了显式 `null` 就拒绝。"""
+        """校验显式传入的 null 仅作用于可空字段。"""
         offenders = sorted(
             name
             for name in self.model_fields_set & self.NON_NULLABLE
@@ -56,6 +45,6 @@ class UpdateModel(InputModel):
 
 
 class OutputModel(BaseModel):
-    """全部响应体的基类。ORM 行经 `from_attributes` 读成出参。"""
+    """会话域全部响应体模型的基类。"""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)

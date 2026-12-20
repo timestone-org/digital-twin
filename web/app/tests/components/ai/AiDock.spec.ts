@@ -1,6 +1,5 @@
 /**
- * @fileoverview 契约：入口只在「有权限 + 这套部署有助手」时出现；
- * 在 AppShell 内挂载时收进顶栏右上角，支持点击切换开合与 ⌘I 快捷键。
+ * @fileoverview 助手入口组件测试：验证权限与可用性显隐、顶栏集成、模型状态展示、面板开合及快捷键切换。
  */
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
@@ -29,6 +28,7 @@ vi.mock('vue-router', () => ({
   },
 }))
 
+/** 创建测试用对话状态对象。 */
 function fakeChat(): AiConversation {
   return {
     entries: computed<readonly ChatEntry[]>(() => []),
@@ -45,6 +45,11 @@ function fakeChat(): AiConversation {
   }
 }
 
+/**
+ * 创建测试用助手面板状态对象。
+ * @param open 初始是否展开
+ * @param available 助手服务是否可用
+ */
 function fakeAi(open = false, available = true): AiPanel {
   const isOpen = ref<boolean>(open)
   return {
@@ -70,6 +75,10 @@ function fakeAi(open = false, available = true): AiPanel {
   }
 }
 
+/**
+ * 挂载 AiDock 组件。
+ * @param ai 助手面板状态对象
+ */
 function mountDock(ai: AiPanel) {
   return mount(AiDock, {
     props: {
@@ -80,6 +89,10 @@ function mountDock(ai: AiPanel) {
   })
 }
 
+/**
+ * 为当前测试用户授予指定权限码列表。
+ * @param codes 权限码列表
+ */
 function grant(codes: string[]): void {
   const auth = useAuthStore()
   auth.user = {
@@ -98,7 +111,9 @@ beforeEach(() => {
   grant([PERMISSION_CODES.assistantUse])
 })
 
+/** 验证 AiDock 的显隐规则、挂载位置与状态展示。 */
 describe('AiDock', () => {
+  /** 验证在 AppShell 内挂载时入口收入顶栏并可切换面板开合。 */
   it('在 AppShell 内挂载时，入口自动收进顶栏右上角并可点击切换面板开合', async () => {
     const ai = fakeAi()
     const wrapper = mount(AppShell, {
@@ -140,6 +155,7 @@ describe('AiDock', () => {
     wrapper.unmount()
   })
 
+  /** 验证模型切换状态透传给面板并在关闭后于入口展示。 */
   it('模型切换状态透传给输入面板，关闭后入口仍展示确认状态', async () => {
     const ai = fakeAi(true)
     ai.isPickingModel.value = true
@@ -158,6 +174,7 @@ describe('AiDock', () => {
     wrapper.unmount()
   })
 
+  /** 验证脱离外壳独立挂载时以右上角独立入口呈现。 */
   it('脱离 AppShell 单独挂载时以独立右上角入口呈现', () => {
     const wrapper = mountDock(fakeAi())
     const call = wrapper.get('button[aria-label="打开 AI 助手"]')
@@ -168,6 +185,7 @@ describe('AiDock', () => {
     wrapper.unmount()
   })
 
+  /** 验证点击入口可打开与收起助手面板。 */
   it('点击入口打开面板，再次点击收起', async () => {
     const ai = fakeAi()
     const wrapper = mountDock(ai)
@@ -183,6 +201,7 @@ describe('AiDock', () => {
     wrapper.unmount()
   })
 
+  /** 验证运行与等待选择状态在入口上展示对应文案与表情。 */
   it.each([
     ['还在执行', 'isRunning', '处理中…', 'thinking'],
     ['等待回答', 'isAsking', '等待选择', 'asking'],
@@ -200,12 +219,14 @@ describe('AiDock', () => {
     },
   )
 
+  /** 验证部署未启用助手时不渲染入口。 */
   it('这套部署没有助手时干净地不出现', () => {
     const wrapper = mountDock(fakeAi(false, false))
     expect(wrapper.find('button').exists()).toBe(false)
     wrapper.unmount()
   })
 
+  /** 验证用户无助手权限时不渲染入口。 */
   it('没权限时不出现，而不是出现一个点了报错的按钮', () => {
     grant([])
     const wrapper = mountDock(fakeAi())
@@ -214,11 +235,17 @@ describe('AiDock', () => {
   })
 })
 
+/** 验证 ⌘I / Ctrl+I 快捷键开合助手面板行为。 */
 describe('⌘I 开合', () => {
+  /**
+   * 派发测试用键盘按下事件。
+   * @param init 键盘事件初始化参数
+   */
   function press(init: KeyboardEventInit): void {
     window.dispatchEvent(new KeyboardEvent('keydown', init))
   }
 
+  /** 验证面板关闭时按 ⌘I 打开面板。 */
   it('关着时 ⌘I 打开', () => {
     const ai = fakeAi()
     const wrapper = mountDock(ai)
@@ -227,6 +254,7 @@ describe('⌘I 开合', () => {
     wrapper.unmount()
   })
 
+  /** 验证面板打开时按 Ctrl+I 收起面板。 */
   it('开着时 Ctrl+I 收起', () => {
     const ai = fakeAi(true)
     const wrapper = mountDock(ai)
@@ -235,6 +263,7 @@ describe('⌘I 开合', () => {
     wrapper.unmount()
   })
 
+  /** 验证助手不可用时快捷键不触发打开。 */
   it('这套部署没有助手时 ⌘I 什么都不做', () => {
     const ai = fakeAi(false, false)
     const wrapper = mountDock(ai)
@@ -243,6 +272,7 @@ describe('⌘I 开合', () => {
     wrapper.unmount()
   })
 
+  /** 验证卸载组件后不再响应快捷键。 */
   it('卸载后不再吞别的页面的 ⌘I', () => {
     const ai = fakeAi()
     const wrapper = mountDock(ai)

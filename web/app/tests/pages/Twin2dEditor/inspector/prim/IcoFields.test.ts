@@ -1,10 +1,4 @@
-/**
- * @fileoverview 契约：图标五来源都配得出来；内置图标集里那四枚插画式多色图标上颜色
- * 那一格禁用并写明原因，未登记的注册名与空素材引用当场标红。
- *
- * ⚠ 颜色格留着可点的话，用户点了没反应——既不报错也不像 bug。
- * ⚠ 未登记的图标名什么都不渲染，零报错；空素材引用会让整档落回「不画图标」。
- */
+/** @fileoverview 图标图元属性编辑组件契约测试，覆盖五种来源切换、着色限制、素材与手绘编辑、基类联动及可视化图标选择网格。 */
 import {
   TWIN_2D_FIXED_COLOR_SPRITES,
   TWIN_2D_ICO_SRC_KINDS,
@@ -19,6 +13,10 @@ import { describe, expect, it } from 'vitest'
 
 import IcoFields from '@/pages/Twin2dEditor/components/inspector/prim/IcoFields.vue'
 
+/**
+ * 构造用于测试的图标图元数据。
+ * @param over 覆盖默认字段的属性对象
+ */
 function icoPrim(over: Readonly<Record<string, unknown>> = {}): Twin2dIcoPrim {
   const one = normalizePrims([{ id: 'p1', kind: 'ico', ...over }], 0)[0]
   if (one === undefined || one.kind !== 'ico')
@@ -26,12 +24,21 @@ function icoPrim(over: Readonly<Record<string, unknown>> = {}): Twin2dIcoPrim {
   return one
 }
 
+/**
+ * 挂载图标图元属性编辑组件。
+ * @param modelValue 初始图标图元对象
+ */
 function mountFields(modelValue: Twin2dIcoPrim = icoPrim()) {
   return mount(IcoFields, { props: { modelValue } })
 }
 
+/** 组件挂载包装器类型。 */
 type Wrapper = ReturnType<typeof mountFields>
 
+/**
+ * 获取组件最近一次向外写回的图标图元。
+ * @param wrapper 组件挂载包装器
+ */
 function lastWrite(wrapper: Wrapper): Twin2dIcoPrim {
   const events = wrapper.emitted('update:modelValue')
   if (!events?.length) throw new Error('没有写回图标')
@@ -40,7 +47,11 @@ function lastWrite(wrapper: Wrapper): Twin2dIcoPrim {
   return one
 }
 
-/** 按 data-test 取那一个下拉。 */
+/**
+ * 按 data-test 查找下拉选择器组件。
+ * @param wrapper 组件挂载包装器
+ * @param test 目标 data-test 标识
+ */
 function selectAt(wrapper: Wrapper, test: string) {
   const found = wrapper
     .findAllComponents(DtSelect)
@@ -49,7 +60,9 @@ function selectAt(wrapper: Wrapper, test: string) {
   return found
 }
 
+/** 验证图标五种来源档位及切换契约。 */
 describe('五来源', () => {
+  /** 验证来源下拉包含全部五种图标来源。 */
   it('一档不少', () => {
     const options: readonly DtSelectOption[] = selectAt(
       mountFields(),
@@ -59,6 +72,7 @@ describe('五来源', () => {
     expect(options.map((one) => one.value)).toEqual([...TWIN_2D_ICO_SRC_KINDS])
   })
 
+  /** 验证切换至各来源类型都能写回对应 kind。 */
   it('换档给的每一档都认得出 kind', () => {
     for (const kind of TWIN_2D_ICO_SRC_KINDS.filter((one) => one !== 'none')) {
       const wrapper = mountFields()
@@ -69,7 +83,7 @@ describe('五来源', () => {
     }
   })
 
-  // ⚠ 注册名与素材引用是两个命名空间，带过去只会得到一个必然解析不到的引用
+  /** 验证切换来源类型时不携带上一来源的值。 */
   it('换档不带旧值过去', () => {
     const wrapper = mountFields(
       icoPrim({ src: { kind: 'name', name: 'user' } }),
@@ -80,6 +94,7 @@ describe('五来源', () => {
     expect(lastWrite(wrapper).src).toEqual({ kind: 'asset', ref: '' })
   })
 
+  /** 验证重复选择当前来源或非法来源时不触发写回。 */
   it('换成本来那一档与认不出的档位都不写回', () => {
     const wrapper = mountFields()
 
@@ -90,7 +105,9 @@ describe('五来源', () => {
   })
 })
 
+/** 验证注册图标名选择与校验契约。 */
 describe('注册名', () => {
+  /** 验证选择已登记图标名会写回文档。 */
   it('挑一个已登记的名字写回文档', () => {
     const wrapper = mountFields(
       icoPrim({ src: { kind: 'name', name: 'user' } }),
@@ -101,6 +118,7 @@ describe('注册名', () => {
     expect(lastWrite(wrapper).src).toEqual({ kind: 'name', name: 'lock' })
   })
 
+  /** 验证默认下拉可选项均为已登记图标名。 */
   it('可选项全是已登记的名字', () => {
     const options: readonly DtSelectOption[] = selectAt(
       mountFields(icoPrim({ src: { kind: 'name', name: 'user' } })),
@@ -111,7 +129,7 @@ describe('注册名', () => {
     expect(options.every((one) => isIconName(one.value))).toBe(true)
   })
 
-  // ⚠ 未登记的名字什么都不渲染，零报错
+  /** 验证未登记图标名会标红提示并保留在下拉选项中。 */
   it('未登记的名字当场标红并照样摆进下拉', () => {
     const wrapper = mountFields(
       icoPrim({ src: { kind: 'name', name: 'not-an-icon' } }),
@@ -124,7 +142,9 @@ describe('注册名', () => {
   })
 })
 
+/** 验证内置图标集选择契约。 */
 describe('内置图标集', () => {
+  /** 验证内置图标集下拉包含全部预定义图标。 */
   it('十一枚一枚不少', () => {
     const options: readonly DtSelectOption[] = selectAt(
       mountFields(icoPrim({ src: { kind: 'sprite', id: 'ico-tap' } })),
@@ -134,6 +154,7 @@ describe('内置图标集', () => {
     expect(options.map((one) => one.value)).toEqual([...TWIN_2D_SPRITE_IDS])
   })
 
+  /** 验证选择内置图标会写回对应标识。 */
   it('挑一枚写回文档', () => {
     const wrapper = mountFields(
       icoPrim({ src: { kind: 'sprite', id: 'ico-tap' } }),
@@ -144,6 +165,7 @@ describe('内置图标集', () => {
     expect(lastWrite(wrapper).src).toEqual({ kind: 'sprite', id: 'ico-hx' })
   })
 
+  /** 验证非法内置图标标识不触发写回。 */
   it('认不出的 id 不写回', () => {
     const wrapper = mountFields(
       icoPrim({ src: { kind: 'sprite', id: 'ico-tap' } }),
@@ -155,8 +177,9 @@ describe('内置图标集', () => {
   })
 })
 
+/** 验证图标颜色编辑与多色图标禁用契约。 */
 describe('颜色', () => {
-  // ⚠ 那四枚的颜色写死在图形里，可点的颜色格点了没反应
+  /** 验证内置多色图标禁用颜色输入并说明原因。 */
   it('多色图标上颜色格禁用并写明原因', () => {
     for (const id of TWIN_2D_FIXED_COLOR_SPRITES) {
       const wrapper = mountFields(icoPrim({ src: { kind: 'sprite', id } }))
@@ -168,6 +191,7 @@ describe('颜色', () => {
     }
   })
 
+  /** 验证单色图标颜色可编辑并经过安全校验。 */
   it('单色图标上颜色格照常可改', async () => {
     const wrapper = mountFields(
       icoPrim({ src: { kind: 'sprite', id: 'ico-tap' } }),
@@ -180,17 +204,19 @@ describe('颜色', () => {
   })
 })
 
+/** 验证素材引用与手绘图标编辑契约。 */
 describe('素材与手绘', () => {
-  // ⚠ 空引用的素材档只在编辑器里活着（归一化会把它整档压回 none），所以直接搭一份
   const emptyAsset: Twin2dIcoPrim = {
     ...icoPrim(),
     src: { kind: 'asset', ref: '' },
   }
 
+  /** 验证素材引用为空时显示错误提示。 */
   it('空素材引用当场标红', () => {
     expect(mountFields(emptyAsset).text()).toContain('落回「不画图标」')
   })
 
+  /** 验证输入素材引用会写回文档。 */
   it('素材引用写回文档', async () => {
     const wrapper = mountFields(emptyAsset)
 
@@ -199,6 +225,7 @@ describe('素材与手绘', () => {
     expect(lastWrite(wrapper).src).toEqual({ kind: 'asset', ref: 'asset:abc' })
   })
 
+  /** 验证切换为手绘来源会初始化默认画幅与空笔画列表。 */
   it('手绘那一档摆画幅与几笔', () => {
     const wrapper = mountFields()
 
@@ -211,6 +238,7 @@ describe('素材与手绘', () => {
     })
   })
 
+  /** 验证手绘视口宽高可独立写回。 */
   it('画幅两边各写各的', async () => {
     const drawn = icoPrim({
       src: {
@@ -226,6 +254,7 @@ describe('素材与手绘', () => {
     expect(lastWrite(wrapper).src).toMatchObject({ viewBox: [48, 24] })
   })
 
+  /** 验证新增笔画会写回手绘图标配置。 */
   it('加一笔写回手绘那一档', async () => {
     const drawn = icoPrim({
       src: {
@@ -243,7 +272,9 @@ describe('素材与手绘', () => {
   })
 })
 
+/** 验证基类字段合并契约。 */
 describe('基类', () => {
+  /** 验证修改基类字段时保留图标自身属性。 */
   it('基类那一段的改动连着图标自己的字段一起交出去', async () => {
     const wrapper = mountFields(icoPrim({ color: 'red' }))
 
@@ -255,7 +286,9 @@ describe('基类', () => {
   })
 })
 
+/** 验证可视化图标选择网格的展示、筛选与点选契约。 */
 describe('可视化图标选择网格', () => {
+  /** 验证内置图标集网格展示全部图标瓦片并支持点击切换。 */
   it('内置图标集展示 11 枚可视化瓦片并可一键点选切换', async () => {
     const wrapper = mountFields(
       icoPrim({ src: { kind: 'sprite', id: 'ico-tap' } }),
@@ -270,6 +303,7 @@ describe('可视化图标选择网格', () => {
     expect(lastWrite(wrapper).src).toEqual({ kind: 'sprite', id: 'ico-hx' })
   })
 
+  /** 验证注册图标名网格支持关键字搜索筛选与点选写回。 */
   it('注册图标名支持关键字筛选并可点选可视化瓦片写回', async () => {
     const wrapper = mountFields(
       icoPrim({ src: { kind: 'name', name: 'user' } }),

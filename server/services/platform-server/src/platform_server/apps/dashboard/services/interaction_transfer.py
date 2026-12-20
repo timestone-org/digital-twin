@@ -13,7 +13,13 @@ type _AtField = Callable[[object, str], object]
 
 
 class _ReferenceError(ValueError):
+    """表示联动节点引用转换失败的内部异常。"""
+
     def __init__(self, code: str, message: str) -> None:
+        """初始化引用转换异常及错误码。
+
+        Args: code, message。
+        """
         super().__init__(message)
         self.code = code
 
@@ -24,6 +30,10 @@ def export_node_references(
     """将本屏联动节点打包为 client_key。Args: chrome, node_keys。"""
 
     def pack(value: object) -> dict[str, str]:
+        """将运行时节点标识包装为包内稳定键引用。
+
+        Args: value。
+        """
         node_id = _uuid(value)
         if node_id is None or node_id not in node_keys:
             raise _ReferenceError(
@@ -48,6 +58,10 @@ def import_node_references(
     selected: set[str] = set()
 
     def bind(value: object) -> object:
+        """将包内键或补选引用映射为本次导入的节点标识。
+
+        Args: value。
+        """
         if isinstance(value, str):
             if value in node_ids and _uuid(value) is None:
                 return str(node_ids[value])
@@ -78,6 +92,10 @@ def import_node_references(
 
 
 def _tagged_id(value: object, node_ids: Mapping[str, uuid.UUID]) -> str:
+    """解析带稳定键标记的节点引用对象。
+
+    Args: value, node_ids。
+    """
     tagged = _record(value)
     key = tagged.get("client_key")
     if set(tagged) != {"client_key"} or not isinstance(key, str):
@@ -89,6 +107,10 @@ def _tagged_id(value: object, node_ids: Mapping[str, uuid.UUID]) -> str:
 
 
 def _uuid(value: object) -> uuid.UUID | None:
+    """尝试将值解析为 UUID，失败时返回 None。
+
+    Args: value。
+    """
     if not isinstance(value, str):
         return None
     try:
@@ -98,6 +120,10 @@ def _uuid(value: object) -> uuid.UUID | None:
 
 
 def _local_id(key: str, node_ids: Mapping[str, uuid.UUID]) -> str:
+    """按包内稳定键查找对应的节点标识字符串。
+
+    Args: key, node_ids。
+    """
     if key not in node_ids:
         raise _ReferenceError(
             "interaction_node_key_unknown", f"包内没有节点「{key}」"
@@ -106,10 +132,18 @@ def _local_id(key: str, node_ids: Mapping[str, uuid.UUID]) -> str:
 
 
 def _record(value: object) -> dict[str, Any]:
+    """将映射对象窄化为字典，否则返回空字典。
+
+    Args: value。
+    """
     return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
 
 def _members(value: object, path: str, issues: list[FieldError]) -> list[Any]:
+    """校验并提取数组值，非法时记录字段错误。
+
+    Args: value, path, issues。
+    """
     if isinstance(value, list):
         return cast("list[Any]", value)
     issues.append(
@@ -131,6 +165,10 @@ def _rewrite(chrome: dict[str, Any], mapper: _Mapper) -> dict[str, Any]:
     issues: list[FieldError] = []
 
     def at_field(value: object, path: str) -> object:
+        """对单个字段应用引用映射并收集转换错误。
+
+        Args: value, path。
+        """
         try:
             return mapper(value)
         except _ReferenceError as error:
@@ -168,6 +206,10 @@ def _rule(
     translate: _AtField,
     issues: list[FieldError],
 ) -> None:
+    """按联动规则类型转换源节点与目标节点引用。
+
+    Args: rule, path, translate, issues。
+    """
     source = _record(rule.get("source"))
     if "source" in rule:
         source["nodeId"] = translate(
@@ -200,6 +242,10 @@ def _targets(
     translate: _AtField,
     issues: list[FieldError],
 ) -> None:
+    """批量转换联动动作下的目标节点列表。
+
+    Args: owner, path, translate, issues。
+    """
     values = _members(owner.get("targets"), f"{path}.targets", issues)
     for index, value in enumerate(values):
         values[index] = translate(value, f"{path}.targets[{index}]")

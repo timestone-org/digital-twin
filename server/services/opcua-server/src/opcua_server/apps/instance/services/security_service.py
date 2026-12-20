@@ -1,10 +1,4 @@
-"""上位机身份：会话查询、实例凭据、客户端信任证书。
-
-⚠ 这一层的「用户」是上位机，不是平台的人类用户（CONTEXT.md §7）。
-
-⚠ 明文口令只在创建时返回一次，库里只有 argon2id 散列。丢了只能重置——
-「找回口令」这个功能在这里不存在，也不该存在。
-"""
+"""提供实例在线会话查询、服务器证书下载与上位机凭据及信任证书管理服务。"""
 
 from __future__ import annotations
 
@@ -55,10 +49,9 @@ if TYPE_CHECKING:
         InstanceIdentityDirectory,
     )
 
-# 自动生成的口令长度（URL-safe 字符），足以顶住离线爆破
-GENERATED_PASSWORD_BYTES = 24
-_PRIVATE_KEY_MARKER = "PRIVATE KEY"
-_CREDENTIAL_CONFLICTS = {
+GENERATED_PASSWORD_BYTES = 24  # 自动生成口令的随机字节长度
+_PRIVATE_KEY_MARKER = "PRIVATE KEY"  # 私钥文本检测标记
+_CREDENTIAL_CONFLICTS = {  # 凭据约束对应的领域冲突映射
     "uq_opcua_instance_credentials_instance_id_username": lambda: (
         CredentialUsernameTaken("该实例下已有同名凭据")
     ),
@@ -66,7 +59,7 @@ _CREDENTIAL_CONFLICTS = {
         "实例不存在"
     ),
 }
-_CERTIFICATE_CONFLICTS = {
+_CERTIFICATE_CONFLICTS = {  # 信任证书约束对应的领域冲突映射
     "uq_opcua_instance_trusted_certs_instance_id_fingerprint": lambda: (
         TrustedCertificateDuplicate("这张证书已在该实例登记过")
     ),
@@ -77,7 +70,7 @@ _CERTIFICATE_CONFLICTS = {
 
 
 class SecurityService:
-    """上位机身份面的业务与事务边界。"""
+    """提供实例安全身份与客户端信任管理服务。"""
 
     def __init__(
         self,
@@ -86,22 +79,13 @@ class SecurityService:
         supervisor: InstanceSupervisor,
         identities: InstanceIdentityDirectory,
     ) -> None:
-        """按数据库、实例管理器与散列器装配。
-
-        Args: database, supervisor, identities。
-        """
+        """初始化安全服务依赖。Args: database, supervisor, identities。"""
         self._database = database
         self._supervisor = supervisor
         self._identities = identities
 
     async def list_sessions(self, instance_id: uuid.UUID) -> list[SessionOut]:
-        """列出在线会话。
-
-        ⚠ 会话是**运行时**的东西，库里没有。实例没在跑就是空表，
-        而不是「查不到」——两者对调用方的含义不同。
-
-        Args: instance_id。
-        """
+        """查询指定实例当前的在线会话列表。Args: instance_id。"""
         async with self._database.session() as session:
             await self._require_instance(session, instance_id)
         running = self._supervisor.find(instance_id)
@@ -120,7 +104,10 @@ class SecurityService:
     async def download_server_certificate(
         self, instance_id: uuid.UUID
     ) -> bytes:
-        """返回与实例身份相符的 DER 公开证书。Args: instance_id。"""
+        """获取与实例登记指纹一致的 DER 格式服务器证书。
+
+        Args: instance_id。
+        """
         async with self._database.session() as session:
             row = await self._require_instance(session, instance_id)
             fingerprint = row.certificate_fingerprint
@@ -139,10 +126,7 @@ class SecurityService:
     async def list_credentials(
         self, instance_id: uuid.UUID
     ) -> list[CredentialOut]:
-        """列出实例凭据。散列不出现在出参里。
-
-        Args: instance_id。
-        """
+        """查询指定实例下的账号凭据列表。Args: instance_id。"""
         async with self._database.session() as session:
             await self._require_instance(session, instance_id)
             rows = await credential_crud.list_of_instance(session, instance_id)
@@ -151,10 +135,7 @@ class SecurityService:
     async def create_credential(
         self, instance_id: uuid.UUID, payload: CredentialCreateIn
     ) -> CredentialCreatedOut:
-        """建实例凭据。不给口令就生成一个。
-
-        Args: instance_id, payload。
-        """
+        """创建实例账号凭据并返回初始明文口令。Args: instance_id, payload。"""
         password = payload.password or secrets.token_urlsafe(
             GENERATED_PASSWORD_BYTES
         )
@@ -177,10 +158,7 @@ class SecurityService:
     async def delete_credential(
         self, instance_id: uuid.UUID, credential_id: uuid.UUID
     ) -> None:
-        """删实例凭据。
-
-        Args: instance_id, credential_id。
-        """
+        """删除指定实例下的账号凭据。Args: instance_id, credential_id。"""
         async with self._database.session() as session:
             row = await credential_crud.get(session, credential_id)
             if row is None or row.instance_id != instance_id:
@@ -190,10 +168,7 @@ class SecurityService:
     async def list_certificates(
         self, instance_id: uuid.UUID
     ) -> list[TrustedCertificateOut]:
-        """列出信任的客户端证书。
-
-        Args: instance_id。
-        """
+        """查询指定实例的受信任客户端证书列表。Args: instance_id。"""
         async with self._database.session() as session:
             await self._require_instance(session, instance_id)
             rows = await trusted_certificate_crud.list_of_instance(
@@ -204,13 +179,7 @@ class SecurityService:
     async def add_certificate(
         self, instance_id: uuid.UUID, payload: TrustedCertificateCreateIn
     ) -> TrustedCertificateOut:
-        """按指纹登记一张客户端证书。
-
-        ⚠ 带私钥的输入一律拒绝，且在解析之前就拒——库里出现私钥意味着它会
-        随数据库备份外流（不变式 7）。数据库那条 CHECK 是第二道防线。
-
-        Args: instance_id, payload。
-        """
+        """登记一张受信任的客户端公钥证书。Args: instance_id, payload。"""
         parsed = _parse_certificate(payload.certificate_pem)
         async with self._database.session() as session:
             await self._require_instance(session, instance_id, should_lock=True)
@@ -229,7 +198,7 @@ class SecurityService:
     async def delete_certificate(
         self, instance_id: uuid.UUID, certificate_id: uuid.UUID
     ) -> None:
-        """撤销一张信任证书。
+        """删除指定实例下的受信任客户端证书。
 
         Args: instance_id, certificate_id。
         """
@@ -246,6 +215,10 @@ class SecurityService:
         *,
         should_lock: bool = False,
     ) -> Instance:
+        """获取指定实例记录，不存在时抛出异常。
+
+        Args: session, instance_id, should_lock。
+        """
         instance = await instance_crud.get(
             session, instance_id, should_lock=should_lock
         )
@@ -255,7 +228,7 @@ class SecurityService:
 
 
 class _ParsedCertificate:
-    """解析出来的证书摘要。只有可入库的部分。"""
+    """表示从客户端公钥证书提取出的可登记摘要信息。"""
 
     def __init__(
         self,
@@ -265,6 +238,10 @@ class _ParsedCertificate:
         expires_at: datetime,
         public_key_pem: str,
     ) -> None:
+        """初始化解析后的证书摘要对象。
+
+        Args: fingerprint, subject, expires_at, public_key_pem。
+        """
         self.fingerprint = fingerprint
         self.subject = subject
         self.expires_at = expires_at
@@ -272,10 +249,7 @@ class _ParsedCertificate:
 
 
 def _parse_certificate(pem: str) -> _ParsedCertificate:
-    """解析 PEM 证书，取指纹、主体与有效期末。
-
-    Args: pem。
-    """
+    """解析 PEM 公钥证书并提取指纹、主体与过期时间。Args: pem。"""
     if _PRIVATE_KEY_MARKER in pem:
         raise TrustedCertificateInvalid("只接受公钥证书，输入里含私钥")
     try:
@@ -296,10 +270,7 @@ def _parse_certificate(pem: str) -> _ParsedCertificate:
 
 
 def _fallback_subject(certificate: x509.Certificate, digest: str) -> str:
-    """RFC 5280 空 Subject DN 证书回退到 SAN URI/DNS 或指纹前缀。
-
-    Args: certificate, digest。
-    """
+    """在证书主体为空时提取替代标识。Args: certificate, digest。"""
     try:
         san = certificate.extensions.get_extension_for_class(
             x509.SubjectAlternativeName

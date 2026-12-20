@@ -1,5 +1,5 @@
 /**
- * @fileoverview 2D 边端点标记控件：none/arrow 切换、长度/角度弧度换算/不透明度/实心写回与失焦通知。
+ * @fileoverview 2D 边端点标记控件组件测试，覆盖标记类型切换、参数更新、空值兜底与失焦通知。
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -8,7 +8,9 @@ import type { Twin2dEdgeMarker } from '@dt/twin2d'
 
 import EdgeMarkerField from '@/pages/Twin2dEditor/components/fields/EdgeMarkerField.vue'
 
+/** 验证边端点标记字段的档位切换与箭头参数编辑。 */
 describe('EdgeMarkerField', () => {
+  /** 验证在无标记与箭头档位间切换并忽略同档选择。 */
   it('在 none 与 arrow 间切换并忽略同档选择', () => {
     const wrapper = mount(EdgeMarkerField, {
       props: { modelValue: { kind: 'none' }, label: '起点标记' },
@@ -25,6 +27,7 @@ describe('EdgeMarkerField', () => {
     expect(first).toMatchObject({ kind: 'arrow', size: 8, filled: true })
   })
 
+  /** 验证箭头档位下各参数编辑、空值兜底与失焦事件。 */
   it('箭头档更新长度、张开半角弧度、不透明度与实心并处理空值兜底与失焦', async () => {
     const arrow: Twin2dEdgeMarker = {
       kind: 'arrow',
@@ -53,6 +56,10 @@ describe('EdgeMarkerField', () => {
     await wrapper.find('div').trigger('focusout')
 
     const emitted = wrapper.emitted('update:modelValue') ?? []
+    /**
+     * 按索引获取已抛出的 update:modelValue 载荷。
+     * @param index 事件序号
+     */
     const payload = (index: number) => emitted[index]?.[0]
     expect(emitted).toHaveLength(8)
     expect(payload(0)).toMatchObject({ kind: 'arrow', size: 14 })

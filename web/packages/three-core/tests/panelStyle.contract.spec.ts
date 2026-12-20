@@ -1,4 +1,4 @@
-/** @fileoverview 三维信息牌必须保留原始 HTML/SCSS 结构与配置样式。 */
+/** @fileoverview 验证三维信息牌与原生卡片的 DOM 结构、内联样式及数据属性一致。 */
 import {
   normalizeTwinConfig,
   TWIN_PANEL_VARIANTS,
@@ -9,6 +9,7 @@ import { CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js'
 import { buildPanelCard, paintPanelField } from '../src/panelCard'
 import { PanelLayer } from '../src/panelLayer'
 
+/** 验证所有卡片变体在三维层与原生构建下输出一致的结构与样式属性。 */
 it.each(TWIN_PANEL_VARIANTS)('%s 三维卡片与原生卡片结构完全一致', (variant) => {
   const panel = normalizeTwinConfig({
     panels: [

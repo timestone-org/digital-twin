@@ -1,10 +1,5 @@
-/**
- * @fileoverview 折外预测的**全量**取数与派生统计，供详情页那几张图共用。
- *
- * ⚠ 与 ⑥ 逐条表分开取：一张 20 个点的散点不是这个模型的画像，用户会以为
- * 折外预测总共只有 20 条。这里连着翻页拉全量，组合过滤在客户端做——切组合
- * 因此是零请求的瞬时操作。
- */
+/** @fileoverview 折外预测数据加载与按组合过滤的统计派生，供详情页图表与分析视图共用。 */
+
 import {
   computed,
   onBeforeUnmount,
@@ -27,14 +22,12 @@ import {
   type FoldStat,
 } from './foldStats'
 
-/** 后端 MAX_PAGE_SIZE；护栏上限约合 10 次请求。 */
-export const OUT_OF_FOLD_PAGE_SIZE = 200
-export const SCATTER_MAX_ROWS = 2000
+export const OUT_OF_FOLD_PAGE_SIZE = 200 // 折外预测单页拉取条数
+export const SCATTER_MAX_ROWS = 2000 // 折外预测最大拉取条数
 
+/** 折外预测数据集合与派生统计。 */
 export interface OutOfFold {
-  /** 原始全量（未按组合过滤）。 */
   rows: Ref<ModelPrediction[]>
-  /** 后端报的总数；命中护栏时它比 `rows.length` 大。 */
   total: Ref<number>
   loading: Ref<boolean>
   error: Ref<string | null>
@@ -48,8 +41,9 @@ export interface OutOfFold {
 }
 
 /**
- * @param modelId 当前模型 id，空串表示还不知道要取谁的
- * @param setFilter 组合过滤，空串 = 全部组合
+ * 加载模型折外预测数据并提供按组合过滤的统计指标。
+ * @param modelId 当前模型标识访问器
+ * @param setFilter 服务组合过滤键访问器
  */
 export function useOutOfFold(
   modelId: () => string,
@@ -59,14 +53,15 @@ export function useOutOfFold(
   return { ...source, ...derive(source.rows, setFilter) }
 }
 
-/** 连着翻页把全量拉回来，每页回来就补进 `rows`（渐进渲染）。 */
+/**
+ * 管理指定模型折外预测记录的加载状态与取消生命周期。
+ * @param modelId 当前模型标识访问器
+ */
 function usePagedRows(modelId: () => string) {
   const rows = shallowRef<ModelPrediction[]>([])
   const total = ref(0)
   const loading = ref(false)
   const error = ref<string | null>(null)
-  // ⚠ 换模型或重训完成会重新拉，慢的那次后返回会把上一个模型的点混进来；
-  // 卸载时也靠作废它让在途的翻页循环自己退出
   const raced = useRacedFetch()
 
   watch(
@@ -82,6 +77,7 @@ function usePagedRows(modelId: () => string) {
   )
   onBeforeUnmount(() => raced.cancel())
 
+  /** 重置状态并启动折外预测数据加载。 */
   async function run(): Promise<void> {
     rows.value = []
     total.value = 0
@@ -98,8 +94,10 @@ function usePagedRows(modelId: () => string) {
     })
   }
 
-  // ⚠ 逐页往 rows 里追加而不是攒齐再写：散点图边翻边显形，攒齐再写会让用户
-  // 对着一张空图等上十次请求。判「自己还算不算数」因此靠 signal，不靠回调。
+  /**
+   * 持续拉取折外预测数据直到全部加载或达到上限。
+   * @param signal 请求取消信号
+   */
   async function pull(signal: AbortSignal): Promise<void> {
     let page = 1
     for (;;) {
@@ -119,7 +117,11 @@ function usePagedRows(modelId: () => string) {
   return { rows, total, loading, error, reload: (): void => void run() }
 }
 
-/** 全部按当前组合过滤后的派生值。 */
+/**
+ * 计算当前服务组合过滤条件下的折外预测派生统计。
+ * @param rows 原始折外预测记录列表
+ * @param setFilter 服务组合过滤键访问器
+ */
 function derive(rows: Ref<ModelPrediction[]>, setFilter: () => string) {
   const filtered = computed(() => {
     const wanted = setFilter()

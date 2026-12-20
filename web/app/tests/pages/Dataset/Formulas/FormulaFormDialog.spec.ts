@@ -1,10 +1,5 @@
 /**
- * @fileoverview 建 / 改库公式弹窗的契约。
- *
- * ⚠ 最要紧的一条是「保存键永远点得动」：参考实现把保存吊在一轮实时校验的结论
- * 上，而重开同一条公式时各字段被赋成完全相同的值 → 不触发校验 → 结论恒为空 →
- * 保存键永远灰着。本仓压根没有库公式的校验端点（公式体离开形参无法单独解析），
- * 保存的成败由那一次 400 说了算，这条用例就钉在这个差别上。
+ * @fileoverview 新建与编辑库公式弹窗的功能契约测试，覆盖表单回填、插入引用、预览、提交校验与错误反馈。
  */
 import '@/testing/katexDom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,8 +22,12 @@ import FormulaFormDialog from '@/pages/Dataset/Formulas/components/FormulaFormDi
 import { useAuthStore } from '@/stores/auth'
 import { createPinia, setActivePinia } from 'pinia'
 
-const STAMP = '2026-01-01T00:00:00.000Z'
+const STAMP = '2026-01-01T00:00:00.000Z' // 测试用固定时间戳
 
+/**
+ * 构造库公式形参测试数据。
+ * @param over 需要覆盖的形参字段
+ */
 function param(over: Partial<DatasetFormulaParam> = {}): DatasetFormulaParam {
   return {
     name: '电耗',
@@ -40,6 +39,10 @@ function param(over: Partial<DatasetFormulaParam> = {}): DatasetFormulaParam {
   }
 }
 
+/**
+ * 构造库公式定义测试数据。
+ * @param over 需要覆盖的公式定义字段
+ */
 function def(over: Partial<DatasetFormulaDef> = {}): DatasetFormulaDef {
   return {
     id: 'f1',
@@ -58,6 +61,10 @@ function def(over: Partial<DatasetFormulaDef> = {}): DatasetFormulaDef {
   }
 }
 
+/**
+ * 构造公式引用记录测试数据。
+ * @param over 需要覆盖的引用记录字段
+ */
 function usage(over: Partial<DatasetFormulaUsage> = {}): DatasetFormulaUsage {
   return {
     table_id: 't1',
@@ -72,6 +79,10 @@ function usage(over: Partial<DatasetFormulaUsage> = {}): DatasetFormulaUsage {
   }
 }
 
+/**
+ * 构造附带引用列表的库公式详情测试数据。
+ * @param usages 引用该公式的台账列列表
+ */
 function withUsages(
   usages: DatasetFormulaUsage[] = [],
 ): DatasetFormulaDefWithUsages {
@@ -90,6 +101,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/**
+ * 挂载并打开公式表单弹窗。
+ * @param formula 待编辑的公式定义，新建时为空
+ */
 async function open(formula: DatasetFormulaDef | null) {
   const wrapper = mount(FormulaFormDialog, {
     props: { modelValue: true, formula },
@@ -98,14 +113,21 @@ async function open(formula: DatasetFormulaDef | null) {
   return wrapper
 }
 
+/** 获取弹窗内全部单行输入框。 */
 function inputs(): HTMLInputElement[] {
   return [...document.querySelectorAll<HTMLInputElement>('.dt-input__el')]
 }
 
+/** 获取弹窗内全部多行文本框。 */
 function textareas(): HTMLTextAreaElement[] {
   return [...document.querySelectorAll<HTMLTextAreaElement>('.dt-textarea__el')]
 }
 
+/**
+ * 向指定输入元素写入文本并触发输入事件。
+ * @param field 目标输入元素
+ * @param value 输入的新文本
+ */
 async function type(field: HTMLElement | undefined, value: string) {
   if (field === undefined) throw new Error('这一格不存在')
   Object.assign(field, { value })
@@ -113,6 +135,10 @@ async function type(field: HTMLElement | undefined, value: string) {
   await flushPromises()
 }
 
+/**
+ * 点击文本完全匹配的按钮。
+ * @param text 目标按钮文本
+ */
 function clickByText(text: string): void {
   const button = [...document.querySelectorAll('button')].find(
     (node) => node.textContent?.trim() === text,
@@ -120,18 +146,22 @@ function clickByText(text: string): void {
   button?.click()
 }
 
+/** 点击保存按钮并等待异步更新完成。 */
 async function save(): Promise<void> {
   clickByText('保存')
   await flushPromises()
 }
 
+/** 填写新建公式所需的必填字段。 */
 async function fillNew(): Promise<void> {
   await type(inputs()[0], '折标煤')
   await type(inputs()[1], '折标煤')
   await type(textareas()[0], '{电耗} * 0.1229')
 }
 
+/** 校验建/改库公式弹窗的核心交互与提交流程。 */
 describe('建 / 改库公式弹窗', () => {
+  /** 验证插入形参和跨表列引用时能替换选区并恢复焦点。 */
   it('插入形参与其他台账列时替换光标选区并恢复焦点', async () => {
     const auth = useAuthStore()
     vi.spyOn(auth, 'can').mockImplementation((codes) =>
@@ -183,12 +213,14 @@ describe('建 / 改库公式弹窗', () => {
     expect(document.activeElement).toBe(editor)
   })
 
+  /** 验证新建模式下名称与标识为空。 */
   it('新建时是空表单', async () => {
     await open(null)
     expect(inputs()[0]?.value).toBe('')
     expect(inputs()[1]?.value).toBe('')
   })
 
+  /** 验证公式预览随输入动态更新并在清空后隐藏。 */
   it('公式体随输入更新分式、根式和分段预览，清空后隐藏', async () => {
     await open(def())
     const editor = textareas()[0]
@@ -208,6 +240,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(document.querySelector('.dt-ledger-formula')).toBeNull()
   })
 
+  /** 验证编辑模式下正确回填名称、标识和公式体。 */
   it('编辑时打开即铺好名称、标识与公式体', async () => {
     await open(def())
     expect(inputs()[0]?.value).toBe('折标煤')
@@ -215,12 +248,14 @@ describe('建 / 改库公式弹窗', () => {
     expect(textareas()[0]?.value).toBe('{电耗} * 0.1229')
   })
 
+  /** 验证编辑模式下禁止修改公式标识。 */
   it('⚠ 编辑时标识锁死：它就是调用点上的字面量，改一次每处调用当场解析失败', async () => {
     await open(def())
     expect(inputs()[1]?.disabled).toBe(true)
     expect(document.body.textContent).toContain('创建后不可修改')
   })
 
+  /** 验证编辑模式下提示公式变更的影响范围。 */
   it('编辑时先把爆炸半径说在前面：改动即刻生效、历史行要重算', async () => {
     await open(def())
     expect(document.body.textContent).toContain(
@@ -228,6 +263,7 @@ describe('建 / 改库公式弹窗', () => {
     )
   })
 
+  /** 验证未改动内容直接重新打开后仍可正常保存。 */
   it('⚠ 重开同一条、一个字不改，保存照样发得出去（保存键不吊在校验结论上）', async () => {
     const wrapper = await open(def())
     await wrapper.setProps({ modelValue: false })
@@ -237,6 +273,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(formulas.updateDatasetFormula).toHaveBeenCalledTimes(1)
   })
 
+  /** 验证新建成功后的提示包含调用语法并关闭弹窗。 */
   it('建成之后的回执告诉人怎么调用它', async () => {
     const wrapper = await open(null)
     await fillNew()
@@ -245,6 +282,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual([false])
   })
 
+  /** 验证说明留空时按空值提交并保留形参列表。 */
   it('说明留空提交 null，且形参原样带上', async () => {
     await open(null)
     await fillNew()
@@ -254,6 +292,7 @@ describe('建 / 改库公式弹窗', () => {
     )
   })
 
+  /** 验证修改公式口径后回执包含受影响列数与重算提示。 */
   it('⚠ 改完口径的回执报出跟着走的列数与「要重算」', async () => {
     vi.mocked(formulas.updateDatasetFormula).mockResolvedValue(
       withUsages([usage(), usage({ column_id: 'c2', table_id: 't2' })]),
@@ -266,6 +305,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(message).toContain('重算')
   })
 
+  /** 验证仅修改名称时回执不包含重算提示。 */
   it('⚠ 只改名称时回执不提重算——历史行一个都没过期', async () => {
     vi.mocked(formulas.updateDatasetFormula).mockResolvedValue(
       withUsages([usage()]),
@@ -276,6 +316,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(String(wrapper.emitted('saved')?.[0]?.[0])).not.toContain('重算')
   })
 
+  /** 验证标识冲突时展示提示并保持弹窗开启。 */
   it('标识被占用是一句指向那一格的话，且弹窗不关', async () => {
     vi.mocked(formulas.createDatasetFormula).mockRejectedValue(
       new BizError(
@@ -292,6 +333,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证公式非法时将错误信息展示在公式体附近。 */
   it('公式写不通时把后端那句话落在公式体那一格上', async () => {
     vi.mocked(formulas.createDatasetFormula).mockRejectedValue(
       new BizError(
@@ -307,6 +349,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(document.body.textContent).toContain('未知函数 FOO')
   })
 
+  /** 验证含取值形参时校验失败会补充检查默认值的提示。 */
   it('⚠ 有取值形参时补一句「报错可能指错地方」——那句话说的是样例调用', async () => {
     vi.mocked(formulas.createDatasetFormula).mockRejectedValue(
       new BizError(
@@ -330,6 +373,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(document.body.textContent).toContain('检查相应取值参数的默认值')
   })
 
+  /** 验证无取值形参时不展示默认值检查提示。 */
   it('没有取值形参时不摆那句提示——它只会添乱', async () => {
     vi.mocked(formulas.createDatasetFormula).mockRejectedValue(
       new BizError(
@@ -345,6 +389,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(document.body.textContent).not.toContain('检查相应取值参数的默认值')
   })
 
+  /** 验证修改会破坏已有调用时列出不兼容项并保留输入。 */
   it('保存会破坏已有调用时，列出每一处并保留输入', async () => {
     vi.mocked(formulas.updateDatasetFormula).mockRejectedValue(
       new BizError(
@@ -375,6 +420,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证通用请求失败时给出错误提示且不关闭弹窗。 */
   it('其余失败照旧给一句原因，且弹窗不关', async () => {
     vi.mocked(formulas.createDatasetFormula).mockRejectedValue(
       new Error('boom'),
@@ -386,6 +432,7 @@ describe('建 / 改库公式弹窗', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
 
+  /** 验证必填项缺失时本地拦截提交。 */
   it('本地校验挡在提交前：名称空着不发请求', async () => {
     await open(null)
     await type(inputs()[1], '折标煤')
@@ -396,13 +443,14 @@ describe('建 / 改库公式弹窗', () => {
   })
 })
 
+/** 校验表单内形参编辑表的增删与取值参数处理。 */
 describe('形参表', () => {
+  /** 验证添加和删除形参行后的列表状态变化。 */
   it('加一个之后多出一行，删掉之后回到没有形参', async () => {
     await open(null)
     clickByText('添加参数')
     await flushPromises()
     expect(document.body.textContent).not.toContain('尚未设置参数')
-    // ⚠ 弹窗 teleport 到 body 上，wrapper.find 找不到它里面的东西
     const remove = document.querySelector<HTMLButtonElement>(
       'button[aria-label^="删除形参"]',
     )
@@ -411,6 +459,7 @@ describe('形参表', () => {
     expect(document.body.textContent).toContain('尚未设置参数')
   })
 
+  /** 验证切换为取值类型后展示默认值输入框及必填提示。 */
   it('⚠ 切成取值档才出现默认值那一格，且当场说清它是干什么的', async () => {
     const wrapper = await open(null)
     clickByText('添加参数')
@@ -421,6 +470,7 @@ describe('形参表', () => {
     expect(document.body.textContent).toContain('必须填写默认值')
   })
 
+  /** 验证纯数字默认值按数值类型提交。 */
   it('⚠ 数字默认值以数字提交：当字符串收的话后端渲成带引号的字面量，永远存不下来', async () => {
     const wrapper = await open(null)
     await fillNew()

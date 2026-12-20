@@ -1,4 +1,6 @@
-/** @fileoverview 模型特效声明式解析、四类图层运行、主题/透视还原与宿主生命周期单测。 */
+/**
+ * @fileoverview 验证模型特效声明式解析、四类图层运行、主题与透视还原及宿主生命周期契约。
+ */
 import { normalizeModelEffect, normalizeTwinConfig } from '@dt/twin-config'
 import * as THREE from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +16,7 @@ import {
   parseModelEffectPackage,
 } from '../src'
 
+/** 构造包含四类图层与完整配置的测试用模型特效原始包。 */
 function sampleRawPackage(): Record<string, unknown> {
   return {
     schemaVersion: 1,
@@ -327,6 +330,7 @@ function sampleRawPackage(): Record<string, unknown> {
   }
 }
 
+/** 构建包含外壳、盘管、皮带轮与电机底座的测试模型。 */
 function makeFakeModel(): {
   root: THREE.Group
   shellMat: THREE.MeshStandardMaterial
@@ -362,7 +366,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** 验证模型特效声明包解析与版本校验契约。 */
 describe('parseModelEffectPackage', () => {
+  /** 验证解析完整四图层特效包并拒绝非法版本号。 */
   it('解析完整的四图层特效包并拒绝非法版本号', () => {
     const pkg = parseModelEffectPackage(sampleRawPackage())
     expect(pkg.layers.map((l) => l.kind)).toEqual([
@@ -379,7 +385,9 @@ describe('parseModelEffectPackage', () => {
   })
 })
 
+/** 验证模型特效运行时的主题、透视、动画推进与复原行为。 */
 describe('ModelEffectRuntime', () => {
+  /** 验证应用主题与透视并推进动画后，销毁时完整还原原始材质与节点姿态。 */
   it('应用主题/X-Ray、推进变量与旋转，并在 dispose 时完整复原原始材质与节点', () => {
     const { root, shellMat, pulley } = makeFakeModel()
     const origHex = shellMat.color.getHexString()
@@ -426,7 +434,9 @@ describe('ModelEffectRuntime', () => {
   })
 })
 
+/** 验证模型特效宿主的远程加载、工况切换与卸载清理行为。 */
 describe('ModelEffectHost', () => {
+  /** 验证按注入地址拉取挂载特效并在销毁时清空当前状态。 */
   it('按注入 URL 拉取并挂载特效，禁用或卸载时清空', async () => {
     const { root } = makeFakeModel()
     configureTwinModelHost({
@@ -454,6 +464,7 @@ describe('ModelEffectHost', () => {
     expect(loaded.at(-1)).toBeNull()
   })
 
+  /** 验证根据工况条件自动切换当前场景并触发宿主回调。 */
   it('按场景条件自动切换 activeScenario 并通知宿主回调', async () => {
     const { root } = makeFakeModel()
     configureTwinModelHost({
@@ -532,7 +543,9 @@ describe('ModelEffectHost', () => {
   })
 })
 
+/** 验证自动工况匹配优先级、扩展特效能力与材质协同所有权。 */
 describe('自动工况匹配与扩展三机特效能力', () => {
+  /** 验证按条件优先级与兜底场景匹配当前工况。 */
   it('evaluateEffectScenario 按优先级求值 all/any 条件与兜底场景', () => {
     const pkg = parseModelEffectPackage({
       ...sampleRawPackage(),
@@ -556,6 +569,10 @@ describe('自动工况匹配与扩展三机特效能力', () => {
         { key: 'vent', label: '纯通风', color: '#10b981' },
       ],
     })
+    /**
+     * 基于测试变量表构造变量读取函数。
+     * @param vals 变量键值映射
+     */
     const readFrom = (vals: Record<string, number>) => (k: string) =>
       vals[k] ?? 0
     expect(
@@ -576,6 +593,7 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     ).toBe('vent')
   })
 
+  /** 验证模拟预设或禁用自动匹配的场景不会抢占运行态工况。 */
   it('仅含 presetValues 或标记 autoMatch=false 的模拟预设不会在运行态无条件抢占工况', () => {
     const pkg = parseModelEffectPackage({
       ...sampleRawPackage(),
@@ -601,6 +619,10 @@ describe('自动工况匹配与扩展三机特效能力', () => {
         },
       ],
     })
+    /**
+     * 基于测试变量表构造变量读取函数。
+     * @param vals 变量键值映射
+     */
     const readFrom = (vals: Record<string, number>) => (k: string) =>
       vals[k] ?? 0
     expect(
@@ -612,6 +634,7 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     ).toBe('fault')
   })
 
+  /** 验证图层显隐覆写遵守用户大于配置大于场景的优先级。 */
   it('应用场景图层覆盖并遵守 用户覆写 > 配置覆写 > 场景覆写 优先级', () => {
     const { root } = makeFakeModel()
     const base = sampleRawPackage()
@@ -655,6 +678,7 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     runtime.dispose()
   })
 
+  /** 验证多分支风道遮罩、双风机、热力学漂移与坐标缩放振动效果。 */
   it('支持多分支风道阀门遮罩、双风机、热力学漂移与 coordScale 振动缩放', () => {
     const { root } = makeFakeModel()
     const motor = root.getObjectByName('Fan_Motor_Base')
@@ -782,6 +806,7 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     runtime.dispose()
   })
 
+  /** 验证多分支箭头、喷雾、边灯渐变、地光全工况、降速偏好及异常边界。 */
   it('覆盖多分支箭头、加湿喷雾、边灯渐变、地光全工况、降速偏好与主题边界', () => {
     vi.stubGlobal(
       'matchMedia',
@@ -911,7 +936,6 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     expect(
       runtime.group.getObjectByName('effect-layer-unknownKind'),
     ).toBeUndefined()
-    // deltaS <= 0 早退
     runtime.update(0)
 
     const cfg = normalizeModelEffect({
@@ -920,7 +944,6 @@ describe('自动工况匹配与扩展三机特效能力', () => {
       theme: 'missing-theme',
       xray: true,
     })
-    // 1) 待机态
     runtime.applyState(cfg, {
       fanFrequency: 0,
       coolingValve: 0,
@@ -928,7 +951,6 @@ describe('自动工况匹配与扩展三机特效能力', () => {
       humidifierValve: 0,
     })
     for (let i = 0; i < 6; i++) runtime.update(0.1)
-    // 2) 制热态 + 边灯橙色 + 二次速度
     runtime.applyState(cfg, {
       fanFrequency: 40,
       coolingValve: 20,
@@ -936,7 +958,6 @@ describe('自动工况匹配与扩展三机特效能力', () => {
       humidifierValve: 0,
     })
     for (let i = 0; i < 6; i++) runtime.update(0.1)
-    // 3) 加湿态 + 喷雾水滴越界回卷
     runtime.applyState(
       { ...cfg, xray: false },
       {
@@ -947,7 +968,6 @@ describe('自动工况匹配与扩展三机特效能力', () => {
       },
     )
     for (let i = 0; i < 12; i++) runtime.update(0.1)
-    // 4) 纯通风态
     runtime.applyState(cfg, {
       fanFrequency: 40,
       coolingValve: 0,
@@ -961,6 +981,7 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     expect(() => parseModelEffectPackage({ schemaVersion: 99 })).toThrow()
   })
 
+  /** 验证部件层重建与主题控制器的材质协同所有权及销毁还原契约。 */
   it('PartsLayer 重建与 ModelThemeController 协同所有权：主题/X-Ray 跟随新克隆材质，释放后不残留已销毁 bumpMap 或透视不透明度', () => {
     const root = new THREE.Group()
     const origMat = new THREE.MeshStandardMaterial({
@@ -988,7 +1009,6 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     const index = buildNodeIndex(root)
     const parts = new PartsLayer(null)
 
-    // Direction 1: PartsLayer 先建 clone1 -> ModelThemeController 索引 -> PartsLayer 重建 clone2
     parts.build(index, styledConfig.parts)
     const clone1 = shell.material
     expect(clone1).not.toBe(origMat)
@@ -1008,7 +1028,6 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     expect(clone2.transparent).toBe(true)
     expect(clone2.opacity).toBeCloseTo(0.16)
 
-    // Direction 2: 激活拉丝主题与 X-Ray 后再重建 PartsLayer，随后释放 ModelThemeController
     parts.build(index, styledConfig.parts)
     parts.applyAppearance()
     const clone3 = shell.material

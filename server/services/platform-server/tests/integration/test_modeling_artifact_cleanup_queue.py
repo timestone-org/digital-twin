@@ -18,6 +18,10 @@ from platform_server.apps.modeling.services.schedule_worker import (
 async def test_scheduler_reclaims_unfinished_artifact_cleanup(
     app_context: AppContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """验证调度器回收未完成的产物清理任务。
+
+    Args: app_context, monkeypatch。
+    """
     store = app_context.object_store
     run_prefix = "modeling/runs/example/"
     run_artifact = f"{run_prefix}result.parquet"
@@ -42,6 +46,7 @@ async def test_scheduler_reclaims_unfinished_artifact_cleanup(
     delete = store.delete
 
     async def fail_temporarily(_key: str) -> None:
+        """模拟对象存储临时删除失败。Args: _key。"""
         raise ObjectStoreUnavailable("暂时不可达")
 
     monkeypatch.setattr(store, "delete", fail_temporarily)

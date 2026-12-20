@@ -1,8 +1,4 @@
-"""房间当下读数的 HTTP 形状：窗口、时区、运行位与缺测口径。
-
-⚠ 外库是假件（conftest 的 `ac_source`），但 SQL 文本、时区换算与行映射走的都是
-真实现——这一层验的是「口径接对了」，不是「驱动能连上」。
-"""
+"""验证房间实时读数接口的窗口、时区、运行态与缺测口径契约。"""
 
 import uuid
 from collections.abc import Callable
@@ -18,13 +14,12 @@ from platform_server.apps.hvac.datasets import (
     RAW_MINUTE_METRICS,
 )
 
-PREFIX = "/api/v1/platform"
-DATASET = "raw_minute"
-OBJECT = "KTStartData_K01"
-SECOND_OBJECT = "KTStartData_K02"
-MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-# 实测回看窗（分钟）
-WINDOW_MINUTES = 15
+PREFIX = "/api/v1/platform"  # 平台接口路径前缀
+DATASET = "raw_minute"  # 默认测试数据集标识
+OBJECT = "KTStartData_K01"  # 首台机组默认数据源对象名
+SECOND_OBJECT = "KTStartData_K02"  # 次台机组默认数据源对象名
+MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 不存在的房间标识
+WINDOW_MINUTES = 15  # 实时回看窗口分钟数
 
 SignHeaders = Callable[..., dict[str, str]]
 
@@ -32,11 +27,7 @@ pytestmark = pytest.mark.requires_postgres
 
 
 class FakeSource(Protocol):
-    """conftest 里那个假外库的形状。
-
-    ⚠ 不从 tests.conftest 导入：`tests` 这个包名在 workspace 里被每个服务各占
-    一份，跨服务解析到谁全看 sys.path 顺序。
-    """
+    """描述实时读数测试数据源替身的属性协议。"""
 
     samples: list[dict[str, object]]
     queries: list[tuple[str, dict[str, object]]]
@@ -44,18 +35,17 @@ class FakeSource(Protocol):
 
 
 def source_time(text: str) -> datetime:
-    """外库那边的 naive 当地时。
+    """将无时区文本解析为源端本地时刻。
 
-    ⚠ 外库的时间列没有时区信息，这正是被测的口径本身，不是漏标。
-    Args: text（`YYYY-MM-DDTHH:MM:SS`）。
+    Args: text。
     """
     return datetime.fromisoformat(text)
 
 
 def sample_row(**over: Any) -> dict[str, object]:
-    """外库回来的一行：naive 当地时 + 五个面板读数 + 风机频率。
+    """构造包含完整测点字段的源端样本行。
 
-    Args: over（覆盖任意一列）。
+    Args: over。
     """
     row: dict[str, object] = {
         "CT": source_time("2026-08-12T08:05:00"),
@@ -71,9 +61,9 @@ def sample_row(**over: Any) -> dict[str, object]:
 
 
 def zeroed_row(at: str) -> dict[str, object]:
-    """采集整行清零的一行：测点全 0，车间温度为 0 就是那个判定位。
+    """构造除时间戳外全部读数为零的异常样本行。
 
-    Args: at（外库那边的当地时）。
+    Args: at。
     """
     row = sample_row(CT=source_time(at))
     return {key: (value if key == "CT" else 0.0) for key, value in row.items()}
@@ -107,9 +97,9 @@ async def add_unit(
     serial: str,
     source_object: str | None = OBJECT,
 ) -> str:
-    """往房间里加一台空调；给了对象名就顺手绑上原始数据。
+    """向指定房间新增机组并按需绑定数据源对象。
 
-    Args: client, room_id, serial, source_object（None 即不绑）。
+    Args: client, room_id, serial, source_object。
     """
     unit = await client.post(
         f"{PREFIX}/ac-units",
@@ -155,7 +145,10 @@ async def read_units(
 async def test_the_last_row_in_the_window_is_reported_in_utc(
     app_client: httpx.AsyncClient, ac_source: FakeSource
 ) -> None:
-    """报的是窗内最后一行，时刻换算成 UTC。"""
+    """验证返回窗口内最新一条读数并换算为 UTC 时间。
+
+    Args: app_client, ac_source。
+    """
     ac_source.samples.extend(
         [
             sample_row(
@@ -172,7 +165,6 @@ async def test_the_last_row_in_the_window_is_reported_in_utc(
     assert data["as_of"].endswith("Z")
     unit = data["units"][0]
     assert unit["serial"] == serial
-    # 上海比 UTC 早 8 小时：库里的 08:05 就是 UTC 的 00:05
     assert unit["sampled_at"] == "2026-08-12T00:05:00.000Z"
     assert unit["readings"] == {
         metric.key: sample_row().get(metric.key)
@@ -183,7 +175,10 @@ async def test_the_last_row_in_the_window_is_reported_in_utc(
 async def test_the_window_asked_of_the_source_is_local_and_fifteen_minutes(
     app_client: httpx.AsyncClient, ac_source: FakeSource
 ) -> None:
-    """⚠ 递给外库的两端必须是 naive 当地时，且正好覆盖回看窗。"""
+    """验证请求源端数据时使用无时区本地时间且窗口跨度为十五分钟。
+
+    Args: app_client, ac_source。
+    """
     ac_source.samples.append(sample_row())
     room, _ = await one_unit_room(app_client, "窗口")
     await read_units(app_client, room)
@@ -206,7 +201,10 @@ async def test_a_null_frequency_is_unknown_not_stopped(
     frequency: float | None,
     expected: bool | None,
 ) -> None:
-    """⚠ 频率为 NULL 是「不知道」，判成停机会把断档读成一次真实的停机。"""
+    """验证风机频率缺失或非法时运行状态上报为未知。
+
+    Args: app_client, ac_source, frequency, expected。
+    """
     ac_source.samples.append(sample_row(fan_frequency=frequency))
     room, _ = await one_unit_room(app_client, f"频率{frequency}")
     units = await read_units(app_client, room)
@@ -216,7 +214,10 @@ async def test_a_null_frequency_is_unknown_not_stopped(
 async def test_a_temperature_spike_is_reported_as_missing(
     app_client: httpx.AsyncClient, ac_source: FakeSource
 ) -> None:
-    """超出可信区间的温度按缺测；同一行里的湿度不受牵连。"""
+    """验证超出可信范围的温度值按缺测上报且不影响同组其他指标。
+
+    Args: app_client, ac_source。
+    """
     ac_source.samples.append(
         sample_row(workshop_temp_avg=273305.0, fresh_air_temp=-99.0)
     )
@@ -230,7 +231,10 @@ async def test_a_temperature_spike_is_reported_as_missing(
 async def test_a_unit_with_no_row_in_the_window_is_all_unknown(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """窗内一行都没有：时刻、运行位与五个读数全是 null，不是 0 也不是停机。"""
+    """验证窗口内无样本时时刻、运行态与全部读数均上报为空。
+
+    Args: app_client。
+    """
     room, serial = await one_unit_room(app_client, "无行")
     units = await read_units(app_client, room)
     assert units == [
@@ -250,7 +254,10 @@ async def test_a_unit_with_no_row_in_the_window_is_all_unknown(
 async def test_a_zeroed_last_row_falls_back_to_the_previous_usable_one(
     app_client: httpx.AsyncClient, ac_source: FakeSource
 ) -> None:
-    """⚠ 整行清零是采集缺陷：0.0℃ 不许喂进开机决策，退到更早的可用行。"""
+    """验证最新样本全零时回退采用窗内更早的可用样本。
+
+    Args: app_client, ac_source。
+    """
     ac_source.samples.extend(
         [
             sample_row(
@@ -262,7 +269,6 @@ async def test_a_zeroed_last_row_falls_back_to_the_previous_usable_one(
     )
     room, _ = await one_unit_room(app_client, "清零回退")
     unit = (await read_units(app_client, room))[0]
-    # 时刻如实指向真正用了的那一行，不是窗内最后一行
     assert unit["sampled_at"] == "2026-08-12T00:03:00.000Z"
     assert unit["readings"]["workshop_temp_avg"] == 24.5
     assert unit["is_running"] is True
@@ -271,7 +277,10 @@ async def test_a_zeroed_last_row_falls_back_to_the_previous_usable_one(
 async def test_a_window_of_nothing_but_zeroed_rows_reads_as_no_data(
     app_client: httpx.AsyncClient, ac_source: FakeSource
 ) -> None:
-    """全窗都是清零行：按没有数据处理，不报成 0℃ 也不报成停机。"""
+    """验证窗口内全部为全零行时按无数据上报。
+
+    Args: app_client, ac_source。
+    """
     ac_source.samples.extend(
         [zeroed_row("2026-08-12T08:04:00"), zeroed_row("2026-08-12T08:05:00")]
     )
@@ -286,7 +295,10 @@ async def test_a_window_of_nothing_but_zeroed_rows_reads_as_no_data(
 async def test_only_bound_units_show_up_and_they_are_sorted_by_serial(
     app_client: httpx.AsyncClient, ac_source: FakeSource
 ) -> None:
-    """没绑数据源的机组不出现；出现的按 serial 升序，不按录入顺序。"""
+    """验证仅返回已绑定数据源的机组并按编号升序排列。
+
+    Args: app_client, ac_source。
+    """
     ac_source.samples.append(sample_row())
     room = await seed_room(app_client, "排序")
     suffix = uuid.uuid4().hex[:8]
@@ -305,7 +317,10 @@ async def test_only_bound_units_show_up_and_they_are_sorted_by_serial(
 async def test_a_room_without_any_bound_unit_reports_an_empty_list(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """一台都没绑：200 加空数组，不是 404 也不是错。"""
+    """验证房间无已绑定机组时返回空列表。
+
+    Args: app_client。
+    """
     room = await seed_room(app_client, "未绑")
     await add_unit(
         app_client,
@@ -319,7 +334,10 @@ async def test_a_room_without_any_bound_unit_reports_an_empty_list(
 async def test_an_unreachable_source_is_a_retryable_503(
     app_client: httpx.AsyncClient, ac_source: FakeSource
 ) -> None:
-    """⚠ 外库不可达就明确说不可用，不拿上一次的读数冒充当下（ADR-0009）。"""
+    """验证外部数据源不可达时返回 503 服务不可用。
+
+    Args: app_client, ac_source。
+    """
     room, _ = await one_unit_room(app_client, "不可用")
     ac_source.failure = DependencyUnavailable("外库挂了")
     response = await app_client.get(f"{PREFIX}/rooms/{room}/live-readings")
@@ -330,7 +348,10 @@ async def test_an_unreachable_source_is_a_retryable_503(
 async def test_an_unknown_room_is_reported_as_such(
     app_client: httpx.AsyncClient,
 ) -> None:
-    """房间不存在：404，沿用房间面的码。"""
+    """验证查询不存在的房间实时读数返回 404。
+
+    Args: app_client。
+    """
     response = await app_client.get(
         f"{PREFIX}/rooms/{MISSING_ID}/live-readings"
     )

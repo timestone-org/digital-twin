@@ -1,4 +1,4 @@
-"""从 EMS 全停观测计算保守的提前关机建议。"""
+"""提供基于历史全停观测的提前关机建议计算能力。"""
 
 import uuid
 from collections.abc import Sequence
@@ -29,10 +29,10 @@ from platform_server.apps.hvac.services.ac_startup_rules import (
 )
 from platform_server.apps.hvac.services.sessions import Sessions
 
-_MINUTE = timedelta(minutes=1)
-_MIN_SAMPLES = 3
-_SOURCE_BUDGET_S = 10
-_MAX_ADVANCE_MINUTES = 180
+_MINUTE = timedelta(minutes=1)  # 一分钟时间跨度
+_MIN_SAMPLES = 3  # 建议所需最小样本数
+_SOURCE_BUDGET_S = 10  # 外部读取时间预算（秒）
+_MAX_ADVANCE_MINUTES = 180  # 最大提前关机分钟数
 
 ShutdownStatus = Literal[
     "recommended",
@@ -67,6 +67,8 @@ class ShutdownQuery:
 
 @dataclass(frozen=True)
 class _Target:
+    """描述单次提前关机估计的目标时刻与约束参数。"""
+
     at: datetime
     timezone: str
     margin_minutes: int
@@ -81,7 +83,10 @@ def analyze(
     timezone: str,
     margin_minutes: int,
 ) -> ShutdownAnalysis:
-    """以同一达标范围下停机样本的经验低分位给出建议。"""
+    """根据同一达标范围内的停机历史样本计算提前关机建议。
+
+    Args: frames, units, target_at, timezone, margin_minutes。
+    """
     return _estimate(
         frames, units, _Target(target_at, timezone, margin_minutes)
     )
@@ -132,7 +137,10 @@ async def for_model(
     model_id: uuid.UUID,
     query: ShutdownQuery,
 ) -> ShutdownAnalysis:
-    """读取房间配置后在事务外读取有界 EMS 历史。"""
+    """读取房间配置与历史观测并返回提前关机建议。
+
+    Args: sessions, reader, model_id, query。
+    """
     async with sessions.session() as session:
         model = await ac_model_crud.get(session, model_id)
         if model is None:

@@ -1,18 +1,4 @@
-"""这套部署接得上哪几路模型，以及一路供应商怎么变成一个适配器。
-
-⚠ **形态 → 装配口子**的注册表是显式的一份字面量表（ADR-0029 决策四），不靠
-import 副作用：隐式注册会让「接得了哪几种」取决于 import 顺序，而顺序在测试里
-与生产里可以不同。接一种新形态 = 加一个文件 + 这张表里一行 + 一条契约测试。
-
-⚠ 认不出的形态**如实缺席**而不是猜着接：平台那边加了一档而这一侧还没接时，
-正确的行为是「界面上配得出、助手说这一路我接不了」，不是拿端点那一路的接法
-去打一个根本不是那么接的地方。
-
-⚠ 环境变量那一路是目录的**永久默认值**（config-and-secrets §7.1）：只有端点
-那一形态有这一档，目录里配了同形态的供应商就以目录为准。订阅账号那一形态
-没有环境变量档——登录态挂在那一路供应商的行上（ADR-0041），目录之外的那一路
-无处存登录态，装出来也说不了话。
-"""
+"""模型适配器装配入口，负责将模型目录供应商与默认配置装配为模型适配器。"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -49,38 +35,35 @@ from llmcore import (
 
 @dataclass(frozen=True)
 class AdapterDeps:
-    """装一路来源要的那几样。
-
-    ⚠ 打成一包而不是逐个形参：装配口子的形状要全部形态共用，而每多接一种
-    东西（目录、凭据面）就要改每一路的签名。
-    """
+    """模型适配器装配依赖项。"""
 
     settings: Settings
-    # 订阅账号那一路的令牌来源（platform 的内部凭据面）；没接就是 None
     tokens: TokenSource | None = None
-    # 模型目录；没接就是 None（只有用例会这么装）
     catalog: CatalogSource | None = None
 
 
-# 把目录里的一路供应商变成一个适配器。⚠ 接不上时给 `None` 而不是抛：
-# 那一路就是没接，而整个服务在没接模型时仍然要能起、会话历史仍然要能读
+# 供应商适配器装配函数类型
 ProviderAdapterBuilder = Callable[
     [ProviderSpec, AdapterDeps], ModelAdapter | None
 ]
 
 
 def _endpoint(provider: ProviderSpec, deps: AdapterDeps) -> ModelAdapter:
+    """装配 OpenAI 兼容端点模型适配器。
+
+    Args: provider, deps。
+    """
     catalog = deps.catalog
     provider_id = provider.id
 
     def resolve(kind: ModelKind) -> ChatEndpoint | None:
-        # pragma 理由：只有装了目录才会走到这里，见 `build_adapters`
-        if catalog is None:  # pragma: no cover
+        """按模型用途解析当前端点配置。
+
+        Args: kind。
+        """
+        if catalog is None:  # pragma: no cover  # 仅装入目录时调用
             return None
         snapshot = catalog.snapshot()
-        # ⚠ 按 id 从**此刻**的快照里取，不用装配时那一份：换密钥不改目录摘要
-        # （摘要刻意不含密钥），而适配器是按摘要缓存的——用装配时那一份的话，
-        # 换了密钥要等到别的什么改动才生效，而现象是每次调用都撞 401
         live = snapshot.provider(provider_id) or provider
         return endpoint_on(live, kind, snapshot, deps.settings)
 
@@ -93,19 +76,22 @@ def _endpoint(provider: ProviderSpec, deps: AdapterDeps) -> ModelAdapter:
 
 
 def _codex(provider: ProviderSpec, deps: AdapterDeps) -> ModelAdapter | None:
+    """装配订阅账号模型适配器。
+
+    Args: provider, deps。
+    """
     catalog = deps.catalog.snapshot() if deps.catalog else EMPTY_CATALOG
     return build_catalog_codex(provider, deps.settings, deps.tokens, catalog)
 
 
-# 形态 → 装配口子。⚠ 这张表就是「本服务接得了哪几种供应商」的全部答案
-KIND_BUILDERS: dict[str, ProviderAdapterBuilder] = {
+KIND_BUILDERS: dict[str, ProviderAdapterBuilder] = {  # 接入形态到装配函数映射
     PROVIDER_KIND_OPENAI_COMPAT: _endpoint,
     PROVIDER_KIND_CODEX_OAUTH: _codex,
 }
 
 
 def build_adapters(deps: AdapterDeps) -> tuple[ModelAdapter, ...]:
-    """按此刻的目录装出接得上的那几路，保持目录序。
+    """按当前目录顺序装配可用的对话模型适配器。
 
     Args: deps。
     """
@@ -125,10 +111,7 @@ def build_adapters(deps: AdapterDeps) -> tuple[ModelAdapter, ...]:
 
 
 def build_openai_embedding(deps: AdapterDeps) -> EmbeddingAdapter | None:
-    """嵌入那一路。目录与环境变量都没接时给 `None`——本部署可以只记不查。
-
-    ⚠ 它不是一个档位：返回的是向量不是对话模型，故不进 `build_adapters`
-    那一串，也不出现在面板的下拉里。
+    """构建嵌入模型适配器，未配置目录与环境变量时返回空。
 
     Args: deps。
     """
@@ -142,7 +125,7 @@ def build_openai_embedding(deps: AdapterDeps) -> EmbeddingAdapter | None:
 
 
 def resolve_embedding_endpoint(deps: AdapterDeps) -> EmbeddingEndpoint | None:
-    """嵌入那一路此刻该打哪：目录优先，否则退环境变量。
+    """解析当前嵌入模型端点，优先使用目录配置。
 
     Args: deps。
     """
@@ -160,7 +143,7 @@ def resolve_embedding_endpoint(deps: AdapterDeps) -> EmbeddingEndpoint | None:
 
 
 def _providers(catalog: CatalogSource | None) -> tuple[ProviderSpec, ...]:
-    """目录里此刻开着的那几路；没接目录时是空的。
+    """返回当前目录中启用的供应商列表。
 
     Args: catalog。
     """
@@ -171,12 +154,9 @@ def _providers(catalog: CatalogSource | None) -> tuple[ProviderSpec, ...]:
 
 
 def _env_adapters(deps: AdapterDeps, covered: set[str]) -> list[ModelAdapter]:
-    """环境变量配出来的那一路，还没被目录顶替掉时。
+    """在目录未覆盖端点形态时装配环境变量默认适配器。
 
-    ⚠ 只有端点那一形态有这一档：订阅账号那一路的登录态挂在供应商行上，
-    目录之外的那一路无处存登录态。
-
-    Args: deps, covered（目录里已经出现过的形态）。
+    Args: deps, covered。
     """
     if PROVIDER_KIND_OPENAI_COMPAT in covered:
         return []

@@ -16,6 +16,7 @@ pytestmark = pytest.mark.requires_postgres
 
 
 def _source(operator: str) -> dict[str, object]:
+    """构建仅含指定取数算子的测试图。Args: operator。"""
     return {
         "format_version": "1.0",
         "nodes": [node("source", operator, room_id=str(uuid.uuid4()))],
@@ -26,6 +27,7 @@ def _source(operator: str) -> dict[str, object]:
 async def test_hvac_folder_filters_before_pagination(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证空调智能文件夹筛选先于分页与检索生效。Args: app_client。"""
     await create_pipeline(app_client, "a-ordinary")
     await create_pipeline(app_client, "b-start", _source("hvac_startup_source"))
     await create_pipeline(app_client, "c-stop", _source("hvac_shutdown_source"))
@@ -55,6 +57,7 @@ async def test_hvac_folder_filters_before_pagination(
 async def test_room_filter_matches_imported_graph_regardless_of_code(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证房间筛选基于图配置匹配而非流程编码。Args: app_client。"""
     room = str(uuid.uuid4())
     for code, operator in (
         ("imported", "hvac_startup_source"),

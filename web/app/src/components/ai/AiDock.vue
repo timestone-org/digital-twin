@@ -1,16 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 助手入口与展开面板，外加 ⌘I 开合。
- * 在 AppShell 内挂载时，入口自动收进顶栏右上角宿主，面板自顶栏右下方展开，
- * 避免遮挡检查器、分页器或溢出视口边界。
- *
- * ⚠ 三道闸串起来才决定它出不出现：没装前端适配（`installAiAssistant` 没调）、
- * 这套部署没有启用 AI 助手、这个账号没有 `assistant:use`——任一条成立
- * 都是干净地不出现，而不是出现一个点了报错的按钮。
- *
- * ⚠ window 监听用 AbortController 持有并在卸载时 abort：挂它的页面是会被
- * 切走的路由，留下的监听会在别的页面上继续吞掉 ⌘I。
- */
+/** @fileoverview 助手入口与展开面板组件，提供 ⌘I/Ctrl+I 开合与宽窄切换；未适配、未启用或无权限时隐藏。 */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { PERMISSION_CODES } from '@dt/contracts'
 
@@ -25,15 +14,14 @@ import { useWorkspacePage } from '@/features/workspace/context'
 
 const props = defineProps<{
   ai: AiPanel
-  /** 给人看的页面名，进提示词。 */
+  /** 面向用户的页面名称。 */
   surfaceLabel: string
-  /** 摆在输入框上方的一句提醒，各页面自己给。 */
+  /** 展示在输入框上方的页面提示语。 */
   hint: string
-  /** 空态里可点的几句开场，各页面按自己的能力给。 */
+  /** 空态中可点击的开场建议文案。 */
   starters?: readonly string[] | undefined
 }>()
 
-// ⚠ 放大不是装饰：助手的回答里常有表格与代码块，窄栏里只能横向滚
 const isWide = ref(false)
 const page = useWorkspacePage()
 const topbar = useTopbarAssistant()
@@ -71,12 +59,16 @@ const triggerTitle = computed(
   () => `${statusCaption.value || 'AI 助手'}（${modKey}I）`,
 )
 
+/** 切换助手面板的展开与收起状态。 */
 function togglePanel(): void {
   if (props.ai.isOpen.value) props.ai.close()
   else void props.ai.open()
 }
 
-/** ⌘I / Ctrl+I 开合。权限闸在 PermGuard，这里只看「这套部署有没有助手」。 */
+/**
+ * 响应全局快捷键以开合助手面板。
+ * @param event 键盘事件
+ */
 function onGlobalKey(event: KeyboardEvent): void {
   if (page?.active.value === false) return
   if (!isAssistantToggle(event) || !props.ai.isAvailable.value) return
@@ -178,7 +170,6 @@ onUnmounted(() => {
   top: 3.75rem;
 }
 
-/* 顶栏紧凑入口：与顶栏控件同高（32px），默认仅图标，运行或待选时展开状态文案。 */
 .ai-dock__call {
   position: relative;
   display: inline-flex;
@@ -201,7 +192,6 @@ onUnmounted(() => {
     box-shadow 0.18s ease;
 }
 
-/* 脱离 AppShell 单独挂载时仍固定在右上角可视区内，绝不超出视口边界。 */
 .ai-dock__call.is-standalone {
   position: fixed;
   top: 1rem;
@@ -267,7 +257,6 @@ onUnmounted(() => {
   color: var(--accent-on-surface);
 }
 
-/* 展开面板：自顶栏右下方平滑落出，不遮挡底部操作与分页栏。 */
 .ai-dock__panel {
   position: relative;
   width: min(27.5rem, calc(100vw - 2rem));

@@ -71,6 +71,10 @@ const tableWidth = computed(
       ),
     ) + 'rem',
 )
+/**
+ * 生成明细表格单元格插槽名称。
+ * @param key 列标识
+ */
 function cellSlot(key: string): `cell-${string}` {
   return `cell-${key}`
 }

@@ -14,6 +14,7 @@ import {
   cloneConfigValue,
 } from './effectPluginHelpers'
 
+/** 模型方案中的单个插件实例槽位草稿。 */
 export interface DraftPluginSlot {
   key: string
   label: string
@@ -24,12 +25,14 @@ export interface DraftPluginSlot {
   config: Record<string, unknown>
 }
 
+/** 模型坐标变换草稿配置。 */
 export interface DraftCoordTransform {
   position: [number, number, number]
   rotation: [number, number, number]
   scale: number
 }
 
+/** 模型外壳透视草稿配置。 */
 export interface DraftXrayConfig {
   enabled: boolean
   shellNodeNames: string[]
@@ -38,6 +41,7 @@ export interface DraftXrayConfig {
   wireframeOpacity: number
 }
 
+/** 方案工况预设草稿。 */
 export interface DraftScenarioPreset {
   key: string
   label: string
@@ -56,6 +60,7 @@ export interface DraftScenarioPreset {
   extra?: Record<string, unknown>
 }
 
+/** 方案推荐相机视角草稿。 */
 export interface DraftCameraPreset {
   key: string
   label: string
@@ -72,10 +77,12 @@ export interface DraftSchemeExtras {
   themes: readonly Record<string, unknown>[]
 }
 
+/** 返回默认的模型坐标变换配置。 */
 export function defaultCoordTransform(): DraftCoordTransform {
   return { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 }
 }
 
+/** 返回默认的大屏交互扩展配置。 */
 export function defaultSchemeExtras(): DraftSchemeExtras {
   return {
     xray: {
@@ -91,7 +98,11 @@ export function defaultSchemeExtras(): DraftSchemeExtras {
   }
 }
 
-/** 为模型新增一个已发布插件的实例槽位，自动去重 key。 */
+/**
+ * 为模型新增一个已发布插件的实例槽位，并保证键名唯一。
+ * @param plugin 要添加的插件
+ * @param existing 当前已有槽位列表
+ */
 export function createPluginSlot(
   plugin: EffectPlugin,
   existing: readonly DraftPluginSlot[],
@@ -116,10 +127,19 @@ export function createPluginSlot(
   }
 }
 
+/**
+ * 判断值是否为非数组普通对象。
+ * @param v 待检查的值
+ */
 function isRec(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
+/**
+ * 将未知值解析为三元数值向量。
+ * @param raw 原始输入值
+ * @param fallback 解析失败时的默认值
+ */
 function toVec3(
   raw: unknown,
   fallback: [number, number, number],
@@ -128,6 +148,10 @@ function toVec3(
   return [Number(raw[0]) || 0, Number(raw[1]) || 0, Number(raw[2]) || 0]
 }
 
+/**
+ * 解析坐标变换草稿配置。
+ * @param raw 原始配置值
+ */
 function parseCoordTransform(raw: unknown): DraftCoordTransform {
   if (!isRec(raw)) return defaultCoordTransform()
   return {
@@ -137,10 +161,19 @@ function parseCoordTransform(raw: unknown): DraftCoordTransform {
   }
 }
 
+/**
+ * 读取非空字符串，缺失时返回回退值。
+ * @param raw 原始输入值
+ * @param fallback 回退字符串
+ */
 function readStr(raw: unknown, fallback = ''): string {
   return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : fallback
 }
 
+/**
+ * 解析单个插件槽位定义。
+ * @param raw 原始槽位数据
+ */
 function parseSlotItem(raw: unknown): DraftPluginSlot | null {
   if (!isRec(raw)) return null
   const key = readStr(raw.key)
@@ -158,6 +191,10 @@ function parseSlotItem(raw: unknown): DraftPluginSlot | null {
   }
 }
 
+/**
+ * 解析外壳透视草稿配置。
+ * @param raw 原始配置值
+ */
 function parseXrayDraft(raw: unknown): DraftXrayConfig {
   const base = defaultSchemeExtras().xray
   if (!isRec(raw)) return base
@@ -185,6 +222,7 @@ function parseXrayDraft(raw: unknown): DraftXrayConfig {
   }
 }
 
+// 工况预设中表单直接识别的字段集合
 const KNOWN_SCENARIO_KEYS = new Set([
   'key',
   'label',
@@ -197,6 +235,10 @@ const KNOWN_SCENARIO_KEYS = new Set([
   'autoMatch',
 ])
 
+/**
+ * 深拷贝对象数组字段。
+ * @param raw 原始列表值
+ */
 function cloneRecordList(raw: unknown): Record<string, unknown>[] | undefined {
   if (!Array.isArray(raw)) return undefined
   const out: Record<string, unknown>[] = []
@@ -208,6 +250,10 @@ function cloneRecordList(raw: unknown): Record<string, unknown>[] | undefined {
   return out
 }
 
+/**
+ * 解析布尔值字典字段。
+ * @param raw 原始对象值
+ */
 function parseBoolRecord(raw: unknown): Record<string, boolean> | undefined {
   if (!isRec(raw)) return undefined
   const out: Record<string, boolean> = {}
@@ -217,6 +263,10 @@ function parseBoolRecord(raw: unknown): Record<string, boolean> | undefined {
   return out
 }
 
+/**
+ * 解析单个工况预设定义并保留未识别扩展字段。
+ * @param raw 原始工况对象
+ */
 function parseScenarioItem(raw: unknown): DraftScenarioPreset | null {
   if (!isRec(raw)) return null
   const key = readStr(raw.key)
@@ -248,6 +298,10 @@ function parseScenarioItem(raw: unknown): DraftScenarioPreset | null {
   }
 }
 
+/**
+ * 解析单个推荐相机视角定义。
+ * @param raw 原始视角对象
+ */
 function parseCameraPresetItem(raw: unknown): DraftCameraPreset | null {
   if (!isRec(raw)) return null
   const key = readStr(raw.key)
@@ -263,7 +317,10 @@ function parseCameraPresetItem(raw: unknown): DraftCameraPreset | null {
   }
 }
 
-/** 从已存 v2 JSON 定义恢复可编辑的槽位列表、坐标变换与大屏交互扩展。 */
+/**
+ * 从已存 v2 定义恢复槽位列表、坐标变换与大屏交互扩展。
+ * @param raw 已保存的 v2 定义对象
+ */
 export function parseV2Draft(raw: Readonly<Record<string, unknown>>): {
   slots: DraftPluginSlot[]
   coordTransform: DraftCoordTransform
@@ -302,7 +359,12 @@ export function parseV2Draft(raw: Readonly<Record<string, unknown>>): {
   }
 }
 
-/** 按方向上移或下移指定槽位，越界时保持原顺序。 */
+/**
+ * 按方向上移或下移指定槽位，越界时保持原顺序。
+ * @param slots 当前槽位列表
+ * @param key 目标槽位键名
+ * @param direction 移动方向
+ */
 export function reorderPluginSlots(
   slots: readonly DraftPluginSlot[],
   key: string,
@@ -321,7 +383,12 @@ export function reorderPluginSlots(
   return next
 }
 
-/** 更新指定槽位的自定义显示名称（空串时保留原名）。 */
+/**
+ * 更新指定槽位的显示名称，空串时保留原名。
+ * @param slots 当前槽位列表
+ * @param key 目标槽位键名
+ * @param label 新显示名称
+ */
 export function renamePluginSlot(
   slots: readonly DraftPluginSlot[],
   key: string,
@@ -332,7 +399,12 @@ export function renamePluginSlot(
   return slots.map((s) => (s.key === key ? { ...s, label: trimmed } : s))
 }
 
-/** 按槽位绑定的版本号匹配精确清单，找不到版本详情时回退到插件最新版本清单。 */
+/**
+ * 按槽位版本匹配插件清单，缺失时回退到最新版本清单。
+ * @param plugin 插件摘要信息
+ * @param detail 插件完整详情
+ * @param pluginVersion 槽位绑定的版本号
+ */
 export function resolvePluginVersionManifest(
   plugin: EffectPlugin | undefined,
   detail: EffectPluginDetail | undefined,
@@ -343,7 +415,12 @@ export function resolvePluginVersionManifest(
   return plugin?.latestManifest
 }
 
-/** 按槽位版本号解析运行时与入口文件，缺失时回退到插件摘要信息。 */
+/**
+ * 按槽位版本解析运行时、入口文件与清单，缺失时回退到插件摘要。
+ * @param plugin 插件摘要信息
+ * @param detail 插件完整详情
+ * @param pluginVersion 槽位绑定的版本号
+ */
 export function resolvePluginVersionMeta(
   plugin: EffectPlugin | undefined,
   detail: EffectPluginDetail | undefined,
@@ -368,7 +445,12 @@ export function resolvePluginVersionMeta(
   }
 }
 
-/** 判断槽位相对默认配置或默认名称是否已被用户修改。 */
+/**
+ * 判断槽位相对默认配置或默认名称是否已被修改。
+ * @param slot 待检查的槽位
+ * @param plugin 插件摘要信息
+ * @param detail 插件完整详情
+ */
 export function isPluginSlotModified(
   slot: DraftPluginSlot,
   plugin: EffectPlugin | undefined,
@@ -385,7 +467,12 @@ export function isPluginSlotModified(
   return JSON.stringify(slot.config) !== JSON.stringify(defaults)
 }
 
-/** 聚合当前所有槽位涉及到的插件声明变量（按 key 去重）。 */
+/**
+ * 聚合所有槽位引用的去重变量声明列表。
+ * @param slots 槽位列表
+ * @param catalogBySlug 按插件标识索引的插件目录
+ * @param detailsById 按插件 ID 索引的插件详情
+ */
 export function collectVariablesForSlots(
   slots: readonly DraftPluginSlot[],
   catalogBySlug: ReadonlyMap<string, EffectPlugin>,
@@ -412,6 +499,12 @@ export function collectVariablesForSlots(
   return [...map.values()]
 }
 
+/**
+ * 将单个槽位草稿序列化为 v2 定义项。
+ * @param slot 槽位草稿
+ * @param plugin 插件摘要信息
+ * @param detail 插件完整详情
+ */
 function serializeSlot(
   slot: DraftPluginSlot,
   plugin: EffectPlugin | undefined,
@@ -433,6 +526,10 @@ function serializeSlot(
   }
 }
 
+/**
+ * 将大屏交互扩展草稿序列化为 v2 扩展字段。
+ * @param extras 交互扩展草稿
+ */
 function serializeExtras(
   extras: DraftSchemeExtras | undefined,
 ): Record<string, unknown> {
@@ -488,7 +585,10 @@ function serializeExtras(
   return out
 }
 
-/** 构造可供前端实时预览及后端持久化保存的完整 `schemaVersion: 2` 定义对象。 */
+/**
+ * 构造用于实时预览和持久化保存的 v2 方案定义对象。
+ * @param params 方案基本信息、槽位、目录与扩展配置
+ */
 export function buildV2Definition(params: {
   name: string
   description: string

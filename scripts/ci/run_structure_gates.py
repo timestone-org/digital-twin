@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-GATES_DIR = ROOT / "scripts" / "gates"
+ROOT = Path(__file__).resolve().parents[2]  # 仓库根目录
+GATES_DIR = ROOT / "scripts" / "gates"  # 闸门脚本目录
 
 # 按耗时从长到短排列，避免并行尾端落单。
 STRUCTURE_GATES = (
@@ -35,7 +35,7 @@ STRUCTURE_GATES = (
     "check_docker_workspace.py",
 )
 
-DEFAULT_WORKERS = 4
+DEFAULT_WORKERS = 4  # 无法探测 CPU 核数时的默认并发数
 
 
 @dataclass(frozen=True)

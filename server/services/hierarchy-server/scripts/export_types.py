@@ -8,10 +8,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-ROOT = Path(__file__).resolve().parents[4]
-SPEC = ROOT / "server/services/hierarchy-server/openapi.json"
-OUTPUT = ROOT / "web/packages/contracts/src/hierarchy.ts"
-ROOTS = (
+ROOT = Path(__file__).resolve().parents[4]  # 仓库根目录
+SPEC = ROOT / "server/services/hierarchy-server/openapi.json"  # 输入契约路径
+OUTPUT = ROOT / "web/packages/contracts/src/hierarchy.ts"  # 输出类型路径
+ROOTS = (  # 需要导出的根模型名称
     "HierarchyDocument",
     "HierarchyNode",
     "HierarchyEdge",
@@ -28,7 +28,7 @@ ROOTS = (
     "HierarchyHistory",
     "HierarchyCapabilities",
 )
-ALIASES = (
+ALIASES = (  # 对外导出的类型别名映射
     ("HierarchyDocument", "HierarchyDocument"),
     ("HierarchyNode", "HierarchyNode"),
     ("HierarchyEdge", "HierarchyEdge"),
@@ -70,14 +70,22 @@ class Schema(BaseModel):
 
 
 class Components(BaseModel):
+    """表示 OpenAPI 文档中的组件定义集合。"""
+
     schemas: dict[str, Schema]
 
 
 class OpenApi(BaseModel):
+    """表示生成器所需的 OpenAPI 文档顶层结构。"""
+
     components: Components
 
 
 def dependencies(schema: Schema) -> list[Schema]:
+    """收集当前模式节点直接包含的子模式列表。
+
+    Args: schema。
+    """
     children = [*schema.properties.values(), *schema.any_of, *schema.all_of]
     if schema.items:
         children.append(schema.items)
@@ -87,6 +95,10 @@ def dependencies(schema: Schema) -> list[Schema]:
 
 
 def referenced(schemas: dict[str, Schema]) -> set[str]:
+    """从根模型出发收集全部可达的引用模型名称。
+
+    Args: schemas。
+    """
     found: set[str] = set(ROOTS)
     pending = [schemas[name] for name in ROOTS]
     while pending:
@@ -101,6 +113,10 @@ def referenced(schemas: dict[str, Schema]) -> set[str]:
 
 
 def type_of(schema: Schema) -> str:
+    """将单个模式节点转换为对应的 TypeScript 类型表达式。
+
+    Args: schema。
+    """
     if schema.ref:
         return f"HierarchySchemas[{json.dumps(schema.ref.rsplit('/', 1)[-1])}]"
     if "const" in schema.model_fields_set:
@@ -115,6 +131,10 @@ def type_of(schema: Schema) -> str:
 
 
 def structural_type(schema: Schema) -> str:
+    """转换数组、对象及基础标量模式为 TypeScript 类型。
+
+    Args: schema。
+    """
     if schema.type == "array":
         return f"({type_of(schema.items or Schema())})[]"
     if schema.type == "object":
@@ -130,6 +150,10 @@ def structural_type(schema: Schema) -> str:
 
 
 def object_type(schema: Schema) -> str:
+    """将对象模式转换为字面量结构或键值映射类型。
+
+    Args: schema。
+    """
     if schema.properties:
         fields = [
             f"{json.dumps(name)}{'' if name in schema.required else '?'}: "
@@ -146,6 +170,10 @@ def object_type(schema: Schema) -> str:
 
 
 def render(schemas: dict[str, Schema]) -> str:
+    """生成并格式化层级图前端 TypeScript 契约源码。
+
+    Args: schemas。
+    """
     fields = [
         f"{json.dumps(name)}: {type_of(schemas[name])};"
         for name in sorted(referenced(schemas))
@@ -165,8 +193,7 @@ def render(schemas: dict[str, Schema]) -> str:
     pnpm = shutil.which("corepack")
     if pnpm is None:
         raise RuntimeError("请先将 pnpm 加入 PATH")
-    # 固定本地 pnpm 与 formatter 参数，无外部命令输入。
-    result = subprocess.run(  # noqa: S603
+    result = subprocess.run(  # noqa: S603  # 固定本地工具与格式化参数
         [
             pnpm,
             "pnpm@11.21.0",
@@ -187,6 +214,7 @@ def render(schemas: dict[str, Schema]) -> str:
 
 
 def main() -> None:
+    """写出层级图 TypeScript 契约文件，或在校验模式下比对一致性。"""
     content = render(
         OpenApi.model_validate_json(SPEC.read_text()).components.schemas
     )

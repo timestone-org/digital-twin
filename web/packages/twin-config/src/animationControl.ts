@@ -19,13 +19,12 @@ export type {
   TwinAnimationValues,
 } from './animationTypes'
 
-/** 播放倍速区间；再慢看不出在动，再快一闪而过。 */
-const MIN_ANIMATION_SPEED = 0.05
-const MAX_ANIMATION_SPEED = 4
+const MIN_ANIMATION_SPEED = 0.05 // 播放倍速下限
+const MAX_ANIMATION_SPEED = 4 // 播放倍速上限
 
 /**
- * 归一化动画控制清单；同一个剪辑只留第一条。
- * @param raw 落库的控制清单
+ * 归一化动画控制清单，同名剪辑仅保留首条记录。
+ * @param raw 原始动画控制清单
  */
 export function normalizeAnimationControls(
   raw: unknown,
@@ -57,10 +56,9 @@ export function normalizeAnimationControls(
 }
 
 /**
- * 点位条件此刻成不成立；布尔读数按 1 / 0 比。
- * @param control 比较符与阈值
- * @param raw 点位读数
- * @returns 取不到数时给 null
+ * 判断动画触发条件是否成立，无法解析为数值时返回 null。
+ * @param control 比较符与阈值配置
+ * @param raw 原始点位读数
  */
 export function animationCondition(
   control: Pick<TwinAnimationControl, 'operator' | 'threshold'>,
@@ -86,11 +84,10 @@ export function animationCondition(
 }
 
 /**
- * 把绑定行的读数按剪辑名缝起来，行号与控制清单的次序一一对应。
- * ⚠ 透传 `meta` 时按逐槽鲜度与状态过滤，过期/报错/未就绪槽回落 null 交由 `missing` 策略处理。
- * @param controls 归一化后的控制清单
- * @param raw 动画绑定槽的整行读数
- * @param meta 运行态逐槽状态与通道连接态
+ * 按控制清单顺序提取并映射各剪辑的实时触发值。
+ * @param controls 归一化后的动画控制清单
+ * @param raw 动画绑定槽读数
+ * @param meta 运行态槽位状态与连接态
  */
 export function animationValuesOf(
   controls: readonly TwinAnimationControl[],

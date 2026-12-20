@@ -1,12 +1,5 @@
 /**
- * @fileoverview 数据采集配置面的接口封装。组件不直接发请求，一律经这里。
- *
- * ⚠ 这一组打的是 platform-server，每个请求都要给 `baseUrl`：漏了会静默打到
- * auth-server 上，现象是「页面永远搜不到东西」而不是一个报错。
- * ⚠ 这里的「点位」是采集侧的 point，不是画布上的 node——两个 node 不是一回事
- * （docs/DASHBOARD_DESIGN.md §1）。
- * ⚠ 建数据源、批量建点、下发写值三处必须带 `Idempotency-Key`：网络抖动引发的
- * 重试在没有幂等键时会**建两个数据源**、**建两批点位**或**向 PLC 写两次**。
+ * @fileoverview 数据采集配置接口封装，提供数据源与点位管理、证书管理、地址空间浏览、批量导入及控制写值能力。
  */
 import type {
   CollectPointImportInput,
@@ -36,41 +29,54 @@ import { newIdempotencyKey } from './idempotency'
 
 export { newIdempotencyKey }
 
-const BROWSE_PAGE_SIZE = 200
+const BROWSE_PAGE_SIZE = 200 // 地址空间单层浏览默认分页大小
 
-/** 点位与数据源列表共用的查询面。 */
+/** 点位与数据源列表共用的查询参数。 */
 export interface CollectPageQuery {
   q?: string | undefined
   page?: number | undefined
   size?: number | undefined
 }
 
+/** 点位列表查询参数。 */
 export interface PointQuery extends CollectPageQuery {
   sourceId?: string | undefined
   status?: CollectPointStatus | undefined
 }
 
+/** 数据源列表查询参数。 */
 export interface SourceQuery extends CollectPageQuery {
   protocol?: string | undefined
   isEnabled?: boolean | undefined
 }
 
+/** 地址空间分页浏览参数。 */
 export interface BrowsePageQuery {
   limit?: number
   continuationToken?: string
 }
 
+/**
+ * 为请求补充平台服务基础地址。
+ * @param options 原始请求选项
+ */
 function onPlatform(options: RequestOptions = {}): RequestOptions {
   return { ...options, baseUrl: PLATFORM_BASE_URL }
 }
 
+/**
+ * 构造写操作所需的幂等键请求头。
+ * @param key 幂等键
+ */
 function idempotent(key: string): Record<'Idempotency-Key', string> {
   return { 'Idempotency-Key': key }
 }
 
-/* ---------------- 数据源 ---------------- */
-
-/** 分页列出数据源，每行带采集运行态。 */
+/**
+ * 分页查询数据源列表及其运行态。
+ * @param query 筛选与分页参数
+ * @param signal 请求取消信号
+ */
 export async function listSources(
   query: SourceQuery = {},
   signal?: AbortSignal,
@@ -90,6 +96,11 @@ export async function listSources(
   )
 }
 
+/**
+ * 获取单个数据源详情。
+ * @param sourceId 数据源标识
+ * @param signal 请求取消信号
+ */
 export async function getSource(
   sourceId: string,
   signal?: AbortSignal,
@@ -100,7 +111,11 @@ export async function getSource(
   )
 }
 
-/** 发现端点公开证书供配置员核验。 */
+/**
+ * 发现目标端点的公开证书以供核验。
+ * @param endpoint 目标端点地址
+ * @param signal 请求取消信号
+ */
 export async function discoverOpcuaCertificate(
   endpoint: string,
   signal: AbortSignal,
@@ -111,7 +126,10 @@ export async function discoverOpcuaCertificate(
   )
 }
 
-/** 读取当前采集器已有的客户端证书。@param signal 取消信号 */
+/**
+ * 读取当前采集器已有的客户端证书。
+ * @param signal 请求取消信号
+ */
 export function readOpcuaClientCertificate(
   signal: AbortSignal,
 ): Promise<CollectClientCertificate | null> {
@@ -121,7 +139,10 @@ export function readOpcuaClientCertificate(
   )
 }
 
-/** 在没有客户端身份时创建。@param signal 取消信号 */
+/**
+ * 创建采集器客户端证书。
+ * @param signal 请求取消信号
+ */
 export function createOpcuaClientCertificate(
   signal: AbortSignal,
 ): Promise<CollectClientCertificate> {
@@ -135,7 +156,11 @@ export function createOpcuaClientCertificate(
   )
 }
 
-/** 更换用户确认过的证书。@param fingerprint 原证书指纹 @param signal 取消信号 */
+/**
+ * 更换经确认的采集器客户端证书。
+ * @param fingerprint 原证书指纹
+ * @param signal 请求取消信号
+ */
 export function replaceOpcuaClientCertificate(
   fingerprint: string,
   signal: AbortSignal,
@@ -151,6 +176,11 @@ export function replaceOpcuaClientCertificate(
   )
 }
 
+/**
+ * 创建数据源。
+ * @param input 数据源创建参数
+ * @param key 幂等键
+ */
 export async function createSource(
   input: CollectSourceCreateInput,
   key: string = newIdempotencyKey(),
@@ -161,6 +191,11 @@ export async function createSource(
   )
 }
 
+/**
+ * 更新指定数据源配置。
+ * @param sourceId 数据源标识
+ * @param input 数据源更新字段
+ */
 export async function updateSource(
   sourceId: string,
   input: CollectSourceUpdateInput,
@@ -172,9 +207,9 @@ export async function updateSource(
 }
 
 /**
- * 删数据源。⚠ 下面还有点位时后端 409——不级联删，点位要一条条过绑定检查。
- * `force` 显式跳过守卫：点位随外键 CASCADE 一起删，仍绑着它们的大屏引用
- * 就此失效——调用方要在二次确认里把这句话说出来。
+ * 删除指定数据源。
+ * @param sourceId 数据源标识
+ * @param force 是否忽略下属点位绑定守卫强制删除
  */
 export async function deleteSource(
   sourceId: string,
@@ -189,7 +224,10 @@ export async function deleteSource(
   )
 }
 
-/** 连通性测试。⚠ 连不上也是 200，结论在 `is_reachable` 里。 */
+/**
+ * 测试指定数据源的连通性。
+ * @param sourceId 数据源标识
+ */
 export async function testSource(
   sourceId: string,
 ): Promise<CollectConnectivity> {
@@ -200,10 +238,11 @@ export async function testSource(
 }
 
 /**
- * 浏览地址空间的一层。
- * @param sourceId 数据源
- * @param parent 从哪个节点往下走；不给表示从根开始
- * @param signal 取消信号；连续展开节点时用它掐掉在途请求
+ * 浏览数据源地址空间的单层节点。
+ * @param sourceId 数据源标识
+ * @param parent 父节点标识，为空时从根节点开始
+ * @param signal 请求取消信号
+ * @param page 分页浏览参数
  */
 export async function browseSource(
   sourceId: string,
@@ -228,15 +267,10 @@ export async function browseSource(
 }
 
 /**
- * 一次收齐一棵子树：勾上层节点时用。
- *
- * ⚠ 递归在**采集侧**做，不由这里逐层拉：逐层拉一个几百节点的通道就是几百个
- * 串行请求，每一个都要过一遍边缘、总线与设备，而现场看到的只是界面卡住。
- * ⚠ 结果是**平铺**的，每一项带 `parent`，由调用方拼回层级。
- * ⚠ 采集侧有刹车：`is_truncated` 为真时只收到了一部分，界面必须说出来。
- * @param sourceId 数据源
- * @param parent 从哪个节点往下收；不给表示从根开始
- * @param signal 取消信号
+ * 获取数据源指定节点下的子树列表。
+ * @param sourceId 数据源标识
+ * @param parent 起始节点标识，为空时从根节点开始
+ * @param signal 请求取消信号
  */
 export async function browseSubtree(
   sourceId: string,
@@ -253,12 +287,10 @@ export async function browseSubtree(
   )
 }
 
-/* ---------------- 点位 ---------------- */
-
 /**
- * 分页找点位。
- * @param query 数据源、关键字、运行状态与分页
- * @param signal 取消信号；连续输入关键字时用它掐掉在途请求
+ * 分页查询采集点位列表。
+ * @param query 数据源、关键词、状态与分页参数
+ * @param signal 请求取消信号
  */
 export async function listPoints(
   query: PointQuery = {},
@@ -282,8 +314,9 @@ export async function listPoints(
 }
 
 /**
- * 批量建点。一批只对一个数据源，单批上限 `COLLECT_POINT_BATCH_MAX`。
- * ⚠ 整批原子：一条编码撞了就整批 409，不会「一半成功一半失败」。
+ * 批量创建采集点位。
+ * @param input 批量创建参数
+ * @param key 幂等键
  */
 export async function createPoints(
   input: CollectPointCreateInput,
@@ -295,7 +328,11 @@ export async function createPoints(
   )
 }
 
-/** 按编码导入，缺省字段保留；每批使用独立幂等键。 */
+/**
+ * 按编码批量导入采集点位。
+ * @param input 点位导入参数
+ * @param key 幂等键
+ */
 export async function importPoints(
   input: CollectPointImportInput,
   key: string = newIdempotencyKey(),
@@ -306,6 +343,11 @@ export async function importPoints(
   )
 }
 
+/**
+ * 更新指定采集点位配置。
+ * @param pointId 点位标识
+ * @param input 点位更新字段
+ */
 export async function updatePoint(
   pointId: string,
   input: CollectPointUpdateInput,
@@ -317,9 +359,9 @@ export async function updatePoint(
 }
 
 /**
- * 删点位。⚠ 被大屏绑着时后端 409 并列出那些大屏。
- * `force` 显式跳过绑定守卫：仍绑着它的大屏槽会静默失去数据源——
- * 调用方要在二次确认里把这句话说出来。
+ * 删除指定采集点位。
+ * @param pointId 点位标识
+ * @param force 是否忽略绑定守卫强制删除
  */
 export async function deletePoint(
   pointId: string,
@@ -335,11 +377,9 @@ export async function deletePoint(
 }
 
 /**
- * 批量删点。⚠ 整批全删或全不删：这批里有一个被大屏绑着，后端就 409 并点名
- * 那几个，一个都不删。
- * `force` 显式跳过绑定守卫：仍绑着它们的大屏槽会静默失去数据源——
- * 调用方要在二次确认里把这句话说出来。
- * ⚠ 单批上限 `COLLECT_POINT_DELETE_BATCH_MAX`，超了后端 400。
+ * 批量删除采集点位。
+ * @param pointIds 待删除的点位标识列表
+ * @param force 是否忽略绑定守卫强制删除
  */
 export async function deletePoints(
   pointIds: readonly string[],
@@ -358,9 +398,10 @@ export async function deletePoints(
 }
 
 /**
- * 下发写值。
- * ⚠ 幂等键**必填**：写超时不代表没写成功，盲目重试可能向 PLC 下发两次。
- * ⚠ 调用方失败后不许自动重试，只能由人拿着同一个键再来一次。
+ * 向指定采集点位下发写值请求。
+ * @param pointId 点位标识
+ * @param value 目标写入值
+ * @param key 幂等键
  */
 export async function writePoint(
   pointId: string,

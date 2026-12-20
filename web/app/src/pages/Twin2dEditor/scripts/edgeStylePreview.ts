@@ -1,8 +1,4 @@
-/**
- * @fileoverview 连线样式可视化工作台与样式库缩略图的纯场景构造器：生成两枚轻量演示
- * 节点与一条预览连线，直接喂给 `@dt/twin2d` 的 `Twin2dEdgeLayer` / `buildEdgeViews`，
- * 保证预览与画布运行态共用同一份走线、箭头、流动与非活跃渲染管线。
- */
+/** @fileoverview 连线样式工作台与样式库缩略图的预览场景及视图构造器。 */
 import {
   buildEdgeViews,
   clamp,
@@ -21,24 +17,22 @@ import type {
 } from '@dt/twin2d'
 import type { ResizablePane } from '@dt/ui'
 
-/** 预览舞台设计尺寸。 */
-export const EDGE_PREVIEW_STAGE = { width: 420, height: 240 } as const
+export const EDGE_PREVIEW_STAGE = { width: 420, height: 240 } as const // 预览舞台设计尺寸
 
-/** 预览演示节点的默认宽高。 */
-export const EDGE_PREVIEW_NODE_SIZE = { w: 72, h: 40 } as const
+export const EDGE_PREVIEW_NODE_SIZE = { w: 72, h: 40 } as const // 预览演示节点默认宽高
 
-/** 预览连线 id。 */
-export const EDGE_PREVIEW_ID = 'preview-edge'
+export const EDGE_PREVIEW_ID = 'preview-edge' // 预览连线标识
 
-/** 连线样式工作台两栏布局配置。 */
+// 连线样式工作台两栏布局配置
 export const TWIN_2D_EDGE_STUDIO_PANES: readonly ResizablePane[] = [
   { id: 'canvas', label: '连线预览', size: 62, minSize: 400 },
   { id: 'inspector', label: '连线属性', size: 38, minSize: 300, maxSize: 520 },
 ]
 
-/** 三种典型走线拓扑预设。 */
+/** 典型走线拓扑预设类型。 */
 export type Twin2dEdgePreviewLayout = 'diagonal' | 'horizontal' | 'loop'
 
+/** 连线预览拓扑预设配置。 */
 export interface Twin2dEdgeLayoutPreset {
   key: Twin2dEdgePreviewLayout
   label: string
@@ -48,7 +42,7 @@ export interface Twin2dEdgeLayoutPreset {
   toPort: string
 }
 
-/** 默认演示拓扑预设（错位拐角）。 */
+// 默认演示拓扑预设
 export const DEFAULT_EDGE_PREVIEW_LAYOUT: Twin2dEdgeLayoutPreset =
   Object.freeze({
     key: 'diagonal',
@@ -59,7 +53,7 @@ export const DEFAULT_EDGE_PREVIEW_LAYOUT: Twin2dEdgeLayoutPreset =
     toPort: 'left',
   })
 
-/** 常用拓扑预设：便于一键核对直连、正交/阶梯拐角半径与折返贝塞尔。 */
+// 常用走线拓扑预设列表
 export const TWIN_2D_EDGE_PREVIEW_LAYOUTS: readonly Twin2dEdgeLayoutPreset[] =
   Object.freeze([
     DEFAULT_EDGE_PREVIEW_LAYOUT,
@@ -93,7 +87,7 @@ export interface Twin2dEdgePreviewInput {
   reversed: boolean
 }
 
-/** 喂给 `Twin2dEdgeLayer` 的完整临时场景。 */
+/** 连线预览场景构造结果。 */
 export interface Twin2dEdgePreviewScene {
   nodes: readonly Twin2dNode[]
   nodeStyles: readonly Twin2dNodeStyle[]
@@ -102,8 +96,9 @@ export interface Twin2dEdgePreviewScene {
   states: Readonly<Record<string, Twin2dEdgeState>>
 }
 
-const DEMO_NODE_STYLE_ID = 'edge-demo-node'
+const DEMO_NODE_STYLE_ID = 'edge-demo-node' // 演示节点样式标识
 
+// 工作台演示节点样式列表
 const DEMO_NODE_STYLES: readonly Twin2dNodeStyle[] = normalizeNodeStyles([
   {
     id: DEMO_NODE_STYLE_ID,
@@ -194,6 +189,7 @@ export function buildEdgeStudioScene(
   }
 }
 
+// 缩略图端点节点样式列表
 const THUMB_NODE_STYLES: readonly Twin2dNodeStyle[] = normalizeNodeStyles([
   {
     id: 'thumb-pt',
@@ -206,13 +202,14 @@ const THUMB_NODE_STYLES: readonly Twin2dNodeStyle[] = normalizeNodeStyles([
   },
 ])
 
+// 缩略图演示端点节点列表
 const THUMB_NODES: readonly Twin2dNode[] = normalizeNodes([
   { id: 'a', styleId: 'thumb-pt', x: 4, y: 15 },
   { id: 'b', styleId: 'thumb-pt', x: 44, y: 15 },
 ])
 
 /**
- * 为样式库抽屉生成一条 52×34 的真实 SVG 连线缩略视图，直接走 `@dt/twin2d` 渲染算子。
+ * 为样式库生成连线缩略视图数据。
  * @param edgeStyle 连线样式
  */
 export function buildEdgeStyleThumb(

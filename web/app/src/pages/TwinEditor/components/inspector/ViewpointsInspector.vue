@@ -1,13 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 视点切换控件检查器：开关、形态、键盘切换与要显示哪几个视点。
- *
- * ⚠ `items` 空数组 = 按视点的文档序**全部显示**，不是「一个都不显示」。
- * 要一个都不显示得关掉整个控件，所以界面上把这两档分成两个东西，
- * 并在清单被勾空时直说它已经退回「全部显示」。
- * ⚠ `items` 里挑到不存在的视点会静默不显示，所以只许从 `cameras` 里勾，
- * 不给手填；删过视点留下的悬空 id 单独报出来。
- */
+/** @fileoverview 视点切换控件检查器，用于配置控件开关、展示形态、键盘切换与可见视点顺序。 */
 import {
   TWIN_VIEWPOINT_MODES,
   type TwinCamera,
@@ -34,6 +26,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [TwinViewpointSwitcher] }>()
 
+// 切换控件形态显示文案
 const MODE_LABELS: Readonly<Record<TwinViewpointMode, string>> = {
   buttons: '按钮组',
   dropdown: '下拉列表',
@@ -44,6 +37,7 @@ const modeOptions = TWIN_VIEWPOINT_MODES.map((value) => ({
   label: MODE_LABELS[value],
 }))
 
+// 选择框宽度允许范围
 const DROPDOWN_WIDTH_RANGE: DtNumberRange = {
   min: 96,
   max: 480,
@@ -51,6 +45,7 @@ const DROPDOWN_WIDTH_RANGE: DtNumberRange = {
   precision: 0,
 }
 
+// 下拉列表宽度允许范围
 const MENU_WIDTH_RANGE: DtNumberRange = {
   min: 120,
   max: 560,
@@ -58,19 +53,19 @@ const MENU_WIDTH_RANGE: DtNumberRange = {
   precision: 0,
 }
 
-/** 勾中的视点，按 `items` 的顺序；`items` 里不存在的 id 在这里被滤掉。 */
+/** 按配置顺序筛选出的有效视点列表。 */
 const picked = computed(() =>
   props.modelValue.items
     .map((id) => props.cameras.find((camera) => camera.id === id))
     .filter((camera): camera is TwinCamera => camera !== undefined),
 )
 
-/** 指向已删视点的 id 个数；它们在运行态什么都不显示，得说出来。 */
+/** 指向已删除视点的无效标识数量。 */
 const dangling = computed(
   () => props.modelValue.items.length - picked.value.length,
 )
 
-/** 勾中的在前（按显示序），没勾的排后面。 */
+/** 按已选顺序和未选顺序合并后的展示行列表。 */
 const rows = computed(() => {
   const pickedIds = new Set(picked.value.map((camera) => camera.id))
   const rest = props.cameras.filter((camera) => !pickedIds.has(camera.id))
@@ -82,20 +77,36 @@ const rows = computed(() => {
 
 const showAll = computed(() => props.modelValue.items.length === 0)
 
+/**
+ * 更新视点切换控件配置字段。
+ * @param patch 待更新的控件字段
+ */
 function write(patch: Partial<TwinViewpointSwitcher>): void {
   emit('update:modelValue', { ...props.modelValue, ...patch })
 }
 
+/**
+ * 切换控件展示形态。
+ * @param next 选中的形态标识
+ */
 function writeMode(next: string): void {
   const mode = TWIN_VIEWPOINT_MODES.find((item) => item === next)
   if (mode !== undefined) write({ mode })
 }
 
-/** 打开 = 清空清单（全显示）；关掉 = 把当前所有视点铺进清单，再由用户去勾。 */
+/**
+ * 切换是否默认显示全部视点。
+ * @param all 是否全部显示
+ */
 function toggleShowAll(all: boolean): void {
   write({ items: all ? [] : props.cameras.map((camera) => camera.id) })
 }
 
+/**
+ * 切换指定视点是否在切换控件中显示。
+ * @param id 视点标识
+ * @param on 是否选中显示
+ */
 function toggleItem(id: string, on: boolean): void {
   const items = on
     ? [...props.modelValue.items, id]
@@ -104,12 +115,9 @@ function toggleItem(id: string, on: boolean): void {
 }
 
 /**
- * 在清单里挪一位。⚠ 顺序就是运行态的显示序，不只是这张表的排版。
- *
- * ⚠ 只交换两个**现存**视点占的位置，不许按可见清单整份重写 `items`：那样会把
- * 指向已删视点的悬空 id 顺手抹掉，上面那句「有 N 个视点已经被删掉了」也跟着
- * 消失——用户只是点了一下上移，却在毫无提示的情况下丢掉了一条待处理的记录。
- * 悬空引用一律留着由诊断报出来，这里与删实体的口径一致。
+ * 调整已选视点在显示列表中的顺序，同时保留悬空引用。
+ * @param order 当前在有效已选列表中的序号
+ * @param delta 移动偏移量（-1 上移，1 下移）
  */
 function move(order: number, delta: number): void {
   const items = [...props.modelValue.items]
@@ -124,6 +132,10 @@ function move(order: number, delta: number): void {
   write({ items })
 }
 
+/**
+ * 获取视点的展示名称。
+ * @param camera 目标视点配置
+ */
 function nameOf(camera: TwinCamera): string {
   return camera.name === '' ? '未命名视点' : camera.name
 }

@@ -70,6 +70,7 @@ def verify_backend(
 
 
 def _expected_rest_reports(suites: set[str]) -> set[str]:
+    """返回轻量后端套件集合对应的预期覆盖率报告文件名。Args: suites。"""
     expected = {f"{suite}-coverage.xml" for suite in suites}
     if "assistant" in suites:
         expected.add("ai-runtime-coverage.xml")
@@ -111,7 +112,6 @@ def _normalize_single_download(
     folder = reports / backend_folder(attempt, shard)
     if folder.is_dir():
         return
-    # download-artifact 仅匹配一个制品时可能把文件直接解压到根目录。
     entries = list(reports.iterdir())
     expected = _expected_shard_files(shard)
     if {entry.name for entry in entries} != expected or any(

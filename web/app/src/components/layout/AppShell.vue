@@ -1,20 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview AppShell —— 管理端外壳（左侧导航 + 顶栏 + 主内容）。
- * 登录页与错误页不套这层壳。
- *
- * ⚠ 主内容**铺满可用宽度**，刻意不提供「限宽居中」的开关：有开关就一定会出现
- * 一半页面限宽、一半页面铺满，在同一套导航下来回切换时整块内容左右跳。
- * 单个页面要控制可读行宽，在自己的栅格里做（列数、max-w），不要收窄整页。
- *
- * ⚠ `<main>` 是 flex 列 + overflow-hidden，**自己不滚**：滚动交给页面里的
- * DtDataView，表体才能铺满剩余高度并把分页器钉在底部。页面根节点因此必须是
- * `h-full flex flex-col min-h-0`，否则内容会被裁掉。
- *
- * ⚠ 想要第二列侧栏的页面一律填 `#sidebar` 插槽，**不要绕过这层壳自己拼**
- * `AppNavRail + AppTopbar`：绕过一次，之后每个带侧栏的页面都会各拼一份，
- * 顶栏与导航就开始各走各的。不传插槽时 DOM 与不带侧栏时完全一致。
- */
+/** @fileoverview 管理端页面外壳，承载主导航、顶栏、工作区页签、命令面板与主内容区。 */
 import AppNavRail from './AppNavRail.vue'
 import AppCompactNav from './AppCompactNav.vue'
 import AppTopbar from './AppTopbar.vue'
@@ -38,7 +23,7 @@ const props = withDefaults(
     focusMode?: boolean
     title?: string | undefined
     subtitle?: string | undefined
-    /** 给了才在标题左侧显示返回入口，作为没有站内来路时的回退路径。 */
+    /** 标题左侧返回入口的回退路径。 */
     backTo?: string | undefined
     backLabel?: string | undefined
     sidebarVisible?: boolean
@@ -76,6 +61,10 @@ const workspace = useWorkspace()
 const page = useWorkspacePage()
 const paletteOpen = ref(false)
 
+/**
+ * 处理全局快捷键以开关命令面板。
+ * @param event 键盘事件
+ */
 function onGlobalKeydown(event: KeyboardEvent): void {
   if (embed.isEmbedded.value || page?.active.value === false) return
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {

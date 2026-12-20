@@ -7,12 +7,14 @@ import {
 
 import type { Asset, AssetKindSpec } from '@/api/assets'
 
+// 各素材类型的默认标签与图标
 const KIND_INFO = {
   image: { label: '图片', icon: 'image' },
   icon: { label: '图标', icon: 'palette' },
   model: { label: '三维模型', icon: 'layers' },
 }
 
+// 常见媒体类型到短格式标签的映射
 const FORMATS = new Map([
   ['image/png', 'PNG'],
   ['image/jpeg', 'JPEG'],
@@ -22,7 +24,8 @@ const FORMATS = new Map([
   ['model/gltf-binary', 'GLB'],
 ])
 
-export const EFFECT_PLUGIN_TAB = 'effect-plugin' as const
+export const EFFECT_PLUGIN_TAB = 'effect-plugin' as const // 特效页签标识
+/** 素材库页签取值类型。 */
 export type AssetsTab = AssetKind | typeof EFFECT_PLUGIN_TAB
 
 /** 各素材类型的画廊密度与匹配分页档位。 */
@@ -32,7 +35,7 @@ export interface AssetGalleryConfig {
   pageSizeOptions: readonly number[]
 }
 
-// ⚠ 服务端 GET /assets 的 limit 上限为 200，分页模式会请求 size + 1 探下一页，每档须 <= 199
+// 各素材类型的画廊卡片宽度与分页档位配置
 export const ASSET_GALLERY_CONFIG: Record<AssetKind, AssetGalleryConfig> = {
   image: {
     cardMinWidth: '12rem',

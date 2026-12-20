@@ -1,4 +1,4 @@
-/** @fileoverview 观察图的长字段名、单位、坐标标记与详细表格边界。 */
+/** @fileoverview 观察图文本布局测试，覆盖长字段名、单位、坐标刻度截断及后缀区分。 */
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import ObservationPlot from '@/pages/Modeling/Canvas/components/ObservationPlot.vue'
@@ -8,7 +8,10 @@ const longField =
   '华东园区最不利工况冷却塔水温差_DistrictCoolingTowerWorstCaseTemperatureDelta'
 const longUnit = '千瓦时每万平方米折算标准采暖日_kWhPerTenThousandSquareMeters'
 
-/** 只读 SVG 实际显示的文字，标题保留给指针和读屏。 */
+/**
+ * 读取 SVG 节点直接展示的文本内容（排除 title 等子节点）。
+ * @param node 目标 SVG 文本元素
+ */
 function visibleText(node: Element) {
   return Array.from(node.childNodes)
     .filter((n) => n.nodeType === 3)
@@ -16,6 +19,7 @@ function visibleText(node: Element) {
     .join('')
 }
 
+/** 验证字段名截短后仍保留完整的中文和英文悬停标题。 */
 it.each([false, true])(
   '字段截短后仍可查完整的中文和英文名称，放大=%s',
   (expanded) => {
@@ -54,6 +58,7 @@ it.each([false, true])(
     }
   },
 )
+/** 验证坐标轴刻度与单位在图面使用简记并保留完整悬停值。 */
 it('坐标轴使用简记，悬停仍有原始值和完整单位', () => {
   const plot: Plot = {
     type: 'pairs',
@@ -75,6 +80,7 @@ it('坐标轴使用简记，悬停仍有原始值和完整单位', () => {
   wrapper.unmount()
 })
 
+/** 验证相同前缀的长名称在热力图行列标签中仍可辨认后缀。 */
 it('长名称前缀相同时，热力图行列标签仍可分辨点位后缀', () => {
   const first = longField + '_A12',
     second = longField + '_B36'
@@ -93,6 +99,10 @@ it('长名称前缀相同时，热力图行列标签仍可分辨点位后缀', (
   const wrapper = mount(ObservationPlot, {
     props: { plot, expanded: true, title: '相关热力图' },
   })
+  /**
+   * 提取指定完整标题对应的全部可见标签文本。
+   * @param value 目标完整标题字符串
+   */
   const name = (value: string) =>
     wrapper
       .findAll('text')

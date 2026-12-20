@@ -1,4 +1,4 @@
-"""HTTP 路由。业务不写在这里，路由函数只做取参 → 调 service → 包封。"""
+"""采集配置面的 HTTP 路由汇总。"""
 
 from fastapi import APIRouter
 
@@ -12,15 +12,13 @@ from platform_server.apps.collect.api import (
     point_matches,
 )
 
-ROUTERS: tuple[APIRouter, ...] = (
+ROUTERS: tuple[APIRouter, ...] = (  # 采集域对外与内部路由集合
     collect_sources.router,
     collect_points.router,
     collect_runtime_params.router,
     point_embeddings.router,
     point_histories.router,
     point_matches.router,
-    # ⚠ 内部面挂在 `/internal/v1/`，走服务级密钥而不是权限码：它要挡的是
-    # 「任何人」，而权限码挂在人身上（ADR-0005）
     internal.router,
 )
 

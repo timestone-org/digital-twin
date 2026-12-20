@@ -1,8 +1,4 @@
-"""训练执行面的整链用例：真库取数 → 拟合 → 落库。
-
-⚠ 这里用线程池顶替进程池：Executor 接口一致，进程池的隔离价值在生产，
-用例要验的是取数与落库两头的正确性。拟合本体已在单测里验过。
-"""
+"""验证空调模型训练执行流程的取数、拟合与结果持久化契约。"""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -65,22 +61,20 @@ from platform_server.apps.hvac.startups import (
 
 pytestmark = pytest.mark.requires_postgres
 
-BASE = datetime(2026, 1, 5, 0, 0, tzinfo=UTC)
-TZ = "Asia/Shanghai"
+BASE = datetime(2026, 1, 5, 0, 0, tzinfo=UTC)  # 测试基准时刻
+TZ = "Asia/Shanghai"  # 测试默认时区
 
 
 class OneSessionDatabase:
-    """把测试的回滚事务会话装成 `Database` 的形状。
-
-    ⚠ 训练执行面会开好几个「事务」，这里全部落在同一个外层回滚事务里：
-    提交由外层假装，隔离性不在本用例的守备范围。
-    """
+    """将单个测试会话适配为数据库会话提供器。"""
 
     def __init__(self, session: AsyncSession) -> None:
+        """初始化会话适配对象。Args: session。"""
         self._session = session
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
+        """提供测试会话上下文。"""
         yield self._session
         await self._session.flush()
 
@@ -88,7 +82,7 @@ class OneSessionDatabase:
 async def _seed_unit(
     session: AsyncSession, *, room_id: uuid.UUID, serial: str
 ) -> None:
-    """一台绑定了数据源、配了温度达标范围的机组。
+    """创建绑定数据源与温度达标范围的测试机组。
 
     Args: session, room_id, serial。
     """
@@ -114,7 +108,7 @@ async def _seed_unit(
 
 @dataclass(frozen=True)
 class SeededRoom:
-    """种出来的房间：id、两台机组的 serial 与批次 id。"""
+    """保存测试房间的标识、机组编号与当前批次信息。"""
 
     room_id: uuid.UUID
     batch_id: uuid.UUID
@@ -122,10 +116,8 @@ class SeededRoom:
 
 
 async def seed_room(session: AsyncSession, *, episodes: int) -> SeededRoom:
-    """种一个两台空调的房间：绑定、达标范围、当前批次与可用事件。
+    """创建含两台机组、当前批次及启动事件的测试房间。
 
-    ⚠ serial 全场唯一，带随机后缀；事件的 running_set 与 readings 必须用
-    同一个字符串，否则特征全成 NaN，用例就只在验「盲列中和」了。
     Args: session, episodes。
     """
     suffix = uuid.uuid4().hex[:6]
@@ -163,10 +155,7 @@ async def seed_room(session: AsyncSession, *, episodes: int) -> SeededRoom:
 
 
 def make_model(seeded: SeededRoom) -> AcModel:
-    """一个待训的模型行，服务组合用种出来的真 serial。
-
-    Args: seeded。
-    """
+    """创建待训练的测试模型对象。Args: seeded。"""
     return AcModel(
         room_id=seeded.room_id,
         name="整链",
@@ -179,7 +168,10 @@ def make_model(seeded: SeededRoom) -> AcModel:
 async def test_training_persists_everything_in_one_go(
     db_session: AsyncSession,
 ) -> None:
-    """训完：状态 ready、评估落行、折外逐条落表、工件能过护栏加载。"""
+    """验证训练完成后持久化模型状态、指标、预测与可加载工件。
+
+    Args: db_session。
+    """
     seeded = await seed_room(db_session, episodes=40)
     model = make_model(seeded)
     db_session.add(model)
@@ -206,7 +198,6 @@ async def test_training_persists_everything_in_one_go(
     solo = found.metrics["by_set"][seeded.serials[0]]
     assert solo is not None
     assert solo["count"] == 33
-    # 事件时长都大于零，故整体块与热行块都算得出 R²
     assert isinstance(found.metrics["overall"]["r2"], float)
     assert isinstance(found.metrics["overall"]["hot"]["r2"], float)
     rows = await ac_model_prediction_crud.page(
@@ -227,7 +218,7 @@ async def test_training_persists_everything_in_one_go(
 async def test_manual_exclusions_are_left_out_of_training(
     db_session: AsyncSession,
 ) -> None:
-    """人工排除的事件不进训练集，样本数如实少一条。"""
+    """验证人工排除的事件不进入训练集。Args: db_session。"""
     seeded = await seed_room(db_session, episodes=40)
     db_session.add(
         AcStartupExclusion(
@@ -256,7 +247,7 @@ async def test_manual_exclusions_are_left_out_of_training(
 async def test_precomputed_batch_keeps_provenance_and_supports_inference(
     db_session: AsyncSession,
 ) -> None:
-    """明确选旧批次可训练试算，原始批次标签与指纹均不补写。"""
+    """验证指定历史批次可训练试算且保留原始来源标识。Args: db_session。"""
     seeded = await seed_room(db_session, episodes=40)
     batch = await db_session.get(AcStartupBatch, seeded.batch_id)
     assert batch is not None
@@ -301,7 +292,7 @@ async def test_precomputed_batch_keeps_provenance_and_supports_inference(
 async def test_precomputed_screen_excludes_conflicts_without_relabeling(
     db_session: AsyncSession,
 ) -> None:
-    """不改原标签，筛掉已知冲突与非本房间机组，保留无法判定的观测。"""
+    """验证历史批次筛选排除冲突与外部机组且不改原标签。Args: db_session。"""
     seeded = await seed_room(db_session, episodes=0)
     compliant = {
         serial: {"workshop_temp_avg": 22.0} for serial in seeded.serials
@@ -345,7 +336,7 @@ async def test_out_of_scope_episodes_never_reach_the_training_set(
     db_session: AsyncSession,
     duration_minutes: int | None,
 ) -> None:
-    """超时与超过正常上限的事件保留事实，但不参与训练。"""
+    """验证超时及超限事件不进入训练集。Args: db_session, duration_minutes。"""
     seeded = await seed_room(db_session, episodes=30)
     db_session.add(
         AcStartupEpisode(
@@ -385,7 +376,7 @@ async def test_out_of_scope_episodes_never_reach_the_training_set(
 async def test_too_few_samples_fail_with_a_human_reason(
     db_session: AsyncSession,
 ) -> None:
-    """样本不够：失败落行、原因是人话、评估与工件保持原样（没有）。"""
+    """验证样本不足时训练失败并记录可读原因。Args: db_session。"""
     seeded = await seed_room(db_session, episodes=5)
     model = make_model(seeded)
     db_session.add(model)
@@ -409,7 +400,7 @@ async def test_too_few_samples_fail_with_a_human_reason(
 async def test_a_room_without_a_current_batch_refuses_to_train(
     db_session: AsyncSession,
 ) -> None:
-    """没有当前批次：失败并把「先去重算」说出来。"""
+    """验证缺少当前批次时拒绝训练并提示原因。Args: db_session。"""
     workshop = Workshop(name=f"车间{uuid.uuid4().hex[:8]}")
     db_session.add(workshop)
     await db_session.flush()
@@ -442,7 +433,7 @@ async def test_a_room_without_a_current_batch_refuses_to_train(
 async def test_training_a_deleted_model_is_orphaned(
     db_session: AsyncSession,
 ) -> None:
-    """模型已删：孤儿路径，不炸不重放。"""
+    """验证训练已删除模型时按孤儿结果处理。Args: db_session。"""
     with ThreadPoolExecutor(max_workers=1) as executor:
         run = await run_training(
             cast(Database, OneSessionDatabase(db_session)),
@@ -456,7 +447,7 @@ async def test_training_a_deleted_model_is_orphaned(
 async def test_a_room_with_no_bound_units_refuses_to_train(
     db_session: AsyncSession,
 ) -> None:
-    """机组都没绑数据源：失败并把原因说成人话。"""
+    """验证房间无已绑定机组时拒绝训练并提示原因。Args: db_session。"""
     seeded = await seed_room(db_session, episodes=0)
     await db_session.execute(
         delete(AcDataBinding).where(
@@ -485,7 +476,7 @@ async def test_a_room_with_no_bound_units_refuses_to_train(
 async def test_marking_a_deleted_model_failed_is_a_noop(
     db_session: AsyncSession,
 ) -> None:
-    """消费者的失败出口对已删模型不炸：无处可落就算了。"""
+    """验证标记已删除模型为失败时执行空操作。Args: db_session。"""
     ghost = uuid.uuid4()
     await mark_failed(
         cast(Database, OneSessionDatabase(db_session)),
@@ -501,6 +492,10 @@ def _seed_episodes(
     serials: tuple[str, str],
     episodes: int,
 ) -> None:
+    """为指定批次写入可用启动事件样本。
+
+    Args: session, batch, serials, episodes。
+    """
     for index in range(episodes):
         over = 1.0 + (index % 6)
         session.add(

@@ -1,10 +1,4 @@
-/**
- * @fileoverview 模型页的展示口径：状态与可靠性的文案、数值格式化、行映射。
- *
- * ⚠ `failed` 行上可能带着上一次成功的评估（重训失败保留上一份产物），
- * 所以「失败」与「有指标」可以同时成立，映射时不许互斥。
- * R² 与 MSE 取含零行的全部折外预测。
- */
+/** @fileoverview 空调模型列表与评估视图的状态文案、指标格式化、排序及行映射工具。 */
 import type {
   AcModel,
   AcModelPredictionMode,
@@ -19,28 +13,34 @@ import type {
 
 import { formatMonthDay, formatDateTime, formatSince } from '@/utils/datetime'
 
-// R² 低于它算「弱」；覆盖率低于它算「区间在撒谎」（标称 0.8）
-export const R2_WEAK = 0.3
-export const COVERAGE_LOW = 0.7
+export const R2_WEAK = 0.3 // 决定系数弱相关阈值
+export const COVERAGE_LOW = 0.7 // 区间覆盖率偏低阈值
 
-/** R² 的说明，含「—」的两种成因——写死「重训后可见」在第二种下是错误建议。 */
+// 决定系数指标说明文案
 export const R2_HELP =
   '决定系数为 1 表示预测与实际完全一致，为 0 表示与均值基准表现相同，负值表示低于该基准。' +
   '统计全部折外预测，包括实际达标时长为 0 的开机。实际时长都相同或旧评估缺少该指标时显示「—」。'
 
+// 均方误差指标说明文案
 export const MSE_HELP =
   '全部折外预测的 P50 与实际时长之差的平方均值，包括实际时长为 0 的开机。单位是分钟²，越小越好。'
 
+// 判零率与判出率指标说明文案
 export const HIT_RATE_HELP =
   '判零率表示实际时长为零的样本中预测为零的比例。判出率表示实际时长大于零的样本中预测为非零的比例。' +
   '判出率越低，漏判等待需求的情况越多。'
 
+// 预测模式选项列表
 export const PREDICTION_MODES = [
   { value: 'startup', label: '仅开机' },
   { value: 'shutdown', label: '仅关机' },
   { value: 'both', label: '开机和关机' },
 ] as const satisfies readonly { value: AcModelPredictionMode; label: string }[]
 
+/**
+ * 获取预测模式对应的展示文案。
+ * @param mode 预测模式
+ */
 export function predictionModeLabel(
   mode: AcModelPredictionMode | undefined,
 ): string {
@@ -50,14 +50,23 @@ export function predictionModeLabel(
   )
 }
 
+/**
+ * 判断预测模式是否包含开机预测。
+ * @param mode 预测模式
+ */
 export function hasStartup(mode: AcModelPredictionMode | undefined): boolean {
   return mode !== 'shutdown'
 }
 
+/**
+ * 判断预测模式是否包含关机预测。
+ * @param mode 预测模式
+ */
 export function hasShutdown(mode: AcModelPredictionMode | undefined): boolean {
   return mode !== 'startup'
 }
 
+// 模型状态展示配置
 export const MODEL_STATUS_VIEW: Record<
   AcModelStatus,
   { label: string; intent: DtIntent }
@@ -69,6 +78,7 @@ export const MODEL_STATUS_VIEW: Record<
   failed: { label: '失败', intent: 'danger' },
 }
 
+// 模型可靠性等级展示配置
 export const RELIABILITY_VIEW: Record<
   ModelReliability,
   { label: string; intent: DtIntent }
@@ -78,12 +88,18 @@ export const RELIABILITY_VIEW: Record<
   weak: { label: '仅供参考', intent: 'danger' },
 }
 
-/** 组合的显示写法：serial 升序加号相连，与指标键同形。 */
+/**
+ * 将机组序列号数组格式化为升序拼接的组合键。
+ * @param serials 机组序列号列表
+ */
 export function formatSet(serials: readonly string[]): string {
   return [...serials].sort().join('+')
 }
 
-/** 分钟数的显示：一位小数，非法值给占位符。 */
+/**
+ * 将分钟数格式化为带单位的字符串，缺失或无效值返回占位符。
+ * @param value 分钟数值
+ */
 export function formatMinutes(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—'
@@ -91,25 +107,38 @@ export function formatMinutes(value: number | null | undefined): string {
   return `${value.toFixed(1)} 分钟`
 }
 
-/** 同一批折外样本的均方误差，使用未舍入的 RMSE。 */
+/**
+ * 根据评估指标块计算均方误差。
+ * @param block 模型评估指标块
+ */
 export function meanSquaredError(
   block: ModelMetricsBlock | null,
 ): number | null {
   return block === null ? null : block.rmse ** 2
 }
 
+/**
+ * 将均方误差格式化为带单位的字符串，缺失或无效值返回占位符。
+ * @param value 均方误差数值
+ */
 export function formatMse(value: number | null): string {
   return value !== null && Number.isFinite(value)
     ? `${value.toFixed(2)} 分钟²`
     : '—'
 }
 
-/** 覆盖率的显示：百分比整数。 */
+/**
+ * 将覆盖率格式化为整数百分比字符串。
+ * @param value 覆盖率比例值
+ */
 export function formatCoverage(value: number): string {
   return `${Math.round(value * 100)}%`
 }
 
-/** 占比的显示：百分比整数；null = 分母不存在，给占位符不给 0%。 */
+/**
+ * 将比例值格式化为整数百分比字符串，缺失或无效值返回占位符。
+ * @param value 比例数值
+ */
 export function formatRate(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—'
@@ -118,9 +147,8 @@ export function formatRate(value: number | null | undefined): string {
 }
 
 /**
- * R² 的显示：两位小数。
- * ⚠ null 给 `—` 不给 0.00，负数照实显示——「比永远猜平均值还差」是真信号。
- * @param value 决定系数，null = 算不出
+ * 将决定系数格式化为两位小数字符串，缺失或无效值返回占位符。
+ * @param value 决定系数数值
  */
 export function formatR2(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
@@ -130,8 +158,8 @@ export function formatR2(value: number | null | undefined): string {
 }
 
 /**
- * R² 的着色：负数危险、弱相关警示、缺席淡化。
- * @param value 决定系数，null = 算不出
+ * 根据决定系数取值返回对应的文本语义色类名。
+ * @param value 决定系数数值
  */
 export function r2Class(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
@@ -143,39 +171,42 @@ export function r2Class(value: number | null | undefined): string {
 }
 
 /**
- * 一条折外预测的**有符号**误差：预测 − 实际。
- * ⚠ 不取绝对值：偏差方向是行动信息，系统性低估会让人按不足的提前量开机。
- * @param row 一条折外预测
+ * 计算单条折外预测的有符号误差（预测值减实际值）。
+ * @param row 折外预测记录
  */
 export function signedError(row: ModelPrediction): number {
   return row.p50 - row.actual_minutes
 }
 
-/** 80% 区间盖住实际值了吗；没盖住的那些就是覆盖率里失手的部分。 */
+/**
+ * 判断实际值是否落在折外预测的 P10–P90 区间内。
+ * @param row 折外预测记录
+ */
 export function isCovered(row: ModelPrediction): boolean {
   return row.p10 <= row.actual_minutes && row.actual_minutes <= row.p90
 }
 
-/** 训练中或排队中：列表页据此决定要不要轮询。 */
+/**
+ * 判断模型当前是否处于排队或训练状态。
+ * @param model 模型信息
+ */
 export function isModelBusy(model: AcModel): boolean {
   return model.status === 'queued' || model.status === 'training'
 }
 
+/** 模型列表表格行展示数据。 */
 export interface ModelRow {
   evaluationSource: string
   id: string
   name: string
-  /** 副行：有提示就说提示，否则说描述——提示优先于描述。 */
   notice: string | null
   description: string | null
   status: AcModelStatus
   statusLabel: string
   statusIntent: DtIntent
-  /** 前两个组合键，多出来的写 `+n`；`setsTitle` 给全部。 */
   sets: string
   setsTitle: string
   sample: string
-  /** 「非零 402 · 零 383」；老评估没有拆分时为 null。 */
   sampleSplit: string | null
   r2: string
   r2Class: string
@@ -183,16 +214,14 @@ export interface ModelRow {
   mae: string
   coverage: string | null
   isCoverageLow: boolean
-  /** 相对训练时间；`trainedTitle` 给绝对时刻。 */
   trained: string
   trainedTitle: string
-  /** 数据窗口 `06-01 → 08-10`；任一端缺席为 null。 */
   window: string | null
-  /** 排序取值。⚠ null = 缺席，排序时恒排末尾。 */
   sortValues: Record<ModelSortKey, number | null>
   model: AcModel
 }
 
+// 支持排序的模型列表列键名
 export const MODEL_SORT_KEYS = [
   'sample',
   'r2',
@@ -200,12 +229,14 @@ export const MODEL_SORT_KEYS = [
   'mae',
   'training',
 ] as const
+
+/** 支持排序的模型列表列键类型。 */
 export type ModelSortKey = (typeof MODEL_SORT_KEYS)[number]
 
 /**
- * 模型列表的指标与排序取值。
- * @param models 全量模型
- * @param now 计算「几天前」的参照时刻
+ * 将模型列表映射为表格行展示数据。
+ * @param models 模型列表
+ * @param now 计算相对时间的参照时刻
  */
 export function toModelRows(
   models: readonly AcModel[],
@@ -214,6 +245,11 @@ export function toModelRows(
   return models.map((model) => toModelRow(model, now))
 }
 
+/**
+ * 将单个模型映射为表格行展示数据。
+ * @param model 模型信息
+ * @param now 计算相对时间的参照时刻
+ */
 function toModelRow(model: AcModel, now: Date): ModelRow {
   const status = MODEL_STATUS_VIEW[model.status]
   const overall = model.metrics?.overall ?? null
@@ -247,7 +283,11 @@ function toModelRow(model: AcModel, now: Date): ModelRow {
   }
 }
 
-/** 样本总数与「非零 n · 零 m」；老评估没有零行计数时不渲染副行。 */
+/**
+ * 生成样本总数与非零/零拆分展示文案。
+ * @param total 样本总数
+ * @param overall 总体评估指标块
+ */
 function sampleCells(total: number | null, overall: ModelMetricsBlock | null) {
   const split =
     overall === null || overall.zero_count === null
@@ -259,7 +299,10 @@ function sampleCells(total: number | null, overall: ModelMetricsBlock | null) {
   }
 }
 
-/** 热行口径的三格；没有评估时一律占位符，不给 0。 */
+/**
+ * 生成误差与覆盖率相关展示单元格数据。
+ * @param graded 误差统计指标
+ */
 function gradeCells(graded: ModelErrorStats | null) {
   return {
     mae: graded === null ? '—' : formatMinutes(graded.mae),
@@ -268,6 +311,11 @@ function gradeCells(graded: ModelErrorStats | null) {
   }
 }
 
+/**
+ * 生成模型训练时间与数据窗口展示字段。
+ * @param model 模型信息
+ * @param now 计算相对时间的参照时刻
+ */
 function trainingCells(model: AcModel, now: Date) {
   const at = model.trained_at
   return {
@@ -277,11 +325,18 @@ function trainingCells(model: AcModel, now: Date) {
   }
 }
 
+/**
+ * 将训练时刻字符串解析为毫秒时间戳。
+ * @param at ISO 时间字符串或空值
+ */
 function trainedAtMs(at: string | null): number | null {
   return at === null ? null : Date.parse(at)
 }
 
-/** 前两个组合键 + `+n`，标题里给全部（换行拼接）。 */
+/**
+ * 格式化服务组合摘要文案及完整悬浮标题。
+ * @param sets 服务组合序列号二维数组
+ */
 function setsOf(sets: readonly (readonly string[])[]): {
   sets: string
   setsTitle: string
@@ -295,12 +350,19 @@ function setsOf(sets: readonly (readonly string[])[]): {
   }
 }
 
+/**
+ * 格式化模型训练数据时间窗口文案。
+ * @param model 模型信息
+ */
 function windowOf(model: AcModel): string | null {
   if (model.window_start === null || model.window_end === null) return null
   return `${formatMonthDay(model.window_start)} → ${formatMonthDay(model.window_end)}`
 }
 
-/** 一行要说的那件最要紧的事：失败原因 > 数据已更新 > 特征口径已更新。 */
+/**
+ * 提取模型行优先展示的状态提示文案。
+ * @param model 模型信息
+ */
 function noticeOf(model: AcModel): string | null {
   if (model.status === 'failed' && model.error !== null) return model.error
   if (model.is_batch_stale) return '数据已更新，可重训'
@@ -309,11 +371,9 @@ function noticeOf(model: AcModel): string | null {
 }
 
 /**
- * 列表排序。整数组在手，纯客户端做，不发请求。
- * ⚠ null 恒排末尾且与 `desc` 无关：否则「按 R² 排序」会把一堆老评估顶到最前，
- * 正好挡住用户想看的东西。默认序是新建的在最上。
- * @param rows 已映射的行
- * @param sort 当前排序态，null = 默认序
+ * 对模型表格行执行客户端排序，空值固定排在末尾。
+ * @param rows 模型表格行列表
+ * @param sort 当前排序状态，空值按创建时间倒序
  */
 export function sortModelRows(
   rows: readonly ModelRow[],
@@ -331,10 +391,20 @@ export function sortModelRows(
   )
 }
 
+/**
+ * 判断键名是否为受支持的模型排序列。
+ * @param key 待校验键名
+ */
 function isModelSortKey(key: string): key is ModelSortKey {
   return (MODEL_SORT_KEYS as readonly string[]).includes(key)
 }
 
+/**
+ * 比较两个可空数值，将空值固定置于末尾。
+ * @param left 左侧数值
+ * @param right 右侧数值
+ * @param desc 是否降序排列
+ */
 function compareNullLast(
   left: number | null,
   right: number | null,
@@ -346,13 +416,11 @@ function compareNullLast(
   return desc ? right - left : left - right
 }
 
-/** 按组合分组的评估行。⚠ block 为 null = 没样本，不是零误差。 */
+/** 按服务组合分组的模型评估表格行。 */
 export interface SetMetricsRow {
   id: string
   set: string
-  /** 「非零 n / 零 m」；老评估没有拆分时退回总数。 */
   count: string
-  /** R² 与 MSE 使用本组合的全部折外样本。 */
   r2: string
   r2Class: string
   mse: string
@@ -366,7 +434,10 @@ export interface SetMetricsRow {
   hasSamples: boolean
 }
 
-/** 分组评估 → 表行，键序即行序。 */
+/**
+ * 将按组合分组的评估指标映射为表格行列表。
+ * @param bySet 以组合键为索引的评估指标映射
+ */
 export function toSetRows(
   bySet: Record<string, ModelMetricsBlock | null>,
 ): SetMetricsRow[] {
@@ -375,7 +446,10 @@ export function toSetRows(
   )
 }
 
-/** 勾了却没攒到事件的组合。⚠ 照常列出：藏起来等于说「这个组合没问题」。 */
+/**
+ * 构造无样本组合的占位评估行。
+ * @param key 服务组合键名
+ */
 function emptySetRow(key: string): SetMetricsRow {
   return {
     id: key,
@@ -395,6 +469,11 @@ function emptySetRow(key: string): SetMetricsRow {
   }
 }
 
+/**
+ * 构造包含样本评估数据的组合评估行。
+ * @param key 服务组合键名
+ * @param block 组合评估指标块
+ */
 function filledSetRow(key: string, block: ModelMetricsBlock): SetMetricsRow {
   const graded = block.hot ?? block
   const reliability = RELIABILITY_VIEW[graded.reliability]

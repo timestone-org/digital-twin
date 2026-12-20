@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 孪生场景上的状态浮层：加载进度、空态与错误、以及「模型里没有
- * 这些部件节点」的告警。
- *
- * ⚠ 浮层一律 `pointer-events: none`：盖住画布的话，OrbitControls 收不到拖拽，
- * 表现是「模型转不动」，而这跟浮层看起来毫无关系。
- */
+/** @fileoverview 孪生场景状态浮层组件，展示加载进度、空态、错误重试与缺失节点提示。 */
 import { DtButton, DtNotice, DtSpinner } from '@dt/ui'
 import { computed, ref, watch } from 'vue'
 
@@ -27,6 +21,7 @@ watch(
     if (s === 'loading' || s === 'ready') dataOnly.value = false
   },
 )
+/** 切换为仅查看数据模式并通知宿主跳过模型加载。 */
 function skip() {
   dataOnly.value = true
   emit('skip')

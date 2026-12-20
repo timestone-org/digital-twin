@@ -1,4 +1,4 @@
-"""MCP 确认的数据库读取；所有事务与实际派发留在服务层。"""
+"""提供 MCP 写调用确认流程所需的数据读取与记录能力。"""
 
 import uuid
 
@@ -14,9 +14,10 @@ from lib.errors import Conflict
 async def lock_owner(
     session: AsyncSession, session_id: uuid.UUID, owner_id: uuid.UUID
 ) -> ChatSession:
-    """锁定调用者自己的会话，隐藏外人会话是否存在。
+    """锁定并返回归属于调用者的会话。
 
-    Args: session, session_id, owner_id。"""
+    Args: session, session_id, owner_id。
+    """
     await session_crud.lock_session(session, session_id)
     row = await session_crud.get(session, session_id)
     if row is None or row.user_id != owner_id:
@@ -27,9 +28,10 @@ async def lock_owner(
 async def steps_of(
     session: AsyncSession, session_id: uuid.UUID
 ) -> list[tuple[ChatStep, int]]:
-    """取步骤及所属消息顺序。
+    """查询会话下的所有步骤及其所属消息序号。
 
-    Args: session, session_id。"""
+    Args: session, session_id。
+    """
     statement = (
         select(ChatStep, ChatMessage.seq)
         .join(ChatMessage, ChatStep.message_id == ChatMessage.id)
@@ -41,7 +43,7 @@ async def steps_of(
 
 
 async def has_running(session: AsyncSession, session_id: uuid.UUID) -> bool:
-    """会话锁下检查实际 MCP 写操作，防止删除执行回执载体。
+    """判断会话下是否存在执行中的 MCP 写操作。
 
     Args: session, session_id。
     """
@@ -62,9 +64,10 @@ async def has_running(session: AsyncSession, session_id: uuid.UUID) -> bool:
 async def active_call(
     session: AsyncSession, session_id: uuid.UUID, call_id: str
 ) -> ChatStep:
-    """最新用户消息之后唯一的未执行调用才可确认。
+    """获取当前回合下唯一的待确认客户端调用步骤。
 
-    Args: session, session_id, call_id。"""
+    Args: session, session_id, call_id。
+    """
     messages = await session_crud.messages_of(session, session_id)
     latest_user = max(
         (row.seq for row in messages if row.role == "user"), default=0
@@ -84,9 +87,10 @@ async def active_call(
 
 
 async def step_by_id(session: AsyncSession, step_id: uuid.UUID) -> ChatStep:
-    """实际执行完成后只写回原步骤。
+    """按主键读取步骤记录。
 
-    Args: session, step_id。"""
+    Args: session, step_id。
+    """
     step = await session.get(ChatStep, step_id)
     if step is None:
         raise Conflict("调用已删除，无法保存回执")
@@ -96,9 +100,10 @@ async def step_by_id(session: AsyncSession, step_id: uuid.UUID) -> ChatStep:
 async def append_receipt(
     session: AsyncSession, session_id: uuid.UUID, content: dict[str, object]
 ) -> None:
-    """会话行锁下追加一条实际工具消息。
+    """在指定会话下追加一条工具回执消息。
 
-    Args: session, session_id, content。"""
+    Args: session, session_id, content。
+    """
     messages = await session_crud.messages_of(session, session_id)
     session.add(
         ChatMessage(

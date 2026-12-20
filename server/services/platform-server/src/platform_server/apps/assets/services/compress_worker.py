@@ -1,16 +1,4 @@
-"""模型压缩的消费循环：拉原件 → 逐档压 → 传回 → 落行。
-
-⚠ 压缩跑在**子进程**里（Node，见 `nodetools/compress-model.mjs`）：Python 侧没有
-可用的 glTF Draco 编码器，这是装 Node 的唯一原因（ADR-0022）。子进程还顺带把
-「压到一半 OOM」隔在本进程之外——那时死的是子进程，worker 记一条失败继续干活。
-
-⚠ 消费者必须幂等：队列是 at-least-once，重复投递是常态。判据是那一行的
-`status`——已经 `ready` 的直接跳过，不重压。
-
-⚠ 不自动重试：一个压不动的模型重试一万次也压不动，而重试会把 worker 占满。
-失败即写 `failed` + 原因，由人在界面上按「重压」（runtime-resilience §4：
-一条链路只有一层负责重试）。
-"""
+"""提供模型压缩任务的执行与队列消费能力。"""
 
 import asyncio
 import tempfile
@@ -32,14 +20,12 @@ from platform_server.apps.assets.services.compress_runtime import (
 )
 
 _logger = get_logger("platform.assets.compress_worker")
-_GLB_MAGIC = b"glTF"
+_GLB_MAGIC = b"glTF"  # GLB 文件魔数
 
 
 def _resolve_model_source(raw: Path) -> Path:
-    """按文件头区分 GLB 与 glTF JSON，为 NodeIO 提供匹配的扩展名。
+    """根据文件头返回具有匹配扩展名的模型源文件路径。
 
-    ⚠ `NodeIO.read()` 凭扩展名区分二进制 GLB 与 JSON glTF；把 `.gltf` 存成
-    `original.glb` 会使全部分档稳定失败。
     Args: raw。
     """
     with raw.open("rb") as handle:
@@ -51,27 +37,19 @@ def _resolve_model_source(raw: Path) -> Path:
     return gltf_path
 
 
-#: 一档压多久算卡死。⚠ 必须有：没有超时的子进程会把这条消费循环永久占住，
-#: 而现象是「队列不动了」，看不出是哪一个模型导致的
-COMPRESS_TIMEOUT_S = 30 * 60
-#: 取消之后再等多久才 kill
-KILL_GRACE_S = 5.0
-#: 待确认多久才算没人管了。⚠ 要长于一条任务跑满全部档的时长，否则别的副本会把
-#: 还在跑的任务抢走重压
-CLAIM_IDLE_MS = 2 * 60 * 60 * 1000
-#: 一次阻塞读等多久。⚠ 与其它消费循环共用一个 Redis 客户端，套接字超时按它定
-COMPRESS_BLOCK_MS = 5_000
+COMPRESS_TIMEOUT_S = 30 * 60  # 单档压缩超时秒数
+KILL_GRACE_S = 5.0  # 终止等待宽限秒数
+CLAIM_IDLE_MS = 2 * 60 * 60 * 1000  # 滞留任务认领空闲毫秒数
+COMPRESS_BLOCK_MS = 5_000  # 队列读取阻塞毫秒数
 
 
 @dataclass(frozen=True)
 class CompressOptions:
-    """消费者的运行参数。"""
+    """压缩消费者的运行配置。"""
 
     target: StreamGroup
-    #: `nodetools/compress-model.mjs` 的绝对路径
-    script: Path
-    #: node 可执行文件
-    node: str = "node"
+    script: Path  # 压缩脚本路径
+    node: str = "node"  # Node 可执行文件
     block_ms: int = COMPRESS_BLOCK_MS
     batch: int = 1
     claim_idle_ms: int = CLAIM_IDLE_MS
@@ -80,7 +58,7 @@ class CompressOptions:
 async def run_compressor(
     *, script: Path, node: str, source: Path, output: Path, ratio: float
 ) -> None:
-    """跑一次子进程压缩；非零退出即抛，stderr 原样带出来。
+    """执行一次模型压缩任务并在失败时抛出异常。
 
     Args: script, node, source, output, ratio。
     """
@@ -109,8 +87,6 @@ async def run_compressor(
         await _reap(process)
         raise RuntimeError("压缩超时，模型可能过大") from None
     except asyncio.CancelledError:
-        # ⚠ 收不回来也要接着抛取消：这里冒出的 TimeoutError 是 OSError 的子类，
-        # 上层会把一次关停当成压缩失败写进那一行
         with suppress(TimeoutError):
             await _reap(process)
         raise
@@ -120,10 +96,8 @@ async def run_compressor(
 
 
 async def _reap(process: asyncio.subprocess.Process) -> None:
-    """杀掉子进程并回收。
+    """终止并等待回收指定子进程。
 
-    ⚠ kill 之后仍要 wait：不回收的话子进程留成僵尸，而 worker 跑几天之后进程表
-    就满了。
     Args: process。
     """
     with suppress(ProcessLookupError):
@@ -140,7 +114,7 @@ class ContentVersion:
 
 
 class ModelCompressor:
-    """把一个素材的各档压出来并落行。"""
+    """负责生成并持久化模型各压缩档位产物。"""
 
     def __init__(
         self,
@@ -149,20 +123,22 @@ class ModelCompressor:
         store: ObjectStore,
         options: CompressOptions,
     ) -> None:
+        """初始化模型压缩器及其依赖。
+
+        Args: database, store, options。
+        """
         self._database = database
         self._store = store
         self._options = options
 
     async def compress(self, asset_id: uuid.UUID) -> None:
-        """压一个素材还没压好的那几档。素材已删或不是模型即静默跳过。
+        """压缩指定模型素材尚未完成的档位。
 
         Args: asset_id。
         """
         version, pending = await self._pending_variants(asset_id)
         if not pending:
             return
-        # ⚠ 下载与上传都走文件流：整份过内存的话，一个 2GB 的模型会让 worker
-        # 短时多占 2GB 以上
         with tempfile.TemporaryDirectory(prefix="dt-compress-") as workdir:
             root = Path(workdir)
             raw = root / "original.glb"
@@ -180,10 +156,12 @@ class ModelCompressor:
     async def _pending_variants(
         self, asset_id: uuid.UUID
     ) -> tuple[ContentVersion, tuple[str, ...]]:
-        """这个素材还没压好的档。已经 `ready` 的不重压——那是幂等的落点。"""
+        """查询指定模型素材的版本快照及待压缩档位列表。
+
+        Args: asset_id。
+        """
         async with self._database.session() as session:
             asset = await crud.get(session, asset_id)
-            # 素材在消息在路上的时候被删掉了：不是错误，安静收工
             if asset is None or asset.kind != "model":
                 return ContentVersion(asset_id, None), ()
             version = ContentVersion(asset_id, asset.content_revision)
@@ -196,7 +174,10 @@ class ModelCompressor:
     async def _one(
         self, version: ContentVersion, name: str, source: Path, root: Path
     ) -> None:
-        """压一档并落行。一档失败不影响后面几档。"""
+        """压缩并记录单个档位结果。
+
+        Args: version, name, source, root。
+        """
         spec = variants.spec_of(name)
         if spec is None:  # pragma: no cover - 目录自洽，取不到即代码错
             return
@@ -225,7 +206,10 @@ class ModelCompressor:
     async def _upload(
         self, version: ContentVersion, name: str, output: Path
     ) -> VariantResult:
-        """把压好的字节传上去，并以**存储端读到的**为准回报大小与校验和。"""
+        """上传压缩产物并返回存储端确认的元数据。
+
+        Args: version, name, output。
+        """
         key = keys.revision_key(version.asset_id, version.revision, name)
         await self._store.upload_from(
             key, output, content_type="model/gltf-binary"
@@ -242,7 +226,10 @@ class ModelCompressor:
         stat: VariantResult | None,
         reason: str,
     ) -> None:
-        """把一档的结果落库。⚠ 每档一个事务：压第三档时失败，前两档已经算数。"""
+        """持久化单个档位的压缩结果。
+
+        Args: version, name, stat, reason。
+        """
         async with self._database.session() as session:
             if not await lock_revision(
                 session, version.asset_id, version.revision
@@ -260,16 +247,16 @@ class ModelCompressor:
     async def _fail_all(
         self, version: ContentVersion, names: tuple[str, ...], reason: str
     ) -> None:
+        """将指定档位批量标记为失败。
+
+        Args: version, names, reason。
+        """
         for name in names:
             await self._write(version, name, None, reason)
 
 
 class CompressConsumer:
-    """从流里取压缩任务、跑完、确认。
-
-    ⚠ 关停顺序是「停止取新消息 → 跑完手上这条 → 退出」，绝不能跑到一半就退
-    且已经确认（docs/agents/runtime-resilience.md §8）。
-    """
+    """负责从队列拉取、执行并确认模型压缩任务。"""
 
     def __init__(
         self,
@@ -278,6 +265,10 @@ class CompressConsumer:
         compressor: ModelCompressor,
         options: CompressOptions,
     ) -> None:
+        """初始化压缩队列消费者及其依赖。
+
+        Args: stream, compressor, options。
+        """
         self._stream = stream
         self._compressor = compressor
         self._options = options
@@ -286,11 +277,11 @@ class CompressConsumer:
         self._idle.set()
 
     def stop(self) -> None:
-        """不再取新消息。手上这条仍然跑完。"""
+        """停止拉取新压缩任务。"""
         self._is_stopping = True
 
     async def drain(self, timeout_s: float) -> None:
-        """等手上那条跑完；超时就放弃等待（消息没确认，会被别人认领回去）。
+        """等待当前在途压缩任务完成直至超时。
 
         Args: timeout_s。
         """
@@ -304,7 +295,7 @@ class CompressConsumer:
             )
 
     async def run(self) -> None:
-        """常驻循环。⚠ 偶发错误记录后继续，否则一次抖动会让循环永久停止。"""
+        """运行压缩任务消费循环直至收到停止信号。"""
         await self._stream.ensure_group(self._options.target)
         _logger.info("asset_compress_worker_started", "模型压缩消费者已启动")
         while not self._is_stopping:
@@ -320,11 +311,7 @@ class CompressConsumer:
                 await self._handle(entry)
 
     async def _fetch(self) -> list[StreamEntry]:
-        """先认领滞留的，再取新的。
-
-        ⚠ 认领这一步不能省：宽限期到点被取消、或进程被杀的那一条只留在待确认
-        表里，而 `read_group` 只取新消息，那几档会永远停在 `pending`。
-        """
+        """获取待处理的滞留任务或新到达任务。"""
         options = self._options
         claimed = await self._stream.claim_stale(
             options.target,
@@ -338,10 +325,9 @@ class CompressConsumer:
         )
 
     async def _handle(self, entry: StreamEntry) -> None:
-        """跑一条并确认。
+        """处理并确认单条压缩任务消息。
 
-        ⚠ 成败都确认：失败已经写进那一行，重投也压不动。被取消不算跑完，不确认，
-        留给下一次认领；消费者按 `status` 幂等，已压好的档不会重压。
+        Args: entry。
         """
         self._idle.clear()
         try:
@@ -351,7 +337,10 @@ class CompressConsumer:
             self._idle.set()
 
     async def _run_job(self, entry: StreamEntry) -> None:
-        """解码并压缩一条消息。普通异常记录后吞掉，取消照常穿透。"""
+        """解码并执行单条压缩任务消息。
+
+        Args: entry。
+        """
         try:
             message = decode(entry.fields)
             if message is None:
@@ -371,10 +360,13 @@ class CompressConsumer:
             )
 
     async def _ack(self, entry: StreamEntry) -> None:
+        """确认单条已处理的队列消息。
+
+        Args: entry。
+        """
         try:
             await self._stream.ack(self._options.target, entry.entry_id)
         except Exception as error:
-            # 确认失败不致命：这条会被别人认领回去，而消费者是幂等的
             _logger.warning(
                 "asset_compress_ack_failed",
                 "压缩任务确认失败，会被重新认领",

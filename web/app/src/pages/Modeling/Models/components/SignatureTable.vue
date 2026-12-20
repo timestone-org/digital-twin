@@ -1,15 +1,10 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型签名的入口契约：调用方要提供哪几列。
- *
- * ⚠ 这里列的是**特征工程之前**的列，与版本上的 `feature_keys`（特征工程之后）
- * 不是一回事。带独热或时间特征的链上两者个数就不同——把后者摆给用户看，他会照
- * 着去填一批根本不该由他提供的派生列（docs/MODELING_PLATFORM_DESIGN.md D4）。
- */
+/** @fileoverview 展示模型版本调用所需的输入字段契约表。 */
 import type { DtDataColumn, ModelingSignatureInput } from '@dt/contracts'
 import { DtDataView, DtTag } from '@dt/ui'
 import { computed } from 'vue'
 
+// 输入字段表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'label', label: '输入字段名称', card: 'title' },
   { key: 'key', label: '字段标识', width: '12rem' },
@@ -18,6 +13,7 @@ const COLUMNS: readonly DtDataColumn[] = [
   { key: 'required', label: '必填', width: '9rem' },
 ]
 
+// 输入字段表空状态文案
 const EMPTY = {
   title: '当前版本缺少输入字段定义',
   hint: '请重新训练工作流并发布模型版本，以获取完整的输入字段定义。',
@@ -25,12 +21,6 @@ const EMPTY = {
 
 const props = defineProps<{ rows: readonly ModelingSignatureInput[] }>()
 
-/**
- * 补一个 `id` 再交给表。
- *
- * ⚠ `DtDataView` 的行必须带 `id`（它按 id 建 key），而入口契约那几列没有
- * 主键——列 key 本身就是它的唯一标识。
- */
 const listed = computed(() =>
   props.rows.map((row) => ({ ...row, id: row.key })),
 )

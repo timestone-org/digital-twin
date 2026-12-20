@@ -1,6 +1,4 @@
-/**
- * @fileoverview 整屏模板库：列表、另存为模板、详情、删除与实例化。
- */
+/** @fileoverview 大屏模板库接口封装，提供模板列表、创建、详情、删除及实例化能力。 */
 import type {
   DashboardImportResult,
   DashboardTemplateDetail,
@@ -19,18 +17,16 @@ import type { DashboardImportWire } from './dashboardTransferWire'
 import { toImportResult } from './dashboardTransferWire'
 import { newIdempotencyKey } from './idempotency'
 
-/**
- * 模板不存在（领域 10）。
- * ⚠ 按码分支，不按 message：文案会改、会翻译。
- */
-export const TEMPLATE_NOT_FOUND_CODE = 41015
+export const TEMPLATE_NOT_FOUND_CODE = 41015 // 模板不存在错误码
 
+/** 模板列表查询参数。 */
 export interface DashboardTemplateListQuery {
   category?: string | undefined
   page?: number | undefined
   size?: number | undefined
 }
 
+/** 创建大屏模板的请求参数。 */
 export interface DashboardTemplateCreateInput {
   sourceDashboardId: string
   name: string
@@ -38,14 +34,18 @@ export interface DashboardTemplateCreateInput {
   description?: string | undefined
 }
 
+/** 模板实例化请求参数。 */
 export interface DashboardTemplateInstantiateInput {
   interactionNodeMap?: Record<string, string> | undefined
   targetProjectId: string
-  /** 缺省用模板名。 */
+  /** 新大屏名称，缺省时使用模板名称。 */
   name?: string | undefined
 }
 
-/** 列模板。⚠ 列表项不带整包，要整包得再拉一次详情。 */
+/**
+ * 分页查询大屏模板列表摘要。
+ * @param query 分类与分页参数
+ */
 export async function listDashboardTemplates(
   query: DashboardTemplateListQuery = {},
 ): Promise<Page<DashboardTemplateSummary>> {
@@ -59,8 +59,8 @@ export async function listDashboardTemplates(
 }
 
 /**
- * 从一张屏另存为模板。整包与缩略图都由服务端从源屏拷。
- * @param input 源屏、模板名与分类
+ * 从现有大屏另存为新模板。
+ * @param input 源大屏与模板元数据
  * @param key 幂等键
  */
 export async function createDashboardTemplate(
@@ -83,6 +83,11 @@ export async function createDashboardTemplate(
   return toTemplateDetail(wire)
 }
 
+/**
+ * 获取指定大屏模板详情。
+ * @param templateId 模板标识
+ * @param signal 请求取消信号
+ */
 export async function getDashboardTemplate(
   templateId: string,
   signal?: AbortSignal,
@@ -94,6 +99,10 @@ export async function getDashboardTemplate(
   return toTemplateDetail(wire)
 }
 
+/**
+ * 删除指定大屏模板。
+ * @param templateId 模板标识
+ */
 export async function deleteDashboardTemplate(
   templateId: string,
 ): Promise<void> {
@@ -104,9 +113,9 @@ export async function deleteDashboardTemplate(
 }
 
 /**
- * 把模板实例化成目标项目下的一张新屏。出参与导入同形。
- * @param templateId 模板 id
- * @param input 目标项目与新屏名
+ * 将指定模板实例化为目标项目下的新大屏。
+ * @param templateId 模板标识
+ * @param input 目标项目、名称及节点映射配置
  * @param key 幂等键
  */
 export async function instantiateDashboardTemplate(

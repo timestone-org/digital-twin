@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 一份帧的结果视图：取数来源、形状、每列统计、前若干行。
- *
- * ⚠ 截断要**说出来**：只显示前几行却不标注的话，用户会以为这一步只产出了这
- * 么点数据，然后照着去调上游的行数上限。
- * ⚠ 取数触顶（`provenance.is_truncated`）与「摘要只带回前几行」是两回事：前者
- * 是**数据根本没进来**，模型是在半截数据上训的；后者只影响这一屏好不好看。
- */
+/** @fileoverview 数据帧结果视图，展示来源、形状、列统计、样本行与截断提示。 */
 import type { DtTableColumn } from '@dt/contracts'
 import { DtCard, DtNotice, DtTable, DtTag } from '@dt/ui'
 import { computed } from 'vue'
@@ -19,31 +12,21 @@ import type { ColumnStat, FramePreview } from '../scripts/preview'
 const props = withDefaults(
   defineProps<{
     preview: FramePreview
-    /**
-     * ⑥ 区已经摆着出处那一行了（`ProvenanceBar`）。
-     *
-     * ⚠ 那一行比这里这句更全（请求区间与实际取到的区间分两段），两处一起印就是
-     * 同一句话在同一个折叠区里说两遍。没有讲解的老运行没有 ⑥ 区，那时这句还是
-     * 这一屏唯一的出处，不能一删了事（结果展示规格 §2-P1）。
-     */
+    /** 是否已在外部区域展示数据来源信息。 */
     hasProvenanceBar?: boolean | undefined
+    /** 是否支持下载全量结果。 */
     hasFullExport?: boolean | undefined
   }>(),
   { hasProvenanceBar: false, hasFullExport: false },
 )
 
-/**
- * 列角色的中文名。认不出的角色不摆徽标，不瞎猜。
- *
- * 取值集合是后端的 `operators/frame.py::COLUMN_ROLES`，两侧由契约用例对齐。
- */
+// 列角色显示名称
 const ROLE_LABELS: Record<string, string> = {
   target: '目标列',
   feature: '特征列',
   ignored: '不参与建模',
 }
 
-/** 「台账 energy_log · 2026-01-01 00:00 ~ 至今」。取不到来源时给空串。 */
 const provenance = computed(() => {
   const source = props.preview.provenance
   if (props.hasProvenanceBar || source.tableCodes.length === 0) return ''
@@ -52,6 +35,7 @@ const provenance = computed(() => {
   return `台账 ${source.tableCodes.join('、')} · ${since} ~ ${until}`
 })
 
+// 列统计表头配置
 const STAT_COLUMNS: readonly DtTableColumn[] = [
   { key: 'name', label: '列' },
   { key: 'dtype', label: '类型', width: '5rem' },
@@ -71,7 +55,7 @@ const headColumns = computed<DtTableColumn[]>(() => [
   })),
 ])
 
-/** DtTable 认 `id` 当行键；帧的前几行本来没有主键，用行号顶上。 */
+/** 样本预览表行数据。 */
 type HeadRow = { id: string } & Record<string, string>
 
 const headRows = computed<HeadRow[]>(() =>
@@ -90,21 +74,28 @@ const headRows = computed<HeadRow[]>(() =>
   }),
 )
 
-// 同上：列统计表的行键就是列名
 const statRows = computed(() =>
   props.preview.columns.map((column) => ({ ...column, id: column.key })),
 )
 
-const MAX_CELL_CHARS = 80
+const MAX_CELL_CHARS = 80 // 单元格预览最大字符数
 
 const headMinWidth = computed(() =>
   headColumns.value.length >= 6 ? `${headColumns.value.length * 8}rem` : '100%',
 )
 
+/**
+ * 判断单元格文本是否超过预览长度上限。
+ * @param text 待检查文本
+ */
 function isClipped(text: string | undefined): boolean {
   return text !== undefined && [...text].length > MAX_CELL_CHARS
 }
 
+/**
+ * 按预览长度上限截断单元格文本，缺失时返回占位符。
+ * @param text 原始单元格文本
+ */
 function clipCell(text: string | undefined): string {
   if (text === undefined) return '—'
   const chars = [...text]
@@ -113,12 +104,18 @@ function clipCell(text: string | undefined): string {
     : `${chars.slice(0, MAX_CELL_CHARS).join('')}…`
 }
 
-/** 动态列的插槽名。窄化收口而不是 `as` 断言。 */
+/**
+ * 生成动态列对应的单元格插槽名。
+ * @param key 列键名
+ */
 function cellSlot(key: string): `cell-${string}` {
   return `cell-${key}`
 }
 
-/** 单元格文案。空值显式写成「—」，不显示成空白。 */
+/**
+ * 将单元格取值格式化为展示文案。
+ * @param value 原始单元格取值
+ */
 function display(value: unknown): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'number') return niceNumber(value)
@@ -127,6 +124,11 @@ function display(value: unknown): string {
   return JSON.stringify(value) ?? ''
 }
 
+/**
+ * 读取并格式化列统计项的展示文本。
+ * @param column 列统计信息
+ * @param key 统计项键名
+ */
 function statOf(column: ColumnStat, key: string): string {
   if (key === 'nullRatio') return percentText(column.nullRatio * 100)
   if (key === 'uniqueCount') return grouped(column.uniqueCount)
@@ -141,8 +143,6 @@ function statOf(column: ColumnStat, key: string): string {
 <template>
   <div class="dt-ml-frame">
     <p v-if="provenance" class="dt-ml-frame__source">{{ provenance }}</p>
-    <!-- ⚠ 取数是反扫取最新的 limit 行（`dataset/services/record_read.py::scan_window`），
-         触顶时丢的是**更早**那批。方向指反了，用户会往错的一头缩时间范围 -->
     <DtNotice
       v-if="props.preview.provenance.isTruncated"
       intent="warning"
@@ -184,8 +184,6 @@ function statOf(column: ColumnStat, key: string): string {
       </DtTable>
     </DtCard>
     <h4 class="dt-ml-frame__title">前 {{ headRows.length }} 行</h4>
-    <!-- ⚠ 每一列都要给插槽：DtTable 没有默认的单元格渲染，漏给的那些列会安静
-         地渲染成占位符「—」，看着像一整屏数据都是空的 -->
     <DtCard padding="none" class="overflow-hidden">
       <DtTable
         :columns="headColumns"

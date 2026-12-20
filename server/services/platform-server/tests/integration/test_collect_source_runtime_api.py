@@ -37,7 +37,7 @@ def state_row(source_id: str, **overrides: object) -> dict[str, object]:
 async def test_a_source_the_collector_never_took_reads_as_unknown(
     app_client: httpx.AsyncClient,
 ) -> None:
-    # ⚠ 不是 offline：「采集器压根没接手过它」多半是 collector 没起来
+    """验证未被接手的数据源运行态返回未知状态。Args: app_client。"""
     created = await create_source(app_client)
     assert created["runtime"]["state"] == "unknown"
 
@@ -45,6 +45,7 @@ async def test_a_source_the_collector_never_took_reads_as_unknown(
 async def test_the_runtime_comes_back_on_the_detail(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证数据源详情返回运行态信息。Args: app_client, collect_fakes。"""
     created = await create_source(app_client)
     collect_fakes.history.rows = [state_row(created["id"])]
 
@@ -58,6 +59,10 @@ async def test_the_runtime_comes_back_on_the_detail(
 async def test_the_runtime_comes_back_on_every_row_of_the_list(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
+    """验证数据源列表每条记录均携带运行态信息。
+
+    Args: app_client, collect_fakes。
+    """
     created = await create_source(app_client)
     collect_fakes.history.rows = [
         state_row(created["id"], state="offline", error_category="auth")
@@ -76,7 +81,10 @@ async def test_the_runtime_comes_back_on_every_row_of_the_list(
 async def test_an_unreadable_runtime_degrades_instead_of_failing(
     app_client: httpx.AsyncClient, collect_fakes: CollectFakes
 ) -> None:
-    # collector 那边的库读不了，不该把配置页整页打挂
+    """验证运行态不可读时返回未知状态而不阻断列表查询。
+
+    Args: app_client, collect_fakes。
+    """
     await create_source(app_client)
     collect_fakes.history.failure = HistoryUnavailable("库读不了")
 
@@ -89,6 +97,7 @@ async def test_an_unreadable_runtime_degrades_instead_of_failing(
 async def test_an_empty_source_has_no_realtime_coverage_limit(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证无点位数据源的实时覆盖数量为零。Args: app_client。"""
     created = await create_source(app_client)
     assert (created["point_count"], created["live_point_limit"]) == (0, 0)
 
@@ -96,6 +105,7 @@ async def test_an_empty_source_has_no_realtime_coverage_limit(
 async def test_realtime_coverage_matches_all_configured_points(
     app_client: httpx.AsyncClient,
 ) -> None:
+    """验证详情、列表与更新接口的实时覆盖数量等于点位总数。Args: app_client。"""
     created = await create_source(app_client)
     await create_points(
         app_client, created["id"], point_item("a"), point_item("b")

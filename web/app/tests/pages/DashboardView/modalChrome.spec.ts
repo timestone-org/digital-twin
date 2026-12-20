@@ -1,7 +1,5 @@
 /**
- * @fileoverview 契约：联动弹窗与主舞台吃**同一份**大屏级卡片外观缺省——
- * 弹窗自起一棵 NodeTree，不透传的话弹窗里的模块整体落回平台默认，
- * 同一个模块在屏上和弹窗里长两个样。
+ * @fileoverview 校验联动弹窗与主舞台共享同一份大屏级卡片外观缺省配置。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -28,9 +26,9 @@ vi.mock('@/composables/useRealtimeChannel', () => ({
   }),
 }))
 
-const CARD = { titleColor: '#123456', corners: false }
+const CARD = { titleColor: '#123456', corners: false } // 测试用大屏级卡片外观缺省
 
-/** 一块可点文字挂 openModal 规则，弹出的内容是另一块文字。 */
+// 包含打开弹窗规则的大屏测试载荷
 const PAYLOAD: DashboardPayload = {
   id: 'd-1',
   projectId: 'p-1',
@@ -112,6 +110,7 @@ beforeEach(() => {
   __resetDashboardBootstrap()
 })
 
+/** 挂载运行页并点击触发节点以打开联动弹窗。 */
 async function openTheModal() {
   const wrapper = mount(DashboardView)
   await flushPromises()
@@ -125,7 +124,9 @@ async function openTheModal() {
   return wrapper
 }
 
+/** 联动弹窗卡片外观继承行为。 */
 describe('弹窗吃大屏级外观缺省', () => {
+  /** 验证弹窗接收的卡片外观配置与主舞台节点树一致。 */
   it('NodeModal 拿到的 cardChrome 与主 NodeTree 是同一份合成值', async () => {
     const wrapper = await openTheModal()
 

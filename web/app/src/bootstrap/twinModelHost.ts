@@ -8,6 +8,7 @@ import { configureTwinModelHost } from '@dt/three-core/host'
 
 import { ASSET_BASE_URL } from '@/config/app'
 
+/** 注册三维模型宿主所需的解码器路径、场景导出器与各类模型资源地址解析器。 */
 export function installTwinModelHost(): void {
   configureTwinModelHost({
     dracoDecoderPath: `${import.meta.env.BASE_URL}draco/`,

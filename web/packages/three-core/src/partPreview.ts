@@ -1,17 +1,4 @@
-/**
- * @fileoverview 弹窗里那一小块 3D：只装一个部件，自己一套场景、相机与渲染器。
- *
- * ⚠ 部件的对象是**克隆**进来的，几何与材质仍与画布上那棵模型树**共用**——所以
- * 释放时只许收自己造的那几样（灯光、控制器、渲染器），绝不能走
- * `disposeSceneGraph`：那会把主场景正在用的几何与材质一并释放，表现是大屏上
- * 那个部件整块消失，而这里已经关掉了、没有任何线索指回来。
- * ⚠ 克隆要把祖先的变换**烘进去**：`clone()` 只带自己那一层的 position/rotation，
- * 挂在别处的部件会以模型原点为准摆放，看着像「模型跑到画面外去了」。
- * ⚠ 上下文有硬上限：开一次弹窗多一个 WebGL 上下文，关掉必须 `forceContextLoss`，
- * 否则来回点几次部件之后最早的那个会被浏览器静默回收，主画布毫无征兆地黑掉。
- * ⚠ 父件带着后代一起进来时先按祖先关系去重：GLB 里子件的网格通常就挂在父件节点
- * 下面，不去重就是同一块几何重叠着画两遍，表面闪烁得像模型坏了。
- */
+/** @fileoverview 单部件独立三维预览控制器，提供取景、旋转与交互视角管理。 */
 import * as THREE from 'three'
 import {
   MIN_CAMERA_FOV,
@@ -33,53 +20,48 @@ import {
   type SceneRendererFactory,
 } from './sceneCore'
 
-/** 视野，与主画布同一档，换个视野会让同一个部件看着胖瘦不同。 */
-const PREVIEW_FOV_DEG = 45
-/** 自转速度，度/秒。慢到能看清结构，又不至于像没在动。 */
-const SPIN_DEG_PER_S = 12
-/** 剪裁面按部件体量给，固定值在小件上会把它整个裁掉。 */
-const NEAR_RATIO = 0.01
-const FAR_RATIO = 40
-/** 近剪裁面的下限；再小会让深度精度不够，表面互相穿插闪烁。 */
-const MIN_NEAR = 1e-3
-/** 取景留白，1 = 贴边。 */
-const FIT_MARGIN = 1.12
-/** 取景方向，与主画布同一档，换个方向会让同一个部件看着不是同一件东西。 */
-const FIT_DIRECTION: readonly [number, number, number] = [1, 0.7, 1]
-/** 体量为 0 的部件（单个点）也得有个距离，否则相机与它重合。 */
-const MIN_FIT_DISTANCE = 0.5
-/** 可用取景的最小机位跨度。 */
-const MIN_PREVIEW_VIEW_SPAN = 1e-6
+const PREVIEW_FOV_DEG = 45 // 预览相机默认垂直视野角度
+const SPIN_DEG_PER_S = 12 // 自动旋转角速度（度/秒）
+const NEAR_RATIO = 0.01 // 近裁剪面相对内容跨度的比例
+const FAR_RATIO = 40 // 远裁剪面相对内容跨度的比例
+const MIN_NEAR = 1e-3 // 近裁剪面距离下限
+const FIT_MARGIN = 1.12 // 自动取景留白系数
+const FIT_DIRECTION: readonly [number, number, number] = [1, 0.7, 1] // 默认取景方向向量
+const MIN_FIT_DISTANCE = 0.5 // 零体量部件的最小取景距离
+const MIN_PREVIEW_VIEW_SPAN = 1e-6 // 有效预览机位与注视点的最小跨度
 
+/** 创建部件独立预览所需的配置项。 */
 export interface PartPreviewOptions {
-  /** 画布挂到这里。 */
+  /** 预览画布挂载容器。 */
   container: HTMLElement
-  /** 要展示的对象，画布上那棵模型树里的原件。 */
+  /** 待预览的原始场景对象列表。 */
   objects: readonly THREE.Object3D[]
   autoRotate: boolean
-  /** 世界坐标取景；缺省或 null = 自动框住部件。 */
+  /** 初始世界坐标视角，缺省时自动取景。 */
   view?: TwinFocusView | null
-  /** 编辑视角时允许右键平移。 */
+  /** 是否允许右键平移镜头。 */
   allowPan?: boolean
-  /** 渲染器工厂；测试里换成 headless 替身。 */
+  /** 可选的自定义渲染器工厂。 */
   renderer?: SceneRendererFactory
 }
 
+/** 部件独立预览实例对外操作接口。 */
 export interface PartPreview {
-  /** 按宿主尺寸重算相机与画布，并（在用户还没动过镜头时）重新取景。 */
+  /** 更新视口尺寸并在未手动操作镜头时重新取景。 */
   measure: (width: number, height: number) => void
-  /** 推进并画一帧。 */
+  /** 推进预览状态并渲染一帧。 */
   frame: (deltaS: number) => void
-  /** 用户接管了镜头，之后不再自动取景。 */
+  /** 停止后续尺寸变更时的自动取景。 */
   releaseFraming: () => void
-  /** 当前预览机位转换回世界坐标。 */
+  /** 获取当前世界坐标预览视角快照。 */
   snapshot: () => TwinFocusView
-  /** 恢复默认视野并重新框住部件。 */
+  /** 恢复默认视野并重新框选部件。 */
   frameDefault: () => void
+  /** 释放预览实例自有的渲染与场景资源。 */
   dispose: () => void
 }
 
-/** 半球 + 环境 + 一盏主光：够看清形体，不追求与主画布逐灯一致。 */
+/** 创建部件预览所需的基础照明组。 */
 function createLighting(): THREE.Group {
   const group = new THREE.Group()
   group.add(new THREE.HemisphereLight(0xdfefff, 0x202634, 1.1))
@@ -91,8 +73,8 @@ function createLighting(): THREE.Group {
 }
 
 /**
- * 把一个对象连同祖先的变换克隆出来。
- * ⚠ 先清掉自己那一层的变换再叠世界矩阵：不清的话它自己那一份会被算两遍。
+ * 克隆场景对象并应用其世界变换。
+ * @param source 原始场景对象
  */
 function bakedClone(source: THREE.Object3D): THREE.Object3D {
   const clone = source.clone()
@@ -104,13 +86,17 @@ function bakedClone(source: THREE.Object3D): THREE.Object3D {
   return clone
 }
 
+/**
+ * 判断对象是否为网格实例。
+ * @param object 待检查的场景对象
+ */
 function isMesh(object: THREE.Object3D): object is THREE.Mesh {
   return object instanceof THREE.Mesh
 }
 
 /**
- * 舞台分两层：外层 `pivot` 只管自转，内层 `content` 装克隆件并负责居中。
- * ⚠ 同一层既居中又自转的话，转轴是模型原点而不是部件中心，部件会画着圈甩出画面。
+ * 构建包含旋转轴与内容容器的预览舞台。
+ * @param objects 待预览的原始场景对象列表
  */
 function createStage(objects: readonly THREE.Object3D[]): {
   pivot: THREE.Group
@@ -124,6 +110,10 @@ function createStage(objects: readonly THREE.Object3D[]): {
   return { pivot, content }
 }
 
+/**
+ * 为预览子树中需要排序的透明网格创建排序资源。
+ * @param root 预览舞台根节点
+ */
 function sortPreviewGeometry(root: THREE.Object3D): TransparentGeometry[] {
   const sorting: TransparentGeometry[] = []
   root.traverse((object) => {
@@ -141,7 +131,11 @@ function sortPreviewGeometry(root: THREE.Object3D): TransparentGeometry[] {
   return sorting
 }
 
-/** 这个对象的某个祖先也在清单里吗。 */
+/**
+ * 判断对象是否存在位于指定集合中的祖先节点。
+ * @param object 待检查对象
+ * @param all 目标对象集合
+ */
 function hasAncestorIn(
   object: THREE.Object3D,
   all: ReadonlySet<THREE.Object3D>,
@@ -155,11 +149,8 @@ function hasAncestorIn(
 }
 
 /**
- * 丢掉重复的、以及祖先已经在清单里的对象。
- * ⚠ 父件与子件在 GLB 里常常就是同一棵树上的两层：两份一起克隆进来，同一块几何
- * 会严丝合缝地重叠着画两遍，表面互相穿插闪烁——看着像模型本身坏了，而没有任何
- * 日志指回这里。
- * @param objects 要展示的对象，可能来自一个部件与它的全部后代
+ * 去除重复对象以及已被祖先覆盖的后代对象。
+ * @param objects 待筛选的对象列表
  */
 export function dropNestedObjects(
   objects: readonly THREE.Object3D[],
@@ -176,14 +167,9 @@ export function dropNestedObjects(
 }
 
 /**
- * 把相机摆到「刚好装下这个部件」的距离上。
- *
- * ⚠ 不按外接球算：一台长条形的机组，外接球半径由**长度**决定，于是相机被推到
- * 很远，画面里那个部件只占中间一小块——舞台再放大也只是黑边变多。
- * ⚠ 横向按 **XZ 平面的外接半径**而不是盒宽：自转是绕竖轴转的，按盒宽贴边取景
- * 的话，长轴转到正对镜头那一刻两头会被裁掉。
- * @param camera 预览相机，`aspect` 必须已经是当前舞台的
- * @param box 已居中到原点的包围盒
+ * 计算完整容纳指定包围盒所需的相机距离。
+ * @param camera 预览透视相机
+ * @param box 已居中的对象包围盒
  */
 export function fitDistance(
   camera: THREE.PerspectiveCamera,
@@ -197,7 +183,6 @@ export function fitDistance(
     cos = Math.hypot(direction.x, direction.z)
   const radius = Math.hypot(size.x, size.z) / 2,
     h = size.y / 2
-  // 斜俯视时，设备的纵深也占屏幕高度。对旋转包围圆柱分别计算四个视锥侧面的支撑距离。
   const forWidth =
     radius * Math.hypot(cos, 1 / (tangent * camera.aspect)) + h * sin
   const forHeight = Math.max(
@@ -210,7 +195,12 @@ export function fitDistance(
   return Math.max(forWidth, forHeight, h / tangent) * FIT_MARGIN
 }
 
-/** 把相机摆到取景位；`box` 已居中到原点，故注视点就是原点。 */
+/**
+ * 将相机定位至刚好容纳包围盒的默认取景位。
+ * @param camera 预览透视相机
+ * @param controls 轨道控制器
+ * @param box 已居中的包围盒
+ */
 function frameBox(
   camera: THREE.PerspectiveCamera,
   controls: OrbitControls,
@@ -226,7 +216,10 @@ function frameBox(
   controls.update()
 }
 
-/** 把这一组对象搬到原点附近，免得相机得先飞很远才看得见。 */
+/**
+ * 将对象组包围盒中心平移至世界原点并返回居中后的包围盒与原中心点。
+ * @param group 待居中的内容组
+ */
 function centerAt(group: THREE.Group): {
   box: THREE.Box3
   center: THREE.Vector3
@@ -239,6 +232,10 @@ function centerAt(group: THREE.Group): {
   return { box: box.translate(center.clone().negate()), center }
 }
 
+/**
+ * 校验并返回可用的初始预览视角配置。
+ * @param view 待校验的世界坐标视角
+ */
 function usablePreviewView(
   view: TwinFocusView | null | undefined,
 ): TwinFocusView | null {
@@ -261,18 +258,29 @@ function usablePreviewView(
     : null
 }
 
+/**
+ * 将世界坐标视角应用到已居中的预览相机与控制器。
+ * @param camera 预览透视相机
+ * @param controls 轨道控制器
+ * @param view 目标世界坐标视角
+ * @param center 预览内容原世界中心
+ */
 function applyPreviewView(
   camera: THREE.PerspectiveCamera,
   controls: OrbitControls,
   view: TwinFocusView,
   center: THREE.Vector3,
 ): void {
-  // ⚠ 克隆件已居中，机位与注视点必须一起平移，否则保存的角度会改变。
   camera.position.set(...view.position).sub(center)
   controls.target.set(...view.target).sub(center)
   controls.update()
 }
 
+/**
+ * 按内容跨度与相机距离更新近远裁剪面。
+ * @param camera 预览透视相机
+ * @param span 预览内容包围盒对角线跨度
+ */
 function updateClipping(camera: THREE.PerspectiveCamera, span: number): void {
   const near = Math.max(span * NEAR_RATIO, MIN_NEAR)
   const far = Math.max(span * FAR_RATIO, camera.position.length() + span * 2)
@@ -282,6 +290,11 @@ function updateClipping(camera: THREE.PerspectiveCamera, span: number): void {
   camera.updateProjectionMatrix()
 }
 
+/**
+ * 配置渲染器像素比与背景并挂载画布到容器。
+ * @param renderer 预览场景渲染器
+ * @param container 画布挂载容器
+ */
 function attachPreviewCanvas(
   renderer: SceneRenderer,
   container: HTMLElement,
@@ -298,8 +311,8 @@ function attachPreviewCanvas(
 }
 
 /**
- * 造一块只装这个部件的预览。渲染器造不出来（无 WebGL）时给 null。
- * @param options 宿主元素、要展示的对象与自转开关
+ * 创建单部件独立三维预览实例；无法创建渲染器时返回 null。
+ * @param options 预览创建选项
  */
 export function createPartPreview(
   options: PartPreviewOptions,
@@ -334,8 +347,6 @@ export function createPartPreview(
   controls.enableDamping = true
   controls.enablePan = options.allowPan === true
 
-  // ⚠ 真正的取景在 `measure` 里做：那时才知道舞台的宽高比，而宽高比正是
-  //   「长条形部件能不能填满画面」的决定项。这里只先给一个不至于把它裁掉的距离
   if (view === null) frameBox(camera, controls, box)
   else applyPreviewView(camera, controls, view, center)
 
@@ -355,12 +366,11 @@ export function createPartPreview(
     autoRotate: options.autoRotate,
     framing: view === null,
   })
-  // 用户一碰控制器就不再自动取景：换宽高比时把他正看的角度拽走比画面小更糟
   controls.addEventListener('start', handle.releaseFraming)
   return handle
 }
 
-/** 造好之后能对外做的三件事：量尺寸、推一帧、释放。 */
+/** 预览实例句柄内部持有的场景对象与配置集合。 */
 interface HandleParts {
   sorting: readonly TransparentGeometry[]
   cancelEnvironment: () => void
@@ -371,21 +381,23 @@ interface HandleParts {
   canvas: HTMLCanvasElement
   stage: THREE.Group
   lighting: THREE.Group
-  /** 已居中到原点的包围盒，换宽高比时按它重新取景。 */
+  /** 已居中到原点的包围盒。 */
   box: THREE.Box3
   center: THREE.Vector3
-  /** 取景内容的体量，剪裁面按它给。 */
+  /** 预览内容包围盒跨度。 */
   span: number
   autoRotate: boolean
   framing: boolean
 }
 
+/**
+ * 组装对外暴露的预览实例控制句柄。
+ * @param parts 预览内部场景资源集合
+ */
 function makeHandle(parts: HandleParts): PartPreview {
   const { renderer, scene, camera, controls, stage } = parts
-  /** 用户还没碰过镜头：换宽高比时可以替他重新取景。 */
   let framing = parts.framing
-  // ⚠ 具名函数：内联箭头那个 `removeEventListener` 摘不掉，每开一次弹窗就往
-  //   控制器上多留一个
+  /** 停止后续尺寸变更时的自动重新取景。 */
   function releaseFraming(): void {
     framing = false
   }
@@ -398,14 +410,10 @@ function makeHandle(parts: HandleParts): PartPreview {
     },
 
     measure: (width, height) => {
-      // ⚠ 下限取 1：宿主被折叠时 height 是 0，aspect 变 Infinity 会让投影矩阵
-      //   整片 NaN，模型直接消失且控制台一声不吭
       const w = Math.max(1, Math.floor(width))
       const h = Math.max(1, Math.floor(height))
       camera.aspect = w / h
       renderer.setSize(w, h)
-      // ⚠ 取景要等真实宽高比：舞台宽了，长条形的部件才填得满，否则放大弹窗
-      //   只是把黑边一起放大
       if (framing) frameBox(camera, controls, parts.box)
       updateClipping(camera, parts.span)
       camera.updateProjectionMatrix()
@@ -424,6 +432,10 @@ function makeHandle(parts: HandleParts): PartPreview {
   }
 }
 
+/**
+ * 将当前预览相机状态还原为世界坐标视角快照。
+ * @param parts 预览内部场景资源集合
+ */
 function snapshotPreview(parts: HandleParts): TwinFocusView {
   const position = parts.camera.position.clone().add(parts.center)
   const target = parts.controls.target.clone().add(parts.center)
@@ -434,10 +446,13 @@ function snapshotPreview(parts: HandleParts): TwinFocusView {
   }
 }
 
+/**
+ * 重置预览视角至默认视野并重新框选部件。
+ * @param parts 预览内部场景资源集合
+ */
 function frameDefaultPreview(parts: HandleParts): void {
   const { camera, controls } = parts
   const damping = controls.enableDamping
-  // ⚠ 先耗尽手势余量，否则重框后下一帧又会继续旋转或平移。
   controls.enableDamping = false
   controls.update()
   controls.enableDamping = damping
@@ -448,6 +463,11 @@ function frameDefaultPreview(parts: HandleParts): void {
   camera.updateProjectionMatrix()
 }
 
+/**
+ * 释放预览实例自有的灯光、控制器、排序与渲染器资源。
+ * @param parts 预览内部场景资源集合
+ * @param releaseFraming 待解绑的自动取景释放回调
+ */
 function disposePreview(parts: HandleParts, releaseFraming: () => void): void {
   const { scene, controls, lighting, canvas, renderer } = parts
   for (const sorting of parts.sorting) sorting.dispose()
@@ -456,7 +476,6 @@ function disposePreview(parts: HandleParts, releaseFraming: () => void): void {
   scene.environment = null
   controls.removeEventListener('start', releaseFraming)
   controls.dispose()
-  // ⚠ 几何与材质仍由主场景持有，这里只释放独立灯光与渲染器。
   lighting.traverse((node) => {
     if (node instanceof THREE.Light) node.dispose()
   })

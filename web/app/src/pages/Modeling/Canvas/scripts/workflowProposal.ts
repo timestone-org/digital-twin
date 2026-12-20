@@ -12,9 +12,14 @@ import type { WorkflowCopilotProposal } from './workflowCopilotView'
 import { layoutGraph } from './autoLayout'
 import { verdictOf } from './useCanvasWiring'
 
+/** 算子标识到定义的只读映射。 */
 type Operators = ReadonlyMap<string, ModelingOperator>
-const EXISTING_CARD_GAP = 360
+const EXISTING_CARD_GAP = 360 // 新提案节点相对已有画布内容的横向间距
 
+/**
+ * 提取用于提交给助手接口的工作流精简图结构。
+ * @param graph 当前建模工作流图
+ */
 export function proposalInput(graph: ModelingGraph): WorkflowProposalGraph {
   return {
     nodes: graph.nodes.map(({ id, operator, alias, config }) => ({
@@ -27,6 +32,11 @@ export function proposalInput(graph: ModelingGraph): WorkflowProposalGraph {
   }
 }
 
+/**
+ * 将助手提案合入当前画布并保留既有节点位置、为新节点安排布局。
+ * @param current 当前建模工作流图
+ * @param proposal 助手返回的工作流提案图
+ */
 export function proposalGraph(
   current: ModelingGraph,
   proposal: WorkflowProposalGraph,
@@ -57,6 +67,11 @@ export function proposalGraph(
   }
 }
 
+/**
+ * 检查提案图的节点、观察引用与连线合法性并返回问题列表。
+ * @param graph 待检查的提案工作流图
+ * @param operators 算子定义映射
+ */
 export function proposalProblems(
   graph: ModelingGraph,
   operators: Operators,
@@ -64,6 +79,11 @@ export function proposalProblems(
   return [...nodeProblems(graph, operators), ...edgeProblems(graph, operators)]
 }
 
+/**
+ * 检查提案图中的节点标识重复、算子存在性与观察节点引用完整性。
+ * @param graph 待检查的提案工作流图
+ * @param operators 算子定义映射
+ */
 function nodeProblems(graph: ModelingGraph, operators: Operators): string[] {
   const ids = new Set<string>()
   const issues: string[] = []
@@ -81,6 +101,11 @@ function nodeProblems(graph: ModelingGraph, operators: Operators): string[] {
   return issues
 }
 
+/**
+ * 检查提案图中连线标识唯一性及端口连接合法性。
+ * @param graph 待检查的提案工作流图
+ * @param operators 算子定义映射
+ */
 function edgeProblems(graph: ModelingGraph, operators: Operators): string[] {
   const added: ModelingGraphEdge[] = []
   const ids = new Set<string>()
@@ -100,6 +125,7 @@ function edgeProblems(graph: ModelingGraph, operators: Operators): string[] {
   return issues
 }
 
+/** 关联基线图、候选图、审阅预览与校验状态的提案草稿。 */
 export interface CheckedDraft {
   base: ModelingGraph
   next: ModelingGraph
@@ -107,6 +133,11 @@ export interface CheckedDraft {
   isValidated: boolean
 }
 
+/**
+ * 返回当前阻止应用提案草稿的原因，允许应用时返回空串。
+ * @param input 当前画布图与宿主禁用原因
+ * @param draft 待应用的提案草稿
+ */
 export function proposalBlockReason(
   input: { graph: ModelingGraph; applyBlockReason: string },
   draft: CheckedDraft | null,
@@ -119,6 +150,12 @@ export function proposalBlockReason(
   return draft.isValidated ? '' : '尚未通过平台校验。'
 }
 
+/**
+ * 基于当前画布和助手提案构建待审阅、待校验的草稿对象。
+ * @param current 当前建模工作流图
+ * @param operators 算子定义映射
+ * @param proposed 助手返回的提案草稿
+ */
 export function prepareDraft(
   current: ModelingGraph,
   operators: Operators,
@@ -138,6 +175,12 @@ export function prepareDraft(
   }
 }
 
+/**
+ * 调用平台校验接口核验提案草稿并更新其问题列表与通过状态。
+ * @param pipelineId 目标流水线标识
+ * @param prepared 待校验的提案草稿
+ * @param signal 用于中止校验请求的信号
+ */
 export async function checkProposal(
   pipelineId: string,
   prepared: CheckedDraft,

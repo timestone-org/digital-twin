@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[3]  # 仓库根目录
 
 
 def _run_fast(
@@ -18,7 +18,11 @@ def _run_fast(
     *options: str,
     npm_script: str = "#!/bin/sh\nexit 0\n",
 ) -> str:
-    """用临时工具替身执行实际的 Bash 入口。"""
+    """用临时工具替身执行本地快闸入口并校验退出码。
+
+    Args: tmp_path, uv_script, pnpm_script, expected_status, options,
+        npm_script。
+    """
     uv = tmp_path / "uv"
     uv.write_text(uv_script, encoding="utf-8")
     pnpm = tmp_path / "pnpm"
@@ -54,6 +58,10 @@ def _run_fast(
 def test_fast_ci_fails_when_gate_scripts_have_type_errors(
     tmp_path: Path,
 ) -> None:
+    """验证门禁脚本类型检查失败时本地快闸会退出并上报错误。
+
+    Args: tmp_path。
+    """
     output = _run_fast(
         tmp_path,
         "#!/bin/sh\n"
@@ -69,6 +77,10 @@ def test_fast_ci_fails_when_gate_scripts_have_type_errors(
 
 
 def test_fast_ci_runs_pnpm_from_web_workspace(tmp_path: Path) -> None:
+    """验证本地快闸在前端工作区目录下执行 pnpm。
+
+    Args: tmp_path。
+    """
     _run_fast(
         tmp_path,
         "#!/bin/sh\nexit 0\n",
@@ -84,7 +96,10 @@ def test_fast_ci_runs_pnpm_from_web_workspace(tmp_path: Path) -> None:
 def test_fast_ci_overlaps_checks_and_reports_both_failures(
     tmp_path: Path,
 ) -> None:
-    # 保持两端打开，让串行执行在 read 超时后能干净地报错。
+    """验证本地快闸并发执行检查并完整汇总多处失败。
+
+    Args: tmp_path。
+    """
     os.mkfifo(tmp_path / "ready")
     with (tmp_path / "ready").open("r+b", buffering=0):
         output = _run_fast(
@@ -112,6 +127,10 @@ def test_fast_ci_overlaps_checks_and_reports_both_failures(
 
 
 def test_fast_ci_serial_limit_runs_each_check_once(tmp_path: Path) -> None:
+    """验证串行模式下每项快闸检查仅执行一次且无遗漏。
+
+    Args: tmp_path。
+    """
     command = (
         "#!/bin/sh\n"
         'mkdir "$TMPDIR/busy" || exit 1\n'
@@ -147,6 +166,10 @@ def test_fast_ci_serial_limit_runs_each_check_once(tmp_path: Path) -> None:
 def test_fast_ci_rejects_invalid_limits(
     tmp_path: Path, options: tuple[str, ...]
 ) -> None:
+    """验证本地快闸拒绝非法的并发参数。
+
+    Args: tmp_path, options。
+    """
     output = _run_fast(tmp_path, "#!/bin/sh\n", "#!/bin/sh\n", 2, *options)
     assert "--jobs" in output
 
@@ -164,6 +187,10 @@ def test_fast_ci_rejects_invalid_limits(
 def test_fast_ci_budgets_lint_threads_with_other_checks(
     tmp_path: Path, sample: str, jobs: int, workers: int
 ) -> None:
+    """验证自动并发模式按资源容量分配并行数与 lint 线程数。
+
+    Args: tmp_path, sample, jobs, workers。
+    """
     node = tmp_path / "node"
     node.write_text(f"#!/bin/sh\necho '{sample}'\n")
     node.chmod(0o700)
@@ -186,7 +213,10 @@ def _run_scoped_fast(
     tmp_path: Path,
     scope_lines: str,
 ) -> list[str]:
-    """用固定选测计划运行 `--fast`，返回实际执行的检查项名称。"""
+    """用固定选测计划运行快闸并返回实际启动的检查项名称。
+
+    Args: tmp_path, scope_lines。
+    """
     uv = tmp_path / "uv"
     uv.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     pnpm = tmp_path / "pnpm"
@@ -227,6 +257,10 @@ def _run_scoped_fast(
 def test_fast_ci_selects_high_risk_web_and_stage1_checks_for_page_change(
     tmp_path: Path,
 ) -> None:
+    """验证页面改动会选中高风险前端与第一阶段门禁检查。
+
+    Args: tmp_path。
+    """
     started = set(
         _run_scoped_fast(
             tmp_path,
@@ -258,6 +292,10 @@ def test_fast_ci_selects_high_risk_web_and_stage1_checks_for_page_change(
 def test_fast_ci_runs_web_contracts_on_backend_contract_change(
     tmp_path: Path,
 ) -> None:
+    """验证后端契约改动会触发前端契约检查。
+
+    Args: tmp_path。
+    """
     started = set(
         _run_scoped_fast(
             tmp_path,
@@ -275,6 +313,7 @@ def test_fast_ci_runs_web_contracts_on_backend_contract_change(
 def test_local_test_mode_exports_baseline_and_runs_coverage_and_contracts(
     tmp_path: Path,
 ) -> None:
+    """验证本地测试模式导出基线并执行覆盖率与契约检查。Args: tmp_path。"""
     head_sha = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
     ).strip()
@@ -349,7 +388,7 @@ def test_local_test_mode_exports_baseline_and_runs_coverage_and_contracts(
 
 
 def test_ci_local_exit_traps_never_reference_function_local_variables() -> None:
-    """Bash 5.2 在函数返回后才执行 EXIT trap，此时 local 变量已出作用域。"""
+    """验证本地 CI 脚本的退出清理钩子不引用函数局部变量。"""
     lines = (
         (ROOT / "scripts/ci-local.sh").read_text(encoding="utf-8").splitlines()
     )

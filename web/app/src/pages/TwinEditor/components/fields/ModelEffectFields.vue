@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * @fileoverview 模型检查器「特效」页签：选择/上传特效包、切换材质主题与 X-Ray、
- * 配置图层显隐、绑定实时变量并进行本地模拟验证。
- */
+/** @fileoverview 模型特效配置面板，支持方案选择、上传、主题图层、变量绑定与模拟验证。 */
 import {
   PERMISSION_CODES,
   parseAssetRef,
@@ -119,6 +116,7 @@ const scenarioPresets = computed(() =>
   ),
 )
 
+/** 在新标签页打开资产的可视化特效配置页。 */
 function openVisualConfig(): void {
   const id = assetId.value
   if (id === null) return
@@ -127,14 +125,23 @@ function openVisualConfig(): void {
   window.open(url, '_blank', 'noopener')
 }
 
+/** 重新拉取当前模型的特效方案列表。 */
 function refreshEffects(): void {
   void fetchEffects(assetId.value)
 }
 
+/**
+ * 合并并提交模型特效配置变更。
+ * @param patch 特效配置补丁
+ */
 function writeEffect(patch: Partial<TwinModelEffect>): void {
   emit('update:effect', { ...props.model.effect, ...patch })
 }
 
+/**
+ * 加载指定模型资产的特效方案列表。
+ * @param id 模型资产 id
+ */
 async function fetchEffects(id: string | null): Promise<void> {
   abort?.abort()
   abort = null
@@ -162,6 +169,10 @@ async function fetchEffects(id: string | null): Promise<void> {
   }
 }
 
+/**
+ * 切换当前启用的模型特效方案。
+ * @param effectId 目标特效方案 id
+ */
 function selectEffect(effectId: string): void {
   const switched = effectId !== props.model.effect.effectId
   if (switched) simulation?.clear()
@@ -196,6 +207,10 @@ function selectEffect(effectId: string): void {
   })
 }
 
+/**
+ * 解析并上传导入的特效配置文件。
+ * @param files 用户选择的文件列表
+ */
 async function onUpload(files: File[]): Promise<void> {
   const id = assetId.value
   const file = files[0]
@@ -220,6 +235,11 @@ async function onUpload(files: File[]): Promise<void> {
   }
 }
 
+/**
+ * 更新指定特效图层的启用状态。
+ * @param layerKey 图层键名
+ * @param enabled 是否启用
+ */
 function toggleLayer(layerKey: string, enabled: boolean): void {
   writeEffect({
     layerOverrides: {
@@ -229,16 +249,27 @@ function toggleLayer(layerKey: string, enabled: boolean): void {
   })
 }
 
+/**
+ * 获取指定特效图层的当前启用状态。
+ * @param layerKey 图层键名
+ * @param defaultEnabled 默认启用状态
+ */
 function layerEnabled(layerKey: string, defaultEnabled: boolean): boolean {
   return props.model.effect.layerOverrides[layerKey] ?? defaultEnabled
 }
 
+/**
+ * 更新指定索引处的变量控制配置。
+ * @param index 变量索引
+ * @param next 新的变量控制项
+ */
 function updateVariable(index: number, next: TwinModelEffectVarControl): void {
   const list = [...props.model.effect.variables]
   list.splice(index, 1, next)
   writeEffect({ variables: list })
 }
 
+/** 将当前特效方案的缺失变量同步到配置中。 */
 function syncMissingVars(): void {
   const picked = currentEffect.value
   if (picked === null) return
@@ -250,6 +281,7 @@ function syncMissingVars(): void {
   })
 }
 
+/** 将特效方案自带的推荐视点导入场景相机列表。 */
 function importPresets(): void {
   const picked = currentEffect.value
   if (picked === null) return
@@ -266,6 +298,11 @@ function importPresets(): void {
   toast.success(`已导入 ${added.length} 个推荐视点`)
 }
 
+/**
+ * 计算变量模拟滑块的范围与步长。
+ * @param spec 变量定义
+ * @param current 当前数值
+ */
 function simRange(
   spec: ModelEffectVariable,
   current: number,
@@ -278,6 +315,10 @@ function simRange(
   return { min, max: safeMax, step }
 }
 
+/**
+ * 将枚举变量定义转换为下拉选项列表。
+ * @param spec 变量定义
+ */
 function simEnumOptions(
   spec: ModelEffectVariable,
 ): { value: string; label: string }[] {
@@ -292,7 +333,6 @@ onUnmounted(() => {
   disposed = true
   abort?.abort()
   abort = null
-  // ⚠ 不在卸载时清空 simulation：切去「舞台环境」调灯光或切去「绑定」页时应保留模拟验证值
 })
 </script>
 

@@ -1,9 +1,6 @@
 <script setup lang="ts">
-/**
- * @fileoverview 工作台左侧项目栏：项目列表、每项的大屏计数、内联重命名与新建入口。
- * 它填的是 AppShell 的 `#sidebar` 插槽，紧贴常驻的 AppNavRail；品牌、全局入口与
- * 登出统一由 AppNavRail 承载，这里只管项目。
- */
+/** @fileoverview 工作台左侧项目栏，提供项目列表、切换、重命名与新建入口。 */
+
 import { ref } from 'vue'
 import { DtButton, DtIcon, DtTag } from '@dt/ui'
 
@@ -14,9 +11,9 @@ const props = withDefaults(
   defineProps<{
     projects: readonly ProjectSummary[]
     selectedProjectId: string | null
-    /** 能不能建项目与改项目名（`dashboard:manage`）。 */
     pending?: boolean
     failed?: boolean
+    /** 是否具备项目创建与重命名权限。 */
     canManage?: boolean
   }>(),
   { canManage: false },
@@ -30,10 +27,19 @@ const emit = defineEmits<{
 
 const renamingId = ref<string | null>(null)
 
+/**
+ * 开启指定项目的内联重命名。
+ * @param projectId 目标项目标识
+ */
 function startRename(projectId: string): void {
   if (props.canManage) renamingId.value = projectId
 }
 
+/**
+ * 提交项目重命名结果。
+ * @param projectId 目标项目标识
+ * @param name 新的项目名称
+ */
 function onRenamed(projectId: string, name: string): void {
   renamingId.value = null
   emit('rename', projectId, name)
@@ -93,7 +99,6 @@ function onRenamed(projectId: string, name: string): void {
           @keydown.enter.self.prevent="emit('select', project.id)"
           @keydown.space.self.prevent="emit('select', project.id)"
         >
-          <!-- 选中态的发光竖条。底色差别在暗色主题下很弱，只靠它一眼分得出选中的是哪个 -->
           <span
             v-if="selectedProjectId === project.id"
             class="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-accent-primary shadow-[0_0_8px_var(--accent-primary)]"
@@ -124,7 +129,6 @@ function onRenamed(projectId: string, name: string): void {
           </span>
 
           <template v-if="renamingId !== project.id">
-            <!-- ⚠ hidden 不能直接挂在 DtButton / DtTag 上：它们的 display 写在未分层的组件样式里，压得过 @layer utilities 里的 .hidden -->
             <span
               v-if="canManage"
               class="hidden shrink-0 group-focus-within:inline-flex group-hover:inline-flex"
@@ -173,7 +177,6 @@ function onRenamed(projectId: string, name: string): void {
 </template>
 
 <style scoped lang="scss">
-/* 新建/删除项目时让那一行滑进滑出，而不是整列表瞬间重排 */
 .project-row-enter-active,
 .project-row-leave-active {
   transition:
@@ -189,7 +192,6 @@ function onRenamed(projectId: string, name: string): void {
   transform: translateX(8px);
 }
 
-/* ⚠ 动效敏感的用户要能关掉：这条不是装饰性偏好，是无障碍要求 */
 @media (prefers-reduced-motion: reduce) {
   .project-row-enter-active,
   .project-row-leave-active {

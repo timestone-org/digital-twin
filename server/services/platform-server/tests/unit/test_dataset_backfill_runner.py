@@ -1,8 +1,4 @@
-"""回填的起跑口：强引用、收摊，与「跑挂了也要落一个终态」。
-
-⚠ 事件循环只持有任务的弱引用：丢了引用的任务可能随时消失，现象是一次回填
-「起了、但什么都没补」，而日志里连一条失败都没有。
-"""
+"""验证回填任务启动引用、异常终态、停机排空与收尾重算行为。"""
 
 import asyncio
 import uuid
@@ -43,29 +39,25 @@ from platform_server.apps.dataset.services.record_history import ComputeScope
 from platform_server.settings import Settings
 from unit.dataset_fakes import FakeHistory, FakeSetSink
 
-SHANGHAI = "Asia/Shanghai"
-HOUR = timedelta(hours=1)
-NOW = datetime(2026, 8, 24, 5, 30, tzinfo=UTC)
-TABLE_ID = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")
+SHANGHAI = "Asia/Shanghai"  # 测试业务时区
+HOUR = timedelta(hours=1)  # 一小时时间跨度
+NOW = datetime(2026, 8, 24, 5, 30, tzinfo=UTC)  # 基准测试时刻
+TABLE_ID = uuid.UUID("0192f0c0-0000-7000-8000-0000000000aa")  # 测试台账标识
 
 
 @dataclass(frozen=True)
 class ExplodingSessions:
-    """一开事务就炸的会话工厂。
-
-    ⚠ 用它验的是「任务本体炸了之后还有没有人收摊」：真库那一侧由
-    `integration/test_dataset_backfill.py` 验，这里只要一个必然失败的入口。
-    """
+    """开启会话时立即抛出异常的测试会话工厂。"""
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
-        """开不出来。"""
+        """打开会话并触发异常。"""
         raise RuntimeError("库连不上")
-        yield  # pragma: no cover —— 上一行必然抛，这里只为让它成为生成器
+        yield  # pragma: no cover  # 保持为异步生成器
 
 
 def a_table() -> DatasetTable:
-    """一张按小时聚合的台账。"""
+    """构造按小时聚合的测试台账。"""
     table = DatasetTable()
     table.id = TABLE_ID
     table.code = "shift_output"
@@ -77,10 +69,7 @@ def a_table() -> DatasetTable:
 
 
 def a_runner(settings: Settings) -> BackfillRunner:
-    """一个真的起跑口，会话工厂必然炸。
-
-    Args: settings。
-    """
+    """构造使用失败会话工厂的回填执行器。Args: settings。"""
     return BackfillRunner(
         sessions=ExplodingSessions(),
         history=FakeHistory(),
@@ -91,10 +80,7 @@ def a_runner(settings: Settings) -> BackfillRunner:
 
 
 def a_launch(runner: BackfillRunner) -> None:
-    """起一个必然失败的回填。
-
-    Args: runner。
-    """
+    """启动一次必然失败的回填任务。Args: runner。"""
     table = a_table()
     plan = plan_backfill(
         table,
@@ -112,6 +98,7 @@ def a_launch(runner: BackfillRunner) -> None:
 async def test_a_launched_job_is_held_by_a_strong_reference(
     settings: Settings,
 ) -> None:
+    """验证已启动回填任务由执行器强引用持有。Args: settings。"""
     runner = a_runner(settings)
 
     a_launch(runner)
@@ -123,8 +110,7 @@ async def test_a_launched_job_is_held_by_a_strong_reference(
 async def test_a_job_that_blows_up_still_lands_a_terminal_state(
     settings: Settings,
 ) -> None:
-    # ⚠ 后台任务不许把异常漏给事件循环：漏了的话任务态永远停在「在跑」，
-    # 而那张表的下一次回填要等锁自己过期
+    """验证异常退出的回填任务仍会写入失败终态与结束时间。Args: settings。"""
     runner = a_runner(settings)
 
     a_launch(runner)
@@ -139,12 +125,11 @@ async def test_a_job_that_blows_up_still_lands_a_terminal_state(
 async def test_a_finished_job_lets_go_of_its_reference(
     settings: Settings,
 ) -> None:
-    # ⚠ 不摘的话，一个长跑进程会把每一张回填过的表的任务对象一直攥在手里
+    """验证已完成任务会从执行器任务表中移除。Args: settings。"""
     runner = a_runner(settings)
     a_launch(runner)
 
     await runner.drain(timeout_s=5)
-    # 完成回调是 `call_soon` 排的，让出一次事件循环它才跑
     await asyncio.sleep(0)
 
     assert runner.tasks == {}
@@ -153,6 +138,7 @@ async def test_a_finished_job_lets_go_of_its_reference(
 async def test_a_finished_job_releases_the_lock_it_held(
     settings: Settings,
 ) -> None:
+    """验证任务结束后释放其持有的回填锁。Args: settings。"""
     runner = a_runner(settings)
     await runner.jobs.claim(TABLE_ID, "token")
     a_launch(runner)
@@ -165,6 +151,7 @@ async def test_a_finished_job_releases_the_lock_it_held(
 async def test_stopping_the_runner_raises_the_shutdown_flag(
     settings: Settings,
 ) -> None:
+    """验证停止执行器会置位停机标志。Args: settings。"""
     runner = a_runner(settings)
 
     runner.stop()
@@ -175,9 +162,7 @@ async def test_stopping_the_runner_raises_the_shutdown_flag(
 async def test_draining_waits_until_the_running_job_is_done(
     settings: Settings,
 ) -> None:
-    """⚠ 关停链条靠它：不等就等于「摘完流量直接关连接池」，手上那一批的提交
-    会撞在一个已经关掉的池上，而任务态永远停在「在跑」。
-    """
+    """验证排空操作会等待在途回填任务结束。Args: settings。"""
     runner = a_runner(settings)
     a_launch(runner)
     task = runner.tasks[TABLE_ID]
@@ -190,11 +175,7 @@ async def test_draining_waits_until_the_running_job_is_done(
 async def test_draining_with_nothing_running_returns_at_once(
     settings: Settings,
 ) -> None:
-    """⚠ 手上一个都没有时不许去 `asyncio.wait` 一个空集合：那是 ValueError，
-    而它会在关停链条上炸出来——恰好是最不该有意外的那一刻。
-    ⚠ 也不许傻等满预算：外层那个 1 秒的闸就是用来钉住「立刻返回」的，
-    一个「等到超时为止」的实现会在这里红。
-    """
+    """验证无在途任务时排空操作立即返回且不抛错。Args: settings。"""
     runner = a_runner(settings)
 
     async with asyncio.timeout(1):
@@ -204,20 +185,20 @@ async def test_draining_with_nothing_running_returns_at_once(
 
 
 class QuietSessions:
-    """开得出、但不连库的会话工厂，供收尾重算的用例用。"""
+    """提供未绑定数据库的测试会话工厂。"""
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
-        """一个未绑定的会话。"""
+        """返回一个未绑定的会话。"""
         async with AsyncSession() as session:
             yield session
 
 
 class LostLockJobs(BackfillJobs):
-    """续锁永远失败的任务存储。"""
+    """续锁始终失败的测试任务存储。"""
 
     async def renew(self, table_id: uuid.UUID, token: str) -> bool:
-        """锁已经不在手上。Args: table_id, token。"""
+        """模拟续锁失败。Args: table_id, token。"""
         del table_id, token
         return False
 
@@ -225,10 +206,7 @@ class LostLockJobs(BackfillJobs):
 def a_tail_case(
     jobs: BackfillJobs,
 ) -> tuple[BackfillContext, BackfillPlan, BackfillJobState]:
-    """一次已经写过行、正要收尾重算的回填。
-
-    Args: jobs。
-    """
+    """构造待执行收尾重算的回填上下文与状态。Args: jobs。"""
     table = a_table()
     plan = plan_backfill(
         table,
@@ -256,7 +234,7 @@ def a_tail_case(
 async def test_a_lost_lock_before_the_tail_recompute_skips_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ⚠ 锁丢了还接着重算，就是两个任务同时改写同一段
+    """验证收尾重算前失锁会跳过重算并标记失败。Args: monkeypatch。"""
     recompute = AsyncMock()
     monkeypatch.setattr(backfill_run, "recompute_range", recompute)
     monkeypatch.setattr(
@@ -273,7 +251,7 @@ async def test_a_lost_lock_before_the_tail_recompute_skips_it(
 async def test_a_failed_job_does_not_run_the_tail_recompute(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ⚠ 锁仍在手、且有可算的公式：拦住重算的只能是失败态本身
+    """验证已处于失败态的任务不会执行收尾重算。Args: monkeypatch。"""
     recompute = AsyncMock()
     monkeypatch.setattr(backfill_run, "recompute_range", recompute)
     monkeypatch.setattr(
@@ -304,7 +282,10 @@ def _scope_for(formula: str) -> ComputeScope:
 async def test_a_tail_recompute_over_budget_is_cut_and_said_out_loud(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证收尾重算超时会标记截断并记录说明。Args: monkeypatch。"""
+
     async def slow(*_arguments: object, **_options: object) -> None:
+        """模拟超时的重算调用。Args: _arguments, _options。"""
         await asyncio.sleep(5)
 
     monkeypatch.setattr(backfill_run, "RECOMPUTE_TIMEOUT_S", 0.01)
@@ -327,6 +308,7 @@ async def test_a_tail_recompute_over_budget_is_cut_and_said_out_loud(
 async def test_backfill_recompute_widens_to_whole_table_for_whole_formulas(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证包含全表公式时重算窗口扩展至整表。Args: monkeypatch。"""
     captured: list[RecordWindow] = []
 
     async def fake_recompute(
@@ -336,6 +318,10 @@ async def test_backfill_recompute_widens_to_whole_table_for_whole_formulas(
         table_id: uuid.UUID,
         window: RecordWindow,
     ) -> RecomputeOutcome:
+        """记录传入的重算窗口并返回固定结果。
+
+        Args: _session, _scope, table_id, window。
+        """
         del table_id
         captured.append(window)
         return RecomputeOutcome(1, 0, False, 100)

@@ -1,9 +1,4 @@
-/**
- * @fileoverview 取数与预处理这八个算子的公式骨架（规格 §5 的 1–8 条）。
- *
- * ⚠ 实参只从三处取，取不到就说清是哪一种取不到：这几步的公式代不进参数时，
- * 用户核对不了「界是怎么定出来的」，而那正是他打开这一屏要问的事。
- */
+/** @fileoverview 构建取数与预处理算子的公式骨架与实参代入说明。 */
 import type { FormulaCase, FormulaNode } from './formula'
 import {
   cases,
@@ -30,9 +25,13 @@ import {
 } from './formulaArgs'
 import { niceNumber } from './numbers'
 
-/** 桶宽 config 写的是「1h」这种口径串，毫秒数只有跑完才知道。 */
-const BUCKET_MS = 'bucket_ms'
+const BUCKET_MS = 'bucket_ms' // 重采样桶宽毫秒数字段名
 
+/**
+ * 构建台账取数范围算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function windowRows(context: FormulaContext): FormulaSpec {
   const limit = numberAt(context.config, 'row_limit')
   const table = textAt(context.config, 'table_code')
@@ -76,6 +75,11 @@ function windowRows(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建台账时间对齐匹配算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function joinMatch(context: FormulaContext): FormulaSpec {
   const tolerance = numberAt(context.config, 'tolerance_ms')
   const how = textAt(context.config, 'how')
@@ -114,6 +118,11 @@ function joinMatch(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 生成类型转换失败分支的公式条件行。
+ *
+ * @param onError 转换失败处理策略
+ */
 function castFailureRows(onError: string): FormulaCase[] {
   if (onError === 'coerce' || onError === 'error') {
     return [
@@ -129,6 +138,11 @@ function castFailureRows(onError: string): FormulaCase[] {
   ]
 }
 
+/**
+ * 生成类型转换失败处理策略的说明文案。
+ *
+ * @param onError 转换失败处理策略
+ */
 function castFailureNote(onError: string): string {
   if (onError === 'coerce') {
     return '转换失败的单元格将设为空值，当前步骤继续执行。失败数量见类型转换统计。'
@@ -138,6 +152,11 @@ function castFailureNote(onError: string): string {
   return '本次记录未保存转型失败时的处理方式；coerce 将该格留空，error 会中止本步。'
 }
 
+/**
+ * 构建数据类型转换算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function castRule(context: FormulaContext): FormulaSpec {
   const onError = textAt(context.config, 'on_error')
   const to = textAt(context.config, 'to')
@@ -164,7 +183,12 @@ function castRule(context: FormulaContext): FormulaSpec {
   }
 }
 
-/** 丢行档与丢列档判的是两件事，符号态因此不是同一条式子。 */
+/**
+ * 生成缺失值删除规则的符号表达式。
+ *
+ * @param isColumn 是否按列删除
+ * @param isAny 是否满足任一列为空即删除
+ */
 function dropShape(isColumn: boolean, isAny: boolean): FormulaNode[] {
   if (isColumn) {
     return [
@@ -177,6 +201,11 @@ function dropShape(isColumn: boolean, isAny: boolean): FormulaNode[] {
   return [run(varOf('keep(i)'), opOf('⟺'), varOf(rule))]
 }
 
+/**
+ * 构建缺失值删除算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function dropRule(context: FormulaContext): FormulaSpec {
   const how = textAt(context.config, 'how')
   const axis = textAt(context.config, 'axis')
@@ -215,7 +244,11 @@ function dropRule(context: FormulaContext): FormulaSpec {
   }
 }
 
-/** 比较档一律把空值当「丢弃」，不当 0 参与比较——这条最容易记反。 */
+/**
+ * 构建行筛选算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function filterRule(context: FormulaContext): FormulaSpec {
   const op = textAt(context.config, 'op')
   const column = textAt(context.config, 'column')
@@ -266,8 +299,10 @@ function filterRule(context: FormulaContext): FormulaSpec {
 }
 
 /**
- * 桶宽与时区偏移的代入态。⚠ Δ 按**分钟**存，印小时要先除 60。
- * Args: width, offset。
+ * 生成重采样桶宽与时区偏移的代入公式节点。
+ *
+ * @param width 聚合间隔毫秒数
+ * @param offset 时区相对 UTC 的分钟偏移量
  */
 function bucketFilled(width: number, offset: number): FormulaNode[] {
   return [
@@ -285,6 +320,11 @@ function bucketFilled(width: number, offset: number): FormulaNode[] {
   ]
 }
 
+/**
+ * 构建重采样算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function resampleBucket(context: FormulaContext): FormulaSpec {
   const axis = blockAt(context.blocks, 'axis')
   const width = axis === null ? null : numberIn(axis.payload, BUCKET_MS)
@@ -322,6 +362,11 @@ function resampleBucket(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建缺失值填充算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function fillValue(context: FormulaContext): FormulaSpec {
   const block = blockAt(context.blocks, 'fits')
   const head = firstParams(fitParamsOf(block))
@@ -358,6 +403,11 @@ function fillValue(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建异常值裁剪边界算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function clipBound(context: FormulaContext): FormulaSpec {
   const items = fitParamsOf(blockAt(context.blocks, 'fits'))
   const head = firstParams(items)
@@ -408,7 +458,13 @@ function clipBound(context: FormulaContext): FormulaSpec {
   }
 }
 
-/** 定界那一行代入：z 档与 iqr 档取的不是同一组数。 */
+/**
+ * 生成异常值边界统计量的代入公式节点。
+ *
+ * @param key 列标识
+ * @param params 拟合得到的边界统计参数
+ * @param isZ 是否采用均值标准差法
+ */
 function boundLine(
   key: string,
   params: Record<string, unknown>,
@@ -455,6 +511,7 @@ function boundLine(
   ]
 }
 
+// 取数与预处理算子的公式说明注册表。
 export const CLEAN_FORMULAS = {
   bdm_source: [bdmRows],
   hvac_startup_source: [hvacStartupRows],
@@ -471,6 +528,11 @@ export const CLEAN_FORMULAS = {
   clip_outlier: [clipBound],
 } as const
 
+/**
+ * 构建多源对齐取数算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function bdmRows(context: FormulaContext): FormulaSpec {
   const limit = numberAt(context.config, 'row_limit')
   return {
@@ -493,10 +555,20 @@ function bdmRows(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建空调开机观测取数算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function hvacStartupRows(context: FormulaContext): FormulaSpec {
   return hvacRows(context, '开机', '开机到达标的观测分钟数')
 }
 
+/**
+ * 构建空调停机观测取数算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function hvacShutdownRows(context: FormulaContext): FormulaSpec {
   return hvacRows(
     context,
@@ -507,6 +579,13 @@ function hvacShutdownRows(context: FormulaContext): FormulaSpec {
   )
 }
 
+/**
+ * 构建空调启停观测取数算子的通用公式说明。
+ *
+ * @param context 公式上下文
+ * @param operation 启停操作名称
+ * @param target 训练目标含义说明
+ */
 function hvacRows(
   context: FormulaContext,
   operation: string,
@@ -528,6 +607,11 @@ function hvacRows(
   }
 }
 
+/**
+ * 构建批次内全部开机事件算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function allStartupEvents(context: FormulaContext): FormulaSpec {
   const info = hvacStartupRows(context)
   return {
@@ -539,6 +623,11 @@ function allStartupEvents(context: FormulaContext): FormulaSpec {
   }
 }
 
+/**
+ * 构建可训练开机事件筛选算子的公式说明。
+ *
+ * @param context 公式上下文
+ */
 function startupTrainingFilter(context: FormulaContext): FormulaSpec {
   return {
     ...hvacStartupRows(context),

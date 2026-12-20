@@ -11,6 +11,11 @@ afterEach(() => {
   vi.mocked(toBlob).mockReset()
 })
 
+/**
+ * 构造孪生场景导出测试所需的 DOM 与快照夹具。
+ * @param width 舞台宽度像素
+ * @param height 舞台高度像素
+ */
 function fixture(width = 1600, height = 900) {
   const stage = document.createElement('div')
   const gl = document.createElement('canvas')
@@ -29,6 +34,7 @@ function fixture(width = 1600, height = 900) {
   return { stage, gl, card, button, copy, release }
 }
 
+/** 验证导出比例封顶、图层筛选与快照清理行为。 */
 it('4K 封顶并保留空间卡、卡片子元素和模型快照，过滤原画布及悬浮按钮', async () => {
   const { stage, gl, card, button, copy, release } = fixture()
   const value = document.createElement('span')
@@ -50,6 +56,7 @@ it('4K 封顶并保留空间卡、卡片子元素和模型快照，过滤原画�
   }
 })
 
+/** 验证空尺寸、生成失败或缺失快照时拒绝导出。 */
 it('未显示或无法生成图片时拒绝空白下载', async () => {
   const empty = fixture(0)
   try {
@@ -71,6 +78,7 @@ it('未显示或无法生成图片时拒绝空白下载', async () => {
   )
 })
 
+/** 验证导出超时时恢复画布可见性并中止素材请求。 */
 it('合成超过等待时间时还原原画布并中止素材读取', async () => {
   vi.useFakeTimers()
   const item = fixture()

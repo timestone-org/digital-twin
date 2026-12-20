@@ -1,4 +1,4 @@
-"""层 4 嵌入：文本变成向量。可以整个缺席，而缺席要如实说出来。"""
+"""导出知识库嵌入服务的公共接口与构建函数。"""
 
 from knowledge_server.apps.knowledge.services.embedding.ports import (
     Embedder,
