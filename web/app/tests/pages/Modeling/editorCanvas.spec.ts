@@ -942,11 +942,11 @@ it('卡片经原生只读尺寸通知后可适应视图，回到 100% 时仍围�
     await tool(wrapper, '适应视图').trigger('click')
     expect(tool(wrapper, '回到 100%').text()).toBe('200%')
     expect(wrapper.get('.dt-ml-canvas__world').attributes('style')).toContain(
-      'scale(2)',
+      'translate(48px, 172px) scale(2)',
     )
     await tool(wrapper, '回到 100%').trigger('click')
     expect(wrapper.get('.dt-ml-canvas__world').attributes('style')).toContain(
-      'translate(326px, 280px) scale(1)',
+      'translate(326px, 266px) scale(1)',
     )
   } finally {
     wrapper.unmount()

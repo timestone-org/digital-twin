@@ -18,7 +18,10 @@ import {
 } from '@dt/ui'
 
 import { listEmptyState } from '@/utils/listEmpty'
-import { formatParamAudit } from '../scripts/runtimeParamsMeta'
+import {
+  formatParamAudit,
+  splitEnvNameSegments,
+} from '../scripts/runtimeParamsMeta'
 import ParamTierTag from './ParamTierTag.vue'
 import ParamValueDisplay from './ParamValueDisplay.vue'
 import ParameterCard from './ParameterCard.vue'
@@ -49,7 +52,7 @@ const emit = defineEmits<{
 // 基础列定义
 const BASE_COLUMNS: readonly DtDataColumn[] = [
   { key: 'parameter', label: '参数', card: 'title' },
-  { key: 'configured', label: '当前生效值', width: '11rem' },
+  { key: 'configured', label: '当前生效值', width: '9.5rem' },
   { key: 'baseline', label: '环境默认值', width: '6.5rem' },
   { key: 'timing', label: '生效方式', width: '7.5rem' },
 ]
@@ -60,7 +63,7 @@ const ACTION_COLUMNS: readonly DtDataColumn[] = [
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '6rem',
+    width: '4.5rem',
     card: 'actions',
   },
 ]
@@ -125,7 +128,7 @@ const emptyState = computed<DtDataViewEmpty>(() => {
       :empty="emptyState"
       :layout="{
         fixedLayout: true,
-        minWidth: '45.5rem',
+        minWidth: '42.5rem',
         cardColumns: 4,
         cardMinWidth: '21rem',
       }"
@@ -163,10 +166,12 @@ const emptyState = computed<DtDataViewEmpty>(() => {
           <DtTag v-if="row.overridden" size="sm" intent="info">自定义</DtTag>
         </div>
         <code
-          class="my-1 block break-all whitespace-normal font-mono text-2xs text-accent-secondary"
-        >
-          {{ row.envName }}
-        </code>
+          class="my-1 block break-words whitespace-normal font-mono text-2xs text-accent-secondary"
+          ><template
+            v-for="segment in splitEnvNameSegments(row.envName)"
+            :key="segment.key"
+            >{{ segment.text }}<wbr v-if="segment.hasBreak" /></template
+        ></code>
         <p
           class="m-0 text-xs leading-relaxed whitespace-normal text-text-secondary"
         >

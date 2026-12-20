@@ -61,10 +61,7 @@ const options = computed(() =>
 )
 </script>
 <template>
-  <section
-    aria-label="房间训练评估"
-    class="flex min-w-0 max-w-[100rem] flex-col gap-4"
-  >
+  <section aria-label="房间训练评估" class="flex min-w-0 flex-col gap-4">
     <template v-if="selected">
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">

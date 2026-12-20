@@ -79,3 +79,23 @@ export function formatParamAudit(item: RuntimeParamItem): string | null {
     return `由 ${item.updatedByName} 改自 ${prev}${suffix}`
   return `修改者未知 · 原值 ${prev}${suffix}`
 }
+
+/** 环境变量名按下划线切分后的展示片段。 */
+export interface EnvNameSegment {
+  key: string
+  text: string
+  hasBreak: boolean
+}
+
+/**
+ * 按下划线边界切分环境变量名，便于窄列在语义边界自然断行而不改变原文字符。
+ * @param envName 环境变量名
+ */
+export function splitEnvNameSegments(envName: string): EnvNameSegment[] {
+  const parts = envName.split('_')
+  return parts.map((part, index) => {
+    const hasBreak = index < parts.length - 1
+    const text = hasBreak ? `${part}_` : part
+    return { key: `${index}-${text}`, text, hasBreak }
+  })
+}

@@ -139,7 +139,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section
-    class="max-w-[100rem] rounded-lg border border-border-subtle bg-surface-raised p-5"
+    class="w-full min-w-0 rounded-lg border border-border-subtle bg-surface-raised p-5"
     aria-label="房间工作流"
   >
     <h3 class="mb-3 font-display text-base font-semibold text-text-title">

@@ -9,15 +9,19 @@ defineEmits<{ starter: [text: string] }>()
 
 <template>
   <section class="knowledge-welcome" aria-label="知识探索">
-    <KnowledgeMascot />
-    <p class="knowledge-welcome__eyebrow">
-      <DtIcon name="sparkles" :size="12" />
-      <span>让知识触手可及</span>
-    </p>
-    <h2>带上好奇心，一起找答案</h2>
-    <p class="knowledge-welcome__hint">
-      可检索知识库资料、查询实时与历史点位、开展数据分析并绘制流程图。
-    </p>
+    <div class="knowledge-welcome__hero">
+      <KnowledgeMascot />
+      <div class="knowledge-welcome__intro">
+        <p class="knowledge-welcome__eyebrow">
+          <DtIcon name="sparkles" :size="12" />
+          <span>让知识触手可及</span>
+        </p>
+        <h2>带上好奇心，一起找答案</h2>
+        <p class="knowledge-welcome__hint">
+          可检索知识库资料、查询实时与历史点位、开展数据分析并绘制流程图。
+        </p>
+      </div>
+    </div>
     <div class="knowledge-welcome__starters">
       <DtButton
         v-for="one in starters"
@@ -73,6 +77,20 @@ defineEmits<{ starter: [text: string] }>()
     font-size: clamp(1.25rem, 2vw, 1.75rem);
     font-weight: 650;
     letter-spacing: 0.03em;
+  }
+
+  &__hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min(100%, 40rem);
+  }
+
+  &__intro {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
   }
 
   &__eyebrow {
@@ -190,15 +208,42 @@ defineEmits<{ starter: [text: string] }>()
 
 @media (min-width: 641px) and (max-height: 800px) {
   .knowledge-welcome {
-    padding-block: 0.75rem;
+    padding-block: 0.5rem;
+  }
+
+  .knowledge-welcome__hero {
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+    text-align: left;
+  }
+
+  .knowledge-welcome__intro {
+    align-items: flex-start;
   }
 
   .knowledge-welcome :deep(.knowledge-mascot) {
-    width: 9rem;
+    width: 5.5rem;
+    flex-shrink: 0;
   }
 
   .knowledge-welcome__hint {
-    margin-block: 0.5rem 1rem;
+    margin: 0.25rem 0 0;
+    line-height: 1.5;
+  }
+
+  .knowledge-welcome__starters {
+    gap: 0.5rem;
+  }
+
+  .knowledge-welcome__starter {
+    min-height: 3rem;
+    padding: 0.625rem 0.875rem;
+  }
+
+  .knowledge-welcome__caps {
+    margin-top: 0.75rem;
   }
 }
 

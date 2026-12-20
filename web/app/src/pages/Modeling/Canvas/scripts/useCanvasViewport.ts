@@ -10,6 +10,19 @@ const FIT_PADDING = 48 // 适应视图四周留白像素
 /** 适应视图的可选参数。 */
 export interface FitOptions {
   minZoom?: number
+  bottomInset?: number
+}
+
+/** 视口容器的像素宽高。 */
+interface CanvasSize {
+  width: number
+  height: number
+}
+
+/** 最近一次自动适应视图的输入快照。 */
+interface LastFitState {
+  rects: readonly CanvasRect[]
+  options: FitOptions | undefined
 }
 
 /** 画布坐标系中的二维点。 */
@@ -110,8 +123,10 @@ function centerOf(
  */
 export function useCanvasViewport(host: Host) {
   const viewport = reactive<Viewport>({ left: 0, top: 0, zoom: 1 })
-  const size = reactive({ width: 0, height: 0 })
+  const size = reactive<CanvasSize>({ width: 0, height: 0 })
   const observer = ref<ResizeObserver | null>(null)
+  let hasManualViewport = false
+  let lastFit: LastFitState | null = null
   /**
    * 将屏幕坐标换算为画布坐标。
    * @param left 屏幕横坐标
@@ -125,6 +140,7 @@ export function useCanvasViewport(host: Host) {
    * @param deltaTop 纵向平移像素
    */
   const pan = (deltaLeft: number, deltaTop: number): void => {
+    hasManualViewport = true
     viewport.left += deltaLeft
     viewport.top += deltaTop
   }
@@ -134,36 +150,68 @@ export function useCanvasViewport(host: Host) {
    * @param top 屏幕锚点纵坐标
    * @param delta 滚轮增量
    */
-  const zoomAt = (left: number, top: number, delta: number): void =>
+  const zoomAt = (left: number, top: number, delta: number): void => {
+    hasManualViewport = true
     zoomAround(
       host,
       viewport,
       { left, top },
       viewport.zoom * (1 - delta * WHEEL_STEP),
     )
+  }
   /**
    * 以视口中心为锚点缩放到指定倍率。
    * @param next 目标缩放倍率
    */
-  const zoomTo = (next: number): void =>
+  const zoomTo = (next: number): void => {
+    hasManualViewport = true
     zoomAround(host, viewport, centerOf(host, size), next)
+  }
   /**
    * 调整视口以完整展示给定矩形集合。
    * @param rects 目标矩形集合
    * @param options 适应视图约束选项
    */
   const fit = (rects: readonly CanvasRect[], options?: FitOptions): void => {
+    hasManualViewport = false
+    lastFit =
+      rects.length > 0
+        ? {
+            rects: [...rects],
+            options: options ? { ...options } : undefined,
+          }
+        : null
     Object.assign(viewport, fitViewport(rects, size, options))
   }
   /**
    * 将指定矩形居中聚焦到视口内。
    * @param rect 目标矩形
    */
-  const focus = (rect: CanvasRect): void => focusRect(viewport, size, rect)
+  const focus = (rect: CanvasRect): void => {
+    hasManualViewport = true
+    focusRect(viewport, size, rect)
+  }
+  /**
+   * 在宿主视口尺寸变化时自动重适配视图或按视口中心补偿手动平移位置。
+   * @param prev 变更前的容器尺寸
+   * @param next 变更后的容器尺寸
+   */
+  const handleResize = (prev: CanvasSize, next: CanvasSize): void => {
+    if (next.width === 0 || next.height === 0) return
+    if (prev.width === next.width && prev.height === next.height) return
+    if (!hasManualViewport && lastFit !== null) {
+      Object.assign(viewport, fitViewport(lastFit.rects, next, lastFit.options))
+      return
+    }
+    if (hasManualViewport && prev.width > 0 && prev.height > 0) {
+      viewport.left += (next.width - prev.width) / 2
+      viewport.top += (next.height - prev.height) / 2
+    }
+  }
   /** 启动宿主容器尺寸观测。 */
   const observe = (): void => {
     if (host.value !== null && observer.value === null)
-      observer.value = watchSize(host.value, size)
+      observer.value = watchSize(host.value, size, handleResize)
   }
   onBeforeUnmount(() => {
     observer.value?.disconnect()
@@ -190,27 +238,31 @@ export function useCanvasViewport(host: Host) {
  */
 function fitViewport(
   rects: readonly CanvasRect[],
-  size: Readonly<{ width: number; height: number }>,
+  size: Readonly<CanvasSize>,
   options?: FitOptions,
 ): Viewport {
   if (rects.length === 0 || size.width === 0) {
     return { left: 0, top: 0, zoom: 1 }
   }
   const bounds = boundsOf(rects)
+  const bottomPadding = FIT_PADDING + Math.max(0, options?.bottomInset ?? 0)
+  const availableWidth = Math.max(size.width - FIT_PADDING * 2, 1)
+  const availableHeight = Math.max(size.height - FIT_PADDING - bottomPadding, 1)
   const rawZoom = Math.min(
-    (size.width - FIT_PADDING * 2) / Math.max(bounds.width, 1),
-    (size.height - FIT_PADDING * 2) / Math.max(bounds.height, 1),
+    availableWidth / Math.max(bounds.width, 1),
+    availableHeight / Math.max(bounds.height, 1),
   )
   const zoom = clamp(Math.max(rawZoom, options?.minZoom ?? MIN_ZOOM))
-  const fitsHorizontally = bounds.width * zoom <= size.width - FIT_PADDING * 2
-  const fitsVertically = bounds.height * zoom <= size.height - FIT_PADDING * 2
+  const fitsHorizontally = bounds.width * zoom <= availableWidth
+  const fitsVertically = bounds.height * zoom <= availableHeight
+  const centerY = FIT_PADDING + availableHeight / 2
   return {
     zoom,
     left: fitsHorizontally
       ? size.width / 2 - (bounds.left + bounds.width / 2) * zoom
       : FIT_PADDING - bounds.left * zoom,
     top: fitsVertically
-      ? size.height / 2 - (bounds.top + bounds.height / 2) * zoom
+      ? centerY - (bounds.top + bounds.height / 2) * zoom
       : FIT_PADDING - bounds.top * zoom,
   }
 }
@@ -219,14 +271,19 @@ function fitViewport(
  * 监听元素尺寸变化并同步写入尺寸对象。
  * @param element 被观测的宿主元素
  * @param size 接收宽高值的尺寸对象
+ * @param onResize 尺寸变化时的回调
  */
 function watchSize(
   element: HTMLElement,
-  size: { width: number; height: number },
+  size: CanvasSize,
+  onResize: (prev: CanvasSize, next: CanvasSize) => void,
 ): ResizeObserver {
   const watcher = new ResizeObserver(() => {
-    size.width = element.clientWidth
-    size.height = element.clientHeight
+    const prev = { width: size.width, height: size.height }
+    const next = { width: element.clientWidth, height: element.clientHeight }
+    size.width = next.width
+    size.height = next.height
+    onResize(prev, next)
   })
   watcher.observe(element)
   size.width = element.clientWidth
