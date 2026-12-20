@@ -147,4 +147,13 @@ describe('模型版本长文本', () => {
     }
     wrapper.unmount()
   })
+
+  /** 校验 720p 下表格最小宽与操作列宽度紧凑收口，避免裁切可用状态徽标。 */
+  it('表格最小宽与操作列宽度收紧，减少 720p 下对状态列的遮挡', () => {
+    const wrapper = open({ ...VERSION, is_servable: true })
+    expect(wrapper.get('table').attributes('style')).toContain('68rem')
+    const cols = wrapper.findAll('colgroup col')
+    expect(cols.at(-1)?.attributes('style')).toContain('13.5rem')
+    wrapper.unmount()
+  })
 })

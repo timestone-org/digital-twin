@@ -131,6 +131,25 @@ describe('流水线列表', () => {
     wrapper.unmount()
   })
 
+  /** 验证窄桌面视口下折叠全局主导航为菜单入口并收紧工作流表格最小宽度，同时保留文件夹侧栏。 */
+  it('720p 窄桌面视口将主导航收拢至紧凑菜单并收紧表格最小宽', async () => {
+    const query = window.matchMedia('(max-width: 1400px)')
+    vi.spyOn(query, 'matches', 'get').mockReturnValue(true)
+    vi.spyOn(window, 'matchMedia').mockReturnValue(query)
+    vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(
+      page([pipeline()]),
+    )
+    signIn([PERMISSION_CODES.modelingView, PERMISSION_CODES.modelingManage])
+    const wrapper = mount(PipelinesPage, {
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+    expect(wrapper.find('button[aria-label="打开主导航"]').exists()).toBe(true)
+    expect(wrapper.find('nav[aria-label="工作流文件夹"]').exists()).toBe(true)
+    expect(wrapper.get('table').attributes('style')).toContain('55rem')
+    wrapper.unmount()
+  })
+
   /** 验证具有设计权限时可从现有工作流打开复制表单。 */
   it('有设计权限时可从现有流水线打开复制表单', async () => {
     vi.spyOn(modeling, 'listModelingPipelines').mockResolvedValue(

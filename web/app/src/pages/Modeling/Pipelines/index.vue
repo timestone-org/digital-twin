@@ -307,7 +307,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell title="工作流">
+  <AppShell title="工作流" :compact-navigation-at="1400">
     <template #actions>
       <RouterLink v-slot="{ navigate }" to="/modeling/instances" custom>
         <DtButton variant="ghost" intent="neutral" size="sm" @click="navigate">

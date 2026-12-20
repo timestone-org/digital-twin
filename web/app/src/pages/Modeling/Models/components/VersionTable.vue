@@ -26,20 +26,20 @@ const COLUMNS: readonly DtDataColumn[] = [
   {
     key: 'version',
     label: '版本',
-    width: '3.5rem',
+    width: '3.25rem',
     align: 'right',
     card: 'meta',
   },
-  { key: 'algo', label: '算法', width: '11.5rem' },
-  { key: 'task', label: '模型类型', width: '5.5rem' },
-  { key: 'target_key', label: '目标列', width: '10.5rem' },
-  { key: 'servable', label: '可用于取数', width: '6rem' },
-  { key: 'created_at', label: '生成时间', width: '10.5rem' },
+  { key: 'algo', label: '算法', width: '9rem' },
+  { key: 'task', label: '模型类型', width: '4.75rem' },
+  { key: 'target_key', label: '目标列', width: '8.5rem' },
+  { key: 'servable', label: '可用于取数', width: '5.5rem' },
+  { key: 'created_at', label: '生成时间', width: '9.5rem' },
   {
     key: 'actions',
     label: '操作',
     align: 'right',
-    width: '15rem',
+    width: '13.5rem',
     card: 'actions',
   },
 ]
@@ -108,7 +108,7 @@ function onMoreAction(row: ModelingVersionSummary, item: DtMenuItem): void {
     :selection="props.selection"
     :layout="{
       fixedLayout: true,
-      minWidth: '79rem',
+      minWidth: '68rem',
       cardColumns: 3,
       cardMinWidth: '30rem',
     }"
@@ -208,7 +208,7 @@ function onMoreAction(row: ModelingVersionSummary, item: DtMenuItem): void {
     justify-content: flex-end;
 
     > .dt-btn {
-      padding-inline: 8px;
+      padding-inline: 6px;
     }
   }
 

@@ -220,6 +220,7 @@ beforeEach(() => {
   })
   vi.spyOn(collect, 'listPoints').mockResolvedValue(pointPage([point()]))
   vi.spyOn(histories, 'fetchPointAggregate').mockResolvedValue(aggregate())
+  vi.spyOn(histories, 'fetchLatestPointArchive').mockResolvedValue(null)
 })
 
 enableAutoUnmount(afterEach)
@@ -534,6 +535,67 @@ describe('点位历史那一面', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('后续记录')
     expect(wrapper.text()).not.toContain('更早')
+  })
+
+  /** 验证查询返回零数据点时展示无数据空态、最近归档时间与快捷切换时段入口。 */
+  it('查询到 0 条数据时展示无数据空态并支持一键切换 30 天或末条归档窗口', async () => {
+    signIn([PERMISSION_CODES.collectView])
+    vi.mocked(histories.fetchPointAggregate).mockResolvedValue(
+      aggregate({ items: [] }),
+    )
+    vi.mocked(histories.fetchLatestPointArchive).mockResolvedValue({
+      node_key: 's1:p1',
+      ts: '2026-08-20T08:00:00.000Z',
+      value: 23.5,
+      quality: 'good',
+    })
+    const wrapper = await open()
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('button[aria-label="查询"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="chart"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('所选时段暂无历史数据')
+    expect(wrapper.text()).toContain('所选点位最近归档：')
+    expect(wrapper.find('[data-test="trend-7d"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="trend-30d"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="trend-last"]').exists()).toBe(true)
+
+    await wrapper.get('[data-test="trend-30d"]').trigger('click')
+    await flushPromises()
+    expect(histories.fetchPointAggregate).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-test="trend-30d"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="trend-7d"]').exists()).toBe(false)
+
+    await wrapper.get('[data-test="trend-last"]').trigger('click')
+    await flushPromises()
+    expect(histories.fetchPointAggregate).toHaveBeenCalledTimes(3)
+    const lastCall = vi
+      .mocked(histories.fetchPointAggregate)
+      .mock.calls.at(-1)?.[0]
+    expect(lastCall?.toMs).toBe(Date.parse('2026-08-20T08:01:00.000Z'))
+  })
+
+  /** 验证点位从未归档或探查失败时展示清晰说明且不报错。 */
+  it('点位暂无历史归档或探查最近归档失败时给出对应空态提示', async () => {
+    signIn([PERMISSION_CODES.collectView])
+    vi.mocked(histories.fetchPointAggregate).mockResolvedValue(
+      aggregate({ items: [] }),
+    )
+    vi.mocked(histories.fetchLatestPointArchive).mockResolvedValueOnce(null)
+    const wrapper = await open()
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('button[aria-label="查询"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('所选点位暂无历史归档记录')
+    expect(wrapper.find('[data-test="trend-last"]').exists()).toBe(false)
+
+    vi.mocked(histories.fetchLatestPointArchive).mockRejectedValueOnce(
+      new Error('查询超时'),
+    )
+    await wrapper.get('[data-test="trend-7d"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('暂时无法读取最近归档时间')
   })
 })
 
