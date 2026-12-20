@@ -2,7 +2,14 @@
 /**
  * @fileoverview DtTable 通用表格组件，按列定义渲染表头、排序、固定列、横向滚动阴影与单元格插槽。
  */
-import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import type { DtTableColumn, DtTableSort } from '@dt/contracts'
 import DtIcon from '../DtIcon/DtIcon.vue'
 
@@ -98,12 +105,27 @@ const scrollHost = useTemplateRef<HTMLElement>('scrollHost')
 const tableHost = useTemplateRef<HTMLTableElement>('tableHost')
 const canScrollStart = ref(false)
 const canScrollEnd = ref(false)
+const hasStickyColumns = computed(
+  () =>
+    props.columns[0]?.sticky === 'start' ||
+    props.columns.at(-1)?.sticky === 'end',
+)
 let scrollObserver: ResizeObserver | null = null
+
+/** 断开并清理当前横向滚动尺寸观察器。 */
+function stopScrollObserver(): void {
+  scrollObserver?.disconnect()
+  scrollObserver = null
+}
 
 /** 依据当前容器横向溢出与滚动位置更新固定列阴影提示状态。 */
 function syncScrollShadow(): void {
   const el = scrollHost.value
-  if (!el) return
+  if (!el || !hasStickyColumns.value) {
+    canScrollStart.value = false
+    canScrollEnd.value = false
+    return
+  }
   const maxScrollLeft = el.scrollWidth - el.clientWidth
   canScrollStart.value =
     maxScrollLeft > SCROLL_EPSILON && el.scrollLeft > SCROLL_EPSILON
@@ -112,18 +134,21 @@ function syncScrollShadow(): void {
     el.scrollLeft + el.clientWidth < el.scrollWidth - SCROLL_EPSILON
 }
 
-onMounted(() => {
+/** 按固定列存在状态启停容器尺寸观察器并同步阴影。 */
+function syncScrollObserver(): void {
+  stopScrollObserver()
   syncScrollShadow()
-  if (typeof ResizeObserver === 'undefined') return
+  if (!hasStickyColumns.value || typeof ResizeObserver === 'undefined') return
   scrollObserver = new ResizeObserver(syncScrollShadow)
   if (scrollHost.value) scrollObserver.observe(scrollHost.value)
   if (tableHost.value) scrollObserver.observe(tableHost.value)
-})
+}
 
-onBeforeUnmount(() => {
-  scrollObserver?.disconnect()
-  scrollObserver = null
-})
+onMounted(syncScrollObserver)
+
+onBeforeUnmount(stopScrollObserver)
+
+watch(hasStickyColumns, syncScrollObserver, { flush: 'post' })
 
 watch(
   () => [props.columns.length, props.rows.length, props.minWidth],
