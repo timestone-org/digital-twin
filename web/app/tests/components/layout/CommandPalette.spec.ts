@@ -88,6 +88,86 @@ describe('commandPalette 纯函数', () => {
     expect(stepCommandIndex(2, 1, 3)).toBe(0)
     expect(stepCommandIndex(0, 1, 0)).toBe(-1)
   })
+
+  /** 验证同路径已打开页签与导航项按路径去重并保留原分组检索与带参页签。 */
+  it('按完整路径对已打开页签与主导航去重，同时保留原分组检索词与不同查询参数页签', () => {
+    const entries = buildCommandEntries(
+      [
+        { key: 'home', label: '工作台', icon: 'layout-grid', to: '/' },
+        {
+          key: 'system',
+          label: '系统管理',
+          icon: 'settings',
+          children: [
+            {
+              key: 'route-rules',
+              label: '路由规则',
+              icon: 'route',
+              to: '/system/route-rules',
+            },
+          ],
+        },
+        {
+          key: 'modeling',
+          label: '分析建模',
+          icon: 'workflow',
+          children: [
+            {
+              key: 'runs',
+              label: '训练记录',
+              icon: 'list-checks',
+              to: '/modeling/runs',
+            },
+          ],
+        },
+      ],
+      [
+        {
+          key: 'home-tab',
+          route: { path: '/', fullPath: '/' } as RouteLocationNormalizedLoaded,
+          title: '工作台',
+          cached: true,
+          dirty: false,
+          generation: 1,
+        },
+        {
+          key: 'rules-tab',
+          route: {
+            path: '/system/route-rules',
+            fullPath: '/system/route-rules',
+          } as RouteLocationNormalizedLoaded,
+          title: '路由规则',
+          cached: true,
+          dirty: false,
+          generation: 1,
+        },
+        {
+          key: 'filtered-runs',
+          route: {
+            path: '/modeling/runs',
+            fullPath: '/modeling/runs?pipeline_id=p1',
+          } as RouteLocationNormalizedLoaded,
+          title: '训练记录 · 空调',
+          cached: true,
+          dirty: false,
+          generation: 1,
+        },
+      ],
+    )
+
+    expect(entries.filter((e) => e.to === '/')).toHaveLength(1)
+    expect(entries.find((e) => e.to === '/')?.kind).toBe('tab')
+    expect(entries.find((e) => e.to === '/')?.icon).toBe('layout-grid')
+    expect(entries.filter((e) => e.to === '/system/route-rules')).toHaveLength(
+      1,
+    )
+    expect(filterCommandEntries(entries, '主导航 工作台')).toHaveLength(1)
+    expect(filterCommandEntries(entries, '系统 路由')).toHaveLength(1)
+    expect(entries.some((e) => e.to === '/modeling/runs')).toBe(true)
+    expect(entries.some((e) => e.to === '/modeling/runs?pipeline_id=p1')).toBe(
+      true,
+    )
+  })
 })
 
 /** 命令面板组件交互测试。 */

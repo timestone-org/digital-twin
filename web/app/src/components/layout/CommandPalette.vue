@@ -155,6 +155,12 @@ function onKeydown(event: KeyboardEvent): void {
           :key="entry.id"
           role="option"
           :aria-selected="index === activeIndex"
+          :class="{
+            'mt-1 border-t border-border-subtle pt-1':
+              index > 0 &&
+              entry.kind === 'nav' &&
+              matches[index - 1]?.kind === 'tab',
+          }"
         >
           <button
             type="button"

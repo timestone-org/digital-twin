@@ -56,11 +56,18 @@ watchPostEffect((onCleanup) => {
 const tracksScroll = computed(
   () => !props.menu && !isCollapsed.value && page?.active.value !== false,
 )
+let syncedScrollTop: number | null = null
+let hasUserScrolled = false
 
 /** 记录当前主导航滚动位置。 */
 function rememberScroll(): void {
-  if (tracksScroll.value && nav.value)
-    sidebarScroll.scrollTop = nav.value.scrollTop
+  if (!tracksScroll.value || !nav.value) return
+  const current = nav.value.scrollTop
+  if (syncedScrollTop === null || Math.abs(current - syncedScrollTop) > 1) {
+    hasUserScrolled = true
+  }
+  syncedScrollTop = current
+  sidebarScroll.scrollTop = current
 }
 
 /** 确保当前激活的导航项位于可视区域内。 */
@@ -75,6 +82,7 @@ function revealActiveItem(): void {
   if (itemRect.height <= 0) return
   if (itemRect.top < navRect.top || itemRect.bottom > navRect.bottom) {
     active.scrollIntoView({ block: 'nearest' })
+    syncedScrollTop = viewport.scrollTop
     sidebarScroll.scrollTop = viewport.scrollTop
   }
 }
@@ -82,7 +90,19 @@ function revealActiveItem(): void {
 /** 恢复主导航滚动位置并定位到当前激活项。 */
 function restoreScroll(): void {
   if (tracksScroll.value && nav.value) {
+    hasUserScrolled = false
     nav.value.scrollTop = sidebarScroll.scrollTop
+    syncedScrollTop = nav.value.scrollTop
+    revealActiveItem()
+  }
+}
+
+/**
+ * 响应二级分组展开动画结束后补全激活导航项的可见性定位。
+ * @param event 过渡结束事件
+ */
+function onNavTransitionEnd(event: TransitionEvent): void {
+  if (event.propertyName === 'grid-template-rows' && !hasUserScrolled) {
     revealActiveItem()
   }
 }
@@ -90,7 +110,14 @@ function restoreScroll(): void {
 onMounted(restoreScroll)
 onActivated(restoreScroll)
 watch(tracksScroll, restoreScroll, { flush: 'post' })
-watch(() => route.path, revealActiveItem, { flush: 'post' })
+watch(
+  () => route.path,
+  () => {
+    hasUserScrolled = false
+    revealActiveItem()
+  },
+  { flush: 'post' },
+)
 
 const hierarchyAvailable = useHierarchyAvailability(() =>
   auth.can([PERMISSION_CODES.hierarchyView]),
@@ -109,6 +136,21 @@ const items = computed(() =>
     ),
     (codes) => auth.can(codes, 'any'),
   ),
+)
+const itemSignature = computed(() =>
+  items.value
+    .map(
+      (item) =>
+        `${item.key}:${item.children?.map((child) => child.key).join(',') ?? ''}`,
+    )
+    .join('|'),
+)
+watch(
+  itemSignature,
+  () => {
+    if (!hasUserScrolled) revealActiveItem()
+  },
+  { flush: 'post' },
 )
 
 /**
@@ -180,6 +222,7 @@ async function onLogout(): Promise<void> {
         :class="isCollapsed ? 'items-center' : 'overflow-y-auto px-2'"
         aria-label="主导航"
         @scroll.passive="rememberScroll"
+        @transitionend="onNavTransitionEnd"
       >
         <template v-for="item in items" :key="item.key">
           <AppNavGroupFlyout

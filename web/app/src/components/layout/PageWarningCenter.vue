@@ -5,15 +5,20 @@ import {
   onActivated,
   onBeforeUnmount,
   onDeactivated,
+  onMounted,
   ref,
   shallowRef,
+  useTemplateRef,
   watch,
+  type CSSProperties,
 } from 'vue'
 import { DtBadge, DtButton, DtIcon, DtPopover, DtProgress } from '@dt/ui'
 import { useEmbedContext } from '@/features/embed/context'
 import { usePageWarnings, type PageWarningItem } from './pageWarnings'
 
 const PREVIEW_MS = 5000 // 最新警告预览展示毫秒数
+const PREVIEW_MARGIN_PX = 12 // 警告预览距视口边缘的最小留白像素
+const ARROW_INSET_PX = 16 // 警告预览指示箭头距浮层边缘的最小像素
 const props = defineProps<{ compact: boolean }>()
 const embed = useEmbedContext()
 const atEdge = computed(() => props.compact || embed.isEmbedded.value)
@@ -22,13 +27,54 @@ const count = computed(() => warnings?.value.length ?? 0)
 const label = computed(() => `查看本页警告，共 ${count.value} 条`)
 const preview = shallowRef<PageWarningItem>()
 const isOpen = ref(false)
+const root = useTemplateRef<HTMLElement>('root')
+const previewHost = useTemplateRef<HTMLElement>('previewHost')
+const previewStyle = ref<CSSProperties>({})
 let active = true
 let timer: ReturnType<typeof setTimeout> | undefined
+
+/** 计算警告预览在视口内的水平夹紧定位与箭头偏移。 */
+function syncPreviewPosition(): void {
+  if (!preview.value || !root.value || !previewHost.value) {
+    previewStyle.value = {}
+    return
+  }
+  const anchorRect = root.value.getBoundingClientRect()
+  const viewportWidth = window.innerWidth
+  const boxWidth = previewHost.value.offsetWidth
+  if (anchorRect.width <= 0 || viewportWidth <= 0 || boxWidth <= 0) {
+    previewStyle.value = {}
+    return
+  }
+  const anchorCenter = anchorRect.left + anchorRect.width / 2
+  const preferredLeft = atEdge.value
+    ? anchorRect.right - boxWidth
+    : anchorCenter - boxWidth / 2
+  const maxLeft = Math.max(
+    PREVIEW_MARGIN_PX,
+    viewportWidth - boxWidth - PREVIEW_MARGIN_PX,
+  )
+  const clampedLeft = Math.min(
+    Math.max(preferredLeft, PREVIEW_MARGIN_PX),
+    maxLeft,
+  )
+  const arrowLeft = Math.min(
+    Math.max(anchorCenter - clampedLeft, ARROW_INSET_PX),
+    Math.max(ARROW_INSET_PX, boxWidth - ARROW_INSET_PX),
+  )
+  previewStyle.value = {
+    left: `${clampedLeft - anchorRect.left}px`,
+    right: 'auto',
+    translate: 'none',
+    '--warning-arrow-left': `${arrowLeft}px`,
+  }
+}
 
 /** 关闭当前警告预览并清理计时。 */
 function hidePreview(): void {
   clearTimeout(timer)
   preview.value = undefined
+  previewStyle.value = {}
 }
 
 /**
@@ -54,18 +100,36 @@ watch(
   { immediate: true },
 )
 
+watch([preview, root, previewHost, atEdge], syncPreviewPosition, {
+  flush: 'post',
+})
+
+onMounted(() => {
+  window.addEventListener('resize', syncPreviewPosition)
+  syncPreviewPosition()
+})
+
 onActivated(() => {
   active = true
+  syncPreviewPosition()
 })
 onDeactivated(() => {
   active = false
   setOpen(false)
 })
-onBeforeUnmount(hidePreview)
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncPreviewPosition)
+  hidePreview()
+})
 </script>
 
 <template>
-  <div v-if="count" class="relative flex shrink-0">
+  <div
+    v-if="count"
+    ref="root"
+    class="relative flex shrink-0"
+    data-test="page-warning-center"
+  >
     <DtPopover
       v-if="count"
       :open="isOpen"
@@ -141,8 +205,10 @@ onBeforeUnmount(hidePreview)
       <div
         v-if="preview"
         :key="preview.id + preview.message"
+        ref="previewHost"
         class="warning-preview warning-item"
         :class="{ 'warning-preview--edge': atEdge }"
+        :style="previewStyle"
       >
         <span class="warning-icon">
           <DtIcon name="alert-triangle" :size="17" />
@@ -259,7 +325,7 @@ onBeforeUnmount(hidePreview)
     content: '';
     position: absolute;
     top: -5.5px;
-    left: calc(50% - 5px);
+    left: calc(var(--warning-arrow-left, 50%) - 5px);
     width: 10px;
     height: 10px;
     transform: rotate(45deg);
@@ -269,6 +335,19 @@ onBeforeUnmount(hidePreview)
   }
 
   &--edge {
+    left: auto;
+    right: 0;
+    translate: none;
+
+    &::before {
+      left: auto;
+      right: 1rem;
+    }
+  }
+}
+
+@media (max-width: 1535px) {
+  .warning-preview {
     left: auto;
     right: 0;
     translate: none;

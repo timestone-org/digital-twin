@@ -1,9 +1,12 @@
 <script setup lang="ts" generic="TRow extends { id: string }">
 /**
- * @fileoverview DtTable 通用表格组件，按列定义渲染表头、排序、固定列与单元格插槽。
+ * @fileoverview DtTable 通用表格组件，按列定义渲染表头、排序、固定列、横向滚动阴影与单元格插槽。
  */
+import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { DtTableColumn, DtTableSort } from '@dt/contracts'
 import DtIcon from '../DtIcon/DtIcon.vue'
+
+const SCROLL_EPSILON = 1 // 判定横向滚动触边时的像素容差
 
 const props = withDefaults(
   defineProps<{
@@ -90,11 +93,58 @@ function stickyClass(column: DtTableColumn, index: number): string | null {
   if (column.sticky === 'end' && isLast) return 'is-sticky-end'
   return null
 }
+
+const scrollHost = useTemplateRef<HTMLElement>('scrollHost')
+const tableHost = useTemplateRef<HTMLTableElement>('tableHost')
+const canScrollStart = ref(false)
+const canScrollEnd = ref(false)
+let scrollObserver: ResizeObserver | null = null
+
+/** 依据当前容器横向溢出与滚动位置更新固定列阴影提示状态。 */
+function syncScrollShadow(): void {
+  const el = scrollHost.value
+  if (!el) return
+  const maxScrollLeft = el.scrollWidth - el.clientWidth
+  canScrollStart.value =
+    maxScrollLeft > SCROLL_EPSILON && el.scrollLeft > SCROLL_EPSILON
+  canScrollEnd.value =
+    maxScrollLeft > SCROLL_EPSILON &&
+    el.scrollLeft + el.clientWidth < el.scrollWidth - SCROLL_EPSILON
+}
+
+onMounted(() => {
+  syncScrollShadow()
+  if (typeof ResizeObserver === 'undefined') return
+  scrollObserver = new ResizeObserver(syncScrollShadow)
+  if (scrollHost.value) scrollObserver.observe(scrollHost.value)
+  if (tableHost.value) scrollObserver.observe(tableHost.value)
+})
+
+onBeforeUnmount(() => {
+  scrollObserver?.disconnect()
+  scrollObserver = null
+})
+
+watch(
+  () => [props.columns.length, props.rows.length, props.minWidth],
+  syncScrollShadow,
+  { flush: 'post' },
+)
 </script>
 
 <template>
-  <div class="dt-table__scroll" :class="{ 'is-fill': fill }">
+  <div
+    ref="scrollHost"
+    class="dt-table__scroll"
+    :class="{
+      'is-fill': fill,
+      'is-scrolled-start': canScrollStart,
+      'is-scrolled-end': canScrollEnd,
+    }"
+    @scroll.passive="syncScrollShadow"
+  >
     <table
+      ref="tableHost"
       class="dt-table"
       :class="{ 'is-fixed': fixedLayout }"
       :style="{ minWidth }"
@@ -349,6 +399,36 @@ $row-hover: rgba(var(--accent-primary-rgb), 0.04);
     right: 0;
     top: 50%;
     transform: translateY(-50%);
+  }
+}
+
+.dt-table__scroll.is-scrolled-start {
+  .is-sticky-start {
+    box-shadow:
+      inset -1px 0 0 var(--border-default),
+      10px 0 14px -6px var(--fx-scrim);
+  }
+
+  th.is-sticky-start {
+    box-shadow:
+      inset -1px 0 0 var(--border-default),
+      inset 0 -1px 0 var(--border-subtle),
+      10px 0 14px -6px var(--fx-scrim);
+  }
+}
+
+.dt-table__scroll.is-scrolled-end {
+  .is-sticky-end {
+    box-shadow:
+      inset 1px 0 0 var(--border-default),
+      -10px 0 14px -6px var(--fx-scrim);
+  }
+
+  th.is-sticky-end {
+    box-shadow:
+      inset 1px 0 0 var(--border-default),
+      inset 0 -1px 0 var(--border-subtle),
+      -10px 0 14px -6px var(--fx-scrim);
   }
 }
 </style>

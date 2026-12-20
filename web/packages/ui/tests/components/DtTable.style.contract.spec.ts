@@ -80,4 +80,14 @@ describe('DtTable 贴边单元格底色', () => {
       expect(backgroundOf(selector)).toMatch(/var\(--surface-base\)\s*$/)
     },
   )
+
+  /** 验证横向可滚动状态下固定首末列显示边缘阴影提示。 */
+  it('横向溢出时固定列提供边缘阴影提示', () => {
+    expect(
+      ruleBody('.dt-table__scroll.is-scrolled-end .is-sticky-end'),
+    ).toContain('box-shadow:')
+    expect(
+      ruleBody('.dt-table__scroll.is-scrolled-start .is-sticky-start'),
+    ).toContain('box-shadow:')
+  })
 })
