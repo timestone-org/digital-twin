@@ -1,6 +1,6 @@
 /** @fileoverview 验证数据表格组件的列渲染、排序交互、溢出提示与固定列契约。 */
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DtTableColumn } from '@dt/contracts'
 
 import DtTable from '../../src/components/DtTable/DtTable.vue'
@@ -306,4 +306,37 @@ describe('DtTable', () => {
     expect(scroll.classes()).not.toContain('is-scrolled-end')
     wrapper.unmount()
   })
+
+  /** 验证无固定列时不创建尺寸观察器，存在固定列时按生命周期启停观察器。 */
+  it('无固定列时不注册 ResizeObserver，仅在启用固定列时监听并在卸载时断开', async () => {
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = observe
+        disconnect = disconnect
+        unobserve = vi.fn()
+      },
+    )
+    const plain = render()
+    expect(observe).not.toHaveBeenCalled()
+    plain.unmount()
+    expect(disconnect).not.toHaveBeenCalled()
+
+    const sticky = render({
+      columns: [
+        { key: 'name', label: '名称' },
+        { key: 'ops', label: '操作', sticky: 'end' },
+      ],
+    })
+    expect(observe).toHaveBeenCalledTimes(2)
+    await sticky.setProps({ columns: COLUMNS })
+    expect(disconnect).toHaveBeenCalledTimes(1)
+    sticky.unmount()
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
