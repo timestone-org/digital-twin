@@ -10,35 +10,21 @@ export interface CommandEntry {
   group: string
   to: string
   icon: string
+  /** 附加检索关键词，用于在去重后保留原导航分组或标题的检索能力。 */
+  keywords?: string | undefined
 }
 
 /**
- * 将权限收敛后的导航树与当前已打开工作页签整理为命令面板候选项。
+ * 将权限收敛后的导航树平铺为标准命令条目列表。
  * @param navItems 可见导航树
- * @param tabs 当前已打开工作页签
  */
-export function buildCommandEntries(
-  navItems: readonly NavItem[],
-  tabs: readonly WorkspaceTab[] = [],
-): CommandEntry[] {
-  const entries: CommandEntry[] = []
-
-  for (const tab of tabs) {
-    entries.push({
-      id: `tab:${tab.key}`,
-      kind: 'tab',
-      label: tab.title || tab.route.path,
-      group: '已打开页签',
-      to: tab.route.fullPath,
-      icon: 'panel-tabs',
-    })
-  }
-
+function flattenNavEntries(navItems: readonly NavItem[]): CommandEntry[] {
+  const list: CommandEntry[] = []
   for (const item of navItems) {
     if (item.children?.length) {
       for (const child of item.children) {
         if (!child.to) continue
-        entries.push({
+        list.push({
           id: `nav:${child.key}`,
           kind: 'nav',
           label: child.label,
@@ -50,7 +36,7 @@ export function buildCommandEntries(
       continue
     }
     if (!item.to) continue
-    entries.push({
+    list.push({
       id: `nav:${item.key}`,
       kind: 'nav',
       label: item.label,
@@ -59,8 +45,7 @@ export function buildCommandEntries(
       icon: item.icon,
     })
   }
-
-  entries.push({
+  list.push({
     id: 'nav:profile',
     kind: 'nav',
     label: '个人中心',
@@ -68,12 +53,54 @@ export function buildCommandEntries(
     to: '/profile',
     icon: 'user',
   })
+  return list
+}
+
+/**
+ * 将权限收敛后的导航树与当前已打开工作页签整理为命令面板候选项，并按完整路径去重。
+ * @param navItems 可见导航树
+ * @param tabs 当前已打开工作页签
+ */
+export function buildCommandEntries(
+  navItems: readonly NavItem[],
+  tabs: readonly WorkspaceTab[] = [],
+): CommandEntry[] {
+  const navEntries = flattenNavEntries(navItems)
+  const navByPath = new Map(navEntries.map((entry) => [entry.to, entry]))
+  const openedPaths = new Set<string>()
+  const entries: CommandEntry[] = []
+
+  for (const tab of tabs) {
+    const to = tab.route.fullPath
+    openedPaths.add(to)
+    const matchedNav = navByPath.get(to)
+    const label = tab.title || tab.route.path
+    const keywords = matchedNav
+      ? matchedNav.label === label
+        ? matchedNav.group
+        : `${matchedNav.group} ${matchedNav.label}`
+      : undefined
+    entries.push({
+      id: `tab:${tab.key}`,
+      kind: 'tab',
+      label,
+      group: '已打开页签',
+      to,
+      icon: matchedNav?.icon ?? 'panel-tabs',
+      ...(keywords === undefined ? {} : { keywords }),
+    })
+  }
+
+  for (const entry of navEntries) {
+    if (openedPaths.has(entry.to)) continue
+    entries.push(entry)
+  }
 
   return entries
 }
 
 /**
- * 按关键词过滤命令条目（匹配标题、分组与路由路径）。
+ * 按关键词过滤命令条目（匹配标题、分组、附加关键词与路由路径）。
  * @param entries 全部候选条目
  * @param keyword 用户输入
  */
@@ -85,7 +112,8 @@ export function filterCommandEntries(
   if (term === '') return [...entries]
   const tokens = term.split(/\s+/)
   return entries.filter((entry) => {
-    const haystack = `${entry.label} ${entry.group} ${entry.to}`.toLowerCase()
+    const haystack =
+      `${entry.label} ${entry.group} ${entry.keywords ?? ''} ${entry.to}`.toLowerCase()
     return tokens.every((token) => haystack.includes(token))
   })
 }

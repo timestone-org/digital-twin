@@ -363,6 +363,88 @@ describe('AppNavRail · 展开态', () => {
     expect(scrollIntoView).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  /** 验证异步插入层级图导致激活项落出视口底部时自动滚回可见区，手动滚动后不强制抢回。 */
+  it('异步插入层级图将底部激活项顶出视口时自动滚回可见区，用户手动滚动后不强行拉回', async () => {
+    localStorage.setItem('dt.nav.openGroups', JSON.stringify(['tools']))
+    const probe = deferred<typeof HIERARCHY_ENABLED>()
+    vi.mocked(hierarchyApi.capabilities).mockReturnValueOnce(probe.promise)
+
+    const scrollIntoView = vi.fn()
+    vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(
+      scrollIntoView,
+    )
+
+    let activeTop = 260
+    const wrapper = render([
+      PERMISSION_CODES.userView,
+      PERMISSION_CODES.hierarchyView,
+    ])
+    const navEl = wrapper.get<HTMLElement>('#app-nav').element
+    Object.defineProperty(navEl, 'clientHeight', {
+      configurable: true,
+      value: 300,
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        if (this === navEl) {
+          return {
+            top: 0,
+            bottom: 300,
+            left: 0,
+            right: 216,
+            width: 216,
+            height: 300,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          }
+        }
+        if (this.getAttribute('aria-current') === 'page') {
+          return {
+            top: activeTop,
+            bottom: activeTop + 32,
+            left: 0,
+            right: 200,
+            width: 200,
+            height: 32,
+            x: 0,
+            y: activeTop,
+            toJSON: () => ({}),
+          }
+        }
+        return {
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }
+      },
+    )
+
+    scrollIntoView.mockClear()
+    activeTop = 308
+    probe.resolve(HIERARCHY_ENABLED)
+    await flushPromises()
+    expect(wrapper.find('a[href="/tools/hierarchy"]').exists()).toBe(true)
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+
+    scrollIntoView.mockClear()
+    navEl.scrollTop = 100
+    await wrapper.get('#app-nav').trigger('scroll')
+    const transitionEvent = new Event('transitionend', { bubbles: true })
+    Object.defineProperty(transitionEvent, 'propertyName', {
+      value: 'grid-template-rows',
+    })
+    navEl.dispatchEvent(transitionEvent)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })
 
 /** 导航栏折叠态图标与飞出面板交互测试。 */

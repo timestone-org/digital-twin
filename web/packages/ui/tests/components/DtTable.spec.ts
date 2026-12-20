@@ -263,4 +263,47 @@ describe('DtTable', () => {
     await wrapper.setProps({ rows: [ROW_A, ROW_C] })
     expect(wrapper.findAll('.probe').map((n) => n.text())).toEqual(['甲', '丙'])
   })
+
+  /** 验证表格横向溢出与滚动位置切换固定列阴影状态类。 */
+  it('横向溢出时在滚动容器上标记可滚动方向状态，滚至边界时自动取消', async () => {
+    const wrapper = render({
+      columns: [
+        { key: 'name', label: '名称', sticky: 'start' },
+        { key: 'extra', label: '附加' },
+        { key: 'ops', label: '操作', sticky: 'end' },
+      ],
+    })
+    const scroll = wrapper.get<HTMLElement>('.dt-table__scroll')
+    let scrollLeft = 0
+    Object.defineProperty(scroll.element, 'clientWidth', {
+      configurable: true,
+      value: 760,
+    })
+    Object.defineProperty(scroll.element, 'scrollWidth', {
+      configurable: true,
+      value: 1024,
+    })
+    Object.defineProperty(scroll.element, 'scrollLeft', {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (v: number) => {
+        scrollLeft = v
+      },
+    })
+
+    await scroll.trigger('scroll')
+    expect(scroll.classes()).not.toContain('is-scrolled-start')
+    expect(scroll.classes()).toContain('is-scrolled-end')
+
+    scrollLeft = 100
+    await scroll.trigger('scroll')
+    expect(scroll.classes()).toContain('is-scrolled-start')
+    expect(scroll.classes()).toContain('is-scrolled-end')
+
+    scrollLeft = 264
+    await scroll.trigger('scroll')
+    expect(scroll.classes()).toContain('is-scrolled-start')
+    expect(scroll.classes()).not.toContain('is-scrolled-end')
+    wrapper.unmount()
+  })
 })
