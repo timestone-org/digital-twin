@@ -5,6 +5,7 @@ import pathlib
 import re
 
 from knowledge_server.apps.chat import enums
+from knowledge_server.apps.chat.services.tools.analysis import ANALYSIS_SPECS
 from knowledge_server.apps.chat.services.tools.client import (
     ASK_SPEC,
     ClientTools,
@@ -24,12 +25,13 @@ def test_existing_tool_names_inputs_and_execution_sides_stay_compatible() -> (
         pathlib.Path(__file__).parents[1] / "fixtures" / "chat_tool_inputs.json"
     )
     expected = json.loads(snapshot.read_text(encoding="utf-8"))
-    specs = (*KNOWLEDGE_SPECS, *ClientTools().specs())
+    specs = (*KNOWLEDGE_SPECS, *ANALYSIS_SPECS, *ClientTools().specs())
     assert {spec.name: spec.parameters for spec in specs} == expected
     assert {spec.name for spec in specs if spec.runs_on == "server"} == {
         "kb.list_bases",
         "kb.search",
         "kb.read_chunk",
+        "analysis.compute",
     }
 
 

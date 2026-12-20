@@ -40,6 +40,161 @@
     ],
     "additionalProperties": false
   },
+  "analysis.compute": {
+    "type": "object",
+    "properties": {
+      "operation": {
+        "type": "string",
+        "enum": [
+          "summary",
+          "weighted_ratio",
+          "period_change",
+          "compare_series",
+          "correlation",
+          "anomaly_detect",
+          "unit_convert"
+        ],
+        "description": "算子：summary=统计汇总；weighted_ratio=加权比值与超额核算；period_change=同环比；compare_series=多序列对比与重叠时段；correlation=Pearson相关；anomaly_detect=异常检测；unit_convert=工业单位换算。"
+      },
+      "series": {
+        "type": "array",
+        "description": "待计算序列列表（summary/compare_series/correlation/anomaly_detect 使用）",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "序列名称，如 1#冷机电功率"
+            },
+            "values": {
+              "type": "array",
+              "description": "数值数组；缺失时刻传 null，绝不填 0 冒充",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "labels": {
+              "type": "array",
+              "description": "可选时间戳或类目标签，与 values 一一对应",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "name",
+            "values"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "labels": {
+        "type": "array",
+        "description": "共享时间戳或类目标签数组（可选）",
+        "items": {
+          "type": "string"
+        }
+      },
+      "numerator": {
+        "type": "array",
+        "description": "weighted_ratio 分子序列（如制冷量/产出）",
+        "items": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "denominator": {
+        "type": "array",
+        "description": "weighted_ratio 分母序列（如电耗/投入）",
+        "items": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "scale_hours": {
+        "type": "number",
+        "description": "weighted_ratio 可选时长倍率（如日均功率转电量传 24），缺省 1"
+      },
+      "target_ratio": {
+        "type": "number",
+        "description": "weighted_ratio 可选目标比值（如标准 COP 5.2）"
+      },
+      "current": {
+        "type": "number",
+        "description": "period_change 本期值"
+      },
+      "baseline": {
+        "type": "number",
+        "description": "period_change 基期值"
+      },
+      "low_threshold": {
+        "type": "number",
+        "description": "compare_series/anomaly_detect 低阈值"
+      },
+      "high_threshold": {
+        "type": "number",
+        "description": "compare_series/anomaly_detect 高阈值"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "zscore",
+          "iqr",
+          "threshold"
+        ],
+        "description": "anomaly_detect 检测方法，缺省 zscore"
+      },
+      "z_threshold": {
+        "type": "number",
+        "description": "zscore 异常判定倍数，缺省 2.5"
+      },
+      "values": {
+        "type": "array",
+        "description": "unit_convert 待换算数值数组",
+        "items": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "from_unit": {
+        "type": "string",
+        "description": "unit_convert 原单位，如 万kWh"
+      },
+      "to_unit": {
+        "type": "string",
+        "description": "unit_convert 目标单位，如 kWh"
+      }
+    },
+    "required": [
+      "operation"
+    ],
+    "additionalProperties": false
+  },
   "user.ask": {
     "type": "object",
     "properties": {
@@ -125,6 +280,197 @@
     },
     "required": [
       "node_key"
+    ],
+    "additionalProperties": false
+  },
+  "collect.query_history": {
+    "type": "object",
+    "properties": {
+      "node_keys": {
+        "type": "array",
+        "description": "搜索结果返回的真实 node_key 列表（1–10个）",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 1,
+        "maxItems": 10
+      },
+      "last_window": {
+        "type": "string",
+        "description": "相对时间窗，如 1h、6h、24h、7d、30d 或 today；未指定起止时间时使用，默认 24h。"
+      },
+      "range_start": {
+        "type": "string",
+        "description": "可选起始时间 ISO8601/RFC3339（与 range_end 成对使用）"
+      },
+      "range_end": {
+        "type": "string",
+        "description": "可选结束时间 ISO8601/RFC3339（与 range_start 成对）"
+      },
+      "interval": {
+        "type": "string",
+        "enum": [
+          "5m",
+          "15m",
+          "1h",
+          "6h",
+          "1d"
+        ],
+        "description": "可选分桶粒度；省略时按时间窗自动匹配"
+      },
+      "aggregate": {
+        "type": "string",
+        "enum": [
+          "avg",
+          "min",
+          "max",
+          "sum",
+          "count"
+        ],
+        "description": "聚合口径，缺省 avg"
+      }
+    },
+    "required": [
+      "node_keys"
+    ],
+    "additionalProperties": false
+  },
+  "diagram.render": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "图表标题，简短明确，如：冷机喘振应急处置流程",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "code": {
+        "type": "string",
+        "description": "完整 Mermaid v11 代码（不含 ```mermaid 围栏）；节点含 () : # >= 等字符时必须用英文双引号包住，classDef 必须写在图表类型声明之后。",
+        "minLength": 5,
+        "maxLength": 12000
+      }
+    },
+    "required": [
+      "title",
+      "code"
+    ],
+    "additionalProperties": false
+  },
+  "chart.render": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "图表标题，如：1#与2#冷机近7日功率对比",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "chart_type": {
+        "type": "string",
+        "enum": [
+          "line",
+          "bar",
+          "line_bar",
+          "pie"
+        ],
+        "description": "图表类型"
+      },
+      "categories": {
+        "type": "array",
+        "description": "横轴时间/类目标签数组（与每条 series.values 等长）",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 200
+      },
+      "series": {
+        "type": "array",
+        "description": "1-8 条数据系列",
+        "minItems": 1,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "系列名称"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "line",
+                "bar"
+              ],
+              "description": "可选单系列图元类型（line_bar 时区分折线与柱状）"
+            },
+            "unit": {
+              "type": "string",
+              "description": "可选单位，如 kW、kWh、℃"
+            },
+            "y_axis_index": {
+              "type": "integer",
+              "enum": [
+                0,
+                1
+              ],
+              "description": "0=左纵轴，1=右纵轴（双Y轴用）"
+            },
+            "values": {
+              "type": "array",
+              "description": "数值数组；缺失点传 null",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "name",
+            "values"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "y_axes": {
+        "type": "array",
+        "description": "可选 1-2 个纵轴名称与单位（索引 0 左轴，1 右轴）",
+        "minItems": 1,
+        "maxItems": 2,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "纵轴标题"
+            },
+            "unit": {
+              "type": "string",
+              "description": "纵轴单位"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "title",
+      "chart_type",
+      "categories",
+      "series"
     ],
     "additionalProperties": false
   }

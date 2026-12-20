@@ -1,5 +1,5 @@
 /** @fileoverview 知识库对话页的组合式交互编排入口。 */
-import type { KnowledgeReasoningEffort } from '@dt/contracts'
+import type { KnowledgeChatReasoningEffort } from '@dt/contracts'
 import * as actions from './knowledgeChatActions'
 import { createState } from './knowledgeChatState'
 import type { KnowledgeConversation } from '@/composables/useKnowledgeConversation'
@@ -21,7 +21,7 @@ export function useKnowledgeChatPage(chat?: KnowledgeConversation) {
       actions.rename(state, sessionId, title),
     archive: (sessionId: string) => actions.archive(state, sessionId),
     remove: (sessionId: string) => actions.remove(state, sessionId),
-    send: (text: string, effort?: KnowledgeReasoningEffort) =>
+    send: (text: string, effort?: KnowledgeChatReasoningEffort) =>
       actions.send(state, text, effort),
     setScope: (baseScopeIds: string[] | null) =>
       actions.setScope(state, baseScopeIds),

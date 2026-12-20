@@ -26,6 +26,8 @@ def test_chat_contract_has_no_page_context() -> None:
     )
     assert "knowledge-retrieval" in str(messages[0].content)
     assert "knowledge-live-data" in str(messages[0].content)
+    assert "knowledge-flowchart" in str(messages[0].content)
+    assert "knowledge-data-analysis" in str(messages[0].content)
     assert "当前页面" not in str(messages)
 
 
@@ -46,14 +48,20 @@ def test_copied_standard_skill_needs_only_a_directory(tmp_path: Path) -> None:
     assert {
         skill.name
         for skill in catalog.select(codes=frozenset({"knowledge:use"}))
-    } == {"copied-guide", "knowledge-retrieval", "knowledge-live-data"}
+    } == {
+        "copied-guide",
+        "knowledge-retrieval",
+        "knowledge-live-data",
+        "knowledge-flowchart",
+        "knowledge-data-analysis",
+    }
 
 
 def test_catalog_filters_skills_by_permissions() -> None:
     """验证技能目录按权限编码过滤可见技能集合。"""
     catalog = default_catalog()
     assert catalog.select(codes=frozenset()) == ()
-    assert len(catalog.select(codes=frozenset({"knowledge:use"}))) == 2
+    assert len(catalog.select(codes=frozenset({"knowledge:use"}))) == 4
 
 
 def test_worker_does_not_load_chat_skill_files(tmp_path: Path) -> None:

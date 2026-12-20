@@ -22,7 +22,7 @@ class ToolResultIn(InputModel):
 class ChatAdvanceIn(InputModel):
     """描述推进对话回合的请求参数。"""
 
-    reasoning_effort: Literal["low", "medium", "high"] | None = None
+    reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
     user_text: str | None = Field(
         default=None, min_length=1, max_length=MAX_USER_TEXT
     )
@@ -31,7 +31,7 @@ class ChatAdvanceIn(InputModel):
     )
     # 当前页面声明支持的客户端工具列表
     client_tools: list[Annotated[str, Field(min_length=1, max_length=64)]] = (
-        Field(default_factory=list[str], max_length=8)
+        Field(default_factory=list[str], max_length=16)
     )
 
     @field_validator("user_text")

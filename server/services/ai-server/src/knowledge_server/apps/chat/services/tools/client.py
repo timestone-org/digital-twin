@@ -3,6 +3,7 @@
 from typing import Any
 
 from knowledge_server.apps.chat.services.tools.collect import COLLECT_SPECS
+from knowledge_server.apps.chat.services.tools.visual import VISUAL_SPECS
 from llmcore.tools.ports import RunsElsewhere
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
 
@@ -52,11 +53,11 @@ ASK_SPEC = ToolSpec(  # 反问工具规格定义
 class ClientTools:
     """提供下发至浏览器执行的客户端工具规格集合。"""
 
-    name = "client"
+    name = "client"  # 客户端工具提供方标识
 
     def specs(self) -> tuple[ToolSpec, ...]:
         """返回本工具提供方声明的全部客户端工具规格。"""
-        return (ASK_SPEC, *COLLECT_SPECS)
+        return (ASK_SPEC, *COLLECT_SPECS, *VISUAL_SPECS)
 
     async def run(self, name: str, arguments: dict[str, Any]) -> Any:
         """拒绝在服务端执行客户端工具并抛出提示异常。

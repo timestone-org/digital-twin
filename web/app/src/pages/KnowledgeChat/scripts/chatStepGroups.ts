@@ -11,8 +11,12 @@ const TOOL_TITLE_MAP: readonly (readonly [RegExp, string])[] = [
   [/\bkb\.read_chunk\b/i, '阅读文档片段'],
   [/\bkb\.list_documents\b/i, '查看知识库文档'],
   [/\bcollect\.search_points\b/i, '检索采集点位'],
+  [/\bcollect\.query_history\b/i, '查询点位历史数据'],
   [/\bcollect\.read_(?:live|point|values?)\b/i, '读取实时点位'],
   [/\bcollect\.list_sources\b/i, '查看数据源列表'],
+  [/\banalysis\.compute\b/i, '执行数据分析计算'],
+  [/\bdiagram\.render\b/i, '绘制流程图'],
+  [/\bchart\.render\b/i, '生成数据图表'],
 ]
 
 // 需过滤的纯调试摘要匹配规则

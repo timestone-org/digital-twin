@@ -160,6 +160,7 @@ export type {
   KnowledgeBaseMetadataPatch,
   KnowledgeCapability,
   KnowledgeChatAdvanceIn,
+  KnowledgeChatReasoningEffort,
   KnowledgeReasoningEffort,
   KnowledgeChatMessage,
   KnowledgeChatScopeBase,

@@ -122,6 +122,9 @@ describe('知识库对话的回合门面', () => {
         ASSISTANT_ASK_TOOL,
         'collect.search_points',
         'collect.watch_point',
+        'collect.query_history',
+        'diagram.render',
+        'chart.render',
       ],
       user_text: '上限多少',
     })

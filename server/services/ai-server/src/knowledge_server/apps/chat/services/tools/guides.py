@@ -26,6 +26,22 @@ RESULTS = (  # 各工具返回字段与说明映射
         "collect.watch_point",
         "只读卡片回执；数值与质量以卡片为准。",
     ),
+    (
+        "collect.query_history",
+        "series（含点位名称、单位、时间桶序列与统计摘要）、interval、aggregate。",
+    ),
+    (
+        "analysis.compute",
+        "确定性统计、加权比值、同环比、对比重叠、相关性、异常检测或单位换算结果。",
+    ),
+    (
+        "diagram.render",
+        "Mermaid 流程图卡片回执；若报语法错请按提示修正后重调。",
+    ),
+    (
+        "chart.render",
+        "结构化数据图表卡片回执；数据严格取自真实工具或文档。",
+    ),
     ("user.ask", "picked、free_text、is_cancelled；取消采集即停止。"),
     (
         "skills.load",

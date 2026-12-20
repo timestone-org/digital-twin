@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.chat.services.citations import Ledger
 from knowledge_server.apps.chat.services.scope import BaseScope
+from knowledge_server.apps.chat.services.tools.analysis import AnalysisTools
 from knowledge_server.apps.chat.services.tools.client import ClientTools
 from knowledge_server.apps.chat.services.tools.knowledge import (
     KnowledgeTools,
@@ -45,6 +46,7 @@ def build_registry(deps: ToolDeps) -> ToolRegistry:
                 ledger=deps.ledger,
                 result_chars=deps.result_chars,
             ),
+            AnalysisTools(),
             ClientTools(),
         )
     )

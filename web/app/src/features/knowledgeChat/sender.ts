@@ -11,7 +11,7 @@ import {
   type ChatEntry,
   type ConversationLog,
 } from '@/features/ai/conversationLog'
-import type { KnowledgeReasoningEffort } from '@dt/contracts'
+import type { KnowledgeChatReasoningEffort } from '@dt/contracts'
 import type { RunState } from '@/features/ai/conversationSender'
 import {
   runKnowledgeTurn,
@@ -38,10 +38,10 @@ export interface KnowledgeSenderParts {
  */
 export function createKnowledgeSender(
   parts: KnowledgeSenderParts,
-): (text: string, effort?: KnowledgeReasoningEffort) => Promise<void> {
+): (text: string, effort?: KnowledgeChatReasoningEffort) => Promise<void> {
   return async function send(
     text: string,
-    effort?: KnowledgeReasoningEffort,
+    effort?: KnowledgeChatReasoningEffort,
   ): Promise<void> {
     const id = parts.sessionId()
     if (id === null) {

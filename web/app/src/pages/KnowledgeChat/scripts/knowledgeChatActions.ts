@@ -1,7 +1,7 @@
 /** @fileoverview 知识库对话页的会话管理、检索范围与消息发送操作。 */
 import {
   KNOWLEDGE_CHAT_CONFLICT_CODE,
-  type KnowledgeReasoningEffort,
+  type KnowledgeChatReasoningEffort,
 } from '@dt/contracts'
 
 import { BizError } from '@/api/client'
@@ -219,7 +219,7 @@ export async function remove(
 export async function send(
   state: KnowledgeChatState,
   text: string,
-  effort?: KnowledgeReasoningEffort,
+  effort?: KnowledgeChatReasoningEffort,
 ): Promise<void> {
   const wanted = text.trim()
   if (wanted === '' || state.chat.isRunning.value) return
@@ -239,7 +239,7 @@ export async function send(
 async function startFirstTurn(
   state: KnowledgeChatState,
   text: string,
-  effort?: KnowledgeReasoningEffort,
+  effort?: KnowledgeChatReasoningEffort,
 ): Promise<void> {
   state.error.value = ''
   state.isCreating.value = true

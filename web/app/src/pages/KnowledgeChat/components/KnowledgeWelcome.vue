@@ -15,7 +15,9 @@ defineEmits<{ starter: [text: string] }>()
       <span>让知识触手可及</span>
     </p>
     <h2>带上好奇心，一起找答案</h2>
-    <p class="knowledge-welcome__hint">可检索知识库资料或查询实时数据。</p>
+    <p class="knowledge-welcome__hint">
+      可检索知识库资料、查询实时与历史点位、开展数据分析并绘制流程图。
+    </p>
     <div class="knowledge-welcome__starters">
       <DtButton
         v-for="one in starters"
@@ -38,15 +40,19 @@ defineEmits<{ starter: [text: string] }>()
     <ul class="knowledge-welcome__caps" aria-label="支持能力">
       <li>
         <DtIcon name="sparkles" :size="12" />
-        <span>支持连续追问</span>
+        <span>知识检索与溯源</span>
       </li>
       <li>
-        <DtIcon name="layers" :size="12" />
-        <span>可选择知识库范围</span>
+        <DtIcon name="activity" :size="12" />
+        <span>实时与历史点位</span>
       </li>
       <li>
-        <DtIcon name="link" :size="12" />
-        <span>回答中的引用可供核对</span>
+        <DtIcon name="chart-mixed" :size="12" />
+        <span>数据分析与图表</span>
+      </li>
+      <li>
+        <DtIcon name="workflow" :size="12" />
+        <span>流程图自动绘制</span>
       </li>
     </ul>
   </section>
