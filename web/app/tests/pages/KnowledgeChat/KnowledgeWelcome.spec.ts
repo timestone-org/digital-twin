@@ -1,6 +1,8 @@
 /**
- * @fileoverview 知识库对话欢迎区快捷问题与时间线空态插槽测试。
+ * @fileoverview 知识库对话欢迎区快捷问题、矮视口紧凑排版与时间线空态插槽测试。
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import KnowledgeWelcome from '@/pages/KnowledgeChat/components/KnowledgeWelcome.vue'
@@ -14,6 +16,36 @@ it('快捷问题保持完整文本并发出一次事件', async () => {
   await wrapper.get('button').trigger('click')
   expect(wrapper.emitted('starter')).toEqual([['查看设备温度']])
   expect(wrapper.get('img').attributes('alt')).toBe('')
+})
+
+/** 验证欢迎区在 720p 矮桌面视口下采用横向紧凑头图与压缩卡片高度，避免裁切快捷提问和能力标签。 */
+it('矮桌面视口切换为横向紧凑头图并收紧卡片高度', () => {
+  const wrapper = mount(KnowledgeWelcome, {
+    props: { starters: ['问题一', '问题二', '问题三', '问题四'] },
+  })
+  expect(wrapper.find('.knowledge-welcome__hero').exists()).toBe(true)
+  expect(wrapper.find('.knowledge-welcome__intro').exists()).toBe(true)
+
+  const source = readFileSync(
+    join(
+      process.cwd(),
+      'app',
+      'src',
+      'pages',
+      'KnowledgeChat',
+      'components',
+      'KnowledgeWelcome.vue',
+    ),
+    'utf8',
+  )
+  const shortViewportBlock =
+    /@media\s*\(min-width:\s*641px\)\s*and\s*\(max-height:\s*800px\)\s*\{([\s\S]*?)\n\}/.exec(
+      source,
+    )?.[1] ?? ''
+  expect(shortViewportBlock).toContain('.knowledge-welcome__hero')
+  expect(shortViewportBlock).toContain('flex-direction: row')
+  expect(shortViewportBlock).toContain('width: 5.5rem')
+  expect(shortViewportBlock).toContain('min-height: 3rem')
 })
 
 /** 时间线欢迎插槽相关测试。 */

@@ -243,9 +243,7 @@ async function remove(): Promise<void> {
       />
     </template>
 
-    <div
-      class="flex h-full min-h-0 w-full max-w-6xl flex-col gap-3 overflow-y-auto"
-    >
+    <div class="flex h-full min-h-0 w-full flex-col gap-3 overflow-y-auto">
       <DtNotice v-if="error" intent="danger">{{ error }}</DtNotice>
 
       <template v-if="model">

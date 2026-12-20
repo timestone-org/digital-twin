@@ -85,6 +85,7 @@ const emit = defineEmits<{
 }>()
 
 const ZOOM_RATIO = 1.25 // 单次缩放按键倍率
+const TOOLBAR_BOTTOM_INSET = 56 // 底部悬浮工具栏预留安全留白像素
 
 const host = ref<HTMLElement | null>(null)
 const view = useCanvasViewport(host)
@@ -303,7 +304,7 @@ function fitAll(sizes?: LayoutSizes, options?: FitOptions): void {
   const rects = anchors.rectsOf(props.graph)
   view.fit(
     sizes ? rects.map((rect) => ({ ...rect, ...sizes.get(rect.id) })) : rects,
-    options,
+    { bottomInset: TOOLBAR_BOTTOM_INSET, ...options },
   )
 }
 

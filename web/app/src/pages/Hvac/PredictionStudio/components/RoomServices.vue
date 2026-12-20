@@ -17,7 +17,7 @@ function detail(id: string, target: string) {
 </script>
 <template>
   <section
-    class="max-w-[100rem] rounded-lg border border-border-subtle bg-surface-raised p-5"
+    class="w-full min-w-0 rounded-lg border border-border-subtle bg-surface-raised p-5"
   >
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-display text-base font-semibold">预测配置</h3>

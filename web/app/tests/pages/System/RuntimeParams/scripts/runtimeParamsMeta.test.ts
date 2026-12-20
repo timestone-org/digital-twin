@@ -9,6 +9,7 @@ import {
   formatParamAudit,
   formatRuntimeParamValue,
   isDangerousChange,
+  splitEnvNameSegments,
   tierIntent,
 } from '@/pages/System/RuntimeParams/scripts/runtimeParamsMeta'
 
@@ -108,5 +109,21 @@ describe('值、档位与审计文案格式化', () => {
         makeItem({ updatedByName: 'alice', previousValue: null }),
       ),
     ).toBe('由 alice 改自 —')
+  })
+
+  /** 验证环境变量名按下划线切分并在非末段标记可断点，拼接后与原名逐字一致。 */
+  it('按 _ 语义切分环境变量名且不改变原文字符', () => {
+    const segments = splitEnvNameSegments('KNOWLEDGE_EMBEDDING_DIMENSIONS')
+    expect(segments).toEqual([
+      { key: '0-KNOWLEDGE_', text: 'KNOWLEDGE_', hasBreak: true },
+      { key: '1-EMBEDDING_', text: 'EMBEDDING_', hasBreak: true },
+      { key: '2-DIMENSIONS', text: 'DIMENSIONS', hasBreak: false },
+    ])
+    expect(segments.map((item) => item.text).join('')).toBe(
+      'KNOWLEDGE_EMBEDDING_DIMENSIONS',
+    )
+    expect(splitEnvNameSegments('TIMEOUT')).toEqual([
+      { key: '0-TIMEOUT', text: 'TIMEOUT', hasBreak: false },
+    ])
   })
 })

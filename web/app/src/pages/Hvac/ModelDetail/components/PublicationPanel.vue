@@ -210,7 +210,7 @@ async function publishNow(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 max-w-6xl flex-col gap-4">
+  <div class="flex w-full min-w-0 flex-col gap-4">
     <DtNotice
       v-if="hasStartup(mode) && !state.hasArtifact.value"
       intent="warning"

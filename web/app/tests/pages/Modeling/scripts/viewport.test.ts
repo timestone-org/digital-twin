@@ -127,6 +127,88 @@ describe('视口', () => {
     ])
     expect(view.viewport.zoom).toBeLessThan(READABLE_FIT_ZOOM)
   })
+
+  /** 验证指定底部安全留白时适应视图将内容居中于工具栏上方可用区域。 */
+  it('指定 bottomInset 时为底部工具栏预留安全留白并将节点上移居中', () => {
+    const { view } = setupViewport(hostAt(0, 0))
+    view.observe()
+
+    view.fit([{ left: 100, top: 100, width: 200, height: 120 }], {
+      bottomInset: 60,
+    })
+
+    const centerY = 48 + (600 - 48 - (48 + 60)) / 2
+    expect(view.viewport.top).toBeCloseTo(
+      centerY - (100 + 120 / 2) * view.viewport.zoom,
+      6,
+    )
+  })
+
+  /** 验证视口缩小时未手动平移则自动重适配，已手动平移则保持视口中心锚点。 */
+  it('宿主视口缩小后未手动平移时自动重新适应视图，手动平移后按中心补偿位置', () => {
+    /** 支持主动派发尺寸变化回调的测试观察器。 */
+    class FakeResizeObserver implements ResizeObserver {
+      private readonly callback: ResizeObserverCallback
+      observe = vi.fn()
+      disconnect = vi.fn()
+      unobserve = vi.fn()
+      /**
+       * 捕获宿主尺寸变化回调供测试主动触发。
+       * @param callback 尺寸变化回调
+       */
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+        observers.push(this)
+      }
+      /** 主动触发一次尺寸变更回调。 */
+      trigger(): void {
+        this.callback([], this)
+      }
+    }
+    const observers: FakeResizeObserver[] = []
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    try {
+      const host = hostAt(0, 0)
+      Object.defineProperties(host, {
+        clientWidth: { value: 1600, configurable: true },
+        clientHeight: { value: 900, configurable: true },
+      })
+      const { view, wrapper } = setupViewport(host)
+      view.observe()
+
+      const rects = [{ left: 0, top: 0, width: 800, height: 260 }]
+      view.fit(rects, { minZoom: READABLE_FIT_ZOOM, bottomInset: 56 })
+      const topAt1080p = view.viewport.top
+
+      Object.defineProperties(host, {
+        clientWidth: { value: 1000, configurable: true },
+        clientHeight: { value: 540, configurable: true },
+      })
+      observers[0]?.trigger()
+
+      expect(view.viewport.top).toBeLessThan(topAt1080p)
+      const bottomAt720p = view.viewport.top + 260 * view.viewport.zoom
+      expect(bottomAt720p).toBeLessThanOrEqual(540 - 56)
+
+      view.pan(40, -20)
+      const manualZoom = view.viewport.zoom
+      const manualTop = view.viewport.top
+      const manualLeft = view.viewport.left
+
+      Object.defineProperties(host, {
+        clientWidth: { value: 1200, configurable: true },
+        clientHeight: { value: 640, configurable: true },
+      })
+      observers[0]?.trigger()
+
+      expect(view.viewport.zoom).toBe(manualZoom)
+      expect(view.viewport.left).toBeCloseTo(manualLeft + 100, 6)
+      expect(view.viewport.top).toBeCloseTo(manualTop + 50, 6)
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 /**

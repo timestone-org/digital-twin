@@ -268,7 +268,7 @@ onBeforeUnmount(read.cancel)
 
 <template>
   <section
-    class="flex w-full min-w-0 max-w-6xl flex-col gap-4 rounded-lg border border-border-subtle bg-surface-raised p-5"
+    class="flex w-full min-w-0 flex-col gap-4 rounded-lg border border-border-subtle bg-surface-raised p-5"
   >
     <header
       class="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3"

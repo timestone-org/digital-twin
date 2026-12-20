@@ -134,4 +134,35 @@ describe('RuntimeParams 跨模块全局搜索', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('均未找到')
   })
+
+  /** 验证参数列表中环境变量名使用按词断行与下划线断点，避免 720p 下 break-all 硬拆孤字。 */
+  it('环境变量名使用 break-words 与 wbr 下划线断点并收紧右侧固定列宽', async () => {
+    const first = runtimeGroups[0]
+    if (!first) throw new Error('runtimeGroups 至少需要一个分组')
+    vi.spyOn(runtimeApi, 'listRuntimeParams').mockResolvedValue([
+      param(
+        first.section,
+        'embedding_dimensions',
+        '知识库嵌入维数',
+        'KNOWLEDGE_EMBEDDING_DIMENSIONS',
+      ),
+    ])
+
+    const wrapper = mount(RuntimeParamsPage, {
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+
+    const code = wrapper.get('table code')
+    expect(code.text()).toBe('KNOWLEDGE_EMBEDDING_DIMENSIONS')
+    expect(code.classes()).toContain('break-words')
+    expect(code.classes()).not.toContain('break-all')
+    expect(code.findAll('wbr')).toHaveLength(2)
+
+    const colWidths = wrapper
+      .findAll('colgroup col')
+      .map((col) => col.attributes('style') ?? '')
+    expect(colWidths).toContain('width: 9.5rem;')
+    expect(colWidths).toContain('width: 4.5rem;')
+  })
 })
