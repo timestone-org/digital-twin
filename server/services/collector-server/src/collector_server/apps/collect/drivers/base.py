@@ -1,4 +1,4 @@
-"""定义协议无关的采集驱动接口与数据结构（COLLECT_DESIGN.md §4.1、ADR-0011）。"""
+"""定义协议无关的采集驱动接口与数据结构。"""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -14,7 +14,7 @@ from collectwire import (
 )
 from timeseries import Quality
 
-# 点位值同步回调：点位编码、值、毫秒时间戳、质量
+# 点位值同步回调（零 await）：点位编码、值、毫秒时间戳、质量
 ValueSink = Callable[[str, object, int, Quality], None]
 
 # 单次采样结果：值、毫秒时间戳、质量

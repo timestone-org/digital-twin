@@ -37,7 +37,8 @@ _logger = get_logger("realtime.ws")
 
 router = APIRouter(prefix=API_PREFIX, tags=["realtime"])
 
-AUTH_SUBPROTOCOL = "dt.auth"  # 登录态子协议标记
+# 登录态子协议标记
+AUTH_SUBPROTOCOL = "dt.auth"
 PUBLIC_SUBPROTOCOL = "dt.public"  # 匿名票据子协议标记
 SUBPROTOCOL_MARKERS = (AUTH_SUBPROTOCOL, PUBLIC_SUBPROTOCOL)  # 合法标记集合
 CLOSE_UNAUTHENTICATED = 1008  # 鉴权失败关闭码
