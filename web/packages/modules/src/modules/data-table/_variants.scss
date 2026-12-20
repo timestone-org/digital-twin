@@ -110,9 +110,18 @@
 }
 
 .dtb-name {
-  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
   color: var(--dtb-name-color, var(--text-secondary));
   font-size: var(--dtb-name-size, 13px);
+}
+
+.dtb-name-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

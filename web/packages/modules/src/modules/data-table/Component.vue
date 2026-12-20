@@ -3,6 +3,7 @@
  * @fileoverview 数据表格模块渲染组件，用于展示表头、数据行、单元格状态与行依据入口。
  */
 import type { InteractionEvent, ModuleMeta } from '@dt/contracts'
+import { DtIcon } from '@dt/ui'
 import { computed, inject, ref } from 'vue'
 import { TABLE_EVIDENCE, type TableEvidence } from '../../shared/tableEvidence'
 
@@ -113,18 +114,19 @@ function onPick(row: TableRowView, event: MouseEvent): void {
           @click="onPick(row, $event)"
         >
           <span class="dtb-name" role="rowheader" :title="row.name">
+            <span class="dtb-name-text">{{ row.name }}</span>
             <button
               v-if="showEvidence && meta?.nodeId"
               type="button"
               class="dtb-evidence"
               data-test="table-evidence"
+              title="查看依据"
               :aria-label="row.name + ' 查看依据'"
               @click.stop="inspectRow(row)"
               @keydown.stop
             >
-              依据
+              <DtIcon name="scan-eye" :size="12" aria-hidden="true" />
             </button>
-            {{ row.name }}
           </span>
           <span
             v-for="cell in row.cells"
@@ -156,18 +158,58 @@ function onPick(row: TableRowView, event: MouseEvent): void {
 
 <style scoped lang="scss">
 @use './variants';
+
 .dtb-evidence {
-  margin-right: 6px;
-  border: 1px solid currentColor;
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
+  background: var(--surface-base);
   color: var(--accent-on-surface);
+  box-shadow: -0.375rem 0 0.5rem var(--surface-base);
   cursor: pointer;
-  padding: 1px 5px;
-  font-size: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition:
+    opacity 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.dtb-row:hover .dtb-evidence,
+.dtb-row:focus-within .dtb-evidence,
+.dtb-row--active .dtb-evidence {
+  opacity: 1;
   pointer-events: auto;
 }
+
+.dtb-evidence:hover,
+.dtb-evidence:focus-visible {
+  border-color: var(--accent-primary);
+}
+
 .dtb-row.dtb-row--active {
   outline: 2px solid var(--accent-primary);
   outline-offset: -2px;
+}
+
+@media (hover: none) {
+  .dtb-evidence {
+    opacity: 0.72;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtb-evidence {
+    transition: none;
+  }
 }
 </style>

@@ -204,3 +204,30 @@ describe('读数颜色', () => {
     )
   })
 })
+
+/** 校验行依据入口采用绝对定位浮层且默认隐藏，不侵占行名宽度。 */
+describe('行依据入口样式契约', () => {
+  /** 校验行名文本独占列宽且依据按钮按悬停、聚焦与激活态显隐。 */
+  it('依据按钮脱离文档流浮层显示，常态隐藏以保留完整行名空间', () => {
+    const componentSource = readFileSync(
+      join(
+        process.cwd(),
+        'packages',
+        'modules',
+        'src',
+        'modules',
+        'data-table',
+        'Component.vue',
+      ),
+      'utf8',
+    )
+    const variantsSource = styleSource()
+    expect(variantsSource).toContain('.dtb-name-text')
+    expect(variantsSource).toContain('text-overflow: ellipsis')
+    expect(componentSource).toContain('position: absolute')
+    expect(componentSource).toContain('opacity: 0')
+    expect(componentSource).toContain('.dtb-row:hover .dtb-evidence')
+    expect(componentSource).toContain('.dtb-row:focus-within .dtb-evidence')
+    expect(componentSource).toContain('.dtb-row--active .dtb-evidence')
+  })
+})

@@ -387,7 +387,12 @@ describe('行的 key', () => {
 
 /** 校验查看依据操作按原始行列定位且不触发行联动。 */
 it('运行页提供查看依据时按原始行和列键定位，不触发行联动', async () => {
-  const calls: unknown[] = []
+  const calls: Array<{
+    nodeId: string
+    name: string
+    clear: () => void
+    cells: Array<{ fieldKey: string }>
+  }> = []
   const wrapper = mount(Component, {
     props: {
       config: { ...DEFAULTS, columns: TWO_COLUMNS, rows: TWO_ROWS },
@@ -396,18 +401,42 @@ it('运行页提供查看依据时按原始行和列键定位，不触发行联�
     },
     global: {
       provide: {
-        'dt.tableEvidence': (payload: unknown) => calls.push(payload),
+        'dt.tableEvidence': (payload: {
+          nodeId: string
+          name: string
+          clear: () => void
+          cells: Array<{ fieldKey: string }>
+        }) => calls.push(payload),
       },
     },
   })
   const buttons = wrapper.findAll('[data-test="table-evidence"]')
   expect(buttons).toHaveLength(2)
+  expect(buttons[0]?.text()).toBe('')
+  expect(buttons[0]?.attributes('title')).toBe('查看依据')
+  expect(buttons[0]?.attributes('aria-label')).toBe('1# 机 查看依据')
+  expect(buttons[0]?.find('svg').exists()).toBe(true)
+  expect(wrapper.findAll('.dtb-name-text').map((el) => el.text())).toEqual([
+    '1# 机',
+    '2# 机',
+  ])
+  expect(wrapper.findAll('.dtb-name').map((el) => el.text())).toEqual([
+    '1# 机',
+    '2# 机',
+  ])
+
   await buttons[1]?.trigger('click')
   expect(calls[0]).toMatchObject({
     nodeId: 'node-1',
     name: '2# 机',
     cells: [{ fieldKey: 'cellValues[1].c1' }, { fieldKey: 'cellValues[1].c3' }],
   })
+  expect(wrapper.findAll('.dtb-row')[1]?.classes()).toContain('dtb-row--active')
+  calls[0]?.clear()
+  await wrapper.vm.$nextTick()
+  expect(wrapper.findAll('.dtb-row')[1]?.classes()).not.toContain(
+    'dtb-row--active',
+  )
   expect(wrapper.emitted('interaction')).toBeUndefined()
   wrapper.unmount()
 })
