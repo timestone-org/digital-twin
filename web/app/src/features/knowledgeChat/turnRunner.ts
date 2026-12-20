@@ -1,8 +1,8 @@
-/** @fileoverview 知识库对话单回合执行入口，支持反问、引用提取与采集客户端工具调用。 */
+/** @fileoverview 知识库对话单回合执行入口，支持反问、引用提取、点位查询与可视化工具调用。 */
 import type {
   KnowledgeChatAdvanceIn,
+  KnowledgeChatReasoningEffort,
   KnowledgeCitation,
-  KnowledgeReasoningEffort,
 } from '@dt/contracts'
 
 import {
@@ -10,13 +10,23 @@ import {
   isBuiltinTool,
   runBuiltinTool,
 } from '@/features/ai/builtinTools'
+import { HISTORY_TOOLS, runHistoryTool } from './historyTools'
 import { LIVE_TOOLS, runLiveTool } from './liveTools'
+import { VISUAL_TOOLS, runVisualTool } from './visualTools'
 import { UnsupportedTool } from '@/features/ai/surfaces'
 import { runLoop, type LoopSink } from '@/features/ai/turnLoop'
 
 export type { LoopSink as KnowledgeRunnerSink } from '@/features/ai/turnLoop'
 
-/** 推进一个回合，逐块交出事件流。 */
+// 知识库对话页向后端声明的全部客户端工具清单
+export const KNOWLEDGE_CLIENT_TOOLS = [
+  ...BUILTIN_CLIENT_TOOLS,
+  ...LIVE_TOOLS,
+  ...HISTORY_TOOLS,
+  ...VISUAL_TOOLS,
+] as const
+
+/** 推进对话回合并逐帧产出事件流的流式接口类型。 */
 export type KnowledgeAdvanceStream = (
   sessionId: string,
   body: KnowledgeChatAdvanceIn,
@@ -29,7 +39,7 @@ export const MAX_ROUNDS = 20 // 单回合客户端工具往返次数上限
 export interface KnowledgeRunnerInput {
   advance: KnowledgeAdvanceStream
   sessionId: string
-  effort?: KnowledgeReasoningEffort | undefined
+  effort?: KnowledgeChatReasoningEffort | undefined
   userText: string
   signal?: AbortSignal | undefined
   onTitled?: ((title: string, rowVersion: number) => void) | undefined
@@ -53,7 +63,7 @@ export async function runKnowledgeTurn(
         ...(input.effort === undefined
           ? {}
           : { reasoning_effort: input.effort }),
-        client_tools: [...BUILTIN_CLIENT_TOOLS, ...LIVE_TOOLS],
+        client_tools: [...KNOWLEDGE_CLIENT_TOOLS],
       }),
       userText: input.userText,
       signal: input.signal,
@@ -108,7 +118,7 @@ function isCitation(one: unknown): one is KnowledgeCitation {
 }
 
 /**
- * 分发客户端工具调用至内建反问工具或采集只读工具。
+ * 分发客户端工具调用至内建反问、采集查询与可视化卡片处理器。
  * @param call 工具调用请求
  * @param signal 请求取消信号
  */
@@ -119,6 +129,10 @@ async function dispatch(
   signal?.throwIfAborted()
   if (LIVE_TOOLS.some((name) => name === call.name))
     return runLiveTool(call, signal)
+  if (HISTORY_TOOLS.some((name) => name === call.name))
+    return runHistoryTool(call, signal)
+  if (VISUAL_TOOLS.some((name) => name === call.name))
+    return runVisualTool(call, signal)
   if (isBuiltinTool(call.name)) return runBuiltinTool(call)
   throw new UnsupportedTool(call.name)
 }

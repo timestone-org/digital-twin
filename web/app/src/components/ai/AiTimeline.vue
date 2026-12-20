@@ -2,12 +2,13 @@
 /** @fileoverview 助手对话时间线组件，统一展示消息、思考过程、步骤卡片、提问卡片与引用，并支持复制回答与回到底部。 */
 import { nextTick, onUnmounted, ref, watch } from 'vue'
 import type { AssistantAskAnswer } from '@dt/contracts'
-import { DtButton, DtIcon, DtMarkdown } from '@dt/ui'
+import { DtButton, DtIcon } from '@dt/ui'
 
 import AiAskCard from '@/components/ai/AiAskCard.vue'
 import AiCitations from '@/components/ai/AiCitations.vue'
 import AiCoreIcon from '@/components/ai/AiCoreIcon.vue'
 import AiReasoning from '@/components/ai/AiReasoning.vue'
+import AiReplyBody from '@/components/ai/AiReplyBody.vue'
 import AiToolCard from '@/components/ai/AiToolCard.vue'
 import type { ChatEntry } from '@/features/ai/conversationLog'
 import { withoutToolCallBlocks } from '@/features/ai/toolCallText'
@@ -175,7 +176,10 @@ onUnmounted(() => {
               />
             </div>
             <div class="ai-said__content">
-              <DtMarkdown :text="withoutToolCallBlocks(entry.text)" />
+              <AiReplyBody
+                :text="withoutToolCallBlocks(entry.text)"
+                :streaming="entry.isStreaming === true"
+              />
             </div>
           </li>
           <AiReasoning

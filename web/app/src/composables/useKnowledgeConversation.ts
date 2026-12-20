@@ -2,8 +2,8 @@
 import { computed, onScopeDispose, ref, shallowRef, type Ref } from 'vue'
 import type {
   AssistantAskAnswer,
+  KnowledgeChatReasoningEffort,
   KnowledgeChatSessionDetail,
-  KnowledgeReasoningEffort,
 } from '@dt/contracts'
 
 import { createBufferedLog } from '@/features/knowledgeChat/bufferedLog'
@@ -30,7 +30,7 @@ export interface KnowledgeConversation {
   /** 是否正在等待用户回答提问。 */
   isAsking: Ref<boolean>
   /** 发送消息并执行一个对话回合。 */
-  send: (text: string, effort?: KnowledgeReasoningEffort) => Promise<void>
+  send: (text: string, effort?: KnowledgeChatReasoningEffort) => Promise<void>
   /** 终止当前进行中的回合。 */
   stop: () => void
   /** 清空当前展示的消息时间线。 */

@@ -300,7 +300,7 @@ export interface KnowledgeChatToolResult {
 
 /** 推进知识库对话回合的请求参数。 */
 export interface KnowledgeChatAdvanceIn {
-  reasoning_effort?: KnowledgeReasoningEffort | null
+  reasoning_effort?: KnowledgeChatReasoningEffort | null
   user_text?: string | null
   tool_results?: KnowledgeChatToolResult[]
   client_tools?: string[]
@@ -308,6 +308,9 @@ export interface KnowledgeChatAdvanceIn {
 
 /** 知识库对话推理力度档位。 */
 export type KnowledgeReasoningEffort = 'low' | 'medium' | 'high'
+
+/** 知识库对话请求可选的推理力度档位，包含关闭思考模式。 */
+export type KnowledgeChatReasoningEffort = 'none' | KnowledgeReasoningEffort
 
 export const KNOWLEDGE_CHAT_CONFLICT_CODE = ERROR_CODES.knowledgeChatConflict // 对话版本冲突错误码
 

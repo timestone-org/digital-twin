@@ -43,11 +43,17 @@ function headingTag(level: number): string {
       <p v-else-if="block.kind === 'paragraph'" class="md__p">
         <MarkdownSpans :spans="block.spans" />
       </p>
-      <pre
+      <slot
         v-else-if="block.kind === 'code'"
-        class="md__pre"
-        :data-lang="block.lang"
-      ><code>{{ block.text }}</code></pre>
+        name="code"
+        :lang="block.lang"
+        :text="block.text"
+      >
+        <pre
+          class="md__pre"
+          :data-lang="block.lang"
+        ><code>{{ block.text }}</code></pre>
+      </slot>
       <hr v-else-if="block.kind === 'rule'" class="md__rule" />
       <MarkdownTable
         v-else-if="block.kind === 'table'"

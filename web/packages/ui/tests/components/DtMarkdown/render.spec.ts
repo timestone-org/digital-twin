@@ -208,4 +208,17 @@ describe('解析复杂度与 ReDoS 防护', () => {
     expect(wrapper.find('em').text()).toBe('斜体')
     expect(wrapper.text()).toContain('point_name_1')
   })
+
+  /** 验证具名插槽 #code 可接管特定语言围栏代码块的渲染。 */
+  it('具名插槽 #code 可接管特定语言围栏代码块的渲染', () => {
+    const wrapper = mount(DtMarkdown, {
+      props: { text: '```mermaid\nflowchart TD\nA-->B\n```' },
+      slots: {
+        code: (slotProps: { lang: string; text: string }) =>
+          `[${slotProps.lang}]${slotProps.text}`,
+      },
+    })
+    expect(wrapper.find('pre').exists()).toBe(false)
+    expect(wrapper.text()).toBe('[mermaid]flowchart TD\nA-->B')
+  })
 })

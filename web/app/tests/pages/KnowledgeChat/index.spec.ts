@@ -261,7 +261,7 @@ describe('首屏', () => {
     ])
     expect(wrapper.get('main aside').text()).toContain('锅炉那几台')
     expect(wrapper.getComponent(ChatPanel).text()).toContain(
-      '可检索知识库资料或查询实时数据',
+      '可检索知识库资料、查询实时与历史点位',
     )
   })
 
@@ -271,7 +271,7 @@ describe('首屏', () => {
 
     expect(wrapper.text()).toContain('锅炉那几台')
     expect(api.readSession).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('可检索知识库资料或查询实时数据')
+    expect(wrapper.text()).toContain('可检索知识库资料、查询实时与历史点位')
   })
 
   /** 验证无标题会话展示默认占位名称。 */
@@ -624,6 +624,9 @@ describe('发一句', () => {
       'user.ask',
       'collect.search_points',
       'collect.watch_point',
+      'collect.query_history',
+      'diagram.render',
+      'chart.render',
     ])
     expect(body).not.toHaveProperty('surface_kind')
   })
@@ -637,7 +640,7 @@ describe('发一句', () => {
 
     const starter = wrapper
       .findAll('button')
-      .find((one) => one.text().includes('润滑周期'))
+      .find((one) => one.text().includes('流程图'))
     await starter?.trigger('click')
     await flushPromises()
 
@@ -765,7 +768,7 @@ describe('面板标题栏', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('上限 65 ℃')
-    expect(wrapper.text()).toContain('可检索知识库资料或查询实时数据')
+    expect(wrapper.text()).toContain('可检索知识库资料、查询实时与历史点位')
     api.createSession.mockResolvedValue(sessionOf('s10'))
     await wrapper.find('textarea').setValue('再问一句')
     await wrapper.find('button[aria-label="发送"]').trigger('click')

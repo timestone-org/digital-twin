@@ -14,10 +14,10 @@ const confirm = useConfirm()
 
 // 空态快捷开场提问列表
 const STARTERS = [
-  '这套资料里有哪些设备？',
-  '冷却水出口温度的上限是多少？',
-  '润滑周期是怎么规定的？',
-  '我想查看设备的实时温度',
+  '这套资料里有哪些核心设备与运行标准？',
+  '我想查看设备的实时温度与报警设定值',
+  '帮我分析近7天冷机功率趋势并画对比图',
+  '按知识库规程绘制冷机异常排查流程图',
 ] as const
 
 /** 当前选中对话的标题，未选中时为 null。 */
@@ -49,7 +49,10 @@ onMounted(() => void page.reload())
 </script>
 
 <template>
-  <AppShell title="知识库对话" subtitle="查阅资料、查看采集点位的实时数据">
+  <AppShell
+    title="智能问答"
+    subtitle="查阅知识库、监控与分析点位数据、绘制流程图"
+  >
     <template #actions>
       <DtButton
         size="sm"

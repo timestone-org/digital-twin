@@ -23,5 +23,37 @@
       "collect.search_points",
       "collect.watch_point"
     ]
+  },
+  {
+    "name": "knowledge-flowchart",
+    "title": "流程图与架构图绘制",
+    "required_codes": [
+      "knowledge:use"
+    ],
+    "server_tools": [
+      "kb.list_bases",
+      "kb.search",
+      "kb.read_chunk"
+    ],
+    "client_tools": [
+      "diagram.render"
+    ]
+  },
+  {
+    "name": "knowledge-data-analysis",
+    "title": "工业数据分析与可视化",
+    "required_codes": [
+      "knowledge:use"
+    ],
+    "server_tools": [
+      "analysis.compute",
+      "kb.list_bases",
+      "kb.search"
+    ],
+    "client_tools": [
+      "collect.search_points",
+      "collect.query_history",
+      "chart.render"
+    ]
   }
 ]

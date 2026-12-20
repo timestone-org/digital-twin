@@ -3,15 +3,23 @@
 import { computed, ref, onScopeDispose, provide } from 'vue'
 import { LIVE_SOURCES, createLiveSources } from '../scripts/liveSources'
 import { livePointOfStep } from '@/features/knowledgeChat/liveTools'
+import {
+  chartOfStep,
+  diagramOfStep,
+  type ChartArtifact,
+  type DiagramArtifact,
+} from '@/features/knowledgeChat/visualTools'
 import type { EffortSelection } from '@/features/knowledgeChat/reasoningEffort'
+import ChatChartCard from './ChatChartCard.vue'
+import ChatDiagramCard from './ChatDiagramCard.vue'
 import ChatLivePoint from './ChatLivePoint.vue'
 import ChatStepGroup from './ChatStepGroup.vue'
 import { groupChatSteps } from '../scripts/chatStepGroups'
 import { liveCardRows } from '../scripts/liveCardRows'
 import { MAX_ACTIVE_LIVE_CARDS } from '@/config/app'
 import type {
+  KnowledgeChatReasoningEffort,
   KnowledgeChatScopeBase,
-  KnowledgeReasoningEffort,
 } from '@dt/contracts'
 import { DtCard, DtTag } from '@dt/ui'
 
@@ -45,9 +53,29 @@ const sources = createLiveSources()
 provide(LIVE_SOURCES, sources)
 onScopeDispose(sources.dispose)
 const cardRows = computed(() => liveCardRows(props.chat.entries.value))
-const grouped = computed(() =>
-  groupChatSteps(cardRows.value.entries, new Set(cardRows.value.rows.keys())),
-)
+const visualCards = computed(() => {
+  const diagrams = new Map<string, readonly DiagramArtifact[]>()
+  const charts = new Map<string, readonly ChartArtifact[]>()
+  for (const entry of cardRows.value.entries) {
+    if (entry.step === undefined) continue
+    const diagram = diagramOfStep(entry.step)
+    if (diagram !== null) {
+      diagrams.set(entry.id, [diagram])
+      continue
+    }
+    const chart = chartOfStep(entry.step)
+    if (chart !== null) charts.set(entry.id, [chart])
+  }
+  return { diagrams, charts }
+})
+const grouped = computed(() => {
+  const pinned = new Set<string>([
+    ...cardRows.value.rows.keys(),
+    ...visualCards.value.diagrams.keys(),
+    ...visualCards.value.charts.keys(),
+  ])
+  return groupChatSteps(cardRows.value.entries, pinned)
+})
 const effectiveLiveCardLimit = computed(() =>
   props.liveCardLimit !== undefined && props.liveCardLimit > 0
     ? props.liveCardLimit
@@ -74,7 +102,7 @@ const chatMood = computed(() =>
 
 const effort = ref<EffortSelection>('default')
 const emit = defineEmits<{
-  send: [text: string, effort?: KnowledgeReasoningEffort | undefined]
+  send: [text: string, effort?: KnowledgeChatReasoningEffort | undefined]
   scope: [ids: string[] | null]
 }>()
 /**
@@ -110,7 +138,7 @@ function send(text: string): void {
     <AiTimeline
       :entries="grouped.entries"
       :starters="starters"
-      empty-title="知识检索与实时数据查询"
+      empty-title="知识检索、点位分析与流程图绘制"
       @starter="send"
       @answer="chat.answerAsk"
     >
@@ -129,6 +157,20 @@ function send(text: string): void {
             />
           </ul>
         </li>
+        <template v-else-if="visualCards.diagrams.has(entryId)">
+          <ChatDiagramCard
+            v-for="diagram in visualCards.diagrams.get(entryId)"
+            :key="`${entryId}-${diagram.title}`"
+            :diagram="diagram"
+          />
+        </template>
+        <template v-else-if="visualCards.charts.has(entryId)">
+          <ChatChartCard
+            v-for="chart in visualCards.charts.get(entryId)"
+            :key="`${entryId}-${chart.title}`"
+            :chart="chart"
+          />
+        </template>
         <ChatStepGroup v-else :steps="grouped.groups.get(entryId) ?? [step]" />
       </template>
     </AiTimeline>
