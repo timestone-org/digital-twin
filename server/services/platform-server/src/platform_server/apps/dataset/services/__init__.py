@@ -44,6 +44,11 @@ from platform_server.apps.dataset.services.dirty import (
     DIRTY_TABLES_KEY,
     DatasetDirtyLog,
 )
+from platform_server.apps.dataset.services.latest_cache import (
+    CachedLatest,
+    DatasetLatestCache,
+    latest_cache_key,
+)
 from platform_server.apps.dataset.services.recompute_run import (
     RECOMPUTE_STATE_PREFIX,
     RecomputeRunner,
@@ -75,8 +80,10 @@ __all__ = [
     "BackfillJobState",
     "BackfillJobs",
     "BackfillRunner",
+    "CachedLatest",
     "ColumnSpec",
     "DatasetDirtyLog",
+    "DatasetLatestCache",
     "EffectiveRow",
     "EffectiveScan",
     "EffectiveWindow",
@@ -96,6 +103,7 @@ __all__ = [
     "formula_library",
     "formula_service",
     "formula_usage",
+    "latest_cache_key",
     "library_service",
     "offset_segments",
     "parse_boolean",

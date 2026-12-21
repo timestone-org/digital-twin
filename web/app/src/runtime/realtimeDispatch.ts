@@ -180,7 +180,11 @@ function handlePayload(
   if (listeners.length === 0) return
 
   const previous = state.lastSeq.get(frame.topic)
-  if (previous !== undefined) {
+  if (frame.delivery === 'direct') {
+    if (previous === undefined || frame.seq > previous) {
+      state.lastSeq.set(frame.topic, frame.seq)
+    }
+  } else if (previous !== undefined) {
     if (frame.seq <= previous) return
     state.lastSeq.set(frame.topic, frame.seq)
     if (frame.seq > previous + 1) {

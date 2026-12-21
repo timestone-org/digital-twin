@@ -1,6 +1,6 @@
 /** @fileoverview 验证台账标量与公式列在大屏及孪生子编辑器装配中的取数、刷新、过期判定与错误处理。 */
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, ref, type Ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BindingPayload, DashboardNodeView } from '@dt/contracts'
 import { computeModuleValues, useRuntimeData } from '@dt/runtime'
@@ -8,10 +8,15 @@ import type { RuntimeDataSource } from '@dt/runtime'
 
 import * as client from '@/api/client'
 import { toBinding } from '@/api/dashboardWire'
-import { installDashboardSeries } from '@/bootstrap/dashboard'
+import {
+  installDashboardSeries,
+  useDatasetSeriesEpochs,
+} from '@/bootstrap/dashboard'
 import { useDashboardValues } from '@/composables/useDashboardValues'
 import { useTwin2dLiveValues } from '@/pages/Twin2dEditor/scripts/useTwin2dLiveValues'
 import { useTwinLiveValues } from '@/pages/TwinEditor/scripts/useTwinLiveValues'
+import { createDatasetSubscribe } from '@/runtime/datasetStream'
+import type { TopicHandler } from '@/runtime/topicRegistry'
 import { normalizeTwinConfig } from '@dt/twin-config'
 
 vi.mock('@/composables/useRealtimeChannel', () => ({
@@ -152,20 +157,8 @@ beforeEach(() => {
   requestMock = vi
     .fn<typeof client.requestData>()
     .mockImplementation((path: string) => {
-      if (path === '/dataset-tables')
-        return Promise.resolve({
-          items: [
-            {
-              id: 't1',
-              code: 'demo_heat_recovery',
-              collect_mode: 'aggregate',
-              collect_interval_ms: 300000,
-            },
-          ],
-          page: 1,
-          size: 200,
-          total: 1,
-        })
+      if (path !== '/dataset-tables:batch-latest')
+        return Promise.reject(new Error(`未预期的请求：${path}`))
       return latestFailure
         ? Promise.reject(
             new client.BizError(
@@ -176,9 +169,21 @@ beforeEach(() => {
             ),
           )
         : Promise.resolve({
-            ts: latestTimestamp ?? new Date(Date.now() - 300000).toISOString(),
-            values: {},
-            computed: { 烟气余热输出: formulaValue },
+            items: [
+              {
+                code: 'demo_heat_recovery',
+                is_missing: false,
+                ts:
+                  latestTimestamp ??
+                  new Date(Date.now() - 300000).toISOString(),
+                values: {},
+                computed: { 烟气余热输出: formulaValue },
+                column_keys: ['烟气余热输出'],
+                collect_mode: 'aggregate',
+                collect_interval_ms: 300000,
+                is_enabled: true,
+              },
+            ],
           })
     })
   vi.spyOn(client, 'requestData').mockImplementation(requestMock)
@@ -249,9 +254,11 @@ describe('台账标量的屏级装配', () => {
     expect(wrapper.text()).toContain('"value":5.8059097391')
     expect(wrapper.text()).toContain('"total":5.8059097391')
     expect(requestMock).toHaveBeenCalledWith(
-      '/dataset-tables/t1/latest',
+      '/dataset-tables:batch-latest',
       expect.objectContaining({
+        method: 'POST',
         baseUrl: '/api/v1/platform',
+        body: { codes: ['demo_heat_recovery'] },
         signal: expect.any(AbortSignal),
       }),
     )
@@ -262,14 +269,14 @@ describe('台账标量的屏级装配', () => {
   it('一次按表请求，分钟刷新可读到新值；卸载后停止请求', async () => {
     const { wrapper } = mountDashboard()
     await flushPromises()
-    expect(requestMock).toHaveBeenCalledTimes(2)
+    expect(requestMock).toHaveBeenCalledTimes(1)
     formulaValue = 9
     await vi.advanceTimersByTimeAsync(60000)
     expect(wrapper.text()).toContain('"value":9')
-    expect(requestMock).toHaveBeenCalledTimes(4)
+    expect(requestMock).toHaveBeenCalledTimes(2)
     wrapper.unmount()
     await vi.advanceTimersByTimeAsync(120000)
-    expect(requestMock).toHaveBeenCalledTimes(4)
+    expect(requestMock).toHaveBeenCalledTimes(2)
   })
 
   /** 验证刷新在途时不会误将旧值标记为陈旧。 */
@@ -286,23 +293,24 @@ describe('台账标量的屏级装配', () => {
             resolve({
               items: [
                 {
-                  id: 't1',
                   code: 'demo_heat_recovery',
+                  is_missing: false,
+                  ts: new Date().toISOString(),
+                  values: {},
+                  computed: { 烟气余热输出: formulaValue },
+                  column_keys: ['烟气余热输出'],
                   collect_mode: 'aggregate',
                   collect_interval_ms: 300000,
+                  is_enabled: true,
                 },
               ],
-              page: 1,
-              size: 200,
-              total: 1,
             })
           }
-          expect(path).toBe('/dataset-tables')
+          expect(path).toBe('/dataset-tables:batch-latest')
         }),
     )
     await vi.advanceTimersByTimeAsync(60000)
     expect(read()).not.toHaveProperty('isStale')
-    latestTimestamp = new Date().toISOString()
     release?.()
     await flushPromises()
     expect(read()).toMatchObject({ state: 'ok', value: formulaValue })
@@ -391,11 +399,11 @@ describe('台账标量的屏级装配', () => {
     document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
     await vi.advanceTimersByTimeAsync(120000)
-    expect(requestMock).toHaveBeenCalledTimes(2)
+    expect(requestMock).toHaveBeenCalledTimes(1)
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
-    expect(requestMock).toHaveBeenCalledTimes(4)
+    expect(requestMock).toHaveBeenCalledTimes(2)
   })
 
   /** 验证切换大屏会中止在途请求并忽略过期响应。 */
@@ -412,7 +420,7 @@ describe('台账标量的屏级装配', () => {
     formulaValue = 8
     await flushPromises()
     expect(wrapper.text()).toContain('"value":8')
-    resolveOld?.({ items: [], page: 1, size: 200, total: 0 })
+    resolveOld?.({ items: [] })
     await flushPromises()
     expect(wrapper.text()).toContain('"value":8')
     const oldOptions: unknown = requestMock.mock.calls[0]?.[1]
@@ -447,10 +455,10 @@ describe('孪生子编辑器的台账装配', () => {
       dependsOnRealtime: false,
     })
     wrapper.unmount()
-    const options: unknown = requestMock.mock.calls[1]?.[1]
+    const options: unknown = requestMock.mock.calls[0]?.[1]
     expect(options).toMatchObject({ signal: { aborted: true } })
     await vi.advanceTimersByTimeAsync(120000)
-    expect(requestMock).toHaveBeenCalledTimes(2)
+    expect(requestMock).toHaveBeenCalledTimes(1)
   })
 
   /** 验证 3D 子编辑器绑定数据过期后移除旧值并报错。 */
@@ -487,5 +495,244 @@ describe('孪生子编辑器的台账装配', () => {
       state: 'error',
       message: '台账数据已过期，请检查台账采集与重算',
     })
+  })
+})
+
+/** 验证台账标量 WS 实时推送、自适应退避、竞态保护与按表序列失效。 */
+describe('台账实时推送与按表失效', () => {
+  /** 验证 WS 推送实时更新读数并将 HTTP 轮询退避至 5 分钟兜底，断线后自动切回分钟轮询。 */
+  it('WS 推送实时更新标量并退避 HTTP 轮询，断线切回分钟兜底且保留过期时钟判定', async () => {
+    const connectionState = ref<'open' | 'closed'>('open')
+    const handlers = new Map<string, Set<TopicHandler>>()
+    const channel = {
+      connectionState,
+      subscribe(topic: string, handler: TopicHandler) {
+        const set = handlers.get(topic) ?? new Set<TopicHandler>()
+        set.add(handler)
+        handlers.set(topic, set)
+        return () => {
+          set.delete(handler)
+        }
+      },
+    }
+    const emit = (payload: Record<string, unknown>) => {
+      for (const handler of handlers.get('dashboard:d1') ?? []) handler(payload)
+    }
+    const state: {
+      live: Readonly<Ref<boolean>> | null
+      source: RuntimeDataSource | null
+    } = { live: null, source: null }
+    const host = defineComponent({
+      /** 装配带台账实时推送的大屏测试宿主。 */
+      setup() {
+        const values = useDashboardValues(
+          () => [NODE],
+          () => 'd1',
+          {
+            subscribeDataset: createDatasetSubscribe(
+              channel,
+              () => 'dashboard:d1',
+            ),
+            connectionState: () => connectionState.value,
+          },
+        )
+        state.live = values.hasDatasetLivePush
+        installDashboardSeries({
+          readPoint: values.read,
+          readBinding: values.readBinding,
+        })
+        return () =>
+          h(
+            defineComponent({
+              /** 读取运行时数据源。 */
+              setup() {
+                state.source = useRuntimeData()
+                return () => h('span')
+              },
+            }),
+          )
+      },
+    })
+    const wrapper = mount(host)
+    mounted.push(wrapper)
+    await flushPromises()
+    expect(requestMock).toHaveBeenCalledTimes(1)
+    expect(state.live?.value).toBe(false)
+
+    const pushTs = Date.now()
+    emit({
+      items: [
+        {
+          kind: 'dataset',
+          datasetKey: 'ds:demo_heat_recovery:烟气余热输出',
+          tableCode: 'demo_heat_recovery',
+          state: 'ok',
+          value: 77.7,
+          timestampMs: pushTs,
+          staleAtMs: pushTs + 120_000,
+        },
+      ],
+    })
+    expect(state.live?.value).toBe(true)
+    expect(state.source?.readBinding()(DATASET_BINDING, {})).toMatchObject({
+      state: 'ok',
+      value: 77.7,
+    })
+
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(requestMock).toHaveBeenCalledTimes(1)
+    expect(state.source?.readBinding()(DATASET_BINDING, {})).toMatchObject({
+      state: 'ok',
+      value: 77.7,
+      isStale: true,
+    })
+
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(requestMock).toHaveBeenCalledTimes(2)
+
+    connectionState.value = 'closed'
+    await flushPromises()
+    expect(state.live?.value).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(requestMock).toHaveBeenCalledTimes(3)
+  })
+
+  /** 验证在途慢 HTTP 响应不会覆盖已先到达的新 WS 推送读数。 */
+  it('WS 推送早于慢 HTTP 响应到达时不被旧值倒退覆盖', async () => {
+    let resolveSlow: ((value: unknown) => void) | undefined
+    requestMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSlow = resolve
+        }),
+    )
+    const handlers = new Map<string, Set<TopicHandler>>()
+    const channel = {
+      connectionState: ref<'open'>('open'),
+      subscribe(topic: string, handler: TopicHandler) {
+        const set = handlers.get(topic) ?? new Set<TopicHandler>()
+        set.add(handler)
+        handlers.set(topic, set)
+        return () => set.delete(handler)
+      },
+    }
+    const state: { source: RuntimeDataSource | null } = { source: null }
+    const wrapper = mount(
+      defineComponent({
+        /** 挂载带慢初读的推送测试宿主。 */
+        setup() {
+          const values = useDashboardValues(
+            () => [NODE],
+            () => 'd1',
+            {
+              subscribeDataset: createDatasetSubscribe(
+                channel,
+                () => 'dashboard:d1',
+              ),
+              connectionState: () => 'open',
+            },
+          )
+          installDashboardSeries({
+            readPoint: values.read,
+            readBinding: values.readBinding,
+          })
+          return () =>
+            h(
+              defineComponent({
+                /** 读取运行时绑定值。 */
+                setup() {
+                  state.source = useRuntimeData()
+                  return () => h('span')
+                },
+              }),
+            )
+        },
+      }),
+    )
+    mounted.push(wrapper)
+    const now = Date.now()
+    for (const handler of handlers.get('dashboard:d1') ?? []) {
+      handler({
+        items: [
+          {
+            kind: 'dataset',
+            datasetKey: 'ds:demo_heat_recovery:烟气余热输出',
+            tableCode: 'demo_heat_recovery',
+            state: 'ok',
+            value: 99.9,
+            timestampMs: now,
+            staleAtMs: null,
+          },
+        ],
+      })
+    }
+    resolveSlow?.({
+      items: [
+        {
+          code: 'demo_heat_recovery',
+          is_missing: false,
+          ts: new Date(now - 60_000).toISOString(),
+          values: {},
+          computed: { 烟气余热输出: 1.1 },
+          column_keys: ['烟气余热输出'],
+          collect_mode: 'aggregate',
+          collect_interval_ms: 300000,
+          is_enabled: true,
+        },
+      ],
+    })
+    await flushPromises()
+    expect(state.source?.readBinding()(DATASET_BINDING, {})).toMatchObject({
+      state: 'ok',
+      value: 99.9,
+    })
+  })
+
+  /** 验证按表变更节拍仅推进变更表并按 WS 状态调整兜底周期。 */
+  it('useDatasetSeriesEpochs 收到 dataset_changed 仅推进对应表节拍，且在线退避至 5 分钟', async () => {
+    const connectionState = ref<'open' | 'closed'>('open')
+    const handlers = new Map<string, Set<TopicHandler>>()
+    const channel = {
+      connectionState,
+      subscribe(topic: string, handler: TopicHandler) {
+        const set = handlers.get(topic) ?? new Set<TopicHandler>()
+        set.add(handler)
+        handlers.set(topic, set)
+        return () => set.delete(handler)
+      },
+    }
+    const readerBox: { read: ((code: string) => number) | null } = {
+      read: null,
+    }
+    const wrapper = mount(
+      defineComponent({
+        /** 初始化按表台账节拍读取器。 */
+        setup() {
+          readerBox.read = useDatasetSeriesEpochs(channel, () => 'dashboard:d1')
+          return () => h('div')
+        },
+      }),
+    )
+    mounted.push(wrapper)
+    expect(readerBox.read?.('energy')).toBe(0)
+    expect(readerBox.read?.('water')).toBe(0)
+
+    for (const handler of handlers.get('dashboard:d1') ?? []) {
+      handler({
+        items: [{ kind: 'dataset_changed', tableCode: 'energy', ts: null }],
+      })
+    }
+    expect(readerBox.read?.('energy')).toBe(1)
+    expect(readerBox.read?.('water')).toBe(0)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(readerBox.read?.('water')).toBe(0)
+    await vi.advanceTimersByTimeAsync(240_000)
+    expect(readerBox.read?.('water')).toBe(1)
+
+    connectionState.value = 'closed'
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(readerBox.read?.('water')).toBe(2)
   })
 })

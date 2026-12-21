@@ -2,8 +2,9 @@
 
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import cast
 
 from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent, get_logger
@@ -22,17 +23,23 @@ from platform_server.apps.collect.services.point_frames import (
     warn_non_finite,
 )
 from platform_server.apps.collect.services.snapshot_source import (
+    SnapshotRevisions,
     SnapshotSource,
 )
 from platform_server.apps.collect.services.state_source import SourceStateSource
 from platform_server.apps.collect.services.topics import topic_of
 from platform_server.apps.collect.services.watchers import SubscriptionWatchers
-from platform_server.realtime import FramePublisher
+from platform_server.realtime import (
+    BatchFramePublisher,
+    FramePublisher,
+    PublishFrame,
+)
 
 _logger = get_logger("platform.collect.live")
 
 Ticker = Callable[[], float]  # 单调时钟函数
-LIVE_HEARTBEAT_S = 15.0  # 全量推送心跳间隔（秒）
+RevisionsFn = Callable[[Sequence[uuid.UUID]], Awaitable[SnapshotRevisions]]
+LIVE_HEARTBEAT_S = 60.0  # 全量推送心跳间隔（秒）
 
 
 @dataclass(frozen=True)
@@ -65,6 +72,9 @@ class _Cached:
     loaded_at_s: float
     sent: dict[str, Item] = field(default_factory=dict[str, Item])
     last_full_at_s: float = float("-inf")
+    last_online: bool | None = None
+    last_lease: str | None = None
+    last_rev: str | None = None
 
 
 @dataclass
@@ -89,7 +99,9 @@ class SourceLivePublisher:
         """执行一拍，向所有有人订阅的数据源推送实时值。"""
         watched = await self.watchers.active()
         self._forget_gone(watched)
-        online_sources = await self.states.online_ids(tuple(watched))
+        source_ids = tuple(watched)
+        online_sources = await self.states.online_ids(source_ids)
+        revisions = await _read_revisions(self.snapshots, source_ids)
         total = 0
         for source_id, subscriptions in watched.items():
             is_new = bool(
@@ -98,6 +110,7 @@ class SourceLivePublisher:
             total += await self._publish_one(
                 source_id,
                 online_sources.intersection((source_id,)),
+                revisions=revisions,
                 is_new=is_new,
             )
             self._watched[source_id] = subscriptions
@@ -113,11 +126,12 @@ class SourceLivePublisher:
         source_id: uuid.UUID,
         online_sources: frozenset[uuid.UUID],
         *,
+        revisions: SnapshotRevisions | None,
         is_new: bool,
     ) -> int:
         """推送单个数据源的实时条目。
 
-        Args: source_id, online_sources, is_new。
+        Args: source_id, online_sources, revisions, is_new。
         """
         entry, is_changed = await self._plan_of(source_id)
         if entry is None or not entry.plan.node_keys:
@@ -128,9 +142,17 @@ class SourceLivePublisher:
             or is_changed
             or self.ticker() - entry.last_full_at_s >= LIVE_HEARTBEAT_S
         )
+        is_online = source_id in online_sources
+        if not is_full and _is_unchanged(
+            entry, source_id, is_online=is_online, revisions=revisions
+        ):
+            return 0
         items = await self._items_of(source_id, node_keys, online_sources)
         fresh = changed_items(items, entry.sent)
         warn_non_finite(fresh, topic=topic_of(source_id))
+        _remember_revision(
+            entry, source_id, is_online=is_online, revisions=revisions
+        )
         outgoing = items if is_full else fresh
         if not outgoing:
             return 0
@@ -192,8 +214,25 @@ class SourceLivePublisher:
         """
         topic = topic_of(source_id)
         traceparent = current_traceparent()
+        chunked = shards(outgoing, self.options.max_items)
+        if len(chunked) > 1 and isinstance(self.realtime, BatchFramePublisher):
+            frames = [
+                PublishFrame(topic=topic, items=chunk) for chunk in chunked
+            ]
+            if not await self.realtime.publish_batch(
+                frames, traceparent=traceparent
+            ):
+                _logger.warning(
+                    "collect_frame_dropped",
+                    "一批采集实时值没能推出去，客户端会看到 seq 缺口",
+                    source_id=str(source_id),
+                    items=len(outgoing),
+                )
+                return 0
+            entry.sent.update(index_by_node_key(outgoing))
+            return len(outgoing)
         total = 0
-        for shard in shards(outgoing, self.options.max_items):
+        for shard in chunked:
             is_sent = await self.realtime.publish(
                 topic=topic, items=shard, traceparent=traceparent
             )
@@ -250,3 +289,65 @@ class SourceLivePublisher:
         """移除指定数据源的订阅与清单缓存。Args: source_id。"""
         self._watched.pop(source_id, None)
         self._cache.pop(source_id, None)
+
+
+async def _read_revisions(
+    snapshots: SnapshotSource, source_ids: Sequence[uuid.UUID]
+) -> SnapshotRevisions | None:
+    """在快照源支持版本号读取时批量拉取数据源快照版本号。
+
+    Args: snapshots, source_ids。
+    """
+    if not source_ids:
+        return None
+    method = getattr(snapshots, "revisions", None)
+    if not callable(method):
+        return None
+    revisions_fn = cast(RevisionsFn, method)
+    try:
+        return await revisions_fn(source_ids)
+    except DependencyUnavailable:
+        return None
+
+
+def _is_unchanged(
+    entry: _Cached,
+    source_id: uuid.UUID,
+    *,
+    is_online: bool,
+    revisions: SnapshotRevisions | None,
+) -> bool:
+    """判断单个数据源在当前拍次是否可跳过快照读取。
+
+    Args: entry, source_id, is_online, revisions。
+    """
+    if revisions is None or not entry.sent:
+        return False
+    current_rev = revisions.by_source.get(source_id)
+    if current_rev is None or entry.last_rev is None:
+        return False
+    return (
+        entry.last_online == is_online
+        and entry.last_lease == revisions.lease_token
+        and entry.last_rev == current_rev
+    )
+
+
+def _remember_revision(
+    entry: _Cached,
+    source_id: uuid.UUID,
+    *,
+    is_online: bool,
+    revisions: SnapshotRevisions | None,
+) -> None:
+    """记录单个数据源已读快照对应的运行态与版本基线。
+
+    Args: entry, source_id, is_online, revisions。
+    """
+    entry.last_online = is_online
+    if revisions is None:
+        entry.last_lease = None
+        entry.last_rev = None
+        return
+    entry.last_lease = revisions.lease_token
+    entry.last_rev = revisions.by_source.get(source_id)

@@ -14,6 +14,8 @@ from collectwire import (
 )
 from platform_server.apps.collect.services.snapshot_source import (
     PointReading,
+    RedisSnapshotSource,
+    SnapshotRevisions,
     decode_reading,
     decode_rows,
     group_by_source,
@@ -143,3 +145,51 @@ def test_a_non_finite_value_is_still_the_reading_collector_wrote(
     assert reading is not None
     assert reading.quality == "good"
     assert "snapshot_value_corrupt" not in caplog.messages
+
+
+async def test_revisions_reads_lease_and_source_revs() -> None:
+    """验证快照版本号批量读取支持空列表短路并正确解码租约与版本映射。"""
+
+    class _FakePipeline:
+        """模拟执行单事务管线的 Redis 管线替身。"""
+
+        def __init__(self, reply: list[object]) -> None:
+            """初始化预设管线返回值。Args: reply。"""
+            self.reply = reply
+            self.keys: list[str] = []
+
+        def get(self, key: str) -> None:
+            """记录 GET 键名。Args: key。"""
+            self.keys.append(key)
+
+        def hmget(self, key: str, fields: list[str]) -> None:
+            """记录 HMGET 键名与字段列表。Args: key, fields。"""
+            self.keys.append(f"{key}:{','.join(fields)}")
+
+        async def execute(self) -> list[object]:
+            """返回预设结果列表。"""
+            return self.reply
+
+    class _FakeRedis:
+        """提供管线替身的 Redis 客户端替身。"""
+
+        def __init__(self, reply: list[object]) -> None:
+            """初始化应答内容。Args: reply。"""
+            self.pipe = _FakePipeline(reply)
+
+        def pipeline(self, **kwargs: object) -> _FakePipeline:
+            """返回管线替身。Args: kwargs。"""
+            assert kwargs.get("transaction") is True
+            return self.pipe
+
+    source = RedisSnapshotSource(url="redis://unused:6379/0")
+    source._client = _FakeRedis(["lease-1", ["7", None]])  # type: ignore[assignment]  # 测试注入
+
+    assert await source.revisions([]) == SnapshotRevisions(
+        lease_token=None, by_source={}
+    )
+    result = await source.revisions([SOURCE, SOURCE, OTHER_SOURCE])
+    assert result == SnapshotRevisions(
+        lease_token="lease-1",
+        by_source={SOURCE: "7", OTHER_SOURCE: None},
+    )

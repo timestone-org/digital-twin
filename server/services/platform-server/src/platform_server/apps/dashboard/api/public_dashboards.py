@@ -15,11 +15,14 @@ from platform_server.apps.dashboard.services import share_service
 from platform_server.apps.dashboard.services.public_dataset import (
     read_public_dataset_latest,
 )
+from platform_server.container import Container
+from platform_server.deps import get_container
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=f"{API_PREFIX}/public-dashboards", tags=["dashboard"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+ContainerDep = Annotated[Container, Depends(get_container)]
 
 
 @router.get(
@@ -47,13 +50,20 @@ async def read_public_dashboard(
     summary="公开大屏已绑定台账列的最新值",
 )
 async def read_public_dashboard_dataset_latest(
-    public_token: str, session: SessionDep, response: Response
+    public_token: str,
+    session: SessionDep,
+    container: ContainerDep,
+    response: Response,
 ) -> ApiResponse[PublicDatasetLatestOut]:
     """按公开令牌获取大屏已绑定台账列的最新值。
 
-    Args: public_token, session, response。
+    Args: public_token, session, container, response。
     """
     response.headers["Cache-Control"] = "no-store"
     return ok(
-        await read_public_dataset_latest(session, public_token=public_token)
+        await read_public_dataset_latest(
+            session,
+            public_token=public_token,
+            cache=container.dataset.latest_cache,
+        )
     )

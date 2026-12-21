@@ -199,6 +199,9 @@ const seriesSlots = useSeriesSlots({
   bindings: () => props.bindings ?? [],
   read: () => runtimeData.readSeries,
   epoch: () => runtimeData.seriesEpoch?.() ?? 0,
+  ...(runtimeData.datasetEpoch === undefined
+    ? {}
+    : { datasetEpoch: runtimeData.datasetEpoch }),
 })
 
 watchEffect((onCleanup) => {

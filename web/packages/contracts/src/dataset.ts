@@ -265,6 +265,30 @@ export interface DatasetLatest {
   computed: Record<string, unknown>
 }
 
+/** 按台账编码批量读取最新值的请求载荷。 */
+export interface DatasetBatchLatestInput {
+  codes: string[]
+}
+
+/** 批量最新值响应中的单张台账结果。 */
+export interface DatasetBatchLatestItem {
+  code: string
+  table_id: string | null
+  collect_mode: DatasetCollectMode | null
+  collect_interval_ms: number | null
+  is_enabled: boolean | null
+  ts: string | null
+  values: Record<string, unknown>
+  computed: Record<string, unknown>
+  column_keys: string[]
+  is_missing: boolean
+}
+
+/** 按台账编码批量查询最新值的响应载荷。 */
+export interface DatasetBatchLatest {
+  items: DatasetBatchLatestItem[]
+}
+
 /** 台账时序查询返回的单个数据点。 */
 export interface DatasetSeriesPoint {
   ts: string

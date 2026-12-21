@@ -75,6 +75,13 @@ class CacheLike(Protocol):
         """
         ...
 
+    async def pop_set(self, key: str, *, count: int = 100) -> list[str]:
+        """从指定集合键原子弹出至多指定数量的成员。
+
+        Args: key, count。
+        """
+        ...
+
     async def exists(self, key: str) -> bool:
         """判断指定键是否存在。
 

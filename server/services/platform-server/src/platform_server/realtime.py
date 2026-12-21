@@ -1,6 +1,9 @@
 """实时推送中心内部端点客户端，提供主题登记、授权管理与推送能力。"""
 
-from typing import Any, Protocol
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol, runtime_checkable
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -11,7 +14,17 @@ _logger = get_logger("platform.realtime")
 
 TOPICS_PATH = "/internal/v1/realtime/topics"  # 主题管理内部接口路径
 PUBLISH_PATH = "/internal/v1/realtime/publish"  # 消息推送内部接口路径
+PUBLISH_BATCH_PATH = "/internal/v1/realtime/publish:batch"  # 批量推送路径
 GRANTS_PATH = "/internal/v1/realtime/public-grants"  # 匿名授权内部接口路径
+
+
+@dataclass(frozen=True)
+class PublishFrame:
+    """表示批量内部推送中的单帧载荷。"""
+
+    topic: str
+    items: list[dict[str, Any]]
+    target_connections: tuple[uuid.UUID, ...] | None = None
 
 
 class FramePublisher(Protocol):
@@ -25,6 +38,39 @@ class FramePublisher(Protocol):
         traceparent: str | None = None,
     ) -> bool:
         """推送一批主题数据。Args: topic, items, traceparent。"""
+        ...
+
+
+@runtime_checkable
+class DirectFramePublisher(Protocol):
+    """支持向指定连接集合定向投递实时帧的扩展协议。"""
+
+    async def publish_direct(
+        self,
+        *,
+        topic: str,
+        items: list[dict[str, Any]],
+        target_connections: Sequence[uuid.UUID],
+        traceparent: str | None = None,
+    ) -> bool:
+        """向指定连接集合定向推送一批条目。
+
+        Args: topic, items, target_connections, traceparent。
+        """
+        ...
+
+
+@runtime_checkable
+class BatchFramePublisher(Protocol):
+    """支持一次请求批量发送多帧数据的扩展协议。"""
+
+    async def publish_batch(
+        self,
+        frames: Sequence[PublishFrame],
+        *,
+        traceparent: str | None = None,
+    ) -> bool:
+        """一次请求批量发送多帧实时数据。Args: frames, traceparent。"""
         ...
 
 
@@ -189,12 +235,67 @@ class RealtimeClient:
         topic: str,
         items: list[dict[str, Any]],
         traceparent: str | None = None,
+        target_connections: Sequence[uuid.UUID] | None = None,
     ) -> bool:
-        """向指定主题推送一批条目。Args: topic, items, traceparent。"""
+        """向指定主题推送一批条目，支持可选定向连接投递。
+
+        Args: topic, items, traceparent, target_connections。
+        """
+        payload: dict[str, Any] = {"topic": topic, "items": items}
+        if target_connections:
+            payload["target_connections"] = [
+                str(item) for item in target_connections
+            ]
         return await self._post(
             PUBLISH_PATH,
-            {"topic": topic, "items": items},
+            payload,
             action="publish",
+            traceparent=traceparent,
+        )
+
+    async def publish_direct(
+        self,
+        *,
+        topic: str,
+        items: list[dict[str, Any]],
+        target_connections: Sequence[uuid.UUID],
+        traceparent: str | None = None,
+    ) -> bool:
+        """向指定连接集合定向推送一批条目。
+
+        Args: topic, items, target_connections, traceparent。
+        """
+        return await self.publish(
+            topic=topic,
+            items=items,
+            traceparent=traceparent,
+            target_connections=target_connections,
+        )
+
+    async def publish_batch(
+        self,
+        frames: Sequence[PublishFrame],
+        *,
+        traceparent: str | None = None,
+    ) -> bool:
+        """一次请求批量向实时推送中心发送多帧数据。
+
+        Args: frames, traceparent。
+        """
+        if not frames:
+            return True
+        entries: list[dict[str, Any]] = []
+        for frame in frames:
+            entry: dict[str, Any] = {"topic": frame.topic, "items": frame.items}
+            if frame.target_connections:
+                entry["target_connections"] = [
+                    str(item) for item in frame.target_connections
+                ]
+            entries.append(entry)
+        return await self._post(
+            PUBLISH_BATCH_PATH,
+            {"entries": entries},
+            action="publish_batch",
             traceparent=traceparent,
         )
 

@@ -9,13 +9,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
 from platform_server.apps.dataset.catalog import DATASET_VIEW
-from platform_server.apps.dataset.deps import get_session, require
+from platform_server.apps.dataset.deps import (
+    get_container,
+    get_session,
+    require,
+)
 from platform_server.apps.dataset.schemas import (
+    BatchLatestIn,
+    BatchLatestOut,
     LatestOut,
     SeriesOut,
 )
 from platform_server.apps.dataset.schemas.record import MAX_SERIES_KEYS
 from platform_server.apps.dataset.services import record_read
+from platform_server.container import Container
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
@@ -23,8 +30,33 @@ router = APIRouter(
 )
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+ContainerDep = Annotated[Container, Depends(get_container)]
 ViewDep = Annotated[CallerContext, Depends(require(DATASET_VIEW))]
 KeysDep = Annotated[list[str], Query(max_length=MAX_SERIES_KEYS)]
+
+
+@router.post(
+    ":batch-latest",
+    response_model=ApiResponse[BatchLatestOut],
+    summary="按编码批量读取多张台账的最新值",
+)
+async def read_batch_latest(
+    payload: BatchLatestIn,
+    session: SessionDep,
+    container: ContainerDep,
+    _viewer: ViewDep,
+) -> ApiResponse[BatchLatestOut]:
+    """按台账编码列表批量读取最新一行记录与元信息。
+
+    Args: payload, session, container, _viewer。
+    """
+    return ok(
+        await record_read.read_batch_latest_by_codes(
+            session,
+            codes=payload.codes,
+            cache=container.dataset.latest_cache,
+        )
+    )
 
 
 @router.get(

@@ -1,5 +1,8 @@
 """提供主题消息序列号分配与跨副本扇出发布服务。"""
 
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +18,17 @@ from realtime_hub.apps.channel.errors import PayloadTooLarge, TopicNotDeclared
 _logger = get_logger("realtime.publisher")
 
 MESSAGE_TYPE_DATA = "data"  # 数据消息信封类型
+DELIVERY_DIRECT = "direct"  # 定向单播投递标识
+TARGETS_KEY = "_targets"  # 内部扇出定向连接键名
+
+
+@dataclass(frozen=True)
+class PublishEntry:
+    """表示批量发布中的单条主题推送请求。"""
+
+    topic: str
+    items: list[dict[str, Any]]
+    target_connections: tuple[uuid.UUID, ...] | None = None
 
 
 class PublishService:
@@ -45,35 +59,76 @@ class PublishService:
         topic: str,
         items: list[dict[str, Any]],
         traceparent: str | None = None,
+        target_connections: Sequence[uuid.UUID] | None = None,
     ) -> int:
-        """发布主题消息并返回分配的序号。Args: topic, items, traceparent。"""
-        if len(items) > self._max_items:
-            raise PayloadTooLarge(
-                f"单条推送最多 {self._max_items} 个条目，请分片后重试"
-            )
-        now = utcnow()
-        async with self._database.session() as session:
-            seq = await self._topics.bump_seq(session, topic, now=now)
-        if seq is None:
-            raise TopicNotDeclared(f"主题 {topic} 未登记，无法推送")
+        """发布主题消息并返回分配或当前序号。
 
-        envelope = _envelope(
-            topic=topic,
-            items=items,
-            seq=seq,
-            now=now,
+        Args: topic, items, traceparent, target_connections。
+        """
+        targets = tuple(target_connections) if target_connections else None
+        results = await self.publish_batch(
+            (
+                PublishEntry(
+                    topic=topic, items=items, target_connections=targets
+                ),
+            ),
             traceparent=traceparent,
         )
-        delivered = await self._pubsub.publish(self._channel, envelope)
-        _logger.info(
-            "message_published",
-            "消息已扇出",
-            topic=topic,
-            seq=seq,
-            items=len(items),
-            replicas=delivered,
-        )
-        return seq
+        return results[0][1]
+
+    async def publish_batch(
+        self,
+        entries: Sequence[PublishEntry],
+        *,
+        traceparent: str | None = None,
+    ) -> list[tuple[str, int]]:
+        """在单次事务内批量分配序号并扇出多条主题消息。
+
+        Args: entries, traceparent。
+        """
+        for entry in entries:
+            if len(entry.items) > self._max_items:
+                raise PayloadTooLarge(
+                    f"单条推送最多 {self._max_items} 个条目，请分片后重试"
+                )
+        now = utcnow()
+        seqs: list[tuple[PublishEntry, int]] = []
+        async with self._database.session() as session:
+            for entry in entries:
+                seq = (
+                    await self._topics.current_seq(session, entry.topic)
+                    if entry.target_connections
+                    else await self._topics.bump_seq(
+                        session, entry.topic, now=now
+                    )
+                )
+                if seq is None:
+                    raise TopicNotDeclared(
+                        f"主题 {entry.topic} 未登记，无法推送"
+                    )
+                seqs.append((entry, seq))
+
+        published: list[tuple[str, int]] = []
+        for entry, seq in seqs:
+            envelope = _envelope(
+                topic=entry.topic,
+                items=entry.items,
+                seq=seq,
+                now=now,
+                traceparent=traceparent,
+                target_connections=entry.target_connections,
+            )
+            delivered = await self._pubsub.publish(self._channel, envelope)
+            _logger.info(
+                "message_published",
+                "消息已扇出",
+                topic=entry.topic,
+                seq=seq,
+                items=len(entry.items),
+                replicas=delivered,
+            )
+            published.append((entry.topic, seq))
+        return published
 
 
 def _envelope(
@@ -83,10 +138,11 @@ def _envelope(
     seq: int,
     now: datetime,
     traceparent: str | None,
+    target_connections: Sequence[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
     """构造发送给客户端的数据消息信封。
 
-    Args: topic, items, seq, now, traceparent。
+    Args: topic, items, seq, now, traceparent, target_connections。
     """
     envelope: dict[str, Any] = {
         "type": MESSAGE_TYPE_DATA,
@@ -98,4 +154,7 @@ def _envelope(
     }
     if traceparent is not None:
         envelope[TRACEPARENT_KEY] = traceparent
+    if target_connections:
+        envelope["delivery"] = DELIVERY_DIRECT
+        envelope[TARGETS_KEY] = [str(item) for item in target_connections]
     return envelope

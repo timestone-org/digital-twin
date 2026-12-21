@@ -16,6 +16,7 @@ import {
   createBindingReader,
 } from '@/runtime/bindingReader'
 import type { ReadPointSample } from '@/runtime/bindingReader'
+import { createDatasetSubscribe } from '@/runtime/datasetStream'
 import { dashboardTopic } from '@/runtime/pointFrames'
 import { createPointSubscribe } from '@/runtime/pointStream'
 
@@ -80,10 +81,13 @@ export function useTwin2dLiveValues(
   const channel = useRealtimeChannel()
   /** 读取当前实时通道连接状态。 */
   const currentConnection = () => channel.connectionState?.value
-  const subscribe = createPointSubscribe(channel, () => {
+  /** 解析当前大屏对应的实时主题。 */
+  const currentTopic = () => {
     const id = dashboardId()
     return id === '' ? null : dashboardTopic(id)
-  })
+  }
+  const subscribe = createPointSubscribe(channel, currentTopic)
+  const subscribeDataset = createDatasetSubscribe(channel, currentTopic)
   installDashboardDataSources({
     subscribe,
   })
@@ -96,7 +100,16 @@ export function useTwin2dLiveValues(
     currentConnection,
   )
   const read = connectedPointReader(samples.read, currentConnection)
-  const readDataset = useDatasetLatestValues(bindings, dashboardId)
+  const readDataset = useDatasetLatestValues(
+    bindings,
+    dashboardId,
+    true,
+    undefined,
+    {
+      subscribe: subscribeDataset,
+      connectionState: currentConnection,
+    },
+  )
 
   const tally = computed(() => tallyOf(keys.value, samples.read))
 

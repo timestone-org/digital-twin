@@ -261,4 +261,30 @@ describe('createFrameDispatcher', () => {
     expect(onError).toHaveBeenCalledTimes(1)
     expect(onChannelError).toHaveBeenLastCalledWith(connError, undefined)
   })
+
+  /** 验证定向直投多片快照共享同一序号时全部接收且不误触发缺口补偿。 */
+  it('direct 定向多片快照同 seq 全部放行，不丢片也不误判缺口', () => {
+    const { handler, ports, requestSnapshot } = setup()
+    const dispatcher = createFrameDispatcher(ports)
+    const direct = (payload: unknown, seq: number) =>
+      JSON.stringify({
+        type: 'data',
+        topic: 't1',
+        ts: '2026-11-09T00:00:00Z',
+        seq,
+        delivery: 'direct',
+        payload,
+      })
+
+    dispatcher.dispatch(direct({ shard: 1 }, 10))
+    dispatcher.dispatch(direct({ shard: 2 }, 10))
+    dispatcher.dispatch(dataFrame({ delta: 3 }, 11))
+
+    expect(handler.mock.calls).toEqual([
+      [{ shard: 1 }],
+      [{ shard: 2 }],
+      [{ delta: 3 }],
+    ])
+    expect(requestSnapshot).not.toHaveBeenCalled()
+  })
 })

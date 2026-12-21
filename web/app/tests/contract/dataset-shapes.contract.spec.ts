@@ -8,6 +8,9 @@ import type {
   DatasetAggFunc,
   DatasetBackfillJob,
   DatasetBackfillStatus,
+  DatasetBatchLatest,
+  DatasetBatchLatestInput,
+  DatasetBatchLatestItem,
   DatasetCatalogChoice,
   DatasetCatalogFunction,
   DatasetCollectMode,
@@ -280,6 +283,30 @@ const LATEST_KEYS = {
   computed: true,
 } satisfies Keys<DatasetLatest>
 
+// 批量最新值请求字段键集
+const BATCH_LATEST_IN_KEYS = {
+  codes: true,
+} satisfies Keys<DatasetBatchLatestInput>
+
+// 批量最新值单表响应字段键集
+const BATCH_LATEST_ITEM_KEYS = {
+  code: true,
+  table_id: true,
+  collect_mode: true,
+  collect_interval_ms: true,
+  is_enabled: true,
+  ts: true,
+  values: true,
+  computed: true,
+  column_keys: true,
+  is_missing: true,
+} satisfies Keys<DatasetBatchLatestItem>
+
+// 批量最新值响应字段键集
+const BATCH_LATEST_OUT_KEYS = {
+  items: true,
+} satisfies Keys<DatasetBatchLatest>
+
 // 时序数据点字段键集
 const SERIES_POINT_KEYS = {
   ts: true,
@@ -405,6 +432,9 @@ const SHAPES: Record<string, Record<string, true>> = {
   OverrideWriteOut: { ...OVERRIDE_WRITE_KEYS },
   OverrideBulkClearOut: { ...BULK_CLEAR_KEYS },
   LatestOut: { ...LATEST_KEYS },
+  BatchLatestIn: { ...BATCH_LATEST_IN_KEYS },
+  BatchLatestItemOut: { ...BATCH_LATEST_ITEM_KEYS },
+  BatchLatestOut: { ...BATCH_LATEST_OUT_KEYS },
   DatasetSeriesPointOut: { ...SERIES_POINT_KEYS },
   SeriesOut: { ...SERIES_KEYS },
   FormulaParamSpec: { ...FORMULA_PARAM_KEYS },

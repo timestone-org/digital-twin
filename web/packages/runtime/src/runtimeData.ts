@@ -20,6 +20,8 @@ export interface RuntimeDataSource {
   readSeries?: SeriesReader
   /** 获取用于触发历史序列刷新的递增序号。 */
   seriesEpoch?: () => number
+  /** 按台账编码获取用于触发对应台账序列刷新的递增序号。 */
+  datasetEpoch?: (tableCode: string) => number
   /** 发布当前节点渲染使用的序列槽并返回清理函数。 */
   observeSeries?: (
     nodeId: string,

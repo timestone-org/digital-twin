@@ -19,7 +19,31 @@ import { TransportError } from '@/api/client'
 import { WORKSPACE_PAGE_KEY } from '@/features/workspace/context'
 import RecordsPanel from '@/pages/Dataset/TableDetail/components/RecordsPanel.vue'
 import { RECOMPUTE_POLL_MS } from '@/pages/Dataset/TableDetail/scripts/useRecompute'
+import type { TopicHandler } from '@/runtime/topicRegistry'
 import { useAuthStore } from '@/stores/auth'
+
+const wsConnectionState = ref<'open' | 'closed'>('closed')
+const wsTopics = new Map<string, Set<TopicHandler>>()
+
+vi.mock('@/composables/useRealtimeChannel', () => ({
+  useRealtimeChannel: () => ({
+    isConnected: ref(false),
+    connectionState: wsConnectionState,
+    isRejected: ref(false),
+    rejectedCount: ref(0),
+    subscribe(topic: string, handler: TopicHandler) {
+      const set = wsTopics.get(topic) ?? new Set<TopicHandler>()
+      set.add(handler)
+      wsTopics.set(topic, set)
+      return () => {
+        set.delete(handler)
+        if (set.size === 0) wsTopics.delete(topic)
+      }
+    },
+    requestSnapshot: vi.fn(),
+    onError: vi.fn(() => () => undefined),
+  }),
+}))
 
 /** 确认弹窗请求参数结构。 */
 interface ConfirmAsk {
@@ -167,6 +191,8 @@ function signIn(codes: string[]): void {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  wsConnectionState.value = 'closed'
+  wsTopics.clear()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   localStorage.clear()
   confirmSpy.mockReset().mockResolvedValue(true)
@@ -482,6 +508,52 @@ describe('自动刷新', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(wrapper.text()).not.toContain('台账暂不可用')
     expect(wrapper.text()).toContain('本页 1 条')
+  })
+
+  /** 验证 WS 变更通知对人工与聚合台账均触发即时刷新，且在线时轮询退避至 5 分钟。 */
+  it('WS 在线时收到 dataset_changed 立即刷新人工与聚合台账，且轮询退避至 5 分钟', async () => {
+    wsConnectionState.value = 'open'
+    const wrapper = await render(['dataset:view'])
+    expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(1)
+    expect(wsTopics.has('dataset:t1')).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(1)
+
+    for (const handler of wsTopics.get('dataset:t1') ?? []) {
+      handler({
+        items: [
+          {
+            kind: 'dataset_changed',
+            tableCode: 'energy',
+            tableId: 't1',
+            ts: STAMP,
+          },
+        ],
+      })
+    }
+    await flushPromises()
+    expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(2)
+
+    await wrapper.setProps({ table: { ...table(), collect_mode: 'manual' } })
+    for (const handler of wsTopics.get('dataset:t1') ?? []) {
+      handler({
+        items: [
+          {
+            kind: 'dataset_changed',
+            tableCode: 'energy',
+            tableId: 't1',
+            ts: STAMP,
+          },
+        ],
+      })
+    }
+    await flushPromises()
+    expect(dataset.listDatasetRecords).toHaveBeenCalledTimes(3)
+
+    wrapper.unmount()
+    expect(wsTopics.has('dataset:t1')).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

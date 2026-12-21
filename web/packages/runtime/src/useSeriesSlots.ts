@@ -33,6 +33,8 @@ export interface SeriesSlotsInput {
   read: () => SeriesReader | undefined
   /** 返回刷新节拍序号。 */
   epoch: () => number
+  /** 按台账编码返回对应台账变更节拍序号。 */
+  datasetEpoch?: (tableCode: string) => number
 }
 
 const NO_SLOTS: ReadonlyMap<string, BindingSlot> = new Map() // 空时序槽映射
@@ -116,6 +118,9 @@ export function useSeriesSlots(
       specs: input.specs(),
       bindings: input.bindings(),
       epoch: input.epoch(),
+      ...(input.datasetEpoch === undefined
+        ? {}
+        : { datasetEpoch: input.datasetEpoch }),
     }),
   )
   watch(

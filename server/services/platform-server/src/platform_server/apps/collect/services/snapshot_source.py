@@ -14,6 +14,7 @@ from collectwire import (
     FIELD_QUALITY,
     FIELD_TIMESTAMP_MS,
     FIELD_VALUE,
+    SNAPSHOT_REVS_KEY,
     snapshot_key,
     snapshot_owner_stamp,
     snapshot_owners_key,
@@ -39,6 +40,14 @@ class PointReading:
     timestamp_ms: int
     quality: Quality
     is_current: bool = True
+
+
+@dataclass(frozen=True)
+class SnapshotRevisions:
+    """当前采集租约令牌与各数据源快照版本号映射。"""
+
+    lease_token: str | None
+    by_source: Mapping[UUID, str | None]
 
 
 class SnapshotSource(Protocol):
@@ -88,6 +97,28 @@ class RedisSnapshotSource:
             key: replace(reading, is_current=key in owned)
             for key, reading in decode_rows(grouped, payloads).items()
         }
+
+    async def revisions(self, source_ids: Sequence[UUID]) -> SnapshotRevisions:
+        """批量读取当前采集租约令牌及指定数据源快照版本号。
+
+        Args: source_ids。
+        """
+        unique = list(dict.fromkeys(source_ids))
+        if not unique:
+            return SnapshotRevisions(lease_token=None, by_source={})
+        pipeline = self._client.pipeline(transaction=True)
+        pipeline.get(COLLECT_LEASE_KEY)
+        pipeline.hmget(SNAPSHOT_REVS_KEY, [str(sid) for sid in unique])
+        rows: list[Any] = await self._run(pipeline.execute())
+        lease = rows[0] if isinstance(rows[0], str) and rows[0] else None
+        raw_revs: list[object] = (
+            cast(list[object], rows[1]) if isinstance(rows[1], list) else []
+        )
+        by_source = {
+            sid: (raw if isinstance(raw, str) and raw else None)
+            for sid, raw in zip(unique, raw_revs, strict=False)
+        }
+        return SnapshotRevisions(lease_token=lease, by_source=by_source)
 
     async def ping(self) -> bool:
         """检测快照存储连通性。"""

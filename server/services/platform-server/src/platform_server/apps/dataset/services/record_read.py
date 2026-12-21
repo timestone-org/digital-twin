@@ -1,6 +1,7 @@
 """提供台账记录分页查询、最新值读取与时间序列查询服务。"""
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -15,8 +16,11 @@ from platform_server.apps.dataset.crud import (
     record_crud,
     table_crud,
 )
-from platform_server.apps.dataset.models import DatasetRecord
+from platform_server.apps.dataset.models import DatasetRecord, DatasetTable
+from platform_server.apps.dataset.protocols import as_collect_mode
 from platform_server.apps.dataset.schemas import (
+    BatchLatestItemOut,
+    BatchLatestOut,
     DatasetSeriesPointOut,
     LatestOut,
     RecordOut,
@@ -27,6 +31,10 @@ from platform_server.apps.dataset.services.effective import (
     effective_merged,
     effective_values,
     merge_effective,
+)
+from platform_server.apps.dataset.services.latest_cache import (
+    CachedLatest,
+    DatasetLatestCache,
 )
 from platform_server.apps.dataset.services.presenters import to_record_out
 from platform_server.apps.dataset.services.table_service import require_table
@@ -208,28 +216,182 @@ class LatestByCode:
     collect_interval_ms: int
     is_enabled: bool
     column_keys: frozenset[str] = frozenset()
+    table_id: uuid.UUID | None = None
+    raw_values: dict[str, object] | None = None
+    computed: dict[str, object] | None = None
+
+
+def _latest_from_cached(cached: CachedLatest) -> LatestByCode:
+    """将缓存快照转换为按台账编码查询的最新值视图。Args: cached。"""
+    return LatestByCode(
+        ts=cached.ts,
+        values={**cached.raw_values, **cached.computed},
+        collect_mode=cached.collect_mode,
+        collect_interval_ms=cached.collect_interval_ms,
+        is_enabled=cached.is_enabled,
+        column_keys=cached.column_keys,
+        table_id=cached.table_id,
+        raw_values=dict(cached.raw_values),
+        computed=dict(cached.computed),
+    )
+
+
+def _cached_from_latest(latest: LatestByCode) -> CachedLatest:
+    """将按编码查询的最新值视图转换为可缓存快照。Args: latest。"""
+    raw_values = (
+        dict(latest.raw_values)
+        if latest.raw_values is not None
+        else dict(latest.values)
+    )
+    computed = dict(latest.computed) if latest.computed is not None else {}
+    return CachedLatest(
+        table_id=latest.table_id,
+        ts=latest.ts,
+        raw_values=raw_values,
+        computed=computed,
+        collect_mode=latest.collect_mode,
+        collect_interval_ms=latest.collect_interval_ms,
+        is_enabled=latest.is_enabled,
+        column_keys=latest.column_keys,
+    )
+
+
+def _latest_from_parts(
+    table: DatasetTable,
+    column_keys: frozenset[str],
+    record: DatasetRecord | None,
+) -> LatestByCode:
+    """由台账定义、列集合与最新记录构造最新值视图。
+
+    Args: table, column_keys, record。
+    """
+    raw_values = {} if record is None else effective_values(record)
+    computed = {} if record is None else dict(record.computed_json or {})
+    return LatestByCode(
+        ts=None if record is None else record.ts,
+        values={**raw_values, **computed},
+        collect_mode=table.collect_mode,
+        collect_interval_ms=table.collect_interval_ms,
+        is_enabled=table.is_enabled,
+        column_keys=column_keys,
+        table_id=table.id,
+        raw_values=raw_values,
+        computed=computed,
+    )
 
 
 async def read_latest_by_code(
-    session: AsyncSession, *, code: str
+    session: AsyncSession,
+    *,
+    code: str,
+    cache: DatasetLatestCache | None = None,
 ) -> LatestByCode | None:
     """按台账编码读取最新生效值及采集配置信息。
 
-    Args: session, code。
+    Args: session, code, cache。
     """
+    if cache is not None:
+        cached = await cache.get(code)
+        if cached is not None:
+            return _latest_from_cached(cached)
     table = await table_crud.get_by_code(session, code)
     if table is None:
         return None
     columns = await column_crud.list_by_table(session, table.id)
-    latest = await read_latest(session, table_id=table.id)
-    return LatestByCode(
-        ts=latest.ts,
-        values={**latest.values, **latest.computed},
-        collect_mode=table.collect_mode,
-        collect_interval_ms=table.collect_interval_ms,
-        is_enabled=table.is_enabled,
-        column_keys=frozenset(item.key for item in columns),
+    record = await record_crud.latest(session, table.id)
+    found = _latest_from_parts(
+        table, frozenset(item.key for item in columns), record
     )
+    if cache is not None:
+        await cache.set(code, _cached_from_latest(found))
+    return found
+
+
+async def read_latest_by_codes(
+    session: AsyncSession,
+    *,
+    codes: Sequence[str],
+    cache: DatasetLatestCache | None = None,
+) -> dict[str, LatestByCode]:
+    """按台账编码集合批量读取最新生效值及采集配置信息。
+
+    Args: session, codes, cache。
+    """
+    unique = list(dict.fromkeys(codes))
+    if not unique:
+        return {}
+    found: dict[str, LatestByCode] = {}
+    missed: list[str] = []
+    for code in unique:
+        cached = None if cache is None else await cache.get(code)
+        if cached is not None:
+            found[code] = _latest_from_cached(cached)
+        else:
+            missed.append(code)
+    if not missed:
+        return found
+    tables = await table_crud.get_by_codes(session, missed)
+    if not tables:
+        return found
+    table_ids = [table.id for table in tables]
+    columns = await column_crud.list_by_tables(session, set(table_ids))
+    columns_by_table: dict[uuid.UUID, set[str]] = {
+        table_id: set() for table_id in table_ids
+    }
+    for column in columns:
+        columns_by_table.setdefault(column.table_id, set()).add(column.key)
+    records = await record_crud.latest_by_tables(session, table_ids)
+    for table in tables:
+        entry = _latest_from_parts(
+            table,
+            frozenset(columns_by_table.get(table.id, set())),
+            records.get(table.id),
+        )
+        found[table.code] = entry
+        if cache is not None:
+            await cache.set(table.code, _cached_from_latest(entry))
+    return found
+
+
+async def read_batch_latest_by_codes(
+    session: AsyncSession,
+    *,
+    codes: Sequence[str],
+    cache: DatasetLatestCache | None = None,
+) -> BatchLatestOut:
+    """按台账编码列表批量读取最新值响应。
+
+    Args: session, codes, cache。
+    """
+    unique = list(dict.fromkeys(codes))
+    found = await read_latest_by_codes(session, codes=unique, cache=cache)
+    items: list[BatchLatestItemOut] = []
+    for code in unique:
+        entry = found.get(code)
+        if entry is None:
+            items.append(BatchLatestItemOut(code=code, is_missing=True))
+            continue
+        raw_values = (
+            dict(entry.raw_values)
+            if entry.raw_values is not None
+            else dict(entry.values)
+        )
+        computed = dict(entry.computed) if entry.computed is not None else {}
+        items.append(
+            BatchLatestItemOut(
+                code=code,
+                table_id=entry.table_id,
+                collect_mode=as_collect_mode(entry.collect_mode),
+                collect_interval_ms=entry.collect_interval_ms,
+                is_enabled=entry.is_enabled,
+                ts=entry.ts,
+                values=raw_values,
+                computed=computed,
+                column_keys=sorted(entry.column_keys),
+                is_missing=False,
+            )
+        )
+    return BatchLatestOut(items=items)
 
 
 async def read_series(

@@ -27,6 +27,7 @@ import { fetchPointHistory } from '@/api/pointHistories'
 import {
   installDashboardModules,
   installDashboardSeries,
+  useDatasetSeriesEpochs,
   useSeriesEpoch,
 } from '@/bootstrap/dashboard'
 import { useDashboardDoc } from '@/composables/useDashboardDoc'
@@ -59,25 +60,35 @@ const file = useDashboardDoc()
 
 const channel = useRealtimeChannel()
 
-const { nodes, displayedHandle, interaction, values } = useDashboardPlayback(
-  file,
-  {
-    requested: dashboardId,
-    handleOf: (current) => current.id,
-    push: (target) =>
-      router.push({ name: 'dashboard-view', params: { dashboardId: target } }),
-    replace: (target) =>
-      router.replace({
-        name: 'dashboard-view',
-        params: { dashboardId: target },
-      }),
-  },
-  {
-    channel,
-    topic: dashboardTopic,
-    fetchHistory: fetchPointHistory,
-    fetchDatasetSeries,
-  },
+const { nodes, displayedHandle, readyHandle, interaction, values } =
+  useDashboardPlayback(
+    file,
+    {
+      requested: dashboardId,
+      handleOf: (current) => current.id,
+      push: (target) =>
+        router.push({
+          name: 'dashboard-view',
+          params: { dashboardId: target },
+        }),
+      replace: (target) =>
+        router.replace({
+          name: 'dashboard-view',
+          params: { dashboardId: target },
+        }),
+    },
+    {
+      channel,
+      topic: dashboardTopic,
+      fetchHistory: fetchPointHistory,
+      fetchDatasetSeries,
+    },
+  )
+
+const hasDatasetBindings = computed(() =>
+  nodes.value.some((node) =>
+    node.bindings.some((binding) => binding.sourceKind === 'dataset'),
+  ),
 )
 
 installDashboardSeries({
@@ -85,6 +96,11 @@ installDashboardSeries({
   readBinding: values.readBinding,
   connectionState: () => channel.connectionState.value,
   seriesEpoch: useSeriesEpoch(),
+  datasetEpoch: useDatasetSeriesEpochs(channel, () =>
+    readyHandle.value === '' || !hasDatasetBindings.value
+      ? null
+      : dashboardTopic(readyHandle.value),
+  ),
 })
 
 provide(

@@ -1764,5 +1764,9 @@ Redis 上一个写死不可配的键记着「上一次**真的删过**是什么�
 `apps/dashboard/source_kinds.py`、以及 `dashboard_bindings` 上那条 CHECK 约束。
 只改前两处的话，界面配得出来而写库被拒，报的是一句没头没尾的 400。
 
-> 发布器那一侧（SPOP 取走 + 按需推送）仍未接。曲线走 HTTP series，已登录标量
-> 走按表合并的 HTTP latest；两者都不冒充 WebSocket 实时点位。
+> 发布器侧（`SPOP platform:dataset:dirty` + 按需推送）已接通：`platform-publisher`
+> 在单拍内原子排空脏集合后，向大屏 `dashboard:{id}`（公开屏自动经 `public:{token}`
+> 别名接收）推送 `kind: "dataset"` 标量最新值与 `kind: "dataset_changed"` 变更通知，
+> 同时向台账详情页 `dataset:{table_id}` 主题推送变更事件；前端大屏标量与台账曲线在
+> 收到变更事件后立即更新，定时轮询降级为断线与长周期兜底，已登录批量取数统一走
+> `POST /dataset-tables:batch-latest` 并由写侧脏信号同步失效短缓存。

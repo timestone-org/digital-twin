@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import Sequence
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +12,10 @@ from platform_server.apps.dashboard.models import (
     DashboardBinding,
     DashboardNode,
 )
-from platform_server.apps.dashboard.source_kinds import REALTIME_SOURCE_KIND
+from platform_server.apps.dashboard.source_kinds import (
+    DATASET_SOURCE_KIND,
+    REALTIME_SOURCE_KIND,
+)
 
 
 async def live_dashboard_ids(session: AsyncSession) -> list[uuid.UUID]:
@@ -69,15 +73,41 @@ async def realtime_node_keys_of(
 
     Args: session, dashboard_id。
     """
+    node_keys, _dataset_keys = await binding_keys_of(session, dashboard_id)
+    return node_keys
+
+
+async def binding_keys_of(
+    session: AsyncSession, dashboard_id: uuid.UUID
+) -> tuple[list[str], list[str]]:
+    """一次查询获取指定大屏的实时点位键与台账列绑定键集合。
+
+    Args: session, dashboard_id。
+    """
     rows = await session.execute(
-        select(DashboardBinding.node_key)
+        select(
+            DashboardBinding.source_kind,
+            DashboardBinding.node_key,
+            DashboardBinding.detail_json,
+        )
         .join(DashboardNode, DashboardBinding.node_id == DashboardNode.id)
         .where(
             DashboardNode.dashboard_id == dashboard_id,
-            DashboardBinding.source_kind == REALTIME_SOURCE_KIND,
-            DashboardBinding.node_key.is_not(None),
+            DashboardBinding.source_kind.in_(
+                (REALTIME_SOURCE_KIND, DATASET_SOURCE_KIND)
+            ),
         )
-        .distinct()
-        .order_by(DashboardBinding.node_key)
     )
-    return [node_key for node_key in rows.scalars().all() if node_key]
+    node_keys: set[str] = set()
+    dataset_keys: set[str] = set()
+    for source_kind, node_key, detail_json in rows.all():
+        if source_kind == REALTIME_SOURCE_KIND and node_key:
+            node_keys.add(node_key)
+        elif source_kind == DATASET_SOURCE_KIND and isinstance(
+            detail_json, dict
+        ):
+            detail = cast(dict[str, object], detail_json)
+            raw_key = detail.get("dataset_key")
+            if isinstance(raw_key, str) and raw_key:
+                dataset_keys.add(raw_key)
+    return sorted(node_keys), sorted(dataset_keys)

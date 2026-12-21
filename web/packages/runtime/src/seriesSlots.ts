@@ -1,9 +1,11 @@
 /** @fileoverview 时序槽取数规划与结果归并的纯逻辑，将绑定槽声明与取数结果转换为绑定槽状态。 */
-import type {
-  BindingSpec,
-  BindingView,
-  SeriesOutcome,
-  SeriesRequest,
+import {
+  parseDatasetBindingKey,
+  type BindingSpec,
+  type BindingView,
+  type HistoryTimeRange,
+  type SeriesOutcome,
+  type SeriesRequest,
 } from '@dt/contracts'
 
 import { resolveBindingSpec, type BindingSlot } from './moduleValues'
@@ -79,6 +81,41 @@ export interface SeriesPlanInput {
   bindings: readonly BindingView[]
   /** 刷新节拍序号。 */
   epoch: number
+  /** 按台账编码获取对应台账变更节拍序号的可选读取器。 */
+  datasetEpoch?: (tableCode: string) => number
+}
+
+/**
+ * 判断时间窗是否为不随当前时刻滚动的固定历史区间。
+ * @param range 绑定声明的时间范围
+ */
+function isFixedHistoryRange(range: HistoryTimeRange): boolean {
+  return (
+    range.fromMs !== undefined &&
+    range.toMs !== undefined &&
+    (range.lastWindow === undefined || range.lastWindow === '')
+  )
+}
+
+/**
+ * 计算单条时序绑定在当前输入下应使用的有效刷新节拍。
+ * @param binding 绑定定义
+ * @param input 计划输入参数
+ */
+function effectiveEpochOf(
+  binding: BindingView,
+  input: SeriesPlanInput,
+): number {
+  const detail = binding.detailJson
+  if (detail === null) return input.epoch
+  if ('datasetKey' in detail && typeof detail.datasetKey === 'string') {
+    if (input.datasetEpoch !== undefined) {
+      const parsed = parseDatasetBindingKey(detail.datasetKey)
+      if (parsed !== null) return input.datasetEpoch(parsed.code)
+    }
+    return input.epoch
+  }
+  return isFixedHistoryRange(detail.range) ? 0 : input.epoch
 }
 
 /**
@@ -106,7 +143,7 @@ export function planSeries(input: SeriesPlanInput): SeriesPlan {
     }
     requests.push({ fieldKey: binding.fieldKey, detail })
     detailKeys.set(binding.fieldKey, detailKeyOf(binding))
-    parts.push(slotKeyOf(binding, input.epoch))
+    parts.push(slotKeyOf(binding, effectiveEpochOf(binding, input)))
   }
   return { requests, resolved, detailKeys, signature: parts.join('\n') }
 }

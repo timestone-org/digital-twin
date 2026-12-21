@@ -45,6 +45,7 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (  # 端点期望权限�
     (f"{RECORD}/overrides", "DELETE", OVERRIDE),
     (f"{TABLE}/overrides:clear", "POST", OVERRIDE),
     (f"{TABLE}/latest", "GET", VIEW),
+    (f"{TABLES}:batch-latest", "POST", VIEW),
     (f"{TABLE}/series", "GET", VIEW),
     (f"{TABLE}:recompute", "POST", BACKFILL),
     (f"{TABLE}/backfill", "POST", BACKFILL),
@@ -52,7 +53,7 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (  # 端点期望权限�
     (f"{TABLE}/backfill", "DELETE", BACKFILL),
 )
 
-DATASET_ROUTE_COUNT = 26  # 台账面端点总数
+DATASET_ROUTE_COUNT = 27  # 台账面端点总数
 
 
 def test_the_documented_face_covers_every_dataset_route() -> None:

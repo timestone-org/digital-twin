@@ -30,6 +30,8 @@ DATASET_RECORD_READS = (  # 台账记录只读路由列表
     f"{DATASET_TABLE}/latest",
     f"{DATASET_TABLE}/series",
 )
+# 按查看权限放行的台账动作路由
+DATASET_READ_ACTIONS = ((f"{API_PREFIX}/dataset-tables:batch-latest", "POST"),)
 
 
 def dataset_expectation(path: str, method: str) -> frozenset[str] | None:
@@ -45,7 +47,7 @@ def dataset_expectation(path: str, method: str) -> frozenset[str] | None:
         return frozenset({DATASET_OVERRIDE})
     if (path, method) in DATASET_BACKFILLED:
         return frozenset({DATASET_BACKFILL})
-    if method == "GET":
+    if method == "GET" or (path, method) in DATASET_READ_ACTIONS:
         return frozenset({DATASET_VIEW})
     is_record = path.startswith(f"{DATASET_TABLE}/records")
     return frozenset({DATASET_RECORD_WRITE if is_record else DATASET_MANAGE})

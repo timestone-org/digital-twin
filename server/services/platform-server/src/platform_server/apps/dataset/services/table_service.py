@@ -5,6 +5,7 @@ from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import after_commit
 from lib.errors.base import FieldError
 from lib.logging import get_logger
 from lib.web import Page, PageParams
@@ -32,7 +33,14 @@ from platform_server.apps.dataset.schemas import (
     TableUpdateIn,
 )
 from platform_server.apps.dataset.services.changes import given_changes
+from platform_server.apps.dataset.services.dirty import (
+    DatasetDirtyLog,
+    mark_dirty,
+)
 from platform_server.apps.dataset.services.integrity import flush_unique
+from platform_server.apps.dataset.services.latest_cache import (
+    DatasetLatestCache,
+)
 from platform_server.apps.dataset.services.presenters import (
     to_table_out,
     to_table_summary_out,
@@ -89,11 +97,14 @@ async def get_table(session: AsyncSession, table_id: uuid.UUID) -> TableOut:
 
 
 async def create_table(
-    session: AsyncSession, *, payload: TableCreateIn
+    session: AsyncSession,
+    *,
+    payload: TableCreateIn,
+    latest_cache: DatasetLatestCache | None = None,
 ) -> TableOut:
     """创建新的数据台账并校验编码唯一性。
 
-    Args: session, payload。
+    Args: session, payload, latest_cache。
     """
     if await table_crud.get_by_code(session, payload.code) is not None:
         raise DatasetTableCodeTaken(f"台账编码已被占用：{payload.code}")
@@ -112,20 +123,28 @@ async def create_table(
         constraint=TABLE_CODE_CONSTRAINT,
         taken=DatasetTableCodeTaken(f"台账编码已被占用：{payload.code}"),
     )
+    if latest_cache is not None:
+        after_commit(session, lambda: latest_cache.invalidate(table.code))
     _logger.info("dataset_table_created", "台账已创建", table_id=str(table.id))
     return to_table_out(table, columns=[])
 
 
 async def update_table(
-    session: AsyncSession, *, table_id: uuid.UUID, payload: TableUpdateIn
+    session: AsyncSession,
+    *,
+    table_id: uuid.UUID,
+    payload: TableUpdateIn,
+    dirty: DatasetDirtyLog | None = None,
 ) -> TableOut:
     """更新指定数据台账的传入字段。
 
-    Args: session, table_id, payload。
+    Args: session, table_id, payload, dirty。
     """
     table = await require_table(session, table_id)
     table_crud.apply_changes(table, given_changes(payload))
     await session.flush()
+    if dirty is not None:
+        mark_dirty(session, dirty, table.code)
     _logger.info("dataset_table_updated", "台账已更新", table_id=str(table.id))
     return to_table_out(
         table, columns=await column_crud.list_by_table(session, table.id)
@@ -133,11 +152,15 @@ async def update_table(
 
 
 async def delete_table(
-    session: AsyncSession, *, table_id: uuid.UUID, is_forced: bool = False
+    session: AsyncSession,
+    *,
+    table_id: uuid.UUID,
+    is_forced: bool = False,
+    dirty: DatasetDirtyLog | None = None,
 ) -> None:
     """删除台账及其历史行，默认检查其他表的公式引用。
 
-    Args: session, table_id, is_forced。
+    Args: session, table_id, is_forced, dirty。
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
     table = await require_table(session, table_id, lock="delete")
@@ -154,7 +177,10 @@ async def delete_table(
         record_count=deleted_rows,
         is_forced=is_forced,
     )
+    code = table.code
     await table_crud.delete(session, table)
+    if dirty is not None:
+        mark_dirty(session, dirty, code)
 
 
 async def _check_deletion(

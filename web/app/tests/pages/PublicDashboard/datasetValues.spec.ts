@@ -30,7 +30,10 @@ import EditorPreview from '@/pages/DashboardEditor/components/EditorPreview.vue'
 import { useEditorDataSources } from '@/pages/DashboardEditor/scripts/useEditorDataSources'
 import PublicDashboard from '@/pages/PublicDashboard/index.vue'
 
+import type { TopicHandler } from '@/runtime/topicRegistry'
+
 const routeToken = ref('test-ticket')
+const publicHandlers = new Map<string, Set<TopicHandler>>()
 vi.mock('vue-router', () => ({
   useRoute: () => ({
     /** 返回当前路由对应的公开票据参数。 */
@@ -54,7 +57,14 @@ function channel() {
     connectionState: ref('open'),
     isRejected: ref(false),
     publicAbnormalCloses: ref(0),
-    subscribe: vi.fn(() => () => undefined),
+    subscribe: vi.fn((topic: string, handler: TopicHandler) => {
+      const set = publicHandlers.get(topic) ?? new Set<TopicHandler>()
+      set.add(handler)
+      publicHandlers.set(topic, set)
+      return () => {
+        set.delete(handler)
+      }
+    }),
   }
 }
 
@@ -122,25 +132,23 @@ function fetchDataset(input: string | URL | Request): Promise<Response> {
     return Promise.resolve(
       response(publicLatest(routeToken.value === 'other-ticket' ? 42 : VALUE)),
     )
-  if (path.startsWith('/api/v1/platform/dataset-tables?'))
+  if (path === '/api/v1/platform/dataset-tables:batch-latest')
     return Promise.resolve(
       response({
         items: [
           {
-            id: 'table',
             code: 'demo_heat_recovery',
+            is_missing: false,
+            ts: TS,
+            values: { 排风设备运行状态: VALUE },
+            computed: {},
+            column_keys: ['排风设备运行状态'],
             collect_mode: 'aggregate',
             collect_interval_ms: 300000,
+            is_enabled: true,
           },
         ],
-        page: 1,
-        size: 200,
-        total: 1,
       }),
-    )
-  if (path === '/api/v1/platform/dataset-tables/table/latest')
-    return Promise.resolve(
-      response({ ts: TS, values: { 排风设备运行状态: VALUE }, computed: {} }),
     )
   return Promise.reject(new Error(`未预期的请求：${path}`))
 }
@@ -258,6 +266,7 @@ beforeEach(() => {
   __resetConfigControls()
   __resetProviders()
   __resetDashboardBootstrap()
+  publicHandlers.clear()
   routeToken.value = 'test-ticket'
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(TS))
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
@@ -379,5 +388,36 @@ describe('2D 台账标量的页面一致性', () => {
       '/api/v1/platform/public-dashboards/test-ticket/dataset-latest',
       '/api/v1/platform/public-dashboards/other-ticket/dataset-latest',
     ])
+  })
+
+  /** 验证公开大屏收到 WS 台账标量推送后即时更新界面并退避分钟轮询。 */
+  it('公开大屏收到 WS 台账推送后即时更新读数与状态文案，且退避分钟轮询', async () => {
+    const wrapper = await openPublic()
+    expect(wrapper.get('.t2-node').text()).toBe('36.5')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    for (const handler of publicHandlers.get('public:test-ticket') ?? []) {
+      handler({
+        items: [
+          {
+            kind: 'dataset',
+            datasetKey: 'ds:demo_heat_recovery:排风设备运行状态',
+            tableCode: 'demo_heat_recovery',
+            state: 'ok',
+            value: 88.8,
+            timestampMs: Date.parse(TS),
+            staleAtMs: null,
+          },
+        ],
+      })
+    }
+    await flushPromises()
+
+    expect(wrapper.get('.t2-node').text()).toBe('88.8')
+    expect(wrapper.get('[data-test="public-status"]').text()).toBe(
+      '台账数据 · 实时推送',
+    )
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

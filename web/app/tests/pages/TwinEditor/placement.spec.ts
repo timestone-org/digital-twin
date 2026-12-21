@@ -148,26 +148,21 @@ afterEach(() => vi.restoreAllMocks())
 
 /** 验证台账数据过期时视口显示过期提示且不使用静态文案冒充实时值。 */
 it('台账过期时主编辑视口明确提示，静态文案不再冒充实时台账', async () => {
-  const requestMock = vi
-    .fn()
-    .mockResolvedValueOnce({
-      items: [
-        {
-          id: 't1',
-          code: 'demo_heat_recovery',
-          collect_mode: 'aggregate',
-          collect_interval_ms: 300000,
-        },
-      ],
-      page: 1,
-      size: 200,
-      total: 1,
-    })
-    .mockResolvedValueOnce({
-      ts: '2020-01-01T00:00:00Z',
-      values: {},
-      computed: { heat: 5 },
-    })
+  const requestMock = vi.fn().mockResolvedValueOnce({
+    items: [
+      {
+        code: 'demo_heat_recovery',
+        is_missing: false,
+        ts: '2020-01-01T00:00:00Z',
+        values: {},
+        computed: { heat: 5 },
+        column_keys: ['heat'],
+        collect_mode: 'aggregate',
+        collect_interval_ms: 300000,
+        is_enabled: true,
+      },
+    ],
+  })
   vi.spyOn(apiClient, 'requestData').mockImplementation(requestMock)
   const { wrapper, viewport } = await setup(
     normalizeTwinConfig({

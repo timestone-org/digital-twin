@@ -1630,6 +1630,51 @@
         "title": "ApiResponse[BackfillJobOut]",
         "type": "object"
       },
+      "ApiResponse_BatchLatestOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchLatestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BatchLatestOut]",
+        "type": "object"
+      },
       "ApiResponse_BdmCapabilitiesOut_": {
         "properties": {
           "code": {
@@ -9911,6 +9956,142 @@
           "failed"
         ],
         "type": "string"
+      },
+      "BatchLatestIn": {
+        "additionalProperties": false,
+        "description": "按台账编码批量读取最新值的请求模型。",
+        "properties": {
+          "codes": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "codes"
+        ],
+        "title": "BatchLatestIn",
+        "type": "object"
+      },
+      "BatchLatestItemOut": {
+        "description": "批量最新值响应中的单张台账结果。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "collect_interval_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collect Interval Ms"
+          },
+          "collect_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aggregate",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collect Mode"
+          },
+          "column_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Column Keys",
+            "type": "array"
+          },
+          "computed": {
+            "additionalProperties": true,
+            "title": "Computed",
+            "type": "object"
+          },
+          "is_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Enabled"
+          },
+          "is_missing": {
+            "default": false,
+            "title": "Is Missing",
+            "type": "boolean"
+          },
+          "table_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Id"
+          },
+          "ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ts"
+          },
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "BatchLatestItemOut",
+        "type": "object"
+      },
+      "BatchLatestOut": {
+        "description": "按台账编码批量查询最新值的响应模型。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchLatestItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BatchLatestOut",
+        "type": "object"
       },
       "BdmCapabilitiesOut": {
         "description": "表示平台对外返回的 BDM 配置与查询能力说明。",
@@ -41754,7 +41935,7 @@
         ]
       },
       "post": {
-        "description": "创建一张新台账。\n\nArgs: payload, session, response, write。",
+        "description": "创建一张新台账。\n\nArgs: payload, session, container, response, write。",
         "operationId": "create_table_api_v1_platform_dataset_tables_post",
         "parameters": [
           {
@@ -41960,7 +42141,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}": {
       "delete": {
-        "description": "删除指定台账，存在历史数据或公式引用时需强制删除。\n\nArgs: table_id, session, _write, is_forced。",
+        "description": "删除指定台账，存在历史数据或公式引用时需强制删除。\n\nArgs: table_id, session, container, _write, is_forced。",
         "operationId": "delete_table_api_v1_platform_dataset_tables__table_id__delete",
         "parameters": [
           {
@@ -42063,7 +42244,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定台账的基本信息。\n\nArgs: table_id, payload, session, _write。",
+        "description": "更新指定台账的基本信息。\n\nArgs: table_id, payload, session, container, _write。",
         "operationId": "update_table_api_v1_platform_dataset_tables__table_id__patch",
         "parameters": [
           {
@@ -42345,7 +42526,7 @@
         ]
       },
       "post": {
-        "description": "为指定台账新增一列。\n\nArgs: table_id, payload, session, response, write。",
+        "description": "为指定台账新增一列。\n\nArgs: table_id, payload, session, container, response, write。",
         "operationId": "create_column_api_v1_platform_dataset_tables__table_id__columns_post",
         "parameters": [
           {
@@ -42415,7 +42596,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/columns/{column_id}": {
       "delete": {
-        "description": "删除指定台账列。\n\nArgs: table_id, column_id, session, _write, is_forced。",
+        "description": "删除指定台账列。\n\nArgs: table_id, column_id, session, container, _write, is_forced。",
         "operationId": "delete_column_api_v1_platform_dataset_tables__table_id__columns__column_id__delete",
         "parameters": [
           {
@@ -42486,7 +42667,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定台账列的定义。\n\nArgs: table_id, column_id, payload, session, _write。",
+        "description": "更新指定台账列的定义。\n\nArgs: table_id, column_id, payload, session, container, _write。",
         "operationId": "update_column_api_v1_platform_dataset_tables__table_id__columns__column_id__patch",
         "parameters": [
           {
@@ -43633,6 +43814,48 @@
         "summary": "起一个重算公式列的任务",
         "tags": [
           "dataset-recompute"
+        ]
+      }
+    },
+    "/api/v1/platform/dataset-tables:batch-latest": {
+      "post": {
+        "description": "按台账编码列表批量读取最新一行记录与元信息。\n\nArgs: payload, session, container, _viewer。",
+        "operationId": "read_batch_latest_api_v1_platform_dataset_tables_batch_latest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchLatestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchLatestOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按编码批量读取多张台账的最新值",
+        "tags": [
+          "dataset-series"
         ]
       }
     },
@@ -52096,7 +52319,7 @@
     },
     "/api/v1/platform/public-dashboards/{public_token}/dataset-latest": {
       "get": {
-        "description": "按公开令牌获取大屏已绑定台账列的最新值。\n\nArgs: public_token, session, response。",
+        "description": "按公开令牌获取大屏已绑定台账列的最新值。\n\nArgs: public_token, session, container, response。",
         "operationId": "read_public_dashboard_dataset_latest_api_v1_platform_public_dashboards__public_token__dataset_latest_get",
         "parameters": [
           {

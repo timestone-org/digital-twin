@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, Header
 from lib.web import ApiResponse, ok
 from realtime_hub.apps.channel.deps import get_container, require_service_key
 from realtime_hub.apps.channel.schemas import (
+    BatchPublishIn,
+    BatchPublishOut,
     PublicGrantDeclareIn,
     PublicGrantListOut,
     PublicGrantRevokeOut,
@@ -16,6 +18,7 @@ from realtime_hub.apps.channel.schemas import (
     TopicListOut,
     TopicRevokeOut,
 )
+from realtime_hub.apps.channel.services.publisher import PublishEntry
 from realtime_hub.container import Container
 from realtime_hub.settings import INTERNAL_PREFIX
 
@@ -102,6 +105,41 @@ async def publish(
     Args: payload, container, traceparent。
     """
     seq = await container.publisher.publish(
-        topic=payload.topic, items=payload.items, traceparent=traceparent
+        topic=payload.topic,
+        items=payload.items,
+        traceparent=traceparent,
+        target_connections=payload.target_connections,
     )
     return ok(PublishOut(topic=payload.topic, seq=seq))
+
+
+@router.post("/publish:batch", summary="批量推送")
+async def publish_batch(
+    payload: BatchPublishIn,
+    container: ContainerDep,
+    traceparent: Annotated[str | None, Header()] = None,
+) -> ApiResponse[BatchPublishOut]:
+    """批量向多个主题推送消息并返回各自序号。
+
+    Args: payload, container, traceparent。
+    """
+    entries = [
+        PublishEntry(
+            topic=item.topic,
+            items=item.items,
+            target_connections=(
+                tuple(item.target_connections)
+                if item.target_connections
+                else None
+            ),
+        )
+        for item in payload.entries
+    ]
+    results = await container.publisher.publish_batch(
+        entries, traceparent=traceparent
+    )
+    return ok(
+        BatchPublishOut(
+            results=[PublishOut(topic=topic, seq=seq) for topic, seq in results]
+        )
+    )

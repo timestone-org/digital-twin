@@ -40,6 +40,16 @@ from platform_server.apps.dashboard.services.publish_service import (
     DashboardPublisher,
     PublishOptions,
 )
+from platform_server.apps.dataset.services.dirty_feed import DatasetDirtyFeed
+from platform_server.apps.dataset.services.live_publisher import (
+    DatabaseDatasetLookup,
+    DatasetEventPublisher,
+)
+from platform_server.apps.dataset.services.topic_reconcile import (
+    DatabaseTableIndex,
+    DatasetTopicReconciler,
+)
+from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.apps.runtime_params.services import param_service
 from platform_server.container import Container, build_container
 from platform_server.lease import Lease
@@ -104,12 +114,17 @@ class PublisherRuntime:
         lanes: tuple[Lane, ...],
         options: LoopOptions,
         read_knobs: ReadKnobs | None = None,
+        before_lanes: Callable[[], Awaitable[object]] | None = None,
     ) -> None:
-        """初始化发布循环运行时。Args: lease, lanes, options, read_knobs。"""
+        """初始化发布循环运行时。
+
+        Args: lease, lanes, options, read_knobs, before_lanes。
+        """
         self._lease = lease
         self._lanes = lanes
         self._options = options
         self._read_knobs = read_knobs
+        self._before_lanes = before_lanes
         self._stopped = asyncio.Event()
         self._idle = asyncio.Event()
         self._idle.set()
@@ -153,6 +168,8 @@ class PublisherRuntime:
             async with asyncio.timeout(self._options.tick_budget_s()):
                 if is_reconcile_due:
                     await self._refresh_knobs()
+                if self._before_lanes is not None:
+                    await self._before_lanes()
                 await asyncio.gather(
                     *(
                         self._run_lane(lane, is_reconcile_due=is_reconcile_due)
@@ -258,20 +275,37 @@ class PublisherRuntime:
 def build_runtime(container: Container) -> PublisherRuntime:
     """按依赖容器装配发布循环运行时。Args: container。"""
     settings = container.settings
+    dirty_feed = DatasetDirtyFeed(popper=container.cache)
+    dataset_lookup = DatabaseDatasetLookup(
+        database=container.database,
+        latest_cache=container.dataset.latest_cache,
+    )
     return PublisherRuntime(
         lease=container.lease,
-        lanes=(_dashboard_lane(container), _collect_lane(container)),
+        lanes=(
+            _dashboard_lane(container, dataset_lookup, dirty_feed),
+            _collect_lane(container),
+            _dataset_lane(container, dataset_lookup, dirty_feed),
+        ),
         options=LoopOptions(
             window_s=settings.publish_window_ms / MS_PER_S,
             reconcile_interval_s=settings.publish_reconcile_interval_s,
             lease_ttl_s=settings.publish_lease_ttl_s,
         ),
         read_knobs=lambda: read_knobs(container.database, settings),
+        before_lanes=dirty_feed.drain,
     )
 
 
-def _dashboard_lane(container: Container) -> Lane:
-    """装配大屏实时推送链路。Args: container。"""
+def _dashboard_lane(
+    container: Container,
+    dataset_lookup: DatabaseDatasetLookup,
+    dirty_feed: DatasetDirtyFeed,
+) -> Lane:
+    """装配大屏实时推送链路。
+
+    Args: container, dataset_lookup, dirty_feed。
+    """
     settings = container.settings
     publisher = DashboardPublisher(
         plans=DatabasePlanSource(database=container.database),
@@ -280,6 +314,8 @@ def _dashboard_lane(container: Container) -> Lane:
         realtime=container.realtime,
         options=PublishOptions(max_items=settings.publish_max_items),
         states=SourceStateSource(container.history),
+        datasets=dataset_lookup,
+        dirty_feed=dirty_feed,
     )
     reconciler = TopicReconciler(
         dashboards=DatabaseDashboardIndex(database=container.database),
@@ -336,6 +372,36 @@ def _collect_lane(container: Container) -> Lane:
     )
 
 
+def _dataset_lane(
+    container: Container,
+    dataset_lookup: DatabaseDatasetLookup,
+    dirty_feed: DatasetDirtyFeed,
+) -> Lane:
+    """装配台账变更事件推送链路。
+
+    Args: container, dataset_lookup, dirty_feed。
+    """
+    watchers = container.dataset_watchers or DatasetWatchers(
+        source=container.viewers.source
+    )
+    publisher = DatasetEventPublisher(
+        lookup=dataset_lookup,
+        watchers=watchers,
+        dirty=dirty_feed,
+        realtime=container.realtime,
+    )
+    reconciler = DatasetTopicReconciler(
+        tables=DatabaseTableIndex(database=container.database),
+        realtime=container.realtime,
+    )
+    return Lane(
+        name="dataset",
+        reconcile=reconciler.reconcile,
+        tick=lambda: _publish_dataset(publisher),
+        forget_all=publisher.forget_all,
+    )
+
+
 async def _reconcile_dashboards(
     topics: TopicReconciler, grants: PublicGrantReconciler
 ) -> None:
@@ -364,6 +430,18 @@ async def _publish_collect(publisher: SourceLivePublisher) -> None:
             "collect_values_published",
             "采集实时值已推送",
             sources=report.sources,
+            items=report.items,
+        )
+
+
+async def _publish_dataset(publisher: DatasetEventPublisher) -> None:
+    """执行一次台账变更事件推送。Args: publisher。"""
+    report = await publisher.publish_once()
+    if report.items:
+        _logger.info(
+            "dataset_events_published",
+            "台账变更事件已推送",
+            tables=report.tables,
             items=report.items,
         )
 

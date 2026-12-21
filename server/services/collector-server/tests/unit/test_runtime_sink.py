@@ -13,6 +13,7 @@ from collector_server.apps.collect.runtime.sink import (
     ValueBuffer,
     encode_fields,
 )
+from collector_server.snapshot import RedisSnapshotStore
 from lib.errors import DependencyUnavailable
 
 TS_MS = 1_767_323_045_000  # 测试用基准时间戳
@@ -661,3 +662,67 @@ def test_flush_interval_never_goes_below_the_floor(interval_ms: int) -> None:
         store=RecordingStore(), interval_ms=interval_ms, ttl_s=60
     )
     assert sink._interval_s_now() == 0.05
+
+
+async def test_redis_snapshot_store_drop_and_retain_pass_source_id() -> None:
+    """验证删除与裁剪字段向脚本传入数据源标识以推进版本号。"""
+
+    class _FakePipeline:
+        """记录 Lua execute_command 调用参数的假管线。"""
+
+        def __init__(self, calls: list[tuple[object, ...]]) -> None:
+            """初始化调用记录列表。Args: calls。"""
+            self.calls = calls
+
+        def execute_command(self, *args: object) -> None:
+            """记录管线命令参数。Args: args。"""
+            self.calls.append(args)
+
+        async def execute(self) -> list[int]:
+            """返回脚本执行成功标记。"""
+            return [1]
+
+    class _FakeRedis:
+        """模拟 hscan 与管线的异步 Redis 替身。"""
+
+        def __init__(self) -> None:
+            """初始化命令参数记录表。"""
+            self.calls: list[tuple[object, ...]] = []
+
+        def pipeline(self, **kwargs: object) -> _FakePipeline:
+            """构造假管线。Args: kwargs。"""
+            assert kwargs.get("transaction") is False
+            return _FakePipeline(self.calls)
+
+        async def hscan(
+            self, _key: str, *, cursor: int, count: int
+        ) -> tuple[int, dict[str, str]]:
+            """返回包含一个已停采字段的模拟哈希扫描结果。
+
+            Args: _key, cursor, count。
+            """
+            del cursor, count
+            return 0, {"keep": "1", "drop_me": "2"}
+
+    class _FakeLease:
+        """提供固定租约键与令牌的测试替身。"""
+
+        key = "collect:lease"
+        token = "lease-1"
+
+    store = RedisSnapshotStore(
+        url="redis://unused:6379/0",
+        lease=_FakeLease(),  # type: ignore[arg-type]  # 测试替身
+    )
+    fake = _FakeRedis()
+    store._client = fake  # type: ignore[assignment]  # 测试注入
+    source_id = uuid4()
+
+    await store.drop(source_id, lease_token="lease-1")
+    await store.retain_fields(
+        source_id, frozenset({"keep"}), lease_token="lease-1"
+    )
+    assert len(fake.calls) == 2
+    assert fake.calls[0][2] == 4
+    assert fake.calls[0][7:] == ("lease-1", str(source_id), "DEL")
+    assert fake.calls[1][7:] == ("lease-1", str(source_id), "HDEL", "drop_me")

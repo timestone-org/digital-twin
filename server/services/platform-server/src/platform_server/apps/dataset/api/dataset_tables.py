@@ -11,6 +11,7 @@ from lib.web import ApiResponse, Page, PageParams, ok, page_params
 from platform_server.apps.dataset.catalog import DATASET_VIEW
 from platform_server.apps.dataset.deps import (
     WriteGate,
+    get_container,
     get_manage_context,
     get_session,
     require,
@@ -22,6 +23,7 @@ from platform_server.apps.dataset.schemas import (
     TableUpdateIn,
 )
 from platform_server.apps.dataset.services import table_service
+from platform_server.container import Container
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
@@ -29,6 +31,7 @@ router = APIRouter(
 )
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+ContainerDep = Annotated[Container, Depends(get_container)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(DATASET_VIEW))]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
@@ -63,17 +66,22 @@ async def list_tables(
 async def create_table(
     payload: TableCreateIn,
     session: SessionDep,
+    container: ContainerDep,
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[TableOut]:
     """创建一张新台账。
 
-    Args: payload, session, response, write。
+    Args: payload, session, container, response, write。
     """
     created = await write.run_once(
         endpoint="create_dataset_table",
         model=TableOut,
-        action=lambda: table_service.create_table(session, payload=payload),
+        action=lambda: table_service.create_table(
+            session,
+            payload=payload,
+            latest_cache=container.dataset.latest_cache,
+        ),
     )
     response.headers["Location"] = f"{API_PREFIX}/dataset-tables/{created.id}"
     return ok(created, message="台账已创建")
@@ -99,14 +107,18 @@ async def update_table(
     table_id: uuid.UUID,
     payload: TableUpdateIn,
     session: SessionDep,
+    container: ContainerDep,
     _write: ManageDep,
 ) -> ApiResponse[TableOut]:
     """更新指定台账的基本信息。
 
-    Args: table_id, payload, session, _write。
+    Args: table_id, payload, session, container, _write。
     """
     updated = await table_service.update_table(
-        session, table_id=table_id, payload=payload
+        session,
+        table_id=table_id,
+        payload=payload,
+        dirty=container.dataset.dirty,
     )
     return ok(updated, message="台账已更新")
 
@@ -119,14 +131,18 @@ async def update_table(
 async def delete_table(
     table_id: uuid.UUID,
     session: SessionDep,
+    container: ContainerDep,
     _write: ManageDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
     """删除指定台账，存在历史数据或公式引用时需强制删除。
 
-    Args: table_id, session, _write, is_forced。
+    Args: table_id, session, container, _write, is_forced。
     """
     await table_service.delete_table(
-        session, table_id=table_id, is_forced=is_forced
+        session,
+        table_id=table_id,
+        is_forced=is_forced,
+        dirty=container.dataset.dirty,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

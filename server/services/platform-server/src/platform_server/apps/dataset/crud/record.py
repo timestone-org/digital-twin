@@ -286,6 +286,32 @@ class RecordCrud(CrudBase[DatasetRecord]):
         )
         return rows.scalars().first()
 
+    async def latest_by_tables(
+        self, session: AsyncSession, table_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, DatasetRecord]:
+        """按台账标识批量获取各台账的最新一条记录。
+
+        Args: session, table_ids。
+        """
+        unique = list(dict.fromkeys(table_ids))
+        if not unique:
+            return {}
+        if _is_postgresql(session):
+            statement = (
+                select(DatasetRecord)
+                .where(DatasetRecord.table_id.in_(unique))
+                .distinct(DatasetRecord.table_id)
+                .order_by(DatasetRecord.table_id.asc(), *NEWEST_FIRST)
+            )
+            rows = await session.scalars(statement)
+            return {row.table_id: row for row in rows.all()}
+        found: dict[uuid.UUID, DatasetRecord] = {}
+        for table_id in unique:
+            record = await self.latest(session, table_id)
+            if record is not None:
+                found[table_id] = record
+        return found
+
     async def scan_newest(
         self, session: AsyncSession, *, window: RecordWindow, limit: int
     ) -> list[DatasetRecord]:

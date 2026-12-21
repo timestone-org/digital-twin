@@ -149,3 +149,44 @@ async def test_the_fake_cache_sees_set_keys_like_redis_does() -> None:
     await cache.delete("k")
     assert await cache.exists("k") is False
     assert "k" not in cache.sets
+
+
+async def test_pop_set_drains_members_atomically_with_limit() -> None:
+    """验证集合弹出按上限移除成员并在空集时清理键。"""
+    cache = InMemoryCache()
+    await cache.add_to_set("dirty", "b", "a", "c")
+    assert await cache.pop_set("dirty", count=2) == ["a", "b"]
+    assert await cache.pop_set("dirty", count=5) == ["c"]
+    assert await cache.pop_set("dirty", count=5) == []
+    assert await cache.exists("dirty") is False
+    assert await cache.pop_set("dirty", count=0) == []
+    with pytest.raises(DependencyUnavailable):
+        await UnavailableCache().pop_set("dirty")
+
+
+async def test_real_cache_pop_set_handles_zero_none_str_and_list() -> None:
+    """验证真实缓存客户端 pop_set 正确处理零上限、空值、单值与多值返回。"""
+
+    class _FakeRedis:
+        """按预设队列返回 SPOP 结果的异步客户端替身。"""
+
+        def __init__(self, replies: list[object]) -> None:
+            """初始化应答队列。Args: replies。"""
+            self.replies = replies
+            self.calls: list[tuple[str, int]] = []
+
+        async def spop(self, key: str, count: int) -> object:
+            """记录调用并弹出下一条模拟返回值。Args: key, count。"""
+            self.calls.append((key, count))
+            return self.replies.pop(0)
+
+    redis = _FakeRedis([None, "one", ["a", "b"]])
+    cache = Cache(url="redis://unused:6379/0")
+    cache._client = redis  # type: ignore[assignment]  # 测试注入
+
+    assert await cache.pop_set("dirty", count=0) == []
+    assert redis.calls == []
+    assert await cache.pop_set("dirty", count=5) == []
+    assert await cache.pop_set("dirty", count=5) == ["one"]
+    assert await cache.pop_set("dirty", count=5) == ["a", "b"]
+    assert redis.calls == [("dirty", 5), ("dirty", 5), ("dirty", 5)]

@@ -128,7 +128,11 @@ function describeStatus(): string {
     if (channel.isConnected.value) return '实时数据'
     if (values.sampleCount.value > 0) return '实时数据 · 已断开'
   }
-  if (hasDatasetBindings.value) return '台账数据 · 每分钟更新'
+  if (hasDatasetBindings.value) {
+    return values.hasDatasetLivePush.value
+      ? '台账数据 · 实时推送'
+      : '台账数据 · 每分钟更新'
+  }
   const at = doc.dashboard.value?.updatedAt
   return `静态快照 · 数据截止 ${at === undefined ? '未知' : formatDateTime(at)}`
 }
