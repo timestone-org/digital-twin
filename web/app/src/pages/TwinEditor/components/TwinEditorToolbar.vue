@@ -35,14 +35,14 @@ const hasIssues = computed(() => props.issueCount > 0)
 
 // 紧凑模式下的视口操作模式选项
 const COMPACT_NAV_OPTIONS = [
-  { value: 'orbit', label: '轨道' },
-  { value: 'game', label: '游戏' },
+  { value: 'orbit', label: '环绕' },
+  { value: 'game', label: '飞行' },
 ] as const
 
 // 展开模式下的视口操作模式选项
 const FULL_NAV_OPTIONS = [
-  { value: 'orbit', label: '轨道操作' },
-  { value: 'game', label: '游戏操作' },
+  { value: 'orbit', label: '环绕视角' },
+  { value: 'game', label: '自由飞行' },
 ] as const
 
 const toolbarItems = computed<DtToolbarItem[]>(() => [
@@ -143,7 +143,7 @@ function onOverflowSelect(item: DtToolbarItem): void {
         :options="COMPACT_NAV_OPTIONS"
         size="sm"
         aria-label="编辑视口操作模式"
-        title="切换编辑视口：轨道操作 / 游戏操作"
+        title="切换编辑视口：环绕视角 / 自由飞行"
         @update:model-value="onNavigationMode"
       />
     </template>
