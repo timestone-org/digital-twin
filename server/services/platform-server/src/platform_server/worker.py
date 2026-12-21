@@ -233,7 +233,9 @@ def build_modeling_runner(
             keep_per_pipeline=settings.modeling_run_keep_per_pipeline,
             bdm_connection=configured_connection(settings),
             hvac_reader=AcSourceReader(
-                source=container.ac_source, timezone=settings.acsource_timezone
+                source=container.ac_source,
+                timezone=settings.acsource_timezone,
+                live_lookback_minutes=settings.acsource_live_lookback_minutes,
             ),
         ),
     )
@@ -269,7 +271,9 @@ def build_publish_loop(container: Container) -> PublishLoop:
     """装配空调预测下发循环。Args: container。"""
     settings = container.settings
     reader = AcSourceReader(
-        source=container.ac_source, timezone=settings.acsource_timezone
+        source=container.ac_source,
+        timezone=settings.acsource_timezone,
+        live_lookback_minutes=settings.acsource_live_lookback_minutes,
     )
     return PublishLoop(
         database=container.database,
@@ -361,7 +365,9 @@ def _extraction_context(container: Container) -> ExtractionContext:
     settings = container.settings
     return ExtractionContext(
         reader=AcSourceReader(
-            source=container.ac_source, timezone=settings.acsource_timezone
+            source=container.ac_source,
+            timezone=settings.acsource_timezone,
+            live_lookback_minutes=settings.acsource_live_lookback_minutes,
         ),
         rules=ExtractionRules(),
         max_rows=settings.acstartup_max_rows,

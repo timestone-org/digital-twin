@@ -137,6 +137,7 @@ def get_ac_source_reader(
     return AcSourceReader(
         source=container.ac_source,
         timezone=container.settings.acsource_timezone,
+        live_lookback_minutes=container.settings.acsource_live_lookback_minutes,
     )
 
 
