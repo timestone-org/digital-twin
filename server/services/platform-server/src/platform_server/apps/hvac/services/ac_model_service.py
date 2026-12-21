@@ -54,12 +54,17 @@ from platform_server.apps.hvac.schemas import (
     AcModelCreateIn,
     AcModelPatchIn,
 )
-from platform_server.apps.hvac.services import ac_dispatch, ac_model_queue
+from platform_server.apps.hvac.services import (
+    ac_dispatch,
+    ac_model_queue,
+    ac_room_model_timeline,
+)
 from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
 from platform_server.apps.hvac.services.ac_model_trainer import metrics_to_json
 from platform_server.apps.hvac.services.ac_training_inputs import (
     TrainingRejected,
     require_precomputed_batch,
+    require_precomputed_shutdown_batch,
 )
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.modeling.services.hvac_training_run import (
@@ -134,7 +139,7 @@ async def _validate_pipeline(
     room_id: uuid.UUID,
     mode: PredictionMode | None,
     groups: list[list[str]],
-) -> None:
+) -> bool:
     """校验训练工作流与房间、预测模式及服务组合的兼容性。
 
     Args: session, pipeline_id, room_id, mode, groups。
@@ -142,12 +147,13 @@ async def _validate_pipeline(
     source = await training_source(session, pipeline_id, room_id)
     if is_shutdown_training(source):
         require_shutdown(mode)
-        return
+        return True
     require_startup(mode)
     if source.running_set and not any(
         sorted(group) == list(source.running_set) for group in groups
     ):
         raise ModelConfigInvalid("请在服务组合中选择训练工作流的精确组合")
+    return False
 
 
 async def create_model(
@@ -292,7 +298,7 @@ async def request_retrain(
     pipeline = training_pipeline_id or model.training_pipeline_id
     if pipeline is None:
         raise ModelConfigInvalid("请先为预测配置绑定训练工作流")
-    await _validate_pipeline(
+    is_shutdown = await _validate_pipeline(
         session,
         pipeline,
         model.room_id,
@@ -301,12 +307,9 @@ async def request_retrain(
     )
     model.training_pipeline_id = pipeline
     if precomputed_batch_id is not None:
-        try:
-            await require_precomputed_batch(
-                session, model.room_id, precomputed_batch_id
-            )
-        except TrainingRejected as error:
-            raise ModelConfigInvalid(str(error)) from error
+        await _check_precomputed_batch(
+            session, model.room_id, precomputed_batch_id, is_shutdown
+        )
     model.status = MODEL_STATUS_QUEUED
     message = stage_training(
         session, model, precomputed_batch_id=precomputed_batch_id
@@ -319,6 +322,21 @@ async def request_retrain(
         model_id=str(model_id),
     )
     return model, message
+
+
+async def _check_precomputed_batch(
+    session: AsyncSession,
+    room_id: uuid.UUID,
+    batch_id: uuid.UUID,
+    is_shutdown: bool,
+) -> None:
+    try:
+        if is_shutdown:
+            await require_precomputed_shutdown_batch(session, room_id, batch_id)
+        else:
+            await require_precomputed_batch(session, room_id, batch_id)
+    except TrainingRejected as error:
+        raise ModelConfigInvalid(str(error)) from error
 
 
 def stage_training(
@@ -349,10 +367,12 @@ async def require_no_active_write(
         raise PublicationNodeTaken("预测结果正在写入，请稍后再修改发布配置")
 
 
-async def delete_model(session: AsyncSession, model_id: uuid.UUID) -> None:
+async def delete_model(
+    session: AsyncSession, model_id: uuid.UUID, *, actor: str = "system"
+) -> None:
     """删除模型（工件与折外预测级联跟走）。DELETE 必须幂等。
 
-    Args: session, model_id。
+    Args: session, model_id, actor。
     """
     if await ac_selection.is_candidate(session, model_id):
         raise ModelConfigInvalid("该模型被开机择模配置引用，请先解除策略引用")
@@ -360,8 +380,12 @@ async def delete_model(session: AsyncSession, model_id: uuid.UUID) -> None:
     if model is None:
         return
     await require_no_active_write(session, model_id)
+    room_id = model.room_id
     await session.delete(model)
     await session.flush()
+    await ac_room_model_timeline.sync_all_room_model_histories(
+        session, room_id, actor=actor
+    )
 
 
 async def dispatch_training(

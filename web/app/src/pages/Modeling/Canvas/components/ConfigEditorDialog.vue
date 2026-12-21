@@ -97,6 +97,7 @@ function setStatus(value: ConfigStatus): void {
       <HvacSourceConfigForm
         v-else-if="props.node && isHvacSource(props.operator?.code)"
         :key="`hvac:${props.node.id}`"
+        :operator-code="props.operator?.code"
         :upstream-room-id="props.options.upstreamRoomId"
         :fields="props.fields"
         :config="props.node.config"

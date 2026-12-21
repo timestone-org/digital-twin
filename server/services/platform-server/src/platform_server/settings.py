@@ -244,6 +244,8 @@ class Settings(
     # 开机事件抽取分片流与消费组配置
     acstartup_stream: str = "platform:ac-startup:shards"
     acstartup_group: str = "ac-startup-workers"
+    acshutdown_stream: str = "platform:ac-shutdown:shards"
+    acshutdown_group: str = "ac-shutdown-workers"
     acstartup_block_ms: int = 5000
     acstartup_claim_idle_ms: int = 360000
     acstartup_prefetch: int = 1

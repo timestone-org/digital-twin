@@ -11,6 +11,7 @@ import type {
 import * as hvac from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
+import type { EventKind } from './shutdownView'
 
 /** 抽取批次与覆盖度对外暴露的状态及操作契约。 */
 export interface StartupBatchesView {
@@ -41,6 +42,7 @@ export interface RebuildWindow {
 /** 抽取批次状态管理器的内部状态集合。 */
 interface BatchesState {
   roomId: () => string
+  kind: () => EventKind
   current: Ref<StartupBatch | null>
   coverage: Ref<CombinationCoverage[]>
   isStale: Ref<boolean>
@@ -50,17 +52,22 @@ interface BatchesState {
   rebuilding: Ref<boolean>
   error: Ref<string | null>
   raced: RacedFetch
-  /** 当前状态所归属的房间 ID。 */
-  loadedRoom: string | null
+  /** 当前状态所归属的房间 ID 与事件类型。 */
+  loadedScope: string | null
 }
 
 /**
- * 创建指定房间的抽取批次与覆盖度状态控制器。
+ * 创建指定房间的开关机抽取批次与覆盖度状态控制器。
  * @param roomId 获取当前选中房间 ID 的函数
+ * @param kind 获取当前事件类型的函数（默认开机）
  */
-export function useStartupBatches(roomId: () => string): StartupBatchesView {
+export function useStartupBatches(
+  roomId: () => string,
+  kind: () => EventKind = () => 'startup',
+): StartupBatchesView {
   const state: BatchesState = {
     roomId,
+    kind,
     current: ref<StartupBatch | null>(null),
     coverage: ref<CombinationCoverage[]>([]),
     isStale: ref(false),
@@ -70,7 +77,7 @@ export function useStartupBatches(roomId: () => string): StartupBatchesView {
     rebuilding: ref(false),
     error: ref<string | null>(null),
     raced: useRacedFetch(),
-    loadedRoom: null,
+    loadedScope: null,
   }
   onScopeDispose(state.raced.cancel, true)
   return {
@@ -99,27 +106,31 @@ function clear(state: BatchesState): void {
   state.isStale.value = false
   state.sourceRange.value = null
   state.sourceChecks.value = null
-  state.loadedRoom = null
+  state.loadedScope = null
 }
 
 /**
- * 加载当前房间的抽取批次与组合覆盖度。
+ * 加载当前房间的抽取批次与组合覆盖度；换房间或切换事件类型时先清空旧数据。
  * @param state 批次状态
  */
 async function load(state: BatchesState): Promise<void> {
   const room = state.roomId()
+  const activeKind = state.kind()
   if (room === '') {
     state.raced.cancel()
     state.loading.value = false
     clear(state)
     return
   }
-  if (state.loadedRoom !== room) {
+  const scope = `${activeKind}:${room}`
+  if (state.loadedScope !== scope) {
     clear(state)
     state.error.value = null
   }
   state.loading.value = true
-  await state.raced.run((signal) => hvac.getStartupBatches(room, { signal }), {
+  const fetcher =
+    activeKind === 'shutdown' ? hvac.getShutdownBatches : hvac.getStartupBatches
+  await state.raced.run((signal) => fetcher(room, { signal }), {
     ok: (found) => {
       state.current.value = found.current
       state.coverage.value = found.coverage
@@ -127,7 +138,7 @@ async function load(state: BatchesState): Promise<void> {
       state.sourceRange.value = found.source_range
       state.sourceChecks.value = found.source_checks ?? null
       state.error.value = null
-      state.loadedRoom = room
+      state.loadedScope = scope
     },
     fail: (caught) => {
       state.sourceRange.value = null
@@ -150,7 +161,11 @@ async function rebuild(
   state.rebuilding.value = true
   state.error.value = null
   try {
-    const started = await hvac.rebuildStartupBatches(state.roomId(), window)
+    const trigger =
+      state.kind() === 'shutdown'
+        ? hvac.rebuildShutdownBatches
+        : hvac.rebuildStartupBatches
+    const started = await trigger(state.roomId(), window)
     await load(state)
     return started
   } catch (caught) {

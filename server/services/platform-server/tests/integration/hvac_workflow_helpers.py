@@ -2,10 +2,11 @@
 
 import uuid
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from conftest import AppContext
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.source_fakes import FakeAcSource
 
@@ -43,14 +44,30 @@ from platform_server.apps.hvac.modeling.features import (
 from platform_server.apps.hvac.models import (
     AcModel,
     AcModelArtifact,
+    AcShutdownBatch,
     AcStartupEpisode,
 )
 from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configuration,
 )
+from platform_server.apps.hvac.services.ac_shutdown_extract import (
+    ShutdownExtractionContext,
+    extract_shutdown_window,
+    to_shutdown_episode_row,
+)
+from platform_server.apps.hvac.services.ac_shutdown_rules import (
+    SHUTDOWN_LOGIC_VERSION,
+    ShutdownExtractionRules,
+    shutdown_fingerprint,
+    shutdown_snapshot,
+)
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
-from platform_server.apps.hvac.startups import OUTCOME_USABLE
+from platform_server.apps.hvac.services.ac_startup_shards import ExtractRange
+from platform_server.apps.hvac.startups import (
+    BATCH_STATUS_READY,
+    OUTCOME_USABLE,
+)
 
 NATIVE_P50 = 30.0  # 原生模型中位时长
 SINGLE_P50 = 37.0  # 单机工况中位时长
@@ -122,6 +139,73 @@ async def seed_training_episodes(session: AsyncSession, seeded: Seeded) -> None:
             )
         )
     await session.flush()
+
+
+_SHUTDOWN_START = datetime.fromisoformat("2026-08-01T00:00:00+08:00")
+_SHUTDOWN_END = datetime.fromisoformat("2026-08-07T00:00:00+08:00")
+
+
+async def _demote_current_shutdown_batch(
+    session: AsyncSession, room_id: uuid.UUID
+) -> None:
+    await session.execute(
+        update(AcShutdownBatch)
+        .where(
+            AcShutdownBatch.room_id == room_id,
+            AcShutdownBatch.is_current.is_(True),
+        )
+        .values(is_current=False)
+    )
+
+
+async def seed_shutdown_episodes(
+    session: AsyncSession,
+    seeded: Seeded,
+    rows: list[dict[str, object]],
+    *,
+    window_start: datetime = _SHUTDOWN_START,
+    window_end: datetime = _SHUTDOWN_END,
+) -> AcShutdownBatch:
+    """用真实关机抽取规则从原始分钟行种出当前关机批次与事件。
+
+    Args: session, seeded, rows, window_start, window_end。
+    """
+    rules = ShutdownExtractionRules()
+    config = await load_configuration(
+        session, seeded.room_id, timezone=TZ, rules=ExtractionRules()
+    )
+    context = ShutdownExtractionContext(
+        reader=AcSourceReader(source=FakeAcSource(samples=rows), timezone=TZ),
+        rules=rules,
+        max_rows=60_000,
+        configuration=config,
+    )
+    window = ExtractRange(
+        write_start=window_start,
+        write_end=window_end,
+        read_start=window_start - timedelta(minutes=10),
+        read_end=window_end + timedelta(minutes=rules.loss_cap_minutes + 1),
+    )
+    episodes = await extract_shutdown_window(context, window=window)
+    await _demote_current_shutdown_batch(session, seeded.room_id)
+    batch = AcShutdownBatch(
+        room_id=seeded.room_id,
+        params_fingerprint=shutdown_fingerprint(config, rules),
+        configuration_snapshot=shutdown_snapshot(config, rules),
+        logic_version=SHUTDOWN_LOGIC_VERSION,
+        window_start=window_start,
+        window_end=window_end,
+        status=BATCH_STATUS_READY,
+        is_current=True,
+        shard_total=1,
+        shard_done=1,
+        episode_count=len(episodes),
+    )
+    session.add(batch)
+    await session.flush()
+    session.add_all([to_shutdown_episode_row(batch, item) for item in episodes])
+    await session.flush()
+    return batch
 
 
 async def seed_native_artifact(

@@ -73,6 +73,96 @@ beforeEach(() => {
   })
   vi.spyOn(hvac, 'getAcModel').mockResolvedValue(model())
   vi.spyOn(hvac, 'getRoomLiveReadings').mockResolvedValue(liveReadings())
+  vi.spyOn(hvac, 'getStartupPredictionSummary').mockResolvedValue({
+    total_episodes: 0,
+    predicted_episodes: 0,
+    missing_predictions: 0,
+    overall: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    recorded: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    backfilled: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    versions: [],
+    points: [],
+    is_points_truncated: false,
+    latest_backfill: null,
+  })
+  vi.spyOn(hvac, 'listStartupEpisodes').mockResolvedValue({
+    items: [],
+    next: null,
+    has_more: false,
+  })
+  vi.spyOn(hvac, 'listStartupPredictionBackfills').mockResolvedValue([])
+  vi.spyOn(hvac, 'getShutdownPredictionSummary').mockResolvedValue({
+    total_episodes: 0,
+    predicted_episodes: 0,
+    missing_predictions: 0,
+    overall: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    recorded: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    backfilled: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    versions: [],
+    points: [],
+    is_points_truncated: false,
+    latest_backfill: null,
+  })
+  vi.spyOn(hvac, 'listShutdownEpisodes').mockResolvedValue({
+    items: [],
+    next: null,
+    has_more: false,
+  })
+  vi.spyOn(hvac, 'listShutdownPredictionBackfills').mockResolvedValue([])
   vi.spyOn(hvac, 'listModelPredictions').mockResolvedValue(
     predictionPage([
       prediction(),

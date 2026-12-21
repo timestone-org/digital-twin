@@ -27,6 +27,7 @@ from integration.ac_model_helpers import (
 from integration.hvac_workflow_helpers import (
     binding,
     seed_native_artifact,
+    seed_shutdown_episodes,
     seed_training_episodes,
     train_graph,
 )
@@ -118,17 +119,6 @@ def _trend_history() -> list[dict[str, object]]:
     return rows
 
 
-def _assert_historical_sql(ac_source: FakeAcSource) -> None:
-    """核对两个机组的 SQL 均使用所选历史区间。Args: ac_source。"""
-    windows = [params for _, params in ac_source.queries if "anchor" in params]
-    assert len(windows) == 2
-    for params in windows:
-        assert params["anchor"] == datetime.fromisoformat("2026-08-01T00:00:00")
-        assert params["range_end"] == datetime.fromisoformat(
-            "2026-08-07T00:00:00"
-        )
-
-
 async def test_loss_template_freezes_only_confirmed_first_crossings(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
@@ -137,13 +127,13 @@ async def test_loss_template_freezes_only_confirmed_first_crossings(
     Args: app_context, ac_source, sign。
     """
     seeded = await seed_room(app_context.session)
-    ac_source.samples = _shutdown_rows()
+    await seed_shutdown_episodes(app_context.session, seeded, _shutdown_rows())
     version = await train_graph(
         app_context,
         _configured_graph("hvac_shutdown_loss", seeded.room_id),
         AcSourceReader(source=ac_source, timezone=TZ),
     )
-    _assert_historical_sql(ac_source)
+    assert ac_source.queries == []
     client = app_context.client
     author = sign(TRAIN_PERMISSIONS)
     model = await create_model(
@@ -234,7 +224,7 @@ async def _bind_trend(
         _configured_graph("hvac_shutdown_loss", seeded.room_id)
     )
     graph.nodes[0].config["input_mode"] = "trend_5m"
-    ac_source.samples = _trend_history()
+    await seed_shutdown_episodes(app_context.session, seeded, _trend_history())
     version = await train_graph(
         app_context,
         graph.model_dump(mode="json"),
@@ -369,7 +359,7 @@ async def _bind_exact_loss(
         _configured_graph("hvac_shutdown_loss", room.room_id)
     )
     graph.nodes[0].config["running_set"] = list(room.serials)
-    ac_source.samples = _shutdown_rows()
+    await seed_shutdown_episodes(app_context.session, room, _shutdown_rows())
     version = await train_graph(
         app_context,
         graph.model_dump(mode="json"),

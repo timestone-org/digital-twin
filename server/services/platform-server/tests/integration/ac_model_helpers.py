@@ -29,9 +29,18 @@ from platform_server.apps.hvac.models import (
     AcModel,
     AcModelArtifact,
     AcModelPrediction,
+    AcShutdownBatch,
+    AcShutdownExclusion,
+    AcShutdownPrediction,
+    AcShutdownPredictionBackfill,
     AcStartupBatch,
+    AcStartupExclusion,
+    AcStartupPrediction,
+    AcStartupPredictionBackfill,
     AcUnit,
     Room,
+    RoomShutdownModelHistory,
+    RoomStartupModelHistory,
     Workshop,
 )
 from platform_server.apps.hvac.rooms import (
@@ -163,6 +172,22 @@ async def seed_room(
     return seeded
 
 
+_ROOM_DEPENDENTS = (
+    AcStartupPredictionBackfill,
+    AcShutdownPredictionBackfill,
+    RoomStartupModelHistory,
+    RoomShutdownModelHistory,
+    AcStartupPrediction,
+    AcShutdownPrediction,
+    AcStartupExclusion,
+    AcShutdownExclusion,
+    AcModel,
+    AcStartupBatch,
+    AcShutdownBatch,
+    AcUnit,
+)
+
+
 async def cleanup_committed_room(session: AsyncSession, room: Seeded) -> None:
     """清理房间夹具已提交的关联数据。Args: session, room。"""
     workshop_id = await session.scalar(
@@ -171,17 +196,19 @@ async def cleanup_committed_room(session: AsyncSession, room: Seeded) -> None:
     models = await session.scalars(
         select(AcModel.id).where(AcModel.room_id == room.room_id)
     )
-    batches = await session.scalars(
+    startup_batches = await session.scalars(
         select(AcStartupBatch.id).where(AcStartupBatch.room_id == room.room_id)
     )
+    shutdown_batches = await session.scalars(
+        select(AcShutdownBatch.id).where(
+            AcShutdownBatch.room_id == room.room_id
+        )
+    )
+    all_batches = [str(b) for b in (*startup_batches, *shutdown_batches)]
     await session.execute(
         delete(AcDispatch).where(
-            AcDispatch.fields["model_id"].astext.in_(
-                [str(model) for model in models]
-            )
-            | AcDispatch.fields["batch_id"].astext.in_(
-                [str(batch) for batch in batches]
-            )
+            AcDispatch.fields["model_id"].astext.in_([str(m) for m in models])
+            | AcDispatch.fields["batch_id"].astext.in_(all_batches)
         )
     )
     units = select(AcUnit.id).where(AcUnit.room_id == room.room_id)
@@ -189,7 +216,7 @@ async def cleanup_committed_room(session: AsyncSession, room: Seeded) -> None:
         await session.execute(
             delete(dependent).where(dependent.ac_unit_id.in_(units))
         )
-    for model in (AcModel, AcStartupBatch, AcUnit):
+    for model in _ROOM_DEPENDENTS:
         await session.execute(
             delete(model).where(model.room_id == room.room_id)
         )

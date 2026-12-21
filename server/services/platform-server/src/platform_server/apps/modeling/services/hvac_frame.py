@@ -9,29 +9,15 @@ from datetime import UTC, datetime, timedelta
 from lib.errors import AppError
 from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
-    load_configuration,
 )
-from platform_server.apps.hvac.services.ac_shutdown_analysis import (
-    ShutdownObservation,
-    ShutdownObserver,
-    read_shutdown_frames,
-)
-from platform_server.apps.hvac.services.ac_shutdown_trend import (
-    TREND_COLUMNS,
-    TREND_FRAME_COUNT,
-    shutdown_trend,
-)
+from platform_server.apps.hvac.services.ac_shutdown_trend import TREND_COLUMNS
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
-from platform_server.apps.hvac.services.ac_startup_frames import (
-    DECISION_METRICS,
-)
-from platform_server.apps.hvac.services.ac_startup_rules import (
-    ExtractionRules,
-    Frame,
-)
 from platform_server.apps.hvac.services.ac_training_inputs import (
+    ShutdownTrainingInputs,
     TrainingRejected,
+    load_shutdown_training_inputs,
     load_training_inputs,
+    shutdown_target_minutes,
 )
 from platform_server.apps.hvac.services.ac_workflow_features import (
     outdoor_value,
@@ -41,7 +27,6 @@ from platform_server.apps.hvac.services.ac_workflow_features import (
 from platform_server.apps.hvac.services.ac_workflow_samples import (
     FEATURE_VERSION,
     OUTDOOR_METRICS,
-    PREDICTION_READING_METRICS,
     MetricSpec,
     RoomUnit,
     StartConditions,
@@ -92,9 +77,6 @@ _UNAVAILABLE = frozenset(  # 推理时不可用的派生特征列集合
         "fresh_return_temp_gap",
         "supply_return_temp_gap",
     }
-)
-_SHUTDOWN_METRICS = tuple(  # 停机观测读取所需的测点列表
-    dict.fromkeys((*DECISION_METRICS, *PREDICTION_READING_METRICS))
 )
 _ROOM_FEATURES = frozenset(  # 房间级特征子集列名
     {
@@ -213,24 +195,19 @@ async def _shutdown(
     reader: AcSourceReader,
     now: datetime,
 ) -> HvacFrame:
-    """装配全停后达标或失标时长的观测帧。
+    """直接读取已记录关机批次中的停机观测并装配成特征帧。
 
     Args: sessions, config, reader, now。
     """
     window = _shutdown_window(config, now)
     async with sessions.session() as session:
-        configuration = await load_configuration(
+        inputs = await load_shutdown_training_inputs(
             session,
             config.room_id,
             timezone=reader.timezone,
-            rules=ExtractionRules(),
+            precomputed_batch_id=config.precomputed_batch_id,
         )
-    units = [bound.unit for bound in configuration.units]
-    if not units or len(units) != len(configuration.members):
-        raise OperatorError("停机观测需要房间所有空调均绑定数据源")
-    samples = await _read_shutdown_samples(
-        reader, configuration, config, window
-    )
+    samples = _recorded_shutdown_samples(inputs, config, window)
     source = HvacSourceContract(
         (
             "hvac_shutdown_loss"
@@ -239,21 +216,40 @@ async def _shutdown(
         ),
         str(config.room_id),
         config.serial,
-        configuration.fingerprint(),
+        inputs.configuration.fingerprint(),
         FEATURE_VERSION,
         running_set=config.running_set,
+        precomputed_batch_id=(
+            str(inputs.batch.id)
+            if config.precomputed_batch_id is not None
+            else None
+        ),
+        precomputed_batch_fingerprint=inputs.batch.params_fingerprint,
+        precomputed_batch_logic_version=inputs.batch.logic_version,
         input_mode=config.input_mode,
+        training_window_start=inputs.batch.window_start.isoformat(),
+        training_window_end=inputs.batch.window_end.isoformat(),
+        training_sample_count=len(samples),
     )
-    return _make_frame(samples, configuration, config, source)
+    return _make_frame(samples, inputs.configuration, config, source)
 
 
 def _shutdown_window(
     config: HvacShutdownSourceConfig, now: datetime
-) -> TimeWindow:
-    """根据截止时刻与回看天数生成时间窗口。Args: config, now。"""
+) -> TimeWindow | None:
+    """按可选历史截止时刻和回看天数生成过滤区间，两者皆空则用整批。
+
+    Args: config, now。
+    """
+    if config.lookback_days is None and config.until is None:
+        return None
     try:
         end = (config.until or now).astimezone(UTC)
-        start = end - timedelta(days=config.lookback_days)
+        start = (
+            end - timedelta(days=config.lookback_days)
+            if config.lookback_days is not None
+            else datetime.min.replace(tzinfo=UTC)
+        )
     except OverflowError as error:
         raise OperatorError("历史窗口超出支持的日期范围") from error
     if end > now:
@@ -261,96 +257,47 @@ def _shutdown_window(
     return TimeWindow(start=start, end=end)
 
 
-_READ_WINDOW = timedelta(days=14)  # 停机观测分窗读取跨度
-type _Trends = dict[datetime, tuple[float, float] | None]
-
-
-async def _read_shutdown_samples(
-    reader: AcSourceReader,
-    configuration: RoomConfiguration,
+def _recorded_shutdown_samples(
+    inputs: ShutdownTrainingInputs,
     config: HvacShutdownSourceConfig,
-    window: TimeWindow,
+    window: TimeWindow | None,
 ) -> list[_Sample]:
-    """按窗口读取并提取停机样本。
+    """从已记录关机批次筛选满足目标、排除与趋势条件的训练样本。
 
-    Args: reader, configuration, config, window。
+    Args: inputs, config, window。
     """
-    units = [entry.unit for entry in configuration.units]
-    observer = ShutdownObserver(units, reader.timezone)
-    trends: _Trends = {}
-    tail: Sequence[Frame] = ()
-    cursor = window.start
-    while cursor < window.end:
-        upper = min(cursor + _READ_WINDOW, window.end)
-        frames = await read_shutdown_frames(
-            reader,
-            configuration,
-            TimeWindow(cursor, upper),
-            columns=_SHUTDOWN_METRICS,
-        )
-        start = len(observer.observed)
-        observer.feed(frames)
-        if config.input_mode == "trend_5m":
-            context = [*tail, *frames]
-            _capture_trends(
-                trends,
-                context,
-                observer.observed[start:],
-                units,
-                reader.timezone,
-            )
-            tail = context[-TREND_FRAME_COUNT:]
-        cursor = upper
-    return _shutdown_samples(observer.observed, config, trends)
-
-
-def _capture_trends(
-    trends: _Trends,
-    frames: Sequence[Frame],
-    observations: Sequence[ShutdownObservation],
-    units: Sequence[RoomUnit],
-    timezone: str,
-) -> None:
-    """计算并记录各停机观测的停前趋势。
-
-    Args: trends, frames, observations, units, timezone。
-    """
-    positions = {frame.ts: index for index, frame in enumerate(frames)}
-    for observed in observations:
-        prior = observed.preceding
-        end = positions[prior.ts] + 1
-        trends[prior.ts] = shutdown_trend(
-            frames[max(0, end - TREND_FRAME_COUNT) : end],
-            units,
-            prior.running,
-            timezone=timezone,
-        )
-
-
-def _shutdown_samples(
-    observations: Sequence[ShutdownObservation],
-    config: HvacShutdownSourceConfig,
-    trends: _Trends,
-) -> list[_Sample]:
-    """依据停机观测与趋势生成样本列表。Args: observations, config, trends。"""
+    scope = {unit.serial for unit in inputs.units}
     samples: list[_Sample] = []
-    for observed in observations:
-        minutes = (
-            observed.loss_minutes
-            if config.target == LOSS_TARGET
-            else observed.hold_minutes
+    for row in inputs.episodes:
+        if config.should_exclude_manual and row.started_at in inputs.excluded:
+            continue
+        if window is not None and not (
+            window.start <= row.started_at < window.end
+        ):
+            continue
+        if not row.running_set or not set(row.running_set) <= scope:
+            continue
+        minutes = shutdown_target_minutes(
+            row.outcome,
+            row.loss_minutes,
+            row.hold_minutes,
+            is_loss_target=config.target == LOSS_TARGET,
         )
         if minutes is None:
             continue
-        preceding = observed.preceding
-        trend = trends.get(preceding.ts)
+        trend = (
+            (row.temp_slope_5m, row.humidity_slope_5m)
+            if row.temp_slope_5m is not None
+            and row.humidity_slope_5m is not None
+            else None
+        )
         if config.input_mode == "trend_5m" and trend is None:
             continue
         conditions = StartConditions(
-            started_at=observed.started_at,
-            running_set=tuple(sorted(preceding.running)),
+            started_at=row.started_at,
+            running_set=tuple(row.running_set),
             idle_minutes=None,
-            readings=preceding.readings,
+            readings=row.readings,
             shutdown_trend=trend,
         )
         samples.append((conditions, minutes))

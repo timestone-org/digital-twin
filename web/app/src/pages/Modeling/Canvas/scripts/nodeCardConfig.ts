@@ -31,6 +31,7 @@ export const CARD_CONFIG_FIELDS: Readonly<Record<string, readonly string[]>> = {
   hvac_startup_source: ['room_id serial running_set', 'precomputed_batch_id'],
   hvac_shutdown_source: [
     'room_id serial running_set',
+    'precomputed_batch_id',
     'target',
     'lookback_days until',
   ],

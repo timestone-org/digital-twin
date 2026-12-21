@@ -94,8 +94,16 @@ async def test_a_failed_enqueue_is_retried_on_the_next_tick(
         """返回待调度的测试房间列表。Args: _session。"""
         return [ROOM_ID]
 
+    async def no_shutdown_rooms(_session: object) -> list[uuid.UUID]:
+        return []
+
     publish = FlakyPublish()
     monkeypatch.setattr(ac_daily_worker, "rooms_with_current_batch", rooms)
+    monkeypatch.setattr(
+        ac_daily_worker,
+        "rooms_with_current_shutdown_batch",
+        no_shutdown_rooms,
+    )
     monkeypatch.setattr(ac_daily_queue, "publish_daily", publish)
     monkeypatch.setattr(ac_daily_worker, "utcnow", lambda: NOW)
     scheduler = DailyScheduler(

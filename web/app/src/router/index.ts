@@ -340,7 +340,7 @@ const ALL_ROUTES: RouteRecordRaw[] = [
     name: 'hvac-startups',
     component: () => import('@/pages/Hvac/Startups/index.vue'),
     meta: {
-      title: '开机事件',
+      title: '开关机事件',
       permissions: [PERMISSION_CODES.acView],
     },
   },

@@ -31,9 +31,16 @@ import type {
   RawSeries,
   Room,
   RoomLiveReadings,
+  ShutdownEpisode,
+  ShutdownPredictionSummary,
   StartupBatches,
   StartupEpisode,
   StartupExclusion,
+  StartupPredictionBackfill,
+  StartupPredictionBackfillInput,
+  StartupPredictionBackfills,
+  StartupPredictionSource,
+  StartupPredictionSummary,
   StartupRebuildResult,
   Workshop,
 } from '@dt/contracts'
@@ -375,8 +382,22 @@ export type StartupEpisodeFilters = {
   outcome?: string | undefined
   /** 逗号分隔的空调序号。 */
   running_set?: string | undefined
+  prediction_source?: StartupPredictionSource | undefined
+  model_version_id?: string | undefined
+  started_at__gte?: string | undefined
+  started_at__lt?: string | undefined
+  include_excluded?: boolean | undefined
+  has_prediction?: boolean | undefined
   limit?: number | undefined
   after?: string | undefined
+}
+
+export type StartupPredictionSummaryFilters = {
+  running_set?: string | undefined
+  prediction_source?: StartupPredictionSource | undefined
+  model_version_id?: string | undefined
+  started_at__gte?: string | undefined
+  started_at__lt?: string | undefined
 }
 
 /**
@@ -387,10 +408,57 @@ export type StartupEpisodeFilters = {
 export async function listStartupEpisodes(
   roomId: string,
   query: StartupEpisodeFilters = {},
+  signal?: AbortSignal,
 ): Promise<CursorPage<StartupEpisode>> {
   return await requestData<CursorPage<StartupEpisode>>(
     `/rooms/${roomId}/startup-episodes`,
-    onPlatform({ query }),
+    onPlatform({ query, signal }),
+  )
+}
+
+/** 房间历史/线上开机预测对比汇总与图表点位。 */
+export async function getStartupPredictionSummary(
+  roomId: string,
+  query: StartupPredictionSummaryFilters = {},
+  signal?: AbortSignal,
+): Promise<StartupPredictionSummary> {
+  return await requestData<StartupPredictionSummary>(
+    `/rooms/${roomId}/startup-prediction-summary`,
+    onPlatform({ query, signal }),
+  )
+}
+
+/** 房间最近的历史开机预测补全任务列表。 */
+export async function listStartupPredictionBackfills(
+  roomId: string,
+  limit = 10,
+  signal?: AbortSignal,
+): Promise<StartupPredictionBackfill[]> {
+  const data = await requestData<StartupPredictionBackfills>(
+    `/rooms/${roomId}/startup-prediction-backfills`,
+    onPlatform({ query: { limit }, signal }),
+  )
+  return data.items
+}
+
+/**
+ * 触发房间历史开机预测补全（202 异步入队）。
+ * ⚠ 绝不覆盖已有 `recorded` 记录；`should_recompute_backfilled` 仅重算 `backfilled`。
+ */
+export async function backfillStartupPredictions(
+  roomId: string,
+  input: StartupPredictionBackfillInput = {},
+  key: string = newIdempotencyKey(),
+): Promise<StartupPredictionBackfill> {
+  return await requestData<StartupPredictionBackfill>(
+    `/rooms/${roomId}/startup-predictions:backfill`,
+    onPlatform({
+      method: 'POST',
+      body: {
+        should_recompute_backfilled: Boolean(input.should_recompute_backfilled),
+      },
+      headers: { 'Idempotency-Key': key },
+    }),
   )
 }
 
@@ -470,6 +538,120 @@ export async function deleteStartupExclusion(
     onPlatform({ method: 'DELETE' }),
   )
 }
+
+/* 关机事件 */
+
+/** 一页关机事件。游标分页，被人工排除的事件照样置灰保留。 */
+export async function listShutdownEpisodes(
+  roomId: string,
+  query: StartupEpisodeFilters = {},
+  signal?: AbortSignal,
+): Promise<CursorPage<ShutdownEpisode>> {
+  return await requestData<CursorPage<ShutdownEpisode>>(
+    `/rooms/${roomId}/shutdown-episodes`,
+    onPlatform({ query, signal }),
+  )
+}
+
+/** 房间历史/线上关机预测对比汇总与图表点位。 */
+export async function getShutdownPredictionSummary(
+  roomId: string,
+  query: StartupPredictionSummaryFilters = {},
+  signal?: AbortSignal,
+): Promise<ShutdownPredictionSummary> {
+  return await requestData<ShutdownPredictionSummary>(
+    `/rooms/${roomId}/shutdown-prediction-summary`,
+    onPlatform({ query, signal }),
+  )
+}
+
+/** 房间最近的历史关机预测补全任务列表。 */
+export async function listShutdownPredictionBackfills(
+  roomId: string,
+  limit = 10,
+  signal?: AbortSignal,
+): Promise<StartupPredictionBackfill[]> {
+  const data = await requestData<StartupPredictionBackfills>(
+    `/rooms/${roomId}/shutdown-prediction-backfills`,
+    onPlatform({ query: { limit }, signal }),
+  )
+  return data.items
+}
+
+/** 触发房间历史关机预测补全（202 异步入队）。 */
+export async function backfillShutdownPredictions(
+  roomId: string,
+  input: StartupPredictionBackfillInput = {},
+  key: string = newIdempotencyKey(),
+): Promise<StartupPredictionBackfill> {
+  return await requestData<StartupPredictionBackfill>(
+    `/rooms/${roomId}/shutdown-predictions:backfill`,
+    onPlatform({
+      method: 'POST',
+      body: {
+        should_recompute_backfilled: Boolean(input.should_recompute_backfilled),
+      },
+      headers: { 'Idempotency-Key': key },
+    }),
+  )
+}
+
+/** 关机批次列表、当前批次、组合覆盖度与指纹。 */
+export async function getShutdownBatches(
+  roomId: string,
+  options: { includeSourceRange?: boolean; signal?: AbortSignal } = {},
+): Promise<StartupBatches> {
+  return await requestData<StartupBatches>(
+    `/rooms/${roomId}/shutdown-batches`,
+    onPlatform({
+      query: { include_source_range: options.includeSourceRange },
+      signal: options.signal,
+    }),
+  )
+}
+
+/** 触发一次关机事件全量重算（202 入队）。 */
+export async function rebuildShutdownBatches(
+  roomId: string,
+  window: {
+    window_start?: string | undefined
+    window_end?: string | undefined
+  } = {},
+): Promise<StartupRebuildResult> {
+  return await requestData<StartupRebuildResult>(
+    `/rooms/${roomId}/shutdown-batches:rebuild`,
+    onPlatform({ method: 'POST', body: window }),
+  )
+}
+
+function shutdownExclusionPath(roomId: string, startedAt: string): string {
+  return `/rooms/${roomId}/shutdown-exclusions/${encodeURIComponent(startedAt)}`
+}
+
+/** 把某次关机事件标记为不可用于训练。 */
+export async function putShutdownExclusion(
+  roomId: string,
+  startedAt: string,
+  reason: string,
+): Promise<StartupExclusion> {
+  return await requestData<StartupExclusion>(
+    shutdownExclusionPath(roomId, startedAt),
+    onPlatform({ method: 'PUT', body: { reason } }),
+  )
+}
+
+/** 幂等取消关机人工排除（204）。 */
+export async function deleteShutdownExclusion(
+  roomId: string,
+  startedAt: string,
+): Promise<void> {
+  await request<null>(
+    shutdownExclusionPath(roomId, startedAt),
+    onPlatform({ method: 'DELETE' }),
+  )
+}
+
+/* 达标时长模型 —— docs/AC_MODEL_DESIGN.md */
 
 /**
  * 将模型切换为指定已训练版本。

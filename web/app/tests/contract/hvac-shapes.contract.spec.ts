@@ -47,11 +47,21 @@ import type {
   Room,
   RoomRef,
   SeriesPoint,
+  ShutdownEpisode,
+  ShutdownPredictionPoint,
+  ShutdownPredictionSummary,
   StartupBatch,
   StartupBatches,
   StartupSourceCheck,
   StartupEpisode,
   StartupExclusion,
+  StartupPredictionBackfill,
+  StartupPredictionBackfillInput,
+  StartupPredictionBackfills,
+  StartupPredictionPoint,
+  StartupPredictionSummary,
+  PredictionAccuracyBlock,
+  PredictionVersionRef,
   SourceRange,
   StartupRebuildResult,
   Workshop,
@@ -60,9 +70,12 @@ import type {
 import {
   AC_METRIC_GROUPS,
   AC_METRIC_LIMITS_MAX,
+  STARTUP_BACKFILL_STATUSES,
   STARTUP_BATCH_STATUSES,
   STARTUP_EXCLUSION_REASON_MAX,
+  SHUTDOWN_OUTCOMES,
   STARTUP_OUTCOMES,
+  STARTUP_PREDICTION_SOURCES,
 } from '@dt/contracts'
 
 /** OpenAPI Schema 字段与枚举定义。 */
@@ -115,16 +128,17 @@ interface OpenApiShape {
   properties?: Record<string, OpenApiProperty | undefined>
 }
 
-/** 获取开机批次重算端点的响应码映射表。 */
-function rebuildResponses(): Record<string, unknown> | undefined {
+/** 获取批次重算或预测补全端点的响应码映射表。 */
+function rebuildResponses(
+  path = '/api/v1/platform/rooms/{room_id}/startup-batches:rebuild',
+): Record<string, unknown> | undefined {
   const spec = JSON.parse(readFileSync(SPEC_PATH, 'utf8')) as {
     paths: Record<
       string,
       Record<string, { responses?: Record<string, unknown> }>
     >
   }
-  return spec.paths['/api/v1/platform/rooms/{room_id}/startup-batches:rebuild']
-    ?.post?.responses
+  return spec.paths[path]?.post?.responses
 }
 
 /** 获取契约模型的详细属性约束视图。 */
@@ -357,7 +371,80 @@ const SHAPES: Record<string, Record<string, true>> = {
     is_excluded: true,
     exclusion_reason: true,
     compliance: true,
+    predicted_duration_minutes: true,
+    predicted_model_id: true,
+    predicted_model_version_id: true,
+    prediction_source: true,
   } satisfies Keys<StartupEpisode>,
+
+  StartupPredictionBackfillIn: {
+    should_recompute_backfilled: true,
+  } satisfies Keys<StartupPredictionBackfillInput>,
+
+  StartupPredictionBackfillOut: {
+    id: true,
+    room_id: true,
+    batch_id: true,
+    status: true,
+    should_recompute_backfilled: true,
+    total_count: true,
+    processed_count: true,
+    predicted_count: true,
+    unavailable_count: true,
+    skipped_count: true,
+    error: true,
+    requested_by: true,
+    completed_at: true,
+    created_at: true,
+    updated_at: true,
+  } satisfies Keys<StartupPredictionBackfill>,
+
+  StartupPredictionBackfillsOut: {
+    items: true,
+  } satisfies Keys<StartupPredictionBackfills>,
+
+  PredictionAccuracyBlockOut: {
+    sample_count: true,
+    mae: true,
+    rmse: true,
+    bias: true,
+    zero_count: true,
+    zero_mae: true,
+    waiting_count: true,
+    waiting_mae: true,
+  } satisfies Keys<PredictionAccuracyBlock>,
+
+  PredictionVersionRefOut: {
+    model_version_id: true,
+    model_id: true,
+    name: true,
+    version: true,
+    count: true,
+    recorded_count: true,
+    backfilled_count: true,
+  } satisfies Keys<PredictionVersionRef>,
+
+  StartupPredictionPointOut: {
+    started_at: true,
+    running_set: true,
+    actual_minutes: true,
+    predicted_duration_minutes: true,
+    prediction_source: true,
+    predicted_model_version_id: true,
+  } satisfies Keys<StartupPredictionPoint>,
+
+  StartupPredictionSummaryOut: {
+    total_episodes: true,
+    predicted_episodes: true,
+    missing_predictions: true,
+    overall: true,
+    recorded: true,
+    backfilled: true,
+    versions: true,
+    points: true,
+    is_points_truncated: true,
+    latest_backfill: true,
+  } satisfies Keys<StartupPredictionSummary>,
 
   StartupBatchOut: {
     id: true,
@@ -423,6 +510,53 @@ const SHAPES: Record<string, Record<string, true>> = {
     next: true,
     has_more: true,
   } satisfies Keys<CursorPage<StartupEpisode>>,
+
+  ShutdownEpisodeOut: {
+    started_at: true,
+    running_set: true,
+    lost_at: true,
+    loss_minutes: true,
+    hold_minutes: true,
+    outcome: true,
+    readings: true,
+    temp_slope_5m: true,
+    humidity_slope_5m: true,
+    is_excluded: true,
+    exclusion_reason: true,
+    compliance: true,
+    predicted_loss_minutes: true,
+    predicted_model_id: true,
+    predicted_model_version_id: true,
+    prediction_source: true,
+  } satisfies Keys<ShutdownEpisode>,
+
+  ShutdownPredictionPointOut: {
+    started_at: true,
+    running_set: true,
+    actual_minutes: true,
+    predicted_loss_minutes: true,
+    prediction_source: true,
+    predicted_model_version_id: true,
+  } satisfies Keys<ShutdownPredictionPoint>,
+
+  ShutdownPredictionSummaryOut: {
+    total_episodes: true,
+    predicted_episodes: true,
+    missing_predictions: true,
+    overall: true,
+    recorded: true,
+    backfilled: true,
+    versions: true,
+    points: true,
+    is_points_truncated: true,
+    latest_backfill: true,
+  } satisfies Keys<ShutdownPredictionSummary>,
+
+  CursorPage_ShutdownEpisodeOut_: {
+    items: true,
+    next: true,
+    has_more: true,
+  } satisfies Keys<CursorPage<ShutdownEpisode>>,
 
   AcModelOut: {
     id: true,
@@ -879,6 +1013,8 @@ describe('开机事件的可读闭集与后端常量一致', () => {
   it.each([
     ['OUTCOME', STARTUP_OUTCOMES],
     ['BATCH_STATUS', STARTUP_BATCH_STATUSES],
+    ['PREDICTION_SOURCE', STARTUP_PREDICTION_SOURCES],
+    ['BACKFILL_STATUS', STARTUP_BACKFILL_STATUSES],
   ])('%s_* 与前端的联合类型逐项对上', (prefix, declared) => {
     const source = readFileSync(STARTUP_SOURCE, 'utf8')
     const acceptedPrefix =
@@ -924,5 +1060,59 @@ describe('开机事件的可读闭集与后端常量一致', () => {
     const responses = Object.keys(rebuildResponses() ?? {})
     expect(responses).toContain('202')
     expect(responses).not.toContain('200')
+  })
+
+  it('预测来源与补全任务状态的 OpenAPI 枚举与前端联合类型一致', () => {
+    expect([...(schemas['PredictionSource']?.enum ?? [])].sort()).toEqual(
+      [...STARTUP_PREDICTION_SOURCES].sort(),
+    )
+    expect([...(schemas['BackfillStatus']?.enum ?? [])].sort()).toEqual(
+      [...STARTUP_BACKFILL_STATUSES].sort(),
+    )
+  })
+})
+
+describe('关机事件的可读闭集与后端常量一致', () => {
+  const SHUTDOWN_SOURCE = join(
+    process.cwd(),
+    '..',
+    'server',
+    'services',
+    'platform-server',
+    'src',
+    'platform_server',
+    'apps',
+    'hvac',
+    'shutdowns.py',
+  )
+
+  it('SHUTDOWN_OUTCOME_* 与前端的联合类型逐项对上', () => {
+    const source = readFileSync(SHUTDOWN_SOURCE, 'utf8')
+    const found = [
+      ...source.matchAll(/^SHUTDOWN_OUTCOME_[A-Z_]+ = "([a-z_]+)"$/gm),
+    ].map((match) => match[1])
+    expect(found).not.toHaveLength(0)
+    expect([...found].sort()).toEqual([...SHUTDOWN_OUTCOMES].sort())
+  })
+
+  it('失标时长与保持时长可以为 null 或 0——0 是停机即失标，不是缺值', () => {
+    for (const field of ['loss_minutes', 'hold_minutes']) {
+      const property = detailed().ShutdownEpisodeOut?.properties?.[field]
+      expect(
+        property?.anyOf?.map((item) => item.type),
+        field,
+      ).toEqual(['integer', 'null'])
+    }
+  })
+
+  it('触发关机重算与关机预测补全只入队：202 而不是 200', () => {
+    for (const path of [
+      '/api/v1/platform/rooms/{room_id}/shutdown-batches:rebuild',
+      '/api/v1/platform/rooms/{room_id}/shutdown-predictions:backfill',
+    ]) {
+      const responses = Object.keys(rebuildResponses(path) ?? {})
+      expect(responses, path).toContain('202')
+      expect(responses, path).not.toContain('200')
+    }
   })
 })

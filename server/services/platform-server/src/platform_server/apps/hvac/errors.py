@@ -199,6 +199,27 @@ class TrainingScheduleChanged(AppError):
     http_status = 409
 
 
+class StartupPredictionBackfillInProgress(AppError):
+    """该房间已有历史预测补全任务正在排队或执行。"""
+
+    code = 41629
+    http_status = 409
+
+
+class ShutdownRebuildInProgress(AppError):
+    """这个房间已经有一次关机事件抽取在跑。重复触发只会白算一遍。"""
+
+    code = 41630
+    http_status = 409
+
+
+class ShutdownPredictionBackfillInProgress(AppError):
+    """该房间已有历史关机预测补全任务正在排队或执行。"""
+
+    code = 41631
+    http_status = 409
+
+
 class SourceUnavailable(AppError):
     """外部数据源暂不可用。"""
 

@@ -86,7 +86,7 @@ export const HVAC_TEMPLATES: readonly PipelineTemplate[] = [
   {
     key: 'hvac_shutdown_loss',
     label: '空调关机到首次失标',
-    hint: '选择已绑定分钟数据的房间。全房停机后，连续实测到温湿度首次越界才形成标签。使用停机前读数和运行组合训练，并按时间留出最近样本评估。',
+    hint: '选择已抽取关机事件的房间，从已记录的关机事件批次读取全停至首次越界样本。使用停机前读数和运行组合训练，并按时间留出最近样本评估。',
     build: () => roomDuration('loss_minutes'),
   },
 ]

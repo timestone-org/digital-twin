@@ -183,6 +183,20 @@ export const STARTUP_BATCH_STATUSES = ['running', 'ready', 'failed'] as const
 /** 开机事件抽取批次状态。 */
 export type StartupBatchStatus = (typeof STARTUP_BATCH_STATUSES)[number]
 
+/** 开机预测值来源：真实记录（当时生效模型）或历史补全（当前生效模型）。 */
+export const STARTUP_PREDICTION_SOURCES = ['recorded', 'backfilled'] as const
+export type StartupPredictionSource =
+  (typeof STARTUP_PREDICTION_SOURCES)[number]
+
+/** 历史预测补全任务状态，与后端 `BACKFILL_STATUS_*` 常量一致。 */
+export const STARTUP_BACKFILL_STATUSES = [
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+] as const
+export type StartupBackfillStatus = (typeof STARTUP_BACKFILL_STATUSES)[number]
+
 /** 开机起始时刻各机组的原始读数映射。 */
 export type StartupReadings = Record<string, Record<string, number | null>>
 
@@ -202,6 +216,148 @@ export interface StartupEpisode {
   is_excluded: boolean
   exclusion_reason: string | null
   compliance?: AcEffectiveCompliance[]
+  /** 对应生效模型预测的达标时长（分钟）；可为 0，缺测或无模型时为 null。 */
+  predicted_duration_minutes?: number | null
+  predicted_model_id?: string | null
+  predicted_model_version_id?: string | null
+  prediction_source?: StartupPredictionSource | null
+}
+
+/**
+ * 一次关机的结局，与后端 `shutdowns.py` 由契约用例双向锁死。
+ */
+export const SHUTDOWN_OUTCOMES = [
+  'usable',
+  'pre_noncompliant',
+  'restarted',
+  'timeout',
+  'data_gap',
+  'unassessed',
+] as const
+export type ShutdownOutcome = (typeof SHUTDOWN_OUTCOMES)[number]
+
+/** 一次全房关机事件。房间级，按全停首帧时刻记录。 */
+export interface ShutdownEpisode {
+  started_at: string
+  /** 关机前一帧仍在运行的空调序号（升序）。 */
+  running_set: string[]
+  lost_at: string | null
+  /** 首次确认失标分钟数；0 表示全停即失标，未确认失标为 null。 */
+  loss_minutes: number | null
+  /** 全停期间最后确认达标的维持时长（分钟）。 */
+  hold_minutes: number | null
+  outcome: ShutdownOutcome
+  readings: StartupReadings
+  temp_slope_5m?: number | null
+  humidity_slope_5m?: number | null
+  is_excluded: boolean
+  exclusion_reason: string | null
+  compliance?: AcEffectiveCompliance[]
+  /** 对应生效关机模型预测的首次失标时长（分钟）。 */
+  predicted_loss_minutes?: number | null
+  predicted_model_id?: string | null
+  predicted_model_version_id?: string | null
+  prediction_source?: StartupPredictionSource | null
+}
+
+/** 散点图与误差趋势图的单个关机对比点。 */
+export interface ShutdownPredictionPoint {
+  started_at: string
+  running_set: string[]
+  actual_minutes: number
+  predicted_loss_minutes: number
+  prediction_source: StartupPredictionSource
+  predicted_model_version_id: string
+}
+
+/** 房间历史/线上关机失标预测对比汇总。 */
+export interface ShutdownPredictionSummary {
+  total_episodes: number
+  predicted_episodes: number
+  missing_predictions: number
+  overall: PredictionAccuracyBlock
+  recorded: PredictionAccuracyBlock
+  backfilled: PredictionAccuracyBlock
+  versions: PredictionVersionRef[]
+  points: ShutdownPredictionPoint[]
+  is_points_truncated: boolean
+  latest_backfill: StartupPredictionBackfill | null
+}
+
+/** 触发历史预测补全的入参。 */
+export interface StartupPredictionBackfillInput {
+  should_recompute_backfilled?: boolean
+}
+
+/** 一次历史开机预测补全任务的进度与统计。 */
+export interface StartupPredictionBackfill {
+  id: string
+  room_id: string
+  batch_id: string
+  status: StartupBackfillStatus
+  should_recompute_backfilled: boolean
+  total_count: number
+  processed_count: number
+  predicted_count: number
+  unavailable_count: number
+  skipped_count: number
+  error: string | null
+  requested_by: string
+  completed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 房间最近的历史预测补全任务列表。 */
+export interface StartupPredictionBackfills {
+  items: StartupPredictionBackfill[]
+}
+
+/** 一组实际 vs 预测样本的误差统计，含 0 分钟与等待事件子指标。 */
+export interface PredictionAccuracyBlock {
+  sample_count: number
+  mae: number | null
+  rmse: number | null
+  bias: number | null
+  zero_count: number
+  zero_mae: number | null
+  waiting_count: number
+  waiting_mae: number | null
+}
+
+/** 对比视图中出现过的模型版本引用与样本分布。 */
+export interface PredictionVersionRef {
+  model_version_id: string
+  model_id: string | null
+  name: string | null
+  version: number | null
+  count: number
+  recorded_count: number
+  backfilled_count: number
+}
+
+/** 散点图与误差趋势图的单个开机对比点。 */
+export interface StartupPredictionPoint {
+  started_at: string
+  running_set: string[]
+  actual_minutes: number
+  predicted_duration_minutes: number
+  prediction_source: StartupPredictionSource
+  predicted_model_version_id: string
+}
+
+/** 房间历史/线上预测对比汇总。 */
+export interface StartupPredictionSummary {
+  total_episodes: number
+  predicted_episodes: number
+  missing_predictions: number
+  overall: PredictionAccuracyBlock
+  recorded: PredictionAccuracyBlock
+  backfilled: PredictionAccuracyBlock
+  versions: PredictionVersionRef[]
+  points: StartupPredictionPoint[]
+  is_points_truncated: boolean
+  latest_backfill: StartupPredictionBackfill | null
 }
 
 /** 开机事件抽取批次信息。 */

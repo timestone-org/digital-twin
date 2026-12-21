@@ -88,3 +88,22 @@ async def lock_versions(
             .order_by(ModelingModelVersion.id)
             .with_for_update()
         )
+
+
+async def labels_by_ids(
+    session: AsyncSession, version_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, tuple[str, int]]:
+    """批量读取历史或现用版本的展示名与版本号（含已归档版本）。
+
+    Args: session, version_ids。
+    """
+    if not version_ids:
+        return {}
+    rows = await session.execute(
+        select(
+            ModelingModelVersion.id,
+            ModelingModelVersion.name,
+            ModelingModelVersion.version,
+        ).where(ModelingModelVersion.id.in_(version_ids))
+    )
+    return {row_id: (name, int(ver)) for row_id, name, ver in rows.all()}

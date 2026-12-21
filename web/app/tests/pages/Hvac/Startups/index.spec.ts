@@ -8,6 +8,7 @@ import type {
   CursorPage,
   Page,
   Room,
+  ShutdownEpisode,
   StartupBatch,
   StartupBatches,
   StartupEpisode,
@@ -95,6 +96,37 @@ function cursor(
   items: StartupEpisode[],
   next: string | null = null,
 ): CursorPage<StartupEpisode> {
+  return { items, next, has_more: next !== null }
+}
+
+/**
+ * 构造关机事件测试数据。
+ * @param over 需要覆盖的事件字段
+ */
+function shutdownEpisode(over: Partial<ShutdownEpisode> = {}): ShutdownEpisode {
+  return {
+    started_at: STAMP,
+    running_set: ['K01', 'K02'],
+    lost_at: '2026-08-12T02:18:00.000Z',
+    loss_minutes: 18,
+    hold_minutes: 18,
+    outcome: 'usable',
+    readings: {},
+    is_excluded: false,
+    exclusion_reason: null,
+    ...over,
+  }
+}
+
+/**
+ * 构造关机事件游标分页结果。
+ * @param items 当前页事件列表
+ * @param next 下一页游标
+ */
+function shutdownCursor(
+  items: ShutdownEpisode[],
+  next: string | null = null,
+): CursorPage<ShutdownEpisode> {
   return { items, next, has_more: next !== null }
 }
 
@@ -313,6 +345,17 @@ beforeEach(() => {
   vi.spyOn(hvac, 'listAcDatasets').mockResolvedValue([])
   vi.spyOn(hvac, 'getStartupBatches').mockResolvedValue(batches())
   vi.spyOn(hvac, 'listStartupEpisodes').mockResolvedValue(cursor([episode()]))
+  vi.spyOn(hvac, 'listStartupPredictionBackfills').mockResolvedValue([])
+  vi.spyOn(hvac, 'getShutdownBatches').mockResolvedValue(
+    batches({
+      current: batch({ id: 'sb1', logic_version: 1, episode_count: 64 }),
+      coverage: [{ running_set: ['K01', 'K02'], usable_count: 24 }],
+    }),
+  )
+  vi.spyOn(hvac, 'listShutdownEpisodes').mockResolvedValue(
+    shutdownCursor([shutdownEpisode()]),
+  )
+  vi.spyOn(hvac, 'listShutdownPredictionBackfills').mockResolvedValue([])
 })
 
 enableAutoUnmount(afterEach)
@@ -1314,5 +1357,141 @@ describe('下钻曲线只取一次', () => {
     vi.mocked(hvac.listAcDatasets).mockRejectedValue(new Error('boom'))
     const wrapper = await open()
     expect(wrapper.exists()).toBe(true)
+  })
+})
+
+describe('预测时长列与历史补全', () => {
+  it('展示开机事件预测时长并在确认后发起历史预测补全', async () => {
+    vi.mocked(hvac.listStartupEpisodes).mockResolvedValue(
+      cursor([
+        episode({
+          duration_minutes: 25,
+          predicted_duration_minutes: 22.5,
+          prediction_source: 'recorded',
+        }),
+      ]),
+    )
+    const triggerSpy = vi
+      .spyOn(hvac, 'backfillStartupPredictions')
+      .mockResolvedValue({
+        id: 'bf-1',
+        room_id: 'r1',
+        batch_id: 'b1',
+        status: 'queued',
+        should_recompute_backfilled: false,
+        total_count: 10,
+        processed_count: 0,
+        predicted_count: 0,
+        unavailable_count: 0,
+        skipped_count: 0,
+        error: null,
+        requested_by: 'alice',
+        completed_at: null,
+        created_at: STAMP,
+        updated_at: STAMP,
+      })
+
+    mount(DtConfirmHost)
+    mount(DtToastHost)
+    const wrapper = await open()
+    await selectRoom()
+    expect(wrapper.text()).toContain('预测时长')
+    expect(wrapper.text()).toContain('22.5 分钟')
+
+    await click('补全历史预测')
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(triggerSpy).toHaveBeenCalledWith('r1', {
+      should_recompute_backfilled: false,
+    })
+  })
+})
+
+describe('切换开关机事件', () => {
+  it('切到关机事件后沿用当前房间并展示失标与维持时长及关机预测', async () => {
+    vi.mocked(hvac.listShutdownEpisodes).mockResolvedValue(
+      shutdownCursor([
+        shutdownEpisode({
+          loss_minutes: 18,
+          hold_minutes: 18,
+          predicted_loss_minutes: 20.5,
+          prediction_source: 'recorded',
+        }),
+      ]),
+    )
+    const wrapper = await open()
+    await selectRoom()
+    expect(wrapper.text()).toContain('25 分钟')
+
+    await click('关机事件')
+    expect(hvac.getShutdownBatches).toHaveBeenCalledWith('r1', {
+      signal: expect.any(AbortSignal),
+    })
+    expect(vi.mocked(hvac.listShutdownEpisodes).mock.calls[0]?.[0]).toBe('r1')
+    expect(wrapper.text()).toContain('64 条事件')
+    expect(wrapper.text()).toContain('18 分钟')
+    expect(wrapper.text()).toContain('20.5 分钟')
+    expect(wrapper.text()).toContain('可用（已失标）')
+
+    await click('开机事件')
+    expect(wrapper.text()).toContain('25 分钟')
+  })
+
+  it('关机视图下的人工排除、重算与历史预测补全均调用关机接口', async () => {
+    const put = vi.spyOn(hvac, 'putShutdownExclusion').mockResolvedValue({
+      started_at: STAMP,
+      reason: '检修停机',
+      excluded_by: 'alice',
+      created_at: STAMP,
+    })
+    const rebuild = vi
+      .spyOn(hvac, 'rebuildShutdownBatches')
+      .mockResolvedValue(REBUILT)
+    const backfill = vi
+      .spyOn(hvac, 'backfillShutdownPredictions')
+      .mockResolvedValue({
+        id: 'sbf-1',
+        room_id: 'r1',
+        batch_id: 'sb1',
+        status: 'queued',
+        should_recompute_backfilled: false,
+        total_count: 10,
+        processed_count: 0,
+        predicted_count: 0,
+        unavailable_count: 0,
+        skipped_count: 0,
+        error: null,
+        requested_by: 'alice',
+        completed_at: null,
+        created_at: STAMP,
+        updated_at: STAMP,
+      })
+
+    mount(DtConfirmHost)
+    mount(DtToastHost)
+    await open()
+    await selectRoom()
+    await click('关机事件')
+
+    await click('排除')
+    const box = document.querySelector('textarea')
+    if (box === null) throw new Error('没有填原因的输入框')
+    box.value = '检修停机'
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    await click('确认排除')
+    expect(put).toHaveBeenCalledWith('r1', STAMP, '检修停机')
+
+    await click('重新抽取')
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(rebuild).toHaveBeenCalledWith('r1', {})
+
+    await click('补全历史预测')
+    useConfirm().resolve(true)
+    await flushPromises()
+    expect(backfill).toHaveBeenCalledWith('r1', {
+      should_recompute_backfilled: false,
+    })
   })
 })

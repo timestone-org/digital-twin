@@ -21,6 +21,7 @@ const props = defineProps<{
   config: Record<string, unknown>
   options: FormOptions
   isReadonly: boolean
+  operatorCode?: string | undefined
   upstreamRoomId?: string | undefined
 }>()
 const emit = defineEmits<{
@@ -138,18 +139,21 @@ function loadUnits(id: string): void {
 }
 
 /**
- * 加载指定房间下可用的开机事件批次列表。
+ * 加载指定房间下可用的开关机事件批次列表。
  * @param id 房间标识
  * @param hasField 是否包含批次配置项
+ * @param isShutdown 是否读取关机事件批次
  */
-function loadBatches(id: string, hasField: boolean): void {
+function loadBatches(id: string, hasField: boolean, isShutdown: boolean): void {
   batchRequest.cancel()
   batches.value = []
   batchError.value = false
   if (!id || !hasField) return
+  const fetchBatches = isShutdown
+    ? hvac.getShutdownBatches
+    : hvac.getStartupBatches
   void batchRequest.run(
-    (signal) =>
-      hvac.getStartupBatches(id, { includeSourceRange: false, signal }),
+    (signal) => fetchBatches(id, { includeSourceRange: false, signal }),
     {
       ok: ({ items }) => {
         batches.value = items.filter(
@@ -163,9 +167,11 @@ function loadBatches(id: string, hasField: boolean): void {
 }
 
 watch(roomId, loadUnits, { immediate: true })
-watch([roomId, hasBatchField], ([id, hasField]) => loadBatches(id, hasField), {
-  immediate: true,
-})
+watch(
+  [roomId, hasBatchField, () => props.operatorCode === 'hvac_shutdown_source'],
+  ([id, hasField, isShutdown]) => loadBatches(id, hasField, isShutdown),
+  { immediate: true },
+)
 watch(
   () => props.fields.some((field) => field.key === 'room_id'),
   (hasRoomField) => {

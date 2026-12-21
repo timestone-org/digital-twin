@@ -17,6 +17,7 @@ from platform_server.apps.hvac.deps import (
     get_ac_source_reader,
     get_caller,
     get_dispatcher,
+    get_hvac_timezone,
     get_manage_gate,
     get_session,
     get_sessions,
@@ -27,14 +28,26 @@ from platform_server.apps.hvac.schemas import (
     StartupEpisodeOut,
     StartupExclusionIn,
     StartupExclusionOut,
+    StartupPredictionBackfillIn,
+    StartupPredictionBackfillOut,
+    StartupPredictionBackfillsOut,
+    StartupPredictionSummaryOut,
     StartupRebuildIn,
     StartupRebuildOut,
 )
 from platform_server.apps.hvac.services import (
+    ac_startup_prediction_backfill,
+    ac_startup_prediction_query,
     ac_startup_query,
     ac_startup_service,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_startup_prediction_query import (
+    ComparisonFilters,
+)
+from platform_server.apps.hvac.services.ac_startup_query import (
+    EpisodeFilterQuery,
+)
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.settings import API_PREFIX
@@ -42,22 +55,70 @@ from platform_server.settings import API_PREFIX
 router = APIRouter(prefix=API_PREFIX, tags=["ac-startups"])
 
 
+def _prediction_filter_parts(
+    prediction_source: Annotated[str | None, Query()] = None,
+    model_version_id: Annotated[uuid.UUID | None, Query()] = None,
+    started_at_gte: Annotated[
+        AwareDatetime | None, Query(alias="started_at__gte")
+    ] = None,
+    started_at_lt: Annotated[
+        AwareDatetime | None, Query(alias="started_at__lt")
+    ] = None,
+) -> EpisodeFilterQuery:
+    return EpisodeFilterQuery(
+        prediction_source=prediction_source,
+        model_version_id=model_version_id,
+        started_at_gte=started_at_gte,
+        started_at_lt=started_at_lt,
+    )
+
+
 def episode_filters(
+    pred: Annotated[EpisodeFilterQuery, Depends(_prediction_filter_parts)],
     outcome: Annotated[str | None, Query()] = None,
     running_set: Annotated[str | None, Query()] = None,
+    should_include_excluded: Annotated[
+        bool, Query(alias="include_excluded")
+    ] = True,
+    has_prediction: Annotated[bool | None, Query()] = None,
 ) -> EpisodePage:
-    """将过滤查询参数封装为事件筛选条件。
+    """将全部事件过滤查询参数封装为筛选条件。
 
-    Args: outcome, running_set。
+    Args: pred, outcome, running_set, should_include_excluded, has_prediction。
     """
-    return ac_startup_query.parse_filters(outcome, running_set)
+    extra = EpisodeFilterQuery(
+        prediction_source=pred.prediction_source,
+        model_version_id=pred.model_version_id,
+        started_at_gte=pred.started_at_gte,
+        started_at_lt=pred.started_at_lt,
+        should_include_excluded=should_include_excluded,
+        has_prediction=has_prediction,
+    )
+    return ac_startup_query.parse_filters(outcome, running_set, extra=extra)
+
+
+def comparison_filters(
+    pred: Annotated[EpisodeFilterQuery, Depends(_prediction_filter_parts)],
+    running_set: Annotated[str | None, Query()] = None,
+) -> ComparisonFilters:
+    """把对比摘要的过滤参数收成条件对象。Args: pred, running_set。"""
+    parsed = ac_startup_query.parse_filters(None, running_set, extra=pred)
+    return ComparisonFilters(
+        running_set=parsed.running_set,
+        prediction_source=parsed.prediction_source,
+        model_version_id=parsed.model_version_id,
+        started_at_gte=parsed.started_at_gte,
+        started_at_lt=parsed.started_at_lt,
+    )
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 SessionsDep = Annotated[Sessions, Depends(get_sessions)]
 ReaderDep = Annotated[AcSourceReader, Depends(get_ac_source_reader)]
+TimezoneDep = Annotated[str, Depends(get_hvac_timezone)]
 CursorDep = Annotated[CursorParams, Depends(cursor_params)]
 FiltersDep = Annotated[EpisodePage, Depends(episode_filters)]
+CompareFiltersDep = Annotated[ComparisonFilters, Depends(comparison_filters)]
 DispatchDep = Annotated[Dispatcher, Depends(get_dispatcher)]
 GateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 CallerDep = Annotated[CallerContext, Depends(get_caller)]
@@ -247,3 +308,86 @@ async def delete_startup_exclusion(
         session, room_id=room_id, started_at=started_at
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/rooms/{room_id}/startup-prediction-summary",
+    response_model=ApiResponse[StartupPredictionSummaryOut],
+    summary="历史/线上开机预测对比摘要",
+)
+async def get_startup_prediction_summary(
+    room_id: uuid.UUID,
+    session: SessionDep,
+    filters: CompareFiltersDep,
+    _viewer: ViewDep,
+) -> ApiResponse[StartupPredictionSummaryOut]:
+    """汇总房间可用开机事件的预测误差、模型版本与图表点位。
+
+    Args: room_id, session, filters, _viewer。
+    """
+    summary = await ac_startup_prediction_query.get_prediction_summary(
+        session, room_id=room_id, filters=filters
+    )
+    return ok(summary)
+
+
+@router.get(
+    "/rooms/{room_id}/startup-prediction-backfills",
+    response_model=ApiResponse[StartupPredictionBackfillsOut],
+    summary="历史预测补全任务列表",
+)
+async def list_startup_prediction_backfills(
+    room_id: uuid.UUID,
+    session: SessionDep,
+    _viewer: ViewDep,
+) -> ApiResponse[StartupPredictionBackfillsOut]:
+    """返回该房间最近的历史预测补全任务记录。
+
+    Args: room_id, session, _viewer。
+    """
+    items = await ac_startup_prediction_query.list_backfills(session, room_id)
+    return ok(StartupPredictionBackfillsOut(items=items))
+
+
+@router.post(
+    "/rooms/{room_id}/startup-predictions:backfill",
+    response_model=ApiResponse[StartupPredictionBackfillOut],
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="补全房间历史开机预测（入队）",
+)
+async def backfill_startup_predictions(
+    room_id: uuid.UUID,
+    payload: StartupPredictionBackfillIn,
+    session: SessionDep,
+    timezone: TimezoneDep,
+    gate: GateDep,
+) -> ApiResponse[StartupPredictionBackfillOut]:
+    """使用房间当前生效开机模型异步补全历史事件预测值。
+
+    Args: room_id, payload, session, timezone, gate。
+    """
+    out = await gate.run_once(
+        endpoint=f"hvac_startup_prediction_backfill.{room_id}",
+        model=StartupPredictionBackfillOut,
+        action=lambda: _enqueue_backfill(
+            session, room_id, payload, timezone, gate
+        ),
+    )
+    return ok(out, message="历史预测补全已排队")
+
+
+async def _enqueue_backfill(
+    session: AsyncSession,
+    room_id: uuid.UUID,
+    payload: StartupPredictionBackfillIn,
+    timezone: str,
+    gate: WriteGate,
+) -> StartupPredictionBackfillOut:
+    job = await ac_startup_prediction_backfill.enqueue_backfill(
+        session,
+        room_id=room_id,
+        should_recompute_backfilled=payload.should_recompute_backfilled,
+        requested_by=gate.caller.username,
+        timezone=timezone,
+    )
+    return ac_startup_prediction_query.to_backfill_out(job)

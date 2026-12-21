@@ -16,6 +16,7 @@ from platform_server.apps.modeling.operators.base import (
 )
 from platform_server.apps.modeling.operators.frame import (
     DTYPE_BOOLEAN,
+    DTYPE_NUMBER,
     DTYPE_STRING,
     ROLE_IGNORED,
     FrameColumn,
@@ -53,12 +54,23 @@ AUDIT_KEYS = (  # 事后审计字段列名
     "event_readings",
     "created_at",
     "updated_at",
+    "predicted_duration_minutes",
+    "prediction_source",
+    "predicted_model_version_id",
 )
 AUDIT_COLUMNS = tuple(  # 事后审计列定义
     FrameColumn(
         key,
         key,
-        DTYPE_BOOLEAN if key.startswith("is_") else DTYPE_STRING,
+        (
+            DTYPE_BOOLEAN
+            if key.startswith("is_")
+            else (
+                DTYPE_NUMBER
+                if key == "predicted_duration_minutes"
+                else DTYPE_STRING
+            )
+        ),
         role=ROLE_IGNORED,
     )
     for key in AUDIT_KEYS

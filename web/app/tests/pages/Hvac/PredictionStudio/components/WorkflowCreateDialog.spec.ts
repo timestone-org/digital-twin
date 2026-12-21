@@ -96,9 +96,24 @@ describe('WorkflowCreateDialog', () => {
     expect(batchSpy).toHaveBeenCalledTimes(2)
     wrapper.getComponent(DtSelect).vm.$emit('update:modelValue', 'b-1')
 
+    const shutdownBatchSpy = vi
+      .spyOn(hvac, 'getShutdownBatches')
+      .mockResolvedValue({
+        items: [
+          {
+            id: 'sb-1',
+            status: 'ready',
+            episode_count: 8,
+            window_start: '2026-01-01T00:00:00Z',
+            window_end: '2026-01-10T00:00:00Z',
+          },
+        ],
+      } as never)
     const radios = wrapper.findAll('input[type="radio"]')
     await radios[1]?.setValue(true)
-    expect(wrapper.findComponent(DtSelect).exists()).toBe(false)
+    await flushPromises()
+    expect(shutdownBatchSpy).toHaveBeenCalledTimes(1)
+    expect(wrapper.getComponent(DtSelect).props('label')).toBe('关机事件批次')
     await radios[0]?.setValue(true)
     await flushPromises()
 

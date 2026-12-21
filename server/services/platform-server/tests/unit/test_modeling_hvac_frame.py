@@ -10,24 +10,37 @@ import pytest
 from pydantic import ValidationError
 
 from platform_server.apps.hvac.modeling.features import StartConditions
+from platform_server.apps.hvac.models import AcShutdownBatch, AcShutdownEpisode
 from platform_server.apps.hvac.rooms import (
     METRIC_WORKSHOP_TEMP,
     MetricBand,
     RoomUnit,
 )
-from platform_server.apps.hvac.schemas import PredictIn
+from platform_server.apps.hvac.schemas import PredictIn, TimeWindow
 from platform_server.apps.hvac.services.ac_model_predictor import _conditions_of
 from platform_server.apps.hvac.services.ac_room_configuration import (
     BoundUnit,
     RoomConfiguration,
 )
+from platform_server.apps.hvac.services.ac_shutdown_rules import (
+    SHUTDOWN_LOGIC_VERSION,
+)
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_training_inputs import (
+    ShutdownTrainingInputs,
+)
 from platform_server.apps.hvac.services.ac_workflow_features import (
     workflow_features,
 )
 from platform_server.apps.hvac.services.ac_workflow_samples import (
     load_prestart_samples,
+)
+from platform_server.apps.hvac.shutdowns import (
+    SHUTDOWN_OUTCOME_PRE_NONCOMPLIANT,
+    SHUTDOWN_OUTCOME_RESTARTED,
+    SHUTDOWN_OUTCOME_TIMEOUT,
+    SHUTDOWN_OUTCOME_USABLE,
 )
 from platform_server.apps.modeling.operators import OperatorError
 from platform_server.apps.modeling.operators.base import PREFETCHED_KEY
@@ -43,6 +56,7 @@ from platform_server.apps.modeling.operators.hvac_source import (
 )
 from platform_server.apps.modeling.services.hvac_frame import (
     _make_frame,
+    _recorded_shutdown_samples,
     _shutdown_window,
 )
 from unit.source_fakes import FakeAcSource
@@ -117,8 +131,11 @@ def test_single_unit_source_uses_only_exact_observations() -> None:
 
 def test_shutdown_history_requires_a_bounded_past_window() -> None:
     """验证停机来源要求带时区且位于合理过去范围内的历史窗口。"""
-    config = HvacShutdownSourceConfig(room_id=_ROOM_ID)
-    window = _shutdown_window(config, _START)
+    default_config = HvacShutdownSourceConfig(room_id=_ROOM_ID)
+    assert _shutdown_window(default_config, _START) is None
+    bounded = HvacShutdownSourceConfig(room_id=_ROOM_ID, lookback_days=14)
+    window = _shutdown_window(bounded, _START)
+    assert window is not None
     assert window.start == _START - timedelta(days=14)
     assert window.end == _START
     with pytest.raises(ValidationError, match="timezone"):
@@ -127,7 +144,7 @@ def test_shutdown_history_requires_a_bounded_past_window() -> None:
         )
     for at in ("2026-12-31T00:00:00Z", "0001-01-01T00:00:00Z"):
         invalid = HvacShutdownSourceConfig.model_validate(
-            {"room_id": _ROOM_ID, "until": at}
+            {"room_id": _ROOM_ID, "until": at, "lookback_days": 14}
         )
         with pytest.raises(OperatorError, match="历史窗口"):
             _shutdown_window(invalid, _START)
@@ -194,8 +211,8 @@ def test_startup_source_preserves_explicit_precomputed_batch_provenance() -> (
     batch = UUID("00000000-0000-0000-0000-000000000010")
     payload = {"room_id": str(_ROOM_ID), "precomputed_batch_id": str(batch)}
     chosen = HvacStartupSourceConfig.model_validate(payload)
-    with pytest.raises(ValidationError):
-        HvacShutdownSourceConfig.model_validate(payload)
+    shutdown_chosen = HvacShutdownSourceConfig.model_validate(payload)
+    assert shutdown_chosen.precomputed_batch_id == batch
     source = HvacSourceContract(
         "hvac_startup",
         str(_ROOM_ID),
@@ -217,6 +234,106 @@ def test_startup_source_preserves_explicit_precomputed_batch_provenance() -> (
     assert frozen["precomputed_batch_fingerprint"] == "original-v1-fingerprint"
     assert frozen["precomputed_batch_logic_version"] == 1
     assert frozen["configuration_fingerprint"] == configuration.fingerprint()
+
+
+def _shutdown_episode_row(
+    minute: int,
+    *,
+    outcome: str = SHUTDOWN_OUTCOME_USABLE,
+    loss_minutes: int | None = 12,
+    hold_minutes: int | None = 12,
+    trend: tuple[float, float] | None = (0.2, -0.1),
+) -> AcShutdownEpisode:
+    return AcShutdownEpisode(
+        batch_id=UUID("00000000-0000-0000-0000-000000000099"),
+        room_id=_ROOM_ID,
+        started_at=_START + timedelta(minutes=minute),
+        running_set=["K01", "K02"],
+        lost_at=(
+            _START + timedelta(minutes=minute + loss_minutes)
+            if loss_minutes is not None
+            else None
+        ),
+        loss_minutes=loss_minutes,
+        hold_minutes=hold_minutes,
+        outcome=outcome,
+        readings={"K01": {METRIC_WORKSHOP_TEMP: 24.0}},
+        temp_slope_5m=trend[0] if trend else None,
+        humidity_slope_5m=trend[1] if trend else None,
+    )
+
+
+def _shutdown_training_inputs() -> ShutdownTrainingInputs:
+    config = _configuration()
+    batch = AcShutdownBatch(
+        id=UUID("00000000-0000-0000-0000-000000000099"),
+        room_id=_ROOM_ID,
+        params_fingerprint="fp",
+        logic_version=SHUTDOWN_LOGIC_VERSION,
+        window_start=_START,
+        window_end=_START + timedelta(days=1),
+        status="ready",
+        is_current=True,
+    )
+    rows = [
+        _shutdown_episode_row(0, loss_minutes=0, hold_minutes=0),
+        _shutdown_episode_row(10, loss_minutes=15, hold_minutes=15, trend=None),
+        _shutdown_episode_row(
+            20,
+            outcome=SHUTDOWN_OUTCOME_RESTARTED,
+            loss_minutes=None,
+            hold_minutes=8,
+        ),
+        _shutdown_episode_row(
+            30,
+            outcome=SHUTDOWN_OUTCOME_TIMEOUT,
+            loss_minutes=None,
+            hold_minutes=720,
+        ),
+        _shutdown_episode_row(
+            40,
+            outcome=SHUTDOWN_OUTCOME_PRE_NONCOMPLIANT,
+            loss_minutes=None,
+            hold_minutes=0,
+        ),
+    ]
+    return ShutdownTrainingInputs(
+        batch=batch,
+        configuration=config,
+        units=[bound.unit for bound in config.units],
+        episodes=rows,
+        excluded=frozenset({rows[0].started_at}),
+    )
+
+
+def test_recorded_shutdown_samples_filters_outcome_exclusions_and_trend() -> (
+    None
+):
+    inputs = _shutdown_training_inputs()
+    loss_cfg = HvacShutdownSourceConfig(
+        room_id=_ROOM_ID, target="loss_minutes", input_mode="snapshot"
+    )
+    assert [
+        m for _, m in _recorded_shutdown_samples(inputs, loss_cfg, None)
+    ] == [15]
+
+    trend_cfg = HvacShutdownSourceConfig(
+        room_id=_ROOM_ID,
+        target="loss_minutes",
+        should_exclude_manual=False,
+        input_mode="trend_5m",
+    )
+    kept_trend = _recorded_shutdown_samples(inputs, trend_cfg, None)
+    assert [m for _, m in kept_trend] == [0]
+    assert kept_trend[0][0].shutdown_trend == (0.2, -0.1)
+
+    hold_cfg = HvacShutdownSourceConfig(
+        room_id=_ROOM_ID, target="hold_minutes", should_exclude_manual=False
+    )
+    window = TimeWindow(start=_START, end=_START + timedelta(minutes=35))
+    assert [
+        m for _, m in _recorded_shutdown_samples(inputs, hold_cfg, window)
+    ] == [0, 15, 8, 720]
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { PERMISSION_CODES, type Room, type StartupBatch } from '@dt/contracts'
 import { DtButton, DtInput, DtModal, DtNotice, DtSelect } from '@dt/ui'
 import { newClientUuid } from '@/api/idempotency'
-import { getStartupBatches } from '@/api/hvac'
+import { getShutdownBatches, getStartupBatches } from '@/api/hvac'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import { describeError } from '@/composables/useAsyncList'
 import { useAuthStore } from '@/stores/auth'
@@ -40,9 +40,10 @@ const batchOptions = computed(() => {
 /** 加载当前房间可用的开机事件批次选项。 */
 function loadBatches(): void {
   batchError.value = ''
+  const fetchBatches = startup.value ? getStartupBatches : getShutdownBatches
   void batchRead.run(
     (signal) =>
-      getStartupBatches(props.room.id, { includeSourceRange: false, signal }),
+      fetchBatches(props.room.id, { includeSourceRange: false, signal }),
     {
       ok: (result) => {
         batches.value = result.items.filter(
@@ -69,10 +70,12 @@ const advanced = ref(false)
 /** 切换高级训练参数区域的展开状态并按需加载批次。 */
 function showAdvanced(): void {
   advanced.value = !advanced.value
-  if (advanced.value && startup.value) loadBatches()
+  if (advanced.value) loadBatches()
 }
-watch(startup, (value) => {
-  if (value && advanced.value) loadBatches()
+watch(target, () => {
+  batchId.value = ''
+  batches.value = []
+  if (advanced.value) loadBatches()
 })
 onBeforeUnmount(batchRead.cancel)
 
@@ -159,7 +162,6 @@ async function create(train: boolean): Promise<void> {
       />
 
       <button
-        v-if="startup"
         type="button"
         :aria-expanded="advanced"
         class="inline-flex min-h-8 items-center self-start rounded-md text-sm text-accent-on-surface hover:underline"
@@ -167,10 +169,10 @@ async function create(train: boolean): Promise<void> {
       >
         {{ advanced ? '收起训练参数' : '调整训练参数' }}
       </button>
-      <template v-if="advanced && startup">
+      <template v-if="advanced">
         <DtSelect
           v-model="batchId"
-          label="开机事件批次"
+          :label="startup ? '开机事件批次' : '关机事件批次'"
           :options="batchOptions"
           :disabled="busy || Boolean(createdId)"
         />

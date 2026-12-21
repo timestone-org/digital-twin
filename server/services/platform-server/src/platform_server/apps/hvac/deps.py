@@ -12,6 +12,7 @@ from lib.stream import StreamGroup, StreamLike
 from platform_server.apps.hvac.catalog import AC_MANAGE
 from platform_server.apps.hvac.services.ac_dispatch import (
     SHARD,
+    SHUTDOWN_SHARD,
     TRAINING,
     AcDispatchWorker,
 )
@@ -19,11 +20,34 @@ from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
 from platform_server.apps.hvac.services.ac_model_service import (
     dispatch_training,
 )
+from platform_server.apps.hvac.services.ac_shutdown_extract import (
+    ShutdownExtractionContext,
+)
+from platform_server.apps.hvac.services.ac_shutdown_prediction_backfill import (
+    AcShutdownPredictionBackfillWorker,
+)
+from platform_server.apps.hvac.services.ac_shutdown_rules import (
+    ShutdownExtractionRules,
+)
+from platform_server.apps.hvac.services.ac_shutdown_service import (
+    dispatch_shutdown_shards,
+)
+from platform_server.apps.hvac.services.ac_shutdown_worker import (
+    ShutdownShardConsumer,
+)
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
+from platform_server.apps.hvac.services.ac_startup_extract import (
+    ExtractionContext,
+)
+from platform_server.apps.hvac.services.ac_startup_prediction_backfill import (
+    AcPredictionBackfillWorker,
+)
+from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.ac_startup_service import (
     ShardDispatch,
     dispatch_shards,
 )
+from platform_server.apps.hvac.services.ac_startup_worker import ConsumerOptions
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.container import Container
@@ -62,6 +86,7 @@ class Dispatcher:
     model_target: StreamGroup
     database: Sessions
     tasks: BackgroundTasks
+    shutdown_target: StreamGroup | None = None
 
     def after_commit(self, plan: ShardDispatch) -> None:
         """注册提交后的分片任务投递。
@@ -73,6 +98,16 @@ class Dispatcher:
             self.stream,
             self.database,
             target=self.target,
+            plan=plan,
+        )
+
+    def after_commit_shutdown(self, plan: ShardDispatch) -> None:
+        """排一次提交后的关机分片投递。Args: plan。"""
+        self.tasks.add_task(
+            dispatch_shutdown_shards,
+            self.stream,
+            self.database,
+            target=self.shutdown_target or self.target,
             plan=plan,
         )
 
@@ -124,6 +159,11 @@ def get_dispatcher(
         ),
         database=sessions,
         tasks=tasks,
+        shutdown_target=StreamGroup(
+            stream=settings.acshutdown_stream,
+            group=settings.acshutdown_group,
+            consumer=settings.app_instance,
+        ),
     )
 
 
@@ -200,5 +240,106 @@ def build_ac_dispatcher(container: Container) -> AcDispatchWorker:
     return AcDispatchWorker(
         container.database,
         container.stream,
-        {TRAINING: settings.acmodel_stream, SHARD: settings.acstartup_stream},
+        {
+            TRAINING: settings.acmodel_stream,
+            SHARD: settings.acstartup_stream,
+            SHUTDOWN_SHARD: settings.acshutdown_stream,
+        },
+    )
+
+
+def build_shutdown_extraction_context(
+    container: Container,
+) -> ShutdownExtractionContext:
+    """构造关机事件抽取共享上下文。Args: container。"""
+    settings = container.settings
+    reader = AcSourceReader(
+        source=container.ac_source,
+        timezone=settings.acsource_timezone,
+        live_lookback_minutes=settings.acsource_live_lookback_minutes,
+    )
+    return ShutdownExtractionContext(
+        reader=reader,
+        rules=ShutdownExtractionRules(),
+        max_rows=settings.acstartup_max_rows,
+        inference=WorkflowInference(
+            container.model_inference, container.object_store, reader
+        ),
+    )
+
+
+def build_shutdown_consumer(container: Container) -> ShutdownShardConsumer:
+    """按配置装出关机分片消费者。Args: container。"""
+    settings = container.settings
+    return ShutdownShardConsumer(
+        database=container.database,
+        stream=container.stream,
+        context=build_shutdown_extraction_context(container),
+        options=ConsumerOptions(
+            target=StreamGroup(
+                stream=settings.acshutdown_stream,
+                group=settings.acshutdown_group,
+                consumer=settings.app_instance,
+            ),
+            prefetch=settings.acstartup_prefetch,
+            block_ms=settings.acstartup_block_ms,
+            claim_idle_ms=settings.acstartup_claim_idle_ms,
+            shard_timeout_s=settings.acstartup_shard_timeout_s,
+        ),
+    )
+
+
+def build_shutdown_prediction_backfill_worker(
+    container: Container,
+) -> AcShutdownPredictionBackfillWorker:
+    """构造历史关机预测补全消费者。Args: container。"""
+    settings = container.settings
+    reader = AcSourceReader(
+        source=container.ac_source,
+        timezone=settings.acsource_timezone,
+        live_lookback_minutes=settings.acsource_live_lookback_minutes,
+    )
+    return AcShutdownPredictionBackfillWorker(
+        sessions=container.database,
+        timezone=settings.acsource_timezone,
+        inference=WorkflowInference(
+            container.model_inference, container.object_store, reader
+        ),
+    )
+
+
+def build_extraction_context(container: Container) -> ExtractionContext:
+    """构造开机事件抽取共享上下文。Args: container。"""
+    settings = container.settings
+    reader = AcSourceReader(
+        source=container.ac_source,
+        timezone=settings.acsource_timezone,
+        live_lookback_minutes=settings.acsource_live_lookback_minutes,
+    )
+    return ExtractionContext(
+        reader=reader,
+        rules=ExtractionRules(),
+        max_rows=settings.acstartup_max_rows,
+        inference=WorkflowInference(
+            container.model_inference, container.object_store, reader
+        ),
+    )
+
+
+def build_prediction_backfill_worker(
+    container: Container,
+) -> AcPredictionBackfillWorker:
+    """构造历史开机预测补全消费者。Args: container。"""
+    settings = container.settings
+    reader = AcSourceReader(
+        source=container.ac_source,
+        timezone=settings.acsource_timezone,
+        live_lookback_minutes=settings.acsource_live_lookback_minutes,
+    )
+    return AcPredictionBackfillWorker(
+        sessions=container.database,
+        reader=reader,
+        inference=WorkflowInference(
+            container.model_inference, container.object_store, reader
+        ),
     )

@@ -64,17 +64,17 @@ describe('房间默认工作流', () => {
     ).toBe(false)
     expect(() => frozenPrediction(graph, 'another')).toThrow('当前房间')
   })
-  /** 验证关机工作流仅使用首次失标目标且不继承开机配置。 */
-  it('关机工作流只使用可观察的首次失标目标且不继承开机配置', async () => {
+  /** 验证关机工作流仅使用首次失标目标并读取已记录关机事件批次。 */
+  it('关机工作流只使用可观察的首次失标目标并读取已记录关机事件批次', async () => {
     await createStudioWorkflow({ ...draft, target: 'hvac_shutdown_loss' })
     const graph = submittedGraph()
     const source = graph.nodes.find((item) => item.id === 's')
     expect(source?.config).toMatchObject({
       room_id: room.id,
       target: 'loss_minutes',
-      lookback_days: 42,
+      precomputed_batch_id: 'history',
     })
-    expect(source?.config).not.toHaveProperty('precomputed_batch_id')
+    expect(source?.config).not.toHaveProperty('lookback_days')
     expect(frozenPrediction(graph, room.id)).toMatchObject({
       startup: false,
       sets: [],

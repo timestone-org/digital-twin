@@ -9,15 +9,16 @@ import type { EpisodeRow } from '../scripts/startupView'
 
 // 开机事件表格列配置
 const COLUMNS: readonly DtDataColumn[] = [
-  { key: 'started', label: '起始时刻', width: '21%', card: 'title' },
-  { key: 'combination', label: '运行组合', width: '24%', card: 'meta' },
-  { key: 'duration', label: '达标时长', width: '13%', align: 'right' },
-  { key: 'outcome', label: '结果', width: '15%' },
+  { key: 'started', label: '起始时刻', width: '10.25rem', card: 'title' },
+  { key: 'combination', label: '运行组合', width: '14%', card: 'meta' },
+  { key: 'duration', label: '达标时长', width: '5.25rem', align: 'right' },
+  { key: 'predicted', label: '预测时长', width: '6.25rem', align: 'right' },
+  { key: 'outcome', label: '结果', width: '7.25rem' },
   { key: 'state', label: '排除' },
   {
     key: 'actions',
     label: '操作',
-    width: '6rem',
+    width: '5rem',
     align: 'right',
     card: 'actions',
   },
@@ -78,10 +79,31 @@ const emit = defineEmits<{
       </template>
       <template #cell-duration="{ row }">
         <span
-          class="whitespace-nowrap"
+          class="whitespace-nowrap tabular-nums"
           :class="{ 'opacity-50': row.isExcluded }"
         >
           {{ row.duration }}
+        </span>
+      </template>
+      <template #cell-predicted="{ row }">
+        <span
+          class="inline-flex items-center justify-end gap-1 whitespace-nowrap tabular-nums"
+          :class="{
+            'opacity-50': row.isExcluded,
+            'text-text-disabled': row.predictionSource === null,
+          }"
+          :title="row.predictionHint"
+        >
+          <span
+            v-if="row.predictionSource !== null"
+            class="size-1.5 shrink-0 rounded-full"
+            :class="
+              row.predictionSource === 'recorded'
+                ? 'bg-accent-primary'
+                : 'bg-state-warning'
+            "
+          />
+          {{ row.predicted }}
         </span>
       </template>
       <template #cell-outcome="{ row }">

@@ -18,12 +18,34 @@ from platform_server.apps.hvac.models.ac_selection import (
     AcSelectionForecast,
     AcSelectionPolicy,
 )
+from platform_server.apps.hvac.models.ac_shutdown_batch import (
+    AcShutdownBatch,
+)
+from platform_server.apps.hvac.models.ac_shutdown_episode import (
+    AcShutdownEpisode,
+)
+from platform_server.apps.hvac.models.ac_shutdown_exclusion import (
+    AcShutdownExclusion,
+)
+from platform_server.apps.hvac.models.ac_shutdown_prediction import (
+    AcShutdownPrediction,
+    AcShutdownPredictionBackfill,
+    RoomShutdownModelHistory,
+)
+from platform_server.apps.hvac.models.ac_shutdown_shard import (
+    AcShutdownShard,
+)
 from platform_server.apps.hvac.models.ac_startup_batch import AcStartupBatch
 from platform_server.apps.hvac.models.ac_startup_episode import (
     AcStartupEpisode,
 )
 from platform_server.apps.hvac.models.ac_startup_exclusion import (
     AcStartupExclusion,
+)
+from platform_server.apps.hvac.models.ac_startup_prediction import (
+    AcStartupPrediction,
+    AcStartupPredictionBackfill,
+    RoomStartupModelHistory,
 )
 from platform_server.apps.hvac.models.ac_startup_shard import AcStartupShard
 from platform_server.apps.hvac.models.ac_training_schedule import (
@@ -49,9 +71,17 @@ __all__ = [
     "AcModelSetBinding",
     "AcSelectionForecast",
     "AcSelectionPolicy",
+    "AcShutdownBatch",
+    "AcShutdownEpisode",
+    "AcShutdownExclusion",
+    "AcShutdownPrediction",
+    "AcShutdownPredictionBackfill",
+    "AcShutdownShard",
     "AcStartupBatch",
     "AcStartupEpisode",
     "AcStartupExclusion",
+    "AcStartupPrediction",
+    "AcStartupPredictionBackfill",
     "AcStartupShard",
     "AcTrainingSchedule",
     "AcUnit",
@@ -59,5 +89,7 @@ __all__ = [
     "AcWorkflowCombinationBinding",
     "Base",
     "Room",
+    "RoomShutdownModelHistory",
+    "RoomStartupModelHistory",
     "Workshop",
 ]

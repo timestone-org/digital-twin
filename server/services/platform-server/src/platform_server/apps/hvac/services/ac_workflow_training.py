@@ -16,6 +16,9 @@ from platform_server.apps.hvac.services.ac_model_queue import TrainMessage
 from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configuration,
 )
+from platform_server.apps.hvac.services.ac_room_model_timeline import (
+    sync_all_room_model_histories,
+)
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.ac_workflow import adopt_version
 from platform_server.apps.hvac.services.sessions import Sessions
@@ -88,6 +91,13 @@ class WorkflowTrainer:
             )
             await adopt_version(
                 session, model, version, configuration, model.created_by
+            )
+            await session.flush()
+            await sync_all_room_model_histories(
+                session,
+                model.room_id,
+                actor=model.created_by,
+                timezone=timezone,
             )
             if rule and rule.last_dispatch_id == message.dispatch_id:
                 rule.last_status = "initialized"

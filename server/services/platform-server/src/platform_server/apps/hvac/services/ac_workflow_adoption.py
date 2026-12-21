@@ -16,6 +16,12 @@ from platform_server.apps.hvac.schemas import AcModelCreateIn
 from platform_server.apps.hvac.services.ac_room_configuration import (
     load_configuration,
 )
+from platform_server.apps.hvac.services.ac_room_model_timeline import (
+    sync_room_model_history,
+)
+from platform_server.apps.hvac.services.ac_room_shutdown_model_timeline import (
+    sync_room_shutdown_model_history,
+)
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.ac_workflow import adopt_version
 
@@ -53,6 +59,13 @@ async def apply_versions(
         )
         if binding.kind != expected:
             raise ModelConfigInvalid("工作流版本与所选用途不一致")
+    await session.flush()
+    await sync_room_model_history(
+        session, model.room_id, actor=model.created_by, timezone=timezone
+    )
+    await sync_room_shutdown_model_history(
+        session, model.room_id, actor=model.created_by, timezone=timezone
+    )
 
 
 async def update_version(
@@ -79,4 +92,11 @@ async def update_version(
         should_lock_units=True,
     )
     await adopt_version(session, model, version_id, configuration, actor)
+    await session.flush()
+    await sync_room_model_history(
+        session, model.room_id, actor=actor, timezone=timezone
+    )
+    await sync_room_shutdown_model_history(
+        session, model.room_id, actor=actor, timezone=timezone
+    )
     await commit_before_receipt(session)

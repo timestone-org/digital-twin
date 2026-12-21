@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import get_logger
 from platform_server.apps.hvac.crud import (
+    PredictionKey,
     ac_startup_batch_crud,
     ac_startup_episode_crud,
 )
@@ -21,7 +22,13 @@ from platform_server.apps.hvac.services.ac_startup_extract import (
     ExtractionContext,
     batch_context,
     extract_window,
+    resolve_predictions,
     to_episode_row,
+)
+from platform_server.apps.hvac.services.ac_startup_prediction_recorder import (
+    ResolvedPrediction,
+    episode_key,
+    persist_new_predictions,
 )
 from platform_server.apps.hvac.services.ac_startup_rules import (
     LOGIC_VERSION,
@@ -94,6 +101,7 @@ async def append_day(
     bounds = day_bounds(day, timezone)
     window = daily_range(bounds.start, bounds.end, rules=context.rules)
     episodes = await extract_window(frozen, window=window)
+    predictions = await resolve_predictions(sessions, frozen, room_id, episodes)
     async with sessions.session() as write:
         current = await load_configuration(
             write,
@@ -119,6 +127,7 @@ async def append_day(
             batch=batch,
             window=TimeWindow(start=window.write_start, end=window.write_end),
             episodes=episodes,
+            predictions=predictions,
         )
 
 
@@ -183,17 +192,24 @@ async def _append(
     batch: AcStartupBatch,
     window: TimeWindow,
     episodes: list[Episode],
+    predictions: dict[PredictionKey, ResolvedPrediction],
 ) -> DailyRun:
-    """按窗口替换批次中的开机事件并更新统计。
+    """按窗口替换批次中的开机事件并更新预测与统计。
 
-    Args: session, batch, window, episodes。
+    Args: session, batch, window, episodes, predictions。
     """
     replaced = await ac_startup_episode_crud.replace_window(
         session,
         batch_id=batch.id,
         window=window,
-        episodes=[to_episode_row(batch, episode) for episode in episodes],
+        episodes=[
+            to_episode_row(
+                batch, episode, predictions.get(episode_key(episode))
+            )
+            for episode in episodes
+        ],
     )
+    await persist_new_predictions(session, batch.room_id, predictions)
     await _extend(session, batch, until=window.end)
     return DailyRun(
         outcome=DAILY_RUN_APPENDED,

@@ -421,3 +421,48 @@ it('列出后续页中的房间和机组', async () => {
   expect(choices).toContainEqual(expect.objectContaining({ value: 'K02' }))
   wrapper.unmount()
 })
+
+it('关机观测算子读取该房间的关机事件批次目录', async () => {
+  vi.spyOn(hvac, 'listRooms').mockResolvedValue({
+    page: 1,
+    size: 200,
+    total: 1,
+    items: [room],
+  })
+  vi.spyOn(hvac, 'listAcUnits').mockResolvedValue({
+    page: 1,
+    size: 200,
+    total: 1,
+    items: [unit],
+  })
+  const shutdownBatches = vi
+    .spyOn(hvac, 'getShutdownBatches')
+    .mockResolvedValue(batchResponse({ ...batch, id: 'shutdown-batch-1' }))
+  const wrapper = mount(HvacSourceConfigForm, {
+    props: {
+      operatorCode: 'hvac_shutdown_source',
+      fields: withPrecomputedBatch,
+      config: { room_id: room.id, precomputed_batch_id: null },
+      options: {
+        tables: [],
+        tablesState: 'ready',
+        tablesNote: '',
+        columns: [],
+        columnsNote: '',
+      },
+      isReadonly: false,
+    },
+  })
+  await flushPromises()
+  expect(shutdownBatches).toHaveBeenCalledWith(room.id, {
+    includeSourceRange: false,
+    signal: expect.any(AbortSignal),
+  })
+  const picker = wrapper
+    .findAllComponents(DtSelect)
+    .find((item) => item.props('label') === '已算事件批次')
+  expect(picker?.props('options')).toContainEqual(
+    expect.objectContaining({ value: 'shutdown-batch-1' }),
+  )
+  wrapper.unmount()
+})

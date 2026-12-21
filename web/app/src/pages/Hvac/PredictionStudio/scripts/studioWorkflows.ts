@@ -62,8 +62,6 @@ interface WorkflowInput {
  * @param input 工作流创建输入
  */
 function sourceSettings(input: WorkflowInput): Record<string, unknown> {
-  if (input.target === 'hvac_shutdown_loss')
-    return { room_id: input.room.id, lookback_days: 42 }
   return {
     room_id: input.room.id,
     ...(input.batchId ? { precomputed_batch_id: input.batchId } : {}),

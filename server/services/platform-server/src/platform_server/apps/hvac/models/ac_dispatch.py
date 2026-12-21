@@ -39,7 +39,10 @@ class AcDispatch(UuidPrimaryKeyMixin, Base):
     )
 
     __table_args__ = (
-        CheckConstraint("kind IN ('training', 'shard')", name="kind_known"),
+        CheckConstraint(
+            "kind IN ('training', 'shard', 'shutdown_shard')",
+            name="kind_known",
+        ),
         Index(
             "ix_hvac_dispatches_waiting",
             "dispatch_after",

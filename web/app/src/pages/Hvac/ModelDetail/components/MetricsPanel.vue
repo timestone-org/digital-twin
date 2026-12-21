@@ -1,13 +1,20 @@
 <script setup lang="ts">
 /** @fileoverview 模型评估页签内容区，展示工作流评估结果、历史折外总览、组合评估与预测明细。 */
 import { computed, ref, watch } from 'vue'
-import type { AcModel, ModelPrediction } from '@dt/contracts'
-import { DtCard, DtNotice } from '@dt/ui'
+import type { AcModel, DtSegmentedOption, ModelPrediction } from '@dt/contracts'
+import { DtCard, DtNotice, DtSegmented } from '@dt/ui'
 
 import type { useAsyncList } from '@/composables/useAsyncList'
-import { isModelBusy, toSetRows } from '@/features/hvac/modelView'
+import {
+  hasShutdown,
+  hasStartup,
+  isModelBusy,
+  toSetRows,
+} from '@/features/hvac/modelView'
 import { PERMISSION_CODES } from '@dt/contracts'
 import PermGuard from '@/components/PermGuard.vue'
+import StartupPredictionComparison from '@/features/hvac/StartupPredictionComparison.vue'
+import type { PredictionKind } from '@/features/hvac/usePredictionBackfill'
 import WorkflowEvaluation from '@/features/hvac/WorkflowEvaluation.vue'
 import MetricsSummary from './MetricsSummary.vue'
 import OutOfFoldCard from './OutOfFoldCard.vue'
@@ -24,13 +31,31 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:filter': [value: string] }>()
 
+const COMPARISON_OPTIONS: readonly DtSegmentedOption[] = [
+  { value: 'startup', label: '开机预测对比' },
+  { value: 'shutdown', label: '关机预测对比' },
+]
 const hasBoundWorkflow = ref(false)
+const showsStartup = computed(() => hasStartup(props.model.prediction_mode))
+const showsShutdown = computed(() => hasShutdown(props.model.prediction_mode))
+const comparisonKind = ref<PredictionKind>('startup')
 watch(
   () => props.model.id,
   () => {
     hasBoundWorkflow.value = false
   },
 )
+watch(
+  [showsStartup, showsShutdown],
+  ([startup, shutdown]) => {
+    if (startup && !shutdown) comparisonKind.value = 'startup'
+    else if (!startup && shutdown) comparisonKind.value = 'shutdown'
+  },
+  { immediate: true },
+)
+function onComparisonChange(value: string): void {
+  if (value === 'startup' || value === 'shutdown') comparisonKind.value = value
+}
 const setRows = computed(() =>
   props.model.metrics ? toSetRows(props.model.metrics.by_set) : [],
 )
@@ -115,4 +140,20 @@ const setRows = computed(() =>
       </DtCard>
     </template>
   </details>
+  <div v-if="showsStartup || showsShutdown" class="flex flex-col gap-3">
+    <div v-if="showsStartup && showsShutdown" class="self-start">
+      <DtSegmented
+        size="sm"
+        :model-value="comparisonKind"
+        :options="COMPARISON_OPTIONS"
+        aria-label="历史预测对比类型"
+        @update:model-value="onComparisonChange"
+      />
+    </div>
+    <StartupPredictionComparison
+      :kind="comparisonKind"
+      :room-id="model.room.id"
+      :serving-sets="model.serving_sets"
+    />
+  </div>
 </template>

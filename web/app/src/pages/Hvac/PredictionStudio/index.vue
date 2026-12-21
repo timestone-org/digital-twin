@@ -236,6 +236,7 @@ onBeforeUnmount(() => {
           </template>
           <section v-else-if="tab === 'assessment'" class="grid gap-5">
             <RoomTrainingPanel
+              :room-id="room.id"
               :initial-model="
                 typeof route.query.model === 'string' ? route.query.model : ''
               "

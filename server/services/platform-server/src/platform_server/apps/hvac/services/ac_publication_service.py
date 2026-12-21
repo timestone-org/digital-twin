@@ -40,7 +40,10 @@ from platform_server.apps.hvac.publications import (
     RECOMMENDATION_DATA_TYPE,
 )
 from platform_server.apps.hvac.schemas import PublicationPutIn, SetBindingIn
-from platform_server.apps.hvac.services import ac_model_service
+from platform_server.apps.hvac.services import (
+    ac_model_service,
+    ac_room_model_timeline,
+)
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.opcua import NodeWriter, OpcuaCallFailed, ResolvedNode
 
@@ -189,10 +192,11 @@ async def put_publication(
     *,
     model_id: uuid.UUID,
     payload: PublicationPutIn,
+    actor: str = "system",
 ) -> PublicationView:
     """整体保存模型的发布配置及点位绑定。
 
-    Args: sessions, nodes, model_id, payload。
+    Args: sessions, nodes, model_id, payload, actor。
     """
     async with sessions.session() as read:
         model = await ac_model_service.get_model(read, model_id)
@@ -204,7 +208,9 @@ async def put_publication(
         if current is None:
             raise ModelNotFound("模型不存在")
         _require_publication_scope(current, payload)
-        return await _save(write, model=current, payload=payload, found=found)
+        return await _save(
+            write, model=current, payload=payload, found=found, actor=actor
+        )
 
 
 def _require_publication_scope(
@@ -324,10 +330,11 @@ async def _save(
     model: AcModel,
     payload: PublicationPutIn,
     found: dict[uuid.UUID, ResolvedNode],
+    actor: str,
 ) -> PublicationView:
     """保存发布配置并替换组合绑定关系。
 
-    Args: session, model, payload, found。
+    Args: session, model, payload, found, actor。
     """
     await ac_model_service.require_no_active_write(session, model.id)
     await ac_model_set_binding_crud.expire_claims(session)
@@ -350,6 +357,9 @@ async def _save(
         + ([shutdown] if shutdown is not None else []),
     )
     await _flush(session)
+    await ac_room_model_timeline.sync_all_room_model_histories(
+        session, model.room_id, actor=actor
+    )
     await commit_before_receipt(session)
     _logger.info(
         "ac_publication_saved",
@@ -452,13 +462,21 @@ async def _flush(session: AsyncSession) -> None:
 
 
 async def delete_publication(
-    session: AsyncSession, model_id: uuid.UUID
+    session: AsyncSession, model_id: uuid.UUID, *, actor: str = "system"
 ) -> None:
-    """删除模型的发布配置且保留目标点位当前值。Args: session, model_id。"""
-    if await ac_model_crud.lock(session, model_id) is None:
+    """删除模型的发布配置且保留目标点位当前值。
+
+    Args: session, model_id, actor。
+    """
+    model = await ac_model_crud.lock(session, model_id)
+    if model is None:
         raise ModelNotFound("模型不存在")
     await ac_model_service.require_no_active_write(session, model_id)
     removed = await ac_model_publication_crud.delete_by_model(session, model_id)
+    if removed:
+        await ac_room_model_timeline.sync_room_model_history(
+            session, model.room_id, actor=actor
+        )
     await commit_before_receipt(session)
     if removed:
         _logger.info(

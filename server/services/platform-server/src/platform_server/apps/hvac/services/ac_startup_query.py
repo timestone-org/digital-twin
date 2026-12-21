@@ -4,7 +4,9 @@
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,6 +55,7 @@ from platform_server.apps.hvac.startups import (
     OUTCOME_UNASSESSED,
     OUTCOME_USABLE,
     OUTCOMES,
+    PREDICTION_SOURCES,
     SHARD_STATUS_DONE,
 )
 
@@ -82,6 +85,12 @@ async def list_episodes(
         before=_anchor_of(cursor.after),
         outcome=filters.outcome,
         running_set=filters.running_set,
+        prediction_source=filters.prediction_source,
+        model_version_id=filters.model_version_id,
+        started_at_gte=filters.started_at_gte,
+        started_at_lt=filters.started_at_lt,
+        should_include_excluded=filters.should_include_excluded,
+        has_prediction=filters.has_prediction,
     )
     configuration = read_batch_configuration(current)
     assessment = legacy_startup_assessment(current, configuration)
@@ -98,12 +107,53 @@ async def list_episodes(
     )
 
 
-def parse_filters(outcome: str | None, running_set: str | None) -> EpisodePage:
-    """解析并校验开机事件筛选参数。Args: outcome, running_set。"""
+@dataclass(frozen=True)
+class EpisodeFilterQuery:
+    """事件列表的扩展查询条件。"""
+
+    outcome: str | None = None
+    running_set: str | None = None
+    prediction_source: str | None = None
+    model_version_id: uuid.UUID | None = None
+    started_at_gte: datetime | None = None
+    started_at_lt: datetime | None = None
+    should_include_excluded: bool = True
+    has_prediction: bool | None = None
+
+
+def parse_filters(
+    outcome: str | None,
+    running_set: str | None,
+    *,
+    extra: EpisodeFilterQuery | None = None,
+) -> EpisodePage:
+    """解析并校验开机事件筛选参数。
+
+    Args: outcome, running_set, extra。
+    """
     if outcome is not None and outcome not in OUTCOMES:
         raise _rejected("outcome", "结果取值不在目录内")
+    source = extra.prediction_source if extra is not None else None
+    if source is not None and source not in PREDICTION_SOURCES:
+        raise _rejected("prediction_source", "预测来源取值不在目录内")
+    since = extra.started_at_gte if extra is not None else None
+    until = extra.started_at_lt if extra is not None else None
+    if since is not None and until is not None and since >= until:
+        raise _rejected("started_at__gte", "起始时间必须早于结束时间")
     serials = _parse_serials(running_set)
-    return EpisodePage(limit=0, outcome=outcome, running_set=serials)
+    return EpisodePage(
+        limit=0,
+        outcome=outcome,
+        running_set=serials,
+        prediction_source=source,
+        model_version_id=extra.model_version_id if extra else None,
+        started_at_gte=since,
+        started_at_lt=until,
+        should_include_excluded=(
+            extra.should_include_excluded if extra else True
+        ),
+        has_prediction=extra.has_prediction if extra else None,
+    )
 
 
 def _parse_serials(raw: str | None) -> tuple[str, ...] | None:
@@ -212,6 +262,14 @@ def _to_episode(
                 row.started_at,
                 configuration.timezone,
             )
+        ),
+        predicted_duration_minutes=row.predicted_duration_minutes,
+        predicted_model_id=row.predicted_model_id,
+        predicted_model_version_id=row.predicted_model_version_id,
+        prediction_source=(
+            cast(Literal["recorded", "backfilled"], row.prediction_source)
+            if row.prediction_source is not None
+            else None
         ),
     )
 

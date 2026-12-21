@@ -16,6 +16,13 @@ from lib.logging import (
 from lib.stream import StreamEntry, StreamGroup, StreamLike
 from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.services import ac_daily_queue
+from platform_server.apps.hvac.services.ac_shutdown_daily import (
+    append_shutdown_day,
+    rooms_with_current_shutdown_batch,
+)
+from platform_server.apps.hvac.services.ac_shutdown_extract import (
+    ShutdownExtractionContext,
+)
 from platform_server.apps.hvac.services.ac_startup_daily import (
     DAILY_RUN_APPENDED,
     DailyRun,
@@ -123,7 +130,9 @@ class DailyScheduler:
         Args: day。
         """
         async with self._database.session() as session:
-            rooms = await rooms_with_current_batch(session)
+            startup_rooms = await rooms_with_current_batch(session)
+            shutdown_rooms = await rooms_with_current_shutdown_batch(session)
+        rooms = sorted(set(startup_rooms) | set(shutdown_rooms))
         if not rooms:
             _logger.info(
                 "ac_daily_nothing_to_enqueue",
@@ -190,14 +199,16 @@ class DailyConsumer:
         stream: StreamLike,
         context: ExtractionContext,
         options: DailyConsumerOptions,
+        shutdown_context: ShutdownExtractionContext | None = None,
     ) -> None:
         """初始化日增量消费者。
 
-        Args: database, stream, context, options。
+        Args: database, stream, context, options, shutdown_context。
         """
         self._database = database
         self._stream = stream
         self._context = context
+        self._shutdown_context = shutdown_context
         self._options = options
         self._is_stopping = False
         self._idle = asyncio.Event()
@@ -285,10 +296,17 @@ class DailyConsumer:
             self._idle.set()
 
     async def _process(self, message: ac_daily_queue.DailyMessage) -> None:
-        """在超时预算内执行单条日增量任务并记录结果。
+        """在超时预算内独立执行开机与关机日增量任务并记录结果。
 
         Args: message。
         """
+        await self._process_startup(message)
+        if self._shutdown_context is not None:
+            await self._process_shutdown(message, self._shutdown_context)
+
+    async def _process_startup(
+        self, message: ac_daily_queue.DailyMessage
+    ) -> None:
         try:
             async with asyncio.timeout(self._options.run_timeout_s):
                 run = await self._run_one(message)
@@ -302,6 +320,31 @@ class DailyConsumer:
             )
             return
         _log_run(message, run)
+
+    async def _process_shutdown(
+        self,
+        message: ac_daily_queue.DailyMessage,
+        context: ShutdownExtractionContext,
+    ) -> None:
+        try:
+            async with asyncio.timeout(self._options.run_timeout_s):
+                run = await append_shutdown_day(
+                    self._database,
+                    context,
+                    room_id=message.room_id,
+                    day=message.business_date,
+                    timezone=self._options.timezone,
+                )
+        except Exception as error:
+            _logger.error(
+                "ac_shutdown_daily_run_failed",
+                "关机日增量抽取抛出异常，这一天没有补进去",
+                room_id=str(message.room_id),
+                business_date=str(message.business_date),
+                error=error,
+            )
+            return
+        _log_shutdown_run(message, run)
 
     async def _run_one(self, message: ac_daily_queue.DailyMessage) -> DailyRun:
         """执行指定房间与日期的增量抽取。Args: message。"""
@@ -335,6 +378,30 @@ def _log_run(message: ac_daily_queue.DailyMessage, run: DailyRun) -> None:
     _logger.warning(
         "ac_daily_skipped",
         "这一天没有补进去",
+        reason=run.reason,
+        **common,
+    )
+
+
+def _log_shutdown_run(
+    message: ac_daily_queue.DailyMessage, run: DailyRun
+) -> None:
+    common = {
+        "room_id": str(message.room_id),
+        "business_date": str(message.business_date),
+    }
+    if run.outcome == DAILY_RUN_APPENDED:
+        _logger.info(
+            "ac_shutdown_daily_appended",
+            "当天的关机事件已补进当前批次",
+            appended=run.appended,
+            replaced=run.replaced,
+            **common,
+        )
+        return
+    _logger.warning(
+        "ac_shutdown_daily_skipped",
+        "这一天的关机事件没有补进去",
         reason=run.reason,
         **common,
     )

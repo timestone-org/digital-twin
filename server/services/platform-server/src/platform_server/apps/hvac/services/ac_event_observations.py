@@ -47,6 +47,9 @@ class EventFacts:
     event_readings: str
     created_at: str
     updated_at: str
+    predicted_duration_minutes: float | None = None
+    prediction_source: str | None = None
+    predicted_model_version_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -143,4 +146,11 @@ def _facts(
         json.dumps(row.readings, ensure_ascii=False, sort_keys=True),
         row.created_at.isoformat(),
         row.updated_at.isoformat(),
+        row.predicted_duration_minutes,
+        row.prediction_source,
+        (
+            str(row.predicted_model_version_id)
+            if row.predicted_model_version_id is not None
+            else None
+        ),
     )
