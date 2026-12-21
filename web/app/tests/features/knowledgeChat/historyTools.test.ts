@@ -152,6 +152,9 @@ describe('runHistoryTool', () => {
     expect(parsed.interval).toBe('1d')
     expect(parsed.series).toHaveLength(2)
     expect(parsed.series[0]?.summary.avg).toBe(210.5)
+    expect(mocks.resolveLivePoint).toHaveBeenCalledWith(NK1, undefined, {
+      requireEnabled: false,
+    })
     expect(mocks.fetchPointAggregate).toHaveBeenCalledTimes(1)
   })
 
