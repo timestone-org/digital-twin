@@ -1,0 +1,142 @@
+# 推送 v* 标签时自动按纯构建与部署白名单打包源码并发布到 GitHub Release。
+# 手动 workflow_dispatch 默认仅试打包并上传工作流产物，显式勾选后才更新对应 tag 的 Release。
+
+name: 发布源码包
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 发布版本号（如 v1.0.0；留空时使用当前 ref 名称）
+        type: string
+        required: false
+      publish_release:
+        description: 是否创建或更新对应 tag 的 GitHub Release
+        type: boolean
+        default: false
+      prerelease:
+        description: 强制标记为预发布（留空或 false 时按版本号含 - 自动判定）
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-source-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release:
+    name: 打包并发布源码
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-gates
+
+      - name: 确定发布版本与模式
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            version="$REF_NAME"
+            should_publish="true"
+          else
+            if [[ -n "$INPUT_TAG" ]]; then
+              version="$INPUT_TAG"
+            else
+              version=$(printf '%s' "$REF_NAME" | tr '/ ' '--')
+            fi
+            should_publish="${INPUT_PUBLISH:-false}"
+          fi
+
+          if [[ "$INPUT_PRERELEASE" == "true" || "$version" == *-* ]]; then
+            is_prerelease="true"
+          else
+            is_prerelease="false"
+          fi
+
+          if [[ "$should_publish" == "true" ]]; then
+            tag_commit=$(git rev-parse --verify "refs/tags/${version}^{commit}")
+            head_commit=$(git rev-parse HEAD)
+            if [[ "$tag_commit" != "$head_commit" ]]; then
+              echo "::error::标签 ${version} 指向 ${tag_commit}，与当前检出提交 ${head_commit} 不一致"
+              exit 1
+            fi
+          fi
+
+          {
+            echo "version=${version}"
+            echo "should_publish=${should_publish}"
+            echo "is_prerelease=${is_prerelease}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 打包源码并校验白名单边界
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          out_dir="${RUNNER_TEMP}/release-source"
+          summary_file="${RUNNER_TEMP}/release-summary.md"
+          rm -rf "$out_dir"
+          mkdir -p "$out_dir"
+
+          uv run --python 3.12 --no-project python scripts/ci/package_release_source.py \
+            --version "$RELEASE_VERSION" \
+            --output-dir "$out_dir" \
+            --summary-markdown "$summary_file"
+
+          (cd "$out_dir" && sha256sum --check --strict SHA256SUMS.txt)
+          tar -tzf "${out_dir}/digital-twin-${RELEASE_VERSION}-source.tar.gz" >/dev/null
+          uv run --python 3.12 --no-project python -m zipfile -t \
+            "${out_dir}/digital-twin-${RELEASE_VERSION}-source.zip"
+
+          cat "$summary_file" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传工作流归档产物
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: digital-twin-source-${{ steps.meta.outputs.version }}
+          path: ${{ runner.temp }}/release-source/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 发布到 GitHub Release
+        if: ${{ steps.meta.outputs.should_publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          out_dir="${RUNNER_TEMP}/release-source"
+          summary_file="${RUNNER_TEMP}/release-summary.md"
+          assets=(
+            "${out_dir}/digital-twin-${RELEASE_VERSION}-source.tar.gz"
+            "${out_dir}/digital-twin-${RELEASE_VERSION}-source.zip"
+            "${out_dir}/SHA256SUMS.txt"
+          )
+
+          if gh release view "$RELEASE_VERSION" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_VERSION" --clobber "${assets[@]}"
+          else
+            flags=(
+              --verify-tag
+              --title "$RELEASE_VERSION"
+              --notes "$(cat "$summary_file")"
+              --generate-notes
+            )
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$RELEASE_VERSION" "${assets[@]}" "${flags[@]}"
+          fi
