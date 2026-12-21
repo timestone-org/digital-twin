@@ -53,15 +53,30 @@ async def test_create_column_scopes_idempotency_by_table_id(
 
         id = uuid.UUID("0192f0aa-0000-7000-8000-000000000299")
 
+    class _StubDatasetParts:
+        """模拟容器中的台账子部件集合。"""
+
+        latest_cache = None
+
+    class _StubContainer:
+        """模拟包含台账缓存的最小容器。"""
+
+        dataset = _StubDatasetParts()
+
     async def fake_create(
-        _session: object, *, table_id: uuid.UUID, payload: object
+        _session: object,
+        *,
+        table_id: uuid.UUID,
+        payload: object,
+        latest_cache: object = None,
     ) -> _StubColumn:
         """模拟创建列服务并返回桩对象。
 
-        Args: _session, table_id, payload。
+        Args: _session, table_id, payload, latest_cache。
         """
         assert table_id in (TABLE_A, TABLE_B)
         assert payload is not None
+        assert latest_cache is None
         return _StubColumn()
 
     monkeypatch.setattr(column_service, "create_column", fake_create)
@@ -70,6 +85,7 @@ async def test_create_column_scopes_idempotency_by_table_id(
         TABLE_A,
         cast(Any, object()),
         cast(Any, object()),
+        cast(Any, _StubContainer()),
         Response(),
         cast(Any, gate),
     )
@@ -77,6 +93,7 @@ async def test_create_column_scopes_idempotency_by_table_id(
         TABLE_B,
         cast(Any, object()),
         cast(Any, object()),
+        cast(Any, _StubContainer()),
         Response(),
         cast(Any, gate),
     )

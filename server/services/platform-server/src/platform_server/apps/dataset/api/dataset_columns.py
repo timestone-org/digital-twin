@@ -11,6 +11,7 @@ from lib.web import ApiResponse, ok
 from platform_server.apps.dataset.catalog import DATASET_VIEW
 from platform_server.apps.dataset.deps import (
     WriteGate,
+    get_container,
     get_manage_context,
     get_session,
     require,
@@ -22,6 +23,7 @@ from platform_server.apps.dataset.schemas import (
     ColumnUpdateIn,
 )
 from platform_server.apps.dataset.services import column_service
+from platform_server.container import Container
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
@@ -29,6 +31,7 @@ router = APIRouter(
 )
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+ContainerDep = Annotated[Container, Depends(get_container)]
 ViewDep = Annotated[CallerContext, Depends(require(DATASET_VIEW))]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 
@@ -58,18 +61,22 @@ async def create_column(
     table_id: uuid.UUID,
     payload: ColumnCreateIn,
     session: SessionDep,
+    container: ContainerDep,
     response: Response,
     write: ManageDep,
 ) -> ApiResponse[ColumnOut]:
     """为指定台账新增一列。
 
-    Args: table_id, payload, session, response, write。
+    Args: table_id, payload, session, container, response, write。
     """
     created = await write.run_once(
         endpoint=f"create_dataset_column:{table_id}",
         model=ColumnOut,
         action=lambda: column_service.create_column(
-            session, table_id=table_id, payload=payload
+            session,
+            table_id=table_id,
+            payload=payload,
+            latest_cache=container.dataset.latest_cache,
         ),
     )
     _set_location(response, table_id, created.id)
@@ -107,14 +114,19 @@ async def update_column(
     column_id: uuid.UUID,
     payload: ColumnUpdateIn,
     session: SessionDep,
+    container: ContainerDep,
     _write: ManageDep,
 ) -> ApiResponse[ColumnOut]:
     """更新指定台账列的定义。
 
-    Args: table_id, column_id, payload, session, _write。
+    Args: table_id, column_id, payload, session, container, _write。
     """
     updated = await column_service.update_column(
-        session, table_id=table_id, column_id=column_id, payload=payload
+        session,
+        table_id=table_id,
+        column_id=column_id,
+        payload=payload,
+        latest_cache=container.dataset.latest_cache,
     )
     return ok(updated, message="台账列已更新")
 
@@ -128,18 +140,20 @@ async def delete_column(
     table_id: uuid.UUID,
     column_id: uuid.UUID,
     session: SessionDep,
+    container: ContainerDep,
     _write: ManageDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
     """删除指定台账列。
 
-    Args: table_id, column_id, session, _write, is_forced。
+    Args: table_id, column_id, session, container, _write, is_forced。
     """
     await column_service.delete_column(
         session,
         table_id=table_id,
         column_id=column_id,
         is_forced=is_forced,
+        dirty=container.dataset.dirty,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

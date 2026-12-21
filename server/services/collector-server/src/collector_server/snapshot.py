@@ -10,7 +10,12 @@ from redis.asyncio.client import Pipeline
 from redis.exceptions import RedisError
 
 from collector_server.lease import RedisLease
-from collectwire import snapshot_key, snapshot_owner_stamp, snapshot_owners_key
+from collectwire import (
+    SNAPSHOT_REVS_KEY,
+    snapshot_key,
+    snapshot_owner_stamp,
+    snapshot_owners_key,
+)
 from lib.errors import DependencyUnavailable
 from lib.logging import get_logger
 
@@ -24,7 +29,7 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 # 校验租约后批量写入快照与属主脚本
 _WRITE_SCRIPT = _CHECK_OWNER + """
 local fields, owners = {}, {}
-for at = 3, #ARGV, 3 do
+for at = 4, #ARGV, 3 do
     local field = ARGV[at]
     fields[#fields+1], fields[#fields+2] = field, ARGV[at+1]
     owners[#owners+1], owners[#owners+2] = field, ARGV[at+2]
@@ -36,12 +41,16 @@ for at = 3, #ARGV, 3 do
 end
 redis.call('EXPIRE', KEYS[2], ARGV[2])
 redis.call('EXPIRE', KEYS[3], ARGV[2])
+redis.call('HINCRBY', KEYS[4], ARGV[3], 1)
 return 1
 """
 # 校验租约后变更快照与属主脚本
 _MUTATE_SCRIPT = _CHECK_OWNER + """
 for at = 2, 3 do
-    redis.call(ARGV[2], KEYS[at], unpack(ARGV, 3))
+    redis.call(ARGV[3], KEYS[at], unpack(ARGV, 4))
+end
+if ARGV[3] ~= 'EXPIRE' then
+    redis.call('HINCRBY', KEYS[4], ARGV[2], 1)
 end
 return 1
 """
@@ -152,7 +161,10 @@ class RedisSnapshotStore:
                     for part in (code, raw, snapshot_owner_stamp(token, raw))
                 ]
                 self._enqueue(
-                    pipeline, _WRITE_SCRIPT, source_id, (token, ttl_s, *args)
+                    pipeline,
+                    _WRITE_SCRIPT,
+                    source_id,
+                    (token, ttl_s, str(source_id), *args),
                 )
         await self._run(pipeline.execute())
 
@@ -173,7 +185,10 @@ class RedisSnapshotStore:
         pipeline = self._client.pipeline()
         for source_id in source_ids:
             self._enqueue(
-                pipeline, _MUTATE_SCRIPT, source_id, (token, "EXPIRE", ttl_s)
+                pipeline,
+                _MUTATE_SCRIPT,
+                source_id,
+                (token, str(source_id), "EXPIRE", ttl_s),
             )
         await self._run(pipeline.execute())
 
@@ -186,7 +201,7 @@ class RedisSnapshotStore:
         """
         token = lease_token if lease_token is not None else self.lease_token
         if token is not None:
-            await self._mutate(source_id, (token, "DEL"))
+            await self._mutate(source_id, (token, str(source_id), "DEL"))
 
     async def retain_fields(
         self,
@@ -211,7 +226,9 @@ class RedisSnapshotStore:
             cursor, fields = cast("tuple[int, Mapping[str, str]]", raw)
             retired = (field for field in fields if field not in point_codes)
             for batch in batched(retired, FIELD_SCAN_CHUNK):
-                if not await self._mutate(source_id, (token, "HDEL", *batch)):
+                if not await self._mutate(
+                    source_id, (token, str(source_id), "HDEL", *batch)
+                ):
                     return
             if cursor == 0:
                 return
@@ -238,10 +255,11 @@ class RedisSnapshotStore:
         pipeline.execute_command(  # pyright: ignore[reportUnknownMemberType]
             "EVAL",
             script,
-            3,
+            4,
             self._lease.key,
             snapshot_key(source_id),
             snapshot_owners_key(source_id),
+            SNAPSHOT_REVS_KEY,
             *args,
         )
 

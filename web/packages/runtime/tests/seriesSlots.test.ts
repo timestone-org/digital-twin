@@ -214,6 +214,74 @@ describe('去重键', () => {
   it('一条时序槽都没有时签名是空的', () => {
     expect(planOf([]).signature).toBe('')
   })
+
+  /** 验证固定历史时间窗的点位归档绑定不受刷新节拍推进影响。 */
+  it('固定历史时间窗的点位绑定不随全局节拍变化', () => {
+    const fixed = fakeBinding({
+      id: 'b-fixed',
+      fieldKey: 'seriesValues[0].series',
+      sourceKind: 'archive',
+      detailJson: {
+        nodeKey: 'src:p0',
+        range: { fromMs: 1_000, toMs: 2_000 },
+      },
+    })
+    expect(planOf([fixed], 1).signature).toBe(planOf([fixed], 5).signature)
+  })
+
+  /** 验证台账绑定优先按各自台账变更节拍决定签名变化。 */
+  it('提供台账按表节拍时仅变更表的绑定签名变化', () => {
+    const energy = fakeBinding({
+      id: 'b-ds-1',
+      fieldKey: 'seriesValues[0].series',
+      sourceKind: 'dataset',
+      detailJson: { datasetKey: 'ds:energy:kwh', range: { lastWindow: '7d' } },
+    })
+    const water = fakeBinding({
+      id: 'b-ds-2',
+      fieldKey: 'seriesValues[1].series',
+      sourceKind: 'dataset',
+      detailJson: { datasetKey: 'ds:water:flow', range: { lastWindow: '7d' } },
+    })
+    const epochs: Record<string, number> = { energy: 1, water: 1 }
+    const datasetEpoch = (code: string) => epochs[code] ?? 0
+    const before = planSeries({
+      specs: SPECS,
+      bindings: [energy, water],
+      epoch: 1,
+      datasetEpoch,
+    })
+    const globalTick = planSeries({
+      specs: SPECS,
+      bindings: [energy, water],
+      epoch: 9,
+      datasetEpoch,
+    })
+    expect(globalTick.signature).toBe(before.signature)
+    epochs.energy = 2
+    const afterEnergy = planSeries({
+      specs: SPECS,
+      bindings: [energy, water],
+      epoch: 9,
+      datasetEpoch,
+    })
+    expect(afterEnergy.signature).not.toBe(before.signature)
+    expect(
+      planSeries({
+        specs: SPECS,
+        bindings: [water],
+        epoch: 1,
+        datasetEpoch,
+      }).signature,
+    ).toBe(
+      planSeries({
+        specs: SPECS,
+        bindings: [water],
+        epoch: 9,
+        datasetEpoch,
+      }).signature,
+    )
+  })
 })
 
 /** 验证单个时序取数结果转换为绑定槽的规则。 */

@@ -90,6 +90,19 @@ class InMemoryCache:
         """向指定集合键添加成员。Args: key, members。"""
         self.sets.setdefault(key, set()).update(members)
 
+    async def pop_set(self, key: str, *, count: int = 100) -> list[str]:
+        """从指定集合键原子弹出至多指定数量的成员。Args: key, count。"""
+        if count <= 0:
+            return []
+        members = self.sets.get(key)
+        if not members:
+            return []
+        popped = sorted(members)[:count]
+        members.difference_update(popped)
+        if not members:
+            self.sets.pop(key, None)
+        return popped
+
     async def exists(self, key: str) -> bool:
         """判断指定键是否存在。Args: key。"""
         return key in self.store or key in self.sets
@@ -156,6 +169,11 @@ class UnavailableCache:
 
     async def add_to_set(self, key: str, *members: str) -> None:
         """模拟集合写入失败。Args: key, members。"""
+        raise self._error()
+
+    async def pop_set(self, key: str, *, count: int = 100) -> list[str]:
+        """模拟集合弹出失败。Args: key, count。"""
+        del key, count
         raise self._error()
 
     async def exists(self, key: str) -> bool:

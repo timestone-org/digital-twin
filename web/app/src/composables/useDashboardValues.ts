@@ -3,7 +3,7 @@
 import type { DashboardNodeView, ModuleConnectionState } from '@dt/contracts'
 import { provideRuntimeData } from '@dt/runtime'
 import type { BindingValueReader } from '@dt/runtime'
-import type { Ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import type { DatasetLatestReader } from '@/api/datasetLatest'
 
 import { usePointSamples } from '@/composables/usePointSamples'
@@ -14,12 +14,15 @@ import {
   createBindingReader,
   type ReadPointSample,
 } from '@/runtime/bindingReader'
+import type { SubscribeDatasetValues } from '@/runtime/datasetStream'
 import type { SubscribePoints } from '@/runtime/pointStream'
 
 /** 大屏数据状态与读取接口契约。 */
 export interface DashboardValues {
   /** 已收到读数的点位数量。 */
   sampleCount: Ref<number>
+  /** 台账标量是否正由实时推送通道驱动。 */
+  hasDatasetLivePush: Readonly<Ref<boolean>>
   /** 读取指定点位的当前样本快照。 */
   read: ReadPointSample
   readBinding: () => BindingValueReader
@@ -28,6 +31,7 @@ export interface DashboardValues {
 /** 大屏实时值与台账值的可选配置。 */
 interface DashboardValueOptions {
   subscribe?: SubscribePoints | undefined
+  subscribeDataset?: SubscribeDatasetValues | undefined
   connectionState?: (() => ModuleConnectionState) | undefined
   currentConnection?: (() => ModuleConnectionState | undefined) | undefined
   hasDatasetAccess?: boolean
@@ -47,11 +51,13 @@ export function useDashboardValues(
 ): DashboardValues {
   const {
     subscribe,
+    subscribeDataset,
     connectionState,
     currentConnection,
     hasDatasetAccess = true,
     readDatasetLatest,
   } = options
+  const hasDatasetLivePush = ref(false)
   const samples = usePointSamples(
     () => boundPointKeys(nodes()),
     scope,
@@ -67,6 +73,11 @@ export function useDashboardValues(
     scope,
     hasDatasetAccess,
     readDatasetLatest,
+    {
+      subscribe: subscribeDataset,
+      connectionState: currentConnection ?? connectionState,
+      livePushActive: hasDatasetLivePush,
+    },
   )
   /** 创建当前绑定值读取器。 */
   const readBinding = (): BindingValueReader =>
@@ -77,5 +88,10 @@ export function useDashboardValues(
     ...(connectionState === undefined ? {} : { connectionState }),
   })
 
-  return { sampleCount: samples.sampleCount, read, readBinding }
+  return {
+    sampleCount: samples.sampleCount,
+    hasDatasetLivePush,
+    read,
+    readBinding,
+  }
 }

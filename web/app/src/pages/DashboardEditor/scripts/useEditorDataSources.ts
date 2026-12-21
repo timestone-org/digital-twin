@@ -18,6 +18,7 @@ import {
   type DashboardValues,
 } from '@/composables/useDashboardValues'
 import { useRealtimeChannel } from '@/composables/useRealtimeChannel'
+import { createDatasetSubscribe } from '@/runtime/datasetStream'
 import { dashboardTopic } from '@/runtime/pointFrames'
 import { createPointSubscribe } from '@/runtime/pointStream'
 import { fetchDatasetSeries } from '@/runtime/seriesReader'
@@ -32,10 +33,13 @@ export function useEditorDataSources(
   nodes: () => readonly DashboardNodeView[],
 ): DashboardValues & { readSeries: ReadRenderedSeries } {
   const channel = useRealtimeChannel()
-  const subscribe = createPointSubscribe(channel, () => {
+  /** 解析当前编辑大屏对应的实时主题。 */
+  const currentTopic = () => {
     const current = dashboard.value
     return current === null ? null : dashboardTopic(current.id)
-  })
+  }
+  const subscribe = createPointSubscribe(channel, currentTopic)
+  const subscribeDataset = createDatasetSubscribe(channel, currentTopic)
   installDashboardDataSources({
     subscribe,
     fetchHistory: fetchPointHistory,
@@ -43,6 +47,7 @@ export function useEditorDataSources(
   })
   const values = useDashboardValues(nodes, () => dashboard.value?.id ?? '', {
     subscribe,
+    subscribeDataset,
     currentConnection: () => channel.connectionState?.value,
   })
   const rendered = createRenderedSeries()

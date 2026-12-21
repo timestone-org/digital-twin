@@ -1,6 +1,7 @@
 """提供台账定义的数据访问能力。"""
 
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +56,23 @@ class TableCrud(CrudBase[DatasetTable]):
             select(DatasetTable).where(DatasetTable.code == code)
         )
         return rows.scalars().first()
+
+    async def get_by_codes(
+        self, session: AsyncSession, codes: Sequence[str]
+    ) -> list[DatasetTable]:
+        """按台账编码集合批量获取台账定义。
+
+        Args: session, codes。
+        """
+        unique = sorted(set(codes))
+        if not unique:
+            return []
+        rows = await session.execute(
+            select(DatasetTable)
+            .where(DatasetTable.code.in_(unique))
+            .order_by(*DEFAULT_ORDER)
+        )
+        return list(rows.scalars().all())
 
     async def get_locked(
         self, session: AsyncSession, table_id: uuid.UUID, *, is_deleting: bool

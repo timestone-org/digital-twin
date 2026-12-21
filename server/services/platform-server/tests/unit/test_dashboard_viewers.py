@@ -5,7 +5,9 @@ import uuid
 from platform_server.apps.dashboard.services.topics import topic_of
 from platform_server.apps.dashboard.services.viewers import (
     SUBSCRIPTION_TABLE,
+    ActiveAudience,
     SubscriptionViewers,
+    group_audiences,
     group_by_dashboard,
 )
 from unit.publish_fakes import FakeViewerSource, subscription_row
@@ -115,3 +117,44 @@ def test_a_row_whose_identifier_is_not_a_uuid_is_dropped() -> None:
 def test_a_row_without_a_topic_is_dropped() -> None:
     """验证缺少主题字段的记录会被忽略。"""
     assert group_by_dashboard([{"id": FIRST_SUBSCRIPTION}]) == {}
+
+
+async def test_active_audiences_tracks_subscription_to_connection_mapping() -> (
+    None
+):
+    """验证活跃观众查询同时保留订阅标识与有效连接标识映射。"""
+    other_conn = uuid.uuid4()
+    source = FakeViewerSource(
+        rows=[
+            {
+                "topic": topic_of(FIRST_DASHBOARD),
+                "id": FIRST_SUBSCRIPTION,
+                "connection_id": str(CONNECTION),
+            },
+            {
+                "topic": topic_of(FIRST_DASHBOARD),
+                "id": SECOND_SUBSCRIPTION,
+                "connection_id": other_conn,
+            },
+            {
+                "topic": topic_of(SECOND_DASHBOARD),
+                "id": THIRD_SUBSCRIPTION,
+                "connection_id": "invalid-uuid",
+            },
+        ]
+    )
+    audiences = await SubscriptionViewers(source=source).active_audiences()
+    assert audiences == {
+        FIRST_DASHBOARD: ActiveAudience(
+            subscriptions=frozenset({FIRST_SUBSCRIPTION, SECOND_SUBSCRIPTION}),
+            connections={
+                FIRST_SUBSCRIPTION: CONNECTION,
+                SECOND_SUBSCRIPTION: other_conn,
+            },
+        ),
+        SECOND_DASHBOARD: ActiveAudience(
+            subscriptions=frozenset({THIRD_SUBSCRIPTION}),
+            connections={},
+        ),
+    }
+    assert group_audiences([{"topic": "other:1", "id": "x"}]) == {}

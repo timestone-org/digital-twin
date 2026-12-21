@@ -153,6 +153,20 @@ class Cache:
             return
         await self._run(self._client.sadd(key, *members))
 
+    async def pop_set(self, key: str, *, count: int = 100) -> list[str]:
+        """从指定集合键原子弹出至多指定数量的成员。
+
+        Args: key, count。
+        """
+        if count <= 0:
+            return []
+        raw = await self._run(self._client.spop(key, count))
+        if raw is None:
+            return []
+        if isinstance(raw, str):
+            return [raw]
+        return [str(item) for item in raw]
+
     async def exists(self, key: str) -> bool:
         """判断指定键是否存在。
 

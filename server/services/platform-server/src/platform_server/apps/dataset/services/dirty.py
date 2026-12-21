@@ -24,18 +24,40 @@ class SetSink(Protocol):
         ...
 
 
+class LatestInvalidator(Protocol):
+    """定义按台账编码清除最新值缓存的最小协议。"""
+
+    async def invalidate(self, table_code: str) -> None:
+        """清除指定台账编码对应的最新值缓存。
+
+        Args: table_code。
+        """
+        ...
+
+
 @dataclass(frozen=True)
 class DatasetDirtyLog:
     """封装台账脏信号的登记操作。"""
 
     sink: SetSink
     key: str = DIRTY_TABLES_KEY
+    invalidator: LatestInvalidator | None = None
 
     async def mark(self, table_code: str) -> None:
-        """将指定台账标记为已变更。
+        """将指定台账标记为已变更并同步失效其最新值缓存。
 
         Args: table_code。
         """
+        if self.invalidator is not None:
+            try:
+                await self.invalidator.invalidate(table_code)
+            except Exception as error:
+                _logger.warning(
+                    "dataset_dirty_invalidate_failed",
+                    "台账缓存失效失败，等待短过期兜底",
+                    table_code=table_code,
+                    error_type=type(error).__name__,
+                )
         try:
             await self.sink.add_to_set(self.key, table_code)
         except Exception as error:

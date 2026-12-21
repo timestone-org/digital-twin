@@ -316,6 +316,16 @@ _DATASET_RULES: tuple[RouteRuleSpec, ...] = (  # 数据台账路由规则
         ),
     ),
     RouteRuleSpec(
+        f"{_PLATFORM}/dataset-tables:batch-latest",
+        "POST",
+        codes=(DATASET_VIEW,),
+        priority=964,
+        description=(
+            "按台账编码批量查询最新值，不修改任何数据，按查看权限放行。"
+            "⚠ 动作端点必须排在 960 的写兜底之前，否则只读大屏无法批量取数"
+        ),
+    ),
+    RouteRuleSpec(
         f"{_PLATFORM}/dataset-tables*:recompute",
         "POST",
         codes=(DATASET_BACKFILL,),

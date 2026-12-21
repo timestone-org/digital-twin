@@ -44,6 +44,8 @@ export interface ServerPayloadFrame<TPayload = unknown> {
   ts: string
   /** 主题内单调递增序号，用于检测丢帧。 */
   seq: number
+  /** 定向单播补帧标识；普通广播帧缺省。 */
+  delivery?: 'direct'
   payload: TPayload
   trace_id: string
   /** W3C 链路追踪上下文。 */

@@ -88,6 +88,19 @@ class TopicCrud(CrudBase[TopicDeclaration]):
         )
         return list(result.scalars().all())
 
+    async def current_seq(
+        self, session: AsyncSession, topic: str
+    ) -> int | None:
+        """读取指定主题当前序号而不递增，主题不存在时返回空。
+
+        Args: session, topic。
+        """
+        statement = select(TopicDeclaration.seq).where(
+            TopicDeclaration.topic == topic
+        )
+        result = await session.execute(statement)
+        return result.scalar_one_or_none()
+
     async def bump_seq(
         self, session: AsyncSession, topic: str, *, now: datetime
     ) -> int | None:

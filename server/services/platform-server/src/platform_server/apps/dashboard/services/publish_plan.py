@@ -13,19 +13,42 @@ from platform_server.apps.collect.services.snapshot_source import (
 )
 from platform_server.apps.dashboard.crud import publish_crud
 
+_DATASET_KEY_PARTS = 3  # 台账列身份分段数
+_DATASET_PREFIX = "ds"  # 台账列身份前缀
+
+
+def _dataset_codes_of(dataset_keys: Sequence[str]) -> frozenset[str]:
+    """从台账列绑定键集合提取去重后的台账编码集合。Args: dataset_keys。"""
+    codes: set[str] = set()
+    for dataset_key in dataset_keys:
+        parts = dataset_key.split(":")
+        if (
+            len(parts) == _DATASET_KEY_PARTS
+            and parts[0] == _DATASET_PREFIX
+            and parts[1]
+            and parts[2]
+        ):
+            codes.add(parts[1])
+    return frozenset(codes)
+
 
 @dataclass(frozen=True)
 class DashboardPlan:
-    """描述单张大屏当前需发布的点位集合、行版本与数据源标识。"""
+    """描述单张大屏当前需发布的点位集合、台账键集合、行版本与关联标识。"""
 
     row_version: int
     node_keys: tuple[str, ...]
+    dataset_keys: tuple[str, ...] = ()
     source_ids: frozenset[uuid.UUID] = field(init=False)
+    dataset_codes: frozenset[str] = field(init=False)
 
     def __post_init__(self) -> None:
-        """根据点位键集合派生并固化关联的数据源标识集合。"""
+        """根据点位键与台账键集合派生关联的数据源与台账编码集合。"""
         object.__setattr__(
             self, "source_ids", frozenset(group_by_source(self.node_keys))
+        )
+        object.__setattr__(
+            self, "dataset_codes", _dataset_codes_of(self.dataset_keys)
         )
 
 
@@ -117,8 +140,14 @@ async def _lookup_of(
         return PlanLookup(plan=None, is_reloaded=False)
     if cached is not None and cached.row_version == row_version:
         return PlanLookup(plan=cached, is_reloaded=False)
-    node_keys = await publish_crud.realtime_node_keys_of(session, dashboard_id)
+    node_keys, dataset_keys = await publish_crud.binding_keys_of(
+        session, dashboard_id
+    )
     return PlanLookup(
-        plan=DashboardPlan(row_version=row_version, node_keys=tuple(node_keys)),
+        plan=DashboardPlan(
+            row_version=row_version,
+            node_keys=tuple(node_keys),
+            dataset_keys=tuple(dataset_keys),
+        ),
         is_reloaded=True,
     )

@@ -4,10 +4,11 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from pydantic import Field, PlainSerializer
+from pydantic import Field, PlainSerializer, StringConstraints
 
 from lib.utils.timeutils import to_utc
 from platform_server.apps.dataset.protocols import (
+    CollectMode,
     RecomputeStatus,
     RecordSource,
 )
@@ -37,6 +38,12 @@ def _locator_time(value: datetime) -> str:
 LocatorTime = Annotated[Utc, PlainSerializer(_locator_time, return_type=str)]
 MAX_SERIES_KEYS = 50  # 单次序列查询最大列数量
 MAX_SERIES_ROWS = 20_000  # 单次序列查询最大返回行数
+MAX_BATCH_LATEST_CODES = 100  # 单次批量查询最新值的台账编码上限
+
+# 单次批量查询使用的台账编码文本
+BatchCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
+]
 
 # 单行原始值字典
 RawValues = Annotated[dict[str, Any], Field(max_length=MAX_VALUE_KEYS)]
@@ -154,6 +161,35 @@ class LatestOut(OutputModel):
     ts: Utc | None
     values: dict[str, Any]
     computed: dict[str, Any]
+
+
+class BatchLatestIn(InputModel):
+    """按台账编码批量读取最新值的请求模型。"""
+
+    codes: list[BatchCode] = Field(
+        min_length=1, max_length=MAX_BATCH_LATEST_CODES
+    )
+
+
+class BatchLatestItemOut(OutputModel):
+    """批量最新值响应中的单张台账结果。"""
+
+    code: str
+    table_id: uuid.UUID | None = None
+    collect_mode: CollectMode | None = None
+    collect_interval_ms: int | None = None
+    is_enabled: bool | None = None
+    ts: Utc | None = None
+    values: dict[str, Any] = Field(default_factory=dict[str, Any])
+    computed: dict[str, Any] = Field(default_factory=dict[str, Any])
+    column_keys: list[str] = Field(default_factory=list[str])
+    is_missing: bool = False
+
+
+class BatchLatestOut(OutputModel):
+    """按台账编码批量查询最新值的响应模型。"""
+
+    items: list[BatchLatestItemOut]
 
 
 class DatasetSeriesPointOut(OutputModel):

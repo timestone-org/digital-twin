@@ -6,6 +6,7 @@ from uuid import UUID
 COLLECT_LEASE_KEY = "collect:leader"  # 采集租约键
 SNAPSHOT_KEY_PREFIX = "collect:snapshot"  # 快照键前缀
 SNAPSHOT_OWNERS_KEY_PREFIX = "collect:snapshot-owners"  # 快照属主键前缀
+SNAPSHOT_REVS_KEY = "collect:snapshot:revs"  # 数据源快照变更版本号哈希键
 FIELD_VALUE = "value"  # 快照值字段
 FIELD_TIMESTAMP_MS = "ts_ms"  # 快照时间戳字段
 FIELD_QUALITY = "quality"  # 快照质量码字段

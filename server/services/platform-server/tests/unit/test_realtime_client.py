@@ -1,6 +1,7 @@
 """实时中心客户端的请求契约、鉴权头、链路透传与失败语义测试。"""
 
 import json
+import uuid
 from typing import Any
 
 import httpx
@@ -8,8 +9,10 @@ import httpx
 from lib.logging import current_traceparent
 from platform_server.realtime import (
     GRANTS_PATH,
+    PUBLISH_BATCH_PATH,
     PUBLISH_PATH,
     TOPICS_PATH,
+    PublishFrame,
     RealtimeClient,
 )
 
@@ -250,3 +253,76 @@ async def test_an_unsendable_payload_fails_this_batch_without_raising() -> None:
 
     assert is_published is False
     assert calls == []
+
+
+async def test_publish_direct_sends_targets_and_rejects_bad_json() -> None:
+    """验证定向直投携带目标连接标识列表，且非法载荷不发包。"""
+    calls: list[httpx.Request] = []
+    client = build_client(recorder(calls))
+    conn_id = uuid.uuid4()
+    assert (
+        await client.publish_direct(
+            topic=TOPIC,
+            items=[{"nodeKey": "a:b"}],
+            target_connections=(conn_id,),
+            traceparent="00-direct",
+        )
+        is True
+    )
+    assert calls[0].url.path == PUBLISH_PATH
+    assert json.loads(calls[0].content) == {
+        "topic": TOPIC,
+        "items": [{"nodeKey": "a:b"}],
+        "target_connections": [str(conn_id)],
+    }
+    assert (
+        await client.publish_direct(
+            topic=TOPIC,
+            items=[{"value": float("nan")}],
+            target_connections=(conn_id,),
+        )
+        is False
+    )
+    assert len(calls) == 1
+
+
+async def test_publish_batch_posts_entries_and_handles_empty_and_errors() -> (
+    None
+):
+    """验证批量推送支持空批次短路、携带定向连接与错误返回。"""
+    calls: list[httpx.Request] = []
+    client = build_client(recorder(calls))
+    assert await client.publish_batch([]) is True
+    assert calls == []
+
+    conn_id = uuid.uuid4()
+    frames = [
+        PublishFrame(
+            topic=TOPIC,
+            items=[{"nodeKey": "a:1"}],
+            target_connections=(conn_id,),
+        ),
+        PublishFrame(topic=TOPIC, items=[{"nodeKey": "a:2"}]),
+    ]
+    assert await client.publish_batch(frames, traceparent="00-batch") is True
+    assert calls[0].url.path == PUBLISH_BATCH_PATH
+    assert json.loads(calls[0].content) == {
+        "entries": [
+            {
+                "topic": TOPIC,
+                "items": [{"nodeKey": "a:1"}],
+                "target_connections": [str(conn_id)],
+            },
+            {"topic": TOPIC, "items": [{"nodeKey": "a:2"}]},
+        ]
+    }
+    assert (
+        await client.publish_batch(
+            [PublishFrame(topic=TOPIC, items=[{"v": float("nan")}])]
+        )
+        is False
+    )
+    assert (
+        await build_client(recorder([], status_code=503)).publish_batch(frames)
+        is False
+    )

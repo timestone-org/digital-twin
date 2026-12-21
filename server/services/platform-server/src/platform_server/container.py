@@ -39,8 +39,10 @@ from platform_server.apps.dataset.services import (
     BackfillJobs,
     BackfillRunner,
     DatasetDirtyLog,
+    DatasetLatestCache,
     RecomputeRunner,
 )
+from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.apps.runtime_params.services import param_service
 from platform_server.lease import Lease, RedisLease
@@ -70,6 +72,7 @@ class DatasetParts:
     """台账模块的运行期依赖集合。"""
 
     dirty: DatasetDirtyLog  # 写入报脏口
+    latest_cache: DatasetLatestCache  # 台账最新值缓存
     backfill: BackfillRunner  # 历史回填运行器
     recompute: RecomputeRunner  # 重算运行器
     lease: Lease  # 聚合采集单活租约
@@ -109,6 +112,7 @@ class Container:
     model_inference: InferencePool
     credential_cipher: CredentialCipher
     dataset: DatasetParts
+    dataset_watchers: DatasetWatchers | None = None
     ai: AiClient | None = None
     report_scheduler_lease: Lease | None = None
 
@@ -168,6 +172,9 @@ def build_container(settings: Settings) -> Container:
         collect_watchers=SubscriptionWatchers(
             source=_viewer_source(viewer_database)
         ),
+        dataset_watchers=DatasetWatchers(
+            source=_viewer_source(viewer_database)
+        ),
         viewer_database=viewer_database,
         realtime=_build_realtime(settings),
         lease=_build_lease(settings, PUBLISHER_LEASE_KEY),
@@ -205,18 +212,21 @@ def _dataset(
 
     Args: settings, database, history_database, cache。
     """
+    latest_cache = DatasetLatestCache(store=cache)
+    dirty = DatasetDirtyLog(sink=cache, invalidator=latest_cache)
     return DatasetParts(
-        dirty=DatasetDirtyLog(sink=cache),
+        dirty=dirty,
+        latest_cache=latest_cache,
         backfill=BackfillRunner(
             sessions=database,
             history=ReadOnlyHistorySource(database=history_database),
-            dirty=DatasetDirtyLog(sink=cache),
+            dirty=dirty,
             jobs=BackfillJobs(store=cache),
             settings=settings,
         ),
         recompute=RecomputeRunner(
             sessions=database,
-            dirty=DatasetDirtyLog(sink=cache),
+            dirty=dirty,
             jobs=BackfillJobs(
                 store=cache, state_prefix=RECOMPUTE_STATE_PREFIX, label="重算"
             ),

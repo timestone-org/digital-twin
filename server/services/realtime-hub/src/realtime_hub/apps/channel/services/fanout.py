@@ -7,7 +7,7 @@ import random
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from lib.cache import PubSub
 from lib.logging import get_logger
@@ -29,6 +29,7 @@ MAX_PENDING_FRAMES = 64  # 单连接待发帧上限
 CONTROL_TYPE = "system"  # 系统控制信封类型
 CONTROL_EVENT_TOPIC_REVOKED = "topic_revoked"  # 主题注销控制事件名
 REASON_TOPIC_REVOKED = "topic_revoked"  # 主题注销退订原因
+TARGETS_KEY = "_targets"  # 内部定向连接过滤字段名
 
 
 @dataclass(frozen=True)
@@ -168,7 +169,17 @@ class FanoutListener:
         targets = await self._connections.subscribers(topic)
         if not targets:
             return
-        frames = encode_per_name(envelope, topic, targets)
+        allowed = _target_ids(envelope)
+        if allowed is not None:
+            targets = [item for item in targets if str(item.id) in allowed]
+            if not targets:
+                return
+        outbound = (
+            {k: v for k, v in envelope.items() if k != TARGETS_KEY}
+            if TARGETS_KEY in envelope
+            else envelope
+        )
+        frames = encode_per_name(outbound, topic, targets)
         await self._enqueue_to_targets(
             topic,
             [(item, frames[item.outgoing_topic(topic)]) for item in targets],
@@ -370,6 +381,15 @@ async def _close_transport(close: CloseFn, timeout_s: float) -> None:
             "关闭失去实时同步的连接失败",
             error_type=type(error).__name__,
         )
+
+
+def _target_ids(envelope: Mapping[str, Any]) -> frozenset[str] | None:
+    """从内部扇出信封提取可选的定向连接标识集合。Args: envelope。"""
+    raw = envelope.get(TARGETS_KEY)
+    if not isinstance(raw, list):
+        return None
+    items = cast(list[object], raw)
+    return frozenset(item for item in items if isinstance(item, str))
 
 
 def encode_per_name(

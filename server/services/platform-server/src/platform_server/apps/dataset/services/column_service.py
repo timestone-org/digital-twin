@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import after_commit
 from lib.errors.base import FieldError
 from lib.logging import get_logger
 from platform_server.apps.collect.services import lock_point_references
@@ -34,11 +35,18 @@ from platform_server.apps.dataset.services.column_rules import (
     check_point_aggregate,
     check_point_binding,
 )
+from platform_server.apps.dataset.services.dirty import (
+    DatasetDirtyLog,
+    mark_dirty,
+)
 from platform_server.apps.dataset.services.formula_compile import (
     ColumnDraft,
     compile_for_save,
 )
 from platform_server.apps.dataset.services.integrity import flush_unique
+from platform_server.apps.dataset.services.latest_cache import (
+    DatasetLatestCache,
+)
 from platform_server.apps.dataset.services.presenters import to_column_out
 from platform_server.apps.dataset.services.table_service import require_table
 
@@ -98,11 +106,15 @@ async def list_columns(
 
 
 async def create_column(
-    session: AsyncSession, *, table_id: uuid.UUID, payload: ColumnCreateIn
+    session: AsyncSession,
+    *,
+    table_id: uuid.UUID,
+    payload: ColumnCreateIn,
+    latest_cache: DatasetLatestCache | None = None,
 ) -> ColumnOut:
     """在指定台账下创建新列。
 
-    Args: session, table_id, payload。
+    Args: session, table_id, payload, latest_cache。
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
     table = await require_table(session, table_id, lock="reference")
@@ -134,6 +146,8 @@ async def create_column(
         constraint=COLUMN_KEY_CONSTRAINT,
         taken=DatasetColumnKeyTaken(f"这张台账下已有同名列：{payload.key}"),
     )
+    if latest_cache is not None:
+        after_commit(session, lambda: latest_cache.invalidate(table.code))
     _logger.info(
         "dataset_column_created", "台账列已创建", column_id=str(column.id)
     )
@@ -146,13 +160,14 @@ async def update_column(
     table_id: uuid.UUID,
     column_id: uuid.UUID,
     payload: ColumnUpdateIn,
+    latest_cache: DatasetLatestCache | None = None,
 ) -> ColumnOut:
     """更新指定台账列的定义。
 
-    Args: session, table_id, column_id, payload。
+    Args: session, table_id, column_id, payload, latest_cache。
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
-    await require_table(session, table_id, lock="reference")
+    table = await require_table(session, table_id, lock="reference")
     column = await require_column(
         session, table_id=table_id, column_id=column_id, should_lock=True
     )
@@ -172,6 +187,8 @@ async def update_column(
         await check_point_aggregate(session, point, agg)
     column_crud.apply_changes(column, changes)
     await session.flush()
+    if latest_cache is not None:
+        after_commit(session, lambda: latest_cache.invalidate(table.code))
     _logger.info(
         "dataset_column_updated", "台账列已更新", column_id=str(column.id)
     )
@@ -202,10 +219,11 @@ async def delete_column(
     table_id: uuid.UUID,
     column_id: uuid.UUID,
     is_forced: bool = False,
+    dirty: DatasetDirtyLog | None = None,
 ) -> None:
     """删除指定台账列，可按需强制忽略引用校验。
 
-    Args: session, table_id, column_id, is_forced。
+    Args: session, table_id, column_id, is_forced, dirty。
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
     table = await require_table(session, table_id, lock="delete")
@@ -235,6 +253,8 @@ async def delete_column(
         is_forced=is_forced,
     )
     await column_crud.delete(session, column)
+    if dirty is not None:
+        mark_dirty(session, dirty, table.code)
 
 
 async def reorder_columns(

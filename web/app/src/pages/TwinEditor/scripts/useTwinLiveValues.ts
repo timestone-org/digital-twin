@@ -19,6 +19,7 @@ import {
   createBindingReader,
 } from '@/runtime/bindingReader'
 import type { ReadPointSample } from '@/runtime/bindingReader'
+import { createDatasetSubscribe } from '@/runtime/datasetStream'
 import { dashboardTopic } from '@/runtime/pointFrames'
 import { createPointSubscribe } from '@/runtime/pointStream'
 
@@ -44,10 +45,13 @@ export function useTwinLiveValues(
   bindings: () => readonly BindingPayload[],
 ): TwinLiveValues {
   const channel = useRealtimeChannel()
-  const subscribe = createPointSubscribe(channel, () => {
+  /** 解析当前大屏对应的实时主题。 */
+  const currentTopic = () => {
     const id = dashboardId()
     return id === '' ? null : dashboardTopic(id)
-  })
+  }
+  const subscribe = createPointSubscribe(channel, currentTopic)
+  const subscribeDataset = createDatasetSubscribe(channel, currentTopic)
   installDashboardDataSources({
     subscribe,
   })
@@ -60,7 +64,16 @@ export function useTwinLiveValues(
     subscribe,
     currentConnection,
   )
-  const readDataset = useDatasetLatestValues(bindings, dashboardId)
+  const readDataset = useDatasetLatestValues(
+    bindings,
+    dashboardId,
+    true,
+    undefined,
+    {
+      subscribe: subscribeDataset,
+      connectionState: currentConnection,
+    },
+  )
 
   const readPoint = connectedPointReader(samples.read, currentConnection)
   /** 创建带陈旧状态保护的绑定求值读取器。 */

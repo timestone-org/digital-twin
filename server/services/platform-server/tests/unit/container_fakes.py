@@ -12,6 +12,7 @@ from platform_server.apps.dashboard.services import StaticPointCatalog
 from platform_server.apps.dataset.services import (
     BackfillJobs,
     DatasetDirtyLog,
+    DatasetLatestCache,
 )
 from platform_server.container import IDEMPOTENCY_NAMESPACE, Container
 from unit.collect_fakes import (
@@ -65,7 +66,8 @@ def faked_container(
 
     Args: built, fakes, sessions。
     """
-    dirty = DatasetDirtyLog(sink=fakes.dirty)
+    latest_cache = DatasetLatestCache(store=InMemoryCache())
+    dirty = DatasetDirtyLog(sink=fakes.dirty, invalidator=latest_cache)
     jobs_store = InMemoryCache()
     built.realtime._transport = _topic_transport(fakes.collect)
     return replace(
@@ -73,6 +75,7 @@ def faked_container(
         dataset=replace(
             built.dataset,
             dirty=dirty,
+            latest_cache=latest_cache,
             backfill=RecordingRunner(
                 sessions=sessions,
                 history=fakes.collect.history,

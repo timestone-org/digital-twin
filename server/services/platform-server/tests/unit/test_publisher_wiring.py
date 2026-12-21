@@ -11,6 +11,7 @@ from platform_server.publisher import (
     PublisherProcess,
     _publish_collect,
     _publish_dashboards,
+    _publish_dataset,
     _reconcile_dashboards,
     build_runtime,
     run_until_stopped,
@@ -102,6 +103,14 @@ class CollectReport:
     items: int
 
 
+@dataclass(frozen=True)
+class DatasetReport:
+    """台账链路单拍发布报告替身。"""
+
+    tables: int
+    items: int
+
+
 @dataclass
 class SpyLogger:
     """记录 info 级事件名的日志测试替身。"""
@@ -165,6 +174,25 @@ async def test_the_collect_lane_logs_only_when_it_pushed_something(
     assert spy.events == ["collect_values_published"]
 
 
+async def test_the_dataset_lane_logs_only_when_it_pushed_something(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证台账链路仅在实际推送变更事件时记录独立日志事件。
+
+    Args: monkeypatch。
+    """
+    spy = spy_on_logger(monkeypatch)
+    await _publish_dataset(  # pyright: ignore[reportArgumentType]
+        OneShotPublisher(report=DatasetReport(tables=0, items=0))
+    )
+    assert spy.events == []
+
+    await _publish_dataset(  # pyright: ignore[reportArgumentType]
+        OneShotPublisher(report=DatasetReport(tables=1, items=1))
+    )
+    assert spy.events == ["dataset_events_published"]
+
+
 async def test_the_dashboard_lane_reconciles_topics_before_grants() -> None:
     """验证大屏链路对账先登记主题再登记授权。"""
     ledger: list[str] = []
@@ -189,21 +217,22 @@ async def test_the_dashboard_lane_reconciles_topics_before_grants() -> None:
 
 
 def test_both_lanes_are_wired_and_named_apart() -> None:
-    """验证装配出的两条发布链路名称彼此独立。"""
+    """验证装配出的三条发布链路名称彼此独立。"""
     runtime = build_runtime(build_container([], settings=publisher_settings()))
     lanes = runtime._lanes
-    assert [lane.name for lane in lanes] == ["dashboard", "collect"]
+    assert [lane.name for lane in lanes] == ["dashboard", "collect", "dataset"]
 
 
 def test_resizing_a_lane_reaches_its_publisher() -> None:
-    """验证调整链路单帧上限会更新对应发布器配置。"""
+    """验证调整链路单帧上限会更新支持分片的发布器配置。"""
     runtime = build_runtime(build_container([], settings=publisher_settings()))
     for lane in runtime._lanes:
         lane.resize(10)
         owner = (
             lane.forget_all.__self__
         )  # pyright: ignore[reportFunctionMemberAccess]
-        assert owner.options.max_items == 10
+        if hasattr(owner, "options"):
+            assert owner.options.max_items == 10
 
 
 def test_the_publisher_takes_its_pace_from_config() -> None:

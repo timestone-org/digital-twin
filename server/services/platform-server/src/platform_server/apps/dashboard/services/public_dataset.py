@@ -20,7 +20,10 @@ from platform_server.apps.dashboard.services.share_service import (
     find_by_public_token,
 )
 from platform_server.apps.dashboard.services.state import load_state
-from platform_server.apps.dataset.services import record_read
+from platform_server.apps.dataset.services import (
+    DatasetLatestCache,
+    record_read,
+)
 
 _logger = get_logger("platform.dashboard.public_dataset")
 UNAVAILABLE_MESSAGE = "台账绑定暂不可用"  # 台账不可用默认提示
@@ -30,9 +33,15 @@ DISABLED_DEADLINE = datetime(1970, 1, 1, tzinfo=UTC)  # 禁用态陈旧截止时
 
 
 async def read_public_dataset_latest(
-    session: AsyncSession, *, public_token: str
+    session: AsyncSession,
+    *,
+    public_token: str,
+    cache: DatasetLatestCache | None = None,
 ) -> PublicDatasetLatestOut:
-    """按公开票据读取本屏台账绑定的最新值。Args: session, public_token。"""
+    """按公开票据读取本屏台账绑定的最新值。
+
+    Args: session, public_token, cache。
+    """
     dashboard = await find_by_public_token(session, public_token)
     if dashboard is None:
         raise DashboardNotPublished("公开链接无效或已被撤回")
@@ -50,7 +59,9 @@ async def read_public_dataset_latest(
         else:
             groups[parts[1]].append((key, parts[2]))
     for code, wanted in sorted(groups.items()):
-        for item in await _read_table(session, code=code, wanted=wanted):
+        for item in await _read_table(
+            session, code=code, wanted=wanted, cache=cache
+        ):
             found[item.dataset_key] = item
     return PublicDatasetLatestOut(items=[found[key] for key in sorted(found)])
 
@@ -68,15 +79,21 @@ def _dataset_keys(bindings: Sequence[DashboardBinding]) -> list[str]:
 
 
 async def _read_table(
-    session: AsyncSession, *, code: str, wanted: list[tuple[str, str]]
+    session: AsyncSession,
+    *,
+    code: str,
+    wanted: list[tuple[str, str]],
+    cache: DatasetLatestCache | None = None,
 ) -> list[PublicDatasetLatestItemOut]:
     """读取单张台账表的目标列最新值并隔离单表故障。
 
-    Args: session, code, wanted。
+    Args: session, code, wanted, cache。
     """
     try:
         async with session.begin_nested():
-            latest = await record_read.read_latest_by_code(session, code=code)
+            latest = await record_read.read_latest_by_code(
+                session, code=code, cache=cache
+            )
             return [
                 _value_of(key, column=column, latest=latest)
                 for key, column in wanted

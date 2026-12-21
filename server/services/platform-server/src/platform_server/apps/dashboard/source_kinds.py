@@ -11,6 +11,7 @@ SourceKind = Literal["archive", "computed", "dataset", "opcua", "static"]
 SOURCE_KINDS: tuple[str, ...] = tuple(sorted(get_args(SourceKind)))
 
 REALTIME_SOURCE_KIND: SourceKind = "opcua"  # 实时推送来源类型
+DATASET_SOURCE_KIND: SourceKind = "dataset"  # 数据台账来源类型
 
 ComputeOp = Literal["avg", "diff", "max", "min", "product", "ratio", "sum"]
 

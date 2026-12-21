@@ -138,4 +138,78 @@ describe('usePointSamples', () => {
     expect(points.sampleCount.value).toBe(0)
     wrapper.unmount()
   })
+
+  /** 验证单点位刷新仅触发读取该点位的计算属性重算而不惊动无关点位。 */
+  it('单点位更新只重算读取该点位的 computed，不触发其他点位重算', () => {
+    const points = host(['k1', 'k2'])
+    let k1Runs = 0
+    let k2Runs = 0
+    const viewK1 = computed(() => {
+      k1Runs += 1
+      const read = points.read('k1')
+      return read?.state === 'ok' ? read.value : undefined
+    })
+    const viewK2 = computed(() => {
+      k2Runs += 1
+      const read = points.read('k2')
+      return read?.state === 'ok' ? read.value : undefined
+    })
+    push('k1', 1)
+    push('k2', 10)
+    expect(viewK1.value).toBe(1)
+    expect(viewK2.value).toBe(10)
+    const baselineK2Runs = k2Runs
+
+    push('k1', 2)
+    push('k1', 3)
+    expect(viewK1.value).toBe(3)
+    expect(viewK2.value).toBe(10)
+    expect(k1Runs).toBeGreaterThan(1)
+    expect(k2Runs).toBe(baselineK2Runs)
+  })
+
+  /** 验证作用域切空再切回原作用域后，既有计算属性仍能响应新到达的样本。 */
+  it('作用域切空再切回后，既有 computed 仍能收到后续样本更新', async () => {
+    const scope = ref('screen-1')
+    const box: PointSamples[] = []
+    const wrapper = mount(
+      defineComponent({
+        /** 挂载可动态切换作用域的测试宿主。 */
+        setup() {
+          box.push(
+            usePointSamples(
+              () => ['k1'],
+              () => scope.value,
+              (_keys, listener) => {
+                onValue = listener
+                return () => undefined
+              },
+            ),
+          )
+          return () => h('div')
+        },
+      }),
+    )
+    const points = box[0]
+    if (points === undefined) throw new Error('没挂上')
+    const shown = computed(() => {
+      const read = points.read('k1')
+      return read?.state === 'ok' ? read.value : undefined
+    })
+
+    push('k1', 10)
+    expect(shown.value).toBe(10)
+
+    scope.value = ''
+    await wrapper.vm.$nextTick()
+    expect(shown.value).toBeUndefined()
+
+    scope.value = 'screen-1'
+    await wrapper.vm.$nextTick()
+    expect(shown.value).toBeUndefined()
+
+    push('k1', 28)
+    expect(shown.value).toBe(28)
+    wrapper.unmount()
+  })
 })

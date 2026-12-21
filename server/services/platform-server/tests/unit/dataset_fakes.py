@@ -11,6 +11,7 @@ from platform_server.apps.dataset.services import (
     RECOMPUTE_STATE_PREFIX,
     BackfillJobs,
     BackfillRunner,
+    DatasetLatestCache,
     RecomputeRunner,
 )
 from platform_server.apps.dataset.services.backfill_jobs import (
@@ -252,12 +253,15 @@ def dataset_parts(
     backfill = recording_runner(sessions, settings)
     store = backfill.jobs.store
     assert isinstance(store, InMemoryCache)
+    latest_cache = DatasetLatestCache(store=store)
+    dirty = DatasetDirtyLog(sink=FakeSetSink(), invalidator=latest_cache)
     return DatasetParts(
-        dirty=DatasetDirtyLog(sink=FakeSetSink()),
+        dirty=dirty,
+        latest_cache=latest_cache,
         backfill=backfill,
         recompute=RecordingRecomputeRunner(
             sessions=sessions,
-            dirty=DatasetDirtyLog(sink=FakeSetSink()),
+            dirty=dirty,
             jobs=recompute_jobs(store),
             timezone=UTC,
             instance=settings.app_instance,

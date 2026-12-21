@@ -6,6 +6,8 @@ from realtime_hub.apps.channel.schemas.grant import (
     PublicGrantRevokeOut,
 )
 from realtime_hub.apps.channel.schemas.topic import (
+    BatchPublishIn,
+    BatchPublishOut,
     PublishIn,
     PublishOut,
     TopicDeclareIn,
@@ -14,6 +16,8 @@ from realtime_hub.apps.channel.schemas.topic import (
 )
 
 __all__ = [
+    "BatchPublishIn",
+    "BatchPublishOut",
     "PublicGrantDeclareIn",
     "PublicGrantListOut",
     "PublicGrantRevokeOut",

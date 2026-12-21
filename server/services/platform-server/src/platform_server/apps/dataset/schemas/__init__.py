@@ -32,6 +32,9 @@ from platform_server.apps.dataset.schemas.library import (
     FormulaUsageOut,
 )
 from platform_server.apps.dataset.schemas.record import (
+    BatchLatestIn,
+    BatchLatestItemOut,
+    BatchLatestOut,
     DatasetSeriesPointOut,
     LatestOut,
     OverrideBulkClearIn,
@@ -59,6 +62,9 @@ from platform_server.apps.dataset.schemas.table import (
 __all__ = [
     "BackfillJobOut",
     "BackfillStartIn",
+    "BatchLatestIn",
+    "BatchLatestItemOut",
+    "BatchLatestOut",
     "CatalogChoiceOut",
     "CatalogFunctionOut",
     "ColumnCreateIn",

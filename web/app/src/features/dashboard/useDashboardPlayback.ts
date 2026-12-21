@@ -10,6 +10,7 @@ import {
   type DashboardRuntimePorts,
 } from '@/bootstrap/dashboard'
 import { useDashboardValues } from '@/composables/useDashboardValues'
+import { createDatasetSubscribe } from '@/runtime/datasetStream'
 import {
   createPointSubscribe,
   type PointChannel,
@@ -91,9 +92,11 @@ function usePlaybackValues(
   sources: PlaybackSources,
 ) {
   const { channel, topic, readLatest, ...history } = sources
-  const subscribe = createPointSubscribe(channel, () =>
-    readyHandle.value === '' ? null : topic(readyHandle.value),
-  )
+  /** 解析当前就绪文档对应的实时订阅主题。 */
+  const currentTopic = () =>
+    readyHandle.value === '' ? null : topic(readyHandle.value)
+  const subscribe = createPointSubscribe(channel, currentTopic)
+  const subscribeDataset = createDatasetSubscribe(channel, currentTopic)
   installDashboardDataSources({
     ...history,
     subscribe: useDocumentProvider(
@@ -107,6 +110,7 @@ function usePlaybackValues(
     () => readyHandle.value,
     {
       subscribe,
+      subscribeDataset,
       connectionState: () => channel.connectionState.value,
       ...(readLatest === undefined
         ? {}

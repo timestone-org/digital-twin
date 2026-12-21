@@ -25,7 +25,20 @@ from platform_server.apps.dashboard.services.topics import (
     TOPIC_REQUIRED_CODE,
     TOPIC_SEPARATOR,
 )
-from platform_server.realtime import PUBLISH_PATH, TOPICS_PATH
+from platform_server.apps.dataset.services.topics import (
+    PUBLISHER_NAME as DATASET_PUBLISHER,
+)
+from platform_server.apps.dataset.services.topics import (
+    TOPIC_PREFIX as DATASET_PREFIX,
+)
+from platform_server.apps.dataset.services.topics import (
+    TOPIC_REQUIRED_CODE as DATASET_CODE,
+)
+from platform_server.realtime import (
+    PUBLISH_BATCH_PATH,
+    PUBLISH_PATH,
+    TOPICS_PATH,
+)
 
 ROOT = Path(__file__).resolve().parents[5]  # 仓库根目录
 # 实时枢纽源码目录
@@ -59,9 +72,11 @@ def test_the_topics_path_is_the_one_the_hub_serves() -> None:
 
 
 def test_the_publish_path_is_the_one_the_hub_serves() -> None:
-    """验证消息发布路径与实时枢纽服务口径一致。"""
+    """验证消息发布与批量发布路径与实时枢纽服务口径一致。"""
     assert '@router.post("/publish"' in hub_text(INTERNAL_API)
+    assert '@router.post("/publish:batch"' in hub_text(INTERNAL_API)
     assert PUBLISH_PATH == "/internal/v1/realtime/publish"
+    assert PUBLISH_BATCH_PATH == "/internal/v1/realtime/publish:batch"
 
 
 def test_the_declare_payload_matches_the_hub_input_model() -> None:
@@ -132,10 +147,19 @@ def test_the_hub_does_not_know_the_code_that_guards_collect_sources() -> None:
 
 
 def test_the_two_lanes_reconcile_under_different_publisher_names() -> None:
-    """验证大屏与采集两条链路使用不同的发布方标识。"""
-    assert PUBLISHER_NAME != COLLECT_PUBLISHER
+    """验证大屏、采集与台账三条链路使用不同的发布方标识。"""
+    assert len({PUBLISHER_NAME, COLLECT_PUBLISHER, DATASET_PUBLISHER}) == 3
 
 
 def test_the_two_topic_namespaces_do_not_collide() -> None:
-    """验证大屏与采集的主题命名空间前缀互不冲突。"""
-    assert TOPIC_PREFIX != COLLECT_PREFIX
+    """验证大屏、采集与台账的主题命名空间前缀互不冲突。"""
+    assert len({TOPIC_PREFIX, COLLECT_PREFIX, DATASET_PREFIX}) == 3
+
+
+def test_the_hub_does_not_know_the_dataset_topic_namespace() -> None:
+    """验证实时枢纽不依赖台账主题命名空间与权限码。"""
+    namespace = f"{DATASET_PREFIX}{TOPIC_SEPARATOR}"
+    assert all(
+        namespace not in hub_text(path) and DATASET_CODE not in hub_text(path)
+        for path in sorted(HUB.rglob("*.py"))
+    )

@@ -15,10 +15,14 @@ from platform_server.apps.collect.services.live_publisher import (
     LiveOptions,
     SourceLivePublisher,
 )
-from platform_server.apps.collect.services.snapshot_source import PointReading
+from platform_server.apps.collect.services.snapshot_source import (
+    PointReading,
+    SnapshotRevisions,
+)
 from platform_server.apps.collect.services.state_source import SourceStateSource
 from platform_server.apps.collect.services.topics import topic_of
 from platform_server.apps.collect.services.watchers import SubscriptionWatchers
+from platform_server.realtime import PublishFrame
 from unit.collect_fakes import FakeHistorySource
 from unit.publish_fakes import (
     FakeRealtime,
@@ -321,7 +325,7 @@ async def test_heartbeat_republishes_unchanged_points() -> None:
     """验证到达心跳周期后重新推送未变化的点位。"""
     harness = build_harness()
     await harness.publisher.publish_once()
-    harness.ticker.now_s = 15.0
+    harness.ticker.now_s = LIVE_HEARTBEAT_S
     report = await harness.publisher.publish_once()
     assert report.items == 2
     assert len(harness.realtime.published) == 2
@@ -347,7 +351,7 @@ async def test_heartbeat_refreshes_the_tail_of_a_large_source() -> None:
     node_keys = tuple(f"{SOURCE_ID}:point-{index:04d}" for index in range(1119))
     harness = build_harness(node_keys=node_keys)
     await harness.publisher.publish_once()
-    harness.ticker.now_s = 15.0
+    harness.ticker.now_s = LIVE_HEARTBEAT_S
 
     report = await harness.publisher.publish_once()
 
@@ -399,3 +403,93 @@ def test_read_batches_must_have_a_positive_size(batch_points: int) -> None:
     """
     with pytest.raises(ValueError, match="批大小必须大于零"):
         LiveOptions(max_items=200, batch_points=batch_points, plan_ttl_s=10.0)
+
+
+async def test_live_publisher_skips_read_when_revisions_unchanged() -> None:
+    """验证数据源快照版本号与在线状态未变时跳过快照读取。"""
+
+    class _RevisionSnapshots(FakeSnapshotSource):
+        """支持返回可配置版本号的假快照源。"""
+
+        def __init__(self, readings: dict[str, PointReading], rev: str) -> None:
+            """初始化读数与版本号。Args: readings, rev。"""
+            super().__init__(readings=readings)
+            self.rev = rev
+
+        async def revisions(
+            self, source_ids: Sequence[uuid.UUID]
+        ) -> SnapshotRevisions:
+            """返回固定租约与按源版本号映射。Args: source_ids。"""
+            return SnapshotRevisions(
+                lease_token="lease-1",
+                by_source=dict.fromkeys(source_ids, self.rev),
+            )
+
+    harness = build_harness()
+    rev_snapshots = _RevisionSnapshots(
+        readings=dict(harness.snapshots.readings), rev="1"
+    )
+    harness.publisher.snapshots = rev_snapshots
+
+    await harness.publisher.publish_once()
+    assert len(rev_snapshots.asked) == 1
+    await harness.publisher.publish_once()
+    assert len(rev_snapshots.asked) == 1
+    assert len(harness.realtime.published) == 1
+
+    rev_snapshots.rev = "2"
+    rev_snapshots.readings[KEY_A] = reading(9.0)
+    await harness.publisher.publish_once()
+    assert len(rev_snapshots.asked) == 2
+    assert len(harness.realtime.published) == 2
+
+
+async def test_live_publisher_batches_multi_shard_frames_and_handles_drop() -> (
+    None
+):
+    """验证多分片推送优先走批量接口，且失败时不记录已发送状态。"""
+
+    class _BatchRealtime:
+        """同时支持单条与批量接口的假实时推送端。"""
+
+        def __init__(self, *, should_succeed: bool) -> None:
+            """初始化推送结果控制标志。Args: should_succeed。"""
+            self.should_succeed = should_succeed
+            self.batches: list[list[PublishFrame]] = []
+
+        async def publish(
+            self,
+            *,
+            topic: str,
+            items: Sequence[dict[str, object]],
+            traceparent: str | None = None,
+        ) -> bool:
+            """单条推送不应在多分片时触发。Args: topic, items, traceparent。"""
+            del items, traceparent
+            raise AssertionError(f"unexpected single publish {topic}")
+
+        async def publish_batch(
+            self,
+            frames: Sequence[PublishFrame],
+            *,
+            traceparent: str | None = None,
+        ) -> bool:
+            """记录批量分片并返回预设结果。Args: frames, traceparent。"""
+            del traceparent
+            self.batches.append(list(frames))
+            return self.should_succeed
+
+    harness = build_harness(max_items=1)
+    failing = _BatchRealtime(should_succeed=False)
+    harness.publisher.realtime = failing  # type: ignore[assignment]  # 测试替身
+    report = await harness.publisher.publish_once()
+    assert report.items == 0
+    assert len(failing.batches) == 1
+    assert len(failing.batches[0]) == 2
+
+    succeeding = _BatchRealtime(should_succeed=True)
+    harness.publisher.realtime = succeeding  # type: ignore[assignment]  # 测试替身
+    report = await harness.publisher.publish_once()
+    assert report.items == 2
+    assert len(succeeding.batches) == 1
+    assert len(succeeding.batches[0]) == 2

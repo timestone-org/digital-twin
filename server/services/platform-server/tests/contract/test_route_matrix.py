@@ -524,7 +524,7 @@ def test_the_dataset_face_was_actually_covered() -> None:
         for path, method in ROUTE_CASES
         if dataset_expectation(path, method) is not None
     ]
-    assert len(covered) == 37
+    assert len(covered) == 38
 
 
 def test_every_route_takes_its_session_from_the_one_place() -> None:
