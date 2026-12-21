@@ -366,26 +366,27 @@ function onRestore(revision: number) {
                     ? '新建项目、使用示例或导入配置文件，建立计量关系并生成图纸。'
                     : '暂无可查看的项目。可在“我的项目”中搜索打开。'
                 "
-              />
-              <div
-                v-if="canEdit"
-                class="mt-4 flex flex-wrap justify-center gap-3"
               >
-                <DtButton :disabled="busy" @click="startProject()">
-                  创建空白项目
-                </DtButton>
-                <DtButton
-                  variant="outline"
-                  :disabled="busy"
-                  @click="startProject(true)"
+                <div
+                  v-if="canEdit"
+                  class="mt-2 flex flex-wrap justify-center gap-3"
                 >
-                  从示例开始
-                </DtButton>
-              </div>
+                  <DtButton :disabled="busy" @click="startProject()">
+                    创建空白项目
+                  </DtButton>
+                  <DtButton
+                    variant="outline"
+                    :disabled="busy"
+                    @click="startProject(true)"
+                  >
+                    从示例开始
+                  </DtButton>
+                </div>
 
-              <p v-if="canEdit" class="text-xs text-text-secondary">
-                已有配置？使用右上角“导入配置”，支持 JSON / Excel。
-              </p>
+                <p v-if="canEdit" class="mt-1 text-xs text-text-secondary">
+                  已有配置？使用右上角“导入配置”，支持 JSON / Excel。
+                </p>
+              </DtEmpty>
             </div>
           </template>
           <template #inspector>
