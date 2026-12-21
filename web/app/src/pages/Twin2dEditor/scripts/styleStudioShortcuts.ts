@@ -16,6 +16,7 @@ export type Twin2dStudioHotkey =
   | 'layerBackward'
   | 'layerForward'
   | 'toggleHidden'
+  | 'toggleLock'
   | 'toggleGrid'
   | 'toggleOutline'
   | 'toggleAddPort'
@@ -33,6 +34,7 @@ const PLAIN_HOTKEYS: Readonly<Record<string, Twin2dStudioHotkey>> =
     '[': 'layerBackward',
     ']': 'layerForward',
     h: 'toggleHidden',
+    l: 'toggleLock',
     g: 'toggleGrid',
     o: 'toggleOutline',
     p: 'toggleAddPort',
@@ -63,6 +65,7 @@ export interface StyleStudioHotkeyHandlers {
   onLayerBackward?: () => void
   onLayerForward?: () => void
   onToggleHidden?: () => void
+  onToggleLock?: () => void
   onToggleGrid?: () => void
   onToggleOutline?: () => void
   onToggleAddPort?: () => void
@@ -87,6 +90,7 @@ function dispatchHotkey(
     layerBackward: handlers.onLayerBackward,
     layerForward: handlers.onLayerForward,
     toggleHidden: handlers.onToggleHidden,
+    toggleLock: handlers.onToggleLock,
     toggleGrid: handlers.onToggleGrid,
     toggleOutline: handlers.onToggleOutline,
     toggleAddPort: handlers.onToggleAddPort,

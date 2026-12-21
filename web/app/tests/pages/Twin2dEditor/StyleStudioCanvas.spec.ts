@@ -564,4 +564,362 @@ describe('StyleStudioCanvas 直操画布', () => {
     expect(wrapper.emitted('undoVecPoint')).toHaveLength(1)
     expect(wrapper.emitted('endVecPick')).toHaveLength(1)
   })
+
+  /** 验证外层大盒覆盖内层小图元时的小目标优先点选、边缘选中、把柄与边框直拖及 Alt 透视穿透。 */
+  it('外层大盒盖住内层小图元时支持小目标优先拖动、边缘选外层、把柄与边框直拖及 Alt 透视穿透', async () => {
+    const overlapStyle = buildStyle({
+      size: { w: 200, h: 120 },
+      prims: [
+        {
+          id: 'small-inner',
+          kind: 'box',
+          at: { kind: 'abs', left: 70, top: 40 },
+          size: { w: 40, h: 30 },
+          z: 0,
+        },
+        {
+          id: 'big-outer',
+          kind: 'box',
+          at: { kind: 'abs', left: 0, top: 0 },
+          size: { w: 200, h: 120 },
+          z: 5,
+        },
+      ],
+    })
+    const wrapper = mount(StyleStudioCanvas, {
+      props: {
+        nodeStyle: overlapStyle,
+        selectedPrim: '',
+        selectedPort: '',
+      },
+      global: { stubs: { Teleport: true } },
+    })
+
+    const host = wrapper.get('[data-test="studio-node-host"]')
+      .element as HTMLElement
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 200, 120)
+    const innerEl = wrapper.get('[data-prim-id="small-inner"]')
+      .element as HTMLElement
+    const outerEl = wrapper.get('[data-prim-id="big-outer"]')
+      .element as HTMLElement
+    innerEl.getBoundingClientRect = () => new DOMRect(70, 40, 40, 30)
+    outerEl.getBoundingClientRect = () => new DOMRect(0, 0, 200, 120)
+
+    outerEl.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 90, clientY: 55 }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointermove', { clientX: 110, clientY: 65, altKey: true }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointerup', { clientX: 110, clientY: 65, altKey: true }),
+    )
+    await nextTick()
+    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['small-inner'])
+    const movedInner = wrapper
+      .emitted('commitStyle')
+      ?.at(-1)?.[0] as Twin2dNodeStyle
+    expect(
+      movedInner.prims.find((p) => p.id === 'small-inner')?.at,
+    ).toMatchObject({ kind: 'abs', left: 90, top: 50 })
+
+    outerEl.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 2, clientY: 55 }),
+    )
+    window.dispatchEvent(pointerEvent('pointerup', { clientX: 2, clientY: 55 }))
+    await nextTick()
+    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['big-outer'])
+
+    await wrapper.setProps({ selectedPrim: 'small-inner' })
+    await nextTick()
+    expect(
+      wrapper.get('[data-test="studio-prim-selection"]').classes(),
+    ).toContain('t2so-sel--occluded')
+    expect(wrapper.find('[data-test="studio-cycle-overlap"]').exists()).toBe(
+      true,
+    )
+
+    const grip = wrapper.get('[data-test="studio-selection-drag-grip"]').element
+    grip.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 80, clientY: 35 }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointermove', { clientX: 95, clientY: 45, altKey: true }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointerup', { clientX: 95, clientY: 45, altKey: true }),
+    )
+    await nextTick()
+    const draggedByGrip = wrapper
+      .emitted('commitStyle')
+      ?.at(-1)?.[0] as Twin2dNodeStyle
+    expect(
+      draggedByGrip.prims.find((p) => p.id === 'small-inner')?.at,
+    ).toMatchObject({ left: 85, top: 50 })
+
+    const topEdge = wrapper.get('[data-test="studio-edge-grab-top"]').element
+    topEdge.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 80, clientY: 40 }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointermove', { clientX: 80, clientY: 52, altKey: true }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointerup', { clientX: 80, clientY: 52, altKey: true }),
+    )
+    await nextTick()
+    const draggedByEdge = wrapper
+      .emitted('commitStyle')
+      ?.at(-1)?.[0] as Twin2dNodeStyle
+    expect(
+      draggedByEdge.prims.find((p) => p.id === 'small-inner')?.at,
+    ).toMatchObject({ left: 70, top: 52 })
+
+    await wrapper.get('[data-test="studio-cycle-overlap"]').trigger('click')
+    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['big-outer'])
+
+    await wrapper.get('[data-test="studio-toggle-lock"]').trigger('click')
+    expect(wrapper.emitted('toggleLock')?.at(-1)).toEqual(['small-inner'])
+  })
+
+  /** 验证重叠区 Alt 悬停透视、同点单击穿透与 Alt+点击穿透选层。 */
+  it('重叠区支持 Alt 悬停透视、同点再点穿透与 Alt+点击一步穿透', async () => {
+    const overlapStyle = buildStyle({
+      size: { w: 200, h: 120 },
+      prims: [
+        {
+          id: 'small-inner',
+          kind: 'box',
+          at: { kind: 'abs', left: 70, top: 40 },
+          size: { w: 40, h: 30 },
+          z: 0,
+        },
+        {
+          id: 'big-outer',
+          kind: 'box',
+          at: { kind: 'abs', left: 0, top: 0 },
+          size: { w: 200, h: 120 },
+          z: 5,
+        },
+      ],
+    })
+    const wrapper = mount(StyleStudioCanvas, {
+      props: {
+        nodeStyle: overlapStyle,
+        selectedPrim: 'small-inner',
+        selectedPort: '',
+      },
+      global: { stubs: { Teleport: true } },
+    })
+
+    const host = wrapper.get('[data-test="studio-node-host"]')
+      .element as HTMLElement
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 200, 120)
+    const innerEl = wrapper.get('[data-prim-id="small-inner"]')
+      .element as HTMLElement
+    const outerEl = wrapper.get('[data-prim-id="big-outer"]')
+      .element as HTMLElement
+    innerEl.getBoundingClientRect = () => new DOMRect(70, 40, 40, 30)
+    outerEl.getBoundingClientRect = () => new DOMRect(0, 0, 200, 120)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt' }))
+    host.dispatchEvent(
+      pointerEvent('pointermove', { clientX: 90, clientY: 55 }),
+    )
+    await nextTick()
+    const xray = wrapper.find('[data-test="studio-hover-preview"]')
+    expect(xray.exists()).toBe(true)
+    expect(xray.classes()).toContain('t2so-hover--xray')
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt' }))
+
+    outerEl.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 90, clientY: 55 }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointerup', { clientX: 90, clientY: 55 }),
+    )
+    await nextTick()
+    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['big-outer'])
+
+    outerEl.dispatchEvent(
+      pointerEvent('pointerdown', { clientX: 90, clientY: 55, altKey: true }),
+    )
+    window.dispatchEvent(
+      pointerEvent('pointerup', { clientX: 90, clientY: 55, altKey: true }),
+    )
+    await nextTick()
+    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['big-outer'])
+  })
+
+  /** 验证右键重叠图层菜单的选层透视、解锁透传、锁定态外观与快捷动作。 */
+  it('右键重叠图层菜单支持悬停透视、选层解锁与常用快捷动作', async () => {
+    const overlapStyle = buildStyle({
+      size: { w: 200, h: 120 },
+      prims: [
+        {
+          id: 'small-inner',
+          kind: 'box',
+          at: { kind: 'abs', left: 70, top: 40 },
+          size: { w: 40, h: 30 },
+          z: 0,
+        },
+        {
+          id: 'big-outer',
+          kind: 'box',
+          at: { kind: 'abs', left: 0, top: 0 },
+          size: { w: 200, h: 120 },
+          z: 5,
+        },
+      ],
+    })
+    const wrapper = mount(StyleStudioCanvas, {
+      props: {
+        nodeStyle: overlapStyle,
+        selectedPrim: 'small-inner',
+        selectedPort: '',
+      },
+      global: { stubs: { Teleport: true } },
+    })
+
+    const host = wrapper.get('[data-test="studio-node-host"]')
+      .element as HTMLElement
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 200, 120)
+    const innerEl = wrapper.get('[data-prim-id="small-inner"]')
+      .element as HTMLElement
+    const outerEl = wrapper.get('[data-prim-id="big-outer"]')
+      .element as HTMLElement
+    innerEl.getBoundingClientRect = () => new DOMRect(70, 40, 40, 30)
+    outerEl.getBoundingClientRect = () => new DOMRect(0, 0, 200, 120)
+
+    /** 在重叠坐标打开画布右键菜单。 */
+    const openMenu = async (): Promise<void> => {
+      host.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 90,
+          clientY: 55,
+        }),
+      )
+      await nextTick()
+    }
+
+    await openMenu()
+    expect(wrapper.find('[data-test="studio-context-menu"]').exists()).toBe(
+      true,
+    )
+    const overlapItems = wrapper.findAll(
+      '[data-test="studio-ctx-overlap-item"]',
+    )
+    expect(overlapItems).toHaveLength(2)
+    await overlapItems[1]?.trigger('mouseenter')
+    await nextTick()
+    expect(wrapper.find('[data-test="studio-hover-preview"]').exists()).toBe(
+      true,
+    )
+    await overlapItems[1]?.trigger('click')
+    await nextTick()
+    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['big-outer'])
+    expect(wrapper.find('[data-test="studio-context-menu"]').exists()).toBe(
+      false,
+    )
+
+    const actions = [
+      ['toggle-hidden', 'toggleHiddenPrim'],
+      ['toggle-lock', 'toggleLock'],
+      ['order-forward', 'orderPrim'],
+      ['order-backward', 'orderPrim'],
+      ['copy', 'copyPrim'],
+      ['remove', 'removePrim'],
+    ] as const
+    for (const [action, expectedEmit] of actions) {
+      await openMenu()
+      await wrapper
+        .get(`[data-test="studio-ctx-action-${action}"]`)
+        .trigger('click')
+      expect(wrapper.emitted(expectedEmit)?.length ?? 0).toBeGreaterThan(0)
+    }
+
+    await wrapper.setProps({
+      selectedPrim: 'small-inner',
+      lockedPrims: new Set(['big-outer']),
+    })
+    await nextTick()
+    await openMenu()
+    const lockedRow = wrapper
+      .findAll('[data-test="studio-ctx-overlap-item"]')
+      .find((item) => item.attributes('data-prim-id') === 'big-outer')
+    await lockedRow?.trigger('click')
+    expect(wrapper.emitted('toggleLock')?.at(-1)).toEqual(['big-outer'])
+    expect(wrapper.emitted('pickPrim')?.at(-1)).toEqual(['big-outer'])
+
+    await wrapper.setProps({
+      selectedPrim: 'big-outer',
+      lockedPrims: new Set(['big-outer']),
+    })
+    await nextTick()
+    expect(
+      wrapper.get('[data-test="studio-prim-selection"]').classes(),
+    ).toContain('t2so-sel--locked')
+    expect(wrapper.find('[data-test="studio-edge-grab-top"]').exists()).toBe(
+      false,
+    )
+  })
+
+  /** 验证嵌套定位包含块内的 flow 图元转为自由定位时自动扣除包含块偏移。 */
+  it('嵌套在 fill 盒内的 flow 图元通过右键转为自由定位时自动扣除包含块偏移', async () => {
+    const nestedStyle = buildStyle({
+      size: { w: 200, h: 120 },
+      prims: [
+        {
+          id: 'frame',
+          kind: 'box',
+          at: { kind: 'fill', inset: [10, 0, 0, 12] },
+          children: [
+            {
+              id: 'nested-txt',
+              kind: 'txt',
+              at: { kind: 'flow' },
+              src: { kind: 'lit', text: '读数' },
+            },
+          ],
+        },
+      ],
+    })
+    const wrapper = mount(StyleStudioCanvas, {
+      props: {
+        nodeStyle: nestedStyle,
+        selectedPrim: 'nested-txt',
+        selectedPort: '',
+      },
+      global: { stubs: { Teleport: true } },
+    })
+    const host = wrapper.get('[data-test="studio-node-host"]')
+      .element as HTMLElement
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 200, 120)
+    const frameEl = wrapper.get('[data-prim-id="frame"]').element as HTMLElement
+    const txtEl = wrapper.get('[data-prim-id="nested-txt"]')
+      .element as HTMLElement
+    frameEl.getBoundingClientRect = () => new DOMRect(12, 10, 188, 110)
+    txtEl.getBoundingClientRect = () => new DOMRect(52, 35, 40, 20)
+
+    host.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 60,
+        clientY: 42,
+      }),
+    )
+    await nextTick()
+    await wrapper
+      .get('[data-test="studio-ctx-action-convert-abs"]')
+      .trigger('click')
+    const committed = wrapper
+      .emitted('commitStyle')
+      ?.at(-1)?.[0] as Twin2dNodeStyle
+    const frame = committed.prims[0]
+    const child = frame?.kind === 'box' ? frame.children[0] : undefined
+    expect(child?.at).toMatchObject({ kind: 'abs', left: 40, top: 25 })
+  })
 })

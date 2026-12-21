@@ -8,7 +8,7 @@ import type {
   Twin2dVariant,
 } from '@dt/twin2d'
 import { DtButton, DtEmpty, DtResizableLayout } from '@dt/ui'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 
 import type { Twin2dOrderMove } from '../scripts/nodeOps'
 import {
@@ -16,7 +16,6 @@ import {
   findTwin2dPrim,
   orderPrims,
   removePrim,
-  updatePrim,
 } from '../scripts/primOps'
 import { twin2dPrimAddAt } from '../scripts/primTreeRows'
 import type { Twin2dPointSeq } from '../scripts/shapeText'
@@ -33,14 +32,18 @@ import {
   twin2dNodeStyleOf,
   twin2dNodeStyleOrigin,
   twin2dNodeStyleUsage,
-  updateNodeStyle,
-  updateVariant,
-  writeNodeStyle,
 } from '../scripts/styleOps'
 import type { Twin2dVariantSeed } from '../scripts/styleOps'
 import {
+  commitStudioStyleChange,
+  isStudioTargetValid,
+  nudgeStudioPrim,
+  pruneLockedPrimIds,
+  toggleLockedPrimId,
+  toggleStudioPrimHidden,
+} from '../scripts/styleStudioMutations'
+import {
   TWIN_2D_STYLE_STUDIO_PANES,
-  nudgePrimBy,
   studioPrimSeed,
 } from '../scripts/styleStudioOps'
 import type {
@@ -51,14 +54,10 @@ import type {
 import { useStyleStudioHotkeys } from '../scripts/styleStudioShortcuts'
 import {
   STUDIO_VARIANT_PRESETS,
-  diffPrimToPatch,
-  diffPrimsToVariant,
-  effectivePrimForVariant,
   patchedPrimIds,
   previewForVariant,
   recordingCanvasStyle,
   variantDisplayLabel,
-  withVariantPrimPatch,
 } from '../scripts/styleStudioVariants'
 import { nodeLocalToVecPoint } from '../scripts/styleStudioVecPick'
 import StyleStudioCanvas from './StyleStudioCanvas.vue'
@@ -109,6 +108,7 @@ const showGrid = ref(true)
 const checkerboard = ref(false)
 const showShortcuts = ref(false)
 const recordingVariantId = ref('')
+const lockedPrims = shallowRef<ReadonlySet<string>>(new Set())
 const pickedPoints = ref<Twin2dPointSeq | null>(null)
 const pickingTarget = ref<'poly' | 'path' | null>(null)
 
@@ -167,6 +167,7 @@ watch(
     target.value = { kind: 'root' }
     tool.value = 'select'
     recordingVariantId.value = ''
+    lockedPrims.value = new Set()
   },
 )
 
@@ -178,25 +179,11 @@ watch(nodeStyle, (style) => {
   ) {
     recordingVariantId.value = ''
   }
-  const cur = target.value
-  if (cur.kind === 'prim' && findTwin2dPrim(style.prims, cur.id) === null) {
+  lockedPrims.value = pruneLockedPrimIds(lockedPrims.value, style)
+  if (!isStudioTargetValid(style, target.value)) {
+    const wasPrim = target.value.kind === 'prim'
     target.value = { kind: 'root' }
-    emit('pickPrim', '')
-  } else if (
-    cur.kind === 'port' &&
-    !style.ports.some((item) => item.id === cur.id)
-  ) {
-    target.value = { kind: 'root' }
-  } else if (
-    cur.kind === 'slot' &&
-    !style.slots.some((item) => item.key === cur.key)
-  ) {
-    target.value = { kind: 'root' }
-  } else if (
-    cur.kind === 'variant' &&
-    !style.variants.some((item) => item.id === cur.id)
-  ) {
-    target.value = { kind: 'root' }
+    if (wasPrim) emit('pickPrim', '')
   }
 })
 
@@ -224,6 +211,10 @@ function onSelectRoot(): void {
   emit('pickPrim', '')
   target.value = { kind: 'root' }
 }
+/** 切换指定图元的会话级锁定透传状态。 @param primId 图元 id */
+function onToggleLockPrim(primId: string): void {
+  lockedPrims.value = toggleLockedPrimId(lockedPrims.value, primId)
+}
 /** 切换当前录制的变体。 @param variantId 变体 id */
 function onRecordVariant(variantId: string): void {
   recordingVariantId.value = variantId
@@ -246,26 +237,13 @@ function onAddVariantPreset(presetKey: string): void {
 
 /** 提交样式或录制变体的改动。 @param style 新样式 */
 function onCommitStyle(style: Twin2dNodeStyle): void {
-  const base = nodeStyle.value
-  const rec = recordingVariant.value
-  if (base === null || rec === null) {
-    emit('change', writeNodeStyle(props.config, style))
-    return
-  }
-  let nextConfig = props.config
-  let activeStyle = base
-  if (style.size !== base.size || style.ports !== base.ports) {
-    nextConfig = updateNodeStyle(nextConfig, activeStyle, {
-      size: style.size,
-      ports: style.ports,
-    })
-    activeStyle = twin2dNodeStyleOf(nextConfig, activeStyle.id) ?? activeStyle
-  }
-  const nextVariant = diffPrimsToVariant(base.prims, style.prims, rec)
-  if (nextVariant !== rec) {
-    nextConfig = updateVariant(nextConfig, activeStyle, nextVariant)
-  }
-  if (nextConfig !== props.config) emit('change', nextConfig)
+  const next = commitStudioStyleChange(
+    props.config,
+    nodeStyle.value,
+    recordingVariant.value,
+    style,
+  )
+  if (next !== props.config) emit('change', next)
 }
 
 /** 恢复内置节点样式。 */
@@ -376,44 +354,27 @@ function onMoveVariant(variantId: string, move: Twin2dOrderMove): void {
 function onStudioNudge(delta: Pt, repeat: boolean): void {
   const style = nodeStyle.value
   if (style === null || target.value.kind !== 'prim') return
-  const found = findTwin2dPrim(style.prims, target.value.id)
-  if (found === null) return
-  const rec = recordingVariant.value
-  if (rec !== null) {
-    const current = effectivePrimForVariant(
-      found.prim,
-      rec.patch[found.prim.id],
-    )
-    const moved = nudgePrimBy(current, style.size, delta)
-    if (moved === current) return
-    const nextVariant = withVariantPrimPatch(
-      rec,
-      found.prim.id,
-      diffPrimToPatch(found.prim, moved),
-    )
-    if (!repeat) emit('endMerge')
-    emit(
-      'merge',
-      updateVariant(props.config, style, nextVariant),
-      `studio:rec-nudge:${style.id}:${rec.id}:${found.prim.id}`,
-    )
-    return
-  }
-  const moved = nudgePrimBy(found.prim, style.size, delta)
-  if (moved === found.prim) return
+  if (lockedPrims.value.has(target.value.id)) return
+  const res = nudgeStudioPrim({
+    config: props.config,
+    style,
+    primId: target.value.id,
+    recording: recordingVariant.value,
+    delta,
+  })
+  if (res === null) return
   if (!repeat) emit('endMerge')
-  emit(
-    'merge',
-    updatePrim(props.config, style, moved),
-    `studio:nudge:${style.id}:${moved.id}`,
-  )
+  emit('merge', res.config, res.mergeKey)
 }
 
-/** 删除当前选中的图元或引脚。 */
+/** 删除当前选中的未锁定图元或引脚。 */
 function onStudioRemove(): void {
   if (recordingVariant.value !== null) return
-  if (target.value.kind === 'prim') onRemovePrim(target.value.id)
-  else if (target.value.kind === 'port') onRemovePort(target.value.id)
+  if (target.value.kind === 'prim') {
+    if (!lockedPrims.value.has(target.value.id)) onRemovePrim(target.value.id)
+  } else if (target.value.kind === 'port') {
+    onRemovePort(target.value.id)
+  }
 }
 
 /** 开始矢量点拾取模式。 @param kind 拾取图形类别 */
@@ -452,31 +413,17 @@ function onUndoVecPoint(): void {
     pickedPoints.value = current.slice(0, -1)
   }
 }
-/** 切换当前选中图元的显隐状态。 */
-function toggleSelectedPrimHidden(): void {
+/** 切换指定图元的显隐状态。 @param primId 目标图元 ID */
+function onTogglePrimHidden(primId: string): void {
   const style = nodeStyle.value
-  if (style === null || target.value.kind !== 'prim') return
-  const found = findTwin2dPrim(style.prims, target.value.id)
-  if (found === null) return
-  const rec = recordingVariant.value
-  if (rec !== null) {
-    const cur = effectivePrimForVariant(found.prim, rec.patch[found.prim.id])
-    const toggled = { ...cur, hidden: !cur.hidden }
-    const nextVariant = withVariantPrimPatch(
-      rec,
-      found.prim.id,
-      diffPrimToPatch(found.prim, toggled),
-    )
-    emit('change', updateVariant(props.config, style, nextVariant))
-    return
-  }
-  emit(
-    'change',
-    updatePrim(props.config, style, {
-      ...found.prim,
-      hidden: !found.prim.hidden,
-    }),
+  if (style === null || primId === '') return
+  const next = toggleStudioPrimHidden(
+    props.config,
+    style,
+    primId,
+    recordingVariant.value,
   )
+  if (next !== props.config) emit('change', next)
 }
 
 /** 响应工作台内 Escape 按键退出当前层级。 */
@@ -500,6 +447,7 @@ useTwin2dShortcuts({
       if (recordingVariant.value !== null || target.value.kind !== 'prim') {
         return
       }
+      if (lockedPrims.value.has(target.value.id)) return
       emit('copyPrim')
       onRemovePrim(target.value.id)
     },
@@ -531,7 +479,12 @@ useStyleStudioHotkeys({
       onOrderPrim(target.value.id, 'forward')
     }
   },
-  onToggleHidden: toggleSelectedPrimHidden,
+  onToggleHidden: () => {
+    if (target.value.kind === 'prim') onTogglePrimHidden(target.value.id)
+  },
+  onToggleLock: () => {
+    if (target.value.kind === 'prim') onToggleLockPrim(target.value.id)
+  },
   onToggleGrid: () => {
     showGrid.value = !showGrid.value
   },
@@ -615,9 +568,11 @@ useStyleStudioHotkeys({
           :selected-prim="selectedPrim"
           :recording-variant-id="recordingVariant?.id ?? ''"
           :patched-prims="patchedPrims"
+          :locked-prims="lockedPrims"
           @change="emit('change', $event)"
           @pick-target="pickTarget"
           @pick-prim="onPickPrim"
+          @toggle-lock="onToggleLockPrim"
           @copy-prim="emit('copyPrim')"
           @paste-prim="emit('pastePrim')"
           @add-port="onAddPort"
@@ -638,6 +593,7 @@ useStyleStudioHotkeys({
           :node-style="canvasNodeStyle"
           :selected-prim="selectedPrim"
           :selected-port="selectedPort"
+          :locked-prims="lockedPrims"
           :show-outline="showOutline"
           :show-grid="showGrid"
           :checkerboard="checkerboard"
@@ -653,6 +609,10 @@ useStyleStudioHotkeys({
           @order-prim="onOrderPrim"
           @add-prim="onAddPrim"
           @set-tool="tool = $event"
+          @toggle-lock="onToggleLockPrim"
+          @toggle-hidden-prim="onTogglePrimHidden"
+          @copy-prim="emit('copyPrim')"
+          @remove-prim="onRemovePrim"
           @pick-vec-point="onPickVecPoint"
           @undo-vec-point="onUndoVecPoint"
           @end-vec-pick="endVecPick"
