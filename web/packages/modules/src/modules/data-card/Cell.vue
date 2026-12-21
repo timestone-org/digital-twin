@@ -20,6 +20,7 @@ import type { CardAlarm } from './groups'
 
 const props = defineProps<{
   isDuplicate?: boolean
+  cellIndex?: number
   cell: CardCellView
   meta: CardPartMeta
   parts: readonly CardPartRow[]
@@ -99,6 +100,7 @@ function onPick(event: MouseEvent): void {
 <template>
   <div
     class="dc-cell"
+    :data-cell-index="cellIndex"
     :class="[
       `dc-cell--${shell}`,
       `dc-cell--${align}`,

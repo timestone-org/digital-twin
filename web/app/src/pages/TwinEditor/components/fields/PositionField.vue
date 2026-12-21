@@ -9,6 +9,7 @@ import { computed } from 'vue'
 import {
   coordFrameZeroLabel,
   coordText,
+  roundVec3,
   type TwinFrameView,
 } from '../../scripts/coordFrame'
 import Vec3Field from './Vec3Field.vue'
@@ -22,7 +23,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [Vec3] }>()
 
 const shown = computed(() =>
-  toFrameCoords(props.modelValue, props.frame.origin),
+  roundVec3(toFrameCoords(props.modelValue, props.frame.origin)),
 )
 
 /** 基准原点偏离世界原点时显示的说明文本。 */
@@ -37,7 +38,7 @@ const note = computed(() => {
  * @param next 当前坐标基准下的位置
  */
 function write(next: Vec3): void {
-  emit('update:modelValue', toWorldCoords(next, props.frame.origin))
+  emit('update:modelValue', roundVec3(toWorldCoords(next, props.frame.origin)))
 }
 </script>
 

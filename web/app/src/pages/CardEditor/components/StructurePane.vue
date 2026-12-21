@@ -20,6 +20,7 @@ const emit = defineEmits<{
   removePart: [index: number]
   removeCell: [index: number]
   movePart: [index: number, delta: number]
+  moveCell: [index: number, delta: number]
 }>()
 </script>
 
@@ -41,6 +42,7 @@ const emit = defineEmits<{
         >
           <DtIcon :name="row.icon" :size="12" />
           <span class="truncate">{{ row.label }}</span>
+          <i v-if="row.note !== ''" class="ce-tree__note">{{ row.note }}</i>
         </button>
         <DtButton
           variant="ghost"
@@ -68,7 +70,14 @@ const emit = defineEmits<{
           @click="emit('removePart', index)"
         />
       </div>
-      <DtButton size="sm" icon="plus" block @click="emit('addPart')">
+      <DtButton
+        variant="outline"
+        intent="neutral"
+        size="sm"
+        icon="plus"
+        block
+        @click="emit('addPart')"
+      >
         加部件
       </DtButton>
     </section>
@@ -93,6 +102,22 @@ const emit = defineEmits<{
         </button>
         <DtButton
           variant="ghost"
+          size="xs"
+          icon="arrow-up"
+          aria-label="上移格"
+          :disabled="index === 0"
+          @click="emit('moveCell', index, -1)"
+        />
+        <DtButton
+          variant="ghost"
+          size="xs"
+          icon="arrow-down"
+          aria-label="下移格"
+          :disabled="index === cells.length - 1"
+          @click="emit('moveCell', index, 1)"
+        />
+        <DtButton
+          variant="ghost"
           intent="danger"
           size="xs"
           icon="trash"
@@ -101,7 +126,14 @@ const emit = defineEmits<{
           @click="emit('removeCell', index)"
         />
       </div>
-      <DtButton size="sm" icon="plus" block @click="emit('addCell')">
+      <DtButton
+        variant="outline"
+        intent="neutral"
+        size="sm"
+        icon="plus"
+        block
+        @click="emit('addCell')"
+      >
         加格
       </DtButton>
     </section>

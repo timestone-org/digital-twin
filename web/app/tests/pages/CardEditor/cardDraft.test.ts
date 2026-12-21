@@ -1,6 +1,7 @@
 /**
  * @fileoverview 自定义卡片草稿配置的部件与格增删、移动及字段更新契约测试。
  */
+import type { BindingPayload, ConfigField } from '@dt/contracts'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -9,12 +10,15 @@ import {
   addCell,
   addPart,
   cellsOf,
+  moveCell,
   movePart,
   partKindAt,
+  partRowNote,
   partsOf,
   removeCell,
   removePart,
   setRowField,
+  swapCellBindings,
 } from '@/pages/CardEditor/scripts/cardDraft'
 
 /** 构造包含默认部件与格的测试卡片配置。 */
@@ -108,6 +112,91 @@ describe('格', () => {
     const only = { [CELLS_KEY]: [{ label: '甲' }] }
 
     expect(removeCell(only, 0)).toBe(only)
+  })
+
+  /** 验证上下移动格会交换相邻位置并在越界时保持不变。 */
+  it('上下移动格并在首尾越界时原样返回', () => {
+    const before = config()
+    expect(cellsOf(moveCell(before, 1, -1)).map((one) => one.label)).toEqual([
+      '乙',
+      '甲',
+    ])
+    expect(cellsOf(moveCell(before, 0, 1)).map((one) => one.label)).toEqual([
+      '乙',
+      '甲',
+    ])
+    expect(moveCell(before, 0, -1)).toBe(before)
+    expect(moveCell(before, 1, 1)).toBe(before)
+  })
+
+  /** 验证交换数据格绑定索引仅互换目标两格且保留无关绑定。 */
+  it('交换数据格绑定时同步互换对应 cellValues 索引', () => {
+    const bindings: BindingPayload[] = [
+      {
+        id: 'b1',
+        nodeId: 'n1',
+        fieldKey: 'cellValues[0].value',
+        sourceKind: 'opcua',
+        nodeKey: 'p0',
+        staticValueJson: null,
+        computeJson: null,
+        detailJson: null,
+        transformJson: null,
+        createdAt: '2026-08-12T00:00:00.000Z',
+        updatedAt: '2026-08-12T00:00:00.000Z',
+      },
+      {
+        id: 'b2',
+        nodeId: 'n1',
+        fieldKey: 'cellValues[1].extra1',
+        sourceKind: 'opcua',
+        nodeKey: 'p1',
+        staticValueJson: null,
+        computeJson: null,
+        detailJson: null,
+        transformJson: null,
+        createdAt: '2026-08-12T00:00:00.000Z',
+        updatedAt: '2026-08-12T00:00:00.000Z',
+      },
+      {
+        id: 'b3',
+        nodeId: 'n1',
+        fieldKey: 'title',
+        sourceKind: 'static',
+        nodeKey: null,
+        staticValueJson: 'T',
+        computeJson: null,
+        detailJson: null,
+        transformJson: null,
+        createdAt: '2026-08-12T00:00:00.000Z',
+        updatedAt: '2026-08-12T00:00:00.000Z',
+      },
+    ]
+    const swapped = swapCellBindings(bindings, 0, 1)
+    expect(swapped.map((one) => one.fieldKey)).toEqual([
+      'cellValues[1].value',
+      'cellValues[0].extra1',
+      'title',
+    ])
+  })
+
+  /** 验证部件辅助说明优先取自定义标签，其次取槽位选项文案。 */
+  it('生成部件辅助说明优先展示标签其次展示槽位名称', () => {
+    const schema: ConfigField[] = [
+      {
+        key: 'slot',
+        label: '读数来源',
+        type: 'enum',
+        options: [{ value: 'extra2', label: '附加字段二' }],
+      },
+    ]
+    expect(
+      partRowNote({ kind: 'extra', label: '功率', slot: 'extra2' }, schema),
+    ).toBe('功率')
+    expect(
+      partRowNote({ kind: 'extra', label: '', slot: 'extra2' }, schema),
+    ).toBe('附加字段二')
+    expect(partRowNote({ kind: 'label' }, schema)).toBe('')
   })
 })
 

@@ -510,4 +510,32 @@ describe('加载失败的资源归属', () => {
     expect(await editor.save()).toBe(false)
     expect(saveMock).not.toHaveBeenCalled()
   })
+
+  /** 验证草稿变更支持撤销与重做，回退至初始版本时清空未保存状态。 */
+  it('支持撤销与重做，撤回基线后清空未保存标记', async () => {
+    getMock.mockResolvedValue(payload([node('n1', { title: '初始' })]))
+    const editor = page()
+    await editor.load()
+    expect(editor.canUndo.value).toBe(false)
+    expect(editor.canRedo.value).toBe(false)
+
+    editor.setConfig({ title: '修改一' })
+    editor.setConfig({ title: '修改二' })
+    expect(editor.canUndo.value).toBe(true)
+    expect(editor.isDirty.value).toBe(true)
+
+    editor.undo()
+    expect(editor.node.value?.configJson).toEqual({ title: '修改一' })
+    expect(editor.canRedo.value).toBe(true)
+    expect(editor.isDirty.value).toBe(true)
+
+    editor.undo()
+    expect(editor.node.value?.configJson).toEqual({ title: '初始' })
+    expect(editor.canUndo.value).toBe(false)
+    expect(editor.isDirty.value).toBe(false)
+
+    editor.redo()
+    expect(editor.node.value?.configJson).toEqual({ title: '修改一' })
+    expect(editor.isDirty.value).toBe(true)
+  })
 })
