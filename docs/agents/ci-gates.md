@@ -25,12 +25,13 @@ JUnit 耗时供下一轮分配。缺片、重复、跳过和收集不一致都�
 GitHub 托管运行器使用 Node.js 24 的制品 Action 交接分片。本地 `--all` 通过 act 的
 产物服务和 v5 Action 使用同样的制品名和目录。 [act 兼容性记录](https://github.com/nektos/act/issues/6021)
 
-另外两条流水线：
+另外三条流水线：
 
 | 文件 | 触发 | 管什么 |
 |---|---|---|
 | `logic-version.yml` | 只在 PR | 抽取逻辑与 `LOGIC_VERSION` 的代码版本一致性 |
 | `nightly.yml` | 每日定时 | 变异测试（`lib` 与 3 分片 `opcua` 运行时）、关键页面可访问性扫描（缓存 Chromium 并使用 `build:bundle`）、镜像内容断言。**失败开 issue，不阻断合并** |
+| `release-source.yml` | `v*` 标签推送 / 手动 | 通过 `scripts/ci/package_release_source.py` 按纯构建与部署白名单打包源码（排除文档、ADR、Agent、测试、示例与 CI，保留 AI 运行时技能），生成 `.tar.gz`、`.zip` 与 `SHA256SUMS.txt` 并发布到对应 GitHub Release |
 
 流水线不检查 PR 文件数、服务数、提交格式、分支命名、锁文件是否单独成 PR 或描述结构。
 测试、覆盖率、构建、契约与安全检查仍由主流水线执行。
@@ -304,7 +305,7 @@ GitHub 会等服务容器的 `health-cmd` 通过再执行步骤。流水线通�
 
 ## 6. 运行器与它的前提
 
-三条流水线都跑在 **GitHub 托管运行器**上：`runs-on: ubuntu-24.04`。
+四条流水线都跑在 **GitHub 托管运行器**上：`runs-on: ubuntu-24.04`。
 
 ⚠ **钉版本，不写 `ubuntu-latest`**：`latest` 会跟着 GitHub 换镜像悄悄漂移，
 而漂移带来的失败长得跟「闸门真的红了」一模一样。同一个理由也让 `.actrc` 里
