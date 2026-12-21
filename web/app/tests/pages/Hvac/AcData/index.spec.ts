@@ -195,6 +195,15 @@ beforeEach(() => {
   setActivePinia(createPinia())
   localStorage.clear()
   document.body.innerHTML = ''
+  vi.spyOn(hvac, 'getAcUnit').mockResolvedValue({
+    id: 'a1',
+    serial: 'K01',
+    name: '空调K01',
+    room: { id: 'r1', name: '制丝生产线' },
+    workshop: { id: 'w1', name: '制丝车间' },
+    created_at: '2026-08-12T00:00:00.000Z',
+    updated_at: '2026-08-12T00:00:00.000Z',
+  })
   vi.spyOn(hvac, 'listAcDatasets').mockResolvedValue([catalog()])
   vi.spyOn(hvac, 'listRawSamples').mockResolvedValue(page([]))
   vi.spyOn(hvac, 'getRawSeries').mockResolvedValue(series([]))
@@ -259,6 +268,26 @@ describe('表格', () => {
     expect(query?.from).toMatch(/Z$/)
     expect(query?.to).toMatch(/Z$/)
     expect(query?.after).toBeUndefined()
+  })
+
+  /** 验证页头标题展示当前空调编号与名称以便区分多页签。 */
+  it('顶栏展示当前空调编号、名称及所属车间房间', async () => {
+    const wrapper = await open()
+    expect(wrapper.get('h1').text()).toContain('K01')
+    expect(wrapper.get('h1').text()).toContain('空调K01')
+    expect(wrapper.text()).toContain('制丝车间')
+    expect(wrapper.text()).toContain('制丝生产线')
+  })
+
+  /** 验证台账加载失败时退回通用标题且加载采样期间展示读取提示。 */
+  it('台账获取失败时退回通用标题，且采样加载中给出明确读取文案', async () => {
+    vi.mocked(hvac.getAcUnit).mockRejectedValueOnce(new Error('not found'))
+    vi.mocked(hvac.listRawSamples).mockReturnValueOnce(
+      new Promise(() => undefined),
+    )
+    const wrapper = await open()
+    expect(wrapper.get('h1').text()).toBe('空调原始数据')
+    expect(wrapper.text()).toContain('正在从现场能源管理系统读取数据')
   })
 })
 

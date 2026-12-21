@@ -10,9 +10,13 @@ const props = defineProps<{
   items: readonly CombinationCoverage[]
   /** 当前选中的运行组合标识，空串表示全部组合。 */
   selected: string
+  /** 批次统计信息是否正在加载中。 */
+  loading?: boolean
 }>()
 
 const emit = defineEmits<{ select: [value: string] }>()
+
+const SKELETON_ROWS = [1, 2, 3, 4] as const // 加载骨架占位行数
 
 const rows = computed(() => coverageRows(props.items))
 
@@ -37,8 +41,22 @@ function toggle(value: string): void {
       <span class="text-2xs text-text-disabled">点一条筛事件</span>
     </div>
 
+    <div
+      v-if="props.loading && rows.length === 0"
+      class="flex flex-1 flex-col gap-2 py-2"
+      role="status"
+      aria-live="polite"
+    >
+      <span class="text-xs text-text-disabled">正在统计运行组合覆盖…</span>
+      <div
+        v-for="row in SKELETON_ROWS"
+        :key="row"
+        class="h-8 animate-pulse rounded-md bg-surface-raised"
+      />
+    </div>
+
     <DtEmpty
-      v-if="rows.length === 0"
+      v-else-if="rows.length === 0"
       title="暂无可用事件"
       hint="抽取完成后，将按运行组合统计可用事件数。"
     />

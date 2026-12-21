@@ -147,6 +147,8 @@ describe('流水线列表', () => {
     expect(wrapper.find('button[aria-label="打开主导航"]').exists()).toBe(true)
     expect(wrapper.find('nav[aria-label="工作流文件夹"]').exists()).toBe(true)
     expect(wrapper.get('table').attributes('style')).toContain('55rem')
+    const cols = wrapper.findAll('colgroup col')
+    expect(cols.at(-2)?.attributes('style')).toContain('10.5rem')
     wrapper.unmount()
   })
 

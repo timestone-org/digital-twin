@@ -6,6 +6,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ERROR_CODES } from '@dt/contracts'
 import * as authApi from '@/api/auth'
 import { BizError } from '@/api/client'
+import { __resetPermissionCatalog } from '@/features/permissions/usePermissionCatalog'
 import ProfilePage from '@/pages/Profile/index.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -41,6 +42,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  __resetPermissionCatalog()
   vi.restoreAllMocks()
 })
 
@@ -186,6 +188,68 @@ describe('改密码的本地校验', () => {
     expect(wrapper.text()).toContain('密码已修改')
     await wrapper.findAll('input')[3]?.setValue('x')
     expect(wrapper.text()).not.toContain('密码已修改')
+  })
+
+  /** 验证未修改资料与密码未满足条件时默认禁用提交按钮，满足条件后启用。 */
+  it('未修改资料与空密码表单时默认禁用提交按钮，满足条件后启用', async () => {
+    vi.spyOn(authApi, 'fetchMe').mockResolvedValue(user('old@x.com'))
+    const wrapper = mount(ProfilePage)
+    await flushPromises()
+
+    const buttons = wrapper.findAll('button[type="submit"]')
+    expect(buttons[0]?.attributes('disabled')).toBeDefined()
+    expect(buttons[1]?.attributes('disabled')).toBeDefined()
+
+    await wrapper.findAll('input')[0]?.setValue('爱丽丝（已改）')
+    expect(buttons[0]?.attributes('disabled')).toBeUndefined()
+
+    const inputs = wrapper.findAll('input')
+    await inputs[3]?.setValue('Old1234567')
+    await inputs[4]?.setValue('New1234567')
+    await inputs[5]?.setValue('New1234567')
+    expect(buttons[1]?.attributes('disabled')).toBeUndefined()
+  })
+
+  /** 验证具备目录查看权限时加载中文权限名，无权限时不发目录请求。 */
+  it('按权限决定是否加载权限目录中文说明', async () => {
+    const fetchCatalog = vi
+      .spyOn(authApi, 'fetchPermissionCatalog')
+      .mockResolvedValue({
+        groups: [
+          {
+            key: 'user',
+            label: '用户管理',
+            items: [
+              {
+                code: 'user:view',
+                name: '查看用户',
+                description: '查看用户列表',
+              },
+            ],
+          },
+        ],
+      } as never)
+
+    vi.spyOn(authApi, 'fetchMe').mockResolvedValue(user('old@x.com'))
+    mount(ProfilePage)
+    await flushPromises()
+    expect(fetchCatalog).not.toHaveBeenCalled()
+
+    vi.spyOn(authApi, 'fetchMe').mockResolvedValue({
+      username: 'alice',
+      full_name: '爱丽丝',
+      email: 'old@x.com',
+      phone: '',
+      is_active: true,
+      role: { name: 'viewer' },
+      role_permissions: ['user:view'],
+      direct_permissions: [],
+      permissions: ['user:view'],
+    } as never)
+    const wrapper = mount(ProfilePage)
+    await flushPromises()
+    expect(fetchCatalog).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('查看用户')
   })
 
   /** 验证保存资料与改密码按错误码展示对应中文提示。 */

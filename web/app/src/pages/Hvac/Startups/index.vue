@@ -432,6 +432,7 @@ onMounted(() => {
             <CoverageSidebar
               :items="batches.coverage.value"
               :selected="combination"
+              :loading="batches.loading.value"
               @select="combination = $event"
             />
           </template>

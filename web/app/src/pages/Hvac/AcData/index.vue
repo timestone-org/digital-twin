@@ -2,7 +2,7 @@
 /** @fileoverview 空调原始数据详情页，按所选数据集与时间区间提供表格和折线两种查看方式。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import type { AcDataset, DtSelectOption } from '@dt/contracts'
+import type { AcDataset, AcUnit, DtSelectOption } from '@dt/contracts'
 import { DtNotice, DtPageState } from '@dt/ui'
 
 import * as hvac from '@/api/hvac'
@@ -30,10 +30,29 @@ const acUnitId = computed(() => String(route.params.acUnitId ?? ''))
 
 const view = useAcDataView()
 const catalog = useRacedFetch()
+const unitLoader = useRacedFetch()
+const unit = ref<AcUnit | null>(null)
 const datasets = ref<AcDataset[]>([])
 const datasetKey = ref('')
 const catalogError = ref<string | null>(null)
 const selected = ref<string[]>([])
+
+const pageTitle = computed(() =>
+  unit.value === null
+    ? '空调原始数据'
+    : `${unit.value.serial} · ${unit.value.name} 原始数据`,
+)
+
+const pageSubtitle = computed(() => {
+  const parts: string[] = []
+  if (unit.value !== null) {
+    parts.push(`${unit.value.workshop.name} · ${unit.value.room.name}`)
+  }
+  if (dataset.value?.description) {
+    parts.push(dataset.value.description)
+  }
+  return parts.length > 0 ? parts.join(' · ') : undefined
+})
 
 const opening = recentRange(RANGE_PRESETS[1]?.hours ?? 6)
 const from = ref(opening.from)
@@ -100,6 +119,20 @@ function reloadAll(): void {
   if (selected.value.length > 0) void series.load(metrics.value)
 }
 
+/** 加载当前空调台账信息以在顶栏与页签显示具体空调标识。 */
+async function loadUnit(): Promise<void> {
+  const id = acUnitId.value
+  if (id === '') {
+    unit.value = null
+    return
+  }
+  await unitLoader.run((signal) => hvac.getAcUnit(id, signal), {
+    ok: (found) => (unit.value = found),
+    fail: () => (unit.value = null),
+    settled: () => undefined,
+  })
+}
+
 /** 加载可选数据集目录并初始化默认选项。 */
 async function loadCatalog(): Promise<void> {
   await catalog.run(() => hvac.listAcDatasets(), {
@@ -138,6 +171,7 @@ function onMore(): void {
   void samples.loadMore()
 }
 
+watch(acUnitId, () => void loadUnit())
 watch(datasetKey, () => {
   selected.value = defaultMetrics(metrics.value)
 })
@@ -150,14 +184,15 @@ watch(view, (next) => {
 })
 
 onMounted(() => {
+  void loadUnit()
   void loadCatalog()
 })
 </script>
 
 <template>
   <AppShell
-    title="空调原始数据"
-    :subtitle="dataset?.description"
+    :title="pageTitle"
+    :subtitle="pageSubtitle"
     back-to="/hvac/units"
     back-label="返回台账"
   >

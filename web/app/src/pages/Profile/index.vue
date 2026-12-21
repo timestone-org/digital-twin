@@ -3,17 +3,27 @@
  * @fileoverview 个人资料自服务页面，提供身份权限展示、资料编辑与密码修改。
  */
 import { computed, onMounted, ref, watch, type Ref } from 'vue'
-import { ERROR_CODES } from '@dt/contracts'
+import { ERROR_CODES, PERMISSION_CODES } from '@dt/contracts'
 import { DtButton, DtCard, DtInput, DtNotice } from '@dt/ui'
 
 import * as authApi from '@/api/auth'
 import { BizError } from '@/api/client'
 import { AppShell } from '@/components/layout'
+import { usePermissionCatalog } from '@/features/permissions/usePermissionCatalog'
 import { useAuthStore } from '@/stores/auth'
 import IdentityCard from './components/IdentityCard.vue'
 import PermissionCard from './components/PermissionCard.vue'
 
+// 可读取权限目录中文说明所需的权限集合
+const CATALOG_PERMISSIONS = [
+  PERMISSION_CODES.userView,
+  PERMISSION_CODES.roleManage,
+  PERMISSION_CODES.routeRuleManage,
+] as const
+const MIN_PASSWORD_LENGTH = 10 // 新密码最短长度要求
+
 const auth = useAuthStore()
+const catalog = usePermissionCatalog()
 
 const roleCodes = computed(() => auth.user?.role_permissions ?? [])
 const directCodes = computed(() => auth.user?.direct_permissions ?? [])
@@ -23,6 +33,16 @@ const permissionStats = computed(() => [
   { key: 'role', label: '来自角色', value: roleCodes.value.length },
   { key: 'direct', label: '单独授予', value: directCodes.value.length },
 ])
+
+const permissionLabels = computed<Readonly<Record<string, string>>>(() => {
+  const map: Record<string, string> = {}
+  for (const group of catalog.groups.value) {
+    for (const item of group.items) {
+      map[item.code] = item.name
+    }
+  }
+  return map
+})
 
 /** 个人资料编辑表单数据。 */
 interface ProfileDraft {
@@ -40,25 +60,50 @@ function seedProfile(): ProfileDraft {
   }
 }
 
-let lastSeed = seedProfile()
-const profile = ref<ProfileDraft>({ ...lastSeed })
+const lastSeed = ref<ProfileDraft>(seedProfile())
+const profile = ref<ProfileDraft>({ ...lastSeed.value })
+
+const isProfileDirty = computed(
+  () =>
+    profile.value.full_name !== lastSeed.value.full_name ||
+    profile.value.email !== lastSeed.value.email ||
+    profile.value.phone !== lastSeed.value.phone,
+)
 
 /** 仅在表单未修改时用最新用户资料刷新草稿。 */
 function reseedIfPristine(): void {
-  const current = profile.value
-  const pristine =
-    current.full_name === lastSeed.full_name &&
-    current.email === lastSeed.email &&
-    current.phone === lastSeed.phone
-  lastSeed = seedProfile()
-  if (pristine) profile.value = { ...lastSeed }
+  const pristine = !isProfileDirty.value
+  lastSeed.value = seedProfile()
+  if (pristine) profile.value = { ...lastSeed.value }
 }
 
 onMounted(async () => {
   await auth.syncMe()
   reseedIfPristine()
+  if (auth.can(CATALOG_PERMISSIONS, 'any')) {
+    void catalog.ensure()
+  }
 })
 const passwords = ref({ current: '', next: '', confirm: '' })
+
+const isPasswordRuleSatisfied = computed(() => {
+  const next = passwords.value.next
+  return (
+    next.length >= MIN_PASSWORD_LENGTH &&
+    /[A-Za-z]/.test(next) &&
+    /\d/.test(next)
+  )
+})
+
+const canSubmitPassword = computed(() => {
+  const { current, next, confirm } = passwords.value
+  return (
+    current.length > 0 &&
+    isPasswordRuleSatisfied.value &&
+    confirm === next &&
+    next !== current
+  )
+})
 
 /** 表单提交状态与提示信息。 */
 interface FormState {
@@ -121,7 +166,7 @@ async function onSaveProfile(): Promise<void> {
   }
   try {
     await authApi.updateMe(submitted)
-    lastSeed = submitted
+    lastSeed.value = submitted
     await auth.syncMe()
     reseedIfPristine()
     profileState.value = { busy: false, note: '资料已保存', ok: true }
@@ -196,6 +241,7 @@ async function onChangePassword(): Promise<void> {
               type="submit"
               size="sm"
               class="mt-auto self-start"
+              :disabled="!isProfileDirty || profileState.busy"
               :loading="profileState.busy"
             >
               保存
@@ -240,6 +286,7 @@ async function onChangePassword(): Promise<void> {
               type="submit"
               size="sm"
               class="mt-auto self-start"
+              :disabled="!canSubmitPassword || passwordState.busy"
               :loading="passwordState.busy"
             >
               修改密码
@@ -259,6 +306,7 @@ async function onChangePassword(): Promise<void> {
         :role-name="auth.user?.role?.name ?? '—'"
         :role-codes="roleCodes"
         :direct-codes="directCodes"
+        :labels="permissionLabels"
       />
     </div>
   </AppShell>

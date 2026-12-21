@@ -156,4 +156,20 @@ describe('模型版本长文本', () => {
     expect(cols.at(-1)?.attributes('style')).toContain('13.5rem')
     wrapper.unmount()
   })
+
+  /** 校验算法列展示中文名称并保留原始编码提示，且表头与时间列宽足以完整显示。 */
+  it('算法列映射中文展示名并确保表头与生成时间列宽充足', () => {
+    const wrapper = open({
+      ...VERSION,
+      algo: 'linear_regressor',
+      is_servable: true,
+    })
+    const algoCell = wrapper.findAll('tbody td')[2]
+    expect(algoCell?.text()).toContain('线性回归')
+    expect(algoCell?.find('[title="linear_regressor"]').exists()).toBe(true)
+    const cols = wrapper.findAll('colgroup col')
+    expect(cols[5]?.attributes('style')).toContain('6.5rem')
+    expect(cols[6]?.attributes('style')).toContain('10.5rem')
+    wrapper.unmount()
+  })
 })
