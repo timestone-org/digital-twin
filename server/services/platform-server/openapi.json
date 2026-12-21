@@ -2395,6 +2395,51 @@
         "title": "ApiResponse[CursorPage[RenderOut]]",
         "type": "object"
       },
+      "ApiResponse_CursorPage_ShutdownEpisodeOut__": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CursorPage_ShutdownEpisodeOut_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[CursorPage[ShutdownEpisodeOut]]",
+        "type": "object"
+      },
       "ApiResponse_CursorPage_StartupEpisodeOut__": {
         "properties": {
           "code": {
@@ -7300,6 +7345,51 @@
         "title": "ApiResponse[ShutdownLossPredictOut]",
         "type": "object"
       },
+      "ApiResponse_ShutdownPredictionSummaryOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShutdownPredictionSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ShutdownPredictionSummaryOut]",
+        "type": "object"
+      },
       "ApiResponse_SourceObjectsOut_": {
         "properties": {
           "code": {
@@ -7478,6 +7568,141 @@
           }
         },
         "title": "ApiResponse[StartupExclusionOut]",
+        "type": "object"
+      },
+      "ApiResponse_StartupPredictionBackfillOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupPredictionBackfillOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[StartupPredictionBackfillOut]",
+        "type": "object"
+      },
+      "ApiResponse_StartupPredictionBackfillsOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupPredictionBackfillsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[StartupPredictionBackfillsOut]",
+        "type": "object"
+      },
+      "ApiResponse_StartupPredictionSummaryOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupPredictionSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[StartupPredictionSummaryOut]",
         "type": "object"
       },
       "ApiResponse_StartupRebuildOut_": {
@@ -9677,6 +9902,15 @@
         ],
         "title": "BackfillStartIn",
         "type": "object"
+      },
+      "BackfillStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed"
+        ],
+        "type": "string"
       },
       "BdmCapabilitiesOut": {
         "description": "表示平台对外返回的 BDM 配置与查询能力说明。",
@@ -12209,6 +12443,39 @@
           "has_more"
         ],
         "title": "CursorPage[RunSummaryOut]",
+        "type": "object"
+      },
+      "CursorPage_ShutdownEpisodeOut_": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShutdownEpisodeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "required": [
+          "items",
+          "next",
+          "has_more"
+        ],
+        "title": "CursorPage[ShutdownEpisodeOut]",
         "type": "object"
       },
       "CursorPage_StartupEpisodeOut_": {
@@ -26207,6 +26474,90 @@
         "title": "PredictReadingsIn",
         "type": "object"
       },
+      "PredictionAccuracyBlockOut": {
+        "description": "一组可对比开机事件的误差统计，含零分钟与等待事件分项。",
+        "properties": {
+          "bias": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bias"
+          },
+          "mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mae"
+          },
+          "rmse": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rmse"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "waiting_count": {
+            "title": "Waiting Count",
+            "type": "integer"
+          },
+          "waiting_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Mae"
+          },
+          "zero_count": {
+            "title": "Zero Count",
+            "type": "integer"
+          },
+          "zero_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zero Mae"
+          }
+        },
+        "required": [
+          "sample_count",
+          "mae",
+          "rmse",
+          "bias",
+          "zero_count",
+          "zero_mae",
+          "waiting_count",
+          "waiting_mae"
+        ],
+        "title": "PredictionAccuracyBlockOut",
+        "type": "object"
+      },
       "PredictionMode": {
         "enum": [
           "startup",
@@ -26214,6 +26565,80 @@
           "both"
         ],
         "type": "string"
+      },
+      "PredictionSource": {
+        "enum": [
+          "recorded",
+          "backfilled"
+        ],
+        "type": "string"
+      },
+      "PredictionVersionRefOut": {
+        "description": "在当前房间历史预测中出现过的模型版本统计。",
+        "properties": {
+          "backfilled_count": {
+            "title": "Backfilled Count",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "model_version_id": {
+            "format": "uuid",
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "recorded_count": {
+            "title": "Recorded Count",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "model_version_id",
+          "model_id",
+          "name",
+          "version",
+          "count",
+          "recorded_count",
+          "backfilled_count"
+        ],
+        "title": "PredictionVersionRefOut",
+        "type": "object"
       },
       "PresignUploadIn": {
         "additionalProperties": false,
@@ -30864,6 +31289,185 @@
         "title": "SetBindingOut",
         "type": "object"
       },
+      "ShutdownEpisodeOut": {
+        "description": "一次全房关机事件及对应失标预测留存。",
+        "properties": {
+          "compliance": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveComplianceOut"
+            },
+            "title": "Compliance",
+            "type": "array"
+          },
+          "exclusion_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusion Reason"
+          },
+          "hold_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Minutes"
+          },
+          "humidity_slope_5m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Humidity Slope 5M"
+          },
+          "is_excluded": {
+            "title": "Is Excluded",
+            "type": "boolean"
+          },
+          "loss_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Minutes"
+          },
+          "lost_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lost At"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "predicted_loss_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Loss Minutes"
+          },
+          "predicted_model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Model Id"
+          },
+          "predicted_model_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Model Version Id"
+          },
+          "prediction_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "recorded",
+                  "backfilled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Source"
+          },
+          "readings": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Readings",
+            "type": "object"
+          },
+          "running_set": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Running Set",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "temp_slope_5m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp Slope 5M"
+          }
+        },
+        "required": [
+          "started_at",
+          "running_set",
+          "lost_at",
+          "loss_minutes",
+          "hold_minutes",
+          "outcome",
+          "readings",
+          "is_excluded",
+          "exclusion_reason"
+        ],
+        "title": "ShutdownEpisodeOut",
+        "type": "object"
+      },
       "ShutdownLossPredictIn": {
         "additionalProperties": false,
         "description": "关机前运行组合与房间工况。省略读数时查关机时刻前的同步实测。",
@@ -30997,6 +31601,117 @@
           "shutdown_at"
         ],
         "title": "ShutdownLossPredictOut",
+        "type": "object"
+      },
+      "ShutdownPredictionPointOut": {
+        "description": "单次可对比关机的实测失标与预测失标点（供散点图与误差趋势图）。",
+        "properties": {
+          "actual_minutes": {
+            "title": "Actual Minutes",
+            "type": "integer"
+          },
+          "predicted_loss_minutes": {
+            "title": "Predicted Loss Minutes",
+            "type": "number"
+          },
+          "predicted_model_version_id": {
+            "format": "uuid",
+            "title": "Predicted Model Version Id",
+            "type": "string"
+          },
+          "prediction_source": {
+            "$ref": "#/components/schemas/PredictionSource"
+          },
+          "running_set": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Running Set",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "started_at",
+          "running_set",
+          "actual_minutes",
+          "predicted_loss_minutes",
+          "prediction_source",
+          "predicted_model_version_id"
+        ],
+        "title": "ShutdownPredictionPointOut",
+        "type": "object"
+      },
+      "ShutdownPredictionSummaryOut": {
+        "description": "房间历史/线上关机预测 vs 实际对比总览。",
+        "properties": {
+          "backfilled": {
+            "$ref": "#/components/schemas/PredictionAccuracyBlockOut"
+          },
+          "is_points_truncated": {
+            "title": "Is Points Truncated",
+            "type": "boolean"
+          },
+          "latest_backfill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupPredictionBackfillOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing_predictions": {
+            "title": "Missing Predictions",
+            "type": "integer"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/PredictionAccuracyBlockOut"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ShutdownPredictionPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "predicted_episodes": {
+            "title": "Predicted Episodes",
+            "type": "integer"
+          },
+          "recorded": {
+            "$ref": "#/components/schemas/PredictionAccuracyBlockOut"
+          },
+          "total_episodes": {
+            "title": "Total Episodes",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/PredictionVersionRefOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total_episodes",
+          "predicted_episodes",
+          "missing_predictions",
+          "overall",
+          "recorded",
+          "backfilled",
+          "versions",
+          "points",
+          "is_points_truncated",
+          "latest_backfill"
+        ],
+        "title": "ShutdownPredictionSummaryOut",
         "type": "object"
       },
       "SourceCreateIn": {
@@ -31717,6 +32432,56 @@
             "title": "Outcome",
             "type": "string"
           },
+          "predicted_duration_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Duration Minutes"
+          },
+          "predicted_model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Model Id"
+          },
+          "predicted_model_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicted Model Version Id"
+          },
+          "prediction_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "recorded",
+                  "backfilled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Source"
+          },
           "readings": {
             "additionalProperties": {
               "additionalProperties": {
@@ -31807,6 +32572,250 @@
           "created_at"
         ],
         "title": "StartupExclusionOut",
+        "type": "object"
+      },
+      "StartupPredictionBackfillIn": {
+        "additionalProperties": false,
+        "description": "触发房间历史预测补全的入参。",
+        "properties": {
+          "should_recompute_backfilled": {
+            "default": false,
+            "title": "Should Recompute Backfilled",
+            "type": "boolean"
+          }
+        },
+        "title": "StartupPredictionBackfillIn",
+        "type": "object"
+      },
+      "StartupPredictionBackfillOut": {
+        "description": "一次历史预测补全任务的进度与结果摘要。",
+        "properties": {
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "predicted_count": {
+            "title": "Predicted Count",
+            "type": "integer"
+          },
+          "processed_count": {
+            "title": "Processed Count",
+            "type": "integer"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "room_id": {
+            "format": "uuid",
+            "title": "Room Id",
+            "type": "string"
+          },
+          "should_recompute_backfilled": {
+            "title": "Should Recompute Backfilled",
+            "type": "boolean"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BackfillStatus"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "unavailable_count": {
+            "title": "Unavailable Count",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "room_id",
+          "batch_id",
+          "status",
+          "should_recompute_backfilled",
+          "total_count",
+          "processed_count",
+          "predicted_count",
+          "unavailable_count",
+          "skipped_count",
+          "error",
+          "requested_by",
+          "completed_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "StartupPredictionBackfillOut",
+        "type": "object"
+      },
+      "StartupPredictionBackfillsOut": {
+        "description": "房间最近的历史预测补全任务列表。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StartupPredictionBackfillOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "StartupPredictionBackfillsOut",
+        "type": "object"
+      },
+      "StartupPredictionPointOut": {
+        "description": "单次可对比开机的实测与预测点（供散点图与误差趋势图）。",
+        "properties": {
+          "actual_minutes": {
+            "title": "Actual Minutes",
+            "type": "integer"
+          },
+          "predicted_duration_minutes": {
+            "title": "Predicted Duration Minutes",
+            "type": "number"
+          },
+          "predicted_model_version_id": {
+            "format": "uuid",
+            "title": "Predicted Model Version Id",
+            "type": "string"
+          },
+          "prediction_source": {
+            "$ref": "#/components/schemas/PredictionSource"
+          },
+          "running_set": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Running Set",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "started_at",
+          "running_set",
+          "actual_minutes",
+          "predicted_duration_minutes",
+          "prediction_source",
+          "predicted_model_version_id"
+        ],
+        "title": "StartupPredictionPointOut",
+        "type": "object"
+      },
+      "StartupPredictionSummaryOut": {
+        "description": "房间历史/线上开机预测 vs 实际对比总览。",
+        "properties": {
+          "backfilled": {
+            "$ref": "#/components/schemas/PredictionAccuracyBlockOut"
+          },
+          "is_points_truncated": {
+            "title": "Is Points Truncated",
+            "type": "boolean"
+          },
+          "latest_backfill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartupPredictionBackfillOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing_predictions": {
+            "title": "Missing Predictions",
+            "type": "integer"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/PredictionAccuracyBlockOut"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/StartupPredictionPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "predicted_episodes": {
+            "title": "Predicted Episodes",
+            "type": "integer"
+          },
+          "recorded": {
+            "$ref": "#/components/schemas/PredictionAccuracyBlockOut"
+          },
+          "total_episodes": {
+            "title": "Total Episodes",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/PredictionVersionRefOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total_episodes",
+          "predicted_episodes",
+          "missing_predictions",
+          "overall",
+          "recorded",
+          "backfilled",
+          "versions",
+          "points",
+          "is_points_truncated",
+          "latest_backfill"
+        ],
+        "title": "StartupPredictionSummaryOut",
         "type": "object"
       },
       "StartupRebuildIn": {
@@ -33751,7 +34760,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}": {
       "delete": {
-        "description": "幂等删除指定模型及其关联预测记录。\n\nArgs: model_id, session, _manager。",
+        "description": "幂等删除指定模型及其关联预测记录。\n\nArgs: model_id, session, manager。",
         "operationId": "delete_ac_model_api_v1_platform_ac_models__model_id__delete",
         "parameters": [
           {
@@ -33966,7 +34975,7 @@
     },
     "/api/v1/platform/ac-models/{model_id}/publication": {
       "delete": {
-        "description": "幂等解绑模型的预测下发配置。\n\nArgs: model_id, session, _manager。",
+        "description": "幂等解绑模型的预测下发配置。\n\nArgs: model_id, session, manager。",
         "operationId": "delete_publication_api_v1_platform_ac_models__model_id__publication_delete",
         "parameters": [
           {
@@ -34043,7 +35052,7 @@
         ]
       },
       "put": {
-        "description": "整份保存模型的预测下发配置并校验目标点位。\n\nArgs: model_id, payload, sessions, nodes, _manager。",
+        "description": "整份保存模型的预测下发配置并校验目标点位。\n\nArgs: model_id, payload, sessions, nodes, manager。",
         "operationId": "put_publication_api_v1_platform_ac_models__model_id__publication_put",
         "parameters": [
           {
@@ -53053,6 +54062,689 @@
         ]
       }
     },
+    "/api/v1/platform/rooms/{room_id}/shutdown-batches": {
+      "get": {
+        "description": "关机批次列表、当前批次、组合覆盖度、数据范围与指纹是否过期。",
+        "operationId": "list_shutdown_batches_api_v1_platform_rooms__room_id__shutdown_batches_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_source_range",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Source Range",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StartupBatchesOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "关机抽取批次与组合覆盖度",
+        "tags": [
+          "ac-shutdowns"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/shutdown-batches:rebuild": {
+      "post": {
+        "description": "建立新关机批次并排入月分片队列，立即返回批次 ID。",
+        "operationId": "rebuild_shutdown_batches_api_v1_platform_rooms__room_id__shutdown_batches_rebuild_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartupRebuildIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StartupRebuildOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "重算关机事件（入队）",
+        "tags": [
+          "ac-shutdowns"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/shutdown-episodes": {
+      "get": {
+        "description": "当前批次里的关机事件，最新在前，游标翻页。",
+        "operationId": "list_shutdown_episodes_api_v1_platform_rooms__room_id__shutdown_episodes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "in": "query",
+            "name": "running_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Running Set"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_excluded",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Excluded",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_prediction",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Prediction"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prediction_source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prediction Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model_version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_at__gte",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At  Gte"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_at__lt",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At  Lt"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CursorPage_ShutdownEpisodeOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "关机事件列表",
+        "tags": [
+          "ac-shutdowns"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/shutdown-exclusions/{started_at}": {
+      "delete": {
+        "description": "幂等取消一条关机人工排除。",
+        "operationId": "delete_shutdown_exclusion_api_v1_platform_rooms__room_id__shutdown_exclusions__started_at__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "started_at",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Started At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "取消关机人工排除",
+        "tags": [
+          "ac-shutdowns"
+        ]
+      },
+      "put": {
+        "description": "按自然键排除关机事件，重复调用覆盖。",
+        "operationId": "put_shutdown_exclusion_api_v1_platform_rooms__room_id__shutdown_exclusions__started_at__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "started_at",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Started At",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartupExclusionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StartupExclusionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "人工排除一次关机",
+        "tags": [
+          "ac-shutdowns"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/shutdown-prediction-backfills": {
+      "get": {
+        "description": "返回房间最近的历史关机预测补全任务记录。",
+        "operationId": "list_shutdown_prediction_backfills_api_v1_platform_rooms__room_id__shutdown_prediction_backfills_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StartupPredictionBackfillsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "历史关机预测补全任务列表",
+        "tags": [
+          "ac-shutdowns"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/shutdown-prediction-summary": {
+      "get": {
+        "description": "汇总房间可用关机事件的失标预测误差、模型版本与图表点位。",
+        "operationId": "get_shutdown_prediction_summary_api_v1_platform_rooms__room_id__shutdown_prediction_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "running_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Running Set"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prediction_source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prediction Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model_version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_at__gte",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At  Gte"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_at__lt",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At  Lt"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ShutdownPredictionSummaryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "历史/线上关机预测对比摘要",
+        "tags": [
+          "ac-shutdowns"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/shutdown-predictions:backfill": {
+      "post": {
+        "description": "使用房间当前生效关机模型异步补全历史关机事件预测值。",
+        "operationId": "backfill_shutdown_predictions_api_v1_platform_rooms__room_id__shutdown_predictions_backfill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartupPredictionBackfillIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StartupPredictionBackfillOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "补全房间历史关机预测（入队）",
+        "tags": [
+          "ac-shutdowns"
+        ]
+      }
+    },
     "/api/v1/platform/rooms/{room_id}/startup-batches": {
       "get": {
         "description": "查询房间的开机事件抽取批次与组合覆盖度。\n\nArgs: room_id, sessions, reader, _viewer, include_source_range。",
@@ -53251,6 +54943,99 @@
               ],
               "title": "Running Set"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_excluded",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Excluded",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_prediction",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Prediction"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prediction_source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prediction Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model_version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_at__gte",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At  Gte"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_at__lt",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At  Lt"
+            }
           }
         ],
         "responses": {
@@ -53385,6 +55170,247 @@
           }
         },
         "summary": "人工排除一次开机",
+        "tags": [
+          "ac-startups"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/startup-prediction-backfills": {
+      "get": {
+        "description": "返回该房间最近的历史预测补全任务记录。\n\nArgs: room_id, session, _viewer。",
+        "operationId": "list_startup_prediction_backfills_api_v1_platform_rooms__room_id__startup_prediction_backfills_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StartupPredictionBackfillsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "历史预测补全任务列表",
+        "tags": [
+          "ac-startups"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/startup-prediction-summary": {
+      "get": {
+        "description": "汇总房间可用开机事件的预测误差、模型版本与图表点位。\n\nArgs: room_id, session, filters, _viewer。",
+        "operationId": "get_startup_prediction_summary_api_v1_platform_rooms__room_id__startup_prediction_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "running_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Running Set"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prediction_source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prediction Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model_version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_at__gte",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At  Gte"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_at__lt",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At  Lt"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StartupPredictionSummaryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "历史/线上开机预测对比摘要",
+        "tags": [
+          "ac-startups"
+        ]
+      }
+    },
+    "/api/v1/platform/rooms/{room_id}/startup-predictions:backfill": {
+      "post": {
+        "description": "使用房间当前生效开机模型异步补全历史事件预测值。\n\nArgs: room_id, payload, session, timezone, gate。",
+        "operationId": "backfill_startup_predictions_api_v1_platform_rooms__room_id__startup_predictions_backfill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartupPredictionBackfillIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StartupPredictionBackfillOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "补全房间历史开机预测（入队）",
         "tags": [
           "ac-startups"
         ]

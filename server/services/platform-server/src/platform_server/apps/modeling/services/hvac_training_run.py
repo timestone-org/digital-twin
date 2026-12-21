@@ -48,12 +48,8 @@ def is_shutdown_training(
 def startup_batch(
     source: HvacStartupSourceConfig | HvacShutdownSourceConfig,
 ) -> uuid.UUID | None:
-    """返回开机训练源关联的预计算批次标识。Args: source。"""
-    return (
-        source.precomputed_batch_id
-        if isinstance(source, HvacStartupSourceConfig)
-        else None
-    )
+    """返回训练源关联的预计算事件批次标识。Args: source。"""
+    return source.precomputed_batch_id
 
 
 def require_workflow_training(permissions: frozenset[str]) -> None:
@@ -167,11 +163,7 @@ async def frozen_batch(
     source = _source(
         PipelineGraph.model_validate(previous.graph_snapshot), room_id
     )
-    return (
-        source.precomputed_batch_id
-        if isinstance(source, HvacStartupSourceConfig)
-        else None
-    )
+    return source.precomputed_batch_id
 
 
 async def start_hvac_run(

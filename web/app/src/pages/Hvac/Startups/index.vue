@@ -1,7 +1,14 @@
 <script setup lang="ts">
-/** @fileoverview 开机事件管理页面，提供按房间筛选、批次抽取、人工排除与曲线查看功能。 */
+/** @fileoverview 开关机事件管理页面，提供事件类型切换、房间筛选、批次抽取、人工排除、预测补全与曲线查看功能。 */
 import { computed, onMounted, ref, watch } from 'vue'
-import type { AcDataset, AcUnit, DtSegmentedOption } from '@dt/contracts'
+import { useRoute, useRouter } from 'vue-router'
+import type {
+  AcDataset,
+  AcUnit,
+  DtSegmentedOption,
+  ShutdownEpisode,
+  StartupEpisode,
+} from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
 import {
   DtButton,
@@ -22,12 +29,19 @@ import {
   PARTIAL_WORKSHOPS_HINT,
   useLocationPicker,
 } from '@/features/hvac/useLocationPicker'
+import { usePredictionBackfill } from '@/features/hvac/usePredictionBackfill'
 import BatchStatusStrip from './components/BatchStatusStrip.vue'
 import CoverageSidebar from './components/CoverageSidebar.vue'
 import EpisodeCurveDialog from './components/EpisodeCurveDialog.vue'
 import EpisodeTable from './components/EpisodeTable.vue'
 import ExclusionDialog from './components/ExclusionDialog.vue'
+import ShutdownEpisodeTable from './components/ShutdownEpisodeTable.vue'
 import StartupFilters from './components/StartupFilters.vue'
+import {
+  toShutdownEpisodeRows,
+  type EventKind,
+  type ShutdownEpisodeRow,
+} from './scripts/shutdownView'
 import {
   EPISODE_PAGE_SIZE,
   describeRebuild,
@@ -38,28 +52,49 @@ import {
 import { useEpisodeCurve } from './scripts/useEpisodeCurve'
 import { useStartupBatches } from './scripts/useStartupBatches'
 
+type ActiveRow = EpisodeRow | ShutdownEpisodeRow
+
+const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const picker = useLocationPicker('全部', { allowAllWorkshops: true })
 const units = useRacedFetch()
 const curve = useEpisodeCurve()
 
+const eventKind = ref<EventKind>(
+  route.query.tab === 'shutdown' ? 'shutdown' : 'startup',
+)
+const isShutdown = computed(() => eventKind.value === 'shutdown')
+const eventLabel = computed(() => (isShutdown.value ? '关机事件' : '开机事件'))
+
 const roomUnits = ref<AcUnit[]>([])
 const episodeSize = ref(EPISODE_PAGE_SIZE)
 const outcome = ref('')
 const combination = ref('')
-const excluding = ref<EpisodeRow | null>(null)
-const inspecting = ref<EpisodeRow | null>(null)
+const excluding = ref<ActiveRow | null>(null)
+const inspecting = ref<ActiveRow | null>(null)
 const serial = ref('')
 const busy = ref(false)
 const actionError = ref<string | null>(null)
 const rebuildFrom = ref('')
 const rebuildTo = ref('')
 
-const batches = useStartupBatches(() => picker.roomId.value)
+const batches = useStartupBatches(
+  () => picker.roomId.value,
+  () => eventKind.value,
+)
+const backfill = usePredictionBackfill(() => picker.roomId.value, {
+  kind: () => eventKind.value,
+  onCompleted: () => {
+    void activePages().refresh()
+  },
+})
+
 const BATCH_POLL_MS = 5000 // 抽取进行中的进度轮询间隔（毫秒）
 const batchPolling = useBusyPolling(() => batches.load(), BATCH_POLL_MS)
-const episodes = useCursorPages(
+
+const startupPages = useCursorPages<StartupEpisode, string>(
   (after) =>
     hvac.listStartupEpisodes(picker.roomId.value, {
       limit: episodeSize.value,
@@ -69,6 +104,20 @@ const episodes = useCursorPages(
     }),
   describeError,
 )
+const shutdownPages = useCursorPages<ShutdownEpisode, string>(
+  (after) =>
+    hvac.listShutdownEpisodes(picker.roomId.value, {
+      limit: episodeSize.value,
+      outcome: outcome.value || undefined,
+      running_set: combination.value || undefined,
+      ...(after === null ? {} : { after }),
+    }),
+  describeError,
+)
+
+function activePages() {
+  return isShutdown.value ? shutdownPages : startupPages
+}
 
 const roomOptions = computed(() => {
   const showWorkshop =
@@ -80,7 +129,10 @@ const roomOptions = computed(() => {
       label: showWorkshop ? `${room.workshop.name} · ${room.name}` : room.name,
     }))
 })
-const rows = computed(() => toEpisodeRows(episodes.items.value))
+const startupRows = computed(() => toEpisodeRows(startupPages.items.value))
+const shutdownRows = computed(() =>
+  toShutdownEpisodeRows(shutdownPages.items.value),
+)
 const datasets = ref<AcDataset[]>([])
 const metrics = computed(() => datasets.value.flatMap((item) => item.metrics))
 
@@ -92,12 +144,27 @@ const curveOptions = computed<DtSegmentedOption[]>(() => {
     .map((item) => ({ value: item, label: item }))
 })
 
-/** 刷新当前房间的批次、事件列表与空调清单。 */
-function reload(): void {
+/** 刷新当前房间的批次、事件列表、补全状态与空调清单。 */
+function reloadForRoom(): void {
   if (picker.roomId.value === '') return
   void batches.load()
-  void episodes.reload()
+  void activePages().reload()
   void loadUnits()
+  void backfill.load()
+}
+
+function switchKind(next: EventKind): void {
+  if (next === eventKind.value) return
+  eventKind.value = next
+  excluding.value = null
+  inspecting.value = null
+  outcome.value = ''
+  combination.value = ''
+  const nextQuery = {
+    ...route.query,
+    tab: next === 'shutdown' ? 'shutdown' : undefined,
+  }
+  void router.replace({ query: nextQuery })
 }
 
 /** 加载当前房间的空调台账列表。 */
@@ -119,10 +186,10 @@ function loadCurve(): void {
 }
 
 /**
- * 打开指定开机事件的曲线弹窗并选定默认空调。
+ * 打开指定开关机事件的曲线弹窗并选定默认空调。
  * @param row 待查看曲线的事件行
  */
-function onInspect(row: EpisodeRow): void {
+function onInspect(row: ActiveRow): void {
   inspecting.value = row
   curve.reset()
   const known = new Set(roomUnits.value.map((item) => item.serial))
@@ -141,10 +208,13 @@ async function submitExclusion(reason: string): Promise<void> {
   busy.value = true
   actionError.value = null
   try {
-    await hvac.putStartupExclusion(picker.roomId.value, row.id, reason)
+    const put = isShutdown.value
+      ? hvac.putShutdownExclusion
+      : hvac.putStartupExclusion
+    await put(picker.roomId.value, row.id, reason)
     excluding.value = null
     toast.success('已从训练样本中排除，事件记录仍保留在列表中。')
-    await episodes.refresh()
+    await activePages().refresh()
   } catch (caught) {
     actionError.value = describeError(caught)
   } finally {
@@ -153,32 +223,35 @@ async function submitExclusion(reason: string): Promise<void> {
 }
 
 /**
- * 确认并撤销指定开机事件的人工排除状态。
+ * 确认并撤销指定开关机事件的人工排除状态。
  * @param row 待撤销排除的事件行
  */
-async function restore(row: EpisodeRow): Promise<void> {
+async function restore(row: ActiveRow): Promise<void> {
   const confirmed = await confirm.ask({
     title: '撤销排除',
-    message: `撤销排除后，${row.started} 的开机事件将重新计入训练数据，原排除原因将被删除。`,
+    message: `撤销排除后，${row.started} 的${eventLabel.value}将重新计入训练数据，原排除原因将被删除。`,
     confirmText: '撤销排除',
     danger: true,
   })
   if (!confirmed) return
   try {
-    await hvac.deleteStartupExclusion(picker.roomId.value, row.id)
+    const remove = isShutdown.value
+      ? hvac.deleteShutdownExclusion
+      : hvac.deleteStartupExclusion
+    await remove(picker.roomId.value, row.id)
     toast.success('已撤销排除')
-    await episodes.refresh()
+    await activePages().refresh()
   } catch (caught) {
     toast.error(describeError(caught))
   }
 }
 
-/** 确认抽取范围并触发开机事件重新抽取。 */
+/** 确认抽取范围并触发开关机事件重新抽取。 */
 async function onRebuild(): Promise<void> {
   const range = { from: rebuildFrom.value, to: rebuildTo.value }
   if (rebuildRangeProblem(range) !== null) return
   const confirmed = await confirm.ask({
-    title: '开始抽取',
+    title: `开始抽取${eventLabel.value}`,
     message: describeRebuild(range, batches.sourceRange.value),
     confirmText: '开始抽取',
   })
@@ -208,29 +281,61 @@ watch(
   { immediate: true },
 )
 
+async function onBackfill(): Promise<void> {
+  const label = isShutdown.value ? '关机' : '开机'
+  const confirmed = await confirm.ask({
+    title: '补全历史预测',
+    message: `将使用房间当前生效的${label}模型，仅为尚无预测时长的历史${label}事件补全预测值；已有真实记录不会被覆盖。`,
+    confirmText: '开始补全',
+  })
+  if (!confirmed) return
+  await backfill.trigger(false)
+}
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    const target: EventKind = tab === 'shutdown' ? 'shutdown' : 'startup'
+    if (target !== eventKind.value) {
+      eventKind.value = target
+      outcome.value = ''
+      combination.value = ''
+    }
+  },
+)
+
+watch(eventKind, () => {
+  if (picker.roomId.value === '') return
+  void batches.load()
+  void activePages().reload()
+  void backfill.load()
+})
 watch(
   () => picker.roomId.value,
   () => {
     const hadFilter = combination.value !== ''
     combination.value = ''
     if (!hadFilter) {
-      reload()
+      reloadForRoom()
       return
     }
     if (picker.roomId.value === '') return
     void batches.load()
     void loadUnits()
+    void backfill.load()
   },
 )
+
 watch([outcome, combination, episodeSize], () => {
-  if (picker.roomId.value !== '') void episodes.reload()
+  if (picker.roomId.value !== '') void activePages().reload()
 })
 watch(serial, loadCurve)
+
 watch(
   () => batches.isRunning.value,
   (running, was) => {
     batchPolling.sync(running)
-    if (was && !running) void episodes.refresh()
+    if (was && !running) void activePages().refresh()
   },
 )
 
@@ -244,9 +349,17 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell title="开机事件" subtitle="每一次从全停到达标的过程，供人工核对">
+  <AppShell
+    title="开关机事件"
+    :subtitle="
+      isShutdown
+        ? '每一次从运行切至全停并追踪首次失标的过程，供人工核对与关机建模'
+        : '每一次从全停到达标的过程，供人工核对与开机建模'
+    "
+  >
     <div class="flex h-full min-h-0 flex-col gap-3">
       <StartupFilters
+        :event-kind="eventKind"
         :workshop-id="picker.workshopId.value"
         :workshop-options="picker.workshopOptions.value"
         :room-id="picker.roomId.value"
@@ -254,6 +367,7 @@ onMounted(() => {
         :outcome="outcome"
         :combination="combination"
         :coverage="batches.coverage.value"
+        @update:event-kind="switchKind"
         @update:workshop-id="picker.select($event)"
         @update:room-id="picker.roomId.value = $event"
         @update:outcome="outcome = $event"
@@ -272,21 +386,29 @@ onMounted(() => {
         v-if="picker.roomId.value === '' && !picker.error.value"
         intent="info"
       >
-        开机事件是房间级的。请选择房间查看开机记录，也可以先按车间筛选。
+        {{ eventLabel }}是房间级的。请选择房间查看{{
+          eventLabel
+        }}记录，也可以先按车间筛选。
       </DtNotice>
 
       <template v-else-if="picker.roomId.value !== ''">
         <BatchStatusStrip
+          :event-kind="eventKind"
           :batch="batches.current.value"
           :loading="batches.loading.value"
           :is-stale="batches.isStale.value"
           :rebuilding="batches.rebuilding.value"
+          :backfill="{
+            job: backfill.latest.value,
+            submitting: backfill.submitting.value,
+          }"
           :from="rebuildFrom"
           :to="rebuildTo"
           :source-range="batches.sourceRange.value"
           :source-checks="batches.sourceChecks.value"
           @retry="batches.load()"
           @rebuild="onRebuild"
+          @backfill="onBackfill"
           @update:from="rebuildFrom = $event"
           @update:to="rebuildTo = $event"
         />
@@ -301,7 +423,7 @@ onMounted(() => {
           class="min-h-0 flex-1"
           :panes="[
             { id: 'coverage', label: '组合覆盖', size: 1, minSize: 220 },
-            { id: 'episodes', label: '开机事件', size: 3, minSize: 320 },
+            { id: 'episodes', label: eventLabel, size: 3, minSize: 320 },
           ]"
           :stack-at="900"
           storage-key="dt.hvac-startups.layout"
@@ -314,16 +436,32 @@ onMounted(() => {
             />
           </template>
           <template #episodes>
-            <EpisodeTable
-              :rows="rows"
-              :loading="episodes.loading.value"
-              :page="episodes.pageNumber.value"
+            <ShutdownEpisodeTable
+              v-if="isShutdown"
+              :rows="shutdownRows"
+              :loading="shutdownPages.loading.value"
+              :page="shutdownPages.pageNumber.value"
               :size="episodeSize"
-              :has-next="episodes.hasNext.value"
-              :error="episodes.problem.value"
-              @update:page="episodes.goToPage"
+              :has-next="shutdownPages.hasNext.value"
+              :error="shutdownPages.problem.value"
+              @update:page="shutdownPages.goToPage"
               @update:size="episodeSize = $event"
-              @retry="episodes.reload"
+              @retry="shutdownPages.reload"
+              @inspect="onInspect"
+              @exclude="excluding = $event"
+              @restore="restore"
+            />
+            <EpisodeTable
+              v-else
+              :rows="startupRows"
+              :loading="startupPages.loading.value"
+              :page="startupPages.pageNumber.value"
+              :size="episodeSize"
+              :has-next="startupPages.hasNext.value"
+              :error="startupPages.problem.value"
+              @update:page="startupPages.goToPage"
+              @update:size="episodeSize = $event"
+              @retry="startupPages.reload"
               @inspect="onInspect"
               @exclude="excluding = $event"
               @restore="restore"
@@ -335,6 +473,7 @@ onMounted(() => {
 
     <PermGuard :codes="[PERMISSION_CODES.acManage]">
       <ExclusionDialog
+        :event-kind="eventKind"
         :model-value="excluding !== null"
         :started-at="excluding?.started ?? ''"
         :busy="busy"
@@ -345,6 +484,7 @@ onMounted(() => {
     </PermGuard>
 
     <EpisodeCurveDialog
+      :event-kind="eventKind"
       :model-value="inspecting !== null"
       :row="inspecting"
       :units="roomUnits"

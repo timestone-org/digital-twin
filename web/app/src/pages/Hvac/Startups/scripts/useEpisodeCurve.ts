@@ -1,11 +1,17 @@
 /** @fileoverview 单次开机事件温湿度过程曲线的数据加载与序列转换逻辑。 */
 import { ref, type Ref } from 'vue'
-import type { AcMetric, RawSample, StartupEpisode } from '@dt/contracts'
+import type {
+  AcMetric,
+  RawSample,
+  ShutdownEpisode,
+  StartupEpisode,
+} from '@dt/contracts'
 import type { DtChartPoint, DtChartSeries } from '@dt/ui'
 
 import * as hvac from '@/api/hvac'
 import { describeError } from '@/composables/useAsyncList'
 import { useRacedFetch, type RacedFetch } from '@/composables/useRacedFetch'
+import { shutdownCurveWindow } from './shutdownView'
 import { curveWindow } from './startupView'
 
 const CURVE_METRICS = ['workshop_temp_avg', 'workshop_humidity_avg'] as const // 曲线展示的核心温湿度指标键
@@ -17,7 +23,7 @@ export interface EpisodeCurve {
   error: Ref<string | null>
   load: (
     acUnitId: string,
-    episode: StartupEpisode,
+    episode: StartupEpisode | ShutdownEpisode,
     metrics: readonly AcMetric[],
   ) => Promise<void>
   reset: () => void
@@ -85,21 +91,30 @@ function toSeries(
   })
 }
 
+function resolveWindow(episode: StartupEpisode | ShutdownEpisode): {
+  from: string
+  to: string
+} {
+  return 'lost_at' in episode
+    ? shutdownCurveWindow(episode)
+    : curveWindow(episode)
+}
+
 /**
- * 按指定空调与开机事件时间窗加载温湿度曲线数据。
+ * 按指定空调与开关机事件时间窗加载温湿度曲线数据。
  * @param state 曲线状态
  * @param acUnitId 空调 ID
- * @param episode 目标开机事件
+ * @param episode 目标开关机事件
  * @param metrics 指标元数据目录
  */
 async function load(
   state: CurveState,
   acUnitId: string,
-  episode: StartupEpisode,
+  episode: StartupEpisode | ShutdownEpisode,
   metrics: readonly AcMetric[],
 ): Promise<void> {
   state.loading.value = true
-  const window = curveWindow(episode)
+  const window = resolveWindow(episode)
   await state.raced.run(
     () => hvac.listRawSamples(acUnitId, { ...window, limit: 200 }),
     {

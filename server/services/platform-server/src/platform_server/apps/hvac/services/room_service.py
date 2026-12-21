@@ -112,7 +112,7 @@ async def delete_room(session: AsyncSession, *, room_id: uuid.UUID) -> None:
     if await ac_unit_crud.count_by_room(session, room.id) > 0:
         raise RoomNotEmpty("该房间里还有空调，请先把它们改派到别的房间")
     if await room_crud.has_history(session, room.id):
-        raise RoomNotEmpty("该房间还有模型或开机事件记录，不能删除")
+        raise RoomNotEmpty("该房间还有模型或开关机事件记录，不能删除")
     await room_crud.delete(session, room)
     try:
         await session.flush()

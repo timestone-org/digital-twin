@@ -65,6 +65,7 @@ async function fixtures(page: Page) {
     ['ac-models/m2', model({ ...first, id: 'm2' })],
     ['ac-models/m2/predictions', pageOf([])],
     ['rooms/r1/startup-batches', { items: [], coverage: [], current: null }],
+    ['rooms/r1/shutdown-batches', { items: [], coverage: [], current: null }],
   ])
   await page.route('**/api/v1/platform/**', async (route: Route) => {
     const resource =

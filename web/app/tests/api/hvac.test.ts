@@ -382,6 +382,69 @@ describe('开机事件', () => {
   })
 })
 
+/** 关机事件接口测试。 */
+describe('关机事件', () => {
+  it('关机事件列表与批次挂在房间下，支持游标与排除/重算/补全', async () => {
+    await hvac.listShutdownEpisodes('r1', {
+      outcome: 'usable',
+      running_set: 'K01,K02',
+      after: 'CURSOR-2',
+      limit: 50,
+    })
+    expect(call()[0]).toBe('/rooms/r1/shutdown-episodes')
+    expect(call()[1].query).toEqual({
+      outcome: 'usable',
+      running_set: 'K01,K02',
+      after: 'CURSOR-2',
+      limit: 50,
+    })
+
+    await hvac.getShutdownBatches('r1', { includeSourceRange: false })
+    expect(call()[0]).toBe('/rooms/r1/shutdown-batches')
+    expect(call()[1].query).toEqual({ include_source_range: false })
+
+    await hvac.rebuildShutdownBatches('r1', {
+      window_start: FROM,
+      window_end: TO,
+    })
+    expect(call()[0]).toBe('/rooms/r1/shutdown-batches:rebuild')
+    expect(call()[1].method).toBe('POST')
+
+    await hvac.putShutdownExclusion('r1', FROM, '计划检修')
+    expect(call()[0]).toBe(
+      `/rooms/r1/shutdown-exclusions/${encodeURIComponent(FROM)}`,
+    )
+    expect(call()[1].method).toBe('PUT')
+    expect(call()[1].body).toEqual({ reason: '计划检修' })
+
+    await hvac.getShutdownPredictionSummary('r1', {
+      prediction_source: 'recorded',
+    })
+    expect(call()[0]).toBe('/rooms/r1/shutdown-prediction-summary')
+    expect(call()[1].query).toEqual({ prediction_source: 'recorded' })
+
+    await hvac.listShutdownPredictionBackfills('r1')
+    expect(call()[0]).toBe('/rooms/r1/shutdown-prediction-backfills')
+
+    await hvac.backfillShutdownPredictions('r1', {
+      should_recompute_backfilled: true,
+    })
+    expect(call()[0]).toBe('/rooms/r1/shutdown-predictions:backfill')
+    expect(call()[1].method).toBe('POST')
+    expect(call()[1].body).toEqual({ should_recompute_backfilled: true })
+  })
+
+  it('撤销关机排除走 request（204 无响应体）', async () => {
+    await hvac.deleteShutdownExclusion('r1', FROM)
+    expect(call()[0]).toBe(
+      `/rooms/r1/shutdown-exclusions/${encodeURIComponent(FROM)}`,
+    )
+    expect(call()[1].method).toBe('DELETE')
+    expect(vi.mocked(client.requestData)).not.toHaveBeenCalled()
+    expect(vi.mocked(client.request)).toHaveBeenCalledTimes(1)
+  })
+})
+
 /** 达标时长模型接口测试。 */
 describe('达标时长模型面', () => {
   /** 验证按房间筛选的模型列表请求。 */

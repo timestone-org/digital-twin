@@ -5,7 +5,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import and_, delete, false, func, not_, or_, select, true
+from sqlalchemy import (
+    Select,
+    and_,
+    delete,
+    exists,
+    false,
+    func,
+    not_,
+    or_,
+    select,
+    true,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -33,6 +44,12 @@ class EpisodePage:
     before: datetime | None = None
     outcome: str | None = None
     running_set: tuple[str, ...] | None = None
+    prediction_source: str | None = None
+    model_version_id: uuid.UUID | None = None
+    started_at_gte: datetime | None = None
+    started_at_lt: datetime | None = None
+    should_include_excluded: bool = True
+    has_prediction: bool | None = None
 
 
 class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
@@ -68,6 +85,14 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
                     "outcome": statement.excluded.outcome,
                     "readings": statement.excluded.readings,
                     "idle_minutes": statement.excluded.idle_minutes,
+                    "predicted_duration_minutes": (
+                        statement.excluded.predicted_duration_minutes
+                    ),
+                    "predicted_model_id": statement.excluded.predicted_model_id,
+                    "predicted_model_version_id": (
+                        statement.excluded.predicted_model_version_id
+                    ),
+                    "prediction_source": statement.excluded.prediction_source,
                     "updated_at": func.now(),
                 },
             )
@@ -140,17 +165,7 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
 
         Args: session, batch_id, window, assessment。
         """
-        statement = select(AcStartupEpisode).where(
-            AcStartupEpisode.batch_id == batch_id
-        )
-        if window.outcome is not None:
-            statement = statement.where(
-                _matches_outcome(window.outcome, assessment)
-            )
-        if window.running_set is not None:
-            statement = statement.where(
-                AcStartupEpisode.running_set == list(window.running_set)
-            )
+        statement = _filtered_episodes(batch_id, window, assessment)
         if window.before is not None:
             statement = statement.where(
                 AcStartupEpisode.started_at < window.before
@@ -161,6 +176,38 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
             )
         )
         return list(result.scalars().all())
+
+    async def list_filtered_by_batch(
+        self,
+        session: AsyncSession,
+        batch_id: uuid.UUID,
+        *,
+        filters: EpisodePage,
+        assessment: ColdStartAssessment | None = None,
+    ) -> list[AcStartupEpisode]:
+        """按过滤条件读取批次内事件，按起始时刻升序。
+
+        Args: session, batch_id, filters, assessment。
+        """
+        statement = _filtered_episodes(batch_id, filters, assessment)
+        result = await session.execute(
+            statement.order_by(AcStartupEpisode.started_at.asc())
+        )
+        return list(result.scalars().all())
+
+    async def count_missing_predictions(
+        self, session: AsyncSession, batch_id: uuid.UUID
+    ) -> int:
+        """统计一个批次内尚未写入预测值的事件数。Args: session, batch_id。"""
+        result = await session.execute(
+            select(func.count())
+            .select_from(AcStartupEpisode)
+            .where(
+                AcStartupEpisode.batch_id == batch_id,
+                AcStartupEpisode.predicted_duration_minutes.is_(None),
+            )
+        )
+        return int(result.scalar_one())
 
     async def coverage(
         self,
@@ -197,6 +244,72 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
             .group_by(AcStartupEpisode.outcome)
         )
         return {outcome: int(total) for outcome, total in rows.all()}
+
+
+def _filtered_episodes(
+    batch_id: uuid.UUID,
+    window: EpisodePage,
+    assessment: ColdStartAssessment | None,
+) -> Select[tuple[AcStartupEpisode]]:
+    """按筛选条件拼接事件查询。Args: batch_id, window, assessment。"""
+    statement = select(AcStartupEpisode).where(
+        AcStartupEpisode.batch_id == batch_id
+    )
+    if window.outcome is not None:
+        statement = statement.where(
+            _matches_outcome(window.outcome, assessment)
+        )
+    if window.running_set is not None:
+        # 组合按 serial 升序存，等值比较才稳定
+        statement = statement.where(
+            AcStartupEpisode.running_set == list(window.running_set)
+        )
+    statement = _apply_prediction_filters(statement, window)
+    if not window.should_include_excluded:
+        statement = statement.where(~_is_excluded_episode())
+    return statement
+
+
+def _apply_prediction_filters(
+    statement: Select[tuple[AcStartupEpisode]], window: EpisodePage
+) -> Select[tuple[AcStartupEpisode]]:
+    """拼接预测来源、版本与时间窗条件。Args: statement, window。"""
+    if window.prediction_source is not None:
+        statement = statement.where(
+            AcStartupEpisode.prediction_source == window.prediction_source
+        )
+    if window.model_version_id is not None:
+        statement = statement.where(
+            AcStartupEpisode.predicted_model_version_id
+            == window.model_version_id
+        )
+    if window.started_at_gte is not None:
+        statement = statement.where(
+            AcStartupEpisode.started_at >= window.started_at_gte
+        )
+    if window.started_at_lt is not None:
+        statement = statement.where(
+            AcStartupEpisode.started_at < window.started_at_lt
+        )
+    if window.has_prediction is True:
+        statement = statement.where(
+            AcStartupEpisode.predicted_duration_minutes.is_not(None)
+        )
+    elif window.has_prediction is False:
+        statement = statement.where(
+            AcStartupEpisode.predicted_duration_minutes.is_(None)
+        )
+    return statement
+
+
+def _is_excluded_episode() -> ColumnElement[bool]:
+    """该开机事件是否存在对应人工排除记录。"""
+    return exists(
+        select(AcStartupExclusion.id).where(
+            AcStartupExclusion.room_id == AcStartupEpisode.room_id,
+            AcStartupExclusion.started_at == AcStartupEpisode.started_at,
+        )
+    )
 
 
 def _matches_outcome(
@@ -376,6 +489,10 @@ def _episode_values(episode: AcStartupEpisode) -> dict[str, object]:
         "outcome": episode.outcome,
         "readings": dict(episode.readings),
         "idle_minutes": episode.idle_minutes,
+        "predicted_duration_minutes": episode.predicted_duration_minutes,
+        "predicted_model_id": episode.predicted_model_id,
+        "predicted_model_version_id": episode.predicted_model_version_id,
+        "prediction_source": episode.prediction_source,
     }
 
 

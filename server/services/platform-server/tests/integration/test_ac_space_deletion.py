@@ -8,6 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.hvac.models import AcUnit, Room, Workshop
 from platform_server.apps.hvac.schemas import TimeWindow
+from platform_server.apps.hvac.services.ac_shutdown_rules import (
+    ShutdownExtractionRules,
+)
+from platform_server.apps.hvac.services.ac_shutdown_service import (
+    request_shutdown_rebuild,
+)
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.ac_startup_service import (
     request_rebuild,
@@ -99,6 +105,33 @@ async def test_a_room_with_startup_history_is_rejected_with_409(
         room_id=room.id,
         window=WINDOW,
         rules=ExtractionRules(),
+        timezone="Asia/Shanghai",
+    )
+    removed = await app_client.delete(f"{PREFIX}/ac-units/{unit.id}")
+    assert removed.status_code == 204, removed.text
+    blocked = await app_client.delete(f"{PREFIX}/rooms/{room.id}")
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["code"] == ROOM_NOT_EMPTY
+
+
+async def test_a_room_with_shutdown_history_is_rejected_with_409(
+    app_client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    """房间有过关机抽取批次时同样拒删，不撞外键 500。"""
+    workshop = Workshop(name=f"有关机历史车间{uuid.uuid4().hex[:8]}")
+    db_session.add(workshop)
+    await db_session.flush()
+    room = Room(workshop_id=workshop.id, name="有关机历史房")
+    db_session.add(room)
+    await db_session.flush()
+    unit = AcUnit(room_id=room.id, serial="AC-SD-HISTORY", name="关机历史机")
+    db_session.add(unit)
+    await db_session.flush()
+    await request_shutdown_rebuild(
+        db_session,
+        room_id=room.id,
+        window=WINDOW,
+        rules=ShutdownExtractionRules(),
         timezone="Asia/Shanghai",
     )
     removed = await app_client.delete(f"{PREFIX}/ac-units/{unit.id}")

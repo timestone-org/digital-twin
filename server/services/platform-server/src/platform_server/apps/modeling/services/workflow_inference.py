@@ -33,6 +33,7 @@ __all__ = [
     "lock_regressions",
     "regressions_by_id",
     "regressions_for_scope",
+    "version_labels_by_id",
 ]
 
 
@@ -120,3 +121,13 @@ async def regressions_by_id(
         for record in records
         if (version := _freeze(record)) is not None
     }
+
+
+async def version_labels_by_id(
+    session: AsyncSession, version_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, tuple[str, int]]:
+    """批量读取版本名称与版本号，用于历史预测对比展示。
+
+    Args: session, version_ids。
+    """
+    return await workflow_regression.labels_by_ids(session, version_ids)

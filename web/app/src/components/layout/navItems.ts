@@ -181,7 +181,7 @@ const ALL_NAV_ITEMS: readonly NavItem[] = [
       },
       {
         key: 'hvac-startups',
-        label: '开机事件',
+        label: '开关机事件',
         icon: 'activity',
         to: '/hvac/startups',
         permission: [PERMISSION_CODES.acView],

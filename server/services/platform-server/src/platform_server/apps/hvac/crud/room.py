@@ -9,10 +9,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import CrudBase
 from platform_server.apps.hvac.models import (
     AcModel,
+    AcShutdownBatch,
+    AcShutdownExclusion,
+    AcShutdownPrediction,
+    AcShutdownPredictionBackfill,
     AcStartupBatch,
     AcStartupExclusion,
+    AcStartupPrediction,
+    AcStartupPredictionBackfill,
     AcUnit,
     Room,
+    RoomShutdownModelHistory,
+    RoomStartupModelHistory,
     Workshop,
 )
 
@@ -68,6 +76,30 @@ class RoomCrud(CrudBase[Room]):
             select(AcStartupBatch.id).where(AcStartupBatch.room_id == room_id),
             select(AcStartupExclusion.id).where(
                 AcStartupExclusion.room_id == room_id
+            ),
+            select(AcStartupPrediction.id).where(
+                AcStartupPrediction.room_id == room_id
+            ),
+            select(RoomStartupModelHistory.id).where(
+                RoomStartupModelHistory.room_id == room_id
+            ),
+            select(AcStartupPredictionBackfill.id).where(
+                AcStartupPredictionBackfill.room_id == room_id
+            ),
+            select(AcShutdownBatch.id).where(
+                AcShutdownBatch.room_id == room_id
+            ),
+            select(AcShutdownExclusion.id).where(
+                AcShutdownExclusion.room_id == room_id
+            ),
+            select(AcShutdownPrediction.id).where(
+                AcShutdownPrediction.room_id == room_id
+            ),
+            select(RoomShutdownModelHistory.id).where(
+                RoomShutdownModelHistory.room_id == room_id
+            ),
+            select(AcShutdownPredictionBackfill.id).where(
+                AcShutdownPredictionBackfill.room_id == room_id
             ),
         )
         result = await session.execute(select(exists(dependents)))

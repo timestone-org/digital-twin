@@ -132,18 +132,28 @@ class HvacStartupSourceConfig(HvacSourceConfig):
 
 
 class HvacShutdownSourceConfig(HvacSourceConfig):
-    """从有限的 EMS 时间窗抽取停机样本。"""
+    """从已记录的关机事件批次读取停机训练样本。"""
 
-    lookback_days: int = Field(
-        default=14,
+    precomputed_batch_id: uuid.UUID | None = Field(
+        default=None,
+        title="已计算的关机批次",
+        description="选择已完成的关机批次，沿用已存标签；留空时校验并使用当前关机批次。",
+    )
+    should_exclude_manual: bool = Field(
+        default=True,
+        title="排除人工标记",
+        description="是否剔除在开关机事件页人工排除的关机事件",
+    )
+    lookback_days: int | None = Field(
+        default=None,
         ge=1,
-        le=90,
-        title="回看天数",
-        description="最多 90 天，训练按连续时间段依次读取",
+        le=3650,
+        title="回看天数（可选）",
+        description="留空使用整个关机批次；填写后仅保留截止时刻前若干天的已记录事件",
     )
     until: AwareDatetime | None = Field(
         default=None,
-        title="历史窗口结束时刻",
+        title="历史窗口结束时刻（可选）",
         description=(
             "带时区的 RFC3339 时刻，例如 2026-08-07T00:00:00+08:00。"
             "留空使用训练时刻。"
@@ -280,10 +290,12 @@ class HvacStartupEvents(HvacFrameOutput):
 
 @register_operator
 class HvacShutdownSource(HvacFrameOutput):
-    """输出空调停机后的观测特征帧。"""
+    """输出已记录关机批次中的停机观测特征帧。"""
 
     CODE = SHUTDOWN_SOURCE  # 算子编码
     NAME = "空调停机观测"  # 算子显示名
     # 算子描述
-    DESCRIPTION = "读取全停观测，可训练达标维持下界或首次实测失标所需分钟数"
+    DESCRIPTION = (
+        "读取已记录的关机事件批次，可训练达标维持下界或首次实测失标所需分钟数"
+    )
     CONFIG_MODEL = HvacShutdownSourceConfig  # 参数模型

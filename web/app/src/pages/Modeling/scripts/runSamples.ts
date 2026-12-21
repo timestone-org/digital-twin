@@ -109,6 +109,7 @@ export async function readRunSamples(
   const parsed = previewOf(metrics)
   const metricsPreview =
     parsed.kind === 'metrics' && parsed.task === 'regression' ? parsed : null
+  // 训练段加权会重复行，测试段在切分后还可能过滤样本。
   const testing =
     count(metrics['evaluation_sample_rows']) ?? rows(split['test'])
   return {

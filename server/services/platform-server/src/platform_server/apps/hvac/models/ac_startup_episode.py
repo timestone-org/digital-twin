@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -20,10 +21,12 @@ from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.startups import (
     OUTCOME_USABLE,
     OUTCOMES,
+    PREDICTION_SOURCES,
     sql_values,
 )
 
 _OUTCOME_VALUES = sql_values(OUTCOMES)  # 合法开机事件结果取值列表
+_PREDICTION_SOURCE_VALUES = sql_values(PREDICTION_SOURCES)  # 预测来源取值列表
 
 
 class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -54,6 +57,18 @@ class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
         JSONB, nullable=False
     )
     idle_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # 对应开机时刻生效模型的预测达标分钟数（历史事件可由当前模型补全）。
+    # ⚠ NULL 表示无法预测或尚未补全，0.0 表示预测即时达标，绝不写 -1
+    predicted_duration_minutes: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    predicted_model_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    predicted_model_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    prediction_source: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint(
@@ -82,6 +97,26 @@ class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "idle_minutes IS NULL OR idle_minutes >= 0",
             name="idle_nonnegative",
+        ),
+        CheckConstraint(
+            "predicted_duration_minutes IS NULL "
+            "OR predicted_duration_minutes >= 0",
+            name="predicted_nonnegative",
+        ),
+        CheckConstraint(
+            "prediction_source IS NULL "
+            f"OR prediction_source IN ({_PREDICTION_SOURCE_VALUES})",
+            name="pred_source_known",
+        ),
+        CheckConstraint(
+            "(predicted_duration_minutes IS NULL) "
+            "= (prediction_source IS NULL)",
+            name="pred_pair",
+        ),
+        CheckConstraint(
+            "predicted_duration_minutes IS NULL "
+            "OR predicted_model_version_id IS NOT NULL",
+            name="pred_version",
         ),
         Index("ix_hvac_ac_startup_episodes_room_id", "room_id"),
     )

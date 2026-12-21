@@ -36,6 +36,10 @@ class StartupEpisodeOut(OutputModel):
     compliance: list[EffectiveComplianceOut] = Field(
         default_factory=list[EffectiveComplianceOut]
     )
+    predicted_duration_minutes: float | None = None
+    predicted_model_id: uuid.UUID | None = None
+    predicted_model_version_id: uuid.UUID | None = None
+    prediction_source: Literal["recorded", "backfilled"] | None = None
 
 
 class StartupBatchOut(OutputModel):

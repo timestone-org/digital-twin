@@ -29,6 +29,7 @@ from platform_server.apps.hvac.schemas.ac_workflow_binding import (
     AcWorkflowCandidateOut,
 )
 from platform_server.apps.hvac.services import (
+    ac_room_model_timeline,
     ac_shutdown_loss,
     ac_training_schedule,
     ac_workflow,
@@ -141,7 +142,7 @@ async def put_workflow_bindings(
     Args: model_id, payload, session, manager, timezone。
     """
     return ok(
-        await ac_workflow.save_bindings(
+        await ac_room_model_timeline.save_bindings_and_record(
             session,
             model_id,
             payload,

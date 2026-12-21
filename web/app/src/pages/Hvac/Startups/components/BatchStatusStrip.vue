@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import type {
   SourceRange,
   StartupBatch,
+  StartupPredictionBackfill,
   StartupSourceCheck,
 } from '@dt/contracts'
 import { PERMISSION_CODES } from '@dt/contracts'
@@ -20,29 +21,50 @@ import PageWarning from '@/components/layout/PageWarning.vue'
 import SourceChecks from './SourceChecks.vue'
 import PermGuard from '@/components/PermGuard.vue'
 import {
+  backfillProgress,
+  isBackfillActive,
+} from '@/features/hvac/startupPredictionComparison'
+import {
   batchProgress,
   describeSourceRange,
   formatWindow,
   isFullHistory,
   rebuildRangeProblem,
 } from '../scripts/startupView'
+import type { EventKind } from '../scripts/shutdownView'
 
-const props = defineProps<{
-  batch: StartupBatch | null
-  /** 批次是否正在加载中。 */
-  loading?: boolean
-  isStale: boolean
-  rebuilding: boolean
-  /** 抽取时间范围，两端为空表示全部可用历史。 */
-  from: string
-  to: string
-  /** 房间可用历史范围并集。 */
-  sourceRange: SourceRange | null
-  sourceChecks?: StartupSourceCheck[] | null
-}>()
+interface BackfillStatus {
+  job: StartupPredictionBackfill | null
+  submitting: boolean
+}
+
+const props = withDefaults(
+  defineProps<{
+    eventKind?: EventKind
+    batch: StartupBatch | null
+    /** 批次是否正在加载中。 */
+    loading?: boolean
+    isStale: boolean
+    rebuilding: boolean
+    /** 抽取时间范围，两端为空表示全部可用历史。 */
+    from: string
+    to: string
+    /** 房间可用历史范围并集。 */
+    sourceRange: SourceRange | null
+    sourceChecks?: StartupSourceCheck[] | null
+    /** 最近一次历史预测补全任务与提交状态。 */
+    backfill?: BackfillStatus
+  }>(),
+  { eventKind: 'startup' },
+)
+
+const eventLabel = computed(() =>
+  props.eventKind === 'shutdown' ? '关机事件' : '开机事件',
+)
 
 const emit = defineEmits<{
   rebuild: []
+  backfill: []
   retry: []
   'update:from': [value: string]
   'update:to': [value: string]
@@ -59,6 +81,9 @@ const progress = computed(() =>
   props.batch === null ? 0 : batchProgress(props.batch),
 )
 const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
+const backfillJob = computed(() => props.backfill?.job ?? null)
+const isBackfillRunning = computed(() => isBackfillActive(backfillJob.value))
+const backfillPercent = computed(() => backfillProgress(backfillJob.value))
 </script>
 
 <template>
@@ -70,7 +95,7 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
         <span class="text-text-disabled">正在读取抽取批次…</span>
       </template>
       <template v-else-if="batch === null">
-        <span class="text-text-secondary">暂无开机事件抽取记录</span>
+        <span class="text-text-secondary">暂无{{ eventLabel }}抽取记录</span>
       </template>
       <template v-else>
         <DtTag :intent="batch.status === 'failed' ? 'danger' : 'neutral'">
@@ -81,7 +106,7 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
           抽取逻辑 v{{ batch.logic_version }}
           <DtHelpTip
             label="抽取逻辑"
-            text="用于标识开机事件的判定规则。只有抽取逻辑发生变化时才更新版本，使用相同规则重复抽取不会改变版本号。"
+            :text="`用于标识${eventLabel}的判定规则。只有抽取逻辑发生变化时才更新版本，使用相同规则重复抽取不会改变版本号。`"
           />
         </span>
       </template>
@@ -128,16 +153,29 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
             </span>
           </div>
         </template>
-        <DtButton
-          class="ml-auto self-end"
-          size="sm"
-          variant="outline"
-          :loading="rebuilding"
-          :disabled="isRunning || rangeProblem !== null || sourceRange === null"
-          @click="emit('rebuild')"
-        >
-          {{ batch === null ? '开始抽取' : '重新抽取' }}
-        </DtButton>
+        <div class="ml-auto flex items-center gap-2 self-end">
+          <DtButton
+            v-if="batch !== null"
+            size="sm"
+            variant="outline"
+            :loading="backfill?.submitting ?? false"
+            :disabled="isRunning || isBackfillRunning"
+            @click="emit('backfill')"
+          >
+            补全历史预测
+          </DtButton>
+          <DtButton
+            size="sm"
+            variant="outline"
+            :loading="rebuilding"
+            :disabled="
+              isRunning || rangeProblem !== null || sourceRange === null
+            "
+            @click="emit('rebuild')"
+          >
+            {{ batch === null ? '开始抽取' : '重新抽取' }}
+          </DtButton>
+        </div>
       </div>
       <p v-if="rangeProblem" role="alert" class="m-0 text-xs text-state-danger">
         {{ rangeProblem }}
@@ -153,16 +191,28 @@ const unmatched = computed(() => props.batch?.unmatched_exclusion_count ?? 0)
         </span>
       </div>
 
+      <div
+        v-if="isBackfillRunning && backfillJob"
+        class="flex items-center gap-2"
+      >
+        <DtProgress class="flex-1" :value="backfillPercent" />
+        <span class="text-xs text-text-secondary tabular-nums">
+          正在补全历史预测 {{ backfillJob.processed_count }} /
+          {{ backfillJob.total_count }}（已生成
+          {{ backfillJob.predicted_count }}）
+        </span>
+      </div>
+
       <PageWarning
         v-if="isStale"
-        title="开机事件需要重新抽取"
+        :title="`${eventLabel}需要重新抽取`"
         message="抽取参数或判定逻辑已更改，当前数据仍按旧规则计算。请重新抽取。"
       />
 
       <PageWarning
         v-if="unmatched > 0"
         title="人工排除记录未匹配"
-        :message="`有 ${unmatched} 条人工排除在本批次中没有匹配的开机事件，请复核。`"
+        :message="`有 ${unmatched} 条人工排除在本批次中没有匹配的${eventLabel}，请复核。`"
       />
 
       <DtNotice v-if="batch.status === 'failed'" intent="danger">

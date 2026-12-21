@@ -1,0 +1,209 @@
+"""关机抽取批次与分片的数据访问。事件与人工排除在 `ac_shutdown_events.py`。"""
+
+import uuid
+from collections.abc import Sequence
+
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lib.db import CrudBase
+from lib.utils.ids import uuid7
+from platform_server.apps.hvac.models import AcShutdownBatch, AcShutdownShard
+from platform_server.apps.hvac.startups import (
+    BATCH_STATUS_RUNNING,
+    SHARD_STATUS_PENDING,
+)
+
+
+class AcShutdownBatchCrud(CrudBase[AcShutdownBatch]):
+    """`hvac_ac_shutdown_batches` 的数据访问。"""
+
+    def __init__(self) -> None:
+        super().__init__(AcShutdownBatch)
+
+    async def list_by_room(
+        self, session: AsyncSession, room_id: uuid.UUID, *, limit: int
+    ) -> list[AcShutdownBatch]:
+        """一个房间最近的若干个关机批次，最新的在前。
+
+        Args: session, room_id, limit。
+        """
+        result = await session.execute(
+            select(AcShutdownBatch)
+            .where(AcShutdownBatch.room_id == room_id)
+            .order_by(
+                AcShutdownBatch.created_at.desc(), AcShutdownBatch.id.desc()
+            )
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def lock(
+        self, session: AsyncSession, batch_id: uuid.UUID
+    ) -> AcShutdownBatch | None:
+        """加行锁读取关机批次，防止最后两片并发收尾。
+
+        Args: session, batch_id。
+        """
+        result = await session.execute(
+            select(AcShutdownBatch)
+            .where(AcShutdownBatch.id == batch_id)
+            .with_for_update()
+        )
+        return result.scalar_one_or_none()
+
+    async def find_current(
+        self, session: AsyncSession, room_id: uuid.UUID
+    ) -> AcShutdownBatch | None:
+        """取房间的当前关机批次，没有就给 None。Args: session, room_id。"""
+        result = await session.execute(
+            select(AcShutdownBatch).where(
+                AcShutdownBatch.room_id == room_id,
+                AcShutdownBatch.is_current.is_(True),
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def rooms_with_current(
+        self, session: AsyncSession
+    ) -> list[uuid.UUID]:
+        """有关机当前批次的全部房间 ID，按升序排。Args: session。"""
+        result = await session.execute(
+            select(AcShutdownBatch.room_id)
+            .where(AcShutdownBatch.is_current.is_(True))
+            .order_by(AcShutdownBatch.room_id.asc())
+        )
+        return list(result.scalars().all())
+
+    async def find_running(
+        self, session: AsyncSession, room_id: uuid.UUID
+    ) -> AcShutdownBatch | None:
+        """取房间正在运行的关机批次。Args: session, room_id。"""
+        result = await session.execute(
+            select(AcShutdownBatch)
+            .where(
+                AcShutdownBatch.room_id == room_id,
+                AcShutdownBatch.status == BATCH_STATUS_RUNNING,
+            )
+            .limit(1)
+        )
+        return result.scalars().first()
+
+    async def promote_current(
+        self, session: AsyncSession, batch: AcShutdownBatch
+    ) -> None:
+        """在同一事务内将新批次切换为房间当前关机批次。
+
+        Args: session, batch。
+        """
+        await session.flush()
+        await session.execute(
+            update(AcShutdownBatch)
+            .where(
+                AcShutdownBatch.room_id == batch.room_id,
+                AcShutdownBatch.id != batch.id,
+                AcShutdownBatch.is_current.is_(True),
+            )
+            .values(is_current=False, updated_at=func.now())
+        )
+        batch.is_current = True
+        await session.flush()
+
+    async def prune(
+        self, session: AsyncSession, room_id: uuid.UUID, *, keep: int
+    ) -> list[uuid.UUID]:
+        """保留最近 keep 个关机批次且永不删除当前批次。
+
+        Args: session, room_id, keep。
+        """
+        keepers = (
+            select(AcShutdownBatch.id)
+            .where(AcShutdownBatch.room_id == room_id)
+            .order_by(
+                AcShutdownBatch.created_at.desc(), AcShutdownBatch.id.desc()
+            )
+            .limit(keep)
+        )
+        doomed = await session.execute(
+            select(AcShutdownBatch.id).where(
+                AcShutdownBatch.room_id == room_id,
+                AcShutdownBatch.id.not_in(keepers),
+                AcShutdownBatch.is_current.is_(False),
+            )
+        )
+        batch_ids = list(doomed.scalars().all())
+        if batch_ids:
+            await session.execute(
+                delete(AcShutdownBatch).where(AcShutdownBatch.id.in_(batch_ids))
+            )
+        return batch_ids
+
+
+class AcShutdownShardCrud(CrudBase[AcShutdownShard]):
+    """`hvac_ac_shutdown_shards` 的数据访问。"""
+
+    def __init__(self) -> None:
+        super().__init__(AcShutdownShard)
+
+    async def seed(
+        self, session: AsyncSession, batch_id: uuid.UUID, months: Sequence[str]
+    ) -> None:
+        """为关机批次批量初始化待跑分片。Args: session, batch_id, months。"""
+        if not months:
+            return
+        statement = insert(AcShutdownShard).values(
+            [
+                {
+                    "id": uuid7(),
+                    "batch_id": batch_id,
+                    "month": month,
+                    "status": SHARD_STATUS_PENDING,
+                }
+                for month in months
+            ]
+        )
+        await session.execute(
+            statement.on_conflict_do_nothing(
+                index_elements=[
+                    AcShutdownShard.batch_id,
+                    AcShutdownShard.month,
+                ]
+            )
+        )
+
+    async def settle_pending(
+        self,
+        session: AsyncSession,
+        shard: AcShutdownShard,
+        *,
+        status: str,
+        error: str | None = None,
+    ) -> bool:
+        """只结算仍在等待的分片。Args: session, shard, status, error。"""
+        statement = (
+            update(AcShutdownShard)
+            .where(
+                AcShutdownShard.batch_id == shard.batch_id,
+                AcShutdownShard.month == shard.month,
+                AcShutdownShard.status == SHARD_STATUS_PENDING,
+            )
+            .values(status=status, error=error, updated_at=func.now())
+            .returning(AcShutdownShard.id)
+        )
+        return await session.scalar(statement) is not None
+
+    async def count_by_status(
+        self, session: AsyncSession, batch_id: uuid.UUID
+    ) -> dict[str, int]:
+        """统计批次下各状态分片数。Args: session, batch_id。"""
+        rows = await session.execute(
+            select(AcShutdownShard.status, func.count())
+            .where(AcShutdownShard.batch_id == batch_id)
+            .group_by(AcShutdownShard.status)
+        )
+        return {status: int(total) for status, total in rows.all()}
+
+
+ac_shutdown_batch_crud = AcShutdownBatchCrud()
+ac_shutdown_shard_crud = AcShutdownShardCrud()

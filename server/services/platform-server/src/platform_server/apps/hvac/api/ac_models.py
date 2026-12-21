@@ -233,13 +233,15 @@ async def patch_ac_model(
 async def delete_ac_model(
     model_id: uuid.UUID,
     session: SessionDep,
-    _manager: ManageDep,
+    manager: ManageDep,
 ) -> Response:
     """幂等删除指定模型及其关联预测记录。
 
-    Args: model_id, session, _manager。
+    Args: model_id, session, manager。
     """
-    await ac_model_service.delete_model(session, model_id)
+    await ac_model_service.delete_model(
+        session, model_id, actor=manager.username
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

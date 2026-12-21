@@ -48,6 +48,27 @@ OUTCOMES: frozenset[str] = frozenset(  # 合法开机事件结果集合
 
 BATCH_RETENTION = 3  # 每个房间保留的最近批次数
 
+# 开机事件预测来源：开机当时生效模型记录 / 历史事件由当前模型补全
+PREDICTION_SOURCE_RECORDED = "recorded"
+PREDICTION_SOURCE_BACKFILLED = "backfilled"
+PREDICTION_SOURCES: frozenset[str] = frozenset(
+    {PREDICTION_SOURCE_RECORDED, PREDICTION_SOURCE_BACKFILLED}
+)
+
+# 历史预测补全任务状态
+BACKFILL_STATUS_QUEUED = "queued"
+BACKFILL_STATUS_RUNNING = "running"
+BACKFILL_STATUS_SUCCEEDED = "succeeded"
+BACKFILL_STATUS_FAILED = "failed"
+BACKFILL_STATUSES: frozenset[str] = frozenset(
+    {
+        BACKFILL_STATUS_QUEUED,
+        BACKFILL_STATUS_RUNNING,
+        BACKFILL_STATUS_SUCCEEDED,
+        BACKFILL_STATUS_FAILED,
+    }
+)
+
 
 def sql_values(names: frozenset[str]) -> str:
     """将字面量集合格式化为固定顺序的 SQL 取值列表。Args: names。"""

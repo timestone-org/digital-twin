@@ -15,6 +15,7 @@ from integration.ac_model_helpers import (
     seed_room,
 )
 from integration.hvac_workflow_helpers import (
+    seed_shutdown_episodes,
     seed_training_episodes,
     workflow_graph,
 )
@@ -249,7 +250,7 @@ async def test_loss_configuration_trains_and_serves_only_its_bound_workflow(
     """
     context = app_context
     seeded = await seed_room(context.session)
-    ac_source.samples = _shutdown_rows()
+    await seed_shutdown_episodes(context.session, seeded, _shutdown_rows())
     await context.session.commit()
     flow = await create_pipeline(
         context.client,

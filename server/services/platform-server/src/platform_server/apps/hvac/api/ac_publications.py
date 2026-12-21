@@ -96,19 +96,20 @@ async def put_publication(
     payload: PublicationPutIn,
     sessions: SessionsDep,
     nodes: NodesDep,
-    _manager: ManageDep,
+    manager: ManageDep,
 ) -> ApiResponse[PublicationOut]:
     """整份保存模型的预测下发配置并校验目标点位。
 
-    Args: model_id, payload, sessions, nodes, _manager。
+    Args: model_id, payload, sessions, nodes, manager。
     """
-    return ok(
-        _present(
-            await ac_publication_service.put_publication(
-                sessions, nodes, model_id=model_id, payload=payload
-            )
-        )
+    view = await ac_publication_service.put_publication(
+        sessions,
+        nodes,
+        model_id=model_id,
+        payload=payload,
+        actor=manager.username,
     )
+    return ok(_present(view))
 
 
 @router.delete(
@@ -117,13 +118,15 @@ async def put_publication(
     summary="解绑预测下发",
 )
 async def delete_publication(
-    model_id: uuid.UUID, session: SessionDep, _manager: ManageDep
+    model_id: uuid.UUID, session: SessionDep, manager: ManageDep
 ) -> Response:
     """幂等解绑模型的预测下发配置。
 
-    Args: model_id, session, _manager。
+    Args: model_id, session, manager。
     """
-    await ac_publication_service.delete_publication(session, model_id)
+    await ac_publication_service.delete_publication(
+        session, model_id, actor=manager.username
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

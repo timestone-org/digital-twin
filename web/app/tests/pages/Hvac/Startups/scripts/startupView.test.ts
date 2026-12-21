@@ -274,6 +274,30 @@ describe('toEpisodeRows', () => {
   it('没有排除原因时给空串，不把 null 显示出去', () => {
     expect(toEpisodeRows([episode()])[0]?.reason).toBe('')
   })
+
+  it('预测时长区分 0.0 分钟、正值与缺失，并生成来源与偏差提示', () => {
+    const rows = toEpisodeRows([
+      episode({
+        duration_minutes: 0,
+        complied_at: STAMP,
+        predicted_duration_minutes: 0,
+        prediction_source: 'recorded',
+      }),
+      episode({
+        duration_minutes: 20,
+        predicted_duration_minutes: 22.5,
+        prediction_source: 'backfilled',
+      }),
+      episode({ predicted_duration_minutes: null, prediction_source: null }),
+    ])
+    expect(rows[0]?.predicted).toBe('0.0 分钟')
+    expect(rows[0]?.predictionSource).toBe('recorded')
+    expect(rows[0]?.predictionHint).toBe('真实记录 · 偏差 0.0 分钟')
+    expect(rows[1]?.predicted).toBe('22.5 分钟')
+    expect(rows[1]?.predictionHint).toBe('历史补全 · 偏差 +2.5 分钟')
+    expect(rows[2]?.predicted).toBe('—')
+    expect(rows[2]?.predictionHint).toBe('暂无预测记录')
+  })
 })
 
 /** 抽取时间区间校验与文案测试。 */

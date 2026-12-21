@@ -6,9 +6,15 @@ import type {
   DtSelectOption,
   StartupBatch,
   StartupEpisode,
+  StartupPredictionSource,
 } from '@dt/contracts'
 import { STARTUP_OUTCOMES } from '@dt/contracts'
 
+import {
+  formatMinutesValue,
+  formatSignedMinutes,
+  predictionSourceLabel,
+} from '@/features/hvac/startupPredictionComparison'
 import { formatDateTime } from '@/utils/datetime'
 
 // 开机事件结果的中文标签映射
@@ -245,11 +251,29 @@ export interface EpisodeRow {
   started: string
   combination: string
   duration: string
+  predicted: string
+  predictionSource: StartupPredictionSource | null
+  predictionHint: string
   outcome: string
   intent: DtIntent
   isExcluded: boolean
   reason: string
   episode: StartupEpisode
+}
+
+/** 构造预测时长列的悬停详情：来源 + 有符号偏差（若存在实际达标时长）。 */
+export function formatPredictionHint(episode: StartupEpisode): string {
+  const predicted = episode.predicted_duration_minutes ?? null
+  if (predicted === null) return '暂无预测记录'
+  const parts: string[] = []
+  const source = predictionSourceLabel(episode.prediction_source)
+  if (source !== '') parts.push(source)
+  if (episode.duration_minutes !== null) {
+    parts.push(
+      `偏差 ${formatSignedMinutes(predicted - episode.duration_minutes)}`,
+    )
+  }
+  return parts.join(' · ')
 }
 
 /**
@@ -264,6 +288,9 @@ export function toEpisodeRows(
     started: formatDateTime(episode.started_at),
     combination: formatRunningSet(episode.running_set),
     duration: formatDuration(episode.duration_minutes),
+    predicted: formatMinutesValue(episode.predicted_duration_minutes),
+    predictionSource: episode.prediction_source ?? null,
+    predictionHint: formatPredictionHint(episode),
     outcome: outcomeLabel(episode.outcome),
     intent: outcomeIntent(episode.outcome),
     isExcluded: episode.is_excluded,

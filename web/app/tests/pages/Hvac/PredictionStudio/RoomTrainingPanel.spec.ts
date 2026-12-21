@@ -45,6 +45,96 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   allowed.value = true
   vi.spyOn(hvac, 'listAcWorkflowBindings').mockResolvedValue([])
+  vi.spyOn(hvac, 'getStartupPredictionSummary').mockResolvedValue({
+    total_episodes: 0,
+    predicted_episodes: 0,
+    missing_predictions: 0,
+    overall: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    recorded: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    backfilled: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    versions: [],
+    points: [],
+    is_points_truncated: false,
+    latest_backfill: null,
+  })
+  vi.spyOn(hvac, 'listStartupEpisodes').mockResolvedValue({
+    items: [],
+    next: null,
+    has_more: false,
+  })
+  vi.spyOn(hvac, 'listStartupPredictionBackfills').mockResolvedValue([])
+  vi.spyOn(hvac, 'getShutdownPredictionSummary').mockResolvedValue({
+    total_episodes: 0,
+    predicted_episodes: 0,
+    missing_predictions: 0,
+    overall: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    recorded: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    backfilled: {
+      sample_count: 0,
+      mae: null,
+      rmse: null,
+      bias: null,
+      zero_count: 0,
+      zero_mae: null,
+      waiting_count: 0,
+      waiting_mae: null,
+    },
+    versions: [],
+    points: [],
+    is_points_truncated: false,
+    latest_backfill: null,
+  })
+  vi.spyOn(hvac, 'listShutdownEpisodes').mockResolvedValue({
+    items: [],
+    next: null,
+    has_more: false,
+  })
+  vi.spyOn(hvac, 'listShutdownPredictionBackfills').mockResolvedValue([])
   vi.spyOn(modeling, 'getModelingVersion').mockResolvedValue(frozen)
   vi.spyOn(modeling, 'getModelingRun').mockResolvedValue({
     ...run,
@@ -233,7 +323,6 @@ it('绑定与版本读取分别可以重试，未保存的评估值显示缺失'
   expect(wrapper.text()).toContain('—')
   expect(wrapper.text()).not.toContain('NaN')
 })
-
 /** 验证就绪但未绑定版本时显示待绑定状态与跳转入口，绑定后显示就绪。 */
 it('模型就绪但尚未绑定工作流版本时显示中性「待绑定」并提供一键跳转工作流', async () => {
   const wrapper = render([model({ status: 'ready' })])
@@ -296,7 +385,6 @@ it('评估摘要包含散点与残差分布时展示三张诊断图', async () =
   expect(wrapper.text()).toContain('横轴为实际值，纵轴为预测值')
   expect(wrapper.text()).toContain('残差分布（真值 − 预测值）')
 })
-
 /** 验证缺少散点样本时仍展示裁剪提示与残差直方图。 */
 it('评估摘要因容量裁剪缺少散点样本时仍展示裁剪提示与残差直方图', async () => {
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([binding])
@@ -327,7 +415,6 @@ it('评估摘要因容量裁剪缺少散点样本时仍展示裁剪提示与残�
   expect(wrapper.findAll('.dt-ml-regress__lead')).toHaveLength(0)
   expect(wrapper.findAll('.dt-ml-regress__aux svg')).toHaveLength(1)
 })
-
 /** 验证无可用绘图数据时不展示空白回归诊断图区块。 */
 it('评估摘要缺少可绘数据时不渲染空白诊断图区块', async () => {
   vi.mocked(hvac.listAcWorkflowBindings).mockResolvedValue([binding])
@@ -349,4 +436,27 @@ it('评估摘要缺少可绘数据时不渲染空白诊断图区块', async () =
   const wrapper = render([model()])
   await flushPromises()
   expect(wrapper.text()).not.toContain('回归诊断图')
+})
+/** 验证关机模型与双向模型在历史/线上预测对比中的展示与切换。 */
+it('关机模型加载关机历史预测对比，双向模型支持切换开关机预测对比', async () => {
+  const shutdownWrapper = render([
+    model({ prediction_mode: 'shutdown', status: 'not_requested' }),
+  ])
+  await flushPromises()
+  expect(hvac.getShutdownPredictionSummary).toHaveBeenCalled()
+  expect(shutdownWrapper.text()).toContain('历史 / 线上关机预测对比')
+  shutdownWrapper.unmount()
+
+  vi.mocked(hvac.getShutdownPredictionSummary).mockClear()
+  const bothWrapper = render([model({ prediction_mode: 'both' })])
+  await flushPromises()
+  expect(bothWrapper.text()).toContain('历史 / 线上预测对比')
+  const switchBtn = bothWrapper
+    .findAll('button')
+    .find((btn) => btn.text().trim() === '关机预测对比')
+  expect(switchBtn).toBeDefined()
+  await switchBtn?.trigger('click')
+  await flushPromises()
+  expect(hvac.getShutdownPredictionSummary).toHaveBeenCalled()
+  expect(bothWrapper.text()).toContain('历史 / 线上关机预测对比')
 })

@@ -152,28 +152,24 @@ async def test_daily_scheduler_lease_enqueue_and_lifecycle(
 
     Args: monkeypatch。
     """
-    room_id = uuid.uuid4()
-    rooms_queue: list[list[uuid.UUID]] = [[], [room_id]]
+    room_id, shutdown_only = uuid.uuid4(), uuid.uuid4()
+    startup_queue: list[list[uuid.UUID]] = [[], [room_id]]
+    shutdown_queue: list[list[uuid.UUID]] = [[], [room_id, shutdown_only]]
 
-    async def fake_rooms(_session: AsyncSession) -> list[uuid.UUID]:
-        """返回预设的房间 ID 批次。
+    async def fake_startup(_session: AsyncSession) -> list[uuid.UUID]:
+        return startup_queue.pop(0) if startup_queue else []
 
-        Args: _session。
-        """
-        return rooms_queue.pop(0) if rooms_queue else []
+    async def fake_shutdown(_session: AsyncSession) -> list[uuid.UUID]:
+        return shutdown_queue.pop(0) if shutdown_queue else []
 
     days = [date(2026, 4, 15), date(2026, 4, 15), date(2026, 4, 16)]
-
-    def fake_today(_tz: str, *, now: object) -> date:
-        """返回预设的当前日期。
-
-        Args: _tz, now。
-        """
-        del now
-        return days.pop(0)
-
-    monkeypatch.setattr(daily_mod, "rooms_with_current_batch", fake_rooms)
-    monkeypatch.setattr(daily_mod, "local_today", fake_today)
+    monkeypatch.setattr(daily_mod, "rooms_with_current_batch", fake_startup)
+    monkeypatch.setattr(
+        daily_mod, "rooms_with_current_shutdown_batch", fake_shutdown
+    )
+    monkeypatch.setattr(
+        daily_mod, "local_today", lambda _tz, **_kwargs: days.pop(0)
+    )
 
     stream = _StubStream()
     lease = _StubLease(acquire=[False, True], renew=[True, True, False])
@@ -190,14 +186,12 @@ async def test_daily_scheduler_lease_enqueue_and_lifecycle(
     assert lease.released == 0
     await scheduler.tick()
     assert not scheduler.is_leader
-
     await scheduler.tick()
     assert scheduler.is_leader
     assert stream.published == []
     await scheduler.tick()
     await scheduler.tick()
-    assert len(stream.published) == 1
-
+    assert len(stream.published) == 2
     await scheduler.tick()
     assert not scheduler.is_leader
     scheduler._is_leader = True

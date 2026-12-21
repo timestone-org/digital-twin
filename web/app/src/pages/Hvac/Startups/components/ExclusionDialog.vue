@@ -3,13 +3,18 @@
 import { computed, ref, watch } from 'vue'
 import { STARTUP_EXCLUSION_REASON_MAX } from '@dt/contracts'
 import { DtButton, DtModal, DtNotice, DtTextarea } from '@dt/ui'
+import type { EventKind } from '../scripts/shutdownView'
 
-const props = defineProps<{
-  modelValue: boolean
-  startedAt: string
-  busy: boolean
-  error: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    eventKind?: EventKind
+    modelValue: boolean
+    startedAt: string
+    busy: boolean
+    error: string | null
+  }>(),
+  { eventKind: 'startup' },
+)
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -35,12 +40,15 @@ watch(
 <template>
   <DtModal
     :model-value="props.modelValue"
-    title="排除开机事件"
+    :title="props.eventKind === 'shutdown' ? '排除关机事件' : '排除开机事件'"
     description="被排除的事件不参与训练，但仍留在列表里置灰显示"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="flex flex-col gap-3">
-      <p class="text-xs text-text-secondary">起始时刻 {{ startedAt }}</p>
+      <p class="text-xs text-text-secondary">
+        {{ props.eventKind === 'shutdown' ? '全停时刻' : '起始时刻' }}
+        {{ startedAt }}
+      </p>
       <DtTextarea
         v-model="reason"
         label="排除原因"

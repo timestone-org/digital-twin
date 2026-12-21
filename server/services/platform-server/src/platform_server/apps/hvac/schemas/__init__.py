@@ -51,6 +51,11 @@ from platform_server.apps.hvac.schemas.ac_publication import (
     SetBindingIn,
     SetBindingOut,
 )
+from platform_server.apps.hvac.schemas.ac_shutdown import (
+    ShutdownEpisodeOut,
+    ShutdownPredictionPointOut,
+    ShutdownPredictionSummaryOut,
+)
 from platform_server.apps.hvac.schemas.ac_startup import (
     MAX_EXCLUSION_REASON,
     MAX_FILTER_SERIALS,
@@ -63,6 +68,15 @@ from platform_server.apps.hvac.schemas.ac_startup import (
     StartupExclusionOut,
     StartupRebuildIn,
     StartupRebuildOut,
+)
+from platform_server.apps.hvac.schemas.ac_startup_prediction import (
+    PredictionAccuracyBlockOut,
+    PredictionVersionRefOut,
+    StartupPredictionBackfillIn,
+    StartupPredictionBackfillOut,
+    StartupPredictionBackfillsOut,
+    StartupPredictionPointOut,
+    StartupPredictionSummaryOut,
 )
 from platform_server.apps.hvac.schemas.ac_unit import (
     MAX_RELOCATE_BATCH,
@@ -138,6 +152,8 @@ __all__ = [
     "PredictIn",
     "PredictOut",
     "PredictReadingsIn",
+    "PredictionAccuracyBlockOut",
+    "PredictionVersionRefOut",
     "PublicationOut",
     "PublicationPutIn",
     "PublishItemOut",
@@ -155,6 +171,9 @@ __all__ = [
     "SeriesPointOut",
     "SetBindingIn",
     "SetBindingOut",
+    "ShutdownEpisodeOut",
+    "ShutdownPredictionPointOut",
+    "ShutdownPredictionSummaryOut",
     "SourceObjectOut",
     "SourceObjectsOut",
     "SourceRangeOut",
@@ -163,6 +182,11 @@ __all__ = [
     "StartupEpisodeOut",
     "StartupExclusionIn",
     "StartupExclusionOut",
+    "StartupPredictionBackfillIn",
+    "StartupPredictionBackfillOut",
+    "StartupPredictionBackfillsOut",
+    "StartupPredictionPointOut",
+    "StartupPredictionSummaryOut",
     "StartupRebuildIn",
     "StartupRebuildOut",
     "TimeWindow",

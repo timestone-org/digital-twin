@@ -16,7 +16,8 @@ from platform_server.apps.hvac.models import AcDispatch
 from platform_server.apps.hvac.services.sessions import Sessions
 
 TRAINING = "training"  # 训练任务类型
-SHARD = "shard"  # 分片抽取任务类型
+SHARD = "shard"  # 开机分片抽取任务类型
+SHUTDOWN_SHARD = "shutdown_shard"  # 关机分片抽取任务类型
 PUBLISH_LEASE_S = 30  # 投递认领租约时长（秒）
 PUBLISH_BUDGET_S = 5  # 单条投递超时预算（秒）
 POLL_INTERVAL_S = 5  # 轮询间隔（秒）

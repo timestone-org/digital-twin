@@ -32,7 +32,14 @@ from platform_server.apps.dataset.services.retention import (
     RetentionAnchor,
     RetentionContext,
 )
-from platform_server.apps.hvac.deps import build_ac_dispatcher
+from platform_server.apps.hvac.deps import (
+    build_ac_dispatcher,
+    build_extraction_context,
+    build_prediction_backfill_worker,
+    build_shutdown_consumer,
+    build_shutdown_extraction_context,
+    build_shutdown_prediction_backfill_worker,
+)
 from platform_server.apps.hvac.services.ac_daily_worker import (
     DailyConsumer,
     DailyConsumerOptions,
@@ -48,10 +55,6 @@ from platform_server.apps.hvac.services.ac_publish_worker import (
     PublishLoopOptions,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
-from platform_server.apps.hvac.services.ac_startup_extract import (
-    ExtractionContext,
-)
-from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.ac_startup_worker import (
     ConsumerOptions,
     ShardConsumer,
@@ -142,7 +145,7 @@ def build_consumer(container: Container) -> ShardConsumer:
     return ShardConsumer(
         database=container.database,
         stream=container.stream,
-        context=_extraction_context(container),
+        context=build_extraction_context(container),
         options=ConsumerOptions(
             target=StreamGroup(
                 stream=settings.acstartup_stream,
@@ -338,7 +341,8 @@ def build_daily_consumer(container: Container) -> DailyConsumer:
     return DailyConsumer(
         database=container.database,
         stream=container.stream,
-        context=_extraction_context(container),
+        context=build_extraction_context(container),
+        shutdown_context=build_shutdown_extraction_context(container),
         options=DailyConsumerOptions(
             target=_daily_target(container),
             prefetch=settings.acdaily_prefetch,
@@ -357,20 +361,6 @@ def _daily_target(container: Container) -> StreamGroup:
         stream=settings.acdaily_stream,
         group=settings.acdaily_group,
         consumer=settings.app_instance,
-    )
-
-
-def _extraction_context(container: Container) -> ExtractionContext:
-    """构造事件抽取共享上下文。Args: container。"""
-    settings = container.settings
-    return ExtractionContext(
-        reader=AcSourceReader(
-            source=container.ac_source,
-            timezone=settings.acsource_timezone,
-            live_lookback_minutes=settings.acsource_live_lookback_minutes,
-        ),
-        rules=ExtractionRules(),
-        max_rows=settings.acstartup_max_rows,
     )
 
 
@@ -519,6 +509,19 @@ async def _prepare_worker(container: Container) -> Container:
         raise
 
 
+def _hvac_consumers(container: Container) -> tuple[Consumer, ...]:
+    return (
+        build_consumer(container),
+        build_shutdown_consumer(container),
+        build_trainer(container),
+        build_ac_dispatcher(container),
+        AcTrainingScheduler(container.database),
+        build_daily_consumer(container),
+        build_prediction_backfill_worker(container),
+        build_shutdown_prediction_backfill_worker(container),
+    )
+
+
 async def serve(settings: Settings, *, wait: Wait) -> None:
     """装配后台任务角色并运行至收到终止信号。Args: settings, wait。"""
     compressor_runtime = await _check_compressor(settings)
@@ -545,13 +548,9 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
         await run_until_stopped(
             WorkerRuntime(
                 consumers=(
-                    build_consumer(container),
-                    build_trainer(container),
-                    build_ac_dispatcher(container),
-                    AcTrainingScheduler(container.database),
+                    *_hvac_consumers(container),
                     publisher,
                     scheduler,
-                    build_daily_consumer(container),
                     build_model_compressor(container, compressor_runtime),
                     collector,
                     retention,

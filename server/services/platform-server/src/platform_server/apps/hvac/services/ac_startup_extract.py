@@ -3,6 +3,7 @@
 批次生命周期见 `ac_startup_service.py`。
 """
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import partial
@@ -10,6 +11,7 @@ from functools import partial
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_server.apps.hvac.crud import (
+    PredictionKey,
     ac_startup_batch_crud,
     ac_startup_episode_crud,
     ac_startup_shard_crud,
@@ -39,6 +41,13 @@ from platform_server.apps.hvac.services.ac_startup_frames import (
     build_frames,
     compliant_at,
 )
+from platform_server.apps.hvac.services.ac_startup_prediction_recorder import (
+    PredictionContext,
+    ResolvedPrediction,
+    episode_key,
+    persist_new_predictions,
+    resolve_for_extraction,
+)
 from platform_server.apps.hvac.services.ac_startup_queue import ShardMessage
 from platform_server.apps.hvac.services.ac_startup_rules import (
     Episode,
@@ -49,6 +58,7 @@ from platform_server.apps.hvac.services.ac_startup_shards import (
     ExtractRange,
     shard_range,
 )
+from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.startups import (
     BATCH_STATUS_RUNNING,
@@ -73,6 +83,7 @@ class ExtractionContext:
     rules: ExtractionRules
     max_rows: int
     configuration: RoomConfiguration | None = None
+    inference: WorkflowInference | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +103,7 @@ async def run_shard(
         batch = await ac_startup_batch_crud.get(read, message.batch_id)
         if batch is None or batch.status != BATCH_STATUS_RUNNING:
             return await _inactive(read, batch, message.month)
+        room_id = batch.room_id
         frozen = batch_context(batch, context)
         window = shard_range(
             message.month,
@@ -100,6 +112,7 @@ async def run_shard(
             rules=context.rules,
         )
     episodes = await extract_window(frozen, window=window)
+    predictions = await resolve_predictions(sessions, frozen, room_id, episodes)
     async with sessions.session() as write:
         current = await ac_startup_batch_crud.lock(write, message.batch_id)
         if current is None or current.status != BATCH_STATUS_RUNNING:
@@ -112,9 +125,37 @@ async def run_shard(
         if not settled:
             return ShardRun(outcome=SHARD_RUN_SKIPPED, reason="分片已结算")
         await ac_startup_episode_crud.upsert_many(
-            write, [to_episode_row(current, item) for item in episodes]
+            write,
+            [
+                to_episode_row(
+                    current, item, predictions.get(episode_key(item))
+                )
+                for item in episodes
+            ],
         )
+        await persist_new_predictions(write, current.room_id, predictions)
     return ShardRun(outcome=SHARD_RUN_EXTRACTED, episode_count=len(episodes))
+
+
+async def resolve_predictions(
+    sessions: Sessions,
+    context: ExtractionContext,
+    room_id: uuid.UUID,
+    episodes: Sequence[Episode],
+) -> dict[PredictionKey, ResolvedPrediction]:
+    """抽取后在事务外解析已有留存预测或按时间线计算新预测。
+
+    Args: sessions, context, room_id, episodes。
+    """
+    if not episodes or context.configuration is None:
+        return {}
+    prediction_context = PredictionContext(
+        room_id=room_id,
+        reader=context.reader,
+        inference=context.inference,
+        configuration=context.configuration,
+    )
+    return await resolve_for_extraction(sessions, prediction_context, episodes)
 
 
 async def _inactive(
@@ -180,8 +221,15 @@ def _require_untruncated(
     return rows
 
 
-def to_episode_row(batch: AcStartupBatch, episode: Episode) -> AcStartupEpisode:
-    """将抽取事件转换为持久化事件行。Args: batch, episode。"""
+def to_episode_row(
+    batch: AcStartupBatch,
+    episode: Episode,
+    prediction: ResolvedPrediction | None = None,
+) -> AcStartupEpisode:
+    """将抽取事件转换为持久化事件行。
+
+    Args: batch, episode, prediction。
+    """
     return AcStartupEpisode(
         batch_id=batch.id,
         room_id=batch.room_id,
@@ -194,6 +242,22 @@ def to_episode_row(batch: AcStartupBatch, episode: Episode) -> AcStartupEpisode:
             serial: dict(values) for serial, values in episode.readings.items()
         },
         idle_minutes=episode.idle_minutes,
+        predicted_duration_minutes=(
+            prediction.predicted_duration_minutes
+            if prediction is not None
+            else None
+        ),
+        predicted_model_id=(
+            prediction.predicted_model_id if prediction is not None else None
+        ),
+        predicted_model_version_id=(
+            prediction.predicted_model_version_id
+            if prediction is not None
+            else None
+        ),
+        prediction_source=(
+            prediction.prediction_source if prediction is not None else None
+        ),
     )
 
 

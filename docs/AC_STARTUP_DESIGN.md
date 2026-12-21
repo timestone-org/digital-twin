@@ -162,26 +162,37 @@ EMS 暂不可用分别提示；读 EMS 超时的总预算和故障隔离适用�
 沿用 `ac:view` / `ac:manage`，不新开权限码。
 
 ```
-GET  /api/v1/platform/rooms/{room_id}/startup-episodes   （游标分页，可按组合/结果过滤）
-GET  /api/v1/platform/rooms/{room_id}/startup-batches    （批次列表与当前批次）
-POST /api/v1/platform/rooms/{room_id}/startup-batches:rebuild   （入队重算）
+GET  /api/v1/platform/rooms/{room_id}/startup-episodes             （游标分页，可按组合/结果/预测来源/模型版本/时间范围过滤）
+GET  /api/v1/platform/rooms/{room_id}/startup-batches              （批次列表与当前批次）
+POST /api/v1/platform/rooms/{room_id}/startup-batches:rebuild      （入队重算）
 PUT  /api/v1/platform/rooms/{room_id}/startup-exclusions/{started_at}
 DELETE /api/v1/platform/rooms/{room_id}/startup-exclusions/{started_at}
+GET  /api/v1/platform/rooms/{room_id}/startup-prediction-summary   （历史/线上预测对比摘要与图表点位）
+GET  /api/v1/platform/rooms/{room_id}/startup-prediction-backfills （最近历史预测补全任务列表）
+POST /api/v1/platform/rooms/{room_id}/startup-predictions:backfill （202 异步补全历史预测，支持 Idempotency-Key）
 ```
 
 ⚠ `:rebuild` 是动作端点，POST；它**只入队**，不在请求里干活。
 
 ## 8. 页面
 
-`/hvac/startups`，进主导航（可在全部车间或单一车间中选择房间），沿用 `ac:view`。
+`/hvac/startups`（「开关机事件」），进主导航（可在全部车间或单一车间中选择房间，支持通过顶部切换器或 `?tab=shutdown` 在「开机事件 / 关机事件」间切换），沿用 `ac:view`。
 
-- 事件列表：起始时刻、运行组合、达标时长、结果（可用 / 各类丢弃原因）。
-- 组合覆盖度：每个组合各有多少可用事件。
-- 单条下钻：复用原始数据页的折线，画出这次开机的温湿度曲线。
-- 人工排除：带原因，**被排除的事件置灰保留、不消失**。
-- 参数指纹不符时给出重算提醒；重算中显示进度且仍展示上一批次。
+- 事件列表：开机视图展示起始时刻、运行组合、达标时长、预测时长（悬停展示来源与偏差）、结果；关机视图展示关机时刻、停前运行组合、首次失标时长、达标维持时长、预测失标时长、结果。
+- 组合覆盖度：每个组合各有多少可用事件（随当前开关机视图切换）。
+- 单条下钻：复用原始数据页的折线，画出开机到达标或全停至失标的温湿度曲线。
+- 人工排除：带原因，**被排除的事件置灰保留、不消失**（开关机各自按自然键独立存储）。
+- 参数指纹不符时给出重算提醒；重算中显示进度且仍展示上一批次；支持一键触发「补全历史预测」（`ac:manage`）。
 
-## 9. 抽取与训练的边界
+## 9. 开机预测记录与历史补全
+
+- **记录与留存**：`hvac_ac_startup_episodes` 扩展保存 `predicted_duration_minutes`、`predicted_model_id`、`predicted_model_version_id` 与 `prediction_source`（`recorded` / `backfilled`）。同口径另设自然键留存表 `hvac_ac_startup_predictions`（按 `room_id, started_at, running_set` 唯一）与房间生效开机模型时间线 `hvac_room_model_history`，确保日增量整窗替换与全量批次重算时不会丢失已记录的历史预测。
+- **生效模型选定**：同一房间优先取启用自动发布（`is_enabled=true`）且具备可用开机工作流绑定的预测配置，其次按 `updated_at DESC, trained_at DESC, id DESC` 选定；配置内按精确组合 / 单机优先于房间级绑定。
+- **采集节奏与降级**：沿用每日增量与全量分片抽取节奏，推理仅使用开机前 `[T-1min, T)` 实测与全停时长；缺测时保持空值绝不置零，已达标场景保留 `0.0` 分钟；EMS 或推理失败仅降级留空并记日志，不阻塞开机事件落库。
+- **历史补全**：通过 `:backfill` 异步接口 + worker 消费者或一次性脚本 `scripts/backfill_startup_predictions.py` 使用房间当前生效开机模型回填。默认仅补全空值，可选 `should_recompute_backfilled=true` 重算历史补全记录；**`recorded` 真实记录在服务层与 SQL `WHERE` 双重保护下绝不被覆盖**。
+- **对比评估与防泄漏**：共享组件「历史 / 线上预测对比」挂载在预测工作台「模型评估」与模型详情「评估」下方，分别统计全部、`recorded` 与 `backfilled` 样本的 MAE / RMSE / 偏差以及 0 分钟与等待事件子指标。工作流事件源将预测字段作为只读审计列（`ROLE_IGNORED`）透出，由 `hvac_startup_filter` 自动剔除，防止训练泄漏。
+
+## 10. 抽取与训练的边界
 
 重算生成新批次，人工排除保留原始事件。日增量更新当前批次，两者均不直接替换线上模型。训练、评估、采用与点位发布分别操作。
 
@@ -192,3 +203,29 @@ DELETE /api/v1/platform/rooms/{room_id}/startup-exclusions/{started_at}
 批次保存完整机组、成员、绑定、两季范围、时区和抽取规则快照，其规范化指纹决定是否过期。月分片使用快照，完成时复查；日增量在取数前后复查，配置变化即不追加。没有快照的历史批次要求全量重抽。日期自然进入另一季不会改变指纹。[抽取规则](../server/services/platform-server/src/platform_server/apps/hvac/services/ac_startup_rules.py)使用逻辑版本 4，配置指纹兼容版本 3。
 
 批次晋升与日增量的终态复查持有房间共享行锁直到事务提交，配置写入口共用房间排他行锁边界；空房间新增成员与向房间迁入机组也参与同一互斥。
+
+## 11. 关机事件记录、批次与历史预测补全
+
+平台按与开机事件对称的结构持久化记录**全房关机事件**，供人工核对、关机建模直读及历史/线上关机预测对比。
+
+- **判定规则**（[关机抽取规则](../server/services/platform-server/src/platform_server/apps/hvac/services/ac_shutdown_rules.py)，`SHUTDOWN_LOGIC_VERSION = 1`）：
+  - 要求房间内**全部空调均已绑定**分钟数据源，才能确认全房已完全停机。
+  - 从「上一分钟至少一台运行」切换至「当前分钟全房停机」时开启一次关机事件；以停机时刻业务时区选定逐台当季达标范围并固定到本次事件结束。
+  - 若停前帧已不达标记 `pre_noncompliant`；若整房无有效限值或中途跨季节边界记 `unassessed`；若停机首帧即失标记 `usable` 且 `loss_minutes = 0`；持续追踪直至首次越界（`usable`）、复开（`restarted`）、数据缺口或无效读数（`data_gap`）或超过失标追踪上限（默认 **720 分钟 / 12 小时**，`timeout`）。
+  - 同时记录停机前最后一帧读数（`readings`）、已确认达标维持时长（`hold_minutes`）及停机前 5 分钟温湿度线性斜率（`temp_slope_5m` / `humidity_slope_5m`，要求连续 6 帧且运行组合稳定，缺失保留空值）。
+- **平台存储表（`platform` schema）**：
+  - `hvac_ac_shutdown_batches` / `hvac_ac_shutdown_shards` / `hvac_ac_shutdown_episodes` / `hvac_ac_shutdown_exclusions`：批次晋升、月度分片、事件事实与自然键人工排除语义与开机事件一致；`hvac_dispatches.kind` 扩展支持 `shutdown_shard`，分片流配置为 `PLATFORM_ACSHUTDOWN_STREAM` / `PLATFORM_ACSHUTDOWN_GROUP`。
+  - `hvac_ac_shutdown_predictions` / `hvac_room_shutdown_model_history` / `hvac_shutdown_pred_backfills`：按自然键 `(room_id, started_at, running_set)` 持久留存关机失标预测，记录房间生效关机模型时间线并支持异步历史补全；推理直接复用已记录的停前读数与 5 分钟斜率（零额外外库查询），停前已失标返回 `0.0`，缺测或缺少必需趋势绝不置零，且 `recorded` 记录受服务层与 SQL `WHERE` 双重保护不被补全覆盖。
+- **每日增量**：复用 `ac_daily_worker`，调度取拥有开机或关机当前批次的房间并集；消费者分别执行开机与关机日增量且相互故障隔离；关机日增量向左回退 `loss_cap_minutes`（默认 720 分钟）重判跨午夜事件。
+- **对外接口**（沿用 `ac:view` / `ac:manage`）：
+
+```
+GET    /api/v1/platform/rooms/{room_id}/shutdown-episodes             （游标分页，支持 outcome/running_set/prediction_source/model_version_id/时间窗/排除/预测过滤）
+GET    /api/v1/platform/rooms/{room_id}/shutdown-batches              （关机批次列表、当前批次、组合覆盖与数据源诊断）
+POST   /api/v1/platform/rooms/{room_id}/shutdown-batches:rebuild      （202 入队重算，支持 Idempotency-Key）
+PUT    /api/v1/platform/rooms/{room_id}/shutdown-exclusions/{started_at}
+DELETE /api/v1/platform/rooms/{room_id}/shutdown-exclusions/{started_at}
+GET    /api/v1/platform/rooms/{room_id}/shutdown-prediction-summary   （历史/线上关机预测对比摘要与图表点位）
+GET    /api/v1/platform/rooms/{room_id}/shutdown-prediction-backfills （最近历史关机预测补全任务列表）
+POST   /api/v1/platform/rooms/{room_id}/shutdown-predictions:backfill （202 异步补全历史关机预测，支持 Idempotency-Key）
+```
