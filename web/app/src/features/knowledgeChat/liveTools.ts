@@ -41,15 +41,23 @@ function pointIdentity(
     : null
 }
 
+/** 解析实时或归档点位身份时的可选校验开关。 */
+export interface ResolvePointOptions {
+  requireEnabled?: boolean
+}
+
 /**
  * 重新读取采集配置并精确解析实时点位信息。
  * @param nodeKey 点位唯一键
  * @param signal 请求取消信号
+ * @param options 校验开关，缺省要求数据源已启用
  */
 export async function resolveLivePoint(
   nodeKey: string,
   signal?: AbortSignal,
+  options?: ResolvePointOptions,
 ): Promise<LivePoint> {
+  const requireEnabled = options?.requireEnabled ?? true
   const identity = pointIdentity(nodeKey)
   if (identity === null) throw new Error('点位身份格式不正确，请重新查找')
   const { sourceId, code } = identity
@@ -66,7 +74,7 @@ export async function resolveLivePoint(
     const point = found.items.find((one) => one.node_key === nodeKey)
     if (point !== undefined) {
       requirePointSource(point.source_id, sourceId)
-      if (!source.is_enabled)
+      if (requireEnabled && !source.is_enabled)
         throw new Error('数据源尚未启用，请先在采集配置中启用。')
       return {
         kind: 'collect.live.v1',

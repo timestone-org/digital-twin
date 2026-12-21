@@ -263,7 +263,9 @@ export async function runHistoryTool(
 
   const resolved: LivePoint[] = []
   for (const key of keys) {
-    resolved.push(await resolveLivePoint(key, signal))
+    resolved.push(
+      await resolveLivePoint(key, signal, { requireEnabled: false }),
+    )
     signal?.throwIfAborted()
   }
 

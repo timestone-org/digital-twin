@@ -136,6 +136,10 @@ it('stops if the source is disabled or permission is denied', async () => {
     is_enabled: false,
   })
   await expect(resolveLivePoint(POINT.node_key)).rejects.toThrow('尚未启用')
+  const archived = await resolveLivePoint(POINT.node_key, undefined, {
+    requireEnabled: false,
+  })
+  expect(archived.node_key).toBe(POINT.node_key)
   vi.mocked(collect.getSource).mockRejectedValue(new Error('无采集权限'))
   await expect(resolveLivePoint(POINT.node_key)).rejects.toThrow('无采集权限')
 })
