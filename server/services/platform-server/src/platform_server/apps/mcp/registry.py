@@ -16,6 +16,8 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "collect-points:import": "post",
         "collect-points:batch-delete": "post",
         "collect-point-matches": "get",
+        "llm-point-embeddings": "get",
+        "llm-point-embeddings:rebuild": "post",
         "point-histories": "get",
         "point-histories/latest": "get",
         "point-histories:aggregate": "post",
@@ -53,6 +55,16 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "rooms/{room_id}/startup-batches:rebuild": "post",
         "rooms/{room_id}/startup-episodes": "get",
         "rooms/{room_id}/startup-exclusions/{started_at}": "put delete",
+        "rooms/{room_id}/startup-prediction-summary": "get",
+        "rooms/{room_id}/startup-prediction-backfills": "get",
+        "rooms/{room_id}/startup-predictions:backfill": "post",
+        "rooms/{room_id}/shutdown-batches": "get",
+        "rooms/{room_id}/shutdown-batches:rebuild": "post",
+        "rooms/{room_id}/shutdown-episodes": "get",
+        "rooms/{room_id}/shutdown-exclusions/{started_at}": "put delete",
+        "rooms/{room_id}/shutdown-prediction-summary": "get",
+        "rooms/{room_id}/shutdown-prediction-backfills": "get",
+        "rooms/{room_id}/shutdown-predictions:backfill": "post",
         "ac-units": "get post",
         "ac-units/{ac_unit_id}": "get patch delete",
         "ac-units:relocate": "post",
@@ -124,7 +136,9 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "assets/{asset_id}/effects/{effect_id}": "get patch delete",
         "assets/{asset_id}/effects/{effect_id}/definition": "get",
         "effect-plugins": "get",
-        "effect-plugins/{plugin_id}": "get",
+        "effect-plugins/{plugin_id}": "get delete",
+        "effect-plugins/{plugin_id}/references": "get",
+        "effect-plugins/{plugin_id}:thumbnail": "post",
         "effect-plugins:import": "post",
         "effect-plugins/{plugin_id}/versions/{version}:publish": "post",
         "effect-plugins/{plugin_id}/versions/{version}:deprecate": "post",
@@ -202,7 +216,11 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "report-templates/{template_id}:preview": "post",
         "report-templates:upload-ticket": "post",
         "report-templates:import": "post",
+        "report-api-connections": "get post",
+        "report-api-connections/{connection_id}": "patch delete",
+        "report-api-sources:probe": "post",
         "report-renders": "get post",
+        "report-renders/latest": "get",
         "report-renders/{render_id}": "get",
         "report-renders/runtime/settings": "get",
         "report-schedules": "get post",
@@ -241,8 +259,8 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
 
 GROUP_DESCRIPTIONS: dict[str, str] = {  # 各业务分组中文说明
     "collection": (
-        "数据源（OPC UA / Modbus / HTTP）、TLS 证书、"
-        "点位管理、批量导入与历史聚合"
+        "数据源（OPC UA / Modbus TCP / 西门子 S7 / HTTP）、TLS 证书、"
+        "点位管理、语义向量索引、批量导入与历史聚合"
     ),
     "ledger": (
         "数据台账、列与公式校验、记录读写、人工修正、"
@@ -250,7 +268,7 @@ GROUP_DESCRIPTIONS: dict[str, str] = {  # 各业务分组中文说明
     ),
     "equipment": (
         "车间/房间/空调台账、外部 EMS 原始数据与达标配置、"
-        "开机事件、空调预测模型与下发"
+        "开关机事件与预测对比补全、空调预测模型与下发"
     ),
     "projects": "大屏项目、项目主题与大屏模板管理",
     "design": (
@@ -267,7 +285,10 @@ GROUP_DESCRIPTIONS: dict[str, str] = {  # 各业务分组中文说明
         "分析建模工作流、能管 BDM 目录、模板、训练运行、模型版本、"
         "实例、部署、开放推理与命令回执"
     ),
-    "reports": "报告模板、试算预览、Word 导入、生成任务、定时计划与运行设置",
+    "reports": (
+        "报告模板（台账/采集/第三方 API 来源）、在线 HTTP 连接管理与探针、"
+        "试算预览、Word 导入、生成任务、最新报告摘要、定时计划与运行设置"
+    ),
     "publication": "大屏校验、公开分享发布、发布状态核对与撤回",
     "runtime_params": (
         "大屏、采集、采集实时推送、台账、空调、建模与报告的在线运行参数"
@@ -275,6 +296,10 @@ GROUP_DESCRIPTIONS: dict[str, str] = {  # 各业务分组中文说明
 }
 
 OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
+    ("collection", "llm-point-embeddings", "get"): "read_point_embeddings",
+    ("collection", "llm-point-embeddings:rebuild", "post"): (
+        "rebuild_point_embeddings"
+    ),
     ("equipment", "ac-units/{ac_unit_id}/data-bindings", "get"): (
         "list_ac_data_bindings"
     ),
@@ -305,6 +330,13 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
     ),
     ("effects", "effect-plugins", "get"): "list_plugins",
     ("effects", "effect-plugins/{plugin_id}", "get"): "get_plugin",
+    ("effects", "effect-plugins/{plugin_id}", "delete"): "delete_plugin",
+    ("effects", "effect-plugins/{plugin_id}/references", "get"): (
+        "list_plugin_references"
+    ),
+    ("effects", "effect-plugins/{plugin_id}:thumbnail", "post"): (
+        "upload_plugin_thumbnail"
+    ),
     ("effects", "effect-plugins:import", "post"): "import_plugin",
     (
         "effects",
@@ -399,6 +431,16 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
     ("reports", "report-templates:upload-ticket", "post"): (
         "issue_upload_ticket"
     ),
+    ("reports", "report-api-connections", "get"): "list_api_connections",
+    ("reports", "report-api-connections", "post"): "create_api_connection",
+    ("reports", "report-api-connections/{connection_id}", "patch"): (
+        "update_api_connection"
+    ),
+    ("reports", "report-api-connections/{connection_id}", "delete"): (
+        "delete_api_connection"
+    ),
+    ("reports", "report-api-sources:probe", "post"): "probe_api_source",
+    ("reports", "report-renders/latest", "get"): "read_latest_render",
     ("reports", "report-renders/runtime/settings", "get"): (
         "read_report_runtime_settings"
     ),
@@ -508,7 +550,13 @@ OPERATION_SUMMARIES: dict[str, str] = {  # 操作中文摘要映射
     "reports.preview_template": "试算并预览报告模板数据",
     "reports.issue_upload_ticket": "申请 Word 报告模板直传凭证",
     "reports.import_document": "提交 Word 报告模板导入任务",
+    "reports.list_api_connections": "报告第三方业务 API 连接列表",
+    "reports.create_api_connection": "新建报告第三方业务 API 连接",
+    "reports.update_api_connection": "更新报告第三方业务 API 连接",
+    "reports.delete_api_connection": "删除报告第三方业务 API 连接",
+    "reports.probe_api_source": "配置期探测第三方业务 API 并自动识别字段",
     "reports.list_renders": "报告生成记录列表",
+    "reports.read_latest_render": "读取最新成功生成的报告摘要",
     "reports.start_render": "发起报告生成任务",
     "reports.read_render": "报告生成任务详情",
     "reports.read_report_runtime_settings": (
@@ -567,6 +615,7 @@ READ_POST_OPERATIONS: frozenset[str] = frozenset(  # 只读 POST 操作集合
         "modeling.calculate_open_model",
         "reports.validate",
         "reports.preview_template",
+        "reports.probe_api_source",
         "publication.validate_dashboard",
     }
 )

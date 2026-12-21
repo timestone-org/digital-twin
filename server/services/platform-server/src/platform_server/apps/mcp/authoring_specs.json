@@ -9460,5 +9460,534 @@
       "edges": [],
       "marks": []
     }
-  }
+  },
+  "twin2dPresets": {
+    "nodeStyles": [
+      {
+        "id": "waste-heat-source",
+        "name": "余热回收",
+        "category": "source",
+        "size": {
+          "w": 168,
+          "h": 93
+        },
+        "ports": [
+          "l",
+          "r",
+          "t",
+          "b"
+        ],
+        "effectiveSlots": [
+          {
+            "key": "input_kwh",
+            "label": "输入能量",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "output_kwh",
+            "label": "输出能量",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "efficiency_pct",
+            "label": "能效",
+            "kind": "live",
+            "unit": "%"
+          },
+          {
+            "key": "today_kwh",
+            "label": "今日产能",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "cop",
+            "label": "性能系数",
+            "kind": "live",
+            "unit": ""
+          }
+        ]
+      },
+      {
+        "id": "steam-source",
+        "name": "蒸汽锅炉",
+        "category": "source",
+        "size": {
+          "w": 168,
+          "h": 93
+        },
+        "ports": [
+          "l",
+          "r",
+          "t",
+          "b"
+        ],
+        "effectiveSlots": [
+          {
+            "key": "input_kwh",
+            "label": "输入能量",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "output_kwh",
+            "label": "输出能量",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "efficiency_pct",
+            "label": "能效",
+            "kind": "live",
+            "unit": "%"
+          },
+          {
+            "key": "today_kwh",
+            "label": "今日产能",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "cop",
+            "label": "性能系数",
+            "kind": "live",
+            "unit": ""
+          }
+        ]
+      },
+      {
+        "id": "air-source",
+        "name": "空气能",
+        "category": "source",
+        "size": {
+          "w": 168,
+          "h": 93
+        },
+        "ports": [
+          "l",
+          "r",
+          "t",
+          "b"
+        ],
+        "effectiveSlots": [
+          {
+            "key": "input_kwh",
+            "label": "输入能量",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "output_kwh",
+            "label": "输出能量",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "efficiency_pct",
+            "label": "能效",
+            "kind": "live",
+            "unit": "%"
+          },
+          {
+            "key": "today_kwh",
+            "label": "今日产能",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "cop",
+            "label": "性能系数",
+            "kind": "live",
+            "unit": ""
+          }
+        ]
+      },
+      {
+        "id": "solar-source",
+        "name": "太阳能",
+        "category": "source",
+        "size": {
+          "w": 168,
+          "h": 93
+        },
+        "ports": [
+          "l",
+          "r",
+          "t",
+          "b"
+        ],
+        "effectiveSlots": [
+          {
+            "key": "input_kwh",
+            "label": "输入能量",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "output_kwh",
+            "label": "输出能量",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "efficiency_pct",
+            "label": "能效",
+            "kind": "live",
+            "unit": "%"
+          },
+          {
+            "key": "today_kwh",
+            "label": "今日产能",
+            "kind": "live",
+            "unit": "kWh"
+          },
+          {
+            "key": "cop",
+            "label": "性能系数",
+            "kind": "live",
+            "unit": ""
+          }
+        ]
+      },
+      {
+        "id": "water-tank",
+        "name": "水箱",
+        "category": "vessel",
+        "size": {
+          "w": 147,
+          "h": 105
+        },
+        "ports": [
+          "l",
+          "r",
+          "t",
+          "b"
+        ],
+        "effectiveSlots": [
+          {
+            "key": "temperature_c",
+            "label": "当前温度",
+            "kind": "live",
+            "unit": "℃"
+          },
+          {
+            "key": "level_pct",
+            "label": "液位",
+            "kind": "live",
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "id": "manifold",
+        "name": "分集水器",
+        "category": "vessel",
+        "size": {
+          "w": 168,
+          "h": 95
+        },
+        "ports": [
+          "l",
+          "r",
+          "t",
+          "b"
+        ],
+        "effectiveSlots": [
+          {
+            "key": "temperature_c",
+            "label": "当前温度",
+            "kind": "live",
+            "unit": "℃"
+          },
+          {
+            "key": "level_pct",
+            "label": "液位",
+            "kind": "live",
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "id": "bath-terminal",
+        "name": "洗浴终端",
+        "category": "terminal",
+        "size": {
+          "w": 147,
+          "h": 84
+        },
+        "ports": [],
+        "effectiveSlots": [
+          {
+            "key": "today_kwh",
+            "label": "今日用能",
+            "kind": "live",
+            "unit": "kWh"
+          }
+        ]
+      },
+      {
+        "id": "heating-terminal",
+        "name": "采暖终端",
+        "category": "terminal",
+        "size": {
+          "w": 147,
+          "h": 84
+        },
+        "ports": [],
+        "effectiveSlots": [
+          {
+            "key": "today_kwh",
+            "label": "今日用能",
+            "kind": "live",
+            "unit": "kWh"
+          }
+        ]
+      },
+      {
+        "id": "ac-terminal",
+        "name": "空调终端",
+        "category": "terminal",
+        "size": {
+          "w": 147,
+          "h": 84
+        },
+        "ports": [],
+        "effectiveSlots": [
+          {
+            "key": "today_kwh",
+            "label": "今日用能",
+            "kind": "live",
+            "unit": "kWh"
+          }
+        ]
+      },
+      {
+        "id": "heat-exchanger",
+        "name": "板式换热器",
+        "category": "exchanger",
+        "size": {
+          "w": 116,
+          "h": 116
+        },
+        "ports": [],
+        "effectiveSlots": []
+      },
+      {
+        "id": "label",
+        "name": "文字标注",
+        "category": "label",
+        "size": {
+          "w": 168,
+          "h": 38
+        },
+        "ports": [],
+        "effectiveSlots": []
+      },
+      {
+        "id": "circuit-resistor",
+        "name": "电阻",
+        "category": "circuit",
+        "size": {
+          "w": 40,
+          "h": 20
+        },
+        "ports": [
+          "1",
+          "2"
+        ],
+        "effectiveSlots": []
+      },
+      {
+        "id": "circuit-capacitor",
+        "name": "电容",
+        "category": "circuit",
+        "size": {
+          "w": 40,
+          "h": 20
+        },
+        "ports": [
+          "1",
+          "2"
+        ],
+        "effectiveSlots": []
+      },
+      {
+        "id": "circuit-inductor",
+        "name": "电感",
+        "category": "circuit",
+        "size": {
+          "w": 40,
+          "h": 20
+        },
+        "ports": [
+          "1",
+          "2"
+        ],
+        "effectiveSlots": []
+      },
+      {
+        "id": "circuit-diode",
+        "name": "二极管",
+        "category": "circuit",
+        "size": {
+          "w": 40,
+          "h": 20
+        },
+        "ports": [
+          "a",
+          "k"
+        ],
+        "effectiveSlots": []
+      },
+      {
+        "id": "circuit-switch",
+        "name": "开关",
+        "category": "circuit",
+        "size": {
+          "w": 40,
+          "h": 20
+        },
+        "ports": [
+          "1",
+          "2"
+        ],
+        "effectiveSlots": []
+      },
+      {
+        "id": "circuit-ground",
+        "name": "接地",
+        "category": "circuit",
+        "size": {
+          "w": 24,
+          "h": 20
+        },
+        "ports": [
+          "1"
+        ],
+        "effectiveSlots": []
+      },
+      {
+        "id": "circuit-source",
+        "name": "电源",
+        "category": "circuit",
+        "size": {
+          "w": 32,
+          "h": 40
+        },
+        "ports": [
+          "p",
+          "n"
+        ],
+        "effectiveSlots": []
+      },
+      {
+        "id": "circuit-junction",
+        "name": "接线点",
+        "category": "circuit",
+        "size": {
+          "w": 6,
+          "h": 6
+        },
+        "ports": [
+          "t",
+          "r",
+          "b",
+          "l"
+        ],
+        "effectiveSlots": []
+      }
+    ],
+    "edgeStyles": [
+      {
+        "id": "waste-heat",
+        "name": "余热"
+      },
+      {
+        "id": "steam",
+        "name": "蒸汽"
+      },
+      {
+        "id": "air",
+        "name": "空气能"
+      },
+      {
+        "id": "solar",
+        "name": "太阳能"
+      },
+      {
+        "id": "water",
+        "name": "水流"
+      }
+    ]
+  },
+  "cardParts": [
+    {
+      "kind": "label",
+      "label": "名称",
+      "hint": "显示数据格的名称。名称为空时不显示此项。",
+      "slots": []
+    },
+    {
+      "kind": "icon",
+      "label": "图标",
+      "hint": "优先显示数据格指定的素材图标。未指定时显示默认图标，均未设置时不显示图标。",
+      "slots": []
+    },
+    {
+      "kind": "tag",
+      "label": "短标签",
+      "hint": "显示编号或分区名称等固定文本，无需绑定数据。留空时不显示。",
+      "slots": []
+    },
+    {
+      "kind": "badge",
+      "label": "状态徽标",
+      "hint": "根据 state 槽显示运行、待机、报警或离线状态。缺少读数时显示占位符，悬停可查看原因。编辑时显示「未知」。",
+      "slots": [
+        "state"
+      ]
+    },
+    {
+      "kind": "value",
+      "label": "读数",
+      "hint": "显示数据格的主读数与单位。如需显示占比，请使用「进度条」。",
+      "slots": [
+        "value"
+      ]
+    },
+    {
+      "kind": "extra",
+      "label": "附加字段",
+      "hint": "显示附加字段的标签、读数与单位。每个字段可选择独立的绑定槽，缺少读数时显示占位符。",
+      "slots": [
+        "aux",
+        "aux2",
+        "extra1",
+        "extra2",
+        "extra3"
+      ]
+    },
+    {
+      "kind": "meter",
+      "label": "进度条",
+      "hint": "进度条支持直接读取占比、按量程折算或计算当前读数占全卡合计值的比例。可添加多个进度条，分别指定读数来源。",
+      "slots": [
+        "value",
+        "ratio",
+        "aux",
+        "aux2",
+        "extra1",
+        "extra2",
+        "extra3"
+      ]
+    },
+    {
+      "kind": "divider",
+      "label": "分隔线",
+      "hint": "在两个区域之间显示分隔线或留白，无需绑定数据。",
+      "slots": []
+    }
+  ]
 }

@@ -1,4 +1,4 @@
-"""工具总手册与采集、台账、建模、空调、报告领域专题手册。"""
+"""工具总手册与采集、台账、建模、报告领域专题手册。"""
 
 from collectwire.http import HttpOptions
 from platform_server.apps.report.services.document import (
@@ -9,30 +9,34 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
     "topic": "tools",
     "summary": (
         "全部 5 个平台 MCP 工具的参数细节、返回格式、"
-        "错误处理、恢复策略与专题检索入口"
+        "错误处理、恢复策略、权限自检与能力边界"
     ),
     "recommendedFlow": [
         (
-            "1. 先调用 platform_discover({}) 列全部 12 个功能组与"
-            " 9 份专题手册，或用 search 按业务词检索。"
+            "1. 首次接入先调用 platform_discover({}) 列全部 16 个功能组、"
+            "14 份专题手册、已部署服务状态与自身账号摘要，"
+            "或调用 platform_describe(topic='caller') 查看完整权限码清单。"
         ),
         (
-            "2. 执行前先调用 platform_describe：operation 查接口入参"
-            "与前置契约（include_output=true 看返回结构）；"
-            "module_type/node_id 查大屏模块；topic 查专题。"
+            "2. 执行前先调用 platform_describe：operation 查接口入参、"
+            "权限与前置指引（include_output=true 带出参）；"
+            "module_type/node_id 查大屏模块及实测绑定槽映射；topic 查领域专题。"
         ),
         (
-            "3. 只读查询、预检、试算与推理走 platform_read；"
+            "3. 只读查询、预检、试算、探针与推理走 platform_read；"
             "创建/修改/删除/发布走 platform_write；"
             "大屏草稿与候选修改截图诊断走 dashboard_preview。"
         ),
     ],
     "tools": {
         "platform_discover": {
-            "purpose": ("发现可用功能组、操作、大屏模块、常驻工具与专题手册。"),
+            "purpose": (
+                "发现全部功能组（含同网关下的 opcua/hierarchy/knowledge/"
+                "assistant）、操作、大屏模块、常驻工具、专题手册与服务在线态。"
+            ),
             "parameters": {
                 "group": (
-                    "可选。留空列全部分组与专题；可填 12 个业务分组名，"
+                    "可选。留空列全部分组与专题；可填任意业务分组名，"
                     "或 modules / tools / topics。"
                 ),
                 "search": (
@@ -41,11 +45,8 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
             },
             "examples": [
                 {"name": "platform_discover", "arguments": {}},
-                {
-                    "name": "platform_discover",
-                    "arguments": {"group": "effects"},
-                },
-                {"name": "platform_discover", "arguments": {"search": "特效"}},
+                {"name": "platform_discover", "arguments": {"group": "opcua"}},
+                {"name": "platform_discover", "arguments": {"search": "绑点"}},
                 {"name": "platform_discover", "arguments": {"group": "topics"}},
             ],
         },
@@ -56,16 +57,21 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
             ),
             "parameters": {
                 "operation": (
-                    "已登记操作名，返回 path/query/body/recovery/权限。"
+                    "已登记操作名，返回 path/query/body/recovery/权限组。"
                 ),
                 "module_type": (
-                    "大屏模块类型，返回配置字段、槽位、外观与示例。"
+                    "大屏模块类型，返回完整配置字段、槽位索引规则、外观、"
+                    "预置样式/部件清单与创建示例。"
                 ),
-                "node_id": ("画布节点 UUID，按真实模块附带当前配置与绑定值。"),
+                "node_id": (
+                    "画布节点 UUID，按真实模块附带当前配置、绑定与"
+                    "逐槽实体解析表（resolvedBindingRows）。"
+                ),
                 "topic": (
-                    "专题名：tools / collection / ledger / modeling / "
-                    "reports / dashboard_appearance / model_effects / "
-                    "bindings / workflows。"
+                    "14 份专题名：tools / caller / collection / ledger / "
+                    "equipment / modeling / reports / dashboard_appearance / "
+                    "model_effects / bindings / opcua / hierarchy / "
+                    "knowledge / workflows。"
                 ),
                 "section": (
                     "仅 module_type/node_id 可用："
@@ -87,7 +93,7 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
             },
         },
         "platform_read": {
-            "purpose": "执行只读查询及无副作用预检、导出、试算与推理。",
+            "purpose": "执行只读查询及无副作用预检、探针、导出、试算与推理。",
             "parameters": {
                 "operation": "tool='platform_read' 的已登记操作名。",
                 "path / query / body": (
@@ -115,6 +121,12 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
                     "design.apply_node_edits 必须为 UUID。"
                 ),
             },
+            "patchConfigLimit": (
+                "design.apply_node_edits 的 patch_config 仅支持清单中声明了 "
+                "fields/item_schema 的配置字段；修改 twin-view.twin 或 "
+                "twin-2d-view.twin2d 子文档时，请用 set_config "
+                "传入完整子文档对象。"
+            ),
         },
         "dashboard_preview": {
             "purpose": (
@@ -174,18 +186,20 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
             ),
             "task_receipt": "报告生成/导入任务，同键同参重发返原任务。",
             "cached_receipt": "24 小时内同账号同参数安全重放。",
-            "version_guarded": "带 expected_version，409 时先重读再合并。",
+            "version_guarded": (
+                "带 expected_version 或 revision，409 时先重读再合并。"
+            ),
             "verify_before_retry": "无重放保证，丢包先查询业务状态。",
         },
     },
     "exclusions": (
-        "现场下发写值（:write）、/internal/*、探针、匿名公开面、"
-        "AI 供应商凭据与 OAuth、已停用历史部署密钥、"
-        "以及原始二进制文件下载均不在 MCP 目录内。"
+        "采集现场下发写值（collect-points:write）、/internal/*、探针、"
+        "匿名公开面、账号/角色/API 密钥管理面、AI 供应商凭据与 OAuth、"
+        "浏览器 SSE 对话流（:advance）以及原始二进制下载均不在 MCP 目录内。"
     ),
 }
 
-_OPCUA_PROTOCOL: dict[str, object] = {  # OPC UA 协议配置手册
+_OPCUA_PROTOCOL: dict[str, object] = {  # OPC UA 采集协议配置手册
     "endpoint": "opc.tcp://<host>:<port>[/path]",
     "addressSyntax": "OPC UA NodeId，如 ns=2;s=Temp1 或 ns=2;i=1001。",
     "optionsJson": {
@@ -207,7 +221,7 @@ _OPCUA_PROTOCOL: dict[str, object] = {  # OPC UA 协议配置手册
     ),
 }
 
-_MODBUS_PROTOCOL: dict[str, object] = {  # Modbus TCP 协议配置手册
+_MODBUS_PROTOCOL: dict[str, object] = {  # Modbus TCP 采集协议配置手册
     "endpoint": "modbus+tcp://<host>:<port> 或 <host>:<port>（只读）",
     "addressSyntax": (
         "area:zero_based_offset:value_kind；"
@@ -219,13 +233,13 @@ _MODBUS_PROTOCOL: dict[str, object] = {  # Modbus TCP 协议配置手册
         "device_id": "从站号字符串 0..247（默认 '1'）。",
         "byte_order": "big（默认）或 little。",
         "word_order": "big（默认）或 little。",
-        "max_registers_per_request": ("单次读寄存器数 1..120（默认 '120'）。"),
+        "max_registers_per_request": "单次读寄存器数 1..120（默认 '120'）。",
         "max_bits_per_request": "单次读位数 1..512（默认 '512'）。",
         "max_requests_per_cycle": "每周期最大请求数 1..8（默认 '2'）。",
     },
 }
 
-_S7_PROTOCOL: dict[str, object] = {  # S7 协议配置手册
+_S7_PROTOCOL: dict[str, object] = {  # 西门子 S7 采集协议配置手册
     "endpoint": "s7://<ip>:<port>（默认端口 102，只读轮询，周期 >= 1000ms）",
     "addressSyntax": (
         "DB<编号>:字节偏移[.位]:类型 或 <I|Q|M|V>:字节偏移[.位]:类型；"
@@ -250,11 +264,18 @@ _S7_PROTOCOL: dict[str, object] = {  # S7 协议配置手册
     },
 }
 
-_POINT_IDENTITY_AND_IMPORT: dict[str, object] = {  # 点位标识与导入说明
+_POINT_IDENTITY_AND_IMPORT: dict[str, object] = {  # 点位标识、导入与语义索引
     "nodeKey": "{source_id}:{code}；code 不可改，address 可改。",
     "importPoints": (
         "collection.import_points 每批最多 200 条、整批原子，"
         "需 idempotency_key；空白字段不改，明确 0/false 生效。"
+    ),
+    "semanticSearchAndEmbeddings": (
+        "collection.list_matches 支持按自然语言描述语义搜点（传 "
+        "semantic=false 切纯关键词）；查向量状态用 "
+        "collection.read_point_embeddings，全量/增量重建向量用 "
+        "collection.rebuild_point_embeddings（需 idempotency_key；"
+        "无 AI 编排部署时向量端点由边缘返回 404，可改用纯关键词搜点）。"
     ),
     "historyAggregation": (
         "point-histories:aggregate 需双向有界时间窗；"
@@ -265,18 +286,53 @@ _POINT_IDENTITY_AND_IMPORT: dict[str, object] = {  # 点位标识与导入说明
 _LEDGER_MANUAL: dict[str, object] = {  # 台账领域专题手册
     "topic": "ledger",
     "summary": (
-        "台账建表建列、公式语法、values 字典键、"
-        "人工修正、历史回填、重算与公共公式库"
+        "台账建表建列（aggregate/manual 与 8 种聚合）、完整公式语法、"
+        "values 字典键、人工修正、历史回填、重算与公共公式库"
     ),
-    "valuesFormat": (
-        "ledger.create_record / update_record / put_overrides / "
-        "preview_formula 的 values 为 {<列 key>: <值>} 字典；"
-        "先调 ledger.list_columns 获取各列 key 与类型，"
-        "未定义键会被丢弃。"
-    ),
+    "tablesAndColumns": {
+        "collectModes": (
+            "collect_mode 可选 aggregate（按周期聚合采集点位自动生成行）或 "
+            "manual（人工/接口录入行）。"
+        ),
+        "columnSources": (
+            "source 可选 point（绑采集点位 node_key 并配 agg）、"
+            "manual（人工录入）或 formula（公式列）；"
+            "data_type 可选 number / string / bool。"
+        ),
+        "aggFunctions": (
+            "点位列聚合口径 agg 支持 8 档：avg / count / delta（区间增量） / "
+            "first / last / max / min / sum。"
+        ),
+        "valuesFormat": (
+            "ledger.create_record / update_record / put_overrides / "
+            "preview_formula 的 values 为 {<列 key>: <值>} 字典；"
+            "先调 ledger.list_columns 获取各列 key 与类型，未定义键会被丢弃。"
+        ),
+    },
     "formulas": {
+        "syntax": {
+            "sameRowColumn": "{col_key}（引用本表同行另一列）。",
+            "crossTableColumn": (
+                "{table_code.col_key}（点号分隔，引用其他台账列）。"
+            ),
+            "libraryCall": (
+                "@formula_code(arg1, arg2) 调用公共公式库；"
+                "零参公式必须带空括号 @formula_code()。"
+            ),
+            "previousRow": (
+                "PREV({col_key}) 或 PREV({col_key}, steps) 向前取历史行。"
+            ),
+            "timeWindow": (
+                "时间窗聚合函数如 SUM_WINDOW({col_key}, '24h') / "
+                "AVG_WINDOW(...)，时间单位支持 s/m/h/d/w/mo/y "
+                "及中文秒/分/时/天/周/月/年。"
+            ),
+            "modelPredict": (
+                "模型公式通过 modeling.register_formula 注册后在列公式中调用。"
+            ),
+        },
         "functionsDiscovery": (
-            "先调 ledger.list_formula_functions 获取内置函数与签名。"
+            "先调 ledger.list_formula_functions 获取全部内置函数名与参数签名。"
         ),
         "validation": (
             "创建/修改公式列前，先用 ledger.validate_formula "
@@ -285,11 +341,10 @@ _LEDGER_MANUAL: dict[str, object] = {  # 台账领域专题手册
         "library": (
             "公共公式库用 ledger.list_formulas / create_formula，"
             "反查用 list_formula_usages，恢复用 restore_formula；"
-            "模型公式走 modeling.register_formula / "
-            "create_model_binding。"
+            "模型公式走 modeling.register_formula / create_model_binding。"
         ),
         "datasetKey": (
-            "大屏绑定或跨表引用台账列时使用 ds:{台账 code}:{列 key}。"
+            "大屏绑定或跨模块引用台账列时使用 ds:{台账 code}:{列 key}。"
         ),
     },
     "overridesAndJobs": {
@@ -306,23 +361,40 @@ _LEDGER_MANUAL: dict[str, object] = {  # 台账领域专题手册
     },
 }
 
-_MODELING_MANUAL: dict[str, object] = {  # 分析建模与空调专题手册
+_MODELING_MANUAL: dict[str, object] = {  # 分析建模专题手册
     "topic": "modeling",
     "summary": (
-        "算子参数 Schema、模板/实例配置、能管 BDM 目录、"
-        "开放推理签名、持久命令回执与空调预测参数"
+        "算子 config_schema、PipelineGraph 1.0/1.1 契约、能管 BDM 目录、"
+        "模板/实例配置、开放推理三类端点、定时自动换版与持久命令回执"
     ),
     "graphAndConfigDiscovery": {
         "operators": (
-            "先调 modeling.list_operators 获取全部算子 code、"
-            "输入/输出端口契约（如 frame@v1）与 params_schema，"
-            "按其构造 GraphNode.config。"
+            "先调 modeling.list_operators 获取全部算子 code、类别、"
+            "输入/输出端口契约（如 frame@v1 / model@v1 / metrics@v1）与 "
+            "config_schema，按 config_schema 构造 GraphNode.config。"
         ),
+        "graphFormat": {
+            "formatVersion": (
+                "format_version='1.0' 不允许携带 observations 字段；"
+                "若使用只读观察节点（observations 数组），必须显式设 "
+                "format_version='1.1' 且提供 observations 列表。"
+            ),
+            "nodeAndEdge": (
+                "GraphNode.id 须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$，"
+                "alias 仅作展示；GraphEdge 必须指明 from_node / from_port / "
+                "to_node / to_port 且两端端口 contract 完全相等。"
+            ),
+            "hvacSources": (
+                "空调建模数据源算子 hvac_startup_source 与 "
+                "hvac_shutdown_source 直接读取平台已抽取的开关机事件批次，"
+                "详见 topic='equipment'。"
+            ),
+        },
         "templatesAndInstances": (
-            "基于模板配置时，先调 modeling.get_template_configuration "
-            "或 modeling.get_instance_configuration 获取参数 Schema，"
-            "再提交 create_instance / configure_instance / "
-            "create_workflow_from_template。"
+            "基于模板配置时，先调 modeling.list_builtin_templates 或 "
+            "list_templates，再调 get_template_configuration / "
+            "get_instance_configuration 获取参数 Schema，"
+            "然后提交 create_workflow_from_template 或 create_instance。"
         ),
         "bdmCatalogs": (
             "使用能管取数算子前，先调 modeling.get_bdm_capabilities、"
@@ -335,57 +407,76 @@ _MODELING_MANUAL: dict[str, object] = {  # 分析建模与空调专题手册
             "训练完成后用 modeling.deploy_run 一步发布，或 "
             "publish_version + create_deployment 发布；"
             "换版用 switch_deployment，回退用 rollback_deployment。"
+            "定时训练自动换版（save_pipeline_schedule）在替换已有部署时"
+            "仅在共同留出样本 MAE/错误率严格改善且至少 5 行时放行。"
         ),
         "openModels": (
-            "调用 predict_open_model / detect_open_model / "
-            "calculate_open_model 前，先调 "
-            "modeling.get_open_model_signature 查输入/输出字段清单。"
+            "调用推理前先调 modeling.get_open_model_signature 查输入输出字段；"
+            "监督回归/分类走 predict_open_model，无监督异常检测走 "
+            "detect_open_model，规则计算与流向追溯走 calculate_open_model。"
         ),
         "durableCommands": (
             "modeling 写操作多为持久命令（durable_command）："
             "必填 idempotency_key；丢包或 409 进行中时，用同键查 "
             "modeling.find_command 或按 command_id 查 get_command。"
         ),
-    },
-    "hvacEquipmentGuidance": {
-        "dataBindings": (
-            "先调 equipment.list_datasets 查数据集名（如 raw_minute），"
-            "再调 equipment.list_source_objects 查外库视图名，"
-            "最后 put_ac_data_binding / put_metric_limits / "
-            "put_compliance_policy。"
-        ),
-        "startupExclusions": (
-            "先调 equipment.list_startup_episodes 获取 started_at"
-            "（ISO-8601），原样填入 put/delete_startup_exclusion 路径。"
-        ),
-        "predictReadings": (
-            "equipment.predict_with_ac_model 与 recommend_with_ac_model "
-            "的 readings 为 {<空调 serial>: <PredictReadingsIn>} 映射；"
-            "可先用 equipment.read_live_readings 读当前各机组实测值。"
+        "equipmentPointer": (
+            "空调台账、开关机事件、预测补全与 OPC UA 下发已独立成专题，"
+            "请调用 platform_describe(topic='equipment')。"
         ),
     },
 }
 
 _REPORTS_API_AND_FLOWS: dict[str, object] = {  # 报告数据源与流程说明
-    "apiSourcesAndValidation": {
-        "runtimeSettings": (
-            "先调 reports.read_report_runtime_settings 获取业务时区、"
-            "定时开关与已授权的 api_connections 编码。"
+    "dataSources": {
+        "ledger": "直接使用台账表 code（如 table='energy_daily'）。",
+        "collect": (
+            "在模板 collect_sources[] 定义采集来源 code（引用前缀为 "
+            "table='collect:{code}'），支持 mode='live'（实时快照）与 "
+            "mode='archive'（历史归档，bucket 可选 raw/minute/hour/day/month，"
+            "agg 支持 8 档聚合），points[] 映射 key/name/node_key/unit。"
+            "注意：时间偏移与窗口只在 collect_sources 项上配置，"
+            "引用它的指标/图表不可重复设 offset/window/anchor。"
         ),
-        "apiReference": (
-            "在模板 api_sources 定义数据源 code 后，"
-            "指标与图表/表格节点可通过 table='api:{code}' 引用；"
-            "query 为发往目标连接的查询参数键值对。"
+        "api": (
+            "先调 reports.list_api_connections 或 read_report_runtime_settings "
+            "查已授权连接；在线新建/编辑/删除第三方 HTTP/HTTPS 连接用 "
+            "reports.create_api_connection / update_api_connection / "
+            "delete_api_connection，配置期一键识别响应字段与样例用 "
+            "reports.probe_api_source。"
+            "在模板 api_sources[] 定义 code 后以 table='api:{code}' 引用；"
+            "time_window_mode 支持 strict（默认）/ filter / ignore，"
+            "支持 allow_missing_fields 宽容模式。"
         ),
-        "validateAndPreview": (
-            "保存前先调 reports.validate 校验文档与指标依赖；"
-            "保存后可用 reports.preview_template 按报告期试算节点。"
+        "periodVariables": (
+            "api_sources 的 path/query/body 支持双花括号报告期变量："
+            "{{period}}、{{start}}、{{end}}、{{start_date}}、{{end_date}}、"
+            "{{timezone}}，以及日历偏移 {{year±N:YYYY}} / "
+            "{{month±N:YYYY-MM}} / {{day±N:YYYY-MM-DD}}。"
+        ),
+    },
+    "metricsAndImages": {
+        "metrics": (
+            "MetricDef.mode 可选 window_agg / latest / at_bucket"
+            "（需 table 与 key）或 expr（派生指标，需 expr，"
+            "通过 {指标名} 引用其他指标，依赖自动拓扑排序）。"
+        ),
+        "embeddedImages": (
+            "正文 image / inlineImage 节点的 attrs.src 支持两种方式："
+            "1) 携带 Bearer Token 直接向 /api/v1/platform/report-assets:upload "
+            "POST 原始 PNG/JPEG/GIF/WEBP 二进制（≤5 MB）取回 asset_key；"
+            "2) 直接写入受控 data:image/<type>;base64,... 数据地址。"
         ),
     },
     "versionAndAsyncFlows": {
+        "validatePreviewLatest": (
+            "保存前先调 reports.validate 校验结构与引用；保存后用 "
+            "reports.preview_template 按报告期试算；查最新成功报告摘要"
+            "（大屏 report-view 同口径）用 reports.read_latest_render。"
+        ),
         "optimisticLock": (
-            "reports.update_template 与 update_schedule 必须传当前 "
-            "expected_version，409 冲突时重读合并。"
+            "reports.update_template、update_schedule 与 update_api_connection "
+            "必须传当前 expected_version，409 冲突时重读合并。"
         ),
         "wordImport": (
             "Word 导入分三步：1) reports.issue_upload_ticket 拿凭证（返回 "
@@ -396,7 +487,7 @@ _REPORTS_API_AND_FLOWS: dict[str, object] = {  # 报告数据源与流程说明
         ),
         "render": (
             "reports.start_render 需 idempotency_key，返回任务 ID 后"
-            "用 reports.read_render 轮询（产物需经前端或直链下载）。"
+            "用 reports.read_render 轮询（成品 .docx 经前端或直链下载）。"
         ),
     },
 }
@@ -408,12 +499,12 @@ def tools_manual() -> dict[str, object]:
 
 
 def collection_manual() -> dict[str, object]:
-    """返回数据采集协议参数、寻址语法与证书/导入操作细节。"""
+    """返回数据采集协议参数、寻址语法与证书/导入/向量操作细节。"""
     return {
         "topic": "collection",
         "summary": (
-            "OPC UA / Modbus TCP / 西门子 S7 / HTTP 数据源 options_json 键、"
-            "点位寻址语法、TLS 证书与批量导入规则"
+            "OPC UA / Modbus TCP / 西门子 S7 / HTTP 数据源 options_json 键"
+            "（所有键值均为字符串，最多 32 项）、寻址语法、TLS 证书与向量索引"
         ),
         "protocols": {
             "opcua": _OPCUA_PROTOCOL,
@@ -440,33 +531,72 @@ def collection_manual() -> dict[str, object]:
 
 
 def ledger_manual() -> dict[str, object]:
-    """返回数据台账、列公式、人工修正与回填重算的完整细节。"""
+    """返回数据台账、列公式语法、人工修正与回填重算的完整细节。"""
     return dict(_LEDGER_MANUAL)
 
 
 def modeling_manual() -> dict[str, object]:
-    """返回分析建模、工作流图配置、开放推理与空调预测细节。"""
+    """返回分析建模、工作流图契约、开放推理与持久命令回执细节。"""
     return dict(_MODELING_MANUAL)
 
 
 def reports_manual() -> dict[str, object]:
-    """返回报告模板 AST、业务节点、第三方 API 连接与导入/生成流程。"""
+    """返回报告模板 AST、业务节点精确属性、采集/API 来源与生成流程。"""
     return {
         "topic": "reports",
         "summary": (
-            "报告模板 doc_json 业务节点、DataNodeSpec 属性契约、"
-            "第三方业务 API 连接、Word 导入与定时生成细节"
+            "报告模板 doc_json 全部节点与 metricRef/condText 精确 attrs、"
+            "DataNodeSpec 契约、采集/在线 API 来源与探测、Word 导入与定时生成"
         ),
         "documentNodes": {
             "structure": (
-                "doc_json 为根节点 type='doc' 的树，常规块含 heading、"
-                "paragraph、table、bulletList、orderedList、pageBreak。"
+                "doc_json 根节点为 type='doc'；支持块节点 "
+                "heading(attrs.level 1..6)、paragraph(attrs.textAlign)、"
+                "table(tableRow/tableHeader/tableCell)、bulletList、"
+                "orderedList、taskList/taskItem、blockquote、callout、"
+                "codeBlock、horizontalRule、pageBreak、toc、image、"
+                "dsTable、dsChart；行内支持 text、hardBreak、inlineImage、"
+                "metricRef、condText；marks 支持 bold/italic/underline/"
+                "strike/textStyle/highlight/code/link/subscript/superscript。"
             ),
             "businessNodes": {
-                "metricRef": "内联数字引用，attrs 填 metric 名或 expr。",
-                "condText": "条件文本，按指标条件动态展示文案。",
-                "dsTable": "台账/API 数据表，attrs 遵循 DataNodeSpec。",
-                "dsChart": "台账/API 图表，attrs 遵循 DataNodeSpec。",
+                "metricRef": {
+                    "requiredAttrs": {
+                        "expr": (
+                            "指标或表达式，如 '{总用电量}' 或 '{本期}-{上期}'"
+                        )
+                    },
+                    "optionalAttrs": {
+                        "precision": (
+                            "小数位数整数，默认 2；传 null 保留原始精度"
+                        ),
+                        "unit": "显示单位字符串，留空继承对应 MetricDef.unit",
+                    },
+                    "warning": (
+                        "严禁只传 attrs.metric 而省略 attrs.expr，"
+                        "否则渲染为 [数据未配置]。"
+                    ),
+                },
+                "condText": {
+                    "requiredAttrs": {
+                        "expr": (
+                            "条件文本公式表达式，如 "
+                            "IF({同比} > 0, '同比增长', '同比下降')"
+                        )
+                    },
+                    "warning": (
+                        "condText 仅求值 attrs.expr，"
+                        "不读取 when/trueText/falseText。"
+                    ),
+                },
+                "dsTable": (
+                    "数据表格，attrs 遵循 DataNodeSpec（table + keys）。"
+                ),
+                "dsChart": (
+                    "数据图表，attrs 遵循 DataNodeSpec"
+                    "（kind + x_axis + series[]）；饼图（kind='pie'）"
+                    "不可用 x_axis='time'，图表仅允许数值列。"
+                ),
             },
             "dataNodeAttrsSchema": data_node_spec_schema(),
         },

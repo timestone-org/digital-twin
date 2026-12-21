@@ -160,7 +160,10 @@ async def request_operation(
 ) -> Outcome:
     """提交一次固定路由请求，保留业务状态码。Args: client, op, args。"""
     _check(op, args)
-    headers = {"traceparent": current_traceparent()}
+    headers = {
+        "Accept": "application/json",
+        "traceparent": current_traceparent(),
+    }
     if args.idempotency_key:
         headers["Idempotency-Key"] = args.idempotency_key
     params = httpx.QueryParams(args.query)

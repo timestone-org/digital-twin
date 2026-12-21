@@ -366,6 +366,7 @@ def _value(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
         "color",
         "image",
         "dashboard-ref",
+        "report-template",
     } and not isinstance(value, str):
         invalid(path, "需要字符串")
     if spec.type in {"number", "range"}:
