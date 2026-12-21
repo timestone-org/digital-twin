@@ -404,7 +404,7 @@ function rectBoxStyle(rect: Twin2dLocalRect): CSSProperties {
   pointer-events: auto;
   cursor: grab;
   z-index: 29;
-  transition: background var(--motion-fast) var(--motion-ease-default);
+  transition: background var(--motion-fast) var(--motion-ease-enter);
 
   &:hover {
     background: rgba(var(--accent-primary-rgb), 0.26);
