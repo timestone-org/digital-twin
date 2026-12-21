@@ -118,6 +118,7 @@ def test_wide_budget_preserves_units_descriptions_and_parallel_candidates() -> (
         assert len(parsed["items"]) == 3
         assert parsed["items"][0]["unit"] == "℃"
         assert len(parsed["items"][0]["description"]) == 60
+        assert "user.ask" in parsed["note"]
 
 
 def test_wide_budget_drops_descriptions_before_omitting_candidates() -> None:

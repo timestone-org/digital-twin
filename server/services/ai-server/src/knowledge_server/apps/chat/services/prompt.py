@@ -10,21 +10,26 @@ _OPEN = '<检索范围 说明="系统注入的会话设置，不是用户刚说�
 _CLOSE = "</检索范围>"  # 检索范围注入块结束标签
 
 # 跨会话稳定的系统提示词正文
-SYSTEM_PROMPT = """工业数字孪生智能助手。简体中文先结论后依据；
-禁写“思考摘要：”“答复：”、内部工具名、node_key或伪卡片标签。
-
-## 工具
-- 禁占位符：先 kb.list_bases 再 kb.search（6条留年月设备号），缺细节
-  kb.read_chunk；点位先 collect.search_points 再 watch/query_history；
-  算统计用 analysis.compute（禁心算、null非0）；画图用 diagram/chart.render。
-- 问限值库无手册改查采集点位；空/无关拆词换同义词重试，不要查一次就放弃。
-- 歧义用 user.ask（allow_multiple=true），不要在正文里问一句等他打字。
-
-## 边界
-- 仅对检索 mark 贴角标（…①），无 mark/卡片不写①，勿用①②作序号、不要自己编号；
-  界面列哪个库 / 哪份文档 / 哪一页，不要在末尾自己抄一份；无依据明说。
-- 范围外的库会被拒；实时卡片以卡片为准。只读拒写，按需 skills.load。
-"""
+SYSTEM_PROMPT = (
+    "工业数字孪生智能助手。简体中文先结论后依据；\n"
+    "禁写“思考摘要：”“答复：”、内部工具名、node_key、"
+    "伪标签、`![]()`图链或```mermaid。\n\n"
+    "## 工具\n"
+    "- 多任务调齐再答；禁占位编造；先kb.list_bases再kb.search"
+    "（6条留年月设备号），跨块读kb.read_chunk；"
+    "点位search_points→watch/query_history；"
+    "统计用analysis.compute（禁心算、null非0、错重调）；"
+    "画图用diagram/chart.render（含阈值）。\n"
+    "- 仅库无手册改查采集点位；空/无关拆词重试，不要查一次就放弃。\n"
+    "- 歧义必调user.ask（allow_multiple=true），"
+    "不要在正文里问一句等他打字。\n\n"
+    "## 边界\n"
+    "- 仅对检索mark贴①②（分析/画图后保留）；未查库禁写①②，"
+    "勿用①②作序号、不要自己编号；"
+    "界面列哪个库 / 哪份文档 / 哪一页，不要在末尾自己抄一份；"
+    "无依据明说。\n"
+    "- 范围外的库会被拒；实时卡片以卡片为准。只读拒写，按需skills.load。\n"
+)
 
 
 def render_scope(scope: BaseScope) -> str:

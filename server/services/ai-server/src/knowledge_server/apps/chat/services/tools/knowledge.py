@@ -58,7 +58,7 @@ KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (  # 知识库服务端工具规格列�
         name=SEARCH,
         description=(
             "检索范围内知识库，base_id 取自 kb.list_bases；"
-            "多短词默认6条，未命中重试，结论末贴 mark。"
+            "多短词默认6条，未命中重试，每条结论末必贴①②。"
         ),
         parameters=object_schema(
             {
@@ -75,7 +75,7 @@ KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (  # 知识库服务端工具规格列�
     ToolSpec(
         name=READ_CHUNK,
         description=(
-            "读召回块及相邻块；chunk_id 取自检索或历史，只给请求块发 mark。"
+            "读召回块及相邻块；勿重复读同chunk_id，查他页改用kb.search。"
         ),
         parameters=object_schema(
             {"chunk_id": string_schema("哪一块，取自 kb.search 的回执")},
@@ -227,6 +227,11 @@ class KnowledgeTools:
             "before": list(found.before),
             "text": found.text,
             "after": list(found.after),
+            "note": (
+                "勿对同一 chunk_id 重复调 kb.read_chunk；"
+                "若需查其他月份或章节，请改用新关键词调 kb.search。"
+                f"引用本片段请在句末贴 {marker}。"
+            ),
         }
 
 

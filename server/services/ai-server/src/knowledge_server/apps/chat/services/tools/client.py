@@ -13,7 +13,8 @@ ASK_TOOL = "user.ask"
 ASK_SPEC = ToolSpec(  # 反问工具规格定义
     name=ASK_TOOL,
     description=(
-        "消除歧义时给用户选择，必须单独成批。返回选择或取消；采集选择取消时停止，不猜测点位。"
+        "多台/同名歧义必调本工具勾选（禁正文反问），须单独成批；"
+        "选项value填node_key；取消即停，不猜测。"
     ),
     parameters=object_schema(
         {
