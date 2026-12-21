@@ -466,11 +466,25 @@ describe('hover 自检', () => {
     expect(primAt(wrapper, 'frame')?.opacity).toBe(0.5)
   })
 
-  /** 验证非悬停状态下悬停变体补丁不生效。 */
+  /** 验证未 hover 时那条补丁一点都不生效。 */
   it('未 hover 时那条补丁一点都不生效', () => {
     const nodeStyle = styleOf({ variants: [hoverVariant()] })
 
     expect(primAt(render({ nodeStyle }), 'frame')?.opacity).toBe(1)
+  })
+
+  /** 验证关闭 trackHover 时指针移入不触发 hover 变体，显式传入 states 仍可预览。 */
+  it('trackHover 为 false 时忽略指针 mouseenter，显式 states 仍生效', async () => {
+    const nodeStyle = styleOf({ variants: [hoverVariant()] })
+    const wrapper = mount(Twin2dNodeBox, {
+      props: { node: nodeOf(), nodeStyle, trackHover: false },
+    })
+
+    await wrapper.trigger('mouseenter')
+    expect(primAt(wrapper, 'frame')?.opacity).toBe(1)
+
+    await wrapper.setProps({ states: ['hover'] })
+    expect(primAt(wrapper, 'frame')?.opacity).toBe(0.5)
   })
 
   /** 验证鼠标离开后悬停变体补丁撤回。 */

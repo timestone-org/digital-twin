@@ -200,6 +200,7 @@ function setStatus(value: string): void {
               :states="states"
               :slot-values="shot.slots"
               :read-slot="shot.readSlot"
+              :track-hover="false"
             />
           </span>
           <span class="t2sb-mini-cap">
