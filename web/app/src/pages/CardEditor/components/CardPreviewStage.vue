@@ -23,7 +23,11 @@ const props = defineProps<{
   getManifest: GetModuleManifest
   width: number
   height: number
+  /** 当前在结构栏选中的数据格下标，未选中格时为 null。 */
+  activeCellIndex?: number | null | undefined
 }>()
+
+const emit = defineEmits<{ selectCell: [index: number] }>()
 
 const { stage, cardChrome } = useSubEditorAppearance(() => props.dashboard)
 
@@ -44,17 +48,35 @@ const bindings = computed(() =>
   previewBindings(manifest.value?.bindings ?? [], manifest.value?.preview),
 )
 
+const previewConfig = computed<Record<string, unknown>>(() => ({
+  ...props.config,
+  autoScroll: false,
+}))
+
 const boxStyle = computed(() => ({
   width: `${String(props.width)}px`,
   height: `${String(props.height)}px`,
 }))
+
+/**
+ * 响应预览画布点击，定位被点击的数据格并通知父级选中。
+ * @param event 鼠标点击事件
+ */
+function onStageClick(event: MouseEvent): void {
+  const target = event.target
+  if (!(target instanceof Element)) return
+  const cell = target.closest<HTMLElement>('[data-cell-index]')
+  if (cell === null) return
+  const index = Number(cell.dataset.cellIndex)
+  if (Number.isInteger(index) && index >= 0) emit('selectCell', index)
+}
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col gap-2">
     <div
       ref="stage"
-      class="ce-stage flex min-h-0 flex-1 overflow-auto rounded p-6"
+      class="ce-stage min-h-0 flex-1 overflow-auto rounded p-6"
       :class="[
         `ce-stage--${backdrop}`,
         {
@@ -62,13 +84,15 @@ const boxStyle = computed(() => ({
           'text-text-primary': dashboard,
         },
       ]"
+      :data-active-cell="activeCellIndex ?? undefined"
+      @click.capture="onStageClick"
     >
-      <div :style="boxStyle" class="m-auto shrink-0">
+      <div :style="boxStyle" class="ce-stage__box shrink-0">
         <ModuleRenderer
           class="h-full w-full"
           :module-type="moduleType"
           :card-chrome="cardChrome"
-          :config="config"
+          :config="previewConfig"
           :bindings="bindings"
           :get-manifest="getManifest"
         />
@@ -84,6 +108,15 @@ const boxStyle = computed(() => ({
 </template>
 
 <style scoped lang="scss">
+.ce-stage {
+  display: grid;
+  place-items: safe center;
+}
+
+.ce-stage__box :deep([data-cell-index]) {
+  cursor: pointer;
+}
+
 .ce-stage--screen {
   background-color: var(--surface-base);
 }

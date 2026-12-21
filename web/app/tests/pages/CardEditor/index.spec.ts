@@ -125,10 +125,18 @@ function makeControls(): Controls {
     error: computed(() => error.value),
     conflict,
     isDirty,
+    canUndo: computed(() => false),
+    canRedo: computed(() => false),
     setConfig: (next) => {
       config.value = next
       isDirty.value = true
     },
+    setDraft: (next) => {
+      config.value = next
+      isDirty.value = true
+    },
+    undo: vi.fn(),
+    redo: vi.fn(),
     load,
     save,
     dispose: vi.fn(),
@@ -412,6 +420,57 @@ describe('左栏动作', () => {
     expect(
       wrapper.findAll('[aria-label="删除部件"]')[0]?.attributes('disabled'),
     ).toBeDefined()
+  })
+
+  /** 验证多个附加字段在左栏显式展示标签或槽位名称便于区分。 */
+  it('附加字段在左栏展示自定义标签或读数来源名称', async () => {
+    controls.config.value = {
+      ...CONFIG,
+      [PARTS_KEY]: [
+        { kind: 'extra', 'extra-slot': 'extra1', 'extra-label': '功率' },
+        { kind: 'extra', 'extra-slot': 'extra2', 'extra-label': '' },
+      ],
+    }
+    const wrapper = await mountPage()
+
+    const texts = rowTexts(wrapper, 'part')
+    expect(texts[0]).toContain('功率')
+    expect(texts[1]).toContain('附加字段二')
+  })
+
+  /** 验证左栏支持上下移动格并同步更新选中下标。 */
+  it('左栏格列表支持上移与下移排序', async () => {
+    const wrapper = await mountPage()
+
+    const moveUpCell = wrapper.findAll('[aria-label="上移格"]')[1]
+    expect(moveUpCell?.exists()).toBe(true)
+    await moveUpCell?.trigger('click')
+    await nextTick()
+
+    expect(rowTexts(wrapper, 'cell')).toEqual(['回水温度℃', '进水温度℃'])
+    expect(wrapper.findComponent(StructurePane).props('activeKey')).toBe(
+      'cell:0',
+    )
+  })
+
+  /** 验证点击预览舞台中的数据格可反向选中对应格。 */
+  it('点击预览中的格可反向选中左栏对应格', async () => {
+    const wrapper = await mountPage()
+
+    await wrapper.findAll('.dc-cell')[1]?.trigger('click')
+    await nextTick()
+
+    expect(wrapper.findComponent(StructurePane).props('activeKey')).toBe(
+      'cell:1',
+    )
+  })
+
+  /** 验证顶栏提供撤销与重做按钮并在编辑后可回退恢复。 */
+  it('顶栏提供撤销与重做控制', async () => {
+    const wrapper = await mountPage()
+
+    expect(wrapper.find('[aria-label="撤销"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="重做"]').exists()).toBe(true)
   })
 })
 

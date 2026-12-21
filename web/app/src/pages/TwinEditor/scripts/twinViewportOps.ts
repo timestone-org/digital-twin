@@ -7,6 +7,7 @@ import type {
 } from '@dt/twin-config'
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
 
+import { roundVec3 } from './coordFrame'
 import type { TwinEditorActions } from './twinEditorActions'
 import { TWIN_ENTITY_LABELS } from './types'
 import type { TwinEntityKind, TwinPlaceableKind, TwinSelection } from './types'
@@ -188,6 +189,18 @@ function createPicking(
 }
 
 /**
+ * 收敛采集到的相机位姿浮点尾数，保持坐标简洁可读。
+ * @param pose 原始相机位姿
+ */
+function roundPose(pose: CameraPose): CameraPose {
+  return {
+    position: roundVec3(pose.position),
+    target: roundVec3(pose.target),
+    fov: Number.isFinite(pose.fov) ? Number(pose.fov.toFixed(1)) : pose.fov,
+  }
+}
+
+/**
  * 创建机位快照与部件视角保存动作。
  * @param deps 视口操作依赖
  * @param viewportRef 视口组件实例引用
@@ -202,7 +215,7 @@ function createCapture(
   return {
     captureCamera: (id) => {
       const pose = viewportRef.value?.snapshot()
-      if (pose !== undefined) patchEntity(deps, 'cameras', id, { ...pose })
+      if (pose !== undefined) patchEntity(deps, 'cameras', id, roundPose(pose))
     },
     capturePartView: (id) => {
       const pose = viewportRef.value?.snapshot()
@@ -210,13 +223,18 @@ function createCapture(
       const part = deps.config()?.parts.find((item) => item.id === id)
       if (part === undefined) return
       patchEntity(deps, 'parts', id, {
-        click: { ...part.click, view: pose, viewSource: 'snapshot' },
+        click: { ...part.click, view: roundPose(pose), viewSource: 'snapshot' },
       })
     },
     savePartDetailView: ({ partId, view }) => {
       const part = deps.config()?.parts.find((item) => item.id === partId)
       if (part === undefined) return
-      patchEntity(deps, 'parts', partId, { detail: { ...part.detail, view } })
+      patchEntity(deps, 'parts', partId, {
+        detail: {
+          ...part.detail,
+          view: view === null ? null : roundPose(view),
+        },
+      })
     },
   }
 }

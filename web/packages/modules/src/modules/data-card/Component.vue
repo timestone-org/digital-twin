@@ -273,6 +273,7 @@ const scroll = computed(() =>
             <Cell
               v-for="one in part.cells"
               :key="one.key"
+              :cell-index="one.index"
               :cell="one.view"
               :meta="one.meta"
               :parts="parts"
@@ -336,8 +337,8 @@ const scroll = computed(() =>
 .dc-grid {
   display: grid;
   container-type: inline-size;
-  height: 100%;
-  align-content: center;
+  min-height: 100%;
+  align-content: safe center;
   box-sizing: border-box;
 }
 

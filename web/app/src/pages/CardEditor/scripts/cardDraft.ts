@@ -1,10 +1,12 @@
-/** @fileoverview 自定义卡片配置的纯函数编辑工具，提供部件与数据格的读取、增删、排序与字段更新。 */
+/** @fileoverview 自定义卡片配置的纯函数编辑工具，提供部件与数据格的读取、增删、排序、绑定交换与字段更新。 */
+import type { BindingPayload, ConfigField } from '@dt/contracts'
 import { readArray, readRecord, readText } from '@dt/modules'
 
 export const PARTS_KEY = 'parts' // 部件列表配置键名
 export const CELLS_KEY = 'cells' // 数据格列表配置键名
 
 const MIN_ROWS = 1 // 部件与数据格的最少保留数量
+const CELL_BINDING_PATTERN = /^cellValues\[(\d+)\](\..+)$/ // 数据格绑定键名格式
 
 /**
  * 读取配置中指定列表的副本。
@@ -136,6 +138,86 @@ export function removeCell(
     CELLS_KEY,
     rows.filter((_row, at) => at !== index),
   )
+}
+
+/**
+ * 上移或下移指定数据格，越界时保持不变。
+ * @param config 当前配置
+ * @param index 数据格下标
+ * @param delta 移动偏移量
+ */
+export function moveCell(
+  config: Record<string, unknown>,
+  index: number,
+  delta: number,
+): Record<string, unknown> {
+  const rows = cellsOf(config)
+  const to = index + delta
+  if (index < 0 || index >= rows.length || to < 0 || to >= rows.length) {
+    return config
+  }
+  const next = [...rows]
+  const moved = next[index]
+  const target = next[to]
+  if (moved === undefined || target === undefined) return config
+  next[index] = target
+  next[to] = moved
+  return withRows(config, CELLS_KEY, next)
+}
+
+/**
+ * 交换两个数据格对应的点位绑定索引，保证调整格顺序后数据绑定仍跟随原格。
+ * @param bindings 节点当前绑定列表
+ * @param fromIndex 原下标
+ * @param toIndex 目标下标
+ */
+export function swapCellBindings(
+  bindings: readonly BindingPayload[],
+  fromIndex: number,
+  toIndex: number,
+): BindingPayload[] {
+  if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) {
+    return [...bindings]
+  }
+  return bindings.map((binding) => {
+    const matched = CELL_BINDING_PATTERN.exec(binding.fieldKey)
+    if (matched === null) return binding
+    const current = Number(matched[1])
+    const suffix = matched[2] ?? ''
+    if (current === fromIndex) {
+      return { ...binding, fieldKey: `cellValues[${String(toIndex)}]${suffix}` }
+    }
+    if (current === toIndex) {
+      return {
+        ...binding,
+        fieldKey: `cellValues[${String(fromIndex)}]${suffix}`,
+      }
+    }
+    return binding
+  })
+}
+
+/**
+ * 生成部件在结构栏中的辅助标识文案，优先显示自定义标签，其次显示读数来源名称。
+ * @param row 部件行配置
+ * @param itemSchema 部件列表项字段声明
+ */
+export function partRowNote(
+  row: Record<string, unknown>,
+  itemSchema: readonly ConfigField[],
+): string {
+  const kind = readText(row.kind).trim()
+  const labelKey = kind !== '' ? `${kind}-label` : 'label'
+  const label = (readText(row[labelKey]) || readText(row.label)).trim()
+  if (label !== '') return label
+  const slotKey = kind !== '' ? `${kind}-slot` : 'slot'
+  const slot = (readText(row[slotKey]) || readText(row.slot)).trim()
+  if (slot === '') return ''
+  const slotField =
+    itemSchema.find((field) => field.key === slotKey) ??
+    itemSchema.find((field) => field.key === 'slot')
+  const slotOption = slotField?.options?.find((one) => one.value === slot)
+  return slotOption?.label ?? slot
 }
 
 /**

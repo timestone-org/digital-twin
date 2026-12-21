@@ -20,6 +20,8 @@ import { AppShell } from '@/components/layout'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useSubEditorRouteGuard } from '@/features/dashboard/useSubEditorRouteGuard'
 import { CONFIG_FORM_ROOT } from '@/features/dashboard/configForm'
+import { useWorkspacePage } from '@/features/workspace/context'
+import { ownsKeyboard } from '@/utils/keyboardOwner'
 import CardPreviewStage from './components/CardPreviewStage.vue'
 import FieldsPane from './components/FieldsPane.vue'
 import StructurePane from './components/StructurePane.vue'
@@ -30,11 +32,14 @@ import {
   addCell,
   addPart,
   cellsOf,
+  moveCell,
   movePart,
+  partRowNote,
   partsOf,
   removeCell,
   removePart,
   setRowField,
+  swapCellBindings,
 } from './scripts/cardDraft'
 import { useCardEditorPage } from './scripts/useCardEditorPage'
 
@@ -43,6 +48,7 @@ installDashboardModules()
 const route = useRoute()
 const toast = useToast()
 const confirm = useConfirm()
+const workspacePage = useWorkspacePage()
 
 const dashboardId = computed(() => String(route.params.dashboardId ?? ''))
 const nodeId = computed(() => String(route.params.nodeId ?? ''))
@@ -101,20 +107,20 @@ function itemSchemaOf(key: string): readonly ConfigField[] {
   )
 }
 
-const partRows = computed<StructureRow[]>(() =>
-  partsOf(config.value).map((row, index) => {
+const partRows = computed<StructureRow[]>(() => {
+  const schema = itemSchemaOf(PARTS_KEY)
+  const kindOptions = schema.find((field) => field.key === 'kind')?.options
+  return partsOf(config.value).map((row, index) => {
     const kind = readText(row.kind)
-    const found = itemSchemaOf(PARTS_KEY)
-      .find((field) => field.key === 'kind')
-      ?.options?.find((one) => one.value === kind)
+    const found = kindOptions?.find((one) => one.value === kind)
     return {
       key: `part:${String(index)}`,
       label: found?.label ?? kind,
-      note: '',
+      note: partRowNote(row, schema),
       icon: 'layers',
     }
-  }),
-)
+  })
+})
 
 const cellRows = computed<StructureRow[]>(() =>
   cellsOf(config.value).map((row, index) => ({
@@ -209,6 +215,63 @@ function onMovePart(index: number, delta: number): void {
   activeKey.value = `part:${String(index + delta)}`
 }
 
+const activeCellIndex = computed<number | null>(() =>
+  active.value?.key === CELLS_KEY ? active.value.index : null,
+)
+
+/**
+ * 按偏移量移动指定数据格，同步交换格绑定并保持选中跟随。
+ * @param index 数据格下标
+ * @param delta 移动偏移量
+ */
+function onMoveCell(index: number, delta: number): void {
+  const to = index + delta
+  const nextConfig = moveCell(config.value, index, delta)
+  if (nextConfig === config.value) return
+  const nextBindings = swapCellBindings(
+    page.node.value?.bindings ?? [],
+    index,
+    to,
+  )
+  if (typeof page.setDraft === 'function') {
+    page.setDraft(nextConfig, nextBindings)
+  } else {
+    write(nextConfig)
+  }
+  activeKey.value = `cell:${String(to)}`
+}
+
+/**
+ * 选中预览舞台中被点击的数据格。
+ * @param index 被点击的数据格下标
+ */
+function onSelectPreviewCell(index: number): void {
+  if (index >= 0 && index < cellRows.value.length) {
+    activeKey.value = `cell:${String(index)}`
+  }
+}
+
+/**
+ * 处理全局撤销与重做快捷键。
+ * @param event 键盘事件
+ */
+function onEditorKeydown(event: KeyboardEvent): void {
+  if (workspacePage?.active.value === false) return
+  if (ownsKeyboard(event.target)) return
+  if (!(event.metaKey || event.ctrlKey)) return
+  const key = event.key.toLowerCase()
+  if (key === 'z' && !event.shiftKey && page.canUndo.value) {
+    event.preventDefault()
+    page.undo()
+  } else if (
+    ((key === 'z' && event.shiftKey) || key === 'y') &&
+    page.canRedo.value
+  ) {
+    event.preventDefault()
+    page.redo()
+  }
+}
+
 /** 在数据格列表末尾新增一个数据格。 */
 function onAddCell(): void {
   write(addCell(config.value))
@@ -256,8 +319,14 @@ watch([dashboardId, nodeId], () => {
   activeKey.value = 'part:0'
   void page.load()
 })
-onMounted(() => void page.load())
-onBeforeUnmount(page.dispose)
+onMounted(() => {
+  window.addEventListener('keydown', onEditorKeydown)
+  void page.load()
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onEditorKeydown)
+  page.dispose()
+})
 useUnsavedGuard(() => page.isDirty.value)
 useSubEditorRouteGuard(() => page.isDirty.value, {
   title: '放弃未保存的修改？',
@@ -275,17 +344,48 @@ useSubEditorRouteGuard(() => page.isDirty.value, {
     back-label="回大屏"
   >
     <template #actions>
-      <DtIconButton
-        size="sm"
-        :loading="page.saving.value"
-        :disabled="!page.isDirty.value || page.conflict.value !== null"
-        data-test="save-card"
-        variant="solid"
-        intent="primary"
-        icon="save"
-        label="保存"
-        @click="save"
-      />
+      <div class="flex items-center gap-1.5">
+        <DtIconButton
+          size="sm"
+          variant="ghost"
+          icon="undo"
+          label="撤销"
+          tooltip="撤销（⌘Z / Ctrl+Z）"
+          data-test="undo-card"
+          :disabled="!page.canUndo.value"
+          @click="page.undo()"
+        />
+        <DtIconButton
+          size="sm"
+          variant="ghost"
+          icon="redo"
+          label="重做"
+          tooltip="重做（⇧⌘Z / Ctrl+Y）"
+          data-test="redo-card"
+          :disabled="!page.canRedo.value"
+          @click="page.redo()"
+        />
+        <span
+          class="px-1.5 text-xs"
+          :class="
+            page.isDirty.value ? 'text-state-warning' : 'text-text-disabled'
+          "
+        >
+          {{ page.isDirty.value ? '● 未保存' : '● 已保存' }}
+        </span>
+        <DtButton
+          size="sm"
+          :loading="page.saving.value"
+          :disabled="!page.isDirty.value || page.conflict.value !== null"
+          data-test="save-card"
+          variant="solid"
+          intent="primary"
+          icon="save"
+          @click="save"
+        >
+          保存
+        </DtButton>
+      </div>
     </template>
 
     <div class="flex h-full min-h-0 flex-col gap-2">
@@ -335,6 +435,7 @@ useSubEditorRouteGuard(() => page.isDirty.value, {
             @remove-part="onRemovePart"
             @remove-cell="onRemoveCell"
             @move-part="onMovePart"
+            @move-cell="onMoveCell"
           />
         </template>
         <template #preview>
@@ -347,6 +448,8 @@ useSubEditorRouteGuard(() => page.isDirty.value, {
             :get-manifest="getManifest"
             :width="size.width"
             :height="size.height"
+            :active-cell-index="activeCellIndex"
+            @select-cell="onSelectPreviewCell"
           />
         </template>
         <template #fields>

@@ -414,6 +414,31 @@ describe('取当前机位', () => {
     })
   })
 
+  /** 验证采集视点机位时收敛三维坐标浮点尾数。 */
+  it('存进视点时收敛机位与注视点浮点尾数', () => {
+    const { ops, patchConfig } = setup()
+    ops.viewportRef.value = fakeHandle({
+      snapshot: () => ({
+        position: [-13.300000190734863, 14.600000381469728, 22.5],
+        target: [0, 2.2799999713897705, -0.0000001],
+        fov: 35,
+      }),
+    })
+
+    ops.captureCamera('c1')
+
+    expect(patchConfig).toHaveBeenCalledWith({
+      cameras: [
+        expect.objectContaining({
+          id: 'c1',
+          position: [-13.3, 14.6, 22.5],
+          target: [0, 2.28, 0],
+          fov: 35,
+        }),
+      ],
+    })
+  })
+
   /** 验证当前机位可保存为部件取景快照。 */
   it('存进部件的取景快照', () => {
     const { ops, patchConfig } = setup()
