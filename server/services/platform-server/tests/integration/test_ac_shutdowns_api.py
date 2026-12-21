@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime, timedelta
+from typing import cast
 from urllib.parse import quote
 
 import httpx
@@ -39,7 +40,7 @@ from platform_server.apps.hvac.services.ac_shutdown_rules import (
     ShutdownExtractionRules,
 )
 from platform_server.apps.hvac.services.ac_shutdown_service import (
-    finalize_shutdown_batch,
+    finalize_shutdown_if_complete,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_queue import ShardMessage
@@ -53,15 +54,37 @@ from platform_server.apps.hvac.startups import (
     PREDICTION_SOURCE_BACKFILLED,
     PREDICTION_SOURCE_RECORDED,
 )
+from platform_server.apps.modeling.services.workflow_inference import (
+    FrozenRegression,
+)
 
 pytestmark = pytest.mark.requires_postgres
-MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+MISSING_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 不存在的房间 ID
+_TRACEPARENT = "00-" + "1" * 32 + "-" + "2" * 16 + "-01"  # 测试用链路追踪头
+
+
+class _StaticInference:
+    """固定预测值推理替身，用于集成验证关机补全落库与不覆盖口径。"""
+
+    def __init__(self, value: float) -> None:
+        """初始化固定失标时长预测值。Args: value。"""
+        self._value = value
+
+    async def estimate(
+        self,
+        version: FrozenRegression,
+        configuration: object,
+        conditions: object,
+    ) -> float:
+        """返回预设的失标预测时长。Args: version, configuration, conditions。"""
+        del version, configuration, conditions
+        return self._value
 
 
 def _shutdown_rows() -> list[dict[str, object]]:
     """生成 20 轮全停，每 4 轮有 1 轮复开截断，其余第 5 分钟失标。"""
     rows: list[dict[str, object]] = []
-    start = datetime.fromisoformat("2026-08-01T01:00:00")
+    start = datetime.fromisoformat("2026-08-01T09:00:00")
     for cycle in range(20):
         is_censored = cycle % 4 == 2
         stop = start + timedelta(hours=cycle * 6)
@@ -96,6 +119,7 @@ def _loss_graph(room_id: uuid.UUID) -> dict[str, object]:
                 "split_dataset",
                 target_column="loss_minutes",
                 method="time_order",
+                min_test_rows=3,
             ),
             node("m", "regression_model", algorithm="ridge"),
             node("e", "regression_metrics"),
@@ -110,6 +134,7 @@ def _loss_graph(room_id: uuid.UUID) -> dict[str, object]:
 
 
 async def _make_empty_room(session: AsyncSession, label: str) -> uuid.UUID:
+    """创建一个不含关机数据的测试房间。Args: session, label。"""
     workshop = Workshop(name=f"{label}车间{uuid.uuid4().hex[:8]}")
     session.add(workshop)
     await session.flush()
@@ -122,6 +147,10 @@ async def _make_empty_room(session: AsyncSession, label: str) -> uuid.UUID:
 async def test_empty_room_and_missing_room_responses(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """验证空房间与不存在房间的关机事件和批次接口响应。
+
+    Args: app_client, db_session。
+    """
     room_id = await _make_empty_room(db_session, "空关机")
     episodes = await app_client.get(
         f"{PREFIX}/rooms/{room_id}/shutdown-episodes"
@@ -151,12 +180,16 @@ async def _rebuild_and_finalize(
     room_id: uuid.UUID,
     manager: dict[str, str],
 ) -> None:
+    """发起关机重建、执行月分片抽取并完成批次切换。
+
+    Args: app_context, ac_source, room_id, manager。
+    """
     rebuilt = await app_context.client.post(
         f"{PREFIX}/rooms/{room_id}/shutdown-batches:rebuild",
         headers={**manager, "Idempotency-Key": f"sd-{uuid.uuid4().hex}"},
         json={
-            "window_start": "2026-08-01T00:00:00+08:00",
-            "window_end": "2026-08-07T00:00:00+08:00",
+            "window_start": "2026-08-01T00:00:00Z",
+            "window_end": "2026-08-07T00:00:00Z",
         },
     )
     assert rebuilt.status_code == 202, rebuilt.text
@@ -170,11 +203,17 @@ async def _rebuild_and_finalize(
     run = await run_shutdown_shard(
         app_context.sessions,
         context,
-        ShardMessage(batch_id=batch_id, month="2026-08"),
+        ShardMessage(
+            batch_id=batch_id,
+            room_id=room_id,
+            month="2026-08",
+            traceparent=_TRACEPARENT,
+        ),
     )
     assert run.episode_count == 20
     async with app_context.sessions.session() as write:
-        await finalize_shutdown_batch(write, batch_id)
+        promoted = await finalize_shutdown_if_complete(write, batch_id)
+        assert promoted is not None
 
 
 async def _verify_exclusions(
@@ -183,6 +222,10 @@ async def _verify_exclusions(
     started_at: str,
     headers: tuple[dict[str, str], dict[str, str]],
 ) -> None:
+    """校验关机人工排除的写入、过滤与取消流程。
+
+    Args: client, room_id, started_at, headers。
+    """
     viewer, manager = headers
     encoded = quote(started_at, safe="")
     excluded = await client.put(
@@ -209,6 +252,10 @@ async def _verify_exclusions(
 async def test_rebuild_shard_extract_pagination_and_exclusions(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证关机重建、分片抽取、游标翻页、结果过滤与人工排除。
+
+    Args: app_context, ac_source, sign。
+    """
     seeded = await seed_room(app_context.session, has_startup_batch=False)
     await app_context.session.commit()
     ac_source.samples = _shutdown_rows()
@@ -249,6 +296,10 @@ async def _train_and_bind_loss(
     ac_source: FakeAcSource,
     author: dict[str, str],
 ) -> tuple[uuid.UUID, uuid.UUID]:
+    """训练首次失标模型并绑定到关机预测配置。
+
+    Args: app_context, seeded, ac_source, author。
+    """
     version = await train_graph(
         app_context,
         _loss_graph(seeded.room_id),
@@ -277,6 +328,10 @@ async def _mark_recorded(
     model_id: uuid.UUID,
     version_id: uuid.UUID,
 ) -> None:
+    """将指定关机事件标记为已记录的线上预测值。
+
+    Args: app_context, batch_id, started_at, model_id, version_id。
+    """
     async with app_context.sessions.session() as write:
         row = await write.scalar(
             select(AcShutdownEpisode).where(
@@ -295,6 +350,10 @@ async def _mark_recorded(
 async def _assert_shutdown_summary(
     client: httpx.AsyncClient, room_id: uuid.UUID, viewer: dict[str, str]
 ) -> None:
+    """校验关机预测对比摘要中已记录与补全口径的统计结果。
+
+    Args: client, room_id, viewer。
+    """
     summary = data_of(
         await client.get(
             f"{PREFIX}/rooms/{room_id}/shutdown-prediction-summary",
@@ -322,10 +381,15 @@ async def _assert_shutdown_summary(
 async def test_shutdown_prediction_backfill_and_summary_preserve_recorded(
     app_context: AppContext, ac_source: FakeAcSource, sign: SignHeaders
 ) -> None:
+    """验证历史关机预测补全与对比摘要保留线上已记录预测。
+
+    Args: app_context, ac_source, sign。
+    """
     seeded = await seed_room(app_context.session, has_startup_batch=False)
     batch = await seed_shutdown_episodes(
         app_context.session, seeded, _shutdown_rows()
     )
+    await app_context.session.commit()
     author, viewer = sign(TRAIN_PERMISSIONS), sign([AC_VIEW])
     model_id, version_id = await _train_and_bind_loss(
         app_context, seeded, ac_source, author
@@ -354,7 +418,7 @@ async def test_shutdown_prediction_backfill_and_summary_preserve_recorded(
     finished = await run_shutdown_backfill_job(
         app_context.sessions,
         TZ,
-        WorkflowInference(app_context.object_store),
+        cast(WorkflowInference, _StaticInference(5.0)),
         uuid.UUID(data_of(queued)["id"]),
     )
     assert finished is not None

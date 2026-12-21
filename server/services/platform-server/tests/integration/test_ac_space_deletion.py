@@ -6,7 +6,12 @@ from datetime import UTC, datetime
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from platform_server.apps.hvac.models import AcUnit, Room, Workshop
+from platform_server.apps.hvac.models import (
+    AcDataBinding,
+    AcUnit,
+    Room,
+    Workshop,
+)
 from platform_server.apps.hvac.schemas import TimeWindow
 from platform_server.apps.hvac.services.ac_shutdown_rules import (
     ShutdownExtractionRules,
@@ -117,7 +122,10 @@ async def test_a_room_with_startup_history_is_rejected_with_409(
 async def test_a_room_with_shutdown_history_is_rejected_with_409(
     app_client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """房间有过关机抽取批次时同样拒删，不撞外键 500。"""
+    """验证存在历史关机抽取批次的房间拒绝删除并返回冲突错误码。
+
+    Args: app_client, db_session。
+    """
     workshop = Workshop(name=f"有关机历史车间{uuid.uuid4().hex[:8]}")
     db_session.add(workshop)
     await db_session.flush()
@@ -126,6 +134,14 @@ async def test_a_room_with_shutdown_history_is_rejected_with_409(
     await db_session.flush()
     unit = AcUnit(room_id=room.id, serial="AC-SD-HISTORY", name="关机历史机")
     db_session.add(unit)
+    await db_session.flush()
+    db_session.add(
+        AcDataBinding(
+            ac_unit_id=unit.id,
+            dataset="raw_minute",
+            source_object="KTStartData_K01",
+        )
+    )
     await db_session.flush()
     await request_shutdown_rebuild(
         db_session,
