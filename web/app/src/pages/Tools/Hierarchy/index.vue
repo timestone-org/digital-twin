@@ -5,13 +5,15 @@ import type { DtMenuItem } from '@dt/contracts'
 import type { ExportFormat, NodeKind } from './scripts/types'
 import {
   DtButton,
+  DtCard,
   DtCheckbox,
+  DtEmpty,
   DtInput,
   DtModal,
   DtNotice,
+  DtPageState,
   DtResizableLayout,
   DtSegmented,
-  DtEmpty,
 } from '@dt/ui'
 import { AppShell, PageWarning } from '@/components/layout'
 import HierarchyProjectActions from './components/HierarchyProjectActions.vue'
@@ -23,6 +25,7 @@ import HierarchyToolbar from './components/HierarchyToolbar.vue'
 import HierarchyPreview from './components/HierarchyPreview.vue'
 import HierarchyHistory from './components/HierarchyHistory.vue'
 import { useHierarchyPage } from './scripts/useHierarchyPage'
+
 const showProjects = ref(true),
   showInspector = ref(true)
 const page = useHierarchyPage()
@@ -50,13 +53,15 @@ const { document } = editor
 const workspace = ref<HTMLElement | null>(null)
 const workspaceWidth = ref(0)
 const compactPane = ref('canvas')
+
+// 三栏布局基准配置
 const projectPane = {
   id: 'projects',
   label: '层级图项目',
-  size: 19,
-  minSize: 210,
+  size: 20,
+  minSize: 220,
 }
-const canvasPane = { id: 'canvas', label: '层级图画布', size: 55, minSize: 320 }
+const canvasPane = { id: 'canvas', label: '层级图画布', size: 54, minSize: 320 }
 const inspectorPane = {
   id: 'inspector',
   label: '层级图配置',
@@ -69,6 +74,7 @@ const fullLayoutWidth =
   canvasPane.minSize +
   inspectorPane.minSize +
   2 * handleWidth
+
 const isCompact = computed(
   () => workspaceWidth.value > 0 && workspaceWidth.value < fullLayoutWidth,
 )
@@ -89,6 +95,7 @@ const compactOptions = computed(() => [
     ? [{ value: 'inspector', label: '配置', icon: 'settings' }]
     : []),
 ])
+
 let observer: ResizeObserver | undefined
 onMounted(() => {
   if (!workspace.value) return
@@ -99,9 +106,11 @@ onMounted(() => {
   observer.observe(workspace.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
+
 watch([() => saving.projectId.value, mode], () => {
   compactPane.value = 'canvas'
 })
+
 const panes = computed(() => [
   ...(projectsVisible.value ? [projectPane] : []),
   ...(!isCompact.value ||
@@ -111,14 +120,17 @@ const panes = computed(() => [
     : []),
   ...(document.value && inspectorVisible.value ? [inspectorPane] : []),
 ])
+
 /** 切换项目列表侧栏显示状态。 */
 function toggleProjects() {
   showProjects.value = !showProjects.value
 }
+
 /** 切换配置检查器侧栏显示状态。 */
 function toggleInspector() {
   showInspector.value = !showInspector.value
 }
+
 /**
  * 执行项目菜单选中的操作。
  * @param item 被选中的菜单项
@@ -132,6 +144,7 @@ function projectAction(item: DtMenuItem) {
   const action = actions[item.value]
   if (action) void page.safe(action)
 }
+
 /**
  * 打开新建项目弹窗并初始化默认标题与模板选项。
  * @param sample 是否默认使用示例项目
@@ -141,7 +154,15 @@ function startProject(sample = false) {
   newTitle.value = sample ? '蒸汽计量系统' : '未命名层级图'
   isNewOpen.value = true
 }
+
+/** 校验并提交新建项目表单。 */
+function submitNewProject() {
+  if (busy.value || !newTitle.value.trim()) return
+  void page.safe(page.create)
+}
+
 const canvas = ref<InstanceType<typeof HierarchyCanvas> | null>(null)
+
 /**
  * 响应工具栏新增节点请求。
  * @param kind 待新增的节点类型
@@ -149,6 +170,7 @@ const canvas = ref<InstanceType<typeof HierarchyCanvas> | null>(null)
 function onAddNode(kind: NodeKind) {
   void page.safe(() => addNode(kind))
 }
+
 /**
  * 切回编辑模式并在画布中添加指定类型的节点。
  * @param kind 待新增的节点类型
@@ -161,17 +183,20 @@ async function addNode(kind: NodeKind) {
   canvas.value?.add(kind)
   if (isCompact.value) compactPane.value = 'inspector'
 }
+
 /** 生成图纸预览并在成功时切换到画布面板。 */
 async function draw() {
   await page.draw()
   if (!compute.error.value) compactPane.value = 'canvas'
 }
+
 /** 自动排布画布节点并适配视口。 */
 async function arrange() {
   compactPane.value = 'canvas'
   await page.arrange()
   canvas.value?.fit()
 }
+
 /**
  * 在编辑画布中定位并高亮指定节点。
  * @param id 目标节点标识
@@ -183,6 +208,7 @@ async function focus(id: string) {
   await nextTick()
   canvas.value?.focus(id)
 }
+
 /**
  * 导入用户选择的配置文件。
  * @param files 待导入的文件列表
@@ -190,6 +216,7 @@ async function focus(id: string) {
 function onImport(files: File[]) {
   void page.safe(() => page.importFiles(files))
 }
+
 /**
  * 打开指定标识的层级图项目。
  * @param id 目标项目标识
@@ -200,12 +227,14 @@ function onOpen(id: string) {
     compactPane.value = 'canvas'
   })
 }
+
 /** 返回并展示项目列表面板。 */
 async function showProjectList() {
   await address.showList()
   showProjects.value = true
   compactPane.value = 'projects'
 }
+
 /**
  * 按指定格式导出当前项目。
  * @param format 目标导出格式
@@ -213,6 +242,7 @@ async function showProjectList() {
 function onExport(format: ExportFormat) {
   void page.safe(() => page.exportFile(format))
 }
+
 /**
  * 恢复指定历史修订版本并切回编辑视图。
  * @param revision 待恢复的修订号
@@ -226,6 +256,7 @@ function onRestore(revision: number) {
   })
 }
 </script>
+
 <template>
   <AppShell
     class="hierarchy-shell"
@@ -248,53 +279,94 @@ function onRestore(revision: number) {
         @action="projectAction"
       />
     </template>
+
     <div
       ref="workspace"
       class="hierarchy-page flex h-full min-h-0 flex-col gap-3"
     >
-      <DtNotice v-if="checking"> 正在检查层级图服务… </DtNotice>
-      <DtNotice v-else-if="!available" intent="warning">
-        层级图服务尚未启用或暂时不可用。{{ availabilityError }}
-        <DtButton variant="ghost" size="sm" @click="page.initialize">
-          重新检查
-        </DtButton>
-      </DtNotice>
+      <DtCard
+        v-if="checking"
+        class="flex min-h-0 flex-1 flex-col justify-center"
+      >
+        <DtPageState :loading="true" :empty="false" />
+        <p class="m-0 text-center text-xs text-text-secondary">
+          正在检查层级图服务…
+        </p>
+      </DtCard>
+
+      <DtCard
+        v-else-if="!available"
+        class="flex min-h-0 flex-1 flex-col justify-center"
+      >
+        <DtEmpty
+          icon="alert-triangle"
+          title="层级图服务尚未启用或暂时不可用"
+          :hint="
+            availabilityError || '请确认 hierarchy-server 已部署启用后重试。'
+          "
+        >
+          <DtButton
+            variant="outline"
+            intent="neutral"
+            size="sm"
+            icon="refresh-cw"
+            @click="page.initialize"
+          >
+            重新检查
+          </DtButton>
+        </DtEmpty>
+      </DtCard>
+
       <template v-else>
-        <DtNotice v-if="address.issue.value" intent="warning">
-          {{ address.issue.value.text }}
-          <DtButton
-            v-if="address.issue.value.canRetry"
-            variant="ghost"
-            size="sm"
-            @click="address.restore"
-          >
-            重新打开
-          </DtButton>
-          <DtButton
-            variant="outline"
-            size="sm"
-            @click="page.safe(showProjectList)"
-          >
-            返回项目列表
-          </DtButton>
+        <DtNotice
+          v-if="address.issue.value"
+          intent="warning"
+          icon="alert-triangle"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <span>{{ address.issue.value.text }}</span>
+            <DtButton
+              v-if="address.issue.value.canRetry"
+              variant="ghost"
+              intent="neutral"
+              size="sm"
+              @click="address.restore"
+            >
+              重新打开
+            </DtButton>
+            <DtButton
+              variant="outline"
+              intent="neutral"
+              size="sm"
+              @click="page.safe(showProjectList)"
+            >
+              返回项目列表
+            </DtButton>
+          </div>
         </DtNotice>
-        <DtNotice v-if="saving.error.value" intent="danger">
-          {{ saving.error.value }}。可先导出 JSON 保留草稿。
-          <DtButton
-            size="sm"
-            variant="outline"
-            :disabled="busy || saving.saving.value"
-            @click="page.safe(page.reload)"
-          >
-            重新加载服务器版本
-          </DtButton>
+
+        <DtNotice v-if="saving.error.value" intent="danger" icon="alert-circle">
+          <div class="flex flex-wrap items-center gap-2">
+            <span>{{ saving.error.value }}。可先导出 JSON 保留草稿。</span>
+            <DtButton
+              size="sm"
+              variant="outline"
+              intent="neutral"
+              :disabled="busy || saving.saving.value"
+              @click="page.safe(page.reload)"
+            >
+              重新加载服务器版本
+            </DtButton>
+          </div>
         </DtNotice>
+
         <HierarchyDrawingError
           v-if="compute.error.value"
           :error="compute.error.value"
           :issues="compute.issues.value"
           @focus="focus"
         />
+
         <HierarchyToolbar
           v-if="document"
           :editor="editor"
@@ -311,13 +383,16 @@ function onRestore(revision: number) {
           @edit="mode = 'edit'"
           @export="onExport"
         />
+
         <DtSegmented
           v-if="isCompact"
           v-model="compactPane"
           :options="compactOptions"
+          size="sm"
           block
           aria-label="工作区面板"
         />
+
         <DtResizableLayout
           class="hierarchy-layout flex-1"
           storage-key="dt.hierarchy.layout"
@@ -332,6 +407,7 @@ function onRestore(revision: number) {
               @open="onOpen"
             />
           </template>
+
           <template #canvas>
             <div
               v-if="document"
@@ -354,9 +430,10 @@ function onRestore(revision: number) {
                 :drawing="drawing"
               />
             </div>
-            <div
+
+            <DtCard
               v-else
-              class="canvas-panel flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto p-6"
+              class="canvas-panel flex min-h-0 min-w-0 flex-1 flex-col justify-center overflow-y-auto"
             >
               <DtEmpty
                 icon="network"
@@ -369,26 +446,36 @@ function onRestore(revision: number) {
               >
                 <div
                   v-if="canEdit"
-                  class="mt-2 flex flex-wrap justify-center gap-3"
+                  class="mt-2 flex flex-wrap justify-center gap-2"
                 >
-                  <DtButton :disabled="busy" @click="startProject()">
+                  <DtButton
+                    size="sm"
+                    variant="solid"
+                    intent="primary"
+                    icon="plus"
+                    :disabled="busy"
+                    @click="startProject()"
+                  >
                     创建空白项目
                   </DtButton>
                   <DtButton
+                    size="sm"
                     variant="outline"
+                    intent="neutral"
+                    icon="sparkles"
                     :disabled="busy"
                     @click="startProject(true)"
                   >
                     从示例开始
                   </DtButton>
                 </div>
-
-                <p v-if="canEdit" class="mt-1 text-xs text-text-secondary">
+                <p v-if="canEdit" class="m-0 mt-1 text-xs text-text-disabled">
                   已有配置？使用右上角“导入配置”，支持 JSON / Excel。
                 </p>
               </DtEmpty>
-            </div>
+            </DtCard>
           </template>
+
           <template #inspector>
             <HierarchyInspector
               style="width: 100%; min-height: 0; flex: 1"
@@ -402,29 +489,59 @@ function onRestore(revision: number) {
         </DtResizableLayout>
       </template>
     </div>
-    <DtModal v-model="isNewOpen" title="新建层级图项目" width="28rem">
-      <div class="flex flex-col gap-4">
-        <DtInput v-model="newTitle" label="项目名称" :maxlength="80" />
+
+    <DtModal
+      v-model="isNewOpen"
+      title="新建层级图项目"
+      description="创建空白项目或从内置示例开始，编排计量上下游关系并生成标准图纸。"
+      width="30rem"
+      :close-on-backdrop="!busy"
+    >
+      <form
+        id="hierarchy-create-form"
+        class="flex flex-col gap-4"
+        @submit.prevent="submitNewProject"
+      >
+        <DtInput
+          v-model="newTitle"
+          label="项目名称"
+          placeholder="例如：蒸汽计量系统"
+          hint="将作为标准图纸标题与项目列表名称显示。"
+          required
+          :maxlength="80"
+          :disabled="busy"
+        />
         <DtCheckbox
           v-model="useSample"
+          :disabled="busy"
           label="使用蒸汽计量示例（33 个计量节点）"
         />
-      </div>
+      </form>
       <template #footer>
-        <DtButton variant="ghost" intent="neutral" @click="isNewOpen = false">
+        <DtButton
+          variant="ghost"
+          intent="neutral"
+          :disabled="busy"
+          @click="isNewOpen = false"
+        >
           取消
         </DtButton>
         <DtButton
+          type="submit"
+          form="hierarchy-create-form"
+          icon="plus"
+          :loading="busy"
           :disabled="busy || !newTitle.trim()"
-          @click="page.safe(page.create)"
         >
           创建项目
         </DtButton>
       </template>
     </DtModal>
+
     <HierarchyHistory
       v-model="isHistoryOpen"
       :versions="projects.versions.value"
+      :current-revision="saving.revision.value"
       :readonly="!canEdit || busy"
       @restore="onRestore"
     />
@@ -435,23 +552,28 @@ function onRestore(revision: number) {
 .hierarchy-page {
   overflow-y: auto;
 }
+
 .hierarchy-layout {
   min-height: 19rem;
 }
+
 .canvas-panel {
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--surface-panel);
+  border: 1px solid var(--card-border);
+  border-radius: var(--card-radius);
+  background: var(--card-bg);
 }
+
 @media (max-width: 640px) {
   .hierarchy-shell :deep(header:has(.hierarchy-actions)) {
     column-gap: 4px;
     padding-inline: 8px;
+
     > div {
       column-gap: 6px;
     }
   }
+
   .hierarchy-shell :deep(.workspace-tabs) {
     position: relative;
     left: auto;
@@ -460,6 +582,7 @@ function onRestore(revision: number) {
     margin-top: 4px;
     transform: none;
   }
+
   .hierarchy-shell :deep(main) {
     padding-top: 8px;
   }

@@ -1,7 +1,15 @@
 <script setup lang="ts">
 /** @fileoverview 层级图配置分区、节点定位与待应用修改。 */
 import { computed, ref, watch } from 'vue'
-import { DtButton, DtIcon, DtNotice, DtSegmented, DtSelect } from '@dt/ui'
+import {
+  DtButton,
+  DtCard,
+  DtIcon,
+  DtNotice,
+  DtSegmented,
+  DtSelect,
+  DtTag,
+} from '@dt/ui'
 import type { HierarchyEditor } from '../scripts/useHierarchyDocument'
 import HierarchyNodeProperties from './HierarchyNodeProperties.vue'
 import HierarchyRelations from './HierarchyRelations.vue'
@@ -11,21 +19,28 @@ const props = withDefaults(
   defineProps<{ editor: HierarchyEditor; readonly: boolean; mode?: string }>(),
   { mode: 'edit' },
 )
+
 const emit = defineEmits<{ focus: [id: string]; apply: [] }>()
+
 const section = ref('node')
+
+// 配置面板顶部分区页签
 const sections = [
   { value: 'node', label: '节点属性' },
   { value: 'relations', label: '上下游' },
   { value: 'paper', label: '图纸设置' },
 ]
+
 const options = computed(() =>
   (props.editor.document.value?.nodes ?? []).map((node) => ({
     value: node.id,
     label: `${node.code} · ${node.name}`,
   })),
 )
+
 const selected = computed(() => props.editor.selectedIds.value[0] ?? '')
 const draftCount = computed(() => Object.keys(props.editor.drafts.value).length)
+
 watch(
   () => props.mode,
   (mode) => {
@@ -33,9 +48,11 @@ watch(
   },
   { immediate: true },
 )
+
 watch(selected, (id) => {
   if (id && section.value === 'paper') section.value = 'node'
 })
+
 watch(
   () => props.editor.edgeId.value,
   (id) => {
@@ -46,16 +63,26 @@ watch(
 </script>
 
 <template>
-  <aside class="inspector" aria-label="层级图配置">
-    <div class="flex shrink-0 items-center justify-between gap-2 px-4 pt-4">
-      <h2 class="flex items-center gap-2 text-sm font-semibold">
-        <DtIcon name="settings" :size="16" /> 配置面板
+  <DtCard
+    padding="none"
+    class="inspector flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+    aria-label="层级图配置"
+  >
+    <div
+      class="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 py-2.5"
+    >
+      <h2
+        class="m-0 flex items-center gap-2 text-base font-semibold text-text-title"
+      >
+        <DtIcon name="settings" :size="16" class="text-accent-primary" />
+        配置面板
       </h2>
-      <span class="text-xs text-text-secondary">{{
-        readonly ? '只读' : '编辑配置'
-      }}</span>
+      <DtTag size="sm" :intent="readonly ? 'neutral' : 'info'">
+        {{ readonly ? '只读' : '编辑配置' }}
+      </DtTag>
     </div>
-    <div class="shrink-0 px-4 py-3">
+
+    <div class="shrink-0 px-3 pb-2 pt-2.5">
       <DtSelect
         :model-value="selected"
         :options="options"
@@ -65,15 +92,18 @@ watch(
         @update:model-value="emit('focus', $event)"
       />
     </div>
+
     <DtSegmented
       v-model="section"
       :options="sections"
+      size="sm"
       variant="tabs"
       block
       aria-label="配置分区"
       class="shrink-0 px-3"
     />
-    <div class="min-h-0 flex-1 overflow-y-auto p-4">
+
+    <div class="min-h-0 flex-1 overflow-y-auto p-3">
       <HierarchyNodeProperties
         v-if="section === 'node'"
         :editor="editor"
@@ -87,41 +117,45 @@ watch(
       />
       <HierarchyPaperSettings v-else :editor="editor" :readonly="readonly" />
     </div>
+
     <div v-if="draftCount && !readonly" class="draft-actions">
-      <DtNotice intent="warning">{{ draftCount }} 个节点有待应用修改</DtNotice>
+      <DtNotice intent="warning" icon="alert-triangle">
+        {{ draftCount }} 个节点有待应用修改
+      </DtNotice>
       <div class="flex items-center gap-2">
-        <DtButton class="flex-1" size="sm" @click="emit('apply')"
-          >应用修改</DtButton
+        <DtButton
+          class="flex-1"
+          size="sm"
+          variant="solid"
+          intent="primary"
+          icon="check"
+          @click="emit('apply')"
         >
-        <DtButton size="sm" variant="ghost" @click="editor.discardDrafts()"
-          >放弃修改</DtButton
+          应用修改
+        </DtButton>
+        <DtButton
+          size="sm"
+          variant="ghost"
+          intent="neutral"
+          @click="editor.discardDrafts()"
         >
+          放弃修改
+        </DtButton>
       </div>
-      <p class="text-xs text-text-secondary">
+      <p class="m-0 text-xs text-text-disabled">
         应用后自动保存；保存和导出也会应用修改。
       </p>
     </div>
-  </aside>
+  </DtCard>
 </template>
 
 <style scoped lang="scss">
-.inspector {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--surface-panel);
-  overflow: hidden;
-}
 .draft-actions {
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
+  gap: 8px;
+  padding: 10px 12px;
   border-top: 1px solid var(--border-subtle);
   background: var(--surface-sunken);
 }
