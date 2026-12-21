@@ -20,7 +20,7 @@ RESULTS = (  # 各工具返回字段与说明映射
     ),
     (
         "collect.search_points",
-        "items、sources、note；保留完整 node_key。",
+        "items、sources、note（仅元数据）；多台调user.ask。",
     ),
     (
         "collect.watch_point",
@@ -28,19 +28,22 @@ RESULTS = (  # 各工具返回字段与说明映射
     ),
     (
         "collect.query_history",
-        "series（含点位名称、单位、时间桶序列与统计摘要）、interval、aggregate。",
+        "series（含点位名称、单位、时间桶与统计摘要）、interval、aggregate；空序列不编造。",
     ),
     (
         "analysis.compute",
-        "确定性统计、加权比值、同环比、对比重叠、相关性、异常检测或单位换算结果。",
+        "确定性计算结果；若报 invalid_arguments 须修正参数重调；"
+        "用户要求画图时算完须再调 chart.render。",
     ),
     (
         "diagram.render",
-        "Mermaid 流程图卡片回执；若报语法错请按提示修正后重调。",
+        "流程图卡片已由界面展示；正文禁贴 ```mermaid 源码或图链，"
+        "简要解读并对 kb.search 依据贴回 ①② 角标（未查库禁写 ①②）。",
     ),
     (
         "chart.render",
-        "结构化数据图表卡片回执；数据严格取自真实工具或文档。",
+        "数据图表卡片已由界面展示；正文禁写 ![](...) 链接，"
+        "简要总结并对 kb.search 依据贴回 ①② 角标（未查库禁写 ①②）。",
     ),
     ("user.ask", "picked、free_text、is_cancelled；取消采集即停止。"),
     (

@@ -92,18 +92,37 @@ def _item_payload(
     return payload
 
 
-def _join_note(existing: str | None, omitted: int) -> str | None:
-    """在回执说明后附加被省略候选点位数量的提示。
+_MULTI_HINT = (  # 宽预算多候选时的反问引导提示
+    "已指明具体点位或机号（如1#/2#）且候选精确对应时直接选用；"
+    "未指明哪台或同名歧义时调 user.ask(allow_multiple=true,"
+    "question禁提node_key,value填node_key)，禁正文反问。"
+)
+_DISABLED_HINT = (  # 宽预算包含停用采集源时的历史查询提示
+    "is_enabled=false源仍可调collect.query_history查历史，禁正文提node_key。"
+)
 
-    Args: existing, omitted。
+
+def _join_note(
+    existing: str | None, omitted: int, extra: str = ""
+) -> str | None:
+    """在回执说明后附加被省略数量及多候选引导提示。
+
+    Args: existing, omitted, extra。
     """
-    if not omitted:
-        return existing
-    tail = f"省略{omitted}个候选，需要时缩小关键词再查。"
-    if not existing:
-        return tail
-    sep = "" if existing[-1] in "。；！？" else "；"
-    return f"{existing}{sep}{tail}"
+    parts: list[str] = []
+    if existing:
+        parts.append(existing)
+    if omitted:
+        parts.append(f"省略{omitted}个候选，需要时缩小关键词再查。")
+    if extra:
+        parts.append(extra)
+    if not parts:
+        return None
+    joined = parts[0]
+    for tail in parts[1:]:
+        sep = "" if joined[-1] in "。；！？" else "；"
+        joined = f"{joined}{sep}{tail}"
+    return joined
 
 
 def _render(
@@ -127,11 +146,17 @@ def _render(
         for one in points
     }
     omitted = len(receipt.items) - kept
+    extras: list[str] = []
+    if should_include_details and len(points) > 1:
+        extras.append(_MULTI_HINT)
+    if should_include_details and any(not one.is_enabled for one in points):
+        extras.append(_DISABLED_HINT)
+    extra = "；".join(extras)
     return json.dumps(
         {
             "mode": receipt.mode,
             "pending_count": receipt.pending_count,
-            "note": _join_note(receipt.note, omitted),
+            "note": _join_note(receipt.note, omitted, extra),
             "sources": list(sources.values()),
             "items": [
                 _item_payload(

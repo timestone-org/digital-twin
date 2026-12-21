@@ -12,8 +12,8 @@ COLLECT_SPECS = (  # 采集相关客户端工具规格列表
     ToolSpec(
         name=SEARCH_POINTS,
         description=(
-            "跨来源查实时与历史采集点位、报警与上下限设定值，支持多短词；"
-            "空或无关时换短词重试，歧义请用户选择。"
+            "查点位元数据与node_key（非实时值）；"
+            "空/无关换短词重试；多台必调user.ask选node_key，禁正文反问。"
         ),
         parameters=object_schema(
             {
@@ -58,7 +58,13 @@ COLLECT_SPECS = (  # 采集相关客户端工具规格列表
         name=QUERY_HISTORY,
         description=(
             "查询1–10个已确认真实 node_key 的历史分桶聚合数据及统计摘要；"
-            "必须先通过 collect.search_points 获取真实 node_key，禁止占位符。"
+            "必须先通过 collect.search_points 获取真实 node_key，禁止占位符；"
+            "即使数据源 is_enabled=false（停采/归档），历史库仍可能有记录，"
+            "必须实际调用本工具查询而勿推定无数据；"
+            "指定 range_start 与 range_end 时省略 last_window；若返回空或失败，"
+            "如实告知无数据，严禁编造数值；若用户同时要求统计分析与画折线/柱状图，"
+            "取回数据后须依次调 analysis.compute 与 chart.render，缺一不可；"
+            "正文禁提 node_key；仅查点位未查知识库时正文严禁写 ①② 角标。"
         ),
         parameters=object_schema(
             {

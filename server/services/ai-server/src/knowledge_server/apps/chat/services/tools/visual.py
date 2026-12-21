@@ -9,8 +9,14 @@ VISUAL_SPECS: tuple[ToolSpec, ...] = (  # 可视化客户端工具规格集合
     ToolSpec(
         name=RENDER_DIAGRAM,
         description=(
-            "在对话中渲染一张交互式 Mermaid 流程图、时序图或状态机图卡片；"
-            "浏览器会实时校验 Mermaid v11 语法，若报错请按提示修正后重调。"
+            "渲染交互式 Mermaid v11 卡片：流程图用 flowchart TD"
+            "（基于规程绘图时节点须忠实写入原文关键检查项、"
+            '具体数值阈值如 B{"温度 28~65℃?"} '
+            "与异常处置措施，不编造原文外步骤），"
+            "时序图用 sequenceDiagram，状态机用 stateDiagram-v2；"
+            "报错按提示修正重调；卡片自动展示，正文禁贴 ```mermaid 或图链，"
+            "须简要概括核心流程，且凡涉及 kb.search 规程内容必须贴回"
+            "对应 ①② 角标（未查库则禁写 ①②）。"
         ),
         parameters=object_schema(
             {
@@ -38,8 +44,11 @@ VISUAL_SPECS: tuple[ToolSpec, ...] = (  # 可视化客户端工具规格集合
     ToolSpec(
         name=RENDER_CHART,
         description=(
-            "在对话中渲染一张结构化数据图表卡片（折线/柱状/折柱组合/饼图）；"
-            "values 必须严格取自真实工具或文档数据，缺失点传 null，禁止编造。"
+            "渲染结构化数据图表卡片（line/bar/line_bar/pie）；values 严格取自"
+            "真实工具或文档数据，缺失传 null，无数据时不调用；卡片自动展示，"
+            "正文禁写 ![]() 链接，须简要总结关键数字，且凡数据出自 "
+            "kb.search 文档必须贴回对应 ①② 角标"
+            "（仅查点位未查库时禁写 ①②）。"
         ),
         parameters=object_schema(
             {

@@ -65,9 +65,18 @@ ANALYSIS_SPECS: tuple[ToolSpec, ...] = (  # 数据分析工具规格集合
     ToolSpec(
         name=COMPUTE,
         description=(
-            "对数值序列或指标执行确定性统计计算（汇总、加权比值/COP与超额能耗、"
+            "对真实数值序列执行确定性统计计算（汇总、加权比值/COP与超额能耗、"
             "同环比、多序列对比与低负荷重叠、相关性、异常检测、单位换算）；"
-            "多数字汇总或比值核算必须调用本工具，禁止心算。"
+            "严禁心算、编造或循环重复数值凑长度。"
+            "weighted_ratio 必须传顶层 numerator 与 denominator 等长数组"
+            "（严禁传 series），缺失处两侧同步留 null；"
+            "unit_convert 的 values 传原始未换算数字"
+            "（如 18.5 万kWh 传 [18.5] 配 from_unit='万kWh'），勿先手动乘倍率；"
+            "summary/anomaly_detect 仅传真实查到的各期明细勿传单个均值；"
+            "不同算子分开调用；未限高低阈值时勿传 0；报 invalid_arguments "
+            "必须修正参数重调直至成功；若用户同时要求画折线/柱状/饼图，"
+            "算完后必须继续调 chart.render 不可跳过；"
+            "仅对 kb.search 结果贴 ①②，未查知识库时正文严禁写 ①②。"
         ),
         parameters=object_schema(
             {
@@ -379,10 +388,21 @@ def _op_weighted_ratio(arguments: dict[str, Any]) -> dict[str, Any]:
 
     Args: arguments。
     """
+    if (
+        arguments.get("numerator") is None
+        and arguments.get("series") is not None
+    ):
+        raise UnknownTool(
+            "weighted_ratio 必须传顶层 numerator 与 denominator 数组，"
+            "不要传 series"
+        )
     numerator = _parse_values(arguments.get("numerator"), "numerator")
     denominator = _parse_values(arguments.get("denominator"), "denominator")
     if len(numerator) != len(denominator):
-        raise UnknownTool("numerator 与 denominator 长度必须一致")
+        raise UnknownTool(
+            "numerator 与 denominator 长度必须一致；"
+            "缺失项请两侧同步传 null 或同步剔除该配对后重试"
+        )
     scale = _as_optional_float(arguments.get("scale_hours"), "scale_hours")
     factor = 1.0 if scale is None else scale
     if factor <= 0:

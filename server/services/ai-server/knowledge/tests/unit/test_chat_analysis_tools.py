@@ -312,3 +312,15 @@ async def test_invalid_inputs_raise_recoverable_tool_error(
     """
     with pytest.raises(UnknownTool):
         await AnalysisTools().run(name, args)
+
+
+async def test_weighted_ratio_rejects_series_with_actionable_hint() -> None:
+    """验证加权比值误传 series 时返回明确的顶层数组修正提示。"""
+    with pytest.raises(UnknownTool, match="不要传 series"):
+        await AnalysisTools().run(
+            COMPUTE,
+            {
+                "operation": "weighted_ratio",
+                "series": [{"name": "A", "values": [1.0, 2.0]}],
+            },
+        )

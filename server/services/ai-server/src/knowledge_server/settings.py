@@ -122,7 +122,7 @@ class Settings(
     model_base_url: str = ""
     model_api_key: SecretStr | None = None
     model_chat: str = ""
-    model_timeout_s: float = 60.0
+    model_timeout_s: float = 120.0
     # 对话模型上下文窗口预算（token），0 表示不限制
     model_context_tokens: int = Field(default=0, ge=0)
     chat_max_active_live_cards: int = Field(default=0, ge=0, le=500)
