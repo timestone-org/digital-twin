@@ -112,7 +112,6 @@ def test_engine_is_assembled_with_the_configured_pool_and_timeouts() -> None:
             "login_timeout": 2,
             "timeout": 7,
             "charset": "CP936",
-            "use_datetime2": True,
         },
     }
 
@@ -138,8 +137,16 @@ def test_sub_second_timeouts_round_up_to_a_whole_second() -> None:
         "login_timeout": 1,
         "timeout": 1,
         "charset": "UTF-8",
-        "use_datetime2": True,
     }
+
+
+def test_pymssql_dsn_keeps_datetime_compatible_connect_args() -> None:
+    """验证 pymssql 连接不注入 use_datetime2 以兼容 SQL Server datetime 列。"""
+    recorder = SqliteFactory()
+    ReadOnlySqlSource(dsn=DSN, factory=recorder)
+    connect_args = recorder.received["connect_args"]
+    assert isinstance(connect_args, dict)
+    assert "use_datetime2" not in connect_args
 
 
 def test_non_pymssql_dsn_omits_pymssql_specific_datetime2_flag() -> None:

@@ -79,13 +79,12 @@ class ReadOnlySqlSource:
         Args: dsn, profile, factory。
         """
         self._profile = profile
+        # pymssql 的 use_datetime2=True 会拼 6 位微秒，查 datetime 列报 241
         connect_args: dict[str, object] = {
             "login_timeout": math.ceil(profile.login_timeout_s),
             "timeout": math.ceil(profile.query_timeout_s),
             "charset": profile.charset,
         }
-        if "pymssql" in dsn.split("://", 1)[0]:
-            connect_args["use_datetime2"] = True
         self._engine = factory(
             dsn,
             pool_size=profile.pool_size,
