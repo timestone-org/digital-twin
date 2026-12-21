@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview 层级图自绘编辑画布与视口工具。 */
 import { computed, ref, toRef, useId } from 'vue'
-import { DtButton, DtCheckbox, DtIconButton, DtPopover } from '@dt/ui'
+import { DtButton, DtCheckbox, DtEmpty, DtIconButton, DtPopover } from '@dt/ui'
 import { canvasPoint, edgePath, fitViewport } from '../scripts/canvasGeometry'
 import { editorSize } from '../scripts/geometry'
 import { useCanvasPointer } from '../scripts/useCanvasPointer'
@@ -9,8 +9,10 @@ import type { HierarchyEditor } from '../scripts/useHierarchyDocument'
 import type { NodeKind } from '../scripts/types'
 import HierarchyNode from './HierarchyNode.vue'
 import HierarchyEdges from './HierarchyEdges.vue'
+
 const props = defineProps<{ editor: HierarchyEditor; readonly: boolean }>()
 const emit = defineEmits<{ save: [] }>()
+
 const edgeMarker = useId()
 const frame = ref<HTMLElement | null>(null)
 const pointer = useCanvasPointer(
@@ -19,13 +21,16 @@ const pointer = useCanvasPointer(
   () => !props.readonly,
 )
 const { nodes, guides, selectionBox, connection, snap, showGuides } = pointer
+
 const view = computed(
   () => props.editor.document.value?.viewport ?? { x: 0, y: 0, zoom: 1 },
 )
+
 const transform = computed(
   () =>
     `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.zoom})`,
 )
+
 const edges = computed(() => {
   const byId = new Map(nodes.value.map((node) => [node.id, node]))
   return (props.editor.document.value?.edges ?? []).flatMap((edge) => {
@@ -42,6 +47,7 @@ const edges = computed(() => {
       : []
   })
 })
+
 const pendingPath = computed(() => {
   const source = nodes.value.find((node) => node.id === connection.value),
     end = pointer.cursor.value
@@ -49,6 +55,7 @@ const pendingPath = computed(() => {
     ? `M${source.position.x + 104} ${source.position.y + editorSize(source).height} L${end.x} ${end.y}`
     : ''
 })
+
 /**
  * 处理节点端口的指针按下事件以启动或完成连线。
  * @param id 端口所属节点 ID
@@ -58,6 +65,7 @@ const pendingPath = computed(() => {
 function onPort(id: string, side: 'in' | 'out', event: PointerEvent) {
   pointer.portDown(id, side, event)
 }
+
 /**
  * 更新当前文档的画布视口。
  * @param value 目标视口状态
@@ -66,6 +74,7 @@ function setView(value: typeof view.value) {
   const document = props.editor.document.value
   if (document) props.editor.commit({ ...document, viewport: value }, false)
 }
+
 /**
  * 按倍率缩放画布视口，默认以画布中心为基准点。
  * @param factor 缩放倍率
@@ -85,6 +94,7 @@ function zoom(factor: number, x?: number, y?: number) {
     zoom: scale,
   })
 }
+
 /**
  * 根据滚轮事件以指针位置为基准缩放画布。
  * @param event 滚轮事件
@@ -98,6 +108,7 @@ function wheel(event: WheelEvent) {
       event.clientY - bounds.top,
     )
 }
+
 /**
  * 调整视口以适应全部节点或当前选中节点。
  * @param selected 是否仅适应选中节点
@@ -117,6 +128,7 @@ function fit(selected = false) {
       ),
     )
 }
+
 /**
  * 选中指定节点并将其居中显示。
  * @param id 目标节点 ID
@@ -133,6 +145,7 @@ function focus(id: string) {
     zoom: 1,
   })
 }
+
 /**
  * 在拖拽落点或画布中心新增节点。
  * @param kind 节点类型
@@ -155,6 +168,7 @@ function add(kind: NodeKind, event?: DragEvent) {
     y: point.y - size.height / 2,
   })
 }
+
 /**
  * 处理画布拖放事件并添加对应类型节点。
  * @param event 拖放事件
@@ -163,6 +177,7 @@ function drop(event: DragEvent) {
   const kind = event.dataTransfer?.getData('application/hierarchy-node')
   if (kind === 'meter' || kind === 'junction') add(kind, event)
 }
+
 /**
  * 判断键盘事件是否源自可输入元素。
  * @param event 键盘事件
@@ -173,6 +188,7 @@ function typing(event: KeyboardEvent) {
     event.target.closest('input,textarea,[contenteditable="true"]') !== null
   )
 }
+
 /**
  * 处理画布快捷键（取消操作、保存、撤销重做、删除与微调）。
  * @param event 键盘事件
@@ -204,6 +220,7 @@ function keydown(event: KeyboardEvent) {
   }
   nudge(event)
 }
+
 /**
  * 根据方向键微调选中节点位置。
  * @param event 键盘事件
@@ -222,8 +239,10 @@ function nudge(event: KeyboardEvent) {
     props.editor.nudge(...direction)
   }
 }
+
 defineExpose({ fit, focus, add })
 </script>
+
 <template>
   <div class="canvas-editor">
     <div
@@ -273,12 +292,25 @@ defineExpose({ fit, focus, add })
         "
       />
       <div v-if="!nodes.length" class="canvas-empty">
-        <p>添加计量节点或汇流点，然后连接上下游。</p>
-        <DtButton v-if="!readonly" @click="add('meter')">
-          添加计量节点
-        </DtButton>
+        <DtEmpty
+          icon="network"
+          title="空白画布"
+          hint="添加计量节点或汇流点，然后连接上下游。"
+        >
+          <DtButton
+            v-if="!readonly"
+            size="sm"
+            variant="solid"
+            intent="primary"
+            icon="plus"
+            @click="add('meter')"
+          >
+            添加计量节点
+          </DtButton>
+        </DtEmpty>
       </div>
     </div>
+
     <div class="canvas-statusbar">
       <div class="canvas-hint" :class="{ connecting: connection }">
         {{
@@ -298,30 +330,36 @@ defineExpose({ fit, focus, add })
             />
           </template>
           <template #content>
-            <div class="flex flex-col gap-3 p-1">
-              <strong class="text-sm">画布辅助</strong>
+            <div class="flex flex-col gap-2.5 p-1">
+              <strong class="text-sm font-semibold text-text-title"
+                >画布辅助</strong
+              >
               <DtCheckbox v-model="snap" label="网格吸附" />
               <DtCheckbox v-model="showGuides" label="对齐辅助线" />
             </div>
           </template>
         </DtPopover>
-        <DtButton
+        <span class="canvas-controls__sep" aria-hidden="true" />
+        <DtIconButton
           size="sm"
           variant="ghost"
-          aria-label="缩小画布"
+          intent="neutral"
+          icon="zoom-out"
+          label="缩小画布"
           @click="zoom(0.8)"
-        >
-          −
-        </DtButton>
-        <span> {{ Math.round(view.zoom * 100) }}% </span>
-        <DtButton
+        />
+        <span class="canvas-controls__zoom">
+          {{ Math.round(view.zoom * 100) }}%
+        </span>
+        <DtIconButton
           size="sm"
           variant="ghost"
-          aria-label="放大画布"
+          intent="neutral"
+          icon="zoom-in"
+          label="放大画布"
           @click="zoom(1.25)"
-        >
-          ＋
-        </DtButton>
+        />
+        <span class="canvas-controls__sep" aria-hidden="true" />
         <DtIconButton
           size="sm"
           variant="ghost"
@@ -343,6 +381,7 @@ defineExpose({ fit, focus, add })
     </div>
   </div>
 </template>
+
 <style scoped lang="scss">
 .canvas-editor {
   display: flex;
@@ -352,6 +391,7 @@ defineExpose({ fit, focus, add })
   flex-direction: column;
   container-type: inline-size;
 }
+
 .hierarchy-canvas {
   position: relative;
   flex: 1;
@@ -363,10 +403,12 @@ defineExpose({ fit, focus, add })
   background-color: var(--surface-sunken);
   background-image: radial-gradient(var(--border-default) 1px, transparent 1px);
   background-size: 20px 20px;
+
   &:focus-visible {
     box-shadow: inset 0 0 0 2px var(--accent-primary);
   }
 }
+
 .canvas-world {
   position: absolute;
   top: 0;
@@ -374,52 +416,81 @@ defineExpose({ fit, focus, add })
   transform-origin: 0 0;
   pointer-events: none;
 }
+
 .canvas-world :deep(.hierarchy-node) {
   pointer-events: auto;
 }
+
 .canvas-statusbar {
   display: flex;
   flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  padding: 3px 8px;
+  padding: 4px 10px;
   border-top: 1px solid var(--border-subtle);
   background: var(--surface-panel);
   font-size: var(--font-size-caption);
 }
+
 .canvas-controls {
   display: flex;
   align-items: center;
   gap: 2px;
   margin-left: auto;
-  font-variant-numeric: tabular-nums;
+
+  &__zoom {
+    min-width: 2.75rem;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+
+  &__sep {
+    width: 1px;
+    height: 14px;
+    margin: 0 4px;
+    background: var(--border-subtle);
+  }
 }
+
 .canvas-hint {
-  color: var(--text-secondary);
+  color: var(--text-disabled);
+
+  &.connecting {
+    color: var(--accent-on-surface);
+    font-weight: 500;
+  }
 }
+
 @container (max-width: 30rem) {
   .canvas-hint:not(.connecting) {
     display: none;
   }
 }
+
 .canvas-empty {
   position: absolute;
-  top: 42%;
-  width: 100%;
-  text-align: center;
-  color: var(--text-secondary);
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
 }
+
 .guide {
   position: absolute;
   background: var(--accent-primary);
   pointer-events: none;
 }
+
 .guide.x {
   top: 0;
   bottom: 0;
   width: 1px;
 }
+
 .guide.y {
   left: 0;
   right: 0;
