@@ -298,7 +298,7 @@ def _recorded_shutdown_samples(
             running_set=tuple(row.running_set),
             idle_minutes=None,
             readings=row.readings,
-            shutdown_trend=trend,
+            shutdown_trend=(trend if config.input_mode == "trend_5m" else None),
         )
         samples.append((conditions, minutes))
     if config.target == LOSS_TARGET and not samples:

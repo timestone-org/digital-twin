@@ -309,6 +309,7 @@ def _shutdown_training_inputs() -> ShutdownTrainingInputs:
 def test_recorded_shutdown_samples_filters_outcome_exclusions_and_trend() -> (
     None
 ):
+    """验证已记录关机样本按目标、人工排除、趋势模式与时间窗过滤并能正确构帧。"""
     inputs = _shutdown_training_inputs()
     loss_cfg = HvacShutdownSourceConfig(
         room_id=_ROOM_ID, target="loss_minutes", input_mode="snapshot"
@@ -316,6 +317,31 @@ def test_recorded_shutdown_samples_filters_outcome_exclusions_and_trend() -> (
     assert [
         m for _, m in _recorded_shutdown_samples(inputs, loss_cfg, None)
     ] == [15]
+
+    snapshot_all = HvacShutdownSourceConfig(
+        room_id=_ROOM_ID,
+        target="loss_minutes",
+        should_exclude_manual=False,
+        input_mode="snapshot",
+    )
+    snapshot_samples = _recorded_shutdown_samples(inputs, snapshot_all, None)
+    assert [m for _, m in snapshot_samples] == [0, 15]
+    assert snapshot_samples[0][0].shutdown_trend is None
+    snapshot_frame = _make_frame(
+        snapshot_samples,
+        inputs.configuration,
+        snapshot_all,
+        HvacSourceContract(
+            "hvac_shutdown_loss",
+            str(_ROOM_ID),
+            None,
+            inputs.configuration.fingerprint(),
+            4,
+            input_mode="snapshot",
+        ),
+    )
+    assert snapshot_frame.values_of("loss_minutes") == [0.0, 15.0]
+    assert "temp_slope_5m" not in snapshot_frame.keys
 
     trend_cfg = HvacShutdownSourceConfig(
         room_id=_ROOM_ID,
