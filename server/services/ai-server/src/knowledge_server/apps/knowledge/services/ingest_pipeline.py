@@ -46,6 +46,7 @@ from knowledge_server.apps.knowledge.services.sources import (
 from knowledge_server.settings import (
     DEFAULT_CHUNK_MIN_TOKENS,
     DEFAULT_CHUNK_OVERLAP_CHARS,
+    DEFAULT_EXTERNAL_PARSE_TIMEOUT_S,
 )
 from lib.errors import AppError
 from lib.logging import get_logger
@@ -81,7 +82,7 @@ class IngestDeps:
     chunk_overlap_chars: int = DEFAULT_CHUNK_OVERLAP_CHARS
     refresh: Refresh = _no_refresh
     external_parsers: Callable[[], tuple[ExternalParserBackend, ...]] = tuple
-    external_parse_timeout_s: float = 180.0
+    external_parse_timeout_s: float = DEFAULT_EXTERNAL_PARSE_TIMEOUT_S
     previewer: docx_preview.DocumentPreviewer | None = None
 
 
