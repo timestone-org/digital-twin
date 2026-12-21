@@ -96,7 +96,12 @@ watch(
 </script>
 
 <template>
-  <AppShell :title="instance?.name ?? 'OPC UA 实例'" subtitle="实例详情">
+  <AppShell
+    :title="instance?.name ?? 'OPC UA 实例'"
+    subtitle="实例详情"
+    back-to="/tools/opcua-servers"
+    back-label="返回实例列表"
+  >
     <template #actions>
       <PermGuard :codes="[PERMISSION_CODES.opcuaOperate]" explain>
         <div v-if="instance" class="flex items-center gap-2">

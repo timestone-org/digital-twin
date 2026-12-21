@@ -93,6 +93,15 @@ describe('CoverageSidebar', () => {
     expect(wrapper.findAll('li > button')).toHaveLength(0)
   })
 
+  /** 验证批次加载中即使列表暂空也不误显示无可用事件空状态。 */
+  it('加载中暂未返回覆盖数据时展示加载骨架而非暂无可用事件', () => {
+    const wrapper = mount(CoverageSidebar, {
+      props: { items: [], selected: '', loading: true },
+    })
+    expect(wrapper.text()).not.toContain('暂无可用事件')
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+  })
+
   /** 验证组合列表容器具备独立纵向滚动能力。 */
   it('自己那栏内部滚动，不把右边的事件挤到折叠线以下', () => {
     const list = open(manyCombinations()).find('ul')

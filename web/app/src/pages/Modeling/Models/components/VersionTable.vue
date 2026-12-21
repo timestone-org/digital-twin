@@ -18,7 +18,7 @@ import {
 
 import PermGuard from '@/components/PermGuard.vue'
 import { formatDateTime } from '@/utils/datetime'
-import { taskLabel } from '../../scripts/taskPresentation'
+import { algoLabel, taskLabel } from '../../scripts/taskPresentation'
 
 // 模型版本表格列定义
 const COLUMNS: readonly DtDataColumn[] = [
@@ -30,11 +30,11 @@ const COLUMNS: readonly DtDataColumn[] = [
     align: 'right',
     card: 'meta',
   },
-  { key: 'algo', label: '算法', width: '9rem' },
-  { key: 'task', label: '模型类型', width: '4.75rem' },
-  { key: 'target_key', label: '目标列', width: '8.5rem' },
-  { key: 'servable', label: '可用于取数', width: '5.5rem' },
-  { key: 'created_at', label: '生成时间', width: '9.5rem' },
+  { key: 'algo', label: '算法', width: '7.5rem' },
+  { key: 'task', label: '模型类型', width: '5rem' },
+  { key: 'target_key', label: '目标列', width: '11rem' },
+  { key: 'servable', label: '可用于取数', width: '6.5rem' },
+  { key: 'created_at', label: '生成时间', width: '10.5rem' },
   {
     key: 'actions',
     label: '操作',
@@ -124,8 +124,10 @@ function onMoreAction(row: ModelingVersionSummary, item: DtMenuItem): void {
     </template>
     <template #cell-version="{ row }">v{{ row.version }}</template>
     <template #cell-algo="{ row }">
-      <DtTag mono size="sm" class="max-w-full" :title="row.algo">
-        <span class="min-w-0 truncate leading-normal">{{ row.algo }}</span>
+      <DtTag size="sm" class="max-w-full" :title="row.algo">
+        <span class="min-w-0 truncate leading-normal">{{
+          algoLabel(row.algo)
+        }}</span>
       </DtTag>
     </template>
     <template #cell-task="{ row }">{{ taskLabel(row.task) }}</template>

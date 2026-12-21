@@ -145,6 +145,13 @@ describe('详情页', () => {
     expect(text).toContain('Basic256Sha256_SignAndEncrypt')
   })
 
+  /** 验证顶栏提供返回 OPC UA 服务端列表的入口。 */
+  it('顶栏提供返回服务端列表的导航入口', async () => {
+    const wrapper = await render()
+    const back = wrapper.find('header a[href="/tools/opcua-servers"]')
+    expect(back.exists()).toBe(true)
+  })
+
   /** 验证待重启生效的字段逐项列出。 */
   it('⚠ 未生效的字段逐个列出来，不许只说一句「有改动」', async () => {
     const text = (

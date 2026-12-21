@@ -36,7 +36,12 @@ const emit = defineEmits<{ more: []; retry: [] }>()
     @retry="emit('retry')"
   >
     <template #summary>
-      已加载 {{ rows.length }} 行{{ hasMore ? '，还有更多' : '' }}
+      <template v-if="loading && rows.length === 0">
+        正在从现场能源管理系统读取数据…
+      </template>
+      <template v-else>
+        已加载 {{ rows.length }} 行{{ hasMore ? '，还有更多' : '' }}
+      </template>
     </template>
 
     <template

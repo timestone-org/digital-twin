@@ -26,10 +26,10 @@ const emit = defineEmits<{ select: [ids: string[]] }>()
 // 工作流列表列定义
 const COLUMNS: readonly DtDataColumn[] = [
   { key: 'name', label: '工作流', card: 'title' },
-  { key: 'code', label: '编码', width: '10.5rem', card: 'meta' },
+  { key: 'code', label: '编码', width: '12.5rem', card: 'meta' },
   { key: 'node_count', label: '算子', width: '4rem', align: 'right' },
-  { key: 'sources', label: '数据来源', width: '6.5rem' },
-  { key: 'updated_at', label: '更新时间', width: '9.5rem' },
+  { key: 'sources', label: '数据来源', width: '5.5rem' },
+  { key: 'updated_at', label: '更新时间', width: '10.5rem' },
   {
     key: 'actions',
     label: '操作',
