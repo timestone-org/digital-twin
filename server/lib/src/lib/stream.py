@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, runtime_checkable
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError, ResponseError
@@ -13,6 +13,7 @@ from lib.logging import get_logger
 _logger = get_logger("stream")
 
 _GROUP_EXISTS = "BUSYGROUP"  # 消费组已存在的冲突标识
+_NO_SUCH_KEY = "no such key"  # 流键不存在时的响应标识
 _CLAIM_START = "0-0"  # 滞留消息扫描起始位置
 _NEW_MESSAGES = ">"  # 仅拉取未分配新消息的标识
 _PAIR = 2  # 条目键值二元组长度
@@ -116,6 +117,15 @@ class StreamLike(Protocol):
 
     async def close(self) -> None:
         """关闭消息流客户端并释放连接资源。"""
+        ...
+
+
+@runtime_checkable
+class GroupIdleCheck(Protocol):
+    """定义消费组空闲状态查询能力契约。"""
+
+    async def is_group_idle(self, target: StreamGroup) -> bool:
+        """判断目标消费组是否既无待确认消息也无未派发积压。Args: target。"""
         ...
 
 
@@ -277,6 +287,37 @@ class RedisStream:
         )
         return bool(acked)
 
+    async def is_group_idle(self, target: StreamGroup) -> bool:
+        """判断目标消费组是否既无待确认消息也无未派发积压。
+
+        Args: target。
+        """
+        try:
+            raw_groups = await self._client.xinfo_groups(target.stream)
+        except ResponseError as error:
+            if _NO_SUCH_KEY in str(error).lower():
+                return False
+            raise DependencyUnavailable(
+                "队列暂时不可用", context={"dependency": "redis"}
+            ) from error
+        except RedisError as error:
+            raise DependencyUnavailable(
+                "队列暂时不可用", context={"dependency": "redis"}
+            ) from error
+        matched = _group_info(raw_groups, target.group)
+        if matched is None or _int_field(matched.get("pending")) != 0:
+            return False
+        lag = _int_field(matched.get("lag"))
+        if lag is not None:
+            return lag == 0
+        last_id = str(matched.get("last-delivered-id") or _CLAIM_START)
+        unread = await self._run(
+            self._client.xrange(
+                target.stream, min=f"({last_id}", max="+", count=1
+            )
+        )
+        return not _as_list(unread)
+
     async def close(self) -> None:
         """关闭底层连接资源。"""
         await self._client.aclose()
@@ -354,3 +395,23 @@ def _as_text(fields: Mapping[Any, Any]) -> dict[str, str]:
     Args: fields。
     """
     return {str(key): str(value) for key, value in fields.items()}
+
+
+def _group_info(raw: Any, group_name: str) -> Mapping[Any, Any] | None:
+    """从消费组列表响应中查找指定名称的组信息字典。
+
+    Args: raw, group_name。
+    """
+    for item in _as_list(raw):
+        if isinstance(item, Mapping):
+            entry = cast(Mapping[Any, Any], item)
+            if str(entry.get("name")) == group_name:
+                return entry
+    return None
+
+
+def _int_field(value: object) -> int | None:
+    """提取非布尔整数值，类型不匹配时返回空。Args: value。"""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None

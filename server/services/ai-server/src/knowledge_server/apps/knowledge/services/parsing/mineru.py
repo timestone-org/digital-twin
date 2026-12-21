@@ -18,6 +18,9 @@ from knowledge_server.apps.knowledge.services.parsing.mineru_table import (
 from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
     is_safe_figure_media_type,
 )
+from knowledge_server.apps.knowledge.services.parsing.pdf_pages import (
+    pdf_page_count,
+)
 from knowledge_server.apps.knowledge.services.parsing.ports import (
     Block,
     BlockKind,
@@ -41,7 +44,10 @@ _CONNECT_TIMEOUT_S = 5.0  # 连接超时时间（秒）
 _REQUEST_TIMEOUT_S = 120.0  # 单次请求超时时间（秒）
 _MAX_BLOCKS = 20_000  # 单文档最大解析块数
 _BBOX_LENGTH = 4  # 版面框坐标分量个数
+_PAGE_WINDOW = 32  # 大 PDF 分段远端解析的单窗页数
 _DONE = "completed"  # 任务完成状态标识
+# 任务失败终态集合
+_FAILED_STATUSES = frozenset({"failed", "cancelled", "canceled"})
 
 _NO_CAPTION = "（图，无图注）"  # 无图注插图的占位文本
 _NO_TABLE_CAPTION = "（表格截图）"  # 无表注表格截图的占位文本
@@ -53,6 +59,7 @@ class _Walk:
 
     blocks: list[Block] = field(default_factory=list[Block])
     stack: list[tuple[int, str]] = field(default_factory=list[tuple[int, str]])
+    ref_prefix: str = ""
 
     def emit(
         self,
@@ -75,9 +82,14 @@ class _Walk:
                 text=body,
                 level=level,
                 locator=Locator(page=page, path=path_of(self.stack)),
-                figure_ref=ref,
+                figure_ref=_prefixed_ref(ref, self.ref_prefix),
             )
         )
+
+
+def _prefixed_ref(ref: str, ref_prefix: str) -> str:
+    """按窗口前缀命名非空图片引用以避免跨段重名。Args: ref, ref_prefix。"""
+    return f"{ref_prefix}{ref}" if ref and ref_prefix else ref
 
 
 def _mapping(value: object) -> dict[str, Any]:
@@ -98,13 +110,30 @@ def _strings(value: object) -> list[str]:
     return [str(one).strip() for one in cast(list[object], value)]
 
 
-def _page_of(item: dict[str, Any]) -> int:
-    """将条目页索引转换为从 1 开始的页码。
+def _page_of(item: dict[str, Any], offset: int = 0) -> int:
+    """将条目页索引转换为从 1 开始的绝对页码。
 
-    Args: item。
+    Args: item, offset。
     """
     raw = item.get("page_idx")
-    return raw + 1 if isinstance(raw, int) else 1
+    return raw + 1 + offset if isinstance(raw, int) else 1 + offset
+
+
+def _page_offset(items: list[object], start_page: int) -> int:
+    """判定分段结果的页码偏移量，兼容相对页索引与绝对页索引。
+
+    Args: items, start_page。
+    """
+    if start_page <= 0:
+        return 0
+    indices = [
+        raw
+        for item in items
+        if isinstance((raw := _mapping(item).get("page_idx")), int)
+    ]
+    if indices and max(indices) < start_page:
+        return start_page
+    return 0
 
 
 def _joined(item: dict[str, Any], key: str) -> str:
@@ -186,29 +215,44 @@ _HANDLERS: dict[str, Callable[[_Walk, dict[str, Any], int], None]] = {
 }
 
 
+def _append_items(
+    walk: _Walk, items: list[object], page_offset: int = 0
+) -> None:
+    """按页码偏移将版面条目追加转换至状态容器。
+
+    Args: walk, items, page_offset。
+    """
+    for item in items:
+        one = _mapping(item)
+        run = _HANDLERS.get(str(one.get("type") or ""))
+        if run is not None:
+            run(walk, one, _page_of(one, page_offset))
+
+
 def blocks_of(items: list[object]) -> tuple[Block, ...]:
     """将版面条目列表转换为保结构的块序列。
 
     Args: items。
     """
     walk = _Walk()
-    for item in items:
-        one = _mapping(item)
-        run = _HANDLERS.get(str(one.get("type") or ""))
-        if run is not None:
-            run(walk, one, _page_of(one))
+    _append_items(walk, items)
     return tuple(walk.blocks)
 
 
-def _figures_of(one: dict[str, Any], items: list[object]) -> tuple[Figure, ...]:
+def _figures_of(
+    one: dict[str, Any],
+    items: list[object],
+    page_offset: int = 0,
+    ref_prefix: str = "",
+) -> tuple[Figure, ...]:
     """提取解析结果中的图片并关联页码、图注与版面框。
 
-    Args: one, items。
+    Args: one, items, page_offset, ref_prefix。
     """
     raw = one.get("images")
     if not isinstance(raw, dict):
         return ()
-    meta = _figure_meta(items)
+    meta = _figure_meta(items, page_offset)
     made: list[Figure] = []
     for name, value in cast(dict[str, object], raw).items():
         content, media = _decoded(value)
@@ -219,7 +263,7 @@ def _figures_of(one: dict[str, Any], items: list[object]) -> tuple[Figure, ...]:
         )
         made.append(
             Figure(
-                ref=str(name),
+                ref=_prefixed_ref(str(name), ref_prefix),
                 content=content,
                 media_type=media,
                 kind=kind,
@@ -256,10 +300,12 @@ _FigureMeta = tuple[
 ]
 
 
-def _figure_meta(items: list[object]) -> dict[str, _FigureMeta]:
+def _figure_meta(
+    items: list[object], page_offset: int = 0
+) -> dict[str, _FigureMeta]:
     """汇总版面条目中各图片的类型、页码、图注与版面框。
 
-    Args: items。
+    Args: items, page_offset。
     """
     made: dict[str, _FigureMeta] = {}
     for item in items:
@@ -273,7 +319,7 @@ def _figure_meta(items: list[object]) -> dict[str, _FigureMeta]:
         is_table = kind == "table"
         made[ref] = (
             "table" if is_table else "image",
-            _page_of(one),
+            _page_of(one, page_offset),
             _joined(one, "table_caption") if is_table else _image_caption(one),
             _bbox_of(one),
         )
@@ -329,13 +375,13 @@ def _items_of(payload: dict[str, Any]) -> list[object]:
     return cast(list[object], raw)
 
 
-def document_of(filename: str, payload: dict[str, Any]) -> ParsedDocument:
-    """将外部解析回包转换为统一文档结构。
+def _build_document(
+    filename: str, blocks: tuple[Block, ...], figures: tuple[Figure, ...]
+) -> ParsedDocument:
+    """校验非空并组装统一的解析文档结构。
 
-    Args: filename, payload。
+    Args: filename, blocks, figures。
     """
-    items = _items_of(payload)
-    blocks = blocks_of(items)
     if not blocks:
         raise ExternalParseFailed(
             "MinerU 解出来是空的：这份原件可能是空白页或整页图片"
@@ -345,7 +391,25 @@ def document_of(filename: str, payload: dict[str, Any]) -> ParsedDocument:
         title=heading or filename,
         blocks=blocks,
         is_truncated=len(blocks) >= _MAX_BLOCKS,
-        figures=_figures_of(_first_result(payload), items),
+        figures=figures,
+    )
+
+
+def document_of(filename: str, payload: dict[str, Any]) -> ParsedDocument:
+    """将外部解析回包转换为统一文档结构。
+
+    Args: filename, payload。
+    """
+    items = _items_of(payload)
+    return _build_document(
+        filename, blocks_of(items), _figures_of(_first_result(payload), items)
+    )
+
+
+def _is_pdf(raw: RawItem) -> bool:
+    """判断待解析原件是否为 PDF 文件。Args: raw。"""
+    return raw.media_type == "application/pdf" or raw.filename.lower().endswith(
+        ".pdf"
     )
 
 
@@ -394,6 +458,7 @@ class MineruBackend:
         "image/jpeg",
     )
     api_key: SecretStr | None = field(default=None, repr=False)
+    page_window: int = _PAGE_WINDOW
 
     async def parse_remote(
         self, raw: RawItem, timeout_s: float
@@ -403,14 +468,68 @@ class MineruBackend:
         Args: raw, timeout_s。
         """
         deadline_s = time.monotonic() + timeout_s
+        page_count = (
+            await asyncio.to_thread(pdf_page_count, raw.content)
+            if _is_pdf(raw) and self.page_window > 0
+            else None
+        )
         try:
             async with self._client() as client:
-                task = await self._submitted(client, raw)
-                await self._settled(client, task, deadline_s)
-                payload = await self._fetched(client, task)
+                if page_count is not None and page_count > self.page_window:
+                    return await self._parse_windowed(
+                        client, raw, page_count, deadline_s
+                    )
+                payload = await self._run_task(client, raw, deadline_s)
         except httpx.HTTPError as error:
             raise ExternalParseFailed(f"连不上 MinerU：{error}") from error
         return document_of(raw.filename, payload)
+
+    async def _parse_windowed(
+        self,
+        client: httpx.AsyncClient,
+        raw: RawItem,
+        page_count: int,
+        deadline_s: float,
+    ) -> ParsedDocument:
+        """按页数窗口分段解析大 PDF 并合并块序列与图片资源。
+
+        Args: client, raw, page_count, deadline_s。
+        """
+        walk = _Walk()
+        figures: list[Figure] = []
+        for start_page in range(0, page_count, self.page_window):
+            if len(walk.blocks) >= _MAX_BLOCKS:
+                break
+            end_page = min(start_page + self.page_window - 1, page_count - 1)
+            payload = await self._run_task(
+                client, raw, deadline_s, (start_page, end_page)
+            )
+            items = _items_of(payload)
+            offset = _page_offset(items, start_page)
+            prefix = f"p{start_page + 1}_"
+            walk.ref_prefix = prefix
+            _append_items(walk, items, offset)
+            figures.extend(
+                _figures_of(_first_result(payload), items, offset, prefix)
+            )
+        return _build_document(raw.filename, tuple(walk.blocks), tuple(figures))
+
+    async def _run_task(
+        self,
+        client: httpx.AsyncClient,
+        raw: RawItem,
+        deadline_s: float,
+        page_range: tuple[int, int] | None = None,
+    ) -> dict[str, Any]:
+        """执行单次提交、轮询与结果拉取。
+
+        Args: client, raw, deadline_s, page_range。
+        """
+        if time.monotonic() >= deadline_s:
+            raise ExternalParseFailed("MinerU 没在限时内解完这份原件")
+        task = await self._submitted(client, raw, page_range)
+        await self._settled(client, task, deadline_s)
+        return await self._fetched(client, task)
 
     def _client(self) -> httpx.AsyncClient:
         """创建单次解析使用的异步 HTTP 客户端。"""
@@ -430,9 +549,11 @@ class MineruBackend:
             ),
         )
 
-    def _form(self) -> dict[str, str]:
-        """构造解析任务提交参数。"""
-        return {
+    def _form(
+        self, page_range: tuple[int, int] | None = None
+    ) -> dict[str, str]:
+        """构造解析任务提交参数。Args: page_range。"""
+        fields = {
             "backend": _PIPELINE,
             "lang_list": self.lang,
             "return_content_list": "true",
@@ -441,17 +562,26 @@ class MineruBackend:
             "formula_enable": str(self.formula_enabled).lower(),
             "table_enable": str(self.table_enabled).lower(),
         }
+        if page_range is not None:
+            fields["start_page_id"] = str(page_range[0])
+            fields["end_page_id"] = str(page_range[1])
+        return fields
 
-    async def _submitted(self, client: httpx.AsyncClient, raw: RawItem) -> str:
+    async def _submitted(
+        self,
+        client: httpx.AsyncClient,
+        raw: RawItem,
+        page_range: tuple[int, int] | None = None,
+    ) -> str:
         """提交解析任务并返回任务标识。
 
-        Args: client, raw。
+        Args: client, raw, page_range。
         """
         media = raw.media_type or "application/octet-stream"
         body = _body_of(
             await client.post(
                 "/tasks",
-                data=self._form(),
+                data=self._form(page_range),
                 files={"files": (raw.filename, raw.content, media)},
             )
         )
@@ -472,7 +602,7 @@ class MineruBackend:
             status = str(body.get("status") or "")
             if status == _DONE:
                 return
-            if status == "failed":
+            if status in _FAILED_STATUSES:
                 raise ExternalParseFailed(_reason(body) or "MinerU 这次没解成")
             if time.monotonic() >= deadline_s:
                 raise ExternalParseFailed("MinerU 没在限时内解完这份原件")

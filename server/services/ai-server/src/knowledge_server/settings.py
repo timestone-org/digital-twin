@@ -31,7 +31,8 @@ DEFAULT_CHUNK_MIN_TOKENS = 80  # 切块最小 token 数
 DEFAULT_CHUNK_OVERLAP_CHARS = 120  # 相邻切块重叠字符数
 MAX_RETRIEVAL_HITS = 50  # 单次检索最大返回条数
 MAX_RAW_BYTES = 64 * 1024 * 1024  # 单份原始文件最大字节数
-DEFAULT_INGEST_TIMEOUT_S = 30 * 60  # 文档摄取总超时时间（秒）
+DEFAULT_INGEST_TIMEOUT_S = 60 * 60  # 文档摄取总超时时间（秒）
+DEFAULT_EXTERNAL_PARSE_TIMEOUT_S = 30 * 60.0  # 外部文档解析总超时时间（秒）
 DEFAULT_INGEST_CLAIM_IDLE_MS = 5 * 60 * 1000  # 任务认领空闲阈值（毫秒）
 
 
@@ -158,7 +159,9 @@ class Settings(
     mineru_table_enabled: bool = True
 
     # 外部文档解析总超时时间（秒）
-    external_parse_timeout_s: float = Field(default=180.0, gt=0)
+    external_parse_timeout_s: float = Field(
+        default=DEFAULT_EXTERNAL_PARSE_TIMEOUT_S, gt=0
+    )
 
     # 默认语音识别服务配置
     asr_enabled: bool = False

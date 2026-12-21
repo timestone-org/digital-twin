@@ -923,11 +923,11 @@ schema `knowledge`，域前缀 `kb_`。主键 UUIDv7，时刻一律 `timestamptz
 | `KNOWLEDGE_RERANK_TIMEOUT_S` | `15` | ⚠ 重排**只有目录一个来源**，没有环境变量那一档 |
 | `KNOWLEDGE_INGEST_STREAM` / `_GROUP` | `knowledge:ingest` / `knowledge-ingest-workers` | ⚠ 与 worker 侧读同一对 |
 | `KNOWLEDGE_INGEST_CLAIM_IDLE_MS` | `300000` | 多久算掉队；运行中每三分之一周期原子续期 |
-| `KNOWLEDGE_INGEST_TIMEOUT_S` | `1800` | 一份摄取从认领到终态的总预算 |
+| `KNOWLEDGE_INGEST_TIMEOUT_S` | `3600` | 一份摄取从认领到终态的总预算 |
 | `KNOWLEDGE_INGEST_GENERATION_WRITE_ENABLED` | `false` | 首次升级的 reader-first 开关；全部新 worker 就位后改 `true` |
 | `KNOWLEDGE_PARSE_TIMEOUT_S` | `600` | 本地解析；必须有，否则「队列不动了」 |
 | `KNOWLEDGE_OFFICE_PREVIEW_ENABLED` / `_COMMAND` / `_TIMEOUT_S` | 开 / `soffice` / `300` | 只控制新 PDF 派生；已有派生物仍可读 |
-| `KNOWLEDGE_EXTERNAL_PARSE_TIMEOUT_S` | `180` | 外部解析投任务 + 轮询的总预算 |
+| `KNOWLEDGE_EXTERNAL_PARSE_TIMEOUT_S` | `1800` | 外部解析投任务 + 轮询的总预算 |
 | `KNOWLEDGE_MINERU_ENABLED` / `_BASE_URL` / `_LANG` / `_FORMULA_ENABLED` / `_TABLE_ENABLED` | 关 / `http://mineru:8000` / `ch` / 开 / 开 | 开了不给地址 = 启动即失败 |
 | `KNOWLEDGE_MINERU_API_KEY` | 留空 | 经网关接入时，填写当前 MinerU 部署的专用访问密钥。直连内网 MinerU 时留空 |
 | `KNOWLEDGE_ASR_ENABLED` / `_URL` / `_HOTWORDS` | 关 | 开了不给 `ws://`/`wss://` 地址 = 启动即失败 |

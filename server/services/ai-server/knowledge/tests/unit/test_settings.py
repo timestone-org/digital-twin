@@ -235,3 +235,11 @@ def test_generation_writes_use_a_reader_first_rollout_switch() -> None:
     )
     assert defaults.ingest_generation_write_enabled is False
     assert enabled.ingest_generation_write_enabled is True
+
+
+def test_default_external_parse_budget_accommodates_large_manuals() -> None:
+    """验证默认外部解析与摄取总超时预算可容纳数百页大型手册。"""
+    defaults = Settings(**_base())  # pyright: ignore[reportArgumentType]
+    assert defaults.external_parse_timeout_s == 1800.0
+    assert defaults.ingest_timeout_s == 3600.0
+    assert defaults.external_parse_timeout_s < defaults.ingest_timeout_s

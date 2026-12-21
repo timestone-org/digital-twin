@@ -32,6 +32,8 @@ class FakeRedis:
         self.read_reply: Any = []
         self.claim_reply: Any = []
         self.touch_reply: int = 1
+        self.groups_reply: Any = []
+        self.xrange_reply: Any = []
 
     def _record(self, name: str, *args: Any) -> None:
         """记录调用并在配置了故障时抛出异常。
@@ -99,6 +101,28 @@ class FakeRedis:
         """
         self._record("eval", script, keys, *args)
         return self.touch_reply
+
+    async def xinfo_groups(self, stream: str) -> Any:
+        """模拟查询消息流消费组元信息。
+
+        Args: stream。
+        """
+        self._record("xinfo_groups", stream)
+        return self.groups_reply
+
+    async def xrange(
+        self,
+        stream: str,
+        min: str = "-",
+        max: str = "+",
+        count: int | None = None,
+    ) -> Any:
+        """模拟按范围查询消息条目。
+
+        Args: stream, min, max, count。
+        """
+        self._record("xrange", stream, min, max, count)
+        return self.xrange_reply
 
     async def aclose(self) -> None:
         """模拟关闭连接。"""
@@ -301,3 +325,59 @@ async def test_closing_releases_the_pool() -> None:
 def test_a_malformed_stream_grouping_is_skipped() -> None:
     """验证畸形的流分组会被跳过。"""
     assert _from_read([["s"]]) == []
+
+
+async def test_group_idle_checks_pending_lag_and_missing_lag_fallback() -> None:
+    """验证消费组空闲判定正确处理待确认、积压与缺失 lag 的回退扫描。"""
+    fake = FakeRedis()
+    fake.groups_reply = [
+        {"name": "g", "pending": 0, "lag": 0, "last-delivered-id": "5-0"}
+    ]
+    assert await build_stream(fake).is_group_idle(TARGET) is True
+
+    fake_pending = FakeRedis()
+    fake_pending.groups_reply = [
+        {"name": "g", "pending": 1, "lag": 0, "last-delivered-id": "5-0"}
+    ]
+    assert await build_stream(fake_pending).is_group_idle(TARGET) is False
+
+    fake_lag = FakeRedis()
+    fake_lag.groups_reply = [
+        {"name": "g", "pending": 0, "lag": 2, "last-delivered-id": "5-0"}
+    ]
+    assert await build_stream(fake_lag).is_group_idle(TARGET) is False
+
+    fake_unknown_empty = FakeRedis()
+    fake_unknown_empty.groups_reply = [
+        {"name": "g", "pending": 0, "lag": None, "last-delivered-id": "5-0"}
+    ]
+    fake_unknown_empty.xrange_reply = []
+    assert await build_stream(fake_unknown_empty).is_group_idle(TARGET) is True
+    assert fake_unknown_empty.calls[1] == ("xrange", ("s", "(5-0", "+", 1))
+
+    fake_unknown_unread = FakeRedis()
+    fake_unknown_unread.groups_reply = [
+        {"name": "g", "pending": 0, "lag": None, "last-delivered-id": "5-0"}
+    ]
+    fake_unknown_unread.xrange_reply = [("6-0", FIELDS)]
+    assert (
+        await build_stream(fake_unknown_unread).is_group_idle(TARGET) is False
+    )
+
+
+async def test_group_idle_handles_missing_key_group_and_redis_errors() -> None:
+    """验证缺失流、缺失消费组返回非空闲，驱动错误收敛为依赖不可用。"""
+    missing_group = FakeRedis()
+    missing_group.groups_reply = [{"name": "other", "pending": 0, "lag": 0}]
+    assert await build_stream(missing_group).is_group_idle(TARGET) is False
+
+    missing_key = FakeRedis(failure=ResponseError("ERR no such key"))
+    assert await build_stream(missing_key).is_group_idle(TARGET) is False
+
+    wrong_type = FakeRedis(failure=ResponseError("WRONGTYPE"))
+    with pytest.raises(DependencyUnavailable):
+        await build_stream(wrong_type).is_group_idle(TARGET)
+
+    broken = FakeRedis(failure=RedisConnectionError("down"))
+    with pytest.raises(DependencyUnavailable):
+        await build_stream(broken).is_group_idle(TARGET)

@@ -92,7 +92,7 @@ def build_runtime(container: Container, wait: Wait) -> WorkerRuntime:
                 _ingest_consumer(container, pool, version_group),
                 container.settings.ingest_block_ms,
             ),
-            _reembedding_consumer(container, version_group),
+            _reembedding_consumer(container, regular, version_group),
         ),
         container=container,
         wait=wait,
@@ -116,17 +116,21 @@ def _refresh_for_reembedding(
 
 
 def _reembedding_consumer(
-    container: Container, target: StreamGroup
+    container: Container, regular: StreamGroup, target: StreamGroup
 ) -> ReembeddingConsumer:
     """装配文档重嵌入与来源恢复消费者。
 
-    Args: container, target。
+    Args: container, regular, target。
     """
     recovery = SourceVersionRecovery(
         container.database.session,
         container.stream,
         target,
         container.settings.ingest_claim_idle_ms / 1000,
+        regular_target=regular,
+        is_generation_enabled=(
+            container.settings.ingest_generation_write_enabled
+        ),
     )
     batch_timeout_s, lease_seconds = reembedding_timeouts(
         container.settings.embedding_timeout_s
