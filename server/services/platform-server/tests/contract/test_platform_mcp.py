@@ -2,12 +2,12 @@
 
 import asyncio
 import json
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from conftest import SignHeaders
 from fastapi.testclient import TestClient
 
 from platform_server.app import build_app
@@ -28,6 +28,7 @@ from platform_server.apps.mcp.tools import ToolContext, invoke
 from platform_server.settings import API_PREFIX, Settings
 
 URL = f"{API_PREFIX}/mcp"  # MCP 服务入口路径
+SignHeaders = Callable[..., dict[str, str]]  # 签名身份头生成函数类型
 DOC_ID = "891d0394-e0b2-41f1-b4a1-a65ba88bcfe4"  # 测试用大屏标识
 # 平台接口契约文件
 SCHEMA = Path(__file__).resolve().parents[2] / "openapi.json"
@@ -51,17 +52,26 @@ def test_discovery_loads_raw_contracts_only_on_demand(catalog: Catalog) -> None:
         "reports",
         "modeling",
         "runtime_params",
+        "opcua",
+        "hierarchy",
+        "knowledge",
+        "assistant",
     } <= set(groups["groups"])
     assert set(groups["groupDescriptions"]) == set(groups["groups"])
     assert {item["topic"] for item in groups["topics"]} == {
         "tools",
+        "caller",
         "collection",
         "ledger",
+        "equipment",
         "modeling",
         "reports",
         "dashboard_appearance",
         "model_effects",
         "bindings",
+        "opcua",
+        "hierarchy",
+        "knowledge",
         "workflows",
     }
     assert len(groups["tools"]) == 5
@@ -587,7 +597,7 @@ def test_discovery_and_reference_only_asset_return(catalog: Catalog) -> None:
         "dashboard_appearance",
         "model_effects",
     }
-    assert len(catalog.discover("topics", "")["topics"]) == 9
+    assert len(catalog.discover("topics", "")["topics"]) == 14
     assert len(catalog.discover("tools", "")["tools"]) == 5
     assert any(
         item["topic"] == "tools"
@@ -604,6 +614,15 @@ def test_discovery_and_reference_only_asset_return(catalog: Catalog) -> None:
         "推理",
         "异常检测",
         "空调预测",
+        "关机事件",
+        "S7",
+        "语义向量",
+        "报告API连接",
+        "接口探测",
+        "我是谁",
+        "OPCUA",
+        "层级图",
+        "知识库",
         "运行参数",
         "证书",
         "预览报告",

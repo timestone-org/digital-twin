@@ -7,12 +7,16 @@ _RECEIPTS = frozenset(  # 短期回执类写操作
         "collection.import_points",
         "collection.create_client_certificate",
         "collection.replace_client_certificate",
+        "collection.rebuild_point_embeddings",
         "ledger.create_table",
         "ledger.create_column",
         "ledger.create_formula",
         "ledger.start_backfill",
         "ledger.start_recompute",
         "equipment.rebuild_startup_batches",
+        "equipment.rebuild_shutdown_batches",
+        "equipment.backfill_startup_predictions",
+        "equipment.backfill_shutdown_predictions",
         "equipment.create_ac_model",
         "equipment.adopt_ac_version",
         "equipment.retrain_ac_model",
@@ -29,8 +33,15 @@ _RECEIPTS = frozenset(  # 短期回执类写操作
         "modeling.create_pipeline",
         "reports.create_template",
         "reports.create_schedule",
+        "reports.create_api_connection",
         "publication.publish_dashboard",
         "publication.unpublish_dashboard",
+        "opcua.create_instance",
+        "opcua.create_node",
+        "opcua.write_node_value",
+        "hierarchy.create_project",
+        "knowledge.start_reembedding",
+        "knowledge.create_chat_session",
     }
 )
 
@@ -83,6 +94,9 @@ _VERSION_GUARDED = frozenset(  # 版本并发保护类写操作
         "design.replace_layout",
         "reports.update_template",
         "reports.update_schedule",
+        "reports.update_api_connection",
+        "hierarchy.save_project",
+        "hierarchy.restore_project",
     }
 )
 

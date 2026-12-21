@@ -8,9 +8,11 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.responses import JSONResponse, Response
 
+from lib.auth import CallerContext
 from lib.errors import AppError
 from lib.logging import current_traceparent, get_logger, parse_traceparent
 from platform_server.apps.mcp.catalog import Catalog
+from platform_server.apps.mcp.external_services import ExternalSchemaCache
 from platform_server.apps.mcp.feedback import InputIssue, failure
 from platform_server.apps.mcp.permissions import route_guards
 from platform_server.apps.mcp.tools import (
@@ -29,16 +31,15 @@ _VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")  # 支持的协议版本
 _LIMIT = 8 * 1024 * 1024  # 请求体字节上限
 _logger = get_logger("platform.mcp")
 _GUIDE = (  # 首次接入引导说明
-    "首次接入请先调用 platform_describe(topic='tools') "
-    "获取全部 5 个工具的完整使用方法与参数细节，或调用空参数 "
-    "platform_discover({}) 列出全部 12 个功能组与 9 份专题手册"
-    "（tools / collection / ledger / modeling / reports / "
-    "dashboard_appearance / model_effects / bindings / workflows）。"
-    "调用任何业务操作前先用 platform_describe(operation=...) "
-    "展开入参、前置指引与恢复策略；配置大屏模块用 "
-    "platform_describe(module_type=... 或 node_id=...)。"
-    "修改大屏节点时先读结构版本，用 dashboard_preview(changes=...) "
-    "预览，再提交 design.apply_node_edits；回包丢失按 recovery 核对回执。"
+    "首次接入请先调用 platform_describe(topic='tools') 获取全部 5 个工具用法、"
+    "platform_describe(topic='caller') 查看当前账号权限码与服务在线态，"
+    "或调用空参数 platform_discover({}) 列出全部 16 个功能组"
+    "（含同网关 opcua / hierarchy / knowledge / assistant）与 14 份专题手册。"
+    "调用任何业务操作前先用 platform_describe(operation=...) 展开入参、权限组"
+    "与恢复策略；配置大屏模块与绑点用 platform_describe(module_type=... "
+    "或 node_id=...) 直接读取参数定义与 resolvedBindingRows。"
+    "修改大屏节点时先读结构版本，用 dashboard_preview(changes=...) 预览，"
+    "再提交 design.apply_node_edits；回包丢失按 recovery 核对回执。"
 )
 
 
@@ -74,26 +75,54 @@ def _error(
     )
 
 
-def _catalog(request: Request) -> Catalog:
-    """获取或初始化平台 MCP 操作目录。Args: request。"""
+def _external_cache(request: Request) -> ExternalSchemaCache:
+    """获取或初始化跨服务 OpenAPI 缓存对象。Args: request。"""
     app = request.app
     if not isinstance(
-        catalog := getattr(app.state, "mcp_catalog", None), Catalog
+        cache := getattr(app.state, "mcp_external_cache", None),
+        ExternalSchemaCache,
     ):
-        catalog = Catalog(app.openapi(), route_guards(app.routes))
-        catalog.modules = [
-            m.model_dump(
-                include={
-                    "type",
-                    "display_name",
-                    "description",
-                    "keywords",
-                    "category",
-                }
-            )
-            for m in get_container(request).module_catalog.modules
-        ]
-        app.state.mcp_catalog = catalog
+        cache = ExternalSchemaCache()
+        app.state.mcp_external_cache = cache
+    return cache
+
+
+def _catalog(
+    request: Request,
+    *,
+    extra_schemas: dict[str, Any] | None = None,
+    cache_version: int = -1,
+) -> Catalog:
+    """获取或刷新平台及跨服务 MCP 操作目录。
+
+    Args: request, extra_schemas, cache_version。
+    """
+    app = request.app
+    cached = getattr(app.state, "mcp_catalog", None)
+    cached_ver = getattr(app.state, "mcp_catalog_external_version", None)
+    if isinstance(cached, Catalog) and (
+        cache_version < 0 or cached_ver == cache_version
+    ):
+        return cached
+    catalog = Catalog(
+        app.openapi(),
+        route_guards(app.routes),
+        extra_schemas=extra_schemas,
+    )
+    catalog.modules = [
+        m.model_dump(
+            include={
+                "type",
+                "display_name",
+                "description",
+                "keywords",
+                "category",
+            }
+        )
+        for m in get_container(request).module_catalog.modules
+    ]
+    app.state.mcp_catalog = catalog
+    app.state.mcp_catalog_external_version = cache_version
     return catalog
 
 
@@ -156,9 +185,10 @@ async def _message(request: Request) -> Rpc | Response:
     },
 )
 async def mcp(
-    request: Request, catalog: Annotated[Catalog, Depends(_catalog)]
+    request: Request,
+    caller: Annotated[CallerContext, Depends(require())],
 ) -> Response:
-    """处理单条 JSON-RPC 消息。Args: request, catalog。"""
+    """处理单条 JSON-RPC 消息。Args: request, caller。"""
     if denied := _transport_check(request):
         return denied
     rpc = await _message(request)
@@ -171,16 +201,16 @@ async def mcp(
         ):
             return Response(status_code=202)
         return _error(None, -32600, "请求缺少有效 id", 400)
-    value = await _dispatch(request, catalog, rpc)
+    value = await _dispatch(request, caller, rpc)
     if isinstance(value, Response):
         return value
     return JSONResponse({"jsonrpc": "2.0", "id": rpc.id, "result": value})
 
 
 async def _dispatch(
-    request: Request, catalog: Catalog, rpc: Rpc
+    request: Request, caller: CallerContext, rpc: Rpc
 ) -> dict[str, object] | Response:
-    """按 JSON-RPC 方法分发并执行请求。Args: request, catalog, rpc。"""
+    """按 JSON-RPC 方法分发并执行请求。Args: request, caller, rpc。"""
     match rpc.method:
         case "initialize":
             version = rpc.params.get("protocolVersion")
@@ -204,27 +234,33 @@ async def _dispatch(
                 call = ToolCall.model_validate(rpc.params)
             except ValidationError:
                 return _error(rpc.id, -32602, "无效的工具调用")
-            return await _call(request, catalog, call)
+            return await _call(request, caller, call)
         case _:
             return _error(rpc.id, -32601, "未实现该方法")
 
 
 async def _call(
-    request: Request, catalog: Catalog, call: ToolCall
+    request: Request, caller: CallerContext, call: ToolCall
 ) -> dict[str, object]:
-    """构造工具执行上下文并调用目标工具。Args: request, catalog, call。"""
+    """构造工具执行上下文并调用目标工具。Args: request, caller, call。"""
     edge = str(get_container(request).settings.mcp_edge_url)
+    cache = _external_cache(request)
     async with httpx.AsyncClient(
         base_url=edge,
         trust_env=False,
         timeout=16,
         headers={"Authorization": request.headers["authorization"]},
     ) as client:
+        extra = await cache.load(client)
+        catalog = _catalog(
+            request, extra_schemas=extra, cache_version=cache.version
+        )
         context = ToolContext(
             catalog,
             client,
             request.app.state.mcp_preview_slots,
             get_container(request).module_catalog,
+            caller=caller,
         )
         try:
             async with asyncio.timeout(TOOL_BUDGET):

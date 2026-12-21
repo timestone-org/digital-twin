@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from pydantic import Field, JsonValue
 
+from lib.auth import CallerContext
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 from platform_server.apps.mcp.binding_status import probe_node
 from platform_server.apps.mcp.candidates import candidate
@@ -41,8 +42,10 @@ class Discover(Arguments):
     group: str = Field(
         default="",
         description=(
-            "可选分组过滤：留空且 search 为空时列出全部 12 个功能组、"
-            "9 份专题与 5 个工具；可填功能组名或 modules / tools / topics。"
+            "可选分组过滤：留空且 search 为空时列出全部 16 个功能组"
+            "（含同网关 opcua / hierarchy / knowledge / assistant）、"
+            "14 份专题、5 个工具、服务在线态与当前账号摘要；"
+            "可填功能组名或 modules / tools / topics。"
         ),
     )
     search: str = Field(
@@ -67,19 +70,21 @@ _TOOLS = {  # 常驻工具注册表
     "platform_discover": Tool(
         (
             "按业务说法搜索操作、模块、工具和专题手册；"
-            "空参数返回全部 12 个功能组、9 份专题、5 个工具与入门步骤。"
-            "首次接入可先调 platform_describe(topic='tools') 看全部工具用法。"
+            "空参数返回全部 16 个功能组、14 份专题、5 个工具、同网关服务状态"
+            "与当前账号摘要。首次接入可先调 platform_describe(topic='tools') "
+            "或 topic='caller'。"
         ),
         Discover,
     ),
     "platform_describe": Tool(
         (
             "按需查详细契约与用法（四选一）："
-            "topic='tools' 查全部 5 个工具用法，topic 另支持 "
-            "collection/ledger/modeling/reports/dashboard_appearance/"
-            "model_effects/bindings/workflows；"
-            "operation 查接口入参与前置指引（include_output=true 带出参）；"
-            "module_type / node_id 查大屏模块手册（支持 section 与 field）。"
+            "topic='tools'/'caller' 查全部 5 个工具用法与当前账号权限码，"
+            "topic 另支持 collection/ledger/equipment/modeling/reports/"
+            "dashboard_appearance/model_effects/bindings/opcua/hierarchy/"
+            "knowledge/workflows；operation 查接口入参、权限与前置指引"
+            "（include_output=true 带出参）；module_type / node_id "
+            "查大屏模块手册与实时槽位解析（支持 section 与 field）。"
         ),
         Describe,
     ),
@@ -142,12 +147,13 @@ def result(value: object, *, has_failed: bool = False) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class ToolContext:
-    """工具调用所需的目录、客户端与并发上下文。"""
+    """工具调用所需的目录、客户端、并发与调用者上下文。"""
 
     catalog: Catalog
     client: httpx.AsyncClient
     preview_slots: asyncio.Semaphore
     modules: ModuleCatalog | None = None
+    caller: CallerContext | None = None
 
 
 async def invoke(
@@ -156,7 +162,11 @@ async def invoke(
     """根据工具类型分发。Args: context, name, arguments。"""
     if name == "platform_discover":
         query = Discover.model_validate(arguments)
-        return result(context.catalog.discover(query.group, query.search))
+        return result(
+            context.catalog.discover(
+                query.group, query.search, caller=context.caller
+            )
+        )
     if name == "platform_describe":
         request = Describe.model_validate(arguments)
         return await _describe(context, request)
@@ -314,7 +324,14 @@ async def _describe(context: ToolContext, args: Describe) -> dict[str, object]:
             )
         )
     if args.topic:
-        return result(topic_manual(args.topic, context.catalog.authoring))
+        return result(
+            topic_manual(
+                args.topic,
+                context.catalog.authoring,
+                caller=context.caller,
+                service_status=context.catalog.service_status,
+            )
+        )
     node = None
     module = args.module_type
     if args.node_id:

@@ -11,6 +11,11 @@ from pydantic import Field, model_validator
 from platform_server.apps.mcp.catalog import Catalog
 from platform_server.apps.mcp.feedback import InputIssue
 from platform_server.apps.mcp.gateway import Arguments
+from platform_server.apps.mcp.module_guide import (
+    fallback_example,
+    resolve_binding_rows,
+    slot_index_rule,
+)
 from platform_server.apps.mcp.schema_paths import field_schema
 from platform_server.apps.mcp.topics import (
     TopicName,
@@ -47,9 +52,10 @@ class Describe(Arguments):
     topic: TopicName | None = Field(
         default=None,
         description=(
-            "专题手册名（tools 查 5 个工具完整用法；collection / ledger / "
-            "modeling / reports / dashboard_appearance / model_effects / "
-            "bindings / workflows 查各领域配置细节）；与另三项互斥。"
+            "专题手册名（tools 查 5 个工具用法；caller 查账号权限与服务状态；"
+            "collection / ledger / equipment / modeling / reports / "
+            "dashboard_appearance / model_effects / bindings / opcua / "
+            "hierarchy / knowledge / workflows 查各领域细节）；与另三项互斥。"
         ),
     )
     section: Literal[
@@ -215,7 +221,8 @@ def _example(
     spec: Document, extra: Document, defaults: Document
 ) -> dict[str, object]:
     """生成模块的创建示例与演示值说明。Args: spec, extra, defaults。"""
-    sample: dict[str, Any] = extra.get("example") or {}
+    raw_sample: dict[str, Any] = extra.get("example") or {}
+    sample = raw_sample if raw_sample else fallback_example(str(spec["type"]))
     config: dict[str, Any] = {
         **spec["default_config"],
         **(sample.get("config") or {}),
@@ -268,6 +275,56 @@ def _slots(spec: Document) -> list[dict[str, object]]:
     ]
 
 
+_TWIN_EFFECT_WORKFLOW: dict[str, object] = {  # 三维模型特效编排指引
+    "topicManual": {
+        "name": "platform_describe",
+        "arguments": {"topic": "model_effects"},
+    },
+    "editNote": (
+        "修改 twin 子文档请使用 design.apply_node_edits 的 "
+        "set_config: {'twin': <完整 twin 对象>}，"
+        "不可用 patch_config 下钻 twin.*"
+    ),
+    "steps": [
+        (
+            "用 effects.list_plugins / get_plugin "
+            "读取可用特效插件的 configSchema 与变量模板。"
+        ),
+        (
+            "用 effects.create_model_effect 在目标 3D 模型素材下"
+            "创建 v2 插件组合或 v1 声明式特效方案。"
+        ),
+        (
+            "在节点 config_json.twin.model.effect 中设置 "
+            "enabled=true、effectId 与 variables[]。"
+        ),
+        (
+            "按完整 variables[] 数组下标 i（含 fixed 项），"
+            "为 mode='point' 的项调用 bindings.create_binding "
+            "绑定 modelEffectValues[i].value。"
+        ),
+    ],
+}
+
+_GEO_MAP_BOUNDARIES: dict[str, object] = {  # 地理地图边界结构示例
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "type": "Feature",
+            "properties": {"name": "区域名称"},
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[0, 0], [1, 0], [0, 1], [0, 0]]],
+            },
+        }
+    ],
+    "usage": (
+        "Polygon 为线性环的数组，MultiPolygon "
+        "再包一层多边形数组；坐标顺序为经度、纬度。"
+    ),
+}
+
+
 def _advanced(spec: Document, docs: Document) -> dict[str, object]:
     """组装模块子编辑器、交互规则与专项工作流说明。Args: spec, docs。"""
     schemas: dict[str, object] = {}
@@ -276,23 +333,7 @@ def _advanced(spec: Document, docs: Document) -> dict[str, object]:
         if key in docs["schemas"]:
             schemas[key] = docs["schemas"][key]
     if spec["type"] == "geo-map":
-        schemas["boundaries"] = {
-            "type": "FeatureCollection",
-            "features": [
-                {
-                    "type": "Feature",
-                    "properties": {"name": "区域名称"},
-                    "geometry": {
-                        "type": "Polygon",
-                        "coordinates": [[[0, 0], [1, 0], [0, 1], [0, 0]]],
-                    },
-                }
-            ],
-            "usage": (
-                "Polygon 为线性环的数组，MultiPolygon "
-                "再包一层多边形数组；坐标顺序为经度、纬度。"
-            ),
-        }
+        schemas["boundaries"] = _GEO_MAP_BOUNDARIES
     advanced: dict[str, object] = {
         "subEditor": spec.get("sub_editor"),
         "documents": schemas,
@@ -308,29 +349,24 @@ def _advanced(spec: Document, docs: Document) -> dict[str, object]:
         },
     }
     if spec["type"] == "twin-view":
-        advanced["modelEffectWorkflow"] = {
-            "topicManual": {
-                "name": "platform_describe",
-                "arguments": {"topic": "model_effects"},
-            },
-            "steps": [
-                (
-                    "用 effects.list_plugins / get_plugin "
-                    "读取可用特效插件的 configSchema 与变量模板。"
-                ),
-                (
-                    "用 effects.create_model_effect 在目标 3D 模型素材下"
-                    "创建 v2 插件组合或 v1 声明式特效方案。"
-                ),
-                (
-                    "在节点 config_json.twin.model.effect 中设置 "
-                    "enabled=true、effectId 与 variables[]。"
-                ),
-                (
-                    "在 bindings.create_binding 为 mode='point' 的第 i 个"
-                    "变量绑定 modelEffectValues[i].value。"
-                ),
-            ],
+        advanced["modelEffectWorkflow"] = _TWIN_EFFECT_WORKFLOW
+    if spec["type"] == "twin-2d-view":
+        advanced["twin2dPresets"] = docs.get("twin2dPresets", {})
+        advanced["editNote"] = (
+            "修改 twin2d 子文档请使用 set_config: {'twin2d': <完整对象>}，"
+            "不可用 patch_config 下钻 twin2d.*；"
+            "内置样式与有效槽见 twin2dPresets。"
+        )
+    if spec["type"] == "data-card":
+        advanced["cardParts"] = docs.get("cardParts", [])
+    if spec["type"] == "report-view":
+        advanced["reportBindingFlow"] = {
+            "listTemplates": "reports.list_templates",
+            "readLatestRender": "reports.read_latest_render",
+            "note": (
+                "templateCode 填报告模板 code"
+                "（留空取跨模板最新成功报告）；匿名公开屏禁止加载私有报告。"
+            ),
         }
     return advanced
 
@@ -384,7 +420,7 @@ def _sections(
             "node",
         ],
     }
-    _configuration_sections(result, spec, args.section, catalog, docs)
+    _configuration_sections(result, spec, node, args.section, catalog, docs)
     if args.section in {"all", "examples"}:
         result["examples"] = _example(spec, extra, docs["documentDefaults"])
     if args.section in {"all", "advanced"}:
@@ -407,13 +443,14 @@ def _sections(
 def _configuration_sections(
     result: dict[str, object],
     spec: Document,
+    node: Document | None,
     section: str,
     catalog: Catalog,
     docs: Document,
 ) -> None:
     """填充字段、绑定与外观三个配置分段。
 
-    Args: result, spec, section, catalog, docs。
+    Args: result, spec, node, section, catalog, docs。
     """
     extra = docs["modules"][spec["type"]]
     if section in {"all", "fields"}:
@@ -431,8 +468,9 @@ def _configuration_sections(
             ),
         }
     if section in {"all", "bindings"}:
-        result["bindings"] = {
+        binding_block: dict[str, object] = {
             "slots": _slots(spec),
+            "slotIndexRule": slot_index_rule(str(spec["type"])),
             "example": _binding_example(spec),
             "types": spec["binding_data_types"],
             "wireRule": (
@@ -449,6 +487,14 @@ def _configuration_sections(
                 "transform": docs["schemas"]["transform"],
             },
         }
+        if node is not None:
+            binding_block["resolvedBindingRows"] = resolve_binding_rows(
+                str(spec["type"]),
+                cast(Document, node.get("config_json") or {}),
+                cast(list[Mapping[str, Any]], node.get("bindings") or []),
+                docs,
+            )
+        result["bindings"] = binding_block
     if section in {"all", "appearance"}:
         result["appearance"] = {
             "path": "config_json.__cardStyle",

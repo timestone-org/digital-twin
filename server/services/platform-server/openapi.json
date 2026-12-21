@@ -45572,7 +45572,7 @@
     },
     "/api/v1/platform/mcp": {
       "post": {
-        "description": "处理单条 JSON-RPC 消息。Args: request, catalog。",
+        "description": "处理单条 JSON-RPC 消息。Args: request, caller。",
         "operationId": "mcp_api_v1_platform_mcp_post",
         "requestBody": {
           "content": {
