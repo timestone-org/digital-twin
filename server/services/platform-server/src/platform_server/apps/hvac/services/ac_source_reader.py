@@ -128,18 +128,38 @@ class SourceExtent:
     end: datetime
 
 
+DEFAULT_LIVE_LOOKBACK_MINUTES = 15  # 默认实时读数回看窗口（分钟）
+
+
 class AcSourceReader:
     """外部空调只读数据源读取器。"""
 
-    def __init__(self, *, source: SqlSource, timezone: str) -> None:
-        """初始化只读数据源读取器。Args: source, timezone。"""
+    def __init__(
+        self,
+        *,
+        source: SqlSource,
+        timezone: str,
+        live_lookback_minutes: int = DEFAULT_LIVE_LOOKBACK_MINUTES,
+    ) -> None:
+        """初始化只读数据源读取器。
+
+        Args: source, timezone, live_lookback_minutes。
+        """
+        if live_lookback_minutes < 1:
+            raise ValueError("实时回看窗口必须为正整数")
         self._source = source
         self._zone = ZoneInfo(timezone)
+        self._live_lookback_minutes = live_lookback_minutes
 
     @property
     def timezone(self) -> str:
         """返回数据源配置的时区名称。"""
         return self._zone.key
+
+    @property
+    def live_lookback_minutes(self) -> int:
+        """返回实时读数回看窗口分钟数。"""
+        return self._live_lookback_minutes
 
     async def list_bindable_objects(
         self, required_columns: Sequence[str]

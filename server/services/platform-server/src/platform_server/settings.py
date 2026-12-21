@@ -239,6 +239,8 @@ class Settings(
     publish_viewer_pool_size: int = Field(default=2, ge=1)
     # 外部只读数据源业务时区
     acsource_timezone: str = "Asia/Shanghai"
+    # 空调实时读数回看窗口分钟数
+    acsource_live_lookback_minutes: int = Field(default=15, ge=1, le=120)
     # 开机事件抽取分片流与消费组配置
     acstartup_stream: str = "platform:ac-startup:shards"
     acstartup_group: str = "ac-startup-workers"

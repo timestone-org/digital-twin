@@ -89,8 +89,9 @@ async def fetch_live(
     Args: reader, units, at。
     """
     as_of = at or utcnow()
+    lookback_minutes = reader.live_lookback_minutes
     window = TimeWindow(
-        start=as_of - timedelta(minutes=LOOKBACK_MINUTES),
+        start=as_of - timedelta(minutes=lookback_minutes),
         end=as_of,
     )
     readings = [
@@ -100,10 +101,9 @@ async def fetch_live(
         unit.sampled_at for unit in readings if unit.sampled_at is not None
     ]
     latest = max(stamps, default=as_of)
+    # 只要最新实测落在回看窗内就对齐其下一分钟，适配按批落库的外部 EMS 延迟
     prediction_at = (
-        min(as_of, latest + timedelta(minutes=1))
-        if as_of - latest <= timedelta(minutes=5)
-        else as_of
+        min(as_of, latest + timedelta(minutes=1)) if stamps else as_of
     )
     idle = (
         await _observed_idle(reader, units, readings, latest)
@@ -114,7 +114,7 @@ async def fetch_live(
         as_of=as_of,
         prediction_at=prediction_at,
         idle_minutes=idle,
-        lookback_minutes=LOOKBACK_MINUTES,
+        lookback_minutes=lookback_minutes,
         units=readings,
     )
 

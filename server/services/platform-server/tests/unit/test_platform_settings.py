@@ -85,3 +85,13 @@ def test_realtime_timeout_default_outlasts_hub_downstream_sum() -> None:
     """验证实时通道默认超时大于下游耗时之和。"""
     assert Settings.model_fields["realtime_timeout_s"].default == 5.0
     assert _with().realtime_timeout_s > 4.0
+
+
+def test_live_lookback_minutes_defaults_and_bounds() -> None:
+    """验证空调实时回看窗口默认值及上下界校验。"""
+    assert _with().acsource_live_lookback_minutes == 15
+    configured = _with(acsource_live_lookback_minutes=25)
+    assert configured.acsource_live_lookback_minutes == 25
+    for invalid in (0, 121):
+        with pytest.raises(ValidationError):
+            _with(acsource_live_lookback_minutes=invalid)

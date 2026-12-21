@@ -106,7 +106,9 @@ async def serve(settings: Settings, rooms: tuple[ObservedRoom, ...]) -> None:
     """
     container = build_container(settings)
     reader = AcSourceReader(
-        source=container.ac_source, timezone=settings.acsource_timezone
+        source=container.ac_source,
+        timezone=settings.acsource_timezone,
+        live_lookback_minutes=settings.acsource_live_lookback_minutes,
     )
     publisher = ObservedPublisher(
         container.database,
