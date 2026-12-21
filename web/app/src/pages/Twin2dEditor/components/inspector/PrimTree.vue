@@ -39,6 +39,8 @@ const props = defineProps<{
   selected: string
   /** 当前录制变体已覆盖的图元标识集合。 */
   patchedPrims?: ReadonlySet<string>
+  /** 当前编辑会话中已锁定（点击透传）的图元标识集合。 */
+  lockedPrims?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
@@ -50,6 +52,8 @@ const emit = defineEmits<{
   copy: []
   /** 请求从剪贴板粘贴图元到当前图元树。 */
   paste: []
+  /** 切换指定图元的会话级锁定透传状态。 */
+  toggleLock: [primId: string]
 }>()
 
 // 图元拖拽载荷 MIME 类型
@@ -354,6 +358,13 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
             :data-test="`prim-patched-${row.id}`"
           />
           <span
+            v-if="lockedPrims?.has(row.id)"
+            class="shrink-0 text-3xs text-state-warning-on-surface"
+            :data-test="`prim-locked-badge-${row.id}`"
+          >
+            锁定
+          </span>
+          <span
             v-if="row.note !== ''"
             class="shrink-0 text-3xs text-text-disabled"
           >
@@ -364,11 +375,29 @@ const ROW_ACTIONS: readonly Twin2dRowAction[] = [
         <span
           class="flex shrink-0 items-center transition-all"
           :class="
-            row.id === selected || row.hidden
-              ? 'max-w-36 opacity-100'
-              : 'max-w-0 overflow-hidden opacity-0 group-hover:max-w-36 group-hover:opacity-100 group-focus-within:max-w-36 group-focus-within:opacity-100'
+            row.id === selected || row.hidden || lockedPrims?.has(row.id)
+              ? 'max-w-44 opacity-100'
+              : 'max-w-0 overflow-hidden opacity-0 group-hover:max-w-44 group-hover:opacity-100 group-focus-within:max-w-44 group-focus-within:opacity-100'
           "
         >
+          <DtButton
+            v-if="lockedPrims !== undefined"
+            size="xs"
+            variant="ghost"
+            :intent="lockedPrims.has(row.id) ? 'warning' : 'neutral'"
+            :icon="lockedPrims.has(row.id) ? 'lock' : 'lock-open'"
+            :aria-label="
+              lockedPrims.has(row.id) ? '解锁图元' : '锁定图元（点击透传）'
+            "
+            :title="
+              lockedPrims.has(row.id)
+                ? '解锁图元，恢复画布点选与拖动'
+                : '锁定图元：画布点击直接透传下层，防误选误拖'
+            "
+            :data-test="`prim-lock-${row.id}`"
+            @click="emit('toggleLock', row.id)"
+          />
+
           <DtButton
             size="xs"
             variant="ghost"

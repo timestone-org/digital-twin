@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * @fileoverview 节点样式工作台的交互直操画布，提供节点缩放、平移、元素选取拖拽、
- * 轮廓叠加与预览模拟控制功能。
+ * @fileoverview 节点样式工作台的交互直操画布，提供节点缩放、平移、智能点选穿透、
+ * 顶层直拖叠加层、右键重叠图层菜单与预览模拟控制功能。
  */
 import { TWIN_2D_STATUSES, Twin2dIconSprite, Twin2dNodeBox } from '@dt/twin2d'
 import type {
@@ -21,6 +21,7 @@ import {
   TWIN_2D_PREVIEW_SAMPLE,
   twin2dPreviewShots,
 } from '../scripts/stylePreview'
+import type { StyleStudioMenuAction } from '../scripts/styleStudioContextMenu'
 import { clampStudioZoom } from '../scripts/styleStudioMeasure'
 import type {
   Twin2dLocalRect,
@@ -28,14 +29,20 @@ import type {
 } from '../scripts/styleStudioOps'
 import type { Twin2dVariantPreviewSync } from '../scripts/styleStudioVariants'
 import { useStyleStudioCanvas } from '../scripts/useStyleStudioCanvas'
-import StyleStudioOverlay from './StyleStudioOverlay.vue'
+import StyleStudioContextMenu from './StyleStudioContextMenu.vue'
+import StyleStudioOverlay, {
+  type StudioSelectionMeta,
+} from './StyleStudioOverlay.vue'
 import StyleStudioSimBar from './StyleStudioSimBar.vue'
+
+const EMPTY_LOCKED: ReadonlySet<string> = new Set() // 未传入锁定集合时的默认空集
 
 const props = withDefaults(
   defineProps<{
     nodeStyle: Twin2dNodeStyle
     selectedPrim: string
     selectedPort: string
+    lockedPrims?: ReadonlySet<string>
     showOutline?: boolean
     showGrid?: boolean
     checkerboard?: boolean
@@ -65,6 +72,10 @@ const emit = defineEmits<{
   orderPrim: [primId: string, move: Twin2dOrderMove]
   addPrim: [kind: Twin2dPrimKind]
   setTool: [tool: Twin2dStudioTool]
+  toggleLock: [primId: string]
+  toggleHiddenPrim: [primId: string]
+  copyPrim: []
+  removePrim: [primId: string]
   pickVecPoint: [local: Pt, snap: boolean]
   undoVecPoint: []
   endVecPick: []
@@ -85,6 +96,7 @@ let savedSimBeforeRec: { status: string; states: Twin2dState[] } | null = null
 const activeTool = computed<Twin2dStudioTool>(() => props.tool ?? 'select')
 const outlineVisible = computed(() => props.showOutline ?? true)
 const isRecording = computed(() => (props.recordingLabel ?? '') !== '')
+const lockedSet = computed(() => props.lockedPrims ?? EMPTY_LOCKED)
 
 watch(
   () => props.nodeStyle.id,
@@ -116,6 +128,8 @@ watch(
 const canvas = useStyleStudioCanvas({
   nodeStyle: () => props.nodeStyle,
   selectedPrim: () => props.selectedPrim,
+  lockedPrims: () => lockedSet.value,
+  isRecording: () => isRecording.value,
   tool: () => activeTool.value,
   nodeHostEl,
   zoom,
@@ -129,6 +143,12 @@ const canvas = useStyleStudioCanvas({
   onUndoVecPoint: () => emit('undoVecPoint'),
   onEndVecPick: () => emit('endVecPick'),
 })
+
+const selectionMeta = computed<StudioSelectionMeta>(() => ({
+  isLocked: canvas.selectedIsLocked.value,
+  isOccluded: canvas.selectedIsOccluded.value,
+  overlap: canvas.selectedOverlap.value,
+}))
 
 const statusOverride = computed<Twin2dStatus | null>(
   () => TWIN_2D_STATUSES.find((item) => item === status.value) ?? null,
@@ -201,6 +221,58 @@ function toggleState(item: Twin2dState): void {
     : [...states.value, item]
 }
 
+/**
+ * 从右键重叠菜单选中目标图层；若已锁定则一并解锁。
+ * @param primId 目标图元 ID
+ */
+function onPickOverlapMenu(primId: string): void {
+  canvas.closeContextMenu()
+  if (lockedSet.value.has(primId)) emit('toggleLock', primId)
+  emit('pickPrim', primId)
+}
+
+/**
+ * 执行右键上下文菜单中的图元快捷操作。
+ * @param action 菜单操作类型
+ * @param primId 目标图元 ID
+ */
+function onContextMenuAction(
+  action: StyleStudioMenuAction,
+  primId: string,
+): void {
+  canvas.closeContextMenu()
+  if (primId === '') return
+  if (action === 'toggle-lock') {
+    emit('toggleLock', primId)
+    return
+  }
+  if (action === 'toggle-hidden') {
+    emit('toggleHiddenPrim', primId)
+    return
+  }
+  if (action === 'order-forward') {
+    emit('orderPrim', primId, 'forward')
+    return
+  }
+  if (action === 'order-backward') {
+    emit('orderPrim', primId, 'backward')
+    return
+  }
+  if (action === 'convert-abs') {
+    if (props.selectedPrim !== primId) emit('pickPrim', primId)
+    canvas.onConvertToAbs(primId)
+    return
+  }
+  if (action === 'copy') {
+    if (props.selectedPrim !== primId) emit('pickPrim', primId)
+    emit('copyPrim')
+    return
+  }
+  if (action === 'remove') {
+    emit('removePrim', primId)
+  }
+}
+
 watch([states, status, slotOverrides], () => {
   canvas.refreshRects()
 })
@@ -238,7 +310,7 @@ watch([states, status, slotOverrides], () => {
                 ? '点击节点轮廓附近添加新引脚（按住 Alt 关闭磁吸）'
                 : isRecording
                   ? `录制中「${recordingLabel}」· 拖动或改属性仅写入此变体差异`
-                  : '点选画布元素可拖动 · 拖外框手柄调尺寸 · 拖引脚沿轮廓贴边'
+                  : '点选拖动 · 重叠处再点/Alt 穿透 · 右键选层 · 拖边框或顶栏直拖'
           }}
         </span>
         <template v-if="tool === 'pick-vec'">
@@ -309,7 +381,8 @@ watch([states, status, slotOverrides], () => {
           data-test="studio-node-host"
           @pointerdown="canvas.onNodePointerDown"
           @pointermove="canvas.onNodePointerMove"
-          @pointerleave="canvas.hoveredPrim.value = ''"
+          @pointerleave="canvas.onNodePointerLeave"
+          @contextmenu="canvas.onNodeContextMenu"
         >
           <Twin2dNodeBox
             v-for="shot in shots"
@@ -320,6 +393,7 @@ watch([states, status, slotOverrides], () => {
             :states="states"
             :slot-values="shot.slots"
             :read-slot="shot.readSlot"
+            :track-hover="false"
           />
         </div>
 
@@ -327,7 +401,8 @@ watch([states, status, slotOverrides], () => {
           :node-style="canvas.activeStyle.value"
           :selected-prim-node="canvas.selectedPrimNode.value"
           :selected-rect="canvas.selectedRect.value"
-          :hovered-rect="canvas.hoveredRect.value"
+          :hover-preview="canvas.hoverPreview.value"
+          :selection-meta="selectionMeta"
           :selected-port="selectedPort"
           :show-outline="outlineVisible"
           :guides="canvas.guides.value"
@@ -335,6 +410,9 @@ watch([states, status, slotOverrides], () => {
           :picking-target="pickingTarget ?? null"
           @order-prim="(id, move) => emit('orderPrim', id, move)"
           @convert-abs="canvas.onConvertToAbs"
+          @prim-drag-down="canvas.startOverlayPrimDrag"
+          @cycle-overlap="emit('pickPrim', $event)"
+          @toggle-lock="emit('toggleLock', $event)"
           @prim-resize-down="canvas.startPrimResize"
           @fill-edge-down="canvas.startFillEdgeDrag"
           @pick-anchor="canvas.pickAnchorSpot"
@@ -345,6 +423,14 @@ watch([states, status, slotOverrides], () => {
         />
       </div>
     </div>
+
+    <StyleStudioContextMenu
+      :menu="canvas.contextMenu.value"
+      @pick-overlap="onPickOverlapMenu"
+      @hover-prim="canvas.highlightedPrim.value = $event"
+      @action="onContextMenuAction"
+      @close="canvas.closeContextMenu"
+    />
 
     <StyleStudioSimBar
       :node-style="canvas.activeStyle.value"

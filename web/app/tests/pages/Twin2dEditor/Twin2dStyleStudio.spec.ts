@@ -15,6 +15,13 @@ import PrimFields from '@/pages/Twin2dEditor/components/inspector/PrimFields.vue
 import VariantFields from '@/pages/Twin2dEditor/components/inspector/VariantFields.vue'
 import StyleStudioCanvas from '@/pages/Twin2dEditor/components/StyleStudioCanvas.vue'
 import Twin2dStyleStudio from '@/pages/Twin2dEditor/components/Twin2dStyleStudio.vue'
+import {
+  isStudioTargetValid,
+  nudgeStudioPrim,
+  pruneLockedPrimIds,
+  toggleLockedPrimId,
+  toggleStudioPrimHidden,
+} from '@/pages/Twin2dEditor/scripts/styleStudioMutations'
 
 /** 构造包含内置覆盖、自建样式与引用节点的测试配置。 */
 function makeConfig(): Twin2dConfig {
@@ -698,5 +705,107 @@ describe('Twin2dStyleStudio 页内全宽样式工作台', () => {
     expect(wrapper.find('[data-test="studio-shortcut-help"]').exists()).toBe(
       true,
     )
+  })
+
+  /** 验证工作台会话级锁定透传：L 键与图层树同步，锁定图元免疫方向键微调与删除，切样式自动清空。 */
+  it('支持会话级图元锁定透传（L 键与图层树同步），锁定后禁止微调与删除', async () => {
+    const wrapper = mountStudio('custom-1', 'card')
+
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'l', bubbles: true }),
+    )
+    await nextTick()
+    expect(wrapper.find('[data-test="prim-locked-badge-card"]').exists()).toBe(
+      true,
+    )
+
+    const mergesBefore = wrapper.emitted('merge')?.length ?? 0
+    const changesBefore = wrapper.emitted('change')?.length ?? 0
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+    )
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }),
+    )
+    await nextTick()
+    expect(wrapper.emitted('merge')?.length ?? 0).toBe(mergesBefore)
+    expect(wrapper.emitted('change')?.length ?? 0).toBe(changesBefore)
+
+    await wrapper.get('[data-test="prim-lock-card"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-test="prim-locked-badge-card"]').exists()).toBe(
+      false,
+    )
+  })
+
+  /** 验证锁定集合清理与变体录制态的图元微调/显隐纯辅助逻辑。 */
+  it('纯变更辅助函数正确清理失效锁定 ID 并按录制变体写回补丁', () => {
+    const baseConfig = makeConfig()
+    const baseStyle = styleOf(baseConfig)
+    const empty = toggleLockedPrimId(new Set(), '')
+    expect(empty.size).toBe(0)
+    const pruned = pruneLockedPrimIds(new Set(['card', 'gone']), baseStyle)
+    expect([...pruned]).toEqual(['card'])
+    expect(pruneLockedPrimIds(new Set(['card']), baseStyle).size).toBe(1)
+
+    const recording = {
+      id: 'v-rec',
+      label: '报警',
+      when: { kind: 'status' as const, in: ['alarm' as const] },
+      root: null,
+      patch: {},
+    }
+    const withRecConfig = normalizeTwin2dConfig({
+      ...baseConfig,
+      styles: [
+        ...baseConfig.styles.filter((item) => item.id !== 'custom-1'),
+        { ...baseStyle, variants: [recording] },
+      ],
+    })
+    const withRecStyle = styleOf(withRecConfig)
+    const recVariant = withRecStyle.variants[0] ?? null
+    const hiddenConfig = toggleStudioPrimHidden(
+      withRecConfig,
+      withRecStyle,
+      'card',
+      recVariant,
+    )
+    expect(styleOf(hiddenConfig).variants[0]?.patch.card?.hidden).toBe(true)
+    expect(
+      toggleStudioPrimHidden(
+        withRecConfig,
+        withRecStyle,
+        'missing',
+        recVariant,
+      ),
+    ).toBe(withRecConfig)
+
+    const nudged = nudgeStudioPrim({
+      config: withRecConfig,
+      style: withRecStyle,
+      primId: 'card',
+      recording: recVariant,
+      delta: { x: 4, y: 2 },
+    })
+    expect(nudged?.mergeKey).toContain('studio:rec-nudge:')
+    expect(
+      nudgeStudioPrim({
+        config: withRecConfig,
+        style: withRecStyle,
+        primId: 'missing',
+        recording: recVariant,
+        delta: { x: 4, y: 2 },
+      }),
+    ).toBeNull()
+    expect(isStudioTargetValid(withRecStyle, { kind: 'root' })).toBe(true)
+    expect(isStudioTargetValid(withRecStyle, { kind: 'port', id: 'p1' })).toBe(
+      true,
+    )
+    expect(
+      isStudioTargetValid(withRecStyle, { kind: 'slot', key: 'missing' }),
+    ).toBe(false)
+    expect(
+      isStudioTargetValid(withRecStyle, { kind: 'variant', id: 'v-rec' }),
+    ).toBe(true)
   })
 })

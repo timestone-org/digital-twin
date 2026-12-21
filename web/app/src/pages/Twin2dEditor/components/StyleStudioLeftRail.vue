@@ -34,12 +34,14 @@ const props = defineProps<{
   selectedPrim: string
   recordingVariantId?: string
   patchedPrims?: ReadonlySet<string>
+  lockedPrims?: ReadonlySet<string>
 }>()
 
 const emit = defineEmits<{
   change: [config: Twin2dConfig]
   pickTarget: [target: Twin2dStudioTarget]
   pickPrim: [primId: string]
+  toggleLock: [primId: string]
   copyPrim: []
   pastePrim: []
   addPort: []
@@ -54,7 +56,9 @@ const emit = defineEmits<{
 }>()
 
 const EMPTY_PATCHED: ReadonlySet<string> = new Set() // 空的已覆盖图元集合
+const EMPTY_LOCKED: ReadonlySet<string> = new Set() // 空的已锁定图元集合
 const patchedSet = computed(() => props.patchedPrims ?? EMPTY_PATCHED)
+const lockedSet = computed(() => props.lockedPrims ?? EMPTY_LOCKED)
 const activeRecId = computed(() => props.recordingVariantId ?? '')
 
 const tab = ref<Twin2dStudioTab>('layers')
@@ -143,8 +147,10 @@ defineExpose({ setTab })
           :node-style="nodeStyle"
           :selected="selectedPrim"
           :patched-prims="patchedSet"
+          :locked-prims="lockedSet"
           @change="emit('change', $event)"
           @pick="emit('pickPrim', $event)"
+          @toggle-lock="emit('toggleLock', $event)"
           @copy="emit('copyPrim')"
           @paste="emit('pastePrim')"
         />

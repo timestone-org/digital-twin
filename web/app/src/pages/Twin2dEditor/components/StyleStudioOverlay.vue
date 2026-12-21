@@ -1,17 +1,18 @@
 <script setup lang="ts">
-/** @fileoverview 节点样式画布直操叠加层，展示连接轮廓、图元选框、缩放手柄、锚点、引脚句柄、参考线与矢量顶点。 */
+/**
+ * @fileoverview 节点样式画布直操叠加层，展示连接轮廓、悬停透视框、选中图元顶层操控栏、
+ * 四边直拖区、缩放手柄、锚点、引脚句柄、参考线与矢量顶点。
+ */
 import type {
   Twin2dAnchor9,
   Twin2dNodeStyle,
   Twin2dPrim,
   Twin2dSide,
 } from '@dt/twin2d'
-import { DtButton } from '@dt/ui'
 import { computed } from 'vue'
 import type { CSSProperties } from 'vue'
 
 import type { Twin2dOrderMove } from '../scripts/nodeOps'
-import { TWIN_2D_PRIM_KIND_LABELS } from '../scripts/primTreeRows'
 import type { Twin2dPointSeq } from '../scripts/shapeText'
 import type { Twin2dGuideLine } from '../scripts/snapping'
 import {
@@ -25,10 +26,24 @@ import type {
   Twin2dStylePortHandle,
 } from '../scripts/styleStudioOps'
 import {
+  isPrimBodyDraggable,
+  type StudioHoverPreview,
+  type StudioOverlapContext,
+} from '../scripts/styleStudioPicking'
+import {
   vecOverlaySvgPath,
   vecPickedOverlayPoints,
   vecPolyOverlayPoints,
 } from '../scripts/styleStudioVecPick'
+import StyleStudioHoverBox from './StyleStudioHoverBox.vue'
+import StyleStudioSelectionChrome from './StyleStudioSelectionChrome.vue'
+
+/** 选中图元的遮挡、锁定与重叠切层元状态。 */
+export interface StudioSelectionMeta {
+  isLocked: boolean
+  isOccluded: boolean
+  overlap: StudioOverlapContext | null
+}
 
 // 缩放手柄方向与提示文案
 const RESIZE_HANDLES: readonly {
@@ -48,11 +63,20 @@ const FILL_EDGES: readonly { side: Twin2dSide; label: string }[] = [
   { side: 'left', label: '拖动调整左内缩' },
 ]
 
+const DRAG_EDGES = ['top', 'bottom', 'left', 'right'] as const // 选中图元可直拖的四条边框方向
+
+const EMPTY_META: StudioSelectionMeta = {
+  isLocked: false,
+  isOccluded: false,
+  overlap: null,
+} // 未传入选中元状态时的默认兜底对象
+
 const props = defineProps<{
   nodeStyle: Twin2dNodeStyle
   selectedPrimNode: Twin2dPrim | null
   selectedRect: Twin2dLocalRect | null
-  hoveredRect: Twin2dLocalRect | null
+  hoverPreview: StudioHoverPreview | null
+  selectionMeta?: StudioSelectionMeta
   selectedPort: string
   showOutline: boolean
   guides: readonly Twin2dGuideLine[]
@@ -63,6 +87,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   orderPrim: [primId: string, move: Twin2dOrderMove]
   convertAbs: []
+  primDragDown: [event: PointerEvent]
+  cycleOverlap: [primId: string]
+  toggleLock: [primId: string]
   primResizeDown: [handle: Twin2dStudioResizeHandle, event: PointerEvent]
   fillEdgeDown: [side: Twin2dSide, event: PointerEvent]
   pickAnchor: [anchor: Twin2dAnchor9]
@@ -71,6 +98,10 @@ const emit = defineEmits<{
   vecVertexDown: [index: number, event: PointerEvent]
   vecVertexRemove: [index: number]
 }>()
+
+const meta = computed<StudioSelectionMeta>(
+  () => props.selectionMeta ?? EMPTY_META,
+)
 
 const outlinePath = computed(() =>
   styleOutlineSvgPath(props.nodeStyle.size, props.nodeStyle.outline),
@@ -82,13 +113,21 @@ const portHandles = computed<readonly Twin2dStylePortHandle[]>(() =>
   ),
 )
 
-const isFlowPrim = computed(() => props.selectedPrimNode?.at.kind === 'flow')
 const isFillPrim = computed(() => props.selectedPrimNode?.at.kind === 'fill')
 const isAnchorPrim = computed(
-  () => props.selectedPrimNode?.at.kind === 'anchor',
+  () => props.selectedPrimNode?.at.kind === 'anchor' && !meta.value.isLocked,
+)
+const canDragSelected = computed(
+  () =>
+    props.selectedPrimNode !== null &&
+    !meta.value.isLocked &&
+    isPrimBodyDraggable(props.selectedPrimNode),
 )
 const canResizePrim = computed(
-  () => props.selectedPrimNode !== null && !isFillPrim.value,
+  () =>
+    props.selectedPrimNode !== null &&
+    !meta.value.isLocked &&
+    !isFillPrim.value,
 )
 const selectedAnchor = computed<Twin2dAnchor9 | null>(() => {
   const at = props.selectedPrimNode?.at
@@ -117,7 +156,7 @@ const pickedPath = computed(() => {
 })
 
 const polyVertices = computed(() =>
-  picking.value
+  picking.value || meta.value.isLocked
     ? []
     : vecPolyOverlayPoints(props.selectedPrimNode, props.selectedRect),
 )
@@ -155,61 +194,40 @@ function rectBoxStyle(rect: Twin2dLocalRect): CSSProperties {
     <path class="t2so-outline__path" :d="outlinePath" />
   </svg>
 
-  <div
-    v-if="hoveredRect !== null"
-    class="t2so-hover"
-    :style="rectBoxStyle(hoveredRect)"
-    aria-hidden="true"
-  />
+  <StyleStudioHoverBox v-if="hoverPreview !== null" :preview="hoverPreview" />
 
   <div
     v-if="selectedRect !== null && selectedPrimNode !== null"
     class="t2so-sel"
+    :class="{
+      't2so-sel--occluded': meta.isOccluded && !meta.isLocked,
+      't2so-sel--locked': meta.isLocked,
+    }"
     :style="rectBoxStyle(selectedRect)"
     data-test="studio-prim-selection"
   >
-    <span class="t2so-sel__tag">
-      {{ selectedPrimNode.id }} ·
-      {{ TWIN_2D_PRIM_KIND_LABELS[selectedPrimNode.kind] }}
-    </span>
+    <template v-if="canDragSelected">
+      <div
+        v-for="edge in DRAG_EDGES"
+        :key="edge"
+        class="t2so-sel__edge"
+        :class="`t2so-sel__edge--${edge}`"
+        :title="`拖动边框移动「${selectedPrimNode.id}」`"
+        :data-test="`studio-edge-grab-${edge}`"
+        @pointerdown.stop="emit('primDragDown', $event)"
+      />
+    </template>
 
-    <div
-      v-if="isFlowPrim"
-      class="t2so-flow-bar"
-      data-test="studio-flow-bar"
-      @pointerdown.stop
-    >
-      <span class="t2so-flow-label">排流</span>
-      <DtButton
-        size="xs"
-        variant="ghost"
-        intent="neutral"
-        icon="chevron-up"
-        aria-label="同级前移"
-        title="同级前移"
-        data-test="studio-flow-prev"
-        @click="emit('orderPrim', selectedPrimNode.id, 'backward')"
-      />
-      <DtButton
-        size="xs"
-        variant="ghost"
-        intent="neutral"
-        icon="chevron-down"
-        aria-label="同级后移"
-        title="同级后移"
-        data-test="studio-flow-next"
-        @click="emit('orderPrim', selectedPrimNode.id, 'forward')"
-      />
-      <DtButton
-        size="xs"
-        variant="soft"
-        intent="primary"
-        data-test="studio-convert-abs"
-        @click="emit('convertAbs')"
-      >
-        转为自由定位
-      </DtButton>
-    </div>
+    <StyleStudioSelectionChrome
+      :prim="selectedPrimNode"
+      :is-locked="meta.isLocked"
+      :overlap="meta.overlap"
+      @drag-down="emit('primDragDown', $event)"
+      @cycle-overlap="emit('cycleOverlap', $event)"
+      @toggle-lock="emit('toggleLock', $event)"
+      @order-prim="(id, move) => emit('orderPrim', id, move)"
+      @convert-abs="emit('convertAbs')"
+    />
 
     <template v-if="canResizePrim">
       <span
@@ -223,7 +241,7 @@ function rectBoxStyle(rect: Twin2dLocalRect): CSSProperties {
       />
     </template>
 
-    <template v-if="isFillPrim">
+    <template v-if="isFillPrim && !meta.isLocked">
       <span
         v-for="edge in FILL_EDGES"
         :key="edge.side"
@@ -358,59 +376,72 @@ function rectBoxStyle(rect: Twin2dLocalRect): CSSProperties {
   background: var(--state-warning);
 }
 
-.t2so-hover {
-  position: absolute;
-  border: calc(1px * var(--t2ss-inv, 1)) dashed var(--accent-primary);
-  border-radius: calc(2px * var(--t2ss-inv, 1));
-  pointer-events: none;
-  z-index: 24;
-  opacity: 0.75;
-}
-
 .t2so-sel {
   position: absolute;
   border: calc(1.5px * var(--t2ss-inv, 1)) solid var(--accent-primary);
   border-radius: calc(2px * var(--t2ss-inv, 1));
   pointer-events: none;
   z-index: 26;
+
+  &--occluded {
+    box-shadow:
+      0 0 0 calc(1px * var(--t2ss-inv, 1)) var(--surface-base),
+      0 0 calc(12px * var(--t2ss-inv, 1)) rgba(var(--accent-primary-rgb), 0.42);
+  }
+
+  &--locked {
+    border-style: dashed;
+    border-color: var(--state-warning);
+    box-shadow:
+      0 0 0 calc(1px * var(--t2ss-inv, 1)) var(--surface-base),
+      0 0 calc(8px * var(--t2ss-inv, 1)) rgba(var(--state-warning-rgb), 0.28);
+  }
 }
 
-.t2so-sel__tag {
+.t2so-sel__edge {
   position: absolute;
-  bottom: calc(100% + 4px * var(--t2ss-inv, 1));
-  left: 0;
-  padding: 1px 5px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-primary);
-  color: var(--text-on-emphasis);
-  font-size: 10px;
-  line-height: 1.3;
-  white-space: nowrap;
-  transform: scale(var(--t2ss-inv, 1));
-  transform-origin: bottom left;
-}
-
-.t2so-flow-bar {
-  position: absolute;
-  bottom: calc(100% + 22px * var(--t2ss-inv, 1));
-  left: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--surface-overlay);
-  white-space: nowrap;
+  border-radius: calc(2px * var(--t2ss-inv, 1));
   pointer-events: auto;
-  transform: scale(var(--t2ss-inv, 1));
-  transform-origin: bottom left;
-  z-index: 40;
-}
+  cursor: grab;
+  z-index: 29;
+  transition: background var(--motion-fast) var(--motion-ease-default);
 
-.t2so-flow-label {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
+  &:hover {
+    background: rgba(var(--accent-primary-rgb), 0.26);
+  }
+
+  &:active {
+    cursor: grabbing;
+    background: rgba(var(--accent-primary-rgb), 0.4);
+  }
+
+  &--top {
+    top: calc(-4px * var(--t2ss-inv, 1));
+    right: calc(6px * var(--t2ss-inv, 1));
+    left: calc(6px * var(--t2ss-inv, 1));
+    height: calc(8px * var(--t2ss-inv, 1));
+  }
+
+  &--bottom {
+    right: calc(6px * var(--t2ss-inv, 1));
+    bottom: calc(-4px * var(--t2ss-inv, 1));
+    left: calc(6px * var(--t2ss-inv, 1));
+    height: calc(8px * var(--t2ss-inv, 1));
+  }
+
+  &--left {
+    top: calc(6px * var(--t2ss-inv, 1));
+    bottom: calc(6px * var(--t2ss-inv, 1));
+    left: calc(-4px * var(--t2ss-inv, 1));
+    width: calc(8px * var(--t2ss-inv, 1));
+  }
+
+  &--right {
+    top: calc(6px * var(--t2ss-inv, 1));
+    right: calc(-4px * var(--t2ss-inv, 1));
+    bottom: calc(6px * var(--t2ss-inv, 1));
+    width: calc(8px * var(--t2ss-inv, 1));
+  }
 }
 
 .t2so-handle,
