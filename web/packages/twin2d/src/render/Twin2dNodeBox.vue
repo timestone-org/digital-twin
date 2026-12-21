@@ -57,11 +57,14 @@ const props = withDefaults(
     resolveIcon?: Twin2dIconResolver
     /** SVG 局部 id 前缀。 */
     idPrefix?: string
+    /** 是否响应指针悬停自动进入 hover 交互态；样式编辑画布可关闭以避免遮挡与跳动。 */
+    trackHover?: boolean
   }>(),
   {
     status: null,
     states: () => [],
     slotValues: () => new Map<string, unknown>(),
+    trackHover: true,
   },
 )
 
@@ -70,6 +73,7 @@ const rootEl = ref<HTMLElement | null>(null)
 
 /** 处理指针进入节点，调整悬浮卡朝向并开启悬停态。 */
 function handleEnter(): void {
+  if (!props.trackHover) return
   if (rootEl.value !== null) flipHoverPopups(rootEl.value)
   hovered.value = true
 }
@@ -115,7 +119,7 @@ const status = computed<Twin2dDefaultStatus>(() => {
 
 const variant = computed<Twin2dVariantCtx>(() => {
   const states = new Set<Twin2dState>(props.states)
-  if (hovered.value) states.add('hover')
+  if (props.trackHover && hovered.value) states.add('hover')
   return {
     states,
     status: status.value === STATUS_HIDDEN ? null : status.value,

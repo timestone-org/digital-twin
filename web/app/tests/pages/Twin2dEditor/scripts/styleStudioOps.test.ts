@@ -8,8 +8,10 @@ import { describe, expect, it } from 'vitest'
 import {
   clampStudioZoom,
   clientToNodeLocal,
+  collectStudioPrimGeometries,
   fallbackNodeRect,
   hitStudioPrimId,
+  measureStudioContainingRect,
   measureStudioParentSize,
   measureStudioPrimRect,
 } from '@/pages/Twin2dEditor/scripts/styleStudioMeasure'
@@ -631,5 +633,37 @@ describe('primDisplaySummary / studioPrimSeed / replace* / styleStudioMeasure', 
     Object.defineProperty(ev, 'target', { value: childEl })
     expect(hitStudioPrimId(ev)).toBe('inner')
     expect(hitStudioPrimId(new Event('pointerdown'))).toBe('')
+
+    const positionedStyle = makeStyle({
+      size: { w: 100, h: 50 },
+      prims: [
+        {
+          id: 'outer',
+          kind: 'box',
+          at: { kind: 'fill', inset: [5, 10, 5, 10] },
+          children: [{ id: 'inner', kind: 'txt' }],
+        },
+      ],
+    })
+    expect(measureStudioContainingRect(host, positionedStyle, 'inner')).toEqual(
+      {
+        x: 10,
+        y: 10,
+        w: 50,
+        h: 30,
+      },
+    )
+    expect(measureStudioContainingRect(host, style, 'inner')).toEqual({
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 50,
+    })
+    const collected = collectStudioPrimGeometries(host, positionedStyle)
+    expect(collected.map((item) => item.prim.id)).toEqual(['outer', 'inner'])
+    expect(collected[1]?.ancestorIds.has('outer')).toBe(true)
+    parentEl.style.opacity = '0'
+    expect(collectStudioPrimGeometries(host, positionedStyle)).toEqual([])
+    parentEl.style.opacity = ''
   })
 })
