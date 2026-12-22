@@ -19,6 +19,7 @@ from platform_server.apps.collect.models import CollectPointEmbeddingState
 
 BATCH_SIZE = 32  # 待嵌入点位批处理大小
 CANDIDATE_LIMIT = 40  # 单路召回候选上限
+MIN_SEMANTIC_SIMILARITY = 0.58  # 纯语义通道最低余弦相似度阈值
 MAX_NATIVE_VECTOR_DIMENSIONS = 16000  # 原生向量检索最大维度
 MAX_QUERY_TOKENS = 8  # 查询分词数量上限
 _TOKEN_SPLIT = re.compile(r"[\s,，、;；/|]+")  # 查询分词分隔正则
@@ -165,7 +166,7 @@ _SEARCH_SQL = "".join(  # 词法与语义混合检索查询模板
  FROM current_points WHERE CAST(:probe AS double precision[]) IS NOT NULL
 ), semantic AS (
  SELECT id, row_number() OVER (ORDER BY similarity DESC, id) AS rank
- FROM scored WHERE similarity >= 0.35
+ FROM scored WHERE similarity >= :min_similarity
  ORDER BY rank LIMIT :candidates
 ), ranked AS (
  SELECT id, sum(weight / (60 + rank)) AS score FROM (
@@ -488,6 +489,7 @@ def _search_bindings(parameters: PointSearchParameters) -> dict[str, object]:
         "compact_query": compact_query,
         "tokens": tokens,
         "candidates": max(CANDIDATE_LIMIT, parameters["limit"]),
+        "min_similarity": MIN_SEMANTIC_SIMILARITY,
     }
 
 

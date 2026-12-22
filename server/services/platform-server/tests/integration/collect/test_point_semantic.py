@@ -52,10 +52,13 @@ def query(source: str, text_value: str = "送风热不热") -> dict[str, object]
 async def test_semantics_find_a_point_without_a_shared_keyword(
     app_context: AppContext,
 ) -> None:
-    """验证无关键词重叠时仍能通过语义召回目标点位。Args: app_context。"""
+    """验证无关键词重叠时仍能通过语义召回目标点位并过滤弱相关噪音。
+
+    Args: app_context。
+    """
     source, items = await seeded(app_context)
     for item in items:
-        vector = [1.0, 0.0] if "temp" in item.content else [0.0, 1.0]
+        vector = [0.75, 0.6614] if "temp" in item.content else [0.50, 0.8660]
         await point_semantic.save(app_context.session, item, "model-a", vector)
     found, pending = await point_semantic.search(
         app_context.session, query(source)
