@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from platform_server.apps.dashboard.api import (
+    dashboard_batch_ops,
     dashboard_bindings,
     dashboard_nodes,
     dashboard_projects,
@@ -26,6 +27,7 @@ ROUTERS: tuple[APIRouter, ...] = (  # 大屏模块路由集合
     dashboard_transfer.router,
     dashboard_share.router,
     dashboard_snapshots.router,
+    dashboard_batch_ops.router,
     dashboard_thumbnails.router,
     dashboard_nodes.router,
     dashboard_bindings.router,

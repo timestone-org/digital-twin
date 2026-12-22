@@ -130,10 +130,13 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
             ),
             "candidateAndSnapshots": (
                 "保存前可调用 design.check_candidate 对 edits/nodes/dashboard "
-                "候选修改做只读预检（输出增删改、绑定迁移、样式影响、台账与联动"
-                "阻断/提示项）；写操作自动留存前序快照，也可手动调用 "
-                "design.create_snapshot，遇误改按 expected_version 调用 "
-                "design.restore_snapshot 恢复且不轮换公开票据。"
+                "候选修改做只读预检（输出增删改、绑定迁移、样式影响、台账与"
+                "联动阻断/提示项）；批量绑点先调 bindings.plan_bindings 预演"
+                "匹配与冲突，再用 bindings.apply_bindings 原子提交；整屏数据"
+                "质量与显示值对照调用 design.inspect_data_quality；写操作"
+                "自动留存前序快照，也可手动调用 design.create_snapshot，"
+                "遇误改按 expected_version 调 design.restore_snapshot "
+                "恢复且不换票据。"
             ),
         },
         "dashboard_preview": {

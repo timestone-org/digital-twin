@@ -115,6 +115,7 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "dashboards/{dashboard_id}/snapshots": "get post",
         "dashboards/{dashboard_id}/snapshots/{snapshot_id}": "get",
         "dashboards/{dashboard_id}/snapshots/{snapshot_id}:restore": "post",
+        "dashboards/{dashboard_id}:data-quality": "post",
         "dashboards/{dashboard_id}/node-outlines": "get",
         "dashboards/{dashboard_id}/edit-receipts/{command_id}": "get",
         "dashboards/{dashboard_id}:duplicate": "post",
@@ -125,6 +126,8 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "dashboard-bindings": "get",
         "dashboard-nodes/{node_id}/bindings": "post",
         "dashboard-bindings/{binding_id}": "patch delete",
+        "dashboards/{dashboard_id}:plan-bindings": "post",
+        "dashboards/{dashboard_id}:apply-bindings": "post",
     },
     "assets": {
         "assets": "get",
@@ -323,6 +326,15 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
         "dashboards/{dashboard_id}/snapshots/{snapshot_id}:restore",
         "post",
     ): "restore_snapshot",
+    ("design", "dashboards/{dashboard_id}:data-quality", "post"): (
+        "inspect_data_quality"
+    ),
+    ("bindings", "dashboards/{dashboard_id}:plan-bindings", "post"): (
+        "plan_bindings"
+    ),
+    ("bindings", "dashboards/{dashboard_id}:apply-bindings", "post"): (
+        "apply_bindings"
+    ),
     ("equipment", "ac-units/{ac_unit_id}/data-bindings", "get"): (
         "list_ac_data_bindings"
     ),
@@ -539,6 +551,11 @@ OPERATION_SUMMARIES: dict[str, str] = {  # 操作中文摘要映射
     "design.create_snapshot": "手动创建大屏可恢复版本快照",
     "design.read_snapshot": "读取单条大屏快照详情（不含票据与凭据）",
     "design.restore_snapshot": "按期望版本从历史快照恢复大屏并生成新版本",
+    "design.inspect_data_quality": (
+        "全屏数据质量与经变换单位精度后的最终显示值对照"
+    ),
+    "bindings.plan_bindings": "按稳定身份规划批量绑点与跨节点复制并预览冲突",
+    "bindings.apply_bindings": "按期望版本整批原子提交绑点（任一冲突整批拒绝）",
     "equipment.list_ac_models": "空调预测模型列表",
     "equipment.get_ac_model": "空调预测模型详情",
     "equipment.delete_ac_model": "删除空调预测模型",
@@ -638,6 +655,8 @@ READ_POST_OPERATIONS: frozenset[str] = frozenset(  # 只读 POST 操作集合
         "equipment.recommend_with_ac_model",
         "design.export_dashboard",
         "design.check_candidate",
+        "design.inspect_data_quality",
+        "bindings.plan_bindings",
         "modeling.validate_pipeline",
         "modeling.export_pipeline",
         "modeling.inspect_import",
