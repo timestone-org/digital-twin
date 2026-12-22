@@ -119,6 +119,9 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "dashboards/{dashboard_id}:arrange-nodes": "post",
         "dashboards/{dashboard_id}:clone-nodes": "post",
         "dashboards/{dashboard_id}:mutate-config-rows": "post",
+        "dashboards/{dashboard_id}:twin2d-align": "post",
+        "dashboards/{dashboard_id}:twin2d-styles": "post",
+        "dashboards/{dashboard_id}:twin2d-pipes": "post",
         "dashboards/{dashboard_id}/node-outlines": "get",
         "dashboards/{dashboard_id}/edit-receipts/{command_id}": "get",
         "dashboards/{dashboard_id}:duplicate": "post",
@@ -340,6 +343,15 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
     ),
     ("design", "dashboards/{dashboard_id}:mutate-config-rows", "post"): (
         "mutate_config_rows"
+    ),
+    ("design", "dashboards/{dashboard_id}:twin2d-align", "post"): (
+        "align_twin2d_prims"
+    ),
+    ("design", "dashboards/{dashboard_id}:twin2d-styles", "post"): (
+        "manage_twin2d_styles"
+    ),
+    ("design", "dashboards/{dashboard_id}:twin2d-pipes", "post"): (
+        "manage_twin2d_pipes"
     ),
     ("bindings", "dashboards/{dashboard_id}:plan-bindings", "post"): (
         "plan_bindings"
@@ -571,6 +583,9 @@ OPERATION_SUMMARIES: dict[str, str] = {  # 操作中文摘要映射
     ),
     "design.clone_nodes": "复制节点样式、含绑定模块或容器子树并重定向内部引用",
     "design.mutate_config_rows": "安全增删模块数组配置行并提示与迁移受影响绑定",
+    "design.align_twin2d_prims": "按分组自动对齐 2D 样式或单台设备内部图元",
+    "design.manage_twin2d_styles": "2D 可复用样式复制、导出与冲突感知导入",
+    "design.manage_twin2d_pipes": "2D 端口管道连接、避障自动布线与路线诊断",
     "bindings.plan_bindings": "按稳定身份规划批量绑点与跨节点复制并预览冲突",
     "bindings.apply_bindings": "按期望版本整批原子提交绑点（任一冲突整批拒绝）",
     "equipment.list_ac_models": "空调预测模型列表",

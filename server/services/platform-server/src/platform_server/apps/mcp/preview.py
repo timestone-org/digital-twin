@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import Field, JsonValue, field_validator
 
 from platform_server.apps.dashboard.services.node_edits import EditBatch
+from platform_server.apps.mcp.candidates import FullCandidate
 from platform_server.apps.mcp.gateway import Arguments
 
 View = Literal["720p", "1080p", "4k", "design"]
@@ -51,6 +52,13 @@ class Preview(Arguments):
             "可选未保存补丁，仅在内存预演，不写入大屏；"
             "结构同 design.apply_node_edits"
             "（expected_version + edits[]）。"
+        ),
+    )
+    candidate: FullCandidate | None = Field(
+        None,
+        description=(
+            "可选全量候选画面补丁，一次预演新增/删除节点、移动与配置修改、"
+            "改绑、theme_json 主题与 chrome_json 联动规则，仅内存渲染不落库。"
         ),
     )
     focus_node_id: UUID | None = Field(
@@ -228,10 +236,17 @@ def _image_result(
         png = output
     if not png.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ValueError("浏览器未返回 PNG")
-    if options and options.changes:
-        label = (
-            f"未保存候选，基础版本 {options.changes.expected_version}。" + label
-        )
+    if options is not None:
+        if options.candidate is not None:
+            label = (
+                f"未保存候选，基础版本 {options.candidate.expected_version}。"
+                + label
+            )
+        elif options.changes is not None:
+            label = (
+                f"未保存候选，基础版本 {options.changes.expected_version}。"
+                + label
+            )
     content: list[dict[str, object]] = [
         {"type": "text", "text": label},
         {
