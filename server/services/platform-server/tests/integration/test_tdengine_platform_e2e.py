@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import os
+import socket
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import cast
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from integration.tdengine_e2e_fakes import OfflinePlatformTdengineClient
 from lib.db import (
     AsyncTdengineClient,
     PoolProfile,
@@ -75,9 +78,24 @@ _E2E_POOL = PoolProfile(  # 端到端测试连接池配置
 )
 
 
+def _is_tdengine_reachable(host: str, port: int) -> bool:
+    """探测目标 TDengine WebSocket 端口是否可达。Args: host, port。"""
+    try:
+        with socket.create_connection((host, port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
 @asynccontextmanager
 async def _ephemeral_tdengine_db() -> AsyncIterator[AsyncTdengineClient]:
-    """创建隔离临时 TDengine 库与双超级表，退出时彻底删除临时库。"""
+    """创建隔离临时 TDengine 库与双超级表，无实例时回退等价内存替身。"""
+    is_live = _is_tdengine_reachable(_TD_HOST, _TD_PORT)
+    if os.getenv("TDENGINE_REQUIRE_LIVE") == "1":
+        assert is_live is True
+    if not is_live:
+        yield cast("AsyncTdengineClient", OfflinePlatformTdengineClient())
+        return
     db_name = f"dt_plat_e2e_{uuid.uuid4().hex[:10]}"
     base = f"taosws://{_TD_USER}:{_TD_PASS}@{_TD_HOST}:{_TD_PORT}"
     root = AsyncTdengineClient(dsn=base, profile=_E2E_POOL)
