@@ -17,6 +17,9 @@ from platform_server.apps.dashboard.schemas.module_type import (
 )
 from platform_server.apps.dashboard.schemas.node_edits import NodeEdit
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
+from platform_server.apps.dashboard.services.twin2d_edits import (
+    apply_twin2d_ops,
+)
 
 # 补丁路径段匹配规则
 _PATH_STEP = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)(?:\[(\d+)\])?$")
@@ -59,6 +62,8 @@ def check_edit(edit: NodeEdit, module: str, catalog: ModuleCatalog) -> None:
     _fields(changed, manifest.config_schema, "set_config")
     for raw_path, value in edit.patch_config.items():
         _check_patch_entry(raw_path, value, manifest, catalog)
+    if edit.twin2d_ops and module != "twin-2d-view":
+        invalid("twin2d_ops", "仅 twin-2d-view 模块支持 twin2d_ops")
 
 
 def apply_config_edit(
@@ -67,7 +72,7 @@ def apply_config_edit(
     module: str,
     catalog: ModuleCatalog,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """校验并在深拷贝上应用顶层合并与嵌套修补，返回新配置及字段差异。
+    """校验并在深拷贝上应用顶层合并、嵌套修补与 2D 局部编辑。
 
     Args: current_config, edit, module, catalog。
     """
@@ -85,6 +90,9 @@ def apply_config_edit(
         delta[f"config_json.{raw_path}"] = _apply_patch_entry(
             updated, raw_path, value
         )
+    if edit.twin2d_ops:
+        twin2d_delta, _ = apply_twin2d_ops(updated, edit.twin2d_ops, module)
+        delta.update(twin2d_delta)
     return updated, delta
 
 

@@ -123,9 +123,10 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
             },
             "patchConfigLimit": (
                 "design.apply_node_edits 的 patch_config 仅支持清单中声明了 "
-                "fields/item_schema 的配置字段；修改 twin-view.twin 或 "
-                "twin-2d-view.twin2d 子文档时，请用 set_config "
-                "传入完整子文档对象。"
+                "fields/item_schema 的配置字段；局部修改 twin-2d-view 的样式、"
+                "单台设备、图元、状态变体、连线或画布请用 twin2d_ops；"
+                "整体替换 twin / twin2d 用 set_config"
+                "（均自动执行绑定防错绑重映射）。"
             ),
         },
         "dashboard_preview": {

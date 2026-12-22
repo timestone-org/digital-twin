@@ -22021,6 +22021,15 @@
             "maxProperties": 128,
             "title": "Set Config",
             "type": "object"
+          },
+          "twin2d_ops": {
+            "description": "仅 twin-2d-view 可用：按样式/设备/图元/变体/连线稳定 ID 局部修改 2D 子文档，区分共享样式修改与单台设备覆盖，保留未触及的素材、端口、槽位、绑定、连线与兼容字段。",
+            "items": {
+              "$ref": "#/components/schemas/Twin2dEditOp"
+            },
+            "maxItems": 128,
+            "title": "Twin2D Ops",
+            "type": "array"
           }
         },
         "required": [
@@ -34339,6 +34348,105 @@
           "graph"
         ],
         "title": "TransferPipeline",
+        "type": "object"
+      },
+      "Twin2dEditOp": {
+        "additionalProperties": false,
+        "description": "按稳定标识局部修改 2D 孪生样式、设备、图元、变体、连线或画布。",
+        "properties": {
+          "edge_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edge Id"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "patch": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "maxProperties": 64,
+            "minProperties": 1,
+            "title": "Patch",
+            "type": "object"
+          },
+          "prim_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prim Id"
+          },
+          "style_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Id"
+          },
+          "target": {
+            "enum": [
+              "style",
+              "style_prim",
+              "style_variant",
+              "node",
+              "node_prim",
+              "edge",
+              "canvas"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Id"
+          }
+        },
+        "required": [
+          "target",
+          "patch"
+        ],
+        "title": "Twin2dEditOp",
         "type": "object"
       },
       "UnpublishedJumpTargetOut": {

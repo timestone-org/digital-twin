@@ -10,15 +10,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import Conflict, FieldError, NotFound
+from platform_server.apps.dashboard.crud import binding_crud
 from platform_server.apps.dashboard.crud.edit_receipts import (
     edit_targets,
     find_receipt,
 )
 from platform_server.apps.dashboard.errors import NodeNotFound
-from platform_server.apps.dashboard.models import EditReceipt
+from platform_server.apps.dashboard.models import DashboardBinding, EditReceipt
 from platform_server.apps.dashboard.schemas.node_edits import (
     EditBatch,
     EditReceiptOut,
+)
+from platform_server.apps.dashboard.services.binding_remap import (
+    apply_db_binding_remap,
+    plan_binding_remap,
+    snapshots_from_models,
+    supports_binding_remap,
 )
 from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
@@ -169,23 +176,42 @@ async def _apply_targets(
     nodes = await edit_targets(session, dashboard_id, ids)
     if len(nodes) != len(ids):
         raise NodeNotFound("修改目标不在此大屏内")
+    remap_ids = [
+        node.id
+        for node in nodes.values()
+        if supports_binding_remap(node.module_type)
+    ]
+    bindings_by_node: dict[UUID, list[DashboardBinding]] = {}
+    if remap_ids:
+        for binding in await binding_crud.list_by_nodes(session, remap_ids):
+            bindings_by_node.setdefault(binding.node_id, []).append(binding)
     changed: list[UUID] = []
     for edit in batch.edits:
         node = nodes[edit.node_id]
+        previous_config = node.config_json
         config, _ = apply_config_edit(
-            node.config_json, edit, node.module_type, catalog
+            previous_config, edit, node.module_type, catalog
+        )
+        node_bindings = bindings_by_node.get(node.id, [])
+        remap_plan = plan_binding_remap(
+            node.module_type,
+            previous_config,
+            config,
+            snapshots_from_models(node_bindings),
         )
         shape = edit.geometry.model_dump(exclude_none=True, by_alias=True)
         different = any(
             getattr(node, _GEOMETRY[key]) != value
             for key, value in shape.items()
         )
-        is_config_changed = not _json_equal(config, node.config_json)
-        if different or is_config_changed:
+        is_config_changed = not _json_equal(config, previous_config)
+        if different or is_config_changed or remap_plan.has_changes:
             changed.append(node.id)
         node.config_json = config
         if is_config_changed and hasattr(node, "_sa_instance_state"):
             flag_modified(node, "config_json")
         for key, value in shape.items():
             setattr(node, _GEOMETRY[key], value)
+        if remap_plan.has_changes:
+            await apply_db_binding_remap(session, node_bindings, remap_plan)
     return changed
