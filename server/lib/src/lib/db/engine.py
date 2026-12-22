@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import get_history
 
 from lib.db.dialects.protocol import (
     DEFAULT_POOL,
@@ -21,7 +23,9 @@ from lib.db.dialects.protocol import (
 )
 from lib.db.dialects.registry import resolve_dialect
 from lib.db.hooks import run_after_commit_hooks
+from lib.db.mixins import TimestampMixin
 from lib.logging.logger import get_logger
+from lib.utils.timeutils import utcnow
 
 _logger = get_logger("lib.db")
 
@@ -51,6 +55,50 @@ def _attach_session_init(
                 cursor.execute(sql)
         finally:
             cursor.close()
+
+
+def _fill_timestamps(
+    session: Session, flush_context: Any, instances: Any
+) -> None:
+    """在不支持 RETURNING 的方言写入前补齐时间戳，免去插入后回查。
+
+    Args: session, flush_context, instances。
+    """
+    del flush_context, instances
+    now = utcnow()
+    for entity in session.new:
+        if isinstance(entity, TimestampMixin):
+            if getattr(entity, "created_at", None) is None:
+                entity.created_at = now
+            if getattr(entity, "updated_at", None) is None:
+                entity.updated_at = now
+    for entity in session.dirty:
+        if (
+            isinstance(entity, TimestampMixin)
+            and session.is_modified(entity, include_collections=False)
+            and not get_history(entity, "updated_at").has_changes()
+        ):
+            entity.updated_at = now
+
+
+def _session_class_for(dialect: RelationalDialectAdapter) -> type[AsyncSession]:
+    """按方言能力返回会话类，非 RETURNING 方言绑定实例级时间戳钩子。
+
+    Args: dialect。
+    """
+    if dialect.capabilities.has_returning:
+        return AsyncSession
+
+    class _NonReturningSession(Session):
+        """绑定至非 RETURNING 方言数据库实例的同步会话子类。"""
+
+    class _NonReturningAsyncSession(AsyncSession):
+        """绑定至非 RETURNING 方言数据库实例的异步会话子类。"""
+
+        sync_session_class = _NonReturningSession
+
+    event.listen(_NonReturningSession, "before_flush", _fill_timestamps)
+    return _NonReturningAsyncSession
 
 
 class Database:
@@ -92,7 +140,9 @@ class Database:
             ),
         )
         self._sessions = async_sessionmaker(
-            self._engine, expire_on_commit=False, class_=AsyncSession
+            self._engine,
+            expire_on_commit=False,
+            class_=_session_class_for(self._dialect),
         )
 
     @property

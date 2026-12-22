@@ -1,7 +1,8 @@
 """验证 ORM 声明基类与列混入的约束命名、schema 归属及时间列契约。"""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
+from unittest.mock import MagicMock
 
 from sqlalchemy import (
     CheckConstraint,
@@ -10,14 +11,18 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm.attributes import set_committed_value
 
 from lib.db import (
     NAMING_CONVENTION,
     TimestampMixin,
     UuidPrimaryKeyMixin,
     make_declarative_base,
+    resolve_dialect,
 )
+from lib.db.engine import _fill_timestamps, _session_class_for
 
 Base = make_declarative_base("sample")
 
@@ -99,3 +104,42 @@ def test_mapped_columns_are_typed_as_declared() -> None:
     assert Widget.__annotations__ == {"code": Mapped[str]}
     assert UuidPrimaryKeyMixin.__annotations__["id"] == Mapped[uuid.UUID]
     assert TimestampMixin.__annotations__["created_at"] == Mapped[datetime]
+
+
+def test_session_class_for_dialect_uses_hook_only_without_returning() -> None:
+    """验证仅不支持 RETURNING 的方言派生带时间戳补齐钩子的会话子类。"""
+    pg_cls = _session_class_for(
+        resolve_dialect("postgresql+asyncpg://u:p@localhost/db")
+    )
+    mysql_cls = _session_class_for(
+        resolve_dialect("mysql+aiomysql://u:p@localhost/db")
+    )
+    assert pg_cls is AsyncSession
+    assert mysql_cls is not AsyncSession
+    assert issubclass(mysql_cls, AsyncSession)
+
+
+def test_fill_timestamps_populates_new_and_dirty_models() -> None:
+    """验证非 RETURNING 钩子补齐新建与修改时间戳并保留显式赋值。"""
+    fresh = Widget(code="fresh")
+    earlier = datetime(2026, 1, 1, tzinfo=UTC)
+    explicit = datetime(2026, 1, 2, tzinfo=UTC)
+    edited = Widget(code="edited")
+    set_committed_value(edited, "created_at", earlier)
+    set_committed_value(edited, "updated_at", earlier)
+    pinned = Widget(code="pinned")
+    set_committed_value(pinned, "created_at", earlier)
+    set_committed_value(pinned, "updated_at", earlier)
+    pinned.updated_at = explicit
+
+    session = MagicMock()
+    session.new = {fresh, object()}
+    session.dirty = {edited, pinned}
+    session.is_modified.return_value = True
+
+    _fill_timestamps(session, None, None)
+
+    assert isinstance(fresh.created_at, datetime)
+    assert isinstance(fresh.updated_at, datetime)
+    assert edited.updated_at > earlier
+    assert pinned.updated_at == explicit

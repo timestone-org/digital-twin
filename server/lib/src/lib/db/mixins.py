@@ -8,7 +8,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from lib.db.types import portable_uuid, utc_datetime, utc_now
 from lib.utils.ids import uuid7
-from lib.utils.timeutils import utcnow
 
 
 class UuidPrimaryKeyMixin:
@@ -25,15 +24,11 @@ class TimestampMixin:
     __mapper_args__: ClassVar[dict[str, Any]] = {"eager_defaults": True}
 
     created_at: Mapped[datetime] = mapped_column(
-        utc_datetime(),
-        nullable=False,
-        default=utcnow,
-        server_default=utc_now(),
+        utc_datetime(), nullable=False, server_default=utc_now()
     )
     updated_at: Mapped[datetime] = mapped_column(
         utc_datetime(),
         nullable=False,
-        default=utcnow,
         server_default=utc_now(),
-        onupdate=utcnow,
+        onupdate=utc_now(),
     )

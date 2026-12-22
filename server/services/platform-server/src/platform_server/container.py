@@ -367,8 +367,16 @@ def _build_viewer_database(settings: Settings) -> Database:
     )
 
 
-def _build_state_database(settings: Settings) -> Database:
-    """创建采集运行态关系表只读连接池。Args: settings。"""
+def _build_state_database(settings: Settings) -> Database | None:
+    """按需创建采集运行态关系表只读连接池，单库 PG 复用历史只读源。
+
+    Args: settings。
+    """
+    if (
+        settings.db_engine == "postgresql"
+        and not settings.has_dedicated_timeseries_db()
+    ):
+        return None
     return Database(
         dsn=settings.dsn(),
         profile=PoolProfile(

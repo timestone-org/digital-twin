@@ -7,7 +7,7 @@ from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import register_paired_session
+from lib.db import paired_sessions_of, register_paired_session
 from platform_server.apps.dataset.crud.session_route import (
     TIMESERIES_SESSION_KEY,
 )
@@ -31,6 +31,31 @@ class BorrowedSessions:
     async def session(self) -> AsyncGenerator[AsyncSession]:
         """产出调用方传入的异步数据库会话。"""
         yield self.opened
+
+
+async def release_read_session(session: AsyncSession) -> None:
+    """结束只读查询事务并归还连接，防止外部 IO 期间长占数据库事务。
+
+    Args: session。
+    """
+    await session.rollback()
+    for secondary in paired_sessions_of(session):
+        await secondary.rollback()
+
+
+@dataclass(frozen=True)
+class ReadReleasedSessions:
+    """复用调用方会话执行只读准备并在退出时立即释放事务。"""
+
+    opened: AsyncSession
+
+    @asynccontextmanager
+    async def session(self) -> AsyncGenerator[AsyncSession]:
+        """产出已有会话并在退出上下文时回滚只读事务。"""
+        try:
+            yield self.opened
+        finally:
+            await release_read_session(self.opened)
 
 
 @dataclass(frozen=True)

@@ -35,15 +35,20 @@ class PointSearch:
     ai: AiClient | None
     vector_database: PointSessions | None = None
 
+    @property
+    def _has_split_vector(self) -> bool:
+        """判断是否配置了独立于关系主库的向量存储连接池。"""
+        return (
+            self.vector_database is not None
+            and self.vector_database is not self.database
+        )
+
     async def _open_sessions(
         self, stack: AsyncExitStack
     ) -> tuple[AsyncSession, AsyncSession]:
         """按是否分库打开关系库与向量库会话。Args: stack。"""
         session = await stack.enter_async_context(self.database.session())
-        if (
-            self.vector_database is None
-            or self.vector_database is self.database
-        ):
+        if not self._has_split_vector or self.vector_database is None:
             return session, session
         vector_session = await stack.enter_async_context(
             self.vector_database.session()
@@ -113,6 +118,8 @@ class PointSearch:
                     vector_session=vector_session,
                 )
         except Exception as error:
+            if not self._has_split_vector:
+                raise
             _logger.warning(
                 "point_search_vector_store_unavailable",
                 "独立向量库暂不可用，已降级为关键词检索",
@@ -161,7 +168,9 @@ class PointSearch:
             rows, pending = await self._query({**parameters, "probe": None})
             return rows, pending, "语义检索超时，本次仅按关键词查找"
         except Exception as error:
-            if parameters["probe"] is None and parameters["signature"] is None:
+            if not self._has_split_vector or (
+                parameters["probe"] is None and parameters["signature"] is None
+            ):
                 raise
             _logger.warning(
                 "point_search_vector_failed",
