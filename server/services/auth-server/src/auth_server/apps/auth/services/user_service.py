@@ -5,7 +5,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.catalog import USER_GRANT, USER_MANAGE
@@ -34,7 +34,8 @@ from auth_server.apps.auth.services.presenters import (
     to_user_detail,
     to_user_list_item,
 )
-from lib.errors import Conflict, NotFound
+from lib.db import DbErrorKind, classify_db_error
+from lib.errors import Conflict, NotFound, ValidationFailed
 from lib.utils.ids import uuid7
 from lib.web import Page, PageParams
 
@@ -422,26 +423,30 @@ async def _insert(session: AsyncSession, user: User) -> None:
 
 
 async def _flush(session: AsyncSession) -> None:
-    """刷新会话并将数据库完整性冲突转换为业务错误。
+    """刷新会话并将数据库完整性与检查约束冲突转换为业务错误。
 
     Args: session。
     """
     try:
         await session.flush()
-    except IntegrityError as error:
-        if _is_foreign_key_violation(error):
+    except DBAPIError as error:
+        kind = classify_db_error(error).kind
+        if kind == DbErrorKind.FK_VIOLATION or _is_foreign_key_violation(error):
             raise NotFound("角色不存在") from error
-        raise Conflict("用户名或邮箱已被占用") from error
+        if kind == DbErrorKind.CHECK_VIOLATION:
+            raise ValidationFailed("用户字段不符合约束要求") from error
+        if kind == DbErrorKind.UNIQUE_VIOLATION or isinstance(
+            error, IntegrityError
+        ):
+            raise Conflict("用户名或邮箱已被占用") from error
+        raise
 
 
-def _is_foreign_key_violation(error: IntegrityError) -> bool:
-    """判断完整性错误是否由外键约束违反引起。
+def _is_foreign_key_violation(error: DBAPIError) -> bool:
+    """判断数据库错误是否由外键约束违反引起。
 
     Args: error。
     """
-    orig = error.orig
-    if orig is not None:
-        code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
-        if code == "23503":
-            return True
-    return "foreign key" in str(orig or error).lower()
+    if classify_db_error(error).kind == DbErrorKind.FK_VIOLATION:
+        return True
+    return "foreign key" in str(error.orig or error).lower()

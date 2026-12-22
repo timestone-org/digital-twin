@@ -23,7 +23,7 @@ from integration.ac_model_helpers import (
     create_body,
     seed_room,
 )
-from lib.db import Database
+from lib.db import Database, dialect_name_of, json_text
 from lib.idempotency import IdempotencyStore
 from lib.stream import RedisStream, StreamEntry, StreamGroup
 from lib.testing import InMemoryCache, deferred_commit_failure
@@ -97,7 +97,13 @@ class HvacCase:
             ]
             rows = await session.scalars(
                 select(AcDispatch.id)
-                .where(AcDispatch.fields[field].astext.in_(identities))
+                .where(
+                    json_text(
+                        AcDispatch.fields,
+                        field,
+                        dialect_name=dialect_name_of(session),
+                    ).in_(identities)
+                )
                 .order_by(AcDispatch.id)
             )
             return tuple(rows)

@@ -4,12 +4,22 @@ import uuid
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, select, union, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud import content_lock
-from knowledge_server.apps.knowledge.models import KnowledgeSource
+from knowledge_server.apps.knowledge.crud.session_route import (
+    is_split_vector,
+    purge_document_vectors,
+)
+from knowledge_server.apps.knowledge.models import (
+    KnowledgeChunk,
+    KnowledgeDocument,
+    KnowledgeSource,
+    KnowledgeSourceRecord,
+)
+from lib.db import dialect_name_of
 
 
 async def insert_source(
@@ -101,10 +111,48 @@ async def delete_source(session: AsyncSession, source_id: uuid.UUID) -> int:
     Args: session, source_id。
     """
     await content_lock.source(session, source_id)
+    cascaded_bases: list[uuid.UUID] = []
+    if dialect_name_of(session) != "postgresql":
+        cascaded_bases = list(
+            (
+                await session.scalars(
+                    select(KnowledgeDocument.base_id)
+                    .where(KnowledgeDocument.source_id == source_id)
+                    .distinct()
+                )
+            ).all()
+        )
+    if is_split_vector(session):
+        doc_ids = list(
+            (
+                await session.scalars(
+                    select(KnowledgeDocument.id).where(
+                        KnowledgeDocument.source_id == source_id
+                    )
+                )
+            ).all()
+        )
+        chunk_ids = (
+            list(
+                (
+                    await session.scalars(
+                        select(KnowledgeChunk.id).where(
+                            KnowledgeChunk.document_id.in_(doc_ids)
+                        )
+                    )
+                ).all()
+            )
+            if doc_ids
+            else []
+        )
+        await purge_document_vectors(session, doc_ids, chunk_ids)
     done = await session.execute(
         delete(KnowledgeSource).where(KnowledgeSource.id == source_id)
     )
-    return max(0, cast("CursorResult[Any]", done).rowcount)
+    affected = max(0, cast("CursorResult[Any]", done).rowcount)
+    if affected > 0 and cascaded_bases:
+        await content_lock.bump_content_revision(session, cascaded_bases)
+    return affected
 
 
 async def mark_synced(
@@ -154,13 +202,13 @@ async def imported_sources(
     if not source_ids:
         return set()
     rows = await session.scalars(
-        text("""
-        SELECT requested.id FROM unnest(CAST(:ids AS uuid[])) requested(id)
-        WHERE EXISTS (SELECT FROM knowledge.kb_documents d
-                      WHERE d.source_id=requested.id)
-           OR EXISTS (SELECT FROM knowledge.kb_source_records r
-                      WHERE r.source_id=requested.id)
-    """),
-        {"ids": source_ids},
+        union(
+            select(KnowledgeDocument.source_id).where(
+                KnowledgeDocument.source_id.in_(source_ids)
+            ),
+            select(KnowledgeSourceRecord.source_id).where(
+                KnowledgeSourceRecord.source_id.in_(source_ids)
+            ),
+        )
     )
     return set(rows)

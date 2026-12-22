@@ -1,12 +1,20 @@
 """主题声明的数据访问。"""
 
 from datetime import datetime
+from typing import Any, cast
 
-from sqlalchemy import delete, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import (
+    CrudBase,
+    RowLockMode,
+    delete_matching,
+    dialect_name_of,
+    insert_if_absent,
+    lock_rows,
+)
 from realtime_hub.apps.channel.models import TopicDeclaration
 
 
@@ -32,7 +40,11 @@ class TopicCrud(CrudBase[TopicDeclaration]):
             TopicDeclaration.topic == topic
         )
         if should_lock_key_share:
-            statement = statement.with_for_update(read=True, key_share=True)
+            statement = lock_rows(
+                statement,
+                dialect_name=dialect_name_of(session),
+                mode=RowLockMode.KEY_SHARED,
+            )
         result = await session.execute(statement)
         return result.scalars().one_or_none()
 
@@ -63,16 +75,16 @@ class TopicCrud(CrudBase[TopicDeclaration]):
 
         Args: session, topic, required_code, publisher。
         """
-        statement = (
-            insert(TopicDeclaration)
-            .values(
-                topic=topic, required_code=required_code, publisher=publisher
-            )
-            .on_conflict_do_nothing(index_elements=[TopicDeclaration.topic])
-            .returning(TopicDeclaration.id)
+        return await insert_if_absent(
+            session,
+            TopicDeclaration,
+            {
+                "topic": topic,
+                "required_code": required_code,
+                "publisher": publisher,
+            },
+            index_elements=[TopicDeclaration.topic],
         )
-        result = await session.execute(statement)
-        return result.scalar_one_or_none() is not None
 
     async def list_by_publisher(
         self, session: AsyncSession, publisher: str
@@ -108,27 +120,59 @@ class TopicCrud(CrudBase[TopicDeclaration]):
 
         Args: session, topic, now。
         """
-        statement = (
+        dialect_name = dialect_name_of(session)
+        if dialect_name == "postgresql":
+            statement = (
+                update(TopicDeclaration)
+                .where(TopicDeclaration.topic == topic)
+                .values(
+                    seq=TopicDeclaration.seq + 1,
+                    last_published_at=now,
+                )
+                .returning(TopicDeclaration.seq)
+            )
+            result = await session.execute(statement)
+            return result.scalar_one_or_none()
+        if dialect_name in {"mysql", "mariadb"}:
+            mysql_update = (
+                update(TopicDeclaration)
+                .where(TopicDeclaration.topic == topic)
+                .values(
+                    seq=func.last_insert_id(TopicDeclaration.seq + 1),
+                    last_published_at=now,
+                )
+            )
+            cursor = cast(
+                "CursorResult[Any]", await session.execute(mysql_update)
+            )
+            if not cursor.rowcount:
+                return None
+            last_id = cursor.lastrowid
+            if last_id and last_id > 0:
+                return int(last_id)
+            return await self.current_seq(session, topic)
+        locked = lock_rows(
+            select(TopicDeclaration.seq).where(TopicDeclaration.topic == topic),
+            dialect_name=dialect_name,
+            mode=RowLockMode.EXCLUSIVE,
+        )
+        current = await session.scalar(locked)
+        if current is None:
+            return None
+        next_seq = int(current) + 1
+        await session.execute(
             update(TopicDeclaration)
             .where(TopicDeclaration.topic == topic)
-            .values(
-                seq=TopicDeclaration.seq + 1,
-                last_published_at=now,
-            )
-            .returning(TopicDeclaration.seq)
+            .values(seq=next_seq, last_published_at=now)
         )
-        result = await session.execute(statement)
-        return result.scalar_one_or_none()
+        return next_seq
 
     async def delete_by_topic(self, session: AsyncSession, topic: str) -> bool:
         """删除指定主题声明并返回是否存在。
 
         Args: session, topic。
         """
-        statement = (
-            delete(TopicDeclaration)
-            .where(TopicDeclaration.topic == topic)
-            .returning(TopicDeclaration.id)
+        deleted = await delete_matching(
+            session, TopicDeclaration, (TopicDeclaration.topic == topic,)
         )
-        result = await session.execute(statement)
-        return result.scalar_one_or_none() is not None
+        return deleted > 0

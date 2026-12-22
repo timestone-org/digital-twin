@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from lib.auth import PasswordHasher
 from lib.cache import Cache
-from lib.db import Database, PoolProfile
+from lib.db import Database
 from lib.idempotency import IdempotencyStore
 from opcua_server.apps.instance.runtime.pki import PkiStore
 from opcua_server.apps.instance.runtime.ports import PortAllocator
@@ -22,7 +22,7 @@ from opcua_server.apps.instance.services import (
 from opcua_server.apps.instance.services.identity_directory import (
     InstanceIdentityDirectory,
 )
-from opcua_server.settings import Settings
+from opcua_server.settings import DB_SCHEMA, Settings
 
 IDEMPOTENCY_NAMESPACE = "opcua"  # 幂等记录命名空间
 
@@ -52,14 +52,9 @@ def _build_database(settings: Settings) -> Database:
     """
     return Database(
         dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=settings.postgres_pool_size,
-            max_overflow=settings.postgres_pool_overflow,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
-        ),
-        search_path=settings.postgres_schema,
+        profile=settings.db_pool_profile(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map((DB_SCHEMA,)),
     )
 
 

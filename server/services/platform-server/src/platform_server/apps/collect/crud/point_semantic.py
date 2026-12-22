@@ -5,17 +5,32 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TypedDict
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as DatabaseTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import (
+    DbErrorKind,
+    classify_db_error,
+    dialect_name_of,
+    upsert_do_nothing,
+)
 from lib.utils.ids import uuid7
+from lib.utils.timeutils import utcnow
+from platform_server.apps.collect.crud import point_semantic_split as split_io
+from platform_server.apps.collect.crud import (
+    point_semantic_split_search as split_search_io,
+)
 from platform_server.apps.collect.errors import PointSearchTimedOut
-from platform_server.apps.collect.models import CollectPointEmbeddingState
+from platform_server.apps.collect.models import (
+    CollectPoint,
+    CollectPointEmbedding,
+    CollectPointEmbeddingState,
+)
 
 BATCH_SIZE = 32  # 待嵌入点位批处理大小
 CANDIDATE_LIMIT = 40  # 单路召回候选上限
@@ -348,7 +363,12 @@ async def lock_or_create_state(
     session: AsyncSession,
 ) -> CollectPointEmbeddingState:
     """确保并加锁获取点位嵌入状态单行。Args: session。"""
-    await session.execute(_ENSURE_STATE, {"id": uuid7()})
+    await upsert_do_nothing(
+        session,
+        CollectPointEmbeddingState,
+        {"id": uuid7(), "scope": "default"},
+        index_elements=[CollectPointEmbeddingState.scope],
+    )
     statement = (
         select(CollectPointEmbeddingState)
         .where(CollectPointEmbeddingState.scope == "default")
@@ -357,9 +377,43 @@ async def lock_or_create_state(
     return (await session.execute(statement)).scalar_one()
 
 
-async def dominant_vector_signature(session: AsyncSession) -> str | None:
-    """返回现存有效向量占比最高的模型签名。Args: session。"""
-    found = await session.scalar(_DOMINANT_SIGNATURE)
+def _use_split(
+    session: AsyncSession, vector_session: AsyncSession | None
+) -> bool:
+    """判断是否应走跨库或非 PostgreSQL 兼容点位向量路径。
+
+    Args: session, vector_session。
+    """
+    if vector_session is not None and vector_session is not session:
+        return True
+    return dialect_name_of(session) != "postgresql"
+
+
+async def dominant_vector_signature(
+    session: AsyncSession,
+    *,
+    vector_session: AsyncSession | None = None,
+) -> str | None:
+    """返回现存有效向量占比最高的模型签名。
+
+    Args: session, vector_session。
+    """
+    if _use_split(session, vector_session):
+        return await split_io.split_dominant_signature(
+            session, vector_session or session
+        )
+    stmt = (
+        select(CollectPointEmbedding.model_signature)
+        .join(CollectPoint, CollectPoint.id == CollectPointEmbedding.point_id)
+        .where(CollectPointEmbedding.embedding.is_not(None))
+        .group_by(CollectPointEmbedding.model_signature)
+        .order_by(
+            func.count().desc(),
+            func.max(CollectPointEmbedding.updated_at).desc(),
+        )
+        .limit(1)
+    )
+    found = await session.scalar(stmt)
     return str(found) if found is not None else None
 
 
@@ -368,11 +422,29 @@ async def index_stats(
     *,
     target_signature: str | None,
     active_signature: str | None,
+    vector_session: AsyncSession | None = None,
 ) -> PointIndexStats:
     """统计点位向量在目标与当前空间下的进度。
 
-    Args: session, target_signature, active_signature。
+    Args: session, target_signature, active_signature, vector_session。
     """
+    if _use_split(session, vector_session):
+        total, indexed, failed, active_indexed, last_indexed_at = (
+            await split_io.split_index_stats(
+                session,
+                vector_session or session,
+                target_signature=target_signature,
+                active_signature=active_signature,
+            )
+        )
+        return PointIndexStats(
+            total_points=total,
+            indexed_points=indexed,
+            pending_points=max(0, total - indexed),
+            failed_points=failed,
+            active_indexed_points=active_indexed,
+            last_indexed_at=last_indexed_at,
+        )
     row = (
         (
             await session.execute(
@@ -400,16 +472,43 @@ async def index_stats(
     )
 
 
-async def reset_failed_cooldown(session: AsyncSession, signature: str) -> int:
-    """重置失败点位的重试冷却时间。Args: session, signature。"""
-    result = await session.execute(
-        _RESET_FAILED_COOLDOWN, {"signature": signature}
+async def reset_failed_cooldown(
+    session: AsyncSession,
+    signature: str,
+    *,
+    vector_session: AsyncSession | None = None,
+) -> int:
+    """重置失败点位的重试冷却时间。
+
+    Args: session, signature, vector_session。
+    """
+    target = vector_session or session
+    result = await target.execute(
+        update(CollectPointEmbedding)
+        .where(
+            CollectPointEmbedding.model_signature == signature,
+            CollectPointEmbedding.embedding.is_(None),
+        )
+        .values(updated_at=utcnow() - timedelta(seconds=120))
     )
     return int(getattr(result, "rowcount", 0) or 0)
 
 
-async def pending(session: AsyncSession, signature: str) -> list[PendingPoint]:
-    """获取一批待嵌入的点位。Args: session, signature。"""
+async def pending(
+    session: AsyncSession,
+    signature: str,
+    *,
+    vector_session: AsyncSession | None = None,
+) -> list[PendingPoint]:
+    """获取一批待嵌入的点位。Args: session, signature, vector_session。"""
+    if _use_split(session, vector_session):
+        items = await split_io.split_pending(
+            session, vector_session or session, signature, BATCH_SIZE
+        )
+        return [
+            PendingPoint(point_id, content_hash, content, previous_signature)
+            for point_id, content_hash, content, previous_signature in items
+        ]
     rows = await session.execute(
         _PENDING, {"signature": signature, "limit": BATCH_SIZE}
     )
@@ -424,9 +523,16 @@ async def save(
     item: PendingPoint,
     signature: str,
     vector: list[float] | None,
+    *,
+    vector_session: AsyncSession | None = None,
 ) -> None:
-    """写入单个点位的嵌入结果。Args: session, item, signature, vector。"""
-    await save_many(session, [item], signature, [vector])
+    """写入单个点位的嵌入结果。
+
+    Args: session, item, signature, vector, vector_session。
+    """
+    await save_many(
+        session, [item], signature, [vector], vector_session=vector_session
+    )
 
 
 async def save_many(
@@ -434,9 +540,26 @@ async def save_many(
     items: Sequence[PendingPoint],
     signature: str,
     vectors: Sequence[list[float] | None],
+    *,
+    vector_session: AsyncSession | None = None,
 ) -> None:
-    """批量写入点位嵌入结果。Args: session, items, signature, vectors。"""
+    """批量写入点位嵌入结果。
+
+    Args: session, items, signature, vectors, vector_session。
+    """
     if not items:
+        return
+    if _use_split(session, vector_session):
+        await split_io.split_save_many(
+            session,
+            vector_session or session,
+            [
+                (item.point_id, item.content_hash, item.previous_signature)
+                for item in items
+            ],
+            signature,
+            vectors,
+        )
         return
     await session.execute(
         _SAVE,
@@ -454,13 +577,19 @@ async def save_many(
 
 
 async def search(
-    session: AsyncSession, parameters: PointSearchParameters
+    session: AsyncSession,
+    parameters: PointSearchParameters,
+    *,
+    vector_session: AsyncSession | None = None,
 ) -> tuple[list[dict[str, object]], int]:
-    """执行点位精确、词法与语义混合召回。Args: session, parameters。"""
+    """执行点位精确、词法与语义混合召回。
+
+    Args: session, parameters, vector_session。
+    """
     try:
-        return await _search(session, parameters)
+        return await _search(session, parameters, vector_session=vector_session)
     except DBAPIError as error:
-        if getattr(error.orig, "sqlstate", None) != "57014":
+        if classify_db_error(error).kind != DbErrorKind.STATEMENT_TIMEOUT:
             raise
         raise PointSearchTimedOut("点位搜索超时，请缩小范围后重试") from error
     except (TimeoutError, DatabaseTimeoutError) as error:
@@ -494,9 +623,25 @@ def _search_bindings(parameters: PointSearchParameters) -> dict[str, object]:
 
 
 async def _search(
-    session: AsyncSession, parameters: PointSearchParameters
+    session: AsyncSession,
+    parameters: PointSearchParameters,
+    *,
+    vector_session: AsyncSession | None = None,
 ) -> tuple[list[dict[str, object]], int]:
-    """按是否启用语义通道执行点位检索。Args: session, parameters。"""
+    """按是否启用语义通道执行点位检索。
+
+    Args: session, parameters, vector_session。
+    """
+    if _use_split(session, vector_session):
+        query_lower, compact_query, tokens = tokenize_query(parameters["query"])
+        return await split_search_io.split_search(
+            session,
+            vector_session or session,
+            query_lower=query_lower,
+            compact_query=compact_query,
+            tokens=tokens,
+            parameters=dict(parameters),
+        )
     bindings = _search_bindings(parameters)
     if parameters["signature"] is None:
         rows = await session.execute(_KEYWORD_SEARCH, bindings)

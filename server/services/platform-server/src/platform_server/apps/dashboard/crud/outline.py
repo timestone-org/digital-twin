@@ -5,7 +5,8 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from platform_server.apps.dashboard.crud.node import NODE_ORDER
+from lib.db import dialect_name_of, json_text
+from platform_server.apps.dashboard.crud.node import node_order_for
 from platform_server.apps.dashboard.errors import DashboardNotFound
 from platform_server.apps.dashboard.models import (
     Dashboard,
@@ -26,6 +27,7 @@ async def read_outline(
     Args: session, dashboard_id。
     """
     node = DashboardNode
+    dialect_name = dialect_name_of(session)
     count = (
         select(func.count(DashboardBinding.id))
         .where(DashboardBinding.node_id == node.id)
@@ -41,7 +43,10 @@ async def read_outline(
             node.parent_id,
             node.client_key,
             node.module_type,
-            func.left(node.config_json["title"].astext, 96).label("title"),
+            func.left(
+                json_text(node.config_json, "title", dialect_name=dialect_name),
+                96,
+            ).label("title"),
             node.x_px.label("x"),
             node.y_px.label("y"),
             node.width_px.label("w"),
@@ -53,7 +58,7 @@ async def read_outline(
         .select_from(Dashboard)
         .outerjoin(node, node.dashboard_id == Dashboard.id)
         .where(Dashboard.id == dashboard_id)
-        .order_by(*NODE_ORDER)
+        .order_by(*node_order_for(dialect_name))
     )
     rows = (await session.execute(statement)).mappings().all()
     if not rows:

@@ -4,13 +4,14 @@ import base64
 import json
 import uuid
 from collections.abc import Sequence
-from typing import cast
+from typing import NoReturn, cast
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import DbErrorKind, classify_db_error, dialect_name_of
 from lib.logging import get_logger
 from platform_server.apps.collect.services import CredentialCipher
 from platform_server.apps.report.crud import connections as connection_crud
@@ -287,8 +288,8 @@ async def create_connection(
     )
     try:
         saved = await connection_crud.create(session, record)
-    except IntegrityError as error:
-        raise ReportConflict("报告 API 连接编码已存在") from error
+    except DBAPIError as error:
+        _raise_connection_db_error(session, error)
     record_audit(
         session,
         actor,
@@ -312,7 +313,9 @@ async def update_connection(
 
     Args: session, connection_id, payload, actor, settings, cipher。
     """
-    record = await connection_crud.get_by_id(session, connection_id)
+    record = await connection_crud.get_by_id(
+        session, connection_id, should_lock=True
+    )
     if record is None:
         raise ReportNotFound("报告 API 连接不存在")
     if record.row_version != payload.expected_version:
@@ -320,7 +323,10 @@ async def update_connection(
     before = _safe_snapshot(record)
     _apply_updates(record, payload, settings, cipher)
     record.row_version += 1
-    await session.flush()
+    try:
+        await session.flush()
+    except DBAPIError as error:
+        _raise_connection_db_error(session, error)
     record_audit(
         session,
         actor,
@@ -368,6 +374,21 @@ def _apply_updates(
         raise ReportInvalid("所选认证方式必须提供凭据")
     if record.auth_type == "basic" and not (record.username or "").strip():
         raise ReportInvalid("Basic 认证必须填写用户名")
+
+
+def _raise_connection_db_error(
+    session: AsyncSession, error: DBAPIError
+) -> NoReturn:
+    """将报告连接写入时的数据库完整性错误映射为业务异常。
+
+    Args: session, error。
+    """
+    classified = classify_db_error(error, dialect_name=dialect_name_of(session))
+    if classified.kind == DbErrorKind.UNIQUE_VIOLATION:
+        raise ReportConflict("报告 API 连接编码已存在") from error
+    if classified.kind == DbErrorKind.CHECK_VIOLATION:
+        raise ReportInvalid("报告 API 连接参数不符合约束要求") from error
+    raise error
 
 
 async def delete_connection(

@@ -4,11 +4,24 @@ import uuid
 from typing import Any
 
 from sqlalchemy import CheckConstraint, Index, Text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.dashboard.models.base import EMPTY_JSON, Base
+
+_CATEGORY_MAX_LENGTH = 64  # 模板分类索引键最大长度
+_THUMBNAIL_TEXT = (  # 模板缩略图跨方言长文本列类型
+    Text()
+    .with_variant(mysql_dialect.MEDIUMTEXT(), "mysql")
+    .with_variant(mysql_dialect.MEDIUMTEXT(), "mariadb")
+)
 
 
 class DashboardTemplate(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -18,13 +31,17 @@ class DashboardTemplate(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    category: Mapped[str | None] = mapped_column(Text, nullable=True)
-    thumbnail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str | None] = mapped_column(
+        portable_key_string(_CATEGORY_MAX_LENGTH), nullable=True
+    )
+    thumbnail: Mapped[str | None] = mapped_column(
+        _THUMBNAIL_TEXT, nullable=True
+    )
     payload_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
     source_project_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
 
     __table_args__ = (

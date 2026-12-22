@@ -3,6 +3,7 @@
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import classify_db_error, dialect_name_of
 from lib.errors import AppError
 
 
@@ -16,7 +17,9 @@ async def flush_unique(
     try:
         await session.flush()
     except IntegrityError as error:
-        cause = getattr(error.orig, "__cause__", None)
-        if getattr(cause, "constraint_name", None) != constraint:
+        classified = classify_db_error(
+            error, dialect_name=dialect_name_of(session)
+        )
+        if classified.constraint_name != constraint:
             raise
         raise taken from error

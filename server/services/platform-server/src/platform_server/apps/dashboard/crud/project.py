@@ -5,7 +5,13 @@ import uuid
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import (
+    CrudBase,
+    RowLockMode,
+    dialect_name_of,
+    icontains_ci,
+    lock_rows,
+)
 from platform_server.apps.dashboard.models import Dashboard, DashboardProject
 
 SORTABLE = {  # 列表允许的排序字段
@@ -38,8 +44,14 @@ class ProjectCrud(CrudBase[DashboardProject]):
             DashboardProject.id == project_id
         )
         return await session.scalar(
-            statement.with_for_update(
-                read=not is_deleting, key_share=not is_deleting
+            lock_rows(
+                statement,
+                dialect_name=dialect_name_of(session),
+                mode=(
+                    RowLockMode.EXCLUSIVE
+                    if is_deleting
+                    else RowLockMode.KEY_SHARED
+                ),
             )
         )
 
@@ -71,7 +83,7 @@ class ProjectCrud(CrudBase[DashboardProject]):
         statement = select(DashboardProject)
         if keyword:
             statement = statement.where(
-                DashboardProject.name.icontains(keyword, autoescape=True)
+                icontains_ci(DashboardProject.name, keyword)
             )
         return statement
 

@@ -3,7 +3,7 @@
 from pydantic import Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
-from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
+from lib.config import HttpAppSettings, RedisSettings, RelationalDbSettings
 
 SERVICE_NAME: str = "hierarchy-server"  # 服务名称
 API_PREFIX: str = "/api/v1/hierarchy"  # 对外接口路由前缀
@@ -11,7 +11,7 @@ DB_SCHEMA: str = "hierarchy"  # 数据库模式名
 HTTP_PORT: int = 8010  # 服务监听端口
 
 
-class MigrationSettings(PostgresSettings):
+class MigrationSettings(RelationalDbSettings):
     """迁移连接配置。"""
 
     model_config = SettingsConfigDict(
@@ -21,10 +21,10 @@ class MigrationSettings(PostgresSettings):
         extra="ignore",
         frozen=True,
     )
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
 
 
-class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
+class Settings(HttpAppSettings, RelationalDbSettings, RedisSettings):
     """层级图服务进程配置。"""
 
     model_config = SettingsConfigDict(
@@ -36,6 +36,6 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     )
     app_name: str = SERVICE_NAME
     app_http_port: int = HTTP_PORT
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
     edge_signing_secret: SecretStr = Field(min_length=32)
     edge_service_key: SecretStr = Field(min_length=32)

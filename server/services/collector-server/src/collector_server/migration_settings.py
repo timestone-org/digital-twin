@@ -2,12 +2,12 @@
 
 from pydantic_settings import SettingsConfigDict
 
-from lib.config import PostgresSettings
+from lib.config import RelationalDbSettings, TimeSeriesDbSettings
 
 DB_SCHEMA = "collect"  # 采集服务数据库 schema 名称
 
 
-class MigrationSettings(PostgresSettings):
+class MigrationSettings(RelationalDbSettings, TimeSeriesDbSettings):
     """定义仅包含数据库连接参数的服务迁移配置。"""
 
     model_config = SettingsConfigDict(
@@ -18,4 +18,5 @@ class MigrationSettings(PostgresSettings):
         frozen=True,
     )
 
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
+    timeseries_schema: str = DB_SCHEMA

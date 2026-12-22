@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 
+from lib.db import dialect_name_of
 from lib.errors import AppError
 from lib.utils.ids import uuid7
 from platform_server.apps.hvac.crud import (
@@ -95,11 +96,13 @@ class ObservedPublisher:
         """发布一个房间中独立映射的额外点位。Args: spec。"""
         forecast = _Forecast()
         async with self.database.session() as session:
-            await session.execute(
-                text(
-                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+            if dialect_name_of(session) == "postgresql":
+                await session.execute(
+                    text(
+                        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, "
+                        "READ ONLY"
+                    )
                 )
-            )
             targets = _extra_nodes(await get_view(session, spec.model), spec)
             if not targets:
                 return ObservedReceipt(

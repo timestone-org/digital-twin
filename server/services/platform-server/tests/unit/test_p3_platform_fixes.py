@@ -212,9 +212,14 @@ async def test_point_search_uses_keyword_path_with_zero_pending_without_model(
     async def fake_search(
         session: AsyncSession,
         parameters: point_semantic.PointSearchParameters,
+        *,
+        vector_session: AsyncSession | None = None,
     ) -> tuple[list[dict[str, object]], int]:
-        """记录检索参数并返回空结果。Args: session, parameters。"""
-        del session
+        """记录检索参数并返回空结果。
+
+        Args: session, parameters, vector_session。
+        """
+        del session, vector_session
         captured.append(parameters)
         return [], 0
 

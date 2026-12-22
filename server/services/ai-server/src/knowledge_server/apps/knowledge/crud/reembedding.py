@@ -5,19 +5,34 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, not_, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from knowledge_server.apps.knowledge.crud import content_lock
+from knowledge_server.apps.knowledge.crud.session_route import (
+    is_split_vector,
+    vector_session_of,
+)
 from knowledge_server.apps.knowledge.crud.vector_format import (
     literal,
     vector_statement,
 )
 from knowledge_server.apps.knowledge.models import (
     KnowledgeBase,
+    KnowledgeChunk,
+    KnowledgeDocument,
     ReembeddingAudit,
     ReembeddingJob,
 )
 from knowledge_server.settings import WIDE_EMBEDDING_DIMENSIONS
+from lib.db import (
+    RowLockMode,
+    clock_now_expr,
+    count_where,
+    dialect_name_of,
+    lock_rows,
+    utc_now,
+)
 from lib.utils.ids import uuid7
 
 ACTIVE = ("pending", "running")  # 在途任务状态集合
@@ -30,22 +45,6 @@ class Corpus:
     documents: int
     chunks: int
     unready: int
-
-
-# 统计库文档与块数的 SQL 语句
-_COUNTS = text("""
-    SELECT count(*) AS documents, coalesce(sum(rows.n), 0) AS chunks,
-           count(*) FILTER (WHERE (d.status != 'ready' AND NOT
-                (d.status='failed' AND d.embedding_deferred IS TRUE))
-                             OR rows.n IS NULL
-                             OR d.chunk_count != rows.n) AS unready
-    FROM knowledge.kb_documents d
-    LEFT JOIN (
-        SELECT document_id, count(*) AS n FROM knowledge.kb_chunks
-        WHERE base_id = :base GROUP BY document_id
-    ) rows ON rows.document_id = d.id WHERE d.base_id = :base
-      AND d.source_revision_state IS DISTINCT FROM 'historical'
-""")
 
 
 # 查询向量列共同物理维数的 SQL 语句
@@ -65,27 +64,75 @@ async def index_dimensions(
     session: AsyncSession, dimensions: int = 0
 ) -> int | None:
     """读取行向量、代次和摄取暂存的共同物理维数。Args: session, dimensions。"""
-    value = await session.scalar(vector_statement(_VECTOR_WIDTH, dimensions))
+    value = await vector_session_of(session).scalar(
+        vector_statement(_VECTOR_WIDTH, dimensions)
+    )
     return value if isinstance(value, int) else None
 
 
 async def corpus(session: AsyncSession, base_id: uuid.UUID) -> Corpus:
     """统计每篇文档已持久化的原文块。Args: session, base_id。"""
-    rows = await session.execute(_COUNTS, {"base": base_id})
-    documents, chunks, unready = rows.tuples().one()
-    return Corpus(int(documents), int(chunks), int(unready))
+    chunk_counts = (
+        select(
+            KnowledgeChunk.document_id.label("document_id"),
+            func.count().label("chunk_rows"),
+        )
+        .where(KnowledgeChunk.base_id == base_id)
+        .group_by(KnowledgeChunk.document_id)
+        .subquery("chunk_counts")
+    )
+    unready_cond = or_(
+        and_(
+            KnowledgeDocument.status != "ready",
+            not_(
+                and_(
+                    KnowledgeDocument.status == "failed",
+                    KnowledgeDocument.embedding_deferred.is_(True),
+                )
+            ),
+        ),
+        chunk_counts.c.chunk_rows.is_(None),
+        KnowledgeDocument.chunk_count != chunk_counts.c.chunk_rows,
+    )
+    row = (
+        (
+            await session.execute(
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(chunk_counts.c.chunk_rows), 0),
+                    count_where(unready_cond),
+                )
+                .select_from(KnowledgeDocument)
+                .outerjoin(
+                    chunk_counts,
+                    chunk_counts.c.document_id == KnowledgeDocument.id,
+                )
+                .where(
+                    KnowledgeDocument.base_id == base_id,
+                    KnowledgeDocument.source_revision_state.is_distinct_from(
+                        "historical"
+                    ),
+                )
+            )
+        )
+        .tuples()
+        .one()
+    )
+    return Corpus(int(row[0]), int(row[1]), int(row[2]))
 
 
 async def lock_base(
     session: AsyncSession, base_id: uuid.UUID
 ) -> KnowledgeBase | None:
     """串行化同库内容修订与代次操作。Args: session, base_id。"""
-    return await session.scalar(
+    statement = lock_rows(
         select(KnowledgeBase)
         .where(KnowledgeBase.id == base_id)
-        .with_for_update(key_share=True)
-        .execution_options(populate_existing=True)
+        .execution_options(populate_existing=True),
+        dialect_name=dialect_name_of(session),
+        mode=RowLockMode.NO_KEY_UPDATE,
     )
+    return await session.scalar(statement)
 
 
 async def active(
@@ -184,7 +231,7 @@ async def claim(
     session: AsyncSession, lease_seconds: int
 ) -> ReembeddingJob | None:
     """认领下一批或接手到期任务。Args: session, lease_seconds。"""
-    now = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+    now = (await session.execute(select(clock_now_expr(session)))).scalar_one()
     row = await session.scalar(
         select(ReembeddingJob)
         .where(
@@ -219,7 +266,7 @@ async def owns(
             ReembeddingJob.id == job_id,
             ReembeddingJob.status == "running",
             ReembeddingJob.lease_token == token,
-            ReembeddingJob.lease_expires_at > func.clock_timestamp(),
+            ReembeddingJob.lease_expires_at > clock_now_expr(session),
         )
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -230,6 +277,34 @@ async def remaining(
     session: AsyncSession, job: ReembeddingJob, limit: int
 ) -> list[tuple[uuid.UUID, str]]:
     """按固定顺序读取尚无目标向量的原文。Args: session, job, limit。"""
+    if is_split_vector(session):
+        cursor_statement = text(
+            "SELECT chunk_id FROM knowledge.kb_generation_embeddings "
+            "WHERE generation_id = :job "
+            "ORDER BY chunk_id DESC LIMIT 1"
+        )
+        cursor_id = await vector_session_of(session).scalar(
+            vector_statement(cursor_statement, job.target_dimensions),
+            {"job": job.id},
+        )
+        query = (
+            select(KnowledgeChunk.id, KnowledgeChunk.text)
+            .join(
+                KnowledgeDocument,
+                KnowledgeDocument.id == KnowledgeChunk.document_id,
+            )
+            .where(
+                KnowledgeChunk.base_id == job.base_id,
+                KnowledgeDocument.source_revision_state.is_distinct_from(
+                    "historical"
+                ),
+            )
+            .order_by(KnowledgeChunk.id)
+        )
+        if cursor_id is not None:
+            query = query.where(KnowledgeChunk.id > cursor_id)
+        rows = (await session.execute(query.limit(limit))).tuples().all()
+        return [(identity, body) for identity, body in rows]
     statement = text("""
         SELECT c.id, c.text FROM knowledge.kb_chunks c
         JOIN knowledge.kb_documents d ON d.id=c.document_id
@@ -262,7 +337,7 @@ async def put_vectors(
         ON CONFLICT(generation_id,chunk_id)
             DO UPDATE SET embedding=EXCLUDED.embedding
     """)
-    await session.execute(
+    await vector_session_of(session).execute(
         vector_statement(statement, len(rows[0][1])),
         [
             {
@@ -283,7 +358,7 @@ async def count_vectors(
         "SELECT count(*) FROM knowledge.kb_generation_embeddings "
         "WHERE generation_id=:id"
     )
-    answer = await session.scalar(
+    answer = await vector_session_of(session).scalar(
         vector_statement(statement, dimensions), {"id": identity}
     )
     return int(answer or 0)
@@ -291,6 +366,8 @@ async def count_vectors(
 
 async def sweep(session: AsyncSession, limit: int) -> int:
     """分批移除未发布的失败、已取消或已替换代次的向量。Args: session, limit。"""
+    if is_split_vector(session):
+        return await _sweep_split(session, limit)
     legacy = await _sweep_layout(session, limit, limit, 0)
     wide = await _sweep_layout(
         session,
@@ -299,6 +376,125 @@ async def sweep(session: AsyncSession, limit: int) -> int:
         WIDE_EMBEDDING_DIMENSIONS,
     )
     return sum(legacy) + sum(wide)
+
+
+async def _sweep_split_stage(
+    session: AsyncSession,
+    vector_session: AsyncSession,
+    *,
+    dimensions: int,
+    stage_quota: int,
+) -> int:
+    """分库模式下先查独立向量库过期暂存文档，再核对状态并批量清理。
+
+    Args: session, vector_session, dimensions, stage_quota。
+    """
+    if stage_quota <= 0:
+        return 0
+    aged_docs = list(
+        (
+            await vector_session.scalars(
+                vector_statement(
+                    text(
+                        "SELECT DISTINCT document_id "
+                        "FROM knowledge.kb_ingest_vectors "
+                        "WHERE created_at < now() - interval '1 hour' "
+                        "LIMIT 200"
+                    ),
+                    dimensions,
+                )
+            )
+        ).all()
+    )
+    if not aged_docs:
+        return 0
+    finished_docs = list(
+        (
+            await session.scalars(
+                select(KnowledgeDocument.id).where(
+                    KnowledgeDocument.id.in_(aged_docs),
+                    KnowledgeDocument.status.in_(("ready", "failed")),
+                )
+            )
+        ).all()
+    )
+    if not finished_docs:
+        return 0
+    stage_sql = text("""
+        DELETE FROM knowledge.kb_ingest_vectors s
+        USING (
+          SELECT document_id, attempt, ordinal
+          FROM knowledge.kb_ingest_vectors
+          WHERE document_id = ANY(CAST(:docs AS uuid[]))
+            AND created_at < now() - interval '1 hour'
+          LIMIT :limit FOR UPDATE SKIP LOCKED
+        ) old
+        WHERE (s.document_id, s.attempt, s.ordinal) =
+              (old.document_id, old.attempt, old.ordinal)
+        RETURNING s.ordinal
+    """)
+    rows = await vector_session.execute(
+        vector_statement(stage_sql, dimensions),
+        {"docs": finished_docs, "limit": stage_quota},
+    )
+    return len(rows.all())
+
+
+async def _sweep_split(session: AsyncSession, limit: int) -> int:
+    """分库模式下分别按代次与过期暂存文档定向清理向量库残余。
+
+    Args: session, limit。
+    """
+    stale_generations = list(
+        (
+            await session.scalars(
+                select(ReembeddingJob.id)
+                .join(
+                    KnowledgeBase,
+                    KnowledgeBase.id == ReembeddingJob.base_id,
+                )
+                .where(
+                    ReembeddingJob.status.in_(
+                        ("failed", "cancelled", "succeeded")
+                    ),
+                    KnowledgeBase.active_embedding_generation_id.is_distinct_from(
+                        ReembeddingJob.id
+                    ),
+                )
+                .limit(200)
+            )
+        ).all()
+    )
+    vector_session = vector_session_of(session)
+    removed_gen = 0
+    removed_stage = 0
+    for dimensions in (0, WIDE_EMBEDDING_DIMENSIONS):
+        gen_quota = max(0, limit - removed_gen)
+        if stale_generations and gen_quota > 0:
+            gen_sql = text("""
+                DELETE FROM knowledge.kb_generation_embeddings e
+                USING (
+                  SELECT generation_id, chunk_id
+                  FROM knowledge.kb_generation_embeddings
+                  WHERE generation_id = ANY(CAST(:generations AS uuid[]))
+                  LIMIT :limit FOR UPDATE SKIP LOCKED
+                ) old
+                WHERE e.generation_id = old.generation_id
+                  AND e.chunk_id = old.chunk_id
+                RETURNING e.chunk_id
+            """)
+            rows = await vector_session.execute(
+                vector_statement(gen_sql, dimensions),
+                {"generations": stale_generations, "limit": gen_quota},
+            )
+            removed_gen += len(rows.all())
+        removed_stage += await _sweep_split_stage(
+            session,
+            vector_session,
+            dimensions=dimensions,
+            stage_quota=max(0, limit - removed_stage),
+        )
+    return removed_gen + removed_stage
 
 
 async def _sweep_layout(
@@ -353,50 +549,82 @@ async def complete_deferred_documents(
 ) -> None:
     """切换时完成已经解析并有全量目标向量的文档。Args: session, base_id。"""
     await session.execute(
-        text("""
-        UPDATE knowledge.kb_documents
-        SET status='ready', embedding_deferred=false, failure_reason='',
-            ready_at=now(), updated_at=now()
-        WHERE base_id=:base AND status='failed' AND embedding_deferred IS TRUE
-          AND source_revision_state IS DISTINCT FROM 'historical'
-    """),
-        {"base": base_id},
+        update(KnowledgeDocument)
+        .where(
+            KnowledgeDocument.base_id == base_id,
+            KnowledgeDocument.status == "failed",
+            KnowledgeDocument.embedding_deferred.is_(True),
+            KnowledgeDocument.source_revision_state.is_distinct_from(
+                "historical"
+            ),
+        )
+        .values(
+            status="ready",
+            embedding_deferred=False,
+            failure_reason="",
+            ready_at=utc_now(),
+            updated_at=utc_now(),
+        )
     )
+    await content_lock.bump_content_revision(session, (base_id,))
 
 
 async def deferred_are_writable(
     session: AsyncSession, base_id: uuid.UUID
 ) -> bool:
     """已拿库锁时不等待其他写者占用的文档。Args: session, base_id。"""
-    result = await session.scalar(
-        text("""
-        WITH wanted AS MATERIALIZED (
-          SELECT id FROM knowledge.kb_documents
-          WHERE base_id=:base AND status='failed' AND embedding_deferred IS TRUE
-          AND source_revision_state IS DISTINCT FROM 'historical'
-        ), locked AS MATERIALIZED (
-          SELECT d.id FROM knowledge.kb_documents d JOIN wanted w ON w.id=d.id
-          ORDER BY d.id FOR NO KEY UPDATE OF d SKIP LOCKED
-        )
-        SELECT (SELECT count(*) FROM locked)=(SELECT count(*) FROM wanted)
-    """),
-        {"base": base_id},
+    wanted = list(
+        (
+            await session.scalars(
+                select(KnowledgeDocument.id).where(
+                    KnowledgeDocument.base_id == base_id,
+                    KnowledgeDocument.status == "failed",
+                    KnowledgeDocument.embedding_deferred.is_(True),
+                    KnowledgeDocument.source_revision_state.is_distinct_from(
+                        "historical"
+                    ),
+                )
+            )
+        ).all()
     )
-    return bool(result)
+    if not wanted:
+        return True
+    locked = list(
+        (
+            await session.scalars(
+                lock_rows(
+                    select(KnowledgeDocument.id)
+                    .where(KnowledgeDocument.id.in_(wanted))
+                    .order_by(KnowledgeDocument.id),
+                    dialect_name=dialect_name_of(session),
+                    mode=RowLockMode.NO_KEY_UPDATE,
+                    is_skip_locked=True,
+                )
+            )
+        ).all()
+    )
+    return len(locked) == len(wanted)
 
 
 async def chunks_are_referenceable(
     session: AsyncSession, base_id: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> bool:
     """在插入向量外键前非阻塞核对本批所有块。Args: session, base_id, ids。"""
-    result = await session.scalar(
-        text("""
-        SELECT count(*) FROM (
-          SELECT id FROM knowledge.kb_chunks
-          WHERE base_id=:base AND id=ANY(CAST(:ids AS uuid[]))
-          ORDER BY id FOR KEY SHARE SKIP LOCKED
-        ) locked
-    """),
-        {"base": base_id, "ids": list(ids)},
-    )
-    return result == len(ids)
+    if not ids:
+        return True
+    locked = (
+        await session.scalars(
+            lock_rows(
+                select(KnowledgeChunk.id)
+                .where(
+                    KnowledgeChunk.base_id == base_id,
+                    KnowledgeChunk.id.in_(ids),
+                )
+                .order_by(KnowledgeChunk.id),
+                dialect_name=dialect_name_of(session),
+                mode=RowLockMode.KEY_SHARED,
+                is_skip_locked=True,
+            )
+        )
+    ).all()
+    return len(locked) == len(ids)

@@ -26,7 +26,11 @@ def point_search(
     ] = True,
 ) -> PointSearch:
     """创建点位搜索服务，支持关闭语义检索。Args: container, semantic。"""
-    return PointSearch(container.database, container.ai if semantic else None)
+    return PointSearch(
+        container.database,
+        container.ai if semantic else None,
+        vector_database=container.resolved_vector_database,
+    )
 
 
 @router.get(

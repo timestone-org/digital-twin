@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import LIKE_ESCAPE, escape_like
+from lib.db import LIKE_ESCAPE, escape_like, ilike_ci
 from platform_server.apps.assets.models.asset import Asset
 from platform_server.apps.assets.models.asset_effect import AssetModelEffect
 from platform_server.apps.assets.models.effect_plugin import (
@@ -93,9 +93,9 @@ def _apply_filters(stmt: Any, query: PluginQuery) -> Any:
         pattern = f"%{escape_like(query.keyword)}%"
         stmt = stmt.where(
             or_(
-                EffectPlugin.name.ilike(pattern, escape=LIKE_ESCAPE),
-                EffectPlugin.slug.ilike(pattern, escape=LIKE_ESCAPE),
-                EffectPlugin.description.ilike(pattern, escape=LIKE_ESCAPE),
+                ilike_ci(EffectPlugin.name, pattern, escape=LIKE_ESCAPE),
+                ilike_ci(EffectPlugin.slug, pattern, escape=LIKE_ESCAPE),
+                ilike_ci(EffectPlugin.description, pattern, escape=LIKE_ESCAPE),
             )
         )
     return stmt

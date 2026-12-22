@@ -25,7 +25,10 @@ from platform_server.apps.dataset.services.retention_run import (
     reindex_span,
     sweep_table,
 )
-from platform_server.apps.dataset.services.sessions import Sessions
+from platform_server.apps.dataset.services.sessions import (
+    Sessions,
+    relational_sessions_of,
+)
 from platform_server.apps.runtime_params.services import (
     SECTION_DATASET,
     param_service,
@@ -214,7 +217,9 @@ class DatasetRetention:
 
     async def _read_knobs(self) -> RetentionKnobs:
         """读取本周期有效的保留期清理运行参数。"""
-        async with self._context.database.session() as session:
+        async with relational_sessions_of(
+            self._context.database
+        ).session() as session:
             values = await param_service.effective_values(
                 session,
                 settings=self._context.settings,

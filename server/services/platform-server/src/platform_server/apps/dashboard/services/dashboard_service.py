@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import DbErrorKind, classify_db_error, dialect_name_of
 from lib.logging import get_logger
 from lib.web import Page, PageParams
 from platform_server.apps.dashboard.crud import dashboard_crud
@@ -224,7 +225,15 @@ async def locked_dashboard(
     try:
         dashboard = await dashboard_crud.get_locked(session, dashboard_id)
     except DBAPIError as error:
-        if getattr(error.orig, "sqlstate", None) not in LOCK_WAIT_EXPIRED:
+        classified = classify_db_error(
+            error, dialect_name=dialect_name_of(session)
+        )
+        is_lock_expired = (
+            classified.kind
+            in {DbErrorKind.LOCK_TIMEOUT, DbErrorKind.STATEMENT_TIMEOUT}
+            or getattr(error.orig, "sqlstate", None) in LOCK_WAIT_EXPIRED
+        )
+        if not is_lock_expired:
             raise
         raise VersionConflict(
             "大屏正被其他人保存，请稍后重新加载再试"

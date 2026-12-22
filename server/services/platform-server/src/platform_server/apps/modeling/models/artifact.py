@@ -10,10 +10,14 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_uuid,
+)
 from platform_server.apps.modeling.models.base import Base, CreatedAtMixin
 
 
@@ -23,13 +27,15 @@ class ModelingModelArtifact(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "modeling_model_artifacts"
 
     model_version_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
     object_key: Mapped[str] = mapped_column(Text, nullable=False)
     digest: Mapped[str] = mapped_column(Text, nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     format_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    runtime_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    runtime_json: Mapped[dict[str, Any]] = mapped_column(
+        portable_json(), nullable=False
+    )
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -46,7 +52,10 @@ class ModelingModelArtifact(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
         CheckConstraint("size_bytes > 0", name="size_positive"),
         CheckConstraint("format_version >= 1", name="format_version_valid"),
         CheckConstraint(
-            "jsonb_typeof(runtime_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(runtime_json) = 'object'",
+                mysql="JSON_TYPE(runtime_json) = 'OBJECT'",
+            ),
             name="runtime_is_an_object",
         ),
     )

@@ -45,6 +45,7 @@ from platform_server.apps.dataset.services.live_publisher import (
     DatabaseDatasetLookup,
     DatasetEventPublisher,
 )
+from platform_server.apps.dataset.services.sessions import PairedSessions
 from platform_server.apps.dataset.services.topic_reconcile import (
     DatabaseTableIndex,
     DatasetTopicReconciler,
@@ -277,7 +278,9 @@ def build_runtime(container: Container) -> PublisherRuntime:
     settings = container.settings
     dirty_feed = DatasetDirtyFeed(popper=container.cache)
     dataset_lookup = DatabaseDatasetLookup(
-        database=container.database,
+        database=PairedSessions(
+            container.database, container.resolved_timeseries_database
+        ),
         latest_cache=container.dataset.latest_cache,
     )
     return PublisherRuntime(
@@ -313,7 +316,9 @@ def _dashboard_lane(
         snapshots=container.snapshots,
         realtime=container.realtime,
         options=PublishOptions(max_items=settings.publish_max_items),
-        states=SourceStateSource(container.history),
+        states=SourceStateSource(
+            container.history, database=container.state_database
+        ),
         datasets=dataset_lookup,
         dirty_feed=dirty_feed,
     )
@@ -352,7 +357,9 @@ def _collect_lane(container: Container) -> Lane:
             batch_points=settings.collect_live_max_points,
             plan_ttl_s=settings.collect_live_plan_ttl_s,
         ),
-        states=SourceStateSource(container.history),
+        states=SourceStateSource(
+            container.history, database=container.state_database
+        ),
     )
     reconciler = CollectTopicReconciler(
         sources=DatabaseSourceIndex(database=container.database),

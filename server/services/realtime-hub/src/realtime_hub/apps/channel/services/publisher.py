@@ -92,9 +92,13 @@ class PublishService:
                     f"单条推送最多 {self._max_items} 个条目，请分片后重试"
                 )
         now = utcnow()
-        seqs: list[tuple[PublishEntry, int]] = []
+        indexed_entries = list(enumerate(entries))
+        ordered_entries = sorted(
+            indexed_entries, key=lambda pair: pair[1].topic
+        )
+        assigned: dict[int, int] = {}
         async with self._database.session() as session:
-            for entry in entries:
+            for index, entry in ordered_entries:
                 seq = (
                     await self._topics.current_seq(session, entry.topic)
                     if entry.target_connections
@@ -106,7 +110,10 @@ class PublishService:
                     raise TopicNotDeclared(
                         f"主题 {entry.topic} 未登记，无法推送"
                     )
-                seqs.append((entry, seq))
+                assigned[index] = seq
+        seqs: list[tuple[PublishEntry, int]] = [
+            (entry, assigned[index]) for index, entry in indexed_entries
+        ]
 
         published: list[tuple[str, int]] = []
         for entry, seq in seqs:

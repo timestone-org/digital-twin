@@ -8,13 +8,16 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Numeric,
-    Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.hvac.datasets import limitable_metric_keys
 from platform_server.apps.hvac.models.base import Base
 
@@ -32,11 +35,11 @@ class AcMetricLimit(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hvac_ac_metric_limits"
 
     ac_unit_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_units.id"),
         nullable=False,
     )
-    metric: Mapped[str] = mapped_column(Text, nullable=False)
+    metric: Mapped[str] = mapped_column(portable_key_string(64), nullable=False)
     lower_limit: Mapped[Decimal | None] = mapped_column(
         Numeric(LIMIT_PRECISION, LIMIT_SCALE), nullable=True
     )

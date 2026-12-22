@@ -9,10 +9,15 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.hvac.datasets import dataset_keys
 from platform_server.apps.hvac.models.base import Base
 
@@ -28,11 +33,13 @@ class AcDataBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hvac_ac_data_bindings"
 
     ac_unit_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_units.id"),
         nullable=False,
     )
-    dataset: Mapped[str] = mapped_column(Text, nullable=False)
+    dataset: Mapped[str] = mapped_column(
+        portable_key_string(64), nullable=False
+    )
     source_object: Mapped[str] = mapped_column(Text, nullable=False)
 
     __table_args__ = (
@@ -45,7 +52,16 @@ class AcDataBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"dataset IN ({_DATASET_VALUES})", name="dataset_known"
         ),
         CheckConstraint(
-            f"length(source_object) BETWEEN 1 AND {MAX_SOURCE_OBJECT_LENGTH}",
+            DialectSql(
+                postgresql=(
+                    f"length(source_object) BETWEEN 1 AND "
+                    f"{MAX_SOURCE_OBJECT_LENGTH}"
+                ),
+                mysql=(
+                    f"char_length(source_object) BETWEEN 1 AND "
+                    f"{MAX_SOURCE_OBJECT_LENGTH}"
+                ),
+            ),
             name="source_object_sized",
         ),
         Index("ix_hvac_ac_data_bindings_ac_unit_id", "ac_unit_id"),

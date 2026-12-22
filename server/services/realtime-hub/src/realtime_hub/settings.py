@@ -3,7 +3,7 @@
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import SettingsConfigDict
 
-from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
+from lib.config import HttpAppSettings, RedisSettings, RelationalDbSettings
 
 SERVICE_NAME = "realtime-hub"  # 服务名称
 API_PREFIX = "/api/v1/realtime"  # 对外路由前缀
@@ -17,7 +17,7 @@ _MIN_JWT_SECRET_BYTES = 32  # JWT 密钥最小字节长度
 _DISABLED_SECRET_SENTINELS = frozenset({"", "null", "none", "false", "off"})
 
 
-class MigrationSettings(PostgresSettings):
+class MigrationSettings(RelationalDbSettings):
     """数据库迁移所需的最小配置。"""
 
     model_config = SettingsConfigDict(
@@ -28,10 +28,10 @@ class MigrationSettings(PostgresSettings):
         frozen=True,
     )
 
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
 
 
-class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
+class Settings(HttpAppSettings, RelationalDbSettings, RedisSettings):
     """realtime-hub 进程运行配置。"""
 
     model_config = SettingsConfigDict(
@@ -44,7 +44,7 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
 
     app_name: str = SERVICE_NAME
     app_http_port: int = 8000
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
 
     edge_signing_secret: SecretStr = Field(min_length=32)
     edge_service_key: SecretStr = Field(min_length=32)

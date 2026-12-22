@@ -4,10 +4,14 @@ import uuid
 from typing import Any
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_uuid,
+)
 from platform_server.apps.dashboard.models.base import EMPTY_JSON, Base
 
 SNAPSHOT_SOURCE_ACTIONS = frozenset(  # 合法的快照来源动作枚举集合
@@ -28,7 +32,7 @@ class DashboardSnapshot(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "dashboard_snapshots"
 
     dashboard_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.dashboards.id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -37,12 +41,12 @@ class DashboardSnapshot(UuidPrimaryKeyMixin, TimestampMixin, Base):
     source_action: Mapped[str] = mapped_column(String(32), nullable=False)
     label: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     node_count: Mapped[int] = mapped_column(Integer, nullable=False)
     binding_count: Mapped[int] = mapped_column(Integer, nullable=False)
     document_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
 
     __table_args__ = (

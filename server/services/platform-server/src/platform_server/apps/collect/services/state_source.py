@@ -5,6 +5,10 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
+
+from sqlalchemy import Column, Integer, MetaData, Table, Text, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from collectwire import (
     ERROR_CATEGORY_COLUMN,
@@ -20,6 +24,7 @@ from collectwire import (
     STATES,
     UPDATED_COLUMN,
 )
+from lib.db import Database, portable_uuid, utc_datetime
 from lib.logging import get_logger
 from platform_server.apps.collect.crud import HistorySource
 from platform_server.apps.collect.errors import HistoryUnavailable
@@ -29,6 +34,25 @@ _logger = get_logger("platform.collect.state")
 LIVE_STATUS_TIMEOUT_S = 1.0  # 在线状态查询超时秒数
 
 STATE_TABLE = f"{HISTORY_SCHEMA}.{STATE_TABLE_NAME}"  # 采集运行态表限定名
+_STATE_METADATA = MetaData(schema=HISTORY_SCHEMA)  # 运行态表查询元数据
+
+
+def _state_column(name: str) -> Column[Any]:
+    """按运行态列名返回带跨方言类型的核心表列定义。Args: name。"""
+    if name == SOURCE_COLUMN:
+        return Column(name, portable_uuid())
+    if name == POINT_COUNT_COLUMN:
+        return Column(name, Integer())
+    if name == UPDATED_COLUMN:
+        return Column(name, utc_datetime())
+    return Column(name, Text())
+
+
+_STATE_CORE_TABLE = Table(  # 跨方言查询用运行态核心表定义
+    STATE_TABLE_NAME,
+    _STATE_METADATA,
+    *(_state_column(name) for name in STATE_COLUMNS),
+)
 
 # 批量查询数据源运行态语句
 _SELECT = (
@@ -66,6 +90,28 @@ class SourceStateSource:
     """按数据源批量读取采集运行态。"""
 
     history: HistorySource
+    database: Database | None = None
+
+    async def _fetch_rows(
+        self, source_ids: Sequence[uuid.UUID]
+    ) -> list[dict[str, object]]:
+        """优先经关系库核心表查询，未绑定独立关系库时回退只读历史源。
+
+        Args: source_ids。
+        """
+        if self.database is None:
+            return await self.history.fetch_all(
+                _SELECT, {"source_ids": [str(item) for item in source_ids]}
+            )
+        statement = select(_STATE_CORE_TABLE).where(
+            _STATE_CORE_TABLE.c[SOURCE_COLUMN].in_(list(source_ids))
+        )
+        try:
+            async with self.database.session() as session:
+                rows = await session.execute(statement)
+                return [dict(row) for row in rows.mappings().all()]
+        except SQLAlchemyError as error:
+            raise HistoryUnavailable("采集运行态暂时不可读") from error
 
     async def read(
         self, source_ids: Sequence[uuid.UUID], *, is_strict: bool = False
@@ -74,9 +120,7 @@ class SourceStateSource:
         if not source_ids:
             return {}
         try:
-            rows = await self.history.fetch_all(
-                _SELECT, {"source_ids": [str(item) for item in source_ids]}
-            )
+            rows = await self._fetch_rows(source_ids)
         except HistoryUnavailable as error:
             if is_strict:
                 raise

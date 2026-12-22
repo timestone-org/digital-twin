@@ -7,7 +7,6 @@ from typing import Any
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKeyConstraint,
     Index,
     Integer,
@@ -15,10 +14,17 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    DialectUniqueIndex,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.modeling.models.base import (
     Base,
     CreatedAtMixin,
@@ -44,11 +50,11 @@ class ModelingRun(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "modeling_runs"
 
     pipeline_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
-    status: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(portable_key_string(32), nullable=False)
     graph_snapshot: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False
+        portable_json(), nullable=False
     )
     trigger: Mapped[str] = mapped_column(Text, nullable=False)
     cancel_requested: Mapped[bool] = mapped_column(
@@ -64,16 +70,16 @@ class ModelingRun(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
         server_default=text("false"),
     )
     heartbeat_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     attempt: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
     started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     finished_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     row_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -83,11 +89,9 @@ class ModelingRun(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
         default=False,
         server_default=text("false"),
     )
-    source_latest_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    source_latest_at: Mapped[datetime | None] = mapped_column(utc_datetime())
     promotion_validation: Mapped[dict[str, object] | None] = mapped_column(
-        JSONB
+        portable_json()
     )
     error_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -96,14 +100,14 @@ class ModelingRun(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
     publication_status: Mapped[str | None] = mapped_column(Text, nullable=True)
     publication_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     dispatch_after: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     traceparent: Mapped[str | None] = mapped_column(Text, nullable=True)
     publication_expected_revision: Mapped[int | None] = mapped_column(
         Integer, nullable=True
     )
     publication_deployment_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True, index=True
+        portable_uuid(), nullable=True, index=True
     )
 
     __table_args__ = (
@@ -132,10 +136,17 @@ class ModelingRun(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
             f"status IN ({sql_values(RUN_STATUSES)})", name="status_known"
         ),
         CheckConstraint(
-            f"trigger IN ({sql_values(RUN_TRIGGERS)})", name="trigger_known"
+            DialectSql(
+                postgresql=f"trigger IN ({sql_values(RUN_TRIGGERS)})",
+                mysql=f"`trigger` IN ({sql_values(RUN_TRIGGERS)})",
+            ),
+            name="trigger_known",
         ),
         CheckConstraint(
-            "jsonb_typeof(graph_snapshot) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(graph_snapshot) = 'object'",
+                mysql="JSON_TYPE(graph_snapshot) = 'OBJECT'",
+            ),
             name="graph_snapshot_is_an_object",
         ),
         CheckConstraint("attempt >= 0", name="attempt_nonnegative"),
@@ -146,11 +157,14 @@ class ModelingRun(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
         CheckConstraint(
             "row_count IS NULL OR row_count >= 0", name="row_count_nonnegative"
         ),
-        Index(
+        DialectUniqueIndex(
             "uq_modeling_runs_one_active_per_pipeline",
             "pipeline_id",
-            unique=True,
             postgresql_where=text(_ACTIVE_STATUS_CLAUSE),
+            mysql_expressions=(
+                f"(CASE WHEN {_ACTIVE_STATUS_CLAUSE} "
+                "THEN pipeline_id ELSE NULL END)",
+            ),
         ),
         Index(
             "ix_modeling_runs_pipeline_id_created_at",
@@ -163,6 +177,20 @@ class ModelingRun(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
             "created_at",
             "id",
         ),
+        Index(
+            "ix_modeling_runs_status_dispatch_id",
+            "status",
+            "dispatch_after",
+            "id",
+        ),
+        Index("ix_modeling_runs_pipeline_status", "pipeline_id", "status"),
+        Index("ix_modeling_runs_status_heartbeat", "status", "heartbeat_at"),
+        Index(
+            "ix_modeling_runs_status_created_id",
+            "status",
+            "created_at",
+            "id",
+        ),
     )
 
 
@@ -171,37 +199,39 @@ class ModelingNodeRun(UuidPrimaryKeyMixin, EagerDefaultsMixin, Base):
 
     __tablename__ = "modeling_node_runs"
 
-    run_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+    run_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
+    node_id: Mapped[str] = mapped_column(
+        portable_key_string(255), nullable=False
     )
-    node_id: Mapped[str] = mapped_column(Text, nullable=False)
     operator: Mapped[str] = mapped_column(Text, nullable=False)
     alias: Mapped[str | None] = mapped_column(Text, nullable=True)
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     finished_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     fitted_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
-    io_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    io_json: Mapped[dict[str, Any] | None] = mapped_column(
+        portable_json(), nullable=True
+    )
     artifact_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     frames_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     report_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     preview_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     preview_truncated: Mapped[bool] = mapped_column(
         Boolean,

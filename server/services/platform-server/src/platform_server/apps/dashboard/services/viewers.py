@@ -3,12 +3,12 @@
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, cast
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from lib.db import Database
+from lib.db import Database, dialect_name_of, validate_namespace_identifier
 from lib.errors import DependencyUnavailable
 from lib.logging import get_logger
 from platform_server.apps.dashboard.services.topics import (
@@ -47,6 +47,26 @@ class ViewerSource(Protocol):
         ...
 
 
+def _translate_subscription_sql(database: Database, sql: str) -> str:
+    """在非 PostgreSQL 方言下按命名空间映射改写订阅表限定名。
+
+    Args: database, sql。
+    """
+    options = database.engine.sync_engine.get_execution_options()
+    raw_map = options.get("schema_translate_map")
+    if not isinstance(raw_map, Mapping):
+        return sql
+    translate_map = cast("Mapping[str, str]", raw_map)
+    physical = translate_map.get(SUBSCRIPTION_SCHEMA)
+    if not isinstance(physical, str) or not physical:
+        return sql
+    safe = validate_namespace_identifier(physical)
+    quoted_schema = (
+        f"`{safe}`" if database.dialect_name == "mysql" else f'"{safe}"'
+    )
+    return sql.replace(f"{SUBSCRIPTION_SCHEMA}.", f"{quoted_schema}.")
+
+
 @dataclass(frozen=True)
 class ReadOnlyViewerSource:
     """提供访问订阅表的只读查询数据源。"""
@@ -62,8 +82,12 @@ class ReadOnlyViewerSource:
         """
         try:
             async with self.database.session() as session:
-                await session.execute(_READ_ONLY)
-                rows = await session.execute(text(sql), dict(params))
+                if dialect_name_of(session) == "postgresql":
+                    await session.execute(_READ_ONLY)
+                    statement = sql
+                else:
+                    statement = _translate_subscription_sql(self.database, sql)
+                rows = await session.execute(text(statement), dict(params))
                 return [dict(row) for row in rows.mappings().all()]
         except SQLAlchemyError as error:
             raise DependencyUnavailable(

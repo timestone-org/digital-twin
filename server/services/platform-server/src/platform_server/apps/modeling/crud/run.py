@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
-from lib.db import CrudBase
+from lib.db import CrudBase, dialect_name_of, nulls_first
 from platform_server.apps.modeling.errors import RunAlreadyActive
 from platform_server.apps.modeling.models import (
     ModelingModelVersion,
@@ -49,7 +49,11 @@ class RunCrud(CrudBase[ModelingRun]):
                 ),
             )
             .order_by(
-                ModelingRun.dispatch_after.asc().nulls_first(), ModelingRun.id
+                *nulls_first(
+                    ModelingRun.dispatch_after,
+                    dialect_name=dialect_name_of(session),
+                ),
+                ModelingRun.id,
             )
             .limit(1)
             .with_for_update(skip_locked=True)
@@ -162,9 +166,10 @@ class RunCrud(CrudBase[ModelingRun]):
         )
         if exclude:
             statement = statement.where(ModelingRun.id.not_in(exclude))
-        beyond = (
-            statement.order_by(*NEWEST_FIRST).offset(max(0, keep)).subquery()
-        )
+        ordered = statement.order_by(*NEWEST_FIRST).offset(max(0, keep))
+        if dialect_name_of(session) != "postgresql":
+            ordered = ordered.limit(2**63 - 1)
+        beyond = ordered.subquery()
         rows = await session.execute(
             select(beyond.c.id).where(
                 or_(

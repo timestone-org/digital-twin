@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from integration.ac_frozen_version_fixture import seed_workflow_version
 from integration.legacy_hvac.training import train
+from lib.db import dialect_name_of, json_text
 from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_READY,
 )
@@ -205,10 +206,15 @@ async def cleanup_committed_room(session: AsyncSession, room: Seeded) -> None:
         )
     )
     all_batches = [str(b) for b in (*startup_batches, *shutdown_batches)]
+    dialect_name = dialect_name_of(session)
     await session.execute(
         delete(AcDispatch).where(
-            AcDispatch.fields["model_id"].astext.in_([str(m) for m in models])
-            | AcDispatch.fields["batch_id"].astext.in_(all_batches)
+            json_text(
+                AcDispatch.fields, "model_id", dialect_name=dialect_name
+            ).in_([str(m) for m in models])
+            | json_text(
+                AcDispatch.fields, "batch_id", dialect_name=dialect_name
+            ).in_(all_batches)
         )
     )
     units = select(AcUnit.id).where(AcUnit.room_id == room.room_id)

@@ -9,17 +9,22 @@ from datetime import datetime
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKeyConstraint,
     Index,
     Integer,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.modeling.models.base import Base, CreatedAtMixin
 
 CODE_PATTERN = r"^[a-z0-9][a-z0-9-]{1,62}$"  # 部署 URL 段格式
@@ -33,12 +38,12 @@ class ModelingDeployment(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "modeling_deployments"
 
-    code: Mapped[str] = mapped_column(Text, nullable=False)
+    code: Mapped[str] = mapped_column(portable_key_string(64), nullable=False)
     model_version_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     rule_version_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -53,7 +58,7 @@ class ModelingDeployment(UuidPrimaryKeyMixin, TimestampMixin, Base):
         Integer, nullable=False, default=60
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     created_by_name: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -84,7 +89,11 @@ class ModelingDeployment(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         UniqueConstraint("code", name="uq_modeling_deployments_code"),
         CheckConstraint(
-            f"code ~ '{CODE_PATTERN}'", name="code_is_a_url_segment"
+            DialectSql(
+                postgresql=f"code ~ '{CODE_PATTERN}'",
+                mysql=f"REGEXP_LIKE(code, '{CODE_PATTERN}')",
+            ),
+            name="code_is_a_url_segment",
         ),
         CheckConstraint("length(name) > 0", name="name_nonempty"),
         CheckConstraint(
@@ -95,6 +104,8 @@ class ModelingDeployment(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"rate_limit_per_minute BETWEEN 1 AND {MAX_RATE_CEILING}",
             name="rate_limit_in_range",
         ),
+        Index("ix_modeling_deployments_model_version_id", "model_version_id"),
+        Index("ix_modeling_deployments_rule_version_id", "rule_version_id"),
     )
 
 
@@ -104,22 +115,24 @@ class ModelingApiKey(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "modeling_api_keys"
 
     deployment_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     key_prefix: Mapped[str] = mapped_column(Text, nullable=False)
-    key_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    key_hash: Mapped[str] = mapped_column(
+        portable_key_string(64), nullable=False
+    )
     expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     revoked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     last_used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     created_by_name: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -144,13 +157,13 @@ class ModelingCallLog(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
     __tablename__ = "modeling_call_logs"
 
     deployment_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
     api_key_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     account_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     external_operator_id: Mapped[str | None] = mapped_column(
         Text, nullable=True
@@ -181,4 +194,5 @@ class ModelingCallLog(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
             "deployment_id",
             "created_at",
         ),
+        Index("ix_modeling_call_logs_api_key_id", "api_key_id"),
     )

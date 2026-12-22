@@ -2,11 +2,12 @@
 
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, LargeBinary, Text, Uuid
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import CheckConstraint, ForeignKey, LargeBinary, Text
+from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.schema import conv
 
+from lib.db import portable_array, portable_key_string, portable_uuid
 from platform_server.apps.hvac.models.base import Base
 
 # 允许绑定的预测用途取值约束
@@ -20,13 +21,17 @@ class AcWorkflowBinding(Base):
     __table_args__ = (CheckConstraint(_KIND_CHECK, name="kind"),)
 
     model_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid,
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_models.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    kind: Mapped[str] = mapped_column(Text, primary_key=True)
-    serial: Mapped[str] = mapped_column(Text, primary_key=True)
-    model_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    kind: Mapped[str] = mapped_column(portable_key_string(32), primary_key=True)
+    serial: Mapped[str] = mapped_column(
+        portable_key_string(128), primary_key=True
+    )
+    model_version_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(), nullable=False
+    )
     updated_by: Mapped[str] = mapped_column(Text, nullable=False)
 
 
@@ -39,16 +44,21 @@ class AcWorkflowCombinationBinding(Base):
     )
 
     model_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid,
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_models.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(portable_key_string(32), primary_key=True)
     scope_digest: Mapped[bytes] = mapped_column(
-        LargeBinary(32), primary_key=True
+        LargeBinary(32)
+        .with_variant(mysql_dialect.VARBINARY(32), "mysql")
+        .with_variant(mysql_dialect.VARBINARY(32), "mariadb"),
+        primary_key=True,
     )
     running_set: Mapped[tuple[str, ...]] = mapped_column(
-        ARRAY(Text, as_tuple=True), nullable=False
+        portable_array(Text, is_frozen=True), nullable=False
     )
-    model_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    model_version_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(), nullable=False
+    )
     updated_by: Mapped[str] = mapped_column(Text, nullable=False)

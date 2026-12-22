@@ -1,12 +1,12 @@
 """部署、密钥与调用记录的数据访问。"""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, count_where, dialect_name_of
 from platform_server.apps.modeling.models import (
     ModelingApiKey,
     ModelingCallLog,
@@ -110,14 +110,18 @@ class CallLogCrud(CrudBase[ModelingCallLog]):
 
         Args: session, deployment_id, since。
         """
-        day = func.date_trunc("day", ModelingCallLog.created_at, "UTC")
+        day = (
+            func.date_trunc("day", ModelingCallLog.created_at, "UTC")
+            if dialect_name_of(session) == "postgresql"
+            else func.date(ModelingCallLog.created_at)
+        )
         rows = await session.execute(
             select(
                 day.label("day"),
                 func.count().label("total"),
-                func.count()
-                .filter(ModelingCallLog.status >= _FAILED_FROM)
-                .label("failed"),
+                count_where(ModelingCallLog.status >= _FAILED_FROM).label(
+                    "failed"
+                ),
             )
             .where(ModelingCallLog.deployment_id == deployment_id)
             .where(ModelingCallLog.created_at >= since)
@@ -125,8 +129,16 @@ class CallLogCrud(CrudBase[ModelingCallLog]):
             .order_by(day.desc())
         )
         return [
-            (row.day, int(row.total), int(row.failed)) for row in rows.all()
+            (_normalize_utc_day(row.day), int(row.total), int(row.failed))
+            for row in rows.all()
         ]
+
+
+def _normalize_utc_day(day: datetime | date) -> datetime:
+    """将日期或时间戳统一转换为当日 UTC 零点时间。Args: day。"""
+    if isinstance(day, datetime):
+        return day
+    return datetime(day.year, day.month, day.day, tzinfo=UTC)
 
 
 deployment_crud = DeploymentCrud()

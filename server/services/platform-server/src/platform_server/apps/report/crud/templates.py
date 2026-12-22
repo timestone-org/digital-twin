@@ -2,9 +2,10 @@
 
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import ilike_ci, update_matching
 from platform_server.apps.report.models import (
     ReportAudit,
     ReportRender,
@@ -33,8 +34,8 @@ async def page(
             .replace("_", "\\_")
             + "%"
         )
-        matches = ReportTemplate.name.ilike(pattern, escape="\\") | (
-            ReportTemplate.code.ilike(pattern, escape="\\")
+        matches = ilike_ci(ReportTemplate.name, pattern, escape="\\") | (
+            ilike_ci(ReportTemplate.code, pattern, escape="\\")
         )
         query = query.where(matches)
         total_query = total_query.where(matches)
@@ -69,16 +70,16 @@ async def save_version(
 
     Args: session, template_id, version, changes。
     """
-    result = await session.execute(
-        update(ReportTemplate)
-        .where(
+    updated = await update_matching(
+        session,
+        ReportTemplate,
+        (
             ReportTemplate.id == template_id,
             ReportTemplate.row_version == version,
-        )
-        .values(**changes, row_version=ReportTemplate.row_version + 1)
-        .returning(ReportTemplate.id)
+        ),
+        {**changes, "row_version": ReportTemplate.row_version + 1},
     )
-    return result.scalar_one_or_none() is not None
+    return updated > 0
 
 
 async def has_children(session: AsyncSession, template_id: uuid.UUID) -> bool:

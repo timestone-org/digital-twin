@@ -44,9 +44,9 @@ from knowledge_server.apps.speech.services.funasr import FunAsrConfig
 from knowledge_server.llm_adapters import AdapterDeps, CatalogChatAdapter
 from knowledge_server.llm_purposes import PURPOSE_RERANK
 from knowledge_server.schema import SchemaFacts
-from knowledge_server.settings import ROLE_WORKER, Settings
+from knowledge_server.settings import DB_SCHEMA, ROLE_WORKER, Settings
 from lib.cache import Cache
-from lib.db import Database, PoolProfile
+from lib.db import Database
 from lib.idempotency import IdempotencyStore
 from lib.objectstore import ObjectStore, create_object_store
 from lib.resilience import CircuitBreaker
@@ -90,6 +90,12 @@ class Container:
     ingest_consumer_nonce: uuid.UUID = field(default_factory=uuid.uuid4)
     skills: SkillCatalog | None = None
     identity: IdentityRefresher | None = None  # 委托身份续签入口
+    vector_database: Database | None = None  # 独立向量库连接池；同库时复用主库
+
+    @property
+    def vector_db(self) -> Database:
+        """返回知识库向量检索与写入使用的数据库连接池。"""
+        return self.vector_database or self.database
 
     def external_parsers(self) -> tuple[ExternalParserBackend, ...]:
         """基于当前目录快照装配外部文档解析后端。"""
@@ -123,20 +129,33 @@ class Container:
 
 
 def _build_database(settings: Settings) -> Database:
-    """按配置创建数据库连接管理器。
+    """按配置创建关系数据库连接管理器。
 
     Args: settings。
     """
     return Database(
         dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=settings.postgres_pool_size,
-            max_overflow=settings.postgres_pool_overflow,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
+        profile=settings.db_pool_profile(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map(
+            (DB_SCHEMA, "platform")
         ),
-        search_path=settings.postgres_schema,
+    )
+
+
+def _build_vector_database(
+    settings: Settings, relational: Database
+) -> Database:
+    """按配置返回独立向量数据库连接池，同库部署时复用关系库。
+
+    Args: settings, relational。
+    """
+    if not settings.has_dedicated_vector_db():
+        return relational
+    return Database(
+        dsn=settings.vector_dsn(),
+        profile=settings.vector_pool_profile(),
+        search_path=settings.vector_schema,
     )
 
 
@@ -166,10 +185,13 @@ def build_container(
         reset_after_s=settings.model_breaker_reset_s,
     )
     chat_adapter = _chat_adapter(settings, clients)
+    database = _build_database(settings)
+    vector_database = _build_vector_database(settings, database)
     return Container(
         settings=settings,
         skills=_build_skills(settings),
-        database=_build_database(settings),
+        database=database,
+        vector_database=vector_database,
         cache=cache,
         idempotency=IdempotencyStore.for_database_writes(
             cache, IDEMPOTENCY_NAMESPACE

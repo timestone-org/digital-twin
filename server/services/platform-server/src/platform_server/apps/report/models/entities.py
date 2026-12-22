@@ -5,21 +5,29 @@ from datetime import datetime
 from typing import ClassVar
 
 from sqlalchemy import (
-    JSON,
     Boolean,
-    DateTime,
     ForeignKey,
     Integer,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.report.models.base import Base
 
-_JSON = JSON().with_variant(JSONB(), "postgresql")  # 跨方言 JSON 列类型
+_JSON = portable_json()  # 跨方言 JSON 列类型
+_CODE_MAX_LENGTH = 64  # 报告模板与连接编码最大长度
+_BUCKET_KEY_MAX_LENGTH = 64  # 报告统计周期标识最大长度
+_STATUS_MAX_LENGTH = 32  # 报告渲染状态最大长度
+_REQUEST_KEY_MAX_LENGTH = 128  # 报告请求幂等键最大长度
 
 
 class EagerDefaultsMixin:
@@ -35,7 +43,9 @@ class ReportTemplate(
 
     __tablename__ = "report_templates"
 
-    code: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    code: Mapped[str] = mapped_column(
+        portable_key_string(_CODE_MAX_LENGTH), unique=True, nullable=False
+    )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     granularity: Mapped[str] = mapped_column(Text, nullable=False)
@@ -52,6 +62,7 @@ class ReportSchedule(
     __tablename__ = "report_schedules"
 
     template_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(),
         ForeignKey("platform.report_templates.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
@@ -78,19 +89,26 @@ class ReportRender(
     )
 
     template_id: Mapped[uuid.UUID | None] = mapped_column(
+        portable_uuid(),
         ForeignKey("platform.report_templates.id", ondelete="RESTRICT"),
         index=True,
     )
     schedule_id: Mapped[uuid.UUID | None] = mapped_column(
+        portable_uuid(),
         ForeignKey("platform.report_schedules.id", ondelete="RESTRICT"),
         index=True,
     )
-    period: Mapped[str] = mapped_column(Text, nullable=False)
+    period: Mapped[str] = mapped_column(
+        portable_key_string(_BUCKET_KEY_MAX_LENGTH), nullable=False
+    )
     granularity: Mapped[str] = mapped_column(Text, nullable=False)
     timezone: Mapped[str] = mapped_column(Text, nullable=False)
     kind: Mapped[str] = mapped_column(Text, nullable=False, default="render")
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, default="pending", index=True
+        portable_key_string(_STATUS_MAX_LENGTH),
+        nullable=False,
+        default="pending",
+        index=True,
     )
     snapshot_json: Mapped[dict[str, object]] = mapped_column(
         _JSON, nullable=False
@@ -100,15 +118,15 @@ class ReportRender(
         _JSON, nullable=False, default=list[str]
     )
     object_key: Mapped[str | None] = mapped_column(Text)
-    request_key: Mapped[str | None] = mapped_column(Text)
+    request_key: Mapped[str | None] = mapped_column(
+        portable_key_string(_REQUEST_KEY_MAX_LENGTH)
+    )
     request_hash: Mapped[str | None] = mapped_column(Text)
     traceparent: Mapped[str] = mapped_column(Text, nullable=False)
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
     error: Mapped[str | None] = mapped_column(Text)
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    finished_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    started_at: Mapped[datetime | None] = mapped_column(utc_datetime())
+    finished_at: Mapped[datetime | None] = mapped_column(utc_datetime())
 
 
 class ReportAudit(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -118,7 +136,9 @@ class ReportAudit(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     actor_id: Mapped[str] = mapped_column(Text, nullable=False)
     action: Mapped[str] = mapped_column(Text, nullable=False)
-    target_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    target_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(), nullable=False, index=True
+    )
     trace_id: Mapped[str] = mapped_column(Text, nullable=False)
     before_json: Mapped[dict[str, object] | None] = mapped_column(_JSON)
     after_json: Mapped[dict[str, object] | None] = mapped_column(_JSON)
@@ -131,7 +151,9 @@ class ReportApiConnectionRecord(
 
     __tablename__ = "report_api_connections"
 
-    code: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    code: Mapped[str] = mapped_column(
+        portable_key_string(_CODE_MAX_LENGTH), unique=True, nullable=False
+    )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     base_url: Mapped[str] = mapped_column(Text, nullable=False)

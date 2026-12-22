@@ -2,9 +2,11 @@
 
 import uuid
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import DbErrorKind, classify_db_error
+from lib.errors import ValidationFailed
 from lib.web import Page, PageParams
 from platform_server.apps.modeling.crud import pipeline_crud, pipeline_folder
 from platform_server.apps.modeling.errors import (
@@ -41,13 +43,16 @@ def _present(row: ModelingPipelineFolder, count: int) -> PipelineFolderOut:
 
 
 async def _persist(session: AsyncSession) -> None:
-    """提交文件夹变更并映射同级重名冲突。Args: session。"""
+    """提交文件夹变更并映射同级重名与检查约束冲突。Args: session。"""
     try:
         await session.flush()
-    except IntegrityError as error:
-        if not violates(error, _SIBLING_NAME):
-            raise
-        raise PipelineFolderNameTaken("同一位置已有同名文件夹") from error
+    except DBAPIError as error:
+        classified = classify_db_error(error)
+        if classified.kind == DbErrorKind.CHECK_VIOLATION:
+            raise ValidationFailed("文件夹名称不符合长度或格式约束") from error
+        if isinstance(error, IntegrityError) and violates(error, _SIBLING_NAME):
+            raise PipelineFolderNameTaken("同一位置已有同名文件夹") from error
+        raise
 
 
 async def require_locked_folder(

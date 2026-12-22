@@ -4,10 +4,15 @@ import uuid
 from typing import Any
 
 from sqlalchemy import BigInteger, CheckConstraint, Index, Integer, Text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin
+from lib.db import (
+    TimestampMixin,
+    json_object_default,
+    portable_json,
+    portable_uuid,
+    text_default,
+)
 from platform_server.apps.assets.models.base import Base
 
 
@@ -16,27 +21,25 @@ class AssetModelEffect(TimestampMixin, Base):
 
     __tablename__ = "asset_model_effects"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    asset_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
+    id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), primary_key=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
     schema_version: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="1"
     )
     content_type: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default="application/json"
+        Text, nullable=False, server_default=text_default("application/json")
     )
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     checksum: Mapped[str] = mapped_column(Text, nullable=False)
     manifest_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, server_default="{}"
+        portable_json(), nullable=False, server_default=json_object_default()
     )
     created_by: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
 
     __table_args__ = (

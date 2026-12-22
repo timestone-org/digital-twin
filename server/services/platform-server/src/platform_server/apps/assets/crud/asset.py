@@ -5,9 +5,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import delete, select, update
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import ilike_ci, update_matching, upsert_do_nothing
 from lib.objectstore import ObjectStat
 from platform_server.apps.assets.models import Asset, AssetModelVariant
 
@@ -30,18 +30,19 @@ async def insert_if_absent(session: AsyncSession, write: AssetWrite) -> None:
 
     Args: session, write。
     """
-    await session.execute(
-        insert(Asset)
-        .values(
-            id=write.asset_id,
-            kind=write.kind,
-            name=write.name,
-            content_type=write.content_type,
-            size_bytes=write.size_bytes,
-            checksum=write.checksum,
-            created_by=write.created_by,
-        )
-        .on_conflict_do_nothing(index_elements=[Asset.id])
+    await upsert_do_nothing(
+        session,
+        Asset,
+        {
+            "id": write.asset_id,
+            "kind": write.kind,
+            "name": write.name,
+            "content_type": write.content_type,
+            "size_bytes": write.size_bytes,
+            "checksum": write.checksum,
+            "created_by": write.created_by,
+        },
+        index_elements=[Asset.id],
     )
 
 
@@ -90,7 +91,7 @@ async def list_by_kind(
         statement = statement.where(Asset.kind == kind)
     if keyword is not None:
         statement = statement.where(
-            Asset.name.ilike(name_contains(keyword), escape="\\")
+            ilike_ci(Asset.name, name_contains(keyword), escape="\\")
         )
     rows = await session.execute(
         statement.order_by(Asset.created_at.desc(), Asset.id.desc())
@@ -137,19 +138,19 @@ async def switch_content(
 
     Args: session, asset_id, expected, write。
     """
-    result = await session.execute(
-        update(Asset)
-        .where(Asset.id == asset_id, Asset.checksum == expected)
-        .values(
-            content_revision=write.revision,
-            content_upload_id=write.upload_id,
-            content_type=write.stat.content_type,
-            size_bytes=write.stat.size_bytes,
-            checksum=write.stat.etag,
-        )
-        .returning(Asset.id)
+    updated = await update_matching(
+        session,
+        Asset,
+        (Asset.id == asset_id, Asset.checksum == expected),
+        {
+            "content_revision": write.revision,
+            "content_upload_id": write.upload_id,
+            "content_type": write.stat.content_type,
+            "size_bytes": write.stat.size_bytes,
+            "checksum": write.stat.etag,
+        },
     )
-    return result.scalar_one_or_none() is not None
+    return updated > 0
 
 
 async def lock_revision(

@@ -6,17 +6,23 @@ from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from knowledge_server.orm import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    json_object_default,
+    portable_json,
+    portable_uuid,
+    text_default,
+    utc_datetime,
+)
 
 KIND_MAX_LENGTH = 32  # 来源类型最大长度
 NAME_MAX_LENGTH = 120  # 来源名称最大长度
@@ -31,26 +37,24 @@ class KnowledgeSource(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "kb_sources"
 
     base_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("kb_bases.id", ondelete="CASCADE"),
         nullable=False,
     )
     kind: Mapped[str] = mapped_column(String(KIND_MAX_LENGTH), nullable=False)
     name: Mapped[str] = mapped_column(String(NAME_MAX_LENGTH), nullable=False)
     config_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, server_default="{}"
+        portable_json(), nullable=False, server_default=json_object_default()
     )
     sync_cursor: Mapped[str | None] = mapped_column(
         String(CURSOR_MAX_LENGTH), nullable=True
     )
-    detached_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    detached_at: Mapped[datetime | None] = mapped_column(utc_datetime())
     last_synced_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     last_error: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
 
     __table_args__ = (

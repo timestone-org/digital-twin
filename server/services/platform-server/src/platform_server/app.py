@@ -233,6 +233,40 @@ def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 def _pool_hooks(container: Container) -> tuple[LifespanHook, ...]:
     """构建数据源与数据库连接池的关停钩子集合。Args: container。"""
+    extra: list[LifespanHook] = []
+    if (
+        container.state_database is not None
+        and container.state_database is not container.database
+    ):
+        extra.append(
+            LifespanHook(
+                name="state_database",
+                shutdown=container.state_database.dispose,
+                shutdown_order=99,
+            )
+        )
+    if (
+        container.timeseries_database is not None
+        and container.timeseries_database is not container.database
+    ):
+        extra.append(
+            LifespanHook(
+                name="timeseries_database",
+                shutdown=container.timeseries_database.dispose,
+                shutdown_order=99,
+            )
+        )
+    if (
+        container.vector_database is not None
+        and container.vector_database is not container.database
+    ):
+        extra.append(
+            LifespanHook(
+                name="vector_database",
+                shutdown=container.vector_database.dispose,
+                shutdown_order=99,
+            )
+        )
     return (
         LifespanHook(
             name="ac_source",
@@ -249,6 +283,7 @@ def _pool_hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.viewer_database.dispose,
             shutdown_order=99,
         ),
+        *extra,
         LifespanHook(
             name="database",
             shutdown=container.database.dispose,
@@ -259,11 +294,28 @@ def _pool_hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
     """构建应用就绪探针集合。Args: container。"""
-    return (ReadinessProbe(name="postgres", check=container.database.ping),)
+    probes: list[ReadinessProbe] = [
+        ReadinessProbe(name="postgres", check=container.database.ping)
+    ]
+    if container.resolved_timeseries_database is not container.database:
+        probes.append(
+            ReadinessProbe(
+                name="timeseries",
+                check=container.resolved_timeseries_database.ping,
+            )
+        )
+    if container.resolved_vector_database is not container.database:
+        probes.append(
+            ReadinessProbe(
+                name="vector",
+                check=container.resolved_vector_database.ping,
+            )
+        )
+    return tuple(probes)
 
 
 async def _selfcheck(container: Container) -> None:
-    """检查核心与外部依赖可达性并记录结果。Args: container。"""
+    """检查核心、独立存储层与外部依赖可达性并记录结果。Args: container。"""
     settings = container.settings
     if await container.database.ping():
         _logger.info(
@@ -276,6 +328,25 @@ async def _selfcheck(container: Container) -> None:
             "startup_selfcheck_failed",
             "数据库不可达，服务将保持未就绪",
             postgres=settings.postgres_target(),
+        )
+    if (
+        container.resolved_timeseries_database is not container.database
+        and not await container.resolved_timeseries_database.ping()
+    ):
+        _logger.error(
+            "startup_timeseries_selfcheck_failed",
+            "独立时序库不可达，服务将保持未就绪",
+            timeseries=settings.timeseries_target(),
+        )
+    if (
+        container.vector_database is not None
+        and container.vector_database is not container.database
+        and not await container.vector_database.ping()
+    ):
+        _logger.error(
+            "startup_vector_selfcheck_failed",
+            "独立向量库不可达，服务将保持未就绪",
+            vector=settings.vector_target(),
         )
     await _selfcheck_ac_source(container)
 

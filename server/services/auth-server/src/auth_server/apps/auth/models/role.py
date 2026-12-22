@@ -6,11 +6,13 @@ from sqlalchemy import Boolean, CheckConstraint, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from auth_server.apps.auth.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import TimestampMixin, UuidPrimaryKeyMixin, portable_key_string
 
 if TYPE_CHECKING:
     from auth_server.apps.auth.models.permission import Permission
     from auth_server.apps.auth.models.user import User
+
+_ROLE_NAME_MAX = 128  # 角色名称唯一索引最大长度
 
 
 class Role(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -18,7 +20,9 @@ class Role(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "auth_roles"
 
-    name: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(
+        portable_key_string(_ROLE_NAME_MAX), nullable=False
+    )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_builtin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")

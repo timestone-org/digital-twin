@@ -23,7 +23,10 @@ from platform_server.apps.dataset.services import (
     RecordLocator,
     RecordWriter,
 )
-from platform_server.apps.dataset.services.sessions import Sessions
+from platform_server.apps.dataset.services.sessions import (
+    PairedSessions,
+    Sessions,
+)
 from platform_server.container import Container
 from platform_server.deps import (
     WriteGate,
@@ -91,7 +94,9 @@ def get_record_sessions(
     container: Annotated[Container, Depends(get_container)],
 ) -> Sessions:
     """获取台账记录读写使用的会话工厂。Args: container。"""
-    return container.database
+    return PairedSessions(
+        container.database, container.resolved_timeseries_database
+    )
 
 
 def get_record_writer(

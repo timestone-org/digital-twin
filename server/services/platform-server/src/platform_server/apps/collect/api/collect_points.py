@@ -190,6 +190,7 @@ async def delete_point(
         ledger_references=column_service.count_point_references,
         is_forced=is_forced,
         actor=write.audit_actor,
+        vector_session=write.vector_session,
     )
     await write.plans.notify(reason=REASON_POINT_CHANGED)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -215,6 +216,7 @@ async def batch_delete_points(
         ledger_references=column_service.count_point_references,
         is_forced=payload.is_forced,
         actor=write.audit_actor,
+        vector_session=write.vector_session,
     )
     await write.plans.notify(reason=REASON_POINT_CHANGED)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

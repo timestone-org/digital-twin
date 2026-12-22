@@ -3,10 +3,9 @@
 from collections.abc import Sequence
 
 from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, upsert_do_update
 from realtime_hub.apps.channel.models import PublicGrant
 
 
@@ -29,15 +28,17 @@ class PublicGrantCrud(CrudBase[PublicGrant]):
 
         Args: session, ticket_hash, topic, publisher。
         """
-        statement = (
-            insert(PublicGrant)
-            .values(ticket_hash=ticket_hash, topic=topic, publisher=publisher)
-            .on_conflict_do_update(
-                index_elements=[PublicGrant.ticket_hash],
-                set_={"topic": topic, "publisher": publisher},
-            )
+        await upsert_do_update(
+            session,
+            PublicGrant,
+            {
+                "ticket_hash": ticket_hash,
+                "topic": topic,
+                "publisher": publisher,
+            },
+            index_elements=[PublicGrant.ticket_hash],
+            set_={"topic": topic, "publisher": publisher},
         )
-        await session.execute(statement)
 
     async def topic_of(
         self, session: AsyncSession, ticket_hash: str

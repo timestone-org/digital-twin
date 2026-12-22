@@ -3,15 +3,26 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, DateTime, Identity, Text, desc, select, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import BigInteger, Identity, Text, desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from knowledge_server.apps.knowledge.crud.session_route import (
+    vector_session_of,
+)
 from knowledge_server.orm import Base
+from knowledge_server.settings import DB_SCHEMA
+from lib.db import (
+    acquire_tx_lock,
+    clock_default,
+    dialect_name_of,
+    portable_json,
+    utc_datetime,
+)
 
 _LOCK_NAMESPACE = 38192  # 事务锁命名空间
 _LOCK_KEY = 2  # 知识库运行参数事务锁键
+_LOCK_NAME = "knowledge:runtime_params"  # 跨方言事务锁键名
 _WIDE = 2048  # 宽向量布局维数
 _LAYOUT_COLUMNS = 3  # 向量布局须匹配的物理表数量
 
@@ -24,12 +35,14 @@ class KbRuntimeParamChange(Base):
     revision: Mapped[int] = mapped_column(
         BigInteger, Identity(always=True), primary_key=True
     )
-    overrides: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    overrides: Mapped[dict[str, Any]] = mapped_column(
+        portable_json(), nullable=False
+    )
     actor_id: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        utc_datetime(),
         nullable=False,
-        server_default=text("clock_timestamp()"),
+        server_default=clock_default(),
     )
 
 
@@ -41,10 +54,13 @@ async def read_overrides(
     Args: session, should_lock。
     """
     if should_lock:
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(:ns, :key)"),
-            {"ns": _LOCK_NAMESPACE, "key": _LOCK_KEY},
-        )
+        if dialect_name_of(session) == "postgresql":
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(:ns, :key)"),
+                {"ns": _LOCK_NAMESPACE, "key": _LOCK_KEY},
+            )
+        else:
+            await acquire_tx_lock(session, _LOCK_NAME, schema=DB_SCHEMA)
     stmt = (
         select(KbRuntimeParamChange.overrides)
         .order_by(desc(KbRuntimeParamChange.revision))
@@ -70,7 +86,8 @@ async def supports_width(session: AsyncSession, width: int) -> bool:
 
     Args: session, width。
     """
-    result = await session.scalar(
+    target = vector_session_of(session)
+    result = await target.scalar(
         text("""
         SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
         WHERE c.relnamespace='knowledge'::regnamespace AND c.relkind='r'

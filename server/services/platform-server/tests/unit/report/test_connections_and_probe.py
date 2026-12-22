@@ -400,12 +400,13 @@ def _patch_connection_crud(
         return record
 
     async def _get_by_id(
-        _session: object, cid: uuid.UUID
+        _session: object, cid: uuid.UUID, *, should_lock: bool = False
     ) -> ReportApiConnectionRecord | None:
         """按标识读取内存连接记录。
 
-        Args: _session, cid。
+        Args: _session, cid, should_lock。
         """
+        del should_lock
         return stored.get(cid)
 
     async def _list_all(

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from lib.auth import JwtCodec
 from lib.cache import Cache, PubSub
-from lib.db import Database, PoolProfile
+from lib.db import Database
 from realtime_hub.apps.channel.crud import (
     PublicGrantCrud,
     SubscriptionCrud,
@@ -26,7 +26,7 @@ from realtime_hub.apps.channel.services import (
     TopicRegistry,
     UserCodeSource,
 )
-from realtime_hub.settings import Settings
+from realtime_hub.settings import DB_SCHEMA, Settings
 
 
 @dataclass(frozen=True)
@@ -57,14 +57,9 @@ def _build_database(settings: Settings) -> Database:
     """
     return Database(
         dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=settings.postgres_pool_size,
-            max_overflow=settings.postgres_pool_overflow,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
-        ),
-        search_path=settings.postgres_schema,
+        profile=settings.db_pool_profile(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map((DB_SCHEMA,)),
     )
 
 

@@ -100,6 +100,17 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.database.dispose,
             shutdown_order=99,
         ),
+        *(
+            ()
+            if container.vector_db is container.database
+            else (
+                LifespanHook(
+                    name="vector_database",
+                    shutdown=container.vector_db.dispose,
+                    shutdown_order=99,
+                ),
+            )
+        ),
     )
 
 
@@ -109,7 +120,7 @@ def _read_schema_facts(container: Container) -> Callable[[], Awaitable[None]]:
     async def read() -> None:
         """读取数据库向量列结构信息。"""
         await read_schema_facts(
-            container.database,
+            container.vector_db,
             container.schema,
             container.settings.embedding_dimensions,
         )
@@ -129,7 +140,13 @@ def _prefetch_catalog(container: Container) -> Callable[[], Awaitable[None]]:
 
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
     """构建知识库服务的就绪探针集合。Args: container。"""
+    extra: tuple[ReadinessProbe, ...] = (
+        ()
+        if container.vector_db is container.database
+        else (ReadinessProbe(name="vector", check=container.vector_db.ping),)
+    )
     return (
         ReadinessProbe(name="postgres", check=container.database.ping),
+        *extra,
         ReadinessProbe(name="redis", check=container.cache.ping),
     )

@@ -3,10 +3,8 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    ARRAY,
     Boolean,
     CheckConstraint,
-    DateTime,
     Integer,
     Text,
     UniqueConstraint,
@@ -14,7 +12,14 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_array,
+    portable_key_string,
+    utc_datetime,
+)
 from opcua_server.apps.instance.models.base import Base
 
 DESIRED_STATES = ("running", "stopped")  # 允许的期望运行状态
@@ -32,6 +37,9 @@ SECURITY_POLICIES = (
 
 PORT_MIN = 1  # 端口号最小值
 PORT_MAX = 65535  # 端口号最大值
+_INSTANCE_NAME_MAX = 128  # 实例名唯一索引最大长度
+_ENDPOINT_PATH_MAX = 256  # 端点路径最大长度
+_DESIRED_STATE_MAX = 16  # 期望状态最大长度
 
 # 安全策略 SQL 字面量集合
 _POLICY_LITERALS = ", ".join(f"'{policy}'" for policy in SECURITY_POLICIES)
@@ -44,21 +52,27 @@ class Instance(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "opcua_instances"
 
-    name: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(
+        portable_key_string(_INSTANCE_NAME_MAX), nullable=False
+    )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     endpoint_path: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=text("'/'")
+        portable_key_string(_ENDPOINT_PATH_MAX),
+        nullable=False,
+        server_default=text("'/'"),
     )
     port: Mapped[int] = mapped_column(Integer, nullable=False)
     namespace_uri: Mapped[str] = mapped_column(Text, nullable=False)
     security_policies: Mapped[list[str]] = mapped_column(
-        ARRAY(Text), nullable=False
+        portable_array(Text), nullable=False
     )
     is_anonymous_allowed: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
     desired_state: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=text("'stopped'")
+        portable_key_string(_DESIRED_STATE_MAX),
+        nullable=False,
+        server_default=text("'stopped'"),
     )
     has_pending_restart: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
@@ -71,7 +85,7 @@ class Instance(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     certificate_subject: Mapped[str | None] = mapped_column(Text, nullable=True)
     certificate_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
 
     __table_args__ = (
@@ -91,11 +105,19 @@ class Instance(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"desired_state IN ({_STATE_LITERALS})", name="desired_state_valid"
         ),
         CheckConstraint(
-            "cardinality(security_policies) > 0",
+            DialectSql(
+                postgresql="cardinality(security_policies) > 0",
+                mysql="JSON_LENGTH(security_policies) > 0",
+            ),
             name="security_policies_nonempty",
         ),
         CheckConstraint(
-            f"security_policies <@ ARRAY[{_POLICY_LITERALS}]::text[]",
+            DialectSql(
+                postgresql=(
+                    f"security_policies <@ ARRAY[{_POLICY_LITERALS}]::text[]"
+                ),
+                mysql="JSON_TYPE(security_policies) = 'ARRAY'",
+            ),
             name="security_policies_known",
         ),
     )

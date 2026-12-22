@@ -3,10 +3,10 @@
 import uuid
 
 from sqlalchemy import CheckConstraint, ForeignKey, Integer, LargeBinary, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin
+from lib.db import TimestampMixin, portable_uuid
 from platform_server.apps.hvac.models.base import Base
 
 
@@ -16,11 +16,16 @@ class AcModelArtifact(TimestampMixin, Base):
     __tablename__ = "hvac_ac_model_artifacts"
 
     model_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_models.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    payload: Mapped[bytes] = mapped_column(
+        LargeBinary()
+        .with_variant(mysql_dialect.LONGBLOB(), "mysql")
+        .with_variant(mysql_dialect.LONGBLOB(), "mariadb"),
+        nullable=False,
+    )
     digest: Mapped[str] = mapped_column(Text, nullable=False)
     format_version: Mapped[int] = mapped_column(Integer, nullable=False)
     sklearn_version: Mapped[str] = mapped_column(Text, nullable=False)

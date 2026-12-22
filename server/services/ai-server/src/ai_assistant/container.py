@@ -22,7 +22,7 @@ from ai_assistant.llm.breakers import BreakerBook
 from ai_assistant.llm.codex import CodexRewire
 from ai_assistant.llm.logins import PlatformLogins
 from ai_assistant.llm.workflow import build_workflow_model
-from ai_assistant.settings import Settings
+from ai_assistant.settings import DB_SCHEMA, Settings
 from ai_assistant.upstream import (
     AuthClient,
     DelegatedIdentity,
@@ -34,7 +34,7 @@ from ai_assistant.upstream import (
 )
 from ai_server.model_runtime import ModelClientsFactory
 from lib.cache import Cache
-from lib.db import Database, PoolProfile
+from lib.db import Database
 from lib.idempotency import IdempotencyStore
 from lib.resilience import CircuitBreaker
 from llmcore import CatalogCache
@@ -72,14 +72,11 @@ def _build_database(settings: Settings) -> Database:
     """
     return Database(
         dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=settings.postgres_pool_size,
-            max_overflow=settings.postgres_pool_overflow,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
+        profile=settings.db_pool_profile(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map(
+            (DB_SCHEMA, "platform")
         ),
-        search_path=settings.postgres_schema,
     )
 
 

@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from lib.db import CrudBase
+from platform_server.apps.dataset.crud.session_route import record_session_of
 from platform_server.apps.dataset.crud.whole_stats import read_whole_stats
 from platform_server.apps.dataset.formula.context import (
     WholeStats as WholeStatsRow,
@@ -135,6 +136,13 @@ class RecordCrud(CrudBase[DatasetRecord]):
         """初始化台账记录数据访问实例。"""
         super().__init__(DatasetRecord)
 
+    def add(
+        self, session: AsyncSession, entity: DatasetRecord
+    ) -> DatasetRecord:
+        """将新记录加入时序库会话。Args: session, entity。"""
+        record_session_of(session).add(entity)
+        return entity
+
     async def has_rows(
         self, session: AsyncSession, table_id: uuid.UUID
     ) -> bool:
@@ -142,6 +150,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id。
         """
+        session = record_session_of(session)
         rows = await session.execute(
             select(DatasetRecord.row_id)
             .where(DatasetRecord.table_id == table_id)
@@ -156,6 +165,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id。
         """
+        session = record_session_of(session)
         rows = await session.execute(
             select(func.count())
             .select_from(DatasetRecord)
@@ -170,6 +180,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id。
         """
+        session = record_session_of(session)
         cursor = await self._oldest_ts(session, table_id)
         if cursor is None:
             return 0
@@ -244,6 +255,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, row_id, ts。
         """
+        session = record_session_of(session)
         statement = _by_identity(table_id, row_id)
         if ts is not None:
             statement = statement.where(DatasetRecord.ts == ts)
@@ -262,6 +274,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, row_id, millisecond。
         """
+        session = record_session_of(session)
         statement = _by_identity(table_id, row_id)
         if millisecond is not None:
             end = millisecond.replace(microsecond=millisecond.microsecond + 999)
@@ -278,6 +291,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id。
         """
+        session = record_session_of(session)
         rows = await session.execute(
             select(DatasetRecord)
             .where(DatasetRecord.table_id == table_id)
@@ -293,17 +307,27 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_ids。
         """
+        session = record_session_of(session)
         unique = list(dict.fromkeys(table_ids))
         if not unique:
             return {}
         if _is_postgresql(session):
-            statement = (
-                select(DatasetRecord)
-                .where(DatasetRecord.table_id.in_(unique))
-                .distinct(DatasetRecord.table_id)
-                .order_by(DatasetRecord.table_id.asc(), *NEWEST_FIRST)
+            lateral = text(
+                "SELECT r.table_id, r.ts, r.row_id, r.values_json, "
+                "r.overrides_json, r.computed_json, r.compute_error, "
+                "r.samples_json, r.source, r.created_by, r.created_by_name, "
+                "r.created_at, r.updated_at "
+                "FROM unnest(CAST(:table_ids AS uuid[])) AS req(table_id) "
+                "CROSS JOIN LATERAL ("
+                "  SELECT dr.* FROM platform.dataset_records dr "
+                "  WHERE dr.table_id = req.table_id "
+                "  ORDER BY dr.ts DESC, dr.row_id DESC LIMIT 1"
+                ") AS r"
             )
-            rows = await session.scalars(statement)
+            rows = await session.scalars(
+                select(DatasetRecord).from_statement(lateral),
+                {"table_ids": unique},
+            )
             return {row.table_id: row for row in rows.all()}
         found: dict[uuid.UUID, DatasetRecord] = {}
         for table_id in unique:
@@ -320,7 +344,10 @@ class RecordCrud(CrudBase[DatasetRecord]):
         Args: session, window, limit。
         """
         return await _scan_paged(
-            session, window=window, wanted=limit + 1, is_newest_first=True
+            record_session_of(session),
+            window=window,
+            wanted=limit + 1,
+            is_newest_first=True,
         )
 
     async def scan_newest_picked(
@@ -335,6 +362,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, window, keys, limit。
         """
+        session = record_session_of(session)
         wanted = literal(sorted(set(keys)), ARRAY(Text()))
         statement = window.narrow(
             select(
@@ -362,13 +390,17 @@ class RecordCrud(CrudBase[DatasetRecord]):
         Args: session, window, limit。
         """
         return await _scan_paged(
-            session, window=window, wanted=limit + 1, is_newest_first=False
+            record_session_of(session),
+            window=window,
+            wanted=limit + 1,
+            is_newest_first=False,
         )
 
     async def has_rows_in(
         self, session: AsyncSession, window: RecordWindow
     ) -> bool:
         """判断窗口范围内是否存在记录。Args: session, window。"""
+        session = record_session_of(session)
         query = window.narrow(select(DatasetRecord.row_id)).limit(1)
         return await session.scalar(query) is not None
 
@@ -384,6 +416,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, ts, exclude_row_id。
         """
+        session = record_session_of(session)
         statement = select(DatasetRecord.row_id).where(
             DatasetRecord.table_id == table_id, DatasetRecord.ts > ts
         )
@@ -399,6 +432,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, row_id。
         """
+        session = record_session_of(session)
         rows = await session.execute(
             select(DatasetRecord.row_id)
             .where(
@@ -420,6 +454,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, window, limit。
         """
+        session = record_session_of(session)
         rows = await session.execute(
             window.narrow(select(DatasetRecord))
             .order_by(*NEWEST_FIRST)
@@ -439,7 +474,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, keys, exclude_row_id。
         """
-        return await read_whole_stats(session, table_id, keys, exclude_row_id)
+        return await read_whole_stats(
+            record_session_of(session), table_id, keys, exclude_row_id
+        )
 
     async def upsert_collected(
         self,
@@ -455,6 +492,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
         """
         if not rows:
             return
+        session = record_session_of(session)
         statement = insert(DatasetRecord).values(
             [_collected_values(table_id, row) for row in rows]
         )
@@ -488,6 +526,7 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, record。
         """
+        session = record_session_of(session)
         await session.execute(
             delete(DatasetRecord).where(
                 DatasetRecord.table_id == record.table_id,

@@ -3,13 +3,13 @@
 from collections.abc import Mapping
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from hierarchy_server.apps.projects.models.projects import Project, Version
 from hierarchy_server.apps.projects.schemas.projects import HISTORY_LIMIT
+from lib.db import icontains_ci, insert_if_absent, update_matching
 
 
 async def find_project(
@@ -45,9 +45,7 @@ async def list_projects(
         .where(Project.owner_id == owner)
     )
     if query:
-        statement = statement.where(
-            Project.title.icontains(query, autoescape=True)
-        )
+        statement = statement.where(icontains_ci(Project.title, query))
     total = await session.scalar(
         select(func.count()).select_from(statement.subquery())
     )
@@ -64,13 +62,9 @@ async def insert_project(
     session: AsyncSession, values: Mapping[str, object]
 ) -> bool:
     """插入新项目并返回是否写入成功。Args: session, values。"""
-    statement = (
-        insert(Project)
-        .values(**values)
-        .on_conflict_do_nothing(index_elements=[Project.id])
-        .returning(Project.id)
+    return await insert_if_absent(
+        session, Project, values, index_elements=[Project.id]
     )
-    return await session.scalar(statement) is not None
 
 
 async def replace_project(
@@ -83,17 +77,17 @@ async def replace_project(
 
     Args: session, project, revision, values。
     """
-    statement = (
-        update(Project)
-        .where(
+    updated = await update_matching(
+        session,
+        Project,
+        (
             Project.id == project.id,
             Project.owner_id == project.owner_id,
             Project.revision == revision,
-        )
-        .values(**values)
-        .returning(Project.id)
+        ),
+        values,
     )
-    return await session.scalar(statement) is not None
+    return updated > 0
 
 
 async def append_version(session: AsyncSession, project: Project) -> None:

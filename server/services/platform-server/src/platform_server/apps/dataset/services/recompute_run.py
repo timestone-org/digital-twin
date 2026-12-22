@@ -17,6 +17,7 @@ from platform_server.apps.dataset.crud import (
     record_crud,
     table_crud,
 )
+from platform_server.apps.dataset.crud.session_route import record_session_of
 from platform_server.apps.dataset.errors import (
     DatasetBackfillInvalid,
     DatasetRecomputeLockLost,
@@ -266,7 +267,7 @@ async def _recompute_once(
             session, scope, table_id=table_id, window=window
         )
         if outcome.recomputed:
-            await session.flush()
+            await record_session_of(session).flush()
             mark_dirty(session, context.dirty, table.code)
     log_recompute(table_id, outcome)
     return outcome

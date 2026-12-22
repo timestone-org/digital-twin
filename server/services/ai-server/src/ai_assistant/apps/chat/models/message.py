@@ -11,12 +11,16 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_assistant.apps.chat.enums import MESSAGE_ROLES, sql_values
 from ai_assistant.apps.chat.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_uuid,
+)
 
 ROLE_MAX_LENGTH = 16  # 消息角色字段最大长度
 
@@ -27,13 +31,15 @@ class ChatMessage(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "chat_messages"
 
     session_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
     role: Mapped[str] = mapped_column(String(ROLE_MAX_LENGTH), nullable=False)
-    content_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    content_json: Mapped[dict[str, Any]] = mapped_column(
+        portable_json(), nullable=False
+    )
     usage_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
 
     __table_args__ = (

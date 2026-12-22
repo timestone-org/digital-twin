@@ -7,6 +7,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
+from lib.db import DialectSql
 from platform_server.apps.modeling.models.base import Base
 from platform_server.apps.modeling.models.model_version import (
     ModelVersionFields,
@@ -52,23 +53,38 @@ class ModelingRuleVersion(ModelVersionFields, Base):
             name="unservable_has_reason",
         ),
         CheckConstraint(
-            "jsonb_typeof(feature_keys) = 'array'",
+            DialectSql(
+                postgresql="jsonb_typeof(feature_keys) = 'array'",
+                mysql="JSON_TYPE(feature_keys) = 'ARRAY'",
+            ),
             name="feature_keys_are_an_array",
         ),
         CheckConstraint(
-            "jsonb_typeof(serving_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(serving_json) = 'object'",
+                mysql="JSON_TYPE(serving_json) = 'OBJECT'",
+            ),
             name="serving_is_an_object",
         ),
         CheckConstraint(
-            "jsonb_typeof(signature_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(signature_json) = 'object'",
+                mysql="JSON_TYPE(signature_json) = 'OBJECT'",
+            ),
             name="signature_is_an_object",
         ),
         CheckConstraint(
-            "jsonb_typeof(metrics_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(metrics_json) = 'object'",
+                mysql="JSON_TYPE(metrics_json) = 'OBJECT'",
+            ),
             name="metrics_is_an_object",
         ),
         CheckConstraint(
-            "jsonb_typeof(fingerprint_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(fingerprint_json) = 'object'",
+                mysql="JSON_TYPE(fingerprint_json) = 'OBJECT'",
+            ),
             name="fingerprint_is_an_object",
         ),
         Index(

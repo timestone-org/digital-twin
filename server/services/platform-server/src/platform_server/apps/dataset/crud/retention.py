@@ -9,6 +9,7 @@ from sqlalchemy import CursorResult, DateTime, bindparam, select, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from platform_server.apps.dataset.crud.session_route import record_session_of
 from platform_server.apps.dataset.models import DatasetRecord
 from platform_server.settings import DB_SCHEMA
 
@@ -58,6 +59,7 @@ async def delete_window(
 
     Args: session, table_id, from_ts, to_ts。
     """
+    session = record_session_of(session)
     result = await session.execute(
         DELETE_SQL.bindparams(table_id=table_id, from_ts=from_ts, to_ts=to_ts)
     )
@@ -71,6 +73,7 @@ async def oldest_ts(
 
     Args: session, table_id。
     """
+    session = record_session_of(session)
     rows = await session.execute(
         select(DatasetRecord.ts)
         .where(DatasetRecord.table_id == table_id)
@@ -98,6 +101,7 @@ async def chunks_in_span(
 
     Args: session, since, until。
     """
+    session = record_session_of(session)
     padded_since = _shift_bound(since, -CHUNK_OVERLAP_MARGIN)
     padded_until = _shift_bound(until, CHUNK_OVERLAP_MARGIN)
     rows = await session.execute(
@@ -111,6 +115,7 @@ async def reindex_chunk(session: AsyncSession, name: str) -> None:
 
     Args: session, name。
     """
+    session = record_session_of(session)
     await session.execute(
         text(f"SET LOCAL lock_timeout = '{REINDEX_LOCK_TIMEOUT}'")
     )

@@ -23,6 +23,9 @@ from platform_server.apps.collect.crud import (
     point_crud,
     source_crud,
 )
+from platform_server.apps.collect.crud.point_semantic_split import (
+    purge_point_embeddings,
+)
 from platform_server.apps.collect.crud.source import DEFAULT_ORDER, SORTABLE
 from platform_server.apps.collect.errors import (
     SourceCodeTaken,
@@ -291,10 +294,11 @@ async def delete_source(
     source_id: uuid.UUID,
     actor: audit.AuditActor,
     is_forced: bool = False,
+    vector_session: AsyncSession | None = None,
 ) -> None:
-    """删除指定数据源及其可选的级联点位。
+    """删除指定数据源、可选级联点位及其分库向量嵌入。
 
-    Args: session, source_id, actor, is_forced。
+    Args: session, source_id, actor, is_forced, vector_session。
     """
     source = await require_source(session, source_id, should_lock=True)
     point_count = await point_crud.count_by_source(session, source.id)
@@ -307,29 +311,53 @@ async def delete_source(
         point_count=point_count,
         is_forced=is_forced,
     )
+    cascaded_ids: list[uuid.UUID] = []
     if point_count:
-        await _audit_cascaded_points(session, actor, source.id)
+        cascaded_ids = await _audit_cascaded_points(session, actor, source.id)
     audit.record_configuration(
         session, actor, source, audit.ConfigurationChange("deleted")
     )
     await source_crud.delete(session, source)
     await _commit(session)
+    if (
+        cascaded_ids
+        and vector_session is not None
+        and vector_session is not session
+    ):
+        try:
+            await purge_point_embeddings(vector_session, cascaded_ids)
+            await vector_session.commit()
+        except Exception as error:
+            await vector_session.rollback()
+            _logger.warning(
+                "collect_source_embeddings_purge_failed",
+                "独立向量库级联点位嵌入清理失败，将在后续巡检时忽略孤儿记录",
+                source_id=str(source_id),
+                point_total=len(cascaded_ids),
+                error_type=type(error).__name__,
+            )
 
 
 async def _audit_cascaded_points(
     session: AsyncSession, actor: audit.AuditActor, source_id: uuid.UUID
-) -> None:
-    """记录随数据源级联删除的点位审计日志。Args: session, actor, source_id。"""
+) -> list[uuid.UUID]:
+    """记录随数据源级联删除的点位审计日志并返回被删点位标识列表。
+
+    Args: session, actor, source_id。
+    """
     after = None
+    removed: list[uuid.UUID] = []
     while points := await point_crud.lock_source_page(
         session, source_id, after
     ):
         for point in points:
+            removed.append(point.id)
             audit.record_configuration(
                 session, actor, point, audit.ConfigurationChange("deleted")
             )
         await session.flush()
         after = points[-1].id
+    return removed
 
 
 async def require_source(

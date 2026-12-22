@@ -3,12 +3,13 @@
 import uuid
 
 from sqlalchemy import CheckConstraint, ForeignKey, Text
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_server.apps.llm_providers.enums import PURPOSE_CODES, sql_values
 from ai_server.apps.llm_providers.models.base import Base
-from lib.db import TimestampMixin
+from lib.db import TimestampMixin, portable_key_string, portable_uuid
+
+_PURPOSE_MAX_LENGTH = 64  # 用途主键最大长度
 
 
 class LlmAssignment(TimestampMixin, Base):
@@ -16,9 +17,11 @@ class LlmAssignment(TimestampMixin, Base):
 
     __tablename__ = "llm_assignments"
 
-    purpose: Mapped[str] = mapped_column(Text, primary_key=True)
+    purpose: Mapped[str] = mapped_column(
+        portable_key_string(_PURPOSE_MAX_LENGTH), primary_key=True
+    )
     provider_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.llm_providers.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,

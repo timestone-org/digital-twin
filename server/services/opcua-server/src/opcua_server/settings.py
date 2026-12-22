@@ -5,7 +5,7 @@ from pathlib import Path
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
-from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
+from lib.config import HttpAppSettings, RedisSettings, RelationalDbSettings
 from opcua_server.apps.instance.endpoint import advertised_hostname
 
 SERVICE_NAME = "opcua-server"  # 服务名称
@@ -21,7 +21,7 @@ PUBLISH_WINDOW_CEILING_MS = 60_000  # 推送合并窗口上限（毫秒）
 PUBLISH_MAX_NODES_CEILING = 500  # 单条推送节点数上限
 
 
-class MigrationSettings(PostgresSettings):
+class MigrationSettings(RelationalDbSettings):
     """数据库迁移所需的最小配置。"""
 
     model_config = SettingsConfigDict(
@@ -32,10 +32,10 @@ class MigrationSettings(PostgresSettings):
         frozen=True,
     )
 
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
 
 
-class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
+class Settings(HttpAppSettings, RelationalDbSettings, RedisSettings):
     """opcua-server 服务运行时配置。"""
 
     model_config = SettingsConfigDict(
@@ -48,7 +48,7 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
 
     app_name: str = SERVICE_NAME
     app_http_port: int = 8008
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
 
     edge_signing_secret: SecretStr = Field(min_length=32)
     edge_service_key: SecretStr = Field(min_length=32)

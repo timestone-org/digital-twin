@@ -4,12 +4,19 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Select, delete, exists, func, select
+from sqlalchemy import Select, exists, func, select
+from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from lib.db import CrudBase
+from lib.db import (
+    CrudBase,
+    delete_matching,
+    dialect_name_of,
+    upsert_do_update,
+    utc_now,
+)
 from lib.utils.ids import uuid7
 from platform_server.apps.hvac.crud.ac_startup_events import EpisodePage
 from platform_server.apps.hvac.models import (
@@ -35,35 +42,65 @@ class AcShutdownEpisodeCrud(CrudBase[AcShutdownEpisode]):
         """
         if not episodes:
             return
-        statement = insert(AcShutdownEpisode).values(
-            [_episode_values(episode) for episode in episodes]
-        )
+        rows = [_episode_values(episode) for episode in episodes]
+        if dialect_name_of(session) == "postgresql":
+            statement = insert(AcShutdownEpisode).values(rows)
+            await session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=[
+                        AcShutdownEpisode.batch_id,
+                        AcShutdownEpisode.started_at,
+                    ],
+                    set_={
+                        "room_id": statement.excluded.room_id,
+                        "running_set": statement.excluded.running_set,
+                        "lost_at": statement.excluded.lost_at,
+                        "loss_minutes": statement.excluded.loss_minutes,
+                        "hold_minutes": statement.excluded.hold_minutes,
+                        "outcome": statement.excluded.outcome,
+                        "readings": statement.excluded.readings,
+                        "temp_slope_5m": statement.excluded.temp_slope_5m,
+                        "humidity_slope_5m": (
+                            statement.excluded.humidity_slope_5m
+                        ),
+                        "predicted_loss_minutes": (
+                            statement.excluded.predicted_loss_minutes
+                        ),
+                        "predicted_model_id": (
+                            statement.excluded.predicted_model_id
+                        ),
+                        "predicted_model_version_id": (
+                            statement.excluded.predicted_model_version_id
+                        ),
+                        "prediction_source": (
+                            statement.excluded.prediction_source
+                        ),
+                        "updated_at": utc_now(),
+                    },
+                )
+            )
+            return
+        mysql_stmt = mysql_dialect.insert(AcShutdownEpisode).values(rows)
         await session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[
-                    AcShutdownEpisode.batch_id,
-                    AcShutdownEpisode.started_at,
-                ],
-                set_={
-                    "room_id": statement.excluded.room_id,
-                    "running_set": statement.excluded.running_set,
-                    "lost_at": statement.excluded.lost_at,
-                    "loss_minutes": statement.excluded.loss_minutes,
-                    "hold_minutes": statement.excluded.hold_minutes,
-                    "outcome": statement.excluded.outcome,
-                    "readings": statement.excluded.readings,
-                    "temp_slope_5m": statement.excluded.temp_slope_5m,
-                    "humidity_slope_5m": statement.excluded.humidity_slope_5m,
-                    "predicted_loss_minutes": (
-                        statement.excluded.predicted_loss_minutes
-                    ),
-                    "predicted_model_id": statement.excluded.predicted_model_id,
-                    "predicted_model_version_id": (
-                        statement.excluded.predicted_model_version_id
-                    ),
-                    "prediction_source": statement.excluded.prediction_source,
-                    "updated_at": func.now(),
-                },
+            mysql_stmt.on_duplicate_key_update(
+                room_id=mysql_stmt.inserted.room_id,
+                running_set=mysql_stmt.inserted.running_set,
+                lost_at=mysql_stmt.inserted.lost_at,
+                loss_minutes=mysql_stmt.inserted.loss_minutes,
+                hold_minutes=mysql_stmt.inserted.hold_minutes,
+                outcome=mysql_stmt.inserted.outcome,
+                readings=mysql_stmt.inserted.readings,
+                temp_slope_5m=mysql_stmt.inserted.temp_slope_5m,
+                humidity_slope_5m=mysql_stmt.inserted.humidity_slope_5m,
+                predicted_loss_minutes=(
+                    mysql_stmt.inserted.predicted_loss_minutes
+                ),
+                predicted_model_id=mysql_stmt.inserted.predicted_model_id,
+                predicted_model_version_id=(
+                    mysql_stmt.inserted.predicted_model_version_id
+                ),
+                prediction_source=mysql_stmt.inserted.prediction_source,
+                updated_at=utc_now(),
             )
         )
 
@@ -79,20 +116,19 @@ class AcShutdownEpisodeCrud(CrudBase[AcShutdownEpisode]):
 
         Args: session, batch_id, window, episodes。
         """
-        stale = await session.execute(
-            delete(AcShutdownEpisode)
-            .where(
+        removed = await delete_matching(
+            session,
+            AcShutdownEpisode,
+            (
                 AcShutdownEpisode.batch_id == batch_id,
                 AcShutdownEpisode.started_at >= window.start,
                 AcShutdownEpisode.started_at < window.end,
-            )
-            .returning(AcShutdownEpisode.id)
+            ),
         )
-        found = list(stale.scalars().all())
         await session.flush()
         session.add_all(episodes)
         await session.flush()
-        return len(found)
+        return removed
 
     async def count_by_batch(
         self, session: AsyncSession, batch_id: uuid.UUID
@@ -285,27 +321,25 @@ class AcShutdownExclusionCrud(CrudBase[AcShutdownExclusion]):
 
         Args: session, exclusion。
         """
-        statement = insert(AcShutdownExclusion).values(
+        await upsert_do_update(
+            session,
+            AcShutdownExclusion,
             {
                 "id": uuid7(),
                 "room_id": exclusion.room_id,
                 "started_at": exclusion.started_at,
                 "reason": exclusion.reason,
                 "excluded_by": exclusion.excluded_by,
-            }
-        )
-        await session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[
-                    AcShutdownExclusion.room_id,
-                    AcShutdownExclusion.started_at,
-                ],
-                set_={
-                    "reason": statement.excluded.reason,
-                    "excluded_by": statement.excluded.excluded_by,
-                    "updated_at": func.now(),
-                },
-            )
+            },
+            index_elements=[
+                AcShutdownExclusion.room_id,
+                AcShutdownExclusion.started_at,
+            ],
+            set_={
+                "reason": exclusion.reason,
+                "excluded_by": exclusion.excluded_by,
+                "updated_at": utc_now(),
+            },
         )
 
     async def map_by_room(
@@ -363,15 +397,14 @@ class AcShutdownExclusionCrud(CrudBase[AcShutdownExclusion]):
 
         Args: session, room_id, started_at。
         """
-        rows = await session.execute(
-            delete(AcShutdownExclusion)
-            .where(
+        return await delete_matching(
+            session,
+            AcShutdownExclusion,
+            (
                 AcShutdownExclusion.room_id == room_id,
                 AcShutdownExclusion.started_at == started_at,
-            )
-            .returning(AcShutdownExclusion.id)
+            ),
         )
-        return len(rows.scalars().all())
 
 
 def _episode_values(episode: AcShutdownEpisode) -> dict[str, object]:

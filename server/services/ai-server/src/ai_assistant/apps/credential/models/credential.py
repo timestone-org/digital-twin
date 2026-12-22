@@ -3,8 +3,7 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import CheckConstraint, DateTime, Integer, String, Text, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import CheckConstraint, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_assistant.apps.credential.enums import (
@@ -13,11 +12,18 @@ from ai_assistant.apps.credential.enums import (
     sql_values,
 )
 from ai_assistant.apps.credential.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 
 PROVIDER_MAX_LENGTH = 32  # 凭据类型字段最大长度
 AUTH_MODE_MAX_LENGTH = 32  # 认证方式字段最大长度
-ACCOUNT_MAX_LENGTH = 128  # 账号与计划标签最大长度
+ACCOUNT_MAX_LENGTH = 128  # 账号与计划标签字段最大长度
+_PROVIDER_REF_MAX_LENGTH = 128  # 供应商目录引用标识最大长度
 
 
 class ModelCredential(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -31,7 +37,9 @@ class ModelCredential(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     # 关联的供应商目录标识
     provider_ref: Mapped[str | None] = mapped_column(
-        Text, nullable=True, unique=True
+        portable_key_string(_PROVIDER_REF_MAX_LENGTH),
+        nullable=True,
+        unique=True,
     )
     auth_mode: Mapped[str] = mapped_column(
         String(AUTH_MODE_MAX_LENGTH), nullable=False
@@ -46,14 +54,14 @@ class ModelCredential(UuidPrimaryKeyMixin, TimestampMixin, Base):
         String(ACCOUNT_MAX_LENGTH), nullable=True
     )
     expires_at: Mapped[dt.datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        utc_datetime(), nullable=False
     )
     last_refresh_at: Mapped[dt.datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     # 最近更新操作者标识
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     # 最近一次刷新失败摘要
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)

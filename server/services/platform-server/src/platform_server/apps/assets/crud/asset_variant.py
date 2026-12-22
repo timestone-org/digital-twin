@@ -4,9 +4,9 @@ import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import delete, select, update
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import upsert_do_nothing
 from lib.utils.ids import uuid7
 from platform_server.apps.assets.models import AssetModelVariant
 
@@ -28,25 +28,22 @@ async def seed_pending(
     """
     if not names:
         return
-    await session.execute(
-        insert(AssetModelVariant)
-        .values(
-            [
-                {
-                    "id": uuid7(),
-                    "asset_id": asset_id,
-                    "variant": name,
-                    "status": "pending",
-                }
-                for name in names
-            ]
-        )
-        .on_conflict_do_nothing(
-            index_elements=[
-                AssetModelVariant.asset_id,
-                AssetModelVariant.variant,
-            ]
-        )
+    await upsert_do_nothing(
+        session,
+        AssetModelVariant,
+        [
+            {
+                "id": uuid7(),
+                "asset_id": asset_id,
+                "variant": name,
+                "status": "pending",
+            }
+            for name in names
+        ],
+        index_elements=[
+            AssetModelVariant.asset_id,
+            AssetModelVariant.variant,
+        ],
     )
 
 

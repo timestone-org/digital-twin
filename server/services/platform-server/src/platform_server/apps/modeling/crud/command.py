@@ -9,6 +9,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import dialect_name_of, insert_if_absent
 from platform_server.apps.modeling.models.command import ModelingCommand
 
 
@@ -25,33 +26,45 @@ async def reserve(
     session: AsyncSession, candidate: ModelingCommand
 ) -> tuple[ModelingCommand, bool]:
     """预留建模命令并返回记录及是否新建。Args: session, candidate。"""
-    result = await session.execute(
-        insert(ModelingCommand)
-        .values(
-            id=candidate.id,
-            account_user_id=candidate.account_user_id,
-            scope=candidate.scope,
-            requested_operation=candidate.requested_operation,
-            key_hash=candidate.key_hash,
-            request_hash=candidate.request_hash,
-            state="pending",
-            trace_id=candidate.trace_id,
-        )
-        .on_conflict_do_nothing(
-            index_elements=["account_user_id", "scope", "key_hash"]
-        )
-        .returning(ModelingCommand)
-    )
-    inserted = result.scalar_one_or_none()
-    if inserted is not None:
-        return inserted, True
+    payload = {
+        "id": candidate.id,
+        "account_user_id": candidate.account_user_id,
+        "scope": candidate.scope,
+        "requested_operation": candidate.requested_operation,
+        "key_hash": candidate.key_hash,
+        "request_hash": candidate.request_hash,
+        "state": "pending",
+        "trace_id": candidate.trace_id,
+    }
     identity = CommandIdentity(
         candidate.account_user_id, candidate.scope, candidate.key_hash
     )
-    existing = await find(session, identity)
-    if existing is None:
+    if dialect_name_of(session) == "postgresql":
+        result = await session.execute(
+            insert(ModelingCommand)
+            .values(**payload)
+            .on_conflict_do_nothing(
+                index_elements=["account_user_id", "scope", "key_hash"]
+            )
+            .returning(ModelingCommand)
+        )
+        inserted = result.scalar_one_or_none()
+        if inserted is not None:
+            return inserted, True
+        existing = await find(session, identity)
+        if existing is None:
+            raise RuntimeError("命令唯一约束未返回对应记录")
+        return existing, False
+    is_created = await insert_if_absent(
+        session,
+        ModelingCommand,
+        payload,
+        index_elements=("account_user_id", "scope", "key_hash"),
+    )
+    stored = await find(session, identity)
+    if stored is None:
         raise RuntimeError("命令唯一约束未返回对应记录")
-    return existing, False
+    return stored, is_created
 
 
 async def find(

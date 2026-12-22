@@ -75,9 +75,17 @@ class _RacedTopics:
         self._is_winner_visible = False
 
     async def get_by_topic(
-        self, _session: object, _topic: str
+        self,
+        _session: object,
+        _topic: str,
+        *,
+        should_lock_key_share: bool = False,
     ) -> TopicDeclaration | None:
-        """按主题返回可见的声明记录。Args: _session, _topic。"""
+        """按主题返回可见的声明记录。
+
+        Args: _session, _topic, should_lock_key_share。
+        """
+        del should_lock_key_share
         return self._winner if self._is_winner_visible else None
 
     def add(self, _session: object, _row: TopicDeclaration) -> None:
@@ -127,6 +135,7 @@ class _RecordingSession:
         """初始化记录会话与预设返回值。Args: inserted。"""
         self.statements: list[Any] = []
         self._inserted = inserted
+        self.rowcount = 1 if inserted is not None else 0
 
     async def execute(self, statement: object) -> "_RecordingSession":
         """记录执行语句并返回自身。Args: statement。"""
@@ -226,14 +235,13 @@ async def test_no_topics_means_no_query() -> None:
     assert (codes, session.statements) == ({}, [])
 
 
-async def test_delete_by_topic_uses_atomic_delete_returning() -> None:
-    """验证按主题删除返回真实删除结果且仅执行单条语句。"""
+async def test_delete_by_topic_uses_atomic_delete() -> None:
+    """验证按主题删除返回真实删除结果且仅执行单条原子删除语句。"""
     hit = _RecordingSession(inserted="deleted-id")
     assert await TopicCrud().delete_by_topic(cast("Any", hit), TOPIC) is True
     compiled = str(hit.statements[0].compile(dialect=postgresql.dialect()))
     assert len(hit.statements) == 1
     assert "DELETE FROM" in compiled
-    assert "RETURNING" in compiled
 
     miss = _RecordingSession(inserted=None)
     assert await TopicCrud().delete_by_topic(cast("Any", miss), TOPIC) is False
@@ -339,9 +347,17 @@ class _RevokeRacingTopics:
         return self.insert_attempts == self._succeed_on_attempt
 
     async def get_by_topic(
-        self, _session: object, _topic: str
+        self,
+        _session: object,
+        _topic: str,
+        *,
+        should_lock_key_share: bool = False,
     ) -> TopicDeclaration | None:
-        """模拟查不到冲突主题记录。Args: _session, _topic。"""
+        """模拟查不到冲突主题记录。
+
+        Args: _session, _topic, should_lock_key_share。
+        """
+        del should_lock_key_share
         self.lookup_attempts += 1
         return None
 

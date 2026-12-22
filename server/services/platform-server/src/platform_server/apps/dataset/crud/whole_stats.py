@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from platform_server.apps.dataset.crud.session_route import record_session_of
 from platform_server.apps.dataset.formula.context import WholeStats
 from platform_server.settings import DB_SCHEMA
 
@@ -130,6 +131,7 @@ async def read_whole_stats(
     """
     if not keys:
         return {}
+    session = record_session_of(session)
     before = _CELLS if exclude_row_id is None else _CELLS + _EXCLUDE
     params = {
         "keys": sorted(set(keys)),

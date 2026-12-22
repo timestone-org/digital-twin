@@ -5,7 +5,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from lib.db import Database
 from lib.logging import current_traceparent, get_logger
 from platform_server.apps.dataset.crud import table_crud
 from platform_server.apps.dataset.services.dirty_feed import DirtyConsumer
@@ -19,6 +18,7 @@ from platform_server.apps.dataset.services.record_read import (
     LatestByCode,
     read_latest_by_codes,
 )
+from platform_server.apps.dataset.services.sessions import Sessions
 from platform_server.apps.dataset.services.topics import topic_of
 from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.realtime import FramePublisher
@@ -52,7 +52,7 @@ class DatasetLookup(Protocol):
 class DatabaseDatasetLookup:
     """基于数据库与最新值缓存的台账批量查询实现。"""
 
-    database: Database
+    database: Sessions
     latest_cache: DatasetLatestCache | None = None
 
     async def read_by_codes(

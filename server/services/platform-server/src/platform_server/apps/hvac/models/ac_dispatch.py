@@ -3,11 +3,16 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Index, Text, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import CheckConstraint, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import UuidPrimaryKeyMixin
+from lib.db import (
+    UuidPrimaryKeyMixin,
+    clock_default,
+    portable_json,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.hvac.models.base import Base
 
 
@@ -17,26 +22,20 @@ class AcDispatch(UuidPrimaryKeyMixin, Base):
     __tablename__ = "hvac_dispatches"
 
     kind: Mapped[str] = mapped_column(Text, nullable=False)
-    fields: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False)
+    fields: Mapped[dict[str, str]] = mapped_column(
+        portable_json(), nullable=False
+    )
     dispatch_after: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        utc_datetime(),
         nullable=False,
-        server_default=text("clock_timestamp()"),
+        server_default=clock_default(),
     )
-    dispatch_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
-    published_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    dispatch_token: Mapped[uuid.UUID | None] = mapped_column(portable_uuid())
+    published_at: Mapped[datetime | None] = mapped_column(utc_datetime())
     entry_id: Mapped[str | None] = mapped_column(Text)
-    execution_token: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True)
-    )
-    execution_until: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    execution_token: Mapped[uuid.UUID | None] = mapped_column(portable_uuid())
+    execution_until: Mapped[datetime | None] = mapped_column(utc_datetime())
+    completed_at: Mapped[datetime | None] = mapped_column(utc_datetime())
 
     __table_args__ = (
         CheckConstraint(

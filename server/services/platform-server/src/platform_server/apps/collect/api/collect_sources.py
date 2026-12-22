@@ -323,6 +323,7 @@ async def delete_source(
         source_id=source_id,
         is_forced=is_forced,
         actor=write.audit_actor,
+        vector_session=write.vector_session,
     )
     await write.plans.notify(reason=REASON_SOURCE_CHANGED)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

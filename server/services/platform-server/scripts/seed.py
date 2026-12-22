@@ -17,7 +17,7 @@ from platform_server.apps.dataset.builtin_formulas import BUILTIN_FORMULAS
 from platform_server.apps.dataset.services.formula_library import (
     seed_builtin_formulas,
 )
-from platform_server.settings import Settings
+from platform_server.settings import DB_SCHEMA, Settings
 
 _logger = get_logger("platform.seed")
 
@@ -28,7 +28,9 @@ async def run(settings: Settings) -> None:
     Args: settings。
     """
     database = Database(
-        dsn=settings.dsn(), search_path=settings.postgres_schema
+        dsn=settings.dsn(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map((DB_SCHEMA,)),
     )
     try:
         assets_added = await seed_builtin_assets(

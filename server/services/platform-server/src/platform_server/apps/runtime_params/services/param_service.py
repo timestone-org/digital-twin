@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
+from lib.db import acquire_tx_lock, dialect_name_of
 from lib.errors import FieldError, ValidationFailed
 from lib.logging import get_logger
 from platform_server.apps.runtime_params.catalog import (
@@ -33,7 +34,7 @@ from platform_server.apps.runtime_params.schemas import (
     RuntimeParamOut,
     RuntimeParamWriteIn,
 )
-from platform_server.settings import Settings
+from platform_server.settings import DB_SCHEMA, Settings
 
 _logger = get_logger("platform.runtime_params")
 
@@ -400,9 +401,16 @@ async def _lock_group(session: AsyncSession, section: str) -> None:
 
     Args: session, section。
     """
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(38191, hashtext(:section))"),
-        {"section": section},
+    if dialect_name_of(session) == "postgresql":
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(38191, hashtext(:section))"),
+            {"section": section},
+        )
+        return
+    await acquire_tx_lock(
+        session,
+        f"platform:runtime-params:{section}",
+        schema=DB_SCHEMA,
     )
 
 

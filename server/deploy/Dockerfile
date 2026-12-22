@@ -33,7 +33,7 @@ RUN groupadd --gid 10001 app \
 ENV PATH="/src/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONPATH="/src/lib/src:/src/domain/collectwire/src:/src/domain/llmcore/src:/src/domain/timeseries/src:/src/services/auth-server/src:/src/services/platform-server/src:/src/services/collector-server/src:/src/services/opcua-server/src:/src/services/realtime-hub/src:/src/services/ai-server/src:/src/services/hierarchy-server/src"
+    PYTHONPATH="/src:/src/lib/src:/src/domain/collectwire/src:/src/domain/llmcore/src:/src/domain/timeseries/src:/src/services/auth-server/src:/src/services/platform-server/src:/src/services/collector-server/src:/src/services/opcua-server/src:/src/services/realtime-hub/src:/src/services/ai-server/src:/src/services/hierarchy-server/src"
 
 WORKDIR /src
 COPY --from=builder --chown=app:app /src/.venv /src/.venv
@@ -67,7 +67,9 @@ COPY --chown=app:app services/ai-server/knowledge/alembic.ini services/ai-server
 COPY --chown=app:app services/hierarchy-server/src/ services/hierarchy-server/src/
 COPY --chown=app:app services/hierarchy-server/migrations/ services/hierarchy-server/migrations/
 COPY --chown=app:app services/hierarchy-server/alembic.ini services/hierarchy-server/alembic.ini
+COPY --chown=app:app deploy/__init__.py deploy/__init__.py
 COPY --chown=app:app deploy/migrate.py deploy/migrate.py
+COPY --chown=app:app deploy/tier_bootstrap.py deploy/tier_bootstrap.py
 
 USER app
 ENTRYPOINT ["python", "/src/deploy/migrate.py"]

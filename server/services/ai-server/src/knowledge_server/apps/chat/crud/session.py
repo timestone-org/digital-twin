@@ -13,15 +13,19 @@ from knowledge_server.apps.chat.models import (
     ChatStep,
 )
 from knowledge_server.apps.chat.models.message import FAILED_QUESTION_KEY
-from lib.db import CrudBase
+from lib.db import CrudBase, dialect_name_of, json_contains, utc_now
 
 # 默认列表排序（末位保证顺序稳定）
 DEFAULT_ORDER = (ChatSession.updated_at.desc(), ChatSession.id.asc())
 
 
-def _for_context() -> ColumnElement[bool]:
-    """构造排除失败回放提问的上下文筛选条件。"""
-    return ~ChatMessage.content_json.contains({FAILED_QUESTION_KEY: True})
+def _for_context(dialect_name: str) -> ColumnElement[bool]:
+    """构造排除失败回放提问的上下文筛选条件。Args: dialect_name。"""
+    return ~json_contains(
+        ChatMessage.content_json,
+        {FAILED_QUESTION_KEY: True},
+        dialect_name=dialect_name,
+    )
 
 
 class SessionCrud(CrudBase[ChatSession]):
@@ -74,7 +78,7 @@ class SessionCrud(CrudBase[ChatSession]):
         await session.execute(
             update(ChatSession)
             .where(ChatSession.id == chat_session_id)
-            .values(updated_at=func.now(), last_error=None)
+            .values(updated_at=utc_now(), last_error=None)
         )
 
     async def record_error(
@@ -127,7 +131,10 @@ class SessionCrud(CrudBase[ChatSession]):
         """
         found = await session.execute(
             select(ChatMessage.id)
-            .where(ChatMessage.session_id == chat_session_id, _for_context())
+            .where(
+                ChatMessage.session_id == chat_session_id,
+                _for_context(dialect_name_of(session)),
+            )
             .order_by(ChatMessage.seq.desc())
             .limit(1)
         )
@@ -148,7 +155,7 @@ class SessionCrud(CrudBase[ChatSession]):
             ChatMessage.session_id == chat_session_id
         )
         if is_context_read:
-            statement = statement.where(_for_context())
+            statement = statement.where(_for_context(dialect_name_of(session)))
         rows = await session.execute(statement.order_by(ChatMessage.seq.asc()))
         return list(rows.scalars().all())
 

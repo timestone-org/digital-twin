@@ -3,13 +3,26 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, Integer, String, Text, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_assistant.apps.chat.enums import SURFACE_KINDS, sql_values
 from ai_assistant.apps.chat.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_uuid,
+)
 
 TITLE_MAX_LENGTH = 200  # 会话标题字段最大长度
 SURFACE_KIND_MAX_LENGTH = 32  # 工作面种类字段最大长度
@@ -22,9 +35,7 @@ class ChatSession(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "chat_sessions"
 
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
+    user_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
     title: Mapped[str] = mapped_column(
         String(TITLE_MAX_LENGTH), nullable=False, server_default=text("''")
     )
@@ -42,10 +53,10 @@ class ChatSession(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     plan_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     summary_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     model_profile: Mapped[str | None] = mapped_column(Text, nullable=True)
     reasoning_effort: Mapped[str | None] = mapped_column(
@@ -59,6 +70,16 @@ class ChatSession(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint("row_version >= 1", name="row_version_positive"),
         CheckConstraint(
-            f"length(title) <= {TITLE_MAX_LENGTH}", name="title_sized"
+            DialectSql(
+                postgresql=f"length(title) <= {TITLE_MAX_LENGTH}",
+                mysql=f"char_length(title) <= {TITLE_MAX_LENGTH}",
+            ),
+            name="title_sized",
+        ),
+        Index(
+            "ix_chat_sessions_user_updated_id",
+            "user_id",
+            "updated_at",
+            "id",
         ),
     )

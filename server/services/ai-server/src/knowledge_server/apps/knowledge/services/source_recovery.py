@@ -6,61 +6,23 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, exists, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge import crud
 from knowledge_server.apps.knowledge.crud import source_records
-from knowledge_server.apps.knowledge.models import KnowledgeDocument
+from knowledge_server.apps.knowledge.models import (
+    KnowledgeBase,
+    KnowledgeDocument,
+    KnowledgeSourceRecord,
+)
 from knowledge_server.apps.knowledge.services import document_service
+from lib.db import RowLockMode, dialect_name_of, lock_rows
 from lib.stream import GroupIdleCheck, StreamGroup, StreamLike
 from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
 
 type Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
-
-# 候选待恢复来源文档查询
-_RECLAIM = text("""
-    WITH ready AS MATERIALIZED (
-        SELECT d.base_id,d.id FROM knowledge.kb_source_records r
-        JOIN knowledge.kb_documents d ON d.id=r.pending_document_id
-        WHERE r.pending_document_id IS NOT NULL AND d.status='ready'
-        ORDER BY r.pending_document_id LIMIT 32
-    ), stale AS MATERIALIZED (
-        SELECT d.base_id,d.id FROM knowledge.kb_documents d
-        WHERE d.status='pending' AND d.updated_at < :cutoff
-          AND (
-            d.source_revision_state IN ('pending','current')
-            OR EXISTS (
-              SELECT FROM knowledge.kb_source_records r
-              WHERE r.pending_document_id = d.id
-                 OR r.current_document_id = d.id
-            )
-          )
-        ORDER BY d.updated_at,d.id LIMIT 32
-    ), candidates AS (
-        SELECT base_id,id,0 AS priority FROM ready
-        UNION ALL SELECT base_id,id,1 FROM stale
-    )
-    SELECT b.id,c.id FROM candidates c
-    JOIN knowledge.kb_bases b ON b.id=c.base_id
-    ORDER BY c.priority,c.id LIMIT 1 FOR NO KEY UPDATE OF b SKIP LOCKED
-""")
-
-# 候选孤立待处理上传文档查询
-_RECLAIM_UPLOAD = text("""
-    SELECT b.id,d.id FROM knowledge.kb_documents d
-    JOIN knowledge.kb_bases b ON b.id=d.base_id
-    WHERE d.status='pending' AND d.updated_at < :cutoff
-      AND d.source_revision_state IS NULL
-      AND NOT EXISTS (
-        SELECT FROM knowledge.kb_source_records r
-        WHERE r.pending_document_id = d.id
-           OR r.current_document_id = d.id
-      )
-    ORDER BY d.updated_at,d.id LIMIT 1
-    FOR NO KEY UPDATE OF b SKIP LOCKED
-""")
 
 
 @dataclass(frozen=True)
@@ -84,8 +46,7 @@ class SourceVersionRecovery:
     async def _recover_source(self, cutoff: datetime) -> bool:
         """尝试接续处理一条待发布或超时待重投的来源版本文档。Args: cutoff。"""
         async with self.sessions() as session:
-            rows = await session.execute(_RECLAIM, {"cutoff": cutoff})
-            candidate = rows.tuples().one_or_none()
+            candidate = await _claim_source_candidate(session, cutoff)
             if candidate is None:
                 return False
             _, identity = candidate
@@ -116,8 +77,7 @@ class SourceVersionRecovery:
         if not await self.stream.is_group_idle(self.regular_target):
             return False
         async with self.sessions() as session:
-            rows = await session.execute(_RECLAIM_UPLOAD, {"cutoff": cutoff})
-            candidate = rows.tuples().one_or_none()
+            candidate = await _claim_upload_candidate(session, cutoff)
             if candidate is None:
                 return False
             _, identity = candidate
@@ -179,3 +139,123 @@ class SourceVersionRecovery:
             generation,
         )
         return True
+
+
+async def _claim_source_candidate(
+    session: AsyncSession, cutoff: datetime
+) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """按方言选取并锁定一条待发布或超时待重投的来源文档候选。
+
+    Args: session, cutoff。
+    """
+    dialect_name = dialect_name_of(session)
+    ready_sub = (
+        select(
+            KnowledgeDocument.base_id.label("base_id"),
+            KnowledgeDocument.id.label("doc_id"),
+            literal(0).label("priority"),
+        )
+        .select_from(KnowledgeSourceRecord)
+        .join(
+            KnowledgeDocument,
+            KnowledgeDocument.id == KnowledgeSourceRecord.pending_document_id,
+        )
+        .where(
+            KnowledgeSourceRecord.pending_document_id.is_not(None),
+            KnowledgeDocument.status == "ready",
+        )
+        .order_by(KnowledgeSourceRecord.pending_document_id)
+        .limit(32)
+        .subquery("ready_candidates")
+    )
+    linked = exists(
+        select(KnowledgeSourceRecord.id).where(
+            or_(
+                KnowledgeSourceRecord.pending_document_id
+                == KnowledgeDocument.id,
+                KnowledgeSourceRecord.current_document_id
+                == KnowledgeDocument.id,
+            )
+        )
+    )
+    stale_sub = (
+        select(
+            KnowledgeDocument.base_id.label("base_id"),
+            KnowledgeDocument.id.label("doc_id"),
+            literal(1).label("priority"),
+        )
+        .select_from(KnowledgeDocument)
+        .where(
+            KnowledgeDocument.status == "pending",
+            KnowledgeDocument.updated_at < bindparam("cutoff"),
+            or_(
+                KnowledgeDocument.source_revision_state.in_(
+                    ("pending", "current")
+                ),
+                linked,
+            ),
+        )
+        .order_by(KnowledgeDocument.updated_at, KnowledgeDocument.id)
+        .limit(32)
+        .subquery("stale_candidates")
+    )
+    candidates = union_all(
+        select(ready_sub.c.base_id, ready_sub.c.doc_id, ready_sub.c.priority),
+        select(stale_sub.c.base_id, stale_sub.c.doc_id, stale_sub.c.priority),
+    ).subquery("candidates")
+    stmt = lock_rows(
+        select(KnowledgeBase.id, candidates.c.doc_id)
+        .select_from(candidates)
+        .join(KnowledgeBase, KnowledgeBase.id == candidates.c.base_id)
+        .order_by(candidates.c.priority, candidates.c.doc_id)
+        .limit(1),
+        dialect_name=dialect_name,
+        mode=RowLockMode.NO_KEY_UPDATE,
+        is_skip_locked=True,
+        of=KnowledgeBase,
+    )
+    found = (
+        (await session.execute(stmt, {"cutoff": cutoff})).tuples().one_or_none()
+    )
+    return None if found is None else (found[0], found[1])
+
+
+async def _claim_upload_candidate(
+    session: AsyncSession, cutoff: datetime
+) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """按方言选取并锁定一条超时未入队的普通上传文档候选。
+
+    Args: session, cutoff。
+    """
+    dialect_name = dialect_name_of(session)
+    linked = exists(
+        select(KnowledgeSourceRecord.id).where(
+            or_(
+                KnowledgeSourceRecord.pending_document_id
+                == KnowledgeDocument.id,
+                KnowledgeSourceRecord.current_document_id
+                == KnowledgeDocument.id,
+            )
+        )
+    )
+    stmt = lock_rows(
+        select(KnowledgeBase.id, KnowledgeDocument.id)
+        .select_from(KnowledgeDocument)
+        .join(KnowledgeBase, KnowledgeBase.id == KnowledgeDocument.base_id)
+        .where(
+            KnowledgeDocument.status == "pending",
+            KnowledgeDocument.updated_at < bindparam("cutoff"),
+            KnowledgeDocument.source_revision_state.is_(None),
+            ~linked,
+        )
+        .order_by(KnowledgeDocument.updated_at, KnowledgeDocument.id)
+        .limit(1),
+        dialect_name=dialect_name,
+        mode=RowLockMode.NO_KEY_UPDATE,
+        is_skip_locked=True,
+        of=KnowledgeBase,
+    )
+    found = (
+        (await session.execute(stmt, {"cutoff": cutoff})).tuples().one_or_none()
+    )
+    return None if found is None else (found[0], found[1])

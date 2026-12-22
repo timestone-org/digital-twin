@@ -8,7 +8,7 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from ai_assistant.mcp_settings import parse_write_policies
-from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
+from lib.config import HttpAppSettings, RedisSettings, RelationalDbSettings
 from llmcore import ChatEndpoint, EmbeddingEndpoint
 
 SERVICE_NAME = "ai-server"  # 服务名称
@@ -102,7 +102,7 @@ def _has_secret(given: SecretStr | None) -> bool:
     return given is not None and given.get_secret_value().strip() != ""
 
 
-class MigrationSettings(PostgresSettings):
+class MigrationSettings(RelationalDbSettings):
     """数据库迁移专用配置。"""
 
     model_config = SettingsConfigDict(
@@ -113,10 +113,10 @@ class MigrationSettings(PostgresSettings):
         frozen=True,
     )
 
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
 
 
-class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
+class Settings(HttpAppSettings, RelationalDbSettings, RedisSettings):
     """AI 助手模块运行时配置。"""
 
     skills_directory: Path | None = None
@@ -138,7 +138,7 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
 
     app_name: str = SERVICE_NAME
     app_http_port: int = HTTP_PORT
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
 
     # 知识库服务基础地址，留空表示未启用知识库集成
     knowledge_base_url: str = ""

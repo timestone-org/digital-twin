@@ -6,7 +6,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.models import Permission
-from lib.db import CrudBase
+from auth_server.settings import DB_SCHEMA
+from lib.db import CrudBase, acquire_tx_lock
 
 _AUTHORIZATION_MUTATION_LOCK = "auth:authorization-mutation"  # 授权变更锁键
 
@@ -20,14 +21,12 @@ class PermissionCrud(CrudBase[Permission]):
 
     async def try_lock_authorization(self, session: AsyncSession) -> bool:
         """尝试获取授权变更互斥锁。Args: session。"""
-        locked = await session.scalar(
-            select(
-                func.pg_try_advisory_xact_lock(
-                    func.hashtextextended(_AUTHORIZATION_MUTATION_LOCK, 0)
-                )
-            )
+        return await acquire_tx_lock(
+            session,
+            _AUTHORIZATION_MUTATION_LOCK,
+            is_try_only=True,
+            schema=DB_SCHEMA,
         )
-        return locked is True
 
     async def list_all(self, session: AsyncSession) -> list[Permission]:
         """查询全部权限码记录。

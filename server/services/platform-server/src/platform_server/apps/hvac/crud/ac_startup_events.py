@@ -3,12 +3,12 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     Select,
     and_,
-    delete,
     exists,
     false,
     func,
@@ -17,11 +17,18 @@ from sqlalchemy import (
     select,
     true,
 )
+from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from lib.db import CrudBase
+from lib.db import (
+    CrudBase,
+    delete_matching,
+    dialect_name_of,
+    upsert_do_update,
+    utc_now,
+)
 from lib.utils.ids import uuid7
 from platform_server.apps.hvac.models import (
     AcStartupEpisode,
@@ -68,33 +75,61 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
         """
         if not episodes:
             return
-        statement = insert(AcStartupEpisode).values(
-            [_episode_values(episode) for episode in episodes]
-        )
+        rows = [_episode_values(episode) for episode in episodes]
+        if dialect_name_of(session) == "postgresql":
+            statement = insert(AcStartupEpisode).values(rows)
+            await session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=[
+                        AcStartupEpisode.batch_id,
+                        AcStartupEpisode.started_at,
+                    ],
+                    set_={
+                        "room_id": statement.excluded.room_id,
+                        "running_set": statement.excluded.running_set,
+                        "complied_at": statement.excluded.complied_at,
+                        "duration_minutes": (
+                            statement.excluded.duration_minutes
+                        ),
+                        "outcome": statement.excluded.outcome,
+                        "readings": statement.excluded.readings,
+                        "idle_minutes": statement.excluded.idle_minutes,
+                        "predicted_duration_minutes": (
+                            statement.excluded.predicted_duration_minutes
+                        ),
+                        "predicted_model_id": (
+                            statement.excluded.predicted_model_id
+                        ),
+                        "predicted_model_version_id": (
+                            statement.excluded.predicted_model_version_id
+                        ),
+                        "prediction_source": (
+                            statement.excluded.prediction_source
+                        ),
+                        "updated_at": utc_now(),
+                    },
+                )
+            )
+            return
+        mysql_stmt = mysql_dialect.insert(AcStartupEpisode).values(rows)
         await session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[
-                    AcStartupEpisode.batch_id,
-                    AcStartupEpisode.started_at,
-                ],
-                set_={
-                    "room_id": statement.excluded.room_id,
-                    "running_set": statement.excluded.running_set,
-                    "complied_at": statement.excluded.complied_at,
-                    "duration_minutes": statement.excluded.duration_minutes,
-                    "outcome": statement.excluded.outcome,
-                    "readings": statement.excluded.readings,
-                    "idle_minutes": statement.excluded.idle_minutes,
-                    "predicted_duration_minutes": (
-                        statement.excluded.predicted_duration_minutes
-                    ),
-                    "predicted_model_id": statement.excluded.predicted_model_id,
-                    "predicted_model_version_id": (
-                        statement.excluded.predicted_model_version_id
-                    ),
-                    "prediction_source": statement.excluded.prediction_source,
-                    "updated_at": func.now(),
-                },
+            mysql_stmt.on_duplicate_key_update(
+                room_id=mysql_stmt.inserted.room_id,
+                running_set=mysql_stmt.inserted.running_set,
+                complied_at=mysql_stmt.inserted.complied_at,
+                duration_minutes=mysql_stmt.inserted.duration_minutes,
+                outcome=mysql_stmt.inserted.outcome,
+                readings=mysql_stmt.inserted.readings,
+                idle_minutes=mysql_stmt.inserted.idle_minutes,
+                predicted_duration_minutes=(
+                    mysql_stmt.inserted.predicted_duration_minutes
+                ),
+                predicted_model_id=mysql_stmt.inserted.predicted_model_id,
+                predicted_model_version_id=(
+                    mysql_stmt.inserted.predicted_model_version_id
+                ),
+                prediction_source=mysql_stmt.inserted.prediction_source,
+                updated_at=utc_now(),
             )
         )
 
@@ -110,20 +145,19 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
 
         Args: session, batch_id, window, episodes。
         """
-        stale = await session.execute(
-            delete(AcStartupEpisode)
-            .where(
+        removed = await delete_matching(
+            session,
+            AcStartupEpisode,
+            (
                 AcStartupEpisode.batch_id == batch_id,
                 AcStartupEpisode.started_at >= window.start,
                 AcStartupEpisode.started_at < window.end,
-            )
-            .returning(AcStartupEpisode.id)
+            ),
         )
-        found = list(stale.scalars().all())
         await session.flush()
         session.add_all(episodes)
         await session.flush()
-        return len(found)
+        return removed
 
     async def count_by_batch(
         self, session: AsyncSession, batch_id: uuid.UUID
@@ -165,7 +199,9 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
 
         Args: session, batch_id, window, assessment。
         """
-        statement = _filtered_episodes(batch_id, window, assessment)
+        statement = _filtered_episodes(
+            batch_id, window, assessment, dialect_name=dialect_name_of(session)
+        )
         if window.before is not None:
             statement = statement.where(
                 AcStartupEpisode.started_at < window.before
@@ -189,7 +225,12 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
 
         Args: session, batch_id, filters, assessment。
         """
-        statement = _filtered_episodes(batch_id, filters, assessment)
+        statement = _filtered_episodes(
+            batch_id,
+            filters,
+            assessment,
+            dialect_name=dialect_name_of(session),
+        )
         result = await session.execute(
             statement.order_by(AcStartupEpisode.started_at.asc())
         )
@@ -224,7 +265,11 @@ class AcStartupEpisodeCrud(CrudBase[AcStartupEpisode]):
             select(AcStartupEpisode.running_set, func.count())
             .where(
                 AcStartupEpisode.batch_id == batch_id,
-                _matches_outcome(OUTCOME_USABLE, assessment),
+                _matches_outcome(
+                    OUTCOME_USABLE,
+                    assessment,
+                    dialect_name=dialect_name_of(session),
+                ),
             )
             .group_by(AcStartupEpisode.running_set)
             .order_by(func.count().desc(), AcStartupEpisode.running_set.asc())
@@ -250,14 +295,21 @@ def _filtered_episodes(
     batch_id: uuid.UUID,
     window: EpisodePage,
     assessment: ColdStartAssessment | None,
+    *,
+    dialect_name: str = "postgresql",
 ) -> Select[tuple[AcStartupEpisode]]:
-    """按筛选条件拼接事件查询。Args: batch_id, window, assessment。"""
+    """按筛选条件拼接事件查询。
+
+    Args: batch_id, window, assessment, dialect_name。
+    """
     statement = select(AcStartupEpisode).where(
         AcStartupEpisode.batch_id == batch_id
     )
     if window.outcome is not None:
         statement = statement.where(
-            _matches_outcome(window.outcome, assessment)
+            _matches_outcome(
+                window.outcome, assessment, dialect_name=dialect_name
+            )
         )
     if window.running_set is not None:
         # 组合按 serial 升序存，等值比较才稳定
@@ -313,27 +365,69 @@ def _is_excluded_episode() -> ColumnElement[bool]:
 
 
 def _matches_outcome(
-    outcome: str, assessment: ColdStartAssessment | None
+    outcome: str,
+    assessment: ColdStartAssessment | None,
+    *,
+    dialect_name: str = "postgresql",
 ) -> ColumnElement[bool]:
-    """构造按评估结果过滤开机事件的条件。Args: outcome, assessment。"""
+    """构造按评估结果过滤开机事件的条件。
+
+    Args: outcome, assessment, dialect_name。
+    """
     raw = AcStartupEpisode.outcome
     was_usable = raw == OUTCOME_USABLE
     if outcome == OUTCOME_USABLE:
-        return and_(was_usable, _assessable(assessment))
+        return and_(
+            was_usable, _assessable(assessment, dialect_name=dialect_name)
+        )
     if outcome == OUTCOME_UNASSESSED:
         return or_(
-            raw == outcome, and_(was_usable, not_(_assessable(assessment)))
+            raw == outcome,
+            and_(
+                was_usable,
+                not_(_assessable(assessment, dialect_name=dialect_name)),
+            ),
         )
     return raw == outcome
 
 
-def _assessable(assessment: ColdStartAssessment | None) -> ColumnElement[bool]:
-    """构造判断开机时刻是否位于可评估季节范围内的条件。Args: assessment。"""
+def _fixed_utc_offset(timezone_name: str) -> str:
+    """将 IANA 时区名换算为标准 ±HH:MM 偏移串供 MySQL 兜底转换。
+
+    Args: timezone_name。
+    """
+    offset = datetime.now(UTC).astimezone(ZoneInfo(timezone_name)).utcoffset()
+    total_minutes = int(offset.total_seconds() // 60) if offset else 0
+    sign = "+" if total_minutes >= 0 else "-"
+    hours, minutes = divmod(abs(total_minutes), 60)
+    return f"{sign}{hours:02d}:{minutes:02d}"
+
+
+def _assessable(
+    assessment: ColdStartAssessment | None, *, dialect_name: str = "postgresql"
+) -> ColumnElement[bool]:
+    """构造判断开机时刻是否位于可评估季节范围内的条件。
+
+    Args: assessment, dialect_name。
+    """
     if assessment is None or assessment.is_always_assessable:
         return true()
-    day = func.to_char(
-        func.timezone(assessment.timezone, AcStartupEpisode.started_at), "MM-DD"
-    )
+    if dialect_name == "postgresql":
+        day = func.to_char(
+            func.timezone(assessment.timezone, AcStartupEpisode.started_at),
+            "MM-DD",
+        )
+    else:
+        fallback_offset = _fixed_utc_offset(assessment.timezone)
+        local_ts = func.coalesce(
+            func.convert_tz(
+                AcStartupEpisode.started_at, "+00:00", assessment.timezone
+            ),
+            func.convert_tz(
+                AcStartupEpisode.started_at, "+00:00", fallback_offset
+            ),
+        )
+        day = func.date_format(local_ts, "%m-%d")
     return or_(
         false(),
         *(_is_winter(day, period) for period in assessment.winter_only),
@@ -381,27 +475,25 @@ class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
 
         Args: session, exclusion。
         """
-        statement = insert(AcStartupExclusion).values(
+        await upsert_do_update(
+            session,
+            AcStartupExclusion,
             {
                 "id": uuid7(),
                 "room_id": exclusion.room_id,
                 "started_at": exclusion.started_at,
                 "reason": exclusion.reason,
                 "excluded_by": exclusion.excluded_by,
-            }
-        )
-        await session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[
-                    AcStartupExclusion.room_id,
-                    AcStartupExclusion.started_at,
-                ],
-                set_={
-                    "reason": statement.excluded.reason,
-                    "excluded_by": statement.excluded.excluded_by,
-                    "updated_at": func.now(),
-                },
-            )
+            },
+            index_elements=[
+                AcStartupExclusion.room_id,
+                AcStartupExclusion.started_at,
+            ],
+            set_={
+                "reason": exclusion.reason,
+                "excluded_by": exclusion.excluded_by,
+                "updated_at": utc_now(),
+            },
         )
 
     async def map_by_room(
@@ -462,15 +554,14 @@ class AcStartupExclusionCrud(CrudBase[AcStartupExclusion]):
 
         Args: session, room_id, started_at。
         """
-        rows = await session.execute(
-            delete(AcStartupExclusion)
-            .where(
+        return await delete_matching(
+            session,
+            AcStartupExclusion,
+            (
                 AcStartupExclusion.room_id == room_id,
                 AcStartupExclusion.started_at == started_at,
-            )
-            .returning(AcStartupExclusion.id)
+            ),
         )
-        return len(rows.scalars().all())
 
 
 def _episode_values(episode: AcStartupEpisode) -> dict[str, object]:

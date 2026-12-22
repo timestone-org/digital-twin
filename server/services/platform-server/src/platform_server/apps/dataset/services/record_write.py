@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import classify_db_error, dialect_name_of
 from lib.errors import PermissionDenied
 from lib.errors.base import FieldError
 from lib.logging import get_logger
@@ -19,6 +20,7 @@ from platform_server.apps.dataset.crud import (
     column_crud,
     record_crud,
 )
+from platform_server.apps.dataset.crud.session_route import record_session_of
 from platform_server.apps.dataset.crud.table import AGGREGATE_MODE
 from platform_server.apps.dataset.errors import (
     DatasetRecordAmbiguous,
@@ -69,7 +71,10 @@ from platform_server.apps.dataset.services.record_values import (
     require_filled,
     sanitize,
 )
-from platform_server.apps.dataset.services.sessions import Sessions
+from platform_server.apps.dataset.services.sessions import (
+    BorrowedSessions,
+    Sessions,
+)
 from platform_server.apps.dataset.services.table_service import (
     require_table,
 )
@@ -89,12 +94,23 @@ class RecordWriter:
     has_override_permission: bool = False
 
     async def prepare(
-        self, table_id: uuid.UUID
+        self, table_id: uuid.UUID, *, session: AsyncSession | None = None
     ) -> tuple[DatasetTable, list[DatasetColumn], ComputeScope]:
-        """加载目标台账、列定义与公式求值作用域。
+        """加载目标台账、列定义与公式求值作用域，复用已有会话避免嵌套检出连接。
 
-        Args: table_id。
+        Args: table_id, session。
         """
+        if session is not None:
+            table = await require_table(session, table_id)
+            columns = await column_crud.list_by_table(session, table_id)
+            scope = await build_scope(
+                session, columns=columns, timezone=self.timezone
+            )
+            return (
+                table,
+                columns,
+                await prepare_models(BorrowedSessions(session), scope),
+            )
         async with self.sessions.session() as read:
             table = await require_table(read, table_id)
             columns = await column_crud.list_by_table(read, table_id)
@@ -134,7 +150,7 @@ async def create_record(
 
     Args: session, writer, table_id, payload。
     """
-    table, columns, scope = await writer.prepare(table_id)
+    table, columns, scope = await writer.prepare(table_id, session=session)
     values = sanitize(payload.values, columns, actor=writer.actor)
     _require_override_permission(writer, values)
     require_filled(values.values, columns)
@@ -233,7 +249,7 @@ async def _insert(
     record.computed_json = computed
     record.compute_error = errors or None
     record_crud.add(session, record)
-    await _flush_new(session)
+    await _flush_new(record_session_of(session))
     return record
 
 
@@ -245,8 +261,10 @@ async def _flush_new(session: AsyncSession) -> None:
     try:
         await session.flush()
     except IntegrityError as error:
-        cause = getattr(error.orig, "__cause__", None)
-        name = getattr(cause, "constraint_name", None)
+        classified = classify_db_error(
+            error, dialect_name=dialect_name_of(session)
+        )
+        name = classified.constraint_name
         if not (isinstance(name, str) and name.endswith(_RECORD_KEY)):
             raise
         raise DatasetRecordSlotTaken(
@@ -287,7 +305,9 @@ async def update_record(
 
     Args: session, writer, locator, payload。
     """
-    table, columns, scope = await writer.prepare(locator.table_id)
+    table, columns, scope = await writer.prepare(
+        locator.table_id, session=session
+    )
     record = await require_record(session, locator)
     original_ts = record.ts
     values = sanitize(payload.values, columns, actor=writer.actor)
@@ -431,20 +451,21 @@ async def _persist(
         ),
     )
     await require_table(session, record.table_id, lock="reference")
+    record_session = record_session_of(session)
     if draft.ts == record.ts:
         record.values_json = draft.values
         record.overrides_json = draft.overrides or None
         record.computed_json = computed
         record.compute_error = errors or None
-        await session.flush()
+        await record_session.flush()
         return record
     moved = _moved_record(record, draft)
     moved.computed_json = computed
     moved.compute_error = errors or None
     await record_crud.delete_one(session, record)
-    session.expunge(record)
+    record_session.expunge(record)
     record_crud.add(session, moved)
-    await session.flush()
+    await record_session.flush()
     return moved
 
 

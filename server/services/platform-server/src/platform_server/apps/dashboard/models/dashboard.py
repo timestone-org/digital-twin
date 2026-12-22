@@ -13,16 +13,22 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.dashboard.models.base import EMPTY_JSON, Base
 
 DEFAULT_DESIGN_WIDTH = 1920  # 默认画布设计宽度
 DEFAULT_DESIGN_HEIGHT = 1080  # 默认画布设计高度
 INITIAL_SCHEMA_VERSION = 1  # 初始文档格式版本
 INITIAL_ROW_VERSION = 1  # 初始行版本号
+_PUBLIC_TOKEN_MAX_LENGTH = 128  # 公开票据唯一键最大长度
 
 
 class Dashboard(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -31,7 +37,7 @@ class Dashboard(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "dashboards"
 
     project_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.dashboard_projects.id"),
         nullable=False,
     )
@@ -50,10 +56,10 @@ class Dashboard(UuidPrimaryKeyMixin, TimestampMixin, Base):
         server_default=text(str(DEFAULT_DESIGN_HEIGHT)),
     )
     theme_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
     chrome_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
     row_version: Mapped[int] = mapped_column(
         Integer,
@@ -70,7 +76,9 @@ class Dashboard(UuidPrimaryKeyMixin, TimestampMixin, Base):
     is_public: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
-    public_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    public_token: Mapped[str | None] = mapped_column(
+        portable_key_string(_PUBLIC_TOKEN_MAX_LENGTH), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("public_token", name="uq_dashboards_public_token"),

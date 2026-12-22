@@ -3,10 +3,9 @@
 from datetime import datetime
 from typing import Any, ClassVar
 
-from sqlalchemy import DateTime, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import make_declarative_base
+from lib.db import make_declarative_base, utc_datetime, utc_now
 from platform_server.settings import DB_SCHEMA
 
 Base = make_declarative_base(DB_SCHEMA)
@@ -22,7 +21,7 @@ class CreatedAtMixin(EagerDefaultsMixin):
     """仅记录创建时刻的模型混入。"""
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        utc_datetime(),
         nullable=False,
-        server_default=func.now(),
+        server_default=utc_now(),
     )

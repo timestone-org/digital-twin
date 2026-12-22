@@ -16,6 +16,9 @@ from platform_server.apps.collect.crud.point import (
     SORTABLE,
     PointLookup,
 )
+from platform_server.apps.collect.crud.point_semantic_split import (
+    purge_point_embeddings,
+)
 from platform_server.apps.collect.errors import (
     PointCodeTaken,
     PointInvalid,
@@ -161,10 +164,12 @@ async def delete_point(
     ledger_references: binding_guard.LedgerReferences,
     actor: audit.AuditActor,
     is_forced: bool = False,
+    vector_session: AsyncSession | None = None,
 ) -> str:
-    """删除指定采集点位并返回其点位标识。
+    """删除指定采集点位并清理分库向量嵌入，返回其点位标识。
 
-    Args: session, point_id, ledger_references, actor, is_forced。
+    Args: session, point_id, ledger_references, actor, is_forced,
+        vector_session。
     """
     point = await require_point(session, point_id, should_lock=True)
     node_key = compose_node_key(point.source_id, point.code)
@@ -181,8 +186,10 @@ async def delete_point(
     audit.record_configuration(
         session, actor, point, audit.ConfigurationChange("deleted")
     )
+    deleted_id = point.id
     await point_crud.delete(session, point)
     await _commit(session)
+    await _purge_split_embeddings(session, vector_session, (deleted_id,))
     return node_key
 
 
@@ -193,10 +200,12 @@ async def delete_points(
     ledger_references: binding_guard.LedgerReferences,
     actor: audit.AuditActor,
     is_forced: bool = False,
+    vector_session: AsyncSession | None = None,
 ) -> int:
-    """批量删除采集点位并返回删除数量。
+    """批量删除采集点位并清理分库向量嵌入，返回删除数量。
 
-    Args: session, point_ids, ledger_references, actor, is_forced。
+    Args: session, point_ids, ledger_references, actor, is_forced,
+        vector_session。
     """
     wanted = list(dict.fromkeys(point_ids))
     points = await point_crud.list_by_ids(session, wanted, should_lock=True)
@@ -219,6 +228,7 @@ async def delete_points(
         )
     await point_crud.delete_many(session, wanted)
     await _commit(session)
+    await _purge_split_embeddings(session, vector_session, wanted)
     return len(points)
 
 
@@ -264,6 +274,30 @@ def _point_ref(point: CollectPoint) -> binding_guard.PointRef:
 async def _commit(session: AsyncSession) -> None:
     """提交当前点位变更事务。Args: session。"""
     await commit_before_receipt(session)
+
+
+async def _purge_split_embeddings(
+    session: AsyncSession,
+    vector_session: AsyncSession | None,
+    point_ids: Sequence[uuid.UUID],
+) -> None:
+    """在独立向量库模式下尽力清理已删点位的嵌入记录，避免阻塞主库删除。
+
+    Args: session, vector_session, point_ids。
+    """
+    if vector_session is None or vector_session is session or not point_ids:
+        return
+    try:
+        await purge_point_embeddings(vector_session, point_ids)
+        await vector_session.commit()
+    except Exception as error:
+        await vector_session.rollback()
+        _logger.warning(
+            "collect_point_embeddings_purge_failed",
+            "独立向量库点位嵌入清理失败，将在后续巡检时忽略孤儿记录",
+            point_total=len(point_ids),
+            error_type=type(error).__name__,
+        )
 
 
 async def _recheck(

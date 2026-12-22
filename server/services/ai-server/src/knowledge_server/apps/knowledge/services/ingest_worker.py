@@ -5,6 +5,9 @@ import uuid
 from dataclasses import dataclass
 
 from knowledge_server.apps.knowledge import crud
+from knowledge_server.apps.knowledge.crud.session_route import (
+    paired_session_factory,
+)
 from knowledge_server.apps.knowledge.errors import RecordedIngestFailure
 from knowledge_server.apps.knowledge.services import ingest_queue
 from knowledge_server.apps.knowledge.services.ingest_pipeline import (
@@ -55,10 +58,15 @@ class IngestConsumer:
         database: Database,
         deps: IngestDeps,
         options: ConsumerOptions,
+        vector_database: Database | None = None,
     ) -> None:
-        """初始化摄取消费者。Args: stream, database, deps, options。"""
+        """初始化摄取消费者。
+
+        Args: stream, database, deps, options, vector_database。
+        """
         self._stream = stream
         self._database = database
+        self._vector_database = vector_database or database
         self._deps = deps
         self._options = options
         self._is_stopping = False
@@ -211,7 +219,9 @@ class IngestConsumer:
         try:
             async with asyncio.timeout(self._options.timeout_s):
                 await ingest(
-                    self._database.session,
+                    paired_session_factory(
+                        self._database, self._vector_database
+                    ),
                     self._deps,
                     document_id,
                     generation,

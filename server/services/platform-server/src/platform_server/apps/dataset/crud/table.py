@@ -6,7 +6,13 @@ from collections.abc import Sequence
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import (
+    CrudBase,
+    RowLockMode,
+    dialect_name_of,
+    ilike_ci,
+    lock_rows,
+)
 from platform_server.apps.dataset.models import DatasetColumn, DatasetTable
 
 AGGREGATE_MODE = "aggregate"  # 周期聚合采集模式标识
@@ -82,9 +88,10 @@ class TableCrud(CrudBase[DatasetTable]):
         Args: session, table_id, is_deleting。
         """
         statement = select(DatasetTable).where(DatasetTable.id == table_id)
+        mode = RowLockMode.EXCLUSIVE if is_deleting else RowLockMode.KEY_SHARED
         return await session.scalar(
-            statement.with_for_update(
-                read=not is_deleting, key_share=not is_deleting
+            lock_rows(
+                statement, mode=mode, dialect_name=dialect_name_of(session)
             )
         )
 
@@ -95,11 +102,17 @@ class TableCrud(CrudBase[DatasetTable]):
 
         Args: session, codes。
         """
-        rows = await session.scalars(
+        statement = (
             select(DatasetTable.code)
             .where(DatasetTable.code.in_(codes))
             .order_by(DatasetTable.code)
-            .with_for_update(read=True, key_share=True)
+        )
+        rows = await session.scalars(
+            lock_rows(
+                statement,
+                mode=RowLockMode.KEY_SHARED,
+                dialect_name=dialect_name_of(session),
+            )
         )
         return set(rows)
 
@@ -194,8 +207,8 @@ class TableCrud(CrudBase[DatasetTable]):
         if keyword:
             pattern = contains_pattern(keyword)
             statement = statement.where(
-                DatasetTable.name.ilike(pattern, escape=LIKE_ESCAPE)
-                | DatasetTable.code.ilike(pattern, escape=LIKE_ESCAPE)
+                ilike_ci(DatasetTable.name, pattern, escape=LIKE_ESCAPE)
+                | ilike_ci(DatasetTable.code, pattern, escape=LIKE_ESCAPE)
             )
         return statement
 

@@ -33,7 +33,10 @@ async def list_switches(
     if anchor:
         statement = statement.where(
             tuple_(row.created_at, row.id)
-            < tuple_(literal(anchor.created_at), literal(anchor.identity))
+            < tuple_(
+                literal(anchor.created_at, type_=row.created_at.type),
+                literal(anchor.identity, type_=row.id.type),
+            )
         )
     rows = await session.scalars(
         statement.order_by(row.created_at.desc(), row.id.desc()).limit(

@@ -5,6 +5,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+from knowledge_server.apps.knowledge.crud.session_route import (
+    paired_session_factory,
+)
 from knowledge_server.apps.knowledge.services.assembly import index_pair
 from knowledge_server.apps.knowledge.services.embedding import (
     NullEmbedder,
@@ -122,8 +125,9 @@ def _reembedding_consumer(
 
     Args: container, regular, target。
     """
+    sessions = paired_session_factory(container.database, container.vector_db)
     recovery = SourceVersionRecovery(
-        container.database.session,
+        sessions,
         container.stream,
         target,
         container.settings.ingest_claim_idle_ms / 1000,
@@ -136,7 +140,7 @@ def _reembedding_consumer(
         container.settings.embedding_timeout_s
     )
     steps = ReembeddingSteps(
-        container.database.session,
+        sessions,
         (
             container.embedder
             if isinstance(container.embedder, SnapshotEmbedder)
@@ -161,6 +165,7 @@ def _ingest_consumer(
     return IngestConsumer(
         stream=container.stream,
         database=container.database,
+        vector_database=container.vector_db,
         deps=IngestDeps(
             sources=container.sources,
             embedder=container.embedder,
@@ -202,10 +207,42 @@ async def run_until_stopped(runtime: WorkerRuntime) -> None:
         await _shutdown(runtime, tasks)
 
 
+async def _safe_close(
+    name: str, action: Callable[[], Awaitable[object]]
+) -> None:
+    """隔离单个资源的关闭异常，避免阻塞后续连接池释放。
+
+    Args: name, action。
+    """
+    try:
+        await action()
+    except Exception as error:
+        _logger.warning(
+            "worker_resource_close_failed",
+            "关闭 worker 资源失败，继续释放其余资源",
+            resource=name,
+            error_type=type(error).__name__,
+        )
+
+
+class _AsyncClosable(Protocol):
+    """描述支持异步关闭方法的客户端协议。"""
+
+    async def aclose(self) -> None:
+        """异步释放客户端连接资源。"""
+        ...
+
+
+async def _close_optional_client(client: _AsyncClosable | None) -> None:
+    """在客户端已装配时执行异步关闭。Args: client。"""
+    if client is not None:
+        await client.aclose()
+
+
 async def _shutdown(
     runtime: WorkerRuntime, tasks: list[asyncio.Task[None]]
 ) -> None:
-    """停止接收新任务、等待排空并释放运行时资源。
+    """停止接收新任务、等待排空并逐项隔离释放运行时资源。
 
     Args: runtime, tasks。
     """
@@ -219,11 +256,21 @@ async def _shutdown(
     await asyncio.gather(*tasks, return_exceptions=True)
     if runtime.pool is not None:
         runtime.pool.close()
-    await close_embedding(runtime.container.embedder)
-    await close_reranker(runtime.container.reranker)
-    await runtime.container.stream.close()
-    await runtime.container.cache.close()
-    await runtime.container.database.dispose()
+    await _safe_close(
+        "embedder", lambda: close_embedding(runtime.container.embedder)
+    )
+    await _safe_close(
+        "reranker", lambda: close_reranker(runtime.container.reranker)
+    )
+    await _safe_close(
+        "platform",
+        lambda: _close_optional_client(runtime.container.platform),
+    )
+    await _safe_close("stream", runtime.container.stream.close)
+    await _safe_close("cache", runtime.container.cache.close)
+    if runtime.container.vector_db is not runtime.container.database:
+        await _safe_close("vector_db", runtime.container.vector_db.dispose)
+    await _safe_close("database", runtime.container.database.dispose)
     _logger.info("worker_stopped", "摄取循环已收摊")
 
 
@@ -243,7 +290,7 @@ async def run_worker(settings: Settings) -> None:
     if container.previewer is not None:
         await container.previewer.probe()
     await read_schema_facts(
-        container.database,
+        container.vector_db,
         container.schema,
         container.settings.embedding_dimensions,
     )

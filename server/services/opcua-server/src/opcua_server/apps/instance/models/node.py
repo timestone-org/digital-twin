@@ -3,7 +3,6 @@
 import uuid
 
 from sqlalchemy import (
-    ARRAY,
     CheckConstraint,
     ForeignKey,
     Index,
@@ -12,10 +11,17 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_array,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from opcua_server.apps.instance.models.base import Base
 
 NODE_CLASSES = ("object", "variable", "property", "method")  # 支持的节点类别
@@ -41,6 +47,8 @@ DATA_TYPES = (  # 支持的节点数据类型
 VALUE_RANK_MIN = -3  # 维度等级最小值
 ACCESS_LEVEL_MIN = 0  # 访问级别最小值
 ACCESS_LEVEL_MAX = 255  # 访问级别最大值
+_IDENTIFIER_MAX = 256  # 节点标识唯一索引最大长度
+_IDENTIFIER_KIND_MAX = 16  # 节点标识类型最大长度
 
 # 节点类别 SQL 字面量集合
 _CLASS_LITERALS = ", ".join(f"'{item}'" for item in NODE_CLASSES)
@@ -56,33 +64,37 @@ class Node(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "opcua_nodes"
 
     instance_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("opcua.opcua_instances.id", ondelete="CASCADE"),
         nullable=False,
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("opcua.opcua_nodes.id", ondelete="CASCADE"),
         nullable=True,
     )
     browse_name: Mapped[str] = mapped_column(Text, nullable=False)
     node_class: Mapped[str] = mapped_column(Text, nullable=False)
-    identifier: Mapped[str] = mapped_column(Text, nullable=False)
+    identifier: Mapped[str] = mapped_column(
+        portable_key_string(_IDENTIFIER_MAX), nullable=False
+    )
     identifier_kind: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=text("'string'")
+        portable_key_string(_IDENTIFIER_KIND_MAX),
+        nullable=False,
+        server_default=text("'string'"),
     )
     data_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     value_rank: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("-1")
     )
     array_dimensions: Mapped[list[int] | None] = mapped_column(
-        ARRAY(Integer), nullable=True
+        portable_array(Integer), nullable=True
     )
     access_level: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("1")
     )
     initial_value: Mapped[dict[str, object] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -113,7 +125,15 @@ class Node(UuidPrimaryKeyMixin, TimestampMixin, Base):
             name="access_level_in_range",
         ),
         CheckConstraint(
-            "identifier_kind <> 'numeric' OR identifier ~ '^[0-9]+$'",
+            DialectSql(
+                postgresql=(
+                    "identifier_kind <> 'numeric' OR identifier ~ '^[0-9]+$'"
+                ),
+                mysql=(
+                    "identifier_kind <> 'numeric' "
+                    "OR REGEXP_LIKE(identifier, '^[0-9]+$')"
+                ),
+            ),
             name="numeric_identifier_is_digits",
         ),
         CheckConstraint(

@@ -72,21 +72,31 @@ class SnapshotCrud:
 
         Args: session, dashboard_id, keep。
         """
-        stale_ids = (
-            select(DashboardSnapshot.id)
-            .where(
-                DashboardSnapshot.dashboard_id == dashboard_id,
-                DashboardSnapshot.source_action != "manual",
+        kept_ids: list[uuid.UUID] = []
+        if keep > 0:
+            kept_ids = list(
+                (
+                    await session.scalars(
+                        select(DashboardSnapshot.id)
+                        .where(
+                            DashboardSnapshot.dashboard_id == dashboard_id,
+                            DashboardSnapshot.source_action != "manual",
+                        )
+                        .order_by(
+                            DashboardSnapshot.created_at.desc(),
+                            DashboardSnapshot.id.desc(),
+                        )
+                        .limit(keep)
+                    )
+                ).all()
             )
-            .order_by(
-                DashboardSnapshot.created_at.desc(),
-                DashboardSnapshot.id.desc(),
-            )
-            .offset(keep)
+        statement = delete(DashboardSnapshot).where(
+            DashboardSnapshot.dashboard_id == dashboard_id,
+            DashboardSnapshot.source_action != "manual",
         )
-        await session.execute(
-            delete(DashboardSnapshot).where(DashboardSnapshot.id.in_(stale_ids))
-        )
+        if kept_ids:
+            statement = statement.where(DashboardSnapshot.id.not_in(kept_ids))
+        await session.execute(statement)
 
 
 snapshot_crud = SnapshotCrud()  # 大屏快照数据访问单例

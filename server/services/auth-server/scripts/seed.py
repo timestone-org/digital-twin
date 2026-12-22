@@ -24,7 +24,7 @@ from auth_server.apps.auth.crud import (
 from auth_server.apps.auth.models import Permission, Role, RouteRule, User
 from auth_server.apps.auth.schemas.password import RawPassword
 from auth_server.apps.auth.services.matching import RuleView, is_redundant
-from auth_server.settings import Settings
+from auth_server.settings import DB_SCHEMA, Settings
 from lib.auth import PasswordHasher
 from lib.config import EnvSettings, load_settings_or_exit
 from lib.db import Database
@@ -241,7 +241,9 @@ async def run(settings: Settings, seed: SeedSettings) -> None:
     Args: settings, seed。
     """
     database = Database(
-        dsn=settings.dsn(), search_path=settings.postgres_schema
+        dsn=settings.dsn(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map((DB_SCHEMA,)),
     )
     hasher = PasswordHasher()
     try:

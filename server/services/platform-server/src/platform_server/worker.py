@@ -32,6 +32,7 @@ from platform_server.apps.dataset.services.retention import (
     RetentionAnchor,
     RetentionContext,
 )
+from platform_server.apps.dataset.services.sessions import PairedSessions
 from platform_server.apps.hvac.deps import (
     build_ac_dispatcher,
     build_extraction_context,
@@ -221,7 +222,9 @@ def build_modeling_runner(
     if is_rule_calculation:
         target = rules_target(target)
     return RunConsumer(
-        sessions=container.database,
+        sessions=PairedSessions(
+            container.database, container.resolved_timeseries_database
+        ),
         stream=container.stream,
         pool=pool,
         options=RunConsumerOptions(
@@ -298,7 +301,9 @@ def build_dataset_collector(container: Container) -> DatasetCollector:
     """装配台账聚合采集循环。Args: container。"""
     return DatasetCollector(
         context=CollectorContext(
-            database=container.database,
+            database=PairedSessions(
+                container.database, container.resolved_timeseries_database
+            ),
             history=container.history,
             dirty=container.dataset.dirty,
             settings=container.settings,
@@ -311,7 +316,9 @@ def build_dataset_retention(container: Container) -> DatasetRetention:
     """装配台账保留期清理循环。Args: container。"""
     return DatasetRetention(
         context=RetentionContext(
-            database=container.database,
+            database=PairedSessions(
+                container.database, container.resolved_timeseries_database
+            ),
             anchor=RetentionAnchor(store=container.cache),
             dirty=container.dataset.dirty,
             settings=container.settings,
@@ -448,7 +455,10 @@ def _point_consumers(container: Container) -> tuple[Consumer, ...]:
         return ()
     return (
         PointIndexWorker(
-            container.database, container.ai, pubsub=container.pubsub
+            container.database,
+            container.ai,
+            pubsub=container.pubsub,
+            vector_database=container.resolved_vector_database,
         ),
     )
 
@@ -459,7 +469,9 @@ def _report_consumers(
     """装配报告生成与定时调度循环。Args: container, pool。"""
     settings = container.settings
     options = WorkerOptions(
-        database=container.database,
+        database=PairedSessions(
+            container.database, container.resolved_timeseries_database
+        ),
         stream=container.stream,
         store=container.object_store,
         consumer=settings.app_instance,
@@ -467,7 +479,9 @@ def _report_consumers(
         collect_ports=CollectPorts(
             snapshots=container.snapshots,
             history=container.history,
-            states=SourceStateSource(history=container.history),
+            states=SourceStateSource(
+                history=container.history, database=container.state_database
+            ),
         ),
         settings=settings,
         cipher=container.credential_cipher,

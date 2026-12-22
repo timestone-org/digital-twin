@@ -10,10 +10,16 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.dashboard.models.base import Base
 from platform_server.apps.dashboard.source_kinds import (
     SOURCE_KINDS,
@@ -32,22 +38,26 @@ class DashboardBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "dashboard_bindings"
 
     node_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.dashboard_nodes.id", ondelete="CASCADE"),
         nullable=False,
     )
-    field_key: Mapped[str] = mapped_column(Text, nullable=False)
+    field_key: Mapped[str] = mapped_column(
+        portable_key_string(MAX_FIELD_KEY_LENGTH), nullable=False
+    )
     source_kind: Mapped[str] = mapped_column(Text, nullable=False)
     node_key: Mapped[str | None] = mapped_column(Text, nullable=True)
-    static_value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    static_value_json: Mapped[Any | None] = mapped_column(
+        portable_json(), nullable=True
+    )
     compute_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     detail_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     transform_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
 
     __table_args__ = (
@@ -60,12 +70,28 @@ class DashboardBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"source_kind IN ({_SOURCE_KIND_VALUES})", name="source_kind_known"
         ),
         CheckConstraint(
-            f"length(field_key) BETWEEN 1 AND {MAX_FIELD_KEY_LENGTH}",
+            DialectSql(
+                postgresql=(
+                    f"length(field_key) BETWEEN 1 AND {MAX_FIELD_KEY_LENGTH}"
+                ),
+                mysql=(
+                    f"char_length(field_key) BETWEEN 1 AND "
+                    f"{MAX_FIELD_KEY_LENGTH}"
+                ),
+            ),
             name="field_key_sized",
         ),
         CheckConstraint(
-            "node_key IS NULL OR "
-            f"length(node_key) BETWEEN 1 AND {MAX_NODE_KEY_LENGTH}",
+            DialectSql(
+                postgresql=(
+                    "node_key IS NULL OR "
+                    f"length(node_key) BETWEEN 1 AND {MAX_NODE_KEY_LENGTH}"
+                ),
+                mysql=(
+                    "node_key IS NULL OR char_length(node_key) "
+                    f"BETWEEN 1 AND {MAX_NODE_KEY_LENGTH}"
+                ),
+            ),
             name="node_key_sized",
         ),
         CheckConstraint(

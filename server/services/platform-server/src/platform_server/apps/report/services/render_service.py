@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
-from lib.db import after_commit
+from lib.db import after_commit, paired_sessions_of
 from lib.logging import current_traceparent
 from lib.objectstore import ObjectStore
 from lib.stream import StreamLike
@@ -327,7 +327,7 @@ async def download(
     object_key = row.object_key
     filename = _filename_of(row)
     record_audit(session, actor, "render_downloaded", row.id, (None, None))
-    await session.commit()
+    await _commit_request_sessions(session)
     return RenderFile(
         payload=await store.get_bytes(object_key), filename=filename
     )
@@ -345,10 +345,20 @@ async def preview_file(
         raise ReportUnavailable("报告尚未生成成功")
     object_key = row.object_key
     filename = _filename_of(row)
-    await session.commit()
+    await _commit_request_sessions(session)
     return RenderFile(
         payload=await store.get_bytes(object_key), filename=filename
     )
+
+
+async def _commit_request_sessions(session: AsyncSession) -> None:
+    """在外部存储读取前提交主会话及配对附属会话事务以释放连接。
+
+    Args: session。
+    """
+    await session.commit()
+    for secondary in paired_sessions_of(session):
+        await secondary.commit()
 
 
 def _period_sort_key(row: ReportRender) -> tuple[datetime, datetime, str]:

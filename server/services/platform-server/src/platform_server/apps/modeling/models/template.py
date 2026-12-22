@@ -7,17 +7,22 @@ from typing import Any
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.modeling.models.base import Base, CreatedAtMixin
 
 
@@ -26,6 +31,7 @@ class ModelingTemplate(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "modeling_templates"
     pipeline_id: Mapped[uuid.UUID | None] = mapped_column(
+        portable_uuid(),
         ForeignKey("platform.modeling_pipelines.id", ondelete="RESTRICT"),
         index=True,
         nullable=True,
@@ -34,7 +40,7 @@ class ModelingTemplate(UuidPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text)
     version: Mapped[int] = mapped_column(Integer)
-    graph_json: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    graph_json: Mapped[dict[str, Any]] = mapped_column(portable_json())
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[str] = mapped_column(Text)
     created_by_name: Mapped[str] = mapped_column(Text)
@@ -44,7 +50,11 @@ class ModelingTemplate(UuidPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint("version > 0", name="version_positive"),
         CheckConstraint("length(name) > 0", name="name_nonempty"),
         CheckConstraint(
-            "jsonb_typeof(graph_json) = 'object'", name="graph_object"
+            DialectSql(
+                postgresql="jsonb_typeof(graph_json) = 'object'",
+                mysql="JSON_TYPE(graph_json) = 'OBJECT'",
+            ),
+            name="graph_object",
         ),
     )
 
@@ -54,16 +64,18 @@ class ModelingInstance(TimestampMixin, Base):
 
     __tablename__ = "modeling_instances"
     id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(),
         ForeignKey("platform.modeling_pipelines.id", ondelete="RESTRICT"),
         primary_key=True,
     )
     template_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(),
         ForeignKey("platform.modeling_templates.id", ondelete="RESTRICT"),
         index=True,
     )
     revision: Mapped[int] = mapped_column(Integer, default=1)
     archived_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     __table_args__ = (
         CheckConstraint("revision > 0", name="revision_positive"),
@@ -83,7 +95,7 @@ class ModelingConfigurationAudit(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
     actor_id: Mapped[str] = mapped_column(Text)
     source_ip: Mapped[str | None] = mapped_column(Text)
     action: Mapped[str] = mapped_column(Text)
-    target_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    target_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), index=True)
     trace_id: Mapped[str] = mapped_column(Text)
-    before_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    after_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    before_json: Mapped[dict[str, Any] | None] = mapped_column(portable_json())
+    after_json: Mapped[dict[str, Any] | None] = mapped_column(portable_json())

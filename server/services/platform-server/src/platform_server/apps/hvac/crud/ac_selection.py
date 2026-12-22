@@ -4,9 +4,9 @@ import uuid
 from datetime import datetime, timedelta
 
 from sqlalchemy import Exists, delete, or_, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import dialect_name_of, json_equals, upsert_do_nothing
 from platform_server.apps.hvac.models import (
     AcModel,
     AcSelectionForecast,
@@ -79,7 +79,11 @@ async def candidates_match(
                 AcModel.id.in_([policy.balanced_id, policy.recent_id]),
                 AcModel.room_id == owner.room_id,
                 AcModel.status == "ready",
-                AcModel.serving_sets == [[policy.serial]],
+                json_equals(
+                    AcModel.serving_sets,
+                    [[policy.serial]],
+                    dialect_name=dialect_name_of(session),
+                ),
                 AcWorkflowBinding.kind == "hvac_startup",
             )
         )
@@ -195,17 +199,16 @@ async def record(
             forecast.sampled_at < captured - HISTORY_WINDOW,
         )
     )
-    await session.execute(
-        insert(forecast)
-        .values(
-            policy_id=policy.id,
-            sampled_at=sample,
-            recorded_at=captured,
-            source="observed",
-            balanced=values[0],
-            recent=values[1],
-        )
-        .on_conflict_do_nothing(
-            index_elements=[forecast.policy_id, forecast.sampled_at]
-        )
+    await upsert_do_nothing(
+        session,
+        forecast,
+        {
+            "policy_id": policy.id,
+            "sampled_at": sample,
+            "recorded_at": captured,
+            "source": "observed",
+            "balanced": values[0],
+            "recent": values[1],
+        },
+        index_elements=[forecast.policy_id, forecast.sampled_at],
     )

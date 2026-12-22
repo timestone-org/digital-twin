@@ -18,7 +18,12 @@ from collector_server.apps.collect.drivers.opcua.security import (
 )
 from collector_server.migration_settings import DB_SCHEMA, MigrationSettings
 from collectwire.http import http_origin
-from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
+from lib.config import (
+    HttpAppSettings,
+    RedisSettings,
+    RelationalDbSettings,
+    TimeSeriesDbSettings,
+)
 
 __all__ = [
     "API_PREFIX",
@@ -34,7 +39,9 @@ API_PREFIX = "/api/v1/collector"  # 探针接口路径前缀
 ROLE = "collector"  # 服务运行角色名称
 
 
-class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
+class Settings(
+    HttpAppSettings, RelationalDbSettings, TimeSeriesDbSettings, RedisSettings
+):
     """定义采集服务启动时加载并冻结的配置对象。"""
 
     model_config = SettingsConfigDict(
@@ -48,7 +55,8 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
     app_name: str = SERVICE_NAME
     app_role: str = ROLE
     app_http_port: int = 8007
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
+    timeseries_schema: str = DB_SCHEMA
 
     # 访问平台内部接口的服务级密钥
     edge_service_key: SecretStr = Field(min_length=32)

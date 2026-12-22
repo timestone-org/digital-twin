@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import upsert_do_update, utc_now
 from platform_server.apps.runtime_params.catalog import ParamValue
 from platform_server.apps.runtime_params.models import RuntimeParamOverride
 
@@ -39,41 +39,39 @@ async def list_section(
 
 async def write_time(session: AsyncSession) -> datetime:
     """获取当前事务写入时间戳。Args: session。"""
-    result = await session.execute(select(func.now()))
+    result = await session.execute(select(utc_now()))
     return result.scalar_one()
 
 
 async def upsert(session: AsyncSession, write: OverrideWrite) -> None:
     """新增或更新单项运行参数覆盖记录。Args: session, write。"""
     name_at = write.updated_at if write.actor_name is not None else None
-    statement = (
-        insert(RuntimeParamOverride)
-        .values(
-            section=write.section,
-            key=write.key,
-            value_json=write.value,
-            previous_value_json=write.previous,
-            updated_by=write.actor,
-            updated_by_name=write.actor_name,
-            updated_by_name_at=name_at,
-            updated_at=write.updated_at,
-        )
-        .on_conflict_do_update(
-            index_elements=[
-                RuntimeParamOverride.section,
-                RuntimeParamOverride.key,
-            ],
-            set_={
-                "value_json": write.value,
-                "previous_value_json": write.previous,
-                "updated_by": write.actor,
-                "updated_by_name": write.actor_name,
-                "updated_by_name_at": name_at,
-                "updated_at": write.updated_at,
-            },
-        )
+    await upsert_do_update(
+        session,
+        RuntimeParamOverride,
+        {
+            "section": write.section,
+            "key": write.key,
+            "value_json": write.value,
+            "previous_value_json": write.previous,
+            "updated_by": write.actor,
+            "updated_by_name": write.actor_name,
+            "updated_by_name_at": name_at,
+            "updated_at": write.updated_at,
+        },
+        index_elements=[
+            RuntimeParamOverride.section,
+            RuntimeParamOverride.key,
+        ],
+        set_={
+            "value_json": write.value,
+            "previous_value_json": write.previous,
+            "updated_by": write.actor,
+            "updated_by_name": write.actor_name,
+            "updated_by_name_at": name_at,
+            "updated_at": write.updated_at,
+        },
     )
-    await session.execute(statement)
 
 
 async def remove(session: AsyncSession, *, section: str, key: str) -> None:

@@ -39,6 +39,11 @@ def point_sessions(container: Container) -> PointSessions:
     return container.database
 
 
+def point_vector_sessions(container: Container) -> PointSessions:
+    """获取点位语义向量读写的向量库会话工厂。Args: container。"""
+    return container.resolved_vector_database
+
+
 def point_ai(container: Container) -> AiClient | None:
     """获取容器装配的 AI 客户端。Args: container。"""
     return container.ai
@@ -79,7 +84,9 @@ async def read_status(
     """
     return ok(
         await state_service.read_status(
-            point_sessions(container), point_ai(container)
+            point_sessions(container),
+            point_ai(container),
+            vector_database=point_vector_sessions(container),
         )
     )
 
@@ -121,6 +128,7 @@ async def rebuild_embeddings(
             actor=str(gate.caller.user_id),
             mode=mode,
             wake=lambda: _wake_worker(container, mode),
+            vector_database=point_vector_sessions(container),
         ),
     )
     return ok(result, message="已启动点位向量重新生成")

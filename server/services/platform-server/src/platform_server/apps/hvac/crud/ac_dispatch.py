@@ -5,9 +5,10 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import DateTime, delete, func, select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import clock_now_expr, dialect_name_of, update_matching
 from lib.utils.ids import uuid7
 from platform_server.apps.hvac.models import AcDispatch
 
@@ -24,9 +25,7 @@ class PendingDispatch:
 
 async def database_now(session: AsyncSession) -> datetime:
     """获取数据库当前时间。Args: session。"""
-    result = await session.scalar(
-        func.clock_timestamp(type_=DateTime(timezone=True))
-    )
+    result = await session.scalar(select(clock_now_expr(session)))
     if result is None:
         raise RuntimeError("数据库未返回当前时刻")
     return result
@@ -66,11 +65,12 @@ async def claim_dispatch(
 
 async def is_current(session: AsyncSession, attempt: PendingDispatch) -> bool:
     """核验投递任务的当前租约是否仍然有效。Args: session, attempt。"""
+    now_expr = clock_now_expr(session)
     result = await session.scalar(
         select(AcDispatch.id).where(
             AcDispatch.id == attempt.id,
             AcDispatch.dispatch_token == attempt.token,
-            AcDispatch.dispatch_after > func.clock_timestamp(),
+            AcDispatch.dispatch_after > now_expr,
             AcDispatch.published_at.is_(None),
             AcDispatch.entry_id.is_(None),
         )
@@ -82,14 +82,15 @@ async def mark_published(
     session: AsyncSession, attempt: PendingDispatch
 ) -> None:
     """记录当前持有者已完成任务发布。Args: session, attempt。"""
+    now_expr = clock_now_expr(session)
     await session.execute(
         update(AcDispatch)
         .where(
             AcDispatch.id == attempt.id,
             AcDispatch.dispatch_token == attempt.token,
-            AcDispatch.dispatch_after > func.clock_timestamp(),
+            AcDispatch.dispatch_after > now_expr,
         )
-        .values(published_at=func.clock_timestamp(), dispatch_token=None)
+        .values(published_at=now_expr, dispatch_token=None)
     )
 
 
@@ -112,22 +113,23 @@ async def complete(
 
     Args: session, dispatch_id, token。
     """
-    completed_id = await session.scalar(
-        update(AcDispatch)
-        .where(
+    now_expr = clock_now_expr(session)
+    updated = await update_matching(
+        session,
+        AcDispatch,
+        (
             AcDispatch.id == dispatch_id,
             AcDispatch.execution_token == token,
-            AcDispatch.execution_until > func.clock_timestamp(),
+            AcDispatch.execution_until > now_expr,
             AcDispatch.completed_at.is_(None),
-        )
-        .values(
-            completed_at=func.clock_timestamp(),
-            execution_token=None,
-            execution_until=None,
-        )
-        .returning(AcDispatch.id)
+        ),
+        {
+            "completed_at": now_expr,
+            "execution_token": None,
+            "execution_until": None,
+        },
     )
-    return completed_id is not None
+    return updated > 0
 
 
 async def prune_completed(session: AsyncSession) -> None:
@@ -140,4 +142,13 @@ async def prune_completed(session: AsyncSession) -> None:
         .limit(200)
         .with_for_update(skip_locked=True)
     )
-    await session.execute(delete(AcDispatch).where(AcDispatch.id.in_(expired)))
+    if dialect_name_of(session) == "postgresql":
+        await session.execute(
+            delete(AcDispatch).where(AcDispatch.id.in_(expired))
+        )
+        return
+    expired_ids = list(await session.scalars(expired))
+    if expired_ids:
+        await session.execute(
+            delete(AcDispatch).where(AcDispatch.id.in_(expired_ids))
+        )

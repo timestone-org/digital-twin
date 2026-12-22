@@ -3,10 +3,15 @@
 from typing import Any
 
 from sqlalchemy import Boolean, CheckConstraint, Integer, Text
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+)
 from platform_server.apps.collect.models.base import EMPTY_JSON, Base
 from platform_server.apps.collect.protocols import (
     PROTOCOLS,
@@ -15,6 +20,7 @@ from platform_server.apps.collect.protocols import (
 )
 
 MIN_INTERVAL_MS = 50  # 采样与轮询周期下限（毫秒）
+_CODE_MAX_LENGTH = 64  # 数据源编码唯一键最大长度
 
 
 class CollectSource(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -23,14 +29,16 @@ class CollectSource(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "collect_sources"
 
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    code: Mapped[str] = mapped_column(
+        portable_key_string(_CODE_MAX_LENGTH), nullable=False, unique=True
+    )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     protocol: Mapped[str] = mapped_column(Text, nullable=False)
     endpoint: Mapped[str] = mapped_column(Text, nullable=False)
     username: Mapped[str | None] = mapped_column(Text, nullable=True)
     credential_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     options_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=EMPTY_JSON
+        portable_json(), nullable=False, default=dict, server_default=EMPTY_JSON
     )
     read_mode: Mapped[str] = mapped_column(Text, nullable=False)
     poll_interval_ms: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -45,7 +53,13 @@ class CollectSource(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint("length(name) > 0", name="name_nonempty"),
         CheckConstraint("length(endpoint) > 0", name="endpoint_nonempty"),
-        CheckConstraint("length(code) BETWEEN 1 AND 64", name="code_sized"),
+        CheckConstraint(
+            DialectSql(
+                postgresql="length(code) BETWEEN 1 AND 64",
+                mysql="char_length(code) BETWEEN 1 AND 64",
+            ),
+            name="code_sized",
+        ),
         CheckConstraint(
             f"poll_interval_ms >= {MIN_INTERVAL_MS}",
             name="poll_interval_sane",
