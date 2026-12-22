@@ -8,23 +8,23 @@ from llmcore.tools.shapes import ToolSpec
 RESULTS = (  # 各工具返回字段与说明映射
     (
         "kb.list_bases",
-        "bases（含文档预览）、total、note。",
+        "bases、total、note。",
     ),
     (
         "kb.search",
-        "hits（含 mark、chunk_id、库/文档/定位/片段）、strategy、note。",
+        "hits(mark/chunk_id/片段)、strategy、note。",
     ),
     (
         "kb.read_chunk",
-        "document_title、locator、heading_path、before、text、after。",
+        "title、locator、before、text、after。",
     ),
     (
         "collect.search_points",
-        "items、sources、note（仅元数据）；多台调user.ask。",
+        "items、sources、note；多台user.ask。",
     ),
     (
         "collect.watch_point",
-        "只读卡片回执；数值与质量以卡片为准。",
+        "卡片回执；值与质量以卡片为准。",
     ),
     (
         "collect.query_history",
@@ -45,14 +45,14 @@ RESULTS = (  # 各工具返回字段与说明映射
         "数据图表卡片已由界面展示；正文禁写 ![](...) 链接，"
         "简要总结并对 kb.search 依据贴回 ①② 角标（未查库禁写 ①②）。",
     ),
-    ("user.ask", "picked、free_text、is_cancelled；取消采集即停止。"),
+    ("user.ask", "picked、free_text、is_cancelled；取消即停。"),
     (
         "skills.load",
         "name、instructions、resources。",
     ),
     (
         "skills.read_resource",
-        "content、行号、has_more、next_line。",
+        "content、has_more、next_line。",
     ),
     (
         "tools.describe",
@@ -81,8 +81,11 @@ def describe_tool(specs: tuple[ToolSpec, ...], name: str) -> dict[str, object]:
         "output": output_of(name),
         "effect": "只读查询或当前会话中的展示，不修改知识库和设备",
         "failure": (
-            "invalid_arguments 修正参数；out_of_scope 请用户改范围；依"
-            "赖失败按提示处理，不解释为空结果。"
+            "invalid_arguments 按提示修正参数重调（缺 base_id 先调 "
+            "kb.list_bases，缺 node_key 先调 collect.search_points）；"
+            "out_of_scope 请用户改范围；点位查询无果或失败且涉及报告统计、"
+            "手册或报警解决方案时改调 kb.list_bases 与 kb.search；"
+            "依赖失败按提示处理，不解释为空结果。"
         ),
     }
 

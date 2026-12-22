@@ -168,7 +168,11 @@ class ClientToolResult:
         if self.error is not None:
             return (
                 f"失败：{self.error}\ncode: client_tool_failed\n"
-                "next_action: 核对会话状态、权限与工具参数后再调用；"
+                "next_action: 严禁直接结束或返回空答复。"
+                "请先按报错修正参数重调，或改用更合适的工具"
+                "（若采集点位/历史调用失败、无匹配或无权限，且问题可能涉及"
+                "日报/周报/月报/年报统计、设备手册或报警解决方案，"
+                "请立即改调 kb.list_bases 与 kb.search 查知识库）；"
                 "不要把失败当成空结果。"
             )
         return (

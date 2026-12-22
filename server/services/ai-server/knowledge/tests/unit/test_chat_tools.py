@@ -17,12 +17,17 @@ from knowledge_server.apps.chat.services.scope import (
 )
 from knowledge_server.apps.chat.services.tools import ToolDeps, build_registry
 from knowledge_server.apps.chat.services.tools.client import ASK_TOOL
+from knowledge_server.apps.chat.services.tools.guides import describe_tool
 from knowledge_server.apps.chat.services.tools.knowledge import (
     LIST_BASES,
     READ_CHUNK,
     SEARCH,
     KnowledgeTools,
     search_note,
+)
+from knowledge_server.apps.knowledge.services import (
+    chunk_service,
+    library_service,
 )
 from llmcore.tools.ports import RunsElsewhere, UnknownTool
 
@@ -125,9 +130,9 @@ async def test_an_unknown_tool_name_is_refused() -> None:
 
 
 async def test_search_requires_a_real_uuid_for_the_base() -> None:
-    """验证检索工具要求合法的知识库标识。"""
-    with pytest.raises(UnknownTool, match="base_id"):
-        await _tools().run(SEARCH, {"base_id": "不是id", "query": "锅炉"})
+    """验证检索工具要求合法的知识库标识并指引先调用列库工具。"""
+    with pytest.raises(UnknownTool, match=r"base_id.*kb\.list_bases"):
+        await _tools().run(SEARCH, {"base_id": "all", "query": "锅炉"})
 
 
 async def test_search_requires_a_query() -> None:
@@ -139,8 +144,8 @@ async def test_search_requires_a_query() -> None:
 
 
 async def test_read_chunk_requires_a_real_uuid() -> None:
-    """验证读取片段工具要求合法的片段标识。"""
-    with pytest.raises(UnknownTool, match="chunk_id"):
+    """验证读取片段工具要求合法的片段标识并指引先调用检索工具。"""
+    with pytest.raises(UnknownTool, match=r"chunk_id.*kb\.search"):
         await _tools().run(READ_CHUNK, {"chunk_id": "c1"})
 
 
@@ -195,3 +200,43 @@ def test_empty_search_note_guides_retry_and_cross_source_fallback() -> None:
     complete = search_note("", False, True)
     assert "未命中片段" in complete
     assert "采集点位" not in complete
+
+
+def test_describe_tool_exposes_failure_recovery_guidance() -> None:
+    """验证工具描述接口暴露参数修复与知识库回退指引。"""
+    described = describe_tool(_tools().specs(), SEARCH)
+    failure = str(described["failure"])
+    assert "kb.list_bases" in failure
+    assert "kb.search" in failure
+
+
+async def test_list_bases_note_warns_preview_is_not_exhaustive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证列库回执提示文档预览非全集且禁止跳过检索。Args: monkeypatch。"""
+
+    async def fake_brief(
+        _session: Any, *, limit: int, only_ids: Any
+    ) -> tuple[list[Any], int]:
+        """返回空库列表以验证回执说明。Args: _session, limit, only_ids。"""
+        del _session, limit, only_ids
+        return [], 0
+
+    monkeypatch.setattr(library_service, "brief_bases", fake_brief)
+    result = await _tools().run(LIST_BASES, {})
+    assert "documents_preview" in result["note"]
+    assert "非全集" in result["note"]
+
+
+async def test_read_chunk_missing_guides_retry_with_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证片段缺失报错提示调用方改用检索重新获取标识。Args: monkeypatch。"""
+
+    async def fake_around(_session: Any, _chunk_id: uuid.UUID) -> None:
+        """模拟未找到目标知识块。Args: _session, _chunk_id。"""
+        del _session, _chunk_id
+
+    monkeypatch.setattr(chunk_service, "read_around", fake_around)
+    with pytest.raises(UnknownTool, match=r"kb\.search"):
+        await _tools().run(READ_CHUNK, {"chunk_id": str(uuid.uuid4())})

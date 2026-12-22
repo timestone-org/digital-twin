@@ -65,9 +65,11 @@ ANALYSIS_SPECS: tuple[ToolSpec, ...] = (  # 数据分析工具规格集合
     ToolSpec(
         name=COMPUTE,
         description=(
-            "对真实数值序列执行确定性统计计算（汇总、加权比值/COP与超额能耗、"
+            "对真实查到的数值序列执行确定性统计计算（汇总、加权比值/COP与超额能耗、"
             "同环比、多序列对比与低负荷重叠、相关性、异常检测、单位换算）；"
-            "严禁心算、编造或循环重复数值凑长度。"
+            "严禁心算、编造或循环重复数值凑长度（若尚未取得真实数值，"
+            "报告统计类先调 kb.list_bases 与 kb.search，"
+            "现场仪表趋势再调 collect.query_history）。"
             "weighted_ratio 必须传顶层 numerator 与 denominator 等长数组"
             "（严禁传 series），缺失处两侧同步留 null；"
             "unit_convert 的 values 传原始未换算数字"

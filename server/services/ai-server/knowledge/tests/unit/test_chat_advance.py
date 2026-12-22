@@ -329,6 +329,23 @@ def test_prompt_forbids_thinking_meta_labels_and_guides_retries() -> None:
     assert "勿用①②作序号" in SYSTEM_PROMPT
 
 
+def test_prompt_and_client_error_route_reports_manuals_alarms_to_kb() -> None:
+    """验证提示词与客户端失败回执明确区分报告/手册/报警方案与实时点位。"""
+    assert "日/周/月/年报与统计" in SYSTEM_PROMPT
+    assert "设备说明/选型/操作手册" in SYSTEM_PROMPT
+    assert "报警记录与方案" in SYSTEM_PROMPT
+    assert "严禁凭常识直答" in SYSTEM_PROMPT
+    assert "实时点位仅查现场仪表" in SYSTEM_PROMPT
+    assert "点位无果改查库" in SYSTEM_PROMPT
+
+    failed = svc.ClientToolResult(
+        call_id="c1", error="点位身份格式不正确"
+    ).as_text()
+    assert "kb.list_bases" in failed
+    assert "kb.search" in failed
+    assert "严禁直接结束或返回空答复" in failed
+
+
 def test_search_receipt_budget_scales_with_context_window() -> None:
     """验证点位检索回执预算随上下文窗口大小按档调整。"""
     small = svc.AdvanceDeps(

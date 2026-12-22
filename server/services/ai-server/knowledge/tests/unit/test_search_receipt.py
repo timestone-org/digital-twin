@@ -145,3 +145,23 @@ def test_omission_note_separates_from_existing_note_cleanly() -> None:
     ]
     assert "仍有待索引点位；省略" in plain_note
     assert "仍有待索引点位。省略" in punct_note
+
+
+def test_wide_budget_empty_point_search_guides_kb_fallback() -> None:
+    """验证宽预算下无匹配点位时会引导改查知识库报告、手册与报警方案。"""
+    parsed = json.loads(
+        compact_search_receipts([receipt(0)], max_chars=2400)[0]
+    )
+    assert parsed["items"] == []
+    assert "kb.list_bases" in parsed["note"]
+    assert "kb.search" in parsed["note"]
+    assert "报警记录解决方案" in parsed["note"]
+
+
+def test_wide_budget_multi_candidates_warn_against_unrelated_points() -> None:
+    """验证宽预算多候选回执提醒无关候选改查知识库。"""
+    parsed = json.loads(
+        compact_search_receipts([receipt(3)], max_chars=2400)[0]
+    )
+    assert "kb.list_bases" in parsed["note"]
+    assert "user.ask" in parsed["note"]

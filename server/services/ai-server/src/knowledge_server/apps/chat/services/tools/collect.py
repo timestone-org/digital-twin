@@ -12,8 +12,8 @@ COLLECT_SPECS = (  # 采集相关客户端工具规格列表
     ToolSpec(
         name=SEARCH_POINTS,
         description=(
-            "查点位元数据与node_key（非实时值）；"
-            "空/无关换短词重试；多台必调user.ask选node_key，禁正文反问。"
+            "仅查现场仪表点位与node_key(统计/手册/报警方案查库)；"
+            "空/无关拆词；多台user.ask，禁正文反问。"
         ),
         parameters=object_schema(
             {
@@ -45,8 +45,8 @@ COLLECT_SPECS = (  # 采集相关客户端工具规格列表
     ToolSpec(
         name=WATCH_POINT,
         description=(
-            "为一个已确认的真实 node_key 打开只读实时卡片；多选逐个"
-            "调用，回执不代表已收到现场值。"
+            "为真实node_key开只读实时卡片(先search_points)；"
+            "多选逐个调用，回执非现场值。"
         ),
         parameters=object_schema(
             {"node_key": string_schema("搜索结果中的点位身份，原样传入")},
@@ -57,12 +57,16 @@ COLLECT_SPECS = (  # 采集相关客户端工具规格列表
     ToolSpec(
         name=QUERY_HISTORY,
         description=(
-            "查询1–10个已确认真实 node_key 的历史分桶聚合数据及统计摘要；"
+            "仅查询1–10个具体现场仪表点位（真实 node_key）的近期历史分桶趋势；"
+            "严禁用于查询日报/周报/月报/年报中的综合能耗、单耗、产量、同比环比"
+            "等统计数据（统计类一律改调 kb.list_bases 与 kb.search 查报告）；"
             "必须先通过 collect.search_points 获取真实 node_key，禁止占位符；"
             "即使数据源 is_enabled=false（停采/归档），历史库仍可能有记录，"
             "必须实际调用本工具查询而勿推定无数据；"
-            "指定 range_start 与 range_end 时省略 last_window；若返回空或失败，"
-            "如实告知无数据，严禁编造数值；若用户同时要求统计分析与画折线/柱状图，"
+            "指定起止时间时 range_start 与 range_end 须成对提供"
+            "且省略 last_window；"
+            "若返回空或失败，属统计问题请立即改查知识库报告，否则如实告知无数据，"
+            "严禁编造数值；若用户同时要求统计分析与画折线/柱状图，"
             "取回数据后须依次调 analysis.compute 与 chart.render，缺一不可；"
             "正文禁提 node_key；仅查点位未查知识库时正文严禁写 ①② 角标。"
         ),

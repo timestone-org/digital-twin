@@ -92,10 +92,17 @@ def _item_payload(
     return payload
 
 
-_MULTI_HINT = (  # 宽预算多候选时的反问引导提示
+_MULTI_HINT = (  # 宽预算多候选时的反问与跨源纠偏引导提示
+    "若候选与目标明显无关或问题实为日报/周报/月报/年报统计、手册或报警解决方案，"
+    "勿强选点位，请立即改调 kb.list_bases 与 kb.search 查知识库；"
     "已指明具体点位或机号（如1#/2#）且候选精确对应时直接选用；"
     "未指明哪台或同名歧义时调 user.ask(allow_multiple=true,"
     "question禁提node_key,value填node_key)，禁正文反问。"
+)
+_EMPTY_HINT = (  # 宽预算无匹配点位时的换词与改查知识库提示
+    "未找到匹配的现场仪表点位；请拆短词重试，若涉及日报/周报/月报/年报统计数据"
+    "（综合能耗/单耗/产量/同比环比）、设备使用说明/操作手册或报警记录解决方案，"
+    "请立即改调 kb.list_bases 与 kb.search 查询知识库，勿编造 node_key。"
 )
 _DISABLED_HINT = (  # 宽预算包含停用采集源时的历史查询提示
     "is_enabled=false源仍可调collect.query_history查历史，禁正文提node_key。"
@@ -147,6 +154,8 @@ def _render(
     }
     omitted = len(receipt.items) - kept
     extras: list[str] = []
+    if should_include_details and not points:
+        extras.append(_EMPTY_HINT)
     if should_include_details and len(points) > 1:
         extras.append(_MULTI_HINT)
     if should_include_details and any(not one.is_enabled for one in points):

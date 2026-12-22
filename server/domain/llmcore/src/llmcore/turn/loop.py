@@ -19,7 +19,7 @@ from llmcore import (
     DeltaSink,
     ModelChoice,
 )
-from llmcore.deltas import text_of
+from llmcore.deltas import REASONING_KEY, reasoning_of, text_of
 from llmcore.output.tool_text import format_tool_output
 from llmcore.textcalls import salvage
 from llmcore.tools.names import restore_offered_aliases
@@ -285,23 +285,32 @@ def _thinker(deps: TurnDeps) -> Callable[[TurnState], Awaitable[TurnUpdate]]:
 
 
 def _salvaged(reply: AIMessage, offered: frozenset[str]) -> AIMessage:
-    """在缺少原生工具调用时从模型正文中恢复工具调用。
+    """在缺少原生工具调用时从模型正文或思考通道中恢复工具调用。
 
     Args: reply, offered。
     """
     if reply.tool_calls:
         return reply
-    made = salvage(text_of(reply), offered)
+    body = text_of(reply)
+    made = salvage(body, offered)
+    source = "text"
+    if not made.calls and not body.strip():
+        made = salvage(reasoning_of(reply), offered)
+        source = "reasoning"
     if not made.calls:
         return reply
     _logger.warning(
         "tool_call_salvaged",
-        "模型把工具调用写进了正文，已捡回",
+        "模型把工具调用写进了文本通道，已捡回",
+        source=source,
         tools=",".join(one.name for one in made.calls),
     )
     batch_id = uuid4().hex
+    kwargs = dict(reply.additional_kwargs)
+    if source == "reasoning" and isinstance(kwargs.get(REASONING_KEY), str):
+        kwargs[REASONING_KEY] = made.text
     return AIMessage(
-        content=made.text,
+        content=made.text if source == "text" else "",
         tool_calls=[
             ToolCall(
                 id=f"salvaged-{batch_id}-{at}",
@@ -310,7 +319,7 @@ def _salvaged(reply: AIMessage, offered: frozenset[str]) -> AIMessage:
             )
             for at, one in enumerate(made.calls, start=1)
         ],
-        additional_kwargs=reply.additional_kwargs,
+        additional_kwargs=kwargs,
         response_metadata=reply.response_metadata,
         usage_metadata=reply.usage_metadata,
     )
