@@ -1034,6 +1034,25 @@
         "title": "AcWorkflowCandidateOut",
         "type": "object"
       },
+      "ActiveModalOut": {
+        "description": "描述交互后当前打开的弹窗状态。",
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "title"
+        ],
+        "title": "ActiveModalOut",
+        "type": "object"
+      },
       "AddressCheckOut": {
         "description": "单条寻址串校验结果响应模型。",
         "properties": {
@@ -3115,6 +3134,96 @@
         "title": "ApiResponse[DatasetsOut]",
         "type": "object"
       },
+      "ApiResponse_DraftBridgeOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftBridgeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DraftBridgeOut]",
+        "type": "object"
+      },
+      "ApiResponse_DraftBridgeRevokeOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftBridgeRevokeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DraftBridgeRevokeOut]",
+        "type": "object"
+      },
       "ApiResponse_EditReceiptOut_": {
         "properties": {
           "code": {
@@ -3700,6 +3809,51 @@
         "title": "ApiResponse[ImportTicketOut]",
         "type": "object"
       },
+      "ApiResponse_InteractionVerifyOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InteractionVerifyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[InteractionVerifyOut]",
+        "type": "object"
+      },
       "ApiResponse_LatestOut_": {
         "properties": {
           "code": {
@@ -3833,6 +3987,51 @@
           }
         },
         "title": "ApiResponse[LiveReadingsOut]",
+        "type": "object"
+      },
+      "ApiResponse_LiveRuntimeOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveRuntimeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[LiveRuntimeOut]",
         "type": "object"
       },
       "ApiResponse_LlmCredentialOut_": {
@@ -7750,6 +7949,51 @@
         "title": "ApiResponse[ShutdownPredictionSummaryOut]",
         "type": "object"
       },
+      "ApiResponse_SnapshotCompareOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotCompareOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[SnapshotCompareOut]",
+        "type": "object"
+      },
       "ApiResponse_SnapshotDetailOut_": {
         "properties": {
           "code": {
@@ -8648,6 +8892,96 @@
           }
         },
         "title": "ApiResponse[Twin2dStyleManageOut]",
+        "type": "object"
+      },
+      "ApiResponse_Twin3dInspectOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Twin3dInspectOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Twin3dInspectOut]",
+        "type": "object"
+      },
+      "ApiResponse_Twin3dOpsOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Twin3dOpsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Twin3dOpsOut]",
         "type": "object"
       },
       "ApiResponse_Union_HistoryPointOut__NoneType__": {
@@ -16358,6 +16692,276 @@
         "title": "DocumentNode",
         "type": "object"
       },
+      "DraftBridgeOpenIn": {
+        "additionalProperties": false,
+        "description": "显式授权开启当前标签页草稿桥接的请求载荷（ADR-0023）。",
+        "properties": {
+          "base_version": {
+            "minimum": 1.0,
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "draft_document": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Draft Document",
+            "type": "object"
+          },
+          "is_dirty": {
+            "default": false,
+            "title": "Is Dirty",
+            "type": "boolean"
+          },
+          "redo_depth": {
+            "default": 0,
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Redo Depth",
+            "type": "integer"
+          },
+          "scope": {
+            "default": "read_only",
+            "enum": [
+              "read_only",
+              "propose_patches"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "selected_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Selected Node Ids",
+            "type": "array"
+          },
+          "tab_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Tab Id",
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "default": 300,
+            "maximum": 900.0,
+            "minimum": 30.0,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          },
+          "undo_depth": {
+            "default": 0,
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Undo Depth",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tab_id",
+          "base_version"
+        ],
+        "title": "DraftBridgeOpenIn",
+        "type": "object"
+      },
+      "DraftBridgeOut": {
+        "description": "受控草稿桥接会话的完整状态响应，严禁自动落库。",
+        "properties": {
+          "base_version": {
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "bridge_id": {
+            "format": "uuid",
+            "title": "Bridge Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "document_source": {
+            "const": "browser_draft_bridge",
+            "default": "browser_draft_bridge",
+            "title": "Document Source",
+            "type": "string"
+          },
+          "draft_document": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Draft Document",
+            "type": "object"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "has_concurrent_save_conflict": {
+            "title": "Has Concurrent Save Conflict",
+            "type": "boolean"
+          },
+          "is_dirty": {
+            "title": "Is Dirty",
+            "type": "boolean"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "redo_depth": {
+            "title": "Redo Depth",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "saved_version": {
+            "title": "Saved Version",
+            "type": "integer"
+          },
+          "scope": {
+            "enum": [
+              "read_only",
+              "propose_patches"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "selected_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Node Ids",
+            "type": "array"
+          },
+          "tab_id": {
+            "title": "Tab Id",
+            "type": "string"
+          },
+          "undo_depth": {
+            "title": "Undo Depth",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bridge_id",
+          "dashboard_id",
+          "owner_id",
+          "tab_id",
+          "scope",
+          "base_version",
+          "saved_version",
+          "has_concurrent_save_conflict",
+          "revision",
+          "is_dirty",
+          "undo_depth",
+          "redo_depth",
+          "created_at",
+          "updated_at",
+          "expires_at"
+        ],
+        "title": "DraftBridgeOut",
+        "type": "object"
+      },
+      "DraftBridgeRevokeOut": {
+        "description": "草稿桥接授权撤销回执。",
+        "properties": {
+          "bridge_id": {
+            "format": "uuid",
+            "title": "Bridge Id",
+            "type": "string"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "is_revoked": {
+            "title": "Is Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bridge_id",
+          "dashboard_id",
+          "is_revoked"
+        ],
+        "title": "DraftBridgeRevokeOut",
+        "type": "object"
+      },
+      "DraftBridgeSyncIn": {
+        "additionalProperties": false,
+        "description": "浏览器活动标签页同步草稿桥接状态的请求载荷。",
+        "properties": {
+          "base_version": {
+            "minimum": 1.0,
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "draft_document": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Draft Document",
+            "type": "object"
+          },
+          "is_dirty": {
+            "default": false,
+            "title": "Is Dirty",
+            "type": "boolean"
+          },
+          "redo_depth": {
+            "default": 0,
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Redo Depth",
+            "type": "integer"
+          },
+          "selected_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Selected Node Ids",
+            "type": "array"
+          },
+          "tab_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Tab Id",
+            "type": "string"
+          },
+          "undo_depth": {
+            "default": 0,
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Undo Depth",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tab_id",
+          "base_version"
+        ],
+        "title": "DraftBridgeSyncIn",
+        "type": "object"
+      },
       "DuplicateDashboardIn": {
         "additionalProperties": false,
         "description": "定义复制大屏的请求参数。",
@@ -18684,6 +19288,282 @@
         "title": "ImportTicketOut",
         "type": "object"
       },
+      "InteractionNavOutcomeOut": {
+        "description": "描述跨屏跳转交互的目标检查结果。",
+        "properties": {
+          "is_allowed": {
+            "default": false,
+            "title": "Is Allowed",
+            "type": "boolean"
+          },
+          "is_published": {
+            "default": false,
+            "title": "Is Published",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "target_dashboard_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Dashboard Id"
+          },
+          "target_handle": {
+            "title": "Target Handle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_handle"
+        ],
+        "title": "InteractionNavOutcomeOut",
+        "type": "object"
+      },
+      "InteractionStepIn": {
+        "additionalProperties": false,
+        "description": "描述隔离交互验证中的单个只读或待拦截步骤。",
+        "properties": {
+          "action": {
+            "enum": [
+              "click_node",
+              "select_value",
+              "press_escape",
+              "close_modal",
+              "external_url",
+              "write_point",
+              "mutate_business"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "InteractionStepIn",
+        "type": "object"
+      },
+      "InteractionStepOut": {
+        "description": "描述单步交互执行后的状态迁移、跳转与隔离拦截结果。",
+        "properties": {
+          "action": {
+            "enum": [
+              "click_node",
+              "select_value",
+              "press_escape",
+              "close_modal",
+              "external_url",
+              "write_point",
+              "mutate_business"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "active_modal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveModalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_tab_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Tab Value"
+          },
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
+          "is_restored_to_initial": {
+            "default": false,
+            "title": "Is Restored To Initial",
+            "type": "boolean"
+          },
+          "matched_rule_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Rule Ids",
+            "type": "array"
+          },
+          "navigation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InteractionNavOutcomeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "no_rule",
+              "blocked",
+              "target_unpublished",
+              "target_missing"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step_index": {
+            "title": "Step Index",
+            "type": "integer"
+          },
+          "visibility_changes": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Visibility Changes",
+            "type": "object"
+          }
+        },
+        "required": [
+          "step_index",
+          "action",
+          "status"
+        ],
+        "title": "InteractionStepOut",
+        "type": "object"
+      },
+      "InteractionVerifyOut": {
+        "description": "隔离环境下分步交互验证的汇总出参。",
+        "properties": {
+          "base_version": {
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "blocked_count": {
+            "title": "Blocked Count",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "document_source": {
+            "enum": [
+              "saved_document",
+              "candidate_in_memory"
+            ],
+            "title": "Document Source",
+            "type": "string"
+          },
+          "is_all_passed": {
+            "title": "Is All Passed",
+            "type": "boolean"
+          },
+          "is_isolated": {
+            "default": true,
+            "title": "Is Isolated",
+            "type": "boolean"
+          },
+          "is_restored_to_initial": {
+            "title": "Is Restored To Initial",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/InteractionStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "document_source",
+          "base_version",
+          "is_all_passed",
+          "is_restored_to_initial",
+          "blocked_count"
+        ],
+        "title": "InteractionVerifyOut",
+        "type": "object"
+      },
       "JsonValue": {},
       "LatestOut": {
         "description": "台账最新一行取值响应模型。",
@@ -19208,6 +20088,390 @@
           "units"
         ],
         "title": "LiveReadingsOut",
+        "type": "object"
+      },
+      "LiveRuntimeIn": {
+        "additionalProperties": false,
+        "description": "授权只读实时运行态检查请求载荷。",
+        "properties": {
+          "node_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Ids"
+          },
+          "recheck_delay_ms": {
+            "default": 0,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Recheck Delay Ms",
+            "type": "integer"
+          }
+        },
+        "title": "LiveRuntimeIn",
+        "type": "object"
+      },
+      "LiveRuntimeItemOut": {
+        "description": "单条绑定槽在真实运行通道上的只读检查结果。",
+        "properties": {
+          "data_provenance": {
+            "enum": [
+              "live_snapshot",
+              "dataset_latest",
+              "static",
+              "computed",
+              "unbound"
+            ],
+            "title": "Data Provenance",
+            "type": "string"
+          },
+          "field_key": {
+            "title": "Field Key",
+            "type": "string"
+          },
+          "has_first_frame": {
+            "title": "Has First Frame",
+            "type": "boolean"
+          },
+          "has_recovered_after_recheck": {
+            "default": false,
+            "title": "Has Recovered After Recheck",
+            "type": "boolean"
+          },
+          "is_disconnected": {
+            "default": false,
+            "title": "Is Disconnected",
+            "type": "boolean"
+          },
+          "is_simulated": {
+            "default": false,
+            "title": "Is Simulated",
+            "type": "boolean"
+          },
+          "is_stale": {
+            "default": false,
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "module_type": {
+            "title": "Module Type",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "refresh_state": {
+            "enum": [
+              "fresh",
+              "stale",
+              "disconnected",
+              "waiting",
+              "error",
+              "static",
+              "computed",
+              "unbound",
+              "permission_denied"
+            ],
+            "title": "Refresh State",
+            "type": "string"
+          },
+          "sample_ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Ts"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          },
+          "source_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source State"
+          },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Reason"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "node_id",
+          "module_type",
+          "field_key",
+          "source_kind",
+          "data_provenance",
+          "has_first_frame",
+          "refresh_state"
+        ],
+        "title": "LiveRuntimeItemOut",
+        "type": "object"
+      },
+      "LiveRuntimeOut": {
+        "description": "授权只读实时运行态检查的完整响应，与隔离预览严格分离。",
+        "properties": {
+          "base_version": {
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "channel_mode": {
+            "const": "live_readonly",
+            "default": "live_readonly",
+            "title": "Channel Mode",
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "document_source": {
+            "const": "saved_document",
+            "default": "saved_document",
+            "title": "Document Source",
+            "type": "string"
+          },
+          "has_rechecked": {
+            "default": false,
+            "title": "Has Rechecked",
+            "type": "boolean"
+          },
+          "is_simulated": {
+            "default": false,
+            "title": "Is Simulated",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LiveRuntimeItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/LiveSourceStatusOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/LiveRuntimeSummaryOut"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "base_version",
+          "checked_at",
+          "summary"
+        ],
+        "title": "LiveRuntimeOut",
+        "type": "object"
+      },
+      "LiveRuntimeSummaryOut": {
+        "description": "整屏实时运行态检查的分类计数摘要。",
+        "properties": {
+          "computed": {
+            "title": "Computed",
+            "type": "integer"
+          },
+          "disconnected": {
+            "title": "Disconnected",
+            "type": "integer"
+          },
+          "error": {
+            "title": "Error",
+            "type": "integer"
+          },
+          "fresh": {
+            "title": "Fresh",
+            "type": "integer"
+          },
+          "permission_denied": {
+            "title": "Permission Denied",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "static": {
+            "title": "Static",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unbound": {
+            "title": "Unbound",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "fresh",
+          "stale",
+          "disconnected",
+          "waiting",
+          "error",
+          "static",
+          "computed",
+          "unbound",
+          "permission_denied"
+        ],
+        "title": "LiveRuntimeSummaryOut",
+        "type": "object"
+      },
+      "LiveSourceStatusOut": {
+        "description": "单个关联采集数据源的运行态与在线情况。",
+        "properties": {
+          "error_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Category"
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          },
+          "is_disconnected": {
+            "title": "Is Disconnected",
+            "type": "boolean"
+          },
+          "is_online": {
+            "title": "Is Online",
+            "type": "boolean"
+          },
+          "leader_instance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leader Instance"
+          },
+          "point_count": {
+            "title": "Point Count",
+            "type": "integer"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "source_id",
+          "state",
+          "is_online",
+          "is_disconnected",
+          "point_count"
+        ],
+        "title": "LiveSourceStatusOut",
         "type": "object"
       },
       "LiveUnitReadingOut": {
@@ -34651,6 +35915,223 @@
         "title": "ShutdownPredictionSummaryOut",
         "type": "object"
       },
+      "SnapshotBindingDiffOut": {
+        "description": "单个节点绑定槽在两版间的来源与变换差异。",
+        "properties": {
+          "after_source_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Source Kind"
+          },
+          "after_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Target"
+          },
+          "before_source_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Source Kind"
+          },
+          "before_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Target"
+          },
+          "change_kind": {
+            "enum": [
+              "added",
+              "removed",
+              "modified"
+            ],
+            "title": "Change Kind",
+            "type": "string"
+          },
+          "changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Fields",
+            "type": "array"
+          },
+          "field_key": {
+            "title": "Field Key",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "field_key",
+          "change_kind"
+        ],
+        "title": "SnapshotBindingDiffOut",
+        "type": "object"
+      },
+      "SnapshotCompareIn": {
+        "additionalProperties": false,
+        "description": "历史快照之间或快照与当前版本之间差异对比的请求载荷。",
+        "properties": {
+          "base_snapshot_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Snapshot Id"
+          },
+          "target_snapshot_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Snapshot Id"
+          }
+        },
+        "title": "SnapshotCompareIn",
+        "type": "object"
+      },
+      "SnapshotCompareOut": {
+        "description": "两版大屏文档的稳定标识语义差异汇总。",
+        "properties": {
+          "base_label": {
+            "title": "Base Label",
+            "type": "string"
+          },
+          "base_version": {
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "binding_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotBindingDiffOut"
+            },
+            "title": "Binding Diffs",
+            "type": "array"
+          },
+          "change_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Change Scopes",
+            "type": "array"
+          },
+          "chrome_changed_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Chrome Changed Keys",
+            "type": "array"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "document_source": {
+            "const": "saved_document",
+            "default": "saved_document",
+            "title": "Document Source",
+            "type": "string"
+          },
+          "interaction_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotInteractionDiffOut"
+            },
+            "title": "Interaction Diffs",
+            "type": "array"
+          },
+          "is_base_restorable": {
+            "title": "Is Base Restorable",
+            "type": "boolean"
+          },
+          "is_identical": {
+            "title": "Is Identical",
+            "type": "boolean"
+          },
+          "is_target_restorable": {
+            "title": "Is Target Restorable",
+            "type": "boolean"
+          },
+          "metadata_changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metadata Changed Fields",
+            "type": "array"
+          },
+          "node_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotNodeDiffOut"
+            },
+            "title": "Node Diffs",
+            "type": "array"
+          },
+          "target_label": {
+            "title": "Target Label",
+            "type": "string"
+          },
+          "target_version": {
+            "title": "Target Version",
+            "type": "integer"
+          },
+          "theme_changed_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Theme Changed Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "base_label",
+          "base_version",
+          "is_base_restorable",
+          "target_label",
+          "target_version",
+          "is_target_restorable",
+          "is_identical"
+        ],
+        "title": "SnapshotCompareOut",
+        "type": "object"
+      },
       "SnapshotCreateIn": {
         "additionalProperties": false,
         "description": "定义手动创建大屏可恢复快照的请求参数。",
@@ -34762,6 +36243,52 @@
         "title": "SnapshotDetailOut",
         "type": "object"
       },
+      "SnapshotInteractionDiffOut": {
+        "description": "单条联动规则在两版间的增删改差异。",
+        "properties": {
+          "after_action_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Action Type"
+          },
+          "before_action_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Action Type"
+          },
+          "change_kind": {
+            "enum": [
+              "added",
+              "removed",
+              "modified"
+            ],
+            "title": "Change Kind",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "change_kind"
+        ],
+        "title": "SnapshotInteractionDiffOut",
+        "type": "object"
+      },
       "SnapshotListOut": {
         "description": "定义大屏快照游标分页列表出参。",
         "properties": {
@@ -34794,6 +36321,88 @@
           "items"
         ],
         "title": "SnapshotListOut",
+        "type": "object"
+      },
+      "SnapshotNodeDiffOut": {
+        "description": "单个大屏节点在两版间的几何与配置语义差异。",
+        "properties": {
+          "after_geometry": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Geometry"
+          },
+          "before_geometry": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Geometry"
+          },
+          "change_kind": {
+            "enum": [
+              "added",
+              "removed",
+              "modified"
+            ],
+            "title": "Change Kind",
+            "type": "string"
+          },
+          "changed_config_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Config Paths",
+            "type": "array"
+          },
+          "changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Fields",
+            "type": "array"
+          },
+          "client_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Key"
+          },
+          "module_type": {
+            "title": "Module Type",
+            "type": "string"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "module_type",
+          "change_kind"
+        ],
+        "title": "SnapshotNodeDiffOut",
         "type": "object"
       },
       "SnapshotRestoreIn": {
@@ -38598,6 +40207,525 @@
         "title": "Twin2dWaypointIn",
         "type": "object"
       },
+      "Twin3dBindingRowOut": {
+        "description": "3D 孪生受管数组槽的一条有序绑定行描述。",
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "field_key": {
+            "title": "Field Key",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "slot_key": {
+            "title": "Slot Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_key",
+          "index",
+          "field_key",
+          "entity_id",
+          "label"
+        ],
+        "title": "Twin3dBindingRowOut",
+        "type": "object"
+      },
+      "Twin3dEntitySummaryOut": {
+        "description": "单个 3D 实体的紧凑摘要信息。",
+        "properties": {
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "parts",
+              "cameras",
+              "anchors",
+              "panels",
+              "arrows",
+              "flows",
+              "variables",
+              "animations"
+            ],
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "entity_id",
+          "name"
+        ],
+        "title": "Twin3dEntitySummaryOut",
+        "type": "object"
+      },
+      "Twin3dInspectIn": {
+        "additionalProperties": false,
+        "description": "按节或实体标识局部查询 3D 孪生配置与诊断信息的请求载荷。",
+        "properties": {
+          "entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "folder_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Id"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "viewpoints",
+                  "roam",
+                  "parts",
+                  "cameras",
+                  "anchors",
+                  "panels",
+                  "arrows",
+                  "flows",
+                  "variables",
+                  "animations"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "should_include_binding_rows": {
+            "default": true,
+            "title": "Should Include Binding Rows",
+            "type": "boolean"
+          },
+          "should_include_issues": {
+            "default": true,
+            "title": "Should Include Issues",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "Twin3dInspectIn",
+        "type": "object"
+      },
+      "Twin3dInspectOut": {
+        "description": "3D 孪生实体局部查询与语义诊断响应。",
+        "properties": {
+          "base_version": {
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "binding_rows": {
+            "items": {
+              "$ref": "#/components/schemas/Twin3dBindingRowOut"
+            },
+            "title": "Binding Rows",
+            "type": "array"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document_source": {
+            "const": "saved_document",
+            "default": "saved_document",
+            "title": "Document Source",
+            "type": "string"
+          },
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/Twin3dEntitySummaryOut"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Twin3dIssueOut"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "viewpoints",
+                  "roam",
+                  "parts",
+                  "cameras",
+                  "anchors",
+                  "panels",
+                  "arrows",
+                  "flows",
+                  "variables",
+                  "animations"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "section_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Section Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "node_id",
+          "base_version"
+        ],
+        "title": "Twin3dInspectOut",
+        "type": "object"
+      },
+      "Twin3dIssueOut": {
+        "description": "3D 孪生子文档的语义完整性诊断问题。",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "entity_id",
+          "path",
+          "detail"
+        ],
+        "title": "Twin3dIssueOut",
+        "type": "object"
+      },
+      "Twin3dOpIn": {
+        "additionalProperties": false,
+        "description": "单条 3D 孪生局部实体修改指令。",
+        "properties": {
+          "action": {
+            "enum": [
+              "add_entity",
+              "update_entity",
+              "delete_entity",
+              "reorder_entities",
+              "patch_singleton"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "ordered_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ordered Ids"
+          },
+          "payload": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Payload",
+            "type": "object"
+          },
+          "section": {
+            "enum": [
+              "model",
+              "viewpoints",
+              "roam",
+              "parts",
+              "cameras",
+              "anchors",
+              "panels",
+              "arrows",
+              "flows",
+              "variables",
+              "animations"
+            ],
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "section"
+        ],
+        "title": "Twin3dOpIn",
+        "type": "object"
+      },
+      "Twin3dOpsIn": {
+        "additionalProperties": false,
+        "description": "批量执行 3D 孪生实体局部修改的请求载荷。",
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "is_dry_run": {
+            "default": false,
+            "title": "Is Dry Run",
+            "type": "boolean"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "ops": {
+            "items": {
+              "$ref": "#/components/schemas/Twin3dOpIn"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ops",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_version",
+          "node_id",
+          "ops"
+        ],
+        "title": "Twin3dOpsIn",
+        "type": "object"
+      },
+      "Twin3dOpsOut": {
+        "description": "3D 孪生实体局部修改的结果、绑定迁移与最新诊断。",
+        "properties": {
+          "applied_op_count": {
+            "title": "Applied Op Count",
+            "type": "integer"
+          },
+          "binding_remaps": {
+            "items": {
+              "$ref": "#/components/schemas/Twin3dRemapOut"
+            },
+            "title": "Binding Remaps",
+            "type": "array"
+          },
+          "binding_rows": {
+            "items": {
+              "$ref": "#/components/schemas/Twin3dBindingRowOut"
+            },
+            "title": "Binding Rows",
+            "type": "array"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "is_dry_run": {
+            "title": "Is Dry Run",
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Twin3dIssueOut"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "saved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Version"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "node_id",
+          "current_version",
+          "is_dry_run",
+          "applied_op_count"
+        ],
+        "title": "Twin3dOpsOut",
+        "type": "object"
+      },
+      "Twin3dRemapOut": {
+        "description": "3D 实体局部修改触发的受管绑定迁移明细。",
+        "properties": {
+          "after_field_key": {
+            "title": "After Field Key",
+            "type": "string"
+          },
+          "before_field_key": {
+            "title": "Before Field Key",
+            "type": "string"
+          },
+          "binding_id": {
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "field_key",
+              "compute_input"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binding_id",
+          "kind",
+          "before_field_key",
+          "after_field_key",
+          "entity_id",
+          "label"
+        ],
+        "title": "Twin3dRemapOut",
+        "type": "object"
+      },
       "UnpublishedJumpTargetOut": {
         "description": "定义当前大屏引用的未公开跳转目标信息。",
         "properties": {
@@ -38780,6 +40908,36 @@
           "issues"
         ],
         "title": "ValidationReportOut",
+        "type": "object"
+      },
+      "VerifyInteractionsIn": {
+        "additionalProperties": false,
+        "description": "隔离环境下按步骤验证联动交互的请求载荷。",
+        "properties": {
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateCheckIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/InteractionStepIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "VerifyInteractionsIn",
         "type": "object"
       },
       "Watermark": {
@@ -45305,6 +47463,246 @@
         ]
       }
     },
+    "/api/v1/platform/dashboards/{dashboard_id}/draft-bridge": {
+      "post": {
+        "description": "开启限定标签页与有效期的受控草稿桥接，不自动保存浏览器未提交修改。\n\nArgs: dashboard_id, payload, session, container, caller。",
+        "operationId": "open_dashboard_draft_bridge_api_v1_platform_dashboards__dashboard_id__draft_bridge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftBridgeOpenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DraftBridgeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "显式授权开启当前标签页草稿桥接",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}/draft-bridge/{bridge_id}": {
+      "delete": {
+        "description": "立即撤销指定草稿桥接会话授权并清除缓存中的草稿快照。\n\nArgs: dashboard_id, bridge_id, session, container, caller。",
+        "operationId": "revoke_dashboard_draft_bridge_api_v1_platform_dashboards__dashboard_id__draft_bridge__bridge_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DraftBridgeRevokeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "撤销浏览器草稿桥接授权",
+        "tags": [
+          "dashboard"
+        ]
+      },
+      "get": {
+        "description": "按授权会话只读读取浏览器草稿并报告是否与数据库最新保存版本冲突。\n\nArgs: dashboard_id, bridge_id, session, container, caller, tab_id。",
+        "operationId": "read_dashboard_draft_bridge_api_v1_platform_dashboards__dashboard_id__draft_bridge__bridge_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tab_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tab Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DraftBridgeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "只读读取受控浏览器草稿桥接",
+        "tags": [
+          "dashboard"
+        ]
+      },
+      "put": {
+        "description": "仅允许原授权标签页同步草稿内容与撤销栈深度，切标签即返回冲突。\n\nArgs: dashboard_id, bridge_id, payload, session, container, caller。",
+        "operationId": "sync_dashboard_draft_bridge_api_v1_platform_dashboards__dashboard_id__draft_bridge__bridge_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftBridgeSyncIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DraftBridgeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "同步当前授权标签页草稿快照",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
     "/api/v1/platform/dashboards/{dashboard_id}/edit-receipts/{command_id}": {
       "get": {
         "description": "查询本账号指定大屏与幂等键对应的已提交编辑回执。\n\nArgs: dashboard_id, command_id, session, caller。",
@@ -45787,6 +48185,60 @@
           }
         },
         "summary": "从历史快照恢复大屏",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}/snapshots:compare": {
+      "post": {
+        "description": "按稳定标识对比任意两版快照或快照与当前版本的布局、配置、绑定与联动差异。\n\nArgs: dashboard_id, payload, session, _viewer。",
+        "operationId": "compare_dashboard_snapshots_api_v1_platform_dashboards__dashboard_id__snapshots_compare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotCompareIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SnapshotCompareOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "历史快照语义差异对比",
         "tags": [
           "dashboard"
         ]
@@ -46417,6 +48869,60 @@
         ]
       }
     },
+    "/api/v1/platform/dashboards/{dashboard_id}:live-runtime": {
+      "post": {
+        "description": "独立于隔离预览读取真实实时通道首帧、刷新、质量与断线恢复状态。\n\nArgs: dashboard_id, payload, session, container, caller。",
+        "operationId": "inspect_dashboard_live_runtime_api_v1_platform_dashboards__dashboard_id__live_runtime_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveRuntimeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LiveRuntimeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "授权只读实时运行态检查",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
     "/api/v1/platform/dashboards/{dashboard_id}:mutate-config-rows": {
       "post": {
         "description": "安全新增或删除节点数组配置行，先提示绑定影响并在确认后同步重排绑定。\n\nArgs: dashboard_id, payload, session, write。",
@@ -46881,6 +49387,130 @@
         ]
       }
     },
+    "/api/v1/platform/dashboards/{dashboard_id}:twin3d-inspect": {
+      "post": {
+        "description": "按配置节、文件夹或实体 ID 只读查询 3D 孪生结构、绑定槽与失效引用。\n\nArgs: dashboard_id, payload, session, _viewer。",
+        "operationId": "inspect_dashboard_twin3d_api_v1_platform_dashboards__dashboard_id__twin3d_inspect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Twin3dInspectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Twin3dInspectOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "3D 孪生实体局部查询与语义诊断",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:twin3d-ops": {
+      "post": {
+        "description": "按 ID 局部增删改重排 3D 孪生实体并自动核验迁移 9 类受管绑定。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "manage_dashboard_twin3d_ops_api_v1_platform_dashboards__dashboard_id__twin3d_ops_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Twin3dOpsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Twin3dOpsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "3D 孪生实体局部修改与绑定重排",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
     "/api/v1/platform/dashboards/{dashboard_id}:unpublish": {
       "post": {
         "description": "取消发布大屏并使公开链接失效，支持 `Idempotency-Key` 幂等控制。\n\nArgs: dashboard_id, session, write。",
@@ -46980,6 +49610,60 @@
           }
         },
         "summary": "大屏自检",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:verify-interactions": {
+      "post": {
+        "description": "在隔离环境下按步骤验证点击、弹窗、页签与跨屏跳转，拦截非只读操作。\n\nArgs: dashboard_id, payload, session, context, _viewer。",
+        "operationId": "verify_dashboard_interactions_api_v1_platform_dashboards__dashboard_id__verify_interactions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyInteractionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InteractionVerifyOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "隔离环境分步交互验证",
         "tags": [
           "dashboard"
         ]

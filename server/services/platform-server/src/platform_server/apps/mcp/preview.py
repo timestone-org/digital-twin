@@ -1,4 +1,4 @@
-"""限时渲染大屏预览并输出截图与诊断结果。"""
+"""限时渲染大屏预览并输出截图、交互步骤、3D 诊断与视觉回归对比。"""
 
 import asyncio
 import base64
@@ -6,8 +6,9 @@ import contextlib
 import json
 import os
 import signal
+from copy import deepcopy
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from pydantic import Field, JsonValue, field_validator
@@ -17,6 +18,12 @@ from platform_server.apps.mcp.candidates import FullCandidate
 from platform_server.apps.mcp.gateway import Arguments
 
 View = Literal["720p", "1080p", "4k", "design"]
+PreviewStepAction = Literal[
+    "click_node",
+    "select_value",
+    "press_escape",
+    "close_modal",
+]
 # 预设预览视口尺寸
 _VIEWPORTS = {"720p": (1280, 720), "1080p": (1920, 1080), "4k": (3840, 2160)}
 RENDER_BUDGET = 17  # 单次预览渲染超时秒数
@@ -43,8 +50,57 @@ class Overlap(Arguments):
     covering: UUID = Field(strict=False, description="覆盖在上方的节点 UUID。")
 
 
+class PreviewInteractionStep(Arguments):
+    """隔离预览浏览器内执行的单个只读交互步骤（DT-13）。"""
+
+    action: PreviewStepAction = Field(
+        description=(
+            "仅允许只读交互：click_node / select_value / "
+            "press_escape / close_modal。"
+        )
+    )
+    node_id: UUID | None = Field(
+        default=None, strict=False, description="目标节点 UUID。"
+    )
+    value: str | None = Field(
+        default=None, max_length=200, description="页签或选项选中值。"
+    )
+
+
+class Twin3dPreviewOptions(Arguments):
+    """受控测试模型 3D 预览镜头、动画时刻与特效选项（DT-15）。"""
+
+    node_id: UUID | None = Field(
+        default=None, strict=False, description="可选指定 3D 节点 UUID。"
+    )
+    camera_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="指定预览激活的预设相机视点 ID。",
+    )
+    should_allow_model_assets: bool = Field(
+        default=False,
+        alias="allow_model_assets",
+        description=(
+            "是否显式放行同源 /oss/models、/oss/textures 受控测试模型资源"
+            "（默认关闭，保持严格隔离）。"
+        ),
+    )
+    animation_time_s: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=3600.0,
+        description="可选固定动画采样时刻（秒），用于降低视觉回归噪声。",
+    )
+    effect_states: dict[str, JsonValue] | None = Field(
+        default=None,
+        description="可选模型特效模拟变量值映射（变量 key -> 值）。",
+    )
+
+
 class Preview(Arguments):
-    """表示大屏预览渲染与诊断的请求参数。"""
+    """表示大屏预览渲染、隔离交互、受控 3D 预览与视觉对比请求参数。"""
 
     changes: EditBatch | None = Field(
         None,
@@ -138,6 +194,45 @@ class Preview(Arguments):
             "不连接现场采集也不持久化。"
         ),
     )
+    interactions: list[PreviewInteractionStep] | None = Field(
+        default=None,
+        max_length=20,
+        description="可选：隔离环境内顺序执行的只读交互验证步骤（DT-13）。",
+    )
+    should_capture_step_screenshots: bool = Field(
+        default=False,
+        alias="capture_step_screenshots",
+        description="执行 interactions 时是否逐步骤采集 PNG 截图。",
+    )
+    twin3d: Twin3dPreviewOptions | None = Field(
+        default=None,
+        description=(
+            "可选：受控 3D 测试模型相机、动画时刻与特效预览选项（DT-15）。"
+        ),
+    )
+    fixed_clock_iso: str | None = Field(
+        default=None,
+        min_length=10,
+        max_length=40,
+        description=(
+            "可选固定 UTC 时钟（ISO8601），降低动态视觉回归噪声（DT-16）。"
+        ),
+    )
+    compare_snapshot_id: UUID | None = Field(
+        default=None,
+        strict=False,
+        description=(
+            "可选基线快照 UUID，输出与当前目标画面的像素回归对比（DT-16）。"
+        ),
+    )
+    compare_viewports: list[View] | None = Field(
+        default=None,
+        max_length=3,
+        description=(
+            "可选：配合 compare_snapshot_id 指定多档对比视口"
+            "（720p/1080p/4k）。"
+        ),
+    )
     dashboard_id: UUID = Field(
         strict=False, description="要渲染预览的大屏 UUID（含未发布草稿）。"
     )
@@ -173,27 +268,112 @@ def _script() -> Path:
     return installed if installed.is_file() else source
 
 
+def _override_twin3d_effects(
+    twin: dict[str, Any], effect_states: dict[str, JsonValue]
+) -> None:
+    """将模拟模型特效变量覆盖到内存 3D 配置节点上。
+
+    Args: twin, effect_states。
+    """
+    model = twin.setdefault("model", {})
+    if not isinstance(model, dict):
+        return
+    effect = cast(dict[str, Any], model).setdefault("effect", {})
+    if not isinstance(effect, dict):
+        return
+    variables = cast(dict[str, Any], effect).get("variables")
+    if not isinstance(variables, list):
+        return
+    for raw_var in cast(list[object], variables):
+        if not isinstance(raw_var, dict):
+            continue
+        var = cast(dict[str, Any], raw_var)
+        vkey = str(var.get("key") or "")
+        if vkey in effect_states:
+            var["mode"] = "static"
+            var["staticValue"] = effect_states[vkey]
+
+
+def apply_twin3d_preview_overrides(
+    document: dict[str, JsonValue], twin3d: Twin3dPreviewOptions | None
+) -> dict[str, JsonValue]:
+    """在内存文档副本上应用 3D 预览相机与模拟特效变量，不修改持久数据。
+
+    Args: document, twin3d。
+    """
+    if twin3d is None:
+        return document
+    copied = deepcopy(document)
+    raw_nodes = copied.get("nodes")
+    if not isinstance(raw_nodes, list):
+        return copied
+    target_id = str(twin3d.node_id) if twin3d.node_id is not None else None
+    for raw_node in cast(list[object], raw_nodes):
+        if not isinstance(raw_node, dict):
+            continue
+        node = cast(dict[str, Any], raw_node)
+        if node.get("module_type") != "twin-view":
+            continue
+        if target_id is not None and str(node.get("id") or "") != target_id:
+            continue
+        config = node.get("config_json")
+        raw_twin = (
+            cast(dict[str, Any], config).get("twin")
+            if isinstance(config, dict)
+            else None
+        )
+        if not isinstance(raw_twin, dict):
+            continue
+        twin = cast(dict[str, Any], raw_twin)
+        if twin3d.camera_id:
+            viewpoints = twin.setdefault("viewpoints", {})
+            if isinstance(viewpoints, dict):
+                cast(dict[str, Any], viewpoints)[
+                    "initialCameraId"
+                ] = twin3d.camera_id
+        if twin3d.effect_states:
+            _override_twin3d_effects(twin, twin3d.effect_states)
+    return copied
+
+
 async def render(
     document: dict[str, JsonValue],
     view: View,
     edge: str,
     options: Preview | None = None,
 ) -> list[dict[str, object]]:
-    """将当前版本转为 MCP 图像内容。
+    """将当前版本转为 MCP 图像内容与扩展诊断载荷。
 
     Args: document, view, edge, options。
     """
     width, height = _dimensions(document, view)
+    effective_doc = apply_twin3d_preview_overrides(
+        document, options.twin3d if options else None
+    )
     payload = json.dumps(
         {
-            "document": document,
+            "document": effective_doc,
             "width": width,
             "height": height,
             "edge": edge,
             "stageOnly": view == "design",
+            "fixedClockIso": options.fixed_clock_iso if options else None,
             "sampleValues": (
                 options.sample_values
                 if options and options.sample_values
+                else None
+            ),
+            "interactions": (
+                [step.model_dump(mode="json") for step in options.interactions]
+                if options and options.interactions
+                else None
+            ),
+            "captureInteractionScreenshots": bool(
+                options and options.should_capture_step_screenshots
+            ),
+            "twin3d": (
+                options.twin3d.model_dump(mode="json", by_alias=True)
+                if options and options.twin3d
                 else None
             ),
             "inspect": (
@@ -214,24 +394,39 @@ async def render(
     ).encode()
     output = await _browser(payload)
     has_samples = bool(options and options.sample_values)
+    allow_models = bool(
+        options and options.twin3d and options.twin3d.should_allow_model_assets
+    )
     return _image_result(
         output,
         options,
-        _caption(document, width, height, has_samples=has_samples),
+        _caption(
+            document,
+            width,
+            height,
+            has_samples=has_samples,
+            has_model_assets=allow_models,
+        ),
     )
 
 
 def _image_result(
     output: bytes, options: Preview | None, label: str
 ) -> list[dict[str, object]]:
-    """校验渲染输出并组装 MCP 图像响应内容。Args: output, options, label。"""
+    """校验渲染输出并组装 MCP 图像与诊断响应内容。
+
+    Args: output, options, label。
+    """
     diagnostics: dict[str, object] = {}
+    interactions_out: list[dict[str, object]] | None = None
     if options:
         packet = json.loads(output)
         if packet.get("error"):
             raise ValueError(str(packet["error"]))
         png = base64.b64decode(packet["png"], validate=True)
-        diagnostics = packet["visual"]
+        diagnostics = packet.get("visual") or {}
+        if isinstance(packet.get("interactions"), list):
+            interactions_out = packet["interactions"]
     else:
         png = output
     if not png.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -260,6 +455,8 @@ def _image_result(
             content[0]["text"] = (
                 label + " 已按目标可见边界裁切；像素尺寸见 visual.clip。"
             )
+        if interactions_out is not None:
+            diagnostics["interactions"] = interactions_out
         content.append(
             {
                 "type": "text",
@@ -323,19 +520,27 @@ def _caption(
     height: int,
     *,
     has_samples: bool = False,
+    has_model_assets: bool = False,
 ) -> str:
-    """说明版本、画面限制与可访问的页面。
+    """说明来源、基础版本、画面限制与可访问的页面。
 
-    Args: document, width, height, has_samples。
+    Args: document, width, height, has_samples, has_model_assets。
     """
+    model_note = (
+        "已显式放行同源受控测试 3D 模型资源"
+        if has_model_assets
+        else "三维模型未加载"
+    )
     mode_note = (
-        "含模拟点位样本预览（未连接实时流）；"
-        "台账查询、三维模型及站外资源未加载。"
+        f"含模拟点位样本预览（未连接实时流）；台账查询、{model_note}且站外资源未加载。"
         if has_samples
-        else "静态配置预览：实时值、台账查询、三维模型及站外资源未加载。"
+        else f"静态配置预览：实时值、台账查询、{model_note}且站外资源未加载。"
     )
     version = document.get("row_version")
-    label = f"已保存版本 {version} · {width}×{height}。{mode_note}"
+    label = (
+        f"来源 saved_document · 基础版本 {version} · {width}×{height}。"
+        f"{mode_note}"
+    )
     if dashboard_id := document.get("id"):
         url = f"/ai/dashboards/{dashboard_id}"
         label += f" 查看 {url} ，编辑 {url}/edit 。"
