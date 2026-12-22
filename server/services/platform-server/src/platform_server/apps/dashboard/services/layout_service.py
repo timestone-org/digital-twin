@@ -33,6 +33,7 @@ from platform_server.apps.dashboard.services.layout_plan import (
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
     load_state,
+    record_snapshot,
 )
 from platform_server.apps.dashboard.services.validation import (
     ValidationContext,
@@ -43,16 +44,36 @@ from platform_server.apps.dashboard.services.validation import (
 _logger = get_logger("platform.dashboard.layout")
 
 
+async def apply_layout_plan(
+    session: AsyncSession,
+    *,
+    dashboard: Dashboard,
+    state: DashboardState,
+    plan: LayoutPlan,
+) -> None:
+    """在事务内将已校验的布局计划原子写入节点与绑定表。
+
+    Args: session, dashboard, state, plan。
+    """
+    doomed = await _vacate_removed(session, state=state, plan=plan)
+    await _write_nodes(session, dashboard=dashboard, state=state, plan=plan)
+    await _park_moved_bindings(session, state=state, plan=plan)
+    _write_bindings(session, state=state, plan=plan)
+    await _flush(session)
+    await node_crud.delete_by_ids(session, doomed)
+
+
 async def replace_layout(
     session: AsyncSession,
     *,
     dashboard_id: uuid.UUID,
     payload: ReplaceLayoutIn,
     context: ValidationContext,
+    caller_id: uuid.UUID | None = None,
 ) -> DashboardOut:
     """替换指定大屏的整棵节点与绑定树并推进版本号。
 
-    Args: session, dashboard_id, payload, context。
+    Args: session, dashboard_id, payload, context, caller_id。
     """
     dashboard = await locked_dashboard(session, dashboard_id)
     require_version(dashboard, payload.expected_version)
@@ -66,12 +87,16 @@ async def replace_layout(
             session=session,
         )
     )
-    doomed = await _vacate_removed(session, state=state, plan=plan)
-    await _write_nodes(session, dashboard=dashboard, state=state, plan=plan)
-    await _park_moved_bindings(session, state=state, plan=plan)
-    _write_bindings(session, state=state, plan=plan)
-    await _flush(session)
-    await node_crud.delete_by_ids(session, doomed)
+    record_snapshot(
+        session,
+        dashboard=dashboard,
+        state=state,
+        source_action="pre_layout",
+        created_by=caller_id,
+    )
+    await apply_layout_plan(
+        session, dashboard=dashboard, state=state, plan=plan
+    )
     if payload.schema_version is not None:
         dashboard.schema_version = payload.schema_version
     bump_version(dashboard)

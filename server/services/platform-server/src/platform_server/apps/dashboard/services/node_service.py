@@ -40,8 +40,10 @@ from platform_server.apps.dashboard.services.presenters import to_node_out
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
     binding_drafts,
+    build_snapshot_document,
     load_state,
     node_drafts,
+    record_snapshot,
 )
 from platform_server.apps.dashboard.services.validation import (
     ValidationContext,
@@ -153,6 +155,7 @@ async def update_node(
     state = await load_state(session, dashboard.id)
     previous_module = node.module_type
     previous_config = node.config_json
+    pre_document = build_snapshot_document(dashboard, state)
     changes = given_changes(payload)
     node_bindings = state.bindings_of(node.id)
     remap_plan = (
@@ -166,6 +169,14 @@ async def update_node(
         and previous_module == changes.get("module_type", previous_module)
         else None
     )
+    if changes:
+        record_snapshot(
+            session,
+            dashboard=dashboard,
+            state=state,
+            source_action="pre_node_update",
+            document=pre_document,
+        )
     node_crud.apply_changes(node, changes)
     if remap_plan is not None and remap_plan.has_changes:
         await apply_db_binding_remap(session, node_bindings, remap_plan)

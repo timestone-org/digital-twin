@@ -27,6 +27,8 @@ _RECEIPTS = frozenset(  # 短期回执类写操作
         "projects.instantiate_template",
         "design.create_dashboard",
         "design.create_node",
+        "design.create_snapshot",
+        "design.restore_snapshot",
         "design.duplicate_dashboard",
         "design.import_dashboard",
         "bindings.create_binding",
