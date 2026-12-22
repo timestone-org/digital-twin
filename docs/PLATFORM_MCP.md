@@ -32,7 +32,7 @@ bearer_token_env_var = "DIGITALTWIN_API_KEY"
 | `ledger` | 台账与列管理（`aggregate`/`manual` 与 8 种聚合口径）、列排序、公式校验与试算（`{col}` / `{table.col}` / `@code()` / `PREV` / 时间窗 / `PREDICT`）、记录录入与编辑、人工修正（`put_overrides` / `delete_overrides` / `clear_overrides`）、历史回填、公式重算、单表与多表批量最新值（`read_latest` / `read_batch_latest`）、序列、公共公式库管理 |
 | `equipment` | 车间/房间/空调台账与批量改派、外部 EMS 视图绑定、达标范围与两季达标策略、原始数据与房间实时读数、开机与关机事件批次/抽取/人工排除、历史开/关机预测补全与误差对比摘要、空调预测模型/试算/停机失标/开机推荐/自学习/工作流绑定/OPC UA 预测下发 |
 | `projects` | 大屏项目、项目主题与大屏模板管理、模板实例化 |
-| `design` | 模块清单、大屏元数据与外观（`theme_json` / `chrome_json`）、缩略图、节点 CRUD、整树替换、局部节点编辑与回执、候选修改预检（`check_candidate`）、全屏数据质量与显示值对照（`inspect_data_quality`）、可恢复版本快照与回滚（`list_snapshots` / `create_snapshot` / `read_snapshot` / `restore_snapshot`）、大纲过滤、复制与导入导出 |
+| `design` | 模块清单、大屏元数据与外观（`theme_json` / `chrome_json`）、缩略图、节点 CRUD、整树替换、局部节点编辑与回执、画布排版/克隆/配置行增删（`arrange_nodes` / `clone_nodes` / `mutate_config_rows`）、候选修改预检（`check_candidate`）、全屏数据质量与显示值对照（`inspect_data_quality`）、可恢复版本快照与回滚（`list_snapshots` / `create_snapshot` / `read_snapshot` / `restore_snapshot`）、大纲过滤、复制与导入导出 |
 | `bindings` | 节点数据槽绑定（实时点位 `opcua`、静态 `static`、派生 `computed`、历史序列 `archive`、台账 `dataset` 与线性变换 `transform_json`）、按稳定身份批量绑点预演（`plan_bindings`）与原子提交（`apply_bindings`）。**`detail_json` 线上契约一律使用 snake_case**（`node_key` / `dataset_key` / `range.last_window` / `from_ms` / `to_ms`） |
 | `assets` | 图片、图标与 3D 模型素材检索、分类、直传凭证与确认、重命名、重压压缩档、替换内容与删除 |
 | `effects` | **三维模型特效与插件治理**：全局特效插件库查询（含 `configSchema`、变量模板、预设与引用列表 `list_plugin_references`）、封面更新、导入 `.dtefx.zip` 插件包、发布/弃用/停用/删除版本与删除插件；三维模型素材下的 v1 声明式 / v2 多插件组合特效方案 CRUD 与定义正文读取 |

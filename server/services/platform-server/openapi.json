@@ -1540,6 +1540,51 @@
         "title": "ApiResponse[AggregateOut]",
         "type": "object"
       },
+      "ApiResponse_ArrangeNodesOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArrangeNodesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ArrangeNodesOut]",
+        "type": "object"
+      },
       "ApiResponse_AssetOut_": {
         "properties": {
           "code": {
@@ -2168,6 +2213,51 @@
           }
         },
         "title": "ApiResponse[ClientCertificateOut]",
+        "type": "object"
+      },
+      "ApiResponse_CloneNodesOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CloneNodesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[CloneNodesOut]",
         "type": "object"
       },
       "ApiResponse_ColumnOut_": {
@@ -4823,6 +4913,51 @@
           }
         },
         "title": "ApiResponse[ModuleTypeDetailOut]",
+        "type": "object"
+      },
+      "ApiResponse_MutateConfigRowsOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MutateConfigRowsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[MutateConfigRowsOut]",
         "type": "object"
       },
       "ApiResponse_NodeOut_": {
@@ -9948,6 +10083,311 @@
         "title": "ArchiveIn",
         "type": "object"
       },
+      "ArrangeGeometryDeltaOut": {
+        "description": "描述单个节点在排版前后的几何与层级变化及越界标记。",
+        "properties": {
+          "after_h": {
+            "title": "After H",
+            "type": "integer"
+          },
+          "after_w": {
+            "title": "After W",
+            "type": "integer"
+          },
+          "after_x": {
+            "title": "After X",
+            "type": "integer"
+          },
+          "after_y": {
+            "title": "After Y",
+            "type": "integer"
+          },
+          "after_z_index": {
+            "title": "After Z Index",
+            "type": "integer"
+          },
+          "before_h": {
+            "title": "Before H",
+            "type": "integer"
+          },
+          "before_w": {
+            "title": "Before W",
+            "type": "integer"
+          },
+          "before_x": {
+            "title": "Before X",
+            "type": "integer"
+          },
+          "before_y": {
+            "title": "Before Y",
+            "type": "integer"
+          },
+          "before_z_index": {
+            "title": "Before Z Index",
+            "type": "integer"
+          },
+          "is_changed": {
+            "title": "Is Changed",
+            "type": "boolean"
+          },
+          "is_out_of_bounds": {
+            "title": "Is Out Of Bounds",
+            "type": "boolean"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "node_id",
+          "before_x",
+          "before_y",
+          "before_w",
+          "before_h",
+          "before_z_index",
+          "after_x",
+          "after_y",
+          "after_w",
+          "after_h",
+          "after_z_index",
+          "is_changed",
+          "is_out_of_bounds"
+        ],
+        "title": "ArrangeGeometryDeltaOut",
+        "type": "object"
+      },
+      "ArrangeNodesIn": {
+        "additionalProperties": false,
+        "description": "定义画布排版操作入参，支持对齐、分布、同尺寸、整理、层序与预演。",
+        "properties": {
+          "anchor_node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Node Id"
+          },
+          "clamp_to_bounds": {
+            "default": false,
+            "title": "Clamp To Bounds",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "exclude_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Exclude Node Ids",
+            "type": "array"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "maximum": 2000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "operation": {
+            "enum": [
+              "align_left",
+              "align_right",
+              "align_top",
+              "align_bottom",
+              "align_hcenter",
+              "align_vcenter",
+              "distribute_x",
+              "distribute_y",
+              "match_width",
+              "match_height",
+              "match_both",
+              "tidy",
+              "bring_to_front",
+              "send_to_back",
+              "bring_forward",
+              "send_backward"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "step_x": {
+            "default": 16,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Step X",
+            "type": "integer"
+          },
+          "step_y": {
+            "default": 16,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Step Y",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "ArrangeNodesIn",
+        "type": "object"
+      },
+      "ArrangeNodesOut": {
+        "description": "定义画布排版预演或提交结果出参。",
+        "properties": {
+          "bounds_height": {
+            "title": "Bounds Height",
+            "type": "integer"
+          },
+          "bounds_width": {
+            "title": "Bounds Width",
+            "type": "integer"
+          },
+          "changed_count": {
+            "title": "Changed Count",
+            "type": "integer"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "deltas": {
+            "items": {
+              "$ref": "#/components/schemas/ArrangeGeometryDeltaOut"
+            },
+            "title": "Deltas",
+            "type": "array"
+          },
+          "is_dry_run": {
+            "title": "Is Dry Run",
+            "type": "boolean"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "out_of_bounds_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Out Of Bounds Node Ids",
+            "type": "array"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "saved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Version"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "current_version",
+          "is_dry_run",
+          "operation",
+          "bounds_width",
+          "bounds_height",
+          "changed_count",
+          "out_of_bounds_node_ids",
+          "warnings",
+          "deltas"
+        ],
+        "title": "ArrangeNodesOut",
+        "type": "object"
+      },
       "AssetKindOut": {
         "description": "表示单类素材上传限制信息的响应模型。",
         "properties": {
@@ -12639,6 +13079,285 @@
         "title": "ClientCertificateReplaceIn",
         "type": "object"
       },
+      "CloneExternalRefOut": {
+        "description": "记录跨越克隆边界而未自动改写的联动规则引用。",
+        "properties": {
+          "direction": {
+            "enum": [
+              "outgoing",
+              "incoming"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "source_node_id": {
+            "title": "Source Node Id",
+            "type": "string"
+          },
+          "target_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Node Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "direction",
+          "source_node_id",
+          "target_node_ids",
+          "message"
+        ],
+        "title": "CloneExternalRefOut",
+        "type": "object"
+      },
+      "CloneNodeMappingOut": {
+        "description": "记录单个源节点到克隆新节点的映射关系。",
+        "properties": {
+          "cloned_node_id": {
+            "format": "uuid",
+            "title": "Cloned Node Id",
+            "type": "string"
+          },
+          "copied_binding_count": {
+            "default": 0,
+            "title": "Copied Binding Count",
+            "type": "integer"
+          },
+          "module_type": {
+            "title": "Module Type",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "source_node_id": {
+            "format": "uuid",
+            "title": "Source Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_node_id",
+          "cloned_node_id",
+          "module_type"
+        ],
+        "title": "CloneNodeMappingOut",
+        "type": "object"
+      },
+      "CloneNodesIn": {
+        "additionalProperties": false,
+        "description": "定义样式复制、含绑定复制或容器子树复制入参。",
+        "properties": {
+          "copy_bindings": {
+            "default": true,
+            "title": "Copy Bindings",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "mode": {
+            "enum": [
+              "style_only",
+              "with_bindings",
+              "subtree"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "offset_x": {
+            "default": 16,
+            "maximum": 4000.0,
+            "minimum": -4000.0,
+            "title": "Offset X",
+            "type": "integer"
+          },
+          "offset_y": {
+            "default": 16,
+            "maximum": 4000.0,
+            "minimum": -4000.0,
+            "title": "Offset Y",
+            "type": "integer"
+          },
+          "source_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Source Node Ids",
+            "type": "array"
+          },
+          "target_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Target Node Ids",
+            "type": "array"
+          },
+          "target_parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Parent Id"
+          }
+        },
+        "required": [
+          "mode",
+          "source_node_ids"
+        ],
+        "title": "CloneNodesIn",
+        "type": "object"
+      },
+      "CloneNodesOut": {
+        "description": "定义节点克隆或样式复制的预演与提交结果出参。",
+        "properties": {
+          "cloned_interaction_count": {
+            "title": "Cloned Interaction Count",
+            "type": "integer"
+          },
+          "copied_style_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Copied Style Keys",
+            "type": "array"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "external_references": {
+            "items": {
+              "$ref": "#/components/schemas/CloneExternalRefOut"
+            },
+            "title": "External References",
+            "type": "array"
+          },
+          "is_dry_run": {
+            "title": "Is Dry Run",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "style_only",
+              "with_bindings",
+              "subtree"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "node_mappings": {
+            "items": {
+              "$ref": "#/components/schemas/CloneNodeMappingOut"
+            },
+            "title": "Node Mappings",
+            "type": "array"
+          },
+          "saved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Version"
+          },
+          "skipped_style_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Style Keys",
+            "type": "array"
+          },
+          "updated_target_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Updated Target Ids",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "mode",
+          "current_version",
+          "is_dry_run",
+          "node_mappings",
+          "updated_target_ids",
+          "copied_style_keys",
+          "skipped_style_keys",
+          "cloned_interaction_count",
+          "external_references",
+          "warnings"
+        ],
+        "title": "CloneNodesOut",
+        "type": "object"
+      },
       "CollectBucket": {
         "enum": [
           "raw",
@@ -13584,6 +14303,51 @@
           "label"
         ],
         "title": "ConfigPresetOut",
+        "type": "object"
+      },
+      "ConfigRowBindingImpactOut": {
+        "description": "描述增删配置行对既有绑定槽位的影响明细。",
+        "properties": {
+          "binding_id": {
+            "format": "uuid",
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "field_key": {
+            "title": "Field Key",
+            "type": "string"
+          },
+          "impact": {
+            "enum": [
+              "dropped",
+              "reindexed"
+            ],
+            "title": "Impact",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "new_field_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Field Key"
+          }
+        },
+        "required": [
+          "binding_id",
+          "field_key",
+          "impact",
+          "message"
+        ],
+        "title": "ConfigRowBindingImpactOut",
         "type": "object"
       },
       "ConnectivityOut": {
@@ -23560,6 +24324,196 @@
           "default_size"
         ],
         "title": "ModuleTypeOut",
+        "type": "object"
+      },
+      "MutateConfigRowsIn": {
+        "additionalProperties": false,
+        "description": "定义数组配置行或 2D 实体集合行的安全增删入参。",
+        "properties": {
+          "action": {
+            "enum": [
+              "add",
+              "remove"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "confirm_binding_impact": {
+            "default": false,
+            "title": "Confirm Binding Impact",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "field_key": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Field Key",
+            "type": "string"
+          },
+          "insert_index": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Insert Index"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "remove_index": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remove Index"
+          },
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "node_id",
+          "field_key",
+          "action"
+        ],
+        "title": "MutateConfigRowsIn",
+        "type": "object"
+      },
+      "MutateConfigRowsOut": {
+        "description": "定义配置行安全增删的预演与提交结果出参。",
+        "properties": {
+          "action": {
+            "enum": [
+              "add",
+              "remove"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "affected_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigRowBindingImpactOut"
+            },
+            "title": "Affected Bindings",
+            "type": "array"
+          },
+          "affected_index": {
+            "title": "Affected Index",
+            "type": "integer"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "field_key": {
+            "title": "Field Key",
+            "type": "string"
+          },
+          "is_dry_run": {
+            "title": "Is Dry Run",
+            "type": "boolean"
+          },
+          "is_requires_confirmation": {
+            "title": "Is Requires Confirmation",
+            "type": "boolean"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "row_count_after": {
+            "title": "Row Count After",
+            "type": "integer"
+          },
+          "row_count_before": {
+            "title": "Row Count Before",
+            "type": "integer"
+          },
+          "saved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Version"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "node_id",
+          "field_key",
+          "action",
+          "current_version",
+          "is_dry_run",
+          "is_requires_confirmation",
+          "row_count_before",
+          "row_count_after",
+          "affected_index",
+          "affected_bindings",
+          "warnings"
+        ],
+        "title": "MutateConfigRowsOut",
         "type": "object"
       },
       "NodeCreateIn": {
@@ -43843,6 +44797,76 @@
         ]
       }
     },
+    "/api/v1/platform/dashboards/{dashboard_id}:arrange-nodes": {
+      "post": {
+        "description": "对同父画布节点执行对齐、分布、等尺寸、整理或层序调整，支持预演与幂等提交。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "arrange_dashboard_nodes_api_v1_platform_dashboards__dashboard_id__arrange_nodes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrangeNodesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ArrangeNodesOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "大屏画布同层排版操作",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
     "/api/v1/platform/dashboards/{dashboard_id}:check-candidate": {
       "post": {
         "description": "对大屏候选修改执行只读影响分析与全链路预检，不写入数据库。\n\nArgs: dashboard_id, payload, session, context, _editor。",
@@ -43892,6 +44916,76 @@
           }
         },
         "summary": "统一候选修改检查",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:clone-nodes": {
+      "post": {
+        "description": "复制样式、含绑定节点或容器子树并自动重定向内部联动引用。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "clone_dashboard_nodes_api_v1_platform_dashboards__dashboard_id__clone_nodes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneNodesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CloneNodesOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "复制节点样式、含绑定模块或容器子树",
         "tags": [
           "dashboard"
         ]
@@ -44077,6 +45171,76 @@
           }
         },
         "summary": "导出大屏",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:mutate-config-rows": {
+      "post": {
+        "description": "安全新增或删除节点数组配置行，先提示绑定影响并在确认后同步重排绑定。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "mutate_dashboard_config_rows_api_v1_platform_dashboards__dashboard_id__mutate_config_rows_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MutateConfigRowsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MutateConfigRowsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "安全增删节点数组配置行",
         "tags": [
           "dashboard"
         ]

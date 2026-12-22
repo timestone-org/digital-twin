@@ -372,6 +372,8 @@ _MODULE_CONSUMERS = frozenset(  # 消费模块契约的操作集合
         "design.create_node",
         "design.apply_node_edits",
         "design.check_candidate",
+        "design.clone_nodes",
+        "design.mutate_config_rows",
         "design.update_node",
         "design.replace_layout",
         "design.import_dashboard",
