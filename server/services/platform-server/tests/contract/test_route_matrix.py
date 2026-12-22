@@ -120,6 +120,10 @@ DASHBOARD_MANAGED_READS = (  # 需管理权限的大屏读取路由
 DASHBOARD_READ_ACTIONS = (  # 按读权限放行的大屏动作路由
     (f"{API_PREFIX}/dashboards/{{dashboard_id}}:validate", "POST"),
     (f"{API_PREFIX}/dashboards/{{dashboard_id}}:export", "POST"),
+    (f"{API_PREFIX}/dashboards/{{dashboard_id}}:verify-interactions", "POST"),
+    (f"{API_PREFIX}/dashboards/{{dashboard_id}}:live-runtime", "POST"),
+    (f"{API_PREFIX}/dashboards/{{dashboard_id}}:twin3d-inspect", "POST"),
+    (f"{API_PREFIX}/dashboards/{{dashboard_id}}/snapshots:compare", "POST"),
 )
 
 
@@ -335,7 +339,7 @@ def test_the_dashboard_face_was_actually_covered() -> None:
         for path, method in ROUTE_CASES
         if dashboard_expectation(path, method) is not None
     ]
-    assert len(covered) == 57
+    assert len(covered) == 66
 
 
 def test_every_manage_entry_still_points_at_a_live_route() -> None:

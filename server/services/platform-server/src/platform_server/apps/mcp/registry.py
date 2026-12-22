@@ -115,7 +115,14 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "dashboards/{dashboard_id}/snapshots": "get post",
         "dashboards/{dashboard_id}/snapshots/{snapshot_id}": "get",
         "dashboards/{dashboard_id}/snapshots/{snapshot_id}:restore": "post",
+        "dashboards/{dashboard_id}/snapshots:compare": "post",
         "dashboards/{dashboard_id}:data-quality": "post",
+        "dashboards/{dashboard_id}:verify-interactions": "post",
+        "dashboards/{dashboard_id}:live-runtime": "post",
+        "dashboards/{dashboard_id}:twin3d-inspect": "post",
+        "dashboards/{dashboard_id}:twin3d-ops": "post",
+        "dashboards/{dashboard_id}/draft-bridge": "post",
+        "dashboards/{dashboard_id}/draft-bridge/{bridge_id}": "get put delete",
         "dashboards/{dashboard_id}:arrange-nodes": "post",
         "dashboards/{dashboard_id}:clone-nodes": "post",
         "dashboards/{dashboard_id}:mutate-config-rows": "post",
@@ -332,6 +339,35 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
         "dashboards/{dashboard_id}/snapshots/{snapshot_id}:restore",
         "post",
     ): "restore_snapshot",
+    ("design", "dashboards/{dashboard_id}/snapshots:compare", "post"): (
+        "compare_snapshots"
+    ),
+    ("design", "dashboards/{dashboard_id}:verify-interactions", "post"): (
+        "verify_interactions"
+    ),
+    ("design", "dashboards/{dashboard_id}:live-runtime", "post"): (
+        "inspect_live_runtime"
+    ),
+    ("design", "dashboards/{dashboard_id}:twin3d-inspect", "post"): (
+        "inspect_twin3d"
+    ),
+    ("design", "dashboards/{dashboard_id}:twin3d-ops", "post"): (
+        "manage_twin3d_entities"
+    ),
+    ("design", "dashboards/{dashboard_id}/draft-bridge", "post"): (
+        "open_draft_bridge"
+    ),
+    ("design", "dashboards/{dashboard_id}/draft-bridge/{bridge_id}", "get"): (
+        "read_draft_bridge"
+    ),
+    ("design", "dashboards/{dashboard_id}/draft-bridge/{bridge_id}", "put"): (
+        "sync_draft_bridge"
+    ),
+    (
+        "design",
+        "dashboards/{dashboard_id}/draft-bridge/{bridge_id}",
+        "delete",
+    ): "revoke_draft_bridge",
     ("design", "dashboards/{dashboard_id}:data-quality", "post"): (
         "inspect_data_quality"
     ),
@@ -575,6 +611,29 @@ OPERATION_SUMMARIES: dict[str, str] = {  # 操作中文摘要映射
     "design.create_snapshot": "手动创建大屏可恢复版本快照",
     "design.read_snapshot": "读取单条大屏快照详情（不含票据与凭据）",
     "design.restore_snapshot": "按期望版本从历史快照恢复大屏并生成新版本",
+    "design.compare_snapshots": (
+        "按稳定标识语义对比两版快照或快照与当前版本的布局配置绑定联动差异"
+    ),
+    "design.verify_interactions": (
+        "隔离环境下分步验证点击、弹窗、页签、显隐与跨屏跳转并拦截非只读操作"
+    ),
+    "design.inspect_live_runtime": (
+        "授权只读实时运行态检查（首帧、刷新、质量、断线与陈旧，与隔离预览分离）"
+    ),
+    "design.inspect_twin3d": (
+        "按配置节与实体 ID 只读查询 3D 孪生结构、绑定槽与语义诊断"
+    ),
+    "design.manage_twin3d_entities": (
+        "按 ID 局部增删改重排 3D 孪生实体并自动核验迁移 9 类受管绑定"
+    ),
+    "design.open_draft_bridge": (
+        "在当前标签页显式开启限时浏览器草稿桥接（不自动保存未提交修改）"
+    ),
+    "design.read_draft_bridge": (
+        "按授权会话只读读取浏览器草稿并核对并发保存冲突"
+    ),
+    "design.sync_draft_bridge": "仅允许原授权标签页同步浏览器草稿与撤销栈深度",
+    "design.revoke_draft_bridge": "立即撤销浏览器草稿桥接授权并清除缓存快照",
     "design.inspect_data_quality": (
         "全屏数据质量与经变换单位精度后的最终显示值对照"
     ),
@@ -688,6 +747,10 @@ READ_POST_OPERATIONS: frozenset[str] = frozenset(  # 只读 POST 操作集合
         "design.export_dashboard",
         "design.check_candidate",
         "design.inspect_data_quality",
+        "design.verify_interactions",
+        "design.inspect_live_runtime",
+        "design.inspect_twin3d",
+        "design.compare_snapshots",
         "bindings.plan_bindings",
         "modeling.validate_pipeline",
         "modeling.export_pipeline",

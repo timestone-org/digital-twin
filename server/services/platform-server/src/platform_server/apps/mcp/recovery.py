@@ -35,6 +35,7 @@ _RECEIPTS = frozenset(  # 短期回执类写操作
         "design.align_twin2d_prims",
         "design.manage_twin2d_styles",
         "design.manage_twin2d_pipes",
+        "design.manage_twin3d_entities",
         "design.duplicate_dashboard",
         "design.import_dashboard",
         "bindings.create_binding",

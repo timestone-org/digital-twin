@@ -377,6 +377,8 @@ _MODULE_CONSUMERS = frozenset(  # 消费模块契约的操作集合
         "design.align_twin2d_prims",
         "design.manage_twin2d_styles",
         "design.manage_twin2d_pipes",
+        "design.inspect_twin3d",
+        "design.manage_twin3d_entities",
         "design.update_node",
         "design.replace_layout",
         "design.import_dashboard",
@@ -391,6 +393,9 @@ _DASHBOARD_APPEARANCE_OPS = frozenset(  # 涉及大屏外观契约的操作集�
         "design.create_dashboard",
         "design.update_dashboard",
         "design.check_candidate",
+        "design.verify_interactions",
+        "design.open_draft_bridge",
+        "design.sync_draft_bridge",
     }
 )
 _EFFECT_GUIDE_OPS = frozenset(  # 涉及模型特效手册的操作集合
@@ -413,6 +418,7 @@ _BINDING_GUIDE_OPS = frozenset(  # 涉及绑定线协议契约的操作集合
         "bindings.plan_bindings",
         "bindings.apply_bindings",
         "design.inspect_data_quality",
+        "design.inspect_live_runtime",
     }
 )
 
