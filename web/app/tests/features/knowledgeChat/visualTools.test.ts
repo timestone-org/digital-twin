@@ -149,6 +149,45 @@ describe('runVisualTool - chart.render', () => {
 
     await expect(
       runVisualTool({
+        call_id: 'c3b',
+        name: RENDER_CHART,
+        arguments: {
+          title: '错误图',
+          chart_type: 'radar',
+          categories: ['A'],
+          series: [{ name: 'S1', values: [1] }],
+        },
+      }),
+    ).rejects.toThrow('重调 chart.render')
+
+    await expect(
+      runVisualTool({
+        call_id: 'c3c',
+        name: RENDER_CHART,
+        arguments: {
+          title: '错误图',
+          chart_type: 'line',
+          categories: [],
+          series: [{ name: 'S1', values: [] }],
+        },
+      }),
+    ).rejects.toThrow('重调 chart.render')
+
+    await expect(
+      runVisualTool({
+        call_id: 'c3d',
+        name: RENDER_CHART,
+        arguments: {
+          title: '错误图',
+          chart_type: 'line',
+          categories: ['A'],
+          series: [],
+        },
+      }),
+    ).rejects.toThrow('重调 chart.render')
+
+    await expect(
+      runVisualTool({
         call_id: 'c4',
         name: 'visual.unknown',
         arguments: {},

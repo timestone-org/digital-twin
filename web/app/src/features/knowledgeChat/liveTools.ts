@@ -10,6 +10,9 @@ export const POINT_QUERY_MAX_CHARS = 80 // 点位搜索关键词最大字符数
 export const SEARCH_POINTS = 'collect.search_points' // 点位搜索工具名
 export const WATCH_POINT = 'collect.watch_point' // 实时点位查看工具名
 export const LIVE_TOOLS = [SEARCH_POINTS, WATCH_POINT] as const // 支持的采集只读工具列表
+// 点位失败时引导改查知识库的统一提示
+export const KB_FALLBACK_HINT =
+  '若查询日报/周报/月报/年报统计数据（如综合能耗、单耗、产量）、设备操作手册或报警解决方案，请改调 kb.list_bases 与 kb.search 查询知识库。'
 // 数据源 UUID 格式校验正则
 const SOURCE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -59,23 +62,25 @@ export async function resolveLivePoint(
 ): Promise<LivePoint> {
   const requireEnabled = options?.requireEnabled ?? true
   const identity = pointIdentity(nodeKey)
-  if (identity === null) throw new Error('点位身份格式不正确，请重新查找')
+  if (identity === null)
+    throw new Error(
+      `点位身份格式不正确，请先调用 collect.search_points 获取真实 node_key；${KB_FALLBACK_HINT}`,
+    )
   const { sourceId, code } = identity
-  const source = await getSource(sourceId, signal)
+  const source = await readSource(sourceId, signal)
   signal?.throwIfAborted()
   requireSourceIdentity(source.id, sourceId)
   const pages = Math.min(10, Math.ceil(source.point_count / 200))
   for (let page = 1; page <= Math.max(1, pages); page += 1) {
-    const found = await listPoints(
-      { sourceId, q: code, page, size: 200 },
-      signal,
-    )
+    const found = await readPointPage(sourceId, code, page, signal)
     signal?.throwIfAborted()
     const point = found.items.find((one) => one.node_key === nodeKey)
     if (point !== undefined) {
       requirePointSource(point.source_id, sourceId)
       if (requireEnabled && !source.is_enabled)
-        throw new Error('数据源尚未启用，请先在采集配置中启用。')
+        throw new Error(
+          `数据源尚未启用，无法打开实时卡片（如需查历史归档可改调 collect.query_history）。${KB_FALLBACK_HINT}`,
+        )
       return {
         kind: 'collect.live.v1',
         node_key: nodeKey,
@@ -88,7 +93,72 @@ export async function resolveLivePoint(
     }
     if (page * found.size >= found.total) break
   }
-  throw new Error('点位已不存在，请重新查找')
+  throw new Error(
+    `点位已不存在，请重新调用 collect.search_points 查找；${KB_FALLBACK_HINT}`,
+  )
+}
+
+/**
+ * 读取采集数据源配置并将业务异常转换为可指导重试的错误。
+ * @param sourceId 数据源标识
+ * @param signal 请求取消信号
+ */
+async function readSource(sourceId: string, signal?: AbortSignal) {
+  try {
+    return await getSource(sourceId, signal)
+  } catch (error) {
+    rethrowCollectError(error, '读取数据源配置')
+  }
+}
+
+/**
+ * 分页读取指定数据源下的点位配置并转换业务异常。
+ * @param sourceId 数据源标识
+ * @param code 点位编码
+ * @param page 页码
+ * @param signal 请求取消信号
+ */
+async function readPointPage(
+  sourceId: string,
+  code: string,
+  page: number,
+  signal?: AbortSignal,
+) {
+  try {
+    return await listPoints({ sourceId, q: code, page, size: 200 }, signal)
+  } catch (error) {
+    rethrowCollectError(error, '核对点位配置')
+  }
+}
+
+/**
+ * 将平台采集业务异常转换为包含下一步调用建议的错误信息。
+ * @param error 捕获到的原始异常
+ * @param action 失败的采集操作名称
+ */
+export function rethrowCollectError(error: unknown, action: string): never {
+  if (error instanceof BizError) {
+    if (error.status === 403) {
+      const reason = error.message || '无采集权限'
+      const prefix = reason.includes('无采集权限')
+        ? reason
+        : `无采集权限（${reason}）`
+      throw new Error(
+        `${prefix}，无法${action}；${KB_FALLBACK_HINT}若确需现场实时值，请如实告知用户需要采集查看权限。`,
+      )
+    }
+    if (error.status === 404) {
+      throw new Error(
+        `目标数据源或点位不存在（${error.message}），请重新调用 collect.search_points 查找；${KB_FALLBACK_HINT}`,
+      )
+    }
+    if (error.status >= 500) {
+      throw new Error(
+        `采集服务暂时不可用（${error.message}），无法${action}；${KB_FALLBACK_HINT}若确需现场仪表数据，请稍后重试或如实说明。`,
+      )
+    }
+  }
+  throw error
 }
 
 /**
@@ -122,13 +192,21 @@ export async function runLiveTool(
   signal?.throwIfAborted()
   if (call.name === WATCH_POINT) {
     const key = call.arguments.node_key
-    if (typeof key !== 'string') throw new Error('需要搜索结果中的点位身份')
+    if (typeof key !== 'string')
+      throw new Error(
+        `需要搜索结果中的点位身份 node_key，请先调用 collect.search_points；${KB_FALLBACK_HINT}`,
+      )
     return JSON.stringify(await resolveLivePoint(key, signal))
   }
   if (call.name !== SEARCH_POINTS) throw new Error('不支持这个采集工具')
   const { query, source } = searchArguments(call.arguments)
   await requireSearchSource(source, signal)
-  const result = await searchCollectPoints(query.trim(), source, signal)
+  let result
+  try {
+    result = await searchCollectPoints(query.trim(), source, signal)
+  } catch (error) {
+    rethrowCollectError(error, '检索采集点位')
+  }
   signal?.throwIfAborted()
   return JSON.stringify({
     ...result,
@@ -269,9 +347,9 @@ async function requireSearchSource(
   } catch (error) {
     if (error instanceof BizError && error.status === 404) {
       throw new Error(
-        '指定的数据源不存在。若用户没有限定数据源，请省略source_id或传null重新搜索',
+        `指定的数据源不存在。若用户没有限定数据源，请省略source_id或传null重新搜索；${KB_FALLBACK_HINT}`,
       )
     }
-    throw error
+    rethrowCollectError(error, '校验数据源范围')
   }
 }

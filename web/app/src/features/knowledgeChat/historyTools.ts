@@ -7,8 +7,14 @@ import type {
   CollectHistoryBucket,
 } from '@dt/contracts'
 import { COLLECT_AGGREGATES } from '@dt/contracts'
+import { BizError } from '@/api/client'
 import { fetchPointAggregate, resolveWindow } from '@/api/pointHistories'
-import { resolveLivePoint, type LivePoint } from './liveTools'
+import {
+  KB_FALLBACK_HINT,
+  resolveLivePoint,
+  rethrowCollectError,
+  type LivePoint,
+} from './liveTools'
 
 export const QUERY_HISTORY = 'collect.query_history' // 历史点位分桶查询工具名
 export const HISTORY_TOOLS = [QUERY_HISTORY] as const // 历史查询客户端工具清单
@@ -16,6 +22,11 @@ export const HISTORY_TOOLS = [QUERY_HISTORY] as const // 历史查询客户端�
 const MAX_HISTORY_KEYS = 10 // 单次历史查询允许的最大点位数
 const MAX_BUCKETS_PER_SERIES = 48 // 单条序列回执保留的最大分桶数
 const ALLOWED_INTERVALS = ['5m', '15m', '1h', '6h', '1d'] as const // 支持的分桶粒度列表
+// 历史分桶全部为空时提示智能体改查知识库报告
+const EMPTY_HISTORY_NOTE =
+  '指定时间范围内未查到现场仪表点位的历史归档记录（实时点位历史仅保留近期已开启归档的仪表采样）。' +
+  '若您在查询日报/周报/月报/年报统计数据（如综合能耗、单耗、产量、同比环比），请立即改调 kb.list_bases 与 kb.search 在知识库报告中查询；' +
+  '若确属现场仪表趋势，请调整时间范围或如实告知无数据，严禁编造数值。'
 
 /** 支持的历史分桶时间粒度类型。 */
 type AllowedInterval = (typeof ALLOWED_INTERVALS)[number]
@@ -55,6 +66,7 @@ export interface HistoryQueryReceipt {
   timezone: string
   is_truncated: boolean
   series: HistorySeriesReceipt[]
+  note?: string
 }
 
 /**
@@ -72,7 +84,7 @@ function roundStat(value: number): number {
 function parseNodeKeys(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error(
-      'node_keys 必须是非空数组；请先调用 collect.search_points 获取真实点位身份。',
+      `node_keys 必须是非空数组；请先调用 collect.search_points 获取真实点位身份。${KB_FALLBACK_HINT}`,
     )
   }
   if (raw.length > MAX_HISTORY_KEYS) {
@@ -81,7 +93,9 @@ function parseNodeKeys(raw: unknown): string[] {
   const unique: string[] = []
   for (const item of raw) {
     if (typeof item !== 'string' || item.trim() === '') {
-      throw new Error('node_keys 中的每一项都必须是有效的点位身份字符串。')
+      throw new Error(
+        `node_keys 中的每一项都必须是有效的点位身份字符串，请先调用 collect.search_points 获取；${KB_FALLBACK_HINT}`,
+      )
     }
     const key = item.trim()
     if (!unique.includes(key)) unique.push(key)
@@ -103,17 +117,21 @@ function parseTimeBounds(args: Record<string, unknown>): {
   const hasEnd = typeof endRaw === 'string' && endRaw.trim() !== ''
   if (hasStart !== hasEnd) {
     throw new Error(
-      'range_start 与 range_end 必须成对提供，或改用 last_window。',
+      `range_start 与 range_end 必须成对提供，或省略两者改用 last_window（如 24h、7d）。${KB_FALLBACK_HINT}`,
     )
   }
   if (hasStart && hasEnd) {
     const fromMs = Date.parse(startRaw)
     const toMs = Date.parse(endRaw)
     if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) {
-      throw new Error('时间格式无效，请提供合法的 ISO8601/RFC3339 时间戳。')
+      throw new Error(
+        '时间格式无效，请提供合法的 ISO8601/RFC3339 时间戳（如 2026-12-01T00:00:00Z），或省略起止时间改用 last_window。',
+      )
     }
     if (fromMs >= toMs) {
-      throw new Error('range_start 必须早于 range_end。')
+      throw new Error(
+        `range_start 必须早于 range_end，请修正时间区间后重调；${KB_FALLBACK_HINT}`,
+      )
     }
     return { fromMs, toMs }
   }
@@ -269,16 +287,32 @@ export async function runHistoryTool(
     signal?.throwIfAborted()
   }
 
-  const response = await fetchPointAggregate(
-    {
-      nodeKeys: resolved.map((one) => one.node_key),
-      fromMs,
-      toMs,
-      interval,
-      aggregate,
-    },
-    signal,
-  )
+  let response
+  try {
+    response = await fetchPointAggregate(
+      {
+        nodeKeys: resolved.map((one) => one.node_key),
+        fromMs,
+        toMs,
+        interval,
+        aggregate,
+      },
+      signal,
+    )
+  } catch (error) {
+    if (
+      error instanceof BizError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 403 &&
+      error.status !== 404
+    ) {
+      throw new Error(
+        `历史查询参数无效（${error.message}），请修正时间区间、分桶粒度或点位身份后重调；${KB_FALLBACK_HINT}`,
+      )
+    }
+    rethrowCollectError(error, '查询点位历史数据')
+  }
   signal?.throwIfAborted()
 
   const grouped = new Map<string, CollectHistoryBucket[]>()
@@ -288,6 +322,11 @@ export async function runHistoryTool(
     grouped.set(bucket.node_key, list)
   }
 
+  const series = resolved.map((point) =>
+    packSeries(point, grouped.get(point.node_key) ?? []),
+  )
+  const hasAnyValid = series.some((one) => one.summary.valid_count > 0)
+
   const receipt: HistoryQueryReceipt = {
     kind: 'collect.history.v1',
     range_start: new Date(fromMs).toISOString(),
@@ -296,9 +335,8 @@ export async function runHistoryTool(
     aggregate: response.aggregate,
     timezone: response.timezone,
     is_truncated: response.is_truncated,
-    series: resolved.map((point) =>
-      packSeries(point, grouped.get(point.node_key) ?? []),
-    ),
+    series,
+    ...(hasAnyValid ? {} : { note: EMPTY_HISTORY_NOTE }),
   }
   return JSON.stringify(receipt)
 }

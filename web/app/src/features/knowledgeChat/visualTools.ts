@@ -89,7 +89,7 @@ function parseValues(
 ): (number | null)[] {
   if (!Array.isArray(raw) || raw.length !== expectedLen) {
     throw new Error(
-      `series[${index}].values 长度必须与 categories 长度（${expectedLen}）一致`,
+      `series[${index}].values 长度必须与 categories 长度（${expectedLen}）一致，请修正后重调 chart.render`,
     )
   }
   const values: (number | null)[] = []
@@ -99,7 +99,9 @@ function parseValues(
       continue
     }
     if (typeof item !== 'number' || !Number.isFinite(item)) {
-      throw new Error(`series[${index}].values 只能包含有限数字或 null`)
+      throw new Error(
+        `series[${index}].values 只能包含有限数字或 null，请修正后重调 chart.render`,
+      )
     }
     values.push(item)
   }
@@ -142,14 +144,18 @@ function parseChartArguments(args: Record<string, unknown>): ChartArtifact {
   const title = requireTitle(args.title)
   const chartType = CHART_TYPES.find((one) => one === args.chart_type)
   if (chartType === undefined) {
-    throw new Error(`chart_type 无效，可选：${CHART_TYPES.join('、')}`)
+    throw new Error(
+      `chart_type 无效，可选：${CHART_TYPES.join('、')}，请修正后重调 chart.render`,
+    )
   }
   if (
     !Array.isArray(args.categories) ||
     args.categories.length === 0 ||
     args.categories.length > MAX_CATEGORIES
   ) {
-    throw new Error(`categories 须为 1–${MAX_CATEGORIES} 项非空字符串数组`)
+    throw new Error(
+      `categories 须为 1–${MAX_CATEGORIES} 项非空字符串数组，请修正后重调 chart.render`,
+    )
   }
   const categories = args.categories.map((one) => String(one))
   if (
@@ -157,7 +163,9 @@ function parseChartArguments(args: Record<string, unknown>): ChartArtifact {
     args.series.length === 0 ||
     args.series.length > MAX_SERIES
   ) {
-    throw new Error(`series 须包含 1–${MAX_SERIES} 条数据系列`)
+    throw new Error(
+      `series 须包含 1–${MAX_SERIES} 条数据系列，请修正后重调 chart.render`,
+    )
   }
   const yAxes = parseYAxes(args.y_axes)
   const series: ChartSeriesSpec[] = args.series.map((rawItem, index) => {
