@@ -32,6 +32,7 @@ _RECEIPTS = frozenset(  # 短期回执类写操作
         "design.duplicate_dashboard",
         "design.import_dashboard",
         "bindings.create_binding",
+        "bindings.apply_bindings",
         "modeling.create_pipeline",
         "reports.create_template",
         "reports.create_schedule",

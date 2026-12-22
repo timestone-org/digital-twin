@@ -377,6 +377,8 @@ _MODULE_CONSUMERS = frozenset(  # 消费模块契约的操作集合
         "design.import_dashboard",
         "bindings.create_binding",
         "bindings.update_binding",
+        "bindings.plan_bindings",
+        "bindings.apply_bindings",
     }
 )
 _DASHBOARD_APPEARANCE_OPS = frozenset(  # 涉及大屏外观契约的操作集合
@@ -403,6 +405,9 @@ _BINDING_GUIDE_OPS = frozenset(  # 涉及绑定线协议契约的操作集合
     {
         "bindings.create_binding",
         "bindings.update_binding",
+        "bindings.plan_bindings",
+        "bindings.apply_bindings",
+        "design.inspect_data_quality",
     }
 )
 

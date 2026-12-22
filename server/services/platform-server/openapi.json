@@ -1630,6 +1630,96 @@
         "title": "ApiResponse[BackfillJobOut]",
         "type": "object"
       },
+      "ApiResponse_BatchBindingApplyOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchBindingApplyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BatchBindingApplyOut]",
+        "type": "object"
+      },
+      "ApiResponse_BatchBindingPlanOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchBindingPlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[BatchBindingPlanOut]",
+        "type": "object"
+      },
       "ApiResponse_BatchLatestOut_": {
         "properties": {
           "code": {
@@ -2843,6 +2933,51 @@
           }
         },
         "title": "ApiResponse[DashboardShareOut]",
+        "type": "object"
+      },
+      "ApiResponse_DataQualityOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataQualityOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[DataQualityOut]",
         "type": "object"
       },
       "ApiResponse_DatasetsOut_": {
@@ -10182,6 +10317,480 @@
         ],
         "type": "string"
       },
+      "BatchBindingApplyIn": {
+        "additionalProperties": false,
+        "description": "定义批量绑点原子提交入参，强制携带期望版本号。",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/BindingCandidateIn"
+            },
+            "maxItems": 500,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "copy_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopyBindingsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchBindingTargetIn"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "skip_existing": {
+            "default": false,
+            "title": "Skip Existing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "BatchBindingApplyIn",
+        "type": "object"
+      },
+      "BatchBindingApplyOut": {
+        "description": "定义批量绑点原子提交后的版本与写入汇总出参。",
+        "properties": {
+          "created_count": {
+            "title": "Created Count",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BatchBindingRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "saved_version": {
+            "title": "Saved Version",
+            "type": "integer"
+          },
+          "updated_count": {
+            "title": "Updated Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "saved_version",
+          "created_count",
+          "updated_count",
+          "rows"
+        ],
+        "title": "BatchBindingApplyOut",
+        "type": "object"
+      },
+      "BatchBindingPlanIn": {
+        "additionalProperties": false,
+        "description": "定义批量绑点预演规划入参，支持稳定身份匹配与复制绑定。",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/BindingCandidateIn"
+            },
+            "maxItems": 500,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "copy_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopyBindingsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchBindingTargetIn"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          },
+          "skip_existing": {
+            "default": false,
+            "title": "Skip Existing",
+            "type": "boolean"
+          }
+        },
+        "title": "BatchBindingPlanIn",
+        "type": "object"
+      },
+      "BatchBindingPlanOut": {
+        "description": "定义批量绑点预演差异与冲突汇总出参。",
+        "properties": {
+          "conflict_count": {
+            "title": "Conflict Count",
+            "type": "integer"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "error_count": {
+            "title": "Error Count",
+            "type": "integer"
+          },
+          "is_applicable": {
+            "title": "Is Applicable",
+            "type": "boolean"
+          },
+          "ready_count": {
+            "title": "Ready Count",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BatchBindingRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "current_version",
+          "is_applicable",
+          "ready_count",
+          "conflict_count",
+          "error_count",
+          "rows"
+        ],
+        "title": "BatchBindingPlanOut",
+        "type": "object"
+      },
+      "BatchBindingRowOut": {
+        "description": "描述单条批量绑点规划或提交的结果明细。",
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "update",
+              "skip",
+              "block"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "candidate_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidate Keys",
+            "type": "array"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Slot"
+          },
+          "existing_source_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Source Kind"
+          },
+          "existing_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Target"
+          },
+          "field_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Key"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "resolved_dataset_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Dataset Key"
+          },
+          "resolved_node_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Node Key"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unique_match",
+              "conflict_existing",
+              "ambiguous_candidates",
+              "missing_candidate",
+              "type_mismatch",
+              "duplicate_target",
+              "invalid_target"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "node_id",
+          "field_key",
+          "status",
+          "action",
+          "source_kind",
+          "message"
+        ],
+        "title": "BatchBindingRowOut",
+        "type": "object"
+      },
+      "BatchBindingTargetIn": {
+        "additionalProperties": false,
+        "description": "定义单条待绑定的目标槽位及显式或按稳定身份匹配的来源。",
+        "properties": {
+          "compute_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compute Json"
+          },
+          "dataset_key": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Key"
+          },
+          "detail_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail Json"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_slot": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Slot"
+          },
+          "expected_value_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "number",
+                  "boolean",
+                  "string",
+                  "any"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Value Type"
+          },
+          "field_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Key"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "node_key": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Key"
+          },
+          "source_kind": {
+            "default": "opcua",
+            "enum": [
+              "archive",
+              "computed",
+              "dataset",
+              "opcua",
+              "static"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "static_value_json": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transform_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transform Json"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "BatchBindingTargetIn",
+        "type": "object"
+      },
       "BatchLatestIn": {
         "additionalProperties": false,
         "description": "按台账编码批量读取最新值的请求模型。",
@@ -10670,6 +11279,86 @@
           "system_filter_available"
         ],
         "title": "BdmSystemsOut",
+        "type": "object"
+      },
+      "BindingCandidateIn": {
+        "additionalProperties": false,
+        "description": "描述批量绑点待匹配的候选点位或台账列条目。",
+        "properties": {
+          "data_type": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Type"
+          },
+          "dataset_key": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Key"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_slot": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Slot"
+          },
+          "node_key": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Key"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "title": "BindingCandidateIn",
         "type": "object"
       },
       "BindingCreateIn": {
@@ -12929,6 +13618,37 @@
         "title": "ConnectivityOut",
         "type": "object"
       },
+      "CopyBindingsIn": {
+        "additionalProperties": false,
+        "description": "定义按稳定身份跨节点复制绑定的参数。",
+        "properties": {
+          "from_node_id": {
+            "format": "uuid",
+            "title": "From Node Id",
+            "type": "string"
+          },
+          "match_by": {
+            "default": "entity_id",
+            "enum": [
+              "entity_id",
+              "field_key"
+            ],
+            "title": "Match By",
+            "type": "string"
+          },
+          "to_node_id": {
+            "format": "uuid",
+            "title": "To Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_node_id",
+          "to_node_id"
+        ],
+        "title": "CopyBindingsIn",
+        "type": "object"
+      },
       "CursorPage_DeploymentSwitchOut_": {
         "properties": {
           "has_more": {
@@ -14100,6 +14820,344 @@
           }
         },
         "title": "DashboardUpdateIn",
+        "type": "object"
+      },
+      "DataQualityIn": {
+        "additionalProperties": false,
+        "description": "定义全屏数据质量与显示值对照入参。",
+        "properties": {
+          "entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "include_unbound": {
+            "default": false,
+            "title": "Include Unbound",
+            "type": "boolean"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
+          },
+          "now_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now Ms"
+          },
+          "sample_values": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Sample Values",
+            "type": "object"
+          }
+        },
+        "title": "DataQualityIn",
+        "type": "object"
+      },
+      "DataQualityItemOut": {
+        "description": "描述单个模块槽位从原始值、变换到最终显示值的完整质检条目。",
+        "properties": {
+          "display_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Text"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Label"
+          },
+          "field_key": {
+            "title": "Field Key",
+            "type": "string"
+          },
+          "is_realtime": {
+            "title": "Is Realtime",
+            "type": "boolean"
+          },
+          "module_type": {
+            "title": "Module Type",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "node_title": {
+            "title": "Node Title",
+            "type": "string"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "raw_value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sample_source": {
+            "title": "Sample Source",
+            "type": "string"
+          },
+          "slot_label": {
+            "title": "Slot Label",
+            "type": "string"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "stale",
+              "bad_quality",
+              "no_sample",
+              "static",
+              "computed",
+              "simulated",
+              "unbound",
+              "permission_denied",
+              "invalid_source"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "transform_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transform Json"
+          },
+          "transformed_value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ts"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "node_id",
+          "module_type",
+          "node_title",
+          "field_key",
+          "slot_label",
+          "source_kind",
+          "sample_source",
+          "is_realtime",
+          "state"
+        ],
+        "title": "DataQualityItemOut",
+        "type": "object"
+      },
+      "DataQualityOut": {
+        "description": "定义全屏数据质量与最终显示值对照报告出参。",
+        "properties": {
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DataQualityItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/DataQualitySummaryOut"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "row_version",
+          "summary",
+          "items"
+        ],
+        "title": "DataQualityOut",
+        "type": "object"
+      },
+      "DataQualitySummaryOut": {
+        "description": "汇总整屏数据质检各状态槽位计数。",
+        "properties": {
+          "bad_quality": {
+            "title": "Bad Quality",
+            "type": "integer"
+          },
+          "computed": {
+            "title": "Computed",
+            "type": "integer"
+          },
+          "invalid_source": {
+            "title": "Invalid Source",
+            "type": "integer"
+          },
+          "no_sample": {
+            "title": "No Sample",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "integer"
+          },
+          "permission_denied": {
+            "title": "Permission Denied",
+            "type": "integer"
+          },
+          "simulated": {
+            "title": "Simulated",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "static": {
+            "title": "Static",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unbound": {
+            "title": "Unbound",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "ok",
+          "stale",
+          "bad_quality",
+          "no_sample",
+          "static",
+          "computed",
+          "simulated",
+          "unbound",
+          "permission_denied",
+          "invalid_source"
+        ],
+        "title": "DataQualitySummaryOut",
         "type": "object"
       },
       "DatasetOut": {
@@ -42651,6 +43709,76 @@
         ]
       }
     },
+    "/api/v1/platform/dashboards/{dashboard_id}:apply-bindings": {
+      "post": {
+        "description": "按期望版本整批原子提交绑点，支持 `Idempotency-Key` 幂等控制。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "apply_dashboard_bindings_api_v1_platform_dashboards__dashboard_id__apply_bindings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchBindingApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchBindingApplyOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "原子提交批量绑点",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
     "/api/v1/platform/dashboards/{dashboard_id}:apply-node-edits": {
       "post": {
         "description": "按版本批量修改指定节点的配置与布局，支持幂等重放。\n\nArgs: payload, session, identity, context。",
@@ -42764,6 +43892,60 @@
           }
         },
         "summary": "统一候选修改检查",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:data-quality": {
+      "post": {
+        "description": "逐槽位报告数据来源、质量、变换、单位精度与最终显示文本，严守权限隔离。\n\nArgs: dashboard_id, payload, session, container, caller。",
+        "operationId": "inspect_dashboard_data_quality_api_v1_platform_dashboards__dashboard_id__data_quality_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataQualityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DataQualityOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "全屏数据质量与最终显示值对照",
         "tags": [
           "dashboard"
         ]
@@ -42895,6 +44077,60 @@
           }
         },
         "summary": "导出大屏",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:plan-bindings": {
+      "post": {
+        "description": "按稳定身份规划批量绑点或跨节点复制绑定，返回冲突与差异且不写入。\n\nArgs: dashboard_id, payload, session, context, _editor。",
+        "operationId": "plan_dashboard_bindings_api_v1_platform_dashboards__dashboard_id__plan_bindings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchBindingPlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchBindingPlanOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "批量绑点匹配与冲突预演",
         "tags": [
           "dashboard"
         ]
