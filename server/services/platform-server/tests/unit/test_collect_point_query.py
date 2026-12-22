@@ -13,6 +13,8 @@ from lib.errors import DependencyUnavailable
 from lib.web import PageParams
 from platform_server.apps.collect.crud.point_semantic import (
     MAX_QUERY_TOKENS,
+    MIN_SEMANTIC_SIMILARITY,
+    _search_bindings,  # pyright: ignore[reportPrivateUsage]  # 理由：单测核验检索绑定阈值
     tokenize_query,
 )
 from platform_server.apps.collect.errors import HistoryUnavailable
@@ -117,3 +119,18 @@ def test_point_query_tokenizer_normalizes_and_bounds_tokens() -> None:
     assert tokens == ["空压系统", "循环水箱", "液位", "1#机组"]
     many = " ".join(f"tok{index}" for index in range(15))
     assert len(tokenize_query(many)[2]) == MAX_QUERY_TOKENS
+
+
+def test_semantic_search_bindings_enforce_similarity_floor() -> None:
+    """验证点位语义检索绑定参数携带高于弱相关噪音的相似度下限。"""
+    bindings = _search_bindings(
+        {
+            "query": "综合能耗 2025年10月",
+            "source_id": None,
+            "limit": 6,
+            "signature": "sig",
+            "probe": [1.0, 0.0],
+        }
+    )
+    assert bindings["min_similarity"] == MIN_SEMANTIC_SIMILARITY
+    assert MIN_SEMANTIC_SIMILARITY >= 0.58
