@@ -50,15 +50,17 @@ NEIGHBOURS = 1  # 读取原文块时前后携带的相邻块数量
 KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (  # 知识库服务端工具规格列表
     ToolSpec(
         name=LIST_BASES,
-        description="列出会话范围内知识库及文档预览，库 ID 取自此结果。",
+        description=(
+            "列范围内库与预览(非全集)；查报告统计/手册/报警方案先调此取id。"
+        ),
         parameters=object_schema({}, []),
         runs_on="server",
     ),
     ToolSpec(
         name=SEARCH,
         description=(
-            "检索范围内知识库，base_id 取自 kb.list_bases；"
-            "多短词默认6条，未命中重试，每条结论末必贴①②。"
+            "查报告统计/手册/报警方案；base_id取list_bases(禁all)；"
+            "多短词6条，未命中重试查他库，贴①②。"
         ),
         parameters=object_schema(
             {
@@ -74,9 +76,7 @@ KNOWLEDGE_SPECS: tuple[ToolSpec, ...] = (  # 知识库服务端工具规格列�
     ),
     ToolSpec(
         name=READ_CHUNK,
-        description=(
-            "读召回块及相邻块；勿重复读同chunk_id，查他页改用kb.search。"
-        ),
+        description="读召回块及相邻块；勿重读同chunk_id，查他页用kb.search。",
         parameters=object_schema(
             {"chunk_id": string_schema("哪一块，取自 kb.search 的回执")},
             ["chunk_id"],
@@ -145,10 +145,12 @@ class KnowledgeTools:
                 ],
                 "total": total,
                 "note": (
-                    f"{_scope_note(self.scope)}库 id 只能从这里来。"
-                    "可结合 document_count 与 documents_preview "
-                    "判断库内资料范围；`is_indexed` 为假的库还没建过"
-                    "向量索引，只能靠关键词命中。"
+                    f"{_scope_note(self.scope)}库 id 只能从这里来（禁传 all）。"
+                    "documents_preview 仅为按时间倒序的最近部分预览，非全集；"
+                    "当 document_count 大于预览条数时，往年报告、早期手册"
+                    "或报警方案仍可能在库中，勿仅凭预览跳过检索，"
+                    "请对相关库逐一调 kb.search。"
+                    "`is_indexed` 为假的库还没建过向量索引，只能靠关键词命中。"
                 ),
             }
 
@@ -199,7 +201,10 @@ class KnowledgeTools:
         async with self.sessions() as session:
             found = await chunk_service.read_around(session, chunk_id)
             if found is None:
-                raise UnknownTool("没有这一块；请重新用 kb.search 查找")
+                raise UnknownTool(
+                    "没有这一块（chunk_id 不存在或已重建）；"
+                    "请改用 kb.search 重新检索获取最新 chunk_id"
+                )
             self.scope.require(found.base_id)
             base = await library_service.read_base(session, found.base_id)
         location = found.citation_location()
@@ -244,9 +249,12 @@ def search_note(note: str, has_hits: bool, is_complete: bool) -> str:
         return note
     hint = (
         "未命中片段；当前仅走关键词，请拆分为2–3个核心短词或换同义词重试，"
-        "若库内无此类手册且涉及设备限值或运行读数，再查采集点位。"
+        "并核查会话范围内其他知识库；仅在确需现场具体仪表实时读数或限值设定"
+        "且各库均无手册时，再改查采集点位。"
         if not is_complete
-        else "未命中片段；可换核心短词、设备型号或同义词再查一次。"
+        else "未命中片段；请拆为2–3个核心短词、"
+        "留年月/型号/报警词或换同义词重试，"
+        "并核查会话范围内其他知识库。"
     )
     return f"{note}；{hint}" if note else hint
 
@@ -294,7 +302,7 @@ def _text(arguments: dict[str, Any], name: str) -> str:
     """
     given = arguments.get(name)
     if not isinstance(given, str) or not given.strip():
-        raise UnknownTool(f"少了参数 {name}")
+        raise UnknownTool(f"少了必填参数 {name}；请补全有效值后重试")
     return given.strip()
 
 
@@ -306,7 +314,13 @@ def _uuid(arguments: dict[str, Any], name: str) -> uuid.UUID:
     try:
         return uuid.UUID(_text(arguments, name))
     except ValueError as error:
-        raise UnknownTool(f"{name} 不是一个合法的 id") from error
+        guide = (
+            "请先调用 kb.list_bases 获取当前范围内的真实库 UUID"
+            "（严禁传 all 或库名）后再重试"
+            if name == "base_id"
+            else "请先调用 kb.search 获取真实 chunk_id 后再重试"
+        )
+        raise UnknownTool(f"{name} 不是一个合法的 id；{guide}") from error
 
 
 def _limit(given: object) -> int:

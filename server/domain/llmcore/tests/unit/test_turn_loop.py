@@ -600,3 +600,64 @@ async def test_salvaged_client_calls_across_turns_have_distinct_ids() -> None:
         (first_id, '{"picked":["yes"]}'),
         (second_id, '{"picked":["no"]}'),
     ]
+
+
+async def test_salvages_tool_call_emitted_in_reasoning_when_content_empty() -> (
+    None
+):
+    """验证正文为空且工具调用落入思考通道时能正确捡回并执行。"""
+    leaked = AIMessage(
+        content="",
+        additional_kwargs={
+            "reasoning_content": (
+                '<tool_call>\n{"name": "kb.search", '
+                '"arguments": {"query": "过载报警"}}\n</tool_call>'
+            )
+        },
+    )
+    responder = ScriptedResponder([leaked, AIMessage(content="已查到方案")])
+    seen: list[dict[str, Any]] = []
+
+    async def spy(name: str, arguments: dict[str, Any]) -> object:
+        """记录被调用参数并返回模拟片段。Args: name, arguments。"""
+        del name
+        seen.append(arguments)
+        return {"hits": ["过载排查"]}
+
+    got = await run_turn(_deps(responder, run_tool=spy), [])
+
+    assert seen == [{"query": "过载报警"}]
+    assert got.reply == "已查到方案"
+    stored_ai = next(one for one in got.messages if isinstance(one, AIMessage))
+    assert stored_ai.content == ""
+    assert "<tool_call>" not in str(
+        stored_ai.additional_kwargs.get("reasoning_content", "")
+    )
+
+
+async def test_does_not_salvage_reasoning_tool_call_when_answer_present() -> (
+    None
+):
+    """验证正文已有答复时不会误执行思考通道中提到的工具调用。"""
+    answered = AIMessage(
+        content="无需再次检索，已有结论。",
+        additional_kwargs={
+            "reasoning_content": (
+                '<tool_call>\n{"name": "kb.search", '
+                '"arguments": {"query": "草稿"}}\n</tool_call>'
+            )
+        },
+    )
+    responder = ScriptedResponder([answered])
+    seen: list[dict[str, Any]] = []
+
+    async def spy(name: str, arguments: dict[str, Any]) -> object:
+        """记录被调用参数。Args: name, arguments。"""
+        del name
+        seen.append(arguments)
+        return {}
+
+    got = await run_turn(_deps(responder, run_tool=spy), [])
+
+    assert seen == []
+    assert got.reply == "无需再次检索，已有结论。"

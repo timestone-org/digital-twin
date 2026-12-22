@@ -116,7 +116,7 @@ async def ready_summaries_by_base(
     session: AsyncSession,
     base_ids: Sequence[uuid.UUID],
     *,
-    preview_limit: int = 10,
+    preview_limit: int = 20,
 ) -> dict[uuid.UUID, tuple[int, tuple[str, ...]]]:
     """批量查询各知识库的已就绪文档数与最新标题预览。
 
