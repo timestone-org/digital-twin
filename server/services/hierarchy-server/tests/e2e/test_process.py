@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from conftest import headers
+from pydantic import SecretStr
 
 from hierarchy_server.settings import Settings
 
@@ -31,15 +32,14 @@ def environment(settings: Settings) -> dict[str, str]:
         name: os.environ[name] for name in ("PATH",) if name in os.environ
     }
     values = settings.model_dump(mode="json")
-    values["postgres_password"] = settings.postgres_password.get_secret_value()
-    values["edge_signing_secret"] = (
-        settings.edge_signing_secret.get_secret_value()
-    )
-    values["edge_service_key"] = settings.edge_service_key.get_secret_value()
+    for name in Settings.model_fields:
+        raw = getattr(settings, name)
+        if isinstance(raw, SecretStr):
+            values[name] = raw.get_secret_value()
     for name, value in values.items():
-        result[f"HIERARCHY_{name.upper()}"] = (
-            "null" if value is None else str(value)
-        )
+        if value is None:
+            continue
+        result[f"HIERARCHY_{name.upper()}"] = str(value)
     return result
 
 

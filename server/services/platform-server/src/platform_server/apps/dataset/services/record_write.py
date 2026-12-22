@@ -73,7 +73,9 @@ from platform_server.apps.dataset.services.record_values import (
 )
 from platform_server.apps.dataset.services.sessions import (
     BorrowedSessions,
+    ReadReleasedSessions,
     Sessions,
+    release_read_session,
 )
 from platform_server.apps.dataset.services.table_service import (
     require_table,
@@ -96,21 +98,26 @@ class RecordWriter:
     async def prepare(
         self, table_id: uuid.UUID, *, session: AsyncSession | None = None
     ) -> tuple[DatasetTable, list[DatasetColumn], ComputeScope]:
-        """加载目标台账、列定义与公式求值作用域，复用已有会话避免嵌套检出连接。
+        """加载目标台账、列定义与公式求值作用域，避免嵌套检出连接或长占事务。
 
         Args: table_id, session。
         """
         if session is not None:
+            can_release = not session.in_transaction()
             table = await require_table(session, table_id)
             columns = await column_crud.list_by_table(session, table_id)
             scope = await build_scope(
                 session, columns=columns, timezone=self.timezone
             )
-            return (
-                table,
-                columns,
-                await prepare_models(BorrowedSessions(session), scope),
-            )
+            if can_release:
+                session.expunge(table)
+                for column in columns:
+                    session.expunge(column)
+                await release_read_session(session)
+                model_sessions: Sessions = ReadReleasedSessions(session)
+            else:
+                model_sessions = BorrowedSessions(session)
+            return table, columns, await prepare_models(model_sessions, scope)
         async with self.sessions.session() as read:
             table = await require_table(read, table_id)
             columns = await column_crud.list_by_table(read, table_id)
