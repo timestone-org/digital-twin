@@ -18,7 +18,7 @@ bearer_token_env_var = "DIGITALTWIN_API_KEY"
 | `platform_describe` | 四选一：`topic="tools"` 查全部 5 个工具用法，`topic="caller"` 查当前账号身份与完整权限码清单（另有 `collection` / `ledger` / `equipment` / `modeling` / `reports` / `dashboard_appearance` / `model_effects` / `bindings` / `opcua` / `hierarchy` / `knowledge` / `workflows`）；`operation` 查入参、权限组、前置 `usageGuide` 与恢复策略（`include_output: true` 带出参）；`module_type` 查完整模块手册与槽位下标规则；`node_id` 查节点当前值、绑定与实时 `resolvedBindingRows`。`section` 分段，`field` 查嵌套字段 |
 | `platform_read` | 按操作名传 `path`、`query`、`body` 读取业务状态或执行无副作用预检/探针/试算/检索/推理（如 `modeling.find_command` 需顶层传 `idempotency_key`）。模块列表仅返回摘要，大屏结构可用 `view="outline"` 过滤 |
 | `platform_write` | 用相同参数结构创建、修改、删除、发布、启停或启动异步任务（不含只读大纲参数）。详情标明 `idempotencyKey: "required"` 时，在工具参数顶层提供稳定的 `idempotency_key` |
-| `dashboard_preview` | 传 `dashboard_id` 与可选 `viewport`（`720p` / `1080p` / `4k` / `design`）渲染 PNG；支持未发布草稿、`changes` 内存预演（`set_config` / `patch_config`）、`sample_values` 模拟点位样本、`focus_node_id` 区域裁切、`diagnostics` 视觉诊断与 `probe_bindings` 绑定样本核对 |
+| `dashboard_preview` | 传 `dashboard_id` 与可选 `viewport`（`720p` / `1080p` / `4k` / `design`）渲染 PNG；支持未发布草稿、`changes` 局部预演或 `candidate` 全量候选预演（增删节点、改绑、主题与联动）、`sample_values` 模拟点位样本、`focus_node_id` 区域裁切、`diagnostics` 视觉诊断与 `probe_bindings` 绑定样本核对 |
 
 所有 5 个常驻工具的 `inputSchema` 每个参数均自带中文 `description`，且 Agent 可随时通过 `platform_describe({"topic":"tools"})` 与 `platform_describe({"topic":"caller"})` 获取完整用法、权限自检、参数语法、错误恢复和能力边界，无需依赖外部静态文档。
 
@@ -32,7 +32,7 @@ bearer_token_env_var = "DIGITALTWIN_API_KEY"
 | `ledger` | 台账与列管理（`aggregate`/`manual` 与 8 种聚合口径）、列排序、公式校验与试算（`{col}` / `{table.col}` / `@code()` / `PREV` / 时间窗 / `PREDICT`）、记录录入与编辑、人工修正（`put_overrides` / `delete_overrides` / `clear_overrides`）、历史回填、公式重算、单表与多表批量最新值（`read_latest` / `read_batch_latest`）、序列、公共公式库管理 |
 | `equipment` | 车间/房间/空调台账与批量改派、外部 EMS 视图绑定、达标范围与两季达标策略、原始数据与房间实时读数、开机与关机事件批次/抽取/人工排除、历史开/关机预测补全与误差对比摘要、空调预测模型/试算/停机失标/开机推荐/自学习/工作流绑定/OPC UA 预测下发 |
 | `projects` | 大屏项目、项目主题与大屏模板管理、模板实例化 |
-| `design` | 模块清单、大屏元数据与外观（`theme_json` / `chrome_json`）、缩略图、节点 CRUD、整树替换、局部节点编辑与回执、画布排版/克隆/配置行增删（`arrange_nodes` / `clone_nodes` / `mutate_config_rows`）、候选修改预检（`check_candidate`）、全屏数据质量与显示值对照（`inspect_data_quality`）、可恢复版本快照与回滚（`list_snapshots` / `create_snapshot` / `read_snapshot` / `restore_snapshot`）、大纲过滤、复制与导入导出 |
+| `design` | 模块清单、大屏元数据与外观（`theme_json` / `chrome_json`）、缩略图、节点 CRUD、整树替换、局部节点编辑与回执、画布排版/克隆/配置行增删（`arrange_nodes` / `clone_nodes` / `mutate_config_rows`）、2D 内部图元对齐/样式治理/端口管道布线（`align_twin2d_prims` / `manage_twin2d_styles` / `manage_twin2d_pipes`）、候选修改预检（`check_candidate`）、全屏数据质量与显示值对照（`inspect_data_quality`）、可恢复版本快照与回滚（`list_snapshots` / `create_snapshot` / `read_snapshot` / `restore_snapshot`）、大纲过滤、复制与导入导出 |
 | `bindings` | 节点数据槽绑定（实时点位 `opcua`、静态 `static`、派生 `computed`、历史序列 `archive`、台账 `dataset` 与线性变换 `transform_json`）、按稳定身份批量绑点预演（`plan_bindings`）与原子提交（`apply_bindings`）。**`detail_json` 线上契约一律使用 snake_case**（`node_key` / `dataset_key` / `range.last_window` / `from_ms` / `to_ms`） |
 | `assets` | 图片、图标与 3D 模型素材检索、分类、直传凭证与确认、重命名、重压压缩档、替换内容与删除 |
 | `effects` | **三维模型特效与插件治理**：全局特效插件库查询（含 `configSchema`、变量模板、预设与引用列表 `list_plugin_references`）、封面更新、导入 `.dtefx.zip` 插件包、发布/弃用/停用/删除版本与删除插件；三维模型素材下的 v1 声明式 / v2 多插件组合特效方案 CRUD 与定义正文读取 |

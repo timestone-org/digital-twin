@@ -8515,6 +8515,141 @@
         "title": "ApiResponse[ThumbnailOut]",
         "type": "object"
       },
+      "ApiResponse_Twin2dAlignOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Twin2dAlignOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Twin2dAlignOut]",
+        "type": "object"
+      },
+      "ApiResponse_Twin2dPipeOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Twin2dPipeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Twin2dPipeOut]",
+        "type": "object"
+      },
+      "ApiResponse_Twin2dStyleManageOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Twin2dStyleManageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Twin2dStyleManageOut]",
+        "type": "object"
+      },
       "ApiResponse_Union_HistoryPointOut__NoneType__": {
         "properties": {
           "code": {
@@ -37258,6 +37393,303 @@
         "title": "TransferPipeline",
         "type": "object"
       },
+      "Twin2dAlignGroupIn": {
+        "additionalProperties": false,
+        "description": "定义单组 2D 内部图元自动对齐规则，严禁硬编码业务设备编号。",
+        "properties": {
+          "anchor_prim_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Prim Id"
+          },
+          "axis": {
+            "enum": [
+              "left",
+              "right",
+              "hcenter",
+              "top",
+              "bottom",
+              "vcenter",
+              "distribute_x",
+              "distribute_y",
+              "table_columns"
+            ],
+            "title": "Axis",
+            "type": "string"
+          },
+          "column_aligns": {
+            "items": {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            "title": "Column Aligns",
+            "type": "array"
+          },
+          "gap_px": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Px"
+          },
+          "group_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Group Id",
+            "type": "string"
+          },
+          "prim_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Prim Ids",
+            "type": "array"
+          },
+          "row_gap_px": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Gap Px"
+          },
+          "table_rows": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "maxItems": 32,
+            "title": "Table Rows",
+            "type": "array"
+          },
+          "tolerance_px": {
+            "default": 0.0,
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Tolerance Px",
+            "type": "number"
+          }
+        },
+        "required": [
+          "group_id",
+          "axis"
+        ],
+        "title": "Twin2dAlignGroupIn",
+        "type": "object"
+      },
+      "Twin2dAlignIn": {
+        "additionalProperties": false,
+        "description": "定义 2D 共享样式或单台设备覆盖的内部图元自动对齐入参。",
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Twin2dAlignGroupIn"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Groups",
+            "type": "array"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "sample_texts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Sample Texts",
+            "type": "object"
+          },
+          "scope": {
+            "default": "style",
+            "enum": [
+              "style",
+              "node_override"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "style_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Id"
+          }
+        },
+        "required": [
+          "node_id",
+          "groups"
+        ],
+        "title": "Twin2dAlignIn",
+        "type": "object"
+      },
+      "Twin2dAlignOut": {
+        "description": "定义 2D 内部图元自动对齐的预演或提交结果出参。",
+        "properties": {
+          "affected_device_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Device Ids",
+            "type": "array"
+          },
+          "changed_count": {
+            "title": "Changed Count",
+            "type": "integer"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "deltas": {
+            "items": {
+              "$ref": "#/components/schemas/Twin2dPrimAlignDeltaOut"
+            },
+            "title": "Deltas",
+            "type": "array"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "is_dry_run": {
+            "title": "Is Dry Run",
+            "type": "boolean"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "saved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Version"
+          },
+          "scope": {
+            "enum": [
+              "style",
+              "node_override"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "style_id": {
+            "title": "Style Id",
+            "type": "string"
+          },
+          "text_checks": {
+            "items": {
+              "$ref": "#/components/schemas/Twin2dTextCheckOut"
+            },
+            "title": "Text Checks",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "node_id",
+          "scope",
+          "style_id",
+          "current_version",
+          "is_dry_run",
+          "affected_device_ids",
+          "changed_count",
+          "deltas",
+          "text_checks",
+          "warnings"
+        ],
+        "title": "Twin2dAlignOut",
+        "type": "object"
+      },
       "Twin2dEditOp": {
         "additionalProperties": false,
         "description": "按稳定标识局部修改 2D 孪生样式、设备、图元、变体、连线或画布。",
@@ -37355,6 +37787,815 @@
           "patch"
         ],
         "title": "Twin2dEditOp",
+        "type": "object"
+      },
+      "Twin2dPipeDiffOut": {
+        "description": "描述单条管道调整前后的端点、固定途经点与路线预览差异。",
+        "properties": {
+          "after_waypoints": {
+            "items": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "title": "After Waypoints",
+            "type": "array"
+          },
+          "before_waypoints": {
+            "items": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "title": "Before Waypoints",
+            "type": "array"
+          },
+          "edge_id": {
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "from_entity_id": {
+            "title": "From Entity Id",
+            "type": "string"
+          },
+          "from_port_id": {
+            "title": "From Port Id",
+            "type": "string"
+          },
+          "is_changed": {
+            "title": "Is Changed",
+            "type": "boolean"
+          },
+          "is_routable": {
+            "title": "Is Routable",
+            "type": "boolean"
+          },
+          "preserved_pinned_count": {
+            "title": "Preserved Pinned Count",
+            "type": "integer"
+          },
+          "to_entity_id": {
+            "title": "To Entity Id",
+            "type": "string"
+          },
+          "to_port_id": {
+            "title": "To Port Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edge_id",
+          "from_entity_id",
+          "from_port_id",
+          "to_entity_id",
+          "to_port_id",
+          "before_waypoints",
+          "after_waypoints",
+          "preserved_pinned_count",
+          "is_routable",
+          "is_changed"
+        ],
+        "title": "Twin2dPipeDiffOut",
+        "type": "object"
+      },
+      "Twin2dPipeIn": {
+        "additionalProperties": false,
+        "description": "定义 2D 端口管道创建、修改、自动避障重布线与诊断检查入参。",
+        "properties": {
+          "accent": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accent"
+          },
+          "action": {
+            "enum": [
+              "create",
+              "update",
+              "reroute",
+              "inspect"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "auto_route": {
+            "default": true,
+            "title": "Auto Route",
+            "type": "boolean"
+          },
+          "clearance_px": {
+            "default": 12.0,
+            "maximum": 100.0,
+            "minimum": 2.0,
+            "title": "Clearance Px",
+            "type": "number"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "edge_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edge Id"
+          },
+          "edge_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Edge Ids",
+            "type": "array"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "from_entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Entity Id"
+          },
+          "from_port_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Port Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "moved_entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Moved Entity Ids",
+            "type": "array"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "pinned_waypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Twin2dWaypointIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Waypoints"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "enum": [
+                  "straight",
+                  "ortho",
+                  "curve"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "style_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Id"
+          },
+          "to_entity_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Entity Id"
+          },
+          "to_port_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Port Id"
+          }
+        },
+        "required": [
+          "node_id",
+          "action"
+        ],
+        "title": "Twin2dPipeIn",
+        "type": "object"
+      },
+      "Twin2dPipeIssueOut": {
+        "description": "描述单条管道诊断发现的穿障、悬空引用、无路或越界问题。",
+        "properties": {
+          "code": {
+            "enum": [
+              "dangling_node",
+              "dangling_port",
+              "obstacle_crossing",
+              "unroutable",
+              "waypoint_out_of_canvas"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "edge_id": {
+            "title": "Edge Id",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "error",
+              "warn"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "obstacle_entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Obstacle Entity Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "edge_id",
+          "level",
+          "code",
+          "message"
+        ],
+        "title": "Twin2dPipeIssueOut",
+        "type": "object"
+      },
+      "Twin2dPipeOut": {
+        "description": "定义 2D 管道连接、避障自动布线与诊断结果出参。",
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "update",
+              "reroute",
+              "inspect"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "changed_edge_count": {
+            "title": "Changed Edge Count",
+            "type": "integer"
+          },
+          "created_edge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created Edge Id"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "is_dry_run": {
+            "title": "Is Dry Run",
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Twin2dPipeIssueOut"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "route_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/Twin2dPipeDiffOut"
+            },
+            "title": "Route Diffs",
+            "type": "array"
+          },
+          "saved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Version"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "node_id",
+          "action",
+          "current_version",
+          "is_dry_run",
+          "changed_edge_count",
+          "route_diffs",
+          "issues",
+          "warnings"
+        ],
+        "title": "Twin2dPipeOut",
+        "type": "object"
+      },
+      "Twin2dPrimAlignDeltaOut": {
+        "description": "记录单个 2D 内部图元对齐前后的坐标变化与偏差。",
+        "properties": {
+          "after_left": {
+            "title": "After Left",
+            "type": "number"
+          },
+          "after_top": {
+            "title": "After Top",
+            "type": "number"
+          },
+          "before_left": {
+            "title": "Before Left",
+            "type": "number"
+          },
+          "before_top": {
+            "title": "Before Top",
+            "type": "number"
+          },
+          "deviation_px": {
+            "title": "Deviation Px",
+            "type": "number"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "is_changed": {
+            "title": "Is Changed",
+            "type": "boolean"
+          },
+          "prim_id": {
+            "title": "Prim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "prim_id",
+          "before_left",
+          "before_top",
+          "after_left",
+          "after_top",
+          "deviation_px",
+          "is_changed"
+        ],
+        "title": "Twin2dPrimAlignDeltaOut",
+        "type": "object"
+      },
+      "Twin2dStyleConflictOut": {
+        "description": "记录样式复制或导入时检测到的标识或名称冲突明细。",
+        "properties": {
+          "conflict_kind": {
+            "enum": [
+              "id_conflict",
+              "name_conflict"
+            ],
+            "title": "Conflict Kind",
+            "type": "string"
+          },
+          "existing_style_id": {
+            "title": "Existing Style Id",
+            "type": "string"
+          },
+          "incoming_id": {
+            "title": "Incoming Id",
+            "type": "string"
+          },
+          "incoming_name": {
+            "title": "Incoming Name",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "resolution": {
+            "enum": [
+              "error",
+              "skipped",
+              "renamed",
+              "overwritten"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "resolved_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Id"
+          },
+          "resolved_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Name"
+          }
+        },
+        "required": [
+          "incoming_id",
+          "incoming_name",
+          "conflict_kind",
+          "existing_style_id",
+          "resolution",
+          "message"
+        ],
+        "title": "Twin2dStyleConflictOut",
+        "type": "object"
+      },
+      "Twin2dStyleManageIn": {
+        "additionalProperties": false,
+        "description": "定义 2D 可复用样式的复制、导出与冲突感知导入入参。",
+        "properties": {
+          "action": {
+            "enum": [
+              "clone",
+              "export",
+              "import"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "assign_to_entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Assign To Entity Ids",
+            "type": "array"
+          },
+          "conflict_policy": {
+            "default": "error",
+            "enum": [
+              "error",
+              "skip",
+              "rename",
+              "overwrite"
+            ],
+            "title": "Conflict Policy",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "new_style_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Style Id"
+          },
+          "new_style_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Style Name"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "source_style_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Style Id"
+          },
+          "style_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Style Ids",
+            "type": "array"
+          },
+          "styles": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 100,
+            "title": "Styles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "node_id",
+          "action"
+        ],
+        "title": "Twin2dStyleManageIn",
+        "type": "object"
+      },
+      "Twin2dStyleManageOut": {
+        "description": "定义 2D 样式复制、导出与导入结果出参。",
+        "properties": {
+          "action": {
+            "enum": [
+              "clone",
+              "export",
+              "import"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "affected_style_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Style Ids",
+            "type": "array"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/Twin2dStyleConflictOut"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "exported_bundle": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exported Bundle"
+          },
+          "is_dry_run": {
+            "title": "Is Dry Run",
+            "type": "boolean"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "reassigned_entity_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reassigned Entity Ids",
+            "type": "array"
+          },
+          "saved_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Version"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "node_id",
+          "action",
+          "current_version",
+          "is_dry_run",
+          "affected_style_ids",
+          "reassigned_entity_ids",
+          "conflicts",
+          "warnings"
+        ],
+        "title": "Twin2dStyleManageOut",
+        "type": "object"
+      },
+      "Twin2dTextCheckOut": {
+        "description": "记录样本文案（长数字/负数/占位符/状态）下的图元越界或重叠核查结果。",
+        "properties": {
+          "box_width_px": {
+            "title": "Box Width Px",
+            "type": "number"
+          },
+          "estimated_width_px": {
+            "title": "Estimated Width Px",
+            "type": "number"
+          },
+          "is_overflow": {
+            "title": "Is Overflow",
+            "type": "boolean"
+          },
+          "overlapping_prim_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Overlapping Prim Ids",
+            "type": "array"
+          },
+          "prim_id": {
+            "title": "Prim Id",
+            "type": "string"
+          },
+          "sample_text": {
+            "title": "Sample Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prim_id",
+          "sample_text",
+          "estimated_width_px",
+          "box_width_px",
+          "is_overflow",
+          "overlapping_prim_ids"
+        ],
+        "title": "Twin2dTextCheckOut",
+        "type": "object"
+      },
+      "Twin2dWaypointIn": {
+        "additionalProperties": false,
+        "description": "表示单个管道途经点坐标，可选固定标记以在自动重布线时保留。",
+        "properties": {
+          "pinned": {
+            "default": true,
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "Twin2dWaypointIn",
         "type": "object"
       },
       "UnpublishedJumpTargetOut": {
@@ -45425,6 +46666,216 @@
           }
         },
         "summary": "整树替换",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:twin2d-align": {
+      "post": {
+        "description": "按显式分组与容差自动对齐 2D 样式或单台设备覆盖的内部图元。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "align_dashboard_twin2d_prims_api_v1_platform_dashboards__dashboard_id__twin2d_align_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Twin2dAlignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Twin2dAlignOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "2D 设备内部图元按分组自动对齐",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:twin2d-pipes": {
+      "post": {
+        "description": "按端口创建、修改、自动避障重布线或诊断 2D 管道，保留流向、绑定与固定点。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "manage_dashboard_twin2d_pipes_api_v1_platform_dashboards__dashboard_id__twin2d_pipes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Twin2dPipeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Twin2dPipeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "2D 端口管道连接、避障自动布线与诊断",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:twin2d-styles": {
+      "post": {
+        "description": "管理 2D 样式的复制、导出与带冲突策略的导入，支持单机样式隔离。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "manage_dashboard_twin2d_styles_api_v1_platform_dashboards__dashboard_id__twin2d_styles_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Twin2dStyleManageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Twin2dStyleManageOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "2D 可复用样式复制、导出与冲突感知导入",
         "tags": [
           "dashboard"
         ]

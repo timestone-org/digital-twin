@@ -13,7 +13,10 @@ from pydantic import Field, JsonValue
 from lib.auth import CallerContext
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 from platform_server.apps.mcp.binding_status import ProbeOptions, probe_node
-from platform_server.apps.mcp.candidates import candidate
+from platform_server.apps.mcp.candidates import (
+    apply_full_candidate,
+    candidate,
+)
 from platform_server.apps.mcp.catalog import Catalog
 from platform_server.apps.mcp.feedback import InputIssue
 from platform_server.apps.mcp.gateway import (
@@ -110,9 +113,10 @@ _TOOLS = {  # 常驻工具注册表
         (
             "将指定大屏（含未发布草稿）渲染为 PNG，"
             "支持 720p/1080p/4k/design 视口；"
-            "可传 changes 内存预演未保存修改（set_config / patch_config）、"
-            "sample_values 注入模拟点位样本、focus_node_id 单节点裁切、"
-            "diagnostics 视觉诊断与 probe_bindings 绑定样本核对。"
+            "可传 changes 局部预演或 candidate 全量候选预演"
+            "（增删节点、改绑、主题与联动）、sample_values 注入模拟点位样本、"
+            "focus_node_id 单节点裁切、diagnostics 视觉诊断与 "
+            "probe_bindings 绑定样本核对。"
         ),
         Preview,
     ),
@@ -273,13 +277,26 @@ async def _render_document(
 
     Args: context, preview, doc, deadline_s。
     """
-    diff = []
+    if preview.changes and preview.candidate:
+        raise InputIssue("candidate", "changes 与 candidate 不可同时传入")
+    diff: list[dict[str, object]] = []
+    change_summary: dict[str, object] | None = None
+    warnings: list[str] = []
     if preview.changes:
         if context.modules is None:
             raise ValueError("模块清单尚未就绪")
         doc, diff = candidate(doc, preview.changes, context.modules)
+    elif preview.candidate:
+        if context.modules is None:
+            raise ValueError("模块清单尚未就绪")
+        full = apply_full_candidate(doc, preview.candidate, context.modules)
+        doc = full.document
+        diff = full.diff
+        change_summary = full.change_summary
+        warnings = full.warnings
     extra = bool(
         preview.changes
+        or preview.candidate
         or preview.focus_node_id
         or preview.focus_entity_id
         or preview.should_diagnose
@@ -313,30 +330,53 @@ async def _render_document(
     )
     response: dict[str, object] = {"isError": False, "content": content}
     if extra:
-        structured: dict[str, object] = {
-            "base_version": doc["row_version"],
-            "persisted": False,
-            "diff": assets_by_reference(diff),
-            "visual": json.loads(str(content[-1]["text"])),
-            "binding_status": probe,
-        }
-        remaps: list[object] = []
-        impacts: list[object] = []
-        for item in diff:
-            raw_remaps = item.get("binding_remaps")
-            if isinstance(raw_remaps, list):
-                remaps.extend(cast(list[object], raw_remaps))
-            raw_impacts = item.get("impact")
-            if isinstance(raw_impacts, list):
-                impacts.extend(cast(list[object], raw_impacts))
-        if remaps:
-            structured["binding_remaps"] = remaps
-        if impacts:
-            structured["impact"] = impacts
-        if preview.sample_values:
-            structured["sample_value_count"] = len(preview.sample_values)
+        structured = _preview_structured(
+            doc, content, diff, probe, preview, change_summary, warnings
+        )
         response["structuredContent"] = structured
     return response
+
+
+def _preview_structured(
+    doc: dict[str, Any],
+    content: list[dict[str, object]],
+    diff: list[dict[str, object]],
+    probe: object,
+    preview: Preview,
+    change_summary: dict[str, object] | None,
+    warnings: list[str],
+) -> dict[str, object]:
+    """组装扩展预览返回的结构化摘要、绑定重映射、影响与警告字段。
+
+    Args: doc, content, diff, probe, preview, change_summary, warnings。
+    """
+    structured: dict[str, object] = {
+        "base_version": doc["row_version"],
+        "persisted": False,
+        "diff": assets_by_reference(diff),
+        "visual": json.loads(str(content[-1]["text"])),
+        "binding_status": probe,
+    }
+    remaps: list[object] = []
+    impacts: list[object] = []
+    for item in diff:
+        raw_remaps = item.get("binding_remaps")
+        if isinstance(raw_remaps, list):
+            remaps.extend(cast(list[object], raw_remaps))
+        raw_impacts = item.get("impact")
+        if isinstance(raw_impacts, list):
+            impacts.extend(cast(list[object], raw_impacts))
+    if remaps:
+        structured["binding_remaps"] = remaps
+    if impacts:
+        structured["impact"] = impacts
+    if change_summary is not None:
+        structured["change_summary"] = change_summary
+    if warnings:
+        structured["warnings"] = warnings
+    if preview.sample_values:
+        structured["sample_value_count"] = len(preview.sample_values)
+    return structured
 
 
 async def _describe(context: ToolContext, args: Describe) -> dict[str, object]:

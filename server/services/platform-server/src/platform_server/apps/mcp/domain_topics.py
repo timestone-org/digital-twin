@@ -150,7 +150,13 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
                 ),
                 "changes": (
                     "可选，与 design.apply_node_edits 相同的内存候选补丁"
-                    "（支持 set_config 顶层合并与 patch_config 嵌套修补）。"
+                    "（支持 set_config 顶层合并、patch_config 嵌套修补与 "
+                    "twin2d_ops）。"
+                ),
+                "candidate": (
+                    "可选，全量候选画面预演，一次覆盖增删外层节点、编辑节点、"
+                    "改绑、theme_json 与 chrome_json，返回基础版本、"
+                    "变更摘要与警告，严禁落库或改缩略图。"
                 ),
                 "sample_values": (
                     "可选，模拟实时点位读数映射（node_key -> 值，≤500 项），"
