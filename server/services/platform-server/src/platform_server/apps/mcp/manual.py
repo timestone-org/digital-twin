@@ -353,9 +353,12 @@ def _advanced(spec: Document, docs: Document) -> dict[str, object]:
     if spec["type"] == "twin-2d-view":
         advanced["twin2dPresets"] = docs.get("twin2dPresets", {})
         advanced["editNote"] = (
-            "修改 twin2d 子文档请使用 set_config: {'twin2d': <完整对象>}，"
-            "不可用 patch_config 下钻 twin2d.*；"
-            "内置样式与有效槽见 twin2dPresets。"
+            "局部修改 twin2d 样式、单台设备、图元、状态变体、连线或画布请使用 "
+            "design.apply_node_edits / dashboard_preview 的 twin2d_ops"
+            "（target=style/style_prim/style_variant/node/node_prim/edge/"
+            "canvas），修改共享样式会自动列出受影响设备；整体替换仍可用 "
+            "set_config.twin2d（均自动执行绑定防错绑重映射）；"
+            "不可用 patch_config 任意路径下钻 twin2d.*。"
         )
     if spec["type"] == "data-card":
         advanced["cardParts"] = docs.get("cardParts", [])

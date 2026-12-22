@@ -229,6 +229,13 @@ def test_resolve_binding_rows_for_twin_view_and_twin2d_and_cards() -> None:
                         {"key": "hz", "label": "频率", "kind": "number"},
                         {"key": "calc", "label": "派生", "kind": "derived"},
                     ],
+                    "prims": [
+                        {
+                            "id": "p_hz",
+                            "kind": "txt",
+                            "src": {"kind": "slot", "slot": "hz"},
+                        }
+                    ],
                 }
             ],
             "nodes": [

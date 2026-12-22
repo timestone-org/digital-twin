@@ -5,7 +5,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from pydantic import Field, JsonValue
@@ -309,6 +309,19 @@ async def _render_document(
             "visual": json.loads(str(content[-1]["text"])),
             "binding_status": probe,
         }
+        remaps: list[object] = []
+        impacts: list[object] = []
+        for item in diff:
+            raw_remaps = item.get("binding_remaps")
+            if isinstance(raw_remaps, list):
+                remaps.extend(cast(list[object], raw_remaps))
+            raw_impacts = item.get("impact")
+            if isinstance(raw_impacts, list):
+                impacts.extend(cast(list[object], raw_impacts))
+        if remaps:
+            structured["binding_remaps"] = remaps
+        if impacts:
+            structured["impact"] = impacts
         if preview.sample_values:
             structured["sample_value_count"] = len(preview.sample_values)
         response["structuredContent"] = structured

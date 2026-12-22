@@ -3,6 +3,11 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
+from platform_server.apps.dashboard.services.binding_remap import (
+    extract_builtin_style_slots,
+    resolve_twin2d_binding_rows,
+)
+
 type Document = Mapping[str, Any]
 
 MODULE_SLOT_INDEX_RULES: dict[str, dict[str, object]] = {  # 模块槽位下标规则
@@ -523,41 +528,6 @@ def _resolve_twin_rows(
     ]
 
 
-def _twin2d_node_value_rows(
-    nodes: Sequence[dict[str, Any]],
-    style_slots: Mapping[str, list[dict[str, Any]]],
-    bound: Mapping[str, Mapping[str, Any]],
-) -> list[dict[str, object]]:
-    """按节点顺序展开 2D 孪生有效非派生槽位绑定行。
-
-    Args: nodes, style_slots, bound。
-    """
-    rows: list[dict[str, object]] = []
-    val_idx = 0
-    for node in nodes:
-        nid = str(node.get("id") or "")
-        nlabel = str(node.get("label") or nid)
-        base_slots = style_slots.get(str(node.get("styleId") or ""), [])
-        seen: set[str] = set()
-        for slot in (*base_slots, *_dict_items(node.get("slots"))):
-            skey = str(slot.get("key") or "")
-            if not skey or skey in seen or slot.get("kind") == "derived":
-                continue
-            seen.add(skey)
-            rows.append(
-                _row_entry(
-                    "nodeValues",
-                    val_idx,
-                    ("value",),
-                    f"{nlabel} · {slot.get('label') or skey}",
-                    bound,
-                    entity_id=f"{nid}::{skey}",
-                )
-            )
-            val_idx += 1
-    return rows
-
-
 def _resolve_twin2d_rows(
     config: Document,
     bound: Mapping[str, Mapping[str, Any]],
@@ -570,52 +540,24 @@ def _resolve_twin2d_rows(
     doc = config.get("twin2d")
     if not isinstance(doc, dict):
         return []
-    scene = cast(Document, doc)
-    presets = cast(Document, authoring.get("twin2dPresets") or {})
-    style_slots: dict[str, list[dict[str, Any]]] = {
-        str(style["id"]): _dict_items(style.get("effectiveSlots"))
-        for style in _dict_items(presets.get("nodeStyles"))
-        if style.get("id")
-    }
-    for style in _dict_items(scene.get("styles")):
-        if style.get("id"):
-            style_slots[str(style["id"])] = [
-                slot
-                for slot in _dict_items(style.get("slots"))
-                if slot.get("kind") != "derived"
-            ]
-    nodes = _dict_items(scene.get("nodes"))
-    edges = _dict_items(scene.get("edges"))
-    status_rows = [
-        _row_entry(
-            "nodeStatus",
-            index,
-            ("status",),
-            str(node.get("label") or node.get("id") or f"节点 {index + 1}"),
-            bound,
-            entity_id=str(node.get("id") or ""),
-        )
-        for index, node in enumerate(nodes)
-    ]
-    edge_rows = [
-        _row_entry(
-            "edgeValues",
-            index,
-            ("active", "direction", "value"),
-            (
-                f"{cast(Document, edge.get('from') or {}).get('nodeId', '')}"
-                f" → {cast(Document, edge.get('to') or {}).get('nodeId', '')}"
-            ).strip(" →")
-            or str(edge.get("id") or f"连线 {index + 1}"),
-            bound,
-            entity_id=str(edge.get("id") or ""),
-        )
-        for index, edge in enumerate(edges)
-    ]
+    table = resolve_twin2d_binding_rows(
+        cast(Document, doc),
+        builtin_slots=extract_builtin_style_slots(authoring),
+    )
     return [
-        *_twin2d_node_value_rows(nodes, style_slots, bound),
-        *status_rows,
-        *edge_rows,
+        _row_entry(
+            row.slot_key,
+            row.index,
+            row.sub_slots,
+            row.label,
+            bound,
+            entity_id=(
+                f"{row.entity_id}::{row.entity_slot}"
+                if row.entity_slot
+                else row.entity_id
+            ),
+        )
+        for row in table.rows
     ]
 
 

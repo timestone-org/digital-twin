@@ -24,6 +24,11 @@ from platform_server.apps.dashboard.schemas import (
 from platform_server.apps.dashboard.schemas.dashboard import (
     MAX_NODES_PER_DASHBOARD,
 )
+from platform_server.apps.dashboard.services.binding_remap import (
+    apply_db_binding_remap,
+    plan_binding_remap,
+    snapshots_from_models,
+)
 from platform_server.apps.dashboard.services.changes import given_changes
 from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
@@ -147,7 +152,23 @@ async def update_node(
     node, dashboard = await locked_node(session, node_id)
     state = await load_state(session, dashboard.id)
     previous_module = node.module_type
-    node_crud.apply_changes(node, given_changes(payload))
+    previous_config = node.config_json
+    changes = given_changes(payload)
+    node_bindings = state.bindings_of(node.id)
+    remap_plan = (
+        plan_binding_remap(
+            node.module_type,
+            previous_config,
+            changes["config_json"],
+            snapshots_from_models(node_bindings),
+        )
+        if "config_json" in changes
+        and previous_module == changes.get("module_type", previous_module)
+        else None
+    )
+    node_crud.apply_changes(node, changes)
+    if remap_plan is not None and remap_plan.has_changes:
+        await apply_db_binding_remap(session, node_bindings, remap_plan)
     await _check(
         state=state,
         node=node,
