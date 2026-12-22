@@ -16,6 +16,9 @@ from platform_server.apps.collect.services.command_transport import (
     RedisCommandTransport,
 )
 from platform_server.apps.collect.services.credentials import CredentialCipher
+from platform_server.apps.collect.services.history_reader import (
+    StructuredHistoryReader,
+)
 from platform_server.apps.collect.services.history_source import (
     ReadOnlyHistorySource,
 )
@@ -36,6 +39,9 @@ from platform_server.apps.collect.services.snapshot_source import (
 from platform_server.apps.collect.services.state_source import (
     SourceStateSource,
 )
+from platform_server.apps.collect.services.tdengine_history import (
+    TdengineHistorySource,
+)
 from platform_server.apps.collect.services.watchers import SubscriptionWatchers
 
 __all__ = [
@@ -51,7 +57,9 @@ __all__ = [
     "RedisSnapshotSource",
     "SnapshotSource",
     "SourceStateSource",
+    "StructuredHistoryReader",
     "SubscriptionWatchers",
+    "TdengineHistorySource",
     "binding_guard",
     "field_service",
     "history_service",

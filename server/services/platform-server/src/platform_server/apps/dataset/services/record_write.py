@@ -7,10 +7,8 @@ from datetime import datetime, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import classify_db_error, dialect_name_of
 from lib.errors import PermissionDenied
 from lib.errors.base import FieldError
 from lib.logging import get_logger
@@ -20,13 +18,15 @@ from platform_server.apps.dataset.crud import (
     column_crud,
     record_crud,
 )
-from platform_server.apps.dataset.crud.session_route import record_session_of
+from platform_server.apps.dataset.crud.session_route import (
+    record_session_of,
+    record_store_of,
+)
 from platform_server.apps.dataset.crud.table import AGGREGATE_MODE
 from platform_server.apps.dataset.errors import (
     DatasetRecordAmbiguous,
     DatasetRecordInvalid,
     DatasetRecordNotFound,
-    DatasetRecordSlotTaken,
 )
 from platform_server.apps.dataset.models import (
     DatasetColumn,
@@ -81,7 +81,6 @@ from platform_server.apps.dataset.services.table_service import (
     require_table,
 )
 
-_RECORD_KEY = "pk_dataset_records"  # 数据行主键约束名
 _logger = get_logger("platform.dataset.record")
 
 
@@ -255,28 +254,8 @@ async def _insert(
     record = _new_record(slot, values, actor)
     record.computed_json = computed
     record.compute_error = errors or None
-    record_crud.add(session, record)
-    await _flush_new(record_session_of(session))
+    await record_crud.insert_one(session, record)
     return record
-
-
-async def _flush_new(session: AsyncSession) -> None:
-    """持久化新增记录并将主键冲突转换为槽位占用错误。
-
-    Args: session。
-    """
-    try:
-        await session.flush()
-    except IntegrityError as error:
-        classified = classify_db_error(
-            error, dialect_name=dialect_name_of(session)
-        )
-        name = classified.constraint_name
-        if not (isinstance(name, str) and name.endswith(_RECORD_KEY)):
-            raise
-        raise DatasetRecordSlotTaken(
-            "这个时段刚有人录入，请刷新后再试"
-        ) from error
 
 
 def _require_some_value(
@@ -458,21 +437,20 @@ async def _persist(
         ),
     )
     await require_table(session, record.table_id, lock="reference")
-    record_session = record_session_of(session)
     if draft.ts == record.ts:
         record.values_json = draft.values
         record.overrides_json = draft.overrides or None
         record.computed_json = computed
         record.compute_error = errors or None
-        await record_session.flush()
+        await record_crud.save_one(session, record)
         return record
     moved = _moved_record(record, draft)
     moved.computed_json = computed
     moved.compute_error = errors or None
     await record_crud.delete_one(session, record)
-    record_session.expunge(record)
-    record_crud.add(session, moved)
-    await record_session.flush()
+    if record_store_of(session) is None:
+        record_session_of(session).expunge(record)
+    await record_crud.insert_one(session, moved)
     return moved
 
 

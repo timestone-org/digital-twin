@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,16 +12,35 @@ from sqlalchemy.pool import NullPool
 
 from ai_server.apps.llm_providers.models import Base as LlmCatalogBase
 from lib.db import (
+    AsyncTdengineClient,
     NamespaceConfig,
+    PoolProfile,
+    TdengineAdapter,
     TimeSeriesEndpoint,
     VectorEndpoint,
     get_dialect,
     get_timeseries_adapter,
     get_vector_adapter,
+    quote_tdengine_ident,
+)
+from timeseries import (
+    TDENGINE_DATASET_RECORDS_STABLE,
+    TDENGINE_POINT_HISTORY_STABLE,
 )
 
 _PGVECTOR_HNSW_MAX_DIMS = 2000  # pgvector 单精度 vector HNSW 索引维度上限
 _FALLBACK_PRIMARY_DIMS = 1024  # 2048 维走 halfvec(2048) 时主表回退维度
+_TDENGINE_DB_OPTIONS = (  # TDengine 3.3 建库存储、缓存与保留策略参数
+    "PRECISION 'us' DURATION 10d KEEP 36500d BUFFER 256 COMP 2 "
+    "CACHEMODEL 'both' CACHESIZE 64 VGROUPS 4 STT_TRIGGER 2 "
+    "MINROWS 100 MAXROWS 4096 WAL_LEVEL 2 WAL_FSYNC_PERIOD 3000"
+)
+_TDENGINE_BOOTSTRAP_PROFILE = PoolProfile(  # TDengine 自举阶段单连接池预算
+    pool_size=1,
+    max_overflow=0,
+    connect_timeout_s=5.0,
+    statement_timeout_ms=15000,
+)
 
 # 独立时序库建表与压缩超表语句（与各服务迁移保持一致且无跨库外键）
 _TIMESERIES_DDL: tuple[str, ...] = (
@@ -268,17 +288,97 @@ async def _run_ddl(engine: AsyncEngine, statements: tuple[str, ...]) -> None:
             await connection.execute(text(sql))
 
 
+def _tdengine_bootstrap_ddl(database_name: str) -> tuple[str, ...]:
+    """生成 TDengine 独立时序库的幂等建库与双超级表 DDL 语句。
+
+    Args: database_name。
+    """
+    quoted_db = quote_tdengine_ident(database_name)
+    point_stable = quote_tdengine_ident(TDENGINE_POINT_HISTORY_STABLE)
+    dataset_stable = quote_tdengine_ident(TDENGINE_DATASET_RECORDS_STABLE)
+    return (
+        f"CREATE DATABASE IF NOT EXISTS {quoted_db} {_TDENGINE_DB_OPTIONS}",
+        f"""
+        CREATE STABLE IF NOT EXISTS {quoted_db}.{point_stable} (
+            `ts` TIMESTAMP,
+            `value_num` DOUBLE,
+            `value_text` VARCHAR(65000),
+            `quality` VARCHAR(16)
+        ) TAGS (
+            `source_id` VARCHAR(36),
+            `point_code` NCHAR(512)
+        )
+        """,
+        f"""
+        CREATE STABLE IF NOT EXISTS {quoted_db}.{dataset_stable} (
+            `ts` TIMESTAMP,
+            `row_id` VARCHAR(36) PRIMARY KEY,
+            `payload` VARBINARY(64000),
+            `has_overrides` BOOL,
+            `source` VARCHAR(16),
+            `created_by` VARCHAR(128),
+            `created_by_name` NCHAR(128),
+            `created_at` TIMESTAMP,
+            `updated_at` TIMESTAMP
+        ) TAGS (
+            `table_id` VARCHAR(36)
+        )
+        """,
+    )
+
+
+async def _wait_tdengine_ready(
+    client: AsyncTdengineClient, *, timeout_s: float
+) -> None:
+    """在限定时间内循环探测 TDengine 节点连通性，超时则抛出运行期异常。
+
+    Args: client, timeout_s。
+    """
+    deadline_s = asyncio.get_running_loop().time() + max(timeout_s, 0.05)
+    while asyncio.get_running_loop().time() < deadline_s:
+        if await client.ping():
+            return
+        remaining_s = deadline_s - asyncio.get_running_loop().time()
+        if remaining_s > 0:
+            await asyncio.sleep(min(1.0, remaining_s))
+    raise RuntimeError("独立时序库未就绪，初始化等待已超时")
+
+
+async def bootstrap_tdengine_tier(
+    endpoint: TimeSeriesEndpoint,
+    *,
+    wait_timeout_s: float = 30.0,
+) -> None:
+    """等待 TDengine 节点就绪并幂等初始化目标库及点位与台账两张超级表。
+
+    Args: endpoint, wait_timeout_s。
+    """
+    statements = _tdengine_bootstrap_ddl(endpoint.database)
+    root_endpoint = replace(endpoint, database="")
+    dsn = TdengineAdapter().build_async_url(root_endpoint)
+    client = AsyncTdengineClient(dsn=dsn, profile=_TDENGINE_BOOTSTRAP_PROFILE)
+    try:
+        await _wait_tdengine_ready(client, timeout_s=wait_timeout_s)
+        for sql in statements:
+            await client.execute(sql)
+    finally:
+        await client.dispose()
+
+
 async def bootstrap_timeseries_tier(
     engine_name: str,
     endpoint: TimeSeriesEndpoint,
     *,
     wait_timeout_s: float = 30.0,
 ) -> None:
-    """等待并初始化独立时序库的超表与压缩策略。
+    """等待并初始化独立时序库的超表、超级表与存储策略。
 
     Args: engine_name, endpoint, wait_timeout_s。
     """
     adapter = get_timeseries_adapter(engine_name)
+    if adapter.name == "tdengine":
+        await bootstrap_tdengine_tier(endpoint, wait_timeout_s=wait_timeout_s)
+        return
     if not adapter.has_sqlalchemy_engine:
         return
     engine = create_async_engine(

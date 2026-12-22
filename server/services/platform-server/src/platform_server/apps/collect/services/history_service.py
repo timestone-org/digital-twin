@@ -28,6 +28,9 @@ from platform_server.apps.collect.schemas import (
     AggregateOut,
     HistoryPointOut,
 )
+from platform_server.apps.collect.services.history_reader import (
+    StructuredHistoryReader,
+)
 from timeseries import (
     InvalidNodeKey,
     compose_node_key,
@@ -55,8 +58,12 @@ async def read_history(
 ) -> CursorPage[HistoryPointOut]:
     """分页查询历史读数。Args: source, query, page。"""
     window = _window(query, row_limit=page.limit + 1)
-    sql, params = build_range_query(window, _cursor_of(page.after))
-    rows = await source.fetch_all(sql, params)
+    cursor = _cursor_of(page.after)
+    if isinstance(source, StructuredHistoryReader):
+        rows = await source.read_range(window, cursor)
+    else:
+        sql, params = build_range_query(window, cursor)
+        rows = await source.fetch_all(sql, params)
     has_more = len(rows) > page.limit
     readings = [_to_reading(row) for row in rows[: page.limit]]
     return CursorPage[HistoryPointOut](
@@ -81,13 +88,22 @@ async def aggregate_history(
     )
     cap = _bucket_limit(payload)
     window = _window(query, row_limit=cap + 1)
-    sql, params = build_aggregate_query(
-        window,
-        aggregate_sql=AGGREGATE_SQL[payload.aggregate],
-        interval=_interval_of(payload.interval),
-        timezone=timezone,
-    )
-    rows = await source.fetch_all(sql, params)
+    interval = _interval_of(payload.interval)
+    if isinstance(source, StructuredHistoryReader):
+        rows = await source.aggregate_buckets(
+            window,
+            aggregate=payload.aggregate,
+            interval=interval,
+            timezone=timezone,
+        )
+    else:
+        sql, params = build_aggregate_query(
+            window,
+            aggregate_sql=AGGREGATE_SQL[payload.aggregate],
+            interval=interval,
+            timezone=timezone,
+        )
+        rows = await source.fetch_all(sql, params)
     return AggregateOut(
         items=[_to_bucket(row) for row in rows[:cap]],
         interval=payload.interval,
@@ -102,8 +118,42 @@ async def latest_record(
 ) -> HistoryPointOut | None:
     """按点位标识读取最新保留样本。Args: source, node_key。"""
     _validate_node_key("node_key", node_key)
-    row = await latest_row(source, _point_ref(node_key))
+    ref = _point_ref(node_key)
+    row = (
+        await source.read_latest(ref)
+        if isinstance(source, StructuredHistoryReader)
+        else await latest_row(source, ref)
+    )
     return _to_reading(row) if row is not None else None
+
+
+async def latest_records(
+    source: HistorySource, node_keys: Sequence[str]
+) -> dict[str, HistoryPointOut]:
+    """批量读取多个点位标识的最新保留样本。Args: source, node_keys。"""
+    unique = list(dict.fromkeys(node_keys))
+    if not unique:
+        return {}
+    if isinstance(source, StructuredHistoryReader):
+        refs: list[PointRef] = []
+        key_by_pair: dict[tuple[uuid.UUID, str], str] = {}
+        for position, node_key in enumerate(unique):
+            _validate_node_key(f"node_keys[{position}]", node_key)
+            ref = _point_ref(node_key)
+            refs.append(ref)
+            key_by_pair[(ref.source_id, ref.point_code)] = node_key
+        rows = await source.read_latest_many(refs)
+        return {
+            key_by_pair[pair]: _to_reading(row)
+            for pair, row in rows.items()
+            if pair in key_by_pair
+        }
+    found: dict[str, HistoryPointOut] = {}
+    for node_key in unique:
+        point = await latest_record(source, node_key)
+        if point is not None:
+            found[node_key] = point
+    return found
 
 
 def build_query(

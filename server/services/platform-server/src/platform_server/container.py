@@ -6,7 +6,13 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from lib.cache import Cache, PubSub
-from lib.db import Database, PoolProfile, ReadOnlySqlSource, SourceProfile
+from lib.db import (
+    AsyncTdengineClient,
+    Database,
+    PoolProfile,
+    ReadOnlySqlSource,
+    SourceProfile,
+)
 from lib.idempotency import IdempotencyStore
 from lib.logging import get_logger
 from lib.objectstore import ObjectStore, create_object_store
@@ -27,6 +33,7 @@ from platform_server.apps.collect.services import (
     RedisSnapshotSource,
     SnapshotSource,
     SubscriptionWatchers,
+    TdengineHistorySource,
 )
 from platform_server.apps.dashboard.services import (
     SUBSCRIPTION_SCHEMA,
@@ -36,6 +43,7 @@ from platform_server.apps.dashboard.services import (
     SubscriptionViewers,
     load_module_catalog,
 )
+from platform_server.apps.dataset.crud import TdengineRecordStore
 from platform_server.apps.dataset.services import (
     RECOMPUTE_STATE_PREFIX,
     BackfillJobs,
@@ -98,7 +106,7 @@ class Container:
     module_catalog: ModuleCatalog
     points: PointCatalog
     history: HistorySource
-    history_database: Database
+    history_database: Database | None
     command_bus: CommandBus
     command_transport: RedisCommandTransport
     plan_notifier: PlanNotifier
@@ -123,6 +131,9 @@ class Container:
     state_database: Database | None = None
     timeseries_database: Database | None = None
     vector_database: Database | None = None
+    history_tdengine_client: AsyncTdengineClient | None = None
+    timeseries_client: AsyncTdengineClient | None = None
+    dataset_record_store: TdengineRecordStore | None = None
 
     @property
     def resolved_timeseries_database(self) -> Database:
@@ -133,6 +144,14 @@ class Container:
     def resolved_vector_database(self) -> Database:
         """返回点位语义向量使用的向量数据库连接池。"""
         return self.vector_database or self.database
+
+    def dataset_sessions(self) -> PairedSessions:
+        """返回绑定了当前时序存储后端的台账配对会话工厂。"""
+        return PairedSessions(
+            self.database,
+            self.resolved_timeseries_database,
+            record_store=self.dataset_record_store,
+        )
 
     async def close(self) -> None:
         """逐项隔离关闭容器持有的全部运行期资源，避免单点失败泄漏连接池。"""
@@ -162,13 +181,21 @@ class Container:
         )
         if self.ai is not None:
             closers.append(("ai", self.ai.close))
-        closers.extend(
-            [
-                ("ac_source", self.ac_source.dispose),
-                ("history_database", self.history_database.dispose),
-                ("viewer_database", self.viewer_database.dispose),
-            ]
-        )
+        closers.append(("ac_source", self.ac_source.dispose))
+        if self.history_database is not None:
+            closers.append(("history_database", self.history_database.dispose))
+        if self.history_tdengine_client is not None:
+            closers.append(
+                (
+                    "history_tdengine_client",
+                    self.history_tdengine_client.dispose,
+                )
+            )
+        if self.timeseries_client is not None:
+            closers.append(
+                ("timeseries_client", self.timeseries_client.dispose)
+            )
+        closers.append(("viewer_database", self.viewer_database.dispose))
         for label, db in (
             ("state_database", self.state_database),
             ("timeseries_database", self.timeseries_database),
@@ -193,11 +220,30 @@ def build_container(settings: Settings) -> Container:
     """按配置装配依赖容器。Args: settings。"""
     cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
     database = _build_database(settings)
-    history_database = _build_history_database(settings)
     viewer_database = _build_viewer_database(settings)
     state_database = _build_state_database(settings)
-    timeseries_database = _build_timeseries_database(settings, database)
     vector_database = _build_vector_database(settings, database)
+    is_tdengine = settings.timeseries_engine == "tdengine"
+    history_tdengine_client: AsyncTdengineClient | None = None
+    timeseries_client: AsyncTdengineClient | None = None
+    dataset_record_store: TdengineRecordStore | None = None
+    history_database: Database | None = None
+    timeseries_database: Database | None = None
+    history_source: HistorySource
+    if is_tdengine:
+        history_tdengine_client = _build_history_tdengine_client(settings)
+        timeseries_client = _build_timeseries_tdengine_client(settings)
+        history_source = TdengineHistorySource(client=history_tdengine_client)
+        dataset_record_store = TdengineRecordStore(client=timeseries_client)
+    else:
+        history_database = _build_history_database(settings)
+        timeseries_database = _build_timeseries_database(settings, database)
+        history_source = ReadOnlyHistorySource(database=history_database)
+    paired = PairedSessions(
+        database,
+        timeseries_database or database,
+        record_store=dataset_record_store,
+    )
     pubsub = PubSub(url=settings.url(), timeout_s=settings.redis_timeout_s)
     transport = _build_command_transport(settings)
     return Container(
@@ -209,7 +255,7 @@ def build_container(settings: Settings) -> Container:
         idempotency=_build_idempotency(cache),
         module_catalog=load_module_catalog(),
         points=DatabasePointCatalog(sessions=database),
-        history=ReadOnlyHistorySource(database=history_database),
+        history=history_source,
         history_database=history_database,
         command_bus=_build_command_bus(settings, transport),
         command_transport=transport,
@@ -238,15 +284,16 @@ def build_container(settings: Settings) -> Container:
         model_inference=InferencePool(),
         credential_cipher=_build_cipher(settings),
         ai=_ai_client(settings),
-        dataset=_dataset(
-            settings, database, timeseries_database, history_database, cache
-        ),
+        dataset=_dataset(settings, paired, history_source, cache),
         report_scheduler_lease=_build_lease(
             settings, REPORT_SCHEDULER_LEASE_KEY
         ),
         state_database=state_database,
         timeseries_database=timeseries_database,
         vector_database=vector_database,
+        history_tdengine_client=history_tdengine_client,
+        timeseries_client=timeseries_client,
+        dataset_record_store=dataset_record_store,
     )
 
 
@@ -259,24 +306,22 @@ def _ai_client(settings: Settings) -> AiClient | None:
 
 def _dataset(
     settings: Settings,
-    database: Database,
-    timeseries_database: Database,
-    history_database: Database,
+    paired: PairedSessions,
+    history: HistorySource,
     cache: Cache,
 ) -> DatasetParts:
     """装配台账模块依赖集合。
 
-    Args: settings, database, timeseries_database, history_database, cache。
+    Args: settings, paired, history, cache。
     """
     latest_cache = DatasetLatestCache(store=cache)
     dirty = DatasetDirtyLog(sink=cache, invalidator=latest_cache)
-    paired = PairedSessions(database, timeseries_database)
     return DatasetParts(
         dirty=dirty,
         latest_cache=latest_cache,
         backfill=BackfillRunner(
             sessions=paired,
-            history=ReadOnlyHistorySource(database=history_database),
+            history=history,
             dirty=dirty,
             jobs=BackfillJobs(store=cache),
             settings=settings,
@@ -402,6 +447,27 @@ def _build_history_database(settings: Settings) -> Database:
             statement_timeout_ms=settings.collect_history_statement_timeout_ms,
         ),
         search_path=f"{HISTORY_SCHEMA},{TIMESCALE_SCHEMA}",
+    )
+
+
+def _build_history_tdengine_client(settings: Settings) -> AsyncTdengineClient:
+    """创建隔离的点位历史只读 TDengine 客户端连接池。Args: settings。"""
+    return AsyncTdengineClient(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(
+            pool_size=settings.collect_history_pool_size,
+            statement_timeout_ms=settings.collect_history_statement_timeout_ms,
+        ),
+    )
+
+
+def _build_timeseries_tdengine_client(
+    settings: Settings,
+) -> AsyncTdengineClient:
+    """创建台账记录读写专用的 TDengine 客户端连接池。Args: settings。"""
+    return AsyncTdengineClient(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(),
     )
 
 

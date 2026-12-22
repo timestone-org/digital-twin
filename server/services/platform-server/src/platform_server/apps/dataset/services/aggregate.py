@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import Protocol
 
 from lib.utils.timeutils import to_utc
+from platform_server.apps.collect.services import StructuredHistoryReader
 from platform_server.apps.dataset.services.bucket_grid import BucketGrid
 from platform_server.apps.dataset.services.buckets import (
     build_bucket_expression,
@@ -218,9 +219,20 @@ async def aggregate_cells(
     if not columns:
         return {}
     aggs = required_aggs(columns)
-    rows = await reader.fetch_all(
-        *build_bucket_query(columns, aggs=aggs, window=window)
-    )
+    if isinstance(reader, StructuredHistoryReader):
+        rows = await reader.aggregate_grid_cells(
+            points=_points_of(columns),
+            aggs=aggs,
+            starts=window.starts,
+            interval=window.interval,
+            timezone=window.timezone,
+            range_start=window.range_start,
+            range_end=window.range_end,
+        )
+    else:
+        rows = await reader.fetch_all(
+            *build_bucket_query(columns, aggs=aggs, window=window)
+        )
     grouped = _group_by_point(rows, columns)
     seeds = (
         await _previous_ends(reader, columns, window)
@@ -312,9 +324,24 @@ async def _previous_ends(
 
     Args: reader, columns, window。
     """
-    rows = await reader.fetch_all(
-        *build_previous_end_query(columns, window=window)
-    )
+    if isinstance(reader, StructuredHistoryReader):
+        span = lookback_span(window.interval)
+        lower = window.starts[0] - span
+        selected = window.grid.selection(lower, window.starts[-1])
+        range_start, range_end = window.grid.selection_bounds(selected)
+        rows = await reader.read_previous_bucket_ends(
+            points=_points_of(columns),
+            starts=window.starts,
+            interval=window.interval,
+            timezone=window.timezone,
+            lookback_span=span,
+            range_start=range_start,
+            range_end=range_end,
+        )
+    else:
+        rows = await reader.fetch_all(
+            *build_previous_end_query(columns, window=window)
+        )
     index = _point_index(columns)
     found: dict[str, dict[datetime, float]] = {}
     for row in rows:

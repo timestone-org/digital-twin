@@ -16,7 +16,7 @@
 | **驱动**（driver） | 一种协议的实现 | ~~适配器~~（前端取数那侧才叫 provider） |
 | **会话**（session） | 一个数据源的一生：连 → 订阅/轮询 → 心跳 → 退避 → 拆 | |
 | **快照**（snapshot） | 点位的当前值，在 Redis 哈希里 | |
-| **归档**（archive） | 点位的历史值，在 TimescaleDB 超表里 | |
+| **归档**（archive） | 点位的历史值，在时序库里（TimescaleDB 超表或 TDengine 超级表） | |
 | **准入**（admission） | 一条读数够不够格进历史：首值 / 心跳 / 超死区 / 质量翻转 | |
 | **心跳补发**（heartbeat） | 在线订阅着却很久没变的点位，由归档缓冲每秒扫一遍主动补一行；时间戳落在「锚 + 整数个心跳」的网格上 | ~~结转~~（那是台账层被否掉的 LOCF，DATASET_DESIGN D3） |
 
@@ -52,7 +52,7 @@
 
 ```
 命令总线（停收新活） → 计划通知 → supervisor（拆会话 → 快照冲尾窗 → 让租约） → sink（停循环）
-  → 归档缓冲（冲尾帧进 Stream） → 归档 writer（把 Stream 排干进库） → 数据库 → Redis
+  → 归档缓冲（冲尾帧进 Stream） → 归档 writer（把 Stream 排干进库） → 数据库（及独立时序存储） → Redis
 ```
 
 ⚠ **让租约排在拆会话之后**，与通例的「先让位」相反：先让位会让热备在我们还握着现场会话时连上去，而**重复会话击穿设备的会话上限**正是本服务的头号故障（ARCHITECTURE §1）。多等的那一小会儿远比双份会话便宜。
@@ -123,3 +123,11 @@ HTTP 为只读 JSON 采集，支持常用认证与同响应多个 JSON Pointer �
 
 ⚠ 归档表里**不加 `protocol` 列**：它会破坏段键，而协议是数据源的属性，查得到，不必在每一行里重复。
 ⚠ 建表要求库里能装 `timescaledb` 扩展（迁移里 `CREATE EXTENSION IF NOT EXISTS`）。装不上就该响亮失败——退化成一张普通大表要等到几亿行才会被发现。
+
+### TDengine 归档引擎（`TIMESERIES_ENGINE=tdengine`）
+
+按 [ADR-0072](../../../docs/adr/0072-时序数据库扩展支持TDengine.md)，采集归档支持独立 TDengine 3.3 引擎，既可与 MySQL 组合部署，也可与 PostgreSQL 独立分库部署：
+
+- **超级表与确定性子表**：数据写入超级表 `collect_point_history`（列 `ts TIMESTAMP, value_num DOUBLE, value_text VARCHAR(65000), quality VARCHAR(16)`；标签 `source_id VARCHAR(36), point_code NCHAR(512)`）。子表名由 `timeseries.point_subtable_name(source_id, point_code)` 生成确定性、大小写敏感的 `cph_<sha256[:32]>`，安全兼容特殊符号与大小写区分。
+- **Keep-First 幂等与 STMT2 批写**：`TdenginePointHistoryStore` 实现 `HistoryStore` 协议。每批先严格校验 `source_id`/`point_code`/`ts`/`quality`/`value_text`（UTF-8 ≤ 65000 字节），批内按到达顺序 Keep-First 去重；随后通过 L1 超级表 `LAST(ts)` 缓存分片并发查询跳过单调新写子表，仅对 `min(batch_ts) <= last_ts` 的碰撞子表执行 L2 精确判重（窄窗按超级表区间分片查询，宽跨度回退单子表 `WHERE ts IN (...)`），过滤后按 `ts ASC` 排序经 STMT2 多子表批量落库并返回真实新增行数。
+- **毒行隔离与连接生命周期**：数据类异常（`ValueError` 及 `TdengineError.is_data_error`）触发 `ArchiveWriter` 逐行隔离丢弃；连接/超时异常保留条目在 Redis Stream 下拍重试。`container.py` 在 TDengine 模式下装配 `AsyncTdengineClient`（不建 SQLAlchemy `timeseries_database`），`app.py` 挂接 `timeseries` 就绪探针、启动自检与 `timeseries_client` 关停钩子（排在 `archive_writer` 之后、`redis` 之前）。建库与超级表 DDL 由 `server/deploy/tier_bootstrap.py` 幂等自举（[ADR-0058](../../../docs/adr/0058-数据库迁移由单一部署作业调度.md)）。

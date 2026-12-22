@@ -3,7 +3,7 @@
 import asyncio
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -15,7 +15,6 @@ from platform_server.apps.dataset.crud import (
     RecordWindow,
     record_crud,
 )
-from platform_server.apps.dataset.crud.session_route import record_session_of
 from platform_server.apps.dataset.models import DatasetColumn, DatasetRecord
 from platform_server.apps.dataset.schemas import (
     OverrideBulkClearIn,
@@ -70,7 +69,7 @@ async def write_overrides(
     )
     record.overrides_json = _merged(record, entries, dropped) or None
     await recompute_row(session, scope, record)
-    await record_session_of(session).flush()
+    await record_crud.save_one(session, record)
     mark_dirty(session, writer.dirty, table.code)
     cleared = sorted(before - set(record.overrides_json or {}))
     _log_write(table.id, record, written=sorted(entries), cleared=cleared)
@@ -107,7 +106,7 @@ async def clear_overrides(
     if cleared:
         record.overrides_json = remaining or None
         await recompute_row(session, scope, record)
-        await record_session_of(session).flush()
+        await record_crud.save_one(session, record)
         mark_dirty(session, writer.dirty, table.code)
     return await _override_out(session, scope, record, cleared)
 
@@ -128,7 +127,7 @@ async def clear_overrides_in_range(
     swept = await _sweep(session, table.id, payload)
     if not swept.rows:
         return _bulk_out(swept, RecomputeOutcome(0, 0, False, 0))
-    await record_session_of(session).flush()
+    await record_crud.save_many(session, swept.modified)
     mark_dirty(session, writer.dirty, table.code)
     outcome = await recompute_range(
         session,
@@ -151,6 +150,7 @@ class _Swept:
     cells: int = 0
     is_truncated: bool = False
     earliest: datetime | None = None
+    modified: list[DatasetRecord] = field(default_factory=list[DatasetRecord])
 
 
 async def _sweep(
@@ -194,6 +194,7 @@ def _strip(record: DatasetRecord, wanted: set[str], swept: _Swept) -> None:
     record.overrides_json = existing or None
     swept.rows += 1
     swept.cells += len(hit)
+    swept.modified.append(record)
     if swept.earliest is None:
         swept.earliest = record.ts
 

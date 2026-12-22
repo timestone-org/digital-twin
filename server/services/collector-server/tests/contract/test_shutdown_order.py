@@ -3,6 +3,8 @@
 顺序要求见 runtime-resilience §8 与 CONTEXT.md §4。
 """
 
+from pydantic import SecretStr
+
 from collector_server.app import hooks_of
 from collector_server.container import build_container
 from collector_server.settings import Settings
@@ -141,3 +143,95 @@ def test_archive_writer_binds_supervisor_leadership(
     """
     container = build_container(settings)
     assert container.writer._leadership is container.supervisor
+
+
+def _tdengine_settings(settings: Settings) -> Settings:
+    """基于默认测试配置构造 TDengine 独立时序库配置。Args: settings。"""
+    return settings.model_copy(
+        update={
+            "timeseries_engine": "tdengine",
+            "timeseries_host": "127.0.0.1",
+            "timeseries_port": 16041,
+            "timeseries_user": "root",
+            "timeseries_password": SecretStr("taosdata"),
+            "timeseries_db": "dt_ts",
+        }
+    )
+
+
+def _dedicated_timescaledb_settings(settings: Settings) -> Settings:
+    """基于默认测试配置构造独立 TimescaleDB 配置。Args: settings。"""
+    return settings.model_copy(
+        update={
+            "timeseries_engine": "timescaledb",
+            "timeseries_host": "127.0.0.1",
+            "timeseries_port": 5433,
+            "timeseries_user": "ts_user",
+            "timeseries_password": SecretStr("ts_pass"),
+            "timeseries_db": "dt_ts",
+        }
+    )
+
+
+async def test_tdengine_shutdown_places_client_between_writer_and_redis(
+    settings: Settings,
+) -> None:
+    """验证 TDengine 模式关停钩子排在归档写入器之后与 Redis 之前。
+
+    Args: settings。
+    """
+    container = build_container(_tdengine_settings(settings))
+    try:
+        hooks = hooks_of(container)
+        ordered = sorted(hooks, key=lambda hook: hook.shutdown_order)
+        stopped = [hook.name for hook in ordered if hook.shutdown is not None]
+        assert stopped == [
+            "command_bus",
+            "plan_notifications",
+            "supervisor",
+            "snapshot_sink",
+            "archive_buffer",
+            "archive_writer",
+            "database",
+            "timeseries_client",
+            "redis",
+        ]
+        assert stopped.index("archive_writer") < stopped.index(
+            "timeseries_client"
+        )
+        assert stopped.index("timeseries_client") < stopped.index("redis")
+    finally:
+        assert container.timeseries_client is not None
+        await container.timeseries_client.dispose()
+
+
+async def test_dedicated_timescaledb_shuts_down_between_writer_and_redis(
+    settings: Settings,
+) -> None:
+    """验证独立 TimescaleDB 模式关停钩子排在归档写入器之后与 Redis 之前。
+
+    Args: settings。
+    """
+    container = build_container(_dedicated_timescaledb_settings(settings))
+    try:
+        hooks = hooks_of(container)
+        ordered = sorted(hooks, key=lambda hook: hook.shutdown_order)
+        stopped = [hook.name for hook in ordered if hook.shutdown is not None]
+        assert stopped == [
+            "command_bus",
+            "plan_notifications",
+            "supervisor",
+            "snapshot_sink",
+            "archive_buffer",
+            "archive_writer",
+            "database",
+            "timeseries_database",
+            "redis",
+        ]
+        assert stopped.index("archive_writer") < stopped.index(
+            "timeseries_database"
+        )
+        assert stopped.index("timeseries_database") < stopped.index("redis")
+    finally:
+        assert container.timeseries_database is not None
+        await container.timeseries_database.dispose()

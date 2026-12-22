@@ -262,6 +262,9 @@ async def _run_passes(
         externals=await load_external_rows(session, scope, span),
         models=scope.models,
     )
+    before = [
+        (record.computed_json, record.compute_error) for record in targets
+    ]
     has_async = _has_async_models(batch.models)
     await _collect_predictions(session, scope, targets, batch)
     failed = 0
@@ -271,6 +274,16 @@ async def _run_passes(
         failed, has_changed = await _one_pass(session, scope, targets, batch)
         if not has_changed:
             break
+    dirty_targets = [
+        record
+        for record, (old_computed, old_error) in zip(
+            targets, before, strict=True
+        )
+        if record.computed_json != old_computed
+        or record.compute_error != old_error
+    ]
+    if dirty_targets:
+        await record_crud.save_many(session, dirty_targets)
     return failed
 
 

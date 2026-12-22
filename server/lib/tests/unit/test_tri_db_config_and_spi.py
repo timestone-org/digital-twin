@@ -92,17 +92,17 @@ class _DummyTimeSeriesAdapter:
     @property
     def name(self) -> str:
         """返回示例时序引擎名称。"""
-        return "tdengine"
+        return "influxdb"
 
     @property
     def backend_names(self) -> tuple[str, ...]:
         """返回示例时序引擎后端名称。"""
-        return ("taosws", "tdengine")
+        return ("influxdb",)
 
     @property
     def default_port(self) -> int:
         """返回示例时序引擎默认端口。"""
-        return 6041
+        return 8086
 
     @property
     def capabilities(self) -> TimeSeriesCapabilities:
@@ -128,7 +128,7 @@ class _DummyTimeSeriesAdapter:
         Args: endpoint。
         """
         return (
-            f"taosws://{endpoint.user}:{endpoint.password}"
+            f"influxdb://{endpoint.user}:{endpoint.password}"
             f"@{endpoint.host}:{endpoint.port}/{endpoint.database}"
         )
 
@@ -220,7 +220,7 @@ class _DummyVectorAdapter:
 
 def test_timeseries_registry_builtin_and_extension() -> None:
     """验证时序引擎注册表的内置适配器、能力声明与扩展登记。"""
-    assert supported_timeseries_engines() == ("timescaledb",)
+    assert supported_timeseries_engines() == ("timescaledb", "tdengine")
     adapter = get_timeseries_adapter("timescaledb")
     assert isinstance(adapter, TimeSeriesDialectAdapter)
     assert adapter.capabilities == TIMESCALEDB_CAPABILITIES
@@ -252,10 +252,17 @@ def test_timeseries_registry_builtin_and_extension() -> None:
         adapter.session_init_statements(PoolProfile(), search_path=None) == ()
     )
 
+    tdengine = get_timeseries_adapter("tdengine")
+    assert tdengine.default_port == 6041
+    assert tdengine.has_sqlalchemy_engine is False
+    assert (
+        resolve_timeseries_adapter("taosws://u:p@h:6041/db").name == "tdengine"
+    )
+
     extended = TimeSeriesRegistry().with_adapters(_DummyTimeSeriesAdapter())
-    assert extended.names() == ("timescaledb", "tdengine")
-    assert extended.get("tdengine").default_port == 6041
-    assert extended.resolve("taosws://u:p@h:6041/db").name == "tdengine"
+    assert extended.names() == ("timescaledb", "tdengine", "influxdb")
+    assert extended.get("influxdb").default_port == 8086
+    assert extended.resolve("influxdb://u:p@h:8086/db").name == "influxdb"
 
     with pytest.raises(UnsupportedTimeSeriesEngine):
         get_timeseries_adapter("unknown_ts")
@@ -319,6 +326,7 @@ def test_tri_db_colocated_pg_mode_reuses_relational_endpoint() -> None:
     assert settings.db_engine == "postgresql"
     assert settings.resolved_port() == 5432
     assert settings.has_dedicated_timeseries_db() is False
+    assert settings.timeseries_endpoint() is None
     assert settings.has_dedicated_vector_db() is False
     assert settings.timeseries_dsn() == settings.dsn()
     assert settings.vector_dsn() == settings.dsn()
@@ -368,6 +376,11 @@ def test_tri_db_fully_separated_mysql_timescale_pgvector() -> None:
         "platform": "dt_platform",
     }
     assert settings.has_dedicated_timeseries_db() is True
+    endpoint = settings.timeseries_endpoint()
+    assert endpoint is not None
+    assert endpoint.host == "ts.internal"
+    assert endpoint.port == 15432
+    assert endpoint.database == "ts_db"
     assert settings.has_dedicated_vector_db() is True
     assert (
         settings.timeseries_dsn()

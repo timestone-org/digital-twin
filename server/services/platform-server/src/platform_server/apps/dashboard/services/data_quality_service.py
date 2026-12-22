@@ -14,7 +14,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import AppError
-from platform_server.apps.collect.services import history_service
+from platform_server.apps.collect.services import (
+    StructuredHistoryReader,
+    history_service,
+)
 from platform_server.apps.collect.services.point_catalog import (
     PointSpec,
     read_point_specs,
@@ -30,42 +33,25 @@ from platform_server.apps.dashboard.schemas.batch_bindings import (
     DataQualityState,
     DataQualitySummaryOut,
 )
-from platform_server.apps.dashboard.services.binding_rows import (
-    resolve_twin2d_binding_rows,
-    resolve_twin3d_binding_rows,
-)
 from platform_server.apps.dashboard.services.dashboard_service import (
     require_dashboard,
+)
+from platform_server.apps.dashboard.services.data_quality_slots import (
+    SlotMeta,
+    parse_precision,
+    slot_meta_map,
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
     load_state,
 )
 from platform_server.apps.dataset.services import record_read
+from timeseries import InvalidNodeKey, split_node_key
 
 _GOOD_QUALITIES = frozenset({"good", "ok"})  # 正常质量字面量集合
 _DATASET_KEY_PARTS = 3  # 台账键标准分段数
 _STALE_TOLERANCE_MS = 60_000  # 聚合台账陈旧容差毫秒数
-_MAX_PRECISION = 8  # 允许的最大小数位数
 _MIN_BINARY_INPUTS = 2  # 二元派生公式最少输入项数
-_CONFIG_ARRAY_KEYS = (  # 常见数组配置键
-    "cells",
-    "series",
-    "items",
-    "metrics",
-    "gauges",
-)
-
-
-@dataclass(frozen=True)
-class _SlotMeta:
-    """记录单个槽位的实体归属、展示标签、单位与默认小数位数。"""
-
-    entity_id: str | None
-    entity_label: str | None
-    slot_label: str
-    unit: str | None
-    precision: int | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +74,9 @@ class _QualityContext:
     sample_values: Mapping[str, JsonValue]
     point_specs: Mapping[str, PointSpec]
     history_source: history_service.HistorySource | None
+    prefetched_points: (
+        Mapping[str, history_service.HistoryPointOut | None] | None
+    )
     dataset_cache: dict[str, record_read.LatestByCode | None]
     can_view_collect: bool
     can_view_dataset: bool
@@ -111,17 +100,6 @@ def _as_float(value: object) -> float | None:
     return None
 
 
-def _as_precision(value: object) -> int | None:
-    """解析合法小数位数（0..8），其余返回 None。Args: value。"""
-    if (
-        isinstance(value, int)
-        and not isinstance(value, bool)
-        and 0 <= value <= _MAX_PRECISION
-    ):
-        return value
-    return None
-
-
 def apply_binding_transform(
     value: object, transform: Mapping[str, Any] | None
 ) -> tuple[object, int | None]:
@@ -131,7 +109,7 @@ def apply_binding_transform(
     """
     if transform is None:
         return value, None
-    precision = _as_precision(transform.get("round"))
+    precision = parse_precision(transform.get("round"))
     number = _as_float(value)
     if number is None:
         return value, precision
@@ -169,153 +147,6 @@ def format_display_text(
     else:
         text = str(value)
     return f"{text} {unit}".strip() if unit else text
-
-
-def _twin2d_slot_formats(
-    node: DashboardNode,
-) -> dict[str, tuple[str | None, int | None]]:
-    """提取 2D 孪生节点各槽位声明的显示单位与精度。Args: node。"""
-    scene = (node.config_json or {}).get("twin2d")
-    if not isinstance(scene, dict):
-        return {}
-    typed_scene = cast(dict[str, Any], scene)
-    style_formats: dict[tuple[str, str], tuple[str | None, int | None]] = {}
-    for style in cast(list[object], typed_scene.get("styles") or []):
-        if not isinstance(style, dict):
-            continue
-        style_map = cast(dict[str, Any], style)
-        style_id = str(style_map.get("id") or "")
-        for slot in cast(list[object], style_map.get("slots") or []):
-            if not isinstance(slot, dict):
-                continue
-            slot_map = cast(dict[str, Any], slot)
-            key = str(slot_map.get("key") or "")
-            unit = str(slot_map.get("unit") or "").strip() or None
-            precision = _as_precision(
-                slot_map.get("precision", slot_map.get("decimals"))
-            )
-            if key and (unit is not None or precision is not None):
-                style_formats[(style_id, key)] = (unit, precision)
-    formats: dict[str, tuple[str | None, int | None]] = {}
-    table = resolve_twin2d_binding_rows(typed_scene)
-    node_styles = {
-        str(cast(dict[str, Any], entry).get("id") or ""): str(
-            cast(dict[str, Any], entry).get("styleId") or ""
-        )
-        for entry in cast(list[object], typed_scene.get("nodes") or [])
-        if isinstance(entry, dict)
-    }
-    for row in table.rows:
-        style_id = node_styles.get(row.entity_id, "")
-        if (style_id, row.entity_slot) in style_formats:
-            for sub_slot in row.sub_slots:
-                formats[f"{row.slot_key}[{row.index}].{sub_slot}"] = (
-                    style_formats[(style_id, row.entity_slot)]
-                )
-    return formats
-
-
-def _config_array_slot_meta(
-    config: Mapping[str, Any],
-) -> dict[str, _SlotMeta]:
-    """从常规模块数组配置（cells/series/items 等）提取槽位标签、单位与精度。
-
-    Args: config。
-    """
-    fallback_unit = str(config.get("unit") or "").strip() or None
-    fallback_precision = _as_precision(
-        config.get("precision", config.get("decimals"))
-    )
-    result: dict[str, _SlotMeta] = {}
-    for array_key in _CONFIG_ARRAY_KEYS:
-        raw_items = config.get(array_key)
-        if not isinstance(raw_items, list):
-            continue
-        for index, raw_entry in enumerate(cast(list[object], raw_items)):
-            if not isinstance(raw_entry, dict):
-                continue
-            entry = cast(dict[str, Any], raw_entry)
-            label = str(
-                entry.get("label")
-                or entry.get("name")
-                or entry.get("title")
-                or f"{array_key}[{index}]"
-            )
-            unit = str(entry.get("unit") or "").strip() or fallback_unit
-            precision = _as_precision(
-                entry.get("precision", entry.get("decimals"))
-            )
-            slot_meta = _SlotMeta(
-                entity_id=None,
-                entity_label=label,
-                slot_label=label,
-                unit=unit,
-                precision=(
-                    precision if precision is not None else fallback_precision
-                ),
-            )
-            result[f"{array_key}[{index}].value"] = slot_meta
-    if fallback_unit is not None or fallback_precision is not None:
-        result.setdefault(
-            "value",
-            _SlotMeta(
-                entity_id=None,
-                entity_label=None,
-                slot_label="value",
-                unit=fallback_unit,
-                precision=fallback_precision,
-            ),
-        )
-    return result
-
-
-def _slot_meta_map(node: DashboardNode) -> dict[str, _SlotMeta]:
-    """构建节点 field_key 到实体、标签、单位与精度的元数据索引。Args: node。"""
-    config = node.config_json or {}
-    if node.module_type == "twin-2d-view" and isinstance(
-        config.get("twin2d"), dict
-    ):
-        formats = _twin2d_slot_formats(node)
-        table = resolve_twin2d_binding_rows(
-            cast(dict[str, Any], config["twin2d"])
-        )
-        mapping: dict[str, _SlotMeta] = {}
-        for row in table.rows:
-            for sub_slot in row.sub_slots:
-                key = f"{row.slot_key}[{row.index}].{sub_slot}"
-                unit, precision = formats.get(key, (None, None))
-                mapping[key] = _SlotMeta(
-                    entity_id=(
-                        f"{row.entity_id}::{row.entity_slot}"
-                        if row.entity_slot
-                        else row.entity_id
-                    ),
-                    entity_label=row.label,
-                    slot_label=row.entity_slot or sub_slot,
-                    unit=unit,
-                    precision=precision,
-                )
-        return mapping
-    if node.module_type == "twin-view" and isinstance(config.get("twin"), dict):
-        table = resolve_twin3d_binding_rows(
-            cast(dict[str, Any], config["twin"])
-        )
-        mapping_3d: dict[str, _SlotMeta] = {}
-        for row in table.rows:
-            for sub_slot in row.sub_slots:
-                key = f"{row.slot_key}[{row.index}].{sub_slot}"
-                mapping_3d[key] = _SlotMeta(
-                    entity_id=(
-                        f"{row.entity_id}::{row.entity_slot}"
-                        if row.entity_slot
-                        else row.entity_id
-                    ),
-                    entity_label=row.label,
-                    slot_label=row.entity_slot or sub_slot,
-                    unit=None,
-                )
-        return mapping_3d
-    return _config_array_slot_meta(config)
 
 
 def _eval_computed(
@@ -356,16 +187,10 @@ def _eval_computed(
     return numbers[0]
 
 
-async def _fetch_point_sample(
-    history_source: history_service.HistorySource | None, node_key: str
+def _classify_point_sample(
+    point: history_service.HistoryPointOut | None,
 ) -> tuple[DataQualityState, JsonValue | None, str | None, str | None]:
-    """读取单点最近归档样本并判定质量状态。Args: history_source, node_key。"""
-    if history_source is None:
-        return "no_sample", None, None, None
-    try:
-        point = await history_service.latest_record(history_source, node_key)
-    except (AppError, SQLAlchemyError, ValueError):
-        return "invalid_source", None, None, None
+    """将单点归档样本转换为质检状态与读数字段。Args: point。"""
     if point is None:
         return "no_sample", None, None, None
     quality = str(point.quality)
@@ -378,6 +203,28 @@ async def _fetch_point_sample(
         quality,
         point.ts.isoformat(),
     )
+
+
+async def _fetch_point_sample(
+    history_source: history_service.HistorySource | None,
+    node_key: str,
+    prefetched: (
+        Mapping[str, history_service.HistoryPointOut | None] | None
+    ) = None,
+) -> tuple[DataQualityState, JsonValue | None, str | None, str | None]:
+    """读取单点最近归档样本并判定质量状态，优先命中整屏批量预取缓存。
+
+    Args: history_source, node_key, prefetched。
+    """
+    if prefetched is not None and node_key in prefetched:
+        return _classify_point_sample(prefetched[node_key])
+    if history_source is None:
+        return "no_sample", None, None, None
+    try:
+        point = await history_service.latest_record(history_source, node_key)
+    except (AppError, SQLAlchemyError, ValueError):
+        return "invalid_source", None, None, None
+    return _classify_point_sample(point)
 
 
 async def _eval_dataset_sample(
@@ -472,7 +319,9 @@ async def _read_point_binding(
             unit=default_unit,
         )
     state, raw_value, quality, ts_text = await _fetch_point_sample(
-        quality_context.history_source, source_ref
+        quality_context.history_source,
+        source_ref,
+        quality_context.prefetched_points,
     )
     unit = default_unit
     if not unit and source_ref in quality_context.point_specs:
@@ -540,7 +389,7 @@ async def _read_dataset_binding(
 async def _read_binding_outcome(
     session: AsyncSession,
     binding: DashboardBinding,
-    meta: _SlotMeta,
+    meta: SlotMeta,
     quality_context: _QualityContext,
     resolved_by_slot: Mapping[str, object],
 ) -> _ReadingOutcome:
@@ -575,7 +424,7 @@ async def _evaluate_binding_item(
     session: AsyncSession,
     node: DashboardNode,
     binding: DashboardBinding,
-    meta: _SlotMeta,
+    meta: SlotMeta,
     quality_context: _QualityContext,
     resolved_by_slot: Mapping[str, object],
 ) -> DataQualityItemOut:
@@ -670,11 +519,11 @@ async def _inspect_node_items(
 
     Args: session, node, state, payload, quality_context。
     """
-    meta_map = _slot_meta_map(node)
+    meta_map = slot_meta_map(node)
     default_unit = (
         str((node.config_json or {}).get("unit") or "").strip() or None
     )
-    default_precision = _as_precision(
+    default_precision = parse_precision(
         (node.config_json or {}).get(
             "precision", (node.config_json or {}).get("decimals")
         )
@@ -693,7 +542,7 @@ async def _inspect_node_items(
         bound_keys.add(binding.field_key)
         meta = meta_map.get(
             binding.field_key,
-            _SlotMeta(
+            SlotMeta(
                 entity_id=None,
                 entity_label=None,
                 slot_label=binding.field_key,
@@ -733,6 +582,61 @@ async def _inspect_node_items(
                 )
             )
     return items
+
+
+def _collect_valid_point_refs(
+    target_nodes: Sequence[DashboardNode],
+    state: DashboardState,
+    sample_values: Mapping[str, JsonValue],
+) -> list[str]:
+    """提取待批量查询且非模拟、格式合法的点位节点键列表。
+
+    Args: target_nodes, state, sample_values。
+    """
+    keys: list[str] = []
+    seen: set[str] = set()
+    for node in target_nodes:
+        for binding in state.bindings_of(node.id):
+            if binding.source_kind not in {"opcua", "archive"}:
+                continue
+            detail = binding.detail_json or {}
+            source_ref = (
+                str(detail.get("node_key") or "")
+                if binding.source_kind == "archive"
+                else (binding.node_key or "")
+            )
+            if (
+                not source_ref
+                or source_ref in sample_values
+                or source_ref in seen
+            ):
+                continue
+            try:
+                split_node_key(source_ref)
+            except InvalidNodeKey:
+                continue
+            seen.add(source_ref)
+            keys.append(source_ref)
+    return keys
+
+
+async def _prefetch_latest_points(
+    history_source: history_service.HistorySource | None,
+    node_keys: Sequence[str],
+) -> dict[str, history_service.HistoryPointOut | None] | None:
+    """当历史源支持批量最新查询时一次性预取整屏点位最新样本。
+
+    Args: history_source, node_keys。
+    """
+    if not node_keys or not isinstance(history_source, StructuredHistoryReader):
+        return None
+    try:
+        fetched = await history_service.latest_records(
+            history_source, node_keys
+        )
+    except (AppError, SQLAlchemyError, ValueError):
+        return None
+    return {key: fetched.get(key) for key in node_keys}
 
 
 async def inspect_data_quality(
@@ -775,10 +679,21 @@ async def inspect_data_quality(
         )
     except SQLAlchemyError:
         point_specs = {}
+    prefetched_points = (
+        await _prefetch_latest_points(
+            history_source,
+            _collect_valid_point_refs(
+                target_nodes, state, payload.sample_values
+            ),
+        )
+        if can_view_collect
+        else None
+    )
     quality_context = _QualityContext(
         sample_values=payload.sample_values,
         point_specs=point_specs,
         history_source=history_source,
+        prefetched_points=prefetched_points,
         dataset_cache={},
         can_view_collect=can_view_collect,
         can_view_dataset=can_view_dataset,
