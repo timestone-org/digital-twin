@@ -12,7 +12,7 @@ from pydantic import Field, JsonValue
 
 from lib.auth import CallerContext
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
-from platform_server.apps.mcp.binding_status import probe_node
+from platform_server.apps.mcp.binding_status import ProbeOptions, probe_node
 from platform_server.apps.mcp.candidates import candidate
 from platform_server.apps.mcp.catalog import Catalog
 from platform_server.apps.mcp.feedback import InputIssue
@@ -281,6 +281,7 @@ async def _render_document(
     extra = bool(
         preview.changes
         or preview.focus_node_id
+        or preview.focus_entity_id
         or preview.should_diagnose
         or preview.should_probe_bindings
         or preview.sample_values
@@ -294,7 +295,17 @@ async def _render_document(
         if target is None:
             raise InputIssue("focus_node_id", "绑定核对需要本屏的目标节点")
         probe = await probe_node(
-            context.catalog, context.client, target, deadline_s=deadline_s
+            context.catalog,
+            context.client,
+            target,
+            deadline_s=deadline_s,
+            options=ProbeOptions(
+                authoring=context.catalog.authoring,
+                offset=preview.probe_offset,
+                limit=preview.probe_limit,
+                entity_id=preview.probe_entity_id,
+                field_key=preview.probe_field_key,
+            ),
         )
     view = (doc, preview.viewport, str(context.client.base_url))
     content = (

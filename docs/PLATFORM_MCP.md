@@ -29,7 +29,7 @@ bearer_token_env_var = "DIGITALTWIN_API_KEY"
 | 功能组 | 覆盖能力与典型操作 |
 | --- | --- |
 | `collection` | OPC UA / Modbus TCP / 西门子 S7 / HTTP 数据源管理、OPC UA TLS 服务端证书发现与客户端证书管理、测试连接、分页浏览地址、建点/CSV 批量导入/批量删点、语义搜点与向量索引状态/重建（`read_point_embeddings` / `rebuild_point_embeddings`）、点位历史与分桶聚合 |
-| `ledger` | 台账与列管理（`aggregate`/`manual` 与 8 种聚合口径）、列排序、公式校验与试算（`{col}` / `{table.col}` / `@code()` / `PREV` / 时间窗 / `PREDICT`）、记录录入与编辑、人工修正（`put_overrides` / `delete_overrides` / `clear_overrides`）、历史回填、公式重算、最新值与序列、公共公式库管理 |
+| `ledger` | 台账与列管理（`aggregate`/`manual` 与 8 种聚合口径）、列排序、公式校验与试算（`{col}` / `{table.col}` / `@code()` / `PREV` / 时间窗 / `PREDICT`）、记录录入与编辑、人工修正（`put_overrides` / `delete_overrides` / `clear_overrides`）、历史回填、公式重算、单表与多表批量最新值（`read_latest` / `read_batch_latest`）、序列、公共公式库管理 |
 | `equipment` | 车间/房间/空调台账与批量改派、外部 EMS 视图绑定、达标范围与两季达标策略、原始数据与房间实时读数、开机与关机事件批次/抽取/人工排除、历史开/关机预测补全与误差对比摘要、空调预测模型/试算/停机失标/开机推荐/自学习/工作流绑定/OPC UA 预测下发 |
 | `projects` | 大屏项目、项目主题与大屏模板管理、模板实例化 |
 | `design` | 模块清单、大屏元数据与外观（`theme_json` / `chrome_json`）、缩略图、节点 CRUD、整树替换、局部节点编辑与回执、大纲过滤、复制与导入导出 |
@@ -133,7 +133,7 @@ bearer_token_env_var = "DIGITALTWIN_API_KEY"
 - `dashboard_preview` 可传 `focus_node_id`、`diagnostics=true`、`sample_values`（`{node_key: 值}` 模拟点位读数）和临时 `changes`。补丁形如 `{"expected_version":21,"edits":[{"node_id":"<UUID>","set_config":{"gridColor":"#218dbb"},"patch_config":{"items[0].trueColor":"var(--state-success)","items[0].falseColor":"var(--state-danger)"}}]}`。基础版本须为实读值。返回候选 PNG、基础版本、字段差异和诊断；不会推进版本。`set_config` 合并指定顶层键（数组整项替换，修改 `twin` / `twin2d` 须使用 `set_config`）；`patch_config` 按点分与非负数组下标路径局部修补清单声明的嵌套对象或数组元素（不替换整数组）。可选 `geometry` 支持位置、尺寸、图层及显隐。
 - `design.list_nodes` 可通过 `query` 传 `module_type` 与 `client_key` 按类型或稳定键过滤完整节点（含 `config_json` 与绑定）。
 - 确定候选后，`platform_write` 调用 `design.apply_node_edits`，`body` 传同一 `changes`，并生成一次 UUID 作为 `idempotency_key`。回包丢失时，用 `design.read_edit_receipt` 按大屏 ID 和原 `command_id` 查回执；未查到时允许同键原参数重发。回执标记曾提交的版本，最新状态需读取结构核对。同键异参及过期基础版本是两种不同冲突。
-- 视觉检查报告越界、疑似遮挡、文本溢出和素材故障。用 `intentional_overlaps` 中的 `covered` / `covering` 节点 ID 对排除已知叠放。对指定节点启用 `probe_bindings=true` 通过账号原有业务权限核对前八项绑定，并明确是否截断。点位样本取最近归档，不能证明实时通道健康；静态配置模块可以没有绑定。
+- 视觉检查报告外层越界、疑似遮挡、文本溢出、素材故障，以及 2D 模块内部文本重叠、裁字、越界与重复/重叠设备。用 `intentional_overlaps` 中的 `covered` / `covering` 节点 ID 对排除已知叠放；用 `focus_entity_id` 裁切指定 2D 内部设备。对指定节点启用 `probe_bindings=true` 通过账号原有业务权限核对绑定样本，支持 `probe_offset`、`probe_limit`（1..50，默认 8）、`probe_entity_id` 与 `probe_field_key` 分页及过滤，并返回 `has_more`/`next_offset`、样本来源（点位取最近归档且显式标明非实时流，台账走 `ledger.read_batch_latest`）、质量与陈旧状态。静态配置模块可以没有绑定。
 
 预览的文档读取与可选绑定核对共用 4 秒，浏览器渲染最多 17 秒。文档读取超时则预览失败。可选核对超时时仍返回截图，`binding_status.state` 为 `timeout`，`truncated` 为 `true`，并保留已完成的槽位。历史点位从 `detail_json.node_key` 读取，缺失的键标记为 `invalid_node_key`。
 

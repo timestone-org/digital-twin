@@ -53,6 +53,13 @@ ALIASES: dict[str, tuple[str, ...]] = {  # 操作业务检索别名
     "ledger.cancel_backfill": ("取消回填",),
     "ledger.start_recompute": ("公式重算", "重算", "重新计算"),
     "ledger.read_recompute": ("重算进度", "重算状态"),
+    "ledger.read_batch_latest": (
+        "批量台账最新值",
+        "多台账最新值",
+        "台账最新值",
+        "批量最新值",
+        "batch-latest",
+    ),
     "equipment.put_ac_data_binding": ("空调绑定", "EMS视图", "空调数据源"),
     "equipment.put_metric_limits": ("达标范围", "上下限", "温湿度范围"),
     "equipment.put_compliance_policy": ("季节达标", "夏冬达标"),

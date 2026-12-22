@@ -148,11 +148,17 @@ _TOOLS_MANUAL_BASE: dict[str, object] = {  # 常驻工具总手册基础内容
                 "focus_node_id": (
                     "可选，按渲染后 DOM 裁切单节点；probe_bindings 必填。"
                 ),
+                "focus_entity_id": (
+                    "可选，按 2D 孪生内部设备 ID 裁切并聚焦内部视觉诊断。"
+                ),
                 "diagnostics": (
-                    "true 时输出越界、疑似遮挡、文本溢出与素材失败诊断。"
+                    "true 时输出越界、疑似遮挡、文本溢出、素材失败及 2D 内部"
+                    "文本重叠/裁字/越界/重复设备诊断。"
                 ),
                 "probe_bindings": (
-                    "true 时按账号权限核对目标节点前 8 项绑定的最新样本。"
+                    "true 时按账号权限核对目标节点绑定样本；可配合 "
+                    "probe_offset / probe_limit(1..50) / probe_entity_id / "
+                    "probe_field_key 分页与按实体/槽位过滤。"
                 ),
                 "intentional_overlaps": (
                     "已知合理叠放的 {covered, covering} 节点对。"
@@ -357,6 +363,11 @@ _LEDGER_MANUAL: dict[str, object] = {  # 台账领域专题手册
             "start_backfill 与 start_recompute 为异步任务且需 "
             "idempotency_key；轮询用 read_backfill / read_recompute，"
             "取消回填用 cancel_backfill。"
+        ),
+        "latestAndSeries": (
+            "单表最新值用 ledger.read_latest，多表按编码批量读取最新值用 "
+            "ledger.read_batch_latest（每次最多 100 个编码，重复编码自动去重，"
+            "未知编码返回 is_missing=true）；时间序列用 ledger.read_series。"
         ),
     },
 }

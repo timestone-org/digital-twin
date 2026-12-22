@@ -167,7 +167,9 @@ try {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   }
   const visual = input.inspect ? await page.evaluate(inspect, input.inspect) : null
-  if (input.inspect?.focus_node_id && !visual.clip) {
+  if (input.inspect?.focus_entity_id && !visual.clip) {
+    process.stdout.write(JSON.stringify({error:'目标内部设备不可见或位于视口外'}))
+  } else if (input.inspect?.focus_node_id && !visual.clip) {
     process.stdout.write(JSON.stringify({error:'目标节点不可见或位于视口外'}))
   } else {
     const png=await page.screenshot({ type:'png', animations:'disabled', timeout:4000, ...(visual?.clip?{clip:visual.clip}:{}) })

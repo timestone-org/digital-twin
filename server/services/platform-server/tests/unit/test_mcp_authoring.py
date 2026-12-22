@@ -82,13 +82,25 @@ async def test_dataset_probe_uses_the_matched_table(
     cat = Catalog(json.loads(_SCHEMAS.read_text()))
 
     def serve(request: httpx.Request) -> httpx.Response:
-        """返回数据表列表或计算值响应。Args: request。"""
-        data = (
-            {"items": [{"code": "meters", "id": "row"}]}
-            if request.url.path.endswith("dataset-tables")
-            else {"computed": {"kw": 0}, "ts": "2026-12-07T00:00:00Z"}
-        )
-        return httpx.Response(200, json={"data": data})
+        """返回批量台账最新值响应。Args: request。"""
+        assert request.url.path.endswith("/dataset-tables:batch-latest")
+        codes = json.loads(request.content)["codes"]
+        items = [
+            (
+                {
+                    "code": "meters",
+                    "ts": "2026-12-07T00:00:00Z",
+                    "values": {},
+                    "computed": {"kw": 0},
+                    "column_keys": ["kw"],
+                    "is_missing": False,
+                }
+                if item == "meters"
+                else {"code": item, "is_missing": True}
+            )
+            for item in codes
+        ]
+        return httpx.Response(200, json={"data": {"items": items}})
 
     async with httpx.AsyncClient(
         base_url="http://edge", transport=httpx.MockTransport(serve)
