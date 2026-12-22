@@ -38,6 +38,7 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "dataset-tables/{table_id}/backfill": "get post delete",
         "dataset-tables/{table_id}/recompute": "get",
         "dataset-tables/{table_id}:recompute": "post",
+        "dataset-tables:batch-latest": "post",
         "dataset-tables/{table_id}/latest": "get",
         "dataset-tables/{table_id}/series": "get",
         "formulas": "get post",
@@ -300,6 +301,7 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
     ("collection", "llm-point-embeddings:rebuild", "post"): (
         "rebuild_point_embeddings"
     ),
+    ("ledger", "dataset-tables:batch-latest", "post"): "read_batch_latest",
     ("equipment", "ac-units/{ac_unit_id}/data-bindings", "get"): (
         "list_ac_data_bindings"
     ),
@@ -510,6 +512,7 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
 }
 
 OPERATION_SUMMARIES: dict[str, str] = {  # 操作中文摘要映射
+    "ledger.read_batch_latest": "按编码批量读取多张台账的最新值",
     "equipment.list_ac_models": "空调预测模型列表",
     "equipment.get_ac_model": "空调预测模型详情",
     "equipment.delete_ac_model": "删除空调预测模型",
@@ -603,6 +606,7 @@ READ_POST_OPERATIONS: frozenset[str] = frozenset(  # 只读 POST 操作集合
         "collection.aggregate_history",
         "ledger.preview_formula",
         "ledger.validate_formula",
+        "ledger.read_batch_latest",
         "equipment.predict_with_ac_model",
         "equipment.predict_shutdown_loss",
         "equipment.recommend_with_ac_model",

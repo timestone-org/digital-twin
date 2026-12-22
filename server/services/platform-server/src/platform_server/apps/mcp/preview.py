@@ -60,17 +60,61 @@ class Preview(Arguments):
             "按运行时 DOM 裁切该节点可见区域；" "probe_bindings=true 时必填。"
         ),
     )
+    focus_entity_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=(
+            "可选：按 2D 孪生内部设备 ID 裁切画面并聚焦该设备的内部视觉诊断。"
+        ),
+    )
     should_diagnose: bool = Field(
         default=False,
         alias="diagnostics",
-        description="是否输出越界、疑似遮挡、文本溢出与同源素材故障诊断 JSON。",
+        description=(
+            "是否输出越界、疑似遮挡、文本溢出、素材故障及 2D 模块内部"
+            "文本重叠/裁字/越界/重复设备诊断 JSON。"
+        ),
     )
     should_probe_bindings: bool = Field(
         default=False,
         alias="probe_bindings",
         description=(
-            "需配合 focus_node_id。按当前账号读权限核对前 8 项绑定的"
-            "点位最近归档样本或台账最新值。"
+            "需配合 focus_node_id。按当前账号读权限分页或按实体/槽位过滤"
+            "核对绑定样本状态（点位取最近归档，台账走批量最新值）。"
+        ),
+    )
+    probe_offset: int = Field(
+        default=0,
+        ge=0,
+        le=10000,
+        description="可选：probe_bindings=true 时的分页起始偏移量（默认 0）。",
+    )
+    probe_limit: int = Field(
+        default=8,
+        ge=1,
+        le=50,
+        description=(
+            "可选：probe_bindings=true 时单次最多核对的绑定条数"
+            "（1..50，默认 8）。"
+        ),
+    )
+    probe_entity_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=(
+            "可选：probe_bindings=true 时按实体或槽位标识过滤"
+            "（如 b1 或 b1::pressure）。"
+        ),
+    )
+    probe_field_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description=(
+            "可选：probe_bindings=true 时按绑定槽键或其前缀过滤"
+            "（如 nodeValues[0].value 或 nodeValues）。"
         ),
     )
     intentional_overlaps: list[Overlap] = Field(
@@ -150,6 +194,7 @@ async def render(
                     by_alias=True,
                     include={
                         "focus_node_id",
+                        "focus_entity_id",
                         "should_diagnose",
                         "intentional_overlaps",
                     },
