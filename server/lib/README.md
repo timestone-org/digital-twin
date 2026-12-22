@@ -28,12 +28,13 @@
 ## 依赖 extras
 
 ```
-db     sqlalchemy / asyncpg / alembic
-mssql  pymssql（外部只读 SQL 源，自带 FreeTDS，不依赖系统 ODBC）
-redis  redis
-web    fastapi / uvicorn
-auth   pyjwt / argon2-cffi
-s3     boto3（S3 兼容字节面）
+db        sqlalchemy / asyncpg / alembic
+mssql     pymssql（外部只读 SQL 源，自带 FreeTDS，不依赖系统 ODBC）
+tdengine  taos-ws-py（时序库 WebSocket 驱动，Rust 预编译轮子，无 C 依赖）
+redis     redis
+web       fastapi / uvicorn
+auth      pyjwt / argon2-cffi
+s3        boto3（S3 兼容字节面）
 ```
 
 ## 对象存储错误

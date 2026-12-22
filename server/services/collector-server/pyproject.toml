@@ -4,13 +4,14 @@ version = "0.1.0"
 description = "连接现场数据源、订阅采样、写实时快照与历史归档的采集运行时。"
 requires-python = ">=3.12"
 dependencies = [
-    # ⚠ 三档一个都不能省，且必须自己声明：开发用的是 workspace 共享 venv，
+    # ⚠ 四档一个都不能省，且必须自己声明：开发用的是 workspace 共享 venv，
     # 别的服务装进来的包在本地和全部用例里都能 import 成功，只有按自己声明的
     # 依赖装的独立镜像会启动即崩（check_service_deps.py 守这条）。
-    #   db    —— 采集运行态表与迁移链（schema collect）
-    #   redis —— 选主租约、快照哈希、命令总线，见 CONTEXT.md §5
-    #   web   —— FastAPI 与 uvicorn，只用来挂 /health 与 /ready 探针
-    "lib[db,redis,web]",
+    #   db       —— 采集运行态表与迁移链（schema collect）
+    #   redis    —— 选主租约、快照哈希、命令总线，见 CONTEXT.md §5
+    #   tdengine —— TDengine 时序数据库 WebSocket 驱动（可选引擎路径）
+    #   web      —— FastAPI 与 uvicorn，只用来挂 /health 与 /ready 探针
+    "lib[db,redis,tdengine,web]",
     # 点位身份与归档值编解码的唯一真源，采集侧写、平台侧读（ADR-0004）
     "timeseries",
     # 计划、命令信封、快照键与运行态列名的唯一真源，与 platform 共用（ADR-0017）
