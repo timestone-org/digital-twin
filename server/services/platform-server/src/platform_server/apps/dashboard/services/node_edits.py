@@ -20,6 +20,7 @@ from platform_server.apps.dashboard.models import DashboardBinding, EditReceipt
 from platform_server.apps.dashboard.schemas.node_edits import (
     EditBatch,
     EditReceiptOut,
+    NodeEdit,
 )
 from platform_server.apps.dashboard.services.binding_remap import (
     apply_db_binding_remap,
@@ -36,8 +37,19 @@ from platform_server.apps.dashboard.services.edit_values import (
     apply_config_edit,
 )
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
+from platform_server.apps.dashboard.services.state import (
+    build_snapshot_document,
+    load_state,
+    record_snapshot,
+)
 
-__all__ = ["EditBatch", "EditIdentity", "apply_edits", "read_receipt"]
+__all__ = [
+    "EditBatch",
+    "EditIdentity",
+    "NodeEdit",
+    "apply_edits",
+    "read_receipt",
+]
 
 _GEOMETRY = {  # 几何属性与节点字段映射
     "x": "x_px",
@@ -122,8 +134,18 @@ async def apply_edits(
             )
         return _out(previous, is_replay=True)
     require_version(dashboard, batch.expected_version)
+    pre_state = await load_state(session, dashboard.id)
+    pre_document = build_snapshot_document(dashboard, pre_state)
     changed = await _apply_targets(session, identity.dashboard, batch, catalog)
     if changed:
+        record_snapshot(
+            session,
+            dashboard=dashboard,
+            state=pre_state,
+            source_action="pre_edit",
+            created_by=identity.caller,
+            document=pre_document,
+        )
         bump_version(dashboard)
     row = EditReceipt(
         dashboard_id=dashboard.id,

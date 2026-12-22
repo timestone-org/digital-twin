@@ -2,6 +2,7 @@
 
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -54,6 +55,7 @@ _TABLES: tuple[Table, ...] = tuple(  # 需复制到内存库的大屏表集合
         "dashboards",
         "dashboard_nodes",
         "dashboard_bindings",
+        "dashboard_snapshots",
     )
 )
 
@@ -101,6 +103,14 @@ async def open_engine() -> AsyncIterator[AsyncEngine]:
         await connection.run_sync(_sqlite_copy().create_all)
     yield engine
     await engine.dispose()
+
+
+@asynccontextmanager
+async def dashboard_sqlite_session() -> AsyncIterator[AsyncSession]:
+    """创建带完整大屏表的内存 SQLite 异步会话上下文。"""
+    async for engine in open_engine():
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            yield session
 
 
 @dataclass

@@ -371,6 +371,7 @@ _MODULE_CONSUMERS = frozenset(  # 消费模块契约的操作集合
     {
         "design.create_node",
         "design.apply_node_edits",
+        "design.check_candidate",
         "design.update_node",
         "design.replace_layout",
         "design.import_dashboard",
@@ -382,6 +383,7 @@ _DASHBOARD_APPEARANCE_OPS = frozenset(  # 涉及大屏外观契约的操作集�
     {
         "design.create_dashboard",
         "design.update_dashboard",
+        "design.check_candidate",
     }
 )
 _EFFECT_GUIDE_OPS = frozenset(  # 涉及模型特效手册的操作集合

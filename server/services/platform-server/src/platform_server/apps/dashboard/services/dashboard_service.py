@@ -40,6 +40,7 @@ from platform_server.apps.dashboard.services.state import (
     binding_drafts,
     load_state,
     node_drafts,
+    record_snapshot,
 )
 from platform_server.apps.dashboard.services.validation import (
     ValidationContext,
@@ -139,6 +140,13 @@ async def update_dashboard(
     dashboard = await locked_dashboard(session, dashboard_id)
     if payload.expected_version is not None:
         require_version(dashboard, payload.expected_version)
+    state = await load_state(session, dashboard.id)
+    record_snapshot(
+        session,
+        dashboard=dashboard,
+        state=state,
+        source_action="pre_update",
+    )
     changes = given_changes(payload)
     changes.pop("expected_version", None)
     dashboard_crud.apply_changes(dashboard, changes)

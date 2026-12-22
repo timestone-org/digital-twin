@@ -111,6 +111,10 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "dashboard-nodes/{node_id}": "get patch delete",
         "dashboards/{dashboard_id}:replace-layout": "post",
         "dashboards/{dashboard_id}:apply-node-edits": "post",
+        "dashboards/{dashboard_id}:check-candidate": "post",
+        "dashboards/{dashboard_id}/snapshots": "get post",
+        "dashboards/{dashboard_id}/snapshots/{snapshot_id}": "get",
+        "dashboards/{dashboard_id}/snapshots/{snapshot_id}:restore": "post",
         "dashboards/{dashboard_id}/node-outlines": "get",
         "dashboards/{dashboard_id}/edit-receipts/{command_id}": "get",
         "dashboards/{dashboard_id}:duplicate": "post",
@@ -302,6 +306,23 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
         "rebuild_point_embeddings"
     ),
     ("ledger", "dataset-tables:batch-latest", "post"): "read_batch_latest",
+    ("design", "dashboards/{dashboard_id}:check-candidate", "post"): (
+        "check_candidate"
+    ),
+    ("design", "dashboards/{dashboard_id}/snapshots", "get"): (
+        "list_snapshots"
+    ),
+    ("design", "dashboards/{dashboard_id}/snapshots", "post"): (
+        "create_snapshot"
+    ),
+    ("design", "dashboards/{dashboard_id}/snapshots/{snapshot_id}", "get"): (
+        "read_snapshot"
+    ),
+    (
+        "design",
+        "dashboards/{dashboard_id}/snapshots/{snapshot_id}:restore",
+        "post",
+    ): "restore_snapshot",
     ("equipment", "ac-units/{ac_unit_id}/data-bindings", "get"): (
         "list_ac_data_bindings"
     ),
@@ -513,6 +534,11 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
 
 OPERATION_SUMMARIES: dict[str, str] = {  # 操作中文摘要映射
     "ledger.read_batch_latest": "按编码批量读取多张台账的最新值",
+    "design.check_candidate": "对大屏候选修改执行影响分析与全链路预检",
+    "design.list_snapshots": "游标分页查询大屏可恢复历史快照列表",
+    "design.create_snapshot": "手动创建大屏可恢复版本快照",
+    "design.read_snapshot": "读取单条大屏快照详情（不含票据与凭据）",
+    "design.restore_snapshot": "按期望版本从历史快照恢复大屏并生成新版本",
     "equipment.list_ac_models": "空调预测模型列表",
     "equipment.get_ac_model": "空调预测模型详情",
     "equipment.delete_ac_model": "删除空调预测模型",
@@ -611,6 +637,7 @@ READ_POST_OPERATIONS: frozenset[str] = frozenset(  # 只读 POST 操作集合
         "equipment.predict_shutdown_loss",
         "equipment.recommend_with_ac_model",
         "design.export_dashboard",
+        "design.check_candidate",
         "modeling.validate_pipeline",
         "modeling.export_pipeline",
         "modeling.inspect_import",

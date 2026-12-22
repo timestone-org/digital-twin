@@ -1945,6 +1945,51 @@
         "title": "ApiResponse[BrowseOut]",
         "type": "object"
       },
+      "ApiResponse_CandidateCheckOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[CandidateCheckOut]",
+        "type": "object"
+      },
       "ApiResponse_CertificateDiscoveryOut_": {
         "properties": {
           "code": {
@@ -7435,6 +7480,186 @@
         "title": "ApiResponse[ShutdownPredictionSummaryOut]",
         "type": "object"
       },
+      "ApiResponse_SnapshotDetailOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[SnapshotDetailOut]",
+        "type": "object"
+      },
+      "ApiResponse_SnapshotListOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[SnapshotListOut]",
+        "type": "object"
+      },
+      "ApiResponse_SnapshotRestoreOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotRestoreOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[SnapshotRestoreOut]",
+        "type": "object"
+      },
+      "ApiResponse_SnapshotSummaryOut_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldErrorOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "trace_id": {
+            "default": "",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[SnapshotSummaryOut]",
+        "type": "object"
+      },
       "ApiResponse_SourceObjectsOut_": {
         "properties": {
           "code": {
@@ -10958,6 +11183,381 @@
           "rule"
         ],
         "type": "string"
+      },
+      "CandidateChangeSummaryOut": {
+        "description": "汇总候选修改对节点、绑定与大屏元数据的增删改集合。",
+        "properties": {
+          "added_binding_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Binding Keys",
+            "type": "array"
+          },
+          "added_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Node Ids",
+            "type": "array"
+          },
+          "metadata_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metadata Fields",
+            "type": "array"
+          },
+          "removed_binding_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Binding Keys",
+            "type": "array"
+          },
+          "removed_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Node Ids",
+            "type": "array"
+          },
+          "updated_binding_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Updated Binding Keys",
+            "type": "array"
+          },
+          "updated_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Updated Node Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "added_node_ids",
+          "removed_node_ids",
+          "updated_node_ids",
+          "added_binding_keys",
+          "removed_binding_keys",
+          "updated_binding_keys",
+          "metadata_fields"
+        ],
+        "title": "CandidateChangeSummaryOut",
+        "type": "object"
+      },
+      "CandidateCheckIn": {
+        "additionalProperties": false,
+        "description": "定义统一候选修改检查入参，支持局部编辑、整树替换与元数据补丁。",
+        "properties": {
+          "dashboard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateDashboardPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/NodeEdit"
+            },
+            "maxItems": 50,
+            "title": "Edits",
+            "type": "array"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "nodes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LayoutNodeIn"
+                },
+                "maxItems": 2000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nodes"
+          }
+        },
+        "title": "CandidateCheckIn",
+        "type": "object"
+      },
+      "CandidateCheckOut": {
+        "description": "定义统一候选修改检查的完整结果报告。",
+        "properties": {
+          "binding_remaps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Binding Remaps",
+            "type": "array"
+          },
+          "blocking_issues": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateIssueOut"
+            },
+            "title": "Blocking Issues",
+            "type": "array"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/CandidateChangeSummaryOut"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "interaction_refs": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateInteractionRefOut"
+            },
+            "title": "Interaction Refs",
+            "type": "array"
+          },
+          "is_ready": {
+            "title": "Is Ready",
+            "type": "boolean"
+          },
+          "style_impacts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Style Impacts",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateIssueOut"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dashboard_id",
+          "current_version",
+          "expected_version",
+          "is_ready",
+          "blocking_issues",
+          "warnings",
+          "changes",
+          "binding_remaps",
+          "style_impacts",
+          "interaction_refs"
+        ],
+        "title": "CandidateCheckOut",
+        "type": "object"
+      },
+      "CandidateDashboardPatch": {
+        "additionalProperties": false,
+        "description": "定义候选修改中大屏元数据、主题与联动规则的可选补丁。",
+        "properties": {
+          "chrome_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chrome Json"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "design_height": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 320.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Design Height"
+          },
+          "design_width": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 320.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Design Width"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "theme_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme Json"
+          }
+        },
+        "title": "CandidateDashboardPatch",
+        "type": "object"
+      },
+      "CandidateInteractionRefOut": {
+        "description": "记录候选联动规则中的节点与跨屏跳转引用核对结果。",
+        "properties": {
+          "action_type": {
+            "title": "Action Type",
+            "type": "string"
+          },
+          "rule_index": {
+            "title": "Rule Index",
+            "type": "integer"
+          },
+          "source_node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Node Id"
+          },
+          "target_dashboard_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Dashboard Ids",
+            "type": "array"
+          },
+          "target_node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Node Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rule_index",
+          "action_type"
+        ],
+        "title": "CandidateInteractionRefOut",
+        "type": "object"
+      },
+      "CandidateIssueOut": {
+        "description": "定义候选检查发现的单条阻断项或提示项。",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "blocking",
+              "warning"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "field",
+          "code",
+          "message"
+        ],
+        "title": "CandidateIssueOut",
+        "type": "object"
       },
       "CanvasOperatorOut": {
         "description": "包含画布观察能力的算子对外描述。",
@@ -31904,6 +32504,302 @@
         "title": "ShutdownPredictionSummaryOut",
         "type": "object"
       },
+      "SnapshotCreateIn": {
+        "additionalProperties": false,
+        "description": "定义手动创建大屏可恢复快照的请求参数。",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "title": "SnapshotCreateIn",
+        "type": "object"
+      },
+      "SnapshotDetailOut": {
+        "description": "定义大屏快照完整详情出参，不含公开票据与任何凭据。",
+        "properties": {
+          "binding_count": {
+            "title": "Binding Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "document_json": {
+            "additionalProperties": true,
+            "title": "Document Json",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "node_count": {
+            "title": "Node Count",
+            "type": "integer"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "source_action": {
+            "enum": [
+              "manual",
+              "pre_edit",
+              "pre_layout",
+              "pre_update",
+              "pre_node_update",
+              "pre_restore"
+            ],
+            "title": "Source Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "dashboard_id",
+          "row_version",
+          "schema_version",
+          "source_action",
+          "label",
+          "created_by",
+          "node_count",
+          "binding_count",
+          "created_at",
+          "document_json"
+        ],
+        "title": "SnapshotDetailOut",
+        "type": "object"
+      },
+      "SnapshotListOut": {
+        "description": "定义大屏快照游标分页列表出参。",
+        "properties": {
+          "has_more": {
+            "default": false,
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotSummaryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SnapshotListOut",
+        "type": "object"
+      },
+      "SnapshotRestoreIn": {
+        "additionalProperties": false,
+        "description": "定义从指定快照恢复大屏的请求参数。",
+        "properties": {
+          "expected_version": {
+            "description": "必须与当前大屏版本号一致，遇他人后续编辑返回 409 冲突",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：恢复前自动留存安全快照的备注标签",
+            "title": "Label"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "SnapshotRestoreIn",
+        "type": "object"
+      },
+      "SnapshotRestoreOut": {
+        "description": "定义从快照恢复大屏后的回执与最新完整大屏状态。",
+        "properties": {
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardOut"
+          },
+          "pre_restore_snapshot_id": {
+            "format": "uuid",
+            "title": "Pre Restore Snapshot Id",
+            "type": "string"
+          },
+          "restored_from_snapshot_id": {
+            "format": "uuid",
+            "title": "Restored From Snapshot Id",
+            "type": "string"
+          },
+          "restored_from_version": {
+            "title": "Restored From Version",
+            "type": "integer"
+          },
+          "saved_version": {
+            "title": "Saved Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "restored_from_snapshot_id",
+          "restored_from_version",
+          "pre_restore_snapshot_id",
+          "saved_version",
+          "dashboard"
+        ],
+        "title": "SnapshotRestoreOut",
+        "type": "object"
+      },
+      "SnapshotSummaryOut": {
+        "description": "定义大屏快照列表项摘要出参。",
+        "properties": {
+          "binding_count": {
+            "title": "Binding Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "dashboard_id": {
+            "format": "uuid",
+            "title": "Dashboard Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "node_count": {
+            "title": "Node Count",
+            "type": "integer"
+          },
+          "row_version": {
+            "title": "Row Version",
+            "type": "integer"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "source_action": {
+            "enum": [
+              "manual",
+              "pre_edit",
+              "pre_layout",
+              "pre_update",
+              "pre_node_update",
+              "pre_restore"
+            ],
+            "title": "Source Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "dashboard_id",
+          "row_version",
+          "schema_version",
+          "source_action",
+          "label",
+          "created_by",
+          "node_count",
+          "binding_count",
+          "created_at"
+        ],
+        "title": "SnapshotSummaryOut",
+        "type": "object"
+      },
       "SourceCreateIn": {
         "additionalProperties": false,
         "description": "新建数据源入参。",
@@ -41368,6 +42264,281 @@
         ]
       }
     },
+    "/api/v1/platform/dashboards/{dashboard_id}/snapshots": {
+      "get": {
+        "description": "按游标分页查询指定大屏的可恢复历史快照摘要列表。\n\nArgs: dashboard_id, session, _viewer, limit, cursor。",
+        "operationId": "list_dashboard_snapshots_api_v1_platform_dashboards__dashboard_id__snapshots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SnapshotListOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "大屏历史快照列表",
+        "tags": [
+          "dashboard"
+        ]
+      },
+      "post": {
+        "description": "为大屏当前已保存状态手动留存一条快照，支持 `Idempotency-Key`。\n\nArgs: dashboard_id, payload, session, write。",
+        "operationId": "create_dashboard_snapshot_api_v1_platform_dashboards__dashboard_id__snapshots_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SnapshotSummaryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "手动创建大屏快照",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}/snapshots/{snapshot_id}": {
+      "get": {
+        "description": "读取单条大屏快照的完整可恢复文档（不含公开票据与凭据）。\n\nArgs: dashboard_id, snapshot_id, session, _viewer。",
+        "operationId": "read_dashboard_snapshot_api_v1_platform_dashboards__dashboard_id__snapshots__snapshot_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SnapshotDetailOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "大屏历史快照详情",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}/snapshots/{snapshot_id}:restore": {
+      "post": {
+        "description": "按期望版本从历史快照恢复大屏并生成新版本，支持 `Idempotency-Key`。\n\nArgs: dashboard_id, snapshot_id, payload, session, write。",
+        "operationId": "restore_dashboard_snapshot_api_v1_platform_dashboards__dashboard_id__snapshots__snapshot_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotRestoreIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SnapshotRestoreOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "从历史快照恢复大屏",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
     "/api/v1/platform/dashboards/{dashboard_id}/thumbnail": {
       "get": {
         "description": "获取指定大屏缩略图，不存在时返回 404。\n\nArgs: dashboard_id, session, _viewer。",
@@ -41539,6 +42710,60 @@
           }
         },
         "summary": "按版本批量修改指定节点的配置和布局",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/platform/dashboards/{dashboard_id}:check-candidate": {
+      "post": {
+        "description": "对大屏候选修改执行只读影响分析与全链路预检，不写入数据库。\n\nArgs: dashboard_id, payload, session, context, _editor。",
+        "operationId": "check_dashboard_candidate_api_v1_platform_dashboards__dashboard_id__check_candidate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboard_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dashboard Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CandidateCheckOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "统一候选修改检查",
         "tags": [
           "dashboard"
         ]
