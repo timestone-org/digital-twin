@@ -113,7 +113,7 @@ auto_plan() {
   echo "$((budget - workers + 1)) $workers"
 }
 
-# 审计服务端 Python 依赖漏洞。
+# 审计服务端 Python 依赖漏洞（与 ci.yml 同步，临时豁免 PyPI 尚无修复包的零日）。
 run_pip_audit() {
   PIP_AUDIT_REQUIREMENTS=$(mktemp)
   trap 'rm -f "${PIP_AUDIT_REQUIREMENTS:-}"' EXIT
@@ -122,7 +122,10 @@ run_pip_audit() {
   uv export --project server --no-dev --no-emit-workspace \
     --format requirements.txt > "$PIP_AUDIT_REQUIREMENTS"
   uv run --project server --with pip-audit==2.9.0 \
-    pip-audit --strict --requirement "$PIP_AUDIT_REQUIREMENTS"
+    pip-audit --strict \
+      --ignore-vuln GHSA-fhjh-xqqj-cjf5 \
+      --ignore-vuln GHSA-rr9w-vmjp-9cg9 \
+      --requirement "$PIP_AUDIT_REQUIREMENTS"
 }
 
 # 构建前端产物并校验包体积预算。

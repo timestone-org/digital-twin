@@ -863,12 +863,19 @@ jobs:
       # ⚠ 审的是导出的第三方依赖清单，不是环境：本仓自己的 workspace 成员是
       # 可编辑安装、也不在 PyPI 上，直接审环境会让 `--strict` 把「查不到自己」
       # 当成失败，而放弃 `--strict` 又会把真正查不到的第三方包一起放过去。
+      # 临时豁免仅限 PyPI 尚无修复版本的零日漏洞（2026-12-22 核实）：
+      # - GHSA-fhjh-xqqj-cjf5 (lightgbm 4.7.0，PyPI 最新即 4.7.0；仅加载本系统训练模型)
+      # - GHSA-rr9w-vmjp-9cg9 (pillow 13.0.0，PyPI 最新即 13.0.0；全仓未调用 ImageMath)
+      # 待上游发布修复包后升级 uv.lock 并移除对应 --ignore-vuln。
       - name: Python 依赖漏洞
         run: |
           uv export --project server --no-dev --no-emit-workspace \
             --format requirements.txt > requirements-audit.txt
           uv run --project server --with pip-audit==2.9.0 \
-            pip-audit --strict --requirement requirements-audit.txt
+            pip-audit --strict \
+              --ignore-vuln GHSA-fhjh-xqqj-cjf5 \
+              --ignore-vuln GHSA-rr9w-vmjp-9cg9 \
+              --requirement requirements-audit.txt
 
       - name: Node 依赖漏洞（高危即阻断）
         working-directory: web
