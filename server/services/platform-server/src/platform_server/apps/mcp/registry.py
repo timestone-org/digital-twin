@@ -116,6 +116,9 @@ GROUPS: dict[str, dict[str, str]] = {  # 业务分组与允许的 HTTP 方法
         "dashboards/{dashboard_id}/snapshots/{snapshot_id}": "get",
         "dashboards/{dashboard_id}/snapshots/{snapshot_id}:restore": "post",
         "dashboards/{dashboard_id}:data-quality": "post",
+        "dashboards/{dashboard_id}:arrange-nodes": "post",
+        "dashboards/{dashboard_id}:clone-nodes": "post",
+        "dashboards/{dashboard_id}:mutate-config-rows": "post",
         "dashboards/{dashboard_id}/node-outlines": "get",
         "dashboards/{dashboard_id}/edit-receipts/{command_id}": "get",
         "dashboards/{dashboard_id}:duplicate": "post",
@@ -328,6 +331,15 @@ OPERATION_NAMES: dict[tuple[str, str, str], str] = {  # 路由短名显式映射
     ): "restore_snapshot",
     ("design", "dashboards/{dashboard_id}:data-quality", "post"): (
         "inspect_data_quality"
+    ),
+    ("design", "dashboards/{dashboard_id}:arrange-nodes", "post"): (
+        "arrange_nodes"
+    ),
+    ("design", "dashboards/{dashboard_id}:clone-nodes", "post"): (
+        "clone_nodes"
+    ),
+    ("design", "dashboards/{dashboard_id}:mutate-config-rows", "post"): (
+        "mutate_config_rows"
     ),
     ("bindings", "dashboards/{dashboard_id}:plan-bindings", "post"): (
         "plan_bindings"
@@ -554,6 +566,11 @@ OPERATION_SUMMARIES: dict[str, str] = {  # 操作中文摘要映射
     "design.inspect_data_quality": (
         "全屏数据质量与经变换单位精度后的最终显示值对照"
     ),
+    "design.arrange_nodes": (
+        "大屏画布同层对齐、等距分布、同尺寸、整理与层序调整"
+    ),
+    "design.clone_nodes": "复制节点样式、含绑定模块或容器子树并重定向内部引用",
+    "design.mutate_config_rows": "安全增删模块数组配置行并提示与迁移受影响绑定",
     "bindings.plan_bindings": "按稳定身份规划批量绑点与跨节点复制并预览冲突",
     "bindings.apply_bindings": "按期望版本整批原子提交绑点（任一冲突整批拒绝）",
     "equipment.list_ac_models": "空调预测模型列表",
