@@ -29,6 +29,8 @@ overrides:
   'brace-expansion@^2': '2.1.7'
   'cross-spawn@>=7.0.0 <7.1.2': '7.1.2'
   'ws@>=8.0.0 <8.23.0': '8.23.0'
+  # jsdom/vitest 传递依赖 parse5 需升级至 8.1.1+ 修复 GHSA-wp8c-jm64-5g84。
+  'parse5@>=7.0.0 <8.1.1': '8.1.1'
   # Umo 11.1.1 的浏览器产物不使用 Node 构建依赖 fast-glob。
   '@umoteam/editor@11.1.1>fast-glob': '-'
 
