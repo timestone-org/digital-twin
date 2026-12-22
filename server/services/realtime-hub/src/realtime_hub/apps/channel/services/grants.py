@@ -4,14 +4,13 @@ import hashlib
 
 from sqlalchemy.exc import IntegrityError
 
-from lib.db import Database
+from lib.db import Database, DbErrorKind, classify_db_error
 from lib.logging import get_logger
 from realtime_hub.apps.channel.crud import PublicGrantCrud, TopicCrud
 from realtime_hub.apps.channel.errors import TopicNotDeclared
 
 _logger = get_logger("realtime.grants")
 _TOPIC_FK_CONSTRAINT = "fk_public_grant_topic"  # 主题外键约束名
-_PG_FK_VIOLATION_SQLSTATE = "23503"  # PostgreSQL 外键违约状态码
 
 
 def ticket_fingerprint(ticket: str) -> str:
@@ -90,16 +89,12 @@ class PublicGrantRegistry:
 
 def _is_topic_fk_violation(error: IntegrityError) -> bool:
     """判断异常是否由主题外键约束违约引发。Args: error。"""
-    candidates = (error.orig, getattr(error.orig, "__cause__", None))
-    for item in candidates:
-        if item is None:
-            continue
-        constraint = getattr(item, "constraint_name", None)
-        if constraint == _TOPIC_FK_CONSTRAINT:
-            return True
-        if constraint is None and (
-            getattr(item, "sqlstate", None) == _PG_FK_VIOLATION_SQLSTATE
-            or getattr(item, "pgcode", None) == _PG_FK_VIOLATION_SQLSTATE
-        ):
-            return True
+    classified = classify_db_error(error)
+    if classified.constraint_name == _TOPIC_FK_CONSTRAINT:
+        return True
+    if (
+        classified.constraint_name is None
+        and classified.kind == DbErrorKind.FK_VIOLATION
+    ):
+        return True
     return _TOPIC_FK_CONSTRAINT in str(error.orig)

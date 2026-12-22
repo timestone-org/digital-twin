@@ -7,7 +7,7 @@ from typing import cast
 from sqlalchemy import ColumnElement, Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, dialect_name_of
 from platform_server.apps.modeling.models import (
     ModelingModelVersion,
     ModelingPipeline,
@@ -88,13 +88,33 @@ class TemplateCrud(CrudBase[ModelingTemplate]):
         self, session: AsyncSession, pipeline_id: uuid.UUID
     ) -> list[uuid.UUID]:
         """解除模板与来源流水线的关联并保留快照。Args: session, pipeline_id。"""
-        identities = await session.scalars(
-            update(ModelingTemplate)
-            .where(ModelingTemplate.pipeline_id == pipeline_id)
-            .values(pipeline_id=None, updated_at=ModelingTemplate.updated_at)
-            .returning(ModelingTemplate.id)
+        if dialect_name_of(session) == "postgresql":
+            identities = await session.scalars(
+                update(ModelingTemplate)
+                .where(ModelingTemplate.pipeline_id == pipeline_id)
+                .values(
+                    pipeline_id=None, updated_at=ModelingTemplate.updated_at
+                )
+                .returning(ModelingTemplate.id)
+            )
+            return sorted(identities.all())
+        matched = sorted(
+            (
+                await session.scalars(
+                    select(ModelingTemplate.id)
+                    .where(ModelingTemplate.pipeline_id == pipeline_id)
+                    .with_for_update()
+                )
+            ).all()
         )
-        return sorted(identities.all())
+        if not matched:
+            return []
+        await session.execute(
+            update(ModelingTemplate)
+            .where(ModelingTemplate.id.in_(matched))
+            .values(pipeline_id=None, updated_at=ModelingTemplate.updated_at)
+        )
+        return matched
 
 
 class InstanceCrud(CrudBase[ModelingInstance]):

@@ -7,22 +7,28 @@ from typing import TYPE_CHECKING
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Text,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from auth_server.apps.auth.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 
 if TYPE_CHECKING:
     from auth_server.apps.auth.models.permission import Permission
     from auth_server.apps.auth.models.role import Role
+
+_IDENTITY_KEY_MAX = 255  # 用户名与邮箱索引列最大长度
 
 
 class User(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -30,11 +36,15 @@ class User(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "auth_users"
 
-    username: Mapped[str] = mapped_column(Text, nullable=False)
-    email: Mapped[str] = mapped_column(Text, nullable=False)
+    username: Mapped[str] = mapped_column(
+        portable_key_string(_IDENTITY_KEY_MAX), nullable=False
+    )
+    email: Mapped[str] = mapped_column(
+        portable_key_string(_IDENTITY_KEY_MAX), nullable=False
+    )
     hashed_password: Mapped[str] = mapped_column(Text, nullable=False)
     refresh_generation: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     full_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -43,10 +53,10 @@ class User(UuidPrimaryKeyMixin, TimestampMixin, Base):
         Boolean, nullable=False, server_default=text("true")
     )
     last_login_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     role_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("auth.auth_roles.id", ondelete="RESTRICT"),
         nullable=False,
     )

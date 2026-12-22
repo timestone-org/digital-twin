@@ -8,10 +8,15 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.startups import SHARD_STATUSES, sql_values
 
@@ -25,11 +30,11 @@ class AcStartupShard(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hvac_ac_startup_shards"
 
     batch_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_startup_batches.id", ondelete="CASCADE"),
         nullable=False,
     )
-    month: Mapped[str] = mapped_column(Text, nullable=False)
+    month: Mapped[str] = mapped_column(portable_key_string(7), nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -40,10 +45,24 @@ class AcStartupShard(UuidPrimaryKeyMixin, TimestampMixin, Base):
             name="uq_hvac_ac_startup_shards_batch_id_month",
         ),
         CheckConstraint(f"status IN ({_STATUS_VALUES})", name="status_known"),
-        CheckConstraint("month ~ '^[0-9]{4}-[0-9]{2}$'", name="month_shaped"),
         CheckConstraint(
-            f"error IS NULL OR length(error) BETWEEN 1 AND "
-            f"{MAX_SHARD_ERROR_LENGTH}",
+            DialectSql(
+                postgresql="month ~ '^[0-9]{4}-[0-9]{2}$'",
+                mysql="REGEXP_LIKE(month, '^[0-9]{4}-[0-9]{2}$')",
+            ),
+            name="month_shaped",
+        ),
+        CheckConstraint(
+            DialectSql(
+                postgresql=(
+                    f"error IS NULL OR length(error) BETWEEN 1 AND "
+                    f"{MAX_SHARD_ERROR_LENGTH}"
+                ),
+                mysql=(
+                    f"error IS NULL OR char_length(error) BETWEEN 1 AND "
+                    f"{MAX_SHARD_ERROR_LENGTH}"
+                ),
+            ),
             name="error_sized",
         ),
     )

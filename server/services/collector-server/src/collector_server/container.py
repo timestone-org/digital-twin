@@ -46,12 +46,12 @@ from collector_server.apps.collect.services import (
 )
 from collector_server.commands import RedisCommandTransport
 from collector_server.lease import RedisLease
-from collector_server.settings import Settings
+from collector_server.settings import DB_SCHEMA, Settings
 from collector_server.snapshot import RedisSnapshotStore
 from collector_server.stream import RedisArchiveStream
 from collectwire import PlanSource
 from lib.cache import PubSub
-from lib.db import Database, PoolProfile
+from lib.db import Database
 
 DRIVER_TIMEOUTS = DriverTimeouts()  # 协议驱动默认超时预算
 
@@ -80,20 +80,37 @@ class Container:
     supervisor: CollectSupervisor
     plan_notifications: PlanNotifications
     consumer: CommandConsumer
+    timeseries_database: Database | None = None
+
+    @property
+    def resolved_timeseries_database(self) -> Database:
+        """返回采集归档写入使用的时序数据库连接池。"""
+        return self.timeseries_database or self.database
 
 
 def _build_database(settings: Settings) -> Database:
-    """根据配置构建数据库连接池管理器。Args: settings。"""
+    """根据配置构建关系数据库连接池管理器。Args: settings。"""
     return Database(
         dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=settings.postgres_pool_size,
-            max_overflow=settings.postgres_pool_overflow,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
-        ),
-        search_path=settings.postgres_schema,
+        profile=settings.db_pool_profile(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map((DB_SCHEMA,)),
+    )
+
+
+def _build_timeseries_database(
+    settings: Settings, relational: Database
+) -> Database:
+    """按配置返回独立时序数据库连接池，同库部署时复用关系库。
+
+    Args: settings, relational。
+    """
+    if not settings.has_dedicated_timeseries_db():
+        return relational
+    return Database(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(),
+        search_path=f"{settings.timeseries_schema},public",
     )
 
 
@@ -312,6 +329,7 @@ def _command_options(settings: Settings) -> CommandOptions:
 def build_container(settings: Settings) -> Container:
     """按运行配置装配并返回采集服务容器。Args: settings。"""
     database = _build_database(settings)
+    timeseries_database = _build_timeseries_database(settings, database)
     redis = _build_redis(settings)
     plan = _build_plan(settings)
     sink = SnapshotSink(
@@ -331,11 +349,12 @@ def build_container(settings: Settings) -> Container:
     )
     archive.bind_liveness(supervisor)
     sink.bind_liveness(supervisor)
-    writer = _build_writer(settings, redis.stream, database, plan)
+    writer = _build_writer(settings, redis.stream, timeseries_database, plan)
     writer.bind_leadership(supervisor)
     return Container(
         settings=settings,
         database=database,
+        timeseries_database=timeseries_database,
         redis=redis,
         plan=plan,
         sink=sink,

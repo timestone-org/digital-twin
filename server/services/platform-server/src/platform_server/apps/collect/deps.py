@@ -28,6 +28,7 @@ from platform_server.deps import (
     get_container,
     get_idempotency_key,
     get_session,
+    get_vector_session,
     require,
     require_service_key,
 )
@@ -42,6 +43,7 @@ __all__ = [
     "get_point_query_context",
     "get_session",
     "get_source_context",
+    "get_vector_session",
     "get_write_value_context",
     "require",
     "require_idempotency_key",
@@ -55,7 +57,9 @@ def get_point_query_context(
     """提供点位状态查询所需的读侧上下文。Args: container。"""
     return PointQueryContext(
         snapshots=container.snapshots,
-        states=SourceStateSource(history=container.history),
+        states=SourceStateSource(
+            history=container.history, database=container.state_database
+        ),
     )
 
 
@@ -68,7 +72,9 @@ def get_source_context(
     """
     return SourceContext(
         bus=container.command_bus,
-        states=SourceStateSource(history=container.history),
+        states=SourceStateSource(
+            history=container.history, database=container.state_database
+        ),
         cipher=container.credential_cipher,
         realtime=container.realtime,
     )
@@ -94,6 +100,7 @@ class WriteContext(WriteGate):
     bus: CommandBus
     plans: PlanNotifier
     audit_actor: AuditActor
+    vector_session: AsyncSession | None = None
 
 
 def _write_context(
@@ -127,14 +134,16 @@ async def get_manage_context(
     caller: Annotated[CallerContext, Depends(require(COLLECT_MANAGE))],
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    vector_session: Annotated[AsyncSession, Depends(get_vector_session)],
 ) -> WriteContext:
     """提供数据源与点位配置变更所需的写上下文。
 
-    Args: request, container, caller, idempotency_key, session。
+    Args: request, container, caller, idempotency_key, session, vector_session。
     """
     return replace(
         _write_context(container, caller, idempotency_key, request),
         receipt_session=session,
+        vector_session=vector_session,
     )
 
 

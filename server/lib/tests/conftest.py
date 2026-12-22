@@ -38,6 +38,49 @@ def _reachable(url: str, default_port: int) -> bool:
         return False
 
 
+def _available_relational_targets() -> list[tuple[str, str]]:
+    """收集当前环境实际可达的关系型数据库测试目标列表。"""
+    targets: list[tuple[str, str]] = []
+    pg_url = os.environ.get("LIB_TEST_POSTGRES_DSN", "")
+    if pg_url and _reachable(pg_url, 5432):
+        targets.append(("postgresql", pg_url))
+    mysql_url = os.environ.get("LIB_TEST_MYSQL_DSN", "")
+    if mysql_url and _reachable(mysql_url, 3306):
+        targets.append(("mysql", mysql_url))
+    return targets
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """按可达数据库动态参数化多方言契约测试目标。
+
+    Args: metafunc。
+    """
+    if "relational_target_spec" not in metafunc.fixturenames:
+        return
+    targets = _available_relational_targets()
+    if not targets:
+        targets = [("postgresql", "")]
+    metafunc.parametrize(
+        "relational_target_spec",
+        targets,
+        ids=[name for name, _ in targets],
+    )
+
+
+@pytest.fixture
+def relational_target(
+    relational_target_spec: tuple[str, str],
+) -> tuple[str, str]:
+    """返回可用的关系型数据库测试目标，不可达时跳过。
+
+    Args: relational_target_spec。
+    """
+    dialect_name, dsn = relational_target_spec
+    if not dsn:
+        pytest.skip(f"本机连不到 {dialect_name}")
+    return dialect_name, dsn
+
+
 @pytest.fixture(scope="session")
 def postgres_dsn() -> str:
     """提供可用的 Postgres 测试连接串，不可达时跳过。"""

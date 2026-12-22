@@ -1,8 +1,10 @@
 """提供点位语义索引的周期对账工作器。"""
 
 import asyncio
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass, field
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.cache import PubSub
 from lib.logging import (
@@ -36,9 +38,25 @@ class PointIndexWorker:
     database: PointSessions
     ai: AiClient | None
     pubsub: PubSub | None = None
+    vector_database: PointSessions | None = None
     _stopped: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     _woken: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     _idle: asyncio.Event = field(default_factory=asyncio.Event, init=False)
+
+    async def _open_sessions(
+        self, stack: AsyncExitStack
+    ) -> tuple[AsyncSession, AsyncSession]:
+        """按是否分库打开关系库与向量库会话。Args: stack。"""
+        session = await stack.enter_async_context(self.database.session())
+        if (
+            self.vector_database is None
+            or self.vector_database is self.database
+        ):
+            return session, session
+        vector_session = await stack.enter_async_context(
+            self.vector_database.session()
+        )
+        return session, vector_session
 
     def stop(self) -> None:
         """请求停止索引工作器循环。"""
@@ -128,14 +146,20 @@ class PointIndexWorker:
         profile = await load_profile(self.ai)
         if profile is None:
             return 0
-        async with self.database.session() as session:
+        async with AsyncExitStack() as stack:
+            session, vector_session = await self._open_sessions(stack)
             runtime = await resolve_runtime_state(
-                session, profile, should_bootstrap=True
+                session,
+                profile,
+                should_bootstrap=True,
+                vector_session=vector_session,
             )
             if runtime.is_rebuild_required or runtime.storage_signature is None:
                 return 0
             storage_signature = runtime.storage_signature
-            items = await point_semantic.pending(session, storage_signature)
+            items = await point_semantic.pending(
+                session, storage_signature, vector_session=vector_session
+            )
         if not items:
             return 0
         try:
@@ -143,14 +167,24 @@ class PointIndexWorker:
                 profile, [item.content for item in items]
             )
         except Exception:
-            async with self.database.session() as session:
+            async with AsyncExitStack() as stack:
+                session, vector_session = await self._open_sessions(stack)
                 await point_semantic.save_many(
-                    session, items, storage_signature, [None] * len(items)
+                    session,
+                    items,
+                    storage_signature,
+                    [None] * len(items),
+                    vector_session=vector_session,
                 )
             raise
-        async with self.database.session() as session:
+        async with AsyncExitStack() as stack:
+            session, vector_session = await self._open_sessions(stack)
             await point_semantic.save_many(
-                session, items, storage_signature, vectors
+                session,
+                items,
+                storage_signature,
+                vectors,
+                vector_session=vector_session,
             )
         _logger.info(
             "point_index_batch_completed", "点位索引已更新", points=len(items)

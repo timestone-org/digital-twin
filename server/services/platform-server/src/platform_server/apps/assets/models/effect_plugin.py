@@ -7,19 +7,32 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
     Text,
     UniqueConstraint,
-    func,
+    text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin
+from lib.db import (
+    TimestampMixin,
+    json_array_default,
+    json_object_default,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+    text_default,
+    utc_datetime,
+    utc_now,
+)
 from platform_server.apps.assets.models.base import Base
+
+_SLUG_MAX_LENGTH = 128  # 插件唯一标识最大长度
+_CATEGORY_MAX_LENGTH = 32  # 插件分类最大长度
+_STATUS_MAX_LENGTH = 16  # 插件状态最大长度
+_VERSION_MAX_LENGTH = 64  # 插件版本号最大长度
 
 PLUGIN_CATEGORIES = (  # 特效插件分类集合
     "fluid",
@@ -51,29 +64,35 @@ class EffectPlugin(TimestampMixin, Base):
 
     __tablename__ = "effect_plugins"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    slug: Mapped[str] = mapped_column(Text, nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), primary_key=True)
+    slug: Mapped[str] = mapped_column(
+        portable_key_string(_SLUG_MAX_LENGTH), nullable=False
+    )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
-    category: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(
+        portable_key_string(_CATEGORY_MAX_LENGTH), nullable=False
+    )
     source: Mapped[str] = mapped_column(Text, nullable=False)
     runtime: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default="draft"
+        portable_key_string(_STATUS_MAX_LENGTH),
+        nullable=False,
+        server_default=text("'draft'"),
     )
     latest_version: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
     tags_json: Mapped[list[str]] = mapped_column(
-        JSONB, nullable=False, server_default="[]"
+        portable_json(), nullable=False, server_default=json_array_default()
     )
     thumbnail_path: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
     created_by: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
 
     __table_args__ = (
@@ -101,41 +120,45 @@ class EffectPluginVersion(TimestampMixin, Base):
 
     __tablename__ = "effect_plugin_versions"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), primary_key=True)
     plugin_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("effect_plugins.id", ondelete="CASCADE"),
         nullable=False,
     )
-    version: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[str] = mapped_column(
+        portable_key_string(_VERSION_MAX_LENGTH), nullable=False
+    )
     api_version: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="1"
     )
     runtime: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default="draft"
+        portable_key_string(_STATUS_MAX_LENGTH),
+        nullable=False,
+        server_default=text("'draft'"),
     )
     entry_file: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
     package_size_bytes: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default="0"
     )
     checksum: Mapped[str] = mapped_column(Text, nullable=False)
     manifest_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, server_default="{}"
+        portable_json(), nullable=False, server_default=json_object_default()
     )
     files_json: Mapped[list[dict[str, Any]]] = mapped_column(
-        JSONB, nullable=False, server_default="[]"
+        portable_json(), nullable=False, server_default=json_array_default()
     )
     release_notes: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
     published_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     created_by: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
 
     __table_args__ = (
@@ -164,17 +187,17 @@ class AssetModelEffectPlugin(Base):
     __tablename__ = "asset_model_effect_plugins"
 
     effect_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("asset_model_effects.id", ondelete="CASCADE"),
         primary_key=True,
     )
     plugin_version_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("effect_plugin_versions.id", ondelete="RESTRICT"),
         primary_key=True,
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
+        utc_datetime(), nullable=False, server_default=utc_now()
     )
 
     __table_args__ = (

@@ -6,7 +6,12 @@ from typing import Self
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
-from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
+from lib.config import (
+    HttpAppSettings,
+    RedisSettings,
+    RelationalDbSettings,
+    VectorDbSettings,
+)
 from lib.objectstore import ObjectStoreSettings
 from llmcore import ChatEndpoint, EmbeddingEndpoint
 
@@ -36,7 +41,7 @@ DEFAULT_EXTERNAL_PARSE_TIMEOUT_S = 30 * 60.0  # 外部文档解析总超时时�
 DEFAULT_INGEST_CLAIM_IDLE_MS = 5 * 60 * 1000  # 任务认领空闲阈值（毫秒）
 
 
-class MigrationSettings(PostgresSettings):
+class MigrationSettings(RelationalDbSettings, VectorDbSettings):
     """数据库迁移专用配置。"""
 
     model_config = SettingsConfigDict(
@@ -47,7 +52,8 @@ class MigrationSettings(PostgresSettings):
         frozen=True,
     )
 
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
+    vector_schema: str = DB_SCHEMA
     # 迁移创建向量列使用的维度
     embedding_dimensions: int = DEFAULT_EMBEDDING_DIMENSIONS
 
@@ -61,7 +67,11 @@ class MigrationSettings(PostgresSettings):
 
 
 class Settings(
-    HttpAppSettings, PostgresSettings, RedisSettings, ObjectStoreSettings
+    HttpAppSettings,
+    RelationalDbSettings,
+    VectorDbSettings,
+    RedisSettings,
+    ObjectStoreSettings,
 ):
     """知识库模块运行时配置。"""
 
@@ -83,7 +93,8 @@ class Settings(
 
     app_name: str = SERVICE_NAME
     app_http_port: int = HTTP_PORT
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
+    vector_schema: str = DB_SCHEMA
 
     # 边缘身份头签名密钥
     edge_signing_secret: SecretStr = Field(min_length=32)

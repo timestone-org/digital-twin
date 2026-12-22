@@ -17,9 +17,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from lib.config import (
     HttpAppSettings,
-    PostgresSettings,
     RedisSettings,
+    RelationalDbSettings,
     SqlServerSettings,
+    TimeSeriesDbSettings,
+    VectorDbSettings,
 )
 from lib.objectstore import ObjectStoreSettings
 from platform_server.apps.report.schemas.api_source import ReportApiConnection
@@ -83,7 +85,9 @@ class CollectorDefaults(BaseSettings):
 
 class Settings(
     HttpAppSettings,
-    PostgresSettings,
+    RelationalDbSettings,
+    TimeSeriesDbSettings,
+    VectorDbSettings,
     RedisSettings,
     SqlServerSettings,
     ObjectStoreSettings,
@@ -126,6 +130,10 @@ class Settings(
     )
     report_http_allowed_origins: str = ""
 
+    def _requires_vector_store(self) -> bool:
+        """仅在启用 AI 服务时要求非 PostgreSQL 关系库配置独立向量库。"""
+        return self.ai_base_url is not None
+
     @field_validator("app_role")
     @classmethod
     def _known_role(cls, role: str) -> str:
@@ -167,7 +175,9 @@ class Settings(
 
     app_name: str = SERVICE_NAME
     app_http_port: int = 8005
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
+    timeseries_schema: str = DB_SCHEMA
+    vector_schema: str = DB_SCHEMA
 
     # 边缘身份签名密钥
     edge_signing_secret: SecretStr = Field(min_length=32)

@@ -5,7 +5,6 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     Double,
     ForeignKeyConstraint,
     Integer,
@@ -13,12 +12,19 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin
+from lib.db import (
+    TimestampMixin,
+    portable_array,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 from lib.utils.ids import uuid7
 from platform_server.apps.collect.models.base import Base
+
+_SCOPE_MAX_LENGTH = 32  # 索引状态作用域唯一键最大长度
 
 
 class CollectPointEmbedding(TimestampMixin, Base):
@@ -27,12 +33,12 @@ class CollectPointEmbedding(TimestampMixin, Base):
     __tablename__ = "collect_point_embeddings"
 
     point_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True
+        portable_uuid(), primary_key=True
     )
     content_hash: Mapped[str] = mapped_column(Text, nullable=False)
     model_signature: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[list[float] | None] = mapped_column(
-        ARRAY[float](Double()), nullable=True
+        portable_array(Double()), nullable=True
     )
 
     __table_args__ = (
@@ -51,10 +57,13 @@ class CollectPointEmbeddingState(TimestampMixin, Base):
     __tablename__ = "collect_point_embedding_states"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid7
+        portable_uuid(), primary_key=True, default=uuid7
     )
     scope: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default="default", default="default"
+        portable_key_string(_SCOPE_MAX_LENGTH),
+        nullable=False,
+        server_default=text("'default'"),
+        default="default",
     )
     active_signature: Mapped[str | None] = mapped_column(Text, nullable=True)
     active_provider_name: Mapped[str | None] = mapped_column(
@@ -69,7 +78,7 @@ class CollectPointEmbeddingState(TimestampMixin, Base):
         Integer, nullable=False, server_default=text("0"), default=0
     )
     rebuild_requested_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     rebuild_requested_by: Mapped[str | None] = mapped_column(
         Text, nullable=True

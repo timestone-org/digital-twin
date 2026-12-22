@@ -5,21 +5,26 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from auth_server.apps.auth.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 
 KEY_TAG = "dtk"  # API 密钥前缀标签
 PREFIX_LENGTH = 8  # 密钥前缀长度
 NAME_MAX_LENGTH = 64  # 密钥名称最大长度
+_PREFIX_COLUMN_MAX = 64  # 密钥前缀唯一索引最大长度
 
 
 class ApiKey(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -28,24 +33,26 @@ class ApiKey(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "auth_api_keys"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("auth.auth_users.id", ondelete="CASCADE"),
         nullable=False,
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    prefix: Mapped[str] = mapped_column(Text, nullable=False)
+    prefix: Mapped[str] = mapped_column(
+        portable_key_string(_PREFIX_COLUMN_MAX), nullable=False
+    )
     hashed_secret: Mapped[str] = mapped_column(Text, nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     last_used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     revoked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     issued_by: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
 
     __table_args__ = (

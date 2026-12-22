@@ -8,16 +8,23 @@ from sqlalchemy import (
     Index,
     Text,
     UniqueConstraint,
+    text,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.elements import conv
 
-from lib.db import TimestampMixin
+from lib.db import (
+    TimestampMixin,
+    portable_key_string,
+    portable_uuid,
+    text_default,
+)
 from platform_server.apps.assets.models.base import Base
 from platform_server.apps.assets.variants import MODEL_VARIANTS
 
 VARIANT_STATUSES = ("pending", "ready", "failed")  # 压缩档生命周期状态
+_VARIANT_MAX_LENGTH = 32  # 压缩档名称键最大长度
+_STATUS_MAX_LENGTH = 16  # 压缩档状态最大长度
 
 # 已知压缩档 SQL 字面量集合
 _KNOWN_VARIANTS = ", ".join(f"'{name}'" for name in MODEL_VARIANTS)
@@ -30,17 +37,21 @@ class AssetModelVariant(TimestampMixin, Base):
 
     __tablename__ = "asset_model_variants"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    asset_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+    id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), primary_key=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
+    variant: Mapped[str] = mapped_column(
+        portable_key_string(_VARIANT_MAX_LENGTH), nullable=False
     )
-    variant: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default="pending"
+        portable_key_string(_STATUS_MAX_LENGTH),
+        nullable=False,
+        server_default=text("'pending'"),
     )
     size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     checksum: Mapped[str | None] = mapped_column(Text, nullable=True)
-    error: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    error: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text_default("")
+    )
 
     __table_args__ = (
         CheckConstraint(

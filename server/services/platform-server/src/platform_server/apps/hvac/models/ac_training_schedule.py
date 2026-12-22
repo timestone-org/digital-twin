@@ -6,7 +6,6 @@ from datetime import datetime
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     Float,
     ForeignKey,
     Index,
@@ -16,6 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from lib.db import portable_uuid, utc_datetime
 from platform_server.apps.hvac.models.base import Base
 
 
@@ -25,19 +25,16 @@ class AcTrainingSchedule(Base):
     __tablename__ = "hvac_ac_training_schedules"
 
     model_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_models.id", ondelete="CASCADE"),
         primary_key=True,
     )
     is_enabled: Mapped[bool] = mapped_column(Boolean)
     interval_minutes: Mapped[int] = mapped_column(Integer)
     revision: Mapped[int] = mapped_column(Integer)
-    next_run_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
-    last_run_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
-    last_dispatch_id: Mapped[uuid.UUID | None] = mapped_column()
+    next_run_at: Mapped[datetime | None] = mapped_column(utc_datetime())
+    last_run_at: Mapped[datetime | None] = mapped_column(utc_datetime())
+    last_dispatch_id: Mapped[uuid.UUID | None] = mapped_column(portable_uuid())
     last_status: Mapped[str | None] = mapped_column(Text)
     last_reason: Mapped[str | None] = mapped_column(Text)
     sample_count: Mapped[int | None] = mapped_column(Integer)

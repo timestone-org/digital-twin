@@ -17,6 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import portable_uuid, utc_datetime
 from platform_server.apps.modeling.crud.model_version import (
     identities_statement,
 )
@@ -115,7 +116,9 @@ async def list_runs(
                 )
             )
             | ModelingRun.created_by_name.icontains(query.q, autoescape=True)
-            | cast(ModelingRun.id, String).icontains(query.q, autoescape=True)
+            | cast(ModelingRun.id, String(36)).icontains(
+                query.q, autoescape=True
+            )
         )
     statement = _time_bounds(statement, query, ModelingRun.created_at)
     total = await _total(session, statement, query)
@@ -304,7 +307,10 @@ def _bounded[RowT: tuple[object, ...]](
     if anchor is not None:
         statement = statement.where(
             tuple_(moment, identity)
-            < tuple_(literal(anchor.created_at), literal(anchor.identity))
+            < tuple_(
+                literal(anchor.created_at, type_=utc_datetime()),
+                literal(anchor.identity, type_=portable_uuid()),
+            )
         )
     statement = statement.order_by(moment.desc(), identity.desc())
     if query.pagination == "cursor":

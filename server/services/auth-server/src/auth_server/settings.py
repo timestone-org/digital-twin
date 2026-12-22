@@ -3,7 +3,7 @@
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import SettingsConfigDict
 
-from lib.config import HttpAppSettings, PostgresSettings, RedisSettings
+from lib.config import HttpAppSettings, RedisSettings, RelationalDbSettings
 
 SERVICE_NAME = "auth-server"  # 服务名称
 API_PREFIX = "/api/v1/auth"  # 对外接口路由前缀
@@ -14,7 +14,7 @@ _MIN_JWT_SECRET_BYTES = 32  # JWT 密钥最小字节长度
 _DISABLED_SECRET_SENTINELS = frozenset({"", "null", "none", "false", "off"})
 
 
-class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
+class Settings(HttpAppSettings, RelationalDbSettings, RedisSettings):
     """auth-server 服务配置模型，进程启动时加载并冻结。"""
 
     model_config = SettingsConfigDict(
@@ -27,7 +27,7 @@ class Settings(HttpAppSettings, PostgresSettings, RedisSettings):
 
     app_name: str = SERVICE_NAME
     app_http_port: int = 8004
-    postgres_schema: str = DB_SCHEMA
+    db_schema: str = DB_SCHEMA
 
     # 主 JWT 签名密钥（至少 32 字节）
     jwt_secret: SecretStr = Field(min_length=32)

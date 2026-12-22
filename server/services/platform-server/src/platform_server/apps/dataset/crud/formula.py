@@ -1,14 +1,15 @@
 """提供公式库条目的数据访问能力。"""
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, acquire_tx_lock, ilike_ci
 from platform_server.apps.dataset.crud.table import (
     LIKE_ESCAPE,
     contains_pattern,
 )
 from platform_server.apps.dataset.models import DatasetFormula
+from platform_server.settings import DB_SCHEMA
 
 DEFAULT_ORDER = (  # 公式默认排序规则
     DatasetFormula.category.asc(),
@@ -31,13 +32,12 @@ class FormulaCrud(CrudBase[DatasetFormula]):
 
         Args: session, is_editing_library。
         """
-        key = func.hashtextextended("platform.dataset.formula_definitions", 0)
-        lock = (
-            func.pg_advisory_xact_lock
-            if is_editing_library
-            else func.pg_advisory_xact_lock_shared
+        await acquire_tx_lock(
+            session,
+            "platform.dataset.formula_definitions",
+            is_shared=not is_editing_library,
+            schema=DB_SCHEMA,
         )
-        await session.execute(select(lock(key)))
 
     async def list_all(self, session: AsyncSession) -> list[DatasetFormula]:
         """按默认顺序获取全部公式条目，包含已停用项。
@@ -66,8 +66,8 @@ class FormulaCrud(CrudBase[DatasetFormula]):
         if keyword:
             like = contains_pattern(keyword)
             statement = statement.where(
-                DatasetFormula.code.ilike(like, escape=LIKE_ESCAPE)
-                | DatasetFormula.name.ilike(like, escape=LIKE_ESCAPE)
+                ilike_ci(DatasetFormula.code, like, escape=LIKE_ESCAPE)
+                | ilike_ci(DatasetFormula.name, like, escape=LIKE_ESCAPE)
             )
         rows = await session.execute(statement)
         return list(rows.scalars().all())

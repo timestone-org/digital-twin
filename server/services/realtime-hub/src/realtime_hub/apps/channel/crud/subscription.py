@@ -3,10 +3,9 @@
 import uuid
 
 from sqlalchemy import delete, func, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, upsert_do_nothing
 from realtime_hub.apps.channel.models import Subscription
 
 
@@ -30,19 +29,17 @@ class SubscriptionCrud(CrudBase[Subscription]):
 
         Args: session, connection_id, user_id, topic, replica。
         """
-        statement = (
-            insert(Subscription)
-            .values(
-                connection_id=connection_id,
-                user_id=user_id,
-                topic=topic,
-                replica=replica,
-            )
-            .on_conflict_do_nothing(
-                constraint="uq_subscription_connection_topic"
-            )
+        await upsert_do_nothing(
+            session,
+            Subscription,
+            {
+                "connection_id": connection_id,
+                "user_id": user_id,
+                "topic": topic,
+                "replica": replica,
+            },
+            constraint="uq_subscription_connection_topic",
         )
-        await session.execute(statement)
 
     async def unsubscribe(
         self, session: AsyncSession, *, connection_id: uuid.UUID, topic: str

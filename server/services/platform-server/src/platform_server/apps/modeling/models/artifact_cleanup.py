@@ -2,10 +2,15 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Text, func
+from sqlalchemy import Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    utc_datetime,
+    utc_now,
+)
 from platform_server.apps.modeling.models.base import Base
 
 
@@ -21,5 +26,5 @@ class ModelingArtifactCleanup(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     object_key: Mapped[str] = mapped_column(Text)
     available_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+        utc_datetime(), server_default=utc_now()
     )

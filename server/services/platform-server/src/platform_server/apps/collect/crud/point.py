@@ -20,7 +20,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, dialect_name_of, icontains_ci
 from platform_server.apps.collect.models import CollectPoint
 
 if TYPE_CHECKING:
@@ -92,7 +92,12 @@ class PointCrud(CrudBase[CollectPoint]):
         """逐批读取所选数据源的计划字段。Args: session, source_ids。"""
         if not source_ids:
             return
-        selected = literal(list(source_ids), ARRAY(Uuid()))
+        source_filter = (
+            CollectPoint.source_id
+            == any_(literal(list(source_ids), ARRAY(Uuid())))
+            if dialect_name_of(session) == "postgresql"
+            else CollectPoint.source_id.in_(list(source_ids))
+        )
         statement = (
             select(
                 CollectPoint.source_id,
@@ -104,7 +109,7 @@ class PointCrud(CrudBase[CollectPoint]):
                 CollectPoint.archive_enabled,
                 CollectPoint.archive_max_interval_ms,
             )
-            .where(CollectPoint.source_id == any_(selected))
+            .where(source_filter)
             .order_by(*DEFAULT_ORDER)
             .execution_options(yield_per=PLAN_PAGE_ROWS)
         )
@@ -317,8 +322,8 @@ class PointCrud(CrudBase[CollectPoint]):
             statement = statement.where(CollectPoint.code == lookup.code)
         if lookup.keyword:
             statement = statement.where(
-                CollectPoint.name.icontains(lookup.keyword, autoescape=True)
-                | CollectPoint.code.icontains(lookup.keyword, autoescape=True)
+                icontains_ci(CollectPoint.name, lookup.keyword)
+                | icontains_ci(CollectPoint.code, lookup.keyword)
             )
         return statement
 

@@ -7,18 +7,22 @@ from typing import Any
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKeyConstraint,
     Index,
     Integer,
     Text,
     UniqueConstraint,
-    text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    UuidPrimaryKeyMixin,
+    json_object_default,
+    portable_json,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.modeling.models.base import Base, CreatedAtMixin
 from platform_server.apps.modeling.protocols import (
     SERVING_CHANNELS,
@@ -31,11 +35,9 @@ class ModelVersionFields(UuidPrimaryKeyMixin, CreatedAtMixin):
     """模型版本通用字段；按 (pipeline_id, version) 唯一。"""
 
     pipeline_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
-    run_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
+    run_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     algo: Mapped[str] = mapped_column(Text, nullable=False)
@@ -43,22 +45,28 @@ class ModelVersionFields(UuidPrimaryKeyMixin, CreatedAtMixin):
     servable: Mapped[bool] = mapped_column(Boolean, nullable=False)
     serving_channel: Mapped[str] = mapped_column(Text, nullable=False)
     unservable_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    serving_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
-    feature_keys: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
+    serving_json: Mapped[dict[str, Any]] = mapped_column(
+        portable_json(), nullable=False
+    )
+    feature_keys: Mapped[list[Any]] = mapped_column(
+        portable_json(), nullable=False
+    )
     signature_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+        portable_json(), nullable=False, server_default=json_object_default()
     )
     target_key: Mapped[str | None] = mapped_column(Text, nullable=True)
-    metrics_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    metrics_json: Mapped[dict[str, Any]] = mapped_column(
+        portable_json(), nullable=False
+    )
     fingerprint_json: Mapped[dict[str, Any]] = mapped_column(
-        JSONB, nullable=False
+        portable_json(), nullable=False
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     folder_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     archived_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     created_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_name: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -112,23 +120,38 @@ class ModelingModelVersion(ModelVersionFields, Base):
             name="unservable_has_reason",
         ),
         CheckConstraint(
-            "jsonb_typeof(feature_keys) = 'array'",
+            DialectSql(
+                postgresql="jsonb_typeof(feature_keys) = 'array'",
+                mysql="JSON_TYPE(feature_keys) = 'ARRAY'",
+            ),
             name="feature_keys_are_an_array",
         ),
         CheckConstraint(
-            "jsonb_typeof(serving_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(serving_json) = 'object'",
+                mysql="JSON_TYPE(serving_json) = 'OBJECT'",
+            ),
             name="serving_is_an_object",
         ),
         CheckConstraint(
-            "jsonb_typeof(signature_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(signature_json) = 'object'",
+                mysql="JSON_TYPE(signature_json) = 'OBJECT'",
+            ),
             name="signature_is_an_object",
         ),
         CheckConstraint(
-            "jsonb_typeof(metrics_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(metrics_json) = 'object'",
+                mysql="JSON_TYPE(metrics_json) = 'OBJECT'",
+            ),
             name="metrics_is_an_object",
         ),
         CheckConstraint(
-            "jsonb_typeof(fingerprint_json) = 'object'",
+            DialectSql(
+                postgresql="jsonb_typeof(fingerprint_json) = 'object'",
+                mysql="JSON_TYPE(fingerprint_json) = 'OBJECT'",
+            ),
             name="fingerprint_is_an_object",
         ),
         Index(

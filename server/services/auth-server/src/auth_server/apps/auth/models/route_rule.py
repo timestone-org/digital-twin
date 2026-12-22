@@ -1,7 +1,6 @@
 """定义路由与权限码映射规则的数据模型。"""
 
 from sqlalchemy import (
-    ARRAY,
     Boolean,
     CheckConstraint,
     Index,
@@ -13,7 +12,13 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from auth_server.apps.auth.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_array,
+    portable_key_string,
+    text_array_default,
+)
 
 MATCH_MODES = ("all", "any")  # 权限码匹配模式
 HTTP_METHODS = (  # 支持的 HTTP 方法
@@ -26,6 +31,9 @@ HTTP_METHODS = (  # 支持的 HTTP 方法
     "OPTIONS",
     "*",
 )
+_PATH_PATTERN_MAX = 512  # 路径模式最大长度
+_HTTP_METHOD_MAX = 16  # HTTP 方法名最大长度
+_MATCH_MODE_MAX = 16  # 匹配模式最大长度
 
 
 class RouteRule(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -33,13 +41,22 @@ class RouteRule(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "auth_route_rules"
 
-    path_pattern: Mapped[str] = mapped_column(Text, nullable=False)
-    http_method: Mapped[str] = mapped_column(Text, nullable=False)
+    path_pattern: Mapped[str] = mapped_column(
+        portable_key_string(_PATH_PATTERN_MAX), nullable=False
+    )
+    http_method: Mapped[str] = mapped_column(
+        portable_key_string(_HTTP_METHOD_MAX), nullable=False
+    )
     permission_codes: Mapped[list[str]] = mapped_column(
-        ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")
+        portable_array(Text),
+        nullable=False,
+        default=list,
+        server_default=text_array_default(),
     )
     match_mode: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=text("'all'")
+        portable_key_string(_MATCH_MODE_MAX),
+        nullable=False,
+        server_default=text("'all'"),
     )
     priority: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")

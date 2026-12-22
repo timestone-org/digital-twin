@@ -7,13 +7,16 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     Index,
-    Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.hvac.models.base import Base
 
 if TYPE_CHECKING:
@@ -27,11 +30,11 @@ class Room(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hvac_rooms"
 
     workshop_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_workshops.id"),
         nullable=False,
     )
-    name: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(portable_key_string(255), nullable=False)
 
     workshop: Mapped["Workshop"] = relationship(
         back_populates="rooms", lazy="noload"

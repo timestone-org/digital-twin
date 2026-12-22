@@ -35,6 +35,7 @@ from ai_server.apps.llm_providers.services.provider_service import (
     assignment_mismatch,
     models_of,
 )
+from lib.db import classify_db_error
 from lib.logging import get_logger
 
 _logger = get_logger("platform.llm_providers")
@@ -160,12 +161,7 @@ def _check_model(spec: PurposeSpec, provider: LlmProvider, name: str) -> None:
 
 def _constraint_name(error: IntegrityError) -> str | None:
     """提取完整性异常对应的约束名称。Args: error。"""
-    cause = getattr(error.orig, "__cause__", None)
-    found = getattr(cause, "constraint_name", None)
-    if isinstance(found, str):
-        return found
-    direct = getattr(error.orig, "constraint_name", None)
-    return direct if isinstance(direct, str) else None
+    return classify_db_error(error).constraint_name
 
 
 def _provider_of(

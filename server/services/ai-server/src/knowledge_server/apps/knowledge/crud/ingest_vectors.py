@@ -4,12 +4,20 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from knowledge_server.apps.knowledge.crud.session_route import (
+    is_split_vector,
+    vector_session_of,
+)
 from knowledge_server.apps.knowledge.crud.vector_format import (
     literal,
     vector_statement,
+)
+from knowledge_server.apps.knowledge.models import (
+    KnowledgeChunk,
+    KnowledgeDocument,
 )
 
 
@@ -31,7 +39,7 @@ async def stage(
             (document_id,attempt,ordinal,embedding)
         VALUES(:doc,:attempt,:ordinal,CAST(:vector AS knowledge.vector))
     """)
-    await session.execute(
+    await vector_session_of(session).execute(
         vector_statement(statement, len(vectors[0])),
         [
             {
@@ -50,6 +58,38 @@ async def has_legacy_vectors(session: AsyncSession, base: uuid.UUID) -> bool:
 
     Args: session, base。
     """
+    if is_split_vector(session):
+        chunk_ids = list(
+            (
+                await session.scalars(
+                    select(KnowledgeChunk.id)
+                    .join(
+                        KnowledgeDocument,
+                        KnowledgeDocument.id == KnowledgeChunk.document_id,
+                    )
+                    .where(
+                        KnowledgeChunk.base_id == base,
+                        KnowledgeDocument.source_revision_state.is_distinct_from(
+                            "historical"
+                        ),
+                    )
+                )
+            ).all()
+        )
+        if not chunk_ids:
+            return False
+        return bool(
+            await vector_session_of(session).scalar(
+                text(
+                    "SELECT EXISTS("
+                    "SELECT 1 FROM knowledge.kb_chunk_embeddings "
+                    "WHERE base_id = :base "
+                    "AND chunk_id = ANY(CAST(:chunk_ids AS uuid[]))"
+                    ")"
+                ),
+                {"base": base, "chunk_ids": chunk_ids},
+            )
+        )
     return bool(
         await session.scalar(
             text("""SELECT EXISTS(
@@ -105,6 +145,48 @@ class VectorTarget:
     dimensions: int
 
 
+# 分库写入原索引表的 SQL 语句
+_SPLIT_ORIGINAL = text("""
+          WITH mapping AS (
+            SELECT ordinal, chunk_id
+            FROM unnest(
+              CAST(:ordinals AS integer[]), CAST(:chunk_ids AS uuid[])
+            ) AS mapped(ordinal, chunk_id)
+          ), copied AS (
+            INSERT INTO knowledge.kb_chunk_embeddings
+                (chunk_id,base_id,embedding,embedding_model)
+            SELECT m.chunk_id,:base,s.embedding,:tag
+            FROM mapping m JOIN knowledge.kb_ingest_vectors s
+              ON m.ordinal=s.ordinal
+            WHERE s.document_id=:doc AND s.attempt=:attempt
+            ON CONFLICT (chunk_id) DO UPDATE SET
+              embedding=excluded.embedding,
+              embedding_model=excluded.embedding_model,
+              updated_at=now()
+            RETURNING 1
+          ) SELECT count(*) FROM copied
+        """)
+# 分库写入代次索引表的 SQL 语句
+_SPLIT_GENERATION = text("""
+          WITH mapping AS (
+            SELECT ordinal, chunk_id
+            FROM unnest(
+              CAST(:ordinals AS integer[]), CAST(:chunk_ids AS uuid[])
+            ) AS mapped(ordinal, chunk_id)
+          ), copied AS (
+            INSERT INTO knowledge.kb_generation_embeddings
+                (generation_id,chunk_id,embedding)
+            SELECT :generation,m.chunk_id,s.embedding
+            FROM mapping m JOIN knowledge.kb_ingest_vectors s
+              ON m.ordinal=s.ordinal
+            WHERE s.document_id=:doc AND s.attempt=:attempt
+            ON CONFLICT (generation_id,chunk_id) DO UPDATE
+              SET embedding=excluded.embedding
+            RETURNING 1
+          ) SELECT count(*) FROM copied
+        """)
+
+
 async def write_staged_vectors(
     session: AsyncSession,
     base: uuid.UUID,
@@ -116,6 +198,33 @@ async def write_staged_vectors(
 
     Args: session, base, document, attempt, target。
     """
+    if is_split_vector(session):
+        rows = (
+            await session.execute(
+                select(KnowledgeChunk.ordinal, KnowledgeChunk.id).where(
+                    KnowledgeChunk.document_id == document,
+                    KnowledgeChunk.base_id == base,
+                )
+            )
+        ).all()
+        if not rows:
+            return 0
+        statement = (
+            _SPLIT_ORIGINAL if target.generation is None else _SPLIT_GENERATION
+        )
+        n = await vector_session_of(session).scalar(
+            vector_statement(statement, target.dimensions),
+            {
+                "base": base,
+                "doc": document,
+                "attempt": attempt,
+                "tag": target.tag,
+                "generation": target.generation,
+                "ordinals": [int(row[0]) for row in rows],
+                "chunk_ids": [row[1] for row in rows],
+            },
+        )
+        return int(n or 0)
     statement = _ORIGINAL if target.generation is None else _GENERATION
     n = await session.scalar(
         vector_statement(statement, target.dimensions),
@@ -144,7 +253,7 @@ async def discard(
         "DELETE FROM knowledge.kb_ingest_vectors "
         "WHERE document_id=:doc AND attempt=:attempt"
     )
-    await session.execute(
+    await vector_session_of(session).execute(
         vector_statement(statement, dimensions),
         {"doc": document, "attempt": attempt},
     )

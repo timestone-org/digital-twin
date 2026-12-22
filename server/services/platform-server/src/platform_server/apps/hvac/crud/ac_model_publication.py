@@ -4,11 +4,18 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import (
+    CrudBase,
+    dialect_name_of,
+    update_matching,
+    upsert_do_nothing,
+    utc_now,
+)
+from lib.utils.ids import uuid7
 from platform_server.apps.hvac.models import (
     AcModelPublication,
     AcModelSetBinding,
@@ -52,17 +59,38 @@ class AcModelPublicationCrud(CrudBase[AcModelPublication]):
 
         Args: session, model_id。
         """
-        return await session.scalar(
-            update(AcModelPublication)
-            .where(
+        if dialect_name_of(session) == "postgresql":
+            return await session.scalar(
+                update(AcModelPublication)
+                .where(
+                    AcModelPublication.model_id == model_id,
+                    or_(
+                        AcModelPublication.writing_until.is_(None),
+                        AcModelPublication.writing_until <= func.now(),
+                    ),
+                )
+                .values(writing_until=func.now() + timedelta(seconds=60))
+                .returning(AcModelPublication.writing_until)
+            )
+        deadline = func.date_add(utc_now(), text("INTERVAL 60 SECOND"))
+        updated = await update_matching(
+            session,
+            AcModelPublication,
+            (
                 AcModelPublication.model_id == model_id,
                 or_(
                     AcModelPublication.writing_until.is_(None),
-                    AcModelPublication.writing_until <= func.now(),
+                    AcModelPublication.writing_until <= utc_now(),
                 ),
+            ),
+            {"writing_until": deadline},
+        )
+        if updated == 0:
+            return None
+        return await session.scalar(
+            select(AcModelPublication.writing_until).where(
+                AcModelPublication.model_id == model_id
             )
-            .values(writing_until=func.now() + timedelta(seconds=60))
-            .returning(AcModelPublication.writing_until)
         )
 
     async def delete_by_model(
@@ -126,7 +154,7 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
         """
         await session.execute(
             delete(AcModelSetBinding).where(
-                AcModelSetBinding.observed_until <= func.now()
+                AcModelSetBinding.observed_until <= utc_now()
             )
         )
 
@@ -140,7 +168,7 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
         if await session.scalar(
             select(AcModelPublication.model_id).where(
                 AcModelPublication.model_id == model_id,
-                AcModelPublication.writing_until > func.now(),
+                AcModelPublication.writing_until > utc_now(),
             )
         ):
             return True
@@ -149,7 +177,7 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
                 select(AcModelSetBinding.id)
                 .where(
                     AcModelSetBinding.model_id == model_id,
-                    AcModelSetBinding.observed_until > func.now(),
+                    AcModelSetBinding.observed_until > utc_now(),
                 )
                 .limit(1)
             )
@@ -176,27 +204,43 @@ class AcModelSetBindingCrud(CrudBase[AcModelSetBinding]):
             )
         )
         blocked = set(reserved)
+        dialect_name = dialect_name_of(session)
+        observed_until = (
+            func.now() + timedelta(seconds=60)
+            if dialect_name == "postgresql"
+            else func.date_add(utc_now(), text("INTERVAL 60 SECOND"))
+        )
         entries = [
             {
+                "id": uuid7(),
                 "model_id": r.model_id,
                 "opcua_instance_id": r.opcua_instance_id,
                 "node_id": r.node_id,
                 "identifier": r.identifier,
                 "set_key": r.set_key,
-                "observed_until": func.now() + timedelta(seconds=60),
+                "observed_until": observed_until,
             }
             for r in sorted(rows, key=lambda item: item.node_id)
             if r.node_id not in blocked
         ]
         if not entries:
             return {}
-        result = await session.execute(
-            insert(AcModelSetBinding)
-            .values(entries)
-            .on_conflict_do_nothing()
-            .returning(AcModelSetBinding.node_id, AcModelSetBinding.id)
+        if dialect_name == "postgresql":
+            result = await session.execute(
+                insert(AcModelSetBinding)
+                .values(entries)
+                .on_conflict_do_nothing()
+                .returning(AcModelSetBinding.node_id, AcModelSetBinding.id)
+            )
+            return dict(result.tuples().all())
+        await upsert_do_nothing(session, AcModelSetBinding, entries)
+        candidate_ids = [entry["id"] for entry in entries]
+        claimed = await session.execute(
+            select(AcModelSetBinding.node_id, AcModelSetBinding.id).where(
+                AcModelSetBinding.id.in_(candidate_ids)
+            )
         )
-        return dict(result.tuples().all())
+        return dict(claimed.tuples().all())
 
     async def release(
         self, session: AsyncSession, keys: Sequence[uuid.UUID]

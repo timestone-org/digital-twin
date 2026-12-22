@@ -3,11 +3,11 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_assistant.apps.chat.models import ChatMessage, ChatSession, ChatStep
-from lib.db import CrudBase
+from lib.db import CrudBase, utc_now
 
 # 默认会话列表排序（末位为唯一键）
 DEFAULT_ORDER = (ChatSession.updated_at.desc(), ChatSession.id.asc())
@@ -65,7 +65,7 @@ class SessionCrud(CrudBase[ChatSession]):
         await session.execute(
             update(ChatSession)
             .where(ChatSession.id == chat_session_id)
-            .values(updated_at=func.now())
+            .values(updated_at=utc_now())
         )
 
     async def messages_of(

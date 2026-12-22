@@ -1,6 +1,7 @@
 """管理点位智能搜索嵌入模型状态与向量重建编排。"""
 
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -93,15 +94,32 @@ def _sync_state_metadata(
         state.active_purpose = profile.purpose
 
 
+async def _open_sessions(
+    stack: AsyncExitStack,
+    database: PointSessions,
+    vector_database: PointSessions | None,
+) -> tuple[AsyncSession, AsyncSession]:
+    """按是否分库打开关系库与向量库会话。
+
+    Args: stack, database, vector_database。
+    """
+    session = await stack.enter_async_context(database.session())
+    if vector_database is None or vector_database is database:
+        return session, session
+    vector_session = await stack.enter_async_context(vector_database.session())
+    return session, vector_session
+
+
 async def resolve_runtime_state(
     session: AsyncSession,
     configured: PointEmbeddingProfile | None,
     *,
     should_bootstrap: bool = False,
+    vector_session: AsyncSession | None = None,
 ) -> RuntimeEmbeddingState:
     """比对当前配置与持久化状态以确定运行状态。
 
-    Args: session, configured, should_bootstrap。
+    Args: session, configured, should_bootstrap, vector_session。
     """
     state = await point_semantic.read_state(session)
     if state is not None and state.active_signature is not None:
@@ -123,7 +141,10 @@ async def resolve_runtime_state(
             rebuild_requested_at=state.rebuild_requested_at,
         )
     return await _bootstrap_runtime_state(
-        session, configured, should_bootstrap=should_bootstrap
+        session,
+        configured,
+        should_bootstrap=should_bootstrap,
+        vector_session=vector_session,
     )
 
 
@@ -132,12 +153,15 @@ async def _bootstrap_runtime_state(
     configured: PointEmbeddingProfile | None,
     *,
     should_bootstrap: bool,
+    vector_session: AsyncSession | None = None,
 ) -> RuntimeEmbeddingState:
     """初始化尚无活动记录时的运行期嵌入状态。
 
-    Args: session, configured, should_bootstrap。
+    Args: session, configured, should_bootstrap, vector_session。
     """
-    dominant = await point_semantic.dominant_vector_signature(session)
+    dominant = await point_semantic.dominant_vector_signature(
+        session, vector_session=vector_session
+    )
     if configured is None:
         return RuntimeEmbeddingState(
             active_signature=dominant,
@@ -250,9 +274,15 @@ def _build_status_out(
 
 
 async def read_status(
-    database: PointSessions, ai: AiClient | None
+    database: PointSessions,
+    ai: AiClient | None,
+    *,
+    vector_database: PointSessions | None = None,
 ) -> PointEmbeddingStatusOut:
-    """查询点位智能搜索嵌入配置与索引进度。Args: database, ai。"""
+    """查询点位智能搜索嵌入配置与索引进度。
+
+    Args: database, ai, vector_database。
+    """
     configured: PointEmbeddingProfile | None = None
     is_unavailable = ai is None
     unavailable_note = "当前部署未启用 AI 服务" if ai is None else None
@@ -267,9 +297,15 @@ async def read_status(
             )
             is_unavailable = True
             unavailable_note = "AI 服务暂不可用，请稍后重试"
-    async with database.session() as session:
+    async with AsyncExitStack() as stack:
+        session, vector_session = await _open_sessions(
+            stack, database, vector_database
+        )
         runtime = await resolve_runtime_state(
-            session, configured, should_bootstrap=False
+            session,
+            configured,
+            should_bootstrap=False,
+            vector_session=vector_session,
         )
         target_signature = (
             None
@@ -284,6 +320,7 @@ async def read_status(
             session,
             target_signature=target_signature,
             active_signature=runtime.storage_signature,
+            vector_session=vector_session,
         )
     return _build_status_out(
         configured,
@@ -300,10 +337,11 @@ async def _apply_rebuild(
     *,
     actor: str,
     mode: PointEmbeddingRebuildMode,
+    vector_session: AsyncSession | None = None,
 ) -> PointEmbeddingStatusOut:
     """应用全量重建或失败重试请求并统计进度。
 
-    Args: session, configured, actor, mode。
+    Args: session, configured, actor, mode, vector_session。
     """
     state = await point_semantic.lock_or_create_state(session)
     if (
@@ -314,7 +352,7 @@ async def _apply_rebuild(
             configured.signature, state.rebuild_epoch
         )
         retried = await point_semantic.reset_failed_cooldown(
-            session, target_signature
+            session, target_signature, vector_session=vector_session
         )
         _logger.info(
             "point_embedding_retry_requested",
@@ -348,6 +386,7 @@ async def _apply_rebuild(
         session,
         target_signature=target_signature,
         active_signature=target_signature,
+        vector_session=vector_session,
     )
     runtime = RuntimeEmbeddingState(
         active_signature=state.active_signature,
@@ -367,10 +406,11 @@ async def trigger_rebuild(
     actor: str,
     mode: PointEmbeddingRebuildMode = "full",
     wake: WakeCallback | None = None,
+    vector_database: PointSessions | None = None,
 ) -> PointEmbeddingStatusOut:
     """确认当前嵌入模型并触发向量重建或重试。
 
-    Args: database, ai, actor, mode, wake。
+    Args: database, ai, actor, mode, wake, vector_database。
     """
     if ai is None:
         raise DependencyUnavailable("当前部署未启用 AI 服务")
@@ -384,9 +424,16 @@ async def trigger_rebuild(
         raise PointEmbeddingNotConfigured(
             "尚未配置智能搜索嵌入模型，请先在用途分配中选择嵌入模型"
         )
-    async with database.session() as session:
+    async with AsyncExitStack() as stack:
+        session, vector_session = await _open_sessions(
+            stack, database, vector_database
+        )
         output = await _apply_rebuild(
-            session, configured, actor=actor, mode=mode
+            session,
+            configured,
+            actor=actor,
+            mode=mode,
+            vector_session=vector_session,
         )
     if wake is not None:
         try:

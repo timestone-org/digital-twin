@@ -5,10 +5,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import Select, String, func, or_, select, update
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
-from sqlalchemy.orm.attributes import InstrumentedAttribute
+from sqlalchemy.orm.attributes import (
+    InstrumentedAttribute,
+    set_committed_value,
+)
+from sqlalchemy.sql import ColumnElement
 
 from auth_server.apps.auth.models import (
     Permission,
@@ -16,7 +20,13 @@ from auth_server.apps.auth.models import (
     User,
     UserPermission,
 )
-from lib.db import LIKE_ESCAPE, CrudBase, escape_like
+from lib.db import (
+    LIKE_ESCAPE,
+    CrudBase,
+    dialect_name_of,
+    escape_like,
+    update_matching,
+)
 from lib.utils.ids import uuid7
 
 SORTABLE = {  # 可排序字段
@@ -94,15 +104,24 @@ class UserCrud(CrudBase[User]):
 
         Args: session, user, replacement。
         """
-        statement = (
-            update(User)
-            .where(
-                User.id == user.id, User.hashed_password == user.hashed_password
-            )
-            .values(hashed_password=replacement, refresh_generation=uuid7())
-            .returning(User.id)
+        generation = uuid7()
+        updated = await update_matching(
+            session,
+            User,
+            (
+                User.id == user.id,
+                User.hashed_password == user.hashed_password,
+            ),
+            {
+                "hashed_password": replacement,
+                "refresh_generation": generation,
+            },
         )
-        return await session.scalar(statement) is not None
+        if updated > 0:
+            set_committed_value(user, "hashed_password", replacement)
+            set_committed_value(user, "refresh_generation", generation)
+            return True
+        return False
 
     async def record_verified_login(
         self,
@@ -115,22 +134,31 @@ class UserCrud(CrudBase[User]):
 
         Args: session, credentials, at, upgraded_hash。
         """
-        statement = (
-            update(User)
-            .where(
-                User.id == credentials.user_id,
-                User.is_active.is_(True),
-                User.hashed_password == credentials.hashed_password,
-                User.refresh_generation.is_not_distinct_from(
-                    credentials.refresh_generation
-                ),
-            )
-            .values(last_login_at=at)
+        conditions = (
+            User.id == credentials.user_id,
+            User.is_active.is_(True),
+            User.hashed_password == credentials.hashed_password,
+            User.refresh_generation.is_not_distinct_from(
+                credentials.refresh_generation
+            ),
         )
+        values: dict[str, object] = {"last_login_at": at}
         if upgraded_hash is not None:
-            statement = statement.values(hashed_password=upgraded_hash)
+            values["hashed_password"] = upgraded_hash
+        if dialect_name_of(session) == "postgresql":
+            statement = update(User).where(*conditions).values(**values)
+            return await session.scalar(
+                statement.returning(User).execution_options(
+                    populate_existing=True
+                )
+            )
+        updated = await update_matching(session, User, conditions, values)
+        if updated == 0:
+            return None
         return await session.scalar(
-            statement.returning(User).execution_options(populate_existing=True)
+            select(User)
+            .where(User.id == credentials.user_id)
+            .execution_options(populate_existing=True)
         )
 
     async def get_by_login(
@@ -247,17 +275,19 @@ class UserCrud(CrudBase[User]):
         """
         statement = select(User).options(selectinload(User.role))
         if keyword:
-            pattern = f"%{escape_like(keyword.lower())}%"
-            statement = statement.where(
-                or_(
-                    User.id.cast(String) == keyword.lower(),
+            parsed_id = _try_parse_uuid(keyword)
+            if parsed_id is not None:
+                statement = statement.where(User.id == parsed_id)
+            else:
+                pattern = f"%{escape_like(keyword.lower())}%"
+                predicates: list[ColumnElement[bool]] = [
                     func.lower(User.username).like(pattern, escape=LIKE_ESCAPE),
                     func.lower(User.email).like(pattern, escape=LIKE_ESCAPE),
                     func.lower(func.coalesce(User.full_name, "")).like(
                         pattern, escape=LIKE_ESCAPE
                     ),
-                )
-            )
+                ]
+                statement = statement.where(or_(*predicates))
         if is_active is not None:
             statement = statement.where(User.is_active.is_(is_active))
         if role_id is not None:
@@ -280,6 +310,14 @@ class UserCrud(CrudBase[User]):
             .where(func.lower(column) == value.strip().lower())
         )
         return int(result.scalar_one()) > 0
+
+
+def _try_parse_uuid(raw: str) -> uuid.UUID | None:
+    """尝试将关键词解析为 UUID，非法格式返回空。Args: raw。"""
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError:
+        return None
 
 
 def _authorization_query(

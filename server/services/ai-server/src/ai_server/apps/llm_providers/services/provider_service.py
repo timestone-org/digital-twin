@@ -34,6 +34,7 @@ from ai_server.apps.llm_providers.schemas import (
     LlmProviderUpdateIn,
 )
 from lib.crypto import SecretCipher
+from lib.db import classify_db_error
 from lib.logging import get_logger
 
 _logger = get_logger("platform.llm_providers")
@@ -325,12 +326,7 @@ async def stored_api_key(
 
 def _constraint_name(error: IntegrityError) -> str | None:
     """提取完整性异常对应的约束名称。Args: error。"""
-    cause = getattr(error.orig, "__cause__", None)
-    found = getattr(cause, "constraint_name", None)
-    if isinstance(found, str):
-        return found
-    direct = getattr(error.orig, "constraint_name", None)
-    return direct if isinstance(direct, str) else None
+    return classify_db_error(error).constraint_name
 
 
 async def _flush_named(session: AsyncSession, name: str) -> None:

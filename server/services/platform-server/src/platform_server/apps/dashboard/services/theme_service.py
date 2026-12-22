@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import DbErrorKind, classify_db_error, dialect_name_of
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
 from platform_server.apps.dashboard.errors import (
@@ -129,7 +130,15 @@ async def locked_project(
             .execution_options(populate_existing=True)
         )
     except DBAPIError as error:
-        if getattr(error.orig, "sqlstate", None) not in LOCK_WAIT_EXPIRED:
+        classified = classify_db_error(
+            error, dialect_name=dialect_name_of(session)
+        )
+        is_lock_expired = (
+            classified.kind
+            in {DbErrorKind.LOCK_TIMEOUT, DbErrorKind.STATEMENT_TIMEOUT}
+            or getattr(error.orig, "sqlstate", None) in LOCK_WAIT_EXPIRED
+        )
+        if not is_lock_expired:
             raise
         raise VersionConflict(
             "项目主题正在被其他人保存，请稍后重新加载再试"

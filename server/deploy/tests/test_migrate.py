@@ -8,7 +8,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 from sqlalchemy.exc import OperationalError
 
-from deploy import migrate
+from deploy import migrate, tier_bootstrap
 
 
 def make_settings(**overrides: object) -> migrate.RunnerSettings:
@@ -553,17 +553,292 @@ async def test_unavailable_unlock_does_not_replace_original_failure(
 
 
 def test_every_alembic_env_commits_schema_bootstrap_before_configure() -> None:
-    """验证各服务迁移环境在配置前完成模式创建与提交。"""
-    services_root = Path(__file__).resolve().parents[2] / "services"
+    """验证各服务迁移环境统一委托跨方言运行器且先建命名空间并提交。"""
+    server_root = Path(__file__).resolve().parents[2]
+    services_root = server_root / "services"
     env_files = sorted(services_root.glob("**/migrations/env.py"))
     assert len(env_files) == len(migrate.SERVICES)
     for env_file in env_files:
         source = env_file.read_text(encoding="utf-8")
-        schema_index = source.find("CREATE SCHEMA IF NOT EXISTS")
-        commit_index = source.find("connection.commit()", schema_index)
-        configure_index = source.find("_configure(connection)", schema_index)
-        assert schema_index != -1, f"{env_file} 缺少 CREATE SCHEMA"
-        assert commit_index != -1, f"{env_file} 缺少 connection.commit()"
         assert (
-            commit_index < configure_index
-        ), f"{env_file} 必须在 _configure 前提交引导事务"
+            "run_service_migrations" in source
+        ), f"{env_file} 必须通过 lib.db.migrations.run_service_migrations 运行"
+    runner_source = (server_root / "lib/src/lib/db/migrations.py").read_text(
+        encoding="utf-8"
+    )
+    ns_index = runner_source.find("adapter.ensure_namespace_sql")
+    commit_index = runner_source.find("connection.commit()", ns_index)
+    configure_index = runner_source.find("context.configure(", ns_index)
+    assert ns_index != -1
+    assert commit_index != -1
+    assert commit_index < configure_index
+
+
+def _mysql_tri_db_overrides(**extra: object) -> dict[str, object]:
+    """构造完整的非 PG 三库配置覆盖项。Args: extra。"""
+    base: dict[str, object] = {
+        "db_engine": "mysql",
+        "postgres_port": 3306,
+        "timeseries_host": "ts.internal",
+        "timeseries_user": "dt_ts",
+        "timeseries_password": SecretStr("ts-secret"),
+        "timeseries_db": "dt_ts_db",
+        "vector_host": "vec.internal",
+        "vector_user": "dt_vec",
+        "vector_password": SecretStr("vec-secret"),
+        "vector_db": "dt_vec_db",
+    }
+    base.update(extra)
+    return base
+
+
+def test_runner_settings_builds_mysql_database_url() -> None:
+    """验证 MySQL 方言生成 aiomysql 连接串并要求独立时序与向量库。"""
+    settings = make_settings(**_mysql_tri_db_overrides())
+    assert settings.database_url() == (
+        "mysql+aiomysql://owner:test-only-password@database.test:3306"
+        "/digitaltwin_test?charset=utf8mb4"
+    )
+    with pytest.raises(ValidationError, match="TIMESERIES"):
+        make_settings(db_engine="mysql", postgres_port=3306)
+    with pytest.raises(ValidationError, match="VECTOR"):
+        make_settings(
+            db_engine="mysql",
+            postgres_port=3306,
+            timeseries_host="ts.internal",
+            timeseries_user="dt_ts",
+            timeseries_password=SecretStr("ts-secret"),
+            timeseries_db="dt_ts_db",
+            knowledge_enabled=True,
+        )
+    no_ai = make_settings(
+        db_engine="mysql",
+        postgres_port=3306,
+        timeseries_host="ts.internal",
+        timeseries_user="dt_ts",
+        timeseries_password=SecretStr("ts-secret"),
+        timeseries_db="dt_ts_db",
+        knowledge_enabled=False,
+    )
+    assert no_ai.has_dedicated_vector() is False
+
+
+@pytest.mark.asyncio
+async def test_mysql_session_lock_acquires_and_releases_via_get_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 MySQL 迁移互斥使用 GET_LOCK 与 RELEASE_LOCK。Args: monkeypatch。"""
+    settings = make_settings(**_mysql_tri_db_overrides())
+    connection = AsyncMock()
+    connection.scalar.return_value = 1
+    process = AsyncMock()
+    bootstrap = AsyncMock()
+    monkeypatch.setattr(migrate, "run_commands", process)
+    monkeypatch.setattr(migrate, "bootstrap_dedicated_tiers", bootstrap)
+    await migrate.run_locked(
+        (), settings, connection, services=("platform-server",)
+    )
+    assert "GET_LOCK" in str(connection.scalar.await_args_list[0].args[0])
+    assert "RELEASE_LOCK" in str(connection.scalar.await_args_list[-1].args[0])
+    bootstrap.assert_awaited_once()
+    process.assert_awaited_once()
+
+    busy_connection = AsyncMock()
+    busy_connection.scalar.return_value = 0
+    with pytest.raises(migrate.DeploymentFailed, match="其他迁移作业"):
+        await migrate.run_locked((), settings, busy_connection)
+
+
+@pytest.mark.asyncio
+async def test_mysql_connect_database_passes_mysql_connect_args(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 MySQL 迁移连接建立时注入方言连接参数。Args: monkeypatch。"""
+    captured: dict[str, object] = {}
+    connection = AsyncMock()
+    engine = AsyncMock()
+    engine.connect = AsyncMock(return_value=connection)
+
+    def fake_create(url: str, **kwargs: object) -> AsyncMock:
+        """捕获异步引擎构造参数并返回模拟引擎。Args: url, kwargs。"""
+        captured["url"] = url
+        captured["connect_args"] = kwargs.get("connect_args")
+        return engine
+
+    monkeypatch.setattr(migrate, "create_async_engine", fake_create)
+    settings = make_settings(**_mysql_tri_db_overrides())
+    async with migrate.connect_database(settings) as actual:
+        assert actual is connection
+    assert str(captured["url"]).startswith("mysql+aiomysql://")
+    assert captured["connect_args"] == {
+        "connect_timeout": 5,
+        "charset": "utf8mb4",
+        "autocommit": False,
+    }
+
+
+def test_runner_settings_supports_independent_tri_db_configuration() -> None:
+    """验证迁移配置支持关系库、时序库与向量库完全独立配置。"""
+    settings = migrate.RunnerSettings.model_validate(
+        {
+            "db_engine": "mysql",
+            "db_host": "mysql.internal",
+            "db_port": 3307,
+            "db_user": "dt_rel",
+            "db_password": SecretStr("rel-secret"),
+            "db_name": "dt_main",
+            "db_namespace_mode": "multi_database",
+            "db_namespace_prefix": "dt_",
+            "timeseries_engine": "timescaledb",
+            "timeseries_host": "ts.internal",
+            "timeseries_port": 5433,
+            "timeseries_user": "dt_ts",
+            "timeseries_password": SecretStr("ts-secret"),
+            "timeseries_db": "dt_ts_db",
+            "vector_engine": "pgvector",
+            "vector_host": "vec.internal",
+            "vector_port": 5434,
+            "vector_user": "dt_vec",
+            "vector_password": SecretStr("vec-secret"),
+            "vector_db": "dt_vec_db",
+            "database_wait_timeout_s": 0.05,
+            "command_timeout_s": 0.05,
+        }
+    )
+    assert settings.database_url() == (
+        "mysql+aiomysql://dt_rel:rel-secret@mysql.internal:3307"
+        "/dt_main?charset=utf8mb4"
+    )
+    assert settings.has_dedicated_timeseries() is True
+    assert settings.has_dedicated_vector() is True
+    ts_endpoint = settings.timeseries_endpoint()
+    vec_endpoint = settings.vector_endpoint()
+    assert ts_endpoint is not None
+    assert ts_endpoint.host == "ts.internal"
+    assert ts_endpoint.port == 5433
+    assert ts_endpoint.database == "dt_ts_db"
+    assert vec_endpoint is not None
+    assert vec_endpoint.host == "vec.internal"
+    assert vec_endpoint.port == 5434
+    assert vec_endpoint.database == "dt_vec_db"
+
+
+@pytest.mark.parametrize(
+    "partial",
+    [
+        {"timeseries_host": "ts.internal"},
+        {"vector_host": "vec.internal"},
+    ],
+)
+def test_runner_settings_rejects_partial_dedicated_tier_config(
+    partial: dict[str, object],
+) -> None:
+    """验证独立时序库或向量库配置残缺时被拒绝。Args: partial。"""
+    with pytest.raises(ValidationError):
+        make_settings(**partial)
+
+
+def test_build_environment_injects_tri_db_variables_by_service() -> None:
+    """验证子进程环境变量按服务边界精确注入三库配置。"""
+    settings = migrate.RunnerSettings.model_validate(
+        {
+            "db_engine": "mysql",
+            "db_host": "mysql.internal",
+            "db_port": 3306,
+            "db_user": "dt_rel",
+            "db_password": SecretStr("rel-secret"),
+            "db_name": "dt_main",
+            "db_namespace_mode": "multi_database",
+            "db_namespace_prefix": "dt_",
+            "timeseries_host": "ts.internal",
+            "timeseries_user": "dt_ts",
+            "timeseries_password": SecretStr("ts-secret"),
+            "timeseries_db": "dt_ts_db",
+            "vector_host": "vec.internal",
+            "vector_user": "dt_vec",
+            "vector_password": SecretStr("vec-secret"),
+            "vector_db": "dt_vec_db",
+            "database_wait_timeout_s": 0.05,
+            "command_timeout_s": 0.05,
+        }
+    )
+    platform_env = migrate.build_environment("platform-server", settings, {})
+    assert platform_env["PLATFORM_DB_ENGINE"] == "mysql"
+    assert platform_env["PLATFORM_DB_NAMESPACE_MODE"] == "multi_database"
+    assert platform_env["PLATFORM_DB_NAMESPACE_PREFIX"] == "dt_"
+    assert platform_env["PLATFORM_TIMESERIES_HOST"] == "ts.internal"
+    assert platform_env["PLATFORM_VECTOR_HOST"] == "vec.internal"
+
+    collector_env = migrate.build_environment("collector-server", settings, {})
+    assert collector_env["COLLECT_TIMESERIES_HOST"] == "ts.internal"
+    assert "COLLECT_VECTOR_HOST" not in collector_env
+
+    knowledge_env = migrate.build_environment(
+        "ai-server/knowledge", settings, {}
+    )
+    assert knowledge_env["KNOWLEDGE_VECTOR_HOST"] == "vec.internal"
+    assert "KNOWLEDGE_TIMESERIES_HOST" not in knowledge_env
+
+    auth_env = migrate.build_environment("auth-server", settings, {})
+    assert auth_env["AUTH_DB_ENGINE"] == "mysql"
+    assert "AUTH_TIMESERIES_HOST" not in auth_env
+    assert "AUTH_VECTOR_HOST" not in auth_env
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_dedicated_tiers_calls_bootstrappers_only_when_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证独立时序与向量库仅在显式配置时初始化。Args: monkeypatch。"""
+    ts_mock = AsyncMock()
+    vec_mock = AsyncMock()
+    monkeypatch.setattr(migrate, "bootstrap_timeseries_tier", ts_mock)
+    monkeypatch.setattr(migrate, "bootstrap_vector_tier", vec_mock)
+
+    await migrate.bootstrap_dedicated_tiers(make_settings())
+    ts_mock.assert_not_awaited()
+    vec_mock.assert_not_awaited()
+
+    dedicated = make_settings(
+        timeseries_host="ts.internal",
+        timeseries_user="dt_ts",
+        timeseries_password=SecretStr("ts-secret"),
+        timeseries_db="dt_ts_db",
+        vector_host="vec.internal",
+        vector_user="dt_vec",
+        vector_password=SecretStr("vec-secret"),
+        vector_db="dt_vec_db",
+        knowledge_embedding_dimensions=768,
+    )
+    await migrate.bootstrap_dedicated_tiers(dedicated)
+    ts_mock.assert_awaited_once()
+    vec_mock.assert_awaited_once()
+    assert vec_mock.await_args.kwargs["embedding_dimensions"] == 768
+
+
+def test_tier_bootstrap_ddl_covers_hypertables_and_halfvec_tables() -> None:
+    """验证独立时序库与向量库 DDL 包含生产级超表选项与半精度维度折叠。"""
+    ts_sql = "\n".join(tier_bootstrap._TIMESERIES_DDL)
+    assert "collect.point_history" in ts_sql
+    assert "point_code TEXT NOT NULL" in ts_sql
+    assert "create_default_indexes => FALSE" in ts_sql
+    assert "INTERVAL '6 hours'" in ts_sql
+    assert "platform.dataset_records" in ts_sql
+    assert "CHECK (source IN ('collect', 'import', 'manual'))" in ts_sql
+
+    vec_sql = "\n".join(tier_bootstrap._vector_ddl(1024))
+    assert "platform.collect_point_embeddings" in vec_sql
+    assert "knowledge.kb_chunk_embeddings" in vec_sql
+    assert "knowledge.vector(1024)" in vec_sql
+    assert "knowledge.halfvec(2048)" in vec_sql
+    assert "halfvec_cosine_ops" in vec_sql
+
+    folded_sql = "\n".join(tier_bootstrap._vector_ddl(2048))
+    assert "knowledge.vector(1024)" in folded_sql
+    assert "knowledge.halfvec(2048)" in folded_sql
+
+    no_kb_sql = "\n".join(
+        tier_bootstrap._vector_ddl(1024, include_knowledge=False)
+    )
+    assert "platform.collect_point_embeddings" in no_kb_sql
+    assert "knowledge.kb_chunk_embeddings" not in no_kb_sql

@@ -4,10 +4,15 @@ import uuid
 from collections.abc import Sequence
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import (
+    CrudBase,
+    update_matching,
+    upsert_do_nothing,
+    upsert_do_update,
+    utc_now,
+)
 from lib.utils.ids import uuid7
 from platform_server.apps.hvac.models import AcStartupBatch, AcStartupShard
 from platform_server.apps.hvac.startups import (
@@ -120,7 +125,7 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
                 AcStartupBatch.id != batch.id,
                 AcStartupBatch.is_current.is_(True),
             )
-            .values(is_current=False, updated_at=func.now())
+            .values(is_current=False, updated_at=utc_now())
         )
         batch.is_current = True
         await session.flush()
@@ -132,25 +137,28 @@ class AcStartupBatchCrud(CrudBase[AcStartupBatch]):
 
         Args: session, room_id, keep。
         """
-        keepers = (
-            select(AcStartupBatch.id)
-            .where(AcStartupBatch.room_id == room_id)
-            .order_by(
-                AcStartupBatch.created_at.desc(), AcStartupBatch.id.desc()
-            )
-            .limit(keep)
-        )
-        doomed = await session.execute(
-            select(AcStartupBatch.id).where(
-                AcStartupBatch.room_id == room_id,
-                AcStartupBatch.id.not_in(keepers),
-                AcStartupBatch.is_current.is_(False),
+        keep_ids = list(
+            await session.scalars(
+                select(AcStartupBatch.id)
+                .where(AcStartupBatch.room_id == room_id)
+                .order_by(
+                    AcStartupBatch.created_at.desc(), AcStartupBatch.id.desc()
+                )
+                .limit(keep)
             )
         )
+        statement = select(AcStartupBatch.id).where(
+            AcStartupBatch.room_id == room_id,
+            AcStartupBatch.is_current.is_(False),
+        )
+        if keep_ids:
+            statement = statement.where(AcStartupBatch.id.not_in(keep_ids))
+        doomed = await session.execute(statement)
         batch_ids = list(doomed.scalars().all())
-        await session.execute(
-            delete(AcStartupBatch).where(AcStartupBatch.id.in_(batch_ids))
-        )
+        if batch_ids:
+            await session.execute(
+                delete(AcStartupBatch).where(AcStartupBatch.id.in_(batch_ids))
+            )
         return batch_ids
 
 
@@ -170,7 +178,9 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
         """
         if not months:
             return
-        statement = insert(AcStartupShard).values(
+        await upsert_do_nothing(
+            session,
+            AcStartupShard,
             [
                 {
                     "id": uuid7(),
@@ -179,12 +189,8 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
                     "status": SHARD_STATUS_PENDING,
                 }
                 for month in months
-            ]
-        )
-        await session.execute(
-            statement.on_conflict_do_nothing(
-                index_elements=[AcStartupShard.batch_id, AcStartupShard.month]
-            )
+            ],
+            index_elements=[AcStartupShard.batch_id, AcStartupShard.month],
         )
 
     async def mark(
@@ -199,27 +205,22 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
 
         Args: session, shard, status, error。
         """
-        statement = insert(AcStartupShard).values(
+        await upsert_do_update(
+            session,
+            AcStartupShard,
             {
                 "id": uuid7(),
                 "batch_id": shard.batch_id,
                 "month": shard.month,
                 "status": status,
                 "error": error,
-            }
-        )
-        await session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[
-                    AcStartupShard.batch_id,
-                    AcStartupShard.month,
-                ],
-                set_={
-                    "status": statement.excluded.status,
-                    "error": statement.excluded.error,
-                    "updated_at": func.now(),
-                },
-            )
+            },
+            index_elements=[AcStartupShard.batch_id, AcStartupShard.month],
+            set_={
+                "status": status,
+                "error": error,
+                "updated_at": utc_now(),
+            },
         )
 
     async def settle_pending(
@@ -231,17 +232,17 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
         error: str | None = None,
     ) -> bool:
         """仅结算待执行状态的分片。Args: session, shard, status, error。"""
-        statement = (
-            update(AcStartupShard)
-            .where(
+        updated = await update_matching(
+            session,
+            AcStartupShard,
+            (
                 AcStartupShard.batch_id == shard.batch_id,
                 AcStartupShard.month == shard.month,
                 AcStartupShard.status == SHARD_STATUS_PENDING,
-            )
-            .values(status=status, error=error, updated_at=func.now())
-            .returning(AcStartupShard.id)
+            ),
+            {"status": status, "error": error, "updated_at": utc_now()},
         )
-        return await session.scalar(statement) is not None
+        return updated > 0
 
     async def count_by_status(
         self, session: AsyncSession, batch_id: uuid.UUID

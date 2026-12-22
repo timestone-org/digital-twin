@@ -3,10 +3,9 @@
 import uuid
 
 from sqlalchemy import ForeignKey, Integer, String
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin
+from lib.db import TimestampMixin, portable_array, portable_uuid
 from platform_server.apps.dashboard.models.base import Base
 
 
@@ -15,19 +14,19 @@ class EditReceipt(TimestampMixin, Base):
 
     __tablename__ = "dashboard_edit_receipts"
     dashboard_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.dashboards.id", ondelete="CASCADE"),
         primary_key=True,
     )
     caller_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True
+        portable_uuid(), primary_key=True
     )
     command_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True
+        portable_uuid(), primary_key=True
     )
     digest: Mapped[str] = mapped_column(String(64), nullable=False)
     base_version: Mapped[int] = mapped_column(Integer, nullable=False)
     saved_version: Mapped[int] = mapped_column(Integer, nullable=False)
     node_ids: Mapped[list[uuid.UUID]] = mapped_column(
-        ARRAY(UUID(as_uuid=True)), nullable=False
+        portable_array(portable_uuid(), is_uuid_items=True), nullable=False
     )

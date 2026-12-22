@@ -2,15 +2,16 @@
 
 from typing import Any
 
-from sqlalchemy import desc, select, text
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import acquire_tx_lock
 from opcua_server.apps.instance.models.publish_param_change import (
     OpcuaPublishParamChange,
 )
+from opcua_server.settings import DB_SCHEMA
 
-_LOCK_NAMESPACE = 38193  # 参数写入锁命名空间
-_LOCK_KEY = 1  # 参数写入锁键
+_LOCK_KEY = "opcua:publish-params"  # 参数写入互斥锁键
 
 
 async def read_latest(
@@ -21,10 +22,7 @@ async def read_latest(
     Args: session, should_lock。
     """
     if should_lock:
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(:ns, :key)"),
-            {"ns": _LOCK_NAMESPACE, "key": _LOCK_KEY},
-        )
+        await acquire_tx_lock(session, _LOCK_KEY, schema=DB_SCHEMA)
     stmt = (
         select(
             OpcuaPublishParamChange.revision,

@@ -5,20 +5,23 @@ import uuid
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Integer,
     String,
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_server.apps.llm_providers.enums import AUTH_MODES, sql_values
 from ai_server.apps.llm_providers.models.base import Base
 from ai_server.apps.llm_providers.models.provider import LlmProvider
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_uuid,
+    utc_datetime,
+)
 
 AUTH_MODE_MAX_LENGTH = 32  # 认证方式字段最大长度
 ACCOUNT_MAX_LENGTH = 128  # 账号与套餐标签字段最大长度
@@ -31,7 +34,7 @@ class LlmProviderCredential(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     # 关联的供应商标识
     provider_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey(LlmProvider.id, ondelete="CASCADE"),
         nullable=False,
         unique=True,
@@ -50,10 +53,10 @@ class LlmProviderCredential(UuidPrimaryKeyMixin, TimestampMixin, Base):
         String(ACCOUNT_MAX_LENGTH), nullable=True
     )
     expires_at: Mapped[dt.datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        utc_datetime(), nullable=False
     )
     last_refresh_at: Mapped[dt.datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     # 最近一次执行登录操作的用户标识
     updated_by: Mapped[str | None] = mapped_column(Text, nullable=True)

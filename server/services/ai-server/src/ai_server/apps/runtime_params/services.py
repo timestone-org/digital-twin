@@ -379,7 +379,10 @@ async def _load[Config: Assistant | Knowledge](defaults: Config) -> Config:
     database = Database(
         dsn=defaults.dsn(),
         profile=profile,
-        search_path=defaults.postgres_schema,
+        search_path=defaults.db_schema,
+        schema_translate_map=defaults.db_schema_translate_map(
+            (defaults.db_schema,)
+        ),
     )
     try:
         async with database.session() as session:

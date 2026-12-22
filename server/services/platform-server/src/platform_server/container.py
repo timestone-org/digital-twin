@@ -2,11 +2,13 @@
 
 from dataclasses import dataclass, replace
 from datetime import tzinfo
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from lib.cache import Cache, PubSub
 from lib.db import Database, PoolProfile, ReadOnlySqlSource, SourceProfile
 from lib.idempotency import IdempotencyStore
+from lib.logging import get_logger
 from lib.objectstore import ObjectStore, create_object_store
 from lib.stream import RedisStream
 from lib.utils.ids import uuid7
@@ -42,14 +44,17 @@ from platform_server.apps.dataset.services import (
     DatasetLatestCache,
     RecomputeRunner,
 )
+from platform_server.apps.dataset.services.sessions import PairedSessions
 from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.apps.runtime_params.services import param_service
 from platform_server.lease import Lease, RedisLease
 from platform_server.opcua import OpcuaClient
 from platform_server.realtime import RealtimeClient
-from platform_server.settings import Settings
+from platform_server.settings import DB_SCHEMA, Settings
 from timeseries import HISTORY_SCHEMA
+
+_logger = get_logger("platform.container")
 
 STREAM_READ_MARGIN_S = 2.0  # 流读取超时余量秒数
 PUBLISHER_LEASE_KEY = "platform:publisher:leader"  # 大屏发布单活租约键
@@ -115,31 +120,73 @@ class Container:
     dataset_watchers: DatasetWatchers | None = None
     ai: AiClient | None = None
     report_scheduler_lease: Lease | None = None
+    state_database: Database | None = None
+    timeseries_database: Database | None = None
+    vector_database: Database | None = None
+
+    @property
+    def resolved_timeseries_database(self) -> Database:
+        """返回台账时序记录使用的时序数据库连接池。"""
+        return self.timeseries_database or self.database
+
+    @property
+    def resolved_vector_database(self) -> Database:
+        """返回点位语义向量使用的向量数据库连接池。"""
+        return self.vector_database or self.database
 
     async def close(self) -> None:
-        """关闭容器持有的全部运行期资源。"""
-        await self.model_inference.close()
-        await self.stream.close()
-        await self.cache.close()
-        await self.command_transport.close()
-        await self.pubsub.close()
-        await self.snapshots.close()
-        await self.lease.close()
-        await self.ac_publish_lease.close()
-        await self.ac_daily_lease.close()
-        await self.dataset.lease.close()
-        await self.dataset.retention_lease.close()
-        await self.modeling_retention_lease.close()
+        """逐项隔离关闭容器持有的全部运行期资源，避免单点失败泄漏连接池。"""
+        closers: list[tuple[str, Any]] = [
+            ("model_inference", self.model_inference.close),
+            ("stream", self.stream.close),
+            ("cache", self.cache.close),
+            ("command_transport", self.command_transport.close),
+            ("pubsub", self.pubsub.close),
+            ("snapshots", self.snapshots.close),
+            ("lease", self.lease.close),
+            ("ac_publish_lease", self.ac_publish_lease.close),
+            ("ac_daily_lease", self.ac_daily_lease.close),
+            ("dataset_lease", self.dataset.lease.close),
+            ("dataset_retention_lease", self.dataset.retention_lease.close),
+            ("modeling_retention_lease", self.modeling_retention_lease.close),
+        ]
         if self.report_scheduler_lease is not None:
-            await self.report_scheduler_lease.close()
-        await self.realtime.close()
-        await self.nodes.close()
+            closers.append(
+                ("report_scheduler_lease", self.report_scheduler_lease.close)
+            )
+        closers.extend(
+            [
+                ("realtime", self.realtime.close),
+                ("nodes", self.nodes.close),
+            ]
+        )
         if self.ai is not None:
-            await self.ai.close()
-        await self.ac_source.dispose()
-        await self.history_database.dispose()
-        await self.viewer_database.dispose()
-        await self.database.dispose()
+            closers.append(("ai", self.ai.close))
+        closers.extend(
+            [
+                ("ac_source", self.ac_source.dispose),
+                ("history_database", self.history_database.dispose),
+                ("viewer_database", self.viewer_database.dispose),
+            ]
+        )
+        for label, db in (
+            ("state_database", self.state_database),
+            ("timeseries_database", self.timeseries_database),
+            ("vector_database", self.vector_database),
+        ):
+            if db is not None and db is not self.database:
+                closers.append((label, db.dispose))
+        closers.append(("database", self.database.dispose))
+        for name, action in closers:
+            try:
+                await action()
+            except Exception as error:
+                _logger.warning(
+                    "container_resource_close_failed",
+                    "关闭容器资源失败，继续释放其余资源",
+                    resource=name,
+                    error_type=type(error).__name__,
+                )
 
 
 def build_container(settings: Settings) -> Container:
@@ -148,6 +195,9 @@ def build_container(settings: Settings) -> Container:
     database = _build_database(settings)
     history_database = _build_history_database(settings)
     viewer_database = _build_viewer_database(settings)
+    state_database = _build_state_database(settings)
+    timeseries_database = _build_timeseries_database(settings, database)
+    vector_database = _build_vector_database(settings, database)
     pubsub = PubSub(url=settings.url(), timeout_s=settings.redis_timeout_s)
     transport = _build_command_transport(settings)
     return Container(
@@ -188,10 +238,15 @@ def build_container(settings: Settings) -> Container:
         model_inference=InferencePool(),
         credential_cipher=_build_cipher(settings),
         ai=_ai_client(settings),
-        dataset=_dataset(settings, database, history_database, cache),
+        dataset=_dataset(
+            settings, database, timeseries_database, history_database, cache
+        ),
         report_scheduler_lease=_build_lease(
             settings, REPORT_SCHEDULER_LEASE_KEY
         ),
+        state_database=state_database,
+        timeseries_database=timeseries_database,
+        vector_database=vector_database,
     )
 
 
@@ -205,27 +260,29 @@ def _ai_client(settings: Settings) -> AiClient | None:
 def _dataset(
     settings: Settings,
     database: Database,
+    timeseries_database: Database,
     history_database: Database,
     cache: Cache,
 ) -> DatasetParts:
     """装配台账模块依赖集合。
 
-    Args: settings, database, history_database, cache。
+    Args: settings, database, timeseries_database, history_database, cache。
     """
     latest_cache = DatasetLatestCache(store=cache)
     dirty = DatasetDirtyLog(sink=cache, invalidator=latest_cache)
+    paired = PairedSessions(database, timeseries_database)
     return DatasetParts(
         dirty=dirty,
         latest_cache=latest_cache,
         backfill=BackfillRunner(
-            sessions=database,
+            sessions=paired,
             history=ReadOnlyHistorySource(database=history_database),
             dirty=dirty,
             jobs=BackfillJobs(store=cache),
             settings=settings,
         ),
         recompute=RecomputeRunner(
-            sessions=database,
+            sessions=paired,
             dirty=dirty,
             jobs=BackfillJobs(
                 store=cache, state_prefix=RECOMPUTE_STATE_PREFIX, label="重算"
@@ -299,26 +356,76 @@ def _build_viewer_database(settings: Settings) -> Database:
         profile=PoolProfile(
             pool_size=settings.publish_viewer_pool_size,
             max_overflow=0,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
+            connect_timeout_s=settings.db_connect_timeout_s,
+            statement_timeout_ms=settings.db_statement_timeout_ms,
+            lock_timeout_ms=settings.db_lock_timeout_ms,
         ),
         search_path=SUBSCRIPTION_SCHEMA,
+        schema_translate_map=settings.db_schema_translate_map(
+            (SUBSCRIPTION_SCHEMA,)
+        ),
+    )
+
+
+def _build_state_database(settings: Settings) -> Database:
+    """创建采集运行态关系表只读连接池。Args: settings。"""
+    return Database(
+        dsn=settings.dsn(),
+        profile=PoolProfile(
+            pool_size=settings.publish_viewer_pool_size,
+            max_overflow=0,
+            connect_timeout_s=settings.db_connect_timeout_s,
+            statement_timeout_ms=settings.db_statement_timeout_ms,
+            lock_timeout_ms=settings.db_lock_timeout_ms,
+        ),
+        search_path=HISTORY_SCHEMA,
+        schema_translate_map=settings.db_schema_translate_map(
+            (HISTORY_SCHEMA,)
+        ),
     )
 
 
 def _build_history_database(settings: Settings) -> Database:
-    """创建归档宽表只读连接池。Args: settings。"""
+    """创建归档宽表只读时序连接池。Args: settings。"""
     return Database(
-        dsn=settings.dsn(),
-        profile=PoolProfile(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(
             pool_size=settings.collect_history_pool_size,
-            max_overflow=0,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
             statement_timeout_ms=settings.collect_history_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
         ),
         search_path=f"{HISTORY_SCHEMA},{TIMESCALE_SCHEMA}",
+    )
+
+
+def _build_timeseries_database(
+    settings: Settings, relational: Database
+) -> Database:
+    """创建台账时序记录读写连接池，同库部署时复用关系主库。
+
+    Args: settings, relational。
+    """
+    if not settings.has_dedicated_timeseries_db():
+        return relational
+    return Database(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(),
+        search_path=f"{settings.timeseries_schema},{TIMESCALE_SCHEMA}",
+    )
+
+
+def _build_vector_database(
+    settings: Settings, relational: Database
+) -> Database | None:
+    """创建点位语义向量读写连接池，同库复用主库、无 AI 非 PG 模式返回空。
+
+    Args: settings, relational。
+    """
+    if not settings.has_dedicated_vector_db():
+        return relational if settings.db_engine == "postgresql" else None
+    return Database(
+        dsn=settings.vector_dsn(),
+        profile=settings.vector_pool_profile(),
+        search_path=settings.vector_schema,
     )
 
 
@@ -349,14 +456,11 @@ def _build_database(settings: Settings) -> Database:
     """创建平台主库连接池。Args: settings。"""
     return Database(
         dsn=settings.dsn(),
-        profile=PoolProfile(
-            pool_size=settings.postgres_pool_size,
-            max_overflow=settings.postgres_pool_overflow,
-            connect_timeout_s=settings.postgres_connect_timeout_s,
-            statement_timeout_ms=settings.postgres_statement_timeout_ms,
-            lock_timeout_ms=settings.postgres_lock_timeout_ms,
+        profile=settings.db_pool_profile(),
+        search_path=settings.db_schema,
+        schema_translate_map=settings.db_schema_translate_map(
+            (DB_SCHEMA, SUBSCRIPTION_SCHEMA, HISTORY_SCHEMA)
         ),
-        search_path=settings.postgres_schema,
     )
 
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import dialect_name_of, json_text
 from platform_server.apps.dashboard.models import (
     Dashboard,
     DashboardBinding,
@@ -32,12 +33,17 @@ async def dashboards_binding(
     """
     if not node_keys:
         return {}
+    dialect_name = dialect_name_of(session)
     point_key = case(
         (DashboardBinding.source_kind == "opcua", DashboardBinding.node_key),
         (
             DashboardBinding.source_kind == "archive",
             func.coalesce(
-                DashboardBinding.detail_json["node_key"].astext,
+                json_text(
+                    DashboardBinding.detail_json,
+                    "node_key",
+                    dialect_name=dialect_name,
+                ),
                 DashboardBinding.node_key,
             ),
         ),

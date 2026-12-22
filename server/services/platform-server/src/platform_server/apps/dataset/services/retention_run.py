@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import get_logger
 from platform_server.apps.dataset.crud import retention_crud, table_crud
-from platform_server.apps.dataset.services.sessions import Sessions
+from platform_server.apps.dataset.crud.session_route import record_session_of
+from platform_server.apps.dataset.services.sessions import (
+    Sessions,
+    relational_sessions_of,
+    timeseries_sessions_of,
+)
 
 _logger = get_logger("platform.dataset.retention")
 
@@ -114,7 +119,7 @@ async def load_jobs(sessions: Sessions) -> list[RetentionJob]:
 
     Args: sessions。
     """
-    async with sessions.session() as session:
+    async with relational_sessions_of(sessions).session() as session:
         rows = await table_crud.with_retention(session)
     return [
         RetentionJob(table_id=table_id, code=code, retention_days=days)
@@ -145,7 +150,7 @@ async def sweep_table(
     cutoff = keep_before(job, now)
     if cutoff is None:
         return NOTHING
-    async with sessions.session() as session:
+    async with timeseries_sessions_of(sessions).session() as session:
         floor = await retention_crud.oldest_ts(session, job.table_id)
         if floor is None or floor >= cutoff:
             return NOTHING
@@ -171,7 +176,7 @@ async def reindex_span(
     """
     since, until = span
     try:
-        async with sessions.session() as session:
+        async with timeseries_sessions_of(sessions).session() as session:
             names = await retention_crud.chunks_in_span(
                 session, since=since, until=until
             )
@@ -200,13 +205,16 @@ async def _delete_windows(
     windows = 0
     start = floor
     touched = floor
+    record_session = record_session_of(session)
     while start < cutoff and windows < MAX_WINDOWS_PER_TABLE:
         stop = min(start + BATCH_WINDOW, cutoff)
-        await _apply_statement_timeout(session, DELETE_STATEMENT_TIMEOUT_MS)
-        rows = await retention_crud.delete_window(
-            session, table_id=job.table_id, from_ts=start, to_ts=stop
+        await _apply_statement_timeout(
+            record_session, DELETE_STATEMENT_TIMEOUT_MS
         )
-        await session.commit()
+        rows = await retention_crud.delete_window(
+            record_session, table_id=job.table_id, from_ts=start, to_ts=stop
+        )
+        await record_session.commit()
         total += rows
         budget.add(rows)
         windows += 1
@@ -243,12 +251,15 @@ async def _reindex_one(session: AsyncSession, name: str) -> bool:
 
     Args: session, name。
     """
+    record_session = record_session_of(session)
     try:
-        await _apply_statement_timeout(session, REINDEX_STATEMENT_TIMEOUT_MS)
-        await retention_crud.reindex_chunk(session, name)
-        await session.commit()
+        await _apply_statement_timeout(
+            record_session, REINDEX_STATEMENT_TIMEOUT_MS
+        )
+        await retention_crud.reindex_chunk(record_session, name)
+        await record_session.commit()
     except Exception as error:
-        await session.rollback()
+        await record_session.rollback()
         _logger.warning(
             "dataset_retention_reindex_skipped",
             "这个 chunk 没拿到排他锁，跳过它的 REINDEX",

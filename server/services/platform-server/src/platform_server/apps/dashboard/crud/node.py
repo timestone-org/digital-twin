@@ -5,15 +5,19 @@ from collections.abc import Sequence
 
 from sqlalchemy import Select, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement
 
-from lib.db import CrudBase
+from lib.db import CrudBase, dialect_name_of, nulls_first
 from platform_server.apps.dashboard.models import DashboardNode
 
-NODE_ORDER = (  # 画布节点默认排序规则
-    DashboardNode.parent_id.asc().nulls_first(),
-    DashboardNode.z_index.asc(),
-    DashboardNode.id.asc(),
-)
+
+def node_order_for(dialect_name: str) -> tuple[ColumnElement[object], ...]:
+    """返回指定方言下大屏画布节点的稳定排序子句。Args: dialect_name。"""
+    return (
+        *nulls_first(DashboardNode.parent_id, dialect_name=dialect_name),
+        DashboardNode.z_index.asc(),
+        DashboardNode.id.asc(),
+    )
 
 
 class NodeCrud(CrudBase[DashboardNode]):
@@ -45,7 +49,9 @@ class NodeCrud(CrudBase[DashboardNode]):
         Args: session, dashboard_id。
         """
         rows = await session.execute(
-            self.build_query(dashboard_id=dashboard_id).order_by(*NODE_ORDER)
+            self.build_query(dashboard_id=dashboard_id).order_by(
+                *node_order_for(dialect_name_of(session))
+            )
         )
         return list(rows.scalars().all())
 

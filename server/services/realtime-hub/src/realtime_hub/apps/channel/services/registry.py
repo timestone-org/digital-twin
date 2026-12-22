@@ -77,7 +77,9 @@ class TopicRegistry:
                 )
                 if is_inserted:
                     break
-                existing = await self._topics.get_by_topic(session, topic)
+                existing = await self._topics.get_by_topic(
+                    session, topic, should_lock_key_share=True
+                )
                 if existing is None:
                     continue
                 if existing.required_code != required_code:

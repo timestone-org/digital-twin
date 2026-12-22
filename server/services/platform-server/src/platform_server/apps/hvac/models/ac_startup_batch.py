@@ -6,17 +6,22 @@ from datetime import datetime
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectUniqueIndex,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.startups import BATCH_STATUSES, sql_values
 
@@ -29,21 +34,19 @@ class AcStartupBatch(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hvac_ac_startup_batches"
 
     room_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_rooms.id"),
         nullable=False,
     )
     params_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
     configuration_snapshot: Mapped[dict[str, object] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     logic_version: Mapped[int] = mapped_column(Integer, nullable=False)
     window_start: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        utc_datetime(), nullable=False
     )
-    window_end: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
+    window_end: Mapped[datetime] = mapped_column(utc_datetime(), nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     is_current: Mapped[bool] = mapped_column(
         Boolean,
@@ -83,11 +86,13 @@ class AcStartupBatch(UuidPrimaryKeyMixin, TimestampMixin, Base):
             "unmatched_exclusion_count >= 0",
             name="unmatched_exclusions_nonnegative",
         ),
-        Index(
+        DialectUniqueIndex(
             "uq_hvac_ac_startup_batches_room_id_current",
             "room_id",
-            unique=True,
             postgresql_where=text("is_current"),
+            mysql_expressions=(
+                "(CASE WHEN is_current THEN room_id ELSE NULL END)",
+            ),
         ),
         Index("ix_hvac_ac_startup_batches_room_id", "room_id"),
     )

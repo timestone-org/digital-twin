@@ -19,10 +19,10 @@ _PLACEHOLDER_SECRET = SecretStr("x" * 32)  # 导出专用的密钥配置占位�
 def _export_settings() -> Settings:
     """构造仅用于契约导出的占位服务配置。"""
     return Settings(
-        postgres_host=_PLACEHOLDER,
-        postgres_user=_PLACEHOLDER,
-        postgres_password=SecretStr(_PLACEHOLDER),
-        postgres_db=_PLACEHOLDER,
+        db_host=_PLACEHOLDER,
+        db_user=_PLACEHOLDER,
+        db_password=SecretStr(_PLACEHOLDER),
+        db_name=_PLACEHOLDER,
         redis_host=_PLACEHOLDER,
         edge_signing_secret=_PLACEHOLDER_SECRET,
         edge_service_key=_PLACEHOLDER_SECRET,

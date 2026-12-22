@@ -98,6 +98,17 @@ def hooks_of(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.database.dispose,
             shutdown_order=SHUTDOWN_DATABASE,
         ),
+        *(
+            ()
+            if container.resolved_timeseries_database is container.database
+            else (
+                LifespanHook(
+                    name="timeseries_database",
+                    shutdown=container.resolved_timeseries_database.dispose,
+                    shutdown_order=SHUTDOWN_DATABASE,
+                ),
+            )
+        ),
         LifespanHook(
             name="redis",
             shutdown=lambda: _close_redis(container),
@@ -141,8 +152,19 @@ def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
 
     Args: container。
     """
+    extra: tuple[ReadinessProbe, ...] = (
+        ()
+        if container.resolved_timeseries_database is container.database
+        else (
+            ReadinessProbe(
+                name="timeseries",
+                check=container.resolved_timeseries_database.ping,
+            ),
+        )
+    )
     return (
         ReadinessProbe(name="postgres", check=container.database.ping),
+        *extra,
         ReadinessProbe(name="redis", check=container.redis.lease.ping),
     )
 
@@ -164,14 +186,21 @@ async def selfcheck(container: Container) -> None:
     Args: container。
     """
     is_database_reachable = await container.database.ping()
+    is_timeseries_reachable = (
+        is_database_reachable
+        if container.resolved_timeseries_database is container.database
+        else await container.resolved_timeseries_database.ping()
+    )
     is_redis_reachable = await container.redis.lease.ping()
     await container.plan.refresh()
     _logger.info(
         "startup_selfcheck",
         "依赖自检",
         postgres=container.settings.postgres_target(),
+        timeseries=container.settings.timeseries_target(),
         redis=container.settings.redis_target(),
         is_postgres_reachable=is_database_reachable,
+        is_timeseries_reachable=is_timeseries_reachable,
         is_redis_reachable=is_redis_reachable,
         has_plan=container.plan.current is not None,
     )

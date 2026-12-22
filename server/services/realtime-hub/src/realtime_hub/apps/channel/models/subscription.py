@@ -3,10 +3,9 @@
 import uuid
 
 from sqlalchemy import ForeignKey, Index, String, UniqueConstraint
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import TimestampMixin, UuidPrimaryKeyMixin, portable_uuid
 from realtime_hub.apps.channel.models.base import Base
 from realtime_hub.apps.channel.models.topic import TOPIC_MAX_LENGTH
 
@@ -21,15 +20,20 @@ class Subscription(UuidPrimaryKeyMixin, TimestampMixin, Base):
         UniqueConstraint(
             "connection_id", "topic", name="uq_subscription_connection_topic"
         ),
-        Index("ix_subscription_topic", "topic"),
+        Index(
+            "ix_subscription_topic",
+            "topic",
+            postgresql_ops={"topic": "varchar_pattern_ops"},
+        ),
+        Index("ix_subscription_topic_conn", "topic", "connection_id"),
         Index("ix_subscription_replica", "replica"),
     )
 
     connection_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
     user_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     topic: Mapped[str] = mapped_column(
         String(TOPIC_MAX_LENGTH),

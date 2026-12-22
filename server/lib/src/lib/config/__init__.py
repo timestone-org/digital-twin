@@ -7,7 +7,10 @@ from lib.config.base import (
     HttpAppSettings,
     PostgresSettings,
     RedisSettings,
+    RelationalDbSettings,
     SqlServerSettings,
+    TimeSeriesDbSettings,
+    VectorDbSettings,
     load_settings,
     load_settings_or_exit,
 )
@@ -19,7 +22,10 @@ __all__ = [
     "HttpAppSettings",
     "PostgresSettings",
     "RedisSettings",
+    "RelationalDbSettings",
     "SqlServerSettings",
+    "TimeSeriesDbSettings",
+    "VectorDbSettings",
     "load_settings",
     "load_settings_or_exit",
 ]

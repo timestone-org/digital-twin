@@ -7,6 +7,10 @@ from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
+from knowledge_server.apps.knowledge.crud.session_route import (
+    VECTOR_SESSION_KEY,
+    paired_session_factory,
+)
 from knowledge_server.apps.knowledge.services.identity import caller_headers
 from knowledge_server.apps.knowledge.services.sources import (
     KnowledgeSource,
@@ -15,6 +19,7 @@ from knowledge_server.apps.knowledge.services.sources import (
 )
 from knowledge_server.apps.knowledge.services.sync_service import Sessions
 from knowledge_server.container import Container
+from lib.db import register_paired_session
 from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import build_auth_deps
 
@@ -40,7 +45,17 @@ async def _request_transaction(
 
     Args: container。
     """
-    async with container.database.session() as session:
+    vector = container.vector_db
+    if vector is container.database:
+        async with container.database.session() as session:
+            yield session
+        return
+    async with (
+        vector.session() as vector_session,
+        container.database.session() as session,
+    ):
+        session.info[VECTOR_SESSION_KEY] = vector_session
+        register_paired_session(session, vector_session)
         yield session
 
 
@@ -57,7 +72,7 @@ def get_sync_sessions(
     container: Annotated[Container, Depends(get_container)],
 ) -> Sessions:
     """提供来源同步使用的独立会话工厂。Args: container。"""
-    return container.database.session
+    return paired_session_factory(container.database, container.vector_db)
 
 
 def get_idempotency_key(

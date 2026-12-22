@@ -4,12 +4,21 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, or_, select
+from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import (
+    CrudBase,
+    acquire_tx_locks,
+    dialect_name_of,
+    insert_if_absent,
+    update_matching,
+    utc_now,
+)
 from lib.utils.ids import uuid7
+from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.crud.ac_startup_predictions import PredictionKey
 from platform_server.apps.hvac.models import (
     AcShutdownEpisode,
@@ -63,34 +72,49 @@ class AcShutdownPredictionCrud(CrudBase[AcShutdownPrediction]):
         """
         if not predictions:
             return
-        statement = insert(AcShutdownPrediction).values(
-            [_prediction_values(item) for item in predictions]
+        now = utcnow()
+        ordered = sorted(
+            predictions,
+            key=lambda item: (
+                item.room_id,
+                item.started_at,
+                tuple(item.running_set),
+            ),
         )
-        await session.execute(
-            statement.on_conflict_do_update(
-                index_elements=[
-                    AcShutdownPrediction.room_id,
-                    AcShutdownPrediction.started_at,
-                    AcShutdownPrediction.running_set,
-                ],
-                set_={
-                    "predicted_loss_minutes": (
-                        statement.excluded.predicted_loss_minutes
-                    ),
-                    "predicted_model_id": statement.excluded.predicted_model_id,
-                    "predicted_model_version_id": (
-                        statement.excluded.predicted_model_version_id
-                    ),
-                    "prediction_source": statement.excluded.prediction_source,
-                    "predicted_at": statement.excluded.predicted_at,
-                    "updated_at": func.now(),
-                },
-                where=(
-                    AcShutdownPrediction.prediction_source
-                    != PREDICTION_SOURCE_RECORDED
-                ),
+        dialect = dialect_name_of(session)
+        if dialect == "postgresql":
+            await _upsert_many_postgres(session, ordered, now)
+            return
+        if dialect == "mysql":
+            await _upsert_many_mysql(session, ordered, now)
+            return
+        for item in ordered:
+            inserted = await insert_if_absent(
+                session, AcShutdownPrediction, _prediction_values(item, now)
             )
-        )
+            if not inserted:
+                await update_matching(
+                    session,
+                    AcShutdownPrediction,
+                    (
+                        AcShutdownPrediction.room_id == item.room_id,
+                        AcShutdownPrediction.started_at == item.started_at,
+                        AcShutdownPrediction.running_set
+                        == list(item.running_set),
+                        AcShutdownPrediction.prediction_source
+                        != PREDICTION_SOURCE_RECORDED,
+                    ),
+                    {
+                        "predicted_loss_minutes": item.predicted_loss_minutes,
+                        "predicted_model_id": item.predicted_model_id,
+                        "predicted_model_version_id": (
+                            item.predicted_model_version_id
+                        ),
+                        "prediction_source": item.prediction_source,
+                        "predicted_at": item.predicted_at,
+                        "updated_at": now,
+                    },
+                )
 
 
 class RoomShutdownModelHistoryCrud(CrudBase[RoomShutdownModelHistory]):
@@ -236,31 +260,116 @@ class AcShutdownPredictionBackfillCrud(CrudBase[AcShutdownPredictionBackfill]):
 
         Args: session, episode_id, prediction。
         """
-        result = await session.execute(
-            update(AcShutdownEpisode)
-            .where(
+        return await update_matching(
+            session,
+            AcShutdownEpisode,
+            (
                 AcShutdownEpisode.id == episode_id,
                 or_(
                     AcShutdownEpisode.prediction_source.is_(None),
                     AcShutdownEpisode.prediction_source
                     != PREDICTION_SOURCE_RECORDED,
                 ),
-            )
-            .values(
-                predicted_loss_minutes=prediction.predicted_loss_minutes,
-                predicted_model_id=prediction.predicted_model_id,
-                predicted_model_version_id=(
+            ),
+            {
+                "predicted_loss_minutes": prediction.predicted_loss_minutes,
+                "predicted_model_id": prediction.predicted_model_id,
+                "predicted_model_version_id": (
                     prediction.predicted_model_version_id
                 ),
-                prediction_source=prediction.prediction_source,
-                updated_at=func.now(),
-            )
-            .returning(AcShutdownEpisode.id)
+                "prediction_source": prediction.prediction_source,
+                "updated_at": utc_now(),
+            },
         )
-        return len(result.scalars().all())
 
 
-def _prediction_values(item: AcShutdownPrediction) -> dict[str, object]:
+async def _upsert_many_postgres(
+    session: AsyncSession,
+    ordered: Sequence[AcShutdownPrediction],
+    now: datetime,
+) -> None:
+    """使用 PostgreSQL 批量 upsert 写入关机预测且不覆盖 recorded。
+
+    Args: session, ordered, now。
+    """
+    statement = insert(AcShutdownPrediction).values(
+        [_prediction_values(item, now) for item in ordered]
+    )
+    await session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[
+                AcShutdownPrediction.room_id,
+                AcShutdownPrediction.started_at,
+                AcShutdownPrediction.running_set,
+            ],
+            set_={
+                "predicted_loss_minutes": (
+                    statement.excluded.predicted_loss_minutes
+                ),
+                "predicted_model_id": statement.excluded.predicted_model_id,
+                "predicted_model_version_id": (
+                    statement.excluded.predicted_model_version_id
+                ),
+                "prediction_source": statement.excluded.prediction_source,
+                "predicted_at": statement.excluded.predicted_at,
+                "updated_at": now,
+            },
+            where=(
+                AcShutdownPrediction.prediction_source
+                != PREDICTION_SOURCE_RECORDED
+            ),
+        )
+    )
+
+
+async def _upsert_many_mysql(
+    session: AsyncSession,
+    ordered: Sequence[AcShutdownPrediction],
+    now: datetime,
+) -> None:
+    """使用 MySQL 批量 upsert 写入关机预测且不覆盖 recorded。
+
+    Args: session, ordered, now。
+    """
+    room_keys = [
+        f"hvac:shutdown_pred:{room_id}"
+        for room_id in {item.room_id for item in ordered}
+    ]
+    await acquire_tx_locks(session, room_keys, schema="platform")
+    stmt = mysql_dialect.insert(AcShutdownPrediction).values(
+        [_prediction_values(item, now) for item in ordered]
+    )
+    can_overwrite = (
+        AcShutdownPrediction.prediction_source != PREDICTION_SOURCE_RECORDED
+    )
+    columns = (
+        (
+            "predicted_loss_minutes",
+            AcShutdownPrediction.predicted_loss_minutes,
+        ),
+        ("predicted_model_id", AcShutdownPrediction.predicted_model_id),
+        (
+            "predicted_model_version_id",
+            AcShutdownPrediction.predicted_model_version_id,
+        ),
+        ("predicted_at", AcShutdownPrediction.predicted_at),
+        ("updated_at", AcShutdownPrediction.updated_at),
+        ("prediction_source", AcShutdownPrediction.prediction_source),
+    )
+    await session.execute(
+        stmt.on_duplicate_key_update(
+            [
+                (name, case((can_overwrite, stmt.inserted[name]), else_=col))
+                for name, col in columns
+            ]
+        )
+    )
+
+
+def _prediction_values(
+    item: AcShutdownPrediction, now: datetime
+) -> dict[str, object]:
+    """构造单条关机预测的批量插入字段字典。Args: item, now。"""
     return {
         "id": uuid7(),
         "room_id": item.room_id,
@@ -271,6 +380,8 @@ def _prediction_values(item: AcShutdownPrediction) -> dict[str, object]:
         "predicted_model_version_id": item.predicted_model_version_id,
         "prediction_source": item.prediction_source,
         "predicted_at": item.predicted_at,
+        "created_at": now,
+        "updated_at": now,
     }
 
 

@@ -3,10 +3,10 @@
 import uuid
 from collections.abc import Collection
 
-from sqlalchemy import Select, String, case, func, or_, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import LIKE_ESCAPE, CrudBase, escape_like
+from lib.db import LIKE_ESCAPE, CrudBase, escape_like, trim_leading
 from opcua_server.apps.instance.models import Node
 
 _NUMERIC_NODE_ID_PREFIX = "ns=2;i="  # 数值节点标识前缀
@@ -163,26 +163,28 @@ class NodeCrud(CrudBase[Node]):
         statement = select(Node).where(Node.instance_id == instance_id)
         if keyword:
             pattern = f"%{escape_like(keyword.lower())}%"
-            node_id = (
+            node_id = func.concat(
                 case(
                     (
                         Node.identifier_kind == "numeric",
                         _NUMERIC_NODE_ID_PREFIX,
                     ),
                     else_="ns=2;s=",
-                )
-                + Node.identifier
+                ),
+                Node.identifier,
             )
             predicates = [
                 func.lower(Node.browse_name).like(pattern, escape=LIKE_ESCAPE),
                 func.lower(Node.identifier).like(pattern, escape=LIKE_ESCAPE),
                 node_id == keyword,
-                Node.id.cast(String) == keyword.lower(),
             ]
+            parsed_id = _try_parse_uuid(keyword)
+            if parsed_id is not None:
+                predicates.append(Node.id == parsed_id)
             canonical_numeric = _canonical_numeric_identifier(keyword)
             if canonical_numeric is not None:
                 normalized_identifier = func.coalesce(
-                    func.nullif(func.ltrim(Node.identifier, "0"), ""), "0"
+                    func.nullif(trim_leading(Node.identifier, "0"), ""), "0"
                 )
                 predicates.append(
                     (Node.identifier_kind == "numeric")
@@ -191,6 +193,14 @@ class NodeCrud(CrudBase[Node]):
                 )
             statement = statement.where(or_(*predicates))
         return statement
+
+
+def _try_parse_uuid(raw: str) -> uuid.UUID | None:
+    """尝试将关键词解析为 UUID，非法格式返回空。Args: raw。"""
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError:
+        return None
 
 
 def _canonical_numeric_identifier(keyword: str) -> str | None:

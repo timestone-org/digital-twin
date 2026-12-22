@@ -2,10 +2,10 @@
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, String, text
+from sqlalchemy import BigInteger, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import TimestampMixin, UuidPrimaryKeyMixin, utc_datetime
 from realtime_hub.apps.channel.models.base import Base
 
 TOPIC_MAX_LENGTH = 200  # 主题名称最大长度
@@ -31,5 +31,5 @@ class TopicDeclaration(UuidPrimaryKeyMixin, TimestampMixin, Base):
         BigInteger, nullable=False, server_default=text("0")
     )
     last_published_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )

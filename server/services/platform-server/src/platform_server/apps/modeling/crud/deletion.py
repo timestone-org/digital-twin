@@ -3,12 +3,14 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
-from sqlalchemy import any_, bindparam, delete, or_, select
+from sqlalchemy import any_, bindparam, delete, false, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.elements import BindParameter
+from sqlalchemy.sql.elements import BindParameter, ColumnElement
 
+from lib.db import dialect_name_of
 from platform_server.apps.modeling.crud.model_version import (
     identities_statement,
 )
@@ -37,6 +39,20 @@ class RunReference:
 def _ids(values: list[uuid.UUID]) -> BindParameter[Sequence[uuid.UUID]]:
     """将 UUID 列表封装为数组查询参数。Args: values。"""
     return bindparam(None, values, type_=ARRAY(UUID(as_uuid=True)))
+
+
+def _in_ids(
+    column: Any, values: list[uuid.UUID], *, dialect_name: str
+) -> ColumnElement[bool]:
+    """构造跨方言的 UUID 集合成员判定表达式。
+
+    Args: column, values, dialect_name。
+    """
+    if dialect_name == "postgresql":
+        return column == any_(_ids(values))
+    if not values:
+        return false()
+    return column.in_(values)
 
 
 async def pipeline_id(
@@ -116,13 +132,17 @@ async def deployments(
     Args: session, versions, should_lock。
     """
     row = ModelingDeployment
-    ids = _ids(versions)
+    dialect_name = dialect_name_of(session)
     statement = (
         select(row)
         .where(
             or_(
-                row.model_version_id == any_(ids),
-                row.rule_version_id == any_(ids),
+                _in_ids(
+                    row.model_version_id, versions, dialect_name=dialect_name
+                ),
+                _in_ids(
+                    row.rule_version_id, versions, dialect_name=dialect_name
+                ),
             )
         )
         .order_by(row.id)
@@ -142,16 +162,20 @@ async def switch_ids(
     Args: session, versions, deployment_ids。
     """
     row = ModelingDeploymentSwitch
-    ids = _ids(versions)
+    dialect_name = dialect_name_of(session)
     affected = (
         select(row.id)
         .where(
             or_(
-                row.deployment_id == any_(_ids(deployment_ids)),
-                row.from_model_id == any_(ids),
-                row.from_rule_id == any_(ids),
-                row.to_model_id == any_(ids),
-                row.to_rule_id == any_(ids),
+                _in_ids(
+                    row.deployment_id,
+                    deployment_ids,
+                    dialect_name=dialect_name,
+                ),
+                _in_ids(row.from_model_id, versions, dialect_name=dialect_name),
+                _in_ids(row.from_rule_id, versions, dialect_name=dialect_name),
+                _in_ids(row.to_model_id, versions, dialect_name=dialect_name),
+                _in_ids(row.to_rule_id, versions, dialect_name=dialect_name),
             )
         )
         .cte(recursive=True)
@@ -169,10 +193,15 @@ async def formula_codes(
 ) -> list[str]:
     """查询绑定指定版本的公式标识列表。Args: session, versions。"""
     row = ModelingBinding
+    dialect_name = dialect_name_of(session)
     return list(
         await session.scalars(
             select(row.fx_code)
-            .where(row.model_version_id == any_(_ids(versions)))
+            .where(
+                _in_ids(
+                    row.model_version_id, versions, dialect_name=dialect_name
+                )
+            )
             .order_by(row.fx_code)
         )
     )
@@ -188,8 +217,13 @@ async def has_pending_publication(
     if not deployment_ids:
         return False
     run = ModelingRun
+    dialect_name = dialect_name_of(session)
     pending = select(run.id).where(
-        run.publication_deployment_id == any_(_ids(deployment_ids)),
+        _in_ids(
+            run.publication_deployment_id,
+            deployment_ids,
+            dialect_name=dialect_name,
+        ),
         run.publication_status == "pending",
         run.auto_publish.is_(True),
     )
@@ -207,15 +241,28 @@ async def delete_related(
 
     Args: session, switches, deployment_ids, versions。
     """
+    dialect_name = dialect_name_of(session)
     await session.execute(
         delete(ModelingDeploymentSwitch).where(
-            ModelingDeploymentSwitch.id == any_(_ids(switches))
+            _in_ids(
+                ModelingDeploymentSwitch.id,
+                switches,
+                dialect_name=dialect_name,
+            )
         )
     )
     await session.execute(
         delete(ModelingDeployment).where(
-            ModelingDeployment.id == any_(_ids(deployment_ids))
+            _in_ids(
+                ModelingDeployment.id,
+                deployment_ids,
+                dialect_name=dialect_name,
+            )
         )
     )
     for row in (ModelingModelVersion, ModelingRuleVersion):
-        await session.execute(delete(row).where(row.id == any_(_ids(versions))))
+        await session.execute(
+            delete(row).where(
+                _in_ids(row.id, versions, dialect_name=dialect_name)
+            )
+        )

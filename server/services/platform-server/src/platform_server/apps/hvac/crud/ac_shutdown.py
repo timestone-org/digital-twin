@@ -4,10 +4,9 @@ import uuid
 from collections.abc import Sequence
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, update_matching, upsert_do_nothing, utc_now
 from lib.utils.ids import uuid7
 from platform_server.apps.hvac.models import AcShutdownBatch, AcShutdownShard
 from platform_server.apps.hvac.startups import (
@@ -105,7 +104,7 @@ class AcShutdownBatchCrud(CrudBase[AcShutdownBatch]):
                 AcShutdownBatch.id != batch.id,
                 AcShutdownBatch.is_current.is_(True),
             )
-            .values(is_current=False, updated_at=func.now())
+            .values(is_current=False, updated_at=utc_now())
         )
         batch.is_current = True
         await session.flush()
@@ -117,21 +116,23 @@ class AcShutdownBatchCrud(CrudBase[AcShutdownBatch]):
 
         Args: session, room_id, keep。
         """
-        keepers = (
-            select(AcShutdownBatch.id)
-            .where(AcShutdownBatch.room_id == room_id)
-            .order_by(
-                AcShutdownBatch.created_at.desc(), AcShutdownBatch.id.desc()
-            )
-            .limit(keep)
-        )
-        doomed = await session.execute(
-            select(AcShutdownBatch.id).where(
-                AcShutdownBatch.room_id == room_id,
-                AcShutdownBatch.id.not_in(keepers),
-                AcShutdownBatch.is_current.is_(False),
+        keep_ids = list(
+            await session.scalars(
+                select(AcShutdownBatch.id)
+                .where(AcShutdownBatch.room_id == room_id)
+                .order_by(
+                    AcShutdownBatch.created_at.desc(), AcShutdownBatch.id.desc()
+                )
+                .limit(keep)
             )
         )
+        statement = select(AcShutdownBatch.id).where(
+            AcShutdownBatch.room_id == room_id,
+            AcShutdownBatch.is_current.is_(False),
+        )
+        if keep_ids:
+            statement = statement.where(AcShutdownBatch.id.not_in(keep_ids))
+        doomed = await session.execute(statement)
         batch_ids = list(doomed.scalars().all())
         if batch_ids:
             await session.execute(
@@ -152,7 +153,9 @@ class AcShutdownShardCrud(CrudBase[AcShutdownShard]):
         """为关机批次批量初始化待跑分片。Args: session, batch_id, months。"""
         if not months:
             return
-        statement = insert(AcShutdownShard).values(
+        await upsert_do_nothing(
+            session,
+            AcShutdownShard,
             [
                 {
                     "id": uuid7(),
@@ -161,15 +164,11 @@ class AcShutdownShardCrud(CrudBase[AcShutdownShard]):
                     "status": SHARD_STATUS_PENDING,
                 }
                 for month in months
-            ]
-        )
-        await session.execute(
-            statement.on_conflict_do_nothing(
-                index_elements=[
-                    AcShutdownShard.batch_id,
-                    AcShutdownShard.month,
-                ]
-            )
+            ],
+            index_elements=[
+                AcShutdownShard.batch_id,
+                AcShutdownShard.month,
+            ],
         )
 
     async def settle_pending(
@@ -181,17 +180,17 @@ class AcShutdownShardCrud(CrudBase[AcShutdownShard]):
         error: str | None = None,
     ) -> bool:
         """只结算仍在等待的分片。Args: session, shard, status, error。"""
-        statement = (
-            update(AcShutdownShard)
-            .where(
+        updated = await update_matching(
+            session,
+            AcShutdownShard,
+            (
                 AcShutdownShard.batch_id == shard.batch_id,
                 AcShutdownShard.month == shard.month,
                 AcShutdownShard.status == SHARD_STATUS_PENDING,
-            )
-            .values(status=status, error=error, updated_at=func.now())
-            .returning(AcShutdownShard.id)
+            ),
+            {"status": status, "error": error, "updated_at": utc_now()},
         )
-        return await session.scalar(statement) is not None
+        return updated > 0
 
     async def count_by_status(
         self, session: AsyncSession, batch_id: uuid.UUID

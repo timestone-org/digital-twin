@@ -9,6 +9,10 @@ from sqlalchemy import Integer, String, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud import content_lock
+from knowledge_server.apps.knowledge.crud.session_route import (
+    is_split_vector,
+    purge_chunk_vectors,
+)
 from knowledge_server.apps.knowledge.models import (
     KnowledgeChunk,
     KnowledgeDocument,
@@ -27,6 +31,17 @@ async def replace_chunks(
     Args: session, base_id, document_id, chunks。
     """
     await content_lock.base(session, base_id)
+    if is_split_vector(session):
+        old_chunk_ids = list(
+            (
+                await session.scalars(
+                    select(KnowledgeChunk.id).where(
+                        KnowledgeChunk.document_id == document_id
+                    )
+                )
+            ).all()
+        )
+        await purge_chunk_vectors(session, old_chunk_ids)
     await session.execute(
         delete(KnowledgeChunk).where(KnowledgeChunk.document_id == document_id)
     )
@@ -44,6 +59,7 @@ async def replace_chunks(
     ]
     session.add_all(rows)
     await session.flush()
+    await content_lock.bump_content_revision(session, (base_id,))
     return [one.id for one in rows]
 
 

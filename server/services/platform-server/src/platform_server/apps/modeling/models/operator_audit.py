@@ -3,10 +3,9 @@
 import uuid
 
 from sqlalchemy import ForeignKey, Integer, Text
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import UuidPrimaryKeyMixin
+from lib.db import UuidPrimaryKeyMixin, portable_uuid
 from platform_server.apps.modeling.models.base import Base, CreatedAtMixin
 
 
@@ -15,11 +14,12 @@ class ModelingOperatorAudit(UuidPrimaryKeyMixin, CreatedAtMixin, Base):
 
     __tablename__ = "modeling_operator_audits"
 
-    account_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    account_user_id: Mapped[uuid.UUID] = mapped_column(portable_uuid())
     external_operator_id: Mapped[str | None] = mapped_column(Text)
     operation: Mapped[str] = mapped_column(Text)
-    resource_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    resource_id: Mapped[uuid.UUID | None] = mapped_column(portable_uuid())
     command_id: Mapped[uuid.UUID | None] = mapped_column(
+        portable_uuid(),
         ForeignKey("platform.modeling_commands.id", ondelete="RESTRICT"),
         index=True,
     )

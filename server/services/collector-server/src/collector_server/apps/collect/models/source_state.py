@@ -3,17 +3,17 @@
 import uuid
 
 from sqlalchemy import BigInteger, CheckConstraint, Integer, Text, text
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from collector_server.apps.collect.models.base import Base
 from collectwire import ERROR_CATEGORIES, STATE_TABLE_NAME, STATES
-from lib.db import TimestampMixin
+from lib.db import TimestampMixin, portable_key_string, portable_uuid
 
 # 运行态枚举 SQL 字面量
 _STATE_LITERALS = ", ".join(f"'{state}'" for state in STATES)
 # 错误类别枚举 SQL 字面量
 _CATEGORY_LITERALS = ", ".join(f"'{item}'" for item in ERROR_CATEGORIES)
+_STATE_MAX = 32  # 运行态字段最大长度
 
 
 class SourceState(TimestampMixin, Base):
@@ -22,10 +22,12 @@ class SourceState(TimestampMixin, Base):
     __tablename__ = STATE_TABLE_NAME
 
     source_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True
+        portable_uuid(), primary_key=True
     )
     state: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=text("'offline'")
+        portable_key_string(_STATE_MAX),
+        nullable=False,
+        server_default=text("'offline'"),
     )
     point_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")

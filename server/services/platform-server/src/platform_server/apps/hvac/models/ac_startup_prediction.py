@@ -6,20 +6,27 @@ from datetime import datetime
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     Float,
     ForeignKey,
     Index,
     Integer,
     Text,
-    UniqueConstraint,
-    func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    DialectUniqueIndex,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_array,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+    utc_now,
+)
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.startups import (
     BACKFILL_STATUS_QUEUED,
@@ -38,37 +45,47 @@ class AcStartupPrediction(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hvac_ac_startup_predictions"
 
     room_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_rooms.id"),
         nullable=False,
     )
-    started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+    started_at: Mapped[datetime] = mapped_column(utc_datetime(), nullable=False)
+    running_set: Mapped[list[str]] = mapped_column(
+        portable_array(Text), nullable=False
     )
-    running_set: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
     predicted_duration_minutes: Mapped[float] = mapped_column(
         Float, nullable=False
     )
     predicted_model_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     predicted_model_version_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
     prediction_source: Mapped[str] = mapped_column(Text, nullable=False)
     predicted_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        utc_datetime(), nullable=False
     )
 
     __table_args__ = (
-        UniqueConstraint(
+        DialectUniqueIndex(
+            "uq_hvac_ac_startup_predictions_key",
             "room_id",
             "started_at",
             "running_set",
-            name="uq_hvac_ac_startup_predictions_key",
+            mysql_expressions=(
+                "room_id",
+                "started_at",
+                "(CAST(SHA2(CAST(running_set AS CHAR(4096)), 256) "
+                "AS CHAR(64)))",
+            ),
         ),
         CheckConstraint(
-            "cardinality(running_set) > 0", name="running_set_nonempty"
+            DialectSql(
+                postgresql="cardinality(running_set) > 0",
+                mysql="JSON_LENGTH(running_set) > 0",
+            ),
+            name="running_set_nonempty",
         ),
         CheckConstraint(
             "predicted_duration_minutes >= 0", name="pred_nonnegative"
@@ -86,24 +103,24 @@ class RoomStartupModelHistory(UuidPrimaryKeyMixin, Base):
     __tablename__ = "hvac_room_model_history"
 
     room_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_rooms.id"),
         nullable=False,
     )
     effective_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        utc_datetime(), nullable=False
     )
     model_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     bindings_json: Mapped[list[dict[str, object]]] = mapped_column(
-        JSONB, nullable=False
+        portable_json(), nullable=False
     )
     updated_by: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        utc_datetime(),
         nullable=False,
-        server_default=func.now(),
+        server_default=utc_now(),
     )
 
     __table_args__ = (
@@ -122,15 +139,13 @@ class AcStartupPredictionBackfill(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hvac_startup_pred_backfills"
 
     room_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_rooms.id"),
         nullable=False,
     )
-    batch_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
     status: Mapped[str] = mapped_column(
-        Text,
+        portable_key_string(32),
         nullable=False,
         default=BACKFILL_STATUS_QUEUED,
         server_default=text(f"'{BACKFILL_STATUS_QUEUED}'"),
@@ -160,10 +175,10 @@ class AcStartupPredictionBackfill(UuidPrimaryKeyMixin, TimestampMixin, Base):
     requested_by: Mapped[str] = mapped_column(Text, nullable=False)
     traceparent: Mapped[str | None] = mapped_column(Text, nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
 
     __table_args__ = (
@@ -180,11 +195,14 @@ class AcStartupPredictionBackfill(UuidPrimaryKeyMixin, TimestampMixin, Base):
             "status <> 'failed' OR error IS NOT NULL",
             name="failed_has_error",
         ),
-        Index(
+        DialectUniqueIndex(
             "uq_hvac_startup_pred_backfills_room_active",
             "room_id",
-            unique=True,
             postgresql_where=text("status IN ('queued', 'running')"),
+            mysql_expressions=(
+                "(CASE WHEN status IN ('queued', 'running') "
+                "THEN room_id ELSE NULL END)",
+            ),
         ),
         Index(
             "ix_hvac_startup_pred_backfills_room_created",

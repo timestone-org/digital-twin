@@ -12,14 +12,21 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from collectwire import DATA_TYPES
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.collect.models.base import Base
 from platform_server.apps.collect.models.source import MIN_INTERVAL_MS
 from platform_server.apps.collect.protocols import sql_values
+
+_CODE_MAX_LENGTH = 64  # 点位编码唯一键最大长度
 
 
 class CollectPoint(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -28,9 +35,11 @@ class CollectPoint(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "collect_points"
 
     source_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
-    code: Mapped[str] = mapped_column(Text, nullable=False)
+    code: Mapped[str] = mapped_column(
+        portable_key_string(_CODE_MAX_LENGTH), nullable=False
+    )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     address: Mapped[str] = mapped_column(Text, nullable=False)
@@ -60,7 +69,13 @@ class CollectPoint(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint("length(name) > 0", name="name_nonempty"),
         CheckConstraint("length(address) > 0", name="address_nonempty"),
-        CheckConstraint("length(code) BETWEEN 1 AND 64", name="code_sized"),
+        CheckConstraint(
+            DialectSql(
+                postgresql="length(code) BETWEEN 1 AND 64",
+                mysql="char_length(code) BETWEEN 1 AND 64",
+            ),
+            name="code_sized",
+        ),
         CheckConstraint(
             f"sampling_interval_ms >= {MIN_INTERVAL_MS}",
             name="sampling_interval_sane",

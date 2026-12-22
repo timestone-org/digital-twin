@@ -7,6 +7,11 @@ from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import register_paired_session
+from platform_server.apps.dataset.crud.session_route import (
+    TIMESERIES_SESSION_KEY,
+)
+
 
 class Sessions(Protocol):
     """提供异步数据库会话上下文的协议。"""
@@ -26,3 +31,46 @@ class BorrowedSessions:
     async def session(self) -> AsyncGenerator[AsyncSession]:
         """产出调用方传入的异步数据库会话。"""
         yield self.opened
+
+
+@dataclass(frozen=True)
+class PairedSessions:
+    """在关系库与独立时序库分库部署时配对管理事务会话。"""
+
+    relational: Sessions
+    timeseries: Sessions
+
+    @asynccontextmanager
+    async def session(self) -> AsyncGenerator[AsyncSession]:
+        """打开关系库会话并在分库时绑定同步提交的时序库会话。"""
+        if self.timeseries is self.relational:
+            async with self.relational.session() as session:
+                yield session
+            return
+        async with (
+            self.timeseries.session() as timeseries_session,
+            self.relational.session() as session,
+        ):
+            session.info[TIMESERIES_SESSION_KEY] = timeseries_session
+            register_paired_session(session, timeseries_session)
+            yield session
+
+
+def relational_sessions_of(sessions: Sessions) -> Sessions:
+    """解析仅访问关系库元数据所需的会话工厂，避免空占时序库连接。
+
+    Args: sessions。
+    """
+    if isinstance(sessions, PairedSessions):
+        return sessions.relational
+    return sessions
+
+
+def timeseries_sessions_of(sessions: Sessions) -> Sessions:
+    """解析仅访问时序记录表所需的会话工厂，避免维护期间空占关系库连接。
+
+    Args: sessions。
+    """
+    if isinstance(sessions, PairedSessions):
+        return sessions.timeseries
+    return sessions

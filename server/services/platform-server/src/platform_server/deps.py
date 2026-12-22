@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import register_paired_session
 from lib.idempotency import normalize_idempotency_key
 from lib.objectstore import ObjectStore
 from lib.stream import StreamLike
@@ -15,6 +16,10 @@ from lib.web.authdeps import (
     build_auth_deps,
 )
 from lib.web.write_gate import WriteGate
+from platform_server.apps.dataset.crud.session_route import (
+    TIMESERIES_SESSION_KEY,
+    record_session_of,
+)
 from platform_server.container import Container
 
 __all__ = [
@@ -27,6 +32,8 @@ __all__ = [
     "get_object_store",
     "get_session",
     "get_stream",
+    "get_timeseries_session",
+    "get_vector_session",
     "require",
     "require_service_key",
 ]
@@ -43,8 +50,21 @@ def get_container(request: Request) -> Container:
 async def _request_transaction(
     container: Annotated[Container, Depends(get_container)],
 ) -> AsyncIterator[AsyncSession]:
-    """为单次请求提供数据库事务会话。Args: container。"""
-    async with container.database.session() as session:
+    """为单次请求提供受控数据库事务，确保关系库先于独立时序库提交。
+
+    Args: container。
+    """
+    timeseries = container.resolved_timeseries_database
+    if timeseries is container.database:
+        async with container.database.session() as session:
+            yield session
+        return
+    async with (
+        timeseries.session() as timeseries_session,
+        container.database.session() as session,
+    ):
+        session.info[TIMESERIES_SESSION_KEY] = timeseries_session
+        register_paired_session(session, timeseries_session)
         yield session
 
 
@@ -55,6 +75,32 @@ async def get_session(
 ) -> AsyncSession:
     """返回当前请求绑定的数据库会话。Args: session。"""
     return session
+
+
+async def get_timeseries_session(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> AsyncIterator[AsyncSession]:
+    """复用当前请求绑定的时序记录会话，避免重复检出连接池。
+
+    Args: session。
+    """
+    yield record_session_of(session)
+
+
+async def get_vector_session(
+    container: Annotated[Container, Depends(get_container)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> AsyncIterator[AsyncSession]:
+    """返回向量检索与写入会话，同库或无 AI 模式复用主会话。
+
+    Args: container, session。
+    """
+    database = container.vector_database
+    if database is None or database is container.database:
+        yield session
+        return
+    async with database.session() as vector_session:
+        yield vector_session
 
 
 def get_object_store(

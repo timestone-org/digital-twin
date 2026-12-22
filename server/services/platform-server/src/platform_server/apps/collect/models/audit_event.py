@@ -5,21 +5,26 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
     Text,
     UniqueConstraint,
-    Uuid,
-    func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.elements import conv
 
-from lib.db import UuidPrimaryKeyMixin
+from lib.db import (
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+    utc_now,
+)
 from platform_server.apps.collect.models.base import Base
+
+_TARGET_KIND_MAX_LENGTH = 16  # 审计目标类型索引键最大长度
 
 
 class CollectAuditEvent(UuidPrimaryKeyMixin, Base):
@@ -28,27 +33,33 @@ class CollectAuditEvent(UuidPrimaryKeyMixin, Base):
     __tablename__ = "collect_audit_events"
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+        utc_datetime(), server_default=utc_now(), nullable=False
     )
-    actor_id: Mapped[uuid.UUID] = mapped_column(Uuid(), nullable=False)
+    actor_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
     source_ip: Mapped[str | None] = mapped_column(Text)
     trace_id: Mapped[str] = mapped_column(Text, nullable=False)
-    target_kind: Mapped[str] = mapped_column(Text, nullable=False)
-    target_id: Mapped[uuid.UUID] = mapped_column(Uuid(), nullable=False)
-    source_id: Mapped[uuid.UUID] = mapped_column(Uuid(), nullable=False)
+    target_kind: Mapped[str] = mapped_column(
+        portable_key_string(_TARGET_KIND_MAX_LENGTH), nullable=False
+    )
+    target_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(), nullable=False
+    )
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(), nullable=False
+    )
     event_kind: Mapped[str] = mapped_column(Text, nullable=False)
     intent_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(),
+        portable_uuid(),
         ForeignKey(
             "platform.collect_audit_events.id",
             name="fk_collect_audit_event_intent",
         ),
     )
     before_json: Mapped[dict[str, object] | None] = mapped_column(
-        JSONB(none_as_null=True)
+        portable_json(is_none_as_null=True)
     )
     after_json: Mapped[dict[str, object] | None] = mapped_column(
-        JSONB(none_as_null=True)
+        portable_json(is_none_as_null=True)
     )
     outcome_code: Mapped[int | None] = mapped_column(Integer)
 

@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, icontains_ci
 from platform_server.apps.collect.models import CollectPoint, CollectSource
 
 SORTABLE = {  # 允许排序的字段映射
@@ -90,8 +90,8 @@ class SourceCrud(CrudBase[CollectSource]):
         statement = select(CollectSource)
         if keyword:
             statement = statement.where(
-                CollectSource.name.icontains(keyword, autoescape=True)
-                | CollectSource.code.icontains(keyword, autoescape=True)
+                icontains_ci(CollectSource.name, keyword)
+                | icontains_ci(CollectSource.code, keyword)
             )
         if protocol is not None:
             statement = statement.where(CollectSource.protocol == protocol)

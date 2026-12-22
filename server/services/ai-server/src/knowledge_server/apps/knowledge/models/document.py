@@ -7,7 +7,6 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
@@ -15,11 +14,16 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from knowledge_server.orm import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_uuid,
+    text_default,
+    utc_datetime,
+)
 
 TITLE_MAX_LENGTH = 300  # 文档标题最大长度
 MEDIA_TYPE_MAX_LENGTH = 128  # 媒体类型最大长度
@@ -45,12 +49,12 @@ class KnowledgeDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "kb_documents"
 
     base_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("kb_bases.id", ondelete="CASCADE"),
         nullable=False,
     )
     source_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("kb_sources.id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -71,13 +75,13 @@ class KnowledgeDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
         String(HASH_LENGTH), nullable=False
     )
     ingest_generation: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     status: Mapped[str] = mapped_column(
         String(STATUS_MAX_LENGTH), nullable=False, server_default="pending"
     )
     failure_reason: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default=""
+        Text, nullable=False, server_default=text_default("")
     )
     chunk_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="0"
@@ -85,7 +89,7 @@ class KnowledgeDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
     source_revision_state: Mapped[str | None] = mapped_column(String(16))
     embedding_deferred: Mapped[bool | None] = mapped_column(Boolean)
     ready_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
 
     __table_args__ = (

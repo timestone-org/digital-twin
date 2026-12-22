@@ -7,7 +7,7 @@ from sqlalchemy import Exists, Select, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from lib.db import CrudBase
+from lib.db import CrudBase, dialect_name_of, ilike_ci, json_contains
 from platform_server.apps.modeling.models import ModelingPipeline
 from platform_server.apps.modeling.models.template import ModelingInstance
 from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
@@ -77,16 +77,21 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
         self, session: AsyncSession, query: PipelineListQuery
     ) -> tuple[list[ModelingPipeline], int]:
         """按条件筛选并分页查询工作流与总数。Args: session, query。"""
+        statement = self._filtered(
+            query, dialect_name=dialect_name_of(session)
+        ).order_by(*DEFAULT_ORDER)
         return await self.list_page(
             session,
-            statement=self._filtered(query).order_by(*DEFAULT_ORDER),
+            statement=statement,
             offset=query.offset,
             limit=query.size,
         )
 
     @staticmethod
-    def _filtered(query: PipelineListQuery) -> Select[tuple[ModelingPipeline]]:
-        """按查询条件构建流水线筛选查询。Args: query。"""
+    def _filtered(
+        query: PipelineListQuery, *, dialect_name: str = "postgresql"
+    ) -> Select[tuple[ModelingPipeline]]:
+        """按查询条件构建流水线筛选查询。Args: query, dialect_name。"""
         statement = select(ModelingPipeline)
         if not query.should_include_instances:
             statement = statement.where(~workflow_is_instance())
@@ -101,41 +106,57 @@ class PipelineCrud(CrudBase[ModelingPipeline]):
             or query.hvac_startup_room_id is not None
         ):
             statement = statement.where(
-                ~ModelingPipeline.graph_json["nodes"].contains(
-                    [{"operator": "hvac_startup_model"}]
+                ~json_contains(
+                    ModelingPipeline.graph_json,
+                    [{"operator": "hvac_startup_model"}],
+                    dialect_name=dialect_name,
+                    path=("nodes",),
                 )
             )
         if query.hvac_room_id is not None:
             statement = statement.where(
-                _source_scope(HVAC_SOURCES, query.hvac_room_id)
+                _source_scope(
+                    HVAC_SOURCES, query.hvac_room_id, dialect_name=dialect_name
+                )
             )
         if query.hvac_startup_room_id is not None:
             statement = statement.where(
                 _source_scope(
                     {"hvac_startup_source", "hvac_startup_events"},
                     query.hvac_startup_room_id,
+                    dialect_name=dialect_name,
                 )
             )
         if query.folder == "hvac":
-            statement = statement.where(_source_scope(HVAC_SOURCES))
+            statement = statement.where(
+                _source_scope(HVAC_SOURCES, dialect_name=dialect_name)
+            )
         if not query.q:
             return statement
         pattern = f"%{query.q.translate(_LIKE_SPECIALS)}%"
         return statement.where(
-            ModelingPipeline.name.ilike(pattern, escape="\\")
-            | ModelingPipeline.code.ilike(pattern, escape="\\")
+            ilike_ci(ModelingPipeline.name, pattern, escape="\\")
+            | ilike_ci(ModelingPipeline.code, pattern, escape="\\")
         )
 
 
 def _source_scope(
-    operators: Set[str], room_id: uuid.UUID | None = None
+    operators: Set[str],
+    room_id: uuid.UUID | None = None,
+    *,
+    dialect_name: str = "postgresql",
 ) -> ColumnElement[bool]:
-    """匹配工作流图内指定观测源及房间条件。Args: operators, room_id。"""
+    """匹配工作流图内指定观测源及房间条件。
+
+    Args: operators, room_id, dialect_name。
+    """
     config = {} if room_id is None else {"config": {"room_id": str(room_id)}}
     return or_(
         *(
-            ModelingPipeline.graph_json.contains(
-                {"nodes": [{"operator": name, **config}]}
+            json_contains(
+                ModelingPipeline.graph_json,
+                {"nodes": [{"operator": name, **config}]},
+                dialect_name=dialect_name,
             )
             for name in sorted(operators)
         )

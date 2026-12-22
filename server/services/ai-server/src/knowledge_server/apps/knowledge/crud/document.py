@@ -6,12 +6,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, cast
 
-from sqlalchemy import Select, Update, delete, func, select, text, update
+from sqlalchemy import Select, Update, delete, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud import content_lock
-from knowledge_server.apps.knowledge.models import KnowledgeDocument
+from knowledge_server.apps.knowledge.crud.session_route import (
+    is_split_vector,
+    purge_document_vectors,
+)
+from knowledge_server.apps.knowledge.models import (
+    KnowledgeChunk,
+    KnowledgeDocument,
+)
+from lib.db import dialect_name_of, update_matching
 
 
 @dataclass(frozen=True)
@@ -53,6 +61,7 @@ async def insert_document(session: AsyncSession, write: DocumentWrite) -> None:
         )
     )
     await session.flush()
+    await content_lock.bump_content_revision(session, (write.base_id,))
 
 
 async def get_document(
@@ -124,26 +133,39 @@ async def ready_summaries_by_base(
     """
     if not base_ids:
         return {}
-    rows = await session.execute(
-        text("""
-            WITH ready_docs AS (
-                SELECT base_id, title,
-                       row_number() OVER (
-                           PARTITION BY base_id
-                           ORDER BY created_at DESC, id DESC
-                       ) AS rn,
-                       count(*) OVER (PARTITION BY base_id) AS total_count
-                FROM knowledge.kb_documents
-                WHERE base_id = ANY(CAST(:base_ids AS uuid[]))
-                  AND status = 'ready'
-                  AND coalesce(source_revision_state, 'current') = 'current'
+    ready_docs = (
+        select(
+            KnowledgeDocument.base_id.label("base_id"),
+            KnowledgeDocument.title.label("title"),
+            func.row_number()
+            .over(
+                partition_by=KnowledgeDocument.base_id,
+                order_by=(
+                    KnowledgeDocument.created_at.desc(),
+                    KnowledgeDocument.id.desc(),
+                ),
             )
-            SELECT base_id, total_count, title
-            FROM ready_docs
-            WHERE rn <= :preview_limit
-            ORDER BY base_id, rn
-            """),
-        {"base_ids": list(base_ids), "preview_limit": max(1, preview_limit)},
+            .label("row_num"),
+            func.count()
+            .over(partition_by=KnowledgeDocument.base_id)
+            .label("total_count"),
+        )
+        .where(
+            KnowledgeDocument.base_id.in_(base_ids),
+            KnowledgeDocument.status == "ready",
+            func.coalesce(KnowledgeDocument.source_revision_state, "current")
+            == "current",
+        )
+        .cte("ready_docs")
+    )
+    rows = await session.execute(
+        select(
+            ready_docs.c.base_id,
+            ready_docs.c.total_count,
+            ready_docs.c.title,
+        )
+        .where(ready_docs.c.row_num <= max(1, preview_limit))
+        .order_by(ready_docs.c.base_id, ready_docs.c.row_num)
     )
     totals: dict[uuid.UUID, int] = {}
     titles: dict[uuid.UUID, list[str]] = {}
@@ -191,7 +213,10 @@ async def mark_status(
     """
     await content_lock.document(session, document_id)
     done = await session.execute(_status_update(document_id, status, reason))
-    return max(0, cast("CursorResult[Any]", done).rowcount)
+    affected = max(0, cast("CursorResult[Any]", done).rowcount)
+    if affected > 0:
+        await content_lock.bump_document_revisions(session, (document_id,))
+    return affected
 
 
 def _status_update(document_id: uuid.UUID, status: str, reason: str) -> Update:
@@ -236,7 +261,10 @@ async def mark_ingest_status(
             KnowledgeDocument.status.in_(previous),
         )
     )
-    return cast("CursorResult[Any]", done).rowcount == 1
+    is_updated = cast("CursorResult[Any]", done).rowcount == 1
+    if is_updated:
+        await content_lock.bump_document_revisions(session, (document_id,))
+    return is_updated
 
 
 async def claim_ingest(
@@ -249,28 +277,39 @@ async def claim_ingest(
     Args: session, document_id, generation（None 匹配无期次历史记录）。
     """
     await content_lock.document(session, document_id)
-    statement = (
-        update(KnowledgeDocument)
-        .where(
-            KnowledgeDocument.id == document_id,
-            KnowledgeDocument.status.not_in(("ready", "failed")),
-            KnowledgeDocument.source_revision_state.is_distinct_from(
-                "historical"
-            ),
-        )
-        .values(status="parsing", failure_reason="")
-        .returning(KnowledgeDocument)
-    )
-    if generation is None:
-        statement = statement.where(
+    conditions = [
+        KnowledgeDocument.id == document_id,
+        KnowledgeDocument.status.not_in(("ready", "failed")),
+        KnowledgeDocument.source_revision_state.is_distinct_from("historical"),
+        (
             KnowledgeDocument.ingest_generation.is_(None)
+            if generation is None
+            else KnowledgeDocument.ingest_generation == generation
+        ),
+    ]
+    if dialect_name_of(session) == "postgresql":
+        statement = (
+            update(KnowledgeDocument)
+            .where(*conditions)
+            .values(status="parsing", failure_reason="")
+            .returning(KnowledgeDocument)
         )
-    else:
-        statement = statement.where(
-            KnowledgeDocument.ingest_generation == generation
-        )
-    found = await session.execute(statement)
-    return found.scalar_one_or_none()
+        found = await session.execute(statement)
+        return found.scalar_one_or_none()
+    updated = await update_matching(
+        session,
+        KnowledgeDocument,
+        conditions,
+        {"status": "parsing", "failure_reason": ""},
+    )
+    if updated == 0:
+        return None
+    await content_lock.bump_document_revisions(session, (document_id,))
+    return await session.scalar(
+        select(KnowledgeDocument)
+        .where(KnowledgeDocument.id == document_id)
+        .execution_options(populate_existing=True)
+    )
 
 
 async def mark_deferred(
@@ -298,7 +337,10 @@ async def mark_deferred(
         else KnowledgeDocument.ingest_generation == generation
     )
     done = await session.execute(statement)
-    return max(0, cast("CursorResult[Any]", done).rowcount)
+    affected = max(0, cast("CursorResult[Any]", done).rowcount)
+    if affected > 0:
+        await content_lock.bump_document_revisions(session, (document_id,))
+    return affected
 
 
 async def mark_requeued(
@@ -327,7 +369,10 @@ async def mark_requeued(
             ingest_generation=generation,
         )
     )
-    return max(0, cast("CursorResult[Any]", done).rowcount)
+    affected = max(0, cast("CursorResult[Any]", done).rowcount)
+    if affected > 0:
+        await content_lock.bump_document_revisions(session, (document_id,))
+    return affected
 
 
 async def mark_ready(
@@ -352,7 +397,10 @@ async def mark_ready(
             ready_at=ready_at,
         )
     )
-    return max(0, cast("CursorResult[Any]", done).rowcount)
+    affected = max(0, cast("CursorResult[Any]", done).rowcount)
+    if affected > 0:
+        await content_lock.bump_document_revisions(session, (document_id,))
+    return affected
 
 
 async def delete_document(session: AsyncSession, document_id: uuid.UUID) -> int:
@@ -361,10 +409,33 @@ async def delete_document(session: AsyncSession, document_id: uuid.UUID) -> int:
     Args: session, document_id。
     """
     await content_lock.document(session, document_id)
+    base_id = (
+        None
+        if dialect_name_of(session) == "postgresql"
+        else await session.scalar(
+            select(KnowledgeDocument.base_id).where(
+                KnowledgeDocument.id == document_id
+            )
+        )
+    )
+    if is_split_vector(session):
+        chunk_ids = list(
+            (
+                await session.scalars(
+                    select(KnowledgeChunk.id).where(
+                        KnowledgeChunk.document_id == document_id
+                    )
+                )
+            ).all()
+        )
+        await purge_document_vectors(session, (document_id,), chunk_ids)
     done = await session.execute(
         delete(KnowledgeDocument).where(KnowledgeDocument.id == document_id)
     )
-    return max(0, cast("CursorResult[Any]", done).rowcount)
+    affected = max(0, cast("CursorResult[Any]", done).rowcount)
+    if affected > 0 and base_id is not None:
+        await content_lock.bump_content_revision(session, (base_id,))
+    return affected
 
 
 async def owned_object_keys(

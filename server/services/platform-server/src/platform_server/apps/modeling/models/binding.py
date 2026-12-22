@@ -11,10 +11,16 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.modeling.models.base import Base
 
 
@@ -23,13 +29,17 @@ class ModelingBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "modeling_bindings"
 
-    fx_code: Mapped[str] = mapped_column(Text, nullable=False)
-    model_version_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+    fx_code: Mapped[str] = mapped_column(
+        portable_key_string(64), nullable=False
     )
-    param_map_json: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
+    model_version_id: Mapped[uuid.UUID] = mapped_column(
+        portable_uuid(), nullable=False
+    )
+    param_map_json: Mapped[list[Any]] = mapped_column(
+        portable_json(), nullable=False
+    )
     param_names_snapshot: Mapped[list[Any]] = mapped_column(
-        JSONB, nullable=False
+        portable_json(), nullable=False
     )
     is_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
@@ -46,14 +56,24 @@ class ModelingBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         UniqueConstraint("fx_code"),
         CheckConstraint(
-            "length(fx_code) BETWEEN 1 AND 64", name="fx_code_sized"
+            DialectSql(
+                postgresql="length(fx_code) BETWEEN 1 AND 64",
+                mysql="char_length(fx_code) BETWEEN 1 AND 64",
+            ),
+            name="fx_code_sized",
         ),
         CheckConstraint(
-            "jsonb_typeof(param_map_json) = 'array'",
+            DialectSql(
+                postgresql="jsonb_typeof(param_map_json) = 'array'",
+                mysql="JSON_TYPE(param_map_json) = 'ARRAY'",
+            ),
             name="param_map_is_an_array",
         ),
         CheckConstraint(
-            "jsonb_typeof(param_names_snapshot) = 'array'",
+            DialectSql(
+                postgresql="jsonb_typeof(param_names_snapshot) = 'array'",
+                mysql="JSON_TYPE(param_names_snapshot) = 'ARRAY'",
+            ),
             name="param_names_snapshot_is_an_array",
         ),
     )

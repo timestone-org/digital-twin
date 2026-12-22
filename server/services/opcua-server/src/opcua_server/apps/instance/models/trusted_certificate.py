@@ -5,17 +5,23 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 from opcua_server.apps.instance.models.base import Base
+
+_FINGERPRINT_MAX = 128  # 证书指纹唯一索引最大长度
 
 
 class TrustedCertificate(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -24,15 +30,15 @@ class TrustedCertificate(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "opcua_instance_trusted_certs"
 
     instance_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("opcua.opcua_instances.id", ondelete="CASCADE"),
         nullable=False,
     )
-    fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
-    subject: Mapped[str] = mapped_column(Text, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+    fingerprint: Mapped[str] = mapped_column(
+        portable_key_string(_FINGERPRINT_MAX), nullable=False
     )
+    subject: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(utc_datetime(), nullable=False)
     public_key_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (

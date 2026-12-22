@@ -53,6 +53,18 @@ class CrudBase[ModelT: DeclarativeBase]:
 
         Args: session, statement。
         """
+        has_group_by = bool(getattr(statement, "_group_by_clauses", ()))
+        is_distinct = bool(getattr(statement, "_distinct", False))
+        if not has_group_by and not is_distinct:
+            direct = (
+                statement.with_only_columns(
+                    func.count(), maintain_column_froms=True
+                )
+                .order_by(None)
+                .options()
+            )
+            result = await session.execute(direct)
+            return int(result.scalar_one())
         subquery = statement.order_by(None).subquery()
         result = await session.execute(
             select(func.count()).select_from(subquery)

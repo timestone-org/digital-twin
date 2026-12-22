@@ -12,11 +12,16 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from knowledge_server.orm import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    json_object_default,
+    portable_json,
+    portable_uuid,
+)
 
 OBJECT_KEY_MAX_LENGTH = 512  # 对象键最大长度
 MEDIA_TYPE_MAX_LENGTH = 128  # 媒体类型最大长度
@@ -32,12 +37,12 @@ class KnowledgeFigure(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "kb_document_figures"
 
     base_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("kb_bases.id", ondelete="CASCADE"),
         nullable=False,
     )
     document_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("kb_documents.id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -45,7 +50,7 @@ class KnowledgeFigure(UuidPrimaryKeyMixin, TimestampMixin, Base):
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     bbox_json: Mapped[dict[str, int]] = mapped_column(
-        JSONB, nullable=False, server_default="{}"
+        portable_json(), nullable=False, server_default=json_object_default()
     )
     caption: Mapped[str] = mapped_column(
         String(CAPTION_MAX_LENGTH), nullable=False, server_default=""
@@ -85,12 +90,12 @@ class KnowledgeChunkFigure(Base):
     __tablename__ = "kb_chunk_figures"
 
     chunk_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("kb_chunks.id", ondelete="CASCADE"),
         primary_key=True,
     )
     figure_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("kb_document_figures.id", ondelete="CASCADE"),
         primary_key=True,
     )

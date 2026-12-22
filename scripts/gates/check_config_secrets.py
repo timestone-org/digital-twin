@@ -527,13 +527,27 @@ def check_migration_credentials_are_isolated() -> list[Violation]:
             )
     shapes = compose_variables()
     for suffix in ("USER", "PASSWORD"):
-        variable = f"MIGRATION_POSTGRES_{suffix}"
-        expected = fallback_shape(f":-${{POSTGRES_{suffix}:?必填}}")
-        if variable in shapes and shapes[variable] != {expected}:
+        pg_var = f"MIGRATION_POSTGRES_{suffix}"
+        db_var = f"MIGRATION_DB_{suffix}"
+        pg_only = fallback_shape(f":-${{POSTGRES_{suffix}:?必填}}")
+        db_chain = fallback_shape(
+            f":-${{DB_{suffix}:-${{POSTGRES_{suffix}:?必填}}}}"
+        )
+        full_chain = fallback_shape(
+            f":-${{MIGRATION_POSTGRES_{suffix}:-"
+            f"${{DB_{suffix}:-${{POSTGRES_{suffix}:?必填}}}}}}"
+        )
+        if pg_var in shapes and not shapes[pg_var].issubset(
+            {pg_only, db_chain}
+        ):
             found.append(
-                Violation(
-                    "迁移账号必须回退普通数据库账号", at(COMPOSE), variable
-                )
+                Violation("迁移账号必须回退普通数据库账号", at(COMPOSE), pg_var)
+            )
+        if db_var in shapes and not shapes[db_var].issubset(
+            {db_chain, full_chain}
+        ):
+            found.append(
+                Violation("迁移账号必须回退普通数据库账号", at(COMPOSE), db_var)
             )
     return found
 

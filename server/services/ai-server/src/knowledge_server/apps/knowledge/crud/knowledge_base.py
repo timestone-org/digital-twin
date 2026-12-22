@@ -10,7 +10,18 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud import content_lock
-from knowledge_server.apps.knowledge.models import KnowledgeBase
+from knowledge_server.apps.knowledge.crud.session_route import (
+    is_split_vector,
+    purge_base_vectors,
+    vector_session_of,
+)
+from knowledge_server.apps.knowledge.models import (
+    KnowledgeBase,
+    KnowledgeChunk,
+    KnowledgeDocument,
+    ReembeddingJob,
+)
+from lib.db import dialect_name_of, update_matching
 
 
 @dataclass(frozen=True)
@@ -87,11 +98,22 @@ async def update_metadata(
         changes["name"] = name
     if description is not None:
         changes["description"] = description
+    if dialect_name_of(session) == "postgresql":
+        return await session.scalar(
+            update(KnowledgeBase)
+            .where(KnowledgeBase.id == base_id)
+            .values(**changes)
+            .returning(KnowledgeBase)
+            .execution_options(populate_existing=True)
+        )
+    updated = await update_matching(
+        session, KnowledgeBase, (KnowledgeBase.id == base_id,), changes
+    )
+    if updated == 0:
+        return None
     return await session.scalar(
-        update(KnowledgeBase)
+        select(KnowledgeBase)
         .where(KnowledgeBase.id == base_id)
-        .values(**changes)
-        .returning(KnowledgeBase)
         .execution_options(populate_existing=True)
     )
 
@@ -144,6 +166,31 @@ async def delete_base(session: AsyncSession, base_id: uuid.UUID) -> int:
     Args: session, base_id。
     """
     await content_lock.base(session, base_id)
+    if is_split_vector(session):
+        doc_ids = list(
+            (
+                await session.scalars(
+                    select(KnowledgeDocument.id).where(
+                        KnowledgeDocument.base_id == base_id
+                    )
+                )
+            ).all()
+        )
+        gen_ids = list(
+            (
+                await session.scalars(
+                    select(ReembeddingJob.id).where(
+                        ReembeddingJob.base_id == base_id
+                    )
+                )
+            ).all()
+        )
+        await purge_base_vectors(
+            session,
+            base_id,
+            document_ids=doc_ids,
+            generation_ids=gen_ids,
+        )
     done = await session.execute(
         delete(KnowledgeBase).where(KnowledgeBase.id == base_id)
     )
@@ -156,6 +203,35 @@ async def unverified_vectors(
     """一次探测缺少历史模型名的库是否确有原索引。Args: session, bases。"""
     if not bases:
         return set()
+    if is_split_vector(session):
+        chunk_rows = (
+            await session.execute(
+                select(KnowledgeChunk.base_id, KnowledgeChunk.id)
+                .join(
+                    KnowledgeDocument,
+                    KnowledgeDocument.id == KnowledgeChunk.document_id,
+                )
+                .where(
+                    KnowledgeChunk.base_id.in_(bases),
+                    func.coalesce(
+                        KnowledgeDocument.source_revision_state, "current"
+                    )
+                    == "current",
+                )
+            )
+        ).all()
+        if not chunk_rows:
+            return set()
+        chunk_ids = [row[1] for row in chunk_rows]
+        found = await vector_session_of(session).scalars(
+            text(
+                "SELECT DISTINCT base_id FROM knowledge.kb_chunk_embeddings "
+                "WHERE base_id = ANY(CAST(:bases AS uuid[])) "
+                "AND chunk_id = ANY(CAST(:chunk_ids AS uuid[]))"
+            ),
+            {"bases": bases, "chunk_ids": chunk_ids},
+        )
+        return set(found)
     rows = await session.scalars(
         text("""
         SELECT ids.base FROM unnest(CAST(:bases AS uuid[])) ids(base)

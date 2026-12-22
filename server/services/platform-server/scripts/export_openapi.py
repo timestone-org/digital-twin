@@ -19,10 +19,10 @@ _PLACEHOLDER_SECRET = SecretStr("x" * 32)  # 导出用占位密钥
 def _export_settings() -> Settings:
     """构造仅用于导出 OpenAPI 文档的占位配置对象。"""
     return Settings(
-        postgres_host=_PLACEHOLDER,
-        postgres_user=_PLACEHOLDER,
-        postgres_password=SecretStr(_PLACEHOLDER),
-        postgres_db=_PLACEHOLDER,
+        db_host=_PLACEHOLDER,
+        db_user=_PLACEHOLDER,
+        db_password=SecretStr(_PLACEHOLDER),
+        db_name=_PLACEHOLDER,
         sqlserver_host=_PLACEHOLDER,
         sqlserver_user=_PLACEHOLDER,
         sqlserver_password=SecretStr(_PLACEHOLDER),

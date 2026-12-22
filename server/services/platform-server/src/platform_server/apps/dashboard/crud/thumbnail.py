@@ -2,11 +2,10 @@
 
 import uuid
 
-from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase
+from lib.db import CrudBase, upsert_do_update, utc_now
 from platform_server.apps.dashboard.models import DashboardThumbnail
 
 
@@ -24,15 +23,13 @@ class ThumbnailCrud(CrudBase[DashboardThumbnail]):
 
         Args: session, dashboard_id, data。
         """
-        statement = (
-            insert(DashboardThumbnail)
-            .values(dashboard_id=dashboard_id, data=data)
-            .on_conflict_do_update(
-                index_elements=[DashboardThumbnail.dashboard_id],
-                set_={"data": data, "updated_at": func.now()},
-            )
+        await upsert_do_update(
+            session,
+            DashboardThumbnail,
+            {"dashboard_id": dashboard_id, "data": data},
+            index_elements=[DashboardThumbnail.dashboard_id],
+            set_={"data": data, "updated_at": utc_now()},
         )
-        await session.execute(statement)
         stored = await session.get(
             DashboardThumbnail, dashboard_id, populate_existing=True
         )

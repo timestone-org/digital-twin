@@ -7,25 +7,30 @@ from typing import TYPE_CHECKING
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Integer,
     Text,
     UniqueConstraint,
-    func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from auth_server.apps.auth.models.base import Base
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+    utc_now,
+)
 
 if TYPE_CHECKING:
     from auth_server.apps.auth.models.role import Role
     from auth_server.apps.auth.models.user import User
 
 PERMISSION_KINDS = ("view", "manage", "operate", "admin")  # 权限类型取值
+_PERMISSION_CODE_MAX = 128  # 权限码唯一索引最大长度
 
 
 class Permission(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -33,7 +38,9 @@ class Permission(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "auth_permissions"
 
-    code: Mapped[str] = mapped_column(Text, nullable=False)
+    code: Mapped[str] = mapped_column(
+        portable_key_string(_PERMISSION_CODE_MAX), nullable=False
+    )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     group_code: Mapped[str] = mapped_column(Text, nullable=False)
@@ -73,17 +80,17 @@ class RolePermission(Base):
     __tablename__ = "auth_role_permissions"
 
     role_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("auth.auth_roles.id", ondelete="CASCADE"),
         primary_key=True,
     )
     permission_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("auth.auth_permissions.id", ondelete="CASCADE"),
         primary_key=True,
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
+        utc_datetime(), nullable=False, server_default=utc_now()
     )
 
 
@@ -93,15 +100,15 @@ class UserPermission(Base):
     __tablename__ = "auth_user_permissions"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("auth.auth_users.id", ondelete="CASCADE"),
         primary_key=True,
     )
     permission_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("auth.auth_permissions.id", ondelete="CASCADE"),
         primary_key=True,
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
+        utc_datetime(), nullable=False, server_default=utc_now()
     )

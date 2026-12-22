@@ -15,6 +15,7 @@ from platform_server.apps.dataset.crud import (
     RecordWindow,
     record_crud,
 )
+from platform_server.apps.dataset.crud.session_route import record_session_of
 from platform_server.apps.dataset.models import DatasetColumn, DatasetRecord
 from platform_server.apps.dataset.schemas import (
     OverrideBulkClearIn,
@@ -59,7 +60,9 @@ async def write_overrides(
 
     Args: session, writer, locator, payload。
     """
-    table, columns, scope = await writer.prepare(locator.table_id)
+    table, columns, scope = await writer.prepare(
+        locator.table_id, session=session
+    )
     record = await require_record(session, locator)
     before = set(record.overrides_json or {})
     entries, dropped = _entries_of(
@@ -67,7 +70,7 @@ async def write_overrides(
     )
     record.overrides_json = _merged(record, entries, dropped) or None
     await recompute_row(session, scope, record)
-    await session.flush()
+    await record_session_of(session).flush()
     mark_dirty(session, writer.dirty, table.code)
     cleared = sorted(before - set(record.overrides_json or {}))
     _log_write(table.id, record, written=sorted(entries), cleared=cleared)
@@ -85,7 +88,9 @@ async def clear_overrides(
 
     Args: session, writer, locator, payload。
     """
-    table, _columns, scope = await writer.prepare(locator.table_id)
+    table, _columns, scope = await writer.prepare(
+        locator.table_id, session=session
+    )
     record = await require_record(session, locator)
     existing = dict(record.overrides_json or {})
     keys = None if payload is None else payload.keys
@@ -102,7 +107,7 @@ async def clear_overrides(
     if cleared:
         record.overrides_json = remaining or None
         await recompute_row(session, scope, record)
-        await session.flush()
+        await record_session_of(session).flush()
         mark_dirty(session, writer.dirty, table.code)
     return await _override_out(session, scope, record, cleared)
 
@@ -118,12 +123,12 @@ async def clear_overrides_in_range(
 
     Args: session, writer, table_id, payload。
     """
-    table, columns, scope = await writer.prepare(table_id)
+    table, columns, scope = await writer.prepare(table_id, session=session)
     _require_known(payload.column_keys, columns)
     swept = await _sweep(session, table.id, payload)
     if not swept.rows:
         return _bulk_out(swept, RecomputeOutcome(0, 0, False, 0))
-    await session.flush()
+    await record_session_of(session).flush()
     mark_dirty(session, writer.dirty, table.code)
     outcome = await recompute_range(
         session,

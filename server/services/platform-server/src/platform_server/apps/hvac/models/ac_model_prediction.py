@@ -5,17 +5,20 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     Float,
     ForeignKey,
     Integer,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import UuidPrimaryKeyMixin
+from lib.db import (
+    UuidPrimaryKeyMixin,
+    portable_array,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.hvac.models.base import Base
 
 
@@ -25,14 +28,14 @@ class AcModelPrediction(UuidPrimaryKeyMixin, Base):
     __tablename__ = "hvac_ac_model_predictions"
 
     model_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_models.id", ondelete="CASCADE"),
         nullable=False,
     )
-    started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+    started_at: Mapped[datetime] = mapped_column(utc_datetime(), nullable=False)
+    running_set: Mapped[list[str]] = mapped_column(
+        portable_array(Text), nullable=False
     )
-    running_set: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
     actual_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     p10: Mapped[float] = mapped_column(Float, nullable=False)
     p50: Mapped[float] = mapped_column(Float, nullable=False)

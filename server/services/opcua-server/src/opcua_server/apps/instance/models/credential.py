@@ -9,11 +9,17 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+)
 from opcua_server.apps.instance.models.base import Base
+
+_USERNAME_MAX = 128  # 凭据用户名唯一索引最大长度
 
 
 class Credential(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -22,11 +28,13 @@ class Credential(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "opcua_instance_credentials"
 
     instance_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("opcua.opcua_instances.id", ondelete="CASCADE"),
         nullable=False,
     )
-    username: Mapped[str] = mapped_column(Text, nullable=False)
+    username: Mapped[str] = mapped_column(
+        portable_key_string(_USERNAME_MAX), nullable=False
+    )
     hashed_password: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
 

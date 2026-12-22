@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_server.apps.llm_providers.models import LlmAssignment
+from lib.db import dialect_name_of, upsert_do_update, utc_now
 
 
 async def list_all(session: AsyncSession) -> list[LlmAssignment]:
@@ -92,27 +93,51 @@ async def upsert(
 
     Args: session, purpose, provider_id, model_name, actor。
     """
-    statement = (
-        pg_insert(LlmAssignment)
-        .values(
-            purpose=purpose,
-            provider_id=provider_id,
-            model_name=model_name,
-            updated_by=actor,
+    if dialect_name_of(session) == "postgresql":
+        statement = (
+            pg_insert(LlmAssignment)
+            .values(
+                purpose=purpose,
+                provider_id=provider_id,
+                model_name=model_name,
+                updated_by=actor,
+            )
+            .on_conflict_do_update(
+                index_elements=[LlmAssignment.purpose],
+                set_={
+                    "provider_id": provider_id,
+                    "model_name": model_name,
+                    "updated_by": actor,
+                    "updated_at": func.now(),
+                },
+            )
+            .returning(LlmAssignment)
+            .execution_options(populate_existing=True)
         )
-        .on_conflict_do_update(
-            index_elements=[LlmAssignment.purpose],
-            set_={
-                "provider_id": provider_id,
-                "model_name": model_name,
-                "updated_by": actor,
-                "updated_at": func.now(),
-            },
-        )
-        .returning(LlmAssignment)
+        rows = await session.scalars(statement)
+        return rows.one()
+    await upsert_do_update(
+        session,
+        LlmAssignment,
+        {
+            "purpose": purpose,
+            "provider_id": provider_id,
+            "model_name": model_name,
+            "updated_by": actor,
+        },
+        index_elements=[LlmAssignment.purpose],
+        set_={
+            "provider_id": provider_id,
+            "model_name": model_name,
+            "updated_by": actor,
+            "updated_at": utc_now(),
+        },
+    )
+    rows = await session.scalars(
+        select(LlmAssignment)
+        .where(LlmAssignment.purpose == purpose)
         .execution_options(populate_existing=True)
     )
-    rows = await session.scalars(statement)
     return rows.one()
 
 

@@ -3,21 +3,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import clock_now_expr
 from platform_server.apps.modeling.models import ModelingPipeline
 from platform_server.apps.modeling.models.schedule import ModelingSchedule
 
 
 async def clock(session: AsyncSession) -> datetime:
     """获取数据库当前时间戳。Args: session。"""
-    value: object = (
-        await session.execute(select(func.clock_timestamp()))
-    ).scalar_one()
-    if not isinstance(value, datetime):
-        raise RuntimeError("database clock is unavailable")
-    return value
+    return (await session.execute(select(clock_now_expr(session)))).scalar_one()
 
 
 async def get(

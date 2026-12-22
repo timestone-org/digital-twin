@@ -6,16 +6,14 @@ from datetime import datetime
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Text,
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin
+from lib.db import TimestampMixin, portable_uuid, utc_datetime
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.publications import PUBLISH_STATUS_VALUES
 
@@ -26,15 +24,15 @@ class AcModelPublication(TimestampMixin, Base):
     __tablename__ = "hvac_ac_model_publications"
 
     model_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_models.id", ondelete="CASCADE"),
         primary_key=True,
     )
     opcua_instance_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
     recommendation_node_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     recommendation_identifier: Mapped[str | None] = mapped_column(
         Text, nullable=True
@@ -43,10 +41,10 @@ class AcModelPublication(TimestampMixin, Base):
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     writing_until: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     last_published_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     last_status: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)

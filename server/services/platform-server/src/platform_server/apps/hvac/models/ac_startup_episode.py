@@ -5,7 +5,6 @@ from datetime import datetime
 
 from sqlalchemy import (
     CheckConstraint,
-    DateTime,
     Float,
     ForeignKey,
     Index,
@@ -13,10 +12,17 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_array,
+    portable_json,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.hvac.models.base import Base
 from platform_server.apps.hvac.startups import (
     OUTCOME_USABLE,
@@ -35,26 +41,26 @@ class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hvac_ac_startup_episodes"
 
     batch_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_ac_startup_batches.id", ondelete="CASCADE"),
         nullable=False,
     )
     room_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        portable_uuid(),
         ForeignKey("platform.hvac_rooms.id"),
         nullable=False,
     )
-    started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+    started_at: Mapped[datetime] = mapped_column(utc_datetime(), nullable=False)
+    running_set: Mapped[list[str]] = mapped_column(
+        portable_array(Text), nullable=False
     )
-    running_set: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
     complied_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     outcome: Mapped[str] = mapped_column(Text, nullable=False)
     readings: Mapped[dict[str, dict[str, float | None]]] = mapped_column(
-        JSONB, nullable=False
+        portable_json(), nullable=False
     )
     idle_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # 对应开机时刻生效模型的预测达标分钟数（历史事件可由当前模型补全）。
@@ -63,10 +69,10 @@ class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
         Float, nullable=True
     )
     predicted_model_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     predicted_model_version_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
+        portable_uuid(), nullable=True
     )
     prediction_source: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -80,7 +86,11 @@ class AcStartupEpisode(UuidPrimaryKeyMixin, TimestampMixin, Base):
             f"outcome IN ({_OUTCOME_VALUES})", name="outcome_known"
         ),
         CheckConstraint(
-            "cardinality(running_set) > 0", name="running_set_nonempty"
+            DialectSql(
+                postgresql="cardinality(running_set) > 0",
+                mysql="JSON_LENGTH(running_set) > 0",
+            ),
+            name="running_set_nonempty",
         ),
         CheckConstraint(
             f"(outcome = '{OUTCOME_USABLE}') = (complied_at IS NOT NULL)",

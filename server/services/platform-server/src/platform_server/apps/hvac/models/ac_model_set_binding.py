@@ -4,15 +4,19 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
-    DateTime,
     ForeignKeyConstraint,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_key_string,
+    portable_uuid,
+    utc_datetime,
+)
 from platform_server.apps.hvac.models.base import Base
 
 
@@ -21,20 +25,18 @@ class AcModelSetBinding(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "hvac_ac_model_set_bindings"
 
-    model_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
+    model_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
     opcua_instance_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+        portable_uuid(), nullable=False
     )
-    set_key: Mapped[str] = mapped_column(Text, nullable=False)
-    node_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
+    set_key: Mapped[str] = mapped_column(
+        portable_key_string(255), nullable=False
     )
+    node_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
     identifier: Mapped[str] = mapped_column(Text, nullable=False)
 
     observed_until: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+        utc_datetime(), nullable=True
     )
 
     __table_args__ = (

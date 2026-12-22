@@ -2,9 +2,10 @@
 
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import update_matching
 from platform_server.apps.report.models import ReportRender, ReportSchedule
 
 
@@ -49,16 +50,16 @@ async def save_version(
 
     Args: session, schedule_id, version, changes。
     """
-    found = await session.execute(
-        update(ReportSchedule)
-        .where(
+    updated = await update_matching(
+        session,
+        ReportSchedule,
+        (
             ReportSchedule.id == schedule_id,
             ReportSchedule.row_version == version,
-        )
-        .values(**changes, row_version=ReportSchedule.row_version + 1)
-        .returning(ReportSchedule.id)
+        ),
+        {**changes, "row_version": ReportSchedule.row_version + 1},
     )
-    return found.scalar_one_or_none() is not None
+    return updated > 0
 
 
 async def delete(session: AsyncSession, row: ReportSchedule) -> bool:

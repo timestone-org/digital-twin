@@ -344,10 +344,17 @@ async def test_point_index_worker_run_once_success_and_error(
         return SimpleNamespace(signature="sig-1")
 
     async def ready_state(
-        _session: AsyncSession, _profile: Any, *, should_bootstrap: bool = False
+        _session: AsyncSession,
+        _profile: Any,
+        *,
+        should_bootstrap: bool = False,
+        vector_session: AsyncSession | None = None,
     ) -> Any:
-        """返回就绪的索引运行态。Args: _session, _profile, should_bootstrap。"""
-        del should_bootstrap
+        """返回就绪的索引运行态。
+
+        Args: _session, _profile, should_bootstrap, vector_session。
+        """
+        del should_bootstrap, vector_session
         return SimpleNamespace(
             active_signature="sig-1",
             storage_signature="sig-1",
@@ -355,14 +362,29 @@ async def test_point_index_worker_run_once_success_and_error(
             is_rebuild_required=False,
         )
 
-    async def fake_pending(_s: AsyncSession, _sig: str) -> list[Any]:
-        """返回预设的待嵌入批次。Args: _s, _sig。"""
+    async def fake_pending(
+        _s: AsyncSession,
+        _sig: str,
+        *,
+        vector_session: AsyncSession | None = None,
+    ) -> list[Any]:
+        """返回预设的待嵌入批次。Args: _s, _sig, vector_session。"""
+        del vector_session
         return pending_calls.pop(0)
 
     async def fake_save(
-        _s: AsyncSession, _items: Any, _sig: str, vectors: list[Any]
+        _s: AsyncSession,
+        _items: Any,
+        _sig: str,
+        vectors: list[Any],
+        *,
+        vector_session: AsyncSession | None = None,
     ) -> None:
-        """记录保存的向量结果。Args: _s, _items, _sig, vectors。"""
+        """记录保存的向量结果。
+
+        Args: _s, _items, _sig, vectors, vector_session。
+        """
+        del vector_session
         saved.append(vectors)
 
     async def fake_embed(_p: Any, _texts: list[str]) -> list[list[float]]:
@@ -404,13 +426,17 @@ async def test_point_index_worker_pauses_when_rebuild_is_required(
         return SimpleNamespace(signature="sig-new")
 
     async def needs_rebuild(
-        _session: AsyncSession, _profile: Any, *, should_bootstrap: bool = False
+        _session: AsyncSession,
+        _profile: Any,
+        *,
+        should_bootstrap: bool = False,
+        vector_session: AsyncSession | None = None,
     ) -> Any:
         """返回需要重建的索引运行态。
 
-        Args: _session, _profile, should_bootstrap。
+        Args: _session, _profile, should_bootstrap, vector_session。
         """
-        del should_bootstrap
+        del should_bootstrap, vector_session
         return SimpleNamespace(
             active_signature="sig-old",
             storage_signature="sig-old",
@@ -418,11 +444,17 @@ async def test_point_index_worker_pauses_when_rebuild_is_required(
             is_rebuild_required=True,
         )
 
-    async def should_not_query(_session: AsyncSession, _sig: str) -> list[Any]:
+    async def should_not_query(
+        _session: AsyncSession,
+        _sig: str,
+        *,
+        vector_session: AsyncSession | None = None,
+    ) -> list[Any]:
         """断言待重建期间不触发待处理查询。
 
-        Args: _session, _sig。
+        Args: _session, _sig, vector_session。
         """
+        del vector_session
         raise AssertionError("待重建状态下不应读取待嵌入批次")
 
     monkeypatch.setattr(index_mod, "load_profile", ok_profile)

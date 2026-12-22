@@ -3,11 +3,19 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import LIKE_ESCAPE, CrudBase, escape_like
+from lib.db import (
+    LIKE_ESCAPE,
+    CrudBase,
+    acquire_tx_lock,
+    clock_now_expr,
+    dialect_name_of,
+    escape_like,
+)
 from opcua_server.apps.instance.models import Instance
+from opcua_server.settings import DB_SCHEMA
 
 SORTABLE = {  # 可排序字段
     "name": Instance.name,
@@ -15,7 +23,7 @@ SORTABLE = {  # 可排序字段
     "created_at": Instance.created_at,
 }
 DEFAULT_ORDER = (Instance.name.asc(),)  # 默认排序规则
-_CREATE_INSTANCE_LOCK_KEY = 5_715_141_635_493_023_315  # 创建互斥锁键
+_CREATE_INSTANCE_LOCK_KEY = "opcua:instance-creation"  # 创建互斥锁键
 
 
 class InstanceCrud(CrudBase[Instance]):
@@ -27,8 +35,8 @@ class InstanceCrud(CrudBase[Instance]):
 
     async def lock_creation(self, session: AsyncSession) -> None:
         """串行化当前事务内的实例创建操作。Args: session。"""
-        await session.execute(
-            select(func.pg_advisory_xact_lock(_CREATE_INSTANCE_LOCK_KEY))
+        await acquire_tx_lock(
+            session, _CREATE_INSTANCE_LOCK_KEY, schema=DB_SCHEMA
         )
 
     async def get(
@@ -51,15 +59,17 @@ class InstanceCrud(CrudBase[Instance]):
     ) -> None:
         """更新实例地址空间的变更时间戳。Args: session, instance_id。"""
         await session.flush()
+        next_at = (
+            Instance.updated_at + timedelta(microseconds=1)
+            if dialect_name_of(session) == "postgresql"
+            else func.date_add(
+                Instance.updated_at, text("INTERVAL 1 MICROSECOND")
+            )
+        )
         await session.execute(
             update(Instance)
             .where(Instance.id == instance_id)
-            .values(
-                updated_at=func.greatest(
-                    func.clock_timestamp(),
-                    Instance.updated_at + timedelta(microseconds=1),
-                )
-            )
+            .values(updated_at=func.greatest(clock_now_expr(session), next_at))
             .execution_options(synchronize_session=False)
         )
 

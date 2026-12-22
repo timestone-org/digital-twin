@@ -7,6 +7,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from lib.db import dialect_name_of, json_contains
 from platform_server.apps.modeling.models import (
     ModelingModelArtifact,
     ModelingModelVersion,
@@ -53,7 +54,14 @@ async def for_source(
     model = ModelingModelVersion
     statement = (
         _regressions()
-        .where(model.serving_json[source_key].contains(scope))
+        .where(
+            json_contains(
+                model.serving_json,
+                scope,
+                dialect_name=dialect_name_of(session),
+                path=(source_key,),
+            )
+        )
         .order_by(model.created_at.desc(), model.id.desc())
         .execution_options(yield_per=100)
     )

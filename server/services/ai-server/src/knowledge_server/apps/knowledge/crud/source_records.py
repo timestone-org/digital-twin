@@ -4,35 +4,30 @@ import hashlib
 import uuid
 from collections.abc import Collection
 
-from sqlalchemy import func, select, text, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from knowledge_server.apps.knowledge.crud import content_lock
+from knowledge_server.apps.knowledge.crud.session_route import (
+    is_split_vector,
+    vector_session_of,
+)
 from knowledge_server.apps.knowledge.models import (
+    KnowledgeBase,
+    KnowledgeChunk,
     KnowledgeDocument,
     KnowledgeSourceRecord,
+)
+from lib.db import (
+    RowLockMode,
+    dialect_name_of,
+    lock_rows,
+    upsert_do_nothing,
+    utc_now,
 )
 from lib.utils.ids import uuid7
 
 BATCH_SIZE = 128  # 单批处理的来源记录数
-
-# 刷新文档版本可见状态
-_VISIBILITY = text("""
-    WITH desired AS (
-        SELECT d.id, CASE
-          WHEN EXISTS (SELECT FROM knowledge.kb_source_records r
-                       WHERE r.current_document_id=d.id) THEN 'current'
-          WHEN EXISTS (SELECT FROM knowledge.kb_source_records r
-                       WHERE r.pending_document_id=d.id) THEN 'pending'
-          ELSE 'historical' END AS state
-        FROM knowledge.kb_documents d
-        WHERE d.id=ANY(CAST(:ids AS uuid[]))
-          AND d.source_revision_state IS NOT NULL
-    )
-    UPDATE knowledge.kb_documents d
-    SET source_revision_state=v.state, updated_at=now()
-    FROM desired v WHERE d.id=v.id AND d.source_revision_state<>v.state
-""")
 
 
 async def claim(
@@ -43,15 +38,16 @@ async def claim(
     Args: session, source, record_key。
     """
     digest = hashlib.sha256(record_key.encode("utf-8")).hexdigest()
-    await session.execute(
-        insert(KnowledgeSourceRecord)
-        .values(
-            id=uuid7(),
-            source_id=source,
-            record_key_hash=digest,
-            record_key=record_key,
-        )
-        .on_conflict_do_nothing(constraint="uq_kb_source_records_identity")
+    await upsert_do_nothing(
+        session,
+        KnowledgeSourceRecord,
+        {
+            "id": uuid7(),
+            "source_id": source,
+            "record_key_hash": digest,
+            "record_key": record_key,
+        },
+        constraint="uq_kb_source_records_identity",
     )
     rows = await session.scalars(
         select(KnowledgeSourceRecord)
@@ -92,10 +88,14 @@ async def lock_documents(
     if not documents:
         return True
     owned = await session.scalars(
-        select(KnowledgeDocument.id)
-        .where(KnowledgeDocument.id.in_(documents))
-        .order_by(KnowledgeDocument.id)
-        .with_for_update(key_share=True, skip_locked=True)
+        lock_rows(
+            select(KnowledgeDocument.id)
+            .where(KnowledgeDocument.id.in_(documents))
+            .order_by(KnowledgeDocument.id),
+            dialect_name=dialect_name_of(session),
+            mode=RowLockMode.NO_KEY_UPDATE,
+            is_skip_locked=True,
+        )
     )
     return set(owned) == set(documents)
 
@@ -107,8 +107,52 @@ async def refresh_visibility(
 
     Args: session, documents。
     """
-    if documents:
-        await session.execute(_VISIBILITY, {"ids": list(documents)})
+    if not documents:
+        return
+    doc_ids = list(set(documents))
+    linked = (
+        await session.execute(
+            select(
+                KnowledgeSourceRecord.current_document_id,
+                KnowledgeSourceRecord.pending_document_id,
+            ).where(
+                or_(
+                    KnowledgeSourceRecord.current_document_id.in_(doc_ids),
+                    KnowledgeSourceRecord.pending_document_id.in_(doc_ids),
+                )
+            )
+        )
+    ).all()
+    current_ids = {row[0] for row in linked if row[0] is not None}
+    pending_ids = {row[1] for row in linked if row[1] is not None}
+    rows = (
+        await session.execute(
+            select(
+                KnowledgeDocument.id,
+                KnowledgeDocument.base_id,
+                KnowledgeDocument.source_revision_state,
+            ).where(
+                KnowledgeDocument.id.in_(doc_ids),
+                KnowledgeDocument.source_revision_state.is_not(None),
+            )
+        )
+    ).all()
+    changed_bases: set[uuid.UUID] = set()
+    for doc_id, base_id, existing_state in rows:
+        desired = (
+            "current"
+            if doc_id in current_ids
+            else "pending" if doc_id in pending_ids else "historical"
+        )
+        if desired != existing_state:
+            await session.execute(
+                update(KnowledgeDocument)
+                .where(KnowledgeDocument.id == doc_id)
+                .values(source_revision_state=desired, updated_at=utc_now())
+            )
+            changed_bases.add(base_id)
+    if changed_bases:
+        await content_lock.bump_content_revision(session, changed_bases)
 
 
 async def publish_ready(
@@ -152,11 +196,74 @@ async def publish_ready(
             .values(
                 current_document_id=KnowledgeSourceRecord.pending_document_id,
                 pending_document_id=None,
-                updated_at=func.now(),
+                updated_at=utc_now(),
             )
         )
         await refresh_visibility(session, touched)
     return True
+
+
+async def _has_split_current_vectors(
+    session: AsyncSession, document: KnowledgeDocument
+) -> bool:
+    """在独立向量库模式下核验文档全部知识块是否已有当前向量。
+
+    Args: session, document。
+    """
+    base = await session.get(KnowledgeBase, document.base_id)
+    if (
+        base is None
+        or base.embedding_space_id is None
+        or document.chunk_count <= 0
+    ):
+        return False
+    chunk_ids = list(
+        (
+            await session.scalars(
+                select(KnowledgeChunk.id).where(
+                    KnowledgeChunk.document_id == document.id
+                )
+            )
+        ).all()
+    )
+    if len(chunk_ids) != document.chunk_count:
+        return False
+    vector_session = vector_session_of(session)
+    if base.active_embedding_generation_id is None:
+        matched = await vector_session.scalar(
+            text(
+                "SELECT count(DISTINCT chunk_id) FROM ("
+                " SELECT chunk_id, embedding_model"
+                " FROM knowledge.kb_chunk_embeddings"
+                " UNION ALL"
+                " SELECT chunk_id, embedding_model"
+                " FROM knowledge.kb_chunk_embeddings_2048"
+                ") e WHERE e.chunk_id = ANY(CAST(:chunk_ids AS uuid[]))"
+                " AND e.embedding_model = :tag"
+            ),
+            {
+                "chunk_ids": chunk_ids,
+                "tag": f"space:{base.embedding_space_id}",
+            },
+        )
+    else:
+        matched = await vector_session.scalar(
+            text(
+                "SELECT count(DISTINCT chunk_id) FROM ("
+                " SELECT chunk_id, generation_id"
+                " FROM knowledge.kb_generation_embeddings"
+                " UNION ALL"
+                " SELECT chunk_id, generation_id"
+                " FROM knowledge.kb_generation_embeddings_2048"
+                ") e WHERE e.generation_id = :generation"
+                " AND e.chunk_id = ANY(CAST(:chunk_ids AS uuid[]))"
+            ),
+            {
+                "generation": base.active_embedding_generation_id,
+                "chunk_ids": chunk_ids,
+            },
+        )
+    return int(matched or 0) == document.chunk_count
 
 
 async def has_current_vectors(
@@ -166,6 +273,8 @@ async def has_current_vectors(
 
     Args: session, document。
     """
+    if is_split_vector(session):
+        return await _has_split_current_vectors(session, document)
     found = await session.scalar(
         text("""
         SELECT b.embedding_space_id IS NOT NULL AND

@@ -90,7 +90,7 @@ def test_updated_at_has_an_onupdate_so_the_orm_maintains_it() -> None:
 
 
 def test_eager_defaults_is_on_so_flush_does_not_leave_them_expired() -> None:
-    """验证映射器开启即时默认值加载。"""
+    """验证映射器开启即时默认值加载，避免非 PG 出现未加载列触发延迟查询。"""
     assert Widget.__mapper__.eager_defaults is True
 
 

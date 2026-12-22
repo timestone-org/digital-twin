@@ -13,10 +13,17 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from lib.db import TimestampMixin, UuidPrimaryKeyMixin
+from lib.db import (
+    DialectIndex,
+    DialectSql,
+    TimestampMixin,
+    UuidPrimaryKeyMixin,
+    portable_json,
+    portable_key_string,
+    portable_uuid,
+)
 from platform_server.apps.dataset.models.base import Base
 from platform_server.apps.dataset.protocols import (
     AGG_FUNCS,
@@ -29,7 +36,12 @@ MAX_FORMULA_LENGTH = 2_000  # 公式原文最大长度
 MAX_DECIMALS = 10  # 展示小数位上限
 KEY_PATTERN = "^[^\\s@'\"(),.:{}\\[\\]]+$"  # 列标识合法字符模式
 # 列标识数据库校验表达式
-_KEY_CHECK = f"""key ~ '{KEY_PATTERN.replace("'", "''")}'"""
+_PG_KEY_PATTERN = KEY_PATTERN.replace("'", "''")
+_MYSQL_KEY_PATTERN = KEY_PATTERN.replace("\\", "\\\\").replace("'", "''")
+_KEY_CHECK = DialectSql(
+    postgresql=f"key ~ '{_PG_KEY_PATTERN}'",
+    mysql=f"REGEXP_LIKE(`key`, '{_MYSQL_KEY_PATTERN}')",
+)
 
 
 class DatasetColumn(UuidPrimaryKeyMixin, TimestampMixin, Base):
@@ -37,10 +49,8 @@ class DatasetColumn(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "dataset_columns"
 
-    table_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
-    key: Mapped[str] = mapped_column(Text, nullable=False)
+    table_id: Mapped[uuid.UUID] = mapped_column(portable_uuid(), nullable=False)
+    key: Mapped[str] = mapped_column(portable_key_string(64), nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     unit: Mapped[str | None] = mapped_column(Text, nullable=True)
     decimals: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -50,11 +60,11 @@ class DatasetColumn(UuidPrimaryKeyMixin, TimestampMixin, Base):
     node_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     formula: Mapped[str | None] = mapped_column(Text, nullable=True)
     formula_deps: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB, nullable=True
+        portable_json(), nullable=True
     )
     order_index: Mapped[int] = mapped_column(Integer, nullable=False)
     is_required: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    default_value: Mapped[Any] = mapped_column(JSONB, nullable=True)
+    default_value: Mapped[Any] = mapped_column(portable_json(), nullable=True)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -65,9 +75,10 @@ class DatasetColumn(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         UniqueConstraint("table_id", "key"),
         Index("ix_dataset_columns_table_id", "table_id"),
-        Index(
+        DialectIndex(
             "ix_dataset_columns_point_node_key",
             text("platform.dataset_point_identity(node_key)"),
+            mysql_expressions=("source(32)", "node_key(255)"),
             postgresql_where=text("node_key IS NOT NULL"),
         ),
         CheckConstraint(
@@ -79,10 +90,25 @@ class DatasetColumn(UuidPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint(f"agg IN ({sql_values(AGG_FUNCS)})", name="agg_known"),
         CheckConstraint("length(name) > 0", name="name_nonempty"),
-        CheckConstraint("length(key) BETWEEN 1 AND 64", name="key_sized"),
+        CheckConstraint(
+            DialectSql(
+                postgresql="length(key) BETWEEN 1 AND 64",
+                mysql="char_length(`key`) BETWEEN 1 AND 64",
+            ),
+            name="key_sized",
+        ),
         CheckConstraint(_KEY_CHECK, name="key_has_no_formula_token"),
         CheckConstraint(
-            f"formula IS NULL OR length(formula) <= {MAX_FORMULA_LENGTH}",
+            DialectSql(
+                postgresql=(
+                    f"formula IS NULL OR length(formula) <= "
+                    f"{MAX_FORMULA_LENGTH}"
+                ),
+                mysql=(
+                    f"formula IS NULL OR char_length(formula) <= "
+                    f"{MAX_FORMULA_LENGTH}"
+                ),
+            ),
             name="formula_sized",
         ),
         CheckConstraint(
