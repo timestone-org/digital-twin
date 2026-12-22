@@ -537,6 +537,50 @@ it('does not broaden a forbidden source to all sources', async () => {
       name: SEARCH_POINTS,
       arguments: { query: '余热回收 水箱 温度', source_id: SOURCE_ID },
     }),
-  ).rejects.toThrow('无采集权限')
+  ).rejects.toThrow(/无采集权限.*kb\.list_bases/)
   expect(search.searchCollectPoints).not.toHaveBeenCalled()
+})
+
+/** 验证点位检索或解析失败时附带改查知识库的恢复指引。 */
+it('guides the agent toward knowledge base fallback on collect failures', async () => {
+  await expect(resolveLivePoint('node_key_123')).rejects.toThrow(
+    /collect\.search_points.*kb\.list_bases/,
+  )
+  await expect(
+    runLiveTool({
+      call_id: 'w-bad',
+      name: WATCH_POINT,
+      arguments: { node_key: 123 },
+    }),
+  ).rejects.toThrow(/collect\.search_points.*kb\.list_bases/)
+  vi.mocked(search.searchCollectPoints).mockRejectedValueOnce(
+    new BizError(41102, '点位不存在', 404, 'test'),
+  )
+  await expect(
+    runLiveTool({
+      call_id: 's-404',
+      name: SEARCH_POINTS,
+      arguments: { query: '综合能耗' },
+    }),
+  ).rejects.toThrow(/不存在.*kb\.list_bases/)
+  vi.mocked(search.searchCollectPoints).mockRejectedValueOnce(
+    new BizError(40302, '缺少点位权限', 403, 'test'),
+  )
+  await expect(
+    runLiveTool({
+      call_id: 's-403',
+      name: SEARCH_POINTS,
+      arguments: { query: '综合能耗' },
+    }),
+  ).rejects.toThrow(/无采集权限.*kb\.list_bases/)
+  vi.mocked(search.searchCollectPoints).mockRejectedValueOnce(
+    new BizError(51104, '检索超时', 503, 'test'),
+  )
+  await expect(
+    runLiveTool({
+      call_id: 's-503',
+      name: SEARCH_POINTS,
+      arguments: { query: '综合能耗' },
+    }),
+  ).rejects.toThrow(/采集服务暂时不可用.*kb\.list_bases/)
 })

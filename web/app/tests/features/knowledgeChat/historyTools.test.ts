@@ -3,14 +3,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CollectHistoryBucket } from '@dt/contracts'
 import type * as PointHistoriesApi from '@/api/pointHistories'
 
+import type * as LiveToolsModule from '@/features/knowledgeChat/liveTools'
+import { BizError } from '@/api/client'
+
 const mocks = vi.hoisted(() => ({
   resolveLivePoint: vi.fn(),
   fetchPointAggregate: vi.fn(),
 }))
 
-vi.mock('@/features/knowledgeChat/liveTools', () => ({
-  resolveLivePoint: mocks.resolveLivePoint,
-}))
+vi.mock('@/features/knowledgeChat/liveTools', async (importOriginal) => {
+  const actual = await importOriginal<typeof LiveToolsModule>()
+  return {
+    ...actual,
+    resolveLivePoint: mocks.resolveLivePoint,
+  }
+})
 
 vi.mock('@/api/pointHistories', async (importOriginal) => {
   const actual = await importOriginal<typeof PointHistoriesApi>()
@@ -199,5 +206,84 @@ describe('runHistoryTool', () => {
         arguments: { node_keys: [NK1] },
       }),
     ).rejects.toThrow('不支持')
+  })
+
+  /** 验证全部点位无历史样本时附带改查知识库报告的引导说明。 */
+  it('历史分桶全为空时在回执中附带改查知识库报告的说明', async () => {
+    mocks.resolveLivePoint.mockResolvedValue({
+      kind: 'collect.live.v1',
+      node_key: NK1,
+      source_id: '019a3000-0000-7000-8000-000000000001',
+      name: '1#冷机功率',
+      source_name: '冷站PLC',
+      source_protocol: 'modbus_tcp',
+      unit: 'kW',
+    })
+    mocks.fetchPointAggregate.mockResolvedValue({
+      interval: '1d',
+      aggregate: 'avg',
+      timezone: 'Asia/Shanghai',
+      is_truncated: false,
+      items: [],
+    })
+
+    const raw = await runHistoryTool({
+      call_id: 'h-empty',
+      name: QUERY_HISTORY,
+      arguments: {
+        node_keys: [NK1],
+        range_start: '2025-10-01T00:00:00Z',
+        range_end: '2025-10-31T23:59:59Z',
+      },
+    })
+    const parsed = JSON.parse(raw) as { note?: string }
+    expect(parsed.note).toContain('kb.list_bases')
+    expect(parsed.note).toContain('kb.search')
+  })
+
+  /** 验证平台返回权限或参数错误时给出可恢复的下一步工具引导。 */
+  it('历史接口报 403/400/503 时返回清晰的纠偏与知识库回退建议', async () => {
+    mocks.resolveLivePoint.mockResolvedValue({
+      kind: 'collect.live.v1',
+      node_key: NK1,
+      source_id: '019a3000-0000-7000-8000-000000000001',
+      name: '1#冷机功率',
+      source_name: '冷站PLC',
+      source_protocol: 'modbus_tcp',
+      unit: 'kW',
+    })
+
+    mocks.fetchPointAggregate.mockRejectedValueOnce(
+      new BizError(40301, '无采集权限', 403, 't1'),
+    )
+    await expect(
+      runHistoryTool({
+        call_id: 'h-403',
+        name: QUERY_HISTORY,
+        arguments: { node_keys: [NK1], last_window: '24h' },
+      }),
+    ).rejects.toThrow(/无采集权限.*kb\.list_bases/)
+
+    mocks.fetchPointAggregate.mockRejectedValueOnce(
+      new BizError(41103, '时间跨度非法', 400, 't2'),
+    )
+    await expect(
+      runHistoryTool({
+        call_id: 'h-400',
+        name: QUERY_HISTORY,
+        arguments: { node_keys: [NK1], last_window: '24h' },
+      }),
+    ).rejects.toThrow(/历史查询参数无效.*kb\.list_bases/)
+
+    mocks.fetchPointAggregate.mockRejectedValueOnce(
+      new BizError(51104, '查询超时', 503, 't3'),
+    )
+    await expect(
+      runHistoryTool({
+        call_id: 'h-503',
+        name: QUERY_HISTORY,
+        arguments: { node_keys: [NK1], last_window: '24h' },
+      }),
+    ).rejects.toThrow(/采集服务暂时不可用.*kb\.list_bases/)
   })
 })
