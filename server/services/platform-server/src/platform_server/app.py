@@ -231,59 +231,59 @@ def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
     )
 
 
+def _optional_pool_hooks(container: Container) -> list[LifespanHook]:
+    """构建可选独立数据库与 TDengine 客户端的关停钩子列表。Args: container。"""
+    extra: list[LifespanHook] = []
+    for name, client in (
+        ("history_tdengine_client", container.history_tdengine_client),
+        ("timeseries_client", container.timeseries_client),
+    ):
+        if client is not None:
+            extra.append(
+                LifespanHook(
+                    name=name, shutdown=client.dispose, shutdown_order=99
+                )
+            )
+    for name, database in (
+        ("state_database", container.state_database),
+        ("timeseries_database", container.timeseries_database),
+        ("vector_database", container.vector_database),
+    ):
+        if database is not None and database is not container.database:
+            extra.append(
+                LifespanHook(
+                    name=name, shutdown=database.dispose, shutdown_order=99
+                )
+            )
+    return extra
+
+
 def _pool_hooks(container: Container) -> tuple[LifespanHook, ...]:
     """构建数据源与数据库连接池的关停钩子集合。Args: container。"""
-    extra: list[LifespanHook] = []
-    if (
-        container.state_database is not None
-        and container.state_database is not container.database
-    ):
-        extra.append(
+    history_hooks = (
+        ()
+        if container.history_database is None
+        else (
             LifespanHook(
-                name="state_database",
-                shutdown=container.state_database.dispose,
+                name="history_database",
+                shutdown=container.history_database.dispose,
                 shutdown_order=99,
-            )
+            ),
         )
-    if (
-        container.timeseries_database is not None
-        and container.timeseries_database is not container.database
-    ):
-        extra.append(
-            LifespanHook(
-                name="timeseries_database",
-                shutdown=container.timeseries_database.dispose,
-                shutdown_order=99,
-            )
-        )
-    if (
-        container.vector_database is not None
-        and container.vector_database is not container.database
-    ):
-        extra.append(
-            LifespanHook(
-                name="vector_database",
-                shutdown=container.vector_database.dispose,
-                shutdown_order=99,
-            )
-        )
+    )
     return (
         LifespanHook(
             name="ac_source",
             shutdown=container.ac_source.dispose,
             shutdown_order=98,
         ),
-        LifespanHook(
-            name="history_database",
-            shutdown=container.history_database.dispose,
-            shutdown_order=99,
-        ),
+        *history_hooks,
         LifespanHook(
             name="viewer_database",
             shutdown=container.viewer_database.dispose,
             shutdown_order=99,
         ),
-        *extra,
+        *_optional_pool_hooks(container),
         LifespanHook(
             name="database",
             shutdown=container.database.dispose,
@@ -297,7 +297,14 @@ def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
     probes: list[ReadinessProbe] = [
         ReadinessProbe(name="postgres", check=container.database.ping)
     ]
-    if container.resolved_timeseries_database is not container.database:
+    if container.timeseries_client is not None:
+        probes.append(
+            ReadinessProbe(
+                name="timeseries",
+                check=container.timeseries_client.ping,
+            )
+        )
+    elif container.resolved_timeseries_database is not container.database:
         probes.append(
             ReadinessProbe(
                 name="timeseries",
@@ -330,7 +337,11 @@ async def _selfcheck(container: Container) -> None:
             postgres=settings.postgres_target(),
         )
     if (
-        container.resolved_timeseries_database is not container.database
+        container.timeseries_client is not None
+        and not await container.timeseries_client.ping()
+    ) or (
+        container.timeseries_client is None
+        and container.resolved_timeseries_database is not container.database
         and not await container.resolved_timeseries_database.ping()
     ):
         _logger.error(

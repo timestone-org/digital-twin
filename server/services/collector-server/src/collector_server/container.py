@@ -11,6 +11,7 @@ from collector_server.apps.collect.archive.buffer import (
 )
 from collector_server.apps.collect.archive.writer import (
     ArchiveWriter,
+    HistoryStore,
     WriterOptions,
 )
 from collector_server.apps.collect.bus.consumer import (
@@ -43,6 +44,7 @@ from collector_server.apps.collect.runtime.supervisor import (
 from collector_server.apps.collect.services import (
     PointHistoryService,
     SourceStateService,
+    TdenginePointHistoryStore,
 )
 from collector_server.commands import RedisCommandTransport
 from collector_server.lease import RedisLease
@@ -51,7 +53,7 @@ from collector_server.snapshot import RedisSnapshotStore
 from collector_server.stream import RedisArchiveStream
 from collectwire import PlanSource
 from lib.cache import PubSub
-from lib.db import Database
+from lib.db import AsyncTdengineClient, Database
 
 DRIVER_TIMEOUTS = DriverTimeouts()  # 协议驱动默认超时预算
 
@@ -81,10 +83,11 @@ class Container:
     plan_notifications: PlanNotifications
     consumer: CommandConsumer
     timeseries_database: Database | None = None
+    timeseries_client: AsyncTdengineClient | None = None
 
     @property
     def resolved_timeseries_database(self) -> Database:
-        """返回采集归档写入使用的时序数据库连接池。"""
+        """返回采集归档写入使用的 SQLAlchemy 时序数据库连接池。"""
         return self.timeseries_database or self.database
 
 
@@ -100,17 +103,31 @@ def _build_database(settings: Settings) -> Database:
 
 def _build_timeseries_database(
     settings: Settings, relational: Database
-) -> Database:
-    """按配置返回独立时序数据库连接池，同库部署时复用关系库。
+) -> Database | None:
+    """按配置返回独立时序数据库连接池，非 SQLAlchemy 引擎返回空。
 
     Args: settings, relational。
     """
+    if not settings.timeseries_adapter().has_sqlalchemy_engine:
+        return None
     if not settings.has_dedicated_timeseries_db():
         return relational
     return Database(
         dsn=settings.timeseries_dsn(),
         profile=settings.timeseries_pool_profile(),
         search_path=f"{settings.timeseries_schema},public",
+    )
+
+
+def _build_timeseries_client(
+    settings: Settings,
+) -> AsyncTdengineClient | None:
+    """按配置构建异步 TDengine 客户端，其余引擎返回空。Args: settings。"""
+    if settings.timeseries_engine != "tdengine":
+        return None
+    return AsyncTdengineClient(
+        dsn=settings.timeseries_dsn(),
+        profile=settings.timeseries_pool_profile(),
     )
 
 
@@ -300,18 +317,40 @@ def _build_redis(settings: Settings) -> RedisFaces:
     )
 
 
+def _build_history_store(
+    settings: Settings,
+    timeseries_database: Database | None,
+    timeseries_client: AsyncTdengineClient | None,
+) -> HistoryStore:
+    """按所选时序数据库引擎构造对应的历史归档写入存储。
+
+    Args: settings, timeseries_database, timeseries_client。
+    """
+    if timeseries_client is not None:
+        return TdenginePointHistoryStore(
+            client=timeseries_client,
+            batch_rows=settings.archive_batch_rows,
+        )
+    if timeseries_database is None:
+        raise RuntimeError(
+            f"不支持的时序数据库引擎：{settings.timeseries_engine}"
+        )
+    return PointHistoryService(
+        database=timeseries_database,
+        batch_rows=settings.archive_batch_rows,
+    )
+
+
 def _build_writer(
     settings: Settings,
     stream: RedisArchiveStream,
-    database: Database,
+    store: HistoryStore,
     plan: PlanStore,
 ) -> ArchiveWriter:
-    """构建归档持久化写入器。Args: settings, stream, database, plan。"""
+    """构建归档持久化写入器。Args: settings, stream, store, plan。"""
     return ArchiveWriter(
         stream=stream,
-        store=PointHistoryService(
-            database=database, batch_rows=settings.archive_batch_rows
-        ),
+        store=store,
         options=WriterOptions(flush_interval_ms=settings.archive_flush_ms),
         plan=plan,
     )
@@ -330,6 +369,7 @@ def build_container(settings: Settings) -> Container:
     """按运行配置装配并返回采集服务容器。Args: settings。"""
     database = _build_database(settings)
     timeseries_database = _build_timeseries_database(settings, database)
+    timeseries_client = _build_timeseries_client(settings)
     redis = _build_redis(settings)
     plan = _build_plan(settings)
     sink = SnapshotSink(
@@ -349,12 +389,16 @@ def build_container(settings: Settings) -> Container:
     )
     archive.bind_liveness(supervisor)
     sink.bind_liveness(supervisor)
-    writer = _build_writer(settings, redis.stream, timeseries_database, plan)
+    store = _build_history_store(
+        settings, timeseries_database, timeseries_client
+    )
+    writer = _build_writer(settings, redis.stream, store, plan)
     writer.bind_leadership(supervisor)
     return Container(
         settings=settings,
         database=database,
         timeseries_database=timeseries_database,
+        timeseries_client=timeseries_client,
         redis=redis,
         plan=plan,
         sink=sink,

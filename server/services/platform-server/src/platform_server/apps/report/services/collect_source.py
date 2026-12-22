@@ -15,6 +15,7 @@ from platform_server.apps.collect.services import (
     PointReading,
     PointSpec,
     SnapshotSource,
+    StructuredHistoryReader,
     read_point_specs,
 )
 from platform_server.apps.dataset.services import ColumnSpec, EffectiveRow
@@ -318,10 +319,21 @@ async def _fetch_archive(
     except ValueError as error:
         raise ReportInvalid("采集数据来源的报告期或窗口配置无效") from error
     pairs, by_pair = _parse_pairs(source.points)
-    sql, params = _archive_sql(
-        pairs, source.bucket, source.agg, since, until, timezone
-    )
-    raw_rows = await ports.history.fetch_all(sql, params)
+    if isinstance(ports.history, StructuredHistoryReader):
+        raw_rows = await ports.history.read_report_archive(
+            pairs=pairs,
+            bucket=source.bucket,
+            agg=source.agg,
+            since=since,
+            until=until,
+            timezone=timezone,
+            row_limit=MAX_COLLECT_ROWS + 1,
+        )
+    else:
+        sql, params = _archive_sql(
+            pairs, source.bucket, source.agg, since, until, timezone
+        )
+        raw_rows = await ports.history.fetch_all(sql, params)
     is_truncated = len(raw_rows) > MAX_COLLECT_ROWS
     kept = raw_rows[:MAX_COLLECT_ROWS]
     columns = _columns_for(source, specs)

@@ -32,7 +32,6 @@ from platform_server.apps.dataset.services.retention import (
     RetentionAnchor,
     RetentionContext,
 )
-from platform_server.apps.dataset.services.sessions import PairedSessions
 from platform_server.apps.hvac.deps import (
     build_ac_dispatcher,
     build_extraction_context,
@@ -222,9 +221,7 @@ def build_modeling_runner(
     if is_rule_calculation:
         target = rules_target(target)
     return RunConsumer(
-        sessions=PairedSessions(
-            container.database, container.resolved_timeseries_database
-        ),
+        sessions=container.dataset_sessions(),
         stream=container.stream,
         pool=pool,
         options=RunConsumerOptions(
@@ -301,9 +298,7 @@ def build_dataset_collector(container: Container) -> DatasetCollector:
     """装配台账聚合采集循环。Args: container。"""
     return DatasetCollector(
         context=CollectorContext(
-            database=PairedSessions(
-                container.database, container.resolved_timeseries_database
-            ),
+            database=container.dataset_sessions(),
             history=container.history,
             dirty=container.dataset.dirty,
             settings=container.settings,
@@ -316,9 +311,7 @@ def build_dataset_retention(container: Container) -> DatasetRetention:
     """装配台账保留期清理循环。Args: container。"""
     return DatasetRetention(
         context=RetentionContext(
-            database=PairedSessions(
-                container.database, container.resolved_timeseries_database
-            ),
+            database=container.dataset_sessions(),
             anchor=RetentionAnchor(store=container.cache),
             dirty=container.dataset.dirty,
             settings=container.settings,
@@ -374,6 +367,12 @@ def _daily_target(container: Container) -> StreamGroup:
 async def selfcheck(container: Container) -> None:
     """检查后台任务依赖可达性并记录日志。Args: container。"""
     settings = container.settings
+    extra: dict[str, object] = {}
+    if container.timeseries_client is not None:
+        extra["timeseries"] = settings.timeseries_target()
+        extra["is_timeseries_reachable"] = (
+            await container.timeseries_client.ping()
+        )
     _logger.info(
         "worker_selfcheck",
         "worker 依赖自检",
@@ -381,6 +380,7 @@ async def selfcheck(container: Container) -> None:
         redis=settings.redis_target(),
         is_postgres_reachable=await container.database.ping(),
         is_redis_reachable=await container.stream.ping(),
+        **extra,
     )
 
 
@@ -469,9 +469,7 @@ def _report_consumers(
     """装配报告生成与定时调度循环。Args: container, pool。"""
     settings = container.settings
     options = WorkerOptions(
-        database=PairedSessions(
-            container.database, container.resolved_timeseries_database
-        ),
+        database=container.dataset_sessions(),
         stream=container.stream,
         store=container.object_store,
         consumer=settings.app_instance,

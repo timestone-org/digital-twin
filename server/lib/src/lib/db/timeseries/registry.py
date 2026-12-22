@@ -8,10 +8,12 @@ from types import MappingProxyType
 from sqlalchemy.engine import make_url
 
 from lib.db.timeseries.protocol import TimeSeriesDialectAdapter
+from lib.db.timeseries.tdengine import TdengineAdapter
 from lib.db.timeseries.timescaledb import TimescaleDbAdapter
 
 BUILTIN_TIMESERIES_ADAPTERS: tuple[TimeSeriesDialectAdapter, ...] = (
     TimescaleDbAdapter(),
+    TdengineAdapter(),
 )  # 内置时序引擎适配器元组
 
 

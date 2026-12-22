@@ -16,6 +16,7 @@ from sqlalchemy.exc import DataError, DBAPIError, StatementError
 from collector_server.apps.collect import tuning
 from collector_server.apps.collect.tuning import PlanView
 from collector_server.stream import ArchiveStream, StreamEntry, source_of
+from lib.db import TdengineError
 from lib.logging import get_logger
 from timeseries import normalize_quality, split_value
 
@@ -39,6 +40,8 @@ def _is_unrecoverable_row_error(error: BaseException) -> bool:
 
     Args: error。
     """
+    if isinstance(error, TdengineError):
+        return error.is_data_error
     if isinstance(error, DBAPIError) and error.connection_invalidated:
         return False
     if isinstance(error, _DATA_ERROR_TYPES):

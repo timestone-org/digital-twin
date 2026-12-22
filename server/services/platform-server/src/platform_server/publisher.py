@@ -45,7 +45,6 @@ from platform_server.apps.dataset.services.live_publisher import (
     DatabaseDatasetLookup,
     DatasetEventPublisher,
 )
-from platform_server.apps.dataset.services.sessions import PairedSessions
 from platform_server.apps.dataset.services.topic_reconcile import (
     DatabaseTableIndex,
     DatasetTopicReconciler,
@@ -278,9 +277,7 @@ def build_runtime(container: Container) -> PublisherRuntime:
     settings = container.settings
     dirty_feed = DatasetDirtyFeed(popper=container.cache)
     dataset_lookup = DatabaseDatasetLookup(
-        database=PairedSessions(
-            container.database, container.resolved_timeseries_database
-        ),
+        database=container.dataset_sessions(),
         latest_cache=container.dataset.latest_cache,
     )
     return PublisherRuntime(

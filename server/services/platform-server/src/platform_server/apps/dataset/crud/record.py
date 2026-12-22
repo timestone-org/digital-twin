@@ -3,7 +3,7 @@
 import asyncio
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any, cast
 
@@ -21,15 +21,24 @@ from sqlalchemy import (
     null,
     select,
     text,
-    tuple_,
 )
 from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from lib.db import CrudBase
-from platform_server.apps.dataset.crud.session_route import record_session_of
+from lib.db import CrudBase, classify_db_error, dialect_name_of
+from platform_server.apps.dataset.crud.session_route import (
+    record_session_of,
+    record_store_of,
+)
+from platform_server.apps.dataset.crud.store import (
+    CollectedRow,
+    PickedRow,
+    RecordWindow,
+)
 from platform_server.apps.dataset.crud.whole_stats import read_whole_stats
+from platform_server.apps.dataset.errors import DatasetRecordSlotTaken
 from platform_server.apps.dataset.formula.context import (
     WholeStats as WholeStatsRow,
 )
@@ -57,76 +66,7 @@ COLLECT_SOURCE = "collect"  # 采集写入记录的来源标识
 _EMPTY_JSONB = text("'{}'::jsonb")  # 空对象默认值
 DELETE_BATCH_WINDOW = timedelta(days=7)  # 删表清行的单批时间跨度
 DELETE_STATEMENT_TIMEOUT = "30s"  # 删表清行单条语句超时
-
-
-@dataclass(frozen=True)
-class CollectedRow:
-    """表示单次采集聚合生成的待写入记录。"""
-
-    ts: datetime
-    row_id: uuid.UUID
-    values: dict[str, Any]
-    samples: dict[str, int]
-
-
-@dataclass(frozen=True)
-class PickedRow:
-    """表示仅包含指定列的记录分层取值。"""
-
-    ts: datetime
-    values: dict[str, Any] | None
-    overrides: dict[str, Any] | None
-    computed: dict[str, Any] | None
-
-
-@dataclass(frozen=True)
-class RecordWindow:
-    """定义台账记录扫描的时间与来源过滤边界。"""
-
-    table_id: uuid.UUID
-    since: datetime | None = None
-    until: datetime | None = None
-    after: datetime | None = None
-    before: datetime | None = None
-    exclude_row_id: uuid.UUID | None = None
-    has_overrides: bool = False
-    after_key: tuple[datetime, uuid.UUID] | None = None
-    past_key: tuple[datetime, uuid.UUID] | None = None
-    sources: tuple[str, ...] = ()
-
-    def narrow[S: Select[Any]](self, statement: S) -> S:
-        """将扫描边界条件应用到目标查询。
-
-        Args: statement。
-        """
-        statement = statement.where(DatasetRecord.table_id == self.table_id)
-        if self.since is not None:
-            statement = statement.where(DatasetRecord.ts >= self.since)
-        if self.until is not None:
-            statement = statement.where(DatasetRecord.ts <= self.until)
-        if self.after is not None:
-            statement = statement.where(DatasetRecord.ts > self.after)
-        if self.before is not None:
-            statement = statement.where(DatasetRecord.ts < self.before)
-        if self.exclude_row_id is not None:
-            statement = statement.where(
-                DatasetRecord.row_id != self.exclude_row_id
-            )
-        if self.has_overrides:
-            statement = statement.where(
-                DatasetRecord.overrides_json.isnot(None)
-            )
-        if self.after_key is not None:
-            statement = statement.where(
-                tuple_(DatasetRecord.ts, DatasetRecord.row_id) < self.after_key
-            )
-        if self.past_key is not None:
-            statement = statement.where(
-                tuple_(DatasetRecord.ts, DatasetRecord.row_id) > self.past_key
-            )
-        if self.sources:
-            statement = statement.where(DatasetRecord.source.in_(self.sources))
-        return statement
+_RECORD_KEY = "pk_dataset_records"  # 数据行主键约束名
 
 
 class RecordCrud(CrudBase[DatasetRecord]):
@@ -143,6 +83,54 @@ class RecordCrud(CrudBase[DatasetRecord]):
         record_session_of(session).add(entity)
         return entity
 
+    async def insert_one(
+        self, session: AsyncSession, record: DatasetRecord
+    ) -> None:
+        """持久化新增单条记录并将主键冲突转换为槽位占用错误。
+
+        Args: session, record。
+        """
+        store = record_store_of(session)
+        if store is not None:
+            await store.insert_one(record)
+            return
+        record_session = record_session_of(session)
+        record_session.add(record)
+        try:
+            await record_session.flush()
+        except IntegrityError as error:
+            classified = classify_db_error(
+                error, dialect_name=dialect_name_of(record_session)
+            )
+            name = classified.constraint_name
+            if not (isinstance(name, str) and name.endswith(_RECORD_KEY)):
+                raise
+            raise DatasetRecordSlotTaken(
+                "这个时段刚有人录入，请刷新后再试"
+            ) from error
+
+    async def save_one(
+        self, session: AsyncSession, record: DatasetRecord
+    ) -> None:
+        """显式持久化单条台账记录的原位修改。Args: session, record。"""
+        store = record_store_of(session)
+        if store is not None:
+            await store.save_one(record)
+            return
+        await record_session_of(session).flush()
+
+    async def save_many(
+        self, session: AsyncSession, records: Sequence[DatasetRecord]
+    ) -> None:
+        """显式批量持久化多条台账记录的修改。Args: session, records。"""
+        if not records:
+            return
+        store = record_store_of(session)
+        if store is not None:
+            await store.save_many(records)
+            return
+        await record_session_of(session).flush()
+
     async def has_rows(
         self, session: AsyncSession, table_id: uuid.UUID
     ) -> bool:
@@ -150,6 +138,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.has_rows(table_id)
         session = record_session_of(session)
         rows = await session.execute(
             select(DatasetRecord.row_id)
@@ -165,6 +156,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.count_by_table(table_id)
         session = record_session_of(session)
         rows = await session.execute(
             select(func.count())
@@ -180,6 +174,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.delete_by_table(table_id)
         session = record_session_of(session)
         cursor = await self._oldest_ts(session, table_id)
         if cursor is None:
@@ -255,6 +252,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, row_id, ts。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.get_one(table_id=table_id, row_id=row_id, ts=ts)
         session = record_session_of(session)
         statement = _by_identity(table_id, row_id)
         if ts is not None:
@@ -274,6 +274,11 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, row_id, millisecond。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.legacy_matches(
+                table_id=table_id, row_id=row_id, millisecond=millisecond
+            )
         session = record_session_of(session)
         statement = _by_identity(table_id, row_id)
         if millisecond is not None:
@@ -291,6 +296,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.latest(table_id)
         session = record_session_of(session)
         rows = await session.execute(
             select(DatasetRecord)
@@ -307,6 +315,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_ids。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.latest_by_tables(table_ids)
         session = record_session_of(session)
         unique = list(dict.fromkeys(table_ids))
         if not unique:
@@ -343,6 +354,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, window, limit。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.scan_newest(window=window, limit=limit)
         return await _scan_paged(
             record_session_of(session),
             window=window,
@@ -362,6 +376,11 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, window, keys, limit。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.scan_newest_picked(
+                window=window, keys=keys, limit=limit
+            )
         session = record_session_of(session)
         wanted = literal(sorted(set(keys)), ARRAY(Text()))
         statement = window.narrow(
@@ -389,6 +408,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, window, limit。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.scan_oldest(window=window, limit=limit)
         return await _scan_paged(
             record_session_of(session),
             window=window,
@@ -400,6 +422,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
         self, session: AsyncSession, window: RecordWindow
     ) -> bool:
         """判断窗口范围内是否存在记录。Args: session, window。"""
+        store = record_store_of(session)
+        if store is not None:
+            return await store.has_rows_in(window)
         session = record_session_of(session)
         query = window.narrow(select(DatasetRecord.row_id)).limit(1)
         return await session.scalar(query) is not None
@@ -416,6 +441,11 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, ts, exclude_row_id。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.has_rows_after(
+                table_id=table_id, ts=ts, exclude_row_id=exclude_row_id
+            )
         session = record_session_of(session)
         statement = select(DatasetRecord.row_id).where(
             DatasetRecord.table_id == table_id, DatasetRecord.ts > ts
@@ -432,6 +462,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, row_id。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.has_other_rows(table_id=table_id, row_id=row_id)
         session = record_session_of(session)
         rows = await session.execute(
             select(DatasetRecord.row_id)
@@ -454,6 +487,9 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, window, limit。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.list_before(window=window, limit=limit)
         session = record_session_of(session)
         rows = await session.execute(
             window.narrow(select(DatasetRecord))
@@ -474,6 +510,11 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, table_id, keys, exclude_row_id。
         """
+        store = record_store_of(session)
+        if store is not None:
+            return await store.whole_stats(
+                table_id=table_id, keys=keys, exclude_row_id=exclude_row_id
+            )
         return await read_whole_stats(
             record_session_of(session), table_id, keys, exclude_row_id
         )
@@ -491,6 +532,12 @@ class RecordCrud(CrudBase[DatasetRecord]):
         Args: session, table_id, rows, manual_keys。
         """
         if not rows:
+            return
+        store = record_store_of(session)
+        if store is not None:
+            await store.upsert_collected(
+                table_id=table_id, rows=rows, manual_keys=manual_keys
+            )
             return
         session = record_session_of(session)
         statement = insert(DatasetRecord).values(
@@ -526,6 +573,10 @@ class RecordCrud(CrudBase[DatasetRecord]):
 
         Args: session, record。
         """
+        store = record_store_of(session)
+        if store is not None:
+            await store.delete_one(record)
+            return
         session = record_session_of(session)
         await session.execute(
             delete(DatasetRecord).where(

@@ -17,6 +17,7 @@ from lib.web.authdeps import (
 )
 from lib.web.write_gate import WriteGate
 from platform_server.apps.dataset.crud.session_route import (
+    DATASET_RECORD_STORE_KEY,
     TIMESERIES_SESSION_KEY,
     record_session_of,
 )
@@ -54,6 +55,13 @@ async def _request_transaction(
 
     Args: container。
     """
+    if container.dataset_record_store is not None:
+        async with container.database.session() as session:
+            session.info[DATASET_RECORD_STORE_KEY] = (
+                container.dataset_record_store
+            )
+            yield session
+        return
     timeseries = container.resolved_timeseries_database
     if timeseries is container.database:
         async with container.database.session() as session:

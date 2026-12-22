@@ -98,21 +98,37 @@ def hooks_of(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.database.dispose,
             shutdown_order=SHUTDOWN_DATABASE,
         ),
-        *(
-            ()
-            if container.resolved_timeseries_database is container.database
-            else (
-                LifespanHook(
-                    name="timeseries_database",
-                    shutdown=container.resolved_timeseries_database.dispose,
-                    shutdown_order=SHUTDOWN_DATABASE,
-                ),
-            )
-        ),
+        *_timeseries_shutdown_hooks(container),
         LifespanHook(
             name="redis",
             shutdown=lambda: _close_redis(container),
             shutdown_order=SHUTDOWN_REDIS,
+        ),
+    )
+
+
+def _timeseries_shutdown_hooks(
+    container: Container,
+) -> tuple[LifespanHook, ...]:
+    """返回独立时序存储连接池或客户端的关停钩子。
+
+    Args: container。
+    """
+    if container.timeseries_client is not None:
+        return (
+            LifespanHook(
+                name="timeseries_client",
+                shutdown=container.timeseries_client.dispose,
+                shutdown_order=SHUTDOWN_DATABASE,
+            ),
+        )
+    if container.resolved_timeseries_database is container.database:
+        return ()
+    return (
+        LifespanHook(
+            name="timeseries_database",
+            shutdown=container.resolved_timeseries_database.dispose,
+            shutdown_order=SHUTDOWN_DATABASE,
         ),
     )
 
@@ -147,24 +163,36 @@ def _buffer_hooks(container: Container) -> tuple[LifespanHook, ...]:
     )
 
 
+def _timeseries_probes(container: Container) -> tuple[ReadinessProbe, ...]:
+    """返回独立时序存储对应的就绪探针列表。
+
+    Args: container。
+    """
+    if container.timeseries_client is not None:
+        return (
+            ReadinessProbe(
+                name="timeseries",
+                check=container.timeseries_client.ping,
+            ),
+        )
+    if container.resolved_timeseries_database is container.database:
+        return ()
+    return (
+        ReadinessProbe(
+            name="timeseries",
+            check=container.resolved_timeseries_database.ping,
+        ),
+    )
+
+
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
     """返回与主备身份无关的依赖就绪探针列表。
 
     Args: container。
     """
-    extra: tuple[ReadinessProbe, ...] = (
-        ()
-        if container.resolved_timeseries_database is container.database
-        else (
-            ReadinessProbe(
-                name="timeseries",
-                check=container.resolved_timeseries_database.ping,
-            ),
-        )
-    )
     return (
         ReadinessProbe(name="postgres", check=container.database.ping),
-        *extra,
+        *_timeseries_probes(container),
         ReadinessProbe(name="redis", check=container.redis.lease.ping),
     )
 
@@ -186,11 +214,14 @@ async def selfcheck(container: Container) -> None:
     Args: container。
     """
     is_database_reachable = await container.database.ping()
-    is_timeseries_reachable = (
-        is_database_reachable
-        if container.resolved_timeseries_database is container.database
-        else await container.resolved_timeseries_database.ping()
-    )
+    if container.timeseries_client is not None:
+        is_timeseries_reachable = await container.timeseries_client.ping()
+    elif container.resolved_timeseries_database is container.database:
+        is_timeseries_reachable = is_database_reachable
+    else:
+        is_timeseries_reachable = (
+            await container.resolved_timeseries_database.ping()
+        )
     is_redis_reachable = await container.redis.lease.ping()
     await container.plan.refresh()
     _logger.info(

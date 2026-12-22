@@ -424,29 +424,34 @@ class TimeSeriesDbSettings(EnvSettings):
             lock_timeout_ms=self.timeseries_lock_timeout_ms,
         )
 
-    def timeseries_dsn(self) -> str:
-        """生成含凭据的时序数据库异步连接串。"""
-        if not self.has_dedicated_timeseries_db() and isinstance(
-            self, RelationalDbSettings
-        ):
-            return self.dsn()
+    def timeseries_endpoint(self) -> TimeSeriesEndpoint | None:
+        """构造独立时序数据库连接端点，未启用独立时序库时返回空值。"""
         if (
             self.timeseries_host is None
             or self.timeseries_user is None
             or self.timeseries_password is None
             or self.timeseries_db is None
         ):
-            raise ConfigError("独立时序数据库连接参数缺失")
-        return self.timeseries_adapter().build_async_url(
-            TimeSeriesEndpoint(
-                host=self.timeseries_host,
-                port=self.resolved_timeseries_port(),
-                user=self.timeseries_user,
-                password=self.timeseries_password.get_secret_value(),
-                database=self.timeseries_db,
-                driver=self.timeseries_driver,
-            )
+            return None
+        return TimeSeriesEndpoint(
+            host=self.timeseries_host,
+            port=self.resolved_timeseries_port(),
+            user=self.timeseries_user,
+            password=self.timeseries_password.get_secret_value(),
+            database=self.timeseries_db,
+            driver=self.timeseries_driver,
         )
+
+    def timeseries_dsn(self) -> str:
+        """生成含凭据的时序数据库异步连接串。"""
+        if not self.has_dedicated_timeseries_db() and isinstance(
+            self, RelationalDbSettings
+        ):
+            return self.dsn()
+        endpoint = self.timeseries_endpoint()
+        if endpoint is None:
+            raise ConfigError("独立时序数据库连接参数缺失")
+        return self.timeseries_adapter().build_async_url(endpoint)
 
     def timeseries_target(self) -> str:
         """返回不含凭据的时序数据库连接目标描述。"""

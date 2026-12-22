@@ -1,0 +1,32 @@
+# 独立 TDengine 3.3 时序存储编排，可加入共享存储网络供应用服务访问。
+name: digitaltwin-tdengine
+
+services:
+  tdengine:
+    image: tdengine/tdengine:3.3.6.3@sha256:e4a58a11de72d70c07c123302435c41f0d7539fd4142cf60c57ba12e2fb59c18
+    hostname: ${TDENGINE_FQDN:-tdengine}
+    environment:
+      TAOS_FQDN: ${TDENGINE_FQDN:-tdengine}
+      TZ: UTC
+    ports:
+      - '${STORAGE_BIND_ADDRESS:-127.0.0.1}:${STORAGE_TDENGINE_WS_PORT:-6041}:6041'
+    volumes:
+      - tdengine-data:/var/lib/taos
+      - tdengine-log:/var/log/taos
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "curl -sf http://127.0.0.1:6041/-/ping >/dev/null && taos -s 'SELECT SERVER_VERSION()' >/dev/null"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  tdengine-data:
+  tdengine-log:
+
+networks:
+  default:
+    name: ${STORAGE_NETWORK_NAME:-digitaltwin-storage}

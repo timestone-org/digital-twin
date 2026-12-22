@@ -208,10 +208,16 @@ CSV 批量导入使用 `POST /collect-points:import`，按当前数据源与点�
     `repr=False`，**不是 `SecretStr`**——遮成星号之后改口令算不出新版本号，
     collector 就永远不会拿新凭据重连（ADR-0001）。
 27. **归档宽表跨 schema 只读**：`collect.point_history` 归 collector 写独占，本服务
-    走独立只读连接池 + `SET TRANSACTION READ ONLY`，**不跨 schema JOIN、不建外键、
-    不共用事务**。
+    走独立只读连接池 + `SET TRANSACTION READ ONLY`（或 `TIMESERIES_ENGINE=tdengine`
+    下的隔离只读客户端 `history_tdengine_client` 与 `StructuredHistoryReader` 结构化读
+    侧，支持单点子表 `LAST_ROW`、多点分区批量最新查询与三档时区/夏令时分桶下推，见
+    [ADR-0072](../../../docs/adr/0072-时序数据库扩展支持TDengine.md)），**不跨 schema JOIN、
+    不建外键、不共用事务**。
 28. **时序集合一律游标分页**，且区间必须双向有界——单边开区间会让计划器扫遍全部
-    分块，而那张表按 6 小时切块。
+    分块，而那张表按 6 小时切块。台账时序记录（`platform.dataset_records`）同样支持
+    经 `DatasetRecordStore` 透明路由至 TDengine（一台账一子表 + 复合主键 `(ts, row_id)`、
+    自适应压缩载荷、单行删除同伴回插、删表 `DROP TABLE` 与流式整列高精度统计），与
+    TimescaleDB 路径保持等价口径且读写池与点位历史只读池彼此隔离。
 
 ### 2.3 大屏实时发布的不变量（[ADR-0005](../../../docs/adr/0005-实时通道与边缘网关的职责分界.md)、[ADR-0049](../../../docs/adr/0049-大屏运行态取数统一走WS.md)）
 
