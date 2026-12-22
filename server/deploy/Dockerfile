@@ -20,7 +20,7 @@ COPY services/hierarchy-server/pyproject.toml services/hierarchy-server/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv export --frozen --no-dev --no-emit-workspace \
       --package lib --package llmcore --package auth-server \
-      --extra db --extra auth --extra crypto --extra s3 --extra web \
+      --extra db --extra auth --extra crypto --extra s3 --extra tdengine --extra web \
       --output-file /tmp/migration-requirements.txt >/dev/null \
  && uv venv /src/.venv \
  && uv pip install --python /src/.venv/bin/python --require-hashes \

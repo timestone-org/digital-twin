@@ -26,6 +26,7 @@ mysql = [
 # 对称加解密：落库的密文串。Fernet 是 cryptography 的高层封装
 crypto = ["cryptography>=43"]
 mssql = ["pymssql>=2.3.13"]
+tdengine = ["taos-ws-py==0.7.1"]
 redis = ["redis>=5.2"]
 # S3 兼容对象存储。boto3 是协议的参考实现，自建服务端都对着它测
 s3 = ["boto3>=1.35"]

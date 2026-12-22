@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "业务平台：空调台账与车间房间空间配置。"
 requires-python = ">=3.12"
 dependencies = [
-    "lib[auth,db,mssql,redis,s3,web]",
+    "lib[auth,db,mssql,redis,s3,tdengine,web]",
     "timeseries",
     # 计划、命令信封、快照键与运行态列名的唯一真源，与 collector 共用（ADR-0017）
     "collectwire",
