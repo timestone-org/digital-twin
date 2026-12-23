@@ -65,6 +65,7 @@ from knowledge_server.apps.chat.services.tools.guides import (
 from knowledge_server.apps.chat.skills import default_catalog
 from knowledge_server.apps.knowledge.services.assembly import (
     lanes_of,
+    paired_sessions,
     strategies,
 )
 from knowledge_server.container import Container
@@ -132,12 +133,17 @@ def deps_of(container: Container, caller: CallerContext) -> AdvanceDeps:
     lanes = strategies(lanes_of(container))
     window_tokens = container.settings.model_context_tokens
     afforded = budget.result_chars(window_tokens, DEFAULT_MAX_TOOL_RESULT_CHARS)
+    tool_sessions = paired_sessions(
+        container.database,
+        getattr(container, "vector_database", None),
+        milvus_client=getattr(container, "vector_milvus_client", None),
+    )
     return AdvanceDeps(
         sessions=container.database.session,
         model=container.responder,
         tools=lambda chosen, ledger: build_registry(
             ToolDeps(
-                sessions=container.database.session,
+                sessions=tool_sessions,
                 strategies=lanes,
                 scope=chosen,
                 ledger=ledger,

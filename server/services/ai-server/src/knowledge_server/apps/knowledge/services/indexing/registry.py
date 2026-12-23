@@ -6,6 +6,10 @@ from knowledge_server.apps.knowledge.services.indexing.keywords import (
     TRGM,
     TrgmKeywordIndex,
 )
+from knowledge_server.apps.knowledge.services.indexing.milvus import (
+    MILVUS,
+    MilvusVectorIndex,
+)
 from knowledge_server.apps.knowledge.services.indexing.pgvector import (
     PGVECTOR,
     PgVectorIndex,
@@ -15,7 +19,7 @@ from knowledge_server.apps.knowledge.services.indexing.ports import (
     VectorIndex,
 )
 
-VECTOR_INDEXES: tuple[str, ...] = (PGVECTOR,)  # 已启用向量索引标识
+VECTOR_INDEXES: tuple[str, ...] = (PGVECTOR, MILVUS)  # 已启用向量索引标识
 KEYWORD_INDEXES: tuple[str, ...] = (TRGM,)  # 已启用关键词索引标识
 
 
@@ -28,16 +32,24 @@ class IndexPair:
 
 
 def build_indexes(
-    dimensions: int, *, supported_dimensions: frozenset[int] = frozenset()
+    dimensions: int,
+    *,
+    supported_dimensions: frozenset[int] = frozenset(),
+    vector_engine: str = PGVECTOR,
 ) -> IndexPair:
     """构造供读写两侧共用的向量与关键词索引对。
 
-    Args: dimensions, supported_dimensions。
+    Args: dimensions, supported_dimensions, vector_engine。
     """
-    return IndexPair(
-        vector=PgVectorIndex(
+    vector: VectorIndex = (
+        MilvusVectorIndex()
+        if vector_engine == MILVUS
+        else PgVectorIndex(
             dimensions=dimensions,
             supported_dimensions=supported_dimensions,
-        ),
+        )
+    )
+    return IndexPair(
+        vector=vector,
         keyword=TrgmKeywordIndex(),
     )

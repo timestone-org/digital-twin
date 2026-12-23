@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from lib.cache import Cache, PubSub
 from lib.db import (
+    AsyncMilvusClient,
     AsyncTdengineClient,
     Database,
     PoolProfile,
@@ -131,6 +132,7 @@ class Container:
     state_database: Database | None = None
     timeseries_database: Database | None = None
     vector_database: Database | None = None
+    vector_milvus_client: AsyncMilvusClient | None = None
     history_tdengine_client: AsyncTdengineClient | None = None
     timeseries_client: AsyncTdengineClient | None = None
     dataset_record_store: TdengineRecordStore | None = None
@@ -195,6 +197,10 @@ class Container:
             closers.append(
                 ("timeseries_client", self.timeseries_client.dispose)
             )
+        if self.vector_milvus_client is not None:
+            closers.append(
+                ("vector_milvus_client", self.vector_milvus_client.dispose)
+            )
         closers.append(("viewer_database", self.viewer_database.dispose))
         for label, db in (
             ("state_database", self.state_database),
@@ -216,33 +222,55 @@ class Container:
                 )
 
 
+@dataclass(frozen=True)
+class _TimeSeriesParts:
+    """聚合容器装配期的时序连接池、客户端与历史读侧实例。"""
+
+    history: HistorySource
+    history_database: Database | None = None
+    timeseries_database: Database | None = None
+    history_tdengine_client: AsyncTdengineClient | None = None
+    timeseries_client: AsyncTdengineClient | None = None
+    dataset_record_store: TdengineRecordStore | None = None
+
+
+def _build_timeseries_parts(
+    settings: Settings, database: Database
+) -> _TimeSeriesParts:
+    """按时序存储引擎装配历史只读源与台账记录读写后端。
+
+    Args: settings, database。
+    """
+    if settings.timeseries_engine == "tdengine":
+        history_client = _build_history_tdengine_client(settings)
+        records_client = _build_timeseries_tdengine_client(settings)
+        return _TimeSeriesParts(
+            history=TdengineHistorySource(client=history_client),
+            history_tdengine_client=history_client,
+            timeseries_client=records_client,
+            dataset_record_store=TdengineRecordStore(client=records_client),
+        )
+    history_database = _build_history_database(settings)
+    return _TimeSeriesParts(
+        history=ReadOnlyHistorySource(database=history_database),
+        history_database=history_database,
+        timeseries_database=_build_timeseries_database(settings, database),
+    )
+
+
 def build_container(settings: Settings) -> Container:
     """按配置装配依赖容器。Args: settings。"""
     cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
     database = _build_database(settings)
     viewer_database = _build_viewer_database(settings)
     state_database = _build_state_database(settings)
+    vector_milvus_client = _build_vector_milvus_client(settings)
     vector_database = _build_vector_database(settings, database)
-    is_tdengine = settings.timeseries_engine == "tdengine"
-    history_tdengine_client: AsyncTdengineClient | None = None
-    timeseries_client: AsyncTdengineClient | None = None
-    dataset_record_store: TdengineRecordStore | None = None
-    history_database: Database | None = None
-    timeseries_database: Database | None = None
-    history_source: HistorySource
-    if is_tdengine:
-        history_tdengine_client = _build_history_tdengine_client(settings)
-        timeseries_client = _build_timeseries_tdengine_client(settings)
-        history_source = TdengineHistorySource(client=history_tdengine_client)
-        dataset_record_store = TdengineRecordStore(client=timeseries_client)
-    else:
-        history_database = _build_history_database(settings)
-        timeseries_database = _build_timeseries_database(settings, database)
-        history_source = ReadOnlyHistorySource(database=history_database)
+    ts_parts = _build_timeseries_parts(settings, database)
     paired = PairedSessions(
         database,
-        timeseries_database or database,
-        record_store=dataset_record_store,
+        ts_parts.timeseries_database or database,
+        record_store=ts_parts.dataset_record_store,
     )
     pubsub = PubSub(url=settings.url(), timeout_s=settings.redis_timeout_s)
     transport = _build_command_transport(settings)
@@ -255,8 +283,8 @@ def build_container(settings: Settings) -> Container:
         idempotency=_build_idempotency(cache),
         module_catalog=load_module_catalog(),
         points=DatabasePointCatalog(sessions=database),
-        history=history_source,
-        history_database=history_database,
+        history=ts_parts.history,
+        history_database=ts_parts.history_database,
         command_bus=_build_command_bus(settings, transport),
         command_transport=transport,
         plan_notifier=PlanNotifier(
@@ -284,16 +312,17 @@ def build_container(settings: Settings) -> Container:
         model_inference=InferencePool(),
         credential_cipher=_build_cipher(settings),
         ai=_ai_client(settings),
-        dataset=_dataset(settings, paired, history_source, cache),
+        dataset=_dataset(settings, paired, ts_parts.history, cache),
         report_scheduler_lease=_build_lease(
             settings, REPORT_SCHEDULER_LEASE_KEY
         ),
         state_database=state_database,
-        timeseries_database=timeseries_database,
+        timeseries_database=ts_parts.timeseries_database,
         vector_database=vector_database,
-        history_tdengine_client=history_tdengine_client,
-        timeseries_client=timeseries_client,
-        dataset_record_store=dataset_record_store,
+        vector_milvus_client=vector_milvus_client,
+        history_tdengine_client=ts_parts.history_tdengine_client,
+        timeseries_client=ts_parts.timeseries_client,
+        dataset_record_store=ts_parts.dataset_record_store,
     )
 
 
@@ -487,13 +516,34 @@ def _build_timeseries_database(
     )
 
 
+def _build_vector_milvus_client(
+    settings: Settings,
+) -> AsyncMilvusClient | None:
+    """按配置创建点位语义索引使用的异步 Milvus 客户端，非 Milvus 模式返回空。
+
+    Args: settings。
+    """
+    if (
+        settings.vector_engine != "milvus"
+        or not settings.has_dedicated_vector_db()
+    ):
+        return None
+    return AsyncMilvusClient(
+        dsn=settings.vector_dsn(),
+        profile=settings.vector_pool_profile(),
+        search_consistency_level=settings.vector_search_consistency,
+    )
+
+
 def _build_vector_database(
     settings: Settings, relational: Database
 ) -> Database | None:
-    """创建点位语义向量读写连接池，同库复用主库、无 AI 非 PG 模式返回空。
+    """创建点位语义向量读写连接池，同库复用主库、Milvus 或无 AI 非 PG 返回空。
 
     Args: settings, relational。
     """
+    if settings.vector_engine == "milvus":
+        return None
     if not settings.has_dedicated_vector_db():
         return relational if settings.db_engine == "postgresql" else None
     return Database(

@@ -322,7 +322,7 @@ async def split_dominant_signature(
     )
 
 
-async def _load_hash_page(
+async def load_hash_page(
     session: AsyncSession,
     *,
     after_id: uuid.UUID | None,
@@ -361,7 +361,7 @@ async def _load_hash_page(
     ]
 
 
-async def _load_digest_page(
+async def load_digest_page(
     session: AsyncSession,
     *,
     after_id: uuid.UUID | None,
@@ -481,7 +481,7 @@ async def split_index_stats(
     last_indexed_at: datetime | None = None
     metadata = await load_embedding_metadata(vector_session)
     cursor: uuid.UUID | None = None
-    while page := await _load_hash_page(
+    while page := await load_hash_page(
         session, after_id=cursor, limit=_SCAN_CHUNK_SIZE
     ):
         total += len(page)
@@ -542,7 +542,7 @@ async def split_pending(
     unindexed: list[tuple[uuid.UUID, str, str, str | None]] = []
     stale: list[tuple[datetime, uuid.UUID, str, str, str | None]] = []
     cursor: uuid.UUID | None = None
-    while page := await _load_digest_page(
+    while page := await load_digest_page(
         session, after_id=cursor, limit=_SCAN_CHUNK_SIZE
     ):
         cursor = page[-1][0]

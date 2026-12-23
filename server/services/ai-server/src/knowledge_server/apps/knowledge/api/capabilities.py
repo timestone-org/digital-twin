@@ -63,4 +63,5 @@ def _capability_of(container: Container) -> CapabilityOut:
             is_asr_enabled=container.asr_config() is not None,
         ),
         supported_dimensions=container.schema.supported_dimensions,
+        max_dimensions=container.schema.max_dimensions,
     )

@@ -373,6 +373,11 @@ async def selfcheck(container: Container) -> None:
         extra["is_timeseries_reachable"] = (
             await container.timeseries_client.ping()
         )
+    if container.vector_milvus_client is not None:
+        extra["vector"] = settings.vector_target()
+        extra["is_vector_reachable"] = (
+            await container.vector_milvus_client.ping()
+        )
     _logger.info(
         "worker_selfcheck",
         "worker 依赖自检",
@@ -453,6 +458,15 @@ def _point_consumers(container: Container) -> tuple[Consumer, ...]:
     """按配置装配点位索引消费者。Args: container。"""
     if container.ai is None:
         return ()
+    if container.vector_milvus_client is not None:
+        return (
+            PointIndexWorker(
+                container.database,
+                container.ai,
+                pubsub=container.pubsub,
+                vector_client=container.vector_milvus_client,
+            ),
+        )
     return (
         PointIndexWorker(
             container.database,

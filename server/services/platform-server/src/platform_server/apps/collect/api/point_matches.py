@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from lib.auth import CallerContext
+from lib.db import AsyncMilvusClient
 from lib.web import ApiResponse, ok
 from platform_server.apps.collect.catalog import COLLECT_VIEW
 from platform_server.apps.collect.schemas.point_search import PointMatchesOut
@@ -27,6 +28,11 @@ def point_search(
 ) -> PointSearch:
     """创建点位搜索服务，支持关闭语义检索。Args: container, semantic。"""
     ai = container.ai if semantic else None
+    vector_client: AsyncMilvusClient | None = getattr(
+        container, "vector_milvus_client", None
+    )
+    if vector_client is not None:
+        return PointSearch(container.database, ai, vector_client=vector_client)
     vector_database = container.resolved_vector_database
     if vector_database is container.database:
         return PointSearch(container.database, ai)

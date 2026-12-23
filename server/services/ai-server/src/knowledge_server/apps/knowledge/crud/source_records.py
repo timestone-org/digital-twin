@@ -8,8 +8,12 @@ from sqlalchemy import or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud import content_lock
+from knowledge_server.apps.knowledge.crud.milvus_vectors import (
+    milvus_has_current_vectors,
+)
 from knowledge_server.apps.knowledge.crud.session_route import (
     is_split_vector,
+    milvus_client_of,
     vector_session_of,
 )
 from knowledge_server.apps.knowledge.models import (
@@ -273,6 +277,9 @@ async def has_current_vectors(
 
     Args: session, document。
     """
+    client = milvus_client_of(session)
+    if client is not None:
+        return await milvus_has_current_vectors(session, client, document)
     if is_split_vector(session):
         return await _has_split_current_vectors(session, document)
     found = await session.scalar(

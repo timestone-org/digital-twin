@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import commit_before_receipt
+from lib.db import AsyncMilvusClient, commit_before_receipt
 from lib.errors.base import FieldError
 from lib.logging import get_logger
 from lib.web import Page, PageParams
@@ -15,6 +15,9 @@ from platform_server.apps.collect.crud.point import (
     DEFAULT_ORDER,
     SORTABLE,
     PointLookup,
+)
+from platform_server.apps.collect.crud.point_semantic_milvus import (
+    purge_point_embeddings_milvus,
 )
 from platform_server.apps.collect.crud.point_semantic_split import (
     purge_point_embeddings,
@@ -165,11 +168,12 @@ async def delete_point(
     actor: audit.AuditActor,
     is_forced: bool = False,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> str:
     """删除指定采集点位并清理分库向量嵌入，返回其点位标识。
 
     Args: session, point_id, ledger_references, actor, is_forced,
-        vector_session。
+        vector_session, vector_client。
     """
     point = await require_point(session, point_id, should_lock=True)
     node_key = compose_node_key(point.source_id, point.code)
@@ -189,7 +193,9 @@ async def delete_point(
     deleted_id = point.id
     await point_crud.delete(session, point)
     await _commit(session)
-    await _purge_split_embeddings(session, vector_session, (deleted_id,))
+    await _purge_split_embeddings(
+        session, vector_session, vector_client, (deleted_id,)
+    )
     return node_key
 
 
@@ -201,11 +207,12 @@ async def delete_points(
     actor: audit.AuditActor,
     is_forced: bool = False,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> int:
     """批量删除采集点位并清理分库向量嵌入，返回删除数量。
 
     Args: session, point_ids, ledger_references, actor, is_forced,
-        vector_session。
+        vector_session, vector_client。
     """
     wanted = list(dict.fromkeys(point_ids))
     points = await point_crud.list_by_ids(session, wanted, should_lock=True)
@@ -228,7 +235,9 @@ async def delete_points(
         )
     await point_crud.delete_many(session, wanted)
     await _commit(session)
-    await _purge_split_embeddings(session, vector_session, wanted)
+    await _purge_split_embeddings(
+        session, vector_session, vector_client, wanted
+    )
     return len(points)
 
 
@@ -279,13 +288,27 @@ async def _commit(session: AsyncSession) -> None:
 async def _purge_split_embeddings(
     session: AsyncSession,
     vector_session: AsyncSession | None,
+    vector_client: AsyncMilvusClient | None,
     point_ids: Sequence[uuid.UUID],
 ) -> None:
     """在独立向量库模式下尽力清理已删点位的嵌入记录，避免阻塞主库删除。
 
-    Args: session, vector_session, point_ids。
+    Args: session, vector_session, vector_client, point_ids。
     """
-    if vector_session is None or vector_session is session or not point_ids:
+    if not point_ids:
+        return
+    if vector_client is not None:
+        try:
+            await purge_point_embeddings_milvus(vector_client, point_ids)
+        except Exception as error:
+            _logger.warning(
+                "collect_point_embeddings_purge_failed",
+                "独立向量库点位嵌入清理失败，将在后续巡检时忽略孤儿记录",
+                point_total=len(point_ids),
+                error_type=type(error).__name__,
+            )
+        return
+    if vector_session is None or vector_session is session:
         return
     try:
         await purge_point_embeddings(vector_session, point_ids)

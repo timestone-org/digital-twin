@@ -274,7 +274,7 @@ def test_timeseries_registry_builtin_and_extension() -> None:
 
 def test_vector_registry_builtin_and_extension() -> None:
     """验证向量引擎注册表的内置适配器、能力声明与扩展登记。"""
-    assert supported_vector_engines() == ("pgvector",)
+    assert supported_vector_engines() == ("pgvector", "milvus")
     adapter = get_vector_adapter("pgvector")
     assert isinstance(adapter, VectorDialectAdapter)
     assert adapter.capabilities == PGVECTOR_CAPABILITIES
@@ -302,8 +302,18 @@ def test_vector_registry_builtin_and_extension() -> None:
         adapter.session_init_statements(PoolProfile(), search_path=None) == ()
     )
 
+    milvus = get_vector_adapter("milvus")
+    assert milvus.default_port == 19530
+    assert milvus.has_sqlalchemy_engine is False
+    assert (
+        resolve_vector_adapter("milvus+http://u:p@h:19530/db").name == "milvus"
+    )
+    assert (
+        resolve_vector_adapter("milvus+https://u:p@h:19530/db").name == "milvus"
+    )
+
     extended = VectorRegistry().with_adapters(_DummyVectorAdapter())
-    assert extended.names() == ("pgvector", "qdrant")
+    assert extended.names() == ("pgvector", "milvus", "qdrant")
     assert extended.get("qdrant").default_port == 6333
     assert extended.resolve("qdrant://h:6333/col").name == "qdrant"
 
@@ -514,3 +524,64 @@ def test_legacy_postgres_env_and_kwargs_compatibility(
     from_kwargs = _TriDbSample(**legacy_kwargs)
     assert from_kwargs.db_host == "kw-pg"
     assert from_kwargs.db_name == "kw_d"
+
+
+def test_tri_db_mysql_tdengine_milvus_separation_and_fail_closed() -> None:
+    """验证 MySQL + TDengine + Milvus 全去 PG 独立配置与缺失参数失败关闭。"""
+    settings = _TriDbSample(
+        db_engine="mysql",
+        db_host="mysql.internal",
+        db_user="rel_user",
+        db_password=SecretStr("rel_pass"),
+        db_name="rel_db",
+        timeseries_engine="tdengine",
+        timeseries_host="td.internal",
+        timeseries_user="root",
+        timeseries_password=SecretStr("td_pass"),
+        timeseries_db="ts_db",
+        vector_engine="milvus",
+        vector_host="milvus.internal",
+        vector_user="root",
+        vector_password=SecretStr("mv_pass"),
+        vector_db="vec_db",
+    )
+    assert settings.resolved_vector_port() == 19530
+    assert settings.vector_search_consistency == "Bounded"
+    assert (
+        settings.vector_dsn()
+        == "milvus+http://root:mv_pass@milvus.internal:19530/vec_db"
+    )
+    assert settings.vector_target() == "milvus://milvus.internal:19530/vec_db"
+    assert "mv_pass" not in settings.vector_target()
+
+    strong_settings = _TriDbSample(
+        db_host="pg.internal",
+        db_user="u",
+        db_password=SecretStr("p"),
+        db_name="d",
+        vector_engine="milvus",
+        vector_host="milvus.internal",
+        vector_user="root",
+        vector_password=SecretStr("mv_pass"),
+        vector_db="vec_db",
+        vector_search_consistency="Strong",
+    )
+    assert strong_settings.vector_search_consistency == "Strong"
+
+    with pytest.raises(ValidationError, match="vector_search_consistency"):
+        _TriDbSample(
+            db_host="pg.internal",
+            db_user="u",
+            db_password=SecretStr("p"),
+            db_name="d",
+            vector_search_consistency="Invalid",  # type: ignore[arg-type]  # 测试非法一致性级别被拒绝
+        )
+
+    with pytest.raises(ValidationError, match="显式配置独立连接参数"):
+        _TriDbSample(
+            db_host="pg.internal",
+            db_user="u",
+            db_password=SecretStr("p"),
+            db_name="d",
+            vector_engine="milvus",
+        )

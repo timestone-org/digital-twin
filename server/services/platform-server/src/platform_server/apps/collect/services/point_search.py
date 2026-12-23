@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import AsyncMilvusClient
 from lib.logging import get_logger
 from platform_server.ai_client import AiClient
 from platform_server.apps.collect.crud import point_semantic
@@ -34,11 +35,12 @@ class PointSearch:
     database: PointSessions
     ai: AiClient | None
     vector_database: PointSessions | None = None
+    vector_client: AsyncMilvusClient | None = None
 
     @property
     def _has_split_vector(self) -> bool:
-        """判断是否配置了独立于关系主库的向量存储连接池。"""
-        return (
+        """判断是否配置了独立于关系主库的向量存储连接池或客户端。"""
+        return self.vector_client is not None or (
             self.vector_database is not None
             and self.vector_database is not self.database
         )
@@ -48,7 +50,11 @@ class PointSearch:
     ) -> tuple[AsyncSession, AsyncSession]:
         """按是否分库打开关系库与向量库会话。Args: stack。"""
         session = await stack.enter_async_context(self.database.session())
-        if not self._has_split_vector or self.vector_database is None:
+        if (
+            self.vector_client is not None
+            or self.vector_database is None
+            or self.vector_database is self.database
+        ):
             return session, session
         vector_session = await stack.enter_async_context(
             self.vector_database.session()
@@ -111,12 +117,20 @@ class PointSearch:
         try:
             async with AsyncExitStack() as stack:
                 session, vector_session = await self._open_sessions(stack)
-                runtime = await resolve_runtime_state(
-                    session,
-                    profile,
-                    should_bootstrap=False,
-                    vector_session=vector_session,
-                )
+                if self.vector_client is not None:
+                    runtime = await resolve_runtime_state(
+                        session,
+                        profile,
+                        should_bootstrap=False,
+                        vector_client=self.vector_client,
+                    )
+                else:
+                    runtime = await resolve_runtime_state(
+                        session,
+                        profile,
+                        should_bootstrap=False,
+                        vector_session=vector_session,
+                    )
         except Exception as error:
             if not self._has_split_vector:
                 raise
@@ -159,6 +173,20 @@ class PointSearch:
             rows, pending = await self._query(parameters)
             return rows, pending, None
         except PointSearchTimedOut:
+            if self.vector_client is not None:
+                if (
+                    parameters["probe"] is None
+                    and parameters["signature"] is None
+                ):
+                    raise
+                _logger.warning(
+                    "point_search_query_timed_out",
+                    "语义检索超时，转为关键词检索",
+                )
+                rows, pending = await self._query(
+                    {**parameters, "probe": None, "signature": None}
+                )
+                return rows, pending, "语义检索超时，本次仅按关键词查找"
             if parameters["probe"] is None:
                 raise
             _logger.warning(
@@ -195,6 +223,10 @@ class PointSearch:
                     session, parameters, vector_session=session
                 )
             session, vector_session = await self._open_sessions(stack)
+            if self.vector_client is not None:
+                return await point_semantic.search(
+                    session, parameters, vector_client=self.vector_client
+                )
             return await point_semantic.search(
                 session, parameters, vector_session=vector_session
             )

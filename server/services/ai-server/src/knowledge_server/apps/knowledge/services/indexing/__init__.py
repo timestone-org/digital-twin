@@ -4,6 +4,10 @@ from knowledge_server.apps.knowledge.services.indexing.keywords import (
     TRGM,
     TrgmKeywordIndex,
 )
+from knowledge_server.apps.knowledge.services.indexing.milvus import (
+    MILVUS,
+    MilvusVectorIndex,
+)
 from knowledge_server.apps.knowledge.services.indexing.pgvector import (
     PGVECTOR,
     VECTOR_TABLE,
@@ -28,6 +32,7 @@ from knowledge_server.apps.knowledge.services.indexing.registry import (
 
 __all__ = [
     "KEYWORD_INDEXES",
+    "MILVUS",
     "PGVECTOR",
     "TRGM",
     "VECTOR_INDEXES",
@@ -35,6 +40,7 @@ __all__ = [
     "IndexPair",
     "KeywordIndex",
     "KeywordQuery",
+    "MilvusVectorIndex",
     "PgVectorIndex",
     "Scored",
     "TrgmKeywordIndex",

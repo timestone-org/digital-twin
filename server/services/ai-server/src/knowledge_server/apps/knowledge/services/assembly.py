@@ -3,8 +3,13 @@
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
+from knowledge_server.apps.knowledge.crud.session_route import (
+    SessionFactory,
+    paired_session_factory,
+)
 from knowledge_server.apps.knowledge.services.embedding import Embedder
 from knowledge_server.apps.knowledge.services.indexing import (
+    PGVECTOR,
     IndexPair,
     build_indexes,
 )
@@ -25,7 +30,23 @@ from knowledge_server.apps.knowledge.services.retrieval import (
 from knowledge_server.llm_purposes import PURPOSE_PARSE
 from knowledge_server.schema import SchemaFacts
 from knowledge_server.settings import Settings
+from lib.db import AsyncMilvusClient, Database
 from llmcore import ModelCatalog
+
+
+def paired_sessions(
+    relational: Database,
+    vector: Database | None,
+    *,
+    milvus_client: AsyncMilvusClient | None = None,
+) -> SessionFactory:
+    """按向量存储配置返回绑定关系库与向量客户端或会话的工厂。
+
+    Args: relational, vector, milvus_client。
+    """
+    return paired_session_factory(
+        relational, vector, milvus_client=milvus_client
+    )
 
 
 def index_pair(settings: Settings, facts: SchemaFacts) -> IndexPair:
@@ -36,6 +57,7 @@ def index_pair(settings: Settings, facts: SchemaFacts) -> IndexPair:
     return build_indexes(
         facts.dimensions_or(settings.embedding_dimensions),
         supported_dimensions=facts.supported_or(settings.embedding_dimensions),
+        vector_engine=getattr(settings, "vector_engine", PGVECTOR),
     )
 
 

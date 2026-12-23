@@ -5,6 +5,7 @@ from knowledge_server.apps.knowledge.models.knowledge_base import STRATEGIES
 from knowledge_server.apps.knowledge.models.source import KINDS
 from knowledge_server.apps.knowledge.services.indexing import (
     KEYWORD_INDEXES,
+    MILVUS,
     PGVECTOR,
     TRGM,
     VECTOR_INDEXES,
@@ -46,5 +47,5 @@ def test_index_lane_names_are_distinct() -> None:
 
 def test_the_only_lanes_are_the_two_hard_dependencies() -> None:
     """验证索引通道集合仅包含既定向量与关键词实现。"""
-    assert VECTOR_INDEXES == (PGVECTOR,)
+    assert VECTOR_INDEXES == (PGVECTOR, MILVUS)
     assert KEYWORD_INDEXES == (TRGM,)

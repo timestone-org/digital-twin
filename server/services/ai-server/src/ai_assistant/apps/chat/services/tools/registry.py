@@ -7,6 +7,10 @@ from ai_assistant.apps.chat.services.memory.longterm import (
     PgLongTermStore,
     SessionFactory,
 )
+from ai_assistant.apps.chat.services.memory.milvus_longterm import (
+    MilvusLongTermStore,
+)
+from ai_assistant.apps.chat.services.memory.ports import LongTermStore
 from ai_assistant.apps.chat.services.tools.mcp_policy import McpWritePolicy
 from ai_assistant.apps.chat.services.tools.providers.client import ClientTools
 from ai_assistant.apps.chat.services.tools.providers.knowledge import (
@@ -18,6 +22,7 @@ from ai_assistant.apps.chat.services.tools.providers.server import ServerTools
 from ai_assistant.apps.chat.skills import SkillCatalog
 from ai_assistant.llm import EmbeddingAdapter
 from ai_assistant.upstream import KnowledgeClient, McpCatalog, PlatformClient
+from lib.db import AsyncMilvusClient
 from llmcore.tools.ports import ToolProvider
 from llmcore.tools.registry import ToolRegistry, registry_of
 from llmcore.tools.shapes import ToolSpec
@@ -39,6 +44,20 @@ class ProviderDeps:
     embedder: EmbeddingAdapter | None = None
     knowledge: KnowledgeClient | None = None
     skills: SkillCatalog | None = None
+    vector_client: AsyncMilvusClient | None = None
+
+
+def _memory_store(deps: ProviderDeps) -> LongTermStore | None:
+    """按是否配置独立 Milvus 客户端选择长期记忆存储实现。Args: deps。"""
+    if deps.sessions is None:
+        return None
+    if deps.vector_client is not None:
+        return MilvusLongTermStore(
+            sessions=deps.sessions,
+            client=deps.vector_client,
+            embedder=deps.embedder,
+        )
+    return PgLongTermStore(sessions=deps.sessions, embedder=deps.embedder)
 
 
 def build_registry(deps: ProviderDeps | None = None) -> ToolRegistry:
@@ -50,13 +69,7 @@ def build_registry(deps: ProviderDeps | None = None) -> ToolRegistry:
             platform=given.platform, headers=headers, skills=given.skills
         ),
         MemoryTools(
-            store=(
-                None
-                if given.sessions is None
-                else PgLongTermStore(
-                    sessions=given.sessions, embedder=given.embedder
-                )
-            ),
+            store=_memory_store(given),
             headers=headers,
         ),
         KnowledgeTools(client=given.knowledge, headers=headers),
