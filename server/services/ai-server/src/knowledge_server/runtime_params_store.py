@@ -7,12 +7,9 @@ from sqlalchemy import BigInteger, Identity, Text, desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from knowledge_server.apps.knowledge.crud.session_route import (
-    is_milvus_vector,
-    vector_session_of,
-)
 from knowledge_server.orm import Base
 from knowledge_server.settings import DB_SCHEMA
+from knowledge_server.vector_session import is_milvus_vector, vector_session_of
 from lib.db import (
     MILVUS_CAPABILITIES,
     acquire_tx_lock,
