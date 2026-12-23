@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
+from lib.db import AsyncMilvusClient
 from lib.logging import bind_log_context
 from lib.logging.context import current_log_context
 from platform_server.apps.collect.catalog import (
@@ -101,6 +102,7 @@ class WriteContext(WriteGate):
     plans: PlanNotifier
     audit_actor: AuditActor
     vector_session: AsyncSession | None = None
+    vector_client: AsyncMilvusClient | None = None
 
 
 def _write_context(
@@ -144,6 +146,7 @@ async def get_manage_context(
         _write_context(container, caller, idempotency_key, request),
         receipt_session=session,
         vector_session=vector_session,
+        vector_client=container.vector_milvus_client,
     )
 
 

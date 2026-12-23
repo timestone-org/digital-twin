@@ -7,8 +7,16 @@ from dataclasses import dataclass
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from knowledge_server.apps.knowledge.crud.milvus_vectors import (
+    MilvusPublishTarget,
+    milvus_discard,
+    milvus_has_legacy_vectors,
+    milvus_stage,
+    milvus_write_staged_vectors,
+)
 from knowledge_server.apps.knowledge.crud.session_route import (
     is_split_vector,
+    milvus_client_of,
     vector_session_of,
 )
 from knowledge_server.apps.knowledge.crud.vector_format import (
@@ -34,6 +42,10 @@ async def stage(
     """
     if not vectors:
         return
+    client = milvus_client_of(session)
+    if client is not None:
+        await milvus_stage(client, document, attempt, first, vectors)
+        return
     statement = text("""
         INSERT INTO knowledge.kb_ingest_vectors
             (document_id,attempt,ordinal,embedding)
@@ -58,6 +70,9 @@ async def has_legacy_vectors(session: AsyncSession, base: uuid.UUID) -> bool:
 
     Args: session, base。
     """
+    client = milvus_client_of(session)
+    if client is not None:
+        return await milvus_has_legacy_vectors(session, client, base)
     if is_split_vector(session):
         chunk_ids = list(
             (
@@ -198,6 +213,20 @@ async def write_staged_vectors(
 
     Args: session, base, document, attempt, target。
     """
+    client = milvus_client_of(session)
+    if client is not None:
+        return await milvus_write_staged_vectors(
+            session,
+            client,
+            base,
+            document,
+            attempt,
+            MilvusPublishTarget(
+                generation=target.generation,
+                tag=target.tag,
+                dimensions=target.dimensions,
+            ),
+        )
     if is_split_vector(session):
         rows = (
             await session.execute(
@@ -249,6 +278,10 @@ async def discard(
 
     Args: session, document, attempt, dimensions。
     """
+    client = milvus_client_of(session)
+    if client is not None:
+        await milvus_discard(client, document, attempt, dimensions)
+        return
     statement = text(
         "DELETE FROM knowledge.kb_ingest_vectors "
         "WHERE document_id=:doc AND attempt=:attempt"

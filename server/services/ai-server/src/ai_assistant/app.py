@@ -87,6 +87,17 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.database.dispose,
             shutdown_order=99,
         ),
+        *(
+            ()
+            if container.vector_client is None
+            else (
+                LifespanHook(
+                    name="vector_client",
+                    shutdown=container.vector_client.dispose,
+                    shutdown_order=99,
+                ),
+            )
+        ),
     )
 
 
@@ -127,7 +138,15 @@ def _embedder_hook(container: Container) -> LifespanHook:
 
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
     """构建 AI 助手服务的就绪探针集合。Args: container。"""
+    extra: tuple[ReadinessProbe, ...] = (
+        ()
+        if container.vector_client is None
+        else (
+            ReadinessProbe(name="vector", check=container.vector_client.ping),
+        )
+    )
     return (
         ReadinessProbe(name="postgres", check=container.database.ping),
+        *extra,
         ReadinessProbe(name="redis", check=container.cache.ping),
     )

@@ -104,7 +104,7 @@ _SPLIT_GENERATION_SEARCH = text("""
 """)
 
 
-async def _filter_current_chunks(
+async def filter_current_chunks(
     session: AsyncSession,
     base_id: uuid.UUID,
     candidate_ids: list[uuid.UUID],
@@ -131,6 +131,9 @@ async def _filter_current_chunks(
         )
     )
     return set(rows.all())
+
+
+_filter_current_chunks = filter_current_chunks  # 历史内部别名
 
 
 @dataclass(frozen=True)

@@ -1,12 +1,14 @@
 """提供点位语义索引的周期对账工作器。"""
 
 import asyncio
+from collections.abc import Sequence
 from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.cache import PubSub
+from lib.db import AsyncMilvusClient
 from lib.logging import (
     bind_log_context,
     get_logger,
@@ -39,6 +41,7 @@ class PointIndexWorker:
     ai: AiClient | None
     pubsub: PubSub | None = None
     vector_database: PointSessions | None = None
+    vector_client: AsyncMilvusClient | None = None
     _stopped: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     _woken: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     _idle: asyncio.Event = field(default_factory=asyncio.Event, init=False)
@@ -49,7 +52,8 @@ class PointIndexWorker:
         """按是否分库打开关系库与向量库会话。Args: stack。"""
         session = await stack.enter_async_context(self.database.session())
         if (
-            self.vector_database is None
+            self.vector_client is not None
+            or self.vector_database is None
             or self.vector_database is self.database
         ):
             return session, session
@@ -141,6 +145,35 @@ class PointIndexWorker:
                     async with asyncio.timeout(WAKE_RETRY_DELAY_S):
                         await self._stopped.wait()
 
+    async def _save_batch(
+        self,
+        items: list[point_semantic.PendingPoint],
+        storage_signature: str,
+        vectors: Sequence[list[float] | None],
+    ) -> None:
+        """按当前向量后端保存单批点位嵌入结果。
+
+        Args: items, storage_signature, vectors。
+        """
+        async with AsyncExitStack() as stack:
+            session, vector_session = await self._open_sessions(stack)
+            if self.vector_client is not None:
+                await point_semantic.save_many(
+                    session,
+                    items,
+                    storage_signature,
+                    vectors,
+                    vector_client=self.vector_client,
+                )
+            else:
+                await point_semantic.save_many(
+                    session,
+                    items,
+                    storage_signature,
+                    vectors,
+                    vector_session=vector_session,
+                )
+
     async def run_once(self) -> int:
         """执行单批点位索引对账并返回处理条数。"""
         profile = await load_profile(self.ai)
@@ -148,18 +181,33 @@ class PointIndexWorker:
             return 0
         async with AsyncExitStack() as stack:
             session, vector_session = await self._open_sessions(stack)
-            runtime = await resolve_runtime_state(
-                session,
-                profile,
-                should_bootstrap=True,
-                vector_session=vector_session,
-            )
+            if self.vector_client is not None:
+                runtime = await resolve_runtime_state(
+                    session,
+                    profile,
+                    should_bootstrap=True,
+                    vector_client=self.vector_client,
+                )
+            else:
+                runtime = await resolve_runtime_state(
+                    session,
+                    profile,
+                    should_bootstrap=True,
+                    vector_session=vector_session,
+                )
             if runtime.is_rebuild_required or runtime.storage_signature is None:
                 return 0
             storage_signature = runtime.storage_signature
-            items = await point_semantic.pending(
-                session, storage_signature, vector_session=vector_session
-            )
+            if self.vector_client is not None:
+                items = await point_semantic.pending(
+                    session,
+                    storage_signature,
+                    vector_client=self.vector_client,
+                )
+            else:
+                items = await point_semantic.pending(
+                    session, storage_signature, vector_session=vector_session
+                )
         if not items:
             return 0
         try:
@@ -167,25 +215,11 @@ class PointIndexWorker:
                 profile, [item.content for item in items]
             )
         except Exception:
-            async with AsyncExitStack() as stack:
-                session, vector_session = await self._open_sessions(stack)
-                await point_semantic.save_many(
-                    session,
-                    items,
-                    storage_signature,
-                    [None] * len(items),
-                    vector_session=vector_session,
-                )
-            raise
-        async with AsyncExitStack() as stack:
-            session, vector_session = await self._open_sessions(stack)
-            await point_semantic.save_many(
-                session,
-                items,
-                storage_signature,
-                vectors,
-                vector_session=vector_session,
+            await self._save_batch(
+                items, storage_signature, [None] * len(items)
             )
+            raise
+        await self._save_batch(items, storage_signature, vectors)
         _logger.info(
             "point_index_batch_completed", "点位索引已更新", points=len(items)
         )

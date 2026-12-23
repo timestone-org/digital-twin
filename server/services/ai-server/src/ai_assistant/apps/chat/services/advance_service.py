@@ -143,6 +143,7 @@ def deps_of(
             embedder=container.embedder,
             knowledge=container.knowledge,
             skills=container.skills,
+            vector_client=container.vector_client,
         )
     )
     return AdvanceDeps(

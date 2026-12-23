@@ -12,7 +12,13 @@ from sqlalchemy.pool import NullPool
 
 from ai_server.apps.llm_providers.models import Base as LlmCatalogBase
 from lib.db import (
+    MILVUS_CAPABILITIES,
+    AsyncMilvusClient,
     AsyncTdengineClient,
+    MilvusAdapter,
+    MilvusCollectionSpec,
+    MilvusFieldSpec,
+    MilvusIndexSpec,
     NamespaceConfig,
     PoolProfile,
     TdengineAdapter,
@@ -22,6 +28,7 @@ from lib.db import (
     get_timeseries_adapter,
     get_vector_adapter,
     quote_tdengine_ident,
+    validate_milvus_ident,
 )
 from timeseries import (
     TDENGINE_DATASET_RECORDS_STABLE,
@@ -40,6 +47,16 @@ _TDENGINE_BOOTSTRAP_PROFILE = PoolProfile(  # TDengine 自举阶段单连接池�
     max_overflow=0,
     connect_timeout_s=5.0,
     statement_timeout_ms=15000,
+)
+_MILVUS_BOOTSTRAP_PROFILE = PoolProfile(  # Milvus 自举阶段单连接池预算
+    pool_size=1,
+    max_overflow=0,
+    connect_timeout_s=5.0,
+    statement_timeout_ms=30000,
+)
+_MILVUS_HNSW_PARAMS: tuple[tuple[str, int | float | str], ...] = (  # HNSW 参数
+    ("M", 16),
+    ("efConstruction", 200),
 )
 
 # 独立时序库建表与压缩超表语句（与各服务迁移保持一致且无跨库外键）
@@ -395,6 +412,221 @@ async def bootstrap_timeseries_tier(
         await engine.dispose()
 
 
+def _validate_milvus_dimensions(dimensions: int) -> int:
+    """校验 Milvus 集合向量维度位于引擎允许区间内。Args: dimensions。"""
+    resolved = int(dimensions)
+    if resolved < 1 or resolved > MILVUS_CAPABILITIES.max_dimensions:
+        raise ValueError(
+            f"Milvus 向量维度超出范围：{resolved}（允许 1.."
+            f"{MILVUS_CAPABILITIES.max_dimensions}）"
+        )
+    return resolved
+
+
+def _milvus_point_meta_spec() -> MilvusCollectionSpec:
+    """构建平台点位嵌入元数据集合规格。"""
+    return MilvusCollectionSpec(
+        name="dt_point_embedding_meta",
+        fields=(
+            MilvusFieldSpec(
+                "point_id", "VarChar", is_primary=True, max_length=36
+            ),
+            MilvusFieldSpec("source_id", "VarChar", max_length=36),
+            MilvusFieldSpec("content_hash", "VarChar", max_length=64),
+            MilvusFieldSpec("model_signature", "VarChar", max_length=128),
+            MilvusFieldSpec("has_embedding", "Bool"),
+            MilvusFieldSpec("dimensions", "Int64"),
+            MilvusFieldSpec("updated_at_us", "Int64"),
+            MilvusFieldSpec("dummy_vec", "FloatVector", dim=2),
+        ),
+        indexes=(
+            MilvusIndexSpec("dummy_vec", "idx_point_meta_vec", "FLAT", "IP"),
+            MilvusIndexSpec(
+                "model_signature", "idx_point_meta_sig", "INVERTED"
+            ),
+            MilvusIndexSpec("source_id", "idx_point_meta_source", "INVERTED"),
+            MilvusIndexSpec(
+                "has_embedding", "idx_point_meta_has_emb", "INVERTED"
+            ),
+        ),
+    )
+
+
+def _milvus_point_embedding_spec(dimensions: int) -> MilvusCollectionSpec:
+    """构建指定维度的平台点位向量集合规格。Args: dimensions。"""
+    dim = _validate_milvus_dimensions(dimensions)
+    return MilvusCollectionSpec(
+        name=f"dt_point_embeddings_{dim}",
+        fields=(
+            MilvusFieldSpec(
+                "point_id", "VarChar", is_primary=True, max_length=36
+            ),
+            MilvusFieldSpec("source_id", "VarChar", max_length=36),
+            MilvusFieldSpec("model_signature", "VarChar", max_length=128),
+            MilvusFieldSpec("content_hash", "VarChar", max_length=64),
+            MilvusFieldSpec("embedding", "FloatVector", dim=dim),
+        ),
+        indexes=(
+            MilvusIndexSpec(
+                "embedding",
+                "idx_point_emb_hnsw",
+                "HNSW",
+                "IP",
+                _MILVUS_HNSW_PARAMS,
+            ),
+            MilvusIndexSpec("model_signature", "idx_point_emb_sig", "INVERTED"),
+            MilvusIndexSpec("source_id", "idx_point_emb_source", "INVERTED"),
+        ),
+    )
+
+
+def _milvus_kb_chunk_spec(dim: int) -> MilvusCollectionSpec:
+    """构建指定维度的知识库分块向量集合规格。Args: dim。"""
+    return MilvusCollectionSpec(
+        name=f"dt_kb_chunk_embeddings_{dim}",
+        fields=(
+            MilvusFieldSpec(
+                "chunk_id", "VarChar", is_primary=True, max_length=36
+            ),
+            MilvusFieldSpec("base_id", "VarChar", max_length=36),
+            MilvusFieldSpec("embedding_model", "VarChar", max_length=128),
+            MilvusFieldSpec("updated_at_us", "Int64"),
+            MilvusFieldSpec("embedding", "FloatVector", dim=dim),
+        ),
+        indexes=(
+            MilvusIndexSpec(
+                "embedding",
+                "idx_kb_chunk_hnsw",
+                "HNSW",
+                "COSINE",
+                _MILVUS_HNSW_PARAMS,
+            ),
+            MilvusIndexSpec("base_id", "idx_kb_chunk_base", "INVERTED"),
+            MilvusIndexSpec(
+                "embedding_model", "idx_kb_chunk_model", "INVERTED"
+            ),
+        ),
+    )
+
+
+def _milvus_kb_generation_spec(dim: int) -> MilvusCollectionSpec:
+    """构建指定维度的知识库代次向量集合规格。Args: dim。"""
+    return MilvusCollectionSpec(
+        name=f"dt_kb_generation_embeddings_{dim}",
+        fields=(
+            MilvusFieldSpec(
+                "entry_id", "VarChar", is_primary=True, max_length=73
+            ),
+            MilvusFieldSpec("generation_id", "VarChar", max_length=36),
+            MilvusFieldSpec("chunk_id", "VarChar", max_length=36),
+            MilvusFieldSpec("embedding", "FloatVector", dim=dim),
+        ),
+        indexes=(
+            MilvusIndexSpec(
+                "embedding",
+                "idx_kb_gen_hnsw",
+                "HNSW",
+                "COSINE",
+                _MILVUS_HNSW_PARAMS,
+            ),
+            MilvusIndexSpec("generation_id", "idx_kb_gen_id", "INVERTED"),
+            MilvusIndexSpec("chunk_id", "idx_kb_gen_chunk", "INVERTED"),
+        ),
+    )
+
+
+def _milvus_kb_ingest_spec(dim: int) -> MilvusCollectionSpec:
+    """构建指定维度的知识库摄取暂存向量集合规格。Args: dim。"""
+    return MilvusCollectionSpec(
+        name=f"dt_kb_ingest_vectors_{dim}",
+        fields=(
+            MilvusFieldSpec(
+                "entry_id", "VarChar", is_primary=True, max_length=96
+            ),
+            MilvusFieldSpec("document_id", "VarChar", max_length=36),
+            MilvusFieldSpec("attempt", "VarChar", max_length=36),
+            MilvusFieldSpec("ordinal", "Int64"),
+            MilvusFieldSpec("created_at_us", "Int64"),
+            MilvusFieldSpec("embedding", "FloatVector", dim=dim),
+        ),
+        indexes=(
+            MilvusIndexSpec(
+                "embedding", "idx_kb_ingest_flat", "FLAT", "COSINE"
+            ),
+            MilvusIndexSpec("document_id", "idx_kb_ingest_doc", "INVERTED"),
+            MilvusIndexSpec("attempt", "idx_kb_ingest_attempt", "INVERTED"),
+        ),
+    )
+
+
+def _milvus_kb_specs(dimensions: int) -> tuple[MilvusCollectionSpec, ...]:
+    """构建指定维度的知识库三类集合规格元组。Args: dimensions。"""
+    dim = _validate_milvus_dimensions(dimensions)
+    return (
+        _milvus_kb_chunk_spec(dim),
+        _milvus_kb_generation_spec(dim),
+        _milvus_kb_ingest_spec(dim),
+    )
+
+
+async def _wait_milvus_ready(
+    client: AsyncMilvusClient, *, timeout_s: float
+) -> None:
+    """在限定时间内循环探测 Milvus 节点连通性，超时则抛出运行期异常。
+
+    Args: client, timeout_s。
+    """
+    deadline_s = asyncio.get_running_loop().time() + max(timeout_s, 0.05)
+    while asyncio.get_running_loop().time() < deadline_s:
+        if await client.ping():
+            return
+        remaining_s = deadline_s - asyncio.get_running_loop().time()
+        if remaining_s > 0:
+            await asyncio.sleep(min(1.0, remaining_s))
+    raise RuntimeError("独立向量库未就绪，初始化等待已超时")
+
+
+async def bootstrap_milvus_tier(
+    endpoint: VectorEndpoint,
+    *,
+    embedding_dimensions: int = 1024,
+    include_knowledge: bool = True,
+    wait_timeout_s: float = 30.0,
+) -> None:
+    """等待 Milvus 节点就绪并幂等初始化目标库及平台与知识库初始维度集合。
+
+    Args: endpoint, embedding_dimensions, include_knowledge, wait_timeout_s。
+    """
+    validate_milvus_ident(endpoint.database)
+    specs: list[MilvusCollectionSpec] = [
+        _milvus_point_meta_spec(),
+        _milvus_point_embedding_spec(embedding_dimensions),
+    ]
+    if include_knowledge:
+        specs.extend(_milvus_kb_specs(embedding_dimensions))
+
+    adapter = MilvusAdapter()
+    root_dsn = adapter.build_async_url(replace(endpoint, database=""))
+    root_client = AsyncMilvusClient(
+        dsn=root_dsn, profile=_MILVUS_BOOTSTRAP_PROFILE
+    )
+    try:
+        await _wait_milvus_ready(root_client, timeout_s=wait_timeout_s)
+        await root_client.ensure_database(endpoint.database)
+    finally:
+        await root_client.dispose()
+
+    db_client = AsyncMilvusClient(
+        dsn=adapter.build_async_url(endpoint),
+        profile=_MILVUS_BOOTSTRAP_PROFILE,
+    )
+    try:
+        for spec in specs:
+            await db_client.ensure_collection(spec)
+    finally:
+        await db_client.dispose()
+
+
 async def bootstrap_vector_tier(
     engine_name: str,
     endpoint: VectorEndpoint,
@@ -403,12 +635,20 @@ async def bootstrap_vector_tier(
     include_knowledge: bool = True,
     wait_timeout_s: float = 30.0,
 ) -> None:
-    """等待并初始化独立向量库的向量表与 HNSW 索引结构。
+    """等待并初始化独立向量库的向量表、集合与索引结构。
 
     Args: engine_name, endpoint, embedding_dimensions, include_knowledge,
         wait_timeout_s。
     """
     adapter = get_vector_adapter(engine_name)
+    if adapter.name == "milvus":
+        await bootstrap_milvus_tier(
+            endpoint,
+            embedding_dimensions=embedding_dimensions,
+            include_knowledge=include_knowledge,
+            wait_timeout_s=wait_timeout_s,
+        )
+        return
     if not adapter.has_sqlalchemy_engine:
         return
     engine = create_async_engine(

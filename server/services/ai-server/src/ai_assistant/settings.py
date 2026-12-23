@@ -8,7 +8,12 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from ai_assistant.mcp_settings import parse_write_policies
-from lib.config import HttpAppSettings, RedisSettings, RelationalDbSettings
+from lib.config import (
+    HttpAppSettings,
+    RedisSettings,
+    RelationalDbSettings,
+    VectorDbSettings,
+)
 from llmcore import ChatEndpoint, EmbeddingEndpoint
 
 SERVICE_NAME = "ai-server"  # 服务名称
@@ -116,7 +121,9 @@ class MigrationSettings(RelationalDbSettings):
     db_schema: str = DB_SCHEMA
 
 
-class Settings(HttpAppSettings, RelationalDbSettings, RedisSettings):
+class Settings(
+    HttpAppSettings, RelationalDbSettings, VectorDbSettings, RedisSettings
+):
     """AI 助手模块运行时配置。"""
 
     skills_directory: Path | None = None
@@ -139,6 +146,24 @@ class Settings(HttpAppSettings, RelationalDbSettings, RedisSettings):
     app_name: str = SERVICE_NAME
     app_http_port: int = HTTP_PORT
     db_schema: str = DB_SCHEMA
+    vector_schema: str = DB_SCHEMA
+
+    def _requires_vector_store(self) -> bool:
+        """默认允许沿用关系库字节列回退，不强制要求独立向量库。"""
+        return False
+
+    @model_validator(mode="after")
+    def _validate_milvus_vector_endpoint(self) -> Self:
+        """校验切换至非 pgvector 引擎时必须显式提供独立向量库连接参数。"""
+        if (
+            self.vector_engine != "pgvector"
+            and not self.has_dedicated_vector_db()
+        ):
+            raise ValueError(
+                f"向量数据库引擎为 {self.vector_engine} 时"
+                "必须显式配置独立连接参数"
+            )
+        return self
 
     # 知识库服务基础地址，留空表示未启用知识库集成
     knowledge_base_url: str = ""

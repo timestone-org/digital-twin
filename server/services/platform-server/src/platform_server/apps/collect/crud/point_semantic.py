@@ -14,13 +14,19 @@ from sqlalchemy.exc import TimeoutError as DatabaseTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import (
+    AsyncMilvusClient,
     DbErrorKind,
+    MilvusError,
+    MilvusErrorKind,
     classify_db_error,
     dialect_name_of,
     upsert_do_nothing,
 )
 from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
+from platform_server.apps.collect.crud import (
+    point_semantic_milvus as milvus_io,
+)
 from platform_server.apps.collect.crud import point_semantic_split as split_io
 from platform_server.apps.collect.crud import (
     point_semantic_split_search as split_search_io,
@@ -393,11 +399,14 @@ async def dominant_vector_signature(
     session: AsyncSession,
     *,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> str | None:
     """返回现存有效向量占比最高的模型签名。
 
-    Args: session, vector_session。
+    Args: session, vector_session, vector_client。
     """
+    if vector_client is not None:
+        return await milvus_io.milvus_dominant_signature(session, vector_client)
     if _use_split(session, vector_session):
         return await split_io.split_dominant_signature(
             session, vector_session or session
@@ -423,11 +432,30 @@ async def index_stats(
     target_signature: str | None,
     active_signature: str | None,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> PointIndexStats:
     """统计点位向量在目标与当前空间下的进度。
 
-    Args: session, target_signature, active_signature, vector_session。
+    Args: session, target_signature, active_signature, vector_session,
+        vector_client。
     """
+    if vector_client is not None:
+        total, indexed, failed, active_indexed, last_indexed_at = (
+            await milvus_io.milvus_index_stats(
+                session,
+                vector_client,
+                target_signature=target_signature,
+                active_signature=active_signature,
+            )
+        )
+        return PointIndexStats(
+            total_points=total,
+            indexed_points=indexed,
+            pending_points=max(0, total - indexed),
+            failed_points=failed,
+            active_indexed_points=active_indexed,
+            last_indexed_at=last_indexed_at,
+        )
     if _use_split(session, vector_session):
         total, indexed, failed, active_indexed, last_indexed_at = (
             await split_io.split_index_stats(
@@ -477,11 +505,16 @@ async def reset_failed_cooldown(
     signature: str,
     *,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> int:
     """重置失败点位的重试冷却时间。
 
-    Args: session, signature, vector_session。
+    Args: session, signature, vector_session, vector_client。
     """
+    if vector_client is not None:
+        return await milvus_io.milvus_reset_failed_cooldown(
+            vector_client, signature
+        )
     target = vector_session or session
     result = await target.execute(
         update(CollectPointEmbedding)
@@ -499,8 +532,20 @@ async def pending(
     signature: str,
     *,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> list[PendingPoint]:
-    """获取一批待嵌入的点位。Args: session, signature, vector_session。"""
+    """获取一批待嵌入的点位。
+
+    Args: session, signature, vector_session, vector_client。
+    """
+    if vector_client is not None:
+        items = await milvus_io.milvus_pending(
+            session, vector_client, signature, BATCH_SIZE
+        )
+        return [
+            PendingPoint(point_id, content_hash, content, previous_signature)
+            for point_id, content_hash, content, previous_signature in items
+        ]
     if _use_split(session, vector_session):
         items = await split_io.split_pending(
             session, vector_session or session, signature, BATCH_SIZE
@@ -525,13 +570,19 @@ async def save(
     vector: list[float] | None,
     *,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> None:
     """写入单个点位的嵌入结果。
 
-    Args: session, item, signature, vector, vector_session。
+    Args: session, item, signature, vector, vector_session, vector_client。
     """
     await save_many(
-        session, [item], signature, [vector], vector_session=vector_session
+        session,
+        [item],
+        signature,
+        [vector],
+        vector_session=vector_session,
+        vector_client=vector_client,
     )
 
 
@@ -542,12 +593,25 @@ async def save_many(
     vectors: Sequence[list[float] | None],
     *,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> None:
     """批量写入点位嵌入结果。
 
-    Args: session, items, signature, vectors, vector_session。
+    Args: session, items, signature, vectors, vector_session, vector_client。
     """
     if not items:
+        return
+    if vector_client is not None:
+        await milvus_io.milvus_save_many(
+            session,
+            vector_client,
+            [
+                (item.point_id, item.content_hash, item.previous_signature)
+                for item in items
+            ],
+            signature,
+            vectors,
+        )
         return
     if _use_split(session, vector_session):
         await split_io.split_save_many(
@@ -581,13 +645,23 @@ async def search(
     parameters: PointSearchParameters,
     *,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> tuple[list[dict[str, object]], int]:
     """执行点位精确、词法与语义混合召回。
 
-    Args: session, parameters, vector_session。
+    Args: session, parameters, vector_session, vector_client。
     """
     try:
-        return await _search(session, parameters, vector_session=vector_session)
+        return await _search(
+            session,
+            parameters,
+            vector_session=vector_session,
+            vector_client=vector_client,
+        )
+    except MilvusError as error:
+        if error.kind is not MilvusErrorKind.TIMEOUT:
+            raise
+        raise PointSearchTimedOut("点位搜索超时，请缩小范围后重试") from error
     except DBAPIError as error:
         if classify_db_error(error).kind != DbErrorKind.STATEMENT_TIMEOUT:
             raise
@@ -627,11 +701,22 @@ async def _search(
     parameters: PointSearchParameters,
     *,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> tuple[list[dict[str, object]], int]:
     """按是否启用语义通道执行点位检索。
 
-    Args: session, parameters, vector_session。
+    Args: session, parameters, vector_session, vector_client。
     """
+    if vector_client is not None:
+        query_lower, compact_query, tokens = tokenize_query(parameters["query"])
+        return await milvus_io.milvus_search(
+            session,
+            vector_client,
+            query_lower=query_lower,
+            compact_query=compact_query,
+            tokens=tokens,
+            parameters=dict(parameters),
+        )
     if _use_split(session, vector_session):
         query_lower, compact_query, tokens = tokenize_query(parameters["query"])
         return await split_search_io.split_search(

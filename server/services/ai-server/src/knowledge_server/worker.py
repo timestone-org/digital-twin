@@ -38,7 +38,10 @@ from knowledge_server.apps.knowledge.services.source_recovery import (
     SourceVersionRecovery,
 )
 from knowledge_server.container import Container, build_container
-from knowledge_server.schema import read_schema_facts
+from knowledge_server.schema import (
+    read_milvus_schema_facts,
+    read_schema_facts,
+)
 from knowledge_server.settings import Settings
 from lib.lifespan import wait_for_termination
 from lib.logging import configure_logging, get_logger
@@ -125,7 +128,11 @@ def _reembedding_consumer(
 
     Args: container, regular, target。
     """
-    sessions = paired_session_factory(container.database, container.vector_db)
+    sessions = paired_session_factory(
+        container.database,
+        container.vector_database,
+        milvus_client=container.vector_milvus_client,
+    )
     recovery = SourceVersionRecovery(
         sessions,
         container.stream,
@@ -165,7 +172,8 @@ def _ingest_consumer(
     return IngestConsumer(
         stream=container.stream,
         database=container.database,
-        vector_database=container.vector_db,
+        vector_database=container.vector_database,
+        milvus_client=container.vector_milvus_client,
         deps=IngestDeps(
             sources=container.sources,
             embedder=container.embedder,
@@ -268,7 +276,12 @@ async def _shutdown(
     )
     await _safe_close("stream", runtime.container.stream.close)
     await _safe_close("cache", runtime.container.cache.close)
-    if runtime.container.vector_db is not runtime.container.database:
+    if runtime.container.vector_milvus_client is not None:
+        await _safe_close(
+            "vector_milvus_client",
+            runtime.container.vector_milvus_client.dispose,
+        )
+    elif runtime.container.vector_db is not runtime.container.database:
         await _safe_close("vector_db", runtime.container.vector_db.dispose)
     await _safe_close("database", runtime.container.database.dispose)
     _logger.info("worker_stopped", "摄取循环已收摊")
@@ -289,9 +302,16 @@ async def run_worker(settings: Settings) -> None:
     container = build_container(settings)
     if container.previewer is not None:
         await container.previewer.probe()
-    await read_schema_facts(
-        container.vector_db,
-        container.schema,
-        container.settings.embedding_dimensions,
-    )
+    if container.vector_milvus_client is not None:
+        await read_milvus_schema_facts(
+            container.vector_milvus_client,
+            container.schema,
+            container.settings.embedding_dimensions,
+        )
+    else:
+        await read_schema_facts(
+            container.vector_db,
+            container.schema,
+            container.settings.embedding_dimensions,
+        )
     await run_until_stopped(build_runtime(container, wait_for_termination))

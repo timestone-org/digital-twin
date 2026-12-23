@@ -232,11 +232,12 @@ def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _optional_pool_hooks(container: Container) -> list[LifespanHook]:
-    """构建可选独立数据库与 TDengine 客户端的关停钩子列表。Args: container。"""
+    """构建可选独立数据库与专用存储客户端的关停钩子列表。Args: container。"""
     extra: list[LifespanHook] = []
     for name, client in (
         ("history_tdengine_client", container.history_tdengine_client),
         ("timeseries_client", container.timeseries_client),
+        ("vector_milvus_client", container.vector_milvus_client),
     ):
         if client is not None:
             extra.append(
@@ -311,7 +312,14 @@ def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
                 check=container.resolved_timeseries_database.ping,
             )
         )
-    if container.resolved_vector_database is not container.database:
+    if container.vector_milvus_client is not None:
+        probes.append(
+            ReadinessProbe(
+                name="vector",
+                check=container.vector_milvus_client.ping,
+            )
+        )
+    elif container.resolved_vector_database is not container.database:
         probes.append(
             ReadinessProbe(
                 name="vector",
@@ -350,7 +358,11 @@ async def _selfcheck(container: Container) -> None:
             timeseries=settings.timeseries_target(),
         )
     if (
-        container.vector_database is not None
+        container.vector_milvus_client is not None
+        and not await container.vector_milvus_client.ping()
+    ) or (
+        container.vector_milvus_client is None
+        and container.vector_database is not None
         and container.vector_database is not container.database
         and not await container.vector_database.ping()
     ):

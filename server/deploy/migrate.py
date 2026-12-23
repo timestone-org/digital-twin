@@ -38,6 +38,7 @@ from lib.db import (
     get_timeseries_adapter,
     get_vector_adapter,
 )
+from lib.errors import DependencyUnavailable
 from lib.logging import configure_logging, get_logger
 
 SERVICES: tuple[str, ...] = (  # 默认迁移链顺序
@@ -184,6 +185,19 @@ class RunnerSettings(EnvSettings):
         )
         if 0 < sum(item is not None for item in vec_fields) < len(vec_fields):
             raise ValueError("独立向量库配置不完整")
+        if (
+            self.timeseries_engine != "timescaledb"
+            and self.timeseries_host is None
+        ):
+            raise ValueError(
+                f"时序库引擎为 {self.timeseries_engine} 时"
+                "必须配置独立时序库 TIMESERIES_*"
+            )
+        if self.vector_engine != "pgvector" and self.vector_host is None:
+            raise ValueError(
+                f"向量库引擎为 {self.vector_engine} 时"
+                "必须配置独立向量库 VECTOR_*"
+            )
         if self.db_engine != "postgresql":
             if self.timeseries_host is None:
                 raise ValueError(
@@ -803,6 +817,8 @@ def main() -> None:
         )
     except (
         DeploymentFailed,
+        DependencyUnavailable,
+        RuntimeError,
         asyncio.CancelledError,
         SQLAlchemyError,
         OSError,

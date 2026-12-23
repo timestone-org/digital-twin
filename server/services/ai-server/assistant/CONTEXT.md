@@ -101,6 +101,6 @@
 
 ### 长期记忆检索
 
-[ADR-0030](../../../../docs/adr/0030-助手建长期记忆的知识块表.md) 规定 `memory.remember` 显式写入、`memory.search` 检索。向量存 `bytea`，余弦相似度在应用层计算，不依赖知识库的 pgvector。
+[ADR-0030](../../../../docs/adr/0030-助手建长期记忆的知识块表.md) 规定 `memory.remember` 显式写入、`memory.search` 检索。默认将向量存 `bytea` 并在应用层计算余弦相似度，不依赖知识库的 pgvector；启用独立 Milvus 2.5 向量库（`ASSISTANT_VECTOR_ENGINE=milvus` 及独立连接参数，见 [ADR-0073](../../../../docs/adr/0073-向量数据库扩展支持Milvus.md)）时，经 `LongTermStore` 端口切换为 `MilvusLongTermStore`，在 `dt_assistant_memory_embeddings_<dim>` 集合中执行带 `scope`、`owner_id`、`embedding_space_id` 严格过滤的 `HNSW` + `COSINE` 检索，关系表仍作为正文与元数据真源，并支持历史 `bytea` 向量零模型开销平滑迁移。
 
-长期记忆按签名身份的归属范围检索。写入保留实际模型名，并保存本次请求使用的向量空间标识和向量校验值。旧版本写入、模型换端点或维数变化后，检索仅对已核验的同空间向量评分。每次最多扫描最近 2,000 条、补算 20 条，超过范围或依赖未完成时通过 `is_complete` 与说明告知调用者。文本保存成功后，`is_searchable` 表示本次写入是否取得当前空间的有效向量。
+长期记忆按签名身份的归属范围检索。写入保留实际模型名，并保存本次请求使用的向量空间标识和向量校验值。旧版本写入、模型换端点或维数变化后，检索仅对已核验的同空间向量评分。每次最多扫描最近 2,000 条（Milvus 路径按向量近邻召回并经关系水合核验）、补算 20 条，超过范围或依赖未完成时通过 `is_complete` 与说明告知调用者。文本保存成功后，`is_searchable` 表示本次写入是否取得当前空间的有效向量。

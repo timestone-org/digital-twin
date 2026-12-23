@@ -46,7 +46,7 @@ from knowledge_server.llm_purposes import PURPOSE_RERANK
 from knowledge_server.schema import SchemaFacts
 from knowledge_server.settings import DB_SCHEMA, ROLE_WORKER, Settings
 from lib.cache import Cache
-from lib.db import Database
+from lib.db import AsyncMilvusClient, Database
 from lib.idempotency import IdempotencyStore
 from lib.objectstore import ObjectStore, create_object_store
 from lib.resilience import CircuitBreaker
@@ -91,6 +91,7 @@ class Container:
     skills: SkillCatalog | None = None
     identity: IdentityRefresher | None = None  # 委托身份续签入口
     vector_database: Database | None = None  # 独立向量库连接池；同库时复用主库
+    vector_milvus_client: AsyncMilvusClient | None = None  # Milvus 向量客户端
 
     @property
     def vector_db(self) -> Database:
@@ -145,17 +146,38 @@ def _build_database(settings: Settings) -> Database:
 
 def _build_vector_database(
     settings: Settings, relational: Database
-) -> Database:
-    """按配置返回独立向量数据库连接池，同库部署时复用关系库。
+) -> Database | None:
+    """按配置返回独立向量数据库连接池，同库部署时复用关系库，Milvus 时留空。
 
     Args: settings, relational。
     """
+    if (
+        settings.vector_engine == "milvus"
+        and settings.has_dedicated_vector_db()
+    ):
+        return None
     if not settings.has_dedicated_vector_db():
         return relational
     return Database(
         dsn=settings.vector_dsn(),
         profile=settings.vector_pool_profile(),
         search_path=settings.vector_schema,
+    )
+
+
+def _build_vector_milvus_client(
+    settings: Settings,
+) -> AsyncMilvusClient | None:
+    """在启用独立 Milvus 向量库时构建异步客户端。Args: settings。"""
+    if (
+        settings.vector_engine != "milvus"
+        or not settings.has_dedicated_vector_db()
+    ):
+        return None
+    return AsyncMilvusClient(
+        dsn=settings.vector_dsn(),
+        profile=settings.vector_pool_profile(),
+        search_consistency_level=settings.vector_search_consistency,
     )
 
 
@@ -187,11 +209,13 @@ def build_container(
     chat_adapter = _chat_adapter(settings, clients)
     database = _build_database(settings)
     vector_database = _build_vector_database(settings, database)
+    vector_milvus_client = _build_vector_milvus_client(settings)
     return Container(
         settings=settings,
         skills=_build_skills(settings),
         database=database,
         vector_database=vector_database,
+        vector_milvus_client=vector_milvus_client,
         cache=cache,
         idempotency=IdempotencyStore.for_database_writes(
             cache, IDEMPOTENCY_NAMESPACE

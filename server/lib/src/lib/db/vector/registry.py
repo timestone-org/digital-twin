@@ -7,11 +7,13 @@ from types import MappingProxyType
 
 from sqlalchemy.engine import make_url
 
+from lib.db.vector.milvus import MilvusAdapter
 from lib.db.vector.pgvector import PgVectorAdapter
 from lib.db.vector.protocol import VectorDialectAdapter
 
 BUILTIN_VECTOR_ADAPTERS: tuple[VectorDialectAdapter, ...] = (
     PgVectorAdapter(),
+    MilvusAdapter(),
 )  # 内置向量引擎适配器元组
 
 

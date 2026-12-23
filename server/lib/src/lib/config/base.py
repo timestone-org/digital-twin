@@ -39,6 +39,7 @@ from lib.db.timeseries import (
     get_timeseries_adapter,
 )
 from lib.db.vector import (
+    MilvusConsistencyLevel,
     VectorDialectAdapter,
     VectorEndpoint,
     get_vector_adapter,
@@ -485,6 +486,7 @@ class VectorDbSettings(EnvSettings):
     vector_connect_timeout_s: float = 5.0
     vector_statement_timeout_ms: int = 5000
     vector_lock_timeout_ms: int = 3000
+    vector_search_consistency: MilvusConsistencyLevel = "Bounded"
 
     @field_validator("vector_engine")
     @classmethod

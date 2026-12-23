@@ -7,6 +7,7 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.db import AsyncMilvusClient
 from lib.errors import DependencyUnavailable
 from lib.logging import get_logger
 from lib.utils.timeutils import utcnow
@@ -116,10 +117,11 @@ async def resolve_runtime_state(
     *,
     should_bootstrap: bool = False,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> RuntimeEmbeddingState:
     """比对当前配置与持久化状态以确定运行状态。
 
-    Args: session, configured, should_bootstrap, vector_session。
+    Args: session, configured, should_bootstrap, vector_session, vector_client。
     """
     state = await point_semantic.read_state(session)
     if state is not None and state.active_signature is not None:
@@ -145,6 +147,7 @@ async def resolve_runtime_state(
         configured,
         should_bootstrap=should_bootstrap,
         vector_session=vector_session,
+        vector_client=vector_client,
     )
 
 
@@ -154,14 +157,20 @@ async def _bootstrap_runtime_state(
     *,
     should_bootstrap: bool,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> RuntimeEmbeddingState:
     """初始化尚无活动记录时的运行期嵌入状态。
 
-    Args: session, configured, should_bootstrap, vector_session。
+    Args: session, configured, should_bootstrap, vector_session, vector_client。
     """
-    dominant = await point_semantic.dominant_vector_signature(
-        session, vector_session=vector_session
-    )
+    if vector_client is not None:
+        dominant = await point_semantic.dominant_vector_signature(
+            session, vector_client=vector_client
+        )
+    else:
+        dominant = await point_semantic.dominant_vector_signature(
+            session, vector_session=vector_session
+        )
     if configured is None:
         return RuntimeEmbeddingState(
             active_signature=dominant,
@@ -278,10 +287,11 @@ async def read_status(
     ai: AiClient | None,
     *,
     vector_database: PointSessions | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> PointEmbeddingStatusOut:
     """查询点位智能搜索嵌入配置与索引进度。
 
-    Args: database, ai, vector_database。
+    Args: database, ai, vector_database, vector_client。
     """
     configured: PointEmbeddingProfile | None = None
     is_unavailable = ai is None
@@ -299,14 +309,24 @@ async def read_status(
             unavailable_note = "AI 服务暂不可用，请稍后重试"
     async with AsyncExitStack() as stack:
         session, vector_session = await _open_sessions(
-            stack, database, vector_database
+            stack,
+            database,
+            None if vector_client is not None else vector_database,
         )
-        runtime = await resolve_runtime_state(
-            session,
-            configured,
-            should_bootstrap=False,
-            vector_session=vector_session,
-        )
+        if vector_client is not None:
+            runtime = await resolve_runtime_state(
+                session,
+                configured,
+                should_bootstrap=False,
+                vector_client=vector_client,
+            )
+        else:
+            runtime = await resolve_runtime_state(
+                session,
+                configured,
+                should_bootstrap=False,
+                vector_session=vector_session,
+            )
         target_signature = (
             None
             if configured is None
@@ -316,12 +336,20 @@ async def read_status(
                 else runtime.storage_signature
             )
         )
-        stats = await point_semantic.index_stats(
-            session,
-            target_signature=target_signature,
-            active_signature=runtime.storage_signature,
-            vector_session=vector_session,
-        )
+        if vector_client is not None:
+            stats = await point_semantic.index_stats(
+                session,
+                target_signature=target_signature,
+                active_signature=runtime.storage_signature,
+                vector_client=vector_client,
+            )
+        else:
+            stats = await point_semantic.index_stats(
+                session,
+                target_signature=target_signature,
+                active_signature=runtime.storage_signature,
+                vector_session=vector_session,
+            )
     return _build_status_out(
         configured,
         runtime,
@@ -338,10 +366,11 @@ async def _apply_rebuild(
     actor: str,
     mode: PointEmbeddingRebuildMode,
     vector_session: AsyncSession | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> PointEmbeddingStatusOut:
     """应用全量重建或失败重试请求并统计进度。
 
-    Args: session, configured, actor, mode, vector_session。
+    Args: session, configured, actor, mode, vector_session, vector_client。
     """
     state = await point_semantic.lock_or_create_state(session)
     if (
@@ -351,9 +380,14 @@ async def _apply_rebuild(
         target_signature = point_semantic.storage_signature(
             configured.signature, state.rebuild_epoch
         )
-        retried = await point_semantic.reset_failed_cooldown(
-            session, target_signature, vector_session=vector_session
-        )
+        if vector_client is not None:
+            retried = await point_semantic.reset_failed_cooldown(
+                session, target_signature, vector_client=vector_client
+            )
+        else:
+            retried = await point_semantic.reset_failed_cooldown(
+                session, target_signature, vector_session=vector_session
+            )
         _logger.info(
             "point_embedding_retry_requested",
             "已触发失败点位向量重试",
@@ -382,12 +416,20 @@ async def _apply_rebuild(
             purpose=configured.purpose,
             model=configured.model_name,
         )
-    stats = await point_semantic.index_stats(
-        session,
-        target_signature=target_signature,
-        active_signature=target_signature,
-        vector_session=vector_session,
-    )
+    if vector_client is not None:
+        stats = await point_semantic.index_stats(
+            session,
+            target_signature=target_signature,
+            active_signature=target_signature,
+            vector_client=vector_client,
+        )
+    else:
+        stats = await point_semantic.index_stats(
+            session,
+            target_signature=target_signature,
+            active_signature=target_signature,
+            vector_session=vector_session,
+        )
     runtime = RuntimeEmbeddingState(
         active_signature=state.active_signature,
         storage_signature=target_signature,
@@ -407,10 +449,11 @@ async def trigger_rebuild(
     mode: PointEmbeddingRebuildMode = "full",
     wake: WakeCallback | None = None,
     vector_database: PointSessions | None = None,
+    vector_client: AsyncMilvusClient | None = None,
 ) -> PointEmbeddingStatusOut:
     """确认当前嵌入模型并触发向量重建或重试。
 
-    Args: database, ai, actor, mode, wake, vector_database。
+    Args: database, ai, actor, mode, wake, vector_database, vector_client。
     """
     if ai is None:
         raise DependencyUnavailable("当前部署未启用 AI 服务")
@@ -426,7 +469,9 @@ async def trigger_rebuild(
         )
     async with AsyncExitStack() as stack:
         session, vector_session = await _open_sessions(
-            stack, database, vector_database
+            stack,
+            database,
+            None if vector_client is not None else vector_database,
         )
         output = await _apply_rebuild(
             session,
@@ -434,6 +479,7 @@ async def trigger_rebuild(
             actor=actor,
             mode=mode,
             vector_session=vector_session,
+            vector_client=vector_client,
         )
     if wake is not None:
         try:

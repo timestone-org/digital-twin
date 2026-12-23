@@ -5,12 +5,14 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, status
 
 from lib.auth import CallerContext
+from lib.db import AsyncMilvusClient
 from lib.logging import bind_log_context, current_traceparent
 from lib.web import ApiResponse, ok
 from platform_server.ai_client import AiClient
 from platform_server.apps.collect.catalog import LLM_MANAGE, LLM_VIEW
 from platform_server.apps.collect.schemas.point_search import (
     PointEmbeddingRebuildIn,
+    PointEmbeddingRebuildMode,
     PointEmbeddingStatusOut,
 )
 from platform_server.apps.collect.services import (
@@ -42,6 +44,11 @@ def point_sessions(container: Container) -> PointSessions:
 def point_vector_sessions(container: Container) -> PointSessions:
     """获取点位语义向量读写的向量库会话工厂。Args: container。"""
     return container.resolved_vector_database
+
+
+def point_vector_client(container: Container) -> AsyncMilvusClient | None:
+    """获取容器装配的点位语义 Milvus 客户端。Args: container。"""
+    return container.vector_milvus_client
 
 
 def point_ai(container: Container) -> AiClient | None:
@@ -82,6 +89,15 @@ async def read_status(
 
     Args: container, _viewer。
     """
+    vector_client = point_vector_client(container)
+    if vector_client is not None:
+        return ok(
+            await state_service.read_status(
+                point_sessions(container),
+                point_ai(container),
+                vector_client=vector_client,
+            )
+        )
     return ok(
         await state_service.read_status(
             point_sessions(container),
@@ -100,6 +116,33 @@ async def _wake_worker(container: Container, mode: str) -> None:
             "mode": mode,
             "traceparent": current_traceparent(),
         },
+    )
+
+
+async def _trigger_rebuild(
+    container: Container, gate: WriteGate, mode: PointEmbeddingRebuildMode
+) -> PointEmbeddingStatusOut:
+    """按当前向量存储后端触发点位向量重建或失败重试。
+
+    Args: container, gate, mode。
+    """
+    vector_client = point_vector_client(container)
+    if vector_client is not None:
+        return await state_service.trigger_rebuild(
+            point_sessions(container),
+            point_ai(container),
+            actor=str(gate.caller.user_id),
+            mode=mode,
+            wake=lambda: _wake_worker(container, mode),
+            vector_client=vector_client,
+        )
+    return await state_service.trigger_rebuild(
+        point_sessions(container),
+        point_ai(container),
+        actor=str(gate.caller.user_id),
+        mode=mode,
+        wake=lambda: _wake_worker(container, mode),
+        vector_database=point_vector_sessions(container),
     )
 
 
@@ -122,13 +165,6 @@ async def rebuild_embeddings(
     result = await gate.run_once(
         endpoint=f"POST:{API_PREFIX}/llm-point-embeddings:rebuild",
         model=PointEmbeddingStatusOut,
-        action=lambda: state_service.trigger_rebuild(
-            point_sessions(container),
-            point_ai(container),
-            actor=str(gate.caller.user_id),
-            mode=mode,
-            wake=lambda: _wake_worker(container, mode),
-            vector_database=point_vector_sessions(container),
-        ),
+        action=lambda: _trigger_rebuild(container, gate, mode),
     )
     return ok(result, message="已启动点位向量重新生成")

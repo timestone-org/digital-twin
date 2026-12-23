@@ -17,7 +17,7 @@ from knowledge_server.apps.knowledge.services.ingest_pipeline import (
     mark_failed,
 )
 from knowledge_server.apps.knowledge.services.sources import SourceUnavailable
-from lib.db import Database
+from lib.db import AsyncMilvusClient, Database
 from lib.logging import (
     bind_log_context,
     get_logger,
@@ -59,14 +59,18 @@ class IngestConsumer:
         deps: IngestDeps,
         options: ConsumerOptions,
         vector_database: Database | None = None,
+        milvus_client: AsyncMilvusClient | None = None,
     ) -> None:
         """初始化摄取消费者。
 
-        Args: stream, database, deps, options, vector_database。
+        Args: stream, database, deps, options, vector_database, milvus_client。
         """
         self._stream = stream
         self._database = database
-        self._vector_database = vector_database or database
+        self._milvus_client = milvus_client
+        self._vector_database: Database | None = (
+            None if milvus_client is not None else (vector_database or database)
+        )
         self._deps = deps
         self._options = options
         self._is_stopping = False
@@ -220,7 +224,9 @@ class IngestConsumer:
             async with asyncio.timeout(self._options.timeout_s):
                 await ingest(
                     paired_session_factory(
-                        self._database, self._vector_database
+                        self._database,
+                        self._vector_database,
+                        milvus_client=self._milvus_client,
                     ),
                     self._deps,
                     document_id,

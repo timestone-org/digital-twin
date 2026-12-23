@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
 from knowledge_server.apps.knowledge.crud.session_route import (
+    MILVUS_CLIENT_KEY,
     VECTOR_SESSION_KEY,
     paired_session_factory,
 )
@@ -45,6 +46,11 @@ async def _request_transaction(
 
     Args: container。
     """
+    if container.vector_milvus_client is not None:
+        async with container.database.session() as session:
+            session.info[MILVUS_CLIENT_KEY] = container.vector_milvus_client
+            yield session
+        return
     vector = container.vector_db
     if vector is container.database:
         async with container.database.session() as session:
@@ -72,7 +78,11 @@ def get_sync_sessions(
     container: Annotated[Container, Depends(get_container)],
 ) -> Sessions:
     """提供来源同步使用的独立会话工厂。Args: container。"""
-    return paired_session_factory(container.database, container.vector_db)
+    return paired_session_factory(
+        container.database,
+        container.vector_database,
+        milvus_client=container.vector_milvus_client,
+    )
 
 
 def get_idempotency_key(

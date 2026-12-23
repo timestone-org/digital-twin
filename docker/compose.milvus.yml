@@ -1,0 +1,39 @@
+# 独立 Milvus 2.5 向量存储编排，可加入共享存储网络供应用服务访问。
+name: digitaltwin-milvus
+
+services:
+  milvus:
+    image: milvusdb/milvus:v2.5.27@sha256:ea3b924dfb2129fa2daca569eab657b4fcebc4baaed5706cf30d51e19d99b0c9
+    command: ['milvus', 'run', 'standalone']
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_USE_EMBED: 'true'
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+      TZ: UTC
+    ports:
+      - '${STORAGE_BIND_ADDRESS:-127.0.0.1}:${STORAGE_MILVUS_PORT:-19530}:19530'
+      - '${STORAGE_BIND_ADDRESS:-127.0.0.1}:${STORAGE_MILVUS_METRICS_PORT:-9091}:9091'
+    volumes:
+      - milvus-data:/var/lib/milvus
+      - ./milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -f
+        - http://127.0.0.1:9091/healthz
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  milvus-data:
+
+networks:
+  default:
+    name: ${STORAGE_NETWORK_NAME:-digitaltwin-storage}

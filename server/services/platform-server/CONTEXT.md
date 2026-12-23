@@ -500,6 +500,12 @@ apps/dashboard/crud/publish   三条只读查询：大屏清单、行版本、�
 平台只保存采集点位和派生索引。平台未配置 `PLATFORM_AI_BASE_URL` 或嵌入失败时，
 保留关键词搜索。无 AI 部署不注册索引任务，调用者也能用 `semantic=false` 关闭本次语义查询。
 只有启用后模型不可用时才显示降级原因。点位调用不传供应商密钥，失效的向量不参与召回。
+当 `PLATFORM_VECTOR_ENGINE=milvus` 且配置独立向量库连接时，点位语义索引透明路由至
+Milvus 2.5（`dt_point_embedding_meta` 元数据集合与按维度分表的
+`dt_point_embeddings_<dim>` 向量集合），保持相同的 CAS 覆盖守卫、60 秒失败冷却、
+`:rebuild` 重建代次与 RRF 混合召回口径；删点位与删数据源提交后尽力清理 Milvus 向量，
+Milvus 超时或不可达自动降级为纯关键词检索并显式标注原因（见
+[ADR-0073](../../../docs/adr/0073-向量数据库扩展支持Milvus.md)）。
 
 ## 报告模板与自动生成
 

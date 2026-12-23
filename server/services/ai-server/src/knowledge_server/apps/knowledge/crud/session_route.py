@@ -8,9 +8,20 @@ from typing import cast
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import Database, register_paired_session
+from knowledge_server.apps.knowledge.crud.milvus_vectors import (
+    milvus_purge_base_vectors,
+    milvus_purge_chunk_vectors,
+    milvus_purge_document_vectors,
+)
+from lib.db import (
+    AsyncMilvusClient,
+    Database,
+    after_commit,
+    register_paired_session,
+)
 
 VECTOR_SESSION_KEY = "knowledge.vector_session"  # 独立向量库会话上下文键
+MILVUS_CLIENT_KEY = "knowledge.milvus_client"  # Milvus 向量客户端上下文键
 
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
@@ -29,19 +40,48 @@ def vector_session_of(session: AsyncSession) -> AsyncSession:
     return bound if isinstance(bound, AsyncSession) else session
 
 
+def milvus_client_of(session: AsyncSession) -> AsyncMilvusClient | None:
+    """返回绑定到会话上下文的 Milvus 客户端，未绑定时返回空值。
+
+    Args: session。
+    """
+    info: object = getattr(session, "info", None)
+    if not isinstance(info, Mapping):
+        return None
+    bound: object = cast("Mapping[object, object]", info).get(MILVUS_CLIENT_KEY)
+    return bound if isinstance(bound, AsyncMilvusClient) else None
+
+
+def is_milvus_vector(session: AsyncSession) -> bool:
+    """判断当前会话是否通过 Milvus 存储知识库向量。Args: session。"""
+    return milvus_client_of(session) is not None
+
+
 def is_split_vector(session: AsyncSession) -> bool:
-    """判断当前会话是否与独立向量库会话分离。Args: session。"""
-    return vector_session_of(session) is not session
+    """判断当前会话是否与独立向量存储分离。Args: session。"""
+    return vector_session_of(session) is not session or is_milvus_vector(
+        session
+    )
 
 
 async def purge_chunk_vectors(
     session: AsyncSession, chunk_ids: Sequence[uuid.UUID]
 ) -> None:
-    """分库模式下从全部块与代际向量表清理指定知识块向量。
+    """分库模式下从全部块与代际向量存储清理指定知识块向量。
 
     Args: session, chunk_ids。
     """
     if not chunk_ids or not is_split_vector(session):
+        return
+    client = milvus_client_of(session)
+    if client is not None:
+        chunk_snapshot = tuple(chunk_ids)
+
+        async def _purge_milvus_chunks() -> None:
+            """事务提交后清理指定知识块对应的 Milvus 向量。"""
+            await milvus_purge_chunk_vectors(client, chunk_snapshot)
+
+        after_commit(session, _purge_milvus_chunks)
         return
     ids = list(chunk_ids)
     vector_session = vector_session_of(session)
@@ -71,6 +111,21 @@ async def purge_document_vectors(
     """
     if not is_split_vector(session):
         return
+    client = milvus_client_of(session)
+    if client is not None:
+        if not document_ids and not chunk_ids:
+            return
+        document_snapshot = tuple(document_ids)
+        chunk_snapshot = tuple(chunk_ids)
+
+        async def _purge_milvus_documents() -> None:
+            """事务提交后清理指定文档与分块对应的 Milvus 向量。"""
+            await milvus_purge_document_vectors(
+                client, document_snapshot, chunk_snapshot
+            )
+
+        after_commit(session, _purge_milvus_documents)
+        return
     await purge_chunk_vectors(session, chunk_ids)
     if not document_ids:
         return
@@ -93,11 +148,27 @@ async def purge_base_vectors(
     document_ids: Sequence[uuid.UUID],
     generation_ids: Sequence[uuid.UUID],
 ) -> None:
-    """分库模式下清理已删除知识库的全部 6 张向量表数据。
+    """分库模式下清理已删除知识库的全部向量存储数据。
 
     Args: session, base_id, document_ids, generation_ids。
     """
     if not is_split_vector(session):
+        return
+    client = milvus_client_of(session)
+    if client is not None:
+        document_snapshot = tuple(document_ids)
+        generation_snapshot = tuple(generation_ids)
+
+        async def _purge_milvus_base() -> None:
+            """事务提交后清理已删除知识库对应的全部 Milvus 向量。"""
+            await milvus_purge_base_vectors(
+                client,
+                base_id,
+                document_ids=document_snapshot,
+                generation_ids=generation_snapshot,
+            )
+
+        after_commit(session, _purge_milvus_base)
         return
     vector_session = vector_session_of(session)
     for table in ("kb_chunk_embeddings", "kb_chunk_embeddings_2048"):
@@ -134,13 +205,26 @@ async def purge_base_vectors(
 
 
 def paired_session_factory(
-    relational: Database, vector: Database
+    relational: Database,
+    vector: Database | None,
+    *,
+    milvus_client: AsyncMilvusClient | None = None,
 ) -> SessionFactory:
-    """构造配对关系库与向量库事务的会话工厂，确保关系库先于向量库提交。
+    """构造配对关系库与向量存储的会话工厂。
 
-    Args: relational, vector。
+    Args: relational, vector, milvus_client。
     """
-    if vector is relational:
+    if milvus_client is not None:
+
+        @asynccontextmanager
+        async def opened_milvus() -> AsyncGenerator[AsyncSession]:
+            """打开关系库会话并在会话上下文中绑定 Milvus 向量客户端。"""
+            async with relational.session() as session:
+                session.info[MILVUS_CLIENT_KEY] = milvus_client
+                yield session
+
+        return opened_milvus
+    if vector is None or vector is relational:
         return relational.session
 
     @asynccontextmanager

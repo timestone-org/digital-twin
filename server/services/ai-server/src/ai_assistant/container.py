@@ -34,7 +34,7 @@ from ai_assistant.upstream import (
 )
 from ai_server.model_runtime import ModelClientsFactory
 from lib.cache import Cache
-from lib.db import Database
+from lib.db import AsyncMilvusClient, Database
 from lib.idempotency import IdempotencyStore
 from lib.resilience import CircuitBreaker
 from llmcore import CatalogCache
@@ -63,6 +63,7 @@ class Container:
     workflow_model: GuardedModel
     skills: SkillCatalog | None = None
     identity: DelegatedIdentity | None = None
+    vector_client: AsyncMilvusClient | None = None  # 长期记忆独立 Milvus 客户端
 
 
 def _build_database(settings: Settings) -> Database:
@@ -186,6 +187,21 @@ def build_container(
         knowledge=_build_knowledge(settings, identity),
         catalog=clients.catalog,
         identity=identity,
+        vector_client=_build_vector_client(settings),
+    )
+
+
+def _build_vector_client(settings: Settings) -> AsyncMilvusClient | None:
+    """在启用独立 Milvus 向量库时装配长期记忆异步客户端。Args: settings。"""
+    if (
+        settings.vector_engine != "milvus"
+        or not settings.has_dedicated_vector_db()
+    ):
+        return None
+    return AsyncMilvusClient(
+        dsn=settings.vector_dsn(),
+        profile=settings.vector_pool_profile(),
+        search_consistency_level=settings.vector_search_consistency,
     )
 
 

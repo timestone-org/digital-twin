@@ -126,7 +126,7 @@ def _lexical_sql_predicates(
     return predicates
 
 
-async def _load_lexical_candidates(
+async def load_lexical_candidates(
     session: AsyncSession,
     *,
     source_id: uuid.UUID | None,
@@ -158,7 +158,7 @@ async def _load_lexical_candidates(
     return [to_catalog_point(point, source) for point, source in rows]
 
 
-def _lexical_rank(
+def lexical_rank(
     catalog: Sequence[CatalogPoint],
     *,
     query_lower: str,
@@ -388,7 +388,7 @@ async def split_search(
     limit: int = int(parameters["limit"])
     signature: str | None = parameters["signature"]
     candidates = max(_DEFAULT_CANDIDATES, limit)
-    lexical_catalog = await _load_lexical_candidates(
+    lexical_catalog = await load_lexical_candidates(
         session,
         source_id=source_id,
         query_lower=query_lower,
@@ -397,7 +397,7 @@ async def split_search(
         cap=max(_LEXICAL_SQL_CAP, candidates * 4),
     )
     by_id = {item.point_id: item for item in lexical_catalog}
-    lexical = _lexical_rank(
+    lexical = lexical_rank(
         lexical_catalog,
         query_lower=query_lower,
         compact_query=compact_query,
@@ -407,7 +407,7 @@ async def split_search(
     if signature is None:
         return (
             [
-                _row_dict(
+                format_search_row(
                     by_id[point_id],
                     is_exact=by_id[point_id].code.lower() == query_lower,
                     score=1.0 / (_RRF_CONSTANT + rank),
@@ -434,7 +434,7 @@ async def split_search(
         signature=signature,
         scoped_ids=scoped_ids,
     )
-    return _fuse_results(
+    return fuse_results(
         by_id,
         lexical=lexical,
         semantic=semantic,
@@ -444,7 +444,7 @@ async def split_search(
     )
 
 
-def _fuse_results(
+def fuse_results(
     by_id: dict[uuid.UUID, CatalogPoint],
     *,
     lexical: Sequence[tuple[uuid.UUID, int, bool]],
@@ -477,7 +477,7 @@ def _fuse_results(
     )
     return (
         [
-            _row_dict(
+            format_search_row(
                 by_id[point_id],
                 is_exact=by_id[point_id].code.lower() == query_lower,
                 score=score,
@@ -489,7 +489,7 @@ def _fuse_results(
     )
 
 
-def _row_dict(
+def format_search_row(
     item: CatalogPoint,
     *,
     is_exact: bool,

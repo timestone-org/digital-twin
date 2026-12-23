@@ -14,7 +14,10 @@ from knowledge_server.apps.knowledge.services.embedding.catalog import (
 from knowledge_server.apps.knowledge.services.reranking import close_reranker
 from knowledge_server.apps.speech.api import SPEECH_ROUTERS
 from knowledge_server.container import Container, build_container
-from knowledge_server.schema import read_schema_facts
+from knowledge_server.schema import (
+    read_milvus_schema_facts,
+    read_schema_facts,
+)
 from knowledge_server.settings import API_PREFIX, Settings
 from lib.lifespan import LifespanHook
 from lib.logging import configure_logging
@@ -100,16 +103,27 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.database.dispose,
             shutdown_order=99,
         ),
-        *(
-            ()
-            if container.vector_db is container.database
-            else (
-                LifespanHook(
-                    name="vector_database",
-                    shutdown=container.vector_db.dispose,
-                    shutdown_order=99,
-                ),
-            )
+        *_vector_shutdown_hooks(container),
+    )
+
+
+def _vector_shutdown_hooks(container: Container) -> tuple[LifespanHook, ...]:
+    """按向量存储类型构建对应的关停释放钩子。Args: container。"""
+    if container.vector_milvus_client is not None:
+        return (
+            LifespanHook(
+                name="vector_milvus_client",
+                shutdown=container.vector_milvus_client.dispose,
+                shutdown_order=99,
+            ),
+        )
+    if container.vector_db is container.database:
+        return ()
+    return (
+        LifespanHook(
+            name="vector_database",
+            shutdown=container.vector_db.dispose,
+            shutdown_order=99,
         ),
     )
 
@@ -118,7 +132,14 @@ def _read_schema_facts(container: Container) -> Callable[[], Awaitable[None]]:
     """构建启动时读取向量库结构信息的生命周期钩子。Args: container。"""
 
     async def read() -> None:
-        """读取数据库向量列结构信息。"""
+        """读取数据库向量列或 Milvus 集合结构信息。"""
+        if container.vector_milvus_client is not None:
+            await read_milvus_schema_facts(
+                container.vector_milvus_client,
+                container.schema,
+                container.settings.embedding_dimensions,
+            )
+            return
         await read_schema_facts(
             container.vector_db,
             container.schema,
@@ -140,11 +161,16 @@ def _prefetch_catalog(container: Container) -> Callable[[], Awaitable[None]]:
 
 def _probes(container: Container) -> tuple[ReadinessProbe, ...]:
     """构建知识库服务的就绪探针集合。Args: container。"""
-    extra: tuple[ReadinessProbe, ...] = (
-        ()
-        if container.vector_db is container.database
-        else (ReadinessProbe(name="vector", check=container.vector_db.ping),)
-    )
+    if container.vector_milvus_client is not None:
+        extra: tuple[ReadinessProbe, ...] = (
+            ReadinessProbe(
+                name="vector", check=container.vector_milvus_client.ping
+            ),
+        )
+    elif container.vector_db is not container.database:
+        extra = (ReadinessProbe(name="vector", check=container.vector_db.ping),)
+    else:
+        extra = ()
     return (
         ReadinessProbe(name="postgres", check=container.database.ping),
         *extra,

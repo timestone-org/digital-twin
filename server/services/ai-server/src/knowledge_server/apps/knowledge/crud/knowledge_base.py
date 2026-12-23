@@ -10,8 +10,12 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud import content_lock
+from knowledge_server.apps.knowledge.crud.milvus_vectors import (
+    milvus_unverified_vectors,
+)
 from knowledge_server.apps.knowledge.crud.session_route import (
     is_split_vector,
+    milvus_client_of,
     purge_base_vectors,
     vector_session_of,
 )
@@ -203,6 +207,9 @@ async def unverified_vectors(
     """一次探测缺少历史模型名的库是否确有原索引。Args: session, bases。"""
     if not bases:
         return set()
+    client = milvus_client_of(session)
+    if client is not None:
+        return await milvus_unverified_vectors(session, client, bases)
     if is_split_vector(session):
         chunk_rows = (
             await session.execute(

@@ -9,8 +9,16 @@ from sqlalchemy import and_, func, not_, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud import content_lock
+from knowledge_server.apps.knowledge.crud.milvus_vectors import (
+    milvus_count_vectors,
+    milvus_put_vectors,
+    milvus_remaining,
+    milvus_sweep,
+)
 from knowledge_server.apps.knowledge.crud.session_route import (
+    is_milvus_vector,
     is_split_vector,
+    milvus_client_of,
     vector_session_of,
 )
 from knowledge_server.apps.knowledge.crud.vector_format import (
@@ -26,6 +34,7 @@ from knowledge_server.apps.knowledge.models import (
 )
 from knowledge_server.settings import WIDE_EMBEDDING_DIMENSIONS
 from lib.db import (
+    MILVUS_CAPABILITIES,
     RowLockMode,
     clock_now_expr,
     count_where,
@@ -64,6 +73,10 @@ async def index_dimensions(
     session: AsyncSession, dimensions: int = 0
 ) -> int | None:
     """读取行向量、代次和摄取暂存的共同物理维数。Args: session, dimensions。"""
+    if is_milvus_vector(session):
+        if 1 <= dimensions <= MILVUS_CAPABILITIES.max_dimensions:
+            return dimensions
+        return None
     value = await vector_session_of(session).scalar(
         vector_statement(_VECTOR_WIDTH, dimensions)
     )
@@ -277,6 +290,9 @@ async def remaining(
     session: AsyncSession, job: ReembeddingJob, limit: int
 ) -> list[tuple[uuid.UUID, str]]:
     """按固定顺序读取尚无目标向量的原文。Args: session, job, limit。"""
+    client = milvus_client_of(session)
+    if client is not None:
+        return await milvus_remaining(session, client, job, limit)
     if is_split_vector(session):
         cursor_statement = text(
             "SELECT chunk_id FROM knowledge.kb_generation_embeddings "
@@ -330,6 +346,10 @@ async def put_vectors(
     """写入一批代次向量。Args: session, generation, rows。"""
     if not rows:
         return
+    client = milvus_client_of(session)
+    if client is not None:
+        await milvus_put_vectors(client, generation, rows)
+        return
     statement = text("""
         INSERT INTO knowledge.kb_generation_embeddings
             (generation_id,chunk_id,embedding)
@@ -354,6 +374,9 @@ async def count_vectors(
     session: AsyncSession, identity: uuid.UUID, dimensions: int = 0
 ) -> int:
     """读取目标代次实际写入量。Args: session, identity, dimensions。"""
+    client = milvus_client_of(session)
+    if client is not None:
+        return await milvus_count_vectors(client, identity, dimensions)
     statement = text(
         "SELECT count(*) FROM knowledge.kb_generation_embeddings "
         "WHERE generation_id=:id"
@@ -366,6 +389,9 @@ async def count_vectors(
 
 async def sweep(session: AsyncSession, limit: int) -> int:
     """分批移除未发布的失败、已取消或已替换代次的向量。Args: session, limit。"""
+    client = milvus_client_of(session)
+    if client is not None:
+        return await milvus_sweep(session, client, limit)
     if is_split_vector(session):
         return await _sweep_split(session, limit)
     legacy = await _sweep_layout(session, limit, limit, 0)

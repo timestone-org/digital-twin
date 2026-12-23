@@ -8,11 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from knowledge_server.apps.knowledge.crud.session_route import (
+    is_milvus_vector,
     vector_session_of,
 )
 from knowledge_server.orm import Base
 from knowledge_server.settings import DB_SCHEMA
 from lib.db import (
+    MILVUS_CAPABILITIES,
     acquire_tx_lock,
     clock_default,
     dialect_name_of,
@@ -86,6 +88,8 @@ async def supports_width(session: AsyncSession, width: int) -> bool:
 
     Args: session, width。
     """
+    if is_milvus_vector(session):
+        return 1 <= width <= MILVUS_CAPABILITIES.max_dimensions
     target = vector_session_of(session)
     result = await target.scalar(
         text("""
