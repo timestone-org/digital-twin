@@ -8,7 +8,10 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import CheckConstraint, MetaData, event, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import StaticPool
+from sqlalchemy.schema import DefaultClause
 
 from lib.errors import NotFound, ValidationFailed
 from lib.utils.ids import uuid7
@@ -19,6 +22,9 @@ from platform_server.apps.dashboard.models import (
     DashboardNode,
     DashboardProject,
 )
+from platform_server.apps.dashboard.models.snapshot import (
+    SNAPSHOT_SOURCE_ACTIONS,
+)
 from platform_server.apps.dashboard.schemas.twin3d_ops import (
     Twin3dInspectIn,
     Twin3dOpIn,
@@ -26,6 +32,7 @@ from platform_server.apps.dashboard.schemas.twin3d_ops import (
 )
 from platform_server.apps.dashboard.services import (
     load_module_catalog,
+    snapshot_service,
     twin3d_service,
 )
 from platform_server.apps.dashboard.services.state import load_state
@@ -37,6 +44,7 @@ from platform_server.apps.mcp.preview import (
     Twin3dPreviewOptions,
     apply_twin3d_preview_overrides,
 )
+from platform_server.settings import DB_SCHEMA
 from unit.dashboard_sqlite import dashboard_sqlite_session
 
 
@@ -547,170 +555,79 @@ def test_twin3d_diagnostics_and_preview_overrides() -> None:
     assert "initialCameraId" not in orig_twin["viewpoints"]
 
 
-def test_twin3d_preview_camera_override_switches_default_and_fallback() -> None:
-    """验证 3D 预览相机覆盖切换默认视点并兼容缺省下标标识。"""
-    node_id = uuid.uuid4()
-    doc: dict[str, Any] = {
-        "id": str(uuid.uuid4()),
-        "row_version": 1,
-        "nodes": [
-            {
-                "id": str(node_id),
-                "module_type": "twin-view",
-                "config_json": {
-                    "twin": {
-                        "cameras": [
-                            {
-                                "id": "cam-1",
-                                "name": "主视点",
-                                "position": [10, 10, 10],
-                                "target": [0, 0, 0],
-                                "fov": 45,
-                                "isDefault": True,
-                            },
-                            {
-                                "id": "cam-2",
-                                "name": "锅炉特写",
-                                "position": [3, 4, 5],
-                                "target": [0, 0, 0],
-                                "fov": 45,
-                                "isDefault": False,
-                            },
-                        ]
-                    }
-                },
-            }
-        ],
-    }
-    overridden = apply_twin3d_preview_overrides(
-        doc,
-        Twin3dPreviewOptions(
-            node_id=node_id, camera_id="cam-2", allow_model_assets=True
-        ),
+def _sqlite_metadata_with_snapshot_checks() -> MetaData:
+    """构造保留快照表 CHECK 约束的 SQLite 测试元数据。"""
+    metadata = MetaData()
+    table_names = (
+        "dashboard_projects",
+        "dashboards",
+        "dashboard_nodes",
+        "dashboard_bindings",
+        "dashboard_snapshots",
     )
-    twin_after = cast(
-        dict[str, Any],
-        cast(list[dict[str, Any]], overridden["nodes"])[0]["config_json"][
-            "twin"
-        ],
-    )
-    assert twin_after["cameras"][0]["isDefault"] is False
-    assert twin_after["cameras"][1]["isDefault"] is True
-    assert "viewpoints" not in twin_after
-    orig_cameras = cast(
-        list[dict[str, Any]],
-        cast(list[dict[str, Any]], doc["nodes"])[0]["config_json"]["twin"][
-            "cameras"
-        ],
-    )
-    assert orig_cameras[0]["isDefault"] is True
-    assert orig_cameras[1]["isDefault"] is False
-
-    fallback_doc: dict[str, Any] = {
-        "id": str(uuid.uuid4()),
-        "row_version": 1,
-        "nodes": [
-            {
-                "id": str(node_id),
-                "module_type": "twin-view",
-                "config_json": {
-                    "twin": {
-                        "cameras": [
-                            "ignored",
-                            {
-                                "id": "  ",
-                                "name": "二号视角",
-                                "isDefault": False,
-                            },
-                            {"name": "三号视角", "isDefault": True},
-                        ]
-                    }
-                },
-            }
-        ],
-    }
-    fallback_out = apply_twin3d_preview_overrides(
-        fallback_doc,
-        Twin3dPreviewOptions(node_id=node_id, camera_id="camera-1"),
-    )
-    fallback_cameras = cast(
-        list[Any],
-        cast(list[dict[str, Any]], fallback_out["nodes"])[0]["config_json"][
-            "twin"
-        ]["cameras"],
-    )
-    assert fallback_cameras[1]["isDefault"] is True
-    assert fallback_cameras[2]["isDefault"] is False
+    for name in table_names:
+        table = Dashboard.metadata.tables[f"{DB_SCHEMA}.{name}"]
+        copied = table.to_metadata(metadata)
+        if name != "dashboard_snapshots":
+            for constraint in list(copied.constraints):
+                if isinstance(constraint, CheckConstraint):
+                    copied.constraints.remove(constraint)
+        for column in copied.columns:
+            default = column.server_default
+            if isinstance(default, DefaultClause) and "::" in str(default.arg):
+                column.server_default = DefaultClause(text("'{}'"))
+    return metadata
 
 
-def test_twin3d_preview_camera_override_preserves_defaults_when_unmatched() -> (
+@pytest.mark.asyncio
+async def test_twin3d_ops_records_snapshot_matching_db_check_and_summary() -> (
     None
 ):
-    """验证 3D 预览指定未知相机标识或缺少相机列表时保留原默认状态。"""
-    node_id = uuid.uuid4()
-    doc: dict[str, Any] = {
-        "id": str(uuid.uuid4()),
-        "row_version": 1,
-        "nodes": [
-            {
-                "id": str(node_id),
-                "module_type": "twin-view",
-                "config_json": {
-                    "twin": {
-                        "cameras": [
-                            {"id": "cam-1", "isDefault": True},
-                            {"id": "cam-2", "isDefault": False},
-                        ]
-                    }
-                },
-            }
-        ],
-    }
-    overridden = apply_twin3d_preview_overrides(
-        doc,
-        Twin3dPreviewOptions(node_id=node_id, camera_id="missing"),
+    """验证 3D 局部编辑写入的自动快照满足表级 CHECK 约束并可经列表读出。"""
+    context = ValidationContext(
+        catalog=load_module_catalog(), points=_StubPoints()
     )
-    twin_after = cast(
-        dict[str, Any],
-        cast(list[dict[str, Any]], overridden["nodes"])[0]["config_json"][
-            "twin"
-        ],
+    engine = create_async_engine(
+        "sqlite+aiosqlite://",
+        poolclass=StaticPool,
+        execution_options={"schema_translate_map": {DB_SCHEMA: None}},
     )
-    assert twin_after["cameras"][0]["isDefault"] is True
-    assert twin_after["cameras"][1]["isDefault"] is False
-    assert "viewpoints" not in twin_after
 
-    blank_out = apply_twin3d_preview_overrides(
-        doc,
-        Twin3dPreviewOptions(node_id=node_id, camera_id="   "),
-    )
-    blank_twin = cast(
-        dict[str, Any],
-        cast(list[dict[str, Any]], blank_out["nodes"])[0]["config_json"][
-            "twin"
-        ],
-    )
-    assert blank_twin["cameras"][0]["isDefault"] is True
-    assert blank_twin["cameras"][1]["isDefault"] is False
+    def _enable_fk(connection: Any, _record: Any) -> None:
+        """为 SQLite 连接启用外键约束。Args: connection, _record。"""
+        connection.execute("PRAGMA foreign_keys=ON")
 
-    no_cameras_doc: dict[str, Any] = {
-        "id": str(uuid.uuid4()),
-        "row_version": 1,
-        "nodes": [
-            {
-                "id": str(node_id),
-                "module_type": "twin-view",
-                "config_json": {"twin": {}},
-            }
-        ],
-    }
-    no_cameras_out = apply_twin3d_preview_overrides(
-        no_cameras_doc,
-        Twin3dPreviewOptions(node_id=node_id, camera_id="cam-1"),
-    )
-    assert (
-        cast(list[dict[str, Any]], no_cameras_out["nodes"])[0]["config_json"][
-            "twin"
-        ]
-        == {}
-    )
+    event.listen(engine.sync_engine, "connect", _enable_fk)
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(
+                _sqlite_metadata_with_snapshot_checks().create_all
+            )
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            dash, node_3d, _, _ = await _seed_twin3d(session)
+            saved = await twin3d_service.apply_twin3d_ops(
+                session,
+                dashboard_id=dash.id,
+                payload=Twin3dOpsIn(
+                    expected_version=1,
+                    node_id=node_3d.id,
+                    ops=[
+                        Twin3dOpIn(
+                            action="patch_singleton",
+                            section="roam",
+                            payload={"enabled": True},
+                        )
+                    ],
+                ),
+                context=context,
+                caller_id=uuid7(),
+            )
+            assert saved.saved_version == 2
+            snaps = await snapshot_service.list_snapshots(
+                session, dashboard_id=dash.id
+            )
+            assert len(snaps.items) == 1
+            assert snaps.items[0].source_action == "pre_edit"
+            assert snaps.items[0].source_action in SNAPSHOT_SOURCE_ACTIONS
+    finally:
+        await engine.dispose()

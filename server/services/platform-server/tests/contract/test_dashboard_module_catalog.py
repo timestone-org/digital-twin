@@ -13,6 +13,12 @@ from platform_server.apps.dashboard.schemas.module_type import (
     ModuleChrome,
     ModuleRegion,
 )
+from platform_server.apps.dashboard.services.binding_remap import (
+    supports_binding_remap,
+)
+from platform_server.apps.dashboard.services.config_row_service import (
+    REGULAR_ARRAY_BINDING_SLOTS,
+)
 from platform_server.apps.dashboard.services.module_catalog import CATALOG_FILE
 from platform_server.apps.dashboard.source_kinds import (
     COMPUTE_OPS,
@@ -339,3 +345,35 @@ def test_content_keys_only_name_keys_the_module_actually_has() -> None:
         if key not in {field["key"] for field in module["config_schema"]}
     ]
     assert offenders == []
+
+
+def test_regular_config_row_binding_slot_map_matches_catalog() -> None:
+    """验证常规模块配置数组到绑定槽映射表与模块清单完全一致。"""
+    modules = {module["type"]: module for module in catalog_json()["modules"]}
+    for (module_type, cfg_key), slot_key in REGULAR_ARRAY_BINDING_SLOTS.items():
+        module = modules[module_type]
+        array_cfg_keys = {
+            field["key"]
+            for field in module["config_schema"]
+            if field["type"] == "array"
+        }
+        array_binding_keys = {
+            spec["key"] for spec in module["bindings"] if spec.get("is_array")
+        }
+        assert cfg_key in array_cfg_keys
+        assert slot_key in array_binding_keys
+
+    expected_regular_slots = {
+        (module["type"], spec["key"])
+        for module in modules.values()
+        if not supports_binding_remap(module["type"])
+        for spec in module["bindings"]
+        if spec.get("is_array") and spec.get("is_entity_pinned")
+    }
+    mapped_regular_slots = {
+        (module_type, slot_key)
+        for (module_type, _cfg_key), slot_key in (
+            REGULAR_ARRAY_BINDING_SLOTS.items()
+        )
+    }
+    assert mapped_regular_slots == expected_regular_slots

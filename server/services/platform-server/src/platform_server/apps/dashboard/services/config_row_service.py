@@ -5,7 +5,8 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from copy import deepcopy
-from typing import Any, cast
+from dataclasses import dataclass, field
+from typing import Any, Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
@@ -51,6 +52,52 @@ from platform_server.apps.dashboard.services.state import (
 _TWIN2D_COLLECTIONS = frozenset(  # 支持按实体增删的 2D 子文档数组路径
     {"twin2d.nodes", "twin2d.edges", "twin2d.styles"}
 )
+# 常规模块配置数组键到数组绑定槽名的映射
+REGULAR_ARRAY_BINDING_SLOTS: dict[tuple[str, str], str] = {
+    ("bar-chart", "items"): "barValues",
+    ("calendar-heat", "metrics"): "dayValues",
+    ("data-card", "cells"): "cellValues",
+    ("data-table", "rows"): "cellValues",
+    ("gauge-card", "items"): "gaugeValues",
+    ("geo-map", "markers"): "markerValues",
+    ("info-card", "items"): "cardValues",
+    ("info-list", "items"): "listValues",
+    ("pie-chart", "slices"): "sliceValues",
+    ("radar-chart", "indicators"): "axisValues",
+    ("trend-chart", "series"): "seriesValues",
+}
+
+
+@dataclass(frozen=True)
+class _RegularBindingRewrite:
+    """封装常规数组槽键删除重排与派生输入改写计划。"""
+
+    field_keys: dict[uuid.UUID, str | None] = field(
+        default_factory=dict[uuid.UUID, str | None]
+    )
+    computes: dict[uuid.UUID, dict[str, Any]] = field(
+        default_factory=dict[uuid.UUID, dict[str, Any]]
+    )
+
+    @property
+    def has_changes(self) -> bool:
+        """判断是否存在待落库的常规绑定改写。"""
+        return bool(self.field_keys or self.computes)
+
+
+def _resolve_regular_binding_slot(
+    module_type: str, field_key: str, catalog: ModuleCatalog
+) -> str | None:
+    """将常规模块配置数组键解析为对应的数组绑定槽名。
+
+    Args: module_type, field_key, catalog。
+    """
+    mapped = REGULAR_ARRAY_BINDING_SLOTS.get((module_type, field_key))
+    if mapped is not None:
+        return mapped
+    if field_key in catalog.slots(module_type).array_fields:
+        return field_key
+    return None
 
 
 def _fail_row(field: str, code: str, message: str) -> ValidationFailed:
@@ -150,81 +197,163 @@ def _locate_remove_index(
     return index
 
 
-def _analyze_regular_impacts(
-    bindings: Sequence[DashboardBinding],
-    field_key: str,
+def _shift_slot_key(
+    raw_key: str,
+    binding_slot: str,
     action: str,
     affected_index: int,
-) -> tuple[list[ConfigRowBindingImpactOut], dict[uuid.UUID, str | None]]:
-    """分析常规模块数组增删对按数组索引寻址的绑定槽位影响。
+) -> tuple[Literal["unchanged", "dropped", "reindexed"], str | None]:
+    """按配置行增删计算单个绑定槽键的位移结论与目标键名。
 
-    Args: bindings, field_key, action, affected_index。
+    Args: raw_key, binding_slot, action, affected_index。
+    """
+    parsed = parse_field_key(raw_key)
+    if (
+        parsed is None
+        or parsed.array_index is None
+        or parsed.slot != binding_slot
+    ):
+        return "unchanged", raw_key
+    sub = f".{parsed.sub_key}" if parsed.sub_key else ""
+    if action == "remove":
+        if parsed.array_index == affected_index:
+            return "dropped", None
+        if parsed.array_index > affected_index:
+            return "reindexed", f"{parsed.slot}[{parsed.array_index - 1}]{sub}"
+        return "unchanged", raw_key
+    if parsed.array_index >= affected_index:
+        return "reindexed", f"{parsed.slot}[{parsed.array_index + 1}]{sub}"
+    return "unchanged", raw_key
+
+
+def _analyze_compute_inputs(
+    binding: DashboardBinding,
+    binding_slot: str,
+    action: str,
+    affected_index: int,
+) -> tuple[list[ConfigRowBindingImpactOut], dict[str, Any] | None]:
+    """分析保留的派生绑定输入槽引用在配置行增删后的影响与改写。
+
+    Args: binding, binding_slot, action, affected_index。
+    """
+    if binding.source_kind != "computed" or not isinstance(
+        binding.compute_json, dict
+    ):
+        return [], None
+    raw_inputs = binding.compute_json.get("inputs")
+    if not isinstance(raw_inputs, list):
+        return [], None
+    impacts: list[ConfigRowBindingImpactOut] = []
+    next_inputs: list[object] = []
+    has_changed = False
+    for raw_item in cast(list[object], raw_inputs):
+        if not isinstance(raw_item, str):
+            next_inputs.append(raw_item)
+            continue
+        outcome, next_key = _shift_slot_key(
+            raw_item, binding_slot, action, affected_index
+        )
+        if outcome == "dropped":
+            impacts.append(
+                ConfigRowBindingImpactOut(
+                    binding_id=binding.id,
+                    field_key=f"{binding.field_key}.compute_json.inputs",
+                    impact="dropped",
+                    new_field_key=None,
+                    message=f"删除该配置行将使派生输入 {raw_item} 失效",
+                )
+            )
+            next_inputs.append(raw_item)
+        elif outcome == "reindexed" and next_key is not None:
+            impacts.append(
+                ConfigRowBindingImpactOut(
+                    binding_id=binding.id,
+                    field_key=f"{binding.field_key}.compute_json.inputs",
+                    impact="reindexed",
+                    new_field_key=next_key,
+                    message=f"派生输入槽键将调整为 {next_key}",
+                )
+            )
+            next_inputs.append(next_key)
+            has_changed = True
+        else:
+            next_inputs.append(raw_item)
+    if not has_changed:
+        return impacts, None
+    updated = deepcopy(binding.compute_json)
+    updated["inputs"] = next_inputs
+    return impacts, updated
+
+
+def _analyze_regular_impacts(
+    bindings: Sequence[DashboardBinding],
+    binding_slot: str,
+    action: str,
+    affected_index: int,
+) -> tuple[list[ConfigRowBindingImpactOut], _RegularBindingRewrite]:
+    """分析常规模块数组增删对数组绑定槽及派生输入引用的影响。
+
+    Args: bindings, binding_slot, action, affected_index。
     """
     impacts: list[ConfigRowBindingImpactOut] = []
-    rewrite: dict[uuid.UUID, str | None] = {}
+    field_keys: dict[uuid.UUID, str | None] = {}
+    computes: dict[uuid.UUID, dict[str, Any]] = {}
     for binding in bindings:
-        parsed = parse_field_key(binding.field_key)
-        if parsed is None or parsed.array_index is None:
-            continue
-        if parsed.slot != field_key:
-            continue
-        sub = f".{parsed.sub_key}" if parsed.sub_key else ""
-        if action == "remove":
-            if parsed.array_index == affected_index:
-                impacts.append(
-                    ConfigRowBindingImpactOut(
-                        binding_id=binding.id,
-                        field_key=binding.field_key,
-                        impact="dropped",
-                        new_field_key=None,
-                        message="删除该配置行将移除其关联绑定",
-                    )
+        outcome, next_key = _shift_slot_key(
+            binding.field_key, binding_slot, action, affected_index
+        )
+        if outcome == "dropped":
+            impacts.append(
+                ConfigRowBindingImpactOut(
+                    binding_id=binding.id,
+                    field_key=binding.field_key,
+                    impact="dropped",
+                    new_field_key=None,
+                    message="删除该配置行将移除其关联绑定",
                 )
-                rewrite[binding.id] = None
-            elif parsed.array_index > affected_index:
-                next_key = f"{parsed.slot}[{parsed.array_index - 1}]{sub}"
-                impacts.append(
-                    ConfigRowBindingImpactOut(
-                        binding_id=binding.id,
-                        field_key=binding.field_key,
-                        impact="reindexed",
-                        new_field_key=next_key,
-                        message=f"后续配置行绑定槽键将前移为 {next_key}",
-                    )
-                )
-                rewrite[binding.id] = next_key
-        elif parsed.array_index >= affected_index:
-            next_key = f"{parsed.slot}[{parsed.array_index + 1}]{sub}"
+            )
+            field_keys[binding.id] = None
+            continue
+        if outcome == "reindexed" and next_key is not None:
+            direction = "前移" if action == "remove" else "顺延"
             impacts.append(
                 ConfigRowBindingImpactOut(
                     binding_id=binding.id,
                     field_key=binding.field_key,
                     impact="reindexed",
                     new_field_key=next_key,
-                    message=f"插入行后的绑定槽键将顺延为 {next_key}",
+                    message=f"配置行绑定槽键将{direction}为 {next_key}",
                 )
             )
-            rewrite[binding.id] = next_key
-    return impacts, rewrite
+            field_keys[binding.id] = next_key
+        compute_impacts, next_compute = _analyze_compute_inputs(
+            binding, binding_slot, action, affected_index
+        )
+        impacts.extend(compute_impacts)
+        if next_compute is not None:
+            computes[binding.id] = next_compute
+    return impacts, _RegularBindingRewrite(
+        field_keys=field_keys, computes=computes
+    )
 
 
 async def _apply_regular_binding_rewrite(
     session: AsyncSession,
     bindings: Sequence[DashboardBinding],
-    rewrite: dict[uuid.UUID, str | None],
+    rewrite: _RegularBindingRewrite,
 ) -> None:
-    """安全执行常规数组绑定的删除与两阶段槽键重排以防唯一键碰撞。
+    """安全执行常规数组绑定的删除、两阶段槽键重排与派生输入改写。
 
     Args: session, bindings, rewrite。
     """
     by_id = {binding.id: binding for binding in bindings}
-    for binding_id, target_key in rewrite.items():
+    for binding_id, target_key in rewrite.field_keys.items():
         if target_key is None and binding_id in by_id:
             await session.delete(by_id[binding_id])
     await session.flush()
     reindexed = [
         (by_id[binding_id], target_key)
-        for binding_id, target_key in rewrite.items()
+        for binding_id, target_key in rewrite.field_keys.items()
         if target_key is not None and binding_id in by_id
     ]
     for index, (binding, _) in enumerate(reindexed):
@@ -233,7 +362,13 @@ async def _apply_regular_binding_rewrite(
         await session.flush()
     for binding, target_key in reindexed:
         binding.field_key = target_key
-    if reindexed:
+    for binding_id, next_compute in rewrite.computes.items():
+        if binding_id in by_id:
+            row = by_id[binding_id]
+            row.compute_json = next_compute
+            if hasattr(row, "_sa_instance_state"):
+                flag_modified(row, "compute_json")
+    if reindexed or rewrite.computes:
         await session.flush()
 
 
@@ -319,15 +454,16 @@ def _evaluate_binding_impacts(
     configs: tuple[dict[str, Any], dict[str, Any]],
     payload: MutateConfigRowsIn,
     affected_index: int,
+    catalog: ModuleCatalog,
 ) -> tuple[
     list[ConfigRowBindingImpactOut],
     BindingRemapPlan | None,
     list[uuid.UUID],
-    dict[uuid.UUID, str | None],
+    _RegularBindingRewrite,
 ]:
     """统一评估配置行增删对孪生重映射或常规数组槽位绑定的影响。
 
-    Args: node, node_bindings, configs, payload, affected_index。
+    Args: node, node_bindings, configs, payload, affected_index, catalog。
     """
     previous_config, next_config = configs
     if supports_binding_remap(node.module_type):
@@ -369,9 +505,14 @@ def _evaluate_binding_impacts(
             )
             for move in remap_plan.moves
         )
-        return impacts, remap_plan, dropped_ids, {}
+        return impacts, remap_plan, dropped_ids, _RegularBindingRewrite()
+    binding_slot = _resolve_regular_binding_slot(
+        node.module_type, payload.field_key, catalog
+    )
+    if binding_slot is None:
+        return [], None, [], _RegularBindingRewrite()
     impacts, regular_rewrite = _analyze_regular_impacts(
-        node_bindings, payload.field_key, payload.action, affected_index
+        node_bindings, binding_slot, payload.action, affected_index
     )
     return impacts, None, [], regular_rewrite
 
@@ -386,7 +527,7 @@ async def _persist_row_mutation(
         Sequence[DashboardBinding],
         BindingRemapPlan | None,
         Sequence[uuid.UUID],
-        dict[uuid.UUID, str | None],
+        _RegularBindingRewrite,
     ],
     caller_id: uuid.UUID | None,
 ) -> int:
@@ -423,7 +564,7 @@ async def _persist_row_mutation(
             await apply_db_binding_remap(session, surviving, remap_plan)
     elif remap_plan is not None and remap_plan.has_changes:
         await apply_db_binding_remap(session, node_bindings, remap_plan)
-    elif regular_rewrite:
+    elif regular_rewrite.has_changes:
         await _apply_regular_binding_rewrite(
             session, node_bindings, regular_rewrite
         )
@@ -514,6 +655,7 @@ async def mutate_config_rows(
             (previous_config, next_config),
             payload,
             affected_index,
+            catalog,
         )
     )
     dropped_impacts = [item for item in impacts if item.impact == "dropped"]

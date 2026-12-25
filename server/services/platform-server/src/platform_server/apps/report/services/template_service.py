@@ -38,6 +38,7 @@ def to_output(row: ReportTemplate) -> ReportTemplateOut:
         metrics=body.metrics,
         page_json=body.page_json,
         api_sources=body.api_sources,
+        collect_sources=body.collect_sources,
     )
 
 
