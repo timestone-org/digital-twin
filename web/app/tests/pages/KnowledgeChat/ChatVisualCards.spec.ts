@@ -30,6 +30,7 @@ vi.mock('echarts', () => ({
   init: echartsMocks.init,
 }))
 
+import { DtModal } from '@dt/ui'
 import AiReplyBody from '@/components/ai/AiReplyBody.vue'
 import ChatChartCard from '@/pages/KnowledgeChat/components/ChatChartCard.vue'
 import ChatDiagramCard from '@/pages/KnowledgeChat/components/ChatDiagramCard.vue'
@@ -143,6 +144,119 @@ describe('ChatDiagramCard', () => {
     expect(wrapper.text()).toContain('Mermaid 语法解析失败')
     expect(wrapper.find('pre code').text()).toContain('flowchart TD')
     wrapper.unmount()
+  })
+
+  /** 验证切到源码再切回图形时保留已渲染 SVG 并维持实时主题变更响应。 */
+  it('切换查看源码再切回图形后保留已渲染图形并持续响应主题变更', async () => {
+    mermaidMocks.renderMermaidSvg.mockImplementation(() => {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.setAttribute('data-ok', '1')
+      return Promise.resolve({
+        svgNode: svg,
+        svgMarkup: '<svg data-ok="1"></svg>',
+      })
+    })
+    const wrapper = mount(ChatDiagramCard, {
+      attachTo: document.body,
+      props: {
+        diagram: {
+          kind: 'diagram.mermaid.v1',
+          title: '冷机排查流程',
+          code: 'flowchart TD\n  A["监测"] --> B["处理"]',
+          diagram_type: 'flowchart-v2',
+        },
+      },
+    })
+    try {
+      await flushPromises()
+      expect(wrapper.find('.ai-diagram__viewport').isVisible()).toBe(true)
+      expect(wrapper.find('.ai-diagram__stage svg[data-ok="1"]').exists()).toBe(
+        true,
+      )
+
+      await wrapper.find('button[aria-label="查看源码"]').trigger('click')
+      expect(wrapper.find('pre.ai-diagram__code code').text()).toContain(
+        'flowchart TD',
+      )
+      const hiddenViewport = wrapper.find('.ai-diagram__viewport')
+      expect(!hiddenViewport.exists() || !hiddenViewport.isVisible()).toBe(true)
+
+      await wrapper.find('button[aria-label="查看图形"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.ai-diagram__viewport').isVisible()).toBe(true)
+      expect(wrapper.find('.ai-diagram__stage svg[data-ok="1"]').exists()).toBe(
+        true,
+      )
+
+      const callsBeforeTheme = mermaidMocks.renderMermaidSvg.mock.calls.length
+      document.documentElement.style.color = 'rgb(17, 34, 51)'
+      await vi.waitFor(() => {
+        expect(mermaidMocks.renderMermaidSvg).toHaveBeenCalledTimes(
+          callsBeforeTheme + 1,
+        )
+      })
+      document.documentElement.style.color = 'rgb(68, 85, 102)'
+      await vi.waitFor(() => {
+        expect(mermaidMocks.renderMermaidSvg).toHaveBeenCalledTimes(
+          callsBeforeTheme + 2,
+        )
+      })
+    } finally {
+      document.documentElement.style.removeProperty('color')
+      wrapper.unmount()
+    }
+  })
+
+  /** 验证全屏预览弹窗按宽幅尺寸属性渲染且不触发无关属性警告。 */
+  it('全屏预览弹窗采用宽幅宽度且不向 DtModal 传递无效属性', async () => {
+    const warnSpy = vi
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined)
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('data-ok', '1')
+    mermaidMocks.renderMermaidSvg.mockResolvedValue({
+      svgNode: svg,
+      svgMarkup: '<svg data-ok="1"></svg>',
+    })
+    const wrapper = mount(ChatDiagramCard, {
+      attachTo: document.body,
+      props: {
+        diagram: {
+          kind: 'diagram.mermaid.v1',
+          title: '全屏预览流程',
+          code: 'flowchart TD\n  A["起"] --> B["止"]',
+          diagram_type: 'flowchart-v2',
+        },
+      },
+    })
+    try {
+      await flushPromises()
+      await wrapper.find('button[aria-label="全屏预览"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.findComponent(DtModal).props('width')).toBe(
+        'min(72rem, 92vw)',
+      )
+      expect(document.body.querySelector('.dt-modal__panel')).not.toBeNull()
+      const extraneousWarnings = warnSpy.mock.calls.filter((args) =>
+        args.some(
+          (item) =>
+            typeof item === 'string' &&
+            item.includes('Extraneous non-props attributes (size)'),
+        ),
+      )
+      expect(extraneousWarnings).toHaveLength(0)
+
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '.dt-modal__head button[aria-label="关闭"]',
+        )
+        ?.click()
+      await flushPromises()
+      expect(document.body.querySelector('.dt-modal__panel')).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

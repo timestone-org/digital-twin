@@ -1,10 +1,17 @@
 /** @fileoverview 依据已落库工具调用和对应回执恢复实时点位、流程图与图表卡片。 */
+import type { AssistantStep } from '@dt/contracts'
+
 import {
   emptyLog,
   withStep,
   type ConversationLog,
 } from '@/features/ai/conversationLog'
+import {
+  followingReceipts,
+  replayClientSteps,
+} from '@/features/ai/replayClientSteps'
 import { replayedLog, type Replayable } from '@/features/ai/replayLog'
+import type { RunnerStep } from '@/features/ai/turnRunner'
 import { WATCH_POINT, parseLivePoint } from './liveTools'
 import {
   RENDER_CHART,
@@ -19,6 +26,13 @@ interface RememberedCall {
   nodeKey?: string | undefined
 }
 
+/** 助手消息中与可视化卡片重建相关的调用分类结果。 */
+interface CardReceiptSummary {
+  reconstructedIds: Set<string>
+  reconstructedNames: Set<string>
+  mismatchedWatchIds: Set<string>
+}
+
 // 需要在历史回放中重建可视化卡片的工具名集合
 const CARD_TOOL_NAMES = new Set<string>([
   WATCH_POINT,
@@ -27,42 +41,89 @@ const CARD_TOOL_NAMES = new Set<string>([
 ])
 
 /**
+ * 统计当前助手消息中可重建卡片的调用标识、工具名及不匹配的实时点位调用标识。
+ * @param currentCalls 当前助手消息记录的卡片类工具调用
+ * @param receipts 紧随其后的工具回执映射
+ */
+function summarizeCardReceipts(
+  currentCalls: ReadonlyMap<string, RememberedCall>,
+  receipts: ReadonlyMap<string, string>,
+): CardReceiptSummary {
+  const reconstructedIds = new Set<string>()
+  const reconstructedNames = new Set<string>()
+  const mismatchedWatchIds = new Set<string>()
+  for (const [id, info] of currentCalls) {
+    const receipt = receipts.get(id)
+    if (receipt === undefined) continue
+    if (buildCardStep(info, receipt) !== null) {
+      reconstructedIds.add(id)
+      reconstructedNames.add(info.name)
+    } else if (info.name === WATCH_POINT && parseLivePoint(receipt) !== null) {
+      mismatchedWatchIds.add(id)
+    }
+  }
+  return { reconstructedIds, reconstructedNames, mismatchedWatchIds }
+}
+
+/**
+ * 判断已展开并结算的客户端步骤是否应由后续卡片步骤替代或屏蔽。
+ * @param step 已按回执结算的单条步骤
+ * @param summary 当前消息的卡片回执分类结果
+ */
+function shouldOmitClientStep(
+  step: AssistantStep,
+  summary: CardReceiptSummary,
+): boolean {
+  if (step.kind !== 'client_tool') return false
+  const callId = step.input_json?.call_id
+  if (typeof callId === 'string') {
+    return (
+      summary.reconstructedIds.has(callId) ||
+      summary.mismatchedWatchIds.has(callId)
+    )
+  }
+  return (
+    callId === undefined &&
+    step.state === 'awaiting_client' &&
+    summary.reconstructedNames.has(step.name)
+  )
+}
+
+/**
  * 根据历史消息与工具回执重放对话日志及可视化卡片描述。
  * @param detail 可回放的历史对话详情
  */
 export function replayKnowledgeLog(detail: Replayable): ConversationLog {
   const calls = new Map<string, RememberedCall>()
-  const received = new Set(
-    detail.messages
-      .filter((one) => one.role === 'tool')
-      .map((one) => one.content_json.tool_call_id),
-  )
   let log = emptyLog()
-  for (const message of detail.messages) {
-    const currentCalls = new Map<string, RememberedCall>()
-    if (message.role === 'assistant') {
-      rememberCalls(message.content_json.tool_calls, currentCalls)
-      for (const [id, info] of currentCalls) calls.set(id, info)
-    }
+  for (let index = 0; index < detail.messages.length; index += 1) {
+    const message = detail.messages[index]
+    if (message === undefined) continue
     if (message.role === 'tool') {
       const callId = String(message.content_json.tool_call_id)
       const info = calls.get(callId)
       if (info !== undefined) {
-        log = appendCardStep(log, info, message.content_json.text)
+        const card = buildCardStep(info, message.content_json.text)
+        if (card !== null) log = withStep(log, card)
         calls.delete(callId)
       }
+      continue
     }
-    const hasReceipt = [...currentCalls.keys()].some((id) => received.has(id))
-    const shown = hasReceipt
-      ? {
-          ...message,
-          steps: message.steps.filter(
-            (step) =>
-              !CARD_TOOL_NAMES.has(step.name) ||
-              step.state !== 'awaiting_client',
-          ),
-        }
-      : message
+    let shown = message
+    if (message.role === 'assistant') {
+      const receipts = followingReceipts(detail.messages, index)
+      const currentCalls = new Map<string, RememberedCall>()
+      rememberCalls(message.content_json.tool_calls, currentCalls)
+      for (const [id, info] of currentCalls) calls.set(id, info)
+      const summary = summarizeCardReceipts(currentCalls, receipts)
+      const settledSteps = replayClientSteps(message.steps, receipts)
+      shown = {
+        ...message,
+        steps: settledSteps.filter(
+          (step) => !shouldOmitClientStep(step, summary),
+        ),
+      }
+    }
     const part = replayedLog({ messages: [shown] })
     log = { ...log, entries: [...log.entries, ...part.entries] }
   }
@@ -70,58 +131,56 @@ export function replayKnowledgeLog(detail: Replayable): ConversationLog {
 }
 
 /**
- * 根据已校验的工具回执向对话日志追加对应类型的可视化卡片步骤。
- * @param log 当前累计的对话日志
+ * 根据已校验的工具回执构造对应类型的可视化卡片步骤，无法匹配时返回 null。
  * @param info 已记录的卡片工具调用信息
  * @param rawText 工具回执文本载荷
  */
-function appendCardStep(
-  log: ConversationLog,
+function buildCardStep(
   info: RememberedCall,
   rawText: unknown,
-): ConversationLog {
+): RunnerStep | null {
   if (info.name === WATCH_POINT) {
     const point = parseLivePoint(rawText)
     if (point !== null && point.node_key === info.nodeKey) {
-      return withStep(log, {
+      return {
         kind: 'client_tool',
         name: WATCH_POINT,
         state: 'succeeded',
         title: '查看实时数据',
         error: null,
         output: JSON.stringify(point),
-      })
+      }
     }
-    return log
+    return null
   }
   if (info.name === RENDER_DIAGRAM) {
     const diagram = parseDiagramArtifact(rawText)
     if (diagram !== null) {
-      return withStep(log, {
+      return {
         kind: 'client_tool',
         name: RENDER_DIAGRAM,
         state: 'succeeded',
         title: diagram.title,
         error: null,
         output: JSON.stringify(diagram),
-      })
+      }
     }
-    return log
+    return null
   }
   if (info.name === RENDER_CHART) {
     const chart = parseChartArtifact(rawText)
     if (chart !== null) {
-      return withStep(log, {
+      return {
         kind: 'client_tool',
         name: RENDER_CHART,
         state: 'succeeded',
         title: chart.title,
         error: null,
         output: JSON.stringify(chart),
-      })
+      }
     }
   }
-  return log
+  return null
 }
 
 /**
