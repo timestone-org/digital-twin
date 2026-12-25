@@ -211,14 +211,14 @@ async def _seed_authoring_dashboard(
             DashboardBinding(
                 id=uuid7(),
                 node_id=child_a_id,
-                field_key="cells[0].value",
+                field_key="cellValues[0].value",
                 source_kind="opcua",
                 node_key=f"{SOURCE_ID}:c0",
             ),
             DashboardBinding(
                 id=uuid7(),
                 node_id=child_a_id,
-                field_key="cells[2].value",
+                field_key="cellValues[2].value",
                 source_kind="opcua",
                 node_key=f"{SOURCE_ID}:c2",
             ),
@@ -376,7 +376,7 @@ async def test_mutate_config_rows_warns_and_remaps_regular_and_twin2d() -> None:
         }
         state = await load_state(session, dashboard.id)
         remaining_keys = [b.field_key for b in state.bindings_of(child_a.id)]
-        assert remaining_keys == ["cells[1].value"]
+        assert remaining_keys == ["cellValues[1].value"]
 
         twin_dry = await config_row_service.mutate_config_rows(
             session,

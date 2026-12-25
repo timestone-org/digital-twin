@@ -8,7 +8,10 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import CheckConstraint, MetaData, event, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import StaticPool
+from sqlalchemy.schema import DefaultClause
 
 from lib.errors import NotFound, ValidationFailed
 from lib.utils.ids import uuid7
@@ -19,6 +22,9 @@ from platform_server.apps.dashboard.models import (
     DashboardNode,
     DashboardProject,
 )
+from platform_server.apps.dashboard.models.snapshot import (
+    SNAPSHOT_SOURCE_ACTIONS,
+)
 from platform_server.apps.dashboard.schemas.twin3d_ops import (
     Twin3dInspectIn,
     Twin3dOpIn,
@@ -26,6 +32,7 @@ from platform_server.apps.dashboard.schemas.twin3d_ops import (
 )
 from platform_server.apps.dashboard.services import (
     load_module_catalog,
+    snapshot_service,
     twin3d_service,
 )
 from platform_server.apps.dashboard.services.state import load_state
@@ -37,6 +44,7 @@ from platform_server.apps.mcp.preview import (
     Twin3dPreviewOptions,
     apply_twin3d_preview_overrides,
 )
+from platform_server.settings import DB_SCHEMA
 from unit.dashboard_sqlite import dashboard_sqlite_session
 
 
@@ -539,3 +547,81 @@ def test_twin3d_diagnostics_and_preview_overrides() -> None:
         cast(list[dict[str, Any]], doc["nodes"])[0]["config_json"]["twin"],
     )
     assert "initialCameraId" not in orig_twin["viewpoints"]
+
+
+def _sqlite_metadata_with_snapshot_checks() -> MetaData:
+    """构造保留快照表 CHECK 约束的 SQLite 测试元数据。"""
+    metadata = MetaData()
+    table_names = (
+        "dashboard_projects",
+        "dashboards",
+        "dashboard_nodes",
+        "dashboard_bindings",
+        "dashboard_snapshots",
+    )
+    for name in table_names:
+        table = Dashboard.metadata.tables[f"{DB_SCHEMA}.{name}"]
+        copied = table.to_metadata(metadata)
+        if name != "dashboard_snapshots":
+            for constraint in list(copied.constraints):
+                if isinstance(constraint, CheckConstraint):
+                    copied.constraints.remove(constraint)
+        for column in copied.columns:
+            default = column.server_default
+            if isinstance(default, DefaultClause) and "::" in str(default.arg):
+                column.server_default = DefaultClause(text("'{}'"))
+    return metadata
+
+
+@pytest.mark.asyncio
+async def test_twin3d_ops_records_snapshot_matching_db_check_and_summary() -> (
+    None
+):
+    """验证 3D 局部编辑写入的自动快照满足表级 CHECK 约束并可经列表读出。"""
+    context = ValidationContext(
+        catalog=load_module_catalog(), points=_StubPoints()
+    )
+    engine = create_async_engine(
+        "sqlite+aiosqlite://",
+        poolclass=StaticPool,
+        execution_options={"schema_translate_map": {DB_SCHEMA: None}},
+    )
+
+    def _enable_fk(connection: Any, _record: Any) -> None:
+        """为 SQLite 连接启用外键约束。Args: connection, _record。"""
+        connection.execute("PRAGMA foreign_keys=ON")
+
+    event.listen(engine.sync_engine, "connect", _enable_fk)
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(
+                _sqlite_metadata_with_snapshot_checks().create_all
+            )
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            dash, node_3d, _, _ = await _seed_twin3d(session)
+            saved = await twin3d_service.apply_twin3d_ops(
+                session,
+                dashboard_id=dash.id,
+                payload=Twin3dOpsIn(
+                    expected_version=1,
+                    node_id=node_3d.id,
+                    ops=[
+                        Twin3dOpIn(
+                            action="patch_singleton",
+                            section="roam",
+                            payload={"enabled": True},
+                        )
+                    ],
+                ),
+                context=context,
+                caller_id=uuid7(),
+            )
+            assert saved.saved_version == 2
+            snaps = await snapshot_service.list_snapshots(
+                session, dashboard_id=dash.id
+            )
+            assert len(snaps.items) == 1
+            assert snaps.items[0].source_action == "pre_edit"
+            assert snaps.items[0].source_action in SNAPSHOT_SOURCE_ACTIONS
+    finally:
+        await engine.dispose()

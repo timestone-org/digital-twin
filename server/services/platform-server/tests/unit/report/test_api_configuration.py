@@ -12,7 +12,10 @@ from platform_server.apps.report.api.renders import runtime
 from platform_server.apps.report.models import ReportTemplate
 from platform_server.apps.report.schemas.api_source import ReportApiConnection
 from platform_server.apps.report.schemas.template import TemplateBody
-from platform_server.apps.report.services.template_service import to_output
+from platform_server.apps.report.services.template_service import (
+    require_valid,
+    to_output,
+)
 from platform_server.apps.runtime_params.services import param_service
 from platform_server.settings import Settings
 
@@ -136,3 +139,81 @@ def test_declared_connection_wins_over_derived_bdm():
     found = bdm_settings(declared).report_connections
 
     assert [item.name for item in found] == ["能管报表"]
+
+
+def test_saved_template_preserves_collect_sources_and_legacy_defaults() -> None:
+    """验证已保存模板输出保留采集数据源、支持往返校验且兼容存量默认值。"""
+    body = TemplateBody.model_validate(
+        {
+            "name": "采集冷机日报",
+            "collect_sources": [
+                {
+                    "code": "chiller",
+                    "name": "冷机实时点位",
+                    "mode": "live",
+                    "points": [
+                        {
+                            "key": "temp",
+                            "name": "供水温度",
+                            "node_key": (
+                                "0198f0c0-0000-7000-8000-00000000abcd:temp"
+                            ),
+                            "unit": "℃",
+                        }
+                    ],
+                }
+            ],
+            "metrics": [
+                {
+                    "name": "供水温度",
+                    "table": "collect:chiller",
+                    "key": "temp",
+                    "mode": "latest",
+                }
+            ],
+        }
+    )
+    stamp = datetime(2026, 12, 20, tzinfo=UTC)
+    row = ReportTemplate(
+        id=uuid.uuid4(),
+        code="collect_daily",
+        name=body.name,
+        description=None,
+        granularity="month",
+        is_enabled=True,
+        row_version=1,
+        created_at=stamp,
+        updated_at=stamp,
+        body_json=body.model_dump(mode="json"),
+    )
+    out = to_output(row)
+    assert out.collect_sources == body.collect_sources
+    roundtrip = TemplateBody(
+        name=out.name,
+        description=out.description,
+        granularity=out.granularity,
+        is_enabled=out.is_enabled,
+        doc_json=out.doc_json,
+        metrics=out.metrics,
+        page_json=out.page_json,
+        api_sources=out.api_sources,
+        collect_sources=out.collect_sources,
+    )
+    require_valid(roundtrip)
+
+    legacy_body = body.model_dump(mode="json")
+    legacy_body.pop("collect_sources", None)
+    legacy_body["metrics"] = []
+    legacy_row = ReportTemplate(
+        id=uuid.uuid4(),
+        code="legacy_tpl",
+        name="存量模板",
+        description=None,
+        granularity="month",
+        is_enabled=True,
+        row_version=1,
+        created_at=stamp,
+        updated_at=stamp,
+        body_json=legacy_body,
+    )
+    assert to_output(legacy_row).collect_sources == []
