@@ -6,19 +6,22 @@ from contextlib import asynccontextmanager
 from typing import Any, cast
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from openai import APIConnectionError
 
 from ai_assistant.apps.chat.models import ChatMessage
 from ai_assistant.apps.chat.services.advance_service import (
     AdvanceDeps,
+    AdvanceInput,
+    ClientToolResult,
     LoadedContext,
     _summary_of,
+    assemble,
 )
 from ai_assistant.llm import GuardedModel, ModelChoice
 from ai_assistant.settings import MAX_HISTORY_MESSAGES
 from lib.resilience import CircuitBreaker
-from llmcore.memory import Summary, history, summarize
+from llmcore.memory import HistoryRow, Summary, history, summarize
 from llmcore.testing import ScriptedChat
 from unit.summarize_fakes import RecordingSession, RecordingSummarizer
 
@@ -335,3 +338,94 @@ class TestSummaryOrchestration:
             _loaded(_talk(MAX_HISTORY_MESSAGES + 12), None),
         )
         assert got is None
+
+    async def test_summary_of_and_assemble_keep_active_tool_call_and_receipt(
+        self,
+    ) -> None:
+        """验证大工具回执触发摘要后组装上下文仍保留当前工具调用与回执。"""
+        big_text = "中" * 18_500
+        rows = [
+            HistoryRow(
+                seq=1, role="user", content_json={"text": "帮我检查大屏"}
+            ),
+            HistoryRow(
+                seq=2,
+                role="assistant",
+                content_json={
+                    "text": "",
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "name": "dashboard.read_canvas",
+                            "args": {},
+                        }
+                    ],
+                },
+            ),
+            HistoryRow(
+                seq=3,
+                role="tool",
+                content_json={"tool_call_id": "c1", "text": big_text},
+            ),
+        ]
+
+        class _DynamicSummarizer:
+            """按调用传入边界返回固定摘要文本的桩摘要器。"""
+
+            async def fold(
+                self,
+                _rows: list[HistoryRow],
+                through_seq: int,
+                _previous: Summary | None,
+            ) -> Summary:
+                """返回带实际边界序号的测试摘要。
+
+                Args: _rows, through_seq, _previous。
+                """
+                return Summary(
+                    through_seq=through_seq, text="摘要", model=STAMP
+                )
+
+        session = RecordingSession()
+
+        @asynccontextmanager
+        async def sessions() -> AsyncIterator[Any]:
+            """提供记录写操作的模拟数据库会话。"""
+            yield session
+
+        deps = AdvanceDeps(
+            sessions=cast("Any", sessions),
+            model=_model(),
+            server_tools=cast("Any", None),
+            summarizer=lambda _profile: cast("Any", _DynamicSummarizer()),
+            context_tokens=32_768,
+        )
+        loaded = LoadedContext(
+            rows=rows, plan=None, summary=None, choice=ModelChoice()
+        )
+        summary = await _summary_of(deps, uuid.uuid4(), loaded)
+        assert summary is not None
+        assert summary.through_seq == 2
+
+        assembled = assemble(
+            payload=AdvanceInput(
+                surface_kind="dashboard-editor",
+                tool_results=[ClientToolResult(call_id="c1", output=big_text)],
+            ),
+            rows=rows,
+            plan=None,
+            summary=summary,
+        )
+        ai_messages = [
+            message
+            for message in assembled
+            if isinstance(message, AIMessage) and message.tool_calls
+        ]
+        tool_messages = [
+            message for message in assembled if isinstance(message, ToolMessage)
+        ]
+        assert len(ai_messages) == 1
+        assert ai_messages[0].tool_calls[0]["id"] == "c1"
+        assert len(tool_messages) == 1
+        assert tool_messages[0].tool_call_id == "c1"
+        assert tool_messages[0].content == big_text

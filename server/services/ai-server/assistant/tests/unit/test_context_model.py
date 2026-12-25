@@ -425,6 +425,93 @@ def test_long_rows_trigger_persisted_summary_before_count_window() -> None:
     assert kept[0].seq > rows[0].seq
 
 
+def test_summary_partition_keeps_active_single_tool_turn() -> None:
+    """验证单条超大工具回执超过摘要阈值时仍完整保留当前工具调用轮次。"""
+    rows = [
+        HistoryRow(seq=1, role="user", content_json={"text": "帮我检查大屏"}),
+        HistoryRow(
+            seq=2,
+            role="assistant",
+            content_json={
+                "text": "",
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "name": "dashboard.read_canvas",
+                        "args": {},
+                    }
+                ],
+            },
+        ),
+        HistoryRow(
+            seq=3,
+            role="tool",
+            content_json={"tool_call_id": "c1", "text": "中" * 18_500},
+        ),
+    ]
+    dropped, kept = summary_partition(rows, 32_768)
+    assert [row.seq for row in dropped] == [1]
+    assert [row.seq for row in kept] == [2, 3]
+
+
+def test_summary_partition_keeps_multi_call_tool_batch() -> None:
+    """验证多调用工具批次超限时折叠更早轮次并完整保留尾部工具批次。"""
+    earlier = [
+        HistoryRow(
+            seq=seq,
+            role="user" if seq % 2 == 1 else "assistant",
+            content_json={"text": f"历史轮次 {seq}"},
+        )
+        for seq in range(1, 21)
+    ]
+    batch = [
+        HistoryRow(
+            seq=21,
+            role="assistant",
+            content_json={
+                "text": "",
+                "tool_calls": [
+                    {"id": "c1", "name": "dashboard.read_canvas", "args": {}},
+                    {"id": "c2", "name": "dashboard.read_canvas", "args": {}},
+                    {"id": "c3", "name": "dashboard.read_canvas", "args": {}},
+                ],
+            },
+        ),
+        HistoryRow(
+            seq=22,
+            role="tool",
+            content_json={"tool_call_id": "c1", "text": "a" * 19_500},
+        ),
+        HistoryRow(
+            seq=23,
+            role="tool",
+            content_json={"tool_call_id": "c2", "text": "a" * 19_500},
+        ),
+        HistoryRow(
+            seq=24,
+            role="tool",
+            content_json={"tool_call_id": "c3", "text": "a" * 19_500},
+        ),
+    ]
+    dropped, kept = summary_partition([*earlier, *batch], 32_768)
+    assert [row.seq for row in dropped] == list(range(1, 21))
+    assert [row.seq for row in kept] == [21, 22, 23, 24]
+
+
+def test_summary_partition_never_shrinks_below_min_recent_messages() -> None:
+    """验证普通超长对话收缩保留窗口时不会低于最少保留消息条数。"""
+    rows = [
+        HistoryRow(seq=1, role="user", content_json={"text": "早先问题"}),
+        HistoryRow(
+            seq=2, role="assistant", content_json={"text": "答" * 19_000}
+        ),
+        HistoryRow(seq=3, role="user", content_json={"text": "继续分析"}),
+    ]
+    dropped, kept = summary_partition(rows, 32_768)
+    assert [row.seq for row in dropped] == [1]
+    assert [row.seq for row in kept] == [2, 3]
+
+
 async def test_overflow_after_partial_output_does_not_repeat_the_response() -> (
     None
 ):
