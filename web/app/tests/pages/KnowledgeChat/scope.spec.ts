@@ -257,4 +257,21 @@ describe('范围选择器', () => {
     expect(wrapper.text()).toContain('其他会话已更新检索范围')
     expect(api.listSessions).toHaveBeenCalledTimes(2)
   })
+
+  /** 验证存在 22 个知识库时从全部范围勾选首个库仅提交单库范围避免超限。 */
+  it('存在 22 个知识库时从全部收窄仅提交选中的单个知识库', async () => {
+    const bases22 = Array.from({ length: 22 }, (_, index) =>
+      baseOf(`b${index}`, `库${index}`),
+    )
+    knowledgeApi.listBases.mockResolvedValue(bases22)
+    api.setSessionScope.mockResolvedValue(
+      sessionOf('s1', [{ base_id: 'b0', name: '库0', is_missing: false }], 2),
+    )
+    await render()
+    await selectSession('s1')
+
+    await pick('库0')
+
+    expect(api.setSessionScope).toHaveBeenCalledWith('s1', ['b0'], 1)
+  })
 })

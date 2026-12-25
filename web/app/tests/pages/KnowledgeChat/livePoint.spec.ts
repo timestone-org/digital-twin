@@ -13,7 +13,10 @@ import {
   createLiveSources,
   LIVE_SOURCES,
 } from '@/pages/KnowledgeChat/scripts/liveSources'
-import { FIRST_FRAME_TIMEOUT_MS } from '@/pages/KnowledgeChat/scripts/useLivePoint'
+import {
+  FIRST_FRAME_TIMEOUT_MS,
+  STREAM_TIMEOUT_MS,
+} from '@/pages/KnowledgeChat/scripts/useLivePoint'
 import type { TopicHandler } from '@/runtime/topicRegistry'
 import { LIVE_POINT, POINT, POINT_PAGE, SOURCE } from '@/testing/knowledgeLive'
 
@@ -268,13 +271,21 @@ it('inactive historical cards release subscriptions', async () => {
   expect(unsubscribed).toHaveLength(1)
 })
 
-/** 验证连接未断开但长期无新数据时检测推送中断。 */
+/** 验证 60 秒心跳周期内读数持续在线且长期静默后检测推送中断。 */
 it('detects publisher silence even while the socket is open', async () => {
   const wrapper = open()
   await flushPromises()
   push(22)
   await flushPromises()
-  await vi.advanceTimersByTimeAsync(45_000)
+  await vi.advanceTimersByTimeAsync(62_000)
+  expect(wrapper.text()).toContain('持续接收')
+  expect(wrapper.text()).not.toContain('推送已中断')
+  expect(wrapper.find('.chat-live-point__value--stale').exists()).toBe(false)
+  push(22)
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(wrapper.text()).toContain('持续接收')
+  await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS - 60_000)
   expect(wrapper.text()).toContain('推送已中断')
   expect(wrapper.find('.chat-live-point__value--stale').exists()).toBe(true)
   push(22)
@@ -287,7 +298,7 @@ it('unrelated points cannot keep an obsolete reading fresh', async () => {
   await flushPromises()
   push(22)
   await flushPromises()
-  await vi.advanceTimersByTimeAsync(30_000)
+  await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS - 60_000)
   handlers.get(`collect:${SOURCE.id}`)?.({
     items: [
       {
@@ -299,8 +310,27 @@ it('unrelated points cannot keep an obsolete reading fresh', async () => {
       },
     ],
   })
-  await vi.advanceTimersByTimeAsync(15_000)
+  await vi.advanceTimersByTimeAsync(60_000)
   expect(wrapper.text()).toContain('推送已中断')
+})
+/** 验证同源后挂载的卡片在 60 秒心跳到达前不会复用缓存后立即过期。 */
+it('second same-source card mounted at 50s stays live until the 60s heartbeat', async () => {
+  const sources = createLiveSources()
+  open(sources)
+  await flushPromises()
+  push(26)
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(50_000)
+  const second = open(sources)
+  await flushPromises()
+  expect(second.find('.chat-live-point__value').text()).toContain('26')
+  expect(second.text()).toContain('持续接收')
+  expect(second.text()).not.toContain('推送已中断')
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(second.text()).toContain('持续接收')
+  push(26)
+  await flushPromises()
+  expect(second.text()).toContain('持续接收')
 })
 
 /** 验证切换点位标识时不会沿用旧点位的读数。 */

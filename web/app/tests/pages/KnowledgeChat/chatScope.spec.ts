@@ -108,4 +108,44 @@ describe('勾一个库', () => {
   it('⚠ 取消最后一个勾不变成「全部」：那正是他刚排除掉的那些库', () => {
     expect(toggled(scopeOf('手册库'), 'b1', BASES)).toEqual(['b1'])
   })
+
+  /** 验证知识库总数达 22 个时从全部范围收窄会直接选中目标库以遵守 20 库上限。 */
+  it('存在 22 个知识库时从全部收窄直接选中当前库而不超过 20 个上限', () => {
+    const bases22 = Array.from({ length: 22 }, (_, index) =>
+      baseOf(`b${index}`, `库${index}`),
+    )
+
+    expect(toggled(null, 'b0', bases22)).toEqual(['b0'])
+  })
+
+  /** 验证知识库总数为 21 个边界值时从全部反选仍返回其余 20 个库。 */
+  it('存在 21 个知识库时从全部反选仍保留其余 20 个库', () => {
+    const bases21 = Array.from({ length: 21 }, (_, index) =>
+      baseOf(`b${index}`, `库${index}`),
+    )
+
+    const next = toggled(null, 'b0', bases21)
+    expect(next).toHaveLength(20)
+    expect(next[0]).toBe('b1')
+    expect(next.at(-1)).toBe('b20')
+  })
+
+  /** 验证已选中 20 个知识库时再追加新库会保持原有 20 项不变。 */
+  it('已选满 20 个知识库时不再追加第 21 个库', () => {
+    const bases22 = Array.from({ length: 22 }, (_, index) =>
+      baseOf(`b${index}`, `库${index}`),
+    )
+    const scope20: KnowledgeChatScopeBase[] = Array.from(
+      { length: 20 },
+      (_, index) => ({
+        base_id: `b${index}`,
+        name: `库${index}`,
+        is_missing: false,
+      }),
+    )
+
+    const next = toggled(scope20, 'b20', bases22)
+    expect(next).toHaveLength(20)
+    expect(next).not.toContain('b20')
+  })
 })

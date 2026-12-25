@@ -13,7 +13,7 @@ const emit = defineEmits<{
   remove: [run: ModelingRunSummary]
 }>()
 const auth = useAuthStore()
-const disabled = computed(
+const publishOrRemoveDisabled = computed(
   () => !props.canPublish || props.run.publication_status === 'pending',
 )
 const items = computed<readonly DtMenuItem[]>(() => {
@@ -26,7 +26,7 @@ const items = computed<readonly DtMenuItem[]>(() => {
       value: 'publish',
       label: '发布模型',
       icon: 'share',
-      disabled: disabled.value,
+      disabled: publishOrRemoveDisabled.value,
     })
   }
   const isActive = ['pending', 'running'].includes(props.run.status)
@@ -36,7 +36,7 @@ const items = computed<readonly DtMenuItem[]>(() => {
       label: '取消训练',
       icon: 'power-off',
       danger: true,
-      disabled: disabled.value,
+      disabled: !props.canPublish,
     })
   }
   const isTerminal = ['succeeded', 'failed', 'cancelled'].includes(
@@ -48,7 +48,7 @@ const items = computed<readonly DtMenuItem[]>(() => {
       label: '删除记录',
       icon: 'trash',
       danger: true,
-      disabled: disabled.value,
+      disabled: publishOrRemoveDisabled.value,
     })
   }
   return actions

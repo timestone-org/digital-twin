@@ -8,6 +8,7 @@ import type { AcDataBinding } from '@dt/contracts'
 import * as hvac from '@/api/hvac'
 import { useRacedFetch } from '@/composables/useRacedFetch'
 import {
+  load,
   removeBinding,
   saveBinding,
   type ConfigState,
@@ -105,5 +106,64 @@ describe('写操作跨空调', () => {
     await removing
     expect(config.bindings.value).toEqual([binding('VIEW_B')])
     expect(config.sourceObject.value).toBe('VIEW_B')
+  })
+
+  /** 验证当前空调未加载完成时保存与解除绑定立即返回 false 且不发起写请求。 */
+  it('目标空调尚未完成加载时拒绝保存或解除残留绑定', async () => {
+    const put = vi
+      .spyOn(hvac, 'putAcDataBinding')
+      .mockResolvedValue(binding('VIEW_A'))
+    const del = vi
+      .spyOn(hvac, 'deleteAcDataBinding')
+      .mockResolvedValue(undefined)
+    const unit = { id: 'B' }
+    const config = state(unit)
+    config.loadedUnitId.value = 'A'
+    config.bindings.value = [binding('VIEW_A')]
+    config.sourceObject.value = 'VIEW_A'
+
+    expect(await saveBinding(config)).toBe(false)
+    expect(await removeBinding(config)).toBe(false)
+    expect(put).not.toHaveBeenCalled()
+    expect(del).not.toHaveBeenCalled()
+  })
+
+  /** 验证加载失败或被新请求取代时清空旧绑定且不加载外部对象列表。 */
+  it('加载失败或被后续加载取代时清空旧绑定并跳过外部对象清单查询', async () => {
+    const loadObjects = vi.fn(() => Promise.resolve())
+    vi.spyOn(hvac, 'listAcDatasets').mockResolvedValue([])
+    vi.spyOn(hvac, 'listAcDataBindings').mockRejectedValueOnce(
+      new Error('读取失败'),
+    )
+    vi.spyOn(hvac, 'getAcCompliancePolicy').mockResolvedValue({
+      non_winter: [],
+      winter: [],
+      winter_period: null,
+      effective_season: 'non_winter',
+      effective_at: STAMP,
+      timezone: 'Asia/Shanghai',
+    })
+    const unit = { id: 'B' }
+    const config = state(unit)
+    config.bindings.value = [binding('VIEW_A')]
+    config.sourceObject.value = 'VIEW_A'
+    config.objects.load = loadObjects
+
+    await load(config)
+    expect(config.bindings.value).toEqual([])
+    expect(config.sourceObject.value).toBe('')
+    expect(loadObjects).not.toHaveBeenCalled()
+
+    const slowBindings = deferred<AcDataBinding[]>()
+    vi.spyOn(hvac, 'listAcDataBindings')
+      .mockReturnValueOnce(slowBindings.promise)
+      .mockResolvedValueOnce([binding('VIEW_C')])
+    const firstLoad = load(config)
+    unit.id = 'C'
+    await load(config)
+    expect(loadObjects).toHaveBeenCalledTimes(1)
+    slowBindings.resolve([binding('VIEW_B')])
+    await firstLoad
+    expect(loadObjects).toHaveBeenCalledTimes(1)
   })
 })

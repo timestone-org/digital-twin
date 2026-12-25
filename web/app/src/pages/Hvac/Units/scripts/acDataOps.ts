@@ -57,10 +57,13 @@ export async function load(state: ConfigState): Promise<void> {
   state.failure.value = null
   const id = state.acUnitId()
   state.loadedUnitId.value = ''
+  state.bindings.value = []
+  state.sourceObject.value = ''
   state.rows.value = []
   state.busy.value = false
   state.winter.value = emptyWinter()
   state.effectiveSeason.value = ''
+  let loaded = false
   await state.snapshot.run(
     async () =>
       await Promise.all([
@@ -76,12 +79,15 @@ export async function load(state: ConfigState): Promise<void> {
         state.loadedUnitId.value = id
         state.datasetKey.value = catalog[0]?.key ?? ''
         state.sourceObject.value = boundObjectOf(state)
+        loaded = true
       },
       fail: (caught) => (state.failure.value = describeError(caught)),
       settled: () => (state.loading.value = false),
     },
   )
-  await state.objects.load(state.datasetKey.value)
+  if (loaded && state.loadedUnitId.value === id) {
+    await state.objects.load(state.datasetKey.value)
+  }
 }
 
 /**
@@ -126,6 +132,7 @@ async function write(
  * @param state 弹窗状态
  */
 export async function saveBinding(state: ConfigState): Promise<boolean> {
+  if (state.loadedUnitId.value !== state.acUnitId()) return false
   if (state.sourceObject.value === '') return false
   const id = state.acUnitId()
   return await write(state, async () => {
@@ -147,6 +154,7 @@ export async function saveBinding(state: ConfigState): Promise<boolean> {
  * @param state 弹窗状态
  */
 export async function removeBinding(state: ConfigState): Promise<boolean> {
+  if (state.loadedUnitId.value !== state.acUnitId()) return false
   const key = state.datasetKey.value
   const id = state.acUnitId()
   return await write(state, async () => {

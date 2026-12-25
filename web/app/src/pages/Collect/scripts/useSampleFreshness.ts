@@ -1,7 +1,7 @@
 /** @fileoverview 依据接收时间跟踪点位样本的新鲜度与超时集合。 */
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 
-const STREAM_TIMEOUT_MS = 45_000 // 点位数据超时判定毫秒数
+export const STREAM_TIMEOUT_MS = 180_000 // 点位数据超时判定毫秒数
 
 /**
  * 跟踪各点位样本是否超时。

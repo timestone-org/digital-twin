@@ -567,6 +567,61 @@ describe('竞态', () => {
     expect(document.body.textContent).toContain('KTStartData_K02')
     expect(document.body.textContent).not.toContain('KTStartData_K01')
   })
+
+  /** 验证切换空调加载失败时清空旧空调绑定并禁止写入或解绑。 */
+  it('切换空调读取失败时清空上一台绑定并禁止保存或解除绑定', async () => {
+    vi.mocked(hvac.listAcDataBindings).mockResolvedValueOnce([
+      binding('KTStartData_K01'),
+    ])
+    const put = vi.spyOn(hvac, 'putAcDataBinding')
+    const remove = vi.spyOn(hvac, 'deleteAcDataBinding')
+    const wrapper = await open(acUnit('a1', 'AC-A-101'))
+    expect(document.body.textContent).toContain('KTStartData_K01（一号空调）')
+    expect(buttonByName('解除绑定')).toBeDefined()
+    expect(hvac.listAcSourceObjects).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ modelValue: false })
+    await flushPromises()
+    vi.mocked(hvac.getAcCompliancePolicy).mockRejectedValueOnce(
+      new Error('策略读取失败'),
+    )
+    await wrapper.setProps({
+      modelValue: true,
+      unit: acUnit('a2', 'AC-B-202'),
+    })
+    await flushPromises()
+
+    expect(document.body.textContent).not.toContain('KTStartData_K01')
+    expect(buttonByName('保存绑定').disabled).toBe(true)
+    expect(() => buttonByName('解除绑定')).toThrow()
+    expect(hvac.listAcSourceObjects).toHaveBeenCalledTimes(1)
+    await click('保存绑定')
+    expect(put).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  /** 验证切换空调加载在途期间立即清空旧绑定并禁用绑定写操作。 */
+  it('切换空调读取在途时清空旧绑定并禁用数据源选择与保存按钮', async () => {
+    vi.mocked(hvac.listAcDataBindings).mockResolvedValueOnce([
+      binding('KTStartData_K01'),
+    ])
+    const put = vi.spyOn(hvac, 'putAcDataBinding')
+    const remove = vi.spyOn(hvac, 'deleteAcDataBinding')
+    const wrapper = await open(acUnit('a1', 'AC-A-101'))
+    expect(document.body.textContent).toContain('KTStartData_K01（一号空调）')
+
+    const pending = deferred<AcDataBinding[]>()
+    vi.mocked(hvac.listAcDataBindings).mockReturnValueOnce(pending.promise)
+    await wrapper.setProps({ unit: acUnit('a2', 'AC-B-202') })
+    await flushPromises()
+
+    expect(document.body.textContent).not.toContain('KTStartData_K01')
+    expect(buttonByName('保存绑定').disabled).toBe(true)
+    expect(() => buttonByName('解除绑定')).toThrow()
+    await click('保存绑定')
+    expect(put).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+  })
 })
 
 /** 逐台冬季达标范围配置相关测试。 */

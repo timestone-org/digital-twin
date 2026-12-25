@@ -5,7 +5,13 @@ import type { KnowledgeChatScopeBase } from '@dt/contracts'
 import { DtCheckbox, DtIcon, DtPagination, DtPopover, DtTag } from '@dt/ui'
 
 import type { KnowledgeBase } from '@/api/knowledge'
-import { idsOf, scopeLabel, toggled } from '../scripts/chatScope'
+import {
+  MAX_SCOPE_BASES,
+  canComplementScope,
+  idsOf,
+  scopeLabel,
+  toggled,
+} from '../scripts/chatScope'
 
 const props = defineProps<{
   /** 可选的知识库列表。 */
@@ -37,13 +43,24 @@ const missing = computed(() =>
 )
 /** 是否仅剩最后一个已选知识库。 */
 const isLast = computed(() => picked.value?.length === 1)
+/** 是否已达到单条对话允许限定的知识库数量上限。 */
+const isAtLimit = computed(
+  () => picked.value !== null && picked.value.length >= MAX_SCOPE_BASES,
+)
+/** 从全部知识库收窄时是否切换为直接勾选单个知识库。 */
+const isDirectPick = computed(
+  () => picked.value === null && !canComplementScope(props.bases.length),
+)
+/** 是否展示知识库数量上限提示。 */
+const showLimitHint = computed(() => isAtLimit.value || isDirectPick.value)
 
 /**
  * 判断指定知识库当前是否处于选中状态。
  * @param baseId 知识库标识
  */
 function isPicked(baseId: string): boolean {
-  return picked.value === null || picked.value.includes(baseId)
+  if (picked.value !== null) return picked.value.includes(baseId)
+  return !isDirectPick.value
 }
 
 /**
@@ -52,7 +69,16 @@ function isPicked(baseId: string): boolean {
  */
 function toggle(baseId: string): void {
   if (props.disabled) return
-  emit('change', toggled(props.scope, baseId, props.bases))
+  const next = toggled(props.scope, baseId, props.bases)
+  const current = picked.value
+  if (
+    current !== null &&
+    next.length === current.length &&
+    next.every((id, index) => id === current[index])
+  ) {
+    return
+  }
+  emit('change', next)
 }
 </script>
 
@@ -96,12 +122,19 @@ function toggle(baseId: string): void {
             <li v-for="one in visibleBases" :key="one.id">
               <DtCheckbox
                 :model-value="isPicked(one.id)"
-                :disabled="isLast && isPicked(one.id)"
+                :disabled="
+                  (isLast && isPicked(one.id)) ||
+                  (isAtLimit && !isPicked(one.id))
+                "
                 :label="one.name"
                 @update:model-value="toggle(one.id)"
               />
             </li>
           </ul>
+
+          <p v-if="showLimitHint" class="chat-scope__hint">
+            最多限定 {{ MAX_SCOPE_BASES }} 个知识库
+          </p>
 
           <DtPagination
             v-if="hasPages"
@@ -217,6 +250,12 @@ function toggle(baseId: string): void {
 .chat-scope__empty {
   margin: 0;
   color: var(--text-disabled);
+  font-size: var(--font-size-caption);
+}
+
+.chat-scope__hint {
+  margin: 0;
+  color: var(--text-secondary);
   font-size: var(--font-size-caption);
 }
 
