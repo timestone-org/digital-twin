@@ -141,9 +141,13 @@ describe('孪生清单的取值范围', () => {
     expect(field('title')?.default).toBeUndefined()
   })
 
-  /** 验证导航模式选项集合与默认值。 */
-  it('预览操作模式只允许轨道与游戏两档，存量配置回落轨道操作', () => {
+  /** 验证导航模式选项集合、文案与默认值。 */
+  it('预览操作模式只允许环绕视角与自由飞行两档，存量配置回落环绕视角', () => {
     expect(optionValues('navigationMode')).toEqual(TWIN_NAVIGATION_MODES)
+    expect(field('navigationMode')?.options?.map((o) => o.label)).toEqual([
+      '环绕视角',
+      '自由飞行（WASD / 空格 / Shift）',
+    ])
     expect(field('navigationMode')?.default).toBe('orbit')
   })
 })
