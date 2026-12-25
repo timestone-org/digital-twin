@@ -217,7 +217,10 @@ async def _current_state(
 async def _current_state_from_bindings(
     session: AsyncSession, room_id: uuid.UUID
 ) -> tuple[uuid.UUID | None, list[dict[str, object]]]:
-    """不校验外库配置指纹时，按未归档可服务的开机绑定选当前生效模型。"""
+    """不校验外库配置指纹时，按未归档可服务的开机绑定选当前生效模型。
+
+    Args: session, room_id。
+    """
     candidates = await _ordered_startup_models(session, room_id)
     for model in candidates:
         rows = await workflow_binding.list_for_model(session, model.id)
@@ -227,7 +230,8 @@ async def _current_state_from_bindings(
         versions = await regressions_by_id(
             session, {row.model_version_id for row in startup_rows}
         )
-        mapping = _mapping_from_rows(startup_rows, versions)
+        serving = {tuple(sorted(group)) for group in model.serving_sets}
+        mapping = _mapping_from_rows(startup_rows, versions, serving)
         if mapping:
             return model.id, snapshot_bindings(mapping)
     return None, []
@@ -236,7 +240,12 @@ async def _current_state_from_bindings(
 def _mapping_from_rows(
     rows: list[workflow_binding.WorkflowBindingRow],
     versions: dict[uuid.UUID, FrozenRegression],
+    serving: set[tuple[str, ...]],
 ) -> dict[tuple[str, ...], uuid.UUID]:
+    """将绑定行映射为作用域到版本标识的字典，过滤不在服务组合内的精确组合。
+
+    Args: rows, versions, serving。
+    """
     found: dict[tuple[str, ...], uuid.UUID] = {}
     for row in rows:
         if row.model_version_id not in versions:
@@ -245,6 +254,8 @@ def _mapping_from_rows(
             scope: tuple[str, ...] = (row.serial,) if row.serial else ()
         else:
             scope = tuple(sorted(row.running_set))
+            if scope not in serving:
+                continue
         found[scope] = row.model_version_id
     return found
 

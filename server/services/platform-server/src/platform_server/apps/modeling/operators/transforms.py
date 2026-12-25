@@ -3,7 +3,7 @@
 import math
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -280,11 +280,22 @@ class ReplaceValues(FrameOperator):
     CONFIG_MODEL = ReplaceValuesConfig  # 配置模型
     ENABLED_IN_SERVING = True  # 推理期可用
 
+    def __init__(self, config: OperatorConfig) -> None:
+        """初始化数值替换算子及空值填充映射。Args: config。"""
+        super().__init__(config)
+        self._fills: dict[str, float] = {}
+
     def transform(self, inputs: dict[str, object]) -> Frame:
         """对选定数值列执行精确值替换。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         config = ReplaceValuesConfig.model_validate(self.config.model_dump())
-        for key in self.numeric_columns(frame, config.columns):
+        chosen = self.numeric_columns(frame, config.columns)
+        self._fills = (
+            dict.fromkeys(chosen, config.replacement)
+            if config.should_include_missing
+            else {}
+        )
+        for key in chosen:
             values: list[CellValue] = [
                 (
                     config.replacement
@@ -296,3 +307,23 @@ class ReplaceValues(FrameOperator):
             ]
             frame = with_column_values(frame, key, values)
         return frame
+
+    def dump_fitted(self) -> dict[str, Any] | None:
+        """导出开启空值填充时记录的各列替换值映射。"""
+        return dict(self._fills) if self._fills else None
+
+    def load_fitted(self, params: dict[str, Any]) -> None:
+        """校验并加载冻结的空值替换参数映射。Args: params。"""
+        self.validate_fitted(params)
+        self._fills = {key: float(value) for key, value in params.items()}
+
+    @classmethod
+    def validate_fitted(cls, params: dict[str, Any]) -> None:
+        """校验各列空值替换参数均为有限数值。Args: params。"""
+        for key, value in params.items():
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            ):
+                raise OperatorError(f"列「{key}」的填充值不是有效数值")

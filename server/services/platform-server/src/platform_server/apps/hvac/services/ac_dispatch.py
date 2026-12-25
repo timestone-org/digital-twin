@@ -170,24 +170,46 @@ async def process_delivery(
     database: Sessions,
     delivery: ConsumerDelivery,
     can_run: Callable[[AsyncSession], Awaitable[bool]],
-    action: Callable[[], Awaitable[None]],
+    action: Callable[[], Awaitable[bool | None]],
 ) -> bool:
     """协调单条任务消息的幂等执行并返回是否允许确认。
 
     Args: database, delivery, can_run, action。
     """
     if delivery.dispatch_id is None:
-        await action()
-        return True
+        return (await action()) is not False
     async with database.session() as session:
         token, should_ack = await _claim_execution(
             session, delivery.dispatch_id, delivery, can_run
         )
     if token is None:
         return should_ack
-    await action()
+    if (await action()) is False:
+        await _release_execution_best_effort(
+            database, delivery.dispatch_id, token
+        )
+        return False
     async with database.session() as session:
         return await ac_dispatch.complete(session, delivery.dispatch_id, token)
+
+
+async def _release_execution_best_effort(
+    database: Sessions, dispatch_id: uuid.UUID, token: uuid.UUID
+) -> None:
+    """尽力释放未完成任务的执行租约，异常时记录日志并依赖租约超时回退。
+
+    Args: database, dispatch_id, token。
+    """
+    try:
+        async with database.session() as session:
+            await ac_dispatch.release_execution(session, dispatch_id, token)
+    except Exception as error:
+        _logger.warning(
+            "ac_dispatch_execution_release_failed",
+            "释放未完成任务的执行租约失败，将在租约到期后重放",
+            dispatch_id=str(dispatch_id),
+            error=error,
+        )
 
 
 async def _claim_execution(

@@ -110,6 +110,7 @@ class ShutdownShardConsumer:
         )
 
     async def _handle(self, entry: StreamEntry) -> None:
+        """处理单条关机分片任务消息并按落库与收尾结果确认。Args: entry。"""
         self._idle.clear()
         message = ac_startup_queue.decode(entry.fields)
         token = bind_log_context(
@@ -133,26 +134,29 @@ class ShutdownShardConsumer:
                 ),
                 partial(_is_pending, message),
                 partial(self._process, message),
-            ):
+            ) or not await self._finalize(message):
                 return
-            else:
-                await self._finalize(message)
             await self._stream.ack(self._options.target, entry.entry_id)
         finally:
             reset_log_context(token)
             self._idle.set()
 
-    async def _process(self, message: ac_startup_queue.ShardMessage) -> None:
+    async def _process(self, message: ac_startup_queue.ShardMessage) -> bool:
+        """执行单个关机分片任务并在失败时落库，返回是否已达终态。
+
+        Args: message。
+        """
         try:
             async with asyncio.timeout(self._options.shard_timeout_s):
                 run = await run_shutdown_shard(
                     self._database, self._context, message
                 )
                 self._log_run(message, run)
+            return True
         except TimeoutError as error:
             timeout_s = self._options.shard_timeout_s
             reason = str(error) or f"关机分片抽取超过 {timeout_s:.0f} 秒被掐断"
-            await self._record_failure(message, reason=reason)
+            return await self._record_failure(message, reason=reason)
         except Exception as error:
             _logger.error(
                 "ac_shutdown_shard_error",
@@ -162,10 +166,11 @@ class ShutdownShardConsumer:
                 error=error,
             )
             reason = str(error) or type(error).__name__
-            await self._record_failure(message, reason=reason)
+            return await self._record_failure(message, reason=reason)
 
     @staticmethod
     def _log_run(message: ac_startup_queue.ShardMessage, run: ShardRun) -> None:
+        """按关机分片执行结果输出对应级别日志。Args: message, run。"""
         common = {"batch_id": str(message.batch_id), "month": message.month}
         if run.outcome == SHARD_RUN_EXTRACTED:
             _logger.info(
@@ -191,28 +196,34 @@ class ShutdownShardConsumer:
 
     async def _record_failure(
         self, message: ac_startup_queue.ShardMessage, *, reason: str
-    ) -> None:
+    ) -> bool:
+        """记录关机分片失败状态并返回是否成功落库。Args: message, reason。"""
         try:
             async with self._database.session() as session:
                 await fail_shutdown_shard(session, message, reason=reason)
-        except Exception as error:  # pragma: no cover - 依赖库同时不可用
+            return True
+        except Exception as error:
             _logger.error(
                 "ac_shutdown_shard_failure_unrecorded",
                 "关机分片失败状态未能落库",
                 error=error,
             )
+            return False
 
-    async def _finalize(self, message: ac_startup_queue.ShardMessage) -> None:
+    async def _finalize(self, message: ac_startup_queue.ShardMessage) -> bool:
+        """尝试触发关机批次收尾并返回是否成功。Args: message。"""
         try:
             async with self._database.session() as session:
                 await finalize_shutdown_if_complete(session, message.batch_id)
-        except Exception as error:  # pragma: no cover - 依赖库同时不可用
+            return True
+        except Exception as error:
             _logger.error(
                 "ac_shutdown_batch_finalize_failed",
                 "关机批次收尾失败",
                 batch_id=str(message.batch_id),
                 error=error,
             )
+            return False
 
 
 async def _is_pending(

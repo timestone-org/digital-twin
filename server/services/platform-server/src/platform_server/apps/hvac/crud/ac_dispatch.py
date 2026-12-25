@@ -132,6 +132,29 @@ async def complete(
     return updated > 0
 
 
+async def release_execution(
+    session: AsyncSession, dispatch_id: uuid.UUID, token: uuid.UUID
+) -> bool:
+    """释放未完成投递任务的执行租约以便重新消费。
+
+    Args: session, dispatch_id, token。
+    """
+    updated = await update_matching(
+        session,
+        AcDispatch,
+        (
+            AcDispatch.id == dispatch_id,
+            AcDispatch.execution_token == token,
+            AcDispatch.completed_at.is_(None),
+        ),
+        {
+            "execution_token": None,
+            "execution_until": None,
+        },
+    )
+    return updated > 0
+
+
 async def prune_completed(session: AsyncSession) -> None:
     """清理一天前已处理完毕的投递记录。Args: session。"""
     cutoff = await database_now(session) - timedelta(days=1)

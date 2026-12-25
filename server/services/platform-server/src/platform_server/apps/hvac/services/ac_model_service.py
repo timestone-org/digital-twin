@@ -204,11 +204,16 @@ async def create_model(
 
 
 async def patch_model(
-    session: AsyncSession, model_id: uuid.UUID, payload: AcModelPatchIn
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    payload: AcModelPatchIn,
+    *,
+    actor: str = "system",
+    timezone: str | None = None,
 ) -> AcModel:
-    """改名、改描述或改服务组合；改组合就地重汇总评估，不重训。
+    """改名、改描述或改服务组合；改组合就地重汇总评估并同步房间时间线。
 
-    Args: session, model_id, payload。
+    Args: session, model_id, payload, actor, timezone。
     """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
@@ -228,6 +233,9 @@ async def patch_model(
         model.serving_sets = _normalized_sets(payload.serving_sets, serials)
         await _resummarize(session, model)
     await _flush_named(session)
+    await ac_room_model_timeline.sync_all_room_model_histories(
+        session, model.room_id, actor=actor, timezone=timezone
+    )
     return model
 
 

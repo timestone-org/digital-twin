@@ -22,7 +22,10 @@ from platform_server.apps.hvac.models import (
     AcWorkflowBinding,
     RoomShutdownModelHistory,
 )
-from platform_server.apps.hvac.prediction_modes import includes_shutdown
+from platform_server.apps.hvac.prediction_modes import (
+    includes_shutdown,
+    includes_startup,
+)
 from platform_server.apps.hvac.services.ac_model_timeline_snapshot import (
     TimelineSnapshot,
     parse_snapshot,
@@ -152,6 +155,10 @@ async def _current_state(
 async def _current_state_from_bindings(
     session: AsyncSession, room_id: uuid.UUID
 ) -> tuple[uuid.UUID | None, list[dict[str, object]]]:
+    """不校验外库配置指纹时，按未归档可服务的关机绑定选当前生效模型。
+
+    Args: session, room_id。
+    """
     candidates = await _ordered_shutdown_models(session, room_id)
     for model in candidates:
         rows = await workflow_binding.list_for_model(session, model.id)
@@ -161,7 +168,12 @@ async def _current_state_from_bindings(
         versions = await regressions_by_id(
             session, {row.model_version_id for row in shutdown_rows}
         )
-        mapping = _mapping_from_rows(shutdown_rows, versions)
+        serving = (
+            {tuple(sorted(group)) for group in model.serving_sets}
+            if includes_startup(model.prediction_mode)
+            else None
+        )
+        mapping = _mapping_from_rows(shutdown_rows, versions, serving)
         if mapping:
             return model.id, snapshot_bindings(mapping)
     return None, []
@@ -170,7 +182,12 @@ async def _current_state_from_bindings(
 def _mapping_from_rows(
     rows: list[workflow_binding.WorkflowBindingRow],
     versions: dict[uuid.UUID, FrozenRegression],
+    serving: set[tuple[str, ...]] | None,
 ) -> dict[tuple[str, ...], uuid.UUID]:
+    """将关机绑定行映射为作用域到版本标识的字典，启用开机模式时校验服务组合。
+
+    Args: rows, versions, serving。
+    """
     found: dict[tuple[str, ...], uuid.UUID] = {}
     for row in rows:
         if row.model_version_id not in versions:
@@ -179,6 +196,8 @@ def _mapping_from_rows(
             scope: tuple[str, ...] = (row.serial,) if row.serial else ()
         else:
             scope = tuple(sorted(row.running_set))
+            if serving is not None and scope not in serving:
+                continue
         found[scope] = row.model_version_id
     return found
 

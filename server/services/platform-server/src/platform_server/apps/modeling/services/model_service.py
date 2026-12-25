@@ -10,8 +10,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid_utils.compat import uuid7
 
+from lib.db import classify_db_error
 from lib.objectstore import ObjectStore
 from platform_server.apps.dataset.services import formula_usage
+from platform_server.apps.hvac.services import has_workflow_version_bindings
 from platform_server.apps.modeling.crud import management_queries as query_crud
 from platform_server.apps.modeling.crud import management_state as state_crud
 from platform_server.apps.modeling.crud import (
@@ -99,6 +101,12 @@ PUBLISHED_METRIC_OPERATORS = frozenset(  # 发布指标来源算子
         "classification_metrics",
         "anomaly_distance",
         "anomaly_model",
+    }
+)
+_HVAC_BINDING_FKS = frozenset(  # 空调预测绑定模型版本的外键约束名
+    {
+        "fk_hvac_workflow_bindings_version",
+        "fk_hvac_workflow_combos_version",
     }
 )
 
@@ -481,15 +489,26 @@ async def retire_version(session: AsyncSession, version_id: uuid.UUID) -> None:
         session, row.id
     ) or await state_crud.version_history_references(session, row.id):
         raise ModelVersionInUse("模型版本仍被部署、公式或切换历史引用")
+    if await has_workflow_version_bindings(session, [row.id]):
+        raise ModelVersionInUse("模型版本仍用于空调预测，请先解除绑定")
     await model_version_crud.delete(session, locked)
     try:
         await session.flush()
     except IntegrityError as error:
-        if "fk_hvac_workflow_bindings_version" not in str(error.orig):
+        if not _is_hvac_binding_fk_error(error):
             raise
         raise ModelVersionInUse(
             "模型版本仍用于空调预测，请先解除绑定"
         ) from error
+
+
+def _is_hvac_binding_fk_error(error: IntegrityError) -> bool:
+    """判断完整性错误是否由空调预测绑定外键约束触发。Args: error。"""
+    classified = classify_db_error(error)
+    if classified.constraint_name in _HVAC_BINDING_FKS:
+        return True
+    detail = str(error.orig)
+    return any(name in detail for name in _HVAC_BINDING_FKS)
 
 
 async def retire_version_command(
