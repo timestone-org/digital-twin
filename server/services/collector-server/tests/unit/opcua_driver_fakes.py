@@ -34,17 +34,65 @@ def make_readings(codes: list[str]) -> dict[str, ua.DataValue]:
     }
 
 
+_OBJECT_ID_TO_VARIANT_TYPE: dict[int, ua.VariantType] = {  # 节点类型标识映射
+    ua.ObjectIds.Boolean: ua.VariantType.Boolean,
+    ua.ObjectIds.SByte: ua.VariantType.SByte,
+    ua.ObjectIds.Byte: ua.VariantType.Byte,
+    ua.ObjectIds.Int16: ua.VariantType.Int16,
+    ua.ObjectIds.UInt16: ua.VariantType.UInt16,
+    ua.ObjectIds.Int32: ua.VariantType.Int32,
+    ua.ObjectIds.UInt32: ua.VariantType.UInt32,
+    ua.ObjectIds.Int64: ua.VariantType.Int64,
+    ua.ObjectIds.UInt64: ua.VariantType.UInt64,
+    ua.ObjectIds.Float: ua.VariantType.Float,
+    ua.ObjectIds.Double: ua.VariantType.Double,
+    ua.ObjectIds.String: ua.VariantType.String,
+    ua.ObjectIds.DateTime: ua.VariantType.DateTime,
+    ua.ObjectIds.Guid: ua.VariantType.Guid,
+    ua.ObjectIds.ByteString: ua.VariantType.ByteString,
+    ua.ObjectIds.XmlElement: ua.VariantType.XmlElement,
+    ua.ObjectIds.NodeId: ua.VariantType.NodeId,
+    ua.ObjectIds.BaseDataType: ua.VariantType.Variant,
+    ua.ObjectIds.Number: ua.VariantType.Variant,
+    ua.ObjectIds.Integer: ua.VariantType.Variant,
+    ua.ObjectIds.UInteger: ua.VariantType.Variant,
+    ua.ObjectIds.Enumeration: ua.VariantType.Int32,
+}
+
+
 class FakeNode:
     """模拟 OPC UA 节点及其写入与子节点查询能力。"""
 
-    def __init__(self, node_id: ua.NodeId) -> None:
+    def __init__(
+        self, node_id: ua.NodeId, client: "FakeClient | None" = None
+    ) -> None:
         """初始化模拟节点标识与状态容器。
 
-        Args: node_id。
+        Args: node_id, client。
         """
         self.nodeid = node_id
+        self._client = client
         self.written: list[object] = []
         self.children: list[ua.ReferenceDescription] = []
+        self.variant_type_error: BaseException | None = None
+
+    async def read_data_type_as_variant_type(self) -> ua.VariantType:
+        """返回模拟节点声明的 OPC UA 变体类型。"""
+        if self.variant_type_error is not None:
+            raise self.variant_type_error
+        if self._client is None:
+            return ua.VariantType.Variant
+        address = self.nodeid.to_string()
+        if address in self._client.variant_type_errors:
+            raise self._client.variant_type_errors[address]
+        data_type_id = self._client.types.get(address)
+        if data_type_id is None:
+            return ua.VariantType.Variant
+        if data_type_id not in _OBJECT_ID_TO_VARIANT_TYPE:
+            raise ua.UaError(
+                f"Datatype must be a subtype of builtin types {data_type_id}"
+            )
+        return _OBJECT_ID_TO_VARIANT_TYPE[data_type_id]
 
     async def write_value(self, value: object) -> None:
         """记录节点写入请求值。
@@ -200,6 +248,7 @@ class FakeClient:
         self.built: dict[str, FakeNode] = {}
         self.types: dict[str, int] = {}
         self.type_error: Exception | None = None
+        self.variant_type_errors: dict[str, BaseException] = {}
         self.asked: list[tuple[int, list[str]]] = []
         self.max_nodes_per_read: int | None = None
         self.read_errors: dict[str, BaseException] = {}
@@ -290,7 +339,9 @@ class FakeClient:
 
         Args: node_id。
         """
-        return self.built.setdefault(node_id.to_string(), FakeNode(node_id))
+        return self.built.setdefault(
+            node_id.to_string(), FakeNode(node_id, self)
+        )
 
     async def read_attributes(
         self,

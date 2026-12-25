@@ -48,6 +48,10 @@ from collector_server.apps.collect.drivers.opcua.security import (
     fingerprint_of,
     open_secure_session,
 )
+from collector_server.apps.collect.drivers.opcua.write import (
+    build_write_value,
+    resolve_variant_type,
+)
 from collector_server.clock import Clock, utc_now_ms
 from collectwire import DEFAULT_BROWSE_LIMIT, DataType
 from lib.logging import get_logger
@@ -420,7 +424,10 @@ class OpcuaDriver:
         node_id = mapping.node_id_of(self._point_of(point_code).address)
         try:
             async with asyncio.timeout(self._connection.timeouts.request_s):
-                await client.get_node(node_id).write_value(value)
+                node = client.get_node(node_id)
+                variant_type = await resolve_variant_type(node)
+                payload = build_write_value(value, variant_type)
+                await node.write_value(payload)
         except (BadNotWritable, BadTypeMismatch, BadUserAccessDenied) as error:
             raise WriteRejected("设备明确拒绝此写值请求") from error
 
