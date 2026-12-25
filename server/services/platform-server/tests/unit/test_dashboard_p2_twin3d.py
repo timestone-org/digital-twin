@@ -531,11 +531,186 @@ def test_twin3d_diagnostics_and_preview_overrides() -> None:
             "twin"
         ],
     )
-    assert twin_after["viewpoints"]["initialCameraId"] == "cam-2"
+    cameras_after = cast(list[dict[str, Any]], twin_after["cameras"])
+    assert cameras_after[0]["isDefault"] is False
+    assert cameras_after[1]["isDefault"] is True
+    assert "initialCameraId" not in twin_after.get("viewpoints", {})
     assert twin_after["model"]["effect"]["variables"][0]["mode"] == "static"
     assert twin_after["model"]["effect"]["variables"][0]["staticValue"] == 0.85
     orig_twin = cast(
         dict[str, Any],
         cast(list[dict[str, Any]], doc["nodes"])[0]["config_json"]["twin"],
     )
+    assert (
+        "isDefault" not in cast(list[dict[str, Any]], orig_twin["cameras"])[0]
+    )
     assert "initialCameraId" not in orig_twin["viewpoints"]
+
+
+def test_twin3d_preview_camera_override_switches_default_and_fallback() -> None:
+    """验证 3D 预览相机覆盖切换默认视点并兼容缺省下标标识。"""
+    node_id = uuid.uuid4()
+    doc: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "row_version": 1,
+        "nodes": [
+            {
+                "id": str(node_id),
+                "module_type": "twin-view",
+                "config_json": {
+                    "twin": {
+                        "cameras": [
+                            {
+                                "id": "cam-1",
+                                "name": "主视点",
+                                "position": [10, 10, 10],
+                                "target": [0, 0, 0],
+                                "fov": 45,
+                                "isDefault": True,
+                            },
+                            {
+                                "id": "cam-2",
+                                "name": "锅炉特写",
+                                "position": [3, 4, 5],
+                                "target": [0, 0, 0],
+                                "fov": 45,
+                                "isDefault": False,
+                            },
+                        ]
+                    }
+                },
+            }
+        ],
+    }
+    overridden = apply_twin3d_preview_overrides(
+        doc,
+        Twin3dPreviewOptions(
+            node_id=node_id, camera_id="cam-2", allow_model_assets=True
+        ),
+    )
+    twin_after = cast(
+        dict[str, Any],
+        cast(list[dict[str, Any]], overridden["nodes"])[0]["config_json"][
+            "twin"
+        ],
+    )
+    assert twin_after["cameras"][0]["isDefault"] is False
+    assert twin_after["cameras"][1]["isDefault"] is True
+    assert "viewpoints" not in twin_after
+    orig_cameras = cast(
+        list[dict[str, Any]],
+        cast(list[dict[str, Any]], doc["nodes"])[0]["config_json"]["twin"][
+            "cameras"
+        ],
+    )
+    assert orig_cameras[0]["isDefault"] is True
+    assert orig_cameras[1]["isDefault"] is False
+
+    fallback_doc: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "row_version": 1,
+        "nodes": [
+            {
+                "id": str(node_id),
+                "module_type": "twin-view",
+                "config_json": {
+                    "twin": {
+                        "cameras": [
+                            "ignored",
+                            {
+                                "id": "  ",
+                                "name": "二号视角",
+                                "isDefault": False,
+                            },
+                            {"name": "三号视角", "isDefault": True},
+                        ]
+                    }
+                },
+            }
+        ],
+    }
+    fallback_out = apply_twin3d_preview_overrides(
+        fallback_doc,
+        Twin3dPreviewOptions(node_id=node_id, camera_id="camera-1"),
+    )
+    fallback_cameras = cast(
+        list[Any],
+        cast(list[dict[str, Any]], fallback_out["nodes"])[0]["config_json"][
+            "twin"
+        ]["cameras"],
+    )
+    assert fallback_cameras[1]["isDefault"] is True
+    assert fallback_cameras[2]["isDefault"] is False
+
+
+def test_twin3d_preview_camera_override_preserves_defaults_when_unmatched() -> (
+    None
+):
+    """验证 3D 预览指定未知相机标识或缺少相机列表时保留原默认状态。"""
+    node_id = uuid.uuid4()
+    doc: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "row_version": 1,
+        "nodes": [
+            {
+                "id": str(node_id),
+                "module_type": "twin-view",
+                "config_json": {
+                    "twin": {
+                        "cameras": [
+                            {"id": "cam-1", "isDefault": True},
+                            {"id": "cam-2", "isDefault": False},
+                        ]
+                    }
+                },
+            }
+        ],
+    }
+    overridden = apply_twin3d_preview_overrides(
+        doc,
+        Twin3dPreviewOptions(node_id=node_id, camera_id="missing"),
+    )
+    twin_after = cast(
+        dict[str, Any],
+        cast(list[dict[str, Any]], overridden["nodes"])[0]["config_json"][
+            "twin"
+        ],
+    )
+    assert twin_after["cameras"][0]["isDefault"] is True
+    assert twin_after["cameras"][1]["isDefault"] is False
+    assert "viewpoints" not in twin_after
+
+    blank_out = apply_twin3d_preview_overrides(
+        doc,
+        Twin3dPreviewOptions(node_id=node_id, camera_id="   "),
+    )
+    blank_twin = cast(
+        dict[str, Any],
+        cast(list[dict[str, Any]], blank_out["nodes"])[0]["config_json"][
+            "twin"
+        ],
+    )
+    assert blank_twin["cameras"][0]["isDefault"] is True
+    assert blank_twin["cameras"][1]["isDefault"] is False
+
+    no_cameras_doc: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "row_version": 1,
+        "nodes": [
+            {
+                "id": str(node_id),
+                "module_type": "twin-view",
+                "config_json": {"twin": {}},
+            }
+        ],
+    }
+    no_cameras_out = apply_twin3d_preview_overrides(
+        no_cameras_doc,
+        Twin3dPreviewOptions(node_id=node_id, camera_id="cam-1"),
+    )
+    assert (
+        cast(list[dict[str, Any]], no_cameras_out["nodes"])[0]["config_json"][
+            "twin"
+        ]
+        == {}
+    )
