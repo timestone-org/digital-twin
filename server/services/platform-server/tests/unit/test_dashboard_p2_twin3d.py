@@ -539,12 +539,18 @@ def test_twin3d_diagnostics_and_preview_overrides() -> None:
             "twin"
         ],
     )
-    assert twin_after["viewpoints"]["initialCameraId"] == "cam-2"
+    cameras_after = cast(list[dict[str, Any]], twin_after["cameras"])
+    assert cameras_after[0]["isDefault"] is False
+    assert cameras_after[1]["isDefault"] is True
+    assert "initialCameraId" not in twin_after.get("viewpoints", {})
     assert twin_after["model"]["effect"]["variables"][0]["mode"] == "static"
     assert twin_after["model"]["effect"]["variables"][0]["staticValue"] == 0.85
     orig_twin = cast(
         dict[str, Any],
         cast(list[dict[str, Any]], doc["nodes"])[0]["config_json"]["twin"],
+    )
+    assert (
+        "isDefault" not in cast(list[dict[str, Any]], orig_twin["cameras"])[0]
     )
     assert "initialCameraId" not in orig_twin["viewpoints"]
 

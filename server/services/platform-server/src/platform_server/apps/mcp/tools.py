@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any, cast
@@ -44,6 +45,12 @@ from platform_server.apps.mcp.visual_diff import compare_png_images
 
 TOOL_BUDGET = 22  # 单次工具调用总预算（秒）
 _PREVIEW_READ_BUDGET = TOOL_BUDGET - RENDER_BUDGET - 1  # 预览前置读取预算（秒）
+_SNAPSHOT_NODE_GEOMETRY_MAP = (  # 快照节点内部几何键到前端线形键的映射
+    ("x", "x_px"),
+    ("y", "y_px"),
+    ("w", "width_px"),
+    ("h", "height_px"),
+)
 _SAVED_DOC_OPS = (
     frozenset(  # 返回已保存大屏文档并需显式标注来源与基础版本的操作
         {
@@ -467,6 +474,54 @@ async def _maybe_probe(
     )
 
 
+def _normalize_snapshot_node(raw_node: Mapping[str, Any]) -> dict[str, Any]:
+    """将快照节点的内部几何键转换为前端公开视图消费的线形键。
+
+    Args: raw_node。
+    """
+    node = dict(raw_node)
+    for wire_key, snap_key in _SNAPSHOT_NODE_GEOMETRY_MAP:
+        if (
+            wire_key not in node or node[wire_key] is None
+        ) and snap_key in node:
+            node[wire_key] = node[snap_key]
+        node.pop(snap_key, None)
+    return node
+
+
+def _snapshot_render_document(
+    snap_data: Mapping[str, Any], dashboard_id: str
+) -> dict[str, Any]:
+    """构造供预览渲染消费的快照文档副本且不改写原快照数据。
+
+    Args: snap_data, dashboard_id。
+    """
+    raw_doc = snap_data.get("document_json")
+    base_doc: dict[str, Any] = (
+        deepcopy(cast(dict[str, Any], raw_doc))
+        if isinstance(raw_doc, dict)
+        else {}
+    )
+    base_doc["id"] = dashboard_id
+    base_doc["row_version"] = snap_data.get("row_version")
+    if (
+        base_doc.get("updated_at") is None
+        and snap_data.get("created_at") is not None
+    ):
+        base_doc["updated_at"] = snap_data["created_at"]
+    raw_nodes = base_doc.get("nodes")
+    if isinstance(raw_nodes, list):
+        base_doc["nodes"] = [
+            (
+                _normalize_snapshot_node(cast(Mapping[str, Any], item))
+                if isinstance(item, dict)
+                else item
+            )
+            for item in cast(list[object], raw_nodes)
+        ]
+    return base_doc
+
+
 async def _compare_with_snapshot(
     context: ToolContext,
     preview: Preview,
@@ -491,9 +546,7 @@ async def _compare_with_snapshot(
     if snap_out.has_failed:
         raise ValueError("读取对比基线快照失败")
     snap_data = _document(snap_out)
-    base_doc = dict(cast(dict[str, Any], snap_data.get("document_json") or {}))
-    base_doc["id"] = str(preview.dashboard_id)
-    base_doc["row_version"] = snap_data.get("row_version")
+    base_doc = _snapshot_render_document(snap_data, str(preview.dashboard_id))
     views: list[View] = list(preview.compare_viewports or [preview.viewport])
     edge = str(context.client.base_url)
     comparisons: list[dict[str, object]] = []

@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import signal
+from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -268,6 +269,38 @@ def _script() -> Path:
     return installed if installed.is_file() else source
 
 
+def _resolved_camera_id(camera: Mapping[str, Any], index: int) -> str:
+    """按前端视点归一化口径解析相机条目的有效标识。
+
+    Args: camera, index。
+    """
+    raw_id = camera.get("id")
+    cleaned = raw_id.strip() if isinstance(raw_id, str) else ""
+    return cleaned or f"camera-{index}"
+
+
+def _override_twin3d_camera(twin: dict[str, Any], camera_id: str) -> None:
+    """通过切换相机默认标记在内存 3D 配置中激活指定预览视点。
+
+    Args: twin, camera_id。
+    """
+    target = camera_id.strip()
+    if not target:
+        return
+    raw_cameras = twin.get("cameras")
+    if not isinstance(raw_cameras, list):
+        return
+    entries: list[tuple[dict[str, Any], str]] = []
+    for index, raw_camera in enumerate(cast(list[object], raw_cameras)):
+        if isinstance(raw_camera, dict):
+            camera = cast(dict[str, Any], raw_camera)
+            entries.append((camera, _resolved_camera_id(camera, index)))
+    if not any(resolved_id == target for _, resolved_id in entries):
+        return
+    for camera, resolved_id in entries:
+        camera["isDefault"] = resolved_id == target
+
+
 def _override_twin3d_effects(
     twin: dict[str, Any], effect_states: dict[str, JsonValue]
 ) -> None:
@@ -326,11 +359,7 @@ def apply_twin3d_preview_overrides(
             continue
         twin = cast(dict[str, Any], raw_twin)
         if twin3d.camera_id:
-            viewpoints = twin.setdefault("viewpoints", {})
-            if isinstance(viewpoints, dict):
-                cast(dict[str, Any], viewpoints)[
-                    "initialCameraId"
-                ] = twin3d.camera_id
+            _override_twin3d_camera(twin, twin3d.camera_id)
         if twin3d.effect_states:
             _override_twin3d_effects(twin, twin3d.effect_states)
     return copied
