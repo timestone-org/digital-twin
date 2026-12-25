@@ -519,4 +519,48 @@ describe('图元这条轴', () => {
 
     expect(rig.commits).toHaveLength(0)
   })
+
+  /** 验证专用图元粘贴命令在剪贴板为画布实体时不回退粘贴节点。 */
+  it('pastePrim 在剪贴板为实体载荷时不向主画布粘贴节点', () => {
+    const rig = rigOf()
+    rig.selection.select('nodes', 'n1')
+    rig.commands.handlers.copy()
+
+    const pasted = rig.commands.pastePrim('st')
+
+    expect(pasted).toBe(false)
+    expect(rig.commits).toHaveLength(0)
+    expect(rig.now().nodes).toHaveLength(2)
+    expect(rig.selection.idsOf('nodes')).toEqual(['n1'])
+  })
+
+  /** 验证专用图元复制命令在未选中图元时不以画布实体覆盖剪贴板。 */
+  it('copyPrim 未选中图元时不覆盖已有图元剪贴板', () => {
+    const rig = rigOf()
+    rig.selectedPrim.value = 'p3'
+    expect(rig.commands.copyPrim('st')).toBe(true)
+
+    rig.selection.select('nodes', 'n1')
+    rig.selectedPrim.value = ''
+    expect(rig.commands.copyPrim('st')).toBe(false)
+
+    expect(rig.commands.pastePrim('st')).toBe(true)
+    expect(primIdsOf(primsOf(rig))).toHaveLength(4)
+    expect(rig.now().nodes).toHaveLength(2)
+  })
+
+  /** 验证传入显式样式标识时图元复制粘贴不依赖 styleFocus 状态。 */
+  it('显式指定样式标识时 copyPrim 与 pastePrim 不依赖 styleFocus', () => {
+    const rig = rigOf()
+    expect(rig.selection.styleFocus.value).toBeNull()
+    rig.selectedPrim.value = 'p3'
+
+    expect(rig.commands.copyPrim('st')).toBe(true)
+    expect(rig.commands.pastePrim('st')).toBe(true)
+
+    const ids = primIdsOf(primsOf(rig))
+    expect(ids).toHaveLength(4)
+    expect(rig.selectedPrim.value).toBe(ids.at(-1))
+    expect(rig.commands.copyPrim('')).toBe(false)
+  })
 })

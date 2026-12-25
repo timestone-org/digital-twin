@@ -244,6 +244,109 @@ describe('键盘快捷键', () => {
 
     expect(currentConfig().anchors).toHaveLength(1)
   })
+
+  /** 验证选中模型动画时按 Delete 或 Backspace 不删除此前选中的场景实体与绑定。 */
+  it('选中模型动画时按 Delete 与 Backspace 不静默删除此前选中的场景实体及其绑定', async () => {
+    const partBinding: BindingPayload = {
+      id: 'b-part',
+      nodeId: 'n1',
+      fieldKey: 'partValues[0].value',
+      sourceKind: 'opcua',
+      nodeKey: 'src:p1',
+      staticValueJson: null,
+      computeJson: null,
+      detailJson: null,
+      transformJson: null,
+      createdAt: '',
+      updatedAt: '',
+    }
+    const { wrapper, left, currentConfig } = await setup(
+      {
+        parts: [{ id: 'p1', name: '水泵', nodes: ['pump_mesh'] }],
+        anchors: [{ id: 'a1' }],
+        panels: [{ id: 'pn1', anchorId: 'a1' }],
+      },
+      [partBinding],
+    )
+    seam.scene?.on.modelAnimations?.([
+      { name: 'spin', duration: 1, nodes: ['pump_mesh'], ambiguous: false },
+    ])
+    seam.scene?.on.status?.('ready', '')
+    await flushPromises()
+
+    left.vm.$emit('select', { kind: 'parts', id: 'p1' })
+    await flushPromises()
+    await wrapper.get('[data-animation-name="spin"]').trigger('click')
+    await flushPromises()
+    expect(left.props('selection')).toBeNull()
+    expect(wrapper.text()).toContain('动画 · spin')
+
+    press({ key: 'Delete' })
+    press({ key: 'Backspace' })
+    await flushPromises()
+
+    expect(currentConfig().parts.map((item) => item.id)).toEqual(['p1'])
+    expect(left.props('bindings')).toHaveLength(1)
+    expect(useConfirm().pending.value).toBeNull()
+
+    left.vm.$emit('select', { kind: 'parts', id: 'p1' })
+    await flushPromises()
+    press({ key: 'Delete' })
+    await flushPromises()
+    expect(currentConfig().parts).toEqual([])
+  })
+
+  /** 验证选中模型动画时按 Delete 不会弹出此前选中被引用锚点的确认弹窗。 */
+  it('选中模型动画时按 Delete 不弹出此前选中被引用锚点的删除确认框', async () => {
+    const { wrapper, left, currentConfig } = await setup({
+      anchors: [{ id: 'a1' }],
+      panels: [{ id: 'pn1', anchorId: 'a1' }],
+    })
+    seam.scene?.on.modelAnimations?.([
+      { name: 'spin', duration: 1, nodes: [], ambiguous: false },
+    ])
+    seam.scene?.on.status?.('ready', '')
+    await flushPromises()
+
+    left.vm.$emit('select', { kind: 'anchors', id: 'a1' })
+    await flushPromises()
+    await wrapper.get('[data-animation-name="spin"]').trigger('click')
+    await flushPromises()
+
+    press({ key: 'Delete' })
+    await flushPromises()
+
+    expect(useConfirm().pending.value).toBeNull()
+    expect(currentConfig().anchors).toHaveLength(1)
+  })
+
+  /** 验证选中模型动画时 Ctrl+S 保存与 Ctrl+Z 撤销快捷键仍正常工作。 */
+  it('选中模型动画时 Ctrl+S 保存与 Ctrl+Z 撤销仍正常生效', async () => {
+    const saveSpy = vi
+      .spyOn(dashboardApi, 'replaceLayout')
+      .mockResolvedValue(payload({}))
+    const { wrapper, left, currentConfig } = await setup({ anchors: [] })
+    seam.scene?.on.modelAnimations?.([
+      { name: 'spin', duration: 1, nodes: [], ambiguous: false },
+    ])
+    seam.scene?.on.status?.('ready', '')
+    await flushPromises()
+
+    left.vm.$emit('add', 'cameras')
+    await flushPromises()
+    expect(currentConfig().cameras).toHaveLength(1)
+
+    await wrapper.get('[data-animation-name="spin"]').trigger('click')
+    await flushPromises()
+
+    press({ key: 's', ctrlKey: true })
+    await flushPromises()
+    expect(saveSpy).toHaveBeenCalledTimes(1)
+
+    press({ key: 'z', ctrlKey: true })
+    await flushPromises()
+    expect(currentConfig().cameras).toHaveLength(0)
+  })
 })
 
 /** 验证保存遇到版本冲突时的重载确认与草稿保护。 */
