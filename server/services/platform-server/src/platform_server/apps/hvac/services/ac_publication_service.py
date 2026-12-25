@@ -193,10 +193,11 @@ async def put_publication(
     model_id: uuid.UUID,
     payload: PublicationPutIn,
     actor: str = "system",
+    timezone: str | None = None,
 ) -> PublicationView:
     """整体保存模型的发布配置及点位绑定。
 
-    Args: sessions, nodes, model_id, payload, actor。
+    Args: sessions, nodes, model_id, payload, actor, timezone。
     """
     async with sessions.session() as read:
         model = await ac_model_service.get_model(read, model_id)
@@ -209,7 +210,12 @@ async def put_publication(
             raise ModelNotFound("模型不存在")
         _require_publication_scope(current, payload)
         return await _save(
-            write, model=current, payload=payload, found=found, actor=actor
+            write,
+            model=current,
+            payload=payload,
+            found=found,
+            actor=actor,
+            timezone=timezone,
         )
 
 
@@ -331,10 +337,11 @@ async def _save(
     payload: PublicationPutIn,
     found: dict[uuid.UUID, ResolvedNode],
     actor: str,
+    timezone: str | None = None,
 ) -> PublicationView:
     """保存发布配置并替换组合绑定关系。
 
-    Args: session, model, payload, found, actor。
+    Args: session, model, payload, found, actor, timezone。
     """
     await ac_model_service.require_no_active_write(session, model.id)
     await ac_model_set_binding_crud.expire_claims(session)
@@ -358,7 +365,7 @@ async def _save(
     )
     await _flush(session)
     await ac_room_model_timeline.sync_all_room_model_histories(
-        session, model.room_id, actor=actor
+        session, model.room_id, actor=actor, timezone=timezone
     )
     await commit_before_receipt(session)
     _logger.info(
@@ -462,11 +469,15 @@ async def _flush(session: AsyncSession) -> None:
 
 
 async def delete_publication(
-    session: AsyncSession, model_id: uuid.UUID, *, actor: str = "system"
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    *,
+    actor: str = "system",
+    timezone: str | None = None,
 ) -> None:
     """删除模型的发布配置且保留目标点位当前值。
 
-    Args: session, model_id, actor。
+    Args: session, model_id, actor, timezone。
     """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
@@ -474,8 +485,8 @@ async def delete_publication(
     await ac_model_service.require_no_active_write(session, model_id)
     removed = await ac_model_publication_crud.delete_by_model(session, model_id)
     if removed:
-        await ac_room_model_timeline.sync_room_model_history(
-            session, model.room_id, actor=actor
+        await ac_room_model_timeline.sync_all_room_model_histories(
+            session, model.room_id, actor=actor, timezone=timezone
         )
     await commit_before_receipt(session)
     if removed:

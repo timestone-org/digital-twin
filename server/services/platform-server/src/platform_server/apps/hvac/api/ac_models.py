@@ -219,7 +219,13 @@ async def patch_ac_model(
 
     Args: model_id, payload, session, timezone, _manager。
     """
-    await ac_model_service.patch_model(session, model_id, payload)
+    await ac_model_service.patch_model(
+        session,
+        model_id,
+        payload,
+        actor=_manager.username,
+        timezone=timezone,
+    )
     return ok(
         await _present(session, model_id, timezone=timezone), message="已保存"
     )

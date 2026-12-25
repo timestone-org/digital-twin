@@ -153,15 +153,16 @@ class ShardConsumer:
             reset_log_context(token)
             self._idle.set()
 
-    async def _process(self, message: ac_startup_queue.ShardMessage) -> None:
-        """执行单个分片任务并记录失败状态。Args: message。"""
+    async def _process(self, message: ac_startup_queue.ShardMessage) -> bool:
+        """执行单个分片任务并在失败时落库，返回是否已达终态。Args: message。"""
         try:
             async with asyncio.timeout(self._options.shard_timeout_s):
                 await self._run_one(message)
+            return True
         except TimeoutError as error:
             timeout_s = self._options.shard_timeout_s
             reason = str(error) or f"分片抽取超过 {timeout_s:.0f} 秒被掐断"
-            await self._record_failure(message, reason=reason)
+            return await self._record_failure(message, reason=reason)
         except Exception as error:
             _logger.error(
                 "ac_startup_shard_error",
@@ -171,7 +172,7 @@ class ShardConsumer:
                 error=error,
             )
             reason = str(error) or type(error).__name__
-            await self._record_failure(message, reason=reason)
+            return await self._record_failure(message, reason=reason)
 
     async def _run_one(self, message: ac_startup_queue.ShardMessage) -> None:
         """运行分片抽取并记录运行结果日志。Args: message。"""
@@ -209,17 +210,19 @@ class ShardConsumer:
 
     async def _record_failure(
         self, message: ac_startup_queue.ShardMessage, *, reason: str
-    ) -> None:
-        """记录分片任务失败原因。Args: message, reason。"""
+    ) -> bool:
+        """记录分片任务失败原因并返回是否成功落库。Args: message, reason。"""
         try:
             async with self._database.session() as session:
                 await fail_shard(session, message, reason=reason)
-        except Exception as error:  # pragma: no cover - 依赖库同时不可用
+            return True
+        except Exception as error:
             _logger.error(
                 "ac_startup_shard_failure_unrecorded",
                 "分片失败状态未能落库",
                 error=error,
             )
+            return False
 
     async def _finalize(self, message: ac_startup_queue.ShardMessage) -> bool:
         """尝试触发批次收尾并返回是否成功。Args: message。"""
