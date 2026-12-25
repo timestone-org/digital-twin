@@ -11,6 +11,7 @@ import * as collectApi from '@/api/collect'
 import * as histories from '@/api/pointHistories'
 import { BizError } from '@/api/client'
 import NodeTable from '@/pages/Collect/components/NodeTable.vue'
+import { STREAM_TIMEOUT_MS } from '@/pages/Collect/scripts/useSampleFreshness'
 import { useAuthStore } from '@/stores/auth'
 
 vi.mock('vue-router', () => ({
@@ -1083,7 +1084,9 @@ describe('操作反馈与实时有效性', () => {
         timestampMs: 1,
         quality: 'good',
       })
-      await vi.advanceTimersByTimeAsync(46_000)
+      await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS - 1_000)
+      expect(wrapper.find('tbody').text()).not.toContain('陈旧')
+      await vi.advanceTimersByTimeAsync(2_000)
       expect(wrapper.find('tbody').text()).toContain('陈旧')
       await push({
         nodeKey: 's1:outlet_temp',
