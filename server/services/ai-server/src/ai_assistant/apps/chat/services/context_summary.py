@@ -77,8 +77,11 @@ def summary_partition(
         len(kept) > MIN_RECENT_MESSAGES
         and tokens_of(history.replay(kept)) > context_tokens * 0.55
     ):
-        limit = max(1, len(kept) - 1)
-        dropped, kept = history.split(rows, limit)
+        limit = max(MIN_RECENT_MESSAGES, len(kept) - 1)
+        next_dropped, next_kept = history.split(rows, limit, step=1)
+        if len(next_kept) < MIN_RECENT_MESSAGES:
+            break
+        dropped, kept = next_dropped, next_kept
     return dropped, kept
 
 
