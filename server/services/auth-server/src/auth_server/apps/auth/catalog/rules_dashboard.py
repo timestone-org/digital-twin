@@ -74,6 +74,13 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (  # 组态大屏路由规则
         description="删大屏，它的节点与绑定一并消失",
     ),
     RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*/draft-bridge/*",
+        "DELETE",
+        codes=(DASHBOARD_EDIT,),
+        priority=918,
+        description="撤销草稿桥接",
+    ),
+    RouteRuleSpec(
         f"{_PLATFORM}/dashboard-projects/*/themes*",
         "*",
         codes=(DASHBOARD_EDIT,),
@@ -170,6 +177,34 @@ DASHBOARD_RULES: tuple[RouteRuleSpec, ...] = (  # 组态大屏路由规则
             "导出大屏，不改任何东西，是 POST 只因动作端点一律 POST。"
             "⚠ 必须排在 910 前缀兜底之前，否则只读用户导不出自己看得见的屏"
         ),
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*:verify-interactions",
+        "POST",
+        codes=(DASHBOARD_VIEW,),
+        priority=920,
+        description="隔离交互验证",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*:live-runtime",
+        "POST",
+        codes=(DASHBOARD_VIEW,),
+        priority=920,
+        description="实时运行态检查",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*:twin3d-inspect",
+        "POST",
+        codes=(DASHBOARD_VIEW,),
+        priority=920,
+        description="3D 孪生只读诊断",
+    ),
+    RouteRuleSpec(
+        f"{_PLATFORM}/dashboards/*/snapshots:compare",
+        "POST",
+        codes=(DASHBOARD_VIEW,),
+        priority=920,
+        description="历史快照对比",
     ),
     RouteRuleSpec(
         f"{_PLATFORM}/dashboards:import",

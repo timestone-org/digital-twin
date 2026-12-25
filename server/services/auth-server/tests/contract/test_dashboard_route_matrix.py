@@ -3,7 +3,7 @@
 import pytest
 
 from auth_server.apps.auth import catalog
-from auth_server.apps.auth.services.matching import find_rule
+from auth_server.apps.auth.services.matching import decide, find_rule
 from contract.rule_views import catalog_rule_views
 
 PLATFORM_PREFIX = "/api/v1/platform"  # 平台接口前缀
@@ -62,9 +62,14 @@ EXPECTED: tuple[tuple[str, str, frozenset[str]], ...] = (  # 端点期望权限�
     (f"{PLATFORM_PREFIX}/runtime-params", "GET", VIEW),
     (f"{PLATFORM_PREFIX}/runtime-params/dashboard", "PUT", EDIT),
     (f"{PLATFORM_PREFIX}/runtime-params/dashboard:reset", "POST", EDIT),
+    (f"{DASHBOARD}:verify-interactions", "POST", VIEW),
+    (f"{DASHBOARD}:live-runtime", "POST", VIEW),
+    (f"{DASHBOARD}:twin3d-inspect", "POST", VIEW),
+    (f"{DASHBOARD}/snapshots:compare", "POST", VIEW),
+    (f"{DASHBOARD}/draft-bridge/{SAMPLE_ID}", "DELETE", EDIT),
 )
 
-DASHBOARD_ROUTE_COUNT = 42  # 大屏面端点总数
+DASHBOARD_ROUTE_COUNT = 47  # 大屏面端点总数
 PUBLIC_DASHBOARD = (  # 公开大屏只读路径
     f"{PLATFORM_PREFIX}/public-dashboards/dGVzdC1wdWJsaWMtdG9rZW4"
 )
@@ -118,7 +123,14 @@ def test_no_read_endpoint_demands_a_write_code() -> None:
 
 def test_no_mutating_endpoint_is_satisfied_by_the_read_code() -> None:
     """验证除只读动作外变更端点不得仅凭查看权限放行。"""
-    read_only_actions = (":validate", ":export")
+    read_only_actions = (
+        ":validate",
+        ":export",
+        ":verify-interactions",
+        ":live-runtime",
+        ":twin3d-inspect",
+        "/snapshots:compare",
+    )
     leaky = [
         f"{method} {path}"
         for path, method, expected in EXPECTED
@@ -208,3 +220,86 @@ def test_the_public_prefix_holds_for_every_method() -> None:
     rule = find_rule(catalog_rule_views(), path=PUBLIC_DASHBOARD, method="POST")
     assert rule is not None
     assert rule.permission_codes == frozenset()
+
+
+def test_an_editor_can_revoke_draft_bridge_without_manage_permission() -> None:
+    """验证仅持编辑权限的操作者可撤销草稿桥接但仍不能删除大屏。"""
+    views = catalog_rule_views()
+    editor = VIEW | EDIT
+    revoke = decide(
+        views,
+        path=f"{DASHBOARD}/draft-bridge/{SAMPLE_ID}",
+        method="DELETE",
+        held_codes=editor,
+    )
+    assert revoke.is_allowed is True
+    assert revoke.required_codes == EDIT
+
+    read_bridge = find_rule(
+        views, path=f"{DASHBOARD}/draft-bridge/{SAMPLE_ID}", method="GET"
+    )
+    assert read_bridge is not None
+    assert read_bridge.permission_codes == VIEW
+
+    delete_dashboard = decide(
+        views, path=DASHBOARD, method="DELETE", held_codes=editor
+    )
+    assert delete_dashboard.is_allowed is False
+    assert delete_dashboard.required_codes == MANAGE
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        ":verify-interactions",
+        ":live-runtime",
+        ":twin3d-inspect",
+        "/snapshots:compare",
+    ],
+)
+def test_a_viewer_can_invoke_read_only_dashboard_inspection_actions(
+    suffix: str,
+) -> None:
+    """验证内置只读角色可调用大屏只读诊断与快照对比动作。
+
+    Args: suffix。
+    """
+    viewer = frozenset(
+        next(
+            role for role in catalog.ROLES if role.name == catalog.ROLE_VIEWER
+        ).codes
+    )
+    decision = decide(
+        catalog_rule_views(),
+        path=f"{DASHBOARD}{suffix}",
+        method="POST",
+        held_codes=viewer,
+    )
+    assert decision.is_allowed is True
+    assert decision.required_codes == VIEW
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [":twin3d-ops", "/snapshots", f"/snapshots/{SAMPLE_ID}:restore"],
+)
+def test_a_viewer_cannot_invoke_mutating_dashboard_actions(
+    suffix: str,
+) -> None:
+    """验证内置只读角色无法调用大屏变更类动作端点。
+
+    Args: suffix。
+    """
+    viewer = frozenset(
+        next(
+            role for role in catalog.ROLES if role.name == catalog.ROLE_VIEWER
+        ).codes
+    )
+    decision = decide(
+        catalog_rule_views(),
+        path=f"{DASHBOARD}{suffix}",
+        method="POST",
+        held_codes=viewer,
+    )
+    assert decision.is_allowed is False
+    assert decision.required_codes == EDIT
