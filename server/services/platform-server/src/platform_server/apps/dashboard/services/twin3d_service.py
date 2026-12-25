@@ -538,7 +538,7 @@ async def apply_twin3d_ops(
         session,
         dashboard=dashboard,
         state=state,
-        source_action="auto_before_edit",
+        source_action="pre_edit",
         label=f"3D 局部编辑前 v{dashboard.row_version}",
         created_by=caller_id,
     )
