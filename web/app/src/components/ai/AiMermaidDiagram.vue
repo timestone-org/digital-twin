@@ -254,7 +254,10 @@ onBeforeUnmount(() => {
       class="ai-diagram__code"
     ><code>{{ code }}</code></pre>
 
-    <div v-else class="ai-diagram__viewport">
+    <div
+      v-show="renderError === '' && !showSource"
+      class="ai-diagram__viewport"
+    >
       <div v-if="isRendering" class="ai-diagram__loading">
         <DtSpinner :size="16" label="正在渲染流程图" />
         <span>正在渲染流程图…</span>
@@ -268,7 +271,11 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <DtModal v-model="isExpanded" :title="props.title ?? '流程图'" size="lg">
+    <DtModal
+      v-model="isExpanded"
+      :title="props.title ?? '流程图'"
+      width="min(72rem, 92vw)"
+    >
       <div class="ai-diagram__modal-body">
         <div ref="modalStage" class="ai-diagram__modal-stage" />
       </div>
