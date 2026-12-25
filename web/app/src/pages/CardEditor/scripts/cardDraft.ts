@@ -1,5 +1,9 @@
 /** @fileoverview 自定义卡片配置的纯函数编辑工具，提供部件与数据格的读取、增删、排序、绑定交换与字段更新。 */
-import type { BindingPayload, ConfigField } from '@dt/contracts'
+import {
+  remapComputeBindings,
+  type BindingPayload,
+  type ConfigField,
+} from '@dt/contracts'
 import { readArray, readRecord, readText } from '@dt/modules'
 
 export const PARTS_KEY = 'parts' // 部件列表配置键名
@@ -166,7 +170,27 @@ export function moveCell(
 }
 
 /**
- * 交换两个数据格对应的点位绑定索引，保证调整格顺序后数据绑定仍跟随原格。
+ * 将单个数据格绑定键名在两个目标下标间互换，其余键名保持不变。
+ * @param fieldKey 原绑定键名
+ * @param fromIndex 原下标
+ * @param toIndex 目标下标
+ */
+function remapCellKey(
+  fieldKey: string,
+  fromIndex: number,
+  toIndex: number,
+): string {
+  const matched = CELL_BINDING_PATTERN.exec(fieldKey)
+  if (matched === null) return fieldKey
+  const current = Number(matched[1])
+  const suffix = matched[2] ?? ''
+  if (current === fromIndex) return `cellValues[${String(toIndex)}]${suffix}`
+  if (current === toIndex) return `cellValues[${String(fromIndex)}]${suffix}`
+  return fieldKey
+}
+
+/**
+ * 交换两个数据格对应的点位绑定索引，并同步重映射计算绑定的输入槽键。
  * @param bindings 节点当前绑定列表
  * @param fromIndex 原下标
  * @param toIndex 目标下标
@@ -179,22 +203,19 @@ export function swapCellBindings(
   if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) {
     return [...bindings]
   }
-  return bindings.map((binding) => {
-    const matched = CELL_BINDING_PATTERN.exec(binding.fieldKey)
-    if (matched === null) return binding
-    const current = Number(matched[1])
-    const suffix = matched[2] ?? ''
-    if (current === fromIndex) {
-      return { ...binding, fieldKey: `cellValues[${String(toIndex)}]${suffix}` }
-    }
-    if (current === toIndex) {
-      return {
-        ...binding,
-        fieldKey: `cellValues[${String(fromIndex)}]${suffix}`,
-      }
-    }
-    return binding
+  /**
+   * 按当前交换对映射单个绑定键名。
+   * @param fieldKey 原绑定键名
+   */
+  const mapKey = (fieldKey: string): string =>
+    remapCellKey(fieldKey, fromIndex, toIndex)
+  const swapped = bindings.map((binding) => {
+    const nextKey = mapKey(binding.fieldKey)
+    return nextKey === binding.fieldKey
+      ? binding
+      : { ...binding, fieldKey: nextKey }
   })
+  return remapComputeBindings(swapped, mapKey)
 }
 
 /**

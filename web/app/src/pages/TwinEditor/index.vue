@@ -265,13 +265,15 @@ useTwinShortcuts({
     },
     undo: () => page.doc.value?.undo(),
     redo: () => page.doc.value?.redo(),
-    remove: () =>
+    remove: () => {
+      if (selectedAnimation.value !== null) return
       void removeSelectedEntity({
         config: config.value,
         selection: selection.value,
         ask: confirm.ask,
         remove: (kind, id) => actions.value?.remove(kind, id),
-      }),
+      })
+    },
   },
   suspended: () =>
     viewport.isPicking.value || batchOpen.value || bulk.open.value,

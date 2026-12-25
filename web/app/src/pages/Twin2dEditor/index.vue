@@ -261,6 +261,19 @@ function focusIssue(target: { kind: Twin2dEntityKind; id: string }): void {
 watch(config, (next) => {
   if (next === null) return
   selection.prune((kind, id) => twin2dEntityExists(next, kind, id))
+  if (selection.styleFocus.value === null) {
+    if (
+      styleEditId.value !== '' &&
+      twin2dEntityExists(next, 'styles', styleEditId.value)
+    ) {
+      selection.focusStyle('styles', styleEditId.value)
+    } else if (
+      edgeStyleEditId.value !== '' &&
+      twin2dEntityExists(next, 'edgeStyles', edgeStyleEditId.value)
+    ) {
+      selection.focusStyle('edgeStyles', edgeStyleEditId.value)
+    }
+  }
 })
 
 watch(
@@ -370,8 +383,8 @@ onBeforeUnmount(page.dispose)
           @merge="commitMerged"
           @end-merge="endMerge"
           @pick-prim="selectedPrim = $event"
-          @copy-prim="commands.handlers.copy()"
-          @paste-prim="commands.handlers.paste()"
+          @copy-prim="commands.copyPrim(styleEditId)"
+          @paste-prim="commands.pastePrim(styleEditId)"
           @undo="page.doc.value?.undo()"
           @redo="page.doc.value?.redo()"
           @save="save"
@@ -507,8 +520,8 @@ onBeforeUnmount(page.dispose)
                 @merge="commitMerged"
                 @end-merge="endMerge"
                 @pick-prim="selectedPrim = $event"
-                @copy-prim="commands.handlers.copy()"
-                @paste-prim="commands.handlers.paste()"
+                @copy-prim="commands.copyPrim()"
+                @paste-prim="commands.pastePrim()"
                 @edit-style="openStyleStudio"
                 @edit-edge-style="openEdgeStyleStudio"
                 @write-binding="binding.write"

@@ -1433,6 +1433,221 @@ describe('图元剪贴板', () => {
       wrapper.find('[data-test="prim-clip-copy"]').attributes('disabled'),
     ).toBeDefined()
   })
+
+  /** 验证在样式工作台中粘贴实体剪贴板不会向隐藏主画布静默粘贴节点。 */
+  it('样式工作台中剪贴板含画布实体时按粘贴不会向隐藏主画布复制节点', async () => {
+    const wrapper = mountPage()
+    await pickNodeA(wrapper)
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'c',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+
+    await wrapper.findAll('[data-test^="palette-edit-"]')[0]?.trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-test="style-studio"]').exists()).toBe(true)
+    expect(controls.doc.value?.config.value.nodes).toHaveLength(1)
+    expect(controls.doc.value?.canUndo.value).toBe(false)
+
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+    await wrapper.find('[data-test="prim-clip-paste"]').trigger('click')
+    await nextTick()
+
+    expect(controls.doc.value?.config.value.nodes).toHaveLength(1)
+    expect(controls.doc.value?.canUndo.value).toBe(false)
+  })
+
+  /** 验证在样式工作台根节点按复制不会以隐藏画布实体覆盖图元剪贴板。 */
+  it('样式工作台选中根节点时按复制不会覆盖已复制的图元剪贴板', async () => {
+    const wrapper = mountPage()
+    await pickNodeA(wrapper)
+    await wrapper.findAll('[data-test^="palette-edit-"]')[0]?.trigger('click')
+    await nextTick()
+
+    const before = primIdsOn(wrapper)
+    await wrapper
+      .find(`[data-test="prim-pick-${before[0] ?? ''}"]`)
+      .trigger('click')
+    await nextTick()
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'c',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+
+    await wrapper.find('[data-test="studio-pick-root"]').trigger('click')
+    await nextTick()
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'c',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+
+    expect(controls.doc.value?.config.value.nodes).toHaveLength(1)
+    expect(primIdsOn(wrapper).length).toBeGreaterThan(before.length)
+  })
+
+  /** 验证在样式工作台中撤销并重做越过新建样式后图元复制与粘贴仍可正常工作。 */
+  it('样式工作台撤销并重做越过自定义样式创建后仍可正常复制粘贴图元', async () => {
+    const wrapper = mountPage()
+    const selection = selectionOf(wrapper)
+    await pickNodeA(wrapper)
+
+    await wrapper.find('[data-test="open-style-library"]').trigger('click')
+    await wrapper
+      .findAll('[data-test^="style-lib-copy-styles:"]')[0]
+      ?.trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-test="style-studio"]').exists()).toBe(true)
+
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+    expect(wrapper.find('[data-test="style-studio-empty"]').exists()).toBe(true)
+    expect(selection.styleFocus.value).toBeNull()
+
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'z',
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+    expect(wrapper.find('[data-test="style-studio-empty"]').exists()).toBe(
+      false,
+    )
+    const restoredId =
+      wrapper.find('[data-test="style-studio"]').attributes('data-style-id') ??
+      ''
+    expect(selection.styleFocus.value).toEqual({
+      kind: 'styles',
+      id: restoredId,
+    })
+
+    const before = primIdsOn(wrapper)
+    /** 读取当前样式的顶层图元数量。 */
+    const primsInStyle = (): number =>
+      controls.doc.value?.config.value.styles.find(
+        (item) => item.id === restoredId,
+      )?.prims.length ?? 0
+    const topBefore = primsInStyle()
+    expect(before.length).toBeGreaterThan(0)
+    await wrapper
+      .find(`[data-test="prim-pick-${before[0] ?? ''}"]`)
+      .trigger('click')
+    await nextTick()
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'c',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'v',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+
+    const afterPaste = primIdsOn(wrapper)
+    expect(controls.doc.value?.config.value.nodes).toHaveLength(1)
+    expect(primsInStyle()).toBe(topBefore + 1)
+    expect(afterPaste.length).toBeGreaterThan(before.length)
+
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'd',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await nextTick()
+
+    expect(controls.doc.value?.config.value.nodes).toHaveLength(1)
+    expect(primsInStyle()).toBe(topBefore + 2)
+    expect(primIdsOn(wrapper).length).toBeGreaterThan(afterPaste.length)
+  })
+
+  /** 验证在连线样式工作台中撤销并重做越过新建连线样式后恢复样式焦点。 */
+  it('连线样式工作台撤销并重做越过自定义连线样式创建后自动恢复样式焦点', async () => {
+    const wrapper = mountPage()
+    const selection = selectionOf(wrapper)
+
+    await wrapper.find('[data-test="open-style-library"]').trigger('click')
+    await wrapper.find('[data-test="style-lib-add-edge"]').trigger('click')
+    await nextTick()
+    const createdId = controls.doc.value?.config.value.edgeStyles.at(-1)?.id
+    expect(createdId).toBeTruthy()
+    await wrapper.find('[data-test="open-style-library"]').trigger('click')
+    await wrapper
+      .find(`[data-test="style-lib-edit-edge-${createdId ?? ''}"]`)
+      .trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-test="edge-style-studio"]').exists()).toBe(true)
+
+    controls.doc.value?.undo()
+    await nextTick()
+    expect(wrapper.find('[data-test="edge-studio-empty"]').exists()).toBe(true)
+    expect(selection.styleFocus.value).toBeNull()
+    controls.doc.value?.redo()
+    await nextTick()
+    expect(wrapper.find('[data-test="edge-studio-empty"]').exists()).toBe(false)
+    expect(selection.styleFocus.value).toEqual({
+      kind: 'edgeStyles',
+      id: createdId,
+    })
+
+    await wrapper.find('[data-test="edge-studio-close"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-test="canvas"]').exists()).toBe(true)
+    expect(selection.styleFocus.value).toBeNull()
+  })
 })
 
 /** 验证画布尺寸按大屏格子一比一对齐功能。 */

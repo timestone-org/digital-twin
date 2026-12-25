@@ -180,6 +180,168 @@ describe('格', () => {
     ])
   })
 
+  /** 验证交换数据格时同步重映射同格计算绑定的输入槽键。 */
+  it('交换数据格绑定时同步重映射同格计算绑定的输入槽键', () => {
+    const base: Omit<
+      BindingPayload,
+      'id' | 'fieldKey' | 'sourceKind' | 'nodeKey' | 'computeJson'
+    > = {
+      nodeId: 'n1',
+      staticValueJson: null,
+      detailJson: null,
+      transformJson: null,
+      createdAt: '2026-08-12T00:00:00.000Z',
+      updatedAt: '2026-08-12T00:00:00.000Z',
+    }
+    const bindings: BindingPayload[] = [
+      {
+        ...base,
+        id: 'b1',
+        fieldKey: 'cellValues[0].aux',
+        sourceKind: 'opcua',
+        nodeKey: 'p0',
+        computeJson: null,
+      },
+      {
+        ...base,
+        id: 'b2',
+        fieldKey: 'cellValues[0].aux2',
+        sourceKind: 'opcua',
+        nodeKey: 'p1',
+        computeJson: null,
+      },
+      {
+        ...base,
+        id: 'b3',
+        fieldKey: 'cellValues[0].value',
+        sourceKind: 'computed',
+        nodeKey: null,
+        computeJson: {
+          op: 'sum',
+          inputs: ['cellValues[0].aux', 'cellValues[0].aux2'],
+        },
+      },
+      {
+        ...base,
+        id: 'b4',
+        fieldKey: 'cellValues[1].aux',
+        sourceKind: 'opcua',
+        nodeKey: 'p2',
+        computeJson: null,
+      },
+    ]
+
+    const swapped = swapCellBindings(bindings, 0, 1)
+    const computedBinding = swapped.find(
+      (one) => one.fieldKey === 'cellValues[1].value',
+    )
+    expect(computedBinding?.computeJson?.inputs).toEqual([
+      'cellValues[1].aux',
+      'cellValues[1].aux2',
+    ])
+  })
+
+  /** 验证互换引用彼此的两格时重映射计算输入避免形成自引用。 */
+  it('互换两格时跨格计算绑定同步重映射输入且不产生自引用', () => {
+    const base: Omit<
+      BindingPayload,
+      'id' | 'fieldKey' | 'sourceKind' | 'nodeKey' | 'computeJson'
+    > = {
+      nodeId: 'n1',
+      staticValueJson: null,
+      detailJson: null,
+      transformJson: null,
+      createdAt: '2026-08-12T00:00:00.000Z',
+      updatedAt: '2026-08-12T00:00:00.000Z',
+    }
+    const bindings: BindingPayload[] = [
+      {
+        ...base,
+        id: 'b1',
+        fieldKey: 'cellValues[0].value',
+        sourceKind: 'computed',
+        nodeKey: null,
+        computeJson: { op: 'sum', inputs: ['cellValues[1].value'] },
+      },
+      {
+        ...base,
+        id: 'b2',
+        fieldKey: 'cellValues[1].value',
+        sourceKind: 'opcua',
+        nodeKey: 'p1',
+        computeJson: null,
+      },
+    ]
+
+    const swapped = swapCellBindings(bindings, 0, 1)
+    const moved = swapped.find((one) => one.id === 'b1')
+    expect(moved?.fieldKey).toBe('cellValues[1].value')
+    expect(moved?.computeJson?.inputs).toEqual(['cellValues[0].value'])
+  })
+
+  /** 验证交换两格时第三格顺序敏感的计算输入同步对调且无关计算绑定保持原引用。 */
+  it('交换两格时第三格顺序敏感的计算输入同步对调且无关计算绑定保持不变', () => {
+    const base: Omit<
+      BindingPayload,
+      'id' | 'fieldKey' | 'sourceKind' | 'nodeKey' | 'computeJson'
+    > = {
+      nodeId: 'n1',
+      staticValueJson: null,
+      detailJson: null,
+      transformJson: null,
+      createdAt: '2026-08-12T00:00:00.000Z',
+      updatedAt: '2026-08-12T00:00:00.000Z',
+    }
+    const unrelated: BindingPayload = {
+      ...base,
+      id: 'b4',
+      fieldKey: 'cellValues[2].aux',
+      sourceKind: 'computed',
+      nodeKey: null,
+      computeJson: { op: 'sum', inputs: ['cellValues[2].extra1'] },
+    }
+    const bindings: BindingPayload[] = [
+      {
+        ...base,
+        id: 'b1',
+        fieldKey: 'cellValues[0].value',
+        sourceKind: 'opcua',
+        nodeKey: 'p0',
+        computeJson: null,
+      },
+      {
+        ...base,
+        id: 'b2',
+        fieldKey: 'cellValues[1].value',
+        sourceKind: 'opcua',
+        nodeKey: 'p1',
+        computeJson: null,
+      },
+      {
+        ...base,
+        id: 'b3',
+        fieldKey: 'cellValues[2].value',
+        sourceKind: 'computed',
+        nodeKey: null,
+        computeJson: {
+          op: 'diff',
+          inputs: ['cellValues[0].value', 'cellValues[1].value'],
+        },
+      },
+      unrelated,
+    ]
+
+    const swapped = swapCellBindings(bindings, 0, 1)
+    const diffBinding = swapped.find(
+      (one) => one.fieldKey === 'cellValues[2].value',
+    )
+    expect(diffBinding?.computeJson?.inputs).toEqual([
+      'cellValues[1].value',
+      'cellValues[0].value',
+    ])
+    expect(swapped.find((one) => one.id === 'b4')).toBe(unrelated)
+  })
+
   /** 验证部件辅助说明优先取自定义标签，其次取槽位选项文案。 */
   it('生成部件辅助说明优先展示标签其次展示槽位名称', () => {
     const schema: ConfigField[] = [

@@ -1,7 +1,11 @@
 /**
  * @fileoverview 自定义卡片编辑页三栏布局、状态分支、操作联动与未保存守卫契约测试。
  */
-import type { DashboardNodePayload, DashboardPayload } from '@dt/contracts'
+import type {
+  BindingPayload,
+  DashboardNodePayload,
+  DashboardPayload,
+} from '@dt/contracts'
 import { DtHelpTip, DtResizableLayout } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -74,8 +78,12 @@ const CONFIG = {
 /**
  * 构造测试用卡片节点载荷。
  * @param config 节点配置 JSON
+ * @param bindings 节点当前绑定列表
  */
-function node(config: Record<string, unknown>): DashboardNodePayload {
+function node(
+  config: Record<string, unknown>,
+  bindings: readonly BindingPayload[] = [],
+): DashboardNodePayload {
   return {
     id: 'n1',
     dashboardId: 'd1',
@@ -91,17 +99,26 @@ function node(config: Record<string, unknown>): DashboardNodePayload {
     configJson: config,
     createdAt: '',
     updatedAt: '',
-    bindings: [],
+    bindings: [...bindings],
   }
 }
 
 /** 卡片编辑页测试控制状态接口。 */
 interface Controls {
   config: Ref<Record<string, unknown>>
+  bindings: Ref<readonly BindingPayload[]>
   loading: Ref<boolean>
   error: Ref<string | null>
   conflict: Ref<string | null>
   isDirty: Ref<boolean>
+  setDraft: ReturnType<
+    typeof vi.fn<
+      (
+        next: Record<string, unknown>,
+        nextBindings?: readonly BindingPayload[],
+      ) => void
+    >
+  >
   save: ReturnType<typeof vi.fn<() => Promise<boolean>>>
   load: ReturnType<typeof vi.fn<() => Promise<void>>>
   page: CardEditorPage
@@ -110,16 +127,29 @@ interface Controls {
 /** 创建可操控的卡片编辑页状态桩。 */
 function makeControls(): Controls {
   const config = shallowRef<Record<string, unknown>>({ ...CONFIG })
+  const bindings = shallowRef<readonly BindingPayload[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
   const conflict = ref<string | null>(null)
   const isDirty = ref(false)
   const found = ref(true)
+  const setDraft = vi.fn(
+    (
+      next: Record<string, unknown>,
+      nextBindings?: readonly BindingPayload[],
+    ) => {
+      config.value = next
+      if (nextBindings !== undefined) bindings.value = nextBindings
+      isDirty.value = true
+    },
+  )
   const save = vi.fn<() => Promise<boolean>>(() => Promise.resolve(true))
   const load = vi.fn<() => Promise<void>>(() => Promise.resolve())
   const page: CardEditorPage = {
     dashboard: shallowRef<DashboardPayload | null>(null),
-    node: computed(() => (found.value ? node(config.value) : null)),
+    node: computed(() =>
+      found.value ? node(config.value, bindings.value) : null,
+    ),
     loading,
     saving: ref(false),
     error: computed(() => error.value),
@@ -131,17 +161,25 @@ function makeControls(): Controls {
       config.value = next
       isDirty.value = true
     },
-    setDraft: (next) => {
-      config.value = next
-      isDirty.value = true
-    },
+    setDraft,
     undo: vi.fn(),
     redo: vi.fn(),
     load,
     save,
     dispose: vi.fn(),
   }
-  return { config, loading, error, conflict, isDirty, save, load, page }
+  return {
+    config,
+    bindings,
+    loading,
+    error,
+    conflict,
+    isDirty,
+    setDraft,
+    save,
+    load,
+    page,
+  }
 }
 
 let controls = makeControls()
@@ -451,6 +489,57 @@ describe('左栏动作', () => {
     expect(wrapper.findComponent(StructurePane).props('activeKey')).toBe(
       'cell:0',
     )
+  })
+
+  /** 验证左栏移动数据格时同步向草稿传入重映射后的计算绑定输入。 */
+  it('左栏移动数据格时同步向草稿传入重映射计算输入的绑定列表', async () => {
+    controls.bindings.value = [
+      {
+        id: 'b1',
+        nodeId: 'n1',
+        fieldKey: 'cellValues[0].aux',
+        sourceKind: 'opcua',
+        nodeKey: 'p0',
+        staticValueJson: null,
+        computeJson: null,
+        detailJson: null,
+        transformJson: null,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'b2',
+        nodeId: 'n1',
+        fieldKey: 'cellValues[0].value',
+        sourceKind: 'computed',
+        nodeKey: null,
+        staticValueJson: null,
+        computeJson: { op: 'sum', inputs: ['cellValues[0].aux'] },
+        detailJson: null,
+        transformJson: null,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ]
+    const wrapper = await mountPage()
+
+    await wrapper.findAll('[aria-label="下移格"]')[0]?.trigger('click')
+    await nextTick()
+
+    expect(controls.setDraft).toHaveBeenCalledTimes(1)
+    const nextBindings = controls.setDraft.mock.calls[0]?.[1] ?? []
+    const movedDown = nextBindings.find((one) => one.id === 'b2')
+    expect(movedDown?.fieldKey).toBe('cellValues[1].value')
+    expect(movedDown?.computeJson?.inputs).toEqual(['cellValues[1].aux'])
+
+    await wrapper.findAll('[aria-label="上移格"]')[1]?.trigger('click')
+    await nextTick()
+
+    expect(controls.setDraft).toHaveBeenCalledTimes(2)
+    const restoredBindings = controls.setDraft.mock.calls[1]?.[1] ?? []
+    const movedUp = restoredBindings.find((one) => one.id === 'b2')
+    expect(movedUp?.fieldKey).toBe('cellValues[0].value')
+    expect(movedUp?.computeJson?.inputs).toEqual(['cellValues[0].aux'])
   })
 
   /** 验证点击预览舞台中的数据格可反向选中对应格。 */

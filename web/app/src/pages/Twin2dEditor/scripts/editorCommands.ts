@@ -56,9 +56,19 @@ export interface Twin2dCommandDeps {
   pickPrim: (primId: string) => void
 }
 
-/** 已绑定的快捷键命令处理器集合。 */
+/** 已绑定的快捷键与图元剪贴板命令处理器集合。 */
 export interface Twin2dCommands {
   handlers: Twin2dShortcutHandlers
+  /**
+   * 仅复制目标样式中当前选中的图元，不回退到画布实体。
+   * @param styleId 可选的节点样式标识
+   */
+  copyPrim: (styleId?: string) => boolean
+  /**
+   * 仅在剪贴板为图元载荷时粘贴到目标样式，不粘贴画布实体。
+   * @param styleId 可选的节点样式标识
+   */
+  pastePrim: (styleId?: string) => boolean
 }
 
 /** 当前实体操作的目标上下文。 */
@@ -128,23 +138,31 @@ function moveOf(aim: Twin2dAim, at: Pt): Twin2dConfig {
 }
 
 /**
- * 解析当前图元操作目标，未在编辑节点样式时返回 null。
+ * 解析当前图元操作目标；显式传入样式标识时直接按其解析，否则取当前样式焦点。
  * @param ctx 命令上下文
+ * @param styleId 可选的节点样式标识
  */
-function primAimOf(ctx: Ctx): Twin2dPrimAim | null {
+function primAimOf(ctx: Ctx, styleId?: string): Twin2dPrimAim | null {
   const config = ctx.deps.config()
-  const focus = ctx.deps.selection.styleFocus.value
-  if (config === null || focus === null || focus.kind !== 'styles') return null
-  const style = twin2dNodeStyleOf(config, focus.id)
+  if (config === null) return null
+  let targetId = styleId
+  if (targetId === undefined) {
+    const focus = ctx.deps.selection.styleFocus.value
+    if (focus === null || focus.kind !== 'styles') return null
+    targetId = focus.id
+  }
+  if (targetId === '') return null
+  const style = twin2dNodeStyleOf(config, targetId)
   return style === null ? null : { config, style }
 }
 
 /**
  * 复制当前选中的图元到剪贴板，未执行复制时返回 false。
  * @param ctx 命令上下文
+ * @param styleId 可选的节点样式标识
  */
-function copyPrimCmd(ctx: Ctx): boolean {
-  const aim = primAimOf(ctx)
+function copyPrimCmd(ctx: Ctx, styleId?: string): boolean {
+  const aim = primAimOf(ctx, styleId)
   if (aim === null) return false
   const at = findTwin2dPrim(aim.style.prims, ctx.deps.selectedPrim())
   const clip = twin2dPrimClip(at === null ? [] : [at.prim])
@@ -166,13 +184,18 @@ function cutPrimCmd(ctx: Ctx): boolean {
 }
 
 /**
- * 将图元载荷粘贴到当前编辑的节点样式末尾并选中副本。
+ * 将图元载荷粘贴到目标节点样式末尾并选中副本。
  * @param ctx 命令上下文
  * @param clip 图元剪贴板载荷
+ * @param styleId 可选的节点样式标识
  */
-function pastePrimsCmd(ctx: Ctx, clip: Twin2dPrimClip): void {
-  const aim = primAimOf(ctx)
-  if (aim === null) return
+function pastePrimsCmd(
+  ctx: Ctx,
+  clip: Twin2dPrimClip,
+  styleId?: string,
+): boolean {
+  const aim = primAimOf(ctx, styleId)
+  if (aim === null) return false
   const pasted = pasteTwin2dPrims({
     list: aim.style.prims,
     clip,
@@ -182,6 +205,18 @@ function pastePrimsCmd(ctx: Ctx, clip: Twin2dPrimClip): void {
     writeNodeStyle(aim.config, { ...aim.style, prims: pasted.list }),
   )
   ctx.deps.pickPrim(pasted.ids.at(-1) ?? '')
+  return true
+}
+
+/**
+ * 仅在剪贴板载荷为图元时将其粘贴到目标节点样式。
+ * @param ctx 命令上下文
+ * @param styleId 可选的节点样式标识
+ */
+function pastePrimOnlyCmd(ctx: Ctx, styleId?: string): boolean {
+  const clip = ctx.clipboard.read()
+  if (clip === null || clip.kind !== 'prims') return false
+  return pastePrimsCmd(ctx, clip, styleId)
 }
 
 /**
@@ -239,7 +274,10 @@ function pasteEntitiesCmd(ctx: Ctx, clip: Twin2dEntityClip): void {
 function pasteCmd(ctx: Ctx): void {
   const clip = ctx.clipboard.read()
   if (clip === null) return
-  if (clip.kind === 'prims') return pastePrimsCmd(ctx, clip)
+  if (clip.kind === 'prims') {
+    pastePrimsCmd(ctx, clip)
+    return
+  }
   pasteEntitiesCmd(ctx, clip)
 }
 
@@ -305,6 +343,8 @@ function nudgeCmd(ctx: Ctx, at: Pt, repeat: boolean): void {
 export function createTwin2dCommands(deps: Twin2dCommandDeps): Twin2dCommands {
   const ctx: Ctx = { deps, clipboard: createTwin2dClipboard() }
   return {
+    copyPrim: (styleId) => copyPrimCmd(ctx, styleId),
+    pastePrim: (styleId) => pastePrimOnlyCmd(ctx, styleId),
     handlers: {
       save: deps.save,
       undo: deps.undo,
