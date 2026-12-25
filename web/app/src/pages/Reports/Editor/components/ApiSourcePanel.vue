@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** @fileoverview 生成时第三方 HTTP/HTTPS API 数据源配置、在线连接入口与一键探针识别。 */
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   DtButton,
   DtCard,
@@ -31,6 +31,7 @@ import {
   MAX_API_SOURCES,
   TIME_WINDOW_MODES,
   columnsFromProbe,
+  emptySource,
   jsonObject,
   metricsForSource,
   queryObject,
@@ -100,24 +101,12 @@ const SHAPES = [
 // 报告期变量提示文本
 const DATE_VAR_HINT =
   '可用报告期变量（花括号内无空格）：{{period}}、{{start}}、{{end}}、{{start_date}}、{{end_date}}、{{timezone}}；日期运算支持 {{year}}、{{month-1}}、{{month-1:YYYY-MM}}。'
-/** 构造空的 API 数据源配置。 */
-function emptySource(): ApiSource {
-  return {
-    code: '',
-    name: '',
-    connection: '',
-    path: '/',
-    method: 'GET',
-    query: {},
-    body: null,
-    rows_pointer: '',
-    row_shape: 'auto',
-    time_pointer: null,
-    time_window_mode: 'filter',
-    allow_missing_fields: true,
-    columns: [],
-    offset: 0,
-  }
+/** 取消在途连接列表与探针请求并复位加载状态。 */
+function cancelPending(): void {
+  raced.cancel()
+  probeFetch.cancel()
+  isLoading.value = false
+  isProbing.value = false
 }
 /** 加载当前可用的已授权 HTTP 连接列表。 */
 function loadConnections(): void {
@@ -142,6 +131,7 @@ function open(source?: ApiSource, copy = false): void {
     panelError.value = `最多只能配置 ${MAX_API_SOURCES} 个 API 数据源`
     return
   }
+  cancelPending()
   editing.value = source && !copy ? source.code : null
   const next = source
     ? {
@@ -377,10 +367,11 @@ function remove(source: ApiSource): void {
   )
 }
 
-onBeforeUnmount(() => {
-  raced.cancel()
-  probeFetch.cancel()
+watch(isOpen, (open) => {
+  if (!open) cancelPending()
 })
+
+onBeforeUnmount(cancelPending)
 </script>
 
 <template>

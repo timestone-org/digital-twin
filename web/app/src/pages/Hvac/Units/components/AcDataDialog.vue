@@ -104,7 +104,7 @@ async function onSaveLimits(): Promise<void> {
           <DtSelect
             v-model="config.sourceObject.value"
             label="数据源对象"
-            :disabled="config.loadingObjects.value"
+            :disabled="config.loading.value || config.loadingObjects.value"
             :options="config.objectOptions.value"
             :display="{
               placeholder: config.loadingObjects.value
@@ -119,7 +119,9 @@ async function onSaveLimits(): Promise<void> {
             <DtButton
               size="sm"
               :loading="config.busy.value"
-              :disabled="config.sourceObject.value === ''"
+              :disabled="
+                config.loading.value || config.sourceObject.value === ''
+              "
               variant="outline"
               @click="onSaveBinding"
             >
@@ -131,6 +133,7 @@ async function onSaveLimits(): Promise<void> {
               variant="ghost"
               intent="danger"
               :loading="config.busy.value"
+              :disabled="config.loading.value"
               @click="onRemoveBinding"
             >
               解除绑定

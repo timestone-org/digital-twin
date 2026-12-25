@@ -37,6 +37,7 @@ import {
   KNOWLEDGE_VECTOR_LANES,
   KNOWLEDGE_VECTOR_STATUSES,
 } from '@dt/contracts'
+import { MAX_SCOPE_BASES } from '@/pages/KnowledgeChat/scripts/chatScope'
 
 /** OpenAPI 模式对象的最小结构定义。 */
 interface OpenApiSchema {
@@ -364,4 +365,27 @@ it('知识库报告完整的已发布向量状态，各状态与服务 OpenAPI �
     default: 'unindexed',
     enum: [...KNOWLEDGE_VECTOR_STATUSES],
   })
+})
+
+/**
+ * 提取 OpenAPI 属性中数组分支声明的最大元素数量。
+ * @param schemaName OpenAPI 模式名
+ * @param propertyName 属性名
+ */
+function arrayMaxItemsOf(schemaName: string, propertyName: string): unknown {
+  const property = schemas[schemaName]?.properties?.[propertyName] as
+    | { maxItems?: unknown; anyOf?: { type?: string; maxItems?: unknown }[] }
+    | undefined
+  if (property?.maxItems !== undefined) return property.maxItems
+  return property?.anyOf?.find((branch) => branch.type === 'array')?.maxItems
+}
+
+/** 验证前端对话检索范围知识库上限与后端 OpenAPI 约束一致。 */
+it('对话检索范围的最大知识库数量与 OpenAPI 声明一致', () => {
+  expect(arrayMaxItemsOf('ChatSessionCreateIn', 'base_scope_ids')).toBe(
+    MAX_SCOPE_BASES,
+  )
+  expect(arrayMaxItemsOf('ChatSessionUpdateIn', 'base_scope_ids')).toBe(
+    MAX_SCOPE_BASES,
+  )
 })

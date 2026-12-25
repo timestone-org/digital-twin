@@ -7,6 +7,7 @@ import {
   useLiveValues,
   type LiveValues,
 } from '@/pages/Collect/scripts/useLiveValues'
+import { STREAM_TIMEOUT_MS } from '@/pages/Collect/scripts/useSampleFreshness'
 
 /** 模拟实时频道订阅记录。 */
 interface Subscription {
@@ -132,12 +133,13 @@ describe('整源分片实时值', () => {
     expect(state.samples.value.get('s1:PT0001')).toMatchObject({ value: 1 })
   })
 
-  /** 验证周期性全源心跳可保持未变化读数处于有效状态。 */
-  it('15 秒全源心跳使所有未变化读数保持有效', async () => {
+  /** 验证 60 秒全源心跳含窗口抖动时未变化读数保持有效，静默超限后标为陈旧。 */
+  it('60 秒全源心跳使所有未变化读数保持有效并在长期静默后标旧', async () => {
     const { state } = mountLive()
     emitFullSource()
     for (let heartbeat = 0; heartbeat < 4; heartbeat += 1) {
-      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.advanceTimersByTimeAsync(62_000)
+      expect(state.staleKeys.value.size).toBe(0)
       emitFullSource()
       expect(state.staleKeys.value.size).toBe(0)
     }
@@ -145,7 +147,7 @@ describe('整源分片实时值', () => {
     expect(state.samples.value.get('s1:PT1119')).toMatchObject({
       timestampMs: 1,
     })
-    await vi.advanceTimersByTimeAsync(45_000)
+    await vi.advanceTimersByTimeAsync(STREAM_TIMEOUT_MS)
     expect(state.staleKeys.value.size).toBe(1119)
   })
 
@@ -155,7 +157,8 @@ describe('整源分片实时值', () => {
     emitFullSource()
     const firstThousand = sourceItems().slice(0, 1000)
     for (let heartbeat = 0; heartbeat < 3; heartbeat += 1) {
-      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(state.staleKeys.value.has('s1:PT1000')).toBe(false)
       emit(firstThousand)
     }
 

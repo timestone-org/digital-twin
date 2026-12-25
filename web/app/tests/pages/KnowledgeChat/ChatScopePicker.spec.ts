@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
 import type { KnowledgeChatScopeBase } from '@dt/contracts'
+import { DtCheckbox } from '@dt/ui'
 
 import type { KnowledgeBase } from '@/api/knowledge'
 import ChatScopePicker from '@/pages/KnowledgeChat/components/ChatScopePicker.vue'
@@ -228,5 +229,85 @@ describe('首次跨页范围选择', () => {
     await wrapper.vm.$nextTick()
     await wrapper.setProps({ bases: BASES })
     expect(document.querySelectorAll('.chat-scope__list li')).toHaveLength(2)
+  })
+
+  /** 验证知识库超过 21 个时从全部范围勾选单个库直接发出单库范围并提示上限。 */
+  it('存在 22 个知识库且当前为全部范围时勾选单个库发出单元素范围', async () => {
+    const bases22 = Array.from({ length: 22 }, (_, id) =>
+      baseOf(`b${id}`, `库${id}`),
+    )
+    const wrapper = mount(ChatScopePicker, {
+      props: { bases: bases22, scope: null, disabled: false },
+      attachTo: document.body,
+    })
+
+    await open(wrapper)
+
+    expect(boxByLabel('库0').checked).toBe(false)
+    expect(document.body.textContent).toContain('最多限定 20 个知识库')
+    boxByLabel('库0').click()
+    expect(emitted(wrapper)).toEqual([[['b0']]])
+  })
+
+  /** 验证选满 20 个知识库后未选项被禁用、已选项仍可取消并展示上限提示。 */
+  it('选满 20 个知识库后跨页未选项禁用且已选项仍可取消', async () => {
+    const bases22 = Array.from({ length: 22 }, (_, id) =>
+      baseOf(`b${id}`, `库${id}`),
+    )
+    const scope20: KnowledgeChatScopeBase[] = Array.from(
+      { length: 20 },
+      (_, id) => ({
+        base_id: `b${id}`,
+        name: `库${id}`,
+        is_missing: false,
+      }),
+    )
+    const wrapper = mount(ChatScopePicker, {
+      props: { bases: bases22, scope: scope20, disabled: false },
+      attachTo: document.body,
+    })
+
+    await open(wrapper)
+
+    expect(document.body.textContent).toContain('最多限定 20 个知识库')
+    expect(boxByLabel('库0').disabled).toBe(false)
+    const page2 = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === '2',
+    )
+    if (page2 === undefined) throw new Error('第2页入口缺失')
+    page2.click()
+    await wrapper.vm.$nextTick()
+    expect(boxByLabel('库20').disabled).toBe(true)
+    expect(boxByLabel('库21').disabled).toBe(true)
+    boxByLabel('库20').click()
+    wrapper
+      .findAllComponents(DtCheckbox)
+      .find((item) => item.props('label') === '库20')
+      ?.vm.$emit('update:modelValue', true)
+    expect(emitted(wrapper)).toEqual([])
+  })
+
+  /** 验证已选范围含已删除库且总数达 20 时仍禁用其他未选知识库。 */
+  it('19 个现存库加 1 个已删库已达 20 上限时禁用其余未选库', async () => {
+    const bases22 = Array.from({ length: 22 }, (_, id) =>
+      baseOf(`b${id}`, `库${id}`),
+    )
+    const scopeWithMissing: KnowledgeChatScopeBase[] = [
+      ...Array.from({ length: 19 }, (_, id) => ({
+        base_id: `b${id}`,
+        name: `库${id}`,
+        is_missing: false,
+      })),
+      { base_id: 'gone-1', name: '已删库', is_missing: true },
+    ]
+    const wrapper = mount(ChatScopePicker, {
+      props: { bases: bases22, scope: scopeWithMissing, disabled: false },
+      attachTo: document.body,
+    })
+
+    await open(wrapper)
+
+    expect(boxByLabel('库19').disabled).toBe(true)
+    expect(boxByLabel('库0').disabled).toBe(false)
   })
 })

@@ -127,6 +127,51 @@ it.each(['pending', 'running'] as const)(
     expect(wrapper.emitted('cancel')).toEqual([[target]])
   },
 )
+/** 验证在途训练记录初始发布状态为 pending 时仍允许单行取消训练。 */
+it.each(['pending', 'running'] as const)(
+  '在途%s记录处于初始待发布状态时取消训练仍可点击并触发事件',
+  async (status) => {
+    vi.mocked(useAuthStore().can).mockImplementation((codes) =>
+      codes.includes(PERMISSION_CODES.modelingRun),
+    )
+    const target = {
+      ...RUN,
+      status,
+      publication_status: 'pending' as const,
+    }
+    const wrapper = open(target, true)
+    await openMenu(wrapper)
+    const cancel = wrapper
+      .findAll('[role="menuitem"]')
+      .find((item) => item.text() === '取消训练')
+    expect(cancel).toBeDefined()
+    expect(cancel?.attributes('disabled')).toBeUndefined()
+    await cancel?.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('cancel')).toEqual([[target]])
+  },
+)
+/** 验证在途训练记录在写操作不可用时禁用取消训练动作。 */
+it('在途记录处于写操作不可用状态时禁用取消训练且不触发事件', async () => {
+  vi.mocked(useAuthStore().can).mockImplementation((codes) =>
+    codes.includes(PERMISSION_CODES.modelingRun),
+  )
+  const target = {
+    ...RUN,
+    status: 'running' as const,
+    publication_status: 'pending' as const,
+  }
+  const wrapper = open(target, false)
+  await openMenu(wrapper)
+  const cancel = wrapper
+    .findAll('[role="menuitem"]')
+    .find((item) => item.text() === '取消训练')
+  expect(cancel).toBeDefined()
+  expect(cancel?.attributes('disabled')).not.toBeUndefined()
+  await cancel?.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('cancel')).toBeUndefined()
+})
 /** 验证业务忙碌或发布中时禁用菜单项但查看结果可用。 */
 it.each([
   ['业务忙碌', false, 'not_requested'],

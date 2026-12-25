@@ -14,7 +14,7 @@ import {
 } from './liveSources'
 
 export const FIRST_FRAME_TIMEOUT_MS = 15_000 // 等待首帧数据的超时时间（毫秒）
-export const STREAM_TIMEOUT_MS = 45_000 // 连续推送中断的超时时间（毫秒）
+export const STREAM_TIMEOUT_MS = 180_000 // 连续推送中断的超时时间（毫秒）
 /** 实时点位订阅的内部状态集合。 */
 interface State {
   point: Ref<LivePoint>

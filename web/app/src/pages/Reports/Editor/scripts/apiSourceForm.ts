@@ -18,6 +18,26 @@ export const TIME_WINDOW_MODES = [
   { value: 'strict', label: '严格校验（超出报告期直接报错）' },
 ] as const
 
+/** 构造空的 API 数据源配置。 */
+export function emptySource(): ApiSource {
+  return {
+    code: '',
+    name: '',
+    connection: '',
+    path: '/',
+    method: 'GET',
+    query: {},
+    body: null,
+    rows_pointer: '',
+    row_shape: 'auto',
+    time_pointer: null,
+    time_window_mode: 'filter',
+    allow_missing_fields: true,
+    columns: [],
+    offset: 0,
+  }
+}
+
 /**
  * 判断取值是否为普通对象记录。
  * @param value 待判断取值

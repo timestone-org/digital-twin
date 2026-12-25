@@ -3,6 +3,16 @@ import type { KnowledgeChatScopeBase } from '@dt/contracts'
 
 import type { KnowledgeBase } from '@/api/knowledge'
 
+export const MAX_SCOPE_BASES = 20 // 单条对话允许限定的最大知识库数量
+
+/**
+ * 判断从全部知识库反选单个库后是否仍在上限以内。
+ * @param totalBases 当前可见的知识库总数
+ */
+export function canComplementScope(totalBases: number): boolean {
+  return totalBases - 1 <= MAX_SCOPE_BASES
+}
+
 /**
  * 生成检索范围的展示文案，null 表示全部知识库。
  * @param scope 当前检索范围
@@ -57,9 +67,17 @@ export function toggled(
   baseId: string,
   bases: readonly KnowledgeBase[],
 ): string[] {
-  const current = idsOf(scope) ?? bases.map((one) => one.id)
-  const next = current.includes(baseId)
-    ? current.filter((one) => one !== baseId)
-    : [...current, baseId]
-  return next.length === 0 ? current : next
+  const current = idsOf(scope)
+  if (current === null) {
+    if (!canComplementScope(bases.length)) return [baseId]
+    const all = bases.map((one) => one.id)
+    const next = all.filter((one) => one !== baseId)
+    return next.length === 0 ? all : next
+  }
+  if (current.includes(baseId)) {
+    const next = current.filter((one) => one !== baseId)
+    return next.length === 0 ? current : next
+  }
+  if (current.length >= MAX_SCOPE_BASES) return current
+  return [...current, baseId]
 }

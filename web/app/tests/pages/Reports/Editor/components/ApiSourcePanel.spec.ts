@@ -1,7 +1,8 @@
 /** @fileoverview API 来源配置、复制、引用保护和连接目录错误表现。 */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { DtButton, DtInput, DtSelect, DtTextarea } from '@dt/ui'
+import { DtButton, DtInput, DtModal, DtSelect, DtTextarea } from '@dt/ui'
+import type { ReportApiProbe } from '@dt/contracts'
 import * as api from '@/api/reports'
 import ApiSourcePanel from '@/pages/Reports/Editor/components/ApiSourcePanel.vue'
 import type { ApiSource } from '@/pages/Reports/Editor/scripts/apiSourceForm'
@@ -492,4 +493,171 @@ it('报告期变量示例不含非法花括号空格且 10 个来源上限同时
   expect(nineWrapper.emitted('update:modelValue')).toBeUndefined()
   expect(nineWrapper.text()).toContain('最多只能配置 10 个 API 数据源')
   nineWrapper.unmount()
+})
+
+/** 创建可手动控制的异步结果句柄。 */
+function deferred<T>() {
+  /** 占位成功回调。 */
+  let resolve: (value: T) => void = () => undefined
+  /** 占位失败回调。 */
+  let reject: (reason?: unknown) => void = () => undefined
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
+/** 验证关闭弹窗或切换数据源时中止在途探针，避免覆盖另一来源配置与锁死按钮。 */
+it('关闭弹窗并切换数据源时中止在途探针，不覆盖目标来源字段也不锁死保存按钮', async () => {
+  const sourceA: ApiSource = {
+    ...source,
+    code: 'source_a',
+    name: '来源A',
+    rows_pointer: '/orig_a',
+    row_shape: 'auto',
+    time_pointer: '/ts_a',
+    columns: [
+      { key: 'col_a', name: '字段A', pointer: '/a', data_type: 'number' },
+    ],
+  }
+  const sourceB: ApiSource = {
+    ...source,
+    code: 'source_b',
+    name: '来源B',
+    rows_pointer: '/orig_b',
+    row_shape: 'auto',
+    time_pointer: '/ts_b',
+    columns: [
+      { key: 'col_b', name: '字段B', pointer: '/b', data_type: 'number' },
+    ],
+  }
+  let signalA: AbortSignal | undefined
+  const pendingProbe = deferred<ReportApiProbe>()
+  vi.spyOn(api, 'probeReportApiSource').mockImplementation((_req, signal) => {
+    signalA = signal
+    return pendingProbe.promise
+  })
+
+  const wrapper = setup([sourceA, sourceB], true)
+  /** 查找当前渲染的所有配置按钮。 */
+  const configButtons = () =>
+    wrapper.findAllComponents(DtButton).filter((item) => item.text() === '配置')
+
+  await configButtons()[0]?.trigger('click')
+  await flushPromises()
+  await button(wrapper, '测试接口并自动识别字段')?.trigger('click')
+  await flushPromises()
+  expect(signalA?.aborted).toBe(false)
+
+  wrapper.findComponent(DtModal).vm.$emit('update:modelValue', false)
+  await flushPromises()
+  expect(signalA?.aborted).toBe(true)
+
+  await configButtons()[1]?.trigger('click')
+  await flushPromises()
+  expect(button(wrapper, '应用数据源')?.props('disabled')).toBe(false)
+  expect(button(wrapper, '测试接口并自动识别字段')?.props('loading')).toBe(
+    false,
+  )
+
+  pendingProbe.resolve({
+    http_status: 200,
+    duration_ms: 88,
+    detected_rows_pointer: '/from_a',
+    detected_row_shape: 'single',
+    row_count: 9,
+    suggested_time_pointer: '/a_time',
+    suggested_columns: [
+      { key: 'leaked_a', name: '泄露A', pointer: '/leaked', data_type: 'text' },
+    ],
+    sample_rows: [],
+    sample_json_preview: '{}',
+  })
+  await flushPromises()
+
+  /**
+   * 按标签读取弹窗输入框的当前值。
+   * @param label 输入框标签。
+   */
+  const inputValue = (label: string) =>
+    sourceInputs(wrapper)
+      .find((input) => input.props('label') === label)
+      ?.props('modelValue')
+  expect(inputValue('数据位置（JSON Pointer）')).toBe('/orig_b')
+  expect(inputValue('时间字段（可选）')).toBe('/ts_b')
+  expect(inputValue('字段编码')).toBe('col_b')
+  expect(wrapper.text()).not.toContain('识别到 9 行')
+
+  await button(wrapper, '应用数据源')?.trigger('click')
+  expect(wrapper.emitted('update:modelValue')?.[0]?.[0]).toEqual([
+    sourceA,
+    expect.objectContaining({
+      code: 'source_b',
+      rows_pointer: '/orig_b',
+      row_shape: 'auto',
+      time_pointer: '/ts_b',
+      columns: [
+        { key: 'col_b', name: '字段B', pointer: '/b', data_type: 'number' },
+      ],
+    }),
+  ])
+  wrapper.unmount()
+})
+
+/** 验证关闭弹窗时中止在途连接目录与迟到探针失败不会污染下一次打开。 */
+it('关闭弹窗会中止在途连接目录请求且迟到的探针异常不污染新来源弹窗', async () => {
+  const sourceA: ApiSource = { ...source, code: 'source_a', name: '来源A' }
+  const sourceB: ApiSource = { ...source, code: 'source_b', name: '来源B' }
+  const pendingConn = deferred<{ code: string; name: string }[]>()
+  let connSignal: AbortSignal | undefined
+  const connSpy = vi
+    .spyOn(api, 'reportApiConnections')
+    .mockImplementationOnce((signal) => {
+      connSignal = signal
+      return pendingConn.promise
+    })
+    .mockResolvedValue([{ code: 'ems', name: '能管接口' }])
+  const pendingProbe = deferred<ReportApiProbe>()
+  vi.spyOn(api, 'probeReportApiSource').mockReturnValueOnce(
+    pendingProbe.promise,
+  )
+
+  const wrapper = mount(ApiSourcePanel, {
+    props: {
+      modelValue: [sourceA, sourceB],
+      metrics: [],
+      document: { type: 'doc' },
+      disabled: false,
+    },
+    global: { stubs: { teleport: true } },
+  })
+  /** 查找当前渲染的所有配置按钮。 */
+  const configButtons = () =>
+    wrapper.findAllComponents(DtButton).filter((item) => item.text() === '配置')
+
+  await configButtons()[0]?.trigger('click')
+  await flushPromises()
+  expect(connSignal?.aborted).toBe(false)
+  wrapper.findComponent(DtModal).vm.$emit('update:modelValue', false)
+  await flushPromises()
+  expect(connSignal?.aborted).toBe(true)
+
+  await configButtons()[0]?.trigger('click')
+  await flushPromises()
+  expect(connSpy).toHaveBeenCalledTimes(2)
+  expect(button(wrapper, '应用数据源')?.props('disabled')).toBe(false)
+
+  await button(wrapper, '测试接口并自动识别字段')?.trigger('click')
+  await flushPromises()
+  wrapper.findComponent(DtModal).vm.$emit('update:modelValue', false)
+  await flushPromises()
+  await configButtons()[1]?.trigger('click')
+  await flushPromises()
+
+  pendingProbe.reject(new Error('A 失败'))
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('请求失败')
+  expect(wrapper.text()).not.toContain('A 失败')
+  wrapper.unmount()
 })
