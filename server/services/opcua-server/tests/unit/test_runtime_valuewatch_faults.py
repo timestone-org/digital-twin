@@ -1,11 +1,17 @@
 """验证值监听器在订阅失败、热增删、重启与异常值输入时的降级及清理契约。"""
 
 import asyncio
+import contextvars
 import uuid
 
 import pytest
 from asyncua import ua
 
+from lib.logging.context import (
+    bind_log_context,
+    current_log_context,
+    reset_log_context,
+)
 from opcua_server.apps.instance.errors import NodeValueRejected
 from opcua_server.apps.instance.runtime.valuewatch import (
     ValueWatcher,
@@ -526,4 +532,48 @@ async def test_mismatched_subscribe_result_length_keeps_mapping() -> None:
     await watcher.watch(_Server(subscription), {"temp": _Node("ns=2;s=temp")})
     await watcher.remove("temp")
     assert subscription.unsubscribed == []
+    await watcher.stop()
+
+
+async def test_sync_on_change_runs_inline_without_task_or_context_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证同步值变化回调在通知内直接执行且不拷贝上下文或创建任务。
+
+    Args: monkeypatch。
+    """
+    seen: list[tuple[uuid.UUID, str, object, str | None]] = []
+
+    def on_change(
+        instance_id: uuid.UUID, identifier: str, value: object
+    ) -> None:
+        """同步记录节点变化及当前追踪标识。
+
+        Args: instance_id, identifier, value。
+        """
+        seen.append(
+            (instance_id, identifier, value, current_log_context().trace_id)
+        )
+
+    def fail_copy_context() -> object:
+        """禁止同步回调路径复制上下文。"""
+        raise AssertionError("同步回调不应调用 copy_context")
+
+    monkeypatch.setattr(contextvars, "copy_context", fail_copy_context)
+    subscription = _Subscription()
+    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
+    node = _Node("ns=2;s=temp")
+    await watcher.watch(_Server(subscription), {"temp": node})
+    outer_trace = "f" * 32
+    token = bind_log_context(trace_id=outer_trace, span_id="e" * 16)
+    try:
+        watcher.datachange_notification(node, 22.5, None)
+        assert current_log_context().trace_id == outer_trace
+    finally:
+        reset_log_context(token)
+    assert len(seen) == 1
+    assert seen[0][:3] == (INSTANCE, "temp", 22.5)
+    assert seen[0][3] is not None
+    assert seen[0][3] != outer_trace
+    assert watcher._running == set()
     await watcher.stop()
