@@ -18,7 +18,6 @@ from llmcore import ChatEndpoint, EmbeddingEndpoint
 SERVICE_NAME = "ai-server"  # 服务名称
 # 对外 API 路径前缀
 API_PREFIX = "/api/v1/knowledge"
-INTERNAL_PREFIX = "/internal/v1/knowledge"  # 内部 API 路径前缀
 DB_SCHEMA = "knowledge"  # 数据库 schema 名称
 HTTP_PORT = 8009  # 服务监听端口
 

@@ -11,7 +11,6 @@ from integration.embedding_support import CertifiedTestEmbedder
 
 from knowledge_server.apps.knowledge import crud
 from knowledge_server.apps.knowledge.services import ingest_queue
-from knowledge_server.apps.knowledge.services.indexing import build_indexes
 from knowledge_server.apps.knowledge.services.ingest_pipeline import IngestDeps
 from knowledge_server.apps.knowledge.services.ingest_worker import (
     ConsumerOptions,
@@ -36,10 +35,6 @@ class _Source:
 
     mode: str
     kind: str = UPLOAD_KIND
-
-    def config_schema(self) -> dict[str, object]:
-        """返回来源配置结构。"""
-        return {}
 
     async def discover(
         self, config: dict[str, object], cursor: str | None
@@ -132,7 +127,6 @@ def _consumer(
             embedder=_Embedder(  # pyright: ignore[reportArgumentType]
                 dimensions=dimensions
             ),
-            indexes=build_indexes(dimensions),
             pool=ThreadPoolExecutor(max_workers=1),
             store=None,
             parse_timeout_s=30.0,

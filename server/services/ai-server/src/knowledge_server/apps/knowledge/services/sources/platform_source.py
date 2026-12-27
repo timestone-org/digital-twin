@@ -1,7 +1,7 @@
 """提供从业务平台 HTTP 接口分页拉取记录并试读样例的知识来源实现。"""
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any, cast
@@ -42,37 +42,6 @@ TEMPORARY_HTTP_STATUSES = (  # 视为临时故障的 HTTP 状态码
     HTTPStatus.SERVICE_UNAVAILABLE,
     HTTPStatus.GATEWAY_TIMEOUT,
 )
-
-_SCHEMA: Mapping[str, Any] = {  # 平台来源配置校验结构
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["path"],
-    "properties": {
-        "path": {
-            "type": "string",
-            "minLength": 1,
-            "pattern": "^/(?!/)",
-            "title": "平台路径",
-            "description": "只收路径不收完整 URL",
-        },
-        "id_field": {
-            "type": "string",
-            "title": "行标识字段",
-            "default": "row_id",
-        },
-        "title_field": {"type": "string", "title": "标题字段", "default": ""},
-        "page_param": {
-            "type": "string",
-            "title": "页码参数名",
-            "default": "page",
-        },
-        "size_param": {
-            "type": "string",
-            "title": "每页条数参数名",
-            "default": "size",
-        },
-    },
-}
 
 
 def _config(raw: Mapping[str, Any], key: str, fallback: str) -> str:
@@ -139,10 +108,6 @@ class PlatformSource:
     headers: Mapping[str, str]
     identity: IdentityRefresher | None = None
     kind: str = PLATFORM_KIND
-
-    def config_schema(self) -> Mapping[str, Any]:
-        """返回平台来源的配置校验结构。"""
-        return _SCHEMA
 
     async def preview(
         self, config: PlatformSourceConfig
@@ -326,11 +291,3 @@ def _reject_status(status: int) -> None:
         raise SourceAccessDenied("没有读取平台来源的权限，请联系管理员授权")
     if status not in TEMPORARY_HTTP_STATUSES:
         raise SourceReadFailed("无法读取来源，请检查来源配置后重新同步")
-
-
-def rows_of(page: DiscoveredPage) -> Sequence[DiscoveredItem]:
-    """返回分页结果中的全部条目。
-
-    Args: page。
-    """
-    return page.items

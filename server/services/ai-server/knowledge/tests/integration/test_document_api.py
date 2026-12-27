@@ -8,8 +8,10 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import update
 
 from knowledge_server.apps.knowledge import crud
+from knowledge_server.apps.knowledge.models import KnowledgeDocument
 from knowledge_server.apps.knowledge.services.sources import preview_key
 from knowledge_server.settings import API_PREFIX
 from lib.objectstore import ObjectNotFound
@@ -242,8 +244,10 @@ async def test_reparse_cannot_interrupt_an_inflight_generation(
     async with (
         db_stack.sessions() as session
     ):  # pyright: ignore[reportCallIssue]
-        await crud.document.mark_status(
-            session, uuid.UUID(made["id"]), "parsing"
+        await session.execute(
+            update(KnowledgeDocument)
+            .where(KnowledgeDocument.id == uuid.UUID(made["id"]))
+            .values(status="parsing", failure_reason="")
         )
         await session.commit()
 

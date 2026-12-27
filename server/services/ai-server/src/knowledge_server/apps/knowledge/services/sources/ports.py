@@ -45,10 +45,6 @@ class KnowledgeSource(Protocol):
         """返回该来源在注册表中的唯一标识。"""
         ...
 
-    def config_schema(self) -> Mapping[str, Any]:
-        """返回该来源的配置校验结构。"""
-        ...
-
     async def discover(
         self, config: Mapping[str, Any], cursor: str | None
     ) -> DiscoveredPage:

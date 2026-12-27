@@ -24,7 +24,6 @@ from knowledge_server.apps.knowledge.services.document_service import (
     FigureBytes,
 )
 from knowledge_server.apps.knowledge.services.embedding import NullEmbedder
-from knowledge_server.apps.knowledge.services.indexing import build_indexes
 from knowledge_server.apps.knowledge.services.ingest_pipeline import (
     IngestDeps,
     IngestFailed,
@@ -236,7 +235,6 @@ async def test_broken_process_pool_recovers_for_subsequent_documents(
     deps = IngestDeps(
         sources=(),
         embedder=NullEmbedder(),
-        indexes=build_indexes(4),
         pool=pool,
         store=None,
         parse_timeout_s=15.0,

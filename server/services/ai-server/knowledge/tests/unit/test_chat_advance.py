@@ -5,6 +5,7 @@ import uuid
 
 from langchain_core.messages import (
     AIMessage,
+    BaseMessage,
     HumanMessage,
     SystemMessage,
     ToolMessage,
@@ -372,3 +373,23 @@ def test_search_receipt_budget_scales_with_context_window() -> None:
     assert svc.search_receipt_chars(small) == 700
     assert svc.search_receipt_chars(wide) == 2400
     assert svc.search_receipt_chars(unknown) == 2400
+
+
+def test_assemble_skips_restored_when_disabled() -> None:
+    """验证 should_include_restored 为假时跳过技能恢复消息并复用传入消息。"""
+    fresh: list[BaseMessage] = [HumanMessage(content="沿用已构造输入")]
+    replayed_all: list[BaseMessage] = []
+    made = svc.assemble(
+        payload=svc.AdvanceInput(user_text="被覆盖输入"),
+        rows=[_row("user", "先前问题", 1), _row("assistant", "先前答复", 2)],
+        summary=None,
+        scope=ALL_BASES,
+        options=svc.ContextOptions(should_include_restored=False),
+        fresh=fresh,
+        replayed_all=replayed_all,
+    )
+    assert made[-1] is fresh[0]
+    assert not any(
+        one.additional_kwargs.get("knowledge_context_slot") == "restored"
+        for one in made
+    )

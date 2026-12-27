@@ -9,18 +9,17 @@ from knowledge_server.apps.chat.services.advance_service import (
     AdvanceDeps,
     deps_of,
 )
-from knowledge_server.catalog import KNOWLEDGE_USE
 from knowledge_server.container import Container
 from knowledge_server.deps import (
+    REQUIRE_KNOWLEDGE_USE,
     get_container,
     get_idempotency_key,
     get_session,
-    require,
 )
 from lib.auth import CallerContext
 from lib.web.write_gate import WriteGate
 
-REQUIRE_USE = require(KNOWLEDGE_USE)  # 知识库对话使用权限校验依赖
+REQUIRE_USE = REQUIRE_KNOWLEDGE_USE  # 知识库对话使用权限校验依赖
 
 
 def get_write_context(

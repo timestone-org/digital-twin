@@ -60,23 +60,6 @@ async def insert_base(session: AsyncSession, write: BaseWrite) -> KnowledgeBase:
     return row
 
 
-async def pin_embedding(
-    session: AsyncSession, base_id: uuid.UUID, model: str, dimensions: int
-) -> None:
-    """在知识库未绑定嵌入模型时补充模型与维度配置。
-
-    Args: session, base_id, model, dimensions。
-    """
-    await session.execute(
-        update(KnowledgeBase)
-        .where(
-            KnowledgeBase.id == base_id,
-            KnowledgeBase.embedding_model.is_(None),
-        )
-        .values(embedding_model=model, dimensions=dimensions)
-    )
-
-
 async def get_base(
     session: AsyncSession, base_id: uuid.UUID
 ) -> KnowledgeBase | None:

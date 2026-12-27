@@ -2,10 +2,10 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import Protocol, runtime_checkable
 
 from langchain_core.language_models import BaseChatModel
 
-from knowledge_server.apps.knowledge.services.llm import ChatAdapter
 from knowledge_server.llm_purposes import PURPOSE_CHAT
 from knowledge_server.settings import Settings
 from lib.logging import get_logger
@@ -29,6 +29,19 @@ _logger = get_logger("knowledge.llm.adapters")
 ORIGINATOR = "digitaltwin-knowledge"  # 请求来源标识
 DEFAULT_EFFORT = "medium"  # 未指定推理档位时的默认值
 ENV_LABEL = "知识库对话档"  # 环境变量回退档展示名称
+
+
+@runtime_checkable
+class ChatAdapter(Protocol):
+    """对话模型适配器协议。"""
+
+    def supports(self, kind: ModelKind) -> bool:
+        """判断适配器是否支持指定模型类型。Args: kind。"""
+        ...
+
+    async def build(self, choice: ModelChoice) -> BaseChatModel:
+        """根据模型选择构造可调用对话模型。Args: choice。"""
+        ...
 
 
 @dataclass(frozen=True)

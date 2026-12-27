@@ -11,7 +11,7 @@ from typing import cast
 import httpx
 import pytest
 from integration.conftest import CommittingSession, DbStack, _NoStore
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncSession,
@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from knowledge_server.apps.knowledge import crud
+from knowledge_server.apps.knowledge.models import KnowledgeSource
 from knowledge_server.deps import get_sync_sessions
 from knowledge_server.settings import API_PREFIX
 from lib.objectstore import ObjectStore
@@ -478,7 +479,11 @@ async def test_source_deleted_during_discovery_leaves_no_snapshot(
             assert detached.status_code == 204
         else:
             async with CommittingSession(db_stack.sessions) as session:
-                await crud.source.delete_source(session, uuid.UUID(source_id))
+                await session.execute(
+                    delete(KnowledgeSource).where(
+                        KnowledgeSource.id == uuid.UUID(source_id)
+                    )
+                )
         return httpx.Response(
             200, json={"data": {"items": [{"row_id": "deleted"}]}}
         )

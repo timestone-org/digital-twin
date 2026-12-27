@@ -7,8 +7,13 @@ from dataclasses import dataclass, replace
 
 import pytest
 from integration.embedding_support import CertifiedTestEmbedder
+from sqlalchemy import func, select, update
 
 from knowledge_server.apps.knowledge import crud
+from knowledge_server.apps.knowledge.models import (
+    KnowledgeChunk,
+    KnowledgeDocument,
+)
 from knowledge_server.apps.knowledge.services.embedding.space import tag
 from knowledge_server.apps.knowledge.services.indexing import (
     IndexPair,
@@ -48,10 +53,6 @@ class _Source:
     content: bytes
     kind: str = UPLOAD_KIND
 
-    def config_schema(self) -> dict[str, object]:
-        """返回来源配置结构。"""
-        return {}
-
     async def discover(
         self, config: dict[str, object], cursor: str | None
     ) -> object:
@@ -72,10 +73,6 @@ class _Missing:
     """原件已经不在了的假来源。"""
 
     kind: str = UPLOAD_KIND
-
-    def config_schema(self) -> dict[str, object]:
-        """返回来源配置结构。"""
-        return {}
 
     async def discover(
         self, config: dict[str, object], cursor: str | None
@@ -156,12 +153,14 @@ class _LateEmbedder(CertifiedTestEmbedder):
         return await _Embedder(dimensions=self.dimensions).embed(texts)
 
 
-def _deps(source: object, embedder: object, pair: IndexPair) -> IngestDeps:
-    """构造测试用摄取管线依赖集合。Args: source, embedder, pair。"""
+def _deps(
+    source: object, embedder: object, _pair: IndexPair | None = None
+) -> IngestDeps:
+    """构造测试用摄取管线依赖集合。Args: source, embedder, _pair。"""
+    del _pair
     return IngestDeps(
         sources=(source,),  # pyright: ignore[reportArgumentType]
         embedder=embedder,  # pyright: ignore[reportArgumentType]
-        indexes=pair,
         pool=ThreadPoolExecutor(max_workers=1),
         store=None,
         parse_timeout_s=30.0,
@@ -220,7 +219,12 @@ async def _status(sessions: object, document_id: uuid.UUID) -> str:
 async def _chunks(sessions: object, base_id: uuid.UUID) -> int:
     """统计知识库当前文档块数量。Args: sessions, base_id。"""
     async with sessions() as session:  # pyright: ignore[reportCallIssue]
-        return await crud.chunk.count_chunks(session, base_id)
+        found = await session.execute(
+            select(func.count())
+            .select_from(KnowledgeChunk)
+            .where(KnowledgeChunk.base_id == base_id)
+        )
+        return int(found.scalar_one())
 
 
 async def test_a_document_walks_all_the_way_to_ready(
@@ -426,7 +430,11 @@ async def test_a_reingest_replaces_the_old_vectors(
         document_id,
     )
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
-        await crud.document.mark_status(session, document_id, "pending")
+        await session.execute(
+            update(KnowledgeDocument)
+            .where(KnowledgeDocument.id == document_id)
+            .values(status="pending", failure_reason="")
+        )
     await ingest(
         db_sessions,  # pyright: ignore[reportArgumentType]
         deps,

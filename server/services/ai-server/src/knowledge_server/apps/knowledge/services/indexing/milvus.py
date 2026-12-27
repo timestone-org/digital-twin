@@ -1,4 +1,4 @@
-"""提供基于 Milvus 2.5 的知识库分块向量写入与近邻检索实现。"""
+"""提供基于 Milvus 2.5 的知识库分块向量近邻检索实现。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud.milvus_schema import (
     kb_chunk_collection,
-    kb_chunk_collection_spec,
     kb_generation_collection,
     validate_kb_dimensions,
 )
@@ -23,7 +22,6 @@ from knowledge_server.apps.knowledge.services.indexing.pgvector import (
 from knowledge_server.apps.knowledge.services.indexing.ports import (
     Scored,
     VectorQuery,
-    VectorRows,
     ranked,
 )
 from lib.db import (
@@ -31,10 +29,8 @@ from lib.db import (
     AsyncMilvusClient,
     MilvusError,
     MilvusSearchOptions,
-    datetime_to_us,
     milvus_eq_filter,
 )
-from lib.utils.timeutils import utcnow
 
 MILVUS = "milvus"  # Milvus 向量索引标识
 
@@ -82,39 +78,9 @@ def _parse_chunk_id(raw: object) -> uuid.UUID | None:
 
 @dataclass(frozen=True)
 class MilvusVectorIndex:
-    """基于 Milvus 的知识库分块向量写入与双阶段可见性过滤检索实现。"""
+    """基于 Milvus 的知识库分块向量双阶段可见性过滤检索实现。"""
 
     name: str = MILVUS
-
-    async def upsert(self, session: AsyncSession, rows: VectorRows) -> None:
-        """校验维度并将一批分块向量幂等写入对应维度的 Milvus 集合。
-
-        Args: session, rows。
-        """
-        if not rows.rows:
-            return
-        dim = _ensure_dimension_in_range(rows.dimensions)
-        for _, vector in rows.rows:
-            if len(vector) != dim:
-                raise VectorDimensionMismatch(
-                    f"目标写入维度为 {dim}，但分块向量实际长度为 {len(vector)}"
-                )
-        client = _require_milvus_client(session)
-        spec = kb_chunk_collection_spec(dim)
-        await client.ensure_collection(spec)
-        now_us = datetime_to_us(utcnow())
-        base_text = str(rows.base_id)
-        payload: list[dict[str, object]] = [
-            {
-                "chunk_id": str(chunk_id),
-                "base_id": base_text,
-                "embedding_model": rows.model,
-                "updated_at_us": now_us,
-                "embedding": [float(component) for component in vector],
-            }
-            for chunk_id, vector in rows.rows
-        ]
-        await client.upsert(spec.name, payload)
 
     async def search(
         self, session: AsyncSession, query: VectorQuery

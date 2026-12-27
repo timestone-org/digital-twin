@@ -7,7 +7,6 @@ from dataclasses import dataclass
 import pytest
 
 from knowledge_server.apps.knowledge.services.embedding import NullEmbedder
-from knowledge_server.apps.knowledge.services.indexing import build_indexes
 from knowledge_server.apps.knowledge.services.ingest_pipeline import (
     IngestDeps,
     IngestFailed,
@@ -67,7 +66,6 @@ def _deps(
     return IngestDeps(
         sources=(),
         embedder=NullEmbedder(),
-        indexes=build_indexes(dimensions=4),
         pool=pool,
         store=None,
         parse_timeout_s=30.0,

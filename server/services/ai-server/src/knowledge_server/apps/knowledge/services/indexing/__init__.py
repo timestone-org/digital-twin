@@ -20,7 +20,6 @@ from knowledge_server.apps.knowledge.services.indexing.ports import (
     Scored,
     VectorIndex,
     VectorQuery,
-    VectorRows,
     ranked,
 )
 from knowledge_server.apps.knowledge.services.indexing.registry import (
@@ -47,7 +46,6 @@ __all__ = [
     "VectorDimensionMismatch",
     "VectorIndex",
     "VectorQuery",
-    "VectorRows",
     "build_indexes",
     "ranked",
 ]

@@ -1,4 +1,4 @@
-"""提供知识库分块向量的持久化与近邻检索能力。"""
+"""提供知识库分块向量的近邻检索能力。"""
 
 import uuid
 from dataclasses import dataclass
@@ -21,7 +21,6 @@ from knowledge_server.apps.knowledge.models import (
 from knowledge_server.apps.knowledge.services.indexing.ports import (
     Scored,
     VectorQuery,
-    VectorRows,
     ranked,
 )
 from knowledge_server.settings import DB_SCHEMA
@@ -37,17 +36,6 @@ _SPLIT_OVERFETCH_CAP = 2000  # 分库模式最大过采样条数
 class VectorDimensionMismatch(RuntimeError):
     """向量维度与目标索引定义不一致时抛出的异常。"""
 
-
-# 向量覆盖写入语句
-_UPSERT = text(
-    f'INSERT INTO "{DB_SCHEMA}"."{VECTOR_TABLE}" '  # noqa: S608  # 仅拼接内部常量表名
-    "(chunk_id, base_id, embedding, embedding_model) "
-    f'VALUES (:chunk_id, :base_id, CAST(:embedding AS "{DB_SCHEMA}".vector), '
-    ":embedding_model) "
-    "ON CONFLICT (chunk_id) DO UPDATE SET embedding = EXCLUDED.embedding, "
-    "base_id = EXCLUDED.base_id, "
-    "embedding_model = EXCLUDED.embedding_model, updated_at = now()"
-)
 
 # 常规向量近邻检索语句（避免 coalesce 阻断 HNSW 索引计划）
 _SEARCH = text(
@@ -133,36 +121,14 @@ async def filter_current_chunks(
     return set(rows.all())
 
 
-_filter_current_chunks = filter_current_chunks  # 历史内部别名
-
-
 @dataclass(frozen=True)
 class PgVectorIndex:
-    """提供分块向量的写入与近邻检索索引实现。"""
+    """提供分块向量的近邻检索索引实现。"""
 
     # 默认向量维度
     dimensions: int
     supported_dimensions: frozenset[int] = frozenset()
     name: str = PGVECTOR
-
-    async def upsert(self, session: AsyncSession, rows: VectorRows) -> None:
-        """写入或覆盖一批分块向量。Args: session, rows。"""
-        if not rows.rows:
-            return
-        target_dimensions = self._resolve_dimensions(rows.dimensions)
-        target = vector_session_of(session)
-        await target.execute(
-            vector_statement(_UPSERT, target_dimensions),
-            [
-                {
-                    "chunk_id": chunk_id,
-                    "base_id": rows.base_id,
-                    "embedding": literal(vector),
-                    "embedding_model": rows.model,
-                }
-                for chunk_id, vector in rows.rows
-            ],
-        )
 
     async def search(
         self, session: AsyncSession, query: VectorQuery
@@ -241,7 +207,7 @@ class PgVectorIndex:
             )
             if not found:
                 return []
-            visible = await _filter_current_chunks(
+            visible = await filter_current_chunks(
                 session, query.base_id, [chunk_id for chunk_id, _ in found]
             )
             scored = [

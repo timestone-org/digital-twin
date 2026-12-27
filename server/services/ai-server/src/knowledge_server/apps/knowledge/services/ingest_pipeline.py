@@ -15,6 +15,7 @@ from knowledge_server.apps.knowledge.services import (
     ingest_vectors,
 )
 from knowledge_server.apps.knowledge.services.chunking import (
+    DEFAULT_CHUNKER,
     Chunk,
     ChunkLimits,
     chunker_for,
@@ -23,9 +24,6 @@ from knowledge_server.apps.knowledge.services.chunking import (
 )
 from knowledge_server.apps.knowledge.services.embedding import Embedder
 from knowledge_server.apps.knowledge.services.embedding.space import for_base
-from knowledge_server.apps.knowledge.services.indexing import (
-    IndexPair,
-)
 from knowledge_server.apps.knowledge.services.parse_pool import RecyclingPool
 from knowledge_server.apps.knowledge.services.parsing import (
     ExternalParseFailed,
@@ -73,7 +71,6 @@ class IngestDeps:
 
     sources: tuple[KnowledgeSource, ...]
     embedder: Embedder
-    indexes: IndexPair
     pool: Executor
     store: ObjectStore | None
     parse_timeout_s: float
@@ -208,10 +205,10 @@ def _limits(deps: IngestDeps) -> ChunkLimits:
 
 
 def _chunked(
-    document: ParsedDocument, chunker: str, limits: ChunkLimits
+    document: ParsedDocument, limits: ChunkLimits
 ) -> tuple[Chunk, ...]:
-    """切分解析结果并校验分块非空且不超限。Args: document, chunker, limits。"""
-    made = chunker_for(chunker).split(document, limits)
+    """切分解析结果并校验分块非空且不超限。Args: document, limits。"""
+    made = chunker_for(DEFAULT_CHUNKER).split(document, limits)
     if not made:
         raise IngestFailed(
             "没有从这份原件里解出任何文字：可能是空白文件、纯图片或扫描件"
@@ -311,7 +308,7 @@ async def ingest(
             session, document.document_id, document.generation, "chunking"
         ):
             return "skipped"
-    chunks = _chunked(parsed, "", _limits(deps))
+    chunks = _chunked(parsed, _limits(deps))
     _logger.info(
         "ingest_chunked",
         "切块完成",

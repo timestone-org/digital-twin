@@ -5,10 +5,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from knowledge_server.apps.knowledge.crud.session_route import (
-    paired_session_factory,
-)
-from knowledge_server.apps.knowledge.services.assembly import index_pair
 from knowledge_server.apps.knowledge.services.embedding import (
     NullEmbedder,
     SnapshotEmbedder,
@@ -33,16 +29,20 @@ from knowledge_server.apps.knowledge.services.reembedding_worker import (
     ReembeddingSteps,
     reembedding_timeouts,
 )
-from knowledge_server.apps.knowledge.services.reranking import close_reranker
 from knowledge_server.apps.knowledge.services.source_recovery import (
     SourceVersionRecovery,
 )
-from knowledge_server.container import Container, build_container
+from knowledge_server.container import (
+    Container,
+    WorkerContainer,
+    build_worker_container,
+)
 from knowledge_server.schema import (
     read_milvus_schema_facts,
     read_schema_facts,
 )
 from knowledge_server.settings import Settings
+from knowledge_server.vector_session import paired_session_factory
 from lib.lifespan import wait_for_termination
 from lib.logging import configure_logging, get_logger
 from lib.stream import StreamGroup
@@ -73,17 +73,20 @@ class Consumer(Protocol):
         ...
 
 
+WorkerDeps = WorkerContainer | Container
+
+
 @dataclass(frozen=True)
 class WorkerRuntime:
     """封装单次 worker 运行所需的消费循环、容器与停止信号。"""
 
     consumers: tuple[Consumer, ...]
-    container: Container
+    container: WorkerDeps
     wait: Wait
     pool: RecyclingPool | None = None  # 文档解析工作池；仅 worker 角色创建
 
 
-def build_runtime(container: Container, wait: Wait) -> WorkerRuntime:
+def build_runtime(container: WorkerDeps, wait: Wait) -> WorkerRuntime:
     """基于容器与停止等待函数装配 worker 运行时。
 
     Args: container, wait。
@@ -107,7 +110,7 @@ def build_runtime(container: Container, wait: Wait) -> WorkerRuntime:
 
 
 def _refresh_for_reembedding(
-    container: Container,
+    container: WorkerDeps,
 ) -> Callable[[], Awaitable[object]]:
     """创建用于重嵌入批次前确认目录状态的回调。
 
@@ -122,7 +125,7 @@ def _refresh_for_reembedding(
 
 
 def _reembedding_consumer(
-    container: Container, regular: StreamGroup, target: StreamGroup
+    container: WorkerDeps, regular: StreamGroup, target: StreamGroup
 ) -> ReembeddingConsumer:
     """装配文档重嵌入与来源恢复消费者。
 
@@ -162,7 +165,7 @@ def _reembedding_consumer(
 
 
 def _ingest_consumer(
-    container: Container, pool: RecyclingPool, target: StreamGroup
+    container: WorkerDeps, pool: RecyclingPool, target: StreamGroup
 ) -> IngestConsumer:
     """装配文档摄取消费者。
 
@@ -177,7 +180,6 @@ def _ingest_consumer(
         deps=IngestDeps(
             sources=container.sources,
             embedder=container.embedder,
-            indexes=index_pair(settings, container.schema),
             pool=pool,
             store=container.objectstore,
             parse_timeout_s=settings.parse_timeout_s,
@@ -268,13 +270,6 @@ async def _shutdown(
         "embedder", lambda: close_embedding(runtime.container.embedder)
     )
     await _safe_close(
-        "reranker", lambda: close_reranker(runtime.container.reranker)
-    )
-    await _safe_close(
-        "platform",
-        lambda: _close_optional_client(runtime.container.platform),
-    )
-    await _safe_close(
         "catalog",
         lambda: _close_optional_client(runtime.container.catalog),
     )
@@ -307,7 +302,7 @@ async def run_worker(settings: Settings) -> None:
         level=settings.app_log_level,
         log_format=settings.app_log_format,
     )
-    container = build_container(settings)
+    container = build_worker_container(settings)
     if container.previewer is not None:
         await container.previewer.probe()
     if container.vector_milvus_client is not None:

@@ -7,11 +7,6 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
-from knowledge_server.apps.knowledge.crud.session_route import (
-    MILVUS_CLIENT_KEY,
-    VECTOR_SESSION_KEY,
-    paired_session_factory,
-)
 from knowledge_server.apps.knowledge.services.identity import caller_headers
 from knowledge_server.apps.knowledge.services.sources import (
     KnowledgeSource,
@@ -19,20 +14,20 @@ from knowledge_server.apps.knowledge.services.sources import (
     build_sources,
 )
 from knowledge_server.apps.knowledge.services.sync_service import Sessions
+from knowledge_server.catalog import KNOWLEDGE_USE
 from knowledge_server.container import Container
-from lib.db import register_paired_session
+from knowledge_server.vector_session import paired_session_factory
 from lib.web.authdeps import build_auth_deps
 from lib.web.write_gate import get_idempotency_key
 
 __all__ = [
-    "get_caller",
+    "REQUIRE_KNOWLEDGE_USE",
     "get_container",
     "get_idempotency_key",
     "get_session",
     "get_sync_sessions",
     "request_sources",
     "require",
-    "require_service_key",
 ]
 
 
@@ -57,22 +52,12 @@ async def _request_transaction(
 
     Args: container。
     """
-    if container.vector_milvus_client is not None:
-        async with container.database.session() as session:
-            session.info[MILVUS_CLIENT_KEY] = container.vector_milvus_client
-            yield session
-        return
-    vector = container.vector_db
-    if vector is container.database:
-        async with container.database.session() as session:
-            yield session
-        return
-    async with (
-        vector.session() as vector_session,
-        container.database.session() as session,
-    ):
-        session.info[VECTOR_SESSION_KEY] = vector_session
-        register_paired_session(session, vector_session)
+    sessions = paired_session_factory(
+        container.database,
+        container.vector_database,
+        milvus_client=container.vector_milvus_client,
+    )
+    async with sessions() as session:
         yield session
 
 
@@ -118,9 +103,8 @@ _auth = build_auth_deps(
     service_key_of=_service_key_of,
 )
 
-get_caller = _auth.caller
 require = _auth.require
-require_service_key = _auth.service_key
+REQUIRE_KNOWLEDGE_USE = require(KNOWLEDGE_USE)  # 知识库使用权限校验依赖
 
 
 def request_sources(request: Request) -> tuple[KnowledgeSource, ...]:

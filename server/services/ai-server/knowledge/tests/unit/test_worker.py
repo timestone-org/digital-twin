@@ -8,13 +8,17 @@ import pytest
 
 from knowledge_server.app import _hooks
 from knowledge_server.apps.knowledge.services.embedding import NullEmbedder
-from knowledge_server.apps.knowledge.services.llm import NullAnswerer
 from knowledge_server.apps.knowledge.services.reranking import (
     NullReranker,
     RemoteReranker,
     close_reranker,
 )
-from knowledge_server.container import Container, build_container
+from knowledge_server.apps.knowledge.services.sources import UploadSource
+from knowledge_server.container import (
+    WorkerContainer,
+    build_container,
+    build_worker_container,
+)
 from knowledge_server.settings import Settings
 from knowledge_server.worker import (
     WorkerRuntime,
@@ -98,20 +102,15 @@ class _NoSession:
 
 def _runtime(loops: tuple[_Loop, ...], closed: list[str]) -> WorkerRuntime:
     """构造供关停测试使用的模拟 worker 运行时。Args: loops, closed。"""
-    container = Container(  # pyright: ignore[reportArgumentType]
+    container = WorkerContainer(  # pyright: ignore[reportArgumentType]
         settings=None,
         database=_Closable(closed, "database"),
         cache=_Closable(closed, "cache"),
-        idempotency=None,
         objectstore=None,
         stream=_Closable(closed, "stream"),
         sources=(),
         embedder=NullEmbedder(),
-        answerer=NullAnswerer(),
-        reranker=NullReranker(),
-        platform=None,
         catalog=None,
-        responder=None,
     )
 
     async def wait() -> None:
@@ -167,13 +166,26 @@ async def test_resources_close_even_with_no_consumers() -> None:
 
 
 def test_consumers_are_an_explicit_tuple(settings: Settings) -> None:
-    """验证运行时消费循环由容器显式装配且包含解析池。Args: settings。"""
+    """验证运行时消费循环由 worker 容器显式装配且包含解析池。Args: settings。"""
 
     async def wait() -> None:
         """模拟等待终止信号并让出调度。"""
         await asyncio.sleep(0)
 
-    runtime = build_runtime(build_container(settings), wait)
+    container = build_worker_container(settings)
+    assert isinstance(container, WorkerContainer)
+    assert container.vector_db is container.database
+    assert isinstance(container.external_parsers(), tuple)
+    assert [type(one) for one in container.sources] == [UploadSource]
+    for api_only in (
+        "idempotency",
+        "platform",
+        "answerer",
+        "reranker",
+        "responder",
+    ):
+        assert not hasattr(container, api_only)
+    runtime = build_runtime(container, wait)
     assert isinstance(runtime.consumers, tuple)
     assert len(runtime.consumers) == 2
     assert runtime.pool is not None

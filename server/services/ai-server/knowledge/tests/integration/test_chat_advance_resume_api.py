@@ -17,9 +17,9 @@ from integration.test_chat_advance_api import (
     _seeded_with_a_figure,
 )
 from langchain_core.messages import AIMessage
-from sqlalchemy import update
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from knowledge_server.apps.chat.crud import session_crud
 from knowledge_server.apps.chat.models import ChatMessage, ChatSession
 from knowledge_server.apps.chat.services.citations import Ledger
 from knowledge_server.apps.chat.services.tools.client import (
@@ -203,6 +203,16 @@ async def test_a_new_turn_moves_the_session_to_the_top(
     assert after["row_version"] == before.json()["data"]["row_version"]
 
 
+async def _max_seq(session: AsyncSession, session_id: uuid.UUID) -> int:
+    """查询指定会话的当前最大消息序号。Args: session, session_id。"""
+    found = await session.execute(
+        select(func.coalesce(func.max(ChatMessage.seq), 0)).where(
+            ChatMessage.session_id == session_id
+        )
+    )
+    return int(found.scalar_one())
+
+
 async def test_the_next_sequence_number_comes_from_the_largest_one(
     db_stack: DbStack,
 ) -> None:
@@ -210,11 +220,11 @@ async def test_the_next_sequence_number_comes_from_the_largest_one(
     _install(db_stack, ScriptedChat(reply=AIMessage(content="好")))
     session_id = uuid.UUID(await _new_session(db_stack.client))
     async with db_stack.sessions() as session:
-        assert await session_crud.max_seq(session, session_id) == 0
+        assert await _max_seq(session, session_id) == 0
     await _advance(db_stack.client, str(session_id), user_text="在吗")
     await _advance(db_stack.client, str(session_id), user_text="还在吗")
     async with db_stack.sessions() as session:
-        assert await session_crud.max_seq(session, session_id) == 4
+        assert await _max_seq(session, session_id) == 4
 
 
 async def _paused(stack: DbStack) -> str:

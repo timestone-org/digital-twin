@@ -20,7 +20,6 @@ from knowledge_server.apps.knowledge.models import (
     KnowledgeDocument,
     KnowledgeSource,
 )
-from knowledge_server.apps.knowledge.services.indexing import build_indexes
 from knowledge_server.apps.knowledge.services.ingest_pipeline import (
     IngestDeps,
     IngestFailed,
@@ -145,7 +144,6 @@ def _deps(
             SourceDeps(store=snapshot.store, platform=snapshot.platform)
         ),
         embedder=_Embedder(dimensions),
-        indexes=build_indexes(dimensions),
         pool=pool,
         store=snapshot.store,
         parse_timeout_s=30.0,

@@ -10,13 +10,9 @@ from knowledge_server.apps.knowledge.services import (
     ModelLanes,
     capability_of,
 )
-from knowledge_server.apps.knowledge.services.assembly import (
-    lanes_of,
-    strategies,
-)
-from knowledge_server.catalog import KNOWLEDGE_USE
+from knowledge_server.apps.knowledge.services.assembly import strategies_of
 from knowledge_server.container import Container
-from knowledge_server.deps import get_container, require
+from knowledge_server.deps import REQUIRE_KNOWLEDGE_USE, get_container
 from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
@@ -24,7 +20,7 @@ from lib.web import ApiResponse, ok
 router = APIRouter(prefix=f"{API_PREFIX}/capabilities", tags=["capability"])
 
 ContainerDep = Annotated[Container, Depends(get_container)]
-UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_KNOWLEDGE_USE)]
 
 
 @router.get("", response_model=ApiResponse[CapabilityOut], summary="知识库能力")
@@ -44,7 +40,7 @@ def _capability_of(container: Container) -> CapabilityOut:
 
     Args: container。
     """
-    lanes = strategies(lanes_of(container))
+    lanes = strategies_of(container)
     return capability_of(
         container.settings,
         container.schema.vector_dimensions,

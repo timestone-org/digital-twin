@@ -223,7 +223,6 @@ def test_it_satisfies_the_source_protocol() -> None:
     made = _source(handler)
     assert isinstance(made, KnowledgeSource)
     assert made.kind == PLATFORM_KIND
-    assert made.config_schema()["required"] == ["path"]
 
 
 @pytest.mark.parametrize(
@@ -413,10 +412,6 @@ class _PagedStubSource:
     def __init__(self) -> None:
         """初始化已读页数统计。"""
         self.pages_read = 0
-
-    def config_schema(self) -> Mapping[str, Any]:
-        """返回空配置约束。"""
-        return {}
 
     async def discover(
         self, config: Mapping[str, Any], cursor: str | None

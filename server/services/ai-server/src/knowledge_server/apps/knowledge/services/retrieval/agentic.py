@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.services.llm import (
     Answerer,
-    ChatAnswerer,
+    ResponderAnswerer,
 )
 from knowledge_server.apps.knowledge.services.released import released
 from knowledge_server.apps.knowledge.services.reranking import (
@@ -69,7 +69,7 @@ class Agentic:
     ) -> RetrievalResult:
         """执行多轮补检检索并合成带引用答案。Args: session, request。"""
         if (
-            isinstance(self.answerer, ChatAnswerer)
+            isinstance(self.answerer, ResponderAnswerer)
             and self.answerer.refresh is not None
         ):
             await self.answerer.refresh()

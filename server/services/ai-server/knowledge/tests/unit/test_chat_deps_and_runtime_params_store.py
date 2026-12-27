@@ -14,16 +14,45 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from ai_server.apps.runtime_params import store as runtime_store
+from knowledge_server import deps as knowledge_deps
 from knowledge_server import runtime_params_store
 from knowledge_server.apps.chat import deps as chat_deps
+from knowledge_server.apps.chat.api import advance as advance_api
 from knowledge_server.apps.chat.api import sessions as sessions_api
 from knowledge_server.apps.chat.errors import ChatSessionNotFound
 from knowledge_server.apps.chat.models import ChatSession
+from knowledge_server.apps.chat.schemas import (
+    ChatSessionCreateIn,
+    ChatSessionUpdateIn,
+)
+from knowledge_server.apps.chat.services import scope as scope_service
 from knowledge_server.apps.chat.services import session_service
+from knowledge_server.apps.knowledge.api import (
+    bases as bases_api,
+)
+from knowledge_server.apps.knowledge.api import (
+    capabilities as capabilities_api,
+)
+from knowledge_server.apps.knowledge.api import (
+    chunks as chunks_api,
+)
+from knowledge_server.apps.knowledge.api import (
+    documents as documents_api,
+)
+from knowledge_server.apps.knowledge.api import (
+    search as search_api,
+)
 from knowledge_server.catalog import KNOWLEDGE_USE
 from knowledge_server.container import build_container
 from knowledge_server.settings import Settings
+from knowledge_server.vector_session import (
+    MILVUS_CLIENT_KEY,
+    VECTOR_SESSION_KEY,
+    paired_session_factory,
+)
 from lib.auth import CallerContext
+from lib.utils.timeutils import utcnow
+from lib.web.authdeps import REQUIRED_CODES_ATTR
 from lib.web.write_gate import WriteGate
 
 
@@ -168,3 +197,239 @@ async def test_require_session_checks_caller_ownership_directly(
             chat_session_id=session_id,
             caller=other_caller,
         )
+
+
+async def test_supports_width_delegates_to_index_dimensions() -> None:
+    """验证向量维数支持校验复用索引维数探测并拦截非正维数。"""
+    queried: list[str] = []
+
+    class _WidthSession:
+        """返回预设物理维数的假数据库会话。"""
+
+        def __init__(self, width: int | None) -> None:
+            """记录待返回的物理维数。Args: width。"""
+            self._width = width
+            self.info: dict[str, object] = {}
+
+        async def scalar(self, statement: object) -> int | None:
+            """记录查询文本并返回预置维数。Args: statement。"""
+            queried.append(str(statement))
+            return self._width
+
+    assert (
+        await runtime_params_store.supports_width(
+            cast("AsyncSession", _WidthSession(1024)), 0
+        )
+        is False
+    )
+    assert queried == []
+    assert (
+        await runtime_params_store.supports_width(
+            cast("AsyncSession", _WidthSession(1024)), 1024
+        )
+        is True
+    )
+    assert "c.relkind = 'r'" in queried[-1]
+    assert "NOT a.attisdropped" in queried[-1]
+    assert (
+        await runtime_params_store.supports_width(
+            cast("AsyncSession", _WidthSession(1024)), 1536
+        )
+        is False
+    )
+    assert (
+        await runtime_params_store.supports_width(
+            cast("AsyncSession", _WidthSession(2048)), 2048
+        )
+        is True
+    )
+    assert "kb_chunk_embeddings_2048" in queried[-1]
+
+
+def test_require_knowledge_use_singleton_is_shared_across_routers() -> None:
+    """验证全部知识库与对话路由共用同一 KNOWLEDGE_USE 权限依赖实例。"""
+    shared = knowledge_deps.REQUIRE_KNOWLEDGE_USE
+    assert chat_deps.REQUIRE_USE is shared
+    assert getattr(shared, REQUIRED_CODES_ATTR) == frozenset({KNOWLEDGE_USE})
+    for annotated in (
+        advance_api.UseDep,
+        sessions_api.UseDep,
+        bases_api.UseDep,
+        capabilities_api.UseDep,
+        chunks_api.UseDep,
+        documents_api.UseDep,
+        search_api.UseDep,
+    ):
+        dep = annotated.__metadata__[0].dependency
+        assert dep is shared
+
+
+async def test_create_and_update_session_avoid_duplicate_base_name_queries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证创建与更新会话范围时最多查询一次知识库名称。
+
+    Args: monkeypatch。
+    """
+    base_id = uuid.uuid4()
+    owner_id = uuid.uuid4()
+    caller = CallerContext(
+        user_id=owner_id,
+        username="u1",
+        role="operator",
+        permissions=frozenset({KNOWLEDGE_USE}),
+    )
+    calls: list[list[uuid.UUID]] = []
+
+    async def _fake_base_names(
+        _session: object, ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        """记录查询的知识库标识并返回预置名称。Args: _session, ids。"""
+        calls.append(list(ids))
+        return {one: f"库-{one.hex[:4]}" for one in ids if one == base_id}
+
+    monkeypatch.setattr(
+        scope_service.library_service, "base_names", _fake_base_names
+    )
+
+    class _FakeSession:
+        """提供最小添加、刷新与加锁查询的模拟数据库会话。"""
+
+        def __init__(self) -> None:
+            """初始化已保存的会话映射。"""
+            self.rows: dict[uuid.UUID, ChatSession] = {}
+
+        def add(self, row: ChatSession) -> None:
+            """保存新建会话对象并补齐默认字段。Args: row。"""
+            if row.id is None:
+                row.id = uuid.uuid4()
+            if row.row_version is None:
+                row.row_version = 1
+            if row.is_archived is None:
+                row.is_archived = False
+            if row.created_at is None:
+                row.created_at = utcnow()
+            if row.updated_at is None:
+                row.updated_at = utcnow()
+            self.rows[row.id] = row
+
+        async def flush(self) -> None:
+            """模拟刷新当前会话。"""
+
+        async def get(
+            self, _model: object, identity: uuid.UUID, **_kwargs: object
+        ) -> ChatSession | None:
+            """按标识读取已保存会话。Args: _model, identity, _kwargs。"""
+            return self.rows.get(identity)
+
+    db = _FakeSession()
+    unscoped = await session_service.create_session(
+        cast("AsyncSession", db),
+        caller=caller,
+        payload=ChatSessionCreateIn(title="不限库"),
+    )
+    assert unscoped.base_scope is None
+    assert calls == []
+
+    scoped = await session_service.create_session(
+        cast("AsyncSession", db),
+        caller=caller,
+        payload=ChatSessionCreateIn(title="单库", base_scope_ids=[base_id]),
+    )
+    assert scoped.base_scope is not None
+    assert [one.base_id for one in scoped.base_scope] == [base_id]
+    assert len(calls) == 1
+
+    calls.clear()
+    updated_scoped = await session_service.update_session(
+        cast("AsyncSession", db),
+        chat_session_id=scoped.id,
+        caller=caller,
+        payload=ChatSessionUpdateIn(base_scope_ids=[base_id]),
+    )
+    assert updated_scoped.base_scope is not None
+    assert len(calls) == 1
+
+    calls.clear()
+    reset_all = await session_service.update_session(
+        cast("AsyncSession", db),
+        chat_session_id=scoped.id,
+        caller=caller,
+        payload=ChatSessionUpdateIn(base_scope_ids=None),
+    )
+    assert reset_all.base_scope is None
+    assert calls == []
+
+
+async def test_request_transaction_and_paired_factory_cover_all_vector_modes(
+    settings: Settings,
+) -> None:
+    """验证请求事务与配对会话工厂覆盖单库、分库与 Milvus 三种模式。
+
+    Args: settings。
+    """
+
+    class _StubSession:
+        """提供 info 字典的最小会话替身。"""
+
+        def __init__(self, name: str) -> None:
+            """记录会话标识并初始化上下文字典。Args: name。"""
+            self.name = name
+            self.info: dict[str, object] = {}
+
+    class _StubDb:
+        """按名称产出模拟会话上下文的数据库替身。"""
+
+        def __init__(self, name: str) -> None:
+            """记录数据库名称。Args: name。"""
+            self._name = name
+
+        @asynccontextmanager
+        async def session(self) -> AsyncGenerator[_StubSession]:
+            """产出带名称标记的模拟会话。"""
+            yield _StubSession(self._name)
+
+    rel = _StubDb("rel")
+    vec = _StubDb("vec")
+    single_factory = paired_session_factory(cast("Any", rel), cast("Any", rel))
+    async with single_factory() as single:
+        assert cast("_StubSession", single).name == "rel"
+
+    split_factory = paired_session_factory(cast("Any", rel), cast("Any", vec))
+    async with split_factory() as split:
+        assert cast("_StubSession", split).name == "rel"
+        bound_vec = split.info[VECTOR_SESSION_KEY]
+        assert cast("_StubSession", bound_vec).name == "vec"
+
+    milvus_stub = object()
+    container = build_container(settings)
+    single_container = cast(
+        "Any",
+        type(
+            "_C",
+            (),
+            {
+                "database": rel,
+                "vector_database": vec,
+                "vector_milvus_client": None,
+            },
+        )(),
+    )
+    async for session in knowledge_deps._request_transaction(single_container):
+        assert VECTOR_SESSION_KEY in session.info
+
+    milvus_container = cast(
+        "Any",
+        type(
+            "_C",
+            (),
+            {
+                "database": rel,
+                "vector_database": None,
+                "vector_milvus_client": milvus_stub,
+            },
+        )(),
+    )
+    async for session in knowledge_deps._request_transaction(milvus_container):
+        assert session.info[MILVUS_CLIENT_KEY] is milvus_stub
+    assert container.vector_db is container.database

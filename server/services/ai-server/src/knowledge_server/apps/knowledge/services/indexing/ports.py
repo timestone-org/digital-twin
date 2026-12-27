@@ -18,16 +18,6 @@ class Scored:
 
 
 @dataclass(frozen=True)
-class VectorRows:
-    """待写入索引的一批分块向量数据。"""
-
-    base_id: uuid.UUID
-    model: str
-    dimensions: int
-    rows: tuple[tuple[uuid.UUID, list[float]], ...]
-
-
-@dataclass(frozen=True)
 class VectorQuery:
     """单次向量检索请求参数。"""
 
@@ -54,10 +44,6 @@ class VectorIndex(Protocol):
     @property
     def name(self) -> str:
         """返回索引在注册表中的标识名称。"""
-        ...
-
-    async def upsert(self, session: AsyncSession, rows: VectorRows) -> None:
-        """写入或覆盖一批分块向量。Args: session, rows。"""
         ...
 
     async def search(

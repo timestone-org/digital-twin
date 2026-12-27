@@ -13,7 +13,9 @@ from integration.test_reembedding_worker import (
     unchanged,
 )
 
+from knowledge_server.apps.knowledge.crud import ingest_vectors
 from knowledge_server.apps.knowledge.crud import reembedding as jobs
+from knowledge_server.apps.knowledge.crud.ingest_vectors import VectorTarget
 from knowledge_server.apps.knowledge.models import (
     KnowledgeChunk,
     KnowledgeDocument,
@@ -26,7 +28,6 @@ from knowledge_server.apps.knowledge.services.embedding.space import tag
 from knowledge_server.apps.knowledge.services.indexing import (
     KeywordQuery,
     VectorQuery,
-    VectorRows,
     build_indexes,
 )
 from knowledge_server.apps.knowledge.services.reembedding_worker import (
@@ -86,15 +87,17 @@ async def versions(db_stack: DbStack, db_dimensions: int) -> SourceVersions:
             documents.append(row.id)
             chunks.append(chunk.id)
         vector = [1.0] + [0.0] * (db_dimensions - 1)
-        await build_indexes(db_dimensions).vector.upsert(
-            session,
-            VectorRows(
-                base,
-                tag(local_space(db_dimensions).identity),
-                db_dimensions,
-                tuple((cid, vector) for cid in chunks),
-            ),
+        target = VectorTarget(
+            generation=None,
+            tag=tag(local_space(db_dimensions).identity),
+            dimensions=db_dimensions,
         )
+        for doc_id in documents:
+            attempt = uuid.uuid4()
+            await ingest_vectors.stage(session, doc_id, attempt, 0, [vector])
+            await ingest_vectors.write_staged_vectors(
+                session, base, doc_id, attempt, target
+            )
         await session.commit()
     return SourceVersions(base, documents, chunks)
 

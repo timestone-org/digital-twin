@@ -1,8 +1,7 @@
 """验证摄取图片存储键生成、去重编号、边界校验与分块关联契约。"""
 
 import uuid
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Sequence
 from typing import Any, cast
 
 import pytest
@@ -14,7 +13,7 @@ from knowledge_server.apps.knowledge.services.parsing import (
     Figure,
     ParsedDocument,
 )
-from lib.objectstore import ObjectStoreError
+from lib.objectstore import ObjectStore, ObjectStoreError
 
 BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")  # 测试知识库标识
 DOCUMENT = uuid.UUID("00000000-0000-7000-8000-000000000002")  # 测试文档标识
@@ -45,15 +44,21 @@ class _Store:
         self.types[key] = content_type
 
 
-@asynccontextmanager
-async def _no_session() -> AsyncIterator[None]:
-    """提供空事务上下文。"""
-    yield None
+async def _store_figures(
+    store: _Store,
+    where: tuple[uuid.UUID, uuid.UUID],
+    parsed: ParsedDocument,
+) -> dict[str, uuid.UUID]:
+    """在单元测试中依次执行图片准备与元数据持久化。
 
-
-def _sessions() -> Any:
-    """返回空事务上下文工厂。"""
-    return _no_session
+    Args: store, where, parsed。
+    """
+    prepared = await ingest_figures.prepare_figures(
+        cast(ObjectStore, store), where, parsed
+    )
+    return await ingest_figures.persist_figures(
+        cast("Any", None), where, prepared
+    )
 
 
 def _figure(ref: str, content: bytes, **rest: Any) -> Figure:
@@ -111,9 +116,7 @@ async def test_a_document_without_figures_clears_rows_without_touching_store(
     Args: written。
     """
     store = _Store()
-    made = await ingest_figures.store_figures(
-        _sessions(), store, (BASE, DOCUMENT), _parsed()
-    )
+    made = await _store_figures(store, (BASE, DOCUMENT), _parsed())
     assert made == {}
     assert store.objects == {}
     assert written == [[]]
@@ -139,8 +142,8 @@ async def test_persist_figures_clears_stale_rows_when_empty(
 async def test_the_key_is_the_content_hash_not_the_ordinal() -> None:
     """验证图片存储键基于内容哈希生成而非序号。"""
     store = _Store()
-    await ingest_figures.store_figures(
-        _sessions(), store, (BASE, DOCUMENT), _parsed(_figure("r1", b"png"))
+    await _store_figures(
+        store, (BASE, DOCUMENT), _parsed(_figure("r1", b"png"))
     )
     digest = ingest_figures.hashed(b"png")
     key = next(iter(store.objects))
@@ -168,8 +171,7 @@ async def test_the_suffix_comes_from_a_whitelist(
     Args: media_type, suffix。
     """
     store = _Store()
-    await ingest_figures.store_figures(
-        _sessions(),
+    await _store_figures(
         store,
         (BASE, DOCUMENT),
         _parsed(_figure("r1", b"x", media_type=media_type)),
@@ -185,8 +187,7 @@ async def test_the_same_image_twice_lands_as_one_row(
     Args: written。
     """
     store = _Store()
-    made = await ingest_figures.store_figures(
-        _sessions(),
+    made = await _store_figures(
         store,
         (BASE, DOCUMENT),
         _parsed(_figure("r1", b"same"), _figure("r2", b"same")),
@@ -206,8 +207,7 @@ async def test_the_ordinals_are_renumbered_after_dedupe(
     Args: written。
     """
     store = _Store()
-    await ingest_figures.store_figures(
-        _sessions(),
+    await _store_figures(
         store,
         (BASE, DOCUMENT),
         _parsed(_figure("r1", b"a"), _figure("r2", b"a"), _figure("r3", b"b")),
@@ -223,8 +223,7 @@ async def test_the_bbox_is_flattened_into_named_corners(
     Args: written。
     """
     store = _Store()
-    await ingest_figures.store_figures(
-        _sessions(),
+    await _store_figures(
         store,
         (BASE, DOCUMENT),
         _parsed(_figure("r1", b"a", bbox=(10, 20, 30, 40), page=3)),
@@ -242,9 +241,7 @@ async def test_a_figure_without_a_bbox_stores_an_empty_object(
     Args: written。
     """
     store = _Store()
-    await ingest_figures.store_figures(
-        _sessions(), store, (BASE, DOCUMENT), _parsed(_figure("r1", b"a"))
-    )
+    await _store_figures(store, (BASE, DOCUMENT), _parsed(_figure("r1", b"a")))
     assert written[0][0].bbox == {}
 
 
@@ -256,8 +253,7 @@ async def test_a_store_that_refuses_fails_the_whole_document(
     Args: written。
     """
     with pytest.raises(ingest_figures.FigureStoreFailed):
-        await ingest_figures.store_figures(
-            _sessions(),
+        await _store_figures(
             _Store(should_fail=True),
             (BASE, DOCUMENT),
             _parsed(_figure("r1", b"a")),

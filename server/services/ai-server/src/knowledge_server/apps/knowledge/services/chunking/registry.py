@@ -1,18 +1,12 @@
 """维护文档切分器注册表，并提供按名称查询切分器的能力。"""
 
 from knowledge_server.apps.knowledge.services.chunking.ports import Chunker
-from knowledge_server.apps.knowledge.services.chunking.rows import RowChunker
 from knowledge_server.apps.knowledge.services.chunking.structural import (
     StructuralChunker,
-)
-from knowledge_server.apps.knowledge.services.chunking.window import (
-    FixedWindowChunker,
 )
 
 CHUNKERS: tuple[Chunker, ...] = (  # 已注册切分器列表（首项为默认）
     StructuralChunker(),
-    RowChunker(),
-    FixedWindowChunker(),
 )
 
 DEFAULT_CHUNKER = "structural"  # 默认切分器名称

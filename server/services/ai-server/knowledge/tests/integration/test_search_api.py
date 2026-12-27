@@ -75,10 +75,6 @@ class FakeSource:
 
     kind: str = UPLOAD_KIND
 
-    def config_schema(self) -> dict[str, object]:
-        """返回空的来源配置 schema。"""
-        return {}
-
     async def discover(
         self, config: dict[str, object], cursor: str | None
     ) -> object:
@@ -101,7 +97,6 @@ def ingest_deps(embedder: FakeEmbedder) -> IngestDeps:
     return IngestDeps(
         sources=(FakeSource(),),  # pyright: ignore[reportArgumentType]
         embedder=embedder,  # pyright: ignore[reportArgumentType]
-        indexes=build_indexes(embedder.dimensions),
         pool=ThreadPoolExecutor(max_workers=1),
         store=None,
         parse_timeout_s=30.0,

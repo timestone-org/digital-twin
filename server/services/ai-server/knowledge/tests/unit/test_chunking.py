@@ -14,12 +14,8 @@ from knowledge_server.apps.knowledge.services.chunking import (
     limits_for,
     oversized,
 )
-from knowledge_server.apps.knowledge.services.chunking.rows import RowChunker
 from knowledge_server.apps.knowledge.services.chunking.structural import (
     StructuralChunker,
-)
-from knowledge_server.apps.knowledge.services.chunking.window import (
-    FixedWindowChunker,
 )
 from knowledge_server.apps.knowledge.services.parsing import (
     Block,
@@ -192,56 +188,8 @@ def test_ordinals_are_dense_and_start_at_zero() -> None:
 
 
 def test_an_empty_document_yields_nothing() -> None:
-    """验证空文档在所有切分器下均返回空元组。"""
+    """验证空文档在结构切分器下返回空元组。"""
     assert StructuralChunker().split(_document(), LIMITS) == ()
-    assert FixedWindowChunker().split(_document(), LIMITS) == ()
-    assert RowChunker().split(_document(), LIMITS) == ()
-
-
-def test_window_cuts_by_length_with_overlap() -> None:
-    """验证定长切分器按窗口上限切出多块。"""
-    made = FixedWindowChunker().split(_document(_paragraph("字" * 250)), TINY)
-    assert len(made) >= 3
-    assert all(estimated(one.text) <= TINY.max_tokens for one in made)
-
-
-def test_window_never_spins_when_overlap_swallows_the_window() -> None:
-    """验证重叠不小于窗口时定长切分仍能正常终止。"""
-    made = FixedWindowChunker().split(
-        _document(_paragraph("字" * 20)),
-        ChunkLimits(max_tokens=5, min_tokens=0, overlap_chars=99),
-    )
-    assert 0 < len(made) <= 20
-
-
-def test_rows_keeps_one_block_per_chunk() -> None:
-    """验证按行切分器为每条表格行单独成块。"""
-    made = RowChunker().split(
-        _document(
-            Block(kind="table_row", text="甲=1", locator=Locator(row=1)),
-            Block(kind="table_row", text="乙=2", locator=Locator(row=2)),
-        ),
-        LIMITS,
-    )
-    assert len(made) == 2
-    assert made[1].locator.row == 2
-
-
-def test_rows_cuts_a_row_that_is_wider_than_the_window() -> None:
-    """验证超长表格行会被切分至窗口上限以内。"""
-    made = RowChunker().split(
-        _document(Block(kind="table_row", text=_sentences(40))), TINY
-    )
-    assert len(made) > 1
-    assert all(estimated(one.text) <= TINY.max_tokens for one in made)
-
-
-def test_rows_drops_blank_blocks() -> None:
-    """验证按行切分器会丢弃空白块。"""
-    made = RowChunker().split(
-        _document(_paragraph("甲"), _paragraph("   "), _paragraph("乙")), LIMITS
-    )
-    assert [one.ordinal for one in made] == [0, 1]
 
 
 def test_the_limits_come_from_the_embedding_window() -> None:

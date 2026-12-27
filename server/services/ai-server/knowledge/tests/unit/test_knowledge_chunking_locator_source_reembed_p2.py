@@ -26,12 +26,8 @@ from knowledge_server.apps.knowledge.services.chunking import (
     limits_for,
     oversized,
 )
-from knowledge_server.apps.knowledge.services.chunking.rows import RowChunker
 from knowledge_server.apps.knowledge.services.chunking.structural import (
     StructuralChunker,
-)
-from knowledge_server.apps.knowledge.services.chunking.window import (
-    FixedWindowChunker,
 )
 from knowledge_server.apps.knowledge.services.parsing import (
     Block,
@@ -85,13 +81,12 @@ def test_long_heading_path_and_caption_respect_db_and_window_bounds() -> None:
         ),
     )
     limits = limits_for(512, 80, 120)
-    for chunker in (StructuralChunker(), RowChunker(), FixedWindowChunker()):
-        chunks = chunker.split(doc, limits)
-        assert chunks
-        assert oversized(chunks, limits) == ()
-        for item in chunks:
-            assert len(item.heading_path) <= HEADING_MAX_LENGTH
-            assert item.text.strip() != ""
+    chunks = StructuralChunker().split(doc, limits)
+    assert chunks
+    assert oversized(chunks, limits) == ()
+    for item in chunks:
+        assert len(item.heading_path) <= HEADING_MAX_LENGTH
+        assert item.text.strip() != ""
 
 
 async def test_figure_caption_is_truncated_to_column_limit() -> None:

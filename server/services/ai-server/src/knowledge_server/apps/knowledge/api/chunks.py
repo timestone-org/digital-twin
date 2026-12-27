@@ -11,15 +11,14 @@ from knowledge_server.apps.knowledge.schemas.chunk import (
     ChunkWindowOut,
 )
 from knowledge_server.apps.knowledge.services import chunk_service
-from knowledge_server.catalog import KNOWLEDGE_USE
-from knowledge_server.deps import get_session, require
+from knowledge_server.deps import REQUIRE_KNOWLEDGE_USE, get_session
 from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
 
 router = APIRouter(prefix=f"{API_PREFIX}/knowledge-bases", tags=["search"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_KNOWLEDGE_USE)]
 
 
 @router.get(

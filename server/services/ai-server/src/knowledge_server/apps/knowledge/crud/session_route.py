@@ -1,8 +1,7 @@
 """提供知识库向量存储访问会话的透明路由键、解析、级联清理与配对工厂。"""
 
 import uuid
-from collections.abc import AsyncGenerator, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Sequence
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,17 +14,14 @@ from knowledge_server.apps.knowledge.crud.milvus_vectors import (
 from knowledge_server.vector_session import (
     MILVUS_CLIENT_KEY,
     VECTOR_SESSION_KEY,
+    SessionFactory,
     is_milvus_vector,
     is_split_vector,
     milvus_client_of,
+    paired_session_factory,
     vector_session_of,
 )
-from lib.db import (
-    AsyncMilvusClient,
-    Database,
-    after_commit,
-    register_paired_session,
-)
+from lib.db import after_commit
 
 __all__ = [
     "MILVUS_CLIENT_KEY",
@@ -40,8 +36,6 @@ __all__ = [
     "purge_document_vectors",
     "vector_session_of",
 ]
-
-SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 async def purge_chunk_vectors(
@@ -182,40 +176,3 @@ async def purge_base_vectors(
                 ),
                 {"document_ids": documents},
             )
-
-
-def paired_session_factory(
-    relational: Database,
-    vector: Database | None,
-    *,
-    milvus_client: AsyncMilvusClient | None = None,
-) -> SessionFactory:
-    """构造配对关系库与向量存储的会话工厂。
-
-    Args: relational, vector, milvus_client。
-    """
-    if milvus_client is not None:
-
-        @asynccontextmanager
-        async def opened_milvus() -> AsyncGenerator[AsyncSession]:
-            """打开关系库会话并在会话上下文中绑定 Milvus 向量客户端。"""
-            async with relational.session() as session:
-                session.info[MILVUS_CLIENT_KEY] = milvus_client
-                yield session
-
-        return opened_milvus
-    if vector is None or vector is relational:
-        return relational.session
-
-    @asynccontextmanager
-    async def opened() -> AsyncGenerator[AsyncSession]:
-        """打开向量库外层与关系库内层会话，使关系库提交失败时向量库自动回滚。"""
-        async with (
-            vector.session() as vector_session,
-            relational.session() as session,
-        ):
-            session.info[VECTOR_SESSION_KEY] = vector_session
-            register_paired_session(session, vector_session)
-            yield session
-
-    return opened
