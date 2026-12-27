@@ -397,3 +397,48 @@ async def test_resolve_target_validates_each_address_once(
     assert resolved.host == "device.test:18080"
     assert resolved.hostname == "device.test"
     assert validated == ["127.0.0.1", "127.0.0.2"]
+
+
+async def test_authorize_targets_reuses_cached_token_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证目标授权复用令牌端点缓存且仍校验白名单与数据端点。
+
+    Args: monkeypatch。
+    """
+    seen: list[str] = []
+    original_origin = http_target.http_origin
+
+    def tracking_origin(endpoint: str) -> str:
+        """记录经目标授权函数解析的端点并委托原始归一化逻辑。
+
+        Args: endpoint。
+        """
+        seen.append(endpoint)
+        return original_origin(endpoint)
+
+    handler = RecordingHandler()
+    driver = driver_for(
+        handler,
+        HttpSetup(
+            endpoint="https://api.example.test/data",
+            options={
+                "auth_type": "oauth2_client_credentials",
+                "token_endpoint": "https://AUTH.EXAMPLE.TEST/token",
+            },
+            username=USER,
+            password=SECRET,
+            allowed_endpoints=frozenset(
+                {"https://api.example.test", "https://auth.example.test"}
+            ),
+        ),
+    )
+    monkeypatch.setattr(http_target, "http_origin", tracking_origin)
+    await driver.connect()
+    try:
+        assert "https://AUTH.EXAMPLE.TEST/token" not in seen
+        assert "https://api.example.test/data" in seen
+        assert "https://api.example.test" in seen
+        assert "https://auth.example.test" in seen
+    finally:
+        await driver.disconnect()

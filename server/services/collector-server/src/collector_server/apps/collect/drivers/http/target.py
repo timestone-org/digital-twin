@@ -36,10 +36,11 @@ def authorize_targets(
         raise HttpConfigurationInvalid("HTTP 采集未在采集进程启用")
     try:
         allowed = {http_origin(value) for value in connection.allowed_endpoints}
-        endpoints = [connection.endpoint]
-        if options.token_endpoint is not None:
-            endpoints.append(options.token_endpoint)
-        if any(http_origin(value) not in allowed for value in endpoints):
+        origins = [http_origin(connection.endpoint)]
+        token_origin = options.token_origin()
+        if token_origin is not None:
+            origins.append(token_origin)
+        if any(origin not in allowed for origin in origins):
             raise HttpConfigurationInvalid("HTTP 目标未列入采集进程允许清单")
     except ValueError as error:
         raise HttpConfigurationInvalid("HTTP 目标或允许清单不合法") from error

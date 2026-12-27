@@ -6,13 +6,22 @@ from uuid import UUID
 from collectwire import (
     ACTION_BROWSE,
     ACTION_BROWSE_SUBTREE,
+    ACTION_DISCOVER_CERTIFICATE,
+    ACTION_ISSUE_CLIENT_CERTIFICATE,
     ACTION_READ,
+    ACTION_READ_CLIENT_CERTIFICATE,
     ACTION_VALIDATE,
     ACTION_WRITE,
     ACTIONS,
     COLLECT_LEASE_KEY,
     DATA_TYPES,
     ERROR_CATEGORIES,
+    REASON_CERTIFICATE_CHANGED,
+    REASON_CERTIFICATE_EXTERNAL,
+    REASON_HTTP_AUTH_REJECTED,
+    REASON_HTTP_CONFIG_INVALID,
+    REASON_HTTP_REQUEST_FAILED,
+    REASON_HTTP_RESPONSE_INVALID,
     REASON_WRITE_OUTCOME_UNKNOWN,
     REASON_WRITE_REJECTED,
     REPLY_PREFIX,
@@ -27,19 +36,11 @@ from collectwire import (
     STATUS_OK,
     TRACEPARENT_KEY,
     DataType,
+    ErrorCategory,
     reply_key,
     snapshot_key,
     snapshot_owner_stamp,
     snapshot_owners_key,
-)
-from collectwire.commands import (
-    ACTION_DISCOVER_CERTIFICATE,
-    ACTION_ISSUE_CLIENT_CERTIFICATE,
-    ACTION_READ_CLIENT_CERTIFICATE,
-    REASON_HTTP_AUTH_REJECTED,
-    REASON_HTTP_CONFIG_INVALID,
-    REASON_HTTP_REQUEST_FAILED,
-    REASON_HTTP_RESPONSE_INVALID,
 )
 
 SOURCE_ID = UUID("0192f000-0000-7000-8000-000000000001")  # 测试数据源标识
@@ -154,6 +155,19 @@ def test_the_unknown_state_is_not_one_of_the_stored_states() -> None:
 def test_the_error_categories_are_the_ones_in_the_check_constraint() -> None:
     """验证错误分类枚举与数据库约束一致。"""
     assert ERROR_CATEGORIES == ("transient", "config", "auth")
+
+
+def test_the_error_category_literal_and_the_tuple_cannot_drift() -> None:
+    """验证错误分类字面量联合与元组集合一致。"""
+    assert set(get_args(ErrorCategory)) == set(ERROR_CATEGORIES)
+
+
+def test_certificate_command_reasons_are_stable() -> None:
+    """验证客户端证书命令失败原因字面量保持稳定。"""
+    assert (REASON_CERTIFICATE_CHANGED, REASON_CERTIFICATE_EXTERNAL) == (
+        "client_certificate_changed",
+        "client_certificate_external",
+    )
 
 
 def test_the_data_types_are_the_ones_in_the_check_constraint() -> None:

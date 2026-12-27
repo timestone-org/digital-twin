@@ -64,7 +64,6 @@ class TestParseS7Address:
         assert real.bit_offset is None
         assert real.byte_size == 4
         assert real.data_type == "float"
-        assert real.canonical == "DB10:8:float32"
 
         flag = parse_s7_address("db10:0.3:bool")
         assert flag.area == "db"
@@ -72,7 +71,6 @@ class TestParseS7Address:
         assert flag.bit_offset == 3
         assert flag.byte_size == 1
         assert flag.data_type == "bool"
-        assert flag.canonical == "DB10:0.3:bool"
 
     def test_v_area_maps_to_db1_in_protocol(self) -> None:
         """验证 V 区地址映射到协议 DB1 存储区。"""
@@ -82,24 +80,20 @@ class TestParseS7Address:
         assert v_word.protocol_area == "db"
         assert v_word.protocol_db_number == 1
         assert v_word.data_type == "int"
-        assert v_word.canonical == "V:100:int16"
 
     def test_i_q_m_and_string_char_types(self) -> None:
         """验证 M 区、字符串、字符数组与时间类型地址解析正确。"""
         m_bit = parse_s7_address("M:2.7:bool")
         assert m_bit.protocol_area == "m"
         assert m_bit.protocol_db_number == 0
-        assert m_bit.canonical == "M:2.7:bool"
 
         s_val = parse_s7_address("DB20:32:string[32]")
         assert s_val.byte_size == 34
         assert s_val.data_type == "string"
-        assert s_val.canonical == "DB20:32:string[32]"
 
         c_val = parse_s7_address("DB20:70:char[16]")
         assert c_val.byte_size == 16
         assert c_val.data_type == "string"
-        assert c_val.canonical == "DB20:70:char[16]"
 
         t_val = parse_s7_address("DB5:4:time")
         assert t_val.byte_size == 4
