@@ -11,14 +11,15 @@ from langchain_core.messages import (
 )
 
 from ai_assistant.apps.chat.services.memory.prompt import build_system_prompt
+from ai_assistant.apps.chat.services.tools.execution import ToolExecutor
 from ai_assistant.apps.chat.services.tools.providers.server import ServerTools
 from ai_assistant.apps.chat.services.tools.specs import specs_named
-from ai_assistant.apps.chat.skills import find_skill
+from ai_assistant.apps.chat.skills import default_catalog, find_skill
 from ai_assistant.llm import GuardedModel
 from ai_assistant.llm.ports import ModelChoice
 from lib.resilience import CircuitBreaker
-from llmcore.testing import ScriptedChat, tool_call
-from llmcore.turn.loop import TurnDeps, run_turn
+from llmcore.testing import ScriptedChat, run_turn, tool_call
+from llmcore.turn.loop import TurnDeps
 
 SURFACE = "dashboard-editor"  # 测试用工作面标识
 # 回合可用工具名
@@ -48,10 +49,11 @@ def _deps(model: BaseChatModel) -> TurnDeps:
         """
         return model
 
+    specs = specs_named(TOOLS)
     return TurnDeps(
         model=GuardedModel(source=source, breaker=CircuitBreaker(name="model")),
-        specs=specs_named(TOOLS),
-        run_tool=ServerTools(),
+        specs=specs,
+        run_tool=ToolExecutor(specs, default_catalog().skills, ServerTools()),
     )
 
 

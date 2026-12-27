@@ -9,8 +9,9 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from unit.fakes import ScriptedResponder, tool_call
 
 from llmcore.errors import ModelRejected
+from llmcore.testing import run_turn
 from llmcore.tools.shapes import ToolSpec
-from llmcore.turn import TurnDeps, run_turn
+from llmcore.turn import TurnDeps
 
 SEARCH = ToolSpec(  # 测试用服务端检索工具声明
     name="kb.search",

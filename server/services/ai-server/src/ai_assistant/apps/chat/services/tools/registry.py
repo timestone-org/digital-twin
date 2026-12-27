@@ -19,7 +19,6 @@ from ai_assistant.apps.chat.services.tools.providers.knowledge import (
 from ai_assistant.apps.chat.services.tools.providers.mcp import McpTools
 from ai_assistant.apps.chat.services.tools.providers.memory import MemoryTools
 from ai_assistant.apps.chat.services.tools.providers.server import ServerTools
-from ai_assistant.apps.chat.skills import SkillCatalog
 from ai_assistant.llm import EmbeddingAdapter
 from ai_assistant.upstream import KnowledgeClient, McpCatalog, PlatformClient
 from lib.db import AsyncMilvusClient
@@ -43,7 +42,6 @@ class ProviderDeps:
     sessions: SessionFactory | None = None
     embedder: EmbeddingAdapter | None = None
     knowledge: KnowledgeClient | None = None
-    skills: SkillCatalog | None = None
     vector_client: AsyncMilvusClient | None = None
 
 
@@ -65,9 +63,7 @@ def build_registry(deps: ProviderDeps | None = None) -> ToolRegistry:
     given = deps if deps is not None else ProviderDeps()
     headers = dict(given.headers or {})
     providers: list[ToolProvider] = [
-        ServerTools(
-            platform=given.platform, headers=headers, skills=given.skills
-        ),
+        ServerTools(platform=given.platform, headers=headers),
         MemoryTools(
             store=_memory_store(given),
             headers=headers,

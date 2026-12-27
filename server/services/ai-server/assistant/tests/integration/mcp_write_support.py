@@ -23,7 +23,6 @@ from ai_assistant.apps.chat.services.mcp_writes import (
     McpWriteDeps,
     McpWriteService,
 )
-from ai_assistant.apps.chat.services.memory import NullSummarizer
 from ai_assistant.apps.chat.services.tools.mcp_policy import policies_of
 from ai_assistant.apps.chat.services.tools.providers.mcp import McpTools
 from ai_assistant.apps.chat.services.tools.providers.server import ServerTools
@@ -41,7 +40,7 @@ from lib.auth import (
 )
 from lib.db import Database
 from lib.resilience import CircuitBreaker
-from llmcore.testing import ScriptedChat, tool_call
+from llmcore.testing import NullSummarizer, ScriptedChat, tool_call
 
 OWNER = uuid.UUID("10000000-0000-0000-0000-000000000001")  # 测试主体用户 ID
 

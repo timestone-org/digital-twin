@@ -1,8 +1,8 @@
-"""定义重排服务的异常、值对象、方言描述符与重排器协议。"""
+"""定义重排服务的异常、值对象与方言描述符。"""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol, runtime_checkable
+from typing import Any
 
 from llmcore.errors import ModelDisabled
 
@@ -43,32 +43,3 @@ class RerankDialect:
     path: str
     body_of: Callable[[RerankQuery], dict[str, Any]]
     scores_of: Callable[[object, int], list[RerankScore]]
-
-
-@runtime_checkable
-class Reranker(Protocol):
-    """定义重排来源的统一协议。"""
-
-    @property
-    def id(self) -> str:
-        """返回重排来源的标识。"""
-        ...
-
-    @property
-    def is_ready(self) -> bool:
-        """返回当前是否具备执行重排的条件。"""
-        ...
-
-    @property
-    def model(self) -> str | None:
-        """返回当前重排使用的模型名称，未接入时为 None。"""
-        ...
-
-    async def rerank(
-        self, query: str, documents: Sequence[str], *, top_n: int
-    ) -> list[RerankScore]:
-        """按与查询的相关度降序返回候选文档的下标与得分。
-
-        Args: query, documents, top_n。
-        """
-        ...

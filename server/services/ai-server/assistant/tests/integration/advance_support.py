@@ -12,13 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_assistant.apps.chat.deps import get_advance_deps
 from ai_assistant.apps.chat.services.advance_service import AdvanceDeps
-from ai_assistant.apps.chat.services.memory import NullSummarizer
 from ai_assistant.apps.chat.services.tools.providers.server import ServerTools
 from ai_assistant.llm import GuardedModel
 from ai_assistant.llm.ports import ModelChoice, ModelKind
 from integration.conftest import DbStack
 from lib.resilience import CircuitBreaker
-from llmcore.testing import tool_call
+from llmcore.testing import NullSummarizer, tool_call
 
 SESSIONS_URL = "/api/v1/assistant/sessions"  # 助手会话接口根路径
 

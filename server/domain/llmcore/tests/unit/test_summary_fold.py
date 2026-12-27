@@ -17,6 +17,7 @@ from llmcore.memory import HistoryRow, Summary
 from llmcore.memory import summarize as fold
 from llmcore.openai_compat import OpenAiCompatAdapter
 from llmcore.reasoning import ReasoningChatOpenAI
+from llmcore.testing import NullSummarizer
 
 STAMP = "std:summary"  # 测试用摘要来源标识
 
@@ -242,7 +243,7 @@ def test_a_dirty_column_reads_as_no_summary_instead_of_blowing_up() -> None:
 
 async def test_the_null_summarizer_folds_nothing_and_says_so() -> None:
     """验证空摘要器直接返回空结果。"""
-    got = await fold.NullSummarizer().fold([_row("user", "问", 1)], 10, None)
+    got = await NullSummarizer().fold([_row("user", "问", 1)], 10, None)
 
     assert got is None
 

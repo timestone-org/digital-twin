@@ -1,4 +1,4 @@
-"""验证模型目录的用途解析、序列化校验、摘要计算与端点契约。"""
+"""验证模型目录的用途解析、序列化校验与端点契约。"""
 
 import pytest
 from pydantic import SecretStr
@@ -11,7 +11,6 @@ from llmcore import (
     ModelCatalog,
     ModelSpec,
     ProviderSpec,
-    catalog_version,
 )
 
 CHAT = ModelSpec(name="chat-1", kind="chat", has_vision=True)  # 测试对话模型
@@ -51,9 +50,11 @@ def _catalog(provider: ProviderSpec, *assignments: Assignment) -> ModelCatalog:
 
 
 def test_an_assigned_chat_purpose_resolves_to_its_endpoint() -> None:
-    """验证已分配的对话用途可解析出完整端点信息。"""
+    """验证已分配的对话用途可解析并构造出完整端点信息。"""
     catalog = _catalog(_provider(), Assignment("a.chat", "p1", "chat-1"))
-    endpoint = catalog.chat_endpoint("a.chat", timeout_s=30.0)
+    found = catalog.resolve("a.chat")
+    assert found is not None
+    endpoint = catalog.endpoint_on(found.provider, found.model, timeout_s=30.0)
     assert endpoint is not None
     assert endpoint.base_url == "https://endpoint/v1"
     assert endpoint.model == "chat-1"
@@ -75,7 +76,7 @@ def test_an_unassigned_purpose_resolves_to_nothing() -> None:
     """验证未分配的用途解析结果为空。"""
     catalog = _catalog(_provider())
     assert catalog.resolve("a.chat") is None
-    assert catalog.chat_endpoint("a.chat", timeout_s=1.0) is None
+    assert catalog.embedding_endpoint("a.chat", timeout_s=1.0) is None
 
 
 def test_a_disabled_provider_is_as_good_as_unassigned() -> None:
@@ -90,7 +91,12 @@ def test_a_chat_model_never_serves_an_embedding_purpose() -> None:
     """验证对话模型不会解析为嵌入端点。"""
     catalog = _catalog(_provider(), Assignment("a.embed", "p1", "chat-1"))
     assert catalog.embedding_endpoint("a.embed", timeout_s=1.0) is None
-    assert catalog.chat_endpoint("a.embed", timeout_s=1.0) is not None
+    found = catalog.resolve("a.embed")
+    assert found is not None
+    assert (
+        catalog.endpoint_on(found.provider, found.model, timeout_s=1.0)
+        is not None
+    )
 
 
 def test_an_embedding_model_without_dimensions_is_not_usable() -> None:
@@ -161,39 +167,16 @@ def test_the_empty_catalog_is_empty() -> None:
     assert EMPTY_CATALOG.resolve("anything") is None
 
 
-def test_the_version_digest_ignores_the_secret() -> None:
-    """验证目录版本摘要不受密钥取值变化影响。"""
-    one = _provider()
-    other = ProviderSpec(
-        id=one.id,
-        name=one.name,
-        kind=one.kind,
-        base_url=one.base_url,
-        api_key=SecretStr("another-secret"),
-        is_enabled=one.is_enabled,
-        models=one.models,
-        extra_body=one.extra_body,
-    )
-    assert catalog_version((one,), ()) == catalog_version((other,), ())
-
-
-def test_the_version_digest_changes_with_the_assignment() -> None:
-    """验证目录版本摘要会随用途分配变化而更新。"""
-    provider = _provider()
-    before = catalog_version((provider,), ())
-    after = catalog_version(
-        (provider,), (Assignment("a.chat", "p1", "chat-1"),)
-    )
-    assert before != after
-
-
 def test_a_non_endpoint_provider_resolves_to_no_endpoint() -> None:
     """验证非端点型提供方不返回对话端点但保留解析结果。"""
     catalog = _catalog(
         _provider(kind="codex_oauth"), Assignment("a.chat", "p1", "chat-1")
     )
-    assert catalog.chat_endpoint("a.chat", timeout_s=30.0) is None
-    assert catalog.resolve("a.chat") is not None
+    found = catalog.resolve("a.chat")
+    assert found is not None
+    assert (
+        catalog.endpoint_on(found.provider, found.model, timeout_s=30.0) is None
+    )
 
 
 def test_a_non_endpoint_provider_resolves_to_no_embedding_endpoint() -> None:
@@ -296,13 +279,6 @@ def test_the_wire_carries_the_kind_and_its_options() -> None:
     assert provider.options == {"default_effort": "high"}
     assert not provider.is_endpoint_based
     assert provider.base_url == ""
-
-
-def test_the_version_digest_changes_with_the_kind() -> None:
-    """验证目录版本摘要会随提供方类型变化而更新。"""
-    plain = _provider()
-    other = _provider(kind="codex_oauth")
-    assert catalog_version((plain,), ()) != catalog_version((other,), ())
 
 
 def _rerank_provider(

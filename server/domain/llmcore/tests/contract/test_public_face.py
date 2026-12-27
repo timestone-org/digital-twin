@@ -5,7 +5,6 @@ from llmcore.codex.adapter import CodexOAuthAdapter
 from llmcore.openai_compat import OpenAiCompatAdapter
 from llmcore.openai_embedding import OpenAiCompatEmbeddingAdapter
 from llmcore.ports import EmbeddingAdapter, ModelAdapter
-from llmcore.rerank import DynamicRerankAdapter, Reranker
 
 REQUIRED = (  # 必须再导出的公开符号
     "CATALOG_PATH",
@@ -30,10 +29,8 @@ REQUIRED = (  # 必须再导出的公开符号
     "RerankEndpoint",
     "RerankScore",
     "RerankUnavailable",
-    "Reranker",
     "RERANK_DIALECTS",
     "OPTION_RERANK_DIALECT",
-    "classified_status",
     "ModelAdapter",
     "ModelChoice",
     "ModelDisabled",
@@ -107,12 +104,6 @@ def test_the_embedding_adapter_satisfies_the_protocol() -> None:
         dimensions=1,
     )
     assert isinstance(made, EmbeddingAdapter)
-
-
-def test_the_rerank_adapter_satisfies_the_protocol() -> None:
-    """验证动态重排适配器满足重排器协议。"""
-    made = DynamicRerankAdapter(resolve=lambda: None)
-    assert isinstance(made, Reranker)
 
 
 _DIALECT_FILES = (  # 允许出现协议方言名的文件

@@ -17,8 +17,9 @@ from lib.resilience import CircuitBreaker
 from llmcore import ModelChoice
 from llmcore.codex import CodexRewire, StoredTokenProvider, build_codex_model
 from llmcore.guard import GuardedModel
+from llmcore.testing import run_turn
 from llmcore.tools.shapes import ToolSpec, object_schema, string_schema
-from llmcore.turn import TurnDeps, run_turn
+from llmcore.turn import TurnDeps
 
 
 @dataclass(frozen=True)

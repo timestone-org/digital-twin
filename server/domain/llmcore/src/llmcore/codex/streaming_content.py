@@ -58,20 +58,18 @@ class ContentTracker:
         elif isinstance(
             event, ResponseOutputItemAddedEvent | ResponseOutputItemDoneEvent
         ) and isinstance(event.item, ResponseReasoningItem):
-            self._record_reasoning(event, index)
+            self._record_reasoning(event, event.item, index)
 
     def _record_reasoning(
         self,
         event: ResponseOutputItemAddedEvent | ResponseOutputItemDoneEvent,
+        item: ResponseReasoningItem,
         index: int,
     ) -> None:
         """记录推理项索引、摘要与密文状态。
 
-        Args: event, index。
+        Args: event, item, index。
         """
-        item = event.item
-        if not isinstance(item, ResponseReasoningItem):
-            return
         self.reasoning_indices[item.id] = index
         if isinstance(event, ResponseOutputItemAddedEvent):
             for position, part in enumerate(item.summary):

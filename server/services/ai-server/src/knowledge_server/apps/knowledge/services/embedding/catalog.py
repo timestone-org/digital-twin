@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from openai import AsyncOpenAI, DefaultAsyncHttpxClient, OpenAIError
+from openai import AsyncOpenAI, DefaultAsyncHttpxClient
 
 from knowledge_server.apps.knowledge.services.embedding.ports import (
     EmbeddingSpace,
@@ -20,7 +20,6 @@ from llmcore.catalog import (
 from llmcore.catalog_client import CatalogSource
 from llmcore.embedding_snapshot import EmbeddingBatch, embedding_identity
 from llmcore.endpoints import EmbeddingEndpoint
-from llmcore.errors import classified
 
 
 @dataclass(frozen=True)
@@ -114,10 +113,7 @@ class CatalogTransport:
             id=binding.source,
             source_dimensions=end.source_dimensions,
         )
-        try:
-            return await adapter.embed_batch(texts)
-        except OpenAIError as error:
-            raise classified(error) from error
+        return await adapter.embed_batch(texts)
 
 
 @dataclass(frozen=True)

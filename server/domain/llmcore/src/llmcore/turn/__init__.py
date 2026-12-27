@@ -8,7 +8,6 @@ from llmcore.turn.loop import (
     ServerToolRunner,
     TurnDeps,
     TurnEvent,
-    run_turn,
     stream_turn,
 )
 from llmcore.turn.ports import Responder
@@ -36,6 +35,5 @@ __all__ = [
     "TurnOutcome",
     "TurnStep",
     "TurnStepLimitReached",
-    "run_turn",
     "stream_turn",
 ]

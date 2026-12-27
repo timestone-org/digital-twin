@@ -3,15 +3,12 @@
 from collections.abc import Sequence
 
 from ai_assistant.apps.chat.services.intent.client_contract import for_page
-from ai_assistant.apps.chat.services.intent.gates import gates_for
-from ai_assistant.apps.chat.services.intent.registry import narrow_all
 from ai_assistant.apps.chat.services.tools.guides import with_guides
 from ai_assistant.apps.chat.services.tools.mcp_policy import (
     CONFIRMATION_CAPABILITY,
 )
 from ai_assistant.apps.chat.services.tools.specs import TOOL_SPECS
 from ai_assistant.apps.chat.skills import SkillManifest, skills_for
-from llmcore.intent.ports import Allowed, TurnContext
 from llmcore.tools.selection import specs_named
 from llmcore.tools.shapes import ToolSpec
 
@@ -56,28 +53,22 @@ CROSS_MODULE_READ_TOOLS: tuple[str, ...] = (  # 跨工作面只读工具名
 )
 
 
-def allowed_for(
-    context: TurnContext, skills: tuple[SkillManifest, ...] | None = None
-) -> Allowed:
-    """计算本轮允许使用的工具名与技能名集合。
+def _allowed_tool_names(
+    surface_kind: str,
+    client_tools: Sequence[str] | None,
+    codes: frozenset[str] | None,
+    skills: tuple[SkillManifest, ...] | None,
+) -> frozenset[str]:
+    """按工作面、权限码与客户端能力计算允许下发的工具名集合。
 
-    Args: context, skills。
+    Args: surface_kind, client_tools, codes, skills。
     """
-    on_surface = skills_for(context.surface_kind) if skills is None else skills
-    on_surface = tuple(
+    on_surface = skills_for(surface_kind) if skills is None else skills
+    kept = tuple(
         skill
         for skill in on_surface
-        if context.codes is None or set(skill.required_codes) <= context.codes
+        if codes is None or set(skill.required_codes) <= codes
     )
-    gated = narrow_all(
-        context,
-        Allowed(
-            tools=frozenset(spec.name for spec in TOOL_SPECS),
-            skills=frozenset(skill.name for skill in on_surface),
-        ),
-        gates_for(on_surface),
-    )
-    kept = tuple(one for one in on_surface if one.name in gated.skills)
     server_allowed = {
         *CORE_SERVER_TOOLS,
         *CROSS_MODULE_MEMORY_TOOLS,
@@ -86,18 +77,17 @@ def allowed_for(
     }
     declared_client = {name for skill in kept for name in skill.client_tools}
     client_allowed = declared_client - REPORTED_ONLY_CLIENT_TOOLS
-    if context.client_tools is not None:
-        client_allowed = set(context.client_tools) & {
+    if client_tools is not None:
+        client_allowed = set(client_tools) & {
             *declared_client,
             *BUILTIN_CLIENT_TOOLS,
         }
-    named = {
+    return frozenset(
         spec.name
         for spec in TOOL_SPECS
         if spec.name
         in (server_allowed if spec.runs_on == "server" else client_allowed)
-    }
-    return Allowed(tools=frozenset(named) & gated.tools, skills=gated.skills)
+    )
 
 
 def specs_for(
@@ -111,13 +101,8 @@ def specs_for(
 
     Args: surface_kind, client_tools, codes, extra, skills。
     """
-    allowed = allowed_for(
-        TurnContext(
-            surface_kind=surface_kind,
-            client_tools=None if client_tools is None else tuple(client_tools),
-            codes=codes,
-        ),
-        skills,
+    allowed_tools = _allowed_tool_names(
+        surface_kind, client_tools, codes, skills
     )
     confirmation_enabled = (
         client_tools is not None and CONFIRMATION_CAPABILITY in client_tools
@@ -130,7 +115,7 @@ def specs_for(
     return (
         tuple(
             with_guides(for_page(spec, client_tools))
-            for spec in specs_named(TOOL_SPECS, allowed.tools)
+            for spec in specs_named(TOOL_SPECS, allowed_tools)
         )
         + supported
     )

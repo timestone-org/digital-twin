@@ -101,8 +101,6 @@ async def embed_texts(
 ) -> list[list[float]]:
     """将一组文本转换为嵌入向量。Args: profile, texts。"""
     adapter = build_openai_embedding(profile.endpoint)
-    if adapter is None:
-        raise ValueError("没有可用的嵌入档")
     chunks = [
         [
             text[start : start + CHUNK_CHARS]
@@ -118,8 +116,6 @@ async def embed_texts(
             part_inputs = flat[start : start + EMBEDDING_BATCH_SIZE]
             async with asyncio.timeout(EMBEDDING_TIMEOUT_S):
                 part_vectors = await adapter.embed(part_inputs)
-            if len(part_vectors) != len(part_inputs):
-                raise ValueError("嵌入结果数量不匹配")
             vectors.extend(part_vectors)
         result: list[list[float]] = []
         offset = 0

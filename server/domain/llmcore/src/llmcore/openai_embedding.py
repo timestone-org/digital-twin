@@ -33,6 +33,14 @@ class OpenAiCompatEmbeddingAdapter:
     is_ready: bool = True
     source_dimensions: int | None = None
 
+    def __post_init__(self) -> None:
+        """校验降维原始维数配置必须大于目标维数。"""
+        if (
+            self.source_dimensions is not None
+            and self.source_dimensions <= self.dimensions
+        ):
+            raise EmbeddingShapeChanged("嵌入原始维数须大于目标维数")
+
     @property
     def identity(self) -> str:
         """返回当前适配器对应的向量空间标识。"""
@@ -79,15 +87,17 @@ class OpenAiCompatEmbeddingAdapter:
 
     def _checked_vector(self, raw: list[float]) -> list[float]:
         """校验向量维数并在配置需要时归一化缩维。Args: raw。"""
-        expected = self.source_dimensions or self.dimensions
+        expected = (
+            self.source_dimensions
+            if self.source_dimensions is not None
+            else self.dimensions
+        )
         if len(raw) != expected:
             raise EmbeddingShapeChanged(
                 f"{self.model} 回了 {len(raw)} 维，配置要求 {expected} 维"
             )
         if self.source_dimensions is None:
             return list(raw)
-        if expected <= self.dimensions:
-            raise EmbeddingShapeChanged("嵌入原始维数须大于目标维数")
         prefix = raw[: self.dimensions]
         norm = math.hypot(*prefix)
         if not math.isfinite(norm) or norm == 0:
@@ -96,14 +106,12 @@ class OpenAiCompatEmbeddingAdapter:
 
 
 def build_openai_embedding(
-    endpoint: EmbeddingEndpoint | None,
-) -> OpenAiCompatEmbeddingAdapter | None:
-    """根据嵌入端点配置构造适配器；无端点时返回 None。
+    endpoint: EmbeddingEndpoint,
+) -> OpenAiCompatEmbeddingAdapter:
+    """根据嵌入端点配置构造适配器。
 
     Args: endpoint。
     """
-    if endpoint is None:
-        return None
     return OpenAiCompatEmbeddingAdapter(
         client=AsyncOpenAI(
             base_url=endpoint.base_url,

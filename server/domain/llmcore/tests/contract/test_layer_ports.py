@@ -7,13 +7,11 @@ from types import ModuleType
 import pytest
 
 # 受控的层包名称
-LAYERS = ("turn", "tools", "output", "intent", "reflection", "rerank")
+LAYERS = ("turn", "output", "rerank")
 
 PROTOCOLS = (  # 需支持运行期检查的协议
     ("turn", "Responder"),
-    ("tools", "ToolProvider"),
-    ("reflection", "Verifier"),
-    ("rerank", "Reranker"),
+    ("tools.ports", "ToolProvider"),
 )
 
 FORBIDDEN = ("ai_assistant", "knowledge_server")  # 禁止依赖的消费方名称

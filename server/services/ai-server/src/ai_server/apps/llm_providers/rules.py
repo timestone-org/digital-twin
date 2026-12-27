@@ -14,13 +14,12 @@ from ai_server.apps.llm_providers.enums import (
     ProviderKindSpec,
     PurposeSpec,
 )
+from llmcore import OPTION_DEFAULT_EFFORT, OPTION_RERANK_DIALECT
 from llmcore.catalog import OPTION_MRL_SOURCE_DIMENSIONS
 from llmcore.funasr import is_funasr_url
 
 MAX_PARSE_LANG_LENGTH = 32  # OCR 语言标识最大长度
 MAX_EMBEDDING_DIMENSIONS = 65_536  # 嵌入向量维数上限
-OPTION_DEFAULT_EFFORT = "default_effort"  # 默认推理档位配置键
-OPTION_RERANK_DIALECT = "rerank_dialect"  # 重排线形方言配置键
 
 _OPTION_LABELS = {  # 配置键对应的中文名称
     OPTION_DEFAULT_EFFORT: "推理档位",

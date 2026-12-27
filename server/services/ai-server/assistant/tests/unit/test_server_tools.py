@@ -6,10 +6,16 @@ from collections.abc import Callable
 import httpx
 import pytest
 
+from ai_assistant.apps.chat.services.tools.execution import (
+    ToolExecutionError,
+    ToolExecutor,
+)
 from ai_assistant.apps.chat.services.tools.providers.server import (
     ServerTools,
     UnknownServerTool,
 )
+from ai_assistant.apps.chat.services.tools.specs import TOOL_SPECS
+from ai_assistant.apps.chat.skills import default_catalog
 from ai_assistant.upstream import PlatformClient
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -60,17 +66,18 @@ def _tools(handler: Handler) -> ServerTools:
 
 async def test_loading_a_skill_returns_its_full_instructions() -> None:
     """验证加载已存在技能会返回其完整说明正文。"""
-    result = await ServerTools()("skills.load", {"name": "dashboard-binding"})
+    executor = ToolExecutor(TOOL_SPECS, default_catalog().skills, ServerTools())
+    result = await executor("skills.load", {"name": "dashboard-binding"})
     assert isinstance(result, dict)
     assert result["ok"] is True
     assert "## 工作顺序" in str(result["instructions"])
 
 
-async def test_loading_an_unknown_skill_answers_instead_of_failing() -> None:
-    """验证加载不存在的技能会返回未找到结果而非抛异常。"""
-    result = await ServerTools()("skills.load", {"name": "no-such-skill"})
-    assert isinstance(result, dict)
-    assert result["ok"] is False
+async def test_loading_an_unknown_skill_returns_a_recoverable_error() -> None:
+    """验证加载不存在的技能会抛出可修正的工具执行错误。"""
+    executor = ToolExecutor(TOOL_SPECS, default_catalog().skills, ServerTools())
+    with pytest.raises(ToolExecutionError, match="invalid_arguments"):
+        await executor("skills.load", {"name": "no-such-skill"})
 
 
 async def test_an_unknown_tool_name_is_refused_loudly() -> None:

@@ -36,13 +36,14 @@ class ToolExecutor(SharedToolExecutor):
         available = max(1, max_chars - self.result_reserve_chars)
         given = dict(arguments)
         if name == "knowledge.read_chunk":
-            spec = next((one for one in self.specs if one.name == name), None)
-            if spec is not None:
-                validate_arguments(spec, given)
+            spec = self._require_spec(name)
+            validate_arguments(spec, given)
             limit = given.get("limit", 4000)
             if type(limit) is int:
                 given["limit"] = min(limit, max(1, available - 1024))
-        result = await self(name, given)
+            result = await self._dispatch(name, given)
+        else:
+            result = await self(name, given)
         text = json.dumps(result, ensure_ascii=False)
         if len(text) > available:
             raise failure(

@@ -25,20 +25,6 @@ class Summary:
 
 
 @runtime_checkable
-class ShortTermStore(Protocol):
-    """定义获取最近历史消息窗口的协议。"""
-
-    def window(
-        self, rows: Sequence[HistoryRow], limit: int, step: int
-    ) -> list[HistoryRow]:
-        """按窗口上限与脱落步长截取近期历史消息。
-
-        Args: rows, limit, step。
-        """
-        ...
-
-
-@runtime_checkable
 class Summarizer(Protocol):
     """定义将窗口外历史消息折叠为摘要的协议。"""
 

@@ -44,23 +44,6 @@ _FOLD_PROMPT = """把下面这段更早的对话折成一段摘要，供后续�
 
 
 @dataclass(frozen=True)
-class NullSummarizer:
-    """表示不执行摘要折叠的空实现。"""
-
-    async def fold(
-        self,
-        dropped: Sequence[HistoryRow],  # noqa: ARG002  # 协议要求保留签名
-        through_seq: int,  # noqa: ARG002  # 协议要求保留签名
-        previous: Summary | None,  # noqa: ARG002  # 协议要求保留签名
-    ) -> Summary | None:
-        """始终返回 None 表示未生成摘要。
-
-        Args: dropped, through_seq, previous。
-        """
-        return None
-
-
-@dataclass(frozen=True)
 class ModelSummarizer:
     """基于摘要模型执行历史消息折叠的实现。"""
 

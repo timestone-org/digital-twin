@@ -22,7 +22,7 @@ from ai_assistant.llm import GuardedModel, ModelChoice
 from ai_assistant.settings import MAX_HISTORY_MESSAGES
 from lib.resilience import CircuitBreaker
 from llmcore.memory import HistoryRow, Summary, history, summarize
-from llmcore.testing import ScriptedChat
+from llmcore.testing import NullSummarizer, ScriptedChat
 from unit.summarize_fakes import RecordingSession, RecordingSummarizer
 
 STAMP = "default:summary"  # 测试用摘要模型标识
@@ -236,7 +236,7 @@ class TestModelSummarizer:
 
     async def test_the_null_one_never_folds(self) -> None:
         """验证空摘要器始终返回空值而不触发折叠。"""
-        got = await summarize.NullSummarizer().fold(
+        got = await NullSummarizer().fold(
             _talk(12), through_seq=13, previous=None
         )
         assert got is None

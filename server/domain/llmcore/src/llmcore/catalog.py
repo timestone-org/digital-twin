@@ -1,8 +1,6 @@
-"""定义模型目录数据结构、端点解析与内容摘要计算能力（ADR-0039）。"""
+"""定义模型目录数据结构与端点解析能力（ADR-0039）。"""
 
-import hashlib
-import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
@@ -175,20 +173,6 @@ class ModelCatalog:
             extra_body=provider.extra_body,
         )
 
-    def chat_endpoint(
-        self, purpose: str, *, timeout_s: float
-    ) -> ChatEndpoint | None:
-        """解析指定用途的对话端点；不可用或不匹配时返回 None。
-
-        Args: purpose, timeout_s。
-        """
-        found = self.resolve(purpose)
-        if found is None:
-            return None
-        return self.endpoint_on(
-            found.provider, found.model, timeout_s=timeout_s
-        )
-
     def embedding_endpoint(
         self, purpose: str, *, timeout_s: float
     ) -> EmbeddingEndpoint | None:
@@ -278,40 +262,6 @@ class ModelCatalog:
 
 
 EMPTY_CATALOG = ModelCatalog(providers=(), assignments=())  # 空模型目录
-
-
-def catalog_version(
-    providers: tuple[ProviderSpec, ...], assignments: tuple[Assignment, ...]
-) -> str:
-    """计算模型目录配置的内容摘要（不含密钥）。
-
-    Args: providers, assignments。
-    """
-    body = {
-        "providers": [
-            {
-                "id": one.id,
-                "name": one.name,
-                "kind": one.kind,
-                "base_url": one.base_url,
-                "is_enabled": one.is_enabled,
-                "extra_body": one.extra_body,
-                "options": one.options,
-                "models": [asdict(model) for model in one.models],
-            }
-            for one in providers
-        ],
-        "assignments": [
-            {
-                "purpose": one.purpose,
-                "provider_id": one.provider_id,
-                "model_name": one.model_name,
-            }
-            for one in assignments
-        ],
-    }
-    compact = json.dumps(body, ensure_ascii=False, sort_keys=True)
-    return hashlib.sha256(compact.encode("utf-8")).hexdigest()[:16]
 
 
 class _ModelWire(BaseModel):

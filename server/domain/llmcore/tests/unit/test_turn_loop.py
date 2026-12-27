@@ -8,6 +8,8 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from unit.fakes import ScriptedResponder, tool_call
 
+from llmcore import testing as llm_testing
+from llmcore.testing import run_turn
 from llmcore.tools.shapes import ToolSpec
 from llmcore.turn import (
     DEFAULT_MAX_STEPS,
@@ -16,7 +18,6 @@ from llmcore.turn import (
     ServerToolRunner,
     TurnDeps,
     TurnStepLimitReached,
-    run_turn,
 )
 from llmcore.turn.exclusive import isolate_exclusive_call
 
@@ -661,3 +662,21 @@ async def test_does_not_salvage_reasoning_tool_call_when_answer_present() -> (
 
     assert seen == []
     assert got.reply == "无需再次检索，已有结论。"
+
+
+async def test_run_turn_raises_when_stream_yields_no_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证事件流未产出终态结果时回合辅助函数抛出运行期错误。
+
+    Args: monkeypatch。
+    """
+
+    async def empty_stream(*_args: Any, **_kwargs: Any) -> Any:
+        """产出空事件流以触发终态缺失检查。"""
+        if False:
+            yield None
+
+    monkeypatch.setattr(llm_testing, "stream_turn", empty_stream)
+    with pytest.raises(RuntimeError, match="未产出最终结果"):
+        await run_turn(_deps(ScriptedResponder([])), [])
