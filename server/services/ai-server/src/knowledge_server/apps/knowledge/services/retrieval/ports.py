@@ -6,6 +6,7 @@ from typing import Protocol, runtime_checkable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from knowledge_server.apps.knowledge.models import KnowledgeBase
 from knowledge_server.apps.knowledge.services.parsing import Locator
 
 
@@ -16,6 +17,7 @@ class RetrievalRequest:
     base_id: uuid.UUID
     query: str
     limit: int
+    base: KnowledgeBase | None = None
 
 
 @dataclass(frozen=True)

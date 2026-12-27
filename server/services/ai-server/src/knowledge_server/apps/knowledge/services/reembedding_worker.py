@@ -102,15 +102,14 @@ class ReembeddingSteps:
     async def run_one(self) -> bool:
         """认领并执行单批重嵌任务。"""
         async with self.sessions() as session:
-            row = await jobs.claim(session, self.lease_seconds)
-            if row is None:
+            claimed = await jobs.claim(session, self.lease_seconds)
+            if claimed is None:
                 return False
-            if row.lease_token is None:
-                raise RuntimeError("重嵌任务未取得处理租约")
+            row, lease_token = claimed
             work = Work(
                 row.id,
                 row.base_id,
-                row.lease_token,
+                lease_token,
                 row.target_space_id,
                 row.target_dimensions,
                 row.traceparent,

@@ -14,14 +14,17 @@ from knowledge_server.apps.knowledge.models import (
 from lib.db import RowLockMode, dialect_name_of, lock_rows
 
 
-async def base(session: AsyncSession, identity: uuid.UUID) -> None:
-    """获取指定知识库的写前协调锁。Args: session, identity。"""
+async def base(session: AsyncSession, identity: uuid.UUID) -> bool:
+    """获取指定知识库的写前协调锁并返回该库是否存在。
+
+    Args: session, identity。
+    """
     statement = lock_rows(
         select(KnowledgeBase.id).where(KnowledgeBase.id == identity),
         dialect_name=dialect_name_of(session),
         mode=RowLockMode.NO_KEY_UPDATE,
     )
-    await session.execute(statement)
+    return (await session.execute(statement)).scalar_one_or_none() is not None
 
 
 async def document(session: AsyncSession, identity: uuid.UUID) -> None:

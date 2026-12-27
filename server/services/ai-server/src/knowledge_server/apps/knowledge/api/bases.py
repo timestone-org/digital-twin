@@ -60,12 +60,10 @@ def _initial_embedding(container: Container) -> library_service.EmbeddingChoice:
     Args: container。
     """
     selected = current(container.embedder)
-    return (
-        library_service.EmbeddingChoice(
-            model_label(selected.model), selected.dimensions, selected.identity
-        )
-        if selected is not None
-        else library_service.EmbeddingChoice.of(container.embedding_choice())
+    if selected is None:
+        return library_service.EmbeddingChoice(None, None, None)
+    return library_service.EmbeddingChoice(
+        model_label(selected.model), selected.dimensions, selected.identity
     )
 
 

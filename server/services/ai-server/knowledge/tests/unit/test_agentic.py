@@ -52,6 +52,7 @@ class _Session:
 
     is_open: bool = False
     commits: int = 0
+    info: dict[object, object] = field(default_factory=dict)
 
     def in_transaction(self) -> bool:
         """返回当前是否处于打开事务中。"""

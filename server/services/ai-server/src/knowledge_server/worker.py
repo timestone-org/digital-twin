@@ -5,10 +5,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from knowledge_server.apps.knowledge.services.embedding import (
-    NullEmbedder,
-    SnapshotEmbedder,
-)
 from knowledge_server.apps.knowledge.services.embedding.catalog import (
     close_embedding,
 )
@@ -151,11 +147,7 @@ def _reembedding_consumer(
     )
     steps = ReembeddingSteps(
         sessions,
-        (
-            container.embedder
-            if isinstance(container.embedder, SnapshotEmbedder)
-            else NullEmbedder()
-        ),
+        container.embedder,
         _refresh_for_reembedding(container),
         container.settings.embedding_batch_size,
         batch_timeout_s=batch_timeout_s,
@@ -235,20 +227,6 @@ async def _safe_close(
         )
 
 
-class _AsyncClosable(Protocol):
-    """描述支持异步关闭方法的客户端协议。"""
-
-    async def aclose(self) -> None:
-        """异步释放客户端连接资源。"""
-        ...
-
-
-async def _close_optional_client(client: _AsyncClosable | None) -> None:
-    """在客户端已装配时执行异步关闭。Args: client。"""
-    if client is not None:
-        await client.aclose()
-
-
 async def _shutdown(
     runtime: WorkerRuntime, tasks: list[asyncio.Task[None]]
 ) -> None:
@@ -269,14 +247,9 @@ async def _shutdown(
     await _safe_close(
         "embedder", lambda: close_embedding(runtime.container.embedder)
     )
-    await _safe_close(
-        "catalog",
-        lambda: _close_optional_client(runtime.container.catalog),
-    )
-    await _safe_close(
-        "tokens",
-        lambda: _close_optional_client(runtime.container.tokens),
-    )
+    await _safe_close("catalog", runtime.container.catalog.aclose)
+    if runtime.container.tokens is not None:
+        await _safe_close("tokens", runtime.container.tokens.aclose)
     await _safe_close("stream", runtime.container.stream.close)
     await _safe_close("cache", runtime.container.cache.close)
     if runtime.container.vector_milvus_client is not None:

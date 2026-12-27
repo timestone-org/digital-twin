@@ -26,7 +26,9 @@ class _Source:
 def test_strategies_of_carries_every_lane() -> None:
     """验证 `strategies_of` 逐字段保留并装配传入的全部通道对象。"""
     source = _Source(
-        settings=SimpleNamespace(embedding_dimensions=1024),
+        settings=SimpleNamespace(
+            embedding_dimensions=1024, vector_engine="pgvector"
+        ),
         schema=SchemaFacts(vector_dimensions=1024),
         embedder=object(),
         answerer=object(),

@@ -132,8 +132,8 @@ def deps_of(container: Container, caller: CallerContext) -> AdvanceDeps:
     afforded = budget.result_chars(window_tokens, DEFAULT_MAX_TOOL_RESULT_CHARS)
     tool_sessions = paired_session_factory(
         container.database,
-        getattr(container, "vector_database", None),
-        milvus_client=getattr(container, "vector_milvus_client", None),
+        container.vector_database,
+        milvus_client=container.vector_milvus_client,
     )
     return AdvanceDeps(
         sessions=container.database.session,
@@ -145,6 +145,7 @@ def deps_of(container: Container, caller: CallerContext) -> AdvanceDeps:
                 scope=chosen,
                 ledger=ledger,
                 result_chars=afforded,
+                refresh=container.catalog.refresh,
             )
         ),
         summarizer=summarize.ModelSummarizer(

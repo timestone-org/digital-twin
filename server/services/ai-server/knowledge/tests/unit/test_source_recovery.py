@@ -163,12 +163,17 @@ async def test_orphaned_upload_is_redispatched_when_regular_queue_is_idle(
         return True
 
     async def fake_requeued(
-        _session: object, doc_id: uuid.UUID, generation: uuid.UUID | None
+        _session: object,
+        doc_id: uuid.UUID,
+        generation: uuid.UUID | None,
+        *,
+        is_locked: bool = False,
     ) -> int:
         """记录重入队参数并返回成功更新行数。
 
-        Args: _session, doc_id, generation。
+        Args: _session, doc_id, generation, is_locked。
         """
+        assert is_locked is True
         requeued.append((doc_id, generation))
         return 1
 
@@ -227,9 +232,17 @@ async def test_orphaned_upload_uses_new_generation_when_generation_enabled(
         return True
 
     async def fake_requeued(
-        _session: object, _doc_id: uuid.UUID, generation: uuid.UUID | None
+        _session: object,
+        _doc_id: uuid.UUID,
+        generation: uuid.UUID | None,
+        *,
+        is_locked: bool = False,
     ) -> int:
-        """记录签发的摄取期次。Args: _session, _doc_id, generation。"""
+        """记录签发的摄取期次。
+
+        Args: _session, _doc_id, generation, is_locked。
+        """
+        assert is_locked is True
         requeued.append(generation)
         return 1
 
@@ -378,12 +391,17 @@ async def test_orphaned_upload_handles_empty_contended_and_unmodified_rows(
         return True
 
     async def zero_requeue(
-        _session: object, _doc_id: uuid.UUID, _generation: uuid.UUID | None
+        _session: object,
+        _doc_id: uuid.UUID,
+        _generation: uuid.UUID | None,
+        *,
+        is_locked: bool = False,
     ) -> int:
         """模拟状态变化导致重入队更新零行。
 
-        Args: _session, _doc_id, _generation。
+        Args: _session, _doc_id, _generation, is_locked。
         """
+        assert is_locked is True
         return 0
 
     monkeypatch.setattr(source_records, "lock_documents", allow_lock)

@@ -267,7 +267,7 @@ async def register_upload(
     final = document_key(base_id, body.document_id, suffix)
     digest, size = await _admit(session, store, base_id, staging, final)
     try:
-        await crud.document.insert_document(
+        row = await crud.document.insert_document(
             session,
             crud.document.DocumentWrite(
                 document_id=body.document_id,
@@ -283,9 +283,6 @@ async def register_upload(
         )
     except IntegrityError as error:
         raise DuplicateDocument(DUPLICATE_CONTENT) from error
-    row = await crud.document.get_document(session, body.document_id)
-    if row is None:  # pragma: no cover  # 写入后立即查询正常不应为空
-        raise DocumentNotFound("文档刚登记就取不到了")
     return document_out(row)
 
 
@@ -356,7 +353,9 @@ async def requeue_document(
         if is_generation_enabled or is_source_version
         else row.ingest_generation
     )
-    changed = await crud.document.mark_requeued(session, row.id, generation)
+    changed = await crud.document.mark_requeued(
+        session, row.id, generation, is_locked=True
+    )
     if changed == 0:
         raise DocumentIngestInProgress("这份文档正在解析，请完成后再重新解析")
     made = document_out(row)
@@ -374,10 +373,18 @@ async def drop_document(
 
     Args: session, store, document_id。
     """
+    await content_lock.document(session, document_id)
     row = await read_document(session, document_id)
     key = row.object_key
     derived = document_prefix(row.base_id, row.id)
-    await crud.document.delete_document(session, document_id)
+    affected = await crud.document.delete_document(
+        session,
+        document_id,
+        is_locked=True,
+        base_id=row.base_id,
+    )
+    if affected == 0:
+        raise DocumentNotFound("文档不存在")
 
     async def sweep() -> None:
         """删除文档原件及其派生对象。"""

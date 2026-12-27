@@ -6,14 +6,10 @@ from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from knowledge_server.apps.knowledge.services.llm import (
-    Answerer,
-    ResponderAnswerer,
-)
+from knowledge_server.apps.knowledge.services.llm import Answerer
 from knowledge_server.apps.knowledge.services.released import released
 from knowledge_server.apps.knowledge.services.reranking import (
     NullReranker,
-    RemoteReranker,
     Reranker,
 )
 from knowledge_server.apps.knowledge.services.retrieval.hybrid import Hybrid
@@ -68,11 +64,6 @@ class Agentic:
         self, session: AsyncSession, request: RetrievalRequest
     ) -> RetrievalResult:
         """执行多轮补检检索并合成带引用答案。Args: session, request。"""
-        if (
-            isinstance(self.answerer, ResponderAnswerer)
-            and self.answerer.refresh is not None
-        ):
-            await self.answerer.refresh()
         if not self.answerer.can_answer:
             raise RetrievalUnavailable("这套部署没接对话档，agentic 策略用不了")
         pool, rounds, is_complete, stop_note = await self._gathered(
@@ -135,11 +126,6 @@ class Agentic:
 
         Args: request, pool。
         """
-        if (
-            isinstance(self.reranker, RemoteReranker)
-            and self.reranker.refresh is not None
-        ):
-            await self.reranker.refresh()
         wanted = (
             candidate_width(request.limit)
             if self.reranker.can_rerank
@@ -169,7 +155,10 @@ class Agentic:
             got = await self.hybrid.retrieve(
                 session,
                 RetrievalRequest(
-                    base_id=request.base_id, query=one, limit=request.limit
+                    base_id=request.base_id,
+                    query=one,
+                    limit=request.limit,
+                    base=request.base,
                 ),
             )
             made.extend(got.hits)

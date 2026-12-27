@@ -33,6 +33,7 @@ from llmcore.tools.shapes import (
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
 Sessions = Callable[[], Any]
+Refresh = Callable[[], Awaitable[object]]
 
 LIST_BASES = "kb.list_bases"  # 列出知识库工具名
 SEARCH = "kb.search"  # 检索知识库片段工具名
@@ -95,6 +96,7 @@ class KnowledgeTools:
     scope: BaseScope  # 当前会话允许访问的知识库范围
     ledger: Ledger  # 当前回合引用角标账本
     result_chars: int = 0  # 单次检索回执字符预算，0 表示采用默认值
+    refresh: Refresh | None = None  # 检索前刷新模型目录的回调
 
     name = "knowledge"  # 工具提供方注册名
 
@@ -165,6 +167,8 @@ class KnowledgeTools:
             query=_text(arguments, "query"),
             limit=_limit(arguments.get("limit")),
         )
+        if self.refresh is not None:
+            await self.refresh()
         async with self.sessions() as session:
             try:
                 single = self.scope.ids() == (base_id,)
@@ -174,10 +178,9 @@ class KnowledgeTools:
                         "note": EMPTY_LIBRARY,
                         "empty_library": True,
                     }
-                made = await search_service.search(
+                made, base_name = await search_service.search_with_base(
                     session, self.strategies, base_id, body
                 )
-                base = await library_service.read_base(session, base_id)
             except (KnowledgeBaseNotFound, RetrievalUnavailable) as error:
                 raise UnknownTool(str(error)) from error
         per_hit = budget.snippet_chars(
@@ -185,7 +188,7 @@ class KnowledgeTools:
         )
         return {
             "hits": [
-                _hit_of(one, base.name, self.ledger, per_hit)
+                _hit_of(one, base_name, self.ledger, per_hit)
                 for one in made.hits
             ],
             "strategy": made.strategy,

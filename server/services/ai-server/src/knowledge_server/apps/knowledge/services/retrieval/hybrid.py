@@ -13,7 +13,6 @@ from knowledge_server.apps.knowledge.services.indexing import (
 from knowledge_server.apps.knowledge.services.released import released
 from knowledge_server.apps.knowledge.services.reranking import (
     NullReranker,
-    RemoteReranker,
     Reranker,
 )
 from knowledge_server.apps.knowledge.services.retrieval.hydrate import (
@@ -64,11 +63,6 @@ class Hybrid:
         self, session: AsyncSession, request: RetrievalRequest
     ) -> RetrievalResult:
         """执行混合召回并返回排序结果与说明。Args: session, request。"""
-        if (
-            isinstance(self.reranker, RemoteReranker)
-            and self.reranker.refresh is not None
-        ):
-            await self.reranker.refresh()
         ranked, note = await self._fused(session, request)
         wanted = (
             candidate_width(request.limit)

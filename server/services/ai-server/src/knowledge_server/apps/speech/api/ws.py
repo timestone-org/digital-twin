@@ -41,14 +41,13 @@ async def speech(
 ) -> None:
     """处理单条语音输入连接。Args: websocket, container。"""
     settings = container.settings
-    caller = _authenticate(websocket, settings)
+    has_marker = _offers_marker(websocket)
+    caller = _authenticate(websocket, settings, has_marker=has_marker)
     if caller is None:
         await _reject(
             websocket,
             code=CLOSE_UNAUTHENTICATED,
-            subprotocol=(
-                AUTH_SUBPROTOCOL if _offers_marker(websocket) else None
-            ),
+            subprotocol=AUTH_SUBPROTOCOL if has_marker else None,
         )
         return
     await container.catalog.refresh()
@@ -78,13 +77,13 @@ async def _reject(
 
 
 def _authenticate(
-    websocket: WebSocket, settings: Settings
+    websocket: WebSocket, settings: Settings, *, has_marker: bool
 ) -> CallerContext | None:
     """校验连接身份与语音输入权限。
 
-    Args: websocket, settings。
+    Args: websocket, settings, has_marker。
     """
-    if not _offers_marker(websocket):
+    if not has_marker:
         _logger.info("speech_handshake_rejected", "没报 dt.auth 子协议")
         return None
     outcome = decode_caller(

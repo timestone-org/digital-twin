@@ -36,6 +36,10 @@ async def test_pgvector_search_routes_1024_and_2048_tables() -> None:
     class _RecordingSession:
         """记录执行语句的异步会话替身。"""
 
+        def __init__(self) -> None:
+            """初始化会话上下文映射。"""
+            self.info: dict[object, object] = {}
+
         async def execute(
             self, statement: object, _params: object
         ) -> _FakeResult:

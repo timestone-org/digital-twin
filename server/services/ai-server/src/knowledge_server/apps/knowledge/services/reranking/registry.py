@@ -1,6 +1,6 @@
 """提供重排服务的远程适配器包装、构建与资源释放能力。"""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from knowledge_server.apps.knowledge.services.reranking.ports import (
@@ -15,8 +15,6 @@ from llmcore.rerank import (
     UnknownRerankDialect,
 )
 
-Refresh = Callable[[], Awaitable[object]]
-
 
 @dataclass(frozen=True)
 class RemoteReranker:
@@ -24,7 +22,6 @@ class RemoteReranker:
 
     adapter: DynamicRerankAdapter
     breaker: CircuitBreaker
-    refresh: Refresh | None = None
 
     @property
     def id(self) -> str:
@@ -83,14 +80,12 @@ class RemoteReranker:
 def build_reranker(
     adapter: DynamicRerankAdapter,
     breaker: CircuitBreaker,
-    *,
-    refresh: Refresh | None = None,
 ) -> Reranker:
     """构建支持动态解析端点的重排服务实例。
 
-    Args: adapter, breaker, refresh。
+    Args: adapter, breaker。
     """
-    return RemoteReranker(adapter=adapter, breaker=breaker, refresh=refresh)
+    return RemoteReranker(adapter=adapter, breaker=breaker)
 
 
 async def close_reranker(reranker: object) -> None:

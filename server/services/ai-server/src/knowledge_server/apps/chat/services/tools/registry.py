@@ -1,6 +1,6 @@
 """装配知识库对话所需的工具注册表及其依赖项。"""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
@@ -19,6 +19,7 @@ from knowledge_server.apps.knowledge.services.retrieval import (
 from llmcore.tools.registry import ToolRegistry, registry_of
 
 Sessions = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+Refresh = Callable[[], Awaitable[object]]
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class ToolDeps:
     scope: BaseScope  # 当前会话允许访问的知识库范围
     ledger: Ledger  # 当前回合引用角标账本
     result_chars: int = 0  # 单次检索回执字符预算，0 表示采用默认值
+    refresh: Refresh | None = None  # 检索前刷新模型目录的回调
 
 
 def build_registry(deps: ToolDeps) -> ToolRegistry:
@@ -45,6 +47,7 @@ def build_registry(deps: ToolDeps) -> ToolRegistry:
                 scope=deps.scope,
                 ledger=deps.ledger,
                 result_chars=deps.result_chars,
+                refresh=deps.refresh,
             ),
             AnalysisTools(),
             ClientTools(),

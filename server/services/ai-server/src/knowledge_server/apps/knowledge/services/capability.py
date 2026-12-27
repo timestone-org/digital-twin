@@ -205,7 +205,7 @@ def capability_of(
             column_dimensions or settings.embedding_dimensions,
             lanes.embedding_dimensions,
             supported_dimensions=supported_dimensions,
-            vector_engine=getattr(settings, "vector_engine", PGVECTOR),
+            vector_engine=settings.vector_engine,
             max_dimensions=max_dimensions,
         ),
         rerank=rerank_capability_of(lanes),

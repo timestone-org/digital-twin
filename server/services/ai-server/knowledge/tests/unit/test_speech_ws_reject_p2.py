@@ -4,6 +4,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+import pytest
 from pydantic import SecretStr
 
 from knowledge_server.apps.speech.api import ws
@@ -142,4 +143,32 @@ async def test_unavailable_asr_accepts_marker_before_1013() -> None:
     assert socket.events == [
         ("accept", AUTH_SUBPROTOCOL),
         ("close", CLOSE_ASR_UNAVAILABLE),
+    ]
+
+
+async def test_speech_checks_auth_subprotocol_marker_once_per_handshake(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证单次语音握手拒绝路径仅解析一次认证子协议标记。
+
+    Args: monkeypatch。
+    """
+    calls = 0
+    original = ws._offers_marker
+
+    def _counting_offers_marker(websocket: Any) -> bool:
+        """记录标记解析次数并调用目标判定函数。Args: websocket。"""
+        nonlocal calls
+        calls += 1
+        return original(websocket)
+
+    monkeypatch.setattr(ws, "_offers_marker", _counting_offers_marker)
+    socket = _RecordingSocket(
+        headers={"sec-websocket-protocol": f"{AUTH_SUBPROTOCOL}, bad-token"}
+    )
+    await ws.speech(cast(Any, socket), cast(Any, _StubContainer(_settings())))
+    assert calls == 1
+    assert socket.events == [
+        ("accept", AUTH_SUBPROTOCOL),
+        ("close", CLOSE_UNAUTHENTICATED),
     ]

@@ -10,9 +10,6 @@ from knowledge_server.apps.knowledge.services.embedding import (
     SnapshotEmbedder,
     space,
 )
-from knowledge_server.apps.knowledge.services.embedding.catalog import (
-    CatalogEmbedder,
-)
 from knowledge_server.apps.knowledge.services.indexing import (
     IndexPair,
     Scored,
@@ -37,10 +34,12 @@ async def retrieve_vectors(
 
     Args: session, request, embedder, indexes, limit。
     """
-    if isinstance(embedder, CatalogEmbedder):
-        await embedder.transport.catalog.refresh()
-    base = await session.get(
-        KnowledgeBase, request.base_id, populate_existing=True
+    base = (
+        request.base
+        if request.base is not None
+        else await session.get(
+            KnowledgeBase, request.base_id, populate_existing=True
+        )
     )
     if base is None:
         raise RetrievalUnavailable("知识库不存在")
@@ -84,8 +83,15 @@ async def retrieve_vectors(
 def _encoder_for(base: KnowledgeBase, embedder: Embedder) -> SnapshotEmbedder:
     """为指定知识库选取匹配其活动空间的向量编码器。Args: base, embedder。"""
     encoder = space.for_base(base, embedder)
-    if encoder is None:
-        status = space.status(base, embedder)
-        note = space.NO_MODEL if not embedder.can_embed else space.NOTES[status]
+    if encoder is not None:
+        return encoder
+    if space.current(embedder) is None:
+        raise RetrievalUnavailable(space.NO_MODEL)
+    if base.embedding_space_id is None:
+        note = (
+            space.UNVERIFIED
+            if base.embedding_model is not None
+            else space.NO_SPACE
+        )
         raise RetrievalUnavailable(note)
-    return encoder
+    raise RetrievalUnavailable(space.MISMATCH)
