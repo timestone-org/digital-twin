@@ -223,7 +223,7 @@ async def test_finite_native_write_reads_and_publishes(
 
         Args: instance_id, identifier, value。
         """
-        await publisher.record(instance_id, identifier, value)
+        publisher.record(instance_id, identifier, value)
         if value == 37.25:
             changed.set()
 

@@ -1,6 +1,7 @@
 """验证值发布器的合并窗口、实例隔离、分片、链路追踪捕获与关停冲刷契约。"""
 
 import asyncio
+import inspect
 import uuid
 from collections.abc import Callable
 
@@ -69,7 +70,7 @@ async def test_the_window_keeps_only_the_last_value_per_node() -> None:
     realtime = FakeRealtime()
     publisher = _publisher(realtime)
     for value in (1, 2, 3):
-        await publisher.record(INSTANCE, "temp", value)
+        publisher.record(INSTANCE, "temp", value)
     await publisher.flush()
     assert realtime.calls == [(INSTANCE, [{"identifier": "temp", "value": 3}])]
 
@@ -78,8 +79,8 @@ async def test_different_nodes_are_all_kept() -> None:
     """验证同一窗口内不同节点的记录均被保留。"""
     realtime = FakeRealtime()
     publisher = _publisher(realtime)
-    await publisher.record(INSTANCE, "temp", 1)
-    await publisher.record(INSTANCE, "flow", 2)
+    publisher.record(INSTANCE, "temp", 1)
+    publisher.record(INSTANCE, "flow", 2)
     await publisher.flush()
     _target, items = realtime.calls[0]
     assert {item["identifier"] for item in items} == {"temp", "flow"}
@@ -89,8 +90,8 @@ async def test_each_instance_gets_its_own_batch() -> None:
     """验证不同实例的变更按实例独立成批推送。"""
     realtime = FakeRealtime()
     publisher = _publisher(realtime)
-    await publisher.record(INSTANCE, "temp", 1)
-    await publisher.record(OTHER, "temp", 2)
+    publisher.record(INSTANCE, "temp", 1)
+    publisher.record(OTHER, "temp", 2)
     await publisher.flush()
     assert {call[0] for call in realtime.calls} == {INSTANCE, OTHER}
     assert len(realtime.calls) == 2
@@ -100,7 +101,7 @@ async def test_flushing_twice_does_not_resend() -> None:
     """验证重复冲刷不会重发已推送的数据。"""
     realtime = FakeRealtime()
     publisher = _publisher(realtime)
-    await publisher.record(INSTANCE, "temp", 1)
+    publisher.record(INSTANCE, "temp", 1)
     await publisher.flush()
     await publisher.flush()
     assert len(realtime.calls) == 1
@@ -111,7 +112,7 @@ async def test_an_oversized_batch_is_sharded_by_the_publisher() -> None:
     realtime = FakeRealtime()
     publisher = _publisher(realtime, max_items=2)
     for index in range(5):
-        await publisher.record(INSTANCE, f"n{index}", index)
+        publisher.record(INSTANCE, f"n{index}", index)
     await publisher.flush()
     assert [len(items) for _target, items in realtime.calls] == [2, 2, 1]
 
@@ -121,7 +122,7 @@ async def test_a_failed_shard_stops_that_batch_without_retrying() -> None:
     realtime = FakeRealtime(is_up=False)
     publisher = _publisher(realtime, max_items=2)
     for index in range(5):
-        await publisher.record(INSTANCE, f"n{index}", index)
+        publisher.record(INSTANCE, f"n{index}", index)
     await publisher.flush()
     assert len(realtime.calls) == 1
 
@@ -131,7 +132,7 @@ async def test_stop_flushes_what_is_still_pending() -> None:
     realtime = FakeRealtime()
     publisher = _publisher(realtime)
     await publisher.start()
-    await publisher.record(INSTANCE, "temp", 9)
+    publisher.record(INSTANCE, "temp", 9)
     await publisher.stop()
     assert realtime.calls == [(INSTANCE, [{"identifier": "temp", "value": 9}])]
 
@@ -158,7 +159,7 @@ async def test_the_trace_is_captured_when_recording_not_when_flushing() -> None:
     publisher = _publisher(realtime)
     token = bind_log_context(trace_id="a" * 32, span_id="b" * 16)
     try:
-        await publisher.record(INSTANCE, "temp", 1)
+        publisher.record(INSTANCE, "temp", 1)
     finally:
         reset_log_context(token)
     await publisher.flush()
@@ -197,7 +198,7 @@ async def test_the_loop_flushes_on_the_window_cadence() -> None:
     )
     await publisher.start()
     try:
-        await publisher.record(INSTANCE, "temp", 1)
+        publisher.record(INSTANCE, "temp", 1)
         assert await _eventually(lambda: bool(realtime.calls))
     finally:
         await publisher.stop()
@@ -213,9 +214,9 @@ async def test_a_flush_failure_does_not_stop_the_loop() -> None:
     )
     await publisher.start()
     try:
-        await publisher.record(INSTANCE, "temp", 1)
+        publisher.record(INSTANCE, "temp", 1)
         assert await _eventually(lambda: realtime.calls >= 1)
-        await publisher.record(INSTANCE, "temp", 2)
+        publisher.record(INSTANCE, "temp", 2)
         assert await _eventually(lambda: realtime.calls >= 2)
     finally:
         await publisher.stop()
@@ -248,8 +249,8 @@ async def test_a_failing_instance_does_not_cost_the_others_their_values() -> (
 
     realtime = FailingFirst()
     publisher = _publisher(realtime)
-    await publisher.record(INSTANCE, "temp", 1)
-    await publisher.record(OTHER, "temp", 2)
+    publisher.record(INSTANCE, "temp", 1)
+    publisher.record(OTHER, "temp", 2)
     await publisher.flush()
     assert realtime.calls == [(OTHER, [{"identifier": "temp", "value": 2}])]
 
@@ -287,11 +288,11 @@ async def test_stop_preserves_inflight_flush_batch_and_tail_records() -> None:
         max_items=1,
     )
     await publisher.start()
-    await publisher.record(INSTANCE, "n1", 1)
-    await publisher.record(INSTANCE, "n2", 2)
+    publisher.record(INSTANCE, "n1", 1)
+    publisher.record(INSTANCE, "n2", 2)
     await asyncio.wait_for(first_entered.wait(), timeout=2.0)
 
-    await publisher.record(OTHER, "tail", 99)
+    publisher.record(OTHER, "tail", 99)
     stopping = asyncio.create_task(publisher.stop())
     await asyncio.sleep(0)
     release_first.set()
@@ -307,3 +308,10 @@ async def test_stop_preserves_inflight_flush_batch_and_tail_records() -> None:
         (INSTANCE, "n2", 2),
         (OTHER, "tail", 99),
     }
+
+
+def test_value_publisher_record_is_synchronous_without_async_lock() -> None:
+    """验证值发布器记录接口为同步方法且不持有伪异步锁。"""
+    publisher = _publisher(FakeRealtime())
+    assert not hasattr(publisher, "_lock")
+    assert not inspect.iscoroutinefunction(publisher.record)

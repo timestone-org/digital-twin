@@ -14,6 +14,7 @@ from lib.logging import (
     get_logger,
     new_span_id,
     new_trace_id,
+    reset_log_context,
 )
 from opcua_server.apps.instance.errors import NodeValueRejected
 
@@ -22,7 +23,7 @@ _logger = get_logger("opcua.valuewatch")
 WATCH_PERIOD_MS = 100  # 值监听发布周期（毫秒）
 
 # 值变化回调：(实例 id, 节点标识, 新值)
-type OnValueChange = Callable[[uuid.UUID, str, object], Awaitable[None]]
+type OnValueChange = Callable[[uuid.UUID, str, object], Awaitable[None] | None]
 
 
 class ValueWatcher:
@@ -146,19 +147,22 @@ class ValueWatcher:
                 identifier=identifier,
             )
             return
-        context = contextvars.copy_context()
-        context.run(
-            bind_log_context, trace_id=new_trace_id(), span_id=new_span_id()
-        )
-        task = asyncio.get_running_loop().create_task(
-            self._deliver(identifier, unwrapped), context=context
-        )
-        self._running.add(task)
-        task.add_done_callback(self._running.discard)
+        token = bind_log_context(trace_id=new_trace_id(), span_id=new_span_id())
+        try:
+            pending = self._on_change(self._instance_id, identifier, unwrapped)
+            if pending is not None:
+                context = contextvars.copy_context()
+                task = asyncio.get_running_loop().create_task(
+                    self._deliver(pending), context=context
+                )
+                self._running.add(task)
+                task.add_done_callback(self._running.discard)
+        finally:
+            reset_log_context(token)
 
-    async def _deliver(self, identifier: str, value: object) -> None:
-        """将单次节点值变化传递给回调。Args: identifier, value。"""
-        await self._on_change(self._instance_id, identifier, value)
+    async def _deliver(self, pending: Awaitable[None]) -> None:
+        """等待异步值变化回调完成。Args: pending。"""
+        await pending
 
     def _register_entries(
         self, nodes: dict[str, Any]

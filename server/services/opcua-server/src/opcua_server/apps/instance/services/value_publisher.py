@@ -31,7 +31,6 @@ class ValuePublisher:
         self._max_items = max_items
         self._pending: dict[uuid.UUID, dict[str, object]] = {}
         self._trace: dict[uuid.UUID, str] = {}
-        self._lock = asyncio.Lock()
         self._stopped = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
@@ -45,16 +44,15 @@ class ValuePublisher:
             self._window_s = window_ms / _MS_PER_S
             self._max_items = max_items
 
-    async def record(
+    def record(
         self, instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
         """记录一次节点值变化并覆盖同窗口内的旧值。
 
         Args: instance_id, identifier, value。
         """
-        async with self._lock:
-            self._pending.setdefault(instance_id, {})[identifier] = value
-            self._trace.setdefault(instance_id, current_traceparent())
+        self._pending.setdefault(instance_id, {})[identifier] = value
+        self._trace.setdefault(instance_id, current_traceparent())
 
     async def start(self) -> None:
         """启动值变化定时推送循环。"""
@@ -74,11 +72,10 @@ class ValuePublisher:
 
     async def flush(self) -> None:
         """将当前待推送的节点值按实例发出。"""
-        async with self._lock:
-            batch = self._pending
-            traces = self._trace
-            self._pending = {}
-            self._trace = {}
+        batch = self._pending
+        traces = self._trace
+        self._pending = {}
+        self._trace = {}
         for instance_id, values in batch.items():
             try:
                 await self._publish(
