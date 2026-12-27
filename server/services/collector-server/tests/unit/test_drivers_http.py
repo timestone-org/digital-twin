@@ -11,6 +11,9 @@ from collector_server.apps.collect.drivers.base import (
     WriteNotSupported,
 )
 from collector_server.apps.collect.drivers.http import (
+    mapping as http_mapping,
+)
+from collector_server.apps.collect.drivers.http import (
     transport as http_transport,
 )
 from collector_server.apps.collect.drivers.http.errors import (
@@ -634,5 +637,41 @@ async def test_fetch_json_reuses_module_type_adapter_across_polls(
     try:
         assert await driver.read_many(["value"]) == [(42.0, NOW_MS, "good")]
         assert await driver.read_many(["value"]) == [(42.0, NOW_MS, "good")]
+    finally:
+        await driver.disconnect()
+
+
+async def test_compiled_pointers_are_reused_across_polls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 JSON Pointer 在点位装载阶段预编译并在后续轮询直接复用。
+
+    Args: monkeypatch。
+    """
+    assert (
+        http_mapping.resolve_pointer({"a/b": [{"c~d": 7}]}, "/a~1b/0/c~0d") == 7
+    )
+    assert http_mapping.resolve_pointer(42, "$") == 42
+    assert http_mapping.resolve_pointer({"": "empty"}, "/") == "empty"
+    with pytest.raises(ValueError, match="JSON Pointer"):
+        http_mapping.compile_pointer("not-a-pointer")
+
+    driver = driver_for(
+        lambda _: httpx.Response(200, json={"a/b": [{"c~d": 7}]})
+    )
+    assert driver.load_points([point(address="/a~1b/0/c~0d", kind="int")]) == 1
+    await driver.connect()
+
+    def fail_compile(*_args: object, **_kwargs: object) -> object:
+        """断言轮询读取阶段不再重新编译 JSON Pointer。
+
+        Args: _args, _kwargs。
+        """
+        raise AssertionError("轮询阶段不应重复编译 JSON Pointer")
+
+    monkeypatch.setattr(http_mapping, "compile_pointer", fail_compile)
+    try:
+        assert await driver.read_many(["value"]) == [(7, NOW_MS, "good")]
+        assert await driver.read_many(["value"]) == [(7, NOW_MS, "good")]
     finally:
         await driver.disconnect()

@@ -7,6 +7,7 @@ import socket
 import pytest
 
 from collector_server.apps.collect.drivers.base import DriverNotConnected
+from collector_server.apps.collect.drivers.http import target as http_target
 from collector_server.apps.collect.drivers.http.errors import (
     HttpConfigurationInvalid,
     HttpRequestFailed,
@@ -358,3 +359,41 @@ async def test_revoke_during_dns_cancels_before_sending_http(
         assert handler.requests == []
     finally:
         await driver.disconnect()
+
+
+async def test_resolve_target_validates_each_address_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证字面量 IP 与多记录 DNS 目标对每个地址均仅执行一次合法性校验。
+
+    Args: monkeypatch。
+    """
+    validated: list[str] = []
+    original_validate = http_target.validate_http_ip
+
+    def tracking_validate(
+        address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    ) -> None:
+        """记录被校验的 IP 地址并委托原始校验逻辑。Args: address。"""
+        validated.append(str(address))
+        original_validate(address)
+
+    monkeypatch.setattr(http_target, "validate_http_ip", tracking_validate)
+    await resolve_target("http://127.0.0.1:18080/data")
+    assert validated == ["127.0.0.1"]
+
+    validated.clear()
+
+    async def addresses(*_: object, **__: object):
+        """返回两条合法 IPv4 解析记录。Args: _, __。"""
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 18080)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.2", 18080)),
+        ]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", addresses)
+    resolved = await resolve_target("http://device.test:18080/data")
+    assert resolved.url.host == "127.0.0.1"
+    assert resolved.host == "device.test:18080"
+    assert resolved.hostname == "device.test"
+    assert validated == ["127.0.0.1", "127.0.0.2"]

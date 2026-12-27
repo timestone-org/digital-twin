@@ -68,11 +68,13 @@ async def resolve_target(endpoint: str) -> HttpTarget:
         for address in addresses:
             _validate_address(address)
         address = addresses[0]
-    _validate_address(address)
+    else:
+        _validate_address(address)
+    url = httpx.URL(endpoint)
     return HttpTarget(
-        url=httpx.URL(endpoint).copy_with(host=str(address)),
-        host=httpx.URL(endpoint).netloc.decode("ascii"),
-        hostname=httpx.URL(endpoint).raw_host.decode("ascii"),
+        url=url.copy_with(host=str(address)),
+        host=url.netloc.decode("ascii"),
+        hostname=url.raw_host.decode("ascii"),
     )
 
 

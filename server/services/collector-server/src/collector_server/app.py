@@ -202,10 +202,7 @@ async def _close_redis(container: Container) -> None:
 
     Args: container。
     """
-    await container.redis.lease.close()
-    await container.redis.snapshot.close()
-    await container.redis.stream.close()
-    await container.redis.transport.close()
+    await container.redis.close()
 
 
 async def selfcheck(container: Container) -> None:

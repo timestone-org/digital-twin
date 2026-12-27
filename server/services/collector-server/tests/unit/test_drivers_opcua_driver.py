@@ -66,10 +66,18 @@ def test_points_are_grouped_by_sampling_interval() -> None:
 def test_publish_interval_never_goes_below_the_floor() -> None:
     """验证计算出的发布周期不低于最小下限。"""
     resolved, _ = opcua_driver.resolve_points([make_spec("fast", 50)])
+    driver, _ = make_driver()
     assert (
-        opcua_driver.publish_interval_ms(resolved)
+        driver._target_publish_interval_ms(resolved)
         == opcua_driver.MIN_PUBLISH_INTERVAL_MS
     )
+
+
+def test_opcua_driver_revoke_is_idempotent() -> None:
+    """验证 OPC UA 驱动实现 Driver 协议的 revoke 方法且可重复调用。"""
+    driver, _ = make_driver()
+    assert driver.revoke() is None
+    assert driver.revoke() is None
 
 
 def test_status_code_in_the_handle_table_counts_as_rejected() -> None:

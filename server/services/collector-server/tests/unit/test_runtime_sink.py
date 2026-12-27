@@ -167,10 +167,6 @@ class RecordingStore:
             self.retain_failures -= 1
             raise DependencyUnavailable("缓存服务暂时不可用")
 
-    async def ping(self) -> bool:
-        """返回存储连通性状态。"""
-        return True
-
     async def close(self) -> None:
         """关闭假快照存储。"""
         return None  # noqa: RET501
@@ -243,10 +239,6 @@ class BlockingStore:
         if lease_token != self.lease_token:
             return
         del source_id, point_codes
-
-    async def ping(self) -> bool:
-        """返回存储连通性状态。"""
-        return True
 
     async def close(self) -> None:
         """关闭阻塞存储。"""
@@ -688,10 +680,11 @@ async def test_redis_snapshot_store_drop_and_retain_pass_source_id() -> None:
         def __init__(self) -> None:
             """初始化命令参数记录表。"""
             self.calls: list[tuple[object, ...]] = []
+            self.transactions: list[object] = []
 
         def pipeline(self, **kwargs: object) -> _FakePipeline:
-            """构造假管线。Args: kwargs。"""
-            assert kwargs.get("transaction") is False
+            """构造假管线并记录事务开关参数。Args: kwargs。"""
+            self.transactions.append(kwargs.get("transaction"))
             return _FakePipeline(self.calls)
 
         async def hscan(
@@ -718,11 +711,16 @@ async def test_redis_snapshot_store_drop_and_retain_pass_source_id() -> None:
     store._client = fake  # type: ignore[assignment]  # 测试注入
     source_id = uuid4()
 
+    await store.write_many(
+        {source_id: {"keep": '{"value":1}'}}, ttl_s=30, lease_token="lease-1"
+    )
+    await store.touch([source_id], ttl_s=30, lease_token="lease-1")
     await store.drop(source_id, lease_token="lease-1")
     await store.retain_fields(
         source_id, frozenset({"keep"}), lease_token="lease-1"
     )
-    assert len(fake.calls) == 2
-    assert fake.calls[0][2] == 4
-    assert fake.calls[0][7:] == ("lease-1", str(source_id), "DEL")
-    assert fake.calls[1][7:] == ("lease-1", str(source_id), "HDEL", "drop_me")
+    assert fake.transactions == [None, None, False, False]
+    assert len(fake.calls) == 4
+    assert fake.calls[2][2] == 4
+    assert fake.calls[2][7:] == ("lease-1", str(source_id), "DEL")
+    assert fake.calls[3][7:] == ("lease-1", str(source_id), "HDEL", "drop_me")

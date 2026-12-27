@@ -3,6 +3,7 @@
 import asyncio
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx
@@ -30,8 +31,9 @@ from collector_server.apps.collect.drivers.http.errors import (
     HttpResponseInvalid,
 )
 from collector_server.apps.collect.drivers.http.mapping import (
+    compile_pointer,
     convert_value,
-    resolve_pointer,
+    resolve_compiled_pointer,
 )
 from collector_server.apps.collect.drivers.http.target import (
     authorize_targets,
@@ -43,7 +45,7 @@ from collector_server.apps.collect.drivers.http.transport import (
 )
 from collector_server.clock import utc_now_ms
 from collectwire import DEFAULT_BROWSE_LIMIT
-from collectwire.http import HttpOptions, validate_http_pointer
+from collectwire.http import HttpOptions
 
 CAPABILITIES = DriverCapabilities(  # HTTP 驱动能力声明
     is_subscribe_supported=False,
@@ -52,6 +54,30 @@ CAPABILITIES = DriverCapabilities(  # HTTP 驱动能力声明
     minimum_poll_interval_ms=1000,
     is_empty_source_connection_supported=False,
 )
+
+
+@dataclass(frozen=True)
+class _CompiledPoint:
+    """封装已通过校验的 HTTP 点位及其预编译路径令牌。"""
+
+    spec: PointSpec
+    tokens: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _HttpConfig:
+    """封装通过校验的 HTTP 选项与认证处理器。"""
+
+    options: HttpOptions
+    authentication: HttpAuthentication
+
+
+@dataclass(frozen=True)
+class _ConnectedState:
+    """封装已建立的 HTTP 客户端与认证处理器。"""
+
+    client: httpx.AsyncClient
+    authentication: HttpAuthentication
 
 
 class HttpDriver:
@@ -70,24 +96,26 @@ class HttpDriver:
         Args: connection, transport, clock_ms, clock。
         """
         self._connection = connection
-        self._config_error: HttpConfigurationInvalid | None = None
-        self._authentication: HttpAuthentication | None = None
+        self._config: _HttpConfig | HttpConfigurationInvalid
         try:
-            self._options = HttpOptions.from_options(connection.options)
-            self._authentication = HttpAuthentication(
-                connection, self._options, clock
+            options = HttpOptions.from_options(connection.options)
+            authentication = HttpAuthentication(connection, options, clock)
+            self._config = _HttpConfig(
+                options=options, authentication=authentication
             )
+            self._options = options
         except HttpConfigurationInvalid as error:
-            self._config_error = error
+            self._config = error
             self._options = HttpOptions()
         except ValueError as error:
-            self._config_error = HttpConfigurationInvalid("HTTP 请求配置不合法")
-            self._config_error.__cause__ = error
+            config_error = HttpConfigurationInvalid("HTTP 请求配置不合法")
+            config_error.__cause__ = error
+            self._config = config_error
             self._options = HttpOptions()
         self._transport = transport
         self._clock_ms = clock_ms
-        self._client: httpx.AsyncClient | None = None
-        self._points: dict[str, PointSpec] = {}
+        self._connected: _ConnectedState | None = None
+        self._points: dict[str, _CompiledPoint] = {}
         self._single_flight = asyncio.Semaphore(1)
         self._last_error: BaseException | None = None
         self._is_revoked = False
@@ -103,27 +131,25 @@ class HttpDriver:
 
         Args: points。
         """
-        if self._config_error is not None:
-            raise self._config_error
-        accepted: dict[str, PointSpec] = {}
+        self._require_config()
+        accepted: dict[str, _CompiledPoint] = {}
         for point in points:
             try:
-                validate_http_pointer(point.address)
+                tokens = compile_pointer(point.address)
             except ValueError:
                 continue
-            accepted[point.point_code] = point
+            accepted[point.point_code] = _CompiledPoint(point, tokens)
         self._points = accepted
         return len(accepted)
 
     async def connect(self) -> None:
         """校验目标授权并建立 HTTP 采集会话。"""
         self._check_revocation()
-        if self._config_error is not None:
-            raise self._config_error
-        authorize_targets(self._connection, self._options)
+        config = self._require_config()
+        authorize_targets(self._connection, config.options)
         await self.disconnect()
-        self._client = httpx.AsyncClient(
-            timeout=self._options.timeout_s,
+        client = httpx.AsyncClient(
+            timeout=config.options.timeout_s,
             transport=self._transport,
             follow_redirects=False,
             trust_env=False,
@@ -137,27 +163,30 @@ class HttpDriver:
             limits=httpx.Limits(max_connections=1, max_keepalive_connections=0),
             event_hooks={"response": [bound_response]},
         )
+        self._connected = _ConnectedState(
+            client=client, authentication=config.authentication
+        )
         self._last_error = None
 
     async def disconnect(self) -> None:
         """关闭 HTTP 会话并清除认证状态。"""
-        client, self._client = self._client, None
-        if self._authentication is not None:
-            self._authentication.clear()
-        if client is not None:
-            await client.aclose()
+        connected, self._connected = self._connected, None
+        if isinstance(self._config, _HttpConfig):
+            self._config.authentication.clear()
+        if connected is not None:
+            await connected.client.aclose()
 
     def revoke(self) -> None:
         """作废当前采集租约并取消在途请求。"""
         self._is_revoked = True
-        if self._authentication is not None:
-            self._authentication.clear()
+        if isinstance(self._config, _HttpConfig):
+            self._config.authentication.clear()
         for task in self._requests:
             task.cancel()
 
     async def healthcheck(self) -> None:
         """检查当前 HTTP 会话健康状态。"""
-        self._connected_client()
+        self._connected_state()
         if self._last_error is not None:
             raise self._last_error
 
@@ -232,18 +261,15 @@ class HttpDriver:
         if limiter is not None:
             await limiter.acquire()
         try:
-            client = self._connected_client()
-            authentication = self._authentication
-            if authentication is None:
-                if self._config_error is not None:
-                    raise self._config_error
-                raise HttpConfigurationInvalid("HTTP 请求配置不合法")
+            connected = self._connected_state()
             headers = self._options.headers()
-            headers.update(await authentication.headers(client))
+            headers.update(
+                await connected.authentication.headers(connected.client)
+            )
             self._check_revocation()
             target = await resolve_target(self._connection.endpoint)
             self._check_revocation()
-            request = client.build_request(
+            request = connected.client.build_request(
                 self._options.method,
                 target.url.copy_merge_params(self._options.query()),
                 headers=headers,
@@ -252,22 +278,28 @@ class HttpDriver:
             if self._options.body_json is not None:
                 request.headers["Content-Type"] = "application/json"
             return await fetch_json(
-                client,
+                connected.client,
                 target,
                 max_bytes=self._options.max_response_bytes,
                 request=request,
-                auth=authentication.challenge_auth(),
+                auth=connected.authentication.challenge_auth(),
             )
         finally:
             if limiter is not None:
                 limiter.release()
 
-    def _connected_client(self) -> httpx.AsyncClient:
-        """返回已连接且未被作废的 HTTP 客户端。"""
+    def _require_config(self) -> _HttpConfig:
+        """返回已通过校验的 HTTP 配置与认证对象，非法时抛出配置异常。"""
+        if isinstance(self._config, HttpConfigurationInvalid):
+            raise self._config
+        return self._config
+
+    def _connected_state(self) -> _ConnectedState:
+        """返回已连接且未被作废的 HTTP 客户端与认证状态。"""
         self._check_revocation()
-        if self._client is None or self._client.is_closed:
+        if self._connected is None or self._connected.client.is_closed:
             raise DriverNotConnected("HTTP 会话尚未连接")
-        return self._client
+        return self._connected
 
     def _check_revocation(self) -> None:
         """校验当前采集租约是否已被作废。"""
@@ -276,7 +308,7 @@ class HttpDriver:
 
     @staticmethod
     def _sample(
-        document: JsonValue, point: PointSpec | None, now: int
+        document: JsonValue, point: _CompiledPoint | None, now: int
     ) -> Sample:
         """从 JSON 文档提取单个点位采样结果。
 
@@ -286,7 +318,8 @@ class HttpDriver:
             return None, now, "bad"
         try:
             value = convert_value(
-                resolve_pointer(document, point.address), point.data_type
+                resolve_compiled_pointer(document, point.tokens),
+                point.spec.data_type,
             )
         except (ValueError, OverflowError):
             return None, now, "bad"

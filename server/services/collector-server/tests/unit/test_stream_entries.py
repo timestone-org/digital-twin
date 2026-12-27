@@ -1,13 +1,25 @@
 """验证归档流条目的容错解码、信封清洗、发现与活跃集合清理契约。"""
 
+import contextlib
 import json
 import sys
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, cast
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
 from redis.asyncio import Redis
 
+from collector_server.app import _close_redis
+from collector_server.apps.collect.services.history_service import (
+    PointHistoryService,
+)
+from collector_server.container import build_container
+from collector_server.lease import RedisLease
+from collector_server.redis_client import resolve_redis_client
+from collector_server.settings import Settings
+from collector_server.snapshot import RedisSnapshotStore
 from collector_server.stream import (
     KEY_PREFIX,
     MAX_SCAN_ROUNDS,
@@ -15,6 +27,7 @@ from collector_server.stream import (
     RedisArchiveStream,
     decode_entry,
     envelope_with_traceparent,
+    safe_json_default,
     stream_key,
 )
 
@@ -421,3 +434,96 @@ async def test_delete_and_empty_read_atomically_prune_active_set() -> None:
     assert await stream.read(key, count=10) == []
     assert key not in await stream.keys()
     _: Any = None
+
+
+def test_safe_json_default_strips_surrogates_from_custom_objects() -> None:
+    """验证兜底序列化函数会清理自定义对象文本表示中的孤立代理字符。"""
+
+    class _SurrogateObject:
+        """返回包含孤立代理字符的字符串表示的测试对象。"""
+
+        def __str__(self) -> str:
+            """返回带孤立代理字符的文本。"""
+            return "obj\ud800val"
+
+    assert safe_json_default(_SurrogateObject()) == "obj\ufffdval"
+    envelope = envelope_with_traceparent(
+        [{"point_code": "p", "value": _SurrogateObject(), "ts_ms": 1}]
+    )
+    body = envelope[ROWS_FIELD]
+    body.encode("utf-8")
+    assert json.loads(body)[0]["value"] == "obj\ufffdval"
+
+
+async def test_shared_redis_client_ownership_and_close_semantics(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证容器内四类 Redis 门面共享同一连接池且仅在归属方关闭时释放连接。
+
+    Args: settings, monkeypatch。
+    """
+    with pytest.raises(ValueError, match="url 与 client"):
+        resolve_redis_client(url=None, client=None)
+
+    container = build_container(settings)
+    faces = container.redis
+    assert faces.lease._client is faces.client
+    assert faces.snapshot._client is faces.client
+    assert faces.stream._client is faces.client
+    assert faces.transport._client is faces.client
+
+    shared_close = AsyncMock()
+    monkeypatch.setattr(faces.client, "aclose", shared_close)
+    await faces.lease.close()
+    await faces.snapshot.close()
+    await faces.stream.close()
+    await faces.transport.close()
+    shared_close.assert_not_awaited()
+
+    await _close_redis(container)
+    shared_close.assert_awaited_once()
+
+    standalone_lease = RedisLease(
+        url="redis://127.0.0.1:6379/0",
+        key="k",
+        token="t",
+        ttl_s=10,
+    )
+    standalone_snapshot = RedisSnapshotStore(
+        url="redis://127.0.0.1:6379/0", lease=standalone_lease
+    )
+    standalone_stream = RedisArchiveStream(url="redis://127.0.0.1:6379/0")
+    await standalone_snapshot.close()
+    await standalone_stream.close()
+    await standalone_lease.close()
+
+
+async def test_point_history_service_batches_rows_with_stdlib_batched() -> None:
+    """验证历史持久化服务按配置批次大小切分输入行并汇总写入条数。"""
+    batches_seen: list[list[Mapping[str, Any]]] = []
+
+    class _FakeCrud:
+        """记录批量插入批次大小的模拟 CRUD 对象。"""
+
+        async def insert_many(
+            self, _session: object, rows: Sequence[Mapping[str, Any]]
+        ) -> int:
+            """记录当前批次内容并返回条数。Args: _session, rows。"""
+            batches_seen.append(list(rows))
+            return len(rows)
+
+    class _FakeDatabase:
+        """提供空异步事务上下文的模拟数据库对象。"""
+
+        @contextlib.asynccontextmanager
+        async def session(self) -> AsyncIterator[object]:
+            """产出占位异步会话对象。"""
+            yield object()
+
+    service = PointHistoryService(
+        database=cast("Any", _FakeDatabase()), batch_rows=2
+    )
+    service._crud = cast("Any", _FakeCrud())
+    stored = await service.store([{"id": 1}, {"id": 2}, {"id": 3}])
+    assert stored == 3
+    assert [len(batch) for batch in batches_seen] == [2, 1]

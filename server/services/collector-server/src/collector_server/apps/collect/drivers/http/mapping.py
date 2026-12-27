@@ -13,17 +13,29 @@ _INTEGER = re.compile(r"^[+-]?[0-9]+$")  # 整数文本正则
 MAX_SAFE_INTEGER = 9_007_199_254_740_991  # 最大安全整数上限
 
 
-def resolve_pointer(document: JsonValue, address: str) -> JsonValue:
-    """按路径定位并提取 JSON 文档中的值。
+def compile_pointer(address: str) -> tuple[str, ...]:
+    """校验并预编译 JSON Pointer 路径令牌元组。
 
-    Args: document, address。
+    Args: address。
     """
     validate_http_pointer(address)
     if address == "$":
-        return document
+        return ()
+    return tuple(
+        encoded.replace("~1", "/").replace("~0", "~")
+        for encoded in address[1:].split("/")
+    )
+
+
+def resolve_compiled_pointer(
+    document: JsonValue, tokens: tuple[str, ...]
+) -> JsonValue:
+    """按预编译的路径令牌提取 JSON 文档中的值。
+
+    Args: document, tokens。
+    """
     current = document
-    for encoded in address[1:].split("/"):
-        token = encoded.replace("~1", "/").replace("~0", "~")
+    for token in tokens:
         if isinstance(current, dict) and token in current:
             current = current[token]
         elif isinstance(current, list) and _ARRAY_INDEX.fullmatch(token):
@@ -34,6 +46,14 @@ def resolve_pointer(document: JsonValue, address: str) -> JsonValue:
         else:
             raise ValueError("JSON 路径不存在")
     return current
+
+
+def resolve_pointer(document: JsonValue, address: str) -> JsonValue:
+    """按路径定位并提取 JSON 文档中的值。
+
+    Args: document, address。
+    """
+    return resolve_compiled_pointer(document, compile_pointer(address))
 
 
 def convert_value(value: JsonValue, data_type: DataType | None) -> object:

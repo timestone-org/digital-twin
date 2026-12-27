@@ -242,7 +242,7 @@ async def test_retired_point_fields_are_removed_without_losing_other_values(
 async def test_an_unreachable_redis_surfaces_as_a_dependency_failure(
     snapshot_lease: RedisLease,
 ) -> None:
-    """验证 Redis 不可达时健康探测返回失败。
+    """验证 Redis 不可达时快照写入上报依赖不可用异常。
 
     Args: snapshot_lease。
     """
@@ -250,7 +250,8 @@ async def test_an_unreachable_redis_surfaces_as_a_dependency_failure(
         url="redis://127.0.0.1:1/0", lease=snapshot_lease, timeout_s=0.2
     )
     try:
-        assert await store.ping() is False
+        with pytest.raises(DependencyUnavailable):
+            await store.write_many({uuid4(): {"a": "1"}}, ttl_s=TTL_S)
     finally:
         await store.close()
 
@@ -324,10 +325,7 @@ async def test_expired_holder_leaves_queued_reads_for_successor(
         )
         for faces in (former, successor):
             await faces.lease.release()
-            await faces.lease.close()
-            await faces.transport.close()
-            await faces.snapshot.close()
-            await faces.stream.close()
+            await faces.close()
 
 
 def _read_consumer(
@@ -486,10 +484,7 @@ async def test_expired_holder_cannot_change_successor_snapshot(
         assert 0 < await client.ttl(key) <= TTL_S
     finally:
         await client.delete(lease_key, key)
-        await faces.lease.close()
-        await faces.snapshot.close()
-        await faces.stream.close()
-        await faces.transport.close()
+        await faces.close()
 
 
 def _supervisor_with_sink(
@@ -541,10 +536,7 @@ async def leased_faces(
         yield faces
     finally:
         await faces.lease.release()
-        await faces.lease.close()
-        await faces.snapshot.close()
-        await faces.stream.close()
-        await faces.transport.close()
+        await faces.close()
 
 
 async def test_graceful_shutdown_flushes_the_last_window_before_releasing(

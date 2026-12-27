@@ -13,6 +13,9 @@ from collector_server.apps.collect.drivers.base import (
     PointSpec,
     WriteNotSupported,
 )
+from collector_server.apps.collect.drivers.s7 import (
+    driver as s7_driver_module,
+)
 from collector_server.apps.collect.drivers.s7.address import (
     S7AddressInvalid,
     parse_point,
@@ -24,10 +27,14 @@ from collector_server.apps.collect.drivers.s7.client import (
     S7TransportFailure,
     _tsap_to_rack_slot,
 )
-from collector_server.apps.collect.drivers.s7.driver import S7Driver
+from collector_server.apps.collect.drivers.s7.driver import (
+    MAX_BATCH_CACHE_ENTRIES,
+    S7Driver,
+    build_client,
+)
 from collector_server.apps.collect.drivers.s7.mapping import decode_value
 from collectwire.datatypes import DataType
-from collectwire.s7 import S7ConfigInvalid, S7ProtocolArea
+from collectwire.s7 import S7ConfigInvalid, S7Options, S7ProtocolArea
 
 
 class _FakeS7Client:
@@ -348,3 +355,95 @@ async def test_driver_connect_failure_and_unconnected_edges() -> None:
                 [broken._points["p"]], max_bytes=222, max_gap_bytes=0
             )[0]
         )
+
+
+async def test_connect_authorizes_once_and_caches_s7_batches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 S7 建连单次授权、自定义工厂与有界合批缓存及 PDU 失效逻辑。
+
+    Args: monkeypatch。
+    """
+    connection = _conn(options={"max_pdu_bytes": "480"})
+    direct = build_client(connection, S7Options())
+    assert direct.is_connected() is False
+
+    custom_calls = 0
+
+    def custom_factory(
+        _conn_in: DriverConnection, _opts: S7Options
+    ) -> _FakeS7Client:
+        """记录自定义客户端工厂调用并返回模拟客户端。
+
+        Args: _conn_in, _opts。
+        """
+        nonlocal custom_calls
+        custom_calls += 1
+        return _FakeS7Client()
+
+    custom_driver = S7Driver(
+        connection=connection, client_factory=custom_factory
+    )
+    await custom_driver.connect()
+    assert custom_calls == 1
+
+    auth_calls = 0
+    original_auth = s7_driver_module._authorized_target
+
+    def counting_auth(conn: DriverConnection) -> tuple[str, int]:
+        """统计端点白名单校验次数并委托原函数。Args: conn。"""
+        nonlocal auth_calls
+        auth_calls += 1
+        return original_auth(conn)
+
+    db10 = bytes(256)
+    fake_client = _FakeS7Client(memory={("db", 10): db10}, pdu=480)
+    monkeypatch.setattr(s7_driver_module, "_authorized_target", counting_auth)
+    monkeypatch.setattr(
+        s7_driver_module,
+        "_client_for_target",
+        lambda _host, _port, _conn, _opts: fake_client,
+    )
+    driver = S7Driver(connection=connection)
+    specs = [
+        PointSpec(f"p{index}", f"DB10:{index * 4}:int16", 1000, "int")
+        for index in range(MAX_BATCH_CACHE_ENTRIES + 2)
+    ]
+    driver.load_points(specs)
+    await driver.connect()
+    assert auth_calls == 1
+
+    batch_calls = 0
+    original_build = s7_driver_module.build_batches
+
+    def counting_build(
+        points: list[s7_driver_module.S7Point],
+        *,
+        max_bytes: int,
+        max_gap_bytes: int = 0,
+    ) -> tuple[s7_driver_module.ReadBatch, ...]:
+        """统计合批计算次数并委托原函数。
+
+        Args: points, max_bytes, max_gap_bytes。
+        """
+        nonlocal batch_calls
+        batch_calls += 1
+        return original_build(
+            points, max_bytes=max_bytes, max_gap_bytes=max_gap_bytes
+        )
+
+    monkeypatch.setattr(s7_driver_module, "build_batches", counting_build)
+    await driver.read_many(["p0", "p1"])
+    await driver.read_many(["p0", "p1"])
+    assert batch_calls == 1
+
+    fake_client._pdu = 240
+    await driver.read_many(["p0", "p1"])
+    assert batch_calls == 2
+
+    for index in range(MAX_BATCH_CACHE_ENTRIES + 2):
+        await driver.read_many([f"p{index}"])
+    assert len(driver._batch_cache) == MAX_BATCH_CACHE_ENTRIES
+
+    driver.load_points(specs[:1])
+    assert driver._batch_cache == {}

@@ -111,15 +111,6 @@ def group_by_interval(
     return sorted(groups.items())
 
 
-def publish_interval_ms(resolved: Sequence[ResolvedPoint]) -> int:
-    """计算受下限约束的目标发布周期。
-
-    Args: resolved。
-    """
-    fastest = min(item.point.sampling_interval_ms for item in resolved)
-    return max(fastest, MIN_PUBLISH_INTERVAL_MS)
-
-
 def merge_handles(
     batch: Sequence[ResolvedPoint], handles: Sequence[object]
 ) -> tuple[dict[str, int], list[RejectedPoint]]:
@@ -327,6 +318,9 @@ class OpcuaDriver:
             if client is not None:
                 await close_session(client, self._connection.timeouts)
 
+    def revoke(self) -> None:
+        """响应租约撤销通知；OPC UA 回调由会话层切断并在断连时关闭。"""
+
     async def healthcheck(self) -> None:
         """检查会话与订阅健康状态。"""
         client = self._require_client()
@@ -350,13 +344,15 @@ class OpcuaDriver:
         resolved, rejected = resolve_points(points)
         if not resolved:
             return SubscribeResult(accepted=(), rejected=tuple(rejected))
-        subscription = await self._ensure_subscription(resolved, on_value)
+        subscription, notifier = await self._ensure_subscription(
+            resolved, on_value
+        )
         accepted: list[str] = []
         for interval_ms, batch in group_by_interval(resolved):
             for start in range(0, len(batch), MAX_NODES_PER_READ):
                 chunk = batch[start : start + MAX_NODES_PER_READ]
                 taken, refused = await self._subscribe_batch(
-                    subscription, chunk, interval_ms
+                    subscription, notifier, chunk, interval_ms
                 )
                 accepted.extend(taken)
                 rejected.extend(refused)
@@ -479,7 +475,7 @@ class OpcuaDriver:
 
     async def _ensure_subscription(
         self, resolved: Sequence[ResolvedPoint], on_value: ValueSink
-    ) -> Subscription:
+    ) -> tuple[Subscription, DataChangeNotifier]:
         """确保订阅存在并按需调整发布周期。
 
         Args: resolved, on_value。
@@ -490,16 +486,18 @@ class OpcuaDriver:
                 await self._update_publish_interval(
                     self._subscription, target_ms
                 )
-            return self._subscription
+            return self._subscription, self._notifier
         client = self._require_client()
-        self._notifier = DataChangeNotifier(sink=on_value, clock=self._clock)
+        notifier = DataChangeNotifier(sink=on_value, clock=self._clock)
         async with asyncio.timeout(self._connection.timeouts.request_s):
-            self._subscription = await client.create_subscription(
+            subscription = await client.create_subscription(
                 target_ms,
-                cast("SubscriptionHandler", self._notifier),
+                cast("SubscriptionHandler", notifier),
             )
+        self._notifier = notifier
+        self._subscription = subscription
         self._publish_interval_ms = target_ms
-        return self._subscription
+        return subscription, notifier
 
     def _target_publish_interval_ms(
         self, resolved: Sequence[ResolvedPoint]
@@ -546,19 +544,18 @@ class OpcuaDriver:
     async def _subscribe_batch(
         self,
         subscription: Subscription,
+        notifier: DataChangeNotifier,
         batch: Sequence[ResolvedPoint],
         interval_ms: int,
     ) -> tuple[list[str], list[RejectedPoint]]:
         """订阅同周期点位批次并触发初值读取。
 
-        Args: subscription, batch, interval_ms。
+        Args: subscription, notifier, batch, interval_ms。
         """
         client = self._require_client()
         nodes = [client.get_node(item.node_id) for item in batch]
-        notifier = self._notifier
-        if notifier is not None:
-            for item in batch:
-                notifier.stage(item.node_id.to_string(), item.point.point_code)
+        for item in batch:
+            notifier.stage(item.node_id.to_string(), item.point.point_code)
         try:
             async with asyncio.timeout(self._connection.timeouts.request_s):
                 raw: object = await subscription.subscribe_data_change(
@@ -567,22 +564,20 @@ class OpcuaDriver:
                     sampling_interval=ua.Duration(interval_ms),
                 )
         except BaseException:
-            if notifier is not None:
-                for item in batch:
-                    notifier.forget(item.point.point_code)
+            for item in batch:
+                notifier.forget(item.point.point_code)
             raise
         accepted, rejected = merge_handles(batch, _as_sequence(raw))
         self._handles.update(accepted)
-        if notifier is not None:
-            for item in rejected:
-                notifier.forget(item.point_code)
-            notifier.confirm(list(accepted))
-            await read_initial(
-                list(accepted),
-                read_many=self.read_many,
-                notifier=notifier,
-                batch_size=MAX_NODES_PER_READ,
-            )
+        for item in rejected:
+            notifier.forget(item.point_code)
+        notifier.confirm(list(accepted))
+        await read_initial(
+            list(accepted),
+            read_many=self.read_many,
+            notifier=notifier,
+            batch_size=MAX_NODES_PER_READ,
+        )
         return list(accepted), rejected
 
     def _nodes_for(

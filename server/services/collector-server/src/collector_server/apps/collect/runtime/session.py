@@ -172,9 +172,7 @@ class SourceSession:
         self._stopped.set()
         self._poll_generation += 1
         self._is_online = False
-        revoke = getattr(self._driver, "revoke", None)
-        if callable(revoke):
-            revoke()
+        self._driver.revoke()
 
     def bind_point_invalidation(
         self, invalidate: Callable[[str], None]
@@ -247,7 +245,9 @@ class SourceSession:
         await self._reporter.report(self._status(STATE_CONNECTING))
         if self._stopped.is_set():
             return
-        self._loaded_count = self._driver.load_points(specs_of(self._source))
+        opened_source = self._source
+        opened_specs = specs_of(opened_source)
+        self._loaded_count = self._driver.load_points(opened_specs)
         is_empty_allowed = (
             self._driver.capabilities.is_empty_source_connection_supported
         )
@@ -258,26 +258,36 @@ class SourceSession:
             return
         self._is_online = True
         async with self._attach_lock:
-            await self._attach()
+            await self._attach(preloaded=(opened_source, opened_specs))
         if self._is_online and not self._stopped.is_set():
             await self._reporter.report(self._status(STATE_ONLINE))
 
-    async def _attach(self) -> bool:
-        """按驱动能力与配置挂载订阅或轮询，返回是否因空源需退场。"""
+    async def _attach(
+        self,
+        *,
+        preloaded: tuple[PlanSource, Sequence[PointSpec]] | None = None,
+    ) -> bool:
+        """按驱动能力与配置挂载订阅或轮询，返回是否因空源需退场。
+
+        Args: preloaded。
+        """
         if not self._is_online or self._stopped.is_set():
             return False
-        specs = specs_of(self._source)
-        self._loaded_count = self._driver.load_points(specs)
-        is_empty_allowed = (
-            self._driver.capabilities.is_empty_source_connection_supported
-        )
-        if self._loaded_count == 0 and not is_empty_allowed:
-            self._is_online = False
-            self._pending_failure = NoReadablePoints(
-                "这个数据源没有可读取的有效点位"
+        if preloaded is not None and preloaded[0] is self._source:
+            specs = preloaded[1]
+        else:
+            specs = specs_of(self._source)
+            self._loaded_count = self._driver.load_points(specs)
+            is_empty_allowed = (
+                self._driver.capabilities.is_empty_source_connection_supported
             )
-            self._watch_wakeup.set()
-            return True
+            if self._loaded_count == 0 and not is_empty_allowed:
+                self._is_online = False
+                self._pending_failure = NoReadablePoints(
+                    "这个数据源没有可读取的有效点位"
+                )
+                self._watch_wakeup.set()
+                return True
         if self._wants_subscribe():
             await self._subscribe(
                 [
@@ -442,13 +452,6 @@ class SourceSession:
         finally:
             async with self._attach_lock:
                 self._subscribed.clear()
-
-    async def _pause(self, delay_s: float) -> None:
-        """等待指定时长或在收到停止信号时提前返回。
-
-        Args: delay_s。
-        """
-        await _wait_events((self._stopped,), delay_s)
 
     async def _pause_backoff(self, delay_s: float) -> bool:
         """执行退避等待，若被点位变更提前唤醒则返回 True。

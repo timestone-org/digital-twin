@@ -49,6 +49,7 @@ CAPABILITIES = DriverCapabilities(  # 驱动能力声明
 )
 MAX_REGISTERS = 125  # 单次读取寄存器上限
 MAX_BITS = 2000  # 单次读取位数量上限
+MAX_BATCH_CACHE_ENTRIES = 16  # 读批次缓存条目上限
 KNOWN_OPTIONS = frozenset(  # 支持的连接配置项
     {
         "byte_order",
@@ -96,12 +97,13 @@ class ModbusClient(Protocol):
         ...
 
 
-def build_client(connection: DriverConnection) -> ModbusClient:
-    """按受控目标地址创建异步客户端。
+def _client_for_target(
+    host: str, port: int, connection: DriverConnection
+) -> ModbusClient:
+    """按已校验的主机与端口创建 Modbus TCP 异步客户端。
 
-    Args: connection。
+    Args: host, port, connection。
     """
-    host, port = _authorized_target(connection)
     return cast(
         ModbusClient,
         AsyncModbusTcpClient(
@@ -112,6 +114,15 @@ def build_client(connection: DriverConnection) -> ModbusClient:
             reconnect_delay=0,
         ),
     )
+
+
+def build_client(connection: DriverConnection) -> ModbusClient:
+    """按受控目标地址创建异步客户端。
+
+    Args: connection。
+    """
+    host, port = _authorized_target(connection)
+    return _client_for_target(host, port, connection)
 
 
 def _authorized_target(connection: DriverConnection) -> tuple[str, int]:
@@ -172,12 +183,13 @@ class ModbusTcpDriver:
         self._connection = connection
         self._config_error: AddressInvalid | None = None
         try:
-            self._options = _options(connection)
+            self._options = _Options(connection)
         except AddressInvalid as error:
             self._config_error = error
             self._options = _Options.defaults()
         self._client = client
         self._points: dict[str, ModbusPoint] = {}
+        self._batch_cache: dict[tuple[str, ...], tuple[ReadBatch, ...]] = {}
         self._io_lock = asyncio.Lock()
         self._last_transport_error: BaseException | None = None
         self._is_revoked = False
@@ -219,6 +231,7 @@ class ModbusTcpDriver:
                     point_code=point.point_code,
                 )
         self._points = parsed
+        self._batch_cache.clear()
         self._poll_sequence = 0
         self._batch_polled_at.clear()
         return len(parsed)
@@ -229,11 +242,11 @@ class ModbusTcpDriver:
             raise DriverNotConnected("采集租约已经失效")
         if self._config_error is not None:
             raise self._config_error
-        _authorized_target(self._connection)
+        host, port = _authorized_target(self._connection)
         if self._connection.username or self._connection.password:
             raise AddressInvalid("Modbus TCP 首版不接受账号口令")
         if self._client is None:
-            self._client = build_client(self._connection)
+            self._client = _client_for_target(host, port, self._connection)
         limiter = self._connection.request_limiter
         acquired = False
         try:
@@ -252,6 +265,7 @@ class ModbusTcpDriver:
         finally:
             if limiter is not None and acquired:
                 limiter.release()
+        self._batch_cache.clear()
         self._last_transport_error = None
 
     async def disconnect(self) -> None:
@@ -301,16 +315,7 @@ class ModbusTcpDriver:
             for code in point_codes
             if code not in self._points
         }
-        selected = [
-            self._points[code]
-            for code in dict.fromkeys(point_codes)
-            if code in self._points
-        ]
-        batches = build_batches(
-            selected,
-            max_registers=self._options.max_registers,
-            max_bits=self._options.max_bits,
-        )
+        batches = self._batches_for(point_codes)
         if not batches:
             return [result.get(code) for code in point_codes]
         selected_batches = self._select_batches(batches)
@@ -325,6 +330,29 @@ class ModbusTcpDriver:
             await self._read_into(batch, result)
         return [result.get(code) for code in point_codes]
 
+    def _batches_for(self, point_codes: Sequence[str]) -> tuple[ReadBatch, ...]:
+        """按点位编码顺序查找或构建并缓存读取批次。
+
+        Args: point_codes。
+        """
+        key = tuple(
+            code for code in dict.fromkeys(point_codes) if code in self._points
+        )
+        if not key:
+            return ()
+        cached = self._batch_cache.get(key)
+        if cached is not None:
+            return cached
+        batches = build_batches(
+            [self._points[code] for code in key],
+            max_registers=self._options.max_registers,
+            max_bits=self._options.max_bits,
+        )
+        if len(self._batch_cache) >= MAX_BATCH_CACHE_ENTRIES:
+            del self._batch_cache[next(iter(self._batch_cache))]
+        self._batch_cache[key] = batches
+        return batches
+
     async def _probe(self) -> None:
         """校验连接状态并对已加载点位执行可达性探测。"""
         if self._is_revoked:
@@ -335,11 +363,7 @@ class ModbusTcpDriver:
             raise DriverNotConnected("Modbus TCP 连接已断开")
         if not self._points:
             return
-        batches = build_batches(
-            list(self._points.values()),
-            max_registers=self._options.max_registers,
-            max_bits=self._options.max_bits,
-        )
+        batches = self._batches_for(tuple(self._points))
         if not batches:
             return
         try:
@@ -514,14 +538,6 @@ class _Options:
     def defaults(cls) -> "_Options":
         """返回默认连接参数占位实例。"""
         return cls(DriverConnection(endpoint="modbus.tcp://127.0.0.1:502"))
-
-
-def _options(connection: DriverConnection) -> _Options:
-    """构造连接选项对象。
-
-    Args: connection。
-    """
-    return _Options(connection)
 
 
 def _integer(

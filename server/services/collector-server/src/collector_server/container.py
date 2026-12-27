@@ -4,6 +4,8 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from redis.asyncio import Redis
+
 from collector_server.apps.collect import tuning
 from collector_server.apps.collect.archive.buffer import (
     ArchiveBuffer,
@@ -48,6 +50,7 @@ from collector_server.apps.collect.services import (
 )
 from collector_server.commands import RedisCommandTransport
 from collector_server.lease import RedisLease
+from collector_server.redis_client import open_redis
 from collector_server.settings import DB_SCHEMA, Settings
 from collector_server.snapshot import RedisSnapshotStore
 from collector_server.stream import RedisArchiveStream
@@ -62,10 +65,15 @@ DRIVER_TIMEOUTS = DriverTimeouts()  # 协议驱动默认超时预算
 class RedisFaces:
     """汇总进程内共享的四类缓存与消息客户端接口。"""
 
+    client: Redis
     lease: RedisLease
     snapshot: RedisSnapshotStore
     stream: RedisArchiveStream
     transport: RedisCommandTransport
+
+    async def close(self) -> None:
+        """关闭共享 Redis 客户端连接资源。"""
+        await self.client.aclose()
 
 
 @dataclass(frozen=True)
@@ -294,26 +302,23 @@ def _build_archive(
 
 
 def _build_redis(settings: Settings) -> RedisFaces:
-    """构建租约、快照、归档流与命令总线客户端集合。Args: settings。"""
-    redis_url = settings.url()
+    """构建共享同一连接池的租约、快照、归档流与命令总线客户端集合。
+
+    Args: settings。
+    """
+    client = open_redis(settings.url(), timeout_s=settings.redis_timeout_s)
     lease = RedisLease(
-        url=redis_url,
+        client=client,
         key=LEASE_KEY,
         token=settings.app_instance,
         ttl_s=LEASE_TTL_S,
-        timeout_s=settings.redis_timeout_s,
     )
     return RedisFaces(
+        client=client,
         lease=lease,
-        snapshot=RedisSnapshotStore(
-            url=redis_url, lease=lease, timeout_s=settings.redis_timeout_s
-        ),
-        stream=RedisArchiveStream(
-            url=redis_url, timeout_s=settings.redis_timeout_s
-        ),
-        transport=RedisCommandTransport(
-            url=redis_url, lease=lease, timeout_s=settings.redis_timeout_s
-        ),
+        snapshot=RedisSnapshotStore(client=client, lease=lease),
+        stream=RedisArchiveStream(client=client),
+        transport=RedisCommandTransport(client=client, lease=lease),
     )
 
 
