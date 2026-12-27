@@ -32,8 +32,8 @@ Writer = Annotated[CallerContext, Depends(require(MANAGE))]
 def get_service(
     container: Annotated[Container, Depends(get_container)],
 ) -> ProjectService:
-    """按请求获取项目服务实例。Args: container。"""
-    return ProjectService(container.database, container.idempotency)
+    """从容器获取项目服务单例。Args: container。"""
+    return container.projects
 
 
 Service = Annotated[ProjectService, Depends(get_service)]

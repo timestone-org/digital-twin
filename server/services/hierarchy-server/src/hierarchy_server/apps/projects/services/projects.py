@@ -5,6 +5,7 @@ import hashlib
 from dataclasses import dataclass
 from uuid import UUID, uuid5
 
+from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hierarchy_server.apps.projects.crud import projects as crud
@@ -26,7 +27,7 @@ from hierarchy_server.apps.projects.schemas.projects import (
 )
 from lib.db import Database
 from lib.errors import ValidationFailed
-from lib.idempotency import IdempotencyStore
+from lib.idempotency import IdempotencyStore, normalize_idempotency_key
 from lib.utils.ids import uuid7
 
 # 幂等创建命名空间
@@ -38,16 +39,6 @@ def _document_digest(document: HierarchyDocument) -> str:
     return hashlib.sha256(
         document.model_dump_json(by_alias=True).encode()
     ).hexdigest()
-
-
-def _normalize_idempotency_key(key: str | None) -> str | None:
-    """校验并规范化幂等键。Args: key。"""
-    if key is None:
-        return None
-    cleaned = key.strip()
-    if not cleaned:
-        raise ValidationFailed("Idempotency-Key 不能为空")
-    return cleaned
 
 
 def meter_count(document: HierarchyDocument) -> int:
@@ -106,6 +97,17 @@ async def require_project(
     return project
 
 
+async def ensure_project_exists(
+    session: AsyncSession, owner: UUID, project_id: UUID
+) -> None:
+    """确认指定账号拥有该项目，不存在时抛出异常。
+
+    Args: session, owner, project_id。
+    """
+    if not await crud.project_exists(session, owner, project_id):
+        raise ProjectMissing("项目不存在或不可访问")
+
+
 @dataclass(frozen=True)
 class ProjectService:
     """提供层级图项目的增删改查、历史查询与版本恢复服务。"""
@@ -143,11 +145,14 @@ class ProjectService:
 
         Args: owner, document, key。
         """
-        cleaned_key = _normalize_idempotency_key(key)
+        cleaned_key = normalize_idempotency_key(key)
         digest = _document_digest(document)
+        executed = False
 
         async def action() -> HierarchyProject:
             """执行单次项目创建操作。"""
+            nonlocal executed
+            executed = True
             return await self._create(
                 owner, document, cleaned_key, digest=digest
             )
@@ -161,6 +166,7 @@ class ProjectService:
         )
         if (
             cleaned_key is not None
+            and not executed
             and _document_digest(project.document) != digest
         ):
             raise RevisionConflict("同一个幂等键不能用于不同的项目内容")
@@ -180,6 +186,7 @@ class ProjectService:
             if key is None
             else uuid5(CREATE_NAMESPACE, f"{owner}:{key}")
         )
+        nodes = meter_count(document)
         async with self.database.session() as session:
             inserted = await crud.insert_project(
                 session,
@@ -188,7 +195,7 @@ class ProjectService:
                     "owner_id": owner,
                     "title": document.title,
                     "revision": 1,
-                    "node_count": meter_count(document),
+                    "node_count": nodes,
                     "document": document.model_dump(mode="json", by_alias=True),
                     "creation_hash": digest,
                 },
@@ -202,7 +209,7 @@ class ProjectService:
                 id=project.id,
                 title=document.title,
                 revision=1,
-                node_count=meter_count(document),
+                node_count=nodes,
                 updated_at=project.created_at,
                 document=document,
             )
@@ -212,35 +219,58 @@ class ProjectService:
     ) -> HierarchyProject:
         """按版本号保存层级图项目。Args: owner, project_id, change。"""
         async with self.database.session() as session:
-            project = await require_project(session, owner, project_id)
-            return await self._replace(session, project, change)
+            return await self._replace(
+                session, owner, project_id, change.revision, change.document
+            )
 
     async def _replace(
-        self, session: AsyncSession, project: Project, change: HierarchySave
+        self,
+        session: AsyncSession,
+        owner: UUID,
+        project_id: UUID,
+        revision: int,
+        document: HierarchyDocument,
     ) -> HierarchyProject:
         """按版本号条件更新项目并记录历史版本。
 
-        Args: session, project, change。
+        Args: session, owner, project_id, revision, document。
         """
-        document = change.document
-        updated = await crud.replace_project(
+        next_revision = revision + 1
+        nodes = meter_count(document)
+        dumped: dict[str, JsonValue] = document.model_dump(
+            mode="json", by_alias=True
+        )
+        updated_at = await crud.replace_project(
             session,
-            project,
-            change.revision,
+            owner,
+            project_id,
+            revision,
             {
                 "title": document.title,
-                "document": document.model_dump(mode="json", by_alias=True),
-                "revision": change.revision + 1,
-                "node_count": meter_count(document),
+                "document": dumped,
+                "revision": next_revision,
+                "node_count": nodes,
             },
         )
-        if not updated:
+        if updated_at is None:
+            await ensure_project_exists(session, owner, project_id)
             raise RevisionConflict(
                 "项目已在其他窗口更新，请保留草稿并重新打开项目"
             )
-        await session.refresh(project)
-        await crud.append_version(session, project)
-        return present(project)
+        await crud.append_version_snapshot(
+            session,
+            project_id=project_id,
+            revision=next_revision,
+            document=dumped,
+        )
+        return HierarchyProject(
+            id=project_id,
+            title=document.title,
+            revision=next_revision,
+            node_count=nodes,
+            updated_at=updated_at,
+            document=document,
+        )
 
     async def delete(self, owner: UUID, project_id: UUID) -> None:
         """删除指定账号拥有的层级图项目。Args: owner, project_id。"""
@@ -256,7 +286,7 @@ class ProjectService:
         """
         before = decode_cursor(cursor)
         async with self.database.session() as session:
-            await require_project(session, owner, project_id)
+            await ensure_project_exists(session, owner, project_id)
             versions = await crud.list_versions(
                 session, project_id, before, limit
             )
@@ -284,7 +314,7 @@ class ProjectService:
         Args: owner, project_id, change。
         """
         async with self.database.session() as session:
-            project = await require_project(session, owner, project_id)
+            await ensure_project_exists(session, owner, project_id)
             version = await crud.find_version(
                 session, project_id, change.target_revision
             )
@@ -292,7 +322,5 @@ class ProjectService:
                 raise ProjectMissing("该历史版本已不存在")
             document = HierarchyDocument.model_validate(version.document)
             return await self._replace(
-                session,
-                project,
-                HierarchySave(revision=change.revision, document=document),
+                session, owner, project_id, change.revision, document
             )

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from hierarchy_server.apps.projects.services.projects import ProjectService
 from hierarchy_server.settings import DB_SCHEMA, Settings
 from lib.cache import Cache
 from lib.db import Database
@@ -16,6 +17,7 @@ class Container:
     database: Database
     cache: Cache
     idempotency: IdempotencyStore
+    projects: ProjectService
 
 
 def build_container(settings: Settings) -> Container:
@@ -27,9 +29,11 @@ def build_container(settings: Settings) -> Container:
         schema_translate_map=settings.db_schema_translate_map((DB_SCHEMA,)),
     )
     cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
+    idempotency = IdempotencyStore(cache, "hierarchy")
     return Container(
         settings=settings,
         database=database,
         cache=cache,
-        idempotency=IdempotencyStore(cache, "hierarchy"),
+        idempotency=idempotency,
+        projects=ProjectService(database, idempotency),
     )
