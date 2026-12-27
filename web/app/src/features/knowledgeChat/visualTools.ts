@@ -2,6 +2,7 @@
  * @fileoverview 流程图与结构化数据图表客户端工具的执行校验与回执解析模块。
  */
 import type { AssistantToolCall } from '@dt/contracts'
+import { toRaw } from 'vue'
 import { readObject, type RunnerStep } from '@/features/ai/turnLoop'
 import { validateMermaidCode } from './mermaidRender'
 
@@ -288,14 +289,70 @@ export function parseChartArtifact(raw: unknown): ChartArtifact | null {
   }
 }
 
+/** 单个工具步骤的可视化产物解析缓存条目。 */
+interface StepArtifactCache<T> {
+  name: string
+  state: RunnerStep['state']
+  output: RunnerStep['output']
+  value: T | null
+}
+
+const diagramStepCache = new WeakMap<
+  RunnerStep,
+  StepArtifactCache<DiagramArtifact>
+>() // 按步骤对象缓存流程图产物解析结果
+const chartStepCache = new WeakMap<
+  RunnerStep,
+  StepArtifactCache<ChartArtifact>
+>() // 按步骤对象缓存数据图表产物解析结果
+
+/**
+ * 按步骤引用复用或重新解析可视化工具产物。
+ * @param step 对话时间线中的工具执行步骤
+ * @param cache 目标产物的弱引用缓存表
+ * @param toolName 期望的工具名称
+ * @param parse 原始回执解析函数
+ */
+function readCachedArtifact<T>(
+  step: RunnerStep,
+  cache: WeakMap<RunnerStep, StepArtifactCache<T>>,
+  toolName: string,
+  parse: (raw: unknown) => T | null,
+): T | null {
+  const rawStep = toRaw(step)
+  const cached = cache.get(rawStep)
+  if (
+    cached !== undefined &&
+    cached.name === step.name &&
+    cached.state === step.state &&
+    cached.output === step.output
+  ) {
+    return cached.value
+  }
+  const value =
+    step.name === toolName && step.state === 'succeeded'
+      ? parse(step.output)
+      : null
+  cache.set(rawStep, {
+    name: step.name,
+    state: step.state,
+    output: step.output,
+    value,
+  })
+  return value
+}
+
 /**
  * 提取成功执行步骤中的流程图产物。
  * @param step 对话时间线中的工具执行步骤
  */
 export function diagramOfStep(step: RunnerStep): DiagramArtifact | null {
-  return step.name === RENDER_DIAGRAM && step.state === 'succeeded'
-    ? parseDiagramArtifact(step.output)
-    : null
+  return readCachedArtifact(
+    step,
+    diagramStepCache,
+    RENDER_DIAGRAM,
+    parseDiagramArtifact,
+  )
 }
 
 /**
@@ -303,7 +360,10 @@ export function diagramOfStep(step: RunnerStep): DiagramArtifact | null {
  * @param step 对话时间线中的工具执行步骤
  */
 export function chartOfStep(step: RunnerStep): ChartArtifact | null {
-  return step.name === RENDER_CHART && step.state === 'succeeded'
-    ? parseChartArtifact(step.output)
-    : null
+  return readCachedArtifact(
+    step,
+    chartStepCache,
+    RENDER_CHART,
+    parseChartArtifact,
+  )
 }

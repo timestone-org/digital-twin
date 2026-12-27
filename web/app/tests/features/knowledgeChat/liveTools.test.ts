@@ -320,6 +320,34 @@ it('failed steps do not become cards', () => {
     }),
   ).toBeNull()
 })
+
+/** 验证相同工具步骤在流式重复渲染中复用已解析点位引用且仅执行一次 JSON.parse。 */
+it('memoizes parsed live point per step reference and refreshes when output changes', () => {
+  const step = {
+    kind: 'client_tool' as const,
+    name: WATCH_POINT,
+    state: 'succeeded' as const,
+    title: '',
+    error: null,
+    output: JSON.stringify(LIVE_POINT),
+  }
+  const parseSpy = vi.spyOn(JSON, 'parse')
+  try {
+    const first = livePointOfStep(step)
+    const second = livePointOfStep(step)
+    expect(first).toEqual(LIVE_POINT)
+    expect(second).toBe(first)
+    expect(parseSpy).toHaveBeenCalledTimes(1)
+
+    step.output = JSON.stringify({ ...LIVE_POINT, name: '新点位名' })
+    const updated = livePointOfStep(step)
+    expect(updated?.name).toBe('新点位名')
+    expect(updated).not.toBe(first)
+    expect(parseSpy).toHaveBeenCalledTimes(2)
+  } finally {
+    parseSpy.mockRestore()
+  }
+})
 /** 验证历史会话回放对实时卡片回执的筛选行为。 */
 describe('history replay', () => {
   /** 验证仅匹配真实查看调用的回执会被恢复为卡片。 */

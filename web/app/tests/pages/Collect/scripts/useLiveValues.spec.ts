@@ -1,7 +1,7 @@
 /** @fileoverview 数据源分片帧的完整合并、逐点心跳与换源隔离契约。 */
 import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, ref, watchEffect } from 'vue'
 
 import {
   useLiveValues,
@@ -122,11 +122,28 @@ describe('整源分片实时值', () => {
   })
 
   /** 验证增量更新指定点位时保留其余点位读数。 */
-  it('第 1001 与 1119 个点位的增量更新保留其余点位', () => {
+  it('第 1001 与 1119 个点位的增量更新保留其余点位', async () => {
     const { state } = mountLive()
     emitFullSource()
+    const initialMap = state.samples.value
+    let untouchedRuns = 0
+    let updatedRuns = 0
+    const stopUntouched = watchEffect(() => {
+      void state.samples.value.get('s1:PT0001')
+      untouchedRuns += 1
+    })
+    const stopUpdated = watchEffect(() => {
+      void state.samples.value.get('s1:PT1001')
+      updatedRuns += 1
+    })
     emit([pointItem(1001, 's1', 40.1), pointItem(1119, 's1', 51.9)])
+    await nextTick()
+    stopUntouched()
+    stopUpdated()
 
+    expect(state.samples.value).toBe(initialMap)
+    expect(untouchedRuns).toBe(1)
+    expect(updatedRuns).toBe(2)
     expect(state.samples.value.size).toBe(1119)
     expect(state.samples.value.get('s1:PT1001')).toMatchObject({ value: 40.1 })
     expect(state.samples.value.get('s1:PT1119')).toMatchObject({ value: 51.9 })

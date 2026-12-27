@@ -1,8 +1,8 @@
 /** @fileoverview 管理数据源点位实时值的订阅、切换清理与新鲜度状态。 */
 import {
   onBeforeUnmount,
-  ref,
   shallowReactive,
+  shallowRef,
   watch,
   type Ref,
   type ComputedRef,
@@ -29,7 +29,8 @@ export interface LiveValues {
  */
 export function useLiveValues(sourceId: Ref<string>): LiveValues {
   const channel = useRealtimeChannel()
-  const samples = ref(new Map<string, PointSample>())
+  const samplesMap = shallowReactive(new Map<string, PointSample>())
+  const samples = shallowRef<Map<string, PointSample>>(samplesMap)
   const lastGood = shallowReactive(new Map<string, PointReadingSample>())
   const freshness = useSampleFreshness(channel.isConnected)
   let unsubscribe: (() => void) | null = null
@@ -46,17 +47,16 @@ export function useLiveValues(sourceId: Ref<string>): LiveValues {
    */
   function start(id: string): void {
     stop()
-    samples.value = new Map()
+    samplesMap.clear()
     lastGood.clear()
     freshness.reset()
     if (id === '') return
     unsubscribe = channel.subscribe(collectTopic(id), (payload) => {
       if (sourceId.value !== id) return
-      const next = new Map(samples.value)
       const keys: string[] = []
       for (const { nodeKey, sample } of decodePointItems(payload)) {
         if (!nodeKey.startsWith(`${id}:`)) continue
-        next.set(nodeKey, sample)
+        samplesMap.set(nodeKey, sample)
         if (
           sample.state === 'ok' &&
           sample.quality === 'good' &&
@@ -68,8 +68,7 @@ export function useLiveValues(sourceId: Ref<string>): LiveValues {
         }
         keys.push(nodeKey)
       }
-      freshness.mark(keys)
-      samples.value = next
+      if (keys.length > 0) freshness.mark(keys)
     })
   }
 

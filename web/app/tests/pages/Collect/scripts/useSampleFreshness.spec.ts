@@ -25,5 +25,12 @@ it('每秒走一下表但成员没变时，staleKeys 还是同一个集合且能
   const stale = state.staleKeys.value
   await vi.advanceTimersByTimeAsync(1000)
   expect(state.staleKeys.value).toBe(stale)
+  state.mark(['a'])
+  expect(state.staleKeys.value.size).toBe(0)
+  const recovered = state.staleKeys.value
+  state.mark(['a', 'b'])
+  expect(state.staleKeys.value).toBe(recovered)
+  state.reset()
+  expect(state.staleKeys.value).toBe(recovered)
   wrapper.unmount()
 })
