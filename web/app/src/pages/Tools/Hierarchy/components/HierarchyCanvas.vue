@@ -22,9 +22,7 @@ const pointer = useCanvasPointer(
 )
 const { nodes, guides, selectionBox, connection, snap, showGuides } = pointer
 
-const view = computed(
-  () => props.editor.document.value?.viewport ?? { x: 0, y: 0, zoom: 1 },
-)
+const view = computed(() => props.editor.viewport.value)
 
 const transform = computed(
   () =>
@@ -71,8 +69,7 @@ function onPort(id: string, side: 'in' | 'out', event: PointerEvent) {
  * @param value 目标视口状态
  */
 function setView(value: typeof view.value) {
-  const document = props.editor.document.value
-  if (document) props.editor.commit({ ...document, viewport: value }, false)
+  props.editor.setViewport(value)
 }
 
 /**

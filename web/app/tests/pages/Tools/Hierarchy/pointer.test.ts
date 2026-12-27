@@ -1,5 +1,5 @@
 /** @fileoverview 画布拖动、多选、端口连线与视口几何契约。 */
-import { ref, shallowRef } from 'vue'
+import { nextTick, ref, shallowRef, watch } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useToast } from '@dt/ui'
 import { useHierarchyDocument } from '../../../../src/pages/Tools/Hierarchy/scripts/useHierarchyDocument'
@@ -190,4 +190,46 @@ it('⚠ 适应全部不缩到看不清：内容太大时停在 40%，顶端对�
   const right = 100 + 39 * 300 + 208
   expect(view.x).toBeCloseTo((1000 - (right + 100) * 0.4) / 2)
   expect(view.y).toBeCloseTo(40 - 60 * 0.4)
+})
+
+/** 验证画布平移与视口更新不触发整文档序列化与文档引用变更。 */
+it('平移与视口更新零 JSON.stringify 且不触发 document 订阅重建', async () => {
+  const {
+    state: { editor, pointer, frame },
+    wrapper,
+  } = setup()
+  let docChanges = 0
+  watch(editor.document, () => {
+    docChanges += 1
+  })
+  const stringifySpy = vi.spyOn(JSON, 'stringify')
+  try {
+    pointer.backgroundDown(event(10, 10))
+    pointer.move(event(70, 40))
+    pointer.move(event(110, 80))
+    pointer.finish(event(110, 80))
+    editor.setViewport({ x: 100, y: 70, zoom: 1 })
+    editor.commit(
+      {
+        ...required(editor.document.value),
+        viewport: { x: 120, y: 90, zoom: 1.5 },
+      },
+      false,
+    )
+    editor.commit(required(editor.document.value), false)
+    await nextTick()
+
+    expect(stringifySpy).not.toHaveBeenCalled()
+    expect(docChanges).toBe(0)
+    expect(editor.viewport.value).toEqual({ x: 120, y: 90, zoom: 1.5 })
+    expect(editor.document.value?.viewport).toEqual({
+      x: 120,
+      y: 90,
+      zoom: 1.5,
+    })
+  } finally {
+    stringifySpy.mockRestore()
+    frame.remove()
+    wrapper.unmount()
+  }
 })

@@ -77,8 +77,10 @@ export class Controller {
    */
   point = (event: PointerEvent): Pointer | null => {
     const bounds = this.state.frame.value?.getBoundingClientRect(),
-      view = this.state.editor.value.document.value?.viewport
-    return bounds && view ? canvasPoint(event, bounds, view) : null
+      document = this.state.editor.value.document.value
+    return bounds && document
+      ? canvasPoint(event, bounds, this.state.editor.value.viewport.value)
+      : null
   }
   /**
    * 启动并捕获指定类型的指针手势。
@@ -97,7 +99,7 @@ export class Controller {
       start,
       screen: { x: event.clientX, y: event.clientY },
       original: document.nodes,
-      viewport: document.viewport,
+      viewport: this.state.editor.value.viewport.value,
     }
   }
   /**
@@ -180,19 +182,11 @@ export class Controller {
     if (this.state.connection.value) this.state.cursor.value = current
     if (!value) return
     if (value.kind === 'pan') {
-      const document = this.state.editor.value.document.value
-      if (document)
-        this.state.editor.value.commit(
-          {
-            ...document,
-            viewport: {
-              ...value.viewport,
-              x: value.viewport.x + event.clientX - value.screen.x,
-              y: value.viewport.y + event.clientY - value.screen.y,
-            },
-          },
-          false,
-        )
+      this.state.editor.value.setViewport({
+        ...value.viewport,
+        x: value.viewport.x + event.clientX - value.screen.x,
+        y: value.viewport.y + event.clientY - value.screen.y,
+      })
     } else if (value.kind === 'select') this.state.boxEnd.value = current
     else this.moveSelection(value, current)
   }

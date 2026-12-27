@@ -438,6 +438,17 @@ function inlinePlaceholder(
   return unit ? `${expr}${unit}` : expr
 }
 
+/** 已渲染的节点视图快照，用于按字段与引用比对跳过无效重绘。 */
+interface RenderedSnapshot {
+  path: string
+  signature: string
+  period: string | null
+  value: NodeValue | null
+  orientation: string
+  size: string
+  colKey: string
+}
+
 /** 单个业务节点视图实例的内部状态。 */
 interface ViewState {
   props: NodeViewRendererProps
@@ -445,7 +456,9 @@ interface ViewState {
   attrs: Record<string, unknown>
   dom: HTMLElement
   body: HTMLElement
-  rendered: string
+  lastAttrs: Record<string, unknown> | null
+  lastSignature: string
+  rendered: RenderedSnapshot | null
 }
 
 /**
@@ -508,36 +521,80 @@ function renderBlock(
 }
 
 /**
- * 构造用于判断视图是否需要重绘的键。
+ * 按属性对象引用复用节点指纹，避免属性未变时重复序列化。
+ * @param state 节点视图状态
+ */
+function cachedSignature(state: ViewState): string {
+  if (state.lastAttrs !== state.attrs) {
+    state.lastAttrs = state.attrs
+    state.lastSignature = nodeSignature(state.type, state.attrs)
+  }
+  return state.lastSignature
+}
+
+/**
+ * 构造数据表格关联列定义的轻量指纹字符串。
+ * @param state 节点视图状态
+ * @param context 页面与数据源元信息上下文
+ */
+function columnSnapshotKey(
+  state: ViewState,
+  context: BusinessNodeContext | null,
+): string {
+  const source = readText(state.attrs, 'table')
+  const columns = source ? context?.columnsOf?.(source) : undefined
+  if (!columns || columns.length === 0) return ''
+  return columns.map((column) => `${column.key}:${column.name}`).join('\u001f')
+}
+
+/**
+ * 比较两次节点渲染快照是否完全一致。
+ * @param left 上一次渲染快照
+ * @param right 本次候选渲染快照
+ */
+function sameSnapshot(
+  left: RenderedSnapshot | null,
+  right: RenderedSnapshot,
+): boolean {
+  return (
+    left !== null &&
+    left.path === right.path &&
+    left.signature === right.signature &&
+    left.period === right.period &&
+    left.value === right.value &&
+    left.orientation === right.orientation &&
+    left.size === right.size &&
+    left.colKey === right.colKey
+  )
+}
+
+/**
+ * 组装用于判断视图是否需要重绘的渲染快照。
  * @param state 节点视图状态
  * @param path 节点文档路径
  * @param signature 节点属性指纹
- * @param previewPeriod 试算报告期
+ * @param period 试算报告期
  * @param value 节点试算结果
  * @param context 页面与数据源元信息上下文
  */
-function buildRenderCacheKey(
+function buildRenderSnapshot(
   state: ViewState,
   path: string,
   signature: string,
-  previewPeriod: string | null,
+  period: string | null,
   value: NodeValue | null,
   context: BusinessNodeContext | null,
-): string {
+): RenderedSnapshot {
   const page = context?.page?.()
-  const source = readText(state.attrs, 'table')
-  const colNames = source
-    ? (context?.columnsOf?.(source)?.map((c) => `${c.key}:${c.name}`) ?? [])
-    : []
-  return JSON.stringify([
+  return {
     path,
     signature,
-    previewPeriod,
+    period,
     value,
-    page?.orientation ?? 'portrait',
-    page?.size ?? 'A4',
-    colNames,
-  ])
+    orientation: page?.orientation ?? 'portrait',
+    size: page?.size ?? 'A4',
+    colKey: columnSnapshotKey(state, context),
+  }
 }
 
 /**
@@ -553,14 +610,14 @@ function refresh(
 ): void {
   const pos = state.props.getPos()
   const preview = store?.current() ?? null
-  const signature = nodeSignature(state.type, state.attrs)
+  const signature = cachedSignature(state)
   const path =
     pos === undefined ? '' : nodePath(state.props.editor.state.doc, pos)
   const nodeId = readText(state.attrs, 'node_id')
   const value = path
     ? previewValue(preview, path, signature, nodeId || undefined)
     : null
-  const key = buildRenderCacheKey(
+  const snapshot = buildRenderSnapshot(
     state,
     path,
     signature,
@@ -568,8 +625,8 @@ function refresh(
     value,
     context,
   )
-  if (key === state.rendered) return
-  state.rendered = key
+  if (sameSnapshot(state.rendered, snapshot)) return
+  state.rendered = snapshot
   if (INLINE.has(state.type)) renderInline(state, value)
   else renderBlock(state, value, context)
   const label = LABELS[state.type] ?? state.type
@@ -615,7 +672,9 @@ export function createBusinessNodeView(
       attrs: props.node.attrs,
       dom,
       body,
-      rendered: '',
+      lastAttrs: null,
+      lastSignature: '',
+      rendered: null,
     }
     dom.addEventListener('click', () => openNode(props, dom))
     dom.addEventListener('keydown', (event) => {

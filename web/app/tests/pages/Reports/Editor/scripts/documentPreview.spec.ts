@@ -190,3 +190,68 @@ it('前面插入段落后路径变化，无 node_id 的节点不会错拿别处�
     '{能耗}kWh',
   ])
 })
+
+/** 验证试算结果与上下文未变时刷新节点视图不执行 JSON.stringify 也不重复重绘。 */
+it('业务节点在输入未变化时复用指纹与渲染快照，零序列化跳过重绘', async () => {
+  let orientation: 'portrait' | 'landscape' = 'portrait'
+  let colName = '电量'
+  const store = createPreviewStore()
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const editor = new Editor({
+    element: host,
+    extensions: [
+      Node.create({ name: 'doc', topNode: true, content: 'block+' }),
+      Node.create({
+        name: 'paragraph',
+        content: 'inline*',
+        group: 'block',
+        renderHTML: () => ['p', 0],
+      }),
+      Node.create({ name: 'text', group: 'inline' }),
+      ...createBusinessExtensions(store, {
+        page: () => ({ orientation, size: 'A4' }),
+        columnsOf: (source) =>
+          source === 'energy'
+            ? [{ key: 'e', name: colName, dataType: 'number' }]
+            : [],
+      }),
+    ],
+    content: DOC,
+  })
+  editors.push(editor)
+
+  store.set({
+    period: '2026-09',
+    signatures: previewSignatures(current(editor)),
+    nodes: {
+      'content.2': {
+        kind: 'line',
+        title: '趋势',
+        categories: ['09-01'],
+        series: [{ name: '电量', points: [], values: ['1'] }],
+      },
+    },
+  })
+  await flushPromises()
+  expect(chart.setOption).toHaveBeenCalledTimes(1)
+
+  const stringifySpy = vi.spyOn(JSON, 'stringify')
+  try {
+    store.refresh()
+    store.refresh()
+    expect(stringifySpy).not.toHaveBeenCalled()
+    expect(chart.setOption).toHaveBeenCalledTimes(1)
+
+    colName = '总电量'
+    store.refresh()
+    expect(
+      host.querySelector('[data-report-node="dsTable"]')?.textContent,
+    ).toContain('总电量')
+    orientation = 'landscape'
+    store.refresh()
+    expect(stringifySpy).not.toHaveBeenCalled()
+  } finally {
+    stringifySpy.mockRestore()
+  }
+})
