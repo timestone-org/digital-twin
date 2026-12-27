@@ -12,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    PrivateAttr,
     TypeAdapter,
     ValidationError,
     model_validator,
@@ -57,6 +58,10 @@ _CLOUD_METADATA_ADDRESSES = frozenset(  # 禁止访问的云元数据地址集�
         ipaddress.ip_address("fd00:ec2::254"),
     }
 )
+# 字符串映射 JSON 校验适配器
+_STRING_MAP_ADAPTER: TypeAdapter[dict[str, str]] = TypeAdapter(dict[str, str])
+# 通用 JSON 值校验适配器
+_JSON_VALUE_ADAPTER: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 
 
 def _is_sensitive(name: str) -> bool:
@@ -153,7 +158,7 @@ def read_string_map(value: str) -> dict[str, str]:
     if len(value.encode()) > MAX_CONFIG_BYTES:
         raise ValueError("HTTP 请求配置超过大小上限")
     try:
-        fields = TypeAdapter(dict[str, str]).validate_json(value, strict=True)
+        fields = _STRING_MAP_ADAPTER.validate_json(value, strict=True)
     except ValidationError as error:
         raise ValueError("HTTP 参数必须是字符串键值 JSON 对象") from error
     if len(fields) > MAX_REQUEST_FIELDS:
@@ -204,6 +209,8 @@ class HttpOptions(BaseModel):
     )
     token_endpoint: str | None = None
     scope: str | None = Field(default=None, max_length=1024)
+    _parsed_headers: tuple[tuple[str, str], ...] = PrivateAttr(default=())
+    _parsed_query: tuple[tuple[str, str], ...] = PrivateAttr(default=())
 
     @classmethod
     def from_options(cls, options: Mapping[str, str]) -> Self:
@@ -217,12 +224,12 @@ class HttpOptions(BaseModel):
             raise ValueError("HTTP 请求配置不合法") from error
 
     def headers(self) -> dict[str, str]:
-        """解析并返回自定义请求头映射。"""
-        return read_string_map(self.headers_json)
+        """返回自定义请求头映射副本。"""
+        return dict(self._parsed_headers)
 
     def query(self) -> dict[str, str]:
-        """解析并返回查询参数映射。"""
-        return read_string_map(self.query_json)
+        """返回查询参数映射副本。"""
+        return dict(self._parsed_query)
 
     def body(self) -> JsonValue:
         """解析并返回请求体 JSON 值。"""
@@ -230,8 +237,7 @@ class HttpOptions(BaseModel):
             return None
         if len(self.body_json.encode()) > MAX_CONFIG_BYTES:
             raise ValueError("HTTP 请求 JSON 超过大小上限")
-        adapter: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
-        return adapter.validate_json(self.body_json)
+        return _JSON_VALUE_ADAPTER.validate_json(self.body_json)
 
     @model_validator(mode="after")
     def validate_request(self) -> Self:
@@ -247,9 +253,13 @@ class HttpOptions(BaseModel):
             "transfer-encoding",
         ):
             raise ValueError("HTTP API Key 不允许使用此请求头")
-        self._validate_headers()
-        if any(_is_sensitive(name) for name in self.query()):
+        headers = read_string_map(self.headers_json)
+        self._validate_headers(headers)
+        self._parsed_headers = tuple(headers.items())
+        query = read_string_map(self.query_json)
+        if any(_is_sensitive(name) for name in query):
             raise ValueError("HTTP 查询参数禁止保存认证秘密")
+        self._parsed_query = tuple(query.items())
         if self.body_json is not None and self.method != "POST":
             raise ValueError("HTTP 请求体只能用于 POST 查询")
         _validate_public_json(self.body())
@@ -261,9 +271,11 @@ class HttpOptions(BaseModel):
             raise ValueError("token_endpoint 和 scope 只用于 OAuth2")
         return self
 
-    def _validate_headers(self) -> None:
-        """校验自定义请求头名称、字符范围及敏感头限制。"""
-        headers = self.headers()
+    def _validate_headers(self, headers: Mapping[str, str]) -> None:
+        """校验自定义请求头名称、字符范围及敏感头限制。
+
+        Args: headers。
+        """
         if len({name.casefold() for name in headers}) != len(headers):
             raise ValueError("HTTP 请求头不能重复")
         for name, value in headers.items():
