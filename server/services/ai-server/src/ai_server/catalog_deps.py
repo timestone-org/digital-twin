@@ -3,17 +3,16 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_server.catalog_container import Container
-from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import (
     REQUIRED_CODES_ATTR,
     REQUIRED_MODE_ATTR,
     build_auth_deps,
 )
-from lib.web.write_gate import WriteGate
+from lib.web.write_gate import WriteGate, get_idempotency_key
 
 __all__ = [
     "REQUIRED_CODES_ATTR",
@@ -57,16 +56,6 @@ async def get_session(
 ) -> AsyncSession:
     """在响应发送前完成请求事务。Args: session。"""
     return session
-
-
-def get_idempotency_key(
-    idempotency_key: Annotated[str | None, Header()] = None,
-) -> str | None:
-    """提取并校验请求幂等键。
-
-    Args: idempotency_key。
-    """
-    return normalize_idempotency_key(idempotency_key)
 
 
 def _signing_secret_of(request: Request) -> str:

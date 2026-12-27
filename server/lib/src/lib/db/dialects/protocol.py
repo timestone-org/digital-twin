@@ -8,7 +8,6 @@ from typing import Any, Protocol, runtime_checkable
 
 from sqlalchemy.sql import ColumnElement
 
-from lib.db.errors import ClassifiedDbError
 from lib.db.namespace import NamespaceMode
 
 
@@ -47,16 +46,7 @@ class DialectCapabilities:
     """声明关系型数据库方言的原生能力与限制边界。"""
 
     has_returning: bool
-    has_partial_index: bool
-    has_nulls_not_distinct: bool
-    has_native_array: bool
     has_advisory_xact_lock: bool
-    has_skip_locked: bool
-    has_key_share_lock: bool
-    has_transactional_ddl: bool
-    has_concurrent_index: bool
-    max_identifier_length: int
-    max_bind_params: int
     default_namespace_mode: NamespaceMode
 
 
@@ -109,33 +99,10 @@ class RelationalDialectAdapter(Protocol):
         """
         ...
 
-    def classify_error(self, error: BaseException) -> ClassifiedDbError:
-        """将驱动异常归一化为统一数据库错误分类。
-
-        Args: error。
-        """
-        ...
-
     def ensure_namespace_sql(self, namespace: str) -> str:
         """返回幂等创建物理命名空间的 DDL 语句。
 
         Args: namespace。
-        """
-        ...
-
-    def drop_namespace_sql(self, namespace: str) -> str:
-        """返回删除物理命名空间的 DDL 语句。
-
-        Args: namespace。
-        """
-        ...
-
-    def read_only_transaction_sql(
-        self, *, is_repeatable_read: bool = False
-    ) -> str:
-        """返回开启只读事务的方言语句。
-
-        Args: is_repeatable_read。
         """
         ...
 

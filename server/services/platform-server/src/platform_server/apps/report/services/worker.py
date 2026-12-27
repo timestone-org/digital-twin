@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from multiprocessing.process import BaseProcess
 from typing import Protocol, cast
 
+from lib.crypto import SecretCipher
 from lib.errors import AppError, DependencyUnavailable
 from lib.errors.base import FieldError
 from lib.logging import (
@@ -21,7 +22,6 @@ from lib.logging import (
 )
 from lib.objectstore import ObjectStore
 from lib.stream import StreamGroup, StreamLike
-from platform_server.apps.collect.services import CredentialCipher
 from platform_server.apps.dataset.services import Sessions
 from platform_server.apps.report.crud import renders
 from platform_server.apps.report.errors import ReportInvalid
@@ -124,7 +124,7 @@ class WorkerOptions:
     connections: tuple[ReportApiConnection, ...] = ()
     collect_ports: CollectPorts = field(default_factory=CollectPorts)
     settings: Settings | None = None
-    cipher: CredentialCipher | None = None
+    cipher: SecretCipher | None = None
 
 
 class ReportWorker:

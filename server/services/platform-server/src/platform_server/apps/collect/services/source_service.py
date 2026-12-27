@@ -15,6 +15,7 @@ from collectwire.s7 import (
     S7Options,
     parse_s7_endpoint,
 )
+from lib.crypto import SecretCipher
 from lib.db import AsyncMilvusClient, commit_before_receipt
 from lib.errors.base import FieldError
 from lib.logging import get_logger
@@ -48,7 +49,6 @@ from platform_server.apps.collect.services.client_certificate import (
     require_client_certificate,
 )
 from platform_server.apps.collect.services.command_bus import CommandBus
-from platform_server.apps.collect.services.credentials import CredentialCipher
 from platform_server.apps.collect.services.http_profile import (
     validate_http_source,
 )
@@ -76,7 +76,7 @@ class SourceContext:
     """数据源管理操作所需的外部依赖上下文。"""
 
     states: SourceStateSource
-    cipher: CredentialCipher
+    cipher: SecretCipher
     realtime: TopicRegistrar
     bus: CommandBus
 
@@ -499,7 +499,7 @@ async def _commit(session: AsyncSession) -> None:
     await commit_before_receipt(session)
 
 
-def _encrypted(cipher: CredentialCipher, credential: object) -> str | None:
+def _encrypted(cipher: SecretCipher, credential: object) -> str | None:
     """对传入凭据执行加密处理。Args: cipher, credential。"""
     if not isinstance(credential, SecretStr):
         return None

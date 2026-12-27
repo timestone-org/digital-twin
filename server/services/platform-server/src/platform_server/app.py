@@ -336,13 +336,13 @@ async def _selfcheck(container: Container) -> None:
         _logger.info(
             "startup_selfcheck_passed",
             "依赖自检通过",
-            postgres=settings.postgres_target(),
+            postgres=settings.db_target(),
         )
     else:
         _logger.error(
             "startup_selfcheck_failed",
             "数据库不可达，服务将保持未就绪",
-            postgres=settings.postgres_target(),
+            postgres=settings.db_target(),
         )
     if (
         container.timeseries_client is not None

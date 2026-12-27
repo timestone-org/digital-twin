@@ -7,22 +7,24 @@ from pydantic_settings import SettingsConfigDict
 from lib.config import (
     AppSettings,
     ConfigError,
-    PostgresSettings,
     RedisSettings,
+    RelationalDbSettings,
     SqlServerSettings,
     load_settings,
     load_settings_or_exit,
 )
 
 
-class Sample(AppSettings, PostgresSettings, RedisSettings, SqlServerSettings):
+class Sample(
+    AppSettings, RelationalDbSettings, RedisSettings, SqlServerSettings
+):
     """组合多种连接配置组的测试设置模型。"""
 
     model_config = SettingsConfigDict(
         env_prefix="SAMPLE_", env_file=None, extra="ignore", frozen=True
     )
 
-    postgres_schema: str = "sample"
+    db_schema: str = "sample"
 
 
 def make(**overrides: object) -> Sample:
@@ -31,10 +33,10 @@ def make(**overrides: object) -> Sample:
     Args: overrides。
     """
     base: dict[str, object] = {
-        "postgres_host": "db.internal",
-        "postgres_user": "svc",
-        "postgres_password": SecretStr("p@ss:w/ord"),
-        "postgres_db": "main",
+        "db_host": "db.internal",
+        "db_user": "svc",
+        "db_password": SecretStr("p@ss:w/ord"),
+        "db_name": "main",
         "redis_host": "cache.internal",
         "sqlserver_host": "source.internal",
         "sqlserver_user": "reader",
@@ -51,14 +53,15 @@ def test_missing_required_field_is_reported_with_its_env_name(
 
     Args: monkeypatch。
     """
+    monkeypatch.delenv("SAMPLE_DB_HOST", raising=False)
     monkeypatch.delenv("SAMPLE_POSTGRES_HOST", raising=False)
     with pytest.raises(ConfigError) as caught:
         load_settings(Sample)
-    assert "SAMPLE_POSTGRES_HOST" in str(caught.value)
+    assert "SAMPLE_DB_HOST" in str(caught.value)
 
 
 def test_dsn_percent_encodes_credentials() -> None:
-    """验证 Postgres 连接串会对口令中的特殊字符进行百分号转义。"""
+    """验证关系库连接串会对口令中的特殊字符进行百分号转义。"""
     dsn = make().dsn()
     assert dsn == (
         "postgresql+asyncpg://svc:p%40ss%3Aw%2Ford@db.internal:5432/main"
@@ -94,8 +97,8 @@ def test_null_env_value_cannot_replace_a_required_secret(
 
     Args: monkeypatch。
     """
-    monkeypatch.setenv("SAMPLE_POSTGRES_PASSWORD", "null")
-    given = make().model_dump(exclude={"postgres_password"})
+    monkeypatch.setenv("SAMPLE_DB_PASSWORD", "null")
+    given = make().model_dump(exclude={"db_password"})
     with pytest.raises(ValidationError):
         Sample(**given)
 
@@ -124,10 +127,10 @@ def test_sqlserver_dsn_percent_encodes_credentials() -> None:
 def test_loggable_targets_never_contain_credentials() -> None:
     """验证用于日志输出的目标地址不包含任何连接凭据。"""
     settings = make(redis_password=SecretStr("a@b"))
-    assert "p@ss" not in settings.postgres_target()
+    assert "p@ss" not in settings.db_target()
     assert "a@b" not in settings.redis_target()
     assert "r@w" not in settings.sqlserver_target()
-    assert settings.postgres_target() == "db.internal:5432/main"
+    assert settings.db_target() == "postgresql://db.internal:5432/main"
     assert settings.redis_target() == "cache.internal:6379/0"
     assert settings.sqlserver_target() == "source.internal:1433/external"
 
@@ -138,7 +141,7 @@ def test_group_prefixed_targets_all_survive_multiple_inheritance() -> None:
     assert (
         len(
             {
-                settings.postgres_target(),
+                settings.db_target(),
                 settings.redis_target(),
                 settings.sqlserver_target(),
             }
@@ -162,7 +165,7 @@ def test_settings_object_is_frozen() -> None:
     """验证配置对象构造后不可修改字段。"""
     settings = make()
     with pytest.raises(ValidationError):
-        settings.postgres_host = "other"
+        settings.db_host = "other"
 
 
 def test_retired_trace_sample_ratio_cannot_block_startup(
@@ -198,7 +201,7 @@ def test_load_settings_or_exit_prints_and_exits_non_zero(
     with pytest.raises(SystemExit) as caught:
         load_settings_or_exit(Sample)
     assert caught.value.code == 2
-    assert "SAMPLE_POSTGRES_HOST" in capsys.readouterr().err
+    assert "SAMPLE_DB_HOST" in capsys.readouterr().err
 
 
 def test_load_settings_or_exit_returns_the_object_when_valid(
@@ -221,4 +224,4 @@ def test_load_settings_or_exit_returns_the_object_when_valid(
         "SAMPLE_SQLSERVER_DATABASE": "external",
     }.items():
         monkeypatch.setenv(name, value)
-    assert load_settings_or_exit(Sample).postgres_host == "db"
+    assert load_settings_or_exit(Sample).db_host == "db"

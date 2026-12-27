@@ -14,25 +14,21 @@ from lib.db import (
     MilvusErrorKind,
     MilvusFieldSpec,
     MilvusIndexSpec,
-    PoolProfile,
     VectorEndpoint,
-    build_milvus_rest_url,
     classify_milvus_error,
     get_vector_adapter,
     is_collection_not_found,
     is_data_error,
-    is_database_not_found,
     milvus_eq_filter,
     milvus_in_filter,
     parse_milvus_dsn,
     quote_milvus_str,
-    resolve_vector_adapter,
     validate_milvus_ident,
 )
 
 
-def test_milvus_adapter_url_drivers_and_connect_args() -> None:
-    """验证 MilvusAdapter 驱动映射、凭据转义、IPv6 与连接池参数计算。"""
+def test_milvus_adapter_url_and_drivers() -> None:
+    """验证 MilvusAdapter 驱动映射、凭据转义与 IPv6 地址构造。"""
     adapter = MilvusAdapter()
     assert adapter.name == "milvus"
     assert adapter.backend_names == ("milvus", "milvus+http", "milvus+https")
@@ -40,7 +36,6 @@ def test_milvus_adapter_url_drivers_and_connect_args() -> None:
     assert adapter.capabilities == MILVUS_CAPABILITIES
     assert adapter.has_sqlalchemy_engine is False
     assert get_vector_adapter("milvus").name == "milvus"
-    assert resolve_vector_adapter("milvus://u:p@h:19530/db").name == "milvus"
 
     for driver_name in (None, "", "http", "rest", "milvus+http"):
         url = adapter.build_async_url(
@@ -75,26 +70,9 @@ def test_milvus_adapter_url_drivers_and_connect_args() -> None:
             VectorEndpoint("h", 19530, "u", "p", "db", driver="grpc")
         )
 
-    assert adapter.build_connect_args(
-        PoolProfile(
-            pool_size=4,
-            max_overflow=2,
-            connect_timeout_s=3.5,
-            statement_timeout_ms=500,
-        ),
-        search_path="ignored",
-    ) == {
-        "connect_timeout_s": 3.5,
-        "request_timeout_s": 1.0,
-        "max_connections": 6,
-    }
-    assert (
-        adapter.session_init_statements(PoolProfile(), search_path=None) == ()
-    )
 
-
-def test_parse_dsn_rest_url_and_filter_quoting() -> None:
-    """验证 DSN 解析、无凭据 REST URL 拼接、标识符校验与过滤表达式转义。"""
+def test_parse_dsn_and_filter_quoting() -> None:
+    """验证 DSN 解析、标识符校验与过滤表达式转义。"""
     parsed = parse_milvus_dsn(
         "milvus+https://u%401:p%3A2@mv.internal:29530/vec_prod"
     )
@@ -115,13 +93,6 @@ def test_parse_dsn_rest_url_and_filter_quoting() -> None:
 
     no_auth = parse_milvus_dsn("milvus://localhost/default")
     assert no_auth.token == ""
-    assert (
-        build_milvus_rest_url(
-            "milvus+http://root:top-secret@localhost:19530/db",
-            "/v2/vectordb/collections/list",
-        )
-        == "http://localhost:19530/v2/vectordb/collections/list"
-    )
 
     for bad_dsn, expected_match in (
         ("ftp://localhost:19530/db", "协议"),
@@ -298,7 +269,7 @@ def test_classify_milvus_error_and_predicates(
     assert is_collection_not_found(error) is (
         actual[0] is MilvusErrorKind.COLLECTION_NOT_FOUND
     )
-    assert is_database_not_found(error) is (
+    assert error.is_database_not_found is (
         actual[0] is MilvusErrorKind.DATABASE_NOT_FOUND
     )
     assert is_data_error(error) is (actual[0] is MilvusErrorKind.DATA_ERROR)
@@ -306,5 +277,4 @@ def test_classify_milvus_error_and_predicates(
         actual[0] in (MilvusErrorKind.CONNECTION, MilvusErrorKind.TIMEOUT)
     )
     assert is_collection_not_found(RuntimeError("x")) is False
-    assert is_database_not_found(RuntimeError("x")) is False
     assert is_data_error(RuntimeError("x")) is False

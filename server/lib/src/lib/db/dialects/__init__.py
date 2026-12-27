@@ -13,24 +13,17 @@ from lib.db.dialects.protocol import (
     RelationalDialectAdapter,
 )
 from lib.db.dialects.registry import (
-    BUILTIN_DIALECTS,
-    DEFAULT_DIALECT_REGISTRY,
-    DialectRegistry,
     UnsupportedDialect,
     get_dialect,
     resolve_dialect,
-    supported_dialects,
 )
 
 __all__ = [
-    "BUILTIN_DIALECTS",
-    "DEFAULT_DIALECT_REGISTRY",
     "DEFAULT_POOL",
     "MYSQL_CAPABILITIES",
     "POSTGRESQL_CAPABILITIES",
     "DatabaseEndpoint",
     "DialectCapabilities",
-    "DialectRegistry",
     "MySqlDialectAdapter",
     "PoolProfile",
     "PostgresDialectAdapter",
@@ -38,5 +31,4 @@ __all__ = [
     "UnsupportedDialect",
     "get_dialect",
     "resolve_dialect",
-    "supported_dialects",
 ]

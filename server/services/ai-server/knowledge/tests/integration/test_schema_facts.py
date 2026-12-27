@@ -26,7 +26,7 @@ async def test_the_real_column_width_is_read(
     database = Database(
         dsn=db_settings.dsn(),
         profile=PoolProfile(pool_size=1, max_overflow=0),
-        search_path=db_settings.postgres_schema,
+        search_path=db_settings.db_schema,
     )
     facts = SchemaFacts()
     try:

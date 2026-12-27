@@ -300,7 +300,7 @@ async def test_switch_refreshes_cached_references_and_locks_deployment(
         dsn=settings.dsn(),
         search_path="platform",
         profile=PoolProfile(
-            statement_timeout_ms=settings.postgres_statement_timeout_ms
+            statement_timeout_ms=settings.db_statement_timeout_ms
         ),
     )
     pipeline_id = uuid7()
@@ -310,7 +310,7 @@ async def test_switch_refreshes_cached_references_and_locks_deployment(
                 text("SELECT current_setting('statement_timeout')::interval")
             )
         assert deadline == timedelta(
-            milliseconds=settings.postgres_statement_timeout_ms
+            milliseconds=settings.db_statement_timeout_ms
         )
         model_id, rule_id, expected = await _exercise_switching(
             database, pipeline_id

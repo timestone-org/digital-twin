@@ -88,7 +88,7 @@ async def verify(settings: Settings, container: str) -> dict[str, object]:
     Args: settings, container。
     """
     if (
-        settings.postgres_port != TEST_POSTGRES_PORT
+        settings.resolved_port() != TEST_POSTGRES_PORT
         or settings.redis_port != TEST_REDIS_PORT
     ):
         raise RuntimeError("仅允许独立 PostgreSQL 55433 / Redis 56380 验证环境")

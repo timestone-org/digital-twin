@@ -136,9 +136,7 @@ async def committed_commands(
     Args: settings, app_context。
     """
     del app_context
-    database = Database(
-        dsn=settings.dsn(), search_path=settings.postgres_schema
-    )
+    database = Database(dsn=settings.dsn(), search_path=settings.db_schema)
     fixture = CommittedCommands(database)
     try:
         yield fixture

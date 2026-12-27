@@ -379,8 +379,8 @@ async def test_runtime_param_validation_rejects_unknown_combo_and_layout(
             _caller(),
             Changes(values={"embedding_dimensions": 2048}),
         )
-    bad_spec = Spec("postgres_password", "密钥", "", 0, 1, "hint", "text")
-    with pytest.raises(ValueError, match="postgres_password"):
+    bad_spec = Spec("db_password", "密钥", "", 0, 1, "hint", "text")
+    with pytest.raises(ValueError, match="db_password"):
         params_services._default(bad_spec, defaults)
 
 

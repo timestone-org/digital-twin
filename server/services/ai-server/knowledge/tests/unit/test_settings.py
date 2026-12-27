@@ -41,7 +41,7 @@ def test_defaults_leave_both_model_paths_off(
     assert settings.embedding_enabled is False
     assert settings.model_enabled is False
     assert settings.app_http_port == 8009
-    assert settings.postgres_schema == "knowledge"
+    assert settings.db_schema == "knowledge"
 
 
 def test_embedding_enabled_without_key_is_rejected() -> None:
@@ -121,7 +121,7 @@ def test_migration_settings_need_only_the_database(
         postgres_password=SecretStr(PLACEHOLDER),
         postgres_db=PLACEHOLDER,
     )
-    assert settings.postgres_schema == "knowledge"
+    assert settings.db_schema == "knowledge"
     assert settings.embedding_dimensions == 1024
 
 

@@ -32,6 +32,7 @@ from lib.db import (
     clock_now_expr,
     count_where,
     delete_matching,
+    ensure_tx_lock_table_sync,
     icontains_ci,
     insert_if_absent,
     json_array_default,
@@ -45,7 +46,6 @@ from lib.db import (
     portable_json,
     portable_key_string,
     portable_uuid,
-    register_tx_lock_table,
     text_array_default,
     update_matching,
     upsert_do_nothing,
@@ -55,7 +55,6 @@ from lib.db import (
 
 LOGICAL_SCHEMA = "lib_contract_rel"  # 逻辑测试模式名
 Base = make_declarative_base(LOGICAL_SCHEMA)
-register_tx_lock_table(Base.metadata)
 
 
 class ContractParent(UuidPrimaryKeyMixin, TimestampMixin, Base):  # type: ignore[misc]  # 动态声明基类
@@ -151,9 +150,20 @@ async def contract_db(
         await conn.execute(text(handle.dialect.ensure_namespace_sql(physical)))
     async with handle.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if not handle.dialect.capabilities.has_advisory_xact_lock:
+            await conn.run_sync(
+                lambda sync_conn: ensure_tx_lock_table_sync(
+                    sync_conn, schema=physical
+                )
+            )
     yield handle
+    drop_sql = (
+        f"DROP DATABASE IF EXISTS `{physical}`"
+        if dialect_name == "mysql"
+        else f'DROP SCHEMA IF EXISTS "{physical}" CASCADE'
+    )
     async with handle.engine.begin() as conn:
-        await conn.execute(text(handle.dialect.drop_namespace_sql(physical)))
+        await conn.execute(text(drop_sql))
     await handle.dispose()
 
 

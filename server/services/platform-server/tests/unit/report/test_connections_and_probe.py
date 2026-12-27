@@ -13,8 +13,8 @@ from PIL import Image
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.crypto import SecretCipher
 from lib.objectstore import ObjectStore
-from platform_server.apps.collect.services import CredentialCipher
 from platform_server.apps.report.errors import (
     ReportConflict,
     ReportInvalid,
@@ -156,7 +156,9 @@ async def test_resolve_runtime_connections_merges_db_and_env_priority(
 
     Args: monkeypatch。
     """
-    cipher = CredentialCipher("unit-test-secret-key-for-fernet-32b")
+    cipher = SecretCipher(
+        "unit-test-secret-key-for-fernet-32b", label="collect-credential"
+    )
     db_row = ReportApiConnectionRecord(
         id=uuid.uuid4(),
         code="erp",
@@ -312,7 +314,9 @@ async def test_report_asset_upload_read_and_validation() -> None:
 
 def test_connection_auth_variants_and_schema_validation() -> None:
     """验证多种鉴权模式的运行时请求头构造及参数校验。"""
-    cipher = CredentialCipher("unit-test-secret-key-for-fernet-32b")
+    cipher = SecretCipher(
+        "unit-test-secret-key-for-fernet-32b", label="collect-credential"
+    )
     api_key_row = ReportApiConnectionRecord(
         id=uuid.uuid4(),
         code="ak",
@@ -446,7 +450,9 @@ async def test_connection_service_crud_and_merge(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """验证连接增删改查、乐观锁冲突检测与去重合并。Args: monkeypatch。"""
-    cipher = CredentialCipher("unit-test-secret-key-for-fernet-32b")
+    cipher = SecretCipher(
+        "unit-test-secret-key-for-fernet-32b", label="collect-credential"
+    )
     settings = _base_settings()
     stored: dict[uuid.UUID, ReportApiConnectionRecord] = {}
 

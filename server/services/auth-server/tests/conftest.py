@@ -59,7 +59,7 @@ def postgres_available(settings: Settings) -> bool:
     """
     if os.getenv("AUTH_TEST_SKIP_DB") == "true":
         return False
-    return _reachable(settings.postgres_host, settings.postgres_port)
+    return _reachable(settings.db_host, settings.resolved_port())
 
 
 @pytest.fixture

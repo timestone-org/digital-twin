@@ -387,7 +387,7 @@ async def test_a_rejected_probe_does_not_wedge_the_breaker() -> None:
     with pytest.raises(ModelRejected):
         await guarded.respond(choice=ModelChoice(), messages=[], tools=())
 
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
 
 
 async def test_a_probe_whose_source_fails_does_not_wedge_the_breaker() -> None:
@@ -405,7 +405,7 @@ async def test_a_probe_whose_source_fails_does_not_wedge_the_breaker() -> None:
     with pytest.raises(ModelUnavailable):
         await guarded.respond(choice=ModelChoice(), messages=[], tools=())
 
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
 
 
 async def test_a_cancelled_probe_does_not_wedge_the_breaker() -> None:
@@ -423,7 +423,7 @@ async def test_a_cancelled_probe_does_not_wedge_the_breaker() -> None:
     with pytest.raises(asyncio.CancelledError):
         await guarded.respond(choice=ModelChoice(), messages=[], tools=())
 
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
 
 
 async def test_cancelling_a_call_that_is_not_the_probe_keeps_it() -> None:
@@ -449,12 +449,12 @@ async def test_cancelling_a_call_that_is_not_the_probe_keeps_it() -> None:
     await asyncio.sleep(0)
     breaker.record_failure()
     clock.advance(61)
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
     early.cancel()
     with pytest.raises(asyncio.CancelledError):
         await early
 
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
 
 
 async def test_empty_stream_probe_reopens_half_open_breaker() -> None:
@@ -470,7 +470,7 @@ async def test_empty_stream_probe_reopens_half_open_breaker() -> None:
         )
 
     assert breaker.state == "open"
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
 
 
 async def test_stream_model_unavailable_reopens_half_open_breaker() -> None:
@@ -488,7 +488,7 @@ async def test_stream_model_unavailable_reopens_half_open_breaker() -> None:
         )
 
     assert breaker.state == "open"
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
 
 
 async def test_non_ai_reply_reopens_breaker_instead_of_closing_it() -> None:
@@ -501,7 +501,7 @@ async def test_non_ai_reply_reopens_breaker_instead_of_closing_it() -> None:
         await guarded.respond(choice=ModelChoice(), messages=[], tools=())
 
     assert breaker.state == "open"
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
 
 
 async def test_expired_cancelled_probe_does_not_release_newer_probe() -> None:
@@ -527,13 +527,13 @@ async def test_expired_cancelled_probe_does_not_release_newer_probe() -> None:
         guarded.respond(choice=ModelChoice(), messages=[], tools=())
     )
     await asyncio.sleep(0)
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
     clock.advance(60)
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
     slow_probe.cancel()
     with pytest.raises(asyncio.CancelledError):
         await slow_probe
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
 
 
 async def test_probe_acquired_across_cooldown_boundary_releases_on_cancel() -> (
@@ -557,4 +557,4 @@ async def test_probe_acquired_across_cooldown_boundary_releases_on_cancel() -> (
     guarded = GuardedModel(source=failing_source, breaker=breaker)
     with pytest.raises(ModelRejected):
         await guarded.respond(choice=ModelChoice(), messages=[], tools=())
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True

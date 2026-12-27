@@ -456,7 +456,7 @@ async def selfcheck(container: Container) -> None:
     _logger.info(
         "publisher_selfcheck",
         "publisher 依赖自检",
-        postgres=settings.postgres_target(),
+        postgres=settings.db_target(),
         redis=settings.redis_target(),
         is_postgres_reachable=await container.database.ping(),
         is_redis_reachable=await container.snapshots.ping(),

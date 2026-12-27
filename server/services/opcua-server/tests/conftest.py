@@ -95,7 +95,7 @@ def postgres_available(settings: Settings) -> bool:
     """检查当前环境是否可连接测试数据库。Args: settings。"""
     if os.getenv("OPCUA_TEST_SKIP_DB") == "true":
         return False
-    return _reachable(settings.postgres_host, settings.postgres_port)
+    return _reachable(settings.db_host, settings.resolved_port())
 
 
 @pytest.fixture
@@ -165,7 +165,7 @@ async def database(
     opened = Database(
         dsn=settings.dsn(),
         profile=PoolProfile(),
-        search_path=settings.postgres_schema,
+        search_path=settings.db_schema,
     )
     yield opened
     await opened.dispose()

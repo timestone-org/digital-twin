@@ -181,4 +181,4 @@ async def test_a_probe_that_crashes_is_handed_back() -> None:
     made = _made(_Adapter(raises=RuntimeError("坏了")), breaker)
     with pytest.raises(RuntimeError):
         await made.rerank("问", ["甲"], top_n=1)
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True

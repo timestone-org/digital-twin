@@ -137,7 +137,7 @@ async def _selfcheck(container: Container) -> None:
         _logger.info(
             "startup_selfcheck_passed",
             "依赖自检通过",
-            postgres=settings.postgres_target(),
+            postgres=settings.db_target(),
             port_pool=settings.port_pool,
             port_pool_size=len(pool),
             max_instances=settings.max_instances,

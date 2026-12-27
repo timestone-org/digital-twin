@@ -93,8 +93,8 @@ def test_validation_factory_rejects_nonlocal_or_ambiguous_urls(
     """
     module = _load(monkeypatch, "assistant_context_app.py")
     settings = SimpleNamespace(
-        postgres_host="127.0.0.1",
-        postgres_db="dt_ai_validation",
+        db_host="127.0.0.1",
+        db_name="dt_ai_validation",
         model_base_url=url,
     )
     monkeypatch.setattr(module, "load_settings", Mock(return_value=settings))
@@ -143,8 +143,8 @@ def test_explicit_loopback_ports_remain_usable(
     """
     module = _load(monkeypatch, "assistant_context_app.py")
     settings = SimpleNamespace(
-        postgres_host="127.0.0.1",
-        postgres_db="dt_ai_validation",
+        db_host="127.0.0.1",
+        db_name="dt_ai_validation",
         model_base_url=url,
     )
     monkeypatch.setattr(module, "load_settings", Mock(return_value=settings))

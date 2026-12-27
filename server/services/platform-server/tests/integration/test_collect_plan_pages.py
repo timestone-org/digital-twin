@@ -24,9 +24,10 @@ from integration.collect_helpers import (
     point_item,
 )
 from integration.test_collect_plan_internal_api import service_headers
+from lib.crypto import SecretCipher
 from platform_server.apps.collect.crud import point as point_module
 from platform_server.apps.collect.protocols import UnknownLiteral
-from platform_server.apps.collect.services import CredentialCipher, plan_service
+from platform_server.apps.collect.services import plan_service
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterator
@@ -292,8 +293,9 @@ async def test_conversion_failure_closes_point_iterator(
     monkeypatch.setattr(
         point_module.point_crud, "iter_for_plan", lambda *_, **__: stream
     )
-    cipher = CredentialCipher(
-        settings.collect_credential_secret.get_secret_value()
+    cipher = SecretCipher(
+        settings.collect_credential_secret.get_secret_value(),
+        label="collect-credential",
     )
     with pytest.raises(UnknownLiteral, match="未知数据类型"):
         await plan_service.build_plan(app_context.session, cipher=cipher)

@@ -6,13 +6,8 @@ from lib.db.timeseries.protocol import (
     TimeSeriesEndpoint,
 )
 from lib.db.timeseries.registry import (
-    BUILTIN_TIMESERIES_ADAPTERS,
-    DEFAULT_TIMESERIES_REGISTRY,
-    TimeSeriesRegistry,
     UnsupportedTimeSeriesEngine,
     get_timeseries_adapter,
-    resolve_timeseries_adapter,
-    supported_timeseries_engines,
 )
 from lib.db.timeseries.tdengine import TDENGINE_CAPABILITIES, TdengineAdapter
 from lib.db.timeseries.tdengine_client import (
@@ -40,8 +35,6 @@ from lib.db.timeseries.timescaledb import (
 )
 
 __all__ = [
-    "BUILTIN_TIMESERIES_ADAPTERS",
-    "DEFAULT_TIMESERIES_REGISTRY",
     "TDENGINE_CAPABILITIES",
     "TIMESCALEDB_CAPABILITIES",
     "AsyncTdengineClient",
@@ -60,7 +53,6 @@ __all__ = [
     "TimeSeriesCapabilities",
     "TimeSeriesDialectAdapter",
     "TimeSeriesEndpoint",
-    "TimeSeriesRegistry",
     "TimescaleDbAdapter",
     "UnsupportedTimeSeriesEngine",
     "classify_tdengine_error",
@@ -69,6 +61,4 @@ __all__ = [
     "parse_tdengine_timestamp",
     "quote_tdengine_ident",
     "quote_tdengine_str",
-    "resolve_timeseries_adapter",
-    "supported_timeseries_engines",
 ]

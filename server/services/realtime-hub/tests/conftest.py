@@ -99,7 +99,7 @@ def postgres_available(settings: Settings) -> bool:
     """检测测试用 Postgres 是否可用。Args: settings。"""
     if os.getenv("REALTIME_TEST_SKIP_DB") == "true":
         return False
-    return _reachable(settings.postgres_host, settings.postgres_port)
+    return _reachable(settings.db_host, settings.resolved_port())
 
 
 @pytest.fixture
@@ -264,7 +264,7 @@ async def _clean(
     database = Database(
         dsn=settings.dsn(),
         profile=PoolProfile(),
-        search_path=settings.postgres_schema,
+        search_path=settings.db_schema,
     )
     async with database.session() as session:
         for table in TABLES:

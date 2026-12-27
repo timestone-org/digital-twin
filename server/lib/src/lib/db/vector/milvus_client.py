@@ -45,7 +45,6 @@ from lib.logging.logger import get_logger
 
 _logger = get_logger("lib.db.milvus")
 
-_HttpxMilvusTransport = HttpxMilvusTransport  # 惰性 httpx 传输层内部别名
 _WRITE_BATCH_SIZE = 500  # 单次批量写入、读取与按主键删除条数上限
 _LOAD_POLL_INTERVAL_S = 0.1  # 集合加载状态轮询间隔秒数
 _LOAD_POLL_TIMEOUT_S = 30.0  # 集合加载状态等待超时秒数
@@ -81,7 +80,7 @@ class AsyncMilvusClient:
         self._transport: MilvusHttpTransportProtocol = (
             transport
             if transport is not None
-            else _HttpxMilvusTransport(profile=profile)
+            else HttpxMilvusTransport(profile=profile)
         )
         self._ensured_collections: set[str] = set()
         self._pk_fields: dict[str, str] = {}
@@ -138,7 +137,6 @@ class AsyncMilvusClient:
 
     async def ensure_database(self, db_name: str) -> None:
         """幂等创建指定逻辑数据库。Args: db_name。"""
-        self._ensure_open()
         validate_milvus_ident(db_name)
         if db_name in await self.list_databases():
             return
@@ -217,7 +215,6 @@ class AsyncMilvusClient:
 
     async def drop_collection(self, collection_name: str) -> None:
         """幂等删除指定集合并清理本地元数据缓存。Args: collection_name。"""
-        self._ensure_open()
         validate_milvus_ident(collection_name)
         try:
             await self._request_api(
@@ -317,7 +314,6 @@ class AsyncMilvusClient:
         Args: collection_name, filter_expr, output_fields, limit, offset,
             consistency_level, timeout_s。
         """
-        self._ensure_open()
         validate_milvus_ident(collection_name)
         payload = build_query_payload(
             collection_name,
