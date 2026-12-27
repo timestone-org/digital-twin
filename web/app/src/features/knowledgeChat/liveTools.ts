@@ -1,6 +1,7 @@
 /** @fileoverview 点位工具的参数校验、真实配置解析与卡片回执。 */
 import type { AssistantToolCall } from '@dt/contracts'
 import { isCollectPointCode } from '@dt/contracts'
+import { toRaw } from 'vue'
 import { getSource, listPoints } from '@/api/collect'
 import { BizError } from '@/api/client'
 import { searchCollectPoints } from '@/api/collectSearch'
@@ -231,14 +232,42 @@ export function parseLivePoint(raw: unknown): LivePoint | null {
   }
 }
 
+/** 单个工具步骤的实时点位解析缓存条目。 */
+interface LivePointStepCache {
+  name: string
+  state: RunnerStep['state']
+  output: RunnerStep['output']
+  value: LivePoint | null
+}
+
+const livePointCache = new WeakMap<RunnerStep, LivePointStepCache>() // 按步骤对象缓存实时点位回执解析结果
+
 /**
  * 从已成功的查看点位步骤中提取实时点位描述。
  * @param step 对话工具执行步骤
  */
 export function livePointOfStep(step: RunnerStep): LivePoint | null {
-  return step.name === WATCH_POINT && step.state === 'succeeded'
-    ? parseLivePoint(step.output)
-    : null
+  const rawStep = toRaw(step)
+  const cached = livePointCache.get(rawStep)
+  if (
+    cached !== undefined &&
+    cached.name === step.name &&
+    cached.state === step.state &&
+    cached.output === step.output
+  ) {
+    return cached.value
+  }
+  const value =
+    step.name === WATCH_POINT && step.state === 'succeeded'
+      ? parseLivePoint(step.output)
+      : null
+  livePointCache.set(rawStep, {
+    name: step.name,
+    state: step.state,
+    output: step.output,
+    value,
+  })
+  return value
 }
 
 /**

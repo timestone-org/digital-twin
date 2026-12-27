@@ -199,4 +199,52 @@ describe('runVisualTool - chart.render', () => {
     expect(parseChartArtifact('invalid-json')).toBeNull()
     expect(parseChartArtifact(JSON.stringify({ kind: 'other' }))).toBeNull()
   })
+
+  /** 验证相同步骤在高频重渲染中复用流程图与图表产物引用且不重复 JSON.parse。 */
+  it('按步骤引用缓存流程图与图表产物，重复调用不重新反序列化', () => {
+    const diagramStep = {
+      kind: 'client_tool' as const,
+      name: RENDER_DIAGRAM,
+      state: 'succeeded' as const,
+      title: '流程图',
+      error: null,
+      output: JSON.stringify({
+        kind: 'diagram.mermaid.v1',
+        title: '流程图',
+        code: 'flowchart TD\n  A --> B',
+        diagram_type: 'flowchart',
+      }),
+    }
+    const chartStep = {
+      kind: 'client_tool' as const,
+      name: RENDER_CHART,
+      state: 'succeeded' as const,
+      title: '折线图',
+      error: null,
+      output: JSON.stringify({
+        kind: 'chart.echarts.v1',
+        title: '折线图',
+        chart_type: 'line',
+        categories: ['08:00', '09:00'],
+        series: [{ name: '负荷', values: [10, 20] }],
+      }),
+    }
+    const parseSpy = vi.spyOn(JSON, 'parse')
+    try {
+      const d1 = diagramOfStep(diagramStep)
+      const d2 = diagramOfStep(diagramStep)
+      expect(d1).not.toBeNull()
+      expect(d2).toBe(d1)
+
+      const c1 = chartOfStep(chartStep)
+      const c2 = chartOfStep(chartStep)
+      expect(c1).not.toBeNull()
+      expect(c2).toBe(c1)
+      expect(parseSpy).toHaveBeenCalledTimes(2)
+      expect(chartOfStep(diagramStep)).toBeNull()
+      expect(diagramOfStep(chartStep)).toBeNull()
+    } finally {
+      parseSpy.mockRestore()
+    }
+  })
 })
