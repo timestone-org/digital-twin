@@ -10,6 +10,9 @@ from collector_server.apps.collect.drivers.base import (
     DriverNotConnected,
     WriteNotSupported,
 )
+from collector_server.apps.collect.drivers.http import (
+    transport as http_transport,
+)
 from collector_server.apps.collect.drivers.http.errors import (
     HttpAuthenticationRejected,
     HttpConfigurationInvalid,
@@ -605,5 +608,31 @@ async def test_identity_content_encoding_is_case_insensitive(
     try:
         assert await driver.read_many(["value"]) == [(19.5, NOW_MS, "good")]
         await driver.healthcheck()
+    finally:
+        await driver.disconnect()
+
+
+async def test_fetch_json_reuses_module_type_adapter_across_polls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 HTTP 轮询复用模块级 JSON 校验适配器且不再逐次重建 TypeAdapter。
+
+    Args: monkeypatch。
+    """
+
+    def fail_new_adapter(*_args: object, **_kwargs: object) -> object:
+        """禁止在轮询热路径重新构造 TypeAdapter 实例。
+
+        Args: _args, _kwargs。
+        """
+        raise AssertionError("fetch_json 不应逐次构造 TypeAdapter")
+
+    monkeypatch.setattr(http_transport, "TypeAdapter", fail_new_adapter)
+    driver = driver_for(lambda _: httpx.Response(200, json={"value": 42.0}))
+    driver.load_points([point()])
+    await driver.connect()
+    try:
+        assert await driver.read_many(["value"]) == [(42.0, NOW_MS, "good")]
+        assert await driver.read_many(["value"]) == [(42.0, NOW_MS, "good")]
     finally:
         await driver.disconnect()
