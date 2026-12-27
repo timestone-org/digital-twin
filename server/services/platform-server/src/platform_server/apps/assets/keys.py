@@ -136,9 +136,14 @@ def effect_plugin_public_prefix(plugin_id: uuid.UUID, version: str) -> str:
     return f"{effect_plugin_prefix(plugin_id)}{version}/"
 
 
+def effect_plugin_staging_root(plugin_id: uuid.UUID) -> str:
+    """生成特效插件的暂存对象根前缀。Args: plugin_id。"""
+    return f"{STAGING_PREFIX}effect-plugins/{plugin_id}/"
+
+
 def effect_plugin_staging_prefix(plugin_id: uuid.UUID, version: str) -> str:
     """生成草稿插件版本的暂存前缀。Args: plugin_id, version。"""
-    return f"{STAGING_PREFIX}effect-plugins/{plugin_id}/{version}/"
+    return f"{effect_plugin_staging_root(plugin_id)}{version}/"
 
 
 def effect_plugin_public_key(

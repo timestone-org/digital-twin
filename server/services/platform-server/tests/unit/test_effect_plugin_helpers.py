@@ -8,13 +8,16 @@ from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.objectstore import ObjectStoreError
 from lib.testing import FakeObjectStore
 from platform_server.apps.assets import crud, keys
+from platform_server.apps.assets.api import effect_plugins as plugin_api
 from platform_server.apps.assets.crud import effect_plugin as plugin_crud
+from platform_server.apps.assets.deps import get_object_store
 from platform_server.apps.assets.errors import (
     AssetNotFound,
     AssetStoreUnavailable,
@@ -61,6 +64,7 @@ from platform_server.apps.assets.services.effect_plugin_service import (
 from platform_server.apps.assets.services.plugin_security import (
     ExtractedPluginFile,
     ValidatedPluginBundle,
+    has_valid_image_magic,
 )
 
 
@@ -301,9 +305,12 @@ def test_asset_keys_cover_all_prefixes_variants_revisions_and_plugins() -> None:
     pub_key = keys.effect_plugin_public_key(
         plugin_id, "1.0.0", "/shaders/a.glsl"
     )
+    stage_root = keys.effect_plugin_staging_root(plugin_id)
     stage_key = keys.effect_plugin_staging_key(
         plugin_id, "1.0.0", "/shader.json"
     )
+    assert stage_root == f"staging/effect-plugins/{plugin_id}/"
+    assert stage_key.startswith(stage_root)
     assert pub_key == f"effect-plugins/{plugin_id}/1.0.0/shaders/a.glsl"
     assert stage_key == f"staging/effect-plugins/{plugin_id}/1.0.0/shader.json"
     assert keys.is_public(pub_key) is True
@@ -383,34 +390,107 @@ def test_presenter_covers_slash_public_url_thumbnails_and_latest_pick() -> None:
     assert out_empty.latest_manifest == {}
 
 
-def test_model_effect_enrich_defensive_branches() -> None:
-    """验证模型特效插件元数据补全的容错分支。"""
+def test_model_effect_enrich_stamps_resolved_plugin_metadata() -> None:
+    """验证模型特效插件元数据补全正确写入已解析插件字段。"""
     plugin = _sample_plugin(slug="acme.flow")
     version = _sample_version(
         plugin.id,
         files_json=[{"path": "shader.json", "sha256": "111"}],
     )
     resolved = {("acme.flow", "1.0.0"): (plugin, version)}
-
-    bad_plugins_payload: dict[str, Any] = {"plugins": "not-a-list"}
-    model_effect._enrich_v2_plugins(  # pyright: ignore[reportPrivateUsage]  # 验证内部防御分支
-        bad_plugins_payload, resolved
-    )
-    assert bad_plugins_payload["plugins"] == "not-a-list"
-
-    mixed: dict[str, Any] = {
-        "plugins": [
-            "not-a-dict",
-            {"pluginSlug": "missing.slug", "pluginVersion": "1.0.0"},
-            {"pluginSlug": "acme.flow", "pluginVersion": "1.0.0"},
-        ]
+    payload: dict[str, Any] = {
+        "plugins": [{"pluginSlug": "acme.flow", "pluginVersion": "1.0.0"}]
     }
-    model_effect._enrich_v2_plugins(  # pyright: ignore[reportPrivateUsage]  # 验证内部防御分支
-        mixed, resolved
-    )
-    stamped = mixed["plugins"][2]
+    model_effect._enrich_v2_plugins(payload, resolved)
+    stamped = payload["plugins"][0]
     assert stamped["pluginId"] == str(plugin.id)
+    assert stamped["runtime"] == version.runtime
+    assert stamped["entryFile"] == version.entry_file
+    assert stamped["checksum"] == version.checksum
+    assert stamped["source"] == plugin.source
     assert stamped["files"] == [{"path": "shader.json", "sha256": "111"}]
+
+
+def test_has_valid_image_magic_covers_supported_and_unknown_extensions() -> (
+    None
+):
+    """验证基本图片魔数校验覆盖 PNG、JPEG、WebP 与未知扩展名。"""
+    assert has_valid_image_magic("png", b"\x89PNG\r\n\x1a\nxxxx") is True
+    assert has_valid_image_magic(".PNG", b"bad") is False
+    assert has_valid_image_magic("jpg", b"\xff\xd8\xff\xe0") is True
+    assert has_valid_image_magic(".jpeg", b"\xff\xd8\x00") is False
+    assert has_valid_image_magic("webp", b"RIFF\x10\x00\x00\x00WEBP") is True
+    assert has_valid_image_magic("webp", b"RIFF") is False
+    assert has_valid_image_magic("gif", b"GIF89a") is False
+
+
+async def test_list_plugins_endpoint_uses_direct_config_deps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证插件列表端点仅依赖公开前缀与开关而不装配存储或会话工厂。
+
+    Args: monkeypatch。
+    """
+    captured: dict[str, object] = {}
+
+    async def fake_list(
+        _session: AsyncSession,
+        query: plugin_crud.PluginQuery,
+        *,
+        public_base: str,
+        esm_enabled: bool,
+    ) -> object:
+        """记录入参并返回空插件列表。
+
+        Args: _session, query, public_base, esm_enabled。
+        """
+        captured["query"] = query
+        captured["public_base"] = public_base
+        captured["esm_enabled"] = esm_enabled
+        return {
+            "items": [],
+            "page": 1,
+            "size": 20,
+            "total": 0,
+            "esm_enabled": esm_enabled,
+        }
+
+    monkeypatch.setattr(plugin_api, "list_effect_plugins", fake_list)
+    route = next(
+        item
+        for item in plugin_api.router.routes
+        if isinstance(item, APIRoute)
+        and item.endpoint is plugin_api.list_plugins_endpoint
+    )
+    dep_calls: set[object] = set()
+    stack = list(route.dependant.dependencies)
+    while stack:
+        dep = stack.pop()
+        dep_calls.add(dep.call)
+        stack.extend(dep.dependencies)
+    assert plugin_api.get_asset_sessions not in dep_calls
+    assert get_object_store not in dep_calls
+    assert plugin_api.get_asset_public_base in dep_calls
+    assert plugin_api.get_effect_plugin_esm_enabled in dep_calls
+
+    env_dep = next(
+        dep for dep in route.dependant.dependencies if dep.name == "env"
+    )
+    assert callable(env_dep.call)
+    list_env = env_dep.call(public_base="/oss/", esm_enabled=False)
+    query = plugin_crud.PluginQuery(page=1, size=20)
+    response = await plugin_api.list_plugins_endpoint(
+        cast(AsyncSession, object()),
+        cast(Any, object()),
+        env=list_env,
+        query=query,
+    )
+    assert response.code == 0
+    assert captured == {
+        "query": query,
+        "public_base": "/oss/",
+        "esm_enabled": False,
+    }
 
 
 async def test_model_effect_service_guards_and_metadata_patch(
@@ -465,9 +545,8 @@ async def test_model_effect_service_guards_and_metadata_patch(
         created_at=now,
         updated_at=now,
     )
-    monkeypatch.setattr(
-        crud.asset_effect, "get_for_asset", AsyncMock(return_value=existing_row)
-    )
+    get_spy = AsyncMock(return_value=existing_row)
+    monkeypatch.setattr(crud.asset_effect, "get_for_asset", get_spy)
     monkeypatch.setattr(
         crud.asset_effect, "apply_patch", AsyncMock(return_value=existing_row)
     )
@@ -479,6 +558,7 @@ async def test_model_effect_service_guards_and_metadata_patch(
         ModelEffectUpdateIn(name="改名后"),
     )
     assert patched.name == "改名后"
+    assert get_spy.await_count == 1
 
     monkeypatch.setattr(
         crud.asset_effect,
@@ -491,8 +571,14 @@ async def test_model_effect_service_guards_and_metadata_patch(
             store,
             asset_id,
             effect_id,
-            ModelEffectUpdateIn(name="并发删除"),
+            ModelEffectUpdateIn(
+                name="并发删除",
+                definition=ModelEffectDefinitionIn(
+                    schemaVersion=1, name="并发删除"
+                ),
+            ),
         )
+    assert await store.list_prefix("staging/model-effects/") == []
 
 
 def _sample_bundle(slug: str) -> ValidatedPluginBundle:

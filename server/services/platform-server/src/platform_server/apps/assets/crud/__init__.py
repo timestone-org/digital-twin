@@ -10,7 +10,6 @@ from platform_server.apps.assets.crud.asset import (
     get,
     insert_if_absent,
     list_by_kind,
-    name_contains,
     remove,
     rename,
 )
@@ -23,7 +22,6 @@ __all__ = [
     "get",
     "insert_if_absent",
     "list_by_kind",
-    "name_contains",
     "remove",
     "rename",
 ]

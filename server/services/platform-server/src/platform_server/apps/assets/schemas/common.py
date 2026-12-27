@@ -1,6 +1,7 @@
 """定义素材对外模型的共用基类与校验字段类型。"""
 
 import math
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, cast
 
@@ -42,6 +43,18 @@ AssetKind = Annotated[
         strip_whitespace=True, min_length=1, max_length=32, pattern=r"^[a-z]+$"
     ),
 ]
+
+
+def ensure_unique_keys(keys: Sequence[str], label: str) -> None:
+    """校验标识序列无重复项。
+
+    Args: keys, label。
+    """
+    seen: set[str] = set()
+    for item in keys:
+        if item in seen:
+            raise ValueError(f"{label}标识重复：{item}")
+        seen.add(item)
 
 
 def reject_non_finite_values(value: object) -> None:

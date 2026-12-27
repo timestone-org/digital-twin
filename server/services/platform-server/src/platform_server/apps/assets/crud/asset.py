@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import ilike_ci, update_matching, upsert_do_nothing
+from lib.db import (
+    LIKE_ESCAPE,
+    escape_like,
+    ilike_ci,
+    update_matching,
+    upsert_do_nothing,
+)
 from lib.objectstore import ObjectStat
 from platform_server.apps.assets.models import Asset, AssetModelVariant
 
@@ -62,18 +68,6 @@ async def registered_assets(
     return {row.id: row for row in rows}
 
 
-# LIKE 查询通配符与转义字符映射
-_LIKE_SPECIALS = str.maketrans({"\\": r"\\", "%": r"\%", "_": r"\_"})
-
-
-def name_contains(text: str) -> str:
-    """将关键词转换为安全的 LIKE 包含匹配模式。
-
-    Args: text。
-    """
-    return f"%{text.translate(_LIKE_SPECIALS)}%"
-
-
 async def list_by_kind(
     session: AsyncSession,
     *,
@@ -91,7 +85,9 @@ async def list_by_kind(
         statement = statement.where(Asset.kind == kind)
     if keyword is not None:
         statement = statement.where(
-            ilike_ci(Asset.name, name_contains(keyword), escape="\\")
+            ilike_ci(
+                Asset.name, f"%{escape_like(keyword)}%", escape=LIKE_ESCAPE
+            )
         )
     rows = await session.execute(
         statement.order_by(Asset.created_at.desc(), Asset.id.desc())

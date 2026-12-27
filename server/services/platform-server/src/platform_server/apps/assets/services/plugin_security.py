@@ -28,7 +28,15 @@ MAX_FILE_COUNT = 64  # 插件包文件数上限
 MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024  # 单文件字节上限
 MAX_GLSL_BYTES = 64 * 1024  # GLSL 文件字节上限
 MAX_ESM_BYTES = 512 * 1024  # ESM 文件字节上限
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"  # PNG 文件魔数
+_JPEG_MAGIC = b"\xff\xd8\xff"  # JPEG 文件魔数
 _WEBP_HEADER_BYTES = 12  # WebP 文件头字节数
+_IMAGE_EXT_LABELS: dict[str, str] = {  # 需校验魔数的图片扩展名标签
+    ".png": "PNG",
+    ".jpg": "JPEG",
+    ".jpeg": "JPEG",
+    ".webp": "WEBP",
+}
 _ZIP_READ_CHUNK_BYTES = 64 * 1024  # 压缩包读取分块大小
 _ALLOWED_ZIP_METHODS = frozenset({ZIP_STORED, ZIP_DEFLATED})  # 允许压缩方式
 # Unicode 转义序列正则
@@ -144,22 +152,34 @@ def _is_symlink(info: ZipInfo) -> bool:
     return stat.S_ISLNK(mode)
 
 
+def has_valid_image_magic(ext: str, payload: bytes) -> bool:
+    """按图片扩展名校验基本 PNG、JPEG 或 WebP 文件头魔数。
+
+    Args: ext, payload。
+    """
+    normalized = ext.lstrip(".").lower()
+    if normalized == "png":
+        return payload.startswith(_PNG_MAGIC)
+    if normalized in ("jpg", "jpeg"):
+        return payload.startswith(_JPEG_MAGIC)
+    if normalized == "webp":
+        return (
+            len(payload) >= _WEBP_HEADER_BYTES
+            and payload[:4] == b"RIFF"
+            and payload[8:_WEBP_HEADER_BYTES] == b"WEBP"
+        )
+    return False
+
+
 def _check_image_magic(path: str, payload: bytes) -> None:
     """校验图片文件内容头与扩展名一致。
 
     Args: path, payload。
     """
     ext = posixpath.splitext(path)[1].lower()
-    if ext == ".png" and not payload.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise EffectPluginArchiveInvalid(f"PNG 文件头校验失败：{path}")
-    if ext in (".jpg", ".jpeg") and not payload.startswith(b"\xff\xd8\xff"):
-        raise EffectPluginArchiveInvalid(f"JPEG 文件头校验失败：{path}")
-    if ext == ".webp" and not (
-        len(payload) >= _WEBP_HEADER_BYTES
-        and payload[:4] == b"RIFF"
-        and payload[8:_WEBP_HEADER_BYTES] == b"WEBP"
-    ):
-        raise EffectPluginArchiveInvalid(f"WEBP 文件头校验失败：{path}")
+    label = _IMAGE_EXT_LABELS.get(ext)
+    if label is not None and not has_valid_image_magic(ext, payload):
+        raise EffectPluginArchiveInvalid(f"{label} 文件头校验失败：{path}")
 
 
 def _extract_files(archive_bytes: bytes) -> list[ExtractedPluginFile]:
@@ -528,12 +548,6 @@ def validate_plugin_archive(
     manifest_payload = manifest.model_dump(
         mode="json", by_alias=True, exclude_none=True
     )
-    try:
-        json.dumps(manifest_payload, allow_nan=False)
-    except ValueError as error:
-        raise EffectPluginManifestInvalid(
-            "plugin.json 包含非法非有限数值"
-        ) from error
     digest = hashlib.sha256(archive_bytes).hexdigest()
     return ValidatedPluginBundle(
         manifest=manifest,

@@ -10,6 +10,7 @@ from platform_server.apps.assets.schemas.common import (
     InputModel,
     OutputModel,
     Utc,
+    ensure_unique_keys,
     reject_non_finite_values,
 )
 
@@ -236,26 +237,14 @@ class ModelEffectDefinitionIn(InputModel):
     @model_validator(mode="after")
     def _ensure_unique_keys(self) -> "ModelEffectDefinitionIn":
         """校验定义内各分区标识唯一且不包含非有限数值。"""
-        _check_unique([v.key for v in self.variables], "变量")
-        _check_unique([t.key for t in self.themes], "主题")
-        _check_unique([layer.key for layer in self.layers], "图层")
-        _check_unique([item.key for item in self.plugins], "插件实例")
-        _check_unique([p.key for p in self.camera_presets], "预设视点")
-        _check_unique([s.key for s in self.scenarios], "工况场景")
+        ensure_unique_keys([v.key for v in self.variables], "变量")
+        ensure_unique_keys([t.key for t in self.themes], "主题")
+        ensure_unique_keys([layer.key for layer in self.layers], "图层")
+        ensure_unique_keys([item.key for item in self.plugins], "插件实例")
+        ensure_unique_keys([p.key for p in self.camera_presets], "预设视点")
+        ensure_unique_keys([s.key for s in self.scenarios], "工况场景")
         reject_non_finite_values(self.model_dump(mode="python"))
         return self
-
-
-def _check_unique(keys: list[str], label: str) -> None:
-    """校验标识列表无重复项。
-
-    Args: keys, label。
-    """
-    seen: set[str] = set()
-    for item in keys:
-        if item in seen:
-            raise ValueError(f"{label}标识重复：{item}")
-        seen.add(item)
 
 
 class ModelEffectCreateIn(InputModel):

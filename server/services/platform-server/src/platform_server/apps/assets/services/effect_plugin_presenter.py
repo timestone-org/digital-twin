@@ -37,8 +37,6 @@ def _pick_primary_version(
     Args: versions, status, preferred_version。
     """
     candidates = [item for item in versions if item.status == status]
-    if not candidates:
-        candidates = versions
     if preferred_version is not None:
         for item in candidates:
             if item.version == preferred_version:

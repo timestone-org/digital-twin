@@ -10,6 +10,7 @@ from platform_server.apps.assets.schemas.common import (
     InputModel,
     OutputModel,
     Utc,
+    ensure_unique_keys,
     reject_non_finite_values,
 )
 from platform_server.apps.assets.schemas.effect import (
@@ -184,8 +185,8 @@ class ConfigSchemaSpec(InputModel):
     @model_validator(mode="after")
     def _ensure_unique_keys(self) -> "ConfigSchemaSpec":
         """校验配置分组和字段标识无重复项。"""
-        _unique([g.key for g in self.groups], "配置分组")
-        _unique([f.key for f in self.fields], "配置字段")
+        ensure_unique_keys([g.key for g in self.groups], "配置分组")
+        ensure_unique_keys([f.key for f in self.fields], "配置字段")
         return self
 
 
@@ -295,25 +296,13 @@ class EffectPluginManifestIn(InputModel):
     @model_validator(mode="after")
     def _validate_manifest(self) -> "EffectPluginManifestIn":
         """校验清单标识唯一性、标签长度及有限数值约束。"""
-        _unique([v.key for v in self.variables], "变量")
-        _unique([p.key for p in self.presets], "预设")
+        ensure_unique_keys([v.key for v in self.variables], "变量")
+        ensure_unique_keys([p.key for p in self.presets], "预设")
         for tag in self.tags:
-            if not tag.strip() or len(tag.strip()) > MAX_TAG_LEN:
+            if not tag or len(tag) > MAX_TAG_LEN:
                 raise ValueError(f"标签长度必须在 1–{MAX_TAG_LEN} 字符之间")
         reject_non_finite_values(self.model_dump(mode="python"))
         return self
-
-
-def _unique(keys: list[str], label: str) -> None:
-    """校验标识列表无重复项。
-
-    Args: keys, label。
-    """
-    seen: set[str] = set()
-    for item in keys:
-        if item in seen:
-            raise ValueError(f"{label}标识重复：{item}")
-        seen.add(item)
 
 
 class EffectPluginFileOut(OutputModel):

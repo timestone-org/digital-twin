@@ -31,6 +31,7 @@ from platform_server.apps.assets.errors import (
     AssetUploadMissing,
 )
 from platform_server.apps.assets.kinds import MIN_UPLOAD_BYTES
+from platform_server.apps.assets.models import Asset
 from platform_server.apps.assets.schemas.asset import (
     AssetOut,
     ReplaceUploadIn,
@@ -40,7 +41,7 @@ from platform_server.apps.assets.services.asset_service import (
     UPLOAD_TTL_S,
     UploadRequest,
     checked_upload_spec,
-    read_asset,
+    present_asset,
     request_recompression,
 )
 from platform_server.apps.assets.services.upload_content import (
@@ -56,16 +57,26 @@ class Sessions(Protocol):
         ...
 
 
-async def _model(sessions: Sessions, asset_id: uuid.UUID) -> AssetOut:
+async def _require_model(session: AsyncSession, asset_id: uuid.UUID) -> Asset:
+    """确认目标素材存在且为三维模型并返回记录。
+
+    Args: session, asset_id。
+    """
+    found = await crud.get(session, asset_id)
+    if found is None:
+        raise AssetNotFound("素材不存在")
+    if found.kind != "model":
+        raise AssetNotCompressible("只有三维模型支持重新上传")
+    return found
+
+
+async def _model(sessions: Sessions, asset_id: uuid.UUID) -> None:
     """读取并确认目标素材为三维模型。
 
     Args: sessions, asset_id。
     """
     async with sessions.session() as session:
-        asset = await read_asset(session, asset_id)
-    if asset.kind != "model":
-        raise AssetNotCompressible("只有三维模型支持重新上传")
-    return asset
+        await _require_model(session, asset_id)
 
 
 async def presign_replacement(
@@ -127,8 +138,6 @@ async def _prepare(
     revision = uuid7()
     try:
         checked_upload_spec("model", stat.content_type, stat.size_bytes)
-        if stat.size_bytes < MIN_UPLOAD_BYTES:
-            raise AssetUploadMissing("替换文件为空，请重新上传")
         await check_upload_content(store, stat)
         await store.copy(
             stat.key,
@@ -166,7 +175,7 @@ async def _replay(
         return None
     if checksum is not None and current.checksum != checksum:
         return None
-    return await read_asset(session, asset_id)
+    return await present_asset(session, current)
 
 
 async def _prepare_or_replay(
@@ -210,11 +219,10 @@ async def replace_content(
 
     Args: sessions, store, asset_id, body。
     """
-    await _model(sessions, asset_id)
     async with sessions.session() as session:
-        saved = await _replay(session, asset_id, body.upload_id)
-    if saved is not None:
-        return saved
+        current = await _require_model(session, asset_id)
+        if current.content_upload_id == body.upload_id:
+            return await present_asset(session, current)
     prepared = await _prepare_or_replay(
         sessions, store, asset_id, body.upload_id
     )

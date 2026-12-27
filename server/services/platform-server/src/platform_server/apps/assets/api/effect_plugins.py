@@ -4,6 +4,7 @@ import asyncio
 import base64
 import binascii
 import uuid
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -65,6 +66,25 @@ PluginManageDep = Annotated[
 ]
 
 
+@dataclass(frozen=True)
+class PluginListEnv:
+    """插件列表端点所需的公开地址前缀与 ESM 开关配置。"""
+
+    public_base: str
+    esm_enabled: bool
+
+
+def _build_list_env(
+    public_base: PublicBaseDep,
+    esm_enabled: EsmEnabledDep,
+) -> PluginListEnv:
+    """构造插件列表端点的轻量配置依赖。
+
+    Args: public_base, esm_enabled。
+    """
+    return PluginListEnv(public_base=public_base, esm_enabled=esm_enabled)
+
+
 def _build_env(
     sessions: SessionsDep,
     store: StoreDep,
@@ -108,6 +128,7 @@ def _build_query(
     )
 
 
+PluginListEnvDep = Annotated[PluginListEnv, Depends(_build_list_env)]
 PluginEnvDep = Annotated[PluginRuntimeEnv, Depends(_build_env)]
 PluginQueryDep = Annotated[PluginQuery, Depends(_build_query)]
 
@@ -120,7 +141,7 @@ PluginQueryDep = Annotated[PluginQuery, Depends(_build_query)]
 async def list_plugins_endpoint(
     session: SessionDep,
     _viewer: ViewDep,
-    env: PluginEnvDep,
+    env: PluginListEnvDep,
     query: PluginQueryDep,
 ) -> ApiResponse[EffectPluginListOut]:
     """按类型、运行时与关键词分页检索全局三维特效插件。
