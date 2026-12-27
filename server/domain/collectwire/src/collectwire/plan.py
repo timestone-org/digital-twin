@@ -54,7 +54,3 @@ class CollectPlan(BaseModel):
     params: dict[str, dict[str, bool | int | float]] = Field(
         default_factory=dict[str, dict[str, bool | int | float]]
     )
-
-    def source_ids(self) -> frozenset[UUID]:
-        """返回计划中全部数据源的标识集合。"""
-        return frozenset(source.source_id for source in self.sources)

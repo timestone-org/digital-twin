@@ -261,16 +261,18 @@ def test_malformed_host_or_port_does_not_escape_validation(
 
 
 def test_valid_oauth_configuration_retains_only_public_options() -> None:
-    """验证合法 OAuth 配置仅保留公开选项。"""
+    """验证合法 OAuth 配置仅保留公开选项并缓存归一化令牌端点 origin。"""
     options = HttpOptions.from_options(
         {
             "auth_type": "oauth2_client_credentials",
-            "token_endpoint": "https://identity.example.test/token",
+            "token_endpoint": "https://IDENTITY.EXAMPLE.TEST/token",
             "scope": "readings",
         }
     )
-    assert options.token_endpoint == "https://identity.example.test/token"
+    assert options.token_endpoint == "https://IDENTITY.EXAMPLE.TEST/token"
+    assert options.token_origin() == "https://identity.example.test:443"
     assert options.scope == "readings"
+    assert "_token_origin" not in HttpOptions.model_json_schema()["properties"]
 
 
 def test_post_body_supports_empty_arrays_and_finite_numbers() -> None:
@@ -278,18 +280,21 @@ def test_post_body_supports_empty_arrays_and_finite_numbers() -> None:
     options = HttpOptions.from_options(
         {"method": "POST", "body_json": "[[],1.25]"}
     )
-    assert options.body() == [[], 1.25]
+    assert options.body_json == "[[],1.25]"
+    assert options.token_origin() is None
 
 
-def test_http_options_caches_parsed_headers_and_query_with_isolation(
+def test_http_options_caches_parsed_headers_query_and_token_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """验证 HttpOptions 构造后重复读取请求头与查询参数不再重解析且互不污染。
+    """验证 HttpOptions 构造后读取缓存不再重解析且映射副本互不污染。
 
     Args: monkeypatch。
     """
     options = HttpOptions.from_options(
         {
+            "auth_type": "oauth2_client_credentials",
+            "token_endpoint": "http://[fd00:1234::20]:8080/token",
             "headers_json": '{"X-Station": "A1"}',
             "query_json": '{"unit": "mw"}',
         }
@@ -302,11 +307,20 @@ def test_http_options_caches_parsed_headers_and_query_with_isolation(
         """
         raise AssertionError("headers/query 不应重复解析")
 
-    monkeypatch.setattr(collectwire_http, "read_string_map", fail_reparse)
+    def fail_origin(_endpoint: str) -> str:
+        """在缓存生效后若再次解析令牌端点 origin 则主动失败。
+
+        Args: _endpoint。
+        """
+        raise AssertionError("token_origin 不应重复解析")
+
+    monkeypatch.setattr(collectwire_http, "_read_string_map", fail_reparse)
+    monkeypatch.setattr(collectwire_http, "http_origin", fail_origin)
     headers = options.headers()
     query = options.query()
     assert headers == {"X-Station": "A1"}
     assert query == {"unit": "mw"}
+    assert options.token_origin() == "http://[fd00:1234::20]:8080"
     headers["X-Injected"] = "secret"
     query["extra"] = "1"
     assert options.headers() == {"X-Station": "A1"}

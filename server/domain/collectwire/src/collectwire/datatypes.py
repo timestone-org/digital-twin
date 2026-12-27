@@ -5,4 +5,4 @@ from typing import Literal
 DataType = Literal["bool", "float", "int", "string"]  # 协议无关点位值类型
 
 # 允许的点位值类型列表
-DATA_TYPES: tuple[str, ...] = ("bool", "float", "int", "string")
+DATA_TYPES: tuple[DataType, ...] = ("bool", "float", "int", "string")

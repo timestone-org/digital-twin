@@ -150,7 +150,21 @@ def validate_http_pointer(address: str) -> None:
         raise ValueError("HTTP 点位地址必须是 JSON Pointer 或根值 $")
 
 
-def read_string_map(value: str) -> dict[str, str]:
+def parse_http_pointer(address: str) -> tuple[str, ...]:
+    """验证并解码 RFC 6901 路径令牌；根值 $ 返回空元组。
+
+    Args: address。
+    """
+    validate_http_pointer(address)
+    if address == "$":
+        return ()
+    return tuple(
+        encoded.replace("~1", "/").replace("~0", "~")
+        for encoded in address[1:].split("/")
+    )
+
+
+def _read_string_map(value: str) -> dict[str, str]:
     """解析有上限的字符串映射。
 
     Args: value。
@@ -211,6 +225,7 @@ class HttpOptions(BaseModel):
     scope: str | None = Field(default=None, max_length=1024)
     _parsed_headers: tuple[tuple[str, str], ...] = PrivateAttr(default=())
     _parsed_query: tuple[tuple[str, str], ...] = PrivateAttr(default=())
+    _token_origin: str | None = PrivateAttr(default=None)
 
     @classmethod
     def from_options(cls, options: Mapping[str, str]) -> Self:
@@ -231,7 +246,11 @@ class HttpOptions(BaseModel):
         """返回查询参数映射副本。"""
         return dict(self._parsed_query)
 
-    def body(self) -> JsonValue:
+    def token_origin(self) -> str | None:
+        """返回已校验的 OAuth2 令牌端点精确 origin。"""
+        return self._token_origin
+
+    def _parse_body(self) -> JsonValue:
         """解析并返回请求体 JSON 值。"""
         if self.body_json is None:
             return None
@@ -253,20 +272,20 @@ class HttpOptions(BaseModel):
             "transfer-encoding",
         ):
             raise ValueError("HTTP API Key 不允许使用此请求头")
-        headers = read_string_map(self.headers_json)
+        headers = _read_string_map(self.headers_json)
         self._validate_headers(headers)
         self._parsed_headers = tuple(headers.items())
-        query = read_string_map(self.query_json)
+        query = _read_string_map(self.query_json)
         if any(_is_sensitive(name) for name in query):
             raise ValueError("HTTP 查询参数禁止保存认证秘密")
         self._parsed_query = tuple(query.items())
         if self.body_json is not None and self.method != "POST":
             raise ValueError("HTTP 请求体只能用于 POST 查询")
-        _validate_public_json(self.body())
+        _validate_public_json(self._parse_body())
         if self.auth_type == "oauth2_client_credentials":
             if self.token_endpoint is None:
                 raise ValueError("OAuth2 必须配置 token_endpoint")
-            validate_http_endpoint(self.token_endpoint)
+            self._token_origin = http_origin(self.token_endpoint)
         elif self.token_endpoint is not None or self.scope is not None:
             raise ValueError("token_endpoint 和 scope 只用于 OAuth2")
         return self

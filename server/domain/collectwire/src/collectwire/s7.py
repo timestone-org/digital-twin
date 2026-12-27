@@ -127,24 +127,6 @@ class S7Address:
             return "string"
         return FIXED_KINDS[self.kind][1]
 
-    @property
-    def canonical(self) -> str:
-        """返回规范化的 S7 寻址串。"""
-        area_text = (
-            f"DB{self.db_number}" if self.area == "db" else self.area.upper()
-        )
-        offset_text = (
-            f"{self.byte_offset}.{self.bit_offset}"
-            if self.bit_offset is not None
-            else str(self.byte_offset)
-        )
-        kind_text = (
-            f"{self.kind}[{self.str_length}]"
-            if self.str_length is not None
-            else self.kind
-        )
-        return f"{area_text}:{offset_text}:{kind_text}"
-
 
 def parse_s7_endpoint(endpoint: str) -> tuple[str, int, str]:
     """校验 `s7://IP:端口` 端点并返回 `(host, port, netloc)`。

@@ -6,7 +6,7 @@ import re
 from pydantic import JsonValue
 
 from collectwire import DataType
-from collectwire.http import validate_http_pointer
+from collectwire.http import parse_http_pointer
 
 _ARRAY_INDEX = re.compile(r"^(0|[1-9][0-9]*)$")  # 数组索引正则
 _INTEGER = re.compile(r"^[+-]?[0-9]+$")  # 整数文本正则
@@ -18,13 +18,7 @@ def compile_pointer(address: str) -> tuple[str, ...]:
 
     Args: address。
     """
-    validate_http_pointer(address)
-    if address == "$":
-        return ()
-    return tuple(
-        encoded.replace("~1", "/").replace("~0", "~")
-        for encoded in address[1:].split("/")
-    )
+    return parse_http_pointer(address)
 
 
 def resolve_compiled_pointer(

@@ -62,13 +62,6 @@ def test_an_empty_plan_is_a_valid_plan() -> None:
     """验证无数据源的空计划合法。"""
     plan = CollectPlan.model_validate({"version": "v0"})
     assert plan.sources == ()
-    assert plan.source_ids() == frozenset()
-
-
-def test_the_source_ids_come_back_as_a_set() -> None:
-    """验证数据源标识集合返回结果正确。"""
-    plan = CollectPlan.model_validate(FULL_PAYLOAD)
-    assert {str(one) for one in plan.source_ids()} == {SOURCE_ID}
 
 
 def test_unknown_fields_are_ignored_rather_than_rejected() -> None:

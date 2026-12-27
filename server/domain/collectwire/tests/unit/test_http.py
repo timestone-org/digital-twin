@@ -4,6 +4,7 @@ import pytest
 
 from collectwire.http import (
     HttpOptions,
+    parse_http_pointer,
     validate_http_endpoint,
     validate_http_pointer,
 )
@@ -34,6 +35,29 @@ def test_pointer_rejects_invalid_syntax(address: str) -> None:
     """
     with pytest.raises(ValueError, match="HTTP 点位"):
         validate_http_pointer(address)
+    with pytest.raises(ValueError, match="HTTP 点位"):
+        parse_http_pointer(address)
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("$", ()),
+        ("/", ("",)),
+        ("/data/0/value", ("data", "0", "value")),
+        ("/a~1b/~0key/~01", ("a/b", "~key", "~1")),
+        ("/a//b", ("a", "", "b")),
+    ],
+    ids=["root", "empty-key", "nested", "rfc6901-escapes", "empty-segment"],
+)
+def test_parse_http_pointer_decodes_rfc6901_tokens(
+    address: str, expected: tuple[str, ...]
+) -> None:
+    """验证 JSON Pointer 按 RFC 6901 规则校验并解码为令牌元组。
+
+    Args: address, expected。
+    """
+    assert parse_http_pointer(address) == expected
 
 
 @pytest.mark.parametrize(
