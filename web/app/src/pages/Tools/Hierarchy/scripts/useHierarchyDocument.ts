@@ -7,6 +7,7 @@ export function useHierarchyDocument() {
   const controller = new Controller(state)
   return {
     document: state.document,
+    viewport: state.viewport,
     selectedIds: state.selectedIds,
     edgeId: state.edgeId,
     drafts: state.drafts,
@@ -16,6 +17,7 @@ export function useHierarchyDocument() {
     past: state.past,
     future: state.future,
     install: controller.install,
+    setViewport: controller.setViewport,
     commit: controller.commit,
     select: controller.select,
     selectEdge: controller.selectEdge,

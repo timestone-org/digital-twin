@@ -52,6 +52,19 @@ export function canonicalDocument(value: unknown): string {
 }
 
 /**
+ * 判断属性值在规范化文档比较中是否应被忽略。
+ * @param key 属性键名
+ * @param item 属性值
+ */
+function isIgnoredCanonicalField(key: string, item: unknown): boolean {
+  return (
+    item === null ||
+    item === undefined ||
+    (key === 'marks' && Array.isArray(item) && item.length === 0)
+  )
+}
+
+/**
  * 递归规范化文档值。
  * @param value 待处理的值
  */
@@ -61,11 +74,39 @@ function canonicalValue(value: unknown): unknown {
   const out: Record<string, unknown> = {}
   for (const key of Object.keys(value).sort()) {
     const item = value[key]
-    if (item === null || item === undefined) continue
-    if (key === 'marks' && Array.isArray(item) && item.length === 0) continue
+    if (isIgnoredCanonicalField(key, item)) continue
     out[key] = canonicalValue(item)
   }
   return out
+}
+
+/**
+ * 在不整树序列化的前提下比较两份报告文档在规范化语义下是否等价。
+ * @param left 左侧文档或节点值
+ * @param right 右侧文档或节点值
+ */
+export function sameCanonicalDocument(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false
+    for (let index = 0; index < left.length; index += 1) {
+      if (!sameCanonicalDocument(left[index], right[index])) return false
+    }
+    return true
+  }
+  if (!isRecord(left) || !isRecord(right)) return false
+  const leftKeys = Object.keys(left).filter(
+    (key) => !isIgnoredCanonicalField(key, left[key]),
+  )
+  const rightKeys = Object.keys(right).filter(
+    (key) => !isIgnoredCanonicalField(key, right[key]),
+  )
+  if (leftKeys.length !== rightKeys.length) return false
+  for (const key of leftKeys) {
+    if (!Object.prototype.hasOwnProperty.call(right, key)) return false
+    if (!sameCanonicalDocument(left[key], right[key])) return false
+  }
+  return true
 }
 
 /**

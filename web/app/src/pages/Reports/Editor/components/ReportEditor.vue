@@ -8,6 +8,7 @@ import {
   onMounted,
   ref,
   shallowRef,
+  toRaw,
   watch,
 } from 'vue'
 import { UmoEditor } from '@umoteam/editor'
@@ -56,7 +57,10 @@ import { useReportAssetHydrator } from '../scripts/useReportAssetHydrator'
 import type { SourceColumn } from '../scripts/useReportSources'
 import NodeDialog from './NodeDialog.vue'
 import ReportPaperTheme from './ReportPaperTheme.vue'
-import { canonicalDocument, documentFrom } from '../../scripts/reportDocument'
+import {
+  documentFrom,
+  sameCanonicalDocument,
+} from '../../scripts/reportDocument'
 
 /** 数据源列目录只读视图。 */
 interface SourceCatalogView {
@@ -120,7 +124,7 @@ function updateNode(node: ReportDocument): void {
   if (!props.disabled) applyNode?.(node.attrs ?? {})
 }
 
-let emitted = ''
+let emittedDoc: ReportDocument | null = null
 let pendingPage: ReportPage | null = null
 let syncDepth = 0
 
@@ -514,9 +518,8 @@ function onDocumentUpdate({
   const json = editorRef.value?.getJSON()
   if (!json) return
   const document = documentFrom(json)
-  if (canonicalDocument(document) === canonicalDocument(props.modelValue))
-    return
-  emitted = JSON.stringify(document)
+  if (sameCanonicalDocument(document, toRaw(props.modelValue))) return
+  emittedDoc = document
   emit('update:modelValue', document)
   previewStore.refresh()
   assetHydrator.scan()
@@ -548,12 +551,11 @@ function snapshot(): ReportDocument {
 watch(
   () => props.modelValue,
   (document) => {
-    const serialized = JSON.stringify(document)
-    if (serialized === emitted) {
-      emitted = ''
+    if (document === emittedDoc || toRaw(document) === emittedDoc) {
+      emittedDoc = null
       return
     }
-    emitted = ''
+    emittedDoc = null
     if (!editorRef.value) return
     editorRef.value.setContent(editorDocument(document))
     assetHydrator.scan()

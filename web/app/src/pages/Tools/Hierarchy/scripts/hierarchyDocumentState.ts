@@ -15,9 +15,43 @@ import type { GraphDocument, GraphNode, NodeKind } from './types'
 /** 节点属性编辑草稿字段集合。 */
 export type NodeDraft = Pick<GraphNode, 'code' | 'name' | 'parameter' | 'order'>
 
+const DEFAULT_VIEWPORT: GraphDocument['viewport'] = { x: 0, y: 0, zoom: 1 } // 默认画布视口状态
+
+/**
+ * 判断两组画布视口参数是否完全一致。
+ * @param left 左侧视口状态
+ * @param right 右侧视口状态
+ */
+function sameViewport(
+  left: GraphDocument['viewport'],
+  right: GraphDocument['viewport'],
+): boolean {
+  return left.x === right.x && left.y === right.y && left.zoom === right.zoom
+}
+
+/**
+ * 判断待提交文档是否仅变更了视口而未改动其他字段。
+ * @param current 当前文档对象
+ * @param next 待提交文档对象
+ */
+function isViewportOnlyChange(
+  current: GraphDocument,
+  next: GraphDocument,
+): boolean {
+  return (
+    current.schemaVersion === next.schemaVersion &&
+    current.templateId === next.templateId &&
+    current.title === next.title &&
+    current.paper === next.paper &&
+    current.nodes === next.nodes &&
+    current.edges === next.edges
+  )
+}
+
 /** 创建图文档编辑、选择、草稿与历史栈的响应式状态。 */
 export function createState() {
   const document = shallowRef<GraphDocument | null>(null)
+  const viewport = shallowRef<GraphDocument['viewport']>(DEFAULT_VIEWPORT)
   const selectedIds = ref<string[]>([])
   const edgeId = ref('')
   const drafts = ref<Record<string, Partial<NodeDraft>>>({})
@@ -37,6 +71,7 @@ export function createState() {
   const hasDrafts = computed(() => Object.keys(drafts.value).length > 0)
   return {
     document,
+    viewport,
     selectedIds,
     edgeId,
     drafts,
@@ -78,10 +113,22 @@ export class Controller {
    */
   install = (value: GraphDocument | null) => {
     this.state.document.value = value === null ? null : clone(value)
+    this.state.viewport.value =
+      this.state.document.value?.viewport ?? DEFAULT_VIEWPORT
     this.state.drafts.value = {}
     this.state.past.value = []
     this.state.future.value = []
     this.select([])
+  }
+  /**
+   * 原地更新画布视口而不触发文档内容重算与撤销入栈。
+   * @param next 目标画布视口
+   */
+  setViewport = (next: GraphDocument['viewport']) => {
+    const current = this.state.document.value
+    if (!current || sameViewport(this.state.viewport.value, next)) return
+    current.viewport = next
+    this.state.viewport.value = next
   }
   /**
    * 提交新版本图文档并按需记录到撤销历史。
@@ -89,16 +136,22 @@ export class Controller {
    * @param history 是否记入撤销栈
    */
   commit = (value: GraphDocument, history = true) => {
-    if (JSON.stringify(value) === JSON.stringify(this.state.document.value))
+    const current = this.state.document.value
+    if (value === current) return
+    if (!history && current && isViewportOnlyChange(current, value)) {
+      this.setViewport(value.viewport)
       return
-    if (history && this.state.document.value) {
+    }
+    if (JSON.stringify(value) === JSON.stringify(current)) return
+    if (history && current) {
       this.state.past.value = [
         ...this.state.past.value.slice(-59),
-        clone(this.state.document.value),
+        clone(current),
       ]
       this.state.future.value = []
     }
     this.state.document.value = value
+    this.state.viewport.value = value.viewport
   }
   /** 校验并应用全部暂存的节点属性草稿。 */
   applyDrafts = () => {
@@ -241,6 +294,7 @@ export class Controller {
     target.value = [...target.value, clone(this.state.document.value)]
     source.value = source.value.slice(0, -1)
     this.state.document.value = value
+    this.state.viewport.value = value.viewport
     this.state.drafts.value = {}
     this.select([])
   }

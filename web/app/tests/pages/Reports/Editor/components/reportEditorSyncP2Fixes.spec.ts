@@ -6,7 +6,16 @@ import type { ReportDocument, ReportPage } from '@dt/contracts'
 import { DtButton, DtSelect } from '@dt/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { KeepAlive, defineComponent, h, provide, ref, type PropType } from 'vue'
+import {
+  KeepAlive,
+  defineComponent,
+  h,
+  provide,
+  reactive,
+  ref,
+  type PropType,
+} from 'vue'
+import { sameCanonicalDocument } from '@/pages/Reports/scripts/reportDocument'
 
 import { WORKSPACE_PAGE_KEY } from '@/features/workspace/context'
 import PageDialog from '@/pages/Reports/Editor/components/PageDialog.vue'
@@ -246,6 +255,48 @@ describe('BUG-307: 消费 emitted 回显守卫，外部 A -> B -> A 回退不再
     expect(stubControl.setContent).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('{用电}')
     wrapper.unmount()
+  })
+
+  /** 验证正文编辑与回显比较均采用零序列化路径，并兼容响应式包装文档。 */
+  it('正文更新与父级回显（含 reactive 代理）不触发 JSON.stringify', async () => {
+    expect(
+      sameCanonicalDocument(
+        { type: 'doc', attrs: { a: 1, b: null }, marks: [] },
+        { attrs: { a: 1, c: undefined }, type: 'doc' },
+      ),
+    ).toBe(true)
+    expect(sameCanonicalDocument([1, 2], [1])).toBe(false)
+    expect(sameCanonicalDocument({ a: 1 }, { b: 1 })).toBe(false)
+    expect(sameCanonicalDocument({ a: 1 }, { a: 2 })).toBe(false)
+    expect(sameCanonicalDocument({ a: 1 }, 'str')).toBe(false)
+
+    const wrapper = mount(ReportEditor, {
+      props: { modelValue: DOC_A, title: 'zero-stringify-tab' },
+    })
+    await flushPromises()
+
+    const stringifySpy = vi.spyOn(JSON, 'stringify')
+    try {
+      wrapper.vm.insert({
+        type: 'metricRef',
+        attrs: { expr: '{电流}', precision: 2 },
+      })
+      await flushPromises()
+      const editedDoc =
+        wrapper.emitted<[ReportDocument]>('update:modelValue')?.[0]?.[0]
+      expect(editedDoc).toBeDefined()
+      if (!editedDoc) return
+
+      stubControl.setContent.mockClear()
+      stringifySpy.mockClear()
+      await wrapper.setProps({ modelValue: reactive(editedDoc) })
+      await flushPromises()
+      expect(stubControl.setContent).not.toHaveBeenCalled()
+      expect(stringifySpy).not.toHaveBeenCalled()
+    } finally {
+      stringifySpy.mockRestore()
+      wrapper.unmount()
+    }
   })
 })
 
