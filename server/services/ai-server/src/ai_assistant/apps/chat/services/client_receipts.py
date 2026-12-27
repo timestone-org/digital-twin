@@ -26,16 +26,19 @@ class StoredCall(BaseModel):
     arguments: dict[str, Any]
 
 
-async def record(
+async def record_with_messages(
     session: AsyncSession,
     chat_session_id: uuid.UUID,
     results: Sequence[ClientToolResult],
-) -> list[str]:
-    """校验并记录客户端工具回执；同值重复提交保持幂等。
+    *,
+    is_locked: bool = False,
+) -> tuple[list[str], list[ChatMessage]]:
+    """校验并记录客户端工具回执，同时返回更新后的会话消息列表。
 
-    Args: session, chat_session_id, results。
+    Args: session, chat_session_id, results, is_locked。
     """
-    await session_crud.lock_session(session, chat_session_id)
+    if not is_locked:
+        await session_crud.lock_session(session, chat_session_id)
     messages = await session_crud.messages_of(session, chat_session_id)
     grouped = await session_crud.steps_of(session, [row.id for row in messages])
     steps = [step for values in grouped.values() for step in values]
@@ -44,21 +47,39 @@ async def record(
     session.add_all(added)
     settle(matched)
     seq = max((row.seq for row in messages), default=0)
-    for _step, result in matched:
+    appended: list[ChatMessage] = []
+    for step, result in matched:
         seq += 1
-        session.add(
-            ChatMessage(
-                session_id=chat_session_id,
-                seq=seq,
-                role="tool",
-                content_json={
-                    "tool_call_id": result.call_id,
-                    "text": _output(result)["body"],
-                },
-            )
+        row = ChatMessage(
+            session_id=chat_session_id,
+            seq=seq,
+            role="tool",
+            content_json={
+                "tool_call_id": result.call_id,
+                "text": str((step.output_json or {})["body"]),
+            },
         )
+        session.add(row)
+        appended.append(row)
     await session.flush()
-    return [result.call_id for result in results]
+    return [result.call_id for result in results], [*messages, *appended]
+
+
+async def record(
+    session: AsyncSession,
+    chat_session_id: uuid.UUID,
+    results: Sequence[ClientToolResult],
+    *,
+    is_locked: bool = False,
+) -> list[str]:
+    """校验并记录客户端工具回执；同值重复提交保持幂等。
+
+    Args: session, chat_session_id, results, is_locked。
+    """
+    accepted, _ = await record_with_messages(
+        session, chat_session_id, results, is_locked=is_locked
+    )
+    return accepted
 
 
 def expand_legacy(steps: Sequence[ChatStep]) -> list[ChatStep]:

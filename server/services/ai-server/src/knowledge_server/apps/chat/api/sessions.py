@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from knowledge_server.apps.chat.deps import WriteContext, get_write_context
+from knowledge_server.apps.chat.deps import REQUIRE_USE, get_write_context
 from knowledge_server.apps.chat.schemas import (
     ChatSessionCreateIn,
     ChatSessionDetailOut,
@@ -14,18 +14,18 @@ from knowledge_server.apps.chat.schemas import (
     ChatSessionUpdateIn,
 )
 from knowledge_server.apps.chat.services import session_service
-from knowledge_server.catalog import KNOWLEDGE_USE
-from knowledge_server.deps import get_session, require
+from knowledge_server.deps import get_session
 from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
+from lib.web.write_gate import WriteGate
 
 router = APIRouter(prefix=f"{API_PREFIX}/chat-sessions", tags=["chat"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
-UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
-WriteDep = Annotated[WriteContext, Depends(get_write_context)]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_USE)]
+WriteDep = Annotated[WriteGate, Depends(get_write_context)]
 ArchivedDep = Annotated[bool | None, Query()]
 
 

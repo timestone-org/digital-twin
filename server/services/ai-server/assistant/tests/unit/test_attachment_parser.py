@@ -9,7 +9,17 @@ from unittest.mock import Mock
 
 import pytest
 
-from ai_assistant.apps.chat.services.perception import attachments
+from ai_assistant.apps.chat.services.perception import (
+    AsImage,
+    attachments,
+)
+from ai_assistant.apps.chat.services.perception.decoders.text import (
+    TextDecoder,
+)
+from ai_assistant.apps.chat.services.perception.tables import (
+    UnsupportedTable,
+    parse_table_file,
+)
 from lib.errors import DependencyUnavailable, ValidationFailed
 
 
@@ -140,3 +150,65 @@ async def test_broken_worker_pool_reports_unavailable_and_releases_it(
     with pytest.raises(DependencyUnavailable, match="暂时不可用"):
         await parser.parse("点表.csv", "code,a")
     assert pool.is_closed
+
+
+@pytest.mark.parametrize(
+    ("filename", "hint"),
+    [
+        ("点表.pdf", r"\.csv"),
+        ("现场.png", "图片"),
+    ],
+    ids=["unsupported-suffix", "image-suffix"],
+)
+async def test_rejected_suffixes_fail_before_spawning_pool(
+    monkeypatch: pytest.MonkeyPatch, filename: str, hint: str
+) -> None:
+    """验证不支持与图片后缀在创建进程池前直接拒绝。
+
+    Args: monkeypatch, filename, hint。
+    """
+    factory = Mock(side_effect=AssertionError("must not spawn worker pool"))
+    monkeypatch.setattr(attachments, "ProcessPoolExecutor", factory)
+    parser = attachments.AttachmentParser()
+    with pytest.raises(ValidationFailed, match=hint):
+        await parser.parse(filename, "not-even-decoded")
+    factory.assert_not_called()
+
+
+def test_text_decoder_decodes_plain_text_directly() -> None:
+    """验证纯文本解码器直接解码文本字节并生成行数摘要。"""
+    decoded = TextDecoder().decode("第一行\n第二行".encode(), "note.txt")
+    assert decoded == attachments.AsText(
+        text="第一行\n第二行", is_truncated=False, summary="2 行"
+    )
+
+
+def test_parse_table_file_rejects_non_table_suffix() -> None:
+    """验证表格专用解析入口拒绝非表格后缀文件。"""
+    with pytest.raises(UnsupportedTable, match=r"\.csv"):
+        parse_table_file("说明.txt", b"hello")
+
+
+def test_decode_attachment_rejects_non_text_decoder_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证解码器返回非文本对象时仍抛出图片端点校验错误。
+
+    Args: monkeypatch。
+    """
+
+    class _ImageStub:
+        """返回图片结果的测试解码器替身。"""
+
+        def decode(self, _raw: bytes, _filename: str) -> AsImage:
+            """返回固定图片对象。Args: _raw, _filename。"""
+            return AsImage(
+                data_uri="data:image/png;base64,AA==", media_type="image/png"
+            )
+
+    monkeypatch.setattr(
+        attachments, "_require_text_decoder", lambda _name: _ImageStub()
+    )
+    content = base64.b64encode(b"data").decode()
+    with pytest.raises(ValidationFailed, match="图片"):
+        attachments.decode_attachment("点表.csv", content)

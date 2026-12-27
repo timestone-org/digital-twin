@@ -3,16 +3,21 @@
 import asyncio
 import uuid
 from typing import Any, cast
-from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from ai_assistant.mcp_settings import ResourceKind
+from ai_assistant.upstream.delegated_http import (
+    DelegatedEnvelopeClient,
+    path_segment,
+    said,
+    status_of,
+)
 from ai_assistant.upstream.identity import DelegatedIdentity
 from ai_assistant.upstream.point_matches import PointMatches
 from lib.errors import DependencyUnavailable
-from lib.logging import current_traceparent, get_logger
+from lib.logging import get_logger
 
 _logger = get_logger("assistant.upstream.platform")
 
@@ -42,13 +47,7 @@ class PlatformUnavailable(DependencyUnavailable):
         self.upstream_status = upstream_status
 
 
-class _Envelope(BaseModel):
-    """表示上游统一响应信封。"""
-
-    data: object = None
-
-
-class PlatformClient:
+class PlatformClient(DelegatedEnvelopeClient):
     """以调用者身份访问 platform 业务接口。"""
 
     def __init__(
@@ -63,25 +62,10 @@ class PlatformClient:
 
         Args: base_url, timeout_s, identity, page_size。
         """
-        self._base_url = base_url.rstrip("/")
-        self._timeout_s = timeout_s
-        self._identity = identity
+        super().__init__(
+            base_url=base_url, timeout_s=timeout_s, identity=identity
+        )
         self._page_size = page_size
-        self._transport: httpx.AsyncBaseTransport | None = None
-        self._http: httpx.AsyncClient | None = None
-
-    def use_transport(self, transport: httpx.AsyncBaseTransport) -> None:
-        """替换底层传输层供测试注入，须在首次调用前设置。
-
-        Args: transport。
-        """
-        self._transport = transport
-
-    async def close(self) -> None:
-        """关闭客户端并释放占用的网络资源。"""
-        http, self._http = self._http, None
-        if http is not None:
-            await http.aclose()
 
     async def list_sources(self, headers: dict[str, str]) -> list[object]:
         """列出全部采集数据源。
@@ -139,7 +123,7 @@ class PlatformClient:
         Args: headers, module_type。
         """
         return await self._get(
-            f"{_MODULES}/{_segment(module_type)}", {}, headers
+            f"{_MODULES}/{path_segment(module_type)}", {}, headers
         )
 
     async def formula_functions(
@@ -150,7 +134,7 @@ class PlatformClient:
         Args: headers, table_id。
         """
         return await self._get(
-            f"{_TABLES}/{_segment(table_id)}/formula-functions", {}, headers
+            f"{_TABLES}/{path_segment(table_id)}/formula-functions", {}, headers
         )
 
     async def check_formula(
@@ -161,7 +145,9 @@ class PlatformClient:
         Args: headers, table_id, body。
         """
         return await self._post(
-            f"{_TABLES}/{_segment(table_id)}/formula:validate", headers, body
+            f"{_TABLES}/{path_segment(table_id)}/formula:validate",
+            headers,
+            body,
         )
 
     async def try_formula(
@@ -172,7 +158,7 @@ class PlatformClient:
         Args: headers, table_id, body。
         """
         return await self._post(
-            f"{_TABLES}/{_segment(table_id)}/formula:preview", headers, body
+            f"{_TABLES}/{path_segment(table_id)}/formula:preview", headers, body
         )
 
     async def list_dashboards(
@@ -236,7 +222,7 @@ class PlatformClient:
         Args: headers, table_id。
         """
         body = await self._get(
-            f"{_TABLES}/{_segment(table_id)}/columns", {}, headers
+            f"{_TABLES}/{path_segment(table_id)}/columns", {}, headers
         )
         return _rows_of(body)
 
@@ -311,7 +297,7 @@ class PlatformClient:
         Args: headers, dashboard_id。
         """
         return await self._post(
-            f"{_DASHBOARDS}/{_segment(dashboard_id)}:validate", headers
+            f"{_DASHBOARDS}/{path_segment(dashboard_id)}:validate", headers
         )
 
     async def workflow_operators(self, headers: dict[str, str]) -> object:
@@ -323,7 +309,10 @@ class PlatformClient:
     ) -> object:
         """读取并核对指定工作流可读。Args: headers, pipeline_id。"""
         return await self._call(
-            "GET", f"{_PIPELINES}/{pipeline_id}", headers, is_canvas=True
+            "GET",
+            f"{_PIPELINES}/{pipeline_id}",
+            headers,
+            extra_headers={"X-Modeling-Canvas": "1.1"},
         )
 
     async def workflow_run(
@@ -331,7 +320,10 @@ class PlatformClient:
     ) -> object:
         """读取指定运行的快照与状态。Args: headers, run_id。"""
         return await self._call(
-            "GET", f"{_RUNS}/{run_id}", headers, is_canvas=True
+            "GET",
+            f"{_RUNS}/{run_id}",
+            headers,
+            extra_headers={"X-Modeling-Canvas": "1.1"},
         )
 
     async def workflow_operator_results(
@@ -341,16 +333,6 @@ class PlatformClient:
         return await self._get(
             f"{_RUNS}/{run_id}/operator-results", {}, headers
         )
-
-    def _client(self) -> httpx.AsyncClient:
-        """获取已配置的异步 HTTP 客户端实例。"""
-        if self._http is None:
-            self._http = httpx.AsyncClient(
-                base_url=self._base_url,
-                timeout=self._timeout_s,
-                transport=self._transport,
-            )
-        return self._http
 
     async def _get(
         self, path: str, query: dict[str, Any], headers: dict[str, str]
@@ -373,65 +355,22 @@ class PlatformClient:
         """
         return await self._call("POST", path, headers, json=body or {})
 
-    async def _call(
-        self,
-        method: str,
-        path: str,
-        headers: dict[str, str],
-        *,
-        is_canvas: bool = False,
-        **options: Any,
-    ) -> object:
-        """发送请求并提取上游响应信封中的数据载荷。
+    def _translate_error(
+        self, path: str, error: Exception
+    ) -> PlatformUnavailable:
+        """记录 platform 请求失败日志并转换为不可用异常。
 
-        Args: method, path, headers, is_canvas, options。
+        Args: path, error。
         """
-        try:
-            fresh = await self._fresh(headers)
-            if is_canvas:
-                fresh = {**fresh, "X-Modeling-Canvas": "1.1"}
-            response = await self._client().request(
-                method, path, headers=_with_trace(fresh), **options
-            )
-            response.raise_for_status()
-            if not response.content:
-                return None
-            return _Envelope.model_validate(response.json()).data
-        except (httpx.HTTPError, ValidationError, ValueError) as error:
-            _logger.warning(
-                "platform_call_failed",
-                "打 platform 失败",
-                path=path,
-                error_type=type(error).__name__,
-            )
-            raise PlatformUnavailable(
-                _reason(error), upstream_status=_status_of(error)
-            ) from error
-
-    async def _fresh(self, headers: dict[str, str]) -> dict[str, str]:
-        """在需要时续签并返回可用于请求的身份头。
-
-        Args: headers。
-        """
-        if self._identity is None:
-            return headers
-        return await self._identity.fresh(headers)
-
-
-def _segment(value: str) -> str:
-    """将路径参数值转义为安全的单个 URL 路径段。
-
-    Args: value。
-    """
-    return quote(value, safe="").replace(".", "%2E")
-
-
-def _with_trace(headers: dict[str, str]) -> dict[str, str]:
-    """为请求头补充当前链路的 traceparent。
-
-    Args: headers。
-    """
-    return {**headers, "traceparent": current_traceparent()}
+        _logger.warning(
+            "platform_call_failed",
+            "打 platform 失败",
+            path=path,
+            error_type=type(error).__name__,
+        )
+        return PlatformUnavailable(
+            _reason(error), upstream_status=status_of(error)
+        )
 
 
 def _items_of(body: object) -> list[object]:
@@ -510,13 +449,6 @@ def _code_of(row: object) -> str | None:
     return code if isinstance(code, str) else None
 
 
-def _status_of(error: Exception) -> int | None:
-    """提取异常关联的上游 HTTP 状态码。Args: error。"""
-    if isinstance(error, httpx.HTTPStatusError):
-        return error.response.status_code
-    return None
-
-
 def _reason(error: Exception) -> str:
     """将上游调用异常转换为面向用户的失败说明。
 
@@ -524,26 +456,9 @@ def _reason(error: Exception) -> str:
     """
     if isinstance(error, httpx.HTTPStatusError):
         status = error.response.status_code
-        return f"platform 回了 {status}{_said(error.response)}"
+        return f"platform 回了 {status}{said(error.response)}"
     if isinstance(error, httpx.TimeoutException):
         return "platform 超时未响应"
     if isinstance(error, ValidationError):
         return "platform 的响应不是预期的形状"
     return "platform 不可达"
-
-
-def _said(response: httpx.Response) -> str:
-    """提取上游错误响应信封中的提示消息。
-
-    Args: response。
-    """
-    try:
-        body: object = response.json()
-    except ValueError:
-        return ""
-    if not isinstance(body, dict):
-        return ""
-    message = cast("dict[str, object]", body).get("message")
-    if not isinstance(message, str) or not message.strip():
-        return ""
-    return f"：{message.strip()}"

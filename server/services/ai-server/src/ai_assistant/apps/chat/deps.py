@@ -1,11 +1,10 @@
-"""提供会话业务模块的依赖注入与写上下文。"""
+"""提供会话业务模块的依赖注入与写门控。"""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, Request
-from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_assistant.apps.chat.catalog import ASSISTANT_USE
 from ai_assistant.apps.chat.services import model_profiles
@@ -18,61 +17,40 @@ from ai_assistant.container import Container
 from ai_assistant.deps import (
     get_container,
     get_idempotency_key,
+    get_session,
     require,
 )
 from ai_assistant.upstream import caller_headers
 from lib.auth import CallerContext
-from lib.idempotency import IdempotencyStore
+from lib.web.write_gate import WriteGate
 
+REQUIRE_USE = require(ASSISTANT_USE)  # 助手基础使用权限校验依赖
 
-@dataclass(frozen=True)
-class WriteContext:
-    """封装写请求所需的幂等存储、幂等键与调用者身份。"""
-
-    idempotency: IdempotencyStore
-    idempotency_key: str | None
-    caller: CallerContext
-
-    async def run_once[ResultT: BaseModel](
-        self,
-        *,
-        endpoint: str,
-        model: type[ResultT],
-        action: Callable[[], Awaitable[ResultT]],
-    ) -> ResultT:
-        """按幂等键执行一次动作，重复请求返回首次结果。
-
-        Args: endpoint, model, action。
-        """
-        return await self.idempotency.run_once(
-            endpoint=endpoint,
-            key=self.idempotency_key,
-            caller=self.caller.user_id,
-            model=model,
-            action=action,
-        )
+ModelDefaultsLoader = Callable[[], Awaitable[ModelDefaults]]
 
 
 def get_write_context(
     container: Annotated[Container, Depends(get_container)],
-    caller: Annotated[CallerContext, Depends(require(ASSISTANT_USE))],
+    caller: Annotated[CallerContext, Depends(REQUIRE_USE)],
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
-) -> WriteContext:
-    """构造写操作所需的上下文对象。
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> WriteGate:
+    """构造写操作所需的幂等与事务提交门控。
 
-    Args: container, caller, idempotency_key。
+    Args: container, caller, idempotency_key, session。
     """
-    return WriteContext(
+    return WriteGate(
         idempotency=container.idempotency,
         idempotency_key=idempotency_key,
         caller=caller,
+        receipt_session=session,
     )
 
 
 async def get_advance_deps(
     request: Request,
     container: Annotated[Container, Depends(get_container)],
-    caller: Annotated[CallerContext, Depends(require(ASSISTANT_USE))],
+    caller: Annotated[CallerContext, Depends(REQUIRE_USE)],
 ) -> AdvanceDeps:
     """构造推进回合所需的依赖集合。
 
@@ -95,15 +73,20 @@ async def get_known_profiles(
     return tuple(one.id for one in container.models.profiles())
 
 
-async def get_model_defaults(
+def get_model_defaults(
     container: Annotated[Container, Depends(get_container)],
-) -> ModelDefaults:
-    """获取新会话默认的模型档位与推理等级。
+) -> ModelDefaultsLoader:
+    """构造按需获取新会话默认模型档位与推理等级的加载器。
 
     Args: container。
     """
-    return await model_profiles.defaults_of(
-        container.models,
-        container.logins,
-        effort=container.settings.codex_reasoning_effort,
-    )
+
+    async def load() -> ModelDefaults:
+        """获取新会话默认的模型档位与推理等级。"""
+        return await model_profiles.defaults_of(
+            container.models,
+            container.logins,
+            effort=container.settings.codex_reasoning_effort,
+        )
+
+    return load

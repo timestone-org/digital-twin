@@ -319,12 +319,17 @@ async def load_context(
     *,
     chat_session_id: uuid.UUID,
     payload: AdvanceInput,
+    messages: Sequence[ChatMessage] | None = None,
 ) -> LoadedContext:
     """读取会话历史、计划、已有摘要与模型选择。
 
-    Args: session, chat_session_id, payload。
+    Args: session, chat_session_id, payload, messages。
     """
-    rows = await session_crud.messages_of(session, chat_session_id)
+    rows = (
+        messages
+        if messages is not None
+        else await session_crud.messages_of(session, chat_session_id)
+    )
     row = await session.get(ChatSession, chat_session_id)
     return LoadedContext(
         rows=[_history_row(one) for one in rows],
@@ -479,12 +484,22 @@ async def _opened(
     async with deps.sessions() as session:
         if payload.user_text is not None:
             await mcp_writes.invalidate_pending(session, chat_session_id)
+        loaded_messages: list[ChatMessage] | None = None
         if payload.tool_results:
-            await client_receipts.record(
+            _, loaded_messages = await client_receipts.record_with_messages(
                 session, chat_session_id, payload.tool_results
             )
-        loaded = await load_context(
-            session, chat_session_id=chat_session_id, payload=payload
+        loaded = (
+            await load_context(
+                session,
+                chat_session_id=chat_session_id,
+                payload=payload,
+                messages=loaded_messages,
+            )
+            if loaded_messages is not None
+            else await load_context(
+                session, chat_session_id=chat_session_id, payload=payload
+            )
         )
     summary = await _summary_of(deps, chat_session_id, loaded)
     messages = assemble(

@@ -12,8 +12,12 @@ from typing import cast
 
 from ai_assistant.apps.chat.services.perception import (
     AsText,
+    InputDecoder,
     UnsupportedInput,
-    decode,
+    decoder_for,
+)
+from ai_assistant.apps.chat.services.perception.decoders.image import (
+    ImageDecoder,
 )
 from lib.errors import DependencyUnavailable, ValidationFailed
 
@@ -37,6 +41,7 @@ class AttachmentParser:
 
         Args: filename, content_base64。
         """
+        _require_text_decoder(filename)
         try:
             async with asyncio.timeout(self._timeout_s):
                 async with self._slot:
@@ -85,17 +90,32 @@ class AttachmentParser:
         executor.shutdown(wait=False, cancel_futures=True)
 
 
+def _require_text_decoder(filename: str) -> InputDecoder:
+    """按文件名预检并选取非图片附件解码器。
+
+    Args: filename。
+    """
+    try:
+        decoder = decoder_for(filename)
+    except UnsupportedInput as error:
+        raise ValidationFailed(str(error)) from error
+    if isinstance(decoder, ImageDecoder):
+        raise ValidationFailed("图片不走这条端点，随消息一起发就行")
+    return decoder
+
+
 def decode_attachment(filename: str, content_base64: str) -> AsText:
     """解码 Base64 附件内容为文本结果并校验输入格式。
 
     Args: filename, content_base64。
     """
+    decoder = _require_text_decoder(filename)
     try:
         content = base64.b64decode(content_base64, validate=True)
     except (binascii.Error, ValueError) as error:
         raise ValidationFailed("文件内容不是合法的 base64") from error
     try:
-        decoded = decode(filename, content)
+        decoded = decoder.decode(content, filename)
     except UnsupportedInput as error:
         raise ValidationFailed(str(error)) from error
     if not isinstance(decoded, AsText):

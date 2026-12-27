@@ -1,23 +1,23 @@
 """模型供应商对外模型的共用基类与字段类型。"""
 
-from datetime import datetime
 from typing import Annotated
 
 from pydantic import (
     BaseModel,
     ConfigDict,
-    PlainSerializer,
     StringConstraints,
-    WithJsonSchema,
 )
 
-from lib.utils.timeutils import format_rfc3339
+from ai_server.schema_types import Utc
 
-# UTC RFC3339 时间字段类型
-Utc = Annotated[
-    datetime,
-    PlainSerializer(format_rfc3339, return_type=str),
-    WithJsonSchema({"type": "string", "format": "date-time"}),
+__all__ = [
+    "BaseUrl",
+    "InputModel",
+    "ModelName",
+    "Notes",
+    "OutputModel",
+    "ProviderName",
+    "Utc",
 ]
 
 # 供应商名称字段类型

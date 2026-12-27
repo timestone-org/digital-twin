@@ -1,27 +1,19 @@
 """定义助手与知识库共用的非敏感运行参数模型。"""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    PlainSerializer,
     StrictBool,
     StrictFloat,
     StrictInt,
     StrictStr,
-    WithJsonSchema,
 )
 
-from lib.utils.timeutils import format_rfc3339
-
-Utc = Annotated[
-    datetime,
-    PlainSerializer(format_rfc3339, return_type=str),
-    WithJsonSchema({"type": "string", "format": "date-time"}),
-]
+from ai_server.schema_types import Utc
 
 Value = StrictBool | StrictInt | StrictFloat | StrictStr
 Section = Literal["assistant", "knowledge"]

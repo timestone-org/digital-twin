@@ -8,6 +8,7 @@ import pytest
 
 from ai_assistant.apps.chat.services.tools.mcp_policy import (
     authorize,
+    policies_of,
     policy_of,
 )
 from ai_assistant.mcp_settings import parse_write_policies
@@ -170,3 +171,31 @@ async def test_malformed_target_never_reaches_platform() -> None:
     with pytest.raises(ValueError, match="UUID"):
         await client.read_mcp_target({}, "dashboard", "../admin")
     await client.close()
+
+
+def test_policy_cache_returns_isolated_copies_and_tracks_updates(
+    settings: Settings,
+) -> None:
+    """验证写策略与白名单缓存隔离调用方修改并随配置值更新。
+
+    Args: settings。
+    """
+    raw_policies = json.dumps({NAME: POLICY})
+    configured = settings.model_copy(
+        update={
+            "mcp_write_allowed": json.dumps([NAME]),
+            "mcp_write_policies": raw_policies,
+        }
+    )
+    first_raw = parse_write_policies(raw_policies)
+    first_raw.clear()
+    assert NAME in parse_write_policies(raw_policies)
+    first_policies = policies_of(configured)
+    first_policies.clear()
+    assert NAME in policies_of(configured)
+    assert configured.mcp_write_names() == frozenset({NAME})
+    updated = configured.model_copy(
+        update={"mcp_write_allowed": json.dumps([])}
+    )
+    assert updated.mcp_write_names() == frozenset()
+    assert policy_of(updated, NAME) is None

@@ -6,9 +6,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_assistant.apps.chat.catalog import ASSISTANT_USE
 from ai_assistant.apps.chat.deps import (
-    WriteContext,
+    REQUIRE_USE,
+    ModelDefaultsLoader,
     get_known_profiles,
     get_model_defaults,
     get_write_context,
@@ -21,15 +21,12 @@ from ai_assistant.apps.chat.schemas import (
     SurfaceKind,
 )
 from ai_assistant.apps.chat.services import session_service
-from ai_assistant.apps.chat.services.model_profiles import ModelDefaults
 from ai_assistant.apps.chat.services.session_service import SessionFilters
-from ai_assistant.deps import (
-    get_session,
-    require,
-)
+from ai_assistant.deps import get_session
 from ai_assistant.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
+from lib.web.write_gate import WriteGate
 
 router = APIRouter(prefix=f"{API_PREFIX}/sessions", tags=["chat-session"])
 
@@ -46,13 +43,13 @@ def get_filters(
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-# 默认模型配置依赖
-DefaultsDep = Annotated[ModelDefaults, Depends(get_model_defaults)]
+# 默认模型配置按需加载器依赖
+DefaultsLoaderDep = Annotated[ModelDefaultsLoader, Depends(get_model_defaults)]
 # 在册模型档位依赖
 ProfilesDep = Annotated[tuple[str, ...], Depends(get_known_profiles)]
 PageDep = Annotated[PageParams, Depends(page_params)]
-UseDep = Annotated[CallerContext, Depends(require(ASSISTANT_USE))]
-WriteDep = Annotated[WriteContext, Depends(get_write_context)]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_USE)]
+WriteDep = Annotated[WriteGate, Depends(get_write_context)]
 FilterDep = Annotated[SessionFilters, Depends(get_filters)]
 
 
@@ -84,18 +81,26 @@ async def create_session(
     session: SessionDep,
     response: Response,
     write: WriteDep,
-    defaults: DefaultsDep,
+    defaults: DefaultsLoaderDep,
 ) -> ApiResponse[SessionOut]:
     """创建新会话，支持幂等键重放。
 
     Args: payload, session, response, write, defaults。
     """
+
+    async def action() -> SessionOut:
+        """读取默认模型配置并创建新会话。"""
+        return await session_service.create_session(
+            session,
+            caller=write.caller,
+            payload=payload,
+            defaults=await defaults(),
+        )
+
     created = await write.run_once(
         endpoint="create_chat_session",
         model=SessionOut,
-        action=lambda: session_service.create_session(
-            session, caller=write.caller, payload=payload, defaults=defaults
-        ),
+        action=action,
     )
     response.headers["Location"] = f"{API_PREFIX}/sessions/{created.id}"
     return ok(created, message="会话已创建")

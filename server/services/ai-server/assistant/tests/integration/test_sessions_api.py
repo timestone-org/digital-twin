@@ -385,8 +385,13 @@ async def test_a_new_session_holds_a_provider_shaped_profile_id(
 
     Args: db_stack。
     """
-    db_stack.app.dependency_overrides[get_model_defaults] = lambda: (
-        ModelDefaults(profile=PROVIDER_PROFILE[0], effort="medium")
+
+    async def _load_defaults() -> ModelDefaults:
+        """返回预设的供应商默认模型配置。"""
+        return ModelDefaults(profile=PROVIDER_PROFILE[0], effort="medium")
+
+    db_stack.app.dependency_overrides[get_model_defaults] = (
+        lambda: _load_defaults
     )
     created = await db_stack.client.post(
         SESSIONS_URL, json={"surface_kind": DEFAULT_SURFACE}

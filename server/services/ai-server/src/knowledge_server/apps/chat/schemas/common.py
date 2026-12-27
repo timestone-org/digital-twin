@@ -1,23 +1,16 @@
 """定义对话接口模型的共用基类与 UTC 时间字段类型。"""
 
-from datetime import datetime
-from typing import Annotated, ClassVar, Self
+from typing import ClassVar, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
-    PlainSerializer,
-    WithJsonSchema,
     model_validator,
 )
 
-from lib.utils.timeutils import format_rfc3339
+from ai_server.schema_types import Utc
 
-Utc = Annotated[  # UTC 时间类型
-    datetime,
-    PlainSerializer(format_rfc3339, return_type=str),
-    WithJsonSchema({"type": "string", "format": "date-time"}),
-]
+__all__ = ["InputModel", "OutputModel", "UpdateModel", "Utc"]
 
 
 class InputModel(BaseModel):

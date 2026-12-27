@@ -45,7 +45,7 @@ async def profiles_of(
     """
     await models.refresh()
     login = models.login_refs()
-    connected = await _connected(models, credentials)
+    connected = await _connected(login, credentials)
     return [
         ModelProfileOut(
             id=one.id,
@@ -88,17 +88,15 @@ async def defaults_of(
 
 
 async def _connected(
-    models: ModelRegistry, credentials: LoginProbe | None
+    login: Sequence[str], credentials: LoginProbe | None
 ) -> frozenset[str]:
     """返回需登录模型中当前已处于已登录状态的标识集合。
 
-    Args: models, credentials。
+    Args: login, credentials。
     """
     if credentials is None:
         return frozenset()
     found = [
-        one
-        for one in models.login_refs()
-        if (await credentials.status(one)).is_connected
+        one for one in login if (await credentials.status(one)).is_connected
     ]
     return frozenset(found)

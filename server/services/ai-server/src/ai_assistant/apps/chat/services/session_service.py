@@ -20,7 +20,6 @@ from ai_assistant.apps.chat.schemas import (
 )
 from ai_assistant.apps.chat.services.model_profiles import ModelDefaults
 from lib.auth import CallerContext
-from lib.db import commit_before_receipt
 from lib.errors import Conflict
 from lib.logging import get_logger
 from lib.web import Page, PageParams
@@ -119,7 +118,6 @@ async def create_session(
     session_crud.add(session, chat_session)
     await session.flush()
     result = SessionOut.model_validate(chat_session)
-    await commit_before_receipt(session)
     _logger.info(
         "chat_session_created",
         "会话已创建",
@@ -177,8 +175,7 @@ async def delete_session(
 
     Args: session, chat_session_id, caller。
     """
-    await session_crud.lock_session(session, chat_session_id)
-    chat_session = await require_session(
+    chat_session = await require_session_for_update(
         session, chat_session_id=chat_session_id, caller=caller
     )
     if await mcp_write_crud.has_running(session, chat_session_id):
@@ -194,15 +191,38 @@ async def require_session(
     *,
     chat_session_id: uuid.UUID,
     caller: CallerContext,
+    should_lock: bool = False,
 ) -> ChatSession:
     """获取调用者可见的聊天会话，不可见或不存在时抛出未找到错误。
 
-    Args: session, chat_session_id, caller。
+    Args: session, chat_session_id, caller, should_lock。
     """
-    chat_session = await session_crud.get(session, chat_session_id)
+    chat_session = (
+        await session_crud.lock_session(session, chat_session_id)
+        if should_lock
+        else await session_crud.get(session, chat_session_id)
+    )
     if chat_session is None or chat_session.user_id != visible_owner(caller):
         raise SessionNotFound("会话不存在")
     return chat_session
+
+
+async def require_session_for_update(
+    session: AsyncSession,
+    *,
+    chat_session_id: uuid.UUID,
+    caller: CallerContext,
+) -> ChatSession:
+    """锁定并获取调用者可见的聊天会话，不可见或不存在时抛出未找到错误。
+
+    Args: session, chat_session_id, caller。
+    """
+    return await require_session(
+        session,
+        chat_session_id=chat_session_id,
+        caller=caller,
+        should_lock=True,
+    )
 
 
 def _to_message_out(

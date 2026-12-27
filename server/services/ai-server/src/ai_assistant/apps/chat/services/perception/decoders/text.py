@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from ai_assistant.apps.chat.services.perception.ports import AsText, Decoded
 from ai_assistant.apps.chat.services.perception.tables import (
     TEXT_SUFFIXES,
-    parse_table,
+    parse_text_file,
     summary_of,
     to_text,
 )
@@ -35,7 +35,8 @@ class TextDecoder:
 
         Args: raw, filename。
         """
-        table = parse_table(filename, raw)
+        del filename
+        table = parse_text_file(raw)
         return AsText(
             text=to_text(table),
             is_truncated=table.is_truncated,

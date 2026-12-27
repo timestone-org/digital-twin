@@ -1,6 +1,7 @@
 """AI 服务助手模块配置定义与校验。"""
 
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Self, cast
 
@@ -73,6 +74,15 @@ def _parsed_names(given: str) -> list[str] | None:
     if rows is None or not all(isinstance(one, str) for one in rows):
         return None
     return [one for one in rows if isinstance(one, str)]
+
+
+@lru_cache(maxsize=16)
+def _cached_write_names(raw: str) -> frozenset[str]:
+    """解析并缓存允许执行的 MCP 写操作名称集合。
+
+    Args: raw。
+    """
+    return frozenset(_parsed_names(raw) or ())
 
 
 def _parsed_servers(given: str) -> list[dict[str, Any]]:
@@ -359,7 +369,7 @@ class Settings(
 
     def mcp_write_names(self) -> frozenset[str]:
         """返回允许执行的 MCP 写操作名称集合。"""
-        return frozenset(_parsed_names(self.mcp_write_allowed) or ())
+        return _cached_write_names(self.mcp_write_allowed)
 
     @field_validator("mcp_servers")
     @classmethod

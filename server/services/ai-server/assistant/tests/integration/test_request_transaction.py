@@ -81,9 +81,12 @@ async def test_lost_commit_reply_does_not_create_a_second_session(
 
         Args: session。
         """
-        writes_session = any(
-            isinstance(row, ChatSession) and row.title == title
-            for row in session.identity_map.values()
+        writes_session = (
+            session.in_transaction()
+            and await session.scalar(
+                select(ChatSession.id).where(ChatSession.title == title)
+            )
+            is not None
         )
         await original(session)
         if writes_session:

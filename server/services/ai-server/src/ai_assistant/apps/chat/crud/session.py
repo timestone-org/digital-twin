@@ -44,16 +44,18 @@ class SessionCrud(CrudBase[ChatSession]):
 
     async def lock_session(
         self, session: AsyncSession, chat_session_id: uuid.UUID
-    ) -> None:
-        """锁定指定会话记录。
+    ) -> ChatSession | None:
+        """锁定并读取指定会话记录。
 
         Args: session, chat_session_id。
         """
-        await session.execute(
-            select(ChatSession.id)
+        statement = (
+            select(ChatSession)
             .where(ChatSession.id == chat_session_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
+        return (await session.execute(statement)).scalar_one_or_none()
 
     async def touch_session(
         self, session: AsyncSession, chat_session_id: uuid.UUID
