@@ -141,15 +141,6 @@ class TokenService:
         except TokenError as error:
             raise TokenInvalid("令牌无效或已过期") from error
 
-    async def consume_refresh(
-        self, token: str, *, now: datetime | None = None
-    ) -> uuid.UUID:
-        """校验并一次性消费刷新令牌，返回所属用户 ID。
-
-        Args: token, now。
-        """
-        return (await self.consume_refresh_grant(token, now=now)).user_id
-
     async def consume_refresh_grant(
         self, token: str, *, now: datetime | None = None
     ) -> RefreshGrant:
@@ -174,7 +165,7 @@ class TokenService:
         generation = claims.extra.get(_REFRESH_GENERATION_CLAIM)
         if generation is not None and not isinstance(generation, str):
             raise TokenInvalid("刷新令牌的账号代次无效")
-        return RefreshGrant(_subject_uuid(claims), generation)
+        return RefreshGrant(parse_subject_uuid(claims.subject), generation)
 
     async def revoke_refresh(
         self, token: str, *, now: datetime | None = None
@@ -216,13 +207,13 @@ def _key(token_id: str) -> str:
     return f"{_REVOKED_PREFIX}{token_id}"
 
 
-def _subject_uuid(claims: TokenClaims) -> uuid.UUID:
-    """将令牌主体声明解析为用户 UUID。
+def parse_subject_uuid(raw: str) -> uuid.UUID:
+    """将令牌主体字符串解析为用户 UUID。
 
-    Args: claims。
+    Args: raw。
     """
     try:
-        return uuid.UUID(claims.subject)
+        return uuid.UUID(raw)
     except ValueError as error:
         raise TokenInvalid("令牌主体不是合法标识") from error
 

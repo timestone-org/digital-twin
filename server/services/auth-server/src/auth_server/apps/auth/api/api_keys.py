@@ -14,7 +14,7 @@ from auth_server.apps.auth.deps import (
     get_container,
     get_detached_operation,
     get_session,
-    require,
+    require_codes,
     require_detached,
     require_serialized_operation,
 )
@@ -24,7 +24,11 @@ from auth_server.apps.auth.schemas import (
     ApiKeyOut,
     ApiKeySecretOut,
 )
-from auth_server.apps.auth.services import Identity, Operation, api_key_service
+from auth_server.apps.auth.services import (
+    DetachedOperation,
+    Operation,
+    api_key_service,
+)
 from auth_server.container import Container
 from auth_server.settings import API_PREFIX
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
@@ -34,9 +38,11 @@ router = APIRouter(prefix=f"{API_PREFIX}/api-keys", tags=["api-key"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 PageDep = Annotated[PageParams, Depends(page_params)]
-DetachedOperationDep = Annotated[Operation, Depends(get_detached_operation)]
-ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
-DetachedManageDep = Annotated[Identity, Depends(require_detached(USER_MANAGE))]
+DetachedOperationDep = Annotated[
+    DetachedOperation, Depends(get_detached_operation)
+]
+ViewDep = Annotated[None, Depends(require_codes(USER_VIEW))]
+DetachedManageDep = Annotated[None, Depends(require_detached(USER_MANAGE))]
 RevokeOperationDep = Annotated[
     Operation, Depends(require_serialized_operation(USER_MANAGE))
 ]

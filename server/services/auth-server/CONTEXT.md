@@ -161,7 +161,7 @@
 
 先扩展数据库，再将正常登录、本人改密、管理员重置、账号停用和会话续期都切换到已升级的 auth 副本。回滚到忽略刷新代次的版本时，这些入口需要继续由识别代次的副本提供服务。
 
-⚠ **access token 不可吊销**：名单只在 `consume_refresh` 里查，`decode_access` 不查。
+⚠ **access token 不可吊销**：名单只在 `consume_refresh_grant` 里查，`decode_access` 不查。
 它靠的是 900 秒的短有效期，所以**有效期不许调长**——那等于签一把收不回来的钥匙。
 
 签名密钥支持「主密钥签发 + 密钥集校验」，否则一次轮换就是一次全站强制重新登录。
@@ -201,7 +201,7 @@ Redis 不可达时**退回逐次 argon2 而不是拒绝**——这一层是性�
 
 `POST /api/v1/auth/sessions:from-api-key` 只接受 `Authorization: Bearer dtk_…`，
 不接受普通 access token。边缘先按现有 `/verify` 路径校验一次，端点内再调用
-`ApiKeyService.authenticate`，避免直连服务端口绕过校验。永久密钥与有限期密钥
+`ApiKeyService.verify_detached`，避免直连服务端口绕过校验。永久密钥与有限期密钥
 使用同一条交换路径；伪造、吊销或过期密钥仍返回同一条 401 错误，不泄漏密钥
 是否存在。成功只返回：
 

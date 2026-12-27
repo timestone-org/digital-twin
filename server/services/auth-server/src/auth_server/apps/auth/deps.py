@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth_server.apps.auth.crud import user_crud
 from auth_server.apps.auth.errors import (
     AccountDisabled,
     PermissionRequired,
@@ -16,6 +17,8 @@ from auth_server.apps.auth.errors import (
     TokenInvalid,
 )
 from auth_server.apps.auth.services import (
+    ActiveUserCredentials,
+    DetachedOperation,
     Identity,
     Operation,
     is_embed_session,
@@ -23,12 +26,39 @@ from auth_server.apps.auth.services import (
     looks_like_api_key,
 )
 from auth_server.apps.auth.services.grant_service import lock_operator_for_write
-from auth_server.apps.auth.services.token_service import parse_bearer
+from auth_server.apps.auth.services.token_service import (
+    parse_bearer,
+    parse_subject_uuid,
+)
 from auth_server.container import Container
+from lib.auth import CallerContext, decode_caller
+from lib.web.authdeps import (
+    MODE_ALL,
+    MODE_ANY,
+    REQUIRED_CODES_ATTR,
+    REQUIRED_MODE_ATTR,
+)
 
-REQUIRED_CODES_ATTR = "__auth_required_codes__"  # 权限码属性名
-REQUIRED_MODE_ATTR = "__auth_required_mode__"  # 匹配模式属性名
 SERIALIZED_LOCK_ATTR = "__auth_serialized_lock__"  # 串行锁属性名
+
+__all__ = [
+    "REQUIRED_CODES_ATTR",
+    "REQUIRED_MODE_ATTR",
+    "SERIALIZED_LOCK_ATTR",
+    "get_container",
+    "get_detached_active_user",
+    "get_detached_operation",
+    "get_identity",
+    "get_management_user_id",
+    "get_operation",
+    "get_session",
+    "get_source_ip",
+    "require",
+    "require_codes",
+    "require_detached",
+    "require_serialized_operation",
+    "require_service_key",
+]
 
 
 def get_container(request: Request) -> Container:
@@ -74,7 +104,18 @@ def _decode_management_user_id(
     claims = container.tokens.decode_access(token)
     if is_embed_session(claims):
         raise TokenInvalid("嵌入会话不能用于账号管理面")
-    return _as_uuid(claims.subject)
+    return parse_subject_uuid(claims.subject)
+
+
+async def get_management_user_id(
+    container: Annotated[Container, Depends(get_container)],
+    authorization: Annotated[str | None, Header()] = None,
+) -> UUID:
+    """从管理面请求头校验并解析操作者用户标识。
+
+    Args: container, authorization。
+    """
+    return _decode_management_user_id(container, authorization)
 
 
 async def _load_active_identity(
@@ -89,30 +130,82 @@ async def _load_active_identity(
     return identity
 
 
+def _verified_edge_caller(
+    request: Request, container: Container, user_id: UUID
+) -> CallerContext | None:
+    """核验边缘签名身份头并确认其主体与管理面令牌一致。
+
+    Args: request, container, user_id。
+    """
+    outcome = decode_caller(
+        request.headers,
+        signing_secret=(
+            container.settings.edge_signing_secret.get_secret_value()
+        ),
+        now=container.verify.clock(),
+    )
+    if outcome.caller is None or outcome.caller.user_id != user_id:
+        return None
+    return outcome.caller
+
+
+def _assert_permissions(
+    subject: CallerContext | Identity,
+    required: frozenset[str],
+    mode: str,
+) -> None:
+    """校验调用主体是否满足声明的权限码集合。
+
+    Args: subject, required, mode。
+    """
+    satisfied = (
+        subject.has_any(required)
+        if mode == MODE_ANY
+        else subject.has_all(required)
+    )
+    if not satisfied:
+        raise PermissionRequired("没有该操作的权限")
+
+
+def _build_operation(
+    request: Request, identity: Identity, container: Container
+) -> Operation:
+    """构建包含操作者身份与可信来源地址的写操作上下文。
+
+    Args: request, identity, container。
+    """
+    edge_key = container.settings.edge_service_key.get_secret_value()
+    return Operation(operator=identity, source_ip=_client_ip(request, edge_key))
+
+
 async def get_identity(
+    user_id: Annotated[UUID, Depends(get_management_user_id)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    container: Annotated[Container, Depends(get_container)],
-    authorization: Annotated[str | None, Header()] = None,
 ) -> Identity:
     """从管理面 Bearer 令牌解析并加载调用者身份。
 
-    Args: session, container, authorization。
+    Args: user_id, session。
     """
-    user_id = _decode_management_user_id(container, authorization)
     return await _load_active_identity(session, user_id)
 
 
-async def get_detached_identity(
+async def get_detached_active_user(
     container: Annotated[Container, Depends(get_container)],
-    authorization: Annotated[str | None, Header()] = None,
-) -> Identity:
-    """独立解析并加载调用者身份，不绑定请求级数据库会话。
+    user_id: Annotated[UUID, Depends(get_management_user_id)],
+) -> ActiveUserCredentials:
+    """独立加载并校验处于启用状态的用户凭据，不绑定请求级数据库会话。
 
-    Args: container, authorization。
+    Args: container, user_id。
     """
-    user_id = _decode_management_user_id(container, authorization)
     async with container.database.session() as session:
-        return await _load_active_identity(session, user_id)
+        user = await user_crud.get(session, user_id)
+        if user is None:
+            raise TokenInvalid("令牌对应的账号不存在")
+        if not user.is_active:
+            raise AccountDisabled("账号已停用，请联系管理员")
+        return ActiveUserCredentials(
+            user_id=user.id, hashed_password=user.hashed_password
+        )
 
 
 async def get_operation(
@@ -124,21 +217,22 @@ async def get_operation(
 
     Args: request, identity, container。
     """
-    edge_key = container.settings.edge_service_key.get_secret_value()
-    return Operation(operator=identity, source_ip=_client_ip(request, edge_key))
+    return _build_operation(request, identity, container)
 
 
 async def get_detached_operation(
     request: Request,
-    identity: Annotated[Identity, Depends(get_detached_identity)],
     container: Annotated[Container, Depends(get_container)],
-) -> Operation:
+    user_id: Annotated[UUID, Depends(get_management_user_id)],
+) -> DetachedOperation:
     """构建独立于请求级数据库会话的写操作上下文。
 
-    Args: request, identity, container。
+    Args: request, container, user_id。
     """
     edge_key = container.settings.edge_service_key.get_secret_value()
-    return Operation(operator=identity, source_ip=_client_ip(request, edge_key))
+    return DetachedOperation(
+        operator_id=user_id, source_ip=_client_ip(request, edge_key)
+    )
 
 
 def get_source_ip(
@@ -154,48 +248,82 @@ def get_source_ip(
 
 
 def require(
-    *codes: str, mode: str = "all"
+    *codes: str, mode: str = MODE_ALL
 ) -> Callable[[Identity], Awaitable[Identity]]:
     """构建要求调用者满足给定权限码的依赖项。
 
     Args: codes, mode（`all` 全满足 / `any` 任一满足）。
     """
-    return _build_require(get_identity, *codes, mode=mode)
+    required = frozenset(codes)
+
+    async def dependency(
+        identity: Annotated[Identity, Depends(get_identity)],
+    ) -> Identity:
+        """校验调用者是否满足声明的权限码。Args: identity。"""
+        _assert_permissions(identity, required, mode)
+        return identity
+
+    setattr(dependency, REQUIRED_CODES_ATTR, required)
+    setattr(dependency, REQUIRED_MODE_ATTR, mode)
+    return dependency
 
 
-def require_detached(
-    *codes: str, mode: str = "all"
-) -> Callable[[Identity], Awaitable[Identity]]:
-    """构建不绑定请求级数据库会话的权限校验依赖项。
+def require_codes(
+    *codes: str, mode: str = MODE_ALL
+) -> Callable[[Request, Container, UUID, AsyncSession], Awaitable[None]]:
+    """构建仅校验权限码、不向路由返回用户对象的依赖项。
 
-    Args: codes, mode。
-    """
-    return _build_require(get_detached_identity, *codes, mode=mode)
-
-
-def _build_require(
-    identity_dep: Callable[..., Awaitable[Identity]],
-    *codes: str,
-    mode: str = "all",
-) -> Callable[[Identity], Awaitable[Identity]]:
-    """构造绑定指定身份依赖的权限校验依赖项。
-
-    Args: identity_dep, codes, mode。
+    Args: codes, mode（`all` 全满足 / `any` 任一满足）。
     """
     required = frozenset(codes)
 
     async def dependency(
-        identity: Annotated[Identity, Depends(identity_dep)],
-    ) -> Identity:
-        """校验调用者是否满足声明的权限码。Args: identity。"""
-        satisfied = (
-            identity.has_any(required)
-            if mode == "any"
-            else identity.has_all(required)
-        )
-        if not satisfied:
-            raise PermissionRequired("没有该操作的权限")
-        return identity
+        request: Request,
+        container: Annotated[Container, Depends(get_container)],
+        user_id: Annotated[UUID, Depends(get_management_user_id)],
+        session: Annotated[AsyncSession, Depends(get_session)],
+    ) -> None:
+        """校验调用者是否满足声明的权限码。
+
+        Args: request, container, user_id, session。
+        """
+        caller = _verified_edge_caller(request, container, user_id)
+        if caller is not None:
+            _assert_permissions(caller, required, mode)
+            return
+        identity = await _load_active_identity(session, user_id)
+        _assert_permissions(identity, required, mode)
+
+    setattr(dependency, REQUIRED_CODES_ATTR, required)
+    setattr(dependency, REQUIRED_MODE_ATTR, mode)
+    return dependency
+
+
+def require_detached(
+    *codes: str, mode: str = MODE_ALL
+) -> Callable[[Request, Container, UUID], Awaitable[None]]:
+    """构建不绑定请求级数据库会话的权限校验依赖项。
+
+    Args: codes, mode。
+    """
+    required = frozenset(codes)
+
+    async def dependency(
+        request: Request,
+        container: Annotated[Container, Depends(get_container)],
+        user_id: Annotated[UUID, Depends(get_management_user_id)],
+    ) -> None:
+        """在不绑定请求事务的前提下校验调用者权限。
+
+        Args: request, container, user_id。
+        """
+        caller = _verified_edge_caller(request, container, user_id)
+        if caller is not None:
+            _assert_permissions(caller, required, mode)
+            return
+        async with container.database.session() as session:
+            identity = await _load_active_identity(session, user_id)
+        _assert_permissions(identity, required, mode)
 
     setattr(dependency, REQUIRED_CODES_ATTR, required)
     setattr(dependency, REQUIRED_MODE_ATTR, mode)
@@ -204,25 +332,24 @@ def _build_require(
 
 def require_serialized_operation(
     code: str,
-) -> Callable[
-    [Request, Identity, AsyncSession, Container], Awaitable[Operation]
-]:
+) -> Callable[[Request, Container, UUID, AsyncSession], Awaitable[Operation]]:
     """构建需串行化并复核权限的写操作依赖项。Args: code。"""
-    check = require(code)
 
     async def dependency(
         request: Request,
-        identity: Annotated[Identity, Depends(check)],
-        session: Annotated[AsyncSession, Depends(get_session)],
         container: Annotated[Container, Depends(get_container)],
+        user_id: Annotated[UUID, Depends(get_management_user_id)],
+        session: Annotated[AsyncSession, Depends(get_session)],
     ) -> Operation:
         """串行锁定操作者并复核权限后返回写操作上下文。
 
-        Args: request, identity, session, container。
+        Args: request, container, user_id, session。
         """
-        current = await lock_operator_for_write(session, identity.user.id, code)
-        return await get_operation(request, current, container)
+        current = await lock_operator_for_write(session, user_id, code)
+        return _build_operation(request, current, container)
 
+    setattr(dependency, REQUIRED_CODES_ATTR, frozenset((code,)))
+    setattr(dependency, REQUIRED_MODE_ATTR, MODE_ALL)
     setattr(dependency, SERIALIZED_LOCK_ATTR, True)
     return dependency
 
@@ -259,11 +386,3 @@ def _client_ip(request: Request, edge_key: str) -> str | None:
         except ValueError:
             pass
     return request.client.host if request.client else None
-
-
-def _as_uuid(raw: str) -> UUID:
-    """将字符串解析为 UUID，非法值抛出令牌无效错误。Args: raw。"""
-    try:
-        return UUID(raw)
-    except ValueError as error:
-        raise TokenInvalid("令牌主体不是合法标识") from error

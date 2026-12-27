@@ -1,9 +1,6 @@
 """提供用户的查询、创建、更新、启停、删除与密码重置管理能力。"""
 
 import uuid
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
-from dataclasses import replace
 
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,22 +22,23 @@ from auth_server.apps.auth.services import audit, guards
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
 from auth_server.apps.auth.services.grant_service import lock_operator_for_write
 from auth_server.apps.auth.services.identity import (
+    DetachedOperation,
     Identity,
     Operation,
+    SessionFactory,
     count_super_admins,
-    load_identity,
+    require_identity,
 )
 from auth_server.apps.auth.services.presenters import (
     to_user_detail,
     to_user_list_item,
 )
 from lib.db import DbErrorKind, classify_db_error
-from lib.errors import Conflict, NotFound, ValidationFailed
+from lib.errors import Conflict, NotFound
 from lib.utils.ids import uuid7
 from lib.web import Page, PageParams
 
 TARGET_TYPE = "user"  # 审计目标类型
-SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 async def list_users(
@@ -87,12 +85,12 @@ async def get_user(session: AsyncSession, user_id: uuid.UUID) -> UserDetailOut:
 
     Args: session, user_id。
     """
-    return to_user_detail(await _require_identity(session, user_id))
+    return to_user_detail(await require_identity(session, user_id))
 
 
 async def create_user_with_sessions(
     sessions: SessionFactory,
-    operation: Operation,
+    operation: Operation | DetachedOperation,
     *,
     payload: UserCreateIn,
     hasher: BoundedHasher,
@@ -111,29 +109,9 @@ async def create_user_with_sessions(
         )
 
 
-async def create_user(
-    session: AsyncSession,
-    operation: Operation,
-    *,
-    payload: UserCreateIn,
-    hasher: BoundedHasher,
-) -> UserDetailOut:
-    """创建用户并校验目标角色权限未超出操作者。
-
-    Args: session, operation, payload, hasher。
-    """
-    hashed_password = await hasher.hash(payload.password)
-    return await _persist_created_user(
-        session,
-        operation,
-        payload=payload,
-        hashed_password=hashed_password,
-    )
-
-
 async def _persist_created_user(
     session: AsyncSession,
-    operation: Operation,
+    operation: Operation | DetachedOperation,
     *,
     payload: UserCreateIn,
     hashed_password: str,
@@ -143,9 +121,9 @@ async def _persist_created_user(
     Args: session, operation, payload, hashed_password。
     """
     operator = await lock_operator_for_write(
-        session, operation.operator.user.id, USER_MANAGE, USER_GRANT
+        session, operation.operator_id, USER_MANAGE, USER_GRANT
     )
-    operation = replace(operation, operator=operator)
+    locked = Operation(operator=operator, source_ip=operation.source_ip)
     role = await role_crud.get(session, payload.role_id)
     if role is None:
         raise NotFound("角色不存在")
@@ -163,10 +141,18 @@ async def _persist_created_user(
         phone=payload.phone,
         is_active=payload.is_active,
         role_id=role.id,
+        role=role,
     )
     await _insert(session, user)
-    _audit(session, operation, audit.ACTION_USER_CREATED, user)
-    return to_user_detail(await load_identity(session, user))
+    _audit(session, locked, audit.ACTION_USER_CREATED, user)
+    return to_user_detail(
+        Identity(
+            user=user,
+            role_codes=role_codes,
+            direct_codes=frozenset(),
+            builtin_codes=operator.builtin_codes,
+        )
+    )
 
 
 async def update_user(
@@ -180,7 +166,7 @@ async def update_user(
 
     Args: session, operation, user_id, payload。
     """
-    target = await _require_identity(session, user_id)
+    target = await require_identity(session, user_id)
     _assert_can_touch(operation, target, action="修改")
     changes = payload.model_dump(exclude_unset=True)
     before = _snapshot(target.user)
@@ -193,7 +179,7 @@ async def update_user(
         target.user,
         before,
     )
-    return to_user_detail(await load_identity(session, target.user))
+    return to_user_detail(target)
 
 
 async def delete_user(
@@ -206,18 +192,19 @@ async def delete_user(
 
     Args: session, operation, user_id。
     """
-    target = await _require_identity(session, user_id)
+    target = await require_identity(session, user_id)
     guards.assert_not_self(
         operator_id=operation.operator.user.id,
         target_id=user_id,
         action="执行删除",
     )
     _assert_can_touch(operation, target, action="删除")
-    guards.assert_not_last_super_admin(
-        is_target_super=target.is_active_super,
-        super_admin_count=await count_super_admins(session),
-        action="删除",
-    )
+    if target.is_active_super:
+        guards.assert_not_last_super_admin(
+            is_target_super=True,
+            super_admin_count=await count_super_admins(session),
+            action="删除",
+        )
     audit.record(
         session,
         audit.Entry(
@@ -243,7 +230,7 @@ async def set_active(
 
     Args: session, operation, user_id, is_active。
     """
-    target = await _require_identity(session, user_id)
+    target = await require_identity(session, user_id)
     action = "启用" if is_active else "停用"
     _assert_can_touch(operation, target, action=action)
     if not is_active:
@@ -252,16 +239,17 @@ async def set_active(
             target_id=user_id,
             action="执行停用",
         )
-        guards.assert_not_last_super_admin(
-            is_target_super=target.is_active_super,
-            super_admin_count=await count_super_admins(session),
-            action="停用",
-        )
+        if target.is_active_super:
+            guards.assert_not_last_super_admin(
+                is_target_super=True,
+                super_admin_count=await count_super_admins(session),
+                action="停用",
+            )
     before = _snapshot(target.user)
     if target.user.is_active and not is_active:
         target.user.refresh_generation = uuid7()
     target.user.is_active = is_active
-    await _flush(session)
+    await session.flush()
     _audit(
         session,
         operation,
@@ -273,12 +261,12 @@ async def set_active(
         target.user,
         before,
     )
-    return to_user_detail(await load_identity(session, target.user))
+    return to_user_detail(target)
 
 
 async def reset_password_with_sessions(
     sessions: SessionFactory,
-    operation: Operation,
+    operation: Operation | DetachedOperation,
     *,
     user_id: uuid.UUID,
     payload: ResetPasswordIn,
@@ -298,30 +286,9 @@ async def reset_password_with_sessions(
         )
 
 
-async def reset_password(
-    session: AsyncSession,
-    operation: Operation,
-    *,
-    user_id: uuid.UUID,
-    payload: ResetPasswordIn,
-    hasher: BoundedHasher,
-) -> None:
-    """由管理员重置目标用户密码。
-
-    Args: session, operation, user_id, payload, hasher。
-    """
-    hashed_password = await hasher.hash(payload.new_password)
-    await _persist_password_reset(
-        session,
-        operation,
-        user_id=user_id,
-        hashed_password=hashed_password,
-    )
-
-
 async def _persist_password_reset(
     session: AsyncSession,
-    operation: Operation,
+    operation: Operation | DetachedOperation,
     *,
     user_id: uuid.UUID,
     hashed_password: str,
@@ -331,32 +298,25 @@ async def _persist_password_reset(
     Args: session, operation, user_id, hashed_password。
     """
     operator = await lock_operator_for_write(
-        session, operation.operator.user.id, USER_MANAGE
+        session, operation.operator_id, USER_MANAGE
     )
-    operation = replace(operation, operator=operator)
-    target = await _require_identity(session, user_id)
-    _assert_can_touch(operation, target, action="重置密码")
+    locked = Operation(operator=operator, source_ip=operation.source_ip)
+    if operator.is_super:
+        target_user = await user_crud.get(session, user_id)
+        if target_user is None:
+            raise NotFound("用户不存在")
+    else:
+        target = await require_identity(session, user_id)
+        _assert_can_touch(locked, target, action="重置密码")
+        target_user = target.user
     changed = await user_crud.rotate_password(
         session,
-        target.user,
+        target_user,
         hashed_password,
     )
     if not changed:
         raise Conflict("账号密码已被其他请求更新，请重新确认")
-    _audit(session, operation, audit.ACTION_PASSWORD_RESET, target.user)
-
-
-async def _require_identity(
-    session: AsyncSession, user_id: uuid.UUID
-) -> Identity:
-    """按用户 ID 加载身份视图，不存在时报错。
-
-    Args: session, user_id。
-    """
-    user = await user_crud.get_with_role(session, user_id)
-    if user is None:
-        raise NotFound("用户不存在")
-    return await load_identity(session, user)
+    _audit(session, locked, audit.ACTION_PASSWORD_RESET, target_user)
 
 
 def _assert_can_touch(
@@ -423,7 +383,7 @@ async def _insert(session: AsyncSession, user: User) -> None:
 
 
 async def _flush(session: AsyncSession) -> None:
-    """刷新会话并将数据库完整性与检查约束冲突转换为业务错误。
+    """刷新会话并将数据库完整性冲突转换为业务错误。
 
     Args: session。
     """
@@ -431,22 +391,10 @@ async def _flush(session: AsyncSession) -> None:
         await session.flush()
     except DBAPIError as error:
         kind = classify_db_error(error).kind
-        if kind == DbErrorKind.FK_VIOLATION or _is_foreign_key_violation(error):
+        if kind == DbErrorKind.FK_VIOLATION:
             raise NotFound("角色不存在") from error
-        if kind == DbErrorKind.CHECK_VIOLATION:
-            raise ValidationFailed("用户字段不符合约束要求") from error
         if kind == DbErrorKind.UNIQUE_VIOLATION or isinstance(
             error, IntegrityError
         ):
             raise Conflict("用户名或邮箱已被占用") from error
         raise
-
-
-def _is_foreign_key_violation(error: DBAPIError) -> bool:
-    """判断数据库错误是否由外键约束违反引起。
-
-    Args: error。
-    """
-    if classify_db_error(error).kind == DbErrorKind.FK_VIOLATION:
-        return True
-    return "foreign key" in str(error.orig or error).lower()

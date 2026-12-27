@@ -1,12 +1,13 @@
 """提供 API 密钥实体的持久化查询与访问能力。"""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.models import ApiKey
-from lib.db import CrudBase
+from lib.db import CrudBase, update_matching
 
 DEFAULT_ORDER = (ApiKey.created_at.desc(), ApiKey.id.desc())  # 默认排序规则
 
@@ -30,6 +31,31 @@ class ApiKeyCrud(CrudBase[ApiKey]):
             select(ApiKey).where(ApiKey.prefix == prefix)
         )
         return result.scalars().one_or_none()
+
+    @staticmethod
+    async def touch_if_stale(
+        session: AsyncSession,
+        *,
+        key_id: uuid.UUID,
+        at: datetime,
+        threshold: datetime,
+    ) -> None:
+        """在最近使用时间为空或早于阈值时原子更新最近使用时间。
+
+        Args: session, key_id, at, threshold。
+        """
+        await update_matching(
+            session,
+            ApiKey,
+            (
+                ApiKey.id == key_id,
+                or_(
+                    ApiKey.last_used_at.is_(None),
+                    ApiKey.last_used_at <= threshold,
+                ),
+            ),
+            {"last_used_at": at},
+        )
 
     @staticmethod
     def build_query(

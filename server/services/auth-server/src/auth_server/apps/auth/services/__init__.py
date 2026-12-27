@@ -7,6 +7,8 @@ from auth_server.apps.auth.services.api_key_service import (
 from auth_server.apps.auth.services.auth_service import AuthService
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
 from auth_server.apps.auth.services.identity import (
+    ActiveUserCredentials,
+    DetachedOperation,
     Identity,
     Operation,
     load_identity,
@@ -35,11 +37,13 @@ from auth_server.apps.auth.services.verify_service import VerifyService
 
 __all__ = [
     "AccessToken",
+    "ActiveUserCredentials",
     "ApiKeyService",
     "AuthService",
     "BoundedHasher",
     "Decision",
     "DecisionReason",
+    "DetachedOperation",
     "Identity",
     "Operation",
     "RouteRuleCache",

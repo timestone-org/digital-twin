@@ -1,8 +1,6 @@
 """提供登录、令牌刷新、登出、注册、嵌入会话与个人资料维护服务。"""
 
 import uuid
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
 from sqlalchemy.exc import IntegrityError
@@ -30,9 +28,13 @@ from auth_server.apps.auth.schemas import (
     UserDetailOut,
 )
 from auth_server.apps.auth.services.api_key_service import ApiKeyService
-from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
+from auth_server.apps.auth.services.bounded_hasher import (
+    TIMING_DECOY,
+    BoundedHasher,
+)
 from auth_server.apps.auth.services.identity import (
     Identity,
+    SessionFactory,
     load_identity,
     load_identity_by_id,
 )
@@ -47,13 +49,6 @@ from lib.ratelimit import FixedWindowLimiter
 from lib.utils.timeutils import Clock
 
 _logger = get_logger("auth.session")
-
-SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
-
-_TIMING_DECOY = (  # 不存在账号时用于平衡校验耗时的占位值
-    "$argon2id$v=19$m=65536,t=3,p=4$"
-    "AAAAAAAAAAAAAAAAAAAAAA$0000000000000000000000000000000"
-)
 
 
 async def _take_login_attempt(limiter: FixedWindowLimiter, key: str) -> None:
@@ -90,10 +85,10 @@ class AuthService:
         login_key = login.strip().lower()
         await _take_login_attempt(self.login_limiter, login_key)
         async with sessions() as session:
-            user = await user_crud.get_by_login(session, login)
+            user = await user_crud.get_by_login(session, login_key)
             credentials = LoginCredentials.from_user(user) if user else None
         if credentials is None:
-            await self.hasher.verify(password, _TIMING_DECOY)
+            await self.hasher.verify(password, TIMING_DECOY)
             raise InvalidCredentials("用户名或密码错误")
         await self._verify_login_password(
             credentials, password, attempt_limiter=self.account_login_limiter
@@ -202,6 +197,7 @@ class AuthService:
                 hashed_password=hashed_password,
                 full_name=payload.full_name,
                 role_id=role.id,
+                role=role,
                 is_active=True,
             )
             await self._insert_user(session, user)
@@ -213,24 +209,20 @@ class AuthService:
         self,
         session: AsyncSession,
         *,
-        user: User,
+        identity: Identity,
         payload: MeUpdateIn,
     ) -> UserDetailOut:
         """更新当前用户的个人资料。
 
-        Args: session, user, payload。
+        Args: session, identity, payload。
         """
         changes = payload.model_dump(exclude_unset=True)
-        if "email" in changes and await self._email_taken(
-            session, changes["email"], user.id
-        ):
-            raise Conflict("该邮箱已被占用")
-        user_crud.apply_changes(user, changes)
+        user_crud.apply_changes(identity.user, changes)
         try:
             await session.flush()
         except IntegrityError as error:
             raise Conflict("该邮箱已被占用") from error
-        return to_user_detail(await load_identity(session, user))
+        return to_user_detail(identity)
 
     async def change_password_with_sessions(
         self,
@@ -250,37 +242,15 @@ class AuthService:
             raise CurrentPasswordIncorrect("当前密码不正确")
         new_hash = await self.hasher.hash(payload.new_password)
         async with sessions() as session:
-            user = await user_crud.get(session, user_id)
-            if user is None or user.hashed_password != current_hashed_password:
-                raise CurrentPasswordIncorrect("当前密码已变更，请重新登录")
-            changed = await user_crud.rotate_password(session, user, new_hash)
-            if not changed:
+            changed = await user_crud.rotate_password_if_matches(
+                session,
+                user_id=user_id,
+                expected_hash=current_hashed_password,
+                replacement=new_hash,
+            )
+            if changed is None:
                 raise CurrentPasswordIncorrect("当前密码已变更，请重新登录")
         _logger.info("password_changed", "", user_id=str(user_id))
-
-    async def change_password(
-        self,
-        session: AsyncSession,
-        *,
-        user: User,
-        payload: ChangePasswordIn,
-    ) -> None:
-        """校验旧口令并更新当前用户口令。
-
-        Args: session, user, payload。
-        """
-        if not await self.hasher.verify(
-            payload.current_password, user.hashed_password
-        ):
-            raise CurrentPasswordIncorrect("当前密码不正确")
-        changed = await user_crud.rotate_password(
-            session,
-            user,
-            await self.hasher.hash(payload.new_password),
-        )
-        if not changed:
-            raise CurrentPasswordIncorrect("当前密码已变更，请重新登录")
-        _logger.info("password_changed", "", user_id=str(user.id))
 
     async def _verify_login_password(
         self,
@@ -376,17 +346,6 @@ class AuthService:
             await session.flush()
         except IntegrityError as error:
             raise Conflict("用户名或邮箱已被占用") from error
-
-    @staticmethod
-    async def _email_taken(
-        session: AsyncSession, email: str, current_id: uuid.UUID
-    ) -> bool:
-        """判断指定邮箱是否已被其他用户占用。
-
-        Args: session, email, current_id。
-        """
-        owner = await user_crud.get_by_login(session, email)
-        return owner is not None and owner.id != current_id
 
 
 def _to_token_out(pair: TokenPair) -> TokenPairOut:

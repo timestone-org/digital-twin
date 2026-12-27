@@ -263,9 +263,10 @@ async def test_email_taken_by_a_concurrent_update_is_a_conflict() -> None:
         is_active=True,
     )
     service = build_service(build_limiter(InMemoryCache()))
+    identity = Identity(me, frozenset(), frozenset(), frozenset())
     with pytest.raises(Conflict):
         await service.update_me(
             cast("AsyncSession", RacingSession()),
-            user=me,
+            identity=identity,
             payload=MeUpdateIn(email="bob@example.com"),
         )

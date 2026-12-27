@@ -13,13 +13,16 @@ from auth_server.apps.auth.crud import api_key_crud
 from auth_server.apps.auth.errors import TokenInvalid
 from auth_server.apps.auth.models import KEY_TAG, ApiKey, User
 from auth_server.apps.auth.services.api_key_service import (
-    _TIMING_DECOY,
     ApiKeyService,
+    VerifiedApiKey,
     looks_like_api_key,
     mint_key,
     parse_api_key,
 )
-from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
+from auth_server.apps.auth.services.bounded_hasher import (
+    TIMING_DECOY,
+    BoundedHasher,
+)
 from auth_server.apps.auth.services.identity import Identity, Operation
 from lib.auth import PasswordHasher
 from lib.cache import CacheLike
@@ -115,6 +118,7 @@ def minted_row() -> tuple[ApiKey, str]:
     """一枚在内存里的密钥与它的明文。"""
     minted = mint_key()
     row = ApiKey(
+        id=uuid.uuid4(),
         name="k",
         prefix=minted.prefix,
         hashed_secret=HASHER.hash(minted.secret),
@@ -129,10 +133,14 @@ async def test_the_second_check_of_the_same_key_skips_the_hash() -> None:
     row, plaintext = minted_row()
     _, secret = parse_api_key(plaintext) or ("", "")
 
-    await service._assert_secret(row, secret=secret, raw=plaintext)
+    await service._assert_secret_hash(
+        row.id, row.hashed_secret, secret=secret, raw=plaintext
+    )
     assert cache.store
     row.hashed_secret = "$argon2id$不是一个能用的散列"
-    await service._assert_secret(row, secret=secret, raw=plaintext)
+    await service._assert_secret_hash(
+        row.id, row.hashed_secret, secret=secret, raw=plaintext
+    )
 
 
 async def test_a_wrong_secret_never_reaches_the_cached_verdict() -> None:
@@ -141,10 +149,14 @@ async def test_a_wrong_secret_never_reaches_the_cached_verdict() -> None:
     service = build_service(cache, FrozenClock(NOW))
     row, plaintext = minted_row()
     _, secret = parse_api_key(plaintext) or ("", "")
-    await service._assert_secret(row, secret=secret, raw=plaintext)
+    await service._assert_secret_hash(
+        row.id, row.hashed_secret, secret=secret, raw=plaintext
+    )
 
     with pytest.raises(TokenInvalid):
-        await service._assert_secret(row, secret="forged", raw="dtk_x_forged")
+        await service._assert_secret_hash(
+            row.id, row.hashed_secret, secret="forged", raw="dtk_x_forged"
+        )
 
 
 async def test_an_unreachable_cache_degrades_to_hashing_not_to_refusing() -> (
@@ -155,10 +167,14 @@ async def test_an_unreachable_cache_degrades_to_hashing_not_to_refusing() -> (
     row, plaintext = minted_row()
     _, secret = parse_api_key(plaintext) or ("", "")
 
-    await service._assert_secret(row, secret=secret, raw=plaintext)
+    await service._assert_secret_hash(
+        row.id, row.hashed_secret, secret=secret, raw=plaintext
+    )
 
     with pytest.raises(TokenInvalid):
-        await service._assert_secret(row, secret="forged", raw=plaintext)
+        await service._assert_secret_hash(
+            row.id, row.hashed_secret, secret="forged", raw=plaintext
+        )
 
 
 async def test_an_unreachable_cache_does_not_fail_a_revocation() -> None:
@@ -168,21 +184,61 @@ async def test_an_unreachable_cache_does_not_fail_a_revocation() -> None:
     assert cleared is None
 
 
-def test_the_used_at_stamp_is_throttled_to_one_write_per_window() -> None:
-    """验证密钥最近使用时间戳在节流窗口内仅更新一次。"""
+async def test_the_used_at_stamp_is_throttled_to_one_write_per_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证密钥最近使用时间戳在节流窗口内仅触发一次条件更新。
+
+    Args: monkeypatch。
+    """
     clock = FrozenClock(NOW)
     service = build_service(InMemoryCache(), clock)
-    row = ApiKey(name="k", prefix="p", hashed_secret="h")
 
-    service._touch(row, clock.current)
-    first = row.last_used_at
-    assert first == NOW
+    assert service._needs_touch(None, clock.current) is True
+    assert (
+        service._needs_touch(NOW, clock.advance(TOUCH_INTERVAL_S - 1)) is False
+    )
+    assert service._needs_touch(NOW, clock.advance(2)) is True
 
-    service._touch(row, clock.advance(TOUCH_INTERVAL_S - 1))
-    assert row.last_used_at == first
+    recorded: list[tuple[uuid.UUID, datetime, datetime]] = []
 
-    service._touch(row, clock.advance(2))
-    assert row.last_used_at != first
+    async def fake_touch_if_stale(
+        session: AsyncSession,
+        *,
+        key_id: uuid.UUID,
+        at: datetime,
+        threshold: datetime,
+    ) -> None:
+        """记录条件更新时间调用参数。Args: session, key_id, at, threshold。"""
+        del session
+        recorded.append((key_id, at, threshold))
+
+    monkeypatch.setattr(api_key_crud, "touch_if_stale", fake_touch_if_stale)
+    fake_session = cast("AsyncSession", _HookableSession())
+    key_id = uuid.uuid4()
+    await service.touch_verified(
+        fake_session,
+        VerifiedApiKey(
+            key_id=key_id,
+            user_id=uuid.uuid4(),
+            should_touch=False,
+            verified_at=NOW,
+        ),
+    )
+    assert recorded == []
+
+    await service.touch_verified(
+        fake_session,
+        VerifiedApiKey(
+            key_id=key_id,
+            user_id=uuid.uuid4(),
+            should_touch=True,
+            verified_at=NOW,
+        ),
+    )
+    assert recorded == [
+        (key_id, NOW, NOW - timedelta(seconds=TOUCH_INTERVAL_S))
+    ]
 
 
 class _RecordingHasher:
@@ -286,14 +342,7 @@ async def test_missing_or_inactive_prefix_runs_decoy_hash_in_both_paths(
     raw = f"{KEY_TAG}_deadbeef_probe-secret"
     with pytest.raises(TokenInvalid):
         await service.verify_detached(sessions, raw)
-    assert recorder.calls == [("probe-secret", _TIMING_DECOY, 0)]
-
-    recorder.calls.clear()
-    with pytest.raises(TokenInvalid):
-        await service._authenticate_row(
-            cast("AsyncSession", _HookableSession()), raw
-        )
-    assert recorder.calls == [("probe-secret", _TIMING_DECOY, 0)]
+    assert recorder.calls == [("probe-secret", TIMING_DECOY, 0)]
 
 
 async def test_revoke_defers_cache_delete_until_after_commit(
@@ -357,10 +406,6 @@ async def test_revoke_defers_cache_delete_until_after_commit(
         return owner
 
     monkeypatch.setattr(api_key_crud, "get", fake_get)
-    monkeypatch.setattr(
-        "auth_server.apps.auth.services.api_key_service.load_identity_by_id",
-        fake_load_owner,
-    )
 
     fake_session = _HookableSession()
     session = cast("AsyncSession", fake_session)

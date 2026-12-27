@@ -1,6 +1,5 @@
 """提供请求认证、路由权限校验与签名身份上下文头下发能力。"""
 
-import uuid
 from dataclasses import dataclass
 
 from auth_server.apps.auth.errors import (
@@ -10,12 +9,12 @@ from auth_server.apps.auth.errors import (
 )
 from auth_server.apps.auth.services.api_key_service import (
     ApiKeyService,
-    SessionFactory,
     VerifiedApiKey,
     looks_like_api_key,
 )
 from auth_server.apps.auth.services.identity import (
     Identity,
+    SessionFactory,
     load_identity_by_id,
 )
 from auth_server.apps.auth.services.matching import (
@@ -30,6 +29,7 @@ from auth_server.apps.auth.services.token_service import (
     TokenService,
     is_embed_session,
     parse_bearer,
+    parse_subject_uuid,
 )
 from auth_server.settings import API_PREFIX
 from lib.auth import (
@@ -52,14 +52,6 @@ from lib.logging import get_logger
 from lib.utils.timeutils import Clock
 
 _logger = get_logger("auth.verify")
-
-
-@dataclass(frozen=True)
-class AuthenticatedIdentity:
-    """表示已认证身份及是否来自嵌入会话。"""
-
-    identity: Identity
-    is_embed: bool
 
 
 @dataclass(frozen=True)
@@ -95,7 +87,7 @@ class VerifyService:
             user_id = verified_key.user_id
         else:
             claims = self.tokens.decode_access(token)
-            user_id = _subject(claims.subject)
+            user_id = parse_subject_uuid(claims.subject)
             is_embed = is_embed_session(claims)
         async with sessions() as session:
             identity = await load_identity_by_id(session, user_id)
@@ -176,17 +168,6 @@ def _permission_header(permissions: str, user_id: str) -> dict[str, str]:
         )
         return {HEADER_TRUNCATED: "1"}
     return {HEADER_PERMISSIONS: permissions}
-
-
-def _subject(raw: str) -> uuid.UUID:
-    """将令牌主体字符串解析为用户 UUID。
-
-    Args: raw。
-    """
-    try:
-        return uuid.UUID(raw)
-    except ValueError as error:
-        raise TokenInvalid("令牌主体不是合法标识") from error
 
 
 def _is_auth_path(path: str) -> bool:

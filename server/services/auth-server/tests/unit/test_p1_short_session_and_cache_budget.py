@@ -21,8 +21,9 @@ from auth_server.apps.auth.api import api_keys, internal, sessions, users
 from auth_server.apps.auth.crud import api_key_crud, role_crud, user_crud
 from auth_server.apps.auth.deps import (
     _request_transaction,
-    get_detached_identity,
+    get_detached_active_user,
     get_detached_operation,
+    get_management_user_id,
     require_detached,
 )
 from auth_server.apps.auth.errors import (
@@ -95,13 +96,17 @@ class _DummySession:
     """提供最小会话接口的测试替身。"""
 
     def add(self, item: object) -> None:
-        """为新增的密钥实体补全主键与创建时间。
+        """为新增实体补全主键与时间戳。
 
         Args: item。
         """
         if isinstance(item, ApiKey):
             item.id = item.id or uuid.uuid4()
             item.created_at = item.created_at or NOW
+        elif isinstance(item, User):
+            item.id = item.id or uuid.uuid4()
+            item.created_at = item.created_at or NOW
+            item.updated_at = item.updated_at or NOW
 
     async def flush(self) -> None:
         """模拟异步刷盘操作。"""
@@ -285,13 +290,6 @@ def _stub_write_crud(
         user.updated_at = NOW
         return Identity(user, frozenset(), frozenset(), frozenset())
 
-    async def load_by_id(_s: AsyncSession, _uid: uuid.UUID) -> Identity:
-        """返回预设操作者身份。
-
-        Args: _s, _uid。
-        """
-        return actor_identity
-
     async def get_user(_s: AsyncSession, _uid: uuid.UUID) -> User:
         """返回预设用户。
 
@@ -306,17 +304,34 @@ def _stub_write_crud(
         """
         return True
 
+    async def rotate_if_matches(
+        _s: AsyncSession,
+        *,
+        user_id: uuid.UUID,
+        expected_hash: str,
+        replacement: str,
+    ) -> uuid.UUID | None:
+        """按预期散列匹配决定是否返回新刷新代次。
+
+        Args: _s, user_id, expected_hash, replacement。
+        """
+        del user_id, replacement
+        if expected_hash != actor.hashed_password:
+            return None
+        return uuid.uuid4()
+
     monkeypatch.setattr(user_service, "lock_operator_for_write", lock_op)
     monkeypatch.setattr(api_key_module, "lock_operator_for_write", lock_op)
     monkeypatch.setattr(role_crud, "get", get_role)
     monkeypatch.setattr(role_crud, "get_by_name", get_role)
     monkeypatch.setattr(role_crud, "codes_of", role_codes)
-    monkeypatch.setattr(user_service, "load_identity", load_id)
     monkeypatch.setattr(auth_module, "load_identity", load_id)
     monkeypatch.setattr(user_crud, "get", get_user)
     monkeypatch.setattr(user_crud, "get_with_role", get_user)
     monkeypatch.setattr(user_crud, "rotate_password", rotate)
-    monkeypatch.setattr(api_key_module, "load_identity_by_id", load_by_id)
+    monkeypatch.setattr(
+        user_crud, "rotate_password_if_matches", rotate_if_matches
+    )
 
 
 def test_argon2_and_verify_routes_do_not_pin_request_transaction() -> None:
@@ -372,8 +387,8 @@ async def test_api_key_cache_stall_bounds_timeout_and_skips_second_stall() -> (
     )
 
     started = time.monotonic()
-    await service._assert_secret(  # pyright: ignore[reportPrivateUsage]  # 单测直接验超时预算
-        row, secret=minted.secret, raw=minted.plaintext
+    await service._assert_secret_hash(  # pyright: ignore[reportPrivateUsage]  # 单测直接验超时预算
+        row.id, row.hashed_secret, secret=minted.secret, raw=minted.plaintext
     )
     elapsed = time.monotonic() - started
     assert elapsed < 0.35
@@ -408,12 +423,21 @@ def _verify_service_for_test(
         """
         return key_row
 
-    async def get_by_id(_s: AsyncSession, _key_id: uuid.UUID) -> ApiKey:
-        """返回预设 API 密钥行。
+    touched: list[tuple[uuid.UUID, datetime, datetime]] = []
 
-        Args: _s, _key_id。
+    async def touch_if_stale(
+        _s: AsyncSession,
+        *,
+        key_id: uuid.UUID,
+        at: datetime,
+        threshold: datetime,
+    ) -> None:
+        """记录条件更新时间参数并同步更新测试行时间戳。
+
+        Args: _s, key_id, at, threshold。
         """
-        return key_row
+        touched.append((key_id, at, threshold))
+        key_row.last_used_at = at
 
     async def load_id(_s: AsyncSession, _uid: uuid.UUID) -> Identity:
         """返回预设调用者身份。
@@ -438,7 +462,7 @@ def _verify_service_for_test(
         )
 
     monkeypatch.setattr(api_key_crud, "get_by_prefix", get_by_prefix)
-    monkeypatch.setattr(api_key_crud, "get", get_by_id)
+    monkeypatch.setattr(api_key_crud, "touch_if_stale", touch_if_stale)
     monkeypatch.setattr(verify_module, "load_identity_by_id", load_id)
     rules_cache = RouteRuleCache(clock=FrozenClock(NOW))
     monkeypatch.setattr(rules_cache, "rules", rules_of)
@@ -704,7 +728,11 @@ async def test_detached_deps_release_session_immediately(
         SimpleNamespace(
             tokens=tokens,
             database=tracker,
-            settings=SimpleNamespace(edge_service_key=secret),
+            verify=SimpleNamespace(clock=FrozenClock(NOW)),
+            settings=SimpleNamespace(
+                edge_service_key=secret,
+                edge_signing_secret=secret,
+            ),
         ),
     )
 
@@ -715,23 +743,37 @@ async def test_detached_deps_release_session_immediately(
         """
         return identity
 
+    async def get_user(_s: AsyncSession, _uid: uuid.UUID) -> User:
+        """返回预设操作者用户记录。
+
+        Args: _s, _uid。
+        """
+        return actor
+
     monkeypatch.setattr(
         "auth_server.apps.auth.deps.load_identity_by_id", load_id
     )
-    loaded = await get_detached_identity(
+    monkeypatch.setattr(user_crud, "get", get_user)
+    user_id = await get_management_user_id(
         container, authorization=f"Bearer {pair.access_token}"
     )
-    assert loaded.user.id == actor.id
+    assert user_id == actor.id
+    loaded = await get_detached_active_user(container, user_id)
+    assert loaded.user_id == actor.id
+    assert loaded.hashed_password == actor.hashed_password
     assert tracker.open_count == 0
 
     request = Request(
         {"type": "http", "headers": [], "client": ("127.0.0.1", 1)}
     )
-    operation = await get_detached_operation(request, loaded, container)
+    operation = await get_detached_operation(request, container, actor.id)
+    assert operation.operator_id == actor.id
     assert operation.source_ip == "127.0.0.1"
 
     dep = require_detached("user:manage")
-    assert await dep(loaded) == loaded
+    await dep(request, container, actor.id)
+    assert tracker.open_count == 0
     denied = require_detached("user:delete")
     with pytest.raises(PermissionRequired):
-        await denied(loaded)
+        await denied(request, container, actor.id)
+    assert tracker.open_count == 0

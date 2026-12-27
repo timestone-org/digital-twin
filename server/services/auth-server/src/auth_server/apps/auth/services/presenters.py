@@ -1,7 +1,8 @@
 """提供认证领域实体到对外响应模型的转换能力。"""
 
+import uuid
 from datetime import datetime
-from typing import cast
+from typing import TypedDict, cast
 
 from auth_server.apps.auth.models import (
     ApiKey,
@@ -20,9 +21,24 @@ from auth_server.apps.auth.schemas import (
     RouteRuleOut,
     UserDetailOut,
     UserListItemOut,
-    UserOut,
 )
 from auth_server.apps.auth.services.identity import Identity
+
+
+class _UserFields(TypedDict):
+    """封装用户实体的基础对外展示字段。"""
+
+    id: uuid.UUID
+    username: str
+    email: str
+    full_name: str | None
+    avatar_url: str | None
+    phone: str | None
+    is_active: bool
+    last_login_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    role: RoleRef
 
 
 def to_role_ref(role: Role) -> RoleRef:
@@ -38,24 +54,24 @@ def to_role_ref(role: Role) -> RoleRef:
     )
 
 
-def to_user_out(user: User) -> UserOut:
-    """将用户实体转换为对外用户模型。
+def _user_fields(user: User) -> _UserFields:
+    """提取用户实体的对外基础展示字段字典。
 
     Args: user。
     """
-    return UserOut(
-        id=user.id,
-        username=user.username,
-        email=user.email,
-        full_name=user.full_name,
-        avatar_url=user.avatar_url,
-        phone=user.phone,
-        is_active=user.is_active,
-        last_login_at=user.last_login_at,
-        created_at=user.created_at,
-        updated_at=user.updated_at,
-        role=to_role_ref(user.role),
-    )
+    return {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "full_name": user.full_name,
+        "avatar_url": user.avatar_url,
+        "phone": user.phone,
+        "is_active": user.is_active,
+        "last_login_at": user.last_login_at,
+        "created_at": user.created_at,
+        "updated_at": user.updated_at,
+        "role": to_role_ref(user.role),
+    }
 
 
 def to_user_list_item(user: User, *, direct_count: int) -> UserListItemOut:
@@ -63,10 +79,8 @@ def to_user_list_item(user: User, *, direct_count: int) -> UserListItemOut:
 
     Args: user, direct_count。
     """
-    base = to_user_out(user)
     return UserListItemOut(
-        **base.model_dump(exclude={"role"}),
-        role=base.role,
+        **_user_fields(user),
         direct_permission_count=direct_count,
     )
 
@@ -76,10 +90,8 @@ def to_user_detail(identity: Identity) -> UserDetailOut:
 
     Args: identity。
     """
-    base = to_user_out(identity.user)
     return UserDetailOut(
-        **base.model_dump(exclude={"role"}),
-        role=base.role,
+        **_user_fields(identity.user),
         role_permissions=sorted(identity.role_codes),
         direct_permissions=sorted(identity.direct_codes),
         permissions=sorted(identity.codes),

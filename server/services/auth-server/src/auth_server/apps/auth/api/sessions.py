@@ -19,7 +19,6 @@ from auth_server.apps.auth.schemas import (
     SessionOut,
     UserDetailOut,
 )
-from auth_server.apps.auth.services import looks_like_api_key
 from auth_server.apps.auth.services.token_service import parse_bearer
 from auth_server.container import Container
 from auth_server.settings import API_PREFIX
@@ -68,7 +67,7 @@ async def create_session_from_api_key(
     Args: container, authorization。
     """
     api_key = parse_bearer(authorization)
-    if api_key is None or not looks_like_api_key(api_key):
+    if api_key is None:
         raise TokenInvalid("API 密钥无效或已失效")
     result = await container.auth.create_embed_session(
         container.database.session, api_key=api_key

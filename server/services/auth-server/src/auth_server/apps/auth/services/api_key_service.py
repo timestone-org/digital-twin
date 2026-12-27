@@ -4,15 +4,13 @@ import asyncio
 import hashlib
 import secrets
 import uuid
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.catalog import USER_MANAGE
-from auth_server.apps.auth.crud import api_key_crud
+from auth_server.apps.auth.crud import api_key_crud, user_crud
 from auth_server.apps.auth.crud.api_key import DEFAULT_ORDER
 from auth_server.apps.auth.errors import TokenInvalid
 from auth_server.apps.auth.models import KEY_TAG, PREFIX_LENGTH, ApiKey
@@ -29,13 +27,17 @@ from auth_server.apps.auth.services.audit import (
     Entry,
     record,
 )
-from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
+from auth_server.apps.auth.services.bounded_hasher import (
+    TIMING_DECOY,
+    BoundedHasher,
+)
 from auth_server.apps.auth.services.grant_service import lock_operator_for_write
 from auth_server.apps.auth.services.guards import assert_target_not_higher
 from auth_server.apps.auth.services.identity import (
-    Identity,
+    DetachedOperation,
     Operation,
-    load_identity_by_id,
+    SessionFactory,
+    require_identity,
 )
 from auth_server.apps.auth.services.presenters import to_api_key_out
 from lib.cache import CacheLike
@@ -53,12 +55,6 @@ _SEPARATOR = "_"  # 密钥明文分隔符
 _SEGMENTS = 3  # 密钥明文分段数
 _SECRET_BYTES = 32  # 密钥体随机字节长度
 _CACHE_PREFIX = "auth:apikey:verified:"  # 校验结果缓存键前缀
-_TIMING_DECOY = (  # 无效密钥时用于平衡校验耗时的占位值
-    "$argon2id$v=19$m=65536,t=3,p=4$"
-    "AAAAAAAAAAAAAAAAAAAAAA$0000000000000000000000000000000"
-)
-
-SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 @dataclass(frozen=True)
@@ -152,15 +148,6 @@ class ApiKeyService:
     touch_interval_s: int
     verify_cache_timeout_s: float = 0.12
 
-    async def authenticate(self, session: AsyncSession, raw: str) -> uuid.UUID:
-        """校验 API 密钥并返回其归属用户标识。
-
-        Args: session, raw。
-        """
-        row, now = await self._authenticate_row(session, raw)
-        self._touch(row, now)
-        return row.user_id
-
     async def verify_detached(
         self, sessions: SessionFactory, raw: str
     ) -> VerifiedApiKey:
@@ -183,7 +170,7 @@ class ApiKeyService:
                     self._needs_touch(row.last_used_at, now),
                 )
         if snapshot is None:
-            await self.hasher.verify(parsed[1], _TIMING_DECOY)
+            await self.hasher.verify(parsed[1], TIMING_DECOY)
             raise TokenInvalid("API 密钥无效或已失效")
         key_id, user_id, hashed_secret, should_touch = snapshot
         await self._assert_secret_hash(
@@ -199,38 +186,22 @@ class ApiKeyService:
     async def touch_verified(
         self, session: AsyncSession, verified: VerifiedApiKey
     ) -> None:
-        """按节流策略更新已验证密钥的最近使用时间。
+        """按节流策略原子更新已验证密钥的最近使用时间。
 
         Args: session, verified。
         """
         if not verified.should_touch:
             return
-        row = await api_key_crud.get(session, verified.key_id)
-        if row is not None:
-            self._touch(row, verified.verified_at)
-
-    async def _authenticate_row(
-        self, session: AsyncSession, raw: str
-    ) -> tuple[ApiKey, datetime]:
-        """校验 API 密钥并返回对应密钥记录与校验时刻。
-
-        Args: session, raw。
-        """
-        parsed = parse_api_key(raw)
-        if parsed is None:
-            raise TokenInvalid("API 密钥无效或已失效")
-        row = await api_key_crud.get_by_prefix(session, parsed[0])
-        now = self.clock()
-        if row is None or not row.is_usable(now):
-            await self.hasher.verify(parsed[1], _TIMING_DECOY)
-            raise TokenInvalid("API 密钥无效或已失效")
-        await self._assert_secret(row, secret=parsed[1], raw=raw)
-        return row, now
+        at = to_utc(verified.verified_at)
+        threshold = at - timedelta(seconds=self.touch_interval_s)
+        await api_key_crud.touch_if_stale(
+            session, key_id=verified.key_id, at=at, threshold=threshold
+        )
 
     async def issue_with_sessions(
         self,
         sessions: SessionFactory,
-        operation: Operation,
+        operation: Operation | DetachedOperation,
         *,
         payload: ApiKeyCreateIn,
     ) -> ApiKeySecretOut:
@@ -249,31 +220,10 @@ class ApiKeyService:
                 hashed_secret=hashed_secret,
             )
 
-    async def issue(
-        self,
-        session: AsyncSession,
-        operation: Operation,
-        *,
-        payload: ApiKeyCreateIn,
-    ) -> ApiKeySecretOut:
-        """为指定用户签发新的 API 密钥。
-
-        Args: session, operation, payload。
-        """
-        minted = mint_key()
-        hashed_secret = await self.hasher.hash(minted.secret)
-        return await self._persist_issued(
-            session,
-            operation,
-            payload=payload,
-            minted=minted,
-            hashed_secret=hashed_secret,
-        )
-
     async def _persist_issued(
         self,
         session: AsyncSession,
-        operation: Operation,
+        operation: Operation | DetachedOperation,
         *,
         payload: ApiKeyCreateIn,
         minted: MintedKey,
@@ -284,19 +234,26 @@ class ApiKeyService:
         Args: session, operation, payload, minted, hashed_secret。
         """
         operator = await lock_operator_for_write(
-            session, operation.operator.user.id, USER_MANAGE
+            session, operation.operator_id, USER_MANAGE
         )
-        operation = replace(operation, operator=operator)
-        owner = await self._require_owner(session, payload.user_id)
-        assert_target_not_higher(
-            operator_codes=operator.codes,
-            target_codes=owner.codes,
-            is_super=operator.is_super,
-            action="签发 API 密钥",
-        )
+        locked = Operation(operator=operator, source_ip=operation.source_ip)
+        if operator.is_super:
+            owner_user = await user_crud.get(session, payload.user_id)
+            if owner_user is None:
+                raise NotFound("用户不存在")
+            owner_id = owner_user.id
+        else:
+            owner = await require_identity(session, payload.user_id)
+            assert_target_not_higher(
+                operator_codes=operator.codes,
+                target_codes=owner.codes,
+                is_super=False,
+                action="签发 API 密钥",
+            )
+            owner_id = owner.user.id
         now = self.clock()
         row = ApiKey(
-            user_id=owner.user.id,
+            user_id=owner_id,
             name=payload.name,
             prefix=minted.prefix,
             hashed_secret=hashed_secret,
@@ -305,7 +262,7 @@ class ApiKeyService:
         )
         session.add(row)
         await session.flush()
-        _audit(session, operation, ACTION_API_KEY_ISSUED, row)
+        _audit(session, locked, ACTION_API_KEY_ISSUED, row)
         _logger.info("api_key_issued", "", key_id=str(row.id))
         return ApiKeySecretOut(
             api_key=to_api_key_out(row, now=now), secret=minted.plaintext
@@ -325,13 +282,14 @@ class ApiKeyService:
         row = await api_key_crud.get(session, key_id)
         if row is None:
             raise NotFound("API 密钥不存在")
-        owner = await self._require_owner(session, row.user_id)
-        assert_target_not_higher(
-            operator_codes=operation.operator.codes,
-            target_codes=owner.codes,
-            is_super=operation.operator.is_super,
-            action="吊销 API 密钥",
-        )
+        if not operation.operator.is_super:
+            owner = await require_identity(session, row.user_id)
+            assert_target_not_higher(
+                operator_codes=operation.operator.codes,
+                target_codes=owner.codes,
+                is_super=False,
+                action="吊销 API 密钥",
+            )
         now = self.clock()
         if row.revoked_at is None:
             row.revoked_at = now
@@ -354,17 +312,6 @@ class ApiKeyService:
             await self._forget(key_id)
 
         after_commit(session, forget)
-
-    async def _assert_secret(
-        self, row: ApiKey, *, secret: str, raw: str
-    ) -> None:
-        """校验密钥记录对应的密钥体是否有效。
-
-        Args: row, secret, raw。
-        """
-        await self._assert_secret_hash(
-            row.id, row.hashed_secret, secret=secret, raw=raw
-        )
 
     async def _assert_secret_hash(
         self, key_id: uuid.UUID, hashed_secret: str, *, secret: str, raw: str
@@ -427,28 +374,6 @@ class ApiKeyService:
         if last is None:
             return True
         return (now - to_utc(last)).total_seconds() >= self.touch_interval_s
-
-    def _touch(self, row: ApiKey, now: datetime) -> None:
-        """按节流间隔更新密钥的最近使用时间。
-
-        Args: row, now。
-        """
-        if not self._needs_touch(row.last_used_at, now):
-            return
-        row.last_used_at = now
-
-    @staticmethod
-    async def _require_owner(
-        session: AsyncSession, user_id: uuid.UUID
-    ) -> Identity:
-        """查询密钥归属用户身份，不存在时抛出未找到错误。
-
-        Args: session, user_id。
-        """
-        owner = await load_identity_by_id(session, user_id)
-        if owner is None:
-            raise NotFound("用户不存在")
-        return owner
 
 
 def _expiry(now: datetime, days: int | None) -> datetime | None:

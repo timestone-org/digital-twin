@@ -68,27 +68,27 @@ async def test_already_verified_password_cannot_replace_a_concurrent_reset(
 
     Args: container, account。
     """
-    async with container.database.session() as older:
-        old = await older.get(User, account)
-        assert old is not None
-        async with container.database.session() as newer:
-            current = await newer.get(User, account)
-            assert current is not None
-            await container.auth.change_password(
-                newer,
-                user=current,
-                payload=ChangePasswordIn(
-                    current_password=INITIAL, new_password=CHANGED
-                ),
-            )
-        with pytest.raises(CurrentPasswordIncorrect):
-            await container.auth.change_password(
-                older,
-                user=old,
-                payload=ChangePasswordIn(
-                    current_password=INITIAL, new_password=LATE
-                ),
-            )
+    async with container.database.session() as session:
+        user = await session.get(User, account)
+        assert user is not None
+        stale_hash = user.hashed_password
+    await container.auth.change_password_with_sessions(
+        container.database.session,
+        user_id=account,
+        current_hashed_password=stale_hash,
+        payload=ChangePasswordIn(
+            current_password=INITIAL, new_password=CHANGED
+        ),
+    )
+    with pytest.raises(CurrentPasswordIncorrect):
+        await container.auth.change_password_with_sessions(
+            container.database.session,
+            user_id=account,
+            current_hashed_password=stale_hash,
+            payload=ChangePasswordIn(
+                current_password=INITIAL, new_password=LATE
+            ),
+        )
 
 
 async def test_rehash_preserves_the_refresh_generation(
@@ -101,17 +101,22 @@ async def test_rehash_preserves_the_refresh_generation(
     async with container.database.session() as session:
         user = await session.get(User, account)
         assert user is not None
-        await container.auth.change_password(
-            session,
-            user=user,
-            payload=ChangePasswordIn(
-                current_password=INITIAL, new_password=CHANGED
-            ),
-        )
+        initial_hash = user.hashed_password
+        name = user.username
+    await container.auth.change_password_with_sessions(
+        container.database.session,
+        user_id=account,
+        current_hashed_password=initial_hash,
+        payload=ChangePasswordIn(
+            current_password=INITIAL, new_password=CHANGED
+        ),
+    )
+    async with container.database.session() as session:
+        user = await session.get(User, account)
+        assert user is not None
         generation = user.refresh_generation
         assert generation is not None
         issued = container.tokens.issue_pair(user.id, generation=generation)
-        name = user.username
     monkeypatch.setattr(BoundedHasher, "needs_rehash", lambda *_: True)
     await container.auth.login(
         container.database.session, login=name, password=CHANGED
@@ -135,19 +140,24 @@ async def _concurrent_update(
             container.database.session, login=name, password=INITIAL
         )
         return
+    if update == "legacy_reset":
+        async with container.database.session() as session:
+            current = await session.get(User, account)
+            assert current is not None
+            current.hashed_password = await container.hasher.hash(CHANGED)
+        return
     async with container.database.session() as session:
         current = await session.get(User, account)
         assert current is not None
-        if update == "legacy_reset":
-            current.hashed_password = await container.hasher.hash(CHANGED)
-        else:
-            await container.auth.change_password(
-                session,
-                user=current,
-                payload=ChangePasswordIn(
-                    current_password=INITIAL, new_password=CHANGED
-                ),
-            )
+        current_hash = current.hashed_password
+    await container.auth.change_password_with_sessions(
+        container.database.session,
+        user_id=account,
+        current_hashed_password=current_hash,
+        payload=ChangePasswordIn(
+            current_password=INITIAL, new_password=CHANGED
+        ),
+    )
 
 
 @pytest.mark.parametrize(

@@ -227,7 +227,12 @@ async def test_api_key_checks_share_the_bounded_lane() -> None:
     ]
     outcomes = await asyncio.gather(
         *(
-            service._assert_secret(row, secret="forged", raw="dtk_x_forged")
+            service._assert_secret_hash(
+                row.id,
+                row.hashed_secret,
+                secret="forged",
+                raw="dtk_x_forged",
+            )
             for row in rows
         ),
         return_exceptions=True,
