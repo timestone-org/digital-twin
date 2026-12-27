@@ -1,6 +1,8 @@
 """定义并校验 MCP 写操作的部署授权政策。"""
 
 import re
+from functools import lru_cache
+from types import MappingProxyType
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -48,14 +50,22 @@ class McpWritePolicyConfig(BaseModel):
         raise ValueError("没有对应资源校验器的 MCP 写政策")
 
 
-def parse_write_policies(given: str) -> dict[str, McpWritePolicyConfig]:
-    """解析并校验 MCP 写操作授权政策配置。
+_POLICY_ADAPTER: TypeAdapter[dict[str, McpWritePolicyConfig]] = TypeAdapter(
+    dict[str, McpWritePolicyConfig]
+)  # MCP 写策略配置编解码器
+
+
+@lru_cache(maxsize=16)
+def _parse_write_policies_cached(
+    given: str,
+) -> MappingProxyType[str, McpWritePolicyConfig]:
+    """解析并缓存只读的 MCP 写操作授权政策映射。
 
     Args: given。
     """
     if not given.strip():
-        return {}
-    policies = TypeAdapter(dict[str, McpWritePolicyConfig]).validate_json(given)
+        return MappingProxyType({})
+    policies = _POLICY_ADAPTER.validate_json(given)
     for name in policies:
         if (
             len(name) > MAX_TOOL_NAME_LENGTH
@@ -63,4 +73,12 @@ def parse_write_policies(given: str) -> dict[str, McpWritePolicyConfig]:
             or "__" in name
         ):
             raise ValueError("MCP 写政策必须使用规范工具名 mcp.server.tool")
-    return policies
+    return MappingProxyType(policies)
+
+
+def parse_write_policies(given: str) -> dict[str, McpWritePolicyConfig]:
+    """解析并校验 MCP 写操作授权政策配置。
+
+    Args: given。
+    """
+    return dict(_parse_write_policies_cached(given))

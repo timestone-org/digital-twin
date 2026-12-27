@@ -8,8 +8,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_assistant.apps.chat.catalog import ASSISTANT_USE
-from ai_assistant.apps.chat.deps import get_advance_deps
+from ai_assistant.apps.chat.deps import REQUIRE_USE, get_advance_deps
 from ai_assistant.apps.chat.schemas.advance import AdvanceIn
 from ai_assistant.apps.chat.services import advance_service
 from ai_assistant.apps.chat.services.perception import UnsupportedInput, vision
@@ -18,7 +17,7 @@ from ai_assistant.apps.chat.services.perception.decoders.image import (
 )
 from ai_assistant.apps.chat.services.planning.plan import PlanUpdate
 from ai_assistant.apps.chat.services.session_service import require_session
-from ai_assistant.deps import get_session, require
+from ai_assistant.deps import get_session
 from ai_assistant.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.errors import AppError, InfraError, ValidationFailed
@@ -37,7 +36,7 @@ _logger = get_logger("assistant.api.advance")
 
 AdvanceDep = Annotated[advance_service.AdvanceDeps, Depends(get_advance_deps)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-UseDep = Annotated[CallerContext, Depends(require(ASSISTANT_USE))]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_USE)]
 
 # 禁用缓冲的流式响应头
 _STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}

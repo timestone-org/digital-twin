@@ -2,14 +2,17 @@
 
 from http import HTTPStatus
 from typing import Any, Final, cast
-from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, ValidationError
 
-from ai_assistant.upstream.identity import DelegatedIdentity
+from ai_assistant.upstream.delegated_http import (
+    DelegatedEnvelopeClient,
+    path_segment,
+    said,
+    status_of,
+)
 from lib.errors import AppError, DependencyUnavailable
-from lib.logging import current_traceparent, get_logger
+from lib.logging import get_logger
 
 _logger = get_logger("assistant.upstream.knowledge")
 
@@ -38,44 +41,8 @@ class KnowledgeObjectNotFound(AppError):
     http_status = 404
 
 
-class _Envelope(BaseModel):
-    """表示上游统一响应信封。"""
-
-    data: object = None
-
-
-class KnowledgeClient:
+class KnowledgeClient(DelegatedEnvelopeClient):
     """以调用者身份访问知识库只读接口。"""
-
-    def __init__(
-        self,
-        *,
-        base_url: str,
-        timeout_s: float,
-        identity: DelegatedIdentity | None = None,
-    ) -> None:
-        """初始化知识库客户端连接与超时配置。
-
-        Args: base_url, timeout_s, identity。
-        """
-        self._base_url = base_url.rstrip("/")
-        self._timeout_s = timeout_s
-        self._identity = identity
-        self._transport: httpx.AsyncBaseTransport | None = None
-        self._http: httpx.AsyncClient | None = None
-
-    def use_transport(self, transport: httpx.AsyncBaseTransport) -> None:
-        """替换底层传输层供测试注入，须在首次调用前设置。
-
-        Args: transport。
-        """
-        self._transport = transport
-
-    async def close(self) -> None:
-        """关闭客户端并释放占用的网络资源。"""
-        http, self._http = self._http, None
-        if http is not None:
-            await http.aclose()
 
     async def list_bases(
         self, headers: dict[str, str], *, page: int = 1, size: int = 20
@@ -97,7 +64,7 @@ class KnowledgeClient:
         """
         return await self._call(
             "POST",
-            f"{_BASES}/{quote(base_id, safe='').replace('.', '%2E')}:search",
+            f"{_BASES}/{path_segment(base_id)}:search",
             headers,
             json=body,
         )
@@ -113,8 +80,8 @@ class KnowledgeClient:
 
         Args: headers, base_id, chunk_id, window。
         """
-        base = quote(base_id, safe="").replace(".", "%2E")
-        chunk = quote(chunk_id, safe="").replace(".", "%2E")
+        base = path_segment(base_id)
+        chunk = path_segment(chunk_id)
         try:
             return await self._call(
                 "GET",
@@ -132,70 +99,22 @@ class KnowledgeClient:
                 ) from error
             raise
 
-    def _client(self) -> httpx.AsyncClient:
-        """获取已配置的异步 HTTP 客户端实例。"""
-        if self._http is None:
-            self._http = httpx.AsyncClient(
-                base_url=self._base_url,
-                timeout=self._timeout_s,
-                transport=self._transport,
-            )
-        return self._http
+    def _translate_error(
+        self, path: str, error: Exception
+    ) -> KnowledgeUnavailable:
+        """记录知识库请求失败日志并转换为不可用异常。
 
-    async def _fresh(self, headers: dict[str, str]) -> dict[str, str]:
-        """在需要时续签并返回可用于请求的身份头。
-
-        Args: headers。
+        Args: path, error。
         """
-        if self._identity is None:
-            return headers
-        return await self._identity.fresh(headers)
-
-    async def _call(
-        self,
-        method: str,
-        path: str,
-        headers: dict[str, str],
-        **options: Any,
-    ) -> object:
-        """发送请求并提取上游响应信封中的数据载荷。
-
-        Args: method, path, headers, options。
-        """
-        try:
-            fresh = await self._fresh(headers)
-            response = await self._client().request(
-                method, path, headers=_with_trace(fresh), **options
-            )
-            response.raise_for_status()
-            if not response.content:
-                return None
-            return _Envelope.model_validate(response.json()).data
-        except (httpx.HTTPError, ValidationError, ValueError) as error:
-            _logger.warning(
-                "knowledge_call_failed",
-                "打知识库失败",
-                path=path,
-                error_type=type(error).__name__,
-            )
-            raise KnowledgeUnavailable(
-                _reason(error), upstream_status=_status_of(error)
-            ) from error
-
-
-def _with_trace(headers: dict[str, str]) -> dict[str, str]:
-    """为请求头补充当前链路的 traceparent。
-
-    Args: headers。
-    """
-    return {**headers, "traceparent": current_traceparent()}
-
-
-def _status_of(error: Exception) -> int | None:
-    """提取异常关联的上游 HTTP 状态码。Args: error。"""
-    if isinstance(error, httpx.HTTPStatusError):
-        return error.response.status_code
-    return None
+        _logger.warning(
+            "knowledge_call_failed",
+            "打知识库失败",
+            path=path,
+            error_type=type(error).__name__,
+        )
+        return KnowledgeUnavailable(
+            _reason(error), upstream_status=status_of(error)
+        )
 
 
 def _reason(error: Exception) -> str:
@@ -209,21 +128,7 @@ def _reason(error: Exception) -> str:
     ):
         return "知识库暂时不可用"
     status = error.response.status_code
-    return f"知识库回了 {status}{_said(error.response)}"
-
-
-def _said(response: httpx.Response) -> str:
-    """提取上游错误响应信封中的提示消息。Args: response。"""
-    try:
-        body: object = response.json()
-    except ValueError:
-        return ""
-    if not isinstance(body, dict):
-        return ""
-    message = cast("dict[str, object]", body).get("message")
-    if not isinstance(message, str) or not message.strip():
-        return ""
-    return f"：{message.strip()}"
+    return f"知识库回了 {status}{said(error.response)}"
 
 
 def _missing_chunk(cause: BaseException | None) -> bool:

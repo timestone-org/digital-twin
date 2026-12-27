@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_assistant.apps.chat.crud import session_crud
@@ -18,8 +18,7 @@ async def lock_owner(
 
     Args: session, session_id, owner_id。
     """
-    await session_crud.lock_session(session, session_id)
-    row = await session_crud.get(session, session_id)
+    row = await session_crud.lock_session(session, session_id)
     if row is None or row.user_id != owner_id:
         raise SessionNotFound("会话不存在")
     return row
@@ -104,11 +103,14 @@ async def append_receipt(
 
     Args: session, session_id, content。
     """
-    messages = await session_crud.messages_of(session, session_id)
+    statement = select(func.coalesce(func.max(ChatMessage.seq), 0)).where(
+        ChatMessage.session_id == session_id
+    )
+    latest = await session.scalar(statement)
     session.add(
         ChatMessage(
             session_id=session_id,
-            seq=max((row.seq for row in messages), default=0) + 1,
+            seq=(int(latest) if isinstance(latest, int) else 0) + 1,
             role="tool",
             content_json=content,
         )

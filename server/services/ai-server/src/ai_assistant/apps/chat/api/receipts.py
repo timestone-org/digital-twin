@@ -6,18 +6,20 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_assistant.apps.chat.catalog import ASSISTANT_USE
+from ai_assistant.apps.chat.deps import REQUIRE_USE
 from ai_assistant.apps.chat.schemas.receipts import ReceiptsIn, ReceiptsOut
 from ai_assistant.apps.chat.services import client_receipts
 from ai_assistant.apps.chat.services.client_result import ClientToolResult
-from ai_assistant.apps.chat.services.session_service import require_session
-from ai_assistant.deps import get_session, require
+from ai_assistant.apps.chat.services.session_service import (
+    require_session_for_update,
+)
+from ai_assistant.deps import get_session
 from ai_assistant.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-UseDep = Annotated[CallerContext, Depends(require(ASSISTANT_USE))]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_USE)]
 
 router = APIRouter(prefix=f"{API_PREFIX}/sessions", tags=["turn"])
 
@@ -37,7 +39,9 @@ async def save_receipts(
 
     Args: session_id, payload, session, caller。
     """
-    await require_session(session, chat_session_id=session_id, caller=caller)
+    await require_session_for_update(
+        session, chat_session_id=session_id, caller=caller
+    )
     accepted = await client_receipts.record(
         session,
         session_id,
@@ -47,5 +51,6 @@ async def save_receipts(
             )
             for row in payload.tool_results
         ],
+        is_locked=True,
     )
     return ok(ReceiptsOut(accepted_call_ids=accepted))

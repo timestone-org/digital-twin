@@ -3,15 +3,14 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Identity, Text, desc, select, text
+from sqlalchemy import BigInteger, Identity, Text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_assistant.settings import DB_SCHEMA
+from ai_server.apps.runtime_params import store
 from lib.db import (
-    acquire_tx_lock,
     clock_default,
-    dialect_name_of,
     make_declarative_base,
     portable_json,
     utc_datetime,
@@ -19,7 +18,6 @@ from lib.db import (
 
 Base = make_declarative_base(DB_SCHEMA)
 
-_LOCK_NAMESPACE = 38192  # 事务锁命名空间
 _LOCK_KEY = 1  # 助手运行参数事务锁键
 _LOCK_NAME = "assistant:runtime_params"  # 跨方言事务锁键名
 
@@ -50,21 +48,14 @@ async def read_overrides(
 
     Args: session, should_lock。
     """
-    if should_lock:
-        if dialect_name_of(session) == "postgresql":
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock(:ns, :key)"),
-                {"ns": _LOCK_NAMESPACE, "key": _LOCK_KEY},
-            )
-        else:
-            await acquire_tx_lock(session, _LOCK_NAME, schema=DB_SCHEMA)
-    stmt = (
-        select(AssistantRuntimeParamChange.overrides)
-        .order_by(desc(AssistantRuntimeParamChange.revision))
-        .limit(1)
+    return await store.read_overrides(
+        session,
+        AssistantRuntimeParamChange,
+        lock_key=_LOCK_KEY,
+        lock_name=_LOCK_NAME,
+        schema=DB_SCHEMA,
+        should_lock=should_lock,
     )
-    record = await session.scalar(stmt)
-    return dict(record) if isinstance(record, dict) else {}
 
 
 async def append_overrides(
@@ -74,7 +65,6 @@ async def append_overrides(
 
     Args: session, overrides, actor_id。
     """
-    session.add(
-        AssistantRuntimeParamChange(overrides=overrides, actor_id=actor_id)
+    await store.append_overrides(
+        session, AssistantRuntimeParamChange, overrides, actor_id
     )
-    await session.flush()

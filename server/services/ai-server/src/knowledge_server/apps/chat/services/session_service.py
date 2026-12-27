@@ -29,7 +29,6 @@ from knowledge_server.apps.chat.services import scope as scope_service
 from knowledge_server.apps.chat.services.citations import CARRIED_KEY
 from knowledge_server.apps.chat.services.scope import BaseScope
 from lib.auth import CallerContext
-from lib.db import commit_before_receipt
 from lib.logging import get_logger
 from lib.web import Page, PageParams
 
@@ -123,7 +122,6 @@ async def create_session(
     session_crud.add(session, chat_session)
     await session.flush()
     result = await _presented(session, chat_session)
-    await commit_before_receipt(session)
     _logger.info(
         "kb_chat_session_created",
         "对话已创建",

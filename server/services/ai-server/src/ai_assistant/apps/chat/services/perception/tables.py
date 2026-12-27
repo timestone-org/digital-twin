@@ -52,8 +52,8 @@ class ParsedTable:
     body: str = ""  # 纯文本文件内容
 
 
-def parse_table(filename: str, content: bytes) -> ParsedTable:
-    """按文件后缀解析上传的表格或纯文本内容。
+def parse_table_file(filename: str, content: bytes) -> ParsedTable:
+    """按工作簿或 CSV 后缀解析表格内容。
 
     Args: filename, content。
     """
@@ -62,8 +62,29 @@ def parse_table(filename: str, content: bytes) -> ParsedTable:
         return _read_xlsx(content)
     if lowered.endswith(".csv"):
         return _shape(_read_csv(content))
+    raise UnsupportedTable(
+        "只认得表格（.xlsx / .xlsm / .csv）或纯文本（.txt / .md / .json 等）"
+    )
+
+
+def parse_text_file(content: bytes) -> ParsedTable:
+    """解码并规整纯文本文件内容。
+
+    Args: content。
+    """
+    return _shape_text(_decode(content))
+
+
+def parse_table(filename: str, content: bytes) -> ParsedTable:
+    """按文件后缀解析上传的表格或纯文本内容。
+
+    Args: filename, content。
+    """
+    lowered = filename.lower()
+    if lowered.endswith(TABLE_SUFFIXES):
+        return parse_table_file(filename, content)
     if lowered.endswith(TEXT_SUFFIXES):
-        return _shape_text(_decode(content))
+        return parse_text_file(content)
     raise UnsupportedTable(
         "只认得表格（.xlsx / .xlsm / .csv）或纯文本（.txt / .md / .json 等）"
     )

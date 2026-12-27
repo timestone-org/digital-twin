@@ -3,23 +3,21 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Identity, Text, desc, select, text
+from sqlalchemy import BigInteger, Identity, Text, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from ai_server.apps.runtime_params import store
 from knowledge_server.orm import Base
 from knowledge_server.settings import DB_SCHEMA
 from knowledge_server.vector_session import is_milvus_vector, vector_session_of
 from lib.db import (
     MILVUS_CAPABILITIES,
-    acquire_tx_lock,
     clock_default,
-    dialect_name_of,
     portable_json,
     utc_datetime,
 )
 
-_LOCK_NAMESPACE = 38192  # 事务锁命名空间
 _LOCK_KEY = 2  # 知识库运行参数事务锁键
 _LOCK_NAME = "knowledge:runtime_params"  # 跨方言事务锁键名
 _WIDE = 2048  # 宽向量布局维数
@@ -52,21 +50,14 @@ async def read_overrides(
 
     Args: session, should_lock。
     """
-    if should_lock:
-        if dialect_name_of(session) == "postgresql":
-            await session.execute(
-                text("SELECT pg_advisory_xact_lock(:ns, :key)"),
-                {"ns": _LOCK_NAMESPACE, "key": _LOCK_KEY},
-            )
-        else:
-            await acquire_tx_lock(session, _LOCK_NAME, schema=DB_SCHEMA)
-    stmt = (
-        select(KbRuntimeParamChange.overrides)
-        .order_by(desc(KbRuntimeParamChange.revision))
-        .limit(1)
+    return await store.read_overrides(
+        session,
+        KbRuntimeParamChange,
+        lock_key=_LOCK_KEY,
+        lock_name=_LOCK_NAME,
+        schema=DB_SCHEMA,
+        should_lock=should_lock,
     )
-    record = await session.scalar(stmt)
-    return dict(record) if isinstance(record, dict) else {}
 
 
 async def append_overrides(
@@ -76,8 +67,9 @@ async def append_overrides(
 
     Args: session, overrides, actor_id。
     """
-    session.add(KbRuntimeParamChange(overrides=overrides, actor_id=actor_id))
-    await session.flush()
+    await store.append_overrides(
+        session, KbRuntimeParamChange, overrides, actor_id
+    )
 
 
 async def supports_width(session: AsyncSession, width: int) -> bool:

@@ -1,13 +1,38 @@
 """客户端回执必须逐个按调用 id 结算，缺回执不能推断执行。"""
 
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import Any, cast
 
 import pytest
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
-from ai_assistant.apps.chat.models import ChatStep
-from ai_assistant.apps.chat.services import client_receipts
-from ai_assistant.apps.chat.services.advance_service import ClientToolResult
+from ai_assistant.apps.chat.api.receipts import save_receipts
+from ai_assistant.apps.chat.catalog import ASSISTANT_USE
+from ai_assistant.apps.chat.crud import session_crud
+from ai_assistant.apps.chat.errors import SessionNotFound
+from ai_assistant.apps.chat.models import (
+    Base,
+    ChatMessage,
+    ChatSession,
+    ChatStep,
+)
+from ai_assistant.apps.chat.schemas.advance import ToolResultIn
+from ai_assistant.apps.chat.schemas.receipts import ReceiptsIn
+from ai_assistant.apps.chat.services import advance_service, client_receipts
+from ai_assistant.apps.chat.services.advance_service import (
+    AdvanceDeps,
+    AdvanceInput,
+    ClientToolResult,
+)
+from lib.auth import CallerContext
 from lib.errors import ValidationFailed
+from llmcore.ports import ModelChoice
 
 
 def _pending(call_id: str = "a", name: str = "dashboard.save") -> ChatStep:
@@ -226,3 +251,235 @@ def test_ambiguous_historical_ids_reject_without_settling_either() -> None:
     assert old.output_json == {"body": "previous real result"}
     assert old.state == "succeeded"
     assert pending.state == "awaiting_client"
+
+
+@asynccontextmanager
+async def _sqlite_chat_sessions() -> (
+    AsyncGenerator[async_sessionmaker[AsyncSession]]
+):
+    """创建包含会话、消息与步骤表的内存 SQLite 异步会话工厂。"""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    tables = [
+        table
+        for table in Base.metadata.sorted_tables
+        if table.name in {"chat_sessions", "chat_messages", "chat_steps"}
+    ]
+    async with engine.begin() as conn:
+        await conn.run_sync(
+            lambda sync_conn: Base.metadata.create_all(
+                bind=sync_conn.execution_options(
+                    schema_translate_map={"assistant": None}
+                ),
+                tables=tables,
+            )
+        )
+    maker = async_sessionmaker(
+        engine.execution_options(schema_translate_map={"assistant": None}),
+        expire_on_commit=False,
+    )
+    try:
+        yield maker
+    finally:
+        await engine.dispose()
+
+
+async def _seed_pending_call(
+    session: AsyncSession, owner_id: uuid.UUID, call_id: str = "call-1"
+) -> uuid.UUID:
+    """在内存数据库中写入一条含待回执调用的测试会话。
+
+    Args: session, owner_id, call_id。
+    """
+    chat_session = ChatSession(
+        user_id=owner_id,
+        title="回执测试",
+        surface_kind="dashboard-editor",
+    )
+    session.add(chat_session)
+    await session.flush()
+    assistant_msg = ChatMessage(
+        session_id=chat_session.id,
+        seq=1,
+        role="assistant",
+        content_json={
+            "text": "",
+            "tool_calls": [
+                {
+                    "id": call_id,
+                    "name": "dashboard.save",
+                    "args": {},
+                }
+            ],
+        },
+    )
+    session.add(assistant_msg)
+    await session.flush()
+    session.add(
+        ChatStep(
+            message_id=assistant_msg.id,
+            seq=1,
+            kind="client_tool",
+            name="dashboard.save",
+            state="awaiting_client",
+            input_json={"call_id": call_id, "arguments": {}},
+        )
+    )
+    await session.commit()
+    return chat_session.id
+
+
+async def test_record_with_messages_hashes_once_and_honors_lock_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证记录回执时复用已结算摘要仅算一次指纹并按锁标志跳过重复加锁。
+
+    Args: monkeypatch。
+    """
+    owner_id = uuid.uuid4()
+    fingerprints = 0
+    locks = 0
+    original_fingerprint = client_receipts._fingerprint
+    original_lock = session_crud.lock_session
+
+    def _counting_fingerprint(result: ClientToolResult) -> str:
+        """统计指纹计算次数并委托底层函数。Args: result。"""
+        nonlocal fingerprints
+        fingerprints += 1
+        return original_fingerprint(result)
+
+    async def _counting_lock(
+        session: AsyncSession, chat_session_id: uuid.UUID
+    ) -> ChatSession | None:
+        """统计会话加锁次数并委托底层函数。Args: session, chat_session_id。"""
+        nonlocal locks
+        locks += 1
+        return await original_lock(session, chat_session_id)
+
+    monkeypatch.setattr(client_receipts, "_fingerprint", _counting_fingerprint)
+    monkeypatch.setattr(session_crud, "lock_session", _counting_lock)
+
+    async with _sqlite_chat_sessions() as maker, maker() as session:
+        session_id = await _seed_pending_call(session, owner_id, "c1")
+        accepted, messages = await client_receipts.record_with_messages(
+            session,
+            session_id,
+            [ClientToolResult(call_id="c1", output={"ok": True})],
+        )
+        assert accepted == ["c1"]
+        assert fingerprints == 1
+        assert locks == 1
+        assert len(messages) == 2
+        assert messages[-1].seq == 2
+        assert messages[-1].content_json == {
+            "tool_call_id": "c1",
+            "text": "ok: true",
+        }
+        replayed = await client_receipts.record(
+            session,
+            session_id,
+            [ClientToolResult(call_id="c1", output={"ok": True})],
+            is_locked=True,
+        )
+        assert replayed == ["c1"]
+        assert locks == 1
+
+
+async def test_advance_opened_reuses_recorded_messages_without_second_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证推进开场在记录回执后复用消息列表而不二次查询历史。
+
+    Args: monkeypatch。
+    """
+    owner_id = uuid.uuid4()
+    reads = 0
+    original_messages_of = session_crud.messages_of
+
+    async def _counting_messages_of(
+        session: AsyncSession, chat_session_id: uuid.UUID
+    ) -> list[ChatMessage]:
+        """统计历史消息查询次数并委托底层函数。
+
+        Args: session, chat_session_id。
+        """
+        nonlocal reads
+        reads += 1
+        return await original_messages_of(session, chat_session_id)
+
+    async def _no_summary(*_args: object, **_kwargs: object) -> None:
+        """跳过摘要模型调用。Args: _args, _kwargs。"""
+        del _args, _kwargs
+
+    monkeypatch.setattr(session_crud, "messages_of", _counting_messages_of)
+    monkeypatch.setattr(advance_service, "_summary_of", _no_summary)
+
+    async with _sqlite_chat_sessions() as maker:
+        async with maker() as seed_session:
+            session_id = await _seed_pending_call(seed_session, owner_id, "c2")
+
+        @asynccontextmanager
+        async def _opened_sessions() -> AsyncGenerator[AsyncSession]:
+            """提供自动提交的异步会话上下文。"""
+            async with maker() as db:
+                yield db
+                await db.commit()
+
+        deps = AdvanceDeps(
+            sessions=_opened_sessions,
+            model=cast("Any", object()),
+            server_tools=cast("Any", lambda _n, _a: None),
+            summarizer=cast("Any", lambda _p: None),
+        )
+        payload = AdvanceInput(
+            surface_kind="dashboard-editor",
+            tool_results=[ClientToolResult(call_id="c2", output="saved")],
+        )
+        messages, choice, _request = await advance_service._opened(
+            deps, session_id, payload, ()
+        )
+        assert reads == 1
+        assert choice == ModelChoice(kind="chat", profile="default")
+        assert any(
+            getattr(one, "tool_call_id", None) == "c2" for one in messages
+        )
+
+
+async def test_save_receipts_route_locks_once_and_enforces_ownership(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证回执端点单次锁行校验归属并向记录服务传递已锁标志。
+
+    Args: monkeypatch。
+    """
+    owner_id = uuid.uuid4()
+    locks = 0
+    original_lock = session_crud.lock_session
+
+    async def _counting_lock(
+        session: AsyncSession, chat_session_id: uuid.UUID
+    ) -> ChatSession | None:
+        """统计会话加锁次数并委托底层函数。Args: session, chat_session_id。"""
+        nonlocal locks
+        locks += 1
+        return await original_lock(session, chat_session_id)
+
+    monkeypatch.setattr(session_crud, "lock_session", _counting_lock)
+
+    async with _sqlite_chat_sessions() as maker, maker() as session:
+        session_id = await _seed_pending_call(session, owner_id, "c3")
+        owner = CallerContext(
+            owner_id, "owner", "user", frozenset({ASSISTANT_USE})
+        )
+        stranger = CallerContext(
+            uuid.uuid4(), "other", "user", frozenset({ASSISTANT_USE})
+        )
+        payload = ReceiptsIn(
+            tool_results=[ToolResultIn(call_id="c3", output="done")]
+        )
+        with pytest.raises(SessionNotFound):
+            await save_receipts(session_id, payload, session, stranger)
+        locks = 0
+        response = await save_receipts(session_id, payload, session, owner)
+        assert response.data is not None
+        assert response.data.accepted_call_ids == ["c3"]
+        assert locks == 1

@@ -151,6 +151,25 @@ class McpWriteService:
                 "MCP 写验证超时，未派发操作；请重新发起调用"
             ) from error
 
+    async def _capture_in(
+        self,
+        session: AsyncSession,
+        session_id: uuid.UUID,
+        call_id: str,
+        caller: CallerContext,
+    ) -> tuple[ChatStep, PendingWrite]:
+        """在当前事务内锁定并校验待确认 MCP 调用步骤与快照。
+
+        Args: session, session_id, call_id, caller。
+        """
+        owner = await crud.lock_owner(session, session_id, caller.user_id)
+        if owner.is_archived:
+            raise Conflict("会话已归档，不能执行写操作")
+        step = await crud.active_call(session, session_id, call_id)
+        if (step.input_json or {}).get("_mcp_confirmation_protocol") != 1:
+            raise Conflict("旧版 MCP 调用不可执行，请重新发起回合")
+        return step, snapshot(step, session_id, caller.user_id)
+
     async def _capture(
         self, session_id: uuid.UUID, call_id: str, caller: CallerContext
     ) -> PendingWrite:
@@ -159,13 +178,10 @@ class McpWriteService:
         Args: session_id, call_id, caller。
         """
         async with self._deps.sessions() as session:
-            owner = await crud.lock_owner(session, session_id, caller.user_id)
-            if owner.is_archived:
-                raise Conflict("会话已归档，不能执行写操作")
-            step = await crud.active_call(session, session_id, call_id)
-            if (step.input_json or {}).get("_mcp_confirmation_protocol") != 1:
-                raise Conflict("旧版 MCP 调用不可执行，请重新发起回合")
-            return snapshot(step, session_id, caller.user_id)
+            _, pending = await self._capture_in(
+                session, session_id, call_id, caller
+            )
+            return pending
 
     async def _verify(self, pending: PendingWrite) -> VerifiedWrite:
         """校验待确认写操作的策略、工具可用性与目标权限。Args: pending。"""
@@ -268,24 +284,38 @@ class McpWriteService:
         if snapshot(step, pending.session_id, pending.owner_id) != pending:
             raise Conflict("待执行调用已改变，请重新查看操作")
 
-    async def _ticket_valid(
-        self, pending: PendingWrite, ticket: str, expected: str | None = None
-    ) -> None:
-        """校验当前步骤的确认票据及调用绑定是否有效。
+    async def _open_decision(
+        self,
+        session_id: uuid.UUID,
+        call_id: str,
+        caller: CallerContext,
+        decision: McpWriteDecisionIn,
+    ) -> tuple[PendingWrite, ClientToolResult | None]:
+        """在单次短事务内校验调用与票据，取消决定时同步记录回执。
 
-        Args: pending, ticket, expected。
+        Args: session_id, call_id, caller, decision。
         """
         async with self._deps.sessions() as session:
-            await crud.lock_owner(session, pending.session_id, pending.owner_id)
-            step = await crud.active_call(
-                session, pending.session_id, pending.call.call_id
+            step, pending = await self._capture_in(
+                session, session_id, call_id, caller
             )
-            self._unchanged(step, pending)
             grant = _grant(step.input_json or {})
             if grant.get("call_binding") != _call_binding(pending):
                 raise Conflict("确认调用已改变")
-            bound = grant.get("binding")
-            check_ticket(grant, ticket, expected or str(bound), self._clock())
+            check_ticket(
+                grant,
+                decision.ticket,
+                str(grant.get("binding")),
+                self._clock(),
+            )
+            if not decision.confirm:
+                cancelled = ClientToolResult(
+                    pending.call.call_id, output={"is_cancelled": True}
+                )
+                await self._record(session, pending, cancelled, step=step)
+                step.state = "aborted"
+                return pending, cancelled
+            return pending, None
 
     async def decide(
         self,
@@ -299,10 +329,11 @@ class McpWriteService:
         Args: session_id, call_id, caller, decision。
         """
         deadline_at_s = self._deadline_at_s()
-        pending = await self._capture(session_id, call_id, caller)
-        await self._ticket_valid(pending, decision.ticket)
-        if not decision.confirm:
-            return await self._cancel(pending, decision.ticket)
+        pending, cancelled = await self._open_decision(
+            session_id, call_id, caller, decision
+        )
+        if cancelled is not None:
+            return cancelled
         try:
             verified = await self._verify_before(pending, deadline_at_s)
         except Exception:
@@ -343,7 +374,7 @@ class McpWriteService:
                 },
                 error="执行验证失败，未派发 MCP 写操作；请重新发起调用",
             )
-            await self._record(session, pending, result)
+            await self._record(session, pending, result, step=step)
 
     async def _drain(self, execution: asyncio.Task[ClientToolResult]) -> None:
         """等待已派发任务完成并返回其结果。Args: execution。"""
@@ -392,27 +423,6 @@ class McpWriteService:
                 **(step.input_json or {}),
                 "_mcp_write_grant": {**grant, "state": "claimed"},
             }
-
-    async def _cancel(
-        self, pending: PendingWrite, ticket: str
-    ) -> ClientToolResult:
-        """取消待确认的写操作并记录取消回执。Args: pending, ticket。"""
-        result = ClientToolResult(
-            pending.call.call_id, output={"is_cancelled": True}
-        )
-        async with self._deps.sessions() as session:
-            await crud.lock_owner(session, pending.session_id, pending.owner_id)
-            step = await crud.active_call(
-                session, pending.session_id, pending.call.call_id
-            )
-            self._unchanged(step, pending)
-            grant = _grant(step.input_json or {})
-            check_ticket(
-                grant, ticket, str(grant.get("binding")), self._clock()
-            )
-            await self._record(session, pending, result)
-            step.state = "aborted"
-        return result
 
     async def _execute(
         self,
@@ -466,17 +476,23 @@ class McpWriteService:
         session: AsyncSession,
         pending: PendingWrite,
         result: ClientToolResult,
+        *,
+        step: ChatStep | None = None,
     ) -> None:
         """在当前会话事务中写入步骤状态与回执记录。
 
-        Args: session, pending, result。
+        Args: session, pending, result, step。
         """
-        step = await crud.step_by_id(session, pending.step_id)
-        client_receipts.settle([(step, result)])
-        step.ended_at = self._clock()
-        grant = _grant(step.input_json or {})
-        step.input_json = {
-            **(step.input_json or {}),
+        target = (
+            step
+            if step is not None
+            else await crud.step_by_id(session, pending.step_id)
+        )
+        client_receipts.settle([(target, result)])
+        target.ended_at = self._clock()
+        grant = _grant(target.input_json or {})
+        target.input_json = {
+            **(target.input_json or {}),
             "_mcp_write_grant": {**grant, "state": "consumed"},
         }
         await crud.append_receipt(
