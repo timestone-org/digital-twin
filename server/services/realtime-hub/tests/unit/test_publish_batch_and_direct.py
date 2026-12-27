@@ -198,10 +198,10 @@ async def test_fanout_direct_envelope_filters_target_and_strips_key() -> None:
         send=send_noop,
         send_frame=send_b,
     )
-    await connections.add(conn_a)
-    await connections.add(conn_b)
-    await connections.bind(conn_a.id, TOPIC)
-    await connections.bind(conn_b.id, TOPIC)
+    connections.add(conn_a)
+    connections.add(conn_b)
+    connections.bind(conn_a.id, TOPIC)
+    connections.bind(conn_b.id, TOPIC)
 
     listener = FanoutListener(
         pubsub=_FakePubSub(),  # pyright: ignore[reportArgumentType]

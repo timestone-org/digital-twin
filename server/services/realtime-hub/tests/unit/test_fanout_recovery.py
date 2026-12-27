@@ -92,8 +92,8 @@ async def test_listener_delivers_after_redis_subscription_recovers(
     received: list[dict[str, object]] = []
     arrived = asyncio.Event()
     connection = make_connection(received, arrived)
-    await connections.add(connection)
-    await connections.bind(connection.id, "test:1")
+    connections.add(connection)
+    connections.bind(connection.id, "test:1")
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )
@@ -123,8 +123,8 @@ async def test_recovery_reconnects_clients_that_missed_initial_values() -> None:
     before_outage = make_connection([], asyncio.Event())
     before_close = AsyncMock(side_effect=ConnectionResetError())
     before_outage.close = before_close
-    await connections.add(before_outage)
-    await connections.bind(before_outage.id, "test:1")
+    connections.add(before_outage)
+    connections.bind(before_outage.id, "test:1")
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )
@@ -135,18 +135,18 @@ async def test_recovery_reconnects_clients_that_missed_initial_values() -> None:
             pubsub.messages.put_nowait(DependencyUnavailable("离线"))
             await pubsub.attempts.get()
             assert before_close.await_args_list == [((1013,),)]
-            assert await connections.get(before_outage.id) is None
+            assert connections.get(before_outage.id) is None
 
             missed_initial = make_connection([], asyncio.Event())
             missed_close = AsyncMock()
             missed_initial.close = missed_close
-            await connections.add(missed_initial)
-            await connections.bind(missed_initial.id, "test:1")
+            connections.add(missed_initial)
+            connections.bind(missed_initial.id, "test:1")
 
             pubsub.messages.put_nowait({"topic": "test:1", "seq": 2})
             await pubsub.delivered.get()
             assert missed_close.await_args_list == [((1013,),)]
-            assert await connections.get(missed_initial.id) is None
+            assert connections.get(missed_initial.id) is None
     finally:
         await listener.stop()
 
@@ -160,7 +160,7 @@ async def test_persistent_outage_closes_clients_only_at_transitions() -> None:
     initial = make_connection([], asyncio.Event())
     first_close = AsyncMock()
     initial.close = first_close
-    await connections.add(initial)
+    connections.add(initial)
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )
@@ -171,13 +171,13 @@ async def test_persistent_outage_closes_clients_only_at_transitions() -> None:
             pubsub.messages.put_nowait(DependencyUnavailable("离线"))
             await pubsub.attempts.get()
             first_close.assert_awaited_once_with(1013)
-            assert await connections.get(initial.id) is None
+            assert connections.get(initial.id) is None
 
             reconnecting = make_connection([], asyncio.Event())
             retry_close = AsyncMock()
             reconnecting.close = retry_close
-            await connections.add(reconnecting)
-            await connections.bind(reconnecting.id, "test:1")
+            connections.add(reconnecting)
+            connections.bind(reconnecting.id, "test:1")
             for _ in range(2):
                 pubsub.messages.put_nowait(DependencyUnavailable("离线"))
                 await pubsub.attempts.get()
@@ -186,14 +186,14 @@ async def test_persistent_outage_closes_clients_only_at_transitions() -> None:
             pubsub.messages.put_nowait({"topic": "test:1", "seq": 1})
             await pubsub.delivered.get()
             retry_close.assert_awaited_once_with(1013)
-            assert await connections.get(reconnecting.id) is None
+            assert connections.get(reconnecting.id) is None
 
             received: list[dict[str, object]] = []
             recovered = make_connection(received, arrived)
             recovered_close = AsyncMock()
             recovered.close = recovered_close
-            await connections.add(recovered)
-            await connections.bind(recovered.id, "test:1")
+            connections.add(recovered)
+            connections.bind(recovered.id, "test:1")
             pubsub.messages.put_nowait({"topic": "test:1", "seq": 2})
             await arrived.wait()
             recovered_close.assert_not_awaited()
@@ -235,8 +235,8 @@ async def test_resync_removes_connection_when_close_times_out(
         await asyncio.Event().wait()
 
     hung.close = never_closes
-    await connections.add(hung)
-    await connections.bind(hung.id, "test:1")
+    connections.add(hung)
+    connections.bind(hung.id, "test:1")
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )
@@ -246,8 +246,8 @@ async def test_resync_removes_connection_when_close_times_out(
             await pubsub.attempts.get()
             pubsub.messages.put_nowait(DependencyUnavailable("离线"))
             await pubsub.attempts.get()
-        assert await connections.get(hung.id) is None
-        assert await connections.subscribers("test:1") == ()
+        assert connections.get(hung.id) is None
+        assert connections.subscribers("test:1") == ()
         assert hung.credential_changed.is_set()
     finally:
         await listener.stop()
@@ -270,8 +270,8 @@ async def test_resync_terminates_active_writer_task_when_close_fails(
         raise ConnectionResetError("连接已断开")
 
     connection.close = failing_close
-    await connections.add(connection)
-    await connections.bind(connection.id, "test:1")
+    connections.add(connection)
+    connections.bind(connection.id, "test:1")
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )
@@ -288,7 +288,7 @@ async def test_resync_terminates_active_writer_task_when_close_fails(
             await pubsub.delivered.get()
         assert writer_task.done()
         assert listener._writers == {}
-        assert await connections.get(connection.id) is None
+        assert connections.get(connection.id) is None
         assert received == [{"topic": "test:1", "seq": 1}]
     finally:
         await listener.stop()
@@ -313,8 +313,8 @@ async def test_resync_signals_credential_changed_only_after_close_frame() -> (
         await allow_close_finish.wait()
 
     connection.close = controlled_close
-    await connections.add(connection)
-    await connections.bind(connection.id, "test:1")
+    connections.add(connection)
+    connections.bind(connection.id, "test:1")
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )
@@ -361,8 +361,8 @@ async def test_slow_eviction_waits_for_close_frame_before_signaling_deadline(
 
     slow.send_frame = never_drains
     slow.close = slow_close
-    await connections.add(slow)
-    await connections.bind(slow.id, "test:1")
+    connections.add(slow)
+    connections.bind(slow.id, "test:1")
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )
@@ -404,8 +404,8 @@ async def test_stopping_during_slow_close_still_signals_credential_changed(
 
     stalled.send_frame = never_drains
     stalled.close = never_closes
-    await connections.add(stalled)
-    await connections.bind(stalled.id, "test:1")
+    connections.add(stalled)
+    connections.bind(stalled.id, "test:1")
     listener = FanoutListener(
         pubsub=pubsub, connections=connections, channel="ch"
     )

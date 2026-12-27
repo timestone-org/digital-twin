@@ -55,7 +55,7 @@ class SlowSession:
             send=send,
             send_frame=send_frame,
         )
-        await self.connections.add(connection)
+        self.connections.add(connection)
         return connection
 
     async def close(self, connection_id: uuid.UUID) -> None:
@@ -198,7 +198,7 @@ async def test_send_after_sweeper_close_ends_quietly() -> None:
         _serve(cast("WebSocket", socket), container, _handshake())
     )
     await asyncio.sleep(0)
-    (connection,) = await session.connections.all_connections()
+    (connection,) = session.connections.all_connections()
     assert connection.close is not None
     await connection.send_frame('{"type":"data"}')
     await connection.close(4003)
@@ -237,7 +237,7 @@ async def test_in_flight_send_racing_with_close_maps_runtime_error() -> None:
         _serve(cast("WebSocket", socket), container, _handshake())
     )
     await asyncio.sleep(0)
-    (connection,) = await session.connections.all_connections()
+    (connection,) = session.connections.all_connections()
     assert connection.close is not None
     socket.trigger_bad_frame()
     await asyncio.wait_for(entered.wait(), 1.0)

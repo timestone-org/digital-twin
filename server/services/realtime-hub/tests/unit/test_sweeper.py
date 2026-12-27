@@ -125,7 +125,7 @@ async def test_a_live_grant_keeps_the_connection() -> None:
     """验证授权仍有效时保留匿名连接。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
-    await connections.add(connection)
+    connections.add(connection)
     sweeper = _sweeper(connections, {ticket_fingerprint(TICKET): TOPIC})
 
     assert await sweeper.sweep_once() == 0
@@ -136,7 +136,7 @@ async def test_a_revoked_grant_closes_the_connection() -> None:
     """验证授权撤回时以约定关闭码断开匿名连接。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
-    await connections.add(connection)
+    connections.add(connection)
     sweeper = _sweeper(connections, {})
 
     assert await sweeper.sweep_once() == 1
@@ -147,7 +147,7 @@ async def test_a_grant_pointing_elsewhere_closes_the_connection() -> None:
     """验证授权改指其他主题时断开旧匿名连接。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
-    await connections.add(connection)
+    connections.add(connection)
     sweeper = _sweeper(connections, {ticket_fingerprint(TICKET): "别的主题"})
 
     assert await sweeper.sweep_once() == 1
@@ -158,7 +158,7 @@ async def test_an_expired_connection_is_closed_with_the_reauth_code() -> None:
     """验证过期的匿名连接以换票重连码关闭。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous(ttl_s=-1)
-    await connections.add(connection)
+    connections.add(connection)
     sweeper = _sweeper(connections, {ticket_fingerprint(TICKET): TOPIC})
 
     assert await sweeper.sweep_once() == 1
@@ -168,7 +168,7 @@ async def test_an_expired_connection_is_closed_with_the_reauth_code() -> None:
 async def test_logged_in_connections_are_left_alone() -> None:
     """验证复核过程忽略已登录连接。"""
     connections = ConnectionRegistry()
-    await connections.add(_logged_in())
+    connections.add(_logged_in())
     sweeper = _sweeper(connections, {})
 
     assert await sweeper.sweep_once() == 0
@@ -185,7 +185,7 @@ async def test_no_anonymous_connection_means_no_query() -> None:
             raise AssertionError(f"没有匿名连接时不该打库：{ticket_hashes}")
 
     connections = ConnectionRegistry()
-    await connections.add(_logged_in())
+    connections.add(_logged_in())
     sweeper = PublicConnectionSweeper(
         connections=connections,
         grants=Exploding(),  # type: ignore[arg-type]  # 结构相同的假件
@@ -199,7 +199,7 @@ async def test_the_loop_sweeps_until_it_is_stopped() -> None:
     """验证复核循环启动幂等并持续执行至停止。"""
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
-    await connections.add(connection)
+    connections.add(connection)
     sweeper = PublicConnectionSweeper(
         connections=connections,
         grants=FakeGrants({}),  # type: ignore[arg-type]  # 结构相同的假件
@@ -243,7 +243,7 @@ async def test_one_bad_round_does_not_stop_the_loop() -> None:
 
     connections = ConnectionRegistry()
     connection, closed = _anonymous()
-    await connections.add(connection)
+    connections.add(connection)
     grants = Flaky()
     sweeper = PublicConnectionSweeper(
         connections=connections,
@@ -276,7 +276,7 @@ async def test_a_connection_that_cannot_be_closed_is_skipped() -> None:
 
     now = utcnow()
     connections = ConnectionRegistry()
-    await connections.add(
+    connections.add(
         Connection(
             id=uuid.uuid4(),
             user_id=None,
@@ -310,7 +310,7 @@ async def test_a_connection_without_a_close_port_is_skipped() -> None:
 
     now = utcnow()
     connections = ConnectionRegistry()
-    await connections.add(
+    connections.add(
         Connection(
             id=uuid.uuid4(),
             user_id=None,
@@ -345,13 +345,13 @@ async def test_a_stuck_close_neither_stalls_the_sweep_nor_keeps_the_feed(
 
     stuck.close = never_closes
     for item in (stuck, other):
-        await connections.add(item)
+        connections.add(item)
     sweeper = _sweeper(connections, {})
 
     async with asyncio.timeout(1):
         closed = await sweeper.sweep_once()
 
-    assert (closed, other_closed, await connections.get(stuck.id)) == (
+    assert (closed, other_closed, connections.get(stuck.id)) == (
         1,
         [CLOSE_PUBLIC_GRANT_REVOKED],
         None,
@@ -380,7 +380,7 @@ async def test_a_stuck_close_still_ends_that_connections_loop(
     stuck, _closed = _anonymous()
     socket = _SilentSocket()
     stuck.close = socket.close
-    await connections.add(stuck)
+    connections.add(stuck)
     container = cast(
         "Container",
         type(
@@ -396,7 +396,7 @@ async def test_a_stuck_close_still_ends_that_connections_loop(
 
     async with asyncio.timeout(1):
         await loop
-    assert (loop.done(), await connections.get(stuck.id)) == (True, None)
+    assert (loop.done(), connections.get(stuck.id)) == (True, None)
 
 
 async def test_sweeper_removes_connection_before_calling_close() -> None:
@@ -408,12 +408,12 @@ async def test_sweeper_removes_connection_before_calling_close() -> None:
     async def recording_close(code: int) -> None:
         """记录关闭回调执行时连接是否仍在注册表。Args: code。"""
         seen_in_registry_during_close.append(
-            await connections.get(connection.id) is not None
+            connections.get(connection.id) is not None
         )
         closed.append(code)
 
     connection.close = recording_close
-    await connections.add(connection)
+    connections.add(connection)
 
     assert await _sweeper(connections, {}).sweep_once() == 1
     assert closed == [CLOSE_PUBLIC_GRANT_REVOKED]

@@ -199,8 +199,8 @@ async def test_subscribing_the_alias_binds_the_real_topic() -> None:
         service, connection, action="subscribe", topic=public_alias(TICKET)
     )
     assert sent[-1]["type"] == TYPE_ACK
-    assert await connections.subscribers(TOPIC)
-    assert not await connections.subscribers(public_alias(TICKET))
+    assert connections.subscribers(TOPIC)
+    assert not connections.subscribers(public_alias(TICKET))
     assert connection.outgoing_topic(TOPIC) == public_alias(TICKET)
     assert journal.records == [(TOPIC, None)]
 
@@ -231,7 +231,7 @@ async def test_unsubscribing_the_alias_drops_the_real_binding() -> None:
     alias = public_alias(TICKET)
     for action in ("subscribe", "unsubscribe"):
         await _act(service, connection, action=action, topic=alias)
-    assert not await connections.subscribers(TOPIC)
+    assert not connections.subscribers(TOPIC)
     assert journal.records == []
 
 

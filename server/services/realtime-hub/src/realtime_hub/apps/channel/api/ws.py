@@ -234,7 +234,7 @@ async def _receive_frames(
         frame = await websocket.receive()
         if frame["type"] == "websocket.disconnect":
             return
-        connection = await container.connections.get(connection_id)
+        connection = container.connections.get(connection_id)
         if connection is None:  # pragma: no cover - 摘除与收帧竞争，极窄
             return
         message = _decode(frame.get("text"))
@@ -260,7 +260,7 @@ async def _drive_credential_deadline(
     """
     warned_expiry = None
     while True:
-        connection = await connections.get(connection_id)
+        connection = connections.get(connection_id)
         if connection is None:
             return
         connection.credential_changed.clear()
