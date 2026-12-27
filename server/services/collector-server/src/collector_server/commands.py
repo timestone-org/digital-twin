@@ -6,15 +6,19 @@ from collections.abc import Mapping
 from typing import Any, Protocol, cast
 
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
 
 from collector_server.lease import RedisLease
-from collector_server.stream import replace_surrogates, sanitize_json_value
+from collector_server.redis_client import resolve_redis_client, run_redis
+from collector_server.stream import (
+    replace_surrogates,
+    safe_json_default,
+    sanitize_json_value,
+)
 from collectwire import REQUEST_KEY, TRACEPARENT_KEY, reply_key
-from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent, get_logger
 
 _logger = get_logger("collect.commands")
+_UNAVAILABLE_MESSAGE = "命令总线暂时不可用"  # 命令总线不可用错误提示
 
 POLL_INTERVAL_S = 0.1  # 命令拉取轮询间隔（秒）
 # 原子校验租约并弹出待处理请求脚本
@@ -48,17 +52,16 @@ class RedisCommandTransport:
     """提供命令总线的远程队列传输实现。"""
 
     def __init__(
-        self, *, url: str, lease: RedisLease, timeout_s: float
+        self,
+        *,
+        url: str | None = None,
+        client: Redis | None = None,
+        lease: RedisLease,
+        timeout_s: float = 1.0,
     ) -> None:
-        """初始化命令总线传输客户端。Args: url, lease, timeout_s。"""
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
-        self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
-                url,
-                decode_responses=True,
-                socket_timeout=timeout_s,
-                socket_connect_timeout=timeout_s,
-            )
+        """初始化命令总线传输客户端。Args: url, client, lease, timeout_s。"""
+        self._client, self._owns_client = resolve_redis_client(
+            url=url, client=client, timeout_s=timeout_s
         )
         self._lease = lease
 
@@ -71,10 +74,11 @@ class RedisCommandTransport:
             await sleep(block_s)
             return None
         while token == self._lease.token and loop.time() < deadline:
-            raw: object = await self._run(
+            raw: object = await run_redis(
                 self._client.eval(  # pyright: ignore[reportUnknownMemberType]
                     _TAKE_SCRIPT, 2, self._lease.key, REQUEST_KEY, token
-                )
+                ),
+                _UNAVAILABLE_MESSAGE,
             )
             if raw is not None:
                 return _decode(raw)
@@ -95,29 +99,21 @@ class RedisCommandTransport:
         envelope = _sanitize_payload(
             {**payload, TRACEPARENT_KEY: current_traceparent()}
         )
-        body = replace_surrogates(
-            json.dumps(
-                envelope, ensure_ascii=False, default=str, allow_nan=False
-            )
+        body = json.dumps(
+            envelope,
+            ensure_ascii=False,
+            default=safe_json_default,
+            allow_nan=False,
         )
         pipeline = self._client.pipeline()
         pipeline.lpush(key, body)
         pipeline.expire(key, ttl_s)
-        await self._run(pipeline.execute())
+        await run_redis(pipeline.execute(), _UNAVAILABLE_MESSAGE)
 
     async def close(self) -> None:
-        """关闭命令总线连接资源。"""
-        await self._client.aclose()
-
-    @staticmethod
-    async def _run(awaitable: Any) -> Any:
-        """执行底层传输操作并统一转换依赖不可用异常。Args: awaitable。"""
-        try:
-            return await awaitable
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "命令总线暂时不可用", context={"dependency": "redis"}
-            ) from error
+        """在独占客户端连接时关闭命令总线连接资源。"""
+        if self._owns_client:
+            await self._client.aclose()
 
 
 def _sanitize_payload(value: object) -> object:

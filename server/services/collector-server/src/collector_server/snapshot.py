@@ -2,25 +2,23 @@
 
 from collections.abc import Mapping, Sequence
 from itertools import batched
-from typing import Any, Protocol, cast
+from typing import Protocol, cast
 from uuid import UUID
 
 from redis.asyncio import Redis
 from redis.asyncio.client import Pipeline
-from redis.exceptions import RedisError
 
 from collector_server.lease import RedisLease
+from collector_server.redis_client import resolve_redis_client, run_redis
 from collectwire import (
     SNAPSHOT_REVS_KEY,
     snapshot_key,
     snapshot_owner_stamp,
     snapshot_owners_key,
 )
-from lib.errors import DependencyUnavailable
-from lib.logging import get_logger
 
-_logger = get_logger("collect.snapshot")
 FIELD_SCAN_CHUNK = 256  # 单次扫描快照字段的建议数量
+_UNAVAILABLE_MESSAGE = "缓存服务暂时不可用"  # 快照存储不可用错误提示
 
 # 校验租约属主前置片段
 _CHECK_OWNER = """
@@ -106,10 +104,6 @@ class SnapshotStore(Protocol):
         """
         ...
 
-    async def ping(self) -> bool:
-        """检测快照存储连通性。"""
-        ...
-
     async def close(self) -> None:
         """关闭快照存储连接资源。"""
         ...
@@ -119,17 +113,16 @@ class RedisSnapshotStore:
     """提供基于远端键值存储的实时快照读写实现。"""
 
     def __init__(
-        self, *, url: str, lease: RedisLease, timeout_s: float = 1.0
+        self,
+        *,
+        url: str | None = None,
+        client: Redis | None = None,
+        lease: RedisLease,
+        timeout_s: float = 1.0,
     ) -> None:
-        """初始化实时快照存储客户端。Args: url, lease, timeout_s。"""
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
-        self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
-                url,
-                decode_responses=True,
-                socket_timeout=timeout_s,
-                socket_connect_timeout=timeout_s,
-            )
+        """初始化实时快照存储客户端。Args: url, client, lease, timeout_s。"""
+        self._client, self._owns_client = resolve_redis_client(
+            url=url, client=client, timeout_s=timeout_s
         )
         self._lease = lease
 
@@ -166,7 +159,7 @@ class RedisSnapshotStore:
                     source_id,
                     (token, ttl_s, str(source_id), *args),
                 )
-        await self._run(pipeline.execute())
+        await run_redis(pipeline.execute(), _UNAVAILABLE_MESSAGE)
 
     async def touch(
         self,
@@ -190,7 +183,7 @@ class RedisSnapshotStore:
                 source_id,
                 (token, str(source_id), "EXPIRE", ttl_s),
             )
-        await self._run(pipeline.execute())
+        await run_redis(pipeline.execute(), _UNAVAILABLE_MESSAGE)
 
     async def drop(
         self, source_id: UUID, *, lease_token: str | None = None
@@ -220,8 +213,9 @@ class RedisSnapshotStore:
         key = snapshot_key(source_id)
         cursor = 0
         while True:
-            raw = await self._run(
-                self._client.hscan(key, cursor=cursor, count=FIELD_SCAN_CHUNK)
+            raw = await run_redis(
+                self._client.hscan(key, cursor=cursor, count=FIELD_SCAN_CHUNK),
+                _UNAVAILABLE_MESSAGE,
             )
             cursor, fields = cast("tuple[int, Mapping[str, str]]", raw)
             retired = (field for field in fields if field not in point_codes)
@@ -237,7 +231,9 @@ class RedisSnapshotStore:
         """在租约校验通过时原子变更快照及属主记录。Args: source_id, args。"""
         pipeline = self._client.pipeline(transaction=False)
         self._enqueue(pipeline, _MUTATE_SCRIPT, source_id, args)
-        answer: list[object] = await self._run(pipeline.execute())
+        answer: list[object] = await run_redis(
+            pipeline.execute(), _UNAVAILABLE_MESSAGE
+        )
         return answer == [1]
 
     def _enqueue(
@@ -263,25 +259,7 @@ class RedisSnapshotStore:
             *args,
         )
 
-    async def ping(self) -> bool:
-        """执行快照存储连通性自检。"""
-        try:
-            await self._client.ping()  # pyright: ignore[reportUnknownMemberType]
-        except RedisError as error:
-            _logger.warning("redis_ping_failed", "Redis 不可达", error=error)
-            return False
-        return True
-
     async def close(self) -> None:
-        """关闭快照存储连接资源。"""
-        await self._client.aclose()
-
-    @staticmethod
-    async def _run(awaitable: Any) -> Any:
-        """执行底层存储操作并统一转换依赖不可用异常。Args: awaitable。"""
-        try:
-            return await awaitable
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "缓存服务暂时不可用", context={"dependency": "redis"}
-            ) from error
+        """在独占客户端连接时关闭快照存储连接资源。"""
+        if self._owns_client:
+            await self._client.aclose()

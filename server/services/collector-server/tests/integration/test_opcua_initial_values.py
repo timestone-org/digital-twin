@@ -338,6 +338,4 @@ async def test_rejected_retarget_leaves_no_live_or_archived_old_value(
         finally:
             await container.supervisor.stop()
             await redis.delete(key, stream_key(source_id))
-            await container.redis.lease.close()
-            await container.redis.snapshot.close()
-            await container.redis.stream.close()
+            await container.redis.close()

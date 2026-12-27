@@ -1,6 +1,7 @@
 """提供采集点位历史记录的批量持久化服务。"""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from itertools import batched
 from typing import Any
 
 from collector_server.apps.collect.crud.point_history import (
@@ -30,14 +31,6 @@ class PointHistoryService:
             return 0
         stored = 0
         async with self._database.session() as session:
-            for batch in _batched(rows, self._batch_rows):
+            for batch in batched(rows, self._batch_rows):
                 stored += await self._crud.insert_many(session, batch)
         return stored
-
-
-def _batched(
-    rows: Sequence[Mapping[str, Any]], size: int
-) -> Iterator[Sequence[Mapping[str, Any]]]:
-    """按指定批次大小切分历史记录序列。Args: rows, size。"""
-    for start in range(0, len(rows), size):
-        yield rows[start : start + size]

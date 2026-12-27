@@ -9,13 +9,13 @@ from typing import Any, Protocol, cast
 from uuid import UUID
 
 from redis.asyncio import Redis
-from redis.exceptions import RedisError
 
+from collector_server.redis_client import resolve_redis_client, run_redis
 from collectwire import TRACEPARENT_KEY
-from lib.errors import DependencyUnavailable
 from lib.logging import current_traceparent, get_logger
 
 _logger = get_logger("collect.stream")
+_UNAVAILABLE_MESSAGE = "归档流暂时不可用"  # 归档流不可用错误提示
 
 KEY_PREFIX = "collect:archive"  # 归档流键名前缀
 ACTIVE_STREAMS_KEY = f"{KEY_PREFIX}:active"  # 活跃归档流键集合
@@ -55,6 +55,11 @@ def replace_surrogates(text: str) -> str:
     return _SURROGATES.sub("\ufffd", text)
 
 
+def safe_json_default(value: object) -> str:
+    """将非原生 JSON 对象转为不含孤立代理字符的文本。Args: value。"""
+    return replace_surrogates(str(value))
+
+
 def _sanitize_int(value: int) -> int | None:
     """保留可安全序列化的整数，超限时返回空值。Args: value。"""
     if value.bit_length() <= _FAST_INT_BITS:
@@ -78,7 +83,10 @@ def sanitize_json_value(value: object) -> object:
         return replace_surrogates(value)
     try:
         encoded = json.dumps(
-            value, ensure_ascii=False, default=str, allow_nan=False
+            value,
+            ensure_ascii=False,
+            default=safe_json_default,
+            allow_nan=False,
         )
     except (ValueError, TypeError, RecursionError):
         return None
@@ -97,10 +105,13 @@ def envelope_with_traceparent(
         for row in rows
     ]
     serialized = json.dumps(
-        sanitized, ensure_ascii=False, default=str, allow_nan=False
+        sanitized,
+        ensure_ascii=False,
+        default=safe_json_default,
+        allow_nan=False,
     )
     return {
-        ROWS_FIELD: replace_surrogates(serialized),
+        ROWS_FIELD: serialized,
         TRACEPARENT_KEY: current_traceparent(),
     }
 
@@ -146,16 +157,16 @@ class ArchiveStream(Protocol):
 class RedisArchiveStream:
     """提供归档流的远程队列读写实现。"""
 
-    def __init__(self, *, url: str, timeout_s: float = 1.0) -> None:
-        """初始化归档流客户端。Args: url, timeout_s。"""
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
-        self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
-                url,
-                decode_responses=True,
-                socket_timeout=timeout_s,
-                socket_connect_timeout=timeout_s,
-            )
+    def __init__(
+        self,
+        *,
+        url: str | None = None,
+        client: Redis | None = None,
+        timeout_s: float = 1.0,
+    ) -> None:
+        """初始化归档流客户端。Args: url, client, timeout_s。"""
+        self._client, self._owns_client = resolve_redis_client(
+            url=url, client=client, timeout_s=timeout_s
         )
         self._scan_cursor = 0
 
@@ -178,7 +189,10 @@ class RedisArchiveStream:
         )
         pipeline.sadd(ACTIVE_STREAMS_KEY, key)
         pipeline.xlen(key)
-        outcome = cast("Sequence[Any]", await self._run(pipeline.execute()))
+        outcome = cast(
+            "Sequence[Any]",
+            await run_redis(pipeline.execute(), _UNAVAILABLE_MESSAGE),
+        )
         return int(outcome[-1])
 
     async def keys(self) -> list[str]:
@@ -200,10 +214,11 @@ class RedisArchiveStream:
 
         Args: key, count。
         """
-        raw = await self._run(
+        raw = await run_redis(
             self._client.xrange(
                 key, count=count
-            )  # pyright: ignore[reportUnknownMemberType]
+            ),  # pyright: ignore[reportUnknownMemberType]
+            _UNAVAILABLE_MESSAGE,
         )
         entries = cast("Sequence[Any]", raw)
         if not entries:
@@ -224,19 +239,24 @@ class RedisArchiveStream:
         pipeline.eval(  # pyright: ignore[reportUnknownMemberType]
             _PRUNE_IF_EMPTY_SCRIPT, 2, key, ACTIVE_STREAMS_KEY, key
         )
-        outcome = cast("Sequence[Any]", await self._run(pipeline.execute()))
+        outcome = cast(
+            "Sequence[Any]",
+            await run_redis(pipeline.execute(), _UNAVAILABLE_MESSAGE),
+        )
         return int(outcome[0])
 
     async def close(self) -> None:
-        """关闭归档流连接资源。"""
-        await self._client.aclose()
+        """在独占客户端连接时关闭归档流连接资源。"""
+        if self._owns_client:
+            await self._client.aclose()
 
     async def _active_keys(self) -> list[str]:
         """读取活跃归档流集合中的有效键名列表。"""
-        raw = await self._run(
+        raw = await run_redis(
             self._client.smembers(  # pyright: ignore[reportUnknownMemberType]
                 ACTIVE_STREAMS_KEY
-            )
+            ),
+            _UNAVAILABLE_MESSAGE,
         )
         members = cast("Sequence[Any] | set[Any]", raw)
         return sorted(
@@ -247,32 +267,24 @@ class RedisArchiveStream:
 
     async def _prune_if_empty(self, key: str) -> None:
         """在归档流为空时原子移除其活跃集合登记。Args: key。"""
-        await self._run(
+        await run_redis(
             # pyright: ignore 的理由 —— redis-py 的 eval 形参标成 Unknown
             self._client.eval(  # pyright: ignore[reportUnknownMemberType]
                 _PRUNE_IF_EMPTY_SCRIPT, 2, key, ACTIVE_STREAMS_KEY, key
-            )
+            ),
+            _UNAVAILABLE_MESSAGE,
         )
 
     async def _scan(self, cursor: int) -> tuple[int, list[str]]:
         """执行单轮归档流键扫描并返回新游标与键列表。Args: cursor。"""
-        raw = await self._run(
+        raw = await run_redis(
             self._client.scan(  # pyright: ignore[reportUnknownMemberType]
                 cursor=cursor, match=f"{KEY_PREFIX}:*", count=SCAN_CHUNK
-            )
+            ),
+            _UNAVAILABLE_MESSAGE,
         )
         cursor_and_keys = cast("tuple[int, Sequence[Any]]", raw)
         return int(cursor_and_keys[0]), [str(key) for key in cursor_and_keys[1]]
-
-    @staticmethod
-    async def _run(awaitable: Any) -> Any:
-        """执行底层流操作并统一转换依赖不可用异常。Args: awaitable。"""
-        try:
-            return await awaitable
-        except RedisError as error:
-            raise DependencyUnavailable(
-                "归档流暂时不可用", context={"dependency": "redis"}
-            ) from error
 
 
 def decode_entry(item: object) -> StreamEntry | None:

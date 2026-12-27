@@ -7,6 +7,7 @@ import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import batched
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -223,11 +224,6 @@ def _group_rows(
             groups[table_name] = group
         _record_keep_first(group, prepared)
     return groups
-
-
-def _chunked[ItemT](items: Sequence[ItemT], size: int) -> list[Sequence[ItemT]]:
-    """按固定步长切分输入序列。Args: items, size。"""
-    return [items[start : start + size] for start in range(0, len(items), size)]
 
 
 def _parse_ts_us(raw: object) -> int:
@@ -524,7 +520,7 @@ class TdenginePointHistoryStore:
 
         Args: table_names。
         """
-        chunks = _chunked(table_names, _L1_TABLE_CHUNK_SIZE)
+        chunks = list(batched(table_names, _L1_TABLE_CHUNK_SIZE))
 
         async def query_chunk(
             chunk: Sequence[str],
@@ -616,7 +612,7 @@ class TdenginePointHistoryStore:
             ]
             tasks.extend(
                 (group, ts_chunk)
-                for ts_chunk in _chunked(candidate_ts, _L2_TS_IN_CHUNK_SIZE)
+                for ts_chunk in batched(candidate_ts, _L2_TS_IN_CHUNK_SIZE)
             )
 
         async def query_one(

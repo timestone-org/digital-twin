@@ -12,7 +12,11 @@ from collector_server.apps.collect.drivers.base import Sample, ValueSink
 from collector_server.apps.collect.tuning import PlanView
 from collector_server.clock import utc_now_ms
 from collector_server.snapshot import SnapshotStore
-from collector_server.stream import replace_surrogates, sanitize_json_value
+from collector_server.stream import (
+    replace_surrogates,
+    safe_json_default,
+    sanitize_json_value,
+)
 from collectwire import (
     FIELD_QUALITY,
     FIELD_TIMESTAMP_MS,
@@ -85,18 +89,16 @@ def encode_fields(pending: Mapping[str, Sample]) -> dict[str, str]:
     Args: pending。
     """
     return {
-        replace_surrogates(point_code): replace_surrogates(
-            json.dumps(
-                {
-                    FIELD_VALUE: sanitize_json_value(value),
-                    FIELD_TIMESTAMP_MS: ts_ms,
-                    FIELD_QUALITY: quality,
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-                default=str,
-                allow_nan=False,
-            )
+        replace_surrogates(point_code): json.dumps(
+            {
+                FIELD_VALUE: sanitize_json_value(value),
+                FIELD_TIMESTAMP_MS: ts_ms,
+                FIELD_QUALITY: quality,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+            default=safe_json_default,
+            allow_nan=False,
         )
         for point_code, (value, ts_ms, quality) in pending.items()
     }

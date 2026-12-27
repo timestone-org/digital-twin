@@ -6,8 +6,9 @@
 import asyncio
 import contextlib
 from collections import deque
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import batched
 from typing import Protocol
 from uuid import UUID
 
@@ -324,7 +325,7 @@ class ArchiveBuffer:
         Args: source_id, rows。
         """
         stream_maxlen = self._stream_maxlen_now()
-        batches = list(_batched(rows, self._batch_rows_now()))
+        batches = list(batched(rows, self._batch_rows_now()))
         for index, batch in enumerate(batches):
             try:
                 length = await self._stream.append(
@@ -415,17 +416,6 @@ def _by_source(
     for source_id, row in pending:
         grouped.setdefault(source_id, []).append(row)
     return list(grouped.items())
-
-
-def _batched(
-    rows: Sequence[ArchiveRow], size: int
-) -> Iterator[Sequence[ArchiveRow]]:
-    """按指定批大小切分待归档记录序列。
-
-    Args: rows, size。
-    """
-    for start in range(0, len(rows), size):
-        yield rows[start : start + size]
 
 
 def encode_rows(rows: Sequence[ArchiveRow]) -> list[Mapping[str, object]]:

@@ -84,10 +84,6 @@ def test_the_sink_handed_to_a_driver_is_the_plain_recorder() -> None:
             """
             return None  # noqa: RET501
 
-        async def ping(self) -> bool:
-            """返回存储连通健康结果。"""
-            return True
-
         async def close(self) -> None:
             """关闭空操作存储假件。"""
             return None  # noqa: RET501

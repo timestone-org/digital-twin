@@ -348,7 +348,7 @@ class CollectSupervisor:
             _logger.error("lease_lost", "租约续期失败，立刻停止采集并让位")
             return False
         acquired = await self._lease.acquire()
-        if acquired and not self._is_leader:
+        if acquired:
             _logger.info("lease_acquired", "接管采集，本副本成为 leader")
         self._is_leader = acquired
         return acquired

@@ -5,6 +5,7 @@ from typing import Any, Protocol
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from collector_server.redis_client import resolve_redis_client
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
 
@@ -64,21 +65,19 @@ class RedisLease:
     def __init__(
         self,
         *,
-        url: str,
+        url: str | None = None,
+        client: Redis | None = None,
         key: str,
         token: str,
         ttl_s: int,
         timeout_s: float = 1.0,
     ) -> None:
-        """初始化分布式租约客户端。Args: url, key, token, ttl_s, timeout_s。"""
-        # pyright: ignore 的理由 —— redis-py 的 from_url 形参标成 Unknown
-        self._client: Redis = (
-            Redis.from_url(  # pyright: ignore[reportUnknownMemberType]
-                url,
-                decode_responses=True,
-                socket_timeout=timeout_s,
-                socket_connect_timeout=timeout_s,
-            )
+        """初始化分布式租约客户端。
+
+        Args: url, client, key, token, ttl_s, timeout_s。
+        """
+        self._client, self._owns_client = resolve_redis_client(
+            url=url, client=client, timeout_s=timeout_s
         )
         self._key = key
         self._instance = token
@@ -157,8 +156,9 @@ class RedisLease:
         return True
 
     async def close(self) -> None:
-        """关闭租约客户端连接资源。"""
-        await self._client.aclose()
+        """在独占客户端连接时关闭租约客户端连接资源。"""
+        if self._owns_client:
+            await self._client.aclose()
 
     async def _guarded(self, awaitable: Any, *, action: str) -> bool:
         """执行租约操作并在后端异常时按非主节点处理。

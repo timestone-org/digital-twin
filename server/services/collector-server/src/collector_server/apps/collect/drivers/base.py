@@ -186,6 +186,10 @@ class Driver(Protocol):
         """断开采集驱动会话连接并释放资源。"""
         ...
 
+    def revoke(self) -> None:
+        """在租约失效或停止时撤销驱动继续发起现场请求的资格。"""
+        ...
+
     async def healthcheck(self) -> None:
         """探测当前采集会话的连通健康状态。"""
         ...

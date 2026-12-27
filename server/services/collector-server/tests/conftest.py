@@ -403,6 +403,7 @@ class FakeDriver:
         self.connect_gate: asyncio.Event | None = None
         self.has_entered_connect = asyncio.Event()
         self.disconnects = 0
+        self.revoked = False
 
     def load_points(self, points: list[PointSpec]) -> int:
         """加载点位规格并返回数量。
@@ -425,6 +426,10 @@ class FakeDriver:
         """断开模拟连接并累计断开次数。"""
         self.disconnects += 1
         self.is_connected = False
+
+    def revoke(self) -> None:
+        """标记模拟驱动的采集租约已被撤销。"""
+        self.revoked = True
 
     async def healthcheck(self) -> None:
         """执行模拟健康检查。"""

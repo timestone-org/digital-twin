@@ -51,6 +51,7 @@ CAPABILITIES = DriverCapabilities(  # S7 只读驱动能力声明
     minimum_poll_interval_ms=MIN_S7_POLL_INTERVAL_MS,
     is_empty_source_connection_supported=False,
 )
+MAX_BATCH_CACHE_ENTRIES = 16  # 读批次缓存条目上限
 _logger = get_logger("collect.s7")
 
 ClientFactory = Callable[[DriverConnection, S7Options], S7Client]
@@ -69,18 +70,31 @@ def _authorized_target(connection: DriverConnection) -> tuple[str, int]:
     return host, port
 
 
-def build_client(connection: DriverConnection, options: S7Options) -> S7Client:
-    """校验授权目标并构建禁内部重试的 S7 异步客户端。
+def _client_for_target(
+    host: str,
+    port: int,
+    connection: DriverConnection,
+    options: S7Options,
+) -> S7Client:
+    """按已校验的目标主机与端口构建 S7 异步客户端。
 
-    Args: connection, options。
+    Args: host, port, connection, options。
     """
-    host, port = _authorized_target(connection)
     return Snap7AsyncAdapter(
         host=host,
         port=port,
         options=options,
         request_timeout_s=connection.timeouts.request_s,
     )
+
+
+def build_client(connection: DriverConnection, options: S7Options) -> S7Client:
+    """校验授权目标并构建禁内部重试的 S7 异步客户端。
+
+    Args: connection, options。
+    """
+    host, port = _authorized_target(connection)
+    return _client_for_target(host, port, connection, options)
 
 
 class S7Driver:
@@ -107,6 +121,9 @@ class S7Driver:
         self._client = client
         self._client_factory = client_factory
         self._points: dict[str, S7Point] = {}
+        self._batch_cache: dict[
+            tuple[tuple[str, ...], int], tuple[ReadBatch, ...]
+        ] = {}
         self._io_lock = asyncio.Lock()
         self._last_transport_error: BaseException | None = None
         self._is_revoked = False
@@ -144,6 +161,7 @@ class S7Driver:
                     point_code=point.point_code,
                 )
         self._points = parsed
+        self._batch_cache.clear()
         self._poll_sequence = 0
         self._batch_polled_at.clear()
         return len(parsed)
@@ -154,11 +172,18 @@ class S7Driver:
             raise DriverNotConnected("采集租约已经失效")
         if self._config_error is not None:
             raise self._config_error
-        _authorized_target(self._connection)
+        host, port = _authorized_target(self._connection)
         if self._connection.username or self._connection.password:
             raise S7ConfigInvalid("西门子 S7 采集不接受账号与口令")
         if self._client is None:
-            self._client = self._client_factory(self._connection, self._options)
+            if self._client_factory is build_client:
+                self._client = _client_for_target(
+                    host, port, self._connection, self._options
+                )
+            else:
+                self._client = self._client_factory(
+                    self._connection, self._options
+                )
         limiter = self._connection.request_limiter
         acquired = False
         try:
@@ -176,6 +201,7 @@ class S7Driver:
         finally:
             if limiter is not None and acquired:
                 limiter.release()
+        self._batch_cache.clear()
         self._last_transport_error = None
 
     async def disconnect(self) -> None:
@@ -222,16 +248,7 @@ class S7Driver:
             for code in point_codes
             if code not in self._points
         }
-        selected = [
-            self._points[code]
-            for code in dict.fromkeys(point_codes)
-            if code in self._points
-        ]
-        batches = build_batches(
-            selected,
-            max_bytes=self._max_read_bytes(),
-            max_gap_bytes=self._options.max_gap_bytes,
-        )
+        batches = self._batches_for(point_codes)
         if not batches:
             return [result.get(code) for code in point_codes]
         selected_batches = self._select_batches(batches)
@@ -245,6 +262,31 @@ class S7Driver:
         for batch in selected_batches:
             await self._read_into(batch, result)
         return [result.get(code) for code in point_codes]
+
+    def _batches_for(self, point_codes: Sequence[str]) -> tuple[ReadBatch, ...]:
+        """按点位集合与当前读取上限查找或构建并缓存读取批次。
+
+        Args: point_codes。
+        """
+        codes = tuple(
+            code for code in dict.fromkeys(point_codes) if code in self._points
+        )
+        if not codes:
+            return ()
+        max_bytes = self._max_read_bytes()
+        key = (codes, max_bytes)
+        cached = self._batch_cache.get(key)
+        if cached is not None:
+            return cached
+        batches = build_batches(
+            [self._points[code] for code in codes],
+            max_bytes=max_bytes,
+            max_gap_bytes=self._options.max_gap_bytes,
+        )
+        if len(self._batch_cache) >= MAX_BATCH_CACHE_ENTRIES:
+            del self._batch_cache[next(iter(self._batch_cache))]
+        self._batch_cache[key] = batches
+        return batches
 
     def _select_batches(self, batches: Sequence[ReadBatch]) -> list[ReadBatch]:
         """按最久未轮询优先挑出本轮预算内的读取批次。

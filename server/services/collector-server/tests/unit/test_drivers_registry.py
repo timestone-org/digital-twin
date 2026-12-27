@@ -1,5 +1,7 @@
 """验证驱动注册表按协议构建对应驱动并拒绝未知协议。"""
 
+from pathlib import Path
+
 import pytest
 
 from collector_server.apps.collect.drivers.base import DriverConnection
@@ -59,3 +61,13 @@ def test_http_protocol_builds_a_read_only_poll_driver() -> None:
     """验证 HTTP 协议构建 HttpDriver。"""
     connection = DriverConnection(endpoint="http://127.0.0.1:18080/data")
     assert isinstance(create_driver("http", connection), HttpDriver)
+
+
+def test_opcua_protocol_forwards_pki_dir(tmp_path: Path) -> None:
+    """验证 OPC UA 协议将客户端证书目录透传给驱动实例。
+
+    Args: tmp_path。
+    """
+    driver = create_driver(PROTOCOL_OPCUA, CONNECTION, opcua_pki_dir=tmp_path)
+    assert isinstance(driver, OpcuaDriver)
+    assert driver._pki_dir == tmp_path

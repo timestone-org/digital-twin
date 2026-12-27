@@ -119,11 +119,10 @@ class HttpAuthentication:
                 "Authorization": f"Bearer {self._connection.password or ''}"
             }
         if kind == "oauth2_client_credentials":
-            if self._token is None or self._clock() >= self._expires_at_s:
-                await self._refresh(client)
-            if self._token is None:
-                raise HttpAuthenticationRejected("OAuth2 未返回令牌")
-            return {"Authorization": f"Bearer {self._token.get_secret_value()}"}
+            token = self._token
+            if token is None or self._clock() >= self._expires_at_s:
+                token = await self._refresh(client)
+            return {"Authorization": f"Bearer {token.get_secret_value()}"}
         return {}
 
     def clear(self) -> None:
@@ -131,7 +130,7 @@ class HttpAuthentication:
         self._token = None
         self._expires_at_s = 0
 
-    async def _refresh(self, client: httpx.AsyncClient) -> None:
+    async def _refresh(self, client: httpx.AsyncClient) -> SecretStr:
         """向上游令牌端点获取新的访问令牌。
 
         Args: client。
@@ -163,6 +162,7 @@ class HttpAuthentication:
         self._token = token.access_token
         skew_s = min(30.0, token.expires_in / 10)
         self._expires_at_s = started_s + token.expires_in - skew_s
+        return token.access_token
 
 
 def _is_header_value(value: str) -> bool:

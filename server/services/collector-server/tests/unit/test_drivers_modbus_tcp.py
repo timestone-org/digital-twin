@@ -14,6 +14,9 @@ from collector_server.apps.collect.drivers.base import (
     PointSpec,
     WriteNotSupported,
 )
+from collector_server.apps.collect.drivers.modbus_tcp import (
+    driver as modbus_driver_module,
+)
 from collector_server.apps.collect.drivers.modbus_tcp.address import (
     AddressInvalid,
     parse_point,
@@ -22,7 +25,9 @@ from collector_server.apps.collect.drivers.modbus_tcp.batching import (
     build_batches,
 )
 from collector_server.apps.collect.drivers.modbus_tcp.driver import (
+    MAX_BATCH_CACHE_ENTRIES,
     ModbusTcpDriver,
+    build_client,
 )
 from collector_server.apps.collect.drivers.modbus_tcp.mapping import (
     decode_registers,
@@ -553,3 +558,82 @@ async def test_empty_read_many_probe_checks_connection_and_live_plc() -> None:
         await failing_driver.read_many([])
     with pytest.raises(TimeoutError):
         await failing_driver.healthcheck()
+
+
+async def test_connect_authorizes_once_and_caches_read_batches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证默认建连仅校验一次端点白名单且重复轮询与探测复用有界批次缓存。
+
+    Args: monkeypatch。
+    """
+    connection = DriverConnection(
+        endpoint="modbus.tcp://127.0.0.1:1502",
+        timeouts=DriverTimeouts(request_s=1),
+        is_network_access_enabled=True,
+        allowed_endpoints=frozenset({"127.0.0.1:1502"}),
+    )
+    direct = build_client(connection)
+    direct.close()
+
+    auth_calls = 0
+    original_auth = modbus_driver_module._authorized_target
+
+    def counting_auth(conn: DriverConnection) -> tuple[str, int]:
+        """统计端点白名单校验次数并委托原函数。Args: conn。"""
+        nonlocal auth_calls
+        auth_calls += 1
+        return original_auth(conn)
+
+    fake_client = RecordingClient(
+        [Response(registers=[11])] * 30,
+    )
+    monkeypatch.setattr(
+        modbus_driver_module, "_authorized_target", counting_auth
+    )
+    monkeypatch.setattr(
+        modbus_driver_module,
+        "_client_for_target",
+        lambda _host, _port, _conn: fake_client,
+    )
+    driver = ModbusTcpDriver(connection=connection)
+    specs = [
+        _spec(f"p{index}", f"holding:{index * 2}:uint16", "int")
+        for index in range(MAX_BATCH_CACHE_ENTRIES + 2)
+    ]
+    driver.load_points(specs)
+    await driver.connect()
+    assert auth_calls == 1
+
+    batch_calls = 0
+    original_build = modbus_driver_module.build_batches
+
+    def counting_build(
+        points: list[modbus_driver_module.ModbusPoint],
+        *,
+        max_registers: int,
+        max_bits: int,
+    ) -> tuple[modbus_driver_module.ReadBatch, ...]:
+        """统计合批计算次数并委托原函数。
+
+        Args: points, max_registers, max_bits。
+        """
+        nonlocal batch_calls
+        batch_calls += 1
+        return original_build(
+            points, max_registers=max_registers, max_bits=max_bits
+        )
+
+    monkeypatch.setattr(modbus_driver_module, "build_batches", counting_build)
+    all_codes = [spec.point_code for spec in specs]
+    await driver.read_many(all_codes)
+    await driver.read_many(all_codes)
+    await driver.read_many([])
+    assert batch_calls == 1
+
+    for index in range(MAX_BATCH_CACHE_ENTRIES + 2):
+        await driver.read_many([f"p{index}"])
+    assert len(driver._batch_cache) == MAX_BATCH_CACHE_ENTRIES
+
+    driver.load_points(specs[:1])
+    assert driver._batch_cache == {}
