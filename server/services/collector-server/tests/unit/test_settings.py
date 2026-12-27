@@ -28,7 +28,7 @@ def test_service_takes_the_port_and_schema_of_the_architecture_table(
 
     Args: settings。
     """
-    assert (settings.app_http_port, settings.postgres_schema) == (
+    assert (settings.app_http_port, settings.db_schema) == (
         8007,
         "collect",
     )
@@ -46,7 +46,7 @@ def test_schema_constant_matches_the_settings_default(
 
     Args: settings。
     """
-    assert settings.postgres_schema == DB_SCHEMA
+    assert settings.db_schema == DB_SCHEMA
 
 
 def test_service_key_has_no_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -96,7 +96,7 @@ def test_migration_settings_do_not_need_the_service_key(
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("COLLECT_EDGE_SERVICE_KEY", raising=False)
     monkeypatch.chdir("/")
-    assert load_settings(MigrationSettings).postgres_schema == DB_SCHEMA
+    assert load_settings(MigrationSettings).db_schema == DB_SCHEMA
 
 
 def test_flush_window_has_a_floor() -> None:

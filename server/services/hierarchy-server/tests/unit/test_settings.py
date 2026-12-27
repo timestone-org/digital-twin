@@ -48,10 +48,10 @@ def test_loads_dotenv_from_working_directory(
     """
     settings = load_settings(factory)
 
-    assert settings.postgres_host == "database.example"
-    assert settings.postgres_db == "hierarchy_test"
-    assert settings.postgres_password.get_secret_value() == "database-test-only"
-    assert settings.postgres_schema == "hierarchy"
+    assert settings.db_host == "database.example"
+    assert settings.db_name == "hierarchy_test"
+    assert settings.db_password.get_secret_value() == "database-test-only"
+    assert settings.db_schema == "hierarchy"
 
 
 @pytest.mark.parametrize(
@@ -67,7 +67,7 @@ def test_environment_overrides_dotenv(
     """
     monkeypatch.setenv("HIERARCHY_POSTGRES_HOST", "environment.example")
 
-    assert load_settings(factory).postgres_host == "environment.example"
+    assert load_settings(factory).db_host == "environment.example"
 
 
 def test_dotenv_preserves_utf8_and_nullable_password() -> None:

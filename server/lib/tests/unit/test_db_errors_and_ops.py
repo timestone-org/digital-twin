@@ -28,7 +28,7 @@ from lib.db import (
     count_where,
     delete_matching,
     dialect_name_of,
-    ensure_tx_lock_table,
+    ensure_tx_lock_table_sync,
     extract_constraint_name,
     icontains_ci,
     ilike_ci,
@@ -43,7 +43,6 @@ from lib.db import (
     nulls_last,
     portable_json,
     register_paired_session,
-    register_tx_lock_table,
     trim_leading,
     update_matching,
     upsert_do_nothing,
@@ -375,8 +374,6 @@ async def test_ops_and_locks_dispatch_cleanly_on_mock_sessions() -> None:
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
         code: Mapped[str] = mapped_column(String(32), unique=True)
 
-    lock_tbl = register_tx_lock_table(base.metadata)
-    assert register_tx_lock_table(base.metadata) is lock_tbl
     assert isinstance(lock_key_int64("k"), int)
     assert lock_key_int64("k") == lock_key_int64("k")
 
@@ -390,15 +387,10 @@ async def test_ops_and_locks_dispatch_cleanly_on_mock_sessions() -> None:
     conn.dialect = mysql_dialect.dialect()
     assert dialect_name_of(conn) == "mysql"
 
-    pg_conn = AsyncMock(spec=AsyncConnection)
-    pg_conn.dialect = pg_dialect.dialect()
-    await ensure_tx_lock_table(pg_conn, schema="demo")
-    pg_conn.run_sync.assert_not_awaited()
-
-    my_conn = AsyncMock(spec=AsyncConnection)
-    my_conn.dialect = mysql_dialect.dialect()
-    await ensure_tx_lock_table(my_conn, schema="demo")
-    my_conn.run_sync.assert_awaited_once()
+    sync_pg_conn = MagicMock()
+    sync_pg_conn.dialect = pg_dialect.dialect()
+    ensure_tx_lock_table_sync(sync_pg_conn, schema="demo")
+    sync_pg_conn.execute.assert_not_called()
 
     pg_session = AsyncMock(spec=AsyncSession)
     pg_session.bind = MagicMock(dialect=pg_dialect.dialect())

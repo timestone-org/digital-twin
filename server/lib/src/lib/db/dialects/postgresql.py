@@ -15,21 +15,11 @@ from lib.db.dialects.protocol import (
     DialectCapabilities,
     PoolProfile,
 )
-from lib.db.errors import ClassifiedDbError, classify_postgres_error
 from lib.db.namespace import validate_namespace_identifier
 
 POSTGRESQL_CAPABILITIES = DialectCapabilities(  # PostgreSQL 能力声明
     has_returning=True,
-    has_partial_index=True,
-    has_nulls_not_distinct=True,
-    has_native_array=True,
     has_advisory_xact_lock=True,
-    has_skip_locked=True,
-    has_key_share_lock=True,
-    has_transactional_ddl=True,
-    has_concurrent_index=True,
-    max_identifier_length=63,
-    max_bind_params=32_767,
     default_namespace_mode="multi_schema",
 )
 
@@ -111,13 +101,6 @@ class PostgresDialectAdapter:
         del profile, search_path
         return ()
 
-    def classify_error(self, error: BaseException) -> ClassifiedDbError:
-        """按 PostgreSQL SQLSTATE 规则分类数据库异常。
-
-        Args: error。
-        """
-        return classify_postgres_error(error)
-
     def ensure_namespace_sql(self, namespace: str) -> str:
         """返回创建 PostgreSQL schema 的幂等语句。
 
@@ -125,25 +108,6 @@ class PostgresDialectAdapter:
         """
         safe = validate_namespace_identifier(namespace)
         return f'CREATE SCHEMA IF NOT EXISTS "{safe}"'
-
-    def drop_namespace_sql(self, namespace: str) -> str:
-        """返回级联删除 PostgreSQL schema 的语句。
-
-        Args: namespace。
-        """
-        safe = validate_namespace_identifier(namespace)
-        return f'DROP SCHEMA IF EXISTS "{safe}" CASCADE'
-
-    def read_only_transaction_sql(
-        self, *, is_repeatable_read: bool = False
-    ) -> str:
-        """返回 PostgreSQL 只读事务声明语句。
-
-        Args: is_repeatable_read。
-        """
-        if is_repeatable_read:
-            return "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
-        return "SET TRANSACTION READ ONLY"
 
     def set_local_timeout_sql(
         self,

@@ -70,7 +70,7 @@ def _specs(section: Section) -> tuple[Spec, ...]:
 
 def _account_name(caller: CallerContext, actor: str) -> str | None:
     """提取可展示的操作者用户名。Args: caller, actor。"""
-    if caller.is_service or caller.username in ("", actor):
+    if caller.username in ("", actor):
         return None
     return caller.username
 
@@ -372,9 +372,9 @@ async def _load[Config: Assistant | Knowledge](defaults: Config) -> Config:
     profile = PoolProfile(
         pool_size=1,
         max_overflow=0,
-        connect_timeout_s=defaults.postgres_connect_timeout_s,
-        statement_timeout_ms=defaults.postgres_statement_timeout_ms,
-        lock_timeout_ms=defaults.postgres_lock_timeout_ms,
+        connect_timeout_s=defaults.db_connect_timeout_s,
+        statement_timeout_ms=defaults.db_statement_timeout_ms,
+        lock_timeout_ms=defaults.db_lock_timeout_ms,
     )
     database = Database(
         dsn=defaults.dsn(),

@@ -3,12 +3,21 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_assistant.container import Container
-from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import build_auth_deps
+from lib.web.write_gate import get_idempotency_key
+
+__all__ = [
+    "get_caller",
+    "get_container",
+    "get_idempotency_key",
+    "get_session",
+    "require",
+    "require_service_key",
+]
 
 
 def get_container(request: Request) -> Container:
@@ -43,16 +52,6 @@ async def get_session(
 ) -> AsyncSession:
     """向路由注入请求级数据库会话。Args: session。"""
     return session
-
-
-def get_idempotency_key(
-    idempotency_key: Annotated[str | None, Header()] = None,
-) -> str | None:
-    """解析并校验请求头中的幂等键。
-
-    Args: idempotency_key。
-    """
-    return normalize_idempotency_key(idempotency_key)
 
 
 def _signing_secret_of(request: Request) -> str:

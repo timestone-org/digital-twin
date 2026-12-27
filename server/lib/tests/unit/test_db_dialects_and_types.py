@@ -21,7 +21,6 @@ from lib.db import (
     Database,
     DatabaseEndpoint,
     DialectIndex,
-    DialectRegistry,
     DialectSql,
     DialectUniqueIndex,
     MigrationSpec,
@@ -44,13 +43,13 @@ from lib.db import (
     resolve_dialect,
     run_service_migrations,
     set_migration_timeouts,
-    supported_dialects,
     text_array_default,
     text_default,
     utc_datetime,
     utc_now,
     validate_namespace_identifier,
 )
+from lib.db._registry import AdapterRegistry
 
 
 class _RelationalSample(RelationalDbSettings):
@@ -84,11 +83,10 @@ def _compile(expr: Any, dialect: Any) -> str:
     return str(expr.compile(dialect=dialect))
 
 
-def test_dialect_registry_resolves_builtins_and_supports_custom_extension() -> (
+def test_dialect_registry_resolves_builtins_and_rejects_invalid_entries() -> (
     None
 ):
-    """验证方言注册表支持内置方言解析与不可变自定义扩展。"""
-    assert supported_dialects() == ("postgresql", "mysql")
+    """验证方言注册表支持内置方言解析、显式覆盖与非法/重复项拒绝。"""
     assert get_dialect("postgresql").default_port == 5432
     assert get_dialect("MYSQL").default_port == 3306
     assert (
@@ -97,9 +95,6 @@ def test_dialect_registry_resolves_builtins_and_supports_custom_extension() -> (
     )
     assert resolve_dialect("mysql+aiomysql://u:p@h:3306/d").name == "mysql"
     custom = _CustomAdapter()
-    extended = DialectRegistry().with_adapters(custom)
-    assert extended.get("oceanbase_mysql") is custom
-    assert extended.resolve("oceanbase://u:p@h:2881/d") is custom
     assert resolve_dialect("mysql://u:p@h/d", dialect=custom) is custom
     assert (
         resolve_dialect("postgresql://u:p@h/d", dialect="mysql").name == "mysql"
@@ -109,7 +104,11 @@ def test_dialect_registry_resolves_builtins_and_supports_custom_extension() -> (
     with pytest.raises(UnsupportedDialect):
         resolve_dialect("sqlite+aiosqlite:///:memory:")
     with pytest.raises(ValueError, match="重复注册"):
-        DialectRegistry((PostgresDialectAdapter(), PostgresDialectAdapter()))
+        AdapterRegistry(
+            (PostgresDialectAdapter(), PostgresDialectAdapter()),
+            kind_label="关系型数据库方言",
+            error_type=UnsupportedDialect,
+        )
 
 
 def test_postgres_and_mysql_adapters_build_urls_args_and_sql() -> None:
@@ -162,23 +161,10 @@ def test_postgres_and_mysql_adapters_build_urls_args_and_sql() -> None:
         pg.ensure_namespace_sql("alpha")
         == 'CREATE SCHEMA IF NOT EXISTS "alpha"'
     )
-    assert (
-        pg.drop_namespace_sql("alpha")
-        == 'DROP SCHEMA IF EXISTS "alpha" CASCADE'
-    )
     assert "CREATE DATABASE IF NOT EXISTS `alpha`" in my.ensure_namespace_sql(
         "alpha"
     )
     assert "utf8mb4_0900_bin" in my.ensure_namespace_sql("alpha")
-    assert my.drop_namespace_sql("alpha") == "DROP DATABASE IF EXISTS `alpha`"
-    assert "REPEATABLE READ" in pg.read_only_transaction_sql(
-        is_repeatable_read=True
-    )
-    assert pg.read_only_transaction_sql() == "SET TRANSACTION READ ONLY"
-    assert "REPEATABLE READ" in my.read_only_transaction_sql(
-        is_repeatable_read=True
-    )
-    assert my.read_only_transaction_sql() == "SET TRANSACTION READ ONLY"
     assert len(pg.set_local_timeout_sql(statement_ms=1000, lock_ms=2000)) == 2
     assert len(my.set_local_timeout_sql(statement_ms=1000, lock_ms=2000)) == 2
     assert pg.set_local_timeout_sql() == ()

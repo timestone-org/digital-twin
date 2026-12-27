@@ -26,7 +26,14 @@ from deploy.tier_bootstrap import (
     bootstrap_timeseries_tier,
     bootstrap_vector_tier,
 )
-from lib.config import EnvSettings, load_settings_or_exit
+from lib.config import (
+    EnvSettings,
+    build_namespace_config,
+    build_timeseries_endpoint,
+    build_vector_endpoint,
+    load_settings_or_exit,
+    validate_optional_tier_endpoint,
+)
 from lib.db import (
     DatabaseEndpoint,
     NamespaceConfig,
@@ -169,44 +176,31 @@ class RunnerSettings(EnvSettings):
             raise ValueError("必须提供 DB_PASSWORD 或 POSTGRES_PASSWORD")
         if not self.resolved_db():
             raise ValueError("必须提供 DB_NAME 或 POSTGRES_DB")
-        ts_fields = (
-            self.timeseries_host,
-            self.timeseries_user,
-            self.timeseries_password,
-            self.timeseries_db,
+        validate_optional_tier_endpoint(
+            tier_label="时序数据库（TIMESERIES_*）",
+            engine=self.timeseries_engine,
+            colocated_engine="timescaledb",
+            endpoint_fields=(
+                self.timeseries_host,
+                self.timeseries_user,
+                self.timeseries_password,
+                self.timeseries_db,
+            ),
+            relational_engine=self.db_engine,
         )
-        if 0 < sum(item is not None for item in ts_fields) < len(ts_fields):
-            raise ValueError("独立时序库配置不完整")
-        vec_fields = (
-            self.vector_host,
-            self.vector_user,
-            self.vector_password,
-            self.vector_db,
+        validate_optional_tier_endpoint(
+            tier_label="向量数据库（VECTOR_*）",
+            engine=self.vector_engine,
+            colocated_engine="pgvector",
+            endpoint_fields=(
+                self.vector_host,
+                self.vector_user,
+                self.vector_password,
+                self.vector_db,
+            ),
+            relational_engine=self.db_engine,
+            require_dedicated_on_non_pg=self.knowledge_enabled,
         )
-        if 0 < sum(item is not None for item in vec_fields) < len(vec_fields):
-            raise ValueError("独立向量库配置不完整")
-        if (
-            self.timeseries_engine != "timescaledb"
-            and self.timeseries_host is None
-        ):
-            raise ValueError(
-                f"时序库引擎为 {self.timeseries_engine} 时"
-                "必须配置独立时序库 TIMESERIES_*"
-            )
-        if self.vector_engine != "pgvector" and self.vector_host is None:
-            raise ValueError(
-                f"向量库引擎为 {self.vector_engine} 时"
-                "必须配置独立向量库 VECTOR_*"
-            )
-        if self.db_engine != "postgresql":
-            if self.timeseries_host is None:
-                raise ValueError(
-                    "非 PostgreSQL 关系库部署必须配置独立时序库 TIMESERIES_*"
-                )
-            if self.knowledge_enabled and self.vector_host is None:
-                raise ValueError(
-                    "非 PG 关系库启用知识库时必须配置独立向量库 VECTOR_*"
-                )
         return self
 
     def resolved_host(self) -> str:
@@ -245,46 +239,24 @@ class RunnerSettings(EnvSettings):
 
     def timeseries_endpoint(self) -> TimeSeriesEndpoint | None:
         """构造独立时序库连接端点，未配置时返回 None。"""
-        if (
-            self.timeseries_host is None
-            or self.timeseries_user is None
-            or self.timeseries_password is None
-            or self.timeseries_db is None
-        ):
-            return None
-        port = (
-            self.timeseries_port
-            if self.timeseries_port is not None
-            else get_timeseries_adapter(self.timeseries_engine).default_port
-        )
-        return TimeSeriesEndpoint(
+        return build_timeseries_endpoint(
+            self.timeseries_engine,
             host=self.timeseries_host,
-            port=port,
+            port=self.timeseries_port,
             user=self.timeseries_user,
-            password=self.timeseries_password.get_secret_value(),
+            password=self.timeseries_password,
             database=self.timeseries_db,
             driver=self.timeseries_driver,
         )
 
     def vector_endpoint(self) -> VectorEndpoint | None:
         """构造独立向量库连接端点，未配置时返回 None。"""
-        if (
-            self.vector_host is None
-            or self.vector_user is None
-            or self.vector_password is None
-            or self.vector_db is None
-        ):
-            return None
-        port = (
-            self.vector_port
-            if self.vector_port is not None
-            else get_vector_adapter(self.vector_engine).default_port
-        )
-        return VectorEndpoint(
+        return build_vector_endpoint(
+            self.vector_engine,
             host=self.vector_host,
-            port=port,
+            port=self.vector_port,
             user=self.vector_user,
-            password=self.vector_password.get_secret_value(),
+            password=self.vector_password,
             database=self.vector_db,
             driver=self.vector_driver,
         )
@@ -308,12 +280,12 @@ class RunnerSettings(EnvSettings):
 
     def namespace_config(self) -> NamespaceConfig:
         """返回解析后的关系库物理命名空间映射配置。"""
-        adapter = get_dialect(self.db_engine)
-        mode = (
-            self.db_namespace_mode
-            or adapter.capabilities.default_namespace_mode
+        return build_namespace_config(
+            self.db_engine,
+            mode=self.db_namespace_mode,
+            prefix=self.db_namespace_prefix,
+            database=self.resolved_db(),
         )
-        return NamespaceConfig(mode=mode, prefix=self.db_namespace_prefix)
 
     def ai_chains(self) -> tuple[str, ...]:
         """返回当前部署启用的 AI 迁移链。"""
@@ -391,7 +363,7 @@ def build_commands(services: Sequence[str], root: Path) -> tuple[Command, ...]:
 def _inject_relational_env(
     environment: dict[str, str], prefix: str, settings: RunnerSettings
 ) -> None:
-    """向子进程注入关系库新旧两套连接环境变量。
+    """向子进程注入关系库连接环境变量并清除残留旧版连接变量。
 
     Args: environment, prefix, settings。
     """
@@ -403,14 +375,8 @@ def _inject_relational_env(
     port = str(settings.resolved_port())
     user = settings.resolved_user()
     database = settings.resolved_db()
-    for name, value in (
-        ("HOST", host),
-        ("PORT", port),
-        ("USER", user),
-        ("PASSWORD", password),
-        ("DB", database),
-    ):
-        environment[f"{prefix}_POSTGRES_{name}"] = value
+    for name in ("HOST", "PORT", "USER", "PASSWORD", "DB"):
+        environment.pop(f"{prefix}_POSTGRES_{name}", None)
     for name, value in (
         ("ENGINE", settings.db_engine),
         ("HOST", host),
@@ -513,15 +479,16 @@ async def connect_database(
 ) -> AsyncGenerator[AsyncConnection]:
     """等待真实认证与查询成功，超出预算即退出。Args: settings。"""
     adapter = get_dialect(settings.db_engine)
-    connect_args = adapter.build_connect_args(
-        PoolProfile(connect_timeout_s=DATABASE_CALL_TIMEOUT_S),
-        search_path=None,
-    )
     if adapter.name == "postgresql":
-        connect_args = {
+        connect_args: dict[str, object] = {
             "timeout": DATABASE_CALL_TIMEOUT_S,
             "command_timeout": DATABASE_CALL_TIMEOUT_S,
         }
+    else:
+        connect_args = adapter.build_connect_args(
+            PoolProfile(connect_timeout_s=DATABASE_CALL_TIMEOUT_S),
+            search_path=None,
+        )
     engine = create_async_engine(
         settings.database_url(),
         poolclass=NullPool,

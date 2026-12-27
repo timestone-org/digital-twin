@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
+from lib import idempotency as idempotency_module
 from lib.errors import (
     AppError,
     Conflict,
@@ -499,3 +500,36 @@ async def test_padded_idempotency_key_strips_surrounding_whitespace() -> None:
         action=action,
     )
     assert (first.value, second.value, calls) == (1, 1, [1])
+
+
+async def test_run_once_normalizes_idempotency_key_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证单次幂等执行仅对幂等键执行一次规整校验。
+
+    Args: monkeypatch。
+    """
+    clean_calls: list[str] = []
+    original = idempotency_module._clean_key
+
+    def tracked(raw: str) -> str:
+        """记录规整调用次数并委托规整函数。Args: raw。"""
+        clean_calls.append(raw)
+        return original(raw)
+
+    monkeypatch.setattr(idempotency_module, "_clean_key", tracked)
+    store = build_store()
+
+    async def action() -> Result:
+        """返回固定结果用于单次规整验证。"""
+        return Result(value=42)
+
+    result = await store.run_once(
+        endpoint="create",
+        key="  single-pass  ",
+        caller=CALLER,
+        model=Result,
+        action=action,
+    )
+    assert result == Result(value=42)
+    assert clean_calls == ["  single-pass  "]

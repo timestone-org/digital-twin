@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from lib.cache import Cache, PubSub
+from lib.crypto import SecretCipher
 from lib.db import (
     AsyncMilvusClient,
     AsyncTdengineClient,
@@ -26,7 +27,6 @@ from platform_server.apps.assets.services.compress_worker import (
 from platform_server.apps.collect.crud import HistorySource
 from platform_server.apps.collect.services import (
     CommandBus,
-    CredentialCipher,
     DatabasePointCatalog,
     PlanNotifier,
     ReadOnlyHistorySource,
@@ -124,7 +124,7 @@ class Container:
     nodes: OpcuaClient
     object_store: ObjectStore
     model_inference: InferencePool
-    credential_cipher: CredentialCipher
+    credential_cipher: SecretCipher
     dataset: DatasetParts
     dataset_watchers: DatasetWatchers | None = None
     ai: AiClient | None = None
@@ -387,10 +387,11 @@ def _build_idempotency(cache: Cache) -> IdempotencyStore:
     return IdempotencyStore(cache=cache, namespace=IDEMPOTENCY_NAMESPACE)
 
 
-def _build_cipher(settings: Settings) -> CredentialCipher:
+def _build_cipher(settings: Settings) -> SecretCipher:
     """创建数据源凭据加解密器。Args: settings。"""
-    return CredentialCipher(
-        settings.collect_credential_secret.get_secret_value()
+    return SecretCipher(
+        settings.collect_credential_secret.get_secret_value(),
+        label="collect-credential",
     )
 
 

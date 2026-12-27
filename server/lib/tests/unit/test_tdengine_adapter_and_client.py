@@ -31,7 +31,6 @@ from lib.db import (
     parse_tdengine_timestamp,
     quote_tdengine_ident,
     quote_tdengine_str,
-    resolve_timeseries_adapter,
 )
 from lib.db.timeseries import tdengine_client, tdengine_driver
 from unit.tdengine_fakes import FakeConnection, FakeDriver, FakeResult
@@ -49,8 +48,8 @@ class _TdengineSettingsSample(
     timeseries_schema: str = "app"
 
 
-def test_tdengine_adapter_url_connect_args_and_settings() -> None:
-    """验证 TdengineAdapter 连接串构造、连接参数、注册解析与配置集成。"""
+def test_tdengine_adapter_url_and_settings() -> None:
+    """验证 TdengineAdapter 连接串构造、注册解析与配置集成。"""
     adapter = TdengineAdapter()
     assert adapter.name == "tdengine"
     assert adapter.backend_names == ("taosws", "tdengine")
@@ -58,13 +57,6 @@ def test_tdengine_adapter_url_connect_args_and_settings() -> None:
     assert adapter.capabilities == TDENGINE_CAPABILITIES
     assert adapter.has_sqlalchemy_engine is False
     assert get_timeseries_adapter("tdengine").name == "tdengine"
-    assert (
-        resolve_timeseries_adapter("taosws://u:p@h:6041/db").name == "tdengine"
-    )
-    assert (
-        resolve_timeseries_adapter("tdengine://u:p@h:6041/db").name
-        == "tdengine"
-    )
 
     full_url = adapter.build_async_url(
         TimeSeriesEndpoint(
@@ -95,19 +87,6 @@ def test_tdengine_adapter_url_connect_args_and_settings() -> None:
         adapter.build_async_url(
             TimeSeriesEndpoint("h", 6041, "u", "p", "db", driver="asyncpg")
         )
-
-    assert adapter.build_connect_args(
-        PoolProfile(connect_timeout_s=2.3, statement_timeout_ms=1500),
-        search_path="ignored",
-    ) == {
-        "conn_timeout": 3,
-        "read_timeout": 2,
-        "write_timeout": 2,
-        "timezone": "UTC",
-    }
-    assert (
-        adapter.session_init_statements(PoolProfile(), search_path=None) == ()
-    )
 
     settings = _TdengineSettingsSample(
         db_host="pg.internal",

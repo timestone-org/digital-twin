@@ -61,11 +61,6 @@ class CircuitBreaker:
         self._probe_token = self._next_probe_token
         return True, self._probe_token
 
-    def allow(self) -> bool:
-        """返回本次调用是否允许发往目标依赖。"""
-        allowed, _ = self.acquire()
-        return allowed
-
     def release_probe(self, token: int | None = None) -> None:
         """归还尚未产生结论的探测资格，不影响连续失败统计。
 

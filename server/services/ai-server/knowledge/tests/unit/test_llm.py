@@ -232,4 +232,4 @@ async def test_a_probe_that_fails_to_build_is_handed_back() -> None:
     _half_open(breaker, clock)
     with pytest.raises(RuntimeError):
         await made.complete("s", "u")
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True

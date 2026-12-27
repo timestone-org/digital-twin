@@ -11,7 +11,7 @@ from lib.db import after_commit
 from lib.errors import ValidationFailed
 from lib.idempotency import IdempotencyStore
 from lib.testing import InMemoryCache
-from lib.web.write_gate import WriteGate
+from lib.web.write_gate import WriteGate, get_idempotency_key
 
 
 class Receipt(BaseModel):
@@ -81,12 +81,9 @@ async def test_idempotency_also_works_without_a_request_transaction() -> None:
 
 
 async def test_write_gate_rejects_blank_idempotency_key() -> None:
-    """验证空白幂等键会被拒绝且不执行写入动作。"""
-    gate = WriteGate(
-        IdempotencyStore(cache=InMemoryCache(), namespace="unit"),
-        "   ",
-        CallerContext(uuid.UUID(int=1), "user", "role"),
-    )
+    """验证空白幂等键会被拒绝且不执行写入动作或提交事务。"""
+    caller = CallerContext(uuid.UUID(int=1), "user", "role")
+    store = IdempotencyStore.for_database_writes(InMemoryCache(), "unit")
     calls: list[int] = []
 
     async def action() -> Receipt:
@@ -94,6 +91,43 @@ async def test_write_gate_rejects_blank_idempotency_key() -> None:
         calls.append(1)
         return Receipt(sequence=1)
 
+    async with AsyncSession() as session:
+        await session.begin()
+        gate = WriteGate(store, "   ", caller, receipt_session=session)
+        with pytest.raises(ValidationFailed):
+            await gate.run_once(endpoint="new", model=Receipt, action=action)
+        assert calls == []
+        assert session.in_transaction()
+
+
+async def test_write_gate_reuses_full_window_store() -> None:
+    """验证已配置完整查重窗口的幂等存储配合事务提交仍正常重放。"""
+    caller = CallerContext(uuid.UUID(int=1), "reader", "user")
+    store = IdempotencyStore.for_database_writes(InMemoryCache(), "unit")
+    calls: list[int] = []
+
+    async def action() -> Receipt:
+        """记录写入调用次数并返回回执。"""
+        calls.append(1)
+        return Receipt(sequence=len(calls))
+
+    async with AsyncSession() as session:
+        gate = WriteGate(store, "k-full", caller, receipt_session=session)
+        await session.begin()
+        first = await gate.run_once(
+            endpoint="full", model=Receipt, action=action
+        )
+        second = await gate.run_once(
+            endpoint="full", model=Receipt, action=action
+        )
+        assert first == second == Receipt(sequence=1)
+        assert calls == [1]
+        assert not session.in_transaction()
+
+
+def test_get_idempotency_key_normalizes_and_rejects_invalid_headers() -> None:
+    """验证共享幂等键依赖会规整空白、透传空值并拒绝非法键。"""
+    assert get_idempotency_key(None) is None
+    assert get_idempotency_key("  key-123  ") == "key-123"
     with pytest.raises(ValidationFailed):
-        await gate.run_once(endpoint="new", model=Receipt, action=action)
-    assert calls == []
+        get_idempotency_key("   ")

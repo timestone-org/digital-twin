@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
@@ -21,8 +21,19 @@ from knowledge_server.apps.knowledge.services.sources import (
 from knowledge_server.apps.knowledge.services.sync_service import Sessions
 from knowledge_server.container import Container
 from lib.db import register_paired_session
-from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import build_auth_deps
+from lib.web.write_gate import get_idempotency_key
+
+__all__ = [
+    "get_caller",
+    "get_container",
+    "get_idempotency_key",
+    "get_session",
+    "get_sync_sessions",
+    "request_sources",
+    "require",
+    "require_service_key",
+]
 
 
 def get_container(connection: HTTPConnection) -> Container:
@@ -83,16 +94,6 @@ def get_sync_sessions(
         container.vector_database,
         milvus_client=container.vector_milvus_client,
     )
-
-
-def get_idempotency_key(
-    idempotency_key: Annotated[str | None, Header()] = None,
-) -> str | None:
-    """解析并校验请求头中的幂等键。
-
-    Args: idempotency_key。
-    """
-    return normalize_idempotency_key(idempotency_key)
 
 
 def _signing_secret_of(request: Request) -> str:

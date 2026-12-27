@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol, runtime_checkable
-
-from lib.db.dialects.protocol import PoolProfile
+from typing import Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -25,12 +23,6 @@ class TimeSeriesEndpoint:
 class TimeSeriesCapabilities:
     """声明时序数据库引擎的原生能力与写入约束。"""
 
-    has_sql_interface: bool
-    has_hypertable: bool
-    has_time_bucket: bool
-    has_compression: bool
-    has_retention_policy: bool
-    has_continuous_aggregate: bool
     max_batch_rows: int
 
 
@@ -67,23 +59,5 @@ class TimeSeriesDialectAdapter(Protocol):
         """根据端点信息生成异步访问连接串。
 
         Args: endpoint。
-        """
-        ...
-
-    def build_connect_args(
-        self, profile: PoolProfile, *, search_path: str | None
-    ) -> dict[str, Any]:
-        """生成传给底层异步驱动的连接参数字典。
-
-        Args: profile, search_path。
-        """
-        ...
-
-    def session_init_statements(
-        self, profile: PoolProfile, *, search_path: str | None
-    ) -> tuple[str, ...]:
-        """返回建立物理连接后需要执行的会话初始化语句。
-
-        Args: profile, search_path。
         """
         ...

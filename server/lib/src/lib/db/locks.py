@@ -10,7 +10,6 @@ from sqlalchemy import (
     Integer,
     MetaData,
     Table,
-    event,
     func,
     select,
     text,
@@ -18,10 +17,11 @@ from sqlalchemy import (
 from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db.errors import DbErrorKind, classify_db_error
 from lib.db.namespace import validate_namespace_identifier
+from lib.db.ops import dialect_name_of
 
 TX_LOCK_TABLE = "_tx_advisory_locks"  # 非 PG 方言事务锁表名
 LOCK_BUCKET_COUNT = 4096  # 固定哈希桶总数，消除动态插入间隙锁死锁
@@ -63,38 +63,6 @@ def _seed_lock_buckets_sync(connection: Connection, table: Table) -> None:
         connection.execute(stmt)
 
 
-def _after_create_lock_table(
-    target: Table, connection: Connection, **kwargs: object
-) -> None:
-    """在建表事件完成后自动填充事务锁固定哈希桶。
-
-    Args: target, connection, kwargs。
-    """
-    del kwargs
-    _seed_lock_buckets_sync(connection, target)
-
-
-def register_tx_lock_table(metadata: MetaData) -> Table:
-    """在指定元数据模式中登记事务级固定哈希桶锁表。
-
-    Args: metadata。
-    """
-    existing = metadata.tables.get(
-        f"{metadata.schema}.{TX_LOCK_TABLE}"
-        if metadata.schema
-        else TX_LOCK_TABLE
-    )
-    if existing is not None:
-        return existing
-    table = Table(
-        TX_LOCK_TABLE,
-        metadata,
-        Column("bucket_id", Integer, primary_key=True, autoincrement=False),
-    )
-    event.listen(table, "after_create", _after_create_lock_table)
-    return table
-
-
 def _lock_table(schema: str | None) -> Table:
     """构造指向目标逻辑模式的事务锁轻量表对象。
 
@@ -124,31 +92,6 @@ def ensure_tx_lock_table_sync(
     _seed_lock_buckets_sync(connection, table)
 
 
-async def ensure_tx_lock_table(
-    connection: AsyncConnection, *, schema: str | None = None
-) -> None:
-    """在不支持事务咨询锁的方言上幂等创建并预置事务锁桶表。
-
-    Args: connection, schema。
-    """
-    if connection.dialect.name == "postgresql":
-        return
-    await connection.run_sync(
-        lambda sync_conn: ensure_tx_lock_table_sync(sync_conn, schema=schema)
-    )
-
-
-def _session_dialect_name(session: AsyncSession) -> str:
-    """读取当前异步会话绑定的数据库方言名称。
-
-    Args: session。
-    """
-    bind: object = getattr(session, "bind", None)
-    dialect: object = getattr(bind, "dialect", None)
-    name: object = getattr(dialect, "name", None)
-    return name if isinstance(name, str) else "postgresql"
-
-
 async def acquire_tx_lock(
     session: AsyncSession,
     lock_key: str,
@@ -161,7 +104,7 @@ async def acquire_tx_lock(
 
     Args: session, lock_key, is_shared, is_try_only, schema。
     """
-    dialect_name = _session_dialect_name(session)
+    dialect_name = dialect_name_of(session)
     if dialect_name == "postgresql":
         return await _acquire_pg_tx_lock(
             session,
@@ -196,7 +139,7 @@ async def acquire_tx_locks(
     unique_keys = sorted(set(lock_keys))
     if not unique_keys:
         return
-    dialect_name = _session_dialect_name(session)
+    dialect_name = dialect_name_of(session)
     if dialect_name == "postgresql":
         if len(unique_keys) == 1:
             await _acquire_pg_tx_lock(

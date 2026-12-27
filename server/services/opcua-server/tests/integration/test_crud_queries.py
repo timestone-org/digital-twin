@@ -50,9 +50,7 @@ async def session(settings: Settings) -> AsyncIterator[AsyncSession]:
 
     Args: settings。
     """
-    database = Database(
-        dsn=settings.dsn(), search_path=settings.postgres_schema
-    )
+    database = Database(dsn=settings.dsn(), search_path=settings.db_schema)
     connection = await database.engine.connect()
     transaction = await connection.begin()
     maker = async_sessionmaker(

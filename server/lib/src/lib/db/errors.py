@@ -120,20 +120,15 @@ def extract_constraint_name(orig: BaseException) -> str | None:
     return None
 
 
-def classify_postgres_error(error: BaseException) -> ClassifiedDbError:
-    """按 PostgreSQL SQLSTATE 规则对异常进行语义分类。
+def _classify_pg_extracted(
+    orig: BaseException, state: str | None, is_invalidated: bool
+) -> ClassifiedDbError:
+    """基于已提取的 PostgreSQL 异常状态完成归一化分类。
 
-    Args: error。
+    Args: orig, state, is_invalidated。
     """
-    if isinstance(error, PendingRollbackError):
-        return ClassifiedDbError(
-            kind=DbErrorKind.UNKNOWN, is_confirmed_rollback=True
-        )
-    invalidated = isinstance(error, DBAPIError) and error.connection_invalidated
-    orig = extract_driver_error(error)
-    state = extract_pg_sqlstate(orig)
     constraint = extract_constraint_name(orig)
-    if invalidated or state in _PG_OUTCOME_UNKNOWN:
+    if is_invalidated or state in _PG_OUTCOME_UNKNOWN:
         return ClassifiedDbError(
             kind=DbErrorKind.COMMIT_OUTCOME_UNKNOWN,
             constraint_name=constraint,
@@ -145,6 +140,24 @@ def classify_postgres_error(error: BaseException) -> ClassifiedDbError:
             kind=DbErrorKind.UNKNOWN, constraint_name=constraint
         )
     return _classify_pg_sqlstate(state, constraint)
+
+
+def classify_postgres_error(error: BaseException) -> ClassifiedDbError:
+    """按 PostgreSQL SQLSTATE 规则对异常进行语义分类。
+
+    Args: error。
+    """
+    if isinstance(error, PendingRollbackError):
+        return ClassifiedDbError(
+            kind=DbErrorKind.UNKNOWN, is_confirmed_rollback=True
+        )
+    is_invalidated = (
+        isinstance(error, DBAPIError) and error.connection_invalidated
+    )
+    orig = extract_driver_error(error)
+    return _classify_pg_extracted(
+        orig, extract_pg_sqlstate(orig), is_invalidated
+    )
 
 
 def _classify_pg_sqlstate(
@@ -201,20 +214,15 @@ def _classify_pg_sqlstate(
     )
 
 
-def classify_mysql_error(error: BaseException) -> ClassifiedDbError:
-    """按 MySQL 错误号规则对异常进行语义分类。
+def _classify_mysql_extracted(
+    orig: BaseException, errno: int | None, is_invalidated: bool
+) -> ClassifiedDbError:
+    """基于已提取的 MySQL 异常错误号完成归一化分类。
 
-    Args: error。
+    Args: orig, errno, is_invalidated。
     """
-    if isinstance(error, PendingRollbackError):
-        return ClassifiedDbError(
-            kind=DbErrorKind.UNKNOWN, is_confirmed_rollback=True
-        )
-    invalidated = isinstance(error, DBAPIError) and error.connection_invalidated
-    orig = extract_driver_error(error)
-    errno = extract_mysql_errno(orig)
     constraint = extract_constraint_name(orig)
-    if invalidated or errno in _MYSQL_UNKNOWN_OUTCOME_ERRNOS:
+    if is_invalidated or errno in _MYSQL_UNKNOWN_OUTCOME_ERRNOS:
         return ClassifiedDbError(
             kind=DbErrorKind.COMMIT_OUTCOME_UNKNOWN,
             constraint_name=constraint,
@@ -226,6 +234,24 @@ def classify_mysql_error(error: BaseException) -> ClassifiedDbError:
             kind=DbErrorKind.UNKNOWN, constraint_name=constraint
         )
     return _classify_mysql_errno(errno, constraint)
+
+
+def classify_mysql_error(error: BaseException) -> ClassifiedDbError:
+    """按 MySQL 错误号规则对异常进行语义分类。
+
+    Args: error。
+    """
+    if isinstance(error, PendingRollbackError):
+        return ClassifiedDbError(
+            kind=DbErrorKind.UNKNOWN, is_confirmed_rollback=True
+        )
+    is_invalidated = (
+        isinstance(error, DBAPIError) and error.connection_invalidated
+    )
+    orig = extract_driver_error(error)
+    return _classify_mysql_extracted(
+        orig, extract_mysql_errno(orig), is_invalidated
+    )
 
 
 def _classify_mysql_errno(
@@ -275,18 +301,22 @@ def classify_db_error(
         return ClassifiedDbError(
             kind=DbErrorKind.UNKNOWN, is_confirmed_rollback=True
         )
+    is_invalidated = (
+        isinstance(error, DBAPIError) and error.connection_invalidated
+    )
     orig = extract_driver_error(error)
-    if extract_pg_sqlstate(orig) is not None:
-        return classify_postgres_error(error)
-    if extract_mysql_errno(orig) is not None:
-        return classify_mysql_error(error)
-    is_unknown = isinstance(error, DBAPIError) and error.connection_invalidated
+    state = extract_pg_sqlstate(orig)
+    if state is not None:
+        return _classify_pg_extracted(orig, state, is_invalidated)
+    errno = extract_mysql_errno(orig)
+    if errno is not None:
+        return _classify_mysql_extracted(orig, errno, is_invalidated)
     return ClassifiedDbError(
         kind=(
             DbErrorKind.COMMIT_OUTCOME_UNKNOWN
-            if is_unknown
+            if is_invalidated
             else DbErrorKind.UNKNOWN
         ),
         constraint_name=extract_constraint_name(orig),
-        is_outcome_unknown=is_unknown,
+        is_outcome_unknown=is_invalidated,
     )

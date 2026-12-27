@@ -90,7 +90,7 @@ def test_service_defaults_match_the_slot_reserved_by_the_architecture() -> None:
     """验证默认服务端口与数据库 schema 与服务约定常量一致。"""
     settings = _settings()
     assert settings.app_http_port == HTTP_PORT
-    assert settings.postgres_schema == DB_SCHEMA
+    assert settings.db_schema == DB_SCHEMA
 
 
 def test_an_empty_extra_body_is_simply_not_configured() -> None:

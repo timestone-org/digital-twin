@@ -105,36 +105,120 @@ class HttpAppSettings(AppSettings):
     )
 
 
-class PostgresSettings(EnvSettings):
-    """定义旧版 PostgreSQL 关系数据库连接配置组。"""
+def build_namespace_config(
+    engine: str,
+    *,
+    mode: NamespaceMode | None,
+    prefix: str,
+    database: str,
+) -> NamespaceConfig:
+    """按方言默认策略与显式覆盖构造逻辑模式到物理命名空间映射配置。
 
-    postgres_host: str
-    postgres_port: int = 5432
-    postgres_user: str
-    postgres_password: SecretStr
-    postgres_db: str
-    postgres_schema: str
-    postgres_pool_size: int = 10
-    postgres_pool_overflow: int = 5
-    postgres_connect_timeout_s: float = 5.0
-    postgres_statement_timeout_ms: int = 2000  # 语句超时毫秒数
-    postgres_lock_timeout_ms: int = 3000
+    Args: engine, mode, prefix, database。
+    """
+    adapter = get_dialect(engine)
+    resolved_mode = mode or adapter.capabilities.default_namespace_mode
+    target = database if resolved_mode == "single_schema" else None
+    return NamespaceConfig(
+        mode=resolved_mode,
+        prefix=prefix,
+        target_namespace=target,
+    )
 
-    def dsn(self) -> str:
-        """生成含凭据的关系数据库连接串。"""
-        user = quote(self.postgres_user, safe="")
-        password = quote(self.postgres_password.get_secret_value(), safe="")
-        return (
-            f"postgresql+asyncpg://{user}:{password}"
-            f"@{self.postgres_host}:{self.postgres_port}"
-            f"/{self.postgres_db}"
+
+def validate_optional_tier_endpoint(
+    *,
+    tier_label: str,
+    engine: str,
+    colocated_engine: str,
+    endpoint_fields: tuple[object, ...],
+    relational_engine: str | None,
+    require_dedicated_on_non_pg: bool = True,
+) -> None:
+    """校验可选独立数据库层的配置完整性与非 PostgreSQL 强制独立约束。
+
+    Args: tier_label, engine, colocated_engine, endpoint_fields,
+        relational_engine, require_dedicated_on_non_pg。
+    """
+    provided_count = sum(item is not None for item in endpoint_fields)
+    if 0 < provided_count < len(endpoint_fields):
+        raise ValueError(
+            f"{tier_label}独立配置不完整："
+            "host / user / password / db 必须同时提供"
+        )
+    if provided_count == len(endpoint_fields):
+        return
+    if engine != colocated_engine:
+        raise ValueError(
+            f"{tier_label}引擎为 {engine} 时必须显式配置独立连接参数"
+        )
+    if relational_engine is None:
+        raise ValueError(f"{tier_label}未绑定关系数据库时必须显式配置连接参数")
+    if relational_engine != "postgresql" and require_dedicated_on_non_pg:
+        raise ValueError(
+            f"关系数据库为 {relational_engine} 时无法复用为{tier_label}，"
+            f"必须显式配置独立的{tier_label}连接参数"
         )
 
-    def postgres_target(self) -> str:
-        """返回不含凭据的关系数据库连接目标描述。"""
-        return (
-            f"{self.postgres_host}:{self.postgres_port}" f"/{self.postgres_db}"
-        )
+
+def build_timeseries_endpoint(
+    engine: str,
+    *,
+    host: str | None,
+    port: int | None,
+    user: str | None,
+    password: SecretStr | None,
+    database: str | None,
+    driver: str | None = None,
+) -> TimeSeriesEndpoint | None:
+    """按参数构造独立时序数据库连接端点，任一必填项缺失时返回 None。
+
+    Args: engine, host, port, user, password, database, driver。
+    """
+    if host is None or user is None or password is None or database is None:
+        return None
+    resolved_port = (
+        port
+        if port is not None
+        else get_timeseries_adapter(engine).default_port
+    )
+    return TimeSeriesEndpoint(
+        host=host,
+        port=resolved_port,
+        user=user,
+        password=password.get_secret_value(),
+        database=database,
+        driver=driver,
+    )
+
+
+def build_vector_endpoint(
+    engine: str,
+    *,
+    host: str | None,
+    port: int | None,
+    user: str | None,
+    password: SecretStr | None,
+    database: str | None,
+    driver: str | None = None,
+) -> VectorEndpoint | None:
+    """按参数构造独立向量数据库连接端点，任一必填项缺失时返回 None。
+
+    Args: engine, host, port, user, password, database, driver。
+    """
+    if host is None or user is None or password is None or database is None:
+        return None
+    resolved_port = (
+        port if port is not None else get_vector_adapter(engine).default_port
+    )
+    return VectorEndpoint(
+        host=host,
+        port=resolved_port,
+        user=user,
+        password=password.get_secret_value(),
+        database=database,
+        driver=driver,
+    )
 
 
 class RelationalDbSettings(EnvSettings):
@@ -198,16 +282,11 @@ class RelationalDbSettings(EnvSettings):
 
     def namespace_config(self) -> NamespaceConfig:
         """构造当前连接对应的逻辑模式到物理命名空间映射配置。"""
-        adapter = self.db_adapter()
-        mode = (
-            self.db_namespace_mode
-            or adapter.capabilities.default_namespace_mode
-        )
-        target = self.db_name if mode == "single_schema" else None
-        return NamespaceConfig(
-            mode=mode,
+        return build_namespace_config(
+            self.db_engine,
+            mode=self.db_namespace_mode,
             prefix=self.db_namespace_prefix,
-            target_namespace=target,
+            database=self.db_name,
         )
 
     def db_schema_translate_map(self, schemas: Iterable[str]) -> dict[str, str]:
@@ -247,98 +326,6 @@ class RelationalDbSettings(EnvSettings):
             f"/{self.db_name}"
         )
 
-    @property
-    def postgres_host(self) -> str:
-        """兼容读取关系库主机名。"""
-        return self.db_host
-
-    @property
-    def postgres_port(self) -> int:
-        """兼容读取关系库解析后端口号。"""
-        return self.resolved_port()
-
-    @property
-    def postgres_user(self) -> str:
-        """兼容读取关系库用户名。"""
-        return self.db_user
-
-    @property
-    def postgres_password(self) -> SecretStr:
-        """兼容读取关系库口令。"""
-        return self.db_password
-
-    @property
-    def postgres_db(self) -> str:
-        """兼容读取关系库名。"""
-        return self.db_name
-
-    @property
-    def postgres_schema(self) -> str:
-        """兼容读取关系库默认逻辑模式名。"""
-        return self.db_schema
-
-    @property
-    def postgres_pool_size(self) -> int:
-        """兼容读取关系库连接池大小。"""
-        return self.db_pool_size
-
-    @property
-    def postgres_pool_overflow(self) -> int:
-        """兼容读取关系库连接池溢出上限。"""
-        return self.db_pool_overflow
-
-    @property
-    def postgres_connect_timeout_s(self) -> float:
-        """兼容读取关系库建连超时秒数。"""
-        return self.db_connect_timeout_s
-
-    @property
-    def postgres_statement_timeout_ms(self) -> int:
-        """兼容读取关系库语句超时毫秒数。"""
-        return self.db_statement_timeout_ms
-
-    @property
-    def postgres_lock_timeout_ms(self) -> int:
-        """兼容读取关系库锁等待超时毫秒数。"""
-        return self.db_lock_timeout_ms
-
-    def postgres_target(self) -> str:
-        """兼容返回不含凭据的关系库连接目标描述。"""
-        return self.db_target()
-
-
-def _validate_optional_tier_endpoint(
-    owner: object,
-    *,
-    tier_label: str,
-    engine: str,
-    colocated_engine: str,
-    endpoint_fields: tuple[object, ...],
-) -> None:
-    """校验可选独立数据库层的配置完整性与非 PostgreSQL 强制独立约束。
-
-    Args: owner, tier_label, engine, colocated_engine, endpoint_fields。
-    """
-    provided_count = sum(item is not None for item in endpoint_fields)
-    if 0 < provided_count < len(endpoint_fields):
-        raise ValueError(
-            f"{tier_label}独立配置不完整："
-            "host / user / password / db 必须同时提供"
-        )
-    if provided_count == len(endpoint_fields):
-        return
-    if engine != colocated_engine:
-        raise ValueError(
-            f"{tier_label}引擎为 {engine} 时必须显式配置独立连接参数"
-        )
-    if not isinstance(owner, RelationalDbSettings):
-        raise ValueError(f"{tier_label}未绑定关系数据库时必须显式配置连接参数")
-    if owner.db_engine != "postgresql":
-        raise ValueError(
-            f"关系数据库为 {owner.db_engine} 时无法复用为{tier_label}，"
-            f"必须显式配置独立的{tier_label}连接参数"
-        )
-
 
 class TimeSeriesDbSettings(EnvSettings):
     """定义支持多引擎扩展的独立时序数据库连接配置组。"""
@@ -369,8 +356,7 @@ class TimeSeriesDbSettings(EnvSettings):
     @model_validator(mode="after")
     def _validate_timeseries_endpoint(self) -> Self:
         """校验独立时序库连接完整性与跨引擎隔离约束。"""
-        _validate_optional_tier_endpoint(
-            self,
+        validate_optional_tier_endpoint(
             tier_label="时序数据库",
             engine=self.timeseries_engine,
             colocated_engine="timescaledb",
@@ -379,6 +365,11 @@ class TimeSeriesDbSettings(EnvSettings):
                 self.timeseries_user,
                 self.timeseries_password,
                 self.timeseries_db,
+            ),
+            relational_engine=(
+                self.db_engine
+                if isinstance(self, RelationalDbSettings)
+                else None
             ),
         )
         return self
@@ -427,18 +418,12 @@ class TimeSeriesDbSettings(EnvSettings):
 
     def timeseries_endpoint(self) -> TimeSeriesEndpoint | None:
         """构造独立时序数据库连接端点，未启用独立时序库时返回空值。"""
-        if (
-            self.timeseries_host is None
-            or self.timeseries_user is None
-            or self.timeseries_password is None
-            or self.timeseries_db is None
-        ):
-            return None
-        return TimeSeriesEndpoint(
+        return build_timeseries_endpoint(
+            self.timeseries_engine,
             host=self.timeseries_host,
-            port=self.resolved_timeseries_port(),
+            port=self.timeseries_port,
             user=self.timeseries_user,
-            password=self.timeseries_password.get_secret_value(),
+            password=self.timeseries_password,
             database=self.timeseries_db,
             driver=self.timeseries_driver,
         )
@@ -514,12 +499,16 @@ class VectorDbSettings(EnvSettings):
             item is None for item in fields
         ):
             return self
-        _validate_optional_tier_endpoint(
-            self,
+        validate_optional_tier_endpoint(
             tier_label="向量数据库",
             engine=self.vector_engine,
             colocated_engine="pgvector",
             endpoint_fields=fields,
+            relational_engine=(
+                self.db_engine
+                if isinstance(self, RelationalDbSettings)
+                else None
+            ),
         )
         return self
 
@@ -551,29 +540,28 @@ class VectorDbSettings(EnvSettings):
             lock_timeout_ms=self.vector_lock_timeout_ms,
         )
 
+    def vector_endpoint(self) -> VectorEndpoint | None:
+        """构造独立向量数据库连接端点，未启用独立向量库时返回空值。"""
+        return build_vector_endpoint(
+            self.vector_engine,
+            host=self.vector_host,
+            port=self.vector_port,
+            user=self.vector_user,
+            password=self.vector_password,
+            database=self.vector_db,
+            driver=self.vector_driver,
+        )
+
     def vector_dsn(self) -> str:
         """生成含凭据的向量数据库异步连接串。"""
         if not self.has_dedicated_vector_db() and isinstance(
             self, RelationalDbSettings
         ):
             return self.dsn()
-        if (
-            self.vector_host is None
-            or self.vector_user is None
-            or self.vector_password is None
-            or self.vector_db is None
-        ):
+        endpoint = self.vector_endpoint()
+        if endpoint is None:
             raise ConfigError("独立向量数据库连接参数缺失")
-        return self.vector_adapter().build_async_url(
-            VectorEndpoint(
-                host=self.vector_host,
-                port=self.resolved_vector_port(),
-                user=self.vector_user,
-                password=self.vector_password.get_secret_value(),
-                database=self.vector_db,
-                driver=self.vector_driver,
-            )
-        )
+        return self.vector_adapter().build_async_url(endpoint)
 
     def vector_target(self) -> str:
         """返回不含凭据的向量数据库连接目标描述。"""

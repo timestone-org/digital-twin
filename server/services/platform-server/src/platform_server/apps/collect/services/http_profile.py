@@ -6,10 +6,10 @@ from collectwire.http import (
     validate_http_endpoint,
     validate_http_pointer,
 )
+from lib.crypto import SecretCipher
 from lib.errors.base import FieldError
 from platform_server.apps.collect.errors import PointInvalid, SourceInvalid
 from platform_server.apps.collect.models import CollectSource
-from platform_server.apps.collect.services.credentials import CredentialCipher
 
 MIN_HTTP_POLL_INTERVAL_MS = 1000  # 最小轮询间隔（毫秒）
 MIN_HEADER_CHARACTER = 32  # 请求头凭据允许的最小字符码位
@@ -18,7 +18,7 @@ MAX_HEADER_CHARACTER = 126  # 请求头凭据允许的最大字符码位
 
 def validate_http_source(
     source: CollectSource,
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> None:
     """校验 HTTP 数据源的完整配置。Args: source, cipher。"""
     if source.protocol != "http":
@@ -40,7 +40,7 @@ def validate_http_source(
 
 def _validate_credentials(
     source: CollectSource,
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
     options: HttpOptions,
 ) -> None:
     """校验 HTTP 认证方式对应的账号与凭据要求。

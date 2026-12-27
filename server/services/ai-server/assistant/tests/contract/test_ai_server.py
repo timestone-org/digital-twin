@@ -48,10 +48,10 @@ def knowledge_settings(settings: AssistantSettings) -> KnowledgeSettings:
     Args: settings。
     """
     return KnowledgeSettings(
-        postgres_host=settings.postgres_host,
-        postgres_user=settings.postgres_user,
-        postgres_password=settings.postgres_password,
-        postgres_db=settings.postgres_db,
+        db_host=settings.db_host,
+        db_user=settings.db_user,
+        db_password=settings.db_password,
+        db_name=settings.db_name,
         redis_host=settings.redis_host,
         objectstore_endpoint="http://objectstore:9000",
         objectstore_bucket="fixture",

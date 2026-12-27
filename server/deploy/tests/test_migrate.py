@@ -120,7 +120,7 @@ def test_unknown_service_is_rejected_before_execution() -> None:
 
 
 def test_child_database_credentials_match_lock_session() -> None:
-    """验证子进程数据库凭据与持锁会话保持一致。"""
+    """验证子进程注入新关系库凭据并清除父进程残留旧版 POSTGRES_* 凭据。"""
     settings = make_settings()
     environment = migrate.build_environment(
         "platform-server",
@@ -128,6 +128,9 @@ def test_child_database_credentials_match_lock_session() -> None:
         {
             "PLATFORM_POSTGRES_USER": "wrong-runtime-user",
             "PLATFORM_POSTGRES_HOST": "wrong-database.test",
+            "PLATFORM_POSTGRES_PORT": "9999",
+            "PLATFORM_POSTGRES_PASSWORD": "wrong-password",
+            "PLATFORM_POSTGRES_DB": "wrong-db",
             "AUTH_EDGE_SIGNING_SECRET": "test-edge-signing",
             "AUTH_EDGE_SERVICE_KEY": "test-service-key",
             "REDIS_HOST": "redis.test",
@@ -138,13 +141,29 @@ def test_child_database_credentials_match_lock_session() -> None:
             "KNOWLEDGE_MODEL_API_KEY": "other-service-secret",
         },
     )
-    assert environment["PLATFORM_POSTGRES_HOST"] == "database.test"
-    assert environment["PLATFORM_POSTGRES_USER"] == "owner"
-    assert environment["PLATFORM_POSTGRES_PASSWORD"] == "test-only-password"
+    assert environment["PLATFORM_DB_ENGINE"] == "postgresql"
+    assert environment["PLATFORM_DB_HOST"] == "database.test"
+    assert environment["PLATFORM_DB_PORT"] == "5432"
+    assert environment["PLATFORM_DB_USER"] == "owner"
+    assert environment["PLATFORM_DB_PASSWORD"] == "test-only-password"
+    assert environment["PLATFORM_DB_NAME"] == "digitaltwin_test"
+    for suffix in ("HOST", "PORT", "USER", "PASSWORD", "DB"):
+        assert f"PLATFORM_POSTGRES_{suffix}" not in environment
     assert environment["PLATFORM_EDGE_SIGNING_SECRET"] == "test-edge-signing"
     assert environment["PLATFORM_SQLSERVER_DATABASE"] == "ems"
     assert environment["PLATFORM_OBJECTSTORE_ENDPOINT"] == "http://objects.test"
     assert "KNOWLEDGE_MODEL_API_KEY" not in environment
+
+
+def test_runner_settings_single_schema_namespace_sets_target_database() -> None:
+    """验证迁移配置在 single_schema 模式下将目标命名空间绑定到解析库名。"""
+    settings = make_settings(db_namespace_mode="single_schema")
+    namespace = settings.namespace_config()
+    assert namespace.mode == "single_schema"
+    assert namespace.target_namespace == "digitaltwin_test"
+    assert namespace.translate_map(("platform",)) == {
+        "platform": "digitaltwin_test"
+    }
 
 
 @pytest.mark.parametrize(

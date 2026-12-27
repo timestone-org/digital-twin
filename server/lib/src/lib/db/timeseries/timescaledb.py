@@ -2,22 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
 from urllib.parse import quote
 
-from lib.db.dialects.protocol import PoolProfile
 from lib.db.timeseries.protocol import (
     TimeSeriesCapabilities,
     TimeSeriesEndpoint,
 )
 
 TIMESCALEDB_CAPABILITIES = TimeSeriesCapabilities(  # TimescaleDB 能力声明
-    has_sql_interface=True,
-    has_hypertable=True,
-    has_time_bucket=True,
-    has_compression=True,
-    has_retention_policy=True,
-    has_continuous_aggregate=True,
     max_batch_rows=10_000,
 )
 
@@ -25,7 +17,7 @@ _DEFAULT_DRIVER = "asyncpg"  # 默认异步驱动名
 
 
 class TimescaleDbAdapter:
-    """实现 TimescaleDB 异步连接串与会话参数适配逻辑。"""
+    """实现 TimescaleDB 异步连接串适配逻辑。"""
 
     @property
     def name(self) -> str:
@@ -64,31 +56,3 @@ class TimescaleDbAdapter:
             f"postgresql+{driver}://{user}:{password}"
             f"@{endpoint.host}:{endpoint.port}/{endpoint.database}"
         )
-
-    def build_connect_args(
-        self, profile: PoolProfile, *, search_path: str | None
-    ) -> dict[str, Any]:
-        """构建 asyncpg 连接参数及服务端会话变量。
-
-        Args: profile, search_path。
-        """
-        server_settings = {
-            "statement_timeout": str(profile.statement_timeout_ms),
-            "lock_timeout": str(profile.lock_timeout_ms),
-        }
-        if search_path is not None:
-            server_settings["search_path"] = search_path
-        return {
-            "timeout": profile.connect_timeout_s,
-            "server_settings": server_settings,
-        }
-
-    def session_init_statements(
-        self, profile: PoolProfile, *, search_path: str | None
-    ) -> tuple[str, ...]:
-        """返回建连后额外初始化语句（asyncpg 已通过连接参数设置）。
-
-        Args: profile, search_path。
-        """
-        del profile, search_path
-        return ()

@@ -12,7 +12,6 @@ class CallerContext:
     username: str
     role: str
     permissions: frozenset[str] = field(default_factory=frozenset[str])
-    is_service: bool = False
 
     def has_all(self, codes: frozenset[str]) -> bool:
         """判断当前主体是否拥有给定权限码的全部。

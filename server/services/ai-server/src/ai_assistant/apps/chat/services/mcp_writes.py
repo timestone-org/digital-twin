@@ -216,11 +216,7 @@ class McpWriteService:
             now=self._clock(),
         )
         fresh = decoded.caller
-        if (
-            fresh is None
-            or fresh.user_id != pending.owner_id
-            or fresh.is_service
-        ):
+        if fresh is None or fresh.user_id != pending.owner_id:
             raise Unauthenticated("执行身份续签无效")
         if not fresh.has_all(frozenset({ASSISTANT_USE})) or not authorize(
             policy, fresh.permissions

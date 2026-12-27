@@ -224,7 +224,7 @@ async def selfcheck(container: Container) -> None:
     _logger.info(
         "startup_selfcheck",
         "依赖自检",
-        postgres=container.settings.postgres_target(),
+        postgres=container.settings.db_target(),
         timeseries=container.settings.timeseries_target(),
         redis=container.settings.redis_target(),
         is_postgres_reachable=is_database_reachable,

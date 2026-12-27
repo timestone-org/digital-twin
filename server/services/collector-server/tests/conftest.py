@@ -151,12 +151,12 @@ async def database(live_settings: Settings) -> AsyncIterator[Database]:
 
     Args: live_settings。
     """
-    if not _reachable(live_settings.postgres_host, live_settings.postgres_port):
+    if not _reachable(live_settings.db_host, live_settings.resolved_port()):
         pytest.skip("本机连不到 Postgres")
     opened = Database(
         dsn=live_settings.dsn(),
         profile=PoolProfile(),
-        search_path=live_settings.postgres_schema,
+        search_path=live_settings.db_schema,
     )
     if not await opened.ping():
         await opened.dispose()

@@ -150,7 +150,7 @@ def _account_name(caller: CallerContext, actor: str) -> str | None:
 
     Args: caller, actor。
     """
-    if caller.is_service or caller.username in ("", actor):
+    if caller.username in ("", actor):
         return None
     return caller.username
 

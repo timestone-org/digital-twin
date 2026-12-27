@@ -145,11 +145,6 @@ def is_collection_not_found(error: BaseException) -> bool:
     return isinstance(error, MilvusError) and error.is_collection_not_found
 
 
-def is_database_not_found(error: BaseException) -> bool:
-    """判断任意异常是否为 Milvus 数据库不存在错误。Args: error。"""
-    return isinstance(error, MilvusError) and error.is_database_not_found
-
-
 def is_data_error(error: BaseException) -> bool:
     """判断任意异常是否为 Milvus 数据或参数错误。Args: error。"""
     return isinstance(error, MilvusError) and error.is_data_error
@@ -379,15 +374,6 @@ def parse_milvus_dsn(dsn: str) -> ParsedMilvusDsn:
         base_url=base_url,
         token=token,
     )
-
-
-def build_milvus_rest_url(dsn_or_base: str, endpoint_path: str) -> str:
-    """根据连接串或基础地址拼接不含凭据的 Milvus REST 完整接口地址。
-
-    Args: dsn_or_base, endpoint_path。
-    """
-    parsed = parse_milvus_dsn(dsn_or_base)
-    return f"{parsed.base_url}/{endpoint_path.lstrip('/')}"
 
 
 def quote_milvus_str(value: str) -> str:

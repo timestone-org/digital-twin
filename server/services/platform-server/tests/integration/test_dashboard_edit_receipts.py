@@ -222,9 +222,7 @@ async def test_patch_config_updates_info_card_item_without_replacing_siblings(
 @pytest.mark.usefixtures("_require_postgres")
 async def test_concurrent_retries_share_one_committed_version(settings) -> None:
     """验证并发重试同一编辑命令只提交一次并共享版本。Args: settings。"""
-    database = Database(
-        dsn=settings.dsn(), search_path=settings.postgres_schema
-    )
+    database = Database(dsn=settings.dsn(), search_path=settings.db_schema)
     catalog = load_module_catalog()
     try:
         project, screen, node, version = await _seed_concurrent_dashboard(

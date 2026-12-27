@@ -192,7 +192,7 @@ async def db_stack(
     db_settings: Settings, sign: HeaderFactory
 ) -> AsyncIterator[DbStack]:
     """提供按用例回滚事务的整装应用与客户端。Args: db_settings, sign。"""
-    if not _reachable(db_settings.postgres_host, db_settings.postgres_port):
+    if not _reachable(db_settings.db_host, db_settings.resolved_port()):
         pytest.skip("本机连不到 Postgres")
     application = build_app(db_settings)
     database = application.state.container.database

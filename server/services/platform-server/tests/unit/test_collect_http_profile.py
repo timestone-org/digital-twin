@@ -2,9 +2,9 @@
 
 import pytest
 
+from lib.crypto import SecretCipher
 from platform_server.apps.collect.errors import PointInvalid, SourceInvalid
 from platform_server.apps.collect.models import CollectSource
-from platform_server.apps.collect.services.credentials import CredentialCipher
 from platform_server.apps.collect.services.http_profile import (
     validate_http_address,
     validate_http_source,
@@ -12,13 +12,15 @@ from platform_server.apps.collect.services.http_profile import (
 
 
 @pytest.fixture
-def cipher() -> CredentialCipher:
+def cipher() -> SecretCipher:
     """提供测试用口令加解密器实例。"""
-    return CredentialCipher("unit-test-http-profile-key-0123456789")
+    return SecretCipher(
+        "unit-test-http-profile-key-0123456789", label="collect-credential"
+    )
 
 
 def source_profile(
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
     auth_type: str,
     username: str | None = None,
     secret: str | None = None,
@@ -61,7 +63,7 @@ def source_profile(
     ],
 )
 def test_invalid_auth_profiles_are_rejected_without_secret_echo(
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
     auth_type: str,
     username: str | None,
     secret: str | None,
@@ -79,7 +81,7 @@ def test_invalid_auth_profiles_are_rejected_without_secret_echo(
 
 
 def test_an_undecryptable_secret_cannot_pass_http_auth_validation(
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> None:
     """验证无法解密的凭据无法通过 HTTP 认证校验。
 
@@ -92,7 +94,7 @@ def test_an_undecryptable_secret_cannot_pass_http_auth_validation(
 
 
 def test_anonymous_http_accepts_the_default_request_options(
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> None:
     """验证匿名 HTTP 数据源接受空请求选项。
 
@@ -104,7 +106,7 @@ def test_anonymous_http_accepts_the_default_request_options(
 
 
 def test_non_http_profiles_keep_their_protocol_options(
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> None:
     """验证非 HTTP 数据源跳过 HTTP 配置与地址校验。
 

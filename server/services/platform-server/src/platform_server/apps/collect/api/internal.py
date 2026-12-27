@@ -6,16 +6,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from collectwire import CollectPlan
+from lib.crypto import SecretCipher
 from lib.web import ApiResponse, ok
 from platform_server.apps.collect.deps import (
     get_container,
     get_session,
     require_service_key,
 )
-from platform_server.apps.collect.services import (
-    CredentialCipher,
-    plan_service,
-)
+from platform_server.apps.collect.services import plan_service
 from platform_server.container import Container
 from platform_server.settings import INTERNAL_PREFIX
 
@@ -31,7 +29,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 def get_cipher(
     container: Annotated[Container, Depends(get_container)],
-) -> CredentialCipher:
+) -> SecretCipher:
     """获取凭证加解密器。
 
     Args: container。
@@ -39,7 +37,7 @@ def get_cipher(
     return container.credential_cipher
 
 
-CipherDep = Annotated[CredentialCipher, Depends(get_cipher)]
+CipherDep = Annotated[SecretCipher, Depends(get_cipher)]
 
 
 @router.get(

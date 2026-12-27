@@ -409,7 +409,7 @@ async def test_app_selfcheck_logs_pass_and_failure(
         return cast(
             "Container",
             SimpleNamespace(
-                settings=SimpleNamespace(postgres_target=lambda: "pg:5432/db"),
+                settings=SimpleNamespace(db_target=lambda: "pg:5432/db"),
                 database=SimpleNamespace(ping=db_ping),
                 cache=SimpleNamespace(ping=cache_ping),
             ),

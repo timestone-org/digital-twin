@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from collectwire import CollectPlan, PlanSource
+from lib.crypto import SecretCipher
 from platform_server.apps.collect.crud import point_crud, source_crud
 from platform_server.apps.collect.models import CollectSource
-from platform_server.apps.collect.services.credentials import CredentialCipher
 from platform_server.apps.collect.services.presenters import (
     to_plan_point,
     to_plan_source,
@@ -26,7 +26,7 @@ PlanParams = dict[str, dict[str, bool | int | float]]
 
 
 async def build_plan(
-    session: AsyncSession, *, cipher: CredentialCipher
+    session: AsyncSession, *, cipher: SecretCipher
 ) -> CollectPlan:
     """构建已启用数据源的全量采集计划。Args: session, cipher。"""
     sources = await source_crud.list_all(session, is_enabled=True)
@@ -52,7 +52,7 @@ async def build_plan(
     )
 
 
-def _password_of(cipher: CredentialCipher, source: CollectSource) -> str | None:
+def _password_of(cipher: SecretCipher, source: CollectSource) -> str | None:
     """解密数据源口令，未配置或不可用时返回 None。Args: cipher, source。"""
     if source.credential_enc is None:
         return None

@@ -15,7 +15,6 @@ from platform_server.apps.collect.services.command_transport import (
     CommandTransport,
     RedisCommandTransport,
 )
-from platform_server.apps.collect.services.credentials import CredentialCipher
 from platform_server.apps.collect.services.history_reader import (
     StructuredHistoryReader,
 )
@@ -47,7 +46,6 @@ from platform_server.apps.collect.services.watchers import SubscriptionWatchers
 __all__ = [
     "CommandBus",
     "CommandTransport",
-    "CredentialCipher",
     "DatabasePointCatalog",
     "PlanNotifier",
     "PointReading",

@@ -37,8 +37,8 @@ def build_validation_app() -> FastAPI:
     """仅从显式环境装配隔离应用。"""
     settings = load_settings(ValidationSettings)
     if (
-        settings.postgres_host != "127.0.0.1"
-        or settings.postgres_db != "dt_ai_validation"
+        settings.db_host != "127.0.0.1"
+        or settings.db_name != "dt_ai_validation"
     ):
         raise RuntimeError("验收入口只允许独立本地 dt_ai_validation 数据库")
     if not _is_local_http_url(settings.model_base_url):

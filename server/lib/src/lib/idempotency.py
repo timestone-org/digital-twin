@@ -84,6 +84,23 @@ class IdempotencyStore:
             else self.claim_ttl_s
         )
 
+    async def _lookup_normalized[ResultT: BaseModel](
+        self,
+        *,
+        endpoint: str,
+        key: str,
+        caller: UUID,
+        model: type[ResultT],
+    ) -> ResultT | None:
+        """按已规整的幂等键查询首次成功结果。
+
+        Args: endpoint, key, caller, model。
+        """
+        cached: Any | None = await self.cache.get_json(
+            self._result_key(endpoint, key, caller)
+        )
+        return None if cached is None else model.model_validate(cached)
+
     async def lookup_result[ResultT: BaseModel](
         self,
         *,
@@ -97,10 +114,9 @@ class IdempotencyStore:
         Args: endpoint, key, caller, model。
         """
         normalized = _clean_key(key)
-        cached: Any | None = await self.cache.get_json(
-            self._result_key(endpoint, normalized, caller)
+        return await self._lookup_normalized(
+            endpoint=endpoint, key=normalized, caller=caller, model=model
         )
-        return None if cached is None else model.model_validate(cached)
 
     async def run_once[ResultT: BaseModel](
         self,
@@ -118,7 +134,7 @@ class IdempotencyStore:
         normalized = normalize_idempotency_key(key)
         if normalized is None:
             return await action()
-        cached = await self.lookup_result(
+        cached = await self._lookup_normalized(
             endpoint=endpoint, key=normalized, caller=caller, model=model
         )
         if cached is not None:

@@ -11,9 +11,9 @@ from pydantic import SecretStr
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lib.crypto import SecretCipher
 from lib.db import DbErrorKind, classify_db_error, dialect_name_of
 from lib.logging import get_logger
-from platform_server.apps.collect.services import CredentialCipher
 from platform_server.apps.report.crud import connections as connection_crud
 from platform_server.apps.report.errors import (
     ReportConflict,
@@ -144,7 +144,7 @@ def _apply_custom_headers(headers: dict[str, SecretStr], secret: str) -> None:
 
 
 def _build_runtime_headers(
-    record: ReportApiConnectionRecord, cipher: CredentialCipher
+    record: ReportApiConnectionRecord, cipher: SecretCipher
 ) -> dict[str, SecretStr]:
     """构建运行期出站请求头。Args: record, cipher。"""
     headers: dict[str, SecretStr] = {
@@ -213,7 +213,7 @@ async def list_runtime_summaries(
 async def resolve_runtime_connections(
     session: AsyncSession,
     settings: Settings,
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> tuple[ReportApiConnection, ...]:
     """合并部署级与数据库启用的运行时连接；部署同名项优先。
 
@@ -258,7 +258,7 @@ async def create_connection(
     *,
     actor: str,
     settings: Settings,
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> ReportApiConnectionItemOut:
     """新建在线管理的第三方 HTTP/HTTPS 连接。
 
@@ -307,7 +307,7 @@ async def update_connection(
     *,
     actor: str,
     settings: Settings,
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> ReportApiConnectionItemOut:
     """按乐观版本更新在线管理的连接。
 
@@ -341,7 +341,7 @@ def _apply_updates(
     record: ReportApiConnectionRecord,
     payload: ReportApiConnectionUpdateIn,
     settings: Settings,
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> None:
     """将更新字段应用到连接记录并校验完整性。
 
@@ -423,7 +423,7 @@ async def probe_connection_source(
     payload: ReportApiProbeIn,
     *,
     settings: Settings,
-    cipher: CredentialCipher,
+    cipher: SecretCipher,
 ) -> ReportApiProbeOut:
     """探测指定连接的数据来源配置。Args: session, payload, settings, cipher。"""
     connections = await resolve_runtime_connections(session, settings, cipher)

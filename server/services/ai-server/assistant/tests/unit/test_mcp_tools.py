@@ -295,8 +295,8 @@ async def test_a_dead_servers_breaker_opens_and_the_others_stay_closed() -> (
     catalog = _catalog(handler, servers=(WEATHER, NOTES))
     await catalog.refresh()
     await catalog.refresh()
-    assert not catalog.breakers["weather"].allow()
-    assert catalog.breakers["notes"].allow()
+    assert not catalog.breakers["weather"].acquire()[0]
+    assert catalog.breakers["notes"].acquire()[0]
 
 
 async def test_a_broken_row_is_dropped_and_the_rest_survive() -> None:
@@ -437,7 +437,7 @@ async def test_a_call_probe_that_crashes_is_handed_back() -> None:
     breaker = _half_open(catalog)
     with pytest.raises(RuntimeError):
         await catalog.call("weather", "temp", {})
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
 
 
 async def test_a_listing_probe_that_crashes_is_handed_back() -> None:
@@ -446,7 +446,7 @@ async def test_a_listing_probe_that_crashes_is_handed_back() -> None:
     breaker = _half_open(catalog)
     with pytest.raises(RuntimeError):
         await catalog.refresh_server("weather")
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
 
 
 async def test_a_crash_while_closed_neither_counts_nor_opens() -> None:

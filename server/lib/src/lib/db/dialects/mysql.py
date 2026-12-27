@@ -18,22 +18,12 @@ from lib.db.dialects.protocol import (
     DialectCapabilities,
     PoolProfile,
 )
-from lib.db.errors import ClassifiedDbError, classify_mysql_error
 from lib.db.namespace import validate_namespace_identifier
 from lib.db.types import MySqlUtcDateTime
 
 MYSQL_CAPABILITIES = DialectCapabilities(  # MySQL 8.0+ 能力声明
     has_returning=False,
-    has_partial_index=False,
-    has_nulls_not_distinct=False,
-    has_native_array=False,
     has_advisory_xact_lock=False,
-    has_skip_locked=True,
-    has_key_share_lock=False,
-    has_transactional_ddl=False,
-    has_concurrent_index=False,
-    max_identifier_length=64,
-    max_bind_params=65_535,
     default_namespace_mode="multi_database",
 )
 
@@ -117,13 +107,6 @@ class MySqlDialectAdapter:
             f"innodb_lock_wait_timeout = {lock_timeout_s}",
         )
 
-    def classify_error(self, error: BaseException) -> ClassifiedDbError:
-        """按 MySQL 错误号规则分类数据库异常。
-
-        Args: error。
-        """
-        return classify_mysql_error(error)
-
     def ensure_namespace_sql(self, namespace: str) -> str:
         """返回创建大小写敏感 MySQL 逻辑库的幂等语句。
 
@@ -134,25 +117,6 @@ class MySqlDialectAdapter:
             f"CREATE DATABASE IF NOT EXISTS `{safe}` "
             f"CHARACTER SET utf8mb4 COLLATE {_BINARY_COLLATION}"
         )
-
-    def drop_namespace_sql(self, namespace: str) -> str:
-        """返回删除 MySQL 逻辑库的语句。
-
-        Args: namespace。
-        """
-        safe = validate_namespace_identifier(namespace)
-        return f"DROP DATABASE IF EXISTS `{safe}`"
-
-    def read_only_transaction_sql(
-        self, *, is_repeatable_read: bool = False
-    ) -> str:
-        """返回 MySQL 只读事务声明语句。
-
-        Args: is_repeatable_read。
-        """
-        if is_repeatable_read:
-            return "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
-        return "SET TRANSACTION READ ONLY"
 
     def set_local_timeout_sql(
         self,

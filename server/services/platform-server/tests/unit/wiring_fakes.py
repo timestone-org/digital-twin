@@ -11,13 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.cache import Cache, PubSub
 from lib.cache.protocol import CacheLike
+from lib.crypto import SecretCipher
 from lib.db import Database, ReadOnlySqlSource
 from lib.idempotency import IdempotencyStore
 from lib.stream import RedisStream
 from lib.testing import FakeObjectStore, InMemoryCache
 from platform_server.apps.collect.services import (
     CommandBus,
-    CredentialCipher,
     PlanNotifier,
     SubscriptionWatchers,
 )
@@ -216,7 +216,7 @@ def build_container(ledger: list[str], *, settings: Settings) -> Container:
         nodes=cast(OpcuaClient, FakeNodeWriter()),
         object_store=FakeObjectStore(),
         model_inference=InferencePool(),
-        credential_cipher=CredentialCipher("c" * 32),
+        credential_cipher=SecretCipher("c" * 32, label="collect-credential"),
         dataset=dataset_parts(
             cast(Database, FakeDependency("backfill", ledger)),
             settings,

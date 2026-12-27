@@ -60,7 +60,7 @@ _SPEC_BY_KEY = {spec.key: spec for spec in _SPECS}  # 按参数键索引的元�
 
 def _account_name(caller: CallerContext, actor: str) -> str | None:
     """过滤未核验的调用方用户名。Args: caller, actor。"""
-    if caller.is_service or caller.username in ("", actor):
+    if caller.username in ("", actor):
         return None
     return caller.username
 

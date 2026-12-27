@@ -29,7 +29,7 @@ def test_a_fresh_breaker_lets_calls_through() -> None:
     """验证新建断路器处于闭合状态并允许调用。"""
     breaker = _breaker(FrozenClock())
     assert breaker.state == "closed"
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
 
 
 def test_failures_below_the_threshold_do_not_open_it() -> None:
@@ -38,7 +38,7 @@ def test_failures_below_the_threshold_do_not_open_it() -> None:
     for _ in range(THRESHOLD - 1):
         breaker.record_failure()
     assert breaker.state == "closed"
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
 
 
 def test_reaching_the_threshold_opens_it() -> None:
@@ -47,7 +47,7 @@ def test_reaching_the_threshold_opens_it() -> None:
     for _ in range(THRESHOLD):
         breaker.record_failure()
     assert breaker.state == "open"
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
 
 
 def test_a_success_resets_the_failure_run() -> None:
@@ -68,7 +68,7 @@ def test_it_stays_open_until_the_cooldown_elapses() -> None:
         breaker.record_failure()
     clock.advance(RESET_AFTER_S - 1)
     assert breaker.state == "open"
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
 
 
 def test_the_cooldown_turns_it_half_open() -> None:
@@ -88,9 +88,9 @@ def test_half_open_lets_exactly_one_probe_through() -> None:
     for _ in range(THRESHOLD):
         breaker.record_failure()
     clock.advance(RESET_AFTER_S)
-    assert breaker.allow() is True
-    assert breaker.allow() is False
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is True
+    assert breaker.acquire()[0] is False
+    assert breaker.acquire()[0] is False
 
 
 def test_a_probe_that_succeeds_closes_it() -> None:
@@ -100,10 +100,10 @@ def test_a_probe_that_succeeds_closes_it() -> None:
     for _ in range(THRESHOLD):
         breaker.record_failure()
     clock.advance(RESET_AFTER_S)
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
     breaker.record_success()
     assert breaker.state == "closed"
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
 
 
 def test_a_probe_that_fails_reopens_it_without_waiting_for_the_threshold() -> (
@@ -115,10 +115,10 @@ def test_a_probe_that_fails_reopens_it_without_waiting_for_the_threshold() -> (
     for _ in range(THRESHOLD):
         breaker.record_failure()
     clock.advance(RESET_AFTER_S)
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
     breaker.record_failure()
     assert breaker.state == "open"
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
 
 
 def test_a_reopened_breaker_starts_a_fresh_cooldown() -> None:
@@ -128,7 +128,7 @@ def test_a_reopened_breaker_starts_a_fresh_cooldown() -> None:
     for _ in range(THRESHOLD):
         breaker.record_failure()
     clock.advance(RESET_AFTER_S)
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
     breaker.record_failure()
     clock.advance(RESET_AFTER_S - 1)
     assert breaker.state == "open"
@@ -172,7 +172,7 @@ def _half_open_with_probe_out(clock: FrozenClock) -> CircuitBreaker:
     for _ in range(THRESHOLD):
         breaker.record_failure()
     clock.advance(RESET_AFTER_S)
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
     return breaker
 
 
@@ -181,10 +181,10 @@ def test_a_probe_that_never_reports_back_expires_after_a_cooldown() -> None:
     clock = FrozenClock()
     breaker = _half_open_with_probe_out(clock)
     clock.advance(RESET_AFTER_S - 1)
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
     clock.advance(1)
-    assert breaker.allow() is True
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is True
+    assert breaker.acquire()[0] is False
 
 
 def test_a_released_probe_lets_the_next_call_probe() -> None:
@@ -193,8 +193,8 @@ def test_a_released_probe_lets_the_next_call_probe() -> None:
     breaker = _half_open_with_probe_out(clock)
     breaker.release_probe()
     assert breaker.state == "half_open"
-    assert breaker.allow() is True
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is True
+    assert breaker.acquire()[0] is False
 
 
 def test_release_probe_leaves_the_closed_failure_run_alone() -> None:
@@ -237,6 +237,6 @@ def test_stale_probe_token_does_not_clear_newer_active_probe() -> None:
     assert active_token is not None
     assert active_token != expired_token
     breaker.release_probe(expired_token)
-    assert breaker.allow() is False
+    assert breaker.acquire()[0] is False
     breaker.release_probe(active_token)
-    assert breaker.allow() is True
+    assert breaker.acquire()[0] is True
