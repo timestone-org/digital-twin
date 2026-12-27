@@ -2,6 +2,7 @@
 
 import pytest
 
+from auth_server.apps.auth.services import matching
 from auth_server.apps.auth.services.matching import (
     DecisionReason,
     RuleView,
@@ -9,6 +10,7 @@ from auth_server.apps.auth.services.matching import (
     find_rule,
     is_redundant,
     normalize_path,
+    order_rules,
     sort_key,
 )
 
@@ -172,3 +174,48 @@ def test_only_rule_of_its_kind_is_not_redundant() -> None:
     """验证唯一存在的规则不判定为冗余。"""
     single = rule("/api/*", "GET", ("v",), priority=10)
     assert not is_redundant(single, [single])
+
+
+def test_presorted_find_and_decide_skip_resorting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证预排序路由规则匹配与判定一致且不再调用排序键函数。
+
+    Args: monkeypatch。
+    """
+    unsorted = [
+        rule("/api/v1/auth/users*", "GET", ("user:view",), priority=10),
+        rule("/api/v1/auth/users/me*", "*", (), priority=99),
+        rule("/api/v1/auth/users/me/x", "GET", ("user:manage",), priority=99),
+    ]
+    ordered = order_rules(unsorted)
+    assert ordered == tuple(sorted(unsorted, key=sort_key))
+
+    calls = 0
+
+    def fail_if_called(item: RuleView) -> tuple[int, int, str, str]:
+        """记录排序键调用次数以验证预排序路径跳过重排。
+
+        Args: item。
+        """
+        nonlocal calls
+        calls += 1
+        return sort_key(item)
+
+    monkeypatch.setattr(matching, "sort_key", fail_if_called)
+    matched = find_rule(
+        ordered,
+        path="/api/v1/auth/users/me/x",
+        method="GET",
+        is_sorted=True,
+    )
+    decision = decide(
+        ordered,
+        path="/api/v1/auth/users/me",
+        method="GET",
+        held_codes=frozenset(),
+        is_sorted=True,
+    )
+    assert matched == ordered[0]
+    assert decision.is_allowed
+    assert calls == 0

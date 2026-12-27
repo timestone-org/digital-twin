@@ -1,5 +1,6 @@
 """提供路由权限规则匹配、路径规范化与冗余判定能力。"""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from fnmatch import fnmatchcase
@@ -54,6 +55,14 @@ def sort_key(rule: RuleView) -> tuple[int, int, str, str]:
     )
 
 
+def order_rules(rules: Sequence[RuleView]) -> tuple[RuleView, ...]:
+    """按匹配优先级全序排列路由规则并返回不可变元组。
+
+    Args: rules。
+    """
+    return tuple(sorted(rules, key=sort_key))
+
+
 def normalize_path(raw: str) -> str:
     """规范化待匹配的请求路径。
 
@@ -66,15 +75,20 @@ def normalize_path(raw: str) -> str:
 
 
 def find_rule(
-    rules: list[RuleView], *, path: str, method: str
+    rules: Sequence[RuleView],
+    *,
+    path: str,
+    method: str,
+    is_sorted: bool = False,
 ) -> RuleView | None:
     """查找请求路径与方法对应的首条匹配规则。
 
-    Args: rules, path, method。
+    Args: rules, path, method, is_sorted。
     """
     target = normalize_path(path)
     upper = method.upper()
-    for rule in sorted(rules, key=sort_key):
+    ordered = rules if is_sorted else sorted(rules, key=sort_key)
+    for rule in ordered:
         if rule.http_method not in (ANY_METHOD, upper):
             continue
         if fnmatchcase(target, rule.path_pattern):
@@ -83,17 +97,18 @@ def find_rule(
 
 
 def decide(
-    rules: list[RuleView],
+    rules: Sequence[RuleView],
     *,
     path: str,
     method: str,
     held_codes: frozenset[str],
+    is_sorted: bool = False,
 ) -> Decision:
     """判定已认证用户的权限码是否允许访问目标路由。
 
-    Args: rules, path, method, held_codes。
+    Args: rules, path, method, held_codes, is_sorted。
     """
-    rule = find_rule(rules, path=path, method=method)
+    rule = find_rule(rules, path=path, method=method, is_sorted=is_sorted)
     if rule is None:
         return Decision(is_allowed=False, reason=DecisionReason.NO_RULE)
     if not rule.permission_codes:
@@ -112,7 +127,7 @@ def decide(
     )
 
 
-def is_redundant(rule: RuleView, others: list[RuleView]) -> bool:
+def is_redundant(rule: RuleView, others: Sequence[RuleView]) -> bool:
     """判断规则是否与无该规则时命中的兜底规则等效。
 
     Args: rule, others。
