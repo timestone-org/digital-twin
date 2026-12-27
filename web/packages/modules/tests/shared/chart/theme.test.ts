@@ -9,6 +9,7 @@ import {
   SERIES_VARS,
   divergingStops,
   readChartTheme,
+  readChartThemeFromStyle,
   readCssVar,
   resolveColor,
   sequentialStops,
@@ -111,6 +112,25 @@ describe('readChartTheme', () => {
     expect(readChartTheme(host)).toEqual(
       theme({ palette: ['', '', '', '', '', ''] }),
     )
+  })
+
+  /** 验证读取完整图表主题仅执行单次 getComputedStyle 查询，空样式回退为空串主题。 */
+  it('单次读取全部主题变量而非逐个触发样式计算', () => {
+    const host = document.createElement('div')
+    host.style.setProperty('--text-primary', '#112233')
+    document.body.appendChild(host)
+    const spy = vi.spyOn(window, 'getComputedStyle')
+    try {
+      const result = readChartTheme(host)
+      expect(result.text).toBe('#112233')
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(readChartThemeFromStyle(null)).toEqual(
+        theme({ palette: ['', '', '', '', '', ''] }),
+      )
+    } finally {
+      spy.mockRestore()
+      host.remove()
+    }
   })
 })
 

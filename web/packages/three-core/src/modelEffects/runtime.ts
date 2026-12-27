@@ -124,15 +124,6 @@ type LayerInstance =
       impl: HoloFloorLayer
     }
 
-/** 根据用户减少动态效果偏好返回动效速率系数。 */
-function reducedMotionScale(): number {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function')
-    return 1
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? 0.25
-    : 1
-}
-
 /** 挂载在单个已加载 GLB 模型上的特效运行时。 */
 export class ModelEffectRuntime {
   readonly group = new THREE.Group()
@@ -152,6 +143,12 @@ export class ModelEffectRuntime {
   private matchedScenario: EffectActiveScenario | null = null
   private appliedTheme: ReturnType<ModelThemeController['applyTheme']> = null
   private hasAppliedState = false
+  private motionScale = 1
+  private motionQuery: MediaQueryList | null = null
+  /** 响应系统减少动态偏好变更并同步动效速率系数。 */
+  private readonly onMotionChange = (): void => {
+    this.motionScale = this.motionQuery?.matches ? 0.25 : 1
+  }
 
   /**
    * 根据特效包在目标模型上初始化主题控制器、图层与插件实例。
@@ -178,7 +175,24 @@ export class ModelEffectRuntime {
     for (const spec of pkg.layers) this.mountLayer(spec, modelRoot)
     for (const pluginSpec of pkg.plugins)
       this.mountPlugin(pluginSpec, modelRoot)
+    if (pkg.scenarios.length > 0) {
+      this.refreshScenario()
+      this.applyLayerVisibility()
+    }
+    this.bindMotionPreference()
     modelRoot.add(this.group)
+  }
+
+  /** 绑定系统减少动态偏好监听并缓存初始动效速率系数。 */
+  private bindMotionPreference(): void {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    )
+      return
+    this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    this.motionScale = this.motionQuery.matches ? 0.25 : 1
+    this.motionQuery.addEventListener?.('change', this.onMotionChange)
   }
 
   /**
@@ -460,11 +474,8 @@ export class ModelEffectRuntime {
       const cur = this.smoothed.get(key) ?? target
       this.smoothed.set(key, cur + (target - cur) * alpha)
     }
-    if (this.pkg.scenarios.length > 0 && this.refreshScenario()) {
-      this.applyLayerVisibility()
-    }
     const worldScale = this.measureWorldScale()
-    const motion = reducedMotionScale()
+    const motion = this.motionScale
     /**
      * 读取指定变量当前平滑后的数值。
      * @param key 变量键名
@@ -515,6 +526,8 @@ export class ModelEffectRuntime {
 
   /** 释放全部图层、插件与主题资源并解除节点挂载。 */
   dispose(): void {
+    this.motionQuery?.removeEventListener?.('change', this.onMotionChange)
+    this.motionQuery = null
     for (const layer of this.layers) layer.impl.dispose()
     this.layers.length = 0
     for (const runner of this.pluginRunners) runner.dispose()
