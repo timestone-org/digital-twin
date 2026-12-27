@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 import pytest
 
+import collectwire.http as collectwire_http
 from collectwire.http import (
     HttpOptions,
     http_origin,
@@ -278,3 +279,35 @@ def test_post_body_supports_empty_arrays_and_finite_numbers() -> None:
         {"method": "POST", "body_json": "[[],1.25]"}
     )
     assert options.body() == [[], 1.25]
+
+
+def test_http_options_caches_parsed_headers_and_query_with_isolation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 HttpOptions 构造后重复读取请求头与查询参数不再重解析且互不污染。
+
+    Args: monkeypatch。
+    """
+    options = HttpOptions.from_options(
+        {
+            "headers_json": '{"X-Station": "A1"}',
+            "query_json": '{"unit": "mw"}',
+        }
+    )
+
+    def fail_reparse(_value: str) -> dict[str, str]:
+        """在缓存生效后若再次调用字符串映射解析则主动失败。
+
+        Args: _value。
+        """
+        raise AssertionError("headers/query 不应重复解析")
+
+    monkeypatch.setattr(collectwire_http, "read_string_map", fail_reparse)
+    headers = options.headers()
+    query = options.query()
+    assert headers == {"X-Station": "A1"}
+    assert query == {"unit": "mw"}
+    headers["X-Injected"] = "secret"
+    query["extra"] = "1"
+    assert options.headers() == {"X-Station": "A1"}
+    assert options.query() == {"unit": "mw"}
