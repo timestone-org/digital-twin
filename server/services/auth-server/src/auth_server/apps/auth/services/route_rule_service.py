@@ -1,7 +1,7 @@
 """提供路由权限规则管理及供鉴权使用的规则读取缓存能力。"""
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +20,7 @@ from auth_server.apps.auth.services.grant_service import (
     resolve_permission_ids,
 )
 from auth_server.apps.auth.services.identity import Operation
-from auth_server.apps.auth.services.matching import RuleView
+from auth_server.apps.auth.services.matching import RuleView, order_rules
 from auth_server.apps.auth.services.presenters import to_route_rule_out
 from lib.db import after_commit
 from lib.errors import Conflict, NotFound
@@ -37,12 +37,12 @@ class RouteRuleCache:
 
     ttl_s: float = DEFAULT_CACHE_TTL_S
     clock: Clock = utcnow
-    _rules: list[RuleView] = field(default_factory=list[RuleView])
+    _rules: tuple[RuleView, ...] = ()
     _loaded_at: datetime | None = None
     _generation: int = 0
 
-    async def rules(self, session: AsyncSession) -> list[RuleView]:
-        """获取当前有效的路由规则集合。
+    async def rules(self, session: AsyncSession) -> tuple[RuleView, ...]:
+        """获取当前有效的有序路由规则集合。
 
         Args: session。
         """
@@ -53,7 +53,7 @@ class RouteRuleCache:
                 return self._rules
         generation = self._generation
         rows = await route_rule_crud.list_enabled(session)
-        views = [_to_view(row) for row in rows]
+        views = order_rules([_to_view(row) for row in rows])
         if generation == self._generation:
             self._rules = views
             self._loaded_at = now

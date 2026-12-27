@@ -249,3 +249,33 @@ async def test_inflight_read_cannot_restore_an_invalidated_snapshot(
 
     assert [row.priority for row in await cache.rules(session)] == [120]
     assert reads == 2
+
+
+async def test_route_rule_cache_returns_presorted_immutable_tuple(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证规则缓存装载时一次性按匹配全序排序并返回不可变元组。
+
+    Args: monkeypatch。
+    """
+    low = stored_rule()
+    low.path_pattern = "/api/v1/platform/*"
+    low.priority = 10
+    high = stored_rule()
+    high.path_pattern = "/api/v1/platform/dashboards*"
+    high.priority = 80
+
+    async def list_enabled(_session: AsyncSession) -> list[RouteRule]:
+        """返回未按匹配优先级排列的规则列表。
+
+        Args: _session。
+        """
+        return [low, high]
+
+    monkeypatch.setattr(route_rule_crud, "list_enabled", list_enabled)
+    cache = RouteRuleCache(clock=FrozenClock(NOW))
+    session = cast("AsyncSession", FakeSession())
+    cached = await cache.rules(session)
+    assert isinstance(cached, tuple)
+    assert [item.priority for item in cached] == [80, 10]
+    assert await cache.rules(session) is cached

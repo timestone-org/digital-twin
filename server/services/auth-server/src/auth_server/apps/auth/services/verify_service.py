@@ -110,6 +110,7 @@ class VerifyService:
                 path=path,
                 method=method,
                 held_codes=identity.codes,
+                is_sorted=True,
             )
             if not decision.is_allowed:
                 self._log_denied(identity, path, method, decision)
