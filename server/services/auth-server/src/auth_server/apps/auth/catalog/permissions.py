@@ -1,9 +1,9 @@
-"""定义全系统权限码常量、权限目录与分组查询函数。"""
+"""定义全系统权限码常量与权限目录。"""
 
 from auth_server.apps.auth.catalog.permissions_assets import (
     build_asset_permissions,
 )
-from auth_server.apps.auth.catalog.specs import PermissionGroup, PermissionSpec
+from auth_server.apps.auth.catalog.specs import PermissionSpec
 
 USER_VIEW = "user:view"  # 查看用户与角色
 USER_MANAGE = "user:manage"  # 管理用户
@@ -524,24 +524,3 @@ ALL_CODES: frozenset[str] = frozenset(item.code for item in PERMISSIONS)
 VIEW_CODES: tuple[str, ...] = tuple(  # 全部查看档权限码
     item.code for item in PERMISSIONS if item.kind == "view"
 )
-
-
-def grouped_permissions() -> tuple[PermissionGroup, ...]:
-    """按权限分组返回已排序的权限定义列表。"""
-    order: list[str] = []
-    buckets: dict[str, list[PermissionSpec]] = {}
-    for item in PERMISSIONS:
-        if item.group_code not in buckets:
-            buckets[item.group_code] = []
-            order.append(item.group_code)
-        buckets[item.group_code].append(item)
-    return tuple(
-        PermissionGroup(
-            code=code,
-            label=buckets[code][0].group_label,
-            items=tuple(
-                sorted(buckets[code], key=lambda spec: spec.sort_order)
-            ),
-        )
-        for code in order
-    )

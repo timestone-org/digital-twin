@@ -1,6 +1,6 @@
-"""定义权限目录、内置角色、路由规则与权限分组的数据规格。"""
+"""定义权限目录、内置角色与路由规则的数据规格。"""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -35,12 +35,3 @@ class RouteRuleSpec:
     match_mode: str = "all"
     priority: int = 0
     description: str = ""
-
-
-@dataclass(frozen=True)
-class PermissionGroup:
-    """表示权限分组及其下属权限码规格。"""
-
-    code: str
-    label: str
-    items: tuple[PermissionSpec, ...] = field(default_factory=tuple)

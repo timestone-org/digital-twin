@@ -50,7 +50,6 @@ from auth_server.apps.auth.catalog.permissions import (
     USER_MANAGE,
     USER_VIEW,
     VIEW_CODES,
-    grouped_permissions,
 )
 from auth_server.apps.auth.catalog.roles import ROLE_ADMIN, ROLE_VIEWER, ROLES
 from auth_server.apps.auth.catalog.rules_assistant import ASSISTANT_RULES
@@ -66,7 +65,6 @@ from auth_server.apps.auth.catalog.rules_platform import PLATFORM_RULES
 from auth_server.apps.auth.catalog.rules_realtime import REALTIME_RULES
 from auth_server.apps.auth.catalog.rules_report import REPORT_RULES
 from auth_server.apps.auth.catalog.specs import (
-    PermissionGroup,
     PermissionSpec,
     RoleSpec,
     RouteRuleSpec,
@@ -147,9 +145,7 @@ __all__ = [
     "USER_MANAGE",
     "USER_VIEW",
     "VIEW_CODES",
-    "PermissionGroup",
     "PermissionSpec",
     "RoleSpec",
     "RouteRuleSpec",
-    "grouped_permissions",
 ]

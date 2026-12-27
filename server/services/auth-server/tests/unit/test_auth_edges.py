@@ -28,12 +28,11 @@ from auth_server.apps.auth.schemas import MeUpdateIn, RegistrationIn
 from auth_server.apps.auth.services import auth_service as auth_module
 from auth_server.apps.auth.services.api_key_service import (
     ApiKeyService,
-    SessionFactory,
     VerifiedApiKey,
 )
 from auth_server.apps.auth.services.auth_service import AuthService
 from auth_server.apps.auth.services.bounded_hasher import BoundedHasher
-from auth_server.apps.auth.services.identity import Identity
+from auth_server.apps.auth.services.identity import Identity, SessionFactory
 from auth_server.apps.auth.services.token_service import (
     RefreshGrant,
     TokenService,
@@ -75,15 +74,6 @@ class _StubTokens:
 
 class _StubApiKeys:
     """提供固定认证结果的 API 密钥服务桩。"""
-
-    async def authenticate(
-        self, _session: AsyncSession, _key: str
-    ) -> uuid.UUID:
-        """返回固定的测试用户标识。
-
-        Args: _session, _key。
-        """
-        return USER_ID
 
     async def verify_detached(
         self, _sessions: SessionFactory, _key: str
@@ -340,19 +330,27 @@ async def test_update_me_and_concurrent_rehash_edge_branches(
     """
     service = _service()
     me = _user()
-    other = _user(user_id=OTHER_ID)
+    role = Role(id=uuid.uuid4(), name="viewer", description="", is_builtin=True)
+    me.role = role
+    me.role_id = role.id
+    me.created_at = utcnow()
+    me.updated_at = utcnow()
+    identity = Identity(me, frozenset({"user:view"}), frozenset(), frozenset())
 
-    async def taken(_s: AsyncSession, _email: str) -> User:
-        """返回占用目标邮箱的用户。Args: _s, _email。"""
-        return other
-
-    monkeypatch.setattr(user_crud, "get_by_login", taken)
     with pytest.raises(Conflict):
         await service.update_me(
-            cast("AsyncSession", _FakeSession()),
-            user=me,
+            cast("AsyncSession", _FakeSession(is_conflict=True)),
+            identity=identity,
             payload=MeUpdateIn(email="other@example.com"),
         )
+
+    updated = await service.update_me(
+        cast("AsyncSession", _FakeSession()),
+        identity=identity,
+        payload=MeUpdateIn(full_name="Updated Bob"),
+    )
+    assert updated.full_name == "Updated Bob"
+    assert updated.permissions == ["user:view"]
 
     @asynccontextmanager
     async def sessions() -> AsyncIterator[AsyncSession]:

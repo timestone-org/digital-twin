@@ -223,9 +223,15 @@ def test_no_route_rule_is_redundant() -> None:
 
 
 def test_permission_groups_keep_catalog_order_and_sorting() -> None:
-    """验证分组结果保持约定分组顺序与组内排序。"""
-    groups = catalog.grouped_permissions()
-    assert [group.code for group in groups] == [
+    """验证目录权限项保持约定分组顺序与组内排序。"""
+    group_order: list[str] = []
+    buckets: dict[str, list[int]] = {}
+    for item in catalog.PERMISSIONS:
+        if item.group_code not in buckets:
+            buckets[item.group_code] = []
+            group_order.append(item.group_code)
+        buckets[item.group_code].append(item.sort_order)
+    assert group_order == [
         "user",
         "system",
         "hvac",
@@ -242,8 +248,7 @@ def test_permission_groups_keep_catalog_order_and_sorting() -> None:
         "report",
         "hierarchy",
     ]
-    for group in groups:
-        orders = [item.sort_order for item in group.items]
+    for orders in buckets.values():
         assert orders == sorted(orders)
 
 

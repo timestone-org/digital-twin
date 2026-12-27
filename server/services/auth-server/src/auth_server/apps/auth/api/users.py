@@ -14,11 +14,11 @@ from auth_server.apps.auth.catalog import (
 )
 from auth_server.apps.auth.deps import (
     get_container,
-    get_detached_identity,
+    get_detached_active_user,
     get_detached_operation,
     get_identity,
     get_session,
-    require,
+    require_codes,
     require_detached,
     require_serialized_operation,
 )
@@ -35,6 +35,8 @@ from auth_server.apps.auth.schemas import (
     UserUpdateIn,
 )
 from auth_server.apps.auth.services import (
+    ActiveUserCredentials,
+    DetachedOperation,
     Identity,
     Operation,
     grant_service,
@@ -50,9 +52,13 @@ router = APIRouter(prefix=f"{API_PREFIX}/users", tags=["user"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 MeDep = Annotated[Identity, Depends(get_identity)]
-DetachedMeDep = Annotated[Identity, Depends(get_detached_identity)]
+DetachedMeDep = Annotated[
+    ActiveUserCredentials, Depends(get_detached_active_user)
+]
 PageDep = Annotated[PageParams, Depends(page_params)]
-DetachedOperationDep = Annotated[Operation, Depends(get_detached_operation)]
+DetachedOperationDep = Annotated[
+    DetachedOperation, Depends(get_detached_operation)
+]
 
 
 def user_filters(
@@ -68,10 +74,10 @@ def user_filters(
 
 
 FiltersDep = Annotated[UserFilters, Depends(user_filters)]
-ViewDep = Annotated[Identity, Depends(require(USER_VIEW))]
-DetachedManageDep = Annotated[Identity, Depends(require_detached(USER_MANAGE))]
+ViewDep = Annotated[None, Depends(require_codes(USER_VIEW))]
+DetachedManageDep = Annotated[None, Depends(require_detached(USER_MANAGE))]
 DetachedCreateDep = Annotated[
-    Identity, Depends(require_detached(USER_MANAGE, USER_GRANT))
+    None, Depends(require_detached(USER_MANAGE, USER_GRANT))
 ]
 DeleteOperationDep = Annotated[
     Operation, Depends(require_serialized_operation(USER_DELETE))
@@ -113,7 +119,7 @@ async def update_me(
     Args: payload, session, container, identity。
     """
     updated = await container.auth.update_me(
-        session, user=identity.user, payload=payload
+        session, identity=identity, payload=payload
     )
     return ok(updated, message="资料已更新")
 
@@ -134,8 +140,8 @@ async def change_my_password(
     """
     await container.auth.change_password_with_sessions(
         container.database.session,
-        user_id=identity.user.id,
-        current_hashed_password=identity.user.hashed_password,
+        user_id=identity.user_id,
+        current_hashed_password=identity.hashed_password,
         payload=payload,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

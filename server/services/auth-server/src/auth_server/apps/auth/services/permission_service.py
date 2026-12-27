@@ -3,7 +3,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth_server.apps.auth.crud import permission_crud
-from auth_server.apps.auth.models import Permission
 from auth_server.apps.auth.schemas import (
     PermissionCatalogOut,
     PermissionGroupOut,
@@ -19,23 +18,23 @@ async def get_catalog(session: AsyncSession) -> PermissionCatalogOut:
     """
     rows = await permission_crud.list_all(session)
     items = [to_permission_out(row) for row in rows]
-    return PermissionCatalogOut(items=items, groups=_group(rows))
+    return PermissionCatalogOut(items=items, groups=_group(items))
 
 
-def _group(rows: list[Permission]) -> list[PermissionGroupOut]:
+def _group(items: list[PermissionOut]) -> list[PermissionGroupOut]:
     """按分组编码整理权限输出列表。
 
-    Args: rows。
+    Args: items。
     """
     order: list[str] = []
     buckets: dict[str, list[PermissionOut]] = {}
     labels: dict[str, str] = {}
-    for row in rows:
-        if row.group_code not in buckets:
-            buckets[row.group_code] = []
-            labels[row.group_code] = row.group_label
-            order.append(row.group_code)
-        buckets[row.group_code].append(to_permission_out(row))
+    for item in items:
+        if item.group_code not in buckets:
+            buckets[item.group_code] = []
+            labels[item.group_code] = item.group_label
+            order.append(item.group_code)
+        buckets[item.group_code].append(item)
     return [
         PermissionGroupOut(code=code, label=labels[code], items=buckets[code])
         for code in order

@@ -11,6 +11,7 @@ from auth_server.apps.auth.services.token_service import (
     TokenService,
     is_embed_session,
     parse_bearer,
+    parse_subject_uuid,
 )
 from lib.auth import JwtCodec
 from lib.errors import DependencyUnavailable
@@ -60,23 +61,24 @@ async def test_access_token_is_not_usable_as_refresh_token() -> None:
     service = make_service(InMemoryCache())
     pair = service.issue_pair(USER, now=utcnow())
     with pytest.raises(TokenInvalid):
-        await service.consume_refresh(pair.access_token)
+        await service.consume_refresh_grant(pair.access_token)
 
 
 async def test_refresh_token_can_be_consumed_once() -> None:
     """验证刷新令牌首次消费返回对应主体标识。"""
     service = make_service(InMemoryCache())
     pair = service.issue_pair(USER, now=utcnow())
-    assert await service.consume_refresh(pair.refresh_token) == USER
+    grant = await service.consume_refresh_grant(pair.refresh_token)
+    assert grant.user_id == USER
 
 
 async def test_replaying_a_consumed_refresh_token_is_rejected() -> None:
     """验证重复消费已使用的刷新令牌会被拒绝。"""
     service = make_service(InMemoryCache())
     pair = service.issue_pair(USER, now=utcnow())
-    await service.consume_refresh(pair.refresh_token)
+    await service.consume_refresh_grant(pair.refresh_token)
     with pytest.raises(RefreshTokenRejected):
-        await service.consume_refresh(pair.refresh_token)
+        await service.consume_refresh_grant(pair.refresh_token)
 
 
 class _YieldingCache(InMemoryCache):
@@ -106,11 +108,17 @@ async def test_concurrent_refreshes_of_one_token_let_only_one_through() -> None:
     service = make_service(_YieldingCache())
     pair = service.issue_pair(USER, now=utcnow())
     outcomes = await asyncio.gather(
-        service.consume_refresh(pair.refresh_token),
-        service.consume_refresh(pair.refresh_token),
+        service.consume_refresh_grant(pair.refresh_token),
+        service.consume_refresh_grant(pair.refresh_token),
         return_exceptions=True,
     )
-    assert sum(outcome == USER for outcome in outcomes) == 1
+    assert (
+        sum(
+            not isinstance(outcome, BaseException) and outcome.user_id == USER
+            for outcome in outcomes
+        )
+        == 1
+    )
     assert sum(isinstance(o, RefreshTokenRejected) for o in outcomes) == 1
 
 
@@ -119,7 +127,7 @@ async def test_a_refresh_token_with_no_lifetime_left_is_invalid() -> None:
     service = make_service(InMemoryCache())
     pair = service.issue_pair(USER, now=utcnow())
     with pytest.raises(TokenInvalid):
-        await service.consume_refresh(
+        await service.consume_refresh_grant(
             pair.refresh_token, now=utcnow() + timedelta(hours=1)
         )
 
@@ -130,7 +138,7 @@ async def test_revoked_refresh_token_is_rejected() -> None:
     pair = service.issue_pair(USER, now=utcnow())
     await service.revoke_refresh(pair.refresh_token)
     with pytest.raises(RefreshTokenRejected):
-        await service.consume_refresh(pair.refresh_token)
+        await service.consume_refresh_grant(pair.refresh_token)
 
 
 async def test_revoking_twice_is_harmless() -> None:
@@ -156,7 +164,14 @@ async def test_refresh_fails_closed_when_cache_is_unreachable() -> None:
     service = make_service(UnavailableCache())
     pair = make_service(InMemoryCache()).issue_pair(USER, now=utcnow())
     with pytest.raises(DependencyUnavailable):
-        await service.consume_refresh(pair.refresh_token)
+        await service.consume_refresh_grant(pair.refresh_token)
+
+
+def test_parse_subject_uuid_validates_subject_format() -> None:
+    """验证令牌主体解析函数接受合法 UUID 并拒绝非法文本。"""
+    assert parse_subject_uuid(str(USER)) == USER
+    with pytest.raises(TokenInvalid, match="合法标识"):
+        parse_subject_uuid("not-a-uuid")
 
 
 @pytest.mark.parametrize(

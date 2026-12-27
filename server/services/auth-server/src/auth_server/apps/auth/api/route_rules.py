@@ -15,6 +15,7 @@ from auth_server.apps.auth.deps import (
     get_operation,
     get_session,
     require,
+    require_codes,
 )
 from auth_server.apps.auth.schemas import (
     RouteRuleCreateIn,
@@ -36,7 +37,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 OperationDep = Annotated[Operation, Depends(get_operation)]
-ViewDep = Annotated[Identity, Depends(require(ROUTE_RULE_VIEW))]
+ViewDep = Annotated[None, Depends(require_codes(ROUTE_RULE_VIEW))]
 ManageDep = Annotated[Identity, Depends(require(ROUTE_RULE_MANAGE))]
 
 

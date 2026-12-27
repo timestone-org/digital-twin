@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_server.apps.auth.catalog import ROLE_MANAGE, USER_VIEW
 from auth_server.apps.auth.deps import (
     get_session,
-    require,
+    require_codes,
     require_serialized_operation,
 )
 from auth_server.apps.auth.schemas import (
@@ -18,7 +18,7 @@ from auth_server.apps.auth.schemas import (
     RolePermissionsIn,
     RoleUpdateIn,
 )
-from auth_server.apps.auth.services import Identity, Operation, role_service
+from auth_server.apps.auth.services import Operation, role_service
 from auth_server.settings import API_PREFIX
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 
@@ -27,7 +27,7 @@ router = APIRouter(prefix=f"{API_PREFIX}/roles", tags=["role"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[
-    Identity, Depends(require(USER_VIEW, ROLE_MANAGE, mode="any"))
+    None, Depends(require_codes(USER_VIEW, ROLE_MANAGE, mode="any"))
 ]
 RoleEditDep = Annotated[
     Operation, Depends(require_serialized_operation(ROLE_MANAGE))

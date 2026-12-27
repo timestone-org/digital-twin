@@ -29,7 +29,7 @@ def test_builtin_baseline_keeps_codes_the_caller_does_not_hold() -> None:
             ("system:admin", True, False, False),
         ]
     )
-    assert codes.builtin_codes > codes.all_codes
+    assert codes.builtin_codes > (codes.role_codes | codes.direct_codes)
 
 
 def test_no_rows_means_three_empty_sets() -> None:

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth_server.apps.auth.crud import role_crud, user_crud
 from auth_server.apps.auth.crud.role import DEFAULT_ORDER, SORTABLE
 from auth_server.apps.auth.errors import SelfLockout
-from auth_server.apps.auth.models import Role
+from auth_server.apps.auth.models import Role, RolePermission
 from auth_server.apps.auth.schemas import (
     RoleCreateIn,
     RoleOut,
@@ -98,10 +98,12 @@ async def create_role(
     role = Role(name=payload.name, description=payload.description)
     session.add(role)
     await _flush(session)
-    await role_crud.replace_permissions(
-        session, role_id=role.id, permission_ids=frozenset(ids.values())
-    )
-    await session.flush()
+    if ids:
+        for permission_id in sorted(ids.values()):
+            session.add(
+                RolePermission(role_id=role.id, permission_id=permission_id)
+            )
+        await session.flush()
     _audit(
         session,
         operation,
@@ -111,7 +113,7 @@ async def create_role(
             after={"name": role.name, "permissions": sorted(requested)}
         ),
     )
-    return await _present(session, role)
+    return to_role_out(role, codes=requested, user_count=0)
 
 
 async def update_role(
@@ -132,7 +134,7 @@ async def update_role(
         is_changing_name="name" in changes,
         is_changing_codes=False,
     )
-    await _assert_role_reachable(session, operation, role)
+    codes = await _assert_role_reachable(session, operation, role)
     before = {"name": role.name, "description": role.description}
     role_crud.apply_changes(role, changes)
     await _flush(session)
@@ -146,7 +148,16 @@ async def update_role(
             after={"name": role.name, "description": role.description},
         ),
     )
-    return await _present(session, role)
+    resolved_codes = (
+        codes
+        if codes is not None
+        else await role_crud.codes_of(session, role.id)
+    )
+    return to_role_out(
+        role,
+        codes=resolved_codes,
+        user_count=await user_crud.count_by_role(session, role.id),
+    )
 
 
 async def set_role_permissions(
@@ -168,20 +179,33 @@ async def set_role_permissions(
     )
     requested = frozenset(payload.codes)
     ids = await resolve_permission_ids(session, requested)
-    await _assert_role_reachable(session, operation, role)
+    current_codes = await role_crud.codes_of(session, role.id)
+    guards.assert_role_not_higher(
+        operator_codes=operation.operator.codes,
+        role_codes=current_codes,
+        is_super=operation.operator.is_super,
+    )
     guards.assert_grantable(
         operator_codes=operation.operator.codes,
         granted_codes=requested,
         is_super=operation.operator.is_super,
     )
     _assert_keeps_own_admin_capability(operation, role, requested)
-    supers_before = await count_super_admins(session)
-    before = {"permissions": sorted(await role_crud.codes_of(session, role.id))}
+    user_count = await user_crud.count_by_role(session, role.id)
+    should_check_supers = bool(current_codes - requested) and user_count > 0
+    supers_before = (
+        await count_super_admins(session) if should_check_supers else 0
+    )
+    before = {"permissions": sorted(current_codes)}
     await role_crud.replace_permissions(
         session, role_id=role.id, permission_ids=frozenset(ids.values())
     )
     await session.flush()
-    if supers_before >= 1 and await count_super_admins(session) == 0:
+    if (
+        should_check_supers
+        and supers_before >= 1
+        and await count_super_admins(session) == 0
+    ):
         raise SelfLockout(
             "这会让系统失去最后一个全权账号，不能这样改该角色的权限"
         )
@@ -192,7 +216,7 @@ async def set_role_permissions(
         role,
         audit.Change(before=before, after={"permissions": sorted(requested)}),
     )
-    return await _present(session, role)
+    return to_role_out(role, codes=requested, user_count=user_count)
 
 
 def _assert_keeps_own_admin_capability(
@@ -248,16 +272,20 @@ async def delete_role(
 
 async def _assert_role_reachable(
     session: AsyncSession, operation: Operation, role: Role
-) -> None:
-    """校验操作者有权修改目标角色。
+) -> frozenset[str] | None:
+    """校验操作者有权修改目标角色，非全权操作者时返回目标角色当前权限码。
 
     Args: session, operation, role。
     """
+    if operation.operator.is_super:
+        return None
+    codes = await role_crud.codes_of(session, role.id)
     guards.assert_role_not_higher(
         operator_codes=operation.operator.codes,
-        role_codes=await role_crud.codes_of(session, role.id),
-        is_super=operation.operator.is_super,
+        role_codes=codes,
+        is_super=False,
     )
+    return codes
 
 
 async def _require_role(session: AsyncSession, role_id: uuid.UUID) -> Role:

@@ -5,6 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 from lib.auth import PasswordHasher
 
+TIMING_DECOY = (  # 不存在凭据时用于平衡散列校验耗时的占位值
+    "$argon2id$v=19$m=65536,t=3,p=4$"
+    "AAAAAAAAAAAAAAAAAAAAAA$0000000000000000000000000000000"
+)
+
 
 class BoundedHasher:
     """提供带并发上限控制的异步口令散列器。"""

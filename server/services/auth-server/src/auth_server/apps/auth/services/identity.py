@@ -1,6 +1,8 @@
 """提供账号身份视图装配与启用中全权账号统计能力。"""
 
 import uuid
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
 from sqlalchemy import func, select, union
@@ -15,7 +17,11 @@ from auth_server.apps.auth.models import (
     UserPermission,
 )
 from auth_server.apps.auth.services.guards import is_super_admin
-from lib.errors import InfraError
+from lib.errors import InfraError, NotFound
+
+SessionFactory = Callable[  # 异步数据库会话上下文工厂类型
+    [], AbstractAsyncContextManager[AsyncSession]
+]
 
 
 @dataclass(frozen=True)
@@ -64,6 +70,27 @@ class Operation:
     operator: Identity
     source_ip: str | None = None
 
+    @property
+    def operator_id(self) -> uuid.UUID:
+        """返回操作者账号标识。"""
+        return self.operator.user.id
+
+
+@dataclass(frozen=True)
+class DetachedOperation:
+    """描述尚未加载完整身份的分离式写操作发起者与来源信息。"""
+
+    operator_id: uuid.UUID
+    source_ip: str | None = None
+
+
+@dataclass(frozen=True)
+class ActiveUserCredentials:
+    """表示启用中账号用于口令校验的最小凭据视图。"""
+
+    user_id: uuid.UUID
+    hashed_password: str
+
 
 async def load_identity(session: AsyncSession, user: User) -> Identity:
     """基于已加载的用户对象装配身份视图。
@@ -104,6 +131,19 @@ async def load_identity_by_id(
     if user is None:
         return None
     return await load_identity(session, user)
+
+
+async def require_identity(
+    session: AsyncSession, user_id: uuid.UUID
+) -> Identity:
+    """按用户 ID 加载身份视图，不存在时抛出未找到错误。
+
+    Args: session, user_id。
+    """
+    identity = await load_identity_by_id(session, user_id)
+    if identity is None:
+        raise NotFound("用户不存在")
+    return identity
 
 
 async def count_super_admins(session: AsyncSession) -> int:

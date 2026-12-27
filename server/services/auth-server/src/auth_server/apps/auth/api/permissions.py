@@ -10,17 +10,19 @@ from auth_server.apps.auth.catalog import (
     ROUTE_RULE_MANAGE,
     USER_VIEW,
 )
-from auth_server.apps.auth.deps import get_session, require
+from auth_server.apps.auth.deps import get_session, require_codes
 from auth_server.apps.auth.schemas import PermissionCatalogOut
-from auth_server.apps.auth.services import Identity, permission_service
+from auth_server.apps.auth.services import permission_service
 from auth_server.settings import API_PREFIX
 from lib.web import ApiResponse, ok
 
 router = APIRouter(prefix=f"{API_PREFIX}/permissions", tags=["permission"])
 
 CatalogReaderDep = Annotated[
-    Identity,
-    Depends(require(USER_VIEW, ROLE_MANAGE, ROUTE_RULE_MANAGE, mode="any")),
+    None,
+    Depends(
+        require_codes(USER_VIEW, ROLE_MANAGE, ROUTE_RULE_MANAGE, mode="any")
+    ),
 ]
 
 

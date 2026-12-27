@@ -8,10 +8,7 @@ from datetime import datetime
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
-from sqlalchemy.orm.attributes import (
-    InstrumentedAttribute,
-    set_committed_value,
-)
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.sql import ColumnElement
 
 from auth_server.apps.auth.models import (
@@ -44,11 +41,6 @@ class EffectivePermissions:
     role_codes: frozenset[str]
     direct_codes: frozenset[str]
     builtin_codes: frozenset[str]  # 全权判定基准码集
-
-    @property
-    def all_codes(self) -> frozenset[str]:
-        """返回角色权限与直授权限的合并码集。"""
-        return self.role_codes | self.direct_codes
 
 
 @dataclass(frozen=True)
@@ -97,6 +89,33 @@ class UserCrud(CrudBase[User]):
         )
         return result.scalars().one_or_none()
 
+    async def rotate_password_if_matches(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: uuid.UUID,
+        expected_hash: str,
+        replacement: str,
+    ) -> uuid.UUID | None:
+        """按预期旧散列条件原子更新用户密码并返回新刷新代次。
+
+        Args: session, user_id, expected_hash, replacement。
+        """
+        generation = uuid7()
+        updated = await update_matching(
+            session,
+            User,
+            (
+                User.id == user_id,
+                User.hashed_password == expected_hash,
+            ),
+            {
+                "hashed_password": replacement,
+                "refresh_generation": generation,
+            },
+        )
+        return generation if updated > 0 else None
+
     async def rotate_password(
         self, session: AsyncSession, user: User, replacement: str
     ) -> bool:
@@ -104,20 +123,13 @@ class UserCrud(CrudBase[User]):
 
         Args: session, user, replacement。
         """
-        generation = uuid7()
-        updated = await update_matching(
+        generation = await self.rotate_password_if_matches(
             session,
-            User,
-            (
-                User.id == user.id,
-                User.hashed_password == user.hashed_password,
-            ),
-            {
-                "hashed_password": replacement,
-                "refresh_generation": generation,
-            },
+            user_id=user.id,
+            expected_hash=user.hashed_password,
+            replacement=replacement,
         )
-        if updated > 0:
+        if generation is not None:
             set_committed_value(user, "hashed_password", replacement)
             set_committed_value(user, "refresh_generation", generation)
             return True
@@ -170,9 +182,7 @@ class UserCrud(CrudBase[User]):
         """
         normalized = login.strip().lower()
         result = await session.execute(
-            select(User)
-            .options(selectinload(User.role))
-            .where(
+            select(User).where(
                 or_(
                     func.lower(User.username) == normalized,
                     func.lower(User.email) == normalized,
@@ -180,22 +190,6 @@ class UserCrud(CrudBase[User]):
             )
         )
         return result.scalars().one_or_none()
-
-    async def exists_username(
-        self, session: AsyncSession, username: str
-    ) -> bool:
-        """判断用户名是否已被占用（忽略大小写）。
-
-        Args: session, username。
-        """
-        return await self._exists(session, User.username, username)
-
-    async def exists_email(self, session: AsyncSession, email: str) -> bool:
-        """判断邮箱是否已被占用（忽略大小写）。
-
-        Args: session, email。
-        """
-        return await self._exists(session, User.email, email)
 
     async def count_by_role(
         self, session: AsyncSession, role_id: uuid.UUID
@@ -293,23 +287,6 @@ class UserCrud(CrudBase[User]):
         if role_id is not None:
             statement = statement.where(User.role_id == role_id)
         return statement
-
-    @staticmethod
-    async def _exists(
-        session: AsyncSession,
-        column: InstrumentedAttribute[str],
-        value: str,
-    ) -> bool:
-        """判断指定文本列是否存在忽略大小写匹配的用户记录。
-
-        Args: session, column, value。
-        """
-        result = await session.execute(
-            select(func.count())
-            .select_from(User)
-            .where(func.lower(column) == value.strip().lower())
-        )
-        return int(result.scalar_one()) > 0
 
 
 def _try_parse_uuid(raw: str) -> uuid.UUID | None:

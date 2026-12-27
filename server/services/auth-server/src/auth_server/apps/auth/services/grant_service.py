@@ -1,7 +1,7 @@
 """提供角色改派、覆盖式直权设置与授权写入前校验能力。"""
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +27,7 @@ from auth_server.apps.auth.services.identity import (
     Operation,
     count_super_admins,
     load_identity,
+    require_identity,
 )
 from auth_server.apps.auth.services.presenters import to_user_detail
 from lib.errors import Conflict, NotFound, ValidationFailed
@@ -65,7 +66,7 @@ async def assign_role(
 
     Args: session, operation, user_id, payload。
     """
-    target = await _require_identity(session, user_id)
+    target = await require_identity(session, user_id)
     role = await role_crud.get(session, payload.role_id)
     if role is None:
         raise NotFound("角色不存在")
@@ -98,7 +99,7 @@ async def assign_role(
             source_ip=operation.source_ip,
         ),
     )
-    return to_user_detail(await load_identity(session, target.user))
+    return to_user_detail(replace(target, role_codes=new_role_codes))
 
 
 async def set_direct_permissions(
@@ -112,9 +113,9 @@ async def set_direct_permissions(
 
     Args: session, operation, user_id, payload。
     """
-    target = await _require_identity(session, user_id)
+    target = await require_identity(session, user_id)
     requested = frozenset(payload.codes)
-    ids = await _resolve_codes(session, requested)
+    ids = await resolve_permission_ids(session, requested)
     await _assert_grant_allowed(
         session,
         operation,
@@ -144,23 +145,13 @@ async def set_direct_permissions(
             source_ip=operation.source_ip,
         ),
     )
-    return to_user_detail(await load_identity(session, target.user))
+    return to_user_detail(replace(target, direct_codes=requested))
 
 
 async def resolve_permission_ids(
     session: AsyncSession, codes: frozenset[str]
 ) -> dict[str, uuid.UUID]:
-    """将权限码集合解析为权限 ID 映射。
-
-    Args: session, codes。
-    """
-    return await _resolve_codes(session, codes)
-
-
-async def _resolve_codes(
-    session: AsyncSession, codes: frozenset[str]
-) -> dict[str, uuid.UUID]:
-    """校验并查询权限码对应的权限 ID 映射。
+    """校验并将权限码集合解析为权限 ID 映射。
 
     Args: session, codes。
     """
@@ -245,16 +236,3 @@ async def _assert_keeps_a_super_admin(
         super_admin_count=await count_super_admins(session),
         action=action,
     )
-
-
-async def _require_identity(
-    session: AsyncSession, user_id: uuid.UUID
-) -> Identity:
-    """按用户 ID 加载身份视图，不存在时报错。
-
-    Args: session, user_id。
-    """
-    user = await user_crud.get_with_role(session, user_id)
-    if user is None:
-        raise NotFound("用户不存在")
-    return await load_identity(session, user)
