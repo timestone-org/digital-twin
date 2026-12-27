@@ -45,20 +45,33 @@ class _SlotMeta:
 
 @dataclass(frozen=True)
 class _ProbeContext:
-    """封装单轮绑定探测所需的目录、客户端、预读台账与时钟。"""
+    """封装单轮绑定探测所需的目录、客户端、鉴权头、预读台账与时钟。"""
 
     catalog: Catalog
     client: httpx.AsyncClient
     dataset_batch: Mapping[str, dict[str, Any]]
     dataset_error: dict[str, object] | None
     now_ms: int
+    authorization: str | None = None
 
 
 async def _read(
-    catalog: Catalog, client: httpx.AsyncClient, args: Execute
+    catalog: Catalog,
+    client: httpx.AsyncClient,
+    args: Execute,
+    *,
+    authorization: str | None = None,
 ) -> Outcome:
-    """通过目录与网关执行单次只读操作。Args: catalog, client, args。"""
-    return await request_operation(client, catalog.lookup(args.operation), args)
+    """通过目录与网关执行单次只读操作。
+
+    Args: catalog, client, args, authorization。
+    """
+    return await request_operation(
+        client,
+        catalog.lookup(args.operation),
+        args,
+        authorization=authorization,
+    )
 
 
 def _data(out: Outcome) -> Any:
@@ -178,7 +191,12 @@ async def _sample_point(
         operation="collection.get_latest_history",
         query={"node_key": key},
     )
-    out = await _read(context.catalog, context.client, args)
+    out = await _read(
+        context.catalog,
+        context.client,
+        args,
+        authorization=context.authorization,
+    )
     if out.has_failed:
         return _failed(out)
     data = cast(dict[str, Any], _data(out) or {})
@@ -230,10 +248,12 @@ async def _prefetch_datasets(
     catalog: Catalog,
     client: httpx.AsyncClient,
     bindings: Sequence[Mapping[str, Any]],
+    *,
+    authorization: str | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, object] | None]:
     """按表编码去重并通过批量最新值接口一次性预取本页台账样本。
 
-    Args: catalog, client, bindings。
+    Args: catalog, client, bindings, authorization。
     """
     codes: list[str] = []
     for binding in bindings:
@@ -254,6 +274,7 @@ async def _prefetch_datasets(
                 operation="ledger.read_batch_latest",
                 body={"codes": cast(list[JsonValue], chunk)},
             ),
+            authorization=authorization,
         )
         if out.has_failed:
             return {}, _failed(out)
@@ -306,7 +327,7 @@ def _matches_entity(meta: _SlotMeta | None, target: str) -> bool:
 
 def _matches_field(field_key: str, target: str) -> bool:
     """判断绑定槽键是否命中精确或前缀过滤条件。Args: field_key, target。"""
-    return field_key == target or field_key.startswith(target)
+    return field_key.startswith(target)
 
 
 def _select_bindings(
@@ -370,10 +391,11 @@ async def probe_node(
     *,
     deadline_s: float | None = None,
     options: ProbeOptions | None = None,
+    authorization: str | None = None,
 ) -> dict[str, object]:
     """按分页与过滤条件核对节点绑定并汇总槽位状态。
 
-    Args: catalog, client, node, deadline_s, options。
+    Args: catalog, client, node, deadline_s, options, authorization。
     """
     probe_options = options or ProbeOptions()
     bindings = cast(list[dict[str, Any]], node.get("bindings") or [])
@@ -396,7 +418,7 @@ async def probe_node(
     try:
         async with asyncio.timeout_at(deadline_s):
             dataset_batch, dataset_error = await _prefetch_datasets(
-                catalog, client, page
+                catalog, client, page, authorization=authorization
             )
             context = _ProbeContext(
                 catalog=catalog,
@@ -404,6 +426,7 @@ async def probe_node(
                 dataset_batch=dataset_batch,
                 dataset_error=dataset_error,
                 now_ms=current_ms,
+                authorization=authorization,
             )
             await _probe_page_slots(page, context, meta_by_key, result)
     except (TimeoutError, httpx.TimeoutException):

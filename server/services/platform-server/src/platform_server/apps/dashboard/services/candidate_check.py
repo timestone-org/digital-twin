@@ -36,6 +36,10 @@ from platform_server.apps.dashboard.services.candidate_refs import (
     check_interactions,
     make_issue,
 )
+from platform_server.apps.dashboard.services.candidate_rules import (
+    extract_delta_impacts,
+    shared_style_multi_node_impacts,
+)
 from platform_server.apps.dashboard.services.dashboard_service import (
     require_dashboard,
 )
@@ -158,31 +162,18 @@ def _collect_style_impacts(
 
     Args: delta, impacts, warnings。
     """
-    for value in delta.values():
-        impact = (
-            cast(dict[str, Any], value).get("impact")
-            if isinstance(value, dict)
-            else None
+    extracted = extract_delta_impacts(delta)
+    impacts.extend(extracted)
+    warnings.extend(
+        make_issue(
+            f"twin2d.styles[{item.style_id}]",
+            "shared_style_multi_node_impact",
+            f"共享样式 {item.style_id} 的修改将同时影响 "
+            f"{item.affected_node_count} 台设备",
+            severity="warning",
         )
-        if not isinstance(impact, dict):
-            continue
-        typed = cast(dict[str, object], impact)
-        impacts.append(typed)
-        count = typed.get("affected_node_count")
-        if (
-            typed.get("scope") == "shared_style"
-            and isinstance(count, int)
-            and count > 1
-        ):
-            style_id = str(typed.get("style_id") or "")
-            warnings.append(
-                make_issue(
-                    f"twin2d.styles[{style_id}]",
-                    "shared_style_multi_node_impact",
-                    f"共享样式 {style_id} 的修改将同时影响 {count} 台设备",
-                    severity="warning",
-                )
-            )
+        for item in shared_style_multi_node_impacts(extracted)
+    )
 
 
 @dataclass

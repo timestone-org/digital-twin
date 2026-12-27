@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import struct
 import uuid
@@ -15,6 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
+from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import Conflict, NotFound, PermissionDenied
@@ -438,6 +440,49 @@ def test_png_visual_diff_filters_and_mismatch() -> None:
     assert mismatch.is_dimension_mismatch is True
     invalid = compare_png_images(b"not-a-png", b"other")
     assert invalid.is_identical is False
+    jpeg_buffer = io.BytesIO()
+    Image.new("RGB", (4, 3), color=(10, 20, 30)).save(
+        jpeg_buffer, format="JPEG"
+    )
+    assert decode_png_pixels(jpeg_buffer.getvalue()) is None
+    assert decode_png_pixels(b"\x89PNG\r\n\x1a\ncorrupt") is None
+    assert compare_png_images(b"bad", b"bad").is_identical is True
+    palette_buffer = io.BytesIO()
+    Image.new("P", (4, 3)).save(palette_buffer, format="PNG")
+    palette_dec = decode_png_pixels(palette_buffer.getvalue())
+    assert palette_dec is not None
+    assert palette_dec[:3] == (4, 3, 4)
+    within_tol = _build_png(
+        4, 3, (10, 20, 30, 255), pixel_override=(0, 0, (12, 20, 30, 255))
+    )
+    tol_diff = compare_png_images(
+        _build_png(4, 3, (10, 20, 30, 255)), within_tol, channel_tolerance=2
+    )
+    assert tol_diff.diff_pixels == 0
+    assert tol_diff.is_identical is True
+    filter_zero = _build_png(4, 3, (10, 20, 30, 255), filter_type=0)
+    filter_one = _build_png(4, 3, (10, 20, 30, 255), filter_type=1)
+    assert compare_png_images(filter_zero, filter_one).is_identical is True
+    ihdr_data = struct.pack(">IIBBBBB", 4, 3, 8, 6, 0, 0, 0)
+    partial_idat = zlib.compress(b"\x00" + b"\x00" * 16)[:6]
+
+    def _raw_chunk(chunk_type: bytes, data: bytes) -> bytes:
+        """封装单个 PNG 块用于畸形流解码回归测试。Args: chunk_type, data。"""
+        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return (
+            struct.pack(">I", len(data))
+            + chunk_type
+            + data
+            + struct.pack(">I", crc)
+        )
+
+    malformed_multi_idat = (
+        b"\x89PNG\r\n\x1a\n"
+        + _raw_chunk(b"IHDR", ihdr_data)
+        + _raw_chunk(b"IDAT", partial_idat)
+        + _raw_chunk(b"!!!!", b"bad")
+    )
+    assert decode_png_pixels(malformed_multi_idat) is None
 
 
 @pytest.mark.asyncio

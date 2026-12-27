@@ -1,6 +1,7 @@
 """验证远程 MCP 的发现、协议校验、权限转发与预览契约。"""
 
 import asyncio
+import base64
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +16,7 @@ from platform_server.apps.dashboard.services.module_catalog import (
     load_module_catalog,
 )
 from platform_server.apps.dashboard.services.node_edits import EditBatch
+from platform_server.apps.mcp import api as mcp_api
 from platform_server.apps.mcp import preview, tools
 from platform_server.apps.mcp.candidates import candidate
 from platform_server.apps.mcp.catalog import Catalog
@@ -25,6 +27,7 @@ from platform_server.apps.mcp.manual import (
     module_manual,
 )
 from platform_server.apps.mcp.tools import ToolContext, invoke
+from platform_server.deps import REQUIRED_CODES_ATTR, get_caller
 from platform_server.settings import API_PREFIX, Settings
 
 URL = f"{API_PREFIX}/mcp"  # MCP 服务入口路径
@@ -367,8 +370,9 @@ async def test_render_returns_browser_bytes_and_saved_version(
 ) -> None:
     """验证预览渲染返回图像字节、版本信息且隔离敏感环境。Args: monkeypatch。"""
     png = b"\x89PNG\r\n\x1a\nfixture"
+    packet = json.dumps({"png": base64.b64encode(png).decode("ascii")}).encode()
     process = AsyncMock()
-    process.communicate.return_value = (png, None)
+    process.communicate.return_value = (packet, None)
     process.returncode = 0
     spawn = AsyncMock(return_value=process)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
@@ -377,8 +381,10 @@ async def test_render_returns_browser_bytes_and_saved_version(
     payload = json.loads(process.communicate.await_args.args[0])
     assert (payload["width"], payload["height"]) == (3840, 2160)
     assert "PLATFORM_POSTGRES_PASSWORD" not in spawn.await_args.kwargs["env"]
+    assert len(content) == 2
     assert "12" in content[0]["text"]
     assert content[1]["mimeType"] == "image/png"
+    assert base64.b64decode(str(content[1]["data"])) == png
     process.returncode = 1
     with pytest.raises(ValueError, match="渲染失败"):
         await preview.render({"row_version": 13}, "4k", "http://edge")
@@ -632,3 +638,80 @@ def test_discovery_and_reference_only_asset_return(catalog: Catalog) -> None:
     assert assets_by_reference("data:image/png;base64,YQ==")[
         "asset_ref"
     ].startswith("sha256:")
+
+
+@pytest.mark.parametrize(
+    ("raw_output", "expected_message"),
+    [
+        (b"[]", "有效渲染结果"),
+        (b'{"error": "\\u8282\\u70b9\\u4e0d\\u53ef\\u89c1"}', "节点不可见"),
+        (b'{"png": 123}', "未返回 PNG"),
+        (
+            json.dumps(
+                {"png": base64.b64encode(b"not-a-png").decode("ascii")}
+            ).encode(),
+            "未返回 PNG",
+        ),
+    ],
+)
+async def test_render_unified_json_envelope_rejects_malformed_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+    raw_output: bytes,
+    expected_message: str,
+) -> None:
+    """验证统一 JSON 渲染协议对非法包体、错误字段与非 PNG 字节均拒绝。
+
+    Args: monkeypatch, raw_output, expected_message。
+    """
+    process = AsyncMock()
+    process.communicate.return_value = (raw_output, None)
+    process.returncode = 0
+    monkeypatch.setattr(
+        asyncio, "create_subprocess_exec", AsyncMock(return_value=process)
+    )
+    with pytest.raises(ValueError, match=expected_message):
+        await preview.render({"row_version": 12}, "1080p", "http://edge")
+
+
+def test_mcp_post_route_declares_single_require_guard_and_caller_dep() -> None:
+    """验证 POST /mcp 仅挂一次路由级鉴权依赖且参数直接复用 get_caller。"""
+    post_route = next(
+        route
+        for route in mcp_api.router.routes
+        if getattr(route, "path", "") == URL
+        and "POST" in (getattr(route, "methods", None) or set())
+    )
+    deps = list(post_route.dependant.dependencies)
+    require_deps = [
+        dep for dep in deps if hasattr(dep.call, REQUIRED_CODES_ATTR)
+    ]
+    caller_deps = [dep for dep in deps if dep.call is get_caller]
+    assert len(require_deps) == 1
+    assert len(caller_deps) == 1
+
+
+async def test_legacy_validation_compatibility_branch_preserved(
+    catalog: Catalog,
+) -> None:
+    """验证外部客户端通过 platform_write 调用只读校验接口的兼容分支保留。
+
+    Args: catalog。
+    """
+
+    def target(_request: httpx.Request) -> httpx.Response:
+        """返回模拟校验通过响应。Args: _request。"""
+        return httpx.Response(200, json={"data": {"valid": True}})
+
+    async with httpx.AsyncClient(
+        base_url="http://edge", transport=httpx.MockTransport(target)
+    ) as client:
+        context = ToolContext(catalog, client, asyncio.Semaphore(1))
+        reply = await invoke(
+            context,
+            "platform_write",
+            {
+                "operation": "reports.validate",
+                "body": {"doc_json": {}, "sources": [], "metrics": []},
+            },
+        )
+    assert reply["isError"] is False

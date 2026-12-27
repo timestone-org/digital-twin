@@ -16,11 +16,13 @@ from platform_server.apps.dashboard.schemas.snapshot import (
     CandidateInteractionRefOut,
     CandidateIssueOut,
 )
+from platform_server.apps.dashboard.services.candidate_rules import (
+    inspect_interaction_rule,
+)
 from platform_server.apps.dashboard.services.drafts import BindingDraft
 from platform_server.apps.dataset.services import record_read
 
 _DATASET_KEY_PARTS = 3  # 台账键分段数（ds:<code>:<column>）
-_NODE_TARGET_ACTIONS = frozenset({"show", "hide", "toggle"})  # 节点显隐动作
 
 
 def make_issue(
@@ -106,86 +108,6 @@ async def check_dataset_bindings(
             )
 
 
-def _node_ref_exists(
-    raw: object, node_ids: set[uuid.UUID], client_keys: set[str]
-) -> tuple[bool, str | None]:
-    """判断联动节点引用是否命中候选节点集合。
-
-    Args: raw, node_ids, client_keys。
-    """
-    if not isinstance(raw, str) or not raw.strip():
-        return False, None
-    text = raw.strip()
-    if text in client_keys:
-        return True, text
-    try:
-        return uuid.UUID(text) in node_ids, text
-    except ValueError:
-        return False, text
-
-
-def _set_active_targets(
-    action: Mapping[str, Any], path: str
-) -> list[tuple[str, object]]:
-    """提取 setActive 联动动作中各分组的目标节点列表。Args: action, path。"""
-    groups = action.get("groups")
-    if not isinstance(groups, list):
-        return []
-    found: list[tuple[str, object]] = []
-    for group_index, group in enumerate(cast(list[object], groups)):
-        raw_items = (
-            cast(dict[str, Any], group).get("targets")
-            if isinstance(group, dict)
-            else None
-        )
-        if isinstance(raw_items, list):
-            found.extend(
-                (f"{path}.groups[{group_index}].targets[{t_index}]", item)
-                for t_index, item in enumerate(cast(list[object], raw_items))
-            )
-    return found
-
-
-def _collect_rule_targets(
-    action: Mapping[str, Any], path: str
-) -> tuple[list[tuple[str, object]], list[tuple[str, object]]]:
-    """提取单条联动动作中的本屏节点目标与跨屏大屏目标列表。
-
-    Args: action, path。
-    """
-    kind = str(action.get("type") or "")
-    node_targets: list[tuple[str, object]] = []
-    dash_targets: list[tuple[str, object]] = []
-    if kind in _NODE_TARGET_ACTIONS:
-        raw_targets = action.get("targets")
-        items = (
-            cast(list[object], raw_targets)
-            if isinstance(raw_targets, list)
-            else []
-        )
-        node_targets = [
-            (f"{path}.targets[{i}]", v) for i, v in enumerate(items)
-        ]
-    elif kind == "setActive":
-        node_targets = _set_active_targets(action, path)
-    elif kind == "openModal":
-        node_targets = [(f"{path}.target", action.get("target"))]
-    elif kind == "navigate":
-        dash_targets = [(f"{path}.target", action.get("target"))]
-    elif kind == "navigateByValue":
-        routes = action.get("routes")
-        items = cast(list[object], routes) if isinstance(routes, list) else []
-        dash_targets = [
-            (
-                f"{path}.routes[{index}].target",
-                cast(dict[str, Any], route).get("target"),
-            )
-            for index, route in enumerate(items)
-            if isinstance(route, dict)
-        ]
-    return node_targets, dash_targets
-
-
 def _parse_dashboard_targets(
     dash_targets: Sequence[tuple[str, object]],
     blocking: list[CandidateIssueOut],
@@ -229,7 +151,7 @@ def _check_single_interaction_rule(
     index: int,
     rule: Mapping[str, Any],
     *,
-    node_ids: set[uuid.UUID],
+    node_id_texts: set[str],
     client_keys: set[str],
     blocking: list[CandidateIssueOut],
     target_dash_uuids: set[uuid.UUID],
@@ -237,52 +159,37 @@ def _check_single_interaction_rule(
 ) -> CandidateInteractionRefOut:
     """核对单条联动规则中的本屏触发/目标节点与跨屏大屏引用。
 
-    Args: index, rule, node_ids, client_keys, blocking, target_dash_uuids,
-        pending_checks。
+    Args: index, rule, node_id_texts, client_keys, blocking,
+        target_dash_uuids, pending_checks。
     """
     rule_path = f"chrome_json.interactions[{index}]"
-    source_node_id: str | None = None
-    source = rule.get("source")
-    if isinstance(source, dict):
-        is_hit, source_node_id = _node_ref_exists(
-            cast(dict[str, Any], source).get("nodeId"), node_ids, client_keys
+    checked = inspect_interaction_rule(
+        index, rule, node_ids=node_id_texts, client_keys=client_keys
+    )
+    if checked.has_source and checked.is_source_missing:
+        blocking.append(
+            make_issue(
+                f"{rule_path}.source.nodeId",
+                "interaction_source_node_not_found",
+                f"联动触发节点不存在：{checked.source_ref or '<空>'}",
+            )
         )
-        if not is_hit:
-            blocking.append(
-                make_issue(
-                    f"{rule_path}.source.nodeId",
-                    "interaction_source_node_not_found",
-                    f"联动触发节点不存在：{source_node_id or '<空>'}",
-                )
+    for field_path, text in checked.missing_target_nodes:
+        blocking.append(
+            make_issue(
+                field_path,
+                "interaction_target_node_not_found",
+                f"联动目标节点不存在：{text or '<空>'}",
             )
-    action = rule.get("action")
-    action_body = (
-        cast(dict[str, Any], action) if isinstance(action, dict) else {}
-    )
-    node_targets, dash_targets = _collect_rule_targets(
-        action_body, f"{rule_path}.action"
-    )
-    resolved_nodes: list[str] = []
-    for field_path, raw_target in node_targets:
-        is_hit, text = _node_ref_exists(raw_target, node_ids, client_keys)
-        if text is not None:
-            resolved_nodes.append(text)
-        if not is_hit:
-            blocking.append(
-                make_issue(
-                    field_path,
-                    "interaction_target_node_not_found",
-                    f"联动目标节点不存在：{text or '<空>'}",
-                )
-            )
+        )
     resolved_dashes = _parse_dashboard_targets(
-        dash_targets, blocking, target_dash_uuids, pending_checks
+        checked.dashboard_targets, blocking, target_dash_uuids, pending_checks
     )
     return CandidateInteractionRefOut(
         rule_index=index,
-        action_type=str(action_body.get("type") or ""),
-        source_node_id=source_node_id,
-        target_node_ids=resolved_nodes,
+        action_type=checked.action_type,
+        source_node_id=checked.source_ref,
+        target_node_ids=list(checked.target_node_refs),
         target_dashboard_ids=resolved_dashes,
     )
 
@@ -315,6 +222,7 @@ async def check_interactions(
     refs: list[CandidateInteractionRefOut] = []
     target_dash_uuids: set[uuid.UUID] = set()
     pending_checks: list[tuple[str, uuid.UUID]] = []
+    node_id_texts = {str(node_id) for node_id in node_ids}
     for index, raw_rule in enumerate(cast(list[object], raw_rules)):
         if not isinstance(raw_rule, dict):
             blocking.append(
@@ -329,7 +237,7 @@ async def check_interactions(
             _check_single_interaction_rule(
                 index,
                 cast(dict[str, Any], raw_rule),
-                node_ids=node_ids,
+                node_id_texts=node_id_texts,
                 client_keys=client_keys,
                 blocking=blocking,
                 target_dash_uuids=target_dash_uuids,

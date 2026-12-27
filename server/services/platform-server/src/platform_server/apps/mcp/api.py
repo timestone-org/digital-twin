@@ -14,6 +14,7 @@ from lib.logging import current_traceparent, get_logger, parse_traceparent
 from platform_server.apps.mcp.catalog import Catalog
 from platform_server.apps.mcp.external_services import ExternalSchemaCache
 from platform_server.apps.mcp.feedback import InputIssue, failure
+from platform_server.apps.mcp.gateway import build_mcp_http_client
 from platform_server.apps.mcp.permissions import route_guards
 from platform_server.apps.mcp.tools import (
     TOOL_BUDGET,
@@ -21,7 +22,7 @@ from platform_server.apps.mcp.tools import (
     definitions,
     invoke,
 )
-from platform_server.deps import get_container, require
+from platform_server.deps import get_caller, get_container, require
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(
@@ -73,6 +74,17 @@ def _error(
         },
         status_code=status,
     )
+
+
+def _http_client(request: Request) -> httpx.AsyncClient | None:
+    """读取应用级共享无鉴权边缘 HTTP 客户端，未挂载或已关闭时返回空。
+
+    Args: request。
+    """
+    client = getattr(request.app.state, "mcp_http_client", None)
+    if isinstance(client, httpx.AsyncClient) and not client.is_closed:
+        return client
+    return None
 
 
 def _external_cache(request: Request) -> ExternalSchemaCache:
@@ -186,7 +198,7 @@ async def _message(request: Request) -> Rpc | Response:
 )
 async def mcp(
     request: Request,
-    caller: Annotated[CallerContext, Depends(require())],
+    caller: Annotated[CallerContext, Depends(get_caller)],
 ) -> Response:
     """处理单条 JSON-RPC 消息。Args: request, caller。"""
     if denied := _transport_check(request):
@@ -239,42 +251,60 @@ async def _dispatch(
             return _error(rpc.id, -32601, "未实现该方法")
 
 
+async def _invoke_with_client(
+    request: Request,
+    caller: CallerContext,
+    call: ToolCall,
+    client: httpx.AsyncClient,
+    authorization: str,
+) -> dict[str, object]:
+    """使用指定无默认凭据客户端按请求透传鉴权头并执行目标工具。
+
+    Args: request, caller, call, client, authorization。
+    """
+    cache = _external_cache(request)
+    extra = await cache.load(client)
+    catalog = _catalog(
+        request, extra_schemas=extra, cache_version=cache.version
+    )
+    context = ToolContext(
+        catalog,
+        client,
+        request.app.state.mcp_preview_slots,
+        get_container(request).module_catalog,
+        caller=caller,
+        authorization=authorization,
+    )
+    try:
+        async with asyncio.timeout(TOOL_BUDGET):
+            return await invoke(context, call.name, call.arguments)
+    except (
+        ValidationError,
+        InputIssue,
+        AppError,
+        TimeoutError,
+        httpx.RequestError,
+        OSError,
+        ValueError,
+    ) as error:
+        return _tool_failure(error, call, catalog)
+
+
 async def _call(
     request: Request, caller: CallerContext, call: ToolCall
 ) -> dict[str, object]:
     """构造工具执行上下文并调用目标工具。Args: request, caller, call。"""
+    authorization = request.headers["authorization"]
+    shared = _http_client(request)
+    if shared is not None:
+        return await _invoke_with_client(
+            request, caller, call, shared, authorization
+        )
     edge = str(get_container(request).settings.mcp_edge_url)
-    cache = _external_cache(request)
-    async with httpx.AsyncClient(
-        base_url=edge,
-        trust_env=False,
-        timeout=16,
-        headers={"Authorization": request.headers["authorization"]},
-    ) as client:
-        extra = await cache.load(client)
-        catalog = _catalog(
-            request, extra_schemas=extra, cache_version=cache.version
+    async with build_mcp_http_client(edge) as client:
+        return await _invoke_with_client(
+            request, caller, call, client, authorization
         )
-        context = ToolContext(
-            catalog,
-            client,
-            request.app.state.mcp_preview_slots,
-            get_container(request).module_catalog,
-            caller=caller,
-        )
-        try:
-            async with asyncio.timeout(TOOL_BUDGET):
-                return await invoke(context, call.name, call.arguments)
-        except (
-            ValidationError,
-            InputIssue,
-            AppError,
-            TimeoutError,
-            httpx.RequestError,
-            OSError,
-            ValueError,
-        ) as error:
-            return _tool_failure(error, call, catalog)
 
 
 def _tool_failure(

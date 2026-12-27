@@ -1,25 +1,20 @@
-"""纯标准库 PNG 解码与确定性像素视觉回归对比辅助模块（DT-16）。"""
+"""PNG 像素解码与确定性视觉回归对比辅助模块（DT-16）。"""
 
 from __future__ import annotations
 
 import hashlib
-import struct
-import zlib
+import io
 from dataclasses import dataclass
 
+import numpy as np
+from PIL import Image, UnidentifiedImageError
+
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"  # PNG 文件魔数前缀
-_IHDR_SIZE = 13  # PNG IHDR 块固定字节长度
-_SUPPORTED_BIT_DEPTH = 8  # 支持解码的像素位深
-_FILTER_NONE = 0  # PNG 无滤波类型
-_FILTER_SUB = 1  # PNG Sub 滤波类型
-_FILTER_UP = 2  # PNG Up 滤波类型
-_FILTER_AVERAGE = 3  # PNG Average 滤波类型
-_FILTER_PAETH = 4  # PNG Paeth 滤波类型
-_COLOR_CHANNELS: dict[int, int] = {  # PNG 色彩类型对应每像素通道数
-    0: 1,
-    2: 3,
-    4: 2,
-    6: 4,
+_MODE_CHANNELS: dict[str, int] = {  # 标准像素模式对应通道数
+    "L": 1,
+    "LA": 2,
+    "RGB": 3,
+    "RGBA": 4,
 }
 
 
@@ -56,118 +51,107 @@ class VisualDiffSummary:
         }
 
 
-def _paeth(left: int, upper: int, upper_left: int) -> int:
-    """计算 PNG Paeth 滤波预测值。Args: left, upper, upper_left。"""
-    estimate = left + upper - upper_left
-    dist_left = abs(estimate - left)
-    dist_upper = abs(estimate - upper)
-    dist_diag = abs(estimate - upper_left)
-    if dist_left <= dist_upper and dist_left <= dist_diag:
-        return left
-    if dist_upper <= dist_diag:
-        return upper
-    return upper_left
-
-
-def _unfilter_byte(
-    filter_type: int,
-    raw_byte: int,
-    left: int,
-    upper: int,
-    upper_left: int,
-) -> int:
-    """按 PNG 滤波类型还原单个字节。
-
-    Args: filter_type, raw_byte, left, upper, upper_left。
-    """
-    if filter_type == _FILTER_NONE:
-        return raw_byte
-    if filter_type == _FILTER_SUB:
-        return (raw_byte + left) & 0xFF
-    if filter_type == _FILTER_UP:
-        return (raw_byte + upper) & 0xFF
-    if filter_type == _FILTER_AVERAGE:
-        return (raw_byte + ((left + upper) >> 1)) & 0xFF
-    if filter_type == _FILTER_PAETH:
-        return (raw_byte + _paeth(left, upper, upper_left)) & 0xFF
-    raise ValueError(f"不支持的 PNG 滤波类型 {filter_type}")
-
-
-def _unfilter_scanline(
-    filter_type: int,
-    raw_row: bytes,
-    prev_row: bytes,
-    bpp: int,
-) -> bytes:
-    """对单条 PNG 扫描行执行反滤波还原像素字节。
-
-    Args: filter_type, raw_row, prev_row, bpp。
-    """
-    length = len(raw_row)
-    out = bytearray(length)
-    for byte_index in range(length):
-        left = out[byte_index - bpp] if byte_index >= bpp else 0
-        upper = prev_row[byte_index]
-        upper_left = prev_row[byte_index - bpp] if byte_index >= bpp else 0
-        out[byte_index] = _unfilter_byte(
-            filter_type, raw_row[byte_index], left, upper, upper_left
-        )
-    return bytes(out)
-
-
 def decode_png_pixels(png_bytes: bytes) -> tuple[int, int, int, bytes] | None:
-    """解码 8-bit 非交错 PNG 为 `(width, height, channels, raw_pixels)`。
+    """解码 PNG 字节流为 `(width, height, channels, raw_pixels)`。
 
     Args: png_bytes。
     """
     if not png_bytes.startswith(_PNG_SIGNATURE):
         return None
-    offset = len(_PNG_SIGNATURE)
-    width = height = bit_depth = color_type = interlace = 0
-    idat_chunks: list[bytes] = []
-    while offset + 8 <= len(png_bytes):
-        chunk_len, chunk_type = struct.unpack(
-            ">I4s", png_bytes[offset : offset + 8]
-        )
-        data_start = offset + 8
-        data_end = data_start + chunk_len
-        if data_end + 4 > len(png_bytes):
-            return None
-        chunk_data = png_bytes[data_start:data_end]
-        if chunk_type == b"IHDR" and len(chunk_data) == _IHDR_SIZE:
-            width, height, bit_depth, color_type, _, _, interlace = (
-                struct.unpack(">IIBBBBB", chunk_data)
-            )
-        elif chunk_type == b"IDAT":
-            idat_chunks.append(chunk_data)
-        elif chunk_type == b"IEND":
-            break
-        offset = data_end + 4
-    channels = _COLOR_CHANNELS.get(color_type)
-    if (
-        width <= 0
-        or height <= 0
-        or bit_depth != _SUPPORTED_BIT_DEPTH
-        or interlace != 0
-        or channels is None
+    try:
+        with Image.open(io.BytesIO(png_bytes)) as opened:
+            if opened.format != "PNG":
+                return None
+            width, height = opened.size
+            if width <= 0 or height <= 0:
+                return None
+            channels = _MODE_CHANNELS.get(opened.mode)
+            if channels is None:
+                with opened.convert("RGBA") as converted:
+                    return width, height, 4, converted.tobytes()
+            return width, height, channels, opened.tobytes()
+    except (
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+        SyntaxError,
+        EOFError,
+        Image.DecompressionBombError,
     ):
         return None
-    stride = width * channels
-    raw = zlib.decompress(b"".join(idat_chunks))
-    if len(raw) != height * (stride + 1):
-        return None
-    prev = bytes(stride)
-    pixels = bytearray()
-    cursor = 0
-    for _ in range(height):
-        ftype = raw[cursor]
-        row = _unfilter_scanline(
-            ftype, raw[cursor + 1 : cursor + 1 + stride], prev, channels
+
+
+def _identical_hash_summary(png_bytes: bytes, digest: str) -> VisualDiffSummary:
+    """为字节哈希完全一致的图像构造零差异视觉统计。Args: png_bytes, digest。"""
+    decoded = decode_png_pixels(png_bytes)
+    width, height = (decoded[0], decoded[1]) if decoded is not None else (0, 0)
+    return VisualDiffSummary(
+        width=width,
+        height=height,
+        other_width=width,
+        other_height=height,
+        total_pixels=width * height,
+        diff_pixels=0,
+        diff_ratio=0.0,
+        is_identical=True,
+        base_sha256=digest,
+        target_sha256=digest,
+        is_dimension_mismatch=False,
+    )
+
+
+def _compare_decoded(
+    base_dec: tuple[int, int, int, bytes],
+    target_dec: tuple[int, int, int, bytes],
+    base_sha: str,
+    target_sha: str,
+    channel_tolerance: int,
+) -> VisualDiffSummary:
+    """对比两张已解码 PNG 的尺寸、通道与像素差异。
+
+    Args: base_dec, target_dec, base_sha, target_sha, channel_tolerance。
+    """
+    base_width, base_height, base_channels, base_pixels = base_dec
+    target_width, target_height, target_channels, target_pixels = target_dec
+    total = base_width * base_height
+    if (base_width, base_height, base_channels) != (
+        target_width,
+        target_height,
+        target_channels,
+    ):
+        return VisualDiffSummary(
+            width=base_width,
+            height=base_height,
+            other_width=target_width,
+            other_height=target_height,
+            total_pixels=total,
+            diff_pixels=total,
+            diff_ratio=1.0,
+            is_identical=False,
+            base_sha256=base_sha,
+            target_sha256=target_sha,
+            is_dimension_mismatch=True,
         )
-        pixels.extend(row)
-        prev = row
-        cursor += 1 + stride
-    return width, height, channels, bytes(pixels)
+    diff_pixels = (
+        0
+        if base_pixels == target_pixels
+        else _count_diff_pixels(
+            base_pixels, target_pixels, base_channels, channel_tolerance
+        )
+    )
+    return VisualDiffSummary(
+        width=base_width,
+        height=base_height,
+        other_width=target_width,
+        other_height=target_height,
+        total_pixels=total,
+        diff_pixels=diff_pixels,
+        diff_ratio=diff_pixels / total,
+        is_identical=diff_pixels == 0,
+        base_sha256=base_sha,
+        target_sha256=target_sha,
+        is_dimension_mismatch=False,
+    )
 
 
 def compare_png_images(
@@ -179,67 +163,26 @@ def compare_png_images(
     """
     base_sha = hashlib.sha256(base_png).hexdigest()
     target_sha = hashlib.sha256(target_png).hexdigest()
+    if base_sha == target_sha:
+        return _identical_hash_summary(base_png, base_sha)
     base_dec = decode_png_pixels(base_png)
     target_dec = decode_png_pixels(target_png)
     if base_dec is None or target_dec is None:
-        is_same = base_sha == target_sha
         return VisualDiffSummary(
             width=0,
             height=0,
             other_width=0,
             other_height=0,
             total_pixels=0,
-            diff_pixels=0 if is_same else 1,
-            diff_ratio=0.0 if is_same else 1.0,
-            is_identical=is_same,
-            base_sha256=base_sha,
-            target_sha256=target_sha,
-            is_dimension_mismatch=False,
-        )
-    bw, bh, bch, bpixels = base_dec
-    tw, th, tch, tpixels = target_dec
-    total = bw * bh
-    if (bw, bh, bch) != (tw, th, tch):
-        return VisualDiffSummary(
-            width=bw,
-            height=bh,
-            other_width=tw,
-            other_height=th,
-            total_pixels=total,
-            diff_pixels=total,
+            diff_pixels=1,
             diff_ratio=1.0,
             is_identical=False,
             base_sha256=base_sha,
             target_sha256=target_sha,
-            is_dimension_mismatch=True,
-        )
-    if bpixels == tpixels:
-        return VisualDiffSummary(
-            width=bw,
-            height=bh,
-            other_width=tw,
-            other_height=th,
-            total_pixels=total,
-            diff_pixels=0,
-            diff_ratio=0.0,
-            is_identical=True,
-            base_sha256=base_sha,
-            target_sha256=target_sha,
             is_dimension_mismatch=False,
         )
-    diff_pixels = _count_diff_pixels(bpixels, tpixels, bch, channel_tolerance)
-    return VisualDiffSummary(
-        width=bw,
-        height=bh,
-        other_width=tw,
-        other_height=th,
-        total_pixels=total,
-        diff_pixels=diff_pixels,
-        diff_ratio=(diff_pixels / total) if total > 0 else 0.0,
-        is_identical=diff_pixels == 0,
-        base_sha256=base_sha,
-        target_sha256=target_sha,
-        is_dimension_mismatch=False,
+    return _compare_decoded(
+        base_dec, target_dec, base_sha, target_sha, channel_tolerance
     )
 
 
@@ -250,15 +193,10 @@ def _count_diff_pixels(
 
     Args: left, right, channels, tolerance。
     """
-    diff = 0
-    for offset in range(0, len(left), channels):
-        for channel_index in range(channels):
-            if (
-                abs(
-                    left[offset + channel_index] - right[offset + channel_index]
-                )
-                > tolerance
-            ):
-                diff += 1
-                break
-    return diff
+    left_pixels = np.frombuffer(left, dtype=np.uint8).reshape(-1, channels)
+    right_pixels = np.frombuffer(right, dtype=np.uint8).reshape(-1, channels)
+    diff_mask = (
+        np.abs(left_pixels.astype(np.int16) - right_pixels.astype(np.int16))
+        > tolerance
+    )
+    return int(np.any(diff_mask, axis=1).sum())

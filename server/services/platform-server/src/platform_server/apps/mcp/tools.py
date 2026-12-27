@@ -19,7 +19,7 @@ from platform_server.apps.mcp.candidates import (
     apply_full_candidate,
     candidate,
 )
-from platform_server.apps.mcp.catalog import Catalog
+from platform_server.apps.mcp.catalog import Catalog, Operation
 from platform_server.apps.mcp.feedback import InputIssue
 from platform_server.apps.mcp.gateway import (
     Arguments,
@@ -201,6 +201,19 @@ class ToolContext:
     preview_slots: asyncio.Semaphore
     modules: ModuleCatalog | None = None
     caller: CallerContext | None = None
+    authorization: str | None = None
+
+
+async def _execute_operation(
+    context: ToolContext, op: Operation, args: WriteExecute
+) -> Outcome:
+    """使用工具上下文凭据向边缘网关发起单次已登记操作。
+
+    Args: context, op, args。
+    """
+    return await request_operation(
+        context.client, op, args, authorization=context.authorization
+    )
 
 
 async def invoke(
@@ -238,7 +251,7 @@ async def invoke(
             return await _outline(context, args)
         if args.region or args.module_type or args.client_key:
             raise InputIssue("view", "结构过滤条件需使用 view=outline")
-    outcome = await request_operation(context.client, op, args)
+    outcome = await _execute_operation(context, op, args)
     if args.operation == "design.list_module_types" and not outcome.has_failed:
         return result(_module_index(outcome.value))
     return _business_result(outcome, operation=op.name)
@@ -357,13 +370,10 @@ async def _preview(context: ToolContext, preview: Preview) -> dict[str, object]:
             operation=op.name, path={"dashboard_id": str(preview.dashboard_id)}
         )
         async with asyncio.timeout_at(deadline_s):
-            outcome = await request_operation(context.client, op, args)
+            outcome = await _execute_operation(context, op, args)
         if outcome.has_failed:
             return _business_result(outcome, operation=op.name)
-        if not isinstance(outcome.value, dict) or not isinstance(
-            doc := outcome.value.get("data"), dict
-        ):
-            raise ValueError("大屏文档形状无效")
+        doc = _document(outcome, message="大屏文档形状无效")
         return await _render_document(context, preview, doc, deadline_s)
 
 
@@ -471,6 +481,7 @@ async def _maybe_probe(
             entity_id=preview.probe_entity_id,
             field_key=preview.probe_field_key,
         ),
+        authorization=context.authorization,
     )
 
 
@@ -542,7 +553,7 @@ async def _compare_with_snapshot(
         },
     )
     async with asyncio.timeout_at(deadline_s):
-        snap_out = await request_operation(context.client, op, snap_args)
+        snap_out = await _execute_operation(context, op, snap_args)
     if snap_out.has_failed:
         raise ValueError("读取对比基线快照失败")
     snap_data = _document(snap_out)
@@ -559,7 +570,9 @@ async def _compare_with_snapshot(
         )
         base_png = _extract_png(base_render)
         target_png = _extract_png(target_render)
-        diff_stats = compare_png_images(base_png, target_png)
+        diff_stats = await asyncio.to_thread(
+            compare_png_images, base_png, target_png
+        )
         comparisons.append({"viewport": view_name, **diff_stats.to_dict()})
     return {
         "base_snapshot_id": str(preview.compare_snapshot_id),
@@ -643,8 +656,8 @@ async def _describe(context: ToolContext, args: Describe) -> dict[str, object]:
         request = Execute(
             operation="design.read_node", path={"node_id": str(args.node_id)}
         )
-        out = await request_operation(
-            context.client, context.catalog.lookup(request.operation), request
+        out = await _execute_operation(
+            context, context.catalog.lookup(request.operation), request
         )
         if out.has_failed:
             return _business_result(out, operation=request.operation)
@@ -653,20 +666,22 @@ async def _describe(context: ToolContext, args: Describe) -> dict[str, object]:
     request = Execute(
         operation="design.read_module_type", path={"module_type": str(module)}
     )
-    out = await request_operation(
-        context.client, context.catalog.lookup(request.operation), request
+    out = await _execute_operation(
+        context, context.catalog.lookup(request.operation), request
     )
     if out.has_failed:
         return _business_result(out, operation=request.operation)
     return result(module_manual(_document(out), node, args, context.catalog))
 
 
-def _document(out: Outcome) -> dict[str, Any]:
-    """提取业务响应信封中的文档对象。Args: out。"""
+def _document(
+    out: Outcome, *, message: str = "业务文档形状无效"
+) -> dict[str, Any]:
+    """提取业务响应信封中的文档对象。Args: out, message。"""
     if not isinstance(out.value, dict) or not isinstance(
         data := out.value.get("data"), dict
     ):
-        raise ValueError("业务文档形状无效")
+        raise ValueError(message)
     return data
 
 
@@ -696,8 +711,8 @@ async def _outline(context: ToolContext, args: Execute) -> dict[str, object]:
         body=args.body,
         idempotency_key=args.idempotency_key,
     )
-    out = await request_operation(
-        context.client, context.catalog.lookup(request.operation), request
+    out = await _execute_operation(
+        context, context.catalog.lookup(request.operation), request
     )
     if out.has_failed:
         return _business_result(out, operation=request.operation)
