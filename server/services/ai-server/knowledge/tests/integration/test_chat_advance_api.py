@@ -31,8 +31,7 @@ from knowledge_server.settings import API_PREFIX
 from lib.resilience import CircuitBreaker
 from llmcore import ModelChoice
 from llmcore.guard import GuardedModel
-from llmcore.memory import NullSummarizer
-from llmcore.testing import ScriptedChat, StreamingChat, asks
+from llmcore.testing import NullSummarizer, ScriptedChat, StreamingChat, asks
 from llmcore.tools.registry import ToolRegistry, registry_of
 from llmcore.tools.shapes import ToolSpec, object_schema
 

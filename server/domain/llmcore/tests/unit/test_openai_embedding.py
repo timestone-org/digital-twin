@@ -128,9 +128,21 @@ async def test_one_wrong_row_fails_the_whole_batch() -> None:
         await adapter.embed(["甲", "乙"])
 
 
-def test_no_endpoint_means_this_route_is_not_wired() -> None:
-    """验证未提供端点配置时返回空适配器。"""
-    assert build_openai_embedding(None) is None
+@pytest.mark.parametrize("source_dimensions", [0, 1, 2])
+def test_matryoshka_embedding_rejects_non_shrinking_source_dimensions(
+    source_dimensions: int,
+) -> None:
+    """验证构造期即拒绝原始维数不大于目标维数的非法配置。
+
+    Args: source_dimensions。
+    """
+    with pytest.raises(EmbeddingShapeChanged, match="原始维数须大于目标维数"):
+        OpenAiCompatEmbeddingAdapter(
+            client=_Client([]),  # pyright: ignore[reportArgumentType]
+            model="text-embedding",
+            dimensions=2,
+            source_dimensions=source_dimensions,
+        )
 
 
 def test_a_wired_endpoint_carries_its_dimensions() -> None:
@@ -144,7 +156,6 @@ def test_a_wired_endpoint_carries_its_dimensions() -> None:
             dimensions=1536,
         )
     )
-    assert made is not None
     assert made.dimensions == 1536
     assert made.id == EMBEDDING_SOURCE
 

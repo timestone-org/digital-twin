@@ -1,6 +1,6 @@
 """提供订阅账号工具名在规范名称与线形名称之间的双向转换能力。"""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -54,20 +54,7 @@ def restored(reply: AIMessage) -> AIMessage:
 
     Args: reply。
     """
-    renamed_calls = (
-        [{**call, _NAME: from_wire(call[_NAME])} for call in reply.tool_calls]
-        if reply.tool_calls
-        else None
-    )
-    renamed_content = rename_function_call_blocks(reply.content, from_wire)
-    if renamed_calls is None and renamed_content is None:
-        return reply
-    updates: dict[str, object] = {}
-    if renamed_calls is not None:
-        updates["tool_calls"] = renamed_calls
-    if renamed_content is not None:
-        updates["content"] = renamed_content
-    return reply.model_copy(update=updates)
+    return _rename_ai_message(reply, from_wire)
 
 
 def _wired_decl(tool: ToolDecl) -> ToolDecl:
@@ -94,12 +81,22 @@ def _wired_message(message: BaseMessage) -> BaseMessage:
     """
     if not isinstance(message, AIMessage):
         return message
+    return _rename_ai_message(message, to_wire)
+
+
+def _rename_ai_message(
+    message: AIMessage, rename: Callable[[str], str]
+) -> AIMessage:
+    """按指定转换函数重命名助手消息中的工具调用与函数块名称。
+
+    Args: message, rename。
+    """
     renamed_calls = (
-        [{**call, _NAME: to_wire(call[_NAME])} for call in message.tool_calls]
+        [{**call, _NAME: rename(call[_NAME])} for call in message.tool_calls]
         if message.tool_calls
         else None
     )
-    renamed_content = rename_function_call_blocks(message.content, to_wire)
+    renamed_content = rename_function_call_blocks(message.content, rename)
     if renamed_calls is None and renamed_content is None:
         return message
     updates: dict[str, object] = {}

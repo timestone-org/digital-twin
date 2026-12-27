@@ -1,6 +1,7 @@
-"""提供测试用的脚本化对话假模型与工具调用消息构造器。"""
+"""提供测试用的对话假模型、空摘要器、回合消费辅助与工具调用构造器。"""
 
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import dataclass
 from typing import Any, cast
 
 from langchain_core.callbacks import (
@@ -20,6 +21,37 @@ from langchain_core.tools import BaseTool
 from pydantic import ConfigDict, Field
 
 from llmcore.deltas import REASONING_KEY
+from llmcore.memory.ports import HistoryRow, Summary
+from llmcore.turn.loop import TurnDeps, stream_turn
+from llmcore.turn.types import TurnOutcome
+
+
+@dataclass(frozen=True)
+class NullSummarizer:
+    """表示不执行摘要折叠的测试空实现。"""
+
+    async def fold(
+        self,
+        dropped: Sequence[HistoryRow],  # noqa: ARG002  # 协议要求保留签名
+        through_seq: int,  # noqa: ARG002  # 协议要求保留签名
+        previous: Summary | None,  # noqa: ARG002  # 协议要求保留签名
+    ) -> Summary | None:
+        """始终返回 None 表示未生成摘要。
+
+        Args: dropped, through_seq, previous。
+        """
+        return None
+
+
+async def run_turn(deps: TurnDeps, messages: list[BaseMessage]) -> TurnOutcome:
+    """消费回合事件流并返回最终结果。
+
+    Args: deps, messages。
+    """
+    async for event in stream_turn(deps, messages):
+        if isinstance(event, TurnOutcome):
+            return event
+    raise RuntimeError("回合流未产出最终结果")
 
 
 class ScriptedChat(BaseChatModel):

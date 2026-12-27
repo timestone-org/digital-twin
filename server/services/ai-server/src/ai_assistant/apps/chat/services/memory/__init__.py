@@ -18,8 +18,8 @@ from ai_assistant.apps.chat.services.memory.ports import (
     Scope,
     SearchReport,
 )
-from llmcore.memory import ShortTermStore, Summarizer, Summary
-from llmcore.memory.summarize import ModelSummarizer, NullSummarizer
+from llmcore.memory import Summarizer, Summary
+from llmcore.memory.summarize import ModelSummarizer
 
 __all__ = [
     "ASSISTANT_MEMORY_PREFIX",
@@ -28,13 +28,11 @@ __all__ = [
     "LongTermStore",
     "MilvusLongTermStore",
     "ModelSummarizer",
-    "NullSummarizer",
     "PgLongTermStore",
     "Remembered",
     "Scope",
     "SearchReport",
     "SessionFactory",
-    "ShortTermStore",
     "Summarizer",
     "Summary",
     "assistant_memory_collection",

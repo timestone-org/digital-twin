@@ -109,22 +109,6 @@ class TurnDeps:
         )
 
 
-async def run_turn(deps: TurnDeps, messages: list[BaseMessage]) -> TurnOutcome:
-    """执行单个回合并返回最终结果。
-
-    Args: deps, messages。
-    """
-    progress = TurnProgress(len(messages), deps.persist_partial)
-    graph = _build_graph(deps, progress)
-    seed: TurnState = {"messages": messages, "steps": [], "pending": ()}
-    async with progress.preserve():
-        with step_ceiling():
-            final = await graph.ainvoke(
-                seed, {"recursion_limit": deps.max_steps}
-            )
-    return _outcome(final, len(messages))
-
-
 async def stream_turn(
     deps: TurnDeps, messages: list[BaseMessage]
 ) -> AsyncIterator[TurnEvent]:

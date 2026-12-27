@@ -246,6 +246,42 @@ async def test_dynamic_budget_pages_complete_json_without_losing_lines(
         await executor.run_with_budget(
             "tools.describe", {"name": "skills.load"}, 100
         )
+    loaded = await executor.run_with_budget(
+        "skills.load", {"name": "test-skill"}, 2000
+    )
+    assert json.loads(loaded)["name"] == "test-skill"
+    described = await executor.run_with_budget(
+        "tools.describe", {"name": "skills.load"}, 2000
+    )
+    assert json.loads(described)["name"] == "skills.load"
+    (directory / "references/empty.md").write_text("")
+    empty_skills = load_catalog(tmp_path).skills
+    empty_executor = ToolExecutor(METADATA_SPECS, empty_skills, _unused)
+    unbounded = await empty_executor("skills.load", {"name": "test-skill"})
+    assert unbounded["name"] == "test-skill"
+    empty_raw = await empty_executor.run_with_budget(
+        "skills.read_resource",
+        {"name": "test-skill", "path": "references/empty.md"},
+        500,
+    )
+    assert json.loads(empty_raw)["content"] == ""
+    with pytest.raises(ToolExecutionError, match="context_budget_exceeded"):
+        await empty_executor.run_with_budget(
+            "skills.read_resource",
+            {"name": "test-skill", "path": "references/empty.md"},
+            10,
+        )
+    empty_direct = await resource_answer(
+        empty_skills,
+        {"name": "test-skill", "path": "references/empty.md"},
+    )
+    assert empty_direct["content"] == ""
+    with pytest.raises(ValueError, match="本次预算不足"):
+        await resource_answer(
+            load_catalog(tmp_path).skills,
+            {"name": "test-skill", "path": "references/guide.md"},
+            max_output_chars=10,
+        )
 
 
 async def test_copied_resources_cannot_escape_or_reveal_hidden_files(

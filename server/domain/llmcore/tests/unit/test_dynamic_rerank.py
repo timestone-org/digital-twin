@@ -13,7 +13,6 @@ from llmcore import (
 from llmcore.rerank import (
     DIALECT_DASHSCOPE,
     DIALECT_JINA,
-    Reranker,
     UnknownRerankDialect,
 )
 
@@ -52,12 +51,6 @@ class _Switch:
     async def refresh(self) -> None:
         """记录一次刷新回调调用。"""
         self.refreshed += 1
-
-
-def test_it_satisfies_the_rerank_protocol() -> None:
-    """验证动态重排适配器满足重排协议。"""
-    made = DynamicRerankAdapter(resolve=_Switch(_endpoint()).resolve)
-    assert isinstance(made, Reranker)
 
 
 def test_readiness_follows_the_resolver() -> None:

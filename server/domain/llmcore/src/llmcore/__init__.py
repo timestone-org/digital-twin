@@ -15,7 +15,6 @@ from llmcore.catalog import (
     ModelSpec,
     ProviderSpec,
     Resolved,
-    catalog_version,
 )
 from llmcore.catalog_client import (
     CATALOG_PATH,
@@ -48,11 +47,8 @@ from llmcore.errors import (
     ModelUnavailable,
     TurnStepLimitReached,
     classified,
-    classified_status,
     is_our_fault,
-    is_our_fault_status,
     reason_of,
-    reason_of_status,
 )
 from llmcore.openai_compat import (
     EndpointResolver,
@@ -80,7 +76,6 @@ from llmcore.rerank import (
     RERANK_DIALECTS,
     RERANK_SOURCE,
     DynamicRerankAdapter,
-    Reranker,
     RerankScore,
     RerankUnavailable,
 )
@@ -141,7 +136,6 @@ __all__ = [
     "RerankEndpoint",
     "RerankScore",
     "RerankUnavailable",
-    "Reranker",
     "Resolved",
     "StoredTokenProvider",
     "TokenSource",
@@ -149,12 +143,8 @@ __all__ = [
     "UsableToken",
     "build_codex_model",
     "build_openai_embedding",
-    "catalog_version",
     "classified",
-    "classified_status",
     "effort_of",
     "is_our_fault",
-    "is_our_fault_status",
     "reason_of",
-    "reason_of_status",
 ]

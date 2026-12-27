@@ -22,7 +22,6 @@ from ai_assistant.llm import EmbeddingAdapter
 from lib import vectors
 from lib.logging import get_logger
 from llmcore.embedding_snapshot import EmbeddingBatch
-from llmcore.ports import SnapshotEmbeddingAdapter
 
 _logger = get_logger("assistant.memory")
 
@@ -72,10 +71,7 @@ class PgLongTermStore:
     @property
     def can_rank(self) -> bool:
         """判断当前是否具备向量排序检索能力。"""
-        return (
-            isinstance(self.embedder, SnapshotEmbeddingAdapter)
-            and self.embedder.is_ready
-        )
+        return self.embedder is not None and self.embedder.is_ready
 
     async def remember(self, item: Knowledge) -> Remembered:
         """保存一条长期记忆并返回保存结果。
@@ -190,13 +186,13 @@ class PgLongTermStore:
     def _is_current(self, batch: EmbeddingBatch) -> bool:
         """判断给定嵌入批次是否仍属于当前向量空间。Args: batch。"""
         return (
-            isinstance(self.embedder, SnapshotEmbeddingAdapter)
+            self.embedder is not None
             and self.embedder.identity == batch.identity
         )
 
     async def _embed_many(self, texts: Sequence[str]) -> EmbeddingBatch | None:
         """批量计算文本对应的嵌入向量。Args: texts。"""
-        if not isinstance(self.embedder, SnapshotEmbeddingAdapter):
+        if self.embedder is None:
             return None
         try:
             return await self.embedder.embed_batch(texts)

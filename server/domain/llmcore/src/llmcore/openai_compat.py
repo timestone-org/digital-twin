@@ -42,7 +42,7 @@ class OpenAiCompatAdapter:
         Args: choice。
         """
         endpoint = self.resolve(choice.kind)
-        if endpoint is None:  # pragma: no cover  # 不可达：由 supports 把关
+        if endpoint is None:
             raise ValueError("这一档没有解得出的端点")
         return ReasoningChatOpenAI(
             base_url=endpoint.base_url,

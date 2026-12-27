@@ -126,18 +126,6 @@ async def test_wrong_result_count_is_rejected_and_client_closed(
     assert adapter.client.is_closed()
 
 
-async def test_embed_texts_rejects_unavailable_embedding_profile(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """验证嵌入配置不可用时拒绝执行文本嵌入。
-
-    Args: monkeypatch。
-    """
-    monkeypatch.setattr(service, "build_openai_embedding", lambda _: None)
-    with pytest.raises(ValueError, match="嵌入档"):
-        await service.embed_texts(PROFILE, ["温度"])
-
-
 def _catalog(
     *assignments: tuple[str, str, str], is_dedicated_enabled: bool = True
 ) -> ModelCatalog:

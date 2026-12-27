@@ -10,13 +10,13 @@ from ai_assistant.apps.chat.services.advance_service import (
     assemble,
 )
 from ai_assistant.apps.chat.services.memory.page_context import snapshot_of
-from ai_assistant.apps.chat.services.tools.skill_access import resource_answer
 from ai_assistant.apps.chat.skills import (
     default_catalog,
     list_skills,
     load_catalog,
 )
 from ai_assistant.apps.chat.skills.routing import compile_path, page_path
+from llmcore.skills.access import resource_answer
 
 
 def test_bundled_skills_use_standard_entrypoints() -> None:

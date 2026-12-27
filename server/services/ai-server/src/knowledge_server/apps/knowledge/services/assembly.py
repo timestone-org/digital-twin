@@ -32,6 +32,7 @@ from knowledge_server.schema import SchemaFacts
 from knowledge_server.settings import Settings
 from lib.db import AsyncMilvusClient, Database
 from llmcore import ModelCatalog
+from llmcore.catalog import MODEL_KIND_PARSER, PROVIDER_KIND_MINERU
 
 
 def paired_sessions(
@@ -73,8 +74,8 @@ def external_parsers(
         resolved = catalog.resolve(PURPOSE_PARSE)
         if (
             resolved is None
-            or resolved.provider.kind != "mineru"
-            or resolved.model.kind != "parser"
+            or resolved.provider.kind != PROVIDER_KIND_MINERU
+            or resolved.model.kind != MODEL_KIND_PARSER
         ):
             return ()
         provider = resolved.provider

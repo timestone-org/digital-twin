@@ -13,25 +13,14 @@ from ai_assistant.apps.chat.services.tools.catalog.modules import (
     catalog_of,
     detail_of,
 )
-from ai_assistant.apps.chat.services.tools.guides import describe_tool
 from ai_assistant.apps.chat.services.tools.pagination import ToolPage
 from ai_assistant.apps.chat.services.tools.points.resolve import (
     resolve_points,
     split_node_key,
 )
-from ai_assistant.apps.chat.services.tools.providers.client import ClientTools
-from ai_assistant.apps.chat.services.tools.providers.knowledge import (
-    KNOWLEDGE_SPECS,
-)
-from ai_assistant.apps.chat.services.tools.providers.memory import MEMORY_SPECS
 from ai_assistant.apps.chat.services.tools.providers.server_specs import (
     SERVER_SPECS,
 )
-from ai_assistant.apps.chat.services.tools.skill_access import (
-    load_skill,
-    resource_answer,
-)
-from ai_assistant.apps.chat.skills import SkillCatalog, default_catalog
 from ai_assistant.upstream import PlatformClient
 from llmcore.tools.ports import UnknownTool
 from llmcore.tools.shapes import ToolSpec
@@ -51,7 +40,6 @@ class ServerTools:
 
     platform: PlatformClient | None = None
     headers: dict[str, str] = field(default_factory=dict[str, str])
-    skills: SkillCatalog | None = None  # 部署技能目录
 
     name = "server"  # 注册表中的来源名
 
@@ -73,9 +61,6 @@ class ServerTools:
     def _handlers(self) -> dict[str, ToolHandler]:
         """返回工具名到处理函数的映射。"""
         return {
-            "skills.load": self._skill_answer,
-            "skills.read_resource": self._resource_answer,
-            "tools.describe": _tool_answer,
             "modules.catalog": self._modules,
             "points.list_sources": self._list_sources,
             "points.search": self._search_points,
@@ -90,24 +75,6 @@ class ServerTools:
             "datasets.read_columns": self._read_saved_columns,
             "assets.search": self._search_assets,
         }
-
-    async def _skill_answer(self, arguments: dict[str, Any]) -> Any:
-        """加载指定技能的完整指令。Args: arguments。"""
-        name = str(arguments.get("name") or "")
-        skill = self._catalog().find(name)
-        if skill is None:
-            return {"ok": False, "reason": f"没有名为 {name} 的技能"}
-        return load_skill(skill)
-
-    async def _resource_answer(
-        self, arguments: dict[str, Any]
-    ) -> dict[str, object]:
-        """读取指定技能的资源内容。Args: arguments。"""
-        return await resource_answer(self._catalog().skills, arguments)
-
-    def _catalog(self) -> SkillCatalog:
-        """返回当前生效的技能目录。"""
-        return self.skills or default_catalog()
 
     def _upstream(self) -> PlatformClient:
         """返回已配置的业务平台客户端。"""
@@ -316,14 +283,6 @@ def _required_id(arguments: dict[str, Any], name: str) -> str:
         return str(uuid.UUID(given))
     except ValueError as error:
         raise UnknownServerTool(f"参数 {name} 不是合法 id：{given}") from error
-
-
-async def _tool_answer(arguments: dict[str, Any]) -> dict[str, object]:
-    """查询指定工具的使用说明。Args: arguments。"""
-    specs = (
-        SERVER_SPECS + MEMORY_SPECS + KNOWLEDGE_SPECS + ClientTools().specs()
-    )
-    return describe_tool(specs, str(arguments.get("name") or ""))
 
 
 def _source_of(row: object) -> dict[str, Any]:

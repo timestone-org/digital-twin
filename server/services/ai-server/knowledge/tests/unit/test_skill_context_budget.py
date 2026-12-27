@@ -27,10 +27,10 @@ from knowledge_server.apps.chat.services.tools.guides import describe_tool
 from knowledge_server.apps.chat.services.tools.knowledge import KNOWLEDGE_SPECS
 from knowledge_server.apps.chat.skills import default_catalog
 from llmcore.memory import HistoryRow, history
-from llmcore.testing import asks
+from llmcore.testing import asks, run_turn
 from llmcore.tools.execution import ToolExecutor
 from llmcore.tools.shapes import openai_schema
-from llmcore.turn import TurnDeps, run_turn
+from llmcore.turn import TurnDeps
 from llmcore.turn.loop import ServerToolRunner
 
 # 测试用客户端工具名列表

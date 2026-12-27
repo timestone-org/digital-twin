@@ -179,6 +179,53 @@ async def test_chunk_window_never_clips_while_claiming_end() -> None:
         )
 
 
+async def test_chunk_read_validates_once_before_clamping_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证分块读取仅做一次参数校验并在通过后按预算钳位 limit。
+
+    Args: monkeypatch。
+    """
+    calls = 0
+    seen_limits: list[int] = []
+
+    def counting_validate(spec: ToolSpec, arguments: dict[str, Any]) -> None:
+        """统计参数校验调用次数并执行原校验逻辑。Args: spec, arguments。"""
+        nonlocal calls
+        calls += 1
+        validate_arguments(spec, arguments)
+
+    async def read(_name: str, arguments: dict[str, Any]) -> object:
+        """记录实际收到的 limit 并返回精简结果。Args: _name, arguments。"""
+        seen_limits.append(int(arguments["limit"]))
+        return {"text": "ok", "has_more": False, "next_offset": None}
+
+    monkeypatch.setattr(
+        "ai_assistant.apps.chat.services.tools.execution.validate_arguments",
+        counting_validate,
+    )
+    executor = ToolExecutor(TOOL_SPECS, (), read, result_reserve_chars=256)
+    out = await executor.run_with_budget(
+        "knowledge.read_chunk",
+        {"base_id": "b", "chunk_id": "c", "limit": 5000},
+        2000,
+    )
+    assert json.loads(out)["text"] == "ok"
+    assert calls == 1
+    assert seen_limits == [720]
+    with pytest.raises(ToolExecutionError, match="invalid_arguments"):
+        await executor.run_with_budget(
+            "knowledge.read_chunk",
+            {"base_id": "b", "chunk_id": "c", "limit": 999999},
+            2000,
+        )
+    unavailable = ToolExecutor((), (), read, result_reserve_chars=256)
+    with pytest.raises(ToolExecutionError, match="tool_unavailable"):
+        await unavailable.run_with_budget(
+            "knowledge.read_chunk", {"base_id": "b", "chunk_id": "c"}, 2000
+        )
+
+
 def test_config_path_accepts_the_browser_array_index_fixture() -> None:
     """验证配置路径参数接受浏览器夹具中的数组下标段。"""
     fixture = json.loads(

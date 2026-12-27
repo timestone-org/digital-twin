@@ -11,6 +11,7 @@ from ai_assistant.apps.chat.services.tools.providers.memory import MemoryTools
 from ai_assistant.apps.chat.services.tools.providers.server import ServerTools
 from ai_assistant.apps.chat.services.tools.specs import TOOL_SPECS
 from ai_assistant.apps.chat.skills import list_skills
+from llmcore.skills.tools import METADATA_SPECS
 
 KNOWN_SERVER_TOOLS = frozenset(  # 已登记的服务端工具名称
     spec.name for spec in TOOL_SPECS if spec.runs_on == "server"
@@ -96,6 +97,7 @@ def test_the_catalog_is_ordered_by_name() -> None:
 def _implemented() -> set[str]:
     """汇总当前已实现的服务端工具名称。"""
     return {
+        *(spec.name for spec in METADATA_SPECS),
         *ServerTools()._handlers(),
         *MemoryTools()._handlers(),
         *KnowledgeTools()._handlers(),

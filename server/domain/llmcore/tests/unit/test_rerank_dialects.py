@@ -7,11 +7,10 @@ from llmcore.rerank import (
     DIALECT_DASHSCOPE,
     DIALECT_JINA,
     RERANK_DIALECTS,
-    RerankQuery,
-    RerankShapeUnreadable,
     UnknownRerankDialect,
-    dialect_of,
 )
+from llmcore.rerank.ports import RerankQuery, RerankShapeUnreadable
+from llmcore.rerank.registry import dialect_of
 
 _ASK = RerankQuery(  # 测试用重排查询
     model="rerank-1", query="轴承怎么判断要换", documents=("甲", "乙"), top_n=2

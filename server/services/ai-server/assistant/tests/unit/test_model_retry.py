@@ -27,9 +27,9 @@ from ai_assistant.llm import (
 )
 from lib.resilience import CircuitBreaker
 from lib.testing.clock import FrozenClock
-from llmcore.testing import ScriptedChat, StreamingChat, asks
+from llmcore.testing import ScriptedChat, StreamingChat, asks, run_turn
 from llmcore.tools.shapes import ToolSpec
-from llmcore.turn.loop import TurnDeps, run_turn, stream_turn
+from llmcore.turn.loop import TurnDeps, stream_turn
 from llmcore.turn.types import TurnDelta, TurnOutcome
 
 

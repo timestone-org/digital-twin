@@ -1,6 +1,10 @@
 """模型档位、接入形态与用途标识定义及通用端口再导出模块。"""
 
-from llmcore import CODEX_EFFORTS, PROVIDER_KIND_OPENAI_COMPAT
+from llmcore import (
+    CODEX_EFFORTS,
+    PROVIDER_KIND_CODEX_OAUTH,
+    PROVIDER_KIND_OPENAI_COMPAT,
+)
 from llmcore.ports import (
     DEFAULT_PROFILE,
     MODEL_KINDS,
@@ -11,8 +15,6 @@ from llmcore.ports import (
     ModelProfile,
     ModelSource,
 )
-
-PROVIDER_KIND_CODEX_OAUTH = "codex_oauth"  # 订阅账号接入形态码
 
 PURPOSE_CHAT = "assistant.chat"  # 对话用途码
 PURPOSE_VISION = "assistant.vision"  # 看图用途码

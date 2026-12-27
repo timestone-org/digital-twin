@@ -109,11 +109,6 @@ class EmbeddingAdapter(Protocol):
         """
         ...
 
-
-@runtime_checkable
-class SnapshotEmbeddingAdapter(EmbeddingAdapter, Protocol):
-    """定义可返回实际向量空间标识的嵌入适配器协议。"""
-
     @property
     def identity(self) -> str | None:
         """返回当前向量空间标识；未就绪时返回 None。"""

@@ -12,7 +12,9 @@ from llmcore import (
     ModelUnavailable,
     RerankEndpoint,
 )
-from llmcore.rerank import DIALECT_JINA, HttpReranker, Reranker, dialect_of
+from llmcore.rerank import DIALECT_JINA
+from llmcore.rerank.client import HttpReranker
+from llmcore.rerank.registry import dialect_of
 
 
 def _endpoint(base_url: str = "https://endpoint/v1") -> RerankEndpoint:
@@ -63,11 +65,6 @@ def _ok(request: httpx.Request) -> httpx.Response:
         },
         request=request,
     )
-
-
-def test_it_satisfies_the_rerank_protocol() -> None:
-    """验证重排客户端实现满足重排器协议。"""
-    assert isinstance(_made(_ok), Reranker)
 
 
 async def test_it_posts_to_the_dialect_path_with_the_key_in_the_header() -> (
