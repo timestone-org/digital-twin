@@ -419,3 +419,67 @@ async def test_sweeper_removes_connection_before_calling_close() -> None:
     assert closed == [CLOSE_PUBLIC_GRANT_REVOKED]
     assert seen_in_registry_during_close == [False]
     assert connection.credential_changed.is_set()
+
+
+async def test_all_expired_connections_skip_grant_query() -> None:
+    """验证全部匿名连接已过期时直接以过期码关闭且不查授权库。"""
+
+    class Exploding:
+        """若被调用即断言失败的假授权表。"""
+
+        async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
+            """拒绝意外的授权查询。Args: ticket_hashes。"""
+            raise AssertionError(f"全部连接已过期时不该打库：{ticket_hashes}")
+
+    connections = ConnectionRegistry()
+    connection, closed = _anonymous(ttl_s=-1)
+    connections.add(connection)
+    sweeper = PublicConnectionSweeper(
+        connections=connections,
+        grants=Exploding(),  # type: ignore[arg-type]  # 结构相同的假件
+        interval_s=60.0,
+    )
+
+    assert await sweeper.sweep_once() == 1
+    assert closed == [CLOSE_TOKEN_EXPIRED]
+
+
+async def test_mixed_expired_and_live_connections_query_only_unexpired() -> (
+    None
+):
+    """验证混合场景仅向授权库查询未过期匿名连接的票据指纹。"""
+
+    class RecordingGrants:
+        """记录实际查询的指纹集合的假授权表。"""
+
+        def __init__(self, granted: dict[str, str]) -> None:
+            """初始化有效授权映射与查询记录。Args: granted。"""
+            self.granted = granted
+            self.queried: list[frozenset[str]] = []
+
+        async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
+            """记录查询指纹并返回匹配的存活授权。Args: ticket_hashes。"""
+            self.queried.append(ticket_hashes)
+            return {
+                item: topic
+                for item, topic in self.granted.items()
+                if item in ticket_hashes
+            }
+
+    connections = ConnectionRegistry()
+    expired_conn, expired_closed = _anonymous(ttl_s=-1, ticket="expired-ticket")
+    live_conn, live_closed = _anonymous(ttl_s=3600, ticket="live-ticket")
+    connections.add(expired_conn)
+    connections.add(live_conn)
+    live_hash = ticket_fingerprint("live-ticket")
+    grants = RecordingGrants({live_hash: TOPIC})
+    sweeper = PublicConnectionSweeper(
+        connections=connections,
+        grants=grants,  # type: ignore[arg-type]  # 结构相同的假件
+        interval_s=60.0,
+    )
+
+    assert await sweeper.sweep_once() == 1
+    assert grants.queried == [frozenset({live_hash})]
+    assert expired_closed == [CLOSE_TOKEN_EXPIRED]
+    assert live_closed == []

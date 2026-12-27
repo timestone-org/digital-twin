@@ -6,12 +6,14 @@ from typing import Protocol
 
 import pytest
 from fastapi import FastAPI
-from realtime_hub.apps.channel.services import ticket_fingerprint
+from realtime_hub.apps.channel.services import (
+    AccountUnusable,
+    ticket_fingerprint,
+)
 from realtime_hub.apps.channel.services.session import (
     CLOSE_ANONYMOUS_QUOTA,
     CLOSE_PUBLIC_GRANT_REVOKED,
 )
-from realtime_hub.apps.channel.services.user_codes import AccountUnusable
 from realtime_hub.settings import API_PREFIX, INTERNAL_PREFIX, Settings
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect

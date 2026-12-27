@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
+import pytest
 from fastapi import WebSocket
 from realtime_hub.apps.channel.api.ws import _pump
 from realtime_hub.apps.channel.services import Connection, ConnectionRegistry
@@ -100,6 +101,11 @@ async def _run_deadline(
         """丢弃待发送的文本帧。Args: _frame。"""
         return None  # noqa: RET501
 
+    socket = RecordingSocket(
+        clock,
+        warning_sent,
+        "renewed-access" if refreshed_expires_at is not None else None,
+    )
     connection = Connection(
         id=uuid.uuid4(),
         user_id=uuid.uuid4(),
@@ -107,6 +113,7 @@ async def _run_deadline(
         expires_at=OLD_EXPIRY,
         send=send,
         send_frame=send_frame,
+        close=socket.close,
     )
     connections = ConnectionRegistry()
     connections.add(connection)
@@ -118,11 +125,6 @@ async def _run_deadline(
             (),
             {"connections": connections, "session": session},
         )(),
-    )
-    socket = RecordingSocket(
-        clock,
-        warning_sent,
-        "renewed-access" if refreshed_expires_at is not None else None,
     )
 
     await _pump(
@@ -167,12 +169,57 @@ async def test_short_ttl_60s_waits_half_ttl_before_prompting_reauth() -> None:
         return None  # noqa: RET501
 
     expiry = NOW + timedelta(seconds=60)
+    socket = RecordingSocket(clock, asyncio.Event(), None)
     connection = Connection(
         id=uuid.uuid4(),
         user_id=None,
         codes=frozenset(),
         expires_at=expiry,
         reauth_lead_s=30.0,
+        send=send,
+        send_frame=send_frame,
+        close=socket.close,
+    )
+    connections = ConnectionRegistry()
+    connections.add(connection)
+    container = cast(
+        "Container",
+        type(
+            "FakeContainer",
+            (),
+            {"connections": connections, "session": RefreshingSession(None)},
+        )(),
+    )
+
+    await _pump(
+        cast("WebSocket", socket),
+        container,
+        connection_id=connection.id,
+        clock=clock,
+        deadline_waiter=AdvancingDeadlineWaiter(clock),
+    )
+
+    assert prompt_times == [NOW + timedelta(seconds=30)]
+    assert socket.closed == [(CLOSE_TOKEN_EXPIRED, expiry)]
+
+
+async def test_expired_connection_without_close_callback_raises() -> None:
+    """验证缺少关闭回调的过期连接会显式报错而非绕锁关闭。"""
+    clock = FrozenClock(OLD_EXPIRY)
+
+    async def send(_message: dict[str, object]) -> None:
+        """丢弃待发送的 JSON 消息。Args: _message。"""
+        return None  # noqa: RET501
+
+    async def send_frame(_frame: str) -> None:
+        """丢弃待发送的文本帧。Args: _frame。"""
+        return None  # noqa: RET501
+
+    connection = Connection(
+        id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        codes=frozenset(),
+        expires_at=OLD_EXPIRY,
         send=send,
         send_frame=send_frame,
     )
@@ -188,13 +235,12 @@ async def test_short_ttl_60s_waits_half_ttl_before_prompting_reauth() -> None:
     )
     socket = RecordingSocket(clock, asyncio.Event(), None)
 
-    await _pump(
-        cast("WebSocket", socket),
-        container,
-        connection_id=connection.id,
-        clock=clock,
-        deadline_waiter=AdvancingDeadlineWaiter(clock),
-    )
-
-    assert prompt_times == [NOW + timedelta(seconds=30)]
-    assert socket.closed == [(CLOSE_TOKEN_EXPIRED, expiry)]
+    with pytest.raises(RuntimeError, match="连接缺少关闭回调"):
+        await _pump(
+            cast("WebSocket", socket),
+            container,
+            connection_id=connection.id,
+            clock=clock,
+            deadline_waiter=AdvancingDeadlineWaiter(clock),
+        )
+    assert socket.closed == []

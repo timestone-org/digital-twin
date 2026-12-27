@@ -12,6 +12,7 @@ from realtime_hub.apps.channel.errors import (
     UserCodesUnavailable,
 )
 from realtime_hub.apps.channel.services import (
+    AccountUnusable,
     AnonymousQuota,
     AuthenticationRejected,
     Connection,
@@ -30,7 +31,6 @@ from realtime_hub.apps.channel.services.session import (
     TYPE_ERROR,
     TYPE_SYSTEM,
 )
-from realtime_hub.apps.channel.services.user_codes import AccountUnusable
 from sqlalchemy.exc import OperationalError
 from starlette.websockets import WebSocketDisconnect
 
@@ -104,9 +104,12 @@ class FakeGrants:
         """初始化票据到主题的授权映射。Args: granted。"""
         self.granted = granted or {}
 
-    async def resolve(self, ticket: str) -> str | None:
-        """查询票据对应的授权主题。Args: ticket。"""
-        return self.granted.get(ticket)
+    async def resolve_hash(self, ticket_hash: str) -> str | None:
+        """按票据指纹查询对应的授权主题。Args: ticket_hash。"""
+        for ticket, topic in self.granted.items():
+            if ticket_fingerprint(ticket) == ticket_hash:
+                return topic
+        return None
 
     async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
         """返回仍有效的票据指纹及其主题。Args: ticket_hashes。"""
@@ -152,8 +155,8 @@ def _service(
     service = SessionService(
         SessionDeps(
             codec=_codec(),
-            codes=codes or FakeUserCodes(),  # type: ignore[arg-type]  # 结构相同的假件
-            registry=registry or FakeRegistry(),  # type: ignore[arg-type]  # 同上
+            codes=codes or FakeUserCodes(),
+            registry=registry or FakeRegistry(),  # type: ignore[arg-type]  # 结构相同的假件
             connections=connections,
             journal=FakeJournal(),  # type: ignore[arg-type]  # 同上
             public=PublicAccess(
@@ -675,3 +678,25 @@ async def test_a_cancelled_connected_frame_is_still_rolled_back() -> None:
         group.create_task(open_until_cancelled())
         await is_sending.wait()
     assert connections.all_connections() == ()
+
+
+async def test_open_binds_close_callback_before_sending_connected() -> None:
+    """验证打开连接在发送就绪事件前即已挂载关闭回调。"""
+    service, connections = _service()
+    observed_close: list[object] = []
+
+    async def close_cb(_code: int) -> None:
+        """占位关闭回调。Args: _code。"""
+        return None  # noqa: RET501
+
+    async def send(_message: dict[str, object]) -> None:
+        """检查发送就绪帧时注册表连接已具备关闭回调。Args: _message。"""
+        (current,) = connections.all_connections()
+        observed_close.append(current.close)
+
+    connection = await service.open(
+        _handshake(), send=send, send_frame=_discard_frame, close=close_cb
+    )
+
+    assert observed_close == [close_cb]
+    assert connection.close is close_cb

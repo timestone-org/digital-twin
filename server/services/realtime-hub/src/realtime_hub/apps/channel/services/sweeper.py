@@ -83,12 +83,13 @@ class PublicConnectionSweeper:
             return 0
         now = utcnow()
         expired = {item.id for item in anonymous if is_expired(item, now=now)}
-        alive = await self._grants.alive(
-            frozenset(
-                item.grant.ticket_hash
-                for item in anonymous
-                if item.grant is not None
-            )
+        pending_hashes = frozenset(
+            item.grant.ticket_hash
+            for item in anonymous
+            if item.id not in expired and item.grant is not None
+        )
+        alive = (
+            await self._grants.alive(pending_hashes) if pending_hashes else {}
         )
         doomed: list[tuple[Connection, int]] = []
         for connection in anonymous:

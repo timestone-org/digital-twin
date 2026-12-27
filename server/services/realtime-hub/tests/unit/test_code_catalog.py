@@ -1,18 +1,25 @@
 """验证权限码目录客户端的响应解析与不可用时的拒绝语义。"""
 
+from collections.abc import Callable
+
 import httpx
 import pytest
 from realtime_hub.apps.channel.errors import CodeCatalogUnavailable
-from realtime_hub.apps.channel.services import CodeCatalog
+from realtime_hub.apps.channel.services import AuthClient
 
 BASE = "http://auth-test"  # 测试用 auth-server 基地址
 
 
-def _catalog(handler: object) -> CodeCatalog:
-    """创建注入模拟传输层的权限码目录客户端。Args: handler。"""
-    catalog = CodeCatalog(base_url=BASE, service_key="k" * 32, timeout_s=1.0)
-    catalog._transport = httpx.MockTransport(handler)  # type: ignore[attr-defined]  # 测试注入
-    return catalog
+def _catalog(
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> AuthClient:
+    """创建注入模拟传输层的认证客户端。Args: handler。"""
+    return AuthClient(
+        base_url=BASE,
+        service_key="k" * 32,
+        timeout_s=1.0,
+        transport=httpx.MockTransport(handler),
+    )
 
 
 async def test_parses_the_envelope() -> None:

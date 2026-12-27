@@ -88,7 +88,7 @@ class ConnectionRegistry:
         self, connection: Connection, *, quota: AnonymousQuota | None = None
     ) -> bool:
         """登记新连接，名额不足时拒绝并返回 False。Args: connection, quota。"""
-        if quota is not None and not self._has_room(connection.grant, quota):
+        if quota is not None and not self.has_room(connection.grant, quota):
             return False
         self._by_id[connection.id] = connection
         return True
@@ -97,12 +97,6 @@ class ConnectionRegistry:
         self, grant: GrantedTopic | None, quota: AnonymousQuota
     ) -> bool:
         """判断给定授权当前是否仍有可用连接名额。Args: grant, quota。"""
-        return self._has_room(grant, quota)
-
-    def _has_room(
-        self, grant: GrantedTopic | None, quota: AnonymousQuota
-    ) -> bool:
-        """校验匿名连接名额是否未达上限。Args: grant, quota。"""
         if grant is None:
             return True
         anonymous = [item for item in self._by_id.values() if item.grant]

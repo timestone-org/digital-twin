@@ -1,6 +1,11 @@
 """导出实时通道的业务服务与会话类型。"""
 
-from realtime_hub.apps.channel.services.code_catalog import CodeCatalog
+from realtime_hub.apps.channel.services.auth_client import (
+    AccountUnusable,
+    AuthClient,
+    CodeCatalogProtocol,
+    UserCodeSourceProtocol,
+)
 from realtime_hub.apps.channel.services.connections import (
     AnonymousQuota,
     CloseFn,
@@ -32,15 +37,16 @@ from realtime_hub.apps.channel.services.session import (
     public_alias,
 )
 from realtime_hub.apps.channel.services.sweeper import PublicConnectionSweeper
-from realtime_hub.apps.channel.services.user_codes import UserCodeSource
 
 __all__ = [
+    "AccountUnusable",
     "AnonymousQuota",
     "AnonymousQuotaExceeded",
+    "AuthClient",
     "AuthenticationRejected",
     "BadRequest",
     "CloseFn",
-    "CodeCatalog",
+    "CodeCatalogProtocol",
     "Connection",
     "ConnectionRegistry",
     "FanoutListener",
@@ -57,7 +63,7 @@ __all__ = [
     "SessionService",
     "SubscriptionJournal",
     "TopicRegistry",
-    "UserCodeSource",
+    "UserCodeSourceProtocol",
     "is_expired",
     "needs_reauth",
     "public_alias",

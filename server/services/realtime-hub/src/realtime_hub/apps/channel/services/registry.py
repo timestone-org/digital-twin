@@ -15,7 +15,7 @@ from realtime_hub.apps.channel.errors import (
     TopicNotDeclared,
     UnknownPermissionCode,
 )
-from realtime_hub.apps.channel.services.code_catalog import CodeCatalog
+from realtime_hub.apps.channel.services.auth_client import CodeCatalogProtocol
 from realtime_hub.apps.channel.services.connections import (
     Connection,
     ConnectionRegistry,
@@ -38,7 +38,7 @@ class TopicRegistry:
         self,
         *,
         database: Database,
-        catalog: CodeCatalog,
+        catalog: CodeCatalogProtocol,
         topics: TopicCrud,
         connections: ConnectionRegistry | None = None,
         pubsub: PubSub | None = None,

@@ -91,13 +91,8 @@ def _client_hooks(container: Container) -> tuple[LifespanHook, ...]:
     """
     return (
         LifespanHook(
-            name="user_codes",
-            shutdown=container.user_codes.close,
-            shutdown_order=20,
-        ),
-        LifespanHook(
-            name="code_catalog",
-            shutdown=container.code_catalog.close,
+            name="auth_client",
+            shutdown=container.auth_client.close,
             shutdown_order=20,
         ),
     )
