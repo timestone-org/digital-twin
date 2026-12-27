@@ -61,8 +61,8 @@ class PlatformSourcePreview(BaseModel):
     sample: PlatformSourcePreviewSample | None
 
 
-def check_platform_source_path(path: str) -> None:
-    """校验平台来源路径合法性。Args: path。"""
+def check_platform_source_path(path: str) -> httpx.URL:
+    """校验平台来源路径合法性并返回解析后的路径对象。Args: path。"""
     if not path.startswith("/") or path.startswith("//"):
         raise ValidationFailed("这一路来源的路径没配，或者不是一条平台路径")
     try:
@@ -84,6 +84,7 @@ def check_platform_source_path(path: str) -> None:
         raise ValidationFailed("平台来源不支持访问内部接口，请填写业务接口路径")
     if _RECORDS_PATH.fullmatch(normalized):
         raise ValidationFailed("平台来源暂不支持游标分页，请选择页码分页接口")
+    return parsed
 
 
 def validate_source_config(kind: str, config: Mapping[str, Any]) -> None:

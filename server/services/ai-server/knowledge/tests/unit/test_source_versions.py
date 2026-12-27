@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, cast
@@ -115,9 +116,17 @@ def _patch_records(
         return True
 
     async def _mark_requeued(
-        _session: Any, doc_id: uuid.UUID, generation: uuid.UUID | None
+        _session: Any,
+        doc_id: uuid.UUID,
+        generation: uuid.UUID | None,
+        *,
+        is_locked: bool = False,
     ) -> int:
-        """记录并重置待重排文档状态。Args: _session, doc_id, generation。"""
+        """记录并重置待重排文档状态。
+
+        Args: _session, doc_id, generation, is_locked。
+        """
+        assert is_locked is True
         requeued.append((doc_id, generation))
         for doc in documents.values():
             if doc.id == doc_id:
@@ -308,3 +317,62 @@ async def test_fresh_pending_legacy_doc_is_not_requeued_prematurely(
     )
     assert second.queued is fresh_doc
     assert len(requeued) == 1
+
+
+async def test_stored_returns_inserted_document_without_read_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证新登记来源文档直接复用插入返回值而不回查文档表。
+
+    Args: monkeypatch。
+    """
+    item = _item("row-new", "f" * 64)
+    created = _DocumentStub(
+        id=item.write.document_id,
+        base_id=BASE_ID,
+        source_id=SOURCE_ID,
+        content_hash=item.write.content_hash,
+        status="pending",
+        source_revision_state="pending",
+    )
+
+    class _NestedSession(_FakeSession):
+        """支持嵌套事务上下文的模拟会话。"""
+
+        def begin_nested(self) -> Any:
+            """返回无副作用的异步嵌套事务管理器。"""
+
+            @asynccontextmanager
+            async def _tx() -> Any:
+                """进入并退出模拟嵌套事务。"""
+                yield
+
+            return _tx()
+
+    async def _no_existing(*_args: object) -> _DocumentStub | None:
+        """模拟摘要未命中既有文档。Args: _args。"""
+        return None
+
+    async def _insert(
+        _session: object, _write: crud.document.DocumentWrite
+    ) -> _DocumentStub:
+        """返回刚写入的文档替身。Args: _session, _write。"""
+        return created
+
+    async def _forbid_get(*_args: object) -> None:
+        """断言不回查文档表。Args: _args。"""
+        raise AssertionError("不应回查 get_document")
+
+    monkeypatch.setattr(source_versions.records, "by_hash", _no_existing)
+    monkeypatch.setattr(
+        source_versions.crud.document, "insert_document", _insert
+    )
+    monkeypatch.setattr(
+        source_versions.crud.document, "get_document", _forbid_get
+    )
+
+    row, is_new = await source_versions._stored(
+        cast("Any", _NestedSession()), item.write
+    )
+    assert row is created
+    assert is_new is True

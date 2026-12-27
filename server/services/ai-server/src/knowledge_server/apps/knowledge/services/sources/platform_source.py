@@ -115,7 +115,7 @@ class PlatformSource:
         """按配置试读平台接口的首条记录样例。Args: config。"""
         _check_preview_path(config.path)
         raw = config.model_dump()
-        rows = await self._page(raw, 1, is_preview=True)
+        rows = await self._page(raw, 1, is_preview=True, is_validated=True)
         return PlatformSourcePreview(
             sample=_sample(raw, rows[0]) if rows else None
         )
@@ -134,14 +134,20 @@ class PlatformSource:
         return DiscoveredPage(items=items, cursor=more)
 
     async def _page(
-        self, config: Mapping[str, Any], page: int, *, is_preview: bool = False
+        self,
+        config: Mapping[str, Any],
+        page: int,
+        *,
+        is_preview: bool = False,
+        is_validated: bool = False,
     ) -> list[Mapping[str, Any]]:
         """请求指定页码的平台记录列表。
 
-        Args: config, page, is_preview。
+        Args: config, page, is_preview, is_validated。
         """
         path = _config(config, "path", "")
-        check_platform_source_path(path)
+        if not is_validated:
+            check_platform_source_path(path)
         params = {
             _config(config, "page_param", "page"): str(page),
             _config(config, "size_param", "size"): (
@@ -196,18 +202,11 @@ class PlatformSource:
 
 def _check_preview_path(path: str) -> None:
     """校验试读路径是否属于业务平台公开接口。Args: path。"""
-    try:
-        parsed = httpx.URL(path)
-    except httpx.InvalidURL as error:
-        raise ValidationFailed("请输入有效的业务平台接口路径") from error
-    if (
-        not path.startswith("/api/v1/platform/")
-        or not parsed.path.startswith("/api/v1/platform/")
-        or "\\" in parsed.path
-        or {".", ".."}.intersection(parsed.path.split("/"))
+    parsed = check_platform_source_path(path)
+    if not path.startswith("/api/v1/platform/") or not parsed.path.startswith(
+        "/api/v1/platform/"
     ):
         raise ValidationFailed("试读只支持 /api/v1/platform/ 下的业务接口")
-    check_platform_source_path(path)
 
 
 def _sample(

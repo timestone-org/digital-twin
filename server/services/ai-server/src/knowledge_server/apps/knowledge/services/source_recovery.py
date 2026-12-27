@@ -127,7 +127,7 @@ class SourceVersionRecovery:
         Args: session, document, target, generation。
         """
         if not await crud.document.mark_requeued(
-            session, document.id, generation
+            session, document.id, generation, is_locked=True
         ):
             return False
         await session.refresh(document)

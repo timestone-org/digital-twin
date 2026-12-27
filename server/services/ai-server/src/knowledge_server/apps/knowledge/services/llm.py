@@ -1,6 +1,6 @@
 """提供知识库问答所需的轻量对话模型调用协议与适配实现。"""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -9,9 +9,6 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from llmcore import ModelChoice, ModelDisabled
 from llmcore.deltas import text_of
 from llmcore.guard import GuardedModel
-
-# 模型目录刷新回调类型
-Refresh = Callable[[], Awaitable[object]]
 
 
 class AnswerUnavailable(RuntimeError):
@@ -50,7 +47,6 @@ class ResponderAnswerer:
 
     responder: GuardedModel
     is_ready: Callable[[], bool]
-    refresh: Refresh | None = None
 
     @property
     def can_answer(self) -> bool:

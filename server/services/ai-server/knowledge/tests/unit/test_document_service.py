@@ -243,22 +243,18 @@ def _registration(
         """
         return is_duplicate
 
-    async def insert(*_args: object) -> None:
-        """模拟文档写入及重复唯一键冲突。
+    async def insert(*_args: object) -> SimpleNamespace:
+        """模拟文档写入并返回已刷新的文档记录。
 
         Args: *_args。
         """
         if is_duplicate:
             raise IntegrityError("insert", {}, Exception("唯一键冲突"))
         inserted[0] = True
+        return _doc_row()
 
-    async def row(*_args: object) -> SimpleNamespace | None:
-        """按已登记状态返回模拟文档记录。
-
-        Args: *_args。
-        """
-        if not inserted[0]:
-            return None
+    def _doc_row() -> SimpleNamespace:
+        """构造模拟文档行对象。"""
         return SimpleNamespace(
             id=DOC,
             base_id=BASE,
@@ -274,6 +270,15 @@ def _registration(
             ready_at=None,
         )
 
+    async def row(*_args: object) -> SimpleNamespace | None:
+        """按已登记状态返回模拟文档记录。
+
+        Args: *_args。
+        """
+        if not inserted[0]:
+            return None
+        return _doc_row()
+
     monkeypatch.setattr(crud.source, "find_source_by_kind", source)
     monkeypatch.setattr(crud.document, "has_content_hash", has_hash)
     monkeypatch.setattr(crud.document, "insert_document", insert)
@@ -286,6 +291,7 @@ class _Session:
     def __init__(self) -> None:
         """初始化为已开启事务状态。"""
         self.is_open = True
+        self.info: dict[object, object] = {}
 
     def in_transaction(self) -> bool:
         """返回当前是否处于事务中。"""

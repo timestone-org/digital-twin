@@ -15,6 +15,10 @@ from pathlib import Path
 from typing import Protocol
 
 from knowledge_server.apps.knowledge.services.parsing import RawItem
+from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
+    ALLOWED_ZIP_METHODS,
+    is_zip_stream_complete,
+)
 from knowledge_server.apps.knowledge.services.sources import (
     preview_key,
     suffix_of,
@@ -31,8 +35,6 @@ MAX_UNPACKED_BYTES = MAX_RAW_BYTES * 8  # DOCX 解包字节上限
 MAX_RELATIONSHIP_BYTES = 4 * 1024 * 1024  # 关系表字节上限
 KILL_GRACE_S = 5.0  # 子进程终止等待宽限（秒）
 _COPY_CHUNK_BYTES = 64 * 1024  # 流式复制分块字节数
-# 允许的压缩方式
-_ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 _BLOCKED_RELATIONSHIP_SUFFIXES = (  # 禁止的关系类型后缀
     "/aFChunk",
@@ -221,11 +223,7 @@ def _assert_stream_complete(stream: object) -> None:
 
     Args: stream。
     """
-    decompressor = getattr(stream, "_decompressor", None)
-    if decompressor is not None and (
-        not getattr(decompressor, "eof", True)
-        or bool(getattr(decompressor, "unconsumed_tail", b""))
-    ):
+    if not is_zip_stream_complete(stream):
         raise PreviewRenderFailed("DOCX 压缩条目体积声明与内容不符")
 
 
@@ -259,7 +257,7 @@ def _copy_entry(
     """
     if entry.is_dir():
         return 0
-    if entry.compress_type not in _ALLOWED_ZIP_METHODS:
+    if entry.compress_type not in ALLOWED_ZIP_METHODS:
         raise PreviewRenderFailed("DOCX 使用了不支持的压缩方式")
     if entry.file_size > remaining_bytes:
         raise PreviewRenderFailed("DOCX 解包后过大，未生成预览")

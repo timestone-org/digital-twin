@@ -1,13 +1,22 @@
 """验证摄取 worker 的关停编排、消费循环装配与资源关闭顺序契约。"""
 
 import asyncio
+import uuid
+from contextlib import asynccontextmanager
 from dataclasses import replace
-from typing import Any, Self
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any, Self, cast
 
 import pytest
 
 from knowledge_server.app import _hooks
+from knowledge_server.apps.knowledge.crud import reembedding as reembed_crud
 from knowledge_server.apps.knowledge.services.embedding import NullEmbedder
+from knowledge_server.apps.knowledge.services.reembedding_worker import (
+    ReembeddingSteps,
+    Work,
+)
 from knowledge_server.apps.knowledge.services.reranking import (
     NullReranker,
     RemoteReranker,
@@ -100,6 +109,13 @@ class _NoSession:
         return None  # noqa: RET501
 
 
+class _NoopCatalog:
+    """提供空异步关闭方法的模拟模型目录。"""
+
+    async def aclose(self) -> None:
+        """执行无副作用的目录资源关闭。"""
+
+
 def _runtime(loops: tuple[_Loop, ...], closed: list[str]) -> WorkerRuntime:
     """构造供关停测试使用的模拟 worker 运行时。Args: loops, closed。"""
     container = WorkerContainer(  # pyright: ignore[reportArgumentType]
@@ -110,7 +126,7 @@ def _runtime(loops: tuple[_Loop, ...], closed: list[str]) -> WorkerRuntime:
         stream=_Closable(closed, "stream"),
         sources=(),
         embedder=NullEmbedder(),
-        catalog=None,
+        catalog=_NoopCatalog(),
     )
 
     async def wait() -> None:
@@ -163,6 +179,106 @@ async def test_resources_close_even_with_no_consumers() -> None:
     closed: list[str] = []
     await run_until_stopped(_runtime((), closed))
     assert closed == ["stream", "cache", "database"]
+
+
+async def test_optional_tokens_client_closes_on_shutdown() -> None:
+    """验证装配了令牌客户端时停机流程会调用其异步关闭。"""
+    closed: list[str] = []
+
+    class _RecordingClient:
+        """记录异步关闭调用的模拟客户端。"""
+
+        def __init__(self, name: str) -> None:
+            """记录客户端名称。Args: name。"""
+            self._name = name
+
+        async def aclose(self) -> None:
+            """记录关闭顺序。"""
+            closed.append(self._name)
+
+    runtime = _runtime((), closed)
+    runtime = replace(
+        runtime,
+        container=replace(
+            runtime.container,
+            catalog=cast(Any, _RecordingClient("catalog")),
+            tokens=cast(Any, _RecordingClient("tokens")),
+        ),
+    )
+    await run_until_stopped(runtime)
+    assert closed == ["catalog", "tokens", "stream", "cache", "database"]
+
+
+async def test_reembedding_claim_returns_non_null_lease_token_tuple(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证重嵌认领返回非空租约令牌元组且步骤可直接解包处理。
+
+    Args: monkeypatch。
+    """
+    job_id = uuid.uuid4()
+    base_id = uuid.uuid4()
+    row = SimpleNamespace(
+        id=job_id,
+        base_id=base_id,
+        status="pending",
+        lease_token=None,
+        lease_expires_at=None,
+        target_space_id="space-1",
+        target_dimensions=1024,
+        traceparent="",
+    )
+
+    class _ClaimSession:
+        """模拟认领查询与标量读取的异步会话。"""
+
+        def __init__(self, target: Any) -> None:
+            """初始化待返回的任务对象。Args: target。"""
+            self._target = target
+
+        async def execute(self, _statement: object) -> Any:
+            """返回固定当前 UTC 时间。Args: _statement。"""
+            return SimpleNamespace(scalar_one=lambda: datetime.now(UTC))
+
+        async def scalar(self, _statement: object) -> Any:
+            """返回预置任务行。Args: _statement。"""
+            return self._target
+
+    assert await reembed_crud.claim(cast(Any, _ClaimSession(None)), 90) is None
+    claimed = await reembed_crud.claim(cast(Any, _ClaimSession(row)), 90)
+    assert claimed is not None
+    returned_row, lease_token = claimed
+    assert returned_row is row
+    assert isinstance(lease_token, uuid.UUID)
+    assert row.status == "running"
+    assert row.lease_token == lease_token
+
+    seen: list[Work] = []
+
+    async def _fake_process(_self: ReembeddingSteps, work: Work) -> None:
+        """记录传入的任务执行上下文。Args: _self, work。"""
+        seen.append(work)
+
+    @asynccontextmanager
+    async def _sessions() -> Any:
+        """产出返回同一待认领任务的会话。"""
+        yield _ClaimSession(row)
+
+    async def _noop_refresh() -> None:
+        """提供空目录刷新回调。"""
+
+    monkeypatch.setattr(ReembeddingSteps, "_process", _fake_process)
+    steps = ReembeddingSteps(
+        sessions=cast(Any, _sessions),
+        embedder=NullEmbedder(),
+        refresh=_noop_refresh,
+        batch_size=8,
+    )
+    assert await steps.run_one() is True
+    assert len(seen) == 1
+    assert seen[0].job == job_id
+    assert seen[0].base == base_id
+    assert isinstance(seen[0].token, uuid.UUID)
 
 
 def test_consumers_are_an_explicit_tuple(settings: Settings) -> None:

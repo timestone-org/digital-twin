@@ -16,7 +16,7 @@ from knowledge_server.apps.knowledge.services.docx_preview import (
     build_previewer,
 )
 from knowledge_server.apps.knowledge.services.embedding import (
-    Embedder,
+    SnapshotEmbedder,
 )
 from knowledge_server.apps.knowledge.services.embedding.catalog import (
     CatalogEmbedder,
@@ -77,7 +77,7 @@ class WorkerContainer:
     objectstore: ObjectStore  # 原件对象存储客户端
     stream: StreamLike  # 摄取任务消息流客户端
     sources: tuple[KnowledgeSource, ...]  # worker 可访问的知识来源列表
-    embedder: Embedder  # 向量嵌入服务入口
+    embedder: SnapshotEmbedder  # 向量嵌入服务入口
     catalog: CatalogCache  # 模型目录缓存
     # 启动后读取的库表结构信息
     schema: SchemaFacts = field(default_factory=SchemaFacts)
@@ -118,7 +118,7 @@ class Container:
     objectstore: ObjectStore  # 原件对象存储客户端
     stream: StreamLike  # 摄取任务消息流客户端
     sources: tuple[KnowledgeSource, ...]  # 已接入的知识来源列表
-    embedder: Embedder  # 向量嵌入服务入口
+    embedder: SnapshotEmbedder  # 向量嵌入服务入口
     answerer: Answerer  # 对话问答能力入口
     reranker: Reranker  # 检索结果重排能力入口
     platform: httpx.AsyncClient  # 平台业务接口客户端
@@ -163,12 +163,6 @@ class Container:
             group=self.settings.ingest_group,
             consumer=f"{instance}:{self.ingest_consumer_nonce}",
         )
-
-    def embedding_choice(self) -> tuple[str | None, int | None]:
-        """返回当前可用的嵌入模型名称与向量维数。"""
-        if not self.embedder.can_embed:
-            return (None, None)
-        return (self.embedder.model, self.embedder.dimensions)
 
 
 def _build_database(settings: Settings) -> Database:
@@ -278,7 +272,6 @@ def build_container(
         answerer=ResponderAnswerer(
             responder=responder,
             is_ready=lambda: chat_adapter.supports("chat"),
-            refresh=catalog.refresh,
         ),
         reranker=_build_reranker(settings, catalog),
         responder=responder,
@@ -362,7 +355,9 @@ def _build_stream(settings: Settings) -> RedisStream:
     )
 
 
-def _build_embedder(settings: Settings, catalog: CatalogCache) -> Embedder:
+def _build_embedder(
+    settings: Settings, catalog: CatalogCache
+) -> SnapshotEmbedder:
     """装配按模型目录解析端点的向量嵌入入口。
 
     Args: settings, catalog。
@@ -416,7 +411,6 @@ def _build_reranker(settings: Settings, catalog: CatalogCache) -> Reranker:
             failure_threshold=settings.model_breaker_failures,
             reset_after_s=settings.model_breaker_reset_s,
         ),
-        refresh=catalog.refresh,
     )
 
 

@@ -45,7 +45,7 @@ async def _stored(
         return found, False
     try:
         async with session.begin_nested():
-            await crud.document.insert_document(
+            row = await crud.document.insert_document(
                 session, replace(write, source_revision_state="pending")
             )
     except IntegrityError:
@@ -55,10 +55,7 @@ async def _stored(
         if other is None:
             raise
         return other, False
-    new = await crud.document.get_document(session, write.document_id)
-    if new is None:
-        raise RuntimeError("新登记的文档不存在")
-    return new, True
+    return row, True
 
 
 def _needs_requeue(document: KnowledgeDocument, grace: timedelta) -> bool:
@@ -84,7 +81,9 @@ async def _resume_pending(
     if not await records.lock_documents(session, {document.id}):
         raise SourceSyncConflict("来源原文正在修改，请重新同步")
     generation = uuid7()
-    if not await crud.document.mark_requeued(session, document.id, generation):
+    if not await crud.document.mark_requeued(
+        session, document.id, generation, is_locked=True
+    ):
         return Registration(False, None)
     await session.refresh(document)
     return Registration(False, document)

@@ -243,8 +243,11 @@ def add_audit(
 
 async def claim(
     session: AsyncSession, lease_seconds: int
-) -> ReembeddingJob | None:
-    """认领下一批或接手到期任务。Args: session, lease_seconds。"""
+) -> tuple[ReembeddingJob, uuid.UUID] | None:
+    """认领下一批或接手到期任务，返回任务记录与新签发的租约令牌。
+
+    Args: session, lease_seconds。
+    """
     now = (await session.execute(select(clock_now_expr(session)))).scalar_one()
     row = await session.scalar(
         select(ReembeddingJob)
@@ -259,11 +262,13 @@ async def claim(
         .limit(1)
         .with_for_update(skip_locked=True)
     )
-    if row is not None:
-        row.status = "running"
-        row.lease_token = uuid7()
-        row.lease_expires_at = now + timedelta(seconds=lease_seconds)
-    return row
+    if row is None:
+        return None
+    token = uuid7()
+    row.status = "running"
+    row.lease_token = token
+    row.lease_expires_at = now + timedelta(seconds=lease_seconds)
+    return (row, token)
 
 
 async def owns(

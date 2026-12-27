@@ -4,7 +4,6 @@ from typing import Protocol, runtime_checkable
 
 from knowledge_server.apps.knowledge.services.embedding import Embedder
 from knowledge_server.apps.knowledge.services.indexing import (
-    PGVECTOR,
     IndexPair,
     build_indexes,
 )
@@ -34,7 +33,7 @@ def index_pair(settings: Settings, facts: SchemaFacts) -> IndexPair:
     return build_indexes(
         facts.dimensions_or(settings.embedding_dimensions),
         supported_dimensions=facts.supported_or(settings.embedding_dimensions),
-        vector_engine=getattr(settings, "vector_engine", PGVECTOR),
+        vector_engine=settings.vector_engine,
     )
 
 

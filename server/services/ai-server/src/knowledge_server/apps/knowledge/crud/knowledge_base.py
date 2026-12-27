@@ -152,7 +152,8 @@ async def delete_base(session: AsyncSession, base_id: uuid.UUID) -> int:
 
     Args: session, base_id。
     """
-    await content_lock.base(session, base_id)
+    if not await content_lock.base(session, base_id):
+        return 0
     if is_split_vector(session):
         doc_ids = list(
             (

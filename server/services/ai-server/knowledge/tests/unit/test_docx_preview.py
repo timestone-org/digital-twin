@@ -5,17 +5,24 @@ import os
 import sys
 import uuid
 import zipfile
-from contextlib import suppress
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from docx import Document
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import parse_xml
 
-from knowledge_server.apps.knowledge.services import docx_preview
+from knowledge_server.apps.knowledge.errors import IngestFailed
+from knowledge_server.apps.knowledge.services import (
+    docx_preview,
+    ingest_pipeline,
+)
 from knowledge_server.apps.knowledge.services.docx_preview import (
     LibreOfficeDocxPreviewer,
     PreviewArtifact,
@@ -23,8 +30,16 @@ from knowledge_server.apps.knowledge.services.docx_preview import (
     build_previewer,
     generate_preview,
 )
+from knowledge_server.apps.knowledge.services.embedding import NullEmbedder
 from knowledge_server.apps.knowledge.services.parsing import RawItem
-from knowledge_server.apps.knowledge.services.sources import preview_key
+from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
+    ALLOWED_ZIP_METHODS,
+    is_zip_stream_complete,
+)
+from knowledge_server.apps.knowledge.services.sources import (
+    UPLOAD_KIND,
+    preview_key,
+)
 from lib.testing import FakeObjectStore
 
 BASE = uuid.UUID("00000000-0000-7000-8000-000000000001")  # 测试知识库标识
@@ -581,3 +596,167 @@ async def test_interrupted_conversion_stops_the_converter_process_group(
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+
+
+def test_shared_zip_stream_completeness_guard_and_methods() -> None:
+    """验证共享 ZIP 压缩方法白名单与流完整性校验辅助函数。"""
+    assert (
+        frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+        == ALLOWED_ZIP_METHODS
+    )
+    assert is_zip_stream_complete(SimpleNamespace()) is True
+    assert (
+        is_zip_stream_complete(
+            SimpleNamespace(
+                _decompressor=SimpleNamespace(eof=True, unconsumed_tail=b"")
+            )
+        )
+        is True
+    )
+    assert (
+        is_zip_stream_complete(
+            SimpleNamespace(
+                _decompressor=SimpleNamespace(eof=False, unconsumed_tail=b"")
+            )
+        )
+        is False
+    )
+    assert (
+        is_zip_stream_complete(
+            SimpleNamespace(
+                _decompressor=SimpleNamespace(eof=True, unconsumed_tail=b"x")
+            )
+        )
+        is False
+    )
+
+
+async def test_ingest_parses_before_rendering_docx_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证摄取管线先解析文档再派生预览，损坏文件不触发预览且不留孤儿产物。
+
+    Args: monkeypatch。
+    """
+    rendered = 0
+
+    class _CountingPreviewer:
+        """统计渲染次数的模拟预览派生器。"""
+
+        async def probe(self) -> None:
+            """执行空环境探测。"""
+
+        async def render(self, _raw: RawItem) -> PreviewArtifact | None:
+            """累加调用次数并返回固定 PDF 样本。Args: _raw。"""
+            nonlocal rendered
+            rendered += 1
+            return PreviewArtifact(PDF)
+
+    class _UploadStub:
+        """返回损坏 DOCX 字节的模拟上传来源。"""
+
+        kind = UPLOAD_KIND
+
+        async def discover(self, _config: object, _cursor: object) -> object:
+            """未使用的发现接口。Args: _config, _cursor。"""
+            raise NotImplementedError
+
+        async def fetch(self, _config: object, _ref: str) -> RawItem:
+            """返回不可解析的伪 DOCX 原件。Args: _config, _ref。"""
+            return RawItem(
+                filename="broken.docx", media_type="", content=b"not-a-zip"
+            )
+
+    pending = ingest_pipeline._Pending(
+        document_id=DOC,
+        base_id=BASE,
+        source_id=uuid.uuid4(),
+        external_ref="broken.docx",
+        object_key="k",
+        generation=None,
+        saved_chunk_count=0,
+    )
+
+    async def _claimed(*_args: object) -> ingest_pipeline._Pending:
+        """返回待摄取文档摘要。Args: _args。"""
+        return pending
+
+    async def _source(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        """返回上传类型来源记录。Args: _args, _kwargs。"""
+        return SimpleNamespace(kind=UPLOAD_KIND, config_json={})
+
+    @asynccontextmanager
+    async def _sessions() -> Any:
+        """产出空模拟会话。"""
+        yield SimpleNamespace()
+
+    monkeypatch.setattr(ingest_pipeline, "_claimed", _claimed)
+    monkeypatch.setattr(ingest_pipeline.crud.source, "get_source", _source)
+
+    store = FakeObjectStore()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        deps = ingest_pipeline.IngestDeps(
+            sources=(cast(Any, _UploadStub()),),
+            embedder=NullEmbedder(can_embed=True),
+            pool=pool,
+            store=store,
+            parse_timeout_s=10.0,
+            previewer=_CountingPreviewer(),
+        )
+        with pytest.raises(IngestFailed):
+            await ingest_pipeline.ingest(cast(Any, _sessions), deps, DOC)
+
+    assert rendered == 0
+    assert store.objects == {}
+
+    events: list[str] = []
+
+    class _ValidUploadStub(_UploadStub):
+        """返回合法 DOCX 原件并记录阶段顺序的模拟来源。"""
+
+        async def fetch(self, _config: object, _ref: str) -> RawItem:
+            """返回有效测试 DOCX 原件。Args: _config, _ref。"""
+            return _raw("valid.docx")
+
+    class _OrderedPreviewer(_CountingPreviewer):
+        """记录预览触发顺序的模拟派生器。"""
+
+        async def render(self, raw: RawItem) -> PreviewArtifact | None:
+            """记录预览阶段并返回测试 PDF。Args: raw。"""
+            events.append("preview")
+            return await super().render(raw)
+
+    original_parse = ingest_pipeline._parsed
+
+    async def _recording_parse(
+        current_deps: ingest_pipeline.IngestDeps, raw: RawItem
+    ) -> Any:
+        """记录解析阶段并调用目标解析函数。Args: current_deps, raw。"""
+        events.append("parse")
+        return await original_parse(current_deps, raw)
+
+    async def _stop_after_preview(*_args: object) -> bool:
+        """在预览后模拟文档已被接管以提前结束流程。Args: _args。"""
+        return False
+
+    monkeypatch.setattr(ingest_pipeline, "_parsed", _recording_parse)
+    monkeypatch.setattr(
+        ingest_pipeline.crud.document,
+        "mark_ingest_status",
+        _stop_after_preview,
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        valid_deps = ingest_pipeline.IngestDeps(
+            sources=(cast(Any, _ValidUploadStub()),),
+            embedder=NullEmbedder(can_embed=True),
+            pool=pool,
+            store=store,
+            parse_timeout_s=10.0,
+            previewer=_OrderedPreviewer(),
+        )
+        outcome = await ingest_pipeline.ingest(
+            cast(Any, _sessions), valid_deps, DOC
+        )
+    assert outcome == "skipped"
+    assert events == ["parse", "preview"]
+    assert store.objects[preview_key(BASE, DOC)] == (PDF, "application/pdf")

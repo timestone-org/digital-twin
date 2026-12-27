@@ -301,8 +301,8 @@ async def ingest(
         return await publisher.rebuild(source, document.saved_chunk_count)
     await _embeddable(sessions, deps, document.base_id)
     raw = await _raw_of(sessions, deps, document)
-    await _previewed(deps, document, raw)
     parsed = await _parsed(deps, raw)
+    await _previewed(deps, document, raw)
     async with sessions() as session:
         if not await crud.document.mark_ingest_status(
             session, document.document_id, document.generation, "chunking"

@@ -1,6 +1,7 @@
 """编排知识库检索与问答流程并转换输出结构。"""
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
 from sqlalchemy import select
@@ -30,6 +31,9 @@ from knowledge_server.apps.knowledge.services.retrieval import (
 from knowledge_server.apps.knowledge.services.retrieval import (
     RetrievalUnavailable as StrategyUnavailable,
 )
+
+# 模型目录刷新回调类型
+Refresh = Callable[[], Awaitable[object]]
 
 
 def _locator_out(hit: Hit) -> LocatorOut:
@@ -100,16 +104,20 @@ async def _confirm_read(
         raise RetrievalUnavailable("查询期间知识库已切换向量代次，请重新检索")
 
 
-async def search(
+async def search_with_base(
     session: AsyncSession,
     strategies: tuple[RetrievalStrategy, ...],
     base_id: uuid.UUID,
     body: SearchIn,
-) -> SearchOut:
-    """按指定或默认策略执行知识库检索，不可用时抛出异常。
+    *,
+    refresh: Refresh | None = None,
+) -> tuple[SearchOut, str]:
+    """按指定或默认策略执行知识库检索并返回结果与知识库名称。
 
-    Args: session, strategies, base_id, body。
+    Args: session, strategies, base_id, body, refresh。
     """
+    if refresh is not None:
+        await refresh()
     base = await library_service.read_base(session, base_id)
     published = (base.embedding_space_id, base.active_embedding_generation_id)
     chosen = strategy_for(body.strategy or base.retrieval_strategy, strategies)
@@ -117,14 +125,35 @@ async def search(
         made = await chosen.retrieve(
             session,
             RetrievalRequest(
-                base_id=base_id, query=body.query, limit=body.limit
+                base_id=base_id,
+                query=body.query,
+                limit=body.limit,
+                base=base,
             ),
         )
     except StrategyUnavailable as error:
         reason = error.reason or "这个库还检索不了"
         raise RetrievalUnavailable(reason) from error
     await _confirm_read(session, base_id, published)
-    return search_out(made)
+    return (search_out(made), base.name)
+
+
+async def search(
+    session: AsyncSession,
+    strategies: tuple[RetrievalStrategy, ...],
+    base_id: uuid.UUID,
+    body: SearchIn,
+    *,
+    refresh: Refresh | None = None,
+) -> SearchOut:
+    """按指定或默认策略执行知识库检索，不可用时抛出异常。
+
+    Args: session, strategies, base_id, body, refresh。
+    """
+    made, _base_name = await search_with_base(
+        session, strategies, base_id, body, refresh=refresh
+    )
+    return made
 
 
 async def ask(
@@ -132,11 +161,15 @@ async def ask(
     strategies: tuple[RetrievalStrategy, ...],
     base_id: uuid.UUID,
     body: AskIn,
+    *,
+    refresh: Refresh | None = None,
 ) -> AskOut:
     """按指定或默认策略执行问答并返回带引用的答案，不支持作答的策略会被拒绝。
 
-    Args: session, strategies, base_id, body。
+    Args: session, strategies, base_id, body, refresh。
     """
+    if refresh is not None:
+        await refresh()
     base = await library_service.read_base(session, base_id)
     published = (base.embedding_space_id, base.active_embedding_generation_id)
     chosen = strategy_for(body.strategy or base.retrieval_strategy, strategies)
@@ -149,7 +182,10 @@ async def ask(
         made = await chosen.retrieve(
             session,
             RetrievalRequest(
-                base_id=base_id, query=body.question, limit=body.limit
+                base_id=base_id,
+                query=body.question,
+                limit=body.limit,
+                base=base,
             ),
         )
     except StrategyUnavailable as error:

@@ -16,7 +16,10 @@ from integration.test_chat_advance_api import (
 from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from knowledge_server.apps.knowledge.models import KnowledgeDocument
+from knowledge_server.apps.knowledge.models import (
+    KnowledgeBase,
+    KnowledgeDocument,
+)
 from knowledge_server.apps.knowledge.schemas import (
     HitOut,
     LocatorOut,
@@ -35,6 +38,7 @@ async def materials(
     db_stack: DbStack, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[tuple[uuid.UUID, HitOut], tuple[uuid.UUID, HitOut]]:
     """准备双库检索测试数据并替换检索服务。Args: db_stack, monkeypatch。"""
+    base_names: dict[uuid.UUID, str] = {}
     async with db_stack.sessions() as session:
         first = await _seeded_chunk(session)
         second = await _seeded_chunk(session)
@@ -45,6 +49,9 @@ async def materials(
             document = await session.get(KnowledgeDocument, row.document_id)
             assert document is not None
             document.title = title
+            base = await session.get(KnowledgeBase, row.base_id)
+            assert base is not None
+            base_names[row.base_id] = base.name
         await session.commit()
     old = HitOut(
         chunk_id=first.id,
@@ -66,25 +73,31 @@ async def materials(
     )
     hits = {first.base_id: old, second.base_id: new}
 
-    async def search(
+    async def search_with_base(
         _session: AsyncSession,
         _strategies: tuple[RetrievalStrategy, ...],
         base_id: uuid.UUID,
         _body: SearchIn,
-    ) -> SearchOut:
-        """返回预置的检索命中结果。
+        *,
+        refresh: object = None,
+    ) -> tuple[SearchOut, str]:
+        """返回预置的检索命中结果与知识库名称。
 
-        Args: _session, _strategies, base_id, _body。
+        Args: _session, _strategies, base_id, _body, refresh。
         """
-        return SearchOut(
-            hits=[hits[base_id]],
-            strategy="hybrid",
-            rounds=1,
-            is_complete=True,
-            note="",
+        del refresh
+        return (
+            SearchOut(
+                hits=[hits[base_id]],
+                strategy="hybrid",
+                rounds=1,
+                is_complete=True,
+                note="",
+            ),
+            base_names[base_id],
         )
 
-    monkeypatch.setattr(search_service, "search", search)
+    monkeypatch.setattr(search_service, "search_with_base", search_with_base)
     return (first.base_id, old), (second.base_id, new)
 
 

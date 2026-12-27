@@ -1,8 +1,7 @@
 """提供知识库关系与向量会话上下文键、路由判定及配对会话工厂。"""
 
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,12 +18,7 @@ def vector_session_of(session: AsyncSession) -> AsyncSession:
 
     Args: session。
     """
-    info: object = getattr(session, "info", None)
-    if not isinstance(info, Mapping):
-        return session
-    bound: object = cast("Mapping[object, object]", info).get(
-        VECTOR_SESSION_KEY
-    )
+    bound: object = session.info.get(VECTOR_SESSION_KEY)
     return bound if isinstance(bound, AsyncSession) else session
 
 
@@ -33,10 +27,7 @@ def milvus_client_of(session: AsyncSession) -> AsyncMilvusClient | None:
 
     Args: session。
     """
-    info: object = getattr(session, "info", None)
-    if not isinstance(info, Mapping):
-        return None
-    bound: object = cast("Mapping[object, object]", info).get(MILVUS_CLIENT_KEY)
+    bound: object = session.info.get(MILVUS_CLIENT_KEY)
     return bound if isinstance(bound, AsyncMilvusClient) else None
 
 

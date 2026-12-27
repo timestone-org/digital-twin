@@ -39,29 +39,34 @@ class DocumentWrite:
     source_revision_state: str | None = None
 
 
-async def insert_document(session: AsyncSession, write: DocumentWrite) -> None:
-    """插入一条文档记录。
+async def insert_document(
+    session: AsyncSession, write: DocumentWrite
+) -> KnowledgeDocument:
+    """插入一条文档记录并返回已刷新的文档行。
 
     Args: session, write。
     """
     await content_lock.base(session, write.base_id)
-    session.add(
-        KnowledgeDocument(
-            id=write.document_id,
-            base_id=write.base_id,
-            source_id=write.source_id,
-            external_ref=write.external_ref,
-            title=write.title,
-            media_type=write.media_type,
-            object_key=write.object_key,
-            byte_size=write.byte_size,
-            content_hash=write.content_hash,
-            ingest_generation=write.ingest_generation,
-            source_revision_state=write.source_revision_state,
-        )
+    row = KnowledgeDocument(
+        id=write.document_id,
+        base_id=write.base_id,
+        source_id=write.source_id,
+        external_ref=write.external_ref,
+        title=write.title,
+        media_type=write.media_type,
+        object_key=write.object_key,
+        byte_size=write.byte_size,
+        content_hash=write.content_hash,
+        ingest_generation=write.ingest_generation,
+        source_revision_state=write.source_revision_state,
+        status="pending",
+        failure_reason="",
+        chunk_count=0,
     )
+    session.add(row)
     await session.flush()
     await content_lock.bump_content_revision(session, (write.base_id,))
+    return row
 
 
 async def get_document(
@@ -329,12 +334,15 @@ async def mark_requeued(
     session: AsyncSession,
     document_id: uuid.UUID,
     generation: uuid.UUID | None,
+    *,
+    is_locked: bool = False,
 ) -> int:
     """将待处理或终态文档重置为待处理并开启新摄取期次。
 
-    Args: session, document_id, generation。
+    Args: session, document_id, generation, is_locked。
     """
-    await content_lock.document(session, document_id)
+    if not is_locked:
+        await content_lock.document(session, document_id)
     done = await session.execute(
         update(KnowledgeDocument)
         .where(
@@ -385,15 +393,22 @@ async def mark_ready(
     return affected
 
 
-async def delete_document(session: AsyncSession, document_id: uuid.UUID) -> int:
+async def delete_document(
+    session: AsyncSession,
+    document_id: uuid.UUID,
+    *,
+    is_locked: bool = False,
+    base_id: uuid.UUID | None = None,
+) -> int:
     """删除指定文档记录并返回受影响行数。
 
-    Args: session, document_id。
+    Args: session, document_id, is_locked, base_id。
     """
-    await content_lock.document(session, document_id)
-    base_id = (
-        None
-        if dialect_name_of(session) == "postgresql"
+    if not is_locked:
+        await content_lock.document(session, document_id)
+    resolved_base_id = (
+        base_id
+        if base_id is not None or dialect_name_of(session) == "postgresql"
         else await session.scalar(
             select(KnowledgeDocument.base_id).where(
                 KnowledgeDocument.id == document_id
@@ -415,8 +430,8 @@ async def delete_document(session: AsyncSession, document_id: uuid.UUID) -> int:
         delete(KnowledgeDocument).where(KnowledgeDocument.id == document_id)
     )
     affected = max(0, cast("CursorResult[Any]", done).rowcount)
-    if affected > 0 and base_id is not None:
-        await content_lock.bump_content_revision(session, (base_id,))
+    if affected > 0 and resolved_base_id is not None:
+        await content_lock.bump_content_revision(session, (resolved_base_id,))
     return affected
 
 

@@ -16,13 +16,25 @@ MAX_OOXML_ENTRIES = 4_000  # 归档允许的最大条目数
 MAX_OOXML_UNPACKED_BYTES = 256 * 1024 * 1024  # 归档允许的最大解压字节数
 _CHUNK_BYTES = 64 * 1024  # 解压校验单次读取块大小
 # 允许的归档压缩算法集合
-_ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+ALLOWED_ZIP_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 
 def is_safe_figure_media_type(media_type: str) -> bool:
     """判断提取插图的媒体类型是否在安全位图白名单内。Args: media_type。"""
     normalized = media_type.split(";", 1)[0].strip().casefold()
     return normalized in SAFE_FIGURE_MEDIA_TYPES
+
+
+def is_zip_stream_complete(stream: object) -> bool:
+    """判断压缩条目读取流是否已完整解压且声明体积与内容一致。
+
+    Args: stream。
+    """
+    decompressor = getattr(stream, "_decompressor", None)
+    return decompressor is None or (
+        bool(getattr(decompressor, "eof", True))
+        and not bool(getattr(decompressor, "unconsumed_tail", b""))
+    )
 
 
 def _measure_ooxml_entry(
@@ -32,7 +44,7 @@ def _measure_ooxml_entry(
 
     Args: archive, entry, remaining_bytes。
     """
-    if entry.compress_type not in _ALLOWED_ZIP_METHODS:
+    if entry.compress_type not in ALLOWED_ZIP_METHODS:
         raise UnsupportedRawItem("Office 文档压缩格式不受支持")
     read_bytes = 0
     with archive.open(entry) as stream:
@@ -40,11 +52,7 @@ def _measure_ooxml_entry(
             read_bytes += len(chunk)
             if read_bytes > remaining_bytes:
                 raise UnsupportedRawItem("Office 文档解压体积超限")
-        decompressor = getattr(stream, "_decompressor", None)
-        if decompressor is not None and (
-            not getattr(decompressor, "eof", True)
-            or bool(getattr(decompressor, "unconsumed_tail", b""))
-        ):
+        if not is_zip_stream_complete(stream):
             raise UnsupportedRawItem("Office 文档压缩条目体积声明与内容不符")
     return read_bytes
 

@@ -19,6 +19,7 @@ class _TrackingSession:
         """初始化会话事务状态。Args: is_active。"""
         self._active = is_active
         self.commits = 0
+        self.info: dict[object, object] = {}
 
     def in_transaction(self) -> bool:
         """返回当前是否处于事务中。"""

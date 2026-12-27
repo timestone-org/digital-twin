@@ -51,11 +51,6 @@ class EmbeddingChoice:
     dimensions: int | None
     identity: str | None = None
 
-    @classmethod
-    def of(cls, given: tuple[str | None, int | None]) -> "EmbeddingChoice":
-        """从模型与维度二元组构造嵌入配置。Args: given。"""
-        return cls(model=given[0], dimensions=given[1])
-
 
 @dataclass(frozen=True)
 class BaseBrief:
@@ -285,8 +280,9 @@ async def drop_base(
     session: AsyncSession, store: ObjectStore, base_id: uuid.UUID
 ) -> None:
     """删除知识库并在提交后清理其存储对象。Args: session, store, base_id。"""
-    await read_base(session, base_id)
-    await crud.knowledge_base.delete_base(session, base_id)
+    affected = await crud.knowledge_base.delete_base(session, base_id)
+    if affected == 0:
+        raise KnowledgeBaseNotFound("知识库不存在")
     prefix = base_prefix(base_id)
 
     async def sweep() -> None:

@@ -12,6 +12,10 @@ from knowledge_server.apps.knowledge.errors import (
     SourceIdentityExpired,
 )
 from knowledge_server.apps.knowledge.models.document import TITLE_MAX_LENGTH
+from knowledge_server.apps.knowledge.schemas.source_config import (
+    PlatformSourceConfig,
+    check_platform_source_path,
+)
 from knowledge_server.apps.knowledge.services import sync_service
 from knowledge_server.apps.knowledge.services.sources import (
     PLATFORM_KIND,
@@ -21,10 +25,13 @@ from knowledge_server.apps.knowledge.services.sources import (
     PlatformSource,
     SourceUnavailable,
 )
+from knowledge_server.apps.knowledge.services.sources import (
+    platform_source as platform_source_module,
+)
 from knowledge_server.apps.knowledge.services.sources.platform_source import (
     PAGE_SIZE,
 )
-from lib.errors import AppError, DependencyUnavailable
+from lib.errors import AppError, DependencyUnavailable, ValidationFailed
 from lib.stream import StreamGroup, StreamLike
 from lib.testing.fake_objectstore import FakeObjectStore
 
@@ -461,3 +468,50 @@ async def test_sync_prepare_stops_when_duration_budget_elapsed() -> None:
     assert source.pages_read == 1
     assert len(batch.documents) == 1
     assert batch.cursor == "2"
+
+
+async def test_preview_validates_path_once_and_discover_still_validates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证试读仅执行一次路径校验且发现流程仍校验原始配置路径。
+
+    Args: monkeypatch。
+    """
+    checked: list[str] = []
+
+    def _spy(path: str) -> httpx.URL:
+        """记录路径校验次数并委托真实校验函数。Args: path。"""
+        checked.append(path)
+        return check_platform_source_path(path)
+
+    monkeypatch.setattr(
+        platform_source_module, "check_platform_source_path", _spy
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """返回单条样例记录。Args: request。"""
+        del request
+        return _enveloped([{"row_id": "r1", "name": "台账"}])
+
+    source = _source(handler)
+    preview = await source.preview(
+        PlatformSourceConfig(
+            path="/api/v1/platform/dataset-tables", title_field="name"
+        )
+    )
+    assert preview.sample is not None
+    assert preview.sample.id == "r1"
+    assert checked == ["/api/v1/platform/dataset-tables"]
+
+    checked.clear()
+    await source.discover({"path": "/api/v1/platform/dataset-tables"}, None)
+    assert checked == ["/api/v1/platform/dataset-tables"]
+
+    for bad_path, keyword in (
+        ("/internal/v1/config", "业务接口"),
+        ("/api/v1/platform/dataset-tables/t1/records", "游标"),
+        ("/api/v1/auth/users", "业务接口"),
+    ):
+        with pytest.raises(ValidationFailed, match=keyword) as caught:
+            await source.preview(PlatformSourceConfig(path=bad_path))
+        assert caught.value.http_status == 400
