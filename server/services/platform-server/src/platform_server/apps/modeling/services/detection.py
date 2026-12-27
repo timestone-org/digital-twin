@@ -72,7 +72,7 @@ async def _detected(
     answer = await open_model_service.predict(
         deps=deps,
         resolved=resolved,
-        payload=OpenModelPredictIn.model_validate(payload.model_dump()),
+        payload=OpenModelPredictIn.model_construct(rows=payload.rows),
     )
     return OpenModelDetectOut(
         model=answer.model,

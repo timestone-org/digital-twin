@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -272,6 +273,17 @@ def test_bug099_public_dataset_uses_schema_columns_for_sparse_and_empty() -> (
     assert valid_empty.value is None
     missing_empty = value_of("ds:t:no_col", column="no_col", latest=empty)
     assert missing_empty.status == "error"
+
+    invalid = LatestByCode(
+        ts=ts,
+        values={"bad": object()},
+        collect_mode="manual",
+        collect_interval_ms=60_000,
+        is_enabled=True,
+        column_keys=frozenset({"bad"}),
+    )
+    with pytest.raises(ValidationError):
+        value_of("ds:t:bad", column="bad", latest=invalid)
 
 
 async def test_bug100_create_points_relocks_source_and_maps_fk_to_404(

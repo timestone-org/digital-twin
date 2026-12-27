@@ -18,6 +18,7 @@ from platform_server.apps.hvac.rooms import (
     MetricBand,
     RoomUnit,
 )
+from platform_server.apps.hvac.seasons import WinterPeriod
 
 NOON_UTC = datetime(2026, 6, 15, 4, 0, tzinfo=UTC)  # 对应当地正午的基准时刻
 TZ = "Asia/Shanghai"  # 测试房间时区
@@ -284,3 +285,56 @@ def test_unconstrained_metrics_do_not_require_readings_for_compliance() -> None:
     units = (unit("K11", upper=None),)
     values = conditions({"K11": {"workshop_humidity_avg": 55.0}})
     assert instant_compliance(values, units=units, timezone=TZ) == 1.0
+
+
+def test_build_row_resolves_winter_season_once_per_unit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证单行特征构建对每台机组仅执行一次季节判定并套用冬季范围。
+
+    Args: monkeypatch。
+    """
+    calls = 0
+    original_season_at = RoomUnit.season_at
+
+    def counting_season_at(self: RoomUnit, at: datetime, timezone: str) -> str:
+        """统计季节判定调用次数并转发调用。Args: self, at, timezone。"""
+        nonlocal calls
+        calls += 1
+        return original_season_at(self, at, timezone)
+
+    monkeypatch.setattr(RoomUnit, "season_at", counting_season_at)
+    winter_unit = RoomUnit(
+        serial="K11",
+        bands={
+            "workshop_temp_avg": MetricBand(
+                lower=Decimal(18), upper=Decimal(26)
+            )
+        },
+        winter_period=WinterPeriod(start="11-15", end="03-15"),
+        winter_bands={
+            "workshop_temp_avg": MetricBand(
+                lower=Decimal(16), upper=Decimal(22)
+            )
+        },
+    )
+    jan_utc = datetime(2026, 1, 15, 4, 0, tzinfo=UTC)
+    row = dict(
+        zip(
+            feature_names((winter_unit,)),
+            build_row(
+                StartConditions(
+                    started_at=jan_utc,
+                    running_set=("K11",),
+                    idle_minutes=30,
+                    readings={"K11": {"workshop_temp_avg": 24.0}},
+                ),
+                units=(winter_unit,),
+                timezone=TZ,
+            ),
+            strict=True,
+        )
+    )
+    assert calls == 1
+    assert row["winter_K11"] == 1.0
+    assert row["worst_temp_over"] == 2.0

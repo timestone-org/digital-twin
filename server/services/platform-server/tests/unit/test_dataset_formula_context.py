@@ -20,6 +20,9 @@ from platform_server.apps.dataset.formula import (
     evaluate,
     parse_formula,
 )
+from platform_server.apps.dataset.formula import (
+    context as formula_context,
+)
 
 NOW = datetime(2026, 3, 31, 12, 0, tzinfo=UTC)  # 用例基准时刻
 
@@ -362,3 +365,41 @@ def test_nonfinite_numeric_cells_are_blank_while_nonempty_text_is_present() -> (
     cache = HistoryCache(tz=UTC, whole_stats={"a": stats})
     assert compute("COUNT_ALL({a})", cache) == 1
     assert compute("AVG_ALL({a})", cache) is None
+
+
+def test_whole_value_memoizes_per_stats_identity_and_refreshes_on_replace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证整列聚合按统计对象复用求值结果并在替换统计后刷新。
+
+    Args: monkeypatch。
+    """
+    calls = 0
+    original_whole_value = (
+        formula_context._whole_value  # pyright: ignore[reportPrivateUsage]
+    )
+
+    def counting_whole_value(func: str, stats: WholeStats | None) -> object:
+        """记录整列求值调用次数并转发调用。Args: func, stats。"""
+        nonlocal calls
+        calls += 1
+        return original_whole_value(func, stats)
+
+    monkeypatch.setattr(formula_context, "_whole_value", counting_whole_value)
+    first = WholeStats().fold(2).fold(4)
+    cache = HistoryCache(tz=UTC, whole_stats={"a": first})
+    parsed = parse_formula("AVG_ALL({a})")
+    current = RowSnapshot(ts=NOW, values={})
+    assert build_externals(parsed.deps, cache, current) == {
+        ("all", "AVG_ALL", "a"): 3.0
+    }
+    assert build_externals(parsed.deps, cache, current) == {
+        ("all", "AVG_ALL", "a"): 3.0
+    }
+    assert calls == 1
+
+    cache.whole_stats = {"a": first.fold(6)}
+    assert build_externals(parsed.deps, cache, current) == {
+        ("all", "AVG_ALL", "a"): 4.0
+    }
+    assert calls == 2

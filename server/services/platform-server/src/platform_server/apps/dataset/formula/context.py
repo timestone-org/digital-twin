@@ -30,6 +30,14 @@ from platform_server.apps.dataset.formula.window_index import (
 from platform_server.apps.dataset.formula.windows import window_lower_bound
 
 _AGGREGATE_PRECISION = 660  # 聚合计算精度
+_AGGREGATE_CONTEXT = Context(
+    prec=_AGGREGATE_PRECISION
+)  # 整列聚合高精度计算上下文
+
+
+def _as_decimal(value: Decimal | float) -> Decimal:
+    """将聚合总和底数转为十进制数值。Args: value。"""
+    return value if isinstance(value, Decimal) else Decimal(str(value))
 
 
 def _extreme(
@@ -62,17 +70,11 @@ class WholeStats:
         """返回有效数值样本的平均值，无有效样本时为空。"""
         if self.total is None or self.count <= 0:
             return None
-        total = (
-            self.total
-            if isinstance(self.total, Decimal)
-            else Decimal(str(self.total))
-        )
+        total = _as_decimal(self.total)
         if not total.is_finite():
             return None
         try:
-            mean = Context(prec=_AGGREGATE_PRECISION).divide(
-                total, Decimal(self.count)
-            )
+            mean = _AGGREGATE_CONTEXT.divide(total, Decimal(self.count))
             value = float(mean)
         except (DecimalException, OverflowError):
             return None
@@ -82,8 +84,8 @@ class WholeStats:
         """合并两组整列统计底数。Args: other。"""
         total = self.total if other.total is None else other.total
         if self.total is not None and other.total is not None:
-            total = Context(prec=_AGGREGATE_PRECISION).add(
-                Decimal(str(self.total)), Decimal(str(other.total))
+            total = _AGGREGATE_CONTEXT.add(
+                _as_decimal(self.total), _as_decimal(other.total)
             )
         return WholeStats(
             minimum=_extreme(self.minimum, other.minimum, min),
@@ -107,7 +109,7 @@ class WholeStats:
             return replace(
                 self, non_numeric_count=self.non_numeric_count + occurrences
             )
-        subtotal = Context(prec=_AGGREGATE_PRECISION).multiply(
+        subtotal = _AGGREGATE_CONTEXT.multiply(
             Decimal(str(number)), Decimal(occurrences)
         )
         return self.merge(WholeStats(number, number, subtotal, occurrences))
@@ -130,6 +132,14 @@ class HistoryCache:
     # 按列键索引的整列聚合统计底数
     whole_stats: dict[str, WholeStats] = field(
         default_factory=dict[str, WholeStats]
+    )
+    # 按函数名与列键缓存的整列聚合求值结果
+    whole_values: dict[tuple[str, str], tuple[WholeStats | None, object]] = (
+        field(
+            default_factory=dict[
+                tuple[str, str], tuple[WholeStats | None, object]
+            ]
+        )
     )
     # 本批次共用的模型绑定或不可用标识
     models: dict[str, "AnalysisModel | AnalysisUnavailable"] = field(
@@ -165,9 +175,15 @@ def build_externals(
             None if row is None else row.get(ref.key)
         )
     for whole in deps.whole:
-        externals[("all", whole.func, whole.key)] = _whole_value(
-            whole.func, cache.whole_stats.get(whole.key)
-        )
+        stats = cache.whole_stats.get(whole.key)
+        cache_key = (whole.func, whole.key)
+        cached = cache.whole_values.get(cache_key)
+        if cached is not None and cached[0] is stats:
+            value = cached[1]
+        else:
+            value = _whole_value(whole.func, stats)
+            cache.whole_values[cache_key] = (stats, value)
+        externals[("all", whole.func, whole.key)] = value
     for prev in deps.prev:
         index = prev.steps - 1
         row = cache.prev_rows[index] if index < len(cache.prev_rows) else None
