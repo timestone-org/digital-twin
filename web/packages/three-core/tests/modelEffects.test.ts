@@ -1048,4 +1048,75 @@ describe('自动工况匹配与扩展三机特效能力', () => {
     expect(origMat.transparent).toBe(false)
     expect(origMat.depthWrite).toBe(true)
   })
+
+  /** 验证帧循环复用系统减动效偏好监听并初始化匹配场景，不在每帧重复查询媒体特性。 */
+  it('构造时匹配默认工况并事件驱动监听减动效，update 帧循环不再调用 matchMedia 且销毁解绑', () => {
+    const { root, pulley } = makeFakeModel()
+    const raw = sampleRawPackage()
+    raw.scenarios = [
+      {
+        key: 'running',
+        label: '运行中',
+        color: '#10b981',
+        all: [{ var: 'fanFrequency', op: 'gt', value: 1 }],
+        layerOverrides: { airflow: false },
+      },
+    ]
+    let matches = false
+    const listeners = new Set<() => void>()
+    const addEventListener = vi.fn((_ev: string, fn: () => void) => {
+      listeners.add(fn)
+    })
+    const removeEventListener = vi.fn((_ev: string, fn: () => void) => {
+      listeners.delete(fn)
+    })
+    const fakeQuery = {
+      get matches() {
+        return matches
+      },
+      media: '(prefers-reduced-motion: reduce)',
+      onchange: null,
+      addEventListener,
+      removeEventListener,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    } as unknown as MediaQueryList
+    const matchMediaSpy = vi.fn(() => fakeQuery)
+    vi.stubGlobal('window', { matchMedia: matchMediaSpy })
+    try {
+      const pkg = parseModelEffectPackage(raw)
+      const runtime = new ModelEffectRuntime(pkg, root)
+      expect(runtime.activeScenario()?.key).toBe('running')
+      expect(
+        runtime.group.getObjectByName('effect-layer-airflow')?.visible,
+      ).toBe(false)
+      expect(matchMediaSpy).toHaveBeenCalledTimes(1)
+      expect(addEventListener).toHaveBeenCalledWith(
+        'change',
+        expect.any(Function),
+      )
+
+      runtime.update(0.05)
+      const fullStep = Math.abs(pulley.rotation.z)
+      expect(fullStep).toBeGreaterThan(0)
+      for (let i = 0; i < 5; i += 1) runtime.update(0.05)
+      expect(matchMediaSpy).toHaveBeenCalledTimes(1)
+
+      pulley.rotation.z = 0
+      matches = true
+      for (const fn of listeners) fn()
+      runtime.update(0.05)
+      expect(Math.abs(pulley.rotation.z)).toBeCloseTo(fullStep * 0.25, 4)
+
+      runtime.dispose()
+      expect(removeEventListener).toHaveBeenCalledWith(
+        'change',
+        expect.any(Function),
+      )
+      expect(listeners.size).toBe(0)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

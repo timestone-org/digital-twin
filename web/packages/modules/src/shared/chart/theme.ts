@@ -50,24 +50,44 @@ export interface ChartTheme {
 }
 
 /**
+ * 从已读取的计算样式中构造图表主题色对象，样式缺失时返回空串占位主题。
+ * @param style 目标元素的计算样式声明
+ */
+export function readChartThemeFromStyle(
+  style: CSSStyleDeclaration | null,
+): ChartTheme {
+  /**
+   * 从计算样式中读取单个 CSS 变量值。
+   * @param name 含前导 `--` 的变量名
+   */
+  const read = (name: string): string =>
+    style === null ? '' : style.getPropertyValue(name).trim()
+  const cockpit = read('--dashboard-chart-style') === 'cockpit'
+  const colors = cockpit ? COCKPIT_SERIES_VARS : SERIES_VARS
+  return {
+    ...(cockpit ? { cockpit } : {}),
+    palette: colors.map(read),
+    text: read('--text-primary'),
+    textMuted: read('--text-secondary'),
+    axisLine: read('--border-default'),
+    splitLine: read('--border-subtle'),
+    accent: read('--accent-primary'),
+    idle: read('--state-idle'),
+    tooltipBg: read('--surface-overlay'),
+    tooltipBorder: read('--border-hover'),
+  }
+}
+
+/**
  * 读取元素作用域下的完整图表主题色。
  * @param el 级联读取起点
  */
 export function readChartTheme(el: Element | null): ChartTheme {
-  const cockpit = readCssVar(el, '--dashboard-chart-style') === 'cockpit'
-  const colors = cockpit ? COCKPIT_SERIES_VARS : SERIES_VARS
-  return {
-    ...(cockpit ? { cockpit } : {}),
-    palette: colors.map((name) => readCssVar(el, name)),
-    text: readCssVar(el, '--text-primary'),
-    textMuted: readCssVar(el, '--text-secondary'),
-    axisLine: readCssVar(el, '--border-default'),
-    splitLine: readCssVar(el, '--border-subtle'),
-    accent: readCssVar(el, '--accent-primary'),
-    idle: readCssVar(el, '--state-idle'),
-    tooltipBg: readCssVar(el, '--surface-overlay'),
-    tooltipBorder: readCssVar(el, '--border-hover'),
-  }
+  const style =
+    typeof window === 'undefined'
+      ? null
+      : window.getComputedStyle(el ?? document.documentElement)
+  return readChartThemeFromStyle(style)
 }
 
 /**

@@ -341,7 +341,6 @@ export class ModelEffectHost {
    */
   update(deltaS: number): void {
     this.runtime?.update(deltaS)
-    this.emitScenarioIfChanged()
   }
 
   /** 释放宿主资源并解除模型引用。 */

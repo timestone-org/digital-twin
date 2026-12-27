@@ -260,6 +260,27 @@ describe('刷新源', () => {
     wrapper.unmount()
   })
 
+  /** 验证高频 values 增量刷新复用缓存主题而不重复调用 getComputedStyle。 */
+  it('高频数值更新复用已缓存主题，仅在全量配置更新时重读样式', async () => {
+    const spy = vi.spyOn(window, 'getComputedStyle')
+    const wrapper = await mountShell({ values: { a: 1 } })
+    try {
+      const callsAfterMount = spy.mock.calls.length
+      expect(callsAfterMount).toBeGreaterThanOrEqual(1)
+      spy.mockClear()
+
+      await wrapper.setProps({ values: { a: 2 } })
+      await wrapper.setProps({ values: { a: 3 } })
+      expect(spy).not.toHaveBeenCalled()
+
+      await wrapper.setProps({ config: { title: '新标题' } })
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
   /** 验证自定义刷新签名未变化时不触发重绘。 */
   it('族可以自带刷新源——签名没变就不该重画', async () => {
     const wrapper = await mountShell({

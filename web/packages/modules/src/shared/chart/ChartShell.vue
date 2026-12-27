@@ -8,7 +8,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { readText, readTrimmedText } from '../config'
 import ModulePanel from '../ModulePanel.vue'
 import type { ChartBuild } from './chartKit'
-import { readChartTheme, readCssVar } from './theme'
+import { readChartThemeFromStyle, type ChartTheme } from './theme'
 import { useEChart, type UseEChartOptions } from './useEChart'
 
 /** 图元点击联动配置。 */
@@ -60,21 +60,42 @@ const ariaAttrs = computed<Record<string, string>>(() => {
   return summary ? { role: 'img', 'aria-label': summary } : {}
 })
 
+let cachedTheme: ChartTheme | null = null
+let cachedFontFamily = ''
+
 /**
  * 构建包含全局字体与动效设置的图表配置。
  * @param full 是否执行全量重建
  */
 function buildOption(full: boolean) {
+  let style: CSSStyleDeclaration | null = null
+  /** 按需读取并复用当前构建周期的计算样式对象。 */
+  const readStyle = (): CSSStyleDeclaration | null => {
+    if (
+      style === null &&
+      typeof window !== 'undefined' &&
+      typeof document !== 'undefined'
+    ) {
+      style = window.getComputedStyle(rootRef.value ?? document.documentElement)
+    }
+    return style
+  }
   /**
    * 解析图表容器作用域内的 CSS 变量值。
    * @param name CSS 变量名
    */
-  const resolve = (name: string): string => readCssVar(rootRef.value, name)
-  const theme = readChartTheme(rootRef.value)
+  const resolve = (name: string): string =>
+    readStyle()?.getPropertyValue(name).trim() ?? ''
+  if (full || cachedTheme === null) {
+    cachedTheme = readChartThemeFromStyle(readStyle())
+    cachedFontFamily = resolve('--font-sans')
+  }
+  const theme = cachedTheme
   const option = props.build(theme, resolve, full)
-  const fontFamily = resolve('--font-sans')
   return {
-    ...(fontFamily ? { textStyle: { fontFamily } } : {}),
+    ...(cachedFontFamily
+      ? { textStyle: { fontFamily: cachedFontFamily } }
+      : {}),
     ...option,
     ...(theme.cockpit && reducedMotion.value ? { animation: false } : {}),
   }
