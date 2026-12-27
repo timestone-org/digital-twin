@@ -4,7 +4,6 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from pydantic import JsonValue, TypeAdapter
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -115,18 +114,14 @@ def _value_of(
         return _failure(key)
     if latest.ts is None:
         return PublicDatasetLatestItemOut(dataset_key=key, status="ok")
-    raw_value = latest.values.get(column)
-    value = (
-        None
-        if raw_value is None
-        else TypeAdapter[JsonValue](JsonValue).validate_python(raw_value)
-    )
-    return PublicDatasetLatestItemOut(
-        dataset_key=key,
-        status="ok",
-        value=value,
-        ts=latest.ts,
-        stale_at=_stale_at(latest),
+    return PublicDatasetLatestItemOut.model_validate(
+        {
+            "dataset_key": key,
+            "status": "ok",
+            "value": latest.values.get(column),
+            "ts": latest.ts,
+            "stale_at": _stale_at(latest),
+        }
     )
 
 

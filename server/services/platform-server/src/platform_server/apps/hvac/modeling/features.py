@@ -7,6 +7,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from platform_server.apps.hvac.rooms import (
@@ -131,8 +132,7 @@ def build_row(
 
     Args: conditions, units, timezone。
     """
-    seasons = _season_flags(units, conditions, timezone)
-    units = [unit.at(conditions.started_at, timezone) for unit in units]
+    units, seasons = _resolve_units(units, conditions.started_at, timezone)
     readings = conditions.readings
     running = frozenset(conditions.running_set)
     idle = conditions.idle_minutes
@@ -194,21 +194,25 @@ def instant_compliance(
     return None if has_missing or not has_limit else 1.0
 
 
-def _season_flags(
-    units: Sequence[RoomUnit], conditions: StartConditions, timezone: str
-) -> list[float]:
-    """生成各机组在起始时刻的冬季标识。
+def _resolve_units(
+    units: Sequence[RoomUnit], at: datetime, timezone: str
+) -> tuple[list[RoomUnit], list[float]]:
+    """一次性解析各机组的当季达标范围与冬季标识。
 
-    Args: units, conditions, timezone。
+    Args: units, at, timezone。
     """
-    return [
-        (
-            1.0
-            if unit.season_at(conditions.started_at, timezone) == "winter"
-            else 0.0
+    resolved: list[RoomUnit] = []
+    seasons: list[float] = []
+    for unit in units:
+        is_winter = unit.season_at(at, timezone) == "winter"
+        seasons.append(1.0 if is_winter else 0.0)
+        resolved.append(
+            RoomUnit(
+                serial=unit.serial,
+                bands=unit.winter_bands if is_winter else unit.bands,
+            )
         )
-        for unit in units
-    ]
+    return resolved, seasons
 
 
 def build_matrix(
@@ -417,12 +421,21 @@ def _pair_gaps(
     return found
 
 
+@lru_cache(maxsize=32)
+def _zone_of(timezone: str) -> ZoneInfo:
+    """按时区标识缓存并解析对应的时区对象。
+
+    Args: timezone。
+    """
+    return ZoneInfo(timezone)
+
+
 def _clock(started_at: datetime, timezone: str) -> list[float]:
     """根据当地时区生成起始时刻的周期时间与工作时段特征。
 
     Args: started_at, timezone。
     """
-    local = started_at.astimezone(ZoneInfo(timezone))
+    local = started_at.astimezone(_zone_of(timezone))
     hour = local.hour + local.minute / 60
     month_turn = (local.month - 1) / 12
     return [

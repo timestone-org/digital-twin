@@ -238,7 +238,7 @@ async def predict(
             code=resolved.deployment.code, version=resolved.version.version
         ),
         predictions=predictions,
-        warnings=_warnings_of(payload.rows, resolved.version),
+        warnings=_warnings_of(payload.rows, resolved.version, entry),
     )
 
 
@@ -356,16 +356,58 @@ def _row_moment(row: OpenModelRow, index: int) -> datetime | None:
     return to_utc(moment)
 
 
+def _numeric_bounds(bounds: dict[str, object]) -> tuple[float, float] | None:
+    """提取训练统计字典中的数值上下界。Args: bounds。"""
+    low = bounds.get("min")
+    high = bounds.get("max")
+    if (
+        isinstance(low, bool)
+        or isinstance(high, bool)
+        or not isinstance(low, (int, float))
+        or not isinstance(high, (int, float))
+    ):
+        return None
+    return float(low), float(high)
+
+
+def _is_outside_range(value: object, low: float, high: float) -> bool:
+    """判断数值是否超出指定上下界。Args: value, low, high。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return value < low or value > high
+
+
+def _training_bounds(
+    entry: list[dict[str, object]],
+) -> list[tuple[str, float, float]]:
+    """提取入口列中已配置有效数值上下界的列区间。
+
+    Args: entry。
+    """
+    bounds: list[tuple[str, float, float]] = []
+    for column in entry:
+        limits = _numeric_bounds(as_dict(column.get("training_stats")))
+        if limits is not None:
+            bounds.append((str(column.get("key") or ""), limits[0], limits[1]))
+    return bounds
+
+
 def _warnings_of(
-    rows: list[OpenModelRow], version: ModelVersion
+    rows: list[OpenModelRow],
+    version: ModelVersion,
+    entry: list[dict[str, object]] | None = None,
 ) -> list[OpenModelWarningOut]:
-    """检查输入行是否超出训练区间并返回告警列表。Args: rows, version。"""
+    """检查输入行是否超出训练区间并返回告警列表。
+
+    Args: rows, version, entry。
+    """
+    bounds = _training_bounds(_entry_of(version) if entry is None else entry)
+    if not bounds:
+        return []
     found: list[OpenModelWarningOut] = []
     for index, row in enumerate(rows):
-        for column in _entry_of(version):
-            key = str(column.get("key") or "")
-            stats = as_dict(column.get("training_stats"))
-            if _is_outside(row.get(key), stats):
+        for key, low, high in bounds:
+            if _is_outside_range(row.get(key), low, high):
                 found.append(
                     OpenModelWarningOut(
                         row=index,
@@ -377,15 +419,12 @@ def _warnings_of(
     return found
 
 
-def _is_outside(value: object, bounds: dict[str, object]) -> bool:
+def is_outside_training_range(value: object, bounds: dict[str, object]) -> bool:
     """判断数值是否超出指定区间边界。Args: value, bounds。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    limits = _numeric_bounds(bounds)
+    if limits is None:
         return False
-    low = bounds.get("min")
-    high = bounds.get("max")
-    if not isinstance(low, (int, float)) or not isinstance(high, (int, float)):
-        return False
-    return value < float(low) or value > float(high)
+    return _is_outside_range(value, limits[0], limits[1])
 
 
 def public_signature(

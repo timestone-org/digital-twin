@@ -472,13 +472,14 @@ async def _one_pass(
         scope,
         RowTarget(table_id=targets[0].table_id, ts=targets[0].ts),
     )
+    whole_values: dict[tuple[str, str], tuple[WholeStats | None, object]] = {}
     series = list(batch.seeds)
     index = WindowIndex()
     failed = 0
     has_changed = False
     batch.yield_deadline_s = monotonic() + YIELD_BUDGET_S
     for moment, records in groupby(enumerate(targets), key=_record_time):
-        cache = _cache_of(scope, series, whole, batch, index)
+        cache = _cache_of(scope, series, whole, whole_values, batch, index)
         peers = batch.peers.get(moment)
         before = len(series)
         if peers is not None:
@@ -548,12 +549,13 @@ def _cache_of(
     scope: ComputeScope,
     series: list[RowSnapshot],
     whole: dict[str, WholeStats],
+    whole_values: dict[tuple[str, str], tuple[WholeStats | None, object]],
     batch: "_Batch",
     index: WindowIndex,
 ) -> HistoryCache:
     """为下一行求值组装历史上下文缓存。
 
-    Args: scope, series, whole, batch, index。
+    Args: scope, series, whole, whole_values, batch, index。
     """
     externals = batch.externals
     models = batch.models
@@ -562,6 +564,7 @@ def _cache_of(
         cache.prev_rows = list(reversed(series[-scope.max_prev :]))
     cache.window_rows = {spec.literal: series for spec in scope.local_windows}
     cache.whole_stats = whole
+    cache.whole_values = whole_values
     cache.external_rows = externals
     cache.models = models
     cache.model_memo = batch.memo

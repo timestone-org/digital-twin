@@ -80,3 +80,42 @@ async def test_a_missing_score_is_not_recorded_as_success(
     with pytest.raises(DeploymentUnservable):
         await _detect(_resolved(TASK_ANOMALY), 1.0)
     assert recorded == [410]
+
+
+async def test_detect_forwards_rows_without_redundant_predict_validation(
+    recorded: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证异常检测直接透传已校验输入行而不再重复反序列化。
+
+    Args: recorded, monkeypatch。
+    """
+    seen_rows: list[Any] = []
+
+    async def predicted(*, deps: Any, resolved: Any, payload: Any) -> object:
+        """记录透传载荷并返回合法异常分数。Args: deps, resolved, payload。"""
+        del deps, resolved
+        seen_rows.append(payload.rows)
+        return SimpleNamespace(
+            model={"code": "d", "version": 1}, predictions=[0.2], warnings=[]
+        )
+
+    def fail_validate(*args: Any, **kwargs: Any) -> Any:
+        """若发生二次模型校验则立即失败。Args: args, kwargs。"""
+        raise AssertionError(f"unexpected model_validate: {args} {kwargs}")
+
+    monkeypatch.setattr(detection.open_model_service, "predict", predicted)
+    monkeypatch.setattr(
+        detection.OpenModelPredictIn,
+        "model_validate",
+        classmethod(fail_validate),
+    )
+    payload = OpenModelDetectIn.model_validate({"rows": [{"温度": 1.0}]})
+    answer = await detection.detect(
+        deps=cast("OpenModelDeps", object()),
+        resolved=_resolved(TASK_ANOMALY),
+        payload=payload,
+    )
+    assert seen_rows == [payload.rows]
+    assert seen_rows[0] is payload.rows
+    assert len(answer.results) == 1
+    assert recorded == [200]
