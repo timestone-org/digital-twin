@@ -8,7 +8,6 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import (
-    CrudBase,
     RowLockMode,
     delete_matching,
     dialect_name_of,
@@ -18,12 +17,8 @@ from lib.db import (
 from realtime_hub.apps.channel.models import TopicDeclaration
 
 
-class TopicCrud(CrudBase[TopicDeclaration]):
+class TopicCrud:
     """管理主题声明记录的持久化访问。"""
-
-    def __init__(self) -> None:
-        """初始化主题声明数据访问对象。"""
-        super().__init__(TopicDeclaration)
 
     async def get_by_topic(
         self,

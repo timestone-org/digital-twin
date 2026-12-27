@@ -10,8 +10,13 @@ from lib.errors import AppError, DependencyUnavailable
 from lib.logging import get_logger
 from lib.utils.timeutils import utcnow
 from realtime_hub.apps.channel.errors import SubscriptionDenied
+from realtime_hub.apps.channel.services.auth_client import (
+    AccountUnusable,
+    UserCodeSourceProtocol,
+)
 from realtime_hub.apps.channel.services.connections import (
     AnonymousQuota,
+    CloseFn,
     Connection,
     ConnectionRegistry,
     GrantedTopic,
@@ -24,10 +29,6 @@ from realtime_hub.apps.channel.services.grants import (
 )
 from realtime_hub.apps.channel.services.journal import SubscriptionJournal
 from realtime_hub.apps.channel.services.registry import TopicRegistry
-from realtime_hub.apps.channel.services.user_codes import (
-    AccountUnusable,
-    UserCodeSource,
-)
 
 _logger = get_logger("realtime.session")
 
@@ -75,7 +76,7 @@ class SessionDeps:
     """封装会话服务所需的协作依赖。"""
 
     codec: JwtCodec
-    codes: UserCodeSource
+    codes: UserCodeSourceProtocol
     registry: TopicRegistry
     connections: ConnectionRegistry
     journal: SubscriptionJournal
@@ -138,7 +139,8 @@ class SessionService:
 
     async def authenticate_public(self, ticket: str) -> Handshake:
         """校验匿名票据并返回对应的单主题握手信息。Args: ticket。"""
-        topic = await self._grants.resolve(ticket)
+        fingerprint = ticket_fingerprint(ticket)
+        topic = await self._grants.resolve_hash(fingerprint)
         if topic is None:
             raise PublicGrantRejected("公开链接无效或已被撤回")
         return Handshake(
@@ -146,14 +148,14 @@ class SessionService:
             codes=frozenset(),
             expires_at=utcnow() + timedelta(seconds=self._public_ttl_s),
             grant=GrantedTopic(
-                ticket_hash=ticket_fingerprint(ticket),
+                ticket_hash=fingerprint,
                 alias=public_alias(ticket),
                 topic=topic,
             ),
             reauth_lead_s=reauth_lead_for(self._public_ttl_s),
         )
 
-    async def has_room(self, handshake: Handshake) -> bool:
+    def has_room(self, handshake: Handshake) -> bool:
         """判断握手请求当前是否有可用连接名额。Args: handshake。"""
         return self._connections.has_room(handshake.grant, self._quota)
 
@@ -163,8 +165,12 @@ class SessionService:
         *,
         send: SendFn,
         send_frame: SendFrameFn,
+        close: CloseFn | None = None,
     ) -> Connection:
-        """注册已鉴权连接并发送就绪事件。Args: handshake, send, send_frame。"""
+        """注册已鉴权连接并发送就绪事件。
+
+        Args: handshake, send, send_frame, close。
+        """
         connection = Connection(
             id=uuid.uuid4(),
             user_id=handshake.user_id,
@@ -174,6 +180,7 @@ class SessionService:
             send_frame=send_frame,
             grant=handshake.grant,
             reauth_lead_s=handshake.reauth_lead_s,
+            close=close,
         )
         is_added = self._connections.add(connection, quota=self._quota)
         if not is_added:
@@ -276,7 +283,7 @@ class SessionService:
         if not isinstance(token, str) or not token:
             raise BadRequest("reauth 缺少 token")
         if connection.grant is not None:
-            await self._reauth_public(connection, token)
+            await self._reauth_public(connection, connection.grant, token)
             return
         user_id, expires_at, lead_s = self._decode_access_claims(token)
         if user_id != connection.user_id:
@@ -294,14 +301,18 @@ class SessionService:
         connection.reauth_lead_s = lead_s
         connection.credential_changed.set()
 
-    async def _reauth_public(self, connection: Connection, ticket: str) -> None:
-        """校验原匿名票据并延长连接有效期。Args: connection, ticket。"""
-        grant = connection.grant
-        if grant is None or ticket_fingerprint(ticket) != grant.ticket_hash:
+    async def _reauth_public(
+        self, connection: Connection, grant: GrantedTopic, ticket: str
+    ) -> None:
+        """校验原匿名票据并延长连接有效期。Args: connection, grant, ticket。"""
+        fingerprint = ticket_fingerprint(ticket)
+        if fingerprint != grant.ticket_hash:
             raise AuthenticationRejected("reauth 的票据不属于本连接")
-        handshake = await self.authenticate_public(ticket)
-        connection.expires_at = handshake.expires_at
-        connection.reauth_lead_s = handshake.reauth_lead_s
+        topic = await self._grants.resolve_hash(fingerprint)
+        if topic is None or topic != grant.topic:
+            raise PublicGrantRejected("公开链接无效或已被撤回")
+        connection.expires_at = utcnow() + timedelta(seconds=self._public_ttl_s)
+        connection.reauth_lead_s = reauth_lead_for(self._public_ttl_s)
         connection.credential_changed.set()
 
     async def revoke_unauthorized(

@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from lib.db import Database, DbErrorKind, classify_db_error
 from lib.logging import get_logger
-from realtime_hub.apps.channel.crud import PublicGrantCrud, TopicCrud
+from realtime_hub.apps.channel.crud import PublicGrantCrud
 from realtime_hub.apps.channel.errors import TopicNotDeclared
 
 _logger = get_logger("realtime.grants")
@@ -26,12 +26,10 @@ class PublicGrantRegistry:
         *,
         database: Database,
         grants: PublicGrantCrud,
-        topics: TopicCrud,
     ) -> None:
-        """初始化匿名授权服务依赖。Args: database, grants, topics。"""
+        """初始化匿名授权服务依赖。Args: database, grants。"""
         self._database = database
         self._grants = grants
-        self._topics = topics
 
     async def declare(
         self, *, ticket_hash: str, topic: str, publisher: str
@@ -42,11 +40,6 @@ class PublicGrantRegistry:
         """
         try:
             async with self._database.session() as session:
-                declaration = await self._topics.get_by_topic(
-                    session, topic, should_lock_key_share=True
-                )
-                if declaration is None:
-                    raise TopicNotDeclared(f"主题 {topic} 未登记")
                 await self._grants.upsert(
                     session,
                     ticket_hash=ticket_hash,
@@ -74,12 +67,10 @@ class PublicGrantRegistry:
         async with self._database.session() as session:
             return await self._grants.list_by_publisher(session, publisher)
 
-    async def resolve(self, ticket: str) -> str | None:
-        """解析票据当前获准订阅的主题名。Args: ticket。"""
+    async def resolve_hash(self, ticket_hash: str) -> str | None:
+        """按票据指纹解析当前获准订阅的主题名。Args: ticket_hash。"""
         async with self._database.session() as session:
-            return await self._grants.topic_of(
-                session, ticket_fingerprint(ticket)
-            )
+            return await self._grants.topic_of(session, ticket_hash)
 
     async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
         """查询指纹集合中仍有效的授权及其主题。Args: ticket_hashes。"""

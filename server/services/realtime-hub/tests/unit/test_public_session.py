@@ -1,5 +1,6 @@
 """验证公开链接匿名会话的别名隔离、配额、过期续期与指纹契约。"""
 
+import inspect
 import json
 import uuid
 from datetime import timedelta
@@ -69,9 +70,12 @@ class FakeGrants:
         """保存票据到真实主题的授权映射。Args: granted。"""
         self.granted = granted
 
-    async def resolve(self, ticket: str) -> str | None:
-        """按票据解析其授权的真实主题。Args: ticket。"""
-        return self.granted.get(ticket)
+    async def resolve_hash(self, ticket_hash: str) -> str | None:
+        """按票据指纹解析其授权的真实主题。Args: ticket_hash。"""
+        for ticket, topic in self.granted.items():
+            if ticket_fingerprint(ticket) == ticket_hash:
+                return topic
+        return None
 
     async def alive(self, ticket_hashes: frozenset[str]) -> dict[str, str]:
         """筛选仍有效的票据指纹及其主题。Args: ticket_hashes。"""
@@ -115,8 +119,8 @@ def _service(
                 verification_keys=(SECRET,),
                 issuer="auth-server",
             ),
-            codes=FakeUserCodes(),  # type: ignore[arg-type]  # 结构相同的假件
-            registry=FakeRegistry(),  # type: ignore[arg-type]  # 同上
+            codes=FakeUserCodes(),
+            registry=FakeRegistry(),  # type: ignore[arg-type]  # 结构相同的假件
             connections=connections,
             journal=journal,  # type: ignore[arg-type]  # 同上
             public=PublicAccess(
@@ -243,7 +247,8 @@ async def test_the_quota_stops_one_ticket_from_eating_the_pool() -> None:
     await _open(service)
     await _open(service)
     handshake = await service.authenticate_public(TICKET)
-    assert not await service.has_room(handshake)
+    assert not inspect.iscoroutinefunction(service.has_room)
+    assert not service.has_room(handshake)
     with pytest.raises(AnonymousQuotaExceeded):
         await _open(service)
 
@@ -259,7 +264,7 @@ async def test_a_logged_in_handshake_never_hits_the_anonymous_quota() -> None:
         codes=frozenset({"dashboard:view"}),
         expires_at=utcnow() + timedelta(minutes=15),
     )
-    assert await service.has_room(logged_in)
+    assert service.has_room(logged_in)
 
 
 async def test_reauth_with_the_same_ticket_pushes_the_expiry_out() -> None:
@@ -292,6 +297,21 @@ async def test_reauth_after_revocation_is_refused() -> None:
     await _act(service, connection, action="reauth", token=TICKET)
     assert sent[-1]["type"] == TYPE_ERROR
     assert sent[-1]["code"] == PublicGrantRejected.code
+
+
+async def test_reauth_after_grant_repointed_to_other_topic_is_refused() -> None:
+    """验证票据授权改指其他主题后续期会被拒绝且不延长有效期。"""
+    service, _connections, _journal, grants = _service()
+    connection, sent = await _open(service)
+    original_expiry = utcnow() + timedelta(seconds=5)
+    connection.expires_at = original_expiry
+    connection.credential_changed.clear()
+    grants.granted[TICKET] = "dashboard:other-topic"
+    await _act(service, connection, action="reauth", token=TICKET)
+    assert sent[-1]["type"] == TYPE_ERROR
+    assert sent[-1]["code"] == PublicGrantRejected.code
+    assert connection.expires_at == original_expiry
+    assert not connection.credential_changed.is_set()
 
 
 async def test_permission_recheck_leaves_anonymous_subscriptions_alone() -> (

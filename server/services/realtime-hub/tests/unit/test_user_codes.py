@@ -1,22 +1,25 @@
 """验证用户权限回查客户端的请求契约、解析规则与故障关闭行为。"""
 
 import uuid
+from collections.abc import Callable
 
 import httpx
 import pytest
 from realtime_hub.apps.channel.errors import UserCodesUnavailable
-from realtime_hub.apps.channel.services import UserCodeSource
-from realtime_hub.apps.channel.services.user_codes import AccountUnusable
+from realtime_hub.apps.channel.services import AccountUnusable, AuthClient
 
 BASE = "http://auth-test"  # 测试认证服务基地址
 USER = uuid.UUID("3fa85f64-5717-4562-b3fc-2c963f66afa6")  # 测试用户标识
 
 
-def _source(handler: object) -> UserCodeSource:
+def _source(handler: Callable[[httpx.Request], httpx.Response]) -> AuthClient:
     """构造使用指定模拟响应处理器的权限回查客户端。Args: handler。"""
-    source = UserCodeSource(base_url=BASE, service_key="k" * 32, timeout_s=1.0)
-    source._transport = httpx.MockTransport(handler)  # type: ignore[attr-defined]  # 测试注入
-    return source
+    return AuthClient(
+        base_url=BASE,
+        service_key="k" * 32,
+        timeout_s=1.0,
+        transport=httpx.MockTransport(handler),
+    )
 
 
 async def test_asks_the_internal_endpoint_with_the_service_key() -> None:

@@ -2,19 +2,15 @@
 
 import uuid
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase, upsert_do_nothing
+from lib.db import delete_matching, upsert_do_nothing
 from realtime_hub.apps.channel.models import Subscription
 
 
-class SubscriptionCrud(CrudBase[Subscription]):
+class SubscriptionCrud:
     """管理订阅关系记录的持久化访问。"""
-
-    def __init__(self) -> None:
-        """初始化订阅关系数据访问对象。"""
-        super().__init__(Subscription)
 
     async def subscribe(
         self,
@@ -73,10 +69,6 @@ class SubscriptionCrud(CrudBase[Subscription]):
 
         Args: session, replica。
         """
-        condition = Subscription.replica == replica
-        counted = await session.execute(
-            select(func.count()).select_from(Subscription).where(condition)
+        return await delete_matching(
+            session, Subscription, (Subscription.replica == replica,)
         )
-        total = int(counted.scalar_one())
-        await session.execute(delete(Subscription).where(condition))
-        return total

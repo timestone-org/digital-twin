@@ -207,7 +207,7 @@ def _with_fake_catalog(
     """替换容器中的跨服务权限依赖为测试替身。Args: built, user_codes。"""
     registry = TopicRegistry(
         database=built.database,
-        catalog=FakeCatalog(),  # type: ignore[arg-type]  # 结构相同的假件
+        catalog=FakeCatalog(),
         topics=TopicCrud(),
     )
     codec = JwtCodec(
@@ -221,7 +221,7 @@ def _with_fake_catalog(
         session=SessionService(
             SessionDeps(
                 codec=codec,
-                codes=user_codes,  # type: ignore[arg-type]  # 结构相同的假件
+                codes=user_codes,
                 registry=registry,
                 connections=built.connections,
                 journal=built.journal,

@@ -2,19 +2,15 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import CrudBase, upsert_do_update
+from lib.db import delete_matching, upsert_do_update
 from realtime_hub.apps.channel.models import PublicGrant
 
 
-class PublicGrantCrud(CrudBase[PublicGrant]):
+class PublicGrantCrud:
     """管理匿名授权记录的持久化访问。"""
-
-    def __init__(self) -> None:
-        """初始化匿名授权数据访问对象。"""
-        super().__init__(PublicGrant)
 
     async def upsert(
         self,
@@ -91,10 +87,7 @@ class PublicGrantCrud(CrudBase[PublicGrant]):
 
         Args: session, ticket_hash。
         """
-        condition = PublicGrant.ticket_hash == ticket_hash
-        counted = await session.execute(
-            select(func.count()).select_from(PublicGrant).where(condition)
+        deleted = await delete_matching(
+            session, PublicGrant, (PublicGrant.ticket_hash == ticket_hash,)
         )
-        existed = int(counted.scalar_one()) > 0
-        await session.execute(delete(PublicGrant).where(condition))
-        return existed
+        return deleted > 0

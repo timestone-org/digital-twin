@@ -44,9 +44,17 @@ class SlowSession:
         self.connections = ConnectionRegistry()
 
     async def open(
-        self, handshake: Handshake, *, send: Any, send_frame: Any
+        self,
+        handshake: Handshake,
+        *,
+        send: Any,
+        send_frame: Any,
+        close: Any = None,
     ) -> Connection:
-        """登记新连接并返回连接对象。Args: handshake, send, send_frame。"""
+        """登记新连接并返回连接对象。
+
+        Args: handshake, send, send_frame, close。
+        """
         connection = Connection(
             id=uuid.uuid4(),
             user_id=handshake.user_id,
@@ -54,6 +62,7 @@ class SlowSession:
             expires_at=handshake.expires_at,
             send=send,
             send_frame=send_frame,
+            close=close,
         )
         self.connections.add(connection)
         return connection
@@ -294,7 +303,7 @@ class _HandshakeStubSession:
             raise self._error
         return _handshake()
 
-    async def has_room(self, _handshake: Handshake) -> bool:
+    def has_room(self, _handshake: Handshake) -> bool:
         """返回预设的配额余量状态。Args: _handshake。"""
         return self._has_quota
 

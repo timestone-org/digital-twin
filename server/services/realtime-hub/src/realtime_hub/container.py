@@ -13,7 +13,7 @@ from realtime_hub.apps.channel.crud import (
 )
 from realtime_hub.apps.channel.services import (
     AnonymousQuota,
-    CodeCatalog,
+    AuthClient,
     ConnectionRegistry,
     FanoutListener,
     PublicAccess,
@@ -24,7 +24,6 @@ from realtime_hub.apps.channel.services import (
     SessionService,
     SubscriptionJournal,
     TopicRegistry,
-    UserCodeSource,
 )
 from realtime_hub.settings import DB_SCHEMA, Settings
 
@@ -45,8 +44,7 @@ class Container:
     publisher: PublishService
     session: SessionService
     journal: SubscriptionJournal
-    user_codes: UserCodeSource
-    code_catalog: CodeCatalog
+    auth_client: AuthClient
     replica: str
 
 
@@ -69,14 +67,15 @@ def build_container(settings: Settings) -> Container:
     Args: settings。
     """
     database = _build_database(settings)
+    replica = settings.app_instance.strip() or socket.gethostname()
     topics = TopicCrud()
     journal = SubscriptionJournal(
         database=database,
         crud=SubscriptionCrud(),
-        replica=socket.gethostname(),
+        replica=replica,
     )
     connections = ConnectionRegistry()
-    catalog = CodeCatalog(
+    auth_client = AuthClient(
         base_url=settings.auth_base_url,
         service_key=settings.edge_service_key.get_secret_value(),
         timeout_s=settings.auth_timeout_s,
@@ -84,55 +83,13 @@ def build_container(settings: Settings) -> Container:
     pubsub = PubSub(url=settings.url(), timeout_s=settings.redis_timeout_s)
     registry = TopicRegistry(
         database=database,
-        catalog=catalog,
+        catalog=auth_client,
         topics=topics,
         connections=connections,
         pubsub=pubsub,
         fanout_channel=settings.fanout_channel,
     )
-    parts = _Parts(
-        database=database,
-        topics=topics,
-        journal=journal,
-        connections=connections,
-        registry=registry,
-        grants=PublicGrantRegistry(
-            database=database, grants=PublicGrantCrud(), topics=topics
-        ),
-        pubsub=pubsub,
-        user_codes=UserCodeSource(
-            base_url=settings.auth_base_url,
-            service_key=settings.edge_service_key.get_secret_value(),
-            timeout_s=settings.auth_timeout_s,
-        ),
-        code_catalog=catalog,
-    )
-    return _assemble(settings, parts)
-
-
-@dataclass(frozen=True)
-class _Parts:
-    """暂存容器装配过程中的协作对象。"""
-
-    database: Database
-    topics: TopicCrud
-    journal: SubscriptionJournal
-    connections: ConnectionRegistry
-    registry: TopicRegistry
-    grants: PublicGrantRegistry
-    pubsub: PubSub
-    user_codes: UserCodeSource
-    code_catalog: CodeCatalog
-
-
-def _assemble(settings: Settings, parts: _Parts) -> Container:
-    """将协作对象组装为服务容器。
-
-    Args: settings, parts。
-    """
-    database = parts.database
-    pubsub = parts.pubsub
-    connections = parts.connections
+    grants = PublicGrantRegistry(database=database, grants=PublicGrantCrud())
     return Container(
         settings=settings,
         database=database,
@@ -144,32 +101,48 @@ def _assemble(settings: Settings, parts: _Parts) -> Container:
             connections=connections,
             channel=settings.fanout_channel,
         ),
-        registry=parts.registry,
-        grants=parts.grants,
+        registry=registry,
+        grants=grants,
         sweeper=PublicConnectionSweeper(
             connections=connections,
-            grants=parts.grants,
+            grants=grants,
             interval_s=settings.public_recheck_interval_s,
         ),
         publisher=PublishService(
             database=database,
             pubsub=pubsub,
-            topics=parts.topics,
+            topics=topics,
             channel=settings.fanout_channel,
             max_items=settings.max_payload_items,
         ),
-        session=SessionService(_session_deps(settings, parts)),
-        journal=parts.journal,
-        user_codes=parts.user_codes,
-        code_catalog=parts.code_catalog,
-        replica=socket.gethostname(),
+        session=SessionService(
+            _session_deps(
+                settings,
+                auth_client=auth_client,
+                registry=registry,
+                connections=connections,
+                journal=journal,
+                grants=grants,
+            )
+        ),
+        journal=journal,
+        auth_client=auth_client,
+        replica=replica,
     )
 
 
-def _session_deps(settings: Settings, parts: _Parts) -> SessionDeps:
+def _session_deps(
+    settings: Settings,
+    *,
+    auth_client: AuthClient,
+    registry: TopicRegistry,
+    connections: ConnectionRegistry,
+    journal: SubscriptionJournal,
+    grants: PublicGrantRegistry,
+) -> SessionDeps:
     """构造会话服务所需的依赖集合。
 
-    Args: settings, parts。
+    Args: settings, auth_client, registry, connections, journal, grants。
     """
     return SessionDeps(
         codec=JwtCodec(
@@ -177,12 +150,12 @@ def _session_deps(settings: Settings, parts: _Parts) -> SessionDeps:
             verification_keys=settings.verification_keys(),
             issuer=settings.jwt_issuer,
         ),
-        codes=parts.user_codes,
-        registry=parts.registry,
-        connections=parts.connections,
-        journal=parts.journal,
+        codes=auth_client,
+        registry=registry,
+        connections=connections,
+        journal=journal,
         public=PublicAccess(
-            grants=parts.grants,
+            grants=grants,
             quota=AnonymousQuota(
                 max_total=settings.public_max_connections,
                 max_per_ticket=settings.public_max_connections_per_ticket,

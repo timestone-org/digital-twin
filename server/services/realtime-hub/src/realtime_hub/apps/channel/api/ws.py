@@ -102,14 +102,13 @@ async def _serve(
     session = container.session
     try:
         connection = await session.open(
-            handshake, send=send, send_frame=send_frame
+            handshake, send=send, send_frame=send_frame, close=close_once
         )
     except AnonymousQuotaExceeded:  # pragma: no cover  # 并发抢名额窄窗口
         await close_once(CLOSE_ANONYMOUS_QUOTA)
         return
     except WebSocketDisconnect:
         return
-    connection.close = close_once
     try:
         await _pump(websocket, container, connection_id=connection.id)
     except WebSocketDisconnect:
@@ -151,7 +150,7 @@ async def _handshake(
     handshake = await _authenticate(websocket, container, marker, credential)
     if handshake is None:
         return None
-    if not await container.session.has_room(handshake):
+    if not container.session.has_room(handshake):
         await _reject(websocket, code=CLOSE_ANONYMOUS_QUOTA, subprotocol=marker)
         return None
     await websocket.accept(subprotocol=marker)
@@ -201,7 +200,6 @@ async def _pump(
         ),
         asyncio.create_task(
             _drive_credential_deadline(
-                websocket,
                 connections,
                 connection_id,
                 clock=clock,
@@ -247,7 +245,6 @@ async def _receive_frames(
 
 
 async def _drive_credential_deadline(
-    websocket: WebSocket,
     connections: ConnectionRegistry,
     connection_id: uuid.UUID,
     *,
@@ -256,7 +253,7 @@ async def _drive_credential_deadline(
 ) -> None:
     """静默连接也按当前凭据期限提醒换票并到期关闭。
 
-    Args: websocket, connections, connection_id, clock, deadline_waiter。
+    Args: connections, connection_id, clock, deadline_waiter。
     """
     warned_expiry = None
     while True:
@@ -267,10 +264,9 @@ async def _drive_credential_deadline(
         expires_at = connection.expires_at
         now = clock()
         if is_expired(connection, now=now):
-            if connection.close is not None:
-                await connection.close(CLOSE_TOKEN_EXPIRED)
-            else:
-                await websocket.close(code=CLOSE_TOKEN_EXPIRED)
+            if connection.close is None:
+                raise RuntimeError("连接缺少关闭回调")
+            await connection.close(CLOSE_TOKEN_EXPIRED)
             return
         if needs_reauth(connection, now=now) and warned_expiry != expires_at:
             await connection.send(
