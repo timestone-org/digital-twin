@@ -200,6 +200,7 @@ class RunningInstance:
         self._registry = SessionRegistry(clock=clock)
         self._server: Server | None = None
         self._nodes: dict[str, BuiltNode] = {}
+        self._node_ids: set[str] = set()
         self._structure_lock = asyncio.Lock()
 
     @property
@@ -281,6 +282,7 @@ class RunningInstance:
         """
         self._server = None
         self._nodes = {}
+        self._node_ids = set()
         self._certificate = None
         if self._watcher is not None:
             with contextlib.suppress(Exception):
@@ -311,6 +313,9 @@ class RunningInstance:
         configure.set_identity_tokens(_identity_tokens(self.spec.security))
         await register_custom_namespace(server, self.spec.namespace_uri)
         self._nodes = await build_nodes(server, list(self.spec.nodes))
+        self._node_ids = {
+            built.definition.node_id() for built in self._nodes.values()
+        }
         return server
 
     async def _apply_certificate(self, server: Server) -> None:
@@ -340,6 +345,7 @@ class RunningInstance:
             return
         self._server = None
         self._nodes = {}
+        self._node_ids = set()
         if self._watcher is not None:
             await self._watcher.stop()
         try:
@@ -391,9 +397,8 @@ class RunningInstance:
         async with self._structure_lock:
             server = self._require_running()
             node_id = definition.node_id()
-            if definition.identifier in self._nodes or any(
-                existing.definition.node_id() == node_id
-                for existing in self._nodes.values()
+            if definition.identifier in self._nodes or (
+                node_id in self._node_ids
             ):
                 raise NodeIdentifierTaken(
                     f"标识 {definition.identifier} 在本实例内已存在"
@@ -401,6 +406,7 @@ class RunningInstance:
             parent = self._parent_handle(server, definition)
             node = await add_node(parent, definition)
             self._nodes[definition.identifier] = node
+            self._node_ids.add(node_id)
             await self._watch_node(node)
         _logger.info(
             "opcua_node_added",
@@ -430,11 +436,14 @@ class RunningInstance:
             removed = 0
             for target in subtree_of(self._nodes, identifier):
                 node = self._nodes.pop(target)
+                target_node_id = node.definition.node_id()
+                self._node_ids.discard(target_node_id)
                 await self._unwatch_node(node)
                 try:
                     await delete_node(server, node)
                 except Exception:
                     self._nodes[target] = node
+                    self._node_ids.add(target_node_id)
                     await self._watch_node(node)
                     raise
                 removed += 1

@@ -275,39 +275,6 @@ async def test_deleting_an_instance_takes_its_nodes_with_it(
     assert await node_crud.count_of_instance(session, owner.id) == 0
 
 
-async def test_children_of_returns_direct_children_only(
-    session: AsyncSession,
-) -> None:
-    """验证直接子节点查询不包含更深层后代节点。
-
-    Args: session。
-    """
-    owner = instance_crud.add(session, _instance(name="alpha", port=4840))
-    await session.flush()
-    root = node_crud.add(
-        session,
-        _node(instance_id=owner.id, identifier="Root", node_class="object"),
-    )
-    await session.flush()
-    child = node_crud.add(
-        session,
-        _node(instance_id=owner.id, identifier="Child", parent_id=root.id),
-    )
-    await session.flush()
-    node_crud.add(
-        session,
-        _node(
-            instance_id=owner.id, identifier="Grandchild", parent_id=child.id
-        ),
-    )
-    await session.flush()
-    names = {
-        item.identifier
-        for item in await node_crud.children_of(session, root.id)
-    }
-    assert names == {"Child"}
-
-
 async def test_list_of_instance_returns_the_whole_address_space(
     session: AsyncSession,
 ) -> None:

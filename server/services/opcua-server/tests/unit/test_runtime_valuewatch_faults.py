@@ -1,6 +1,5 @@
 """验证值监听器在订阅失败、热增删、重启与异常值输入时的降级及清理契约。"""
 
-import asyncio
 import contextvars
 import uuid
 
@@ -21,9 +20,7 @@ from opcua_server.apps.instance.runtime.valuewatch import (
 INSTANCE = uuid.UUID("3fa85f64-5717-4562-b3fc-2c963f66afa6")  # 测试实例 ID
 
 
-async def _noop(
-    _instance_id: uuid.UUID, _identifier: str, _value: object
-) -> None:
+def _noop(_instance_id: uuid.UUID, _identifier: str, _value: object) -> None:
     """空变更回调占位函数。Args: _instance_id, _identifier, _value。"""
     return None  # noqa: RET501
 
@@ -158,7 +155,7 @@ async def test_a_change_on_an_unknown_node_is_ignored() -> None:
     """验证未知节点的变更通知被忽略而不触发回调。"""
     seen: list[str] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, _value: object
     ) -> None:
         """记录收到变更通知的节点标识。
@@ -169,7 +166,6 @@ async def test_a_change_on_an_unknown_node_is_ignored() -> None:
 
     watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
     watcher.datachange_notification(_Node("ns=2;s=ghost"), 1.0, None)
-    await asyncio.sleep(0)
     assert seen == []
 
 
@@ -182,6 +178,7 @@ def test_unwrap_peels_datavalue_and_variant() -> None:
 def test_unwrap_turns_bytes_into_text() -> None:
     """验证解包操作将字节值解码为文本。"""
     assert _unwrap(b"abc") == "abc"
+    assert _unwrap(bytearray(b"abc")) == "abc"
     assert _unwrap(ua.Variant("字节".encode())) == "字节"
     assert _unwrap(ua.DataValue(Value=ua.Variant(b""))) == ""
 
@@ -192,47 +189,18 @@ def test_unwrap_replaces_bytes_that_are_not_utf8() -> None:
 
 
 def test_unwrap_reaches_into_array_values() -> None:
-    """验证解包操作递归处理数组与元组中的字节元素。"""
+    """验证解包操作递归处理数组、元组与映射中的协议包装与字节元素。"""
     assert _unwrap(ua.Variant([b"a", b"b"])) == ["a", "b"]
     assert _unwrap([1.5, 2.5]) == [1.5, 2.5]
-    assert _unwrap((1.5, b"a")) == (1.5, "a")
-
-
-async def test_a_pending_callback_is_held_until_it_finishes() -> None:
-    """验证在途回调任务在停止期间保持引用直至执行完成。"""
-    release = asyncio.Event()
-    seen: list[str] = []
-
-    async def on_change(
-        _instance_id: uuid.UUID, identifier: str, _value: object
-    ) -> None:
-        """等待放行信号后记录节点标识。
-
-        Args: _instance_id, identifier, _value。
-        """
-        await release.wait()
-        seen.append(identifier)
-
-    watcher = ValueWatcher(instance_id=INSTANCE, on_change=on_change)
-    await watcher.watch(
-        _Server(_Subscription()), {"temp": _Node("ns=2;s=temp")}
-    )
-    watcher.datachange_notification(_Node("ns=2;s=temp"), 1.0, None)
-    await watcher.stop()
-    assert len(watcher._running) == 1
-
-    release.set()
-    await asyncio.gather(*watcher._running)
-    await asyncio.sleep(0)
-    assert seen == ["temp"]
-    assert watcher._running == set()
+    assert _unwrap((1.5, b"a")) == [1.5, "a"]
+    assert _unwrap({"nested": ua.Variant(bytearray(b"ok"))}) == {"nested": "ok"}
 
 
 async def test_empty_watch_creates_subscription_for_later_hot_adds() -> None:
     """验证空节点集合启动仍创建订阅以支持后续热添加节点。"""
     seen: list[tuple[str, object]] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
         """记录节点标识与变更值。Args: _instance_id, identifier, value。"""
@@ -250,7 +218,6 @@ async def test_empty_watch_creates_subscription_for_later_hot_adds() -> None:
     assert subscription.subscribed == [node]
 
     watcher.datachange_notification(node, 12.5, None)
-    await asyncio.gather(*watcher._running)
     assert seen == [("temp", 12.5)]
     await watcher.stop()
     assert subscription.is_deleted is True
@@ -274,7 +241,7 @@ async def test_restart_cycle_clears_stale_mappings_and_watches_new_nodes() -> (
     """验证停止后重启会清除旧节点映射并正常监听新节点。"""
     seen: list[tuple[str, object]] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
         """记录节点标识与变更值。Args: _instance_id, identifier, value。"""
@@ -288,14 +255,12 @@ async def test_restart_cycle_clears_stale_mappings_and_watches_new_nodes() -> (
     await watcher.stop()
 
     watcher.datachange_notification(first_node, 1.0, None)
-    await asyncio.sleep(0)
     assert seen == []
 
     second_node = _Node("ns=2;s=second")
     await watcher.watch(_Server(second_sub), {})
     await watcher.add("second", second_node)
     watcher.datachange_notification(second_node, 2.0, None)
-    await asyncio.gather(*watcher._running)
     assert seen == [("second", 2.0)]
     await watcher.stop()
 
@@ -304,7 +269,7 @@ async def test_remove_unsubscribes_handles_and_ignores_later_changes() -> None:
     """验证移除节点会取消对应句柄订阅并忽略后续变更。"""
     seen: list[tuple[str, object]] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
         """记录节点标识与变更值。Args: _instance_id, identifier, value。"""
@@ -326,7 +291,6 @@ async def test_remove_unsubscribes_handles_and_ignores_later_changes() -> None:
     watcher.datachange_notification(first, 1.0, None)
     watcher.datachange_notification(third, 3.0, None)
     watcher.datachange_notification(second, 2.0, None)
-    await asyncio.gather(*watcher._running)
     assert seen == [("second", 2.0)]
     await watcher.stop()
 
@@ -335,7 +299,7 @@ async def test_a_failed_unsubscribe_on_remove_still_clears_mappings() -> None:
     """验证移除节点时取消订阅失败仍会清除本地节点映射。"""
     seen: list[str] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, _value: object
     ) -> None:
         """记录节点标识。Args: _instance_id, identifier, _value。"""
@@ -347,7 +311,6 @@ async def test_a_failed_unsubscribe_on_remove_still_clears_mappings() -> None:
     await watcher.watch(_Server(subscription), {"temp": node})
     await watcher.remove("temp")
     watcher.datachange_notification(node, 1.0, None)
-    await asyncio.sleep(0)
     assert seen == []
     await watcher.stop()
 
@@ -356,7 +319,7 @@ async def test_failed_hot_add_does_not_leave_stale_mapping() -> None:
     """验证热添加节点失败后不会保留失效节点映射。"""
     seen: list[str] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, _value: object
     ) -> None:
         """记录节点标识。Args: _instance_id, identifier, _value。"""
@@ -368,7 +331,6 @@ async def test_failed_hot_add_does_not_leave_stale_mapping() -> None:
     rejected = _Node("ns=2;s=pressure")
     await watcher.add("pressure", rejected)
     watcher.datachange_notification(rejected, 2.0, None)
-    await asyncio.sleep(0)
     assert seen == []
     await watcher.stop()
 
@@ -377,7 +339,7 @@ async def test_bad_status_from_subscribe_drops_failed_node_mapping() -> None:
     """验证订阅结果含错误状态码时丢弃失败节点并保留成功节点。"""
     seen: list[tuple[str, object]] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
         """记录节点标识与变更值。Args: _instance_id, identifier, value。"""
@@ -393,7 +355,6 @@ async def test_bad_status_from_subscribe_drops_failed_node_mapping() -> None:
     )
     watcher.datachange_notification(bad_node, 9.0, None)
     watcher.datachange_notification(good_node, 4.0, None)
-    await asyncio.gather(*watcher._running)
     assert seen == [("good", 4.0)]
     await watcher.remove("good", "bad")
     assert subscription.unsubscribed == [[201]]
@@ -412,6 +373,7 @@ async def test_bad_status_from_subscribe_drops_failed_node_mapping() -> None:
         ua.Variant([1.0, float("-inf")]),
         [[2.0, float("inf")]],
         (1.0, float("nan")),
+        {"bad": ua.Variant(float("nan"))},
     ],
     ids=[
         "nan",
@@ -423,6 +385,7 @@ async def test_bad_status_from_subscribe_drops_failed_node_mapping() -> None:
         "variant-list-neg-inf",
         "nested-list-inf",
         "tuple-nan",
+        "dict-variant-nan",
     ],
 )
 def test_unwrap_rejects_nonfinite_floats(value: object) -> None:
@@ -435,7 +398,7 @@ async def test_datachange_drops_nonfinite_floats_without_polluting() -> None:
     """验证非有限浮点变更被丢弃且不影响后续正常值推送。"""
     seen: list[tuple[str, object]] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
         """记录节点标识与变更值。Args: _instance_id, identifier, value。"""
@@ -454,7 +417,6 @@ async def test_datachange_drops_nonfinite_floats_without_polluting() -> None:
         watcher.datachange_notification(node, bad_value, None)
 
     watcher.datachange_notification(node, 42.5, None)
-    await asyncio.gather(*watcher._running)
     assert seen == [("temp", 42.5)]
     await watcher.stop()
 
@@ -507,7 +469,7 @@ async def test_non_list_subscribe_result_keeps_mapping_without_handle() -> None:
 
     seen: list[str] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, identifier: str, _value: object
     ) -> None:
         """记录节点标识。Args: _instance_id, identifier, _value。"""
@@ -518,7 +480,6 @@ async def test_non_list_subscribe_result_keeps_mapping_without_handle() -> None:
     node = _Node("ns=2;s=temp")
     await watcher.watch(_Server(subscription), {"temp": node})
     watcher.datachange_notification(node, 1.0, None)
-    await asyncio.gather(*watcher._running)
     assert seen == ["temp"]
     await watcher.remove("temp")
     assert subscription.unsubscribed == []
@@ -575,5 +536,4 @@ async def test_sync_on_change_runs_inline_without_task_or_context_copy(
     assert seen[0][:3] == (INSTANCE, "temp", 22.5)
     assert seen[0][3] is not None
     assert seen[0][3] != outer_trace
-    assert watcher._running == set()
     await watcher.stop()

@@ -101,3 +101,85 @@ def test_canonical_numeric_node_id_search_matches_legacy_leading_zeros() -> (
         assert query_ids("ns=2;i=not_a_number") == ["bad-legacy"]
         assert query_ids("ns=2;i=4294967296") == []
         assert query_ids("ns=2;i=") == []
+
+
+async def test_has_numeric_alias_matches_leading_zeros_only_for_numeric() -> (
+    None
+):
+    """验证数值标识别名查询仅命中同实例的数值节点且兼容三方言 SQL。"""
+    instance_id = uuid.uuid4()
+    other_instance_id = uuid.uuid4()
+    metadata = MetaData()
+    nodes = Table(
+        "opcua_nodes",
+        metadata,
+        Column("id", String(36), primary_key=True),
+        Column("instance_id", String(36), nullable=False),
+        Column("identifier", String(128), nullable=False),
+        Column("identifier_kind", String(16), nullable=False),
+    )
+    engine = sa.create_engine("sqlite:///:memory:")
+    metadata.create_all(engine)
+
+    with engine.begin() as connection:
+        for row_id, owner_id, identifier, kind in (
+            ("legacy-007", str(instance_id), "007", "numeric"),
+            ("legacy-000", str(instance_id), "000", "numeric"),
+            ("string-009", str(instance_id), "009", "string"),
+            ("numeric-70", str(instance_id), "070", "numeric"),
+            ("other-008", str(other_instance_id), "008", "numeric"),
+        ):
+            connection.execute(
+                nodes.insert().values(
+                    id=row_id,
+                    instance_id=owner_id,
+                    identifier=identifier,
+                    identifier_kind=kind,
+                )
+            )
+
+        compiled_pg_sql: list[str] = []
+
+        class _SqliteAsyncSession:
+            """将异步 execute 转发到内存 SQLite 并记录 PG 编译语句。"""
+
+            async def execute(self, statement: Select[Any]) -> Any:
+                """在内存 SQLite 中执行查询并返回结果代理。Args: statement。"""
+                pg_sql, _ = _compile_pg(statement)
+                compiled_pg_sql.append(pg_sql)
+                compiled = statement.compile(
+                    dialect=sa.dialects.sqlite.dialect(paramstyle="named")
+                )
+                params = {
+                    key: str(value) if isinstance(value, uuid.UUID) else value
+                    for key, value in compiled.params.items()
+                }
+                sql = str(compiled).replace("opcua.opcua_nodes", "opcua_nodes")
+                return connection.execute(sa.text(sql), params)
+
+        session: Any = _SqliteAsyncSession()
+        assert (
+            await node_crud.has_numeric_alias(
+                session, instance_id=instance_id, canonical_identifier="7"
+            )
+            is True
+        )
+        assert (
+            await node_crud.has_numeric_alias(
+                session, instance_id=instance_id, canonical_identifier="9"
+            )
+            is False
+        )
+        assert (
+            await node_crud.has_numeric_alias(
+                session, instance_id=instance_id, canonical_identifier="8"
+            )
+            is False
+        )
+        assert (
+            await node_crud.has_numeric_alias(
+                session, instance_id=instance_id, canonical_identifier="70"
+            )
+            is True
+        )
+        assert "TRIM(LEADING" in compiled_pg_sql[0]

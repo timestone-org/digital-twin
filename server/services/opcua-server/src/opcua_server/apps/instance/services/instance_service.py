@@ -79,16 +79,6 @@ class InstanceService:
         self._advertised_host = advertised_host
         self._host = advertised_host or socket.gethostname()
         self._realtime = realtime
-        self._fallback_locks: dict[uuid.UUID, asyncio.Lock] = {}
-
-    def _operation_lock(self, instance_id: uuid.UUID) -> asyncio.Lock:
-        """获取指定实例的操作互斥句柄。Args: instance_id。"""
-        provider = getattr(self._supervisor, "operation_lock", None)
-        if callable(provider):
-            lock = provider(instance_id)
-            if isinstance(lock, asyncio.Lock):
-                return lock
-        return self._fallback_locks.setdefault(instance_id, asyncio.Lock())
 
     async def list_instances(
         self, *, keyword: str | None, page: PageParams
@@ -177,7 +167,7 @@ class InstanceService:
 
     async def delete_instance(self, instance_id: uuid.UUID) -> None:
         """停止并删除指定实例及其关联资源。Args: instance_id。"""
-        async with self._operation_lock(instance_id):
+        async with self._supervisor.operation_lock(instance_id):
             async with self._database.session() as session:
                 await self._require(session, instance_id)
             await self._supervisor.stop(instance_id)
@@ -201,7 +191,7 @@ class InstanceService:
 
     async def start_instance(self, instance_id: uuid.UUID) -> InstanceActionOut:
         """启动指定实例并返回当前运行状态。Args: instance_id。"""
-        async with self._operation_lock(instance_id):
+        async with self._supervisor.operation_lock(instance_id):
             spec = await self._load_spec(instance_id)
             _, is_created = await self._supervisor.launch(spec)
             return await self._settle(
@@ -210,7 +200,7 @@ class InstanceService:
 
     async def stop_instance(self, instance_id: uuid.UUID) -> InstanceActionOut:
         """停止指定实例并返回当前运行状态。Args: instance_id。"""
-        async with self._operation_lock(instance_id):
+        async with self._supervisor.operation_lock(instance_id):
             async with self._database.session() as session:
                 await self._require(session, instance_id)
             await self._supervisor.stop(instance_id)
@@ -222,7 +212,7 @@ class InstanceService:
         self, instance_id: uuid.UUID
     ) -> InstanceActionOut:
         """重启指定实例以应用待生效配置。Args: instance_id。"""
-        async with self._operation_lock(instance_id):
+        async with self._supervisor.operation_lock(instance_id):
             spec = await self._load_spec(instance_id)
             await self._supervisor.restart(spec)
             return await self._settle(
@@ -255,7 +245,7 @@ class InstanceService:
             instance_ids = [row.id for row in rows]
         for instance_id in instance_ids:
             try:
-                async with self._operation_lock(instance_id):
+                async with self._supervisor.operation_lock(instance_id):
                     spec = await self._load_spec(instance_id)
                     running, is_rebuilt = await self._supervisor.launch(spec)
                     if is_rebuilt:

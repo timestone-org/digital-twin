@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Collection
 
-from sqlalchemy import Select, case, func, or_, select
+from sqlalchemy import ColumnElement, Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import LIKE_ESCAPE, CrudBase, escape_like, trim_leading
@@ -12,12 +12,12 @@ from opcua_server.apps.instance.models import Node
 _NUMERIC_NODE_ID_PREFIX = "ns=2;i="  # 数值节点标识前缀
 _NUMERIC_IDENTIFIER_MAX = 2**32 - 1  # 数值标识上限
 
-SORTABLE = {  # 可排序字段
-    "browse_name": Node.browse_name,
-    "identifier": Node.identifier,
-    "created_at": Node.created_at,
-}
-DEFAULT_ORDER = (Node.browse_name.asc(),)  # 默认排序规则
+
+def _normalized_numeric_identifier() -> ColumnElement[str]:
+    """返回去除前导零后的数值节点标识表达式。"""
+    return func.coalesce(
+        func.nullif(trim_leading(Node.identifier, "0"), ""), "0"
+    )
 
 
 class NodeCrud(CrudBase[Node]):
@@ -41,6 +41,29 @@ class NodeCrud(CrudBase[Node]):
             )
         )
         return result.scalars().one_or_none()
+
+    async def has_numeric_alias(
+        self,
+        session: AsyncSession,
+        *,
+        instance_id: uuid.UUID,
+        canonical_identifier: str,
+    ) -> bool:
+        """检查实例内是否存在与规范数值标识等价的数值节点。
+
+        Args: session, instance_id, canonical_identifier。
+        """
+        result = await session.execute(
+            select(Node.id)
+            .where(
+                Node.instance_id == instance_id,
+                Node.identifier_kind == "numeric",
+                Node.identifier != "",
+                _normalized_numeric_identifier() == canonical_identifier,
+            )
+            .limit(1)
+        )
+        return result.scalar_one_or_none() is not None
 
     async def has_property_browse_name_conflict(
         self,
@@ -108,20 +131,6 @@ class NodeCrud(CrudBase[Node]):
         )
         return list(result.scalars().all())
 
-    async def children_of(
-        self, session: AsyncSession, parent_id: uuid.UUID
-    ) -> list[Node]:
-        """列出指定节点的直接子节点。
-
-        Args: session, parent_id。
-        """
-        result = await session.execute(
-            select(Node)
-            .where(Node.parent_id == parent_id)
-            .order_by(Node.browse_name.asc())
-        )
-        return list(result.scalars().all())
-
     async def count_by_instances(
         self, session: AsyncSession, instance_ids: Collection[uuid.UUID]
     ) -> dict[uuid.UUID, int]:
@@ -183,13 +192,10 @@ class NodeCrud(CrudBase[Node]):
                 predicates.append(Node.id == parsed_id)
             canonical_numeric = _canonical_numeric_identifier(keyword)
             if canonical_numeric is not None:
-                normalized_identifier = func.coalesce(
-                    func.nullif(trim_leading(Node.identifier, "0"), ""), "0"
-                )
                 predicates.append(
                     (Node.identifier_kind == "numeric")
                     & (Node.identifier != "")
-                    & (normalized_identifier == canonical_numeric)
+                    & (_normalized_numeric_identifier() == canonical_numeric)
                 )
             statement = statement.where(or_(*predicates))
         return statement

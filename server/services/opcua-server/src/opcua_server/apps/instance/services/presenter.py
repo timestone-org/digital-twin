@@ -53,7 +53,6 @@ def pending_fields_of(
         "name": row.name != spec.name,
         "namespace_uri": row.namespace_uri != spec.namespace_uri,
         "endpoint_path": row.endpoint_path != f"/{spec.endpoint_path}",
-        "port": row.port != spec.port,
         "is_anonymous_allowed": (
             row.is_anonymous_allowed != spec.security.allow_anonymous
         ),
@@ -126,7 +125,7 @@ def to_instance_out(
         pending_fields=pending_fields,
         endpoint_url=endpoint_url_of(row, host, running),
         node_count=node_count,
-        session_count=len(running.sessions()) if running is not None else 0,
+        session_count=running.registry.count() if running is not None else 0,
         certificate=CertificateOut(
             fingerprint=row.certificate_fingerprint,
             subject=row.certificate_subject,

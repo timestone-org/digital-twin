@@ -79,7 +79,7 @@ async def watched(
     """提供已启用值监听的运行实例并在结束后停止。Args: pki。"""
     seen: Seen = []
 
-    async def on_change(
+    def on_change(
         instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
         """记录收到的节点值变更事件。Args: instance_id, identifier, value。"""
@@ -157,7 +157,7 @@ async def test_a_change_does_not_inherit_the_trace_of_the_start_request(
     traces: list[str | None] = []
     spans: list[str | None] = []
 
-    async def on_change(
+    def on_change(
         _instance_id: uuid.UUID, _identifier: str, _value: object
     ) -> None:
         """收集回调链路标识。Args: _instance_id, _identifier, _value。"""
@@ -230,7 +230,7 @@ def _make_watched(
     """构造未启动的带值监听运行实例及其事件列表。Args: pki, name, nodes。"""
     seen: Seen = []
 
-    async def on_change(
+    def on_change(
         instance_id: uuid.UUID, identifier: str, value: object
     ) -> None:
         """记录收到的节点值变更事件。Args: instance_id, identifier, value。"""
