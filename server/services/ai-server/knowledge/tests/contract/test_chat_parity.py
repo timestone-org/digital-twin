@@ -2,8 +2,8 @@
 
 import json
 import pathlib
-import re
 
+from ai_assistant.apps.chat import enums as assistant_enums
 from knowledge_server.apps.chat import enums
 from knowledge_server.apps.chat.services.tools.analysis import ANALYSIS_SPECS
 from knowledge_server.apps.chat.services.tools.client import (
@@ -35,25 +35,11 @@ def test_existing_tool_names_inputs_and_execution_sides_stay_compatible() -> (
     }
 
 
-def _tuple_literal(source: str, name: str) -> tuple[str, ...]:
-    """从源码文本中提取指定字符串元组常量。
-
-    Args: source, name。
-    """
-    block = re.search(rf"^{name} = \((.*?)\)", source, re.S | re.M)
-    assert block is not None, f"助手那边没有 {name}"
-    return tuple(re.findall(r'"([^"]+)"', block.group(1)))
-
-
 def test_the_three_closed_sets_match_the_assistant_verbatim() -> None:
     """验证消息角色、步骤类型与状态枚举与助手侧一致。"""
-    source = (ASSISTANT / "apps" / "chat" / "enums.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert _tuple_literal(source, "MESSAGE_ROLES") == enums.MESSAGE_ROLES
-    assert _tuple_literal(source, "STEP_KINDS") == enums.STEP_KINDS
-    assert _tuple_literal(source, "STEP_STATES") == enums.STEP_STATES
+    assert assistant_enums.MESSAGE_ROLES == enums.MESSAGE_ROLES
+    assert assistant_enums.STEP_KINDS == enums.STEP_KINDS
+    assert assistant_enums.STEP_STATES == enums.STEP_STATES
 
 
 def test_the_ask_tool_has_the_same_parameter_shape_as_the_assistant() -> None:

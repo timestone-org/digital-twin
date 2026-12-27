@@ -27,7 +27,6 @@ from knowledge_server.apps.knowledge.models import (
 )
 from knowledge_server.apps.knowledge.services import ingest_queue
 from knowledge_server.apps.knowledge.services.embedding import NullEmbedder
-from knowledge_server.apps.knowledge.services.indexing import build_indexes
 from knowledge_server.apps.knowledge.services.ingest_pipeline import IngestDeps
 from knowledge_server.apps.knowledge.services.ingest_worker import (
     DEFERRED_REASON,
@@ -135,10 +134,6 @@ class _Source:
 
     error: AppError
     kind: str = "fixture"
-
-    def config_schema(self) -> Mapping[str, Any]:
-        """返回空配置结构。"""
-        return {}
 
     async def discover(
         self, config: Mapping[str, Any], cursor: str | None
@@ -338,7 +333,6 @@ async def _run_source(
             deps=IngestDeps(
                 sources=(source,),
                 embedder=NullEmbedder(can_embed=True),
-                indexes=build_indexes(dimensions=4),
                 pool=pool,
                 store=None,
                 parse_timeout_s=30.0,

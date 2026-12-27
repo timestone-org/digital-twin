@@ -22,12 +22,14 @@ from knowledge_server.apps.knowledge.services import (
 from knowledge_server.apps.knowledge.services.parsing.ooxml_guard import (
     is_safe_figure_media_type,
 )
-from knowledge_server.catalog import (
-    KNOWLEDGE_USE,
-    KNOWLEDGE_WRITE,
-)
+from knowledge_server.catalog import KNOWLEDGE_WRITE
 from knowledge_server.container import Container
-from knowledge_server.deps import get_container, get_session, require
+from knowledge_server.deps import (
+    REQUIRE_KNOWLEDGE_USE,
+    get_container,
+    get_session,
+    require,
+)
 from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
@@ -36,7 +38,7 @@ router = APIRouter(prefix=f"{API_PREFIX}/documents", tags=["document"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
-UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_KNOWLEDGE_USE)]
 WriteDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_WRITE))]
 
 FIGURE_CACHE_S = 3600  # 图片私有缓存时长（秒）
@@ -149,22 +151,6 @@ async def get_one(
     return ok(document_service.document_out(row))
 
 
-async def _requeued(
-    session: SessionDep, container: ContainerDep, document_id: uuid.UUID
-) -> DocumentOut:
-    """将指定文档重新入队等待解析。
-
-    Args: session, container, document_id。
-    """
-    return await document_service.requeue_document(
-        session,
-        container.stream,
-        container.ingest_group(),
-        document_id,
-        container.settings.ingest_generation_write_enabled,
-    )
-
-
 @router.post(
     "/{document_id}:reparse",
     response_model=ApiResponse[DocumentOut],
@@ -180,7 +166,15 @@ async def reparse(
 
     Args: session, container, _actor, document_id。
     """
-    return ok(await _requeued(session, container, document_id))
+    return ok(
+        await document_service.requeue_document(
+            session,
+            container.stream,
+            container.ingest_group(),
+            document_id,
+            container.settings.ingest_generation_write_enabled,
+        )
+    )
 
 
 @router.get(

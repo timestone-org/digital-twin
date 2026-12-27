@@ -32,3 +32,11 @@ def test_an_empty_header_is_treated_as_missing() -> None:
 def test_nothing_in_means_nothing_out() -> None:
     """验证输入为空映射时输出也为空映射。"""
     assert caller_headers({}) == {}
+
+
+def test_header_lookup_is_case_insensitive_for_plain_dicts() -> None:
+    """验证普通字典传入小写身份头名称时仍能规范化转发。"""
+    got = caller_headers(
+        {"x-auth-user-id": "u1", "X-AUTH-ROLE": "admin", "x-auth-sig": ""}
+    )
+    assert got == {"X-Auth-User-Id": "u1", "X-Auth-Role": "admin"}

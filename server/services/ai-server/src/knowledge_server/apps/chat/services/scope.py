@@ -109,8 +109,8 @@ def _scope_of(
 
 async def checked(
     session: AsyncSession, base_ids: Sequence[uuid.UUID]
-) -> list[uuid.UUID]:
-    """对输入的知识库 ID 列表去重并校验全部存在。
+) -> tuple[list[uuid.UUID], BaseScope]:
+    """对输入的知识库 ID 列表去重、校验全部存在并返回解析后的范围。
 
     Args: session, base_ids。
     """
@@ -120,4 +120,4 @@ async def checked(
     if unknown:
         listed = "、".join(str(one) for one in unknown)
         raise ChatScopeBaseUnknown(f"这几个知识库不存在：{listed}")
-    return wanted
+    return wanted, _scope_of(wanted, names)

@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
@@ -93,20 +93,6 @@ class SessionCrud(CrudBase[ChatSession]):
             .where(ChatSession.id == chat_session_id)
             .values(last_error=reason)
         )
-
-    async def max_seq(
-        self, session: AsyncSession, chat_session_id: uuid.UUID
-    ) -> int:
-        """查询会话当前最大消息序号，无消息时为零。
-
-        Args: session, chat_session_id。
-        """
-        found = await session.execute(
-            select(func.coalesce(func.max(ChatMessage.seq), 0)).where(
-                ChatMessage.session_id == chat_session_id
-            )
-        )
-        return int(found.scalar_one())
 
     async def last_message(
         self, session: AsyncSession, chat_session_id: uuid.UUID

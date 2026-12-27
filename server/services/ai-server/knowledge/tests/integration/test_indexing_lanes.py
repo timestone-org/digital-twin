@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge import crud
 from knowledge_server.apps.knowledge.crud import ingest_vectors, reembedding
+from knowledge_server.apps.knowledge.crud.ingest_vectors import VectorTarget
 from knowledge_server.apps.knowledge.models import KnowledgeBase
 from knowledge_server.apps.knowledge.services.chunking import Chunk
 from knowledge_server.apps.knowledge.services.indexing import (
@@ -24,7 +25,6 @@ from knowledge_server.apps.knowledge.services.indexing import (
     TrgmKeywordIndex,
     VectorDimensionMismatch,
     VectorQuery,
-    VectorRows,
 )
 from knowledge_server.apps.knowledge.services.parsing import Locator
 from knowledge_server.apps.knowledge.services.reembedding_worker import (
@@ -41,6 +41,29 @@ def _vector(dimensions: int, *head: float) -> list[float]:
     Args: dimensions, head。
     """
     return (list(head) + [0.0] * dimensions)[:dimensions]
+
+
+async def _seed_vectors(
+    session: AsyncSession,
+    *,
+    base_id: uuid.UUID,
+    document_id: uuid.UUID,
+    vectors: list[list[float]],
+    model: str = "fake",
+) -> None:
+    """经由摄取暂存与发布通道写入测试文档分块向量。
+
+    Args: session, base_id, document_id, vectors, model。
+    """
+    attempt = uuid.uuid4()
+    await ingest_vectors.stage(session, document_id, attempt, 0, vectors)
+    await ingest_vectors.write_staged_vectors(
+        session,
+        base_id,
+        document_id,
+        attempt,
+        VectorTarget(generation=None, tag=model, dimensions=len(vectors[0])),
+    )
 
 
 async def _seeded_document(
@@ -121,19 +144,16 @@ async def test_a_written_vector_comes_back_first(
     db_dimensions = 2048 if is_wide else db_dimensions
     index = PgVectorIndex(dimensions=db_dimensions)
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
-        base_id, _document_id, chunk_ids = await _base_with_chunks(
+        base_id, document_id, chunk_ids = await _base_with_chunks(
             session, ["甲", "乙"]
         )
         near = _vector(db_dimensions, 1.0, 0.2)
         far = _vector(db_dimensions, 0.0, 1.0)
-        await index.upsert(
+        await _seed_vectors(
             session,
-            VectorRows(
-                base_id=base_id,
-                model="fake",
-                dimensions=db_dimensions,
-                rows=((chunk_ids[0], near), (chunk_ids[1], far)),
-            ),
+            base_id=base_id,
+            document_id=document_id,
+            vectors=[near, far],
         )
         found = await index.search(
             session,
@@ -154,18 +174,15 @@ async def test_writing_the_same_chunk_twice_keeps_one_row(
     """
     index = PgVectorIndex(dimensions=db_dimensions)
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
-        base_id, _document_id, chunk_ids = await _base_with_chunks(
+        base_id, document_id, _chunk_ids = await _base_with_chunks(
             session, ["甲"]
         )
         for head in (1.0, 0.5):
-            await index.upsert(
+            await _seed_vectors(
                 session,
-                VectorRows(
-                    base_id=base_id,
-                    model="fake",
-                    dimensions=db_dimensions,
-                    rows=((chunk_ids[0], _vector(db_dimensions, head)),),
-                ),
+                base_id=base_id,
+                document_id=document_id,
+                vectors=[_vector(db_dimensions, head)],
             )
         found = await index.search(
             session,
@@ -189,19 +206,16 @@ async def test_vectors_never_leak_across_bases(
     index = PgVectorIndex(dimensions=db_dimensions)
     probe = _vector(db_dimensions, 1.0)
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
-        mine, _mine_doc, my_chunks = await _base_with_chunks(session, ["甲"])
-        other, _other_doc, other_chunks = await _base_with_chunks(
+        mine, mine_doc, my_chunks = await _base_with_chunks(session, ["甲"])
+        other, other_doc, _other_chunks = await _base_with_chunks(
             session, ["甲"]
         )
-        for base_id, chunk_ids in ((mine, my_chunks), (other, other_chunks)):
-            await index.upsert(
+        for base_id, document_id in ((mine, mine_doc), (other, other_doc)):
+            await _seed_vectors(
                 session,
-                VectorRows(
-                    base_id=base_id,
-                    model="fake",
-                    dimensions=db_dimensions,
-                    rows=((chunk_ids[0], probe),),
-                ),
+                base_id=base_id,
+                document_id=document_id,
+                vectors=[probe],
             )
         found = await index.search(
             session,
@@ -213,25 +227,25 @@ async def test_vectors_never_leak_across_bases(
 async def test_a_wrong_width_is_refused_by_name(
     db_sessions: object, db_dimensions: int
 ) -> None:
-    """验证写入错误维数向量时拒绝并提示配置项名称。
+    """验证查询错误维数向量时拒绝并提示配置项名称。
 
     Args: db_sessions, db_dimensions。
     """
     index = PgVectorIndex(dimensions=db_dimensions)
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
-        base_id, _document_id, chunk_ids = await _base_with_chunks(
+        base_id, _document_id, _chunk_ids = await _base_with_chunks(
             session, ["甲"]
         )
         with pytest.raises(
             VectorDimensionMismatch, match="KNOWLEDGE_EMBEDDING_DIMENSIONS"
         ):
-            await index.upsert(
+            await index.search(
                 session,
-                VectorRows(
+                VectorQuery(
                     base_id=base_id,
-                    model="fake",
-                    dimensions=db_dimensions - 1,
-                    rows=((chunk_ids[0], _vector(db_dimensions - 1, 1.0)),),
+                    vector=_vector(db_dimensions - 1, 1.0),
+                    limit=5,
+                    model_tag="fake",
                 ),
             )
 
@@ -246,17 +260,14 @@ async def test_deleting_a_chunk_takes_its_vector_with_it(
     index = PgVectorIndex(dimensions=db_dimensions)
     probe = _vector(db_dimensions, 1.0)
     async with db_sessions() as session:  # pyright: ignore[reportCallIssue]
-        base_id, document_id, chunk_ids = await _base_with_chunks(
+        base_id, document_id, _chunk_ids = await _base_with_chunks(
             session, ["甲"]
         )
-        await index.upsert(
+        await _seed_vectors(
             session,
-            VectorRows(
-                base_id=base_id,
-                model="fake",
-                dimensions=db_dimensions,
-                rows=((chunk_ids[0], probe),),
-            ),
+            base_id=base_id,
+            document_id=document_id,
+            vectors=[probe],
         )
         await crud.chunk.replace_chunks(session, base_id, document_id, [])
         found = await index.search(

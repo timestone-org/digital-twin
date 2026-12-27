@@ -13,16 +13,16 @@ from knowledge_server.apps.knowledge.schemas import (
     SearchOut,
 )
 from knowledge_server.apps.knowledge.services import search_service
-from knowledge_server.apps.knowledge.services.assembly import (
-    lanes_of,
-    strategies,
-)
+from knowledge_server.apps.knowledge.services.assembly import strategies_of
 from knowledge_server.apps.knowledge.services.retrieval import (
     RetrievalStrategy,
 )
-from knowledge_server.catalog import KNOWLEDGE_USE
 from knowledge_server.container import Container
-from knowledge_server.deps import get_container, get_session, require
+from knowledge_server.deps import (
+    REQUIRE_KNOWLEDGE_USE,
+    get_container,
+    get_session,
+)
 from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
@@ -31,7 +31,7 @@ router = APIRouter(prefix=f"{API_PREFIX}/knowledge-bases", tags=["search"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
-UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_KNOWLEDGE_USE)]
 
 
 @router.post(
@@ -83,4 +83,4 @@ def _lanes(container: Container) -> tuple[RetrievalStrategy, ...]:
 
     Args: container。
     """
-    return strategies(lanes_of(container))
+    return strategies_of(container)

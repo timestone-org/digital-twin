@@ -24,7 +24,7 @@ from knowledge_server.apps.knowledge.services.embedding.catalog import (
 )
 from knowledge_server.apps.knowledge.services.llm import (
     Answerer,
-    build_answerer,
+    ResponderAnswerer,
 )
 from knowledge_server.apps.knowledge.services.parsing import (
     ExternalParserBackend,
@@ -65,6 +65,46 @@ from llmcore.skills import SkillCatalog
 
 IDEMPOTENCY_NAMESPACE = "knowledge-server"  # 幂等记录命名空间
 STREAM_READ_MARGIN_S = 2.0  # 消费阻塞读取超时余量（秒）
+
+
+@dataclass(frozen=True)
+class WorkerContainer:
+    """提供知识库后台摄取 worker 所需的最小长生命周期对象容器。"""
+
+    settings: Settings
+    database: Database
+    cache: Cache
+    objectstore: ObjectStore  # 原件对象存储客户端
+    stream: StreamLike  # 摄取任务消息流客户端
+    sources: tuple[KnowledgeSource, ...]  # worker 可访问的知识来源列表
+    embedder: Embedder  # 向量嵌入服务入口
+    catalog: CatalogCache  # 模型目录缓存
+    # 启动后读取的库表结构信息
+    schema: SchemaFacts = field(default_factory=SchemaFacts)
+    previewer: DocumentPreviewer | None = None  # 文档 PDF 预览派生器
+    # 当前进程消费组实例唯一标识
+    ingest_consumer_nonce: uuid.UUID = field(default_factory=uuid.uuid4)
+    vector_database: Database | None = None  # 独立向量库连接池；同库时复用主库
+    vector_milvus_client: AsyncMilvusClient | None = None  # Milvus 向量客户端
+    tokens: CodexTokenClient | None = None  # 订阅账号令牌客户端
+
+    @property
+    def vector_db(self) -> Database:
+        """返回知识库向量检索与写入使用的数据库连接池。"""
+        return self.vector_database or self.database
+
+    def external_parsers(self) -> tuple[ExternalParserBackend, ...]:
+        """基于当前目录快照装配外部文档解析后端。"""
+        return external_parsers(self.settings, self.catalog.snapshot())
+
+    def ingest_group(self) -> StreamGroup:
+        """返回摄取队列消费组与当前消费者身份。"""
+        instance = self.settings.app_instance.strip() or self.settings.app_name
+        return StreamGroup(
+            stream=self.settings.ingest_stream,
+            group=self.settings.ingest_group,
+            consumer=f"{instance}:{self.ingest_consumer_nonce}",
+        )
 
 
 @dataclass(frozen=True)
@@ -217,6 +257,7 @@ def build_container(
     database = _build_database(settings)
     vector_database = _build_vector_database(settings, database)
     vector_milvus_client = _build_vector_milvus_client(settings)
+    responder = _build_responder(chat_adapter, chat_breaker, catalog)
     return Container(
         settings=settings,
         skills=_build_skills(settings),
@@ -234,17 +275,62 @@ def build_container(
         embedder=_build_embedder(settings, catalog),
         catalog=catalog,
         tokens=clients.tokens,
-        answerer=build_answerer(
-            chat_adapter, chat_breaker, refresh=catalog.refresh
+        answerer=ResponderAnswerer(
+            responder=responder,
+            is_ready=lambda: chat_adapter.supports("chat"),
+            refresh=catalog.refresh,
         ),
         reranker=_build_reranker(settings, catalog),
-        responder=_build_responder(chat_adapter, chat_breaker, catalog),
+        responder=responder,
         previewer=build_previewer(
             settings.office_preview_enabled,
             settings.office_preview_command,
             settings.office_preview_timeout_s,
         ),
         identity=identity,
+    )
+
+
+def build_worker_container(
+    settings: Settings,
+    *,
+    model_clients: ModelClientsFactory | None = None,
+    cache: Cache | None = None,
+) -> WorkerContainer:
+    """按配置装配并返回知识库后台摄取 worker 专用容器。
+
+    Args: settings, model_clients, cache。
+    """
+    resolved_cache = (
+        Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
+        if cache is None
+        else cache
+    )
+    store = create_object_store(settings)
+    clients = (
+        model_clients or ModelClientsFactory(origin=settings.llm_base_url)
+    ).build(settings)
+    catalog = clients.catalog
+    database = _build_database(settings)
+    vector_database = _build_vector_database(settings, database)
+    vector_milvus_client = _build_vector_milvus_client(settings)
+    return WorkerContainer(
+        settings=settings,
+        database=database,
+        vector_database=vector_database,
+        vector_milvus_client=vector_milvus_client,
+        cache=resolved_cache,
+        objectstore=store,
+        stream=_build_stream(settings),
+        sources=build_sources(SourceDeps(store=store, platform=None)),
+        embedder=_build_embedder(settings, catalog),
+        catalog=catalog,
+        tokens=clients.tokens,
+        previewer=build_previewer(
+            settings.office_preview_enabled,
+            settings.office_preview_command,
+            settings.office_preview_timeout_s,
+        ),
     )
 
 

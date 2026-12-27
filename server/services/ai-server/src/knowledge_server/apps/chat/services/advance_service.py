@@ -63,13 +63,10 @@ from knowledge_server.apps.chat.services.tools.guides import (
     with_guides,
 )
 from knowledge_server.apps.chat.skills import default_catalog
-from knowledge_server.apps.knowledge.services.assembly import (
-    lanes_of,
-    paired_sessions,
-    strategies,
-)
+from knowledge_server.apps.knowledge.services.assembly import strategies_of
 from knowledge_server.container import Container
 from knowledge_server.settings import HISTORY_DROP_STEP, MAX_HISTORY_MESSAGES
+from knowledge_server.vector_session import paired_session_factory
 from lib.auth import CallerContext
 from lib.web import closing_iterator
 from llmcore import ModelChoice
@@ -130,10 +127,10 @@ def deps_of(container: Container, caller: CallerContext) -> AdvanceDeps:
     """
     if not container.answerer.can_answer:
         raise ChatUnavailable("这套部署没有接对话档，知识库对话用不了")
-    lanes = strategies(lanes_of(container))
+    lanes = strategies_of(container)
     window_tokens = container.settings.model_context_tokens
     afforded = budget.result_chars(window_tokens, DEFAULT_MAX_TOOL_RESULT_CHARS)
-    tool_sessions = paired_sessions(
+    tool_sessions = paired_session_factory(
         container.database,
         getattr(container, "vector_database", None),
         milvus_client=getattr(container, "vector_milvus_client", None),
@@ -301,6 +298,7 @@ class ContextOptions:
     restore_chars: int = MAX_SKILL_RESTORE_CHARS
     client_result_chars: int = MAX_CLIENT_RESULT_CHARS
     search_receipt_chars: int = SEARCH_RECEIPTS_MAX_CHARS
+    should_include_restored: bool = True
 
 
 def assemble(
@@ -310,10 +308,12 @@ def assemble(
     summary: Summary | None,
     scope: BaseScope,
     options: ContextOptions | None = None,
+    fresh: list[BaseMessage] | None = None,
+    replayed_all: list[BaseMessage] | None = None,
 ) -> list[BaseMessage]:
     """按序组装系统规则、范围、摘要、历史、当前输入与技能恢复内容。
 
-    Args: payload, rows, summary, scope, options。
+    Args: payload, rows, summary, scope, options, fresh, replayed_all。
     """
     options = options or ContextOptions()
     selected = (
@@ -325,16 +325,37 @@ def assemble(
     replayed = history.with_user_requests(
         rows, history.fitted(history.replay(recent), options.history_chars)
     )
-    fresh = incoming_messages(
-        payload, options.client_result_chars, options.search_receipt_chars
+    incoming = (
+        fresh
+        if fresh is not None
+        else incoming_messages(
+            payload, options.client_result_chars, options.search_receipt_chars
+        )
     )
     answered = {
-        one.tool_call_id for one in fresh if isinstance(one, ToolMessage)
+        one.tool_call_id for one in incoming if isinstance(one, ToolMessage)
     }
     orphans = tuple(
         call_id
         for call_id in history.unanswered(replayed)
         if call_id not in answered
+    )
+    restored = (
+        marked(
+            restored_from_messages(
+                (
+                    replayed_all
+                    if replayed_all is not None
+                    else history.replay(rows)
+                ),
+                replayed,
+                selected,
+                options.restore_chars,
+            ),
+            "restored",
+        )
+        if options.should_include_restored
+        else []
     )
     return [
         *marked(
@@ -347,13 +368,8 @@ def assemble(
         *marked(summarize.messages_of(model_summary(summary)), "summary"),
         *replayed,
         *history.fillers(orphans),
-        *fresh,
-        *marked(
-            restored_from_messages(
-                history.replay(rows), replayed, selected, options.restore_chars
-            ),
-            "restored",
-        ),
+        *incoming,
+        *restored,
     ]
 
 
@@ -368,12 +384,17 @@ async def advance(
     Args: deps, chat_session_id, payload。
     """
     selected = (deps.skills or default_catalog()).select(codes=deps.codes)
-    loaded, messages = await _opened(deps, chat_session_id, payload, selected)
+    fresh = incoming_messages(
+        payload, client_result_chars(deps), search_receipt_chars(deps)
+    )
+    loaded, messages, replayed_all = await _opened(
+        deps, chat_session_id, payload, selected, fresh
+    )
     ledger = Ledger()
     if payload.tool_results:
         ledger.seed(loaded.carried)
     registry = deps.tools(loaded.scope, ledger)
-    turn = _turn_deps(deps, loaded, selected, registry, payload)
+    turn = _turn_deps(deps, replayed_all, selected, registry, payload)
     if payload.user_text is not None:
         turn = replace(
             turn,
@@ -393,7 +414,7 @@ async def advance(
             yield item
     if outcome is not None:
         cited = await _stored(
-            deps, chat_session_id, payload, (outcome, produced), ledger
+            deps, chat_session_id, fresh, (outcome, produced), ledger
         )
         async with closing_iterator(
             _closing(deps, chat_session_id, payload, cited, outcome)
@@ -404,14 +425,14 @@ async def advance(
 
 def _turn_deps(
     deps: AdvanceDeps,
-    loaded: LoadedContext,
+    replayed_all: list[BaseMessage],
     selected: tuple[SkillManifest, ...],
     registry: ToolRegistry,
     payload: AdvanceInput,
 ) -> TurnDeps:
     """装配单回合执行所需的模型、工具预算与上下文投影配置。
 
-    Args: deps, loaded, selected, registry, payload。
+    Args: deps, replayed_all, selected, registry, payload。
     """
     specs = _turn_specs(registry.specs, payload.client_tools)
     scoped = ScopedTurn(registry, deps.model)
@@ -437,7 +458,7 @@ def _turn_deps(
                 )
             ),
             selected,
-            history.replay(loaded.rows),
+            replayed_all,
             _restore_budget(deps),
         ),
     )
@@ -446,13 +467,13 @@ def _turn_deps(
 async def _stored(
     deps: AdvanceDeps,
     chat_session_id: uuid.UUID,
-    payload: AdvanceInput,
+    fresh: list[BaseMessage],
     made: tuple[TurnOutcome, list[TurnStep]],
     ledger: Ledger,
 ) -> list[Cited]:
     """解析本回合引用依据并与消息及步骤一并持久化。
 
-    Args: deps, chat_session_id, payload, made, ledger。
+    Args: deps, chat_session_id, fresh, made, ledger。
     """
     outcome, produced = made
     cited = await with_figures(
@@ -462,9 +483,7 @@ async def _stored(
         deps.sessions,
         chat_session_id=chat_session_id,
         record=advance_persist.TurnRecord(
-            incoming=incoming_messages(
-                payload, client_result_chars(deps), search_receipt_chars(deps)
-            ),
+            incoming=fresh,
             outcome=outcome,
             steps=produced,
             citations=as_json(cited),
@@ -534,10 +553,11 @@ async def _opened(
     chat_session_id: uuid.UUID,
     payload: AdvanceInput,
     selected: tuple[SkillManifest, ...],
-) -> tuple[LoadedContext, list[BaseMessage]]:
+    fresh: list[BaseMessage],
+) -> tuple[LoadedContext, list[BaseMessage], list[BaseMessage]]:
     """读取会话上下文、更新摘要并组装模型输入消息。
 
-    Args: deps, chat_session_id, payload, selected。
+    Args: deps, chat_session_id, payload, selected, fresh。
     """
     async with deps.sessions() as session:
         loaded = await load_context(
@@ -546,7 +566,8 @@ async def _opened(
             is_resuming=bool(payload.tool_results),
         )
     summary = await _summary_of(deps, chat_session_id, loaded)
-    return loaded, assemble(
+    replayed_all = history.replay(loaded.rows)
+    messages = assemble(
         payload=payload,
         rows=loaded.rows,
         summary=summary,
@@ -557,8 +578,12 @@ async def _opened(
             _restore_budget(deps),
             client_result_chars(deps),
             search_receipt_chars(deps),
+            should_include_restored=deps.context_chars <= 0,
         ),
+        fresh=fresh,
+        replayed_all=replayed_all,
     )
+    return loaded, messages, replayed_all
 
 
 async def _summary_of(

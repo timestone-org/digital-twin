@@ -149,21 +149,6 @@ async def persist_figures(
     }
 
 
-async def store_figures(
-    sessions: Sessions,
-    store: ObjectStore,
-    where: tuple[uuid.UUID, uuid.UUID],
-    parsed: ParsedDocument,
-) -> dict[str, uuid.UUID]:
-    """上传图片并在独立事务中保存其元数据。
-
-    Args: sessions, store, where, parsed。
-    """
-    prepared = await prepare_figures(store, where, parsed)
-    async with sessions() as session:
-        return await persist_figures(session, where, prepared)
-
-
 def links_of(
     chunks: Sequence[Chunk],
     chunk_ids: Sequence[uuid.UUID],

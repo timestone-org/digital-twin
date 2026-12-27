@@ -201,24 +201,6 @@ async def list_documents(
     return (list(rows.scalars()), int(total.scalar_one()))
 
 
-async def mark_status(
-    session: AsyncSession,
-    document_id: uuid.UUID,
-    status: str,
-    reason: str = "",
-) -> int:
-    """更新文档状态与失败原因并返回受影响行数。
-
-    Args: session, document_id, status, reason。
-    """
-    await content_lock.document(session, document_id)
-    done = await session.execute(_status_update(document_id, status, reason))
-    affected = max(0, cast("CursorResult[Any]", done).rowcount)
-    if affected > 0:
-        await content_lock.bump_document_revisions(session, (document_id,))
-    return affected
-
-
 def _status_update(document_id: uuid.UUID, status: str, reason: str) -> Update:
     """构造非历史版本文档的状态更新语句。
 

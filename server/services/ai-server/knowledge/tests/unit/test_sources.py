@@ -1,7 +1,6 @@
 """验证来源层对象键规则、上传取件与注册表分派行为。"""
 
 import uuid
-from typing import Any
 
 import pytest
 
@@ -175,9 +174,3 @@ def test_duplicate_kinds_are_caught_at_assembly() -> None:
     )
     with pytest.raises(DuplicateSource):
         source_kinds(twin)
-
-
-def test_upload_declares_an_empty_config_schema() -> None:
-    """验证上传来源声明对象型空配置模式。"""
-    schema: dict[str, Any] = dict(_upload(_Store(b"x")).config_schema())
-    assert schema["type"] == "object"

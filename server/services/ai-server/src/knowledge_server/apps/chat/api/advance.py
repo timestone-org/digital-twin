@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.chat.crud import session_crud
-from knowledge_server.apps.chat.deps import get_advance_deps
+from knowledge_server.apps.chat.deps import REQUIRE_USE, get_advance_deps
 from knowledge_server.apps.chat.errors import (
     ChatToolResultMismatch,
     ChatTurnFailed,
@@ -27,8 +27,7 @@ from knowledge_server.apps.chat.services.session_service import (
     require_session,
 )
 from knowledge_server.apps.chat.services.title_service import SessionTitled
-from knowledge_server.catalog import KNOWLEDGE_USE
-from knowledge_server.deps import get_session, require
+from knowledge_server.deps import get_session
 from knowledge_server.settings import API_PREFIX
 from lib.auth import CallerContext
 from lib.errors import AppError
@@ -43,7 +42,7 @@ _logger = get_logger("knowledge.chat.advance")
 
 AdvanceDep = Annotated[advance_service.AdvanceDeps, Depends(get_advance_deps)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_USE)]
 
 # 事件流响应头
 _STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}

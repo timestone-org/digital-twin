@@ -28,12 +28,10 @@ from knowledge_server.apps.knowledge.services.embedding.space import (
 )
 from knowledge_server.apps.knowledge.services.sources import KnowledgeSource
 from knowledge_server.apps.knowledge.services.sync_service import Sessions
-from knowledge_server.catalog import (
-    KNOWLEDGE_MANAGE,
-    KNOWLEDGE_USE,
-)
+from knowledge_server.catalog import KNOWLEDGE_MANAGE
 from knowledge_server.container import Container
 from knowledge_server.deps import (
+    REQUIRE_KNOWLEDGE_USE,
     get_container,
     get_session,
     get_sync_sessions,
@@ -49,7 +47,7 @@ router = APIRouter(prefix=f"{API_PREFIX}/knowledge-bases", tags=["library"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
-UseDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_USE))]
+UseDep = Annotated[CallerContext, Depends(REQUIRE_KNOWLEDGE_USE)]
 ManageDep = Annotated[CallerContext, Depends(require(KNOWLEDGE_MANAGE))]
 PageDep = Annotated[PageParams, Depends(page_params)]
 SessionsDep = Annotated[Sessions, Depends(get_sync_sessions)]

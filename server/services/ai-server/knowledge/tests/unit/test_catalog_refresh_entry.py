@@ -25,7 +25,7 @@ from knowledge_server.apps.knowledge.services.indexing import (
     IndexPair,
     Scored,
 )
-from knowledge_server.apps.knowledge.services.llm import ChatAnswerer
+from knowledge_server.apps.knowledge.services.llm import ResponderAnswerer
 from knowledge_server.apps.knowledge.services.reranking import build_reranker
 from knowledge_server.apps.knowledge.services.retrieval.agentic import Agentic
 from knowledge_server.apps.knowledge.services.retrieval.hybrid import Hybrid
@@ -143,9 +143,9 @@ async def test_get_advance_deps_refreshes_stale_catalog() -> None:
             tokens=cast("Any", object()),
         )
     )
-    answerer = ChatAnswerer(
-        adapter=adapter,
-        breaker=CircuitBreaker("c", 3, 30.0),
+    answerer = ResponderAnswerer(
+        responder=cast("Any", object()),
+        is_ready=lambda: adapter.supports("chat"),
         refresh=cache.refresh,
     )
     container = SimpleNamespace(
@@ -183,9 +183,9 @@ async def test_agentic_refreshes_catalog_before_checking_can_answer(
             tokens=cast("Any", object()),
         )
     )
-    answerer = ChatAnswerer(
-        adapter=adapter,
-        breaker=CircuitBreaker("c", 3, 30.0),
+    answerer = ResponderAnswerer(
+        responder=cast("Any", object()),
+        is_ready=lambda: adapter.supports("chat"),
         refresh=cache.refresh,
     )
     reranker = build_reranker(

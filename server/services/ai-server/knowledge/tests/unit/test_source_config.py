@@ -1,9 +1,5 @@
-"""验证来源配置校验规则与对外配置模式一致性。"""
+"""验证来源配置校验规则与模型约束契约。"""
 
-from collections.abc import Mapping
-from typing import cast
-
-import httpx
 import pytest
 
 from knowledge_server.apps.knowledge.schemas.source_config import (
@@ -11,12 +7,7 @@ from knowledge_server.apps.knowledge.schemas.source_config import (
     UploadSourceConfig,
     validate_source_config,
 )
-from knowledge_server.apps.knowledge.services.sources import (
-    PlatformSource,
-    UploadSource,
-)
 from lib.errors import ValidationFailed
-from lib.objectstore import ObjectStore
 
 
 @pytest.mark.parametrize(
@@ -71,37 +62,3 @@ def test_invalid_configs_produce_the_public_validation_error(
         validate_source_config(kind, config)
     assert caught.value.http_status == 400
     assert caught.value.is_retryable is False
-
-
-async def test_platform_schema_matches_validation_properties() -> None:
-    """验证平台来源对外配置模式与校验模型一致。"""
-    async with httpx.AsyncClient(base_url="http://unused") as client:
-        advertised = PlatformSource(client, {}).config_schema()
-    validated = PlatformSourceConfig.model_json_schema()
-    properties = cast(
-        Mapping[str, Mapping[str, object]], advertised["properties"]
-    )
-    assert set(properties) == set(validated["properties"])
-    assert (
-        advertised["additionalProperties"]
-        is validated["additionalProperties"]
-        is False
-    )
-    assert advertised["required"] == validated["required"] == ["path"]
-    assert (
-        properties["path"]["pattern"]
-        == validated["properties"]["path"]["pattern"]
-        == "^/(?!/)"
-    )
-
-
-def test_upload_schema_rejects_unknown_fields() -> None:
-    """验证上传来源配置模式拒绝未知字段。"""
-    advertised = UploadSource(cast(ObjectStore, None)).config_schema()
-    validated = UploadSourceConfig.model_json_schema()
-    assert advertised["properties"] == validated["properties"] == {}
-    assert (
-        advertised["additionalProperties"]
-        is validated["additionalProperties"]
-        is False
-    )

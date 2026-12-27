@@ -78,19 +78,6 @@ async def chunks_by_ids(
     return list(found.scalars())
 
 
-async def count_chunks(session: AsyncSession, base_id: uuid.UUID) -> int:
-    """统计指定知识库中的知识块总数。
-
-    Args: session, base_id。
-    """
-    found = await session.execute(
-        select(func.count())
-        .select_from(KnowledgeChunk)
-        .where(KnowledgeChunk.base_id == base_id)
-    )
-    return int(found.scalar_one())
-
-
 @dataclass(frozen=True)
 class ChunkSlice:
     """原文窗口与引用定位。"""

@@ -5,7 +5,6 @@ import time
 import pytest
 
 from knowledge_server.apps.knowledge.services.embedding import NullEmbedder
-from knowledge_server.apps.knowledge.services.indexing import build_indexes
 from knowledge_server.apps.knowledge.services.ingest_pipeline import (
     IngestDeps,
     IngestFailed,
@@ -22,7 +21,6 @@ def _deps(pool: RecyclingPool, timeout_s: float) -> IngestDeps:
     return IngestDeps(
         sources=(),
         embedder=NullEmbedder(),
-        indexes=build_indexes(4),
         pool=pool,
         store=None,
         parse_timeout_s=timeout_s,

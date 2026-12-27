@@ -4,22 +4,16 @@ import uuid
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import delete, select, union, update
+from sqlalchemy import select, union, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.knowledge.crud import content_lock
-from knowledge_server.apps.knowledge.crud.session_route import (
-    is_split_vector,
-    purge_document_vectors,
-)
 from knowledge_server.apps.knowledge.models import (
-    KnowledgeChunk,
     KnowledgeDocument,
     KnowledgeSource,
     KnowledgeSourceRecord,
 )
-from lib.db import dialect_name_of
 
 
 async def insert_source(
@@ -103,56 +97,6 @@ async def find_source_by_kind(
         .limit(1)
     )
     return found.scalar_one_or_none()
-
-
-async def delete_source(session: AsyncSession, source_id: uuid.UUID) -> int:
-    """删除指定知识来源并返回受影响行数。
-
-    Args: session, source_id。
-    """
-    await content_lock.source(session, source_id)
-    cascaded_bases: list[uuid.UUID] = []
-    if dialect_name_of(session) != "postgresql":
-        cascaded_bases = list(
-            (
-                await session.scalars(
-                    select(KnowledgeDocument.base_id)
-                    .where(KnowledgeDocument.source_id == source_id)
-                    .distinct()
-                )
-            ).all()
-        )
-    if is_split_vector(session):
-        doc_ids = list(
-            (
-                await session.scalars(
-                    select(KnowledgeDocument.id).where(
-                        KnowledgeDocument.source_id == source_id
-                    )
-                )
-            ).all()
-        )
-        chunk_ids = (
-            list(
-                (
-                    await session.scalars(
-                        select(KnowledgeChunk.id).where(
-                            KnowledgeChunk.document_id.in_(doc_ids)
-                        )
-                    )
-                ).all()
-            )
-            if doc_ids
-            else []
-        )
-        await purge_document_vectors(session, doc_ids, chunk_ids)
-    done = await session.execute(
-        delete(KnowledgeSource).where(KnowledgeSource.id == source_id)
-    )
-    affected = max(0, cast("CursorResult[Any]", done).rowcount)
-    if affected > 0 and cascaded_bases:
-        await content_lock.bump_content_revision(session, cascaded_bases)
-    return affected
 
 
 async def mark_synced(

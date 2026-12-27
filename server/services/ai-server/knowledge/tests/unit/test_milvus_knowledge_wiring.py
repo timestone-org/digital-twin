@@ -19,6 +19,7 @@ from unit.test_milvus_knowledge import (
     milvus_session,
     new_milvus_client,
     seed_base_doc_chunks,
+    seed_milvus_chunk_vectors,
     sqlite_kb_db,
 )
 
@@ -58,7 +59,6 @@ from knowledge_server.apps.knowledge.services.indexing import (
     MilvusVectorIndex,
     PgVectorIndex,
     VectorQuery,
-    VectorRows,
     build_indexes,
 )
 from knowledge_server.container import build_container
@@ -133,18 +133,15 @@ async def test_after_commit_purge_respects_rollback_and_commit() -> None:
                 ),
             )
             gen_id = uuid7()
-            index = MilvusVectorIndex()
-            await index.upsert(
-                session,
-                VectorRows(
-                    base_id=base.id,
-                    model="space:s1",
-                    dimensions=4,
-                    rows=(
-                        (chunks1[0].id, [1.0, 0.0, 0.0, 0.0]),
-                        (chunks1[1].id, [0.0, 1.0, 0.0, 0.0]),
-                        (chunks2[0].id, [0.0, 0.0, 1.0, 0.0]),
-                    ),
+            await seed_milvus_chunk_vectors(
+                client,
+                base_id=base.id,
+                model="space:s1",
+                dimensions=4,
+                rows=(
+                    (chunks1[0].id, [1.0, 0.0, 0.0, 0.0]),
+                    (chunks1[1].id, [0.0, 1.0, 0.0, 0.0]),
+                    (chunks2[0].id, [0.0, 0.0, 1.0, 0.0]),
                 ),
             )
             await reembedding.put_vectors(

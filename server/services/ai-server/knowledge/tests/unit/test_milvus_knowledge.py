@@ -51,7 +51,6 @@ from knowledge_server.apps.knowledge.services.indexing import (
     MilvusVectorIndex,
     VectorDimensionMismatch,
     VectorQuery,
-    VectorRows,
 )
 from knowledge_server.orm import Base
 from knowledge_server.runtime_params_store import supports_width
@@ -64,6 +63,40 @@ from lib.db import (
 )
 from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
+
+
+async def seed_milvus_chunk_vectors(
+    client: AsyncMilvusClient,
+    *,
+    base_id: uuid.UUID,
+    model: str,
+    dimensions: int,
+    rows: tuple[tuple[uuid.UUID, list[float]], ...],
+) -> None:
+    """向测试用 Milvus 分块集合批量写入预置向量。
+
+    Args: client, base_id, model, dimensions, rows。
+    """
+    if not rows:
+        return
+    spec = kb_chunk_collection_spec(dimensions)
+    await client.ensure_collection(spec)
+    now_us = datetime_to_us(utcnow())
+    base_text = str(base_id)
+    await client.upsert(
+        spec.name,
+        [
+            {
+                "chunk_id": str(chunk_id),
+                "base_id": base_text,
+                "embedding_model": model,
+                "updated_at_us": now_us,
+                "embedding": [float(component) for component in vector],
+            }
+            for chunk_id, vector in rows
+        ],
+    )
+
 
 _SQLITE_TABLES = frozenset(  # 单元测试内存库建表范围
     {
@@ -305,29 +338,18 @@ async def test_milvus_vector_index_upsert_search_overfetch_and_guards() -> None:
                     source=source,
                 ),
             )
-            await index.upsert(
-                session,
-                VectorRows(
-                    base_id=base.id,
-                    model="space:s1",
-                    dimensions=4,
-                    rows=(),
-                ),
-            )
             rows_payload = [
                 (chunk.id, [1.0, 0.0, 0.0, 0.0]) for chunk in hist_chunks
             ] + [
                 (current_chunks[0].id, [0.8, 0.6, 0.0, 0.0]),
                 (current_chunks[1].id, [0.5, 0.86, 0.0, 0.0]),
             ]
-            await index.upsert(
-                session,
-                VectorRows(
-                    base_id=base.id,
-                    model="space:s1",
-                    dimensions=4,
-                    rows=tuple(rows_payload),
-                ),
+            await seed_milvus_chunk_vectors(
+                client,
+                base_id=base.id,
+                model="space:s1",
+                dimensions=4,
+                rows=tuple(rows_payload),
             )
             hits = await index.search(
                 session,
@@ -454,16 +476,6 @@ async def test_milvus_vector_index_upsert_search_overfetch_and_guards() -> None:
                         vector=[],
                         limit=2,
                         model_tag="space:s1",
-                    ),
-                )
-            with pytest.raises(VectorDimensionMismatch):
-                await index.upsert(
-                    session,
-                    VectorRows(
-                        base_id=base.id,
-                        model="space:s1",
-                        dimensions=4,
-                        rows=((current_chunks[0].id, [1.0, 0.0]),),
                     ),
                 )
         async with maker() as unbound_session:

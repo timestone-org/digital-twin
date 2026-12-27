@@ -4,26 +4,16 @@ import asyncio
 from collections.abc import Mapping
 
 from ai_assistant.upstream.auth import AuthClient
-from lib.auth.edge_headers import (
-    HEADER_EXPIRES,
-    HEADER_USER_ID,
-    IDENTITY_HEADERS,
-)
+from ai_server.delegated_headers import FORWARDED, caller_headers
+from lib.auth.edge_headers import HEADER_EXPIRES, HEADER_USER_ID
 from lib.utils.timeutils import utcnow
 
-FORWARDED = IDENTITY_HEADERS  # 需原样透传的身份头列表
-
-
-def caller_headers(given: Mapping[str, str]) -> dict[str, str]:
-    """从入站请求头中提取非空的可透传身份头。
-
-    Args: given。
-    """
-    return {
-        name: given[name]
-        for name in FORWARDED
-        if given.get(name) not in (None, "")
-    }
+__all__ = [
+    "FORWARDED",
+    "RENEW_WHEN_LEFT_S",
+    "DelegatedIdentity",
+    "caller_headers",
+]
 
 
 RENEW_WHEN_LEFT_S = 15  # 提前续签阈值（秒）

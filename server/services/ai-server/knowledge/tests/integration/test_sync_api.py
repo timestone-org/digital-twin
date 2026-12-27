@@ -33,10 +33,6 @@ class _Pull:
     calls: int = 0
     kind: str = PLATFORM_KIND
 
-    def config_schema(self) -> Mapping[str, object]:
-        """返回模拟来源的配置模式。"""
-        return {}
-
     async def discover(
         self, config: Mapping[str, object], cursor: str | None
     ) -> DiscoveredPage:

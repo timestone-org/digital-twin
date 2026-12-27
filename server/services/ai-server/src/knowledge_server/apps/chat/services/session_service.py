@@ -105,15 +105,17 @@ async def create_session(
     Args: session, caller, payload。
     """
     wanted = payload.base_scope_ids
-    chosen = (
-        None if wanted is None else await scope_service.checked(session, wanted)
-    )
+    if wanted is None:
+        chosen: list[uuid.UUID] | None = None
+        resolved_scope = scope_service.ALL_BASES
+    else:
+        chosen, resolved_scope = await scope_service.checked(session, wanted)
     chat_session = ChatSession(
         user_id=caller.user_id, title=payload.title, base_scope_ids=chosen
     )
     session_crud.add(session, chat_session)
     await session.flush()
-    result = await _presented(session, chat_session)
+    result = _to_session_out(chat_session, scope=resolved_scope)
     _logger.info(
         "kb_chat_session_created",
         "对话已创建",
@@ -145,10 +147,15 @@ async def update_session(
     changes.pop("expected_version", None)
     if not changes:
         return await _presented(session, chat_session)
-    if payload.base_scope_ids is not None:
-        changes["base_scope_ids"] = await scope_service.checked(
-            session, payload.base_scope_ids
-        )
+    resolved_scope: BaseScope | None = None
+    if "base_scope_ids" in changes:
+        if payload.base_scope_ids is None:
+            resolved_scope = scope_service.ALL_BASES
+        else:
+            chosen, resolved_scope = await scope_service.checked(
+                session, payload.base_scope_ids
+            )
+            changes["base_scope_ids"] = chosen
     session_crud.apply_changes(chat_session, changes)
     chat_session.row_version += 1
     await session.flush()
@@ -158,6 +165,8 @@ async def update_session(
         session_id=str(chat_session.id),
         fields=sorted(changes),
     )
+    if resolved_scope is not None:
+        return _to_session_out(chat_session, scope=resolved_scope)
     return await _presented(session, chat_session)
 
 

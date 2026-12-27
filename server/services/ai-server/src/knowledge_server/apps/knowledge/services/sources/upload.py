@@ -14,12 +14,6 @@ from lib.objectstore import ObjectNotFound, ObjectStore, ObjectStoreError
 
 UPLOAD_KIND = "upload"  # 上传来源类型标识
 
-_SCHEMA: Mapping[str, Any] = {  # 上传来源配置校验结构
-    "type": "object",
-    "properties": {},
-    "additionalProperties": False,
-}
-
 
 @dataclass(frozen=True)
 class UploadSource:
@@ -27,10 +21,6 @@ class UploadSource:
 
     store: ObjectStore
     kind: str = UPLOAD_KIND
-
-    def config_schema(self) -> Mapping[str, Any]:
-        """返回上传来源的空配置校验结构。"""
-        return _SCHEMA
 
     async def discover(
         self, config: Mapping[str, Any], cursor: str | None

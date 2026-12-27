@@ -5,6 +5,8 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from knowledge_server.apps.chat.services import citations
 from knowledge_server.apps.chat.services.citations import Cited
@@ -13,6 +15,7 @@ from knowledge_server.apps.knowledge.crud.figure import FigureWrite
 from knowledge_server.apps.knowledge.models import (
     KnowledgeChunk,
     KnowledgeDocument,
+    KnowledgeFigure,
 )
 from lib.objectstore import ObjectNotFound
 
@@ -20,6 +23,18 @@ pytestmark = pytest.mark.requires_postgres
 
 HASH_A = "a" * 64  # 测试插图甲内容哈希
 HASH_B = "b" * 64  # 测试插图乙内容哈希
+
+
+async def _figures_of_document(
+    session: AsyncSession, document_id: uuid.UUID
+) -> list[KnowledgeFigure]:
+    """按序号查询指定文档关联的全部插图行。Args: session, document_id。"""
+    found = await session.execute(
+        select(KnowledgeFigure)
+        .where(KnowledgeFigure.document_id == document_id)
+        .order_by(KnowledgeFigure.ordinal)
+    )
+    return list(found.scalars())
 
 
 def _write(ordinal: int, digest: str, page: int | None = 1) -> FigureWrite:
@@ -93,7 +108,7 @@ async def test_figures_land_and_come_back_keyed_by_content_hash(
         )
     assert set(made) == {HASH_A, HASH_B}
     async with db_sessions() as session:
-        rows = await crud.figure.figures_of_document(session, document_id)
+        rows = await _figures_of_document(session, document_id)
     assert [one.ordinal for one in rows] == [0, 1]
     assert rows[0].bbox_json == {"x0": 1, "y0": 2, "x1": 3, "y1": 4}
 
@@ -181,7 +196,7 @@ async def test_deleting_the_document_takes_its_figures(
         assert row is not None
         await session.delete(row)
     async with db_sessions() as session:
-        assert await crud.figure.figures_of_document(session, document_id) == []
+        assert await _figures_of_document(session, document_id) == []
 
 
 async def _stored(

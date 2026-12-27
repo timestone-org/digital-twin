@@ -101,21 +101,6 @@ async def get_figure(
     return found.scalar_one_or_none()
 
 
-async def figures_of_document(
-    session: AsyncSession, document_id: uuid.UUID
-) -> list[KnowledgeFigure]:
-    """按序号查询指定文档的全部图片。
-
-    Args: session, document_id。
-    """
-    found = await session.execute(
-        select(KnowledgeFigure)
-        .where(KnowledgeFigure.document_id == document_id)
-        .order_by(KnowledgeFigure.ordinal)
-    )
-    return list(found.scalars())
-
-
 async def figures_of_chunks(
     session: AsyncSession, chunk_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, list[KnowledgeFigure]]:

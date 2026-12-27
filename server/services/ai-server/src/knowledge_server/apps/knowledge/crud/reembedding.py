@@ -62,7 +62,8 @@ _VECTOR_WIDTH = text("""
                 AND min(a.atttypmod) > 0 THEN min(a.atttypmod) END
     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'knowledge' AND a.attname = 'embedding'
+    WHERE n.nspname = 'knowledge' AND c.relkind = 'r'
+      AND a.attname = 'embedding'
       AND NOT a.attisdropped AND c.relname IN (
           'kb_chunk_embeddings', 'kb_generation_embeddings', 'kb_ingest_vectors'
       )
