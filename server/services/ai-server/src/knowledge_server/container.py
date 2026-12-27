@@ -53,6 +53,7 @@ from lib.resilience import CircuitBreaker
 from lib.stream import RedisStream, StreamGroup, StreamLike
 from llmcore import (
     CatalogCache,
+    CodexTokenClient,
     DynamicRerankAdapter,
     ModelChoice,
     ModelDisabled,
@@ -92,6 +93,7 @@ class Container:
     identity: IdentityRefresher | None = None  # 委托身份续签入口
     vector_database: Database | None = None  # 独立向量库连接池；同库时复用主库
     vector_milvus_client: AsyncMilvusClient | None = None  # Milvus 向量客户端
+    tokens: CodexTokenClient | None = None  # 订阅账号令牌客户端
 
     @property
     def vector_db(self) -> Database:
@@ -186,12 +188,17 @@ def build_container(
     *,
     model_clients: ModelClientsFactory | None = None,
     identity: IdentityRefresher | None = None,
+    cache: Cache | None = None,
 ) -> Container:
     """按配置装配并返回知识库运行时容器。
 
-    Args: settings, model_clients, identity。
+    Args: settings, model_clients, identity, cache。
     """
-    cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
+    resolved_cache = (
+        Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
+        if cache is None
+        else cache
+    )
     store = create_object_store(settings)
     platform = httpx.AsyncClient(
         base_url=settings.platform_base_url,
@@ -216,9 +223,9 @@ def build_container(
         database=database,
         vector_database=vector_database,
         vector_milvus_client=vector_milvus_client,
-        cache=cache,
+        cache=resolved_cache,
         idempotency=IdempotencyStore.for_database_writes(
-            cache, IDEMPOTENCY_NAMESPACE
+            resolved_cache, IDEMPOTENCY_NAMESPACE
         ),
         objectstore=store,
         stream=_build_stream(settings),
@@ -226,6 +233,7 @@ def build_container(
         sources=build_sources(SourceDeps(store=store, platform=platform)),
         embedder=_build_embedder(settings, catalog),
         catalog=catalog,
+        tokens=clients.tokens,
         answerer=build_answerer(
             chat_adapter, chat_breaker, refresh=catalog.refresh
         ),

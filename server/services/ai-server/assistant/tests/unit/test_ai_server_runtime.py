@@ -7,12 +7,14 @@ from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
 from ai_assistant.settings import Settings as AssistantSettings
 from ai_server.apps.llm_providers import deps as llm_deps
+from ai_server.apps.llm_providers.api import llm_providers as providers_api
 from ai_server.apps.llm_providers.enums import PROVIDER_KIND_FUNASR
 from ai_server.apps.llm_providers.errors import (
     LlmProviderNotFound,
@@ -563,3 +565,130 @@ async def test_provider_deps_reject_missing_and_disabled_catalog(
         llm_deps.get_credentials(disabled)
     with pytest.raises(LlmProvidersDisabled):
         llm_deps.get_device_login(disabled)
+
+
+def test_configured_pair_reuses_db_when_matching_and_splits_when_different(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证成对参数加载在连接相同时复用临时连接池，不同则分别连接。
+
+    Args: monkeypatch。
+    """
+    a_store = _FakeParamStore()
+    k_store = _FakeParamStore()
+    monkeypatch.setattr(params_services, "assistant_store", a_store)
+    monkeypatch.setattr(params_services, "knowledge_store", k_store)
+    created_dsns: list[str] = []
+    disposed: list[str] = []
+
+    class _FakeDb:
+        """记录建池与释放次数的假数据库封装。"""
+
+        def __init__(self, *, dsn: str, **_kwargs: object) -> None:
+            """初始化假数据库实例并记录连接串。Args: dsn, _kwargs。"""
+            self.dsn = dsn
+            created_dsns.append(dsn)
+
+        @asynccontextmanager
+        async def session(self):
+            """产出模拟异步数据库会话。"""
+            yield cast("AsyncSession", object())
+
+        async def dispose(self) -> None:
+            """记录当前连接串的释放动作。"""
+            disposed.append(self.dsn)
+
+    monkeypatch.setattr(params_services, "Database", _FakeDb)
+
+    loaded_a, loaded_k = params_services.configured_pair(
+        _assistant_settings(), _knowledge_settings()
+    )
+    assert loaded_a.model_timeout_s == _assistant_settings().model_timeout_s
+    assert (
+        loaded_k.embedding_dimensions
+        == _knowledge_settings().embedding_dimensions
+    )
+    assert len(created_dsns) == 1
+    assert len(disposed) == 1
+
+    created_dsns.clear()
+    disposed.clear()
+    other_k = _knowledge_settings().model_copy(update={"db_host": "other-host"})
+    params_services.configured_pair(_assistant_settings(), other_k)
+    assert len(created_dsns) == 2
+    assert len(disposed) == 2
+
+
+async def test_write_knowledge_params_validates_once_and_checks_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证知识库写参数跳过重复单项校验但仍校验历史库值与跨字段约束。
+
+    Args: monkeypatch。
+    """
+    defaults = _knowledge_settings()
+    store = _FakeParamStore(is_width_supported=True)
+    monkeypatch.setattr(params_services, "knowledge_store", store)
+    fake_session = cast("AsyncSession", object())
+
+    @asynccontextmanager
+    async def sessions():
+        """产出模拟异步数据库会话。"""
+        yield fake_session
+
+    container = cast(
+        "Any",
+        SimpleNamespace(
+            settings=defaults, catalog=_FakeCatalogCache(dimensions=None)
+        ),
+    )
+    seen_keys: list[str] = []
+    original_validate = params_services._validate
+
+    def spy_validate(spec: Spec, value: object) -> None:
+        """记录被校验的参数键并委托原始校验。Args: spec, value。"""
+        seen_keys.append(spec.key)
+        original_validate(spec, cast("Any", value))
+
+    monkeypatch.setattr(params_services, "_validate", spy_validate)
+    await params_api.write_knowledge_params(
+        sessions,
+        defaults,
+        _caller(),
+        Changes(values={"office_preview_enabled": True}),
+        container,
+    )
+    assert seen_keys == ["office_preview_enabled"]
+
+    seen_keys.clear()
+    await params_api.write_knowledge_params(
+        sessions,
+        defaults,
+        _caller(),
+        Changes(values={"chunk_min_tokens": 90}),
+        container,
+    )
+    assert seen_keys == ["chunk_min_tokens", "office_preview_enabled"]
+
+
+def test_manage_cache_gate_and_probe_draft_avoid_database_session() -> None:
+    """验证缓存幂等门控不绑定数据库会话且草稿探测不依赖会话与幂等头。"""
+    idempotency = object()
+    container = cast("Any", SimpleNamespace(idempotency=idempotency))
+    caller = _caller()
+    gate = llm_deps.get_manage_cache_gate(container, caller, "idem-1")
+    assert gate.idempotency is idempotency
+    assert gate.idempotency_key == "idem-1"
+    assert gate.caller is caller
+    assert gate.receipt_session is None
+
+    probe_route = next(
+        route
+        for route in providers_api.router.routes
+        if isinstance(route, APIRoute)
+        and route.path.endswith(":probe")
+        and "{provider_id}" not in route.path
+    )
+    dep_calls = {dep.call for dep in probe_route.dependant.dependencies}
+    assert llm_deps.get_session not in dep_calls
+    assert llm_deps.get_manage_gate not in dep_calls

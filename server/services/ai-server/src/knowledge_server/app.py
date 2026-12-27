@@ -49,19 +49,51 @@ def build_app(settings: Settings) -> FastAPI:
     return app
 
 
-def api_surface(container: Container) -> ApiSurface:
-    """装配知识库路由、就绪探针与启停钩子。Args: container。"""
+def api_surface(
+    container: Container, *, should_close_cache: bool = True
+) -> ApiSurface:
+    """装配知识库路由、就绪探针与启停钩子。
+
+    Args: container, should_close_cache。
+    """
     return ApiSurface(
         title="DigitalTwin Knowledge",
         prefix=API_PREFIX,
         routers=(knowledge_router, *ROUTERS, *CHAT_ROUTERS, *SPEECH_ROUTERS),
         readiness_probes=_probes(container),
-        lifespan_hooks=_hooks(container),
+        lifespan_hooks=_hooks(container, should_close_cache=should_close_cache),
     )
 
 
-def _hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """构建知识库服务的启停钩子及关停顺序。Args: container。"""
+def _hooks(
+    container: Container, *, should_close_cache: bool = True
+) -> tuple[LifespanHook, ...]:
+    """构建知识库服务的启停钩子及关停顺序。
+
+    Args: container, should_close_cache。
+    """
+    cache_hooks = (
+        (
+            LifespanHook(
+                name="cache",
+                shutdown=container.cache.close,
+                shutdown_order=90,
+            ),
+        )
+        if should_close_cache
+        else ()
+    )
+    token_hooks = (
+        ()
+        if container.tokens is None
+        else (
+            LifespanHook(
+                name="llm-tokens",
+                shutdown=container.tokens.aclose,
+                shutdown_order=86,
+            ),
+        )
+    )
     return (
         LifespanHook(
             name="embedding-http",
@@ -81,7 +113,9 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
         LifespanHook(
             name="llm-catalog",
             startup=_prefetch_catalog(container),
+            shutdown=container.catalog.aclose,
             startup_order=25,
+            shutdown_order=86,
         ),
         LifespanHook(
             name="platform",
@@ -93,11 +127,8 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown=container.stream.close,
             shutdown_order=85,
         ),
-        LifespanHook(
-            name="cache",
-            shutdown=container.cache.close,
-            shutdown_order=90,
-        ),
+        *token_hooks,
+        *cache_hooks,
         LifespanHook(
             name="database",
             shutdown=container.database.dispose,

@@ -20,25 +20,8 @@ from ai_assistant.apps.chat.schemas import (
 from ai_assistant.apps.chat.schemas import session as session_schemas
 from ai_assistant.apps.chat.services.session_service import (
     ensure_known_profile,
-    visible_owner,
 )
-from lib.auth import CallerContext
 from lib.utils.timeutils import utcnow
-
-ASSISTANT_USE = "assistant:use"  # 助手基础使用权限码
-
-
-def _caller(*codes: str) -> CallerContext:
-    """构造携带指定权限码的调用方上下文。
-
-    Args: codes。
-    """
-    return CallerContext(
-        user_id=uuid.uuid4(),
-        username="测试员",
-        role="operator",
-        permissions=frozenset(codes),
-    )
 
 
 @pytest.mark.parametrize("surface_kind", SURFACE_KINDS)
@@ -125,12 +108,6 @@ def test_the_list_order_ends_on_a_unique_column() -> None:
     ]
 
 
-def test_a_plain_caller_only_sees_their_own_sessions() -> None:
-    """验证普通调用方的可见会话归属限定为其本人。"""
-    caller = _caller(ASSISTANT_USE)
-    assert visible_owner(caller) == caller.user_id
-
-
 def test_the_owner_lands_in_the_list_query() -> None:
     """验证指定归属用户时列表查询会追加对应过滤条件。"""
     owner_id = uuid.uuid4()
@@ -140,20 +117,13 @@ def test_the_owner_lands_in_the_list_query() -> None:
     assert "chat_sessions.user_id = " in str(statement)
 
 
-def test_an_unlimited_owner_leaves_the_query_unfiltered() -> None:
-    """验证未限定归属且无其他筛选条件时查询不包含过滤子句。"""
-    statement = session_crud.build_query(
-        owner_id=None, surface_kind=None, is_archived=None
-    )
-    assert "WHERE" not in str(statement)
-
-
 def test_both_filters_narrow_the_list_query() -> None:
-    """验证同时指定工作面与归档状态时查询包含两项过滤条件。"""
+    """验证同时指定归属、工作面与归档状态时查询包含全部过滤条件。"""
     statement = session_crud.build_query(
-        owner_id=None, surface_kind="dataset-table", is_archived=True
+        owner_id=uuid.uuid4(), surface_kind="dataset-table", is_archived=True
     )
     rendered = str(statement)
+    assert "chat_sessions.user_id = " in rendered
     assert "chat_sessions.surface_kind = " in rendered
     assert "chat_sessions.is_archived = true" in rendered
 

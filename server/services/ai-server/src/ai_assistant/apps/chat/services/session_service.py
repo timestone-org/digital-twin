@@ -35,14 +35,6 @@ class SessionFilters:
     is_archived: bool | None
 
 
-def visible_owner(caller: CallerContext) -> uuid.UUID:
-    """返回调用者可访问的会话归属用户标识。
-
-    Args: caller。
-    """
-    return caller.user_id
-
-
 async def list_sessions(
     session: AsyncSession,
     *,
@@ -55,7 +47,7 @@ async def list_sessions(
     Args: session, caller, filters, page。
     """
     statement = session_crud.build_query(
-        owner_id=visible_owner(caller),
+        owner_id=caller.user_id,
         surface_kind=filters.surface_kind,
         is_archived=filters.is_archived,
     )
@@ -202,7 +194,7 @@ async def require_session(
         if should_lock
         else await session_crud.get(session, chat_session_id)
     )
-    if chat_session is None or chat_session.user_id != visible_owner(caller):
+    if chat_session is None or chat_session.user_id != caller.user_id:
         raise SessionNotFound("会话不存在")
     return chat_session
 

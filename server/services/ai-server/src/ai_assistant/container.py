@@ -142,10 +142,20 @@ def _build_mcp(settings: Settings) -> McpCatalog:
 
 
 def build_container(
-    settings: Settings, *, model_clients: ModelClientsFactory | None = None
+    settings: Settings,
+    *,
+    model_clients: ModelClientsFactory | None = None,
+    cache: Cache | None = None,
 ) -> Container:
-    """按配置装配并返回 AI 助手运行时容器。Args: settings, model_clients。"""
-    cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
+    """按配置装配并返回 AI 助手运行时容器。
+
+    Args: settings, model_clients, cache。
+    """
+    resolved_cache = (
+        Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
+        if cache is None
+        else cache
+    )
     clients = (model_clients or ModelClientsFactory()).build(settings)
     adapter_deps = AdapterDeps(
         settings=settings, tokens=clients.tokens, catalog=clients.catalog
@@ -165,9 +175,9 @@ def build_container(
             else default_catalog()
         ),
         database=_build_database(settings),
-        cache=cache,
+        cache=resolved_cache,
         idempotency=IdempotencyStore.for_database_writes(
-            cache, IDEMPOTENCY_NAMESPACE
+            resolved_cache, IDEMPOTENCY_NAMESPACE
         ),
         attachments=AttachmentParser(),
         model=_build_model(settings, registry, is_catalog_on=True),

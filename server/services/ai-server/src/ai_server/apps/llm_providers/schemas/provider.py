@@ -18,6 +18,7 @@ from ai_server.apps.llm_providers.enums import (
     MODEL_KINDS,
     PROVIDER_KIND_CODES,
     PROVIDER_KIND_OPENAI_COMPAT,
+    ProviderKindSpec,
     provider_kind_of,
 )
 from ai_server.apps.llm_providers.rules import (
@@ -52,11 +53,17 @@ ModelKind = Annotated[
 ]
 
 
+def require_provider_kind(code: str) -> ProviderKindSpec:
+    """按编码获取供应商接入形态规格，未登记时抛出校验错误。Args: code。"""
+    spec = provider_kind_of(code)
+    if spec is None:
+        raise ValueError(f"未登记的供应商形态：{code}")
+    return spec
+
+
 def _known_provider_kind(value: str) -> str:
     """校验供应商接入形态是否已登记。Args: value。"""
-    if value not in PROVIDER_KIND_CODES:
-        raise ValueError(f"未登记的供应商形态：{value}")
-    return value
+    return require_provider_kind(value).code
 
 
 ProviderKind = Annotated[
@@ -135,9 +142,7 @@ class LlmProviderIn(InputModel):
     @model_validator(mode="after")
     def _fields_match_the_kind(self) -> "LlmProviderIn":
         """校验字段组合是否符合供应商接入形态。"""
-        spec = provider_kind_of(self.kind)
-        if spec is None:  # pragma: no cover  # 形态码已由 ProviderKind 校验
-            raise ValueError("未登记的供应商形态")
+        spec = require_provider_kind(self.kind)
         rejected = shape_mismatch(
             spec,
             base_url=self.base_url,
@@ -210,9 +215,7 @@ class LlmProbeIn(InputModel):
     @model_validator(mode="after")
     def _endpoint_matches_kind(self) -> "LlmProbeIn":
         """校验探测参数是否符合供应商接入形态。"""
-        spec = provider_kind_of(self.kind)
-        if spec is None:  # pragma: no cover  # 形态码已由 ProviderKind 校验
-            raise ValueError("未登记的供应商形态")
+        spec = require_provider_kind(self.kind)
         rejected = endpoint_mismatch(
             spec, base_url=self.base_url, has_api_key=self.api_key is not None
         )

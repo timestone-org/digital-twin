@@ -43,27 +43,27 @@ class ProbeResult:
 
 
 async def _resolve_allowed(url: str) -> str | None:
-    """校验端点解析地址是否允许出站访问。Args: url。"""
+    """校验端点域名解析地址是否允许出站访问。Args: url。"""
     parsed = urlsplit(url)
     hostname = parsed.hostname or ""
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        return None
     default_ports = {"http": 80, "https": 443, "ws": 80, "wss": 443}
     port = parsed.port or default_ports.get(parsed.scheme.casefold(), 80)
     try:
-        literal = ipaddress.ip_address(hostname)
-    except ValueError:
-        try:
-            records = await asyncio.get_running_loop().getaddrinfo(
-                hostname, port, type=socket.SOCK_STREAM
-            )
-        except OSError:
-            return None
-        for record in records:
-            address = ipaddress.ip_address(record[4][0])
-            if is_forbidden_outbound_ip(address):
-                return "端点地址解析结果指向禁止访问的目标"
+        records = await asyncio.get_running_loop().getaddrinfo(
+            hostname, port, type=socket.SOCK_STREAM
+        )
+    except OSError:
         return None
-    if is_forbidden_outbound_ip(literal):
-        return "端点地址禁止指向云元数据、链路本地或非单播地址"
+    for record in records:
+        address = ipaddress.ip_address(record[4][0])
+        if is_forbidden_outbound_ip(address):
+            return "端点地址解析结果指向禁止访问的目标"
     return None
 
 
@@ -74,14 +74,16 @@ async def probe_endpoint(
     timeout_s: float,
     kind: str = PROVIDER_KIND_OPENAI_COMPAT,
     transport: httpx.AsyncBaseTransport | None = None,
+    is_url_validated: bool = False,
 ) -> ProbeResult:
     """按供应商形态探测端点连通性。
 
-    Args: base_url, api_key, timeout_s, kind, transport。
+    Args: base_url, api_key, timeout_s, kind, transport, is_url_validated。
     """
-    url_error = validate_provider_url(kind, base_url)
-    if url_error is not None:
-        return ProbeResult(is_ok=False, message=url_error)
+    if not is_url_validated:
+        url_error = validate_provider_url(kind, base_url)
+        if url_error is not None:
+            return ProbeResult(is_ok=False, message=url_error)
     if transport is None:
         dns_error = await _resolve_allowed(base_url)
         if dns_error is not None:

@@ -23,7 +23,7 @@ class SessionCrud(CrudBase[ChatSession]):
     @staticmethod
     def build_query(
         *,
-        owner_id: uuid.UUID | None,
+        owner_id: uuid.UUID,
         surface_kind: str | None,
         is_archived: bool | None,
     ) -> Select[tuple[ChatSession]]:
@@ -31,9 +31,7 @@ class SessionCrud(CrudBase[ChatSession]):
 
         Args: owner_id, surface_kind, is_archived。
         """
-        statement = select(ChatSession)
-        if owner_id is not None:
-            statement = statement.where(ChatSession.user_id == owner_id)
+        statement = select(ChatSession).where(ChatSession.user_id == owner_id)
         if surface_kind is not None:
             statement = statement.where(
                 ChatSession.surface_kind == surface_kind

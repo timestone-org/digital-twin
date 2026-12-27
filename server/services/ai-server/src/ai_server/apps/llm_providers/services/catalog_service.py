@@ -101,6 +101,50 @@ async def build_catalog(
     )
 
 
+async def resolve_purpose_catalog(
+    session: AsyncSession,
+    primary: str,
+    *,
+    fallback: str | None = None,
+    cipher: SecretCipher | None,
+) -> CatalogOut:
+    """按主备用途仅读取并解密所选单条分配对应的目录子集。
+
+    Args: session, primary, fallback, cipher。
+    """
+    if cipher is None:
+        return CatalogOut(version="")
+    purposes = (primary,) if fallback is None else (primary, fallback)
+    by_purpose = {
+        assignment.purpose: (assignment, provider)
+        for assignment, provider in await crud.assignment.for_purposes(
+            session, purposes
+        )
+    }
+    chosen = by_purpose.get(primary)
+    if chosen is None and fallback is not None:
+        chosen = by_purpose.get(fallback)
+    if chosen is None:
+        return CatalogOut(version="")
+    assignment, provider = chosen
+    assignments = [
+        CatalogAssignmentOut(
+            purpose=assignment.purpose,
+            provider_id=str(assignment.provider_id),
+            model_name=assignment.model_name,
+        )
+    ]
+    if not provider.is_enabled:
+        return CatalogOut(version="", providers=[], assignments=assignments)
+    provider_out = _provider_out(provider, cipher)
+    providers = [] if provider_out is None else [provider_out]
+    return CatalogOut(
+        version="",
+        providers=providers,
+        assignments=assignments,
+    )
+
+
 def _provider_out(
     row: LlmProvider, cipher: SecretCipher
 ) -> CatalogProviderOut | None:

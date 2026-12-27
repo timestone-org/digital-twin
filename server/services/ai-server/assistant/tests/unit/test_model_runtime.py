@@ -1,11 +1,17 @@
 """验证共享模型客户端工厂按实际连接配置决定缓存与客户端复用契约。"""
 
+import asyncio
 from dataclasses import dataclass, field, replace
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from pydantic import SecretStr
 
-from ai_server.model_runtime import ModelClientsFactory
+from ai_server.model_runtime import (
+    InProcessAsgiTransport,
+    ModelClientsFactory,
+)
 
 
 @dataclass(frozen=True)
@@ -60,3 +66,71 @@ def test_only_matching_configurations_share_clients(
 
     assert (first.catalog is second.catalog) is is_catalog_shared
     assert (first.tokens is second.tokens) is is_token_client_shared
+
+
+async def test_factory_aclose_closes_all_created_http_clients() -> None:
+    """验证工厂关停时关闭全部已创建的目录与令牌 HTTP 客户端。"""
+    factory = ModelClientsFactory()
+    built = factory.build(_Settings())
+    catalog_http = factory._sources[0]._client()
+    token_http = built.tokens._client()
+    assert not catalog_http.is_closed
+    assert not token_http.is_closed
+
+    await factory.aclose()
+
+    assert catalog_http.is_closed
+    assert token_http.is_closed
+
+
+async def test_in_process_transport_handles_500_timeout_and_no_timeout() -> (
+    None
+):
+    """验证进程内 ASGI 传输层在无超时、超时与未捕获异常场景下的契约行为。"""
+    app = FastAPI()
+
+    @app.get("/ok")
+    async def ok_route() -> dict[str, str]:
+        """返回正常应答。"""
+        return {"status": "ok"}
+
+    @app.get("/boom")
+    async def boom_route() -> dict[str, str]:
+        """抛出未处理异常以验证 500 收敛。"""
+        raise RuntimeError("boom")
+
+    @app.get("/slow")
+    async def slow_route() -> dict[str, str]:
+        """阻塞等待以触发客户端读取超时。"""
+        await asyncio.sleep(1.0)
+        return {"status": "late"}
+
+    transport = InProcessAsgiTransport(app)
+
+    direct = await transport.handle_async_request(
+        httpx.Request("GET", "http://in-process/ok")
+    )
+    assert direct.status_code == 200
+
+    unbounded = await transport.handle_async_request(
+        httpx.Request(
+            "GET",
+            "http://in-process/ok",
+            extensions={"timeout": {"read": None}},
+        )
+    )
+    assert unbounded.status_code == 200
+
+    async with httpx.AsyncClient(
+        base_url="http://in-process", transport=transport, timeout=5.0
+    ) as client:
+        ok_response = await client.get("/ok")
+        assert ok_response.status_code == 200
+        boom_response = await client.get("/boom")
+        assert boom_response.status_code == 500
+
+    async with httpx.AsyncClient(
+        base_url="http://in-process", transport=transport, timeout=0.05
+    ) as timed:
+        with pytest.raises(httpx.ReadTimeout):
+            await timed.get("/slow")

@@ -17,6 +17,9 @@ from ai_server.apps.runtime_params import store as runtime_store
 from knowledge_server import runtime_params_store
 from knowledge_server.apps.chat import deps as chat_deps
 from knowledge_server.apps.chat.api import sessions as sessions_api
+from knowledge_server.apps.chat.errors import ChatSessionNotFound
+from knowledge_server.apps.chat.models import ChatSession
+from knowledge_server.apps.chat.services import session_service
 from knowledge_server.catalog import KNOWLEDGE_USE
 from knowledge_server.container import build_container
 from knowledge_server.settings import Settings
@@ -122,3 +125,46 @@ async def test_knowledge_runtime_params_store_reads_appends_and_locks(
     assert len(executed) == 1
     assert "pg_advisory_xact_lock" in executed[0][0]
     assert executed[0][1] == {"ns": runtime_store.LOCK_NAMESPACE, "key": 2}
+
+
+async def test_require_session_checks_caller_ownership_directly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证知识库会话归属校验直接比对调用者用户标识。
+
+    Args: monkeypatch。
+    """
+    owner_id = uuid.uuid4()
+    other_id = uuid.uuid4()
+    session_id = uuid.uuid4()
+    owned = ChatSession(id=session_id, user_id=owner_id, title="t")
+
+    async def fake_get(_session: object, _sid: uuid.UUID) -> ChatSession:
+        """返回预置的会话记录。Args: _session, _sid。"""
+        return owned
+
+    monkeypatch.setattr(session_service.session_crud, "get", fake_get)
+    owner_caller = CallerContext(
+        user_id=owner_id,
+        username="u1",
+        role="operator",
+        permissions=frozenset({KNOWLEDGE_USE}),
+    )
+    other_caller = CallerContext(
+        user_id=other_id,
+        username="u2",
+        role="operator",
+        permissions=frozenset({KNOWLEDGE_USE}),
+    )
+    found = await session_service.require_session(
+        cast("AsyncSession", object()),
+        chat_session_id=session_id,
+        caller=owner_caller,
+    )
+    assert found is owned
+    with pytest.raises(ChatSessionNotFound):
+        await session_service.require_session(
+            cast("AsyncSession", object()),
+            chat_session_id=session_id,
+            caller=other_caller,
+        )

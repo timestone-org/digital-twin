@@ -63,28 +63,41 @@ class CatalogClient:
         self._service_key = service_key
         self._timeout_s = timeout_s
         self._transport: httpx.AsyncBaseTransport | None = None
+        self._http: httpx.AsyncClient | None = None
 
     def use_transport(self, transport: httpx.AsyncBaseTransport) -> None:
-        """替换底层 HTTP 传输层，仅供测试使用。
+        """替换底层 HTTP 传输层。
 
         Args: transport。
         """
         self._transport = transport
+        self._http = None
+
+    def _client(self) -> httpx.AsyncClient:
+        """获取复用的异步 HTTP 客户端实例。"""
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                base_url=self._base_url,
+                timeout=self._timeout_s,
+                transport=self._transport,
+            )
+        return self._http
+
+    async def aclose(self) -> None:
+        """关闭复用的异步 HTTP 客户端并释放连接资源。"""
+        http, self._http = self._http, None
+        if http is not None and not http.is_closed:
+            await http.aclose()
 
     async def fetch(self) -> ModelCatalog:
         """拉取一次全量模型目录；失败时抛 CatalogUnavailable。"""
         try:
-            async with httpx.AsyncClient(
-                base_url=self._base_url,
-                timeout=self._timeout_s,
-                transport=self._transport,
-            ) as client:
-                response = await client.get(
-                    CATALOG_PATH,
-                    headers={SERVICE_KEY_HEADER: self._service_key},
-                )
-                response.raise_for_status()
-                envelope = _Envelope.model_validate(response.json())
+            response = await self._client().get(
+                CATALOG_PATH,
+                headers={SERVICE_KEY_HEADER: self._service_key},
+            )
+            response.raise_for_status()
+            envelope = _Envelope.model_validate(response.json())
             return ModelCatalog.from_wire(envelope.data)
         except (
             httpx.HTTPError,
@@ -147,6 +160,10 @@ class CatalogCache:
         if self._is_failing:
             raise CatalogUnavailable("无法确认最新的模型分配")
         return catalog
+
+    async def aclose(self) -> None:
+        """关闭底层目录客户端持有的网络资源。"""
+        await self._client.aclose()
 
     async def _pull(self) -> None:
         """向远端拉取一次模型目录并更新缓存状态。"""

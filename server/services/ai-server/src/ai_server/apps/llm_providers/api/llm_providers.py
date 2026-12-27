@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai_server.apps.llm_providers.catalog import LLM_VIEW
 from ai_server.apps.llm_providers.deps import (
     CipherDep,
+    ManageActorDep,
     ManageDep,
     ProbeTimeoutDep,
     get_session,
@@ -105,16 +106,16 @@ async def update(
     provider_id: uuid.UUID,
     body: LlmProviderUpdateIn,
     session: SessionDep,
-    write: ManageDep,
+    actor: ManageActorDep,
     cipher: CipherDep,
 ) -> ApiResponse[LlmProviderOut]:
-    """更新模型供应商配置。Args: provider_id, body, session, write, cipher。"""
+    """更新模型供应商配置。Args: provider_id, body, session, actor, cipher。"""
     updated = await provider_service.update_provider(
         session,
         provider_id,
         body,
         cipher=cipher,
-        actor=str(write.caller.user_id),
+        actor=str(actor.user_id),
     )
     return ok(updated, message="供应商已更新")
 
@@ -125,11 +126,11 @@ async def update(
     summary="删除供应商",
 )
 async def remove(
-    provider_id: uuid.UUID, session: SessionDep, write: ManageDep
+    provider_id: uuid.UUID, session: SessionDep, actor: ManageActorDep
 ) -> Response:
-    """删除指定模型供应商。Args: provider_id, session, write。"""
+    """删除指定模型供应商。Args: provider_id, session, actor。"""
     await provider_service.delete_provider(
-        session, provider_id, actor=str(write.caller.user_id)
+        session, provider_id, actor=str(actor.user_id)
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -140,9 +141,9 @@ async def remove(
     summary="保存前探一次端点",
 )
 async def probe_draft(
-    body: LlmProbeIn, _write: ManageDep, timeout_s: ProbeTimeoutDep
+    body: LlmProbeIn, _actor: ManageActorDep, timeout_s: ProbeTimeoutDep
 ) -> ApiResponse[LlmProbeOut]:
-    """探测未保存的供应商端点连通性。Args: body, _write, timeout_s。"""
+    """探测未保存的供应商端点连通性。Args: body, _actor, timeout_s。"""
     made = await probe_endpoint(
         kind=body.kind,
         base_url=body.base_url,
@@ -150,6 +151,7 @@ async def probe_draft(
             body.api_key.get_secret_value() if body.api_key is not None else ""
         ),
         timeout_s=timeout_s,
+        is_url_validated=True,
     )
     return ok(LlmProbeOut(**made.__dict__))
 
@@ -162,13 +164,13 @@ async def probe_draft(
 async def probe_stored(
     provider_id: uuid.UUID,
     session: SessionDep,
-    _write: ManageDep,
+    _actor: ManageActorDep,
     cipher: CipherDep,
     timeout_s: ProbeTimeoutDep,
 ) -> ApiResponse[LlmProbeOut]:
     """探测已保存供应商的端点连通性。
 
-    Args: provider_id, session, _write, cipher, timeout_s。
+    Args: provider_id, session, _actor, cipher, timeout_s。
     """
     kind, base_url, api_key = await provider_service.stored_api_key(
         session, provider_id, cipher=cipher

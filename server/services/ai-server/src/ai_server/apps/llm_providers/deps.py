@@ -39,6 +39,8 @@ __all__ = [
     "CredentialsDep",
     "LoginDep",
     "LoginProviderDep",
+    "ManageActorDep",
+    "ManageCacheDep",
     "ManageDep",
     "ProbeTimeoutDep",
     "get_caller",
@@ -47,6 +49,7 @@ __all__ = [
     "get_credentials",
     "get_device_login",
     "get_login_provider",
+    "get_manage_cache_gate",
     "get_manage_gate",
     "get_session",
     "require",
@@ -96,7 +99,25 @@ def get_manage_gate(
     )
 
 
+def get_manage_cache_gate(
+    container: Annotated[Container, Depends(get_container)],
+    caller: Annotated[CallerContext, Depends(require(LLM_MANAGE))],
+    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
+) -> WriteGate:
+    """构造不绑定数据库事务的缓存幂等管理写操作上下文。
+
+    Args: container, caller, idempotency_key。
+    """
+    return WriteGate(
+        idempotency=container.idempotency,
+        idempotency_key=idempotency_key,
+        caller=caller,
+    )
+
+
 CipherDep = Annotated[SecretCipher, Depends(get_cipher)]
+ManageActorDep = Annotated[CallerContext, Depends(require(LLM_MANAGE))]
+ManageCacheDep = Annotated[WriteGate, Depends(get_manage_cache_gate)]
 ManageDep = Annotated[WriteGate, Depends(get_manage_gate)]
 ProbeTimeoutDep = Annotated[float, Depends(get_probe_timeout)]
 

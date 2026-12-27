@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from collections.abc import Collection
 from typing import Protocol
 
 from pydantic import TypeAdapter, ValidationError
@@ -137,15 +138,22 @@ def validate_changes(defaults: Assistant | Knowledge, changes: Changes) -> None:
 
 
 def _apply[Config: Assistant | Knowledge](
-    defaults: Config, stored: dict[str, Override]
+    defaults: Config,
+    stored: dict[str, Override],
+    *,
+    validated_keys: Collection[str] = (),
 ) -> Config:
-    """将参数覆盖记录应用到默认配置。Args: defaults, stored。"""
+    """将参数覆盖记录应用到默认配置。
+
+    Args: defaults, stored, validated_keys。
+    """
     updates: dict[str, Value | None] = {}
     for spec in _specs(_scope(defaults)):
         if spec.key not in stored:
             continue
         value = stored[spec.key].value
-        _validate(spec, value)
+        if spec.key not in validated_keys:
+            _validate(spec, value)
         if (
             isinstance(defaults, Assistant)
             and spec.key in _ASSISTANT_FOLLOW_KEYS
@@ -285,13 +293,15 @@ async def update(
     changes: Changes | None,
     *,
     allow_dimension_reset: bool = True,
+    is_validated: bool = False,
 ) -> list[Item]:
     """保存或重置指定模块的参数覆盖。
 
-    Args: session, defaults, caller, changes, allow_dimension_reset。
+    Args: session, defaults, caller, changes, allow_dimension_reset,
+        is_validated。
     """
     section = _scope(defaults)
-    if changes is not None:
+    if changes is not None and not is_validated:
         validate_changes(defaults, changes)
     before = await _read_stored(session, section, should_lock=True)
     if (
@@ -306,7 +316,8 @@ async def update(
         if changes is not None
         else {}
     )
-    candidate = _apply(defaults, after)
+    validated_keys = changes.values.keys() if changes is not None else ()
+    candidate = _apply(defaults, after, validated_keys=validated_keys)
     await _check_vector_layout(session, candidate, before, after, changes)
     if before != after:
         actor = str(caller.user_id)
@@ -392,6 +403,71 @@ async def _load[Config: Assistant | Knowledge](defaults: Config) -> Config:
         await database.dispose()
 
 
+def _can_share_startup_db(assistant: Assistant, knowledge: Knowledge) -> bool:
+    """判断两模块启动参数加载是否可复用同一临时数据库连接。
+
+    Args: assistant, knowledge。
+    """
+    return (
+        assistant.dsn() == knowledge.dsn()
+        and assistant.db_engine == knowledge.db_engine
+        and assistant.namespace_config() == knowledge.namespace_config()
+    )
+
+
+async def _load_pair(
+    assistant: Assistant, knowledge: Knowledge
+) -> tuple[Assistant, Knowledge]:
+    """在单次事件循环中加载两模块参数，连接相同时复用临时连接池。
+
+    Args: assistant, knowledge。
+    """
+    if not _can_share_startup_db(assistant, knowledge):
+        return await _load(assistant), await _load(knowledge)
+    profile = PoolProfile(
+        pool_size=1,
+        max_overflow=0,
+        connect_timeout_s=max(
+            assistant.db_connect_timeout_s, knowledge.db_connect_timeout_s
+        ),
+        statement_timeout_ms=max(
+            assistant.db_statement_timeout_ms, knowledge.db_statement_timeout_ms
+        ),
+        lock_timeout_ms=max(
+            assistant.db_lock_timeout_ms, knowledge.db_lock_timeout_ms
+        ),
+    )
+    database = Database(
+        dsn=assistant.dsn(),
+        profile=profile,
+        search_path=None,
+        schema_translate_map=assistant.db_schema_translate_map(
+            (assistant.db_schema, knowledge.db_schema)
+        ),
+    )
+    try:
+        async with database.session() as session:
+            assistant_stored = await _read_stored(session, "assistant")
+        async with database.session() as session:
+            knowledge_stored = await _read_stored(session, "knowledge")
+        return (
+            _apply(assistant, assistant_stored),
+            _apply(knowledge, knowledge_stored),
+        )
+    finally:
+        await database.dispose()
+
+
 def configured[Config: Assistant | Knowledge](defaults: Config) -> Config:
     """返回应用已保存覆盖后的运行配置。Args: defaults。"""
     return asyncio.run(_load(defaults))
+
+
+def configured_pair(
+    assistant: Assistant, knowledge: Knowledge
+) -> tuple[Assistant, Knowledge]:
+    """返回同时应用助手与知识库已保存覆盖后的运行配置。
+
+    Args: assistant, knowledge。
+    """
+    return asyncio.run(_load_pair(assistant, knowledge))

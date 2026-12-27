@@ -1568,7 +1568,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}": {
       "delete": {
-        "description": "删除指定模型供应商。Args: provider_id, session, write。",
+        "description": "删除指定模型供应商。Args: provider_id, session, actor。",
         "operationId": "remove_api_v1_platform_llm_providers__provider_id__delete",
         "parameters": [
           {
@@ -1579,22 +1579,6 @@
               "format": "uuid",
               "title": "Provider Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -1661,7 +1645,7 @@
         ]
       },
       "patch": {
-        "description": "更新模型供应商配置。Args: provider_id, body, session, write, cipher。",
+        "description": "更新模型供应商配置。Args: provider_id, body, session, actor, cipher。",
         "operationId": "update_api_v1_platform_llm_providers__provider_id__patch",
         "parameters": [
           {
@@ -1672,22 +1656,6 @@
               "format": "uuid",
               "title": "Provider Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -1731,7 +1699,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}/credential": {
       "delete": {
-        "description": "退出并删除供应商登录态。Args: _write, provider_id, credentials。",
+        "description": "退出并删除供应商登录态。Args: _actor, provider_id, credentials。",
         "operationId": "forget_credential_api_v1_platform_llm_providers__provider_id__credential_delete",
         "parameters": [
           {
@@ -1742,22 +1710,6 @@
               "format": "uuid",
               "title": "Provider Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -1826,7 +1778,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}/credential:poll-login": {
       "post": {
-        "description": "查询登录进度。Args: write, provider_id, body, credentials, login。",
+        "description": "查询登录进度。Args: actor, provider_id, body, credentials, login。",
         "operationId": "poll_login_api_v1_platform_llm_providers__provider_id__credential_poll_login_post",
         "parameters": [
           {
@@ -1837,22 +1789,6 @@
               "format": "uuid",
               "title": "Provider Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -1956,7 +1892,7 @@
     },
     "/api/v1/platform/llm-providers/{provider_id}:probe": {
       "post": {
-        "description": "探测已保存供应商的端点连通性。\n\nArgs: provider_id, session, _write, cipher, timeout_s。",
+        "description": "探测已保存供应商的端点连通性。\n\nArgs: provider_id, session, _actor, cipher, timeout_s。",
         "operationId": "probe_stored_api_v1_platform_llm_providers__provider_id__probe_post",
         "parameters": [
           {
@@ -1967,22 +1903,6 @@
               "format": "uuid",
               "title": "Provider Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -2016,26 +1936,8 @@
     },
     "/api/v1/platform/llm-providers:probe": {
       "post": {
-        "description": "探测未保存的供应商端点连通性。Args: body, _write, timeout_s。",
+        "description": "探测未保存的供应商端点连通性。Args: body, _actor, timeout_s。",
         "operationId": "probe_draft_api_v1_platform_llm_providers_probe_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2098,7 +2000,7 @@
     },
     "/api/v1/platform/llm-purposes/{purpose}": {
       "delete": {
-        "description": "清除指定业务用途的模型分配。Args: purpose, session, write。",
+        "description": "清除指定业务用途的模型分配。Args: purpose, session, actor。",
         "operationId": "clear_api_v1_platform_llm_purposes__purpose__delete",
         "parameters": [
           {
@@ -2108,22 +2010,6 @@
             "schema": {
               "title": "Purpose",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -2148,7 +2034,7 @@
         ]
       },
       "put": {
-        "description": "为业务用途分配供应商与模型。Args: purpose, body, session, write。",
+        "description": "为业务用途分配供应商与模型。Args: purpose, body, session, actor。",
         "operationId": "assign_api_v1_platform_llm_purposes__purpose__put",
         "parameters": [
           {
@@ -2158,22 +2044,6 @@
             "schema": {
               "title": "Purpose",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],

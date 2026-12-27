@@ -54,8 +54,17 @@ class FakeOAuth:
     error: Exception | None = None
     used: list[str] = field(default_factory=list[str])
 
-    async def refresh(self, refresh_token: str) -> TokenBundle:
-        """记录刷新令牌并返回新令牌包或抛出预设错误。Args: refresh_token。"""
+    async def refresh(
+        self,
+        refresh_token: str,
+        *,
+        fallback_bundle: TokenBundle | None = None,
+    ) -> TokenBundle:
+        """记录刷新令牌并返回新令牌包或抛出预设错误。
+
+        Args: refresh_token, fallback_bundle。
+        """
+        del fallback_bundle
         self.used.append(refresh_token)
         if self.error is not None:
             raise self.error
@@ -294,8 +303,17 @@ async def test_forget_during_inflight_refresh_never_resurrects_credential(
     class _BlockingOAuth:
         """阻塞等待放行后再返回新令牌包的模拟接口。"""
 
-        async def refresh(self, _refresh_token: str) -> TokenBundle:
-            """阻塞至事件触发后返回测试令牌包。Args: _refresh_token。"""
+        async def refresh(
+            self,
+            _refresh_token: str,
+            *,
+            fallback_bundle: TokenBundle | None = None,
+        ) -> TokenBundle:
+            """阻塞至事件触发后返回测试令牌包。
+
+            Args: _refresh_token, fallback_bundle。
+            """
+            del fallback_bundle
             started.set()
             await release.wait()
             return bundle("resurrected", is_stale=False)
@@ -344,8 +362,17 @@ async def test_relogin_during_inflight_refresh_preserves_new_credential(
     class _BlockingOAuth:
         """阻塞等待放行后再返回旧账号续期结果的模拟接口。"""
 
-        async def refresh(self, _refresh_token: str) -> TokenBundle:
-            """阻塞至事件触发后返回测试令牌包。Args: _refresh_token。"""
+        async def refresh(
+            self,
+            _refresh_token: str,
+            *,
+            fallback_bundle: TokenBundle | None = None,
+        ) -> TokenBundle:
+            """阻塞至事件触发后返回测试令牌包。
+
+            Args: _refresh_token, fallback_bundle。
+            """
+            del fallback_bundle
             started.set()
             await release.wait()
             return bundle("old-acct-refreshed", is_stale=False)

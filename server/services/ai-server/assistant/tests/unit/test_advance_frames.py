@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 
 from ai_assistant.apps.chat.api import advance as advance_api
+from ai_assistant.apps.chat.errors import SessionNotFound
 from ai_assistant.apps.chat.schemas.advance import AdvanceIn
+from ai_assistant.apps.chat.services import advance_service
 from lib.errors import ValidationFailed
 from llmcore.turn.types import TurnDelta
 
@@ -64,7 +66,9 @@ async def test_an_unexpected_error_ends_with_an_error_frame(
             object(),  # pyright: ignore[reportArgumentType]
             uuid.uuid4(),
             advance_api._to_input(  # pyright: ignore[reportPrivateUsage]
-                AdvanceIn(surface_kind="dashboard-editor", user_text="你好"), []
+                AdvanceIn(surface_kind="dashboard-editor", user_text="你好"),
+                [],
+                [],
             ),
         )
     )
@@ -92,10 +96,32 @@ async def test_an_app_error_keeps_its_own_code(
             object(),  # pyright: ignore[reportArgumentType]
             uuid.uuid4(),
             advance_api._to_input(  # pyright: ignore[reportPrivateUsage]
-                AdvanceIn(surface_kind="dashboard-editor", user_text="你好"), []
+                AdvanceIn(surface_kind="dashboard-editor", user_text="你好"),
+                [],
+                [],
             ),
         )
     )
     event, data = _last_event(frames)
     assert event == "error"
     assert data["code"] == ValidationFailed.code
+
+
+async def test_load_context_raises_session_not_found_when_missing() -> None:
+    """验证会话记录缺失时加载上下文抛出 SessionNotFound 而非静默降级。"""
+
+    class _MissingSession:
+        """始终返回空会话记录的模拟异步会话。"""
+
+        async def get(self, _model: object, _ident: object) -> None:
+            """模拟按主键查询会话返回空值。Args: _model, _ident。"""
+            del _model, _ident
+
+    with pytest.raises(SessionNotFound, match="会话不存在"):
+        await advance_service.load_context(
+            _MissingSession(),  # pyright: ignore[reportArgumentType]
+            chat_session_id=uuid.uuid4(),
+            payload=advance_service.AdvanceInput(
+                surface_kind="dashboard-editor", user_text="你好"
+            ),
+        )

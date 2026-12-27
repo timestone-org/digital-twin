@@ -18,7 +18,6 @@ from ai_assistant.llm.ports import (
 )
 from ai_assistant.settings import Settings
 from llmcore import (
-    EMPTY_CATALOG,
     MODEL_KIND_CHAT,
     CatalogSource,
     ChatEndpoint,
@@ -26,7 +25,6 @@ from llmcore import (
     DynamicEmbeddingAdapter,
     EmbeddingAdapter,
     EmbeddingEndpoint,
-    ModelCatalog,
     OpenAiCompatAdapter,
     ProviderSpec,
     TokenSource,
@@ -44,16 +42,17 @@ class AdapterDeps:
 
 # 供应商适配器装配函数类型
 ProviderAdapterBuilder = Callable[
-    [ProviderSpec, AdapterDeps], ModelAdapter | None
+    [ProviderSpec, AdapterDeps, CatalogSource], ModelAdapter | None
 ]
 
 
-def _endpoint(provider: ProviderSpec, deps: AdapterDeps) -> ModelAdapter:
+def _endpoint(
+    provider: ProviderSpec, deps: AdapterDeps, catalog: CatalogSource
+) -> ModelAdapter:
     """装配 OpenAI 兼容端点模型适配器。
 
-    Args: provider, deps。
+    Args: provider, deps, catalog。
     """
-    catalog = deps.catalog
     provider_id = provider.id
 
     def resolve(kind: ModelKind) -> ChatEndpoint | None:
@@ -61,8 +60,6 @@ def _endpoint(provider: ProviderSpec, deps: AdapterDeps) -> ModelAdapter:
 
         Args: kind。
         """
-        if catalog is None:  # pragma: no cover  # 仅装入目录时调用
-            return None
         snapshot = catalog.snapshot()
         live = snapshot.provider(provider_id) or provider
         return endpoint_on(live, kind, snapshot, deps.settings)
@@ -75,13 +72,16 @@ def _endpoint(provider: ProviderSpec, deps: AdapterDeps) -> ModelAdapter:
     )
 
 
-def _codex(provider: ProviderSpec, deps: AdapterDeps) -> ModelAdapter | None:
+def _codex(
+    provider: ProviderSpec, deps: AdapterDeps, catalog: CatalogSource
+) -> ModelAdapter | None:
     """装配订阅账号模型适配器。
 
-    Args: provider, deps。
+    Args: provider, deps, catalog。
     """
-    catalog = deps.catalog.snapshot() if deps.catalog else EMPTY_CATALOG
-    return build_catalog_codex(provider, deps.settings, deps.tokens, catalog)
+    return build_catalog_codex(
+        provider, deps.settings, deps.tokens, catalog.snapshot()
+    )
 
 
 KIND_BUILDERS: dict[str, ProviderAdapterBuilder] = {  # 接入形态到装配函数映射
@@ -95,13 +95,16 @@ def build_adapters(deps: AdapterDeps) -> tuple[ModelAdapter, ...]:
 
     Args: deps。
     """
+    catalog = deps.catalog
+    if catalog is None:
+        return tuple(_env_adapters(deps, set()))
     listed: list[ModelAdapter] = []
     covered: set[str] = set()
-    for provider in _providers(deps.catalog):
+    for provider in catalog.snapshot().enabled_providers():
         make = KIND_BUILDERS.get(provider.kind)
         if make is None:
             continue
-        made = make(provider, deps)
+        made = make(provider, deps, catalog)
         if made is None:
             continue
         listed.append(made)
@@ -140,17 +143,6 @@ def resolve_embedding_endpoint(deps: AdapterDeps) -> EmbeddingEndpoint | None:
         if from_catalog is not None:
             return from_catalog
     return deps.settings.embedding_endpoint()
-
-
-def _providers(catalog: CatalogSource | None) -> tuple[ProviderSpec, ...]:
-    """返回当前目录中启用的供应商列表。
-
-    Args: catalog。
-    """
-    if catalog is None:
-        return ()
-    snapshot: ModelCatalog = catalog.snapshot()
-    return snapshot.enabled_providers()
 
 
 def _env_adapters(deps: AdapterDeps, covered: set[str]) -> list[ModelAdapter]:

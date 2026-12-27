@@ -202,3 +202,27 @@ async def test_confirmation_requires_a_successful_fetch() -> None:
         await cache.confirm_current()
     assert cache.snapshot().version == "v1"
     assert (await cache.confirm_current()).version == "v2"
+
+
+async def test_client_reuses_http_client_and_closes_idempotently() -> None:
+    """验证目录客户端跨多次拉取复用连接池且关闭操作幂等。"""
+    upstream = _Upstream(httpx.Response(200, json=_body()))
+    client = _client(upstream)
+    await client.aclose()
+    await client.fetch()
+    first_http = client._http
+    assert first_http is not None
+    await client.fetch()
+    assert client._http is first_http
+
+    cache = CatalogCache(client, ttl_s=10.0)
+    await cache.aclose()
+    assert first_http.is_closed
+    assert client._http is None
+    await cache.aclose()
+
+    client.use_transport(upstream.transport())
+    await client.fetch()
+    assert client._http is not None
+    assert client._http is not first_http
+    await client.aclose()

@@ -47,5 +47,6 @@ def test_the_checked_images_are_what_the_turn_receives() -> None:
         advance_api._checked_images(  # pyright: ignore[reportPrivateUsage]
             payload
         ),
+        [],
     )
     assert got.user_images == [f"data:image/png;base64,{PNG}"]

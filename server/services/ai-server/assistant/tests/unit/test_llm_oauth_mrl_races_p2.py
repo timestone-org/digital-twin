@@ -193,19 +193,19 @@ async def test_credential_store_refresh_keeps_account_and_plan_metadata(
         row_version=1,
     )
 
-    class _StubOAuth:
-        """返回不含 id_token 的新令牌包的 OAuth 替身。"""
+    def reply(_request: httpx.Request) -> httpx.Response:
+        """返回不含 id_token 的续期成功响应。
 
-        async def refresh(self, refresh_token: str) -> TokenBundle:
-            """返回刷新后的测试令牌包。
-
-            Args: refresh_token。
-            """
-            return TokenBundle(
-                access_token="at-fresh",
-                refresh_token=f"{refresh_token}-2",
-                expires_at=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
-            )
+        Args: _request。
+        """
+        return httpx.Response(
+            200,
+            json={
+                "access_token": "at-fresh",
+                "refresh_token": "rt-stale-2",
+                "expires_in": 3600,
+            },
+        )
 
     @asynccontextmanager
     async def sessions() -> AsyncGenerator[Any]:
@@ -221,14 +221,15 @@ async def test_credential_store_refresh_keeps_account_and_plan_metadata(
 
     monkeypatch.setattr(crud.credential, "by_provider", lookup)
     monkeypatch.setattr(crud.credential, "by_provider_for_update", lookup)
-    store = CredentialStore(
-        sessions=sessions,
-        cipher=CIPHER,
-        oauth=cast(Any, _StubOAuth()),
-        cache=cast(Any, InMemoryCache()),
-    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as http:
+        store = CredentialStore(
+            sessions=sessions,
+            cipher=CIPHER,
+            oauth=OAuthClient(http),
+            cache=cast(Any, InMemoryCache()),
+        )
 
-    leased = await store.lease(PROVIDER_ID)
+        leased = await store.lease(PROVIDER_ID)
     stored = TokenBundle.from_cipher_text(row.token_enc, CIPHER)
     assert leased.access_token == "at-fresh"
     assert leased.account_id == "acct_keep_123456"

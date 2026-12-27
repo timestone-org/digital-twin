@@ -46,16 +46,19 @@ class Container:
     cache: Cache
     idempotency: IdempotencyStore
     llm: LlmParts
+    is_cache_owned: bool = True
 
     def hooks(self) -> tuple[LifespanHook, ...]:
         """在请求退出后释放目录专用客户端。"""
-        hooks = [
-            LifespanHook(
-                name="catalog_cache",
-                shutdown=self.cache.close,
-                shutdown_order=97,
+        hooks: list[LifespanHook] = []
+        if self.is_cache_owned:
+            hooks.append(
+                LifespanHook(
+                    name="catalog_cache",
+                    shutdown=self.cache.close,
+                    shutdown_order=97,
+                )
             )
-        ]
         if self.llm.oauth_http is not None:
             hooks.append(
                 LifespanHook(
@@ -68,23 +71,35 @@ class Container:
 
 
 def build_catalog_container(
-    settings: Settings, owner: Assistant | Knowledge | None
+    settings: Settings,
+    owner: Assistant | Knowledge | None,
+    *,
+    cache: Cache | None = None,
 ) -> Container:
-    """复用同一数据库连接池，目录表均显式限定 schema。Args: settings, owner。"""
+    """复用同一数据库连接池，目录表均显式限定 schema。
+
+    Args: settings, owner, cache。
+    """
     if owner is None:
         raise ValueError("至少启用一个 AI 功能")
     shared = owner.settings.model_copy(
         update={"redis_db": settings.catalog_redis_db}
     )
-    cache = Cache(url=shared.url(), timeout_s=shared.redis_timeout_s)
+    is_cache_owned = cache is None
+    resolved_cache = (
+        Cache(url=shared.url(), timeout_s=shared.redis_timeout_s)
+        if cache is None
+        else cache
+    )
     return Container(
         settings,
         owner.database,
         shared.edge_signing_secret,
         shared.edge_service_key,
-        cache,
-        IdempotencyStore(cache=cache, namespace="platform:dashboard"),
-        _llm_parts(settings, owner.database, cache),
+        resolved_cache,
+        IdempotencyStore(cache=resolved_cache, namespace="platform:dashboard"),
+        _llm_parts(settings, owner.database, resolved_cache),
+        is_cache_owned=is_cache_owned,
     )
 
 

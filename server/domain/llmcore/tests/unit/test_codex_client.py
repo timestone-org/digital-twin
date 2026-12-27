@@ -130,3 +130,28 @@ async def test_the_token_never_shows_up_in_the_failure_text() -> None:
     with pytest.raises(CredentialUnavailable) as raised:
         await _client(upstream).usable("p1")
     assert SECRET not in str(raised.value)
+
+
+async def test_token_client_reuses_http_client_and_closes_idempotently() -> (
+    None
+):
+    """验证令牌客户端跨多次领取复用连接池且关闭操作幂等。"""
+    upstream = _Upstream(httpx.Response(200, json=_body()))
+    client = _client(upstream)
+    await client.aclose()
+    await client.usable("p1")
+    first_http = client._http
+    assert first_http is not None
+    await client.usable("p1")
+    assert client._http is first_http
+
+    await client.aclose()
+    assert first_http.is_closed
+    assert client._http is None
+    await client.aclose()
+
+    client.use_transport(upstream.transport())
+    await client.usable("p1")
+    assert client._http is not None
+    assert client._http is not first_http
+    await client.aclose()

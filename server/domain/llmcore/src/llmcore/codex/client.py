@@ -54,13 +54,31 @@ class CodexTokenClient:
         self._service_key = service_key
         self._timeout_s = timeout_s
         self._transport: httpx.AsyncBaseTransport | None = None
+        self._http: httpx.AsyncClient | None = None
 
     def use_transport(self, transport: httpx.AsyncBaseTransport) -> None:
-        """替换底层 HTTP 传输层，仅供测试使用。
+        """替换底层 HTTP 传输层。
 
         Args: transport。
         """
         self._transport = transport
+        self._http = None
+
+    def _client(self) -> httpx.AsyncClient:
+        """获取复用的异步 HTTP 客户端实例。"""
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                base_url=self._base_url,
+                timeout=self._timeout_s,
+                transport=self._transport,
+            )
+        return self._http
+
+    async def aclose(self) -> None:
+        """关闭复用的异步 HTTP 客户端并释放连接资源。"""
+        http, self._http = self._http, None
+        if http is not None and not http.is_closed:
+            await http.aclose()
 
     async def usable(self, provider: str) -> LeasedToken:
         """领取指定供应商当前可用的短时令牌。
@@ -85,14 +103,9 @@ class CodexTokenClient:
         """
         path = CODEX_LEASE_PATH.format(id=provider)
         try:
-            async with httpx.AsyncClient(
-                base_url=self._base_url,
-                timeout=self._timeout_s,
-                transport=self._transport,
-            ) as client:
-                return await client.post(
-                    path, headers={SERVICE_KEY_HEADER: self._service_key}
-                )
+            return await self._client().post(
+                path, headers={SERVICE_KEY_HEADER: self._service_key}
+            )
         except httpx.HTTPError as error:
             raise CredentialUnavailable("订阅账号的登录态此刻取不到") from error
 

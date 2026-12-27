@@ -8,7 +8,7 @@ from ai_assistant.apps.chat.schemas.capability import ModelProfileOut
 from ai_assistant.llm import ModelRegistry
 
 
-class LoginState(Protocol):
+class LoginStatusLike(Protocol):
     """表示模型登录状态查询结果协议。"""
 
     @property
@@ -20,7 +20,7 @@ class LoginState(Protocol):
 class LoginProbe(Protocol):
     """定义查询模型提供方登录状态的探针协议。"""
 
-    async def status(self, provider: str) -> LoginState:
+    async def status(self, provider: str) -> LoginStatusLike:
         """查询指定提供方的登录状态。
 
         Args: provider。

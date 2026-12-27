@@ -1,6 +1,8 @@
 """验证各形态模型端点的连通性探测、响应解析与脱敏契约。"""
 
+import asyncio
 from http import HTTPStatus
+from typing import Any
 
 import httpx
 import pytest
@@ -330,3 +332,62 @@ async def test_funasr_probe_reports_timeout_when_handshake_stalls(
     )
     assert result.is_ok is False
     assert "超时" in result.message
+
+
+async def test_probe_skips_url_validation_when_already_validated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证调用方声明已校验地址时探测不再重复执行地址校验。
+
+    Args: monkeypatch。
+    """
+    calls = 0
+
+    def spy_validate(_kind: str, _url: str) -> None:
+        """记录地址校验调用次数。Args: _kind, _url。"""
+        nonlocal calls
+        calls += 1
+
+    monkeypatch.setattr(probe_mod, "validate_provider_url", spy_validate)
+    result = await probe_endpoint(
+        base_url=BASE_URL,
+        api_key=KEY,
+        timeout_s=2.0,
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={"data": [{"id": "m1"}]})
+        ),
+        is_url_validated=True,
+    )
+    assert result.is_ok is True
+    assert calls == 0
+
+
+async def test_resolve_allowed_skips_dns_for_ip_literals_and_blocks_bad_dns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证出站解析对 IP 字面量直接放行且拦截解析至云元数据的域名。
+
+    Args: monkeypatch。
+    """
+    lookups: list[str] = []
+
+    async def fake_getaddrinfo(
+        host: str, _port: int, **_kwargs: Any
+    ) -> list[tuple[Any, ...]]:
+        """记录域名解析并返回模拟解析结果。Args: host, _port, _kwargs。"""
+        lookups.append(host)
+        if host == "metadata.evil.test":
+            return [(0, 0, 0, "", ("169.254.169.254", 80))]
+        return [(0, 0, 0, "", ("93.184.216.34", 443))]
+
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(loop, "getaddrinfo", fake_getaddrinfo)
+    assert await probe_mod._resolve_allowed("https://192.168.1.20/v1") is None
+    assert lookups == []
+
+    assert (
+        await probe_mod._resolve_allowed("https://api.example.com/v1") is None
+    )
+    blocked = await probe_mod._resolve_allowed("http://metadata.evil.test/v1")
+    assert blocked is not None
+    assert "禁止访问" in blocked

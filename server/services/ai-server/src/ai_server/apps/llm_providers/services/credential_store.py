@@ -247,9 +247,9 @@ class CredentialStore:
     ) -> TokenBundle:
         """向上游交换新令牌并写回凭据。Args: provider_id, stale, expected。"""
         try:
-            fresh = (
-                await self._oauth.refresh(stale.refresh_token)
-            ).preserving_identity(stale)
+            fresh = await self._oauth.refresh(
+                stale.refresh_token, fallback_bundle=stale
+            )
         except LlmLoginRejected as error:
             is_marked = await self._mark_failed(
                 provider_id, str(error), expected=expected
