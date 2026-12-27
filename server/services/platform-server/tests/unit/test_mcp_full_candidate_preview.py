@@ -424,3 +424,157 @@ async def test_full_candidate_matches_saved_sqlite_and_version() -> None:
         bad_spec = spec.model_copy(update={"expected_version": 99})
         with pytest.raises(InputIssue):
             apply_full_candidate(before_doc, bad_spec, catalog)
+
+
+def test_full_candidate_shared_interaction_and_style_impact_rules() -> None:
+    """验证全量候选复用共享联动引用与共享样式多设备警告。"""
+    catalog = load_module_catalog()
+    dashboard_id = str(uuid7())
+    twin_node_id = str(uuid7())
+    modal_node_id = str(uuid7())
+    base_doc: dict[str, Any] = {
+        "id": dashboard_id,
+        "name": "共享规则屏",
+        "design_width": 1920,
+        "design_height": 1080,
+        "row_version": 3,
+        "theme_json": {},
+        "chrome_json": {"interactions": []},
+        "nodes": [
+            {
+                "id": twin_node_id,
+                "dashboard_id": dashboard_id,
+                "parent_id": None,
+                "client_key": "twin-main",
+                "module_type": "twin-2d-view",
+                "x": 0,
+                "y": 0,
+                "w": 900,
+                "h": 600,
+                "z_index": 1,
+                "is_visible": True,
+                "config_json": {
+                    "twin2d": {
+                        "styles": [
+                            {
+                                "id": "boiler",
+                                "name": "锅炉",
+                                "slots": [
+                                    {
+                                        "key": "pressure",
+                                        "label": "压力",
+                                        "kind": "live",
+                                    }
+                                ],
+                                "prims": [
+                                    {
+                                        "id": "p_lbl",
+                                        "kind": "txt",
+                                        "src": {
+                                            "kind": "slot",
+                                            "slot": "pressure",
+                                        },
+                                        "at": {
+                                            "kind": "abs",
+                                            "left": 10,
+                                            "top": 10,
+                                        },
+                                    }
+                                ],
+                                "variants": [],
+                            }
+                        ],
+                        "nodes": [
+                            {"id": "b1", "styleId": "boiler", "label": "1号"},
+                            {"id": "b2", "styleId": "boiler", "label": "2号"},
+                        ],
+                        "edges": [],
+                    }
+                },
+                "bindings": [],
+            },
+            {
+                "id": modal_node_id,
+                "dashboard_id": dashboard_id,
+                "parent_id": None,
+                "client_key": "info-modal",
+                "module_type": "text-block",
+                "x": 100,
+                "y": 100,
+                "w": 300,
+                "h": 120,
+                "z_index": 2,
+                "is_visible": True,
+                "config_json": {"text": "说明"},
+                "bindings": [],
+            },
+        ],
+    }
+    spec = FullCandidate.model_validate(
+        {
+            "expected_version": 3,
+            "dashboard": {
+                "chrome_json": {
+                    "interactions": [
+                        {
+                            "source": {"nodeId": "twin-main"},
+                            "action": {
+                                "type": "openModal",
+                                "target": "info-modal",
+                            },
+                        },
+                        {
+                            "source": {"nodeId": "missing-source"},
+                            "action": {
+                                "type": "setActive",
+                                "groups": [
+                                    {"targets": ["info-modal", "ghost-node"]}
+                                ],
+                            },
+                        },
+                        {
+                            "source": {"nodeId": "twin-main"},
+                            "action": {
+                                "type": "openModal",
+                                "target": "ghost-modal",
+                            },
+                        },
+                    ]
+                }
+            },
+            "edits": [
+                {
+                    "node_id": twin_node_id,
+                    "twin2d_ops": [
+                        {
+                            "target": "style_prim",
+                            "style_id": "boiler",
+                            "prim_id": "p_lbl",
+                            "patch": {"at": {"top": 42}},
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    preview_result = apply_full_candidate(base_doc, spec, catalog)
+    assert not hasattr(preview_result, "binding_remaps")
+    assert not hasattr(preview_result, "impacts")
+    assert not any("twin-main" in item for item in preview_result.warnings)
+    assert not any("info-modal" in item for item in preview_result.warnings)
+    assert any(
+        "源节点不在候选画布内：missing-source" in item
+        for item in preview_result.warnings
+    )
+    assert any(
+        "目标节点不在候选画布内：ghost-node" in item
+        for item in preview_result.warnings
+    )
+    assert any(
+        "目标节点不在候选画布内：ghost-modal" in item
+        for item in preview_result.warnings
+    )
+    assert any(
+        "共享 2D 样式 boiler 修改将影响 2 台设备" in item
+        for item in preview_result.warnings
+    )

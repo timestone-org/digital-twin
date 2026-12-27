@@ -414,10 +414,10 @@ try {
       timeout: 4000,
       ...(visual?.clip ? { clip: visual.clip } : {}),
     })
-    const packet =
-      visual || interactionResults || input.twin3d
+    const packet = {
+      png: png.toString('base64'),
+      ...(visual || interactionResults || input.twin3d
         ? {
-            png: png.toString('base64'),
             visual: {
               ...(visual || {}),
               asset_failures: failures,
@@ -435,12 +435,11 @@ try {
                   }
                 : {}),
             },
-            ...(interactionResults
-              ? { interactions: interactionResults }
-              : {}),
           }
-        : null
-    process.stdout.write(packet ? JSON.stringify(packet) : png)
+        : {}),
+      ...(interactionResults ? { interactions: interactionResults } : {}),
+    }
+    process.stdout.write(JSON.stringify(packet))
   }
 } finally {
   await browser.close()

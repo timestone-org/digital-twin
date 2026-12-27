@@ -14,8 +14,11 @@ from platform_server.apps.dashboard.services.binding_remap import (
     plan_binding_remap,
     snapshots_from_dicts,
 )
-from platform_server.apps.dashboard.services.candidate_check import (
+from platform_server.apps.dashboard.services.candidate_rules import (
     CandidateDashboardPatch,
+    extract_delta_impacts,
+    inspect_interaction_rule,
+    shared_style_multi_node_impacts,
 )
 from platform_server.apps.dashboard.services.edit_values import (
     apply_config_edit,
@@ -146,8 +149,6 @@ class FullCandidateResult:
     diff: list[dict[str, object]]
     change_summary: dict[str, object]
     warnings: list[str]
-    binding_remaps: list[object]
-    impacts: list[object]
 
 
 def candidate(
@@ -211,9 +212,7 @@ def _apply_node_edits_in_memory(
             delta[key] = {"before": node.get(key), "after": value}
             node[key] = value
         entry: dict[str, object] = {"node_id": node["id"], "changes": delta}
-        impacts = [
-            change["impact"] for change in delta.values() if "impact" in change
-        ]
+        impacts = extract_delta_impacts(delta)
         if impacts:
             entry["impact"] = impacts
         if remap_plan.has_changes:
@@ -431,8 +430,13 @@ def _apply_binding_changes(
     return summary
 
 
-def _interaction_warnings(chrome: object, node_ids: set[str]) -> list[str]:
-    """检查候选联动规则中的悬空源节点或目标节点引用。Args: chrome, node_ids。"""
+def _interaction_warnings(
+    chrome: object, node_ids: set[str], client_keys: set[str]
+) -> list[str]:
+    """检查候选联动规则中的悬空源节点或目标节点引用。
+
+    Args: chrome, node_ids, client_keys。
+    """
     if not isinstance(chrome, dict):
         return []
     raw_rules = cast(dict[str, Any], chrome).get("interactions")
@@ -442,29 +446,21 @@ def _interaction_warnings(chrome: object, node_ids: set[str]) -> list[str]:
     for index, raw_rule in enumerate(cast(list[object], raw_rules)):
         if not isinstance(raw_rule, dict):
             continue
-        rule = cast(dict[str, Any], raw_rule)
-        source = rule.get("source")
-        source_id = (
-            str(cast(dict[str, Any], source).get("nodeId") or "")
-            if isinstance(source, dict)
-            else ""
+        checked = inspect_interaction_rule(
+            index,
+            cast(dict[str, Any], raw_rule),
+            node_ids=node_ids,
+            client_keys=client_keys,
         )
-        if source_id and source_id not in node_ids:
+        if checked.has_source and checked.is_source_missing:
             warnings.append(
-                f"联动规则[{index}]源节点不在候选画布内：{source_id}"
+                f"联动规则[{index}]源节点不在候选画布内："
+                f"{checked.source_ref or '<空>'}"
             )
-        action = rule.get("action")
-        raw_targets = (
-            cast(dict[str, Any], action).get("targets")
-            if isinstance(action, dict)
-            else None
+        warnings.extend(
+            f"联动规则[{index}]目标节点不在候选画布内：{target_ref or '<空>'}"
+            for _, target_ref in checked.missing_target_nodes
         )
-        if isinstance(raw_targets, list):
-            warnings.extend(
-                f"联动规则[{index}]目标节点不在候选画布内：{target_id}"
-                for target_id in cast(list[object], raw_targets)
-                if str(target_id) not in node_ids
-            )
     return warnings
 
 
@@ -479,6 +475,12 @@ def _collect_candidate_warnings(
     design_w = int(result.get("design_width") or 1920)
     design_h = int(result.get("design_height") or 1080)
     node_ids = {str(node["id"]) for node in result["nodes"]}
+    client_keys = {
+        str(node["client_key"]).strip()
+        for node in result["nodes"]
+        if isinstance(node.get("client_key"), str)
+        and str(node["client_key"]).strip()
+    }
     for node in result["nodes"]:
         if node.get("parent_id") is not None:
             continue
@@ -491,20 +493,14 @@ def _collect_candidate_warnings(
             or pos_y + height > design_h
         ):
             warnings.append(f"顶层节点 {node['id']} 超出画布设计边界")
-    warnings.extend(_interaction_warnings(result.get("chrome_json"), node_ids))
-    for impact in impacts:
-        if (
-            isinstance(impact, dict)
-            and int(
-                cast(dict[str, Any], impact).get("affected_node_count") or 0
-            )
-            > 1
-        ):
-            style_id = cast(dict[str, Any], impact).get("style_id")
-            count = cast(dict[str, Any], impact).get("affected_node_count")
-            warnings.append(
-                f"共享 2D 样式 {style_id} 修改将影响 {count} 台设备"
-            )
+    warnings.extend(
+        _interaction_warnings(result.get("chrome_json"), node_ids, client_keys)
+    )
+    warnings.extend(
+        f"共享 2D 样式 {item.style_id} 修改将影响 "
+        f"{item.affected_node_count} 台设备"
+        for item in shared_style_multi_node_impacts(impacts)
+    )
     return warnings
 
 
@@ -531,12 +527,8 @@ def apply_full_candidate(
     binding_summary = _apply_binding_changes(
         result, spec.binding_changes, temp_map
     )
-    remaps: list[object] = []
     impacts: list[object] = []
     for item in diff:
-        raw_remaps = item.get("binding_remaps")
-        if isinstance(raw_remaps, list):
-            remaps.extend(cast(list[object], raw_remaps))
         raw_impacts = item.get("impact")
         if isinstance(raw_impacts, list):
             impacts.extend(cast(list[object], raw_impacts))
@@ -552,6 +544,4 @@ def apply_full_candidate(
             "metadata_fields": metadata_fields,
         },
         warnings=warnings,
-        binding_remaps=remaps,
-        impacts=impacts,
     )

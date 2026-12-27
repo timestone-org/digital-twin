@@ -15,6 +15,8 @@ from platform_server.apps.dataset.api import ROUTERS as DATASET_ROUTERS
 from platform_server.apps.dataset.services import register_provider
 from platform_server.apps.hvac.api import ROUTERS as HVAC_ROUTERS
 from platform_server.apps.mcp.api import router as mcp_router
+from platform_server.apps.mcp.external_services import ExternalSchemaCache
+from platform_server.apps.mcp.gateway import build_mcp_http_client
 from platform_server.apps.modeling.api import ROUTERS as MODELING_ROUTERS
 from platform_server.apps.modeling.api.modeling_commands import (
     handle_command_pending,
@@ -49,6 +51,12 @@ def build_app(settings: Settings) -> FastAPI:
         log_format=settings.app_log_format,
     )
     container = build_container(settings)
+    mcp_http_client = build_mcp_http_client(str(settings.mcp_edge_url))
+    mcp_http_hook = LifespanHook(
+        name="mcp_http_client",
+        shutdown=mcp_http_client.aclose,
+        shutdown_order=97,
+    )
     app = create_app(
         title="DigitalTwin Platform Server",
         prefix=API_PREFIX,
@@ -64,7 +72,7 @@ def build_app(settings: Settings) -> FastAPI:
             *REPORT_ROUTERS,
         ),
         runtime=Runtime(
-            lifespan_hooks=_hooks(container),
+            lifespan_hooks=(*_hooks(container), mcp_http_hook),
             readiness_probes=_probes(container),
             drain_timeout_s=settings.app_drain_timeout_s,
         ),
@@ -78,6 +86,8 @@ def build_app(settings: Settings) -> FastAPI:
     app.add_exception_handler(CommandPending, handle_command_pending)
     app.add_exception_handler(ModelingRateLimited, handle_model_rate_limit)
     app.state.mcp_preview_slots = asyncio.Semaphore(2)
+    app.state.mcp_http_client = mcp_http_client
+    app.state.mcp_external_cache = ExternalSchemaCache()
     app.state.container = container
     install_gateway(app)
     return app

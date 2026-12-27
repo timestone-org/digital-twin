@@ -446,18 +446,16 @@ def _image_result(
 
     Args: output, options, label。
     """
-    diagnostics: dict[str, object] = {}
-    interactions_out: list[dict[str, object]] | None = None
-    if options:
-        packet = json.loads(output)
-        if packet.get("error"):
-            raise ValueError(str(packet["error"]))
-        png = base64.b64decode(packet["png"], validate=True)
-        diagnostics = packet.get("visual") or {}
-        if isinstance(packet.get("interactions"), list):
-            interactions_out = packet["interactions"]
-    else:
-        png = output
+    packet = json.loads(output)
+    if not isinstance(packet, dict):
+        raise ValueError("浏览器未返回有效渲染结果")
+    typed = cast(dict[str, Any], packet)
+    if typed.get("error"):
+        raise ValueError(str(typed["error"]))
+    raw_png = typed.get("png")
+    if not isinstance(raw_png, str):
+        raise ValueError("浏览器未返回 PNG")
+    png = base64.b64decode(raw_png, validate=True)
     if not png.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ValueError("浏览器未返回 PNG")
     if options is not None:
@@ -479,13 +477,19 @@ def _image_result(
             "data": base64.b64encode(png).decode("ascii"),
         },
     ]
-    if options:
+    if options is not None:
+        raw_visual = typed.get("visual")
+        diagnostics: dict[str, object] = (
+            dict(cast(dict[str, object], raw_visual))
+            if isinstance(raw_visual, dict)
+            else {}
+        )
         if isinstance(diagnostics.get("clip"), dict):
             content[0]["text"] = (
                 label + " 已按目标可见边界裁切；像素尺寸见 visual.clip。"
             )
-        if interactions_out is not None:
-            diagnostics["interactions"] = interactions_out
+        if isinstance(typed.get("interactions"), list):
+            diagnostics["interactions"] = typed["interactions"]
         content.append(
             {
                 "type": "text",

@@ -1,13 +1,14 @@
 """只向部署的边缘网关提交登记操作，目标路径重新执行闸 1 与闸 2。"""
 
 import asyncio
+import http.cookiejar
 import json
 import re
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NoReturn, cast
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from lib.logging import current_traceparent
 from platform_server.apps.mcp.catalog import Operation
@@ -15,8 +16,31 @@ from platform_server.apps.mcp.feedback import InputIssue
 
 MAX_RESULT_BYTES = 4 * 1024 * 1024  # 单次响应体字节上限
 EDGE_BUDGET = 18  # 边缘网关请求超时秒数
+_MCP_CLIENT_TIMEOUT_S = 16.0  # 共享边缘 HTTP 客户端请求超时秒数
 _SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._:+-]{0,127}")  # 路径段正则
-_JSON: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)  # JSON 校验适配器
+
+
+def build_mcp_http_client(
+    base_url: str,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+    timeout_s: float = _MCP_CLIENT_TIMEOUT_S,
+) -> httpx.AsyncClient:
+    """构造禁存 Cookie、禁跟随重定向且无默认凭据的边缘客户端。
+
+    Args: base_url, transport, timeout_s。
+    """
+    cookies = http.cookiejar.CookieJar(
+        policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=())
+    )
+    return httpx.AsyncClient(
+        base_url=base_url,
+        trust_env=False,
+        follow_redirects=False,
+        cookies=cookies,
+        timeout=timeout_s,
+        transport=transport,
+    )
 
 
 class Arguments(BaseModel):
@@ -156,14 +180,23 @@ def _check(op: Operation, args: WriteExecute) -> None:
 
 
 async def request_operation(
-    client: httpx.AsyncClient, op: Operation, args: WriteExecute
+    client: httpx.AsyncClient,
+    op: Operation,
+    args: WriteExecute,
+    *,
+    authorization: str | None = None,
 ) -> Outcome:
-    """提交一次固定路由请求，保留业务状态码。Args: client, op, args。"""
+    """提交一次固定路由请求，保留业务状态码。
+
+    Args: client, op, args, authorization。
+    """
     _check(op, args)
     headers = {
         "Accept": "application/json",
         "traceparent": current_traceparent(),
     }
+    if authorization is not None:
+        headers["Authorization"] = authorization
     if args.idempotency_key:
         headers["Idempotency-Key"] = args.idempotency_key
     params = httpx.QueryParams(args.query)
@@ -191,6 +224,11 @@ async def request_operation(
         )
 
 
+def _reject_json_constant(token: str) -> NoReturn:
+    """拒绝非标准 JSON 数值常量。Args: token。"""
+    raise ValueError(f"网关返回非法 JSON 常量：{token}")
+
+
 def _decode(response: httpx.Response, body: bytearray) -> JsonValue:
     """解析并校验边缘网关返回的 JSON 响应体。Args: response, body。"""
     if not body:
@@ -199,4 +237,6 @@ def _decode(response: httpx.Response, body: bytearray) -> JsonValue:
         if response.is_success:
             raise ValueError("网关没有返回平台 JSON 响应")
         return {"message": f"网关返回 HTTP {response.status_code}"}
-    return _JSON.validate_python(json.loads(body))
+    return cast(
+        JsonValue, json.loads(body, parse_constant=_reject_json_constant)
+    )
