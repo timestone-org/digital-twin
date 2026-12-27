@@ -47,7 +47,6 @@ class Version(UuidPrimaryKeyMixin, TimestampMixin, Base):
     project_id: Mapped[UUID] = mapped_column(
         portable_uuid(),
         ForeignKey("hierarchy.hierarchy_projects.id", ondelete="CASCADE"),
-        index=True,
     )
     revision: Mapped[int] = mapped_column(Integer)
     document: Mapped[dict[str, JsonValue]] = mapped_column(portable_json())

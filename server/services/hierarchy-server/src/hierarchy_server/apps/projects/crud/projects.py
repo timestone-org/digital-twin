@@ -1,15 +1,22 @@
 """提供层级图项目与历史版本的数据访问操作。"""
 
 from collections.abc import Mapping
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from pydantic import JsonValue
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from hierarchy_server.apps.projects.models.projects import Project, Version
 from hierarchy_server.apps.projects.schemas.projects import HISTORY_LIMIT
-from lib.db import icontains_ci, insert_if_absent, update_matching
+from lib.db import (
+    dialect_name_of,
+    icontains_ci,
+    insert_if_absent,
+    update_matching,
+)
 
 
 async def find_project(
@@ -20,6 +27,23 @@ async def find_project(
         select(Project).where(
             Project.id == project_id, Project.owner_id == owner
         )
+    )
+
+
+async def project_exists(
+    session: AsyncSession, owner: UUID, project_id: UUID
+) -> bool:
+    """检查指定账号是否拥有该项目而不加载图文档内容。
+
+    Args: session, owner, project_id。
+    """
+    return (
+        await session.scalar(
+            select(Project.id).where(
+                Project.id == project_id, Project.owner_id == owner
+            )
+        )
+        is not None
     )
 
 
@@ -69,42 +93,73 @@ async def insert_project(
 
 async def replace_project(
     session: AsyncSession,
-    project: Project,
+    owner: UUID,
+    project_id: UUID,
     revision: int,
     values: Mapping[str, object],
-) -> bool:
-    """按版本号条件更新项目并返回是否更新成功。
+) -> datetime | None:
+    """按版本号条件更新项目并返回最新更新时间。
 
-    Args: session, project, revision, values。
+    Args: session, owner, project_id, revision, values。
     """
-    updated = await update_matching(
-        session,
-        Project,
-        (
-            Project.id == project.id,
-            Project.owner_id == project.owner_id,
-            Project.revision == revision,
-        ),
-        values,
+    conditions = (
+        Project.id == project_id,
+        Project.owner_id == owner,
+        Project.revision == revision,
     )
-    return updated > 0
+    if dialect_name_of(session) == "postgresql":
+        statement = (
+            update(Project)
+            .where(*conditions)
+            .values(**dict(values))
+            .returning(Project.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        return await session.scalar(statement)
+    updated = await update_matching(session, Project, conditions, values)
+    if updated == 0:
+        return None
+    return await session.scalar(
+        select(Project.updated_at).where(
+            Project.id == project_id, Project.owner_id == owner
+        )
+    )
 
 
-async def append_version(session: AsyncSession, project: Project) -> None:
-    """追加项目当前快照并裁剪超限历史版本。Args: session, project。"""
+async def append_version_snapshot(
+    session: AsyncSession,
+    *,
+    project_id: UUID,
+    revision: int,
+    document: dict[str, JsonValue],
+) -> None:
+    """按给定文档快照追加历史版本并裁剪超限版本。
+
+    Args: session, project_id, revision, document。
+    """
     session.add(
         Version(
-            project_id=project.id,
-            revision=project.revision,
-            document=project.document,
+            project_id=project_id,
+            revision=revision,
+            document=document,
         )
     )
     await session.flush()
     await session.execute(
         delete(Version).where(
-            Version.project_id == project.id,
-            Version.revision <= project.revision - HISTORY_LIMIT,
+            Version.project_id == project_id,
+            Version.revision <= revision - HISTORY_LIMIT,
         )
+    )
+
+
+async def append_version(session: AsyncSession, project: Project) -> None:
+    """追加项目当前快照并裁剪超限历史版本。Args: session, project。"""
+    await append_version_snapshot(
+        session,
+        project_id=project.id,
+        revision=project.revision,
+        document=project.document,
     )
 
 
