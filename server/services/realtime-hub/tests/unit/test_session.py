@@ -223,7 +223,7 @@ async def test_subscribe_binds_the_connection_and_acks() -> None:
         connection, {"action": "subscribe", "topic": "opcua:1", "req_id": "c1"}
     )
     assert sent[-1] == {"type": TYPE_ACK, "req_id": "c1", "action": "subscribe"}
-    assert await connections.subscribers("opcua:1") == (connection,)
+    assert connections.subscribers("opcua:1") == (connection,)
 
 
 async def test_a_denied_subscribe_only_returns_an_error_frame() -> None:
@@ -234,7 +234,7 @@ async def test_a_denied_subscribe_only_returns_an_error_frame() -> None:
         connection, {"action": "subscribe", "topic": "opcua:404"}
     )
     assert sent[-1]["type"] == TYPE_ERROR
-    assert await connections.subscribers("opcua:404") == ()
+    assert connections.subscribers("opcua:404") == ()
 
 
 class BrokenRegistry(FakeRegistry):
@@ -260,7 +260,7 @@ async def test_a_db_blip_on_subscribe_is_an_error_frame_not_a_disconnect() -> (
         sent[-1]["type"],
         sent[-1]["code"],
         sent[-1]["req_id"],
-        await connections.subscribers("opcua:1"),
+        connections.subscribers("opcua:1"),
     ) == (TYPE_ERROR, DependencyUnavailable.code, "c", ())
 
 
@@ -279,7 +279,7 @@ async def test_a_failed_journal_write_leaves_no_live_subscription() -> None:
         connection, {"action": "subscribe", "topic": "opcua:1"}
     )
 
-    assert (sent[-1]["type"], await connections.subscribers("opcua:1")) == (
+    assert (sent[-1]["type"], connections.subscribers("opcua:1")) == (
         TYPE_ERROR,
         (),
     )
@@ -309,7 +309,7 @@ async def test_unsubscribe_is_idempotent() -> None:
         connection, {"action": "unsubscribe", "topic": "opcua:1"}
     )
     assert sent[-1]["type"] == TYPE_ACK
-    assert await connections.subscribers("opcua:1") == ()
+    assert connections.subscribers("opcua:1") == ()
 
 
 async def test_reauth_replaces_the_codes_and_the_deadline() -> None:
@@ -337,7 +337,7 @@ async def test_reauth_drops_subscriptions_that_no_longer_qualify() -> None:
     await service.dispatch(
         connection, {"action": "reauth", "token": _token(codes=("other:x",))}
     )
-    assert await connections.subscribers("opcua:1") == ()
+    assert connections.subscribers("opcua:1") == ()
     revoked = [item for item in sent if item.get("event") == "unsubscribed"]
     assert len(revoked) == 1
     assert revoked[0]["reason"] == "permission_revoked"
@@ -493,7 +493,7 @@ async def test_reauth_for_a_deactivated_account_drops_all_topics() -> None:
     assert (
         sent[-1]["type"],
         connection.codes,
-        await connections.subscribers("opcua:1"),
+        connections.subscribers("opcua:1"),
     ) == (TYPE_ERROR, frozenset(), ())
 
 
@@ -528,7 +528,7 @@ async def test_reauth_does_not_extend_expiry_when_revoke_fails() -> None:
     assert sent[-1]["code"] == DependencyUnavailable.code
     assert connection.expires_at == original_expiry
     assert not connection.credential_changed.is_set()
-    assert await connections.subscribers("opcua:1") == (connection,)
+    assert connections.subscribers("opcua:1") == (connection,)
 
 
 async def test_reauth_foreign_deactivated_token_keeps_current_session() -> None:
@@ -560,7 +560,7 @@ async def test_reauth_foreign_deactivated_token_keeps_current_session() -> None:
     assert sent[-1]["type"] == TYPE_ERROR
     assert sent[-1]["code"] == AuthenticationRejected.code
     assert connection.codes == frozenset({"opcua:view"})
-    assert await connections.subscribers("opcua:1") == (connection,)
+    assert connections.subscribers("opcua:1") == (connection,)
     assert not any(item.get("event") == "unsubscribed" for item in sent)
 
 
@@ -651,7 +651,7 @@ async def test_a_failed_connected_frame_leaves_nothing_registered() -> None:
 
     with pytest.raises(ConnectionError):
         await service.open(_handshake(), send=send, send_frame=_discard_frame)
-    assert await connections.all_connections() == ()
+    assert connections.all_connections() == ()
 
 
 async def test_a_cancelled_connected_frame_is_still_rolled_back() -> None:
@@ -674,6 +674,4 @@ async def test_a_cancelled_connected_frame_is_still_rolled_back() -> None:
     async with asyncio.TaskGroup() as group:
         group.create_task(open_until_cancelled())
         await is_sending.wait()
-        async with connections._lock:
-            await asyncio.sleep(0.05)
-    assert await connections.all_connections() == ()
+    assert connections.all_connections() == ()

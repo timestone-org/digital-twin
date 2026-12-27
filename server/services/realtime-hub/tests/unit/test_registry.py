@@ -295,8 +295,8 @@ async def test_revoke_unbinds_local_subscribers_and_broadcasts_control() -> (
         send=send,
         send_frame=send_frame,
     )
-    await connections.add(conn)
-    await connections.bind(conn.id, TOPIC)
+    connections.add(conn)
+    connections.bind(conn.id, TOPIC)
 
     pubsub = _RecordingPubSub()
     registry = TopicRegistry(
@@ -311,7 +311,7 @@ async def test_revoke_unbinds_local_subscribers_and_broadcasts_control() -> (
     removed = await registry.revoke(topic=TOPIC)
 
     assert removed is True
-    assert await connections.subscribers(TOPIC) == ()
+    assert connections.subscribers(TOPIC) == ()
     assert sent == [
         {
             "type": "system",

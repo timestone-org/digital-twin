@@ -109,7 +109,7 @@ async def _run_deadline(
         send_frame=send_frame,
     )
     connections = ConnectionRegistry()
-    await connections.add(connection)
+    connections.add(connection)
     session = RefreshingSession(refreshed_expires_at)
     container = cast(
         "Container",
@@ -177,7 +177,7 @@ async def test_short_ttl_60s_waits_half_ttl_before_prompting_reauth() -> None:
         send_frame=send_frame,
     )
     connections = ConnectionRegistry()
-    await connections.add(connection)
+    connections.add(connection)
     container = cast(
         "Container",
         type(

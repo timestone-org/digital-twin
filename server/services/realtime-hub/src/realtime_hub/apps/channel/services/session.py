@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from anyio import CancelScope
-
 from lib.auth import JwtCodec, TokenError
 from lib.errors import AppError, DependencyUnavailable
 from lib.logging import get_logger
@@ -157,7 +155,7 @@ class SessionService:
 
     async def has_room(self, handshake: Handshake) -> bool:
         """判断握手请求当前是否有可用连接名额。Args: handshake。"""
-        return await self._connections.has_room(handshake.grant, self._quota)
+        return self._connections.has_room(handshake.grant, self._quota)
 
     async def open(
         self,
@@ -177,7 +175,7 @@ class SessionService:
             grant=handshake.grant,
             reauth_lead_s=handshake.reauth_lead_s,
         )
-        is_added = await self._connections.add(connection, quota=self._quota)
+        is_added = self._connections.add(connection, quota=self._quota)
         if not is_added:
             raise AnonymousQuotaExceeded("公开链接的并发连接数已达上限")
         try:
@@ -190,14 +188,13 @@ class SessionService:
                 }
             )
         except BaseException:
-            with CancelScope(shield=True):
-                await self._connections.remove(connection.id)
+            self._connections.remove(connection.id)
             raise
         return connection
 
     async def close(self, connection_id: uuid.UUID) -> None:
         """注销连接并清理其订阅记录。Args: connection_id。"""
-        await self._connections.remove(connection_id)
+        self._connections.remove(connection_id)
         await self._journal.forget_all(connection_id)
 
     async def dispatch(
@@ -263,7 +260,7 @@ class SessionService:
             user_id=connection.user_id,
             topic=topic,
         )
-        await self._connections.bind(connection.id, topic, alias=alias)
+        self._connections.bind(connection.id, topic, alias=alias)
 
     async def _unsubscribe(self, connection: Connection, topic: str) -> None:
         """取消连接对指定主题的订阅。Args: connection, topic。"""
@@ -271,7 +268,7 @@ class SessionService:
         actual = (
             grant.topic if grant is not None and topic == grant.alias else topic
         )
-        await self._connections.unbind(connection.id, actual)
+        self._connections.unbind(connection.id, actual)
         await self._journal.forget(connection_id=connection.id, topic=actual)
 
     async def _reauth(self, connection: Connection, token: object) -> None:
@@ -322,7 +319,7 @@ class SessionService:
             topics=frozenset(connection.topics), codes=effective_codes
         )
         for topic in sorted(denied):
-            await self._connections.unbind(connection.id, topic)
+            self._connections.unbind(connection.id, topic)
             await self._journal.forget(connection_id=connection.id, topic=topic)
             await connection.send(
                 {

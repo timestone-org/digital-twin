@@ -86,8 +86,8 @@ async def test_a_message_reaches_only_that_topics_subscribers() -> None:
     subscriber = _connection(wanted)
     bystander = _connection(other)
     for item, topic in ((subscriber, "opcua:1"), (bystander, "opcua:2")):
-        await connections.add(item)
-        await connections.bind(item.id, topic)
+        connections.add(item)
+        connections.bind(item.id, topic)
 
     await _drain(_listener([{"topic": "opcua:1", "seq": 1}], connections))
 
@@ -102,8 +102,8 @@ async def test_a_broken_socket_does_not_stop_the_others() -> None:
     good = _connection(alive)
     dead = _connection([], is_broken=True)
     for item in (good, dead):
-        await connections.add(item)
-        await connections.bind(item.id, "opcua:1")
+        connections.add(item)
+        connections.bind(item.id, "opcua:1")
 
     await _drain(_listener([{"topic": "opcua:1", "seq": 7}], connections))
 
@@ -115,8 +115,8 @@ async def test_an_envelope_without_a_topic_is_skipped() -> None:
     connections = ConnectionRegistry()
     sink: list[dict[str, object]] = []
     item = _connection(sink)
-    await connections.add(item)
-    await connections.bind(item.id, "opcua:1")
+    connections.add(item)
+    connections.bind(item.id, "opcua:1")
 
     await _drain(
         _listener([{"seq": 1}, {"topic": "opcua:1", "seq": 2}], connections)
@@ -130,8 +130,8 @@ async def test_starting_twice_is_idempotent() -> None:
     connections = ConnectionRegistry()
     sink: list[dict[str, object]] = []
     item = _connection(sink)
-    await connections.add(item)
-    await connections.bind(item.id, "opcua:1")
+    connections.add(item)
+    connections.bind(item.id, "opcua:1")
     listener = _listener([{"topic": "opcua:1", "seq": 1}], connections)
     await listener.start()
     await listener.start()
@@ -151,8 +151,8 @@ async def test_an_aliased_connection_sees_its_own_topic_name() -> None:
     connections = ConnectionRegistry()
     sink: list[dict[str, object]] = []
     item = _connection(sink)
-    await connections.add(item)
-    await connections.bind(item.id, "dashboard:d1", alias="public:tok-1")
+    connections.add(item)
+    connections.bind(item.id, "dashboard:d1", alias="public:tok-1")
 
     await _drain(_listener([{"topic": "dashboard:d1", "seq": 3}], connections))
 
@@ -168,10 +168,10 @@ async def test_topic_revoked_control_unbinds_and_notifies_without_leaking() -> (
     anon_sink: list[dict[str, object]] = []
     auth_conn = _connection(auth_sink)
     anon_conn = _connection(anon_sink)
-    await connections.add(auth_conn)
-    await connections.add(anon_conn)
-    await connections.bind(auth_conn.id, "dashboard:d1")
-    await connections.bind(anon_conn.id, "dashboard:d1", alias="public:tok-1")
+    connections.add(auth_conn)
+    connections.add(anon_conn)
+    connections.bind(auth_conn.id, "dashboard:d1")
+    connections.bind(anon_conn.id, "dashboard:d1", alias="public:tok-1")
 
     script: list[dict[str, Any]] = [
         {
@@ -183,7 +183,7 @@ async def test_topic_revoked_control_unbinds_and_notifies_without_leaking() -> (
     ]
     await _drain(_listener(script, connections))
 
-    assert await connections.subscribers("dashboard:d1") == ()
+    assert connections.subscribers("dashboard:d1") == ()
     assert auth_sink == [
         {
             "type": "system",
@@ -275,8 +275,8 @@ async def test_a_stalled_socket_is_dropped_instead_of_stalling_the_replica(
     stalled.send_frame = never_drains
     stalled.close = close
     for item in (good, stalled):
-        await connections.add(item)
-        await connections.bind(item.id, "test:1")
+        connections.add(item)
+        connections.bind(item.id, "test:1")
     listener = _listener(script, connections)
 
     await listener.start()
@@ -287,7 +287,7 @@ async def test_a_stalled_socket_is_dropped_instead_of_stalling_the_replica(
     finally:
         await listener.stop()
 
-    assert (alive, await connections.subscribers("test:1"), closed) == (
+    assert (alive, connections.subscribers("test:1"), closed) == (
         script,
         (good,),
         [fanout.CLOSE_TRY_AGAIN],
@@ -320,8 +320,8 @@ async def test_a_briefly_stalled_socket_still_gets_its_close_frame(
 
     stalled.send_frame = stuck_until_drained
     stalled.close = close_after_drain
-    await connections.add(stalled)
-    await connections.bind(stalled.id, "test:1")
+    connections.add(stalled)
+    connections.bind(stalled.id, "test:1")
     listener = _listener([{"topic": "test:1", "seq": 1}], connections)
 
     await listener.start()
@@ -363,8 +363,8 @@ async def test_stop_cancels_pending_slow_closes(
 
     stalled.send_frame = never_drains
     stalled.close = never_closes
-    await connections.add(stalled)
-    await connections.bind(stalled.id, "test:1")
+    connections.add(stalled)
+    connections.bind(stalled.id, "test:1")
     listener = _listener([{"topic": "test:1", "seq": 1}], connections)
     await listener.start()
     async with asyncio.timeout(1):
@@ -419,8 +419,8 @@ async def test_a_sub_timeout_slow_consumer_does_not_block_fast_subscribers(
     fast.send_frame = fast_send
     other.send_frame = other_send
     for item, topic in ((slow, "test:1"), (fast, "test:1"), (other, "test:2")):
-        await connections.add(item)
-        await connections.bind(item.id, topic)
+        connections.add(item)
+        connections.bind(item.id, topic)
     listener = _listener(script, connections)
 
     await listener.start()
@@ -480,8 +480,8 @@ async def test_overflowed_slow_consumer_is_evicted_without_blocking_fast(
     slow.close = slow_close
     fast.send_frame = fast_send
     for item in (slow, fast):
-        await connections.add(item)
-        await connections.bind(item.id, "test:1")
+        connections.add(item)
+        connections.bind(item.id, "test:1")
     listener = _listener(script, connections)
 
     await listener.start()
@@ -493,7 +493,7 @@ async def test_overflowed_slow_consumer_is_evicted_without_blocking_fast(
         await listener.stop()
 
     assert fast_frames == script
-    assert await connections.subscribers("test:1") == (fast,)
+    assert connections.subscribers("test:1") == (fast,)
     assert slow.credential_changed.is_set()
     assert events == ["writer_cancelled", f"close:{fanout.CLOSE_TRY_AGAIN}"]
 
@@ -518,8 +518,8 @@ async def test_frames_within_one_connection_arrive_in_strict_fifo_order() -> (
             done.set()
 
     connection.send_frame = yielding_send
-    await connections.add(connection)
-    await connections.bind(connection.id, "test:1")
+    connections.add(connection)
+    connections.bind(connection.id, "test:1")
     listener = _listener(script, connections)
 
     await listener.start()
@@ -546,8 +546,8 @@ async def test_removing_a_connection_cancels_its_writer_task() -> None:
         delivered.set()
 
     connection.send_frame = notify_send
-    await connections.add(connection)
-    await connections.bind(connection.id, "test:1")
+    connections.add(connection)
+    connections.bind(connection.id, "test:1")
     listener = _listener([{"topic": "test:1", "seq": 1}], connections)
 
     await listener.start()
@@ -555,7 +555,7 @@ async def test_removing_a_connection_cancels_its_writer_task() -> None:
         async with asyncio.timeout(1):
             await delivered.wait()
         writer_task = listener._writers[connection.id].task
-        await connections.remove(connection.id)
+        connections.remove(connection.id)
         async with asyncio.timeout(1):
             await asyncio.gather(writer_task, return_exceptions=True)
         await asyncio.sleep(0)
@@ -583,8 +583,8 @@ async def test_broken_socket_is_removed_and_cleans_up_its_writer() -> None:
 
     good.send_frame = notify_good
     for item in (good, dead):
-        await connections.add(item)
-        await connections.bind(item.id, "opcua:1")
+        connections.add(item)
+        connections.bind(item.id, "opcua:1")
     listener = _listener(
         [{"topic": "opcua:1", "seq": 1}, {"topic": "opcua:1", "seq": 2}],
         connections,
@@ -594,7 +594,7 @@ async def test_broken_socket_is_removed_and_cleans_up_its_writer() -> None:
     try:
         async with asyncio.timeout(1):
             await delivered.wait()
-        assert await connections.get(dead.id) is None
+        assert connections.get(dead.id) is None
         assert dead.credential_changed.is_set()
         assert dead.id not in listener._writers
     finally:
@@ -621,13 +621,13 @@ async def test_overflowed_consumer_without_close_port_still_evicts_cleanly(
         await asyncio.Event().wait()
 
     slow.send_frame = never_drains
-    await connections.add(slow)
-    await connections.bind(slow.id, "test:1")
+    connections.add(slow)
+    connections.bind(slow.id, "test:1")
     listener = _listener(script, connections)
 
     await _drain(listener)
 
-    assert await connections.get(slow.id) is None
+    assert connections.get(slow.id) is None
     assert listener._writers == {}
     assert listener._writer_tasks == set()
     assert listener._closing == set()
@@ -641,18 +641,18 @@ async def test_deliver_skips_connection_removed_before_writer_creation() -> (
     class VanishingRegistry(ConnectionRegistry):
         """在返回订阅快照前移除连接的注册表替身。"""
 
-        async def subscribers(self, topic: str) -> tuple[Connection, ...]:
+        def subscribers(self, topic: str) -> tuple[Connection, ...]:
             """返回快照并同步移除其中连接。Args: topic。"""
-            snapshot = await super().subscribers(topic)
+            snapshot = super().subscribers(topic)
             for item in snapshot:
-                await self.remove(item.id)
+                self.remove(item.id)
             return snapshot
 
     connections = VanishingRegistry()
     received: list[dict[str, object]] = []
     connection = _connection(received)
-    await connections.add(connection)
-    await connections.bind(connection.id, "test:1")
+    connections.add(connection)
+    connections.bind(connection.id, "test:1")
     listener = _listener([{"topic": "test:1", "seq": 1}], connections)
 
     await _drain(listener)
@@ -679,8 +679,8 @@ async def test_stop_cancels_all_active_writers_without_leaking() -> None:
             raise
 
     stalled.send_frame = blocked_send
-    await connections.add(stalled)
-    await connections.bind(stalled.id, "test:1")
+    connections.add(stalled)
+    connections.bind(stalled.id, "test:1")
     listener = _listener([{"topic": "test:1", "seq": 1}], connections)
     await listener.start()
     async with asyncio.timeout(1):
@@ -743,10 +743,10 @@ async def test_aliased_connection_receives_rewritten_topic_despite_slow_peer(
 
     slow.send_frame = slow_send
     aliased.send_frame = aliased_send
-    await connections.add(slow)
-    await connections.bind(slow.id, "dashboard:d1")
-    await connections.add(aliased)
-    await connections.bind(aliased.id, "dashboard:d1", alias="public:tok-9")
+    connections.add(slow)
+    connections.bind(slow.id, "dashboard:d1")
+    connections.add(aliased)
+    connections.bind(aliased.id, "dashboard:d1", alias="public:tok-9")
     listener = _listener(
         [
             {"topic": "dashboard:d1", "seq": 1},

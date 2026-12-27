@@ -128,7 +128,7 @@ class FanoutListener:
 
     async def _resync_clients(self) -> None:
         """关闭本副本当前全部连接以促使客户端重订。"""
-        connections = await self._connections.all_connections()
+        connections = self._connections.all_connections()
         await asyncio.gather(
             *(
                 self._close_for_resync(item, CLOSE_TIMEOUT_S)
@@ -144,7 +144,7 @@ class FanoutListener:
         if close is None:
             return
         writer = self._pop_writer(connection.id)
-        await self._connections.remove(connection.id)
+        self._connections.remove(connection.id)
         try:
             if writer is not None:
                 await asyncio.gather(writer.task, return_exceptions=True)
@@ -166,7 +166,7 @@ class FanoutListener:
         ):
             await self._handle_topic_revoked(topic)
             return
-        targets = await self._connections.subscribers(topic)
+        targets = self._connections.subscribers(topic)
         if not targets:
             return
         allowed = _target_ids(envelope)
@@ -187,7 +187,7 @@ class FanoutListener:
 
     async def _handle_topic_revoked(self, topic: str) -> None:
         """处理主题注销事件并向原订阅连接发送退订通知。Args: topic。"""
-        unbound = await self._connections.unbind_topic(topic)
+        unbound = self._connections.unbind_topic(topic)
         if not unbound:
             return
         frame_cache: dict[str, str] = {}
@@ -302,7 +302,7 @@ class FanoutListener:
             if writer is not None and writer.task is not asyncio.current_task()
             else None
         )
-        is_removed = await self._connections.remove(connection.id)
+        is_removed = self._connections.remove(connection.id)
         if not is_removed:
             return
         _logger.warning(
@@ -318,7 +318,7 @@ class FanoutListener:
     ) -> None:
         """摘除发送异常的失效连接。Args: connection, error。"""
         self._pop_writer(connection.id)
-        is_removed = await self._connections.remove(connection.id)
+        is_removed = self._connections.remove(connection.id)
         if not is_removed:
             return
         connection.credential_changed.set()

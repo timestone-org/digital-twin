@@ -112,7 +112,7 @@ class TopicRegistry:
         """解绑本副本上订阅该主题的连接并发送通知。Args: topic。"""
         if self._connections is None:
             return
-        unbound = await self._connections.unbind_topic(topic)
+        unbound = self._connections.unbind_topic(topic)
         if not unbound:
             return
         await asyncio.gather(

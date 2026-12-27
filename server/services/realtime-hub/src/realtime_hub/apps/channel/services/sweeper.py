@@ -78,7 +78,7 @@ class PublicConnectionSweeper:
 
     async def sweep_once(self) -> int:
         """执行一轮匿名连接复核并返回关闭数量。"""
-        anonymous = await self._connections.anonymous()
+        anonymous = self._connections.anonymous()
         if not anonymous:
             return 0
         now = utcnow()
@@ -118,7 +118,7 @@ class PublicConnectionSweeper:
         """摘除并限时关闭匿名连接。Args: connection, code。"""
         if connection.close is None:
             return 0
-        removed = await self._connections.remove(connection.id)
+        removed = self._connections.remove(connection.id)
         if not removed:
             return 0
         try:
