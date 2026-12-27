@@ -60200,7 +60200,7 @@
     },
     "/api/v1/platform/report-api-connections/{connection_id}": {
       "delete": {
-        "description": "删除在线管理的连接。Args: connection_id, session, gate。",
+        "description": "删除在线管理的连接。Args: connection_id, session, caller。",
         "operationId": "delete_api_connection_api_v1_platform_report_api_connections__connection_id__delete",
         "parameters": [
           {
@@ -60211,22 +60211,6 @@
               "format": "uuid",
               "title": "Connection Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -60251,7 +60235,7 @@
         ]
       },
       "patch": {
-        "description": "按乐观版本更新连接配置。\n\nArgs: connection_id, payload, session, container, gate。",
+        "description": "按乐观版本更新连接配置。\n\nArgs: connection_id, payload, session, container, caller。",
         "operationId": "update_api_connection_api_v1_platform_report_api_connections__connection_id__patch",
         "parameters": [
           {
@@ -60262,22 +60246,6 @@
               "format": "uuid",
               "title": "Connection Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -61042,7 +61010,7 @@
     },
     "/api/v1/platform/report-schedules/{schedule_id}": {
       "delete": {
-        "description": "删除报告定时规则。Args: schedule_id, session, gate。",
+        "description": "删除报告定时规则。Args: schedule_id, session, caller。",
         "operationId": "delete_schedule_api_v1_platform_report_schedules__schedule_id__delete",
         "parameters": [
           {
@@ -61053,22 +61021,6 @@
               "format": "uuid",
               "title": "Schedule Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -61093,7 +61045,7 @@
         ]
       },
       "put": {
-        "description": "更新报告定时规则。Args: schedule_id, payload, session, gate。",
+        "description": "更新报告定时规则。Args: schedule_id, payload, session, caller。",
         "operationId": "update_schedule_api_v1_platform_report_schedules__schedule_id__put",
         "parameters": [
           {
@@ -61104,22 +61056,6 @@
               "format": "uuid",
               "title": "Schedule Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -61290,7 +61226,7 @@
     },
     "/api/v1/platform/report-templates/{template_id}": {
       "delete": {
-        "description": "删除报告模板。Args: template_id, session, gate。",
+        "description": "删除报告模板。Args: template_id, session, caller。",
         "operationId": "delete_template_api_v1_platform_report_templates__template_id__delete",
         "parameters": [
           {
@@ -61301,22 +61237,6 @@
               "format": "uuid",
               "title": "Template Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -61383,7 +61303,7 @@
         ]
       },
       "put": {
-        "description": "更新报告模板配置。Args: template_id, payload, session, gate。",
+        "description": "更新报告模板配置。Args: template_id, payload, session, caller。",
         "operationId": "update_template_api_v1_platform_report_templates__template_id__put",
         "parameters": [
           {
@@ -61394,22 +61314,6 @@
               "format": "uuid",
               "title": "Template Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -61453,7 +61357,7 @@
     },
     "/api/v1/platform/report-templates/{template_id}:preview": {
       "post": {
-        "description": "试算并返回报告模板预览结果。\n\nArgs: template_id, payload, session, _gate, container。",
+        "description": "试算并返回报告模板预览结果。\n\nArgs: template_id, payload, session, _caller, container。",
         "operationId": "preview_template_api_v1_platform_report_templates__template_id__preview_post",
         "parameters": [
           {
@@ -61464,22 +61368,6 @@
               "format": "uuid",
               "title": "Template Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -61523,7 +61411,7 @@
     },
     "/api/v1/platform/report-templates:import": {
       "post": {
-        "description": "发起已上传 Word 文档的异步导入任务。Args: payload, session, gate。",
+        "description": "发起已上传 Word 文档的异步导入任务。Args: payload, session, context。",
         "operationId": "import_document_api_v1_platform_report_templates_import_post",
         "parameters": [
           {
@@ -61583,26 +61471,8 @@
     },
     "/api/v1/platform/report-templates:upload-ticket": {
       "post": {
-        "description": "签发 Word 模板直传凭证。Args: payload, gate。",
+        "description": "签发 Word 模板直传凭证。Args: payload, store, caller。",
         "operationId": "issue_ticket_api_v1_platform_report_templates_upload_ticket_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -61643,26 +61513,8 @@
     },
     "/api/v1/platform/report-templates:validate": {
       "post": {
-        "description": "校验报告模板定义合法性。Args: payload, _gate。",
+        "description": "校验报告模板定义合法性。Args: payload, _caller。",
         "operationId": "validate_api_v1_platform_report_templates_validate_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {

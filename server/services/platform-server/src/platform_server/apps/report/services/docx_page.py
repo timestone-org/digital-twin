@@ -9,7 +9,10 @@ from docx.enum.section import WD_ORIENT
 from docx.shared import Cm
 from docx.text.paragraph import Paragraph
 
-from platform_server.apps.report.schemas.document import PageSettings
+from platform_server.apps.report.schemas.document import (
+    PAGE_SIZES_CM,
+    PageSettings,
+)
 from platform_server.apps.report.services.ooxml import (
     append_xml,
     sanitize_xml_text,
@@ -21,13 +24,6 @@ from platform_server.apps.report.services.watermark import watermark_xml
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 # 页眉页脚占位符匹配模式
 _HEADER_TOKEN = re.compile(r"\{\{\s*(page|total_pages|period)\s*\}\}")
-
-_PAPERS = {  # 预设纸张尺寸（厘米）
-    "A4": (21.0, 29.7),
-    "A3": (29.7, 42.0),
-    "Letter": (21.59, 27.94),
-    "Legal": (21.59, 35.56),
-}
 
 
 def _append_field(
@@ -87,7 +83,9 @@ def apply_page(
 ) -> None:
     """设置纸张、页眉页脚、水印和正文默认样式。Args: document, page, period。"""
     section = document.sections[0]
-    width, height = _PAPERS.get(page.size, (page.width_cm, page.height_cm))
+    width, height = PAGE_SIZES_CM.get(
+        page.size, (page.width_cm, page.height_cm)
+    )
     if page.orientation == "landscape":
         width, height = max(width, height), min(width, height)
         section.orientation = WD_ORIENT.LANDSCAPE

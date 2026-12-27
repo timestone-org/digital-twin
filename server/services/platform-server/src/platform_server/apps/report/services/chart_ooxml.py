@@ -15,6 +15,9 @@ from platform_server.apps.report.services.chart_theme import (
     GRID_COLOR,
     series_color,
 )
+from platform_server.apps.report.services.docx_blocks import (
+    content_width_emu,
+)
 from platform_server.apps.report.services.ooxml import (
     append_xml,
     sanitize_xml_text,
@@ -269,11 +272,7 @@ def add_chart(
     )
     relation = document.part.relate_to(part, CHART_REL)
     drawing_id = len(document.inline_shapes) + 1
-    width = (
-        int(document.sections[0].page_width or 7_560_000)
-        - int(document.sections[0].left_margin or 0)
-        - int(document.sections[0].right_margin or 0)
-    )
+    width = content_width_emu(document)
     xml = (
         "<w:drawing "
         'xmlns:w="http://schemas.openxmlformats.org/'

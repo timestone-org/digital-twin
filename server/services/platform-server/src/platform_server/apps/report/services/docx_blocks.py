@@ -45,12 +45,16 @@ _DATA_IMAGE = re.compile(  # 受控 data URI 图片匹配模式
 def content_width_emu(document: WordDocument) -> int:
     """计算当前文档正文可用宽度（EMU）。Args: document。"""
     section = document.sections[0]
-    return max(
-        int(Cm(5)),
-        int(section.page_width or Cm(21))
-        - int(section.left_margin or Cm(3.18))
-        - int(section.right_margin or Cm(3.18)),
+    page_width = int(
+        Cm(21) if section.page_width is None else section.page_width
     )
+    left_margin = int(
+        Cm(3.18) if section.left_margin is None else section.left_margin
+    )
+    right_margin = int(
+        Cm(3.18) if section.right_margin is None else section.right_margin
+    )
+    return max(int(Cm(5)), page_width - left_margin - right_margin)
 
 
 def resolve_image_bytes(src: str, images: Mapping[str, bytes]) -> bytes | None:

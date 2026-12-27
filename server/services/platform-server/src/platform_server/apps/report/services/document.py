@@ -13,6 +13,7 @@ from platform_server.apps.report.schemas.collect_source import (
     ReportCollectSource,
 )
 from platform_server.apps.report.schemas.document import (
+    PAGE_SIZES_CM,
     DocumentNode,
     MetricDef,
     PageSettings,
@@ -31,12 +32,6 @@ MAX_DEPTH = 30  # 文档最大嵌套层级
 MAX_NODES = 5000  # 文档最大节点数量
 MAX_BYTES = 1_000_000  # 模板最大体积（字节）
 MAX_EXPRESSION_LENGTH = 2000  # 表达式最大字符数
-_PAGE_SIZES_CM: dict[str, tuple[float, float]] = {  # 预设纸张尺寸（厘米）
-    "A4": (21.0, 29.7),
-    "A3": (29.7, 42.0),
-    "Letter": (21.59, 27.94),
-    "Legal": (21.59, 35.56),
-}
 
 
 def walk_nodes(root: DocumentNode) -> Iterator[tuple[str, DocumentNode]]:
@@ -114,7 +109,7 @@ def metric_order(metrics: list[MetricDef]) -> tuple[str, ...]:
 
 def _page_issues(page: PageSettings) -> list[TemplateIssue]:
     """校验页面尺寸与页边距是否留出可用正文区域。Args: page。"""
-    width, height = _PAGE_SIZES_CM.get(
+    width, height = PAGE_SIZES_CM.get(
         page.size, (page.width_cm, page.height_cm)
     )
     if page.orientation == "landscape":
@@ -140,17 +135,20 @@ def _page_issues(page: PageSettings) -> list[TemplateIssue]:
     return issues
 
 
-def validate_template(template: TemplateBody) -> ValidationOut:
-    """校验模板结构、页面设置及所有指标与数据来源引用。Args: template。"""
+def validate_template(
+    template: TemplateBody, *, dumped: dict[str, object] | None = None
+) -> ValidationOut:
+    """校验模板结构、页面设置及所有指标与数据来源引用。
+
+    Args: template, dumped。
+    """
     issues: list[TemplateIssue] = []
     try:
         if template.doc_json.type != "doc":
             raise ValueError("文档根节点必须为 doc")
         nodes = list(walk_nodes(template.doc_json))
-        if (
-            len(json.dumps(template.model_dump(), ensure_ascii=False).encode())
-            > MAX_BYTES
-        ):
+        serialized = template.model_dump() if dumped is None else dumped
+        if len(json.dumps(serialized, ensure_ascii=False).encode()) > MAX_BYTES:
             raise ValueError("模板体积超过上限")
         issues.extend(_page_issues(template.page_json))
         metric_order(template.metrics)

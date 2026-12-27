@@ -488,7 +488,6 @@ def _report_consumers(
         stream=container.stream,
         store=container.object_store,
         consumer=settings.app_instance,
-        connections=settings.report_connections,
         collect_ports=CollectPorts(
             snapshots=container.snapshots,
             history=container.history,

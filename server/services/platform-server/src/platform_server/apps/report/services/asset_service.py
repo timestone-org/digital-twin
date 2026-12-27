@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from PIL import Image, UnidentifiedImageError
 
-from lib.objectstore import ObjectStore
+from lib.objectstore import ObjectNotFound, ObjectStore
 from platform_server.apps.report.errors import ReportInvalid, ReportNotFound
 from platform_server.apps.report.schemas.jobs import ReportAssetUploadOut
 from platform_server.settings import API_PREFIX
@@ -110,9 +110,10 @@ async def load_image(store: ObjectStore, asset_key: str) -> LoadedAsset:
     if not is_valid_asset_key(asset_key):
         raise ReportNotFound("图片资源不存在")
     object_key = f"{ASSET_PREFIX}{asset_key}"
-    if await store.stat(object_key) is None:
-        raise ReportNotFound("图片资源不存在")
-    payload = await store.get_bytes(object_key)
+    try:
+        payload = await store.get_bytes(object_key)
+    except ObjectNotFound as error:
+        raise ReportNotFound("图片资源不存在") from error
     ext = asset_key.rsplit(".", 1)[-1]
     return LoadedAsset(
         payload=payload,

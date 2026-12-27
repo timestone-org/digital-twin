@@ -10,6 +10,13 @@ from platform_server.apps.report.schemas.common import (
     Label,
 )
 
+PAGE_SIZES_CM: dict[str, tuple[float, float]] = {  # 预设纸张尺寸（厘米）
+    "A4": (21.0, 29.7),
+    "A3": (29.7, 42.0),
+    "Letter": (21.59, 27.94),
+    "Legal": (21.59, 35.56),
+}
+
 
 class DocumentMark(InputModel):
     """富文本标记。"""

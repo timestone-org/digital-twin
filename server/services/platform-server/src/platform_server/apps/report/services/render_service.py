@@ -30,7 +30,6 @@ from platform_server.apps.report.errors import (
     ReportUnavailable,
 )
 from platform_server.apps.report.models import ReportRender
-from platform_server.apps.report.schemas.common import Granularity
 from platform_server.apps.report.schemas.jobs import (
     ImportResultOut,
     LatestRenderOut,
@@ -99,9 +98,10 @@ async def start_render(
     session: AsyncSession, payload: RenderCreateIn, context: RenderContext
 ) -> RenderOut:
     """校验模板与报告期并创建报告生成任务。Args: session, payload, context。"""
-    cached = await cached_request(
-        session, payload.model_dump(mode="json"), context, "render"
+    identity = request_identity(
+        payload.model_dump(mode="json"), context, "render"
     )
+    cached = await _lookup_cached(session, identity)
     if cached is not None:
         return cached
     if await renders.active_count(session) >= MAX_PENDING_RENDERS:
@@ -112,7 +112,8 @@ async def start_render(
     body = TemplateBody.model_validate(template.body_json)
     if payload.granularity:
         body.granularity = payload.granularity
-    require_valid(body)
+    dumped = body.model_dump()
+    require_valid(body, dumped=dumped)
     try:
         parse_period(payload.period, body.granularity)
     except ValueError as error:
@@ -122,24 +123,24 @@ async def start_render(
         period=payload.period,
         granularity=body.granularity,
         timezone=context.timezone,
-        snapshot_json=body.model_dump(),
+        snapshot_json=dumped,
         traceparent=current_traceparent(),
         created_by=context.actor,
         kind="render",
     )
-    return await _save_request(
-        session, row, payload.model_dump(mode="json"), context
-    )
+    return await _save_request(session, row, identity, context)
 
 
 async def _save_request(
     session: AsyncSession,
     row: ReportRender,
-    payload: dict[str, object],
+    identity: tuple[str, str] | None,
     context: RenderContext,
 ) -> RenderOut:
-    """持久化任务请求并安排提交后投递。Args: session, row, payload, context。"""
-    identity = request_identity(payload, context, row.kind)
+    """持久化任务请求并安排提交后投递。
+
+    Args: session, row, identity, context。
+    """
     if identity is not None:
         row.request_key, row.request_hash = identity
     try:
@@ -178,17 +179,10 @@ def accepted_output(row: ReportRender) -> RenderOut:
     )
 
 
-async def cached_request(
-    session: AsyncSession,
-    payload: dict[str, object],
-    context: RenderContext,
-    kind: str,
+async def _lookup_cached(
+    session: AsyncSession, identity: tuple[str, str] | None
 ) -> RenderOut | None:
-    """按幂等键查询已存在的任务请求结果。
-
-    Args: session, payload, context, kind。
-    """
-    identity = request_identity(payload, context, kind)
+    """按已计算的幂等标识查询已存在的任务请求结果。Args: session, identity。"""
     if identity is None:
         return None
     request_key, digest = identity
@@ -364,14 +358,16 @@ async def _commit_request_sessions(session: AsyncSession) -> None:
 def _period_sort_key(row: ReportRender) -> tuple[datetime, datetime, str]:
     """计算报告记录用于最新成品筛选的排序键。Args: row。"""
     fallback = row.finished_at or row.created_at
+    if row.granularity not in ("day", "month", "quarter", "year"):
+        return (fallback, fallback, str(row.id))
     try:
         zone = ZoneInfo(row.timezone)
-        gran: Granularity = (
-            row.granularity
-            if row.granularity in ("day", "month", "quarter", "year")
-            else "month"
+        _, until = resolve_window(
+            row.period,
+            row.granularity,
+            zone,
+            WindowOptions(),
         )
-        _, until = resolve_window(row.period, gran, zone, WindowOptions())
     except (ValueError, ZoneInfoNotFoundError):
         until = fallback
     return (until, fallback, str(row.id))
@@ -466,9 +462,8 @@ async def start_import(
     session: AsyncSession, source_key: str, context: RenderContext
 ) -> RenderOut:
     """登记已校验 Word 原件的导入任务。Args: session, source_key, context。"""
-    cached = await cached_request(
-        session, {"object_key": source_key}, context, "import"
-    )
+    identity = request_identity({"object_key": source_key}, context, "import")
+    cached = await _lookup_cached(session, identity)
     if cached is not None:
         return cached
     if await renders.active_count(session) >= MAX_PENDING_RENDERS:
@@ -483,6 +478,4 @@ async def start_import(
         created_by=context.actor,
         object_key=source_key,
     )
-    return await _save_request(
-        session, row, {"object_key": source_key}, context
-    )
+    return await _save_request(session, row, identity, context)

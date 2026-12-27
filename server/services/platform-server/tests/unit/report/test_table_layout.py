@@ -2,7 +2,9 @@
 
 from docx import Document
 from docx.oxml.ns import qn
+from docx.shared import Cm
 
+from platform_server.apps.report.services.docx_blocks import content_width_emu
 from platform_server.apps.report.services.table_layout import format_table
 
 
@@ -34,3 +36,14 @@ def test_shading_and_margins_precede_the_vertical_alignment() -> None:
         if "shd" in names:
             shading, margins = names.index("shd"), names.index("tcMar")
             assert shading < margins < names.index("vAlign")
+
+
+def test_content_width_emu_respects_zero_margins() -> None:
+    """验证正文可用宽度在零页边距时按零计算而不回落默认边距。"""
+    document = Document()
+    section = document.sections[0]
+    section.page_width = Cm(20)
+    section.left_margin = Cm(0)
+    section.right_margin = Cm(0)
+    assert section.page_width is not None
+    assert content_width_emu(document) == int(section.page_width)

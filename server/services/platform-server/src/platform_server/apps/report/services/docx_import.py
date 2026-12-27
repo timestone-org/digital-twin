@@ -5,6 +5,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from dataclasses import dataclass
 from typing import cast
 
 from docx import Document
@@ -85,8 +86,17 @@ def _read_bounded_entry(
     return bytes(chunks)
 
 
-def validate_archive(payload: bytes) -> None:
-    """校验 Word 压缩包体积与安全性，拒绝宏与主动内容。Args: payload。"""
+@dataclass(frozen=True)
+class _InspectedArchive:
+    """一次打开 Word 压缩包校验并提取的元数据与关键部件。"""
+
+    names: tuple[str, ...]
+    document_xml: bytes
+    relationships: tuple[bytes, ...]
+
+
+def _inspect_archive(payload: bytes) -> _InspectedArchive:
+    """一次打开 Word 压缩包完成安全校验并提取关键部件。Args: payload。"""
     if len(payload) > MAX_IMPORT_BYTES:
         raise WordImportInvalid("Word 文件超过 10 MB")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
@@ -98,7 +108,11 @@ def validate_archive(payload: bytes) -> None:
             raise WordImportInvalid("Word 解压后体积超过上限")
         total_read = 0
         content_types: bytes | None = None
+        document_xml: bytes | None = None
+        relationships: list[bytes] = []
+        names: list[str] = []
         for entry in entries:
+            names.append(entry.filename)
             is_rels = entry.filename.endswith(".rels")
             limit = (
                 min(MAX_RELATIONSHIP_BYTES, MAX_EXPANDED_BYTES - total_read)
@@ -118,27 +132,36 @@ def validate_archive(payload: bytes) -> None:
             total_read += len(data)
             if entry.filename == "[Content_Types].xml":
                 content_types = data
-        names = archive.namelist()
-        if "word/document.xml" not in names:
-            raise WordImportInvalid("不是有效的 Word 文档")
-        if any(
-            name.casefold().endswith("vbaproject.bin")
-            or "/activex/" in name.casefold()
-            for name in names
-        ):
-            raise WordImportInvalid("不支持带宏或主动内容的 Word 文档")
-        if (
-            content_types is not None
-            and b"macroenabled" in content_types.lower()
-        ):
-            raise WordImportInvalid("不支持带宏的 Word 文档")
+            elif entry.filename == "word/document.xml":
+                document_xml = data
+            elif is_rels:
+                relationships.append(data)
+    if document_xml is None:
+        raise WordImportInvalid("不是有效的 Word 文档")
+    if any(
+        name.casefold().endswith("vbaproject.bin")
+        or "/activex/" in name.casefold()
+        for name in names
+    ):
+        raise WordImportInvalid("不支持带宏或主动内容的 Word 文档")
+    if content_types is not None and b"macroenabled" in content_types.lower():
+        raise WordImportInvalid("不支持带宏的 Word 文档")
+    return _InspectedArchive(
+        names=tuple(names),
+        document_xml=document_xml,
+        relationships=tuple(relationships),
+    )
+
+
+def validate_archive(payload: bytes) -> None:
+    """校验 Word 压缩包体积与安全性，拒绝宏与主动内容。Args: payload。"""
+    _inspect_archive(payload)
 
 
 def import_docx(payload: bytes) -> ImportResultOut:
     """将 Word 转换为报告文档结构、页面设置与损失提示。Args: payload。"""
-    validate_archive(payload)
-    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        dropped = _package_warnings(archive)
+    inspected = _inspect_archive(payload)
+    dropped = _package_warnings(inspected)
     document = Document(io.BytesIO(payload))
     defaults = document_defaults(document)
     converter = _Converter(dropped, defaults)
@@ -373,31 +396,29 @@ _ELEMENT_WARNINGS: tuple[tuple[re.Pattern[bytes], str], ...] = (  # 需提示元
 )
 
 
-def _package_warnings(archive: zipfile.ZipFile) -> list[str]:
+def _package_warnings(archive: _InspectedArchive) -> list[str]:
     """扫描文档包结构并收集未导入内容提示。Args: archive。"""
     warnings: list[str] = []
-    names = archive.namelist()
     if any(
         name.startswith(("word/footnotes", "word/endnotes", "word/comments"))
-        for name in names
+        for name in archive.names
     ):
         warnings.append("脚注、尾注及批注未导入")
-    if any(name.startswith(("word/header", "word/footer")) for name in names):
+    if any(
+        name.startswith(("word/header", "word/footer"))
+        for name in archive.names
+    ):
         warnings.append("页眉页脚仅保留文字，原有格式、域和图形需重新设置")
-    xml = archive.read("word/document.xml")
     for marker, message in _ELEMENT_WARNINGS:
-        if marker.search(xml):
+        if marker.search(archive.document_xml):
             warnings.append(message)
-    for name in names:
-        if name.endswith(".rels"):
-            warnings.extend(_relationship_warnings(archive.read(name)))
+    for relationship_xml in archive.relationships:
+        warnings.extend(_relationship_warnings(relationship_xml))
     return warnings
 
 
 def _relationship_warnings(payload: bytes) -> list[str]:
     """校验并收集关系表中的外部引用提示。Args: payload。"""
-    if len(payload) > MAX_RELATIONSHIP_BYTES:
-        raise WordImportInvalid("Word 关系表超过大小上限")
     scan = payload.replace(b"\x00", b"").upper()
     if b"<!DOCTYPE" in scan or b"<!ENTITY" in scan:
         raise WordImportInvalid("Word 关系表包含不安全 XML 声明")

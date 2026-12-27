@@ -38,9 +38,6 @@ from platform_server.apps.report.services.template_service import record_audit
 from platform_server.settings import BDM_CONNECTION_CODE, Settings
 
 _logger = get_logger("platform.report.connections")
-_AUTH_TYPES: frozenset[str] = frozenset(  # 支持的连接认证类型集合
-    {"none", "bearer", "api_key", "basic", "custom_headers"}
-)
 
 
 def _origin_of(url: str) -> str:
@@ -72,19 +69,6 @@ def _check_origin_allowed(base_url: str, settings: Settings) -> None:
         )
 
 
-def _as_auth_type(raw: str) -> ReportApiAuthType:
-    """将存储值收敛为合法认证类型。Args: raw。"""
-    if raw == "bearer":
-        return "bearer"
-    if raw == "api_key":
-        return "api_key"
-    if raw == "basic":
-        return "basic"
-    if raw == "custom_headers":
-        return "custom_headers"
-    return "none"
-
-
 def _to_item_out(
     record: ReportApiConnectionRecord,
 ) -> ReportApiConnectionItemOut:
@@ -95,7 +79,7 @@ def _to_item_out(
         name=record.name,
         description=record.description,
         base_url=record.base_url,
-        auth_type=_as_auth_type(record.auth_type),
+        auth_type=cast(ReportApiAuthType, record.auth_type),
         auth_header_name=record.auth_header_name,
         username=record.username,
         has_credential=bool(record.credential_enc),
@@ -192,15 +176,13 @@ async def list_connections(
 
 
 async def list_runtime_summaries(
-    session: AsyncSession | None, settings: Settings
+    session: AsyncSession, settings: Settings
 ) -> list[ReportApiConnectionOut]:
     """返回供选择使用的精简连接摘要列表。Args: session, settings。"""
     env = [
         ReportApiConnectionOut(code=item.code, name=item.name)
         for item in settings.report_connections
     ]
-    if session is None:
-        return env
     seen = {item.code for item in env}
     db_rows = await connection_crud.list_all(session, is_enabled_only=True)
     for row in db_rows:
@@ -221,11 +203,11 @@ async def resolve_runtime_connections(
     """
     env = list(settings.report_connections)
     seen = {item.code for item in env}
+    allowed = _allowed_origins(settings.report_http_allowed_origins)
     db_rows = await connection_crud.list_all(session, is_enabled_only=True)
     for row in db_rows:
         if row.code in seen:
             continue
-        allowed = _allowed_origins(settings.report_http_allowed_origins)
         if allowed and _origin_of(row.base_url) not in allowed:
             continue
         env.append(

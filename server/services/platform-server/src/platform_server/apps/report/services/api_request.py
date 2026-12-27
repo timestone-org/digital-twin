@@ -5,25 +5,23 @@ import ipaddress
 import socket
 import time
 import zlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Protocol
+from typing import Literal, Protocol
 from urllib.parse import unquote, urlsplit
 
 import httpx
 from pydantic import JsonValue
 
 from collectwire.http import validate_http_ip
+from lib.errors import AppError
 from lib.logging import current_traceparent
 from platform_server.apps.report.errors import (
     ReportApiReadFailed,
     ReportInvalid,
 )
-from platform_server.apps.report.schemas.api_source import (
-    ReportApiConnection,
-    ReportApiSource,
-)
+from platform_server.apps.report.schemas.api_source import ReportApiConnection
 
 MAX_RESPONSE_BYTES = 2_000_000  # 单次响应体最大字节数
 REQUEST_TIMEOUT_S = 5.0  # 单次请求超时秒数
@@ -33,11 +31,45 @@ MAX_CONCURRENCY = 4  # 批量取数最大并发数
 _IPV4_VERSION = 4  # IPv4 协议版本号
 
 
+class ApiRequestSpec(Protocol):
+    """构造与发送单次 API 请求所需的最小来源规格协议。"""
+
+    @property
+    def name(self) -> str:
+        """返回来源名称。"""
+        ...
+
+    @property
+    def method(self) -> Literal["GET", "POST"]:
+        """返回请求方法。"""
+        ...
+
+    @property
+    def path(self) -> str:
+        """返回接口相对路径。"""
+        ...
+
+    @property
+    def query(self) -> Mapping[str, str]:
+        """返回查询参数映射。"""
+        ...
+
+    @property
+    def body(self) -> Mapping[str, JsonValue] | None:
+        """返回请求体映射。"""
+        ...
+
+    @property
+    def offset(self) -> int:
+        """返回报告期偏移量。"""
+        ...
+
+
 @dataclass(frozen=True)
 class ApiRequest:
     """已展开的单次查询。"""
 
-    source: ReportApiSource
+    source: ApiRequestSpec
     connection: ReportApiConnection
     path: str
     query: dict[str, str]
@@ -262,6 +294,19 @@ async def _fetch_one(
         ) from None
 
 
+def _http_client(
+    transport: httpx.AsyncBaseTransport | None,
+) -> httpx.AsyncClient:
+    """构造受控出站异步 HTTP 客户端。Args: transport。"""
+    return httpx.AsyncClient(
+        timeout=REQUEST_TIMEOUT_S,
+        follow_redirects=False,
+        trust_env=False,
+        transport=transport,
+        limits=httpx.Limits(max_keepalive_connections=0),
+    )
+
+
 async def fetch_requests(
     requests: Sequence[ApiRequest], transport: httpx.AsyncBaseTransport | None
 ) -> list[bytes]:
@@ -274,13 +319,7 @@ async def fetch_requests(
     try:
         async with (
             asyncio.timeout(TOTAL_TIMEOUT_S),
-            httpx.AsyncClient(
-                timeout=REQUEST_TIMEOUT_S,
-                follow_redirects=False,
-                trust_env=False,
-                transport=transport,
-                limits=httpx.Limits(max_keepalive_connections=0),
-            ) as client,
+            _http_client(transport) as client,
         ):
             results = await asyncio.gather(
                 *(_fetch_one(client, item, semaphore) for item in requests)
@@ -294,6 +333,53 @@ async def fetch_requests(
         ) from None
 
 
+async def fetch_requests_partial(
+    requests: Sequence[ApiRequest], transport: httpx.AsyncBaseTransport | None
+) -> list[bytes | AppError]:
+    """受控并发执行批量试算请求并按单源隔离失败结果。
+
+    Args: requests, transport。
+    """
+    if len(requests) > MAX_SOURCES:
+        raise ReportInvalid("报告最多允许 10 个 API 取数请求")
+    if not requests:
+        return []
+    semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+
+    async def _run_one(
+        client: httpx.AsyncClient, item: ApiRequest
+    ) -> bytes | AppError:
+        """执行单个请求并捕获业务错误。Args: client, item。"""
+        try:
+            return await _fetch_one(client, item, semaphore)
+        except AppError as error:
+            return error
+
+    tasks: list[asyncio.Task[bytes | AppError]] = []
+    async with _http_client(transport) as client:
+        try:
+            async with (
+                asyncio.timeout(TOTAL_TIMEOUT_S),
+                asyncio.TaskGroup() as group,
+            ):
+                tasks = [
+                    group.create_task(_run_one(client, item))
+                    for item in requests
+                ]
+        except TimeoutError:
+            pass
+    return [
+        (
+            task.result()
+            if task.done() and not task.cancelled()
+            else ReportApiReadFailed(
+                f"数据来源「{item.source.name}」：API 取数超时，请稍后重试"
+            )
+        )
+        for item, task in zip(requests, tasks, strict=True)
+    ]
+
+
 async def fetch_single_with_meta(
     wanted: ApiRequest, transport: httpx.AsyncBaseTransport | None = None
 ) -> ApiResponseMeta:
@@ -302,13 +388,7 @@ async def fetch_single_with_meta(
     try:
         async with (
             asyncio.timeout(REQUEST_TIMEOUT_S),
-            httpx.AsyncClient(
-                timeout=REQUEST_TIMEOUT_S,
-                follow_redirects=False,
-                trust_env=False,
-                transport=transport,
-                limits=httpx.Limits(max_keepalive_connections=0),
-            ) as client,
+            _http_client(transport) as client,
         ):
             status_code, payload = await _send_with_fallback(client, wanted)
             duration_ms = int((time.monotonic() - started) * 1000)

@@ -31,7 +31,7 @@ from platform_server.apps.report.services.period import (
     resolve_window,
 )
 from platform_server.apps.report.services.source import SourceData
-from timeseries import InvalidNodeKey, compose_node_key, split_node_key
+from timeseries import InvalidNodeKey, split_node_key
 
 MAX_COLLECT_ROWS = 20_000  # 归档查询最大返回行数
 _BUCKET_WIDTHS: dict[str, timedelta] = {  # 归档时间桶宽度映射
@@ -376,6 +376,32 @@ async def _fetch_archive(
     )
 
 
+async def fetch_collect_source(
+    source: ReportCollectSource,
+    specs: Mapping[str, PointSpec],
+    ports: CollectPorts,
+    period: str,
+    granularity: Granularity,
+    timezone: str,
+) -> SourceData:
+    """获取单个采集实时快照或归档历史数据。
+
+    Args: source, specs, ports, period, granularity, timezone。
+    """
+    missing = [
+        point.name for point in source.points if point.node_key not in specs
+    ]
+    if missing and specs:
+        raise ReportInvalid(
+            f"采集来源「{source.name}」包含不存在的点位：{missing[0]}"
+        )
+    if source.mode == "live":
+        return await _fetch_live(source, specs, ports)
+    return await _fetch_archive(
+        source, specs, ports, period, granularity, timezone
+    )
+
+
 async def fetch_collect_sources(
     sources: Sequence[ReportCollectSource],
     specs: Mapping[str, PointSpec],
@@ -390,24 +416,7 @@ async def fetch_collect_sources(
     """
     found: dict[str, SourceData] = {}
     for source in sources:
-        missing = [
-            point.name for point in source.points if point.node_key not in specs
-        ]
-        if missing and specs:
-            raise ReportInvalid(
-                f"采集来源「{source.name}」包含不存在的点位：{missing[0]}"
-            )
-        if source.mode == "live":
-            found[f"collect:{source.code}"] = await _fetch_live(
-                source, specs, ports
-            )
-        else:
-            found[f"collect:{source.code}"] = await _fetch_archive(
-                source, specs, ports, period, granularity, timezone
-            )
+        found[f"collect:{source.code}"] = await fetch_collect_source(
+            source, specs, ports, period, granularity, timezone
+        )
     return found
-
-
-def point_node_key(source_id: uuid.UUID, code: str) -> str:
-    """拼装采集点位唯一身份标识。Args: source_id, code。"""
-    return compose_node_key(source_id, code)

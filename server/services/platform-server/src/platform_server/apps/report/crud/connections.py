@@ -43,16 +43,6 @@ async def get_by_id(
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
-async def get_by_code(
-    session: AsyncSession, code: str
-) -> ReportApiConnectionRecord | None:
-    """按编码读取单条连接。Args: session, code。"""
-    stmt = select(ReportApiConnectionRecord).where(
-        ReportApiConnectionRecord.code == code
-    )
-    return (await session.execute(stmt)).scalar_one_or_none()
-
-
 async def create(
     session: AsyncSession, record: ReportApiConnectionRecord
 ) -> ReportApiConnectionRecord:

@@ -4,17 +4,20 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.report.test_api_binding import api_snapshot, api_template
+from unit.wiring_fakes import build_settings
 
+from lib.crypto import SecretCipher
 from platform_server.apps.report.errors import (
     ReportApiReadFailed,
     ReportInvalid,
 )
 from platform_server.apps.report.models import ReportRender
+from platform_server.apps.report.schemas.api_source import ReportApiConnection
 from platform_server.apps.report.schemas.document import MetricDef
 from platform_server.apps.report.services import worker
 from platform_server.apps.report.services.word_task import WordTaskResult
@@ -251,3 +254,76 @@ async def test_worker_invokes_api_fetch_even_when_template_has_no_api_sources(
     assert await consumer.execute(row.id)
     reader.assert_awaited_once()
     pool.run.assert_awaited_once()
+
+
+async def test_worker_resolves_db_connections_lazily_without_double_merge(
+    monkeypatch,
+):
+    """验证 worker 仅在存在 API 来源时解析连接，且空静态连接时不重复合并。
+
+    Args: monkeypatch。
+    """
+    settings = build_settings()
+    cipher = SecretCipher("unit-test-secret-key-for-fernet-32b", label="test")
+    db_conn = ReportApiConnection(
+        code="ems", name="DB EMS", base_url="https://ems.example.com"
+    )
+    resolve = AsyncMock(return_value=(db_conn,))
+    merge_spy = MagicMock()
+    monkeypatch.setattr(
+        worker.connection_service, "resolve_runtime_connections", resolve
+    )
+    monkeypatch.setattr(
+        worker.connection_service,
+        "merge_connections",
+        lambda first, second: (merge_spy(first, second), (*first, *second))[1],
+    )
+
+    consumer, row, _sessions, _pool, _completed = assemble_worker(monkeypatch)
+    consumer._options = WorkerOptions(
+        database=consumer._options.database,
+        stream=consumer._options.stream,
+        store=consumer._options.store,
+        consumer="test",
+        settings=settings,
+        cipher=cipher,
+    )
+    row.snapshot_json = {"name": "无源月报", "granularity": "month"}
+    monkeypatch.setattr(worker, "fetch_api_sources", AsyncMock(return_value={}))
+    assert await consumer.execute(row.id)
+    resolve.assert_not_awaited()
+
+    body = api_template(
+        metrics=[
+            MetricDef(name="总量", table="api:energy", key="value", agg="sum")
+        ]
+    )
+    row.snapshot_json = body.model_dump(mode="json")
+    seen_conns: list[tuple[ReportApiConnection, ...]] = []
+
+    async def capture_fetch(_sources, conns, *_rest):
+        """记录传入的连接元组。Args: _sources, conns, _rest。"""
+        seen_conns.append(tuple(conns))
+        return api_snapshot()
+
+    monkeypatch.setattr(worker, "fetch_api_sources", capture_fetch)
+    assert await consumer.execute(row.id)
+    resolve.assert_awaited_once()
+    assert seen_conns[-1] == (db_conn,)
+    merge_spy.assert_not_called()
+
+    extra = ReportApiConnection(
+        code="extra", name="Extra", base_url="https://extra.example.com"
+    )
+    consumer._options = WorkerOptions(
+        database=consumer._options.database,
+        stream=consumer._options.stream,
+        store=consumer._options.store,
+        consumer="test",
+        connections=(extra,),
+        settings=settings,
+        cipher=cipher,
+    )
+    assert await consumer.execute(row.id)
+    assert seen_conns[-1] == (extra, db_conn)
+    merge_spy.assert_called_once()

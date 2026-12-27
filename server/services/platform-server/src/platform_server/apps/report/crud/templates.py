@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import ilike_ci, update_matching
+from lib.db import LIKE_ESCAPE, escape_like, ilike_ci, update_matching
 from platform_server.apps.report.models import (
     ReportAudit,
     ReportRender,
@@ -26,17 +26,10 @@ async def page(
     )
     total_query = select(func.count()).select_from(ReportTemplate)
     if keyword.strip():
-        pattern = (
-            "%"
-            + keyword.strip()
-            .replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
-            + "%"
-        )
-        matches = ilike_ci(ReportTemplate.name, pattern, escape="\\") | (
-            ilike_ci(ReportTemplate.code, pattern, escape="\\")
-        )
+        pattern = f"%{escape_like(keyword.strip())}%"
+        matches = ilike_ci(
+            ReportTemplate.name, pattern, escape=LIKE_ESCAPE
+        ) | ilike_ci(ReportTemplate.code, pattern, escape=LIKE_ESCAPE)
         query = query.where(matches)
         total_query = total_query.where(matches)
     rows = await session.scalars(query.offset(offset).limit(limit))
@@ -92,12 +85,14 @@ async def has_children(session: AsyncSession, template_id: uuid.UUID) -> bool:
         .where(ReportSchedule.template_id == template_id)
         .limit(1)
     )
+    if rules is not None:
+        return True
     renders = await session.scalar(
         select(ReportRender.id)
         .where(ReportRender.template_id == template_id)
         .limit(1)
     )
-    return rules is not None or renders is not None
+    return renders is not None
 
 
 async def add(session: AsyncSession, row: ReportTemplate) -> ReportTemplate:

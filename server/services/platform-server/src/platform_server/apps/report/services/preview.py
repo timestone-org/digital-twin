@@ -1,11 +1,16 @@
 """提供报告模板的试算编排与正文节点求值能力。"""
 
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import AppError
 from platform_server.apps.dataset.services import report_formula
+from platform_server.apps.report.schemas.api_source import ReportApiSource
+from platform_server.apps.report.schemas.collect_source import (
+    ReportCollectSource,
+)
 from platform_server.apps.report.schemas.document import DocumentNode, MetricDef
 from platform_server.apps.report.schemas.nodes import DataNodeSpec
 from platform_server.apps.report.schemas.preview import (
@@ -13,6 +18,7 @@ from platform_server.apps.report.schemas.preview import (
     NodeValue,
     PreviewOut,
     ReportApiResult,
+    ValidationOut,
 )
 from platform_server.apps.report.services.aggregation import (
     decimal_value,
@@ -36,24 +42,42 @@ from platform_server.apps.report.services.metrics import (
     metric_window,
     resolve_metrics,
 )
+from platform_server.apps.report.services.source import SourceData
 from platform_server.apps.report.services.table import build_table
 
 UNAVAILABLE_TEXT = "[数据不可用]"  # 取数失败占位文本
 UNCONFIGURED_TEXT = "[数据未配置]"  # 未配置表达式占位文本
 
 
-async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
-    """试算报告模板并返回指标、节点值与提示信息。Args: session, context。"""
-    checked = validate_template(context.template)
-    if not checked.is_valid:
-        return PreviewOut(
-            is_valid=False,
-            period=context.period,
-            timezone=context.timezone,
-            metrics=[],
-            nodes={},
-            warnings=[issue.message for issue in checked.issues],
-        )
+def invalid_preview(
+    context: PreviewContext, checked: ValidationOut
+) -> PreviewOut:
+    """构造模板校验未通过时的试算输出。Args: context, checked。"""
+    return PreviewOut(
+        is_valid=False,
+        period=context.period,
+        timezone=context.timezone,
+        metrics=[],
+        nodes={},
+        warnings=[issue.message for issue in checked.issues],
+    )
+
+
+async def preview(
+    session: AsyncSession,
+    context: PreviewContext,
+    *,
+    checked: ValidationOut | None = None,
+) -> PreviewOut:
+    """试算报告模板并返回指标、节点值与提示信息。
+
+    Args: session, context, checked。
+    """
+    validation = (
+        validate_template(context.template) if checked is None else checked
+    )
+    if not validation.is_valid:
+        return invalid_preview(context, validation)
     metrics = await resolve_metrics(session, context)
     warnings = _metric_warnings(context, metrics)
     nodes: dict[str, NodeValue] = {}
@@ -79,8 +103,18 @@ async def preview(session: AsyncSession, context: PreviewContext) -> PreviewOut:
         metrics=metrics,
         nodes=nodes,
         warnings=list(dict.fromkeys(warnings)),
-        api_results=_api_results(context),
-        collect_results=_collect_results(context),
+        api_results=_source_results(
+            context.template.api_sources,
+            "api",
+            context.api_errors,
+            context.api_data,
+        ),
+        collect_results=_source_results(
+            context.template.collect_sources,
+            "collect",
+            context.collect_errors,
+            context.collect_data,
+        ),
         checked_at=datetime.now(UTC),
     )
 
@@ -105,12 +139,20 @@ def _metric_warnings(
     return warnings
 
 
-def _collect_results(context: PreviewContext) -> list[ReportApiResult]:
-    """汇总各采集数据来源的试算结果与样例行。Args: context。"""
+def _source_results(
+    sources: Sequence[ReportApiSource | ReportCollectSource],
+    prefix: str,
+    errors: Mapping[str, str],
+    data: Mapping[str, SourceData],
+) -> list[ReportApiResult]:
+    """汇总各外部数据来源的试算结果与样例行。
+
+    Args: sources, prefix, errors, data。
+    """
     results: list[ReportApiResult] = []
-    for source in context.template.collect_sources:
-        key = f"collect:{source.code}"
-        if key in context.collect_errors:
+    for source in sources:
+        key = f"{prefix}:{source.code}"
+        if key in errors:
             results.append(
                 ReportApiResult(
                     source_code=source.code,
@@ -118,53 +160,11 @@ def _collect_results(context: PreviewContext) -> list[ReportApiResult]:
                     row_count=0,
                     columns=[],
                     rows=[],
-                    error=context.collect_errors[key],
+                    error=errors[key],
                 )
             )
             continue
-        found = context.collect_data.get(key)
-        if found is None:
-            continue
-        results.append(
-            ReportApiResult(
-                source_code=source.code,
-                name=source.name,
-                row_count=len(found.rows),
-                columns=[column.name for column in found.columns],
-                rows=[
-                    [
-                        format_value(
-                            row.values.get(column.key),
-                            column.data_type,
-                            precision=None,
-                        )
-                        for column in found.columns
-                    ]
-                    for row in found.rows[:5]
-                ],
-            )
-        )
-    return results
-
-
-def _api_results(context: PreviewContext) -> list[ReportApiResult]:
-    """汇总各 API 数据来源的试算结果与样例行。Args: context。"""
-    results: list[ReportApiResult] = []
-    for source in context.template.api_sources:
-        key = f"api:{source.code}"
-        if key in context.api_errors:
-            results.append(
-                ReportApiResult(
-                    source_code=source.code,
-                    name=source.name,
-                    row_count=0,
-                    columns=[],
-                    rows=[],
-                    error=context.api_errors[key],
-                )
-            )
-            continue
-        found = context.api_data.get(key)
+        found = data.get(key)
         if found is None:
             continue
         results.append(
