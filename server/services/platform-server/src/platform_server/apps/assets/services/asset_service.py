@@ -196,7 +196,7 @@ async def finalize_upload(
     """
     existing = await crud.get(session, asset_id)
     if existing is not None:
-        return await _present_single(session, existing)
+        return await present_asset(session, existing)
     await session.rollback()
     claim = await _find_or_claim(store, asset_id)
     stat = await publish_original(store, asset_id, claim)
@@ -253,7 +253,7 @@ async def _settled(
     saved = await crud.get(session, asset_id)
     if saved is None:  # pragma: no cover - 刚插进去就取不到即数据库错
         raise AssetNotFound("素材落库失败")
-    return await _present_single(session, saved)
+    return await present_asset(session, saved)
 
 
 def needs_compression(asset: AssetOut) -> bool:
@@ -312,7 +312,7 @@ async def read_asset(session: AsyncSession, asset_id: uuid.UUID) -> AssetOut:
     found = await crud.get(session, asset_id)
     if found is None:
         raise AssetNotFound("素材不存在")
-    return await _present_single(session, found)
+    return await present_asset(session, found)
 
 
 async def list_assets(
@@ -337,9 +337,8 @@ async def list_assets(
         limit=limit,
         offset=offset,
     )
-    ids = [row.id for row in rows]
     model_ids = [row.id for row in rows if row.kind == "model"]
-    found = await crud.asset_variant.list_for_assets(session, ids)
+    found = await crud.asset_variant.list_for_assets(session, model_ids)
     effect_counts = await crud.asset_effect.count_for_assets(session, model_ids)
     by_asset: dict[uuid.UUID, list[AssetModelVariant]] = {}
     for item in found:
@@ -367,7 +366,7 @@ async def rename_asset(
     await crud.rename(session, asset_id, name)
     await session.flush()
     await session.refresh(found)
-    return await _present_single(session, found)
+    return await present_asset(session, found)
 
 
 async def request_recompression(
@@ -386,7 +385,7 @@ async def request_recompression(
     await crud.asset_variant.seed_pending(session, asset_id, names)
     await crud.asset_variant.reset_for_retry(session, asset_id, names)
     await session.flush()
-    return await _present_single(session, found)
+    return await present_asset(session, found)
 
 
 async def delete_asset(
@@ -399,28 +398,28 @@ async def delete_asset(
     found = await crud.get(session, asset_id)
     if found is None:
         return
-    prefix = keys.owned_prefix(found.kind, asset_id)
+    kind = found.kind
+    prefix = keys.owned_prefix(kind, asset_id)
     await session.rollback()
     try:
         await store.delete_prefix(prefix)
     except ObjectStoreError as error:
         raise AssetStoreUnavailable("素材服务暂时不可用") from error
-    await crud.asset_variant.remove_for_asset(session, asset_id)
-    await crud.asset_effect.remove_for_asset(session, asset_id)
+    if kind == "model":
+        await crud.asset_variant.remove_for_asset(session, asset_id)
+        await crud.asset_effect.remove_for_asset(session, asset_id)
     await crud.remove(session, asset_id)
 
 
-async def _present_single(session: AsyncSession, row: Asset) -> AssetOut:
+async def present_asset(session: AsyncSession, row: Asset) -> AssetOut:
     """补齐单条素材的关联信息并构造响应模型。
 
     Args: session, row。
     """
+    if row.kind != "model":
+        return _present(row)
     rows = await crud.asset_variant.list_for_asset(session, row.id)
-    effect_count = (
-        await crud.asset_effect.count_for_asset(session, row.id)
-        if row.kind == "model"
-        else 0
-    )
+    effect_count = await crud.asset_effect.count_for_asset(session, row.id)
     return _present(row, rows, effect_count=effect_count)
 
 

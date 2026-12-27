@@ -2,21 +2,33 @@
 
 import datetime as dt
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from integration.asset_fixtures import glb_bytes
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.testing import FakeObjectStore
 from platform_server.apps.assets import crud, keys
-from platform_server.apps.assets.errors import AssetUploadMissing
+from platform_server.apps.assets.errors import (
+    AssetNotCompressible,
+    AssetNotFound,
+    AssetUploadMissing,
+)
 from platform_server.apps.assets.models import Asset, AssetModelVariant
 from platform_server.apps.assets.schemas import AssetOut
-from platform_server.apps.assets.services import asset_service
+from platform_server.apps.assets.schemas.asset import ReplaceUploadIn
+from platform_server.apps.assets.services import asset_service, replacement
 from platform_server.apps.assets.services.initial_publication import (
     claim_upload,
     publish_original,
+)
+from platform_server.apps.assets.services.upload_content import (
+    check_upload_content,
 )
 
 ASSET_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000004")  # 测试素材 ID
@@ -369,3 +381,253 @@ async def test_deleting_lets_go_of_the_transaction_before_deleting_bytes(
 
     assert ledger == ["rollback", "io"]
     assert removed == [ASSET_ID, ASSET_ID, ASSET_ID]
+
+
+def image_row() -> Asset:
+    """构造测试用图片素材记录。"""
+    return Asset(
+        id=ASSET_ID,
+        kind="image",
+        name="cover.png",
+        content_type="image/png",
+        size_bytes=16,
+        checksum="img-etag",
+        created_at=dt.datetime.now(dt.UTC),
+        created_by="tester",
+    )
+
+
+@dataclass
+class CountingSessions:
+    """记录事务开启次数的短事务会话工厂替身。"""
+
+    opened: int = 0
+
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        """打开一次事务并记录开启次数。"""
+        self.opened += 1
+        yield cast(AsyncSession, FakeSession())
+
+
+async def test_non_model_assets_skip_variant_and_effect_queries_and_deletes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证非模型素材列表、详情与删除跳过模型专属分档与特效操作。
+
+    Args: monkeypatch。
+    """
+    img = image_row()
+    list_variants = AsyncMock(return_value=[])
+    list_variants_batch = AsyncMock(return_value=[])
+    count_effects = AsyncMock(return_value=0)
+    count_effects_batch = AsyncMock(return_value={})
+    remove_variants = AsyncMock()
+    remove_effects = AsyncMock()
+    remove_asset = AsyncMock()
+
+    monkeypatch.setattr(crud, "get", AsyncMock(return_value=img))
+    monkeypatch.setattr(crud, "list_by_kind", AsyncMock(return_value=[img]))
+    monkeypatch.setattr(crud.asset_variant, "list_for_asset", list_variants)
+    monkeypatch.setattr(
+        crud.asset_variant, "list_for_assets", list_variants_batch
+    )
+    monkeypatch.setattr(crud.asset_effect, "count_for_asset", count_effects)
+    monkeypatch.setattr(
+        crud.asset_effect, "count_for_assets", count_effects_batch
+    )
+    monkeypatch.setattr(crud.asset_variant, "remove_for_asset", remove_variants)
+    monkeypatch.setattr(crud.asset_effect, "remove_for_asset", remove_effects)
+    monkeypatch.setattr(crud, "remove", remove_asset)
+
+    session = cast(AsyncSession, FakeSession())
+    single = await asset_service.present_asset(session, img)
+    assert single.variants == []
+    assert single.effect_count == 0
+    assert list_variants.await_count == 0
+    assert count_effects.await_count == 0
+
+    listed = await asset_service.list_assets(
+        session, kind="image", keyword=None, limit=20, offset=0
+    )
+    assert len(listed) == 1
+    list_variants_batch.assert_awaited_once_with(session, [])
+    count_effects_batch.assert_awaited_once_with(session, [])
+
+    await asset_service.delete_asset(session, FakeObjectStore(), ASSET_ID)
+    assert remove_variants.await_count == 0
+    assert remove_effects.await_count == 0
+    assert remove_asset.await_count == 1
+
+
+@pytest.mark.parametrize("kind", ["model", "image"])
+async def test_delete_asset_does_not_read_expired_orm_attrs_after_rollback(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """验证删除素材在回滚后不再读取已过期的 ORM 属性。
+
+    Args: monkeypatch, kind。
+    """
+
+    class ExpiringRow:
+        """模拟 SQLAlchemy 回滚后属性过期并拒绝惰性加载的记录替身。"""
+
+        def __init__(self, row_kind: str) -> None:
+            """初始化未过期记录替身。Args: row_kind。"""
+            self._kind = row_kind
+            self.is_expired = False
+
+        @property
+        def kind(self) -> str:
+            """返回素材类别；若已回滚过期则抛出运行时异常。"""
+            if self.is_expired:
+                raise RuntimeError("MissingGreenlet: expired attribute access")
+            return self._kind
+
+    class ExpiringSession(FakeSession):
+        """在回滚时将关联记录标记为过期的会话替身。"""
+
+        def __init__(self, target: ExpiringRow) -> None:
+            """初始化绑定目标记录的会话替身。Args: target。"""
+            super().__init__()
+            self._target = target
+
+        async def rollback(self) -> None:
+            """将目标记录标记为已过期。"""
+            self._target.is_expired = True
+
+    row = ExpiringRow(kind)
+    remove_variants = AsyncMock()
+    remove_effects = AsyncMock()
+    remove_asset = AsyncMock()
+    monkeypatch.setattr(crud, "get", AsyncMock(return_value=row))
+    monkeypatch.setattr(crud.asset_variant, "remove_for_asset", remove_variants)
+    monkeypatch.setattr(crud.asset_effect, "remove_for_asset", remove_effects)
+    monkeypatch.setattr(crud, "remove", remove_asset)
+
+    await asset_service.delete_asset(
+        cast(AsyncSession, ExpiringSession(row)),
+        FakeObjectStore(),
+        ASSET_ID,
+    )
+    expected_model_calls = 1 if kind == "model" else 0
+    assert row.is_expired is True
+    assert remove_variants.await_count == expected_model_calls
+    assert remove_effects.await_count == expected_model_calls
+    assert remove_asset.await_count == 1
+
+
+async def test_replacement_checks_and_replay_use_single_pre_io_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证模型替换预签与重放在单次短事务内校验且拒绝非模型或空文件。
+
+    Args: monkeypatch。
+    """
+    store = FakeObjectStore()
+    upload_id = uuid.UUID("0192f0aa-0000-7000-8000-000000000099")
+    request = asset_service.UploadRequest(
+        kind="model", content_type="model/gltf-binary", size_bytes=len(GLB)
+    )
+    body = ReplaceUploadIn(upload_id=upload_id, expected_checksum="etag")
+
+    monkeypatch.setattr(crud, "get", AsyncMock(return_value=None))
+    with pytest.raises(AssetNotFound):
+        await replacement.presign_replacement(
+            CountingSessions(), store, ASSET_ID, request
+        )
+
+    monkeypatch.setattr(crud, "get", AsyncMock(return_value=image_row()))
+    with pytest.raises(AssetNotCompressible):
+        await replacement.presign_replacement(
+            CountingSessions(), store, ASSET_ID, request
+        )
+
+    model = model_row(size_bytes=len(GLB))
+    model.content_upload_id = upload_id
+    monkeypatch.setattr(crud, "get", AsyncMock(return_value=model))
+    monkeypatch.setattr(
+        crud.asset_variant, "list_for_asset", AsyncMock(return_value=[])
+    )
+    monkeypatch.setattr(
+        crud.asset_effect, "count_for_asset", AsyncMock(return_value=0)
+    )
+    sessions = CountingSessions()
+    replayed = await replacement.replace_content(
+        sessions, store, ASSET_ID, body
+    )
+    assert replayed.id == ASSET_ID
+    assert sessions.opened == 1
+
+    model.content_upload_id = None
+    stage_key = keys.replacement_key(ASSET_ID, upload_id)
+    await store.put_bytes(stage_key, b"", content_type="model/gltf-binary")
+    empty_stat = await store.stat(stage_key)
+    assert empty_stat is not None
+    with pytest.raises(AssetUploadMissing):
+        await check_upload_content(store, empty_stat)
+
+    await store.put_bytes(stage_key, GLB, content_type="model/gltf-binary")
+    monkeypatch.setattr(
+        replacement, "switch_content", AsyncMock(return_value=False)
+    )
+
+    async def get_after_conflict(
+        _session: AsyncSession, _asset_id: uuid.UUID
+    ) -> Asset:
+        """返回并发切换后的最新素材记录。Args: _session, _asset_id。"""
+        return model
+
+    async def switch_sets_upload(
+        _session: AsyncSession, *_args: object
+    ) -> bool:
+        """模拟并发胜出方已完成替换切换。Args: _session, _args。"""
+        model.content_upload_id = upload_id
+        return False
+
+    monkeypatch.setattr(crud, "get", get_after_conflict)
+    monkeypatch.setattr(replacement, "switch_content", switch_sets_upload)
+    conflict_sessions = CountingSessions()
+    recovered = await replacement.replace_content(
+        conflict_sessions, store, ASSET_ID, body
+    )
+    assert recovered.id == ASSET_ID
+    assert conflict_sessions.opened == 2
+
+
+async def test_asset_crud_list_by_kind_escapes_like_wildcards() -> None:
+    """验证素材按关键词查询复用公共 LIKE 转义工具处理通配符。"""
+    captured_sql: list[str] = []
+    captured_params: list[dict[str, object]] = []
+
+    class FakeResult:
+        """返回空标量列表的查询结果替身。"""
+
+        def scalars(self) -> "FakeResult":
+            """返回自身作为标量结果集。"""
+            return self
+
+        def all(self) -> list[Asset]:
+            """返回空素材列表。"""
+            return []
+
+    class CaptureSession:
+        """捕获编译后 SQL 与绑定参数的会话替身。"""
+
+        async def execute(self, statement: Any) -> FakeResult:
+            """记录语句编译结果。Args: statement。"""
+            compiled = statement.compile()
+            captured_sql.append(str(compiled))
+            captured_params.append(dict(compiled.params))
+            return FakeResult()
+
+    await crud.list_by_kind(
+        cast(AsyncSession, CaptureSession()),
+        kind="model",
+        keyword=r"50%_a\b",
+        limit=10,
+        offset=0,
+    )
+    assert captured_sql
+    assert "ESCAPE" in captured_sql[0].upper()
+    assert r"%50\%\_a\\b%" in captured_params[0].values()

@@ -28,6 +28,7 @@ from platform_server.apps.assets.errors import (
     EffectPluginNotFound,
 )
 from platform_server.apps.assets.models.effect_plugin import (
+    EffectPlugin,
     EffectPluginVersion,
 )
 from platform_server.apps.assets.schemas.effect_plugin import (
@@ -45,14 +46,13 @@ from platform_server.apps.assets.services.effect_plugin_presenter import (
 )
 from platform_server.apps.assets.services.plugin_security import (
     ValidatedPluginBundle,
+    has_valid_image_magic,
     validate_plugin_archive,
 )
 from platform_server.apps.assets.services.replacement import Sessions
 
 _logger = get_logger("platform.assets.effect_plugins")
 MAX_THUMBNAIL_BYTES = 700 * 1024  # 插件封面字节上限
-_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"  # PNG 文件魔数
-_WEBP_HEADER_BYTES = 12  # WebP 文件头字节数
 # 封面 Data URL 正则
 _THUMBNAIL_DATA_URL_RE = re.compile(
     r"^data:image/(png|webp);base64,([A-Za-z0-9+/=\s]+)$"
@@ -191,14 +191,7 @@ def _parse_thumbnail_data_url(data_url: str) -> tuple[str, str, bytes]:
         raise EffectPluginArchiveInvalid("封面图内容不能为空")
     if len(raw_bytes) > MAX_THUMBNAIL_BYTES:
         raise EffectPluginArchiveInvalid("封面图大小不能超过 700 KiB")
-    is_valid_png = ext == "png" and raw_bytes.startswith(_PNG_MAGIC)
-    is_valid_webp = (
-        ext == "webp"
-        and len(raw_bytes) >= _WEBP_HEADER_BYTES
-        and raw_bytes[:4] == b"RIFF"
-        and raw_bytes[8:_WEBP_HEADER_BYTES] == b"WEBP"
-    )
-    if not (is_valid_png or is_valid_webp):
+    if not has_valid_image_magic(ext, raw_bytes):
         raise EffectPluginArchiveInvalid(
             "封面图文件头校验失败，仅支持合法 PNG 或 WebP 图片"
         )
@@ -275,10 +268,7 @@ async def _upload_bundle_files(
     *,
     should_publish_public: bool,
 ) -> None:
-    """上传插件包文件。
-
-    Args: store, plugin_id, bundle, should_publish_public。
-    """
+    """上传包文件。Args: store, plugin_id, bundle, should_publish_public。"""
     version = bundle.manifest.version
     key_fn = (
         keys.effect_plugin_public_key
@@ -376,7 +366,7 @@ async def _reserve_import_slot(
                     checksum=bundle.checksum,
                     manifest_json=bundle.manifest_payload,
                     files_json=_files_manifest(bundle),
-                    release_notes=request.release_notes.strip()[:500],
+                    release_notes=request.release_notes.strip(),
                     published_at=None,
                     created_by=request.actor,
                 ),
@@ -395,10 +385,7 @@ async def _rollback_reserved_import(
     *,
     is_new_plugin: bool,
 ) -> None:
-    """清理预占的导入记录。
-
-    Args: sessions, plugin_id, version_id, is_new_plugin。
-    """
+    """清理导入占位。Args: sessions, plugin_id, version_id, is_new_plugin。"""
     try:
         async with sessions.session() as session:
             await plugin_crud.remove_version(session, version_id)
@@ -422,29 +409,28 @@ async def _finalize_imported_plugin(
     bundle: ValidatedPluginBundle,
     request: PluginImportRequest,
     public_base: str,
+    *,
+    is_new_plugin: bool = False,
 ) -> tuple[EffectPluginOut, EffectPluginVersionOut]:
     """完成导入后的插件元数据更新。
 
-    Args: session, plugin_id, bundle, request, public_base。
+    Args: session, plugin_id, bundle, request, public_base, is_new_plugin。
     """
     manifest = bundle.manifest
     plugin = await plugin_crud.get_plugin(session, plugin_id)
     ver = await plugin_crud.get_version(session, plugin_id, manifest.version)
     if plugin is None or ver is None:
         raise EffectPluginNotFound("找不到该插件版本")
+    versions = await plugin_crud.list_versions(session, plugin.id)
     if request.should_auto_publish:
         ver.status = "published"
         ver.published_at = datetime.now(UTC)
-    await session.flush()
-    versions = await plugin_crud.list_versions(session, plugin.id)
-    effective_versions = versions or [ver]
-    sync_plugin_summary(
-        plugin, effective_versions, preferred_version=ver.version
-    )
-    await session.flush()
-    await session.refresh(ver)
+    if request.should_auto_publish or not is_new_plugin or len(versions) != 1:
+        sync_plugin_summary(plugin, versions, preferred_version=ver.version)
+        await session.flush()
+        await session.refresh(ver)
     return (
-        present_plugin(plugin, effective_versions, {}, public_base=public_base),
+        present_plugin(plugin, versions, {}, public_base=public_base),
         present_version(ver, public_base=public_base, ref_count=0),
     )
 
@@ -476,7 +462,12 @@ async def import_effect_plugin(
         )
         async with env.sessions.session() as session:
             plugin_out, ver_out = await _finalize_imported_plugin(
-                session, plugin_id, bundle, request, env.public_base
+                session,
+                plugin_id,
+                bundle,
+                request,
+                env.public_base,
+                is_new_plugin=is_new_plugin,
             )
     except Exception:
         await _cleanup_prefix(env.store, target_prefix)
@@ -523,10 +514,30 @@ async def _copy_staging_to_public(
         raise AssetStoreUnavailable("发布插件文件到公开存储失败") from error
 
 
-async def _read_publish_plan(
+async def _complete_publish(
+    session: AsyncSession,
+    plugin: EffectPlugin,
+    ver: EffectPluginVersion,
+    *,
+    public_base: str,
+) -> EffectPluginVersionOut:
+    """落库版本发布状态。Args: session, plugin, ver, public_base。"""
+    versions = await plugin_crud.list_versions(session, plugin.id)
+    ver.status = "published"
+    ver.published_at = ver.published_at or datetime.now(UTC)
+    sync_plugin_summary(plugin, versions, preferred_version=ver.version)
+    await session.flush()
+    await session.refresh(ver)
+    refs = await plugin_crud.count_references_by_versions(session, [ver.id])
+    return present_version(
+        ver, public_base=public_base, ref_count=refs.get(ver.id, 0)
+    )
+
+
+async def _prepare_or_finish_publish(
     env: PluginRuntimeEnv, plugin_id: uuid.UUID, version: str
-) -> tuple[bool, list[dict[str, Any]]]:
-    """读取版本发布前待同步信息。Args: env, plugin_id, version。"""
+) -> EffectPluginVersionOut | list[dict[str, Any]]:
+    """校验发布条件，无需复制时直接完成。Args: env, plugin_id, version。"""
     async with env.sessions.session() as session:
         plugin = await plugin_crud.get_plugin(session, plugin_id)
         if plugin is None:
@@ -536,8 +547,25 @@ async def _read_publish_plan(
             raise EffectPluginNotFound("找不到该插件版本")
         if ver.runtime == "esm" and not env.esm_enabled:
             raise EffectPluginEsmDisabled("当前部署未开启 ESM 插件发布")
-        need_copy = ver.status != "published" and plugin.source != "builtin"
-        return need_copy, list(ver.files_json or [])
+        should_copy = ver.status != "published" and plugin.source != "builtin"
+        if should_copy:
+            return list(ver.files_json or [])
+        if (
+            ver.status == "published"
+            and plugin.status == "published"
+            and plugin.latest_version == ver.version
+        ):
+            refs = await plugin_crud.count_references_by_versions(
+                session, [ver.id]
+            )
+            return present_version(
+                ver,
+                public_base=env.public_base,
+                ref_count=refs.get(ver.id, 0),
+            )
+        return await _complete_publish(
+            session, plugin, ver, public_base=env.public_base
+        )
 
 
 async def publish_plugin_version(
@@ -548,29 +576,19 @@ async def publish_plugin_version(
     actor: str,
 ) -> EffectPluginVersionOut:
     """发布指定插件版本。Args: env, plugin_id, version, actor。"""
-    need_copy, files = await _read_publish_plan(env, plugin_id, version)
-    if need_copy:
-        await _copy_staging_to_public(env.store, plugin_id, version, files)
-    now = datetime.now(UTC)
-    async with env.sessions.session() as session:
-        plugin = await plugin_crud.get_plugin(session, plugin_id)
-        ver = await plugin_crud.get_version(session, plugin_id, version)
-        if plugin is None or ver is None:
-            raise EffectPluginNotFound("找不到该插件版本")
-        ver.status = "published"
-        ver.published_at = ver.published_at or now
-        await session.flush()
-        versions = await plugin_crud.list_versions(session, plugin.id)
-        sync_plugin_summary(
-            plugin, versions or [ver], preferred_version=ver.version
-        )
-        await session.flush()
-        await session.refresh(ver)
-        refs = await plugin_crud.count_references_by_versions(session, [ver.id])
-        out = present_version(
-            ver, public_base=env.public_base, ref_count=refs.get(ver.id, 0)
-        )
-    if need_copy:
+    plan = await _prepare_or_finish_publish(env, plugin_id, version)
+    if isinstance(plan, EffectPluginVersionOut):
+        out = plan
+    else:
+        await _copy_staging_to_public(env.store, plugin_id, version, plan)
+        async with env.sessions.session() as session:
+            plugin = await plugin_crud.get_plugin(session, plugin_id)
+            ver = await plugin_crud.get_version(session, plugin_id, version)
+            if plugin is None or ver is None:
+                raise EffectPluginNotFound("找不到该插件版本")
+            out = await _complete_publish(
+                session, plugin, ver, public_base=env.public_base
+            )
         await _cleanup_prefix(
             env.store, keys.effect_plugin_staging_prefix(plugin_id, version)
         )
@@ -608,7 +626,7 @@ async def change_plugin_version_status(
         raise EffectPluginConflict("只有已发布的插件版本才允许标记为弃用")
     ver.status = change.target_status
     versions = await plugin_crud.list_versions(session, change.plugin_id)
-    sync_plugin_summary(plugin, versions or [ver])
+    sync_plugin_summary(plugin, versions)
     await session.flush()
     await session.refresh(ver)
     refs = await plugin_crud.count_references_by_versions(session, [ver.id])
@@ -703,28 +721,21 @@ async def delete_effect_plugin(
                     f"该特效插件正被 {len(refs)} 份模型特效引用（{names}），"
                     "请先在对应模型中删除关联特效后再删除"
                 )
-            versions = [
-                ver.version
-                for ver in await plugin_crud.list_versions(session, plugin_id)
-            ]
+            version_count = len(
+                await plugin_crud.list_versions(session, plugin_id)
+            )
             await plugin_crud.remove_plugin(session, plugin_id)
     except IntegrityError as error:
         raise EffectPluginInUse(
             "该特效插件正被模型特效引用，无法删除"
         ) from error
-    for version in versions:
-        await _cleanup_prefix(
-            env.store, keys.effect_plugin_staging_prefix(plugin_id, version)
-        )
-        await _cleanup_prefix(
-            env.store, keys.effect_plugin_public_prefix(plugin_id, version)
-        )
+    await _cleanup_prefix(env.store, keys.effect_plugin_staging_root(plugin_id))
     await _cleanup_prefix(env.store, keys.effect_plugin_prefix(plugin_id))
     _logger.info(
         "effect_plugin_removed",
         "特效插件已整包删除",
         plugin_id=str(plugin_id),
-        version_count=len(versions),
+        version_count=version_count,
         actor=actor,
     )
 

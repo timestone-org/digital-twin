@@ -17,8 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import Database
 from lib.stream import StreamGroup
 from lib.testing import FakeObjectStore
+from platform_server import worker
 from platform_server.apps.assets import keys
 from platform_server.apps.assets.services import compress_worker
+from platform_server.apps.assets.services.compress_runtime import (
+    CompressorRuntime,
+)
+from unit.wiring_fakes import build_container as build_wiring_container
+from unit.wiring_fakes import build_settings as build_wiring_settings
 
 ASSET_ID = uuid.UUID("0192f0aa-0000-7000-8000-000000000001")  # 测试素材 ID
 TARGET = StreamGroup(stream="s", group="g", consumer="c")  # 测试消费组
@@ -555,3 +561,47 @@ async def test_gltf_json_original_is_saved_with_gltf_extension(
         "low",
         "medium",
     ]
+
+
+async def test_pre_resolved_runtime_skips_per_variant_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证注入已解析运行时后按档位压缩不再重复探测可执行文件。
+
+    Args: tmp_path, monkeypatch。
+    """
+    rows = [FakeRow(name, "pending") for name in ("high", "medium", "low")]
+    recorder = install_fakes(monkeypatch, asset=FakeAsset(), rows=rows)
+    script = script_that(
+        tmp_path,
+        "from pathlib import Path\nimport sys\n"
+        "Path(sys.argv[2]).write_bytes(b'ok')\n",
+    )
+    runtime = CompressorRuntime(node=sys.executable, script=script)
+
+    def fail_probe(**_kwargs: object) -> CompressorRuntime:
+        """若发生重复路径探测则立刻断言失败。Args: _kwargs。"""
+        raise AssertionError("已注入 runtime 时不应重复调用 resolve_compressor")
+
+    monkeypatch.setattr(compress_worker, "resolve_compressor", fail_probe)
+    compressor = compress_worker.ModelCompressor(
+        database=cast(Database, FakeDatabase()),
+        store=await store_with_original(),
+        options=compress_worker.CompressOptions(
+            target=TARGET,
+            script=runtime.script,
+            node=runtime.node,
+            runtime=runtime,
+        ),
+    )
+    await compressor.compress(ASSET_ID)
+    assert sorted(name for name, _ in recorder.ready) == [
+        "high",
+        "low",
+        "medium",
+    ]
+    wired = worker.build_model_compressor(
+        build_wiring_container([], settings=build_wiring_settings()),
+        runtime,
+    )
+    assert wired._options.runtime == runtime

@@ -173,6 +173,7 @@ def build_model_compressor(
         ),
         script=runtime.script,
         node=runtime.node,
+        runtime=runtime,
     )
     return CompressConsumer(
         stream=container.stream,

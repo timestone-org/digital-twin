@@ -17,6 +17,7 @@ from platform_server.apps.assets.errors import (
     AssetTypeRejected,
     AssetUploadMissing,
 )
+from platform_server.apps.assets.kinds import MIN_UPLOAD_BYTES
 
 HEADER_BYTES = 16 * 1024  # 内容校验读取前缀字节数
 _GLB_HEADER = Struct("<4sIII4s")  # GLB 容器头结构
@@ -27,7 +28,7 @@ _SVG_ROOTS = frozenset({"svg", "http://www.w3.org/2000/svg}svg"})
 
 async def check_upload_content(store: ObjectStore, stat: ObjectStat) -> None:
     """有界读取指定版本并核对文件格式。Args: store, stat。"""
-    if stat.size_bytes == 0:
+    if stat.size_bytes < MIN_UPLOAD_BYTES:
         raise AssetUploadMissing("上传文件为空，请重新上传")
     try:
         prefix = await store.read_prefix(

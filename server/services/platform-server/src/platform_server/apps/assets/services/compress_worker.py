@@ -16,6 +16,7 @@ from platform_server.apps.assets.crud.asset import lock_revision
 from platform_server.apps.assets.crud.asset_variant import VariantResult
 from platform_server.apps.assets.services.compress_queue import decode
 from platform_server.apps.assets.services.compress_runtime import (
+    CompressorRuntime,
     resolve_compressor,
 )
 
@@ -50,21 +51,19 @@ class CompressOptions:
     target: StreamGroup
     script: Path  # 压缩脚本路径
     node: str = "node"  # Node 可执行文件
+    runtime: CompressorRuntime | None = None
     block_ms: int = COMPRESS_BLOCK_MS
     batch: int = 1
     claim_idle_ms: int = CLAIM_IDLE_MS
 
 
-async def run_compressor(
-    *, script: Path, node: str, source: Path, output: Path, ratio: float
+async def _exec_compressor(
+    *, runtime: CompressorRuntime, source: Path, output: Path, ratio: float
 ) -> None:
-    """执行一次模型压缩任务并在失败时抛出异常。
+    """使用已解析运行时执行一次模型压缩子进程。
 
-    Args: script, node, source, output, ratio。
+    Args: runtime, source, output, ratio。
     """
-    runtime = await asyncio.to_thread(
-        resolve_compressor, node=node, script=str(script)
-    )
     try:
         process = await asyncio.create_subprocess_exec(
             runtime.node,
@@ -93,6 +92,21 @@ async def run_compressor(
     if process.returncode != 0:
         reason = stderr.decode("utf-8", "replace").strip()
         raise RuntimeError(reason or "压缩失败")
+
+
+async def run_compressor(
+    *, script: Path, node: str, source: Path, output: Path, ratio: float
+) -> None:
+    """执行一次模型压缩任务并在失败时抛出异常。
+
+    Args: script, node, source, output, ratio。
+    """
+    runtime = await asyncio.to_thread(
+        resolve_compressor, node=node, script=str(script)
+    )
+    await _exec_compressor(
+        runtime=runtime, source=source, output=output, ratio=ratio
+    )
 
 
 async def _reap(process: asyncio.subprocess.Process) -> None:
@@ -183,13 +197,21 @@ class ModelCompressor:
             return
         output = root / f"{name}.glb"
         try:
-            await run_compressor(
-                script=self._options.script,
-                node=self._options.node,
-                source=source,
-                output=output,
-                ratio=spec.simplify_ratio,
-            )
+            if self._options.runtime is not None:
+                await _exec_compressor(
+                    runtime=self._options.runtime,
+                    source=source,
+                    output=output,
+                    ratio=spec.simplify_ratio,
+                )
+            else:
+                await run_compressor(
+                    script=self._options.script,
+                    node=self._options.node,
+                    source=source,
+                    output=output,
+                    ratio=spec.simplify_ratio,
+                )
             stat = await self._upload(version, name, output)
         except (RuntimeError, ObjectStoreError, OSError) as error:
             _logger.warning(
