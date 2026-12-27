@@ -17,12 +17,6 @@ from lib.db import (
 from opcua_server.apps.instance.models import Instance
 from opcua_server.settings import DB_SCHEMA
 
-SORTABLE = {  # 可排序字段
-    "name": Instance.name,
-    "port": Instance.port,
-    "created_at": Instance.created_at,
-}
-DEFAULT_ORDER = (Instance.name.asc(),)  # 默认排序规则
 _CREATE_INSTANCE_LOCK_KEY = "opcua:instance-creation"  # 创建互斥锁键
 
 
@@ -82,18 +76,6 @@ class InstanceCrud(CrudBase[Instance]):
         """
         result = await session.execute(
             select(Instance).where(Instance.name == name)
-        )
-        return result.scalars().one_or_none()
-
-    async def get_by_port(
-        self, session: AsyncSession, port: int
-    ) -> Instance | None:
-        """按端口查询实例记录。
-
-        Args: session, port。
-        """
-        result = await session.execute(
-            select(Instance).where(Instance.port == port)
         )
         return result.scalars().one_or_none()
 

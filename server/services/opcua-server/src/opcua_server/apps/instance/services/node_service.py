@@ -1,6 +1,5 @@
 """提供 OPC UA 地址空间节点的增删改查、值读写与运行态同步服务。"""
 
-import asyncio
 import uuid
 from contextlib import nullcontext
 
@@ -77,16 +76,6 @@ class NodeService:
         self._database = database
         self._supervisor = supervisor
         self._sync = NodeRuntimeSync(database=database, supervisor=supervisor)
-        self._fallback_locks: dict[uuid.UUID, asyncio.Lock] = {}
-
-    def _operation_lock(self, instance_id: uuid.UUID) -> asyncio.Lock:
-        """获取指定实例的操作互斥句柄。Args: instance_id。"""
-        provider = getattr(self._supervisor, "operation_lock", None)
-        if callable(provider):
-            lock = provider(instance_id)
-            if isinstance(lock, asyncio.Lock):
-                return lock
-        return self._fallback_locks.setdefault(instance_id, asyncio.Lock())
 
     async def list_nodes(
         self,
@@ -136,7 +125,7 @@ class NodeService:
         Args: instance_id, payload。
         """
         _validate_node_create(payload)
-        async with self._operation_lock(instance_id):
+        async with self._supervisor.operation_lock(instance_id):
             async with self._database.session() as session:
                 await self._require_instance(
                     session, instance_id, should_lock=True
@@ -192,7 +181,7 @@ class NodeService:
         Args: instance_id, node_id, payload。
         """
         lock = (
-            self._operation_lock(instance_id)
+            self._supervisor.operation_lock(instance_id)
             if payload.access_level is not None
             else nullcontext()
         )
@@ -212,8 +201,16 @@ class NodeService:
                         exclude_id=row.id,
                     )
                 changed = _apply_node_update(row, payload)
+                should_defer_reconcile = HOT_FIELD_ACCESS_LEVEL in changed or (
+                    payload.access_level is not None
+                    and instance.has_pending_restart
+                )
                 pending = await self._restart_fields(
-                    session, instance, row, changed
+                    session,
+                    instance,
+                    row,
+                    changed,
+                    should_defer_reconcile=should_defer_reconcile,
                 )
                 if changed:
                     await instance_crud.touch_address_space(
@@ -234,7 +231,7 @@ class NodeService:
                 )
                 if not applied:
                     pending = sorted({*pending, HOT_FIELD_ACCESS_LEVEL})
-                elif was_pending_restart:
+                elif was_pending_restart and not pending:
                     await self._reconcile_after_hot_update(instance_id)
             return NodeMutationOut(node=updated, pending_fields=pending)
 
@@ -251,12 +248,12 @@ class NodeService:
 
     async def delete_node(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
-    ) -> list[str]:
+    ) -> None:
         """删除节点并在实例运行时将其从地址空间移除。
 
         Args: instance_id, node_id。
         """
-        async with self._operation_lock(instance_id):
+        async with self._supervisor.operation_lock(instance_id):
             async with self._database.session() as session:
                 await self._require_instance(session, instance_id)
                 row = await self._require_node(session, instance_id, node_id)
@@ -273,7 +270,6 @@ class NodeService:
                         session, instance, self._supervisor.find(instance_id)
                     )
                 await instance_crud.touch_address_space(session, instance_id)
-            return []
 
     async def read_value(
         self, instance_id: uuid.UUID, node_id: uuid.UUID
@@ -329,10 +325,12 @@ class NodeService:
         instance: Instance,
         row: Node,
         changed: frozenset[str],
+        *,
+        should_defer_reconcile: bool = False,
     ) -> list[str]:
         """计算本次节点变更中尚未在运行态生效的字段。
 
-        Args: session, instance, row, changed。
+        Args: session, instance, row, changed, should_defer_reconcile。
         """
         fields = changed & RESTART_FIELDS
         running = self._supervisor.find(instance.id)
@@ -345,7 +343,7 @@ class NodeService:
         )
         if pending:
             instance.has_pending_restart = True
-        elif instance.has_pending_restart:
+        elif instance.has_pending_restart and not should_defer_reconcile:
             await reconcile_node_state(session, instance, running)
         return pending
 
@@ -382,11 +380,12 @@ class NodeService:
         )
         if existing is not None:
             raise NodeIdentifierTaken(f"标识 {identifier} 在本实例已被占用")
-        if identifier_kind == "numeric":
-            target = format_node_id(identifier, identifier_kind)
-            nodes = await node_crud.list_of_instance(session, instance_id)
-            if any(node_id_of(node) == target for node in nodes):
-                raise NodeIdentifierTaken("该 numeric NodeId 在本实例已被占用")
+        if identifier_kind == "numeric" and await node_crud.has_numeric_alias(
+            session,
+            instance_id=instance_id,
+            canonical_identifier=identifier.lstrip("0") or "0",
+        ):
+            raise NodeIdentifierTaken("该 numeric NodeId 在本实例已被占用")
 
     @staticmethod
     async def _guard_property_browse_name(

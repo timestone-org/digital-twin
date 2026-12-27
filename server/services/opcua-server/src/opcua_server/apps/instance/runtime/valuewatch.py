@@ -1,10 +1,8 @@
-"""提供实例地址空间节点值变化的监听与异步分发能力。"""
+"""提供实例地址空间节点值变化的监听与分发能力。"""
 
 import asyncio
-import contextvars
-import math
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from typing import Any, TypeGuard, cast
 
 from asyncua import ua
@@ -17,13 +15,17 @@ from lib.logging import (
     reset_log_context,
 )
 from opcua_server.apps.instance.errors import NodeValueRejected
+from opcua_server.apps.instance.runtime.datatypes import (
+    json_safe_value,
+    require_finite_json,
+)
 
 _logger = get_logger("opcua.valuewatch")
 
 WATCH_PERIOD_MS = 100  # 值监听发布周期（毫秒）
 
 # 值变化回调：(实例 id, 节点标识, 新值)
-type OnValueChange = Callable[[uuid.UUID, str, object], Awaitable[None] | None]
+type OnValueChange = Callable[[uuid.UUID, str, object], None]
 
 
 class ValueWatcher:
@@ -40,7 +42,6 @@ class ValueWatcher:
         self._handles: dict[str, int] = {}
         self._subscription: Any = None
         self._lock = asyncio.Lock()
-        self._running: set[asyncio.Future[None]] = set()
 
     async def watch(self, server: Any, nodes: dict[str, Any]) -> None:
         """建立值变化监听并订阅初始节点集合。Args: server, nodes。"""
@@ -133,7 +134,7 @@ class ValueWatcher:
     def datachange_notification(
         self, node: Any, value: object, _data: object
     ) -> None:
-        """接收节点值变化通知并异步分发给回调。Args: node, value, _data。"""
+        """接收节点值变化通知并分发给回调。Args: node, value, _data。"""
         identifier = self._identifiers.get(str(node.nodeid.to_string()))
         if identifier is None:
             return
@@ -149,20 +150,9 @@ class ValueWatcher:
             return
         token = bind_log_context(trace_id=new_trace_id(), span_id=new_span_id())
         try:
-            pending = self._on_change(self._instance_id, identifier, unwrapped)
-            if pending is not None:
-                context = contextvars.copy_context()
-                task = asyncio.get_running_loop().create_task(
-                    self._deliver(pending), context=context
-                )
-                self._running.add(task)
-                task.add_done_callback(self._running.discard)
+            self._on_change(self._instance_id, identifier, unwrapped)
         finally:
             reset_log_context(token)
-
-    async def _deliver(self, pending: Awaitable[None]) -> None:
-        """等待异步值变化回调完成。Args: pending。"""
-        await pending
 
     def _register_entries(
         self, nodes: dict[str, Any]
@@ -234,18 +224,26 @@ def _is_handle(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _unwrap(value: object) -> object:
-    """将协议包装值转换为可序列化的基础值并拒绝非有限浮点。Args: value。"""
+def _strip_protocol(value: object) -> object:
+    """递归剥离协议值包装对象并保留内部结构。Args: value。"""
     if isinstance(value, ua.DataValue | ua.Variant):
-        return _unwrap(value.Value)
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    if isinstance(value, float) and not math.isfinite(value):
-        raise NodeValueRejected("节点值只接受有限数值")
+        return _strip_protocol(value.Value)
     if isinstance(value, list):
-        return [_unwrap(item) for item in cast("list[object]", value)]
+        return [_strip_protocol(item) for item in cast("list[object]", value)]
     if isinstance(value, tuple):
         return tuple(
-            _unwrap(item) for item in cast("tuple[object, ...]", value)
+            _strip_protocol(item) for item in cast("tuple[object, ...]", value)
         )
+    if isinstance(value, dict):
+        return {
+            key: _strip_protocol(item)
+            for key, item in cast("dict[object, object]", value).items()
+        }
     return value
+
+
+def _unwrap(value: object) -> object:
+    """将协议包装值转换为可序列化的基础值并拒绝非有限浮点。Args: value。"""
+    stripped = _strip_protocol(value)
+    require_finite_json(stripped)
+    return json_safe_value(stripped)

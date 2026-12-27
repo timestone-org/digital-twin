@@ -16,12 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.db import Database
 from lib.db.commit import CommitOutcomeUnknown
-from lib.errors import Conflict
+from lib.errors import Conflict, ValidationFailed
 from lib.idempotency import RESULT_TTL_S, IdempotencyStore
 from lib.testing import InMemoryCache
 from lib.utils.timeutils import utcnow
 from opcua_server.apps.instance.api.internal import _write_once as batch_write
 from opcua_server.apps.instance.api.nodes import _write_once as node_write
+from opcua_server.apps.instance.deps import get_idempotency_key
 from opcua_server.apps.instance.errors import (
     InstanceNotFound,
     InstanceNotRunning,
@@ -332,7 +333,10 @@ async def test_create_node_commit_outcome_unknown_retains_claim(
 
     supervisor = cast(
         InstanceSupervisor,
-        SimpleNamespace(find=lambda _id: None),
+        SimpleNamespace(
+            find=lambda _id: None,
+            operation_lock=lambda _id: asyncio.Lock(),
+        ),
     )
     service = NodeService(
         database=cast(Database, _FakeDb()), supervisor=supervisor
@@ -377,3 +381,28 @@ async def test_create_node_commit_outcome_unknown_retains_claim(
             action=lambda: service.create_node(instance_id, payload),
         )
     assert activate.await_count == 0
+
+
+async def test_get_idempotency_key_passes_raw_header_to_run_once() -> None:
+    """验证幂等键依赖仅透传原始头并由幂等存储统一校验非法键。"""
+    assert get_idempotency_key(None) is None
+    assert get_idempotency_key("  key-1  ") == "  key-1  "
+    assert get_idempotency_key("   ") == "   "
+
+    container = _fake_container(
+        write_value=AsyncMock(
+            return_value=NodeWriteOut(
+                identifier="Temp01", node_id="ns=2;s=Temp01", value=1.0
+            )
+        )
+    )
+    operator = _operator()
+    target = (uuid4(), uuid4())
+    with pytest.raises(ValidationFailed, match="Idempotency-Key"):
+        await node_write(
+            container, operator, get_idempotency_key("   "), target, 1.0
+        )
+    with pytest.raises(ValidationFailed, match="Idempotency-Key"):
+        await node_write(
+            container, operator, get_idempotency_key("bad\x00key"), target, 1.0
+        )

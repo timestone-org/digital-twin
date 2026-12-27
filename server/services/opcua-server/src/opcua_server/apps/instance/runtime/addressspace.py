@@ -364,15 +364,12 @@ async def write_node_value(node: BuiltNode, value: object) -> object:
 
 async def read_node_value(node: BuiltNode) -> object:
     """读取节点当前值，仅在节点不存在时上抛错误。Args: node。"""
-    read_data_value = getattr(node.handle, "read_data_value", None)
-    if callable(read_data_value):
-        data_value = await cast(Any, read_data_value)(raise_on_bad_status=False)
-        status = getattr(data_value, "StatusCode", None)
-        if status is not None and status.value in (
-            ua.StatusCodes.BadNodeIdUnknown,
-            ua.StatusCodes.BadNodeIdInvalid,
-        ):
-            raise ua.UaStatusCodeError(status.value)
-        variant = getattr(data_value, "Value", None)
-        return None if variant is None else cast(object, variant.Value)
-    return cast(object, await node.handle.read_value())
+    data_value = await node.handle.read_data_value(raise_on_bad_status=False)
+    status = data_value.StatusCode
+    if status is not None and status.value in (
+        ua.StatusCodes.BadNodeIdUnknown,
+        ua.StatusCodes.BadNodeIdInvalid,
+    ):
+        raise ua.UaStatusCodeError(status.value)
+    variant = data_value.Value
+    return None if variant is None else cast(object, variant.Value)

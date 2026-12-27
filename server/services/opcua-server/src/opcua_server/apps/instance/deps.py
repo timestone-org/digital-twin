@@ -11,7 +11,6 @@ from lib.auth import (
     REASON_MISSING,
     REASON_TRUNCATED,
 )
-from lib.idempotency import normalize_idempotency_key
 from lib.web.authdeps import (
     REQUIRED_CODES_ATTR,
     REQUIRED_MODE_ATTR,
@@ -59,11 +58,11 @@ def get_container(request: Request) -> Container:
 def get_idempotency_key(
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> str | None:
-    """从请求头提取并规范化幂等键。
+    """从请求头提取幂等键。
 
     Args: idempotency_key。
     """
-    return normalize_idempotency_key(idempotency_key)
+    return idempotency_key
 
 
 def _message_of(reason: str) -> str:

@@ -15,7 +15,6 @@ from opcua_server.apps.instance.crud import (
     credential_crud,
     instance_crud,
     trusted_certificate_crud,
-    type_definition_crud,
 )
 from opcua_server.apps.instance.models import (
     Credential,
@@ -284,14 +283,13 @@ async def test_type_identifier_is_unique_within_one_instance(
     Args: session, owner。
     """
     for _ in range(2):
-        type_definition_crud.add(
-            session,
+        session.add(
             TypeDefinition(
                 instance_id=owner.id,
                 kind="object_type",
                 browse_name="MotorType",
                 identifier="MotorType",
-            ),
+            )
         )
     with pytest.raises(IntegrityError):
         await session.flush()
@@ -304,14 +302,13 @@ async def test_unknown_type_kind_is_rejected(
 
     Args: session, owner。
     """
-    type_definition_crud.add(
-        session,
+    session.add(
         TypeDefinition(
             instance_id=owner.id,
             kind="reference_type",
             browse_name="MotorType",
             identifier="MotorType",
-        ),
+        )
     )
     with pytest.raises(IntegrityError):
         await session.flush()
@@ -324,43 +321,16 @@ async def test_type_definition_defaults_to_an_empty_object(
 
     Args: session, owner。
     """
-    created = type_definition_crud.add(
-        session,
-        TypeDefinition(
-            instance_id=owner.id,
-            kind="object_type",
-            browse_name="MotorType",
-            identifier="MotorType",
-        ),
+    created = TypeDefinition(
+        instance_id=owner.id,
+        kind="object_type",
+        browse_name="MotorType",
+        identifier="MotorType",
     )
+    session.add(created)
     await session.flush()
     await session.refresh(created)
     assert created.definition == {}
-
-
-async def test_types_load_in_creation_order(
-    session: AsyncSession, owner: Instance
-) -> None:
-    """验证实例自定义类型列表按创建顺序返回。
-
-    Args: session, owner。
-    """
-    for name in ("BaseType", "DerivedType"):
-        type_definition_crud.add(
-            session,
-            TypeDefinition(
-                instance_id=owner.id,
-                kind="object_type",
-                browse_name=name,
-                identifier=name,
-            ),
-        )
-        await session.flush()
-    loaded = await type_definition_crud.list_of_instance(session, owner.id)
-    assert [item.identifier for item in loaded] == [
-        "BaseType",
-        "DerivedType",
-    ]
 
 
 async def test_credential_lookup_is_scoped_to_its_instance(

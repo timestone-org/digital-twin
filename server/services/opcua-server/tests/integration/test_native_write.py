@@ -216,9 +216,7 @@ async def test_finite_native_write_reads_and_publishes(
     publisher, realtime, requests = _publisher()
     changed = asyncio.Event()
 
-    async def on_change(
-        instance_id: UUID, identifier: str, value: object
-    ) -> None:
+    def on_change(instance_id: UUID, identifier: str, value: object) -> None:
         """记录节点值变更并在写入目标值时置位事件。
 
         Args: instance_id, identifier, value。

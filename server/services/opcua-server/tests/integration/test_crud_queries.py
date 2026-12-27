@@ -1,4 +1,4 @@
-"""验证实例、节点、类型与信任证书列表查询及端口反查契约。"""
+"""验证实例、节点与信任证书列表查询契约。"""
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -12,13 +12,11 @@ from opcua_server.apps.instance.crud import (
     instance_crud,
     node_crud,
     trusted_certificate_crud,
-    type_definition_crud,
 )
 from opcua_server.apps.instance.models import (
     Instance,
     Node,
     TrustedCertificate,
-    TypeDefinition,
 )
 from opcua_server.settings import Settings
 
@@ -67,33 +65,6 @@ async def session(settings: Settings) -> AsyncIterator[AsyncSession]:
     await transaction.rollback()
     await connection.close()
     await database.dispose()
-
-
-async def test_get_by_port_finds_the_instance_holding_it(
-    session: AsyncSession,
-) -> None:
-    """验证按已占用端口可反查到对应实例。
-
-    Args: session。
-    """
-    instance_crud.add(session, _instance(name="alpha", port=4840))
-    instance_crud.add(session, _instance(name="beta", port=4841))
-    await session.flush()
-    found = await instance_crud.get_by_port(session, 4841)
-    assert found is not None
-    assert found.name == "beta"
-
-
-async def test_get_by_port_returns_nothing_for_a_free_port(
-    session: AsyncSession,
-) -> None:
-    """验证按空闲端口查询返回空。
-
-    Args: session。
-    """
-    instance_crud.add(session, _instance(name="alpha", port=4840))
-    await session.flush()
-    assert await instance_crud.get_by_port(session, 4859) is None
 
 
 async def test_count_all_tracks_the_instance_total(
@@ -210,99 +181,6 @@ async def test_node_keyword_filter_matches_browse_name(
         )
         assert total == 1, keyword
         assert rows[0].browse_name == "Temperature"
-
-
-async def test_type_query_filters_by_kind(session: AsyncSession) -> None:
-    """验证自定义类型查询可按种类过滤。
-
-    Args: session。
-    """
-    owner = instance_crud.add(session, _instance(name="alpha", port=4840))
-    await session.flush()
-    for kind, name in (
-        ("object_type", "MotorType"),
-        ("variable_type", "SpeedType"),
-    ):
-        type_definition_crud.add(
-            session,
-            TypeDefinition(
-                instance_id=owner.id,
-                kind=kind,
-                browse_name=name,
-                identifier=name,
-            ),
-        )
-    await session.flush()
-    statement = type_definition_crud.build_query(
-        instance_id=owner.id, kind="object_type"
-    )
-    rows, total = await type_definition_crud.list_page(
-        session, statement=statement, offset=0, limit=PAGE_LIMIT
-    )
-    assert total == 1
-    assert rows[0].identifier == "MotorType"
-
-
-async def test_type_query_without_kind_returns_every_kind(
-    session: AsyncSession,
-) -> None:
-    """验证未指定种类时返回全部类型。
-
-    Args: session。
-    """
-    owner = instance_crud.add(session, _instance(name="alpha", port=4840))
-    await session.flush()
-    for kind, name in (
-        ("object_type", "MotorType"),
-        ("data_type", "AlarmCode"),
-    ):
-        type_definition_crud.add(
-            session,
-            TypeDefinition(
-                instance_id=owner.id,
-                kind=kind,
-                browse_name=name,
-                identifier=name,
-            ),
-        )
-    await session.flush()
-    statement = type_definition_crud.build_query(
-        instance_id=owner.id, kind=None
-    )
-    _, total = await type_definition_crud.list_page(
-        session, statement=statement, offset=0, limit=PAGE_LIMIT
-    )
-    assert total == 2
-
-
-async def test_type_lookup_by_identifier_is_scoped_to_its_instance(
-    session: AsyncSession,
-) -> None:
-    """验证按标识查询自定义类型严格限定在指定实例内。
-
-    Args: session。
-    """
-    first = instance_crud.add(session, _instance(name="alpha", port=4840))
-    second = instance_crud.add(session, _instance(name="beta", port=4841))
-    await session.flush()
-    type_definition_crud.add(
-        session,
-        TypeDefinition(
-            instance_id=first.id,
-            kind="object_type",
-            browse_name="MotorType",
-            identifier="MotorType",
-        ),
-    )
-    await session.flush()
-    found = await type_definition_crud.get_by_identifier(
-        session, instance_id=first.id, identifier="MotorType"
-    )
-    missing = await type_definition_crud.get_by_identifier(
-        session, instance_id=second.id, identifier="MotorType"
-    )
-    assert found is not None
-    assert missing is None
 
 
 async def test_trusted_certificates_list_per_instance(

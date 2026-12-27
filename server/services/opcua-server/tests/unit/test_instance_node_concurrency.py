@@ -355,3 +355,40 @@ async def test_cold_update_node_does_not_block_on_inflight_restart_lock(
 
     assert result.node.browse_name == "Renamed"
     assert result.pending_fields == ["browse_name"]
+
+
+async def test_stop_restart_and_autostart_use_supervisor_operation_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证停止、重启与自启实例均直接使用监督器操作锁。Args: monkeypatch。"""
+    instance_id = uuid4()
+    database = _FakeDatabase()
+    supervisor = _SharedLockSupervisor()
+    realtime = cast(RealtimeClient, AsyncMock(spec=RealtimeClient))
+    service = InstanceService(
+        database=cast(Database, database),
+        supervisor=cast(InstanceSupervisor, supervisor),
+        advertised_host="127.0.0.1",
+        realtime=realtime,
+    )
+    row = _fake_instance(instance_id)
+    monkeypatch.setattr(service, "_require", AsyncMock(return_value=row))
+    monkeypatch.setattr(
+        service, "_load_spec", AsyncMock(return_value=_dummy_spec(instance_id))
+    )
+    monkeypatch.setattr(service, "_settle", AsyncMock(return_value=object()))
+    monkeypatch.setattr(service, "_record_autostart", AsyncMock())
+    monkeypatch.setattr(
+        "opcua_server.apps.instance.services.instance_service"
+        ".instance_crud.autostart_set",
+        AsyncMock(return_value=[row]),
+    )
+
+    await service.stop_instance(instance_id)
+    await service.restart_instance(instance_id)
+    await service.autostart()
+
+    assert instance_id in supervisor._operation_locks
+    assert supervisor.stopped == [instance_id]
+    assert "restart:done" in supervisor.events
+    assert "launch:done" in supervisor.events

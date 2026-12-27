@@ -140,7 +140,9 @@ async def test_failed_start_returns_the_port_to_the_pool(
     spec = _spec(port, "a")
     with _occupied(port), pytest.raises(InstanceStartFailed):
         await supervisor.start(spec)
-    assert supervisor.ports.assigned(spec.instance_id) is None
+    reusable = uuid4()
+    assert supervisor.ports.reserve(reusable, port) == port
+    supervisor.ports.release(reusable)
 
 
 async def test_failed_start_is_not_tracked(
@@ -158,10 +160,13 @@ async def test_stop_releases_the_port(
     supervisor: InstanceSupervisor,
 ) -> None:
     """验证停止实例后会释放其占用的端口与记录。Args: supervisor。"""
-    spec = _spec(supervisor_port(supervisor, 0))
+    port = supervisor_port(supervisor, 0)
+    spec = _spec(port)
     await supervisor.start(spec)
     await supervisor.stop(spec.instance_id)
-    assert supervisor.ports.assigned(spec.instance_id) is None
+    reusable = uuid4()
+    assert supervisor.ports.reserve(reusable, port) == port
+    supervisor.ports.release(reusable)
     assert supervisor.count() == 0
 
 
@@ -192,11 +197,16 @@ async def test_stop_all_clears_everything(
     supervisor: InstanceSupervisor,
 ) -> None:
     """验证全部停止后清空所有实例记录与端口占用。Args: supervisor。"""
-    await supervisor.start(_spec(supervisor_port(supervisor, 0), "a"))
-    await supervisor.start(_spec(supervisor_port(supervisor, 1), "b"))
+    first_port = supervisor_port(supervisor, 0)
+    second_port = supervisor_port(supervisor, 1)
+    await supervisor.start(_spec(first_port, "a"))
+    await supervisor.start(_spec(second_port, "b"))
     await supervisor.stop_all()
     assert supervisor.count() == 0
-    assert supervisor.ports.taken() == frozenset()
+    for port in (first_port, second_port):
+        probe = uuid4()
+        assert supervisor.ports.reserve(probe, port) == port
+        supervisor.ports.release(probe)
 
 
 async def test_one_instance_does_not_block_the_other(
@@ -220,7 +230,9 @@ async def test_concurrent_starts_of_one_instance_share_one_server(
         supervisor.start(spec), supervisor.start(spec)
     )
     assert first is second
-    assert supervisor.ports.assigned(spec.instance_id) == spec.port
+    assert supervisor.ports.reserve(spec.instance_id, spec.port) == spec.port
+    with pytest.raises(PortPoolExhausted):
+        supervisor.ports.reserve(uuid4(), spec.port)
 
 
 async def test_concurrent_starts_cannot_overrun_the_limit(
@@ -266,7 +278,7 @@ async def test_cancelled_start_releases_port_and_allows_reuse(
         ports=PortAllocator(_free_ports(2)),
         pki=PkiStore(tmp_path, valid_days=30),
         max_instances=2,
-        on_value_change=lambda _change: None,
+        on_value_change=lambda _instance_id, _identifier, _value: None,
     )
     cancelled_once = False
     original_watch = ValueWatcher.watch
@@ -287,7 +299,6 @@ async def test_cancelled_start_releases_port_and_allows_reuse(
     try:
         with pytest.raises(asyncio.CancelledError):
             await supervisor.start(spec)
-        assert supervisor.ports.assigned(spec.instance_id) is None
         assert supervisor.find(spec.instance_id) is None
         reused = await supervisor.start(_spec(port, "reused"))
         assert await reused.is_listening()
