@@ -18,6 +18,8 @@ from collectwire.http import MAX_JSON_DEPTH
 
 TOKEN_RESPONSE_MAX_BYTES = 65_536  # 令牌响应最大字节数
 RESPONSE_LIMIT_KEY = "collect_response_max_bytes"  # 响应体预算扩展键
+# 通用 JSON 响应校验适配器
+_JSON_VALUE_ADAPTER: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
 
 
 class BoundedStream(httpx.AsyncByteStream):
@@ -98,8 +100,7 @@ async def fetch_json(
                 payload.extend(chunk)
         finally:
             await response.aclose()
-        adapter: TypeAdapter[JsonValue] = TypeAdapter(JsonValue)
-        document = adapter.validate_json(bytes(payload))
+        document = _JSON_VALUE_ADAPTER.validate_json(payload)
         _validate_document(document)
         return document
     except (httpx.HTTPError, OSError, TimeoutError) as error:
