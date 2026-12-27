@@ -22,12 +22,16 @@ from lib.logging import (
 )
 from lib.objectstore import ObjectStore
 from lib.stream import StreamGroup, StreamLike
+from platform_server.apps.collect.services import PointSpec
 from platform_server.apps.dataset.services import Sessions
 from platform_server.apps.report.crud import renders
 from platform_server.apps.report.errors import ReportInvalid
 from platform_server.apps.report.schemas.api_source import ReportApiConnection
 from platform_server.apps.report.schemas.document import DocumentNode
-from platform_server.apps.report.schemas.preview import PreviewOut
+from platform_server.apps.report.schemas.preview import (
+    PreviewOut,
+    ValidationOut,
+)
 from platform_server.apps.report.schemas.template import TemplateBody
 from platform_server.apps.report.services import (
     asset_service,
@@ -284,11 +288,13 @@ class ReportWorker:
                 preview_result = None
             else:
                 template = TemplateBody.model_validate(snapshot)
-                require_valid(template)
+                checked = require_valid(template)
                 context = PreviewContext(
                     template=template, period=period, timezone=timezone
                 )
-                preview_result = await self._preview_snapshot(context)
+                preview_result = await self._preview_snapshot(
+                    context, checked=checked
+                )
                 api_data = context.api_data
                 images = await self._load_embedded_images(template.doc_json)
                 task = WordTask(
@@ -329,23 +335,45 @@ class ReportWorker:
                 continue
         return loaded
 
-    async def _preview_snapshot(self, context: PreviewContext) -> PreviewOut:
-        """准备报告快照所需数据源并执行完整性校验。Args: context。"""
+    async def _preview_snapshot(
+        self,
+        context: PreviewContext,
+        *,
+        checked: ValidationOut | None = None,
+    ) -> PreviewOut:
+        """准备报告快照所需数据源并执行完整性校验。Args: context, checked。"""
         options = self._options
         connections = options.connections
-        collect_specs = {}
-        async with options.database.session() as session:
-            if options.settings is not None and options.cipher is not None:
-                db_conns = await connection_service.resolve_runtime_connections(
-                    session, options.settings, options.cipher
-                )
-                connections = connection_service.merge_connections(
-                    connections, db_conns
-                )
-            if context.template.collect_sources:
-                collect_specs = await load_collect_specs(
-                    session, context.template.collect_sources
-                )
+        collect_specs: dict[str, PointSpec] = {}
+        needs_api_conns = (
+            bool(context.template.api_sources)
+            and options.settings is not None
+            and options.cipher is not None
+        )
+        has_collect = bool(context.template.collect_sources)
+        if needs_api_conns or has_collect:
+            async with options.database.session() as session:
+                if (
+                    needs_api_conns
+                    and options.settings is not None
+                    and options.cipher is not None
+                ):
+                    db_conns = (
+                        await connection_service.resolve_runtime_connections(
+                            session, options.settings, options.cipher
+                        )
+                    )
+                    connections = (
+                        connection_service.merge_connections(
+                            connections, db_conns
+                        )
+                        if connections
+                        else db_conns
+                    )
+                if has_collect:
+                    collect_specs = await load_collect_specs(
+                        session, context.template.collect_sources
+                    )
         context.api_data = await fetch_api_sources(
             context.template.api_sources,
             connections,
@@ -353,7 +381,7 @@ class ReportWorker:
             context.template.granularity,
             context.timezone,
         )
-        if context.template.collect_sources:
+        if has_collect:
             context.collect_data = await fetch_collect_sources(
                 context.template.collect_sources,
                 collect_specs,
@@ -363,7 +391,7 @@ class ReportWorker:
                 context.timezone,
             )
         async with options.database.session() as session:
-            result = await preview(session, context)
+            result = await preview(session, context, checked=checked)
         _require_complete(result)
         return result
 

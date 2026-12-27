@@ -1,20 +1,35 @@
 """API 模板配置往返与连接目录的凭据隔离。"""
 
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import cast
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import SecretStr, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 from unit.wiring_fakes import build_settings
 
 from platform_server.apps.report.api.renders import runtime
+from platform_server.apps.report.crud import templates as template_crud
 from platform_server.apps.report.models import ReportTemplate
 from platform_server.apps.report.schemas.api_source import ReportApiConnection
-from platform_server.apps.report.schemas.template import TemplateBody
+from platform_server.apps.report.schemas.template import (
+    ReportTemplateCreateIn,
+    TemplateBody,
+    TemplateUpdateIn,
+)
+from platform_server.apps.report.services import (
+    connection_service,
+    template_service,
+)
 from platform_server.apps.report.services.template_service import (
+    create_template,
     require_valid,
     to_output,
+    update_template,
 )
 from platform_server.apps.runtime_params.services import param_service
 from platform_server.settings import Settings
@@ -94,7 +109,14 @@ async def test_runtime_catalog_never_exposes_connection_secrets(
         return is_enabled
 
     monkeypatch.setattr(param_service, "report_enabled", fake_enabled)
-    result = await runtime(SimpleNamespace(settings=settings), None, None)
+    monkeypatch.setattr(
+        connection_service.connection_crud,
+        "list_all",
+        AsyncMock(return_value=[]),
+    )
+    result = await runtime(
+        SimpleNamespace(settings=settings), None, cast(AsyncSession, object())
+    )
     assert result.data is not None
     assert [item.model_dump() for item in result.data.api_connections] == [
         {"code": "ems", "name": "能管"}
@@ -217,3 +239,139 @@ def test_saved_template_preserves_collect_sources_and_legacy_defaults() -> None:
         body_json=legacy_body,
     )
     assert to_output(legacy_row).collect_sources == []
+
+
+async def test_create_and_update_template_reuse_single_dump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证模板创建与更新单次序列化复用且不回读反序列化。
+
+    Args: monkeypatch。
+    """
+    stamp = datetime(2026, 12, 20, tzinfo=UTC)
+    audits: list[dict[str, object] | None] = []
+    saved_rows: list[ReportTemplate] = []
+
+    class _SessionStub:
+        """支持嵌套事务与刷新记录的最小异步会话桩。"""
+
+        @asynccontextmanager
+        async def begin_nested(self):
+            """模拟嵌套事务上下文。"""
+            yield
+
+        async def refresh(self, row: ReportTemplate) -> None:
+            """模拟数据库递增版本号。Args: row。"""
+            row.row_version += 1
+
+    async def fake_add(_session: object, row: ReportTemplate) -> ReportTemplate:
+        """补齐新建模板的主键与时间戳。Args: _session, row。"""
+        row.id = uuid.uuid4()
+        row.row_version = 1
+        row.created_at = stamp
+        row.updated_at = stamp
+        saved_rows.append(row)
+        return row
+
+    async def fake_save_version(
+        _session: object,
+        _template_id: uuid.UUID,
+        _version: int,
+        changes: dict[str, object],
+    ) -> bool:
+        """将更新内容写入内存模板记录。
+
+        Args: _session, _template_id, _version, changes。
+        """
+        saved_rows[0].name = str(changes["name"])
+        saved_rows[0].body_json = cast(dict[str, object], changes["body_json"])
+        return True
+
+    def fake_record_audit(
+        _session: object,
+        _actor: str,
+        _action: str,
+        _target: uuid.UUID,
+        changes: tuple[dict[str, object] | None, dict[str, object] | None],
+    ) -> None:
+        """记录审计后的主体快照。
+
+        Args: _session, _actor, _action, _target, changes。
+        """
+        audits.append(changes[1])
+
+    def forbid_to_output(_row: object) -> None:
+        """断言写路径不再回读反序列化。Args: _row。"""
+        raise AssertionError("create/update 不应调用 to_output")
+
+    monkeypatch.setattr(template_service.templates, "add", fake_add)
+    monkeypatch.setattr(
+        template_service.templates, "save_version", fake_save_version
+    )
+    monkeypatch.setattr(template_service, "record_audit", fake_record_audit)
+    monkeypatch.setattr(template_service, "to_output", forbid_to_output)
+
+    session = cast(AsyncSession, _SessionStub())
+    created = await create_template(
+        session,
+        ReportTemplateCreateIn(code="tpl_once", name="单次序列化模板"),
+        "admin",
+    )
+    assert created.code == "tpl_once"
+    assert "code" not in saved_rows[0].body_json
+    assert saved_rows[0].body_json is not audits[0]
+
+    monkeypatch.setattr(
+        template_service,
+        "require_template",
+        AsyncMock(return_value=saved_rows[0]),
+    )
+    updated = await update_template(
+        session,
+        created.id,
+        TemplateUpdateIn(name="更新后模板", expected_version=1),
+        "admin",
+    )
+    assert updated.name == "更新后模板"
+    assert updated.row_version == 2
+    assert "expected_version" not in saved_rows[0].body_json
+    assert saved_rows[0].body_json is not audits[1]
+
+
+async def test_template_crud_like_escape_and_has_children_short_circuit() -> (
+    None
+):
+    """验证模板关键字转义匹配及存在定时规则时短路子记录检查。"""
+    executed_sql: list[str] = []
+
+    class _CrudSession:
+        """记录查询语句并按次数返回预设标量结果的会话桩。"""
+
+        def __init__(self, scalar_results: list[object]) -> None:
+            """初始化标量返回队列。Args: scalar_results。"""
+            self._scalar_results = list(scalar_results)
+
+        async def scalars(self, query: object) -> list[object]:
+            """记录列表查询语句并返回空列表。Args: query。"""
+            executed_sql.append(str(query))
+            return []
+
+        async def scalar(self, query: object) -> object:
+            """记录标量查询语句并返回预设值。Args: query。"""
+            executed_sql.append(str(query))
+            return self._scalar_results.pop(0)
+
+    page_session = cast(AsyncSession, _CrudSession([0]))
+    rows, total = await template_crud.page(page_session, 0, 10, r"a%_b\c")
+    assert (rows, total) == ([], 0)
+    assert any("ESCAPE" in stmt.upper() for stmt in executed_sql)
+
+    executed_sql.clear()
+    short_session = cast(AsyncSession, _CrudSession([uuid.uuid4()]))
+    assert await template_crud.has_children(short_session, uuid.uuid4()) is True
+    assert len(executed_sql) == 1
+
+    executed_sql.clear()
+    fallthrough = cast(AsyncSession, _CrudSession([None, None]))
+    assert await template_crud.has_children(fallthrough, uuid.uuid4()) is False
+    assert len(executed_sql) == 2

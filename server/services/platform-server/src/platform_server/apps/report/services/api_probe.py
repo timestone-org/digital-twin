@@ -3,28 +3,30 @@
 import json
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Literal, cast
 
 import httpx
+from pydantic import JsonValue
 
 from platform_server.apps.report.errors import ReportInvalid
 from platform_server.apps.report.schemas.api_source import (
     MAX_COLUMNS,
-    ReportApiColumn,
     ReportApiConnection,
     ReportApiProbeColumnOut,
     ReportApiProbeIn,
     ReportApiProbeOut,
-    ReportApiSource,
 )
 from platform_server.apps.report.services.api_request import (
     fetch_single_with_meta,
 )
 from platform_server.apps.report.services.api_source import (
+    MISSING_FIELD,
     ApiJson,
     build_api_request,
     parse_api_json,
+    resolve_pointer,
 )
 
 MAX_PREVIEW_CHARS = 4000  # 响应 JSON 预览最大字符数
@@ -50,21 +52,14 @@ def _escape_token(token: str) -> str:
 
 def _locate(document: ApiJson, pointer: str) -> ApiJson:
     """按路径在响应文档中定位目标值。Args: document, pointer。"""
-    value = document
-    for raw in pointer.split("/")[1:] if pointer else ():
-        key = raw.replace("~1", "/").replace("~0", "~")
-        if isinstance(value, dict) and key in value:
-            value = value[key]
-        elif isinstance(value, list) and re.fullmatch(r"0|[1-9]\d*", key):
-            index = int(key)
-            if index >= len(value):
-                raise ReportInvalid("指定的数据位置超出响应数组长度")
-            value = value[index]
-        else:
-            raise ReportInvalid(
-                "响应中不存在指定的数据位置，请检查路径或留空自动识别"
-            )
-    return value
+    return resolve_pointer(
+        document,
+        pointer,
+        missing_message=(
+            "响应中不存在指定的数据位置，请检查路径或留空自动识别"
+        ),
+        index_error_message="指定的数据位置超出响应数组长度",
+    )
 
 
 def _auto_rows_pointer(
@@ -230,10 +225,8 @@ def _suggest_columns(
 
 def _safe_lookup(row: ApiJson, pointer: str) -> ApiJson:
     """安全读取指定路径的值，缺失时返回空。Args: row, pointer。"""
-    try:
-        return _locate(row, pointer)
-    except ReportInvalid:
-        return None
+    found = resolve_pointer(row, pointer, allow_missing=True)
+    return None if found is MISSING_FIELD else cast(ApiJson, found)
 
 
 def _guess_time_pointer(
@@ -263,6 +256,18 @@ def _json_preview(document: ApiJson) -> str:
     return text
 
 
+@dataclass(frozen=True)
+class _ProbeRequestSource:
+    """供接口探测复用请求构造能力的轻量来源适配对象。"""
+
+    method: Literal["GET", "POST"]
+    path: str
+    query: dict[str, str]
+    body: dict[str, JsonValue] | None
+    offset: int
+    name: str = "接口测试"
+
+
 async def probe_api_source(
     payload: ReportApiProbeIn,
     connections: Sequence[ReportApiConnection],
@@ -279,21 +284,19 @@ async def probe_api_source(
     )
     if connection is None:
         raise ReportInvalid(f"API 连接「{payload.connection}」未配置或已停用")
-    dummy_source = ReportApiSource(
-        code="probe",
-        name="接口测试",
-        connection=payload.connection,
-        path=payload.path,
+    request_source = _ProbeRequestSource(
         method=payload.method,
+        path=payload.path,
         query=payload.query,
         body=payload.body,
-        rows_pointer=payload.rows_pointer,
-        row_shape=payload.row_shape,
         offset=payload.offset,
-        columns=[ReportApiColumn(key="probe", name="测试", pointer="")],
     )
     request, _, _ = build_api_request(
-        dummy_source, connection, payload.period, payload.granularity, timezone
+        request_source,
+        connection,
+        payload.period,
+        payload.granularity,
+        timezone,
     )
     meta = await fetch_single_with_meta(request, transport=transport)
     document = parse_api_json(meta.payload)

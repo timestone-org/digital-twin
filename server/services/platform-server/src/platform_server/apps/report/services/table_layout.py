@@ -21,6 +21,9 @@ from platform_server.apps.report.services.chart_theme import (
     TABLE_HEAD_COLOR,
     TABLE_ZEBRA_COLOR,
 )
+from platform_server.apps.report.services.docx_blocks import (
+    content_width_emu,
+)
 from platform_server.apps.report.services.ooxml import (
     XmlElement,
     append_property,
@@ -156,13 +159,7 @@ def _content_width_emu(document: Document, override: int | None) -> int:
     """计算表格可用的页面正文宽度。Args: document, override。"""
     if override is not None and override > 0:
         return override
-    section = document.sections[0]
-    return max(
-        _EMU_PER_DXA * 1000,
-        int(section.page_width or 0)
-        - int(section.left_margin or 0)
-        - int(section.right_margin or 0),
-    )
+    return content_width_emu(document)
 
 
 def _apply_column_widths(

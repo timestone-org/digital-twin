@@ -1,5 +1,6 @@
 """API 映射结果在试算、指标与出稿之间共用同一快照。"""
 
+import asyncio
 import io
 import uuid
 import zipfile
@@ -8,18 +9,34 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from docx.oxml import parse_xml
 from sqlalchemy.ext.asyncio import AsyncSession
-from unit.report.api_source_fakes import read, source
+from unit.report.api_source_fakes import connection, read, source
 
 from platform_server.apps.dataset.services import ColumnSpec, EffectiveRow
-from platform_server.apps.report.errors import ReportInvalid
+from platform_server.apps.report.errors import (
+    ReportApiReadFailed,
+    ReportInvalid,
+)
 from platform_server.apps.report.schemas.api_source import ReportApiSource
+from platform_server.apps.report.schemas.collect_source import (
+    ReportCollectPoint,
+    ReportCollectSource,
+)
 from platform_server.apps.report.schemas.document import DocumentNode, MetricDef
 from platform_server.apps.report.schemas.preview import PreviewIn
 from platform_server.apps.report.schemas.template import TemplateBody
-from platform_server.apps.report.services import metrics, template_preview
+from platform_server.apps.report.services import (
+    api_request,
+    metrics,
+    template_preview,
+)
+from platform_server.apps.report.services.api_source import (
+    ApiSourceReader,
+    fetch_api_sources_partial,
+)
 from platform_server.apps.report.services.document import validate_template
 from platform_server.apps.report.services.docx_builder import build_docx
 from platform_server.apps.report.services.metrics import PreviewContext
@@ -165,10 +182,12 @@ async def test_trial_fetches_api_after_ending_database_transaction(monkeypatch):
         async def fetch(*_arguments):
             """断言事务已结束并返回 API 快照。Args: _arguments。"""
             assert not session.in_transaction()
-            return api_snapshot()
+            return api_snapshot(), {}
 
         reader = AsyncMock(side_effect=fetch)
-        monkeypatch.setattr(template_preview, "fetch_api_sources", reader)
+        monkeypatch.setattr(
+            template_preview, "fetch_api_sources_partial", reader
+        )
         result = await template_preview.preview_template(
             session, uuid.uuid4(), PreviewIn(period="2026-09"), "UTC"
         )
@@ -199,13 +218,16 @@ async def test_trial_degrades_per_api_source(monkeypatch):
     )
 
     async def fetch(sources, *_arguments):
-        """模拟指定来源失败。Args: sources, _arguments。"""
-        if sources[0].code == "broken":
-            raise ReportInvalid("数据来源「能管月度能耗」：API 取数超时")
-        return api_snapshot()
+        """模拟单源失败且其余来源正常返回。Args: sources, _arguments。"""
+        assert [item.code for item in sources] == ["energy", "broken"]
+        return api_snapshot(), {
+            "api:broken": "数据来源「能管月度能耗」：API 取数超时"
+        }
 
     monkeypatch.setattr(
-        template_preview, "fetch_api_sources", AsyncMock(side_effect=fetch)
+        template_preview,
+        "fetch_api_sources_partial",
+        AsyncMock(side_effect=fetch),
     )
     async with AsyncSession() as session:
         result = await template_preview.preview_template(
@@ -218,6 +240,244 @@ async def test_trial_degrades_per_api_source(monkeypatch):
     assert results["energy"].error is None
     assert "API 取数超时" in (results["broken"].error or "")
     assert not result.is_valid
+
+
+async def test_trial_loads_connections_lazily_and_short_circuits_invalid(
+    monkeypatch,
+):
+    """验证无 API 来源与非法模板不加载连接且不重复校验。Args: monkeypatch。"""
+    plain = TemplateBody(name="纯台账模板")
+    monkeypatch.setattr(
+        template_preview,
+        "require_template",
+        AsyncMock(return_value=SimpleNamespace(body_json=plain.model_dump())),
+    )
+    loader = AsyncMock(return_value=())
+    async with AsyncSession() as session:
+        ok_result = await template_preview.preview_template(
+            session,
+            uuid.uuid4(),
+            PreviewIn(period="2026-09"),
+            "UTC",
+            load_connections=loader,
+        )
+    assert ok_result.is_valid
+    loader.assert_not_awaited()
+
+    invalid_draft = TemplateBody(
+        name="非法模板",
+        doc_json=DocumentNode(type="paragraph"),
+        api_sources=api_template().api_sources,
+    )
+    async with AsyncSession() as session:
+        bad_result = await template_preview.preview_template(
+            session,
+            uuid.uuid4(),
+            PreviewIn(period="2026-09", draft=invalid_draft),
+            "UTC",
+            load_connections=loader,
+        )
+    assert not bad_result.is_valid
+    loader.assert_not_awaited()
+
+    with_api = api_template()
+    monkeypatch.setattr(
+        template_preview,
+        "require_template",
+        AsyncMock(
+            return_value=SimpleNamespace(body_json=with_api.model_dump())
+        ),
+    )
+
+    async def load_in_tx(active_session: AsyncSession):
+        """断言懒加载连接发生于事务提交前。Args: active_session。"""
+        assert active_session.in_transaction()
+        return (connection(code="ems"),)
+
+    lazy_loader = AsyncMock(side_effect=load_in_tx)
+    monkeypatch.setattr(
+        template_preview,
+        "fetch_api_sources_partial",
+        AsyncMock(return_value=(api_snapshot(), {})),
+    )
+    async with AsyncSession() as session:
+        await session.begin()
+        loaded_result = await template_preview.preview_template(
+            session,
+            uuid.uuid4(),
+            PreviewIn(period="2026-09"),
+            "UTC",
+            load_connections=lazy_loader,
+        )
+    assert loaded_result.is_valid
+    lazy_loader.assert_awaited_once()
+
+
+async def test_trial_isolates_collect_source_errors(monkeypatch):
+    """验证试算隔离单个采集来源失败。Args: monkeypatch。"""
+    source_id = uuid.uuid4()
+    body = TemplateBody(
+        name="采集试算",
+        collect_sources=[
+            ReportCollectSource(
+                code="live_a",
+                name="采集A",
+                mode="live",
+                points=[
+                    ReportCollectPoint(
+                        key="v", name="温度", node_key=f"{source_id}:t"
+                    )
+                ],
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        template_preview,
+        "require_template",
+        AsyncMock(return_value=SimpleNamespace(body_json=body.model_dump())),
+    )
+    monkeypatch.setattr(
+        template_preview, "load_collect_specs", AsyncMock(return_value={})
+    )
+    async with AsyncSession() as session:
+        result = await template_preview.preview_template(
+            session, uuid.uuid4(), PreviewIn(period="2026-09"), "UTC"
+        )
+    assert not result.is_valid
+    assert result.collect_results[0].error is not None
+
+
+async def test_fetch_partial_shares_client_limits_concurrency_and_isolates(
+    monkeypatch,
+):
+    """验证试算批量取数共享客户端、限制并发并按源隔离各类错误。
+
+    Args: monkeypatch。
+    """
+    client_count = 0
+    original_client = httpx.AsyncClient
+
+    def counted_client(*args, **kwargs):
+        """统计客户端构造次数。Args: args, kwargs。"""
+        nonlocal client_count
+        client_count += 1
+        return original_client(*args, **kwargs)
+
+    monkeypatch.setattr(api_request.httpx, "AsyncClient", counted_client)
+    active = 0
+    peak = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        """记录并发峰值并按路径返回成功、错误或畸形载荷。Args: request。"""
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0.02)
+            if request.url.path.endswith("/fail"):
+                return httpx.Response(503, text="upstream down")
+            if request.url.path.endswith("/bad_map"):
+                return httpx.Response(200, json={"wrong": 1})
+            return httpx.Response(200, json={"data": [{"value": 10}]})
+        finally:
+            active -= 1
+
+    sources = [
+        source(code=f"ok{index}", name=f"成功{index}", path=f"/ok{index}")
+        for index in range(5)
+    ]
+    sources.extend(
+        [
+            source(code="http_err", name="上游故障", path="/fail"),
+            source(code="map_err", name="映射失败", path="/bad_map"),
+            source(
+                code="no_conn",
+                name="缺失连接",
+                connection="missing",
+                path="/none",
+            ),
+        ]
+    )
+    reader = ApiSourceReader(
+        [connection()], transport=httpx.MockTransport(handler)
+    )
+    found, errors = await reader.fetch_partial(
+        sources, "2026-10", "month", "UTC"
+    )
+    assert client_count == 1
+    assert peak <= api_request.MAX_CONCURRENCY
+    assert set(found) == {f"api:ok{index}" for index in range(5)}
+    assert "HTTP 503" in errors["api:http_err"]
+    assert "缺少已配置的字段" in errors["api:map_err"]
+    assert "未配置" in errors["api:no_conn"]
+    assert await reader.fetch_partial([], "2026-10", "month", "UTC") == ({}, {})
+    only_missing, missing_errs = await reader.fetch_partial(
+        [source(code="missing_only", connection="unknown")],
+        "2026-10",
+        "month",
+        "UTC",
+    )
+    assert only_missing == {}
+    assert "未配置" in missing_errs["api:missing_only"]
+    bad_period_data, bad_period_errs = await reader.fetch_partial(
+        [source(code="bad_period")], "not-a-period", "month", "UTC"
+    )
+    assert bad_period_data == {}
+    assert "不匹配" in bad_period_errs["api:bad_period"]
+    empty_partial = await fetch_api_sources_partial(
+        [], [], "2026-10", "month", "UTC"
+    )
+    assert empty_partial == ({}, {})
+
+
+async def test_fetch_requests_partial_marks_unfinished_on_total_timeout(
+    monkeypatch,
+):
+    """验证总超时触发时已完成源保留结果且未完成源标记超时错误。
+
+    Args: monkeypatch。
+    """
+    monkeypatch.setattr(api_request, "TOTAL_TIMEOUT_S", 0.05)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        """按路径模拟快响应与慢响应。Args: request。"""
+        if request.url.path.endswith("/slow"):
+            await asyncio.sleep(1.0)
+        return httpx.Response(200, json={"data": [{"value": 1}]})
+
+    fast = source(code="fast", name="快源", path="/fast")
+    slow = source(code="slow", name="慢源", path="/slow")
+    reader = ApiSourceReader(
+        [connection()], transport=httpx.MockTransport(handler)
+    )
+    found, errors = await reader.fetch_partial(
+        [fast, slow], "2026-10", "month", "UTC"
+    )
+    assert "api:fast" in found
+    assert "API 取数超时" in errors["api:slow"]
+    assert isinstance(
+        (
+            await api_request.fetch_requests_partial(
+                [], httpx.MockTransport(handler)
+            )
+        ),
+        list,
+    )
+    with pytest.raises(ReportInvalid, match="最多允许 10"):
+        await api_request.fetch_requests_partial(
+            [
+                api_request.ApiRequest(
+                    source=fast,
+                    connection=connection(),
+                    path="/fast",
+                    query={},
+                    body=None,
+                )
+            ]
+            * 11,
+            httpx.MockTransport(handler),
+        )
+    assert ReportApiReadFailed is not None
 
 
 def precise_inline_context(value):

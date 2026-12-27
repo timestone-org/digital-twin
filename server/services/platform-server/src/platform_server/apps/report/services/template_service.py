@@ -14,6 +14,7 @@ from platform_server.apps.report.errors import (
     ReportNotFound,
 )
 from platform_server.apps.report.models import ReportAudit, ReportTemplate
+from platform_server.apps.report.schemas.preview import ValidationOut
 from platform_server.apps.report.schemas.template import (
     ReportTemplateCreateIn,
     ReportTemplateOut,
@@ -29,9 +30,10 @@ def to_summary(row: ReportTemplate) -> ReportTemplateSummaryOut:
     return ReportTemplateSummaryOut.model_validate(row)
 
 
-def to_output(row: ReportTemplate) -> ReportTemplateOut:
-    """将模板记录转换为完整详情输出结构。Args: row。"""
-    body = TemplateBody.model_validate(row.body_json)
+def _output_with_body(
+    row: ReportTemplate, body: TemplateBody
+) -> ReportTemplateOut:
+    """结合模板记录与已校验主体构造详情输出结构。Args: row, body。"""
     return ReportTemplateOut(
         **to_summary(row).model_dump(),
         doc_json=body.doc_json,
@@ -42,15 +44,26 @@ def to_output(row: ReportTemplate) -> ReportTemplateOut:
     )
 
 
-def require_valid(body: TemplateBody) -> None:
-    """校验模板内容，存在阻塞问题时抛出参数错误。Args: body。"""
-    result = validate_template(body)
+def to_output(row: ReportTemplate) -> ReportTemplateOut:
+    """将模板记录转换为完整详情输出结构。Args: row。"""
+    return _output_with_body(row, TemplateBody.model_validate(row.body_json))
+
+
+def require_valid(
+    body: TemplateBody, *, dumped: dict[str, object] | None = None
+) -> ValidationOut:
+    """校验模板内容并返回校验结果，存在阻塞问题时抛出参数错误。
+
+    Args: body, dumped。
+    """
+    result = validate_template(body, dumped=dumped)
     if not result.is_valid:
         raise ReportInvalid(
             "；".join(
                 issue.message for issue in result.issues if issue.is_blocking
             )
         )
+    return result
 
 
 async def require_template(
@@ -90,18 +103,18 @@ async def create_template(
     session: AsyncSession, payload: ReportTemplateCreateIn, actor: str
 ) -> ReportTemplateOut:
     """创建报告模板并记录审计。Args: session, payload, actor。"""
-    body = TemplateBody.model_validate(payload.model_dump(exclude={"code"}))
-    require_valid(body)
-    row = ReportTemplate(code=payload.code, **_columns(body))
+    dumped = payload.model_dump(exclude={"code"})
+    require_valid(payload, dumped=dumped)
+    row = ReportTemplate(code=payload.code, **_columns(payload, dumped))
     try:
         async with session.begin_nested():
             await templates.add(session, row)
     except IntegrityError as error:
         raise ReportConflict("模板编码已被占用") from error
     record_audit(
-        session, actor, "template_created", row.id, (None, body.model_dump())
+        session, actor, "template_created", row.id, (None, dict(dumped))
     )
-    return to_output(row)
+    return _output_with_body(row, payload)
 
 
 async def update_template(
@@ -116,19 +129,20 @@ async def update_template(
     """
     row = await require_template(session, template_id)
     before = dict(row.body_json)
-    body = TemplateBody.model_validate(
-        payload.model_dump(exclude={"expected_version"})
-    )
-    require_valid(body)
+    dumped = payload.model_dump(exclude={"expected_version"})
+    require_valid(payload, dumped=dumped)
     if not await templates.save_version(
-        session, template_id, payload.expected_version, _columns(body)
+        session,
+        template_id,
+        payload.expected_version,
+        _columns(payload, dumped),
     ):
         raise ReportConflict("模板已被其他人修改，请重新加载后再保存")
     await session.refresh(row)
     record_audit(
-        session, actor, "template_updated", row.id, (before, body.model_dump())
+        session, actor, "template_updated", row.id, (before, dict(dumped))
     )
-    return to_output(row)
+    return _output_with_body(row, payload)
 
 
 async def delete_template(
@@ -149,14 +163,16 @@ async def delete_template(
     await templates.delete(session, row)
 
 
-def _columns(body: TemplateBody) -> dict[str, object]:
-    """提取模板主体对应的持久化字段映射。Args: body。"""
+def _columns(
+    body: TemplateBody, dumped: dict[str, object]
+) -> dict[str, object]:
+    """提取模板主体对应的持久化字段映射。Args: body, dumped。"""
     return {
         "name": body.name,
         "description": body.description,
         "granularity": body.granularity,
         "is_enabled": body.is_enabled,
-        "body_json": body.model_dump(),
+        "body_json": dict(dumped),
     }
 
 

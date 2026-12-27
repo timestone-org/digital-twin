@@ -1,7 +1,6 @@
 """第三方 HTTP/HTTPS 报告连接在线管理与接口测试探测端点。"""
 
 import uuid
-from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
@@ -10,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
 from platform_server.apps.report.catalog import REPORT_MANAGE, REPORT_VIEW
-from platform_server.apps.report.deps import ReportManageGate, manage_gate
+from platform_server.apps.report.deps import manage_write_gate
 from platform_server.apps.report.schemas.api_source import (
     ReportApiConnectionCreateIn,
     ReportApiConnectionItemOut,
@@ -20,14 +19,15 @@ from platform_server.apps.report.schemas.api_source import (
 )
 from platform_server.apps.report.services import connection_service
 from platform_server.container import Container
-from platform_server.deps import get_container, get_session, require
+from platform_server.deps import WriteGate, get_container, get_session, require
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=API_PREFIX, tags=["report-api-connection"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 ViewDep = Annotated[CallerContext, Depends(require(REPORT_VIEW))]
-ManageDep = Annotated[ReportManageGate, Depends(manage_gate)]
+ManageCallerDep = Annotated[CallerContext, Depends(require(REPORT_MANAGE))]
+ManageWriteDep = Annotated[WriteGate, Depends(manage_write_gate)]
 
 
 @router.get(
@@ -52,14 +52,14 @@ async def create_api_connection(
     payload: ReportApiConnectionCreateIn,
     session: SessionDep,
     container: ContainerDep,
-    gate: ManageDep,
+    gate: ManageWriteDep,
     response: Response,
 ) -> ApiResponse[ReportApiConnectionItemOut]:
     """新建在线 HTTP/HTTPS 连接。
 
     Args: payload, session, container, gate, response。
     """
-    created = await replace(gate, receipt_session=session).run_once(
+    created = await gate.run_once(
         endpoint="report-api-connections:create",
         model=ReportApiConnectionItemOut,
         action=lambda: connection_service.create_connection(
@@ -85,18 +85,18 @@ async def update_api_connection(
     payload: ReportApiConnectionUpdateIn,
     session: SessionDep,
     container: ContainerDep,
-    gate: ManageDep,
+    caller: ManageCallerDep,
 ) -> ApiResponse[ReportApiConnectionItemOut]:
     """按乐观版本更新连接配置。
 
-    Args: connection_id, payload, session, container, gate。
+    Args: connection_id, payload, session, container, caller。
     """
     return ok(
         await connection_service.update_connection(
             session,
             connection_id,
             payload,
-            actor=str(gate.caller.user_id),
+            actor=str(caller.user_id),
             settings=container.settings,
             cipher=container.credential_cipher,
         )
@@ -107,11 +107,11 @@ async def update_api_connection(
 async def delete_api_connection(
     connection_id: uuid.UUID,
     session: SessionDep,
-    gate: ManageDep,
+    caller: ManageCallerDep,
 ) -> Response:
-    """删除在线管理的连接。Args: connection_id, session, gate。"""
+    """删除在线管理的连接。Args: connection_id, session, caller。"""
     await connection_service.delete_connection(
-        session, connection_id, actor=str(gate.caller.user_id)
+        session, connection_id, actor=str(caller.user_id)
     )
     return Response(status_code=204)
 
@@ -124,7 +124,7 @@ async def probe_api_source(
     payload: ReportApiProbeIn,
     session: SessionDep,
     container: ContainerDep,
-    _caller: Annotated[CallerContext, Depends(require(REPORT_MANAGE))],
+    _caller: ManageCallerDep,
 ) -> ApiResponse[ReportApiProbeOut]:
     """配置期测试接口并自动识别字段。
 

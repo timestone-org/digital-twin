@@ -14,7 +14,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.crypto import SecretCipher
-from lib.objectstore import ObjectStore
+from lib.objectstore import ObjectNotFound, ObjectStore
 from platform_server.apps.report.errors import (
     ReportConflict,
     ReportInvalid,
@@ -74,15 +74,15 @@ class _FakeObjectStore:
         Args: key。
         """
         if key not in self.items:
-            raise FileNotFoundError(key)
+            raise ObjectNotFound(key)
         return self.items[key][0]
 
     async def stat(self, key: str) -> object | None:
-        """查询对象元信息，不存在时返回空。
+        """查询对象元信息，断言图片读取不再额外探测。
 
         Args: key。
         """
-        return self.items.get(key)
+        raise AssertionError(f"load_image 不应调用 stat({key})")
 
 
 def _png_bytes(width: int = 4, height: int = 4) -> bytes:
@@ -310,6 +310,8 @@ async def test_report_asset_upload_read_and_validation() -> None:
         await upload_image(store, b"x" * (MAX_IMAGE_BYTES + 1))
     with pytest.raises(ReportNotFound):
         await load_image(store, "../evil.png")
+    with pytest.raises(ReportNotFound):
+        await load_image(store, f"{uuid.uuid4()}.png")
 
 
 def test_connection_auth_variants_and_schema_validation() -> None:

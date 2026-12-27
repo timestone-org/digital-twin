@@ -6,13 +6,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import cast
+from typing import Literal, cast, overload
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import httpx
 from pydantic import JsonValue
 
+from lib.errors import AppError
 from lib.utils.timeutils import format_rfc3339
 from platform_server.apps.dataset.services import ColumnSpec, EffectiveRow
 from platform_server.apps.report.errors import ReportInvalid
@@ -30,7 +31,9 @@ from platform_server.apps.report.schemas.api_variable import (
 from platform_server.apps.report.schemas.common import Granularity
 from platform_server.apps.report.services.api_request import (
     ApiRequest,
+    ApiRequestSpec,
     fetch_requests,
+    fetch_requests_partial,
 )
 from platform_server.apps.report.services.period import (
     WindowOptions,
@@ -68,29 +71,64 @@ _LOCAL_FORMATS = (  # 支持的本地时间解析格式
     "%Y/%m/%d",
     "%Y-%m",
 )
-_MISSING = object()  # 字段缺失哨兵对象
+_ARRAY_INDEX = re.compile(r"0|[1-9]\d*")  # JSON Pointer 数组索引匹配
+MISSING_FIELD = object()  # 字段缺失哨兵对象
+_DEFAULT_MISSING_MESSAGE = (  # 默认字段缺失错误文案
+    "API 响应缺少已配置的字段，请检查字段映射"
+)
 
 
-def _pointer(
-    document: ApiJson, pointer: str, *, allow_missing: bool = False
+@overload
+def resolve_pointer(
+    document: ApiJson,
+    pointer: str,
+    *,
+    allow_missing: Literal[False] = False,
+    missing_message: str = ...,
+    index_error_message: str | None = ...,
+) -> ApiJson: ...
+
+
+@overload
+def resolve_pointer(
+    document: ApiJson,
+    pointer: str,
+    *,
+    allow_missing: bool,
+    missing_message: str = ...,
+    index_error_message: str | None = ...,
+) -> ApiJson | object: ...
+
+
+def resolve_pointer(
+    document: ApiJson,
+    pointer: str,
+    *,
+    allow_missing: bool = False,
+    missing_message: str = _DEFAULT_MISSING_MESSAGE,
+    index_error_message: str | None = None,
 ) -> ApiJson | object:
-    """按路径读取文档字段值。Args: document, pointer, allow_missing。"""
+    """按 JSON Pointer 读取文档字段值，缺失时按配置抛错或返回哨兵。
+
+    Args: document, pointer, allow_missing, missing_message,
+        index_error_message。
+    """
     value: ApiJson = document
     for raw in pointer.split("/")[1:] if pointer else ():
         key = raw.replace("~1", "/").replace("~0", "~")
         if isinstance(value, dict) and key in value:
             value = value[key]
-        elif isinstance(value, list) and re.fullmatch(r"0|[1-9]\d*", key):
+        elif isinstance(value, list) and _ARRAY_INDEX.fullmatch(key):
             index = int(key)
             if index >= len(value):
                 if allow_missing:
-                    return _MISSING
-                raise ReportInvalid("API 响应缺少已配置的字段，请检查字段映射")
+                    return MISSING_FIELD
+                raise ReportInvalid(index_error_message or missing_message)
             value = value[index]
         else:
             if allow_missing:
-                return _MISSING
-            raise ReportInvalid("API 响应缺少已配置的字段，请检查字段映射")
+                return MISSING_FIELD
+            raise ReportInvalid(missing_message)
     return value
 
 
@@ -177,8 +215,8 @@ def _column_value(
     row: ApiJson, column: ReportApiColumn, *, is_tolerant: bool
 ) -> object:
     """提取并校验单列取值。Args: row, column, is_tolerant。"""
-    value = _pointer(row, column.pointer, allow_missing=is_tolerant)
-    if value is _MISSING or value is None:
+    value = resolve_pointer(row, column.pointer, allow_missing=is_tolerant)
+    if value is MISSING_FIELD or value is None:
         return None
     if column.data_type == "number":
         return _number(value, is_tolerant=is_tolerant)
@@ -294,9 +332,9 @@ def _stamp(
     """
     if pointer is None:
         return fallback
-    raw = _pointer(row, pointer, allow_missing=allow_missing)
+    raw = resolve_pointer(row, pointer, allow_missing=allow_missing)
     if (
-        raw is _MISSING
+        raw is MISSING_FIELD
         or raw is None
         or (isinstance(raw, str) and not raw.strip())
     ):
@@ -326,7 +364,7 @@ def _mapped(
 
     Args: payload, source, since, until, zone。
     """
-    selected = _pointer(parse_api_json(payload), source.rows_pointer)
+    selected = resolve_pointer(parse_api_json(payload), source.rows_pointer)
     if isinstance(selected, list) and source.row_shape == "auto":
         rows = cast(list[ApiJson], selected)
     elif isinstance(selected, (dict, list)):
@@ -425,17 +463,8 @@ def _escape_path(value: str) -> str:
     return quote(value, safe="")
 
 
-@dataclass(frozen=True)
-class _Period:
-    """报告期与时区参数载体。"""
-
-    period: str
-    granularity: Granularity
-    timezone: str
-
-
 def build_api_request(
-    source: ReportApiSource,
+    source: ApiRequestSpec,
     connection: ReportApiConnection,
     period: str,
     granularity: Granularity,
@@ -520,35 +549,91 @@ class ApiSourceReader:
 
         Args: sources, period, granularity, timezone。
         """
+        if not sources:
+            return {}
         zone = ZoneInfo(timezone)
-        wanted: list[tuple[ApiRequest, datetime, datetime]] = []
+        wanted: list[tuple[ReportApiSource, ApiRequest, datetime, datetime]] = (
+            []
+        )
         for source in sources:
             connection = self._connections.get(source.connection)
             if connection is None:
                 raise ReportInvalid(
                     f"API 连接「{source.connection}」未配置，请联系管理员"
                 )
-            wanted.append(
-                build_api_request(
-                    source, connection, period, granularity, timezone
-                )
+            request, since, until = build_api_request(
+                source, connection, period, granularity, timezone
             )
+            wanted.append((source, request, since, until))
         payloads = await fetch_requests(
-            [item[0] for item in wanted], self._transport
+            [item[1] for item in wanted], self._transport
         )
         found: dict[str, SourceData] = {}
-        for (request, since, until), payload in zip(
+        for (source, _request, since, until), payload in zip(
             wanted, payloads, strict=True
         ):
             try:
-                found[f"api:{request.source.code}"] = _mapped(
-                    payload, request.source, since, until, zone
+                found[f"api:{source.code}"] = _mapped(
+                    payload, source, since, until, zone
                 )
             except ReportInvalid as error:
                 raise ReportInvalid(
-                    f"数据来源「{request.source.name}」：{error.message}"
+                    f"数据来源「{source.name}」：{error.message}"
                 ) from None
         return found
+
+    async def fetch_partial(
+        self,
+        sources: Sequence[ReportApiSource],
+        period: str,
+        granularity: Granularity,
+        timezone: str,
+    ) -> tuple[dict[str, SourceData], dict[str, str]]:
+        """批量获取试算快照并按单源隔离连接、请求与映射失败。
+
+        Args: sources, period, granularity, timezone。
+        """
+        if not sources:
+            return {}, {}
+        zone = ZoneInfo(timezone)
+        found: dict[str, SourceData] = {}
+        errors: dict[str, str] = {}
+        wanted: list[tuple[ReportApiSource, ApiRequest, datetime, datetime]] = (
+            []
+        )
+        for source in sources:
+            key = f"api:{source.code}"
+            connection = self._connections.get(source.connection)
+            if connection is None:
+                errors[key] = (
+                    f"API 连接「{source.connection}」未配置，请联系管理员"
+                )
+                continue
+            try:
+                request, since, until = build_api_request(
+                    source, connection, period, granularity, timezone
+                )
+            except AppError as error:
+                errors[key] = error.message
+                continue
+            wanted.append((source, request, since, until))
+        if not wanted:
+            return found, errors
+        outcomes = await fetch_requests_partial(
+            [item[1] for item in wanted], self._transport
+        )
+        for (source, _request, since, until), outcome in zip(
+            wanted, outcomes, strict=True
+        ):
+            key = f"api:{source.code}"
+            if isinstance(outcome, AppError):
+                errors[key] = outcome.message
+                continue
+            try:
+                found[key] = _mapped(outcome, source, since, until, zone)
+            except ReportInvalid as error:
+                errors[key] = f"数据来源「{source.name}」：{error.message}"
+        return found, errors
 
 
 async def fetch_api_sources(
@@ -563,5 +648,21 @@ async def fetch_api_sources(
     Args: sources, connections, period, granularity, timezone。
     """
     return await ApiSourceReader(connections).fetch(
+        sources, period, granularity, timezone
+    )
+
+
+async def fetch_api_sources_partial(
+    sources: Sequence[ReportApiSource],
+    connections: Sequence[ReportApiConnection],
+    period: str,
+    granularity: Granularity,
+    timezone: str,
+) -> tuple[dict[str, SourceData], dict[str, str]]:
+    """试算时批量获取报告 API 快照并隔离单个来源的失败。
+
+    Args: sources, connections, period, granularity, timezone。
+    """
+    return await ApiSourceReader(connections).fetch_partial(
         sources, period, granularity, timezone
     )
