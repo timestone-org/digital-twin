@@ -98,7 +98,9 @@ async def write_knowledge_params(
             container, payload.values["embedding_dimensions"]
         )
     async with sessions() as session:
-        items = await services.update(session, defaults, actor, payload)
+        items = await services.update(
+            session, defaults, actor, payload, is_validated=True
+        )
     return ok(items)
 
 

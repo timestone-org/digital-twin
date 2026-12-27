@@ -16,6 +16,7 @@ from langchain_core.messages import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_assistant.apps.chat.crud import session_crud
+from ai_assistant.apps.chat.errors import SessionNotFound
 from ai_assistant.apps.chat.models import ChatMessage, ChatSession
 from ai_assistant.apps.chat.services import (
     advance_persist,
@@ -325,18 +326,18 @@ async def load_context(
 
     Args: session, chat_session_id, payload, messages。
     """
+    row = await session.get(ChatSession, chat_session_id)
+    if row is None:
+        raise SessionNotFound("会话不存在")
     rows = (
         messages
         if messages is not None
         else await session_crud.messages_of(session, chat_session_id)
     )
-    row = await session.get(ChatSession, chat_session_id)
     return LoadedContext(
         rows=[_history_row(one) for one in rows],
-        plan=row.plan_json if row is not None else None,
-        summary=(
-            summarize.stored_of(row.summary_json) if row is not None else None
-        ),
+        plan=row.plan_json,
+        summary=summarize.stored_of(row.summary_json),
         choice=_choice_of(row, payload),
     )
 
@@ -533,14 +534,12 @@ def _pinned_request_text(
     return raw if raw.replace(vision.PLACEHOLDER, "").strip() else None
 
 
-def _choice_of(row: ChatSession | None, payload: AdvanceInput) -> ModelChoice:
+def _choice_of(row: ChatSession, payload: AdvanceInput) -> ModelChoice:
     """确定本轮使用的模型类别、档位与推理强度。
 
     Args: row, payload。
     """
     kind: ModelKind = "vision" if has_image(payload) else "chat"
-    if row is None:
-        return ModelChoice(kind=kind)
     return ModelChoice(
         kind=kind,
         profile=row.model_profile or DEFAULT_PROFILE,

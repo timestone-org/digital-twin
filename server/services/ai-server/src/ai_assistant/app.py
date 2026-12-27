@@ -40,19 +40,40 @@ def build_app(settings: Settings) -> FastAPI:
     return app
 
 
-def api_surface(container: Container) -> ApiSurface:
-    """装配助手路由、就绪探针与启停钩子。Args: container。"""
+def api_surface(
+    container: Container, *, should_close_cache: bool = True
+) -> ApiSurface:
+    """装配助手路由、就绪探针与启停钩子。
+
+    Args: container, should_close_cache。
+    """
     return ApiSurface(
         title="DigitalTwin AI Assistant",
         prefix=API_PREFIX,
         routers=(assistant_router, *CHAT_ROUTERS, workflow_router),
         readiness_probes=_probes(container),
-        lifespan_hooks=_hooks(container),
+        lifespan_hooks=_hooks(container, should_close_cache=should_close_cache),
     )
 
 
-def _hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """构建 AI 助手服务的启停钩子及关停顺序。Args: container。"""
+def _hooks(
+    container: Container, *, should_close_cache: bool = True
+) -> tuple[LifespanHook, ...]:
+    """构建 AI 助手服务的启停钩子及关停顺序。
+
+    Args: container, should_close_cache。
+    """
+    cache_hooks = (
+        (
+            LifespanHook(
+                name="cache",
+                shutdown=container.cache.close,
+                shutdown_order=90,
+            ),
+        )
+        if should_close_cache
+        else ()
+    )
     return (
         _catalog_hook(container),
         LifespanHook(
@@ -78,10 +99,11 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
             shutdown_order=55,
         ),
         LifespanHook(
-            name="cache",
-            shutdown=container.cache.close,
-            shutdown_order=90,
+            name="llm-tokens",
+            shutdown=container.logins.tokens.aclose,
+            shutdown_order=86,
         ),
+        *cache_hooks,
         LifespanHook(
             name="database",
             shutdown=container.database.dispose,
@@ -102,13 +124,19 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
 
 
 def _catalog_hook(container: Container) -> LifespanHook:
-    """构建启动时预热模型目录的生命周期钩子。Args: container。"""
+    """构建启动时预热并在关停时释放模型目录的生命周期钩子。Args: container。"""
 
     async def prefetch() -> None:
         """刷新模型目录缓存。"""
         await container.catalog.refresh()
 
-    return LifespanHook(name="llm-catalog", startup=prefetch, startup_order=20)
+    return LifespanHook(
+        name="llm-catalog",
+        startup=prefetch,
+        shutdown=container.catalog.aclose,
+        startup_order=20,
+        shutdown_order=86,
+    )
 
 
 def _knowledge_hook(container: Container) -> LifespanHook:

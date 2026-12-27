@@ -274,6 +274,14 @@ async def _shutdown(
         "platform",
         lambda: _close_optional_client(runtime.container.platform),
     )
+    await _safe_close(
+        "catalog",
+        lambda: _close_optional_client(runtime.container.catalog),
+    )
+    await _safe_close(
+        "tokens",
+        lambda: _close_optional_client(runtime.container.tokens),
+    )
     await _safe_close("stream", runtime.container.stream.close)
     await _safe_close("cache", runtime.container.cache.close)
     if runtime.container.vector_milvus_client is not None:

@@ -4,7 +4,7 @@ import asyncio
 
 from ai_assistant.settings import Settings as AssistantSettings
 from ai_server.app import build_app
-from ai_server.apps.runtime_params.services import configured
+from ai_server.apps.runtime_params.services import configured, configured_pair
 from ai_server.settings import Settings
 from knowledge_server.settings import Settings as KnowledgeSettings
 from knowledge_server.worker import run_worker
@@ -30,10 +30,17 @@ def main() -> None:
         if settings.assistant_enabled
         else None
     )
+    if assistant is not None and knowledge is not None:
+        loaded_assistant, loaded_knowledge = configured_pair(
+            assistant, knowledge
+        )
+    else:
+        loaded_assistant = configured(assistant) if assistant else None
+        loaded_knowledge = configured(knowledge) if knowledge else None
     app = build_app(
         settings,
-        assistant=configured(assistant) if assistant else None,
-        knowledge=configured(knowledge) if knowledge else None,
+        assistant=loaded_assistant,
+        knowledge=loaded_knowledge,
     )
     app.state.assistant_defaults = assistant
     app.state.knowledge_defaults = knowledge

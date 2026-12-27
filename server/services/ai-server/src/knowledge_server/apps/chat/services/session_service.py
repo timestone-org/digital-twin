@@ -35,14 +35,6 @@ from lib.web import Page, PageParams
 _logger = get_logger("knowledge.chat.session")
 
 
-def visible_owner(caller: CallerContext) -> uuid.UUID:
-    """返回当前调用者可见的会话所属用户标识。
-
-    Args: caller。
-    """
-    return caller.user_id
-
-
 async def list_sessions(
     session: AsyncSession,
     *,
@@ -55,7 +47,7 @@ async def list_sessions(
     Args: session, caller, is_archived（为空时不过滤）, page。
     """
     statement = session_crud.build_query(
-        owner_id=visible_owner(caller), is_archived=is_archived
+        owner_id=caller.user_id, is_archived=is_archived
     )
     rows, total = await session_crud.list_page(
         session, statement=statement, offset=page.offset, limit=page.size
@@ -232,7 +224,7 @@ async def require_session(
         if should_lock
         else await session_crud.get(session, chat_session_id)
     )
-    if chat_session is None or chat_session.user_id != visible_owner(caller):
+    if chat_session is None or chat_session.user_id != caller.user_id:
         raise ChatSessionNotFound("对话不存在")
     return chat_session
 

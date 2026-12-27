@@ -16,6 +16,7 @@ from ai_assistant.llm.adapters import (
 )
 from ai_assistant.llm.adapters.endpoint import build_env_endpoint
 from ai_assistant.settings import Settings
+from llmcore.catalog import ModelCatalog, ModelSpec, ProviderSpec
 from llmcore.reasoning import ReasoningChatOpenAI
 
 PLACEHOLDER = "assistant-test"  # 测试配置占位字符串
@@ -176,3 +177,64 @@ def test_breakers_are_minted_per_profile_and_kind() -> None:
     assert len(names) == len(MODEL_KINDS)
     assert set(book) == {("p-1", kind) for kind in MODEL_KINDS}
     assert book[("p-1", "chat")] is book[("p-1", "chat")]
+
+
+async def test_build_adapters_wires_catalog_endpoint_and_codex_providers() -> (
+    None
+):
+    """验证存在目录时按形态注册表装配端点与订阅账号适配器。"""
+    catalog = ModelCatalog(
+        version="v1",
+        providers=(
+            ProviderSpec(
+                id="p-ep",
+                name="端点",
+                kind="openai_compat",
+                base_url="https://ep.test/v1",
+                api_key=SecretStr("sk-ep"),
+                is_enabled=True,
+                models=(ModelSpec(name="m-chat", kind="chat"),),
+            ),
+            ProviderSpec(
+                id="p-codex",
+                name="订阅",
+                kind="codex_oauth",
+                base_url="",
+                api_key=SecretStr(""),
+                is_enabled=True,
+                models=(ModelSpec(name="gpt-5", kind="chat"),),
+            ),
+        ),
+        assignments=(),
+    )
+
+    class _StaticCatalog:
+        """返回固定模型目录快照的测试目录源。"""
+
+        def snapshot(self) -> ModelCatalog:
+            """返回预置的模型目录快照。"""
+            return catalog
+
+        async def refresh(self, *, is_forced: bool = False) -> ModelCatalog:
+            """返回预置目录快照。Args: is_forced。"""
+            del is_forced
+            return catalog
+
+    class _FakeTokens:
+        """占位令牌来源，满足订阅适配器装配协议。"""
+
+        async def usable(self, _provider: str) -> object:
+            """拒绝意外的令牌获取调用。Args: _provider。"""
+            raise AssertionError("not called")
+
+    built = build_adapters(
+        AdapterDeps(
+            settings=_settings(),
+            catalog=_StaticCatalog(),
+            tokens=_FakeTokens(),  # pyright: ignore[reportArgumentType]
+        )
+    )
+    assert [one.id for one in built] == ["p-ep", "p-codex"]
+    model = await built[0].build(ModelChoice(kind="chat", profile="p-ep"))
+    assert isinstance(model, ReasoningChatOpenAI)
+    assert model.model_name == "m-chat"

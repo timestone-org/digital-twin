@@ -151,15 +151,12 @@ def _frame_of(item: advance_service.AdvanceEvent) -> str:
 def _to_input(
     payload: AdvanceIn,
     images: list[str],
-    results: list[advance_service.ClientToolResult] | None = None,
+    results: list[advance_service.ClientToolResult],
 ) -> advance_service.AdvanceInput:
     """将推进请求载荷组装为回合输入对象。
 
     Args: payload, images, results。
     """
-    resolved_results = (
-        results if results is not None else _checked_tool_results(payload)
-    )
     return advance_service.AdvanceInput(
         surface_kind=payload.surface_kind,
         surface_label=payload.surface_label,
@@ -167,5 +164,5 @@ def _to_input(
         client_tools=payload.client_tools,
         user_text=payload.user_text,
         user_images=images,
-        tool_results=resolved_results,
+        tool_results=results,
     )

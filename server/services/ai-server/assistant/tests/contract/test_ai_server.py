@@ -1,11 +1,13 @@
 """同进程下双方路由、公开契约、鉴权与摘流的兼容性。"""
 
+import asyncio
 import json
 import re
 import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from conftest import HeaderFactory
 from fastapi import FastAPI
@@ -16,12 +18,14 @@ from starlette.websockets import WebSocketDisconnect
 from ai_assistant import app as assistant_app
 from ai_assistant.apps.chat.catalog import ASSISTANT_USE
 from ai_assistant.settings import Settings as AssistantSettings
+from ai_assistant.upstream.knowledge import KnowledgeUnavailable
 from ai_server import __main__ as entrypoint
 from ai_server.app import build_app
 from ai_server.apps.runtime_params import services as runtime_services
 from ai_server.apps.runtime_params.schemas import Changes, Override
 from ai_server.settings import Settings
 from knowledge_server import app as knowledge_app
+from knowledge_server import deps as knowledge_deps
 from knowledge_server.apps.speech.services.protocol import (
     AUTH_SUBPROTOCOL,
     CLOSE_ASR_UNAVAILABLE,
@@ -457,3 +461,184 @@ def test_runtime_params_validation_actor_guard_and_rfc3339(
     ts = model_item.model_dump(mode="json")["updated_at"]
     assert isinstance(ts, str)
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", ts)
+
+
+async def test_unified_app_routes_knowledge_calls_in_process_over_asgi(
+    settings: AssistantSettings,
+    knowledge_settings: KnowledgeSettings,
+    sign: HeaderFactory,
+) -> None:
+    """验证同进程装配时助手经 ASGI 直连知识库并保留权限边界与禁用语义。
+
+    Args: settings, knowledge_settings, sign。
+    """
+    enabled = build_app(
+        Settings(),
+        assistant=settings.model_copy(
+            update={"knowledge_base_url": "http://ai-server:8009"}
+        ),
+        knowledge=knowledge_settings,
+    )
+    knowledge_client = enabled.state.assistant_container.knowledge
+    assert knowledge_client is not None
+    with pytest.raises(Exception, match="403"):
+        await knowledge_client.list_bases(sign((ASSISTANT_USE,)))
+    await knowledge_client.close()
+
+    disabled = build_app(
+        Settings(),
+        assistant=settings.model_copy(update={"knowledge_base_url": ""}),
+        knowledge=knowledge_settings,
+    )
+    assert disabled.state.assistant_container.knowledge is None
+
+
+async def test_unified_app_shares_identical_redis_pool_and_closes_once(
+    settings: AssistantSettings,
+    knowledge_settings: KnowledgeSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证同配置三方共用单个 Redis 连接池且停机只关闭一次，异配置独立隔离。
+
+    Args: settings, knowledge_settings, monkeypatch。
+    """
+    shared_app = build_app(
+        Settings(), assistant=settings, knowledge=knowledge_settings
+    )
+    assistant_c = shared_app.state.assistant_container
+    knowledge_c = shared_app.state.knowledge_container
+    catalog_c = shared_app.state.catalog_container
+
+    assert assistant_c.cache is knowledge_c.cache
+    assert catalog_c.cache is assistant_c.cache
+    assert (
+        assistant_c.idempotency.namespace != knowledge_c.idempotency.namespace
+    )
+    assert catalog_c.idempotency.namespace != assistant_c.idempotency.namespace
+
+    close_calls = 0
+
+    async def record_close() -> None:
+        """累计共享缓存关闭调用次数。"""
+        nonlocal close_calls
+        close_calls += 1
+
+    monkeypatch.setattr(assistant_c.cache._client, "aclose", record_close)
+    cache_hooks = [
+        hook
+        for hook in shared_app.state.lifespan_runner.hooks
+        if hook.name.startswith("cache")
+    ]
+    assert len(cache_hooks) == 1
+    assert cache_hooks[0].shutdown == assistant_c.cache.close
+    assert cache_hooks[0].shutdown is not None
+    await cache_hooks[0].shutdown()
+    assert close_calls == 1
+
+    split_app = build_app(
+        Settings(catalog_redis_db=2),
+        assistant=settings,
+        knowledge=knowledge_settings,
+    )
+    assert (
+        split_app.state.assistant_container.cache
+        is split_app.state.knowledge_container.cache
+    )
+    assert (
+        split_app.state.catalog_container.cache
+        is not split_app.state.assistant_container.cache
+    )
+    split_cache_hooks = [
+        hook
+        for hook in split_app.state.lifespan_runner.hooks
+        if hook.name.startswith("cache")
+    ]
+    assert len(split_cache_hooks) == 2
+
+
+def test_entrypoint_loads_both_modules_through_configured_pair(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: AssistantSettings,
+    knowledge_settings: KnowledgeSettings,
+) -> None:
+    """验证双模块同时启用时入口通过单次成对加载读取运行参数。
+
+    Args: monkeypatch, settings, knowledge_settings。
+    """
+    monkeypatch.setenv("AI_APP_ROLE", "api")
+    monkeypatch.setenv("AI_ASSISTANT_ENABLED", "true")
+    monkeypatch.setenv("AI_KNOWLEDGE_ENABLED", "true")
+    pair_calls: list[tuple[object, object]] = []
+
+    def load(factory: type[object]) -> object:
+        """按配置类型返回对应预设测试配置。Args: factory。"""
+        if factory is Settings:
+            return Settings()
+        if factory is AssistantSettings:
+            return settings
+        assert factory is KnowledgeSettings
+        return knowledge_settings
+
+    def fake_pair(
+        assistant_cfg: AssistantSettings, knowledge_cfg: KnowledgeSettings
+    ) -> tuple[AssistantSettings, KnowledgeSettings]:
+        """记录成对加载调用并原样返回配置。
+
+        Args: assistant_cfg, knowledge_cfg。
+        """
+        pair_calls.append((assistant_cfg, knowledge_cfg))
+        return assistant_cfg, knowledge_cfg
+
+    monkeypatch.setattr(entrypoint, "load_settings_or_exit", load)
+    monkeypatch.setattr(entrypoint, "configured_pair", fake_pair)
+    monkeypatch.setattr(entrypoint, "serve_http", lambda _app, _s: None)
+    entrypoint.main()
+    assert pair_calls == [(settings, knowledge_settings)]
+
+
+async def test_in_process_knowledge_translates_500_and_enforces_timeout(
+    settings: AssistantSettings,
+    knowledge_settings: KnowledgeSettings,
+    sign: HeaderFactory,
+) -> None:
+    """验证同进程 ASGI 传输层将未处理 500 转为领域异常并严格执行超时。
+
+    Args: settings, knowledge_settings, sign。
+    """
+    app = build_app(
+        Settings(),
+        assistant=settings.model_copy(
+            update={
+                "knowledge_base_url": "http://ai-server:8009",
+                "knowledge_timeout_s": 0.05,
+            }
+        ),
+        knowledge=knowledge_settings,
+    )
+    knowledge_client = app.state.assistant_container.knowledge
+    assert knowledge_client is not None
+
+    async def crash_session() -> object:
+        """模拟知识库依赖抛出未处理运行时异常。"""
+        raise RuntimeError("boom")
+
+    app.dependency_overrides[knowledge_deps.get_session] = crash_session
+    try:
+        with pytest.raises(KnowledgeUnavailable) as raised_500:
+            await knowledge_client.list_bases(sign((KNOWLEDGE_USE,)))
+        assert raised_500.value.upstream_status == 500
+        assert "知识库暂时不可用" in str(raised_500.value)
+
+        async def slow_session() -> object:
+            """模拟超过客户端读取超时的慢查询依赖。"""
+            await asyncio.sleep(1.0)
+            return object()
+
+        app.dependency_overrides[knowledge_deps.get_session] = slow_session
+        with pytest.raises(KnowledgeUnavailable) as raised_timeout:
+            await knowledge_client.list_bases(sign((KNOWLEDGE_USE,)))
+        assert isinstance(raised_timeout.value.__cause__, httpx.ReadTimeout)
+        assert raised_timeout.value.upstream_status is None
+    finally:
+        app.dependency_overrides.clear()
+        await knowledge_client.close()

@@ -1,14 +1,26 @@
 """嵌入的数值校验、分段保全与上游形状失败。"""
 
 import json
+import uuid
 from collections.abc import Callable
+from contextlib import asynccontextmanager
+from typing import cast
 
 import httpx
 import pytest
 from openai import AsyncOpenAI
 from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
+from ai_server.apps.llm_providers.models import LlmAssignment, LlmProvider
 from ai_server.apps.point_embeddings import services as service
+from lib.crypto import SecretCipher
+from lib.db import Database
 from llmcore.catalog import (
     Assignment,
     ModelCatalog,
@@ -251,3 +263,203 @@ async def test_embed_texts_splits_large_input_into_bounded_sub_batches(
     assert len(result) == 25
     assert batch_sizes == [10, 10, 5]
     assert adapter.client.is_closed()
+
+
+class _SqliteDatabase:
+    """在单测中为点位嵌入定向查库提供内存 SQLite 会话工厂。"""
+
+    def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
+        """初始化异步会话工厂封装。Args: maker。"""
+        self._maker = maker
+        self.session_opens = 0
+
+    @asynccontextmanager
+    async def session(self):
+        """产出带自动提交的测试异步会话并记录打开次数。"""
+        self.session_opens += 1
+        async with self._maker() as session:
+            yield session
+            await session.commit()
+
+
+class _CountingCipher:
+    """记录每次解密调用的加解密器包装。"""
+
+    def __init__(self, secret: str) -> None:
+        """初始化底层加解密器与解密计数。Args: secret。"""
+        self._inner = SecretCipher(secret, label="point-test")
+        self.decrypt_calls = 0
+
+    def encrypt(self, raw: str) -> str:
+        """加密测试密钥明文。Args: raw。"""
+        return self._inner.encrypt(raw)
+
+    def decrypt(self, cipher_text: str) -> str | None:
+        """解密并累计解密调用次数。Args: cipher_text。"""
+        self.decrypt_calls += 1
+        return self._inner.decrypt(cipher_text)
+
+
+@asynccontextmanager
+async def _llm_sqlite_db():
+    """构建仅包含模型目录表的内存 SQLite 数据库。"""
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        execution_options={"schema_translate_map": {"platform": None}},
+    )
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("""
+                    CREATE TABLE llm_providers (
+                        id CHAR(32) PRIMARY KEY,
+                        name TEXT NOT NULL UNIQUE,
+                        kind TEXT NOT NULL DEFAULT 'openai_compat',
+                        base_url TEXT,
+                        api_key_enc TEXT,
+                        api_key_hint VARCHAR(16) NOT NULL DEFAULT '',
+                        is_enabled BOOLEAN NOT NULL DEFAULT 1,
+                        extra_body_json JSON,
+                        options_json JSON,
+                        models_json JSON NOT NULL DEFAULT '[]',
+                        notes TEXT NOT NULL DEFAULT '',
+                        updated_by TEXT,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+                    )
+                    """))
+            await conn.execute(text("""
+                    CREATE TABLE llm_assignments (
+                        purpose TEXT PRIMARY KEY,
+                        provider_id CHAR(32) NOT NULL
+                            REFERENCES llm_providers(id),
+                        model_name TEXT NOT NULL,
+                        updated_by TEXT,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+                    )
+                    """))
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        yield _SqliteDatabase(maker)
+    finally:
+        await engine.dispose()
+
+
+async def test_load_profile_uses_targeted_lookup_and_single_decrypt() -> None:
+    """验证定向查库仅解密选中供应商，且遵循专用优先、停用不回退及缺失回退规则。"""
+    cipher = _CountingCipher("p" * 32)
+    async with _llm_sqlite_db() as db:
+        assert await service.load_profile(cast(Database, db), None) is None
+        assert db.session_opens == 0
+
+        assert (
+            await service.load_profile(
+                cast(Database, db), cast(SecretCipher, cipher)
+            )
+            is None
+        )
+        assert cipher.decrypt_calls == 0
+
+        kb_id = uuid.uuid4()
+        plat_id = uuid.uuid4()
+        unrelated_id = uuid.uuid4()
+        async with db.session() as session:
+            session.add_all(
+                [
+                    LlmProvider(
+                        id=unrelated_id,
+                        name="unused-chat",
+                        kind="openai_compat",
+                        base_url="https://chat.test/v1",
+                        api_key_enc=cipher.encrypt("sk-chat"),
+                        is_enabled=True,
+                        models_json=[{"name": "chat-1", "kind": "chat"}],
+                    ),
+                    LlmProvider(
+                        id=kb_id,
+                        name="知识库供应商",
+                        kind="openai_compat",
+                        base_url="https://kb.test/v1",
+                        api_key_enc=cipher.encrypt("sk-kb"),
+                        is_enabled=True,
+                        models_json=[
+                            {
+                                "name": "embed-kb",
+                                "kind": "embedding",
+                                "dimensions": 1024,
+                            }
+                        ],
+                    ),
+                    LlmProvider(
+                        id=plat_id,
+                        name="智能搜索供应商",
+                        kind="openai_compat",
+                        base_url="https://search.test/v1",
+                        api_key_enc=cipher.encrypt("sk-search"),
+                        is_enabled=True,
+                        options_json={"mrl_source_dimensions": 2048},
+                        models_json=[
+                            {
+                                "name": "embed-search",
+                                "kind": "embedding",
+                                "dimensions": 512,
+                            }
+                        ],
+                    ),
+                    LlmAssignment(
+                        purpose="knowledge.embedding",
+                        provider_id=kb_id,
+                        model_name="embed-kb",
+                    ),
+                ]
+            )
+
+        fallback = await service.load_profile(
+            cast(Database, db), cast(SecretCipher, cipher)
+        )
+        assert fallback is not None
+        assert fallback.purpose == "knowledge.embedding"
+        assert fallback.is_fallback is True
+        assert cipher.decrypt_calls == 1
+
+        async with db.session() as session:
+            session.add(
+                LlmAssignment(
+                    purpose="platform.embedding",
+                    provider_id=plat_id,
+                    model_name="embed-search",
+                )
+            )
+        cipher.decrypt_calls = 0
+        dedicated = await service.load_profile(
+            cast(Database, db), cast(SecretCipher, cipher)
+        )
+        assert dedicated is not None
+        assert dedicated.purpose == "platform.embedding"
+        assert dedicated.is_fallback is False
+        assert dedicated.endpoint.source_dimensions == 2048
+        assert cipher.decrypt_calls == 1
+
+        async with db.session() as session:
+            row = await session.get(LlmProvider, plat_id)
+            assert row is not None
+            row.is_enabled = False
+        cipher.decrypt_calls = 0
+        assert (
+            await service.load_profile(
+                cast(Database, db), cast(SecretCipher, cipher)
+            )
+            is None
+        )
+        assert cipher.decrypt_calls == 0
+
+        async with db.session() as session:
+            row = await session.get(LlmProvider, plat_id)
+            assert row is not None
+            row.is_enabled = True
+            row.api_key_enc = "corrupt-cipher"
+        assert (
+            await service.load_profile(
+                cast(Database, db), cast(SecretCipher, cipher)
+            )
+            is None
+        )

@@ -9,6 +9,7 @@ from ai_server.apps.llm_providers.services import (
 from ai_server.apps.llm_providers.services.catalog_service import (
     CatalogOut,
     build_catalog,
+    resolve_purpose_catalog,
 )
 from ai_server.apps.llm_providers.services.credential_store import (
     CredentialStatus,
@@ -46,4 +47,5 @@ __all__ = [
     "kind_service",
     "probe_endpoint",
     "provider_service",
+    "resolve_purpose_catalog",
 ]

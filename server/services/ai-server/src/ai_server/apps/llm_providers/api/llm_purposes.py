@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_server.apps.llm_providers.catalog import LLM_VIEW
 from ai_server.apps.llm_providers.deps import (
-    ManageDep,
+    ManageActorDep,
     get_session,
     require,
 )
@@ -48,11 +48,11 @@ async def assign(
     purpose: str,
     body: LlmAssignmentIn,
     session: SessionDep,
-    write: ManageDep,
+    actor: ManageActorDep,
 ) -> ApiResponse[LlmPurposeOut]:
-    """为业务用途分配供应商与模型。Args: purpose, body, session, write。"""
+    """为业务用途分配供应商与模型。Args: purpose, body, session, actor。"""
     made = await assignment_service.assign(
-        session, purpose, body, actor=str(write.caller.user_id)
+        session, purpose, body, actor=str(actor.user_id)
     )
     return ok(made, message="用途已更新")
 
@@ -63,10 +63,8 @@ async def assign(
     summary="清掉一个用途的分配",
 )
 async def clear(
-    purpose: str, session: SessionDep, write: ManageDep
+    purpose: str, session: SessionDep, actor: ManageActorDep
 ) -> Response:
-    """清除指定业务用途的模型分配。Args: purpose, session, write。"""
-    await assignment_service.clear(
-        session, purpose, actor=str(write.caller.user_id)
-    )
+    """清除指定业务用途的模型分配。Args: purpose, session, actor。"""
+    await assignment_service.clear(session, purpose, actor=str(actor.user_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

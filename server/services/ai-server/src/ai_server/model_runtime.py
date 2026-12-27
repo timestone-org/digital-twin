@@ -1,13 +1,62 @@
 """提供模型目录与平台令牌客户端的进程内复用装配。"""
 
+import asyncio
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, cast
 
 import httpx
 from fastapi import FastAPI
 from pydantic import SecretStr
 
 from llmcore import CatalogCache, CatalogClient, CodexTokenClient
+
+
+def _request_timeout_s(request: httpx.Request) -> float | None:
+    """从请求扩展字段提取正数读取超时秒数。
+
+    Args: request。
+    """
+    raw: object = request.extensions.get("timeout")
+    if not isinstance(raw, dict):
+        return None
+    timeouts = cast("dict[str, object]", raw)
+    read = timeouts.get("read")
+    if (
+        isinstance(read, (int, float))
+        and not isinstance(read, bool)
+        and read > 0
+    ):
+        return float(read)
+    return None
+
+
+class InProcessAsgiTransport(httpx.ASGITransport):
+    """提供收敛应用异常与执行请求超时的进程内 ASGI 传输层。"""
+
+    def __init__(self, app: FastAPI) -> None:
+        """初始化不向调用方透传应用异常的进程内传输层。
+
+        Args: app。
+        """
+        super().__init__(app=app, raise_app_exceptions=False)
+
+    async def handle_async_request(
+        self, request: httpx.Request
+    ) -> httpx.Response:
+        """执行进程内 ASGI 请求并按客户端配置施加超时。
+
+        Args: request。
+        """
+        timeout_s = _request_timeout_s(request)
+        if timeout_s is None:
+            return await super().handle_async_request(request)
+        try:
+            async with asyncio.timeout(timeout_s):
+                return await super().handle_async_request(request)
+        except TimeoutError as error:
+            raise httpx.ReadTimeout(
+                "in-process request timed out", request=request
+            ) from error
 
 
 class ModelClientSettings(Protocol):
@@ -74,11 +123,18 @@ class ModelClientsFactory:
 
         Args: app。
         """
-        transport = httpx.ASGITransport(app=app)
+        transport = InProcessAsgiTransport(app)
         for source in self._sources:
             source.use_transport(transport)
         for client in self._tokens.values():
             client.use_transport(transport)
+
+    async def aclose(self) -> None:
+        """关闭已创建的目录与令牌 HTTP 客户端。"""
+        for source in self._sources:
+            await source.aclose()
+        for client in self._tokens.values():
+            await client.aclose()
 
     def build(self, settings: ModelClientSettings) -> ModelClients:
         """按配置获取或创建模型目录缓存与令牌客户端。

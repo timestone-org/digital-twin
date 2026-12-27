@@ -38,9 +38,11 @@ def test_http_entrypoint_installs_both_features_on_a_single_listener(
     monkeypatch.setattr(entry, "load_settings_or_exit", source.__getitem__)
     monkeypatch.setattr(
         entry,
-        "configured",
-        lambda current: (
-            tuned_assistant if current is settings else tuned_knowledge
+        "configured_pair",
+        lambda current_a, current_k: (
+            (tuned_assistant, tuned_knowledge)
+            if current_a is settings and current_k is knowledge
+            else (current_a, current_k)
         ),
     )
     monkeypatch.setattr(entry, "build_app", build)

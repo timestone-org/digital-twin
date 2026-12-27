@@ -13,7 +13,8 @@ from ai_server.apps.llm_providers.deps import (
     CredentialsDep,
     LoginDep,
     LoginProviderDep,
-    ManageDep,
+    ManageActorDep,
+    ManageCacheDep,
     require,
 )
 from ai_server.apps.llm_providers.errors import LlmCredentialNotFound
@@ -59,7 +60,7 @@ async def read_credential(
     summary="开始设备码登录",
 )
 async def start_login(
-    write: ManageDep, provider_id: LoginProviderDep, login: LoginDep
+    write: ManageCacheDep, provider_id: LoginProviderDep, login: LoginDep
 ) -> ApiResponse[LlmDeviceLoginStartOut]:
     """发起设备码登录并支持幂等键。Args: write, provider_id, login。"""
     return ok(
@@ -77,17 +78,15 @@ async def start_login(
     summary="问一次登录好了没",
 )
 async def poll_login(
-    write: ManageDep,
+    actor: ManageActorDep,
     provider_id: LoginProviderDep,
     body: LlmDeviceLoginPollIn,
     credentials: CredentialsDep,
     login: LoginDep,
 ) -> ApiResponse[LlmDeviceLoginPollOut]:
-    """查询登录进度。Args: write, provider_id, body, credentials, login。"""
+    """查询登录进度。Args: actor, provider_id, body, credentials, login。"""
     return ok(
-        await _polled(
-            provider_id, body, credentials, login, str(write.caller.user_id)
-        )
+        await _polled(provider_id, body, credentials, login, str(actor.user_id))
     )
 
 
@@ -97,11 +96,11 @@ async def poll_login(
     summary="退出订阅账号",
 )
 async def forget_credential(
-    _write: ManageDep,
+    _actor: ManageActorDep,
     provider_id: LoginProviderDep,
     credentials: CredentialsDep,
 ) -> Response:
-    """退出并删除供应商登录态。Args: _write, provider_id, credentials。"""
+    """退出并删除供应商登录态。Args: _actor, provider_id, credentials。"""
     if not await credentials.forget(provider_id):
         raise LlmCredentialNotFound("这一路订阅账号本来就没登录")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

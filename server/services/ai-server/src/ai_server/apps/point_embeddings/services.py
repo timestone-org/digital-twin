@@ -3,32 +3,20 @@
 import asyncio
 import hashlib
 import math
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Protocol
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from ai_server.apps.llm_providers.services import build_catalog
+from ai_server.apps.llm_providers.services import resolve_purpose_catalog
 from lib.crypto import SecretCipher
+from lib.db import Database
 from llmcore.catalog import ModelCatalog
 from llmcore.endpoints import EmbeddingEndpoint
 from llmcore.openai_embedding import build_openai_embedding
 
 POINT_EMBEDDING_PURPOSE = "platform.embedding"  # 点位嵌入默认用途标识
 FALLBACK_EMBEDDING_PURPOSE = "knowledge.embedding"  # 备选嵌入用途标识
-EMBEDDING_PURPOSE = POINT_EMBEDDING_PURPOSE  # 当前点位嵌入用途标识
 EMBEDDING_TIMEOUT_S = 8.0  # 单次嵌入请求超时秒数
 EMBEDDING_BATCH_SIZE = 10  # 单批嵌入最大文本条数
 CHUNK_CHARS = 256  # 单段文本最大字符数
-
-
-class PointSessions(Protocol):
-    """提供异步数据库会话工厂协议。"""
-
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
-        """提供异步数据库会话上下文。"""
-        ...
 
 
 @dataclass(frozen=True)
@@ -78,11 +66,18 @@ def resolve_profile(catalog: ModelCatalog) -> PointEmbeddingProfile | None:
 
 
 async def load_profile(
-    database: PointSessions, cipher: SecretCipher | None
+    database: Database, cipher: SecretCipher | None
 ) -> PointEmbeddingProfile | None:
     """加载当前已分配的点位嵌入配置。Args: database, cipher。"""
+    if cipher is None:
+        return None
     async with database.session() as session:
-        wire = await build_catalog(session, cipher=cipher)
+        wire = await resolve_purpose_catalog(
+            session,
+            POINT_EMBEDDING_PURPOSE,
+            fallback=FALLBACK_EMBEDDING_PURPOSE,
+            cipher=cipher,
+        )
     return resolve_profile(ModelCatalog.from_wire(wire.model_dump()))
 
 

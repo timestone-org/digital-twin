@@ -1,12 +1,13 @@
 """用途分配记录的数据访问，只负责读写而不提交事务。"""
 
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ai_server.apps.llm_providers.models import LlmAssignment
+from ai_server.apps.llm_providers.models import LlmAssignment, LlmProvider
 from lib.db import dialect_name_of, upsert_do_update, utc_now
 
 
@@ -72,13 +73,19 @@ async def count_for(session: AsyncSession, provider_id: uuid.UUID) -> int:
     return int(total or 0)
 
 
-def add(session: AsyncSession, row: LlmAssignment) -> LlmAssignment:
-    """将用途分配记录加入当前会话。
+async def for_purposes(
+    session: AsyncSession, purposes: Sequence[str]
+) -> list[tuple[LlmAssignment, LlmProvider]]:
+    """按用途列表联表查询分配记录及对应供应商。
 
-    Args: session, row。
+    Args: session, purposes。
     """
-    session.add(row)
-    return row
+    rows = await session.execute(
+        select(LlmAssignment, LlmProvider)
+        .join(LlmProvider, LlmAssignment.provider_id == LlmProvider.id)
+        .where(LlmAssignment.purpose.in_(purposes))
+    )
+    return [(assignment, provider) for assignment, provider in rows.all()]
 
 
 async def upsert(
