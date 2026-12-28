@@ -27,11 +27,14 @@ from platform_server.deps import (
 
 __all__ = [
     "WriteContext",
+    "WriteGate",
     "get_caller",
     "get_container",
     "get_edit_context",
+    "get_edit_gate",
     "get_idempotency_key",
     "get_manage_context",
+    "get_manage_gate",
     "get_session",
     "get_validation_context",
     "require",
@@ -59,41 +62,71 @@ class WriteContext(WriteGate):
     validation: ValidationContext
 
 
-def get_edit_context(
+def get_edit_gate(
     container: Annotated[Container, Depends(get_container)],
-    validation: Annotated[ValidationContext, Depends(get_validation_context)],
     caller: Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))],
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
-) -> WriteContext:
-    """构建编辑大屏内容所需的写请求上下文。
+) -> WriteGate:
+    """构建编辑大屏内容所需的幂等写门控。
 
-    Args: container, validation, caller, idempotency_key, session。
+    Args: container, caller, idempotency_key, session。
     """
-    return WriteContext(
+    return WriteGate(
         idempotency=container.idempotency,
         idempotency_key=idempotency_key,
         caller=caller,
         receipt_session=session,
+    )
+
+
+def get_manage_gate(
+    container: Annotated[Container, Depends(get_container)],
+    caller: Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))],
+    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> WriteGate:
+    """构建管理项目与大屏所需的幂等写门控。
+
+    Args: container, caller, idempotency_key, session。
+    """
+    return WriteGate(
+        idempotency=container.idempotency,
+        idempotency_key=idempotency_key,
+        caller=caller,
+        receipt_session=session,
+    )
+
+
+def get_edit_context(
+    gate: Annotated[WriteGate, Depends(get_edit_gate)],
+    validation: Annotated[ValidationContext, Depends(get_validation_context)],
+) -> WriteContext:
+    """构建编辑大屏内容所需的写请求上下文。
+
+    Args: gate, validation。
+    """
+    return WriteContext(
+        idempotency=gate.idempotency,
+        idempotency_key=gate.idempotency_key,
+        caller=gate.caller,
+        receipt_session=gate.receipt_session,
         validation=validation,
     )
 
 
 def get_manage_context(
-    container: Annotated[Container, Depends(get_container)],
+    gate: Annotated[WriteGate, Depends(get_manage_gate)],
     validation: Annotated[ValidationContext, Depends(get_validation_context)],
-    caller: Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))],
-    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
-    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteContext:
     """构建管理项目与大屏所需的写请求上下文。
 
-    Args: container, validation, caller, idempotency_key, session。
+    Args: gate, validation。
     """
     return WriteContext(
-        idempotency=container.idempotency,
-        idempotency_key=idempotency_key,
-        caller=caller,
-        receipt_session=session,
+        idempotency=gate.idempotency,
+        idempotency_key=gate.idempotency_key,
+        caller=gate.caller,
+        receipt_session=gate.receipt_session,
         validation=validation,
     )

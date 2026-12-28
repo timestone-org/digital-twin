@@ -11,11 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_EDIT,
+    DASHBOARD_MANAGE,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
-    get_edit_context,
-    get_manage_context,
+    WriteGate,
+    get_manage_gate,
     get_session,
     get_validation_context,
     require,
@@ -41,8 +44,9 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContextDep = Annotated[ValidationContext, Depends(get_validation_context)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
-EditDep = Annotated[WriteContext, Depends(get_edit_context)]
-ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
+EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
+ManageCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))]
+ManageGateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 
 
 @router.get(
@@ -79,7 +83,7 @@ async def create_dashboard(
     payload: DashboardCreateIn,
     session: SessionDep,
     response: Response,
-    write: ManageDep,
+    write: ManageGateDep,
 ) -> ApiResponse[DashboardOut]:
     """创建大屏，支持 `Idempotency-Key` 幂等控制。
 
@@ -120,11 +124,11 @@ async def update_dashboard(
     dashboard_id: uuid.UUID,
     payload: DashboardUpdateIn,
     session: SessionDep,
-    _write: EditDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[DashboardOut]:
     """更新指定大屏元数据。
 
-    Args: dashboard_id, payload, session, _write。
+    Args: dashboard_id, payload, session, _editor。
     """
     updated = await dashboard_service.update_dashboard(
         session, dashboard_id=dashboard_id, payload=payload
@@ -138,11 +142,11 @@ async def update_dashboard(
     summary="删除大屏",
 )
 async def delete_dashboard(
-    dashboard_id: uuid.UUID, session: SessionDep, _write: ManageDep
+    dashboard_id: uuid.UUID, session: SessionDep, _manager: ManageCallerDep
 ) -> Response:
     """删除指定大屏及其节点与绑定。
 
-    Args: dashboard_id, session, _write。
+    Args: dashboard_id, session, _manager。
     """
     await dashboard_service.delete_dashboard(session, dashboard_id=dashboard_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -157,17 +161,18 @@ async def replace_layout(
     dashboard_id: uuid.UUID,
     payload: ReplaceLayoutIn,
     session: SessionDep,
-    write: EditDep,
+    context: ContextDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[DashboardOut]:
     """整树替换大屏布局，须携带 `expected_version`。
 
-    Args: dashboard_id, payload, session, write。
+    Args: dashboard_id, payload, session, context, _editor。
     """
     saved = await layout_service.replace_layout(
         session,
         dashboard_id=dashboard_id,
         payload=payload,
-        context=write.validation,
+        context=context,
     )
     return ok(saved, message="布局已保存")
 

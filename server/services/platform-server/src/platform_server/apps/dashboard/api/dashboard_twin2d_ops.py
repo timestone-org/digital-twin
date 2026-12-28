@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.web import ApiResponse, ok
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
-    get_edit_context,
+    WriteGate,
+    get_edit_gate,
     get_session,
 )
 from platform_server.apps.dashboard.schemas.twin2d_authoring import (
@@ -30,7 +30,7 @@ from platform_server.settings import API_PREFIX
 router = APIRouter(prefix=f"{API_PREFIX}/dashboards", tags=["dashboard"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-EditDep = Annotated[WriteContext, Depends(get_edit_context)]
+EditGateDep = Annotated[WriteGate, Depends(get_edit_gate)]
 
 
 @router.post(
@@ -42,7 +42,7 @@ async def align_dashboard_twin2d_prims(
     dashboard_id: uuid.UUID,
     payload: Twin2dAlignIn,
     session: SessionDep,
-    write: EditDep,
+    write: EditGateDep,
 ) -> ApiResponse[Twin2dAlignOut]:
     """按显式分组与容差自动对齐 2D 样式或单台设备覆盖的内部图元。
 
@@ -77,7 +77,7 @@ async def manage_dashboard_twin2d_styles(
     dashboard_id: uuid.UUID,
     payload: Twin2dStyleManageIn,
     session: SessionDep,
-    write: EditDep,
+    write: EditGateDep,
 ) -> ApiResponse[Twin2dStyleManageOut]:
     """管理 2D 样式的复制、导出与带冲突策略的导入，支持单机样式隔离。
 
@@ -112,7 +112,7 @@ async def manage_dashboard_twin2d_pipes(
     dashboard_id: uuid.UUID,
     payload: Twin2dPipeIn,
     session: SessionDep,
-    write: EditDep,
+    write: EditGateDep,
 ) -> ApiResponse[Twin2dPipeOut]:
     """按端口创建、修改、自动避障重布线或诊断 2D 管道，保留流向、绑定与固定点。
 

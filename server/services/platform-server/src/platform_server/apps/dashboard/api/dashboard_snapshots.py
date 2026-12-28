@@ -14,7 +14,9 @@ from platform_server.apps.dashboard.catalog import (
 )
 from platform_server.apps.dashboard.deps import (
     WriteContext,
+    WriteGate,
     get_edit_context,
+    get_edit_gate,
     get_session,
     get_validation_context,
     require,
@@ -41,6 +43,7 @@ router = APIRouter(prefix=f"{API_PREFIX}/dashboards", tags=["dashboard"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
 EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
+EditGateDep = Annotated[WriteGate, Depends(get_edit_gate)]
 EditDep = Annotated[WriteContext, Depends(get_edit_context)]
 ContextDep = Annotated[ValidationContext, Depends(get_validation_context)]
 
@@ -100,7 +103,7 @@ async def create_dashboard_snapshot(
     dashboard_id: uuid.UUID,
     payload: SnapshotCreateIn,
     session: SessionDep,
-    write: EditDep,
+    write: EditGateDep,
 ) -> ApiResponse[SnapshotSummaryOut]:
     """为大屏当前已保存状态手动留存一条快照，支持 `Idempotency-Key`。
 

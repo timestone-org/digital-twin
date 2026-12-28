@@ -1,6 +1,7 @@
 """提供 P2 交互验证、实时运行态核验、3D 实体读写、快照对比与草稿桥接路由。"""
 
 import uuid
+from collections.abc import Awaitable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
@@ -16,9 +17,9 @@ from platform_server.apps.dashboard.catalog import (
     DASHBOARD_VIEW,
 )
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
+    WriteGate,
     get_container,
-    get_edit_context,
+    get_edit_gate,
     get_session,
     get_validation_context,
     require,
@@ -58,7 +59,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
 EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
-EditDep = Annotated[WriteContext, Depends(get_edit_context)]
+EditGateDep = Annotated[WriteGate, Depends(get_edit_gate)]
 ContextDep = Annotated[ValidationContext, Depends(get_validation_context)]
 
 
@@ -147,22 +148,28 @@ async def manage_dashboard_twin3d_ops(
     dashboard_id: uuid.UUID,
     payload: Twin3dOpsIn,
     session: SessionDep,
-    write: EditDep,
+    write: EditGateDep,
 ) -> ApiResponse[Twin3dOpsOut]:
     """按 ID 局部增删改重排 3D 孪生实体并自动核验迁移 9 类受管绑定。
 
     Args: dashboard_id, payload, session, write。
     """
-    outcome = await write.run_once(
-        endpoint=f"twin3d_ops:{dashboard_id}:{payload.node_id}",
-        model=Twin3dOpsOut,
-        action=lambda: twin3d_service.apply_twin3d_ops(
+
+    def run_ops() -> Awaitable[Twin3dOpsOut]:
+        """执行 3D 孪生实体局部修改业务调用。"""
+        return twin3d_service.apply_twin3d_ops(
             session,
             dashboard_id=dashboard_id,
             payload=payload,
-            context=write.validation,
             caller_id=write.caller.user_id,
-        ),
+        )
+
+    if payload.is_dry_run:
+        return ok(await run_ops(), message="3D 实体局部操作已完成")
+    outcome = await write.run_once(
+        endpoint=f"twin3d_ops:{dashboard_id}:{payload.node_id}",
+        model=Twin3dOpsOut,
+        action=run_ops,
     )
     return ok(outcome, message="3D 实体局部操作已完成")
 

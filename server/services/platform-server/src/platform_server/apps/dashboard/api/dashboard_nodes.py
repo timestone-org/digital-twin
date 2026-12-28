@@ -9,11 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_EDIT,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
     WriteContext,
     get_edit_context,
     get_session,
+    get_validation_context,
     require,
 )
 from platform_server.apps.dashboard.schemas import (
@@ -31,7 +35,9 @@ router = APIRouter(tags=["dashboard-node"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
+EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
 EditDep = Annotated[WriteContext, Depends(get_edit_context)]
+ContextDep = Annotated[ValidationContext, Depends(get_validation_context)]
 
 
 def _create_action(
@@ -125,14 +131,15 @@ async def update_node(
     node_id: uuid.UUID,
     payload: NodeUpdateIn,
     session: SessionDep,
-    write: EditDep,
+    context: ContextDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[NodeOut]:
     """更新指定画布节点的属性或配置，保持节点标识不变。
 
-    Args: node_id, payload, session, write。
+    Args: node_id, payload, session, context, _editor。
     """
     updated = await node_service.update_node(
-        session, node_id=node_id, payload=payload, context=write.validation
+        session, node_id=node_id, payload=payload, context=context
     )
     return ok(updated, message="节点已更新")
 
@@ -143,11 +150,11 @@ async def update_node(
     summary="删除节点",
 )
 async def delete_node(
-    node_id: uuid.UUID, session: SessionDep, _write: EditDep
+    node_id: uuid.UUID, session: SessionDep, _editor: EditCallerDep
 ) -> Response:
     """删除指定画布节点及其子树。
 
-    Args: node_id, session, _write。
+    Args: node_id, session, _editor。
     """
     await node_service.delete_node(session, node_id=node_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
