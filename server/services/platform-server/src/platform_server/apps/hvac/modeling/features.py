@@ -215,22 +215,6 @@ def _resolve_units(
     return resolved, seasons
 
 
-def build_matrix(
-    samples: Sequence[EpisodeSample],
-    *,
-    units: Sequence[RoomUnit],
-    timezone: str,
-) -> list[list[float]]:
-    """按输入顺序批量构造事件样本的特征矩阵。
-
-    Args: samples, units, timezone。
-    """
-    return [
-        build_row(sample.conditions, units=units, timezone=timezone)
-        for sample in samples
-    ]
-
-
 def _values(
     readings: Readings, units: Sequence[RoomUnit], metric: str
 ) -> list[float]:

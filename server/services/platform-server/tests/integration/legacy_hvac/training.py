@@ -3,6 +3,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 
 from integration.legacy_hvac.artifact import (
     MixturePrediction,
@@ -27,17 +28,75 @@ from platform_server.apps.hvac.modeling.evaluation import (
 from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
     EpisodeSample,
-    build_matrix,
+    build_row,
     feature_names,
     instant_compliance,
     prediction_conditions,
 )
-from platform_server.apps.hvac.modeling.folds import time_fold_ids
-from platform_server.apps.hvac.modeling.weights import decay_weights
 from platform_server.apps.hvac.rooms import RoomUnit
 
 MIN_SAMPLES = 30  # 可用样本最小训练阈值
 FOLD_COUNT = 5  # 前向验证折数
+_MIN_FOLDS = 2  # 切折所需最小折数
+_MIN_FOLD_SAMPLES = 2  # 切折所需最小样本数
+_SECONDS_PER_DAY = 86400.0  # 每日秒数
+
+
+def time_fold_ids(count: int, folds: int) -> list[int]:
+    """按时间顺序将样本划分为连续折并返回每条样本的折号。
+
+    Args: count, folds。
+    """
+    if folds < _MIN_FOLDS:
+        raise ValueError("折数至少是 2")
+    if count < _MIN_FOLD_SAMPLES:
+        raise ValueError("样本至少要 2 条才能切折")
+    actual = min(folds, count)
+    base, extra = divmod(count, actual)
+    ids: list[int] = []
+    for fold in range(actual):
+        length = base + (1 if fold < extra else 0)
+        ids.extend([fold] * length)
+    return ids
+
+
+def decay_weights(
+    started_ats: Sequence[datetime], *, half_life_days: float
+) -> list[float]:
+    """按指定半衰期计算各样本的时间衰减权重。
+
+    Args: started_ats, half_life_days。
+    """
+    if half_life_days <= 0:
+        raise ValueError("半衰期必须是正数")
+    if not started_ats:
+        return []
+    newest = max(started_ats)
+    return [
+        0.5
+        ** (
+            (newest - moment).total_seconds()
+            / _SECONDS_PER_DAY
+            / half_life_days
+        )
+        for moment in started_ats
+    ]
+
+
+def build_matrix(
+    samples: Sequence[EpisodeSample],
+    *,
+    units: Sequence[RoomUnit],
+    timezone: str,
+) -> list[list[float]]:
+    """按输入顺序批量构造事件样本的特征矩阵。
+
+    Args: samples, units, timezone。
+    """
+    return [
+        build_row(sample.conditions, units=units, timezone=timezone)
+        for sample in samples
+    ]
 
 
 class InsufficientSamples(Exception):

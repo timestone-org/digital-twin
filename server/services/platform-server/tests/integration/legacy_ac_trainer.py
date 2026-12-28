@@ -2,10 +2,12 @@
 
 import asyncio
 import uuid
+from collections.abc import Sequence
 from concurrent.futures import Executor
 from dataclasses import asdict, dataclass
 from functools import partial
 
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from integration.legacy_hvac.artifact import (
@@ -23,13 +25,10 @@ from integration.legacy_hvac.training import (
     InsufficientSamples,
     TrainedModel,
 )
+from lib.db import CrudBase
 from lib.logging import get_logger
 from lib.utils.timeutils import utcnow
-from platform_server.apps.hvac.crud import (
-    ac_model_artifact_crud,
-    ac_model_crud,
-    ac_model_prediction_crud,
-)
+from platform_server.apps.hvac.crud import ac_model_crud
 from platform_server.apps.hvac.model_statuses import (
     MODEL_STATUS_FAILED,
     MODEL_STATUS_READY,
@@ -70,17 +69,62 @@ __all__ = [
     "TRAIN_RUN_ORPHANED",
     "TRAIN_RUN_RETAINED",
     "TRAIN_RUN_TRAINED",
+    "AcModelArtifactCrud",
     "TrainRun",
     "TrainingInputs",
     "TrainingRejected",
+    "ac_model_artifact_crud",
     "load_training_inputs",
     "mark_failed",
     "metrics_to_json",
+    "replace_model_predictions",
     "require_precomputed_batch",
     "run_training",
 ]
 
 _logger = get_logger("platform.hvac.ac_model_trainer")
+
+
+class AcModelArtifactCrud(CrudBase[AcModelArtifact]):
+    """提供历史空调模型工件记录的数据访问能力。"""
+
+    def __init__(self) -> None:
+        """初始化模型工件数据访问对象。"""
+        super().__init__(AcModelArtifact)
+
+    async def put(
+        self, session: AsyncSession, artifact: AcModelArtifact
+    ) -> None:
+        """覆盖保存指定模型的工件记录。
+
+        Args: session, artifact。
+        """
+        found = await session.get(AcModelArtifact, artifact.model_id)
+        if found is not None:
+            await session.delete(found)
+            await session.flush()
+        session.add(artifact)
+        await session.flush()
+
+
+ac_model_artifact_crud = AcModelArtifactCrud()
+
+
+async def replace_model_predictions(
+    session: AsyncSession,
+    *,
+    model_id: uuid.UUID,
+    rows: Sequence[AcModelPrediction],
+) -> None:
+    """整体替换指定模型的全部折外预测记录。
+
+    Args: session, model_id, rows。
+    """
+    await session.execute(
+        delete(AcModelPrediction).where(AcModelPrediction.model_id == model_id)
+    )
+    session.add_all(rows)
+    await session.flush()
 
 
 TRAIN_RUN_TRAINED = "trained"  # 训练完成
@@ -349,7 +393,7 @@ async def store_training_result(
             sklearn_version=trained.artifact.sklearn_version,
         ),
     )
-    await ac_model_prediction_crud.replace_all(
+    await replace_model_predictions(
         session,
         model_id=model.id,
         rows=_prediction_rows(model.id, trained),

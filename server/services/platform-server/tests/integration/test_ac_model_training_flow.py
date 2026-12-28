@@ -18,6 +18,7 @@ from integration.legacy_ac_trainer import (
     TRAIN_RUN_FAILED,
     TRAIN_RUN_ORPHANED,
     TRAIN_RUN_TRAINED,
+    ac_model_artifact_crud,
     load_training_inputs,
     mark_failed,
     run_training,
@@ -25,7 +26,6 @@ from integration.legacy_ac_trainer import (
 from integration.legacy_hvac.artifact import load
 from lib.db import Database
 from platform_server.apps.hvac.crud import (
-    ac_model_artifact_crud,
     ac_model_crud,
     ac_model_prediction_crud,
 )

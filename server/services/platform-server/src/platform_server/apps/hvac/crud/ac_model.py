@@ -1,15 +1,14 @@
-"""提供空调模型、工件与折外预测的数据访问能力。"""
+"""提供空调模型与折外预测的数据访问能力。"""
 
 import uuid
 from collections.abc import Collection, Sequence
 
-from sqlalchemy import Select, delete, func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import CrudBase
 from platform_server.apps.hvac.models import (
     AcModel,
-    AcModelArtifact,
     AcModelPrediction,
 )
 
@@ -65,53 +64,12 @@ class AcModelCrud(CrudBase[AcModel]):
         return result.scalar_one_or_none()
 
 
-class AcModelArtifactCrud(CrudBase[AcModelArtifact]):
-    """提供空调模型工件记录的数据访问能力。"""
-
-    def __init__(self) -> None:
-        """初始化模型工件数据访问对象。"""
-        super().__init__(AcModelArtifact)
-
-    async def put(
-        self, session: AsyncSession, artifact: AcModelArtifact
-    ) -> None:
-        """覆盖保存指定模型的工件记录。
-
-        Args: session, artifact。
-        """
-        found = await session.get(AcModelArtifact, artifact.model_id)
-        if found is not None:
-            await session.delete(found)
-            await session.flush()
-        session.add(artifact)
-        await session.flush()
-
-
 class AcModelPredictionCrud(CrudBase[AcModelPrediction]):
     """提供空调模型折外预测记录的数据访问能力。"""
 
     def __init__(self) -> None:
         """初始化模型折外预测数据访问对象。"""
         super().__init__(AcModelPrediction)
-
-    async def replace_all(
-        self,
-        session: AsyncSession,
-        *,
-        model_id: uuid.UUID,
-        rows: Sequence[AcModelPrediction],
-    ) -> None:
-        """整体替换指定模型的全部折外预测记录。
-
-        Args: session, model_id, rows。
-        """
-        await session.execute(
-            delete(AcModelPrediction).where(
-                AcModelPrediction.model_id == model_id
-            )
-        )
-        session.add_all(rows)
-        await session.flush()
 
     async def page(
         self,
@@ -165,5 +123,4 @@ class AcModelPredictionCrud(CrudBase[AcModelPrediction]):
 
 
 ac_model_crud = AcModelCrud()
-ac_model_artifact_crud = AcModelArtifactCrud()
 ac_model_prediction_crud = AcModelPredictionCrud()

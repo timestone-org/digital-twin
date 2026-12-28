@@ -6,6 +6,7 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from integration.legacy_ac_trainer import ac_model_artifact_crud
 from integration.legacy_hvac.artifact import (
     ArtifactRejected,
     ModelBundle,
@@ -13,7 +14,6 @@ from integration.legacy_hvac.artifact import (
     predict_mixture,
 )
 from lib.utils.timeutils import utcnow
-from platform_server.apps.hvac.crud import ac_model_artifact_crud
 from platform_server.apps.hvac.datasets import (
     GROUP_TEMPERATURE,
     RAW_MINUTE_METRICS,

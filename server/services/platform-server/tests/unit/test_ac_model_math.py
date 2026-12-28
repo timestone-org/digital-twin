@@ -4,20 +4,19 @@ import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from integration.legacy_hvac.training import decay_weights, time_fold_ids
 
 from platform_server.apps.hvac.modeling.evaluation import (
     OofPrediction,
     set_key,
     summarize,
 )
-from platform_server.apps.hvac.modeling.folds import time_fold_ids
 from platform_server.apps.hvac.modeling.gating import (
     RELIABILITY_INDICATIVE,
     RELIABILITY_RELIABLE,
     RELIABILITY_WEAK,
     reliability,
 )
-from platform_server.apps.hvac.modeling.weights import decay_weights
 
 BASE = datetime(2026, 6, 1, tzinfo=UTC)  # 测试评估与权重基准时刻
 

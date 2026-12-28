@@ -7,8 +7,11 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from platform_server.apps.hvac.crud import (
+from integration.legacy_ac_trainer import (
     ac_model_artifact_crud,
+    replace_model_predictions,
+)
+from platform_server.apps.hvac.crud import (
     ac_model_crud,
     ac_model_prediction_crud,
 )
@@ -137,7 +140,7 @@ async def test_deleting_a_model_takes_artifact_and_predictions(
             sklearn_version="1.9.0",
         ),
     )
-    await ac_model_prediction_crud.replace_all(
+    await replace_model_predictions(
         db_session,
         model_id=model.id,
         rows=[make_prediction(model.id, minute=0)],
@@ -159,12 +162,12 @@ async def test_replacing_predictions_is_wholesale(
     model = make_model(room_id)
     db_session.add(model)
     await db_session.flush()
-    await ac_model_prediction_crud.replace_all(
+    await replace_model_predictions(
         db_session,
         model_id=model.id,
         rows=[make_prediction(model.id, minute=minute) for minute in (0, 1)],
     )
-    await ac_model_prediction_crud.replace_all(
+    await replace_model_predictions(
         db_session,
         model_id=model.id,
         rows=[make_prediction(model.id, minute=2)],
@@ -183,7 +186,7 @@ async def test_prediction_pages_follow_the_offset(
     model = make_model(room_id)
     db_session.add(model)
     await db_session.flush()
-    await ac_model_prediction_crud.replace_all(
+    await replace_model_predictions(
         db_session,
         model_id=model.id,
         rows=[make_prediction(model.id, minute=minute) for minute in range(5)],

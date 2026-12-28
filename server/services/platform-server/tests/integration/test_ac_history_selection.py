@@ -13,8 +13,14 @@ from integration.hvac_workflow_helpers import (
     seed_training_episodes,
     train_version,
 )
-from integration.legacy_hvac.selection import prefer_recent
-from platform_server.apps.hvac.crud import ac_selection, ac_startup_batch_crud
+from integration.legacy_hvac.selection import (
+    candidates_match,
+    completed_pairs,
+    prefer_recent,
+    qualifies,
+    record,
+)
+from platform_server.apps.hvac.crud import ac_startup_batch_crud
 from platform_server.apps.hvac.models import (
     AcModel,
     AcSelectionPolicy,
@@ -87,7 +93,7 @@ async def test_evidence_uses_only_prior_observable_pairs(
     """
     db_session = app_context.session
     policy, room, batch = await make_policy(app_context)
-    assert await ac_selection.candidates_match(db_session, policy)
+    assert await candidates_match(db_session, policy)
     for offset in range(15):
         at = NOW - timedelta(days=offset)
         db_session.add(
@@ -107,18 +113,18 @@ async def test_evidence_uses_only_prior_observable_pairs(
                 },
             )
         )
-        await ac_selection.record(
+        await record(
             db_session,
             policy,
             at,
             at + timedelta(minutes=16 if offset == 1 else 1),
             (9, 14),
         )
-        await ac_selection.record(
+        await record(
             db_session, policy, at, at + timedelta(minutes=2), (99, 99)
         )
     await db_session.flush()
-    pairs = await ac_selection.completed_pairs(db_session, policy, NOW)
+    pairs = await completed_pairs(db_session, policy, NOW)
     assert len(pairs) == 13
     assert set(pairs) == {(15.0, 9.0, 14.0)}
     assert prefer_recent(pairs)
@@ -127,16 +133,16 @@ async def test_evidence_uses_only_prior_observable_pairs(
     assert candidate is not None
     candidate.trained_at = NOW
     await db_session.flush()
-    assert not await ac_selection.candidates_match(db_session, policy)
+    assert not await candidates_match(db_session, policy)
 
 
 def test_minimum_count_error_ties_and_humidity_threshold() -> None:
     """验证择模样本数下限、误差平局处理与湿度判定阈值。"""
     policy = AcSelectionPolicy(min_temp=23, max_temp=27, humidity_limit=53)
-    assert ac_selection.qualifies(policy, 23, 51)
-    assert not ac_selection.qualifies(policy, 25, 51.01)
-    assert not ac_selection.qualifies(policy, 28, 49)
-    assert not ac_selection.qualifies(policy, 25, None)
+    assert qualifies(policy, 23, 51)
+    assert not qualifies(policy, 25, 51.01)
+    assert not qualifies(policy, 28, 49)
+    assert not qualifies(policy, 25, None)
     assert not prefer_recent([(15, 10, 14)] * 11)
     assert prefer_recent([(15, 10, 14)] * 12)
     assert not prefer_recent([(15, 11, 11)] * 12)
