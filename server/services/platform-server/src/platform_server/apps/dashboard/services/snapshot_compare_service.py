@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import NotFound
 from platform_server.apps.dashboard.crud.snapshot import snapshot_crud
+from platform_server.apps.dashboard.models import Dashboard
 from platform_server.apps.dashboard.schemas.p2_runtime import (
     SnapshotBindingDiffOut,
     SnapshotCompareIn,
@@ -68,14 +69,13 @@ class _ResolvedDoc:
 async def _resolve_version_doc(
     session: AsyncSession,
     *,
-    dashboard_id: uuid.UUID,
+    dashboard: Dashboard,
     snapshot_id: uuid.UUID | None,
 ) -> _ResolvedDoc:
     """加载指定快照或当前已保存大屏文档用于版本对比。
 
-    Args: session, dashboard_id, snapshot_id。
+    Args: session, dashboard, snapshot_id。
     """
-    dashboard = await require_dashboard(session, dashboard_id)
     if snapshot_id is None:
         state = await load_state(session, dashboard.id)
         return _ResolvedDoc(
@@ -85,7 +85,7 @@ async def _resolve_version_doc(
             document=build_snapshot_document(dashboard, state),
         )
     row = await snapshot_crud.get(
-        session, dashboard_id=dashboard_id, snapshot_id=snapshot_id
+        session, dashboard_id=dashboard.id, snapshot_id=snapshot_id
     )
     if row is None:
         raise NotFound(f"大屏快照 {snapshot_id} 不存在")
@@ -390,15 +390,20 @@ async def compare_snapshots(
 
     Args: session, dashboard_id, payload。
     """
+    dashboard = await require_dashboard(session, dashboard_id)
     base = await _resolve_version_doc(
         session,
-        dashboard_id=dashboard_id,
+        dashboard=dashboard,
         snapshot_id=payload.base_snapshot_id,
     )
-    target = await _resolve_version_doc(
-        session,
-        dashboard_id=dashboard_id,
-        snapshot_id=payload.target_snapshot_id,
+    target = (
+        base
+        if payload.target_snapshot_id == payload.base_snapshot_id
+        else await _resolve_version_doc(
+            session,
+            dashboard=dashboard,
+            snapshot_id=payload.target_snapshot_id,
+        )
     )
     metadata_changed = [
         key

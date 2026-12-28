@@ -111,3 +111,28 @@ async def binding_keys_of(
             if isinstance(raw_key, str) and raw_key:
                 dataset_keys.add(raw_key)
     return sorted(node_keys), sorted(dataset_keys)
+
+
+async def dataset_keys_of(
+    session: AsyncSession, dashboard_id: uuid.UUID
+) -> list[str]:
+    """查询指定大屏所有台账绑定去重后的台账列键列表。
+
+    Args: session, dashboard_id。
+    """
+    rows = await session.execute(
+        select(DashboardBinding.detail_json)
+        .join(DashboardNode, DashboardBinding.node_id == DashboardNode.id)
+        .where(
+            DashboardNode.dashboard_id == dashboard_id,
+            DashboardBinding.source_kind == DATASET_SOURCE_KIND,
+        )
+    )
+    dataset_keys: set[str] = set()
+    for detail_json in rows.scalars().all():
+        if isinstance(detail_json, dict):
+            detail = cast(dict[str, object], detail_json)
+            raw_key = detail.get("dataset_key")
+            if isinstance(raw_key, str) and raw_key:
+                dataset_keys.add(raw_key)
+    return sorted(dataset_keys)

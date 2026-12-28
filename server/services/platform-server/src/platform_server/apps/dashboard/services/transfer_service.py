@@ -98,17 +98,16 @@ class PlannedNode:
     bindings: list[PlannedBinding]
 
 
-async def export_dashboard(
+async def export_loaded_dashboard(
     session: AsyncSession,
     *,
-    dashboard_id: uuid.UUID,
+    dashboard: Dashboard,
     options: ExportOptions | None = None,
 ) -> DashboardExportOut:
-    """导出指定大屏的完整配置文档。
+    """将已加载的大屏导出为完整配置文档。
 
-    Args: session, dashboard_id, options。
+    Args: session, dashboard, options。
     """
-    dashboard = await require_dashboard(session, dashboard_id)
     state = await load_state(session, dashboard.id)
     keys = derived_client_keys(state.nodes)
     chrome = export_node_references(dashboard.chrome_json, keys)
@@ -139,13 +138,33 @@ async def export_dashboard(
     return document
 
 
-async def import_dashboard(
+async def export_dashboard(
+    session: AsyncSession,
+    *,
+    dashboard_id: uuid.UUID,
+    options: ExportOptions | None = None,
+) -> DashboardExportOut:
+    """导出指定大屏的完整配置文档。
+
+    Args: session, dashboard_id, options。
+    """
+    dashboard = await require_dashboard(session, dashboard_id)
+    return await export_loaded_dashboard(
+        session, dashboard=dashboard, options=options
+    )
+
+
+async def _import_core(
     session: AsyncSession,
     payload: DashboardImportIn,
     *,
     context: ValidationContext,
-) -> DashboardImportOut:
-    """将大屏文档导入为新大屏或覆盖指定大屏。
+) -> tuple[
+    DashboardOut,
+    list[UnresolvedBindingOut],
+    list[ComputedBindingWarningOut],
+]:
+    """执行大屏导入写库流程并返回完整大屏响应与告警明细。
 
     Args: session, payload, context。
     """
@@ -190,9 +209,23 @@ async def import_dashboard(
         node_count=len(planned),
         unresolved_count=len(unresolved),
     )
-    return _with_unresolved(
-        await present_dashboard(session, dashboard), unresolved, computed
+    return await present_dashboard(session, dashboard), unresolved, computed
+
+
+async def import_dashboard(
+    session: AsyncSession,
+    payload: DashboardImportIn,
+    *,
+    context: ValidationContext,
+) -> DashboardImportOut:
+    """将大屏文档导入为新大屏或覆盖指定大屏。
+
+    Args: session, payload, context。
+    """
+    presented, unresolved, computed = await _import_core(
+        session, payload, context=context
     )
+    return _with_unresolved(presented, unresolved, computed)
 
 
 async def duplicate_dashboard(
@@ -207,8 +240,8 @@ async def duplicate_dashboard(
     Args: session, dashboard_id, payload, context。
     """
     source = await require_dashboard(session, dashboard_id)
-    document = await export_dashboard(session, dashboard_id=source.id)
-    copied = await import_dashboard(
+    document = await export_loaded_dashboard(session, dashboard=source)
+    copied, _unresolved, _computed = await _import_core(
         session,
         DashboardImportIn(
             project_id=payload.target_project_id or source.project_id,
@@ -608,7 +641,21 @@ def _with_unresolved(
     Args: presented, unresolved, computed。
     """
     return DashboardImportOut(
-        **presented.model_dump(),
+        id=presented.id,
+        project_id=presented.project_id,
+        name=presented.name,
+        description=presented.description,
+        design_width=presented.design_width,
+        design_height=presented.design_height,
+        row_version=presented.row_version,
+        schema_version=presented.schema_version,
+        is_public=presented.is_public,
+        node_count=presented.node_count,
+        created_at=presented.created_at,
+        updated_at=presented.updated_at,
+        theme_json=presented.theme_json,
+        chrome_json=presented.chrome_json,
+        nodes=presented.nodes,
         unresolved_bindings=list(unresolved),
         computed_binding_warnings=list(computed),
     )

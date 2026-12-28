@@ -26,7 +26,11 @@ from platform_server.apps.dashboard.schemas.snapshot import (
     CandidateIssueOut,
 )
 
-__all__ = ["CandidateDashboardPatch", "check_candidate"]
+__all__ = [
+    "CandidateDashboardPatch",
+    "check_candidate",
+    "check_loaded_candidate",
+]
 from platform_server.apps.dashboard.services.binding_remap import (
     BindingSnapshot,
     plan_binding_remap,
@@ -495,19 +499,18 @@ def _project_candidate(
     )
 
 
-async def check_candidate(
+async def check_loaded_candidate(
     session: AsyncSession,
     *,
-    dashboard_id: uuid.UUID,
+    dashboard: Dashboard,
+    state: DashboardState,
     payload: CandidateCheckIn,
     context: ValidationContext,
 ) -> CandidateCheckOut:
-    """对大屏候选修改执行只读影响分析与全链路校验，不写入数据库。
+    """基于已加载的大屏与状态执行只读影响分析与全链路校验，不写入数据库。
 
-    Args: session, dashboard_id, payload, context。
+    Args: session, dashboard, state, payload, context。
     """
-    dashboard = await require_dashboard(session, dashboard_id)
-    state = await load_state(session, dashboard.id)
     blocking: list[CandidateIssueOut] = []
     warnings: list[CandidateIssueOut] = []
     if (
@@ -562,4 +565,26 @@ async def check_candidate(
         binding_remaps=projected.binding_remaps,
         style_impacts=projected.style_impacts,
         interaction_refs=interaction_refs,
+    )
+
+
+async def check_candidate(
+    session: AsyncSession,
+    *,
+    dashboard_id: uuid.UUID,
+    payload: CandidateCheckIn,
+    context: ValidationContext,
+) -> CandidateCheckOut:
+    """对大屏候选修改执行只读影响分析与全链路校验，不写入数据库。
+
+    Args: session, dashboard_id, payload, context。
+    """
+    dashboard = await require_dashboard(session, dashboard_id)
+    state = await load_state(session, dashboard.id)
+    return await check_loaded_candidate(
+        session,
+        dashboard=dashboard,
+        state=state,
+        payload=payload,
+        context=context,
     )

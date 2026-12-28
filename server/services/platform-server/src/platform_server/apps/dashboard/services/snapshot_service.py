@@ -68,8 +68,17 @@ def _to_summary(row: DashboardSnapshot) -> SnapshotSummaryOut:
 def _to_detail(row: DashboardSnapshot) -> SnapshotDetailOut:
     """将快照记录转换为含完整恢复载荷的详情出参。Args: row。"""
     return SnapshotDetailOut(
-        **_to_summary(row).model_dump(),
-        document_json=deepcopy(row.document_json),
+        id=row.id,
+        dashboard_id=row.dashboard_id,
+        row_version=row.row_version,
+        schema_version=row.schema_version,
+        source_action=cast(SnapshotSourceAction, row.source_action),
+        label=row.label,
+        created_by=row.created_by,
+        node_count=row.node_count,
+        binding_count=row.binding_count,
+        created_at=row.created_at,
+        document_json=row.document_json,
     )
 
 

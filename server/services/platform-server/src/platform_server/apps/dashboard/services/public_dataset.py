@@ -1,7 +1,6 @@
 """提供公开票据限定的台账绑定最新值查询能力。"""
 
 from collections import defaultdict
-from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -9,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import AppError
 from lib.logging import get_logger
+from platform_server.apps.dashboard.crud import publish_crud
 from platform_server.apps.dashboard.errors import DashboardNotPublished
-from platform_server.apps.dashboard.models import DashboardBinding
 from platform_server.apps.dashboard.schemas.share import (
     PublicDatasetLatestItemOut,
     PublicDatasetLatestOut,
@@ -18,7 +17,6 @@ from platform_server.apps.dashboard.schemas.share import (
 from platform_server.apps.dashboard.services.share_service import (
     find_by_public_token,
 )
-from platform_server.apps.dashboard.services.state import load_state
 from platform_server.apps.dataset.services import (
     DatasetLatestCache,
     record_read,
@@ -44,10 +42,9 @@ async def read_public_dataset_latest(
     dashboard = await find_by_public_token(session, public_token)
     if dashboard is None:
         raise DashboardNotPublished("公开链接无效或已被撤回")
-    state = await load_state(session, dashboard.id)
     groups: dict[str, list[tuple[str, str]]] = defaultdict(list)
     found: dict[str, PublicDatasetLatestItemOut] = {}
-    for key in _dataset_keys(state.bindings):
+    for key in await publish_crud.dataset_keys_of(session, dashboard.id):
         parts = key.split(":")
         if (
             len(parts) != DATASET_KEY_PARTS
@@ -63,18 +60,6 @@ async def read_public_dataset_latest(
         ):
             found[item.dataset_key] = item
     return PublicDatasetLatestOut(items=[found[key] for key in sorted(found)])
-
-
-def _dataset_keys(bindings: Sequence[DashboardBinding]) -> list[str]:
-    """提取本屏台账绑定的唯一键列表。Args: bindings。"""
-    keys: set[str] = set()
-    for binding in bindings:
-        if binding.source_kind != "dataset":
-            continue
-        key = (binding.detail_json or {}).get("dataset_key")
-        if isinstance(key, str) and key:
-            keys.add(key)
-    return sorted(keys)
 
 
 async def _read_table(
