@@ -353,7 +353,7 @@ apps/hvac/
 ```
 apps/collect/
 ├── api/          collect_sources（含 :test / :browse / :browse-subtree）
-│                 · collect_points（含 :write）· collect_runtime_params
+│                 · collect_points（含 :write）
 │                 · point_histories（含 :aggregate）· internal（采集计划）
 ├── services/     事务边界
 │   ├── command_bus          命令总线发起端：信封、traceparent、结论翻译
@@ -363,7 +363,6 @@ apps/collect/
 │   ├── credentials          数据源口令的 Fernet 收发，密钥由配置派生
 │   ├── plan_service         全量计划 + 内容摘要版本
 │   ├── plan_notifier        计划变更广播（加速器，不是保证）
-│   ├── runtime_param_face   采集/归档两组运行参数，复用 apps/runtime_params
 │   ├── history_service      游标分页与分桶聚合
 │   ├── history_source       归档库的只读连接
 │   ├── state_source         采集运行态的只读面（跨 schema 读 collector 写的表，

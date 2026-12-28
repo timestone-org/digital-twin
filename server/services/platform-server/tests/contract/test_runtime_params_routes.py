@@ -5,12 +5,25 @@ from typing import Any
 import pytest
 from fastapi.routing import APIRoute
 
+from platform_server.apps.collect.catalog import (
+    COLLECT_MANAGE,
+    COLLECT_VIEW,
+)
 from platform_server.apps.dashboard.catalog import (
     DASHBOARD_EDIT,
     DASHBOARD_VIEW,
 )
+from platform_server.apps.dataset.catalog import (
+    DATASET_MANAGE,
+    DATASET_VIEW,
+)
 from platform_server.apps.runtime_params.api import ROUTERS
-from platform_server.deps import REQUIRED_CODES_ATTR, REQUIRED_MODE_ATTR
+from platform_server.deps import (
+    REQUIRED_CODES_ATTR,
+    REQUIRED_MODE_ATTR,
+    get_session,
+    get_settings,
+)
 from platform_server.settings import API_PREFIX
 
 RUNTIME_PARAMS = f"{API_PREFIX}/runtime-params"  # 默认运行参数路由前缀
@@ -21,9 +34,20 @@ EXPECTED: dict[tuple[str, str], frozenset[str]] = {  # 各路由预期权限映�
     (SECTION, "PUT"): frozenset({DASHBOARD_EDIT}),
     (f"{SECTION}:reset", "POST"): frozenset({DASHBOARD_EDIT}),
 }
+EXPECTED_TAGS: dict[str, str] = {  # 各运行参数路由前缀对应的文档标签映射
+    "runtime-params": "runtime-param",
+    "collect-runtime-params": "collect-source",
+    "dataset-tables/runtime-params": "dataset-table",
+    "report-schedules/runtime-params": "runtime-param",
+    "modeling-runtime-params": "runtime-param",
+    "ac-runtime-params": "runtime-param",
+    "collect-live-runtime-params": "runtime-param",
+}
 
 
 for prefix, (read_code, write_code) in {
+    "collect-runtime-params": (COLLECT_VIEW, COLLECT_MANAGE),
+    "dataset-tables/runtime-params": (DATASET_VIEW, DATASET_MANAGE),
     "report-schedules/runtime-params": ("report:view", "report:schedule"),
     "modeling-runtime-params": ("modeling:view", "modeling:manage"),
     "ac-runtime-params": ("ac:view", "ac:manage"),
@@ -111,3 +135,30 @@ def test_the_action_endpoint_answers_only_post() -> None:
     """验证运行参数重置动作端点仅允许 POST 方法。"""
     actions = {method for path, method in CASES if path.endswith(":reset")}
     assert actions == {"POST"}
+
+
+def test_every_route_keeps_its_expected_tag_and_shared_dependencies() -> None:
+    """验证全部运行参数路由保持既有文档标签并统一复用服务级依赖。"""
+    sessions: set[object] = set()
+    settings_deps: set[object] = set()
+    for route in routes():
+        matched_tag = next(
+            tag
+            for prefix, tag in EXPECTED_TAGS.items()
+            if route.path.startswith(f"{API_PREFIX}/{prefix}")
+        )
+        assert route.tags == [matched_tag]
+        header_names = {
+            param.alias.lower() for param in route.dependant.header_params
+        }
+        assert "idempotency-key" not in header_names
+        pending: list[Any] = list(route.dependant.dependencies)
+        while pending:
+            dependency = pending.pop()
+            if getattr(dependency.call, "__name__", "") == "get_session":
+                sessions.add(dependency.call)
+            if getattr(dependency.call, "__name__", "") == "get_settings":
+                settings_deps.add(dependency.call)
+            pending.extend(dependency.dependencies)
+    assert sessions == {get_session}
+    assert settings_deps == {get_settings}

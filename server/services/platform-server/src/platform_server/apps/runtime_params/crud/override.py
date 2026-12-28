@@ -2,8 +2,10 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any, cast
 
 from sqlalchemy import delete, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import upsert_do_update, utc_now
@@ -84,10 +86,14 @@ async def remove(session: AsyncSession, *, section: str, key: str) -> None:
     )
 
 
-async def remove_section(session: AsyncSession, section: str) -> None:
-    """删除指定分组下的全部覆盖记录。Args: session, section。"""
-    await session.execute(
-        delete(RuntimeParamOverride).where(
-            RuntimeParamOverride.section == section
-        )
+async def remove_section(session: AsyncSession, section: str) -> int:
+    """删除指定分组下的全部覆盖记录并返回已删除行数。Args: session, section。"""
+    result = cast(
+        "CursorResult[Any]",
+        await session.execute(
+            delete(RuntimeParamOverride).where(
+                RuntimeParamOverride.section == section
+            )
+        ),
     )
+    return max(int(result.rowcount or 0), 0)

@@ -18,9 +18,9 @@ from lib.web.write_gate import WriteGate, get_idempotency_key
 from platform_server.apps.dataset.crud.session_route import (
     DATASET_RECORD_STORE_KEY,
     TIMESERIES_SESSION_KEY,
-    record_session_of,
 )
 from platform_server.container import Container
+from platform_server.settings import Settings
 
 __all__ = [
     "REQUIRED_CODES_ATTR",
@@ -31,8 +31,8 @@ __all__ = [
     "get_idempotency_key",
     "get_object_store",
     "get_session",
+    "get_settings",
     "get_stream",
-    "get_timeseries_session",
     "get_vector_session",
     "require",
     "require_service_key",
@@ -84,14 +84,11 @@ async def get_session(
     return session
 
 
-async def get_timeseries_session(
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> AsyncIterator[AsyncSession]:
-    """复用当前请求绑定的时序记录会话，避免重复检出连接池。
-
-    Args: session。
-    """
-    yield record_session_of(session)
+def get_settings(
+    container: Annotated[Container, Depends(get_container)],
+) -> Settings:
+    """获取当前进程的配置对象。Args: container。"""
+    return container.settings
 
 
 async def get_vector_session(

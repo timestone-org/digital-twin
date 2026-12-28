@@ -42307,7 +42307,7 @@
     },
     "/api/v1/platform/ac-runtime-params": {
       "get": {
-        "description": "读取业务模块运行参数。Args: session, settings, _viewer, section。",
+        "description": "列出当前作用域内的运行参数。\n\nArgs: session, settings, _viewer, section。",
         "operationId": "read_api_v1_platform_ac_runtime_params_get",
         "parameters": [
           {
@@ -42357,7 +42357,7 @@
     },
     "/api/v1/platform/ac-runtime-params/{section}": {
       "put": {
-        "description": "更新业务模块运行参数。\n\nArgs: section, payload, session, settings, writer。",
+        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer, container。",
         "operationId": "write_api_v1_platform_ac_runtime_params__section__put",
         "parameters": [
           {
@@ -42410,7 +42410,7 @@
     },
     "/api/v1/platform/ac-runtime-params/{section}:reset": {
       "post": {
-        "description": "恢复业务模块运行参数默认值。\n\nArgs: section, session, settings, writer。",
+        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer, container。",
         "operationId": "reset_api_v1_platform_ac_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -44113,7 +44113,7 @@
     },
     "/api/v1/platform/collect-live-runtime-params": {
       "get": {
-        "description": "读取业务模块运行参数。Args: session, settings, _viewer, section。",
+        "description": "列出当前作用域内的运行参数。\n\nArgs: session, settings, _viewer, section。",
         "operationId": "read_api_v1_platform_collect_live_runtime_params_get",
         "parameters": [
           {
@@ -44163,7 +44163,7 @@
     },
     "/api/v1/platform/collect-live-runtime-params/{section}": {
       "put": {
-        "description": "更新业务模块运行参数。\n\nArgs: section, payload, session, settings, writer。",
+        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer, container。",
         "operationId": "write_api_v1_platform_collect_live_runtime_params__section__put",
         "parameters": [
           {
@@ -44216,7 +44216,7 @@
     },
     "/api/v1/platform/collect-live-runtime-params/{section}:reset": {
       "post": {
-        "description": "恢复业务模块运行参数默认值。\n\nArgs: section, session, settings, writer。",
+        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer, container。",
         "operationId": "reset_api_v1_platform_collect_live_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -44844,8 +44844,8 @@
     },
     "/api/v1/platform/collect-runtime-params": {
       "get": {
-        "description": "列出采集与归档运行参数，可按分组筛选。\n\nArgs: session, settings, _viewer, section。",
-        "operationId": "list_collect_runtime_params_api_v1_platform_collect_runtime_params_get",
+        "description": "列出当前作用域内的运行参数。\n\nArgs: session, settings, _viewer, section。",
+        "operationId": "read_api_v1_platform_collect_runtime_params_get",
         "parameters": [
           {
             "in": "query",
@@ -44894,8 +44894,8 @@
     },
     "/api/v1/platform/collect-runtime-params/{section}": {
       "put": {
-        "description": "更新指定分组的运行参数。\n\nArgs: section, payload, session, settings, write。",
-        "operationId": "replace_collect_runtime_params_api_v1_platform_collect_runtime_params__section__put",
+        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer, container。",
+        "operationId": "write_api_v1_platform_collect_runtime_params__section__put",
         "parameters": [
           {
             "in": "path",
@@ -44904,22 +44904,6 @@
             "schema": {
               "title": "Section",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -44963,8 +44947,8 @@
     },
     "/api/v1/platform/collect-runtime-params/{section}:reset": {
       "post": {
-        "description": "将指定分组的运行参数恢复为默认值。\n\nArgs: section, session, settings, write。",
-        "operationId": "reset_collect_runtime_params_api_v1_platform_collect_runtime_params__section__reset_post",
+        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer, container。",
+        "operationId": "reset_api_v1_platform_collect_runtime_params__section__reset_post",
         "parameters": [
           {
             "in": "path",
@@ -44973,22 +44957,6 @@
             "schema": {
               "title": "Section",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -49863,8 +49831,8 @@
     },
     "/api/v1/platform/dataset-tables/runtime-params": {
       "get": {
-        "description": "查询台账采集运行参数目录及当前取值。\n\nArgs: session, settings, _viewer, section。",
-        "operationId": "list_dataset_runtime_params_api_v1_platform_dataset_tables_runtime_params_get",
+        "description": "列出当前作用域内的运行参数。\n\nArgs: session, settings, _viewer, section。",
+        "operationId": "read_api_v1_platform_dataset_tables_runtime_params_get",
         "parameters": [
           {
             "in": "query",
@@ -49913,8 +49881,8 @@
     },
     "/api/v1/platform/dataset-tables/runtime-params/{section}": {
       "put": {
-        "description": "更新指定分组的台账采集运行参数。\n\nArgs: section, payload, session, settings, writer。",
-        "operationId": "replace_dataset_runtime_params_api_v1_platform_dataset_tables_runtime_params__section__put",
+        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer, container。",
+        "operationId": "write_api_v1_platform_dataset_tables_runtime_params__section__put",
         "parameters": [
           {
             "in": "path",
@@ -49966,8 +49934,8 @@
     },
     "/api/v1/platform/dataset-tables/runtime-params/{section}:reset": {
       "post": {
-        "description": "将指定分组的台账采集运行参数恢复为默认值。\n\nArgs: section, session, settings, writer。",
-        "operationId": "reset_dataset_runtime_params_api_v1_platform_dataset_tables_runtime_params__section__reset_post",
+        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer, container。",
+        "operationId": "reset_api_v1_platform_dataset_tables_runtime_params__section__reset_post",
         "parameters": [
           {
             "in": "path",
@@ -58945,7 +58913,7 @@
     },
     "/api/v1/platform/modeling-runtime-params": {
       "get": {
-        "description": "读取业务模块运行参数。Args: session, settings, _viewer, section。",
+        "description": "列出当前作用域内的运行参数。\n\nArgs: session, settings, _viewer, section。",
         "operationId": "read_api_v1_platform_modeling_runtime_params_get",
         "parameters": [
           {
@@ -58995,7 +58963,7 @@
     },
     "/api/v1/platform/modeling-runtime-params/{section}": {
       "put": {
-        "description": "更新业务模块运行参数。\n\nArgs: section, payload, session, settings, writer。",
+        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer, container。",
         "operationId": "write_api_v1_platform_modeling_runtime_params__section__put",
         "parameters": [
           {
@@ -59048,7 +59016,7 @@
     },
     "/api/v1/platform/modeling-runtime-params/{section}:reset": {
       "post": {
-        "description": "恢复业务模块运行参数默认值。\n\nArgs: section, session, settings, writer。",
+        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer, container。",
         "operationId": "reset_api_v1_platform_modeling_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -60864,7 +60832,7 @@
     },
     "/api/v1/platform/report-schedules/runtime-params": {
       "get": {
-        "description": "读取业务模块运行参数。Args: session, settings, _viewer, section。",
+        "description": "列出当前作用域内的运行参数。\n\nArgs: session, settings, _viewer, section。",
         "operationId": "read_api_v1_platform_report_schedules_runtime_params_get",
         "parameters": [
           {
@@ -60914,7 +60882,7 @@
     },
     "/api/v1/platform/report-schedules/runtime-params/{section}": {
       "put": {
-        "description": "更新业务模块运行参数。\n\nArgs: section, payload, session, settings, writer。",
+        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer, container。",
         "operationId": "write_api_v1_platform_report_schedules_runtime_params__section__put",
         "parameters": [
           {
@@ -60967,7 +60935,7 @@
     },
     "/api/v1/platform/report-schedules/runtime-params/{section}:reset": {
       "post": {
-        "description": "恢复业务模块运行参数默认值。\n\nArgs: section, session, settings, writer。",
+        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer, container。",
         "operationId": "reset_api_v1_platform_report_schedules_runtime_params__section__reset_post",
         "parameters": [
           {
@@ -63232,7 +63200,7 @@
     "/api/v1/platform/runtime-params": {
       "get": {
         "description": "列出当前作用域内的运行参数。\n\nArgs: session, settings, _viewer, section。",
-        "operationId": "list_runtime_params_api_v1_platform_runtime_params_get",
+        "operationId": "read_api_v1_platform_runtime_params_get",
         "parameters": [
           {
             "in": "query",
@@ -63281,8 +63249,8 @@
     },
     "/api/v1/platform/runtime-params/{section}": {
       "put": {
-        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer。",
-        "operationId": "replace_runtime_params_api_v1_platform_runtime_params__section__put",
+        "description": "更新指定分组的运行参数覆盖值。\n\nArgs: section, payload, session, settings, writer, container。",
+        "operationId": "write_api_v1_platform_runtime_params__section__put",
         "parameters": [
           {
             "in": "path",
@@ -63334,8 +63302,8 @@
     },
     "/api/v1/platform/runtime-params/{section}:reset": {
       "post": {
-        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer。",
-        "operationId": "reset_runtime_params_api_v1_platform_runtime_params__section__reset_post",
+        "description": "恢复指定分组运行参数的默认值。\n\nArgs: section, session, settings, writer, container。",
+        "operationId": "reset_api_v1_platform_runtime_params__section__reset_post",
         "parameters": [
           {
             "in": "path",
