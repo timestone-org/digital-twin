@@ -38,7 +38,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
     locked_dashboard,
     require_dashboard,
-    require_version,
+    require_expected_version,
 )
 from platform_server.apps.dashboard.services.module_catalog import (
     ModuleCatalog,
@@ -367,8 +367,7 @@ async def _apply_regular_binding_rewrite(
         if binding_id in by_id:
             row = by_id[binding_id]
             row.compute_json = next_compute
-            if hasattr(row, "_sa_instance_state"):
-                flag_modified(row, "compute_json")
+            flag_modified(row, "compute_json")
     if reindexed or rewrite.computes:
         await session.flush()
 
@@ -565,8 +564,7 @@ async def _persist_row_mutation(
         created_by=caller_id,
     )
     node.config_json = next_config
-    if hasattr(node, "_sa_instance_state"):
-        flag_modified(node, "config_json")
+    flag_modified(node, "config_json")
     if dropped_twin_ids:
         dropped_set = set(dropped_twin_ids)
         surviving: list[DashboardBinding] = []
@@ -654,8 +652,7 @@ async def _load_row_target(
         node_bindings = await binding_crud.list_by_nodes(session, [node.id])
         return dashboard, None, node, node_bindings
     dashboard = await locked_dashboard(session, dashboard_id)
-    if payload.expected_version is not None:
-        require_version(dashboard, payload.expected_version)
+    require_expected_version(dashboard, payload.expected_version)
     state = await load_state(session, dashboard.id)
     node = next(
         (item for item in state.nodes if item.id == payload.node_id), None

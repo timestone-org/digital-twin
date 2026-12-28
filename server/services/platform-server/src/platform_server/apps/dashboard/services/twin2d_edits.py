@@ -12,7 +12,6 @@ from platform_server.apps.dashboard.services.binding_remap import (
     builtin_twin2d_style_slots,
 )
 from platform_server.apps.dashboard.services.twin2d_validators import (
-    FORBIDDEN_KEYS,
     STATUSES,
     fail_twin2d,
     finite_float,
@@ -234,7 +233,7 @@ def _apply_style_op(
     style_id = str(op.style_id)
     style = _require_style(scene, style_id, f"{path}.style_id")
     for key, value in op.patch.items():
-        if key in FORBIDDEN_KEYS or key not in _STYLE_KEYS:
+        if key not in _STYLE_KEYS:
             fail_twin2d(
                 f"{path}.patch.{key}", "invalid_edit", f"样式不支持修改 {key}"
             )
@@ -371,7 +370,7 @@ def _apply_style_variant_op(
                 _collect_prim_kinds(_dict_list(node.get("layers")))
             )
     for key, value in op.patch.items():
-        if key in FORBIDDEN_KEYS or key not in _VARIANT_KEYS:
+        if key not in _VARIANT_KEYS:
             fail_twin2d(
                 f"{path}.patch.{key}", "invalid_edit", f"变体不支持修改 {key}"
             )
@@ -474,7 +473,7 @@ def _apply_node_op(
             f"{path}.node_id", "unknown_node_id", f"找不到 2D 设备：{node_id}"
         )
     for key, value in op.patch.items():
-        if key in FORBIDDEN_KEYS or key not in _NODE_KEYS:
+        if key not in _NODE_KEYS:
             fail_twin2d(
                 f"{path}.patch.{key}", "invalid_edit", f"设备不支持修改 {key}"
             )
@@ -601,7 +600,7 @@ def _apply_edge_op(
             f"{path}.edge_id", "unknown_edge_id", f"找不到 2D 连线：{edge_id}"
         )
     for key, value in op.patch.items():
-        if key in FORBIDDEN_KEYS or key not in _EDGE_KEYS:
+        if key not in _EDGE_KEYS:
             fail_twin2d(
                 f"{path}.patch.{key}", "invalid_edit", f"连线不支持修改 {key}"
             )
@@ -656,7 +655,7 @@ def _apply_canvas_op(
         scene["canvas"] = canvas
     typed_canvas = cast(dict[str, Any], canvas)
     for key, value in op.patch.items():
-        if key in FORBIDDEN_KEYS or key not in _CANVAS_KEYS:
+        if key not in _CANVAS_KEYS:
             fail_twin2d(
                 f"{path}.patch.{key}", "invalid_edit", f"画布不支持修改 {key}"
             )

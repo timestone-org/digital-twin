@@ -28,7 +28,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
     locked_dashboard,
     require_dashboard,
-    require_version,
+    require_expected_version,
 )
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 from platform_server.apps.dashboard.services.state import (
@@ -336,8 +336,8 @@ async def clone_nodes(
         if payload.is_dry_run
         else await locked_dashboard(session, dashboard_id)
     )
-    if not payload.is_dry_run and payload.expected_version is not None:
-        require_version(dashboard, payload.expected_version)
+    if not payload.is_dry_run:
+        require_expected_version(dashboard, payload.expected_version)
     if payload.mode == "style_only" and payload.is_dry_run:
         needed_ids = [payload.source_node_ids[0], *payload.target_node_ids]
         nodes = await node_crud.list_by_dashboard(
@@ -363,8 +363,7 @@ async def clone_nodes(
             for target_id, next_config in updates.items():
                 target = nodes_by_id[target_id]
                 target.config_json = next_config
-                if hasattr(target, "_sa_instance_state"):
-                    flag_modified(target, "config_json")
+                flag_modified(target, "config_json")
             bump_version(dashboard)
             await session.flush()
             response.saved_version = dashboard.row_version
@@ -489,8 +488,7 @@ async def _persist_cloned_entities(
         existing_rules = list(cast(list[Any], chrome.get("interactions") or []))
         chrome["interactions"] = [*existing_rules, *cloned_rules]
         dashboard.chrome_json = chrome
-        if hasattr(dashboard, "_sa_instance_state"):
-            flag_modified(dashboard, "chrome_json")
+        flag_modified(dashboard, "chrome_json")
     bump_version(dashboard)
     await session.flush()
     return dashboard.row_version

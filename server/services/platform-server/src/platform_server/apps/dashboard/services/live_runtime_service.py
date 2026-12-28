@@ -50,9 +50,6 @@ _DATASET_VIEW = "dataset:view"  # 台账只读权限码
 _DATASET_KEY_PARTS = 3  # 台账键标准分段数
 _STALE_TOLERANCE_MS = 60_000  # 台账聚合陈旧容差毫秒数
 _ONLINE_STATE = "online"  # 数据源在线状态字面量
-_DISCONNECTED_STATES = frozenset(  # 表示数据源断连或故障的运行态集合
-    {"offline", "error", "disconnected", "stopped"}
-)
 
 
 @dataclass(frozen=True)
@@ -214,7 +211,7 @@ def _build_opcua_outcome(
     """
     node_key = binding.node_key or ""
     is_online = runtime.state == _ONLINE_STATE
-    is_disc = runtime.state in _DISCONNECTED_STATES or not is_online
+    is_disc = not is_online
     if reading is None:
         refresh: LiveRefreshState = "disconnected" if is_disc else "waiting"
         reason = (

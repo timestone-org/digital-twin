@@ -6,6 +6,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import DbErrorKind, classify_db_error, dialect_name_of
+from lib.errors import FieldError, ValidationFailed
 from lib.logging import get_logger
 from lib.web import Page, PageParams
 from platform_server.apps.dashboard.crud import dashboard_crud
@@ -251,6 +252,27 @@ def require_version(dashboard: Dashboard, expected_version: int) -> None:
     """
     if dashboard.row_version != expected_version:
         raise VersionConflict("大屏已被其他人改过，请重新加载后再保存")
+
+
+def require_expected_version(
+    dashboard: Dashboard, expected_version: int | None
+) -> None:
+    """要求非预演写操作显式提供期望版本号并与当前版本一致。
+
+    Args: dashboard, expected_version。
+    """
+    if expected_version is None:
+        raise ValidationFailed(
+            "非预演写操作必须提供 expected_version",
+            details=(
+                FieldError(
+                    field="expected_version",
+                    code="expected_version_required",
+                    message="非预演写操作必须提供 expected_version",
+                ),
+            ),
+        )
+    require_version(dashboard, expected_version)
 
 
 def bump_version(dashboard: Dashboard) -> None:

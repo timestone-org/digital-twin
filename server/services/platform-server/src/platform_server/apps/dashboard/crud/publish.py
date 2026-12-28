@@ -36,10 +36,7 @@ async def published_dashboards(
     """
     rows = await session.execute(
         select(Dashboard.id, Dashboard.public_token)
-        .where(
-            Dashboard.is_public.is_(True),
-            Dashboard.public_token.is_not(None),
-        )
+        .where(Dashboard.is_public.is_(True))
         .order_by(Dashboard.id)
     )
     return [
