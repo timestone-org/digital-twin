@@ -146,7 +146,6 @@ async def test_record_write_requires_dataset_override_for_point_cols(
         dirty=MagicMock(),
         timezone=UTC,
         actor=Actor(user_id=str(uuid.uuid4()), name="operator"),
-        sessions=MagicMock(),
         has_override_permission=False,
     )
     monkeypatch.setattr(

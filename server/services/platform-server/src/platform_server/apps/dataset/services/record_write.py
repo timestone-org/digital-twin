@@ -57,6 +57,7 @@ from platform_server.apps.dataset.services.presenters import to_record_out
 from platform_server.apps.dataset.services.record_compute import (
     build_scope,
     compute_row,
+    has_formula_columns,
 )
 from platform_server.apps.dataset.services.record_history import (
     ComputeScope,
@@ -91,39 +92,30 @@ class RecordWriter:
     dirty: DatasetDirtyLog
     timezone: tzinfo
     actor: Actor
-    sessions: Sessions
     has_override_permission: bool = False
 
     async def prepare(
-        self, table_id: uuid.UUID, *, session: AsyncSession | None = None
+        self, table_id: uuid.UUID, *, session: AsyncSession
     ) -> tuple[DatasetTable, list[DatasetColumn], ComputeScope]:
         """加载目标台账、列定义与公式求值作用域，避免嵌套检出连接或长占事务。
 
         Args: table_id, session。
         """
-        if session is not None:
-            can_release = not session.in_transaction()
-            table = await require_table(session, table_id)
-            columns = await column_crud.list_by_table(session, table_id)
-            scope = await build_scope(
-                session, columns=columns, timezone=self.timezone
-            )
-            if can_release:
-                session.expunge(table)
-                for column in columns:
-                    session.expunge(column)
-                await release_read_session(session)
-                model_sessions: Sessions = ReadReleasedSessions(session)
-            else:
-                model_sessions = BorrowedSessions(session)
-            return table, columns, await prepare_models(model_sessions, scope)
-        async with self.sessions.session() as read:
-            table = await require_table(read, table_id)
-            columns = await column_crud.list_by_table(read, table_id)
-            scope = await build_scope(
-                read, columns=columns, timezone=self.timezone
-            )
-        return table, columns, await prepare_models(self.sessions, scope)
+        can_release = not session.in_transaction()
+        table = await require_table(session, table_id)
+        columns = await column_crud.list_by_table(session, table_id)
+        scope = await build_scope(
+            session, columns=columns, timezone=self.timezone
+        )
+        if can_release:
+            session.expunge(table)
+            for column in columns:
+                session.expunge(column)
+            await release_read_session(session)
+            model_sessions: Sessions = ReadReleasedSessions(session)
+        else:
+            model_sessions = BorrowedSessions(session)
+        return table, columns, await prepare_models(model_sessions, scope)
 
 
 @dataclass(frozen=True)
@@ -367,10 +359,12 @@ async def delete_record(
     table = await require_table(session, locator.table_id)
     record = await require_record(session, locator)
     columns = await column_crud.list_by_table(session, table.id)
-    scope = await build_scope(
-        session, columns=columns, timezone=writer.timezone
-    )
-    has_stale = await _detect_stale(session, scope, record)
+    has_stale = False
+    if has_formula_columns(columns):
+        scope = await build_scope(
+            session, columns=columns, timezone=writer.timezone
+        )
+        has_stale = await _detect_stale(session, scope, record)
     await record_crud.delete_one(session, record)
     mark_dirty(session, writer.dirty, table.code)
     _logger.info(

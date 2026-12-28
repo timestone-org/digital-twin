@@ -23,7 +23,6 @@ from platform_server.apps.dataset.services import (
     RecordLocator,
     RecordWriter,
 )
-from platform_server.apps.dataset.services.sessions import Sessions
 from platform_server.container import Container
 from platform_server.deps import (
     WriteGate,
@@ -44,7 +43,6 @@ __all__ = [
     "get_override_writer",
     "get_recompute_runner",
     "get_record_locator",
-    "get_record_sessions",
     "get_record_writer",
     "get_session",
     "require",
@@ -87,35 +85,26 @@ def get_formula_context(
     )
 
 
-def get_record_sessions(
-    container: Annotated[Container, Depends(get_container)],
-) -> Sessions:
-    """获取台账记录读写使用的会话工厂。Args: container。"""
-    return container.dataset_sessions()
-
-
 def get_record_writer(
     container: Annotated[Container, Depends(get_container)],
     caller: Annotated[CallerContext, Depends(require(DATASET_RECORD_WRITE))],
-    sessions: Annotated[Sessions, Depends(get_record_sessions)],
 ) -> RecordWriter:
     """构造单行录入、修改与删除所需的写上下文。
 
-    Args: container, caller, sessions。
+    Args: container, caller。
     """
-    return _writer(container, caller, sessions)
+    return _writer(container, caller)
 
 
 def get_override_writer(
     container: Annotated[Container, Depends(get_container)],
     caller: Annotated[CallerContext, Depends(require(DATASET_OVERRIDE))],
-    sessions: Annotated[Sessions, Depends(get_record_sessions)],
 ) -> RecordWriter:
     """构造人工修正操作所需的写上下文。
 
-    Args: container, caller, sessions。
+    Args: container, caller。
     """
-    return _writer(container, caller, sessions)
+    return _writer(container, caller)
 
 
 def get_backfill_gate(
@@ -165,15 +154,12 @@ def get_record_locator(
     )
 
 
-def _writer(
-    container: Container, caller: CallerContext, sessions: Sessions
-) -> RecordWriter:
+def _writer(container: Container, caller: CallerContext) -> RecordWriter:
     """组装具备权限标识的记录写入器。
 
-    Args: container, caller, sessions。
+    Args: container, caller。
     """
     return RecordWriter(
-        sessions=sessions,
         dirty=container.dataset.dirty,
         timezone=container.dataset.timezone,
         actor=Actor(user_id=str(caller.user_id), name=caller.username),
