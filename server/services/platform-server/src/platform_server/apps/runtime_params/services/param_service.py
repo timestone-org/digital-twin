@@ -64,24 +64,26 @@ async def read_items(
 
     Args: session, settings, section, scope。
     """
-    if section is None:
-        names = scope
-    else:
-        require_in_scope(section, scope)
-        names = (section,)
+    if section is not None:
+        specs = require_in_scope(section, scope)
+        return await _section_items_for(
+            session, settings=settings, section=section, specs=specs
+        )
     grouped = [
         await section_items(session, settings=settings, section=name)
-        for name in names
+        for name in scope
     ]
     return [item for items in grouped for item in items]
 
 
-def require_in_scope(section: str, scope: tuple[str, ...]) -> None:
-    """校验参数分组位于允许范围内，否则抛出未知分组异常。
+def require_in_scope(
+    section: str, scope: tuple[str, ...]
+) -> tuple[ParamSpec, ...]:
+    """校验参数分组位于允许范围内并返回其全部参数规格。
 
     Args: section, scope。
     """
-    _resolve_specs(section, scope)
+    return _resolve_specs(section, scope)
 
 
 def _resolve_specs(
@@ -93,6 +95,24 @@ def _resolve_specs(
     return require_specs(section)
 
 
+async def _section_items_for(
+    session: AsyncSession,
+    *,
+    settings: Settings,
+    section: str,
+    specs: tuple[ParamSpec, ...],
+) -> list[RuntimeParamOut]:
+    """按给定参数规格组装指定分组的运行参数条目。
+
+    Args: session, settings, section, specs。
+    """
+    stored = await stored_rows(session, section)
+    return [
+        to_param_out(spec, settings=settings, row=stored.get(spec.key))
+        for spec in specs
+    ]
+
+
 async def section_items(
     session: AsyncSession, *, settings: Settings, section: str
 ) -> list[RuntimeParamOut]:
@@ -100,12 +120,12 @@ async def section_items(
 
     Args: session, settings, section。
     """
-    specs = require_specs(section)
-    stored = await stored_rows(session, section)
-    return [
-        to_param_out(spec, settings=settings, row=stored.get(spec.key))
-        for spec in specs
-    ]
+    return await _section_items_for(
+        session,
+        settings=settings,
+        section=section,
+        specs=require_specs(section),
+    )
 
 
 async def write_section(

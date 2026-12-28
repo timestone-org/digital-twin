@@ -379,3 +379,182 @@ async def test_a_bucket_with_no_samples_reads_back_as_null() -> None:
         source, payload=payload, default_timezone="UTC"
     )
     assert result.items[0].value is None
+
+
+async def test_read_history_parses_node_keys_once_and_skips_cursor_resplit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证历史分页仅在构建查询时拆解节点键且构造游标不再重拆。
+
+    Args: monkeypatch。
+    """
+    calls: list[str] = []
+    real_split = history_service.split_node_key
+
+    def spy_split(raw: str) -> tuple[uuid.UUID, str]:
+        """记录节点键拆解调用并转交真实实现。Args: raw。"""
+        calls.append(raw)
+        return real_split(raw)
+
+    monkeypatch.setattr(history_service, "split_node_key", spy_split)
+    query = build_query()
+    assert len(calls) == 1
+    source = FakeHistorySource(
+        rows=[build_row(index, float(index)) for index in range(3)]
+    )
+    page = await history_service.read_history(
+        source, query=query, page=CursorParams(limit=2, after=None)
+    )
+    assert len(calls) == 1
+    assert page.has_more is True
+    assert page.next is not None
+    assert decode_cursor(page.next) == {
+        "ts": "2026-08-01T00:01:00+00:00",
+        "source_id": str(SOURCE_ID),
+        "point_code": "outlet_temp",
+    }
+
+
+async def test_aggregate_rejects_empty_interval_and_unknown_timezone() -> None:
+    """验证聚合查询拒绝非正窗口宽度与未知时区并保留字段错误口径。"""
+    zero_interval = AggregateIn(
+        node_keys=[NODE_KEY],
+        range_start=RANGE_START,
+        range_end=RANGE_END,
+        interval="0m",
+    )
+    with pytest.raises(HistoryQueryInvalid) as interval_error:
+        await history_service.aggregate_history(
+            FakeHistorySource(), payload=zero_interval, default_timezone="UTC"
+        )
+    assert interval_error.value.details[0].field == "interval"
+    assert interval_error.value.details[0].code == "empty_interval"
+
+    bad_timezone = AggregateIn(
+        node_keys=[NODE_KEY],
+        range_start=RANGE_START,
+        range_end=RANGE_END,
+        interval="5m",
+        timezone="Mars/Olympus",
+    )
+    with pytest.raises(HistoryQueryInvalid) as tz_error:
+        await history_service.aggregate_history(
+            FakeHistorySource(), payload=bad_timezone, default_timezone="UTC"
+        )
+    assert tz_error.value.details[0].field == "timezone"
+    assert tz_error.value.details[0].code == "unknown_timezone"
+
+
+async def test_latest_queries_parse_each_node_key_once_and_keep_error_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证单点与批量最新查询仅拆解一次节点键并保持错误字段路径。
+
+    Args: monkeypatch。
+    """
+    calls: list[str] = []
+    real_split = history_service.split_node_key
+
+    def spy_split(raw: str) -> tuple[uuid.UUID, str]:
+        """记录节点键拆解调用并转交真实实现。Args: raw。"""
+        calls.append(raw)
+        return real_split(raw)
+
+    monkeypatch.setattr(history_service, "split_node_key", spy_split)
+    source = FakeHistorySource(rows=[build_row(0, 12.5)])
+    latest = await history_service.latest_record(source, NODE_KEY)
+    assert latest is not None
+    assert latest.value == 12.5
+    assert calls == [NODE_KEY]
+
+    calls.clear()
+    many = await history_service.latest_records(source, [NODE_KEY, NODE_KEY])
+    assert list(many) == [NODE_KEY]
+    assert calls == [NODE_KEY]
+
+    with pytest.raises(HistoryQueryInvalid) as single_error:
+        await history_service.latest_record(source, "bad-key")
+    assert single_error.value.details[0].field == "node_key"
+    assert single_error.value.details[0].code == "invalid_node_key"
+
+
+async def test_structured_latest_records_parses_each_unique_key_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证结构化读侧批量最新查询单次解析节点键并保留越界下标错误。
+
+    Args: monkeypatch。
+    """
+    calls: list[str] = []
+    real_split = history_service.split_node_key
+
+    def spy_split(raw: str) -> tuple[uuid.UUID, str]:
+        """记录节点键拆解调用并转交真实实现。Args: raw。"""
+        calls.append(raw)
+        return real_split(raw)
+
+    class _StructuredStub:
+        """最小结构化历史读侧替身。"""
+
+        async def fetch_all(
+            self, _sql: str, _params: dict[str, object]
+        ) -> list[dict[str, object]]:
+            """满足协议签名的空原始查询实现。Args: _sql, _params。"""
+            return []
+
+        async def read_range(
+            self, _window: object, _cursor: object
+        ) -> list[dict[str, object]]:
+            """返回空区间读数。Args: _window, _cursor。"""
+            return []
+
+        async def aggregate_buckets(
+            self,
+            _window: object,
+            *,
+            aggregate: str,
+            interval: timedelta,
+            timezone: str,
+        ) -> list[dict[str, object]]:
+            """返回空聚合结果。Args: _window, aggregate, interval, timezone。"""
+            del aggregate, interval, timezone
+            return []
+
+        async def read_latest(self, _ref: object) -> dict[str, object] | None:
+            """返回单点样本。Args: _ref。"""
+            return build_row(0, 7.5)
+
+        async def read_latest_many(
+            self, _refs: object
+        ) -> dict[tuple[uuid.UUID, str], dict[str, object]]:
+            """返回批量最新样本映射。Args: _refs。"""
+            return {(SOURCE_ID, "outlet_temp"): build_row(0, 7.5)}
+
+        async def aggregate_grid_cells(
+            self, **_kwargs: object
+        ) -> list[dict[str, object]]:
+            """返回空网格聚合结果。Args: _kwargs。"""
+            return []
+
+        async def read_previous_bucket_ends(
+            self, **_kwargs: object
+        ) -> list[dict[str, object]]:
+            """返回空前驱桶末值。Args: _kwargs。"""
+            return []
+
+        async def read_report_archive(
+            self, **_kwargs: object
+        ) -> list[dict[str, object]]:
+            """返回空报告归档结果。Args: _kwargs。"""
+            return []
+
+    monkeypatch.setattr(history_service, "split_node_key", spy_split)
+    stub = _StructuredStub()
+    result = await history_service.latest_records(stub, [NODE_KEY, NODE_KEY])
+    assert result[NODE_KEY].value == 7.5
+    assert calls == [NODE_KEY]
+
+    with pytest.raises(HistoryQueryInvalid) as batch_error:
+        await history_service.latest_records(stub, [NODE_KEY, "bad-key"])
+    assert batch_error.value.details[0].field == "node_keys[1]"
+    assert batch_error.value.details[0].code == "invalid_node_key"

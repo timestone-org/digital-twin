@@ -103,6 +103,7 @@ async def create_points(
     actor: audit.AuditActor,
 ) -> PointBatchOut:
     """校验并批量创建采集点位。Args: session, bus, payload, actor。"""
+    raise_if_duplicated_codes([item.code for item in payload.items])
     source = await source_service.require_source(session, payload.source_id)
     items = [
         checked_item(source.protocol, item, index)
@@ -137,19 +138,27 @@ async def update_point(
     actor: audit.AuditActor,
 ) -> PointSavedOut:
     """校验并更新指定采集点位。Args: session, bus, point_id, payload, actor。"""
-    point = await require_point(session, point_id)
-    source_id, address = point.source_id, payload.address
-    protocol = None
-    if address is not None or payload.data_type is not None:
+    if payload.address is None:
+        point = await require_point(session, point_id, should_lock=True)
+        if payload.data_type is not None:
+            source = await source_service.require_source(
+                session, point.source_id
+            )
+            check_modbus_update(source.protocol, point, payload)
+        check = None
+    else:
+        point = await require_point(session, point_id)
+        source_id = point.source_id
         source = await source_service.require_source(session, source_id)
         protocol = source.protocol
-        if address is not None:
-            validate_http_address(protocol, address, field="address")
+        validate_http_address(protocol, payload.address, field="address")
         check_modbus_update(protocol, point, payload)
-    check = await _recheck(session, bus, source_id=source_id, address=address)
-    point = await require_point(session, point_id, should_lock=True)
-    if protocol is not None:
-        check_modbus_update(protocol, point, payload)
+        check = await _recheck(
+            session, bus, source_id=source_id, address=payload.address
+        )
+        point = await require_point(session, point_id, should_lock=True)
+        if payload.data_type is None:
+            check_modbus_update(protocol, point, payload)
     before = audit.snapshot(point)
     point_crud.apply_changes(point, given_changes(payload))
     audit.record_update(session, actor, point, before, payload.model_fields_set)
@@ -328,11 +337,9 @@ async def _recheck(
     bus: CommandBus,
     *,
     source_id: uuid.UUID,
-    address: str | None,
-) -> AddressCheckOut | None:
+    address: str,
+) -> AddressCheckOut:
     """在寻址变更时重新校验点位地址。Args: session, bus, source_id, address。"""
-    if address is None:
-        return None
     await release_read_transaction(session)
     checks = await check_addresses(
         bus, source_id=source_id, addresses=[address]
@@ -346,7 +353,6 @@ async def _insert_points(
 ) -> list[CollectPoint]:
     """校验编码唯一性并写入一批新点位。Args: session, source_id, items。"""
     await source_service.require_source(session, source_id, should_lock=True)
-    raise_if_duplicated_codes([item.code for item in items])
     codes = [item.code for item in items]
     taken = await point_crud.taken_codes(session, source_id, codes)
     if taken:
