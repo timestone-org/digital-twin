@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import FieldError, NotFound, ValidationFailed
-from platform_server.apps.dashboard.models import DashboardNode
+from platform_server.apps.dashboard.crud import binding_crud, node_crud
+from platform_server.apps.dashboard.models import (
+    Dashboard,
+    DashboardBinding,
+    DashboardNode,
+)
 from platform_server.apps.dashboard.schemas.twin3d_ops import (
     Twin3dBindingRowOut,
     Twin3dEntitySection,
@@ -38,6 +43,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     require_version,
 )
 from platform_server.apps.dashboard.services.state import (
+    DashboardState,
     load_state,
     record_snapshot,
 )
@@ -69,11 +75,8 @@ def _section_id_key(section: Twin3dEntitySection) -> str:
     return "id"
 
 
-def _require_twin3d_node(
-    nodes: Sequence[DashboardNode], node_id: uuid.UUID
-) -> DashboardNode:
-    """查找并校验目标节点为 3D 孪生视图模块。Args: nodes, node_id。"""
-    node = next((item for item in nodes if item.id == node_id), None)
+def _validate_twin3d_node(node: DashboardNode | None) -> DashboardNode:
+    """校验目标节点存在且为 3D 孪生视图模块。Args: node。"""
     if node is None:
         raise NotFound("目标大屏节点不存在")
     if node.module_type != _TWIN3D_MODULE_TYPE:
@@ -90,39 +93,43 @@ def _require_twin3d_node(
     return node
 
 
-def _extract_twin_doc(node: DashboardNode) -> dict[str, Any]:
-    """从节点 config_json 提取可编辑的 twin 子文档副本。Args: node。"""
-    config = deepcopy(node.config_json or {})
-    raw_twin = config.get("twin")
+def _read_twin_doc(node: DashboardNode) -> Mapping[str, Any]:
+    """只读提取节点 config_json 中的 twin 子文档视图，不执行深拷贝或原地变更。
+
+    Args: node。
+    """
+    raw_twin = (node.config_json or {}).get("twin")
     return (
-        deepcopy(cast(dict[str, Any], raw_twin))
-        if isinstance(raw_twin, dict)
-        else {}
+        cast(Mapping[str, Any], raw_twin) if isinstance(raw_twin, dict) else {}
     )
 
 
-def _get_entity_list(
-    twin: dict[str, Any], section: Twin3dEntitySection
+def _mapping_field(source: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    """只读读取映射中的嵌套字典字段，缺失或非字典时返回空映射。
+
+    Args: source, key。
+    """
+    raw = source.get(key)
+    return cast(Mapping[str, Any], raw) if isinstance(raw, dict) else {}
+
+
+def _read_entity_list(
+    twin: Mapping[str, Any], section: Twin3dEntitySection
 ) -> list[dict[str, Any]]:
-    """读取指定实体节的可变字典列表引用，缺失时初始化空列表。
+    """只读提取指定 3D 实体节的条目列表，不修改原文档。
 
     Args: twin, section。
     """
     if section == "variables":
-        model = cast(dict[str, Any], twin.setdefault("model", {}))
-        effect = cast(dict[str, Any], model.setdefault("effect", {}))
-        items = effect.setdefault("variables", [])
-        return (
-            cast(list[dict[str, Any]], items) if isinstance(items, list) else []
+        items = _mapping_field(_mapping_field(twin, "model"), "effect").get(
+            "variables"
         )
-    if section == "animations":
-        model = cast(dict[str, Any], twin.setdefault("model", {}))
-        animations = cast(dict[str, Any], model.setdefault("animations", {}))
-        items = animations.setdefault("controls", [])
-        return (
-            cast(list[dict[str, Any]], items) if isinstance(items, list) else []
+    elif section == "animations":
+        items = _mapping_field(_mapping_field(twin, "model"), "animations").get(
+            "controls"
         )
-    items = twin.setdefault(section, [])
+    else:
+        items = twin.get(section)
     return cast(list[dict[str, Any]], items) if isinstance(items, list) else []
 
 
@@ -151,7 +158,7 @@ def _singleton_value(
     """读取 3D 单例配置节的值。Args: twin, section。"""
     key = "roamTour" if section == "roam" else section
     raw = twin.get(key)
-    return deepcopy(cast(dict[str, Any], raw)) if isinstance(raw, dict) else {}
+    return cast(dict[str, Any], raw) if isinstance(raw, dict) else {}
 
 
 def _folder_map(
@@ -178,7 +185,7 @@ def _folder_map(
 
 def _binding_rows_out(twin: Mapping[str, Any]) -> list[Twin3dBindingRowOut]:
     """将 3D 受管数组绑定行转换为响应结构。Args: twin。"""
-    table = resolve_twin3d_binding_rows(dict(twin))
+    table = resolve_twin3d_binding_rows(twin)
     return [
         Twin3dBindingRowOut(
             slot_key=row.slot_key,
@@ -193,15 +200,14 @@ def _binding_rows_out(twin: Mapping[str, Any]) -> list[Twin3dBindingRowOut]:
 
 def _section_counts(twin: Mapping[str, Any]) -> dict[str, int]:
     """统计 3D 孪生各实体节的当前条目数。Args: twin。"""
-    working = deepcopy(dict(twin))
     return {
-        section: len(_get_entity_list(working, section))
+        section: len(_read_entity_list(twin, section))
         for section in _ENTITY_SECTIONS
     }
 
 
 def _list_entities_for_section(
-    twin: dict[str, Any],
+    twin: Mapping[str, Any],
     section: Twin3dEntitySection,
     folder_id: str | None,
 ) -> list[Twin3dEntitySummaryOut]:
@@ -212,7 +218,7 @@ def _list_entities_for_section(
     id_key = _section_id_key(section)
     folders = _folder_map(twin, section)
     summaries: list[Twin3dEntitySummaryOut] = []
-    for item in _get_entity_list(twin, section):
+    for item in _read_entity_list(twin, section):
         eid = str(item.get(id_key) or "")
         item_folder = folders.get(eid)
         if folder_id is not None and item_folder != folder_id:
@@ -245,9 +251,10 @@ async def inspect_twin3d(
     Args: session, dashboard_id, payload。
     """
     dashboard = await require_dashboard(session, dashboard_id)
-    state = await load_state(session, dashboard.id)
-    node = _require_twin3d_node(state.nodes, payload.node_id)
-    twin = _extract_twin_doc(node)
+    node = _validate_twin3d_node(
+        await node_crud.get_in_dashboard(session, dashboard.id, payload.node_id)
+    )
+    twin = _read_twin_doc(node)
     counts = _section_counts(twin)
     entities: list[Twin3dEntitySummaryOut] = []
     detail: JsonValue | None = None
@@ -277,14 +284,14 @@ async def inspect_twin3d(
             hit = next(
                 (
                     item
-                    for item in _get_entity_list(twin, sec)
+                    for item in _read_entity_list(twin, sec)
                     if str(item.get(id_key) or "") == payload.entity_id
                 ),
                 None,
             )
             if hit is None:
                 raise NotFound(f"在 {sec} 中找不到实体 {payload.entity_id}")
-            detail = cast(JsonValue, deepcopy(hit))
+            detail = cast(JsonValue, hit)
     issues = (
         collect_twin3d_issues(twin) if payload.should_include_issues else []
     )
@@ -327,9 +334,7 @@ def _apply_single_op(
         key = "roamTour" if op.section == "roam" else op.section
         current = twin.get(key)
         target = (
-            deepcopy(cast(dict[str, Any], current))
-            if isinstance(current, dict)
-            else {}
+            cast(dict[str, Any], current) if isinstance(current, dict) else {}
         )
         _deep_merge(target, op.payload)
         twin[key] = target
@@ -359,7 +364,7 @@ def _apply_entity_op(
 
     Args: twin, section, op, op_index。
     """
-    items = deepcopy(_get_entity_list(twin, section))
+    items = list(_read_entity_list(twin, section))
     id_key = _section_id_key(section)
     if op.action == "add_entity":
         entry = deepcopy(dict(op.payload))
@@ -479,6 +484,36 @@ def _present_ops_out(
     )
 
 
+async def _load_twin3d_ops_target(
+    session: AsyncSession,
+    dashboard_id: uuid.UUID,
+    payload: Twin3dOpsIn,
+) -> tuple[
+    Dashboard, DashboardState | None, DashboardNode, list[DashboardBinding]
+]:
+    """按预演或落库模式加载 3D 局部编辑所需的大屏、目标节点与绑定。
+
+    Args: session, dashboard_id, payload。
+    """
+    if payload.is_dry_run:
+        dashboard = await require_dashboard(session, dashboard_id)
+        require_version(dashboard, payload.expected_version)
+        node = _validate_twin3d_node(
+            await node_crud.get_in_dashboard(
+                session, dashboard.id, payload.node_id
+            )
+        )
+        node_bindings = await binding_crud.list_by_nodes(session, [node.id])
+        return dashboard, None, node, node_bindings
+    dashboard = await locked_dashboard(session, dashboard_id)
+    require_version(dashboard, payload.expected_version)
+    state = await load_state(session, dashboard.id)
+    node = _validate_twin3d_node(
+        next((item for item in state.nodes if item.id == payload.node_id), None)
+    )
+    return dashboard, state, node, state.bindings_of(node.id)
+
+
 async def apply_twin3d_ops(
     session: AsyncSession,
     *,
@@ -492,21 +527,18 @@ async def apply_twin3d_ops(
     Args: session, dashboard_id, payload, context, caller_id。
     """
     del context
-    dashboard = (
-        await require_dashboard(session, dashboard_id)
-        if payload.is_dry_run
-        else await locked_dashboard(session, dashboard_id)
+    dashboard, state, node, node_bindings = await _load_twin3d_ops_target(
+        session, dashboard_id, payload
     )
-    require_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
-    node = _require_twin3d_node(state.nodes, payload.node_id)
-    before_config = deepcopy(node.config_json or {})
-    next_twin = _extract_twin_doc(node)
+    before_config = node.config_json or {}
+    after_config = deepcopy(before_config)
+    raw_twin = after_config.get("twin")
+    next_twin: dict[str, Any] = (
+        cast(dict[str, Any], raw_twin) if isinstance(raw_twin, dict) else {}
+    )
+    after_config["twin"] = next_twin
     for op_index, op in enumerate(payload.ops):
         _apply_single_op(next_twin, op, op_index)
-    after_config = deepcopy(before_config)
-    after_config["twin"] = next_twin
-    node_bindings = state.bindings_of(node.id)
     remap_plan = plan_binding_remap(
         _TWIN3D_MODULE_TYPE,
         before_config,
@@ -524,7 +556,7 @@ async def apply_twin3d_ops(
         )
         for move in remap_plan.moves
     ]
-    if payload.is_dry_run:
+    if state is None:
         return _present_ops_out(
             dashboard.id,
             node.id,

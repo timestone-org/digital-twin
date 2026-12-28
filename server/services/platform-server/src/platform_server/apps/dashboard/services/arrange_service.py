@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.errors import FieldError, ValidationFailed
+from platform_server.apps.dashboard.crud import node_crud
 from platform_server.apps.dashboard.models import Dashboard, DashboardNode
 from platform_server.apps.dashboard.schemas.authoring_ops import (
     ArrangeGeometryDeltaOut,
@@ -23,7 +24,6 @@ from platform_server.apps.dashboard.services.dashboard_service import (
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
-    build_snapshot_document,
     load_state,
     record_snapshot,
 )
@@ -571,7 +571,14 @@ async def arrange_nodes(
     )
     if not payload.is_dry_run and payload.expected_version is not None:
         require_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
+    state = (
+        DashboardState(
+            nodes=await node_crud.list_by_dashboard(session, dashboard.id),
+            bindings=[],
+        )
+        if payload.is_dry_run
+        else await load_state(session, dashboard.id)
+    )
     targets, parent_id = _select_targets(payload, state)
     anchor = _resolve_anchor(payload, targets, parent_id, state)
     bounds = _layer_bounds(dashboard, parent_id, state)
@@ -595,7 +602,6 @@ async def arrange_nodes(
                 source_action="pre_edit",
                 label="画布排版前自动备份",
                 created_by=caller_id,
-                document=build_snapshot_document(dashboard, state),
             )
             for box in boxes:
                 node = by_id[box.node_id]

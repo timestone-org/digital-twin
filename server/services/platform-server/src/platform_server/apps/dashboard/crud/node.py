@@ -41,17 +41,43 @@ class NodeCrud(CrudBase[DashboardNode]):
         )
         return rows.scalar_one_or_none()
 
-    async def list_by_dashboard(
-        self, session: AsyncSession, dashboard_id: uuid.UUID
-    ) -> list[DashboardNode]:
-        """按确定顺序查询指定大屏的全部画布节点。
+    async def get_in_dashboard(
+        self,
+        session: AsyncSession,
+        dashboard_id: uuid.UUID,
+        node_id: uuid.UUID,
+    ) -> DashboardNode | None:
+        """查询指定大屏下的单个画布节点。
 
-        Args: session, dashboard_id。
+        Args: session, dashboard_id, node_id。
         """
         rows = await session.execute(
-            self.build_query(dashboard_id=dashboard_id).order_by(
-                *node_order_for(dialect_name_of(session))
+            self.build_query(dashboard_id=dashboard_id).where(
+                DashboardNode.id == node_id
             )
+        )
+        return rows.scalar_one_or_none()
+
+    async def list_by_dashboard(
+        self,
+        session: AsyncSession,
+        dashboard_id: uuid.UUID,
+        *,
+        node_ids: Sequence[uuid.UUID] | None = None,
+    ) -> list[DashboardNode]:
+        """按确定顺序查询指定大屏的全部或指定集合画布节点。
+
+        Args: session, dashboard_id, node_ids。
+        """
+        query = self.build_query(dashboard_id=dashboard_id)
+        if node_ids is not None:
+            if not node_ids:
+                return []
+            query = query.where(
+                DashboardNode.id.in_(tuple(dict.fromkeys(node_ids)))
+            )
+        rows = await session.execute(
+            query.order_by(*node_order_for(dialect_name_of(session)))
         )
         return list(rows.scalars().all())
 

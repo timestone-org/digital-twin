@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import FieldError, ValidationFailed
+from platform_server.apps.dashboard.crud import binding_crud, node_crud
 from platform_server.apps.dashboard.models import (
     Dashboard,
     DashboardBinding,
@@ -44,7 +45,6 @@ from platform_server.apps.dashboard.services.module_catalog import (
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
-    build_snapshot_document,
     load_state,
     record_snapshot,
 )
@@ -546,7 +546,6 @@ async def _persist_row_mutation(
         source_action="pre_edit",
         label="配置行变更前自动备份",
         created_by=caller_id,
-        document=build_snapshot_document(dashboard, state),
     )
     node.config_json = next_config
     if hasattr(node, "_sa_instance_state"):
@@ -615,6 +614,40 @@ def _row_warnings(
     ]
 
 
+async def _load_row_target(
+    session: AsyncSession,
+    dashboard_id: uuid.UUID,
+    payload: MutateConfigRowsIn,
+) -> tuple[
+    Dashboard, DashboardState | None, DashboardNode, list[DashboardBinding]
+]:
+    """按预演或落库模式加载配置行变更所需的大屏、目标节点与绑定。
+
+    Args: session, dashboard_id, payload。
+    """
+    if payload.is_dry_run:
+        dashboard = await require_dashboard(session, dashboard_id)
+        node = await node_crud.get_in_dashboard(
+            session, dashboard.id, payload.node_id
+        )
+        if node is None:
+            raise _fail_row(
+                "node_id", "unknown_node_id", "目标节点不在当前大屏内"
+            )
+        node_bindings = await binding_crud.list_by_nodes(session, [node.id])
+        return dashboard, None, node, node_bindings
+    dashboard = await locked_dashboard(session, dashboard_id)
+    if payload.expected_version is not None:
+        require_version(dashboard, payload.expected_version)
+    state = await load_state(session, dashboard.id)
+    node = next(
+        (item for item in state.nodes if item.id == payload.node_id), None
+    )
+    if node is None:
+        raise _fail_row("node_id", "unknown_node_id", "目标节点不在当前大屏内")
+    return dashboard, state, node, list(state.bindings_of(node.id))
+
+
 async def mutate_config_rows(
     session: AsyncSession,
     *,
@@ -627,27 +660,16 @@ async def mutate_config_rows(
 
     Args: session, dashboard_id, payload, catalog, caller_id。
     """
-    dashboard = (
-        await require_dashboard(session, dashboard_id)
-        if payload.is_dry_run
-        else await locked_dashboard(session, dashboard_id)
+    dashboard, state, node, node_bindings = await _load_row_target(
+        session, dashboard_id, payload
     )
-    if not payload.is_dry_run and payload.expected_version is not None:
-        require_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
-    node = next(
-        (item for item in state.nodes if item.id == payload.node_id), None
-    )
-    if node is None:
-        raise _fail_row("node_id", "unknown_node_id", "目标节点不在当前大屏内")
-    previous_config = deepcopy(node.config_json or {})
+    previous_config = node.config_json or {}
     next_config = deepcopy(previous_config)
     items, field_spec = _resolve_target_array(
         node, next_config, payload.field_key, catalog
     )
     row_count_before = len(items)
     affected_index = _apply_array_mutation(items, field_spec, payload)
-    node_bindings = list(state.bindings_of(node.id))
     impacts, remap_plan, dropped_twin_ids, regular_rewrite = (
         _evaluate_binding_impacts(
             node,
@@ -662,7 +684,7 @@ async def mutate_config_rows(
     _check_confirmation_guard(payload, dropped_impacts)
     saved_version = (
         None
-        if payload.is_dry_run
+        if state is None
         else await _persist_row_mutation(
             session,
             dashboard,

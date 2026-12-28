@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import FieldError, ValidationFailed
+from platform_server.apps.dashboard.crud import node_crud
 from platform_server.apps.dashboard.models import Dashboard, DashboardNode
 from platform_server.apps.dashboard.schemas.twin2d_authoring import (
     Twin2dStyleConflictOut,
@@ -24,7 +25,6 @@ from platform_server.apps.dashboard.services.dashboard_service import (
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
-    build_snapshot_document,
     load_state,
     record_snapshot,
 )
@@ -49,11 +49,10 @@ def _dict_items(raw: object) -> list[dict[str, Any]]:
     ]
 
 
-def _load_twin2d_node(
-    state: DashboardState, node_id: uuid.UUID
+def _validate_twin2d_node(
+    node: DashboardNode | None,
 ) -> tuple[DashboardNode, dict[str, Any]]:
-    """定位目标 2D 孪生节点并返回其配置深拷贝。Args: state, node_id。"""
-    node = next((item for item in state.nodes if item.id == node_id), None)
+    """校验目标 2D 孪生节点并返回其配置深拷贝。Args: node。"""
     if node is None:
         raise _fail_style(
             "node_id", "unknown_node_id", "目标节点不在当前大屏内"
@@ -66,6 +65,34 @@ def _load_twin2d_node(
     if not isinstance(config.get("twin2d"), dict):
         raise _fail_style("node_id", "missing_twin2d", "节点缺少 twin2d 配置")
     return node, config
+
+
+async def _load_style_target(
+    session: AsyncSession,
+    dashboard_id: uuid.UUID,
+    payload: Twin2dStyleManageIn,
+) -> tuple[Dashboard, DashboardState | None, DashboardNode, dict[str, Any]]:
+    """按只读或落库模式加载 2D 样式管理所需的大屏与目标节点配置。
+
+    Args: session, dashboard_id, payload。
+    """
+    is_read_only = payload.action == "export" or payload.is_dry_run
+    if is_read_only:
+        dashboard = await require_dashboard(session, dashboard_id)
+        raw_node = await node_crud.get_in_dashboard(
+            session, dashboard.id, payload.node_id
+        )
+        node, next_config = _validate_twin2d_node(raw_node)
+        return dashboard, None, node, next_config
+    dashboard = await locked_dashboard(session, dashboard_id)
+    if payload.expected_version is not None:
+        require_version(dashboard, payload.expected_version)
+    state = await load_state(session, dashboard.id)
+    raw_node = next(
+        (item for item in state.nodes if item.id == payload.node_id), None
+    )
+    node, next_config = _validate_twin2d_node(raw_node)
+    return dashboard, state, node, next_config
 
 
 def _unique_style_value(base: str, existing: set[str]) -> str:
@@ -269,7 +296,6 @@ async def _persist_style_changes(
         source_action="pre_edit",
         label="2D 样式变更前自动备份",
         created_by=caller_id,
-        document=build_snapshot_document(dashboard, state),
     )
     node.config_json = next_config
     if hasattr(node, "_sa_instance_state"):
@@ -318,16 +344,9 @@ async def manage_twin2d_styles(
 
     Args: session, dashboard_id, payload, caller_id。
     """
-    is_read_only = payload.action == "export" or payload.is_dry_run
-    dashboard = (
-        await require_dashboard(session, dashboard_id)
-        if is_read_only
-        else await locked_dashboard(session, dashboard_id)
+    dashboard, state, node, next_config = await _load_style_target(
+        session, dashboard_id, payload
     )
-    if not is_read_only and payload.expected_version is not None:
-        require_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
-    node, next_config = _load_twin2d_node(state, payload.node_id)
     scene = cast(dict[str, Any], next_config["twin2d"])
     styles = _dict_items(scene.get("styles"))
     scene["styles"] = styles
@@ -352,7 +371,7 @@ async def manage_twin2d_styles(
             ),
         )
     saved_version: int | None = None
-    if not payload.is_dry_run:
+    if state is not None:
         saved_version = (
             await _persist_style_changes(
                 session, dashboard, state, node, next_config, caller_id
