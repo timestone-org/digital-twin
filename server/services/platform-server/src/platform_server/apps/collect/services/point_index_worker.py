@@ -5,8 +5,6 @@ from collections.abc import Sequence
 from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass, field
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from lib.cache import PubSub
 from lib.db import AsyncMilvusClient
 from lib.logging import (
@@ -21,6 +19,7 @@ from platform_server.apps.collect.services.point_embedding import (
     PointSessions,
     embed_texts,
     load_profile,
+    open_point_sessions,
 )
 from platform_server.apps.collect.services.point_embedding_state import (
     WAKE_CHANNEL,
@@ -45,22 +44,6 @@ class PointIndexWorker:
     _stopped: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     _woken: asyncio.Event = field(default_factory=asyncio.Event, init=False)
     _idle: asyncio.Event = field(default_factory=asyncio.Event, init=False)
-
-    async def _open_sessions(
-        self, stack: AsyncExitStack
-    ) -> tuple[AsyncSession, AsyncSession]:
-        """按是否分库打开关系库与向量库会话。Args: stack。"""
-        session = await stack.enter_async_context(self.database.session())
-        if (
-            self.vector_client is not None
-            or self.vector_database is None
-            or self.vector_database is self.database
-        ):
-            return session, session
-        vector_session = await stack.enter_async_context(
-            self.vector_database.session()
-        )
-        return session, vector_session
 
     def stop(self) -> None:
         """请求停止索引工作器循环。"""
@@ -156,23 +139,20 @@ class PointIndexWorker:
         Args: items, storage_signature, vectors。
         """
         async with AsyncExitStack() as stack:
-            session, vector_session = await self._open_sessions(stack)
-            if self.vector_client is not None:
-                await point_semantic.save_many(
-                    session,
-                    items,
-                    storage_signature,
-                    vectors,
-                    vector_client=self.vector_client,
-                )
-            else:
-                await point_semantic.save_many(
-                    session,
-                    items,
-                    storage_signature,
-                    vectors,
-                    vector_session=vector_session,
-                )
+            session, vector_session = await open_point_sessions(
+                stack,
+                self.database,
+                self.vector_database,
+                vector_client=self.vector_client,
+            )
+            await point_semantic.save_many(
+                session,
+                items,
+                storage_signature,
+                vectors,
+                vector_session=vector_session,
+                vector_client=self.vector_client,
+            )
 
     async def run_once(self) -> int:
         """执行单批点位索引对账并返回处理条数。"""
@@ -180,34 +160,28 @@ class PointIndexWorker:
         if profile is None:
             return 0
         async with AsyncExitStack() as stack:
-            session, vector_session = await self._open_sessions(stack)
-            if self.vector_client is not None:
-                runtime = await resolve_runtime_state(
-                    session,
-                    profile,
-                    should_bootstrap=True,
-                    vector_client=self.vector_client,
-                )
-            else:
-                runtime = await resolve_runtime_state(
-                    session,
-                    profile,
-                    should_bootstrap=True,
-                    vector_session=vector_session,
-                )
+            session, vector_session = await open_point_sessions(
+                stack,
+                self.database,
+                self.vector_database,
+                vector_client=self.vector_client,
+            )
+            runtime = await resolve_runtime_state(
+                session,
+                profile,
+                should_bootstrap=True,
+                vector_session=vector_session,
+                vector_client=self.vector_client,
+            )
             if runtime.is_rebuild_required or runtime.storage_signature is None:
                 return 0
             storage_signature = runtime.storage_signature
-            if self.vector_client is not None:
-                items = await point_semantic.pending(
-                    session,
-                    storage_signature,
-                    vector_client=self.vector_client,
-                )
-            else:
-                items = await point_semantic.pending(
-                    session, storage_signature, vector_session=vector_session
-                )
+            items = await point_semantic.pending(
+                session,
+                storage_signature,
+                vector_session=vector_session,
+                vector_client=self.vector_client,
+            )
         if not items:
             return 0
         try:

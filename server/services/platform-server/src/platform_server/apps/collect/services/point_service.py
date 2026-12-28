@@ -16,12 +16,6 @@ from platform_server.apps.collect.crud.point import (
     SORTABLE,
     PointLookup,
 )
-from platform_server.apps.collect.crud.point_semantic_milvus import (
-    purge_point_embeddings_milvus,
-)
-from platform_server.apps.collect.crud.point_semantic_split import (
-    purge_point_embeddings,
-)
 from platform_server.apps.collect.errors import (
     PointCodeTaken,
     PointInvalid,
@@ -51,6 +45,9 @@ from platform_server.apps.collect.services.changes import given_changes
 from platform_server.apps.collect.services.command_bus import CommandBus
 from platform_server.apps.collect.services.http_profile import (
     validate_http_address,
+)
+from platform_server.apps.collect.services.point_embedding import (
+    purge_point_embeddings_best_effort,
 )
 from platform_server.apps.collect.services.point_profile import (
     check_modbus_update,
@@ -304,26 +301,10 @@ async def _purge_split_embeddings(
 
     Args: session, vector_session, vector_client, point_ids。
     """
-    if not point_ids:
-        return
-    if vector_client is not None:
-        try:
-            await purge_point_embeddings_milvus(vector_client, point_ids)
-        except Exception as error:
-            _logger.warning(
-                "collect_point_embeddings_purge_failed",
-                "独立向量库点位嵌入清理失败，将在后续巡检时忽略孤儿记录",
-                point_total=len(point_ids),
-                error_type=type(error).__name__,
-            )
-        return
-    if vector_session is None or vector_session is session:
-        return
-    try:
-        await purge_point_embeddings(vector_session, point_ids)
-        await vector_session.commit()
-    except Exception as error:
-        await vector_session.rollback()
+    error = await purge_point_embeddings_best_effort(
+        session, vector_session, vector_client, point_ids
+    )
+    if error is not None:
         _logger.warning(
             "collect_point_embeddings_purge_failed",
             "独立向量库点位嵌入清理失败，将在后续巡检时忽略孤儿记录",

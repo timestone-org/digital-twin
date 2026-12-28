@@ -25,6 +25,7 @@ from platform_server.apps.collect.services.point_embedding import (
     PointEmbeddingProfile,
     PointSessions,
     load_profile,
+    open_point_sessions,
 )
 
 _logger = get_logger("platform.collect.embedding_state")
@@ -95,22 +96,6 @@ def _sync_state_metadata(
         state.active_purpose = profile.purpose
 
 
-async def _open_sessions(
-    stack: AsyncExitStack,
-    database: PointSessions,
-    vector_database: PointSessions | None,
-) -> tuple[AsyncSession, AsyncSession]:
-    """按是否分库打开关系库与向量库会话。
-
-    Args: stack, database, vector_database。
-    """
-    session = await stack.enter_async_context(database.session())
-    if vector_database is None or vector_database is database:
-        return session, session
-    vector_session = await stack.enter_async_context(vector_database.session())
-    return session, vector_session
-
-
 async def resolve_runtime_state(
     session: AsyncSession,
     configured: PointEmbeddingProfile | None,
@@ -163,14 +148,9 @@ async def _bootstrap_runtime_state(
 
     Args: session, configured, should_bootstrap, vector_session, vector_client。
     """
-    if vector_client is not None:
-        dominant = await point_semantic.dominant_vector_signature(
-            session, vector_client=vector_client
-        )
-    else:
-        dominant = await point_semantic.dominant_vector_signature(
-            session, vector_session=vector_session
-        )
+    dominant = await point_semantic.dominant_vector_signature(
+        session, vector_session=vector_session, vector_client=vector_client
+    )
     if configured is None:
         return RuntimeEmbeddingState(
             active_signature=dominant,
@@ -308,25 +288,16 @@ async def read_status(
             is_unavailable = True
             unavailable_note = "AI 服务暂不可用，请稍后重试"
     async with AsyncExitStack() as stack:
-        session, vector_session = await _open_sessions(
-            stack,
-            database,
-            None if vector_client is not None else vector_database,
+        session, vector_session = await open_point_sessions(
+            stack, database, vector_database, vector_client=vector_client
         )
-        if vector_client is not None:
-            runtime = await resolve_runtime_state(
-                session,
-                configured,
-                should_bootstrap=False,
-                vector_client=vector_client,
-            )
-        else:
-            runtime = await resolve_runtime_state(
-                session,
-                configured,
-                should_bootstrap=False,
-                vector_session=vector_session,
-            )
+        runtime = await resolve_runtime_state(
+            session,
+            configured,
+            should_bootstrap=False,
+            vector_session=vector_session,
+            vector_client=vector_client,
+        )
         target_signature = (
             None
             if configured is None
@@ -336,20 +307,13 @@ async def read_status(
                 else runtime.storage_signature
             )
         )
-        if vector_client is not None:
-            stats = await point_semantic.index_stats(
-                session,
-                target_signature=target_signature,
-                active_signature=runtime.storage_signature,
-                vector_client=vector_client,
-            )
-        else:
-            stats = await point_semantic.index_stats(
-                session,
-                target_signature=target_signature,
-                active_signature=runtime.storage_signature,
-                vector_session=vector_session,
-            )
+        stats = await point_semantic.index_stats(
+            session,
+            target_signature=target_signature,
+            active_signature=runtime.storage_signature,
+            vector_session=vector_session,
+            vector_client=vector_client,
+        )
     return _build_status_out(
         configured,
         runtime,
@@ -380,14 +344,12 @@ async def _apply_rebuild(
         target_signature = point_semantic.storage_signature(
             configured.signature, state.rebuild_epoch
         )
-        if vector_client is not None:
-            retried = await point_semantic.reset_failed_cooldown(
-                session, target_signature, vector_client=vector_client
-            )
-        else:
-            retried = await point_semantic.reset_failed_cooldown(
-                session, target_signature, vector_session=vector_session
-            )
+        retried = await point_semantic.reset_failed_cooldown(
+            session,
+            target_signature,
+            vector_session=vector_session,
+            vector_client=vector_client,
+        )
         _logger.info(
             "point_embedding_retry_requested",
             "已触发失败点位向量重试",
@@ -416,20 +378,13 @@ async def _apply_rebuild(
             purpose=configured.purpose,
             model=configured.model_name,
         )
-    if vector_client is not None:
-        stats = await point_semantic.index_stats(
-            session,
-            target_signature=target_signature,
-            active_signature=target_signature,
-            vector_client=vector_client,
-        )
-    else:
-        stats = await point_semantic.index_stats(
-            session,
-            target_signature=target_signature,
-            active_signature=target_signature,
-            vector_session=vector_session,
-        )
+    stats = await point_semantic.index_stats(
+        session,
+        target_signature=target_signature,
+        active_signature=target_signature,
+        vector_session=vector_session,
+        vector_client=vector_client,
+    )
     runtime = RuntimeEmbeddingState(
         active_signature=state.active_signature,
         storage_signature=target_signature,
@@ -468,10 +423,8 @@ async def trigger_rebuild(
             "尚未配置智能搜索嵌入模型，请先在用途分配中选择嵌入模型"
         )
     async with AsyncExitStack() as stack:
-        session, vector_session = await _open_sessions(
-            stack,
-            database,
-            None if vector_client is not None else vector_database,
+        session, vector_session = await open_point_sessions(
+            stack, database, vector_database, vector_client=vector_client
         )
         output = await _apply_rebuild(
             session,
