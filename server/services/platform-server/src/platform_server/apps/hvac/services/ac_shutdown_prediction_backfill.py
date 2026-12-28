@@ -28,7 +28,6 @@ from platform_server.apps.hvac.crud import (
 from platform_server.apps.hvac.errors import (
     ModelBatchMissing,
     ModelNotReady,
-    RoomNotFound,
     ShutdownPredictionBackfillInProgress,
 )
 from platform_server.apps.hvac.models import (
@@ -114,9 +113,11 @@ async def enqueue_shutdown_backfill(
 async def _validate_backfill_prerequisites(
     session: AsyncSession, room_id: uuid.UUID, actor: str, timezone: str
 ) -> AcShutdownBatch:
-    if await room_crud.get(session, room_id) is None:
-        raise RoomNotFound("房间不存在")
-    await room_crud.lock_configuration(session, frozenset({room_id}))
+    """校验房间关机批次与生效模型并同步时间线。
+
+    Args: session, room_id, actor, timezone。
+    """
+    await room_crud.require_and_lock(session, room_id)
     if (
         await ac_shutdown_backfill_crud.find_active(session, room_id)
         is not None
@@ -133,7 +134,11 @@ async def _validate_backfill_prerequisites(
             "该房间尚未绑定可用的关机失标工作流版本，无法补全历史预测"
         )
     await sync_room_shutdown_model_history(
-        session, room_id, actor=actor, timezone=timezone
+        session,
+        room_id,
+        actor=actor,
+        timezone=timezone,
+        resolved=active,
     )
     return batch
 

@@ -17,13 +17,14 @@ from platform_server.apps.hvac.schemas.ac_compliance import (
     CompliancePolicyIn,
     CompliancePolicyOut,
     EffectiveComplianceOut,
+    WinterPeriodIn,
 )
 from platform_server.apps.hvac.schemas.ac_configuration import (
     StoredWinterPolicy,
 )
 from platform_server.apps.hvac.schemas.ac_data import (
+    MetricLimitIn,
     MetricLimitOut,
-    MetricLimitsPutIn,
 )
 from platform_server.apps.hvac.seasons import WinterPeriod
 from platform_server.apps.hvac.services import ac_data_service
@@ -42,33 +43,10 @@ async def read_policy(
         if unit.winter_policy is None
         else StoredWinterPolicy.model_validate(unit.winter_policy)
     )
-    at = utcnow()
-    period = (
-        None
-        if winter is None
-        else WinterPeriod(winter.period.start, winter.period.end)
-    )
-    return CompliancePolicyOut(
+    return _build_policy_out(
         winter_period=None if winter is None else winter.period,
         non_winter=non_winter,
-        winter=(
-            []
-            if winter is None
-            else [
-                MetricLimitOut(
-                    metric=item.metric,
-                    lower_limit=_bound(item.lower_limit),
-                    upper_limit=_bound(item.upper_limit),
-                )
-                for item in winter.limits
-            ]
-        ),
-        effective_season=(
-            "winter"
-            if period is not None and period.contains(at, timezone)
-            else "non_winter"
-        ),
-        effective_at=at,
+        winter_limits=() if winter is None else winter.limits,
         timezone=timezone,
     )
 
@@ -85,10 +63,10 @@ async def put_policy(
     Args: session, unit_id, payload, timezone。
     """
     unit = await lock_unit(session, unit_id)
-    await ac_data_service.replace_metric_limits(
+    non_winter = await ac_data_service.replace_metric_limits_locked(
         session,
         ac_unit_id=unit_id,
-        payload=MetricLimitsPutIn(items=payload.non_winter),
+        items=payload.non_winter,
     )
     unit.winter_policy = (
         None
@@ -104,12 +82,62 @@ async def put_policy(
         "季节达标范围已保存",
         ac_unit_id=str(unit_id),
     )
-    return await read_policy(session, unit_id, timezone=timezone)
+    return _build_policy_out(
+        winter_period=payload.winter_period,
+        non_winter=non_winter.items,
+        winter_limits=payload.winter,
+        timezone=timezone,
+    )
+
+
+def _build_policy_out(
+    *,
+    winter_period: WinterPeriodIn | None,
+    non_winter: list[MetricLimitOut],
+    winter_limits: Sequence[MetricLimitIn],
+    timezone: str,
+) -> CompliancePolicyOut:
+    """根据两季达标范围与当前时刻构造季节配置响应。
+
+    Args: winter_period, non_winter, winter_limits, timezone。
+    """
+    at = utcnow()
+    period = (
+        None
+        if winter_period is None
+        else WinterPeriod(winter_period.start, winter_period.end)
+    )
+    return CompliancePolicyOut(
+        winter_period=winter_period,
+        non_winter=non_winter,
+        winter=(
+            []
+            if winter_period is None
+            else [
+                MetricLimitOut(
+                    metric=item.metric,
+                    lower_limit=_bound(item.lower_limit),
+                    upper_limit=_bound(item.upper_limit),
+                )
+                for item in winter_limits
+            ]
+        ),
+        effective_season=(
+            "winter"
+            if period is not None and period.contains(at, timezone)
+            else "non_winter"
+        ),
+        effective_at=at,
+        timezone=timezone,
+    )
 
 
 def _bound(value: Decimal | None) -> Decimal | None:
     """将达标边界值量化为两位小数。Args: value。"""
-    return value.quantize(Decimal("0.01")) if value is not None else None
+    if value is None:
+        return None
+    quantized = value.quantize(Decimal("0.01"))
+    return Decimal("0.00") if quantized == 0 else quantized
 
 
 def effective_compliance(

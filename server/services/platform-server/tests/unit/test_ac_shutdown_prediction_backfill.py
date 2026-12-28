@@ -221,6 +221,10 @@ def test_partition_shutdown_episodes_never_overwrites_recorded() -> None:
 async def test_enqueue_shutdown_backfill_rejects_missing_or_busy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证关机预测补全入队拒绝缺失房间、在途任务与缺失批次。
+
+    Args: monkeypatch。
+    """
     session = AsyncMock(spec=AsyncSession)
     args = {
         "room_id": ROOM_ID,
@@ -228,12 +232,17 @@ async def test_enqueue_shutdown_backfill_rejects_missing_or_busy(
         "requested_by": "alice",
         "timezone": "Asia/Shanghai",
     }
-    monkeypatch.setattr(room_crud, "get", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        room_crud,
+        "require_and_lock",
+        AsyncMock(side_effect=RoomNotFound("房间不存在")),
+    )
     with pytest.raises(RoomNotFound):
         await enqueue_shutdown_backfill(session, **args)
 
-    monkeypatch.setattr(room_crud, "get", AsyncMock(return_value=object()))
-    monkeypatch.setattr(room_crud, "lock_configuration", AsyncMock())
+    monkeypatch.setattr(
+        room_crud, "require_and_lock", AsyncMock(return_value=ROOM_ID)
+    )
     monkeypatch.setattr(
         ac_shutdown_backfill_crud,
         "find_active",
@@ -255,6 +264,10 @@ async def test_enqueue_shutdown_backfill_rejects_missing_or_busy(
 async def test_enqueue_shutdown_backfill_checks_model_and_creates_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """验证关机预测补全入队检查生效模型、同步时间线并创建排队任务。
+
+    Args: monkeypatch。
+    """
     session = AsyncMock(spec=AsyncSession)
     args = {
         "room_id": ROOM_ID,
@@ -262,8 +275,9 @@ async def test_enqueue_shutdown_backfill_checks_model_and_creates_job(
         "requested_by": "alice",
         "timezone": "Asia/Shanghai",
     }
-    monkeypatch.setattr(room_crud, "get", AsyncMock(return_value=object()))
-    monkeypatch.setattr(room_crud, "lock_configuration", AsyncMock())
+    monkeypatch.setattr(
+        room_crud, "require_and_lock", AsyncMock(return_value=ROOM_ID)
+    )
     monkeypatch.setattr(
         ac_shutdown_backfill_crud, "find_active", AsyncMock(return_value=None)
     )
@@ -278,17 +292,26 @@ async def test_enqueue_shutdown_backfill_checks_model_and_creates_job(
     with pytest.raises(ModelNotReady):
         await enqueue_shutdown_backfill(session, **args)
 
+    active = _active_model()
     monkeypatch.setattr(
         backfill_service,
         "resolve_active_shutdown_model",
-        AsyncMock(return_value=_active_model()),
+        AsyncMock(return_value=active),
     )
+    sync_mock = AsyncMock()
     monkeypatch.setattr(
-        backfill_service, "sync_room_shutdown_model_history", AsyncMock()
+        backfill_service, "sync_room_shutdown_model_history", sync_mock
     )
     monkeypatch.setattr(backfill_service, "commit_before_receipt", AsyncMock())
     job = await enqueue_shutdown_backfill(session, **args)
     assert job.status == BACKFILL_STATUS_QUEUED
+    sync_mock.assert_awaited_once_with(
+        session,
+        ROOM_ID,
+        actor="alice",
+        timezone="Asia/Shanghai",
+        resolved=active,
+    )
 
 
 def _patch_job_mocks(

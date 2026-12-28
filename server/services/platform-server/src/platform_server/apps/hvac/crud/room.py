@@ -7,6 +7,7 @@ from sqlalchemy import Select, exists, func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import CrudBase
+from platform_server.apps.hvac.errors import RoomNotFound
 from platform_server.apps.hvac.models import (
     AcModel,
     AcShutdownBatch,
@@ -44,6 +45,27 @@ class RoomCrud(CrudBase[Room]):
     def __init__(self) -> None:
         """初始化房间数据访问对象。"""
         super().__init__(Room)
+
+    async def require_and_lock(
+        self,
+        session: AsyncSession,
+        room_id: uuid.UUID,
+        *,
+        should_share: bool = False,
+    ) -> uuid.UUID:
+        """校验指定房间存在并在当前事务内锁定其配置边界。
+
+        Args: session, room_id, should_share。
+        """
+        result = await session.execute(
+            select(Room.id)
+            .where(Room.id == room_id)
+            .with_for_update(read=should_share)
+        )
+        found = result.scalar_one_or_none()
+        if found is None:
+            raise RoomNotFound("房间不存在")
+        return found
 
     async def lock_configuration(
         self,
