@@ -13,6 +13,9 @@ from platform_server.apps.modeling.errors import (
 )
 from platform_server.apps.modeling.models.folder import ModelingVersionFolder
 from platform_server.apps.modeling.schemas.model import ModelVersionFolderOut
+from platform_server.apps.modeling.services.constraints import violates
+
+_FOLDER_NAME = "uq_modeling_version_folders_name"  # 模型文件夹名称唯一约束
 
 
 async def require_folder(
@@ -63,7 +66,7 @@ async def _persist(
     try:
         await session.flush()
     except IntegrityError as error:
-        if "uq_modeling_version_folders_name" not in str(error.orig):
+        if not violates(error, _FOLDER_NAME):
             raise
         raise ModelFolderNameTaken("已有同名模型文件夹") from error
     return ModelVersionFolderOut.model_validate(row)

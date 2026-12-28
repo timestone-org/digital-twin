@@ -21,7 +21,7 @@ from platform_server.apps.modeling.services.deployment_version_change import (
     change_version,
 )
 from platform_server.apps.modeling.services.management_cursor import (
-    paginate,
+    cursor_page,
     read_cursor,
 )
 from platform_server.apps.modeling.services.pipeline_service import Actor
@@ -78,7 +78,6 @@ async def list_switches(
     Args: session, identity, query。
     """
     await deployment_service.get_deployment(session, identity)
-    query = query.model_copy(update={"pagination": "cursor"})
     resource = f"deployment-switches:{identity}"
     rows = await switches.list_switches(
         session, identity, query.limit, read_cursor(query, resource)
@@ -98,7 +97,4 @@ async def list_switches(
         )
         for row in rows
     ]
-    result = paginate(items, 0, query, resource)
-    if not isinstance(result, CursorPage):
-        raise RuntimeError("切换历史必须使用游标分页")
-    return result
+    return cursor_page(items, query, resource)

@@ -53691,7 +53691,7 @@
     },
     "/api/v1/platform/modeling-commands": {
       "get": {
-        "description": "按操作与幂等键查询命令回执。\n\nArgs: operation, key, session, caller, resource_id。",
+        "description": "按操作与幂等键查询命令回执。\n\nArgs: operation, key, session, caller, now, resource_id。",
         "operationId": "find_command_api_v1_platform_modeling_commands_get",
         "parameters": [
           {
@@ -56925,7 +56925,7 @@
         ]
       },
       "post": {
-        "description": "创建流水线。Args: payload, session, response, write。",
+        "description": "创建流水线。Args: payload, session, write。",
         "operationId": "create_pipeline_api_v1_platform_modeling_pipelines_post",
         "parameters": [
           {

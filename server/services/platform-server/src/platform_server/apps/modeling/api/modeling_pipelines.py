@@ -95,10 +95,9 @@ async def list_pipelines(
 async def create_pipeline(
     payload: PipelineCreateIn,
     session: SessionDep,
-    response: Response,
     write: ManageDep,
 ) -> ApiResponse[PipelineOut]:
-    """创建流水线。Args: payload, session, response, write。"""
+    """创建流水线。Args: payload, session, write。"""
     created = await write.run_once(
         endpoint="modeling.create_pipeline",
         model=PipelineOut,
@@ -106,7 +105,6 @@ async def create_pipeline(
             session, payload=payload, actor=_actor(write)
         ),
     )
-    response.status_code = status.HTTP_201_CREATED
     return canvas_ok(created)
 
 

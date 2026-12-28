@@ -59,11 +59,12 @@ async def find_command(
     key: KeyDep,
     session: SessionDep,
     caller: ViewDep,
+    now: NowDep,
     resource_id: uuid.UUID | None = None,
 ) -> ApiResponse[ModelingCommandOut]:
     """按操作与幂等键查询命令回执。
 
-    Args: operation, key, session, caller, resource_id。
+    Args: operation, key, session, caller, now, resource_id。
     """
     return ok(
         await command_service.find_command(
@@ -71,7 +72,7 @@ async def find_command(
             caller,
             choose_operation(operation, resource_id),
             key,
-            get_command_now(),
+            now,
         )
     )
 

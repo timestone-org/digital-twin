@@ -75,14 +75,15 @@ class DurableModelingGate(WriteGate):
         Args: endpoint, model, action, prepare, transaction。
         """
         operation = parse_scope(endpoint)
-        if self.idempotency_key is None:
+        key = self.idempotency_key
+        if key is None:
             async with transaction(None) if transaction else nullcontext():
                 if prepare is not None:
                     await prepare()
                 result = await action()
-                self._audit(endpoint, result, None)
+                self._audit(operation, result, None)
                 return result
-        row, is_owner = await self._reserve(operation, model)
+        row, is_owner = await self._reserve(key, operation, model)
         self.on_command(str(row.id))
         if not is_owner:
             return await _replay(self.session, row, self.request_hash, model)
@@ -91,7 +92,7 @@ class DurableModelingGate(WriteGate):
             async with transaction(rollback) if transaction else nullcontext():
                 if prepare is not None:
                     await prepare()
-                return await self._execute(endpoint, operation, row.id, action)
+                return await self._execute(operation, row.id, action)
         except AppError as error:
             if error.http_status < SERVER_ERROR_STATUS:
                 await self._record_rejection(row, error, operation)
@@ -99,18 +100,17 @@ class DurableModelingGate(WriteGate):
 
     async def _execute[ResultT: BaseModel](
         self,
-        endpoint: str,
         operation: Operation,
         command_id: uuid.UUID,
         action: Callable[[], Awaitable[ResultT]],
     ) -> ResultT:
         """执行命令动作并写入完成回执与审计记录。
 
-        Args: endpoint, operation, command_id, action。
+        Args: operation, command_id, action。
         """
         async with self.session.begin_nested():
             result = await action()
-            self._audit(endpoint, result, command_id)
+            self._audit(operation, result, command_id)
             await command.complete(
                 self.session,
                 command.CommandCompletion(
@@ -138,10 +138,12 @@ class DurableModelingGate(WriteGate):
             )
 
     def _audit(
-        self, endpoint: str, result: BaseModel, command_id: uuid.UUID | None
+        self,
+        operation: Operation,
+        result: BaseModel,
+        command_id: uuid.UUID | None,
     ) -> None:
-        """记录命令操作人审计事件。Args: endpoint, result, command_id。"""
-        operation = parse_scope(endpoint)
+        """记录命令操作人审计事件。Args: operation, result, command_id。"""
         result_id: object = getattr(result, "id", None)
         resource_id = (
             result_id
@@ -157,9 +159,9 @@ class DurableModelingGate(WriteGate):
         )
 
     async def _reserve[ResultT: BaseModel](
-        self, operation: Operation, model: type[ResultT]
+        self, key: str, operation: Operation, model: type[ResultT]
     ) -> tuple[ModelingCommand, bool]:
-        """查询已有回执或预留新命令占位。Args: operation, model。"""
+        """查询已有回执或预留新命令占位。Args: key, operation, model。"""
         candidate = ModelingCommand(
             id=uuid7(),
             account_user_id=self.caller.user_id,
@@ -167,7 +169,7 @@ class DurableModelingGate(WriteGate):
             requested_operation=(
                 operation.name if operation.name == "run_pipeline" else None
             ),
-            key_hash=hash_key(self.idempotency_key or ""),
+            key_hash=hash_key(key),
             request_hash=self.request_hash,
             state="pending",
             trace_id=current_log_context().trace_id or "",
@@ -183,21 +185,21 @@ class DurableModelingGate(WriteGate):
             )
         if existing is not None:
             return existing, False
-        await self._check_legacy(candidate.scope, model)
+        await self._check_legacy(key, candidate.scope, model)
         async with self.sessions.session() as opened:
             return await command.reserve(opened, candidate)
 
     async def _check_legacy[ResultT: BaseModel](
-        self, endpoint: str, model: type[ResultT]
+        self, key: str, endpoint: str, model: type[ResultT]
     ) -> None:
-        """核查幂等键是否存在旧版成功结果。Args: endpoint, model。"""
+        """核查幂等键是否存在旧版成功结果。Args: key, endpoint, model。"""
         legacy_model: type[BaseModel] = (
             TaskReceipt if requires_task(model) else model
         )
         try:
             legacy = await self.idempotency.lookup_result(
                 endpoint=endpoint,
-                key=self.idempotency_key or "",
+                key=key,
                 caller=self.caller.user_id,
                 model=legacy_model,
             )
