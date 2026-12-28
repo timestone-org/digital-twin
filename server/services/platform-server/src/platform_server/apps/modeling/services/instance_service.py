@@ -5,7 +5,11 @@ import uuid
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from platform_server.apps.modeling.crud import pipeline_crud, run_crud
+from platform_server.apps.modeling.crud import (
+    management_state,
+    pipeline_crud,
+    run_crud,
+)
 from platform_server.apps.modeling.crud.template import (
     InstanceRecord,
     instances,
@@ -20,6 +24,7 @@ from platform_server.apps.modeling.errors import (
     TemplateNotFound,
     TemplateUnavailable,
 )
+from platform_server.apps.modeling.management_errors import ModelingArchived
 from platform_server.apps.modeling.models import ModelingPipeline
 from platform_server.apps.modeling.models.template import ModelingInstance
 from platform_server.apps.modeling.protocols import ModelTask
@@ -38,9 +43,6 @@ from platform_server.apps.modeling.services.configuration import (
 )
 from platform_server.apps.modeling.services.constraints import violates
 from platform_server.apps.modeling.services.graph_walk import source_table_codes
-from platform_server.apps.modeling.services.management_guard import (
-    require_active_instance,
-)
 from platform_server.apps.modeling.services.pipeline_service import (
     PIPELINE_CODE_CONSTRAINT,
     Actor,
@@ -82,7 +84,7 @@ async def create_instance(
         if not violates(error, PIPELINE_CODE_CONSTRAINT):
             raise
         raise PipelineCodeTaken("模型编码已经被占用") from error
-    instances.add(
+    instance = instances.add(
         session,
         ModelingInstance(id=pipeline.id, template_id=template.id, revision=1),
     )
@@ -95,7 +97,9 @@ async def create_instance(
     )
     await session.flush()
     return to_instance(
-        await require_instance(session, pipeline.id), graph=graph, task=task
+        InstanceRecord(instance, pipeline, template, None, None),
+        graph=graph,
+        task=task,
     )
 
 
@@ -114,7 +118,7 @@ async def lock_instance(
 ) -> InstanceRecord:
     """锁定并返回指定模型实例记录。Args: session, instance_id。"""
     await pipeline_crud.lock(session, instance_id)
-    if await instances.lock(session, instance_id) is None:
+    if await management_state.lock_instance(session, instance_id) is None:
         raise InstanceNotFound("模型实例不存在")
     return await require_instance(session, instance_id)
 
@@ -191,7 +195,8 @@ async def configure_instance(
     Args: session, instance_id, payload, actor。
     """
     record = await lock_instance(session, instance_id)
-    await require_active_instance(session, instance_id)
+    if record.instance.archived_at is not None:
+        raise ModelingArchived("模型实例已归档，请先恢复")
     if record.instance.revision != payload.expected_revision:
         raise InstanceRevisionConflict("模型配置已经更新，请重新加载后再保存")
     if await run_crud.active_of(session, instance_id):

@@ -2,6 +2,8 @@
 
 import uuid
 from dataclasses import dataclass
+from enum import Enum
+from typing import Literal
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +12,7 @@ from lib.logging import current_traceparent, parse_traceparent
 from lib.web import Page
 from platform_server.apps.modeling.canvas_protocol import require_canvas
 from platform_server.apps.modeling.crud import (
+    management_state,
     model_version_crud,
     pipeline_crud,
     run_crud,
@@ -29,6 +32,7 @@ from platform_server.apps.modeling.errors import (
 from platform_server.apps.modeling.models import ModelingPipeline
 from platform_server.apps.modeling.models.template import (
     ModelingConfigurationAudit,
+    ModelingInstance,
 )
 from platform_server.apps.modeling.schemas import (
     GraphCheckOut,
@@ -69,6 +73,15 @@ from platform_server.apps.modeling.services.pipeline_folder import (
 )
 
 PIPELINE_CODE_CONSTRAINT = "uq_modeling_pipelines_code"  # 流水线编码唯一约束名
+
+
+class _Unset(Enum):
+    """区分未传入可选参数与显式空值的内部哨兵类型。"""
+
+    UNSET = "unset"
+
+
+_UNSET: Literal[_Unset.UNSET] = _Unset.UNSET  # 未传入已锁定实例的默认哨兵
 
 
 @dataclass(frozen=True)
@@ -196,11 +209,22 @@ async def delete_pipeline(
 
 
 async def remove_pipeline(
-    session: AsyncSession, row: ModelingPipeline, actor: Actor
+    session: AsyncSession,
+    row: ModelingPipeline,
+    actor: Actor,
+    *,
+    locked_instance: ModelingInstance | Literal[_Unset.UNSET] | None = _UNSET,
 ) -> None:
-    """删除已核准清理的工作流并解除模板溯源。Args: session, row, actor。"""
+    """删除已核准清理的工作流并解除模板溯源。
+
+    Args: session, row, actor, locked_instance。
+    """
     pipeline_id = row.id
-    instance = await instances.lock(session, pipeline_id)
+    instance = (
+        await management_state.lock_instance(session, pipeline_id)
+        if locked_instance is _UNSET
+        else locked_instance
+    )
     instance_template_id = str(instance.template_id) if instance else None
     if instance is not None:
         await instances.delete(session, instance)

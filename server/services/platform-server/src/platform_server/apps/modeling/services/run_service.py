@@ -21,6 +21,7 @@ from platform_server.apps.modeling.crud import management_queries as query_crud
 from platform_server.apps.modeling.errors import (
     GraphInvalid,
     NodeRunNotFound,
+    PipelineNotFound,
     RunAlreadyActive,
     RunNotCancellable,
     RunNotFound,
@@ -41,10 +42,7 @@ from platform_server.apps.modeling.services.graph_walk import GraphAnalysis
 from platform_server.apps.modeling.services.management_guard import (
     require_active_instance,
 )
-from platform_server.apps.modeling.services.pipeline_service import (
-    Actor,
-    require_pipeline,
-)
+from platform_server.apps.modeling.services.pipeline_service import Actor
 
 
 @dataclass(frozen=True)
@@ -72,11 +70,12 @@ async def start_run(
     """
     if payload.should_auto_publish and not context.can_publish:
         raise PermissionDenied("训练并发布需要模型发布权限")
-    await pipeline_crud.lock(session, pipeline_id)
+    pipeline = await pipeline_crud.lock(session, pipeline_id)
+    if pipeline is None:
+        raise PipelineNotFound("流水线不存在")
     if await run_crud.pending_publication_of(session, pipeline_id):
         raise RunAlreadyActive("上次训练仍在保存或发布模型，请等待完成")
-    await require_active_instance(session, pipeline_id)
-    pipeline = await require_pipeline(session, pipeline_id)
+    instance = await require_active_instance(session, pipeline_id)
     graph = presenters.editable_graph(pipeline.graph_json)
     require_canvas(graph.format_version)
     analysis = GraphAnalysis(graph)
@@ -108,7 +107,12 @@ async def start_run(
         ),
     )
     _enqueue_after_commit(session, run, context)
-    return await get_run(session, run.id, graph=frozen)
+    return presenters.to_run_out(run, [], graph=frozen).model_copy(
+        update={
+            "instance_id": instance.id if instance is not None else None,
+            "published_version_id": None,
+        }
+    )
 
 
 def _enqueue_after_commit(

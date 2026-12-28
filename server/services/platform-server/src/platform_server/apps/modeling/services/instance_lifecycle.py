@@ -4,7 +4,11 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from platform_server.apps.modeling.errors import ModelVersionUnservable
+from platform_server.apps.modeling.crud.template import instances
+from platform_server.apps.modeling.errors import (
+    InstanceNotFound,
+    ModelVersionUnservable,
+)
 from platform_server.apps.modeling.schemas import (
     ModelDeploymentCreateIn,
     ModelDeploymentOut,
@@ -16,15 +20,22 @@ from platform_server.apps.modeling.schemas.template import (
 )
 from platform_server.apps.modeling.services import (
     deployment_service,
-    model_service,
     run_service,
 )
-from platform_server.apps.modeling.services.instance_service import (
-    require_instance,
-)
 from platform_server.apps.modeling.services.pipeline_service import Actor
+from platform_server.apps.modeling.services.publish_service import (
+    require_version,
+)
 from platform_server.apps.modeling.services.run_service import RunContext
 from platform_server.apps.modeling.services.template_service import record_audit
+
+
+async def _require_instance_exists(
+    session: AsyncSession, instance_id: uuid.UUID
+) -> None:
+    """校验模型实例存在，不存在时报错。Args: session, instance_id。"""
+    if await instances.get(session, instance_id) is None:
+        raise InstanceNotFound("模型实例不存在")
 
 
 async def train_instance(
@@ -37,7 +48,7 @@ async def train_instance(
 
     Args: session, instance_id, payload, context。
     """
-    await require_instance(session, instance_id)
+    await _require_instance_exists(session, instance_id)
     return await run_service.start_run(
         session, pipeline_id=instance_id, payload=payload, context=context
     )
@@ -53,14 +64,15 @@ async def deploy_instance(
 
     Args: session, instance_id, payload, actor。
     """
-    await require_instance(session, instance_id)
-    version = await model_service.get_version(session, payload.model_version_id)
-    if version.pipeline_id != instance_id or not version.is_servable:
+    await _require_instance_exists(session, instance_id)
+    version = await require_version(session, payload.model_version_id)
+    if version.pipeline_id != instance_id or not version.servable:
         raise ModelVersionUnservable("请选择本模型实例下可部署的模型版本")
     result = await deployment_service.create_deployment(
         session,
         payload=ModelDeploymentCreateIn(**payload.model_dump()),
         actor=actor,
+        loaded_version=version,
     )
     record_audit(
         session,

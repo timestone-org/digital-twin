@@ -8,9 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.errors import PermissionDenied
 from platform_server.apps.modeling.catalog import MODELING_PUBLISH
-from platform_server.apps.modeling.crud import run_crud
+from platform_server.apps.modeling.crud import pipeline_crud, run_crud
 from platform_server.apps.modeling.crud import schedule as schedules
-from platform_server.apps.modeling.crud.template import lock_pipeline
 from platform_server.apps.modeling.errors import PipelineNotFound
 from platform_server.apps.modeling.models.schedule import ModelingSchedule
 from platform_server.apps.modeling.operators.hvac_source import HVAC_SOURCES
@@ -73,7 +72,7 @@ async def save_schedule(
     now = await schedules.clock(session)
     if payload.first_run_at is not None and payload.first_run_at <= now:
         raise ScheduleInvalid("首次执行时间必须晚于当前时间")
-    pipeline = await lock_pipeline(session, pipeline_id)
+    pipeline = await pipeline_crud.lock(session, pipeline_id)
     if pipeline is None:
         raise PipelineNotFound("工作流不存在")
     if payload.is_enabled and any(

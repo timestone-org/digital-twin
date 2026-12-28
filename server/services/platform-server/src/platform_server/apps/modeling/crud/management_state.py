@@ -30,9 +30,26 @@ async def lock_instance(
 
 
 async def lock_version(
-    session: AsyncSession, identity: uuid.UUID
+    session: AsyncSession,
+    identity: uuid.UUID,
+    *,
+    loaded: ModelVersion | None = None,
 ) -> ModelVersion | None:
-    """锁定并获取最新模型或规则版本记录。Args: session, identity。"""
+    """锁定并获取最新模型或规则版本记录。Args: session, identity, loaded。"""
+    if isinstance(loaded, ModelingRuleVersion):
+        return await session.get(
+            ModelingRuleVersion,
+            identity,
+            with_for_update=True,
+            populate_existing=True,
+        )
+    if isinstance(loaded, ModelingModelVersion):
+        return await session.get(
+            ModelingModelVersion,
+            identity,
+            with_for_update=True,
+            populate_existing=True,
+        )
     trained = await session.get(
         ModelingModelVersion,
         identity,
