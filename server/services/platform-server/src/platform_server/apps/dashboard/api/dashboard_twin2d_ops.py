@@ -24,6 +24,7 @@ from platform_server.apps.dashboard.schemas.twin2d_authoring import (
 from platform_server.apps.dashboard.services import (
     twin2d_layout_service,
     twin2d_pipe_service,
+    twin2d_style_service,
 )
 from platform_server.settings import API_PREFIX
 
@@ -86,7 +87,7 @@ async def manage_dashboard_twin2d_styles(
 
     def run_styles() -> Awaitable[Twin2dStyleManageOut]:
         """执行 2D 样式管理业务调用。"""
-        return twin2d_layout_service.manage_twin2d_styles(
+        return twin2d_style_service.manage_twin2d_styles(
             session,
             dashboard_id=dashboard_id,
             payload=payload,

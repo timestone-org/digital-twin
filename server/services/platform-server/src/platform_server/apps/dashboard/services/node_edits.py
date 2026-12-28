@@ -2,8 +2,9 @@
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
+from types import MappingProxyType
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,6 +38,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     locked_dashboard,
     require_version,
 )
+from platform_server.apps.dashboard.services.drafts import same_compute_payload
 from platform_server.apps.dashboard.services.edit_values import (
     apply_config_edit,
 )
@@ -49,6 +51,7 @@ from platform_server.apps.dashboard.services.state import (
 )
 
 __all__ = [
+    "NODE_GEOMETRY_FIELDS",
     "EditBatch",
     "EditIdentity",
     "NodeEdit",
@@ -56,14 +59,16 @@ __all__ = [
     "read_receipt",
 ]
 
-_GEOMETRY = {  # 几何属性与节点字段映射
-    "x": "x_px",
-    "y": "y_px",
-    "w": "width_px",
-    "h": "height_px",
-    "z_index": "z_index",
-    "is_visible": "is_visible",
-}
+NODE_GEOMETRY_FIELDS: Mapping[str, str] = MappingProxyType(  # 几何键与字段映射
+    {
+        "x": "x_px",
+        "y": "y_px",
+        "w": "width_px",
+        "h": "height_px",
+        "z_index": "z_index",
+        "is_visible": "is_visible",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -168,29 +173,6 @@ async def apply_edits(
     return _out(row, is_replay=False)
 
 
-def _json_equal(left: object, right: object) -> bool:
-    """按 JSON 语义严格比较两个值是否相等。
-
-    Args: left, right。
-    """
-    if isinstance(left, bool) or isinstance(right, bool):
-        return type(left) is type(right) and left == right
-    if isinstance(left, dict) and isinstance(right, dict):
-        left_map = cast(dict[object, object], left)
-        right_map = cast(dict[object, object], right)
-        return left_map.keys() == right_map.keys() and all(
-            _json_equal(left_map[k], right_map[k]) for k in left_map
-        )
-    if isinstance(left, list) and isinstance(right, list):
-        left_items = cast(list[object], left)
-        right_items = cast(list[object], right)
-        return len(left_items) == len(right_items) and all(
-            _json_equal(a, b)
-            for a, b in zip(left_items, right_items, strict=True)
-        )
-    return left == right
-
-
 async def _load_edit_targets(
     session: AsyncSession,
     dashboard_id: UUID,
@@ -256,17 +238,17 @@ async def _apply_targets(
         )
         shape = edit.geometry.model_dump(exclude_none=True, by_alias=True)
         different = any(
-            getattr(node, _GEOMETRY[key]) != value
+            getattr(node, NODE_GEOMETRY_FIELDS[key]) != value
             for key, value in shape.items()
         )
-        is_config_changed = not _json_equal(config, previous_config)
+        is_config_changed = not same_compute_payload(config, previous_config)
         if different or is_config_changed or remap_plan.has_changes:
             changed.append(node.id)
         node.config_json = config
         if is_config_changed:
             flag_modified(node, "config_json")
         for key, value in shape.items():
-            setattr(node, _GEOMETRY[key], value)
+            setattr(node, NODE_GEOMETRY_FIELDS[key], value)
         if remap_plan.has_changes:
             await apply_db_binding_remap(session, node_bindings, remap_plan)
     return changed

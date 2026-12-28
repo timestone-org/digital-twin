@@ -34,26 +34,26 @@ class ProjectCrud(CrudBase[DashboardProject]):
         session: AsyncSession,
         project_id: uuid.UUID,
         *,
-        is_deleting: bool,
+        is_deleting: bool = False,
+        mode: RowLockMode | None = None,
     ) -> DashboardProject | None:
-        """按标识获取项目并在当前事务内按操作类型加锁。
+        """按标识获取项目并在当前事务内按锁模式加锁并刷新最新状态。
 
-        Args: session, project_id, is_deleting。
+        Args: session, project_id, is_deleting, mode。
         """
-        statement = select(DashboardProject).where(
-            DashboardProject.id == project_id
-        )
-        return await session.scalar(
-            lock_rows(
-                statement,
-                dialect_name=dialect_name_of(session),
-                mode=(
-                    RowLockMode.EXCLUSIVE
-                    if is_deleting
-                    else RowLockMode.KEY_SHARED
-                ),
+        lock_mode = (
+            mode
+            if mode is not None
+            else (
+                RowLockMode.EXCLUSIVE if is_deleting else RowLockMode.KEY_SHARED
             )
         )
+        statement = lock_rows(
+            select(DashboardProject).where(DashboardProject.id == project_id),
+            dialect_name=dialect_name_of(session),
+            mode=lock_mode,
+        ).execution_options(populate_existing=True)
+        return await session.scalar(statement)
 
     async def dashboard_counts(
         self, session: AsyncSession, project_ids: frozenset[uuid.UUID]

@@ -1,6 +1,7 @@
 """提供大屏元数据的查询、增删改与完整性自检服务。"""
 
 import uuid
+from collections.abc import Awaitable, Callable
 
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -217,15 +218,18 @@ async def require_dashboard(
     return dashboard
 
 
-async def locked_dashboard(
-    session: AsyncSession, dashboard_id: uuid.UUID
-) -> Dashboard:
-    """获取大屏并在事务内加锁，冲突或超时时抛出版本冲突。
+async def run_locked_query[RowT](
+    session: AsyncSession,
+    query: Callable[[], Awaitable[RowT]],
+    *,
+    conflict_message: str,
+) -> RowT:
+    """执行行锁查询并将锁等待或语句超时统一映射为版本冲突。
 
-    Args: session, dashboard_id。
+    Args: session, query, conflict_message。
     """
     try:
-        dashboard = await dashboard_crud.get_locked(session, dashboard_id)
+        return await query()
     except DBAPIError as error:
         classified = classify_db_error(
             error, dialect_name=dialect_name_of(session)
@@ -237,9 +241,21 @@ async def locked_dashboard(
         )
         if not is_lock_expired:
             raise
-        raise VersionConflict(
-            "大屏正被其他人保存，请稍后重新加载再试"
-        ) from error
+        raise VersionConflict(conflict_message) from error
+
+
+async def locked_dashboard(
+    session: AsyncSession, dashboard_id: uuid.UUID
+) -> Dashboard:
+    """获取大屏并在事务内加锁，冲突或超时时抛出版本冲突。
+
+    Args: session, dashboard_id。
+    """
+    dashboard = await run_locked_query(
+        session,
+        lambda: dashboard_crud.get_locked(session, dashboard_id),
+        conflict_message="大屏正被其他人保存，请稍后重新加载再试",
+    )
     if dashboard is None:
         raise DashboardNotFound("大屏不存在")
     return dashboard

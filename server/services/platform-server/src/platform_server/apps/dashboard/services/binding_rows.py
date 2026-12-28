@@ -9,6 +9,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
+from platform_server.apps.dashboard.services._json_helpers import dict_items
+
 type Document = Mapping[str, Any]
 
 _MAX_EXPR_DEPTH = 16  # 2D 派生槽表达式最大递归深度
@@ -78,21 +80,10 @@ def extract_builtin_style_slots(
     """
     presets = cast(Document, authoring.get("twin2dPresets") or {})
     return {
-        str(style["id"]): tuple(_dict_items(style.get("effectiveSlots")))
-        for style in _dict_items(presets.get("nodeStyles"))
+        str(style["id"]): tuple(dict_items(style.get("effectiveSlots")))
+        for style in dict_items(presets.get("nodeStyles"))
         if style.get("id")
     }
-
-
-def _dict_items(raw: object) -> list[dict[str, Any]]:
-    """提取列表中的字典元素并过滤非对象项。Args: raw。"""
-    if not isinstance(raw, list):
-        return []
-    return [
-        cast(dict[str, Any], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-    ]
 
 
 def _walk_prims(prims: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -101,7 +92,7 @@ def _walk_prims(prims: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     for prim in prims:
         out.append(prim)
         if prim.get("kind") == "box":
-            out.extend(_walk_prims(_dict_items(prim.get("children"))))
+            out.extend(_walk_prims(dict_items(prim.get("children"))))
     return out
 
 
@@ -225,18 +216,18 @@ def _effective_slots_for_node(
     Args: node, custom_styles, builtin_slots。
     """
     style_id = str(node.get("styleId") or "")
-    node_slots = _dict_items(node.get("slots"))
-    node_layers = _dict_items(node.get("layers"))
+    node_slots = dict_items(node.get("slots"))
+    node_layers = dict_items(node.get("layers"))
     node_patch = node.get("patch")
     if style_id in custom_styles:
         style = custom_styles[style_id]
         available = _unique_slots(
-            [*_dict_items(style.get("slots")), *node_slots]
+            [*dict_items(style.get("slots")), *node_slots]
         )
         used = _referenced_slots_in_scope(
-            _dict_items(style.get("prims")),
+            dict_items(style.get("prims")),
             available,
-            _dict_items(style.get("variants")),
+            dict_items(style.get("variants")),
             {},
         ) | _referenced_slots_in_scope(node_layers, [], [], node_patch)
         return (
@@ -286,11 +277,11 @@ def resolve_twin2d_binding_rows(
     )
     custom_styles = {
         str(style["id"]): style
-        for style in _dict_items(scene.get("styles"))
+        for style in dict_items(scene.get("styles"))
         if style.get("id")
     }
-    nodes = _dict_items(scene.get("nodes"))
-    edges = _dict_items(scene.get("edges"))
+    nodes = dict_items(scene.get("nodes"))
+    edges = dict_items(scene.get("edges"))
     value_rows: list[EntitySlotRow] = []
     status_rows: list[EntitySlotRow] = []
     unknown: list[UnknownStyleRef] = []
@@ -423,7 +414,7 @@ def _twin3d_flat_field_rows(
             if is_part_detail
             else parent
         )
-        for fld in _dict_items(holder.get("fields")):
+        for fld in dict_items(holder.get("fields")):
             fkey = str(fld.get("key") or "")
             entity_id = f"{pid}::{fkey}" if pid and fkey else ""
             rows.append(
@@ -444,18 +435,18 @@ def resolve_twin3d_binding_rows(twin: Document) -> RowTable:
     model = cast(Document, twin.get("model") or {})
     animations = cast(Document, model.get("animations") or {})
     effect = cast(Document, model.get("effect") or {})
-    parts = _dict_items(twin.get("parts"))
+    parts = dict_items(twin.get("parts"))
     tinted = [part for part in parts if part.get("tint") is not None]
     effected = [part for part in parts if part.get("effect") is not None]
     rows = (
         *_twin3d_entity_rows(
-            _dict_items(animations.get("controls")),
+            dict_items(animations.get("controls")),
             "animationValues",
             id_field="clip",
             prefix="动画",
         ),
         *_twin3d_entity_rows(
-            _dict_items(effect.get("variables")),
+            dict_items(effect.get("variables")),
             "modelEffectValues",
             id_field="key",
             prefix="特效变量",
@@ -463,18 +454,18 @@ def resolve_twin3d_binding_rows(twin: Document) -> RowTable:
         *_twin3d_entity_rows(tinted, "partValues", prefix="部件"),
         *_twin3d_entity_rows(effected, "partEffectValues", prefix="部件效果"),
         *_twin3d_entity_rows(
-            _dict_items(twin.get("anchors")), "anchorValues", prefix="锚点"
+            dict_items(twin.get("anchors")), "anchorValues", prefix="锚点"
         ),
         *_twin3d_flat_field_rows(
-            _dict_items(twin.get("panels")),
+            dict_items(twin.get("panels")),
             "panelValues",
             is_part_detail=False,
         ),
         *_twin3d_entity_rows(
-            _dict_items(twin.get("arrows")), "arrowValues", prefix="箭头"
+            dict_items(twin.get("arrows")), "arrowValues", prefix="箭头"
         ),
         *_twin3d_entity_rows(
-            _dict_items(twin.get("flows")), "flowValues", prefix="能量流"
+            dict_items(twin.get("flows")), "flowValues", prefix="能量流"
         ),
         *_twin3d_flat_field_rows(parts, "partFieldValues", is_part_detail=True),
     )

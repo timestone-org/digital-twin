@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from lib.errors import FieldError, ValidationFailed
 from platform_server.apps.dashboard.schemas.node_edits import Twin2dEditOp
+from platform_server.apps.dashboard.services._json_helpers import dict_items
 from platform_server.apps.dashboard.services.binding_remap import (
     builtin_twin2d_style_slots,
 )
@@ -81,17 +82,6 @@ _NODE_ENUM_FIELDS: dict[str, tuple[frozenset[str], str]] = {  # 设备枚举字�
 _NODE_STR_FIELDS = frozenset({"label", "accent", "badge", "badgeColor"})  # 文本
 
 
-def _dict_list(raw: object) -> list[dict[str, Any]]:
-    """提取列表中的全部字典元素。Args: raw。"""
-    if not isinstance(raw, list):
-        return []
-    return [
-        cast(dict[str, Any], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-    ]
-
-
 def _find_by_id(
     items: Sequence[dict[str, Any]], target_id: str
 ) -> dict[str, Any] | None:
@@ -110,7 +100,7 @@ def _find_prim(
         if prim.get("id") == prim_id:
             return prim
         if prim.get("kind") == "box":
-            hit = _find_prim(_dict_list(prim.get("children")), prim_id)
+            hit = _find_prim(dict_items(prim.get("children")), prim_id)
             if hit is not None:
                 return hit
     return None
@@ -125,7 +115,7 @@ def _collect_prim_kinds(prims: Sequence[dict[str, Any]]) -> dict[str, str]:
         if isinstance(pid, str) and isinstance(kind, str):
             found[pid] = kind
         if kind == "box":
-            found.update(_collect_prim_kinds(_dict_list(prim.get("children"))))
+            found.update(_collect_prim_kinds(dict_items(prim.get("children"))))
     return found
 
 
@@ -141,7 +131,7 @@ def _affected_nodes_by_style(
             "id": str(node.get("id") or ""),
             "label": str(node.get("label") or node.get("id") or ""),
         }
-        for node in _dict_list(scene.get("nodes"))
+        for node in dict_items(scene.get("nodes"))
         if node.get("styleId") == style_id
     ]
 
@@ -153,7 +143,7 @@ def _require_style(
 
     Args: scene, style_id, path。
     """
-    style = _find_by_id(_dict_list(scene.get("styles")), style_id)
+    style = _find_by_id(dict_items(scene.get("styles")), style_id)
     if style is not None:
         return style
     if style_id in builtin_twin2d_style_slots():
@@ -258,7 +248,7 @@ def _apply_style_prim_op(
     style_id = str(op.style_id)
     prim_id = str(op.prim_id)
     style = _require_style(scene, style_id, f"{path}.style_id")
-    prim = _find_prim(_dict_list(style.get("prims")), prim_id)
+    prim = _find_prim(dict_items(style.get("prims")), prim_id)
     if prim is None:
         fail_twin2d(
             f"{path}.prim_id",
@@ -356,18 +346,18 @@ def _apply_style_variant_op(
     style_id = str(op.style_id)
     variant_id = str(op.variant_id)
     style = _require_style(scene, style_id, f"{path}.style_id")
-    variant = _find_by_id(_dict_list(style.get("variants")), variant_id)
+    variant = _find_by_id(dict_items(style.get("variants")), variant_id)
     if variant is None:
         fail_twin2d(
             f"{path}.variant_id",
             "unknown_variant_id",
             f"样式 {style_id} 中找不到变体：{variant_id}",
         )
-    prim_kinds = _collect_prim_kinds(_dict_list(style.get("prims")))
-    for node in _dict_list(scene.get("nodes")):
+    prim_kinds = _collect_prim_kinds(dict_items(style.get("prims")))
+    for node in dict_items(scene.get("nodes")):
         if node.get("styleId") == style_id:
             prim_kinds.update(
-                _collect_prim_kinds(_dict_list(node.get("layers")))
+                _collect_prim_kinds(dict_items(node.get("layers")))
             )
     for key, value in op.patch.items():
         if key not in _VARIANT_KEYS:
@@ -467,7 +457,7 @@ def _apply_node_op(
 ) -> dict[str, object]:
     """应用单台 2D 设备实例的属性局部修改。Args: scene, op, path。"""
     node_id = str(op.node_id)
-    node = _find_by_id(_dict_list(scene.get("nodes")), node_id)
+    node = _find_by_id(dict_items(scene.get("nodes")), node_id)
     if node is None:
         fail_twin2d(
             f"{path}.node_id", "unknown_node_id", f"找不到 2D 设备：{node_id}"
@@ -494,12 +484,12 @@ def _apply_node_prim_op(
     """在单台设备上应用图元覆盖而不污染共享样式。Args: scene, op, path。"""
     node_id = str(op.node_id)
     prim_id = str(op.prim_id)
-    node = _find_by_id(_dict_list(scene.get("nodes")), node_id)
+    node = _find_by_id(dict_items(scene.get("nodes")), node_id)
     if node is None:
         fail_twin2d(
             f"{path}.node_id", "unknown_node_id", f"找不到 2D 设备：{node_id}"
         )
-    layer_prim = _find_prim(_dict_list(node.get("layers")), prim_id)
+    layer_prim = _find_prim(dict_items(node.get("layers")), prim_id)
     if layer_prim is not None:
         kind = (
             layer_prim.get("kind")
@@ -511,10 +501,10 @@ def _apply_node_prim_op(
         )
     else:
         style_id = str(node.get("styleId") or "")
-        style = _find_by_id(_dict_list(scene.get("styles")), style_id)
+        style = _find_by_id(dict_items(scene.get("styles")), style_id)
         prim_kind: str | None = None
         if style is not None:
-            style_prim = _find_prim(_dict_list(style.get("prims")), prim_id)
+            style_prim = _find_prim(dict_items(style.get("prims")), prim_id)
             if style_prim is None:
                 fail_twin2d(
                     f"{path}.prim_id",
@@ -594,7 +584,7 @@ def _apply_edge_op(
 ) -> dict[str, object]:
     """应用单条 2D 连线实例的局部修改。Args: scene, op, path。"""
     edge_id = str(op.edge_id)
-    edge = _find_by_id(_dict_list(scene.get("edges")), edge_id)
+    edge = _find_by_id(dict_items(scene.get("edges")), edge_id)
     if edge is None:
         fail_twin2d(
             f"{path}.edge_id", "unknown_edge_id", f"找不到 2D 连线：{edge_id}"

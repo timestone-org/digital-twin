@@ -5,16 +5,12 @@ from __future__ import annotations
 import math
 import uuid
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import FieldError, ValidationFailed
-from platform_server.apps.dashboard.crud import node_crud
-from platform_server.apps.dashboard.models import Dashboard, DashboardNode
 from platform_server.apps.dashboard.schemas.twin2d_authoring import (
     Twin2dAlignGroupIn,
     Twin2dAlignIn,
@@ -22,16 +18,11 @@ from platform_server.apps.dashboard.schemas.twin2d_authoring import (
     Twin2dPrimAlignDeltaOut,
     Twin2dTextCheckOut,
 )
-from platform_server.apps.dashboard.services.dashboard_service import (
-    bump_version,
-    locked_dashboard,
-    require_dashboard,
-    require_expected_version,
-)
-from platform_server.apps.dashboard.services.state import (
-    DashboardState,
-    load_state,
-    record_snapshot,
+from platform_server.apps.dashboard.services._json_helpers import dict_items
+from platform_server.apps.dashboard.services._twin2d_helpers import (
+    Twin2dSceneErrors,
+    load_twin2d_target,
+    persist_twin2d_scene,
 )
 from platform_server.apps.dashboard.services.twin2d_style_service import (
     manage_twin2d_styles,
@@ -74,15 +65,11 @@ def _fail_layout(field: str, code: str, message: str) -> ValidationFailed:
     )
 
 
-def _dict_items(raw: object) -> list[dict[str, Any]]:
-    """提取列表中的全部字典元素。Args: raw。"""
-    if not isinstance(raw, list):
-        return []
-    return [
-        cast(dict[str, Any], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-    ]
+_ALIGN_SCENE_ERRORS = Twin2dSceneErrors(  # 2D 内部图元对齐节点校验错误配置
+    fail=_fail_layout,
+    unsupported_module_message="仅 twin-2d-view 节点支持此操作",
+    missing_twin2d_message="当前节点缺少 twin2d 配置文档",
+)
 
 
 def _as_px(value: object, default: float) -> float:
@@ -106,7 +93,7 @@ def _walk_prims_map(
         if isinstance(prim_id, str) and prim_id:
             found[prim_id] = prim
         if prim.get("kind") == "box":
-            found.update(_walk_prims_map(_dict_items(prim.get("children"))))
+            found.update(_walk_prims_map(dict_items(prim.get("children"))))
     return found
 
 
@@ -430,53 +417,6 @@ def _write_prim_position(
     target_entity["patch"] = patch_map
 
 
-def _validate_twin2d_scene(
-    node: DashboardNode | None,
-) -> tuple[DashboardNode, dict[str, Any]]:
-    """校验目标 2D 孪生节点并返回其配置深拷贝。Args: node。"""
-    if node is None:
-        raise _fail_layout(
-            "node_id", "unknown_node_id", "目标节点不在当前大屏内"
-        )
-    if node.module_type != "twin-2d-view":
-        raise _fail_layout(
-            "node_id", "unsupported_module", "仅 twin-2d-view 节点支持此操作"
-        )
-    config = deepcopy(node.config_json or {})
-    scene = config.get("twin2d")
-    if not isinstance(scene, dict):
-        raise _fail_layout(
-            "node_id", "missing_twin2d", "当前节点缺少 twin2d 配置文档"
-        )
-    return node, config
-
-
-async def _load_align_target(
-    session: AsyncSession,
-    dashboard_id: uuid.UUID,
-    payload: Twin2dAlignIn,
-) -> tuple[Dashboard, DashboardState | None, DashboardNode, dict[str, Any]]:
-    """按预演或落库模式加载 2D 图元对齐所需的大屏与目标节点配置。
-
-    Args: session, dashboard_id, payload。
-    """
-    if payload.is_dry_run:
-        dashboard = await require_dashboard(session, dashboard_id)
-        raw_node = await node_crud.get_in_dashboard(
-            session, dashboard.id, payload.node_id
-        )
-        node, next_config = _validate_twin2d_scene(raw_node)
-        return dashboard, None, node, next_config
-    dashboard = await locked_dashboard(session, dashboard_id)
-    require_expected_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
-    raw_node = next(
-        (item for item in state.nodes if item.id == payload.node_id), None
-    )
-    node, next_config = _validate_twin2d_scene(raw_node)
-    return dashboard, state, node, next_config
-
-
 def _resolve_align_target(
     scene: dict[str, Any], payload: Twin2dAlignIn
 ) -> tuple[dict[str, Any], dict[str, Any] | None, list[str]]:
@@ -484,8 +424,8 @@ def _resolve_align_target(
 
     Args: scene, payload。
     """
-    styles = _dict_items(scene.get("styles"))
-    entities = _dict_items(scene.get("nodes"))
+    styles = dict_items(scene.get("styles"))
+    entities = dict_items(scene.get("nodes"))
     if payload.scope == "style":
         style = next(
             (item for item in styles if item.get("id") == payload.style_id),
@@ -524,33 +464,6 @@ def _resolve_align_target(
     return style, entity, [str(entity.get("id") or "")]
 
 
-async def _persist_align_changes(
-    session: AsyncSession,
-    dashboard: Dashboard,
-    state: DashboardState,
-    node: DashboardNode,
-    next_config: dict[str, Any],
-    caller_id: uuid.UUID | None,
-) -> int:
-    """持久化 2D 内部图元对齐变更，自动留存前序快照并递增版本。
-
-    Args: session, dashboard, state, node, next_config, caller_id。
-    """
-    record_snapshot(
-        session,
-        dashboard=dashboard,
-        state=state,
-        source_action="pre_edit",
-        label="2D 内部图元对齐前自动备份",
-        created_by=caller_id,
-    )
-    node.config_json = next_config
-    flag_modified(node, "config_json")
-    bump_version(dashboard)
-    await session.flush()
-    return dashboard.row_version
-
-
 async def align_twin2d_prims(
     session: AsyncSession,
     *,
@@ -562,14 +475,19 @@ async def align_twin2d_prims(
 
     Args: session, dashboard_id, payload, caller_id。
     """
-    dashboard, state, node, next_config = await _load_align_target(
-        session, dashboard_id, payload
+    target = await load_twin2d_target(
+        session,
+        dashboard_id=dashboard_id,
+        node_id=payload.node_id,
+        expected_version=payload.expected_version,
+        is_read_only=payload.is_dry_run,
+        errors=_ALIGN_SCENE_ERRORS,
     )
-    scene = cast(dict[str, Any], next_config["twin2d"])
+    scene = cast(dict[str, Any], target.next_config["twin2d"])
     style, target_entity, affected_devices = _resolve_align_target(
         scene, payload
     )
-    prim_map = _walk_prims_map(_dict_items(style.get("prims")))
+    prim_map = _walk_prims_map(dict_items(style.get("prims")))
     override_table = (
         cast(dict[str, Any], target_entity.get("patch") or {})
         if target_entity is not None
@@ -597,21 +515,25 @@ async def align_twin2d_prims(
     ]
     changed_count = sum(1 for delta in deltas if delta.is_changed)
     saved_version: int | None = None
-    if state is not None:
+    if target.state is not None:
         saved_version = (
-            await _persist_align_changes(
-                session, dashboard, state, node, next_config, caller_id
+            await persist_twin2d_scene(
+                session,
+                target=target,
+                state=target.state,
+                label="2D 内部图元对齐前自动备份",
+                caller_id=caller_id,
             )
             if changed_count > 0
-            else dashboard.row_version
+            else target.dashboard.row_version
         )
     return Twin2dAlignOut(
-        dashboard_id=dashboard.id,
-        node_id=node.id,
+        dashboard_id=target.dashboard.id,
+        node_id=target.node.id,
         scope=payload.scope,
         style_id=str(style.get("id") or ""),
         entity_id=payload.entity_id,
-        current_version=dashboard.row_version,
+        current_version=target.dashboard.row_version,
         saved_version=saved_version,
         is_dry_run=payload.is_dry_run,
         affected_device_ids=affected_devices,

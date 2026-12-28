@@ -93,13 +93,18 @@ def binding_drafts(
     *,
     replaced: BindingDraft | None = None,
     dropped_id: uuid.UUID | None = None,
+    should_check_compute_details: bool = False,
 ) -> list[BindingDraft]:
     """将绑定集合转换为校验草稿，并支持替换或排除指定绑定。
 
-    Args: bindings, replaced, dropped_id。
+    Args: bindings, replaced, dropped_id, should_check_compute_details。
     """
     drafts = [
-        binding_draft_of(item, field_path=existing_binding_path(item.id))
+        binding_draft_of(
+            item,
+            field_path=existing_binding_path(item.id),
+            should_check_compute_details=should_check_compute_details,
+        )
         for item in bindings
         if item.id != dropped_id
     ]

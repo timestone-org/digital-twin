@@ -44,6 +44,7 @@ from platform_server.apps.dashboard.schemas.twin3d_ops import (
     Twin3dOpsIn,
 )
 from platform_server.apps.dashboard.services import (
+    _twin2d_helpers,
     arrange_service,
     binding_service,
     config_row_service,
@@ -479,9 +480,7 @@ async def test_twin2d_and_authoring_dry_run_narrowing(
         await session.flush()
 
         for mod in (
-            twin2d_layout_service,
-            twin2d_style_service,
-            twin2d_pipe_service,
+            _twin2d_helpers,
             config_row_service,
             arrange_service,
             node_clone_service,

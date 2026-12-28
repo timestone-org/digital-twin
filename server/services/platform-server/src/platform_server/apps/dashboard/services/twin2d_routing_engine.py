@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
+from platform_server.apps.dashboard.services._json_helpers import dict_items
+
 _DEFAULT_W = 160.0  # 设备未声明尺寸时的缺省宽度
 _DEFAULT_H = 110.0  # 设备未声明尺寸时的缺省高度
 _PERIM_SEG = 0.25  # 矩形周长四等分单边长度
@@ -74,17 +76,6 @@ def _as_float(value: object, default: float) -> float:
     return default
 
 
-def _dict_items(raw: object) -> list[dict[str, Any]]:
-    """提取列表中的全部字典元素。Args: raw。"""
-    if not isinstance(raw, list):
-        return []
-    return [
-        cast(dict[str, Any], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-    ]
-
-
 def node_bounds_map(
     scene: Mapping[str, Any],
     *,
@@ -96,11 +87,11 @@ def node_bounds_map(
         if styles_by_id is not None
         else {
             str(style.get("id") or ""): style
-            for style in _dict_items(scene.get("styles"))
+            for style in dict_items(scene.get("styles"))
         }
     )
     boxes: dict[str, BoxBounds] = {}
-    for entity in _dict_items(scene.get("nodes")):
+    for entity in dict_items(scene.get("nodes")):
         entity_id = str(entity.get("id") or "")
         if not entity_id:
             continue
@@ -138,10 +129,10 @@ def build_scene_routing_index(scene: Mapping[str, Any]) -> SceneRoutingIndex:
     """一次性构建 2D 场景的节点、样式与设备包围盒查表索引。Args: scene。"""
     styles_by_id = {
         str(style.get("id") or ""): style
-        for style in _dict_items(scene.get("styles"))
+        for style in dict_items(scene.get("styles"))
     }
     nodes_by_id: dict[str, dict[str, Any]] = {}
-    for entity in _dict_items(scene.get("nodes")):
+    for entity in dict_items(scene.get("nodes")):
         entity_id = str(entity.get("id") or "")
         if entity_id and entity_id not in nodes_by_id:
             nodes_by_id[entity_id] = entity
@@ -172,7 +163,7 @@ def resolve_port_endpoint(
         else next(
             (
                 item
-                for item in _dict_items(scene.get("nodes"))
+                for item in dict_items(scene.get("nodes"))
                 if str(item.get("id") or "") == entity_id
             ),
             None,
@@ -186,13 +177,13 @@ def resolve_port_endpoint(
         if styles_by_id is not None
         else {
             str(style.get("id") or ""): style
-            for style in _dict_items(scene.get("styles"))
+            for style in dict_items(scene.get("styles"))
         }
     )
     style = styles.get(str(entity.get("styleId") or ""))
     ports = [
-        *(_dict_items(style.get("ports")) if isinstance(style, dict) else ()),
-        *_dict_items(entity.get("ports")),
+        *(dict_items(style.get("ports")) if isinstance(style, dict) else ()),
+        *dict_items(entity.get("ports")),
     ]
     port = next(
         (item for item in ports if str(item.get("id") or "") == port_id), None
