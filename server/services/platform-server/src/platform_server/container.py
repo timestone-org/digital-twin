@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass, replace
 from datetime import tzinfo
-from typing import Any
 from zoneinfo import ZoneInfo
+
+from redis.asyncio import Redis
 
 from lib.cache import Cache, PubSub
 from lib.crypto import SecretCipher
@@ -16,6 +17,7 @@ from lib.db import (
     SourceProfile,
 )
 from lib.idempotency import IdempotencyStore
+from lib.lifespan import AsyncAction
 from lib.logging import get_logger
 from lib.objectstore import ObjectStore, create_object_store
 from lib.stream import RedisStream
@@ -57,10 +59,15 @@ from platform_server.apps.dataset.services.sessions import PairedSessions
 from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.apps.runtime_params.services import param_service
-from platform_server.lease import Lease, RedisLease
+from platform_server.lease import Lease, RedisLease, create_lease_redis
 from platform_server.opcua import OpcuaClient
 from platform_server.realtime import RealtimeClient
-from platform_server.settings import DB_SCHEMA, Settings
+from platform_server.settings import (
+    DB_SCHEMA,
+    ROLE_PUBLISHER,
+    ROLE_WORKER,
+    Settings,
+)
 from timeseries import HISTORY_SCHEMA
 
 _logger = get_logger("platform.container")
@@ -77,8 +84,18 @@ MODELING_RETENTION_LEASE_KEY = "platform:modeling-retention:leader"
 MODELING_RETENTION_LEASE_TTL_S = 90_000  # 建模保留期清理租约秒数
 # 报告调度单活租约键
 REPORT_SCHEDULER_LEASE_KEY = "platform:report-scheduler:leader"
+REPORT_SCHEDULER_LEASE_TTL_S = 180  # 报告调度租约秒数
 TIMESCALE_SCHEMA = "public"  # 时序扩展函数所在 schema
 IDEMPOTENCY_NAMESPACE = "platform:dashboard"  # 幂等记录命名空间
+
+
+@dataclass(frozen=True)
+class CloseStep:
+    """单个容器资源的关停步骤与顺序分级。"""
+
+    name: str
+    action: AsyncAction
+    order: int
 
 
 @dataclass(frozen=True)
@@ -89,9 +106,31 @@ class DatasetParts:
     latest_cache: DatasetLatestCache  # 台账最新值缓存
     backfill: BackfillRunner  # 历史回填运行器
     recompute: RecomputeRunner  # 重算运行器
-    lease: Lease  # 聚合采集单活租约
-    retention_lease: Lease  # 保留期清理单活租约
     timezone: tzinfo  # 业务时区
+
+
+@dataclass(frozen=True)
+class PublisherParts:
+    """实时发布角色专用的订阅读取与单活租约集合。"""
+
+    viewer_database: Database  # 订阅关系只读连接池
+    viewers: SubscriptionViewers  # 大屏活跃订阅读取器
+    collect_watchers: SubscriptionWatchers  # 采集活跃订阅读取器
+    dataset_watchers: DatasetWatchers  # 台账活跃订阅读取器
+    lease: Lease  # 发布单活租约
+
+
+@dataclass(frozen=True)
+class WorkerLeases:
+    """后台任务角色专用的单活租约集合及共享连接。"""
+
+    ac_publish: Lease  # 预测下发单活租约
+    ac_daily: Lease  # 日增量调度单活租约
+    dataset: Lease  # 台账聚合采集单活租约
+    dataset_retention: Lease  # 台账保留期清理单活租约
+    modeling_retention: Lease  # 建模保留期清理单活租约
+    report_scheduler: Lease  # 报告调度单活租约
+    redis: Redis | None = None  # 租约共享 Redis 客户端
 
 
 @dataclass(frozen=True)
@@ -113,22 +152,15 @@ class Container:
     plan_notifier: PlanNotifier
     pubsub: PubSub
     snapshots: SnapshotSource
-    viewers: SubscriptionViewers
-    collect_watchers: SubscriptionWatchers
-    viewer_database: Database
     realtime: RealtimeClient
-    lease: Lease
-    ac_publish_lease: Lease
-    ac_daily_lease: Lease
-    modeling_retention_lease: Lease
     nodes: OpcuaClient
     object_store: ObjectStore
     model_inference: InferencePool
     credential_cipher: SecretCipher
     dataset: DatasetParts
-    dataset_watchers: DatasetWatchers | None = None
+    publisher_parts: PublisherParts | None = None
+    worker_leases: WorkerLeases | None = None
     ai: AiClient | None = None
-    report_scheduler_lease: Lease | None = None
     state_database: Database | None = None
     timeseries_database: Database | None = None
     vector_database: Database | None = None
@@ -155,69 +187,102 @@ class Container:
             record_store=self.dataset_record_store,
         )
 
-    async def close(self) -> None:
-        """逐项隔离关闭容器持有的全部运行期资源，避免单点失败泄漏连接池。"""
-        closers: list[tuple[str, Any]] = [
-            ("model_inference", self.model_inference.close),
-            ("stream", self.stream.close),
-            ("cache", self.cache.close),
-            ("command_transport", self.command_transport.close),
-            ("pubsub", self.pubsub.close),
-            ("snapshots", self.snapshots.close),
-            ("lease", self.lease.close),
-            ("ac_publish_lease", self.ac_publish_lease.close),
-            ("ac_daily_lease", self.ac_daily_lease.close),
-            ("dataset_lease", self.dataset.lease.close),
-            ("dataset_retention_lease", self.dataset.retention_lease.close),
-            ("modeling_retention_lease", self.modeling_retention_lease.close),
+    def require_publisher_parts(self) -> PublisherParts:
+        """返回实时发布角色专属依赖，未按该角色装配时报错。"""
+        if self.publisher_parts is None:
+            raise RuntimeError("当前容器未装配 publisher 角色依赖")
+        return self.publisher_parts
+
+    def require_worker_leases(self) -> WorkerLeases:
+        """返回后台任务角色专属租约集合，未按该角色装配时报错。"""
+        if self.worker_leases is None:
+            raise RuntimeError("当前容器未装配 worker 角色租约")
+        return self.worker_leases
+
+    def close_steps(self) -> tuple[CloseStep, ...]:
+        """返回按关停分级排列的容器资源释放步骤清单。"""
+        steps: list[CloseStep] = [
+            CloseStep("model_inference", self.model_inference.close, 96),
+            CloseStep("stream", self.stream.close, 97),
+            CloseStep("cache", self.cache.close, 97),
+            CloseStep("command_bus", self.command_transport.close, 97),
+            CloseStep("pubsub", self.pubsub.close, 97),
+            CloseStep("snapshots", self.snapshots.close, 97),
+            *self._lease_close_steps(),
+            CloseStep("realtime", self.realtime.close, 97),
+            CloseStep("opcua", self.nodes.close, 97),
         ]
-        if self.report_scheduler_lease is not None:
-            closers.append(
-                ("report_scheduler_lease", self.report_scheduler_lease.close)
-            )
-        closers.extend(
-            [
-                ("realtime", self.realtime.close),
-                ("nodes", self.nodes.close),
-            ]
-        )
         if self.ai is not None:
-            closers.append(("ai", self.ai.close))
-        closers.append(("ac_source", self.ac_source.dispose))
+            steps.append(CloseStep("ai", self.ai.close, 97))
+        steps.extend(self._pool_close_steps())
+        return tuple(steps)
+
+    def _lease_close_steps(self) -> tuple[CloseStep, ...]:
+        """返回当前角色持有的单活租约与共享连接的关停步骤。"""
+        steps: list[CloseStep] = []
+        if self.publisher_parts is not None:
+            steps.append(
+                CloseStep("lease", self.publisher_parts.lease.close, 97)
+            )
+        if self.worker_leases is not None:
+            leases = self.worker_leases
+            for name, lease in (
+                ("ac_publish_lease", leases.ac_publish),
+                ("ac_daily_lease", leases.ac_daily),
+                ("dataset_lease", leases.dataset),
+                ("dataset_retention_lease", leases.dataset_retention),
+                ("modeling_retention_lease", leases.modeling_retention),
+                ("report_scheduler_lease", leases.report_scheduler),
+            ):
+                steps.append(CloseStep(name, lease.close, 97))
+            if leases.redis is not None:
+                steps.append(CloseStep("lease_redis", leases.redis.aclose, 97))
+        return tuple(steps)
+
+    def _pool_close_steps(self) -> tuple[CloseStep, ...]:
+        """返回外部数据源与各数据库连接池的关停步骤。"""
+        steps: list[CloseStep] = [
+            CloseStep("ac_source", self.ac_source.dispose, 98),
+        ]
         if self.history_database is not None:
-            closers.append(("history_database", self.history_database.dispose))
-        if self.history_tdengine_client is not None:
-            closers.append(
-                (
-                    "history_tdengine_client",
-                    self.history_tdengine_client.dispose,
+            steps.append(
+                CloseStep("history_database", self.history_database.dispose, 99)
+            )
+        if self.publisher_parts is not None:
+            steps.append(
+                CloseStep(
+                    "viewer_database",
+                    self.publisher_parts.viewer_database.dispose,
+                    99,
                 )
             )
-        if self.timeseries_client is not None:
-            closers.append(
-                ("timeseries_client", self.timeseries_client.dispose)
-            )
-        if self.vector_milvus_client is not None:
-            closers.append(
-                ("vector_milvus_client", self.vector_milvus_client.dispose)
-            )
-        closers.append(("viewer_database", self.viewer_database.dispose))
-        for label, db in (
+        for name, client in (
+            ("history_tdengine_client", self.history_tdengine_client),
+            ("timeseries_client", self.timeseries_client),
+            ("vector_milvus_client", self.vector_milvus_client),
+        ):
+            if client is not None:
+                steps.append(CloseStep(name, client.dispose, 99))
+        for name, db in (
             ("state_database", self.state_database),
             ("timeseries_database", self.timeseries_database),
             ("vector_database", self.vector_database),
         ):
             if db is not None and db is not self.database:
-                closers.append((label, db.dispose))
-        closers.append(("database", self.database.dispose))
-        for name, action in closers:
+                steps.append(CloseStep(name, db.dispose, 99))
+        steps.append(CloseStep("database", self.database.dispose, 99))
+        return tuple(steps)
+
+    async def close(self) -> None:
+        """逐项隔离关闭容器持有的全部运行期资源，避免单点失败泄漏连接池。"""
+        for step in sorted(self.close_steps(), key=lambda item: item.order):
             try:
-                await action()
+                await step.action()
             except Exception as error:
                 _logger.warning(
                     "container_resource_close_failed",
                     "关闭容器资源失败，继续释放其余资源",
-                    resource=name,
+                    resource=step.name,
                     error_type=type(error).__name__,
                 )
 
@@ -259,10 +324,9 @@ def _build_timeseries_parts(
 
 
 def build_container(settings: Settings) -> Container:
-    """按配置装配依赖容器。Args: settings。"""
+    """按配置与运行角色装配依赖容器。Args: settings。"""
     cache = Cache(url=settings.url(), timeout_s=settings.redis_timeout_s)
     database = _build_database(settings)
-    viewer_database = _build_viewer_database(settings)
     state_database = _build_state_database(settings)
     vector_milvus_client = _build_vector_milvus_client(settings)
     vector_database = _build_vector_database(settings, database)
@@ -274,6 +338,16 @@ def build_container(settings: Settings) -> Container:
     )
     pubsub = PubSub(url=settings.url(), timeout_s=settings.redis_timeout_s)
     transport = _build_command_transport(settings)
+    publisher_parts = (
+        _build_publisher_parts(settings)
+        if settings.app_role == ROLE_PUBLISHER
+        else None
+    )
+    worker_leases = (
+        _build_worker_leases(settings)
+        if settings.app_role == ROLE_WORKER
+        else None
+    )
     return Container(
         settings=settings,
         database=database,
@@ -292,30 +366,15 @@ def build_container(settings: Settings) -> Container:
         ),
         pubsub=pubsub,
         snapshots=_build_snapshots(settings),
-        viewers=SubscriptionViewers(source=_viewer_source(viewer_database)),
-        collect_watchers=SubscriptionWatchers(
-            source=_viewer_source(viewer_database)
-        ),
-        dataset_watchers=DatasetWatchers(
-            source=_viewer_source(viewer_database)
-        ),
-        viewer_database=viewer_database,
         realtime=_build_realtime(settings),
-        lease=_build_lease(settings, PUBLISHER_LEASE_KEY),
-        ac_publish_lease=_build_lease(settings, AC_PUBLISH_LEASE_KEY),
-        ac_daily_lease=_build_lease(settings, AC_DAILY_LEASE_KEY),
-        modeling_retention_lease=_build_lease(
-            settings, MODELING_RETENTION_LEASE_KEY
-        ),
         nodes=_build_nodes(settings),
         object_store=create_object_store(settings),
         model_inference=InferencePool(),
         credential_cipher=_build_cipher(settings),
-        ai=_ai_client(settings),
         dataset=_dataset(settings, paired, ts_parts.history, cache),
-        report_scheduler_lease=_build_lease(
-            settings, REPORT_SCHEDULER_LEASE_KEY
-        ),
+        publisher_parts=publisher_parts,
+        worker_leases=worker_leases,
+        ai=_ai_client(settings),
         state_database=state_database,
         timeseries_database=ts_parts.timeseries_database,
         vector_database=vector_database,
@@ -323,6 +382,72 @@ def build_container(settings: Settings) -> Container:
         history_tdengine_client=ts_parts.history_tdengine_client,
         timeseries_client=ts_parts.timeseries_client,
         dataset_record_store=ts_parts.dataset_record_store,
+    )
+
+
+def _build_publisher_parts(settings: Settings) -> PublisherParts:
+    """按配置装配实时发布角色专属订阅读池与单活租约。Args: settings。"""
+    viewer_database = _build_viewer_database(settings)
+    return PublisherParts(
+        viewer_database=viewer_database,
+        viewers=SubscriptionViewers(source=_viewer_source(viewer_database)),
+        collect_watchers=SubscriptionWatchers(
+            source=_viewer_source(viewer_database)
+        ),
+        dataset_watchers=DatasetWatchers(
+            source=_viewer_source(viewer_database)
+        ),
+        lease=_build_lease(
+            settings,
+            PUBLISHER_LEASE_KEY,
+            ttl_s=settings.publish_lease_ttl_s,
+        ),
+    )
+
+
+def _build_worker_leases(settings: Settings) -> WorkerLeases:
+    """按配置装配后台任务角色共享连接的单活租约集合。Args: settings。"""
+    lease_redis = create_lease_redis(
+        settings.url(), timeout_s=settings.redis_timeout_s
+    )
+    return WorkerLeases(
+        ac_publish=_build_lease(
+            settings,
+            AC_PUBLISH_LEASE_KEY,
+            ttl_s=settings.acpublish_lease_ttl_s,
+            client=lease_redis,
+        ),
+        ac_daily=_build_lease(
+            settings,
+            AC_DAILY_LEASE_KEY,
+            ttl_s=settings.acdaily_lease_ttl_s,
+            client=lease_redis,
+        ),
+        dataset=_build_lease(
+            settings,
+            DATASET_LEASE_KEY,
+            ttl_s=settings.dataset_lease_ttl_s,
+            client=lease_redis,
+        ),
+        dataset_retention=_build_lease(
+            settings,
+            DATASET_RETENTION_LEASE_KEY,
+            ttl_s=settings.dataset_retention_lease_ttl_s,
+            client=lease_redis,
+        ),
+        modeling_retention=_build_lease(
+            settings,
+            MODELING_RETENTION_LEASE_KEY,
+            ttl_s=MODELING_RETENTION_LEASE_TTL_S,
+            client=lease_redis,
+        ),
+        report_scheduler=_build_lease(
+            settings,
+            REPORT_SCHEDULER_LEASE_KEY,
+            ttl_s=REPORT_SCHEDULER_LEASE_TTL_S,
+            client=lease_redis,
+        ),
+        redis=lease_redis,
     )
 
 
@@ -364,8 +489,6 @@ def _dataset(
             timezone=ZoneInfo(settings.dataset_bucket_timezone),
             instance=settings.app_instance,
         ),
-        lease=_build_lease(settings, DATASET_LEASE_KEY),
-        retention_lease=_build_lease(settings, DATASET_RETENTION_LEASE_KEY),
         timezone=ZoneInfo(settings.dataset_bucket_timezone),
     )
 
@@ -413,13 +536,27 @@ def _build_realtime(settings: Settings) -> RealtimeClient:
     )
 
 
-def _build_lease(settings: Settings, key: str) -> Lease:
-    """按指定键名创建单活租约。Args: settings, key。"""
+def _build_lease(
+    settings: Settings,
+    key: str,
+    *,
+    ttl_s: int,
+    client: Redis | None = None,
+) -> Lease:
+    """按指定键名与存活期创建单活租约。Args: settings, key, ttl_s, client。"""
+    token = f"{settings.app_instance}:{uuid7()}"
+    if client is not None:
+        return RedisLease(
+            client=client,
+            key=key,
+            token=token,
+            ttl_s=ttl_s,
+        )
     return RedisLease(
         url=settings.url(),
         key=key,
-        token=f"{settings.app_instance}:{uuid7()}",
-        ttl_s=_ttl_of(settings, key),
+        token=token,
+        ttl_s=ttl_s,
         timeout_s=settings.redis_timeout_s,
     )
 
@@ -618,21 +755,6 @@ def _build_stream(settings: Settings) -> RedisStream:
         timeout_s=max(settings.redis_timeout_s, block_s + STREAM_READ_MARGIN_S),
         should_delete_on_ack=True,
     )
-
-
-def _ttl_of(settings: Settings, key: str) -> int:
-    """返回指定租约键对应的存活期秒数。Args: settings, key。"""
-    if key == AC_PUBLISH_LEASE_KEY:
-        return settings.acpublish_lease_ttl_s
-    if key == AC_DAILY_LEASE_KEY:
-        return settings.acdaily_lease_ttl_s
-    if key == DATASET_LEASE_KEY:
-        return settings.dataset_lease_ttl_s
-    if key == DATASET_RETENTION_LEASE_KEY:
-        return settings.dataset_retention_lease_ttl_s
-    if key == MODELING_RETENTION_LEASE_KEY:
-        return MODELING_RETENTION_LEASE_TTL_S
-    return settings.publish_lease_ttl_s
 
 
 async def tuned_worker(container: Container) -> Container:

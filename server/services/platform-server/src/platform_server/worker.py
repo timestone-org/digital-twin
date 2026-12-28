@@ -251,7 +251,7 @@ def build_modeling_retention(container: Container) -> ModelingRetention:
     return ModelingRetention(
         sessions=container.database,
         store=container.object_store,
-        lease=container.modeling_retention_lease,
+        lease=container.require_worker_leases().modeling_retention,
         options=RetentionOptions(
             keep_per_pipeline=settings.modeling_run_keep_per_pipeline,
             retention_days=settings.modeling_run_retention_days,
@@ -281,7 +281,7 @@ def build_publish_loop(container: Container) -> PublishLoop:
     )
     return PublishLoop(
         database=container.database,
-        lease=container.ac_publish_lease,
+        lease=container.require_worker_leases().ac_publish,
         reader=reader,
         nodes=container.nodes,
         options=PublishLoopOptions(
@@ -304,7 +304,7 @@ def build_dataset_collector(container: Container) -> DatasetCollector:
             dirty=container.dataset.dirty,
             settings=container.settings,
         ),
-        lease=container.dataset.lease,
+        lease=container.require_worker_leases().dataset,
     )
 
 
@@ -317,7 +317,7 @@ def build_dataset_retention(container: Container) -> DatasetRetention:
             dirty=container.dataset.dirty,
             settings=container.settings,
         ),
-        lease=container.dataset.retention_lease,
+        lease=container.require_worker_leases().dataset_retention,
     )
 
 
@@ -327,7 +327,7 @@ def build_daily_scheduler(container: Container) -> DailyScheduler:
     return DailyScheduler(
         database=container.database,
         stream=container.stream,
-        lease=container.ac_daily_lease,
+        lease=container.require_worker_leases().ac_daily,
         options=SchedulerOptions(
             target=_daily_target(container),
             interval_s=settings.acdaily_scheduler_interval_s,
@@ -414,7 +414,7 @@ async def run_until_stopped(
         await asyncio.gather(*tasks, return_exceptions=True)
         for holder in runtime.leaseholders:
             await holder.release()
-        await _release(runtime.container)
+        await runtime.container.close()
     _logger.info("worker_stopped", "worker 已退出")
 
 
@@ -448,11 +448,6 @@ async def _wait_for_consumers(
     finally:
         stopping.cancel()
         await asyncio.gather(stopping, return_exceptions=True)
-
-
-async def _release(container: Container) -> None:
-    """关闭容器持有的长生命周期资源。Args: container。"""
-    await container.close()
 
 
 def _point_consumers(container: Container) -> tuple[Consumer, ...]:
@@ -504,7 +499,7 @@ def _report_consumers(
             options,
             settings.dataset_bucket_timezone,
             settings.report_schedule_enabled,
-            lease=container.report_scheduler_lease,
+            lease=container.require_worker_leases().report_scheduler,
         ),
     )
 
@@ -531,11 +526,12 @@ async def _prepare_worker(container: Container) -> Container:
         await selfcheck(container)
         return await tuned_worker(container)
     except BaseException:
-        await _release(container)
+        await container.close()
         raise
 
 
 def _hvac_consumers(container: Container) -> tuple[Consumer, ...]:
+    """装配空调预测与开机事件相关后台消费循环。Args: container。"""
     return (
         build_consumer(container),
         build_shutdown_consumer(container),

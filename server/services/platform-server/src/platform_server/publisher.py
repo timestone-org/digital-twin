@@ -49,9 +49,8 @@ from platform_server.apps.dataset.services.topic_reconcile import (
     DatabaseTableIndex,
     DatasetTopicReconciler,
 )
-from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.apps.runtime_params.services import param_service
-from platform_server.container import Container, build_container
+from platform_server.container import Container, PublisherParts, build_container
 from platform_server.lease import Lease
 from platform_server.publish_knobs import PublishKnobs, read_knobs
 from platform_server.settings import Settings
@@ -275,17 +274,18 @@ class PublisherRuntime:
 def build_runtime(container: Container) -> PublisherRuntime:
     """按依赖容器装配发布循环运行时。Args: container。"""
     settings = container.settings
+    parts = container.require_publisher_parts()
     dirty_feed = DatasetDirtyFeed(popper=container.cache)
     dataset_lookup = DatabaseDatasetLookup(
         database=container.dataset_sessions(),
         latest_cache=container.dataset.latest_cache,
     )
     return PublisherRuntime(
-        lease=container.lease,
+        lease=parts.lease,
         lanes=(
-            _dashboard_lane(container, dataset_lookup, dirty_feed),
-            _collect_lane(container),
-            _dataset_lane(container, dataset_lookup, dirty_feed),
+            _dashboard_lane(container, parts, dataset_lookup, dirty_feed),
+            _collect_lane(container, parts),
+            _dataset_lane(container, parts, dataset_lookup, dirty_feed),
         ),
         options=LoopOptions(
             window_s=settings.publish_window_ms / MS_PER_S,
@@ -299,17 +299,18 @@ def build_runtime(container: Container) -> PublisherRuntime:
 
 def _dashboard_lane(
     container: Container,
+    parts: PublisherParts,
     dataset_lookup: DatabaseDatasetLookup,
     dirty_feed: DatasetDirtyFeed,
 ) -> Lane:
     """装配大屏实时推送链路。
 
-    Args: container, dataset_lookup, dirty_feed。
+    Args: container, parts, dataset_lookup, dirty_feed。
     """
     settings = container.settings
     publisher = DashboardPublisher(
         plans=DatabasePlanSource(database=container.database),
-        viewers=container.viewers,
+        viewers=parts.viewers,
         snapshots=container.snapshots,
         realtime=container.realtime,
         options=PublishOptions(max_items=settings.publish_max_items),
@@ -341,12 +342,12 @@ def _dashboard_lane(
     )
 
 
-def _collect_lane(container: Container) -> Lane:
-    """装配采集配置页实时推送链路。Args: container。"""
+def _collect_lane(container: Container, parts: PublisherParts) -> Lane:
+    """装配采集配置页实时推送链路。Args: container, parts。"""
     settings = container.settings
     publisher = SourceLivePublisher(
         plans=DatabaseLivePlanSource(database=container.database),
-        watchers=container.collect_watchers,
+        watchers=parts.collect_watchers,
         snapshots=container.snapshots,
         realtime=container.realtime,
         options=LiveOptions(
@@ -378,19 +379,17 @@ def _collect_lane(container: Container) -> Lane:
 
 def _dataset_lane(
     container: Container,
+    parts: PublisherParts,
     dataset_lookup: DatabaseDatasetLookup,
     dirty_feed: DatasetDirtyFeed,
 ) -> Lane:
     """装配台账变更事件推送链路。
 
-    Args: container, dataset_lookup, dirty_feed。
+    Args: container, parts, dataset_lookup, dirty_feed。
     """
-    watchers = container.dataset_watchers or DatasetWatchers(
-        source=container.viewers.source
-    )
     publisher = DatasetEventPublisher(
         lookup=dataset_lookup,
-        watchers=watchers,
+        watchers=parts.dataset_watchers,
         dirty=dirty_feed,
         realtime=container.realtime,
     )
@@ -486,13 +485,8 @@ async def run_until_stopped(
         with contextlib.suppress(asyncio.CancelledError):
             await task
         await process.runtime.release()
-        await _release(process.container)
+        await process.container.close()
     _logger.info("publisher_stopped", "publisher 已退出")
-
-
-async def _release(container: Container) -> None:
-    """关闭容器持有的长生命周期资源。Args: container。"""
-    await container.close()
 
 
 def _bind_tick_trace() -> Token[LogContext]:
@@ -514,7 +508,7 @@ async def serve(settings: Settings, *, wait: Wait) -> None:
                 session, settings, ("live",)
             )
     except BaseException:
-        await _release(container)
+        await container.close()
         raise
     container = replace(container, settings=effective)
     await run_until_stopped(

@@ -27,7 +27,7 @@ from platform_server.apps.modeling.services.retention import (
 from platform_server.apps.modeling.services.sessions import Sessions
 from platform_server.lease import Lease
 from unit.publish_fakes import FakeLease
-from unit.wiring_fakes import build_container, build_settings
+from unit.wiring_fakes import build_settings
 
 
 @dataclass
@@ -689,14 +689,16 @@ async def test_crud_bulk_helpers_handle_empty_and_non_empty_ids() -> None:
     assert len(statements) == 2
 
 
-def test_worker_wires_modeling_retention_with_its_own_lease() -> None:
+async def test_worker_wires_modeling_retention_with_its_own_lease() -> None:
     """`build_modeling_retention` 注入独立单活租约，且租约 TTL 大于清理周期。"""
     settings = build_settings()
-    container = build_container([], settings=settings)
-    built = worker.build_modeling_retention(container)
-    assert hasattr(built, "release")
-    ttl_s = container_module._ttl_of(  # pyright: ignore[reportPrivateUsage]
-        settings, container_module.MODELING_RETENTION_LEASE_KEY
-    )
-    assert ttl_s == container_module.MODELING_RETENTION_LEASE_TTL_S
-    assert ttl_s > worker._DAY_S
+    container = container_module.build_container(settings)
+    try:
+        built = worker.build_modeling_retention(container)
+        assert hasattr(built, "release")
+        lease = container.require_worker_leases().modeling_retention
+        assert isinstance(lease, container_module.RedisLease)
+        assert lease._ttl_s == container_module.MODELING_RETENTION_LEASE_TTL_S
+        assert lease._ttl_s > worker._DAY_S
+    finally:
+        await container.close()

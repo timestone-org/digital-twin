@@ -281,11 +281,6 @@ async def test_shutdown_stops_intake_then_drains_then_yields_the_lease() -> (
         "pubsub",
         "snapshots",
         "lease",
-        "lease",
-        "lease",
-        "lease",
-        "lease",
-        "lease",
         "ac_source",
         "history_database",
         "viewer_database",
@@ -340,6 +335,27 @@ async def test_serving_wires_the_container_and_shuts_it_down(
     )
     await publisher.serve(publisher_settings(), wait=_immediate)
     assert ledger[:3] == ["stop", "drain", "lease_released"]
+
+
+async def test_serving_closes_container_when_selfcheck_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证发布角色启动自检失败时释放已装配容器资源。Args: monkeypatch。"""
+    ledger: list[str] = []
+    container: Container = build_container(
+        ledger, settings=publisher_settings()
+    )
+
+    async def broken_selfcheck(_container: Container) -> None:
+        """模拟自检阶段异常中断。Args: _container。"""
+        raise RuntimeError("selfcheck failed")
+
+    monkeypatch.setattr(publisher, "build_container", lambda _: container)
+    monkeypatch.setattr(publisher, "selfcheck", broken_selfcheck)
+    with pytest.raises(RuntimeError, match="selfcheck failed"):
+        await publisher.serve(publisher_settings(), wait=_immediate)
+    assert "viewer_database" in ledger
+    assert ledger[-1] == "database"
 
 
 def test_the_publisher_role_runs_the_loop_not_uvicorn(
