@@ -52,7 +52,14 @@ __all__ = [
     "get_run_context",
     "get_session",
     "require",
+    "require_modeling_manage",
+    "require_modeling_publish",
+    "require_modeling_run",
 ]
+
+require_modeling_manage = require(MODELING_MANAGE)  # 工作流与模板管理权限依赖
+require_modeling_run = require(MODELING_RUN)  # 训练与实例配置权限依赖
+require_modeling_publish = require(MODELING_PUBLISH)  # 模型发布与部署权限依赖
 
 
 def get_modeling_sessions(
@@ -77,7 +84,7 @@ def get_open_model_deps(
 
 def get_run_publication_context(
     container: Annotated[Container, Depends(get_container)],
-    caller: Annotated[CallerContext, Depends(require(MODELING_PUBLISH))],
+    caller: Annotated[CallerContext, Depends(require_modeling_publish)],
     sessions: Annotated[Sessions, Depends(get_modeling_sessions)],
     store: Annotated[ObjectStore, Depends(get_object_store)],
 ) -> PublicationContext:
@@ -95,7 +102,7 @@ def get_run_publication_context(
 
 def get_manage_context(
     container: Annotated[Container, Depends(get_container)],
-    caller: Annotated[CallerContext, Depends(require(MODELING_MANAGE))],
+    caller: Annotated[CallerContext, Depends(require_modeling_manage)],
     idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> WriteGate:
@@ -114,80 +121,81 @@ def get_manage_context(
 async def get_durable_manage_context(
     request: Request,
     response: Response,
+    container: Annotated[Container, Depends(get_container)],
+    caller: Annotated[CallerContext, Depends(require_modeling_manage)],
+    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    gate: Annotated[WriteGate, Depends(get_manage_context)],
     sessions: Annotated[Sessions, Depends(get_modeling_sessions)],
 ) -> DurableModelingGate:
     """提供工作流管理的持久命令上下文。
 
-    Args: request, response, session, gate, sessions。
+    Args: request, response, container, caller, idempotency_key, session,
+        sessions。
     """
-    return await build_command_gate(request, response, session, gate, sessions)
-
-
-def _get_instance_write_gate(
-    container: Annotated[Container, Depends(get_container)],
-    caller: Annotated[CallerContext, Depends(require(MODELING_RUN))],
-    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
-) -> WriteGate:
-    """提供实例配置与训练的幂等写上下文。
-
-    Args: container, caller, idempotency_key。
-    """
-    return WriteGate(
-        idempotency=container.idempotency,
-        idempotency_key=idempotency_key,
-        caller=caller,
-    )
-
-
-def _get_publish_gate(
-    container: Annotated[Container, Depends(get_container)],
-    caller: Annotated[CallerContext, Depends(require(MODELING_PUBLISH))],
-    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
-) -> WriteGate:
-    """提供模型发布与部署绑定操作的写上下文。
-
-    Args: container, caller, idempotency_key。
-    """
-    return WriteGate(
-        idempotency=container.idempotency,
-        idempotency_key=idempotency_key,
-        caller=caller,
+    return await build_command_gate(
+        request,
+        response,
+        container,
+        caller,
+        idempotency_key,
+        session,
+        sessions,
     )
 
 
 async def get_instance_write_context(
     request: Request,
     response: Response,
+    container: Annotated[Container, Depends(get_container)],
+    caller: Annotated[CallerContext, Depends(require_modeling_run)],
+    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    gate: Annotated[WriteGate, Depends(_get_instance_write_gate)],
     sessions: Annotated[Sessions, Depends(get_modeling_sessions)],
-) -> WriteGate:
+) -> DurableModelingGate:
     """提供实例写入操作的持久命令上下文。
 
-    Args: request, response, session, gate, sessions。
+    Args: request, response, container, caller, idempotency_key, session,
+        sessions。
     """
-    return await build_command_gate(request, response, session, gate, sessions)
+    return await build_command_gate(
+        request,
+        response,
+        container,
+        caller,
+        idempotency_key,
+        session,
+        sessions,
+    )
 
 
 async def get_publish_context(
     request: Request,
     response: Response,
+    container: Annotated[Container, Depends(get_container)],
+    caller: Annotated[CallerContext, Depends(require_modeling_publish)],
+    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    gate: Annotated[WriteGate, Depends(_get_publish_gate)],
     sessions: Annotated[Sessions, Depends(get_modeling_sessions)],
 ) -> DurableModelingGate:
     """提供发布与绑定操作的持久命令上下文。
 
-    Args: request, response, session, gate, sessions。
+    Args: request, response, container, caller, idempotency_key, session,
+        sessions。
     """
-    return await build_command_gate(request, response, session, gate, sessions)
+    return await build_command_gate(
+        request,
+        response,
+        container,
+        caller,
+        idempotency_key,
+        session,
+        sessions,
+    )
 
 
 def get_run_context(
     container: Annotated[Container, Depends(get_container)],
-    caller: Annotated[CallerContext, Depends(require(MODELING_RUN))],
+    caller: Annotated[CallerContext, Depends(require_modeling_run)],
 ) -> RunContext:
     """提供发起或取消运行所需的上下文。Args: container, caller。"""
     settings = container.settings

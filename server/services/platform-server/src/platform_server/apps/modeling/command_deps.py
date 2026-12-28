@@ -17,7 +17,8 @@ from platform_server.apps.modeling.services.operator_audit import (
     resolve_operator,
 )
 from platform_server.apps.modeling.services.sessions import Sessions
-from platform_server.deps import WriteGate, get_container
+from platform_server.container import Container
+from platform_server.deps import get_container
 
 
 def get_command_now() -> datetime:
@@ -26,16 +27,20 @@ def get_command_now() -> datetime:
 
 
 def get_operator_identity(
-    request: Request, caller: CallerContext
+    request: Request,
+    caller: CallerContext,
+    *,
+    container: Container | None = None,
 ) -> OperatorIdentity:
-    """解析请求中的外部操作者身份。Args: request, caller。"""
+    """解析请求中的外部操作者身份。Args: request, caller, container。"""
     headers = request.headers.getlist("X-Modeling-Operator-Id")
     if len(headers) > 1:
         raise ValidationFailed("外部操作者标识只能提交一次")
+    resolved = container if container is not None else get_container(request)
     return resolve_operator(
         caller,
         headers[0] if headers else None,
-        get_container(request).settings.modeling_trusted_operator_accounts,
+        resolved.settings.modeling_trusted_operator_accounts,
         request.client.host if request.client else None,
     )
 
@@ -43,19 +48,22 @@ def get_operator_identity(
 async def build_command_gate(
     request: Request,
     response: Response,
+    container: Container,
+    caller: CallerContext,
+    idempotency_key: str | None,
     session: AsyncSession,
-    base: WriteGate,
     sessions: Sessions,
 ) -> DurableModelingGate:
     """装配建模写命令的持久执行器。
 
-    Args: request, response, session, base, sessions。
+    Args: request, response, container, caller, idempotency_key, session,
+        sessions。
     """
-    identity = get_operator_identity(request, base.caller)
+    identity = get_operator_identity(request, caller, container=container)
     return DurableModelingGate(
-        idempotency=base.idempotency,
-        idempotency_key=base.idempotency_key,
-        caller=base.caller,
+        idempotency=container.idempotency,
+        idempotency_key=idempotency_key,
+        caller=caller,
         session=session,
         sessions=sessions,
         request_hash=fingerprint(

@@ -33,6 +33,7 @@ from platform_server.apps.modeling.services.operator_audit import (
     OperatorIdentity,
     record_operator,
 )
+from platform_server.apps.modeling.services.pipeline_service import Actor
 from platform_server.apps.modeling.services.sessions import Sessions
 from platform_server.apps.modeling.services.task_replay import (
     TaskReceipt,
@@ -60,6 +61,15 @@ class DurableModelingGate(WriteGate):
     on_command: Callable[[str], None]
     clock: Callable[[], datetime]
     operator: OperatorIdentity
+
+    @property
+    def actor(self) -> Actor:
+        """返回与当前持久命令身份一致的操作人信息。"""
+        return Actor(
+            user_id=str(self.caller.user_id),
+            name=self.caller.username,
+            source_ip=self.operator.source_ip,
+        )
 
     async def run_once[ResultT: BaseModel](
         self,

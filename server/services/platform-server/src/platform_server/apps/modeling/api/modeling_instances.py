@@ -10,12 +10,9 @@ from lib.auth import CallerContext
 from lib.web import ApiResponse, CursorPage, Page, ok
 from platform_server.apps.modeling.api.canvas_format import negotiate_canvas
 from platform_server.apps.modeling.catalog import MODELING_VIEW
-from platform_server.apps.modeling.configuration_deps import (
-    ConfigurationWriteContext,
-    get_instance_publish,
-    get_instance_write,
-)
 from platform_server.apps.modeling.deps import (
+    get_instance_write_context,
+    get_publish_context,
     get_run_context,
     get_session,
     require,
@@ -39,9 +36,8 @@ from platform_server.apps.modeling.services import (
     instance_service,
     management_queries,
 )
-from platform_server.apps.modeling.services.task_replay import (
-    TaskCommand,
-    run_task_once,
+from platform_server.apps.modeling.services.command_gate import (
+    DurableModelingGate,
 )
 from platform_server.settings import API_PREFIX
 
@@ -52,8 +48,8 @@ router = APIRouter(
 )
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-WriteDep = Annotated[ConfigurationWriteContext, Depends(get_instance_write)]
-PublishDep = Annotated[ConfigurationWriteContext, Depends(get_instance_publish)]
+WriteDep = Annotated[DurableModelingGate, Depends(get_instance_write_context)]
+PublishDep = Annotated[DurableModelingGate, Depends(get_publish_context)]
 RunDep = Annotated[RunContext, Depends(get_run_context)]
 
 
@@ -81,19 +77,17 @@ async def list_instances(
 )
 async def create_instance(
     payload: ModelingInstanceCreateIn,
-    session: SessionDep,
     response: Response,
     write: WriteDep,
 ) -> ApiResponse[ModelingInstanceOut]:
-    """通过模板创建模型实例。Args: payload, session, response, write。"""
-    command = TaskCommand(
+    """通过模板创建模型实例。Args: payload, response, write。"""
+    created = await write.run_once(
         endpoint="modeling.create_instance",
         model=ModelingInstanceOut,
         action=lambda: instance_service.create_instance(
-            session, payload, write.actor
+            write.session, payload, write.actor
         ),
     )
-    created = await run_task_once(session, write.gate, command)
     response.headers["Location"] = (
         f"{API_PREFIX}/modeling-instances/{created.id}"
     )
@@ -140,19 +134,18 @@ async def get_configuration(
 async def configure_instance(
     instance_id: uuid.UUID,
     payload: ModelingInstanceConfigureIn,
-    session: SessionDep,
     write: WriteDep,
 ) -> ApiResponse[ModelingInstanceOut]:
     """更新模型实例的全部配置参数。
 
-    Args: instance_id, payload, session, write。
+    Args: instance_id, payload, write。
     """
     return ok(
-        await write.gate.run_once(
+        await write.run_once(
             endpoint=f"modeling.configure_instance.{instance_id}",
             model=ModelingInstanceOut,
             action=lambda: instance_service.configure_instance(
-                session, instance_id, payload, write.actor
+                write.session, instance_id, payload, write.actor
             ),
         )
     )
@@ -167,19 +160,18 @@ async def configure_instance(
 async def train_instance(
     instance_id: uuid.UUID,
     payload: RunStartIn,
-    session: SessionDep,
     write: WriteDep,
     context: RunDep,
 ) -> ApiResponse[RunOut]:
     """发起指定模型实例的训练任务。
 
-    Args: instance_id, payload, session, write, context。
+    Args: instance_id, payload, write, context。
     """
-    run = await write.gate.run_once(
+    run = await write.run_once(
         endpoint=f"modeling.train_instance.{instance_id}",
         model=RunOut,
         action=lambda: instance_lifecycle.train_instance(
-            session, instance_id, payload, context
+            write.session, instance_id, payload, context
         ),
     )
     return ok(run)
@@ -194,22 +186,20 @@ async def train_instance(
 async def deploy_instance(
     instance_id: uuid.UUID,
     payload: ModelingInstanceDeployIn,
-    session: SessionDep,
     write: PublishDep,
     response: Response,
 ) -> ApiResponse[ModelDeploymentOut]:
     """部署模型实例的指定版本。
 
-    Args: instance_id, payload, session, write, response。
+    Args: instance_id, payload, write, response。
     """
-    command = TaskCommand(
+    deployed = await write.run_once(
         endpoint=f"modeling.deploy_instance.{instance_id}",
         model=ModelDeploymentOut,
         action=lambda: instance_lifecycle.deploy_instance(
-            session, instance_id, payload, write.actor
+            write.session, instance_id, payload, write.actor
         ),
     )
-    deployed = await run_task_once(session, write.gate, command)
     response.headers["Location"] = (
         f"{API_PREFIX}/modeling-deployments/{deployed.id}"
     )
