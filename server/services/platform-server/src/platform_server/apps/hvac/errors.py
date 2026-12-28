@@ -127,6 +127,7 @@ class ModelNotFound(AppError):
 
     code = 41618
     http_status = 404
+    is_execution_rejected = True
 
 
 class ModelNameTaken(AppError):
@@ -176,6 +177,7 @@ class PublicationNotFound(AppError):
 
     code = 41625
     http_status = 404
+    is_execution_rejected = True
 
 
 class PublicationBindingInvalid(AppError):
@@ -183,6 +185,7 @@ class PublicationBindingInvalid(AppError):
 
     code = 41626
     http_status = 422
+    is_execution_rejected = True
 
 
 class PublicationNodeTaken(AppError):

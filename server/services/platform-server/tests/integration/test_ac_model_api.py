@@ -1,6 +1,7 @@
 """验证模型管理接口的创建、查询、更新、重训、删除与预测分页契约。"""
 
 import uuid
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -111,36 +112,27 @@ async def test_create_rejects_a_duplicate_name_in_the_room(
     assert response.json()["code"] == 41619
 
 
-async def _never_taken(
-    _session: AsyncSession, *, room_id: uuid.UUID, name: str
-) -> None:
-    """模拟同名预检未命中的测试桩函数。
-
-    Args: _session, room_id, name。
-    """
-    assert room_id
-    assert name
-
-
 async def test_a_racing_duplicate_create_is_409_not_500(
     app_client: httpx.AsyncClient,
     db_session: AsyncSession,
     sign: SignHeaders,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """验证并发创建同名模型绕过预检时仍返回 409。
+    """验证创建同名模型不走重名预检而由唯一约束直接返回 409。
 
     Args: app_client, db_session, sign, monkeypatch。
     """
     seeded = await seed_room(db_session)
     manager = sign(TRAIN_PERMISSIONS)
     await create_model(app_client, manager, seeded)
-    monkeypatch.setattr(ac_model_crud, "get_by_name", _never_taken)
+    precheck = AsyncMock(side_effect=AssertionError("不应执行重名预检"))
+    monkeypatch.setattr(ac_model_crud, "get_by_name", precheck)
     response = await app_client.post(
         f"{PREFIX}/ac-models", json=create_body(seeded), headers=manager
     )
     assert response.status_code == 409, response.text
     assert response.json()["code"] == 41619
+    precheck.assert_not_awaited()
 
 
 async def test_a_racing_duplicate_rename_is_409_not_500(
@@ -149,7 +141,7 @@ async def test_a_racing_duplicate_rename_is_409_not_500(
     sign: SignHeaders,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """验证并发改名为同名模型绕过预检时仍返回 409。
+    """验证改名为同名模型不走重名预检而由唯一约束直接返回 409。
 
     Args: app_client, db_session, sign, monkeypatch。
     """
@@ -157,7 +149,8 @@ async def test_a_racing_duplicate_rename_is_409_not_500(
     manager = sign(TRAIN_PERMISSIONS)
     await create_model(app_client, manager, seeded)
     other = await create_model(app_client, manager, seeded, name="另一个")
-    monkeypatch.setattr(ac_model_crud, "get_by_name", _never_taken)
+    precheck = AsyncMock(side_effect=AssertionError("不应执行重名预检"))
+    monkeypatch.setattr(ac_model_crud, "get_by_name", precheck)
     response = await app_client.patch(
         f"{PREFIX}/ac-models/{other['id']}",
         json={"name": "早班模型"},
@@ -165,6 +158,7 @@ async def test_a_racing_duplicate_rename_is_409_not_500(
     )
     assert response.status_code == 409, response.text
     assert response.json()["code"] == 41619
+    precheck.assert_not_awaited()
 
 
 async def test_an_overlong_description_is_rejected(

@@ -34,6 +34,11 @@ from platform_server.apps.hvac.services.ac_model_timeline_snapshot import (
     parse_snapshot,
     snapshot_bindings,
 )
+from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
+)
+from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_workflow import WorkflowTargets
 from platform_server.apps.modeling.services.workflow_inference import (
     FrozenRegression,
 )
@@ -165,19 +170,11 @@ async def test_delete_publication_syncs_shutdown_room_model_history(
         published_ids.discard(model_id)
         return True
 
-    async def fake_ordered_shutdown(
+    async def fake_room_models(
         _session: AsyncSession, _room_id: uuid.UUID
-    ) -> list[AcModel]:
-        """按发布态与更新时间排序关机候选模型。Args: _session, _room_id。"""
-        return sorted(
-            [model_a, model_b],
-            key=lambda model: (
-                model.id in published_ids,
-                model.updated_at,
-                str(model.id),
-            ),
-            reverse=True,
-        )
+    ) -> tuple[list[AcModel], set[uuid.UUID]]:
+        """返回房间关机模型及当前启用发布集合。Args: _session, _room_id。"""
+        return [model_a, model_b], set(published_ids)
 
     async def fake_list_bindings(
         _session: AsyncSession, model_id: uuid.UUID
@@ -212,17 +209,12 @@ async def test_delete_publication_syncs_shutdown_room_model_history(
     )
     monkeypatch.setattr(
         ac_room_model_timeline,
-        "sync_room_model_history",
-        AsyncMock(return_value=None),
-    )
-    monkeypatch.setattr(
-        ac_room_shutdown_model_timeline,
-        "_ordered_shutdown_models",
-        fake_ordered_shutdown,
+        "_room_models_and_publications",
+        fake_room_models,
     )
     monkeypatch.setattr(workflow_binding, "list_for_model", fake_list_bindings)
     monkeypatch.setattr(
-        ac_room_shutdown_model_timeline,
+        ac_room_model_timeline,
         "regressions_by_id",
         AsyncMock(
             return_value={
@@ -230,6 +222,11 @@ async def test_delete_publication_syncs_shutdown_room_model_history(
                 VER_B: _frozen(VER_B, "loss_minutes"),
             }
         ),
+    )
+    monkeypatch.setattr(
+        room_model_history_crud,
+        "latest",
+        AsyncMock(return_value=None),
     )
     monkeypatch.setattr(
         room_shutdown_model_history_crud,
@@ -322,13 +319,8 @@ async def test_patch_model_narrowing_serving_sets_syncs_and_drops_stale_combo(
     monkeypatch.setattr(ac_model_service, "_room_serials", fake_serials)
     monkeypatch.setattr(
         ac_room_model_timeline,
-        "_ordered_startup_models",
-        AsyncMock(return_value=[model_a]),
-    )
-    monkeypatch.setattr(
-        ac_room_model_timeline,
-        "sync_room_shutdown_model_history",
-        AsyncMock(return_value=None),
+        "_room_models_and_publications",
+        AsyncMock(return_value=([model_a], set())),
     )
     monkeypatch.setattr(workflow_binding, "list_for_model", fake_list_bindings)
     monkeypatch.setattr(
@@ -345,6 +337,11 @@ async def test_patch_model_narrowing_serving_sets_syncs_and_drops_stale_combo(
         room_model_history_crud,
         "latest",
         AsyncMock(side_effect=lambda *_args: startup_history[-1]),
+    )
+    monkeypatch.setattr(
+        room_shutdown_model_history_crud,
+        "latest",
+        AsyncMock(return_value=None),
     )
 
     session = cast("AsyncSession", _FakeSession())
@@ -417,16 +414,6 @@ async def test_patch_model_advancing_updated_at_flips_active_room_timelines(
         """返回被锁定的模型 A。Args: _session, _model_id。"""
         return model_a
 
-    async def fake_ordered(
-        _session: AsyncSession, _room_id: uuid.UUID
-    ) -> list[AcModel]:
-        """按 updated_at 降序返回两个未发布模型。Args: _session, _room_id。"""
-        return sorted(
-            [model_a, model_b],
-            key=lambda model: (model.updated_at, str(model.id)),
-            reverse=True,
-        )
-
     async def fake_list_bindings(
         _session: AsyncSession, model_id: uuid.UUID
     ) -> list[AcWorkflowBinding]:
@@ -451,12 +438,9 @@ async def test_patch_model_advancing_updated_at_flips_active_room_timelines(
 
     monkeypatch.setattr(ac_model_service.ac_model_crud, "lock", fake_lock)
     monkeypatch.setattr(
-        ac_room_model_timeline, "_ordered_startup_models", fake_ordered
-    )
-    monkeypatch.setattr(
-        ac_room_shutdown_model_timeline,
-        "_ordered_shutdown_models",
-        fake_ordered,
+        ac_room_model_timeline,
+        "_room_models_and_publications",
+        AsyncMock(return_value=([model_a, model_b], set())),
     )
     monkeypatch.setattr(workflow_binding, "list_for_model", fake_list_bindings)
     versions = {
@@ -465,11 +449,6 @@ async def test_patch_model_advancing_updated_at_flips_active_room_timelines(
     }
     monkeypatch.setattr(
         ac_room_model_timeline,
-        "regressions_by_id",
-        AsyncMock(return_value=versions),
-    )
-    monkeypatch.setattr(
-        ac_room_shutdown_model_timeline,
         "regressions_by_id",
         AsyncMock(return_value=versions),
     )
@@ -613,3 +592,45 @@ async def test_shutdown_timeline_filters_combo_only_when_startup_enabled(
     )
     assert sd_id == MODEL_B
     assert sd_snap == snapshot_bindings({(): VER_A, ("K01", "K02"): VER_PAIR})
+
+
+async def test_resolve_active_shutdown_model_extracts_shutdown_versions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证解析生效关机模型时直接提取关机失标绑定并生成快照。
+
+    Args: monkeypatch。
+    """
+    model_a = _model(
+        MODEL_A, prediction_mode="shutdown", updated_at=BASE, serving_sets=[]
+    )
+    rules = ExtractionRules()
+    config = RoomConfiguration((), (), TZ, rules.fingerprint(), rules)
+    targets = WorkflowTargets(
+        config,
+        {
+            ("hvac_startup", ()): _frozen(VER_A, "duration_minutes"),
+            ("hvac_shutdown_loss", ()): _frozen(VER_B, "loss_minutes"),
+        },
+    )
+    monkeypatch.setattr(
+        ac_room_shutdown_model_timeline,
+        "_ordered_shutdown_models",
+        AsyncMock(return_value=[model_a]),
+    )
+    monkeypatch.setattr(
+        ac_room_shutdown_model_timeline,
+        "load_targets",
+        AsyncMock(return_value=targets),
+    )
+
+    session = cast("AsyncSession", SimpleNamespace())
+    active = (
+        await ac_room_shutdown_model_timeline.resolve_active_shutdown_model(
+            session, ROOM_ID, TZ
+        )
+    )
+    assert active is not None
+    assert active.model_id == MODEL_A
+    assert active.targets is targets
+    assert active.bindings_snapshot == snapshot_bindings({(): VER_B})

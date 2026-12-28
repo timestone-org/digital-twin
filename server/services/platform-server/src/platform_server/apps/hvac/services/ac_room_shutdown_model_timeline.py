@@ -41,7 +41,7 @@ from platform_server.apps.modeling.services.workflow_inference import (
     regressions_by_id,
 )
 
-SHUTDOWN_LOSS_KIND = "hvac_shutdown_loss"
+SHUTDOWN_LOSS_KIND = "hvac_shutdown_loss"  # 关机首次失标工作流用途标识
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ async def resolve_active_shutdown_model(
         targets = await load_targets(session, model.id, timezone)
         if targets is None:
             continue
-        shutdown_map = _shutdown_versions_of(targets)
+        shutdown_map = shutdown_versions_of(targets)
         if shutdown_map:
             return ActiveShutdownModel(
                 model_id=model.id,
@@ -78,6 +78,40 @@ async def resolve_active_shutdown_model(
                 bindings_snapshot=snapshot_bindings(shutdown_map),
             )
     return None
+
+
+async def record_shutdown_model_history(
+    session: AsyncSession,
+    room_id: uuid.UUID,
+    *,
+    model_id: uuid.UUID | None,
+    snapshot: list[dict[str, object]],
+    actor: str,
+    effective_at: datetime | None = None,
+) -> RoomShutdownModelHistory | None:
+    """关机生效模型或绑定快照发生变化时追加一条时间线记录。
+
+    Args: session, room_id, model_id, snapshot, actor, effective_at。
+    """
+    latest = await room_shutdown_model_history_crud.latest(session, room_id)
+    if latest is None and model_id is None:
+        return None
+    if (
+        latest is not None
+        and latest.model_id == model_id
+        and latest.bindings_json == snapshot
+    ):
+        return None
+    row = RoomShutdownModelHistory(
+        room_id=room_id,
+        effective_at=effective_at or utcnow(),
+        model_id=model_id,
+        bindings_json=snapshot,
+        updated_by=actor,
+    )
+    session.add(row)
+    await session.flush()
+    return row
 
 
 async def sync_room_shutdown_model_history(
@@ -98,25 +132,14 @@ async def sync_room_shutdown_model_history(
         if resolved is not None
         else await _current_state(session, room_id, timezone)
     )
-    latest = await room_shutdown_model_history_crud.latest(session, room_id)
-    if latest is None and model_id is None:
-        return None
-    if (
-        latest is not None
-        and latest.model_id == model_id
-        and latest.bindings_json == snapshot
-    ):
-        return None
-    row = RoomShutdownModelHistory(
-        room_id=room_id,
-        effective_at=effective_at or utcnow(),
+    return await record_shutdown_model_history(
+        session,
+        room_id,
         model_id=model_id,
-        bindings_json=snapshot,
-        updated_by=actor,
+        snapshot=snapshot,
+        actor=actor,
+        effective_at=effective_at,
     )
-    session.add(row)
-    await session.flush()
-    return row
 
 
 async def seed_missing_shutdown_room_histories(
@@ -149,6 +172,7 @@ async def seed_missing_shutdown_room_histories(
 async def _current_state(
     session: AsyncSession, room_id: uuid.UUID, timezone: str | None
 ) -> tuple[uuid.UUID | None, list[dict[str, object]]]:
+    """解析房间当前生效关机模型及绑定快照。Args: session, room_id, timezone。"""
     if timezone is not None:
         active = await resolve_active_shutdown_model(session, room_id, timezone)
         if active is None:
@@ -178,13 +202,13 @@ async def _current_state_from_bindings(
             if includes_startup(model.prediction_mode)
             else None
         )
-        mapping = _mapping_from_rows(shutdown_rows, versions, serving)
+        mapping = shutdown_mapping_from_rows(shutdown_rows, versions, serving)
         if mapping:
             return model.id, snapshot_bindings(mapping)
     return None, []
 
 
-def _mapping_from_rows(
+def shutdown_mapping_from_rows(
     rows: list[workflow_binding.WorkflowBindingRow],
     versions: dict[uuid.UUID, FrozenRegression],
     serving: set[tuple[str, ...]] | None,
@@ -207,9 +231,10 @@ def _mapping_from_rows(
     return found
 
 
-def _shutdown_versions_of(
+def shutdown_versions_of(
     targets: WorkflowTargets,
 ) -> dict[tuple[str, ...], uuid.UUID]:
+    """从工作流目标中提取关机首次失标绑定的作用域版本映射。Args: targets。"""
     return {
         scope: version.id
         for (kind, scope), version in targets.targets.items()
@@ -220,6 +245,10 @@ def _shutdown_versions_of(
 async def _ordered_shutdown_models(
     session: AsyncSession, room_id: uuid.UUID
 ) -> list[AcModel]:
+    """按发布态与最近更新时间降序返回房间关机候选模型。
+
+    Args: session, room_id。
+    """
     models = list(
         (
             await session.scalars(
@@ -251,6 +280,10 @@ async def _ordered_shutdown_models(
 async def _enabled_publications(
     session: AsyncSession, model_ids: list[uuid.UUID]
 ) -> set[uuid.UUID]:
+    """查询指定模型集合中启用了自动发布的模型标识。
+
+    Args: session, model_ids。
+    """
     if not model_ids:
         return set()
     rows = await session.scalars(
@@ -265,6 +298,7 @@ async def _enabled_publications(
 async def _rooms_with_shutdown_models(
     session: AsyncSession,
 ) -> set[uuid.UUID]:
+    """查询所有包含关机预测配置的房间标识集合。Args: session。"""
     rows = await session.execute(
         select(AcModel.room_id, AcModel.prediction_mode)
     )

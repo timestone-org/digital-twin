@@ -46,6 +46,9 @@ from platform_server.apps.hvac.services import (
     ac_model_service,
     ac_workflow_adoption,
 )
+from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
+)
 from platform_server.apps.hvac.services.ac_startup_query import parse_filters
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
@@ -169,8 +172,14 @@ async def _create(
     model, message = await ac_model_service.create_model(
         deps.session, payload, created_by=deps.gate.caller.username
     )
-    await ac_workflow_adoption.apply_versions(
+    configuration = await ac_workflow_adoption.apply_versions(
         deps.session, model, payload, deps.timezone
+    )
+    out = await _present(
+        deps.session,
+        model.id,
+        timezone=deps.timezone,
+        configuration=configuration,
     )
     await commit_before_receipt(deps.session)
     _logger.info(
@@ -182,7 +191,7 @@ async def _create(
     )
     if message is not None:
         deps.dispatcher.after_commit_training(message)
-    return await _present(deps.session, model.id, timezone=deps.timezone)
+    return out
 
 
 @router.get(
@@ -284,14 +293,22 @@ async def _adopt_version(
 
     Args: deps, model_id, payload。
     """
-    await ac_workflow_adoption.update_version(
+    configuration = await ac_workflow_adoption.update_version(
         deps.session,
         model_id,
         payload.version_id,
         deps.timezone,
         deps.gate.caller.username,
+        should_commit=False,
     )
-    return await _present(deps.session, model_id, timezone=deps.timezone)
+    out = await _present(
+        deps.session,
+        model_id,
+        timezone=deps.timezone,
+        configuration=configuration,
+    )
+    await commit_before_receipt(deps.session)
+    return out
 
 
 @router.post(
@@ -330,9 +347,17 @@ async def _retrain(
         model_id,
         training_pipeline_id=payload.training_pipeline_id,
         precomputed_batch_id=payload.precomputed_batch_id,
+        should_commit=False,
+    )
+    out = await _present(deps.session, model_id, timezone=deps.timezone)
+    await commit_before_receipt(deps.session)
+    _logger.info(
+        "ac_model_retrain_requested",
+        "重训已入队",
+        model_id=str(model_id),
     )
     deps.dispatcher.after_commit_training(message)
-    return await _present(deps.session, model_id, timezone=deps.timezone)
+    return out
 
 
 @router.get(
@@ -421,17 +446,28 @@ async def _prediction_page(
 
 
 async def _present(
-    session: AsyncSession, model_id: uuid.UUID, *, timezone: str
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    *,
+    timezone: str,
+    configuration: RoomConfiguration | None = None,
 ) -> AcModelOut:
     """查询单个模型的对外展示数据。
 
-    Args: session, model_id, timezone。
+    Args: session, model_id, timezone, configuration。
     """
     model, room, workshop = await ac_model_service.get_with_refs(
         session, model_id
     )
     stale = await ac_model_query.stale_flags(
-        session, [model], timezone=timezone
+        session,
+        [model],
+        timezone=timezone,
+        configurations=(
+            {model.room_id: configuration}
+            if configuration is not None
+            else None
+        ),
     )
     return ac_model_query.to_model_out(
         model, room, workshop, is_batch_stale=stale[model.id]

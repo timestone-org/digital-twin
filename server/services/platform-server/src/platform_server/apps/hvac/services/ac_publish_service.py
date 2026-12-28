@@ -22,6 +22,7 @@ from platform_server.apps.hvac.errors import (
     PublicationNotFound,
 )
 from platform_server.apps.hvac.models import AcModelPublication
+from platform_server.apps.hvac.prediction_modes import PredictionMode
 from platform_server.apps.hvac.publications import (
     NO_PREDICTION,
     NO_PREDICTION_PREFIX,
@@ -35,22 +36,29 @@ from platform_server.apps.hvac.schemas import (
     RecommendIn,
 )
 from platform_server.apps.hvac.services import (
+    ac_model_service,
     ac_publication_service,
     ac_shutdown_loss,
 )
-from platform_server.apps.hvac.services.ac_live_readings import (
-    fetch_live,
-    load_live_units,
-)
+from platform_server.apps.hvac.services.ac_live_readings import fetch_live
 from platform_server.apps.hvac.services.ac_model_predictor import (
     RecommendResult,
-    recommend_with_workflow,
+    recommend_with_targets,
 )
 from platform_server.apps.hvac.services.ac_publication_service import (
     PublicationView,
 )
+from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
+    load_configuration,
+)
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
-from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
+from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
+from platform_server.apps.hvac.services.ac_workflow import (
+    WorkflowInference,
+    WorkflowTargets,
+    load_targets,
+)
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.opcua import (
     NodeWrite,
@@ -104,6 +112,56 @@ class PublishOutcome:
         return sum(1 for item in self.items if item.is_written)
 
 
+@dataclass(frozen=True)
+class _PublishContext:
+    """单次发布前置短事务加载的发布视图、房间配置与工作流目标。"""
+
+    view: PublicationView
+    serving_sets: tuple[tuple[str, ...], ...]
+    prediction_mode: PredictionMode | None
+    configuration: RoomConfiguration
+    targets: WorkflowTargets | None
+
+
+async def _load_context(
+    database: Sessions,
+    model_id: uuid.UUID,
+    timezone: str,
+) -> _PublishContext:
+    """在单个短事务中加载发布视图、房间配置与工作流目标。
+
+    Args: database, model_id, timezone。
+    """
+    async with database.session() as session:
+        model = await ac_model_service.get_model(session, model_id)
+        view = await ac_publication_service.get_view(
+            session, model_id, model=model
+        )
+        _require_fully_bound(view)
+        configuration = await load_configuration(
+            session,
+            view.room_id,
+            timezone=timezone,
+            rules=ExtractionRules(),
+        )
+        targets = await load_targets(
+            session,
+            model_id,
+            timezone,
+            model=model,
+            configuration=configuration,
+        )
+        serving_sets = tuple(tuple(group) for group in model.serving_sets)
+        prediction_mode = model.prediction_mode
+    return _PublishContext(
+        view=view,
+        serving_sets=serving_sets,
+        prediction_mode=prediction_mode,
+        configuration=configuration,
+        targets=targets,
+    )
+
+
 async def publish_once(
     database: Sessions,
     reader: AcSourceReader,
@@ -116,10 +174,9 @@ async def publish_once(
 
     Args: database, reader, nodes, model_id, inference。
     """
-    async with database.session() as session:
-        view = await ac_publication_service.get_view(session, model_id)
-    _require_fully_bound(view)
-    plan = await _plan(database, reader, view=view, inference=inference)
+    context = await _load_context(database, model_id, reader.timezone)
+    view = context.view
+    plan = await _plan(database, reader, context=context, inference=inference)
     async with asyncio.timeout(15):
         claim = await _claim_current(database, view)
         if claim is None:
@@ -175,24 +232,23 @@ async def _plan(
     database: Sessions,
     reader: AcSourceReader,
     *,
-    view: PublicationView,
+    context: _PublishContext,
     inference: WorkflowInference | None,
 ) -> tuple[PlanItem, ...]:
     """计算本次下发的各点位目标值计划。
 
-    Args: database, reader, view, inference。
+    Args: database, reader, context, inference。
     """
+    view = context.view
     try:
-        async with database.session() as session:
-            units = await load_live_units(session, view.room_id)
-        live = await fetch_live(reader, units)
+        live = await fetch_live(reader, context.configuration.units)
     except AppError as error:
         return _degraded(view, reason=str(error)) + _loss_item(view, None)
-    startup = await _startup_plan(
-        database, view, live, reader.timezone, inference
-    )
+    startup = await _startup_plan(context, live, reader.timezone, inference)
     if view.shutdown_binding is None:
         return startup
+    if context.targets is None:
+        return startup + _loss_item(view, None)
     try:
         loss = await ac_shutdown_loss.predict_live(
             database,
@@ -200,6 +256,7 @@ async def _plan(
             live,
             reader=reader,
             inference=inference,
+            targets=context.targets,
         )
     except AppError:
         loss = None
@@ -224,25 +281,26 @@ def _loss_item(
 
 
 async def _startup_plan(
-    database: Sessions,
-    view: PublicationView,
+    context: _PublishContext,
     live: LiveReadingsOut,
     timezone: str,
     inference: WorkflowInference | None,
 ) -> tuple[PlanItem, ...]:
     """计算开机推荐与组合时长。
 
-    Args: database, view, live, timezone, inference。
+    Args: context, live, timezone, inference。
     """
+    view = context.view
     if view.shutdown_only:
         return ()
     conditions = live_conditions(live)
     if conditions is None:
         return _degraded(view, reason="回看窗没有房间温湿度实测")
     try:
-        result = await recommend_with_workflow(
-            database,
-            view.publication.model_id,
+        result = await recommend_with_targets(
+            context.targets,
+            context.serving_sets,
+            context.prediction_mode,
             conditions,
             timezone=timezone,
             inference=inference,
@@ -507,7 +565,6 @@ async def _remember(
                 return
             row.writing_until = None
             _apply(row, outcome)
-            await session.commit()
     except Exception as error:  # pragma: no cover - 依赖库同时不可用
         _logger.error(
             "ac_publish_heartbeat_unrecorded",

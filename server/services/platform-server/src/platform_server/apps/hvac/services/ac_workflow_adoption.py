@@ -14,13 +14,11 @@ from platform_server.apps.hvac.errors import (
 from platform_server.apps.hvac.models import AcModel
 from platform_server.apps.hvac.schemas import AcModelCreateIn
 from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
     load_configuration,
 )
 from platform_server.apps.hvac.services.ac_room_model_timeline import (
-    sync_room_model_history,
-)
-from platform_server.apps.hvac.services.ac_room_shutdown_model_timeline import (
-    sync_room_shutdown_model_history,
+    sync_all_room_model_histories,
 )
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.ac_workflow import adopt_version
@@ -31,8 +29,8 @@ async def apply_versions(
     model: AcModel,
     payload: AcModelCreateIn,
     timezone: str,
-) -> None:
-    """按创建入参为模型应用初始工作流版本。
+) -> RoomConfiguration | None:
+    """按创建入参为模型应用初始工作流版本并返回已加载房间配置。
 
     Args: session, model, payload, timezone。
     """
@@ -45,7 +43,7 @@ async def apply_versions(
         if version is not None
     ]
     if not pairs:
-        return
+        return None
     configuration = await load_configuration(
         session,
         model.room_id,
@@ -60,12 +58,14 @@ async def apply_versions(
         if binding.kind != expected:
             raise ModelConfigInvalid("工作流版本与所选用途不一致")
     await session.flush()
-    await sync_room_model_history(
-        session, model.room_id, actor=model.created_by, timezone=timezone
+    await sync_all_room_model_histories(
+        session,
+        model.room_id,
+        actor=model.created_by,
+        timezone=timezone,
+        configuration=configuration,
     )
-    await sync_room_shutdown_model_history(
-        session, model.room_id, actor=model.created_by, timezone=timezone
-    )
+    return configuration
 
 
 async def update_version(
@@ -74,10 +74,12 @@ async def update_version(
     version_id: uuid.UUID,
     timezone: str,
     actor: str,
-) -> None:
+    *,
+    should_commit: bool = True,
+) -> RoomConfiguration:
     """为既有模型切换至目标工作流版本并保留其余配置。
 
-    Args: session, model_id, version_id, timezone, actor。
+    Args: session, model_id, version_id, timezone, actor, should_commit。
     """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
@@ -93,10 +95,13 @@ async def update_version(
     )
     await adopt_version(session, model, version_id, configuration, actor)
     await session.flush()
-    await sync_room_model_history(
-        session, model.room_id, actor=actor, timezone=timezone
+    await sync_all_room_model_histories(
+        session,
+        model.room_id,
+        actor=actor,
+        timezone=timezone,
+        configuration=configuration,
     )
-    await sync_room_shutdown_model_history(
-        session, model.room_id, actor=actor, timezone=timezone
-    )
-    await commit_before_receipt(session)
+    if should_commit:
+        await commit_before_receipt(session)
+    return configuration

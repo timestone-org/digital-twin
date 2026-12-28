@@ -98,6 +98,7 @@ class WorkflowTrainer:
                 model.room_id,
                 actor=model.created_by,
                 timezone=timezone,
+                configuration=configuration,
             )
             if rule and rule.last_dispatch_id == message.dispatch_id:
                 rule.last_status = "initialized"

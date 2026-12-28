@@ -3,6 +3,7 @@
 import asyncio
 import math
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from itertools import combinations
@@ -20,7 +21,10 @@ from platform_server.apps.hvac.modeling.evaluation import set_key
 from platform_server.apps.hvac.modeling.features import (
     StartConditions,
 )
-from platform_server.apps.hvac.prediction_modes import require_startup
+from platform_server.apps.hvac.prediction_modes import (
+    PredictionMode,
+    require_startup,
+)
 from platform_server.apps.hvac.schemas import (
     PredictIn,
     PredictReadingsIn,
@@ -118,7 +122,7 @@ async def _serving_context(
     async with sessions.session() as session:
         model = await ac_model_service.get_model(session, model_id)
         require_startup(model.prediction_mode)
-        targets = await load_targets(session, model_id, timezone)
+        targets = await load_targets(session, model_id, timezone, model=model)
         if targets is None:
             raise ModelNotReady("该预测配置尚未绑定可用的开机工作流版本")
         return targets, model.serving_sets
@@ -237,22 +241,25 @@ async def predict_with_workflow(
     )
 
 
-async def recommend_with_workflow(
-    sessions: Sessions,
-    model_id: uuid.UUID,
+async def recommend_with_targets(
+    targets: WorkflowTargets | None,
+    serving_sets: Sequence[Sequence[str]],
+    prediction_mode: PredictionMode | None,
     payload: RecommendIn,
     *,
     timezone: str,
     inference: WorkflowInference | None,
 ) -> RecommendResult:
-    """按工作流预测时长对候选开机组合排序推荐。
+    """使用预加载的工作流目标对候选开机组合排序推荐。
 
-    Args: sessions, model_id, payload, timezone, inference。
+    Args: targets, serving_sets, prediction_mode, payload, timezone, inference。
     """
-    targets, serving = await _serving_context(sessions, model_id, timezone)
+    require_startup(prediction_mode)
+    if targets is None:
+        raise ModelNotReady("该预测配置尚未绑定可用的开机工作流版本")
     at = payload.at or utcnow()
     payload = payload.model_copy(update={"at": at})
-    configured = {tuple(sorted(g)) for g in serving}
+    configured = {tuple(sorted(g)) for g in serving_sets}
     units = sorted(set(payload.comparison_units))
     if not set(units) <= set(targets.configuration.members):
         raise ModelConfigInvalid("比较范围含其他房间的机组")
@@ -278,6 +285,29 @@ async def recommend_with_workflow(
                 [u.unit for u in targets.configuration.units], at, timezone
             )
         ),
+    )
+
+
+async def recommend_with_workflow(
+    sessions: Sessions,
+    model_id: uuid.UUID,
+    payload: RecommendIn,
+    *,
+    timezone: str,
+    inference: WorkflowInference | None,
+) -> RecommendResult:
+    """按工作流预测时长对候选开机组合排序推荐。
+
+    Args: sessions, model_id, payload, timezone, inference。
+    """
+    targets, serving = await _serving_context(sessions, model_id, timezone)
+    return await recommend_with_targets(
+        targets,
+        serving,
+        "startup",
+        payload,
+        timezone=timezone,
+        inference=inference,
     )
 
 
