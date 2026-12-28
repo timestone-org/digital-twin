@@ -1,4 +1,4 @@
-"""停机分析与空调自学习计划的对外形态。"""
+"""关机失标试算与空调自学习计划的对外形态。"""
 
 import uuid
 from datetime import datetime
@@ -14,23 +14,6 @@ from platform_server.apps.hvac.schemas.common import (
     Utc,
     UtcIn,
 )
-
-
-class ShutdownAnalysisOut(OutputModel):
-    """按历史同口径样本给出建议或无法建议的原因。"""
-
-    status: Literal[
-        "recommended",
-        "insufficient_samples",
-        "no_compliance",
-        "no_advance",
-        "incomplete_sources",
-    ]
-    sample_count: int
-    observed_minutes: int | None
-    advance_minutes: int | None
-    recommended_shutdown_at: Utc | None
-    workflow_model_version_id: uuid.UUID | None = None
 
 
 class AcTrainingScheduleIn(InputModel):

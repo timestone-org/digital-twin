@@ -7,10 +7,8 @@ from platform_server.apps.hvac.crud.ac_data import (
     ac_metric_limit_crud,
 )
 from platform_server.apps.hvac.crud.ac_model import (
-    AcModelArtifactCrud,
     AcModelCrud,
     AcModelPredictionCrud,
-    ac_model_artifact_crud,
     ac_model_crud,
     ac_model_prediction_crud,
 )
@@ -76,7 +74,6 @@ from platform_server.apps.hvac.crud.workshop import (
 __all__ = [
     "AcDataBindingCrud",
     "AcMetricLimitCrud",
-    "AcModelArtifactCrud",
     "AcModelCrud",
     "AcModelPredictionCrud",
     "AcModelPublicationCrud",
@@ -103,7 +100,6 @@ __all__ = [
     "WorkshopCrud",
     "ac_data_binding_crud",
     "ac_metric_limit_crud",
-    "ac_model_artifact_crud",
     "ac_model_crud",
     "ac_model_prediction_crud",
     "ac_model_publication_crud",

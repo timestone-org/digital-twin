@@ -4,7 +4,11 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from integration.legacy_hvac.shutdown_analysis import analyze
+from integration.legacy_hvac.shutdown_analysis import (
+    ShutdownObserver,
+    analyze,
+    observe_shutdowns,
+)
 
 from platform_server.apps.hvac.rooms import (
     METRIC_FAN_FREQUENCY,
@@ -14,10 +18,6 @@ from platform_server.apps.hvac.rooms import (
     RoomUnit,
 )
 from platform_server.apps.hvac.seasons import WinterPeriod
-from platform_server.apps.hvac.services.ac_shutdown_analysis import (
-    ShutdownObserver,
-    observe_shutdowns,
-)
 from platform_server.apps.hvac.services.ac_source_reader import SourceRow
 from platform_server.apps.hvac.services.ac_startup_frames import build_frames
 from platform_server.apps.hvac.services.ac_startup_rules import Frame

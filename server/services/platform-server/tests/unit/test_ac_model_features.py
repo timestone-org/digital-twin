@@ -5,11 +5,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
+from integration.legacy_hvac.training import build_matrix
 
 from platform_server.apps.hvac.modeling.features import (
     EpisodeSample,
     StartConditions,
-    build_matrix,
     build_row,
     feature_names,
     instant_compliance,
