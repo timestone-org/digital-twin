@@ -7,7 +7,6 @@ from platform_server.apps.collect.services import (
     plan_service,
     point_frames,
     point_service,
-    runtime_param_face,
     source_service,
 )
 from platform_server.apps.collect.services.command_bus import CommandBus
@@ -66,6 +65,5 @@ __all__ = [
     "point_frames",
     "point_service",
     "read_point_specs",
-    "runtime_param_face",
     "source_service",
 ]

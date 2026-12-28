@@ -1,15 +1,15 @@
 """运行参数的查询、更新、重置与有效值计算服务。"""
 
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
-from lib.db import acquire_tx_lock, dialect_name_of
+from lib.db import acquire_tx_lock
 from lib.errors import FieldError, ValidationFailed
 from lib.logging import get_logger
 from platform_server.apps.runtime_params.catalog import (
@@ -37,6 +37,9 @@ from platform_server.apps.runtime_params.schemas import (
 from platform_server.settings import DB_SCHEMA, Settings
 
 _logger = get_logger("platform.runtime_params")
+
+# 存在跨字段或预算约束的运行参数分组集合
+_CROSS_FIELD_SECTIONS: frozenset[str] = frozenset({"modeling", "hvac"})
 
 
 @dataclass(frozen=True)
@@ -78,9 +81,16 @@ def require_in_scope(section: str, scope: tuple[str, ...]) -> None:
 
     Args: section, scope。
     """
-    if section not in scope:
+    _resolve_specs(section, scope)
+
+
+def _resolve_specs(
+    section: str, scope: tuple[str, ...] | None
+) -> tuple[ParamSpec, ...]:
+    """校验分组范围并返回该分组的全部参数规格。Args: section, scope。"""
+    if scope is not None and section not in scope:
         raise RuntimeParamUnknown(f"没有名为「{section}」的运行参数分组")
-    require_specs(section)
+    return require_specs(section)
 
 
 async def section_items(
@@ -105,44 +115,123 @@ async def write_section(
     section: str,
     payload: RuntimeParamWriteIn,
     caller: CallerContext,
+    scope: tuple[str, ...] | None = None,
+    on_committed: Callable[[], Awaitable[None]] | None = None,
 ) -> list[RuntimeParamOut]:
     """更新指定分组内的参数值，未指定的参数保持不变。
 
-    Args: session, settings, section, payload, caller。
+    Args: session, settings, section, payload, caller, scope, on_committed。
     """
-    require_specs(section)
-    await _check_patch(session, settings, section, payload)
-    actor = str(caller.user_id)
-    actor_name = _account_name(caller, actor)
-    updated_at = await override_crud.write_time(session)
+    specs = _resolve_specs(section, scope)
+    spec_by_key = {spec.key: spec for spec in specs}
+    cleaned = _validate_patch(spec_by_key, payload.values)
+    if section in MODULE_ROUTES:
+        await _lock_group(session, section)
     stored = await stored_rows(session, section)
-    for key, given in payload.values.items():
-        spec = require_spec(section, key)
-        value = validated(spec, given)
-        if value == spec.read(settings):
-            await override_crud.remove(session, section=section, key=key)
-            continue
-        current = effective_of(spec, settings=settings, row=stored.get(key))
-        await override_crud.upsert(
-            session,
-            OverrideWrite(
-                section=section,
-                key=key,
-                value=value,
-                previous=current.value,
-                actor=actor,
-                actor_name=actor_name,
-                updated_at=updated_at,
-            ),
-        )
+    if section in _CROSS_FIELD_SECTIONS:
+        merged = {
+            spec.key: effective_of(
+                spec, settings=settings, row=stored.get(spec.key)
+            ).value
+            for spec in specs
+        }
+        merged.update(cleaned)
+        _apply(settings, merged)
+    await _persist_writes(
+        session,
+        settings=settings,
+        section=section,
+        spec_by_key=spec_by_key,
+        cleaned=cleaned,
+        stored=stored,
+        caller=caller,
+    )
     await session.flush()
+    state = [
+        to_param_out(spec, settings=settings, row=stored.get(spec.key))
+        for spec in specs
+    ]
     _logger.info(
         "runtime_params_updated",
         "运行参数已更新",
         section=section,
-        keys=sorted(payload.values),
+        keys=sorted(cleaned),
     )
-    return await section_items(session, settings=settings, section=section)
+    if on_committed is not None:
+        await session.commit()
+        await on_committed()
+    return state
+
+
+def _validate_patch(
+    spec_by_key: Mapping[str, ParamSpec],
+    values: Mapping[str, ParamValue],
+) -> dict[str, ParamValue]:
+    """校验本次提交的参数键与取值，返回通过校验的键值映射。
+
+    Args: spec_by_key, values。
+    """
+    cleaned: dict[str, ParamValue] = {}
+    for key, given in values.items():
+        spec = spec_by_key.get(key)
+        if spec is None:
+            raise RuntimeParamUnknown(f"运行参数目录里没有「{key}」这一项")
+        cleaned[key] = validated(spec, given)
+    return cleaned
+
+
+def _override_row(write: OverrideWrite) -> RuntimeParamOverride:
+    """按覆盖写入快照构造对应的内存覆盖行对象。Args: write。"""
+    name_at = write.updated_at if write.actor_name is not None else None
+    return RuntimeParamOverride(
+        section=write.section,
+        key=write.key,
+        value_json=write.value,
+        previous_value_json=write.previous,
+        updated_by=write.actor,
+        updated_by_name=write.actor_name,
+        updated_by_name_at=name_at,
+        updated_at=write.updated_at,
+    )
+
+
+async def _persist_writes(
+    session: AsyncSession,
+    *,
+    settings: Settings,
+    section: str,
+    spec_by_key: Mapping[str, ParamSpec],
+    cleaned: Mapping[str, ParamValue],
+    stored: dict[str, RuntimeParamOverride],
+    caller: CallerContext,
+) -> None:
+    """将已校验的参数变更写入或清除覆盖表，并同步更新内存映射。
+
+    Args: session, settings, section, spec_by_key, cleaned, stored, caller。
+    """
+    actor = str(caller.user_id)
+    actor_name = _account_name(caller, actor)
+    updated_at: datetime | None = None
+    for key, value in cleaned.items():
+        spec = spec_by_key[key]
+        if value == spec.read(settings):
+            await override_crud.remove(session, section=section, key=key)
+            stored.pop(key, None)
+            continue
+        if updated_at is None:
+            updated_at = await override_crud.write_time(session)
+        current = effective_of(spec, settings=settings, row=stored.get(key))
+        write = OverrideWrite(
+            section=section,
+            key=key,
+            value=value,
+            previous=current.value,
+            actor=actor,
+            actor_name=actor_name,
+            updated_at=updated_at,
+        )
+        await override_crud.upsert(session, write)
+        stored[key] = _override_row(write)
 
 
 def _account_name(caller: CallerContext, actor: str) -> str | None:
@@ -156,18 +245,24 @@ def _account_name(caller: CallerContext, actor: str) -> str | None:
 
 
 async def reset_section(
-    session: AsyncSession, *, settings: Settings, section: str, actor: str
+    session: AsyncSession,
+    *,
+    settings: Settings,
+    section: str,
+    actor: str,
+    scope: tuple[str, ...] | None = None,
+    on_committed: Callable[[], Awaitable[None]] | None = None,
 ) -> list[RuntimeParamOut]:
     """清除指定分组的覆盖值，使其恢复为默认配置。
 
-    Args: session, settings, section, actor。
+    Args: session, settings, section, actor, scope, on_committed。
     """
-    require_specs(section)
+    specs = _resolve_specs(section, scope)
     if section in MODULE_ROUTES:
         await _lock_group(session, section)
-    removed = len(await stored_rows(session, section))
-    await override_crud.remove_section(session, section)
+    removed = await override_crud.remove_section(session, section)
     await session.flush()
+    state = [to_param_out(spec, settings=settings, row=None) for spec in specs]
     _logger.info(
         "runtime_params_reset",
         "运行参数已恢复默认",
@@ -175,7 +270,10 @@ async def reset_section(
         removed=removed,
         actor=actor,
     )
-    return await section_items(session, settings=settings, section=section)
+    if on_committed is not None:
+        await session.commit()
+        await on_committed()
+    return state
 
 
 async def effective_values(
@@ -376,37 +474,11 @@ def _rejected(spec: ParamSpec, code: str, message: str) -> ValidationFailed:
     )
 
 
-async def _check_patch(
-    session: AsyncSession,
-    settings: Settings,
-    section: str,
-    payload: RuntimeParamWriteIn,
-) -> None:
-    """在需要交叉校验的分组上校验合并后的参数组合。
-
-    Args: session, settings, section, payload。
-    """
-    if section in MODULE_ROUTES:
-        await _lock_group(session, section)
-        current_values = await effective_values(
-            session, settings=settings, section=section
-        )
-        for key, given in payload.values.items():
-            current_values[key] = validated(require_spec(section, key), given)
-        _apply(settings, current_values)
-
-
 async def _lock_group(session: AsyncSession, section: str) -> None:
     """对指定参数分组加事务级互斥保护以串行化变更校验。
 
     Args: session, section。
     """
-    if dialect_name_of(session) == "postgresql":
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(38191, hashtext(:section))"),
-            {"section": section},
-        )
-        return
     await acquire_tx_lock(
         session,
         f"platform:runtime-params:{section}",
