@@ -1,10 +1,11 @@
 """管理列表游标的范围绑定及稳定分页。"""
 
+from __future__ import annotations
+
 import hashlib
 import uuid
 from datetime import datetime
-
-from pydantic import BaseModel
+from typing import Protocol
 
 from lib.errors import ValidationFailed
 from lib.web import CursorPage, Page, decode_cursor, encode_cursor
@@ -13,6 +14,20 @@ from platform_server.apps.modeling.schemas.management import (
     ManagementListQuery,
     VersionListQuery,
 )
+
+
+class CursorItem(Protocol):
+    """定义支持游标分页锚点提取的列表条目协议。"""
+
+    @property
+    def id(self) -> uuid.UUID:
+        """返回条目的唯一标识。"""
+        ...
+
+    @property
+    def created_at(self) -> datetime:
+        """返回条目的创建时间。"""
+        ...
 
 
 def query_fingerprint(query: ManagementListQuery, resource: str) -> str:
@@ -47,7 +62,33 @@ def read_cursor(
         ) from error
 
 
-def paginate[ItemT: BaseModel](
+def cursor_page[ItemT: CursorItem](
+    items: list[ItemT],
+    query: ManagementListQuery,
+    resource: str,
+) -> CursorPage[ItemT]:
+    """按游标模式截取单页条目并编码续页游标。
+
+    Args: items, query, resource。
+    """
+    has_more = len(items) > query.limit
+    selected = items[: query.limit]
+    next_cursor = None
+    if has_more:
+        final = selected[-1]
+        next_cursor = encode_cursor(
+            {
+                "scope": query_fingerprint(query, resource),
+                "created_at": final.created_at.isoformat(
+                    timespec="microseconds"
+                ),
+                "id": str(final.id),
+            }
+        )
+    return CursorPage(items=selected, next=next_cursor, has_more=has_more)
+
+
+def paginate[ItemT: CursorItem](
     items: list[ItemT],
     total: int,
     query: ManagementListQuery,
@@ -59,22 +100,4 @@ def paginate[ItemT: BaseModel](
     """
     if query.pagination == "page":
         return Page(items=items, page=query.page, size=query.size, total=total)
-    has_more = len(items) > query.limit
-    selected = items[: query.limit]
-    next_cursor = None
-    if has_more and selected:
-        final = selected[-1]
-        moment = getattr(final, "created_at", None)
-        identity = getattr(final, "id", None)
-        if not isinstance(moment, datetime) or not isinstance(
-            identity, uuid.UUID
-        ):
-            raise ValueError("游标条目缺少时间与标识")
-        next_cursor = encode_cursor(
-            {
-                "scope": query_fingerprint(query, resource),
-                "created_at": moment.isoformat(timespec="microseconds"),
-                "id": str(identity),
-            }
-        )
-    return CursorPage(items=selected, next=next_cursor, has_more=has_more)
+    return cursor_page(items, query, resource)

@@ -25,6 +25,7 @@ from platform_server.apps.modeling.schemas.template import ModelingInstanceOut
 from platform_server.apps.modeling.services import deployment_service
 from platform_server.apps.modeling.services.instance_service import to_instance
 from platform_server.apps.modeling.services.management_cursor import (
+    cursor_page,
     paginate,
     read_cursor,
 )
@@ -146,10 +147,7 @@ async def list_version_deployments(
         session, [row.id for row in rows]
     )
     items = deployment_service.present_for_version(rows, version, keys)
-    result = paginate(items, 0, query, resource)
-    if not isinstance(result, CursorPage):
-        raise RuntimeError("版本关联部署使用游标分页")
-    return result
+    return cursor_page(items, query, resource)
 
 
 async def list_deployments(
