@@ -6,10 +6,10 @@
 
 import math
 import uuid
-from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,8 +28,14 @@ from platform_server.apps.hvac.models import (
     AcShutdownEpisode,
     AcShutdownPrediction,
 )
-from platform_server.apps.hvac.services.ac_model_timeline_snapshot import (
-    TimelineSnapshot,
+from platform_server.apps.hvac.services._prediction_pipeline_base import (
+    ScoreTarget,
+    TimelinePlanSpec,
+    build_active_score_targets,
+    normalize_episode_key,
+    persist_new_prediction_rows,
+    plan_from_timeline,
+    resolve_extraction_predictions,
 )
 from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
@@ -47,10 +53,6 @@ from platform_server.apps.hvac.services.ac_shutdown_rules import (
 )
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
-from platform_server.apps.hvac.startups import (
-    PREDICTION_SOURCE_BACKFILLED,
-    PREDICTION_SOURCE_RECORDED,
-)
 from platform_server.apps.modeling.services.jsonshape import as_dict
 from platform_server.apps.modeling.services.workflow_inference import (
     FrozenRegression,
@@ -58,7 +60,7 @@ from platform_server.apps.modeling.services.workflow_inference import (
 )
 
 _logger = get_logger("platform.hvac.shutdown_predictions")
-_MAX_LOSS_MINUTES = 14 * 24 * 60
+_MAX_LOSS_MINUTES = 14 * 24 * 60  # 首次失标预测有效时长上限（14 天）
 
 
 type ShutdownEpisodeInput = ShutdownEpisode | AcShutdownEpisode
@@ -85,18 +87,12 @@ class ResolvedShutdownPrediction:
     is_new: bool = False
 
 
-@dataclass(frozen=True)
-class _ScoreTarget:
-    key: PredictionKey
-    episode: ShutdownEpisodeInput
-    model_id: uuid.UUID | None
-    version: FrozenRegression
-    source: str
-
-
 def shutdown_episode_key(episode: ShutdownEpisodeInput) -> PredictionKey:
-    """规范化关机事件自然键 `(started_at, sorted running_set)`。"""
-    return (episode.started_at, tuple(sorted(episode.running_set)))
+    """规范化关机事件自然键 `(started_at, sorted running_set)`。
+
+    Args: episode。
+    """
+    return normalize_episode_key(episode)
 
 
 def to_shutdown_prediction_row(
@@ -118,6 +114,36 @@ def to_shutdown_prediction_row(
     )
 
 
+def _from_stored_shutdown_prediction(
+    stored: AcShutdownPrediction,
+) -> ResolvedShutdownPrediction:
+    """将持久留存关机预测行转换为不可变解析结果。Args: stored。"""
+    return ResolvedShutdownPrediction(
+        predicted_loss_minutes=stored.predicted_loss_minutes,
+        predicted_model_id=stored.predicted_model_id,
+        predicted_model_version_id=stored.predicted_model_version_id,
+        prediction_source=stored.prediction_source,
+        predicted_at=stored.predicted_at,
+        is_new=False,
+    )
+
+
+def _log_scoring_failed(
+    room_id: uuid.UUID, episode_count: int, error: Exception
+) -> None:
+    """记录关机事件预测推理降级告警日志。
+
+    Args: room_id, episode_count, error。
+    """
+    _logger.warning(
+        "ac_shutdown_prediction_scoring_failed",
+        "关机事件预测计算失败，本批事件继续落库并保留空预测",
+        room_id=str(room_id),
+        episode_count=episode_count,
+        error_type=type(error).__name__,
+    )
+
+
 async def persist_new_shutdown_predictions(
     session: AsyncSession,
     room_id: uuid.UUID,
@@ -127,13 +153,14 @@ async def persist_new_shutdown_predictions(
 
     Args: session, room_id, predictions。
     """
-    rows = [
-        to_shutdown_prediction_row(room_id, key, item)
-        for key, item in predictions.items()
-        if item.is_new
-    ]
-    if rows:
-        await ac_shutdown_prediction_crud.upsert_many(session, rows)
+    await persist_new_prediction_rows(
+        session,
+        room_id,
+        predictions,
+        is_new=lambda item: item.is_new,
+        to_row=to_shutdown_prediction_row,
+        upsert_many=ac_shutdown_prediction_crud.upsert_many,
+    )
 
 
 async def resolve_shutdown_for_extraction(
@@ -145,27 +172,39 @@ async def resolve_shutdown_for_extraction(
 
     Args: sessions, context, episodes。
     """
-    if not episodes:
-        return {}
-    existing, pending = await _plan_from_timeline(
-        sessions, context.room_id, episodes
+    plan_spec = TimelinePlanSpec(
+        map_saved=ac_shutdown_prediction_crud.map_by_room_moments,
+        list_history=room_shutdown_model_history_crud.list_by_room,
+        parse_row=parse_shutdown_snapshot,
+        from_stored=_from_stored_shutdown_prediction,
+        load_versions=regressions_by_id,
     )
-    if not pending or context.inference is None:
-        return existing
-    try:
-        scored = await _score_targets(
-            context.inference, context.configuration, pending
+
+    async def plan(
+        items: Sequence[ShutdownEpisodeInput],
+    ) -> tuple[
+        dict[PredictionKey, ResolvedShutdownPrediction],
+        list[ScoreTarget[ShutdownEpisodeInput]],
+    ]:
+        """按留存表与关机时间线规划待推理事件。Args: items。"""
+        return await plan_from_timeline(
+            sessions, context.room_id, items, plan_spec
         )
-    except Exception as error:
-        _logger.warning(
-            "ac_shutdown_prediction_scoring_failed",
-            "关机事件预测计算失败，本批事件继续落库并保留空预测",
-            room_id=str(context.room_id),
-            episode_count=len(pending),
-            error_type=type(error).__name__,
-        )
-        return existing
-    return {**existing, **scored}
+
+    inference = context.inference
+    score_fn = (
+        None
+        if inference is None
+        else partial(_score_targets, inference, context.configuration)
+    )
+
+    return await resolve_extraction_predictions(
+        room_id=context.room_id,
+        episodes=episodes,
+        plan=plan,
+        score=score_fn,
+        on_scoring_failed=_log_scoring_failed,
+    )
 
 
 async def score_shutdown_with_active_versions(
@@ -178,26 +217,12 @@ async def score_shutdown_with_active_versions(
 
     Args: inference, active, episodes。
     """
-    versions = {
-        scope: version
-        for (kind, scope), version in active.targets.targets.items()
-        if kind == SHUTDOWN_LOSS_KIND
-    }
-    targets: list[_ScoreTarget] = []
-    for episode in episodes:
-        key = shutdown_episode_key(episode)
-        version = versions.get(key[1]) or versions.get(())
-        if version is None:
-            continue
-        targets.append(
-            _ScoreTarget(
-                key=key,
-                episode=episode,
-                model_id=active.model_id,
-                version=version,
-                source=PREDICTION_SOURCE_BACKFILLED,
-            )
-        )
+    targets = build_active_score_targets(
+        active.model_id,
+        active.targets,
+        episodes,
+        kind=SHUTDOWN_LOSS_KIND,
+    )
     if not targets:
         return {}
     return await _score_targets(
@@ -205,94 +230,15 @@ async def score_shutdown_with_active_versions(
     )
 
 
-async def _plan_from_timeline(
-    sessions: Sessions,
-    room_id: uuid.UUID,
-    episodes: Sequence[ShutdownEpisodeInput],
-) -> tuple[dict[PredictionKey, ResolvedShutdownPrediction], list[_ScoreTarget]]:
-    moments = [episode.started_at for episode in episodes]
-    async with sessions.session() as session:
-        saved = await ac_shutdown_prediction_crud.map_by_room_moments(
-            session, room_id, moments
-        )
-        history = [
-            parse_shutdown_snapshot(row)
-            for row in await room_shutdown_model_history_crud.list_by_room(
-                session, room_id
-            )
-        ]
-        resolved, needed = _match_saved_and_timeline(episodes, saved, history)
-        version_ids = {version_id for _, _, _, version_id in needed}
-        versions = (
-            await regressions_by_id(session, version_ids) if version_ids else {}
-        )
-    targets = [
-        _ScoreTarget(
-            key=key,
-            episode=episode,
-            model_id=model_id,
-            version=versions[version_id],
-            source=PREDICTION_SOURCE_RECORDED,
-        )
-        for key, episode, model_id, version_id in needed
-        if version_id in versions
-    ]
-    return resolved, targets
-
-
-def _match_saved_and_timeline(
-    episodes: Sequence[ShutdownEpisodeInput],
-    saved: dict[PredictionKey, AcShutdownPrediction],
-    history: Sequence[TimelineSnapshot],
-) -> tuple[
-    dict[PredictionKey, ResolvedShutdownPrediction],
-    list[
-        tuple[PredictionKey, ShutdownEpisodeInput, uuid.UUID | None, uuid.UUID]
-    ],
-]:
-    resolved: dict[PredictionKey, ResolvedShutdownPrediction] = {}
-    needed: list[
-        tuple[PredictionKey, ShutdownEpisodeInput, uuid.UUID | None, uuid.UUID]
-    ] = []
-    stamps = [entry.effective_at for entry in history]
-    for episode in episodes:
-        key = shutdown_episode_key(episode)
-        stored = saved.get(key)
-        if stored is not None:
-            resolved[key] = ResolvedShutdownPrediction(
-                predicted_loss_minutes=stored.predicted_loss_minutes,
-                predicted_model_id=stored.predicted_model_id,
-                predicted_model_version_id=stored.predicted_model_version_id,
-                prediction_source=stored.prediction_source,
-                predicted_at=stored.predicted_at,
-                is_new=False,
-            )
-            continue
-        matched = _active_at(history, stamps, episode.started_at)
-        if matched is None:
-            continue
-        version_id = matched.version_for(key[1])
-        if version_id is not None:
-            needed.append((key, episode, matched.model_id, version_id))
-    return resolved, needed
-
-
-def _active_at(
-    history: Sequence[TimelineSnapshot],
-    stamps: Sequence[datetime],
-    at: datetime,
-) -> TimelineSnapshot | None:
-    index = bisect_right(stamps, at) - 1
-    if index < 0:
-        return None
-    return history[index]
-
-
 async def _score_targets(
     inference: WorkflowInference,
     configuration: RoomConfiguration,
-    targets: Sequence[_ScoreTarget],
+    targets: Sequence[ScoreTarget[ShutdownEpisodeInput]],
 ) -> dict[PredictionKey, ResolvedShutdownPrediction]:
+    """逐条校验停前工况与趋势并计算首次失标预测时长。
+
+    Args: inference, configuration, targets。
+    """
     members = set(configuration.members)
     results: dict[PredictionKey, ResolvedShutdownPrediction] = {}
     now = utcnow()
@@ -316,8 +262,12 @@ async def _score_targets(
 async def _score_one(
     inference: WorkflowInference,
     configuration: RoomConfiguration,
-    item: _ScoreTarget,
+    item: ScoreTarget[ShutdownEpisodeInput],
 ) -> float | None:
+    """对单条关机事件校验实测完整度、即时失标与趋势后推理。
+
+    Args: inference, configuration, item。
+    """
     episode = item.episode
     if not all(
         has_shutdown_readings(episode.readings.get(serial, {}))
@@ -357,5 +307,6 @@ async def _score_one(
 
 
 def _needs_trend(version: FrozenRegression) -> bool:
+    """判断冻结回归版本是否要求停机前五分钟趋势特征。Args: version。"""
     source = as_dict(version.serving.get("hvac_source"))
     return source.get("input_mode") == "trend_5m"
