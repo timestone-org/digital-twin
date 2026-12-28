@@ -44,7 +44,6 @@ from platform_server.apps.dashboard.services.drafts import (
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
-    build_snapshot_document,
     load_state,
     node_drafts,
     record_snapshot,
@@ -286,7 +285,6 @@ async def apply_batch_bindings(
     ]
     if not writable:
         raise ValidationFailed("未解析出任何待写入的绑定条目")
-    pre_doc = build_snapshot_document(dashboard, state)
     raise_if_invalid(
         await collect_issues(
             nodes=node_drafts(state.nodes),
@@ -302,7 +300,6 @@ async def apply_batch_bindings(
         source_action="pre_edit",
         label="批量绑点前自动备份",
         created_by=caller_id,
-        document=pre_doc,
     )
     created_count, updated_count = _persist_bindings(session, state, writable)
     bump_version(dashboard)

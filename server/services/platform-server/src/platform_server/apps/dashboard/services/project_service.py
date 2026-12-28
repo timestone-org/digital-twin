@@ -90,7 +90,7 @@ async def create_project(
     project_crud.add(session, project)
     await session.flush()
     _logger.info("project_created", "项目已创建", project_id=str(project.id))
-    return await _present(session, project)
+    return to_project_out(project, dashboard_count=0)
 
 
 async def update_project(

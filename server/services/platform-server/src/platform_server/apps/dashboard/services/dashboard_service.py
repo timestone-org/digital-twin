@@ -38,6 +38,7 @@ from platform_server.apps.dashboard.services.project_service import (
     require_project,
 )
 from platform_server.apps.dashboard.services.state import (
+    DashboardState,
     binding_drafts,
     load_state,
     node_drafts,
@@ -125,7 +126,7 @@ async def create_dashboard(
     _logger.info(
         "dashboard_created", "大屏已创建", dashboard_id=str(dashboard.id)
     )
-    return await present_dashboard(session, dashboard)
+    return to_dashboard_out(dashboard, nodes=[])
 
 
 async def update_dashboard(
@@ -156,7 +157,7 @@ async def update_dashboard(
     _logger.info(
         "dashboard_updated", "大屏已更新", dashboard_id=str(dashboard.id)
     )
-    return await present_dashboard(session, dashboard)
+    return present_loaded_dashboard(dashboard, state)
 
 
 async def delete_dashboard(
@@ -260,6 +261,22 @@ def bump_version(dashboard: Dashboard) -> None:
     dashboard.row_version += 1
 
 
+def present_loaded_dashboard(
+    dashboard: Dashboard, state: DashboardState
+) -> DashboardOut:
+    """将已加载的大屏及其节点绑定状态组装为对外响应。
+
+    Args: dashboard, state。
+    """
+    return to_dashboard_out(
+        dashboard,
+        nodes=[
+            to_node_out(node, bindings=state.bindings_of(node.id))
+            for node in state.nodes
+        ],
+    )
+
+
 async def present_dashboard(
     session: AsyncSession, dashboard: Dashboard
 ) -> DashboardOut:
@@ -268,10 +285,4 @@ async def present_dashboard(
     Args: session, dashboard。
     """
     state = await load_state(session, dashboard.id)
-    return to_dashboard_out(
-        dashboard,
-        nodes=[
-            to_node_out(node, bindings=state.bindings_of(node.id))
-            for node in state.nodes
-        ],
-    )
+    return present_loaded_dashboard(dashboard, state)

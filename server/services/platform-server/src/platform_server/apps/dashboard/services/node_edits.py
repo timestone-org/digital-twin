@@ -16,7 +16,11 @@ from platform_server.apps.dashboard.crud.edit_receipts import (
     find_receipt,
 )
 from platform_server.apps.dashboard.errors import NodeNotFound
-from platform_server.apps.dashboard.models import DashboardBinding, EditReceipt
+from platform_server.apps.dashboard.models import (
+    DashboardBinding,
+    DashboardNode,
+    EditReceipt,
+)
 from platform_server.apps.dashboard.schemas.node_edits import (
     EditBatch,
     EditReceiptOut,
@@ -38,6 +42,7 @@ from platform_server.apps.dashboard.services.edit_values import (
 )
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 from platform_server.apps.dashboard.services.state import (
+    DashboardState,
     build_snapshot_document,
     load_state,
     record_snapshot,
@@ -136,7 +141,9 @@ async def apply_edits(
     require_version(dashboard, batch.expected_version)
     pre_state = await load_state(session, dashboard.id)
     pre_document = build_snapshot_document(dashboard, pre_state)
-    changed = await _apply_targets(session, identity.dashboard, batch, catalog)
+    changed = await _apply_targets(
+        session, identity.dashboard, batch, catalog, pre_state=pre_state
+    )
     if changed:
         record_snapshot(
             session,
@@ -184,18 +191,21 @@ def _json_equal(left: object, right: object) -> bool:
     return left == right
 
 
-async def _apply_targets(
+async def _load_edit_targets(
     session: AsyncSession,
     dashboard_id: UUID,
-    batch: EditBatch,
-    catalog: ModuleCatalog,
-) -> list[UUID]:
-    """校验目标节点并应用批量配置与几何属性修改。
+    ids: list[UUID],
+    pre_state: DashboardState | None,
+) -> tuple[dict[UUID, DashboardNode], dict[UUID, list[DashboardBinding]]]:
+    """解析编辑目标节点及其需要重映射保护的绑定集合。
 
-    Args: session, dashboard_id, batch, catalog。
+    Args: session, dashboard_id, ids, pre_state。
     """
-    ids = [e.node_id for e in batch.edits]
-    nodes = await edit_targets(session, dashboard_id, ids)
+    if pre_state is None:
+        nodes = await edit_targets(session, dashboard_id, ids)
+    else:
+        id_set = set(ids)
+        nodes = {node.id: node for node in pre_state.nodes if node.id in id_set}
     if len(nodes) != len(ids):
         raise NodeNotFound("修改目标不在此大屏内")
     remap_ids = [
@@ -205,8 +215,31 @@ async def _apply_targets(
     ]
     bindings_by_node: dict[UUID, list[DashboardBinding]] = {}
     if remap_ids:
-        for binding in await binding_crud.list_by_nodes(session, remap_ids):
-            bindings_by_node.setdefault(binding.node_id, []).append(binding)
+        if pre_state is None:
+            for binding in await binding_crud.list_by_nodes(session, remap_ids):
+                bindings_by_node.setdefault(binding.node_id, []).append(binding)
+        else:
+            for node_id in remap_ids:
+                bindings_by_node[node_id] = pre_state.bindings_of(node_id)
+    return nodes, bindings_by_node
+
+
+async def _apply_targets(
+    session: AsyncSession,
+    dashboard_id: UUID,
+    batch: EditBatch,
+    catalog: ModuleCatalog,
+    *,
+    pre_state: DashboardState | None = None,
+) -> list[UUID]:
+    """校验目标节点并应用批量配置与几何属性修改。
+
+    Args: session, dashboard_id, batch, catalog, pre_state。
+    """
+    ids = [e.node_id for e in batch.edits]
+    nodes, bindings_by_node = await _load_edit_targets(
+        session, dashboard_id, ids, pre_state
+    )
     changed: list[UUID] = []
     for edit in batch.edits:
         node = nodes[edit.node_id]

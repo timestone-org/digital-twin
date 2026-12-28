@@ -19,14 +19,12 @@ from platform_server.apps.dashboard.schemas.p2_runtime import (
     InteractionVerifyOut,
     VerifyInteractionsIn,
 )
+from platform_server.apps.dashboard.schemas.snapshot import CandidateCheckIn
 from platform_server.apps.dashboard.services import candidate_check
 from platform_server.apps.dashboard.services.dashboard_service import (
     require_dashboard,
 )
-from platform_server.apps.dashboard.services.state import (
-    build_snapshot_document,
-    load_state,
-)
+from platform_server.apps.dashboard.services.state import load_state
 from platform_server.apps.dashboard.services.validation import ValidationContext
 
 _BLOCKED_STEP_REASONS: dict[str, str] = {  # 隔离环境下禁止执行的非只读动作原因
@@ -427,9 +425,10 @@ async def verify_interactions(
     warnings: list[str] = []
     if payload.candidate is not None:
         doc_source = "candidate_in_memory"
-        check_out = await candidate_check.check_candidate(
+        check_out = await candidate_check.check_loaded_candidate(
             session,
-            dashboard_id=dashboard.id,
+            dashboard=dashboard,
+            state=state,
             payload=payload.candidate,
             context=context,
         )
@@ -437,19 +436,11 @@ async def verify_interactions(
             warnings.append(
                 f"候选修改存在 {len(check_out.blocking_issues)} 项阻断问题"
             )
-        doc = _candidate_doc(dashboard, state, payload.candidate)
-    else:
-        doc = build_snapshot_document(dashboard, state)
-    initial_vis = {
-        str(node["id"]): bool(node.get("is_visible", True))
-        for node in cast(list[dict[str, Any]], doc.get("nodes") or [])
-    }
+    initial_vis = {str(node.id): bool(node.is_visible) for node in state.nodes}
     sim = _SimState(
         initial_visible=dict(initial_vis),
         visible=dict(initial_vis),
-        rules=_extract_rules(
-            cast(dict[str, Any], doc.get("chrome_json") or {})
-        ),
+        rules=_extract_rules(_candidate_chrome(dashboard, payload.candidate)),
     )
     results: list[InteractionStepOut] = []
     for step_index, step in enumerate(payload.steps):
@@ -469,15 +460,17 @@ async def verify_interactions(
     )
 
 
-def _candidate_doc(
-    dashboard: Dashboard, state: Any, candidate_in: Any
-) -> dict[str, Any]:
-    """将候选修改中的外观联动覆盖到内存快照文档，不写入数据库。
+def _candidate_chrome(
+    dashboard: Dashboard, candidate: CandidateCheckIn | None
+) -> Mapping[str, Any]:
+    """解析隔离交互验证使用的外观联动配置。
 
-    Args: dashboard, state, candidate_in。
+    Args: dashboard, candidate。
     """
-    doc = build_snapshot_document(dashboard, state)
-    patch = getattr(candidate_in, "dashboard", None)
-    if patch is not None and getattr(patch, "chrome_json", None) is not None:
-        doc["chrome_json"] = dict(patch.chrome_json)
-    return doc
+    if (
+        candidate is not None
+        and candidate.dashboard is not None
+        and candidate.dashboard.chrome_json is not None
+    ):
+        return candidate.dashboard.chrome_json
+    return dashboard.chrome_json or {}

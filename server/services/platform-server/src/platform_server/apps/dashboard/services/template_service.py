@@ -26,7 +26,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     require_dashboard,
 )
 from platform_server.apps.dashboard.services.transfer_service import (
-    export_dashboard,
+    export_loaded_dashboard,
     import_dashboard,
 )
 from platform_server.apps.dashboard.services.validation import (
@@ -75,7 +75,7 @@ async def create_template(
     Args: session, payload。
     """
     source = await require_dashboard(session, payload.source_dashboard_id)
-    document = await export_dashboard(session, dashboard_id=source.id)
+    document = await export_loaded_dashboard(session, dashboard=source)
     stored = await thumbnail_crud.get(session, source.id)
     template = DashboardTemplate(
         name=payload.name,
@@ -93,7 +93,7 @@ async def create_template(
         template_id=str(template.id),
         source_dashboard_id=str(source.id),
     )
-    return to_template_out(template)
+    return to_template_out(template, payload=document)
 
 
 async def delete_template(
@@ -179,10 +179,14 @@ def to_summary_out(template: DashboardTemplate) -> TemplateSummaryOut:
     return TemplateSummaryOut.model_validate(template)
 
 
-def to_template_out(template: DashboardTemplate) -> TemplateOut:
+def to_template_out(
+    template: DashboardTemplate,
+    *,
+    payload: DashboardExportOut | None = None,
+) -> TemplateOut:
     """将模板实体转换为详情响应对象。
 
-    Args: template。
+    Args: template, payload。
     """
     return TemplateOut(
         id=template.id,
@@ -193,5 +197,5 @@ def to_template_out(template: DashboardTemplate) -> TemplateOut:
         source_project_id=template.source_project_id,
         created_at=template.created_at,
         updated_at=template.updated_at,
-        payload=package_of(template),
+        payload=package_of(template) if payload is None else payload,
     )
