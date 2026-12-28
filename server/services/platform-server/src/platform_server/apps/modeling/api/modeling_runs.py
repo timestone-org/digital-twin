@@ -22,7 +22,6 @@ from platform_server.apps.modeling.catalog import (
     MODELING_VIEW,
 )
 from platform_server.apps.modeling.deps import (
-    WriteGate,
     get_instance_write_context,
     get_object_store,
     get_publish_context,
@@ -72,7 +71,7 @@ router = APIRouter(
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-WriteDep = Annotated[WriteGate, Depends(get_instance_write_context)]
+WriteDep = Annotated[DurableModelingGate, Depends(get_instance_write_context)]
 PublishDep = Annotated[DurableModelingGate, Depends(get_publish_context)]
 PublicationDep = Annotated[
     PublicationContext, Depends(get_run_publication_context)
@@ -157,18 +156,17 @@ async def confirm_deletion(
 @router.delete("/{run_id}", status_code=204, summary="删除训练记录与未使用模型")
 async def delete_run(
     run_id: uuid.UUID,
-    session: SessionDep,
     write: PublishDep,
     store: StoreDep,
 ) -> Response:
     """删除运行记录及其关联的未使用模型。
 
-    Args: run_id, session, write, store。
+    Args: run_id, write, store。
     """
     await write.run_once(
         endpoint=f"modeling.delete_run.{run_id}",
         model=CommandResourceOut,
-        action=lambda: run_deletion.delete_run(session, run_id, store),
+        action=lambda: run_deletion.delete_run(write.session, run_id, store),
     )
     return Response(status_code=204)
 
@@ -216,15 +214,13 @@ async def get_operator_results(
     response_model=ApiResponse[RunOut],
     summary="取消运行",
 )
-async def cancel_run(
-    run_id: uuid.UUID, session: SessionDep, write: WriteDep
-) -> ApiResponse[RunOut]:
-    """请求取消指定运行任务。Args: run_id, session, write。"""
+async def cancel_run(run_id: uuid.UUID, write: WriteDep) -> ApiResponse[RunOut]:
+    """请求取消指定运行任务。Args: run_id, write。"""
     return canvas_ok(
         await write.run_once(
             endpoint=f"modeling.cancel_run.{run_id}",
             model=RunOut,
-            action=lambda: run_service.cancel_run(session, run_id),
+            action=lambda: run_service.cancel_run(write.session, run_id),
         )
     )
 

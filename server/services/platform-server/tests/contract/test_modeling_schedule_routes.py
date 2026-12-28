@@ -14,10 +14,6 @@ from platform_server.apps.modeling.api import (
     modeling_schedules,
     modeling_templates,
 )
-from platform_server.apps.modeling.configuration_deps import (
-    ConfigurationWriteContext,
-)
-from platform_server.apps.modeling.deps import WriteGate
 from platform_server.apps.modeling.models.template import ModelingTemplate
 from platform_server.apps.modeling.services import template_service
 from platform_server.apps.modeling.services.pipeline_service import Actor
@@ -82,15 +78,13 @@ async def test_template_delete_returns_idempotent_success_or_reference_conflict(
         AsyncMock(side_effect=[False, True]),
     )
     session = Mock(spec=AsyncSession)
-    write = ConfigurationWriteContext(
-        Mock(spec=WriteGate), Actor("tester", "测试员")
-    )
+    actor = Actor("tester", "测试员")
     app = FastAPI()
     app.include_router(modeling_templates.router)
     register_exception_handlers(app)
     app.dependency_overrides[modeling_templates.get_session] = lambda: session
-    app.dependency_overrides[modeling_templates.get_template_write] = (
-        lambda: write
+    app.dependency_overrides[modeling_templates.get_manage_actor] = (
+        lambda: actor
     )
 
     async with httpx.AsyncClient(

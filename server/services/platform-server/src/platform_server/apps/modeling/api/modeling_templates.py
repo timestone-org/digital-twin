@@ -15,10 +15,10 @@ from platform_server.apps.modeling.api.canvas_format import (
 from platform_server.apps.modeling.catalog import MODELING_VIEW
 from platform_server.apps.modeling.configuration_deps import (
     ConfigurationWriteContext,
+    get_manage_actor,
     get_template_write,
 )
 from platform_server.apps.modeling.deps import (
-    WriteGate,
     get_durable_manage_context,
     get_session,
     require,
@@ -33,6 +33,9 @@ from platform_server.apps.modeling.schemas.template import (
     ModelingWorkflowCreateIn,
 )
 from platform_server.apps.modeling.services import template_service
+from platform_server.apps.modeling.services.command_gate import (
+    DurableModelingGate,
+)
 from platform_server.apps.modeling.services.pipeline_service import Actor
 from platform_server.apps.modeling.services.task_replay import (
     TaskCommand,
@@ -48,8 +51,13 @@ router = APIRouter(
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-ManageDep = Annotated[ConfigurationWriteContext, Depends(get_template_write)]
-WorkflowDep = Annotated[WriteGate, Depends(get_durable_manage_context)]
+TemplateWriteDep = Annotated[
+    ConfigurationWriteContext, Depends(get_template_write)
+]
+ManageActorDep = Annotated[Actor, Depends(get_manage_actor)]
+WorkflowDep = Annotated[
+    DurableModelingGate, Depends(get_durable_manage_context)
+]
 
 
 @router.get(
@@ -74,7 +82,7 @@ async def create_template(
     payload: ModelingTemplateCreateIn,
     session: SessionDep,
     response: Response,
-    write: ManageDep,
+    write: TemplateWriteDep,
 ) -> ApiResponse[ModelingTemplateOut]:
     """发布新的建模模板。Args: payload, session, response, write。"""
     command = TaskCommand(
@@ -111,20 +119,18 @@ async def get_template(
 async def create_workflow(
     template_id: uuid.UUID,
     payload: ModelingWorkflowCreateIn,
-    session: SessionDep,
     response: Response,
     write: WorkflowDep,
 ) -> ApiResponse[PipelineOut]:
     """基于模板创建新的工作流。
 
-    Args: template_id, payload, session, response, write。
+    Args: template_id, payload, response, write。
     """
-    actor = Actor(str(write.caller.user_id), write.caller.username)
     result = await write.run_once(
         endpoint=f"modeling.create_workflow_from_template.{template_id}",
         model=PipelineOut,
         action=lambda: template_service.create_workflow(
-            session, template_id, payload, actor
+            write.session, template_id, payload, write.actor
         ),
     )
     response.headers["Location"] = (
@@ -154,12 +160,12 @@ async def update_template(
     template_id: uuid.UUID,
     payload: ModelingTemplateUpdateIn,
     session: SessionDep,
-    write: ManageDep,
+    actor: ManageActorDep,
 ) -> ApiResponse[ModelingTemplateOut]:
-    """启停或更新指定建模模板。Args: template_id, payload, session, write。"""
+    """启停或更新指定建模模板。Args: template_id, payload, session, actor。"""
     return ok(
         await template_service.update_template(
-            session, template_id, payload, write.actor
+            session, template_id, payload, actor
         )
     )
 
@@ -171,7 +177,7 @@ async def update_template(
     summary="删除工作流模板",
 )
 async def delete_template(
-    template_id: uuid.UUID, session: SessionDep, write: ManageDep
+    template_id: uuid.UUID, session: SessionDep, actor: ManageActorDep
 ) -> None:
-    """删除指定工作流模板。Args: template_id, session, write。"""
-    await template_service.delete_template(session, template_id, write.actor)
+    """删除指定工作流模板。Args: template_id, session, actor。"""
+    await template_service.delete_template(session, template_id, actor)

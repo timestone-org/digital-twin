@@ -53,14 +53,16 @@ async def list_folders(
     summary="创建模型文件夹",
 )
 async def create_folder(
-    payload: ModelVersionFolderIn, session: SessionDep, write: PublishDep
+    payload: ModelVersionFolderIn, write: PublishDep
 ) -> ApiResponse[ModelVersionFolderOut]:
-    """创建模型版本文件夹。Args: payload, session, write。"""
+    """创建模型版本文件夹。Args: payload, write。"""
     return ok(
         await write.run_once(
             endpoint="modeling.create_model_folder",
             model=ModelVersionFolderOut,
-            action=lambda: model_folder.create_folder(session, payload.name),
+            action=lambda: model_folder.create_folder(
+                write.session, payload.name
+            ),
         )
     )
 
@@ -73,16 +75,15 @@ async def create_folder(
 async def rename_folder(
     folder_id: uuid.UUID,
     payload: ModelVersionFolderIn,
-    session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelVersionFolderOut]:
-    """重命名模型版本文件夹。Args: folder_id, payload, session, write。"""
+    """重命名模型版本文件夹。Args: folder_id, payload, write。"""
     return ok(
         await write.run_once(
             endpoint=f"modeling.rename_model_folder.{folder_id}",
             model=ModelVersionFolderOut,
             action=lambda: model_folder.rename_folder(
-                session, folder_id, payload.name
+                write.session, folder_id, payload.name
             ),
         )
     )

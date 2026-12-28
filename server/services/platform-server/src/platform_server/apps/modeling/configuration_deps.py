@@ -5,52 +5,44 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from lib.auth import CallerContext
 from platform_server.apps.modeling.deps import (
     WriteGate,
-    get_instance_write_context,
     get_manage_context,
-    get_publish_context,
+    require_modeling_manage,
 )
 from platform_server.apps.modeling.services.pipeline_service import Actor
 
 
 @dataclass(frozen=True)
 class ConfigurationWriteContext:
-    """模板或实例配置写入的上下文信息。"""
+    """模板发布写入的上下文信息。"""
 
     gate: WriteGate
     actor: Actor
 
 
-def _context(request: Request, gate: WriteGate) -> ConfigurationWriteContext:
-    """组装配置写入上下文。Args: request, gate。"""
-    return ConfigurationWriteContext(
-        gate=gate,
-        actor=Actor(
-            user_id=str(gate.caller.user_id),
-            name=gate.caller.username,
-            source_ip=request.client.host if request.client else None,
-        ),
+def _actor_from(request: Request, caller: CallerContext) -> Actor:
+    """从请求来源与调用者构造操作人信息。Args: request, caller。"""
+    return Actor(
+        user_id=str(caller.user_id),
+        name=caller.username,
+        source_ip=request.client.host if request.client else None,
     )
+
+
+def get_manage_actor(
+    request: Request,
+    caller: Annotated[CallerContext, Depends(require_modeling_manage)],
+) -> Actor:
+    """提供带来源地址的模板管理写操作人身份。Args: request, caller。"""
+    return _actor_from(request, caller)
 
 
 def get_template_write(
     request: Request, gate: Annotated[WriteGate, Depends(get_manage_context)]
 ) -> ConfigurationWriteContext:
     """提供模板写操作上下文。Args: request, gate。"""
-    return _context(request, gate)
-
-
-def get_instance_write(
-    request: Request,
-    gate: Annotated[WriteGate, Depends(get_instance_write_context)],
-) -> ConfigurationWriteContext:
-    """提供实例写操作上下文。Args: request, gate。"""
-    return _context(request, gate)
-
-
-def get_instance_publish(
-    request: Request, gate: Annotated[WriteGate, Depends(get_publish_context)]
-) -> ConfigurationWriteContext:
-    """提供实例发布操作上下文。Args: request, gate。"""
-    return _context(request, gate)
+    return ConfigurationWriteContext(
+        gate=gate, actor=_actor_from(request, gate.caller)
+    )

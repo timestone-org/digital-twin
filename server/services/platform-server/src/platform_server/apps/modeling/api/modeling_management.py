@@ -10,12 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.auth import CallerContext
 from lib.web import ApiResponse, CursorPage, ok
 from platform_server.apps.modeling.catalog import MODELING_VIEW
-from platform_server.apps.modeling.configuration_deps import (
-    ConfigurationWriteContext,
-    get_instance_publish,
-    get_instance_write,
+from platform_server.apps.modeling.deps import (
+    get_instance_write_context,
+    get_publish_context,
+    get_session,
+    require,
 )
-from platform_server.apps.modeling.deps import get_session, require
 from platform_server.apps.modeling.schemas.deployment import ModelDeploymentOut
 from platform_server.apps.modeling.schemas.management import (
     ArchiveIn,
@@ -31,13 +31,16 @@ from platform_server.apps.modeling.services import (
     management_queries,
     management_state,
 )
+from platform_server.apps.modeling.services.command_gate import (
+    DurableModelingGate,
+)
 from platform_server.settings import API_PREFIX
 
 router = APIRouter(prefix=API_PREFIX, tags=["modeling-management"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-WriteDep = Annotated[ConfigurationWriteContext, Depends(get_instance_write)]
-PublishDep = Annotated[ConfigurationWriteContext, Depends(get_instance_publish)]
+WriteDep = Annotated[DurableModelingGate, Depends(get_instance_write_context)]
+PublishDep = Annotated[DurableModelingGate, Depends(get_publish_context)]
 
 
 @router.post(
@@ -47,16 +50,19 @@ PublishDep = Annotated[ConfigurationWriteContext, Depends(get_instance_publish)]
 async def archive_instance(
     instance_id: uuid.UUID,
     payload: ArchiveIn,
-    session: SessionDep,
     write: WriteDep,
 ) -> ApiResponse[ModelingInstanceOut]:
-    """归档指定模型实例。Args: instance_id, payload, session, write。"""
+    """归档指定模型实例。Args: instance_id, payload, write。"""
     return ok(
-        await write.gate.run_once(
+        await write.run_once(
             endpoint=f"modeling.archive_instance.{instance_id}",
             model=ModelingInstanceOut,
             action=lambda: management_state.set_instance_archive(
-                session, instance_id, payload, write.actor, datetime.now(UTC)
+                write.session,
+                instance_id,
+                payload,
+                write.actor,
+                datetime.now(UTC),
             ),
         )
     )
@@ -69,16 +75,15 @@ async def archive_instance(
 async def restore_instance(
     instance_id: uuid.UUID,
     payload: ArchiveIn,
-    session: SessionDep,
     write: WriteDep,
 ) -> ApiResponse[ModelingInstanceOut]:
-    """恢复已归档的模型实例。Args: instance_id, payload, session, write。"""
+    """恢复已归档的模型实例。Args: instance_id, payload, write。"""
     return ok(
-        await write.gate.run_once(
+        await write.run_once(
             endpoint=f"modeling.restore_instance.{instance_id}",
             model=ModelingInstanceOut,
             action=lambda: management_state.set_instance_archive(
-                session, instance_id, payload, write.actor, None
+                write.session, instance_id, payload, write.actor, None
             ),
         )
     )
@@ -89,15 +94,15 @@ async def restore_instance(
     response_model=ApiResponse[ModelVersionOut],
 )
 async def archive_version(
-    version_id: uuid.UUID, session: SessionDep, write: PublishDep
+    version_id: uuid.UUID, write: PublishDep
 ) -> ApiResponse[ModelVersionOut]:
-    """归档指定模型版本。Args: version_id, session, write。"""
+    """归档指定模型版本。Args: version_id, write。"""
     return ok(
-        await write.gate.run_once(
+        await write.run_once(
             endpoint=f"modeling.archive_version.{version_id}",
             model=ModelVersionOut,
             action=lambda: management_state.set_version_archive(
-                session, version_id, write.actor, datetime.now(UTC)
+                write.session, version_id, write.actor, datetime.now(UTC)
             ),
         )
     )
@@ -108,15 +113,15 @@ async def archive_version(
     response_model=ApiResponse[ModelVersionOut],
 )
 async def restore_version(
-    version_id: uuid.UUID, session: SessionDep, write: PublishDep
+    version_id: uuid.UUID, write: PublishDep
 ) -> ApiResponse[ModelVersionOut]:
-    """恢复已归档的模型版本。Args: version_id, session, write。"""
+    """恢复已归档的模型版本。Args: version_id, write。"""
     return ok(
-        await write.gate.run_once(
+        await write.run_once(
             endpoint=f"modeling.restore_version.{version_id}",
             model=ModelVersionOut,
             action=lambda: management_state.set_version_archive(
-                session, version_id, write.actor, None
+                write.session, version_id, write.actor, None
             ),
         )
     )
@@ -129,16 +134,15 @@ async def restore_version(
 async def switch_deployment(
     deployment_id: uuid.UUID,
     payload: DeploymentSwitchIn,
-    session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelDeploymentOut]:
-    """切换部署指向的模型版本。Args: deployment_id, payload, session, write。"""
+    """切换部署指向的模型版本。Args: deployment_id, payload, write。"""
     return ok(
-        await write.gate.run_once(
+        await write.run_once(
             endpoint=f"modeling.switch_deployment.{deployment_id}",
             model=ModelDeploymentOut,
             action=lambda: deployment_switch.switch_deployment(
-                session, deployment_id, payload, write.actor
+                write.session, deployment_id, payload, write.actor
             ),
         )
     )
@@ -151,16 +155,15 @@ async def switch_deployment(
 async def rollback_deployment(
     deployment_id: uuid.UUID,
     payload: DeploymentRollbackIn,
-    session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelDeploymentOut]:
-    """回滚部署至历史模型版本。Args: deployment_id, payload, session, write。"""
+    """回滚部署至历史模型版本。Args: deployment_id, payload, write。"""
     return ok(
-        await write.gate.run_once(
+        await write.run_once(
             endpoint=f"modeling.rollback_deployment.{deployment_id}",
             model=ModelDeploymentOut,
             action=lambda: deployment_switch.rollback_deployment(
-                session, deployment_id, payload, write.actor
+                write.session, deployment_id, payload, write.actor
             ),
         )
     )

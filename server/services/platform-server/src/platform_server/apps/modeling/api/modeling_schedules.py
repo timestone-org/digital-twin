@@ -8,8 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.modeling.catalog import MODELING_RUN, MODELING_VIEW
-from platform_server.apps.modeling.deps import get_session, require
+from platform_server.apps.modeling.catalog import MODELING_VIEW
+from platform_server.apps.modeling.deps import (
+    get_session,
+    require,
+    require_modeling_run,
+)
 from platform_server.apps.modeling.schemas.schedule import (
     ModelingScheduleIn,
     ModelingScheduleOut,
@@ -22,7 +26,7 @@ router = APIRouter(
 )
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
-RunDep = Annotated[CallerContext, Depends(require(MODELING_RUN))]
+RunDep = Annotated[CallerContext, Depends(require_modeling_run)]
 
 
 @router.get(

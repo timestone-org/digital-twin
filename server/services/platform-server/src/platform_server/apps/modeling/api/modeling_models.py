@@ -16,7 +16,6 @@ from platform_server.apps.modeling.catalog import (
     MODELING_VIEW,
 )
 from platform_server.apps.modeling.deps import (
-    WriteGate,
     get_object_store,
     get_publish_context,
     get_run_publication_context,
@@ -169,19 +168,18 @@ async def get_version(
 async def update_version_metadata(
     version_id: uuid.UUID,
     payload: ModelVersionUpdateIn,
-    session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelVersionOut]:
     """更新模型版本展示信息与所属文件夹。
 
-    Args: version_id, payload, session, write。
+    Args: version_id, payload, write。
     """
     return ok(
         await write.run_once(
             endpoint=f"modeling.update_version.{version_id}",
             model=ModelVersionOut,
             action=lambda: model_service.update_version_metadata(
-                session, version_id=version_id, payload=payload
+                write.session, version_id=version_id, payload=payload
             ),
         )
     )
@@ -220,17 +218,16 @@ async def confirm_deletion(
 )
 async def retire_version(
     version_id: uuid.UUID,
-    session: SessionDep,
     write: PublishDep,
     response: Response,
     store: StoreDep,
 ) -> None:
-    """退役指定模型版本。Args: version_id, session, write, response, store。"""
+    """退役指定模型版本。Args: version_id, write, response, store。"""
     await write.run_once(
         endpoint=f"modeling.retire_version.{version_id}",
         model=CommandResourceOut,
         action=lambda: model_service.retire_version_command(
-            session, version_id, store
+            write.session, version_id, store
         ),
     )
     response.status_code = status.HTTP_204_NO_CONTENT
@@ -258,21 +255,20 @@ async def list_bindings(
 )
 async def create_binding(
     payload: ModelBindingCreateIn,
-    session: SessionDep,
     response: Response,
     write: PublishDep,
 ) -> ApiResponse[ModelBindingOut]:
     """创建模型版本与公式条目的绑定。
 
-    Args: payload, session, response, write。
+    Args: payload, response, write。
     """
     created = await model_service.bind(
-        session,
+        write.session,
         draft=BindingDraft(
             fx_code=payload.fx_code,
             model_version_id=payload.model_version_id,
         ),
-        actor=_actor(write),
+        actor=write.actor,
     )
     response.status_code = status.HTTP_201_CREATED
     return ok(created)
@@ -286,16 +282,18 @@ async def create_binding(
 async def update_binding(
     binding_id: uuid.UUID,
     payload: ModelBindingUpdateIn,
-    session: SessionDep,
     write: PublishDep,
 ) -> ApiResponse[ModelBindingImpactOut]:
     """切换绑定版本或启停状态并返回影响范围。
 
-    Args: binding_id, payload, session, write。
+    Args: binding_id, payload, write。
     """
     return ok(
         await model_service.update_binding(
-            session, binding_id=binding_id, payload=payload, actor=_actor(write)
+            write.session,
+            binding_id=binding_id,
+            payload=payload,
+            actor=write.actor,
         )
     )
 
@@ -305,14 +303,7 @@ async def update_binding(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="删除绑定",
 )
-async def remove_binding(
-    binding_id: uuid.UUID, session: SessionDep, write: PublishDep
-) -> Response:
-    """删除指定的模型公式绑定。Args: binding_id, session, write。"""
-    await delete_binding(session, binding_id, _actor(write))
+async def remove_binding(binding_id: uuid.UUID, write: PublishDep) -> Response:
+    """删除指定的模型公式绑定。Args: binding_id, write。"""
+    await delete_binding(write.session, binding_id, write.actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-def _actor(write: WriteGate) -> Actor:
-    """提取当前写操作者身份信息。Args: write。"""
-    return Actor(user_id=str(write.caller.user_id), name=write.caller.username)

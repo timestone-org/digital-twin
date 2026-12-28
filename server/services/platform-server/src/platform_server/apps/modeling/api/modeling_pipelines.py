@@ -22,6 +22,7 @@ from platform_server.apps.modeling.deps import (
     get_run_context,
     get_session,
     require,
+    require_modeling_manage,
 )
 from platform_server.apps.modeling.schemas import (
     GraphCheckIn,
@@ -64,12 +65,15 @@ router = APIRouter(
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(MODELING_VIEW))]
+ManageCallerDep = Annotated[CallerContext, Depends(require_modeling_manage)]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 DurableManageDep = Annotated[
     DurableModelingGate, Depends(get_durable_manage_context)
 ]
 RunDep = Annotated[RunContext, Depends(get_run_context)]
-RunWriteDep = Annotated[WriteGate, Depends(get_instance_write_context)]
+RunWriteDep = Annotated[
+    DurableModelingGate, Depends(get_instance_write_context)
+]
 
 
 @router.get(
@@ -102,7 +106,11 @@ async def create_pipeline(
         endpoint="modeling.create_pipeline",
         model=PipelineOut,
         action=lambda: pipeline_service.create_pipeline(
-            session, payload=payload, actor=_actor(write)
+            session,
+            payload=payload,
+            actor=Actor(
+                user_id=str(write.caller.user_id), name=write.caller.username
+            ),
         ),
     )
     return canvas_ok(created)
@@ -149,9 +157,9 @@ async def update_pipeline(
     pipeline_id: uuid.UUID,
     payload: PipelineUpdateIn,
     session: SessionDep,
-    _write: ManageDep,
+    _caller: ManageCallerDep,
 ) -> ApiResponse[PipelineOut]:
-    """保存流水线更新内容。Args: pipeline_id, payload, session, _write。"""
+    """保存流水线更新内容。Args: pipeline_id, payload, session, _caller。"""
     return ok(
         await pipeline_service.update_pipeline(
             session, pipeline_id=pipeline_id, payload=payload
@@ -191,10 +199,14 @@ async def confirm_deletion(
     summary="删除流水线",
 )
 async def delete_pipeline(
-    pipeline_id: uuid.UUID, session: SessionDep, write: ManageDep
+    pipeline_id: uuid.UUID, session: SessionDep, caller: ManageCallerDep
 ) -> Response:
-    """删除指定流水线。Args: pipeline_id, session, write。"""
-    await pipeline_service.delete_pipeline(session, pipeline_id, _actor(write))
+    """删除指定流水线。Args: pipeline_id, session, caller。"""
+    await pipeline_service.delete_pipeline(
+        session,
+        pipeline_id,
+        Actor(user_id=str(caller.user_id), name=caller.username),
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -206,12 +218,12 @@ async def delete_pipeline(
 async def validate_pipeline(
     pipeline_id: uuid.UUID,
     session: SessionDep,
-    _write: ManageDep,
+    _caller: ManageCallerDep,
     payload: GraphCheckIn | None = None,
 ) -> ApiResponse[GraphCheckOut]:
     """校验指定流水线或请求体中的图定义。
 
-    Args: pipeline_id, session, _write, payload。
+    Args: pipeline_id, session, _caller, payload。
     """
     return ok(
         await pipeline_service.check_pipeline(
@@ -231,24 +243,21 @@ async def validate_pipeline(
 async def start_run(
     pipeline_id: uuid.UUID,
     payload: RunStartIn,
-    session: SessionDep,
     context: RunDep,
     write: RunWriteDep,
 ) -> ApiResponse[RunOut]:
     """发起一次流水线运行任务。
 
-    Args: pipeline_id, payload, session, context, write。
+    Args: pipeline_id, payload, context, write。
     """
     run = await write.run_once(
         endpoint=f"modeling.run_pipeline.{pipeline_id}",
         model=RunOut,
         action=lambda: run_service.start_run(
-            session, pipeline_id=pipeline_id, payload=payload, context=context
+            write.session,
+            pipeline_id=pipeline_id,
+            payload=payload,
+            context=context,
         ),
     )
     return canvas_ok(run)
-
-
-def _actor(write: WriteGate) -> Actor:
-    """提取当前写操作者身份信息。Args: write。"""
-    return Actor(user_id=str(write.caller.user_id), name=write.caller.username)
