@@ -67,6 +67,7 @@ from platform_server.apps.dashboard.services import (
     thumbnail_service,
     twin2d_layout_service,
     twin2d_pipe_service,
+    twin2d_style_service,
     twin3d_service,
 )
 from platform_server.container import Container
@@ -501,7 +502,7 @@ async def test_authoring_and_twin2d_routes_pass_catalog_and_gate_cleanly(
         twin2d_layout_service, "align_twin2d_prims", _fake_simple
     )
     monkeypatch.setattr(
-        twin2d_layout_service, "manage_twin2d_styles", _fake_simple
+        twin2d_style_service, "manage_twin2d_styles", _fake_simple
     )
     monkeypatch.setattr(
         twin2d_pipe_service, "manage_twin2d_pipes", _fake_simple

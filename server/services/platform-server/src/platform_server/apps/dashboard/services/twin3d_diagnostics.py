@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from platform_server.apps.dashboard.schemas.twin3d_ops import Twin3dIssueOut
+from platform_server.apps.dashboard.services._json_helpers import dict_items
 
 _MAX_ASSEMBLY_DEPTH = 4  # 部件父子装配建议最大深度
 _MIN_FLOW_STOPS = 2  # 能量流有效锚点最少数量
@@ -19,17 +20,6 @@ _ENTITY_ID_SECTIONS = (  # 需检查重复 id 的 3D 顶层实体节
     "arrows",
     "flows",
 )
-
-
-def _dict_items(raw: object) -> list[dict[str, Any]]:
-    """从未知 JSON 字段安全提取字典条目列表。Args: raw。"""
-    if not isinstance(raw, list):
-        return []
-    return [
-        cast(dict[str, Any], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-    ]
 
 
 def _dict_of(raw: object) -> dict[str, Any]:
@@ -70,19 +60,19 @@ def _duplicate_ids(
 def _duplicate_field_keys(twin: Mapping[str, Any]) -> list[Twin3dIssueOut]:
     """检测信息牌字段与部件详情字段内的重复 key。Args: twin。"""
     issues: list[Twin3dIssueOut] = []
-    for index, panel in enumerate(_dict_items(twin.get("panels"))):
+    for index, panel in enumerate(dict_items(twin.get("panels"))):
         pid = str(panel.get("id") or "")
         _collect_dup_keys(
-            _dict_items(panel.get("fields")),
+            dict_items(panel.get("fields")),
             pid,
             f"panels[{index}].fields",
             issues,
         )
-    for index, part in enumerate(_dict_items(twin.get("parts"))):
+    for index, part in enumerate(dict_items(twin.get("parts"))):
         pid = str(part.get("id") or "")
         detail = _dict_of(part.get("detail"))
         _collect_dup_keys(
-            _dict_items(detail.get("fields")),
+            dict_items(detail.get("fields")),
             pid,
             f"parts[{index}].detail.fields",
             issues,
@@ -234,7 +224,7 @@ def _check_part_refs_and_tint(
         )
     tint = _dict_of(part.get("tint"))
     if tint.get("mode") == "stops":
-        stops = _dict_items(tint.get("stops"))
+        stops = dict_items(tint.get("stops"))
         if not stops:
             issues.append(
                 Twin3dIssueOut(
@@ -309,7 +299,7 @@ def _check_refs_and_flows(
                 detail="已启用漫游但可用视点不足两个",
             )
         )
-    for index, anchor in enumerate(_dict_items(twin.get("anchors"))):
+    for index, anchor in enumerate(dict_items(twin.get("anchors"))):
         detail_part = str(anchor.get("detailPartId") or "")
         if detail_part and detail_part not in part_ids:
             issues.append(
@@ -334,7 +324,7 @@ def _check_panel_and_flow_issues(
 
     Args: twin, camera_ids, anchor_ids, issues。
     """
-    for index, panel in enumerate(_dict_items(twin.get("panels"))):
+    for index, panel in enumerate(dict_items(twin.get("panels"))):
         pid = str(panel.get("id") or "")
         anchor_id = str(panel.get("anchorId") or "")
         if anchor_id and anchor_id not in anchor_ids:
@@ -356,7 +346,7 @@ def _check_panel_and_flow_issues(
                         detail=f"信息牌引用的视点 {cam_id} 已不存在",
                     )
                 )
-        for slot_index, fld in enumerate(_dict_items(panel.get("fields"))):
+        for slot_index, fld in enumerate(dict_items(panel.get("fields"))):
             low = fld.get("min")
             high = fld.get("max")
             if (
@@ -373,7 +363,7 @@ def _check_panel_and_flow_issues(
                         detail=f"信息牌量程上限 {high} 不大于下限 {low}",
                     )
                 )
-    for index, flow in enumerate(_dict_items(twin.get("flows"))):
+    for index, flow in enumerate(dict_items(twin.get("flows"))):
         fid = str(flow.get("id") or "")
         stops = _str_list(flow.get("pathAnchors"))
         valid_stops = 0
@@ -409,7 +399,7 @@ def _check_model_effect_issues(twin: Mapping[str, Any]) -> list[Twin3dIssueOut]:
     effect = _dict_of(model.get("effect"))
     enabled = bool(effect.get("enabled"))
     effect_id = str(effect.get("effectId") or "")
-    variables = _dict_items(effect.get("variables"))
+    variables = dict_items(effect.get("variables"))
     issues: list[Twin3dIssueOut] = []
     if not asset and (enabled or effect_id or variables):
         issues.append(
@@ -458,10 +448,10 @@ def _check_model_effect_issues(twin: Mapping[str, Any]) -> list[Twin3dIssueOut]:
 
 def collect_twin3d_issues(twin: Mapping[str, Any]) -> list[Twin3dIssueOut]:
     """汇总 3D 孪生子文档中的全部重复标识、失效引用与区间异常。Args: twin。"""
-    parts = _dict_items(twin.get("parts"))
-    cameras = _dict_items(twin.get("cameras"))
-    anchors = _dict_items(twin.get("anchors"))
-    panels = _dict_items(twin.get("panels"))
+    parts = dict_items(twin.get("parts"))
+    cameras = dict_items(twin.get("cameras"))
+    anchors = dict_items(twin.get("anchors"))
+    panels = dict_items(twin.get("panels"))
     camera_ids = {
         str(item.get("id") or "") for item in cameras if item.get("id")
     }
@@ -472,7 +462,7 @@ def collect_twin3d_issues(twin: Mapping[str, Any]) -> list[Twin3dIssueOut]:
     panel_ids = {str(item.get("id") or "") for item in panels if item.get("id")}
     issues: list[Twin3dIssueOut] = []
     for section in _ENTITY_ID_SECTIONS:
-        issues.extend(_duplicate_ids(section, _dict_items(twin.get(section))))
+        issues.extend(_duplicate_ids(section, dict_items(twin.get(section))))
     issues.extend(_duplicate_field_keys(twin))
     issues.extend(_check_refs_and_flows(twin, camera_ids, anchor_ids, part_ids))
     issues.extend(_check_part_hierarchy(parts, camera_ids, panel_ids))

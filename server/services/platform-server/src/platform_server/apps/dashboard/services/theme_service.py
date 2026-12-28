@@ -4,18 +4,15 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import DbErrorKind, classify_db_error, dialect_name_of
+from lib.db import RowLockMode
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
+from platform_server.apps.dashboard.crud import project_crud
 from platform_server.apps.dashboard.errors import (
-    LOCK_WAIT_EXPIRED,
     ProjectNotFound,
     ThemeNotFound,
-    VersionConflict,
 )
 from platform_server.apps.dashboard.models import DashboardProject
 from platform_server.apps.dashboard.schemas.theme import (
@@ -24,6 +21,9 @@ from platform_server.apps.dashboard.schemas.theme import (
     ThemeUpdateIn,
 )
 from platform_server.apps.dashboard.services.changes import given_changes
+from platform_server.apps.dashboard.services.dashboard_service import (
+    run_locked_query,
+)
 from platform_server.apps.dashboard.services.project_service import (
     require_project,
 )
@@ -122,28 +122,13 @@ async def locked_project(
 
     Args: session, project_id。
     """
-    try:
-        rows = await session.execute(
-            select(DashboardProject)
-            .where(DashboardProject.id == project_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    except DBAPIError as error:
-        classified = classify_db_error(
-            error, dialect_name=dialect_name_of(session)
-        )
-        is_lock_expired = (
-            classified.kind
-            in {DbErrorKind.LOCK_TIMEOUT, DbErrorKind.STATEMENT_TIMEOUT}
-            or getattr(error.orig, "sqlstate", None) in LOCK_WAIT_EXPIRED
-        )
-        if not is_lock_expired:
-            raise
-        raise VersionConflict(
-            "项目主题正在被其他人保存，请稍后重新加载再试"
-        ) from error
-    project = rows.scalar_one_or_none()
+    project = await run_locked_query(
+        session,
+        lambda: project_crud.get_locked(
+            session, project_id, mode=RowLockMode.EXCLUSIVE
+        ),
+        conflict_message="项目主题正在被其他人保存，请稍后重新加载再试",
+    )
     if project is None:
         raise ProjectNotFound("项目不存在")
     return project

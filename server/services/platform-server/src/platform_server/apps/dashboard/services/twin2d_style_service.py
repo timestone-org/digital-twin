@@ -3,30 +3,24 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import Any, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import FieldError, ValidationFailed
-from platform_server.apps.dashboard.crud import node_crud
 from platform_server.apps.dashboard.models import Dashboard, DashboardNode
 from platform_server.apps.dashboard.schemas.twin2d_authoring import (
     Twin2dStyleConflictOut,
     Twin2dStyleManageIn,
     Twin2dStyleManageOut,
 )
-from platform_server.apps.dashboard.services.dashboard_service import (
-    bump_version,
-    locked_dashboard,
-    require_dashboard,
-    require_expected_version,
-)
-from platform_server.apps.dashboard.services.state import (
-    DashboardState,
-    load_state,
-    record_snapshot,
+from platform_server.apps.dashboard.services._json_helpers import dict_items
+from platform_server.apps.dashboard.services._twin2d_helpers import (
+    Twin2dSceneErrors,
+    load_twin2d_target,
+    persist_twin2d_scene,
 )
 
 
@@ -38,60 +32,11 @@ def _fail_style(field: str, code: str, message: str) -> ValidationFailed:
     )
 
 
-def _dict_items(raw: object) -> list[dict[str, Any]]:
-    """提取列表中的全部字典元素。Args: raw。"""
-    if not isinstance(raw, list):
-        return []
-    return [
-        cast(dict[str, Any], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-    ]
-
-
-def _validate_twin2d_node(
-    node: DashboardNode | None,
-) -> tuple[DashboardNode, dict[str, Any]]:
-    """校验目标 2D 孪生节点并返回其配置深拷贝。Args: node。"""
-    if node is None:
-        raise _fail_style(
-            "node_id", "unknown_node_id", "目标节点不在当前大屏内"
-        )
-    if node.module_type != "twin-2d-view":
-        raise _fail_style(
-            "node_id", "unsupported_module", "仅 twin-2d-view 节点支持样式治理"
-        )
-    config = deepcopy(node.config_json or {})
-    if not isinstance(config.get("twin2d"), dict):
-        raise _fail_style("node_id", "missing_twin2d", "节点缺少 twin2d 配置")
-    return node, config
-
-
-async def _load_style_target(
-    session: AsyncSession,
-    dashboard_id: uuid.UUID,
-    payload: Twin2dStyleManageIn,
-) -> tuple[Dashboard, DashboardState | None, DashboardNode, dict[str, Any]]:
-    """按只读或落库模式加载 2D 样式管理所需的大屏与目标节点配置。
-
-    Args: session, dashboard_id, payload。
-    """
-    is_read_only = payload.action == "export" or payload.is_dry_run
-    if is_read_only:
-        dashboard = await require_dashboard(session, dashboard_id)
-        raw_node = await node_crud.get_in_dashboard(
-            session, dashboard.id, payload.node_id
-        )
-        node, next_config = _validate_twin2d_node(raw_node)
-        return dashboard, None, node, next_config
-    dashboard = await locked_dashboard(session, dashboard_id)
-    require_expected_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
-    raw_node = next(
-        (item for item in state.nodes if item.id == payload.node_id), None
-    )
-    node, next_config = _validate_twin2d_node(raw_node)
-    return dashboard, state, node, next_config
+_STYLE_SCENE_ERRORS = Twin2dSceneErrors(  # 2D 样式治理节点校验错误配置
+    fail=_fail_style,
+    unsupported_module_message="仅 twin-2d-view 节点支持样式治理",
+    missing_twin2d_message="节点缺少 twin2d 配置",
+)
 
 
 def _unique_style_value(base: str, existing: set[str]) -> str:
@@ -183,11 +128,12 @@ def _resolve_style_conflict(
 
 def _handle_style_import(
     styles: list[dict[str, Any]],
-    payload: Twin2dStyleManageIn,
+    incoming_styles: Sequence[Mapping[str, Any]],
+    conflict_policy: str,
 ) -> tuple[list[str], list[Twin2dStyleConflictOut]]:
     """按冲突策略执行 2D 样式批量导入并返回新增或更新的样式标识与冲突明细。
 
-    Args: styles, payload。
+    Args: styles, incoming_styles, conflict_policy。
     """
     existing_ids = {str(item.get("id") or "") for item in styles}
     existing_names = {
@@ -197,8 +143,8 @@ def _handle_style_import(
     }
     affected: list[str] = []
     conflicts: list[Twin2dStyleConflictOut] = []
-    for raw_style in payload.styles:
-        incoming = deepcopy(raw_style)
+    for raw_style in incoming_styles:
+        incoming = dict(deepcopy(raw_style))
         style_id = str(incoming.get("id") or "").strip()
         style_name = str(incoming.get("name") or style_id).strip()
         if not style_id:
@@ -223,7 +169,7 @@ def _handle_style_import(
             incoming,
             (style_id, style_name, kind, existing_ref),
             (existing_ids, existing_names),
-            payload.conflict_policy,
+            conflict_policy,
         )
         conflicts.append(resolution)
         if resolution.resolved_id is not None:
@@ -241,7 +187,9 @@ def _apply_style_write_action(
     Args: scene, styles, payload。
     """
     if payload.action == "import":
-        affected, conflicts = _handle_style_import(styles, payload)
+        affected, conflicts = _handle_style_import(
+            styles, payload.styles, payload.conflict_policy
+        )
         return affected, [], conflicts
     source = next(
         (item for item in styles if item.get("id") == payload.source_style_id),
@@ -256,51 +204,19 @@ def _apply_style_write_action(
     cloned = deepcopy(source)
     cloned["id"] = str(payload.new_style_id)
     cloned["name"] = payload.new_style_name or f"{source.get('name', '')} 副本"
-    clone_payload = Twin2dStyleManageIn(
-        node_id=payload.node_id,
-        action="import",
-        styles=[cloned],
-        conflict_policy=payload.conflict_policy,
-        dry_run=True,
+    affected, conflicts = _handle_style_import(
+        styles, (cloned,), payload.conflict_policy
     )
-    affected, conflicts = _handle_style_import(styles, clone_payload)
     reassigned: list[str] = []
     target_style_id = affected[0] if affected else None
     if target_style_id and payload.assign_to_entity_ids:
         wanted = set(payload.assign_to_entity_ids)
-        for entity in _dict_items(scene.get("nodes")):
+        for entity in dict_items(scene.get("nodes")):
             entity_id = str(entity.get("id") or "")
             if entity_id in wanted:
                 entity["styleId"] = target_style_id
                 reassigned.append(entity_id)
     return affected, reassigned, conflicts
-
-
-async def _persist_style_changes(
-    session: AsyncSession,
-    dashboard: Dashboard,
-    state: DashboardState,
-    node: DashboardNode,
-    next_config: dict[str, Any],
-    caller_id: uuid.UUID | None,
-) -> int:
-    """持久化 2D 样式变更，留存自动备份快照并递增版本号。
-
-    Args: session, dashboard, state, node, next_config, caller_id。
-    """
-    record_snapshot(
-        session,
-        dashboard=dashboard,
-        state=state,
-        source_action="pre_edit",
-        label="2D 样式变更前自动备份",
-        created_by=caller_id,
-    )
-    node.config_json = next_config
-    flag_modified(node, "config_json")
-    bump_version(dashboard)
-    await session.flush()
-    return dashboard.row_version
 
 
 def _export_styles_response(
@@ -342,15 +258,20 @@ async def manage_twin2d_styles(
 
     Args: session, dashboard_id, payload, caller_id。
     """
-    dashboard, state, node, next_config = await _load_style_target(
-        session, dashboard_id, payload
+    target = await load_twin2d_target(
+        session,
+        dashboard_id=dashboard_id,
+        node_id=payload.node_id,
+        expected_version=payload.expected_version,
+        is_read_only=payload.action == "export" or payload.is_dry_run,
+        errors=_STYLE_SCENE_ERRORS,
     )
-    scene = cast(dict[str, Any], next_config["twin2d"])
-    styles = _dict_items(scene.get("styles"))
+    scene = cast(dict[str, Any], target.next_config["twin2d"])
+    styles = dict_items(scene.get("styles"))
     scene["styles"] = styles
     if payload.action == "export":
         return _export_styles_response(
-            dashboard, node, styles, payload.style_ids
+            target.dashboard, target.node, styles, payload.style_ids
         )
     affected, reassigned, conflicts = _apply_style_write_action(
         scene, styles, payload
@@ -369,19 +290,23 @@ async def manage_twin2d_styles(
             ),
         )
     saved_version: int | None = None
-    if state is not None:
+    if target.state is not None:
         saved_version = (
-            await _persist_style_changes(
-                session, dashboard, state, node, next_config, caller_id
+            await persist_twin2d_scene(
+                session,
+                target=target,
+                state=target.state,
+                label="2D 样式变更前自动备份",
+                caller_id=caller_id,
             )
             if (affected or reassigned)
-            else dashboard.row_version
+            else target.dashboard.row_version
         )
     return Twin2dStyleManageOut(
-        dashboard_id=dashboard.id,
-        node_id=node.id,
+        dashboard_id=target.dashboard.id,
+        node_id=target.node.id,
         action=payload.action,
-        current_version=dashboard.row_version,
+        current_version=target.dashboard.row_version,
         saved_version=saved_version,
         is_dry_run=payload.is_dry_run,
         affected_style_ids=affected,

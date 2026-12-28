@@ -5,38 +5,31 @@ from __future__ import annotations
 import math
 import uuid
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
 from typing import Any, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import FieldError, ValidationFailed
 from lib.utils.ids import uuid7
-from platform_server.apps.dashboard.crud import node_crud
-from platform_server.apps.dashboard.models import Dashboard, DashboardNode
 from platform_server.apps.dashboard.schemas.twin2d_authoring import (
     Twin2dPipeDiffOut,
     Twin2dPipeIn,
     Twin2dPipeIssueOut,
     Twin2dPipeOut,
 )
+from platform_server.apps.dashboard.services._json_helpers import dict_items
+from platform_server.apps.dashboard.services._twin2d_helpers import (
+    LoadedTwin2dTarget,
+    Twin2dSceneErrors,
+    load_twin2d_target,
+    persist_twin2d_scene,
+)
 from platform_server.apps.dashboard.services.binding_remap import (
     apply_db_binding_remap,
     plan_binding_remap,
     snapshots_from_models,
 )
-from platform_server.apps.dashboard.services.dashboard_service import (
-    bump_version,
-    locked_dashboard,
-    require_dashboard,
-    require_expected_version,
-)
-from platform_server.apps.dashboard.services.state import (
-    DashboardState,
-    load_state,
-    record_snapshot,
-)
+from platform_server.apps.dashboard.services.state import DashboardState
 from platform_server.apps.dashboard.services.twin2d_routing_engine import (
     Point2d,
     PortEndpoint,
@@ -59,21 +52,17 @@ def _fail_pipe(field: str, code: str, message: str) -> ValidationFailed:
     )
 
 
-def _dict_items(raw: object) -> list[dict[str, Any]]:
-    """提取列表中的全部字典元素。Args: raw。"""
-    if not isinstance(raw, list):
-        return []
-    return [
-        cast(dict[str, Any], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-    ]
+_PIPE_SCENE_ERRORS = Twin2dSceneErrors(  # 2D 管道布线节点校验错误配置
+    fail=_fail_pipe,
+    unsupported_module_message="仅 twin-2d-view 节点支持管道布线",
+    missing_twin2d_message="节点缺少 twin2d 配置文档",
+)
 
 
 def _extract_waypoints(edge: Mapping[str, Any]) -> list[dict[str, float]]:
     """读取连线当前的途经点坐标字典列表。Args: edge。"""
     result: list[dict[str, float]] = []
-    for item in _dict_items(edge.get("waypoints")):
+    for item in dict_items(edge.get("waypoints")):
         raw_x, raw_y = item.get("x"), item.get("y")
         if (
             not isinstance(raw_x, bool)
@@ -103,7 +92,7 @@ def _extract_pinned_points(
             if item.is_pinned
         ]
     pinned: list[Point2d] = []
-    for item in _dict_items(edge.get("waypoints")):
+    for item in dict_items(edge.get("waypoints")):
         if item.get("pinned") is True:
             raw_x, raw_y = item.get("x"), item.get("y")
             if (
@@ -575,93 +564,36 @@ def _create_or_update_edge(
     return edge, None, None
 
 
-def _validate_pipe_node(
-    node: DashboardNode | None,
-) -> tuple[DashboardNode, dict[str, Any], dict[str, Any]]:
-    """校验目标 2D 节点并构造用于管道操作的配置副本。Args: node。"""
-    if node is None:
-        raise _fail_pipe("node_id", "unknown_node_id", "目标节点不在当前大屏内")
-    if node.module_type != "twin-2d-view":
-        raise _fail_pipe(
-            "node_id", "unsupported_module", "仅 twin-2d-view 节点支持管道布线"
-        )
-    previous_config = node.config_json or {}
-    next_config = deepcopy(previous_config)
-    if not isinstance(next_config.get("twin2d"), dict):
-        raise _fail_pipe(
-            "node_id", "missing_twin2d", "节点缺少 twin2d 配置文档"
-        )
-    return node, previous_config, next_config
-
-
-async def _load_pipe_target(
-    session: AsyncSession,
-    dashboard_id: uuid.UUID,
-    payload: Twin2dPipeIn,
-) -> tuple[
-    Dashboard,
-    DashboardState | None,
-    DashboardNode,
-    dict[str, Any],
-    dict[str, Any],
-]:
-    """按只读或落库模式加载 2D 管道布线所需的大屏与目标节点配置。
-
-    Args: session, dashboard_id, payload。
-    """
-    is_read_only = payload.action == "inspect" or payload.is_dry_run
-    if is_read_only:
-        dashboard = await require_dashboard(session, dashboard_id)
-        raw_node = await node_crud.get_in_dashboard(
-            session, dashboard.id, payload.node_id
-        )
-        node, previous_config, next_config = _validate_pipe_node(raw_node)
-        return dashboard, None, node, previous_config, next_config
-    dashboard = await locked_dashboard(session, dashboard_id)
-    require_expected_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
-    raw_node = next(
-        (item for item in state.nodes if item.id == payload.node_id), None
-    )
-    node, previous_config, next_config = _validate_pipe_node(raw_node)
-    return dashboard, state, node, previous_config, next_config
-
-
 async def _persist_pipe_changes(
     session: AsyncSession,
-    dashboard: Dashboard,
+    target: LoadedTwin2dTarget,
     state: DashboardState,
-    node: DashboardNode,
-    configs: tuple[dict[str, Any], dict[str, Any]],
     caller_id: uuid.UUID | None,
 ) -> int:
     """持久化管道变更与关联绑定重映射，自动留存前序快照并递增版本。
 
-    Args: session, dashboard, state, node, configs, caller_id。
+    Args: session, target, state, caller_id。
     """
-    previous_config, next_config = configs
-    node_bindings = list(state.bindings_of(node.id))
+    node_bindings = list(state.bindings_of(target.node.id))
     remap_plan = plan_binding_remap(
-        node.module_type,
-        previous_config,
-        next_config,
+        target.node.module_type,
+        target.previous_config,
+        target.next_config,
         snapshots_from_models(node_bindings),
     )
-    record_snapshot(
-        session,
-        dashboard=dashboard,
-        state=state,
-        source_action="pre_edit",
-        label="2D 管道布线前自动备份",
-        created_by=caller_id,
-    )
-    node.config_json = next_config
-    flag_modified(node, "config_json")
-    if remap_plan.has_changes:
+
+    async def _apply_remap() -> None:
+        """在写回节点配置后应用本次管道变更涉及的绑定重映射。"""
         await apply_db_binding_remap(session, node_bindings, remap_plan)
-    bump_version(dashboard)
-    await session.flush()
-    return dashboard.row_version
+
+    return await persist_twin2d_scene(
+        session,
+        target=target,
+        state=state,
+        label="2D 管道布线前自动备份",
+        caller_id=caller_id,
+        after_update=_apply_remap if remap_plan.has_changes else None,
+    )
 
 
 async def manage_twin2d_pipes(
@@ -675,11 +607,16 @@ async def manage_twin2d_pipes(
 
     Args: session, dashboard_id, payload, caller_id。
     """
-    dashboard, state, node, previous_config, next_config = (
-        await _load_pipe_target(session, dashboard_id, payload)
+    target = await load_twin2d_target(
+        session,
+        dashboard_id=dashboard_id,
+        node_id=payload.node_id,
+        expected_version=payload.expected_version,
+        is_read_only=payload.action == "inspect" or payload.is_dry_run,
+        errors=_PIPE_SCENE_ERRORS,
     )
-    scene = cast(dict[str, Any], next_config["twin2d"])
-    edges = _dict_items(scene.get("edges"))
+    scene = cast(dict[str, Any], target.next_config["twin2d"])
+    edges = dict_items(scene.get("edges"))
     scene["edges"] = edges
     scene_index = build_scene_routing_index(scene)
     created_edge_id: str | None = None
@@ -714,26 +651,21 @@ async def manage_twin2d_pipes(
         else sum(1 for item in diffs if item.is_changed)
     )
     saved_version: int | None = None
-    if state is not None:
+    if target.state is not None:
         saved_version = (
             await _persist_pipe_changes(
-                session,
-                dashboard,
-                state,
-                node,
-                (previous_config, next_config),
-                caller_id,
+                session, target, target.state, caller_id
             )
             if changed_count > 0
-            else dashboard.row_version
+            else target.dashboard.row_version
         )
     return Twin2dPipeOut(
-        dashboard_id=dashboard.id,
-        node_id=node.id,
+        dashboard_id=target.dashboard.id,
+        node_id=target.node.id,
         action=payload.action,
-        current_version=dashboard.row_version,
+        current_version=target.dashboard.row_version,
         saved_version=saved_version,
-        is_dry_run=state is None,
+        is_dry_run=target.state is None,
         created_edge_id=created_edge_id,
         changed_edge_count=changed_count,
         route_diffs=diffs,

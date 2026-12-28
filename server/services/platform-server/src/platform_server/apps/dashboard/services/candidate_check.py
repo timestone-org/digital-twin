@@ -32,8 +32,9 @@ __all__ = [
     "check_loaded_candidate",
 ]
 from platform_server.apps.dashboard.services.binding_remap import (
-    BindingSnapshot,
+    apply_doc_binding_remap,
     plan_binding_remap,
+    snapshots_from_dicts,
 )
 from platform_server.apps.dashboard.services.candidate_refs import (
     check_dataset_bindings,
@@ -50,6 +51,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
 from platform_server.apps.dashboard.services.drafts import (
     BindingDraft,
     NodeDraft,
+    same_compute_payload,
 )
 from platform_server.apps.dashboard.services.edit_values import (
     apply_config_edit,
@@ -58,23 +60,23 @@ from platform_server.apps.dashboard.services.layout_plan import (
     LayoutPlan,
     build_plan,
 )
+from platform_server.apps.dashboard.services.node_edits import (
+    NODE_GEOMETRY_FIELDS,
+)
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
     load_state,
+)
+from platform_server.apps.dashboard.services.state import (
+    binding_drafts as build_binding_drafts,
+)
+from platform_server.apps.dashboard.services.state import (
+    node_drafts as build_node_drafts,
 )
 from platform_server.apps.dashboard.services.validation import (
     ValidationContext,
     collect_issues,
 )
-
-_GEOMETRY_MAP = {  # 几何补丁键与模型属性名映射
-    "x": "x_px",
-    "y": "y_px",
-    "w": "width_px",
-    "h": "height_px",
-    "z_index": "z_index",
-    "is_visible": "is_visible",
-}
 
 
 @dataclass
@@ -108,32 +110,10 @@ def _existing_drafts(
     state: DashboardState,
 ) -> tuple[list[NodeDraft], list[BindingDraft]]:
     """按全量校验口径从当前数据库状态构建节点与绑定草稿。Args: state。"""
-    nodes = [
-        NodeDraft(
-            node_id=node.id,
-            parent_id=node.parent_id,
-            client_key=node.client_key,
-            module_type=node.module_type,
-            field_path=f"nodes[{node.id}]",
-        )
-        for node in state.nodes
-    ]
-    bindings = [
-        BindingDraft(
-            node_id=item.node_id,
-            field_key=item.field_key,
-            source_kind=item.source_kind,
-            field_path=f"bindings[{item.id}]",
-            node_key=item.node_key,
-            compute_json=item.compute_json,
-            detail_json=item.detail_json,
-            static_value_json=item.static_value_json,
-            has_static_value=item.static_value_json is not None,
-            should_check_compute_details=True,
-        )
-        for item in state.bindings
-    ]
-    return nodes, bindings
+    return (
+        build_node_drafts(state.nodes),
+        build_binding_drafts(state.bindings, should_check_compute_details=True),
+    )
 
 
 def _metadata_diff(
@@ -217,15 +197,7 @@ def _apply_single_edit(
         return
     _collect_style_impacts(delta, collector.impacts, collector.warnings)
     node_bindings = [item for item in bindings if item["node_id"] == node.id]
-    snapshots = [
-        BindingSnapshot(
-            str(item["id"]),
-            str(item["field_key"]),
-            str(item["source_kind"]),
-            cast(dict[str, Any] | None, item["compute_json"]),
-        )
-        for item in node_bindings
-    ]
+    snapshots = snapshots_from_dicts(node_bindings)
     try:
         remap_plan = plan_binding_remap(
             node.module_type, previous_config, next_config, snapshots
@@ -235,20 +207,21 @@ def _apply_single_edit(
         return
     shape = edit.geometry.model_dump(exclude_none=True, by_alias=True)
     has_geom = any(
-        getattr(node, _GEOMETRY_MAP[k]) != v for k, v in shape.items()
+        getattr(node, NODE_GEOMETRY_FIELDS[key]) != value
+        for key, value in shape.items()
     )
-    if has_geom or next_config != previous_config or remap_plan.has_changes:
+    is_config_changed = not same_compute_payload(next_config, previous_config)
+    if has_geom or is_config_changed or remap_plan.has_changes:
         collector.updated_nodes.append(str(node.id))
     if not remap_plan.has_changes:
         return
     collector.remaps.extend(remap_plan.to_dicts())
+    apply_doc_binding_remap(node_bindings, remap_plan)
+    touched_ids = set(remap_plan.field_key_updates) | set(
+        remap_plan.compute_updates
+    )
     for item in node_bindings:
-        key = str(item["id"])
-        if key in remap_plan.field_key_updates:
-            item["field_key"] = remap_plan.field_key_updates[key]
-            collector.updated_bindings.append(f"{node.id}:{item['field_key']}")
-        if key in remap_plan.compute_updates:
-            item["compute_json"] = deepcopy(remap_plan.compute_updates[key])
+        if str(item["id"]) in touched_ids:
             collector.updated_bindings.append(f"{node.id}:{item['field_key']}")
 
 
