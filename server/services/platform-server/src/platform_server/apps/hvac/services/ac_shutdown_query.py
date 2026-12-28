@@ -1,14 +1,13 @@
 """关机事件面的读侧：事件列表、批次摘要与组合覆盖度。"""
 
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.errors import FieldError, ValidationFailed
-from lib.utils.timeutils import format_rfc3339
-from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
+from lib.web import CursorPage, CursorParams
 from platform_server.apps.hvac.crud import (
     EpisodePage,
     ac_shutdown_batch_crud,
@@ -24,11 +23,16 @@ from platform_server.apps.hvac.models import (
     AcShutdownExclusion,
 )
 from platform_server.apps.hvac.schemas import (
-    MAX_FILTER_SERIALS,
     CombinationCoverageOut,
     ShutdownEpisodeOut,
     StartupBatchesOut,
     StartupBatchOut,
+)
+from platform_server.apps.hvac.services._episode_common import (
+    EpisodeFilterQuery,
+    anchor_of,
+    encode_next_cursor,
+    parse_episode_filters,
 )
 from platform_server.apps.hvac.services.ac_compliance_service import (
     effective_compliance,
@@ -44,9 +48,7 @@ from platform_server.apps.hvac.services.ac_shutdown_rules import (
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_query import (
-    CURSOR_TIME_FIELD,
     SOURCE_RANGE_BUDGET_S,
-    EpisodeFilterQuery,
 )
 from platform_server.apps.hvac.services.ac_startup_rules import ExtractionRules
 from platform_server.apps.hvac.services.ac_startup_sources import (
@@ -56,9 +58,10 @@ from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.shutdowns import SHUTDOWN_OUTCOMES
 from platform_server.apps.hvac.startups import (
     BATCH_RETENTION,
-    PREDICTION_SOURCES,
     SHARD_STATUS_DONE,
 )
+
+_anchor_of = anchor_of
 
 
 async def list_shutdown_episodes(
@@ -78,17 +81,8 @@ async def list_shutdown_episodes(
         return CursorPage[ShutdownEpisodeOut](
             items=[], next=None, has_more=False
         )
-    window = EpisodePage(
-        limit=cursor.limit,
-        before=_anchor_of(cursor.after),
-        outcome=filters.outcome,
-        running_set=filters.running_set,
-        prediction_source=filters.prediction_source,
-        model_version_id=filters.model_version_id,
-        started_at_gte=filters.started_at_gte,
-        started_at_lt=filters.started_at_lt,
-        should_include_excluded=filters.should_include_excluded,
-        has_prediction=filters.has_prediction,
+    window = replace(
+        filters, limit=cursor.limit, before=_anchor_of(cursor.after)
     )
     configuration = read_shutdown_batch_configuration(current)
     rows = await ac_shutdown_episode_crud.page_by_batch(
@@ -110,63 +104,13 @@ def parse_shutdown_filters(
 
     Args: outcome, running_set, extra。
     """
-    if outcome is not None and outcome not in SHUTDOWN_OUTCOMES:
-        raise _rejected("outcome", "关机结果取值不在目录内")
-    source = extra.prediction_source if extra is not None else None
-    if source is not None and source not in PREDICTION_SOURCES:
-        raise _rejected("prediction_source", "预测来源取值不在目录内")
-    since = extra.started_at_gte if extra is not None else None
-    until = extra.started_at_lt if extra is not None else None
-    if since is not None and until is not None and since >= until:
-        raise _rejected("started_at__gte", "起始时间必须早于结束时间")
-    return EpisodePage(
-        limit=0,
-        outcome=outcome,
-        running_set=_parse_serials(running_set),
-        prediction_source=source,
-        model_version_id=extra.model_version_id if extra else None,
-        started_at_gte=since,
-        started_at_lt=until,
-        should_include_excluded=(
-            extra.should_include_excluded if extra else True
-        ),
-        has_prediction=extra.has_prediction if extra else None,
+    return parse_episode_filters(
+        outcome,
+        running_set,
+        valid_outcomes=SHUTDOWN_OUTCOMES,
+        invalid_outcome_message="关机结果取值不在目录内",
+        extra=extra,
     )
-
-
-def _parse_serials(raw: str | None) -> tuple[str, ...] | None:
-    if raw is None:
-        return None
-    serials = [item.strip() for item in raw.split(",") if item.strip()]
-    if not serials:
-        raise _rejected("running_set", "运行组合不能为空")
-    if len(serials) > MAX_FILTER_SERIALS:
-        raise _rejected("running_set", "运行组合里的空调台数超出上限")
-    return tuple(sorted(set(serials)))
-
-
-def _rejected(field: str, message: str) -> ValidationFailed:
-    return ValidationFailed(
-        message,
-        details=(
-            FieldError(field=field, code="invalid_filter", message=message),
-        ),
-    )
-
-
-def _anchor_of(after: str | None) -> datetime | None:
-    if after is None:
-        return None
-    payload = decode_cursor(after)
-    moment = payload.get(CURSOR_TIME_FIELD)
-    if moment is None:
-        raise _rejected("after", "游标不可解析，请从上一页响应里原样带回")
-    try:
-        return datetime.fromisoformat(moment)
-    except ValueError as error:
-        raise _rejected(
-            "after", "游标不可解析，请从上一页响应里原样带回"
-        ) from error
 
 
 def _to_page(
@@ -176,18 +120,17 @@ def _to_page(
     excluded: dict[datetime, AcShutdownExclusion],
     configuration: RoomConfiguration | None = None,
 ) -> CursorPage[ShutdownEpisodeOut]:
+    """将关机事件行列表封装为游标分页结果。
+
+    Args: rows, limit, excluded, configuration。
+    """
     has_more = len(rows) > limit
     visible = rows[:limit]
-    next_cursor = (
-        encode_cursor(
-            {CURSOR_TIME_FIELD: format_rfc3339(visible[-1].started_at)}
-        )
-        if has_more and visible
-        else None
-    )
     return CursorPage[ShutdownEpisodeOut](
         items=[_to_episode(row, excluded, configuration) for row in visible],
-        next=next_cursor,
+        next=encode_next_cursor(
+            visible[-1].started_at if visible else None, has_more=has_more
+        ),
         has_more=has_more,
     )
 
@@ -197,6 +140,10 @@ def _to_episode(
     excluded: dict[datetime, AcShutdownExclusion],
     configuration: RoomConfiguration | None = None,
 ) -> ShutdownEpisodeOut:
+    """将关机事件行转换为对外响应模型。
+
+    Args: row, excluded, configuration。
+    """
     exclusion = excluded.get(row.started_at)
     return ShutdownEpisodeOut(
         started_at=row.started_at,
@@ -296,6 +243,7 @@ async def list_shutdown_batches(
 async def _coverage(
     session: AsyncSession, current: AcShutdownBatch | None
 ) -> list[CombinationCoverageOut]:
+    """统计当前关机批次中各运行组合的可用样本数。Args: session, current。"""
     if current is None:
         return []
     rows = await ac_shutdown_episode_crud.coverage(session, current.id)
@@ -325,5 +273,6 @@ def _to_batch(row: AcShutdownBatch, counts: dict[str, int]) -> StartupBatchOut:
 
 
 async def _require_room(session: AsyncSession, room_id: uuid.UUID) -> None:
+    """校验房间存在，不存在时抛出未找到异常。Args: session, room_id。"""
     if await room_crud.get(session, room_id) is None:
         raise RoomNotFound("房间不存在")

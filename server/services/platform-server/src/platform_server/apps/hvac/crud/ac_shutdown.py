@@ -53,15 +53,23 @@ class AcShutdownBatchCrud(CrudBase[AcShutdownBatch]):
         return result.scalar_one_or_none()
 
     async def find_current(
-        self, session: AsyncSession, room_id: uuid.UUID
+        self,
+        session: AsyncSession,
+        room_id: uuid.UUID,
+        *,
+        should_lock: bool = False,
     ) -> AcShutdownBatch | None:
-        """取房间的当前关机批次，没有就给 None。Args: session, room_id。"""
-        result = await session.execute(
-            select(AcShutdownBatch).where(
-                AcShutdownBatch.room_id == room_id,
-                AcShutdownBatch.is_current.is_(True),
-            )
+        """查询指定房间的当前关机批次，不存在时返回 None。
+
+        Args: session, room_id, should_lock（是否锁定记录）。
+        """
+        statement = select(AcShutdownBatch).where(
+            AcShutdownBatch.room_id == room_id,
+            AcShutdownBatch.is_current.is_(True),
         )
+        if should_lock:
+            statement = statement.with_for_update()
+        result = await session.execute(statement)
         return result.scalar_one_or_none()
 
     async def rooms_with_current(

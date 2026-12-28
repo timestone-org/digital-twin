@@ -55,9 +55,6 @@ async def _publish_one(
             )
         if attempt is None:
             return False
-        async with database.session() as session:
-            if not await ac_dispatch.is_current(session, attempt):
-                return False
         if not attempt.fields.get("traceparent"):
             raise ValueError("HVAC 投递信封缺少 traceparent")
         await stream.publish(targets[attempt.kind], attempt.fields)

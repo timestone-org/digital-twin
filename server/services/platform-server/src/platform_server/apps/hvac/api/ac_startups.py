@@ -9,13 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, CursorPage, CursorParams, cursor_params, ok
+from platform_server.apps.hvac.api._episode_filters import (
+    comparison_filters,
+    make_episode_filters_dep,
+)
 from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
 from platform_server.apps.hvac.crud import EpisodePage
 from platform_server.apps.hvac.deps import (
     Dispatcher,
     WriteGate,
     get_ac_source_reader,
-    get_caller,
     get_dispatcher,
     get_hvac_timezone,
     get_manage_gate,
@@ -55,61 +58,16 @@ from platform_server.settings import API_PREFIX
 router = APIRouter(prefix=API_PREFIX, tags=["ac-startups"])
 
 
-def _prediction_filter_parts(
-    prediction_source: Annotated[str | None, Query()] = None,
-    model_version_id: Annotated[uuid.UUID | None, Query()] = None,
-    started_at_gte: Annotated[
-        AwareDatetime | None, Query(alias="started_at__gte")
-    ] = None,
-    started_at_lt: Annotated[
-        AwareDatetime | None, Query(alias="started_at__lt")
-    ] = None,
-) -> EpisodeFilterQuery:
-    return EpisodeFilterQuery(
-        prediction_source=prediction_source,
-        model_version_id=model_version_id,
-        started_at_gte=started_at_gte,
-        started_at_lt=started_at_lt,
-    )
-
-
-def episode_filters(
-    pred: Annotated[EpisodeFilterQuery, Depends(_prediction_filter_parts)],
-    outcome: Annotated[str | None, Query()] = None,
-    running_set: Annotated[str | None, Query()] = None,
-    should_include_excluded: Annotated[
-        bool, Query(alias="include_excluded")
-    ] = True,
-    has_prediction: Annotated[bool | None, Query()] = None,
+def _parse_startup_filters(
+    outcome: str | None,
+    running_set: str | None,
+    extra: EpisodeFilterQuery,
 ) -> EpisodePage:
-    """将全部事件过滤查询参数封装为筛选条件。
-
-    Args: pred, outcome, running_set, should_include_excluded, has_prediction。
-    """
-    extra = EpisodeFilterQuery(
-        prediction_source=pred.prediction_source,
-        model_version_id=pred.model_version_id,
-        started_at_gte=pred.started_at_gte,
-        started_at_lt=pred.started_at_lt,
-        should_include_excluded=should_include_excluded,
-        has_prediction=has_prediction,
-    )
+    """按开机事件口径解析查询筛选条件。Args: outcome, running_set, extra。"""
     return ac_startup_query.parse_filters(outcome, running_set, extra=extra)
 
 
-def comparison_filters(
-    pred: Annotated[EpisodeFilterQuery, Depends(_prediction_filter_parts)],
-    running_set: Annotated[str | None, Query()] = None,
-) -> ComparisonFilters:
-    """把对比摘要的过滤参数收成条件对象。Args: pred, running_set。"""
-    parsed = ac_startup_query.parse_filters(None, running_set, extra=pred)
-    return ComparisonFilters(
-        running_set=parsed.running_set,
-        prediction_source=parsed.prediction_source,
-        model_version_id=parsed.model_version_id,
-        started_at_gte=parsed.started_at_gte,
-        started_at_lt=parsed.started_at_lt,
-    )
+episode_filters = make_episode_filters_dep(_parse_startup_filters)
 
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -121,7 +79,6 @@ FiltersDep = Annotated[EpisodePage, Depends(episode_filters)]
 CompareFiltersDep = Annotated[ComparisonFilters, Depends(comparison_filters)]
 DispatchDep = Annotated[Dispatcher, Depends(get_dispatcher)]
 GateDep = Annotated[WriteGate, Depends(get_manage_gate)]
-CallerDep = Annotated[CallerContext, Depends(get_caller)]
 ViewDep = Annotated[CallerContext, Depends(require(AC_VIEW))]
 ManageDep = Annotated[CallerContext, Depends(require(AC_MANAGE))]
 # 路径时刻使用 UTC Z 后缀，避免 + 号在 URL 中被解析为空格
@@ -272,19 +229,18 @@ async def put_startup_exclusion(
     started_at: StartedAtDep,
     payload: StartupExclusionIn,
     session: SessionDep,
-    caller: CallerDep,
-    _manager: ManageDep,
+    manager: ManageDep,
 ) -> ApiResponse[StartupExclusionOut]:
     """按开机时刻登记或覆盖人工排除记录。
 
-    Args: room_id, started_at, payload, session, caller, _manager。
+    Args: room_id, started_at, payload, session, manager。
     """
     exclusion = await ac_startup_service.put_exclusion(
         session,
         room_id=room_id,
         started_at=started_at,
         payload=payload,
-        excluded_by=caller.username,
+        excluded_by=manager.username,
     )
     return ok(StartupExclusionOut.model_validate(exclusion), message="已排除")
 

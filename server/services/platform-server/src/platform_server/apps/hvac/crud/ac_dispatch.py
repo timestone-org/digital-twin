@@ -63,21 +63,6 @@ async def claim_dispatch(
     return PendingDispatch(row.id, token, row.kind, dict(row.fields))
 
 
-async def is_current(session: AsyncSession, attempt: PendingDispatch) -> bool:
-    """核验投递任务的当前租约是否仍然有效。Args: session, attempt。"""
-    now_expr = clock_now_expr(session)
-    result = await session.scalar(
-        select(AcDispatch.id).where(
-            AcDispatch.id == attempt.id,
-            AcDispatch.dispatch_token == attempt.token,
-            AcDispatch.dispatch_after > now_expr,
-            AcDispatch.published_at.is_(None),
-            AcDispatch.entry_id.is_(None),
-        )
-    )
-    return result is not None
-
-
 async def mark_published(
     session: AsyncSession, attempt: PendingDispatch
 ) -> None:
