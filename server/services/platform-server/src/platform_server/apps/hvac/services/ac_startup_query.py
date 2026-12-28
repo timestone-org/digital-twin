@@ -4,15 +4,13 @@
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import replace
 from datetime import datetime
 from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.errors import FieldError, ValidationFailed
-from lib.utils.timeutils import format_rfc3339, to_utc
-from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
+from lib.web import CursorPage, CursorParams
 from platform_server.apps.hvac.crud import (
     EpisodePage,
     ac_startup_batch_crud,
@@ -28,11 +26,17 @@ from platform_server.apps.hvac.models import (
     AcStartupExclusion,
 )
 from platform_server.apps.hvac.schemas import (
-    MAX_FILTER_SERIALS,
     CombinationCoverageOut,
     StartupBatchesOut,
     StartupBatchOut,
     StartupEpisodeOut,
+)
+from platform_server.apps.hvac.services._episode_common import (
+    CURSOR_TIME_FIELD,
+    EpisodeFilterQuery,
+    anchor_of,
+    encode_next_cursor,
+    parse_episode_filters,
 )
 from platform_server.apps.hvac.services.ac_compliance_service import (
     effective_compliance,
@@ -55,12 +59,21 @@ from platform_server.apps.hvac.startups import (
     OUTCOME_UNASSESSED,
     OUTCOME_USABLE,
     OUTCOMES,
-    PREDICTION_SOURCES,
     SHARD_STATUS_DONE,
 )
 
-CURSOR_TIME_FIELD = "before"  # 游标锚点时间字段名
 SOURCE_RANGE_BUDGET_S = 3.0  # 查询外部数据范围超时预算（秒）
+
+_anchor_of = anchor_of
+
+__all__ = [
+    "CURSOR_TIME_FIELD",
+    "SOURCE_RANGE_BUDGET_S",
+    "EpisodeFilterQuery",
+    "list_batches",
+    "list_episodes",
+    "parse_filters",
+]
 
 
 async def list_episodes(
@@ -80,17 +93,8 @@ async def list_episodes(
         return CursorPage[StartupEpisodeOut](
             items=[], next=None, has_more=False
         )
-    window = EpisodePage(
-        limit=cursor.limit,
-        before=_anchor_of(cursor.after),
-        outcome=filters.outcome,
-        running_set=filters.running_set,
-        prediction_source=filters.prediction_source,
-        model_version_id=filters.model_version_id,
-        started_at_gte=filters.started_at_gte,
-        started_at_lt=filters.started_at_lt,
-        should_include_excluded=filters.should_include_excluded,
-        has_prediction=filters.has_prediction,
+    window = replace(
+        filters, limit=cursor.limit, before=_anchor_of(cursor.after)
     )
     configuration = read_batch_configuration(current)
     assessment = legacy_startup_assessment(current, configuration)
@@ -107,20 +111,6 @@ async def list_episodes(
     )
 
 
-@dataclass(frozen=True)
-class EpisodeFilterQuery:
-    """事件列表的扩展查询条件。"""
-
-    outcome: str | None = None
-    running_set: str | None = None
-    prediction_source: str | None = None
-    model_version_id: uuid.UUID | None = None
-    started_at_gte: datetime | None = None
-    started_at_lt: datetime | None = None
-    should_include_excluded: bool = True
-    has_prediction: bool | None = None
-
-
 def parse_filters(
     outcome: str | None,
     running_set: str | None,
@@ -131,70 +121,13 @@ def parse_filters(
 
     Args: outcome, running_set, extra。
     """
-    if outcome is not None and outcome not in OUTCOMES:
-        raise _rejected("outcome", "结果取值不在目录内")
-    source = extra.prediction_source if extra is not None else None
-    if source is not None and source not in PREDICTION_SOURCES:
-        raise _rejected("prediction_source", "预测来源取值不在目录内")
-    since = extra.started_at_gte if extra is not None else None
-    until = extra.started_at_lt if extra is not None else None
-    if since is not None and until is not None and since >= until:
-        raise _rejected("started_at__gte", "起始时间必须早于结束时间")
-    serials = _parse_serials(running_set)
-    return EpisodePage(
-        limit=0,
-        outcome=outcome,
-        running_set=serials,
-        prediction_source=source,
-        model_version_id=extra.model_version_id if extra else None,
-        started_at_gte=since,
-        started_at_lt=until,
-        should_include_excluded=(
-            extra.should_include_excluded if extra else True
-        ),
-        has_prediction=extra.has_prediction if extra else None,
+    return parse_episode_filters(
+        outcome,
+        running_set,
+        valid_outcomes=OUTCOMES,
+        invalid_outcome_message="结果取值不在目录内",
+        extra=extra,
     )
-
-
-def _parse_serials(raw: str | None) -> tuple[str, ...] | None:
-    """解析并规范化运行组合序列号参数。Args: raw。"""
-    if raw is None:
-        return None
-    serials = [item.strip() for item in raw.split(",") if item.strip()]
-    if not serials:
-        raise _rejected("running_set", "运行组合不能为空")
-    if len(serials) > MAX_FILTER_SERIALS:
-        raise _rejected("running_set", "运行组合里的空调台数超出上限")
-    return tuple(sorted(set(serials)))
-
-
-def _rejected(field: str, message: str) -> ValidationFailed:
-    """构造筛选参数校验失败异常。Args: field, message。"""
-    return ValidationFailed(
-        message,
-        details=(
-            FieldError(field=field, code="invalid_filter", message=message),
-        ),
-    )
-
-
-def _anchor_of(after: str | None) -> datetime | None:
-    """从游标字符串解析锚点时刻。Args: after。"""
-    if after is None:
-        return None
-    payload = decode_cursor(after)
-    moment = payload.get(CURSOR_TIME_FIELD)
-    if moment is None:
-        raise _rejected("after", "游标不可解析，请从上一页响应里原样带回")
-    try:
-        parsed = datetime.fromisoformat(moment)
-        if parsed.tzinfo is None:
-            raise ValueError("游标时间戳缺少时区")
-        return to_utc(parsed)
-    except (ValueError, OverflowError) as error:
-        raise _rejected(
-            "after", "游标不可解析，请从上一页响应里原样带回"
-        ) from error
 
 
 def _to_page(
@@ -211,19 +144,14 @@ def _to_page(
     """
     has_more = len(rows) > limit
     visible = rows[:limit]
-    next_cursor = (
-        encode_cursor(
-            {CURSOR_TIME_FIELD: format_rfc3339(visible[-1].started_at)}
-        )
-        if has_more and visible
-        else None
-    )
     return CursorPage[StartupEpisodeOut](
         items=[
             _to_episode(row, excluded, configuration, assessment)
             for row in visible
         ],
-        next=next_cursor,
+        next=encode_next_cursor(
+            visible[-1].started_at if visible else None, has_more=has_more
+        ),
         has_more=has_more,
     )
 

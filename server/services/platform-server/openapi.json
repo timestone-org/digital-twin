@@ -61731,7 +61731,7 @@
         ]
       },
       "put": {
-        "description": "按自然键排除关机事件，重复调用覆盖。",
+        "description": "按自然键排除关机事件，重复调用覆盖。\n\nArgs: room_id, started_at, payload, session, manager。",
         "operationId": "put_shutdown_exclusion_api_v1_platform_rooms__room_id__shutdown_exclusions__started_at__put",
         "parameters": [
           {
@@ -62414,7 +62414,7 @@
         ]
       },
       "put": {
-        "description": "按开机时刻登记或覆盖人工排除记录。\n\nArgs: room_id, started_at, payload, session, caller, _manager。",
+        "description": "按开机时刻登记或覆盖人工排除记录。\n\nArgs: room_id, started_at, payload, session, manager。",
         "operationId": "put_startup_exclusion_api_v1_platform_rooms__room_id__startup_exclusions__started_at__put",
         "parameters": [
           {

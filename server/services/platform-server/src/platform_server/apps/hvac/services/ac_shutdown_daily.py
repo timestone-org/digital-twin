@@ -75,7 +75,9 @@ async def append_shutdown_day(
             rules=ExtractionRules(),
             should_lock_units=True,
         )
-        batch = await ac_shutdown_batch_crud.find_current(write, room_id)
+        batch = await ac_shutdown_batch_crud.find_current(
+            write, room_id, should_lock=True
+        )
         if (
             batch is None
             or batch.id != batch_id
