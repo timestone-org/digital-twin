@@ -3,6 +3,7 @@
 from collections import defaultdict, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, cast
 
 from pydantic import ValidationError
@@ -10,6 +11,8 @@ from pydantic import ValidationError
 from platform_server.apps.modeling.operators import (
     ColumnKeys,
     ColumnsByPort,
+    OperatorBase,
+    OperatorConfig,
     PredictionPostprocess,
     registry,
 )
@@ -22,7 +25,7 @@ _WIDGET_KEY = "x-dt-widget"  # 参数 schema 控件扩展键
 
 
 def downstream_splits(
-    graph: PipelineGraph, nodes: dict[str, GraphNode], start: str
+    graph: PipelineGraph, nodes: Mapping[str, GraphNode], start: str
 ) -> tuple[list[str], bool]:
     """查找节点下游切分节点并判断路径中是否会改变行数。
 
@@ -72,7 +75,7 @@ def _nodes_between(
 
 
 def split_plan_of(
-    graph: PipelineGraph, nodes: dict[str, GraphNode], start: str
+    graph: PipelineGraph, nodes: Mapping[str, GraphNode], start: str
 ) -> dict[str, object] | None:
     """获取节点下游唯一切分节点对应的切分参数。Args: graph, nodes, start。"""
     splits, _ = downstream_splits(graph, nodes, start)
@@ -93,41 +96,178 @@ class NodeColumns:
     outputs: dict[str, ColumnKeys]
 
 
+@dataclass(frozen=True)
+class ParsedNodeConfig:
+    """保存单个节点的算子解析与配置校验结果。"""
+
+    operator: type[OperatorBase] | None
+    config: OperatorConfig | None
+    error: ValidationError | None
+
+
+class GraphAnalysis:
+    """为同一张计算图提供不可变的单趟只读分析视图。"""
+
+    __slots__ = (
+        "_flow",
+        "_graph",
+        "_index_by_id",
+        "_nodes",
+        "_parsed",
+        "_topo_order",
+        "_walk_order",
+    )
+
+    def __init__(
+        self,
+        graph: PipelineGraph,
+        *,
+        nodes: Mapping[str, GraphNode] | None = None,
+    ) -> None:
+        """初始化图分析视图。Args: graph, nodes。"""
+        self._graph = graph
+        raw_nodes = graph.node_by_id() if nodes is None else nodes
+        self._nodes: Mapping[str, GraphNode] = MappingProxyType(dict(raw_nodes))
+        self._index_by_id: dict[str, int] = {
+            node.id: index for index, node in enumerate(graph.nodes)
+        }
+        self._topo_order: tuple[str, ...] | None = None
+        self._walk_order: tuple[str, ...] | None = None
+        self._parsed: dict[int, ParsedNodeConfig] = {}
+        self._flow: Mapping[str, NodeColumns] | None = None
+
+    @property
+    def graph(self) -> PipelineGraph:
+        """返回关联的计算图对象。"""
+        return self._graph
+
+    @property
+    def nodes(self) -> Mapping[str, GraphNode]:
+        """返回只读的节点标识映射。"""
+        return self._nodes
+
+    @property
+    def topo_order(self) -> tuple[str, ...]:
+        """返回图的拓扑序节点标识元组。"""
+        if self._topo_order is None:
+            self._topo_order = tuple(topological_order(self._graph))
+        return self._topo_order
+
+    @property
+    def walk_order(self) -> tuple[str, ...]:
+        """返回数据流遍历顺序，成环时退回节点声明顺序。"""
+        if self._walk_order is None:
+            order = self.topo_order
+            self._walk_order = (
+                order
+                if len(order) == len(self._graph.nodes)
+                else tuple(node.id for node in self._graph.nodes)
+            )
+        return self._walk_order
+
+    @property
+    def flow(self) -> Mapping[str, NodeColumns]:
+        """返回只读的整图端口列流推算结果。"""
+        if self._flow is None:
+            self._flow = MappingProxyType(
+                column_flow(self._graph, self._nodes, analysis=self)
+            )
+        return self._flow
+
+    def parsed_config(self, index: int) -> ParsedNodeConfig:
+        """返回指定序号节点的配置校验结果。Args: index。"""
+        cached = self._parsed.get(index)
+        if cached is None:
+            cached = _parse_node(self._graph.nodes[index])
+            self._parsed[index] = cached
+        return cached
+
+    def parsed_config_for(self, node_id: str) -> ParsedNodeConfig:
+        """返回指定节点标识对应的配置校验结果。Args: node_id。"""
+        return self.parsed_config(self._index_by_id[node_id])
+
+    def require_config(self, index: int) -> OperatorConfig:
+        """返回指定序号节点的合法配置对象，不合法时抛出原异常。
+
+        Args: index。
+        """
+        parsed = self.parsed_config(index)
+        if parsed.config is not None:
+            return parsed.config
+        if parsed.error is not None:
+            raise parsed.error
+        return registry.get(
+            self._graph.nodes[index].operator
+        ).CONFIG_MODEL.model_validate(self._graph.nodes[index].config)
+
+
+def _parse_node(node: GraphNode) -> ParsedNodeConfig:
+    """解析单个节点的算子类型并校验其配置参数。Args: node。"""
+    if not registry.has(node.operator):
+        return ParsedNodeConfig(operator=None, config=None, error=None)
+    operator = registry.get(node.operator)
+    try:
+        config = operator.CONFIG_MODEL.model_validate(node.config)
+    except ValidationError as error:
+        return ParsedNodeConfig(operator=operator, config=None, error=error)
+    return ParsedNodeConfig(operator=operator, config=config, error=None)
+
+
 def column_flow(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph,
+    nodes: Mapping[str, GraphNode],
+    *,
+    analysis: GraphAnalysis | None = None,
 ) -> dict[str, NodeColumns]:
-    """沿数据流推算各节点各端口的列键集合。Args: graph, nodes。"""
+    """沿数据流推算各节点各端口的列键集合。Args: graph, nodes, analysis。"""
+    resolved = (
+        analysis if analysis is not None else GraphAnalysis(graph, nodes=nodes)
+    )
     incoming = _incoming_ports(graph)
     flow: dict[str, NodeColumns] = {}
-    for node_id in _order(graph):
-        node = nodes[node_id]
+    for node_id in resolved.walk_order:
         inputs = {
             port: _produced(flow, source, source_port)
             for port, (source, source_port) in incoming.get(node_id, {}).items()
         }
         flow[node_id] = NodeColumns(
-            inputs=inputs, outputs=dict(_declared(node, inputs))
+            inputs=inputs,
+            outputs=dict(
+                _declared(resolved.parsed_config_for(node_id), inputs)
+            ),
         )
     return flow
 
 
 def known_keys_by_node(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph,
+    nodes: Mapping[str, GraphNode],
+    *,
+    analysis: GraphAnalysis | None = None,
 ) -> dict[str, frozenset[str] | None]:
-    """计算各节点输入可见的列名集合。Args: graph, nodes。"""
+    """计算各节点输入可见的列名集合。Args: graph, nodes, analysis。"""
+    resolved = (
+        analysis if analysis is not None else GraphAnalysis(graph, nodes=nodes)
+    )
     return {
         node_id: _flattened(columns.inputs)
-        for node_id, columns in column_flow(graph, nodes).items()
+        for node_id, columns in resolved.flow.items()
     }
 
 
 def known_columns_by_node(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph,
+    nodes: Mapping[str, GraphNode],
+    *,
+    analysis: GraphAnalysis | None = None,
 ) -> dict[str, list[str] | None]:
-    """计算各节点输入可见的有序列名列表。Args: graph, nodes。"""
+    """计算各节点输入可见的有序列名列表。Args: graph, nodes, analysis。"""
+    resolved = (
+        analysis if analysis is not None else GraphAnalysis(graph, nodes=nodes)
+    )
     return {
         node_id: _ordered(columns.inputs)
-        for node_id, columns in column_flow(graph, nodes).items()
+        for node_id, columns in resolved.flow.items()
     }
 
 
@@ -143,16 +283,15 @@ def _ordered(inputs: dict[str, ColumnKeys]) -> list[str] | None:
     return keys
 
 
-def _declared(node: GraphNode, inputs: dict[str, ColumnKeys]) -> ColumnsByPort:
-    """推算节点在给定输入列下的各输出端口列集合。Args: node, inputs。"""
-    if not registry.has(node.operator):
+def _declared(
+    parsed: ParsedNodeConfig, inputs: dict[str, ColumnKeys]
+) -> ColumnsByPort:
+    """推算节点在给定输入列下的各输出端口列集合。Args: parsed, inputs。"""
+    if parsed.operator is None:
         return {}
-    operator = registry.get(node.operator)
-    try:
-        config = operator.CONFIG_MODEL.model_validate(node.config)
-    except ValidationError:
-        return {port.name: None for port in operator.OUTPUTS}
-    return operator.describe_columns(config, inputs)
+    if parsed.config is None:
+        return {port.name: None for port in parsed.operator.OUTPUTS}
+    return parsed.operator.describe_columns(parsed.config, inputs)
 
 
 def _produced(
@@ -260,14 +399,6 @@ def topological_order(
             if indegree[following] == 0:
                 queue.append(following)
     return order
-
-
-def _order(graph: PipelineGraph) -> list[str]:
-    """返回拓扑序节点列表，存在环时返回声明序。Args: graph。"""
-    order = topological_order(graph)
-    if len(order) == len(graph.nodes):
-        return order
-    return [node.id for node in graph.nodes]
 
 
 def source_table_codes(graph: PipelineGraph) -> tuple[str, ...]:

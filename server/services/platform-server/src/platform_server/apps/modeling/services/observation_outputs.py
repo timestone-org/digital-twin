@@ -9,10 +9,7 @@ from platform_server.apps.modeling.schemas.pipeline import (
     ObservationColumnOut,
     ObservationOutputOut,
 )
-from platform_server.apps.modeling.services.graph_walk import (
-    column_flow,
-    topological_order,
-)
+from platform_server.apps.modeling.services.graph_walk import GraphAnalysis
 
 type OutputMap = dict[str, dict[str, ObservationOutputOut]]
 type Dtype = Literal["number", "bool", "string"] | None
@@ -116,15 +113,23 @@ def _preceding(
     return outputs.get(source[0], {}).get(source[1], ObservationOutputOut())
 
 
-def observation_outputs(graph: PipelineGraph) -> OutputMap:
-    """计算各具名帧的可用索引及列，数据源状态未知时留空。Args: graph。"""
-    nodes = graph.node_by_id()
-    flow = column_flow(graph, nodes)
+def observation_outputs(
+    graph: PipelineGraph,
+    *,
+    analysis: GraphAnalysis | None = None,
+) -> OutputMap:
+    """计算各具名帧的可用索引及列，数据源状态未知时留空。
+
+    Args: graph, analysis。
+    """
+    resolved = analysis if analysis is not None else GraphAnalysis(graph)
+    nodes = resolved.nodes
+    flow = resolved.flow
     feeds = {
         (e.to_node, e.to_port): (e.from_node, e.from_port) for e in graph.edges
     }
     outputs: OutputMap = {}
-    for node_id in topological_order(graph):
+    for node_id in resolved.topo_order:
         node = nodes[node_id]
         if not registry.has(node.operator):
             continue

@@ -22,6 +22,7 @@ from platform_server.apps.modeling.models.template import (
     ModelingConfigurationAudit,
     ModelingTemplate,
 )
+from platform_server.apps.modeling.protocols import ModelTask
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 from platform_server.apps.modeling.schemas.pipeline import (
     PipelineCreateIn,
@@ -37,7 +38,7 @@ from platform_server.apps.modeling.schemas.template import (
 from platform_server.apps.modeling.services.configuration import (
     describe_configuration,
     model_task_of,
-    require_template_graph,
+    validate_template_graph,
 )
 from platform_server.apps.modeling.services.pipeline_service import (
     Actor,
@@ -55,7 +56,7 @@ async def create_template(
     pipeline = await lock_pipeline(session, payload.pipeline_id)
     if pipeline is None:
         raise PipelineNotFound("模板设计不存在")
-    graph = require_template_graph(
+    graph, task = validate_template_graph(
         PipelineGraph.model_validate(pipeline.graph_json)
     )
     row = templates.add(
@@ -75,7 +76,7 @@ async def create_template(
     record_audit(
         session, actor, "template_published", row.id, (None, row.graph_json)
     )
-    return to_template(row)
+    return to_template(row, graph=graph, task=task)
 
 
 async def list_templates(
@@ -209,9 +210,18 @@ async def delete_template(
     await templates.delete(session, row)
 
 
-def to_template(row: ModelingTemplate) -> ModelingTemplateOut:
-    """将模板记录转换为对外输出模型。Args: row。"""
-    graph = PipelineGraph.model_validate(row.graph_json)
+def to_template(
+    row: ModelingTemplate,
+    *,
+    graph: PipelineGraph | None = None,
+    task: ModelTask | None = None,
+) -> ModelingTemplateOut:
+    """将模板记录转换为对外输出模型。Args: row, graph, task。"""
+    resolved = (
+        graph
+        if graph is not None
+        else PipelineGraph.model_validate(row.graph_json)
+    )
     return ModelingTemplateOut(
         id=row.id,
         pipeline_id=row.pipeline_id,
@@ -219,8 +229,8 @@ def to_template(row: ModelingTemplate) -> ModelingTemplateOut:
         name=row.name,
         description=row.description,
         version=row.version,
-        task=model_task_of(graph),
-        node_count=len(graph.nodes),
+        task=model_task_of(resolved) if task is None else task,
+        node_count=len(resolved.nodes),
         is_enabled=row.is_enabled,
         created_by_name=row.created_by_name,
         created_at=row.created_at,

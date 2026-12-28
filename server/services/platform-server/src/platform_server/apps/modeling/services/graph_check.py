@@ -1,9 +1,9 @@
 """提供流水线图的保存、导入与运行前校验能力。"""
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
-from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
 from platform_server.apps.modeling.operators import (
@@ -17,11 +17,12 @@ from platform_server.apps.modeling.schemas.graph import (
     PipelineGraph,
 )
 from platform_server.apps.modeling.services.graph_walk import (
+    GraphAnalysis,
+    ParsedNodeConfig,
     downstream_splits,
     fields_with_widget,
     known_keys_by_node,
     prediction_path,
-    topological_order,
 )
 
 COLUMN_WIDGET = "column"  # 参数 schema 中列引用控件标记
@@ -72,53 +73,66 @@ class GraphIssue:
     edge_id: str = ""
 
 
-def check_graph(graph: PipelineGraph) -> list[GraphIssue]:
-    """执行整图完整性与契约校验并返回全部问题。Args: graph。"""
-    issues = _check_nodes(graph)
-    nodes = graph.node_by_id()
+def check_graph(
+    graph: PipelineGraph,
+    *,
+    analysis: GraphAnalysis | None = None,
+) -> list[GraphIssue]:
+    """执行整图完整性与契约校验并返回全部问题。Args: graph, analysis。"""
+    resolved = analysis if analysis is not None else GraphAnalysis(graph)
+    issues = _check_nodes(graph, resolved)
+    nodes = resolved.nodes
     issues += _check_edges(graph, nodes)
     if issues:
         return issues
     return (
         _check_ports_wired(graph)
-        + _check_acyclic(graph)
+        + _check_acyclic(graph, resolved)
         + _check_isolated(graph)
-        + _check_columns(graph, nodes)
+        + _check_columns(graph, nodes, resolved)
         + _check_fit_before_split(graph, nodes)
         + _check_postprocess(graph, nodes)
-        + _check_serving_chain(graph, nodes)
+        + _check_serving_chain(graph, nodes, resolved)
     )
 
 
-def check_graph_structure(graph: PipelineGraph) -> list[GraphIssue]:
-    """执行不依赖配置完整性的图结构校验。Args: graph。"""
-    issues = _check_nodes(graph, should_check_config=False)
+def check_graph_structure(
+    graph: PipelineGraph,
+    *,
+    analysis: GraphAnalysis | None = None,
+) -> list[GraphIssue]:
+    """执行不依赖配置完整性的图结构校验。Args: graph, analysis。"""
+    resolved = analysis if analysis is not None else GraphAnalysis(graph)
+    issues = _check_nodes(graph, resolved, should_check_config=False)
     if issues:
         return issues
-    nodes = graph.node_by_id()
+    nodes = resolved.nodes
     issues += _check_edges(graph, nodes)
     if issues:
         return issues
     return (
         _check_ports_wired(graph)
-        + _check_acyclic(graph)
+        + _check_acyclic(graph, resolved)
         + _check_isolated(graph)
         + _check_fit_before_split(graph, nodes)
         + _check_postprocess(graph, nodes)
-        + _check_serving_chain(graph, nodes)
+        + _check_serving_chain(graph, nodes, resolved)
     )
 
 
 def _check_nodes(
-    graph: PipelineGraph, *, should_check_config: bool = True
+    graph: PipelineGraph,
+    analysis: GraphAnalysis,
+    *,
+    should_check_config: bool = True,
 ) -> list[GraphIssue]:
     """校验节点唯一性、算子已注册及可选配置合法性。
 
-    Args: graph, should_check_config。
+    Args: graph, analysis, should_check_config。
     """
     issues: list[GraphIssue] = []
     seen: set[str] = set()
-    for node in graph.nodes:
+    for index, node in enumerate(graph.nodes):
         if node.id in seen:
             issues.append(GraphIssue("节点 id 重复", node_id=node.id))
         seen.add(node.id)
@@ -128,31 +142,30 @@ def _check_nodes(
             )
             continue
         if should_check_config:
-            issues += _check_config(node)
+            issues += _check_config(node, analysis.parsed_config(index))
     if not graph.nodes:
         issues.append(GraphIssue("流水线是空的，先拖一个取数算子进来"))
     return issues
 
 
-def _check_config(node: GraphNode) -> list[GraphIssue]:
-    """校验单个节点的配置参数是否满足算子要求。Args: node。"""
-    operator = registry.get(node.operator)
-    try:
-        operator.CONFIG_MODEL.model_validate(node.config)
-    except ValidationError as error:
-        titles = _titles_of(operator)
-        return [
-            GraphIssue(
-                f"参数「{_field_of(item, titles)}」{_complaint_of(item)}",
-                node_id=node.id,
-            )
-            for item in error.errors()
-        ]
-    return []
+def _check_config(
+    node: GraphNode, parsed: ParsedNodeConfig
+) -> list[GraphIssue]:
+    """校验单个节点的配置参数是否满足算子要求。Args: node, parsed。"""
+    if parsed.error is None:
+        return []
+    titles = _titles_of(registry.get(node.operator))
+    return [
+        GraphIssue(
+            f"参数「{_field_of(item, titles)}」{_complaint_of(item)}",
+            node_id=node.id,
+        )
+        for item in parsed.error.errors()
+    ]
 
 
 def _check_edges(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph, nodes: Mapping[str, GraphNode]
 ) -> list[GraphIssue]:
     """校验连线端点存在性、端口契约及输入口唯一性。Args: graph, nodes。"""
     issues: list[GraphIssue] = []
@@ -174,7 +187,7 @@ def _check_edges(
 
 
 def _check_edge_ports(
-    edge: GraphEdge, nodes: dict[str, GraphNode]
+    edge: GraphEdge, nodes: Mapping[str, GraphNode]
 ) -> list[GraphIssue]:
     """校验单条连线两端端口存在且契约匹配。Args: edge, nodes。"""
     source = registry.get(nodes[edge.from_node].operator)
@@ -210,9 +223,11 @@ def _check_ports_wired(graph: PipelineGraph) -> list[GraphIssue]:
     ]
 
 
-def _check_acyclic(graph: PipelineGraph) -> list[GraphIssue]:
-    """校验流水线图中不存在环。Args: graph。"""
-    if len(topological_order(graph)) == len(graph.nodes):
+def _check_acyclic(
+    graph: PipelineGraph, analysis: GraphAnalysis
+) -> list[GraphIssue]:
+    """校验流水线图中不存在环。Args: graph, analysis。"""
+    if len(analysis.topo_order) == len(graph.nodes):
         return []
     return [GraphIssue("流水线里有环，数据会绕回自己")]
 
@@ -232,17 +247,22 @@ def _check_isolated(graph: PipelineGraph) -> list[GraphIssue]:
 
 
 def _check_columns(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph,
+    nodes: Mapping[str, GraphNode],
+    analysis: GraphAnalysis,
 ) -> list[GraphIssue]:
-    """校验列引用参数所指列均存在于上游已知列集合中。Args: graph, nodes。"""
+    """校验列引用参数所指列均存在于上游已知列集合中。
+
+    Args: graph, nodes, analysis。
+    """
     issues: list[GraphIssue] = []
-    known = known_keys_by_node(graph, nodes)
-    for node in graph.nodes:
+    known = known_keys_by_node(graph, nodes, analysis=analysis)
+    for index, node in enumerate(graph.nodes):
         keys = known.get(node.id)
         if keys is None:
             continue
         operator = registry.get(node.operator)
-        config = operator.CONFIG_MODEL.model_validate(node.config).model_dump()
+        config = analysis.require_config(index).model_dump()
         for field in _column_fields(operator, config):
             issues += _check_one_column(node, field, keys)
     return issues
@@ -281,7 +301,7 @@ def _listed(keys: frozenset[str]) -> str:
 
 
 def _check_fit_before_split(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph, nodes: Mapping[str, GraphNode]
 ) -> list[GraphIssue]:
     """校验带拟合步骤与下游切分步骤间的拓扑约束。Args: graph, nodes。"""
     issues: list[GraphIssue] = []
@@ -312,7 +332,7 @@ def _is_postprocess(node: GraphNode) -> bool:
 
 
 def _check_postprocess(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph, nodes: Mapping[str, GraphNode]
 ) -> list[GraphIssue]:
     """校验后处理节点仅线性串接在回归模型打分输出之后。Args: graph, nodes。"""
     issues: list[GraphIssue] = []
@@ -359,7 +379,7 @@ def _check_postprocess(
 
 
 def _reaches_regression(
-    graph: PipelineGraph, nodes: dict[str, GraphNode], edge: GraphEdge
+    graph: PipelineGraph, nodes: Mapping[str, GraphNode], edge: GraphEdge
 ) -> bool:
     """判断后处理链上游是否追溯到回归模型打分端口。Args: graph, nodes, edge。"""
     seen: set[str] = set()
@@ -385,9 +405,14 @@ def _reaches_regression(
 
 
 def _check_serving_chain(
-    graph: PipelineGraph, nodes: dict[str, GraphNode]
+    graph: PipelineGraph,
+    nodes: Mapping[str, GraphNode],
+    analysis: GraphAnalysis,
 ) -> list[GraphIssue]:
-    """校验可服务模型上游链中不含非推理期改列步骤。Args: graph, nodes。"""
+    """校验可服务模型上游链中不含非推理期改列步骤。
+
+    Args: graph, nodes, analysis。
+    """
     models = [
         node.id
         for node in graph.nodes
@@ -395,7 +420,7 @@ def _check_serving_chain(
     ]
     if not models:
         return []
-    order = topological_order(graph)
+    order = analysis.topo_order
     parents_by_node = _parents_by_node(graph)
     issues: list[GraphIssue] = []
     reported: set[tuple[str, str]] = set()
@@ -412,8 +437,8 @@ def _check_serving_chain(
 
 def _serving_issues_for_model(
     graph: PipelineGraph,
-    nodes: dict[str, GraphNode],
-    order: list[str],
+    nodes: Mapping[str, GraphNode],
+    order: Sequence[str],
     parents_by_node: dict[str, list[str]],
     model_id: str,
 ) -> list[GraphIssue]:
@@ -446,7 +471,7 @@ def _serving_ancestors(
     upstream: set[str],
     parents_by_node: dict[str, list[str]],
     ancestors_by_node: dict[str, list[str]],
-    nodes: dict[str, GraphNode],
+    nodes: Mapping[str, GraphNode],
 ) -> list[str]:
     """收集节点上游的可服务祖先列表。
 
@@ -473,7 +498,7 @@ def _serving_ancestors(
 def _serving_node_issue(
     node: GraphNode,
     ancestors: list[str],
-    nodes: dict[str, GraphNode],
+    nodes: Mapping[str, GraphNode],
 ) -> GraphIssue | None:
     """判定单个上游节点是否破坏可服务推理链契约。
 
