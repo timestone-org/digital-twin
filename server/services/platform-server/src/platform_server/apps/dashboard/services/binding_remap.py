@@ -402,10 +402,12 @@ def plan_binding_remap(
     bindings: Sequence[BindingSnapshot],
     *,
     builtin_slots: Mapping[str, Sequence[dict[str, Any]]] | None = None,
+    pre_resolved_tables: tuple[RowTable, RowTable] | None = None,
 ) -> BindingRemapPlan:
     """计算 2D 或 3D 节点配置变更所需的绑定重映射计划。
 
-    Args: module_type, before_config, after_config, bindings, builtin_slots。
+    Args: module_type, before_config, after_config, bindings, builtin_slots,
+        pre_resolved_tables。
     """
     managed = _MANAGED_BY_MODULE.get(module_type)
     if managed is None or not bindings:
@@ -434,7 +436,9 @@ def plan_binding_remap(
         )
     before_doc = cast(Document, before_sub)
     after_doc = cast(Document, after_sub)
-    if module_type == "twin-2d-view":
+    if pre_resolved_tables is not None:
+        before_table, after_table = pre_resolved_tables
+    elif module_type == "twin-2d-view":
         before_table = resolve_twin2d_binding_rows(
             before_doc, builtin_slots=builtin_slots
         )

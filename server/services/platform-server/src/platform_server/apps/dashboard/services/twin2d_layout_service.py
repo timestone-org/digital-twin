@@ -393,33 +393,29 @@ def _check_text_samples(
 
 def _write_prim_position(
     scope: str,
-    target_style: dict[str, Any],
     target_entity: dict[str, Any] | None,
-    prim_id: str,
-    new_left: float,
-    new_top: float,
+    rect: _PrimRect,
 ) -> None:
     """按作用域将对齐后的坐标写入共享样式图元或单台设备覆盖补丁。
 
-    Args: scope, target_style, target_entity, prim_id, new_left, new_top。
+    Args: scope, target_entity, rect。
     """
     if scope == "style":
-        prim = _walk_prims_map(_dict_items(target_style.get("prims")))[prim_id]
-        base_at = prim.get("at")
+        base_at = rect.prim.get("at")
         next_at: dict[str, Any] = (
             dict(cast(dict[str, Any], base_at))
             if isinstance(base_at, dict)
             else {"kind": "abs"}
         )
         next_at["kind"] = next_at.get("kind") or "abs"
-        next_at["left"] = new_left
-        next_at["top"] = new_top
-        prim["at"] = next_at
+        next_at["left"] = rect.left
+        next_at["top"] = rect.top
+        rect.prim["at"] = next_at
         return
     if target_entity is None:
         return
     patch_map = dict(cast(dict[str, Any], target_entity.get("patch") or {}))
-    entry = dict(cast(dict[str, Any], patch_map.get(prim_id) or {}))
+    entry = dict(cast(dict[str, Any], patch_map.get(rect.prim_id) or {}))
     base_at = entry.get("at")
     next_override_at: dict[str, Any] = (
         dict(cast(dict[str, Any], base_at))
@@ -427,10 +423,10 @@ def _write_prim_position(
         else {"kind": "abs"}
     )
     next_override_at["kind"] = next_override_at.get("kind") or "abs"
-    next_override_at["left"] = new_left
-    next_override_at["top"] = new_top
+    next_override_at["left"] = rect.left
+    next_override_at["top"] = rect.top
     entry["at"] = next_override_at
-    patch_map[prim_id] = entry
+    patch_map[rect.prim_id] = entry
     target_entity["patch"] = patch_map
 
 
@@ -593,7 +589,7 @@ async def align_twin2d_prims(
         )
         for prim_id, prim in prim_map.items()
     }
-    deltas = _execute_align_groups(payload, rects, style, target_entity)
+    deltas = _execute_align_groups(payload, rects, target_entity)
     box_width, _ = _style_dimensions(style)
     text_checks = _check_text_samples(rects, payload.sample_texts, box_width)
     warnings = [
@@ -631,12 +627,11 @@ async def align_twin2d_prims(
 def _execute_align_groups(
     payload: Twin2dAlignIn,
     rects: Mapping[str, _PrimRect],
-    style: dict[str, Any],
     target_entity: dict[str, Any] | None,
 ) -> list[Twin2dPrimAlignDeltaOut]:
     """依次运行全部图元对齐分组并写回超出容差阈值的新坐标。
 
-    Args: payload, rects, style, target_entity。
+    Args: payload, rects, target_entity。
     """
     deltas: list[Twin2dPrimAlignDeltaOut] = []
     for group in payload.groups:
@@ -675,14 +670,7 @@ def _execute_align_groups(
             else:
                 is_changed = deviation > 0.0
                 if is_changed:
-                    _write_prim_position(
-                        payload.scope,
-                        style,
-                        target_entity,
-                        prim_id,
-                        rect.left,
-                        rect.top,
-                    )
+                    _write_prim_position(payload.scope, target_entity, rect)
             deltas.append(
                 Twin2dPrimAlignDeltaOut(
                     group_id=group.group_id,

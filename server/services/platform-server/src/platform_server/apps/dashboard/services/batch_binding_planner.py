@@ -62,6 +62,16 @@ class MatchOutcome:
 
 
 @dataclass(frozen=True)
+class PreResolvedItem:
+    """保存批量绑点预扫描阶段得到的目标槽位与候选匹配结果。"""
+
+    field_key: str | None
+    entity_id: str | None
+    entity_slot: str | None
+    outcome: MatchOutcome | None = None
+
+
+@dataclass(frozen=True)
 class PlanContext:
     """汇总批量绑点逐行评估所需的只读上下文快照。"""
 
@@ -101,12 +111,20 @@ def _row_field_key(row: EntitySlotRow) -> str:
 
 
 def resolve_target_field_key(
-    node: DashboardNode, item: BatchBindingTargetIn
+    node: DashboardNode,
+    item: BatchBindingTargetIn,
+    *,
+    entity_rows: Sequence[EntitySlotRow] | None = None,
 ) -> tuple[str | None, str | None, str | None]:
-    """按显式槽键或稳定实体标识解析目标绑定槽键。Args: node, item。"""
+    """按显式槽键或稳定实体标识解析目标绑定槽键。
+
+    Args: node, item, entity_rows。
+    """
     if item.field_key:
         return item.field_key, item.entity_id, item.entity_slot
-    rows = entity_rows_for_node(node)
+    rows = (
+        entity_rows if entity_rows is not None else entity_rows_for_node(node)
+    )
     matches = [
         row
         for row in rows
@@ -539,11 +557,15 @@ def _finalize_matched_item(
 
 
 def evaluate_binding_item(
-    index: int, item: BatchBindingTargetIn, plan_context: PlanContext
+    index: int,
+    item: BatchBindingTargetIn,
+    plan_context: PlanContext,
+    *,
+    pre_resolved: PreResolvedItem | None = None,
 ) -> ResolvedBindingItem:
     """对单条批量绑点条目执行目标解析、候选匹配、类型与冲突判定。
 
-    Args: index, item, plan_context。
+    Args: index, item, plan_context, pre_resolved。
     """
     node = plan_context.nodes_by_id.get(item.node_id)
     if node is None:
@@ -554,7 +576,12 @@ def evaluate_binding_item(
             "目标节点不在当前大屏内",
             locator=(item.field_key, item.entity_id, item.entity_slot),
         )
-    field_key, entity_id, entity_slot = resolve_target_field_key(node, item)
+    if pre_resolved is not None:
+        field_key = pre_resolved.field_key
+        entity_id = pre_resolved.entity_id
+        entity_slot = pre_resolved.entity_slot
+    else:
+        field_key, entity_id, entity_slot = resolve_target_field_key(node, item)
     if field_key is None:
         return _blocked_row(
             index,
@@ -572,8 +599,12 @@ def evaluate_binding_item(
             f"同一批次中重复指定了目标槽 {field_key}",
             locator=locator,
         )
-    outcome = match_candidate(
-        item, plan_context.candidates, entity_id, entity_slot
+    outcome = (
+        pre_resolved.outcome
+        if pre_resolved is not None and pre_resolved.outcome is not None
+        else match_candidate(
+            item, plan_context.candidates, entity_id, entity_slot
+        )
     )
     if outcome.error_status is not None:
         message = (

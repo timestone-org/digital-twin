@@ -48,8 +48,10 @@ def invalid(path: str, expected: str) -> NoReturn:
     )
 
 
-def check_edit(edit: NodeEdit, module: str, catalog: ModuleCatalog) -> None:
-    """按模块清单校验单条节点修改的顶层配置与嵌套路径修补。
+def _validate_edit(
+    edit: NodeEdit, module: str, catalog: ModuleCatalog
+) -> dict[str, list[_PathStep]]:
+    """校验单条节点修改并返回已解析的嵌套修补路径段映射。
 
     Args: edit, module, catalog。
     """
@@ -60,10 +62,24 @@ def check_edit(edit: NodeEdit, module: str, catalog: ModuleCatalog) -> None:
     if "__cardStyle" in changed:
         _check_card_style(changed.pop("__cardStyle"), catalog, "set_config")
     _fields(changed, manifest.config_schema, "set_config")
+    _check_finite_json(edit.set_config, "set_config")
+    parsed_patches: dict[str, list[_PathStep]] = {}
     for raw_path, value in edit.patch_config.items():
-        _check_patch_entry(raw_path, value, manifest, catalog)
+        parsed_patches[raw_path] = _check_patch_entry(
+            raw_path, value, manifest, catalog
+        )
+    _check_finite_json(edit.patch_config, "patch_config")
     if edit.twin2d_ops and module != "twin-2d-view":
         invalid("twin2d_ops", "仅 twin-2d-view 模块支持 twin2d_ops")
+    return parsed_patches
+
+
+def check_edit(edit: NodeEdit, module: str, catalog: ModuleCatalog) -> None:
+    """按模块清单校验单条节点修改的顶层配置与嵌套路径修补。
+
+    Args: edit, module, catalog。
+    """
+    _validate_edit(edit, module, catalog)
 
 
 def apply_config_edit(
@@ -76,7 +92,7 @@ def apply_config_edit(
 
     Args: current_config, edit, module, catalog。
     """
-    check_edit(edit, module, catalog)
+    parsed_patches = _validate_edit(edit, module, catalog)
     updated: dict[str, Any] = deepcopy(dict(current_config))
     delta: dict[str, dict[str, Any]] = {}
     for key, value in edit.set_config.items():
@@ -88,7 +104,7 @@ def apply_config_edit(
         updated[key] = deepcopy(value)
     for raw_path, value in edit.patch_config.items():
         delta[f"config_json.{raw_path}"] = _apply_patch_entry(
-            updated, raw_path, value
+            updated, raw_path, value, steps=parsed_patches[raw_path]
         )
     if edit.twin2d_ops:
         twin2d_delta, _ = apply_twin2d_ops(updated, edit.twin2d_ops, module)
@@ -203,8 +219,8 @@ def _check_patch_entry(
     value: JsonValue,
     manifest: ModuleTypeOut,
     catalog: ModuleCatalog,
-) -> None:
-    """校验单条嵌套路径修补的目标键及取值。
+) -> list[_PathStep]:
+    """校验单条嵌套路径修补的目标键及取值并返回解析后的路径段。
 
     Args: raw_path, value, manifest, catalog。
     """
@@ -212,7 +228,7 @@ def _check_patch_entry(
     full_path = f"patch_config.{raw_path}"
     if steps[0].key == "__cardStyle":
         _check_card_style_patch(steps, value, catalog, full_path)
-        return
+        return steps
     fields: Sequence[ConfigFieldOut] = manifest.config_schema
     for step in steps[:-1]:
         spec = _find_field(fields, step.key, full_path)
@@ -235,6 +251,7 @@ def _check_patch_entry(
             _fields(value, spec.item_schema, full_path)
     else:
         _value(value, spec, full_path)
+    return steps
 
 
 def _check_card_style_patch(
@@ -274,16 +291,20 @@ def _find_field(
 
 
 def _apply_patch_entry(
-    config: dict[str, Any], raw_path: str, value: JsonValue
+    config: dict[str, Any],
+    raw_path: str,
+    value: JsonValue,
+    *,
+    steps: Sequence[_PathStep] | None = None,
 ) -> dict[str, Any]:
     """将单条嵌套路径修补写入配置并返回字段变更摘要。
 
-    Args: config, raw_path, value。
+    Args: config, raw_path, value, steps。
     """
-    steps = _parse_patch_path(raw_path)
+    resolved_steps = steps if steps is not None else _parse_patch_path(raw_path)
     full_path = f"patch_config.{raw_path}"
-    container = _descend_container(config, steps[:-1], full_path)
-    last = steps[-1]
+    container = _descend_container(config, resolved_steps[:-1], full_path)
+    last = resolved_steps[-1]
     if last.index is not None:
         items = _require_list_at(container, last.key, last.index, full_path)
         before = deepcopy(items[last.index])
@@ -361,7 +382,6 @@ def _value(value: JsonValue, spec: ConfigFieldOut, path: str) -> None:
 
     Args: value, spec, path。
     """
-    _check_finite_json(value, path)
     if spec.type == "enum" and value not in [
         v.value for v in spec.options or []
     ]:

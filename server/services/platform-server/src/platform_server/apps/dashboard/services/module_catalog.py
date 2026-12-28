@@ -1,7 +1,7 @@
 """提供大屏模块清单、外观键词汇表与绑定槽键解析能力。"""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -31,6 +31,25 @@ class ModuleSlots:
     entity_pinned: frozenset[str] = frozenset()
 
 
+def _build_module_slots(module: ModuleTypeOut) -> ModuleSlots:
+    """根据模块清单声明构建只读绑定槽索引。Args: module。"""
+    return ModuleSlots(
+        scalar_keys=frozenset(
+            spec.key for spec in module.bindings if not spec.is_array
+        ),
+        array_fields={
+            spec.key: _array_field_keys(spec)
+            for spec in module.bindings
+            if spec.is_array
+        },
+        entity_pinned=frozenset(
+            spec.key
+            for spec in module.bindings
+            if spec.is_array and spec.is_entity_pinned
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class ModuleCatalog:
     """一份模块清单，进程内只读。"""
@@ -43,29 +62,60 @@ class ModuleCatalog:
     binding_data_types: tuple[CatalogTypeDocOut, ...] = ()
     # 卡片外壳外观键词汇表
     chrome_keys: tuple[ChromeKeyOut, ...] = ()
+    _known_types: frozenset[str] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+    _modules_by_type: dict[str, ModuleTypeOut] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+    _chrome_key_names: frozenset[str] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+    _chrome_keys_by_name: dict[str, ChromeKeyOut] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+    _slots_by_type: dict[str, ModuleSlots] = field(
+        init=False, repr=False, compare=False, hash=False
+    )
+
+    def __post_init__(self) -> None:
+        """预构建模块类型、外观键与绑定槽的只读查找索引。"""
+        modules_by_type: dict[str, ModuleTypeOut] = {}
+        for item in self.modules:
+            modules_by_type.setdefault(item.type, item)
+        chrome_keys_by_name: dict[str, ChromeKeyOut] = {}
+        for spec in self.chrome_keys:
+            chrome_keys_by_name.setdefault(spec.key, spec)
+        slots_by_type = {
+            module_type: _build_module_slots(module)
+            for module_type, module in modules_by_type.items()
+        }
+        object.__setattr__(self, "_known_types", frozenset(modules_by_type))
+        object.__setattr__(self, "_modules_by_type", modules_by_type)
+        object.__setattr__(
+            self, "_chrome_key_names", frozenset(chrome_keys_by_name)
+        )
+        object.__setattr__(self, "_chrome_keys_by_name", chrome_keys_by_name)
+        object.__setattr__(self, "_slots_by_type", slots_by_type)
 
     def known_types(self) -> frozenset[str]:
         """全部已注册的模块类型。"""
-        return frozenset(module.type for module in self.modules)
+        return self._known_types
 
     def find(self, module_type: str) -> ModuleTypeOut | None:
         """按类型取一个模块清单，没有就给 None。
 
         Args: module_type。
         """
-        return next(
-            (item for item in self.modules if item.type == module_type), None
-        )
+        return self._modules_by_type.get(module_type)
 
     def chrome_key_names(self) -> frozenset[str]:
         """外壳词汇表里的全部键名。"""
-        return frozenset(spec.key for spec in self.chrome_keys)
+        return self._chrome_key_names
 
     def chrome_key(self, key: str) -> ChromeKeyOut | None:
         """按键名取单个外壳外观键定义，不存在返回 None。Args: key。"""
-        return next(
-            (spec for spec in self.chrome_keys if spec.key == key), None
-        )
+        return self._chrome_keys_by_name.get(key)
 
     def look_keys(self, module_type: str) -> frozenset[str]:
         """获取指定模块的观感配置键集合。
@@ -84,24 +134,10 @@ class ModuleCatalog:
 
         Args: module_type。
         """
-        module = self.find(module_type)
-        if module is None:
-            return ModuleSlots(scalar_keys=frozenset(), array_fields={})
-        return ModuleSlots(
-            scalar_keys=frozenset(
-                spec.key for spec in module.bindings if not spec.is_array
-            ),
-            array_fields={
-                spec.key: _array_field_keys(spec)
-                for spec in module.bindings
-                if spec.is_array
-            },
-            entity_pinned=frozenset(
-                spec.key
-                for spec in module.bindings
-                if spec.is_array and spec.is_entity_pinned
-            ),
-        )
+        cached = self._slots_by_type.get(module_type)
+        if cached is not None:
+            return cached
+        return ModuleSlots(scalar_keys=frozenset(), array_fields={})
 
 
 def _array_field_keys(spec: BindingSpecOut) -> frozenset[str]:

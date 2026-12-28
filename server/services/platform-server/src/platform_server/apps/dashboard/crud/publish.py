@@ -66,17 +66,6 @@ async def versions_of(
     return {row.id: row.row_version for row in rows.all()}
 
 
-async def realtime_node_keys_of(
-    session: AsyncSession, dashboard_id: uuid.UUID
-) -> list[str]:
-    """查询指定大屏所有实时绑定去重后的点位标识列表。
-
-    Args: session, dashboard_id。
-    """
-    node_keys, _dataset_keys = await binding_keys_of(session, dashboard_id)
-    return node_keys
-
-
 async def binding_keys_of(
     session: AsyncSession, dashboard_id: uuid.UUID
 ) -> tuple[list[str], list[str]]:

@@ -13,6 +13,7 @@ from platform_server.apps.dashboard.services.drafts import (
 from platform_server.apps.dashboard.services.module_catalog import (
     ModuleCatalog,
     ModuleSlots,
+    ParsedFieldKey,
     parse_field_key,
 )
 from platform_server.apps.dashboard.source_kinds import (
@@ -41,11 +42,16 @@ def check_field_keys(
 
     Args: bindings, module_types, catalog。
     """
+    parsed_bindings = [
+        (binding, parse_field_key(binding.field_key)) for binding in bindings
+    ]
     return [
-        *_check_slots(bindings, module_types=module_types, catalog=catalog),
+        *_check_slots(
+            parsed_bindings, module_types=module_types, catalog=catalog
+        ),
         *_check_duplicates(bindings),
         *_check_array_runs(
-            bindings, module_types=module_types, catalog=catalog
+            parsed_bindings, module_types=module_types, catalog=catalog
         ),
     ]
 
@@ -187,22 +193,22 @@ def _point_key(binding: BindingDraft) -> str | None:
 
 
 def _check_slots(
-    bindings: Sequence[BindingDraft],
+    parsed_bindings: Sequence[tuple[BindingDraft, ParsedFieldKey | None]],
     *,
     module_types: dict[uuid.UUID, str],
     catalog: ModuleCatalog,
 ) -> list[FieldError]:
     """校验各绑定槽是否属于对应模块声明的槽位。
 
-    Args: bindings, module_types, catalog。
+    Args: parsed_bindings, module_types, catalog。
     """
     found: list[FieldError] = []
-    for binding in bindings:
+    for binding, parsed in parsed_bindings:
         module_type = module_types.get(binding.node_id)
         if module_type is None:
             continue
         slots = catalog.slots(module_type)
-        if not _slot_exists(binding.field_key, slots):
+        if not _parsed_slot_exists(parsed, slots):
             found.append(
                 FieldError(
                     field=at_field(binding.field_path, "field_key"),
@@ -215,18 +221,27 @@ def _check_slots(
     return found
 
 
-def _slot_exists(field_key: str, slots: ModuleSlots) -> bool:
-    """判断绑定槽键是否在模块声明的标量或数组槽中。
+def _parsed_slot_exists(
+    parsed: ParsedFieldKey | None, slots: ModuleSlots
+) -> bool:
+    """判断已解析的绑定槽键是否在模块声明的标量或数组槽中。
 
-    Args: field_key, slots。
+    Args: parsed, slots。
     """
-    parsed = parse_field_key(field_key)
     if parsed is None:
         return False
     if parsed.array_index is None:
         return parsed.slot in slots.scalar_keys
     sub_keys = slots.array_fields.get(parsed.slot)
     return sub_keys is not None and parsed.sub_key in sub_keys
+
+
+def _slot_exists(field_key: str, slots: ModuleSlots) -> bool:
+    """判断绑定槽键是否在模块声明的标量或数组槽中。
+
+    Args: field_key, slots。
+    """
+    return _parsed_slot_exists(parse_field_key(field_key), slots)
 
 
 def _check_duplicates(bindings: Sequence[BindingDraft]) -> list[FieldError]:
@@ -269,19 +284,18 @@ def _is_entity_pinned(
 
 
 def _check_array_runs(
-    bindings: Sequence[BindingDraft],
+    parsed_bindings: Sequence[tuple[BindingDraft, ParsedFieldKey | None]],
     *,
     module_types: dict[uuid.UUID, str],
     catalog: ModuleCatalog,
 ) -> list[FieldError]:
     """校验列表式数组槽的索引是否从零开始且连续。
 
-    Args: bindings, module_types, catalog。
+    Args: parsed_bindings, module_types, catalog。
     """
     used: defaultdict[tuple[uuid.UUID, str], set[int]] = defaultdict(set)
     anchors: dict[tuple[uuid.UUID, str], BindingDraft] = {}
-    for binding in bindings:
-        parsed = parse_field_key(binding.field_key)
+    for binding, parsed in parsed_bindings:
         if parsed is None or parsed.array_index is None:
             continue
         if _is_entity_pinned(

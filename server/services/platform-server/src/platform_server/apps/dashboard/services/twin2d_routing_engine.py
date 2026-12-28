@@ -54,6 +54,15 @@ class PortEndpoint:
     box: BoxBounds
 
 
+@dataclass(frozen=True)
+class SceneRoutingIndex:
+    """缓存 2D 管道布线所需的设备包围盒、节点与样式索引。"""
+
+    boxes: dict[str, BoxBounds]
+    nodes_by_id: dict[str, dict[str, Any]]
+    styles_by_id: dict[str, dict[str, Any]]
+
+
 def _as_float(value: object, default: float) -> float:
     """将有限非布尔数值转为浮点数，否则返回默认值。Args: value, default。"""
     if (
@@ -76,12 +85,20 @@ def _dict_items(raw: object) -> list[dict[str, Any]]:
     ]
 
 
-def node_bounds_map(scene: Mapping[str, Any]) -> dict[str, BoxBounds]:
-    """构建 2D 场景内全部设备的轴对齐包围盒索引。Args: scene。"""
-    styles = {
-        str(style.get("id") or ""): style
-        for style in _dict_items(scene.get("styles"))
-    }
+def node_bounds_map(
+    scene: Mapping[str, Any],
+    *,
+    styles_by_id: Mapping[str, dict[str, Any]] | None = None,
+) -> dict[str, BoxBounds]:
+    """构建 2D 场景内全部设备的轴对齐包围盒索引。Args: scene, styles_by_id。"""
+    styles = (
+        styles_by_id
+        if styles_by_id is not None
+        else {
+            str(style.get("id") or ""): style
+            for style in _dict_items(scene.get("styles"))
+        }
+    )
     boxes: dict[str, BoxBounds] = {}
     for entity in _dict_items(scene.get("nodes")):
         entity_id = str(entity.get("id") or "")
@@ -117,31 +134,61 @@ def node_bounds_map(scene: Mapping[str, Any]) -> dict[str, BoxBounds]:
     return boxes
 
 
+def build_scene_routing_index(scene: Mapping[str, Any]) -> SceneRoutingIndex:
+    """一次性构建 2D 场景的节点、样式与设备包围盒查表索引。Args: scene。"""
+    styles_by_id = {
+        str(style.get("id") or ""): style
+        for style in _dict_items(scene.get("styles"))
+    }
+    nodes_by_id: dict[str, dict[str, Any]] = {}
+    for entity in _dict_items(scene.get("nodes")):
+        entity_id = str(entity.get("id") or "")
+        if entity_id and entity_id not in nodes_by_id:
+            nodes_by_id[entity_id] = entity
+    boxes = node_bounds_map(scene, styles_by_id=styles_by_id)
+    return SceneRoutingIndex(
+        boxes=boxes,
+        nodes_by_id=nodes_by_id,
+        styles_by_id=styles_by_id,
+    )
+
+
 def resolve_port_endpoint(
     scene: Mapping[str, Any],
     boxes: Mapping[str, BoxBounds],
     entity_id: str,
     port_id: str,
+    *,
+    nodes_by_id: Mapping[str, dict[str, Any]] | None = None,
+    styles_by_id: Mapping[str, dict[str, Any]] | None = None,
 ) -> tuple[PortEndpoint | None, str | None]:
     """解析指定设备端口的绝对坐标与出线方向，悬空时返回错误码。
 
-    Args: scene, boxes, entity_id, port_id。
+    Args: scene, boxes, entity_id, port_id, nodes_by_id, styles_by_id。
     """
-    entity = next(
-        (
-            item
-            for item in _dict_items(scene.get("nodes"))
-            if str(item.get("id") or "") == entity_id
-        ),
-        None,
+    entity = (
+        nodes_by_id.get(entity_id)
+        if nodes_by_id is not None
+        else next(
+            (
+                item
+                for item in _dict_items(scene.get("nodes"))
+                if str(item.get("id") or "") == entity_id
+            ),
+            None,
+        )
     )
     box = boxes.get(entity_id)
     if entity is None or box is None:
         return None, "dangling_node"
-    styles = {
-        str(style.get("id") or ""): style
-        for style in _dict_items(scene.get("styles"))
-    }
+    styles = (
+        styles_by_id
+        if styles_by_id is not None
+        else {
+            str(style.get("id") or ""): style
+            for style in _dict_items(scene.get("styles"))
+        }
+    )
     style = styles.get(str(entity.get("styleId") or ""))
     ports = [
         *(_dict_items(style.get("ports")) if isinstance(style, dict) else ()),
