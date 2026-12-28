@@ -4,40 +4,34 @@
 开机前实测并用当前生效开机模型推理，分块提交、可恢复且绝不覆盖 recorded 记录。
 """
 
-import asyncio
 import uuid
-from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import commit_before_receipt
-from lib.logging import (
-    bind_log_context,
-    current_traceparent,
-    get_logger,
-    new_trace_id,
-    parse_traceparent,
-    reset_log_context,
-)
-from lib.utils.timeutils import utcnow
+from lib.logging import get_logger
 from platform_server.apps.hvac.crud import (
     PredictionKey,
     ac_startup_backfill_crud,
     ac_startup_batch_crud,
     ac_startup_episode_crud,
     ac_startup_prediction_crud,
-    room_crud,
 )
-from platform_server.apps.hvac.errors import (
-    ModelBatchMissing,
-    ModelNotReady,
-    StartupPredictionBackfillInProgress,
-)
+from platform_server.apps.hvac.errors import StartupPredictionBackfillInProgress
 from platform_server.apps.hvac.models import (
     AcStartupEpisode,
     AcStartupPrediction,
     AcStartupPredictionBackfill,
+)
+from platform_server.apps.hvac.services._prediction_backfill_base import (
+    BackfillEnqueueRequest,
+    BackfillEnqueueSpec,
+    BackfillRunSpec,
+    BasePredictionBackfillWorker,
+    enqueue_backfill_job,
+    execute_backfill_job,
+    partition_backfill_episodes,
 )
 from platform_server.apps.hvac.services.ac_room_model_timeline import (
     ActiveStartupModel,
@@ -54,27 +48,89 @@ from platform_server.apps.hvac.services.ac_startup_prediction_recorder import (
 )
 from platform_server.apps.hvac.services.ac_workflow import WorkflowInference
 from platform_server.apps.hvac.services.sessions import Sessions
-from platform_server.apps.hvac.startups import (
-    BACKFILL_STATUS_FAILED,
-    BACKFILL_STATUS_QUEUED,
-    BACKFILL_STATUS_SUCCEEDED,
-    PREDICTION_SOURCE_RECORDED,
-)
 
 _logger = get_logger("platform.hvac.startup_backfill")
 
-_CHUNK_SIZE = 32
-_LEASE_SECONDS = 180
-_POLL_SECONDS = 3.0
-_MAX_ERROR = 500
+
+def _partition_episodes(
+    rows: list[AcStartupEpisode], *, should_recompute_backfilled: bool
+) -> tuple[list[AcStartupEpisode], int]:
+    """区分待补全行与跳过行；recorded 记录永远跳过。
+
+    Args: rows, should_recompute_backfilled。
+    """
+    return partition_backfill_episodes(
+        rows,
+        should_recompute_backfilled=should_recompute_backfilled,
+        has_prediction=lambda row: row.predicted_duration_minutes is not None,
+    )
 
 
-@dataclass(frozen=True)
-class _PreparedBackfill:
-    room_id: uuid.UUID
-    active: ActiveStartupModel
-    candidates: tuple[AcStartupEpisode, ...]
-    skipped: int
+def _build_startup_job(
+    *,
+    room_id: uuid.UUID,
+    batch_id: uuid.UUID,
+    status: str,
+    should_recompute_backfilled: bool,
+    requested_by: str,
+    traceparent: str | None,
+) -> AcStartupPredictionBackfill:
+    """构造开机历史预测补全任务实体。
+
+    Args: room_id, batch_id, status, should_recompute_backfilled,
+        requested_by, traceparent。
+    """
+    return AcStartupPredictionBackfill(
+        room_id=room_id,
+        batch_id=batch_id,
+        status=status,
+        should_recompute_backfilled=should_recompute_backfilled,
+        requested_by=requested_by,
+        traceparent=traceparent,
+    )
+
+
+def _log_enqueued(
+    room_id: uuid.UUID,
+    job_id: uuid.UUID,
+    *,
+    should_recompute_backfilled: bool,
+) -> None:
+    """记录开机历史预测补全入队日志。
+
+    Args: room_id, job_id, should_recompute_backfilled。
+    """
+    _logger.info(
+        "ac_startup_backfill_enqueued",
+        "历史预测补全任务已入队",
+        room_id=str(room_id),
+        job_id=str(job_id),
+        should_recompute_backfilled=should_recompute_backfilled,
+    )
+
+
+def _log_succeeded(job: AcStartupPredictionBackfill) -> None:
+    """记录开机历史预测补全成功日志。Args: job。"""
+    _logger.info(
+        "ac_startup_backfill_succeeded",
+        "历史预测补全完成",
+        room_id=str(job.room_id),
+        job_id=str(job.id),
+        predicted=job.predicted_count,
+        unavailable=job.unavailable_count,
+        skipped=job.skipped_count,
+    )
+
+
+def _log_failed(job: AcStartupPredictionBackfill, reason: str) -> None:
+    """记录开机历史预测补全失败日志。Args: job, reason。"""
+    _logger.error(
+        "ac_startup_backfill_failed",
+        "历史预测补全失败",
+        room_id=str(job.room_id),
+        job_id=str(job.id),
+        reason=reason,
+    )
 
 
 async def enqueue_backfill(
@@ -90,45 +146,31 @@ async def enqueue_backfill(
     Args: session, room_id, should_recompute_backfilled, requested_by,
         timezone。
     """
-    await room_crud.require_and_lock(session, room_id)
-    if await ac_startup_backfill_crud.find_active(session, room_id) is not None:
-        raise StartupPredictionBackfillInProgress(
-            "该房间已有历史预测补全任务正在执行，请稍候"
-        )
-    batch = await ac_startup_batch_crud.find_current(session, room_id)
-    if batch is None:
-        raise ModelBatchMissing("该房间还没有开机事件当前批次，请先抽取事件")
-    active = await resolve_active_startup_model(session, room_id, timezone)
-    if active is None:
-        raise ModelNotReady(
+    spec = BackfillEnqueueSpec(
+        find_active=ac_startup_backfill_crud.find_active,
+        find_current_batch=ac_startup_batch_crud.find_current,
+        resolve_active=resolve_active_startup_model,
+        sync_history=sync_room_model_history,
+        build_job=_build_startup_job,
+        commit=commit_before_receipt,
+        on_enqueued=_log_enqueued,
+        in_progress_error=StartupPredictionBackfillInProgress,
+        in_progress_message="该房间已有历史预测补全任务正在执行，请稍候",
+        batch_missing_message="该房间还没有开机事件当前批次，请先抽取事件",
+        model_not_ready_message=(
             "该房间尚未绑定可用的开机预测工作流版本，无法补全历史预测"
-        )
-    await sync_room_model_history(
+        ),
+    )
+    return await enqueue_backfill_job(
         session,
-        room_id,
-        actor=requested_by,
-        timezone=timezone,
-        resolved=active,
+        BackfillEnqueueRequest(
+            room_id=room_id,
+            should_recompute_backfilled=should_recompute_backfilled,
+            requested_by=requested_by,
+            timezone=timezone,
+        ),
+        spec,
     )
-    job = AcStartupPredictionBackfill(
-        room_id=room_id,
-        batch_id=batch.id,
-        status=BACKFILL_STATUS_QUEUED,
-        should_recompute_backfilled=should_recompute_backfilled,
-        requested_by=requested_by,
-        traceparent=current_traceparent(),
-    )
-    session.add(job)
-    await session.flush()
-    await commit_before_receipt(session)
-    _logger.info(
-        "ac_startup_backfill_enqueued",
-        "历史预测补全任务已入队",
-        room_id=str(room_id),
-        job_id=str(job.id),
-        should_recompute_backfilled=should_recompute_backfilled,
-    )
-    return job
 
 
 async def run_backfill_job(
@@ -141,171 +183,50 @@ async def run_backfill_job(
 
     Args: sessions, reader, inference, job_id。
     """
-    try:
-        prepared = await _prepare_job(sessions, reader.timezone, job_id)
-        if prepared is None:
-            return None
-        await _execute_chunks(sessions, reader, inference, job_id, prepared)
-        return await _finish_job(sessions, job_id)
-    except Exception as error:
-        return await _fail_job(sessions, job_id, error)
 
-
-async def _prepare_job(
-    sessions: Sessions, timezone: str, job_id: uuid.UUID
-) -> _PreparedBackfill | None:
-    async with sessions.session() as session:
-        job = await ac_startup_backfill_crud.get(session, job_id)
-        if job is None:
-            return None
-        active = await resolve_active_startup_model(
-            session, job.room_id, timezone
-        )
-        if active is None:
-            raise ModelNotReady("该房间当前没有可用的开机预测工作流版本")
-        rows = await ac_startup_episode_crud.list_by_batch(
-            session, job.batch_id
-        )
-        candidates, skipped = _partition_episodes(
-            rows, should_recompute_backfilled=job.should_recompute_backfilled
-        )
-        job.total_count = len(candidates)
-        job.processed_count = 0
-        job.predicted_count = 0
-        job.unavailable_count = 0
-        job.skipped_count = skipped
-        job.lease_until = utcnow() + timedelta(seconds=_LEASE_SECONDS)
-        await session.flush()
-        return _PreparedBackfill(
-            room_id=job.room_id,
-            active=active,
-            candidates=tuple(candidates),
-            skipped=skipped,
-        )
-
-
-def _partition_episodes(
-    rows: list[AcStartupEpisode], *, should_recompute_backfilled: bool
-) -> tuple[list[AcStartupEpisode], int]:
-    """区分待补全行与跳过行；recorded 记录永远跳过。"""
-    candidates: list[AcStartupEpisode] = []
-    skipped = 0
-    for row in rows:
-        if row.prediction_source == PREDICTION_SOURCE_RECORDED or (
-            row.predicted_duration_minutes is not None
-            and not should_recompute_backfilled
-        ):
-            skipped += 1
-        else:
-            candidates.append(row)
-    return candidates, skipped
-
-
-async def _execute_chunks(
-    sessions: Sessions,
-    reader: AcSourceReader,
-    inference: WorkflowInference,
-    job_id: uuid.UUID,
-    prepared: _PreparedBackfill,
-) -> None:
-    for start in range(0, len(prepared.candidates), _CHUNK_SIZE):
-        chunk = prepared.candidates[start : start + _CHUNK_SIZE]
-        scored = await score_with_active_versions(
+    async def score_chunk(
+        active: ActiveStartupModel, chunk: tuple[AcStartupEpisode, ...]
+    ) -> dict[PredictionKey, ResolvedPrediction]:
+        """按开机生效版本批量推理单个事件分块。Args: active, chunk。"""
+        return await score_with_active_versions(
             reader=reader,
             inference=inference,
-            active=prepared.active,
+            active=active,
             episodes=chunk,
         )
-        await _persist_chunk(sessions, job_id, prepared.room_id, chunk, scored)
+
+    spec: BackfillRunSpec[
+        ActiveStartupModel,
+        AcStartupEpisode,
+        ResolvedPrediction,
+        AcStartupPrediction,
+        AcStartupPredictionBackfill,
+    ] = BackfillRunSpec(
+        get_job=ac_startup_backfill_crud.get,
+        resolve_active=resolve_active_startup_model,
+        list_episodes=ac_startup_episode_crud.list_by_batch,
+        partition=lambda rows, should_recompute: _partition_episodes(
+            rows, should_recompute_backfilled=should_recompute
+        ),
+        score_chunk=score_chunk,
+        episode_key=episode_key,
+        to_prediction_row=to_prediction_row,
+        update_episode_prediction=(
+            ac_startup_backfill_crud.update_episode_prediction
+        ),
+        upsert_predictions=ac_startup_prediction_crud.upsert_many,
+        on_succeeded=_log_succeeded,
+        on_failed=_log_failed,
+        model_not_ready_message="该房间当前没有可用的开机预测工作流版本",
+    )
+    return await execute_backfill_job(
+        sessions, timezone=reader.timezone, job_id=job_id, spec=spec
+    )
 
 
-async def _persist_chunk(
-    sessions: Sessions,
-    job_id: uuid.UUID,
-    room_id: uuid.UUID,
-    chunk: tuple[AcStartupEpisode, ...],
-    scored: dict[PredictionKey, ResolvedPrediction],
-) -> None:
-    predicted = 0
-    unavailable = 0
-    skipped = 0
-    durable: list[AcStartupPrediction] = []
-    async with sessions.session() as session:
-        for episode in chunk:
-            key = episode_key(episode)
-            resolved = scored.get(key)
-            if resolved is None:
-                unavailable += 1
-                continue
-            row = to_prediction_row(room_id, key, resolved)
-            updated = await ac_startup_backfill_crud.update_episode_prediction(
-                session, episode.id, row
-            )
-            if updated:
-                predicted += 1
-                durable.append(row)
-            else:
-                skipped += 1
-        if durable:
-            await ac_startup_prediction_crud.upsert_many(session, durable)
-        job = await ac_startup_backfill_crud.get(session, job_id)
-        if job is not None:
-            job.processed_count += len(chunk)
-            job.predicted_count += predicted
-            job.unavailable_count += unavailable
-            job.skipped_count += skipped
-            job.lease_until = utcnow() + timedelta(seconds=_LEASE_SECONDS)
-            await session.flush()
-
-
-async def _finish_job(
-    sessions: Sessions, job_id: uuid.UUID
-) -> AcStartupPredictionBackfill | None:
-    async with sessions.session() as session:
-        job = await ac_startup_backfill_crud.get(session, job_id)
-        if job is None:
-            return None
-        job.status = BACKFILL_STATUS_SUCCEEDED
-        job.error = None
-        job.lease_until = None
-        job.completed_at = utcnow()
-        await session.flush()
-        _logger.info(
-            "ac_startup_backfill_succeeded",
-            "历史预测补全完成",
-            room_id=str(job.room_id),
-            job_id=str(job.id),
-            predicted=job.predicted_count,
-            unavailable=job.unavailable_count,
-            skipped=job.skipped_count,
-        )
-        return job
-
-
-async def _fail_job(
-    sessions: Sessions, job_id: uuid.UUID, error: Exception
-) -> AcStartupPredictionBackfill | None:
-    reason = (str(error).strip() or type(error).__name__)[:_MAX_ERROR]
-    async with sessions.session() as session:
-        job = await ac_startup_backfill_crud.get(session, job_id)
-        if job is None:
-            return None
-        job.status = BACKFILL_STATUS_FAILED
-        job.error = reason
-        job.lease_until = None
-        job.completed_at = utcnow()
-        await session.flush()
-        _logger.error(
-            "ac_startup_backfill_failed",
-            "历史预测补全失败",
-            room_id=str(job.room_id),
-            job_id=str(job.id),
-            reason=reason,
-        )
-        return job
-
-
-class AcPredictionBackfillWorker:
+class AcPredictionBackfillWorker(
+    BasePredictionBackfillWorker[AcStartupPredictionBackfill]
+):
     """周期认领并执行房间历史开机预测补全任务；启动时补记存量房间时间线基线。"""
 
     def __init__(
@@ -315,86 +236,61 @@ class AcPredictionBackfillWorker:
         reader: AcSourceReader,
         inference: WorkflowInference,
     ) -> None:
-        self._sessions = sessions
+        """初始化历史开机预测补全 worker。Args: sessions, reader, inference。"""
+        super().__init__(sessions=sessions)
         self._reader = reader
         self._inference = inference
-        self._stop = asyncio.Event()
-        self._idle = asyncio.Event()
-        self._idle.set()
 
-    def stop(self) -> None:
-        """停止认领新的历史预测补全任务。"""
-        self._stop.set()
+    async def _seed(self) -> int:
+        """补记缺少开机时间线的存量配置房间基线。"""
+        return await seed_missing_room_histories(
+            self._sessions, self._reader.timezone
+        )
 
-    async def drain(self, timeout_s: float) -> None:
-        """等待手上正在执行的补全任务退出。Args: timeout_s。"""
-        try:
-            async with asyncio.timeout(timeout_s):
-                await self._idle.wait()
-        except TimeoutError:
-            _logger.warning(
-                "ac_startup_backfill_drain_timeout",
-                "历史预测补全未能在宽限期内结束，租约到期后将由其他副本接力",
-            )
+    async def _claim_next(
+        self, session: AsyncSession, *, now: datetime, lease_seconds: int
+    ) -> AcStartupPredictionBackfill | None:
+        """认领下一条开机历史预测补全任务。
 
-    async def run(self) -> None:
-        """启动补基线并周期认领队列中的历史预测补全任务。"""
-        await self._seed_histories()
-        while not self._stop.is_set():
-            did_work = await self._tick()
-            if did_work or self._stop.is_set():
-                continue
-            try:
-                async with asyncio.timeout(_POLL_SECONDS):
-                    await self._stop.wait()
-            except TimeoutError:
-                continue
+        Args: session, now, lease_seconds。
+        """
+        return await ac_startup_backfill_crud.claim_next(
+            session, now=now, lease_seconds=lease_seconds
+        )
 
-    async def _seed_histories(self) -> None:
-        token = bind_log_context(trace_id=new_trace_id())
-        try:
-            seeded = await seed_missing_room_histories(
-                self._sessions, self._reader.timezone
-            )
-            if seeded:
-                _logger.info(
-                    "ac_room_model_history_seeded",
-                    "已为存量配置房间补记生效模型基线",
-                    room_count=seeded,
-                )
-        except Exception as error:
-            _logger.warning(
-                "ac_room_model_history_seed_failed",
-                "启动补记房间模型时间线基线失败，将在后续变更或补全时自动补齐",
-                error_type=type(error).__name__,
-            )
-        finally:
-            reset_log_context(token)
+    async def _run_job(self, job_id: uuid.UUID) -> None:
+        """执行认领到的开机历史预测补全任务。Args: job_id。"""
+        await run_backfill_job(
+            self._sessions, self._reader, self._inference, job_id
+        )
 
-    async def _tick(self) -> bool:
-        self._idle.clear()
-        try:
-            async with self._sessions.session() as session:
-                job = await ac_startup_backfill_crud.claim_next(
-                    session, now=utcnow(), lease_seconds=_LEASE_SECONDS
-                )
-            if job is None:
-                return False
-            trace = parse_traceparent(job.traceparent) or new_trace_id()
-            token = bind_log_context(trace_id=trace)
-            try:
-                await run_backfill_job(
-                    self._sessions, self._reader, self._inference, job.id
-                )
-            finally:
-                reset_log_context(token)
-            return True
-        except Exception as error:
-            _logger.warning(
-                "ac_startup_backfill_tick_failed",
-                "历史预测补全轮询出错，下一拍继续",
-                error_type=type(error).__name__,
-            )
-            return False
-        finally:
-            self._idle.set()
+    def _on_drain_timeout(self) -> None:
+        """记录开机历史预测补全排空超时告警。"""
+        _logger.warning(
+            "ac_startup_backfill_drain_timeout",
+            "历史预测补全未能在宽限期内结束，租约到期后将由其他副本接力",
+        )
+
+    def _on_seeded(self, room_count: int) -> None:
+        """记录存量开机配置房间时间线基线补记完成日志。Args: room_count。"""
+        _logger.info(
+            "ac_room_model_history_seeded",
+            "已为存量配置房间补记生效模型基线",
+            room_count=room_count,
+        )
+
+    def _on_seed_failed(self, error: Exception) -> None:
+        """记录开机模型时间线基线补记失败告警。Args: error。"""
+        _logger.warning(
+            "ac_room_model_history_seed_failed",
+            "启动补记房间模型时间线基线失败，将在后续变更或补全时自动补齐",
+            error_type=type(error).__name__,
+        )
+
+    def _on_tick_failed(self, error: Exception) -> None:
+        """记录开机历史预测补全轮询异常告警。Args: error。"""
+        _logger.warning(
+            "ac_startup_backfill_tick_failed",
+            "历史预测补全轮询出错，下一拍继续",
+            error_type=type(error).__name__,
+        )

@@ -6,10 +6,10 @@
 
 import math
 import uuid
-from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,13 +29,21 @@ from platform_server.apps.hvac.rooms import (
     METRIC_WORKSHOP_HUMIDITY,
     METRIC_WORKSHOP_TEMP,
 )
+from platform_server.apps.hvac.services._prediction_pipeline_base import (
+    ScoreTarget,
+    TimelinePlanSpec,
+    build_active_score_targets,
+    normalize_episode_key,
+    persist_new_prediction_rows,
+    plan_from_timeline,
+    resolve_extraction_predictions,
+)
 from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
 )
 from platform_server.apps.hvac.services.ac_room_model_timeline import (
     STARTUP_KIND,
     ActiveStartupModel,
-    TimelineSnapshot,
     parse_snapshot,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
@@ -49,12 +57,7 @@ from platform_server.apps.hvac.services.ac_workflow_samples import (
     load_prestart_samples,
 )
 from platform_server.apps.hvac.services.sessions import Sessions
-from platform_server.apps.hvac.startups import (
-    PREDICTION_SOURCE_BACKFILLED,
-    PREDICTION_SOURCE_RECORDED,
-)
 from platform_server.apps.modeling.services.workflow_inference import (
-    FrozenRegression,
     regressions_by_id,
 )
 
@@ -86,18 +89,9 @@ class ResolvedPrediction:
     is_new: bool = False
 
 
-@dataclass(frozen=True)
-class _ScoreTarget:
-    key: PredictionKey
-    episode: EpisodeInput
-    model_id: uuid.UUID | None
-    version: FrozenRegression
-    source: str
-
-
 def episode_key(episode: EpisodeInput) -> PredictionKey:
     """规范化事件自然键 `(started_at, sorted running_set)`。Args: episode。"""
-    return (episode.started_at, tuple(sorted(episode.running_set)))
+    return normalize_episode_key(episode)
 
 
 def to_prediction_row(
@@ -119,6 +113,34 @@ def to_prediction_row(
     )
 
 
+def _from_stored_prediction(stored: AcStartupPrediction) -> ResolvedPrediction:
+    """将持久留存开机预测行转换为不可变解析结果。Args: stored。"""
+    return ResolvedPrediction(
+        predicted_duration_minutes=stored.predicted_duration_minutes,
+        predicted_model_id=stored.predicted_model_id,
+        predicted_model_version_id=stored.predicted_model_version_id,
+        prediction_source=stored.prediction_source,
+        predicted_at=stored.predicted_at,
+        is_new=False,
+    )
+
+
+def _log_scoring_failed(
+    room_id: uuid.UUID, episode_count: int, error: Exception
+) -> None:
+    """记录开机事件预测推理降级告警日志。
+
+    Args: room_id, episode_count, error。
+    """
+    _logger.warning(
+        "ac_startup_prediction_scoring_failed",
+        "开机事件预测计算失败，本批事件继续落库并保留空预测",
+        room_id=str(room_id),
+        episode_count=episode_count,
+        error_type=type(error).__name__,
+    )
+
+
 async def persist_new_predictions(
     session: AsyncSession,
     room_id: uuid.UUID,
@@ -128,13 +150,14 @@ async def persist_new_predictions(
 
     Args: session, room_id, predictions。
     """
-    rows = [
-        to_prediction_row(room_id, key, item)
-        for key, item in predictions.items()
-        if item.is_new
-    ]
-    if rows:
-        await ac_startup_prediction_crud.upsert_many(session, rows)
+    await persist_new_prediction_rows(
+        session,
+        room_id,
+        predictions,
+        is_new=lambda item: item.is_new,
+        to_row=to_prediction_row,
+        upsert_many=ac_startup_prediction_crud.upsert_many,
+    )
 
 
 async def resolve_for_extraction(
@@ -147,27 +170,41 @@ async def resolve_for_extraction(
     ⚠ 推理或外库补读失败仅降级为 None 并记日志，绝不阻塞开机事件落库。
     Args: sessions, context, episodes。
     """
-    if not episodes:
-        return {}
-    existing, pending = await _plan_from_timeline(
-        sessions, context.room_id, episodes
+    plan_spec = TimelinePlanSpec(
+        map_saved=ac_startup_prediction_crud.map_by_room_moments,
+        list_history=room_model_history_crud.list_by_room,
+        parse_row=parse_snapshot,
+        from_stored=_from_stored_prediction,
+        load_versions=regressions_by_id,
     )
-    if not pending or context.inference is None:
-        return existing
-    try:
-        scored = await _score_targets(
-            context.reader, context.inference, context.configuration, pending
+
+    async def plan(
+        items: Sequence[EpisodeInput],
+    ) -> tuple[
+        dict[PredictionKey, ResolvedPrediction],
+        list[ScoreTarget[EpisodeInput]],
+    ]:
+        """按留存表与开机时间线规划待推理事件。Args: items。"""
+        return await plan_from_timeline(
+            sessions, context.room_id, items, plan_spec
         )
-    except Exception as error:
-        _logger.warning(
-            "ac_startup_prediction_scoring_failed",
-            "开机事件预测计算失败，本批事件继续落库并保留空预测",
-            room_id=str(context.room_id),
-            episode_count=len(pending),
-            error_type=type(error).__name__,
+
+    inference = context.inference
+    score_fn = (
+        None
+        if inference is None
+        else partial(
+            _score_targets, context.reader, inference, context.configuration
         )
-        return existing
-    return {**existing, **scored}
+    )
+
+    return await resolve_extraction_predictions(
+        room_id=context.room_id,
+        episodes=episodes,
+        plan=plan,
+        score=score_fn,
+        on_scoring_failed=_log_scoring_failed,
+    )
 
 
 async def score_with_active_versions(
@@ -181,26 +218,12 @@ async def score_with_active_versions(
 
     Args: reader, inference, active, episodes。
     """
-    versions = {
-        scope: version
-        for (kind, scope), version in active.targets.targets.items()
-        if kind == STARTUP_KIND
-    }
-    targets: list[_ScoreTarget] = []
-    for episode in episodes:
-        key = episode_key(episode)
-        version = versions.get(key[1]) or versions.get(())
-        if version is None:
-            continue
-        targets.append(
-            _ScoreTarget(
-                key=key,
-                episode=episode,
-                model_id=active.model_id,
-                version=version,
-                source=PREDICTION_SOURCE_BACKFILLED,
-            )
-        )
+    targets = build_active_score_targets(
+        active.model_id,
+        active.targets,
+        episodes,
+        kind=STARTUP_KIND,
+    )
     if not targets:
         return {}
     return await _score_targets(
@@ -208,93 +231,16 @@ async def score_with_active_versions(
     )
 
 
-async def _plan_from_timeline(
-    sessions: Sessions,
-    room_id: uuid.UUID,
-    episodes: Sequence[EpisodeInput],
-) -> tuple[dict[PredictionKey, ResolvedPrediction], list[_ScoreTarget]]:
-    moments = [episode.started_at for episode in episodes]
-    async with sessions.session() as session:
-        saved = await ac_startup_prediction_crud.map_by_room_moments(
-            session, room_id, moments
-        )
-        history = [
-            parse_snapshot(row)
-            for row in await room_model_history_crud.list_by_room(
-                session, room_id
-            )
-        ]
-        resolved, needed = _match_saved_and_timeline(episodes, saved, history)
-        version_ids = {version_id for _, _, _, version_id in needed}
-        versions = (
-            await regressions_by_id(session, version_ids) if version_ids else {}
-        )
-    targets = [
-        _ScoreTarget(
-            key=key,
-            episode=episode,
-            model_id=model_id,
-            version=versions[version_id],
-            source=PREDICTION_SOURCE_RECORDED,
-        )
-        for key, episode, model_id, version_id in needed
-        if version_id in versions
-    ]
-    return resolved, targets
-
-
-def _match_saved_and_timeline(
-    episodes: Sequence[EpisodeInput],
-    saved: dict[PredictionKey, AcStartupPrediction],
-    history: Sequence[TimelineSnapshot],
-) -> tuple[
-    dict[PredictionKey, ResolvedPrediction],
-    list[tuple[PredictionKey, EpisodeInput, uuid.UUID | None, uuid.UUID]],
-]:
-    resolved: dict[PredictionKey, ResolvedPrediction] = {}
-    needed: list[
-        tuple[PredictionKey, EpisodeInput, uuid.UUID | None, uuid.UUID]
-    ] = []
-    stamps = [entry.effective_at for entry in history]
-    for episode in episodes:
-        key = episode_key(episode)
-        stored = saved.get(key)
-        if stored is not None:
-            resolved[key] = ResolvedPrediction(
-                predicted_duration_minutes=stored.predicted_duration_minutes,
-                predicted_model_id=stored.predicted_model_id,
-                predicted_model_version_id=stored.predicted_model_version_id,
-                prediction_source=stored.prediction_source,
-                predicted_at=stored.predicted_at,
-                is_new=False,
-            )
-            continue
-        matched = _active_at(history, stamps, episode.started_at)
-        if matched is None:
-            continue
-        version_id = matched.version_for(key[1])
-        if version_id is not None:
-            needed.append((key, episode, matched.model_id, version_id))
-    return resolved, needed
-
-
-def _active_at(
-    history: Sequence[TimelineSnapshot],
-    stamps: Sequence[datetime],
-    at: datetime,
-) -> TimelineSnapshot | None:
-    index = bisect_right(stamps, at) - 1
-    if index < 0:
-        return None
-    return history[index]
-
-
 async def _score_targets(
     reader: AcSourceReader,
     inference: WorkflowInference,
     configuration: RoomConfiguration,
-    targets: Sequence[_ScoreTarget],
+    targets: Sequence[ScoreTarget[EpisodeInput]],
 ) -> dict[PredictionKey, ResolvedPrediction]:
+    """批量读取开机前实测与时间窗特征并执行冻结回归推理。
+
+    Args: reader, inference, configuration, targets。
+    """
     members = set(configuration.members)
     eligible = [item for item in targets if set(item.key[1]) <= members]
     if not eligible:
@@ -340,8 +286,12 @@ async def _score_targets(
 async def _load_windows(
     reader: AcSourceReader,
     configuration: RoomConfiguration,
-    targets: Sequence[_ScoreTarget],
+    targets: Sequence[ScoreTarget[EpisodeInput]],
 ) -> dict[datetime, dict[str, float]] | None:
+    """按模型列需求批量加载开机前分钟窗特征。
+
+    Args: reader, configuration, targets。
+    """
     needs = any(
         not set(WINDOW_COLUMNS).isdisjoint(item.version.columns)
         for item in targets
@@ -353,7 +303,10 @@ async def _load_windows(
 
 
 def _has_room_observation(conditions: StartConditions) -> bool:
-    """开机前至少有一台机组存在温湿度有效实测，避免缺测触发误预测或置零。"""
+    """开机前至少有一台机组存在温湿度有效实测，避免缺测触发误预测或置零。
+
+    Args: conditions。
+    """
     return any(
         values.get(METRIC_WORKSHOP_TEMP) is not None
         or values.get(METRIC_WORKSHOP_HUMIDITY) is not None
