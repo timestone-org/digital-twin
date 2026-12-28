@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from integration.legacy_hvac.shards import list_startup_shards_by_batch
 from platform_server.apps.hvac.crud import (
     ac_startup_batch_crud,
     ac_startup_shard_crud,
@@ -268,4 +269,4 @@ async def test_seeding_no_shards_writes_nothing(
     db_session.add(batch)
     await db_session.flush()
     await ac_startup_shard_crud.seed(db_session, batch.id, [])
-    assert await ac_startup_shard_crud.list_by_batch(db_session, batch.id) == []
+    assert await list_startup_shards_by_batch(db_session, batch.id) == []

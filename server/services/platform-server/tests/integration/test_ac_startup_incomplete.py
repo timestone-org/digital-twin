@@ -10,10 +10,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.database_fakes import MakerSessions
 
+from integration.legacy_hvac.shards import (
+    list_startup_shards_by_batch,
+    mark_startup_shard,
+)
 from platform_server.apps.hvac.crud import (
     ac_startup_batch_crud,
     ac_startup_episode_crud,
-    ac_startup_shard_crud,
 )
 from platform_server.apps.hvac.models import (
     AcStartupEpisode,
@@ -89,7 +92,7 @@ async def test_a_shard_of_a_failed_batch_never_stays_pending(
     assert stray.outcome == SHARD_RUN_SKIPPED
     statuses = {
         shard.status
-        for shard in await ac_startup_shard_crud.list_by_batch(
+        for shard in await list_startup_shards_by_batch(
             db_session, plan.batch.id
         )
     }
@@ -111,12 +114,12 @@ async def test_an_extra_shard_row_cannot_stand_in_for_one_that_never_ran(
         rules=RULES,
         timezone="Asia/Shanghai",
     )
-    await ac_startup_shard_crud.mark(
+    await mark_startup_shard(
         db_session,
         AcStartupShard(batch_id=plan.batch.id, month="2026-01"),
         status=SHARD_STATUS_DONE,
     )
-    await ac_startup_shard_crud.mark(
+    await mark_startup_shard(
         db_session,
         AcStartupShard(batch_id=plan.batch.id, month="2025-12"),
         status=SHARD_STATUS_DONE,
@@ -208,7 +211,7 @@ async def test_the_episode_count_grows_as_the_shards_finish(
             )
         ],
     )
-    await ac_startup_shard_crud.mark(
+    await mark_startup_shard(
         db_session,
         AcStartupShard(batch_id=plan.batch.id, month="2026-01"),
         status=SHARD_STATUS_DONE,
