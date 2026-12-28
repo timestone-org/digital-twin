@@ -23,6 +23,7 @@ from platform_server.apps.collect.services.state_source import (
     SourceRuntime,
     SourceStateSource,
 )
+from platform_server.apps.dashboard.crud import binding_crud, node_crud
 from platform_server.apps.dashboard.models import (
     DashboardBinding,
     DashboardNode,
@@ -38,7 +39,10 @@ from platform_server.apps.dashboard.schemas.p2_runtime import (
 from platform_server.apps.dashboard.services.dashboard_service import (
     require_dashboard,
 )
-from platform_server.apps.dashboard.services.state import load_state
+from platform_server.apps.dashboard.services.state import (
+    DashboardState,
+    load_state,
+)
 from platform_server.apps.dataset.services import record_read
 
 _COLLECT_VIEW = "collect:view"  # 采集点位只读权限码
@@ -478,6 +482,26 @@ def _present_sources(
     return items
 
 
+async def _load_runtime_state(
+    session: AsyncSession,
+    dashboard_id: uuid.UUID,
+    node_ids: Sequence[uuid.UUID] | None,
+) -> DashboardState:
+    """按需加载整屏或指定节点集合的节点与绑定状态。
+
+    Args: session, dashboard_id, node_ids。
+    """
+    if not node_ids:
+        return await load_state(session, dashboard_id)
+    nodes = await node_crud.list_by_dashboard(
+        session, dashboard_id, node_ids=node_ids
+    )
+    bindings = await binding_crud.list_by_nodes(
+        session, [node.id for node in nodes]
+    )
+    return DashboardState(nodes=nodes, bindings=bindings)
+
+
 async def inspect_live_runtime(
     session: AsyncSession,
     *,
@@ -492,13 +516,8 @@ async def inspect_live_runtime(
     Args: session, dashboard_id, payload, snapshots, states, permissions。
     """
     dashboard = await require_dashboard(session, dashboard_id)
-    state = await load_state(session, dashboard.id)
-    selected_ids = set(payload.node_ids) if payload.node_ids else None
-    target_nodes = [
-        node
-        for node in state.nodes
-        if selected_ids is None or node.id in selected_ids
-    ]
+    state = await _load_runtime_state(session, dashboard.id, payload.node_ids)
+    target_nodes = state.nodes
     can_collect = _COLLECT_VIEW in permissions
     can_dataset = _DATASET_VIEW in permissions
     opcua_keys, source_ids = _collect_live_keys(target_nodes, state.bindings_of)

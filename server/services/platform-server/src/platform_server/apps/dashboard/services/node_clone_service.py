@@ -33,7 +33,6 @@ from platform_server.apps.dashboard.services.dashboard_service import (
 from platform_server.apps.dashboard.services.module_catalog import ModuleCatalog
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
-    build_snapshot_document,
     load_state,
     record_snapshot,
 )
@@ -339,13 +338,19 @@ async def clone_nodes(
     )
     if not payload.is_dry_run and payload.expected_version is not None:
         require_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
+    if payload.mode == "style_only" and payload.is_dry_run:
+        needed_ids = [payload.source_node_ids[0], *payload.target_node_ids]
+        nodes = await node_crud.list_by_dashboard(
+            session, dashboard.id, node_ids=needed_ids
+        )
+        state = DashboardState(nodes=nodes, bindings=[])
+    else:
+        state = await load_state(session, dashboard.id)
     if payload.mode == "style_only":
         response, updates = _clone_style_only(
             dashboard, state, payload, catalog
         )
         if not payload.is_dry_run and updates:
-            pre_doc = build_snapshot_document(dashboard, state)
             record_snapshot(
                 session,
                 dashboard=dashboard,
@@ -353,7 +358,6 @@ async def clone_nodes(
                 source_action="pre_edit",
                 label="复制样式前自动备份",
                 created_by=caller_id,
-                document=pre_doc,
             )
             nodes_by_id = {node.id: node for node in state.nodes}
             for target_id, next_config in updates.items():
@@ -472,7 +476,6 @@ async def _persist_cloned_entities(
         source_action="pre_edit",
         label="克隆节点前自动备份",
         created_by=caller_id,
-        document=build_snapshot_document(dashboard, state),
     )
     for new_node in new_nodes:
         node_crud.add(session, new_node)

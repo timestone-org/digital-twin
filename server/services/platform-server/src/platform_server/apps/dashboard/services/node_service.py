@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.errors import FieldError
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
-from platform_server.apps.dashboard.crud import node_crud
+from platform_server.apps.dashboard.crud import binding_crud, node_crud
 from platform_server.apps.dashboard.errors import (
     ClientKeyTaken,
     LayoutInvalid,
@@ -81,8 +81,8 @@ async def get_node(session: AsyncSession, node_id: uuid.UUID) -> NodeOut:
     Args: session, node_id。
     """
     node = await require_node(session, node_id)
-    state = await load_state(session, node.dashboard_id)
-    return to_node_out(node, bindings=state.bindings_of(node.id))
+    bindings = await binding_crud.list_by_nodes(session, [node.id])
+    return to_node_out(node, bindings=bindings)
 
 
 async def create_node(
@@ -97,7 +97,8 @@ async def create_node(
     Args: session, dashboard_id, payload, context。
     """
     dashboard = await locked_dashboard(session, dashboard_id)
-    state = await load_state(session, dashboard.id)
+    nodes = await node_crud.list_by_dashboard(session, dashboard.id)
+    state = DashboardState(nodes=nodes, bindings=[])
     _raise_if_full(state)
     node = DashboardNode(
         id=uuid7(),

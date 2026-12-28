@@ -1,5 +1,6 @@
 """提供大屏节点与绑定的汇总校验及异常抛出功能。"""
 
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
@@ -68,6 +69,32 @@ class ValidationContext:
     lock_point_references: PointReferenceLocker = _noop_lock_point_references
 
 
+async def collect_binding_issues(
+    *,
+    bindings: Sequence[BindingDraft],
+    module_types: dict[uuid.UUID, str],
+    context: ValidationContext,
+    session: AsyncSession | None = None,
+) -> list[FieldError]:
+    """汇总绑定的槽位归属、点位引用与派生规格校验问题。
+
+    Args: bindings, module_types, context, session。
+    """
+    node_keys = referenced_node_keys(bindings)
+    if session is not None and node_keys:
+        await context.lock_point_references(session, sorted(node_keys))
+    known = await context.points.known_node_keys(node_keys)
+    return [
+        *check_field_keys(
+            bindings, module_types=module_types, catalog=context.catalog
+        ),
+        *check_sources(bindings, known_node_keys=known),
+        *check_compute_details(
+            bindings, module_types=module_types, catalog=context.catalog
+        ),
+    ]
+
+
 async def collect_issues(
     *,
     nodes: Sequence[NodeDraft],
@@ -80,19 +107,15 @@ async def collect_issues(
     Args: nodes, bindings, context, session。
     """
     module_types = {node.node_id: node.module_type for node in nodes}
-    node_keys = referenced_node_keys(bindings)
-    if session is not None and node_keys:
-        await context.lock_point_references(session, sorted(node_keys))
-    known = await context.points.known_node_keys(node_keys)
+    binding_issues = await collect_binding_issues(
+        bindings=bindings,
+        module_types=module_types,
+        context=context,
+        session=session,
+    )
     return [
         *check_nodes(nodes, catalog=context.catalog),
-        *check_field_keys(
-            bindings, module_types=module_types, catalog=context.catalog
-        ),
-        *check_sources(bindings, known_node_keys=known),
-        *check_compute_details(
-            bindings, module_types=module_types, catalog=context.catalog
-        ),
+        *binding_issues,
     ]
 
 

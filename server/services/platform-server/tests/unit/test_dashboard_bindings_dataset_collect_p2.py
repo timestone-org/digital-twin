@@ -128,10 +128,14 @@ async def test_bug097_delete_binding_rejects_non_tail_array_gap_and_allows_tail(
         source_kind="static",
         static_value_json="second",
     )
-    state = DashboardState(nodes=[node], bindings=[first, second])
     delete_mock = AsyncMock()
     monkeypatch.setattr(
-        binding_service, "load_state", AsyncMock(return_value=state)
+        binding_service, "require_node", AsyncMock(return_value=node)
+    )
+    monkeypatch.setattr(
+        binding_service.binding_crud,
+        "list_by_nodes",
+        AsyncMock(return_value=[first, second]),
     )
     monkeypatch.setattr(binding_service.binding_crud, "delete", delete_mock)
 
@@ -216,10 +220,13 @@ async def test_bug098_point_usage_filters_source_kind_and_patch_clears_key(
     )
     monkeypatch.setattr(
         binding_service,
-        "load_state",
-        AsyncMock(
-            return_value=DashboardState(nodes=[node], bindings=[binding])
-        ),
+        "require_node",
+        AsyncMock(return_value=node),
+    )
+    monkeypatch.setattr(
+        binding_service.binding_crud,
+        "list_by_nodes",
+        AsyncMock(return_value=[binding]),
     )
     session = AsyncMock(spec=AsyncSession)
     payload = BindingUpdateIn.model_validate(
@@ -420,9 +427,9 @@ async def test_bug101_create_binding_locks_point_refs_before_known_check(
         AsyncMock(return_value=(node, dashboard)),
     )
     monkeypatch.setattr(
-        binding_service,
-        "load_state",
-        AsyncMock(return_value=DashboardState(nodes=[node], bindings=[])),
+        binding_service.binding_crud,
+        "list_by_nodes",
+        AsyncMock(return_value=[]),
     )
     monkeypatch.setattr(binding_service, "to_binding_out", MagicMock())
     await binding_service.create_binding(

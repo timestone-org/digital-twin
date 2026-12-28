@@ -1,6 +1,7 @@
 """提供大屏节点逐条绑定的查询、创建、更新与删除服务。"""
 
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +13,11 @@ from platform_server.apps.dashboard.errors import (
     BindingNotFound,
     FieldKeyTaken,
 )
-from platform_server.apps.dashboard.models import Dashboard, DashboardBinding
+from platform_server.apps.dashboard.models import (
+    Dashboard,
+    DashboardBinding,
+    DashboardNode,
+)
 from platform_server.apps.dashboard.schemas import (
     BindingCreateIn,
     BindingOut,
@@ -35,15 +40,10 @@ from platform_server.apps.dashboard.services.node_service import (
     require_node,
 )
 from platform_server.apps.dashboard.services.presenters import to_binding_out
-from platform_server.apps.dashboard.services.state import (
-    DashboardState,
-    binding_drafts,
-    load_state,
-    node_drafts,
-)
+from platform_server.apps.dashboard.services.state import binding_drafts
 from platform_server.apps.dashboard.services.validation import (
     ValidationContext,
-    collect_issues,
+    collect_binding_issues,
     raise_if_invalid,
 )
 
@@ -74,7 +74,7 @@ async def create_binding(
     Args: session, node_id, payload, context。
     """
     node, dashboard = await locked_node(session, node_id)
-    state = await load_state(session, dashboard.id)
+    siblings = await binding_crud.list_by_nodes(session, [node.id])
     binding = DashboardBinding(
         id=payload.id or uuid7(),
         node_id=node.id,
@@ -88,7 +88,8 @@ async def create_binding(
     )
     await _check(
         session=session,
-        state=state,
+        node=node,
+        siblings=siblings,
         binding=binding,
         context=context,
         should_check_compute=True,
@@ -114,7 +115,8 @@ async def update_binding(
     Args: session, binding_id, payload, context。
     """
     binding, dashboard = await locked_binding(session, binding_id)
-    state = await load_state(session, dashboard.id)
+    node = await require_node(session, binding.node_id)
+    siblings = await binding_crud.list_by_nodes(session, [node.id])
     previous = binding_draft_of(binding, field_path="")
     changes = given_changes(payload)
     binding_crud.apply_changes(binding, changes)
@@ -126,7 +128,8 @@ async def update_binding(
         binding.node_key = None
     await _check(
         session=session,
-        state=state,
+        node=node,
+        siblings=siblings,
         binding=binding,
         context=context,
         should_check_compute=(
@@ -156,14 +159,14 @@ async def delete_binding(
     """
     binding, dashboard = await locked_binding(session, binding_id)
     if context is not None:
-        state = await load_state(session, dashboard.id)
-        module_types = {node.id: node.module_type for node in state.nodes}
-        remaining = binding_drafts(
-            state.bindings_of(binding.node_id), dropped_id=binding.id
-        )
+        node = await require_node(session, binding.node_id)
+        siblings = await binding_crud.list_by_nodes(session, [node.id])
+        remaining = binding_drafts(siblings, dropped_id=binding.id)
         raise_if_invalid(
             check_field_keys(
-                remaining, module_types=module_types, catalog=context.catalog
+                remaining,
+                module_types={node.id: node.module_type},
+                catalog=context.catalog,
             )
         )
     bump_version(dashboard)
@@ -203,29 +206,26 @@ async def require_binding(
 async def _check(
     *,
     session: AsyncSession,
-    state: DashboardState,
+    node: DashboardNode,
+    siblings: Sequence[DashboardBinding],
     binding: DashboardBinding,
     context: ValidationContext,
     should_check_compute: bool,
 ) -> None:
     """对变更后的节点绑定集合执行完整校验。
 
-    Args: session, state, binding, context, should_check_compute。
+    Args: session, node, siblings, binding, context, should_check_compute。
     """
     draft = binding_draft_of(
         binding,
         field_path="",
         should_check_compute_details=should_check_compute,
     )
-    siblings = [
-        item
-        for item in state.bindings_of(binding.node_id)
-        if item.id != binding.id
-    ]
+    others = [item for item in siblings if item.id != binding.id]
     raise_if_invalid(
-        await collect_issues(
-            nodes=node_drafts(state.nodes),
-            bindings=binding_drafts(siblings, replaced=draft),
+        await collect_binding_issues(
+            bindings=binding_drafts(others, replaced=draft),
+            module_types={node.id: node.module_type},
             context=context,
             session=session,
         )

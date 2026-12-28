@@ -13,6 +13,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from lib.errors import FieldError, ValidationFailed
 from lib.utils.ids import uuid7
+from platform_server.apps.dashboard.crud import node_crud
 from platform_server.apps.dashboard.models import Dashboard, DashboardNode
 from platform_server.apps.dashboard.schemas.twin2d_authoring import (
     Twin2dPipeDiffOut,
@@ -33,7 +34,6 @@ from platform_server.apps.dashboard.services.dashboard_service import (
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
-    build_snapshot_document,
     load_state,
     record_snapshot,
 )
@@ -482,24 +482,57 @@ def _create_or_update_edge(
     return edge, None
 
 
-def _load_node_and_scene(
-    state: DashboardState, node_id: uuid.UUID
+def _validate_pipe_node(
+    node: DashboardNode | None,
 ) -> tuple[DashboardNode, dict[str, Any], dict[str, Any]]:
-    """定位目标 2D 节点并复制其配置用于管道操作。Args: state, node_id。"""
-    node = next((item for item in state.nodes if item.id == node_id), None)
+    """校验目标 2D 节点并构造用于管道操作的配置副本。Args: node。"""
     if node is None:
         raise _fail_pipe("node_id", "unknown_node_id", "目标节点不在当前大屏内")
     if node.module_type != "twin-2d-view":
         raise _fail_pipe(
             "node_id", "unsupported_module", "仅 twin-2d-view 节点支持管道布线"
         )
-    previous_config = deepcopy(node.config_json or {})
+    previous_config = node.config_json or {}
     next_config = deepcopy(previous_config)
     if not isinstance(next_config.get("twin2d"), dict):
         raise _fail_pipe(
             "node_id", "missing_twin2d", "节点缺少 twin2d 配置文档"
         )
     return node, previous_config, next_config
+
+
+async def _load_pipe_target(
+    session: AsyncSession,
+    dashboard_id: uuid.UUID,
+    payload: Twin2dPipeIn,
+) -> tuple[
+    Dashboard,
+    DashboardState | None,
+    DashboardNode,
+    dict[str, Any],
+    dict[str, Any],
+]:
+    """按只读或落库模式加载 2D 管道布线所需的大屏与目标节点配置。
+
+    Args: session, dashboard_id, payload。
+    """
+    is_read_only = payload.action == "inspect" or payload.is_dry_run
+    if is_read_only:
+        dashboard = await require_dashboard(session, dashboard_id)
+        raw_node = await node_crud.get_in_dashboard(
+            session, dashboard.id, payload.node_id
+        )
+        node, previous_config, next_config = _validate_pipe_node(raw_node)
+        return dashboard, None, node, previous_config, next_config
+    dashboard = await locked_dashboard(session, dashboard_id)
+    if payload.expected_version is not None:
+        require_version(dashboard, payload.expected_version)
+    state = await load_state(session, dashboard.id)
+    raw_node = next(
+        (item for item in state.nodes if item.id == payload.node_id), None
+    )
+    node, previous_config, next_config = _validate_pipe_node(raw_node)
+    return dashboard, state, node, previous_config, next_config
 
 
 async def _persist_pipe_changes(
@@ -529,7 +562,6 @@ async def _persist_pipe_changes(
         source_action="pre_edit",
         label="2D 管道布线前自动备份",
         created_by=caller_id,
-        document=build_snapshot_document(dashboard, state),
     )
     node.config_json = next_config
     if hasattr(node, "_sa_instance_state"):
@@ -552,17 +584,8 @@ async def manage_twin2d_pipes(
 
     Args: session, dashboard_id, payload, caller_id。
     """
-    is_read_only = payload.action == "inspect" or payload.is_dry_run
-    dashboard = (
-        await require_dashboard(session, dashboard_id)
-        if is_read_only
-        else await locked_dashboard(session, dashboard_id)
-    )
-    if not is_read_only and payload.expected_version is not None:
-        require_version(dashboard, payload.expected_version)
-    state = await load_state(session, dashboard.id)
-    node, previous_config, next_config = _load_node_and_scene(
-        state, payload.node_id
+    dashboard, state, node, previous_config, next_config = (
+        await _load_pipe_target(session, dashboard_id, payload)
     )
     scene = cast(dict[str, Any], next_config["twin2d"])
     edges = _dict_items(scene.get("edges"))
@@ -594,7 +617,7 @@ async def manage_twin2d_pipes(
         else sum(1 for item in diffs if item.is_changed)
     )
     saved_version: int | None = None
-    if not is_read_only:
+    if state is not None:
         saved_version = (
             await _persist_pipe_changes(
                 session,
@@ -613,7 +636,7 @@ async def manage_twin2d_pipes(
         action=payload.action,
         current_version=dashboard.row_version,
         saved_version=saved_version,
-        is_dry_run=is_read_only,
+        is_dry_run=state is None,
         created_edge_id=created_edge_id,
         changed_edge_count=changed_count,
         route_diffs=diffs,

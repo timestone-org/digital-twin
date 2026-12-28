@@ -22,6 +22,7 @@ from platform_server.apps.collect.services.point_catalog import (
     PointSpec,
     read_point_specs,
 )
+from platform_server.apps.dashboard.crud import binding_crud, node_crud
 from platform_server.apps.dashboard.models import (
     DashboardBinding,
     DashboardNode,
@@ -639,6 +640,24 @@ async def _prefetch_latest_points(
     return {key: fetched.get(key) for key in node_keys}
 
 
+async def _load_target_state(
+    session: AsyncSession,
+    dashboard_id: uuid.UUID,
+    node_id: uuid.UUID | None,
+) -> DashboardState:
+    """按需加载整屏或指定单节点的节点与绑定状态。
+
+    Args: session, dashboard_id, node_id。
+    """
+    if node_id is None:
+        return await load_state(session, dashboard_id)
+    node = await node_crud.get_in_dashboard(session, dashboard_id, node_id)
+    if node is None:
+        return DashboardState(nodes=[], bindings=[])
+    bindings = await binding_crud.list_by_nodes(session, [node.id])
+    return DashboardState(nodes=[node], bindings=bindings)
+
+
 async def inspect_data_quality(
     session: AsyncSession,
     *,
@@ -652,7 +671,7 @@ async def inspect_data_quality(
     Args: session, dashboard_id, payload, history_source, permissions。
     """
     dashboard = await require_dashboard(session, dashboard_id)
-    state = await load_state(session, dashboard.id)
+    state = await _load_target_state(session, dashboard.id, payload.node_id)
     can_view_collect = "collect:view" in permissions
     can_view_dataset = "dataset:view" in permissions
     now_ms = (
@@ -660,11 +679,7 @@ async def inspect_data_quality(
         if payload.now_ms is None
         else payload.now_ms
     )
-    target_nodes = [
-        node
-        for node in state.nodes
-        if payload.node_id is None or node.id == payload.node_id
-    ]
+    target_nodes = state.nodes
     point_keys = [
         binding.node_key
         for node in target_nodes
