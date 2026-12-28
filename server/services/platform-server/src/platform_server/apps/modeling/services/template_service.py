@@ -6,10 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import current_traceparent, parse_traceparent
 from lib.web import Page, PageParams
+from platform_server.apps.modeling.crud import pipeline_crud
 from platform_server.apps.modeling.crud.template import (
     add_audit,
     instances,
-    lock_pipeline,
     templates,
 )
 from platform_server.apps.modeling.errors import (
@@ -53,7 +53,7 @@ async def create_template(
 
     Args: session, payload, actor。
     """
-    pipeline = await lock_pipeline(session, payload.pipeline_id)
+    pipeline = await pipeline_crud.lock(session, payload.pipeline_id)
     if pipeline is None:
         raise PipelineNotFound("模板设计不存在")
     graph, task = validate_template_graph(

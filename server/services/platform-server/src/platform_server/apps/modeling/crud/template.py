@@ -133,16 +133,6 @@ class InstanceCrud(CrudBase[ModelingInstance]):
         )
         return bool(await session.scalar(select(reference.exists())))
 
-    async def lock(
-        self, session: AsyncSession, instance_id: uuid.UUID
-    ) -> ModelingInstance | None:
-        """读取并锁定指定实例。Args: session, instance_id。"""
-        return await session.scalar(
-            select(ModelingInstance)
-            .where(ModelingInstance.id == instance_id)
-            .with_for_update()
-        )
-
     async def record(
         self, session: AsyncSession, instance_id: uuid.UUID
     ) -> InstanceRecord | None:
@@ -202,17 +192,6 @@ def records_statement() -> Select[
 def add_audit(session: AsyncSession, row: ModelingConfigurationAudit) -> None:
     """新增配置审计记录。Args: session, row。"""
     session.add(row)
-
-
-async def lock_pipeline(
-    session: AsyncSession, pipeline_id: uuid.UUID
-) -> ModelingPipeline | None:
-    """读取并锁定指定流水线。Args: session, pipeline_id。"""
-    return await session.scalar(
-        select(ModelingPipeline)
-        .where(ModelingPipeline.id == pipeline_id)
-        .with_for_update()
-    )
 
 
 templates = TemplateCrud()

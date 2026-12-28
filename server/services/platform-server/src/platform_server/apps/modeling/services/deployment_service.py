@@ -71,14 +71,24 @@ class _Presented:
 
 
 async def create_deployment(
-    session: AsyncSession, *, payload: ModelDeploymentCreateIn, actor: Actor
+    session: AsyncSession,
+    *,
+    payload: ModelDeploymentCreateIn,
+    actor: Actor,
+    loaded_version: ModelVersion | None = None,
 ) -> ModelDeploymentOut:
-    """创建对外模型部署。Args: session, payload, actor。"""
-    version = await model_version_crud.get(session, payload.model_version_id)
+    """创建对外模型部署。Args: session, payload, actor, loaded_version。"""
+    version = (
+        loaded_version
+        if loaded_version is not None
+        else await model_version_crud.get(session, payload.model_version_id)
+    )
     if version is None:
         raise ModelVersionNotFound("模型版本不存在")
     await pipeline_crud.lock(session, version.pipeline_id)
-    version = await require_active_version(session, payload.model_version_id)
+    version = await require_active_version(
+        session, payload.model_version_id, loaded=version
+    )
     if not version.servable:
         raise ModelVersionUnservable("请选择可服务的模型版本")
     if await deployment_crud.for_pipeline(session, version.pipeline_id):

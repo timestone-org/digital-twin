@@ -603,32 +603,14 @@ async def test_run_start_reuses_analysis_and_frozen_graph(
         created_runs.append(row)
         return row
 
-    async def fake_get_run_row(
-        session: AsyncSession, run_id: uuid.UUID
-    ) -> ModelingRun:
-        """返回刚创建的运行记录。Args: session, run_id。"""
-        del session, run_id
-        return created_runs[0]
-
     none_async = _async_returning(None)
     empty_items = _async_returning([])
-    empty_ids: set[uuid.UUID] = set()
-    empty_versions: dict[uuid.UUID, uuid.UUID] = {}
     patch = monkeypatch.setattr
     patch(run_service.pipeline_crud, "lock", _async_returning(pipeline))
-    patch(run_service, "require_pipeline", _async_returning(pipeline))
     patch(run_service.run_crud, "pending_publication_of", none_async)
     patch(run_service, "require_active_instance", none_async)
     patch(run_service.deployment_crud, "for_pipeline", empty_items)
     patch(run_service.run_crud, "add_active", fake_add_active)
-    patch(run_service.run_crud, "get", fake_get_run_row)
-    patch(run_service.node_run_crud, "list_by_run", empty_items)
-    patch(run_service.query_crud, "instance_ids", _async_returning(empty_ids))
-    patch(
-        run_service.query_crud,
-        "published_versions",
-        _async_returning(empty_versions),
-    )
 
     config_counts = _spy_config_validations(monkeypatch, graph)
     validate_calls = _spy_pipeline_graph_validate(monkeypatch)
@@ -681,20 +663,27 @@ async def test_template_and_instance_services_reuse_validated_graph_and_task(
         row.id = record.pipeline.id
         return row
 
+    def fake_add_instance(
+        session: AsyncSession, row: ModelingInstance
+    ) -> ModelingInstance:
+        """补齐新建实例时间戳。Args: session, row。"""
+        del session
+        row.created_at = NOW
+        row.updated_at = NOW
+        return row
+
     none_async = _async_returning(None)
     record_async = _async_returning(record)
     patch = monkeypatch.setattr
-    patch(template_service, "lock_pipeline", _async_returning(pipeline))
+    patch(template_service.pipeline_crud, "lock", _async_returning(pipeline))
     patch(template_service.templates, "next_version", _async_returning(1))
     patch(template_service.templates, "add", fake_add_template)
     patch(template_service, "record_audit", _noop)
     patch(instance_service.templates, "lock", _async_returning(record.template))
     patch(instance_service.pipeline_crud, "add", fake_add_pipeline)
-    patch(instance_service.instances, "add", _noop)
+    patch(instance_service.instances, "add", fake_add_instance)
     patch(instance_service, "record_audit", _noop)
-    patch(instance_service, "require_instance", record_async)
     patch(instance_service, "lock_instance", record_async)
-    patch(instance_service, "require_active_instance", none_async)
     patch(instance_service.run_crud, "active_of", none_async)
 
     session = cast("AsyncSession", _DummySession())

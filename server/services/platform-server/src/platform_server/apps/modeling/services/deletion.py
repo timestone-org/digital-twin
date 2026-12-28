@@ -179,7 +179,7 @@ async def execute(
     pipeline = await pipeline_crud.lock(session, pipeline_id)
     if pipeline is None:
         raise PipelineNotFound("工作流不存在")
-    await management_state.lock_instance(session, pipeline_id)
+    instance = await management_state.lock_instance(session, pipeline_id)
     plan = await _plan(session, target, should_lock=True)
     _require_confirmed(plan, target, token, context.caller)
     await deletion_crud.delete_related(
@@ -192,7 +192,9 @@ async def execute(
         str(context.caller.user_id), context.caller.username, context.source_ip
     )
     if target.kind == "pipeline":
-        await remove_pipeline(session, pipeline, actor)
+        await remove_pipeline(
+            session, pipeline, actor, locked_instance=instance
+        )
     elif target.kind == "run":
         await run_crud.delete_by_ids(session, plan.run_ids)
     _audit(session, actor, target, plan)
