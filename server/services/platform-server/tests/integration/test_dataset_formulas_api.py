@@ -25,7 +25,9 @@ from integration.dataset_helpers import (
 from platform_server.apps.dataset.builtin_formulas import BUILTIN_FORMULAS
 from platform_server.apps.dataset.catalog import FORMULA_MANAGE, FORMULA_VIEW
 from platform_server.apps.dataset.crud import formula_crud
+from platform_server.apps.dataset.formula import EMPTY_LIBRARY
 from platform_server.apps.dataset.models import DatasetFormula
+from platform_server.apps.dataset.services import library_service
 from platform_server.apps.dataset.services.formula_library import (
     params_to_json,
     seed_builtin_formulas,
@@ -569,7 +571,7 @@ async def test_a_code_taken_by_a_concurrent_create_is_still_a_conflict(
     """
     await create_formula(app_client)
     monkeypatch.setattr(
-        formula_crud, "get_by_code", AsyncMock(return_value=None)
+        library_service, "load_library", AsyncMock(return_value=EMPTY_LIBRARY)
     )
 
     response = await app_client.post(FORMULAS, json=formula_body())

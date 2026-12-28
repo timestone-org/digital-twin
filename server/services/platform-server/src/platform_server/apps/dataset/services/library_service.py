@@ -101,10 +101,11 @@ async def create_formula(
     Args: session, payload。
     """
     await formula_crud.lock_definitions(session, is_editing_library=True)
-    if await formula_crud.get_by_code(session, payload.code) is not None:
+    library = await load_library(session)
+    if library.get(payload.code) is not None:
         raise DatasetFormulaCodeTaken(f"公式标识已被占用：{payload.code}")
     entry = _entry_of_payload(payload)
-    _validate(entry, await load_library(session))
+    _validate(entry, library)
     row = DatasetFormula(
         code=entry.code,
         name=entry.name,
@@ -140,8 +141,10 @@ async def update_formula(
     entry = _merged_entry(row, changes)
     library = await load_library(session)
     _validate(entry, library)
-    usages = await find_usages(session, row.code, library)
     dependents = dependent_codes(row.code, library)
+    usages = await find_usages(
+        session, row.code, library, dependents=dependents
+    )
     if row.is_enabled and not entry.is_enabled:
         if usages:
             raise DatasetFormulaInUse(
@@ -182,8 +185,10 @@ async def delete_formula(
             "预设公式不能删除。不想用就停用它——删掉之后没有恢复入口"
         )
     library = await load_library(session)
-    usages = await find_usages(session, row.code, library)
     dependents = dependent_codes(row.code, library)
+    usages = await find_usages(
+        session, row.code, library, dependents=dependents
+    )
     _check_unreferenced(usages, dependents)
     await session.delete(row)
     await session.flush()
@@ -205,13 +210,16 @@ async def restore_formula(
     if not row.is_builtin or preset is None:
         raise DatasetFormulaPresetRule("这不是预设公式，没有出厂口径可恢复")
     library = await load_library(session)
-    usages = await find_usages(session, row.code, library)
+    dependents = dependent_codes(row.code, library)
+    usages = await find_usages(
+        session, row.code, library, dependents=dependents
+    )
     await check_consumers(
         session,
         replace(preset, is_enabled=row.is_enabled),
         library,
         usages,
-        dependent_codes(row.code, library),
+        dependents,
     )
     row.name = preset.name
     row.category = preset.category

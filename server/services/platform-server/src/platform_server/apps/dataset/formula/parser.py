@@ -18,6 +18,7 @@ from platform_server.apps.dataset.formula.refs import (
     PrevRef,
     WholeRef,
     WindowRef,
+    WindowSpecKey,
 )
 from platform_server.apps.dataset.formula.signatures import (
     ALL_FUNCS,
@@ -33,6 +34,7 @@ from platform_server.apps.dataset.formula.tokens import (
     to_expression,
 )
 from platform_server.apps.dataset.formula.windows import (
+    WindowSpec,
     parse_complete_window,
     parse_window,
 )
@@ -97,9 +99,10 @@ def parse_formula(
     tree, placeholders, codes = to_expression(source)
     state = Expansion(library=library, placeholders=placeholders)
     deps = FormulaDeps()
+    window_specs: dict[WindowSpecKey, WindowSpec] = {}
     try:
         tree = expand_macros(tree, codes, state)
-        _Walker(placeholders, deps).walk(tree)
+        _Walker(placeholders, deps, window_specs).walk(tree)
     except RecursionError as error:
         raise FormulaError("公式嵌套过深，请拆成多列分步计算") from error
     if known_keys is not None:
@@ -111,6 +114,7 @@ def parse_formula(
         external_placeholders=_external_placeholders(placeholders),
         deps=deps,
         used_fx=frozenset(state.used),
+        window_specs=window_specs,
     )
 
 
@@ -172,13 +176,19 @@ def collect_arms(
 class _Walker:
     """执行公式语法树白名单校验并抽取依赖。"""
 
-    def __init__(self, placeholders: dict[str, str], deps: FormulaDeps) -> None:
-        """初始化遍历器的占位映射与依赖收集器。
+    def __init__(
+        self,
+        placeholders: dict[str, str],
+        deps: FormulaDeps,
+        window_specs: dict[WindowSpecKey, WindowSpec],
+    ) -> None:
+        """初始化遍历器的占位映射、依赖收集器与时间窗规格缓存。
 
-        Args: placeholders, deps。
+        Args: placeholders, deps, window_specs。
         """
         self._placeholders = placeholders
         self._deps = deps
+        self._window_specs = window_specs
 
     def walk(self, node: ast.AST) -> None:
         """遍历并校验单个语法节点。
@@ -298,7 +308,9 @@ class _Walker:
         if len(node.args) != _TWO_ARGS:
             raise FormulaError(f"{name} 用法：{name}({{列key}}, '1h')")
         key = self._column_ref_of(node.args[0], allow_external=True)
-        spec = parse_window(_const_str_of(node.args[1]))
+        raw = _const_str_of(node.args[1])
+        spec = parse_window(raw)
+        self._window_specs[(name, raw, None)] = spec
         self._deps.window.add(WindowRef(func=name, key=key, spec=spec))
 
     def _complete_window(self, node: ast.Call) -> None:
@@ -311,11 +323,13 @@ class _Walker:
                 "SUM_COMPLETE_OVER 用法：SUM_COMPLETE_OVER({列}, 'today', 300)"
             )
         key = self._column_ref_of(node.args[0], allow_external=True)
-        step = node.args[2]
-        spec = parse_complete_window(
-            _const_str_of(node.args[1]),
-            step.value if isinstance(step, ast.Constant) else None,
+        raw = _const_str_of(node.args[1])
+        step_node = node.args[2]
+        step: object = (
+            step_node.value if isinstance(step_node, ast.Constant) else None
         )
+        spec = parse_complete_window(raw, step)
+        self._window_specs[("SUM_COMPLETE_OVER", raw, step)] = spec
         self._deps.window.add(
             WindowRef(func="SUM_COMPLETE_OVER", key=key, spec=spec)
         )
