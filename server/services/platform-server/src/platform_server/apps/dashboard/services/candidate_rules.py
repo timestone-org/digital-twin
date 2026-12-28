@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
@@ -10,6 +9,12 @@ from typing import Any, cast
 
 from platform_server.apps.dashboard.schemas.snapshot import (
     CandidateDashboardPatch,
+)
+from platform_server.apps.dashboard.services._interaction_primitives import (
+    as_dict,
+    iter_action_dashboard_targets,
+    iter_action_node_targets,
+    parse_uuid,
 )
 
 __all__ = [
@@ -22,8 +27,6 @@ __all__ = [
     "resolve_node_ref",
     "shared_style_multi_node_impacts",
 ]
-
-_NODE_TARGET_ACTIONS = frozenset({"show", "hide", "toggle"})  # 节点显隐动作
 
 
 @dataclass(frozen=True)
@@ -62,35 +65,10 @@ def resolve_node_ref(
     text = raw.strip()
     if text in client_keys or text in node_ids:
         return True, text
-    try:
-        normalized = str(uuid.UUID(text))
-    except ValueError:
+    parsed = parse_uuid(text)
+    if parsed is None:
         return False, text
-    return normalized in node_ids, text
-
-
-def _set_active_targets(
-    action: Mapping[str, Any], path: str
-) -> list[tuple[str, object]]:
-    """提取 setActive 联动动作中各分组的目标节点列表。Args: action, path。"""
-    groups = action.get("groups")
-    if not isinstance(groups, list):
-        return []
-    found: list[tuple[str, object]] = []
-    for group_index, group in enumerate(cast(list[object], groups)):
-        raw_items = (
-            cast(dict[str, Any], group).get("targets")
-            if isinstance(group, dict)
-            else None
-        )
-        if isinstance(raw_items, list):
-            found.extend(
-                (f"{path}.groups[{group_index}].targets[{target_index}]", item)
-                for target_index, item in enumerate(
-                    cast(list[object], raw_items)
-                )
-            )
-    return found
+    return str(parsed) in node_ids, text
 
 
 def collect_rule_targets(
@@ -100,37 +78,10 @@ def collect_rule_targets(
 
     Args: action, path。
     """
-    kind = str(action.get("type") or "")
-    node_targets: list[tuple[str, object]] = []
-    dash_targets: list[tuple[str, object]] = []
-    if kind in _NODE_TARGET_ACTIONS:
-        raw_targets = action.get("targets")
-        items = (
-            cast(list[object], raw_targets)
-            if isinstance(raw_targets, list)
-            else []
-        )
-        node_targets = [
-            (f"{path}.targets[{i}]", v) for i, v in enumerate(items)
-        ]
-    elif kind == "setActive":
-        node_targets = _set_active_targets(action, path)
-    elif kind == "openModal":
-        node_targets = [(f"{path}.target", action.get("target"))]
-    elif kind == "navigate":
-        dash_targets = [(f"{path}.target", action.get("target"))]
-    elif kind == "navigateByValue":
-        routes = action.get("routes")
-        items = cast(list[object], routes) if isinstance(routes, list) else []
-        dash_targets = [
-            (
-                f"{path}.routes[{index}].target",
-                cast(dict[str, Any], route).get("target"),
-            )
-            for index, route in enumerate(items)
-            if isinstance(route, dict)
-        ]
-    return node_targets, dash_targets
+    return (
+        iter_action_node_targets(action, action_path=path),
+        iter_action_dashboard_targets(action, action_path=path),
+    )
 
 
 def inspect_interaction_rule(
@@ -145,21 +96,18 @@ def inspect_interaction_rule(
     Args: index, rule, node_ids, client_keys。
     """
     rule_path = f"chrome_json.interactions[{index}]"
-    source = rule.get("source")
-    has_source = isinstance(source, dict)
+    source = as_dict(rule.get("source"))
+    has_source = source is not None
     is_source_missing = False
     source_ref: str | None = None
-    if has_source:
+    if source is not None:
         is_hit, source_ref = resolve_node_ref(
-            cast(dict[str, Any], source).get("nodeId"),
+            source.get("nodeId"),
             node_ids,
             client_keys,
         )
         is_source_missing = not is_hit
-    action = rule.get("action")
-    action_body = (
-        cast(dict[str, Any], action) if isinstance(action, dict) else {}
-    )
+    action_body = as_dict(rule.get("action")) or {}
     node_targets, dash_targets = collect_rule_targets(
         action_body, f"{rule_path}.action"
     )

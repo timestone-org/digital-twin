@@ -36,6 +36,10 @@ from platform_server.apps.dashboard.schemas.p2_runtime import (
     LiveRuntimeSummaryOut,
     LiveSourceStatusOut,
 )
+from platform_server.apps.dashboard.services._dataset_primitives import (
+    is_aggregate_stale,
+    parse_dataset_key,
+)
 from platform_server.apps.dashboard.services.dashboard_service import (
     require_dashboard,
 )
@@ -44,11 +48,10 @@ from platform_server.apps.dashboard.services.state import (
     load_state,
 )
 from platform_server.apps.dataset.services import record_read
+from timeseries import InvalidNodeKey, split_node_key
 
 _COLLECT_VIEW = "collect:view"  # 采集点位只读权限码
 _DATASET_VIEW = "dataset:view"  # 台账只读权限码
-_DATASET_KEY_PARTS = 3  # 台账键标准分段数
-_STALE_TOLERANCE_MS = 60_000  # 台账聚合陈旧容差毫秒数
 _ONLINE_STATE = "online"  # 数据源在线状态字面量
 
 
@@ -72,13 +75,11 @@ class _LiveBatch:
 
 def _parse_source_id(node_key: str) -> uuid.UUID | None:
     """从 `{source_id}:{point_code}` 提取数据源 UUID。Args: node_key。"""
-    head, sep, _ = node_key.partition(":")
-    if not sep:
-        return None
     try:
-        return uuid.UUID(head)
-    except ValueError:
+        source_id, _ = split_node_key(node_key)
+    except InvalidNodeKey:
         return None
+    return source_id
 
 
 def _iso_from_ms(timestamp_ms: int) -> str:
@@ -314,13 +315,8 @@ async def _eval_dataset_item(
         )
     detail = binding.detail_json or {}
     dataset_key = str(detail.get("dataset_key") or "").strip()
-    parts = dataset_key.split(":")
-    if (
-        len(parts) != _DATASET_KEY_PARTS
-        or parts[0] != "ds"
-        or not parts[1].strip()
-        or not parts[2].strip()
-    ):
+    parsed = parse_dataset_key(dataset_key, should_strip=True)
+    if parsed is None:
         return _dataset_status_item(
             node,
             binding,
@@ -328,7 +324,7 @@ async def _eval_dataset_item(
             refresh_state="error",
             stale_reason="dataset_key 格式无效，须为 ds:{code}:{column}",
         )
-    table_code, column_code = parts[1].strip(), parts[2].strip()
+    table_code, column_code = parsed
     latest = await _load_dataset_latest(session, table_code, cache)
     if latest is None or column_code not in latest.column_keys:
         return _dataset_status_item(
@@ -349,10 +345,12 @@ async def _eval_dataset_item(
             refresh_state="waiting",
             stale_reason="台账尚无最新样本值",
         )
-    ts_ms = int(latest.ts.timestamp() * 1000)
-    is_stale = latest.collect_mode == "aggregate" and (
-        not latest.is_enabled
-        or now_ms > ts_ms + latest.collect_interval_ms * 2 + _STALE_TOLERANCE_MS
+    is_stale = is_aggregate_stale(
+        latest.ts,
+        collect_mode=latest.collect_mode,
+        collect_interval_ms=latest.collect_interval_ms,
+        is_enabled=latest.is_enabled,
+        now_ms=now_ms,
     )
     return LiveRuntimeItemOut(
         node_id=node.id,

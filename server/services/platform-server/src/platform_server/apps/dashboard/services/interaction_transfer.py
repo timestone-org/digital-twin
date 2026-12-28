@@ -7,6 +7,14 @@ from typing import Any, cast
 
 from lib.errors import FieldError
 from platform_server.apps.dashboard.errors import ExportPayloadInvalid
+from platform_server.apps.dashboard.services._interaction_primitives import (
+    INTERACTIONS_CHROME_KEY,
+    NODE_TARGET_ACTIONS,
+    OPEN_MODAL_ACTION,
+    SET_ACTIVE_ACTION,
+    as_dict,
+    parse_uuid,
+)
 
 type _Mapper = Callable[[object], object]
 type _AtField = Callable[[object, str], object]
@@ -34,7 +42,7 @@ def export_node_references(
 
         Args: value。
         """
-        node_id = _uuid(value)
+        node_id = parse_uuid(value)
         if node_id is None or node_id not in node_keys:
             raise _ReferenceError(
                 "interaction_node_not_found",
@@ -63,7 +71,7 @@ def import_node_references(
         Args: value。
         """
         if isinstance(value, str):
-            if value in node_ids and _uuid(value) is None:
+            if value in node_ids and parse_uuid(value) is None:
                 return str(node_ids[value])
             if choices is not None and value in choices:
                 selected.add(value)
@@ -96,7 +104,7 @@ def _tagged_id(value: object, node_ids: Mapping[str, uuid.UUID]) -> str:
 
     Args: value, node_ids。
     """
-    tagged = _record(value)
+    tagged = as_dict(value) or {}
     key = tagged.get("client_key")
     if set(tagged) != {"client_key"} or not isinstance(key, str):
         raise _ReferenceError(
@@ -104,19 +112,6 @@ def _tagged_id(value: object, node_ids: Mapping[str, uuid.UUID]) -> str:
             "联动节点引用需要一个 client_key",
         )
     return _local_id(key, node_ids)
-
-
-def _uuid(value: object) -> uuid.UUID | None:
-    """尝试将值解析为 UUID，失败时返回 None。
-
-    Args: value。
-    """
-    if not isinstance(value, str):
-        return None
-    try:
-        return uuid.UUID(value)
-    except ValueError:
-        return None
 
 
 def _local_id(key: str, node_ids: Mapping[str, uuid.UUID]) -> str:
@@ -129,14 +124,6 @@ def _local_id(key: str, node_ids: Mapping[str, uuid.UUID]) -> str:
             "interaction_node_key_unknown", f"包内没有节点「{key}」"
         )
     return str(node_ids[key])
-
-
-def _record(value: object) -> dict[str, Any]:
-    """将映射对象窄化为字典，否则返回空字典。
-
-    Args: value。
-    """
-    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
 
 def _members(value: object, path: str, issues: list[FieldError]) -> list[Any]:
@@ -177,13 +164,13 @@ def _rewrite(chrome: dict[str, Any], mapper: _Mapper) -> dict[str, Any]:
             )
             return value
 
-    path = "chrome_json.interactions"
+    path = f"chrome_json.{INTERACTIONS_CHROME_KEY}"
     for index, raw in enumerate(
-        _members(result.get("interactions", []), path, issues)
+        _members(result.get(INTERACTIONS_CHROME_KEY, []), path, issues)
     ):
         current = f"{path}[{index}]"
-        rule = _record(raw)
-        if not isinstance(raw, dict):
+        rule = as_dict(raw)
+        if rule is None:
             issues.append(
                 FieldError(
                     field=current,
@@ -210,27 +197,27 @@ def _rule(
 
     Args: rule, path, translate, issues。
     """
-    source = _record(rule.get("source"))
+    source = as_dict(rule.get("source")) or {}
     if "source" in rule:
         source["nodeId"] = translate(
             source.get("nodeId"), f"{path}.source.nodeId"
         )
-    action = _record(rule.get("action"))
+    action = as_dict(rule.get("action")) or {}
     kind = action.get("type")
     action_path = f"{path}.action"
-    if kind in ("show", "hide", "toggle"):
+    if kind in NODE_TARGET_ACTIONS:
         _targets(action, action_path, translate, issues)
-    elif kind == "setActive":
+    elif kind == SET_ACTIVE_ACTION:
         for index, group in enumerate(
             _members(action.get("groups"), f"{action_path}.groups", issues)
         ):
             _targets(
-                _record(group),
+                as_dict(group) or {},
                 f"{action_path}.groups[{index}]",
                 translate,
                 issues,
             )
-    elif kind == "openModal":
+    elif kind == OPEN_MODAL_ACTION:
         action["target"] = translate(
             action.get("target"), f"{action_path}.target"
         )

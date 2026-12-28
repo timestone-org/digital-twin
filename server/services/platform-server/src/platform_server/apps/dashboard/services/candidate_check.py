@@ -418,25 +418,9 @@ def _apply_layout_candidate(
             {n.client_key for n in state.nodes if n.client_key},
         )
     diffs = _diff_layout_plan(state, plan, warnings)
-    binding_drafts = [
-        BindingDraft(
-            node_id=b.node_id,
-            field_key=b.entry.field_key,
-            source_kind=b.entry.source_kind,
-            field_path=b.field_path,
-            node_key=b.entry.node_key,
-            compute_json=b.entry.compute_json,
-            detail_json=b.entry.detail_json,
-            static_value_json=b.entry.static_value_json,
-            has_static_value=b.entry.static_value_json is not None,
-            should_check_compute_details=True,
-        )
-        for node in plan.nodes
-        for b in node.bindings
-    ]
     return _CandidateState(
         plan.node_drafts(),
-        binding_drafts,
+        plan.binding_drafts(state, should_check_all_compute=True),
         plan.node_ids(),
         {n.entry.client_key for n in plan.nodes if n.entry.client_key},
         *diffs,

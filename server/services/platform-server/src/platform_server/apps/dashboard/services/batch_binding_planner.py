@@ -24,6 +24,9 @@ from platform_server.apps.dashboard.schemas.batch_bindings import (
     BindingCandidateIn,
     CopyBindingsIn,
 )
+from platform_server.apps.dashboard.services._dataset_primitives import (
+    parse_dataset_key,
+)
 from platform_server.apps.dashboard.services.binding_rows import (
     EntitySlotRow,
     resolve_twin2d_binding_rows,
@@ -37,7 +40,6 @@ _NUMERIC_TYPES = frozenset(  # 数值兼容采集数据类型
 )
 _BOOL_TYPES = frozenset({"bool", "boolean"})  # 布尔兼容采集数据类型
 _STRING_TYPES = frozenset({"str", "string", "text"})  # 字符串兼容数据类型
-_DATASET_KEY_PARTS = 3  # 台账键标准分段数
 
 
 @dataclass(frozen=True)
@@ -355,11 +357,11 @@ async def lookup_datasets(
     """按台账编码批量查询已存在的台账列键集合。Args: session, keys。"""
     found: dict[str, frozenset[str]] = {}
     for key in sorted(set(keys)):
-        parts = key.split(":")
-        if len(parts) != _DATASET_KEY_PARTS or parts[0] != "ds":
+        parsed = parse_dataset_key(key, should_strip=True)
+        if parsed is None:
             continue
-        code = parts[1].strip()
-        if code and code not in found:
+        code, _ = parsed
+        if code not in found:
             try:
                 latest = await record_read.read_latest_by_code(
                     session, code=code
@@ -453,12 +455,11 @@ def _validate_source_and_type(
             outcome=outcome,
         )
     if item.source_kind == "dataset":
-        parts = (outcome.dataset_key or "").split(":")
+        parsed = parse_dataset_key(outcome.dataset_key)
         is_valid_dataset = (
-            len(parts) == _DATASET_KEY_PARTS
-            and parts[0] == "ds"
-            and parts[1] in plan_context.dataset_columns
-            and parts[2] in plan_context.dataset_columns[parts[1]]
+            parsed is not None
+            and parsed[0] in plan_context.dataset_columns
+            and parsed[1] in plan_context.dataset_columns[parsed[0]]
         )
         if not is_valid_dataset:
             return _blocked_row(

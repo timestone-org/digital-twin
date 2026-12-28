@@ -1,7 +1,7 @@
 """提供公开票据限定的台账绑定最新值查询能力。"""
 
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,10 @@ from platform_server.apps.dashboard.schemas.share import (
     PublicDatasetLatestItemOut,
     PublicDatasetLatestOut,
 )
+from platform_server.apps.dashboard.services._dataset_primitives import (
+    compute_aggregate_stale_at,
+    parse_dataset_key,
+)
 from platform_server.apps.dashboard.services.share_service import (
     find_by_public_token,
 )
@@ -24,9 +28,6 @@ from platform_server.apps.dataset.services import (
 
 _logger = get_logger("platform.dashboard.public_dataset")
 UNAVAILABLE_MESSAGE = "台账绑定暂不可用"  # 台账不可用默认提示
-REFRESH_TOLERANCE_MS = 60_000  # 刷新陈旧容差毫秒数
-DATASET_KEY_PARTS = 3  # 台账键标准分段数
-DISABLED_DEADLINE = datetime(1970, 1, 1, tzinfo=UTC)  # 禁用态陈旧截止时刻
 
 
 async def read_public_dataset_latest(
@@ -45,15 +46,12 @@ async def read_public_dataset_latest(
     groups: dict[str, list[tuple[str, str]]] = defaultdict(list)
     found: dict[str, PublicDatasetLatestItemOut] = {}
     for key in await publish_crud.dataset_keys_of(session, dashboard.id):
-        parts = key.split(":")
-        if (
-            len(parts) != DATASET_KEY_PARTS
-            or parts[0] != "ds"
-            or not all(parts[1:])
-        ):
+        parsed = parse_dataset_key(key)
+        if parsed is None:
             found[key] = _failure(key)
         else:
-            groups[parts[1]].append((key, parts[2]))
+            code, column = parsed
+            groups[code].append((key, column))
     for code, wanted in sorted(groups.items()):
         for item in await _read_table(
             session, code=code, wanted=wanted, cache=cache
@@ -112,12 +110,11 @@ def _value_of(
 
 def _stale_at(latest: record_read.LatestByCode) -> datetime | None:
     """计算台账最新值的陈旧判定截止时刻。Args: latest。"""
-    if latest.ts is None or latest.collect_mode != "aggregate":
-        return None
-    if not latest.is_enabled:
-        return DISABLED_DEADLINE
-    return latest.ts + timedelta(
-        milliseconds=latest.collect_interval_ms * 2 + REFRESH_TOLERANCE_MS
+    return compute_aggregate_stale_at(
+        latest.ts,
+        collect_mode=latest.collect_mode,
+        collect_interval_ms=latest.collect_interval_ms,
+        is_enabled=latest.is_enabled,
     )
 
 
