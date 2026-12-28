@@ -3,7 +3,7 @@
 import asyncio
 import math
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from itertools import combinations
@@ -152,16 +152,26 @@ async def _windows(
     return found[at]
 
 
+@dataclass(frozen=True)
+class _PreparedReadings:
+    """按窗口校验模式预构建的试算读数字典对。"""
+
+    readings: Mapping[str, Mapping[str, float | None]]
+    raw_readings: Mapping[str, Mapping[str, float | None]]
+
+
 async def _estimate(
     targets: WorkflowTargets,
     inference: WorkflowInference | None,
     payload: PredictIn | RecommendIn,
     group: list[str],
     windows: dict[str, float] | None = None,
+    *,
+    prepared_cache: dict[bool, _PreparedReadings] | None = None,
 ) -> tuple[float, FrozenRegression] | None:
     """为指定开机组合计算预测时长。
 
-    Args: targets, inference, payload, group, windows。
+    Args: targets, inference, payload, group, windows, prepared_cache。
     """
     unknown = sorted(set(group) - set(targets.configuration.members))
     if unknown:
@@ -170,8 +180,16 @@ async def _estimate(
     if inference is None or version is None:
         return None
     source = as_dict(version.serving.get("hvac_source"))
+    should_use_preceding_minute = (
+        source.get("readings_window") == "preceding_minute"
+    )
+    prepared = _resolve_prepared(
+        payload,
+        should_use_preceding_minute=should_use_preceding_minute,
+        cache=prepared_cache,
+    )
     conditions = _conditions_of(
-        payload, group, source.get("readings_window") == "preceding_minute"
+        payload, group, should_use_preceding_minute, prepared=prepared
     )
     if payload.readings and not (
         conditions.readings or conditions.raw_readings
@@ -322,6 +340,7 @@ async def _score_groups(
 
     Args: targets, inference, payload, groups, at。
     """
+    prepared_cache: dict[bool, _PreparedReadings] = {}
     try:
         async with asyncio.timeout(_WORKFLOW_RECOMMEND_TIMEOUT_S):
             windows = await _windows(
@@ -329,7 +348,14 @@ async def _score_groups(
             )
             return await asyncio.gather(
                 *(
-                    _estimate(targets, inference, payload, list(g), windows)
+                    _estimate(
+                        targets,
+                        inference,
+                        payload,
+                        list(g),
+                        windows,
+                        prepared_cache=prepared_cache,
+                    )
                     for g in groups
                 )
             )
@@ -384,20 +410,17 @@ def _rank_workflow_results(
     return entries, max(dates)
 
 
-def _conditions_of(
+def _build_prepared_readings(
     payload: PredictIn | RecommendIn,
-    running: list[str],
+    at: datetime,
+    *,
     should_use_preceding_minute: bool,
-) -> StartConditions:
-    """将试算或推荐入参转换为起始条件。
+) -> _PreparedReadings:
+    """按窗口校验口径提取可信读数与原始读数。
 
-    Args: payload, running, should_use_preceding_minute。
+    Args: payload, at, should_use_preceding_minute。
     """
-    at = payload.at or utcnow()
-    return StartConditions(
-        started_at=at,
-        running_set=tuple(running),
-        idle_minutes=payload.idle_minutes,
+    return _PreparedReadings(
         raw_readings={
             serial: (
                 reading.raw_values
@@ -416,6 +439,58 @@ def _conditions_of(
             for serial, reading in payload.readings.items()
             if _in_window(reading.sampled_at, at, should_use_preceding_minute)
         },
+    )
+
+
+def _resolve_prepared(
+    payload: PredictIn | RecommendIn,
+    *,
+    should_use_preceding_minute: bool,
+    cache: dict[bool, _PreparedReadings] | None,
+) -> _PreparedReadings:
+    """按窗口校验口径复用或懒构建试算读数字典对。
+
+    Args: payload, should_use_preceding_minute, cache。
+    """
+    if cache is not None and should_use_preceding_minute in cache:
+        return cache[should_use_preceding_minute]
+    built = _build_prepared_readings(
+        payload,
+        payload.at or utcnow(),
+        should_use_preceding_minute=should_use_preceding_minute,
+    )
+    if cache is not None:
+        cache[should_use_preceding_minute] = built
+    return built
+
+
+def _conditions_of(
+    payload: PredictIn | RecommendIn,
+    running: list[str],
+    should_use_preceding_minute: bool,
+    *,
+    prepared: _PreparedReadings | None = None,
+) -> StartConditions:
+    """将试算或推荐入参转换为起始条件。
+
+    Args: payload, running, should_use_preceding_minute, prepared。
+    """
+    at = payload.at or utcnow()
+    resolved = (
+        prepared
+        if prepared is not None
+        else _build_prepared_readings(
+            payload,
+            at,
+            should_use_preceding_minute=should_use_preceding_minute,
+        )
+    )
+    return StartConditions(
+        started_at=at,
+        running_set=tuple(running),
+        idle_minutes=payload.idle_minutes,
+        raw_readings=resolved.raw_readings,
+        readings=resolved.readings,
     )
 
 

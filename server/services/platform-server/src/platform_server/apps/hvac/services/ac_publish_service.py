@@ -344,9 +344,6 @@ def live_conditions(live: LiveReadingsOut) -> RecommendIn | None:
     )
 
 
-_conditions = live_conditions
-
-
 def _normal(
     view: PublicationView, result: RecommendResult
 ) -> tuple[PlanItem, ...]:
@@ -361,6 +358,7 @@ def _normal(
     region = (
         top.set_key if top is not None else _no_prediction("没有可比的组合")
     )
+    serving = set(view.serving_keys)
     items = [_region_item(view, region)]
     items.extend(
         PlanItem(
@@ -374,7 +372,7 @@ def _normal(
             ),
         )
         for binding in view.bindings
-        if binding.set_key in set(view.serving_keys)
+        if binding.set_key in serving
     )
     return tuple(items)
 
@@ -386,6 +384,7 @@ def _degraded(view: PublicationView, *, reason: str) -> tuple[PlanItem, ...]:
     """
     if view.shutdown_only:
         return ()
+    serving = set(view.serving_keys)
     items = [_region_item(view, _no_prediction(reason))]
     items.extend(
         PlanItem(
@@ -395,7 +394,7 @@ def _degraded(view: PublicationView, *, reason: str) -> tuple[PlanItem, ...]:
             value=NO_PREDICTION,
         )
         for binding in view.bindings
-        if binding.set_key in set(view.serving_keys)
+        if binding.set_key in serving
     )
     return tuple(items)
 

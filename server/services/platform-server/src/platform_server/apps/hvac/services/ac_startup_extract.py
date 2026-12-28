@@ -16,11 +16,7 @@ from platform_server.apps.hvac.crud import (
     ac_startup_episode_crud,
     ac_startup_shard_crud,
 )
-from platform_server.apps.hvac.datasets import (
-    DATASET_RAW_MINUTE,
-    find_dataset,
-    metric_keys,
-)
+from platform_server.apps.hvac.datasets import RAW_MINUTE_METRIC_KEYS
 from platform_server.apps.hvac.models import (
     AcStartupBatch,
     AcStartupEpisode,
@@ -65,10 +61,6 @@ from platform_server.apps.hvac.startups import (
     SHARD_STATUS_DONE,
     SHARD_STATUS_SKIPPED,
 )
-
-_RAW_DATASET = find_dataset(DATASET_RAW_MINUTE)  # 原始分钟数据集定义
-# 抽取读取的指标列
-_RAW_COLUMNS = metric_keys(_RAW_DATASET) if _RAW_DATASET else ()
 
 SHARD_RUN_EXTRACTED = "extracted"  # 分片结果：已抽取
 SHARD_RUN_SKIPPED = "skipped"  # 分片结果：已跳过
@@ -193,7 +185,7 @@ async def extract_window(
             bound.unit.serial,
             await context.reader.fetch_samples(
                 source_object=bound.source_object,
-                columns=_RAW_COLUMNS,
+                columns=RAW_MINUTE_METRIC_KEYS,
                 window=TimeWindow(start=window.read_start, end=window.read_end),
                 row_limit=context.max_rows,
             ),

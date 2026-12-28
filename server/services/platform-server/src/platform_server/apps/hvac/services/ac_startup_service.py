@@ -188,9 +188,10 @@ async def request_rebuild(
     months = plan_months(window.start, window.end)
     if not months:
         raise TimeRangeInvalid("抽取区间为空，无法切出任何分片")
+    snapshot, fingerprint = configuration.snapshot_and_fingerprint()
     batch = _new_batch(room_id, window=window, rules=rules, shards=len(months))
-    batch.configuration_snapshot = configuration.snapshot()
-    batch.params_fingerprint = configuration.fingerprint()
+    batch.configuration_snapshot = snapshot
+    batch.params_fingerprint = fingerprint
     session.add(batch)
     await session.flush()
     await ac_startup_shard_crud.seed(session, batch.id, months)

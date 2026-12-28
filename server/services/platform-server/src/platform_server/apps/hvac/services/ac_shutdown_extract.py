@@ -12,11 +12,7 @@ from platform_server.apps.hvac.crud import (
     ac_shutdown_episode_crud,
     ac_shutdown_shard_crud,
 )
-from platform_server.apps.hvac.datasets import (
-    DATASET_RAW_MINUTE,
-    find_dataset,
-    metric_keys,
-)
+from platform_server.apps.hvac.datasets import RAW_MINUTE_METRIC_KEYS
 from platform_server.apps.hvac.models import (
     AcShutdownBatch,
     AcShutdownEpisode,
@@ -61,9 +57,6 @@ from platform_server.apps.hvac.startups import (
     SHARD_STATUS_DONE,
     SHARD_STATUS_SKIPPED,
 )
-
-_RAW_DATASET = find_dataset(DATASET_RAW_MINUTE)
-_RAW_COLUMNS = metric_keys(_RAW_DATASET) if _RAW_DATASET else ()
 
 
 @dataclass(frozen=True)
@@ -181,7 +174,7 @@ async def extract_shutdown_window(
             bound.unit.serial,
             await context.reader.fetch_samples(
                 source_object=bound.source_object,
-                columns=_RAW_COLUMNS,
+                columns=RAW_MINUTE_METRIC_KEYS,
                 window=TimeWindow(start=window.read_start, end=window.read_end),
                 row_limit=context.max_rows,
             ),

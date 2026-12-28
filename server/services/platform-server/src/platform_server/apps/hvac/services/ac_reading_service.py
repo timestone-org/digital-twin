@@ -14,6 +14,8 @@ from lib.utils.timeutils import to_utc
 from lib.web import CursorPage, CursorParams, decode_cursor, encode_cursor
 from platform_server.apps.hvac.datasets import (
     DATASET_RAW_MINUTE,
+    RAW_MINUTE_METRIC_KEY_SET,
+    RAW_MINUTE_METRIC_KEYS,
     SOURCE_TIME_COLUMN,
     metric_keys,
 )
@@ -117,7 +119,7 @@ async def list_raw_samples(
     """
     source_object = await _source_object(sessions, ac_unit_id)
     ensure_window(window, max_span=MAX_SAMPLES_SPAN)
-    columns = metric_keys(require_dataset(DATASET_RAW_MINUTE))
+    columns = RAW_MINUTE_METRIC_KEYS
     anchor = anchor_of(cursor.after, window)
     if anchor.ts >= to_utc(window.end):
         return CursorPage[RawSampleOut](items=[], next=None, has_more=False)
@@ -201,11 +203,10 @@ def validated_metrics(raw: str) -> tuple[str, ...]:
 
     Args: raw。
     """
-    allowed = set(metric_keys(require_dataset(DATASET_RAW_MINUTE)))
     wanted = tuple(
         dict.fromkeys(item.strip() for item in raw.split(",") if item.strip())
     )
-    unknown = [key for key in wanted if key not in allowed]
+    unknown = [key for key in wanted if key not in RAW_MINUTE_METRIC_KEY_SET]
     if unknown:
         raise MetricUnknown(f"指标不在目录内：{'、'.join(sorted(unknown))}")
     if not wanted:

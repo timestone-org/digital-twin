@@ -5,7 +5,6 @@
 """
 
 import hashlib
-import json
 import math
 from collections import deque
 from collections.abc import Iterator, Sequence
@@ -29,6 +28,8 @@ from platform_server.apps.hvac.services.ac_room_configuration import (
     RoomConfiguration,
     bands_of,
     room_unit,
+    snapshot_fingerprint,
+    unit_snapshot,
 )
 from platform_server.apps.hvac.services.ac_shutdown_trend import shutdown_trend
 from platform_server.apps.hvac.services.ac_startup_rules import (
@@ -101,9 +102,8 @@ def shutdown_snapshot(
     configuration: RoomConfiguration, rules: ShutdownExtractionRules
 ) -> dict[str, object]:
     """序列化关机批次使用的房间与规则快照。Args: configuration, rules。"""
-    base = configuration.snapshot()
     return RoomConfigurationSnapshot(
-        units=RoomConfigurationSnapshot.model_validate(base).units,
+        units=[unit_snapshot(bound) for bound in configuration.units],
         members=list(configuration.members),
         timezone=configuration.timezone,
         rules_fingerprint=rules.fingerprint(),
@@ -111,16 +111,19 @@ def shutdown_snapshot(
     ).model_dump(mode="json")
 
 
+def shutdown_snapshot_and_fingerprint(
+    configuration: RoomConfiguration, rules: ShutdownExtractionRules
+) -> tuple[dict[str, object], str]:
+    """一次序列化产出关机批次快照及其稳定指纹。Args: configuration, rules。"""
+    snap = shutdown_snapshot(configuration, rules)
+    return snap, snapshot_fingerprint(snap)
+
+
 def shutdown_fingerprint(
     configuration: RoomConfiguration, rules: ShutdownExtractionRules
 ) -> str:
     """计算关机批次配置指纹。Args: configuration, rules。"""
-    encoded = json.dumps(
-        shutdown_snapshot(configuration, rules),
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(encoded.encode()).hexdigest()
+    return shutdown_snapshot_and_fingerprint(configuration, rules)[1]
 
 
 def restore_shutdown_configuration(

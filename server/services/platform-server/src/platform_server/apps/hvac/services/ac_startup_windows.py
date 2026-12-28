@@ -126,10 +126,16 @@ async def startup_windows(
     Args: reader, units, moments。
     """
     objects = sorted(units, key=lambda bound: bound.unit.serial)
+    described = await reader.describe_many(
+        [bound.source_object for bound in objects]
+    )
     columns: dict[str, tuple[str, ...]] = {}
     for bound in objects:
+        if bound.source_object in columns:
+            continue
         present = {
-            key.lower() for key in await reader.describe(bound.source_object)
+            key.lower()
+            for key in described.get(bound.source_object.lower(), {})
         }
         columns[bound.source_object] = tuple(
             key

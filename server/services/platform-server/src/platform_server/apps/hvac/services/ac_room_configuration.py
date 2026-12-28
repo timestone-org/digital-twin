@@ -68,19 +68,27 @@ class RoomConfiguration:
     def snapshot(self) -> dict[str, object]:
         """将当前房间配置序列化为快照字典。"""
         return RoomConfigurationSnapshot(
-            units=[_unit_snapshot(bound) for bound in self.units],
+            units=[unit_snapshot(bound) for bound in self.units],
             members=list(self.members),
             timezone=self.timezone,
             rules_fingerprint=self.rules_fingerprint,
             rules=asdict(self.rules),
         ).model_dump(mode="json")
 
+    def snapshot_and_fingerprint(self) -> tuple[dict[str, object], str]:
+        """一次序列化产出当前房间配置快照及其稳定指纹。"""
+        snap = self.snapshot()
+        return snap, snapshot_fingerprint(snap)
+
     def fingerprint(self) -> str:
         """计算当前房间配置快照的稳定指纹。"""
-        encoded = json.dumps(
-            self.snapshot(), sort_keys=True, separators=(",", ":")
-        )
-        return hashlib.sha256(encoded.encode()).hexdigest()
+        return self.snapshot_and_fingerprint()[1]
+
+
+def snapshot_fingerprint(snapshot: Mapping[str, object]) -> str:
+    """计算已序列化配置快照的稳定摘要指纹。Args: snapshot。"""
+    encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
 
 
 def _limits(bands: Mapping[str, MetricBand]) -> list[MetricLimitIn]:
@@ -100,7 +108,7 @@ def _decimal(value: Decimal | None) -> Decimal | None:
     return value.quantize(Decimal("0.01")) if value is not None else None
 
 
-def _unit_snapshot(bound: BoundUnit) -> BoundUnitSnapshot:
+def unit_snapshot(bound: BoundUnit) -> BoundUnitSnapshot:
     """将已绑定机组配置转换为可持久化快照模型。Args: bound。"""
     unit = bound.unit
     period = unit.winter_period
