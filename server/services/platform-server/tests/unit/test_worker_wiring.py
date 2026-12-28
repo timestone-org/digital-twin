@@ -149,9 +149,9 @@ async def test_shutdown_stops_intake_then_drains_then_releases() -> None:
         "lease",
         "lease",
         "lease",
+        "lease_redis",
         "ac_source",
         "history_database",
-        "viewer_database",
         "database",
     ]
     assert consumer.drained == [1.5]
@@ -186,9 +186,9 @@ async def test_every_consumer_stops_before_any_resource_closes() -> None:
         "lease",
         "lease",
         "lease",
+        "lease_redis",
         "ac_source",
         "history_database",
-        "viewer_database",
         "database",
     ]
 
@@ -220,9 +220,9 @@ async def test_resources_are_released_even_when_the_wait_blows_up() -> None:
         "lease",
         "lease",
         "lease",
+        "lease_redis",
         "ac_source",
         "history_database",
-        "viewer_database",
         "database",
     ]
 
@@ -241,6 +241,7 @@ async def test_the_lease_is_handed_back_before_any_resource_closes() -> None:
         ),
         drain_timeout_s=0.1,
     )
+    assert ledger.index("released") < ledger.index("lease_redis")
     assert ledger.index("released") < ledger.index("database")
     assert ledger.index("drain") < ledger.index("released")
 
@@ -314,9 +315,9 @@ async def test_serving_wires_the_container_and_shuts_it_down(
         "lease",
         "lease",
         "lease",
+        "lease_redis",
         "ac_source",
         "history_database",
-        "viewer_database",
         "database",
     ]
 
@@ -362,6 +363,24 @@ async def test_missing_compression_tool_fails_before_resources_start(
         await worker.serve(settings, wait=_immediate)
 
     assert started == []
+
+
+async def test_prepare_worker_closes_container_on_startup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证启动参数加载失败时立即释放已装配容器资源。Args: monkeypatch。"""
+    ledger: list[str] = []
+    container = build_container(ledger)
+
+    async def broken_tuned(_container: Container) -> Container:
+        """模拟启动参数读取异常。Args: _container。"""
+        raise RuntimeError("startup params failed")
+
+    monkeypatch.setattr(worker, "tuned_worker", broken_tuned)
+    with pytest.raises(RuntimeError, match="startup params failed"):
+        await worker._prepare_worker(container)
+    assert "lease_redis" in ledger
+    assert ledger[-1] == "database"
 
 
 def test_the_worker_role_runs_the_consumer_not_uvicorn(

@@ -25,7 +25,6 @@ from platform_server.apps.dataset.services.recompute_run import (
 )
 from platform_server.apps.dataset.services.sessions import Sessions
 from platform_server.container import DatasetParts
-from platform_server.lease import Lease
 from platform_server.settings import Settings
 
 PREVIOUS_END_MARKER = "WITH ends AS"  # 前驱终点查询判别片段
@@ -243,12 +242,10 @@ class HalfBrokenStore:
 def dataset_parts(
     sessions: Sessions,
     settings: Settings,
-    lease: Lease,
-    retention_lease: Lease | None = None,
 ) -> DatasetParts:
     """装配由进程内假件组成的台账依赖集合。
 
-    Args: sessions, settings, lease, retention_lease。
+    Args: sessions, settings。
     """
     backfill = recording_runner(sessions, settings)
     store = backfill.jobs.store
@@ -266,7 +263,5 @@ def dataset_parts(
             timezone=UTC,
             instance=settings.app_instance,
         ),
-        lease=lease,
-        retention_lease=lease if retention_lease is None else retention_lease,
         timezone=UTC,
     )

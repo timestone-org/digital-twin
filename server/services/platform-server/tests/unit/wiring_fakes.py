@@ -7,6 +7,7 @@ from typing import cast
 from unittest.mock import MagicMock
 
 from pydantic import SecretStr
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.cache import Cache, PubSub
@@ -29,15 +30,18 @@ from platform_server.apps.dashboard.services import (
     SubscriptionViewers,
     load_module_catalog,
 )
+from platform_server.apps.dataset.services.watchers import DatasetWatchers
 from platform_server.apps.modeling.services.inference_pool import InferencePool
 from platform_server.container import (
     IDEMPOTENCY_NAMESPACE,
     Container,
+    PublisherParts,
+    WorkerLeases,
 )
 from platform_server.lease import Lease
 from platform_server.opcua import OpcuaClient
 from platform_server.realtime import RealtimeClient
-from platform_server.settings import ROLE_WORKER, Settings
+from platform_server.settings import ROLE_PUBLISHER, ROLE_WORKER, Settings
 from unit.collect_fakes import (
     FakeChannelPublisher,
     FakeCommandTransport,
@@ -66,6 +70,7 @@ class FakeDependency:
         result = MagicMock()
         result.scalars.return_value.all.return_value = []
         session.execute.return_value = result
+        session.scalars.return_value = result.scalars.return_value
         session.scalar.return_value = None
         yield session
 
@@ -79,6 +84,10 @@ class FakeDependency:
 
     async def close(self) -> None:
         """记录依赖关闭步骤。"""
+        self.ledger.append(self.name)
+
+    async def aclose(self) -> None:
+        """记录异步客户端关闭步骤。"""
         self.ledger.append(self.name)
 
 
@@ -176,6 +185,32 @@ def _idempotency(cache: CacheLike) -> IdempotencyStore:
     return IdempotencyStore(cache=cache, namespace=IDEMPOTENCY_NAMESPACE)
 
 
+def _publisher_parts(ledger: list[str]) -> PublisherParts:
+    """构造实时发布角色专用的替身依赖集合。Args: ledger。"""
+    return PublisherParts(
+        viewer_database=cast(
+            Database, FakeDependency("viewer_database", ledger)
+        ),
+        viewers=SubscriptionViewers(source=FakeViewerSource()),
+        collect_watchers=SubscriptionWatchers(source=FakeViewerSource()),
+        dataset_watchers=DatasetWatchers(source=FakeViewerSource()),
+        lease=cast(Lease, LedgerLease(ledger=ledger)),
+    )
+
+
+def _worker_leases(ledger: list[str]) -> WorkerLeases:
+    """构造后台任务角色专用的替身租约集合。Args: ledger。"""
+    return WorkerLeases(
+        ac_publish=cast(Lease, LedgerLease(ledger=ledger)),
+        ac_daily=cast(Lease, LedgerLease(ledger=ledger)),
+        dataset=cast(Lease, LedgerLease(ledger=ledger)),
+        dataset_retention=cast(Lease, LedgerLease(ledger=ledger)),
+        modeling_retention=cast(Lease, LedgerLease(ledger=ledger)),
+        report_scheduler=cast(Lease, LedgerLease(ledger=ledger)),
+        redis=cast(Redis, FakeDependency("lease_redis", ledger)),
+    )
+
+
 def build_container(ledger: list[str], *, settings: Settings) -> Container:
     """一个装着假依赖的组合根。
 
@@ -203,16 +238,7 @@ def build_container(ledger: list[str], *, settings: Settings) -> Container:
         ),
         pubsub=cast(PubSub, FakeDependency("pubsub", ledger)),
         snapshots=LedgerSnapshotSource(ledger=ledger),
-        viewers=SubscriptionViewers(source=FakeViewerSource()),
-        collect_watchers=SubscriptionWatchers(source=FakeViewerSource()),
-        viewer_database=cast(
-            Database, FakeDependency("viewer_database", ledger)
-        ),
         realtime=_realtime(),
-        lease=cast(Lease, LedgerLease(ledger=ledger)),
-        ac_publish_lease=cast(Lease, LedgerLease(ledger=ledger)),
-        ac_daily_lease=cast(Lease, LedgerLease(ledger=ledger)),
-        modeling_retention_lease=cast(Lease, LedgerLease(ledger=ledger)),
         nodes=cast(OpcuaClient, FakeNodeWriter()),
         object_store=FakeObjectStore(),
         model_inference=InferencePool(),
@@ -220,7 +246,13 @@ def build_container(ledger: list[str], *, settings: Settings) -> Container:
         dataset=dataset_parts(
             cast(Database, FakeDependency("backfill", ledger)),
             settings,
-            cast(Lease, LedgerLease(ledger=ledger)),
-            cast(Lease, LedgerLease(ledger=ledger)),
+        ),
+        publisher_parts=(
+            _publisher_parts(ledger)
+            if settings.app_role == ROLE_PUBLISHER
+            else None
+        ),
+        worker_leases=(
+            _worker_leases(ledger) if settings.app_role == ROLE_WORKER else None
         ),
     )

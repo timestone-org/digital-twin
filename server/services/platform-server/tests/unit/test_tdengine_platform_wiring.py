@@ -54,7 +54,7 @@ from platform_server.apps.dataset.services.sessions import (
 from platform_server.container import build_container
 from platform_server.deps import _request_transaction
 from platform_server.publisher import build_runtime
-from platform_server.settings import Settings
+from platform_server.settings import ROLE_PUBLISHER, ROLE_WORKER, Settings
 from platform_server.worker import (
     build_dataset_collector,
     build_dataset_retention,
@@ -311,6 +311,12 @@ async def test_container_probes_hooks_and_three_roles_wire_tdengine() -> None:
     """验证 TDengine 模式下容器隔离双池、探针、关停钩子与三角色会话装配。"""
     settings = _tdengine_settings()
     container = build_container(settings)
+    worker_container = build_container(
+        settings.model_copy(update={"app_role": ROLE_WORKER})
+    )
+    publisher_container = build_container(
+        settings.model_copy(update={"app_role": ROLE_PUBLISHER})
+    )
     try:
         assert container.history_database is None
         assert container.history_tdengine_client is not None
@@ -341,9 +347,9 @@ async def test_container_probes_hooks_and_three_roles_wire_tdengine() -> None:
         assert sessions.record_store is container.dataset_record_store
         assert get_record_sessions(container) == sessions
 
-        assert build_dataset_collector(container) is not None
-        assert build_dataset_retention(container) is not None
-        assert build_runtime(container) is not None
+        assert build_dataset_collector(worker_container) is not None
+        assert build_dataset_retention(worker_container) is not None
+        assert build_runtime(publisher_container) is not None
 
         fake_session = MagicMock(spec=AsyncSession)
         fake_session.info = {}
@@ -361,16 +367,27 @@ async def test_container_probes_hooks_and_three_roles_wire_tdengine() -> None:
             container.ac_source, "ping", AsyncMock(return_value=True)
         )
         object.__setattr__(
-            container.stream, "ping", AsyncMock(return_value=True)
+            worker_container.database, "ping", AsyncMock(return_value=True)
+        )
+        object.__setattr__(
+            worker_container.stream, "ping", AsyncMock(return_value=True)
         )
         object.__setattr__(
             container.timeseries_client, "ping", AsyncMock(return_value=False)
+        )
+        assert worker_container.timeseries_client is not None
+        object.__setattr__(
+            worker_container.timeseries_client,
+            "ping",
+            AsyncMock(return_value=False),
         )
 
         async for tx_session in _request_transaction(container):
             assert record_store_of(tx_session) is container.dataset_record_store
 
         await _selfcheck(container)
-        await worker_selfcheck(container)
+        await worker_selfcheck(worker_container)
     finally:
         await container.close()
+        await worker_container.close()
+        await publisher_container.close()

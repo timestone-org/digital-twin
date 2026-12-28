@@ -19,14 +19,12 @@ from platform_server.app import _hooks, _probes, _selfcheck
 from platform_server.apps.collect.services import (
     CommandBus,
     PlanNotifier,
-    SubscriptionWatchers,
 )
 from platform_server.apps.collect.services.command_transport import (
     RedisCommandTransport,
 )
 from platform_server.apps.dashboard.services import (
     StaticPointCatalog,
-    SubscriptionViewers,
     load_module_catalog,
 )
 from platform_server.apps.hvac.deps import get_ac_source_reader
@@ -36,7 +34,6 @@ from platform_server.container import (
     IDEMPOTENCY_NAMESPACE,
     Container,
 )
-from platform_server.lease import Lease
 from platform_server.opcua import OpcuaClient
 from platform_server.realtime import RealtimeClient
 from platform_server.settings import Settings
@@ -47,7 +44,7 @@ from unit.collect_fakes import (
 )
 from unit.dataset_fakes import dataset_parts
 from unit.opcua_fakes import FakeNodeWriter
-from unit.publish_fakes import FakeSnapshotSource, FakeViewerSource
+from unit.publish_fakes import FakeSnapshotSource
 
 PLACEHOLDER = "wiring-test"  # 测试配置占位值
 
@@ -143,14 +140,7 @@ def build_container(
         ),
         pubsub=cast(PubSub, FakeDependency()),
         snapshots=FakeSnapshotSource(),
-        viewers=SubscriptionViewers(source=FakeViewerSource()),
-        collect_watchers=SubscriptionWatchers(source=FakeViewerSource()),
-        viewer_database=cast(Database, FakeDependency()),
         realtime=_realtime(),
-        lease=cast(Lease, FakeDependency()),
-        ac_publish_lease=cast(Lease, FakeDependency()),
-        ac_daily_lease=cast(Lease, FakeDependency()),
-        modeling_retention_lease=cast(Lease, FakeDependency()),
         nodes=cast(OpcuaClient, FakeNodeWriter()),
         object_store=FakeObjectStore(),
         model_inference=InferencePool(),
@@ -158,7 +148,6 @@ def build_container(
         dataset=dataset_parts(
             cast(Database, database),
             build_settings(),
-            cast(Lease, FakeDependency()),
         ),
     )
     return container, database, source
@@ -189,18 +178,26 @@ def test_the_external_source_is_closed_before_the_connection_pool() -> None:
         "command_bus",
         "pubsub",
         "snapshots",
-        "lease",
-        "ac_publish_lease",
-        "ac_daily_lease",
-        "dataset_lease",
-        "dataset_retention_lease",
-        "modeling_retention_lease",
         "realtime",
         "opcua",
         "ac_source",
         "history_database",
-        "viewer_database",
         "database",
+    ]
+
+
+def test_app_hooks_mirror_container_close_steps_as_independent_hooks() -> None:
+    """验证应用关停钩子按容器步骤逐项独立注册并保持顺序分级。"""
+    container, _database, _source = build_container()
+    steps = container.close_steps()
+    resource_hooks = [
+        hook
+        for hook in _hooks(container)
+        if hook.shutdown is not None
+        and hook.name not in ("dataset_backfill", "dataset_recompute")
+    ]
+    assert [(hook.name, hook.shutdown_order) for hook in resource_hooks] == [
+        (step.name, step.order) for step in steps
     ]
 
 

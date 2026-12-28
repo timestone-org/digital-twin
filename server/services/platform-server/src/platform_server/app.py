@@ -103,9 +103,14 @@ def _hooks(container: Container) -> tuple[LifespanHook, ...]:
         ),
         _backfill_hook(container),
         _recompute_hook(container),
-        *_client_hooks(container),
-        *_http_hooks(container),
-        *_pool_hooks(container),
+        *(
+            LifespanHook(
+                name=step.name,
+                shutdown=step.action,
+                shutdown_order=step.order,
+            )
+            for step in container.close_steps()
+        ),
     )
 
 
@@ -133,173 +138,6 @@ def _recompute_hook(container: Container) -> LifespanHook:
 
     return LifespanHook(
         name="dataset_recompute", shutdown=shutdown, shutdown_order=96
-    )
-
-
-def _client_hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """构建客户端与租约资源的关停钩子集合。Args: container。"""
-    return (
-        LifespanHook(
-            name="model_inference",
-            shutdown=container.model_inference.close,
-            shutdown_order=96,
-        ),
-        LifespanHook(
-            name="stream",
-            shutdown=container.stream.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="cache",
-            shutdown=container.cache.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="command_bus",
-            shutdown=container.command_transport.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="pubsub",
-            shutdown=container.pubsub.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="snapshots",
-            shutdown=container.snapshots.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="lease",
-            shutdown=container.lease.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="ac_publish_lease",
-            shutdown=container.ac_publish_lease.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="ac_daily_lease",
-            shutdown=container.ac_daily_lease.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="dataset_lease",
-            shutdown=container.dataset.lease.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="dataset_retention_lease",
-            shutdown=container.dataset.retention_lease.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="modeling_retention_lease",
-            shutdown=container.modeling_retention_lease.close,
-            shutdown_order=97,
-        ),
-        *(
-            ()
-            if container.report_scheduler_lease is None
-            else (
-                LifespanHook(
-                    name="report_scheduler_lease",
-                    shutdown=container.report_scheduler_lease.close,
-                    shutdown_order=97,
-                ),
-            )
-        ),
-    )
-
-
-def _http_hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """构建内部 HTTP 客户端的关停钩子集合。Args: container。"""
-    ai = container.ai
-    return (
-        LifespanHook(
-            name="realtime",
-            shutdown=container.realtime.close,
-            shutdown_order=97,
-        ),
-        LifespanHook(
-            name="opcua",
-            shutdown=container.nodes.close,
-            shutdown_order=97,
-        ),
-        *(
-            ()
-            if ai is None
-            else (
-                LifespanHook(
-                    name="ai",
-                    shutdown=ai.close,
-                    shutdown_order=97,
-                ),
-            )
-        ),
-    )
-
-
-def _optional_pool_hooks(container: Container) -> list[LifespanHook]:
-    """构建可选独立数据库与专用存储客户端的关停钩子列表。Args: container。"""
-    extra: list[LifespanHook] = []
-    for name, client in (
-        ("history_tdengine_client", container.history_tdengine_client),
-        ("timeseries_client", container.timeseries_client),
-        ("vector_milvus_client", container.vector_milvus_client),
-    ):
-        if client is not None:
-            extra.append(
-                LifespanHook(
-                    name=name, shutdown=client.dispose, shutdown_order=99
-                )
-            )
-    for name, database in (
-        ("state_database", container.state_database),
-        ("timeseries_database", container.timeseries_database),
-        ("vector_database", container.vector_database),
-    ):
-        if database is not None and database is not container.database:
-            extra.append(
-                LifespanHook(
-                    name=name, shutdown=database.dispose, shutdown_order=99
-                )
-            )
-    return extra
-
-
-def _pool_hooks(container: Container) -> tuple[LifespanHook, ...]:
-    """构建数据源与数据库连接池的关停钩子集合。Args: container。"""
-    history_hooks = (
-        ()
-        if container.history_database is None
-        else (
-            LifespanHook(
-                name="history_database",
-                shutdown=container.history_database.dispose,
-                shutdown_order=99,
-            ),
-        )
-    )
-    return (
-        LifespanHook(
-            name="ac_source",
-            shutdown=container.ac_source.dispose,
-            shutdown_order=98,
-        ),
-        *history_hooks,
-        LifespanHook(
-            name="viewer_database",
-            shutdown=container.viewer_database.dispose,
-            shutdown_order=99,
-        ),
-        *_optional_pool_hooks(container),
-        LifespanHook(
-            name="database",
-            shutdown=container.database.dispose,
-            shutdown_order=99,
-        ),
     )
 
 

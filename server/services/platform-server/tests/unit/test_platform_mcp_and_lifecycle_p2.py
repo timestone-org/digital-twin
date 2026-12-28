@@ -12,17 +12,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from platform_server import app as app_module
-from platform_server import publisher, worker
 from platform_server.ai_client import AiClient
 from platform_server.apps.mcp import preview
 from platform_server.apps.mcp.api import ToolCall, _tool_failure
 from platform_server.apps.mcp.catalog import _authoring
 from platform_server.apps.mcp.operation_guides import usage_guide_for
 from platform_server.apps.mcp.topics import topic_manual
-from platform_server.lease import Lease
+from platform_server.settings import ROLE_API, ROLE_PUBLISHER, ROLE_WORKER
 from unit.wiring_fakes import (
     FakeDependency,
-    LedgerLease,
     build_container,
     build_settings,
 )
@@ -93,47 +91,56 @@ def test_bug092_mcp_upload_guides_match_s3_presigned_post_contract() -> None:
 
 
 async def test_bug093_all_roles_close_full_container() -> None:
-    """验证各运行角色退出时均关闭依赖连接与全部租约。"""
+    """验证各运行角色退出时均按各自角色关闭全部已装配资源与租约。"""
     ledger: list[str] = []
-    container = replace(
-        build_container(ledger, settings=build_settings()),
+    api_container = replace(
+        build_container(ledger, settings=build_settings(role=ROLE_API)),
         ai=cast(AiClient, FakeDependency("ai", ledger)),
-        report_scheduler_lease=cast(Lease, LedgerLease(ledger=ledger)),
     )
-
-    hook_names = [
-        hook.name for hook in app_module._hooks(container)
+    api_hooks = [
+        hook.name for hook in app_module._hooks(api_container)
     ]  # pyright: ignore[reportPrivateUsage]
-    for expected in (
-        "ac_publish_lease",
-        "ac_daily_lease",
-        "dataset_lease",
-        "dataset_retention_lease",
-        "modeling_retention_lease",
-        "report_scheduler_lease",
-        "ai",
-        "history_database",
-        "viewer_database",
-        "database",
-    ):
-        assert expected in hook_names
+    for expected in ("ai", "history_database", "database"):
+        assert expected in api_hooks
+    assert "viewer_database" not in api_hooks
+    assert "lease" not in api_hooks
+    assert "report_scheduler_lease" not in api_hooks
 
-    await publisher._release(container)  # pyright: ignore[reportPrivateUsage]
+    await api_container.close()
+    assert "ai" in ledger
+    assert "history_database" in ledger
+    assert "viewer_database" not in ledger
+    assert "lease" not in ledger
+    assert ledger[-1] == "database"
+
+    ledger.clear()
+    publisher_container = replace(
+        build_container(ledger, settings=build_settings(role=ROLE_PUBLISHER)),
+        ai=cast(AiClient, FakeDependency("ai", ledger)),
+    )
+    await publisher_container.close()
     assert "ai" in ledger
     assert "history_database" in ledger
     assert "viewer_database" in ledger
     assert "ac_source" in ledger
-    assert ledger.count("lease") == 7
+    assert ledger.count("lease") == 1
+    assert "lease_redis" not in ledger
     assert ledger[-1] == "database"
 
     ledger.clear()
-    await worker._release(container)  # pyright: ignore[reportPrivateUsage]
+    worker_container = replace(
+        build_container(ledger, settings=build_settings(role=ROLE_WORKER)),
+        ai=cast(AiClient, FakeDependency("ai", ledger)),
+    )
+    await worker_container.close()
     assert "ai" in ledger
     assert "command_bus" in ledger
     assert "pubsub" in ledger
-    assert "viewer_database" in ledger
     assert "history_database" in ledger
-    assert ledger.count("lease") == 7
+    assert "viewer_database" not in ledger
+    assert ledger.count("lease") == 6
+    assert "lease_redis" in ledger
+    assert ledger.index("lease_redis") > ledger.index("lease")
     assert ledger[-1] == "database"
 
 
