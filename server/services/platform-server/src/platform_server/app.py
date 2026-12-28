@@ -62,12 +62,12 @@ def build_app(settings: Settings) -> FastAPI:
         prefix=API_PREFIX,
         routers=(
             mcp_router,
+            *RUNTIME_PARAM_ROUTERS,
             *HVAC_ROUTERS,
             *DASHBOARD_ROUTERS,
             *COLLECT_ROUTERS,
             *DATASET_ROUTERS,
             *MODELING_ROUTERS,
-            *RUNTIME_PARAM_ROUTERS,
             *ASSET_ROUTERS,
             *REPORT_ROUTERS,
         ),
