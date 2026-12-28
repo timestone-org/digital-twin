@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
-from platform_server.apps.dataset.catalog import DATASET_VIEW
+from platform_server.apps.dataset.catalog import DATASET_MANAGE, DATASET_VIEW
 from platform_server.apps.dataset.deps import (
     WriteGate,
     get_container,
@@ -34,6 +34,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(DATASET_VIEW))]
+ManageAuthDep = Annotated[CallerContext, Depends(require(DATASET_MANAGE))]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 
 
@@ -104,11 +105,11 @@ async def update_table(
     payload: TableUpdateIn,
     session: SessionDep,
     container: ContainerDep,
-    _write: ManageDep,
+    _caller: ManageAuthDep,
 ) -> ApiResponse[TableOut]:
     """更新指定台账的基本信息。
 
-    Args: table_id, payload, session, container, _write。
+    Args: table_id, payload, session, container, _caller。
     """
     updated = await table_service.update_table(
         session,
@@ -128,12 +129,12 @@ async def delete_table(
     table_id: uuid.UUID,
     session: SessionDep,
     container: ContainerDep,
-    _write: ManageDep,
+    _caller: ManageAuthDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
     """删除指定台账，存在历史数据或公式引用时需强制删除。
 
-    Args: table_id, session, container, _write, is_forced。
+    Args: table_id, session, container, _caller, is_forced。
     """
     await table_service.delete_table(
         session,

@@ -37,7 +37,6 @@ from platform_server.apps.dataset.schemas import (
     FormulaUpdateIn,
     FormulaUsageOut,
 )
-from platform_server.apps.dataset.services.changes import given_changes
 from platform_server.apps.dataset.services.formula_library import (
     entry_of,
     load_library,
@@ -125,7 +124,7 @@ async def create_formula(
     _logger.info(
         "dataset_formula_created", "库公式已创建", formula_id=str(row.id)
     )
-    return to_out(row)
+    return to_out(row, entry=entry)
 
 
 async def update_formula(
@@ -137,8 +136,8 @@ async def update_formula(
     """
     await formula_crud.lock_definitions(session, is_editing_library=True)
     row = await require_formula(session, formula_id)
-    changes = given_changes(payload)
-    entry = _merged_entry(row, changes)
+    current = entry_of(row)
+    entry = _merged_entry(current, payload)
     library = await load_library(session)
     _validate(entry, library)
     dependents = dependent_codes(row.code, library)
@@ -155,12 +154,9 @@ async def update_formula(
             raise DatasetFormulaInUse(
                 f"库公式「{'、'.join(dependents)}」仍引用此公式，停用前请先修改引用"
             )
-    if (
-        row.expression != entry.expression
-        or entry_of(row).params != entry.params
-    ):
+    if row.expression != entry.expression or current.params != entry.params:
         await check_consumers(session, entry, library, usages, dependents)
-    _apply(row, entry, changes)
+    _apply(row, entry, payload)
     await session.flush()
     _logger.info(
         "dataset_formula_updated",
@@ -168,7 +164,9 @@ async def update_formula(
         formula_id=str(row.id),
         usages=len(usages),
     )
-    return FormulaDefWithUsagesOut(**_out_fields(row), usages=usages)
+    return FormulaDefWithUsagesOut(
+        **_out_fields(row, entry=entry), usages=usages
+    )
 
 
 async def delete_formula(
@@ -214,9 +212,10 @@ async def restore_formula(
     usages = await find_usages(
         session, row.code, library, dependents=dependents
     )
+    restored_entry = replace(preset, is_enabled=row.is_enabled)
     await check_consumers(
         session,
-        replace(preset, is_enabled=row.is_enabled),
+        restored_entry,
         library,
         usages,
         dependents,
@@ -230,7 +229,7 @@ async def restore_formula(
     _logger.info(
         "dataset_formula_restored", "预设公式已恢复", formula_id=str(row.id)
     )
-    return to_out(row)
+    return to_out(row, entry=restored_entry)
 
 
 def updated_message(
@@ -273,20 +272,24 @@ def builtin_of(code: str) -> FxEntry | None:
     return None
 
 
-def to_out(row: DatasetFormula) -> FormulaDefOut:
+def to_out(
+    row: DatasetFormula, *, entry: FxEntry | None = None
+) -> FormulaDefOut:
     """将公式库记录转换为对外输出模型。
 
-    Args: row。
+    Args: row, entry。
     """
-    return FormulaDefOut(**_out_fields(row))
+    return FormulaDefOut(**_out_fields(row, entry=entry))
 
 
-def _out_fields(row: DatasetFormula) -> dict[str, Any]:
+def _out_fields(
+    row: DatasetFormula, *, entry: FxEntry | None = None
+) -> dict[str, Any]:
     """构造公式库记录的对外输出字段映射。
 
-    Args: row。
+    Args: row, entry。
     """
-    entry = entry_of(row)
+    resolved = entry_of(row) if entry is None else entry
     return {
         "id": row.id,
         "code": row.code,
@@ -294,13 +297,12 @@ def _out_fields(row: DatasetFormula) -> dict[str, Any]:
         "category": row.category,
         "expression": row.expression,
         "params": [
-            FormulaParamSpec.model_validate(item)
-            for item in params_to_json(entry.params)
+            FormulaParamSpec.model_validate(param) for param in resolved.params
         ],
         "description": row.description,
         "is_builtin": row.is_builtin,
         "is_enabled": row.is_enabled,
-        "signature": entry.signature(),
+        "signature": resolved.signature(),
         "created_at": row.created_at,
         "updated_at": row.updated_at,
     }
@@ -339,38 +341,46 @@ def _entry_of_payload(payload: FormulaCreateIn) -> FxEntry:
     )
 
 
-def _merged_entry(row: DatasetFormula, changes: dict[str, Any]) -> FxEntry:
+def _merged_entry(current: FxEntry, payload: FormulaUpdateIn) -> FxEntry:
     """合并变更后的公式条目对象。
 
-    Args: row, changes。
+    Args: current, payload。
     """
-    current = entry_of(row)
-    params = changes.get("params")
+    description = (
+        (payload.description or "")
+        if "description" in payload.model_fields_set
+        else current.description
+    )
     return FxEntry(
         code=current.code,
-        name=changes.get("name") or current.name,
-        expression=changes.get("expression") or current.expression,
+        name=current.name if payload.name is None else payload.name,
+        expression=(
+            current.expression
+            if payload.expression is None
+            else payload.expression
+        ),
         params=(
             current.params
-            if params is None
-            else tuple(_param_of(item) for item in params)
+            if payload.params is None
+            else tuple(_param_of(item) for item in payload.params)
         ),
-        category=changes.get("category") or current.category,
-        description=current.description,
-        is_enabled=changes.get("is_enabled", current.is_enabled),
+        category=(
+            current.category if payload.category is None else payload.category
+        ),
+        description=description,
+        is_enabled=(
+            current.is_enabled
+            if payload.is_enabled is None
+            else payload.is_enabled
+        ),
     )
 
 
-def _param_of(item: FormulaParamIn | dict[str, Any]) -> FxParam:
+def _param_of(spec: FormulaParamIn) -> FxParam:
     """将形参入参转换为纯形参对象。
 
-    Args: item。
+    Args: spec。
     """
-    spec = (
-        item
-        if isinstance(item, FormulaParamIn)
-        else FormulaParamIn.model_validate(item)
-    )
     return FxParam(
         name=spec.name,
         kind=spec.kind,
@@ -381,19 +391,19 @@ def _param_of(item: FormulaParamIn | dict[str, Any]) -> FxParam:
 
 
 def _apply(
-    row: DatasetFormula, entry: FxEntry, changes: dict[str, Any]
+    row: DatasetFormula, entry: FxEntry, payload: FormulaUpdateIn
 ) -> None:
     """将校验后的公式条目字段写回记录。
 
-    Args: row, entry, changes。
+    Args: row, entry, payload。
     """
     row.name = entry.name
     row.category = entry.category
     row.expression = entry.expression
     row.params_json = params_to_json(entry.params)
     row.is_enabled = entry.is_enabled
-    if "description" in changes:
-        row.description = changes["description"]
+    if "description" in payload.model_fields_set:
+        row.description = payload.description
 
 
 def _check_unreferenced(

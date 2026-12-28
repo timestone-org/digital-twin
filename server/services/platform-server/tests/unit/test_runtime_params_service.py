@@ -1,7 +1,7 @@
 """验证运行参数服务单查单验、分组锁委托、提交后通知与依赖收口契约。"""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -739,3 +739,45 @@ async def test_read_items_with_section_looks_up_specs_only_once(
     assert specs
     with pytest.raises(RuntimeParamUnknown):
         param_service.require_in_scope("dashboard", ("collect", "archive"))
+
+
+async def test_override_write_time_normalizes_naive_and_offset_datetimes() -> (
+    None
+):
+    """验证 write_time 对无时区与非 UTC 偏移时间戳均归一为 UTC 带时区时刻。"""
+
+    class _ScalarSession:
+        """返回预设标量时间的轻量异步会话替身。"""
+
+        def __init__(self, value: datetime) -> None:
+            """初始化预设返回时间。Args: value。"""
+            self.value = value
+
+        async def execute(self, _statement: Any) -> Any:
+            """返回包含预设标量时间的执行结果。Args: _statement。"""
+            return SimpleNamespace(scalar_one=lambda: self.value)
+
+    naive = FIXED_TIME.replace(tzinfo=None)
+    assert naive.tzinfo is None
+    naive_out = await override_crud.write_time(
+        cast("AsyncSession", _ScalarSession(naive))
+    )
+    assert naive_out.tzinfo == UTC
+    assert naive_out == FIXED_TIME
+
+    shanghai = timezone(timedelta(hours=8))
+    offset_dt = datetime(2026, 8, 15, 14, 30, 0, tzinfo=shanghai)
+    offset_out = await override_crud.write_time(
+        cast("AsyncSession", _ScalarSession(offset_dt))
+    )
+    assert offset_out.tzinfo == UTC
+    assert offset_out == datetime(2026, 8, 15, 6, 30, 0, tzinfo=UTC)
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        async with maker() as session:
+            sqlite_out = await override_crud.write_time(session)
+            assert sqlite_out.tzinfo == UTC
+    finally:
+        await engine.dispose()

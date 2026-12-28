@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dataset.catalog import DATASET_VIEW
+from platform_server.apps.dataset.catalog import DATASET_MANAGE, DATASET_VIEW
 from platform_server.apps.dataset.deps import (
     WriteGate,
     get_container,
@@ -33,6 +33,7 @@ router = APIRouter(
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ContainerDep = Annotated[Container, Depends(get_container)]
 ViewDep = Annotated[CallerContext, Depends(require(DATASET_VIEW))]
+ManageAuthDep = Annotated[CallerContext, Depends(require(DATASET_MANAGE))]
 ManageDep = Annotated[WriteGate, Depends(get_manage_context)]
 
 
@@ -92,11 +93,11 @@ async def reorder_columns(
     table_id: uuid.UUID,
     payload: ColumnReorderIn,
     session: SessionDep,
-    _write: ManageDep,
+    _caller: ManageAuthDep,
 ) -> ApiResponse[list[ColumnOut]]:
     """按指定顺序重排台账列。
 
-    Args: table_id, payload, session, _write。
+    Args: table_id, payload, session, _caller。
     """
     ordered = await column_service.reorder_columns(
         session, table_id=table_id, payload=payload
@@ -115,11 +116,11 @@ async def update_column(
     payload: ColumnUpdateIn,
     session: SessionDep,
     container: ContainerDep,
-    _write: ManageDep,
+    _caller: ManageAuthDep,
 ) -> ApiResponse[ColumnOut]:
     """更新指定台账列的定义。
 
-    Args: table_id, column_id, payload, session, container, _write。
+    Args: table_id, column_id, payload, session, container, _caller。
     """
     updated = await column_service.update_column(
         session,
@@ -141,12 +142,12 @@ async def delete_column(
     column_id: uuid.UUID,
     session: SessionDep,
     container: ContainerDep,
-    _write: ManageDep,
+    _caller: ManageAuthDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
     """删除指定台账列。
 
-    Args: table_id, column_id, session, container, _write, is_forced。
+    Args: table_id, column_id, session, container, _caller, is_forced。
     """
     await column_service.delete_column(
         session,

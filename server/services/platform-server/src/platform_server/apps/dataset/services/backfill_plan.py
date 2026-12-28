@@ -155,10 +155,7 @@ def _request_selection(
     bounded = until - min(span, distance)
     is_truncated = since < bounded
     since = max(since, bounded)
-    try:
-        return grid.identities_for_span(since, until), is_truncated
-    except (ValueError, OverflowError) as exc:
-        raise DatasetBackfillInvalid("所选时间超出可计算的桶范围") from exc
+    return grid.identities_for_span(since, until), is_truncated
 
 
 def _retained_selection(

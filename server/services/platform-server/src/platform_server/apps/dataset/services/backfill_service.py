@@ -157,7 +157,7 @@ async def start_backfill(
         buckets=plan.total_buckets,
         is_clamped=plan.is_clamped,
     )
-    return _to_out(state.to_payload())
+    return BackfillJobOut.model_validate(state)
 
 
 async def _record(

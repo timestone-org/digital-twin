@@ -9,6 +9,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import upsert_do_update, utc_now
+from lib.utils.timeutils import to_utc
 from platform_server.apps.runtime_params.catalog import ParamValue
 from platform_server.apps.runtime_params.models import RuntimeParamOverride
 
@@ -42,7 +43,7 @@ async def list_section(
 async def write_time(session: AsyncSession) -> datetime:
     """获取当前事务写入时间戳。Args: session。"""
     result = await session.execute(select(utc_now()))
-    return result.scalar_one()
+    return to_utc(result.scalar_one())
 
 
 async def upsert(session: AsyncSession, write: OverrideWrite) -> None:
