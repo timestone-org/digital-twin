@@ -50,11 +50,7 @@ async def list_tables(
 
     Args: session, page, _viewer, q。
     """
-    return ok(
-        await table_service.list_tables(
-            session, keyword=q, page=page, sort=None
-        )
-    )
+    return ok(await table_service.list_tables(session, keyword=q, page=page))
 
 
 @router.post(

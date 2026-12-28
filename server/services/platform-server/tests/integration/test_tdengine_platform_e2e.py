@@ -492,6 +492,17 @@ async def _assert_latest_and_same_us_paging(
         tdengine_record.SCAN_PAGE_ROWS = original_page_size
 
 
+async def _table_row_count(
+    store: TdengineRecordStore, table_id: uuid.UUID
+) -> int:
+    """通过顺序扫描统计测试台账子表中的记录条数。Args: store, table_id。"""
+    return len(
+        await store.scan_oldest(
+            window=RecordWindow(table_id=table_id), limit=100
+        )
+    )
+
+
 async def test_tdengine_dataset_records_full_lifecycle_e2e() -> None:
     """在真实 TDengine 上端到端验证台账记录全生命周期、整列统计与保留期清理。"""
     async with _ephemeral_tdengine_db() as client:
@@ -536,7 +547,7 @@ async def test_tdengine_dataset_records_full_lifecycle_e2e() -> None:
         await store.insert_one(rec2)
 
         assert await store.has_rows(t_a) is True
-        assert await store.count_by_table(t_a) == 2
+        assert await _table_row_count(store, t_a) == 2
 
         ms_floor = ts0.replace(microsecond=(ts0.microsecond // 1000) * 1000)
         matched = await store.legacy_matches(
@@ -557,7 +568,7 @@ async def test_tdengine_dataset_records_full_lifecycle_e2e() -> None:
         await _assert_latest_and_same_us_paging(store, t_a, rid1, rid2)
 
         await store.delete_one(rec1)
-        assert await store.count_by_table(t_a) == 1
+        assert await _table_row_count(store, t_a) == 1
         survivor = await store.get_one(table_id=t_a, row_id=rid2, ts=ts0)
         assert survivor is not None
         assert survivor.created_by_name == "李四"

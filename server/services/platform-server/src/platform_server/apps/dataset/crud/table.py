@@ -17,11 +17,6 @@ from platform_server.apps.dataset.models import DatasetColumn, DatasetTable
 
 AGGREGATE_MODE = "aggregate"  # 周期聚合采集模式标识
 
-SORTABLE = {  # 列表允许排序的字段映射
-    "code": DatasetTable.code,
-    "name": DatasetTable.name,
-    "created_at": DatasetTable.created_at,
-}
 # 台账默认排序规则
 DEFAULT_ORDER = (DatasetTable.code.asc(), DatasetTable.id.asc())
 

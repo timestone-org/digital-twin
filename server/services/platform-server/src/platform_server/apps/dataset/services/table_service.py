@@ -15,10 +15,7 @@ from platform_server.apps.dataset.crud import (
     record_crud,
     table_crud,
 )
-from platform_server.apps.dataset.crud.table import (
-    DEFAULT_ORDER,
-    SORTABLE,
-)
+from platform_server.apps.dataset.crud.table import DEFAULT_ORDER
 from platform_server.apps.dataset.errors import (
     DatasetTableCodeTaken,
     DatasetTableInUse,
@@ -56,18 +53,12 @@ async def list_tables(
     *,
     keyword: str | None,
     page: PageParams,
-    sort: str | None,
 ) -> Page[TableSummaryOut]:
     """分页查询数据台账列表及各表列数。
 
-    Args: session, keyword, page, sort。
+    Args: session, keyword, page。
     """
-    statement = table_crud.order_by_whitelist(
-        table_crud.build_query(keyword=keyword),
-        sort=sort,
-        allowed=dict(SORTABLE),
-        default=DEFAULT_ORDER,
-    )
+    statement = table_crud.build_query(keyword=keyword).order_by(*DEFAULT_ORDER)
     rows, total = await table_crud.list_page(
         session, statement=statement, offset=page.offset, limit=page.size
     )

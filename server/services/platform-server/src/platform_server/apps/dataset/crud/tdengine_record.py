@@ -138,14 +138,6 @@ class TdengineRecordStore:
         )
         return bool(rows)
 
-    async def count_by_table(self, table_id: uuid.UUID) -> int:
-        """统计台账子表的总记录条数。Args: table_id。"""
-        subtable = quote_tdengine_ident(dataset_subtable_name(table_id))
-        rows = await self._query_allow_missing(
-            f"SELECT COUNT(*) AS cnt FROM {subtable}"  # noqa: S608
-        )
-        return as_int(rows[0][0]) if rows else 0
-
     async def delete_by_table(self, table_id: uuid.UUID) -> int:
         """统计记录数后直接删除台账子表并返回已清除行数。Args: table_id。"""
         subtable = quote_tdengine_ident(dataset_subtable_name(table_id))

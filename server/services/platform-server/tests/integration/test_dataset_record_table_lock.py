@@ -9,7 +9,7 @@ from typing import Literal
 
 import pytest
 from conftest import AppContext
-from sqlalchemy import delete, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.dataset_fakes import FakeSetSink
 
@@ -19,7 +19,6 @@ from integration.dataset_helpers import TABLES, ArchiveWriter
 from integration.test_dataset_backfill import a_point_table
 from integration.test_dataset_table_reference_lock import blocks
 from lib.db import Database
-from platform_server.apps.dataset.crud import record_crud
 from platform_server.apps.dataset.errors import (
     DatasetTableNotEmpty,
     DatasetTableNotFound,
@@ -96,6 +95,16 @@ async def ledger(
         await database.dispose()
 
 
+async def _count_records(session: AsyncSession, table_id: uuid.UUID) -> int:
+    """统计指定台账当前的持久化记录数。Args: session, table_id。"""
+    rows = await session.execute(
+        select(func.count())
+        .select_from(DatasetRecord)
+        .where(DatasetRecord.table_id == table_id)
+    )
+    return int(rows.scalar_one())
+
+
 async def perform(
     session: AsyncSession, ledger: Ledger, action: Action
 ) -> None:
@@ -168,10 +177,7 @@ async def test_writing_a_row_serializes_with_deleting_its_table(
     assert was_blocked
     assert pending.result() == outcome
     async with ledger.database.session() as session:
-        assert (
-            await record_crud.count_by_table(session, ledger.table_id)
-            == remaining
-        )
+        assert await _count_records(session, ledger.table_id) == remaining
 
 
 @pytest.mark.parametrize(
@@ -228,9 +234,4 @@ async def test_a_table_removed_while_history_is_loading_has_no_orphan_records(
             now=start + timedelta(hours=1, minutes=30),
         )
         assert result is None
-    assert (
-        await record_crud.count_by_table(
-            app_context.session, uuid.UUID(table_id)
-        )
-        == 0
-    )
+    assert await _count_records(app_context.session, uuid.UUID(table_id)) == 0

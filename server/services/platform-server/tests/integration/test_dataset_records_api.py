@@ -125,7 +125,7 @@ async def test_exact_locator_distinguishes_rows_in_one_millisecond(
         app_client, table_id, ts=LEGACY_STAMP, values={"产量": 7}
     )
     first = receipt["record"]
-    record_crud.add(
+    await record_crud.insert_one(
         db_session,
         DatasetRecord(
             table_id=UUID(table_id),
@@ -135,7 +135,6 @@ async def test_exact_locator_distinguishes_rows_in_one_millisecond(
             source="manual",
         ),
     )
-    await db_session.flush()
     url = record_url(table_id, first["row_id"])
     legacy = await app_client.delete(url, params={"ts": LEGACY_STAMP})
     assert (legacy.status_code, code_of(legacy)) == (

@@ -273,7 +273,6 @@ async def test_store_insert_save_delete_one_preserves_same_us_peers() -> None:
         on_query=missing_query, on_execute=missing_exec
     )
     assert await missing_store.has_rows(TABLE_A) is False
-    assert await missing_store.count_by_table(TABLE_A) == 0
     assert await missing_store.delete_by_table(TABLE_A) == 0
     assert missing_client.executes == []
     assert await missing_store.oldest_ts(TABLE_A) is None
