@@ -22,6 +22,7 @@ from platform_server.apps.modeling.errors import (
 )
 from platform_server.apps.modeling.models import ModelingPipeline
 from platform_server.apps.modeling.models.template import ModelingInstance
+from platform_server.apps.modeling.protocols import ModelTask
 from platform_server.apps.modeling.schemas.graph import PipelineGraph
 from platform_server.apps.modeling.schemas.template import (
     ModelingConfigurationOut,
@@ -30,7 +31,7 @@ from platform_server.apps.modeling.schemas.template import (
     ModelingInstanceOut,
 )
 from platform_server.apps.modeling.services.configuration import (
-    configure_graph,
+    configure_graph_with_task,
     describe_configuration,
     model_task_of,
     require_template_graph,
@@ -58,11 +59,11 @@ async def create_instance(
     if not template.is_enabled:
         raise TemplateUnavailable("模板已停用，请选择可用模板")
     graph = PipelineGraph.model_validate(template.graph_json)
-    graph = (
-        configure_graph(graph, payload.configuration)
-        if payload.configuration is not None
-        else require_template_graph(graph)
-    )
+    task: ModelTask | None = None
+    if payload.configuration is not None:
+        graph, task = configure_graph_with_task(graph, payload.configuration)
+    else:
+        graph = require_template_graph(graph)
     pipeline = pipeline_crud.add(
         session,
         ModelingPipeline(
@@ -93,7 +94,9 @@ async def create_instance(
         (None, pipeline.graph_json),
     )
     await session.flush()
-    return await get_instance(session, pipeline.id)
+    return to_instance(
+        await require_instance(session, pipeline.id), graph=graph, task=task
+    )
 
 
 async def require_instance(
@@ -133,25 +136,33 @@ async def get_configuration(
     Args: session, instance_id, run_id。
     """
     record = await require_instance(session, instance_id)
-    graph = PipelineGraph.model_validate(record.pipeline.graph_json)
-    if run_id is not None:
-        graph = await _historical_graph(session, record, run_id)
+    current = PipelineGraph.model_validate(record.pipeline.graph_json)
+    graph = (
+        await _historical_graph(session, record, run_id, current=current)
+        if run_id is not None
+        else current
+    )
     result = describe_configuration(graph)
-    return result.model_copy(update={"instance": to_instance(record)})
+    return result.model_copy(
+        update={"instance": to_instance(record, graph=current)}
+    )
 
 
 async def _historical_graph(
-    session: AsyncSession, record: InstanceRecord, run_id: uuid.UUID
+    session: AsyncSession,
+    record: InstanceRecord,
+    run_id: uuid.UUID,
+    *,
+    current: PipelineGraph,
 ) -> PipelineGraph:
     """读取并校验与当前实例结构一致的历史运行图。
 
-    Args: session, record, run_id。
+    Args: session, record, run_id, current。
     """
     run = await run_crud.get(session, run_id)
     if run is None or run.pipeline_id != record.instance.id:
         raise RunNotFound("本模型实例下没有这次训练记录")
     snapshot = PipelineGraph.model_validate(run.graph_snapshot)
-    current = PipelineGraph.model_validate(record.pipeline.graph_json)
     if _structure_of(snapshot) != _structure_of(current):
         raise GraphInvalid(
             "历史运行的流水线结构与当前模型不一致，不能用于优化配置"
@@ -187,7 +198,7 @@ async def configure_instance(
         raise InstanceRevisionConflict(
             "模型正在训练，请等待结束或取消后再修改配置"
         )
-    graph = configure_graph(
+    graph, task = configure_graph_with_task(
         PipelineGraph.model_validate(record.pipeline.graph_json),
         payload.configuration,
     )
@@ -207,13 +218,27 @@ async def configure_instance(
         (before, _configuration_snapshot(record)),
     )
     await session.flush()
-    return to_instance(record)
+    return to_instance(record, graph=graph, task=task)
 
 
-def to_instance(record: InstanceRecord) -> ModelingInstanceOut:
-    """将模型实例持久化记录转换为对外响应对象。Args: record。"""
+def to_instance(
+    record: InstanceRecord,
+    *,
+    graph: PipelineGraph | None = None,
+    task: ModelTask | None = None,
+) -> ModelingInstanceOut:
+    """将模型实例持久化记录转换为对外响应对象。Args: record, graph, task。"""
     row = record.pipeline
     template = record.template
+    resolved_task = (
+        task
+        if task is not None
+        else model_task_of(
+            graph
+            if graph is not None
+            else PipelineGraph.model_validate(row.graph_json)
+        )
+    )
     return ModelingInstanceOut(
         id=row.id,
         code=row.code,
@@ -222,7 +247,7 @@ def to_instance(record: InstanceRecord) -> ModelingInstanceOut:
         template_id=template.id,
         template_name=template.name,
         template_version=template.version,
-        task=model_task_of(PipelineGraph.model_validate(row.graph_json)),
+        task=resolved_task,
         revision=record.instance.revision,
         archived_at=record.instance.archived_at,
         latest_run=(

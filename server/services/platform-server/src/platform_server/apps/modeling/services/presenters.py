@@ -77,16 +77,20 @@ def to_pipeline_summary(row: ModelingPipeline) -> PipelineSummaryOut:
     )
 
 
-def to_pipeline_out(row: ModelingPipeline) -> PipelineOut:
-    """将工作流记录转换为包含计算图的详情。Args: row。"""
+def to_pipeline_out(
+    row: ModelingPipeline,
+    *,
+    graph: PipelineGraph | None = None,
+) -> PipelineOut:
+    """将工作流记录转换为包含计算图的详情。Args: row, graph。"""
     summary = to_pipeline_summary(row)
-    graph = editable_graph(row.graph_json)
-    require_canvas(graph.format_version)
+    resolved = editable_graph(row.graph_json) if graph is None else graph
+    require_canvas(resolved.format_version)
     return PipelineOut(
         **summary.model_dump(),
-        graph=graph,
+        graph=resolved,
         computation_key=(
-            "" if omit_canvas_field(None) else draft_computation_key(graph)
+            "" if omit_canvas_field(None) else draft_computation_key(resolved)
         ),
         graph_revision=revision_of(row.graph_json),
     )
@@ -116,15 +120,20 @@ def to_run_summary(row: ModelingRun) -> RunSummaryOut:
     )
 
 
-def to_run_out(row: ModelingRun, nodes: list[ModelingNodeRun]) -> RunOut:
-    """将运行记录与节点摘要转换为运行详情。Args: row, nodes。"""
+def to_run_out(
+    row: ModelingRun,
+    nodes: list[ModelingNodeRun],
+    *,
+    graph: PipelineGraph | None = None,
+) -> RunOut:
+    """将运行记录与节点摘要转换为运行详情。Args: row, nodes, graph。"""
     summary = to_run_summary(row)
-    graph = graph_of(row.graph_snapshot)
-    require_canvas(graph.format_version)
+    resolved = graph_of(row.graph_snapshot) if graph is None else graph
+    require_canvas(resolved.format_version)
     return RunOut(
         **summary.model_dump(),
-        graph=graph,
-        computation_key=computation_key(graph),
+        graph=resolved,
+        computation_key=computation_key(resolved),
         nodes=[to_node_summary(node) for node in nodes],
     )
 

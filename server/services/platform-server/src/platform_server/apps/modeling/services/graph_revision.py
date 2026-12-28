@@ -7,7 +7,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from platform_server.apps.modeling.errors import GraphRevisionConflict
-from platform_server.apps.modeling.operators import registry
 from platform_server.apps.modeling.operators.registry import (
     OperatorRegistryError,
 )
@@ -16,6 +15,7 @@ from platform_server.apps.modeling.schemas.graph import (
     OBSERVATION_FORMAT_VERSION,
     PipelineGraph,
 )
+from platform_server.apps.modeling.services.graph_walk import GraphAnalysis
 
 
 def revision_of(raw: dict[str, Any]) -> str:
@@ -46,17 +46,20 @@ def require_current(
         raise GraphRevisionConflict("画布已经更新，请重新加载后再保存")
 
 
-def frozen_graph(graph: PipelineGraph) -> PipelineGraph:
-    """返回各节点配置规范化后的计算图副本。Args: graph。"""
+def frozen_graph(
+    graph: PipelineGraph,
+    *,
+    analysis: GraphAnalysis | None = None,
+) -> PipelineGraph:
+    """返回各节点配置规范化后的计算图副本。Args: graph, analysis。"""
+    resolved = analysis if analysis is not None else GraphAnalysis(graph)
     nodes = [
         node.model_copy(
             update={
-                "config": registry.get(node.operator)
-                .CONFIG_MODEL.model_validate(node.config)
-                .model_dump(mode="json")
+                "config": resolved.require_config(index).model_dump(mode="json")
             }
         )
-        for node in graph.nodes
+        for index, node in enumerate(graph.nodes)
     ]
     return graph.model_copy(update={"nodes": nodes})
 

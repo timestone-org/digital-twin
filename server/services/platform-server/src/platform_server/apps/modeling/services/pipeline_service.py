@@ -49,6 +49,7 @@ from platform_server.apps.modeling.services.graph_revision import (
     require_current,
 )
 from platform_server.apps.modeling.services.graph_walk import (
+    GraphAnalysis,
     known_columns_by_node,
     source_table_codes,
 )
@@ -136,7 +137,7 @@ async def create_pipeline(
         if not violates(error, PIPELINE_CODE_CONSTRAINT):
             raise
         raise PipelineCodeTaken("这个流水线编码已经被占用了") from error
-    return presenters.to_pipeline_out(row)
+    return presenters.to_pipeline_out(row, graph=graph)
 
 
 async def update_pipeline(
@@ -160,6 +161,7 @@ async def update_pipeline(
         row.name = payload.name
     if "description" in payload.model_fields_set:
         row.description = payload.description
+    graph: PipelineGraph | None = None
     if payload.graph is not None:
         require_current(
             row.graph_json, payload.graph, payload.expected_graph_revision
@@ -169,7 +171,7 @@ async def update_pipeline(
         row.graph_json = graph.model_dump()
         row.source_table_codes = list(source_table_codes(graph))
     await session.flush()
-    return presenters.to_pipeline_out(row)
+    return presenters.to_pipeline_out(row, graph=graph)
 
 
 async def delete_pipeline(
@@ -245,13 +247,16 @@ def check_result(graph: PipelineGraph) -> GraphCheckOut:
     Args: graph。
     """
     require_canvas(graph.format_version)
-    issues = check_graph(graph)
-    outputs = observation_outputs(graph)
+    analysis = GraphAnalysis(graph)
+    issues = check_graph(graph, analysis=analysis)
+    outputs = observation_outputs(graph, analysis=analysis)
     kinds = graph_observation_kinds(graph, outputs)
     attachments = observation_issues(graph, kinds, outputs)
     return GraphCheckOut(
         computation_key=(
-            computation_key(frozen_graph(graph)) if not issues else ""
+            computation_key(frozen_graph(graph, analysis=analysis))
+            if not issues
+            else ""
         ),
         observation_outputs=outputs,
         observation_kinds=kinds,
@@ -265,7 +270,9 @@ def check_result(graph: PipelineGraph) -> GraphCheckOut:
             )
             for item in issues
         ],
-        known_columns=known_columns_by_node(graph, graph.node_by_id()),
+        known_columns=known_columns_by_node(
+            graph, analysis.nodes, analysis=analysis
+        ),
     )
 
 

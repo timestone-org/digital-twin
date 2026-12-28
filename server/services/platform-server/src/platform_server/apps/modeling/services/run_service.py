@@ -37,6 +37,7 @@ from platform_server.apps.modeling.schemas import (
 from platform_server.apps.modeling.services import presenters, run_queue
 from platform_server.apps.modeling.services.graph_check import check_graph
 from platform_server.apps.modeling.services.graph_revision import frozen_graph
+from platform_server.apps.modeling.services.graph_walk import GraphAnalysis
 from platform_server.apps.modeling.services.management_guard import (
     require_active_instance,
 )
@@ -78,7 +79,8 @@ async def start_run(
     pipeline = await require_pipeline(session, pipeline_id)
     graph = presenters.editable_graph(pipeline.graph_json)
     require_canvas(graph.format_version)
-    _require_valid(graph)
+    analysis = GraphAnalysis(graph)
+    _require_valid(graph, analysis=analysis)
     _require_source_access(graph, can_read_hvac=context.can_read_hvac)
     if any(node.operator == "energy_rules" for node in graph.nodes):
         context = replace(
@@ -86,12 +88,13 @@ async def start_run(
         )
     deployments = await deployment_crud.for_pipeline(session, pipeline_id)
     deployed = deployments[0] if len(deployments) == 1 else None
+    frozen = frozen_graph(graph, analysis=analysis)
     run = await run_crud.add_active(
         session,
         ModelingRun(
             pipeline_id=pipeline.id,
             status="pending",
-            graph_snapshot=_snapshot_of(graph),
+            graph_snapshot=frozen.model_dump(mode="json"),
             trigger=payload.trigger,
             is_keeping_frames=payload.is_keeping_frames,
             auto_publish=payload.should_auto_publish,
@@ -105,12 +108,7 @@ async def start_run(
         ),
     )
     _enqueue_after_commit(session, run, context)
-    return await get_run(session, run.id)
-
-
-def _snapshot_of(graph: PipelineGraph) -> dict[str, object]:
-    """生成校验后的工作流快照数据。Args: graph。"""
-    return frozen_graph(graph).model_dump(mode="json")
+    return await get_run(session, run.id, graph=frozen)
 
 
 def _enqueue_after_commit(
@@ -130,11 +128,18 @@ def _enqueue_after_commit(
     after_commit(session, publish)
 
 
-async def get_run(session: AsyncSession, run_id: uuid.UUID) -> RunOut:
-    """查询运行详情与各节点状态清单。Args: session, run_id。"""
+async def get_run(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    *,
+    graph: PipelineGraph | None = None,
+) -> RunOut:
+    """查询运行详情与各节点状态清单。Args: session, run_id, graph。"""
     run = await require_run(session, run_id)
     result = presenters.to_run_out(
-        run, await node_run_crud.list_by_run(session, run.id)
+        run,
+        await node_run_crud.list_by_run(session, run.id),
+        graph=graph,
     )
     instances = await query_crud.instance_ids(session, [run.pipeline_id])
     versions = await query_crud.published_versions(session, [run.id])
@@ -210,9 +215,13 @@ async def require_run(session: AsyncSession, run_id: uuid.UUID) -> ModelingRun:
     return row
 
 
-def _require_valid(graph: PipelineGraph) -> None:
-    """校验工作流图有效性，不合法时抛出详细校验错误。Args: graph。"""
-    issues = check_graph(graph)
+def _require_valid(
+    graph: PipelineGraph,
+    *,
+    analysis: GraphAnalysis | None = None,
+) -> None:
+    """校验工作流图有效性，不合法时抛出详细校验错误。Args: graph, analysis。"""
+    issues = check_graph(graph, analysis=analysis)
     if not issues:
         return
     raise GraphInvalid(
