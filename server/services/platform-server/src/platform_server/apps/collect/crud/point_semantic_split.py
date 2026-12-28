@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import Row, delete, func, select, text
 from sqlalchemy.dialects import mysql as mysql_dialect
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -322,13 +322,26 @@ async def split_dominant_signature(
     )
 
 
-async def load_hash_page(
+async def _load_point_content_rows(
     session: AsyncSession,
     *,
     after_id: uuid.UUID | None,
     limit: int,
-) -> list[tuple[uuid.UUID, str]]:
-    """仅返回主键与 MD5 摘要，供统计进度时避免缓存完整文本正文。
+) -> list[
+    Row[
+        tuple[
+            uuid.UUID,
+            str,
+            str,
+            str | None,
+            str,
+            str | None,
+            str | None,
+            str,
+        ]
+    ]
+]:
+    """按主键键集分页读取用于拼装点位语义文本的轻量列元组。
 
     Args: session, after_id, limit。
     """
@@ -349,7 +362,22 @@ async def load_hash_page(
     )
     if after_id is not None:
         stmt = stmt.where(CollectPoint.id > after_id)
-    rows = (await session.execute(stmt)).all()
+    return list((await session.execute(stmt)).all())
+
+
+async def load_hash_page(
+    session: AsyncSession,
+    *,
+    after_id: uuid.UUID | None,
+    limit: int,
+) -> list[tuple[uuid.UUID, str]]:
+    """仅返回主键与 MD5 摘要，供统计进度时避免缓存完整文本正文。
+
+    Args: session, after_id, limit。
+    """
+    rows = await _load_point_content_rows(
+        session, after_id=after_id, limit=limit
+    )
     return [
         (
             row[0],
@@ -371,24 +399,9 @@ async def load_digest_page(
 
     Args: session, after_id, limit。
     """
-    stmt = (
-        select(
-            CollectPoint.id,
-            CollectPoint.code,
-            CollectPoint.name,
-            CollectPoint.description,
-            CollectSource.name,
-            CollectSource.description,
-            CollectPoint.unit,
-            CollectSource.protocol,
-        )
-        .join(CollectSource, CollectSource.id == CollectPoint.source_id)
-        .order_by(CollectPoint.id.asc())
-        .limit(limit)
+    rows = await _load_point_content_rows(
+        session, after_id=after_id, limit=limit
     )
-    if after_id is not None:
-        stmt = stmt.where(CollectPoint.id > after_id)
-    rows = (await session.execute(stmt)).all()
     return [
         (
             row[0],
@@ -528,6 +541,8 @@ async def split_pending(
 
     Args: session, vector_session, signature, batch_size。
     """
+    if batch_size <= 0:
+        return []
     cutoff = utcnow() - timedelta(seconds=_RETRY_COOLDOWN_S)
     fast = await _fast_pg_stale_candidates(
         session,
@@ -577,8 +592,6 @@ async def split_pending(
                     row.model_signature,
                 )
             )
-    if len(unindexed) >= batch_size:
-        return unindexed[:batch_size]
     stale.sort(key=lambda entry: (entry[0], entry[1]))
     needed = batch_size - len(unindexed)
     return unindexed + [

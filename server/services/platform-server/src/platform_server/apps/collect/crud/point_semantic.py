@@ -286,31 +286,6 @@ FROM catalog c LEFT JOIN platform.collect_point_embeddings e
     )
 )
 
-# 现存占比最高向量签名查询
-_DOMINANT_SIGNATURE = text("""
-SELECT e.model_signature
-FROM platform.collect_point_embeddings e
-JOIN platform.collect_points p ON p.id = e.point_id
-WHERE e.embedding IS NOT NULL
-GROUP BY e.model_signature
-ORDER BY count(*) DESC, max(e.updated_at) DESC
-LIMIT 1
-""")
-
-# 初始化点位嵌入状态行语句
-_ENSURE_STATE = text("""
-INSERT INTO platform.collect_point_embedding_states (id, scope)
-VALUES (:id, 'default')
-ON CONFLICT (scope) DO NOTHING
-""")
-
-# 重置失败点位重试冷却语句
-_RESET_FAILED_COOLDOWN = text("""
-UPDATE platform.collect_point_embeddings
-SET updated_at = now() - interval '120 seconds'
-WHERE model_signature = :signature AND embedding IS NULL
-""")
-
 
 @dataclass(frozen=True)
 class PendingPoint:

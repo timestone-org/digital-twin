@@ -4,8 +4,6 @@ import uuid
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from lib.db import AsyncMilvusClient
 from lib.logging import get_logger
 from platform_server.ai_client import AiClient
@@ -20,6 +18,7 @@ from platform_server.apps.collect.services.point_embedding import (
     PointSessions,
     embed_texts,
     load_profile,
+    open_point_sessions,
 )
 from platform_server.apps.collect.services.point_embedding_state import (
     resolve_runtime_state,
@@ -44,22 +43,6 @@ class PointSearch:
             self.vector_database is not None
             and self.vector_database is not self.database
         )
-
-    async def _open_sessions(
-        self, stack: AsyncExitStack
-    ) -> tuple[AsyncSession, AsyncSession]:
-        """按是否分库打开关系库与向量库会话。Args: stack。"""
-        session = await stack.enter_async_context(self.database.session())
-        if (
-            self.vector_client is not None
-            or self.vector_database is None
-            or self.vector_database is self.database
-        ):
-            return session, session
-        vector_session = await stack.enter_async_context(
-            self.vector_database.session()
-        )
-        return session, vector_session
 
     async def search(
         self, query: str, source_id: uuid.UUID | None, limit: int
@@ -116,21 +99,19 @@ class PointSearch:
         """按当前嵌入配置生成查询向量或降级说明。Args: profile, query。"""
         try:
             async with AsyncExitStack() as stack:
-                session, vector_session = await self._open_sessions(stack)
-                if self.vector_client is not None:
-                    runtime = await resolve_runtime_state(
-                        session,
-                        profile,
-                        should_bootstrap=False,
-                        vector_client=self.vector_client,
-                    )
-                else:
-                    runtime = await resolve_runtime_state(
-                        session,
-                        profile,
-                        should_bootstrap=False,
-                        vector_session=vector_session,
-                    )
+                session, vector_session = await open_point_sessions(
+                    stack,
+                    self.database,
+                    self.vector_database,
+                    vector_client=self.vector_client,
+                )
+                runtime = await resolve_runtime_state(
+                    session,
+                    profile,
+                    should_bootstrap=False,
+                    vector_session=vector_session,
+                    vector_client=self.vector_client,
+                )
         except Exception as error:
             if not self._has_split_vector:
                 raise
@@ -222,11 +203,15 @@ class PointSearch:
                 return await point_semantic.search(
                     session, parameters, vector_session=session
                 )
-            session, vector_session = await self._open_sessions(stack)
-            if self.vector_client is not None:
-                return await point_semantic.search(
-                    session, parameters, vector_client=self.vector_client
-                )
+            session, vector_session = await open_point_sessions(
+                stack,
+                self.database,
+                self.vector_database,
+                vector_client=self.vector_client,
+            )
             return await point_semantic.search(
-                session, parameters, vector_session=vector_session
+                session,
+                parameters,
+                vector_session=vector_session,
+                vector_client=self.vector_client,
             )

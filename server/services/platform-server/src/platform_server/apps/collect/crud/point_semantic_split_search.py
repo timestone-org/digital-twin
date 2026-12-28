@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import case, func, or_, select, text
@@ -31,6 +31,7 @@ _MIN_DOT_SIMILARITY = 0.58  # 语义召回最低点积相似度
 _DEFAULT_CANDIDATES = 40  # 单路召回默认候选上限
 _TWO_TOKENS = 2  # 两词查询全命中阈值
 _LEXICAL_SQL_CAP = 200  # 关系库词法预过滤最大候选行数
+_LEXICAL_CAP_FACTOR = 4  # 词法预过滤相对候选上限倍率
 _MAX_PGVECTOR_DIMS = 16000  # pgvector 原生点积最大维度
 
 # pgvector C 级向量内积检索语句（零浮点数组回传 Python）
@@ -370,6 +371,62 @@ async def _scoped_point_ids(
     )
 
 
+async def run_lexical_lane(
+    session: AsyncSession,
+    *,
+    source_id: uuid.UUID | None,
+    query_lower: str,
+    compact_query: str,
+    tokens: Sequence[str],
+    candidates: int,
+) -> tuple[dict[uuid.UUID, CatalogPoint], list[tuple[uuid.UUID, int, bool]]]:
+    """执行关系库词法预过滤与词法通道排名。
+
+    Args: session, source_id, query_lower, compact_query, tokens, candidates。
+    """
+    lexical_catalog = await load_lexical_candidates(
+        session,
+        source_id=source_id,
+        query_lower=query_lower,
+        compact_query=compact_query,
+        tokens=tokens,
+        cap=max(_LEXICAL_SQL_CAP, candidates * _LEXICAL_CAP_FACTOR),
+    )
+    by_id = {item.point_id: item for item in lexical_catalog}
+    lexical = lexical_rank(
+        lexical_catalog,
+        query_lower=query_lower,
+        compact_query=compact_query,
+        tokens=tokens,
+        candidates=candidates,
+    )
+    return by_id, lexical
+
+
+def format_lexical_only(
+    by_id: Mapping[uuid.UUID, CatalogPoint],
+    *,
+    lexical: Sequence[tuple[uuid.UUID, int, bool]],
+    query_lower: str,
+    limit: int,
+) -> tuple[list[dict[str, object]], int]:
+    """将纯词法召回结果按倒数排名格式化为检索输出。
+
+    Args: by_id, lexical, query_lower, limit。
+    """
+    return (
+        [
+            format_search_row(
+                by_id[point_id],
+                is_exact=by_id[point_id].code.lower() == query_lower,
+                score=1.0 / (_RRF_CONSTANT + rank),
+            )
+            for point_id, rank, _ in lexical[:limit]
+        ],
+        0,
+    )
+
+
 async def split_search(
     session: AsyncSession,
     vector_session: AsyncSession,
@@ -388,33 +445,17 @@ async def split_search(
     limit: int = int(parameters["limit"])
     signature: str | None = parameters["signature"]
     candidates = max(_DEFAULT_CANDIDATES, limit)
-    lexical_catalog = await load_lexical_candidates(
+    by_id, lexical = await run_lexical_lane(
         session,
         source_id=source_id,
-        query_lower=query_lower,
-        compact_query=compact_query,
-        tokens=tokens,
-        cap=max(_LEXICAL_SQL_CAP, candidates * 4),
-    )
-    by_id = {item.point_id: item for item in lexical_catalog}
-    lexical = lexical_rank(
-        lexical_catalog,
         query_lower=query_lower,
         compact_query=compact_query,
         tokens=tokens,
         candidates=candidates,
     )
     if signature is None:
-        return (
-            [
-                format_search_row(
-                    by_id[point_id],
-                    is_exact=by_id[point_id].code.lower() == query_lower,
-                    score=1.0 / (_RRF_CONSTANT + rank),
-                )
-                for point_id, rank, _ in lexical[:limit]
-            ],
-            0,
+        return format_lexical_only(
+            by_id, lexical=lexical, query_lower=query_lower, limit=limit
         )
     scoped_ids = await _scoped_point_ids(session, source_id)
     if scoped_ids is not None and not scoped_ids:

@@ -24,12 +24,6 @@ from platform_server.apps.collect.crud import (
     point_crud,
     source_crud,
 )
-from platform_server.apps.collect.crud.point_semantic_milvus import (
-    purge_point_embeddings_milvus,
-)
-from platform_server.apps.collect.crud.point_semantic_split import (
-    purge_point_embeddings,
-)
 from platform_server.apps.collect.crud.source import DEFAULT_ORDER, SORTABLE
 from platform_server.apps.collect.errors import (
     SourceCodeTaken,
@@ -51,6 +45,9 @@ from platform_server.apps.collect.services.client_certificate import (
 from platform_server.apps.collect.services.command_bus import CommandBus
 from platform_server.apps.collect.services.http_profile import (
     validate_http_source,
+)
+from platform_server.apps.collect.services.point_embedding import (
+    purge_point_embeddings_best_effort,
 )
 from platform_server.apps.collect.services.presenters import (
     text_options,
@@ -345,47 +342,10 @@ async def delete_source(
     )
     await source_crud.delete(session, source)
     await _commit(session)
-    await _purge_source_embeddings(
-        session,
-        source_id,
-        vector_session,
-        vector_client,
-        cascaded_ids,
+    error = await purge_point_embeddings_best_effort(
+        session, vector_session, vector_client, cascaded_ids
     )
-
-
-async def _purge_source_embeddings(
-    session: AsyncSession,
-    source_id: uuid.UUID,
-    vector_session: AsyncSession | None,
-    vector_client: AsyncMilvusClient | None,
-    cascaded_ids: Sequence[uuid.UUID],
-) -> None:
-    """在独立向量库模式下尽力清理随数据源级联删除的点位嵌入。
-
-    Args: session, source_id, vector_session, vector_client, cascaded_ids。
-    """
-    if not cascaded_ids:
-        return
-    if vector_client is not None:
-        try:
-            await purge_point_embeddings_milvus(vector_client, cascaded_ids)
-        except Exception as error:
-            _logger.warning(
-                "collect_source_embeddings_purge_failed",
-                "独立向量库级联点位嵌入清理失败，将在后续巡检时忽略孤儿记录",
-                source_id=str(source_id),
-                point_total=len(cascaded_ids),
-                error_type=type(error).__name__,
-            )
-        return
-    if vector_session is None or vector_session is session:
-        return
-    try:
-        await purge_point_embeddings(vector_session, cascaded_ids)
-        await vector_session.commit()
-    except Exception as error:
-        await vector_session.rollback()
+    if error is not None:
         _logger.warning(
             "collect_source_embeddings_purge_failed",
             "独立向量库级联点位嵌入清理失败，将在后续巡检时忽略孤儿记录",

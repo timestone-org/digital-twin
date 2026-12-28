@@ -25,23 +25,19 @@ from platform_server.apps.collect.crud.point_semantic_split import (
     load_catalog,
 )
 from platform_server.apps.collect.crud.point_semantic_split_search import (
-    format_search_row,
+    format_lexical_only,
     fuse_results,
-    lexical_rank,
-    load_lexical_candidates,
+    run_lexical_lane,
 )
 from platform_server.apps.collect.models import CollectPoint
 
 _MIN_SEMANTIC_SIMILARITY = 0.58  # 语义召回最低点积相似度阈值
 _DEFAULT_CANDIDATES = 40  # 单路召回默认候选上限
-_LEXICAL_SQL_CAP = 200  # 关系库词法预过滤最大候选行数
-_LEXICAL_CAP_FACTOR = 4  # 词法预过滤相对候选上限倍率
 _SEARCH_LIMIT_FACTOR = 2  # 向量召回相对候选上限过采样倍率
 _SEARCH_LIMIT_FLOOR = 64  # Milvus 向量召回下限
 _SEARCH_LIMIT_CAP = 500  # Milvus 向量召回上限
 _HNSW_EF_FLOOR = 256  # HNSW 检索参数 ef 下限
 _HNSW_EF_FACTOR = 4  # HNSW 检索参数 ef 相对召回上限倍率
-_RRF_CONSTANT = 60  # 倒数排名融合平滑常数
 
 
 def _signature_source_filter(
@@ -211,33 +207,17 @@ async def milvus_search(
     limit = int(parameters["limit"])
     signature: str | None = parameters["signature"]
     candidates = max(_DEFAULT_CANDIDATES, limit)
-    lexical_catalog = await load_lexical_candidates(
+    by_id, lexical = await run_lexical_lane(
         session,
         source_id=source_id,
-        query_lower=query_lower,
-        compact_query=compact_query,
-        tokens=tokens,
-        cap=max(_LEXICAL_SQL_CAP, candidates * _LEXICAL_CAP_FACTOR),
-    )
-    by_id = {item.point_id: item for item in lexical_catalog}
-    lexical = lexical_rank(
-        lexical_catalog,
         query_lower=query_lower,
         compact_query=compact_query,
         tokens=tokens,
         candidates=candidates,
     )
     if signature is None:
-        return (
-            [
-                format_search_row(
-                    by_id[point_id],
-                    is_exact=by_id[point_id].code.lower() == query_lower,
-                    score=1.0 / (_RRF_CONSTANT + rank),
-                )
-                for point_id, rank, _ in lexical[:limit]
-            ],
-            0,
+        return format_lexical_only(
+            by_id, lexical=lexical, query_lower=query_lower, limit=limit
         )
     total_points = await _count_relational_points(session, source_id)
     if total_points == 0:

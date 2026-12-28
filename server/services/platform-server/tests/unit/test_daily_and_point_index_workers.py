@@ -12,7 +12,7 @@ from typing import Any, cast
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lib.db import Database
+from lib.db import AsyncMilvusClient, Database
 from lib.errors import DependencyUnavailable
 from lib.stream import StreamEntry, StreamGroup, StreamLike
 from platform_server.apps.collect.crud import point_semantic
@@ -349,12 +349,14 @@ async def test_point_index_worker_run_once_success_and_error(
         *,
         should_bootstrap: bool = False,
         vector_session: AsyncSession | None = None,
+        vector_client: AsyncMilvusClient | None = None,
     ) -> Any:
         """返回就绪的索引运行态。
 
-        Args: _session, _profile, should_bootstrap, vector_session。
+        Args: _session, _profile, should_bootstrap, vector_session,
+            vector_client。
         """
-        del should_bootstrap, vector_session
+        del should_bootstrap, vector_session, vector_client
         return SimpleNamespace(
             active_signature="sig-1",
             storage_signature="sig-1",
@@ -367,9 +369,13 @@ async def test_point_index_worker_run_once_success_and_error(
         _sig: str,
         *,
         vector_session: AsyncSession | None = None,
+        vector_client: AsyncMilvusClient | None = None,
     ) -> list[Any]:
-        """返回预设的待嵌入批次。Args: _s, _sig, vector_session。"""
-        del vector_session
+        """返回预设的待嵌入批次。
+
+        Args: _s, _sig, vector_session, vector_client。
+        """
+        del vector_session, vector_client
         return pending_calls.pop(0)
 
     async def fake_save(
@@ -379,12 +385,13 @@ async def test_point_index_worker_run_once_success_and_error(
         vectors: list[Any],
         *,
         vector_session: AsyncSession | None = None,
+        vector_client: AsyncMilvusClient | None = None,
     ) -> None:
         """记录保存的向量结果。
 
-        Args: _s, _items, _sig, vectors, vector_session。
+        Args: _s, _items, _sig, vectors, vector_session, vector_client。
         """
-        del vector_session
+        del vector_session, vector_client
         saved.append(vectors)
 
     async def fake_embed(_p: Any, _texts: list[str]) -> list[list[float]]:
@@ -431,12 +438,14 @@ async def test_point_index_worker_pauses_when_rebuild_is_required(
         *,
         should_bootstrap: bool = False,
         vector_session: AsyncSession | None = None,
+        vector_client: AsyncMilvusClient | None = None,
     ) -> Any:
         """返回需要重建的索引运行态。
 
-        Args: _session, _profile, should_bootstrap, vector_session。
+        Args: _session, _profile, should_bootstrap, vector_session,
+            vector_client。
         """
-        del should_bootstrap, vector_session
+        del should_bootstrap, vector_session, vector_client
         return SimpleNamespace(
             active_signature="sig-old",
             storage_signature="sig-old",
@@ -449,12 +458,13 @@ async def test_point_index_worker_pauses_when_rebuild_is_required(
         _sig: str,
         *,
         vector_session: AsyncSession | None = None,
+        vector_client: AsyncMilvusClient | None = None,
     ) -> list[Any]:
         """断言待重建期间不触发待处理查询。
 
-        Args: _session, _sig, vector_session。
+        Args: _session, _sig, vector_session, vector_client。
         """
-        del vector_session
+        del vector_session, vector_client
         raise AssertionError("待重建状态下不应读取待嵌入批次")
 
     monkeypatch.setattr(index_mod, "load_profile", ok_profile)

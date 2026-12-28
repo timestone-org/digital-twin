@@ -90,19 +90,16 @@ async def read_status(
     Args: container, _viewer。
     """
     vector_client = point_vector_client(container)
-    if vector_client is not None:
-        return ok(
-            await state_service.read_status(
-                point_sessions(container),
-                point_ai(container),
-                vector_client=vector_client,
-            )
-        )
     return ok(
         await state_service.read_status(
             point_sessions(container),
             point_ai(container),
-            vector_database=point_vector_sessions(container),
+            vector_database=(
+                None
+                if vector_client is not None
+                else point_vector_sessions(container)
+            ),
+            vector_client=vector_client,
         )
     )
 
@@ -127,22 +124,18 @@ async def _trigger_rebuild(
     Args: container, gate, mode。
     """
     vector_client = point_vector_client(container)
-    if vector_client is not None:
-        return await state_service.trigger_rebuild(
-            point_sessions(container),
-            point_ai(container),
-            actor=str(gate.caller.user_id),
-            mode=mode,
-            wake=lambda: _wake_worker(container, mode),
-            vector_client=vector_client,
-        )
     return await state_service.trigger_rebuild(
         point_sessions(container),
         point_ai(container),
         actor=str(gate.caller.user_id),
         mode=mode,
         wake=lambda: _wake_worker(container, mode),
-        vector_database=point_vector_sessions(container),
+        vector_database=(
+            None
+            if vector_client is not None
+            else point_vector_sessions(container)
+        ),
+        vector_client=vector_client,
     )
 
 
