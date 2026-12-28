@@ -55,6 +55,7 @@ from platform_server.apps.dataset.services.record_history import (
 
 _logger = get_logger("platform.dataset.compute")
 
+FORMULA_SOURCE = "formula"  # 公式计算列来源标识
 MAX_RECOMPUTE_ROWS = 200_000  # 单次重算最大行数上限
 YIELD_EVERY = 50  # 批量求值协作让出步长
 YIELD_BUDGET_S = 0.02  # 连续求值时间片预算（秒）
@@ -68,6 +69,17 @@ class RecomputeOutcome:
     failed: int
     is_truncated: bool
     limit: int
+
+
+def has_formula_columns(columns: Sequence[DatasetColumn]) -> bool:
+    """判断列定义中是否包含配置了公式的计算列。
+
+    Args: columns。
+    """
+    return any(
+        column.source == FORMULA_SOURCE and bool(column.formula)
+        for column in columns
+    )
 
 
 async def build_scope(
@@ -84,17 +96,24 @@ async def build_scope(
     entries = [
         ColumnFormula(key=column.key, name=column.name, formula=column.formula)
         for column in columns
-        if column.source == "formula" and column.formula
+        if column.source == FORMULA_SOURCE and column.formula
     ]
+    if not entries:
+        return ComputeScope(
+            plan=build_plan((), known_keys),
+            table_ids={},
+            timezone=timezone,
+        )
+    table_ids = await table_crud.code_to_id(session)
     plan = build_plan(
         sorted(entries, key=lambda item: item.key),
         known_keys,
-        known_tables=await table_crud.all_codes(session),
+        known_tables=frozenset(table_ids),
         library=await library_for(session, columns),
     )
     return ComputeScope(
         plan=plan,
-        table_ids=await table_crud.code_to_id(session),
+        table_ids=table_ids,
         timezone=timezone,
     )
 

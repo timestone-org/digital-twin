@@ -87,7 +87,6 @@ from platform_server.apps.dashboard.services import (
     ValidationContext,
 )
 from platform_server.apps.dataset import catalog as dataset_catalog
-from platform_server.apps.dataset.deps import get_record_sessions
 from platform_server.apps.dataset.services import (
     BackfillRunner,
 )
@@ -416,7 +415,6 @@ def _wire_fakes(
         get_sessions,
         get_modeling_sessions,
         get_asset_sessions,
-        get_record_sessions,
     ):
         application.dependency_overrides[opener] = lambda: MakerSessions(maker)
     application.dependency_overrides[get_dashboard_validation_context] = (

@@ -257,6 +257,8 @@ async def _recompute_once(
         scope = await build_scope(
             session, columns=columns, timezone=context.timezone
         )
+        if scope.plan.is_empty:
+            return RecomputeOutcome(0, 0, False, MAX_RECOMPUTE_ROWS)
         if scope.plan.model_refs and not await record_crud.has_rows_in(
             session, window
         ):

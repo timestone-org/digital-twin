@@ -2,18 +2,31 @@
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.testing import InMemoryCache
-from platform_server.apps.dataset.services import RecomputeRunner, recompute_run
+from platform_server.apps.dataset.models import DatasetColumn, DatasetTable
+from platform_server.apps.dataset.services import (
+    RecomputeRunner,
+    recompute_run,
+    record_compute,
+)
 from platform_server.apps.dataset.services.dirty import DatasetDirtyLog
 from platform_server.apps.dataset.services.recompute_run import (
     STATUS_RUNNING,
     RecomputeJobState,
+)
+from platform_server.apps.dataset.services.record_compute import (
+    MAX_RECOMPUTE_ROWS,
+    RecomputeOutcome,
 )
 from unit.dataset_fakes import FakeSetSink, recompute_jobs
 
@@ -121,3 +134,127 @@ async def test_drain_with_nothing_running_returns_at_once() -> None:
     await asyncio.wait_for(runner.drain(timeout_s=60), timeout=1)
 
     assert runner.tasks == {}
+
+
+class _CountingSessions:
+    """记录会话开启次数的异步会话工厂替身。"""
+
+    def __init__(self) -> None:
+        """初始化打开次数与模拟会话实例。"""
+        self.opened = 0
+        self.fake_session = MagicMock(spec=AsyncSession)
+
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[AsyncSession]:
+        """累加打开次数并产出模拟异步会话。"""
+        self.opened += 1
+        yield self.fake_session
+
+
+async def test_recompute_once_short_circuits_empty_plan_without_second_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证无公式列时重算直接短路，不再开启第二次会话或加载模型。
+
+    Args: monkeypatch。
+    """
+    sessions = _CountingSessions()
+    runner = RecomputeRunner(
+        sessions=sessions,
+        dirty=DatasetDirtyLog(sink=FakeSetSink()),
+        jobs=recompute_jobs(InMemoryCache()),
+        timezone=ZoneInfo("Asia/Shanghai"),
+        instance="unit",
+    )
+    table = DatasetTable(id=TABLE_ID, code="t", name="台账")
+    columns = [
+        DatasetColumn(
+            id=uuid.uuid4(),
+            table_id=TABLE_ID,
+            key="v",
+            name="读数",
+            data_type="number",
+            source="manual",
+        )
+    ]
+    get_table = AsyncMock(return_value=table)
+    prepare_models = AsyncMock()
+    recompute_range = AsyncMock()
+    monkeypatch.setattr(recompute_run.table_crud, "get", get_table)
+    monkeypatch.setattr(
+        recompute_run.column_crud,
+        "list_by_table",
+        AsyncMock(return_value=columns),
+    )
+    monkeypatch.setattr(recompute_run, "prepare_models", prepare_models)
+    monkeypatch.setattr(recompute_run, "recompute_range", recompute_range)
+
+    outcome = await recompute_run._recompute_once(
+        runner.context("tok"), a_state()
+    )
+
+    assert outcome == RecomputeOutcome(0, 0, False, MAX_RECOMPUTE_ROWS)
+    assert sessions.opened == 1
+    assert get_table.await_count == 1
+    prepare_models.assert_not_awaited()
+    recompute_range.assert_not_awaited()
+
+
+async def test_recompute_once_runs_second_session_when_plan_has_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证仅存在编译失败公式列时重算不短路并落库计算错误。
+
+    Args: monkeypatch。
+    """
+    sessions = _CountingSessions()
+    runner = RecomputeRunner(
+        sessions=sessions,
+        dirty=DatasetDirtyLog(sink=FakeSetSink()),
+        jobs=recompute_jobs(InMemoryCache()),
+        timezone=ZoneInfo("Asia/Shanghai"),
+        instance="unit",
+    )
+    table = DatasetTable(id=TABLE_ID, code="t", name="台账")
+    columns = [
+        DatasetColumn(
+            id=uuid.uuid4(),
+            table_id=TABLE_ID,
+            key="broken",
+            name="坏公式",
+            data_type="number",
+            source="formula",
+            formula="{missing} + 1",
+        )
+    ]
+    expected = RecomputeOutcome(2, 2, False, MAX_RECOMPUTE_ROWS)
+    prepare_models = AsyncMock(side_effect=lambda _sessions, scope: scope)
+    recompute_range = AsyncMock(return_value=expected)
+    monkeypatch.setattr(
+        recompute_run.table_crud, "get", AsyncMock(return_value=table)
+    )
+    monkeypatch.setattr(
+        recompute_run.column_crud,
+        "list_by_table",
+        AsyncMock(return_value=columns),
+    )
+    monkeypatch.setattr(
+        record_compute.table_crud,
+        "code_to_id",
+        AsyncMock(return_value={"t": TABLE_ID}),
+    )
+    monkeypatch.setattr(recompute_run, "prepare_models", prepare_models)
+    monkeypatch.setattr(recompute_run, "recompute_range", recompute_range)
+    monkeypatch.setattr(
+        recompute_run, "record_store_of", lambda _session: object()
+    )
+    monkeypatch.setattr(recompute_run, "mark_dirty", lambda *_args: None)
+
+    outcome = await recompute_run._recompute_once(
+        runner.context("tok"), a_state()
+    )
+
+    assert outcome == expected
+    assert sessions.opened == 2
+    prepare_models.assert_awaited_once()
+    recompute_range.assert_awaited_once()

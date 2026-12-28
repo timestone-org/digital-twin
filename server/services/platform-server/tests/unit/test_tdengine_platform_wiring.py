@@ -25,7 +25,6 @@ from platform_server.apps.dataset.crud.session_route import (
     DATASET_RECORD_STORE_KEY,
     record_store_of,
 )
-from platform_server.apps.dataset.deps import get_record_sessions
 from platform_server.apps.dataset.formula import ColumnFormula, build_plan
 from platform_server.apps.dataset.models import (
     DatasetColumn,
@@ -203,7 +202,6 @@ async def test_session_routing_and_service_persistence_dispatch(
         dirty=MagicMock(),
         timezone=UTC,
         actor=Actor(user_id="u1", name="tester"),
-        sessions=paired,
         has_override_permission=True,
     )
     monkeypatch.setattr(
@@ -345,7 +343,6 @@ async def test_container_probes_hooks_and_three_roles_wire_tdengine() -> None:
 
         sessions = container.dataset_sessions()
         assert sessions.record_store is container.dataset_record_store
-        assert get_record_sessions(container) == sessions
 
         assert build_dataset_collector(worker_container) is not None
         assert build_dataset_retention(worker_container) is not None

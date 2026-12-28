@@ -316,7 +316,6 @@ async def test_release_read_session_and_prepare_release_transactions(
         dirty=MagicMock(),
         timezone=UTC,
         actor=Actor(user_id="u1", name="tester"),
-        sessions=MagicMock(),
     )
 
     primary.in_transaction.return_value = False

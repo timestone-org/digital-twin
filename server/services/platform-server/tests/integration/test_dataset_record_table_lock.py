@@ -108,7 +108,6 @@ async def perform(
             DatasetDirtyLog(FakeSetSink()),
             UTC,
             Actor(name="QA"),
-            ledger.database,
         )
         await record_write.create_record(
             session,

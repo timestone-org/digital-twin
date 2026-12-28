@@ -1,10 +1,9 @@
 """台账写侧过期探测、删列锁序与整表多趟公式误差收敛回归测试。"""
 
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -47,7 +46,6 @@ from platform_server.apps.dataset.services.record_write import (
     RecordLocator,
     RecordWriter,
 )
-from platform_server.apps.dataset.services.sessions import Sessions
 from platform_server.settings import DB_SCHEMA
 
 BASE_TS = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)  # 测试基准时刻
@@ -92,16 +90,6 @@ class _StubSink:
     async def add_to_set(self, key: str, *members: str) -> None:
         """忽略集合写入操作。Args: key, members。"""
         del key, members
-
-
-class _StubSessions:
-    """满足 `Sessions` 协议的轻量会话桩。"""
-
-    @asynccontextmanager
-    async def session(self) -> AsyncGenerator[AsyncSession]:
-        """提供空会话上下文。"""
-        async with AsyncSession() as fake:
-            yield fake
 
 
 async def test_has_rows_after_excludes_self_when_row_moves_forward(
@@ -219,7 +207,6 @@ async def test_update_record_moving_ts_forward_probes_from_original_ts(
         dirty=DatasetDirtyLog(sink=_StubSink()),
         timezone=UTC,
         actor=Actor(user_id=str(uuid.uuid4()), name="tester"),
-        sessions=cast(Sessions, _StubSessions()),
     )
     monkeypatch.setattr(
         RecordWriter,
