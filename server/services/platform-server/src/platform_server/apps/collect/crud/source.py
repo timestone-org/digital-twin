@@ -8,11 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.db import CrudBase, icontains_ci
 from platform_server.apps.collect.models import CollectPoint, CollectSource
 
-SORTABLE = {  # 允许排序的字段映射
-    "code": CollectSource.code,
-    "name": CollectSource.name,
-    "created_at": CollectSource.created_at,
-}
 # 默认排序规则
 DEFAULT_ORDER = (CollectSource.code.asc(), CollectSource.id.asc())
 

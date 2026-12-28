@@ -81,7 +81,6 @@ async def list_points(
             session,
             lookup=filters,
             page=page,
-            sort=None,
         )
     try:
         async with asyncio.timeout(context.timeout_s):

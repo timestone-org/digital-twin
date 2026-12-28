@@ -24,7 +24,7 @@ from platform_server.apps.collect.crud import (
     point_crud,
     source_crud,
 )
-from platform_server.apps.collect.crud.source import DEFAULT_ORDER, SORTABLE
+from platform_server.apps.collect.crud.source import DEFAULT_ORDER
 from platform_server.apps.collect.errors import (
     SourceCodeTaken,
     SourceInvalid,
@@ -85,21 +85,15 @@ async def list_sources(
     *,
     filters: tuple[str | None, str | None, bool | None],
     page: PageParams,
-    sort: str | None,
 ) -> Page[SourceOut]:
     """分页查询数据源列表并装配运行态。
 
-    Args: session, context, filters, page, sort。
+    Args: session, context, filters, page。
     """
     keyword, protocol, is_enabled = filters
-    statement = source_crud.order_by_whitelist(
-        source_crud.build_query(
-            keyword=keyword, protocol=protocol, is_enabled=is_enabled
-        ),
-        sort=sort,
-        allowed=dict(SORTABLE),
-        default=DEFAULT_ORDER,
-    )
+    statement = source_crud.build_query(
+        keyword=keyword, protocol=protocol, is_enabled=is_enabled
+    ).order_by(*DEFAULT_ORDER)
     rows, total = await source_crud.list_page(
         session, statement=statement, offset=page.offset, limit=page.size
     )

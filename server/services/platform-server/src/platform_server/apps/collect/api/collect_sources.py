@@ -111,7 +111,7 @@ async def list_sources(
     """
     return ok(
         await source_service.list_sources(
-            session, context, filters=filters, page=page, sort=None
+            session, context, filters=filters, page=page
         )
     )
 
