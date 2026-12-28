@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from platform_server.apps.dashboard.models import DashboardNode
 from platform_server.apps.dashboard.services.binding_rows import (
+    RowTable,
     resolve_twin2d_binding_rows,
     resolve_twin3d_binding_rows,
 )
@@ -45,13 +46,10 @@ def parse_precision(value: object) -> int | None:
 
 
 def _twin2d_slot_formats(
-    node: DashboardNode,
+    typed_scene: Mapping[str, Any],
+    table: RowTable,
 ) -> dict[str, tuple[str | None, int | None]]:
-    """提取 2D 孪生节点各槽位声明的显示单位与精度。Args: node。"""
-    scene = (node.config_json or {}).get("twin2d")
-    if not isinstance(scene, dict):
-        return {}
-    typed_scene = cast(dict[str, Any], scene)
+    """提取 2D 孪生节点各槽位声明的显示单位与精度。Args: typed_scene, table。"""
     style_formats: dict[tuple[str, str], tuple[str | None, int | None]] = {}
     for style in cast(list[object], typed_scene.get("styles") or []):
         if not isinstance(style, dict):
@@ -70,7 +68,6 @@ def _twin2d_slot_formats(
             if key and (unit is not None or precision is not None):
                 style_formats[(style_id, key)] = (unit, precision)
     formats: dict[str, tuple[str | None, int | None]] = {}
-    table = resolve_twin2d_binding_rows(typed_scene)
     node_styles = {
         str(cast(dict[str, Any], entry).get("id") or ""): str(
             cast(dict[str, Any], entry).get("styleId") or ""
@@ -148,10 +145,9 @@ def slot_meta_map(node: DashboardNode) -> dict[str, SlotMeta]:
     if node.module_type == "twin-2d-view" and isinstance(
         config.get("twin2d"), dict
     ):
-        formats = _twin2d_slot_formats(node)
-        table = resolve_twin2d_binding_rows(
-            cast(dict[str, Any], config["twin2d"])
-        )
+        typed_scene = cast(dict[str, Any], config["twin2d"])
+        table = resolve_twin2d_binding_rows(typed_scene)
+        formats = _twin2d_slot_formats(typed_scene, table)
         mapping: dict[str, SlotMeta] = {}
         for row in table.rows:
             for sub_slot in row.sub_slots:

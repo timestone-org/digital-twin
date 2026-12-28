@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -13,25 +13,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from lib.errors import FieldError, ValidationFailed
 from lib.utils.ids import uuid7
 from platform_server.apps.collect.services.point_catalog import (
+    DatabasePointCatalog,
+    PointSpec,
     read_point_specs,
 )
 from platform_server.apps.dashboard.crud import binding_crud
-from platform_server.apps.dashboard.models import DashboardBinding
+from platform_server.apps.dashboard.models import (
+    DashboardBinding,
+    DashboardNode,
+)
 from platform_server.apps.dashboard.schemas.batch_bindings import (
     BatchBindingApplyIn,
     BatchBindingApplyOut,
     BatchBindingPlanIn,
     BatchBindingPlanOut,
+    BatchBindingTargetIn,
+    BindingCandidateIn,
 )
 from platform_server.apps.dashboard.services.batch_binding_planner import (
     PlanContext,
+    PreResolvedItem,
     ResolvedBindingItem,
+    entity_rows_for_node,
     evaluate_binding_item,
     expand_copy_items,
     lookup_datasets,
     match_candidate,
     resolve_target_field_key,
 )
+from platform_server.apps.dashboard.services.binding_rows import EntitySlotRow
 from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
     locked_dashboard,
@@ -53,6 +63,94 @@ from platform_server.apps.dashboard.services.validation import (
     collect_issues,
     raise_if_invalid,
 )
+
+
+def _prescan_items(
+    items: Sequence[BatchBindingTargetIn],
+    nodes_by_id: Mapping[uuid.UUID, DashboardNode],
+    candidates: Sequence[BindingCandidateIn],
+) -> tuple[
+    list[PreResolvedItem | None],
+    list[tuple[uuid.UUID, str]],
+    frozenset[str],
+    list[str],
+]:
+    """预扫描批量绑点条目，按节点缓存实体行表并产出可复用的解析匹配结果。
+
+    Args: items, nodes_by_id, candidates。
+    """
+    entity_rows_cache: dict[uuid.UUID, list[EntitySlotRow]] = {}
+    pre_resolved: list[PreResolvedItem | None] = []
+    resolved_keys: list[tuple[uuid.UUID, str]] = []
+    candidate_point_keys: set[str] = set()
+    candidate_dataset_keys: list[str] = []
+    for item in items:
+        node = nodes_by_id.get(item.node_id)
+        if node is None:
+            pre_resolved.append(None)
+            continue
+        rows: list[EntitySlotRow] | None = None
+        if not item.field_key:
+            rows = entity_rows_cache.get(node.id)
+            if rows is None:
+                rows = entity_rows_for_node(node)
+                entity_rows_cache[node.id] = rows
+        field_key, entity_id, entity_slot = resolve_target_field_key(
+            node, item, entity_rows=rows
+        )
+        if field_key is None:
+            pre_resolved.append(
+                PreResolvedItem(
+                    field_key=None,
+                    entity_id=entity_id,
+                    entity_slot=entity_slot,
+                    outcome=None,
+                )
+            )
+            continue
+        resolved_keys.append((item.node_id, field_key))
+        outcome = match_candidate(item, candidates, entity_id, entity_slot)
+        if outcome.node_key:
+            candidate_point_keys.add(outcome.node_key)
+        if outcome.dataset_key:
+            candidate_dataset_keys.append(outcome.dataset_key)
+        pre_resolved.append(
+            PreResolvedItem(
+                field_key=field_key,
+                entity_id=entity_id,
+                entity_slot=entity_slot,
+                outcome=outcome,
+            )
+        )
+    return (
+        pre_resolved,
+        resolved_keys,
+        frozenset(candidate_point_keys),
+        candidate_dataset_keys,
+    )
+
+
+async def _load_point_catalog_data(
+    session: AsyncSession,
+    context: ValidationContext,
+    candidate_point_keys: frozenset[str],
+) -> tuple[frozenset[str], dict[str, PointSpec]]:
+    """批量读取候选点位存在性与元数据，数据库目录场景复用单次查询。
+
+    Args: session, context, candidate_point_keys。
+    """
+    if not candidate_point_keys:
+        return frozenset(), {}
+    sorted_keys = sorted(candidate_point_keys)
+    if isinstance(context.points, DatabasePointCatalog):
+        point_specs = await read_point_specs(session, sorted_keys)
+        return frozenset(point_specs), point_specs
+    known_points = await context.points.known_node_keys(candidate_point_keys)
+    try:
+        point_specs = await read_point_specs(session, sorted_keys)
+    except SQLAlchemyError:
+        point_specs = {}
+    return known_points, point_specs
 
 
 async def _plan_internal(
@@ -80,36 +178,16 @@ async def _plan_internal(
         items.extend(copied)
         if copy_error is not None:
             prefixed_errors.append(copy_error)
-    resolved_keys: list[tuple[uuid.UUID, str]] = []
-    candidate_point_keys: set[str] = set()
-    candidate_dataset_keys: list[str] = []
-    for item in items:
-        node = nodes_by_id.get(item.node_id)
-        if node is not None:
-            field_key, entity_id, entity_slot = resolve_target_field_key(
-                node, item
-            )
-            if field_key is not None:
-                resolved_keys.append((item.node_id, field_key))
-            outcome = match_candidate(
-                item, payload.candidates, entity_id, entity_slot
-            )
-            if outcome.node_key:
-                candidate_point_keys.add(outcome.node_key)
-            if outcome.dataset_key:
-                candidate_dataset_keys.append(outcome.dataset_key)
+    (
+        pre_resolved,
+        resolved_keys,
+        candidate_point_keys,
+        candidate_dataset_keys,
+    ) = _prescan_items(items, nodes_by_id, payload.candidates)
     counts = Counter(resolved_keys)
-    known_points = await context.points.known_node_keys(
-        frozenset(candidate_point_keys)
+    known_points, point_specs = await _load_point_catalog_data(
+        session, context, candidate_point_keys
     )
-    try:
-        point_specs = (
-            await read_point_specs(session, sorted(candidate_point_keys))
-            if candidate_point_keys
-            else {}
-        )
-    except SQLAlchemyError:
-        point_specs = {}
     dataset_columns = await lookup_datasets(session, candidate_dataset_keys)
     plan_context = PlanContext(
         nodes_by_id=nodes_by_id,
@@ -128,7 +206,12 @@ async def _plan_internal(
     return [
         *prefixed_errors,
         *(
-            evaluate_binding_item(offset + index, item, plan_context)
+            evaluate_binding_item(
+                offset + index,
+                item,
+                plan_context,
+                pre_resolved=pre_resolved[index],
+            )
             for index, item in enumerate(items)
         ),
     ]

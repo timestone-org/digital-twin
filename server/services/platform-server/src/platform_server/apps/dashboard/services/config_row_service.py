@@ -33,6 +33,7 @@ from platform_server.apps.dashboard.services.binding_remap import (
     snapshots_from_models,
     supports_binding_remap,
 )
+from platform_server.apps.dashboard.services.binding_rows import RowTable
 from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
     locked_dashboard,
@@ -420,22 +421,30 @@ def _apply_array_mutation(
     return affected_index
 
 
-def _twin_identities(
+def _resolve_twin_row_table(
     module_type: str, config: dict[str, Any]
-) -> dict[str, tuple[str, str, str]]:
-    """映射 2D/3D 绑定槽键到 (slot_key, entity_id, entity_slot) 稳定身份。
+) -> RowTable | None:
+    """解析 2D 或 3D 孪生节点配置对应的受管绑定行表。
 
     Args: module_type, config。
     """
     if module_type == "twin-2d-view" and isinstance(config.get("twin2d"), dict):
-        table = resolve_twin2d_binding_rows(
+        return resolve_twin2d_binding_rows(
             cast(dict[str, Any], config["twin2d"])
         )
-    elif module_type == "twin-view" and isinstance(config.get("twin"), dict):
-        table = resolve_twin3d_binding_rows(
-            cast(dict[str, Any], config["twin"])
-        )
-    else:
+    if module_type == "twin-view" and isinstance(config.get("twin"), dict):
+        return resolve_twin3d_binding_rows(cast(dict[str, Any], config["twin"]))
+    return None
+
+
+def _identities_from_table(
+    table: RowTable | None,
+) -> dict[str, tuple[str, str, str]]:
+    """将绑定行表映射为槽键到 (slot_key, entity_id, entity_slot) 的字典。
+
+    Args: table。
+    """
+    if table is None:
         return {}
     identities: dict[str, tuple[str, str, str]] = {}
     for row in table.rows:
@@ -467,10 +476,12 @@ def _evaluate_binding_impacts(
     """
     previous_config, next_config = configs
     if supports_binding_remap(node.module_type):
-        before_ids = _twin_identities(node.module_type, previous_config)
-        after_identities = set(
-            _twin_identities(node.module_type, next_config).values()
+        before_table = _resolve_twin_row_table(
+            node.module_type, previous_config
         )
+        after_table = _resolve_twin_row_table(node.module_type, next_config)
+        before_ids = _identities_from_table(before_table)
+        after_identities = set(_identities_from_table(after_table).values())
         dropped_ids: list[uuid.UUID] = []
         surviving: list[DashboardBinding] = []
         impacts: list[ConfigRowBindingImpactOut] = []
@@ -489,11 +500,17 @@ def _evaluate_binding_impacts(
                 )
             else:
                 surviving.append(binding)
+        pre_resolved = (
+            (before_table, after_table)
+            if before_table is not None and after_table is not None
+            else None
+        )
         remap_plan = plan_binding_remap(
             node.module_type,
             previous_config,
             next_config,
             snapshots_from_models(surviving),
+            pre_resolved_tables=pre_resolved,
         )
         impacts.extend(
             ConfigRowBindingImpactOut(

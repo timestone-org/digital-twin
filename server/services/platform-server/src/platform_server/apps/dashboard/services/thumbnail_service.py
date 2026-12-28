@@ -50,7 +50,6 @@ async def put_thumbnail(
     stored = await thumbnail_crud.upsert(
         session, dashboard_id=dashboard_id, data=payload.data
     )
-    await session.flush()
     _logger.info(
         "dashboard_thumbnail_stored",
         "大屏缩略图已保存",

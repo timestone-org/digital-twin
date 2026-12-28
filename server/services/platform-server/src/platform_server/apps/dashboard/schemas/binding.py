@@ -3,8 +3,6 @@
 import uuid
 from typing import Any, ClassVar
 
-from pydantic import Field
-
 from platform_server.apps.dashboard.schemas.common import (
     FieldKey,
     InputModel,
@@ -57,9 +55,3 @@ class BindingUpdateIn(UpdateModel):
     compute_json: dict[str, Any] | None = None
     detail_json: dict[str, Any] | None = None
     transform_json: dict[str, Any] | None = None
-
-
-class BindingListParams(InputModel):
-    """定义绑定列表的过滤条件。"""
-
-    node_id: uuid.UUID = Field(description="按画布节点过滤，必填")

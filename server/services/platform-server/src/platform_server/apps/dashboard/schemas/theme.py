@@ -14,7 +14,6 @@ from platform_server.apps.dashboard.schemas.common import (
 
 # 明暗主题模式字面量
 ThemeMode = Literal["dark", "light"]
-THEME_MODES: tuple[str, ...] = ("dark", "light")  # 支持的主题模式取值
 
 
 class ThemeOut(OutputModel):

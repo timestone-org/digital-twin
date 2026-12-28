@@ -38,11 +38,11 @@ from platform_server.apps.dashboard.services.state import (
     record_snapshot,
 )
 from platform_server.apps.dashboard.services.twin2d_routing_engine import (
-    BoxBounds,
     Point2d,
     PortEndpoint,
+    SceneRoutingIndex,
+    build_scene_routing_index,
     crossed_obstacle_ids,
-    node_bounds_map,
     resolve_port_endpoint,
     route_orthogonal_pipe,
 )
@@ -176,20 +176,30 @@ def _edge_refs(
 
 def _resolve_edge_endpoints(
     scene: Mapping[str, Any],
-    boxes: Mapping[str, BoxBounds],
+    scene_index: SceneRoutingIndex,
     refs: tuple[str, str, str, str, str],
 ) -> tuple[PortEndpoint | None, PortEndpoint | None, list[Twin2dPipeIssueOut]]:
     """解析管道两端端口几何并收集悬空错误。
 
-    Args: scene, boxes, refs。
+    Args: scene, scene_index, refs。
     """
     edge_id, from_id, from_port, to_id, to_port = refs
     issues: list[Twin2dPipeIssueOut] = []
     start_endpoint, start_error = resolve_port_endpoint(
-        scene, boxes, from_id, from_port
+        scene,
+        scene_index.boxes,
+        from_id,
+        from_port,
+        nodes_by_id=scene_index.nodes_by_id,
+        styles_by_id=scene_index.styles_by_id,
     )
     end_endpoint, end_error = resolve_port_endpoint(
-        scene, boxes, to_id, to_port
+        scene,
+        scene_index.boxes,
+        to_id,
+        to_port,
+        nodes_by_id=scene_index.nodes_by_id,
+        styles_by_id=scene_index.styles_by_id,
     )
     if start_error is not None:
         issues.append(
@@ -214,21 +224,29 @@ def _resolve_edge_endpoints(
 
 def _inspect_single_edge(
     scene: Mapping[str, Any],
-    boxes: Mapping[str, BoxBounds],
+    scene_index: SceneRoutingIndex,
     edge: Mapping[str, Any],
     clearance_px: float,
+    *,
+    endpoints: tuple[PortEndpoint, PortEndpoint] | None = None,
+    should_check_reachability: bool = True,
 ) -> list[Twin2dPipeIssueOut]:
     """对单条管道执行悬空引用、穿障、越界与可达性诊断。
 
-    Args: scene, boxes, edge, clearance_px。
+    Args: scene, scene_index, edge, clearance_px, endpoints,
+        should_check_reachability。
     """
     refs = _edge_refs(edge)
     edge_id, from_id, _, to_id, _ = refs
-    start_endpoint, end_endpoint, issues = _resolve_edge_endpoints(
-        scene, boxes, refs
-    )
-    if start_endpoint is None or end_endpoint is None:
-        return issues
+    if endpoints is not None:
+        start_endpoint, end_endpoint = endpoints
+        issues: list[Twin2dPipeIssueOut] = []
+    else:
+        start_endpoint, end_endpoint, issues = _resolve_edge_endpoints(
+            scene, scene_index, refs
+        )
+        if start_endpoint is None or end_endpoint is None:
+            return issues
     waypoints = [
         Point2d(item["x"], item["y"]) for item in _extract_waypoints(edge)
     ]
@@ -249,7 +267,9 @@ def _inspect_single_edge(
             )
         )
     polyline = [start_endpoint.point, *waypoints, end_endpoint.point]
-    crossed = crossed_obstacle_ids(polyline, boxes, frozenset({from_id, to_id}))
+    crossed = crossed_obstacle_ids(
+        polyline, scene_index.boxes, frozenset({from_id, to_id})
+    )
     if crossed:
         issues.append(
             Twin2dPipeIssueOut(
@@ -260,51 +280,109 @@ def _inspect_single_edge(
                 message=f"管道穿过其他设备：{', '.join(crossed)}",
             )
         )
-    _, is_routable = route_orthogonal_pipe(
-        start_endpoint, end_endpoint, boxes, clearance_px=clearance_px
-    )
-    if not is_routable:
-        issues.append(
-            Twin2dPipeIssueOut(
-                edge_id=edge_id,
-                level="error",
-                code="unroutable",
-                message="当前避障留白下找不到可用正交绕行路径",
-            )
+    if should_check_reachability:
+        _, is_routable = route_orthogonal_pipe(
+            start_endpoint,
+            end_endpoint,
+            scene_index.boxes,
+            clearance_px=clearance_px,
         )
+        if not is_routable:
+            issues.append(
+                Twin2dPipeIssueOut(
+                    edge_id=edge_id,
+                    level="error",
+                    code="unroutable",
+                    message="当前避障留白下找不到可用正交绕行路径",
+                )
+            )
     return issues
+
+
+def _build_pipe_diff(
+    refs: tuple[str, str, str, str, str],
+    before: list[dict[str, float]],
+    after: list[dict[str, float]],
+    *,
+    preserved_pinned_count: int,
+    is_routable: bool,
+) -> Twin2dPipeDiffOut:
+    """构造单条管道重布线前后的途经点差异模型。
+
+    Args: refs, before, after, preserved_pinned_count, is_routable。
+    """
+    edge_id, from_id, from_port, to_id, to_port = refs
+    return Twin2dPipeDiffOut(
+        edge_id=edge_id,
+        from_entity_id=from_id,
+        from_port_id=from_port,
+        to_entity_id=to_id,
+        to_port_id=to_port,
+        before_waypoints=before,
+        after_waypoints=after,
+        preserved_pinned_count=preserved_pinned_count,
+        is_routable=is_routable,
+        is_changed=after != before,
+    )
+
+
+def _append_unroutable_issue(
+    issues: list[Twin2dPipeIssueOut],
+    edge_id: str,
+    *,
+    has_pinned: bool,
+) -> None:
+    """在自动布线失败且尚未记录不可达问题时追加对应错误提示。
+
+    Args: issues, edge_id, has_pinned。
+    """
+    if any(item.code == "unroutable" for item in issues):
+        return
+    message = (
+        "包含固定途经点时找不到无碰撞正交路径"
+        if has_pinned
+        else "当前避障留白下找不到可用正交绕行路径"
+    )
+    issues.append(
+        Twin2dPipeIssueOut(
+            edge_id=edge_id,
+            level="error",
+            code="unroutable",
+            message=message,
+        )
+    )
 
 
 def _route_edge_in_place(
     scene: Mapping[str, Any],
-    boxes: Mapping[str, BoxBounds],
+    scene_index: SceneRoutingIndex,
     edge: dict[str, Any],
     payload: Twin2dPipeIn,
+    *,
+    endpoints: tuple[PortEndpoint, PortEndpoint] | None = None,
 ) -> tuple[Twin2dPipeDiffOut, list[Twin2dPipeIssueOut]]:
     """对单条管道执行避障重布线，保留端口、流向与固定途经点并返回差异。
 
-    Args: scene, boxes, edge, payload。
+    Args: scene, scene_index, edge, payload, endpoints。
     """
     refs = _edge_refs(edge)
-    edge_id, from_id, from_port, to_id, to_port = refs
     before = _extract_waypoints(edge)
     pinned = _extract_pinned_points(edge, payload)
-    start_endpoint, end_endpoint, ep_issues = _resolve_edge_endpoints(
-        scene, boxes, refs
-    )
+    if endpoints is not None:
+        start_endpoint, end_endpoint = endpoints
+        ep_issues: list[Twin2dPipeIssueOut] = []
+    else:
+        start_endpoint, end_endpoint, ep_issues = _resolve_edge_endpoints(
+            scene, scene_index, refs
+        )
     if ep_issues or start_endpoint is None or end_endpoint is None:
         return (
-            Twin2dPipeDiffOut(
-                edge_id=edge_id,
-                from_entity_id=from_id,
-                from_port_id=from_port,
-                to_entity_id=to_id,
-                to_port_id=to_port,
-                before_waypoints=before,
-                after_waypoints=before,
+            _build_pipe_diff(
+                refs,
+                before,
+                before,
                 preserved_pinned_count=len(pinned),
                 is_routable=False,
-                is_changed=False,
             ),
             ep_issues,
         )
@@ -313,7 +391,7 @@ def _route_edge_in_place(
         routed_points, is_routable = route_orthogonal_pipe(
             start_endpoint,
             end_endpoint,
-            boxes,
+            scene_index.boxes,
             pinned_waypoints=pinned,
             clearance_px=payload.clearance_px,
         )
@@ -322,30 +400,26 @@ def _route_edge_in_place(
     elif payload.pinned_waypoints is not None:
         edge["waypoints"] = _serialize_waypoints(pinned, pinned)
     after = _extract_waypoints(edge)
-    issues = _inspect_single_edge(scene, boxes, edge, payload.clearance_px)
-    if not is_routable and not any(
-        item.code == "unroutable" for item in issues
-    ):
-        issues.append(
-            Twin2dPipeIssueOut(
-                edge_id=edge_id,
-                level="error",
-                code="unroutable",
-                message="包含固定途经点时找不到无碰撞正交路径",
-            )
-        )
+    should_check_reachability = (not payload.should_auto_route) or (
+        bool(pinned) and not is_routable
+    )
+    issues = _inspect_single_edge(
+        scene,
+        scene_index,
+        edge,
+        payload.clearance_px,
+        endpoints=(start_endpoint, end_endpoint),
+        should_check_reachability=should_check_reachability,
+    )
+    if not is_routable:
+        _append_unroutable_issue(issues, refs[0], has_pinned=bool(pinned))
     return (
-        Twin2dPipeDiffOut(
-            edge_id=edge_id,
-            from_entity_id=from_id,
-            from_port_id=from_port,
-            to_entity_id=to_id,
-            to_port_id=to_port,
-            before_waypoints=before,
-            after_waypoints=after,
+        _build_pipe_diff(
+            refs,
+            before,
+            after,
             preserved_pinned_count=len(pinned),
             is_routable=is_routable,
-            is_changed=after != before,
         ),
         issues,
     )
@@ -377,21 +451,34 @@ def _select_target_edges(
 
 def _create_edge(
     scene: dict[str, Any],
+    scene_index: SceneRoutingIndex,
     edges: list[dict[str, Any]],
     payload: Twin2dPipeIn,
-) -> tuple[dict[str, Any], str]:
-    """校验端口并向 2D 场景追加新管道条目。Args: scene, edges, payload。"""
-    boxes = node_bounds_map(scene)
+) -> tuple[dict[str, Any], str, tuple[PortEndpoint, PortEndpoint]]:
+    """校验端口并向 2D 场景追加新管道条目。
+
+    Args: scene, scene_index, edges, payload。
+    """
     edge_id = payload.edge_id or f"edge_{uuid7().hex[:8]}"
     if any(str(item.get("id") or "") == edge_id for item in edges):
         raise _fail_pipe(
             "edge_id", "duplicate_edge_id", f"管道标识已存在：{edge_id}"
         )
     from_endpoint, from_error = resolve_port_endpoint(
-        scene, boxes, str(payload.from_entity_id), str(payload.from_port_id)
+        scene,
+        scene_index.boxes,
+        str(payload.from_entity_id),
+        str(payload.from_port_id),
+        nodes_by_id=scene_index.nodes_by_id,
+        styles_by_id=scene_index.styles_by_id,
     )
     to_endpoint, to_error = resolve_port_endpoint(
-        scene, boxes, str(payload.to_entity_id), str(payload.to_port_id)
+        scene,
+        scene_index.boxes,
+        str(payload.to_entity_id),
+        str(payload.to_port_id),
+        nodes_by_id=scene_index.nodes_by_id,
+        styles_by_id=scene_index.styles_by_id,
     )
     if from_error is not None or from_endpoint is None:
         raise _fail_pipe(
@@ -424,7 +511,7 @@ def _create_edge(
     if payload.label is not None:
         new_edge["label"] = payload.label
     edges.append(new_edge)
-    return new_edge, edge_id
+    return new_edge, edge_id, (from_endpoint, to_endpoint)
 
 
 def _update_edge_endpoint(
@@ -449,12 +536,18 @@ def _update_edge_endpoint(
 
 def _create_or_update_edge(
     scene: dict[str, Any],
+    scene_index: SceneRoutingIndex,
     edges: list[dict[str, Any]],
     payload: Twin2dPipeIn,
-) -> tuple[dict[str, Any], str | None]:
-    """创建或定位并更新单条管道对象基础字段。Args: scene, edges, payload。"""
+) -> tuple[
+    dict[str, Any], str | None, tuple[PortEndpoint, PortEndpoint] | None
+]:
+    """创建或定位并更新单条管道对象基础字段。
+
+    Args: scene, scene_index, edges, payload。
+    """
     if payload.action == "create":
-        return _create_edge(scene, edges, payload)
+        return _create_edge(scene, scene_index, edges, payload)
     edge = next(
         (
             item
@@ -479,7 +572,7 @@ def _create_or_update_edge(
     ):
         if value is not None:
             edge[key] = value
-    return edge, None
+    return edge, None, None
 
 
 def _validate_pipe_node(
@@ -590,24 +683,30 @@ async def manage_twin2d_pipes(
     scene = cast(dict[str, Any], next_config["twin2d"])
     edges = _dict_items(scene.get("edges"))
     scene["edges"] = edges
-    boxes = node_bounds_map(scene)
+    scene_index = build_scene_routing_index(scene)
     created_edge_id: str | None = None
     diffs: list[Twin2dPipeDiffOut] = []
     issues: list[Twin2dPipeIssueOut] = []
     if payload.action == "inspect":
         for edge in _select_target_edges(edges, payload):
             issues.extend(
-                _inspect_single_edge(scene, boxes, edge, payload.clearance_px)
+                _inspect_single_edge(
+                    scene, scene_index, edge, payload.clearance_px
+                )
             )
     elif payload.action in {"create", "update"}:
-        edge, created_edge_id = _create_or_update_edge(scene, edges, payload)
-        diff, edge_issues = _route_edge_in_place(scene, boxes, edge, payload)
+        edge, created_edge_id, created_endpoints = _create_or_update_edge(
+            scene, scene_index, edges, payload
+        )
+        diff, edge_issues = _route_edge_in_place(
+            scene, scene_index, edge, payload, endpoints=created_endpoints
+        )
         diffs.append(diff)
         issues.extend(edge_issues)
     else:
         for edge in _select_target_edges(edges, payload):
             diff, edge_issues = _route_edge_in_place(
-                scene, boxes, edge, payload
+                scene, scene_index, edge, payload
             )
             diffs.append(diff)
             issues.extend(edge_issues)
