@@ -13,8 +13,8 @@ from platform_server.apps.dashboard.catalog import (
     DASHBOARD_VIEW,
 )
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
-    get_manage_context,
+    WriteGate,
+    get_manage_gate,
     get_session,
     require,
 )
@@ -28,7 +28,7 @@ from platform_server.settings import API_PREFIX
 router = APIRouter(prefix=f"{API_PREFIX}/dashboards", tags=["dashboard"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
+ManageGateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 ManagerDep = Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))]
 
 
@@ -59,7 +59,7 @@ async def read_dashboard_publication(
     summary="发布大屏",
 )
 async def publish_dashboard(
-    dashboard_id: uuid.UUID, session: SessionDep, write: ManageDep
+    dashboard_id: uuid.UUID, session: SessionDep, write: ManageGateDep
 ) -> ApiResponse[DashboardShareOut]:
     """发布大屏并换发公开令牌，支持 `Idempotency-Key` 幂等控制。
 
@@ -81,7 +81,7 @@ async def publish_dashboard(
     summary="取消发布大屏",
 )
 async def unpublish_dashboard(
-    dashboard_id: uuid.UUID, session: SessionDep, write: ManageDep
+    dashboard_id: uuid.UUID, session: SessionDep, write: ManageGateDep
 ) -> ApiResponse[DashboardShareOut]:
     """取消发布大屏并使公开链接失效，支持 `Idempotency-Key` 幂等控制。
 

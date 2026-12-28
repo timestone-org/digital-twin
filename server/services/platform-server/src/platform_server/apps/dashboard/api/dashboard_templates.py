@@ -12,10 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_MANAGE,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
     WriteContext,
+    WriteGate,
     get_manage_context,
+    get_manage_gate,
     get_session,
     require,
 )
@@ -36,6 +41,8 @@ router = APIRouter(prefix=TEMPLATES_URL, tags=["dashboard"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
+ManageCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_MANAGE))]
+ManageGateDep = Annotated[WriteGate, Depends(get_manage_gate)]
 ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
 
 
@@ -99,7 +106,7 @@ async def create_template(
     payload: TemplateCreateIn,
     session: SessionDep,
     response: Response,
-    write: ManageDep,
+    write: ManageGateDep,
 ) -> ApiResponse[TemplateOut]:
     """将指定大屏另存为模板，支持 `Idempotency-Key` 幂等控制。
 
@@ -137,11 +144,11 @@ async def read_template(
     summary="删除模板",
 )
 async def delete_template(
-    template_id: uuid.UUID, session: SessionDep, _write: ManageDep
+    template_id: uuid.UUID, session: SessionDep, _manager: ManageCallerDep
 ) -> Response:
     """删除指定模板（不影响已实例化的大屏）。
 
-    Args: template_id, session, _write。
+    Args: template_id, session, _manager。
     """
     await template_service.delete_template(session, template_id=template_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

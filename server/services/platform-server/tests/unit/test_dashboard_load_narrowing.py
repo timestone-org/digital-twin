@@ -450,7 +450,6 @@ async def test_twin3d_ops_single_deepcopy_dry_run_narrowing_and_remap(
             session,
             dashboard_id=dash.id,
             payload=payload,
-            context=CONTEXT,
             caller_id=uuid7(),
         )
         assert dry_out.is_dry_run is True

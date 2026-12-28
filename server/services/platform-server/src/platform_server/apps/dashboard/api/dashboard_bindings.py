@@ -9,11 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_EDIT,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
     WriteContext,
     get_edit_context,
     get_session,
+    get_validation_context,
     require,
 )
 from platform_server.apps.dashboard.schemas import (
@@ -31,7 +35,9 @@ router = APIRouter(tags=["dashboard-binding"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
+EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
 EditDep = Annotated[WriteContext, Depends(get_edit_context)]
+ContextDep = Annotated[ValidationContext, Depends(get_validation_context)]
 
 
 def _create_action(
@@ -101,17 +107,18 @@ async def update_binding(
     binding_id: uuid.UUID,
     payload: BindingUpdateIn,
     session: SessionDep,
-    write: EditDep,
+    context: ContextDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[BindingOut]:
     """更新指定绑定关系的配置（不支持更换槽位）。
 
-    Args: binding_id, payload, session, write。
+    Args: binding_id, payload, session, context, _editor。
     """
     updated = await binding_service.update_binding(
         session,
         binding_id=binding_id,
         payload=payload,
-        context=write.validation,
+        context=context,
     )
     return ok(updated, message="绑定已更新")
 
@@ -122,13 +129,16 @@ async def update_binding(
     summary="删除绑定",
 )
 async def delete_binding(
-    binding_id: uuid.UUID, session: SessionDep, write: EditDep
+    binding_id: uuid.UUID,
+    session: SessionDep,
+    context: ContextDep,
+    _editor: EditCallerDep,
 ) -> Response:
     """删除指定的节点绑定关系。
 
-    Args: binding_id, session, write。
+    Args: binding_id, session, context, _editor。
     """
     await binding_service.delete_binding(
-        session, binding_id=binding_id, context=write.validation
+        session, binding_id=binding_id, context=context
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

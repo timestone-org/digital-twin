@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -31,7 +30,6 @@ from platform_server.apps.dashboard.schemas.twin3d_ops import (
     Twin3dOpsIn,
 )
 from platform_server.apps.dashboard.services import (
-    load_module_catalog,
     snapshot_service,
     twin3d_service,
 )
@@ -39,21 +37,12 @@ from platform_server.apps.dashboard.services.state import load_state
 from platform_server.apps.dashboard.services.twin3d_diagnostics import (
     collect_twin3d_issues,
 )
-from platform_server.apps.dashboard.services.validation import ValidationContext
 from platform_server.apps.mcp.preview import (
     Twin3dPreviewOptions,
     apply_twin3d_preview_overrides,
 )
 from platform_server.settings import DB_SCHEMA
 from unit.dashboard_sqlite import dashboard_sqlite_session
-
-
-class _StubPoints:
-    """测试用点位目录桩。"""
-
-    async def known_node_keys(self, node_keys: Iterable[str]) -> set[str]:
-        """将全部请求点位键视为存在。Args: node_keys。"""
-        return set(node_keys)
 
 
 def _sample_twin_doc() -> dict[str, Any]:
@@ -300,9 +289,6 @@ async def test_twin3d_inspect_sections_folders_and_validation() -> None:
 @pytest.mark.asyncio
 async def test_twin3d_ops_local_edits_and_binding_remap() -> None:
     """验证 3D 实体局部增删改重排与 9 类受管绑定自动重映射（DT-15）。"""
-    context = ValidationContext(
-        catalog=load_module_catalog(), points=_StubPoints()
-    )
     async with dashboard_sqlite_session() as session:
         dash, node_3d, _, _ = await _seed_twin3d(session)
         dry = await twin3d_service.apply_twin3d_ops(
@@ -325,7 +311,6 @@ async def test_twin3d_ops_local_edits_and_binding_remap() -> None:
                     ),
                 ],
             ),
-            context=context,
             caller_id=uuid7(),
         )
         assert dry.is_dry_run is True
@@ -373,7 +358,6 @@ async def test_twin3d_ops_local_edits_and_binding_remap() -> None:
                     ),
                 ],
             ),
-            context=context,
             caller_id=uuid7(),
         )
         assert saved.saved_version == 2
@@ -402,7 +386,6 @@ async def test_twin3d_ops_local_edits_and_binding_remap() -> None:
                         )
                     ],
                 ),
-                context=context,
                 caller_id=None,
             )
 
@@ -421,7 +404,6 @@ async def test_twin3d_ops_local_edits_and_binding_remap() -> None:
                         )
                     ],
                 ),
-                context=context,
                 caller_id=None,
             )
 
@@ -584,9 +566,6 @@ async def test_twin3d_ops_records_snapshot_matching_db_check_and_summary() -> (
     None
 ):
     """验证 3D 局部编辑写入的自动快照满足表级 CHECK 约束并可经列表读出。"""
-    context = ValidationContext(
-        catalog=load_module_catalog(), points=_StubPoints()
-    )
     engine = create_async_engine(
         "sqlite+aiosqlite://",
         poolclass=StaticPool,
@@ -619,7 +598,6 @@ async def test_twin3d_ops_records_snapshot_matching_db_check_and_summary() -> (
                         )
                     ],
                 ),
-                context=context,
                 caller_id=uuid7(),
             )
             assert saved.saved_version == 2

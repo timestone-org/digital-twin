@@ -50,7 +50,6 @@ from platform_server.apps.dashboard.services.state import (
 from platform_server.apps.dashboard.services.twin3d_diagnostics import (
     collect_twin3d_issues,
 )
-from platform_server.apps.dashboard.services.validation import ValidationContext
 
 _TWIN3D_MODULE_TYPE = "twin-view"  # 3D 孪生模块类型标识
 _SINGLETON_SECTIONS = frozenset({"model", "viewpoints", "roam"})  # 单例配置节
@@ -519,14 +518,12 @@ async def apply_twin3d_ops(
     *,
     dashboard_id: uuid.UUID,
     payload: Twin3dOpsIn,
-    context: ValidationContext,
     caller_id: uuid.UUID | None,
 ) -> Twin3dOpsOut:
     """执行 3D 实体局部修改，自动核验并迁移 9 类受管绑定并输出语义诊断。
 
-    Args: session, dashboard_id, payload, context, caller_id。
+    Args: session, dashboard_id, payload, caller_id。
     """
-    del context
     dashboard, state, node, node_bindings = await _load_twin3d_ops_target(
         session, dashboard_id, payload
     )

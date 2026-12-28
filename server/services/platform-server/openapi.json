@@ -45686,7 +45686,7 @@
     },
     "/api/v1/platform/dashboard-bindings/{binding_id}": {
       "delete": {
-        "description": "删除指定的节点绑定关系。\n\nArgs: binding_id, session, write。",
+        "description": "删除指定的节点绑定关系。\n\nArgs: binding_id, session, context, _editor。",
         "operationId": "delete_binding_api_v1_platform_dashboard_bindings__binding_id__delete",
         "parameters": [
           {
@@ -45697,22 +45697,6 @@
               "format": "uuid",
               "title": "Binding Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -45737,7 +45721,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定绑定关系的配置（不支持更换槽位）。\n\nArgs: binding_id, payload, session, write。",
+        "description": "更新指定绑定关系的配置（不支持更换槽位）。\n\nArgs: binding_id, payload, session, context, _editor。",
         "operationId": "update_binding_api_v1_platform_dashboard_bindings__binding_id__patch",
         "parameters": [
           {
@@ -45748,22 +45732,6 @@
               "format": "uuid",
               "title": "Binding Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -45883,7 +45851,7 @@
     },
     "/api/v1/platform/dashboard-nodes/{node_id}": {
       "delete": {
-        "description": "删除指定画布节点及其子树。\n\nArgs: node_id, session, _write。",
+        "description": "删除指定画布节点及其子树。\n\nArgs: node_id, session, _editor。",
         "operationId": "delete_node_api_v1_platform_dashboard_nodes__node_id__delete",
         "parameters": [
           {
@@ -45894,22 +45862,6 @@
               "format": "uuid",
               "title": "Node Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -45976,7 +45928,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定画布节点的属性或配置，保持节点标识不变。\n\nArgs: node_id, payload, session, write。",
+        "description": "更新指定画布节点的属性或配置，保持节点标识不变。\n\nArgs: node_id, payload, session, context, _editor。",
         "operationId": "update_node_api_v1_platform_dashboard_nodes__node_id__patch",
         "parameters": [
           {
@@ -45987,22 +45939,6 @@
               "format": "uuid",
               "title": "Node Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -46264,7 +46200,7 @@
     },
     "/api/v1/platform/dashboard-projects/{project_id}": {
       "delete": {
-        "description": "删除指定大屏项目（存在子大屏时拒绝删除）。\n\nArgs: project_id, session, _write。",
+        "description": "删除指定大屏项目（存在子大屏时拒绝删除）。\n\nArgs: project_id, session, _manager。",
         "operationId": "delete_project_api_v1_platform_dashboard_projects__project_id__delete",
         "parameters": [
           {
@@ -46275,22 +46211,6 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -46357,7 +46277,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定大屏项目信息。\n\nArgs: project_id, payload, session, _write。",
+        "description": "更新指定大屏项目信息。\n\nArgs: project_id, payload, session, _manager。",
         "operationId": "update_project_api_v1_platform_dashboard_projects__project_id__patch",
         "parameters": [
           {
@@ -46368,22 +46288,6 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -46539,7 +46443,7 @@
     },
     "/api/v1/platform/dashboard-projects/{project_id}/themes/{theme_id}": {
       "delete": {
-        "description": "删除指定项目自定义主题（引用该主题的大屏回退默认配色）。\n\nArgs: project_id, theme_id, session, _write。",
+        "description": "删除指定项目自定义主题（引用该主题的大屏回退默认配色）。\n\nArgs: project_id, theme_id, session, _editor。",
         "operationId": "delete_theme_api_v1_platform_dashboard_projects__project_id__themes__theme_id__delete",
         "parameters": [
           {
@@ -46560,22 +46464,6 @@
               "format": "uuid",
               "title": "Theme Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -46600,7 +46488,7 @@
         ]
       },
       "patch": {
-        "description": "局部更新指定项目自定义主题。\n\nArgs: project_id, theme_id, payload, session, _write。",
+        "description": "局部更新指定项目自定义主题。\n\nArgs: project_id, theme_id, payload, session, _editor。",
         "operationId": "update_theme_api_v1_platform_dashboard_projects__project_id__themes__theme_id__patch",
         "parameters": [
           {
@@ -46621,22 +46509,6 @@
               "format": "uuid",
               "title": "Theme Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -46812,7 +46684,7 @@
     },
     "/api/v1/platform/dashboard-templates/{template_id}": {
       "delete": {
-        "description": "删除指定模板（不影响已实例化的大屏）。\n\nArgs: template_id, session, _write。",
+        "description": "删除指定模板（不影响已实例化的大屏）。\n\nArgs: template_id, session, _manager。",
         "operationId": "delete_template_api_v1_platform_dashboard_templates__template_id__delete",
         "parameters": [
           {
@@ -46823,22 +46695,6 @@
               "format": "uuid",
               "title": "Template Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -47142,7 +46998,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}": {
       "delete": {
-        "description": "删除指定大屏及其节点与绑定。\n\nArgs: dashboard_id, session, _write。",
+        "description": "删除指定大屏及其节点与绑定。\n\nArgs: dashboard_id, session, _manager。",
         "operationId": "delete_dashboard_api_v1_platform_dashboards__dashboard_id__delete",
         "parameters": [
           {
@@ -47153,22 +47009,6 @@
               "format": "uuid",
               "title": "Dashboard Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -47235,7 +47075,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定大屏元数据。\n\nArgs: dashboard_id, payload, session, _write。",
+        "description": "更新指定大屏元数据。\n\nArgs: dashboard_id, payload, session, _editor。",
         "operationId": "update_dashboard_api_v1_platform_dashboards__dashboard_id__patch",
         "parameters": [
           {
@@ -47246,22 +47086,6 @@
               "format": "uuid",
               "title": "Dashboard Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -48128,7 +47952,7 @@
         ]
       },
       "put": {
-        "description": "替换指定大屏缩略图，超出体积上限时返回 413。\n\nArgs: dashboard_id, payload, session, _write。",
+        "description": "替换指定大屏缩略图，超出体积上限时返回 413。\n\nArgs: dashboard_id, payload, session, _editor。",
         "operationId": "replace_thumbnail_api_v1_platform_dashboards__dashboard_id__thumbnail_put",
         "parameters": [
           {
@@ -48139,22 +47963,6 @@
               "format": "uuid",
               "title": "Dashboard Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -48456,7 +48264,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:clone-nodes": {
       "post": {
-        "description": "复制样式、含绑定节点或容器子树并自动重定向内部联动引用。\n\nArgs: dashboard_id, payload, session, write。",
+        "description": "复制样式、含绑定节点或容器子树并自动重定向内部联动引用。\n\nArgs: dashboard_id, payload, session, container, write。",
         "operationId": "clone_dashboard_nodes_api_v1_platform_dashboards__dashboard_id__clone_nodes_post",
         "parameters": [
           {
@@ -48765,7 +48573,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:mutate-config-rows": {
       "post": {
-        "description": "安全新增或删除节点数组配置行，先提示绑定影响并在确认后同步重排绑定。\n\nArgs: dashboard_id, payload, session, write。",
+        "description": "安全新增或删除节点数组配置行，先提示绑定影响并在确认后同步重排绑定。\n\nArgs: dashboard_id, payload, session, container, write。",
         "operationId": "mutate_dashboard_config_rows_api_v1_platform_dashboards__dashboard_id__mutate_config_rows_post",
         "parameters": [
           {
@@ -48949,7 +48757,7 @@
     },
     "/api/v1/platform/dashboards/{dashboard_id}:replace-layout": {
       "post": {
-        "description": "整树替换大屏布局，须携带 `expected_version`。\n\nArgs: dashboard_id, payload, session, write。",
+        "description": "整树替换大屏布局，须携带 `expected_version`。\n\nArgs: dashboard_id, payload, session, context, _editor。",
         "operationId": "replace_layout_api_v1_platform_dashboards__dashboard_id__replace_layout_post",
         "parameters": [
           {
@@ -48960,22 +48768,6 @@
               "format": "uuid",
               "title": "Dashboard Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],

@@ -8,10 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dashboard.catalog import DASHBOARD_VIEW
+from platform_server.apps.dashboard.catalog import (
+    DASHBOARD_EDIT,
+    DASHBOARD_VIEW,
+)
 from platform_server.apps.dashboard.deps import (
-    WriteContext,
-    get_edit_context,
+    WriteGate,
+    get_edit_gate,
     get_session,
     require,
 )
@@ -29,7 +32,8 @@ router = APIRouter(
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(DASHBOARD_VIEW))]
-EditDep = Annotated[WriteContext, Depends(get_edit_context)]
+EditCallerDep = Annotated[CallerContext, Depends(require(DASHBOARD_EDIT))]
+EditGateDep = Annotated[WriteGate, Depends(get_edit_gate)]
 
 
 @router.get(
@@ -57,7 +61,7 @@ async def create_theme(
     project_id: uuid.UUID,
     payload: ThemeCreateIn,
     session: SessionDep,
-    write: EditDep,
+    write: EditGateDep,
 ) -> ApiResponse[ThemeOut]:
     """新建项目自定义主题，支持 `Idempotency-Key` 幂等控制。
 
@@ -83,11 +87,11 @@ async def update_theme(
     theme_id: uuid.UUID,
     payload: ThemeUpdateIn,
     session: SessionDep,
-    _write: EditDep,
+    _editor: EditCallerDep,
 ) -> ApiResponse[ThemeOut]:
     """局部更新指定项目自定义主题。
 
-    Args: project_id, theme_id, payload, session, _write。
+    Args: project_id, theme_id, payload, session, _editor。
     """
     updated = await theme_service.update_theme(
         session, project_id=project_id, theme_id=theme_id, payload=payload
@@ -104,11 +108,11 @@ async def delete_theme(
     project_id: uuid.UUID,
     theme_id: uuid.UUID,
     session: SessionDep,
-    _write: EditDep,
+    _editor: EditCallerDep,
 ) -> Response:
     """删除指定项目自定义主题（引用该主题的大屏回退默认配色）。
 
-    Args: project_id, theme_id, session, _write。
+    Args: project_id, theme_id, session, _editor。
     """
     await theme_service.delete_theme(
         session, project_id=project_id, theme_id=theme_id
