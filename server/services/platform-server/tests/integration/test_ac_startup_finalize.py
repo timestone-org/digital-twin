@@ -11,16 +11,18 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.database_fakes import MakerSessions
 
-from lib.stream import StreamEntry, StreamGroup, StreamLike
-from platform_server.apps.hvac.crud import (
-    ac_startup_batch_crud,
-    ac_startup_shard_crud,
+from integration.legacy_hvac.shards import (
+    list_startup_shards_by_batch,
+    mark_startup_shard,
 )
+from lib.stream import StreamEntry, StreamGroup, StreamLike
+from platform_server.apps.hvac.crud import ac_startup_batch_crud
 from platform_server.apps.hvac.errors import TimeRangeInvalid
 from platform_server.apps.hvac.models import (
     AcDataBinding,
     AcMetricLimit,
     AcStartupExclusion,
+    AcStartupShard,
     AcUnit,
     Room,
     Workshop,
@@ -264,7 +266,7 @@ async def test_a_failed_shard_leaves_the_previous_batch_serving(
         timezone="Asia/Shanghai",
     )
     await run_shard(worker_sessions, context, second.messages[0])
-    await ac_startup_shard_crud.mark(
+    await mark_startup_shard(
         db_session,
         await _shard_of(db_session, second.batch.id, "2026-02"),
         status=SHARD_STATUS_FAILED,
@@ -280,12 +282,12 @@ async def test_a_failed_shard_leaves_the_previous_batch_serving(
 
 async def _shard_of(
     session: AsyncSession, batch_id: uuid.UUID, month: str
-) -> object:
+) -> AcStartupShard:
     """取一片，给失败标记用。
 
     Args: session, batch_id, month。
     """
-    shards = await ac_startup_shard_crud.list_by_batch(session, batch_id)
+    shards = await list_startup_shards_by_batch(session, batch_id)
     return next(shard for shard in shards if shard.month == month)
 
 
@@ -478,9 +480,7 @@ async def test_a_failed_shard_records_its_reason(
         timezone="Asia/Shanghai",
     )
     await fail_shard(db_session, plan.messages[0], reason="外部数据源不可用")
-    shards = await ac_startup_shard_crud.list_by_batch(
-        db_session, plan.batch.id
-    )
+    shards = await list_startup_shards_by_batch(db_session, plan.batch.id)
     failed = next(item for item in shards if item.month == "2026-01")
     assert failed.status == SHARD_STATUS_FAILED
     assert failed.error == "外部数据源不可用"
@@ -502,9 +502,7 @@ async def test_a_very_long_failure_reason_is_trimmed(
         timezone="Asia/Shanghai",
     )
     await fail_shard(db_session, plan.messages[0], reason="错" * 900)
-    shards = await ac_startup_shard_crud.list_by_batch(
-        db_session, plan.batch.id
-    )
+    shards = await list_startup_shards_by_batch(db_session, plan.batch.id)
     failed = next(item for item in shards if item.month == "2026-01")
     assert failed.error is not None
     assert len(failed.error) == 500
@@ -582,9 +580,7 @@ async def test_an_empty_failure_reason_still_records_the_failure(
         timezone="Asia/Shanghai",
     )
     await fail_shard(db_session, plan.messages[0], reason="")
-    shards = await ac_startup_shard_crud.list_by_batch(
-        db_session, plan.batch.id
-    )
+    shards = await list_startup_shards_by_batch(db_session, plan.batch.id)
     failed = next(item for item in shards if item.month == "2026-01")
     assert failed.status == SHARD_STATUS_FAILED
     assert failed.error

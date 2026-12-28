@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 from unit.database_fakes import MakerSessions
 
+from integration.legacy_hvac.shards import list_startup_shards_by_batch
 from lib.stream import StreamEntry
 from platform_server.apps.hvac.crud import (
     ac_startup_episode_crud,
@@ -192,9 +193,7 @@ async def test_a_rebuild_only_enqueues_and_never_extracts(
         await ac_startup_episode_crud.list_by_batch(db_session, plan.batch.id)
         == []
     )
-    shards = await ac_startup_shard_crud.list_by_batch(
-        db_session, plan.batch.id
-    )
+    shards = await list_startup_shards_by_batch(db_session, plan.batch.id)
     assert [shard.status for shard in shards] == [
         SHARD_STATUS_PENDING,
         SHARD_STATUS_PENDING,
