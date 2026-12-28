@@ -15,8 +15,8 @@ from platform_server.apps.hvac.catalog import AC_MANAGE, AC_VIEW
 from platform_server.apps.hvac.deps import (
     WriteGate,
     get_ac_source_reader,
-    get_manage_gate,
     get_node_writer,
+    get_publish_gate,
     get_session,
     get_sessions,
     get_workflow_inference,
@@ -52,7 +52,7 @@ ReaderDep = Annotated[AcSourceReader, Depends(get_ac_source_reader)]
 SessionsDep = Annotated[Sessions, Depends(get_sessions)]
 ViewDep = Annotated[CallerContext, Depends(require(AC_VIEW))]
 ManageDep = Annotated[CallerContext, Depends(require(AC_MANAGE))]
-GateDep = Annotated[WriteGate, Depends(get_manage_gate)]
+GateDep = Annotated[WriteGate, Depends(get_publish_gate)]
 
 
 class PublishDeps:

@@ -373,15 +373,15 @@ def _candidate_out(
     )
 
 
-async def save_bindings(
+async def save_bindings_with_context(
     session: AsyncSession,
     model_id: uuid.UUID,
     payload: AcWorkflowBindingsIn,
     *,
     timezone: str,
     actor: str,
-) -> list[AcWorkflowBindingOut]:
-    """校验并整体替换模型的工作流绑定。
+) -> tuple[AcModel, RoomConfiguration, list[AcWorkflowBindingOut]]:
+    """校验并整体替换模型的工作流绑定，同时返回模型与房间配置上下文。
 
     Args: session, model_id, payload, timezone, actor。
     """
@@ -404,28 +404,52 @@ async def save_bindings(
     await lock_regressions(session, version_ids)
     versions = await regressions_by_id(session, version_ids)
     for item in payload.bindings:
-        _validated_version(
+        _require_version_source(
             versions.get(item.model_version_id),
             item,
             model,
             configuration,
-            serving,
         )
     await workflow_binding.replace(
         session,
         model_id,
         [_write_binding(model_id, item, actor) for item in payload.bindings],
     )
-    return [
-        _assessed_binding(
-            item,
-            versions.get(item.model_version_id),
-            model,
-            configuration,
-            should_show_metadata=False,
+    saved = [
+        AcWorkflowBindingOut(
+            kind=item.kind,
+            serial=item.serial,
+            running_set=item.running_set,
+            model_version_id=item.model_version_id,
+            assessment=AcWorkflowBindingAssessmentOut(
+                is_eligible=True,
+                reason=None,
+                name=None,
+                version=None,
+                pipeline_id=None,
+            ),
         )
         for item in sorted(payload.bindings, key=_scope)
     ]
+    return model, configuration, saved
+
+
+async def save_bindings(
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    payload: AcWorkflowBindingsIn,
+    *,
+    timezone: str,
+    actor: str,
+) -> list[AcWorkflowBindingOut]:
+    """校验并整体替换模型的工作流绑定。
+
+    Args: session, model_id, payload, timezone, actor。
+    """
+    _, _, saved = await save_bindings_with_context(
+        session, model_id, payload, timezone=timezone, actor=actor
+    )
+    return saved
 
 
 async def adopt_version(
@@ -482,16 +506,34 @@ def apply_startup_evidence(model: AcModel, version: FrozenRegression) -> None:
 
 
 async def load_targets(
-    session: AsyncSession, model_id: uuid.UUID, timezone: str
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    timezone: str,
+    *,
+    model: AcModel | None = None,
+    configuration: RoomConfiguration | None = None,
 ) -> WorkflowTargets | None:
-    """读取当前仍适用的工作流版本集合。Args: session, model_id, timezone。"""
+    """读取当前仍适用的工作流版本集合。
+
+    Args: session, model_id, timezone, model, configuration。
+    """
     bindings = await _bindings(session, model_id)
     if not bindings:
         return None
-    model = await ac_model_crud.get(session, model_id)
-    if model is None:
+    resolved_model = (
+        model
+        if model is not None
+        else await ac_model_crud.get(session, model_id)
+    )
+    if resolved_model is None:
         return None
-    return await _room_targets(session, model, timezone, bindings)
+    return await _room_targets(
+        session,
+        resolved_model,
+        timezone,
+        bindings,
+        configuration=configuration,
+    )
 
 
 async def shutdown_trial_targets(
@@ -514,20 +556,26 @@ async def _room_targets(
     model: AcModel,
     timezone: str,
     bindings: list[AcWorkflowBindingIn],
+    *,
+    configuration: RoomConfiguration | None = None,
 ) -> WorkflowTargets:
     """加载房间配置并解析所有有效的绑定版本。
 
-    Args: session, model, timezone, bindings。
+    Args: session, model, timezone, bindings, configuration。
     """
-    configuration = await load_configuration(
-        session,
-        model.room_id,
-        timezone=timezone,
-        rules=ExtractionRules(),
+    resolved_config = (
+        configuration
+        if configuration is not None
+        else await load_configuration(
+            session,
+            model.room_id,
+            timezone=timezone,
+            rules=ExtractionRules(),
+        )
     )
     resolved: dict[_Scope, FrozenRegression] = {}
     if not bindings:
-        return WorkflowTargets(configuration, resolved)
+        return WorkflowTargets(resolved_config, resolved)
     serving = _serving_groups(model)
     versions = await regressions_by_id(
         session, {item.model_version_id for item in bindings}
@@ -538,12 +586,30 @@ async def _room_targets(
                 versions.get(item.model_version_id),
                 item,
                 model,
-                configuration,
+                resolved_config,
                 serving,
             )
         except ModelConfigInvalid:
             continue
-    return WorkflowTargets(configuration, resolved)
+    return WorkflowTargets(resolved_config, resolved)
+
+
+def _require_version_source(
+    version: FrozenRegression | None,
+    item: AcWorkflowBindingIn,
+    model: AcModel,
+    configuration: RoomConfiguration,
+) -> FrozenRegression:
+    """校验版本可用性及其空调训练来源与当前房间配置兼容。
+
+    Args: version, item, model, configuration。
+    """
+    if version is None:
+        raise ModelConfigInvalid(
+            "固定版本已归档、未发布或推理制品不可用，请选择可用版本"
+        )
+    _validate_source(version, item, model, configuration)
+    return version
 
 
 def _validated_version(
@@ -558,12 +624,7 @@ def _validated_version(
     Args: version, item, model, configuration, serving。
     """
     _check_binding_scope(item, model.prediction_mode, serving)
-    if version is None:
-        raise ModelConfigInvalid(
-            "固定版本已归档、未发布或推理制品不可用，请选择可用版本"
-        )
-    _validate_source(version, item, model, configuration)
-    return version
+    return _require_version_source(version, item, model, configuration)
 
 
 def _validate_source(

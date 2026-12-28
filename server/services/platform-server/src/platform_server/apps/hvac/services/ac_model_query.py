@@ -1,6 +1,7 @@
 """模型面的读侧：对外模型的组装与折外预测的游标翻页。"""
 
 import uuid
+from collections.abc import Mapping
 from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +30,7 @@ from platform_server.apps.hvac.schemas import (
 from platform_server.apps.hvac.schemas.common import RoomRef, WorkshopRef
 from platform_server.apps.hvac.services import ac_model_service
 from platform_server.apps.hvac.services.ac_room_configuration import (
+    RoomConfiguration,
     load_configurations,
     model_matches_configuration,
 )
@@ -82,10 +84,11 @@ async def stale_flags(
     models: list[AcModel],
     *,
     timezone: str,
+    configurations: Mapping[uuid.UUID, RoomConfiguration] | None = None,
 ) -> dict[uuid.UUID, bool]:
     """计算一批模型的数据过期标记。
 
-    Args: session, models, timezone。
+    Args: session, models, timezone, configurations。
     """
     found = {model.id: False for model in models}
     startup = [
@@ -96,17 +99,34 @@ async def stale_flags(
     room_ids = list({model.room_id for model in startup})
     batches = await ac_model_service.current_batch_identities(session, room_ids)
     found.update(ac_model_service.batch_stale_map(startup, batches))
-    current = await load_configurations(
-        session,
-        room_ids,
-        timezone=timezone,
-        rules=ExtractionRules(),
+    trained = [model for model in startup if model.trained_at is not None]
+    if not trained:
+        return found
+    trained_room_ids = list({model.room_id for model in trained})
+    missing_room_ids = (
+        trained_room_ids
+        if configurations is None
+        else [
+            room_id
+            for room_id in trained_room_ids
+            if room_id not in configurations
+        ]
     )
-    for model in startup:
-        if model.trained_at is not None:
-            found[model.id] = found[
-                model.id
-            ] or not model_matches_configuration(model, current[model.room_id])
+    loaded = (
+        await load_configurations(
+            session,
+            missing_room_ids,
+            timezone=timezone,
+            rules=ExtractionRules(),
+        )
+        if missing_room_ids
+        else {}
+    )
+    current = loaded if configurations is None else {**configurations, **loaded}
+    for model in trained:
+        found[model.id] = found[model.id] or not model_matches_configuration(
+            model, current[model.room_id]
+        )
     return found
 
 

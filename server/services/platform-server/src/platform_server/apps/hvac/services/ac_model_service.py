@@ -182,10 +182,6 @@ async def create_model(
         raise ModelBatchMissing("这个房间还没有开机事件，请先抽取事件")
     serials = await _room_serials(session, payload.room_id)
     serving_sets = _normalized_sets(payload.serving_sets, serials)
-    if await ac_model_crud.get_by_name(
-        session, room_id=payload.room_id, name=payload.name
-    ):
-        raise ModelNameTaken("这个房间里已经有同名模型")
     model = AcModel(
         room_id=payload.room_id,
         name=payload.name,
@@ -218,15 +214,15 @@ async def patch_model(
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
+    has_name_change = False
     if payload.name is not None and payload.name != model.name:
-        if await ac_model_crud.get_by_name(
-            session, room_id=model.room_id, name=payload.name
-        ):
-            raise ModelNameTaken("这个房间里已经有同名模型")
         model.name = payload.name
+        has_name_change = True
     if payload.description is not None:
         model.description = _description(payload.description)
     if payload.serving_sets is not None:
+        if has_name_change:
+            await _flush_named(session)
         if not payload.serving_sets and includes_startup(model.prediction_mode):
             raise ModelConfigInvalid("开机预测至少需要一个服务组合")
         serials = await _room_serials(session, model.room_id)
@@ -291,10 +287,12 @@ async def request_retrain(
     *,
     training_pipeline_id: uuid.UUID | None = None,
     precomputed_batch_id: uuid.UUID | None = None,
+    should_commit: bool = True,
 ) -> tuple[AcModel, TrainMessage]:
     """提交重训请求并登记待派发训练任务。
 
-    Args: session, model_id, training_pipeline_id, precomputed_batch_id。
+    Args: session, model_id, training_pipeline_id, precomputed_batch_id,
+        should_commit。
     """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
@@ -323,12 +321,13 @@ async def request_retrain(
         session, model, precomputed_batch_id=precomputed_batch_id
     )
     await session.flush()
-    await commit_before_receipt(session)
-    _logger.info(
-        "ac_model_retrain_requested",
-        "重训已入队",
-        model_id=str(model_id),
-    )
+    if should_commit:
+        await commit_before_receipt(session)
+        _logger.info(
+            "ac_model_retrain_requested",
+            "重训已入队",
+            model_id=str(model_id),
+        )
     return model, message
 
 
@@ -338,6 +337,10 @@ async def _check_precomputed_batch(
     batch_id: uuid.UUID,
     is_shutdown: bool,
 ) -> None:
+    """校验指定的预计算事件批次可用于当前训练任务。
+
+    Args: session, room_id, batch_id, is_shutdown。
+    """
     try:
         if is_shutdown:
             await require_precomputed_shutdown_batch(session, room_id, batch_id)

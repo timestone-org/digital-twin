@@ -92,13 +92,20 @@ class PublicationView:
 
 
 async def get_view(
-    session: AsyncSession, model_id: uuid.UUID
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    *,
+    model: AcModel | None = None,
 ) -> PublicationView:
     """取一个模型的发布配置；没配过就抛。
 
-    Args: session, model_id。
+    Args: session, model_id, model。
     """
-    model = await ac_model_service.get_model(session, model_id)
+    resolved = (
+        model
+        if model is not None
+        else await ac_model_service.get_model(session, model_id)
+    )
     found = await ac_model_publication_crud.find(session, model_id)
     if found is None:
         raise PublicationNotFound("这个模型还没有配过预测下发")
@@ -109,8 +116,8 @@ async def get_view(
         shutdown_binding=next(
             (row for row in rows if row.set_key == ALL_STOPPED_SET), None
         ),
-        serving_keys=serving_keys_of(model),
-        room_id=model.room_id,
+        serving_keys=serving_keys_of(resolved),
+        room_id=resolved.room_id,
     )
 
 
@@ -347,11 +354,12 @@ async def _save(
     await ac_model_set_binding_crud.expire_claims(session)
     shutdown = await _shutdown_binding(session, model.id, payload, found)
     await ac_model_set_binding_crud.clear(session, model.id)
-    await _upsert(session, model_id=model.id, payload=payload, found=found)
+    publication = await _upsert(
+        session, model_id=model.id, payload=payload, found=found
+    )
     await _flush(session)
-    await ac_model_set_binding_crud.add_all(
-        session,
-        [
+    bindings = sorted(
+        (
             AcModelSetBinding(
                 model_id=model.id,
                 opcua_instance_id=payload.opcua_instance_id,
@@ -360,12 +368,23 @@ async def _save(
                 identifier=_identifier_of(found, binding.node_id),
             )
             for binding in payload.set_bindings
-        ]
-        + ([shutdown] if shutdown is not None else []),
+        ),
+        key=lambda row: row.set_key,
+    )
+    await ac_model_set_binding_crud.add_all(
+        session,
+        [*bindings, *([shutdown] if shutdown is not None else [])],
     )
     await _flush(session)
     await ac_room_model_timeline.sync_all_room_model_histories(
         session, model.room_id, actor=actor, timezone=timezone
+    )
+    view = PublicationView(
+        publication=publication,
+        bindings=bindings,
+        shutdown_binding=shutdown,
+        serving_keys=serving_keys_of(model),
+        room_id=model.room_id,
     )
     await commit_before_receipt(session)
     _logger.info(
@@ -376,7 +395,7 @@ async def _save(
         set_binding_count=len(payload.set_bindings),
         is_enabled=payload.is_enabled,
     )
-    return await get_view(session, model.id)
+    return view
 
 
 async def _shutdown_binding(

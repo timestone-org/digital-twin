@@ -137,32 +137,37 @@ async def predict_live(
     *,
     reader: AcSourceReader,
     inference: WorkflowInference | None,
+    targets: WorkflowTargets | None = None,
 ) -> float | None:
     """基于同步实测读数预测当前停机失标时长。
 
-    Args: sessions, model_id, live, reader, inference。
+    Args: sessions, model_id, live, reader, inference, targets。
     """
     snapshot = ShutdownSnapshot.from_live(live)
     if snapshot is None or inference is None:
         return None
-    async with sessions.session() as session:
-        targets = await load_targets(session, model_id, reader.timezone)
-    if targets is None:
+    resolved = targets
+    if resolved is None:
+        async with sessions.session() as session:
+            resolved = await load_targets(session, model_id, reader.timezone)
+    if resolved is None:
         return None
-    conditions = snapshot.for_room(targets.configuration.members, at=live.as_of)
+    conditions = snapshot.for_room(
+        resolved.configuration.members, at=live.as_of
+    )
     if conditions is None:
         return None
     if (
-        targets.for_group("hvac_shutdown_loss", list(conditions.running_set))
+        resolved.for_group("hvac_shutdown_loss", list(conditions.running_set))
         is None
     ):
         return None
-    if _configuration_issue(targets.configuration, conditions.started_at):
+    if _configuration_issue(resolved.configuration, conditions.started_at):
         return None
     conditions = await _with_live_trend(
-        reader, targets, snapshot.sampled_at, conditions
+        reader, resolved, snapshot.sampled_at, conditions
     )
-    result = await _estimate(targets, conditions, inference)
+    result = await _estimate(resolved, conditions, inference)
     return result.predicted_loss_minutes if result else None
 
 

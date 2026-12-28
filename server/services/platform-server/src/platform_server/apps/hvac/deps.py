@@ -1,6 +1,6 @@
 """空调业务模块的依赖注入与装配入口。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated
 
 from fastapi import BackgroundTasks, Depends
@@ -71,6 +71,7 @@ __all__ = [
     "get_dispatcher",
     "get_manage_gate",
     "get_node_writer",
+    "get_publish_gate",
     "get_session",
     "get_sessions",
     "require",
@@ -228,6 +229,25 @@ def get_manage_gate(
         idempotency_key=idempotency_key,
         caller=caller,
         receipt_session=session,
+    )
+
+
+def get_publish_gate(
+    container: Annotated[Container, Depends(get_container)],
+    caller: Annotated[CallerContext, Depends(require(AC_MANAGE))],
+    idempotency_key: Annotated[str | None, Depends(get_idempotency_key)],
+) -> WriteGate:
+    """构造无请求级会话的预测下发写操作上下文。
+
+    Args: container, caller, idempotency_key。
+    """
+    return WriteGate(
+        idempotency=replace(
+            container.idempotency, should_reserve_full_window=True
+        ),
+        idempotency_key=idempotency_key,
+        caller=caller,
+        receipt_session=None,
     )
 
 
