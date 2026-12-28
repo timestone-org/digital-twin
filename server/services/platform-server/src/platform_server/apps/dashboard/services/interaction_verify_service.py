@@ -21,6 +21,18 @@ from platform_server.apps.dashboard.schemas.p2_runtime import (
 )
 from platform_server.apps.dashboard.schemas.snapshot import CandidateCheckIn
 from platform_server.apps.dashboard.services import candidate_check
+from platform_server.apps.dashboard.services._interaction_primitives import (
+    CLOSE_MODAL_ACTION,
+    NAVIGATE_ACTION,
+    NAVIGATE_ACTIONS,
+    NODE_TARGET_ACTIONS,
+    OPEN_MODAL_ACTION,
+    SET_ACTIVE_ACTION,
+    as_dict,
+    extract_interaction_rules,
+    parse_uuid,
+)
+from platform_server.apps.dashboard.services._json_helpers import dict_items
 from platform_server.apps.dashboard.services.dashboard_service import (
     require_dashboard,
 )
@@ -32,12 +44,11 @@ _BLOCKED_STEP_REASONS: dict[str, str] = {  # 隔离环境下禁止执行的非�
     "write_point": "隔离交互验证禁止向现场点位下发写值",
     "mutate_business": "隔离交互验证禁止执行业务写入或状态变更",
 }
-_READONLY_RULE_ACTIONS = frozenset(  # 允许在隔离环境中模拟的只读联动动作
-    {"show", "hide", "toggle", "setActive", "openModal", "closeModal"}
+_READONLY_RULE_ACTIONS = (  # 允许在隔离环境中模拟的只读联动动作
+    NODE_TARGET_ACTIONS
+    | {SET_ACTIVE_ACTION, OPEN_MODAL_ACTION, CLOSE_MODAL_ACTION}
 )
-_NAV_RULE_ACTIONS = frozenset(  # 涉及跨屏跳转校验的联动动作
-    {"navigate", "navigateByValue"}
-)
+_NAV_RULE_ACTIONS = NAVIGATE_ACTIONS  # 涉及跨屏跳转校验的联动动作
 
 
 @dataclass
@@ -57,18 +68,6 @@ class _SimState:
         )
 
 
-def _extract_rules(chrome_json: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """提取大屏 chrome_json 中的有效联动规则列表。Args: chrome_json。"""
-    raw = chrome_json.get("interactions")
-    if not isinstance(raw, list):
-        return []
-    return [
-        cast(dict[str, Any], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-    ]
-
-
 def _rule_matches(
     rule: Mapping[str, Any], node_id: str, event_name: str
 ) -> bool:
@@ -76,13 +75,12 @@ def _rule_matches(
 
     Args: rule, node_id, event_name。
     """
-    source = rule.get("source")
-    if not isinstance(source, dict):
+    source = as_dict(rule.get("source"))
+    if source is None:
         return False
-    typed = cast(dict[str, Any], source)
     return (
-        str(typed.get("nodeId") or "") == node_id
-        and str(typed.get("event") or "") == event_name
+        str(source.get("nodeId") or "") == node_id
+        and str(source.get("event") or "") == event_name
     )
 
 
@@ -113,10 +111,7 @@ def _apply_set_active(
 ) -> dict[str, bool]:
     """按选中页签值执行互斥分组显隐切换。Args: sim, groups, selected。"""
     desired: dict[str, bool] = {}
-    for raw_group in groups:
-        if not isinstance(raw_group, dict):
-            continue
-        group = cast(dict[str, Any], raw_group)
+    for group in dict_items(groups):
         group_value = str(group.get("value") or "")
         raw_targets = group.get("targets")
         if not isinstance(raw_targets, list):
@@ -148,16 +143,10 @@ def _resolve_nav_target(
 
     Args: action, action_type, selected。
     """
-    if action_type == "navigate":
+    if action_type == NAVIGATE_ACTION:
         target = action.get("target")
         return str(target).strip() if isinstance(target, str) else ""
-    routes = action.get("routes")
-    if not isinstance(routes, list):
-        return None
-    for raw_route in cast(list[object], routes):
-        if not isinstance(raw_route, dict):
-            continue
-        route = cast(dict[str, Any], raw_route)
+    for route in dict_items(action.get("routes")):
         if str(route.get("value") or "") == selected:
             return str(route.get("target") or "").strip()
     return None
@@ -230,11 +219,7 @@ async def _find_target_dashboard(
     session: AsyncSession, handle: str
 ) -> Dashboard | None:
     """按 UUID 或公开令牌只读查找目标大屏记录。Args: session, handle。"""
-    parsed_id: uuid.UUID | None = None
-    try:
-        parsed_id = uuid.UUID(handle)
-    except ValueError:
-        parsed_id = None
+    parsed_id = parse_uuid(handle)
     stmt = (
         select(Dashboard).where(Dashboard.id == parsed_id)
         if parsed_id is not None
@@ -336,10 +321,9 @@ async def _apply_matched_rules(
     active_tab: str | None = None
     for rule in matched:
         rule_ids.append(str(rule.get("id") or ""))
-        raw_action = rule.get("action")
-        if not isinstance(raw_action, dict):
+        action = as_dict(rule.get("action"))
+        if action is None:
             continue
-        action = cast(dict[str, Any], raw_action)
         action_type = str(action.get("type") or "")
         if action_type in _READONLY_RULE_ACTIONS:
             tab_hit = _run_readonly_action(
@@ -384,17 +368,17 @@ def _run_readonly_action(
 
     Args: sim, action, action_type, node_text, selected, vis_changes。
     """
-    if action_type == "openModal":
+    if action_type == OPEN_MODAL_ACTION:
         target = str(action.get("target") or "")
         if target in sim.visible:
             sim.active_modal = ActiveModalOut(
                 node_id=target, title=str(action.get("title") or "")
             )
         return None
-    if action_type == "closeModal":
+    if action_type == CLOSE_MODAL_ACTION:
         sim.active_modal = None
         return None
-    if action_type == "setActive":
+    if action_type == SET_ACTIVE_ACTION:
         groups = action.get("groups")
         if isinstance(groups, list):
             vis_changes.update(
@@ -440,7 +424,9 @@ async def verify_interactions(
     sim = _SimState(
         initial_visible=dict(initial_vis),
         visible=dict(initial_vis),
-        rules=_extract_rules(_candidate_chrome(dashboard, payload.candidate)),
+        rules=extract_interaction_rules(
+            _candidate_chrome(dashboard, payload.candidate)
+        ),
     )
     results: list[InteractionStepOut] = []
     for step_index, step in enumerate(payload.steps):

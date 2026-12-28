@@ -16,13 +16,18 @@ from platform_server.apps.dashboard.schemas.snapshot import (
     CandidateInteractionRefOut,
     CandidateIssueOut,
 )
+from platform_server.apps.dashboard.services._dataset_primitives import (
+    parse_dataset_key,
+)
+from platform_server.apps.dashboard.services._interaction_primitives import (
+    INTERACTIONS_CHROME_KEY,
+    parse_uuid,
+)
 from platform_server.apps.dashboard.services.candidate_rules import (
     inspect_interaction_rule,
 )
 from platform_server.apps.dashboard.services.drafts import BindingDraft
 from platform_server.apps.dataset.services import record_read
-
-_DATASET_KEY_PARTS = 3  # 台账键分段数（ds:<code>:<column>）
 
 
 def make_issue(
@@ -57,13 +62,8 @@ async def check_dataset_bindings(
         detail = binding.detail_json or {}
         raw = str(detail.get("dataset_key") or detail.get("datasetKey") or "")
         field_path = f"{binding.field_path}.detail_json.dataset_key"
-        parts = raw.split(":")
-        if (
-            len(parts) != _DATASET_KEY_PARTS
-            or parts[0] != "ds"
-            or not parts[1].strip()
-            or not parts[2].strip()
-        ):
+        parsed = parse_dataset_key(raw, should_strip=True)
+        if parsed is None:
             blocking.append(
                 make_issue(
                     field_path,
@@ -72,7 +72,7 @@ async def check_dataset_bindings(
                 )
             )
             continue
-        code, column = parts[1].strip(), parts[2].strip()
+        code, column = parsed
         if code not in cache:
             try:
                 cache[code] = await record_read.read_latest_by_code(
@@ -131,9 +131,8 @@ def _parse_dashboard_targets(
             continue
         text = raw_target.strip()
         resolved.append(text)
-        try:
-            parsed = uuid.UUID(text)
-        except ValueError:
+        parsed = parse_uuid(text)
+        if parsed is None:
             blocking.append(
                 make_issue(
                     field_path,
@@ -207,7 +206,7 @@ async def check_interactions(
 
     Args: session, chrome_json, node_ids, client_keys, blocking, warnings。
     """
-    raw_rules = chrome_json.get("interactions")
+    raw_rules = chrome_json.get(INTERACTIONS_CHROME_KEY)
     if raw_rules is None:
         return []
     if not isinstance(raw_rules, list):

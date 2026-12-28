@@ -2,11 +2,26 @@
 
 import uuid
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any
 
-INTERACTIONS_CHROME_KEY = "interactions"  # 联动规则字段键
-NAVIGATE_ACTION = "navigate"  # 直接跳转动作名
-NAVIGATE_BY_VALUE_ACTION = "navigateByValue"  # 按值跳转动作名
+from platform_server.apps.dashboard.services._interaction_primitives import (
+    INTERACTIONS_CHROME_KEY,
+    NAVIGATE_ACTION,
+    NAVIGATE_BY_VALUE_ACTION,
+    as_dict,
+    extract_action_dashboard_target_ids,
+    extract_interaction_rules,
+    parse_uuid,
+)
+from platform_server.apps.dashboard.services._json_helpers import dict_items
+
+__all__ = [
+    "INTERACTIONS_CHROME_KEY",
+    "NAVIGATE_ACTION",
+    "NAVIGATE_BY_VALUE_ACTION",
+    "navigate_target_ids",
+    "public_chrome",
+]
 
 
 def navigate_target_ids(chrome_json: Mapping[str, Any]) -> set[uuid.UUID]:
@@ -15,12 +30,12 @@ def navigate_target_ids(chrome_json: Mapping[str, Any]) -> set[uuid.UUID]:
     Args: chrome_json。
     """
     found: set[uuid.UUID] = set()
-    for rule in _rules(chrome_json):
-        action = _as_record(rule.get("action"))
+    for rule in extract_interaction_rules(chrome_json, should_drop_empty=True):
+        action = as_dict(rule.get("action"))
         if action is None:
             continue
-        for target in _targets_of(action):
-            handle = _as_uuid(target)
+        for target in extract_action_dashboard_target_ids(action):
+            handle = parse_uuid(target)
             if handle is not None:
                 found.add(handle)
     return found
@@ -41,65 +56,16 @@ def public_chrome(
     rules = [
         rewritten
         for rewritten in (
-            _public_rule(rule, tokens) for rule in _rules(chrome_json)
+            _public_rule(rule, tokens)
+            for rule in extract_interaction_rules(
+                chrome_json, should_drop_empty=True
+            )
         )
         if rewritten is not None
     ]
     if rules:
         rest[INTERACTIONS_CHROME_KEY] = rules
     return rest
-
-
-def _as_record(value: object) -> dict[str, Any] | None:
-    """将输入值规范化为映射对象，非对象时返回空值。
-
-    Args: value。
-    """
-    if not isinstance(value, dict):
-        return None
-    return cast("dict[str, Any]", value)
-
-
-def _as_list(value: object) -> list[Any] | None:
-    """将输入值规范化为列表对象，非列表时返回空值。
-
-    Args: value。
-    """
-    if not isinstance(value, list):
-        return None
-    return cast("list[Any]", value)
-
-
-def _rules(chrome_json: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """从外观配置中提取有效的联动规则列表。
-
-    Args: chrome_json。
-    """
-    raw = _as_list(chrome_json.get(INTERACTIONS_CHROME_KEY))
-    if raw is None:
-        return []
-    return [item for item in (_as_record(one) for one in raw) if item]
-
-
-def _targets_of(action: Mapping[str, Any]) -> list[str]:
-    """提取单条动作定义中的全部跳转目标标识。
-
-    Args: action。
-    """
-    kind = action.get("type")
-    if kind == NAVIGATE_ACTION:
-        target = action.get("target")
-        return [target] if isinstance(target, str) else []
-    if kind != NAVIGATE_BY_VALUE_ACTION:
-        return []
-    routes = _as_list(action.get("routes")) or []
-    targets: list[str] = []
-    for item in routes:
-        route = _as_record(item)
-        target = None if route is None else route.get("target")
-        if isinstance(target, str):
-            targets.append(target)
-    return targets
 
 
 def _public_rule(
@@ -109,7 +75,7 @@ def _public_rule(
 
     Args: rule, tokens。
     """
-    action = _as_record(rule.get("action"))
+    action = as_dict(rule.get("action"))
     if action is None:
         return dict(rule)
     kind = action.get("type")
@@ -134,10 +100,7 @@ def _public_routes(
     Args: raw, tokens。
     """
     routes: list[dict[str, Any]] = []
-    for item in _as_list(raw) or []:
-        route = _as_record(item)
-        if route is None:
-            continue
+    for route in dict_items(raw):
         token = _token_of(route.get("target"), tokens)
         if token is not None:
             routes.append({**route, "target": token})
@@ -149,18 +112,5 @@ def _token_of(target: object, tokens: Mapping[uuid.UUID, str]) -> str | None:
 
     Args: target, tokens。
     """
-    if not isinstance(target, str):
-        return None
-    handle = _as_uuid(target)
+    handle = parse_uuid(target)
     return None if handle is None else tokens.get(handle)
-
-
-def _as_uuid(raw: str) -> uuid.UUID | None:
-    """将字符串解析为 UUID，格式无效时返回空值。
-
-    Args: raw。
-    """
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        return None

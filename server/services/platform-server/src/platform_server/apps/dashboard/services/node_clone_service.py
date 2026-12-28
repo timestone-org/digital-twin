@@ -24,6 +24,16 @@ from platform_server.apps.dashboard.schemas.authoring_ops import (
     CloneNodesIn,
     CloneNodesOut,
 )
+from platform_server.apps.dashboard.services._interaction_primitives import (
+    INTERACTIONS_CHROME_KEY,
+    NODE_TARGET_ACTIONS,
+    OPEN_MODAL_ACTION,
+    SET_ACTIVE_ACTION,
+    as_dict,
+    extract_action_node_target_ids,
+    extract_interaction_rules,
+)
+from platform_server.apps.dashboard.services._json_helpers import dict_items
 from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
     locked_dashboard,
@@ -48,38 +58,6 @@ def _fail_clone(field: str, code: str, message: str) -> ValidationFailed:
     )
 
 
-def _extract_rule_targets(action: Mapping[str, Any]) -> list[str]:
-    """提取联动动作中引用的全部目标节点标识。Args: action。"""
-    action_type = str(action.get("type") or "")
-    if action_type in {"show", "hide", "toggle"}:
-        raw_targets = action.get("targets")
-        if isinstance(raw_targets, list):
-            return [
-                str(item)
-                for item in cast(list[object], raw_targets)
-                if isinstance(item, str)
-            ]
-    if action_type == "setActive":
-        collected: list[str] = []
-        raw_groups = action.get("groups")
-        if isinstance(raw_groups, list):
-            for entry in cast(list[object], raw_groups):
-                if not isinstance(entry, dict):
-                    continue
-                targets = cast(dict[str, Any], entry).get("targets")
-                if isinstance(targets, list):
-                    collected.extend(
-                        str(item)
-                        for item in cast(list[object], targets)
-                        if isinstance(item, str)
-                    )
-        return collected
-    if action_type == "openModal":
-        target = action.get("target")
-        return [target] if isinstance(target, str) and target else []
-    return []
-
-
 def _remap_set_active_groups(
     raw_groups: object, id_map: Mapping[str, str]
 ) -> None:
@@ -87,12 +65,7 @@ def _remap_set_active_groups(
 
     Args: raw_groups, id_map。
     """
-    if not isinstance(raw_groups, list):
-        return
-    for entry in cast(list[object], raw_groups):
-        if not isinstance(entry, dict):
-            continue
-        group_map = cast(dict[str, Any], entry)
+    for group_map in dict_items(raw_groups):
         raw_targets = group_map.get("targets")
         if isinstance(raw_targets, list):
             group_map["targets"] = [
@@ -107,7 +80,7 @@ def _remap_rule_action(
     """按新旧节点映射表重写联动动作中的节点标识。Args: action, id_map。"""
     cloned = deepcopy(dict(action))
     action_type = str(cloned.get("type") or "")
-    if action_type in {"show", "hide", "toggle"}:
+    if action_type in NODE_TARGET_ACTIONS:
         raw_targets = cloned.get("targets")
         if isinstance(raw_targets, list):
             cloned["targets"] = [
@@ -115,10 +88,10 @@ def _remap_rule_action(
                 for item in cast(list[object], raw_targets)
             ]
         return cloned
-    if action_type == "setActive":
+    if action_type == SET_ACTIVE_ACTION:
         _remap_set_active_groups(cloned.get("groups"), id_map)
         return cloned
-    if action_type == "openModal":
+    if action_type == OPEN_MODAL_ACTION:
         target = cloned.get("target")
         if isinstance(target, str) and target in id_map:
             cloned["target"] = id_map[target]
@@ -132,22 +105,16 @@ def _partition_interactions(
 
     Args: chrome_json, id_map。
     """
-    raw_rules = (chrome_json or {}).get("interactions")
-    if not isinstance(raw_rules, list):
-        return [], []
     cloned_rules: list[dict[str, Any]] = []
     external_refs: list[CloneExternalRefOut] = []
     scope = set(id_map)
-    for raw_rule in cast(list[object], raw_rules):
-        if not isinstance(raw_rule, dict):
+    for rule in extract_interaction_rules(chrome_json):
+        source_map = as_dict(rule.get("source"))
+        action_map = as_dict(rule.get("action"))
+        if source_map is None or action_map is None:
             continue
-        rule = cast(dict[str, Any], raw_rule)
-        source_map = rule.get("source")
-        action_map = rule.get("action")
-        if not isinstance(source_map, dict) or not isinstance(action_map, dict):
-            continue
-        source_id = str(cast(dict[str, Any], source_map).get("nodeId") or "")
-        target_ids = _extract_rule_targets(cast(dict[str, Any], action_map))
+        source_id = str(source_map.get("nodeId") or "")
+        target_ids = extract_action_node_target_ids(action_map)
         is_source_in = source_id in scope
         in_targets = [
             target_id for target_id in target_ids if target_id in scope
@@ -162,12 +129,10 @@ def _partition_interactions(
                     **deepcopy(rule),
                     "id": str(uuid7()),
                     "source": {
-                        **deepcopy(cast(dict[str, Any], source_map)),
+                        **deepcopy(source_map),
                         "nodeId": id_map[source_id],
                     },
-                    "action": _remap_rule_action(
-                        cast(dict[str, Any], action_map), id_map
-                    ),
+                    "action": _remap_rule_action(action_map, id_map),
                 }
             )
         elif is_source_in and out_targets:
@@ -485,8 +450,10 @@ async def _persist_cloned_entities(
         await session.flush()
     if cloned_rules:
         chrome = deepcopy(dashboard.chrome_json or {})
-        existing_rules = list(cast(list[Any], chrome.get("interactions") or []))
-        chrome["interactions"] = [*existing_rules, *cloned_rules]
+        existing_rules = list(
+            cast(list[Any], chrome.get(INTERACTIONS_CHROME_KEY) or [])
+        )
+        chrome[INTERACTIONS_CHROME_KEY] = [*existing_rules, *cloned_rules]
         dashboard.chrome_json = chrome
         flag_modified(dashboard, "chrome_json")
     bump_version(dashboard)

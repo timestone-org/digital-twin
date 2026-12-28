@@ -34,6 +34,10 @@ from platform_server.apps.dashboard.schemas.batch_bindings import (
     DataQualityState,
     DataQualitySummaryOut,
 )
+from platform_server.apps.dashboard.services._dataset_primitives import (
+    is_aggregate_stale,
+    parse_dataset_key,
+)
 from platform_server.apps.dashboard.services.dashboard_service import (
     require_dashboard,
 )
@@ -50,8 +54,6 @@ from platform_server.apps.dataset.services import record_read
 from timeseries import InvalidNodeKey, split_node_key
 
 _GOOD_QUALITIES = frozenset({"good", "ok"})  # 正常质量字面量集合
-_DATASET_KEY_PARTS = 3  # 台账键标准分段数
-_STALE_TOLERANCE_MS = 60_000  # 聚合台账陈旧容差毫秒数
 _MIN_BINARY_INPUTS = 2  # 二元派生公式最少输入项数
 
 
@@ -238,15 +240,10 @@ async def _eval_dataset_sample(
 
     Args: session, cache, dataset_key, now_ms。
     """
-    parts = dataset_key.split(":")
-    if (
-        len(parts) != _DATASET_KEY_PARTS
-        or parts[0] != "ds"
-        or not parts[1].strip()
-        or not parts[2].strip()
-    ):
+    parsed = parse_dataset_key(dataset_key, should_strip=True)
+    if parsed is None:
         return "invalid_source", None, None
-    code, column = parts[1].strip(), parts[2].strip()
+    code, column = parsed
     if code not in cache:
         try:
             cache[code] = await record_read.read_latest_by_code(
@@ -262,10 +259,12 @@ async def _eval_dataset_sample(
         raw_value = latest.computed.get(column)
     if latest.ts is None or raw_value is None:
         return "no_sample", None, None
-    ts_ms = int(latest.ts.timestamp() * 1000)
-    is_stale = latest.collect_mode == "aggregate" and (
-        not latest.is_enabled
-        or now_ms > ts_ms + latest.collect_interval_ms * 2 + _STALE_TOLERANCE_MS
+    is_stale = is_aggregate_stale(
+        latest.ts,
+        collect_mode=latest.collect_mode,
+        collect_interval_ms=latest.collect_interval_ms,
+        is_enabled=latest.is_enabled,
+        now_ms=now_ms,
     )
     return (
         "stale" if is_stale else "ok",

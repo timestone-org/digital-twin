@@ -3,7 +3,6 @@
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,6 +56,11 @@ from platform_server.apps.dashboard.services.export_nodes import (
 from platform_server.apps.dashboard.services.interaction_transfer import (
     export_node_references,
     import_node_references,
+)
+from platform_server.apps.dashboard.services.layout_plan import (
+    binding_values,
+    node_column_values,
+    order_parent_first,
 )
 from platform_server.apps.dashboard.services.project_service import (
     require_project,
@@ -292,22 +296,11 @@ def in_parent_first_order(planned: Sequence[PlannedNode]) -> list[PlannedNode]:
 
     Args: planned。
     """
-    ordered: list[PlannedNode] = []
-    placed: set[uuid.UUID] = set()
-    pending = list(planned)
-    while pending:
-        ready = [
-            item
-            for item in pending
-            if item.parent_id is None or item.parent_id in placed
-        ]
-        if not ready:
-            ordered.extend(pending)
-            break
-        ordered.extend(ready)
-        placed.update(item.node_id for item in ready)
-        pending = [item for item in pending if item.node_id not in placed]
-    return ordered
+    return order_parent_first(
+        planned,
+        node_id_of=lambda item: item.node_id,
+        parent_id_of=lambda item: item.parent_id,
+    )
 
 
 def node_drafts(planned: Sequence[PlannedNode]) -> list[NodeDraft]:
@@ -504,7 +497,9 @@ async def _write(
         node_crud.add(
             session,
             DashboardNode(
-                id=item.node_id, dashboard_id=dashboard.id, **_node_values(item)
+                id=item.node_id,
+                dashboard_id=dashboard.id,
+                **node_column_values(item.entry, parent_id=item.parent_id),
             ),
         )
     await session.flush()
@@ -526,44 +521,9 @@ def _write_bindings(
                 DashboardBinding(
                     id=binding.binding_id,
                     node_id=item.node_id,
-                    **_binding_values(binding.entry),
+                    **binding_values(binding.entry),
                 ),
             )
-
-
-def _node_values(item: PlannedNode) -> dict[str, Any]:
-    """提取导入节点的持久化字段字典。
-
-    Args: item。
-    """
-    return {
-        "parent_id": item.parent_id,
-        "client_key": item.entry.client_key,
-        "module_type": item.entry.module_type,
-        "x_px": item.entry.x_px,
-        "y_px": item.entry.y_px,
-        "width_px": item.entry.width_px,
-        "height_px": item.entry.height_px,
-        "z_index": item.entry.z_index,
-        "is_visible": item.entry.is_visible,
-        "config_json": item.entry.config_json,
-    }
-
-
-def _binding_values(entry: ExportBindingIn) -> dict[str, Any]:
-    """提取导入绑定的持久化字段字典。
-
-    Args: entry。
-    """
-    return {
-        "field_key": entry.field_key,
-        "source_kind": entry.source_kind,
-        "node_key": entry.node_key,
-        "static_value_json": entry.static_value_json,
-        "compute_json": entry.compute_json,
-        "detail_json": entry.detail_json,
-        "transform_json": entry.transform_json,
-    }
 
 
 async def _import_warnings(
