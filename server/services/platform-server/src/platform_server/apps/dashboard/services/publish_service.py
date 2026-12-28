@@ -46,12 +46,7 @@ from platform_server.apps.dataset.services.frames import (
 )
 from platform_server.apps.dataset.services.live_publisher import DatasetLookup
 from platform_server.apps.dataset.services.record_read import LatestByCode
-from platform_server.realtime import (
-    BatchFramePublisher,
-    DirectFramePublisher,
-    FramePublisher,
-    PublishFrame,
-)
+from platform_server.realtime import FramePublisher, PublishFrame
 
 _logger = get_logger("platform.dashboard.publish")
 _CONCURRENT_DASHBOARDS = 3  # 并发发布大屏上限
@@ -503,12 +498,7 @@ class DashboardPublisher:
 
         Args: previous_subs, new_subs, connections, is_reloaded。
         """
-        if (
-            is_reloaded
-            or not previous_subs
-            or not new_subs
-            or not isinstance(self.realtime, DirectFramePublisher)
-        ):
+        if is_reloaded or not previous_subs or not new_subs:
             return ()
         if not all(sub in connections for sub in new_subs):
             return ()
@@ -569,7 +559,7 @@ class DashboardPublisher:
         topic = topic_of(dashboard_id)
         traceparent = current_traceparent()
         chunked = shards(outgoing, self.options.max_items)
-        if len(chunked) > 1 and isinstance(self.realtime, BatchFramePublisher):
+        if len(chunked) > 1:
             frames = [
                 PublishFrame(
                     topic=topic,
@@ -578,30 +568,22 @@ class DashboardPublisher:
                 )
                 for chunk in chunked
             ]
-            if not await self.realtime.publish_batch(
+            is_sent = await self.realtime.publish_batch(
                 frames, traceparent=traceparent
-            ):
-                _log_dropped(dashboard_id, len(outgoing))
-                return 0
-            if should_record:
-                self._record_sent(dashboard_id, outgoing)
-            return len(outgoing)
-        total = 0
-        for shard in chunked:
-            is_sent = await _send_one(
-                self.realtime,
+            )
+        else:
+            is_sent = await self.realtime.publish(
                 topic=topic,
-                items=shard,
+                items=chunked[0],
                 traceparent=traceparent,
                 target_connections=target_connections,
             )
-            if not is_sent:
-                _log_dropped(dashboard_id, len(shard))
-                return total
-            if should_record:
-                self._record_sent(dashboard_id, shard)
-            total += len(shard)
-        return total
+        if not is_sent:
+            _log_dropped(dashboard_id, len(outgoing))
+            return 0
+        if should_record:
+            self._record_sent(dashboard_id, outgoing)
+        return len(outgoing)
 
     def _record_sent(
         self, dashboard_id: uuid.UUID, items: Sequence[Item]
@@ -696,30 +678,6 @@ def _revisions_changed(
     """
     current = {sid: revisions.by_source.get(sid) for sid in source_ids}
     return any(rev is None for rev in current.values()) or previous != current
-
-
-async def _send_one(
-    realtime: FramePublisher,
-    *,
-    topic: str,
-    items: list[Item],
-    traceparent: str | None,
-    target_connections: tuple[uuid.UUID, ...] | None,
-) -> bool:
-    """发送单个分片，按需走定向连接推送。
-
-    Args: realtime, topic, items, traceparent, target_connections。
-    """
-    if target_connections and isinstance(realtime, DirectFramePublisher):
-        return await realtime.publish_direct(
-            topic=topic,
-            items=items,
-            target_connections=target_connections,
-            traceparent=traceparent,
-        )
-    return await realtime.publish(
-        topic=topic, items=items, traceparent=traceparent
-    )
 
 
 async def _read_revisions(

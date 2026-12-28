@@ -29,11 +29,7 @@ from platform_server.apps.collect.services.snapshot_source import (
 from platform_server.apps.collect.services.state_source import SourceStateSource
 from platform_server.apps.collect.services.topics import topic_of
 from platform_server.apps.collect.services.watchers import SubscriptionWatchers
-from platform_server.realtime import (
-    BatchFramePublisher,
-    FramePublisher,
-    PublishFrame,
-)
+from platform_server.realtime import FramePublisher, PublishFrame
 
 _logger = get_logger("platform.collect.live")
 
@@ -215,38 +211,27 @@ class SourceLivePublisher:
         topic = topic_of(source_id)
         traceparent = current_traceparent()
         chunked = shards(outgoing, self.options.max_items)
-        if len(chunked) > 1 and isinstance(self.realtime, BatchFramePublisher):
+        if len(chunked) > 1:
             frames = [
                 PublishFrame(topic=topic, items=chunk) for chunk in chunked
             ]
-            if not await self.realtime.publish_batch(
+            is_sent = await self.realtime.publish_batch(
                 frames, traceparent=traceparent
-            ):
-                _logger.warning(
-                    "collect_frame_dropped",
-                    "一批采集实时值没能推出去，客户端会看到 seq 缺口",
-                    source_id=str(source_id),
-                    items=len(outgoing),
-                )
-                return 0
-            entry.sent.update(index_by_node_key(outgoing))
-            return len(outgoing)
-        total = 0
-        for shard in chunked:
-            is_sent = await self.realtime.publish(
-                topic=topic, items=shard, traceparent=traceparent
             )
-            if not is_sent:
-                _logger.warning(
-                    "collect_frame_dropped",
-                    "一批采集实时值没能推出去，客户端会看到 seq 缺口",
-                    source_id=str(source_id),
-                    items=len(shard),
-                )
-                return total
-            entry.sent.update(index_by_node_key(shard))
-            total += len(shard)
-        return total
+        else:
+            is_sent = await self.realtime.publish(
+                topic=topic, items=chunked[0], traceparent=traceparent
+            )
+        if not is_sent:
+            _logger.warning(
+                "collect_frame_dropped",
+                "一批采集实时值没能推出去，客户端会看到 seq 缺口",
+                source_id=str(source_id),
+                items=len(outgoing),
+            )
+            return 0
+        entry.sent.update(index_by_node_key(outgoing))
+        return len(outgoing)
 
     async def _plan_of(
         self, source_id: uuid.UUID

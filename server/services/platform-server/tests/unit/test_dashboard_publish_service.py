@@ -33,6 +33,7 @@ from platform_server.apps.dashboard.services.topics import topic_of
 from platform_server.apps.dashboard.services.viewers import (
     SubscriptionViewers,
 )
+from platform_server.realtime import PublishFrame
 from unit.collect_fakes import FakeHistorySource
 from unit.publish_fakes import (
     FakeRealtime,
@@ -273,7 +274,7 @@ async def test_swapping_one_viewer_for_another_still_counts_as_new() -> None:
 
 
 async def test_a_remount_on_the_same_connection_gets_a_full_frame() -> None:
-    """验证同一连接重新订阅更换订阅行时会收到全量帧。"""
+    """验证同一连接重新订阅更换订阅行时会定向收到全量帧。"""
     harness = build_harness(readings={OUTLET: reading(21.5)})
     harness.source.rows = [
         {
@@ -291,7 +292,13 @@ async def test_a_remount_on_the_same_connection_gets_a_full_frame() -> None:
         }
     ]
     await harness.publisher.publish_once()
-    assert harness.node_keys() == [[OUTLET, INLET], [OUTLET, INLET]]
+    assert harness.node_keys() == [[OUTLET, INLET]]
+    assert len(harness.realtime.direct) == 1
+    assert harness.realtime.direct[0][2] == (CONNECTION,)
+    assert [str(item[KEY_NODE]) for item in harness.realtime.direct[0][1]] == [
+        OUTLET,
+        INLET,
+    ]
 
 
 async def test_a_changed_binding_plan_forces_a_full_frame() -> None:
@@ -392,14 +399,55 @@ async def test_an_oversized_frame_is_sharded_by_the_sender() -> None:
     assert report.items == 2
 
 
-async def test_the_shards_after_a_failed_one_are_not_sent() -> None:
-    """验证某一分片发送失败后停止发送后续分片。"""
+async def test_failed_multi_shard_batch_is_dropped_and_retried() -> None:
+    """验证多分片批量发送失败时整批不计入已发送并在恢复后补推。"""
     harness = build_harness(readings={OUTLET: reading(21.5)}, max_items=1)
     harness.watch((DASHBOARD, VIEWER))
     harness.realtime.is_reachable = False
     report = await harness.publisher.publish_once()
-    assert len(harness.frames()) == 1
+    assert len(harness.realtime.batches) == 1
+    assert len(harness.realtime.batches[0]) == 2
     assert report.items == 0
+
+    harness.realtime.is_reachable = True
+    retry_report = await harness.publisher.publish_once()
+    assert retry_report.items == 2
+    assert len(harness.realtime.batches) == 2
+
+
+async def test_multi_shard_direct_unicast_batches_targeted_frames() -> None:
+    """验证新增连接触发多分片定向补发时批量携带目标连接且不重广播。"""
+    second_connection = uuid.UUID("0198f0c0-0000-7000-8000-0000000000c2")
+    harness = build_harness(readings={OUTLET: reading(21.5)}, max_items=1)
+    harness.source.rows = [
+        {
+            "topic": topic_of(DASHBOARD),
+            "id": VIEWER,
+            "connection_id": CONNECTION,
+        }
+    ]
+    await harness.publisher.publish_once()
+    assert len(harness.realtime.batches) == 1
+    assert harness.realtime.direct == []
+
+    harness.source.rows.append(
+        {
+            "topic": topic_of(DASHBOARD),
+            "id": SECOND_VIEWER,
+            "connection_id": second_connection,
+        }
+    )
+    harness.snapshots.readings[OUTLET] = reading(23.0)
+    await harness.publisher.publish_once()
+    assert len(harness.realtime.batches) == 2
+    assert [
+        frame.target_connections for frame in harness.realtime.batches[1]
+    ] == [
+        (second_connection,),
+        (second_connection,),
+    ]
+    assert len(harness.realtime.direct) == 2
+    assert harness.node_keys()[-1] == [OUTLET]
 
 
 async def test_every_frame_carries_a_traceparent() -> None:
@@ -508,11 +556,13 @@ class _SlowScreens:
         topic: str,
         items: list[dict[str, Any]],
         traceparent: str | None = None,
+        target_connections: Sequence[uuid.UUID] | None = None,
     ) -> bool:
         """记录并发发布并在慢屏主题上等待释放信号。
 
-        Args: topic, items, traceparent。
+        Args: topic, items, traceparent, target_connections。
         """
+        del target_connections
         assert items
         assert traceparent
         self.started.append(topic)
@@ -527,6 +577,26 @@ class _SlowScreens:
             return True
         finally:
             self.in_flight -= 1
+
+    async def publish_batch(
+        self,
+        frames: Sequence[PublishFrame],
+        *,
+        traceparent: str | None = None,
+    ) -> bool:
+        """按帧转发批量发布请求以模拟慢屏并发行为。
+
+        Args: frames, traceparent。
+        """
+        for frame in frames:
+            if not await self.publish(
+                topic=frame.topic,
+                items=frame.items,
+                traceparent=traceparent,
+                target_connections=frame.target_connections,
+            ):
+                return False
+        return True
 
 
 def _nine_screens() -> tuple[DashboardPublisher, list[uuid.UUID], _SlowScreens]:

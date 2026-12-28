@@ -5,6 +5,7 @@ import uuid
 from typing import Any
 
 import httpx
+import pytest
 
 from lib.logging import current_traceparent
 from platform_server.realtime import (
@@ -27,13 +28,12 @@ def build_client(
 
     Args: handler。
     """
-    client = RealtimeClient(
+    return RealtimeClient(
         base_url="http://realtime-test",
         service_key=SERVICE_KEY,
         timeout_s=1.0,
+        transport=handler,
     )
-    client._transport = handler
-    return client
 
 
 def recorder(
@@ -152,12 +152,25 @@ async def test_an_unreachable_hub_answers_none_instead_of_raising() -> None:
     assert await client.topics("platform-publisher") is None
 
 
-async def test_a_reshaped_envelope_lands_in_the_same_bucket_as_a_failure() -> (
-    None
-):
-    """验证主题响应信封结构不符时返回 None。"""
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"topics": [TOPIC]},
+        {"code": 0},
+        {"code": 0, "data": None},
+        {"code": 50000, "data": {"topics": [TOPIC]}},
+    ],
+    ids=["reshaped", "missing-data", "null-data", "nonzero-code"],
+)
+async def test_a_reshaped_envelope_lands_in_the_same_bucket_as_a_failure(
+    body: dict[str, Any],
+) -> None:
+    """验证主题响应信封结构异常、缺载荷或非零业务码时返回 None。
+
+    Args: body。
+    """
     calls: list[httpx.Request] = []
-    client = build_client(recorder(calls, body={"topics": [TOPIC]}))
+    client = build_client(recorder(calls, body=body))
     assert await client.topics("platform-publisher") is None
 
 
@@ -209,9 +222,24 @@ async def test_an_unreachable_hub_yields_no_grant_list() -> None:
     assert await client.grants("platform-x") is None
 
 
-async def test_a_malformed_grant_envelope_is_not_read_as_empty() -> None:
-    """验证授权响应信封格式异常时返回 None。"""
-    client = build_client(recorder([], body={"data": {"nope": []}}))
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"data": {"nope": []}},
+        {"code": 0},
+        {"code": 0, "data": None},
+        {"code": 50000, "data": {"ticket_hashes": ["a" * 64]}},
+    ],
+    ids=["wrong-fields", "missing-data", "null-data", "nonzero-code"],
+)
+async def test_a_malformed_grant_envelope_is_not_read_as_empty(
+    body: dict[str, Any],
+) -> None:
+    """验证授权响应信封格式异常、缺载荷或非零业务码时返回 None。
+
+    Args: body。
+    """
+    client = build_client(recorder([], body=body))
 
     assert await client.grants("platform-x") is None
 
@@ -255,13 +283,15 @@ async def test_an_unsendable_payload_fails_this_batch_without_raising() -> None:
     assert calls == []
 
 
-async def test_publish_direct_sends_targets_and_rejects_bad_json() -> None:
-    """验证定向直投携带目标连接标识列表，且非法载荷不发包。"""
+async def test_publish_with_targets_sends_targets_and_rejects_bad_json() -> (
+    None
+):
+    """验证定向推送携带目标连接标识列表，且非法载荷不发包。"""
     calls: list[httpx.Request] = []
     client = build_client(recorder(calls))
     conn_id = uuid.uuid4()
     assert (
-        await client.publish_direct(
+        await client.publish(
             topic=TOPIC,
             items=[{"nodeKey": "a:b"}],
             target_connections=(conn_id,),
@@ -276,7 +306,7 @@ async def test_publish_direct_sends_targets_and_rejects_bad_json() -> None:
         "target_connections": [str(conn_id)],
     }
     assert (
-        await client.publish_direct(
+        await client.publish(
             topic=TOPIC,
             items=[{"value": float("nan")}],
             target_connections=(conn_id,),

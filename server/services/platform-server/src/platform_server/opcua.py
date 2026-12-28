@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from lib.logging import current_traceparent, get_logger
+from lib.web import SUCCESS_CODE, ApiResponse
 
 _logger = get_logger("platform.opcua")
 
@@ -20,16 +21,17 @@ class OpcuaCallFailed(Exception):
     """调用 OPC UA 内部服务失败异常。"""
 
 
-@dataclass(frozen=True)
-class ResolvedNode:
+class ResolvedNode(BaseModel):
     """节点解析结果。"""
+
+    model_config = ConfigDict(frozen=True)
 
     id: uuid.UUID
     is_found: bool
-    identifier: str | None
-    node_id: str | None
-    data_type: str | None
-    is_writable: bool
+    identifier: str | None = None
+    node_id: str | None = None
+    data_type: str | None = None
+    is_writable: bool = False
 
 
 @dataclass(frozen=True)
@@ -40,15 +42,16 @@ class NodeWrite:
     value: object
 
 
-@dataclass(frozen=True)
-class WriteResult:
+class WriteResult(BaseModel):
     """单条节点写值结果。"""
+
+    model_config = ConfigDict(frozen=True)
 
     id: uuid.UUID
     is_written: bool
-    identifier: str | None
-    value: object | None
-    error: str | None
+    identifier: str | None = None
+    value: object | None = None
+    error: str | None = None
 
 
 class NodeWriter(Protocol):
@@ -75,13 +78,21 @@ class OpcuaClient:
     """OPC UA 服务内部端点客户端。"""
 
     def __init__(
-        self, *, base_url: str, service_key: str, timeout_s: float
+        self,
+        *,
+        base_url: str,
+        service_key: str,
+        timeout_s: float,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        """初始化 OPC UA 客户端。Args: base_url, service_key, timeout_s。"""
+        """初始化 OPC UA 客户端。
+
+        Args: base_url, service_key, timeout_s, transport。
+        """
         self._base_url = base_url.rstrip("/")
         self._service_key = service_key
         self._timeout_s = timeout_s
-        self._transport: httpx.AsyncBaseTransport | None = None
+        self._transport = transport
         self._http: httpx.AsyncClient | None = None
 
     async def resolve(
@@ -94,9 +105,8 @@ class OpcuaClient:
             "instance_id": str(instance_id),
             "ids": [str(node_id) for node_id in node_ids],
         }
-        data = await self._post(RESOLVE_PATH, payload, action="resolve")
-        receipt = _receipt(_ResolveData, data, action="resolve")
-        return [_resolved(item) for item in receipt.items]
+        body = await self._post(RESOLVE_PATH, payload, action="resolve")
+        return _receipt(ApiResponse[_ResolveData], body, action="resolve").items
 
     async def write(
         self,
@@ -117,11 +127,10 @@ class OpcuaClient:
                 {"id": str(item.id), "value": item.value} for item in items
             ],
         }
-        data = await self._post(
+        body = await self._post(
             WRITE_PATH, payload, action="write", key=idempotency_key
         )
-        receipt = _receipt(_WriteData, data, action="write")
-        return [_written(item) for item in receipt.items]
+        return _receipt(ApiResponse[_WriteData], body, action="write").items
 
     async def _post(
         self,
@@ -130,16 +139,19 @@ class OpcuaClient:
         *,
         action: str,
         key: str | None = None,
-    ) -> dict[str, Any]:
-        """发送内部请求并解析响应数据。Args: path, payload, action, key。"""
+    ) -> object:
+        """发送内部请求并返回解析后的响应体。
+
+        Args: path, payload, action, key。
+        """
         try:
             client = self._client()
             response = await client.post(
                 path, json=payload, headers=self._headers(key)
             )
             response.raise_for_status()
-            return _envelope_data(response.json())
-        except (httpx.HTTPError, ValidationError, ValueError) as error:
+            return response.json()
+        except (httpx.HTTPError, ValueError) as error:
             _logger.error(
                 "opcua_call_failed",
                 "调用 opcua-server 失败",
@@ -176,11 +188,17 @@ class OpcuaClient:
 
 
 def _receipt[ModelT: BaseModel](
-    model: type[ModelT], data: dict[str, Any], *, action: str
+    envelope_type: type[ApiResponse[ModelT]],
+    body: object,
+    *,
+    action: str,
 ) -> ModelT:
-    """将响应数据校验为回执模型。Args: model, data, action。"""
+    """按统一响应信封校验并提取非空回执载荷。
+
+    Args: envelope_type, body, action。
+    """
     try:
-        return model.model_validate(data)
+        envelope = envelope_type.model_validate(body)
     except ValidationError as error:
         _logger.error(
             "opcua_call_failed",
@@ -189,6 +207,15 @@ def _receipt[ModelT: BaseModel](
             error_type=type(error).__name__,
         )
         raise OpcuaCallFailed("opcua-server 回执格式不对") from error
+    if envelope.code != SUCCESS_CODE or envelope.data is None:
+        _logger.error(
+            "opcua_call_failed",
+            "opcua-server 回执格式不对",
+            action=action,
+            error_type="InvalidEnvelope",
+        )
+        raise OpcuaCallFailed("opcua-server 回执格式不对")
+    return envelope.data
 
 
 def _reason(error: Exception) -> str:
@@ -200,68 +227,13 @@ def _reason(error: Exception) -> str:
     return "opcua-server 不可达"
 
 
-def _envelope_data(body: object) -> dict[str, Any]:
-    """从统一响应信封中提取 data 字段。Args: body。"""
-    return _Envelope.model_validate(body).data
-
-
-class _Envelope(BaseModel):
-    """统一响应信封模型。"""
-
-    data: dict[str, Any]
-
-
-class _ResolvedItem(BaseModel):
-    """节点解析回执项。"""
-
-    id: uuid.UUID
-    is_found: bool
-    identifier: str | None = None
-    node_id: str | None = None
-    data_type: str | None = None
-    is_writable: bool = False
-
-
 class _ResolveData(BaseModel):
     """节点解析回执载荷。"""
 
-    items: list[_ResolvedItem]
-
-
-class _WriteItem(BaseModel):
-    """节点写值回执项。"""
-
-    id: uuid.UUID
-    is_written: bool
-    identifier: str | None = None
-    value: object | None = None
-    error: str | None = None
+    items: list[ResolvedNode]
 
 
 class _WriteData(BaseModel):
     """节点写值回执载荷。"""
 
-    items: list[_WriteItem]
-
-
-def _resolved(item: _ResolvedItem) -> ResolvedNode:
-    """将解析回执项转换为节点定义对象。Args: item。"""
-    return ResolvedNode(
-        id=item.id,
-        is_found=item.is_found,
-        identifier=item.identifier,
-        node_id=item.node_id,
-        data_type=item.data_type,
-        is_writable=item.is_writable,
-    )
-
-
-def _written(item: _WriteItem) -> WriteResult:
-    """将写值回执项转换为写值结果对象。Args: item。"""
-    return WriteResult(
-        id=item.id,
-        is_written=item.is_written,
-        identifier=item.identifier,
-        value=item.value,
-        error=item.error,
-    )
+    items: list[WriteResult]
