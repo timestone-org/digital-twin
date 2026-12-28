@@ -13,7 +13,6 @@ from lib.web import Page, PageParams
 from platform_server.apps.collect.crud import point_crud
 from platform_server.apps.collect.crud.point import (
     DEFAULT_ORDER,
-    SORTABLE,
     PointLookup,
 )
 from platform_server.apps.collect.errors import (
@@ -72,15 +71,9 @@ async def list_points(
     *,
     lookup: PointLookup,
     page: PageParams,
-    sort: str | None,
 ) -> Page[PointOut]:
-    """分页查询采集点位列表。Args: session, lookup, page, sort。"""
-    statement = point_crud.order_by_whitelist(
-        point_crud.build_query(lookup),
-        sort=sort,
-        allowed=dict(SORTABLE),
-        default=DEFAULT_ORDER,
-    )
+    """分页查询采集点位列表。Args: session, lookup, page。"""
+    statement = point_crud.build_query(lookup).order_by(*DEFAULT_ORDER)
     rows, total = await point_crud.list_page(
         session, statement=statement, offset=page.offset, limit=page.size
     )

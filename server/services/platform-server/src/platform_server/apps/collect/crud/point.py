@@ -27,11 +27,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Collection
 
 
-SORTABLE = {  # 允许排序的点位字段映射
-    "code": CollectPoint.code,
-    "name": CollectPoint.name,
-    "created_at": CollectPoint.created_at,
-}
 DEFAULT_ORDER = (  # 点位查询默认稳定排序
     CollectPoint.source_id.asc(),
     CollectPoint.code.asc(),

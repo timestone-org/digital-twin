@@ -86,6 +86,18 @@ def _http_probe_budget(source: CollectSource, bus: CommandBus) -> float | None:
     return max(bus.command_timeout_s, options.timeout_s + HTTP_PROBE_RESERVE_S)
 
 
+def _require_browsable(source: CollectSource) -> None:
+    """校验数据源协议是否支持在线浏览地址空间。Args: source。"""
+    if source.protocol == "modbus_tcp":
+        raise BrowseUnsupported("Modbus TCP 没有可浏览的地址空间")
+    if source.protocol == "s7":
+        raise BrowseUnsupported("西门子 S7 协议不支持在线浏览地址空间")
+    if source.protocol == "http":
+        raise BrowseUnsupported(
+            "HTTP 点位使用 JSON Pointer，不提供地址空间浏览"
+        )
+
+
 async def browse_source(
     session: AsyncSession,
     *,
@@ -95,14 +107,7 @@ async def browse_source(
 ) -> BrowseOut:
     """浏览数据源指定节点的地址空间。Args: session, bus, source_id, request。"""
     source = await source_service.require_source(session, source_id)
-    if source.protocol == "modbus_tcp":
-        raise BrowseUnsupported("Modbus TCP 没有可浏览的地址空间")
-    if source.protocol == "s7":
-        raise BrowseUnsupported("西门子 S7 协议不支持在线浏览地址空间")
-    if source.protocol == "http":
-        raise BrowseUnsupported(
-            "HTTP 点位使用 JSON Pointer，不提供地址空间浏览"
-        )
+    _require_browsable(source)
     resolved = source.id
     await release_read_transaction(session)
     outcome = await bus.browse(
@@ -134,14 +139,7 @@ async def browse_subtree(
     Args: session, bus, source_id, parent。
     """
     source = await source_service.require_source(session, source_id)
-    if source.protocol == "modbus_tcp":
-        raise BrowseUnsupported("Modbus TCP 没有可浏览的地址空间")
-    if source.protocol == "s7":
-        raise BrowseUnsupported("西门子 S7 协议不支持在线浏览地址空间")
-    if source.protocol == "http":
-        raise BrowseUnsupported(
-            "HTTP 点位使用 JSON Pointer，不提供地址空间浏览"
-        )
+    _require_browsable(source)
     resolved = source.id
     await release_read_transaction(session)
     outcome = await bus.browse_subtree(resolved, parent)
