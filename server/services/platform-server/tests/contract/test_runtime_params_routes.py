@@ -1,10 +1,14 @@
 """验证运行参数各域路由清单与权限码声明契约。"""
 
+import asyncio
 from typing import Any
 
 import pytest
 from fastapi.routing import APIRoute
+from pydantic import SecretStr
+from starlette.routing import Match
 
+from platform_server.app import build_app
 from platform_server.apps.collect.catalog import (
     COLLECT_MANAGE,
     COLLECT_VIEW,
@@ -24,7 +28,7 @@ from platform_server.deps import (
     get_session,
     get_settings,
 )
-from platform_server.settings import API_PREFIX
+from platform_server.settings import API_PREFIX, Settings
 
 RUNTIME_PARAMS = f"{API_PREFIX}/runtime-params"  # 默认运行参数路由前缀
 SECTION = f"{RUNTIME_PARAMS}/{{section}}"  # 运行参数分组路径模板
@@ -162,3 +166,92 @@ def test_every_route_keeps_its_expected_tag_and_shared_dependencies() -> None:
             pending.extend(dependency.dependencies)
     assert sessions == {get_session}
     assert settings_deps == {get_settings}
+
+
+_PLACEHOLDER = "route-check"  # 路由装配测试占位配置值
+_PLACEHOLDER_SECRET = SecretStr("x" * 32)  # 路由装配测试占位密钥
+_SAMPLE_UUID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"  # 参数化路由校验用标识
+
+
+def _route_test_settings() -> Settings:
+    """构造用于整应用路由解析校验的占位配置对象。"""
+    return Settings(
+        db_host=_PLACEHOLDER,
+        db_user=_PLACEHOLDER,
+        db_password=SecretStr(_PLACEHOLDER),
+        db_name=_PLACEHOLDER,
+        sqlserver_host=_PLACEHOLDER,
+        sqlserver_user=_PLACEHOLDER,
+        sqlserver_password=SecretStr(_PLACEHOLDER),
+        sqlserver_database=_PLACEHOLDER,
+        redis_host=_PLACEHOLDER,
+        edge_signing_secret=_PLACEHOLDER_SECRET,
+        edge_service_key=_PLACEHOLDER_SECRET,
+        collect_credential_secret=_PLACEHOLDER_SECRET,
+        objectstore_endpoint="http://route-check:9000",
+        objectstore_bucket=_PLACEHOLDER,
+        objectstore_access_key=SecretStr(_PLACEHOLDER),
+        objectstore_secret_key=_PLACEHOLDER_SECRET,
+    )
+
+
+def _first_matched_path(
+    app_routes: list[Any], *, method: str, path: str
+) -> str | None:
+    """按注册顺序返回首个完整匹配指定方法与路径的路由模板。
+
+    Args: app_routes, method, path。
+    """
+    scope = {"type": "http", "method": method, "path": path}
+    for route in app_routes:
+        if isinstance(route, APIRoute):
+            match, _ = route.matches(scope)
+            if match == Match.FULL:
+                return route.path
+            continue
+        original = getattr(route, "original_router", None)
+        nested = getattr(original, "routes", None) or getattr(
+            route, "routes", None
+        )
+        if nested:
+            matched = _first_matched_path(
+                list(nested), method=method, path=path
+            )
+            if matched is not None:
+                return matched
+    return None
+
+
+def test_mounted_app_resolves_runtime_params_before_parameterized_routes() -> (
+    None
+):
+    """验证完整应用挂载后所有运行参数路由均不被参数化资源路径遮蔽。"""
+    app = build_app(_route_test_settings())
+    try:
+        for path, method in CASES:
+            concrete = path.replace("{section}", "sample")
+            matched = _first_matched_path(
+                app.routes, method=method, path=concrete
+            )
+            assert (
+                matched == path
+            ), f"{method} {concrete} 被路由 {matched!r} 遮蔽，预期 {path!r}"
+        assert (
+            _first_matched_path(
+                app.routes,
+                method="GET",
+                path=f"{API_PREFIX}/dataset-tables/{_SAMPLE_UUID}",
+            )
+            == f"{API_PREFIX}/dataset-tables/{{table_id}}"
+        )
+        assert (
+            _first_matched_path(
+                app.routes,
+                method="PUT",
+                path=f"{API_PREFIX}/report-schedules/{_SAMPLE_UUID}",
+            )
+            == f"{API_PREFIX}/report-schedules/{{schedule_id}}"
+        )
+    finally:
+        asyncio.run(app.state.mcp_http_client.aclose())
+        asyncio.run(app.state.container.close())
