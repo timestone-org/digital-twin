@@ -5,7 +5,11 @@ from dataclasses import replace
 from datetime import datetime
 
 from platform_server.apps.hvac.catalog import AC_VIEW
-from platform_server.apps.hvac.datasets import OUTDOOR_METRICS, MetricSpec
+from platform_server.apps.hvac.datasets import (
+    OUTDOOR_METRICS,
+    RAW_MINUTE_METRIC_KEYS,
+    MetricSpec,
+)
 from platform_server.apps.hvac.modeling.curation import curate
 from platform_server.apps.hvac.modeling.features import (
     FEATURE_VERSION,
@@ -20,7 +24,7 @@ from platform_server.apps.hvac.modeling.features import (
 from platform_server.apps.hvac.rooms import RoomUnit
 from platform_server.apps.hvac.schemas.ac_data import TimeWindow
 from platform_server.apps.hvac.services.ac_live_readings import (
-    observation_columns,
+    observation_columns_many,
     original_values,
     raw_readings,
 )
@@ -61,8 +65,13 @@ async def load_prestart_samples[T](
     raw: dict[datetime, dict[str, dict[str, float | None]]] = {
         at: {} for at in moments
     }
+    columns_by_object = await observation_columns_many(
+        reader, [bound.source_object for bound in configuration.units]
+    )
     for bound in configuration.units:
-        columns = await observation_columns(reader, bound.source_object)
+        columns = columns_by_object.get(
+            bound.source_object.lower(), RAW_MINUTE_METRIC_KEYS
+        )
         rows = await reader.before_startups(
             bound.source_object, moments, columns
         )

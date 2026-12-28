@@ -554,14 +554,16 @@ async def test_publication_cannot_write_a_binding_removed_during_read(
     class UnbindingReader(AcSourceReader):
         """在读取元数据时触发解绑的测试读取器。"""
 
-        async def describe(self, source_object: str) -> dict[str, str]:
-            """删除发布配置后查询对象描述。Args: source_object。"""
+        async def describe_many(
+            self, source_objects: Sequence[str]
+        ) -> dict[str, dict[str, str]]:
+            """删除发布配置后批量查询对象描述。Args: source_objects。"""
             response = await context.client.delete(
                 f"{PREFIX}/ac-models/{bound.model_id}/publication",
                 headers=sign(TRAIN_PERMISSIONS),
             )
             assert response.status_code == 204
-            return await super().describe(source_object)
+            return await super().describe_many(source_objects)
 
     outcome = await publish_once(
         context.sessions,

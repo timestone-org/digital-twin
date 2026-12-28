@@ -34,8 +34,20 @@ from platform_server.apps.hvac.services.ac_workflow import (
 )
 from platform_server.apps.hvac.services.sessions import Sessions
 from platform_server.apps.hvac.startup_assessment import has_limits
+from platform_server.apps.modeling.services.jsonshape import as_dict
+from platform_server.apps.modeling.services.workflow_inference import (
+    FrozenRegression,
+)
 
 _MAX_LOSS_MINUTES = 14 * 24 * 60  # 失标预测时长上限（分钟）
+
+
+def _needs_trend(target: FrozenRegression) -> bool:
+    """判断冻结失标版本是否需要五分钟趋势输入。Args: target。"""
+    return (
+        as_dict(target.serving.get("hvac_source")).get("input_mode")
+        == "trend_5m"
+    )
 
 
 def _predicted(
@@ -73,20 +85,20 @@ def _configuration_issue(
 
 
 async def _estimate(
-    targets: WorkflowTargets,
+    config: RoomConfiguration,
+    target: FrozenRegression | None,
     conditions: StartConditions,
     inference: WorkflowInference,
+    *,
+    is_trend_needed: bool,
 ) -> ShutdownLossPredictOut | None:
     """基于目标模型与起始工况估计失标时长。
 
-    Args: targets, conditions, inference。
+    Args: config, target, conditions, inference, is_trend_needed。
     """
-    config, at = targets.configuration, conditions.started_at
-    target = targets.for_group(
-        "hvac_shutdown_loss", list(conditions.running_set)
-    )
     if target is None:
         return None
+    at = conditions.started_at
     fact = instant_compliance(
         conditions,
         units=[bound.unit for bound in config.units],
@@ -94,10 +106,7 @@ async def _estimate(
     )
     if fact == 0:
         return _predicted(at, 0, version_id=target.id)
-    if (
-        targets.needs_loss_trend(conditions.running_set)
-        and conditions.shutdown_trend is None
-    ):
+    if is_trend_needed and conditions.shutdown_trend is None:
         return None
     value = await inference.estimate(target, config, conditions)
     if (
@@ -111,22 +120,20 @@ async def _estimate(
 
 async def _with_live_trend(
     reader: AcSourceReader,
-    targets: WorkflowTargets,
+    config: RoomConfiguration,
     sampled_at: datetime,
     conditions: StartConditions,
+    *,
+    is_trend_needed: bool,
 ) -> StartConditions:
     """按需为推理工况补充关机前变化趋势。
 
-    Args: reader, targets, sampled_at, conditions。
+    Args: reader, config, sampled_at, conditions, is_trend_needed。
     """
     age = conditions.started_at - sampled_at
-    if age > timedelta(minutes=1) or not targets.needs_loss_trend(
-        conditions.running_set
-    ):
+    if age > timedelta(minutes=1) or not is_trend_needed:
         return conditions
-    trend = await read_live_trend(
-        reader, targets.configuration, conditions, sampled_at
-    )
+    trend = await read_live_trend(reader, config, conditions, sampled_at)
     return replace(conditions, shutdown_trend=trend)
 
 
@@ -157,27 +164,41 @@ async def predict_live(
     )
     if conditions is None:
         return None
-    if (
-        resolved.for_group("hvac_shutdown_loss", list(conditions.running_set))
-        is None
-    ):
+    target = resolved.for_group(
+        "hvac_shutdown_loss", list(conditions.running_set)
+    )
+    if target is None:
         return None
     if _configuration_issue(resolved.configuration, conditions.started_at):
         return None
+    is_trend_needed = _needs_trend(target)
     conditions = await _with_live_trend(
-        reader, resolved, snapshot.sampled_at, conditions
+        reader,
+        resolved.configuration,
+        snapshot.sampled_at,
+        conditions,
+        is_trend_needed=is_trend_needed,
     )
-    result = await _estimate(resolved, conditions, inference)
+    result = await _estimate(
+        resolved.configuration,
+        target,
+        conditions,
+        inference,
+        is_trend_needed=is_trend_needed,
+    )
     return result.predicted_loss_minutes if result else None
 
 
 async def _conditions_for_trial(
     reader: AcSourceReader,
-    targets: WorkflowTargets,
+    config: RoomConfiguration,
     payload: ShutdownLossPredictIn,
     end: datetime,
-) -> StartConditions | None:
-    """构造试算所需的起始工况。Args: reader, targets, payload, end。"""
+) -> tuple[StartConditions, datetime | None] | None:
+    """构造试算所需的起始工况及可选实测采样时刻。
+
+    Args: reader, config, payload, end。
+    """
     group = tuple(payload.running_set)
     at = payload.at or end
     if at > end and payload.readings is None:
@@ -189,20 +210,18 @@ async def _conditions_for_trial(
         }
         if not all(
             has_shutdown_readings(readings.get(serial, {}))
-            for serial in targets.configuration.members
+            for serial in config.members
         ):
             return None
-        return StartConditions(at, group, None, readings)
-    live = await fetch_live(reader, targets.configuration.units, at=end)
+        return StartConditions(at, group, None, readings), None
+    live = await fetch_live(reader, config.units, at=end)
     snapshot = ShutdownSnapshot.from_live(live)
     if snapshot is None or snapshot.running_set != group:
         return None
-    conditions = snapshot.for_room(targets.configuration.members, at=at)
+    conditions = snapshot.for_room(config.members, at=at)
     if conditions is None:
         return None
-    return await _with_live_trend(
-        reader, targets, snapshot.sampled_at, conditions
-    )
+    return conditions, snapshot.sampled_at
 
 
 async def predict(
@@ -232,15 +251,32 @@ async def predict(
     issue = _configuration_issue(config, at)
     if issue:
         return issue
-    conditions = await _conditions_for_trial(reader, targets, payload, end)
-    if conditions is None:
+    trial = await _conditions_for_trial(reader, config, payload, end)
+    if trial is None:
         return ShutdownLossPredictOut(status="missing_readings", shutdown_at=at)
-    found = await _estimate(targets, conditions, inference)
+    conditions, sampled_at = trial
+    target = targets.for_group("hvac_shutdown_loss", list(group))
+    is_trend_needed = target is not None and _needs_trend(target)
+    if sampled_at is not None:
+        conditions = await _with_live_trend(
+            reader,
+            config,
+            sampled_at,
+            conditions,
+            is_trend_needed=is_trend_needed,
+        )
+    found = await _estimate(
+        config,
+        target,
+        conditions,
+        inference,
+        is_trend_needed=is_trend_needed,
+    )
     if found is not None:
         return found
     return ShutdownLossPredictOut(
         status="workflow_unavailable",
         shutdown_at=at,
-        is_trend_unavailable=targets.needs_loss_trend(group)
+        is_trend_unavailable=is_trend_needed
         and conditions.shutdown_trend is None,
     )

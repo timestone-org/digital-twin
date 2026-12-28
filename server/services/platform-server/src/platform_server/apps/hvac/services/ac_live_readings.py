@@ -1,6 +1,5 @@
 """提供房间内机组最新实时读数及连续停机时长的读取能力。"""
 
-import math
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
@@ -11,6 +10,7 @@ from lib.utils.timeutils import utcnow
 from platform_server.apps.hvac.datasets import (
     GROUP_TEMPERATURE,
     OUTDOOR_METRICS,
+    RAW_MINUTE_METRIC_KEYS,
     RAW_MINUTE_METRICS,
 )
 from platform_server.apps.hvac.rooms import (
@@ -44,10 +44,10 @@ from platform_server.apps.hvac.services.sessions import Sessions
 LOOKBACK_MINUTES = 15  # 实时读数回看窗口（分钟）
 _MAX_WINDOW_ROWS = 4000  # 单次回看查询最大行数
 
-# 原始测点列名
-_COLUMNS = tuple(metric.key for metric in RAW_MINUTE_METRICS)
-# 室外气象测点列名
-_OUTDOOR_KEYS = tuple(metric.key for metric in OUTDOOR_METRICS)
+_OUTDOOR_KEYS = tuple(  # 室外气象测点列名
+    metric.key for metric in OUTDOOR_METRICS
+)
+_ALL_COLUMNS = (*RAW_MINUTE_METRIC_KEYS, *_OUTDOOR_KEYS)  # 全部观测测点列名
 _CELSIUS_METRICS = frozenset(  # 摄氏温度测点集合
     metric.key
     for metric in RAW_MINUTE_METRICS
@@ -94,14 +94,24 @@ async def fetch_live(
         start=as_of - timedelta(minutes=lookback_minutes),
         end=as_of,
     )
+    columns_by_object = await observation_columns_many(
+        reader, [unit.source_object for unit in units]
+    )
     readings = [
-        await _unit_reading(reader, unit, window=window) for unit in units
+        await _unit_reading(
+            reader,
+            unit,
+            window=window,
+            columns=columns_by_object.get(
+                unit.source_object.lower(), RAW_MINUTE_METRIC_KEYS
+            ),
+        )
+        for unit in units
     ]
     stamps = [
         unit.sampled_at for unit in readings if unit.sampled_at is not None
     ]
     latest = max(stamps, default=as_of)
-    # 只要最新实测落在回看窗内就对齐其下一分钟，适配按批落库的外部 EMS 延迟
     prediction_at = (
         min(as_of, latest + timedelta(minutes=1)) if stamps else as_of
     )
@@ -178,25 +188,30 @@ def _off_minutes(
 
 
 async def _unit_reading(
-    reader: AcSourceReader, bound: BoundUnit, *, window: TimeWindow
+    reader: AcSourceReader,
+    bound: BoundUnit,
+    *,
+    window: TimeWindow,
+    columns: Sequence[str],
 ) -> LiveUnitReadingOut:
     """读取单台机组在窗口内的最新有效读数。
 
-    Args: reader, bound, window。
+    Args: reader, bound, window, columns。
     """
     rows = await reader.fetch_samples(
         source_object=bound.source_object,
-        columns=await observation_columns(reader, bound.source_object),
+        columns=columns,
         window=window,
         row_limit=_MAX_WINDOW_ROWS,
     )
     latest = rows[-1] if rows else None
+    latest_values = numeric_values(latest) if latest else None
     raw = (
-        LiveReadingValuesOut.model_validate(original_values(latest))
-        if latest
+        LiveReadingValuesOut.model_validate(_original_from(latest_values))
+        if latest_values is not None
         else None
     )
-    found = _last_usable(rows)
+    found = _last_usable(rows, latest_values=latest_values)
     if found is None:
         return _unknown(bound.unit.serial).model_copy(
             update={
@@ -213,9 +228,7 @@ async def _unit_reading(
         raw_values=raw,
         is_running=(
             running_state(values)
-            if frequency is not None
-            and math.isfinite(frequency)
-            and frequency >= 0
+            if frequency is not None and frequency >= 0
             else None
         ),
         readings=_values_out(values),
@@ -224,12 +237,22 @@ async def _unit_reading(
 
 def _last_usable(
     rows: Sequence[SourceRow],
+    *,
+    latest_values: dict[str, float | None] | None = None,
 ) -> tuple[SourceRow, dict[str, float | None]] | None:
     """返回窗口内最后一条有效观测行及其数值读数。
 
-    Args: rows。
+    Args: rows, latest_values。
     """
-    for row in reversed(rows):
+    if not rows:
+        return None
+    if latest_values is not None:
+        if not is_zeroed_row(latest_values):
+            return rows[-1], latest_values
+        candidates = rows[:-1]
+    else:
+        candidates = rows
+    for row in reversed(candidates):
         values = numeric_values(row)
         if not is_zeroed_row(values):
             return row, values
@@ -249,6 +272,15 @@ def _unknown(serial: str) -> LiveUnitReadingOut:
     )
 
 
+def _observation_columns(described: Mapping[str, str]) -> tuple[str, ...]:
+    """根据已探测的列结构组装观测列名列表。Args: described。"""
+    present = {key.lower() for key in described}
+    return (
+        *RAW_MINUTE_METRIC_KEYS,
+        *(key for key in _OUTDOOR_KEYS if key in present),
+    )
+
+
 async def observation_columns(
     reader: AcSourceReader, source_object: str
 ) -> tuple[str, ...]:
@@ -256,18 +288,32 @@ async def observation_columns(
 
     Args: reader, source_object。
     """
-    present = {key.lower() for key in await reader.describe(source_object)}
-    return (*_COLUMNS, *(key for key in _OUTDOOR_KEYS if key in present))
+    return _observation_columns(await reader.describe(source_object))
+
+
+async def observation_columns_many(
+    reader: AcSourceReader, source_objects: Sequence[str]
+) -> dict[str, tuple[str, ...]]:
+    """批量获取多个数据源对象实际支持的观测列名映射。
+
+    Args: reader, source_objects。
+    """
+    described = await reader.describe_many(source_objects)
+    return {
+        key: _observation_columns(columns) for key, columns in described.items()
+    }
+
+
+def _original_from(
+    values: Mapping[str, float | None],
+) -> dict[str, float | None]:
+    """从已收敛数值映射中提取原始观测读数。Args: values。"""
+    return {key: values.get(key) for key in _ALL_COLUMNS}
 
 
 def original_values(row: SourceRow) -> dict[str, float | None]:
     """提取单行原始观测数据中的有限数值读数。Args: row。"""
-    values = numeric_values(row)
-    return {
-        key: value if value is not None and math.isfinite(value) else None
-        for key in (*_COLUMNS, *_OUTDOOR_KEYS)
-        for value in (values.get(key),)
-    }
+    return _original_from(numeric_values(row))
 
 
 def raw_readings(row: SourceRow) -> dict[str, float | None]:
@@ -275,7 +321,7 @@ def raw_readings(row: SourceRow) -> dict[str, float | None]:
     values = numeric_values(row)
     if is_zeroed_row(values):
         return {}
-    return {key: _reading(values, key) for key in (*_COLUMNS, *_OUTDOOR_KEYS)}
+    return {key: _reading(values, key) for key in _ALL_COLUMNS}
 
 
 def _values_out(values: Mapping[str, float | None]) -> LiveReadingValuesOut:
@@ -284,7 +330,7 @@ def _values_out(values: Mapping[str, float | None]) -> LiveReadingValuesOut:
     Args: values。
     """
     return LiveReadingValuesOut.model_validate(
-        {key: _reading(values, key) for key in (*_COLUMNS, *_OUTDOOR_KEYS)}
+        {key: _reading(values, key) for key in _ALL_COLUMNS}
     )
 
 
@@ -294,7 +340,7 @@ def _reading(values: Mapping[str, float | None], metric: str) -> float | None:
     Args: values, metric。
     """
     value = values.get(metric)
-    if value is None or not math.isfinite(value):
+    if value is None:
         return None
     if metric in _CELSIUS_METRICS and not is_plausible_celsius(value):
         return None

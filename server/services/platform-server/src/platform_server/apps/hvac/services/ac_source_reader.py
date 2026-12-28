@@ -192,12 +192,24 @@ class AcSourceReader:
 
     async def describe(self, source_object: str) -> dict[str, str]:
         """查询指定对象的列名与数据类型映射。Args: source_object。"""
+        described = await self.describe_many([source_object])
+        return described.get(source_object.lower(), {})
+
+    async def describe_many(
+        self, source_objects: Sequence[str]
+    ) -> dict[str, dict[str, str]]:
+        """批量查询去重对象的列名与数据类型映射。Args: source_objects。"""
+        unique: dict[str, str] = {}
+        for name in source_objects:
+            unique.setdefault(name.lower(), name)
+        if not unique:
+            return {}
         try:
-            found = await self._source.describe_columns([source_object])
+            found = await self._source.describe_columns(list(unique.values()))
         except DependencyUnavailable as error:
             raise SourceUnavailable(_UNAVAILABLE) from error
         lowered = {name.lower(): columns for name, columns in found.items()}
-        return lowered.get(source_object.lower(), {})
+        return {key: lowered.get(key, {}) for key in unique}
 
     async def fetch_extent(self, source_object: str) -> SourceExtent | None:
         """读取数据对象的时间跨度。Args: source_object。"""

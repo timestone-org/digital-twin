@@ -165,6 +165,13 @@ RAW_MINUTE_METRICS: tuple[MetricSpec, ...] = (  # 原始分钟级指标目录
     ),
 )
 
+RAW_MINUTE_METRIC_KEYS: tuple[str, ...] = tuple(  # 原始分钟级指标键有序元组
+    metric.key for metric in RAW_MINUTE_METRICS
+)
+RAW_MINUTE_METRIC_KEY_SET: frozenset[str] = frozenset(  # 原始分钟级指标键集合
+    RAW_MINUTE_METRIC_KEYS
+)
+
 OUTDOOR_METRICS = (  # 可选的共享气象站指标
     MetricSpec("outdoor_temp", "室外温度", UNIT_CELSIUS, GROUP_TEMPERATURE),
     MetricSpec(

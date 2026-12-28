@@ -4,7 +4,7 @@ import asyncio
 import json
 import math
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from hashlib import sha256
 from typing import Literal
@@ -33,6 +33,7 @@ from platform_server.apps.hvac.prediction_modes import (
     require_shutdown,
     require_startup,
 )
+from platform_server.apps.hvac.rooms import RoomUnit
 from platform_server.apps.hvac.schemas.ac_workflow_binding import (
     AcWorkflowBindingAssessmentOut,
     AcWorkflowBindingIn,
@@ -76,6 +77,7 @@ _TARGETS = {  # 工作流类型到预测目标列名的映射
 _TIMEOUT_S = 8.0  # 单次工作流推理超时秒数
 _logger = get_logger("platform.hvac.workflow")
 type _Scope = tuple[WorkflowKind, tuple[str, ...]]
+type _InputMode = Literal["snapshot", "trend_5m"]
 
 
 class _Source(BaseModel):
@@ -90,10 +92,81 @@ class _Source(BaseModel):
     precomputed_batch_logic_version: int | None = None
     configuration_fingerprint: str
     feature_version: int
-    input_mode: Literal["snapshot", "trend_5m"] = "snapshot"
+    input_mode: _InputMode = "snapshot"
     training_window_start: datetime | None = None
     training_window_end: datetime | None = None
     training_sample_count: int | None = None
+
+
+@dataclass(frozen=True)
+class _ValidationContext:
+    """单次请求内复用的工作流校验上下文。"""
+
+    configuration: RoomConfiguration
+    fingerprint: str
+    bound_serials: frozenset[str]
+    sorted_units: tuple[RoomUnit, ...]
+    _allowed: dict[tuple[WorkflowKind, _InputMode], frozenset[str]] = field(
+        default_factory=dict[tuple[WorkflowKind, _InputMode], frozenset[str]],
+        init=False,
+        repr=False,
+        compare=False,
+    )
+
+    @classmethod
+    def from_configuration(
+        cls,
+        configuration: RoomConfiguration,
+        *,
+        fingerprint: str | None = None,
+    ) -> "_ValidationContext":
+        """基于房间配置预计算指纹与机组元数据。
+
+        Args: configuration, fingerprint。
+        """
+        sorted_units = tuple(
+            sorted(
+                (bound.unit for bound in configuration.units),
+                key=lambda unit: unit.serial,
+            )
+        )
+        return cls(
+            configuration=configuration,
+            fingerprint=(
+                fingerprint
+                if fingerprint is not None
+                else configuration.fingerprint()
+            ),
+            bound_serials=frozenset(
+                bound.unit.serial for bound in configuration.units
+            ),
+            sorted_units=sorted_units,
+        )
+
+    def allowed_columns(
+        self, kind: WorkflowKind, input_mode: _InputMode
+    ) -> frozenset[str]:
+        """按工作流用途与输入模式获取允许的入口列集合。
+
+        Args: kind, input_mode。
+        """
+        if input_mode == "trend_5m" and kind != "hvac_shutdown_loss":
+            raise ModelConfigInvalid("五分钟趋势只适用于首次失标预测")
+        key = (kind, input_mode)
+        cached = self._allowed.get(key)
+        if cached is not None:
+            return cached
+        allowed = set(feature_names(self.sorted_units))
+        if kind == "hvac_startup":
+            allowed.add("instant_compliance")
+            allowed.update(metric.key for metric in OUTDOOR_METRICS)
+            allowed.update(startup_raw_columns(self.sorted_units))
+            allowed.update(WINDOW_COLUMNS)
+        if input_mode == "trend_5m":
+            allowed.update(TREND_COLUMNS)
+        frozen = frozenset(allowed)
+        self._allowed[key] = frozen
+        return frozen
 
 
 @dataclass(frozen=True)
@@ -268,12 +341,15 @@ async def list_bindings(
     versions = await regressions_by_id(
         session, {item.model_version_id for item in items}
     )
+    context = _ValidationContext.from_configuration(configuration)
+    serving = _serving_groups(model)
     return [
         _assessed_binding(
             item,
             versions.get(item.model_version_id),
             model,
-            configuration,
+            context,
+            serving,
             should_show_metadata=should_show_metadata,
         )
         for item in items
@@ -284,19 +360,18 @@ def _assessed_binding(
     item: AcWorkflowBindingIn,
     version: FrozenRegression | None,
     model: AcModel,
-    configuration: RoomConfiguration,
+    context: _ValidationContext,
+    serving: set[tuple[str, ...]],
     *,
     should_show_metadata: bool,
 ) -> AcWorkflowBindingOut:
     """评估单条工作流绑定的适用性及可选元数据。
 
-    Args: item, version, model, configuration, should_show_metadata。
+    Args: item, version, model, context, serving, should_show_metadata。
     """
     reason = None
     try:
-        _validated_version(
-            version, item, model, configuration, _serving_groups(model)
-        )
+        _validated_version(version, item, model, context, serving)
     except ModelConfigInvalid as error:
         reason = error.message
     metadata = version if should_show_metadata else None
@@ -328,12 +403,13 @@ async def list_candidates(
         timezone=timezone,
         rules=ExtractionRules(),
     )
+    context = _ValidationContext.from_configuration(configuration)
     candidates = regressions_for_scope(
         session,
         "hvac_source",
         {
             "room_id": str(model.room_id),
-            "configuration_fingerprint": configuration.fingerprint(),
+            "configuration_fingerprint": context.fingerprint,
             "feature_version": FEATURE_VERSION,
         },
     )
@@ -349,7 +425,7 @@ async def list_candidates(
                 model_version_id=row.id,
             )
             _check_binding_scope(item, model.prediction_mode, serving)
-            _validate_source(row, item, model, configuration)
+            _validate_source(row, item, model, context, parsed_source=source)
         except (ModelConfigInvalid, ValidationError):
             continue
         result.append(_candidate_out(row, item))
@@ -403,13 +479,15 @@ async def save_bindings_with_context(
     version_ids = {item.model_version_id for item in payload.bindings}
     await lock_regressions(session, version_ids)
     versions = await regressions_by_id(session, version_ids)
-    for item in payload.bindings:
-        _require_version_source(
-            versions.get(item.model_version_id),
-            item,
-            model,
-            configuration,
-        )
+    if payload.bindings:
+        context = _ValidationContext.from_configuration(configuration)
+        for item in payload.bindings:
+            _require_version_source(
+                versions.get(item.model_version_id),
+                item,
+                model,
+                context,
+            )
     await workflow_binding.replace(
         session,
         model_id,
@@ -477,14 +555,23 @@ async def adopt_version(
         running_set=source.running_set,
         model_version_id=version.id,
     )
+    snapshot, fingerprint = configuration.snapshot_and_fingerprint()
+    context = _ValidationContext.from_configuration(
+        configuration, fingerprint=fingerprint
+    )
     _validated_version(
-        version, item, model, configuration, _serving_groups(model)
+        version,
+        item,
+        model,
+        context,
+        _serving_groups(model),
+        parsed_source=source,
     )
     await session.merge(_write_binding(model.id, item, actor))
     model.status = "ready"
     model.error = None
     model.trained_at = version.created_at
-    model.configuration_snapshot = configuration.snapshot()
+    model.configuration_snapshot = snapshot
     model.feature_version = source.feature_version
     if source.kind == "hvac_startup":
         apply_startup_evidence(model, version)
@@ -580,13 +667,14 @@ async def _room_targets(
     versions = await regressions_by_id(
         session, {item.model_version_id for item in bindings}
     )
+    context = _ValidationContext.from_configuration(resolved_config)
     for item in bindings:
         try:
             resolved[_scope(item)] = _validated_version(
                 versions.get(item.model_version_id),
                 item,
                 model,
-                resolved_config,
+                context,
                 serving,
             )
         except ModelConfigInvalid:
@@ -598,17 +686,19 @@ def _require_version_source(
     version: FrozenRegression | None,
     item: AcWorkflowBindingIn,
     model: AcModel,
-    configuration: RoomConfiguration,
+    context: _ValidationContext,
+    *,
+    parsed_source: _Source | None = None,
 ) -> FrozenRegression:
     """校验版本可用性及其空调训练来源与当前房间配置兼容。
 
-    Args: version, item, model, configuration。
+    Args: version, item, model, context, parsed_source。
     """
     if version is None:
         raise ModelConfigInvalid(
             "固定版本已归档、未发布或推理制品不可用，请选择可用版本"
         )
-    _validate_source(version, item, model, configuration)
+    _validate_source(version, item, model, context, parsed_source=parsed_source)
     return version
 
 
@@ -616,26 +706,32 @@ def _validated_version(
     version: FrozenRegression | None,
     item: AcWorkflowBindingIn,
     model: AcModel,
-    configuration: RoomConfiguration,
+    context: _ValidationContext,
     serving: set[tuple[str, ...]],
+    *,
+    parsed_source: _Source | None = None,
 ) -> FrozenRegression:
     """校验绑定及其目标版本是否可用于当前模型。
 
-    Args: version, item, model, configuration, serving。
+    Args: version, item, model, context, serving, parsed_source。
     """
     _check_binding_scope(item, model.prediction_mode, serving)
-    return _require_version_source(version, item, model, configuration)
+    return _require_version_source(
+        version, item, model, context, parsed_source=parsed_source
+    )
 
 
 def _validate_source(
     version: FrozenRegression,
     item: AcWorkflowBindingIn,
     model: AcModel,
-    configuration: RoomConfiguration,
+    context: _ValidationContext,
+    *,
+    parsed_source: _Source | None = None,
 ) -> None:
     """校验工作流版本的训练来源与房间配置兼容性。
 
-    Args: version, item, model, configuration。
+    Args: version, item, model, context, parsed_source。
     """
     if any(
         as_dict(step).get("operator") == "hvac_startup_model"
@@ -646,12 +742,14 @@ def _validate_source(
         raise ModelConfigInvalid("提前关机建议已停用，请选择首次失标工作流版本")
     if version.target_key != _TARGETS[item.kind]:
         raise ModelConfigInvalid("模型的预测目标与空调用途不一致")
-    try:
-        source = _Source.model_validate(version.serving.get("hvac_source"))
-    except ValidationError as error:
-        raise ModelConfigInvalid(
-            "模型版本没有可核对的空调工作流训练来源"
-        ) from error
+    source = parsed_source
+    if source is None:
+        try:
+            source = _Source.model_validate(version.serving.get("hvac_source"))
+        except ValidationError as error:
+            raise ModelConfigInvalid(
+                "模型版本没有可核对的空调工作流训练来源"
+            ) from error
     if (
         source.room_id != model.room_id
         or source.kind != item.kind
@@ -661,38 +759,23 @@ def _validate_source(
         raise ModelConfigInvalid("房间、运行组合或用途与训练来源不匹配")
     if source.feature_version != FEATURE_VERSION:
         raise ModelConfigInvalid("工作流特征版本已过期，请重新训练")
-    if source.configuration_fingerprint != configuration.fingerprint():
+    if source.configuration_fingerprint != context.fingerprint:
         raise ModelConfigInvalid(
             "房间成员、数据源、达标范围或时区已变化，请按当前配置重新训练"
         )
-    if not set(_scope(item)[1]) <= {
-        bound.unit.serial for bound in configuration.units
-    }:
+    if not set(_scope(item)[1]) <= context.bound_serials:
         raise ModelConfigInvalid("预测范围内的机组必须具有房间内的数据源绑定")
-    _validate_columns(version, source, configuration)
+    _validate_columns(version, source, context)
 
 
 def _validate_columns(
-    version: FrozenRegression, source: _Source, configuration: RoomConfiguration
+    version: FrozenRegression, source: _Source, context: _ValidationContext
 ) -> None:
     """校验模型版本的输入列是否符合空调读数规范。
 
-    Args: version, source, configuration。
+    Args: version, source, context。
     """
-    units = sorted(
-        (unit.unit for unit in configuration.units),
-        key=lambda unit: unit.serial,
-    )
-    allowed = set(feature_names(units))
-    if source.kind == "hvac_startup":
-        allowed.add("instant_compliance")
-        allowed.update(metric.key for metric in OUTDOOR_METRICS)
-        allowed.update(startup_raw_columns(units))
-        allowed.update(WINDOW_COLUMNS)
-    if source.input_mode == "trend_5m":
-        if source.kind != "hvac_shutdown_loss":
-            raise ModelConfigInvalid("五分钟趋势只适用于首次失标预测")
-        allowed.update(TREND_COLUMNS)
+    allowed = context.allowed_columns(source.kind, source.input_mode)
     columns = version.columns
     if (
         not columns

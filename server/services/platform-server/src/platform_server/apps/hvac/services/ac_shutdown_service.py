@@ -45,7 +45,7 @@ from platform_server.apps.hvac.services.ac_shutdown_rules import (
     ShutdownExtractionRules,
     restore_shutdown_configuration,
     shutdown_fingerprint,
-    shutdown_snapshot,
+    shutdown_snapshot_and_fingerprint,
 )
 from platform_server.apps.hvac.services.ac_source_reader import AcSourceReader
 from platform_server.apps.hvac.services.ac_startup_extract import (
@@ -207,10 +207,17 @@ def _new_shutdown_batch(
     rules: ShutdownExtractionRules,
     shards: int,
 ) -> AcShutdownBatch:
+    """构造初始运行中的关机抽取批次实体。
+
+    Args: room_id, configuration, window, rules, shards。
+    """
+    snapshot, fingerprint = shutdown_snapshot_and_fingerprint(
+        configuration, rules
+    )
     return AcShutdownBatch(
         room_id=room_id,
-        params_fingerprint=shutdown_fingerprint(configuration, rules),
-        configuration_snapshot=shutdown_snapshot(configuration, rules),
+        params_fingerprint=fingerprint,
+        configuration_snapshot=snapshot,
         logic_version=SHUTDOWN_LOGIC_VERSION,
         window_start=window.start,
         window_end=window.end,
