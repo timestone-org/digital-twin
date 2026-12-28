@@ -527,8 +527,7 @@ async def apply_db_binding_remap(
         row = by_id.get(binding_id)
         if row is not None:
             row.compute_json = next_compute
-            if hasattr(row, "_sa_instance_state"):
-                flag_modified(row, "compute_json")
+            flag_modified(row, "compute_json")
     await session.flush()
 
 

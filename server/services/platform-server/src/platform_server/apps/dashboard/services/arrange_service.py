@@ -20,7 +20,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
     locked_dashboard,
     require_dashboard,
-    require_version,
+    require_expected_version,
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
@@ -569,8 +569,8 @@ async def arrange_nodes(
         if payload.is_dry_run
         else await locked_dashboard(session, dashboard_id)
     )
-    if not payload.is_dry_run and payload.expected_version is not None:
-        require_version(dashboard, payload.expected_version)
+    if not payload.is_dry_run:
+        require_expected_version(dashboard, payload.expected_version)
     state = (
         DashboardState(
             nodes=await node_crud.list_by_dashboard(session, dashboard.id),

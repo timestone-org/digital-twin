@@ -26,7 +26,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
     locked_dashboard,
     require_dashboard,
-    require_version,
+    require_expected_version,
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
@@ -468,8 +468,7 @@ async def _load_align_target(
         node, next_config = _validate_twin2d_scene(raw_node)
         return dashboard, None, node, next_config
     dashboard = await locked_dashboard(session, dashboard_id)
-    if payload.expected_version is not None:
-        require_version(dashboard, payload.expected_version)
+    require_expected_version(dashboard, payload.expected_version)
     state = await load_state(session, dashboard.id)
     raw_node = next(
         (item for item in state.nodes if item.id == payload.node_id), None
@@ -546,8 +545,7 @@ async def _persist_align_changes(
         created_by=caller_id,
     )
     node.config_json = next_config
-    if hasattr(node, "_sa_instance_state"):
-        flag_modified(node, "config_json")
+    flag_modified(node, "config_json")
     bump_version(dashboard)
     await session.flush()
     return dashboard.row_version

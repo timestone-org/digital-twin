@@ -176,7 +176,6 @@ async def public_tokens_of(
         select(Dashboard.id, Dashboard.public_token).where(
             Dashboard.id.in_(sorted(dashboard_ids)),
             Dashboard.is_public.is_(True),
-            Dashboard.public_token.is_not(None),
         )
     )
     return {

@@ -263,7 +263,7 @@ async def _apply_targets(
         if different or is_config_changed or remap_plan.has_changes:
             changed.append(node.id)
         node.config_json = config
-        if is_config_changed and hasattr(node, "_sa_instance_state"):
+        if is_config_changed:
             flag_modified(node, "config_json")
         for key, value in shape.items():
             setattr(node, _GEOMETRY[key], value)

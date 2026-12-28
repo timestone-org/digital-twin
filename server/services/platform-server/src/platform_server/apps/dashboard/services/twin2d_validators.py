@@ -544,7 +544,7 @@ def merge_prim_patch(
         else _PRIM_COMMON_KEYS | _PRIM_EXTRA_KEYS.get(prim_kind, frozenset())
     )
     for key, value in patch.items():
-        if key in FORBIDDEN_KEYS or key not in allowed:
+        if key not in allowed:
             fail_twin2d(
                 f"{path}.{key}", "invalid_edit", f"图元不支持修改字段 {key}"
             )

@@ -105,7 +105,7 @@ async def list_snapshots(
     page = rows[:clamped]
     return SnapshotListOut(
         items=[_to_summary(row) for row in page],
-        next_cursor=page[-1].id if has_more and page else None,
+        next_cursor=page[-1].id if has_more else None,
         has_more=has_more,
     )
 

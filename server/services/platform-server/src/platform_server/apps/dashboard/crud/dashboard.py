@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.db import CrudBase
@@ -75,10 +75,7 @@ class DashboardCrud(CrudBase[Dashboard]):
             .join(DashboardProject, DashboardProject.id == Dashboard.project_id)
             .where(
                 Dashboard.id.in_(dashboard_ids),
-                or_(
-                    Dashboard.is_public.is_not(True),
-                    Dashboard.public_token.is_(None),
-                ),
+                Dashboard.is_public.is_not(True),
             )
             .order_by(DashboardProject.name, *DEFAULT_ORDER)
         )

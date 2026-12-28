@@ -30,7 +30,7 @@ from platform_server.apps.dashboard.services.dashboard_service import (
     bump_version,
     locked_dashboard,
     require_dashboard,
-    require_version,
+    require_expected_version,
 )
 from platform_server.apps.dashboard.services.state import (
     DashboardState,
@@ -618,8 +618,7 @@ async def _load_pipe_target(
         node, previous_config, next_config = _validate_pipe_node(raw_node)
         return dashboard, None, node, previous_config, next_config
     dashboard = await locked_dashboard(session, dashboard_id)
-    if payload.expected_version is not None:
-        require_version(dashboard, payload.expected_version)
+    require_expected_version(dashboard, payload.expected_version)
     state = await load_state(session, dashboard.id)
     raw_node = next(
         (item for item in state.nodes if item.id == payload.node_id), None
@@ -657,8 +656,7 @@ async def _persist_pipe_changes(
         created_by=caller_id,
     )
     node.config_json = next_config
-    if hasattr(node, "_sa_instance_state"):
-        flag_modified(node, "config_json")
+    flag_modified(node, "config_json")
     if remap_plan.has_changes:
         await apply_db_binding_remap(session, node_bindings, remap_plan)
     bump_version(dashboard)
