@@ -2,7 +2,6 @@
 
 import uuid
 from typing import Any
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -24,7 +23,7 @@ from integration.dataset_helpers import (
 )
 from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
-from platform_server.apps.dataset.crud import record_crud, table_crud
+from platform_server.apps.dataset.crud import record_crud
 from platform_server.apps.dataset.models import DatasetRecord
 
 pytestmark = pytest.mark.requires_postgres
@@ -391,14 +390,13 @@ async def test_a_retention_beyond_a_century_is_refused(
 
 
 async def test_a_code_taken_by_a_concurrent_create_is_still_a_conflict(
-    app_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    app_client: httpx.AsyncClient,
 ) -> None:
     """验证并发创建台账触发唯一约束时仍返回冲突状态。
 
-    Args: app_client, monkeypatch。
+    Args: app_client。
     """
     await create_table(app_client)
-    monkeypatch.setattr(table_crud, "get_by_code", AsyncMock(return_value=None))
 
     response = await app_client.post(TABLES, json=table_body())
 

@@ -118,25 +118,29 @@ async def create_column(
     """
     await formula_crud.lock_definitions(session, is_editing_library=False)
     table = await require_table(session, table_id, lock="reference")
-    if await column_crud.get_by_key(session, table.id, payload.key) is not None:
+    columns = await column_crud.list_by_table(session, table.id)
+    if any(existing.key == payload.key for existing in columns):
         raise DatasetColumnKeyTaken(f"这张台账下已有同名列：{payload.key}")
     point = check_point_binding(
         source=payload.source, node_key=payload.node_key
     )
     check_formula_present(source=payload.source, formula=payload.formula)
-    deps = await compile_for_save(
-        session,
-        columns=await column_crud.list_by_table(session, table.id),
-        draft=ColumnDraft(
-            key=payload.key,
-            name=payload.name,
-            source=payload.source,
-            formula=payload.formula,
-        ),
+    draft = ColumnDraft(
+        key=payload.key,
+        name=payload.name,
+        source=payload.source,
+        formula=payload.formula,
     )
-    column = _new_column(
-        table.id, payload, await _order_of(session, payload, table.id), deps
+    has_existing_formulas = any(
+        existing.source == "formula" and bool(existing.formula)
+        for existing in columns
     )
+    deps = (
+        await compile_for_save(session, columns=columns, draft=draft)
+        if draft.is_formula or has_existing_formulas
+        else None
+    )
+    column = _new_column(table.id, payload, _order_of(payload, columns), deps)
     if payload.source == "point" and payload.node_key is not None:
         await lock_point_references(session, [payload.node_key])
     await check_point_aggregate(session, point, payload.agg)
@@ -176,10 +180,14 @@ async def update_column(
     point = check_point_binding(source=source, node_key=node_key)
     draft = _merged_draft(column, changes, source)
     check_formula_present(source=source, formula=draft.formula)
-    column.formula_deps = await compile_for_save(
-        session,
-        columns=await column_crud.list_by_table(session, column.table_id),
-        draft=draft,
+    column.formula_deps = (
+        await compile_for_save(
+            session,
+            columns=await column_crud.list_by_table(session, column.table_id),
+            draft=draft,
+        )
+        if draft.is_formula
+        else None
     )
     await _lock_binding_change(session, column, source, node_key)
     agg = as_agg_func(changes.get("agg", column.agg))
@@ -230,26 +238,27 @@ async def delete_column(
     column = await require_column(
         session, table_id=table.id, column_id=column_id, should_lock=True
     )
-    dependents = await column_crud.dependents_of(
-        session, table_id=table.id, key=column.key
-    )
-    external = await column_crud.external_dependents_of(
-        session, table=table, key=column.key
-    )
-    details = (
-        *(_dependent_detail(item) for item in dependents),
-        *(_external_detail(item, owner) for item, owner in external),
-    )
-    if details and not is_forced:
-        raise DatasetColumnInUse(
-            f"还有 {len(details)} 列的公式引用着这一列，请先改公式",
-            details=details,
+    if not is_forced:
+        dependents = await column_crud.dependents_of(
+            session, table_id=table.id, key=column.key
         )
+        external = await column_crud.external_dependents_of(
+            session, table=table, key=column.key
+        )
+        details = (
+            *(_dependent_detail(item) for item in dependents),
+            *(_external_detail(item, owner) for item, owner in external),
+        )
+        if details:
+            raise DatasetColumnInUse(
+                f"还有 {len(details)} 列的公式引用着这一列，请先改公式",
+                details=details,
+            )
     _logger.info(
         "dataset_column_deleted",
         "台账列已删除",
         column_id=str(column.id),
-        dependent_count=len(details),
+        dependent_count=None if is_forced else 0,
         is_forced=is_forced,
     )
     await column_crud.delete(session, column)
@@ -269,7 +278,8 @@ async def reorder_columns(
     ranks = {
         column_id: rank for rank, column_id in enumerate(payload.column_ids)
     }
-    for column in await column_crud.list_by_table(session, table.id):
+    columns = await column_crud.list_by_table(session, table.id)
+    for column in columns:
         rank = ranks.get(column.id)
         if rank is not None:
             column.order_index = rank
@@ -280,7 +290,12 @@ async def reorder_columns(
         table_id=str(table.id),
         column_count=len(ranks),
     )
-    return await list_columns(session, table_id=table.id)
+    ordered = (
+        sorted(columns, key=lambda column: column.order_index)
+        if len({column.order_index for column in columns}) == len(columns)
+        else await column_crud.list_by_table(session, table.id)
+    )
+    return [to_column_out(column) for column in ordered]
 
 
 async def require_column(
@@ -304,16 +319,14 @@ async def require_column(
     return column
 
 
-async def _order_of(
-    session: AsyncSession, payload: ColumnCreateIn, table_id: uuid.UUID
-) -> int:
+def _order_of(payload: ColumnCreateIn, columns: Sequence[DatasetColumn]) -> int:
     """确定新列应使用的展示序号。
 
-    Args: session, payload, table_id。
+    Args: payload, columns。
     """
     if payload.order_index is not None:
         return payload.order_index
-    return await column_crud.next_order_index(session, table_id)
+    return max((column.order_index for column in columns), default=-1) + 1
 
 
 def _new_column(

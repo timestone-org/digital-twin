@@ -430,7 +430,9 @@ async def test_a_key_taken_by_a_concurrent_create_is_still_a_conflict(
     """验证并发创建相同列键时会返回冲突错误。Args: app_client, monkeypatch。"""
     table = await create_table(app_client)
     await create_column(app_client, table["id"])
-    monkeypatch.setattr(column_crud, "get_by_key", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        column_crud, "list_by_table", AsyncMock(return_value=[])
+    )
 
     response = await app_client.post(
         columns_url(table["id"]), json=column_body()

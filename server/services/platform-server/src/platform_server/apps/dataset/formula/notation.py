@@ -12,7 +12,11 @@ from platform_server.apps.dataset.formula.parser import (
     const_value,
     name_ref,
 )
-from platform_server.apps.dataset.formula.refs import ExternalRef, ParsedFormula
+from platform_server.apps.dataset.formula.refs import (
+    ExternalRef,
+    ParsedFormula,
+    WindowSpecKey,
+)
 from platform_server.apps.dataset.formula.signatures import (
     ALL_FUNCS,
     PREV_FUNC,
@@ -368,7 +372,7 @@ class _Builder:
         Args: name, node。
         """
         key = self._parsed.placeholders[name_ref(node.args[0])]
-        spec = _window_of(name, node)
+        spec = _window_of(name, node, self._parsed.window_specs)
         return {
             "t": "agg",
             "sym": _AGG_SYMBOLS[name],
@@ -379,16 +383,27 @@ class _Builder:
         }
 
 
-def _window_of(name: str, node: ast.Call) -> WindowSpec | None:
+def _window_of(
+    name: str,
+    node: ast.Call,
+    window_specs: Mapping[WindowSpecKey, WindowSpec] | None = None,
+) -> WindowSpec | None:
     """解析聚合调用的时间窗规格。
 
-    Args: name, node。
+    Args: name, node, window_specs。
     """
     if name not in WINDOW_FUNCS:
         return None
     literal = str(const_value(node.args[1]))
+    step: object = (
+        const_value(node.args[2]) if name == "SUM_COMPLETE_OVER" else None
+    )
+    if window_specs is not None:
+        cached = window_specs.get((name, literal, step))
+        if cached is not None:
+            return cached
     if name == "SUM_COMPLETE_OVER":
-        return parse_complete_window(literal, const_value(node.args[2]))
+        return parse_complete_window(literal, step)
     return parse_window(literal)
 
 

@@ -41,6 +41,7 @@ from platform_server.apps.dataset.formula.values import (
     truthy,
 )
 from platform_server.apps.dataset.formula.windows import (
+    WindowSpec,
     parse_complete_window,
     parse_window,
 )
@@ -208,14 +209,8 @@ class _Evaluator:
             return ("prev", key, int(steps))
         if name in WINDOW_FUNCS:
             key = self._parsed.placeholders[name_ref(node.args[0])]
-            raw = str(const_value(node.args[1]))
-            spec = (
-                parse_complete_window(raw, const_value(node.args[2]))
-                if name == "SUM_COMPLETE_OVER"
-                else parse_window(raw)
-            )
-            literal = spec.literal
-            return ("win", name, key, literal)
+            spec = self._window_spec(name, node)
+            return ("win", name, key, spec.literal)
         if name in ALL_FUNCS:
             return (
                 "all",
@@ -223,6 +218,19 @@ class _Evaluator:
                 self._parsed.placeholders[name_ref(node.args[0])],
             )
         return None
+
+    def _window_spec(self, name: str, node: ast.Call) -> WindowSpec:
+        """获取时间窗调用对应的规范规格。Args: name, node。"""
+        raw = str(const_value(node.args[1]))
+        step: object = (
+            const_value(node.args[2]) if name == "SUM_COMPLETE_OVER" else None
+        )
+        cached = self._parsed.window_specs.get((name, raw, step))
+        if cached is not None:
+            return cached
+        if name == "SUM_COMPLETE_OVER":
+            return parse_complete_window(raw, step)
+        return parse_window(raw)
 
     def _binop(self, node: ast.BinOp) -> object:
         """求值二元算术与幂运算，任一操作数为空时返回空。Args: node。"""

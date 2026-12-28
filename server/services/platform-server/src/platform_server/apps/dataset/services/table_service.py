@@ -106,8 +106,6 @@ async def create_table(
 
     Args: session, payload, latest_cache。
     """
-    if await table_crud.get_by_code(session, payload.code) is not None:
-        raise DatasetTableCodeTaken(f"台账编码已被占用：{payload.code}")
     table = DatasetTable(
         code=payload.code,
         name=payload.name,

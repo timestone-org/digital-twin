@@ -125,36 +125,6 @@ class ColumnCrud(CrudBase[DatasetColumn]):
             .execution_options(populate_existing=True)
         )
 
-    async def get_by_key(
-        self, session: AsyncSession, table_id: uuid.UUID, key: str
-    ) -> DatasetColumn | None:
-        """按台账标识与列键获取单个列定义。
-
-        Args: session, table_id, key。
-        """
-        rows = await session.execute(
-            select(DatasetColumn).where(
-                DatasetColumn.table_id == table_id,
-                DatasetColumn.key == key,
-            )
-        )
-        return rows.scalars().first()
-
-    async def next_order_index(
-        self, session: AsyncSession, table_id: uuid.UUID
-    ) -> int:
-        """计算台账新增列的下一个排序序号。
-
-        Args: session, table_id。
-        """
-        rows = await session.execute(
-            select(func.max(DatasetColumn.order_index)).where(
-                DatasetColumn.table_id == table_id
-            )
-        )
-        highest = rows.scalar_one_or_none()
-        return 0 if highest is None else int(highest) + 1
-
     async def dependents_of(
         self, session: AsyncSession, *, table_id: uuid.UUID, key: str
     ) -> list[DatasetColumn]:

@@ -175,12 +175,13 @@ async def _parse_against(
     parsed = parse_formula(
         payload.formula,
         known_keys,
-        library=await library_for(session, columns, extra=payload.formula),
+        library=await library_for(session, (), extra=payload.formula),
     )
-    known_tables = await table_crud.all_codes(session)
-    missing = sorted(parsed.deps.external_table_codes - known_tables)
-    if missing:
-        raise FormulaError(f"引用了不存在的台账：{'、'.join(missing)}")
+    if parsed.deps.external_table_codes:
+        known_tables = await table_crud.all_codes(session)
+        missing = sorted(parsed.deps.external_table_codes - known_tables)
+        if missing:
+            raise FormulaError(f"引用了不存在的台账：{'、'.join(missing)}")
     return parsed
 
 

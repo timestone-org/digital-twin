@@ -1,11 +1,15 @@
 """公式解析产物定义，包含各类引用、依赖集合与已解析公式。"""
 
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from platform_server.apps.dataset.formula.tokens import split_external
 from platform_server.apps.dataset.formula.windows import WindowSpec
+
+# 时间窗规格缓存键（函数名、字面量、步长）
+WindowSpecKey = tuple[str, str, object]
 
 
 @dataclass(frozen=True)
@@ -155,6 +159,10 @@ class ParsedFormula:
     external_placeholders: dict[str, ExternalRef]  # 占位符到跨表引用的映射
     deps: FormulaDeps
     used_fx: frozenset[str] = frozenset()  # 展开涉及的库公式标识集合
+    # 已解析时间窗规格缓存
+    window_specs: Mapping[WindowSpecKey, WindowSpec] = field(
+        default_factory=dict[WindowSpecKey, WindowSpec]
+    )
 
 
 def _table_code_of(key: str) -> str | None:

@@ -1,6 +1,7 @@
 """提供库公式直接与间接引用关系的追踪能力。"""
 
 from collections import defaultdict
+from collections.abc import Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,14 +17,24 @@ _logger = get_logger("platform.dataset.library")
 
 
 async def find_usages(
-    session: AsyncSession, code: str, library: FormulaLibrary | None = None
+    session: AsyncSession,
+    code: str,
+    library: FormulaLibrary | None = None,
+    *,
+    dependents: Sequence[str] | None = None,
 ) -> list[FormulaUsageOut]:
     """查询引用指定库公式或其调用方的台账列。
 
-    Args: session, code, library。
+    Args: session, code, library, dependents。
     """
-    snapshot = library if library is not None else await load_library(session)
-    codes = {code, *dependent_codes(code, snapshot)}
+    if dependents is None:
+        snapshot = (
+            library if library is not None else await load_library(session)
+        )
+        resolved: Sequence[str] = dependent_codes(code, snapshot)
+    else:
+        resolved = dependents
+    codes = {code, *resolved}
     rows = await session.execute(
         select(DatasetColumn, DatasetTable)
         .join(DatasetTable, DatasetTable.id == DatasetColumn.table_id)
