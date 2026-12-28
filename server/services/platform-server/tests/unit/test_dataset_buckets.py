@@ -307,7 +307,6 @@ def test_a_raw_spring_span_keeps_its_sparse_future_projection() -> None:
     )
     assert selected.sequence() == expected
     assert selected.count == 7
-    assert selected.take(2).sequence() == expected[:2]
     assert selected.tail(2).sequence() == expected[-2:]
 
 
@@ -369,8 +368,6 @@ def test_large_regular_counts_and_selections_use_compact_runs() -> None:
         first,
         last + timedelta(seconds=1),
     )
-    assert grid.count(first, last, 200_000) == 200_001
-    assert grid.count(first, last, 240) == 241
     assert grid.shift(first, 200_000) == last
     assert grid.shift(last, -200_000) == first
 
@@ -393,15 +390,14 @@ def test_identity_navigation_keeps_a_gap_projection_without_realigning() -> (
     assert grid.shift(identity, -1) == datetime(2026, 3, 8, 7, 46, tzinfo=UTC)
     assert grid.shift(identity, 1) == datetime(2026, 3, 8, 7, 59, tzinfo=UTC)
     assert grid.shift(identity, 0) == identity
-    assert grid.floor(identity) == identity == grid.ceil(identity)
+    assert grid.floor(identity) == identity
 
 
-def test_identity_floor_and_ceil_do_not_wall_clock_realign_a_key() -> None:
-    """验证上下取整按可达桶身份而非墙钟重对齐。"""
+def test_identity_floor_does_not_wall_clock_realign_a_key() -> None:
+    """验证向下取整按可达桶身份而非墙钟重对齐。"""
     grid = BucketGrid(timedelta(seconds=11), NEW_YORK)
     key = datetime(2026, 3, 8, 7, 59, 51, tzinfo=UTC)
     assert grid.floor(key) == datetime(2026, 3, 8, 7, 59, 50, tzinfo=UTC)
-    assert grid.ceil(key) == datetime(2026, 3, 8, 7, 59, 58, tzinfo=UTC)
 
 
 def test_empty_selections_remain_empty_when_bounded_or_retained() -> None:
@@ -411,7 +407,7 @@ def test_empty_selections_remain_empty_when_bounded_or_retained() -> None:
     selected = grid.selection(first, first - HOUR)
     assert selected.count == 0
     assert selected.sequence() == ()
-    assert selected.take(1).count == selected.tail(1).count == 0
+    assert selected.tail(1).count == 0
     assert grid.retained(selected, first).count == 0
     with pytest.raises(ValueError, match="为空"):
         _ = selected.first
@@ -507,10 +503,10 @@ def test_public_identity_operations_accept_mixed_naive_and_aware_inputs() -> (
     naive = first.replace(tzinfo=None)
     last = first + HOUR
     selected = grid.selection(naive, last)
-    assert selected.count == grid.count(naive, last, 2) == 2
+    assert selected.count == 2
     assert selected.rank(naive) == selected.between(naive, naive).count == 1
     assert grid.sequence(naive, last) == (first, last)
-    assert grid.floor(naive) == grid.ceil(naive) == first
+    assert grid.floor(naive) == first
     assert grid.shift(naive, 1) == last
     assert grid.describe(naive).identity == first
     assert grid.bounds((naive, last)) == (first, last + HOUR)

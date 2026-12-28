@@ -21,7 +21,6 @@ __all__ = [
     "load_models",
     "load_preview_models",
     "register_provider",
-    "registered_providers",
 ]
 from platform_server.apps.dataset.services.sessions import Sessions
 
@@ -68,11 +67,6 @@ def register_provider(provider: AnalysisProvider) -> None:
     Args: provider。
     """
     _PROVIDERS[provider.code] = provider
-
-
-def registered_providers() -> tuple[str, ...]:
-    """获取已登记提供者标识的有序列表。"""
-    return tuple(sorted(_PROVIDERS))
 
 
 async def load_models(

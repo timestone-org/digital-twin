@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import pytest
 from conftest import AppContext
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from integration.dataset_helpers import (
@@ -23,7 +24,6 @@ from integration.dataset_helpers import (
 )
 from lib.utils.ids import uuid7
 from lib.utils.timeutils import utcnow
-from platform_server.apps.dataset.crud import record_crud
 from platform_server.apps.dataset.models import DatasetRecord
 
 pytestmark = pytest.mark.requires_postgres
@@ -359,7 +359,12 @@ def _detail_messages(response: httpx.Response) -> list[str]:
 
 async def _record_count(session: AsyncSession, table_id: str) -> int:
     """统计指定台账当前剩余的记录数。Args: session, table_id。"""
-    return await record_crud.count_by_table(session, uuid.UUID(table_id))
+    rows = await session.execute(
+        select(func.count())
+        .select_from(DatasetRecord)
+        .where(DatasetRecord.table_id == uuid.UUID(table_id))
+    )
+    return int(rows.scalar_one())
 
 
 async def test_a_dotted_code_is_refused_because_no_formula_could_reach_it(

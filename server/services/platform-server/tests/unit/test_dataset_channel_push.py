@@ -114,14 +114,6 @@ class _FakeDatasetLookup:
             code: self.by_code[code] for code in codes if code in self.by_code
         }
 
-    async def code_map(self) -> dict[str, uuid.UUID]:
-        """返回编码到标识的映射。"""
-        return {
-            code: entry.table_id
-            for code, entry in self.by_code.items()
-            if entry.table_id is not None
-        }
-
 
 @dataclass
 class _StaticPlanSource:

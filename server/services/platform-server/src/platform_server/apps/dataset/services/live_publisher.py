@@ -1,12 +1,10 @@
 """按活跃订阅与脏台账信号向台账主题推送变更事件。"""
 
-import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 from lib.logging import current_traceparent, get_logger
-from platform_server.apps.dataset.crud import table_crud
 from platform_server.apps.dataset.services.dirty_feed import DirtyConsumer
 from platform_server.apps.dataset.services.frames import (
     build_dataset_change_item,
@@ -35,16 +33,12 @@ class DatasetEventReport:
 
 
 class DatasetLookup(Protocol):
-    """按编码批量读取台账最新状态与标识的只读协议。"""
+    """按编码批量读取台账最新状态的只读协议。"""
 
     async def read_by_codes(
         self, codes: Sequence[str]
     ) -> dict[str, LatestByCode]:
         """按台账编码集合批量读取最新状态。Args: codes。"""
-        ...
-
-    async def code_map(self) -> dict[str, uuid.UUID]:
-        """返回台账编码到标识的映射表。"""
         ...
 
 
@@ -63,11 +57,6 @@ class DatabaseDatasetLookup:
             return await read_latest_by_codes(
                 session, codes=codes, cache=self.latest_cache
             )
-
-    async def code_map(self) -> dict[str, uuid.UUID]:
-        """查询当前全部台账的编码到标识映射。"""
-        async with self.database.session() as session:
-            return await table_crud.code_to_id(session)
 
 
 @dataclass

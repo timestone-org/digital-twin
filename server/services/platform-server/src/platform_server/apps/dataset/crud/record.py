@@ -27,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from lib.db import CrudBase, classify_db_error, dialect_name_of
+from lib.db import classify_db_error, dialect_name_of
 from platform_server.apps.dataset.crud.session_route import (
     record_session_of,
     record_store_of,
@@ -69,19 +69,8 @@ DELETE_STATEMENT_TIMEOUT = "30s"  # 删表清行单条语句超时
 _RECORD_KEY = "pk_dataset_records"  # 数据行主键约束名
 
 
-class RecordCrud(CrudBase[DatasetRecord]):
+class RecordCrud:
     """管理台账记录的数据访问。"""
-
-    def __init__(self) -> None:
-        """初始化台账记录数据访问实例。"""
-        super().__init__(DatasetRecord)
-
-    def add(
-        self, session: AsyncSession, entity: DatasetRecord
-    ) -> DatasetRecord:
-        """将新记录加入时序库会话。Args: session, entity。"""
-        record_session_of(session).add(entity)
-        return entity
 
     async def insert_one(
         self, session: AsyncSession, record: DatasetRecord
@@ -148,24 +137,6 @@ class RecordCrud(CrudBase[DatasetRecord]):
             .limit(1)
         )
         return rows.first() is not None
-
-    async def count_by_table(
-        self, session: AsyncSession, table_id: uuid.UUID
-    ) -> int:
-        """统计指定台账下的记录总数。
-
-        Args: session, table_id。
-        """
-        store = record_store_of(session)
-        if store is not None:
-            return await store.count_by_table(table_id)
-        session = record_session_of(session)
-        rows = await session.execute(
-            select(func.count())
-            .select_from(DatasetRecord)
-            .where(DatasetRecord.table_id == table_id)
-        )
-        return int(rows.scalar_one())
 
     async def delete_by_table(
         self, session: AsyncSession, table_id: uuid.UUID

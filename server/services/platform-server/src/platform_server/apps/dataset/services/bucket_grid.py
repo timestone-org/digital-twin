@@ -113,15 +113,6 @@ class BucketSelection:
                 left = middle + _EPSILON
         return left
 
-    def take(self, limit: int) -> BucketSelection:
-        """截取集合中最早的若干个桶身份。
-
-        Args: limit。
-        """
-        if limit <= 0 or not self.count:
-            return BucketSelection((), self.interval)
-        return self.between(self.first, self.at(min(limit, self.count) - 1))
-
     def tail(self, limit: int) -> BucketSelection:
         """截取集合中最晚的若干个桶身份。
 
@@ -260,15 +251,6 @@ class BucketGrid:
         return self.selection(key - _MARGIN - self.interval, key).last
 
     @_datetime_boundary
-    def ceil(self, key: datetime) -> datetime:
-        """获取不早于指定时刻的第一个可达桶身份。
-
-        Args: key。
-        """
-        key = to_utc(key)
-        return self.selection(key, key + _MARGIN + self.interval).first
-
-    @_datetime_boundary
     def resume(self, watermark: datetime) -> datetime:
         """将持久化水位映射到当前网格上的有效桶身份。
 
@@ -307,13 +289,6 @@ class BucketGrid:
         Args: first, last。
         """
         return self.selection(first, last).sequence()
-
-    def count(self, first: datetime, last: datetime, ceiling: int) -> int:
-        """统计身份闭区间内的可达桶数量并按上限截断。
-
-        Args: first, last, ceiling。
-        """
-        return min(self.selection(first, last).count, ceiling + 1)
 
     @_datetime_boundary
     def last_closed(self, now: datetime) -> datetime:

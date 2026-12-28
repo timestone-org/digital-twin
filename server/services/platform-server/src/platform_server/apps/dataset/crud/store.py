@@ -106,10 +106,6 @@ class DatasetRecordStore(Protocol):
         """判断指定台账是否存在记录。Args: table_id。"""
         ...
 
-    async def count_by_table(self, table_id: uuid.UUID) -> int:
-        """统计指定台账的记录总数。Args: table_id。"""
-        ...
-
     async def delete_by_table(self, table_id: uuid.UUID) -> int:
         """清空指定台账全部记录并返回删除行数。Args: table_id。"""
         ...

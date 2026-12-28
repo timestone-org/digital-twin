@@ -254,12 +254,9 @@ async def test_delete_by_table_sets_local_statement_timeout_on_postgresql(
 
 def _wire_delete_table_mocks(
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[DatasetTable, AsyncMock, AsyncMock, AsyncMock]:
-    """装配 delete_table 协作替身，禁用全表 COUNT(*)。Args: monkeypatch。"""
+) -> tuple[DatasetTable, AsyncMock, AsyncMock]:
+    """装配 delete_table 协作替身。Args: monkeypatch。"""
     table = DatasetTable(id=uuid.uuid4(), code="energy", name="能耗")
-    fail_count = AsyncMock(
-        side_effect=AssertionError("delete_table 不得执行全表 COUNT(*)")
-    )
     delete_records = AsyncMock(return_value=12)
     delete_table_row = AsyncMock()
     monkeypatch.setattr(
@@ -268,21 +265,21 @@ def _wire_delete_table_mocks(
     monkeypatch.setattr(
         table_service, "require_table", AsyncMock(return_value=table)
     )
-    monkeypatch.setattr(table_service.record_crud, "count_by_table", fail_count)
     monkeypatch.setattr(
         table_service.record_crud, "delete_by_table", delete_records
     )
     monkeypatch.setattr(table_service.table_crud, "delete", delete_table_row)
-    return table, fail_count, delete_records, delete_table_row
+    return table, delete_records, delete_table_row
 
 
 async def test_guarded_delete_table_uses_has_rows_instead_of_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """验证非强制删表使用存在性探测并校验外部引用。Args: monkeypatch。"""
-    table, fail_count, delete_records, delete_table_row = (
-        _wire_delete_table_mocks(monkeypatch)
+    table, delete_records, delete_table_row = _wire_delete_table_mocks(
+        monkeypatch
     )
+    assert not hasattr(table_service.record_crud, "count_by_table")
     owner = DatasetTable(id=uuid.uuid4(), code="plant", name="汇总")
     column = DatasetColumn(
         table_id=owner.id,
@@ -338,16 +335,16 @@ async def test_guarded_delete_table_uses_has_rows_instead_of_count(
     )
     delete_records.assert_not_awaited()
     delete_table_row.assert_awaited_once_with(session, table)
-    fail_count.assert_not_awaited()
 
 
 async def test_forced_delete_table_deletes_records_without_probing_or_counting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """验证强制删表直接清行且不执行探测或计数。Args: monkeypatch。"""
-    table, fail_count, delete_records, delete_table_row = (
-        _wire_delete_table_mocks(monkeypatch)
+    table, delete_records, delete_table_row = _wire_delete_table_mocks(
+        monkeypatch
     )
+    assert not hasattr(table_service.record_crud, "count_by_table")
     monkeypatch.setattr(
         table_service.record_crud,
         "has_rows",
@@ -359,4 +356,3 @@ async def test_forced_delete_table_deletes_records_without_probing_or_counting(
 
     delete_records.assert_awaited_once_with(session, table.id)
     delete_table_row.assert_awaited_once_with(session, table)
-    fail_count.assert_not_awaited()

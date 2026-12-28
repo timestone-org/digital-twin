@@ -27,7 +27,6 @@ from platform_server.apps.dataset.services.analysis_provider import (
     LoadedModels,
     PredictArg,
     register_provider,
-    registered_providers,
 )
 from platform_server.apps.dataset.services.backfill_jobs import (
     BackfillJobs,
@@ -112,7 +111,6 @@ __all__ = [
     "record_read",
     "record_write",
     "register_provider",
-    "registered_providers",
     "table_service",
 ]
 
