@@ -14,7 +14,7 @@ from platform_server.apps.hvac.errors import (
     RoomNotEmpty,
     RoomNotFound,
 )
-from platform_server.apps.hvac.models import Room
+from platform_server.apps.hvac.models import Room, Workshop
 from platform_server.apps.hvac.schemas import (
     RoomCreateIn,
     RoomOut,
@@ -98,12 +98,15 @@ async def update_room(
     room = await require_room(session, room_id)
     changes = given_changes(payload)
     target = changes.get("workshop_id")
-    if isinstance(target, uuid.UUID):
+    target_workshop = (
         await require_workshop(session, target)
+        if isinstance(target, uuid.UUID)
+        else None
+    )
     room_crud.apply_changes(room, changes)
     await _flush(session)
     _logger.info("room_updated", "房间已更新", room_id=str(room.id))
-    return await _present(session, room)
+    return await _present(session, room, workshop=target_workshop)
 
 
 async def delete_room(session: AsyncSession, *, room_id: uuid.UUID) -> None:
@@ -129,12 +132,24 @@ async def require_room(session: AsyncSession, room_id: uuid.UUID) -> Room:
     return room
 
 
-async def _present(session: AsyncSession, room: Room) -> RoomOut:
-    """将房间实体转换为含车间与空调数的输出模型。Args: session, room。"""
-    workshop = await require_workshop(session, room.workshop_id)
+async def _present(
+    session: AsyncSession,
+    room: Room,
+    *,
+    workshop: Workshop | None = None,
+) -> RoomOut:
+    """将房间实体转换为含车间与空调数的输出模型。
+
+    Args: session, room, workshop。
+    """
+    owner = (
+        workshop
+        if workshop is not None
+        else await require_workshop(session, room.workshop_id)
+    )
     return to_room_out(
         room,
-        workshop=to_workshop_ref(workshop),
+        workshop=to_workshop_ref(owner),
         ac_unit_count=await ac_unit_crud.count_by_room(session, room.id),
     )
 

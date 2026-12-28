@@ -252,8 +252,25 @@ async def list_shutdown_batches(
             read, room_id, timezone=reader.timezone, rules=ExtractionRules()
         )
         expected = shutdown_fingerprint(configuration, rules)
-        items = [await _to_batch(read, row) for row in rows]
-        active = await _to_batch(read, current) if current is not None else None
+        all_ids = list(
+            dict.fromkeys(
+                [row.id for row in rows]
+                + ([current.id] if current is not None else [])
+            )
+        )
+        counts_by_batch = await ac_shutdown_shard_crud.count_by_status_many(
+            read, all_ids
+        )
+        items = [
+            _to_batch(row, counts_by_batch.get(row.id, {})) for row in rows
+        ]
+        by_id = {item.id: item for item in items}
+        if current is None:
+            active = None
+        elif current.id in by_id:
+            active = by_id[current.id]
+        else:
+            active = _to_batch(current, counts_by_batch.get(current.id, {}))
         coverage = await _coverage(read, current)
         is_stale = (
             current is not None and current.params_fingerprint != expected
@@ -288,10 +305,8 @@ async def _coverage(
     ]
 
 
-async def _to_batch(
-    session: AsyncSession, row: AcShutdownBatch
-) -> StartupBatchOut:
-    counts = await ac_shutdown_shard_crud.count_by_status(session, row.id)
+def _to_batch(row: AcShutdownBatch, counts: dict[str, int]) -> StartupBatchOut:
+    """将关机批次行与分片状态统计转换为对外摘要模型。Args: row, counts。"""
     return StartupBatchOut(
         id=row.id,
         status=row.status,
