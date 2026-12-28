@@ -32,7 +32,6 @@ from platform_server.apps.hvac.crud import (
 from platform_server.apps.hvac.errors import (
     ModelBatchMissing,
     ModelNotReady,
-    RoomNotFound,
     StartupPredictionBackfillInProgress,
 )
 from platform_server.apps.hvac.models import (
@@ -91,9 +90,7 @@ async def enqueue_backfill(
     Args: session, room_id, should_recompute_backfilled, requested_by,
         timezone。
     """
-    if await room_crud.get(session, room_id) is None:
-        raise RoomNotFound("房间不存在")
-    await room_crud.lock_configuration(session, frozenset({room_id}))
+    await room_crud.require_and_lock(session, room_id)
     if await ac_startup_backfill_crud.find_active(session, room_id) is not None:
         raise StartupPredictionBackfillInProgress(
             "该房间已有历史预测补全任务正在执行，请稍候"
@@ -107,7 +104,11 @@ async def enqueue_backfill(
             "该房间尚未绑定可用的开机预测工作流版本，无法补全历史预测"
         )
     await sync_room_model_history(
-        session, room_id, actor=requested_by, timezone=timezone
+        session,
+        room_id,
+        actor=requested_by,
+        timezone=timezone,
+        resolved=active,
     )
     job = AcStartupPredictionBackfill(
         room_id=room_id,

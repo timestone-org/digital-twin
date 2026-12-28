@@ -1,7 +1,5 @@
 """逐台季节配置与本次计算实际采用的达标范围。"""
 
-from decimal import Decimal
-
 from pydantic import Field, field_validator, model_validator
 
 from platform_server.apps.hvac.rooms import (
@@ -19,8 +17,6 @@ from platform_server.apps.hvac.schemas.common import (
 )
 from platform_server.apps.hvac.seasons import Season, month_day
 
-_MAX_LIMIT_MAGNITUDE = Decimal("1000000")  # 达标范围绝对值上限
-
 
 class WinterPeriodIn(InputModel):
     """每年重复的月日区间，起止日均包含。"""
@@ -37,7 +33,7 @@ class WinterPeriodIn(InputModel):
 
 
 def validate_bands(items: list[MetricLimitIn], *, is_complete: bool) -> None:
-    """校验指标、精度和两季完整性。Args: items, is_complete。"""
+    """校验指标、上下限顺序和两季完整性。Args: items, is_complete。"""
     required = {METRIC_WORKSHOP_TEMP, METRIC_WORKSHOP_HUMIDITY}
     seen: set[str] = set()
     for item in items:
@@ -49,13 +45,6 @@ def validate_bands(items: list[MetricLimitIn], *, is_complete: bool) -> None:
             raise ValueError("配置冬季时间后，两季温湿度上下限都必须填写")
         if lower is not None and upper is not None and lower > upper:
             raise ValueError("下限不能高于上限")
-        for bound in (lower, upper):
-            if bound is not None and (
-                not bound.is_finite()
-                or abs(bound) >= _MAX_LIMIT_MAGNITUDE
-                or bound != bound.quantize(Decimal("0.01"))
-            ):
-                raise ValueError("达标范围最多六位整数、两位小数")
     if is_complete and seen != required:
         raise ValueError("配置冬季时间后，两季都必须包含温度和湿度")
 

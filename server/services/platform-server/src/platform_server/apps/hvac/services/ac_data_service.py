@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Protocol
 
@@ -241,8 +242,8 @@ async def put_metric_limits(
         raise ValidationFailed(
             "这台空调已启用冬季，请在季节达标配置中保存两套范围"
         )
-    return await replace_metric_limits(
-        session, ac_unit_id=ac_unit_id, payload=payload
+    return await replace_metric_limits_locked(
+        session, ac_unit_id=ac_unit_id, items=payload.items
     )
 
 
@@ -254,7 +255,35 @@ async def replace_metric_limits(
     Args: session, ac_unit_id, payload。
     """
     await lock_unit(session, ac_unit_id)
-    wanted = _validated_limits(payload.items)
+    return await replace_metric_limits_locked(
+        session, ac_unit_id=ac_unit_id, items=payload.items
+    )
+
+
+async def replace_metric_limits_locked(
+    session: AsyncSession,
+    *,
+    ac_unit_id: uuid.UUID,
+    items: Sequence[MetricLimitIn],
+) -> MetricLimitsOut:
+    """在已持锁事务中校验并覆盖保存指定空调的达标范围配置。
+
+    Args: session, ac_unit_id, items。
+    """
+    wanted = _validated_limits(items)
+    await _replace_metric_limits_locked(session, ac_unit_id, wanted)
+    return _build_limits_out(wanted)
+
+
+async def _replace_metric_limits_locked(
+    session: AsyncSession,
+    ac_unit_id: uuid.UUID,
+    wanted: Mapping[str, tuple[Decimal | None, Decimal | None]],
+) -> None:
+    """在已持锁事务中按差量同步指定空调的达标范围记录。
+
+    Args: session, ac_unit_id, wanted。
+    """
     existing = {
         row.metric: row
         for row in await ac_metric_limit_crud.list_by_ac_unit(
@@ -264,8 +293,7 @@ async def replace_metric_limits(
     for metric, row in existing.items():
         if metric not in wanted:
             await ac_metric_limit_crud.delete(session, row)
-    for metric, bounds in wanted.items():
-        lower, upper = bounds
+    for metric, (lower, upper) in wanted.items():
         row = existing.get(metric)
         if row is None:
             session.add(
@@ -286,7 +314,6 @@ async def replace_metric_limits(
         ac_unit_id=str(ac_unit_id),
         metric_count=len(wanted),
     )
-    return await list_metric_limits(session, ac_unit_id=ac_unit_id)
 
 
 _MAX_LIMIT_MAGNITUDE = Decimal("1000000")  # 达标范围绝对值上限
@@ -294,7 +321,7 @@ _LIMIT_SCALE = Decimal("0.01")  # 达标范围小数精度
 
 
 def _validated_limits(
-    items: list[MetricLimitIn],
+    items: Sequence[MetricLimitIn],
 ) -> dict[str, tuple[Decimal | None, Decimal | None]]:
     """校验并归一化达标范围配置项。
 
@@ -324,8 +351,35 @@ def _validated_limits(
             and item.lower_limit > item.upper_limit
         ):
             raise _field_invalid(index, "bounds_inverted", "下限不能高于上限")
-        resolved[item.metric] = (item.lower_limit, item.upper_limit)
+        resolved[item.metric] = (
+            _quantize_bound(item.lower_limit),
+            _quantize_bound(item.upper_limit),
+        )
     return resolved
+
+
+def _quantize_bound(value: Decimal | None) -> Decimal | None:
+    """将非空达标边界值量化为两位小数。Args: value。"""
+    if value is None:
+        return None
+    quantized = value.quantize(_LIMIT_SCALE)
+    return Decimal("0.00") if quantized == 0 else quantized
+
+
+def _build_limits_out(
+    wanted: Mapping[str, tuple[Decimal | None, Decimal | None]],
+) -> MetricLimitsOut:
+    """按指标名升序构造达标范围输出模型。Args: wanted。"""
+    return MetricLimitsOut(
+        items=[
+            MetricLimitOut(
+                metric=metric,
+                lower_limit=_quantize_bound(lower),
+                upper_limit=_quantize_bound(upper),
+            )
+            for metric, (lower, upper) in sorted(wanted.items())
+        ]
+    )
 
 
 def _field_invalid(index: int, code: str, message: str) -> ValidationFailed:

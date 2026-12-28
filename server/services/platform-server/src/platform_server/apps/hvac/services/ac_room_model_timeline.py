@@ -102,12 +102,17 @@ async def sync_room_model_history(
     actor: str,
     timezone: str | None = None,
     effective_at: datetime | None = None,
+    resolved: ActiveStartupModel | None = None,
 ) -> RoomStartupModelHistory | None:
     """房间生效开机模型发生变化时，在同一事务内追加一条时间线快照。
 
-    Args: session, room_id, actor, timezone, effective_at。
+    Args: session, room_id, actor, timezone, effective_at, resolved。
     """
-    model_id, snapshot = await _current_state(session, room_id, timezone)
+    model_id, snapshot = (
+        (resolved.model_id, resolved.bindings_snapshot)
+        if resolved is not None
+        else await _current_state(session, room_id, timezone)
+    )
     latest = await room_model_history_crud.latest(session, room_id)
     if latest is None and model_id is None:
         return None

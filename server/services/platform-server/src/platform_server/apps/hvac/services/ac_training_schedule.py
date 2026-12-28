@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,14 +48,25 @@ async def get_schedule(
 
 
 async def save_schedule(
-    session: AsyncSession, model_id: uuid.UUID, payload: AcTrainingScheduleIn
+    session: AsyncSession,
+    model_id: uuid.UUID,
+    payload: AcTrainingScheduleIn,
+    *,
+    check_workflow_permission: Callable[[], None] | None = None,
 ) -> AcTrainingScheduleOut:
-    """校验修订并保存模型的自动重训计划。Args: session, model_id, payload。"""
+    """校验修订并保存模型的自动重训计划。
+
+    Args: session, model_id, payload, check_workflow_permission。
+    """
     model = await ac_model_crud.lock(session, model_id)
     if model is None:
         raise ModelNotFound("模型不存在")
-    if payload.is_enabled and not model.training_pipeline_id:
-        raise ModelConfigInvalid("请先绑定训练工作流，再开启自动重训")
+    if payload.is_enabled:
+        if model.training_pipeline_id:
+            if check_workflow_permission is not None:
+                check_workflow_permission()
+        else:
+            raise ModelConfigInvalid("请先绑定训练工作流，再开启自动重训")
     rule = await session.get(AcTrainingSchedule, model_id)
     revision = rule.revision if rule else 0
     if revision != payload.expected_revision:
