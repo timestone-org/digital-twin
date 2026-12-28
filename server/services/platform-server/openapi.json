@@ -44552,22 +44552,6 @@
               "title": "Force",
               "type": "boolean"
             }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
           }
         ],
         "responses": {
@@ -44602,22 +44586,6 @@
               "format": "uuid",
               "title": "Point Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -44733,24 +44701,6 @@
       "post": {
         "description": "批量删除点位，可强制跳过引用检查。\n\nArgs: payload, session, write。",
         "operationId": "batch_delete_points_api_v1_platform_collect_points_batch_delete_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -45176,22 +45126,6 @@
               "title": "Force",
               "type": "boolean"
             }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
           }
         ],
         "responses": {
@@ -45268,22 +45202,6 @@
               "format": "uuid",
               "title": "Source Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -45588,24 +45506,6 @@
       "post": {
         "description": "读取 OPC UA 端点公开证书供核验。Args: payload, write。",
         "operationId": "discover_certificate_api_v1_platform_collect_sources_discover_certificate_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -45647,24 +45547,6 @@
       "post": {
         "description": "只读获取采集器客户端公钥证书。Args: response, context。",
         "operationId": "get_client_certificate_api_v1_platform_collect_sources_read_client_certificate_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -45675,16 +45557,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           },
           "502": {
             "description": "客户端证书读取或解析失败"

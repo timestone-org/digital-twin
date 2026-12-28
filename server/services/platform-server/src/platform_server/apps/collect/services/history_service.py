@@ -42,6 +42,12 @@ from timeseries import (
 _CURSOR_TS = "ts"  # 游标锚点时间戳键
 _CURSOR_SOURCE = "source_id"  # 游标锚点数据源标识键
 _CURSOR_CODE = "point_code"  # 游标锚点点位编码键
+_INTERVAL_UNITS: dict[str, str] = {  # 聚合窗口后缀到时间单位的映射
+    "s": "seconds",
+    "m": "minutes",
+    "h": "hours",
+    "d": "days",
+}
 
 
 @dataclass(frozen=True)
@@ -51,6 +57,7 @@ class HistoryQuery:
     node_keys: tuple[str, ...]
     range_start: datetime
     range_end: datetime
+    points: tuple[PointRef, ...]
 
 
 async def read_history(
@@ -65,10 +72,19 @@ async def read_history(
         sql, params = build_range_query(window, cursor)
         rows = await source.fetch_all(sql, params)
     has_more = len(rows) > page.limit
-    readings = [_to_reading(row) for row in rows[: page.limit]]
+    page_rows = rows[: page.limit]
+    readings = [_to_reading(row) for row in page_rows]
+    next_cursor = None
+    if has_more:
+        last_row = page_rows[-1]
+        next_cursor = _next_cursor(
+            readings[-1].ts,
+            _as_uuid(last_row["source_id"]),
+            str(last_row["point_code"]),
+        )
     return CursorPage[HistoryPointOut](
         items=readings,
-        next=_next_cursor(readings) if has_more else None,
+        next=next_cursor,
         has_more=has_more,
     )
 
@@ -78,7 +94,7 @@ async def aggregate_history(
 ) -> AggregateOut:
     """按时间窗口分桶聚合历史读数。Args: source, payload, default_timezone。"""
     _reject_unknown_aggregate(payload.aggregate)
-    _reject_empty_interval(payload.interval)
+    interval = _parse_interval(payload.interval)
     timezone = payload.timezone or default_timezone
     _reject_unknown_timezone(timezone)
     query = build_query(
@@ -88,7 +104,6 @@ async def aggregate_history(
     )
     cap = _bucket_limit(payload)
     window = _window(query, row_limit=cap + 1)
-    interval = _interval_of(payload.interval)
     if isinstance(source, StructuredHistoryReader):
         rows = await source.aggregate_buckets(
             window,
@@ -117,8 +132,7 @@ async def latest_record(
     source: HistorySource, node_key: str
 ) -> HistoryPointOut | None:
     """按点位标识读取最新保留样本。Args: source, node_key。"""
-    _validate_node_key("node_key", node_key)
-    ref = _point_ref(node_key)
+    ref = _parse_point_ref("node_key", node_key)
     row = (
         await source.read_latest(ref)
         if isinstance(source, StructuredHistoryReader)
@@ -138,8 +152,7 @@ async def latest_records(
         refs: list[PointRef] = []
         key_by_pair: dict[tuple[uuid.UUID, str], str] = {}
         for position, node_key in enumerate(unique):
-            _validate_node_key(f"node_keys[{position}]", node_key)
-            ref = _point_ref(node_key)
+            ref = _parse_point_ref(f"node_keys[{position}]", node_key)
             refs.append(ref)
             key_by_pair[(ref.source_id, ref.point_code)] = node_key
         rows = await source.read_latest_many(refs)
@@ -174,12 +187,15 @@ def build_query(
                 ),
             ),
         )
-    for position, node_key in enumerate(node_keys):
-        _validate_node_key(f"node_keys[{position}]", node_key)
+    points = tuple(
+        _parse_point_ref(f"node_keys[{position}]", node_key)
+        for position, node_key in enumerate(node_keys)
+    )
     return HistoryQuery(
         node_keys=tuple(node_keys),
         range_start=range_start,
         range_end=range_end,
+        points=points,
     )
 
 
@@ -228,20 +244,21 @@ def _reject_unknown_aggregate(aggregate: str) -> None:
     )
 
 
-def _reject_empty_interval(interval: str) -> None:
-    """校验聚合窗口宽度大于零。Args: interval。"""
-    if int(interval[:-1]) > 0:
-        return
-    raise HistoryQueryInvalid(
-        "聚合窗口必须大于零",
-        details=(
-            FieldError(
-                field="interval",
-                code="empty_interval",
-                message="窗口宽度要写成正数加单位，例如 15m",
+def _parse_interval(interval: str) -> timedelta:
+    """校验并将窗口宽度字符串解析为正时间跨度。Args: interval。"""
+    amount = int(interval[:-1])
+    if amount <= 0:
+        raise HistoryQueryInvalid(
+            "聚合窗口必须大于零",
+            details=(
+                FieldError(
+                    field="interval",
+                    code="empty_interval",
+                    message="窗口宽度要写成正数加单位，例如 15m",
+                ),
             ),
-        ),
-    )
+        )
+    return timedelta(**{_INTERVAL_UNITS[interval[-1]]: amount})
 
 
 def _reject_unknown_timezone(timezone: str) -> None:
@@ -261,10 +278,10 @@ def _reject_unknown_timezone(timezone: str) -> None:
         ) from error
 
 
-def _validate_node_key(field: str, node_key: str) -> None:
-    """校验点位标识格式。Args: field, node_key。"""
+def _parse_point_ref(field: str, node_key: str) -> PointRef:
+    """校验并将点位标识拆解为点位引用。Args: field, node_key。"""
     try:
-        split_node_key(node_key)
+        source_id, point_code = split_node_key(node_key)
     except InvalidNodeKey as error:
         raise HistoryQueryInvalid(
             "点位标识不合法",
@@ -276,34 +293,22 @@ def _validate_node_key(field: str, node_key: str) -> None:
                 ),
             ),
         ) from error
+    return PointRef(source_id=source_id, point_code=point_code)
 
 
 def _window(query: HistoryQuery, *, row_limit: int) -> HistoryWindow:
     """将查询参数与行数上限组装为查询窗口。Args: query, row_limit。"""
     return HistoryWindow(
-        points=tuple(_point_ref(key) for key in query.node_keys),
+        points=query.points,
         range_start=to_utc(query.range_start),
         range_end=to_utc(query.range_end),
         row_limit=row_limit,
     )
 
 
-def _point_ref(node_key: str) -> PointRef:
-    """将点位标识拆解为点位引用。Args: node_key。"""
-    source_id, point_code = split_node_key(node_key)
-    return PointRef(source_id=source_id, point_code=point_code)
-
-
 def _bucket_limit(payload: AggregateIn) -> int:
     """计算单次聚合允许返回的最大桶数。Args: payload。"""
     return MAX_PAGE_SIZE * len(payload.node_keys)
-
-
-def _interval_of(interval: str) -> timedelta:
-    """将窗口宽度字符串解析为时间跨度。Args: interval。"""
-    units = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
-    amount, unit = int(interval[:-1]), interval[-1]
-    return timedelta(**{units[unit]: amount})
 
 
 def _cursor_of(after: str | None) -> HistoryCursor | None:
@@ -352,13 +357,11 @@ def _invalid_cursor() -> HistoryQueryInvalid:
     )
 
 
-def _next_cursor(rows: Sequence[HistoryPointOut]) -> str:
-    """根据当前页末行生成下一页游标。Args: rows。"""
-    last = rows[-1]
-    source_id, point_code = split_node_key(last.node_key)
+def _next_cursor(ts: datetime, source_id: uuid.UUID, point_code: str) -> str:
+    """根据当前页末行生成下一页游标。Args: ts, source_id, point_code。"""
     return encode_cursor(
         {
-            _CURSOR_TS: to_utc(last.ts).isoformat(),
+            _CURSOR_TS: to_utc(ts).isoformat(),
             _CURSOR_SOURCE: str(source_id),
             _CURSOR_CODE: point_code,
         }

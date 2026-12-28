@@ -693,3 +693,49 @@ async def test_non_collect_runtime_params_routes_preserve_messages_and_scope(
 
     assert "commit" not in events
     assert not any(event.startswith("notify:") for event in events)
+
+
+async def test_read_items_with_section_looks_up_specs_only_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证指定分组读取运行参数时仅查找一次参数规格目录。
+
+    Args: monkeypatch。
+    """
+    settings = build_settings()
+    events: list[str] = []
+    session = _RecordingSession(events)
+    _stub_crud(monkeypatch, events=events)
+    spec_lookups: list[str] = []
+    real_require_specs = param_service.require_specs
+
+    def spy_require_specs(section: str) -> Any:
+        """记录分组规格查找次数并转交真实实现。Args: section。"""
+        spec_lookups.append(section)
+        return real_require_specs(section)
+
+    monkeypatch.setattr(param_service, "require_specs", spy_require_specs)
+    items = await param_service.read_items(
+        _as_session(session),
+        settings=settings,
+        section="archive",
+        scope=("collect", "archive"),
+    )
+    assert items
+    assert all(item.section == "archive" for item in items)
+    assert spec_lookups == ["archive"]
+
+    spec_lookups.clear()
+    all_items = await param_service.read_items(
+        _as_session(session),
+        settings=settings,
+        section=None,
+        scope=("collect", "archive"),
+    )
+    assert {item.section for item in all_items} == {"collect", "archive"}
+    assert spec_lookups == ["collect", "archive"]
+
+    specs = param_service.require_in_scope("archive", ("collect", "archive"))
+    assert specs
+    with pytest.raises(RuntimeParamUnknown):
+        param_service.require_in_scope("dashboard", ("collect", "archive"))

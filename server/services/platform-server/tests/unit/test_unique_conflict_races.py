@@ -117,15 +117,6 @@ def install_source_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
 
     Args: monkeypatch。
     """
-
-    async def get_by_code(*_args: object) -> None:
-        """模拟未查询到同名数据源。
-
-        Args: _args。
-        """
-        return None  # noqa: RET501
-
-    monkeypatch.setattr(source_crud, "get_by_code", get_by_code)
     monkeypatch.setattr(source_crud, "add", ignore)
 
 

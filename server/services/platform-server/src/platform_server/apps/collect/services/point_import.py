@@ -1,5 +1,7 @@
 """提供按数据源与编码批量导入点位的能力。"""
 
+from collections.abc import Mapping
+
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,19 +55,30 @@ async def import_points(
     point_service.raise_if_duplicated_codes(
         [item.code for item in payload.items]
     )
-    addresses, skipped_codes = await _import_addresses(session, payload)
-    await release_read_transaction(session)
-    checks = (
-        await check_addresses(
-            bus, source_id=payload.source_id, addresses=list(addresses)
+    has_any_address = any(item.address is not None for item in payload.items)
+    if not has_any_address:
+        result = await _save_import(session, payload, [], actor)
+    else:
+        addresses, skipped_codes, validated_new = await _import_addresses(
+            session, payload
         )
-        if addresses
-        else []
-    )
-    raise_if_rejected(checks, field_of=addresses)
-    result = await _save_import(
-        session, payload, checks, actor, skipped_codes=skipped_codes
-    )
+        await release_read_transaction(session)
+        checks = (
+            await check_addresses(
+                bus, source_id=payload.source_id, addresses=list(addresses)
+            )
+            if addresses
+            else []
+        )
+        raise_if_rejected(checks, field_of=addresses)
+        result = await _save_import(
+            session,
+            payload,
+            checks,
+            actor,
+            skipped_codes=skipped_codes,
+            validated_new=validated_new,
+        )
     await commit_before_receipt(session)
     _logger.info(
         "collect_points_imported",
@@ -79,8 +92,11 @@ async def import_points(
 
 async def _import_addresses(
     session: AsyncSession, payload: PointImportIn
-) -> tuple[dict[str, str], frozenset[str]]:
-    """预检导入项并收集待校验地址与跳过编码。Args: session, payload。"""
+) -> tuple[dict[str, str], frozenset[str], dict[str, PointItemIn]]:
+    """预检导入项并收集待校验地址、跳过编码与已校验新点位。
+
+    Args: session, payload。
+    """
     source = await source_service.require_source(session, payload.source_id)
     points = await point_crud.list_by_codes(
         session, payload.source_id, [item.code for item in payload.items]
@@ -88,11 +104,14 @@ async def _import_addresses(
     existing = {point.code: point for point in points}
     addresses: dict[str, str] = {}
     skipped_codes: set[str] = set()
+    validated_new: dict[str, PointItemIn] = {}
     for position, item in enumerate(payload.items):
         point = existing.get(item.code)
         prefix = f"items[{position}]."
         if point is None:
-            _new_item(item, position, source.protocol)
+            validated_new[item.code] = _new_item(
+                item, position, source.protocol
+            )
         elif payload.is_skipping_existing:
             skipped_codes.add(item.code)
             continue
@@ -104,7 +123,7 @@ async def _import_addresses(
                 )
         if item.address is not None:
             addresses.setdefault(item.address, f"{prefix}address")
-    return addresses, frozenset(skipped_codes)
+    return addresses, frozenset(skipped_codes), validated_new
 
 
 async def _save_import(
@@ -114,10 +133,11 @@ async def _save_import(
     actor: audit.AuditActor,
     *,
     skipped_codes: frozenset[str] = frozenset(),
+    validated_new: Mapping[str, PointItemIn] | None = None,
 ) -> PointImportOut:
     """保存导入的点位变更并记录审计。
 
-    Args: session, payload, checks, actor, skipped_codes。
+    Args: session, payload, checks, actor, skipped_codes, validated_new。
     """
     source = await source_service.require_source(
         session, payload.source_id, should_lock=True
@@ -139,7 +159,9 @@ async def _save_import(
                 raise PointCodeTaken(
                     "导入期间跳过的点位已被并发删除，未做地址校验，请刷新后重试"
                 )
-            validated = _new_item(item, position, source.protocol)
+            validated = (validated_new or {}).get(item.code) or _new_item(
+                item, position, source.protocol
+            )
             point = CollectPoint(source_id=source.id, **validated.model_dump())
             point_crud.add(session, point)
             created.append(point)

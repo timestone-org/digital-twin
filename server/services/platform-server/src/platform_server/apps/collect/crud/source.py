@@ -35,18 +35,6 @@ class SourceCrud(CrudBase[CollectSource]):
             populate_existing=True,
         )
 
-    async def get_by_code(
-        self, session: AsyncSession, code: str
-    ) -> CollectSource | None:
-        """按编码查询单个数据源。
-
-        Args: session, code。
-        """
-        rows = await session.execute(
-            select(CollectSource).where(CollectSource.code == code)
-        )
-        return rows.scalars().first()
-
     async def list_all(
         self, session: AsyncSession, *, is_enabled: bool | None = None
     ) -> list[CollectSource]:

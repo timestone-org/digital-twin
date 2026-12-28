@@ -10,10 +10,14 @@ from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 from platform_server.apps.collect.catalog import COLLECT_VIEW
 from platform_server.apps.collect.deps import (
+    DeleteManageContext,
+    ManageContext,
     WriteContext,
+    get_delete_manage_context,
     get_manage_context,
     get_point_query_context,
     get_session,
+    get_update_manage_context,
     get_write_value_context,
     require,
 )
@@ -53,6 +57,10 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(COLLECT_VIEW))]
 ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
+UpdateManageDep = Annotated[ManageContext, Depends(get_update_manage_context)]
+DeleteManageDep = Annotated[
+    DeleteManageContext, Depends(get_delete_manage_context)
+]
 WriteValueDep = Annotated[WriteContext, Depends(get_write_value_context)]
 QueryContextDep = Annotated[PointQueryContext, Depends(get_point_query_context)]
 
@@ -152,7 +160,7 @@ async def update_point(
     point_id: uuid.UUID,
     payload: PointUpdateIn,
     session: SessionDep,
-    write: ManageDep,
+    write: UpdateManageDep,
 ) -> ApiResponse[PointSavedOut]:
     """更新指定点位配置。
 
@@ -177,7 +185,7 @@ async def update_point(
 async def delete_point(
     point_id: uuid.UUID,
     session: SessionDep,
-    write: ManageDep,
+    write: DeleteManageDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
     """删除指定点位，可强制跳过引用检查。
@@ -205,7 +213,7 @@ async def delete_point(
 async def batch_delete_points(
     payload: PointDeleteIn,
     session: SessionDep,
-    write: ManageDep,
+    write: DeleteManageDep,
 ) -> Response:
     """批量删除点位，可强制跳过引用检查。
 

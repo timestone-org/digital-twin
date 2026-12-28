@@ -53,6 +53,7 @@ from platform_server.apps.collect.services.http_profile import (
     validate_http_source,
 )
 from platform_server.apps.collect.services.presenters import (
+    text_options,
     to_runtime_out,
     to_source_out,
 )
@@ -161,8 +162,6 @@ async def create_source(
         payload.protocol, payload.options_json, payload.is_enabled
     ):
         await require_client_certificate(context.bus)
-    if await source_crud.get_by_code(session, payload.code) is not None:
-        raise SourceCodeTaken(f"数据源编码已被占用：{payload.code}")
     _validate_plc_profile(
         payload.protocol,
         payload.endpoint,
@@ -172,6 +171,12 @@ async def create_source(
         payload.username,
         payload.credential is not None,
     )
+    plaintext = (
+        None
+        if payload.credential is None
+        else payload.credential.get_secret_value()
+    )
+    options = dict(payload.options_json)
     source = CollectSource(
         name=payload.name,
         code=payload.code,
@@ -180,23 +185,28 @@ async def create_source(
         endpoint=payload.endpoint,
         username=payload.username,
         credential_enc=_encrypted(context.cipher, payload.credential),
-        options_json=dict(payload.options_json),
+        options_json=options,
         read_mode=payload.read_mode,
         poll_interval_ms=payload.poll_interval_ms,
         is_enabled=payload.is_enabled,
     )
-    validate_http_source(source, context.cipher)
+    validate_http_source(
+        source,
+        context.cipher,
+        plaintext_credential=plaintext,
+        options=options,
+    )
     source_crud.add(session, source)
     await _flush_new_source(session, payload.code)
     audit.record_configuration(
         session, actor, source, audit.ConfigurationChange("created")
     )
-    presented = await _present(session, source)
+    presented = to_source_out(source, point_count=0, options=options)
     await _commit(session)
     _logger.info(
         "collect_source_created", "数据源已创建", source_id=str(source.id)
     )
-    return (await attach_runtime(context.states, [presented]))[0]
+    return presented
 
 
 async def _flush_new_source(session: AsyncSession, code: str) -> None:
@@ -265,25 +275,37 @@ async def update_source(
     source = await _source_for_update(session, context.bus, source_id, payload)
     before = audit.snapshot(source)
     changes = given_changes(payload)
-    credential = changes.pop("credential", None)
+    changes.pop("credential", None)
+    plaintext: str | None = None
     if "credential" in payload.model_fields_set:
-        changes["credential_enc"] = _encrypted(context.cipher, credential)
+        changes["credential_enc"] = _encrypted(
+            context.cipher, payload.credential
+        )
+        if payload.credential is not None:
+            plaintext = payload.credential.get_secret_value()
     source_crud.apply_changes(source, changes)
-    _validate_plc_profile(
-        source.protocol,
-        source.endpoint,
-        {str(key): str(value) for key, value in source.options_json.items()},
-        source.read_mode,
-        source.poll_interval_ms,
-        source.username,
-        source.credential_enc is not None,
+    options = text_options(source)
+    if source.protocol in ("modbus_tcp", "s7"):
+        _validate_plc_profile(
+            source.protocol,
+            source.endpoint,
+            options,
+            source.read_mode,
+            source.poll_interval_ms,
+            source.username,
+            source.credential_enc is not None,
+        )
+    validate_http_source(
+        source,
+        context.cipher,
+        plaintext_credential=plaintext,
+        options=options,
     )
-    validate_http_source(source, context.cipher)
     audit.record_update(
         session, actor, source, before, payload.model_fields_set
     )
     await session.flush()
-    presented = await _present(session, source)
+    presented = await _present(session, source, options=options)
     await _commit(session)
     _logger.info(
         "collect_source_updated", "数据源已更新", source_id=str(source.id)
@@ -499,17 +521,28 @@ async def _commit(session: AsyncSession) -> None:
     await commit_before_receipt(session)
 
 
-def _encrypted(cipher: SecretCipher, credential: object) -> str | None:
+def _encrypted(
+    cipher: SecretCipher, credential: SecretStr | None
+) -> str | None:
     """对传入凭据执行加密处理。Args: cipher, credential。"""
-    if not isinstance(credential, SecretStr):
+    if credential is None:
         return None
     return cipher.encrypt(credential.get_secret_value())
 
 
-async def _present(session: AsyncSession, source: CollectSource) -> SourceOut:
-    """装配数据源统计信息并转换为对外响应对象。Args: session, source。"""
+async def _present(
+    session: AsyncSession,
+    source: CollectSource,
+    *,
+    options: Mapping[str, str] | None = None,
+) -> SourceOut:
+    """装配数据源统计信息并转换为对外响应对象。
+
+    Args: session, source, options。
+    """
     counts = await source_crud.point_counts(session, frozenset({source.id}))
     return to_source_out(
         source,
         point_count=counts.get(source.id, 0),
+        options=options,
     )

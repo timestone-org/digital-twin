@@ -29,13 +29,18 @@ from platform_server.apps.collect.services.state_source import (
 from timeseries import compose_node_key
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from platform_server.apps.collect.crud import PlanPointRow
 
 
-def to_source_out(source: CollectSource, *, point_count: int) -> SourceOut:
-    """将数据源模型转换为对外响应对象。Args: source, point_count。"""
+def to_source_out(
+    source: CollectSource,
+    *,
+    point_count: int,
+    options: Mapping[str, str] | None = None,
+) -> SourceOut:
+    """将数据源模型转换为对外响应对象。Args: source, point_count, options。"""
     return SourceOut(
         id=source.id,
         name=source.name,
@@ -45,7 +50,9 @@ def to_source_out(source: CollectSource, *, point_count: int) -> SourceOut:
         endpoint=source.endpoint,
         username=source.username,
         has_credential=source.credential_enc is not None,
-        options_json=_text_options(source),
+        options_json=(
+            dict(options) if options is not None else text_options(source)
+        ),
         read_mode=as_read_mode(source.read_mode),
         poll_interval_ms=source.poll_interval_ms,
         is_enabled=source.is_enabled,
@@ -128,7 +135,7 @@ def to_plan_source(
         endpoint=source.endpoint,
         read_mode=source.read_mode,
         poll_interval_ms=source.poll_interval_ms,
-        options=_text_options(source),
+        options=text_options(source),
         username=source.username,
         password=password,
         points=tuple(points),
@@ -148,6 +155,6 @@ def to_plan_point(row: PlanPointRow) -> PlanPoint:
     )
 
 
-def _text_options(source: CollectSource) -> dict[str, str]:
+def text_options(source: CollectSource) -> dict[str, str]:
     """将数据源连接参数统一转换为字符串映射。Args: source。"""
     return {str(key): str(value) for key, value in source.options_json.items()}

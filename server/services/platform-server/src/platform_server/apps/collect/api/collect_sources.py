@@ -1,7 +1,6 @@
 """采集数据源 HTTP 路由，提供数据源维护、证书操作与现场调试接口。"""
 
 import uuid
-from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -16,14 +15,21 @@ from lib.auth import CallerContext
 from lib.web import ApiResponse, Page, PageParams, ok, page_params
 from platform_server.apps.collect.catalog import COLLECT_VIEW
 from platform_server.apps.collect.deps import (
+    CertificateIssueContext,
+    DeleteManageContext,
+    ManageBusContext,
+    ManageContext,
     WriteContext,
+    get_certificate_issue_context,
+    get_delete_manage_context,
+    get_manage_bus_context,
     get_manage_context,
     get_operate_context,
     get_session,
     get_source_context,
+    get_update_manage_context,
     require,
 )
-from platform_server.apps.collect.errors import IdempotencyKeyRequired
 from platform_server.apps.collect.schemas import (
     BrowseIn,
     BrowseOut,
@@ -58,6 +64,14 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PageDep = Annotated[PageParams, Depends(page_params)]
 ViewDep = Annotated[CallerContext, Depends(require(COLLECT_VIEW))]
 ManageDep = Annotated[WriteContext, Depends(get_manage_context)]
+ManageBusDep = Annotated[ManageBusContext, Depends(get_manage_bus_context)]
+CertificateIssueDep = Annotated[
+    CertificateIssueContext, Depends(get_certificate_issue_context)
+]
+UpdateManageDep = Annotated[ManageContext, Depends(get_update_manage_context)]
+DeleteManageDep = Annotated[
+    DeleteManageContext, Depends(get_delete_manage_context)
+]
 ContextDep = Annotated[SourceContext, Depends(get_source_context)]
 OperateDep = Annotated[WriteContext, Depends(get_operate_context)]
 
@@ -113,7 +127,7 @@ async def list_sources(
     },
 )
 async def discover_certificate(
-    payload: CertificateDiscoveryIn, write: ManageDep
+    payload: CertificateDiscoveryIn, write: ManageBusDep
 ) -> ApiResponse[CertificateDiscoveryOut]:
     """读取 OPC UA 端点公开证书供核验。Args: payload, write。"""
     return ok(await write.bus.discover_certificate(payload))
@@ -129,7 +143,7 @@ async def discover_certificate(
     },
 )
 async def get_client_certificate(
-    response: Response, context: ManageDep
+    response: Response, context: ManageBusDep
 ) -> ApiResponse[ClientCertificateOut]:
     """只读获取采集器客户端公钥证书。Args: response, context。"""
     response.headers["Cache-Control"] = "no-store"
@@ -137,26 +151,18 @@ async def get_client_certificate(
 
 
 async def _issue(
-    context: WriteContext,
+    context: CertificateIssueContext,
     response: Response,
     change: ClientCertificateReplaceIn | None,
 ) -> ApiResponse[ClientCertificateOut]:
     """执行幂等的客户端证书签发或更换。Args: context, response, change。"""
-    if not context.idempotency_key or not context.idempotency_key.strip():
-        raise IdempotencyKeyRequired("证书操作必须提供 Idempotency-Key")
     issue = ClientCertificateIssue(
         actor_id=context.caller.user_id,
         expected_sha256=change.expected_sha256 if change else None,
         confirmed=change.confirmed if change else False,
     )
-    write = replace(
-        context,
-        idempotency=replace(
-            context.idempotency, should_reserve_full_window=True
-        ),
-    )
     response.headers["Cache-Control"] = "no-store"
-    result = await write.run_once(
+    result = await context.run_once(
         endpoint=(
             "replace_client_certificate"
             if change
@@ -179,7 +185,7 @@ async def _issue(
     },
 )
 async def create_client_certificate(
-    response: Response, context: ManageDep
+    response: Response, context: CertificateIssueDep
 ) -> ApiResponse[ClientCertificateOut]:
     """无客户端身份时创建证书，需幂等键。Args: response, context。"""
     return await _issue(context, response, None)
@@ -198,7 +204,7 @@ async def create_client_certificate(
 async def replace_client_certificate(
     payload: ClientCertificateReplaceIn,
     response: Response,
-    context: ManageDep,
+    context: CertificateIssueDep,
 ) -> ApiResponse[ClientCertificateOut]:
     """确认当前指纹后更换客户端证书，需幂等键。
 
@@ -286,7 +292,7 @@ async def update_source(
     payload: SourceUpdateIn,
     session: SessionDep,
     context: ContextDep,
-    write: ManageDep,
+    write: UpdateManageDep,
 ) -> ApiResponse[SourceOut]:
     """更新指定数据源配置。
 
@@ -311,7 +317,7 @@ async def update_source(
 async def delete_source(
     source_id: uuid.UUID,
     session: SessionDep,
-    write: ManageDep,
+    write: DeleteManageDep,
     is_forced: Annotated[bool, Query(alias="force")] = False,
 ) -> Response:
     """删除数据源，可连同下属点位一并删除。

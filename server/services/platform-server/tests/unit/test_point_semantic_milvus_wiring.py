@@ -25,7 +25,7 @@ from platform_server.apps.collect.crud.point_semantic_milvus import (
 from platform_server.apps.collect.crud.point_semantic_split import (
     build_point_content,
 )
-from platform_server.apps.collect.deps import get_manage_context
+from platform_server.apps.collect.deps import get_delete_manage_context
 from platform_server.apps.collect.models import (
     CollectPoint,
     CollectPointEmbeddingState,
@@ -587,12 +587,10 @@ async def test_container_app_worker_and_api_wiring_for_milvus(
 
         fake_request = cast("Any", type("Req", (), {"client": None})())
         fake_session = cast("AsyncSession", object())
-        write_context = await get_manage_context(
+        write_context = await get_delete_manage_context(
             fake_request,
             container,
             caller,
-            None,
-            fake_session,
             fake_session,
         )
         assert write_context.vector_client is container.vector_milvus_client
