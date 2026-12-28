@@ -13,7 +13,7 @@ from lib.errors import PermissionDenied
 from lib.errors.base import FieldError
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
-from lib.utils.timeutils import to_utc, utcnow
+from lib.utils.timeutils import utcnow
 from platform_server.apps.dataset.crud import (
     column_crud,
     record_crud,
@@ -153,7 +153,12 @@ async def create_record(
     _require_override_permission(writer, values)
     require_filled(values.values, columns)
     _require_some_value(values, columns)
-    slot = await _slot_of(session, writer, table, _stamp(payload.ts))
+    slot = await _slot_of(
+        session,
+        writer,
+        table,
+        utcnow() if payload.ts is None else payload.ts,
+    )
     if slot.existing is not None:
         record = await _merge_into(session, scope, slot.existing, values)
     else:
@@ -294,10 +299,10 @@ async def update_record(
     require_filled(merged, columns)
     overrides = merge_overrides(record.overrides_json, values)
     stamp = record.ts
-    if payload.ts is not None:
-        requested = to_utc(payload.ts)
-        if not locator.is_millisecond or requested != locator.ts:
-            stamp = requested
+    if payload.ts is not None and (
+        not locator.is_millisecond or payload.ts != locator.ts
+    ):
+        stamp = payload.ts
     _require_bucket_kept(record, stamp)
     saved = await _persist(
         session,
@@ -568,11 +573,3 @@ def _zone_name(zone: tzinfo) -> str:
     Args: zone。
     """
     return zone.key if isinstance(zone, ZoneInfo) else str(zone)
-
-
-def _stamp(given: datetime | None) -> datetime:
-    """将可选输入时间规范化为 UTC 时间戳，缺失时取当前时间。
-
-    Args: given。
-    """
-    return utcnow() if given is None else to_utc(given)

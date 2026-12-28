@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.logging import get_logger
 from lib.utils.ids import uuid7
-from lib.utils.timeutils import to_utc, utcnow
+from lib.utils.timeutils import utcnow
 from platform_server.apps.dataset.errors import (
     DatasetBackfillUnreadable,
     DatasetRecomputeBusy,
@@ -42,14 +42,12 @@ async def start_recompute(
             f"台账「{table.code}」正在回填或重算，等它结束再来"
         )
     now = utcnow()
-    since = None if payload.since is None else to_utc(payload.since)
-    until = None if payload.until is None else to_utc(payload.until)
     state = RecomputeJobState(
         table_id=str(table.id),
         table_code=table.code,
         status=STATUS_RUNNING,
-        since=since,
-        until=until,
+        since=payload.since,
+        until=payload.until,
         started_at=now,
         updated_at=now,
         message="重算中",
@@ -64,7 +62,7 @@ async def start_recompute(
     _logger.info(
         "dataset_recompute_started", "重算任务已起", table_code=table.code
     )
-    return _to_out(state.to_payload())
+    return RecomputeJobOut.model_validate(state)
 
 
 async def read_recompute(

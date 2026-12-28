@@ -317,7 +317,21 @@ async def read_latest_by_codes(
 
     Args: session, codes, cache。
     """
-    unique = list(dict.fromkeys(codes))
+    return await _read_latest_by_unique_codes(
+        session, unique=list(dict.fromkeys(codes)), cache=cache
+    )
+
+
+async def _read_latest_by_unique_codes(
+    session: AsyncSession,
+    *,
+    unique: list[str],
+    cache: DatasetLatestCache | None = None,
+) -> dict[str, LatestByCode]:
+    """按已去重的台账编码列表批量读取最新生效值及采集配置信息。
+
+    Args: session, unique, cache。
+    """
     if not unique:
         return {}
     found: dict[str, LatestByCode] = {}
@@ -364,7 +378,9 @@ async def read_batch_latest_by_codes(
     Args: session, codes, cache。
     """
     unique = list(dict.fromkeys(codes))
-    found = await read_latest_by_codes(session, codes=unique, cache=cache)
+    found = await _read_latest_by_unique_codes(
+        session, unique=unique, cache=cache
+    )
     items: list[BatchLatestItemOut] = []
     for code in unique:
         entry = found.get(code)

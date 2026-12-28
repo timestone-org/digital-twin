@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dataset.catalog import FORMULA_VIEW
+from platform_server.apps.dataset.catalog import FORMULA_MANAGE, FORMULA_VIEW
 from platform_server.apps.dataset.deps import (
     WriteGate,
     get_formula_context,
@@ -29,6 +29,7 @@ router = APIRouter(prefix=f"{API_PREFIX}/formulas", tags=["dataset-library"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(FORMULA_VIEW))]
+FormulaAuthDep = Annotated[CallerContext, Depends(require(FORMULA_MANAGE))]
 ManageDep = Annotated[WriteGate, Depends(get_formula_context)]
 
 
@@ -116,11 +117,11 @@ async def update_formula(
     formula_id: uuid.UUID,
     payload: FormulaUpdateIn,
     session: SessionDep,
-    _write: ManageDep,
+    _caller: FormulaAuthDep,
 ) -> ApiResponse[FormulaDefWithUsagesOut]:
     """更新指定库公式定义。
 
-    Args: formula_id, payload, session, _write。
+    Args: formula_id, payload, session, _caller。
     """
     updated = await library_service.update_formula(
         session, formula_id=formula_id, payload=payload
@@ -135,11 +136,11 @@ async def update_formula(
     summary="恢复预设口径",
 )
 async def restore_formula(
-    formula_id: uuid.UUID, session: SessionDep, _write: ManageDep
+    formula_id: uuid.UUID, session: SessionDep, _caller: FormulaAuthDep
 ) -> ApiResponse[FormulaDefOut]:
     """将已修改的预设公式恢复为默认口径。
 
-    Args: formula_id, session, _write。
+    Args: formula_id, session, _caller。
     """
     restored = await library_service.restore_formula(
         session, formula_id=formula_id
@@ -153,11 +154,11 @@ async def restore_formula(
     summary="删除库公式",
 )
 async def delete_formula(
-    formula_id: uuid.UUID, session: SessionDep, _write: ManageDep
+    formula_id: uuid.UUID, session: SessionDep, _caller: FormulaAuthDep
 ) -> Response:
     """删除指定的自定义库公式。
 
-    Args: formula_id, session, _write。
+    Args: formula_id, session, _caller。
     """
     await library_service.delete_formula(session, formula_id=formula_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

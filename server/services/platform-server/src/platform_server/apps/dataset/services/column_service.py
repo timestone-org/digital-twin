@@ -175,10 +175,9 @@ async def update_column(
     column = await require_column(
         session, table_id=table_id, column_id=column_id, should_lock=True
     )
-    changes = given_changes(payload)
-    source, node_key = _merged_binding(column, changes)
+    source, node_key = _merged_binding(column, payload)
     point = check_point_binding(source=source, node_key=node_key)
-    draft = _merged_draft(column, changes, source)
+    draft = _merged_draft(column, payload, source)
     check_formula_present(source=source, formula=draft.formula)
     column.formula_deps = (
         await compile_for_save(
@@ -190,10 +189,10 @@ async def update_column(
         else None
     )
     await _lock_binding_change(session, column, source, node_key)
-    agg = as_agg_func(changes.get("agg", column.agg))
+    agg = payload.agg if payload.agg is not None else as_agg_func(column.agg)
     if (source, node_key, agg) != (column.source, column.node_key, column.agg):
         await check_point_aggregate(session, point, agg)
-    column_crud.apply_changes(column, changes)
+    column_crud.apply_changes(column, given_changes(payload))
     await session.flush()
     if latest_cache is not None:
         after_commit(session, lambda: latest_cache.invalidate(table.code))
@@ -358,34 +357,42 @@ def _new_column(
 
 
 def _merged_binding(
-    column: DatasetColumn, changes: dict[str, Any]
+    column: DatasetColumn, payload: ColumnUpdateIn
 ) -> tuple[ColumnSource, str | None]:
     """合并变更后的列来源与点位绑定配置。
 
-    Args: column, changes。
+    Args: column, payload。
     """
-    source = changes.get("source")
-    node_key = changes.get("node_key", column.node_key)
-    return (
-        as_column_source(source if isinstance(source, str) else column.source),
-        node_key if isinstance(node_key, str) else None,
+    source = (
+        payload.source
+        if payload.source is not None
+        else as_column_source(column.source)
     )
+    node_key = (
+        payload.node_key
+        if "node_key" in payload.model_fields_set
+        else column.node_key
+    )
+    return source, node_key
 
 
 def _merged_draft(
-    column: DatasetColumn, changes: dict[str, Any], source: ColumnSource
+    column: DatasetColumn, payload: ColumnUpdateIn, source: ColumnSource
 ) -> ColumnDraft:
     """合并变更后的列公式草稿信息。
 
-    Args: column, changes, source。
+    Args: column, payload, source。
     """
-    formula = changes.get("formula", column.formula)
-    name = changes.get("name", column.name)
+    formula = (
+        payload.formula
+        if "formula" in payload.model_fields_set
+        else column.formula
+    )
     return ColumnDraft(
         key=column.key,
-        name=name if isinstance(name, str) else column.name,
+        name=payload.name if payload.name is not None else column.name,
         source=source,
-        formula=formula if isinstance(formula, str) else None,
+        formula=formula,
     )
 
 

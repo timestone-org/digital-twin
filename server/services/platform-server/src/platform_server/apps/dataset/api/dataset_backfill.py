@@ -8,7 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lib.auth import CallerContext
 from lib.web import ApiResponse, ok
-from platform_server.apps.dataset.catalog import DATASET_VIEW
+from platform_server.apps.dataset.catalog import (
+    DATASET_BACKFILL,
+    DATASET_VIEW,
+)
 from platform_server.apps.dataset.deps import (
     WriteGate,
     get_backfill_gate,
@@ -32,6 +35,7 @@ router = APIRouter(
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ViewDep = Annotated[CallerContext, Depends(require(DATASET_VIEW))]
+BackfillAuthDep = Annotated[CallerContext, Depends(require(DATASET_BACKFILL))]
 GateDep = Annotated[WriteGate, Depends(get_backfill_gate)]
 RunnerDep = Annotated[BackfillRunner, Depends(get_backfill_runner)]
 
@@ -92,11 +96,14 @@ async def read_backfill(
     summary="取消正在跑的回填",
 )
 async def cancel_backfill(
-    table_id: uuid.UUID, session: SessionDep, runner: RunnerDep, _gate: GateDep
+    table_id: uuid.UUID,
+    session: SessionDep,
+    runner: RunnerDep,
+    _caller: BackfillAuthDep,
 ) -> ApiResponse[BackfillJobOut]:
     """请求取消指定台账正在进行的历史回填任务。
 
-    Args: table_id, session, runner, _gate。
+    Args: table_id, session, runner, _caller。
     """
     cancelled = await backfill_service.cancel_backfill(
         session, runner.jobs, table_id=table_id

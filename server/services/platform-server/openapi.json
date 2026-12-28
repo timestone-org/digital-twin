@@ -49849,7 +49849,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}": {
       "delete": {
-        "description": "删除指定台账，存在历史数据或公式引用时需强制删除。\n\nArgs: table_id, session, container, _write, is_forced。",
+        "description": "删除指定台账，存在历史数据或公式引用时需强制删除。\n\nArgs: table_id, session, container, _caller, is_forced。",
         "operationId": "delete_table_api_v1_platform_dataset_tables__table_id__delete",
         "parameters": [
           {
@@ -49870,22 +49870,6 @@
               "default": false,
               "title": "Force",
               "type": "boolean"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -49952,7 +49936,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定台账的基本信息。\n\nArgs: table_id, payload, session, container, _write。",
+        "description": "更新指定台账的基本信息。\n\nArgs: table_id, payload, session, container, _caller。",
         "operationId": "update_table_api_v1_platform_dataset_tables__table_id__patch",
         "parameters": [
           {
@@ -49963,22 +49947,6 @@
               "format": "uuid",
               "title": "Table Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -50022,7 +49990,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/backfill": {
       "delete": {
-        "description": "请求取消指定台账正在进行的历史回填任务。\n\nArgs: table_id, session, runner, _gate。",
+        "description": "请求取消指定台账正在进行的历史回填任务。\n\nArgs: table_id, session, runner, _caller。",
         "operationId": "cancel_backfill_api_v1_platform_dataset_tables__table_id__backfill_delete",
         "parameters": [
           {
@@ -50033,22 +50001,6 @@
               "format": "uuid",
               "title": "Table Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -50304,7 +50256,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/columns/{column_id}": {
       "delete": {
-        "description": "删除指定台账列。\n\nArgs: table_id, column_id, session, container, _write, is_forced。",
+        "description": "删除指定台账列。\n\nArgs: table_id, column_id, session, container, _caller, is_forced。",
         "operationId": "delete_column_api_v1_platform_dataset_tables__table_id__columns__column_id__delete",
         "parameters": [
           {
@@ -50336,22 +50288,6 @@
               "title": "Force",
               "type": "boolean"
             }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
           }
         ],
         "responses": {
@@ -50375,7 +50311,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定台账列的定义。\n\nArgs: table_id, column_id, payload, session, container, _write。",
+        "description": "更新指定台账列的定义。\n\nArgs: table_id, column_id, payload, session, container, _caller。",
         "operationId": "update_column_api_v1_platform_dataset_tables__table_id__columns__column_id__patch",
         "parameters": [
           {
@@ -50396,22 +50332,6 @@
               "format": "uuid",
               "title": "Column Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -50455,7 +50375,7 @@
     },
     "/api/v1/platform/dataset-tables/{table_id}/columns:reorder": {
       "post": {
-        "description": "按指定顺序重排台账列。\n\nArgs: table_id, payload, session, _write。",
+        "description": "按指定顺序重排台账列。\n\nArgs: table_id, payload, session, _caller。",
         "operationId": "reorder_columns_api_v1_platform_dataset_tables__table_id__columns_reorder_post",
         "parameters": [
           {
@@ -50466,22 +50386,6 @@
               "format": "uuid",
               "title": "Table Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -52340,7 +52244,7 @@
     },
     "/api/v1/platform/formulas/{formula_id}": {
       "delete": {
-        "description": "删除指定的自定义库公式。\n\nArgs: formula_id, session, _write。",
+        "description": "删除指定的自定义库公式。\n\nArgs: formula_id, session, _caller。",
         "operationId": "delete_formula_api_v1_platform_formulas__formula_id__delete",
         "parameters": [
           {
@@ -52351,22 +52255,6 @@
               "format": "uuid",
               "title": "Formula Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -52433,7 +52321,7 @@
         ]
       },
       "patch": {
-        "description": "更新指定库公式定义。\n\nArgs: formula_id, payload, session, _write。",
+        "description": "更新指定库公式定义。\n\nArgs: formula_id, payload, session, _caller。",
         "operationId": "update_formula_api_v1_platform_formulas__formula_id__patch",
         "parameters": [
           {
@@ -52444,22 +52332,6 @@
               "format": "uuid",
               "title": "Formula Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
@@ -52547,7 +52419,7 @@
     },
     "/api/v1/platform/formulas/{formula_id}:restore": {
       "post": {
-        "description": "将已修改的预设公式恢复为默认口径。\n\nArgs: formula_id, session, _write。",
+        "description": "将已修改的预设公式恢复为默认口径。\n\nArgs: formula_id, session, _caller。",
         "operationId": "restore_formula_api_v1_platform_formulas__formula_id__restore_post",
         "parameters": [
           {
@@ -52558,22 +52430,6 @@
               "format": "uuid",
               "title": "Formula Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
             }
           }
         ],
