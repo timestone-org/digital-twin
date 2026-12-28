@@ -15,6 +15,7 @@ from platform_server.apps.dataset.services import (
     DatasetLatestCache,
 )
 from platform_server.container import IDEMPOTENCY_NAMESPACE, Container
+from platform_server.realtime import RealtimeClient
 from unit.collect_fakes import (
     FakeChannelPublisher,
     FakeCommandTransport,
@@ -69,9 +70,14 @@ def faked_container(
     latest_cache = DatasetLatestCache(store=InMemoryCache())
     dirty = DatasetDirtyLog(sink=fakes.dirty, invalidator=latest_cache)
     jobs_store = InMemoryCache()
-    built.realtime._transport = _topic_transport(fakes.collect)
     return replace(
         built,
+        realtime=RealtimeClient(
+            base_url=built.settings.realtime_base_url,
+            service_key=built.settings.edge_service_key.get_secret_value(),
+            timeout_s=built.settings.realtime_timeout_s,
+            transport=_topic_transport(fakes.collect),
+        ),
         dataset=replace(
             built.dataset,
             dirty=dirty,

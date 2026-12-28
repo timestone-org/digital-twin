@@ -3,12 +3,13 @@
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
 from lib.logging import current_traceparent, get_logger
+from lib.web import SUCCESS_CODE, ApiResponse
 
 _logger = get_logger("platform.realtime")
 
@@ -36,33 +37,13 @@ class FramePublisher(Protocol):
         topic: str,
         items: list[dict[str, Any]],
         traceparent: str | None = None,
+        target_connections: Sequence[uuid.UUID] | None = None,
     ) -> bool:
-        """推送一批主题数据。Args: topic, items, traceparent。"""
-        ...
+        """推送一批主题数据，支持可选定向连接投递。
 
-
-@runtime_checkable
-class DirectFramePublisher(Protocol):
-    """支持向指定连接集合定向投递实时帧的扩展协议。"""
-
-    async def publish_direct(
-        self,
-        *,
-        topic: str,
-        items: list[dict[str, Any]],
-        target_connections: Sequence[uuid.UUID],
-        traceparent: str | None = None,
-    ) -> bool:
-        """向指定连接集合定向推送一批条目。
-
-        Args: topic, items, target_connections, traceparent。
+        Args: topic, items, traceparent, target_connections。
         """
         ...
-
-
-@runtime_checkable
-class BatchFramePublisher(Protocol):
-    """支持一次请求批量发送多帧数据的扩展协议。"""
 
     async def publish_batch(
         self,
@@ -114,13 +95,21 @@ class RealtimeClient:
     """实时推送中心内部端点客户端。"""
 
     def __init__(
-        self, *, base_url: str, service_key: str, timeout_s: float
+        self,
+        *,
+        base_url: str,
+        service_key: str,
+        timeout_s: float,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        """初始化实时推送客户端。Args: base_url, service_key, timeout_s。"""
+        """初始化实时推送客户端。
+
+        Args: base_url, service_key, timeout_s, transport。
+        """
         self._base_url = base_url.rstrip("/")
         self._service_key = service_key
         self._timeout_s = timeout_s
-        self._transport: httpx.AsyncBaseTransport | None = None
+        self._transport = transport
         self._http: httpx.AsyncClient | None = None
 
     async def declare(
@@ -147,8 +136,8 @@ class RealtimeClient:
                 headers=self._headers(),
             )
             response.raise_for_status()
-            envelope = _TopicsEnvelope.model_validate(response.json())
-            return list(envelope.data.topics)
+            envelope = ApiResponse[_TopicsData].model_validate(response.json())
+            return list(_require_data(envelope).topics)
         except (httpx.HTTPError, ValidationError, ValueError) as error:
             _logger.warning(
                 "topic_list_failed",
@@ -202,8 +191,8 @@ class RealtimeClient:
                 headers=self._headers(),
             )
             response.raise_for_status()
-            envelope = _GrantsEnvelope.model_validate(response.json())
-            return list(envelope.data.ticket_hashes)
+            envelope = ApiResponse[_GrantsData].model_validate(response.json())
+            return list(_require_data(envelope).ticket_hashes)
         except (httpx.HTTPError, ValidationError, ValueError) as error:
             _logger.warning(
                 "grant_list_failed",
@@ -251,25 +240,6 @@ class RealtimeClient:
             payload,
             action="publish",
             traceparent=traceparent,
-        )
-
-    async def publish_direct(
-        self,
-        *,
-        topic: str,
-        items: list[dict[str, Any]],
-        target_connections: Sequence[uuid.UUID],
-        traceparent: str | None = None,
-    ) -> bool:
-        """向指定连接集合定向推送一批条目。
-
-        Args: topic, items, target_connections, traceparent。
-        """
-        return await self.publish(
-            topic=topic,
-            items=items,
-            traceparent=traceparent,
-            target_connections=target_connections,
         )
 
     async def publish_batch(
@@ -353,25 +323,20 @@ class RealtimeClient:
         }
 
 
+def _require_data[DataT](envelope: ApiResponse[DataT]) -> DataT:
+    """校验响应信封业务码与非空载荷并返回数据。Args: envelope。"""
+    if envelope.code != SUCCESS_CODE or envelope.data is None:
+        raise ValueError("realtime-hub 响应信封异常")
+    return envelope.data
+
+
 class _GrantsData(BaseModel):
     """匿名授权清单响应载荷。"""
 
     ticket_hashes: list[str]
 
 
-class _GrantsEnvelope(BaseModel):
-    """匿名授权清单响应信封。"""
-
-    data: _GrantsData
-
-
 class _TopicsData(BaseModel):
     """主题清单响应载荷。"""
 
     topics: list[str]
-
-
-class _TopicsEnvelope(BaseModel):
-    """主题清单响应信封。"""
-
-    data: _TopicsData

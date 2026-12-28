@@ -4,6 +4,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 
@@ -461,11 +462,15 @@ async def test_live_publisher_batches_multi_shard_frames_and_handles_drop() -> (
             self,
             *,
             topic: str,
-            items: Sequence[dict[str, object]],
+            items: list[dict[str, Any]],
             traceparent: str | None = None,
+            target_connections: Sequence[uuid.UUID] | None = None,
         ) -> bool:
-            """单条推送不应在多分片时触发。Args: topic, items, traceparent。"""
-            del items, traceparent
+            """单条推送不应在多分片时触发。
+
+            Args: topic, items, traceparent, target_connections。
+            """
+            del items, traceparent, target_connections
             raise AssertionError(f"unexpected single publish {topic}")
 
         async def publish_batch(
@@ -481,14 +486,14 @@ async def test_live_publisher_batches_multi_shard_frames_and_handles_drop() -> (
 
     harness = build_harness(max_items=1)
     failing = _BatchRealtime(should_succeed=False)
-    harness.publisher.realtime = failing  # type: ignore[assignment]  # 测试替身
+    harness.publisher.realtime = failing
     report = await harness.publisher.publish_once()
     assert report.items == 0
     assert len(failing.batches) == 1
     assert len(failing.batches[0]) == 2
 
     succeeding = _BatchRealtime(should_succeed=True)
-    harness.publisher.realtime = succeeding  # type: ignore[assignment]  # 测试替身
+    harness.publisher.realtime = succeeding
     report = await harness.publisher.publish_once()
     assert report.items == 2
     assert len(succeeding.batches) == 1

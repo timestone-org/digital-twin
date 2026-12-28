@@ -4,7 +4,6 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
 
 from lib.testing import InMemoryCache, UnavailableCache
 from platform_server.apps.collect.services import PointReading
@@ -61,7 +60,6 @@ from platform_server.apps.dataset.services.topics import (
     topic_of as dataset_topic_of,
 )
 from platform_server.apps.dataset.services.watchers import DatasetWatchers
-from platform_server.realtime import PublishFrame
 from unit.collect_fakes import FakeHistorySource
 from unit.publish_fakes import (
     FakeRealtime,
@@ -123,50 +121,6 @@ class _FakeDatasetLookup:
             for code, entry in self.by_code.items()
             if entry.table_id is not None
         }
-
-
-@dataclass
-class _DirectBatchRealtime(FakeRealtime):
-    """支持定向投递与批量推送的实时中心测试替身。"""
-
-    direct: list[
-        tuple[str, list[dict[str, Any]], tuple[uuid.UUID, ...], str | None]
-    ] = field(
-        default_factory=list[
-            tuple[str, list[dict[str, Any]], tuple[uuid.UUID, ...], str | None]
-        ]
-    )
-    batches: list[list[PublishFrame]] = field(
-        default_factory=list[list[PublishFrame]]
-    )
-
-    async def publish_direct(
-        self,
-        *,
-        topic: str,
-        items: list[dict[str, Any]],
-        target_connections: Sequence[uuid.UUID],
-        traceparent: str | None = None,
-    ) -> bool:
-        """记录定向单播推送。
-
-        Args: topic, items, target_connections, traceparent。
-        """
-        self.direct.append(
-            (topic, list(items), tuple(target_connections), traceparent)
-        )
-        return self.is_reachable
-
-    async def publish_batch(
-        self,
-        frames: Sequence[PublishFrame],
-        *,
-        traceparent: str | None = None,
-    ) -> bool:
-        """记录批量推送帧清单。Args: frames, traceparent。"""
-        del traceparent
-        self.batches.append(list(frames))
-        return self.is_reachable
 
 
 @dataclass
@@ -395,7 +349,7 @@ async def test_new_viewer_receives_direct_unicast_without_rebroadcasting() -> (
             }
         ]
     )
-    realtime = _DirectBatchRealtime()
+    realtime = FakeRealtime()
     publisher = DashboardPublisher(
         plans=_StaticPlanSource(
             {DASHBOARD_A: DashboardPlan(row_version=1, node_keys=(POINT_KEY,))}

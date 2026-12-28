@@ -10,6 +10,7 @@ from platform_server.apps.dashboard.services.viewers import (
     ID_COLUMN,
     TOPIC_COLUMN,
 )
+from platform_server.realtime import PublishFrame
 
 
 @dataclass
@@ -92,6 +93,16 @@ class FakeRealtime:
     published: list[tuple[str, list[dict[str, Any]], str | None]] = field(
         default_factory=list[tuple[str, list[dict[str, Any]], str | None]]
     )
+    direct: list[
+        tuple[str, list[dict[str, Any]], tuple[uuid.UUID, ...], str | None]
+    ] = field(
+        default_factory=list[
+            tuple[str, list[dict[str, Any]], tuple[uuid.UUID, ...], str | None]
+        ]
+    )
+    batches: list[list[PublishFrame]] = field(
+        default_factory=list[list[PublishFrame]]
+    )
     is_reachable: bool = True
     # 只有写挂、读还通：登记失败的计数口径要靠它走到逐条登记那一步
     is_listable_when_down: bool = False
@@ -148,9 +159,45 @@ class FakeRealtime:
         topic: str,
         items: list[dict[str, Any]],
         traceparent: str | None = None,
+        target_connections: Sequence[uuid.UUID] | None = None,
     ) -> bool:
-        """记录向指定主题发布的消息。Args: topic, items, traceparent。"""
-        self.published.append((topic, list(items), traceparent))
+        """记录向指定主题发布的消息，区分广播与定向投递。
+
+        Args: topic, items, traceparent, target_connections。
+        """
+        if target_connections:
+            self.direct.append(
+                (topic, list(items), tuple(target_connections), traceparent)
+            )
+        else:
+            self.published.append((topic, list(items), traceparent))
+        return self.is_reachable
+
+    async def publish_batch(
+        self,
+        frames: Sequence[PublishFrame],
+        *,
+        traceparent: str | None = None,
+    ) -> bool:
+        """记录批量发布的实时帧并按投递方式归类。
+
+        Args: frames, traceparent。
+        """
+        self.batches.append(list(frames))
+        for frame in frames:
+            if frame.target_connections:
+                self.direct.append(
+                    (
+                        frame.topic,
+                        list(frame.items),
+                        frame.target_connections,
+                        traceparent,
+                    )
+                )
+            else:
+                self.published.append(
+                    (frame.topic, list(frame.items), traceparent)
+                )
         return self.is_reachable
 
 

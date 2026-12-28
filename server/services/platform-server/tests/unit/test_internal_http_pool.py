@@ -22,22 +22,22 @@ def ok_transport(body: object) -> httpx.MockTransport:
 
 def realtime_client() -> RealtimeClient:
     """构造使用模拟传输层的实时推送客户端。"""
-    client = RealtimeClient(
+    return RealtimeClient(
         base_url="http://realtime-test",
         service_key=SERVICE_KEY,
         timeout_s=1.0,
+        transport=ok_transport({}),
     )
-    client._transport = ok_transport({})
-    return client
 
 
 def opcua_client() -> OpcuaClient:
     """构造使用模拟传输层的 OPC UA 客户端。"""
-    client = OpcuaClient(
-        base_url="http://opcua-test", service_key=SERVICE_KEY, timeout_s=1.0
+    return OpcuaClient(
+        base_url="http://opcua-test",
+        service_key=SERVICE_KEY,
+        timeout_s=1.0,
+        transport=ok_transport({"items": []}),
     )
-    client._transport = ok_transport({"items": []})
-    return client
 
 
 async def test_two_pushes_go_through_the_same_pool() -> None:
@@ -76,4 +76,15 @@ async def test_a_call_after_close_gets_a_fresh_pool() -> None:
     pooled = client._client()
     await client.close()
     assert await client.publish(topic=TOPIC, items=[]) is True
+    assert client._client() is not pooled
+
+
+async def test_opcua_call_after_close_gets_a_fresh_pool() -> None:
+    """验证 OPC UA 客户端关闭后再次调用会创建新的连接实例。"""
+    client = opcua_client()
+    assert await client.resolve(instance_id=INSTANCE, node_ids=[NODE]) == []
+    pooled = client._client()
+    await client.close()
+    assert pooled.is_closed is True
+    assert await client.resolve(instance_id=INSTANCE, node_ids=[NODE]) == []
     assert client._client() is not pooled
