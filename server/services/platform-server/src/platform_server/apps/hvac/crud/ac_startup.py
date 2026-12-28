@@ -258,6 +258,32 @@ class AcStartupShardCrud(CrudBase[AcStartupShard]):
         )
         return {status: int(total) for status, total in rows.all()}
 
+    async def count_by_status_many(
+        self, session: AsyncSession, batch_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, dict[str, int]]:
+        """批量统计多个批次下各状态的分片数量。
+
+        Args: session, batch_ids。
+        """
+        unique_ids = list(dict.fromkeys(batch_ids))
+        if not unique_ids:
+            return {}
+        rows = await session.execute(
+            select(
+                AcStartupShard.batch_id,
+                AcStartupShard.status,
+                func.count(),
+            )
+            .where(AcStartupShard.batch_id.in_(unique_ids))
+            .group_by(AcStartupShard.batch_id, AcStartupShard.status)
+        )
+        counts: dict[uuid.UUID, dict[str, int]] = {
+            batch_id: {} for batch_id in unique_ids
+        }
+        for batch_id, status, total in rows.all():
+            counts.setdefault(batch_id, {})[status] = int(total)
+        return counts
+
     async def list_by_batch(
         self, session: AsyncSession, batch_id: uuid.UUID
     ) -> list[AcStartupShard]:

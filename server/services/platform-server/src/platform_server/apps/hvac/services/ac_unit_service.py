@@ -111,11 +111,16 @@ async def update_ac_unit(
             target_room_id=target if isinstance(target, uuid.UUID) else None,
         )
     )[0]
-    if isinstance(target, uuid.UUID):
+    target_location = (
         await _require_location(session, target)
+        if isinstance(target, uuid.UUID)
+        else None
+    )
     ac_unit_crud.apply_changes(ac_unit, changes)
     await _flush(session)
     _logger.info("ac_unit_updated", "空调已更新", ac_unit_id=str(ac_unit.id))
+    if target_location is not None:
+        return to_ac_unit_out(ac_unit, location=target_location)
     return await _present(session, ac_unit)
 
 

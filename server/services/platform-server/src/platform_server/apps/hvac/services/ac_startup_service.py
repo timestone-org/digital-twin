@@ -172,8 +172,7 @@ async def request_rebuild(
 
     Args: session, room_id, window, rules, timezone。
     """
-    await _require_room(session, room_id)
-    await room_crud.lock_configuration(session, frozenset({room_id}))
+    await room_crud.require_and_lock(session, room_id)
     await _require_no_running_batch(session, room_id)
     configuration = await load_configuration(
         session, room_id, timezone=timezone, rules=rules

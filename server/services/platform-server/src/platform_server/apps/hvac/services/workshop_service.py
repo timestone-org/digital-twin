@@ -83,7 +83,7 @@ async def create_workshop(
         "车间已创建",
         workshop_id=str(workshop.id),
     )
-    return await _present(session, workshop)
+    return to_workshop_out(workshop, room_count=0, ac_unit_count=0)
 
 
 async def update_workshop(

@@ -150,8 +150,7 @@ async def request_shutdown_rebuild(
 
     Args: session, room_id, window, rules, timezone。
     """
-    await _require_room(session, room_id)
-    await room_crud.lock_configuration(session, frozenset({room_id}))
+    await room_crud.require_and_lock(session, room_id)
     if await ac_shutdown_batch_crud.find_running(session, room_id) is not None:
         raise ShutdownRebuildInProgress(
             "这个房间已经有一次关机抽取在跑，请稍候"
