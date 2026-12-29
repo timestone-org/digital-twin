@@ -127,7 +127,7 @@ class ResampleConfig(OperatorConfig):
 
 
 @register_operator
-class Resample(OperatorBase):
+class Resample(OperatorBase[ResampleConfig]):
     """按时间桶对齐并聚合原始记录。"""
 
     CODE = "resample"  # 算子编码
@@ -143,17 +143,10 @@ class Resample(OperatorBase):
     CHANGES_ROW_COUNT = True  # 声明可能改变行数
     ENABLED_IN_SERVING = False  # 不参与在线推理阶段
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: ResampleConfig) -> None:
         """初始化时间重采样算子状态。Args: config。"""
         super().__init__(config)
         self._folding: _Folding | None = None
-
-    @property
-    def _config(self) -> ResampleConfig:
-        """返回类型收窄后的重采样配置。"""
-        if not isinstance(self.config, ResampleConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-            raise OperatorError("时间重采样拿到了不匹配的参数")
-        return self.config
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """按时间桶对齐并汇总输入数据帧。Args: inputs。"""
@@ -163,7 +156,7 @@ class Resample(OperatorBase):
                 "这份数据没有时间索引，重采样无从下手——"
                 "请把取数那一步的行来源改成带时刻的那一档"
             )
-        width = _BUCKET_MS[self._config.bucket]
+        width = _BUCKET_MS[self.config.bucket]
         timezone = self.business_timezone
         zone = (
             ZoneInfo(timezone)
@@ -173,9 +166,9 @@ class Resample(OperatorBase):
         buckets = buckets_of(
             frame.index, width, offset_minutes=self.tz_offset_minutes, zone=zone
         )
-        _check_aggregations(frame, self._config)
-        buckets = _complete_buckets(frame, buckets, self._config)
-        folded = _merged(frame, buckets, self._config, zone)
+        _check_aggregations(frame, self.config)
+        buckets = _complete_buckets(frame, buckets, self.config)
+        folded = _merged(frame, buckets, self.config, zone)
         self._folding = _Folding(
             row_count=frame.row_count,
             starts=tuple(bucket.bounds.start for bucket in buckets),
@@ -190,7 +183,7 @@ class Resample(OperatorBase):
         folding = self._folding
         if folding is None:
             return ()
-        width = _BUCKET_MS[self._config.bucket]
+        width = _BUCKET_MS[self.config.bucket]
         return (
             _rows_block(folding),
             _axis_block(folding, width, self.tz_offset_minutes),

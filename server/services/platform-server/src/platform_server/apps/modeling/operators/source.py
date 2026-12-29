@@ -124,7 +124,7 @@ class LedgerSourceConfig(OperatorConfig):
 
 
 @register_operator
-class LedgerSource(OperatorBase):
+class LedgerSource(OperatorBase[LedgerSourceConfig]):
     """从数据台账取一段数据。"""
 
     CODE = "ledger_source"  # 算子标识
@@ -143,29 +143,18 @@ class LedgerSource(OperatorBase):
     )
     ENABLED_IN_SERVING = False  # 推理链路跳过取数算子
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: LedgerSourceConfig) -> None:
         """初始化台账取数算子。Args: config。"""
         super().__init__(config)
         self._taken: _Taken | None = None
 
-    @property
-    def _config(self) -> LedgerSourceConfig:
-        """返回经类型校验的取数配置。"""
-        # pragma: no cover  # 理由：注册表保证配置类型匹配
-        if not isinstance(self.config, LedgerSourceConfig):  # pragma: no cover
-            raise OperatorError("台账取数拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: LedgerSourceConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明显式选列时的输出列上界，留空返回未知。Args: config, inputs。"""
         del inputs
-        picked = (
-            config.columns if isinstance(config, LedgerSourceConfig) else []
-        )
-        return {"frame": tuple(picked) if picked else None}
+        return {"frame": tuple(config.columns) if config.columns else None}
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """输出预取特征帧并按配置排除全空列。Args: inputs。"""
@@ -175,7 +164,7 @@ class LedgerSource(OperatorBase):
         if not frame.columns:
             raise OperatorError("这张台账当前一列都没有，取不出数据")
         empty = empty_keys(frame)
-        if not self._config.should_drop_empty_columns:
+        if not self.config.should_drop_empty_columns:
             self._taken = _Taken(source=frame, kept=frame, empty=empty)
             return {"frame": frame}
         kept = without_columns(frame, empty)
@@ -191,8 +180,8 @@ class LedgerSource(OperatorBase):
             return ()
         quality = _quality_block(taken)
         made = [
-            _funnel_with_note(taken, self._config, quality),
-            _empty_columns_block(taken, self._config),
+            _funnel_with_note(taken, self.config, quality),
+            _empty_columns_block(taken, self.config),
         ]
         if quality is not None:
             made.append(quality)

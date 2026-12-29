@@ -72,7 +72,7 @@ class FillMissingConfig(OperatorConfig):
 
 
 @register_operator
-class FillMissing(OperatorBase):
+class FillMissing(OperatorBase[FillMissingConfig]):
     """使用训练期拟合的统计量或固定值填充数值列缺失值。"""
 
     CODE = "fill_missing"  # 算子编码
@@ -88,20 +88,13 @@ class FillMissing(OperatorBase):
     REQUIRES_FIT = True  # 需要拟合阶段
     FILLS_MISSING = True  # 声明填充缺失值能力
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: FillMissingConfig) -> None:
         """初始化缺失值填充算子状态。Args: config。"""
         super().__init__(config)
         self._is_loaded = False
         self._fills: dict[str, float] = {}
         self._fit: dict[str, ColumnFit] = {}
         self._ran: FillRun | None = None
-
-    @property
-    def _config(self) -> FillMissingConfig:
-        """返回类型收窄后的填充配置。"""
-        if not isinstance(self.config, FillMissingConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-            raise OperatorError("填缺失拿到了不匹配的参数")
-        return self.config
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """拟合或复用填充值并替换输入帧中的缺失单元格。Args: inputs。"""
@@ -110,7 +103,7 @@ class FillMissing(OperatorBase):
         keys = (
             tuple(self._fills)
             if has_fit
-            else fit_columns(frame, self._config.columns, self.split_plan)
+            else fit_columns(frame, self.config.columns, self.split_plan)
         )
         train = None if has_fit else training_frame(frame, self.split_plan)
         if train is not None:
@@ -121,7 +114,7 @@ class FillMissing(OperatorBase):
                 fills=dict(self._fills),
                 fit=dict(self._fit),
                 train_rows=train.row_count,
-                strategy=self._config.strategy,
+                strategy=self.config.strategy,
             )
         filled = frame
         for key in self._fills:
@@ -133,12 +126,9 @@ class FillMissing(OperatorBase):
         return () if self._ran is None else fill_blocks(self._ran)
 
     @classmethod
-    def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
+    def accepts_empty_fit(cls, config: FillMissingConfig) -> bool:
         """判断当前配置是否允许空拟合参数。Args: config。"""
-        return (
-            isinstance(config, FillMissingConfig)
-            and config.on_all_null == "skip"
-        )
+        return config.on_all_null == "skip"
 
     def dump_fitted(self) -> dict[str, Any] | None:
         """导出各列的填充值映射。"""
@@ -159,7 +149,7 @@ class FillMissing(OperatorBase):
 
     def _fits(self, train: Frame, keys: tuple[str, ...]) -> None:
         """在训练数据上计算各目标列的填充值。Args: train, keys。"""
-        config = self._config
+        config = self.config
         for key in keys:
             present = [
                 value for value in numbers_of(train, key) if value is not None
@@ -234,7 +224,7 @@ class ClipOutlierConfig(OperatorConfig):
 
 
 @register_operator
-class ClipOutlier(OperatorBase):
+class ClipOutlier(OperatorBase[ClipOutlierConfig]):
     """按训练期确定的上下界将数值列离群值裁剪至区间内。"""
 
     CODE = "clip_outlier"  # 算子编码
@@ -249,20 +239,13 @@ class ClipOutlier(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     REQUIRES_FIT = True  # 需要拟合阶段
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: ClipOutlierConfig) -> None:
         """初始化离群裁剪算子状态。Args: config。"""
         super().__init__(config)
         self._is_loaded = False
         self._bounds: dict[str, dict[str, float]] = {}
         self._fit: dict[str, ColumnFit] = {}
         self._ran: ClipRun | None = None
-
-    @property
-    def _config(self) -> ClipOutlierConfig:
-        """返回类型收窄后的裁剪配置。"""
-        if not isinstance(self.config, ClipOutlierConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-            raise OperatorError("离群裁剪拿到了不匹配的参数")
-        return self.config
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """拟合或复用边界并将输入帧各列裁剪至区间内。Args: inputs。"""
@@ -271,7 +254,7 @@ class ClipOutlier(OperatorBase):
         keys = (
             tuple(self._bounds)
             if has_fit
-            else fit_columns(frame, self._config.columns, self.split_plan)
+            else fit_columns(frame, self.config.columns, self.split_plan)
         )
         train = None if has_fit else training_frame(frame, self.split_plan)
         if train is not None:
@@ -301,18 +284,15 @@ class ClipOutlier(OperatorBase):
                 for key, bound in self._bounds.items()
             },
             fit=dict(self._fit),
-            method=self._config.method,
-            threshold=self._config.threshold,
+            method=self.config.method,
+            threshold=self.config.threshold,
             is_split=self.split_plan is not None,
         )
 
     @classmethod
-    def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
+    def accepts_empty_fit(cls, config: ClipOutlierConfig) -> bool:
         """判断当前配置是否允许空拟合参数。Args: config。"""
-        return (
-            isinstance(config, ClipOutlierConfig)
-            and config.on_no_bound == "skip"
-        )
+        return config.on_no_bound == "skip"
 
     def dump_fitted(self) -> dict[str, Any] | None:
         """导出各列的裁剪上下界映射。"""
@@ -336,7 +316,7 @@ class ClipOutlier(OperatorBase):
 
     def _fits(self, train: Frame, keys: tuple[str, ...]) -> None:
         """在训练数据上计算各列的裁剪边界。Args: train, keys。"""
-        config = self._config
+        config = self.config
         for key in keys:
             present = [
                 value for value in numbers_of(train, key) if value is not None
