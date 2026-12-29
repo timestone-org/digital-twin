@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import socket
 from collections.abc import Sequence
+from dataclasses import dataclass
 from unittest.mock import AsyncMock
 
 import pytest
@@ -121,6 +122,40 @@ async def test_bootstrap_timeseries_tier_dispatches_to_tdengine(
     )
     assert captured["endpoint"] == endpoint
     assert captured["wait_timeout_s"] == 12.5
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_timeseries_tier_rejects_unsupported_non_sqlalchemy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证未知非 SQLAlchemy 时序引擎在自举阶段显式报错而非静默跳过。
+
+    Args: monkeypatch。
+    """
+
+    @dataclass(frozen=True)
+    class _UnsupportedTimeSeriesAdapter:
+        """模拟未接入自举分支的非 SQLAlchemy 时序引擎适配器。"""
+
+        name: str = "influxdb"
+        has_sqlalchemy_engine: bool = False
+
+    monkeypatch.setattr(
+        tier_bootstrap,
+        "get_timeseries_adapter",
+        lambda _engine_name: _UnsupportedTimeSeriesAdapter(),
+    )
+    endpoint = TimeSeriesEndpoint(
+        host="ts.internal",
+        port=8086,
+        user="root",
+        password="secret",
+        database="dt_ts",
+    )
+    with pytest.raises(
+        ValueError, match="不支持的非 SQLAlchemy 引擎：influxdb"
+    ):
+        await tier_bootstrap.bootstrap_timeseries_tier("influxdb", endpoint)
 
 
 @pytest.mark.asyncio

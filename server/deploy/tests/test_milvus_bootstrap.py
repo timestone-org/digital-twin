@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import socket
 from collections.abc import Mapping
+from dataclasses import dataclass
 from unittest.mock import AsyncMock
 
 import pytest
@@ -185,6 +187,69 @@ def test_milvus_bootstrap_collection_specs_match_frozen_schema() -> None:
     for bad_dim in (0, -1, 32769):
         with pytest.raises(ValueError, match="维度超出范围"):
             tier_bootstrap._milvus_point_embedding_spec(bad_dim)
+        with pytest.raises(ValueError, match="维度超出范围"):
+            tier_bootstrap._milvus_kb_specs(bad_dim)
+
+    for flag_dimension in (True, False):
+        with pytest.raises(ValueError, match="正整数"):
+            tier_bootstrap._milvus_point_embedding_spec(flag_dimension)
+        with pytest.raises(ValueError, match="布尔值"):
+            tier_bootstrap._milvus_kb_specs(flag_dimension)
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_vector_tier_rejects_unsupported_non_sqlalchemy_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证未知非 SQLAlchemy 向量引擎在自举阶段显式报错而非静默跳过。
+
+    Args: monkeypatch。
+    """
+
+    @dataclass(frozen=True)
+    class _UnsupportedVectorAdapter:
+        """模拟未接入自举分支的非 SQLAlchemy 向量引擎适配器。"""
+
+        name: str = "qdrant"
+        has_sqlalchemy_engine: bool = False
+
+    monkeypatch.setattr(
+        tier_bootstrap,
+        "get_vector_adapter",
+        lambda _engine_name: _UnsupportedVectorAdapter(),
+    )
+    endpoint = VectorEndpoint("vec.internal", 6333, "root", "pw", "vec_db")
+    with pytest.raises(ValueError, match="不支持的非 SQLAlchemy 引擎：qdrant"):
+        await tier_bootstrap.bootstrap_vector_tier("qdrant", endpoint)
+
+
+@pytest.mark.asyncio
+async def test_wait_ping_ready_skips_sleep_when_deadline_elapsed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证探测耗时超过截止预算时不额外休眠并立即抛出超时异常。
+
+    Args: monkeypatch。
+    """
+    real_sleep = asyncio.sleep
+    sleep_mock = AsyncMock()
+
+    class _SlowPingClient:
+        """模拟单次探测耗时超过截止时间的不可达客户端。"""
+
+        async def ping(self) -> bool:
+            """延迟超过超时预算后返回未就绪。"""
+            await real_sleep(0.06)
+            return False
+
+    monkeypatch.setattr(tier_bootstrap.asyncio, "sleep", sleep_mock)
+    with pytest.raises(
+        RuntimeError, match="独立向量库未就绪，初始化等待已超时"
+    ):
+        await tier_bootstrap._wait_ping_ready(
+            _SlowPingClient(), timeout_s=0.05, label="独立向量库"
+        )
+    sleep_mock.assert_not_awaited()
 
 
 @pytest.mark.asyncio
