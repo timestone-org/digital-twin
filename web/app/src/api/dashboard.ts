@@ -8,8 +8,7 @@ import type {
   Page,
 } from '@dt/contracts'
 
-import { PLATFORM_BASE_URL } from '@/config/app'
-import { request, requestData, type RequestOptions } from './client'
+import { request, requestData } from './client'
 import type {
   DashboardSummary,
   DashboardSummaryWire,
@@ -18,6 +17,7 @@ import type {
   ProjectWire,
 } from './dashboardWire'
 import { toDashboard, toDashboardSummary, toProject } from './dashboardWire'
+import { idempotent, onPlatform } from './helpers'
 import { newIdempotencyKey } from './idempotency'
 
 export const DASHBOARD_VERSION_CONFLICT_CODE = 41007 // 大屏行版本冲突错误码
@@ -108,22 +108,6 @@ export interface ValidationReportWire {
   dashboard_id: string
   is_valid: boolean
   issues: LayoutIssue[]
-}
-
-/**
- * 为请求补充平台服务基础地址。
- * @param options 原始请求选项
- */
-export function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
-}
-
-/**
- * 构造写操作所需的幂等键请求头。
- * @param key 幂等键
- */
-export function idempotent(key: string): Record<'Idempotency-Key', string> {
-  return { 'Idempotency-Key': key }
 }
 
 /**

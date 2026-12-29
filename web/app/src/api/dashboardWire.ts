@@ -22,6 +22,7 @@ import {
 } from '@dt/contracts'
 
 import { TransportError } from './client'
+import { isRecord } from './helpers'
 
 /** 大屏摘要与详情共用的传输字段。 */
 export interface DashboardFieldsWire {
@@ -118,14 +119,6 @@ export interface DashboardSummary {
   updatedAt: string
   /** 是否已存在缩略图，缺失表示未知。 */
   hasThumbnail?: boolean
-}
-
-/**
- * 判断值是否为非数组普通对象。
- * @param value 待检查的值
- */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

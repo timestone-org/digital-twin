@@ -2,10 +2,10 @@
 import type { ProjectThemeMode, ProjectThemePayload } from '@dt/contracts'
 
 import { request, requestData } from './client'
-import { idempotent, onPlatform } from './dashboard'
+import { idempotent, onPlatform } from './helpers'
+import { newIdempotencyKey } from './idempotency'
 import type { ProjectThemeWire } from './projectThemesWire'
 import { toProjectTheme } from './projectThemesWire'
-import { newIdempotencyKey } from './idempotency'
 
 /** 创建项目自定义主题的输入参数。 */
 export interface ProjectThemeCreateInput {

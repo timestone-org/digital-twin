@@ -7,7 +7,6 @@ import type {
 } from '@dt/contracts'
 
 import { request, requestData } from './client'
-import { idempotent, onPlatform } from './dashboard'
 import type {
   DashboardTemplateDetailWire,
   DashboardTemplateSummaryWire,
@@ -15,9 +14,8 @@ import type {
 import { toTemplateDetail, toTemplateSummary } from './dashboardTemplatesWire'
 import type { DashboardImportWire } from './dashboardTransferWire'
 import { toImportResult } from './dashboardTransferWire'
+import { idempotent, onPlatform } from './helpers'
 import { newIdempotencyKey } from './idempotency'
-
-export const TEMPLATE_NOT_FOUND_CODE = 41015 // 模板不存在错误码
 
 /** 模板列表查询参数。 */
 export interface DashboardTemplateListQuery {

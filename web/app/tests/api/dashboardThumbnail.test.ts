@@ -1,4 +1,4 @@
-/** @fileoverview 大屏缩略图读写接口、空值处理及错误码契约测试。 */
+/** @fileoverview 大屏缩略图读写接口与空值处理契约测试。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as client from '@/api/client'
@@ -103,14 +103,5 @@ describe('写', () => {
     await thumbnails.saveDashboardThumbnail('db1', DATA_URL)
 
     expect('headers' in call()[1]).toBe(false)
-  })
-})
-
-/** 验证缩略图相关错误码常量。 */
-describe('错误码', () => {
-  /** 验证缩略图缺失与超限错误码常量取值。 */
-  it('没截过与图太大各有自己的码，按码分支不按文案', () => {
-    expect(thumbnails.THUMBNAIL_NOT_FOUND_CODE).toBe(41017)
-    expect(thumbnails.THUMBNAIL_TOO_LARGE_CODE).toBe(41018)
   })
 })

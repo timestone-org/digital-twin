@@ -1,7 +1,7 @@
 /** @fileoverview 公开票据限定的台账最新值读取，不访问台账目录或历史接口。 */
 import type { DatasetLatestValue } from './datasetLatest'
 import { requestData } from './client'
-import { onPlatform } from './dashboard'
+import { onPlatform } from './helpers'
 
 /** 公开大屏台账最新值单条线形响应项。 */
 export interface PublicDatasetLatestItemWire {

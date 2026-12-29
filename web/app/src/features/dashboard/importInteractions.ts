@@ -1,7 +1,7 @@
 /** @fileoverview 导入包里需要确认的本屏联动引用及各自涉及的规则。 */
 import type { DashboardExportPayload, DtSelectOption } from '@dt/contracts'
 import { getModule } from '@dt/modules'
-import { isRecord } from '@/api/dashboardWire'
+import { isRecord } from '@/api/helpers'
 import { INTERACTIONS_CHROME_KEY } from './interactionRules'
 import { nodeLabelOf } from './nodeLabel'
 

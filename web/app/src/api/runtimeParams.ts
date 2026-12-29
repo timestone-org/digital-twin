@@ -1,13 +1,9 @@
 /** @fileoverview 运行参数接口封装，支持按分组读取有效值、保存覆盖值与恢复默认配置。 */
 import type { RuntimeParamItem, RuntimeParamSection } from '@dt/contracts'
 
-import {
-  ASSISTANT_BASE_URL,
-  KNOWLEDGE_BASE_URL,
-  OPCUA_BASE_URL,
-} from '@/config/app'
+import { ASSISTANT_BASE_URL, OPCUA_BASE_URL } from '@/config/app'
 import { requestData, type RequestOptions } from './client'
-import { onPlatform } from './dashboard'
+import { onKnowledge, onPlatform } from './helpers'
 import type { RuntimeParamItemWire } from './runtimeParamsWire'
 import { toRuntimeParamItem } from './runtimeParamsWire'
 
@@ -43,8 +39,7 @@ function target(
   options: RequestOptions,
 ): RequestOptions {
   if (section === 'opcua') return { ...options, baseUrl: OPCUA_BASE_URL }
-  if (section === 'knowledge')
-    return { ...options, baseUrl: KNOWLEDGE_BASE_URL }
+  if (section === 'knowledge') return onKnowledge(options)
   if (section === 'assistant')
     return { ...options, baseUrl: ASSISTANT_BASE_URL }
   return onPlatform(options)

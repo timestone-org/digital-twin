@@ -7,7 +7,6 @@ import type {
 } from '@dt/contracts'
 
 import { requestData } from './client'
-import { idempotent, onPlatform } from './dashboard'
 import type {
   DashboardPublicationState,
   DashboardPublicationStateWire,
@@ -19,6 +18,7 @@ import {
   toPublicationState,
   toPublicDashboard,
 } from './dashboardShareWire'
+import { idempotent, onPlatform } from './helpers'
 import { newIdempotencyKey } from './idempotency'
 
 export const DASHBOARD_NOT_PUBLISHED_CODE = 41016 // 公开令牌对应大屏未发布错误码
