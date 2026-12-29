@@ -9,18 +9,10 @@ export { default as DtButton } from './components/DtButton/DtButton.vue'
 export { default as DtCard } from './components/DtCard/DtCard.vue'
 export { default as DtCheckbox } from './components/DtCheckbox/DtCheckbox.vue'
 export { default as DtColorInput } from './components/DtColorInput/DtColorInput.vue'
-export {
-  expandHex,
-  resolveColorToHex,
-  rgbToHex,
-  toCssColor,
-} from './components/DtColorInput/color'
+export { toCssColor } from './components/DtColorInput/color'
 export { default as DtConfirmHost } from './components/DtConfirmHost/DtConfirmHost.vue'
-export { default as DtCursorPager } from './components/DtCursorPager/DtCursorPager.vue'
 export { default as DtDataView } from './components/DtDataView/DtDataView.vue'
 export { default as DtMarkdown } from './components/DtMarkdown/DtMarkdown.vue'
-export type { MdBlock } from './components/DtMarkdown/blocks'
-export { parseMarkdown } from './components/DtMarkdown/blocks'
 export type { DtDataViewLayout } from './components/DtDataView/DtDataView.vue'
 export type { DtDataViewSelection } from './components/DtDataView/selection'
 export { default as DtDateTimeInput } from './components/DtDateTimeInput/DtDateTimeInput.vue'
@@ -64,7 +56,6 @@ export type {
   DtOverlaySide,
   DtSelectMenuWidth,
 } from './overlay/placement'
-export { DT_PAGE_SIZE_OPTIONS } from './components/DtPagination/pages'
 export type { DtPaginationState } from './components/DtPagination/pages'
 export { useConfirm } from './composables/useConfirm'
 export type { DtConfirmRequest } from './composables/useConfirm'
@@ -75,11 +66,7 @@ export type { IconName } from './components/DtIcon/registry'
 export type { DtChartHandle } from './shared/chart/echarts'
 export type { DtChartPoint, DtChartSeries } from './shared/chart/series'
 export { keyedList } from './shared/listKeys'
-export {
-  formatLocalMinute,
-  fromLocalMinuteInput,
-  toLocalMinuteInput,
-} from './shared/datetime'
+export { formatLocalMinute, toLocalMinuteInput } from './shared/datetime'
 
 export { default as DtResizableLayout } from './components/DtResizableLayout/DtResizableLayout.vue'
 export type { ResizablePane } from './components/DtResizableLayout/layoutSizes'

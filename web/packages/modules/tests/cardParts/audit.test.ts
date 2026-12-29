@@ -9,7 +9,7 @@ import {
   fieldsWithoutKindCondition,
   incompleteParts,
   strayPartSlots,
-} from '../../src/cardParts/audit'
+} from '../../src/testing/cardPartsAudit'
 import { CARD_PART_KIND_KEY, defineCardPart } from '../../src/cardParts/define'
 import type {
   CardPartDefinition,

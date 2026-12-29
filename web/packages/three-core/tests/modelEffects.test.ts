@@ -9,12 +9,12 @@ import { configureTwinModelHost, resetTwinModelHost } from '../src/host'
 import { ModelThemeController } from '../src/modelEffects/themeController'
 import { buildNodeIndex } from '../src/nodeIndex'
 import { PartsLayer } from '../src/partsLayer'
+import { ModelEffectHost } from '../src/modelEffects/effectHost'
 import {
-  ModelEffectHost,
   ModelEffectRuntime,
   evaluateEffectScenario,
-  parseModelEffectPackage,
-} from '../src'
+} from '../src/modelEffects/runtime'
+import { parseModelEffectPackage } from '../src/modelEffects/schema'
 
 /** 构造包含四类图层与完整配置的测试用模型特效原始包。 */
 function sampleRawPackage(): Record<string, unknown> {

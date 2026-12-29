@@ -5,12 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import type { BindingView, DashboardNodeView } from '@dt/contracts'
-import {
-  __resetModules,
-  __resetConfigControls,
-  listModules,
-  missingConfigControls,
-} from '@dt/modules'
+import { __resetModules, __resetConfigControls, listModules } from '@dt/modules'
+import { missingConfigControls } from '@dt/modules/testing'
 import { useRuntimeData, type RuntimeDataSource } from '@dt/runtime'
 import { __resetTwin2dAssets, twin2dIconUrl, twin2dImageUrl } from '@dt/twin2d'
 

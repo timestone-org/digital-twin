@@ -3,8 +3,8 @@
  */
 import type { ConfigField } from '@dt/contracts'
 
-import { CARD_PART_KIND_KEY } from './define'
-import type { CardPartDefinition, CardSlotKey } from './types'
+import { CARD_PART_KIND_KEY } from '../cardParts/define'
+import type { CardPartDefinition, CardSlotKey } from '../cardParts/types'
 
 const REQUIRED_TEXT = ['label', 'icon', 'hint'] as const // 部件定义必填文本字段
 
