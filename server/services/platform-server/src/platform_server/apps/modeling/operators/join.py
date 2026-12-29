@@ -77,7 +77,7 @@ class LedgerJoinConfig(OperatorConfig):
 
 
 @register_operator
-class LedgerJoin(OperatorBase):
+class LedgerJoin(OperatorBase[LedgerJoinConfig]):
     """按最接近的时间戳合并两份数据帧。"""
 
     CODE = "ledger_join"  # 算子编码
@@ -97,25 +97,14 @@ class LedgerJoin(OperatorBase):
     ENABLED_IN_SERVING = False  # 推理阶段不执行多表对齐
     CHANGES_COLUMNS_WITHOUT_SERVING = True  # 非推理期改写输出列集合
 
-    @property
-    def _config(self) -> LedgerJoinConfig:
-        """获取已校验的多台账对齐配置。"""
-        if not isinstance(
-            self.config, LedgerJoinConfig
-        ):  # pragma: no cover  # 注册表保证参数类型
-            raise OperatorError("多台账对齐拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: LedgerJoinConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """推断对齐后的输出列名，存在冲突时返回未知。Args: config, inputs。"""
         left = inputs.get("left")
         right = inputs.get("right")
         if left is None or right is None:
-            return {"frame": None}
-        if not isinstance(config, LedgerJoinConfig):
             return {"frame": None}
         prefix = config.right_prefix
         added = tuple(f"{prefix}{key}" for key in right)
@@ -123,14 +112,14 @@ class LedgerJoin(OperatorBase):
             return {"frame": None}
         return {"frame": (*left, *added)}
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: LedgerJoinConfig) -> None:
         """初始化多台账对齐算子实例。Args: config。"""
         super().__init__(config)
         self._aligned: _Aligned | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """按时间戳就近对齐并合并左右数据帧。Args: inputs。"""
-        config = self._config
+        config = self.config
         left = frame_input(inputs, "left")
         right = frame_input(inputs, "right")
         if left.index is None or right.index is None:
@@ -150,7 +139,7 @@ class LedgerJoin(OperatorBase):
         aligned = self._aligned
         if aligned is None:
             return ()
-        config = self._config
+        config = self.config
         return (
             _tally_block(aligned, config),
             _columns_block(aligned, config),

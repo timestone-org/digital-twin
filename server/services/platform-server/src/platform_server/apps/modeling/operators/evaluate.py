@@ -79,7 +79,7 @@ class RegressionMetricsConfig(OperatorConfig):
 
 
 @register_operator
-class RegressionMetrics(OperatorBase):
+class RegressionMetrics(OperatorBase[RegressionMetricsConfig]):
     """计算回归任务评估指标、散点与残差分布。"""
 
     CODE = "regression_metrics"  # 算子编码
@@ -102,24 +102,14 @@ class RegressionMetrics(OperatorBase):
     )
     ENABLED_IN_SERVING = False  # 推理阶段不执行评估
 
-    @property
-    def _config(self) -> RegressionMetricsConfig:
-        """获取已校验的回归评估配置。"""
-        config = self.config
-        if not isinstance(
-            config, RegressionMetricsConfig
-        ):  # pragma: no cover  # 注册表保证参数类型
-            raise OperatorError("回归评估拿到了不匹配的参数")
-        return config
-
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: RegressionMetricsConfig) -> None:
         """初始化回归评估算子实例。Args: config。"""
         super().__init__(config)
         self._seen: _Evaluated | None = None
 
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """计算回归指标与分布数据。Args: inputs。"""
-        config = self._config
+        config = self.config
         scored = frame_input(inputs, "scored")
         truth, predicted = scored_columns_of(scored)
         seen = scored_of(truth, predicted, scored.index)
@@ -149,7 +139,7 @@ class RegressionMetrics(OperatorBase):
         seen = self._seen
         if seen is None:
             return ()
-        config = self._config
+        config = self.config
         return regression_blocks(
             seen.scored,
             seen.metrics,
@@ -241,7 +231,7 @@ class ClassificationMetricsConfig(OperatorConfig):
 
 
 @register_operator
-class ClassificationMetrics(OperatorBase):
+class ClassificationMetrics(OperatorBase[ClassificationMetricsConfig]):
     """计算分类任务评估指标与混淆矩阵。"""
 
     CODE = "classification_metrics"  # 算子编码
@@ -265,16 +255,7 @@ class ClassificationMetrics(OperatorBase):
     )
     ENABLED_IN_SERVING = False  # 推理阶段不执行评估
 
-    @property
-    def _config(self) -> ClassificationMetricsConfig:
-        """获取已校验的分类评估配置。"""
-        if not isinstance(
-            self.config, ClassificationMetricsConfig
-        ):  # pragma: no cover  # 注册表保证参数类型
-            raise OperatorError("分类评估拿到了不匹配的参数")
-        return self.config
-
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: ClassificationMetricsConfig) -> None:
         """初始化分类评估算子实例。Args: config。"""
         super().__init__(config)
         self._seen: Classified | None = None
@@ -286,8 +267,8 @@ class ClassificationMetrics(OperatorBase):
         labels = sorted({*truth, *predicted})
         texts = tuple(_label_text(item) for item in labels)
         matrix = _confusion(truth, predicted, labels)
-        wanted = self._config.positive_label
-        average = self._config.average
+        wanted = self.config.positive_label
+        average = self.config.average
         metrics = (
             _classification_scores(truth, predicted, wanted)
             if average == "binary"
@@ -325,7 +306,7 @@ class ClassificationMetrics(OperatorBase):
     ) -> MetricsPayload:
         """封装分类指标与评估样本依据。Args: scored, truth, seen。"""
         positive = (
-            self._config.positive_label if seen.average == "binary" else None
+            self.config.positive_label if seen.average == "binary" else None
         )
         return MetricsPayload(
             task=TASK_CLASSIFICATION,

@@ -3,6 +3,7 @@
 import inspect
 from collections.abc import Mapping
 from types import MappingProxyType
+from typing import Any
 
 from platform_server.apps.modeling.operators.base import (
     CATEGORIES,
@@ -30,11 +31,13 @@ class OperatorRegistry:
 
     def __init__(self) -> None:
         """初始化空的算子注册表。"""
-        self._classes: dict[str, type[OperatorBase]] = {}
+        self._classes: dict[str, type[OperatorBase[Any]]] = {}
         self._canvas_catalog: tuple[CanvasOperatorOut, ...] | None = None
         self._operator_catalog: Mapping[str, OperatorOut] | None = None
 
-    def register(self, operator: type[OperatorBase]) -> type[OperatorBase]:
+    def register[OperatorT: OperatorBase[Any]](
+        self, operator: type[OperatorT]
+    ) -> type[OperatorT]:
         """校验并登记算子类。Args: operator。"""
         _check(operator)
         if operator.CODE in self._classes:
@@ -44,7 +47,7 @@ class OperatorRegistry:
         self._operator_catalog = None
         return operator
 
-    def get(self, code: str) -> type[OperatorBase]:
+    def get(self, code: str) -> type[OperatorBase[Any]]:
         """按编码获取已登记的算子类。Args: code。"""
         operator = self._classes.get(code)
         if operator is None:
@@ -96,7 +99,7 @@ class OperatorRegistry:
 
     def build(
         self, code: str, config: dict[str, object]
-    ) -> tuple[OperatorBase, OperatorConfig]:
+    ) -> tuple[OperatorBase[Any], OperatorConfig]:
         """按编码和配置字典实例化算子及校验后配置。Args: code, config。"""
         operator = self.get(code)
         parsed = operator.CONFIG_MODEL.model_validate(config)
@@ -106,12 +109,14 @@ class OperatorRegistry:
 registry = OperatorRegistry()
 
 
-def register_operator(operator: type[OperatorBase]) -> type[OperatorBase]:
+def register_operator[OperatorT: OperatorBase[Any]](
+    operator: type[OperatorT],
+) -> type[OperatorT]:
     """将算子类登记到全局单例注册表。Args: operator。"""
     return registry.register(operator)
 
 
-def _check(operator: type[OperatorBase]) -> None:
+def _check(operator: type[OperatorBase[Any]]) -> None:
     """校验算子类的元数据与契约声明。Args: operator。"""
     if not operator.CODE or not operator.NAME or not operator.ICON:
         raise OperatorRegistryError(f"{operator.__name__} 缺 CODE/NAME/ICON")
@@ -141,7 +146,7 @@ def _check_ports(code: str, ports: tuple[PortSpec, ...], side: str) -> None:
             )
 
 
-def _check_serving_channel(operator: type[OperatorBase]) -> None:
+def _check_serving_channel(operator: type[OperatorBase[Any]]) -> None:
     """校验模型产出与可服务通道声明一致性。Args: operator。"""
     produces_model = any(
         port.contract == CONTRACT_MODEL for port in operator.OUTPUTS
@@ -157,7 +162,7 @@ def _check_serving_channel(operator: type[OperatorBase]) -> None:
         )
 
 
-def _check_runtime_attrs(operator: type[OperatorBase]) -> None:
+def _check_runtime_attrs(operator: type[OperatorBase[Any]]) -> None:
     """校验运行时注入属性声明与绑定方法参数一致。Args: operator。"""
     parameters = inspect.signature(operator.bind_runtime).parameters
     declared = set(operator.RUNTIME_ATTRS)

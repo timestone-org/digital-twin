@@ -7,6 +7,7 @@ from operator import eq, ge, gt, le, lt, ne
 from typing import Any, Literal, Self
 
 from pydantic import Field, model_validator
+from typing_extensions import TypeVar
 
 from platform_server.apps.modeling.operators.base import (
     CONTRACT_FRAME,
@@ -61,7 +62,11 @@ _ROUNDING: dict[str, str] = {  # 取整模式映射表
 }
 
 
-class PredictionPostprocess(OperatorBase):
+# 预测后处理算子配置泛型参数
+_ConfigT = TypeVar("_ConfigT", bound=OperatorConfig, default=OperatorConfig)
+
+
+class PredictionPostprocess(OperatorBase[_ConfigT]):
     """预测值后处理算子的基类。"""
 
     CATEGORY = "postprocess"  # 算子分类
@@ -78,7 +83,7 @@ class PredictionPostprocess(OperatorBase):
         PortSpec(name=PORT, contract=CONTRACT_FRAME, label="处理后打分"),
     )
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: _ConfigT) -> None:
         """初始化后处理算子及前后值记录。Args: config。"""
         super().__init__(config)
         self.before: list[float | None] = []
@@ -198,7 +203,7 @@ class ClampPredictionConfig(OperatorConfig):
 
 
 @register_operator
-class ClampPrediction(PredictionPostprocess):
+class ClampPrediction(PredictionPostprocess[ClampPredictionConfig]):
     """将预测值限制在指定上下界区间内。"""
 
     CODE = "clamp_prediction"  # 算子编码
@@ -209,8 +214,6 @@ class ClampPrediction(PredictionPostprocess):
     def adjust(self, value: float) -> float:
         """将单个预测值限制在区间内。Args: value。"""
         config = self.config
-        if not isinstance(config, ClampPredictionConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-            raise OperatorError("预测限幅拿到了不匹配的参数")
         if config.lower is not None and value < config.lower:
             return config.lower
         if config.upper is not None and value > config.upper:
@@ -235,7 +238,7 @@ class ReplacePredictionConfig(OperatorConfig):
 
 
 @register_operator
-class ReplacePrediction(PredictionPostprocess):
+class ReplacePrediction(PredictionPostprocess[ReplacePredictionConfig]):
     """在满足比较条件时将预测值替换为指定数值。"""
 
     CODE = "replace_prediction"  # 算子编码
@@ -247,8 +250,6 @@ class ReplacePrediction(PredictionPostprocess):
     def adjust(self, value: float) -> float:
         """在预测值满足条件时返回替换值。Args: value。"""
         config = self.config
-        if not isinstance(config, ReplacePredictionConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-            raise OperatorError("预测条件替换拿到了不匹配的参数")
         if _COMPARE[config.op](value, config.threshold):
             return config.value
         return value
@@ -272,7 +273,7 @@ class RoundPredictionConfig(OperatorConfig):
 
 
 @register_operator
-class RoundPrediction(PredictionPostprocess):
+class RoundPrediction(PredictionPostprocess[RoundPredictionConfig]):
     """按指定小数位和舍入模式对预测值取整。"""
 
     CODE = "round_prediction"  # 算子编码
@@ -283,8 +284,6 @@ class RoundPrediction(PredictionPostprocess):
     def adjust(self, value: float) -> float:
         """按配置小数位对预测值取整。Args: value。"""
         config = self.config
-        if not isinstance(config, RoundPredictionConfig):  # pragma: no cover  # 注册表保证配置类型匹配  # noqa: E501  # fmt: skip
-            raise OperatorError("预测取整拿到了不匹配的参数")
         return float(
             Decimal(str(value)).quantize(
                 Decimal(1).scaleb(-config.decimals),
@@ -312,7 +311,7 @@ def apply_compliance(
 
 
 @register_operator
-class HvacComplianceZero(PredictionPostprocess):
+class HvacComplianceZero(PredictionPostprocess[OperatorConfig]):
     """按同一事件的开机前实测状态归零。"""
 
     CODE = "hvac_compliance_zero"  # 算子编码

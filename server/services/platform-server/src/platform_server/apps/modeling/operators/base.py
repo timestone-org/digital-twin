@@ -3,9 +3,10 @@
 import copy
 from collections.abc import Mapping
 from functools import cache
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Generic
 
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import TypeVar
 
 from platform_server.apps.modeling.operators.observation_kinds import (
     observation_ports,
@@ -91,6 +92,10 @@ class OperatorConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+# 算子配置泛型参数，默认回退至基类以兼容未特化子类
+_ConfigT = TypeVar("_ConfigT", bound=OperatorConfig, default=OperatorConfig)
+
+
 class OperatorSpec(BaseModel):
     """描述算子对外暴露的完整元数据与参数模式。"""
 
@@ -162,7 +167,7 @@ def moment_field(*, default: Any, title: str, description: str = "") -> Any:
     )
 
 
-class OperatorBase:
+class OperatorBase(Generic[_ConfigT]):
     """所有建模算子的基类，定义训练、推理、报告与描述契约。"""
 
     CODE: ClassVar[str] = ""  # 全局唯一算子编码
@@ -196,9 +201,13 @@ class OperatorBase:
     split_plan: dict[str, Any] | None = None  # 下游提供的样本切分计划
     business_timezone: str | None = None  # 业务时区名称
 
-    def __init__(self, config: OperatorConfig) -> None:
-        """初始化算子实例并保存配置。Args: config。"""
-        self.config = config
+    def __init__(self, config: _ConfigT) -> None:
+        """初始化算子实例并校验配置类型与算子声明一致。Args: config。"""
+        if not isinstance(config, self.CONFIG_MODEL):
+            raise OperatorError(
+                f"算子「{self.NAME or self.CODE}」拿到了不匹配的参数"
+            )
+        self.config: _ConfigT = config
 
     def bind_runtime(
         self,
@@ -225,7 +234,7 @@ class OperatorBase:
 
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: _ConfigT, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """静态推断各帧输出端口的有序列名。Args: config, inputs。"""
         del config
@@ -263,7 +272,7 @@ class OperatorBase:
         raise NotImplementedError
 
     @classmethod
-    def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
+    def accepts_empty_fit(cls, config: _ConfigT) -> bool:
         """判断当前配置下空拟合参数是否合法。Args: config。"""
         del config
         return False

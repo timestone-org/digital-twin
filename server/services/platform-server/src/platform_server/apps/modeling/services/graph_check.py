@@ -520,7 +520,7 @@ def _parents_by_node(graph: PipelineGraph) -> dict[str, list[str]]:
 
 
 def _changes_columns_without_serving(
-    node: GraphNode, operator: type[OperatorBase]
+    node: GraphNode, operator: type[OperatorBase[Any]]
 ) -> bool:
     """判断节点是否在非推理期改变输出列集合。Args: node, operator。"""
     if operator.CHANGES_COLUMNS_WITHOUT_SERVING:
@@ -529,7 +529,7 @@ def _changes_columns_without_serving(
 
 
 def _column_change_message(
-    node: GraphNode, operator: type[OperatorBase], upstream: GraphNode
+    node: GraphNode, operator: type[OperatorBase[Any]], upstream: GraphNode
 ) -> str:
     """生成非推理期改列冲突的提示文本。Args: node, operator, upstream。"""
     upstream_name = registry.get(upstream.operator).NAME
@@ -554,7 +554,7 @@ class _ColumnField:
 
 
 def _column_fields(
-    operator: type[OperatorBase], config: dict[str, object]
+    operator: type[OperatorBase[Any]], config: dict[str, object]
 ) -> list[_ColumnField]:
     """提取算子当前生效配置下的列引用参数列表。Args: operator, config。"""
     schema = cached_model_json_schema(operator.CONFIG_MODEL)
@@ -592,7 +592,7 @@ def _column_is_active(spec: object, config: dict[str, object]) -> bool:
     return True
 
 
-def _titles_of(operator: type[OperatorBase]) -> dict[str, str]:
+def _titles_of(operator: type[OperatorBase[Any]]) -> dict[str, str]:
     """提取算子参数键名到展示标题的映射。Args: operator。"""
     return _titles_in(cached_model_json_schema(operator.CONFIG_MODEL))
 

@@ -12,7 +12,6 @@ from platform_server.apps.modeling.operators.base import (
     CONTRACT_MODEL,
     ColumnsByPort,
     OperatorBase,
-    OperatorConfig,
     OperatorError,
     PortSpec,
 )
@@ -50,10 +49,8 @@ MAX_RULE_REPORT_SAMPLES = 3  # 报告保留的样例结果数
 
 
 @register_operator
-class EnergyRules(OperatorBase):
+class EnergyRules(OperatorBase[EnergyRulesConfig]):
     """无拟合、无目标列的能源确定性规则模型。"""
-
-    config: OperatorConfig
 
     CODE = "energy_rules"  # 算子唯一编码
     MODEL_TASK = TASK_RULES  # 模型任务类型标识
@@ -73,7 +70,7 @@ class EnergyRules(OperatorBase):
     )
     SERVING_CHANNEL = "json"  # 在线服务通道标识
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: EnergyRulesConfig) -> None:
         """初始化能源规则算子。Args: config。"""
         super().__init__(config)
         self._results: list[dict[str, object]] | None = None
@@ -81,25 +78,16 @@ class EnergyRules(OperatorBase):
         self._status_counts: Counter[str] = Counter()
         self._row_count = 0
 
-    @property
-    def rule_config(self) -> EnergyRulesConfig:
-        """返回校验后的能源规则配置。"""
-        if not isinstance(self.config, EnergyRulesConfig):
-            raise OperatorError("能源规则拿到了不匹配的配置")
-        return self.config
-
     def input_columns(self) -> tuple[str, ...]:
         """返回当前规则所需的输入列名。"""
-        return required_columns(self.rule_config)
+        return required_columns(self.config)
 
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: EnergyRulesConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """计算摘要只包含主数值；Args: config, inputs。"""
         del inputs
-        if not isinstance(config, EnergyRulesConfig):
-            raise OperatorError("能源规则拿到了不匹配的配置")
         return {
             "scored": (SUMMARY_KEY,),
             "details": tuple(
@@ -117,10 +105,10 @@ class EnergyRules(OperatorBase):
         self._status_counts = Counter()
         self._row_count = frame.row_count
         values: list[float] = []
-        columns = detail_columns(self.rule_config.kind)
+        columns = detail_columns(self.config.kind)
         details: list[tuple[CellValue, ...]] = []
         for row in self._input_rows(frame):
-            result = evaluate_energy_rule(self.rule_config, row)
+            result = evaluate_energy_rule(self.config, row)
             summary_value = self._summary(result)
             values.append(summary_value)
             details.append(detail_row(result, columns))
@@ -136,7 +124,7 @@ class EnergyRules(OperatorBase):
                 task=TASK_RULES,
                 feature_keys=self.input_columns(),
                 target_key=None,
-                hyper_params=self.rule_config.model_dump(mode="json"),
+                hyper_params=self.config.model_dump(mode="json"),
                 fitted=self.dump_fitted(),
                 serving_channel=self.SERVING_CHANNEL,
             ),
@@ -161,7 +149,7 @@ class EnergyRules(OperatorBase):
     def calculate_rows(self, frame: Frame) -> list[dict[str, object]]:
         """线上线下共用的结构化规则计算；Args: frame。"""
         return [
-            evaluate_energy_rule(self.rule_config, values)
+            evaluate_energy_rule(self.config, values)
             for values in self._input_rows(frame)
         ]
 
@@ -192,7 +180,7 @@ class EnergyRules(OperatorBase):
 
     def dump_fitted(self) -> dict[str, Any]:
         """导出固化的规则配置参数。"""
-        return {"config": self.rule_config.model_dump(mode="json")}
+        return {"config": self.config.model_dump(mode="json")}
 
     def load_fitted(self, params: dict[str, Any]) -> None:
         """加载冻结的规则配置；Args: params。"""

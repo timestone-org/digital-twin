@@ -66,7 +66,7 @@ class StandardizeConfig(OperatorConfig):
 
 
 @register_operator
-class Standardize(OperatorBase):
+class Standardize(OperatorBase[StandardizeConfig]):
     """按训练分布统一数值列尺度并支持推理复用。"""
 
     CODE = "standardize"  # 算子编码
@@ -81,7 +81,7 @@ class Standardize(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     REQUIRES_FIT = True  # 是否需要拟合
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: StandardizeConfig) -> None:
         """初始化标准化算子实例。Args: config。"""
         super().__init__(config)
         self._is_loaded = False
@@ -89,22 +89,13 @@ class Standardize(OperatorBase):
         self._fit_rows: dict[str, int] = {}
         self._ran: ScaleRun | None = None
 
-    @property
-    def _config(self) -> StandardizeConfig:
-        """获取已校验的标准化配置。"""
-        if not isinstance(
-            self.config, StandardizeConfig
-        ):  # pragma: no cover  # 注册表保证参数类型
-            raise OperatorError("标准化拿到了不匹配的参数")
-        return self.config
-
     def run(self, inputs: dict[str, Any]) -> dict[str, Any]:
         """执行标准化拟合或转换。Args: inputs。"""
         frame = frame_input(inputs, "frame")
         keys = (
             tuple(self._scales)
             if self._is_loaded
-            else fit_columns(frame, self._config.columns, self.split_plan)
+            else fit_columns(frame, self.config.columns, self.split_plan)
         )
         train = (
             None if self._is_loaded else training_frame(frame, self.split_plan)
@@ -133,16 +124,13 @@ class Standardize(OperatorBase):
             scales={key: dict(value) for key, value in self._scales.items()},
             fit_rows=dict(self._fit_rows),
             train_rows=rows,
-            method=self._config.method,
+            method=self.config.method,
         )
 
     @classmethod
-    def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
+    def accepts_empty_fit(cls, config: StandardizeConfig) -> bool:
         """判断当前配置是否允许空拟合结果。Args: config。"""
-        return (
-            isinstance(config, StandardizeConfig)
-            and config.on_constant_column == "skip"
-        )
+        return config.on_constant_column == "skip"
 
     def dump_fitted(self) -> dict[str, Any] | None:
         """导出各列的尺度参数。"""
@@ -166,7 +154,7 @@ class Standardize(OperatorBase):
 
     def _fits(self, train: Frame, keys: tuple[str, ...]) -> None:
         """在训练样本上拟合各列尺度参数。Args: train, keys。"""
-        config = self._config
+        config = self.config
         for key in keys:
             present = [
                 value for value in numbers_of(train, key) if value is not None
@@ -260,7 +248,7 @@ class OneHotConfig(OperatorConfig):
 
 
 @register_operator
-class OneHot(OperatorBase):
+class OneHot(OperatorBase[OneHotConfig]):
     """将类目列编码为二元特征列并支持推理复用。"""
 
     CODE = "one_hot"  # 算子编码
@@ -275,7 +263,7 @@ class OneHot(OperatorBase):
     OUTPUTS = (PortSpec(name="frame", contract=CONTRACT_FRAME, label="输出"),)
     REQUIRES_FIT = True  # 是否需要拟合
 
-    def __init__(self, config: OperatorConfig) -> None:
+    def __init__(self, config: OneHotConfig) -> None:
         """初始化独热编码算子实例。Args: config。"""
         super().__init__(config)
         self._is_loaded = False
@@ -283,18 +271,9 @@ class OneHot(OperatorBase):
         self._ranked: dict[str, list[tuple[str, int]]] = {}
         self._ran: OneHotRun | None = None
 
-    @property
-    def _config(self) -> OneHotConfig:
-        """获取已校验的独热编码配置。"""
-        if not isinstance(
-            self.config, OneHotConfig
-        ):  # pragma: no cover  # 注册表保证参数类型
-            raise OperatorError("独热编码拿到了不匹配的参数")
-        return self.config
-
     @classmethod
     def describe_columns(
-        cls, config: OperatorConfig, inputs: ColumnsByPort
+        cls, config: OneHotConfig, inputs: ColumnsByPort
     ) -> ColumnsByPort:
         """声明静态输出列信息为未知。Args: config, inputs。"""
         del config, inputs
@@ -324,7 +303,7 @@ class OneHot(OperatorBase):
         return OneHotRun(
             source=source,
             result=encoded,
-            keys=tuple(self._config.columns),
+            keys=tuple(self.config.columns),
             categories={
                 key: list(value) for key, value in self._categories.items()
             },
@@ -333,9 +312,10 @@ class OneHot(OperatorBase):
         )
 
     @classmethod
-    def accepts_empty_fit(cls, config: OperatorConfig) -> bool:
+    def accepts_empty_fit(cls, config: OneHotConfig) -> bool:
         """判断当前配置是否允许空拟合结果。Args: config。"""
-        return isinstance(config, OneHotConfig)
+        del config
+        return True
 
     def dump_fitted(self) -> dict[str, Any] | None:
         """导出各列已拟合的有序类别列表。"""
@@ -362,7 +342,7 @@ class OneHot(OperatorBase):
 
     def _fits(self, train: Frame) -> None:
         """在训练样本上提取并筛选各列类别。Args: train。"""
-        config = self._config
+        config = self.config
         target = (
             None
             if self.split_plan is None
