@@ -23,8 +23,8 @@ import type {
   Page,
 } from '@dt/contracts'
 
-import { PLATFORM_BASE_URL } from '@/config/app'
-import { request, requestData, type RequestOptions } from './client'
+import { request, requestData } from './client'
+import { idempotent, onPlatform } from './helpers'
 import { newIdempotencyKey } from './idempotency'
 
 export { newIdempotencyKey }
@@ -54,22 +54,6 @@ export interface SourceQuery extends CollectPageQuery {
 export interface BrowsePageQuery {
   limit?: number
   continuationToken?: string
-}
-
-/**
- * 为请求补充平台服务基础地址。
- * @param options 原始请求选项
- */
-function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
-}
-
-/**
- * 构造写操作所需的幂等键请求头。
- * @param key 幂等键
- */
-function idempotent(key: string): Record<'Idempotency-Key', string> {
-  return { 'Idempotency-Key': key }
 }
 
 /**

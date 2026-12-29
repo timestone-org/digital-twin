@@ -9,9 +9,9 @@ import type {
 } from '@dt/contracts'
 import { DataSourceError } from '@dt/datasources'
 
-import { PLATFORM_BASE_URL } from '@/config/app'
 import { calendarDayStart } from '@/utils/calendarDay'
-import { request, requestData, type RequestOptions } from './client'
+import { request, requestData } from './client'
+import { onPlatform } from './helpers'
 
 const PAGE_LIMIT = 200 // 单次分页查询的条数上限
 const DEFAULT_MAX_POINTS = 1000 // 未指定上限时的默认最多点数
@@ -23,14 +23,6 @@ export interface HistoryPointWire {
   ts: string
   value: unknown
   quality: 'good' | 'uncertain' | 'bad'
-}
-
-/**
- * 为请求选项补充平台服务基础地址。
- * @param options 原始请求选项
- */
-function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
 }
 
 /**

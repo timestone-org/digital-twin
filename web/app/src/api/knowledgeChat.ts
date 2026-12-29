@@ -8,17 +8,9 @@ import type {
 
 import { KNOWLEDGE_BASE_URL } from '@/config/app'
 import { openStream, request, requestData } from './client'
-import type { RequestOptions } from './client'
+import { onKnowledge } from './helpers'
 
 const SESSIONS = '/chat-sessions' // 知识库对话会话路径前缀
-
-/**
- * 为请求补充知识库服务地址选项。
- * @param options 原始请求选项
- */
-function onKnowledge(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: KNOWLEDGE_BASE_URL }
-}
 
 /** 包含条目数组的通用分页响应结构。 */
 interface PageOf<T> {

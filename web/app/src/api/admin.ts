@@ -12,13 +12,9 @@ import type {
 } from '@dt/contracts'
 
 import { request, requestData } from './client'
+import type { PageQuery } from './helpers'
 
-/** 列表分页与排序查询参数。 */
-export type PageQuery = {
-  page?: number | undefined
-  size?: number | undefined
-  sort?: string | undefined
-}
+export type { PageQuery } from './helpers'
 
 /**
  * 分页查询用户列表。

@@ -13,22 +13,14 @@ import type {
   PointEmbeddingStatus,
 } from '@dt/contracts'
 
-import { PLATFORM_BASE_URL } from '@/config/app'
-import { request, requestData, type RequestOptions } from './client'
+import { request, requestData } from './client'
+import { onPlatform } from './helpers'
 import { newIdempotencyKey } from './idempotency'
 
 const PROVIDERS = '/llm-providers' // 模型供应商资源路径前缀
 const KINDS = '/llm-provider-kinds' // 供应商类型目录路径
 const PURPOSES = '/llm-purposes' // 模型用途分配路径前缀
 const POINT_EMBEDDINGS = '/llm-point-embeddings' // 点位嵌入向量管理路径前缀
-
-/**
- * 为请求补充平台服务地址选项。
- * @param options 原始请求选项
- */
-function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
-}
 
 /** 供应商模型登记入参。 */
 export interface LlmModelInput {

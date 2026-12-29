@@ -31,8 +31,6 @@ import type {
   Page,
 } from '@dt/contracts'
 
-import { PLATFORM_BASE_URL } from '@/config/app'
-
 import {
   TransportError,
   request,
@@ -40,25 +38,10 @@ import {
   requestData,
   type RequestOptions,
 } from './client'
+import { idempotent, onPlatform } from './helpers'
 import { onModelingCanvas } from './modelingCanvasProtocol'
 import { newIdempotencyKey } from './idempotency'
 import { confirmModelingDeletion } from './modelingWorkflow'
-
-/**
- * 为请求补充平台服务地址选项。
- * @param options 原始请求选项
- */
-function onPlatform(options: RequestOptions = {}): RequestOptions {
-  return { ...options, baseUrl: PLATFORM_BASE_URL }
-}
-
-/**
- * 构造包含幂等键的请求头对象。
- * @param key 请求幂等键
- */
-function idempotent(key: string): Record<'Idempotency-Key', string> {
-  return { 'Idempotency-Key': key }
-}
 
 /** 建模列表通用分页查询参数。 */
 export interface ModelingPageQuery {

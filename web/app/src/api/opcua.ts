@@ -22,6 +22,7 @@ import type {
 
 import { OPCUA_BASE_URL } from '@/config/app'
 import { request, requestBytes, requestData } from './client'
+import { idempotent } from './helpers'
 import { newIdempotencyKey } from './idempotency'
 
 /** OPC UA 列表分页与关键词筛选条件。 */
@@ -43,14 +44,6 @@ function opcua<T>(
   options: Parameters<typeof requestData>[1] = {},
 ): Promise<T> {
   return requestData<T>(path, { ...options, baseUrl: OPCUA_BASE_URL })
-}
-
-/**
- * 构造包含幂等键的请求头对象。
- * @param key 请求幂等键
- */
-function idempotent(key: string): Record<'Idempotency-Key', string> {
-  return { 'Idempotency-Key': key }
 }
 
 /**

@@ -5,12 +5,13 @@ import { DataSourceError } from '@dt/datasources'
 
 import { BizError } from './client'
 import { getDatasetSeries, listDatasetTables } from './dataset'
+import { describeError } from './helpers'
 import type { SeriesFetchOutcome } from './pointSeries'
 import { resolveWindow } from './pointHistories'
 
 const KEYS_PER_CALL = 50 // 单次序列请求的列数上限
 const TABLE_PAGE_SIZE = 200 // 台账目录分页大小
-export const TABLE_CACHE_TTL_MS = 60_000 // 台账目录缓存有效期（毫秒）
+const TABLE_CACHE_TTL_MS = 60_000 // 台账目录缓存有效期（毫秒）
 
 /** 台账编码映射缓存项。 */
 interface TableCacheEntry {
@@ -103,7 +104,7 @@ function planAll(
     } catch (caught) {
       found.set(request.fieldKey, {
         state: 'error',
-        message: failureText(caught),
+        message: describeError(caught),
       })
     }
   }
@@ -155,7 +156,7 @@ async function groupByTable(
     resolved = await resolveTables(wanted, signal, nowMs)
   } catch (caught) {
     if (signal?.aborted) throw caught
-    const message = failureText(caught)
+    const message = describeError(caught)
     for (const one of wanted)
       found.set(one.fieldKey, { state: 'error', message })
     return { groups, entry: null }
@@ -396,7 +397,7 @@ async function retryGroupAfterNotFound(
     nextTableId = (await loadTableIds(signal, nowMs)).tables.get(group.code)
   } catch (reloadError) {
     if (signal?.aborted) throw reloadError
-    return failGroup(group.slots, failureText(originalError))
+    return failGroup(group.slots, describeError(originalError))
   }
   if (nextTableId === undefined) {
     return failGroup(
@@ -405,13 +406,13 @@ async function retryGroupAfterNotFound(
     )
   }
   if (nextTableId === group.tableId) {
-    return failGroup(group.slots, failureText(originalError))
+    return failGroup(group.slots, describeError(originalError))
   }
   try {
     return await fetchGroupSeries(nextTableId, group, signal)
   } catch (retryError) {
     if (signal?.aborted) throw retryError
-    return failGroup(group.slots, failureText(retryError))
+    return failGroup(group.slots, describeError(retryError))
   }
 }
 
@@ -435,7 +436,7 @@ async function readGroup(
     if (isNotFoundError(caught)) {
       return retryGroupAfterNotFound(group, signal, nowMs, cacheEntry, caught)
     }
-    return failGroup(group.slots, failureText(caught))
+    return failGroup(group.slots, describeError(caught))
   }
 }
 
@@ -482,12 +483,4 @@ function failGroup(
     }
   }
   return found
-}
-
-/**
- * 提取异常的展示文本。
- * @param caught 捕获的异常对象
- */
-function failureText(caught: unknown): string {
-  return caught instanceof Error ? caught.message : String(caught)
 }
