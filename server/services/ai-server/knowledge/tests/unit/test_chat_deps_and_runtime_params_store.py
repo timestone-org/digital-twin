@@ -1,9 +1,12 @@
 """验证知识库会话写门控装配与运行参数覆盖存储读写加锁契约。"""
 
+import ast
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, cast
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy import text
@@ -15,7 +18,7 @@ from sqlalchemy.ext.asyncio import (
 
 from ai_server.apps.runtime_params import store as runtime_store
 from knowledge_server import deps as knowledge_deps
-from knowledge_server import runtime_params_store
+from knowledge_server import runtime_params_store, vector_session
 from knowledge_server.apps.chat import deps as chat_deps
 from knowledge_server.apps.chat.api import advance as advance_api
 from knowledge_server.apps.chat.api import sessions as sessions_api
@@ -42,15 +45,17 @@ from knowledge_server.apps.knowledge.api import (
 from knowledge_server.apps.knowledge.api import (
     search as search_api,
 )
+from knowledge_server.apps.knowledge.crud import reembedding
 from knowledge_server.catalog import KNOWLEDGE_USE
 from knowledge_server.container import build_container
-from knowledge_server.settings import Settings
+from knowledge_server.settings import WIDE_EMBEDDING_DIMENSIONS, Settings
 from knowledge_server.vector_session import (
     MILVUS_CLIENT_KEY,
     VECTOR_SESSION_KEY,
     paired_session_factory,
 )
 from lib.auth import CallerContext
+from lib.db import MILVUS_CAPABILITIES, AsyncMilvusClient
 from lib.utils.timeutils import utcnow
 from lib.web.authdeps import REQUIRED_CODES_ATTR
 from lib.web.write_gate import WriteGate
@@ -199,51 +204,152 @@ async def test_require_session_checks_caller_ownership_directly(
         )
 
 
-async def test_supports_width_delegates_to_index_dimensions() -> None:
-    """验证向量维数支持校验复用索引维数探测并拦截非正维数。"""
+async def test_supports_width_delegates_to_index_dimensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证向量维数校验复用轻量索引维数探测并与重嵌导出同源。
+
+    Args: monkeypatch。
+    """
+    assert reembedding.index_dimensions is vector_session.index_dimensions
+    calls: list[int] = []
+
+    async def _fake_index_dimensions(
+        _session: AsyncSession, dimensions: int = 0
+    ) -> int | None:
+        """记录被探测维数并返回固定维数。Args: _session, dimensions。"""
+        calls.append(dimensions)
+        return 1024 if dimensions != WIDE_EMBEDDING_DIMENSIONS else 2048
+
+    monkeypatch.setattr(
+        vector_session, "index_dimensions", _fake_index_dimensions
+    )
+    stub = cast("AsyncSession", object())
+    assert await runtime_params_store.supports_width(stub, 0) is False
+    assert await runtime_params_store.supports_width(stub, -16) is False
+    assert calls == []
+    assert await runtime_params_store.supports_width(stub, 1024) is True
+    assert await runtime_params_store.supports_width(stub, 1536) is False
+    assert (
+        await runtime_params_store.supports_width(
+            stub, WIDE_EMBEDDING_DIMENSIONS
+        )
+        is True
+    )
+    assert calls == [1024, 1536, WIDE_EMBEDDING_DIMENSIONS]
+
+
+async def test_vector_session_index_dimensions_covers_pg_and_milvus() -> None:
+    """验证轻量索引维数探测覆盖 PG 常规/宽布局、分库路由及 Milvus 边界。"""
     queried: list[str] = []
 
     class _WidthSession:
-        """返回预设物理维数的假数据库会话。"""
+        """返回预设标量结果的假数据库会话。"""
 
-        def __init__(self, width: int | None) -> None:
-            """记录待返回的物理维数。Args: width。"""
-            self._width = width
-            self.info: dict[str, object] = {}
+        def __init__(
+            self,
+            result: object,
+            *,
+            info: dict[str, object] | None = None,
+        ) -> None:
+            """记录标量返回值与会话上下文。Args: result, info。"""
+            self._result = result
+            self.info: dict[str, object] = {} if info is None else info
 
-        async def scalar(self, statement: object) -> int | None:
-            """记录查询文本并返回预置维数。Args: statement。"""
+        async def scalar(self, statement: object) -> object:
+            """记录查询语句并返回预设值。Args: statement。"""
             queried.append(str(statement))
-            return self._width
+            return self._result
 
     assert (
-        await runtime_params_store.supports_width(
-            cast("AsyncSession", _WidthSession(1024)), 0
+        await vector_session.index_dimensions(
+            cast("AsyncSession", _WidthSession(1024))
         )
-        is False
-    )
-    assert queried == []
-    assert (
-        await runtime_params_store.supports_width(
-            cast("AsyncSession", _WidthSession(1024)), 1024
-        )
-        is True
+        == 1024
     )
     assert "c.relkind = 'r'" in queried[-1]
     assert "NOT a.attisdropped" in queried[-1]
+    assert "'kb_chunk_embeddings'" in queried[-1]
+    assert "'kb_generation_embeddings'" in queried[-1]
+    assert "'kb_ingest_vectors'" in queried[-1]
     assert (
-        await runtime_params_store.supports_width(
-            cast("AsyncSession", _WidthSession(1024)), 1536
+        await vector_session.index_dimensions(
+            cast("AsyncSession", _WidthSession(None)), 1024
         )
-        is False
+        is None
     )
     assert (
-        await runtime_params_store.supports_width(
-            cast("AsyncSession", _WidthSession(2048)), 2048
+        await vector_session.index_dimensions(
+            cast("AsyncSession", _WidthSession("1024")), 1024
         )
-        is True
+        is None
     )
-    assert "kb_chunk_embeddings_2048" in queried[-1]
+    assert (
+        await vector_session.index_dimensions(
+            cast("AsyncSession", _WidthSession(WIDE_EMBEDDING_DIMENSIONS)),
+            WIDE_EMBEDDING_DIMENSIONS,
+        )
+        == WIDE_EMBEDDING_DIMENSIONS
+    )
+    assert "'kb_chunk_embeddings_2048'" in queried[-1]
+    assert "'kb_generation_embeddings_2048'" in queried[-1]
+    assert "'kb_ingest_vectors_2048'" in queried[-1]
+
+    dedicated = MagicMock(spec=AsyncSession)
+    dedicated.scalar = AsyncMock(return_value=1536)
+    split_main = _WidthSession(None, info={VECTOR_SESSION_KEY: dedicated})
+    assert (
+        await vector_session.index_dimensions(
+            cast("AsyncSession", split_main), 1536
+        )
+        == 1536
+    )
+    dedicated.scalar.assert_awaited_once()
+
+    queried.clear()
+    milvus_session = cast(
+        "AsyncSession",
+        _WidthSession(
+            1024, info={MILVUS_CLIENT_KEY: MagicMock(spec=AsyncMilvusClient)}
+        ),
+    )
+    assert await vector_session.index_dimensions(milvus_session, 0) is None
+    assert await vector_session.index_dimensions(milvus_session, -1) is None
+    assert await vector_session.index_dimensions(milvus_session, 1) == 1
+    assert (
+        await vector_session.index_dimensions(
+            milvus_session, MILVUS_CAPABILITIES.max_dimensions
+        )
+        == MILVUS_CAPABILITIES.max_dimensions
+    )
+    assert (
+        await vector_session.index_dimensions(
+            milvus_session, MILVUS_CAPABILITIES.max_dimensions + 1
+        )
+        is None
+    )
+    assert queried == []
+
+
+def test_runtime_params_store_does_not_import_knowledge_crud() -> None:
+    """验证知识库运行参数存储模块不导入 crud 以保持迁移导入链轻量。"""
+    source_file = runtime_params_store.__file__
+    assert source_file is not None
+    tree = ast.parse(Path(source_file).read_text(encoding="utf-8"))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+            imported.update(
+                f"{node.module}.{alias.name}" for alias in node.names
+            )
+    assert not any(
+        name.startswith("knowledge_server.apps.knowledge.crud")
+        for name in imported
+    )
+    assert "knowledge_server.vector_session" in imported
 
 
 def test_require_knowledge_use_singleton_is_shared_across_routers() -> None:
