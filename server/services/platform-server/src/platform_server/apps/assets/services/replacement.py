@@ -1,8 +1,6 @@
 """提供三维模型重新上传、版本切换与模型文件解析能力。"""
 
 import uuid
-from contextlib import AbstractAsyncContextManager
-from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,14 +45,14 @@ from platform_server.apps.assets.services.asset_service import (
 from platform_server.apps.assets.services.upload_content import (
     check_upload_content,
 )
+from platform_server.sessions import Sessions
 
-
-class Sessions(Protocol):
-    """素材操作使用的短事务边界。"""
-
-    def session(self) -> AbstractAsyncContextManager[AsyncSession]:
-        """打开一个独立事务。"""
-        ...
+__all__ = [
+    "Sessions",
+    "presign_replacement",
+    "replace_content",
+    "resolve_model",
+]
 
 
 async def _require_model(session: AsyncSession, asset_id: uuid.UUID) -> Asset:
