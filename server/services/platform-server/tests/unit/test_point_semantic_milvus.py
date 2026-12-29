@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -18,15 +19,19 @@ from lib.db import (
     MilvusCollectionSpec,
     MilvusError,
     MilvusErrorKind,
-    MilvusFieldSpec,
-    MilvusIndexSpec,
     datetime_to_us,
 )
 from lib.utils.timeutils import utcnow
+from platform_server import (
+    point_semantic_milvus_schema as leaf_milvus_schema,
+)
 from platform_server.ai_client import AiClient
 from platform_server.apps.collect.crud import (
     point_semantic,
     point_semantic_milvus_search,
+)
+from platform_server.apps.collect.crud import (
+    point_semantic_milvus_schema as crud_milvus_schema,
 )
 from platform_server.apps.collect.crud.point_semantic import PendingPoint
 from platform_server.apps.collect.crud.point_semantic_milvus import (
@@ -68,41 +73,31 @@ from unit.milvus_fakes import (
 )
 
 
-def _load_bootstrap_point_specs() -> tuple[Any, Any]:
-    """从部署自举脚本静态提取平台点位 Milvus 集合规格构造器。"""
+def _load_bootstrap_point_specs() -> tuple[
+    Callable[[], MilvusCollectionSpec],
+    Callable[[int], MilvusCollectionSpec],
+]:
+    """动态加载部署自举模块中的平台点位 Milvus 集合规格构造器。"""
     bootstrap_path = (
         Path(__file__).resolve().parents[4] / "deploy" / "tier_bootstrap.py"
     )
-    tree = ast.parse(bootstrap_path.read_text(encoding="utf-8"))
-    wanted = {
-        "_MILVUS_HNSW_PARAMS",
-        "_validate_milvus_dimensions",
-        "_milvus_point_meta_spec",
-        "_milvus_point_embedding_spec",
-    }
-    selected: list[ast.stmt] = []
-    for node in tree.body:
-        is_target_func = (
-            isinstance(node, ast.FunctionDef) and node.name in wanted
-        )
-        is_target_const = (
-            isinstance(node, ast.AnnAssign)
-            and isinstance(node.target, ast.Name)
-            and node.target.id in wanted
-        )
-        if is_target_func or is_target_const:
-            selected.append(node)
-    namespace: dict[str, Any] = {
-        "MILVUS_CAPABILITIES": MILVUS_CAPABILITIES,
-        "MilvusCollectionSpec": MilvusCollectionSpec,
-        "MilvusFieldSpec": MilvusFieldSpec,
-        "MilvusIndexSpec": MilvusIndexSpec,
-    }
-    module = ast.Module(body=selected, type_ignores=[])
-    exec(compile(module, str(bootstrap_path), "exec"), namespace)  # noqa: S102
+    spec = importlib.util.spec_from_file_location(
+        "tier_bootstrap_point_contract", bootstrap_path
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    namespace = vars(module)
     return (
-        namespace["_milvus_point_meta_spec"],
-        namespace["_milvus_point_embedding_spec"],
+        cast(
+            "Callable[[], MilvusCollectionSpec]",
+            namespace["_milvus_point_meta_spec"],
+        ),
+        cast(
+            "Callable[[int], MilvusCollectionSpec]",
+            namespace["_milvus_point_embedding_spec"],
+        ),
     )
 
 
@@ -170,6 +165,38 @@ def test_point_milvus_schema_matches_tier_bootstrap_contract() -> None:
     for bad_dim in (0, -4, MILVUS_CAPABILITIES.max_dimensions + 1, True):
         with pytest.raises(ValueError, match="维度"):
             validate_point_dimensions(cast("int", bad_dim))
+
+
+def test_point_semantic_milvus_schema_leaf_reexports_and_imports() -> None:
+    """验证点位 Milvus 规格叶子模块仅依赖 lib.db 且 CRUD 薄层重导出一致。"""
+    expected_exports = (
+        "POINT_EMBEDDING_PREFIX",
+        "POINT_META_COLLECTION",
+        "POINT_META_DUMMY_VECTOR",
+        "point_embedding_collection",
+        "point_embedding_collection_spec",
+        "point_meta_collection_spec",
+        "validate_point_dimensions",
+    )
+    assert tuple(crud_milvus_schema.__all__) == expected_exports
+    assert tuple(leaf_milvus_schema.__all__) == expected_exports
+    for name in expected_exports:
+        crud_symbol: object = getattr(crud_milvus_schema, name)
+        leaf_symbol: object = getattr(leaf_milvus_schema, name)
+        assert crud_symbol is leaf_symbol
+        assert crud_symbol == leaf_symbol
+
+    assert leaf_milvus_schema.__file__ is not None
+    leaf_path = Path(leaf_milvus_schema.__file__)
+    tree = ast.parse(leaf_path.read_text(encoding="utf-8"))
+    imported_modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported_modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            prefix = "." * node.level
+            imported_modules.add(f"{prefix}{node.module or ''}")
+    assert imported_modules == {"__future__", "lib.db"}
 
 
 async def test_dominant_signature_and_index_stats_edge_cases(
